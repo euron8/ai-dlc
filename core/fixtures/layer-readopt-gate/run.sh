@@ -1964,8 +1964,8 @@ else
       'Intro line kept across the range.' '' 'Second paragraph, kept across the range.' '' 'Divergence clause, OLD wording.'
   } > "$SOV"
   git -C "$SC" add -A && git -C "$SC" commit -qm consumer
-  # pull.sh names its run directory run-<utc second>-$$, and in process $$ is this fixture's pid: two merges on ONE
-  # consumer started in the same second would collide, so the twin merge runs on its own copy.
+  # The twin merge runs on its own copy, so each merge starts from the pristine consumer. (pull.sh names its run directory
+  # run-<utc second>-$$ and takes `.2`, `.3`, ... when that name exists, so two in-process merges never collide.)
   SC2="$SW/consumer-twin"
   cp -R "$SC" "$SC2" || { echo "FIXTURE ERROR: cannot copy the consumer" >&2; exit 2; }
   SOV2="$SC2/.claude/skills/ai-dlc/overrides/SKILL__Rule-8.md"

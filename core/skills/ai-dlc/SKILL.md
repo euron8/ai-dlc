@@ -410,6 +410,13 @@ The touchpoints:
   its answer objected or left an objection open, or what ships changed since (a commit merged
   that the consult did not see, a red smoke). With none inside the window a consult is owed, which is stricter than
   the hook's per-kind test. Then issue the push, merge or deploy.
+- **After each answer -- the outcome line.** After each `advisor` or `mcp__advisor__consult`
+  result that is not an error, write one text block before your next tool call, holding one line
+  at column 0: `consult-outcome: <caught|adjusted|confirmed|ignored> — <clause>`. Never write
+  that line in a file or in a SendMessage. `caught`: the advice found an error you then fixed.
+  `adjusted`: you changed your next action or an artifact with no error found. `ignored`: you did
+  not act on the advice; the clause says why. `confirmed`: the advisor agreed with what you were
+  doing.
 
 Weigh what it returns. Where it contradicts evidence you hold, record the disagreement in the
 artifact you are writing rather than switching silently. An advisor call is a bounded

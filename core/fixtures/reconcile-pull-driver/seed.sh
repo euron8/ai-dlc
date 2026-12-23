@@ -196,3 +196,98 @@ WRAP
     chmod +x "$r/$det"
   done
 }
+
+# --- the in-process passes (BL-878), for run.sh and reconcile-pull-driver-b/run.sh --------------------------------------
+# Each ip_* function is what `bash <the world copy of the subject> <args>` prints and exits with, as one pass in a fresh-bash
+# subshell (lib/inproc.sh). Stdin, redirections and prefix assignments (`PATH=... ip_pull ...`) reach the subject and end with the
+# call. INPROC_LOADED names the real file, so the copy is sourced inside the subshell and the pass is logged under the subject.
+# The caller sets REC (the world copy of reconcile/), REC_SRC, HOOK, HOOK_SRC and WORK.
+#   ip_pull | ip_apply | ip_er | ip_ro | ip_pk | ip_hook <args>...     ip_pull_at <reconcile dir> <args>...
+# readopt-override.sh sources reconcile/lib.sh, which as a program builds and exports a memo directory at source time and in a
+# subshell does not: ip_ro exports one of its own, so its children share a memo as they do under the program. pull.sh and apply.sh
+# source no lib.sh and emit-report.sh makes its memo in either form, so none of them is handed one.
+ip_pull() { ip_pull_at "$REC" "$@"; }
+ip_pull_at() { local r="$1"; shift; ( INPROC_LOADED="$REC_SRC/pull.sh"; ip_mark "$REC_SRC/pull.sh"; inproc_run "$r/pull.sh" pl_main "$@" ); }
+ip_apply() { ( INPROC_LOADED="$REC_SRC/apply.sh"; ip_mark "$REC_SRC/apply.sh"; inproc_run "$REC/apply.sh" apl_main "$@" ); }
+ip_er() { ( INPROC_LOADED="$REC_SRC/emit-report.sh"; inproc_run "$REC/emit-report.sh" er_main "$@" ); }
+ip_ro() {
+  local m rc
+  m="$(mktemp -d "$WORK/ro-memo.XXXXXX")" || return 125
+  ( INPROC_LOADED="$REC_SRC/readopt-override.sh"; export AI_DLC_RECONCILE_MEMO="$m"; inproc_run "$REC/readopt-override.sh" rov_main "$@" ); rc=$?
+  rm -rf "$m"
+  return "$rc"
+}
+ip_pk() { ( INPROC_LOADED="$REC_SRC/pull-key.sh"; inproc_run "$REC/pull-key.sh" pk_fingerprint "$@" ); }
+ip_hook() { ( INPROC_LOADED="$HOOK_SRC"; inproc_run "${HOOK%/*}/ai-dlc-answer-capture.sh" aac_main "$@" ); }
+# ip_mark <subject path>: under a counted run, one `#inproc` parent marker for the pass that follows, exported as FXCOUNT_PARENT in
+# the pass's own subshell, so apply.sh, emit-report.sh, readopt-override.sh and core-paths.sh started by it name the pass as their
+# parent (cells.decl's nested rows). One per pass of pull.sh and apply.sh: the judge holds the marker count to the inproc: row. The
+# id's counter is a file, so a pass inside a command substitution never reuses one.
+ip_mark() {
+  [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  local n=0
+  [ ! -f "$WORK/.ipn" ] || read -r n < "$WORK/.ipn"
+  n=$((n + 1)); printf '%s\n' "$n" > "$WORK/.ipn"
+  printf '#inproc\t%s\t\t%s\t%s\n' "i$$.p$n" "${FXCOUNT_PARENT:-}" "$1" 2>/dev/null >> "$FXCOUNT_LOG" || :
+  export FXCOUNT_PARENT="i$$.p$n"
+}
+# ip_twin <cell> <world dir> <out prefix> <pull|apply|er|ro|pk|hook> <args>...: one cli cell. The subject runs as a program on the
+# world, the world is put back from a copy at the same path, and the same call runs in process: <out prefix>.out/.err and
+# <out prefix>.rc are the in-process answer, <out prefix>.cli.* the program's, and the world the program left is kept at
+# $WORK/tw-<cell>. 0 when stdout, stderr and exit agree. Normalised, and nothing else: the pid of an exact
+# `APPLY-STARTED pid=<n>` line, the name of a run directory this call made, a minted `reconcile-log-<utc second>`.
+# Both sides read this call's stdin from the file IP_IN (default /dev/null); the detector log IP_LOG, when named, is emptied between them. The caller asserts the outcome itself.
+ip_twin() {
+  local id="$1" w="$2" o="$3" s="$4" sub; shift 4
+  case "$s" in
+    pull) sub="$REC/pull.sh" ;; apply) sub="$REC/apply.sh" ;; er) sub="$REC/emit-report.sh" ;;
+    ro) sub="$REC/readopt-override.sh" ;; pk) sub="$REC/pull-key.sh" ;; hook) sub="$HOOK" ;;
+    *) echo "FIXTURE BROKEN: ip_twin: no subject '$s'" >&2; return 2 ;;
+  esac
+  [ -d "$w" ] && [ ! -e "$w.tw" ] && [ ! -e "$WORK/tw-$id" ] && cp -Rp "$w" "$w.tw" || { echo "FIXTURE BROKEN: ip_twin $id: cannot copy $w" >&2; return 2; }
+  ls "$w/c/.git/ai-dlc-pull" 2>/dev/null | grep '^run-' > "$o.runs0"
+  FXCELL="$id" bash "$sub" "$@" > "$o.cli.out" 2> "$o.cli.err" < "${IP_IN:-/dev/null}"; echo "$?" > "$o.cli.rc"
+  [ -z "${IP_LOG:-}" ] || : > "$IP_LOG"
+  ip_norm "$w" "$o" "$o.cli.out" "$o.cli.err"
+  mv "$w" "$WORK/tw-$id" && mv "$w.tw" "$w" || { echo "FIXTURE BROKEN: ip_twin $id: cannot put $w back" >&2; return 2; }
+  case "$s" in
+    pull) ip_pull "$@" ;; apply) ip_apply "$@" ;; er) ip_er "$@" ;; ro) ip_ro "$@" ;; pk) ip_pk "$@" ;; hook) ip_hook "$@" ;;
+  esac > "$o.out" 2> "$o.err" < "${IP_IN:-/dev/null}"; echo "$?" > "$o.rc"
+  ip_norm "$w" "$o" "$o.out" "$o.err"
+  cmp -s "$o.cli.out.n" "$o.out.n" && cmp -s "$o.cli.err.n" "$o.err.n" && cmp -s "$o.cli.rc" "$o.rc"
+}
+ip_norm() { # <world> <out prefix> <file>...: <file>.n, normalised
+  local w="$1" o="$2" f r
+  shift 2
+  r="$(ls "$w/c/.git/ai-dlc-pull" 2>/dev/null | grep '^run-' | grep -vxF -f "$o.runs0" | head -1)"
+  for f in "$@"; do
+    sed -e 's/^APPLY-STARTED pid=[0-9][0-9]*$/APPLY-STARTED pid=N/' -e "s/${r:-run-no-directory-was-made}/run-THIS/g" \
+      -e 's/reconcile-log-[0-9]\{8\}T[0-9]\{6\}Z/reconcile-log-UTC/g' "$f" > "$f.n"
+  done
+}
+ip_diff() { # <out prefix>: what a disagreeing twin printed, one line
+  printf 'program rc=%s in process rc=%s; stdout: %s; stderr: %s' "$(cat "$1.cli.rc")" "$(cat "$1.rc")" \
+    "$(diff "$1.cli.out.n" "$1.out.n" | head -4 | tr '\n' '|' | cut -c1-300)" "$(diff "$1.cli.err.n" "$1.err.n" | head -4 | tr '\n' '|' | cut -c1-300)"
+}
+# tw_arm <exit wanted> <what> <ip_twin arguments>...: the twin as one ok/bad arm; prefix assignments reach both sides.
+tw_arm() {
+  local want="$1" what="$2"; shift 2
+  if ip_twin "$@" && [ "$(cat "$3.rc")" = "$want" ]; then ok "twin $1: $what: the program and the in-process pass agree byte for byte (stdout, stderr, exit $want)"
+  else bad "twin $1: $what: want exit $want; $(ip_diff "$3")"; fi
+}
+# hook_twins: the answer hook as a program and in process, on a call it records and on another tool's call, which it ignores.
+hook_twins() {
+  local q="Twin question?" w
+  for w in hook-rec hook-quiet; do
+    mkdir -p "$WORK/$w/c" && jq -n --arg q "$q" --arg n "$([ "$w" = hook-rec ] && echo AskUserQuestion || echo Read)" \
+      '{tool_name:$n,session_id:"fx-prd",tool_use_id:"fx-prd-tu",tool_response:{answers:{($q):"yes"}}}' > "$WORK/$w.json" || { echo "FIXTURE BROKEN: hook_twins $w" >&2; exit 2; }
+  done
+  CLAUDE_PROJECT_DIR="$WORK/hook-rec/c" IP_IN="$WORK/hook-rec.json" tw_arm 0 "an AskUserQuestion record" hook-rec "$WORK/hook-rec" "$WORK/hook-rec-o" hook
+  CLAUDE_PROJECT_DIR="$WORK/hook-quiet/c" IP_IN="$WORK/hook-quiet.json" tw_arm 0 "another tool's record" hook-quiet "$WORK/hook-quiet" "$WORK/hook-quiet-o" hook
+  if grep -q -- "$q" "$WORK/hook-rec/c/_bmad-output/operator-answers-history.md" && grep -q -- "$q" "$WORK/tw-hook-rec/c/_bmad-output/operator-answers-history.md" \
+     && [ -z "$(ls -A "$WORK/hook-quiet/c")$(ls -A "$WORK/tw-hook-quiet/c")" ]; then
+    ok "twin hook: both forms wrote the answered question to the history, and neither wrote anything for the other tool"
+  else
+    bad "twin hook: recorded in process/program: $(grep -c -- "$q" "$WORK/hook-rec/c/_bmad-output/operator-answers-history.md" 2>&1)/$(grep -c -- "$q" "$WORK/tw-hook-rec/c/_bmad-output/operator-answers-history.md" 2>&1); quiet left: $(ls -A "$WORK/hook-quiet/c" "$WORK/tw-hook-quiet/c" | tr '\n' ' ')"
+  fi
+}

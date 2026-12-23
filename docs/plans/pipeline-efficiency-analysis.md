@@ -68,14 +68,14 @@ re-reads s327 whole once it closes, with the sprints after it, and writes a new 
    A=docs/analysis/pipeline-efficiency-s317-s318/scripts; python3 -I $B/extract.py $OUT && python3 -I
    $A/spawns.py $OUT && python3 -I $A/analyze.py $OUT && python3 -I $B/roll.py $OUT > $OUT/roll.txt`, where
    `$OUT` is a fresh `mktemp -d` under the scratchpad. Control, run before the reading, at the fixed observation point `EXTRACT_WIN_END=2026-11-20T04:20:00Z`: run the
-   same chain into a second fresh `$OUT0` with that pin and every correction off, `EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0 ROLL_DERIVE_CONSTANTS=0 EXTRACT_QUEUED_HUMAN=0 ROLL_ADVISOR=0 ROLL_PRICE_FIX=0 EXTRACT_ADVISOR_TOOL=0 EXTRACT_TYPED_RESUME=0 ROLL_PER_STORY_ROW=0 EXTRACT_SLICED_READ=0`. Its whole-file `roll.txt` must `cmp` identical to the
+   same chain into a second fresh `$OUT0` with that pin and every correction off, `EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0 ROLL_DERIVE_CONSTANTS=0 EXTRACT_QUEUED_HUMAN=0 ROLL_ADVISOR=0 ROLL_PRICE_FIX=0 EXTRACT_ADVISOR_TOOL=0 EXTRACT_TYPED_RESUME=0 ROLL_PER_STORY_ROW=0 EXTRACT_SLICED_READ=0 ROLL_LOCAL_FAMILIES=0 EXTRACT_IDLE_GAP=0 EXTRACT_BLOCKED_HANDOFF=0 EXTRACT_GATE_RUN=0 EXTRACT_PULL_INFLIGHT=0`. Its whole-file `roll.txt` must `cmp` identical to the
    committed `docs/analysis/pipeline-efficiency-s323-complete-b261/out/roll.monotone-clock.txt`, and a `cmp` against
    `roll.default-clock.txt` must report a difference; a pin later than that one adds the next sprint's rows and fails
    the whole-file `cmp`. Then take the reading from the run on the defaults at the new pin: its `roll.txt` must DIFFER
    from the all-off `roll.txt`. The derived sprint edges read the first-parent main of `EXTRACT_GRAPH_REPO` (default
    `/Users/n8/git/graph`, read-only), so that checkout must be current before either run. Do not proceed on a failed
    control.
-   Instrument defects of BL-1265 (items 13 to 18 and 20): items 13 to 15, 17, 18 and 20 are each corrected by a switch on
+   Instrument defects of BL-1265 (items 13 to 18, 20 and 23 to 25): items 13 to 15, 17, 18, 20 and 23 to 25 are each corrected by a switch on
    by default (0 restores the previous output); item 16 is corrected when `LEAD_TIME_EDGES` names an `edges.tsv` path.
    State each where it moves a figure:
    - Item 13, `roll.py` omitted advisor dollars: the server-side `advisor` tool's tokens sit in
@@ -92,6 +92,11 @@ re-reads s327 whole once it closes, with the sprints after it, and writes a new 
    - Item 18, the per-story row without operator and long agent waits, (elapsed − operator wait − long agent wait) /
      stories; corrected by `ROLL_PER_STORY_ROW`.
    - Item 20, a sliced consult of a step file moved the step label; corrected by `EXTRACT_SLICED_READ`.
+   - Item 23, three local model families were priced at $0; corrected by `ROLL_LOCAL_FAMILIES`. A new local family is
+     added to `LOCAL` in `roll.py`.
+   - Item 24, a gap of an idle lead closed by no human record was agent wait (`EXTRACT_IDLE_GAP`), a blocked handoff ended
+     by `/restart` was charged (`EXTRACT_BLOCKED_HANDOFF`), and `gate-run.sh` was unknown (`EXTRACT_GATE_RUN`).
+   - Item 25, a pull session's command-in-flight time was operator wait; corrected by `EXTRACT_PULL_INFLIGHT`.
 
 4. Dispatch one reader per step from action 2, in parallel, each as a read-only background `Agent`. Each
    brief carries the time sentence of action 0 and the preamble of the previous run (`steps/` README of the

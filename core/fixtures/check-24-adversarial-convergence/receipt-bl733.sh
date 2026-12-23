@@ -125,9 +125,9 @@ mkdir -p "$B/map/s9/shards/stories-p1" && ln -s "$B/full/s9/stories" "$B/map/s9/
 fi
 # THE WORLD IS WHAT IT CLAIMS: the split renumbers (today's ordinal 09 is story-08b), and the two
 # owed-group derivations differ on it, so a receipt keyed on {1,4,5} discriminates.
-m="$(bash "$SD/merge-adversarial-shards.sh" --map "$B/map/s9/shards/stories-p1" 2>/dev/null)" || exit 9
+m="$(rcpt_sub "$SD/merge-adversarial-shards.sh" merge_main --map "$B/map/s9/shards/stories-p1" 2>/dev/null)" || exit 9
 case "$m" in *"09	story-08b.md"*) ;; *) echo "receipt: --map does not renumber at the split" >&2; exit 9 ;; esac
-g19="$(bash "$SD/partition-document.sh" --cross-groups 19)" && g20="$(bash "$SD/partition-document.sh" --cross-groups 20)" || exit 9
+g19="$(rcpt_sub "$SD/partition-document.sh" pdoc_main --cross-groups 19)" && g20="$(rcpt_sub "$SD/partition-document.sh" pdoc_main --cross-groups 20)" || exit 9
 idiff="$(awk -F'\t' 'FNR == NR { o[$1] = $2; next } o[$1] != $2 { printf "%s ", $1 }' <(printf '%s\n' "$g19") <(printf '%s\n' "$g20"))"
 [ "$idiff" = "3 5 6 " ] || { echo "receipt: the index-diff control is '$idiff', not '3 5 6 '" >&2; exit 9; }
 

@@ -81,7 +81,8 @@
 # must be resolved before anything is written, or (finish) a WORKLIST row withholds the stamp (an
 # advisory row does not).
 #
-# THE RUN: `<consumer git-dir>/ai-dlc-pull/run-<utc>-<pid>/` holds `raw/` (emit-report.sh --keep-raw),
+# THE RUN: `<consumer git-dir>/ai-dlc-pull/run-<utc>-<pid>/` (`run-<utc>-<pid>.<n>`, n from 2, when that name is
+# taken: pl_setup) holds `raw/` (emit-report.sh --keep-raw),
 # `region`, `decisions.tsv` and the subjects' own logs. `<git-dir>/ai-dlc-pull/pull-writes` records
 # the pull's own writes (pl_writes_record). `<git-dir>/ai-dlc-pull/asks.tsv` is the pull's
 # ask ledger (conflict hunks, classify blocks tagged conflict or blend, gated deletions), read by apply.sh's
@@ -410,8 +411,11 @@ pl_setup() {
   [ -n "$GD" ] || refuse "consumer-git-dir" 2
   mkdir -p "$GD/ai-dlc-pull" || refuse "run-dir" 2
   LEDGER="$GD/ai-dlc-pull/asks.tsv"
-  RUN="$GD/ai-dlc-pull/run-$(date -u +%Y%m%dT%H%M%SZ)-$$"
-  mkdir "$RUN" || refuse "run-dir" 2
+  local run n=2
+  run="$GD/ai-dlc-pull/run-$(date -u +%Y%m%dT%H%M%SZ)-$$"; RUN="$run"
+  # Two setups in one process and one second: the later takes `<name>.<n>`. No `-` in the suffix: `${t%-*}` orders runs by second.
+  while [ -e "$RUN" ] && [ "$n" -le 99 ]; do RUN="$run.$n"; n=$((n + 1)); done
+  { [ ! -e "$RUN" ] && mkdir "$RUN"; } || refuse "run-dir" 2
   : > "$RUN/decisions.tsv"
 }
 # pl_flush_decisions: the run's rows join the tracked decisions file. Called only after the last

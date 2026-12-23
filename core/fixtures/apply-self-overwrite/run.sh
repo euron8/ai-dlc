@@ -14,29 +14,22 @@
 # `reconcile/apply.sh <dist> <base> <consumer> <theirs>`, a relative path inside the installed
 # skill, i.e. that exact copy. The driver overwrote itself while running.
 #
-# `git show > "$cons"` is a shell redirect: open+truncate+write, SAME INODE. bash executes a script
-# by reading it incrementally and keeping a byte offset, so after the truncate its next read lands
-# at the same offset in DIFFERENT content.
-#
-# THE QUESTION WAS SETTLED BY EXPERIMENT BEFORE ANY FIX, because the answer decides whether the
-# defect is live or latent:
-#
-#   in-place overwrite (same inode)   bash resumed inside the NEW text, ran the replacement's
-#                                     tail, and exited rc=0
-#   atomic replace via mv (new inode) unaffected; the original ran to completion
-#   no replacement (control)          unaffected
-#
-# Then reproduced on a scratch consumer installed at 0.310.0 and pulled to 0.312.0. Same dist,
-# same range, same tree, same 8 pure-applies; the ONLY variable was where the running copy lived:
+# `git show > "$cons"` is a shell redirect: open+truncate+write, SAME INODE. bash reads a script incrementally and keeps a
+# byte offset, so for a driver whose code sits at the TOP LEVEL the next read after the truncate lands at the same offset in
+# DIFFERENT content. Reproduced on a scratch consumer pulled 0.310.0 -> 0.312.0, the only variable being where the running
+# copy lived:
 #
 #   running copy = the consumer's own     rc=2, `line 251: syntax error near ';;'`, stamp
 #                                         withheld, .ai-dlc-applying LEFT, tree partially applied
 #   running copy = out-of-tree (control)  rc=0, no stderr, re-stamped, marker cleared
 #
-# THE ABORT IS THE LUCKY END OF THE BAND, and that is why this fixture asserts a POSITIVE outcome
-# rather than the absence of that particular message. Whether the shifted bytes fail to parse or
-# merely parse into something else is not under anyone's control — the bash arm above shows the
-# same mechanism producing rc=0 with the wrong code executed.
+# and in a bare bash experiment the shifted text parsed, so the run ended rc=0 having executed the replacement's tail.
+#
+# THAT MECHANISM IS NOT LIVE ON THE SHIPPED DRIVER. Since 0.1215.0 (93dbc3a95) apply.sh is one function, `apl_main`, and
+# bash has parsed all of it before it runs a line, so an in-place write of the running file changes nothing the run does.
+# From then until the inode clause was added, assertion 1 (rc, no stderr, theirs on disk) could not fail on that defect.
+# What it holds now is the PROTECTION itself: the write is `.incoming.$$` + `mv`, a new inode, which is what an unwrapped
+# driver needs. So assertion 1 also requires that the driver's path holds a different inode after the run than before it.
 #
 # HOW IT DRIVES THE REAL SCRIPT. A synthetic pull: two throwaway git repos where the distribution
 # carries `core/skills/ai-dlc-update/reconcile/apply.sh` and the consumer carries it at the mapped
@@ -66,15 +59,36 @@
 # tree. Assertion 8 holds that state, and the battery's M8 restores the marker arm.
 #
 # lib.sh resolves reconcile/ in either layout from its own directory, sets the shell options, and
-# owns W and its one EXIT trap.
+# owns W and its EXIT trap, which this file replaces only around the load of apply.sh.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 NAME="apply-self-overwrite"
 [ -f "$HERE/lib.sh" ] || { echo "$NAME: FIXTURE BROKEN — $HERE/lib.sh is absent; nothing was asserted" >&2; exit 2; }
 . "$HERE/lib.sh"
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 
 echo "$NAME:"
 
+# PRE-WRAP CONSUMER GATE (BL-878). A core fixture ships ahead of its subject: an apply.sh with neither the `apl_main() {` line
+# nor the column-0 source guard predates the wrap, and loading it would run its whole body. Neither half is a named SKIP
+# (exit 0 on a consumer, FIXTURE BROKEN in the distribution); exactly one half FAILS; an unreadable subject is FIXTURE BROKEN.
+grep -q '^apl_main() {' "$REC/apply.sh"; _wd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$REC/apply.sh"; _wg=$?
+case "$_wd$_wg" in
+  00) : ;;
+  11) echo "SKIP: $NAME: $REC/apply.sh predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;;
+  01|10) bad "$REC/apply.sh carries one half of the in-process wrap (grep exits: apl_main line $_wd, column-0 source guard $_wg) -- a respelled subject this fixture cannot drive"
+     echo; echo "$NAME: FAIL ($fails)" >&2; exit 1 ;;
+  *) echo "FIXTURE BROKEN: cannot read $REC/apply.sh (grep exits $_wd, $_wg)" >&2; exit 2 ;;
+esac
 echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/apply.sh"
+# The load sources apply.sh in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
+trap 'rm -rf "$W"; echo "FIXTURE BROKEN: loading $REC/apply.sh ended the run" >&2; exit 2' EXIT
+inproc_load "$REC/apply.sh" || { echo "FIXTURE BROKEN: inproc_load of $REC/apply.sh failed" >&2; exit 2; }
+trap 'rm -rf "$W"' EXIT
 worlds "$W/s" "$REC"
 
 # A predicate answering 2 could not stand up its world. For the two sanity predicates every arm
@@ -98,6 +112,8 @@ ok "the driven apply.sh classified its OWN path as a pure-apply and wrote it"
 
 arm self "the driver ran to completion while replacing itself, and THEIRS landed (rc=0, no stderr)" \
          "the driver did not survive replacing itself"
+arm cellpass "cli-pass: the live run as a program and in process agree byte for byte on stdout, stderr and exit (0)" \
+             "cli-pass: the live run as a program and in process differ"
 arm row "  and it reports the self-update, so the operator knows the rows came from the previous driver" \
         "the driver replaced itself and said nothing: the operator cannot tell that the worklist below was produced by the pre-range rules"
 arm silent "  and it is SILENT on a run that does not replace the driver (same tree, second run)" \
@@ -124,6 +140,8 @@ arm rowtext "the driver-self-update row no longer prescribes a bare re-run, and 
             "the driver-self-update row is wrong"
 arm diag "the bare re-run is refused (rc=1, nothing written) and the refusal names the post-apply cause with the stamp it matched" \
          "the bare re-run was not refused with the post-apply diagnosis"
+arm cellrefuse "cli-refuse: the refused re-run as a program and in process agree byte for byte on stdout, stderr and exit (1)" \
+               "cli-refuse: the refused re-run as a program and in process differ"
 arm stale "  and a report that is stale because UPSTREAM moved still gets the two-cause refusal, not the post-apply diagnosis" \
           "a stale-upstream report was misdiagnosed"
 arm marker "  and a marker over an UNWRITTEN tree is not read as post-apply: listed refusal, no matched record, no --finish, stamp and driver still at base" \

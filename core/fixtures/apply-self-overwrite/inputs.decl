@@ -1,5 +1,9 @@
 # apply-self-overwrite copies the reconcile/ directory whole into synthetic dist and consumer worlds
 # (lib.sh mk_dist, mk_cons) and drives the consumer's copy of apply.sh. The directory is the subject.
 !core/skills/ai-dlc-update/reconcile/
+!core/skills/ai-dlc-update/reconcile/apply.sh
 # preamble.sh is sourced first by run.sh; non-discriminating, declared never required.
 core/fixtures/lib/preamble.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh

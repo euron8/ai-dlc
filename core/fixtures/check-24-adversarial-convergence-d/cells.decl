@@ -1,7 +1,10 @@
 # check-24-adversarial-convergence-d's starts (BL-879 grammar; BL-1268 item 12). Shard d runs units k3 and k3c of
-# core/fixtures/check-24-adversarial-convergence/run.sh; the pinned worlds ask the installed copy in force at
-# scripts/ai-dlc/validate-adversarial-convergence.sh, which the invocation judge's install map counts against the core/scripts/
-# row. k3_cell starts that copy as a program through vac_run, tagged cli-<label>.
-cli core/scripts/validate-adversarial-convergence.sh cli-k3-pin
-cli core/scripts/validate-adversarial-convergence.sh cli-k3-pin-ctl
-cli core/scripts/validate-adversarial-convergence.sh cli-k3c-pinold
+# core/fixtures/check-24-adversarial-convergence/run.sh. The pinned worlds k3-pin and k3c-pinold are laid out as core/scripts/ and
+# asked in process. World k3-pinctl keeps the installed layout scripts/ai-dlc/, which the invocation judge's install map counts
+# against the core/scripts/ row, and k3_cell starts its validator once, tagged from VAC_CELL.
+e2e core/scripts/validate-adversarial-convergence.sh e2e-k3-pin-ctl why=installed-layout answer: arm K3 finds the partitioner in force at the pass under scripts/ai-dlc/ and convicts on its map, exit 1
+# The world builder and the validator are asked in process; these are the programs they start.
+nested core/scripts/validate-adversarial-convergence.sh core/scripts/partition-document.sh why=the validator (arms K2, K3 and L) starts it as a program; the fixture asks the parent in process and never tags its children
+nested core/scripts/merge-adversarial-shards.sh core/scripts/partition-document.sh why=the merge starts it as a program; the fixture asks the parent in process and never tags its children
+nested core/scripts/merge-adversarial-shards.sh core/scripts/partition-subject.sh why=the merge starts it as a program; the fixture asks the parent in process and never tags its children
+nested core/scripts/partition-subject.sh core/scripts/partition-document.sh why=the subject partitioner starts it as a program; the fixture asks the parent in process and never tags its children

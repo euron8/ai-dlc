@@ -167,22 +167,22 @@ build() {
     pass "$w" architecture 1 architecture.md "$v1" 2 0 EXIT_CONDITION_MET 2026-09-29T11:00:00Z "$TWO" "$TWOX"
     doc arch 2 > "$B/$w/$D/architecture.md"; v2="$(sha "$B/$w/$D/architecture.md")"
   done
-  repair "$B/repaired/$D/architecture-repair-p1.md" architecture.md "$(sha_of repaired 1)" "$(sha_of repaired 2)" 1.md#F-1 cross-1.md#F-1
+  repair "$B/repaired/$D/architecture-repair-p1.md" architecture.md "$(doc_sha repaired 1)" "$(doc_sha repaired 2)" 1.md#F-1 cross-1.md#F-1
   # unlinked: the record claims v0 -> v2; v0 is no sha the pass notarized (and no J2 link either).
   doc arch 0 > "$B/v0"; v0="$(sha "$B/v0")"
-  repair "$B/unlinked/$D/architecture-repair-p1.md" architecture.md "$v0" "$(sha_of unlinked 2)" 1.md#F-1 cross-1.md#F-1
-  repair "$B/twof1/$D/architecture-repair-p1.md" architecture.md "$(sha_of twof1 1)" "$(sha_of twof1 2)" 1.md#F-1
+  repair "$B/unlinked/$D/architecture-repair-p1.md" architecture.md "$v0" "$(doc_sha unlinked 2)" 1.md#F-1 cross-1.md#F-1
+  repair "$B/twof1/$D/architecture-repair-p1.md" architecture.md "$(doc_sha twof1 1)" "$(doc_sha twof1 2)" 1.md#F-1
   # stalepass: p1 NOT_MET with 1.md#F-1, repaired v1 -> v2 by repair-p1; p2 MET over v2 carries its OWN
   # 1.md#F-1, which no record of pass 2 names. Ids collide across passes; the record is pass 1's.
   world stalepass || return 1
   doc arch 1 > "$B/stalepass/$D/architecture.md"
-  pass stalepass architecture 1 architecture.md "$(sha_of stalepass 1)" 4 0 EXIT_CONDITION_NOT_MET 2026-09-29T11:00:00Z "$TWO"
-  repair "$B/stalepass/$D/architecture-repair-p1.md" architecture.md "$(sha_of stalepass 1)" "$(sha_of stalepass 2)" 1.md#F-1
+  pass stalepass architecture 1 architecture.md "$(doc_sha stalepass 1)" 4 0 EXIT_CONDITION_NOT_MET 2026-09-29T11:00:00Z "$TWO"
+  repair "$B/stalepass/$D/architecture-repair-p1.md" architecture.md "$(doc_sha stalepass 1)" "$(doc_sha stalepass 2)" 1.md#F-1
   # Pass 1's serial record moves v2 -> v3, so pass 1's records DO link from p2's notarized sha (and not by
   # an identity triple, which links nothing): only reading pass M's own records keeps the key open.
-  repair "$B/stalepass/$D/architecture-serial-repair-p1.md" architecture.md "$(sha_of stalepass 2)" "$(sha_of stalepass 3)" 1.md#F-1
+  repair "$B/stalepass/$D/architecture-serial-repair-p1.md" architecture.md "$(doc_sha stalepass 2)" "$(doc_sha stalepass 3)" 1.md#F-1
   doc arch 2 > "$B/stalepass/$D/architecture.md"
-  pass stalepass architecture 2 architecture.md "$(sha_of stalepass 2)" 1 0 EXIT_CONDITION_MET 2026-09-29T12:00:00Z "$TWO"
+  pass stalepass architecture 2 architecture.md "$(doc_sha stalepass 2)" 1 0 EXIT_CONDITION_MET 2026-09-29T12:00:00Z "$TWO"
   # dirrepaired: graph s320 stories-p4's shape -- a DIRECTORY artifact notarized as a `<stem>@<sha>` list,
   # a merged pass with per-story shards (and the merge's shard ids, so arm K is quiet), and a joined
   # repair record with one entry per story file, each chaining from that story's notarized sha.
@@ -230,19 +230,19 @@ build() {
   for w in ident partlink seriallink; do
     world "$w" || return 1
     doc arch 1 > "$B/$w/$D/architecture.md"
-    pass "$w" architecture 1 architecture.md "$(sha_of x 1)" 2 0 EXIT_CONDITION_MET 2026-09-29T11:00:00Z "$TWO" "$TWOX"
+    pass "$w" architecture 1 architecture.md "$(doc_sha x 1)" 2 0 EXIT_CONDITION_MET 2026-09-29T11:00:00Z "$TWO" "$TWOX"
     doc arch 2 > "$B/$w/$D/architecture.md"
   done
   # ident: one triple notarized -> notarized; no byte moved.
-  repair "$B/ident/$D/architecture-repair-p1.md" architecture.md "$(sha_of x 1)" "$(sha_of x 1)" 1.md#F-1 cross-1.md#F-1
+  repair "$B/ident/$D/architecture-repair-p1.md" architecture.md "$(doc_sha x 1)" "$(doc_sha x 1)" 1.md#F-1 cross-1.md#F-1
   # partlink: one record, two triples; only the first starts from the notarized sha.
-  repair "$B/partlink/$D/architecture-repair-p1.md" architecture.md "$(sha_of x 1)" "$(sha_of x 2)" 1.md#F-1
-  { printf '\n- artifact: %s/unrelated.md\n- artifact_sha_before: %s\n- artifact_sha_after: %s\n' "$D" "$(sha_of x 7)" "$(sha_of x 8)"
+  repair "$B/partlink/$D/architecture-repair-p1.md" architecture.md "$(doc_sha x 1)" "$(doc_sha x 2)" 1.md#F-1
+  { printf '\n- artifact: %s/unrelated.md\n- artifact_sha_before: %s\n- artifact_sha_after: %s\n' "$D" "$(doc_sha x 7)" "$(doc_sha x 8)"
     printf '\n### F-1 — MAJOR\n- source: cross-1.md#F-1\n- disposition: repaired\n- edit: %s/unrelated.md:3\n- derivation: n/a\n' "$D"
   } >> "$B/partlink/$D/architecture-repair-p1.md"
   # seriallink: the repair record links; the serial record starts from a sha the pass never notarized.
-  repair "$B/seriallink/$D/architecture-repair-p1.md" architecture.md "$(sha_of x 1)" "$(sha_of x 2)" 1.md#F-1
-  repair "$B/seriallink/$D/architecture-serial-repair-p1.md" unrelated.md "$(sha_of x 7)" "$(sha_of x 8)" cross-1.md#F-1
+  repair "$B/seriallink/$D/architecture-repair-p1.md" architecture.md "$(doc_sha x 1)" "$(doc_sha x 2)" 1.md#F-1
+  repair "$B/seriallink/$D/architecture-serial-repair-p1.md" unrelated.md "$(doc_sha x 7)" "$(doc_sha x 8)" cross-1.md#F-1
   # dupid: findings_major 2 over two MAJOR headings that are ONE key (two `section 1` shards); one deferral.
   coe_world dupid 2026-09-29T11:00:00Z 2 0 "$TWO" "$TWO" || return 1
   defer "$B/dupid/$D/coe-deferral-p1.md" requirements 1.md#F-1
@@ -271,15 +271,15 @@ build() {
   for w in ordk10 ordctl ordpad; do
     world "$w" || return 1
     doc arch 1 > "$B/$w/$D/architecture.md"
-    pass "$w" architecture 1 architecture.md "$(sha_of x 1)" 3 0 EXIT_CONDITION_MET 2026-09-29T11:00:00Z \
+    pass "$w" architecture 1 architecture.md "$(doc_sha x 1)" 3 0 EXIT_CONDITION_MET 2026-09-29T11:00:00Z \
       "part 01|F-1|MAJOR" "part 10|F-1|MAJOR" "cross-part group 1 (1,10)|F-1|MAJOR"
     doc arch 2 > "$B/$w/$D/architecture.md"
   done
-  repair "$B/ordk10/$D/architecture-repair-p1.md" architecture.md "$(sha_of x 1)" "$(sha_of x 2)" 1.md#F-1 10.md#F-1 cross-01.md#F-1
-  repair "$B/ordctl/$D/architecture-repair-p1.md" architecture.md "$(sha_of x 1)" "$(sha_of x 2)" 1.md#F-10 10.md#F-1 cross-1.md#F-1
-  repair "$B/ordpad/$D/architecture-repair-p1.md" architecture.md "$(sha_of x 1)" "$(sha_of x 2)" 01.md#F-1 10.md#F-1 cross-1.md#F-1
+  repair "$B/ordk10/$D/architecture-repair-p1.md" architecture.md "$(doc_sha x 1)" "$(doc_sha x 2)" 1.md#F-1 10.md#F-1 cross-01.md#F-1
+  repair "$B/ordctl/$D/architecture-repair-p1.md" architecture.md "$(doc_sha x 1)" "$(doc_sha x 2)" 1.md#F-10 10.md#F-1 cross-1.md#F-1
+  repair "$B/ordpad/$D/architecture-repair-p1.md" architecture.md "$(doc_sha x 1)" "$(doc_sha x 2)" 01.md#F-1 10.md#F-1 cross-1.md#F-1
 }
-sha_of() { doc arch "$2" > "$B/.v"; sha "$B/.v"; }
+doc_sha() { doc arch "$2" > "$B/.v"; sha "$B/.v"; }
 if [ ! -f "$B/.built" ]; then
   build || { echo "receipt: a world could not be built under $B" >&2; exit 9; }
   : > "$B/transcript.jsonl"

@@ -1,0 +1,5 @@
+# apply.sh's two program starts, the consumer's own installed copy, each compared byte for byte (stdout, stderr, exit) with an
+# in-process pass over the same consumer at the same path (lib.sh drive, p_cell): the live run (exit 0) and the refused
+# re-run (exit 1).
+cli core/skills/ai-dlc-update/reconcile/apply.sh cli-pass
+cli core/skills/ai-dlc-update/reconcile/apply.sh cli-refuse

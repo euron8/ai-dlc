@@ -367,7 +367,7 @@ Execute the sub-skills back-to-back, with no pause for human input between them:
    headings also carry their id, `### F-<n> — MAJOR — <title>` (THE FINDING ID, same header).
 
    **Every seat writes its file early and closes it with a completion line.** Its brief tells
-   it to Write the file's header first, append each finding as soon as it is verified, and,
+   it to Write the file's header first, without its verdict value or `advisor:` line, append each finding as soon as it is verified, and,
    when it has finished and only then, close it with ONE Bash call,
    `<lead engine>/wait-for-deliverable.sh --mark <file> <step> <seat> <shard> findings=<n>`,
    which appends `seat-complete: <step> <seat> <shard> key=<k> sha=<hex> findings=<n>` (`key=<k>` on a review shard only), where `<shard>`
@@ -767,7 +767,7 @@ document and subject modes narrow, and a set that falls to the full map carries 
 the header line), plus the cross shard
 (which still reads the whole subject); the merge refuses a shard outside that set and the convergence
 validator refuses a dispatched set that differs from it. Every adversary brief, sharded or not, also carries the early-write instruction of
-"Validation cycle" item 1: header first, each finding appended as verified, and ONE final
+"Validation cycle" item 1: header first without its verdict value, each finding appended as verified, and ONE final
 act once it has finished, never with the header: the ONE Bash call
 `scripts/ai-dlc/wait-for-deliverable.sh --mark <shard path> <step> adversary <shard> findings=<n>`,
 which appends `seat-complete: <step> adversary <shard> sha=<hex> findings=<n>`. That call is the

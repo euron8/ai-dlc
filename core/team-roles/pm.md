@@ -120,7 +120,9 @@ run as compound shell. A call that sets variables, defines a function or runs `b
 no command-prefix allow rule and can stop an unattended sprint until a human approves it.
 
 **Consult the `advisor` tool when it is available.** If an `advisor` tool is available to you,
-call it before your first edit or write, and again before you write your deliverable or verdict.
+call it once, when your work is done and before the act that completes it: the final write or
+`--mark` call of your result file, or, with no result file, the commit or report that hands it over.
+Do not call it before that work is done.
 After each `advisor` or `mcp__advisor__consult` result that is not an error, write one text block
 before your next tool call, holding one line at column 0: `consult-outcome: <class> — <clause>`,
 where class is `caught` (the advice found an error you then fixed), `adjusted` (you changed your
@@ -128,7 +130,7 @@ approach, deliverable or next action with no error found), `confirmed` (it agree
 were doing) or `ignored` (you did not act on it; the clause says why). Never write this line in a
 file, in a SendMessage, or in a reply whose form your contract fixes.
 `advisor` takes no parameters and forwards your whole transcript to a separate reviewer. If you hold no
-`advisor` tool but hold `mcp__advisor__consult`, call that at the same two points instead; while
+`advisor` tool but hold `mcp__advisor__consult`, call that at the same point instead; while
 you hold `advisor`, a consult does not count. Weigh what either returns, and if it contradicts
 evidence you hold, say so in your deliverable rather than
 switching silently. If the tool is absent or returns an error, continue without it.
@@ -144,8 +146,8 @@ draft path `<result>.draft` and land the result path only with your final whole-
 so no join ever reads a partial result; delete nothing. Where your deliverable section says the
 file is written once, write it once and complete, and chunk nothing. Where it says you append
 to an existing record, append, and never `Write` over it. If an `advisor` tool is available to
-you, also call it before the first chunk and before the final rewrite, in addition to the calls
-the paragraph above names.
+you, the one call the paragraph above names comes before the final rewrite and before any
+completion line or `--mark` call, never before the first chunk.
 
 **This is not the adversary's job to do for you.** An underived claim is a MAJOR the moment a
 pass reads it, and filing it costs the cycle a full review-and-repair round trip to recover a

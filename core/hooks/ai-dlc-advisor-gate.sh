@@ -133,18 +133,41 @@
 #     no refspec or branch property separates them from a sprint push. RESIDUAL COST: that step
 #     reads a failed push as UN-SYNCED and continues, so a lead that does not act on the deny
 #     reason (call the advisor, retry) defers step 2 for that invocation. It never wedges.
-#   A TEAMMATE (hook input carries `agent_id`): a verdict or repair-record write through
-#   Edit/Write/MultiEdit, judged on its own transcript:
-#       team-roles/gate-adjudicator.md:32 `<gate_nonce>.verdict.json`, :51 `.part-<i>of<N>.jsonl`
-#       steps/_gate-procedures.md:737 `<artifact>-adversarial-p<M>.md`, :759 and :814 shard parts
-#       team-roles/remediator.md:97 `<artifact>-repair-p<M>.md`, :31 and :56 shard parts,
-#         the party and elicitation repair records (_gate-procedures.md:390, :556)
-#       team-roles/qa.md:487 `-qa-validation*.md`, steps/implementation.md:601 its shard dir
-#       team-roles/code-reviewer.md:101 `-code-review.md`, steps/implementation.md:375 its shards
-#     Each role file's advisor paragraph says "again before you write your deliverable or
-#     verdict". So a re-write of a path this agent already wrote un-denied is NOT a new gated
-#     action: one call covers one deliverable, and a Write followed by fixing Edits costs one
-#     advisor call, not one per Edit. A teammate's `git push` is NOT gated (option A).
+#   A TEAMMATE (hook input carries `agent_id`): the act that COMPLETES a deliverable, judged on its own
+#   transcript. Each role file's advisor paragraph says "call it once, when your work is done and before
+#   the act that completes it". Three acts are gated, all kind `verdict`:
+#     WRITE-ONCE FILE: any Edit/Write/MultiEdit to it.
+#       team-roles/gate-adjudicator.md `<gate_nonce>.verdict.json`, its `.part-<i>of<N>.jsonl`
+#       team-roles/remediator.md `gate-adjudication/<nonce>.repair.md`, and `<record>-answer-<n>.md`
+#       team-roles/ops.md `ops-repair-p<M>.md`
+#       team-roles/qa.md `-qa-validation*.md`, team-roles/code-reviewer.md `-code-review.md`, outside a
+#         shard dir (chunked at `<result>.draft`, then landed by one whole-file Write)
+#     MARK: a Bash `wait-for-deliverable.sh --mark` or `--mark-repair` on a file grown in place.
+#       steps/_gate-procedures.md `<artifact>-adversarial-p<M>.md` and its shards
+#       team-roles/remediator.md repair parts, and `<artifact>-repair-p<M>.md`, party and elicitation
+#         repair records included
+#       team-roles/code-reviewer.md and appendix/qa-shard.md review shards
+#       Its path is read through the command's own variables and `cd` segments; a variable assigned two
+#       values in one command is not read, so its path resolves to nothing. A teammate mark is gated
+#       unless its path resolves to an absolute path, or one under `_bmad-output/` or `docs/`, that
+#       matches no gated class. KNOWN, NOT MATCHED: a mark run by `eval`, by `xargs`, from a here-doc fed
+#       to a shell, or in a `$( )` that shares its double-quoted string with other text.
+#       KNOWN, NO CLASS: an elicitation shard, `shards/<artifact>-elicitation/<n>.md`; its writes and its
+#       mark are never asked for a consult.
+#     CLOSING WRITE: an Edit/Write/MultiEdit to a file grown in place whose new text carries an
+#       `advisor:` line, a `shard-verdict:` or `verdict:` value, or a `seat-complete:` or
+#       `repair-complete:` line.
+#     Every other write to a file grown in place is not gated and not recorded: the header a brief has a
+#     seat Write first, and each finding appended as it is verified. RESIDUAL: a closing line in a
+#     file's FIRST write is judged by the plain test, and that write then exempts the file.
+#     THE ANCHOR: for a mark or a closing write, an attempt counts only when it is later than this
+#     agent's first un-errored Edit/Write/MultiEdit since its last gated action, or inside THE WINDOW. So
+#     a consult made before the work began does not clear the act that completes it. With no such edit
+#     the plain test decides, as it does for a write-once file.
+#     A re-write or re-mark of a file this agent already completed un-denied is NOT a new gated action,
+#     so fixes after a refused mark cost no second call. Two paths are one file when they are equal or
+#     one is a `/`-suffix of the other that itself holds a `/`. A teammate's `git push` is NOT gated
+#     (option A).
 #     That exemption ENDS at a re-dispatch: a `user` line carrying TEXT (a string, or a `text`
 #     block -- not a `tool_result`) after the earlier write clears every recorded path, so the
 #     next write of the same verdict is a new gated action. Measured on graph's granted subagent
@@ -159,31 +182,11 @@
 #     gated action does not move. RESIDUAL COST: 2 of those 14 lines were the harness's
 #     "Your response above was cut off mid-stream" continuation, not a re-dispatch; such a
 #     resumed write now costs one more advisor call. It never wedges.
-#     THE HEADER-ONLY FIRST WRITE (BL-567) is NOT a gated action. The early-write instruction
-#     (_gate-procedures.md "Validation cycle" item 1; adversary.md item 5) has every review shard
-#     Write its header FIRST, before verifying anything; measured on graph s319, 17 of 19 adversary
-#     shards were denied on exactly that write, and several then wrote nothing until finished, so
-#     their beats scored them ABSENT. A teammate Write to a review shard (not a repair shard) is
-#     header-only when it carries no finding heading. Two shard families, each with its own heading:
-#     an adversary shard (`/shards/<x>-p<N>/<f>.md`) heads findings `###` to `######`; a code-review
-#     or QA shard (`docs/reviews/.../shards/<x>(code-review|qa-validation)<y>/<f>.md`, the dirs the
-#     verdict kind covers, pass 1 carrying no `-p<N>`) heads them `####` to `######`
-#     (merge-review-shards.sh), and its template's empty `### Critical`/`### Important`/
-#     `### Suggestions` containers (qa.md and code-reviewer.md "Findings Template") are header, so
-#     `###` is not a finding there. Neither may carry an `F-<n>` heading (party seats use `## F-1`), no
-#     `seat-complete:` and no `<x>verdict:` line is allowed AND NEVER RECORDED -- recording it would
-#     make the write that adds the first finding a "re-write" and acquit it. A provenance block
-#     with counts and no verdict is header (the s319 shards' own first writes). Write only: an
-#     Edit is judged as before, so the Edit adding the first finding owes the consult. Measured
-#     over graph's 461 subagent first-writes to a planning-artifacts review shard (repair shards
-#     excluded): 104 header-only, 90 of them denied.
-#     KNOWN: a header-only Write over a file already holding findings is not gated (it deletes
-#     them; the merge's seat-complete count still refuses the shard).
 #   UNMEASURED: agent teams. A top-level teammate (not a subagent) carries no `agent_id`, so it is
 #   judged as a LEAD on its own `transcript_path`: its pushes are gated and its verdict writes are
 #   not. No team transcript was available to measure which file that path names.
 #   NOT gated anywhere: the lead's `join-remediator-shards.sh` or any merge script, a branch
-#   delete, a Bash write by a teammate (the pipeline instructs Edit/Write for every record).
+#   delete, a teammate's Bash call other than a mark (the pipeline instructs Edit/Write for every record).
 #
 # THE NO-VERIFY DENY (BL-562). A ref-moving `git push` segment whose last `--verify`/`--no-verify`
 # word is `--no-verify` (or its unambiguous abbreviations `--no-veri`, `--no-verif`) is DENIED
@@ -213,7 +216,7 @@
 # recent advisor attempt must come AFTER the line of the most recent gated action OF THE SAME
 # KIND as the incoming call. The kinds are push, PR merge (`gh pr merge` and the MCP merge), gate
 # `close`, gate entry (`gate-run.sh arms` or Check 12 gate-log append), and a teammate's
-# verdict/repair-record write. So one call before a release's push also covers that release's
+# verdict/repair-record write or mark. So one call before a release's push also covers that release's
 # merge, while the next push owes its own.
 # The kind rides on each recorded call in the same single pass; there is no new file, and no knob
 # bears on the kinds (the re-read knobs, `ADVISOR_GATE_REREADS` and `ADVISOR_GATE_NET` under THE
@@ -417,37 +420,71 @@ def leadkind:
            | add // 0) > 0 then "gatelog" else "" end)
     end
   else "" end;
+# THE TEAMMATE CLASSES (header, A TEAMMATE). `wonce`: the file is written once, so its Write completes it.
+# `grown`: it is written early and grown in place, so its mark, or a write of a closing line, completes it.
+def inshard: test("/shards/[^/]+-p[0-9]+/[^/]+\\.md$")
+  or test("/shards/[^/]+-repair/[^/]+\\.md$")
+  or test("/docs/reviews/(.+/)?shards/[^/]*(qa-validation|code-review)[^/]*/[^/]+\\.md$");
+def wonce: test("/gate-adjudication/[^/]+\\.(verdict\\.json|part-[^/]+\\.jsonl|repair[^/]*\\.md)$")
+  or test("/planning-artifacts/(.+/)?ops-repair-p[0-9]+\\.md$")
+  or test("/planning-artifacts/(.+/)?[^/]+-repair(-[a-z0-9]+)*-answer-[0-9]+\\.md$")
+  or (test("/docs/reviews/(.+/)?[^/]*(qa-validation|code-review)[^/]*\\.md$") and (inshard | not));
+def grown: inshard
+  or (test("/planning-artifacts/(.+/)?[^/]+-(adversarial-p[0-9]+|repair(-[a-z0-9]+)*)\\.md$") and (wonce | not));
+# A closing line: the `advisor:` line, a verdict value, or a completion line. A `<...>` template
+# placeholder, or a key with no value, is none of them.
+def closing: test("(^|\\n)[ \\t]*([-*+][ \\t]+)?[*_`]*advisor[*_`]*[ \\t]*:[*_` \\t]*[^*_` \\t<\\n]")
+  or test("(^|\\n)([-*+][ \\t]+)?[*_`]*shard-verdict[*_`]*:[*_` \\t]*(APPROVED|NEEDS_REWORK|BLOCKED|PASS)")
+  or test("(^|\\n)([-*+][ \\t]+)?[*_`]*verdict[*_`]*:[*_` \\t]*(EXIT.CONDITION.(NOT.)?MET|DIVERGENT.HARD.BLOCK)"; "i")
+  or test("(^|\\n)([-*+][ \\t]+)?(seat|repair)-complete:[*_` \\t]*[^*_` \\t<\\n]");
+def newtext: [.input.content, .input.new_string, (.input.edits[]? | .new_string)] | map((. // "") | tostring) | join("\n");
+# A path word of a command: `$F`, `${F}` and `$D/x` read through its own assignments, then `~` and HOME.
+def xp($v): reduce range(0; 3) as $i (.; gsub("\\$(\\{(?<b>[A-Za-z_][A-Za-z0-9_]*)\\}|(?<n>[A-Za-z_][A-Za-z0-9_]*))";
+    (.b // .n) as $k | ($v[$k] // ("$" + $k)))) | expand($home);
+def nrm: split("/") | reduce .[] as $c ([]; if $c == "." or ($c == "" and length > 0) then .
+    elif $c == ".." and length > 0 and .[-1] != ".." and .[-1] != "" then .[:-1] else . + [$c] end) | join("/");
+# markpaths: the path of every `wait-for-deliverable.sh --mark|--mark-repair` segment, a relative one read
+# from the `cd` segments before it, each {p, k}; k is false only for a path under a project root dir (or an
+# absolute one) that no class matches. A path that cannot be resolved is k true with p "", so it is never
+# taken for an earlier write.
+# mvars: `vars` less every name the command gives two values. subq: a double-quoted `$( )` that holds the mark
+# loses its quotes, so qmask leaves the command in it readable. unsh: a leading shell word and its options go.
+def mvars: [scan("(?:^|[\\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=(\"[^\"]*\"|\\x27[^\\x27]*\\x27|[^\\s;&|()]+)")]
+  | group_by(.[0]) | map(select(map(.[1] | unq) | unique | length == 1) | {key: .[0][0], value: (.[0][1] | unq)}) | from_entries;
+def subq: gsub("\"\\$\\((?<b>(?:[^()\"]|\"[^\"]*\")*)\\)\""; if .b | contains("--mark") then "$(" + .b + ")" else "\"$(" + .b + ")\"" end);
+def unsh: if (.[0] // "") | test("^(\\S*/)?(bash|sh|zsh)$") then .[1:]
+  | until((.[0] // "") | test("^[-+]") | not; if .[0] | test("^[-+][A-Za-z]*[oO]$") then .[2:] else .[1:] end) else . end;
+def markpaths: ((.input.command // "") | tostring) as $c
+  | if .name != "Bash" or ($c | contains("wait-for-deliverable.sh") | not) then [] else
+      ($c | gsub("\\\\\\n"; " ")) as $c | ($c | vars) as $e | ($c | mvars) as $v
+      | reduce ($c | subq | csegs[] | words) as $w0 ({d: "", o: []};
+          ($w0 | unsh) as $w
+          | if ($w[0] // "") == "cd" then
+              (($w[1:] | map(select(. != "--")) | .[0]) // "~" | if . == "-" then "$OLDPWD" else xp($v) end) as $t
+              | .d = (if .d == "" or ($t | test("^[/$]")) then $t else .d + "/" + $t end)
+            elif (($w[0] // "") | xp($e) | test("(^|/)wait-for-deliverable\\.sh$")) and (($w[1] // "") | test("^--mark(-repair)?$")) then
+              .d as $d | (($w[2] // "") | sub("[<>&].*$"; "") | gsub("[\"\\x27]"; "") | xp($v)
+                | if $d != "" and (test("^[/$]") | not) then $d + "/" + . else . end | nrm) as $p
+              | (if ($p | test("[$`]")) then {p: "", k: true}
+                 elif ("/" + $p | grown or wonce) then {p: $p, k: true}
+                 elif ($p | test("^/|(^|/)(_bmad-output|docs)/")) then {p: $p, k: false}
+                 else {p: "", k: true} end) as $m
+              | .o += [$m]
+            else . end) | .o end;
 def matekind:
   if isedit then
-    ("/" + ((.input.file_path // "") | tostring))
-    | if (test("/gate-adjudication/[^/]+\\.(verdict\\.json|part-[^/]+\\.jsonl|repair[^/]*\\.md)$")
-          or test("/planning-artifacts/(.+/)?[^/]+-(adversarial-p[0-9]+|repair(-[a-z0-9]+)*)\\.md$")
-          or test("/shards/[^/]+-p[0-9]+/[^/]+\\.md$")
-          or test("/shards/[^/]+-repair/[^/]+\\.md$")
-          or test("/docs/reviews/(.+/)?[^/]*(qa-validation|code-review)[^/]*\\.md$")
-          or test("/docs/reviews/(.+/)?shards/[^/]*(qa-validation|code-review)[^/]*/[^/]+\\.md$"))
-      then "verdict" else "" end
-  else "" end;
+    ("/" + ((.input.file_path // "") | tostring)) as $p
+    | (if ($p | wonce) or (($p | grown) and (newtext | closing)) then "verdict" else "" end)
+  elif (markpaths | any(.k)) then "verdict" else "" end;
 def kind($role): if $role == "lead" then leadkind else matekind end;
-# BL-567: a teammate HEADER-ONLY Write to a review shard (not a repair shard) -- no finding
-# heading, no `F-<n>` heading, no `seat-complete:` and no `*verdict:` line -- is the early write
-# the brief prescribes, and is `hdrw`. The finding heading is per family (BL-752): a code-review or
-# QA shard, in any dir the verdict kind covers (pass 1 has no `-p<N>`), heads findings `#### `, and
-# its template carries empty `### ` containers, so only `####` to `######` is a finding there; an
-# adversary `-p<N>` shard heads them `### ` to `###### `. Each site maps it to "" on its own line:
-# the incoming call is allowed, and scan never records it, so the write adding the first finding
-# is still the gated action of this deliverable. A Write replaces the file, so its content IS the file.
-# No apostrophe anywhere in this literal: one would close it.
-def hdronly: .name == "Write"
-  and ((.input.file_path // "") | tostring | test("/shards/[^/]*repair[^/]*/") | not)
-  and (("/" + ((.input.file_path // "") | tostring)) as $p
-       | ($p | test("/docs/reviews/(.+/)?shards/[^/]*(qa-validation|code-review)[^/]*/[^/]+\\.md$")) as $rv
-       | ($rv or ($p | test("/shards/[^/]+-p[0-9]+/[^/]+\\.md$")))
-         and ((.input.content // "") | tostring
-              | (test(if $rv then "(^|\\n)#{4,6}[ \\t]" else "(^|\\n)#{3,6}[ \\t]" end)
-                 or test("(^|\\n)#{1,6}[ \\t]+F-[0-9]") or test("(^|\\n)[ \\t]*seat-complete:")
-                 or test("(^|\\n)[ \\t]*[A-Za-z_-]*verdict:")) | not));
-def kindx($role): if $role == "mate" and hdronly then "hdrw" else kind($role) end;
+# The path or paths (one per line) a gated call names. An unresolved mark beside a resolved one gives "".
+def fpath($role): if $role == "mate" and .name == "Bash" then
+    (markpaths | map(select(.k) | .p) | if any(. == "") then "" else join("\n") end)
+  else ((.input.file_path // "") | tostring) end;
+# One file under two spellings: equal, or one is a `/`-suffix of the other and itself holds a `/`.
+def samepath($f): . == $f or (($f | contains("/")) and endswith("/" + $f)) or (. as $r | contains("/") and ($f | endswith("/" + $r)));
+# A call whose consult is measured from the first edit of this deliverable: every gated call but a write-once Write.
+def anchored: (isedit | not) or ("/" + ((.input.file_path // "") | tostring) | wonce | not);
 # A background-task event the harness delivers as a user line is not a re-dispatch. Keyed on the
 # `origin.kind` field of the line, never on its text: the text openings are harness-origin prefixes,
 # which core/schemas/harness-origin.json declares once and invariant I91 forbids restating.
@@ -489,14 +526,14 @@ PARSED="$(printf '%s' "$IN" | jq -r --arg home "${HOME:-}" "$CLASSIFY"'
   | ((.transcript_path // "") | tostring) as $tp
   | ($tp | if test("^.+/[^/]+/[^/]+\\.jsonl$") then sub("/[^/]+/[^/]+$"; "") else "" end) as $proj
   | (if ((.agent_id // "") | tostring) == "" then "lead" else "mate" end) as $role
-  | ((if ($call | twrite($proj; $home)) then "twrite" else ($call | kindx($role)) end)
-     | sub("^hdrw$"; "")) as $k
+  | (if ($call | twrite($proj; $home)) then "twrite" else ($call | kind($role)) end) as $k
+  | (if $role == "mate" and $k == "verdict" and ($call | anchored) then 1 else 0 end) as $an
   | (if $k == "push" and $call.name == "Bash" then (($ti.command // "") | tostring | l3push) else "" end) as $l3
   | (if $call.name == "Bash" then (($ti.command // "") | tostring | csegs | map(gitpush and nvflag and (isdelete | not) and (isdry | not)) | any) else false end) as $nv
   | (if $call.name == "Bash" and (($ti.command // "") | tostring | csegs | map(ghmerge) | any) then 1 else 0 end) as $hm
-  | @sh "TP=\($tp) AID=\((.agent_id // "") | tostring) CWD=\((.cwd // "") | tostring) PROJ=\($proj) ROLE=\($role) KIND=\($k) FP=\(($ti.file_path // "") | tostring) NEWN=\(($ti.content // "") | tostring | heads) TUID=\((.tool_use_id // "") | tostring) SID=\((.session_id // "") | tostring) L3=\($l3) NV=\($nv) HASMERGE=\($hm)"' 2>/dev/null)" \
+  | @sh "TP=\($tp) AID=\((.agent_id // "") | tostring) CWD=\((.cwd // "") | tostring) PROJ=\($proj) ROLE=\($role) KIND=\($k) FP=\($call | fpath($role)) NEWN=\(($ti.content // "") | tostring | heads) TUID=\((.tool_use_id // "") | tostring) SID=\((.session_id // "") | tostring) L3=\($l3) NV=\($nv) HASMERGE=\($hm) ANCH=\($an)"' 2>/dev/null)" \
   || { say "the tool call is not readable JSON; gate skipped"; exit 0; }
-TP=""; AID=""; CWD=""; PROJ=""; ROLE=""; KIND=""; FP=""; NEWN=0; TUID=""; SID=""; L3=""; NV=false; HASMERGE=0
+TP=""; AID=""; CWD=""; PROJ=""; ROLE=""; KIND=""; FP=""; NEWN=0; TUID=""; SID=""; L3=""; NV=false; HASMERGE=0; ANCH=0
 eval "$PARSED"
 
 # BL-562: a ref-moving push that skips the pre-push hook, from ANY agent on a layered consumer. It
@@ -580,14 +617,16 @@ case "$ADV_DETECT_JQ" in *"def adv_model("*) ;; *) ADV_DETECT_JQ="" ;; esac
 #   adv:   line of the last advisor attempt;  res: U (`unavailable`) or R, the last result
 #   g:     tool_use id -> [line, path, kind] of every gated call; a call that did not ship is removed.
 #          The last gated action is the last one OF THE INCOMING CALL'S KIND.
+#   w:     tool_use id -> line of every teammate Edit/Write/MultiEdit that did not error. With `anch`
+#          the attempt is measured from the first of these after the last gated action.
 #   seen:  1 when the incoming call's own `tool_use` line is on disk, else 0.
 #   order/madv/cur: assistant turns in order of first line (key: `message.id`, else the line
 #          number), whether each holds an advisor attempt, and the one holding the incoming call.
 #   inwin: 1 when an advisor attempt sits in one of the last $win turns, the incoming call's turn 1.
 scan() {
-jq -n -R -r --arg home "${HOME:-}" --arg proj "$PROJ" --arg role "$ROLE" --arg tuid "$TUID" --arg fp "$FP" --arg kind "$KIND" --argjson win "$WIN" "$CLASSIFY$ADV_DETECT_JQ"'
+jq -n -R -r --arg home "${HOME:-}" --arg proj "$PROJ" --arg role "$ROLE" --arg tuid "$TUID" --arg fp "$FP" --arg kind "$KIND" --argjson anch "$ANCH" --argjson win "$WIN" "$CLASSIFY$ADV_DETECT_JQ"'
   reduce (inputs | (fromjson? // empty) as $l | select(($l | type) == "object") | [input_line_number, $l]) as [$n, $l]
-    ({grant: null, adv: 0, res: "-", g: {}, last: 0, seen: 0, order: [], madv: {}, cur: null,
+    ({grant: null, adv: 0, res: "-", g: {}, w: {}, last: 0, seen: 0, order: [], madv: {}, cur: null,
       roster: null, mcp: 0, mmadv: {}};
      .last = $n
      | (if $l.type == "assistant" then adv_model($l) else . end)
@@ -606,20 +645,24 @@ jq -n -R -r --arg home "${HOME:-}" --arg proj "$PROJ" --arg role "$ROLE" --arg t
          elif ($b | adv_consult) then
            .mcp = $n | (if $mk != null then .mmadv[$mk] = true else . end)
          elif ($b.type == "tool_use" and (($b.id // "") | tostring) != "" and (($b.id | tostring) != $tuid)) then
-           ({name: $b.name, input: ($b.input // {})} | kindx($role) | sub("^gatelogw$"; "gatelog")
-            | sub("^hdrw$"; "")) as $k
-           | if $k != "" then .g[$b.id | tostring] = [$n, (($b.input.file_path // "") | tostring), $k] else . end
+           {name: $b.name, input: ($b.input // {})} as $call
+           | ($call | kind($role) | sub("^gatelogw$"; "gatelog")) as $k
+           | (if $role == "mate" and ($call | isedit) then .w[$b.id | tostring] = $n else . end)
+           | if $k != "" then .g[$b.id | tostring] = [$n, ($call | fpath($role)), $k] else . end
          elif ($b.type == "tool_use" and $tuid != "" and (($b.id // "") | tostring) == $tuid) then .seen = 1 | .cur = $mk
-         elif ($b.type == "tool_result" and $b.is_error == true
-               and (((($b.tool_use_id // "") | tostring) as $r | .g[$r][2] // "") as $gk
-                    | ($b.content | rtext) | shipped($gk) | not)) then
-           .g |= del(.[($b.tool_use_id // "") | tostring])
+         elif ($b.type == "tool_result" and $b.is_error == true) then
+           (($b.tool_use_id // "") | tostring) as $r | (.g[$r][2] // "") as $gk
+           | .w |= del(.[$r])
+           | (if ($b.content | rtext | shipped($gk)) then . else .g |= del(.[$r]) end)
          else . end)
      end)
   | .last as $last
   | (if $tuid == "" then .g |= with_entries(select(.value[0] != $last)) else . end)
-  | ([.g[] | select(.[2] == $kind) | .[0]] | max // 0) as $act
-  | ([.g[] | select(.[1] != "" and .[1] == $fp)] | length) as $same
+  | ([.g[] | select(.[2] == $kind) | .[0]] | max // 0) as $gact
+  | ([.w[] | select(. > $gact and ($tuid != "" or . != $last))] | min // 0) as $fe
+  | (if $anch == 1 and $fe > 0 then $fe else $gact end) as $act
+  | [.g[] | .[1] | select(. != "") | split("\n")[]] as $wrote
+  | (if $fp != "" and ($fp | split("\n") | all(. as $f | $wrote | any(samepath($f)))) then 1 else 0 end) as $same
   | .order as $o | ($o | length) as $len | .madv as $ma | .mmadv as $mm | .cur as $cur
   | (if .seen == 1 and $cur != null then (([range(0; $len) | select($o[.] == $cur)] | first) // $len)
      else $len end) as $ci
@@ -634,7 +677,7 @@ jq -n -R -r --arg home "${HOME:-}" --arg proj "$PROJ" --arg role "$ROLE" --arg t
 judge() {
   read -r GRANT LAST_ADV LAST_ACT LAST_RES SAME SEEN INWIN LAST_MCP MINWIN MHELD <<<"$STATE"
   V=owed
-  # A teammate re-writing a deliverable it already wrote un-denied is not a new gated action.
+  # A teammate re-writing or re-marking a deliverable it already completed un-denied is not a new gated action.
   if [ "$ROLE" = mate ] && [ "${SAME:-0}" -gt 0 ] 2>/dev/null; then V=allow; fi
   if [ "${LAST_ADV:-0}" -gt "${LAST_ACT:-0}" ] 2>/dev/null; then V=allow; fi
   # THE WINDOW: an advisor attempt within the last $WIN assistant turns clears the call.
@@ -795,10 +838,16 @@ case "$KIND" in
   push) _what="git push" ;; merge) _what="PR merge" ;; close) _what="gate close" ;;
   gatelog) _what="gate entry (gate-run.sh arms or Check 12 gate-log append)" ;; verdict) _what="verdict or repair-record write" ;; *) _what="$KIND" ;;
 esac
-if [ "${GRANT:-none}" != on ]; then
-  deny "ai-dlc-advisor-gate: DENIED -- call mcp__advisor__consult in a message of its own, read its answer, then retry the same command. This ${_what} is a SKILL.md Rule 32 touchpoint, and this agent has no built-in advisor grant but holds mcp__advisor__consult, with no consult since its last ${_what}. Each kind (push, PR merge, gate close, gate entry (gate-run.sh arms or Check 12 gate-log append), verdict or repair-record write) owes its own consult; one consult covers the next action of every kind. Any consult clears this, including one that errors. This is not a push or merge failure: do not record it as one."
+# The teammate's own closing sentence; a lead's text ends without it.
+_mate=""
+if [ "$ROLE" = mate ]; then
+  _mate=" For a teammate the consult is owed once per deliverable, before the write or --mark call that completes it, and this call is that one."
+  [ "$ANCH" = 0 ] || _mate="${_mate} Consult now, put what it changes into the file, then make this call again. A consult made before your first edit since your last completed deliverable does not count."
 fi
-deny "ai-dlc-advisor-gate: DENIED -- call the advisor in a message of its own, read its answer, then retry the same command. This ${_what} is a SKILL.md Rule 32 touchpoint, and this agent holds the advisor tool with no advisor attempt since its last ${_what}. Each kind (push, PR merge, gate close, gate entry (gate-run.sh arms or Check 12 gate-log append), verdict or repair-record write) owes its own call; one call covers the next action of every kind. Any attempt clears this, including one that errors; if the advisor answers 'unavailable' the gate drops to a warning. This is not a push or merge failure: do not record it as one. This agent holds the built-in advisor tool, so call the built-in advisor tool itself; a call to mcp__advisor__consult does not clear this gate."
+if [ "${GRANT:-none}" != on ]; then
+  deny "ai-dlc-advisor-gate: DENIED -- call mcp__advisor__consult in a message of its own, read its answer, then retry the same command. This ${_what} is a SKILL.md Rule 32 touchpoint, and this agent has no built-in advisor grant but holds mcp__advisor__consult, with no consult since its last ${_what}. Each kind (push, PR merge, gate close, gate entry (gate-run.sh arms or Check 12 gate-log append), verdict or repair-record write) owes its own consult; one consult covers the next action of every kind. Any consult clears this, including one that errors. This is not a push or merge failure: do not record it as one.${_mate}"
+fi
+deny "ai-dlc-advisor-gate: DENIED -- call the advisor in a message of its own, read its answer, then retry the same command. This ${_what} is a SKILL.md Rule 32 touchpoint, and this agent holds the advisor tool with no advisor attempt since its last ${_what}. Each kind (push, PR merge, gate close, gate entry (gate-run.sh arms or Check 12 gate-log append), verdict or repair-record write) owes its own call; one call covers the next action of every kind. Any attempt clears this, including one that errors; if the advisor answers 'unavailable' the gate drops to a warning. This is not a push or merge failure: do not record it as one. This agent holds the built-in advisor tool, so call the built-in advisor tool itself; a call to mcp__advisor__consult does not clear this gate.${_mate}"
 }
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 adg_main "$@"

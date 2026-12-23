@@ -138,18 +138,29 @@ done
 rm -rf "$JW"
 echo "  [J0] coverage join: $ndecl units derived from the sg guards, dealt disjointly across {$SHARDS}, union exact; this shard runs {$MINE}"
 
-# IN PROCESS (BL-878). Every drive goes through vac_run. A script at the subject's own path (the validator, or a copy a
-# world lays out as core/scripts/) is SOURCED in a subshell, which its column-0 guard stops after defining vac_main, and
-# vac_main is called there: its `exit`, `set -u` and EXIT trap end with that subshell, and BASH_SOURCE inside it is
-# the sourced file, so siblings resolve beside that copy as they do for the program. The subshell first drops every
-# fixture function and unexported fixture variable and turns pipefail off, so the call starts as the program would;
-# exported variables and prefix assignments reach it as they reach the program. Any other script (a relocated copy
-# in a flat or scripts/ai-dlc/ directory, the memo's probe) still runs as a program: its location is the property.
+# IN PROCESS (BL-878). Every drive of a shipped script goes through sub_run (vac_run for the validator), except eqv()'s four cli
+# cells, each compared with its in-process twin; two of sub_run's own calls are real starts, cells.decl's e2e rows. A script at the subject's
+# own path (beside the validator, or a copy a world lays out as core/scripts/) is SOURCED in a subshell, which its column-0 guard stops
+# after defining its entry function, and the entry is called there: its `exit`, `set -u` and EXIT trap end with that subshell, and
+# BASH_SOURCE inside it is the sourced file, so siblings resolve beside that copy as they do for the program. The subshell first drops
+# every fixture function and unexported fixture variable and turns pipefail off, so the call starts as the program would; exported
+# variables and prefix assignments reach it as they reach the program, and so does stdin. Any other script (the two installed-layout
+# copies cells.decl keeps as e2e rows, the memo's probe, the k2 worlds' stub partitioner) still runs as a program.
+# A HARNESS FAILURE IS NOT AN ANSWER: a script that does not source (125), exits while loading or lacks its entry function (127) writes a line to
+# $HBAD, and the run ends FIXTURE BROKEN (exit 2) on it whatever the cell that asked made of the status.
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a validator with neither its `vac_main() {` line nor the column-0 source
 # guard predates the wrap and reads SKIP through fx_skip_exit (exit 0 on a consumer, never an ok; FIXTURE BROKEN in the distribution); exactly one half FAILs; an unreadable one is FIXTURE
 # ERROR.
 . "$DIR/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 . "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+SUB_DIR="$(cd "$(dirname "$VALIDATOR")" && pwd -P)" || broken "cannot resolve the directory of $VALIDATOR"
+consumed() { # consumed <script>: the HERMETIC-CONSUMED line of a REQUIRED input, in whichever layout holds it
+  case "$1" in
+    */core/scripts/*)     echo "HERMETIC-CONSUMED core/scripts/${1##*/}" ;;
+    */core/hooks/*)       echo "HERMETIC-CONSUMED core/hooks/${1##*/}" ;;
+    */scripts/ai-dlc/*)   echo "HERMETIC-CONSUMED scripts/ai-dlc/${1##*/}" ;;
+  esac
+}
 grep -q '^vac_main() {$' "$VALIDATOR"; _wd=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$VALIDATOR"; _wg=$?
 if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then
@@ -157,16 +168,45 @@ if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then
 fi
 case "$_wd$_wg" in
   00) ;;
-  11) echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$DIR" ;;
+  11) # This gate comes before any HERMETIC-CONSUMED line: the fixture skips before naming a required input, so the run is
+      # recorded ok with a pending count of 1, shown as PENDING by the push. On a consumer the SKIP line is the last thing it prints.
+      echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$DIR" ;;
   10) echo "  FAIL  $VALIDATOR defines \`vac_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vac_main in this shell"; echo "$NAME: 1 FAILED"; exit 1 ;;
   *) echo "  FAIL  $VALIDATOR carries the column-0 source guard but no \`vac_main() {\` line -- a respelled subject this fixture cannot drive"; echo "$NAME: 1 FAILED"; exit 1 ;;
 esac
-vac_run() { # vac_run <script> <args...> -> the program's stdout, stderr and exit status
-  case "$1" in
-    "$VALIDATOR"|*/core/scripts/validate-adversarial-convergence.sh) ;;
-    *) FXCELL="${VAC_CELL:-}" bash "$@"; return ;;
+SUB_PROG=" "   # the basenames sub_gate found to predate the wrap: sub_run starts them as programs
+# sub_gate <script> <entry>: the same two halves for every other subject, judged once before its first load. Both: in process.
+# Neither: an installed copy that predates the wrap, run as a program. Exactly one: a respelled subject, a FAIL of the run.
+sub_gate() {
+  local d g
+  [ -f "$1" ] || broken "$1 is absent; this shard drives it"
+  grep -q "^$2() {\$" "$1"; d=$?
+  grep -qxF -e '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' -e 'if [ "${BASH_SOURCE[0]}" = "$0" ]; then' "$1"; g=$?
+  case "$d$g" in
+    00) ;;
+    11) SUB_PROG="$SUB_PROG${1##*/} "; echo "NOTE: ${1##*/} predates the in-process wrap; it runs as a program" ;;
+    01|10) echo "  FAIL  $1 carries exactly one of its \`$2() {\` line and the column-0 source guard -- a respelled subject"; echo "$NAME: 1 FAILED"; exit 1 ;;
+    *) echo "FIXTURE ERROR: cannot read $1 (grep exit $d/$g), so the in-process wrap cannot be judged; nothing was asserted" >&2; exit 2 ;;
   esac
+}
+# ip_mark <subject path>: under a counted run, one `#inproc` parent marker, its id left in IPM; every fx_inproc pass has one, so a
+# program the pass starts names the pass as its parent and the markers equal the subject's .inproc rows (the judge's marker-row
+# equality). The id's counter lives in a FILE: most passes sit inside `$( )`.
+ip_mark() {
+  local n=0
+  IPM=""; [ -n "${FXCOUNT_LOG:-}" ] || return 0
+  [ -f "$IPN" ] && read -r n < "$IPN"
+  n=$((n + 1)); printf '%s\n' "$n" > "$IPN"; IPM="i$$.v$n"
+  printf '#inproc\t%s\t\t%s\t%s\n' "$IPM" "${FXCOUNT_PARENT:-}" "$1" 2>/dev/null >> "$FXCOUNT_LOG" || :
+}
+sub_run() { # sub_run <script> <entry function> <args...> -> the program's stdout, stderr and exit status
+  local _vr_s="$1" _vr_e="$2" _vr_p=1
+  shift 2
+  case "$_vr_s" in "$SUB_DIR"/*|*/core/scripts/*|*/core/hooks/*) _vr_p=0 ;; esac
+  case "$SUB_PROG" in *" ${_vr_s##*/} "*) _vr_p=1 ;; esac
+  if [ "$_vr_p" -eq 1 ]; then FXCELL="${VAC_CELL:-}" bash "$_vr_s" "$@"; return; fi
   ( set +o pipefail +u
+    _vr_bad="$HBAD"; _vr_ipn="$IPN"
     _vr_keep='^(BASH.*|IFS|OPTIND|OPTERR|LINENO|RANDOM|SRANDOM|SECONDS|EPOCH.*|PIPESTATUS|FUNCNAME|GROUPS|EUID|UID|PPID|SHELLOPTS|HOSTNAME|HOSTTYPE|MACHTYPE|OSTYPE|DIRSTACK|PS[0-9]|SHLVL|PWD|OLDPWD|HOME|PATH|TMPDIR|_vr_.*)$'
     _vr_exp=" $(compgen -e | tr '\n' ' ') "
     for _vr_i in 1 2 3 4 5 6 7 8; do # a caller's local, unset, uncovers the caller's caller's binding: repeat
@@ -178,13 +218,21 @@ vac_run() { # vac_run <script> <args...> -> the program's stdout, stderr and exi
       done
       [ "$_vr_n" -eq 0 ] && break
     done
-    for _vr_v in $(compgen -A function); do case "$_vr_v" in fx_inproc) ;; *) unset -f "$_vr_v" ;; esac; done
-    unset _vr_keep _vr_exp _vr_i _vr_n _vr_v
-    . "$1" || exit 125
-    fx_inproc "$1"; shift; vac_main "$@" )
+    for _vr_v in $(compgen -A function); do case "$_vr_v" in fx_inproc|ip_mark) ;; *) unset -f "$_vr_v" ;; esac; done
+    _vr_l="$_vr_s"; trap 'echo "$_vr_l exited while loading" >> "$_vr_bad"' EXIT # an exit during the source ends this subshell here; cleared once
+    # loaded. _vr_l is no local: bash 3.2 drops the function's locals before it runs the trap.
+    . "$_vr_s" || { trap - EXIT; echo "cannot source $_vr_s" >> "$_vr_bad"; exit 125; }
+    declare -F "$_vr_e" >/dev/null || { trap - EXIT; echo "$_vr_s defines no $_vr_e" >> "$_vr_bad"; exit 127; }
+    trap - EXIT
+    case "$_vr_s" in */core/scripts/*|*/core/hooks/*) ;; *) unset FXCOUNT_LOG ;; esac # a pass is logged only under a declared path
+    IPN="$_vr_ipn"; ip_mark "$_vr_s"; [ -z "$IPM" ] || export FXCOUNT_PARENT="$IPM"
+    set -- "$_vr_e" "$@"; unset -f ip_mark; unset IPN IPM _vr_l _vr_e _vr_f _vr_p _vr_bad _vr_ipn _vr_keep _vr_exp _vr_i _vr_n _vr_v
+    fx_inproc "$_vr_s"; unset _vr_s; "$@" )
 }
+vac_run() { local _vr_f="$1"; shift; sub_run "$_vr_f" vac_main "$@"; } # vac_run <validator> <args...>
 ROOT="$(bash "$DIR/seed.sh" | tail -1)"
 trap 'rm -rf "$ROOT"' EXIT
+HBAD="$ROOT/.harness-bad"; IPN="$ROOT/.inproc-n"   # sub_run's harness failures; ip_mark's id counter
 
 # The transcript the RESOLUTION citations (arm F6) verify against. Every invocation passes
 # it, exactly as the real Check 24 gate and the acknowledge hook do -- a resolution clears an
@@ -782,7 +830,8 @@ corp_state corpus-operator-quiet "$CORP/operator-no-quote" STALLED 3 quiet      
 # that simply never held the words, and the `files.length` conjunct would read as decoration.
 ASSERTIONS=$((ASSERTIONS + 1))
 STEER_FOR_SINCE="$(cd "$(dirname "$VALIDATOR")" && pwd)/validate-steering-budget.sh"
-since_out="$(bash "$STEER_FOR_SINCE" --dir "$CORP/since-excluded" \
+sub_gate "$STEER_FOR_SINCE" sb_main; consumed "$STEER_FOR_SINCE"
+since_out="$(sub_run "$STEER_FOR_SINCE" sb_main --dir "$CORP/since-excluded" \
   --cite "Cut the claim and re-verify" --authorized-at "" --quiet 2>/dev/null)"
 since_rc=$?
 if [ "$since_rc" -eq 0 ]; then
@@ -1218,7 +1267,7 @@ else
       printf -- '- **%s:** repaired\n' "$lbl"            > "$BT/bold-$lbl.md"
       printf -- '  _%s:_ repaired\n' "$lbl"              > "$BT/ital-$lbl.md"
       for form in plain bold ital; do
-        fx_inproc "$VALIDATOR"; repair_field "$lbl" "$BT/$form-$lbl.md" || printf '%s\n' "$form:$lbl" >> "$BT/misses"
+        ip_mark "$VALIDATOR"; fx_inproc "$VALIDATOR"; repair_field "$lbl" "$BT/$form-$lbl.md" || printf '%s\n' "$form:$lbl" >> "$BT/misses"
       done
     done
     # CONTROL, and it is the one that matters: the eval'd reader must still REJECT. A
@@ -1226,11 +1275,11 @@ else
     printf 'The disposition was recorded and the edit made; see the derivation.\n' > "$BT/prose.md"
     printf -- '- **edit sites:** a.md:4\n- derivation (why): x\n### Derivation 1 — y\n' > "$BT/offlabel.md"
     for lbl in disposition edit derivation; do
-      fx_inproc "$VALIDATOR"; repair_field "$lbl" "$BT/prose.md"    && printf '%s\n' "control-prose:$lbl"    >> "$BT/misses"
-      fx_inproc "$VALIDATOR"; repair_field "$lbl" "$BT/nonexistent" 2>/dev/null && printf '%s\n' "control-absent:$lbl" >> "$BT/misses"
+      ip_mark "$VALIDATOR"; fx_inproc "$VALIDATOR"; repair_field "$lbl" "$BT/prose.md"    && printf '%s\n' "control-prose:$lbl"    >> "$BT/misses"
+      ip_mark "$VALIDATOR"; fx_inproc "$VALIDATOR"; repair_field "$lbl" "$BT/nonexistent" 2>/dev/null && printf '%s\n' "control-absent:$lbl" >> "$BT/misses"
     done
-    fx_inproc "$VALIDATOR"; repair_field edit       "$BT/offlabel.md" && printf 'control-offlabel:edit\n'       >> "$BT/misses"
-    fx_inproc "$VALIDATOR"; repair_field derivation "$BT/offlabel.md" && printf 'control-offlabel:derivation\n' >> "$BT/misses"
+    ip_mark "$VALIDATOR"; fx_inproc "$VALIDATOR"; repair_field edit       "$BT/offlabel.md" && printf 'control-offlabel:edit\n'       >> "$BT/misses"
+    ip_mark "$VALIDATOR"; fx_inproc "$VALIDATOR"; repair_field derivation "$BT/offlabel.md" && printf 'control-offlabel:derivation\n' >> "$BT/misses"
     bind_miss="$(cat "$BT/misses" 2>/dev/null | tr '\n' ' ')"
     if [ -n "$bind_miss" ]; then
       bind_fail "the reader in $VALIDATOR and the template in $REMEDIATOR disagree: $bind_miss"
@@ -1418,15 +1467,16 @@ expect_says k2-serial prd-adversarial-p "K2-fallback-marked-silent" \
 # The document has four sections: the shipped copy maps it (FAIL), the stub calls it SERIAL.
 #
 #   world          layout          10:00         12:00       pass(es)       in force   today
-#   old-serial     scripts/ai-dlc  stub+stamp    shipped     11:00          stub       shipped
+#   old-serial     core/scripts    stub+stamp    shipped     11:00          stub       shipped
 #   old-splits     core/scripts    shipped+stamp stub        11:00          shipped    stub
-#   terminal       scripts/ai-dlc  stub+stamp    shipped     11:00, 13:00   shipped    shipped
+#   terminal       core/scripts    stub+stamp    shipped     11:00, 13:00   shipped    shipped
 #   untracked      scripts/ai-dlc  stamp only    --          11:00          (none)     shipped
 #
 # old-serial and old-splits are the two DISAGREEMENT DIRECTIONS (an update, and a downgrade): a
 # today's-map read inverts both. terminal pins the TIME KEY: its first pass predates the shipped
 # copy and its terminal pass follows it, so keying on the first pass reads the stub. untracked
-# cannot resolve a copy and must fall back to today's AND say so.
+# cannot resolve a copy and must fall back to today's AND say so; its cell asserts the installed path in that message, and it alone
+# keeps the installed layout and a real start, this shard's installed-layout answer (cells.decl, e2e-k2h-untracked).
 K2H="$ROOT/k2-hist"; mkdir -p "$K2H"
 k2h_commit() {  # $1 world  $2 iso time  $3 message -- every tracked change in the world
   ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
@@ -1487,11 +1537,11 @@ k2h_world() {  # $1 world  $2 layout dir  $3 copy at 10:00 (stub|shipped|none)  
   printf '%s\n' "$2" > "$w/.layout"
 }
 K2H_OK=1
-k2h_world old-serial scripts/ai-dlc stub shipped || K2H_OK=0
+k2h_world old-serial core/scripts stub shipped || K2H_OK=0
 k2h_pass "$K2H/old-serial/prd-adversarial-p1.md" 1 0 EXIT_CONDITION_MET 2026-09-29T11:00:00Z "$K2H_SHA"
 k2h_world old-splits core/scripts shipped stub || K2H_OK=0
 k2h_pass "$K2H/old-splits/prd-adversarial-p1.md" 1 0 EXIT_CONDITION_MET 2026-09-29T11:00:00Z "$K2H_SHA"
-k2h_world terminal scripts/ai-dlc stub shipped || K2H_OK=0
+k2h_world terminal core/scripts stub shipped || K2H_OK=0
 k2h_pass "$K2H/terminal/prd-adversarial-p1.md" 1 0 EXIT_CONDITION_MET 2026-09-29T11:00:00Z "$K2H_SHA"
 k2h_pass "$K2H/terminal/prd-adversarial-p2.md" 2 0 EXIT_CONDITION_MET 2026-09-29T13:00:00Z "$K2H_SHA"
 k2h_world untracked scripts/ai-dlc none none || K2H_OK=0
@@ -1504,7 +1554,7 @@ k2h_pass "$K2H/untracked/prd-adversarial-p1.md" 1 0 EXIT_CONDITION_MET 2026-09-2
 # dispatch made under the copy that maps the document. The commit that ADDED the pass file
 # carries the shipped copy, so the two disagree and K2 must be PENDING, never silent.
 k2h_merge_world() {  # $1 world  $2 squash|true
-  local w="$K2H/$1" l="$K2H/$1/scripts/ai-dlc" main
+  local w="$K2H/$1" l="$K2H/$1/core/scripts" main
   mkdir -p "$w/.claude" "$l" || return 1
   printf 'version: 0.665.0\n' > "$w/.claude/.ai-dlc-version"
   ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR; cd "$w" && git init -q . >/dev/null ) || return 1
@@ -1535,7 +1585,7 @@ k2h_merge_world() {  # $1 world  $2 squash|true
     fi ) || return 1
   cp "$VALIDATOR" "$l/validate-adversarial-convergence.sh"
   cp "$(dirname "$VALIDATOR")/validate-steering-budget.sh" "$l/validate-steering-budget.sh"
-  printf 'scripts/ai-dlc\n' > "$w/.layout"
+  printf 'core/scripts\n' > "$w/.layout"
 }
 k2h_merge_world merge-squash squash || K2H_OK=0
 k2h_merge_world merge-true true || K2H_OK=0
@@ -1543,27 +1593,33 @@ k2h_merge_world merge-true true || K2H_OK=0
 # THE WORLDS ARE WHAT THEY CLAIM, or every cell below scores a world nobody built: the two
 # directions really do disagree (today's copy on disk answers the opposite of the copy at 10:00),
 # and the untracked world tracks no partitioner.
-k2h_rc() { bash "$1" --map "$2" >/dev/null 2>&1; echo $?; }
+# Each copy is asked by its ROLE in the world, never by reading it: a shipped copy, laid out as core/scripts/partition-document.sh, in
+# process; the fixture's own stub as a program from a flat .probe/ path, which no row of the shipped partitioner's can match.
+k2h_stub_rc() { bash "$1" --map "$2" >/dev/null 2>&1; echo $?; }
+k2h_ship_rc() { sub_run "$1" pdoc_main --map "$2" >/dev/null 2>&1; echo $?; }
 ASSERTIONS=$((ASSERTIONS + 1))
+sub_gate "$K2_PD" pdoc_main; consumed "$K2_PD"
 K2H_TMP="$K2H/.probe"; mkdir -p "$K2H_TMP"
-k2h_blob() { ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-  git -C "$K2H/$1" cat-file blob "$(git -C "$K2H/$1" rev-list -1 --before=2026-09-29T11:00:00Z HEAD):./$(cat "$K2H/$1/.layout")/partition-document.sh" ) > "$K2H_TMP/$1.sh" 2>/dev/null; }
-k2h_blob old-serial; k2h_blob old-splits
+k2h_ship_path() { mkdir -p "$K2H_TMP/$1/core/scripts" && echo "$K2H_TMP/$1/core/scripts/partition-document.sh"; }
+k2h_blob() { ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR # <world> <destination>
+  git -C "$K2H/$1" cat-file blob "$(git -C "$K2H/$1" rev-list -1 --before=2026-09-29T11:00:00Z HEAD):./$(cat "$K2H/$1/.layout")/partition-document.sh" ) > "$2" 2>/dev/null; }
+k2h_blob old-serial "$K2H_TMP/old-serial.sh"; k2h_blob old-splits "$(k2h_ship_path old-splits)"
 k2h_disk() { echo "$K2H/$1/$(cat "$K2H/$1/.layout")/partition-document.sh"; }
-k2h_shape="$(k2h_rc "$K2H_TMP/old-serial.sh" "$K2H/old-serial/prd.md")$(k2h_rc "$(k2h_disk old-serial)" "$K2H/old-serial/prd.md")"
-k2h_shape="$k2h_shape $(k2h_rc "$K2H_TMP/old-splits.sh" "$K2H/old-splits/prd.md")$(k2h_rc "$(k2h_disk old-splits)" "$K2H/old-splits/prd.md")"
+cp "$(k2h_disk old-splits)" "$K2H_TMP/old-splits-disk.sh"
+k2h_shape="$(k2h_stub_rc "$K2H_TMP/old-serial.sh" "$K2H/old-serial/prd.md")$(k2h_ship_rc "$(k2h_disk old-serial)" "$K2H/old-serial/prd.md")"
+k2h_shape="$k2h_shape $(k2h_ship_rc "$(k2h_ship_path old-splits)" "$K2H/old-splits/prd.md")$(k2h_stub_rc "$K2H_TMP/old-splits-disk.sh" "$K2H/old-splits/prd.md")"
 k2h_untr="$( ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR; git -C "$K2H/untracked" ls-files -- scripts/ai-dlc ) | grep -c .)" || k2h_untr=0
 # The merge worlds: the first-parent copy at the pass's time must be the stub (rc 3) and the copy
 # at the commit that added the pass the shipped one (rc 0), or the world cannot express the defect.
 k2h_mshape=""
 for k2h_mw in merge-squash merge-true; do
   ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-    git -C "$K2H/$k2h_mw" cat-file blob "$(git -C "$K2H/$k2h_mw" rev-list -1 --first-parent --before=2026-09-29T11:00:00Z HEAD):./scripts/ai-dlc/partition-document.sh"
+    git -C "$K2H/$k2h_mw" cat-file blob "$(git -C "$K2H/$k2h_mw" rev-list -1 --first-parent --before=2026-09-29T11:00:00Z HEAD):./$(cat "$K2H/$k2h_mw/.layout")/partition-document.sh"
   ) > "$K2H_TMP/$k2h_mw-time.sh" 2>/dev/null
   ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-    git -C "$K2H/$k2h_mw" cat-file blob "$(git -C "$K2H/$k2h_mw" log --diff-filter=A --format=%H HEAD -- prd-adversarial-p1.md | tail -1):./scripts/ai-dlc/partition-document.sh"
-  ) > "$K2H_TMP/$k2h_mw-add.sh" 2>/dev/null
-  k2h_mshape="$k2h_mshape$(k2h_rc "$K2H_TMP/$k2h_mw-time.sh" "$K2H/$k2h_mw/prd.md")$(k2h_rc "$K2H_TMP/$k2h_mw-add.sh" "$K2H/$k2h_mw/prd.md") "
+    git -C "$K2H/$k2h_mw" cat-file blob "$(git -C "$K2H/$k2h_mw" log --diff-filter=A --format=%H HEAD -- prd-adversarial-p1.md | tail -1):./$(cat "$K2H/$k2h_mw/.layout")/partition-document.sh"
+  ) > "$(k2h_ship_path "$k2h_mw")" 2>/dev/null
+  k2h_mshape="$k2h_mshape$(k2h_stub_rc "$K2H_TMP/$k2h_mw-time.sh" "$K2H/$k2h_mw/prd.md")$(k2h_ship_rc "$(k2h_ship_path "$k2h_mw")" "$K2H/$k2h_mw/prd.md") "
 done
 k2h_mshape="$(echo $k2h_mshape)"
 if [ "$K2H_OK" -ne 1 ] || [ "$k2h_shape" != "30 03" ] || [ "$k2h_untr" -ne 0 ] || [ "$k2h_mshape" != "30 30" ]; then
@@ -1574,18 +1630,21 @@ else
   printf '  ok    %-28s both directions disagree [%s]; untracked tracks nothing; merges: time vs added [%s]\n' "k2-history-worlds" "$k2h_shape" "$k2h_mshape"
 fi
 
-# One cell per world: the K2 verdict, suffixed `/FB` when the FALLBACK line printed. Driven by
-# a script copied INTO the world's layout dir, because the copy in force is resolved from where
+# One cell per world: the K2 verdict, suffixed `/FB` when the FALLBACK line printed. SILENT is an answer only from a run that
+# exited 0 or 1 and printed something. Each world is asked once: output and exit land in $K2H_ANS/<world>.{out,rc}, which the
+# message cells below read. Driven by a script copied INTO the world's layout dir, because the copy in force is resolved from where
 # the validator sits.
 K2H_WORLDS="old-serial old-splits terminal untracked merge-squash merge-true"
 K2H_REAL="SILENT FAIL FAIL FAIL/FB PENDING PENDING"
+K2H_ANS="$K2H/.answers"; mkdir -p "$K2H_ANS"
 k2h_cell() {  # $1 script basename  $2 world
-  local out v VAC_CELL=""; [ "$(cat "$K2H/$2/.layout")" = scripts/ai-dlc ] && [ "$1" = validate-adversarial-convergence.sh ] && VAC_CELL="cli-k2h-$2"
-  out="$(vac_run "$K2H/$2/$(cat "$K2H/$2/.layout")/$1" --series "$K2H/$2/prd-adversarial-p" 2>&1)"
+  local out v rc VAC_CELL=""; [ "$2" = untracked ] && VAC_CELL=e2e-k2h-untracked
+  vac_run "$K2H/$2/$(cat "$K2H/$2/.layout")/$1" --series "$K2H/$2/prd-adversarial-p" > "$K2H_ANS/$2.out" 2>&1; rc=$?
+  printf '%s\n' "$rc" > "$K2H_ANS/$2.rc"; out="$(cat "$K2H_ANS/$2.out")"
   case "$out" in
     *"FAIL (K2 -- SECTIONS)"*)    v=FAIL ;;
     *"PENDING (K2 -- SECTIONS)"*) v=PENDING ;;
-    *)                            v=SILENT ;;
+    *) v=SILENT; { [ "$rc" -le 1 ] && [ -n "$out" ]; } || v="NO-ANSWER(rc=$rc)" ;;
   esac
   case "$out" in *"FALLBACK (K2 partitioner)"*) v="$v/FB" ;; esac
   printf '%s\n' "$v"
@@ -1602,22 +1661,22 @@ k2h_score() {  # $1 label  $2 script basename  $3 expected row
   fi
 }
 k2h_score "K2 in-force copy" validate-adversarial-convergence.sh "$K2H_REAL"
-expect_says_k2h() {  # $1 world  $2 label  $3... required substrings
-  local w="$1" label="$2" out missing="" want VAC_CELL=""; shift 2
-  [ "$(cat "$K2H/$w/.layout")" = scripts/ai-dlc ] && VAC_CELL="cli-k2s-$w"
+expect_says_k2h() {  # $1 world  $2 label  $3 want exit  $4... required substrings, all read off k2h_score's one run of that world
+  local w="$1" label="$2" want_rc="$3" out rc missing="" want; shift 3
   ASSERTIONS=$((ASSERTIONS + 1))
-  out="$(vac_run "$K2H/$w/$(cat "$K2H/$w/.layout")/validate-adversarial-convergence.sh" --series "$K2H/$w/prd-adversarial-p" 2>&1)"
+  out="$(cat "$K2H_ANS/$w.out")"; rc="$(cat "$K2H_ANS/$w.rc")"
+  [ "$rc" = "$want_rc" ] || missing=" exit=$rc want=$want_rc"
   for want in "$@"; do grep -qF -- "$want" <<<"$out" || missing="$missing \"$want\""; done
   if [ -z "$missing" ]; then printf '  ok    %-28s %s\n' "$label" "says what it must"
   else FAILURES=$((FAILURES + 1)); printf '  FAIL  %-28s missing:%s\n' "$label" "$missing"; fi
 }
-expect_says_k2h old-splits "K2h-names-copy-in-force" \
+expect_says_k2h old-splits "K2h-names-copy-in-force" 1 \
   "asked of the copy of core/scripts/partition-document.sh in force at"
-expect_says_k2h untracked "K2h-untracked-reason" \
+expect_says_k2h untracked "K2h-untracked-reason" 1 \
   "FALLBACK (K2 partitioner):" "scripts/ai-dlc/partition-document.sh is not tracked at"
-expect_says_k2h merge-squash "K2h-squash-ambiguous" \
+expect_says_k2h merge-squash "K2h-squash-ambiguous" 0 \
   "PENDING (K2 -- SECTIONS): in-force partitioner ambiguous ("
-expect_says_k2h merge-true "K2h-merge-ambiguous" \
+expect_says_k2h merge-true "K2h-merge-ambiguous" 0 \
   "PENDING (K2 -- SECTIONS): in-force partitioner ambiguous ("
 
 fi
@@ -1774,6 +1833,7 @@ rcpt_cell "J2T shipped validator"     "$R736" "$VALIDATOR" 0
 echo "--- arm ATTESTATION recovery (BL-1175c): receipt-bl1175c.sh against the validator"
 R1175C="$DIR/receipt-bl1175c.sh"
 [ -f "$R1175C" ] || broken "receipt-bl1175c.sh is not beside run.sh"
+consumed "$(dirname "$VALIDATOR")/content-seal.sh"
 rcpt_cell "ATT recover shipped validator" "$R1175C" "$VALIDATOR" 0
 echo
 # --- ARM H: the record is named by its SERIES, behind a stamp -------------------------------
@@ -1936,8 +1996,8 @@ echo
 #   k3-serial     a one-part subject, one adversary naming the manifest   exit 0, K3 and K2 silent
 #   k3-pre        k3-document's shape, series opened BEFORE the stamp     exit 0, PENDING Legacy
 #   k3-moved      k3-document's shape, prd.md moved after the pass        exit 0, PENDING bytes
-#   k3-pin        installed layout; the copy in force has no --scope-ref  exit 0, PENDING; its
-#                 control world, the real copy in force, FAILs (K3
+#   k3-pin        its own tracked scripts; the copy in force has no       exit 0, PENDING; its
+#                 --scope-ref. The control world, installed layout, the real copy in force, FAILs (K3
 #   k3-armh       a party record beside a fallen pass 1 -> pass 1 still owes requirements-repair-p1
 K3W="$(mktemp -d "${TMPDIR:-/tmp}/check24-k3.XXXXXX")" || exit 2
 trap 'rm -rf "$ROOT" "$K3W"' EXIT
@@ -1959,6 +2019,9 @@ while [ -n "$_k3d" ] && [ "$_k3d" != "/" ]; do
   done
   _k3d="$(dirname "$_k3d")"
 done
+[ -n "$K3_HOOK" ] || broken "ai-dlc-gate-remediation-guard.sh is not in the tree of $K3S"
+sub_gate "$K3_HOOK" grg_main; sub_gate "$K3S/partition-subject.sh" psub_main
+sub_gate "$K3S/partition-document.sh" pdoc_main; sub_gate "$K3S/merge-adversarial-shards.sh" merge_main
 k3_rec() { # <shard file under <state>/planning-artifacts/s<N>/shards/<dir>/>
   local f="$1" st root tp c ag id
   case "$f" in */planning-artifacts/s*/shards/*/*) ;; *) return 0 ;; esac
@@ -1971,10 +2034,11 @@ k3_rec() { # <shard file under <state>/planning-artifacts/s<N>/shards/<dir>/>
   printf '{"v":1,"ts":"2026-10-01T09:00:00Z","role":"adversary","tool_use_id":"%s"}\n' "$id" >> "$st/spawn-ledger.jsonl"
   printf '{"v":3,"ts":"2026-10-01T09:30:00Z","agent_id":"%s","role":"adversary","tool_use_id":"%s"}\n' "$ag" "$id" >> "$st/subagent-context.jsonl"
   jq -nc --arg f "$f" --arg a "$ag" --arg t "$tp" '{session_id:"k3-session",transcript_path:$t,hook_event_name:"PreToolUse",tool_name:"Write",tool_use_id:"toolu_01K3WriteCall",agent_id:$a,tool_input:{file_path:$f,content:"shard"}}' \
-    | AI_DLC_STATE_DIR=_bmad-output CLAUDE_PROJECT_DIR="$root" bash "$K3_HOOK" >/dev/null 2>&1
-  return 0
+    | AI_DLC_STATE_DIR=_bmad-output CLAUDE_PROJECT_DIR="$root" sub_run "$K3_HOOK" grg_main >/dev/null 2>&1
+  case $? in 0) return 0 ;; *) return 1 ;; esac
 }
-# k3_world <name> <stamp-date> [serial] [scripts-dir] [stamp-version] -> the world path. serial: only
+# k3_world <name> <stamp-date> [serial] [scripts-dir] [stamp-version] [layout] -> the world path. layout: where scripts-dir's copies
+# are committed, core/scripts unless given. serial: only
 # the SPEC changes. stamp-version defaults to 9.0.0, above every release constant the validator binds.
 k3_world() {
   local w="$K3W/$1" pa; pa="$w/$K3PA"
@@ -1984,7 +2048,7 @@ k3_world() {
       { printf '# Brief\n\n## Vision\n\n'; k3lorem vision 10; } > "$pa/product-brief.md"
       { printf '# PRD\n\n## Current state\n\n'; k3lorem current 20; printf '\n## Sprint 8\n\n'; k3lorem s8 20; printf '\n'; } > "$pa/prd.md"
       printf -- '- FR-S8-1: architecture_impact: none\n' > "$pa/s9/architecture-impact.md"
-      if [ -n "${4:-}" ]; then mkdir -p "$w/scripts/ai-dlc" && cp "$4"/*.sh "$w/scripts/ai-dlc/"; fi
+      if [ -n "${4:-}" ]; then mkdir -p "$w/${6:-core/scripts}" && cp "$4"/*.sh "$w/${6:-core/scripts}/"; fi
       printf 'version: %s\n' "${5:-9.0.0}" > "$w/.claude/.ai-dlc-version"
       k3g "$w" add -A && GIT_COMMITTER_DATE="$2" GIT_AUTHOR_DATE="$2" k3g "$w" commit -q -m stamp && k3g "$w" checkout -q -b sprint-9 ); } >/dev/null 2>&1 || return 1
   printf '# SPEC\n\ncap-1: THE system SHALL x.\n' > "$w/_bmad-output/specs/s9/kernel/SPEC.md"
@@ -2019,14 +2083,14 @@ k3_pmap() {
       printf 'file: product-brief %s/product-brief.md\nfile: SPEC _bmad-output/specs/s9/kernel/SPEC.md\nfile: prd %s/prd.md\n' "$K3PA" "$K3PA"
       printf 'file: architecture-impact %s/s9/architecture-impact.md\nREQUIREMENTS_SUBJECT_END -->\n' "$K3PA"; } > "$mf" || return 1
   fi
-  AI_DLC_PROJECT_ROOT="$w" bash "$2/partition-subject.sh" --map 9 2>/dev/null
+  AI_DLC_PROJECT_ROOT="$w" sub_run "$2/partition-subject.sh" psub_main --map 9 2>/dev/null
 }
 k3_stems() { local w="$1"
   if [ "${K3_ERA:-pre}" = new ]; then printf 'SPEC=%s prd=%s' "$(k3sha "$w/_bmad-output/specs/s9/kernel/SPEC.md")" "$(k3sha "$w/$K3PA/prd.md")"; return; fi
   printf 'product-brief=%s SPEC=%s prd=%s architecture-impact=%s' "$(k3sha "$w/$K3PA/product-brief.md")" \
     "$(k3sha "$w/_bmad-output/specs/s9/kernel/SPEC.md")" "$(k3sha "$w/$K3PA/prd.md")" "$(k3sha "$w/$K3PA/s9/architecture-impact.md")"; }
 k3_xkeys() { # <scripts dir> <K> -> the cross shard keys the partitioner names for K (`cross` at G=1)
-  local g; g="$(bash "$1/partition-document.sh" --cross-groups "$2" | grep -c .)" || g=0
+  local g; g="$(sub_run "$1/partition-document.sh" pdoc_main --cross-groups "$2" | grep -c .)" || g=0
   [ "$g" -ge 1 ] || return 1
   if [ "$g" -eq 1 ]; then echo cross; else seq 1 "$g" | sed 's/^/cross-/'; fi
 }
@@ -2039,7 +2103,7 @@ k3_subject_pass() { # <world> <scripts dir> [at|lone] -> s9/requirements-adversa
   for o in $(cut -f1 "$w/subject.map"); do m=$((m + 1)); k3_shard "$d" "$o" "$o" "$m" "$K3PA/s9/requirements-subject.md" "$sl"; done
   if [ "${3:-}" = lone ]; then x=cross; else x="$(k3_xkeys "$2" "$(grep -c . "$w/subject.map")")" || return 1; fi
   for o in $x; do m=$((m + 1)); k3_shard "$d" "$o" "1, 2" "$((40 + m))" "$K3PA/s9/requirements-subject.md" "$sl"; done
-  bash "$2/merge-adversarial-shards.sh" --subject 9 "$d" >/dev/null 2>&1
+  sub_run "$2/merge-adversarial-shards.sh" merge_main --subject 9 "$d" >/dev/null 2>&1
 }
 # k3_oldshape <world> -- the terminal pass rewritten into the PRE-GROUPS cross shape: the cross
 # group ids collapsed to one `cross=` id, as a merge before the cross groups wrote it.
@@ -2057,9 +2121,9 @@ k3_document_pass() { # <world> <scripts dir> [keep|nomanifest] -> the consumer's
   # no manifest is ever written.
   local w="$1" d="$1/$K3PA/s9/shards/prd-p1" m=0 o sl
   mkdir -p "$d"; sl="$(k3sha "$w/$K3PA/prd.md")"
-  for o in $(bash "$2/partition-document.sh" --map "$w/$K3PA/prd.md" | cut -f1); do m=$((m + 1)); k3_shard "$d" "$o" "$o" "$m" "$K3PA/prd.md" "$sl"; done
+  for o in $(sub_run "$2/partition-document.sh" pdoc_main --map "$w/$K3PA/prd.md" | cut -f1); do m=$((m + 1)); k3_shard "$d" "$o" "$o" "$m" "$K3PA/prd.md" "$sl"; done
   for o in $(k3_xkeys "$2" "$m"); do m=$((m + 1)); k3_shard "$d" "$o" "1, 2" "$((40 + m))" "$K3PA/prd.md" "$sl"; done
-  bash "$2/merge-adversarial-shards.sh" --document "$w/$K3PA/prd.md" "$d" >/dev/null 2>&1 || return 1
+  sub_run "$2/merge-adversarial-shards.sh" merge_main --document "$w/$K3PA/prd.md" "$d" >/dev/null 2>&1 || return 1
   [ -f "$w/$K3PA/s9/prd-adversarial-p1.md" ] || return 1
   case "${3:-}" in
     keep|nomanifest) ;;
@@ -2079,11 +2143,11 @@ k3_other_pass() {
   { printf '# Test strategy\n\n## Scope\n\n'; k3lorem scope 20; printf '\n## Levels\n\n'; k3lorem levels 20
     printf '\n## Risks\n\n'; k3lorem risks 20; } > "$w/$K3PA/s9/test-strategy.md"
   mkdir -p "$d"; sl="$(k3sha "$w/$K3PA/s9/test-strategy.md")"
-  for o in $(bash "$2/partition-document.sh" --map "$w/$K3PA/s9/test-strategy.md" | cut -f1); do
+  for o in $(sub_run "$2/partition-document.sh" pdoc_main --map "$w/$K3PA/s9/test-strategy.md" | cut -f1); do
     m=$((m + 1)); k3_shard "$d" "$o" "$o" "$m" "$K3PA/s9/test-strategy.md" "$sl"; done
   [ "$m" -ge 2 ] || return 1
   for o in $(k3_xkeys "$2" "$m"); do m=$((m + 1)); k3_shard "$d" "$o" "1, 2" "$((40 + m))" "$K3PA/s9/test-strategy.md" "$sl"; done
-  bash "$2/merge-adversarial-shards.sh" --document "$w/$K3PA/s9/test-strategy.md" "$d" >/dev/null 2>&1 || return 1
+  sub_run "$2/merge-adversarial-shards.sh" merge_main --document "$w/$K3PA/s9/test-strategy.md" "$d" >/dev/null 2>&1 || return 1
   [ -f "$w/$K3PA/s9/test-strategy-adversarial-p1.md" ]
 }
 # k3_ask <validator> <world> <stem> -> K3_RC, K3_TXT. One run per (validator, world, stem) through the memo `vrun`: a world
@@ -2093,7 +2157,7 @@ k3_ask() {
   K3_RC="$VR_RC"; K3_TXT="$VR_OUT"
 }
 k3_cell() { # <label> <validator> <world> <want rc> <must-say | -> <must-not-say | ->
-  local VAC_CELL=""; case "$2" in */scripts/ai-dlc/validate-adversarial-convergence.sh) VAC_CELL="cli-$1" ;; esac
+  local VAC_CELL=""; [ "$1" = k3-pin-ctl ] && VAC_CELL=e2e-k3-pin-ctl
   ASSERTIONS=$((ASSERTIONS + 1))
   k3_ask "$2" "$3" requirements
   if [ "$K3_RC" -eq "$4" ] && { [ "$5" = - ] || grep -qF -- "$5" <<<"$K3_TXT"; } && { [ "$6" = - ] || ! grep -qF -- "$6" <<<"$K3_TXT"; }; then
@@ -2104,10 +2168,14 @@ k3_cell() { # <label> <validator> <world> <want rc> <must-say | -> <must-not-say
     sed 's/^/          | /' <<<"$K3_TXT"
   fi
 }
+consumed "$K3_HOOK"; consumed "$K3S/partition-subject.sh"; consumed "$K3S/partition-document.sh"; consumed "$K3S/merge-adversarial-shards.sh"
 K3_POST=2026-01-01T00:00:00Z; K3_LATE=2026-12-01T00:00:00Z
 K3_PRED="$(sed -n 's/^K3_RELEASE="\([0-9.]*\)"$/\1/p' "$VALIDATOR")"
 K3_PREP=1
-K3_STUB="$K3W/stub-scripts"; K3_REAL="$K3W/real-scripts"; mkdir -p "$K3_STUB" "$K3_REAL"
+# K3_REAL holds the shipped scripts WITHOUT content-seal.sh, era-token.sh and validate-provenance-block.sh, so a merge run from it takes
+# its absent-sibling branches (a `=` sha list, no era token): the pinned worlds' passes are built by it, at a core/scripts/ path so
+# sub_run asks it in process. A merge from $K3S writes a different pass.
+K3_STUB="$K3W/stub-scripts/core/scripts"; K3_REAL="$K3W/real-scripts/core/scripts"; mkdir -p "$K3_STUB" "$K3_REAL"
 cp "$K3S"/validate-adversarial-convergence.sh "$K3S"/validate-steering-budget.sh "$K3S"/partition-document.sh \
    "$K3S"/partition-subject.sh "$K3S"/merge-adversarial-shards.sh "$K3S"/validate-artifact-budget.sh "$K3_REAL/" && cp "$K3_REAL"/*.sh "$K3_STUB/" \
   && awk '{ gsub(/scope-ref/, "scope-XXX"); print }' "$K3_REAL/partition-document.sh" > "$K3_STUB/partition-document.sh" || K3_PREP=0
@@ -2142,17 +2210,21 @@ w="$(k3_world k3-atform "$K3_POST")" && k3_subject_pass "$w" "$K3S" at \
 w="$(k3_copy k3-subject k3-wrongset)" && [ "$K3_SUBJ_OK" -eq 1 ] \
   && awk '/^shard_tool_use_ids:/ { sub(/ 1=/, " 99=") } { print }' "$w/$K3PA/s9/requirements-adversarial-p1.md" > "$w/p1.n" \
   && mv "$w/p1.n" "$w/$K3PA/s9/requirements-adversarial-p1.md" || K3_BUILT=0
-w="$(k3_world k3-serial "$K3_POST" serial)" && { AI_DLC_PROJECT_ROOT="$w" bash "$K3S/partition-subject.sh" --map 9 > "$w/serial.map" 2>&1; [ $? -eq 3 ]; } \
+w="$(k3_world k3-serial "$K3_POST" serial)" && { AI_DLC_PROJECT_ROOT="$w" sub_run "$K3S/partition-subject.sh" psub_main --map 9 > "$w/serial.map" 2>&1; [ $? -eq 3 ]; } \
   && k3_shard "$w/$K3PA/s9" requirements-adversarial-p1 x 0 "$K3PA/s9/requirements-subject.md" "$(k3_stems "$w")" \
   && sed -i.b 's/^tool_use_id: .*/tool_use_id: toolu_k3serial/' "$w/$K3PA/s9/requirements-adversarial-p1.md" && rm -f "$w/$K3PA/s9/"*.b || K3_BUILT=0
 w="$(k3_world k3-pre "$K3_LATE")" && k3_document_pass "$w" "$K3S" || K3_BUILT=0
 w="$(k3_copy k3-document k3-moved)" && [ "$K3_DOC_OK" -eq 1 ] && printf 'moved\n' >> "$w/$K3PA/prd.md" || K3_BUILT=0
-# k3-pin: an installed layout whose tracked partition-document.sh has no --scope-ref; the working
+# k3-pin: a world whose tracked partition-document.sh has no --scope-ref; the working
 # copy (what would run TODAY) is the real one. Control: the same world with the real copy tracked.
 # The pin only matters where a MAP is asked -- a manifest pass -- so both worlds carry k3-wrongset's
 # pass: the real copy in force FAILs it (count right, set wrong), the stub in force is PENDING.
-for v in pin:"$K3_STUB" pinctl:"$K3_REAL"; do
-  w="$(k3_world "k3-${v%%:*}" "$K3_POST" "" "${v#*:}")" && cp "$K3_REAL"/*.sh "$w/scripts/ai-dlc/" \
+# k3-pinctl keeps the installed layout and a real start (cells.decl, e2e-k3-pin-ctl); k3-pin is laid out as core/scripts.
+# Only k3-pin needs the copy after the stamp: k3-pinctl's tracked scripts are already the real ones.
+for v in pin:"$K3_STUB":core/scripts pinctl:"$K3_REAL":scripts/ai-dlc; do
+  k3v_l="${v##*:}"; k3v_s="${v%:*}"; k3v_s="${k3v_s#*:}"
+  w="$(k3_world "k3-${v%%:*}" "$K3_POST" "" "$k3v_s" "" "$k3v_l")" \
+    && { [ "$k3v_l" != core/scripts ] || cp "$K3_REAL"/*.sh "$w/core/scripts/"; } \
     && k3_subject_pass "$w" "$K3_REAL" \
     && awk '/^shard_tool_use_ids:/ { sub(/ 1=/, " 99=") } { print }' "$w/$K3PA/s9/requirements-adversarial-p1.md" > "$w/p1.n" \
     && mv "$w/p1.n" "$w/$K3PA/s9/requirements-adversarial-p1.md" || K3_BUILT=0
@@ -2181,16 +2253,16 @@ if [ "$K3_BUILT" -ne 1 ]; then
   printf '  FAIL  %-28s FIXTURE BROKEN -- a K3 world did not build (worlds under %s)\n' "k3-worlds" "$K3W"
 else
   K3_DOC_FAIL="FAIL (K3 -- SUBJECT): requirements-adversarial-p1.md: it reviews"
-  k3_cell k3-subject  "$VALIDATOR" "$K3W/k3-subject"  0 - "K3 -- SUBJECT"
-  k3_cell k3-subject2 "$VALIDATOR" "$K3W/k3-subject2" 0 - "K3 -- SUBJECT"
-  k3_cell k3-atform   "$VALIDATOR" "$K3W/k3-atform"   0 - "K3 -- SUBJECT"
+  k3_cell k3-subject  "$VALIDATOR" "$K3W/k3-subject"  0 "PASS: the cycle converged" "K3 -- SUBJECT"
+  k3_cell k3-subject2 "$VALIDATOR" "$K3W/k3-subject2" 0 "PASS: the cycle converged" "K3 -- SUBJECT"
+  k3_cell k3-atform   "$VALIDATOR" "$K3W/k3-atform"   0 "PASS: the cycle converged" "K3 -- SUBJECT"
   k3_cell k3-document "$VALIDATOR" "$K3W/k3-document" 1 "$K3_DOC_FAIL" -
   k3_cell k3-wrongset "$VALIDATOR" "$K3W/k3-wrongset" 1 "is not the subject map's ordinals plus cross" -
-  k3_cell k3-serial   "$VALIDATOR" "$K3W/k3-serial"   0 - "K2 -- SECTIONS"
-  k3_cell k3-serial-k3 "$VALIDATOR" "$K3W/k3-serial"  0 - "K3 -- SUBJECT): requirements"
+  k3_cell k3-serial   "$VALIDATOR" "$K3W/k3-serial"   0 "PASS: the cycle converged" "K2 -- SECTIONS"
+  k3_cell k3-serial-k3 "$VALIDATOR" "$K3W/k3-serial"  0 "PASS: the cycle converged" "K3 -- SUBJECT): requirements"
   k3_cell k3-pre      "$VALIDATOR" "$K3W/k3-pre"      0 "Legacy series." "FAIL (K3"
   k3_cell k3-moved    "$VALIDATOR" "$K3W/k3-moved"    0 "PENDING (K3 -- SUBJECT)" "FAIL (K3"
-  k3_cell k3-pin      "$K3W/k3-pin/scripts/ai-dlc/validate-adversarial-convergence.sh" "$K3W/k3-pin" 0 "has no --scope-ref" "FAIL (K3"
+  k3_cell k3-pin      "$K3W/k3-pin/core/scripts/validate-adversarial-convergence.sh" "$K3W/k3-pin" 0 "has no --scope-ref" "FAIL (K3"
   k3_cell k3-pin-ctl  "$K3W/k3-pinctl/scripts/ai-dlc/validate-adversarial-convergence.sh" "$K3W/k3-pinctl" 1 "asked of the copy in force at" "FALLBACK (K3"
   k3_cell k3-armh     "$VALIDATOR" "$K3W/k3-armh"     1 "no repair" -
 fi
@@ -2273,8 +2345,8 @@ else
   k3w_cell k3w-arch  "$VALIDATOR" "$K3W/k3w-arch"  architecture-impact 1 "FAIL (K3 -- SUBJECT): architecture-impact-adversarial-p1.md: it reviews" -
   k3w_cell k3w-pre   "$VALIDATOR" "$K3W/k3w-pre"   prd 0 "Legacy series." "FAIL (K3"
   k3w_cell k3w-pred  "$VALIDATOR" "$K3W/k3w-pred"  prd 0 "at 0.738.0 or later -- not owed yet." "FAIL (K3"
-  k3w_cell k3w-nomf  "$VALIDATOR" "$K3W/k3w-nomf"  prd 0 - "K3 -- SUBJECT"
-  k3w_cell k3w-other "$VALIDATOR" "$K3W/k3w-other" test-strategy 0 - "K3 -- SUBJECT"
+  k3w_cell k3w-nomf  "$VALIDATOR" "$K3W/k3w-nomf"  prd 0 "PASS: the cycle converged" "K3 -- SUBJECT"
+  k3w_cell k3w-other "$VALIDATOR" "$K3W/k3w-other" test-strategy 0 "PASS: the cycle converged" "K3 -- SUBJECT"
   k3w_cell k3w-subj  "$VALIDATOR" "$K3W/k3w-subj"  prd 0 "at ${K3W_B} or later -- not owed yet." "FAIL (K3"
   k3w_cell k3w-subj-b "$VALIDATOR" "$K3W/k3w-subj" prd 0 "is not the subject map's ordinals plus cross groups" "FAIL (K3"
   k3w_cell k3w-subj-req "$VALIDATOR" "$K3W/k3w-subj-req" requirements 1 "FAIL (K3 -- SUBJECT): requirements-adversarial-p1.md: its shard_tool_use_ids key set" "not owed yet."
@@ -2390,7 +2462,7 @@ k3_need_subject
 #                 stamped AT K3C_RELEASE (below K3D, before the lone cross was owed)       FAIL (K3
 #   k3c-oldpre    the same, series opened BEFORE the stamp                    PENDING Legacy
 #   k3c-oldpred   the same, repo stamped only at K3C_RELEASE's predecessor    PENDING not owed
-#   k3c-pinold    installed layout; the copy in force has no --cross-groups,
+#   k3c-pinold    its own tracked scripts; the copy in force has no --cross-groups,
 #                 the pass in the pre-groups shape                            SILENT (want-set {cross})
 K3C_BUILT=1; K3C_BAD=""
 k3c_bad() { K3C_BUILT=0; K3C_BAD="$K3C_BAD $1"; }
@@ -2417,10 +2489,10 @@ w="$(k3_world k3c-oldpre "$K3_LATE")" && k3_subject_pass "$w" "$K3S" && k3_oldsh
 w="$(k3_world k3c-oldpred "$K3_POST" "" "" "$K3C_PRED")" && k3_subject_pass "$w" "$K3S" && k3_oldshape "$w" || k3c_bad k3c-oldpred
 # k3c-pinold: the tracked partitioner at the stamp commit is the real one with --cross-groups
 # spelled away (so it predates the groups but still maps a subject); the working copy is the real one.
-K3C_STUB="$K3W/stub-xg-scripts"; mkdir -p "$K3C_STUB" && cp "$K3_REAL"/*.sh "$K3C_STUB/" \
+K3C_STUB="$K3W/stub-xg-scripts/core/scripts"; mkdir -p "$K3C_STUB" && cp "$K3_REAL"/*.sh "$K3C_STUB/" \
   && awk '{ gsub(/cross-groups/, "cross-gXXXXX"); print }' "$K3_REAL/partition-document.sh" > "$K3C_STUB/partition-document.sh" \
   && ! grep -q -- '--cross-groups' "$K3C_STUB/partition-document.sh" && grep -q -- '--scope-ref' "$K3C_STUB/partition-document.sh" || k3c_bad k3c-stub
-w="$(k3_world k3c-pinold "$K3_POST" "" "$K3C_STUB" "$K3C_REL")" && cp "$K3_REAL"/*.sh "$w/scripts/ai-dlc/" \
+w="$(k3_world k3c-pinold "$K3_POST" "" "$K3C_STUB" "$K3C_REL")" && cp "$K3_REAL"/*.sh "$w/core/scripts/" \
   && k3_subject_pass "$w" "$K3_REAL" && k3_oldshape "$w" || k3c_bad k3c-pinold
 
 echo
@@ -2450,7 +2522,7 @@ else
   k3_cell k3c-old      "$VALIDATOR" "$K3W/k3c-old"     1 "is not the subject map's ordinals plus cross groups" -
   k3_cell k3c-oldpre   "$VALIDATOR" "$K3W/k3c-oldpre"  0 "Legacy series." "FAIL (K3"
   k3_cell k3c-oldpred  "$VALIDATOR" "$K3W/k3c-oldpred" 0 "at ${K3C_REL} or later -- not owed yet." "FAIL (K3"
-  k3_cell k3c-pinold   "$K3W/k3c-pinold/scripts/ai-dlc/validate-adversarial-convergence.sh" "$K3W/k3c-pinold" 0 - "K3 -- SUBJECT"
+  k3_cell k3c-pinold   "$K3W/k3c-pinold/core/scripts/validate-adversarial-convergence.sh" "$K3W/k3c-pinold" 0 "PASS: the cycle converged" "K3 -- SUBJECT"
 fi
 
 # --- ARM K3 LONE CROSS (K3D_RELEASE, BL-811): ordinals + ONE cross, written by the REAL merge --------
@@ -2496,7 +2568,7 @@ else
     *" cross="*) printf '  ok    %-28s the merged lone pass carries one cross= id and no group id\n' k3d-shape ;;
     *) FAILURES=$((FAILURES + 1)); printf '  FAIL  %-28s FIXTURE BROKEN -- k3d-lone ids are [%s]\n' k3d-shape "$k3d_ids" ;;
   esac
-  k3_cell k3d-lone      "$VALIDATOR" "$K3W/k3d-lone"     0 - "K3 -- SUBJECT"
+  k3_cell k3d-lone      "$VALIDATOR" "$K3W/k3d-lone"     0 "PASS: the cycle converged" "K3 -- SUBJECT"
   k3_cell k3d-lonepred  "$VALIDATOR" "$K3W/k3d-lonepred" 1 "is not the subject map's ordinals plus cross groups" -
   k3_cell k3d-lonepre   "$VALIDATOR" "$K3W/k3d-lonepre"  0 "Legacy series." "FAIL (K3"
 fi
@@ -2811,6 +2883,7 @@ fi
 echo "--- arm L delta (BL-733): receipt-bl733.sh against the validator"
 R733="$DIR/receipt-bl733.sh"
 [ -f "$R733" ] || broken "receipt-bl733.sh is not beside run.sh"
+consumed "$(dirname "$VALIDATOR")/merge-adversarial-shards.sh"
 rcpt_cell "LD shipped validator"      "$R733" "$VALIDATOR" 0
 fi
 if sg pair; then
@@ -3024,6 +3097,10 @@ pj_cell p1j-hx 1 "a part answering another block's key, a tail identity triple a
 fi
 
 echo
+# A harness failure of any pass, a receipt's included, ends the run broken: a cell that reads a bare non-zero, an absence or no
+# status at all would otherwise score it as the subject's answer.
+cat "$HBAD" "$RCPT_WD"/*/.harness-bad 2>/dev/null > "$ROOT/.hbad-all"
+[ ! -s "$ROOT/.hbad-all" ] || broken "an in-process pass did not run its subject: $(sort -u "$ROOT/.hbad-all" | head -5 | tr '\n' ';')"
 if [ "$FAILURES" -gt 0 ]; then
   echo "FAIL: $FAILURES of $ASSERTIONS assertions wrong."
   exit 1

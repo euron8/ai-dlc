@@ -136,6 +136,29 @@ TYPED_RESUME_RE = re.compile(r"<command-name>/ai-dlc</command-name>\s*<command-a
 # The gate machinery (gate-validation spans, LEFT events, the plain read-rule step used when EXTRACT_RELABEL=0) is
 # unchanged. 0 lets every read move the label as before.
 SLICED_READ = os.environ.get("EXTRACT_SLICED_READ") != "0"
+# BL-1265 items 24 and 25, each ON by default; `0` turns one off, and with all four off every output file is
+# byte-identical to the extractor before them. They act on a LEAD's gaps over 300 s outside an AskUserQuestion span.
+# A lead is IDLE when its turn has ended (a stop_hook_summary or turn_duration system record with no user or assistant
+# record after it), no tool_use is unanswered, no background command it started is unfinished (no completion notice and no
+# TaskStop answer yet),
+# and no subagent transcript of its session holds a record on both sides of, or inside, the gap.
+# EXTRACT_IDLE_GAP (24a): a gap of an idle lead closed by a record that is neither a human prompt nor a notice from a task
+# or a peer session is operator wait: nothing was running, so only the operator could move the lead. The closers seen are an
+# idle compaction, a local command, and the bookkeeping record (api-request, pr-link, a hook) just before a typed prompt.
+# 0 books it as agent wait.
+IDLE_GAP = os.environ.get("EXTRACT_IDLE_GAP") != "0"
+# EXTRACT_BLOCKED_HANDOFF (24b): the same gap, while the lead's label is `handoff`, closed by the operator's /restart is
+# handoff idle, not charged, like EXTRACT_IDLE_TAIL: the handoff was blocked, the lead ended its turn, and the next
+# session finished it, with no pause span for EXTRACT_TYPED_RESUME to read. An idle handoff gap closed by anything else
+# stays operator wait. 0 books it as EXTRACT_IDLE_GAP says.
+BLOCKED_HANDOFF = os.environ.get("EXTRACT_BLOCKED_HANDOFF") != "0"
+# EXTRACT_GATE_RUN (24c): `gate-run.sh arms` opens a gate and `gate-run.sh close` closes it, as gate-checkpoint.sh open
+# and close do, and a gate-run.sh call is of class gate-run. The gate's kind is its --gate id. 0 does not know the script.
+GATE_RUN = os.environ.get("EXTRACT_GATE_RUN") != "0"
+# EXTRACT_PULL_INFLIGHT (25): in a pull session (attributionSkill ai-dlc-update seen) a gap closed by a human prompt while
+# a command of the lead's is in flight (an unanswered Bash call, or an unfinished background command) is tool wait, booked
+# as EXTRACT_BG_WAIT books it, not operator wait. 0 books it as operator wait.
+PULL_INFLIGHT = os.environ.get("EXTRACT_PULL_INFLIGHT") != "0"
 os.makedirs(OUT, exist_ok=True)
 
 STEP_RE = re.compile(r"skills/ai-dlc(?:-update)?/steps/([A-Za-z0-9_.-]+)\.md")
@@ -208,10 +231,19 @@ def nonce_prefix(cmd):
     m3 = re.match(r"([a-z][a-z-]*?)-\d{8}T", n)
     return m3.group(1) if m3 else None
 
+GATE_RUN_CALL_RE = re.compile(r"(?:^|[;&|(\n]|\s)[\"']?[^\s;&|\"']*gate-run\.sh[\"']?\s+(arms|close)\b")
+
+def gate_run_prefix(cmd):
+    """The gate id of a `gate-run.sh arms|close --gate <id>` call, in nonce-prefix spelling (`implementation-g3` is implementation)."""
+    m = re.search(r"gate-run\.sh.*?--gate[=\s]+[\"']?([a-z][a-z0-9-]*)", cmd, re.S) if GATE_RUN else None
+    return re.sub(r"-g\d$", "", m.group(1)) if m else None
+
 def gate_kind(cmd):
     """'open' / 'close' for a gate-checkpoint.sh invocation (first segment after the script name)."""
     i = cmd.find("gate-checkpoint.sh")
-    if i < 0: return None
+    if i < 0:
+        m = GATE_RUN_CALL_RE.search(cmd) if GATE_RUN else None
+        return {"arms": "open", "close": "close"}[m.group(1)] if m else None
     w = re.split(r"[;&|\n]", cmd[i:])[0].split()
     if "close" in w: return "close"
     if "open" in w: return "open"
@@ -283,7 +315,7 @@ class Rel:
                     self.gp = pf; self.gprefix = pf; self.gateM = self.tm
                     if self.cur() != b: bs("declared"); b = self.cur()
             if gk == "open":
-                self.gateM = self.tm; self.gprefix = nonce_prefix(s)
+                self.gateM = self.tm; self.gprefix = nonce_prefix(s) or gate_run_prefix(s)
                 self.gp = self.gprefix if (self.gprefix in NONCE_OVR and self.gprefix != self.tm) else None
                 if self.cur() != b: bs("declared"); b = self.cur()
             elif gk == "close":
@@ -327,6 +359,9 @@ def gate_event(cmd):
                 # the terminal verdict: record 26 PASS (FAIL_WAIVED is checkpointed PASS; a FAIL re-dispatches the gate)
                 i = args.index("record") if "record" in args else -1
                 if i >= 0 and args[i + 1:i + 3] == ["26", "PASS"]: terminal = True
+        elif base == "gate-run.sh" and GATE_RUN:
+            if args[:1] == ["arms"]: ev = "open"
+            elif args[:1] == ["close"]: ev = "close"
         elif base == "gate-transition.sh":
             # usage: gate-transition.sh <story-index> 1|2|3|close ; the gate is the SECOND positional argument
             pos, skip = [], False
@@ -489,7 +524,7 @@ class Classer:
         if name == "Bash":
             prog = invoked(str(inp.get("command") or ""))
             if "snapshot-update.sh" in prog or names_snapshot(str(inp.get("command") or "")): return "snapshot"
-            if any(GATE_RUN_RE.match(x) for x in prog): return "gate-run"
+            if any(GATE_RUN_RE.match(x) or (GATE_RUN and x == "gate-run.sh") for x in prog): return "gate-run"
             return "merge" if self.merge_hit(inp, cwd) else "other"
         if name in ("Edit", "Write") and str(inp.get("file_path") or "").endswith("pipeline-snapshot.md"):
             return "snapshot"
@@ -608,6 +643,38 @@ def bg_notice(r):
     m = re.search(r"<task-id>([^<\s]+)</task-id>", c)
     return m.group(1) if m else None
 
+def sub_spans(path):
+    """[(first, last)] instants of the subagent transcripts of one lead session (EXTRACT_IDLE_GAP)."""
+    out = []
+    for p in glob.glob(path[:-6] + "/subagents/*.jsonl"):
+        a = None
+        for line in open(p, errors="replace"):
+            try: a = json.loads(line).get("timestamp")
+            except Exception: continue
+            if a: break
+        b = last_ts(p) if a else None
+        if a and b: out.append((ts(a), ts(b)))
+    return out
+
+STOPPED_RE = re.compile(r"Successfully stopped task: (\w+)")
+def bg_stopped(r):
+    """The ids a TaskStop answer in this record names as stopped."""
+    c = r["message"].get("content") if r.get("type") == "user" and isinstance(r.get("message"), dict) else None
+    return [m for x in c if isinstance(x, dict) and x.get("type") == "tool_result" for m in STOPPED_RE.findall(json.dumps(x.get("content")))] \
+        if isinstance(c, list) else []
+
+def restarted(r):
+    """True for the record of the operator's /restart."""
+    return r.get("type") == "system" and r.get("subtype") == "local_command" and "<command-name>/restart<" in str(r.get("content"))
+
+def task_notice(r):
+    """True for any record that delivers a task notification (a background command's or an agent's)."""
+    a = r.get("attachment") if r.get("type") == "attachment" else None
+    c = a.get("prompt") if isinstance(a, dict) else r.get("content") if r.get("type") == "queue-operation" else \
+        (r.get("message") or {}).get("content") if r.get("type") == "user" and isinstance(r.get("message"), dict) else None
+    if isinstance(c, list): c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+    return isinstance(c, str) and c.lstrip().startswith(("<task-notification", "<teammate-message", "<cross-session", "[Cross-session", "Another Claude session"))
+
 PRIOR = set()  # uuids of the lead transcripts scanned so far (FORK_DEDUPE)
 PRE = {}       # lead path -> prescan() result
 
@@ -637,6 +704,8 @@ def scan(path, kind, meta):
     def ST():            # the label this record is charged to
         return rlab if rel is not None else step
     ri = -1; mine = []; bgids = set()
+    ended = False; bgdone = set(); pull = False   # EXTRACT_IDLE_GAP / EXTRACT_PULL_INFLIGHT state of a lead
+    sspans = None        # the session's subagent spans, read at the first gap that asks
     rmain = "pre-step"   # EXTRACT_SLICED_READ: main as the read rule sets it, unmoved by a passage consult
     srv = {}             # EXTRACT_ADVISOR_TOOL: server_tool_use id -> (ts, label); srv_done: ids already written
     srv_done = set()
@@ -667,10 +736,20 @@ def scan(path, kind, meta):
             ask = any(v[0] == "AskUserQuestion" for v in pend.values())
             inpause = OPWAIT and pre is not None and ri in pre["op"]
             if inpause and BG_WAIT and lead and bg_notice(r) in bgids: inpause = False   # tool wait, not operator wait
+            big = lead and gap > 300 and not ask and not dup
+            flying = big and (bool(bgids - bgdone) or any(v[0] == "Bash" for v in pend.values()))
+            human = human_prompt(r) and not (OPWAIT and r.get("isCompactSummary"))
+            tool = PULL_INFLIGHT and pull and flying and human
+            if tool: inpause = False
+            idle = False
+            if big and (IDLE_GAP or BLOCKED_HANDOFF) and ended and not pend and not flying and not human and not inpause and not task_notice(r):
+                if sspans is None: sspans = sub_spans(path)
+                idle = not any(a < tt and b > prev_t for a, b in sspans)
             force = OPWAIT and (ask or (inpause and (gap > 300 or not PAUSE_IDLE_ONLY)))
             if dup or (IDLE_TAIL and pre is not None and ri > pre["lt"] and gap > 300 and not ask) \
                     or (EDGE_CROSS and lead and gap > 300 and not ask and sprint_of(prev_str) != sprint_of(t)) \
-                    or (TYPED_RESUME and OPWAIT and pre is not None and ri in pre["hr"] and gap > 300 and not ask):
+                    or (TYPED_RESUME and OPWAIT and pre is not None and ri in pre["hr"] and gap > 300 and not ask) \
+                    or (BLOCKED_HANDOFF and idle and ST() == "handoff" and restarted(r)):
                 mode = "x"    # not charged
             else:
                 # "gap" is the time between consecutive records that exceeds 300 s, or any time inside an operator
@@ -683,7 +762,7 @@ def scan(path, kind, meta):
                     if gap <= 300: mode = "g"
                 if gap <= 300 and not force: pass
                 # EXTRACT_OPWAIT: a compaction summary is a user text record but not an operator prompt; its gap is agent wait.
-                elif (human_prompt(r) and not (OPWAIT and r.get("isCompactSummary"))) or ask or inpause: S["op_wait"] += gap
+                elif (human and not tool) or ask or inpause or (IDLE_GAP and idle): S["op_wait"] += gap
                 else: S["agent_wait"] += gap
         if prev_t is None or tt >= prev_t or not MONOTONE_SEGS: prev_str = t
         prev_t = max(prev_t, tt) if (MONOTONE_SEGS and prev_t is not None) else tt
@@ -796,6 +875,13 @@ def scan(path, kind, meta):
             rlab = rel.label(step.startswith("gate-validation"))
             if LABEL_IN_FORCE and lead and (not LTL.setdefault(sess, []) or LTL[sess][-1][1] != rlab): LTL[sess].append((tt, rlab))
         prev_type = typ
+        if lead:
+            if typ == "system" and r.get("subtype") in ("stop_hook_summary", "turn_duration"): ended = True
+            elif typ in ("user", "assistant"): ended = False
+            if typ == "assistant" and r.get("attributionSkill") == "ai-dlc-update": pull = True
+            bn = bg_notice(r)
+            if bn: bgdone.add(bn)
+            bgdone.update(bg_stopped(r))
     if glabel is not None and first is not None: GATE_EV.append((sprint_of(gopen), "unclosed"))
     if lead and FORK_DEDUPE: PRIOR.update(mine)
     if first is None: return

@@ -37,7 +37,9 @@ git rev-list --count HEAD..origin/main   # MUST be 0
 A non-zero count means the local tree is STALE — it is missing commits
 already merged to `origin/main` (e.g. a squash-merged sprint PR), so the
 review (and any deploy built from this tree) would read code that does
-NOT match the release-bound branch. STOP: fast-forward or rebase onto
+NOT match the release-bound branch. STOP: when a member of this review was
+already dispatched, first do (1) to (3) of "A Step 0 restart on a changed
+tree is a new round" (Step 1); then fast-forward or rebase onto
 `origin/main`, then restart the review on the fresh tree.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: a review/deploy that
@@ -55,10 +57,53 @@ registry's runner. A `RESULT FAIL` goes to dev teammates, and Step 1 starts only
 
 **Join every spawn on its DELIVERABLE** — one
 `scripts/ai-dlc/wait-for-deliverable.sh --complete <path> [<path> ...]` call per wave of
-seat, shard and cross files, and the same call without `--complete` for any other spawn's
-deliverable, `run_in_background: true` (`_gate-procedures.md`, "Bounded-join beat"). A hand-rolled
+seat, shard and cross files and the adversary file, and the same call without `--complete` for any
+other spawn's deliverable, `run_in_background: true` (`_gate-procedures.md`, "Bounded-join beat"). A hand-rolled
 `until`/`while`/`sleep` wait is a Rule 29 Check A violation; gate Check 25 counts it.
 
+**One dispatch with the party round.** Unless Step 2's intensity gate skips the party round, read
+Step 2 now and dispatch the adversary and that round together. The adversary is the first `Agent`
+call of the message that launches the round's first wave, and it counts in that wave's width; when a
+round-dispatcher runs the round, it goes in the same message as the dispatcher's spawn. The lead
+dispatches the adversary itself; it is never a row of the dispatcher's members table. Dispatch only
+when no dev or `remediator` is in flight: read the tip sha once and put that one sha in the
+adversary's brief and in every seat's brief.
+
+**Join both, then fix.** The adversary's brief carries the `wait-for-deliverable.sh --mark` line. In
+a wave the lead launches, one `--complete` call covers the wave's seat files and the adversary file;
+in a dispatcher-run round, `--complete` joins the adversary file and the plain call joins the return
+file. The adversary file is never an argument of `sprint-review-seats.sh` and is not in the party's
+expected set. No fix is dispatched or applied until the adversary and every seat have joined. The
+adversary and the seats do not commit; the lead commits their files after the join.
+
+**After a compaction or a resume**, decide each member, the adversary and every seat, from the records:
+- its file is complete: it has joined;
+- its In-Flight Teammates row reads `in-flight`, or its spawn-ledger dispatch is live: re-arm the
+  beat, never re-dispatch;
+- its file is present but unfinished, with no live dispatch: read the file first;
+- it has no file and no live dispatch, an errored or stopped one included: dispatch it on the sha the
+  briefs dispatched with it carry, or on the tip sha when it runs alone or none was dispatched;
+- the adversary and every seat are complete, and this pass's disposition file (Step 2) does not exist:
+  read the adversary's file and every seat's file from disk, go to "One disposition of both finding sets"
+  in Step 2 and continue from there;
+- that file exists: do not disposition again. Dispatch only the findings it routes to a repair or a fix
+  that have no repair record, no fix commit and no live dispatch, then continue in Step 3.
+
+The `fan-out round ... since` line does not prove a dispatch. For a dispatcher-run round the seats'
+evidence is the dispatcher's row or its `.return` file. Where the records do not say whether a member
+was dispatched, it has joined if its file is complete; dispatch it only when it has no file.
+
+**A Step 0 restart on a changed tree is a new round.** It is one when Step 0 fast-forwards or rebases the
+tree after a member of this review was dispatched; Step 0's commit of the integration summary is not. In
+order, before the resume list above is applied: (1) record
+`fan-out round sprint-review p<P> since <epoch>` in Open Items in place of the earlier round's line, `<P>`
+being the new round's, even when the adversary runs alone; (2) `TaskStop` every member dispatched before
+that epoch that is still live, a round-dispatcher included, and delete its In-Flight Teammates row, never
+re-arming it; (3) commit the earlier round's seat files, then delete every one of them and that round's
+`.return` file in a second commit; (1) to (3) come before the tree moves and are never repeated after it;
+(4) dispatch the adversary under that `<P>` and every seat again. An adversary or disposition file of a
+lower `<P>` is never this pass's. No review or disposition file written before that epoch counts as joined
+or as this pass's. A member whose only file is older than that epoch has no file.
 
 `/bmad-review lenses=adversarial` — final adversarial pass on the
 complete sprint output. The lens runs inline in the dispatched adversary's own context, with
@@ -74,27 +119,23 @@ is for CONVERGENCE cycles only. Review:
   `_bmad-output/operator-requests-history.md` — against the COMPOSED diff of
   every story, not against each story's own ACs; a clause two
   individually-correct stories fail jointly is visible only here
-- Apply all fixes autonomously. **Code changes are applied by dev teammates and
-  planning-artifact repairs by a dispatched `remediator` (`_gate-procedures.md`,
+- Record every finding; fixes follow the disposition in Step 2. **Code changes are applied by dev
+  teammates and planning-artifact repairs by a dispatched `remediator` (`_gate-procedures.md`,
   "Adversarial repair dispatch"), not inline by the lead (Rule 28); the lead owns
   disposition, not the edit.**
 
-**Run sub-step snapshot update after each adversarial pass.**
-**Then run auto-handoff evaluation** (see `_gate-procedures.md`
-\"Auto-handoff evaluation\") at `Seam D` with the label
-`sprint-review adversarial pass <N>`. If evaluation returns FIRE,
-the session ends; otherwise continue.
-
-One adversary pass runs per composed tree. A repair of its findings is verified by re-running
-`scripts/ai-dlc/sprint-integration-check.sh`, whose verdict replaces a second adversary pass, and by Step 3's re-review; a further adversary pass runs
-only when a fix batch added story code to the sprint tree.
+One adversary pass runs per composed tree. After Step 3 applies the fixes, re-running
+`scripts/ai-dlc/sprint-integration-check.sh` verifies them, its verdict replacing a second adversary pass, together with Step 3's re-review; a further
+adversary pass runs, alone, only when a fix batch added story code to the sprint tree.
 
 ### 2. Sprint-Level Party Mode
 
 **Intensity gate for lightweight.** When `validation_intensity ==
 lightweight`, skip this sprint-level party mode — the single Step 1
-adversarial pass satisfies the lightweight minimum. Proceed to Step 3
-(Fix and Re-Validate) with any Step 1 findings.
+adversarial pass satisfies the lightweight minimum. The adversary runs alone.
+Disposition its findings, write the disposition file, run the snapshot update
+and the `Seam D` evaluation given below, and proceed to Step 3 (Fix and
+Re-Validate) with them.
 
 `lightweight` is the only intensity this gate exempts. At `carry-over-single`,
 and at every other intensity, this sprint-level party mode is REQUIRED — it is
@@ -111,6 +152,7 @@ one final `seat-complete: ... sha=<hex> findings=<n>` line appended by `wait-for
 dispositioning, and it counts only the files that item names. That item's seats x sections axis
 is for a single-document subject, not this one.
 The round goes out in waves bounded by the waves sentence of `_gate-procedures.md`, "Validation cycle" item 1, and Rule 28's Waves paragraph, never as one unbounded fan-out.
+The message that launches it also carries the Step 1 adversary.
 - Does the implementation match the requirements?
 - Are there cross-cutting concerns?
 - Is the test coverage adequate across the sprint as a whole?
@@ -132,6 +174,30 @@ lead re-dispatches each `REDISPATCH` seat with the same brief and deliverable pa
 again; the join is that script's exit 0, and an errored spawn is never counted as joined. A seat that
 appended its `seat-complete:` line before its spawn errored is `JOINED` and is not redone. Exit 2 is a
 refusal (seat dir missing, no seat listed), never a join.
+
+**One disposition of both finding sets.** After the adversary and every seat have joined, disposition
+both sets once, then route them:
+- code findings from both sets go to dev teammates together, in Step 3;
+- party findings on planning artifacts go through the party repair (`_gate-procedures.md`,
+  "Validation cycle" item 1);
+- adversary findings on planning artifacts go to one `remediator` with its own record
+  (`_gate-procedures.md`, "Adversarial repair dispatch"), dispatched after the party repair has
+  joined, never as an entry of the party record;
+- a defect both sets report is repaired once, from the party entry.
+
+**Record it in one Write** to
+`_bmad-output/implementation-artifacts/s<N>/sprint-review-resolution-p<P>.md`: one line per finding, its
+file, its id and its route or the reason it needs none. `<P>` is 1 for the sprint's first adversary pass and
+one more for each further pass or Step 0 restart; the adversary's deliverable file name ends in `-p<P>.md`. The file holds
+only the dispositions, never a repair.
+
+**Once the joint disposition is recorded, run the sub-step snapshot update once.**
+**Then run auto-handoff evaluation once** (see `_gate-procedures.md`
+\"Auto-handoff evaluation\") at `Seam D` with the label
+`sprint-review adversarial pass <P>`. If evaluation returns FIRE,
+the session ends; otherwise continue. Dispatch no repair or fix of this disposition before the
+evaluation returns CONTINUE. A further adversary pass runs both again
+after its own disposition.
 
 ### 3. Fix and Re-Validate
 

@@ -245,11 +245,25 @@ render_report() { # <world> <rec>
 }
 
 # --- the drives: a bounded pool, because each apply run costs seconds --------------------------
+# apl <apply.sh> [args...] -> what `bash <apply.sh> [args...]` prints and exits with, asked IN PROCESS (lib/inproc.sh). The
+# caller loads $REC/apply.sh before the first launch.
+apl() { local _f="$1"; shift; inproc_run "$_f" apl_main "$@"; }
+# Each drive is a backgrounded subshell, so the in-process pass runs in it, and `wait` waits on its exit.
+# With a <cell> the same drive is ALSO made as a program first (cells.decl), over the same consumer at the same path: the
+# consumer is snapshotted beside the worlds, the program runs, its tree is set aside, the snapshot goes back, and the
+# in-process run follows. The arms read the in-process run; run.sh compares the two.
 POOL=8; njobs=0
-launch() { # <label> <rec> <world> [cwd] [flag]
-  local l="$1" r="$2" w="$3" cwd="${4:-}" fl="${5:-}"
+launch() { # <label> <rec> <world> [cwd] [flag] [cell]
+  local l="$1" r="$2" w="$3" cwd="${4:-}" fl="${5:-}" cell="${6:-}"
   ( [ -n "$cwd" ] && cd "$cwd"
-    bash "$r/apply.sh" $fl "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" \
+    if [ -n "$cell" ]; then
+      cp -Rp "$w/cons" "$WORK/$cell.snap" || exit 1
+      FXCELL="$cell" bash "$r/apply.sh" $fl "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" \
+        > "$WORK/out/$cell.out" 2> "$WORK/out/$cell.err"
+      echo $? > "$WORK/out/$cell.rc"
+      mv "$w/cons" "$WORK/$cell.after" && mv "$WORK/$cell.snap" "$w/cons" || exit 1
+    fi
+    apl "$r/apply.sh" $fl "$w/dist" "$(cat "$w/.B")" "$w/cons" "$(cat "$w/.T")" \
       > "$WORK/out/$l.out" 2> "$WORK/out/$l.err"
     echo $? > "$WORK/out/$l.rc" ) &
   njobs=$((njobs+1)); [ "$njobs" -lt "$POOL" ] || { wait; njobs=0; }

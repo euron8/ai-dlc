@@ -1,0 +1,4 @@
+# apply.sh's one program start: the com world's drive (exit 0), compared byte for byte (stdout, stderr, exit) with an
+# in-process pass over the same consumer at the same path (lib.sh launch). No drive here reaches another exit; the usage
+# refusal is apply-restamp-worklist's cell.
+cli core/skills/ai-dlc-update/reconcile/apply.sh cli-pass

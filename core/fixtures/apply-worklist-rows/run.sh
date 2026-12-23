@@ -50,8 +50,32 @@ W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 
 echo "apply-worklist-rows:"
+
+# PRE-WRAP CONSUMER GATE (BL-878). A core fixture ships ahead of its subject: an apply.sh with neither the `apl_main() {` line
+# nor the column-0 source guard predates the wrap, and loading it would run its whole body. Neither half is a named SKIP
+# (exit 0 on a consumer, FIXTURE BROKEN in the distribution); exactly one half FAILS; an unreadable subject is FIXTURE BROKEN.
+grep -q '^apl_main() {' "$REC/apply.sh"; _wd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$REC/apply.sh"; _wg=$?
+case "$_wd$_wg" in
+  00) : ;;
+  11) echo "SKIP: apply-worklist-rows: $REC/apply.sh predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;;
+  01|10) bad "$REC/apply.sh carries one half of the in-process wrap (grep exits: apl_main line $_wd, column-0 source guard $_wg) -- a respelled subject this fixture cannot drive"
+     report_end apply-worklist-rows ;;
+  *) echo "FIXTURE BROKEN: cannot read $REC/apply.sh (grep exits $_wd, $_wg)" >&2; exit 2 ;;
+esac
+# Both `!` inputs are named only after the SKIP above, so a consumer's hermetic-run.sh reports a SKIP as PENDING, not as a pass.
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/apply.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/SKILL.md"
+# The load sources apply.sh in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
+trap 'rm -rf "$W"; echo "FIXTURE BROKEN: loading $REC/apply.sh ended the run" >&2; exit 2' EXIT
+inproc_load "$REC/apply.sh" || { echo "FIXTURE BROKEN: inproc_load of $REC/apply.sh failed" >&2; exit 2; }
+trap 'rm -rf "$W"' EXIT
 
 # --- ARM C1: every row CLASS apply.sh emits has a step-7 bullet in SKILL.md (BL-1017) ------------
 # THE DEFECT ONE LEVEL UP. apply.sh prints rows as `<CLASS>\t<kind>\t<path>[\t<detail>]` and
@@ -323,12 +347,20 @@ STUB
   chmod +x "$RECD/layer-drift.sh"
 }
 
-# ONE apply.sh run per reconcile directory. Every question asked of a directory (rows, notes,
-# subsumed notes for any entry) reads the same stdout of the same world, so the run is captured once
-# beside the directory and each entry is a filter over it. The cache lives INSIDE the directory it
-# describes, so the run is read from its own directory.
-run_rec() { # run_rec <rec-dir> -> that directory's apply.sh stdout
-  [ -f "$1/.run.out" ] || FXCELL=worklist-rows bash "$1/apply.sh" "$W/dist" HEAD "$W/cons" HEAD 2>/dev/null > "$1/.run.out"
+# ONE answer per reconcile directory. Every question asked of a directory (rows, notes, subsumed notes for any entry) reads
+# the same stdout of the same world, so the run is captured once beside the directory and each entry is a filter over it.
+# The cache lives INSIDE the directory it describes, so the run is read from its own directory.
+# The answer is asked IN PROCESS (lib/inproc.sh): the staged copy is sourced in the call's own subshell, so the copy's code
+# runs beside its stub layer-drift.sh, counted as a pass of the loaded $REC/apply.sh. The same question is asked first as a
+# PROGRAM, the `worklist-rows` cell of cells.decl, over the same consumer at the same path: $W/cons is snapshotted, the
+# program runs, its tree is set aside, and the snapshot goes back. The arms read the in-process stdout.
+run_rec() { # run_rec <rec-dir> -> that directory's apply.sh stdout; leaves .run.{out,err,rc} and .cli.{out,err,rc} beside it
+  if [ ! -f "$1/.run.out" ]; then
+    cp -Rp "$W/cons" "$W/cons.snap" || return 2
+    FXCELL=worklist-rows bash "$1/apply.sh" "$W/dist" HEAD "$W/cons" HEAD > "$1/.cli.out" 2> "$1/.cli.err"; echo "$?" > "$1/.cli.rc"
+    mv "$W/cons" "$W/cons.after-cli" && mv "$W/cons.snap" "$W/cons" || return 2
+    inproc_run "$1/apply.sh" apl_main "$W/dist" HEAD "$W/cons" HEAD > "$1/.run.out" 2> "$1/.run.err"; echo "$?" > "$1/.run.rc"
+  fi
   cat "$1/.run.out"
 }
 # Rows for ONE entry, one per line, TAB-separated as apply.sh prints them.
@@ -361,6 +393,15 @@ if [ "$N_ROWS" -ge 1 ]; then
 else
   bad "FIXTURE BROKEN — apply.sh emitted NO override-retire row; the two assertions below would be vacuous"
   echo; echo "apply-worklist-rows: FIXTURE BROKEN" >&2; exit 2
+fi
+
+# --- THE cli CELL: the program and the in-process pass gave one answer -------------------------
+_d=""
+for _e in out err rc; do cmp -s "$RECD/.cli.$_e" "$RECD/.run.$_e" || _d="$_d $_e"; done
+if [ -z "$_d" ] && [ "$(cat "$RECD/.run.rc")" = 0 ]; then
+  ok "worklist-rows cell: apply.sh as a program and in process agree byte for byte on stdout, stderr and exit (0)"
+else
+  bad "worklist-rows cell: apply.sh as a program and in process differ in:${_d:- nothing} (exit: program $(cat "$RECD/.cli.rc" 2>/dev/null), in process $(cat "$RECD/.run.rc" 2>/dev/null), want 0)"
 fi
 
 # --- ASSERTION 1: the ATOMIC sequence emits every step it numbers ---------------------------

@@ -2153,6 +2153,90 @@ for _n in $R7PREDS; do
   else bad "$label — ${r#FAIL:}"; fi
 done
 
+# M1. THE TEAMMATE'S COMPLETING ACT AT THE ADVISOR GATE (BL-1265), in process, one gate call a cell. The
+# world: a teammate transcript <project>/t/subagents/agent-a1.jsonl holding an `advisor_tool` grant, the
+# cell's history and the incoming call's OWN tool_use line, so a silent answer is a verdict and never the
+# gate standing down on an unseen line; ADVISOR_GATE_REREADS=0, so nothing waits. An ALLOW also requires
+# an empty stderr, where every stand-down speaks. History tokens: `adv` an advisor attempt, `turns` eleven
+# assistant messages (one past the default window), `w:<path>` a Write of that path, `m:<path>` a --mark.
+MG_S=_bmad-output/planning-artifacts/s9/shards; MG_P=_bmad-output/planning-artifacts/s9; MG_E=scripts/ai-dlc/wait-for-deliverable.sh
+mg_line() { jq -cn --arg i "$1" --arg n "$2" --argjson t "$3" '{type:"assistant",message:{id:("m-"+$i),content:[{type:"tool_use",id:$i,name:$n,input:$t}]}}'; }
+mg_w() { jq -cn --arg p "$1" --arg c "$2" '{file_path:$p,content:$c}'; }
+mg_b() { jq -cn --arg c "$1" '{command:$c}'; }
+mg_cell() { # mg_cell <deny|allow> <mate|lead> <label> <tool> <input json> [history token...]
+  _mw="$1"; _mr="$2"; _ml="$3"; _mt="$4"; _mi="$5"; shift 5
+  _p="$(mktemp -d "$WORK/mg.XXXXXX")"; mkdir -p "$_p/_bmad-output" "$_p/t/subagents"
+  _mf="$_p/t.jsonl"; _ma=""; tline grant "$_p" > "$_mf"
+  [ "$_mr" = lead ] || { _mf="$_p/t/subagents/agent-a1.jsonl"; _ma=a1; tline grant "$_p" > "$_mf"; }
+  _mn=0
+  for _mh in "$@"; do
+    _mn=$((_mn + 1))
+    case "$_mh" in
+      adv)   tline adv "$_p" ;;
+      turns) for _mk in 1 2 3 4 5 6 7 8 9 10 11; do printf '{"type":"assistant","message":{"id":"m-x%s-%s","content":[{"type":"text","text":"t"}]}}\n' "$_mn" "$_mk"; done ;;
+      w:*)   mg_line "h$_mn" Write "$(mg_w "${_mh#w:}" '# draft')" ;;
+      m:*)   mg_line "h$_mn" Bash "$(mg_b "$MG_E --mark ${_mh#m:} s a 1 findings=1")" ;;
+    esac >> "$_mf"
+  done
+  mg_line toolu_mg "$_mt" "$_mi" >> "$_mf"
+  _mo="$(jq -cn --arg p "$_p" --arg a "$_ma" --arg n "$_mt" --argjson t "$_mi" '{tool_name:$n,session_id:"sess-A",transcript_path:($p+"/t.jsonl"),tool_use_id:"toolu_mg",cwd:$p,tool_input:$t} + (if $a == "" then {} else {agent_id:$a} end)' \
+    | GIT_CEILING_DIRECTORIES="$WORK" ADVISOR_GATE_REREADS=0 hook_run "$AGATE" "$_p" 2>"$_p/mg.err")"
+  _md="$(dec_of "$_mo")"; _md="${_md%%|*}"
+  if [ "$_mw" = deny ] && [ "$_md" = deny ]; then _mok=1
+  elif [ "$_mw" = allow ] && [ -z "$_mo" ] && [ ! -s "$_p/mg.err" ]; then _mok=1
+  else _mok=0; fi
+  mg_n=$((mg_n + 1))
+  [ "$_mok" = 1 ] || mg_bad="$mg_bad [$_ml: wanted $_mw, got '${_md:-silence}', stderr '$(head -c 160 "$_p/mg.err")']"
+}
+mg_end() { if [ -z "$mg_bad" ]; then ok "$1 ($mg_n cells)"; else bad "$1 --$mg_bad"; fi; mg_n=0; mg_bad=""; }
+mg_n=0; mg_bad=""
+if [ -z "$AGATE" ] || ! grep -q 'def markpaths' "$AGATE"; then
+  skip "advisor gate (BL-1265): the teammate's completing act" "the advisor gate that gates a --mark call has not arrived beside the recover gate"
+else
+  MARK1="$(mg_b "$MG_E --mark $MG_S/x-p2/1.md s a 1 findings=1")"
+  RP="$MG_S/x-repair-p1"
+  # The mark, every spelling, with no advisor attempt on record.
+  mg_cell deny mate "a shard mark" Bash "$MARK1"
+  mg_cell deny mate "a --mark-repair of a top-level record" Bash "$(mg_b "$MG_E --mark-repair $MG_P/x-repair-p1.md 1")"
+  mg_cell allow mate "the --mark-repair after an attempt" Bash "$(mg_b "$MG_E --mark-repair $MG_P/x-repair-p1.md 1")" adv
+  mg_cell deny mate "a review shard mark" Bash "$(mg_b "$MG_E --mark docs/reviews/s9/shards/1-2-code-review-abcdefabcdef/1.md implementation code-reviewer 1 findings=0")"
+  mg_cell allow mate "the review shard mark after an attempt" Bash "$(mg_b "$MG_E --mark docs/reviews/s9/shards/1-2-code-review-abcdefabcdef/1.md implementation code-reviewer 1 findings=0")" adv
+  mg_cell deny mate "a quoted engine path" Bash "$(mg_b "\"/e/wait-for-deliverable.sh\" --mark \"$MG_S/x-p2/1.md\" s a 1")"
+  mg_cell deny mate "a \$F path" Bash "$(mg_b "F=$MG_S/x-p2/1.md; $MG_E --mark \"\$F\" s a 1")"
+  mg_cell deny mate "a \"\$D/1.md\" path" Bash "$(mg_b "D=$MG_S/x-p2; $MG_E --mark \"\$D/1.md\" s a 1")"
+  mg_cell deny mate "a \${D}/1.md path" Bash "$(mg_b "D=$MG_S/x-p2; $MG_E --mark \${D}/1.md s a 1")"
+  mg_cell deny mate "a bare name after cd, on an escalated-only part with no advisor: line" Bash "$(mg_b "cd $RP && /e/wait-for-deliverable.sh --mark 1.md s remediator 1 findings=1")" "w:$RP/1.md"
+  mg_cell deny mate "a path no assignment resolves" Bash "$(mg_b "$MG_E --mark \"\$F\" s a 1")"
+  mg_cell deny mate "a mark run by /bin/bash" Bash "$(mg_b "/bin/bash $MG_E --mark $MG_S/x-p2/1.md s a 1")"
+  mg_cell allow mate "the /bin/bash mark after an attempt" Bash "$(mg_b "/bin/bash $MG_E --mark $MG_S/x-p2/1.md s a 1")" adv
+  mg_cell deny mate "a mark in a quoted substitution" Bash "$(mg_b "out=\"\$($MG_E --mark \"$MG_S/x-p2/1.md\" s a 1 2>&1)\"; echo \"\$out\"")"
+  mg_cell allow mate "the quoted-substitution mark after an attempt" Bash "$(mg_b "out=\"\$($MG_E --mark \"$MG_S/x-p2/1.md\" s a 1 2>&1)\"; echo \"\$out\"")" adv
+  mg_end "advisor gate (BL-1265): a teammate's --mark with no advisor attempt is refused in each spelling, and let through after one"
+  # The writes.
+  mg_cell deny mate "verdict.json" Write "$(mg_w _bmad-output/gate-adjudication/n.verdict.json '{}')"
+  mg_cell deny mate "an ops-repair record" Write "$(mg_w "$MG_P/ops-repair-p1.md" x)"
+  mg_cell allow mate "the ops-repair record after an attempt" Write "$(mg_w "$MG_P/ops-repair-p1.md" x)" adv
+  mg_cell deny mate "an -answer- record" Write "$(mg_w "$MG_P/x-repair-p1-answer-2.md" x)"
+  mg_cell allow mate "the -answer- record after an attempt" Write "$(mg_w "$MG_P/x-repair-p1-answer-2.md" x)" adv
+  mg_cell deny mate "an Edit adding the advisor: line" Edit "$(jq -cn --arg p "$RP/1.md" '{file_path:$p,old_string:"a",new_string:"a\n- advisor: called"}')"
+  mg_cell deny mate "a header Write with an advisor: value" Write "$(mg_w "$MG_S/x-p2/1.md" $'# Findings\n- advisor: called')"
+  mg_cell allow mate "a header Write with an advisor: placeholder" Write "$(mg_w "$MG_S/x-p2/1.md" $'# Findings\n- advisor: <called | unavailable>')"
+  mg_cell allow mate "a plain finding write" Write "$(mg_w "$MG_S/x-p2/1.md" $'# Findings\n### F-1')"
+  mg_cell allow mate "verdict.json, the agent's first and only write, after an attempt" Write "$(mg_w _bmad-output/gate-adjudication/n.verdict.json '{}')" adv turns
+  mg_cell allow mate "verdict.json after an attempt, an edit and the window" Write "$(mg_w _bmad-output/gate-adjudication/n.verdict.json '{}')" adv w:notes.md turns
+  mg_end "advisor gate (BL-1265): a write-once result or a closing line is refused with no advisor attempt, a finding write is not"
+  # The point of the consult, and what the gate leaves alone.
+  mg_cell allow mate "draft, attempt, mark" Bash "$MARK1" "w:$MG_S/x-p2/1.md" adv
+  mg_cell deny mate "attempt, first write, the window, mark" Bash "$MARK1" adv "w:$MG_S/x-p2/1.md" turns
+  mg_cell deny mate "a second shard's mark" Bash "$(mg_b "$MG_E --mark $MG_S/x-p2/2.md s a 2")" "w:$MG_S/x-p2/1.md" adv "m:$MG_S/x-p2/1.md" "w:$MG_S/x-p2/2.md" turns
+  mg_cell allow mate "a re-mark of the same path" Bash "$MARK1" "w:$MG_S/x-p2/1.md" adv "m:$MG_S/x-p2/1.md" "w:$MG_S/x-p2/1.md" turns
+  mg_cell allow mate "a closing write by absolute path after a mark by relative path" Write "$(mg_w "/r/$MG_S/x-p2/1.md" 'verdict: EXIT_CONDITION_MET')" "w:$MG_S/x-p2/1.md" adv "m:$MG_S/x-p2/1.md" "w:$MG_S/x-p2/1.md" turns
+  mg_cell deny mate "the same file name in another shard directory" Bash "$(mg_b "$MG_E --mark $MG_S/y-p2/1.md s a 1")" "w:$MG_S/x-p2/1.md" adv "m:$MG_S/x-p2/1.md" "w:$MG_S/y-p2/1.md" turns
+  mg_cell allow mate "a mark of an ungated path" Bash "$(mg_b "$MG_E --mark _bmad-output/party-mode/s9/architecture-dev-o.md architecture dev 3/4 findings=2")"
+  mg_cell allow lead "a lead's mark" Bash "$MARK1"
+  mg_end "advisor gate (BL-1265): the attempt counts only after the work's first write, a re-mark of the same file is let through, and an ungated or lead mark is not gated"
+fi
+
 # R4. THE NO-WALL SEAM (BL-868). rcall and a_net set AI_DLC_TEST_RECOVER_GATE_NO_WALL=1, which drops
 # the wait loop's SECONDS clause, so a loaded box cannot end the wait before the tick the r7_shim
 # writer lands on. Unset (every consumer), the clause stays. Both cells drive an INJECTED CLOCK: a

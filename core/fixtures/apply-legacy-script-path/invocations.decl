@@ -1,2 +1,5 @@
 # Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J2 output), once, then verified by a second counted run.
-71 *
+# BL-878 (batch 286): apply.sh runs in process; its program starts are the cli cells of cells.decl. Rows from one counted run (scripts/seed-verdict-store.sh).
+68 *
+1 core/skills/ai-dlc-update/reconcile/apply.sh
+10 inproc:core/skills/ai-dlc-update/reconcile/apply.sh

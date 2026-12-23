@@ -22,7 +22,8 @@
 # B22: W10-02's recover cells A12-A15 add 7 in-process gate runs (holder 3, grantcons 2, blob 1, nolib's control 1; nolib's copy of the gate is a mktemp path, not logged): 124 to 131, from one counted seed.
 580 inproc:core/hooks/ai-dlc-recover-gate.sh
 # BL-1336: 8 advisor-gate hook_run calls (a_apend 4, a_anowall 2, the equivalence cells 2), two fx_inproc each; measured 16 by the counted seed.
-16 inproc:core/hooks/ai-dlc-advisor-gate.sh
+# BL-1265: 34 more advisor-gate hook_run calls (the M1 cells), two fx_inproc each: 16 to 84.
+84 inproc:core/hooks/ai-dlc-advisor-gate.sh
 118 inproc:core/hooks/ai-dlc-recover.sh
 13 inproc:core/hooks/ai-dlc-handoff-entry.sh
 7 inproc:core/scripts/validate-reattach-budget.sh

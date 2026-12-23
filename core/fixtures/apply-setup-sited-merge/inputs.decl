@@ -1,6 +1,9 @@
 # apply-setup-sited-merge drives the reconcile engine (apply.sh, setup-site-drift.sh and the
 # files they source) against synthetic worlds it builds itself; the engine directory is the subject.
 !core/skills/ai-dlc-update/reconcile/
+!core/skills/ai-dlc-update/reconcile/apply.sh
 # run.sh sources the preamble.
 core/fixtures/lib/preamble.sh
 core/fixtures/lib/layout.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/mutant.sh

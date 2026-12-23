@@ -34,14 +34,6 @@ trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
 
-# Sentinels for the hermetic runner: printed where each declared input is first USED. The
-# provenance library and the schema are loaded fail-open by the driven hook, so each is
-# guarded on the presence the hook itself would find, beside the RESOLVED hook.
-[ -f "$HOOK" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-pause.sh"
-[ -f "$(dirname "$HOOK")/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-context-provenance.sh"
-_PRS=""; for _c in "$HERE/../../schemas/pause-routing.json" "$HERE/../../../.claude/schemas/pause-routing.json"; do [ -f "$_c" ] && { _PRS="$(cd "$(dirname "$_c")" && pwd -P)/pause-routing.json"; break; }; done
-[ -n "$_PRS" ] && echo "HERMETIC-CONSUMED core/schemas/pause-routing.json"
-
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE ERROR: cannot source lib/layout.sh" >&2; exit 2; }
 
@@ -58,6 +50,14 @@ case "$_pw_d$_pw_g" in
   00) echo "SKIP: pause-hook-origin: $HOOK predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) echo "  FAIL  $HOOK carries one half of the in-process wrap (hkpause_main line, column-0 source guard: $_pw_d$_pw_g) -- a respelled hook this fixture cannot drive" >&2; echo "pause-hook-origin: 1 assertion(s) FAILED" >&2; exit 1 ;;
 esac
+# Sentinels for the hermetic runner: printed where each declared input is first USED. The
+# provenance library and the schema are loaded fail-open by the driven hook, so each is
+# guarded on the presence the hook itself would find, beside the RESOLVED hook. No
+# sentinel prints before the gate above: a run that ends in its SKIP must leave them unprinted to be reported PENDING.
+[ -f "$HOOK" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-pause.sh"
+[ -f "$(dirname "$HOOK")/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-context-provenance.sh"
+_PRS=""; for _c in "$HERE/../../schemas/pause-routing.json" "$HERE/../../../.claude/schemas/pause-routing.json"; do [ -f "$_c" ] && { _PRS="$(cd "$(dirname "$_c")" && pwd -P)/pause-routing.json"; break; }; done
+[ -n "$_PRS" ] && echo "HERMETIC-CONSUMED core/schemas/pause-routing.json"
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "${HOOK%/*}/ai-dlc-pause.sh" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; exit 2; }
 declare -F hkpause_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $HOOK defined no hkpause_main" >&2; exit 2; }
@@ -285,18 +285,20 @@ else bad "DECISION TAGS WRONG: read [$DP_GOT], expected [$DP_WANT]"; fi
 # --- Assertion 7b: the Notification hook announces a session waiting on the operator -----------
 # `osascript` is a stub that records its arguments, so no cell posts a real notification. The lease is epoch 9999999999
 # (live) or 1 (dead), so no verdict reads the clock near a threshold. The hook ships beside the pause hook; a consumer
-# whose engine predates it skips by name.
+# whose notify hook is absent or predates the wrap skips by name.
 NHOOK="${HOOK%/*}/ai-dlc-notify.sh"
 [ ! -f "$NHOOK" ] || [ -r "$NHOOK" ] || { echo "FIXTURE ERROR: cannot read $NHOOK -- an unreadable hook is not one that predates the wrap" >&2; exit 2; }
 _nw_d=0; _nw_g=0
 grep -qxF 'hknotify_main() {' "$NHOOK" 2>/dev/null && _nw_d=1
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$NHOOK" 2>/dev/null && _nw_g=1
+# The two reads above are the use of this input on every path, so its sentinel prints here and not in the driven branch:
+# a hook that predates the wrap is skipped by name below while the rest of the run still passes.
+[ -f "$NHOOK" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-notify.sh"
 case "$_nw_d$_nw_g" in
   11|00) : ;;
   *) echo "  FAIL  $NHOOK carries one half of the in-process wrap (hknotify_main line, column-0 source guard: $_nw_d$_nw_g) -- a respelled hook this fixture cannot drive" >&2; echo "pause-hook-origin: 1 assertion(s) FAILED" >&2; exit 1 ;;
 esac
 if [ "$_nw_d$_nw_g" = 11 ]; then
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-notify.sh"
 inproc_load "${HOOK%/*}/ai-dlc-notify.sh" || { echo "FIXTURE BROKEN: sourcing $NHOOK defined nothing" >&2; exit 2; }
 NP="$(mktemp -d)"; mkdir -p "$NP/bin" "$NP/p/_bmad-output" "$NP/p/docs/escalations"
 printf '#!/usr/bin/env bash\nfor a in "$@"; do l="$a"; done\nprintf "%%s\\n" "$l" > "%s"\n' "$NP/said" > "$NP/bin/osascript"; chmod +x "$NP/bin/osascript"
@@ -320,7 +322,8 @@ N_WANT='0 bell [needs "your" permission]|0 quiet []|0 quiet []|0 bell [waiting f
 if [ "$N_GOT" = "$N_WANT" ]; then
   ok "notify: a permission prompt rings and posts its message as an argument; a malformed payload and one with no message are silent at exit 0; an idle prompt rings, is silent behind a live wait-beat, and rings again with an open decision or a dead lease"
 else bad "NOTIFY WRONG: read [$N_GOT], expected [$N_WANT]"; fi
-else echo "  SKIP  notify: ${HOOK%/*} carries no ai-dlc-notify.sh (this engine predates it)"; fi
+elif [ -f "$NHOOK" ]; then echo "  SKIP  notify: $NHOOK predates the in-process wrap"
+else echo "  SKIP  notify: ${HOOK%/*} carries no ai-dlc-notify.sh"; fi
 
 # --- Assertion 8: the THREE hooks seed the SAME legend -------------------------
 # WHY THIS LIVES HERE, AND WHY ASSERTION 6 IS NOT ENOUGH. Assertion 6 reads the log this

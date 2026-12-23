@@ -61,10 +61,58 @@ trap 'rm -rf "$WORK"' EXIT
 # fixture's synthetic validators. Running the shipped apply.sh in place would read
 # the real manifest, which of course does not list them -- nothing would relocate and
 # every assertion below would pass or fail for the wrong reason.
-RECON="$WORK/reconcile"
+#
+# The copy keeps apply.sh's repo-relative path, so the invocation judge counts the cell's program start on apply.sh's row.
+RECON="$WORK/eng/core/skills/ai-dlc-update/reconcile"
 mkdir -p "$RECON" || exit 2
 cp "$(dirname "$APPLY")"/* "$RECON/" 2>/dev/null || { echo "FIXTURE ERROR: could not copy reconcile/" >&2; exit 2; }
+. "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
+# PRE-WRAP CONSUMER GATE (BL-878). A core fixture ships ahead of its subject: an apply.sh with neither the `apl_main() {` line
+# nor the column-0 source guard predates the wrap, and loading it would run its whole body. Neither half is a named SKIP
+# (exit 0 on a consumer, FIXTURE BROKEN in the distribution); exactly one half FAILS; an unreadable subject is FIXTURE BROKEN.
+grep -q '^apl_main() {' "$APPLY"; _wd=$?
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$APPLY"; _wg=$?
+case "$_wd$_wg" in
+  00) : ;;
+  11) echo "SKIP: apply-legacy-script-path: $APPLY predates the in-process wrap. Nothing was asserted."; fx_skip_exit "$HERE" ;;
+  01|10) bad "$APPLY carries one half of the in-process wrap (grep exits: apl_main line $_wd, column-0 source guard $_wg) -- a respelled subject this fixture cannot drive"
+     report_end apply-legacy-script-path ;;
+  *) echo "FIXTURE BROKEN: cannot read $APPLY (grep exits $_wd, $_wg)" >&2; exit 2 ;;
+esac
 echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/apply.sh"
+# The load sources apply.sh in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
+trap 'rm -rf "$WORK"; echo "FIXTURE BROKEN: loading $APPLY ended the run" >&2; exit 2' EXIT
+inproc_load "$APPLY" || { echo "FIXTURE BROKEN: inproc_load of $APPLY failed" >&2; exit 2; }
+trap 'rm -rf "$WORK"' EXIT
+# apl <apply.sh> [args...] -> what `bash <apply.sh> [args...]` prints and exits with, asked IN PROCESS (lib/inproc.sh). The
+# loaded apply.sh runs as loaded; any other path (a copy) is sourced in the call's own subshell, so THAT copy's code runs
+# beside its own siblings, and is counted as a pass of the loaded file.
+apl() { local _f="$1"; shift; inproc_run "$_f" apl_main "$@"; }
+# --- THE cli CELLS (cells.decl): eq_cell runs apply.sh as a program and then in process over ONE world at ONE path (apply.sh
+# prints absolute paths): the world is snapshotted, the program runs, its result is set aside, the snapshot goes back to the
+# same path and the in-process run follows. The world is left as the in-process run left it, and the arms read that run.
+EQ="$WORK/eq"
+eq_cell() { # eq_cell <id> <world dir> <apply.sh> [args...] -> $EQ/<id>.{cli,in}.{out,err,rc}
+  local id="$1" w="$2" f="$3"; shift 3
+  mkdir -p "$EQ" && cp -Rp "$w" "$EQ/$id.snap" || return 2
+  FXCELL="$id" bash "$f" "$@" > "$EQ/$id.cli.out" 2> "$EQ/$id.cli.err"; echo "$?" > "$EQ/$id.cli.rc"
+  mv "$w" "$EQ/$id.after-cli" && mv "$EQ/$id.snap" "$w" || return 2
+  apl "$f" "$@" > "$EQ/$id.in.out" 2> "$EQ/$id.in.err"; echo "$?" > "$EQ/$id.in.rc"
+}
+eq_arm() { # eq_arm <id> <want exit> <the stream that must not be empty: out|err>
+  local s d=""
+  for s in out err rc; do cmp -s "$EQ/$1.cli.$s" "$EQ/$1.in.$s" || d="$d $s"; done
+  if [ -z "$d" ] && [ "$(cat "$EQ/$1.in.rc")" = "$2" ] && [ -s "$EQ/$1.in.$3" ]; then
+    ok "$1: apply.sh as a program and in process agree byte for byte on stdout, stderr and exit ($2)"
+  else
+    bad "$1: apply.sh as a program and in process differ in:${d:- nothing} (exit: program $(cat "$EQ/$1.cli.rc" 2>/dev/null), in process $(cat "$EQ/$1.in.rc" 2>/dev/null), want $2 with a non-empty $3)"
+  fi
+}
 APPLY="$RECON/apply.sh"
 cat > "$RECON/setup-sites.md" <<'SITES'
 # Setup sites (fixture stand-in)
@@ -105,11 +153,12 @@ printf '# LOCAL EDIT the consumer made while the old layout permitted it\n' \
 printf '#!/usr/bin/env bash\necho mine\n' > "$CONSUMER/scripts/audit-dormant-gates.sh"
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$CONSUMER/.claude/.ai-dlc-version"
 
-. "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
-
 echo "apply-legacy-script-path:"
 
-OUT="$(bash "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
+eq_cell cli-pass "$CONSUMER" "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" \
+  || { echo "FIXTURE BROKEN apply-legacy-script-path: the consumer could not be snapshotted or put back" >&2; exit 2; }
+OUT="$(cat "$EQ/cli-pass.in.out" "$EQ/cli-pass.in.err")"
+eq_arm cli-pass 0 out
 
 # --- 0. The move actually happened, or every assertion below is vacuous --------
 if [ -f "$CONSUMER/scripts/ai-dlc/validate-untouched.sh" ]; then
@@ -189,7 +238,7 @@ fi
 # cannot run is the claim v0.70.1 showed is worse than no stamp.
 chmod -x "$CONSUMER/scripts/ai-dlc/validate-untouched.sh"
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$CONSUMER/.claude/.ai-dlc-version"
-OUT2="$(bash "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
+OUT2="$(apl "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
 if grep -q 'not-executable.*validate-untouched\.sh' <<<"$OUT2"; then
   ok "  a non-executable shipped-755 file is reported by name"
 else
@@ -233,7 +282,7 @@ if [ -n "$(git -C "$DIST" diff --name-only "$BASE2" "$THEIRS2" -- core/scripts)"
   bad "setup: core/scripts changed in the range -- the changed-files pass would place it and this proves nothing"
 else
   rm -rf "$CONSUMER/scripts/ai-dlc"
-  bash "$APPLY" "$DIST" "$BASE2" "$CONSUMER" "$THEIRS2" >/dev/null 2>&1
+  apl "$APPLY" "$DIST" "$BASE2" "$CONSUMER" "$THEIRS2" >/dev/null 2>&1
   if [ -f "$CONSUMER/scripts/ai-dlc/validate-untouched.sh" ] \
      && [ ! -f "$CONSUMER/scripts/ai-dlc/validate-undeclared.sh" ]; then
     ok "the relocation loop places only manifest-declared validators"
@@ -250,7 +299,7 @@ fi
 printf '# no core_manifest block here\n' > "$RECON/setup-sites.md"
 rm -rf "$CONSUMER/scripts/ai-dlc"
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$CONSUMER/.claude/.ai-dlc-version"
-OUT4="$(bash "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
+OUT4="$(apl "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
 if grep -q 'manifest-unreadable' <<<"$OUT4"; then
   ok "an unreadable manifest is reported, not treated as an empty relocation set"
 else
@@ -277,10 +326,10 @@ core_manifest:
 SITES
 rm -rf "$CONSUMER/scripts/ai-dlc"
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$CONSUMER/.claude/.ai-dlc-version"
-bash "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
+apl "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1
 rm -f "$CONSUMER/scripts/ai-dlc/validate-untouched.sh"   # a half-landed migration
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$CONSUMER/.claude/.ai-dlc-version"
-OUT5="$(bash "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
+OUT5="$(apl "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
 if grep -q 'declared-missing.*validate-untouched\.sh' <<<"$OUT5"; then
   ok "a declared validator missing from the new location is caught by name"
 else
@@ -301,10 +350,10 @@ fi
 # process that keeps announcing a migration it already finished trains the operator
 # to skim the report, which is how the rows that DO matter get missed.
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$CONSUMER/.claude/.ai-dlc-version"
-bash "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1   # settle
+apl "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" >/dev/null 2>&1   # settle
 before="$(find "$CONSUMER/scripts" -type f 2>/dev/null | sort | while IFS= read -r f; do printf '%s %s\n' "$(cksum < "$f")" "${f#"$CONSUMER"/}"; done)"
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$CONSUMER/.claude/.ai-dlc-version"
-OUT6="$(bash "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
+OUT6="$(apl "$APPLY" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1)"
 after="$(find "$CONSUMER/scripts" -type f 2>/dev/null | sort | while IFS= read -r f; do printf '%s %s\n' "$(cksum < "$f")" "${f#"$CONSUMER"/}"; done)"
 # A missing cksum leaves BOTH snapshots as bare " path" lines, which compare equal: demand a
 # non-empty snapshot in which every line opens with two numbers.
@@ -357,7 +406,7 @@ for f in validate-untouched.sh validate-edited.sh validate-undeclared.sh; do
   cp "$DIST/core/scripts/$f" "$CONSUMER/scripts/$f"
 done
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE2" > "$CONSUMER/.claude/.ai-dlc-version"
-OUT7="$(bash "$APPLY" "$DIST" "$BASE2" "$CONSUMER" "$THEIRS2" 2>&1)"
+OUT7="$(apl "$APPLY" "$DIST" "$BASE2" "$CONSUMER" "$THEIRS2" 2>&1)"
 
 placed=0; missing=""
 for f in validate-untouched.sh validate-edited.sh validate-undeclared.sh; do
@@ -428,7 +477,7 @@ if [ "$X_RUN" = 1 ]; then
     for f in m-exec m-plain m-moved; do git -C "$XD" show "${XB}:core/session-driver/$f.sh" > "$c/.claude/session-driver/$f.sh"; done
     chmod +x "$c/.claude/session-driver/m-exec.sh"; chmod -x "$c/.claude/session-driver/m-plain.sh"
     printf 'version: 1.0.0\ncommit: %s\n' "$XB" > "$c/.claude/.ai-dlc-version"
-    o="$(bash "$1" "$XD" "$XB" "$c" "$XT" 2>/dev/null)"
+    o="$(apl "$1" "$XD" "$XB" "$c" "$XT" 2>/dev/null)"
     printf '%s\n' "$o" > "$c/.rows"
     if awk -F'\t' '$1=="DECISION" && $2=="extra-executable" && $3==".claude/session-driver/m-exec.sh" {f=1} END {exit !f}' <<<"$o" \
        && grep -q '^DECISION	restamp-withheld' <<<"$o" && grep -q '^version: 1\.0\.0$' "$c/.claude/.ai-dlc-version"; then

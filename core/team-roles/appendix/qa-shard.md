@@ -9,7 +9,7 @@ in the shard directory. As the cross shard, read the WHOLE
 diff, and you may cite any part. The merge
 refuses your finding only when the group `partition-document.sh --cross-owner`
 names already carries the identical `parts:` set. Write there and nowhere
-else, never to the validation file above. Write your header first and append
+else, never to the validation file above. Write your header first, without its verdict value and `advisor:` line, and append
 each finding as you verify it. When you have finished, check your shard before you mark it. Run both scripts from `<lead engine>`, the lead checkout's `scripts/ai-dlc` path your brief carries, never from your worktree:
 `<lead engine>/merge-review-shards.sh <shard dir> --gate <gate> --check-shard
 <shard file>`. Fix every REFUSED line and repeat until it prints SHARD-OK. Then,
