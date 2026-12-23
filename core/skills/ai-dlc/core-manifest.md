@@ -316,6 +316,7 @@ core_manifest:
   - fixtures/self-update-gate-c/**
   - fixtures/self-update-gate-d/**
   - fixtures/self-update-reinvoke-liveness/**
+  - fixtures/slot-pool/**
   - fixtures/setup-config-drift/**
   - fixtures/snapshot-evidence-cell/**
   - fixtures/snapshot-section-schema/**

@@ -1,0 +1,7 @@
+# Every row is set from a counted run.
+96 *
+# The one cli cell of cells.decl.
+1 core/scripts/slot-pool.sh
+# 1 source, 3 for each of 22 stub runs, 14 command calls, 1 end line, 2 in the start cell, 2 in the takeover cell, 3 in the
+# nested cell and 3 in each of its 2 child programs.
+95 inproc:core/scripts/slot-pool.sh

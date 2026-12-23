@@ -1,0 +1,9 @@
+# slot-pool sources the pool library and runs it as a command once. The hook cells take ONE span of the pre-push hook and
+# copy the hermetic runner into seeded worlds; both are declared by span in spans.decl, not here.
+!core/scripts/slot-pool.sh
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/world.sh
+core/fixtures/lib/pool-span.sh

@@ -55879,3 +55879,34 @@ Related: BL-878 (the same release moves these fixtures in process). BL-868: no l
 Provenance: batch 286, cluster CONVCHECKS, found while reading what each cell of the two fixtures holds; id allocated by lead ai-dlc-99.
 
 verify: sh F=core/fixtures; P=core/scripts/validate-provenance-block.sh; E=core/scripts/validate-retro-evidence.sh; [ -f "$P" ] && [ -f "$E" ] && [ -f "$F/check-17-counts/run.sh" ] || exit 9; T=$(mktemp -d) || exit 9; mkdir -p "$T/core/scripts" "$T/core/schemas" "$T/$F" "$T/core/skills/ai-dlc/steps" && cp -R "$F/lib" "$F/check-17-bypass" "$F/check-17-counts" "$T/$F/" && cp core/schemas/provenance-block.json "$T/core/schemas/" && cp core/skills/ai-dlc/steps/retro.md "$T/core/skills/ai-dlc/steps/" && cp "$P" "$E" "$T/core/scripts/" || exit 9; g() { bash "$T/$F/$1/run.sh" >"$T/o" 2>&1; r=$?; [ -s "$T/o" ] || r=9; }; g check-17-bypass; a=$r; g check-17-counts; b=$r; sed 's/^    if enum and value not in enum:$/    if False:/; s/^    if fields.get("verdict"):$/    if False:/' "$P" >"$T/$P"; awk '/if cat.returncode != 0:/ { f = 1 } f && /sha_citation_ok = False/ { sub(/False/, "None"); f = 0 } { print }' "$E" >"$T/$E"; ! cmp -s "$P" "$T/$P" && ! cmp -s "$E" "$T/$E" || exit 9; g check-17-bypass; c=$r; n=$(grep -cE '^  BAD +(sprint-903.md|sprint-999 .git.) ' "$T/o") || n=0; g check-17-counts; d=$r; m=$(grep -c 'verdict rule alone answered accept' "$T/o") || m=0; rm -rf "$T"; echo "shipped $a $b, rungs off $c $d, named $n $m"; [ "$a$b" = 00 ] && [ "$c$d" = 11 ] && [ "$n" -eq 2 ] && [ "$m" -eq 1 ]
+## BL-1373 — every fixture runner fixes its width when it starts, so a width changes only by stopping a run and a release cannot be put ahead of session runs
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/slot-pool.sh` and the pool block of both pre-push hooks.
+
+**LANDED (v0.1386.0).** Batch 286, cluster POOLSLOTS, owner ai-dlc-53; id allocated by lead ai-dlc-99. The whole work list is built.
+
+Goal: one slot pool, shared by every fixture runner a user runs on a box, that hands slots to runs by class under one policy file that can be changed while runs are in flight. One done condition, on one box: (a) a release-class run started beside session-class runs obtains its share as their running units finish, with no run stopped; (b) changing the policy file changes allocation for units not yet started, raising at once and lowering as units finish, nothing killed; (c) a run started while no slot is free waits and starts no unit; (d) a holder that dies gives its slots back; (e) no fixture's verdict or counted start figure differs with the pool on, off, wide or narrow.
+
+Mechanism, at 5567966e6. The push suite ran `xargs -P "$FIXTURE_JOBS"` with the width read once from `AI_DLC_FIXTURE_JOBS` (default 12); `scripts/seed-verdict-store.sh` (`--jobs`, default 1), `scripts/census-consumer-layout.sh` and `scripts/census-hermetic-coverage.sh` (default 4) did the same, and the tracer and the pre-check's plain loop were serial. No runner saw another. The one cross-run mechanism, `scripts/gate-wait.sh`, made a seed or a consumer census wait at its start while a push gate ran in the same repository.
+
+On record, from the batch lead's rulings log for 2026-12-23, not re-measured here: a release pre-check stopped at width 10 and restarted at 20; session runs stopped newest first three times in one morning, each stop losing the units in flight; three saturation episodes, each from grants whose combined width was fixed when they were granted.
+
+Operator decisions, 2026-12-23: five classes in the order release, expedite, consumer, session, background; the slot total is a number written in the policy file and no runner reads box load; a minimum of one slot each for expedite, consumer and session while that class has a run waiting.
+
+Work list:
+
+1. BUILT. Contract and contract adversary before the build (1 BLOCKER and 11 DEFECTs, folded).
+2. BUILT. The slot gate: with a readable `<verdict-store base>/slot-pool/policy` and pool depth 0, a per-run feeder releases one unit name to xargs per slot it holds. The hook's worker body is unchanged, and a unit's recorded seconds start after its slot is held. With no policy file nothing new runs.
+3. BUILT. A slot is the name `slots/<n>` made by `ln` of the claimer's own owner file; a dead holder's slot is taken over in place, keyed on the recorded pid and its start time; a zombie worker counts as ended.
+4. BUILT. A run prints its class, each policy change it saw with the UTC time, each refusal whose reading changed, and its peak; the same lines go to `<pool>/log`. Durations rows keep two columns.
+5. BUILT. The seeder and both censuses draw per unit; the pre-check's plain loop and the tracer per fixture; the hook's detached trace takes one background slot before its lock and its kill ceiling. With the pool on, `gate_wait` is not called.
+6. BUILT. `core/scripts/slot-pool.sh` ships, and `core/git-hooks/pre-push` carries the same block (I66). A consumer with no policy file gets the runner it had. A run on an engine without the pool takes no slot; a `hold <n> <reason>` line accounts for it.
+7. BUILT. The operator note is the CHANGELOG block of this release.
+
+Coverage: `core/fixtures/slot-pool` (ships) holds the done condition's cells on stub units in a scratch store base; the cell for a seeder sent TERM while it waits for a slot is `s_term` in `core/fixtures/seed-verdict-store-red-print`, because the seeder does not ship.
+
+Known limits, load only and never a verdict: a feeder killed before it recorded a unit it had just started leaves that unit uncounted until it ends; two runs taking over the same abandoned take-over marker in the same instant can both hold one slot; a run stopped by a signal to its whole process group leaves dead slot and take-over files, which a later claim takes over in place, and dead owner and waiter files, which the next run removes at its start. Not measured: any wall clock, including the feeder's poll of 0.25 s.
+
+Related: BL-868 (zero tests depend on load).
+
+verify: manual

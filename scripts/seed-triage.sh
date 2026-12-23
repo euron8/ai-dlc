@@ -104,7 +104,7 @@ awk -v U="$w/units" -v L="$w/loglines" -v S="$w/seedlines" '
   /^[A-Za-z0-9._-]+@consumer not-selected/ { cur = ""; next }
   /^--- [A-Za-z0-9._-]+@consumer / { cur = $2; next }
   /^census: / || /^   \.\. / || /^counted store: / { cur = ""; next }
-  /^seed-verdict-store: / { if ($0 !~ /waiting, a push gate|no push gate is running now|wait skipped/) print NR "\t" $0 > S; cur = ""; next }
+  /^seed-verdict-store: / { if ($0 !~ /waiting, a push gate|no push gate is running now|wait skipped|slot pool on: /) print NR "\t" $0 > S; cur = ""; next }
   cur != "" { print cur "\t" NR "\t" $0 > L }
 ' "$log" || st_die "could not parse $log"
 touch "$w/units" "$w/loglines" "$w/seedlines"

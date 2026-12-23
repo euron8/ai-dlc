@@ -20,6 +20,9 @@
 # proportion to their summed recorded cost, never above <n> in all; with --jobs 1, or one group empty, the plain
 # group runs first and the census second, each at the full width.
 # Before any unit runs the script waits, printing why, while a push gate runs in this repository (scripts/gate-wait.sh).
+# With the box-wide slot pool on (core/scripts/slot-pool.sh; a readable `slot-pool/policy` under the store base) that
+# wait is the pool's: each unit starts only once a slot is held for it, --jobs is the run's own cap and its default is
+# the pool's ceiling, and the consumer census draws its own slots.
 # --dirty-ok seeds from a work tree with uncommitted changes. hermetic-run.sh copies the sandbox from the work tree
 # and keys the entry on the same work tree (hr_population refuses when the copy population and the key manifest
 # disagree), so a dirty pass is recorded under the content that ran, which a push of a different tree never matches.
@@ -50,11 +53,11 @@ set -u
 # through `exec` (which lowers SHLVL) or `env -i`, run in the foreground or as a `set -m` job, inherits it and goes
 # uncounted, so an invocations.decl row set from a hand seed reads low against the push (BL-1053).
 exec < /dev/null
-keep=""; jobs=1; dirty_ok=0
+keep=""; jobs=1; jobs_arg=""; jobs_set=0; dirty_ok=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --keep) keep="${2:-}"; [ -n "$keep" ] && [ -d "$keep" ] || { echo "seed-verdict-store: --keep needs an existing directory" >&2; exit 2; }; shift 2 ;;
-    --jobs) jobs="${2:-}"; shift; [ "$#" -gt 0 ] && shift ;;
+    --jobs) jobs="${2:-}"; jobs_set=1; shift; [ "$#" -gt 0 ] && shift ;;
     --dirty-ok) dirty_ok=1; shift ;;
     *) break ;;
   esac
@@ -62,7 +65,7 @@ done
 [ "$#" -gt 0 ] || { echo "usage: bash scripts/seed-verdict-store.sh [--keep <dir>] [--jobs <n>] [--dirty-ok] <fixture>[@consumer] [...]" >&2; exit 2; }
 case "$jobs" in ''|*[!0-9]*|??????*) echo "seed-verdict-store: --jobs wants 1 to 99999, got '$jobs'" >&2; exit 2 ;; esac
 [ "$((10#$jobs))" -ge 1 ] || { echo "seed-verdict-store: --jobs wants 1 to 99999, got '$jobs'" >&2; exit 2; }
-jobs=$((10#$jobs))
+jobs=$((10#$jobs)); [ "$jobs_set" = 0 ] || jobs_arg="$jobs"
 seen=" "
 for fx in "$@"; do
   case "${fx%@consumer}" in ''|*[!A-Za-z0-9._-]*|.*) echo "seed-verdict-store: '$fx' is not a fixture name" >&2; exit 2 ;; esac
@@ -82,8 +85,10 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/seedvs.XXXXXX")" || exit 2
 # A pid with START and no END died untrappably (SIGKILL, the one limit); an END with signal=TERM|INT|HUP says a launcher
 # stopped it. A signal sent to the seeder ALONE is handled when its foreground xargs returns (bash defers a trap past a
 # foreground command); a launcher that signals the whole group stops xargs too. Builtins only, no exec. The EXIT trap is
-# the one that removes $work.
-svs_cpid=""; svs_sig=none; svs_units="$*"; svs_rec="${TMPDIR:-/tmp}/seedvs.exits"
+# the one that removes $work. WITH THE SLOT POOL ON the plain xargs is a background group of its own (`$svs_xp`) and the
+# shell sits in `wait`, so a signal is answered at once: svs_exit writes the feeder's stop file, so nothing further
+# starts, and passes the stop on to that group as it does to the census's.
+svs_cpid=""; svs_xp=""; svs_sig=none; svs_units="$*"; svs_rec="${TMPDIR:-/tmp}/seedvs.exits"
 printf 'START pid=%s cwd=%s units=%s\n' "$$" "$PWD" "$svs_units" 2>/dev/null >> "$svs_rec" || true
 svs_exit() {
   svs_rc=$?
@@ -96,6 +101,7 @@ svs_exit() {
   printf 'END pid=%s rc=%s signal=%s done=%s/%s\n' "$$" "$svs_rc" "$svs_sig" "$svs_done" "$svs_all" 2>/dev/null >> "$svs_rec" || true
   # The census runs as its own process group (set -m around its spawn); a stop signal or an early exit ends that group.
   [ -z "${svs_cpid:-}" ] || kill -TERM -- "-$svs_cpid" 2>/dev/null || true
+  [ -z "${svs_xp:-}" ] || { : > "$work/.pr/.stop"; kill -TERM -- "-$svs_xp"; wait "$svs_xp"; } 2>/dev/null || true
   rm -rf "$work"
 }
 trap svs_exit EXIT
@@ -108,7 +114,18 @@ if [ ! -s "$work/arm.sh" ] || ! grep -q '^fxcount_arm() {' "$work/arm.sh" || ! g
 fi
 # shellcheck disable=SC1090
 . "$work/arm.sh" || exit 2
-if [ -f "$PWD/scripts/gate-wait.sh" ]; then . "$PWD/scripts/gate-wait.sh" && gate_wait seed-verdict-store; else echo "seed-verdict-store: wait skipped, no scripts/gate-wait.sh here, so a running push gate is not checked"; fi
+sp_on=0; sp_lib=""; sp_b="${AI_DLC_VERDICT_STORE:-}"
+[ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
+case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
+if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+  for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$c" ] && { sp_lib="$c"; break; }; done
+  if [ -z "$sp_lib" ]; then echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
+  elif . "$sp_lib" && slot_init seed; then sp_on=1; fi
+fi
+if [ "$sp_on" = 1 ]; then
+  echo "seed-verdict-store: slot pool on: the push-gate wait is the pool's"
+  jobs="$(slot_width "$jobs_arg")"
+elif [ -f "$PWD/scripts/gate-wait.sh" ]; then . "$PWD/scripts/gate-wait.sh" && gate_wait seed-verdict-store; else echo "seed-verdict-store: wait skipped, no scripts/gate-wait.sh here, so a running push gate is not checked"; fi
 POOL_DEPTH_IN=0
 fxcount_arm > "$work/arm.out" 2>&1 || { cat "$work/arm.out" >&2; echo "seed-verdict-store: arming failed" >&2; exit 2; }
 case "${AI_DLC_VERDICT_STORE:-}" in */counted-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) echo "seed-verdict-store: arming set no counted store" >&2; exit 2 ;; esac
@@ -117,9 +134,11 @@ echo "counted store: $AI_DLC_VERDICT_STORE"
 # unit writes <fx>.rc as its last act, and the report below requires one per fixture.
 cat > "$work/unit.sh" <<'UNIT_END'
 w="$1"; k="$2"; fx="$3"
+[ ! -d "$w/.pr" ] || printf '%s\n' "$$" > "$w/.pr/$fx.k"
 PREPUSH_POOL_DEPTH=1 bash core/scripts/hermetic-run.sh "$fx" > "$w/$fx.out" 2>&1 < /dev/null; rc=$?
 if [ -n "$k" ]; then cp "$w/$fx.out" "$k/$fx.out" || rc=keep; fi
 printf '%s\n' "$rc" > "$w/$fx.rc"
+[ ! -d "$w/.pr" ] || : > "$w/.pr/$fx.k"
 UNIT_END
 # `<fx>@consumer` names are split off here and run by the census; the plain names keep the loop below.
 cons=""; plain=""
@@ -165,7 +184,24 @@ svs_census() {
 if [ "$conc" = 1 ]; then
   set -m; svs_census & svs_cpid=$!; set +m
 fi
-[ "$#" -eq 0 ] || svs_names "$work/plain.lpt" | xargs -P "$pjobs" -n 1 bash "$work/unit.sh" "$work" "$keep"
+# THE POOL-ON FORM: xargs reads the feeder on descriptor 9 (a process substitution, so `$!` is xargs and leads the group).
+# `set -m`, never a plain `&`: bash 3.2 starts a plain background job with SIGINT ignored, and every unit would inherit it.
+# Opens the substitution on 9 and closes bash's own copy of it, which every unit would inherit.
+sp_fd9() { exec 9< "$1"; case "$1" in /dev/fd/*) eval "exec ${1##*/}<&-" ;; esac; }
+svs_pooled() {
+  svs_names "$work/plain.lpt" > "$work/order"; mkdir "$work/.pr" || exit 2
+  set -m
+  { sp_fd9 <(slot_feed "$work/.pr" "$work/.pr/.stop" --width "$pjobs" < "$work/order")
+    exec xargs -P "$pjobs" -n 1 bash "$work/unit.sh" "$work" "$keep" <&9 9<&-; } &
+  svs_xp=$!
+  set +m
+  printf '%s\n' "$svs_xp" > "$work/.pr/.xp"
+  wait "$svs_xp"; svs_xp=""
+  slot_end_line "$work/.pr"
+}
+if [ "$#" -eq 0 ]; then :
+elif [ "$sp_on" = 1 ]; then svs_pooled
+else svs_names "$work/plain.lpt" | xargs -P "$pjobs" -n 1 bash "$work/unit.sh" "$work" "$keep"; fi
 if [ "$conc" = 1 ]; then wait "$svs_cpid"; svs_cpid=""; fi
 fail=0
 for fx in "$@"; do
@@ -186,7 +222,9 @@ for fx in "$@"; do
   fi
 done
 if [ -n "$cons" ]; then
-  [ "$conc" = 1 ] || svs_census
+  if [ "$conc" = 1 ]; then :
+  elif [ "$sp_on" = 1 ]; then set -m; svs_census & svs_cpid=$!; set +m; wait "$svs_cpid"; svs_cpid=""
+  else svs_census; fi
   crc="$(cat "$work/cons.rc" 2>/dev/null)" || crc=""
   if [ -n "$keep" ]; then cp "$work/cons.out" "$keep/consumer.out" || { echo "seed-verdict-store: could not keep the consumer output in $keep" >&2; exit 2; }; fi
   for fx in $cons; do

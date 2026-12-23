@@ -172,6 +172,25 @@ twin control 1 "$T/control.out" "$T/control.cl"
 if cell a4 "$T/control.cl"; then ok "a4-cli the same holds when the subject is started as a program"
 else bad "a4-cli a hermetic-run.sh the program started did not read /dev/null on stdin"; sed 's/^/  | /' "$T/control.cl.stdin"; fi
 
+# s_term: with the slot pool on and no slot to be had, a TERM to the seeder alone is answered at once, and its list never runs
+mkdir -p "$T/term/tmp" "$T/term/store/slot-pool" && cp -Rp "$T/w" "$T/term/w" && cp "$ROOT/core/scripts/slot-pool.sh" "$T/term/w/core/scripts/slot-pool.sh" \
+  && printf 'total 0\nclass session 1\ndefault session\n' > "$T/term/store/slot-pool/policy" \
+  && ( cd "$T/term/w" && git add -A && git -c core.hooksPath=/dev/null -c user.name=fx -c user.email=fx@example.invalid commit -q -m pool ) > /dev/null 2>&1 \
+  || { echo "FIXTURE BROKEN: could not build the slot-pool world" >&2; exit 2; }
+( cd "$T/term/w" && export TMPDIR="$T/term/tmp" PREPUSH_POOL_DEPTH=0 AI_DLC_VERDICT_STORE="$T/term/store" FXCELL=s-term \
+    && exec bash "$SVS" red-plain green > "$T/term/out" 2>&1 < /dev/null ) & tpid=$!
+# The wait ends on the feeder's refusal line, or on the seeder being gone (it died, or ran with the pool off): never on time.
+tseen=0
+while :; do
+  if has "$T/term/out" 'waiting, class session: E=0 H=0' 2>/dev/null; then tseen=1; break; fi
+  kill -0 "$tpid" 2>/dev/null || break
+  sleep 0.1
+done
+kill -TERM "$tpid" 2>/dev/null; wait "$tpid"; trc=$?
+if [ "$tseen" = 1 ] && [ "$trc" = 143 ] && has "$T/term/tmp/seedvs.exits" "END pid=$tpid rc=143 signal=TERM done=0/2" && [ ! -e "$T/term/stdin.rec" ]; then
+  ok "s_term: a seeder sent TERM while it waits for a slot stops without running its list"
+else bad "s_term: refusal line seen $tseen, rc $trc, $(tail -n 1 "$T/term/tmp/seedvs.exits" 2>/dev/null), $(cat "$T/term/stdin.rec" 2>/dev/null)"; sed 's/^/  | /' "$T/term/out"; fi
+
 
 # ============================================================================================================
 # BL-1092: the @consumer seed path, the census's --predict/--only, predict-push-set's consumer tail, gate-wait.sh and

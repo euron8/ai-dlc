@@ -10,7 +10,7 @@
 #                hermetic-run.sh sets it to its own sandbox, so a census run inside a sandboxed fixture would
 #                otherwise inherit the outer sandbox as its root.
 #   --list "a b" restrict the census to these fixture names (default: every fixture dir with inputs.decl)
-#   --jobs N     worker pool width (default 4)
+#   --jobs N     worker pool width (default 4; with the box-wide slot pool on, its ceiling, and each pair waits for a slot)
 #   --out PATH   write the per-fixture TSV to PATH instead of stdout
 #   --work DIR   build the work tree (rows, the TSV, the pair links) under DIR (default: a fresh mktemp -d
 #                under TMPDIR)
@@ -471,17 +471,21 @@ census_worker() {
 
 if [ "${1:-}" = --pair ]; then
   [ $# -eq 3 ] && [ -n "${CENSUS_WORK:-}" ] || { say "--pair is internal: --pair <index> <fixture>"; exit 2; }
-  census_worker "$2" "$3"; exit 0
+  # The slot pool's unit record, `<index>.k`, kept only when the parent made its directory.
+  CENSUS_K=/dev/null; [ ! -d "$CENSUS_WORK/.pr" ] || CENSUS_K="$CENSUS_WORK/.pr/$2.k"
+  printf '%s\n' "$$" > "$CENSUS_K"
+  census_worker "$2" "$3"
+  : > "$CENSUS_K"; exit 0
 fi
 
-ROOT_OPT=""; LIST=""; LIST_SET=0; JOBS=4; OUT=""; WORK_OPT=""; CENSUS_KEEP=0; SCRATCH_OPT=/private/tmp
+ROOT_OPT=""; LIST=""; LIST_SET=0; JOBS=4; JOBS_ARG=""; OUT=""; WORK_OPT=""; CENSUS_KEEP=0; SCRATCH_OPT=/private/tmp
 [ -d /private/tmp ] || SCRATCH_OPT=/tmp
 while [ $# -gt 0 ]; do
   case "$1" in
     --scratch) [ $# -ge 2 ] || { say "--scratch needs a value"; exit 2; }; SCRATCH_OPT="$2"; shift 2 ;;
     --root) [ $# -ge 2 ] || { say "--root needs a value"; exit 2; }; ROOT_OPT="$2"; shift 2 ;;
     --list) [ $# -ge 2 ] || { say "--list needs a value"; exit 2; }; LIST="$2"; LIST_SET=1; shift 2 ;;
-    --jobs) [ $# -ge 2 ] || { say "--jobs needs a value"; exit 2; }; JOBS="$2"; shift 2 ;;
+    --jobs) [ $# -ge 2 ] || { say "--jobs needs a value"; exit 2; }; JOBS="$2"; JOBS_ARG="$2"; shift 2 ;;
     --out) [ $# -ge 2 ] || { say "--out needs a value"; exit 2; }; OUT="$2"; shift 2 ;;
     --work) [ $# -ge 2 ] || { say "--work needs a value"; exit 2; }; WORK_OPT="$2"; shift 2 ;;
     --keep) CENSUS_KEEP=1; shift ;;
@@ -574,10 +578,37 @@ else
 fi
 N="$(grep -c . "$CENSUS_WORK/list")" || N=0
 [ "$N" -gt 0 ] || { say "the fixture list is empty"; exit 2; }
+# THE BOX-WIDE SLOT POOL (BL-1373): on, each pair starts only once a slot is held for it.
+sp_on=0; sp_lib=""; sp_b="${AI_DLC_VERDICT_STORE:-}"
+[ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
+case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
+if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+  for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$CENSUS_ROOT/$c" ] && { sp_lib="$CENSUS_ROOT/$c"; break; }; done
+  if [ -z "$sp_lib" ]; then echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
+  elif . "$sp_lib" && slot_init census; then sp_on=1; fi
+fi
+[ "$sp_on" = 0 ] || { JOBS="$(slot_width "$JOBS_ARG")"; mkdir -p "$CENSUS_WORK/.pr" || exit 2; }
 say "root $CENSUS_ROOT, $N fixture(s), $JOBS job(s), work dir $CENSUS_WORK"
 
 export CENSUS_ROOT CENSUS_WORK CENSUS_RUNNER CENSUS_TOOLDIRS CENSUS_FXREL CENSUS_PD CENSUS_KEEP CENSUS_SCRATCH
-xargs -P "$JOBS" -n 2 bash "$CENSUS_SELF" --pair < "$CENSUS_WORK/list"
+if [ "$sp_on" = 1 ]; then
+  # xargs reads the feeder on descriptor 9 and leads its own group; `set -m`, because a plain `&` ignores SIGINT. A stop
+  # writes the feeder's stop file and is passed on to that group; the work dir stays, as a stopped census's does.
+  census_stop() { trap '' INT TERM HUP; { : > "$CENSUS_WORK/.pr/.stop"; [ -z "$CENSUS_XP" ] || { kill -TERM -- "-$CENSUS_XP"; wait "$CENSUS_XP"; }; } 2>/dev/null; exit "$1"; }
+  # Opens the substitution on 9 and closes bash's own copy of it, which every unit would inherit.
+  sp_fd9() { exec 9< "$1"; case "$1" in /dev/fd/*) eval "exec ${1##*/}<&-" ;; esac; }
+  CENSUS_XP=""
+  trap 'census_stop 130' INT; trap 'census_stop 143' TERM; trap 'census_stop 129' HUP
+  set -m
+  { sp_fd9 <(slot_feed "$CENSUS_WORK/.pr" "$CENSUS_WORK/.pr/.stop" --width "$JOBS" --word1 < "$CENSUS_WORK/list")
+    exec xargs -P "$JOBS" -n 2 bash "$CENSUS_SELF" --pair <&9 9<&-; } &
+  CENSUS_XP=$!
+  set +m
+  printf '%s\n' "$CENSUS_XP" > "$CENSUS_WORK/.pr/.xp"
+  wait "$CENSUS_XP"; CENSUS_XP=""
+  trap - INT TERM HUP
+  slot_end_line "$CENSUS_WORK/.pr" >&2
+else xargs -P "$JOBS" -n 2 bash "$CENSUS_SELF" --pair < "$CENSUS_WORK/list"; fi
 
 TSV="$CENSUS_WORK/census.tsv"
 printf '#fixture\tverdict\tdirection\ttags\th_exit\th_rc\tp_rc\tp_ok\th_ok\tplain_only\therm_only\tnote\tdiff\tp_skip\th_skip\n' > "$TSV"

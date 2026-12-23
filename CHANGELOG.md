@@ -19,6 +19,40 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1386.0] - 2026-12-23
+
+### Fixture runs on one box share a pool of worker slots, and a release goes first (BL-1373)
+
+- For anyone who runs more than one fixture run at a time on one machine: a push, a pre-check, a seed, a census or a read-set trace. Each run used to fix its width when it started, so a width changed only by stopping the run and losing the units in flight, and nothing put a release ahead of other runs.
+- With a policy file in place, every run takes one slot for each unit it starts, from one pool shared by all your runs on the machine: other worktrees, other clones, and a project with AI/DLC installed. A freed slot goes to the best-ranked class that is waiting. The pool never stops or signals a run: a run that gets fewer slots starts fewer new units.
+- With no policy file nothing changes, and no project gets one by installing this release. A project's push runs as it did.
+- A test's verdict and its counted starts are the same with the pool on, off, wide or narrow. A test's recorded time starts after its slot is held, so it holds no waiting.
+- For anyone changing AI/DLC itself: with the pool on, a seed or a census that is sent TERM, INT or HUP stops at once and stops the units it is running; a unit stopped that way had recorded nothing yet, and every pass already recorded stays. With the pool off, a stop signal sent to a seed or a consumer census alone is answered only after its whole list has run, as before.
+- A run on an older AI/DLC, such as a project that has not pulled this release, takes no slot and cannot be seen by the pool. Account for it while it runs with a `hold` line.
+- No run time is claimed.
+
+#### Operator note
+
+The pool lives in `~/.cache/ai-dlc/verdicts/slot-pool/` (under `AI_DLC_VERDICT_STORE` when that is set). The command is `bash core/scripts/slot-pool.sh` here and `bash scripts/ai-dlc/slot-pool.sh` in a project.
+
+| To | Run |
+|---|---|
+| Turn the pool on with 12 slots | `slot-pool.sh set total 12` |
+| See the policy, who holds slots, who waits and what is dead | `slot-pool.sh status` |
+| Change the total while runs are in flight | `slot-pool.sh set total 20` |
+| Reserve slots for load the pool cannot see | `slot-pool.sh set hold 12 graph push on the old engine` |
+| Give them back | `slot-pool.sh unset hold graph push on the old engine` |
+| Cap the slots one run may hold | `slot-pool.sh set ceiling 16` |
+| Change a class | `slot-pool.sh set class session 4 min 1 max 8` |
+| Check a policy edited by hand | `slot-pool.sh check` |
+| Turn the pool off for runs that start later | delete the `policy` file |
+
+- `set total` on a machine with no policy writes one with five classes, served in this order: `release`, `expedite`, `consumer`, `session`, `background`. `expedite`, `consumer` and `session` each keep one slot while they have a run waiting.
+- A push from this repository is `release`; a project's push is `consumer`; a pre-check, seed, census or trace is `session`; the trace a push starts after a green suite is `background`. `AI_DLC_SLOT_CLASS=<name>` puts one run in another class. A release pre-check is started with `AI_DLC_SLOT_CLASS=release`; without it a pre-check is a session run.
+- A raise applies at once. A lower applies as running units end. `total 0` starts nothing new.
+- `AI_DLC_FIXTURE_JOBS` or `--jobs`, when set, is the most that one run will use. Leave it unset and a run can widen up to the policy's `ceiling` whenever the policy gives it more; with no `ceiling` line that limit is the number of processors. A run reads the ceiling once, when it starts: a later change to it applies to runs that start afterwards.
+- A run prints its class, each policy change it saw with the UTC time, and its peak; `slot-pool/log` keeps the same lines, so a recorded test time can be read against the width it ran at.
+
 ## [0.1385.0] - 2026-12-23
 
 ### Four layer and ledger tests load the update scripts instead of starting them (BL-878)

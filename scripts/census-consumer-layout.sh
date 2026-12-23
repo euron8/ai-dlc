@@ -27,7 +27,8 @@
 # calls it). --only "<fx> ..." runs just the named units of that selection (a name the selection does not hold is
 # reported `not selected`: its record is current), which is how scripts/seed-verdict-store.sh seeds `<fx>@consumer`
 # names. --dirty-ok lets a dirty tree run; the keys are built from the tree that ran. Before any unit runs the script
-# waits while a push gate runs (scripts/gate-wait.sh). --keep <dir> (an existing directory) copies each red unit's WHOLE
+# waits while a push gate runs (scripts/gate-wait.sh); with the box-wide slot pool on (core/scripts/slot-pool.sh) each unit
+# waits for a slot instead, and --jobs defaults to the pool's ceiling. --keep <dir> (an existing directory) copies each red unit's WHOLE
 # log to <dir>/<fx>@consumer.out, beside the last 8 lines printed (scripts/seed-verdict-store.sh passes its own --keep);
 # a copy that fails prints a line and changes no verdict or exit code.
 #
@@ -35,10 +36,10 @@
 # skipped on a store entry or an unconfirmed placement record, one `<fx>@consumer ok|FAIL` line per unit run, and a summary. Exit 0 when every selected unit passed, 1 on any red (each named), 2 on a refusal (wrong cwd, dirty
 # tree, the span not extractable, the install failed, the keys could not be built).
 set -u
-jobs=4; pool=""; only=""; dirty_ok=0; predict=0; keep=""
+jobs=4; jobs_arg=""; pool=""; only=""; dirty_ok=0; predict=0; keep=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --jobs) jobs="${2:-}"; shift 2 || { echo "census-consumer-layout: --jobs needs a value" >&2; exit 2; } ;;
+    --jobs) jobs="${2:-}"; jobs_arg="$jobs"; shift 2 || { echo "census-consumer-layout: --jobs needs a value" >&2; exit 2; } ;;
     --pool) pool="${2:-}"; shift 2 || { echo "census-consumer-layout: --pool needs a file" >&2; exit 2; } ;;
     --only) only="${2:-}"; shift 2 || { echo "census-consumer-layout: --only needs a name list" >&2; exit 2; }
             [ -n "$only" ] || { echo "census-consumer-layout: --only needs a name list" >&2; exit 2; } ;;
@@ -57,7 +58,12 @@ st="$(git status --porcelain)" || { echo "census-consumer-layout: git status fai
 [ -z "$st" ] || [ "$dirty_ok" = 1 ] || [ "$predict" = 1 ] || { echo "census-consumer-layout: worktree is dirty; run from a clean worktree detached at the pushed sha" >&2; exit 2; }
 work="$(mktemp -d "${TMPDIR:-/tmp}/clcensus.XXXXXX")" || exit 2
 tree="$(mktemp -d /tmp/cl.XXXXXX)" || exit 2
-cleanup() { rm -rf -- "$work" "$tree"; }
+# With the slot pool on, xargs is a background group (`$cl_xp`): a stop writes the feeder's stop file and is passed on to it.
+cl_xp=""
+cleanup() {
+  [ -z "$cl_xp" ] || { : > "$out/.pr/.stop"; kill -TERM -- "-$cl_xp"; wait "$cl_xp"; } 2>/dev/null
+  rm -rf -- "$work" "$tree"
+}
 trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 if [ -n "$pool" ]; then cp "$pool" "$work/pool.sh" || { echo "census-consumer-layout: cannot read --pool $pool" >&2; exit 2; }
 else sed -n '/^# FIXTURE_POOL_BEGIN$/,/^# FIXTURE_POOL_END$/p' "$HOOK" > "$work/pool.sh"; fi
@@ -66,7 +72,7 @@ grep -q '^cl_select() ' "$work/pool.sh" && grep -q '^cl_write() ' "$work/pool.sh
 # The tree, as the hook's suite step builds it.
 # shellcheck disable=SC1090
 . "$work/pool.sh" > /dev/null 2>&1
-unset PREPUSH_POOL_DEPTH; POOL_DEPTH_IN=0
+sp_depth="${PREPUSH_POOL_DEPTH:-0}"; unset PREPUSH_POOL_DEPTH; POOL_DEPTH_IN=0
 # The hook's own cl_tree_init: its fixed root commit is the one consumer project id, so the store entries written
 # here are the ones a push reads.
 if ! { mkdir "$tree/_bmad" && cl_tree_init "$tree"; } > /dev/null 2>&1; then
@@ -99,12 +105,27 @@ if [ -n "$only" ]; then
   done
   cp "$out/.cl.only" "$out/.cl.sel"
 fi
-if [ -f "$PWD/scripts/gate-wait.sh" ]; then . "$PWD/scripts/gate-wait.sh" && gate_wait census-consumer-layout; else echo "census-consumer-layout: wait skipped, no scripts/gate-wait.sh here, so a running push gate is not checked"; fi
+sp_on=0; sp_lib=""; sp_b="${AI_DLC_VERDICT_STORE:-}"
+[ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
+case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
+if [ "$sp_depth" = 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+  for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$c" ] && { sp_lib="$c"; break; }; done
+  if [ -z "$sp_lib" ]; then echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
+  elif . "$sp_lib" && slot_init census; then sp_on=1; fi
+fi
+if [ "$sp_on" = 1 ]; then
+  echo "census-consumer-layout: slot pool on: the push-gate wait is the pool's"
+  trap 'exit 129' HUP
+  jobs="$(slot_width "$jobs_arg")"
+  mkdir -p "$out/.pr" || exit 2
+elif [ -f "$PWD/scripts/gate-wait.sh" ]; then . "$PWD/scripts/gate-wait.sh" && gate_wait census-consumer-layout; else echo "census-consumer-layout: wait skipped, no scripts/gate-wait.sh here, so a running push gate is not checked"; fi
 # Each selected unit, as the pool runs `<fx>@consumer`: from the tree, with its own TMPDIR and a scratch store.
 mkdir -p "$out/.log" || exit 2
 cat > "$work/unit.sh" <<'UNIT'
 #!/bin/bash
-ct="$1"; out="$2"; cf="$3"; t="$(mktemp -d /tmp/cu.XXXXXX)" || exit 0
+ct="$1"; out="$2"; cf="$3"; k=/dev/null; [ ! -d "$out/.pr" ] || k="$out/.pr/$cf.k"
+printf '%s\n' "$$" > "$k"
+t="$(mktemp -d /tmp/cu.XXXXXX)" || { : > "$k"; exit 0; }
 if [ -f "$ct/tests/fixtures/$cf/inputs.decl" ]; then set -- bash "$ct/scripts/ai-dlc/hermetic-run.sh" --root "$ct" "$cf"
 else set -- bash "tests/fixtures/$cf/run.sh"; fi
 cs=""; read -r cs < "$out/.cl.store"
@@ -115,8 +136,23 @@ printf '%s' "$v" > "$out/$cf@consumer"
 [ "$v" != ok ] || { . "$out/.cl.pub" && cl_publish "$out" "$cf"; }
 printf '%s@consumer %s\n' "$cf" "$v"
 rm -rf -- "$t"
+: > "$k"
 UNIT
-[ ! -s "$out/.cl.sel" ] || tr '\n' '\000' < "$out/.cl.sel" | xargs -0 -n 1 -P "$jobs" bash "$work/unit.sh" "$tree" "$out"
+if [ ! -s "$out/.cl.sel" ]; then :
+elif [ "$sp_on" = 1 ]; then
+  # xargs reads the feeder on descriptor 9 and leads its own group; `set -m`, because a plain `&` ignores SIGINT.
+  # Opens the substitution on 9 and closes bash's own copy of it, which every unit would inherit.
+  sp_fd9() { exec 9< "$1"; case "$1" in /dev/fd/*) eval "exec ${1##*/}<&-" ;; esac; }
+  tr '\n' '\000' < "$out/.cl.sel" > "$work/order"
+  set -m
+  { sp_fd9 <(slot_feed "$out/.pr" "$out/.pr/.stop" --width "$jobs" --nul < "$work/order")
+    exec xargs -0 -n 1 -P "$jobs" bash "$work/unit.sh" "$tree" "$out" <&9 9<&-; } &
+  cl_xp=$!
+  set +m
+  printf '%s\n' "$cl_xp" > "$out/.pr/.xp"
+  wait "$cl_xp"; cl_xp=""
+  slot_end_line "$out/.pr"
+else tr '\n' '\000' < "$out/.cl.sel" | xargs -0 -n 1 -P "$jobs" bash "$work/unit.sh" "$tree" "$out"; fi
 n_sel="$(grep -c . "$out/.cl.sel")" || n_sel=0
 n_ok=0; n_fail=0; n_none=0; reds=""
 while IFS= read -r b; do

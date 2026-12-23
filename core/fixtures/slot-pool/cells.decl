@@ -1,0 +1,3 @@
+# slot-pool's one start of core/scripts/slot-pool.sh: `status`, compared byte for byte with the in-process slot_main call
+# on the same policy. Every other pass of the library is in process (the `inproc:` row).
+cli core/scripts/slot-pool.sh cli-status
