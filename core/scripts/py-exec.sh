@@ -24,6 +24,12 @@
 #   [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 #   <x_main> "$@"
 #
+# THE CALL IS SPELLED ONE WAY, in any script that calls this launcher, a wrapper or not: `ai_dlc_py "$d" <module>`, the
+# directory in a variable named d inside double quotes, one space each side of it, the module a bare lowercase word, on
+# a line that is not a comment. From every call so spelled the pre-push hook and hermetic-run.sh give a fixture that
+# declares the script by a file line this launcher, python3 and the package files those modules import, which the
+# package lists itself (ai_dlc/deps.py). A call spelled any other way gives the fixture none of them.
+#
 # AI_DLC_PY_HOME is for a copy of a wrapper made without the package; fixtures set it through fx_py_home
 # (fixtures/lib/py-home.sh). KNOWN LIMIT: a fixture that copies a wrapper without the package and alters the copy still
 # runs the unaltered package through that setting, and reads green.
@@ -39,7 +45,10 @@ ai_dlc_py() {
     py="$(command -v python3 2>/dev/null)" || py=""
     # With nothing executable of that name on PATH, bash 3.2 names a file it cannot run.
     case "$py" in "") rc=126 ;; */*) [ -x "$py" ] || rc=126 ;; esac
-    [ "$rc" -ne 0 ] || python3 -I -B "$d/ai_dlc/__main__.py" "$@" || rc=$?
+    # In ( ): bash 3.2 can read a plain child's status as an earlier child's when the process number is reused, so a
+    # script that loads this file after running a command could read a failing Python as 0. No `exec` inside: with
+    # it a python3 the shell cannot start gives 1, not 126.
+    [ "$rc" -ne 0 ] || ( python3 -I -B "$d/ai_dlc/__main__.py" "$@" ) || rc=$?
     [ "$rc" -ne 126 ] || why="py-exec.sh: no python3 on PATH; ai-dlc needs Python 3.9 or newer"
   fi
   [ -n "$why" ] || return "$rc"

@@ -6538,6 +6538,136 @@ if [ -n "${VS_X1:-}" ]; then
   if [ "$_s" = "rc=0 ran=1 off=1 n=0 ko=2/0" ]; then ok "(verdict store, s) a hook with no READSET_KEYROWS span: the sandbox run still runs the fixture with the store OFF and records nothing, and --key-only exits 2: $_s"
   else bad "(verdict store, s) want 'rc=0 ran=1 off=1 n=0 ko=2/0' got '$_s'"; fi
 fi
+# (py) A DECLARED SCRIPT THAT CALLS THE PACKAGE DERIVES ITS PACKAGE ROWS (BL-1384, the rule at readset_decl_batch). One
+# world per layout. Its launcher, package entry and deps.py are this tree's own, since the rule runs them; the rest is
+# text: `mod` imports `mid`, which imports `far`; `lone` and a test file nothing imports; entry modules `enta` and `entb`
+# import `rev.x` and `rev.y`, both of which import `rev.shared`, and the subpackage's __init__.py imports `rev.base`.
+# No tools.decl names python3 except the hand-declaring twins'. What an import statement may look like is the
+# package's own business (ai_dlc/tests/test_deps.py); these cells hold the hook's half.
+#   wd    the script alone                         hand   the script, every derived line and python3, by hand
+#   tc tm sq  the call commented, a module that is a variable, the directory unquoted: nothing derived
+#   two       one script naming `enta` and `entb`: both derived
+#   dr drw    the scripts directory as a directory row; the same plus the script's file line
+#   gb ga     `!` on the launcher before the script's line, and after it        wb  the script and a hand python3
+# The first hook's world is then copied with a hook whose tool dirs hold no python3 and with `rev/x.py` made
+# unparsable (h, x), edited in place (e), and last loses deps.py (n).
+vs_pymk() { # <t> <fixture root> <hook file>
+  local t="$1" x="$2" s f rd
+  case "$x" in core/fixtures) rd=core/scripts ;; *) rd=scripts/ai-dlc ;; esac
+  s="$t/$rd"
+  mkdir -p "$t/.githooks" "$t/scripts" "$s/ai_dlc/tests" "$s/ai_dlc/rev" || return 1
+  cp "$3" "$t/.githooks/pre-push" && cp "$VS_RUN" "$s/hermetic-run.sh" && cp "${VS_RUN%/*}/core-paths.sh" "$s/core-paths.sh" || return 1
+  printf '# EXCLUDE_BEGIN\ndocs\n# EXCLUDE_END\n' > "$t/scripts/suite-content-key.sh"
+  cp "${VS_RUN%/*}/py-exec.sh" "$s/py-exec.sh" || return 1
+  for f in __init__ __main__ deps; do cp "${VS_RUN%/*}/ai_dlc/$f.py" "$s/ai_dlc/$f.py" || return 1; done
+  for f in far lone tests/__init__ tests/test_mod rev/base rev/shared; do printf 'V = 1\n' > "$s/ai_dlc/$f.py"; done
+  printf 'import os\nfrom ai_dlc import (\n    mid,\n)\n' > "$s/ai_dlc/mod.py"; printf 'def f():\n    from ai_dlc.far import V\n' > "$s/ai_dlc/mid.py"
+  printf 'from . import base\n' > "$s/ai_dlc/rev/__init__.py"
+  printf 'from ai_dlc.rev import x\n' > "$s/ai_dlc/enta.py"; printf 'from . import shared\n' > "$s/ai_dlc/rev/x.py"
+  printf 'from ai_dlc.rev.y import V\n' > "$s/ai_dlc/entb.py"; printf 'from .shared import V\n' > "$s/ai_dlc/rev/y.py"
+  vs_pyfx() { # <name> <call line> <inputs.decl> <tools.decl>: a script <name>.sh and the fixture <name>
+    mkdir -p "$t/$x/$1" && printf 'exit 0\n' > "$t/$x/$1/run.sh" && printf '%b' "$3" > "$t/$x/$1/inputs.decl" && printf '%b' "$4" > "$t/$x/$1/tools.decl" || return 1
+    printf '#!/bin/bash\n%b\n' "$2" > "$s/$1.sh"; printf '%s ' "$1" >> "$t.fx"; }
+  local W='. "$d/py-exec.sh"; ai_dlc_py "$d" mod "$@"' c=core/scripts
+  : > "$t.fx"
+  vs_pyfx wd "$W" "$c/wd.sh\n" 'awk\n' \
+    && vs_pyfx hand "$W" "$c/wd.sh\n$c/py-exec.sh\n$c/ai_dlc/__init__.py\n$c/ai_dlc/__main__.py\n$c/ai_dlc/mod.py\n$c/ai_dlc/mid.py\n$c/ai_dlc/far.py\n" 'awk\npython3\n' \
+    && vs_pyfx tc "# $W" "$c/tc.sh\n" 'awk\n' && vs_pyfx tm 'ai_dlc_py "$d" "$m" mod' "$c/tm.sh\n" 'awk\n' \
+    && vs_pyfx sq 'ai_dlc_py $d mod' "$c/sq.sh\n" 'awk\n' \
+    && vs_pyfx dr : "$c/\n" 'awk\n' && vs_pyfx drw : "$c/\n$c/wd.sh\n" 'awk\n' \
+    && vs_pyfx gb : "!$c/py-exec.sh\n$c/wd.sh\n" 'awk\nbash\n' && vs_pyfx ga : "$c/wd.sh\n!$c/py-exec.sh\n" 'awk\nbash\n' \
+    && vs_pyfx two 'f() {\n  ai_dlc_py "$d" enta "$@"\n}\n( ai_dlc_py "$d" entb ) || exit 1' "$c/two.sh\n" 'awk\n' \
+    && vs_pyfx wb : "$c/wd.sh\n" 'python3\nawk\n' || return 1
+  { git -C "$t" init -q && git -C "$t" add -A && git -C "$t" -c user.email=f@f -c user.name=f commit -qm seed; } >/dev/null 2>&1
+}
+vs_pypass() { # <pool> <world> <out>: one fresh key pass; <out>/r.<fx> is each fixture's rows less its own directory's and the runner's
+  ( cd "$2" || exit 1
+    AI_DLC_READSET_LIVE_TRACE=0; AI_DLC_VERDICT_STORE="$3.store"; export AI_DLC_READSET_LIVE_TRACE AI_DLC_VERDICT_STORE
+    fx_inproc "$ROOT/core/git-hooks/pre-push"
+    # shellcheck disable=SC1090
+    . "$1" 2>/dev/null
+    mkdir -p "$3" || exit 1
+    KEYS_DIR="$3/keys"; VERIFIED_RECORD="$3/none"; READSET_LOCAL="$3/none.l"
+    for d in "$FXROOT"*/; do [ -f "$d/run.sh" ] && printf '%s\n' "$d"; done > "$3/list"
+    fx_inproc "$ROOT/core/git-hooks/pre-push" && readset_manifest "$3" && fx_inproc "$ROOT/core/git-hooks/pre-push" && readset_local_validate "$3/list" "$3" && fx_inproc "$ROOT/core/git-hooks/pre-push" && readset_keys "$3/list" "$3" || exit 1
+    for f in $(cat "$2.fx"); do vs_pyrows "$FXROOT$f/" < "$3/.k/$f" > "$3/r.$f"; done ) >/dev/null 2>&1
+}
+vs_pyrows() { awk -F'\t' -v o="$1" '!/^#/ && index($1, o) != 1 && $1 !~ /hermetic-run\.sh#/'; } # <own directory, with its />
+# The names in a row file, sorted, space-joined: a tool by its basename, a file below the scripts directory.
+vs_pynames() { awk -F'\t' -v r="$2/" '{ n = $1; if (n ~ /^\//) sub(/^.*\//, "", n); else if (index(n, r) == 1) n = substr(n, length(r) + 1); print n }' "$1" | LC_ALL=C sort | tr '\n' ' '; }
+VS_PN=0
+for _h in "$ROOT/.githooks/pre-push" "$ROOT/core/git-hooks/pre-push"; do
+  [ -f "$_h" ] || continue
+  VS_ARMS=$((VS_ARMS+1)); _l="(verdict store, py"; _hn="${_h#"$ROOT"/}"
+  if ! grep -q '^readset_py_rows() ' "$_h" || [ ! -f "${VS_RUN%/*}/ai_dlc/deps.py" ]; then
+    if fx_dist_layout "$HERE"; then bad "$_l) $_hn: the hook carries no package rule (readset_py_rows), or the package no deps.py"
+    else ok "$_l) the installed hook or package is older than the package rule"; echo "PENDING  $_l) the installed $_hn or ai_dlc/ predates the package rule, so its arms checked nothing"; fi
+    continue
+  fi
+  VS_PN=$((VS_PN+1)); VS_PP="$WORK/vspy.$VS_PN.sh"; VS_PW="$WORK/vs.py$VS_PN"; _o="$VS_PW.o1"
+  pool_span "$_h" "$VS_PP" FIXTURE_POOL && rs_rec_pin >> "$VS_PP"
+  _x="$(sed -n 's|^FXROOT="\([A-Za-z0-9_./-]*\)/"$|\1|p' "$VS_PP" | sort -u)"
+  case "$_x" in core/fixtures) _rd=core/scripts ;; *) _rd=scripts/ai-dlc ;; esac
+  if ! vs_pymk "$VS_PW" "$_x" "$_h" || ! vs_pypass "$VS_PP" "$VS_PW" "$_o"; then bad "$_l) $_hn: the wrapper world was not built or its key pass failed"; continue; fi
+  _p="ai_dlc/__init__.py ai_dlc/__main__.py ai_dlc/far.py ai_dlc/mid.py ai_dlc/mod.py awk py-exec.sh python3"
+  _g="$(vs_pynames "$_o/r.wd" "$_rd")"
+  if [ "$_g" = "$_p wd.sh " ]; then ok "$_l a) $_hn: a fixture declaring only a wrapper is keyed on the launcher, the package entry, its module, what that imports two hops on, and python3 once, and on nothing else of the package"
+  else bad "$_l a) $_hn: want '$_p wd.sh' got '$_g'"; fi
+  VS_ARMS=$((VS_ARMS+1)); ( inproc -u AI_DLC_VERDICT_STORE -- "$VS_PW/$_rd/hermetic-run.sh" --root "$VS_PW" --key-only wd ) 2>/dev/null | vs_pyrows "$_x/wd/" > "$_o/ko.wd"
+  if [ -s "$_o/ko.wd" ] && cmp -s "$_o/ko.wd" "$_o/r.wd"; then ok "$_l) $_hn: --key-only prints the derived fixture's rows as the hook keys them"
+  else bad "$_l) $_hn: --key-only and the hook differ on the derived fixture: $(diff "$_o/ko.wd" "$_o/r.wd" | head -2 | tr '\n' ' ')"; fi
+  VS_ARMS=$((VS_ARMS+1)); _g=""
+  for _f in tc tm sq; do _g="$_g$_f=$(vs_pynames "$_o/r.$_f" "$_rd")"; done
+  if [ "$_g" = "tc=awk tc.sh tm=awk tm.sh sq=awk sq.sh " ]; then ok "$_l c) $_hn: a commented call, a module that is a variable and a call spelled another way derive nothing: $_g"
+  else bad "$_l c) $_hn: want each script and awk alone, got '$_g'"; fi
+  VS_ARMS=$((VS_ARMS+1)); _g=""
+  for _f in dr drw; do _n=" $(vs_pynames "$_o/r.$_f" "$_rd")"; _g="$_g$_f="; for _q in ai_dlc/lone.py wd.sh python3; do case "$_n" in *" $_q "*) _g="${_g}1" ;; *) _g="${_g}0" ;; esac; done; _g="$_g "; done
+  if [ "$_g" = "dr=110 drw=111 " ]; then ok "$_l c) $_hn: a directory row over the wrapper derives no python3, and the wrapper's file line beside it does"
+  else bad "$_l c) $_hn: directory row (lone.py, wd.sh, python3 present): want 'dr=110 drw=111 ' got '$_g'"; fi
+  VS_ARMS=$((VS_ARMS+1)); _n="$(grep -c . "$_o/r.hand")" || _n=0
+  if [ "$_n" -gt 0 ] && cmp -s "$_o/r.wd" "$_o/r.hand" && grep -q "^$_rd/py-exec\.sh	" "$_o/r.hand"; then ok "$_l d) $_hn: the derived rows equal a hand declaration's, launcher included, over $_n rows"
+  else bad "$_l d) $_hn: derived and hand-declared rows differ over $_n rows: $(diff "$_o/r.wd" "$_o/r.hand" | head -2 | tr '\n' ' ')"; fi
+  VS_ARMS=$((VS_ARMS+1)); _g="$(vs_pynames "$_o/r.two" "$_rd" | tr ' ' '\n' | sed -n 's|^ai_dlc/\([a-z].*\)|\1|p' | tr '\n' ',')"
+  if [ "$_g" = "enta.py,entb.py,rev/__init__.py,rev/base.py,rev/shared.py,rev/x.py,rev/y.py," ]; then ok "$_l t) $_hn: a script that names two modules, one in a function and one in a subshell, derives both"
+  else bad "$_l t) $_hn: a script naming enta and entb: got '$_g'"; fi
+  VS_ARMS=$((VS_ARMS+1)); _g=""
+  for _f in gb ga; do
+    _g="$_g$_f=$(grep -c "^$_rd/py-exec\.sh	" "$_o/r.$_f")/$( ( inproc AI_DLC_VERDICT_STORE="$_o.hr" -- "$VS_PW/$_rd/hermetic-run.sh" --root "$VS_PW" "$_f" ) 2>&1 | grep -oE 'REQUIRED input [^ ]*/py-exec\.sh|required_missing=[0-9]*' | sed 's|REQUIRED input .*/|REQUIRED:|' | tr '\n' ' ')"
+  done
+  if [ "$_g" = "gb=1/REQUIRED:py-exec.sh required_missing=1 ga=1/REQUIRED:py-exec.sh required_missing=1 " ]; then ok "$_l g) $_hn: a hand ! line on the launcher, before or after the wrapper line, keeps one key row and its REQUIRED check"
+  else bad "$_l g) $_hn: a hand ! line on the launcher: got '$_g'"; fi
+  [ "$VS_PN" = 1 ] || continue
+  # (h) first, on a copy of the unedited world: the hook's tool dirs hold awk and no python3.
+  VS_ARMS=$((VS_ARMS+1)); mkdir -p "$VS_PW.td" && ln -s "$(command -v awk)" "$VS_PW.td/awk"; cp -R "$VS_PW" "$VS_PW.h"; cp "$VS_PW.fx" "$VS_PW.h.fx"; printf 'def f(:\n' > "$VS_PW.h/$_rd/ai_dlc/rev/x.py"
+  sed -e "s|^READSET_TOOL_DIRS=.*|READSET_TOOL_DIRS=\"$VS_PW.td\"|" -e "s|^READSET_TOOL_XP=.*|READSET_TOOL_XP=\"$VS_PW.td\"|" "$_h" > "$VS_PW.h/.githooks/pre-push"
+  pool_span "$VS_PW.h/.githooks/pre-push" "$VS_PP.h" FIXTURE_POOL && rs_rec_pin >> "$VS_PP.h"
+  vs_pypass "$VS_PP.h" "$VS_PW.h" "$VS_PW.oh"; _g=""
+  for _f in wd hand wb; do
+    _g="$_g$(awk -F'\t' -v f="$_f" '$1 == f && $2 == "X" { printf "%s %s %s;", $2, $3, $4 }' "$VS_PW.oh/.dparse" 2>/dev/null)"
+    _g="$_g$( ( inproc -u AI_DLC_VERDICT_STORE -- "$VS_PW.h/$_rd/hermetic-run.sh" --root "$VS_PW.h" --key-only "$_f" ) 2>&1 | sed "s|^hermetic-run: $_f: |FX: |; s| in none of .*||"; printf '%s' "${PIPESTATUS[0]}") "
+  done
+  _q="X tnone python3;FX: declared tool python3 resolves"$'\n'"2 "
+  if [ "$_g" = "$_q$_q$_q" ]; then ok "$_l h) $_hn: where python3 resolves nowhere the derived fixture, the hand-declaring one and one doing both each get one refusal row, one line and exit 2"
+  else bad "$_l h) $_hn: want three times '$_q' got '$_g'"; fi
+  # (x) on the same pass: `two` reaches the unparsable file. It is refused, in the hook and by the runner; wd, in the
+  # same batch and not reaching it, was refused above for its tool alone.
+  VS_ARMS=$((VS_ARMS+1))
+  _g="$(awk -F'\t' '$1 == "two" && $2 == "X" { sub(/^.*\/ai_dlc\//, "ai_dlc/", $4); printf "%s %s;", $3, $4 }' "$VS_PW.oh/.dparse" 2>/dev/null)"
+  _g="$_g$( ( inproc -u AI_DLC_VERDICT_STORE -- "$VS_PW.h/$_rd/hermetic-run.sh" --root "$VS_PW.h" --key-only two ) 2>&1 | grep -c 'two: the package files of a declared script could not be listed'; printf '%s' "${PIPESTATUS[0]}")"
+  if [ "$_g" = "pywrap ai_dlc/rev/x.py: line 1: invalid syntax;1"$'\n'"2" ]; then ok "$_l x) $_hn: a declared script whose module reaches a file Python cannot parse is refused with the file and line, never keyed on a shorter list"
+  else bad "$_l x) $_hn: want the pywrap refusal row, the runner's line and exit 2, got '$_g'"; fi
+  # (e) dr, whose directory row covers all three edited files, is the control that the edit reached the keys.
+  VS_ARMS=$((VS_ARMS+1)); for _f in lone tests/test_mod far; do printf 'V = 2\n' > "$VS_PW/$_rd/ai_dlc/$_f.py"; done; vs_pypass "$VS_PP" "$VS_PW" "$VS_PW.o2"
+  _g="$(for _f in dr wd; do diff "$_o/r.$_f" "$VS_PW.o2/r.$_f" | grep '^>' | sed -e 's/	.*//' -e 's|.*/||' | tr '\n' ','; printf ' '; done)"
+  if [ "$_g" = "far.py,lone.py,test_mod.py, far.py, " ]; then ok "$_l e) $_hn: an edit to a module two hops on moves the derived fixture's key; one to a test file and to the module nothing imports does not"
+  else bad "$_l e) $_hn: rows moved (dr, then wd): '$_g'"; fi
+  # (n) ABSENT IS NOT BROKEN: without deps.py beside the launcher the rule derives nothing and refuses nothing.
+  VS_ARMS=$((VS_ARMS+1)); git -C "$VS_PW" rm -q "$_rd/ai_dlc/deps.py" >/dev/null 2>&1; git -C "$VS_PW" -c user.email=f@f -c user.name=f commit -qm nodeps >/dev/null 2>&1
+  vs_pypass "$VS_PP" "$VS_PW" "$VS_PW.o3"
+  _g="$(vs_pynames "$VS_PW.o3/r.wd" "$_rd")$(awk -F'\t' '$1 == "wd" && $2 == "X"' "$VS_PW.o3/.dparse" 2>/dev/null | grep -c .)"
+  if [ ! -e "$VS_PW/$_rd/ai_dlc/deps.py" ] && [ "$_g" = "awk wd.sh 0" ]; then ok "$_l n) $_hn: where the package's deps.py is not beside the launcher the script's fixture is keyed on its own line alone and is not refused"
+  else bad "$_l n) $_hn: want 'awk wd.sh 0' with deps.py gone, got '$_g'"; fi
+done
 fi
 # THE REAL DEFAULT STORE IS UNCHANGED BY THE UNIT, in the home this run sees and in the account's own.
 if [ -n "$VS_RUN" ]; then

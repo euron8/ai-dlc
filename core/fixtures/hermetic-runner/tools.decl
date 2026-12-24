@@ -20,6 +20,8 @@ ls
 mkdir
 mktemp
 mv
+# arm PW: the probes' runner resolves it and their package runs on it
+python3
 readlink
 rm
 rmdir

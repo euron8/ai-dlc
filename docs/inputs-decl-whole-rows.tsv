@@ -105,6 +105,7 @@ procsub-staged-refusal	core/hooks/	whole
 procsub-staged-refusal	core/scripts/	whole
 procsub-staged-refusal	core/session-driver/	whole
 procsub-staged-refusal	core/skills/	whole
+py-unit	core/scripts/ai_dlc/	whole
 readset-skip-b	!core/git-hooks/pre-push	whole
 readset-skip-b	.githooks/pre-push	whole
 readset-skip-b	core/scripts/hermetic-run.sh	whole

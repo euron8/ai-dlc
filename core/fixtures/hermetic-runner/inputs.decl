@@ -4,6 +4,11 @@
 # scripts/ai-dlc/hermetic-run.sh, and copies core-paths.sh from beside it (the runner resolves its mapper there).
 core/scripts/hermetic-run.sh
 core/scripts/core-paths.sh
+# The launcher, the package entry and deps.py, which arm PW copies into its probes beside throwaway modules.
+core/scripts/py-exec.sh
+core/scripts/ai_dlc/__init__.py
+core/scripts/ai_dlc/__main__.py
+core/scripts/ai_dlc/deps.py
 # The hook every probe copies and whose READSET_UNIVERSE, READSET_TOOLS, READSET_VS, READSET_KEYROWS and
 # FIXTURE_POOL spans the runner and run.sh source. run.sh takes .githooks/pre-push first and core/git-hooks/pre-push
 # second, so each layout declares what it carries; the mapper sends core/git-hooks/pre-push to .githooks/pre-push on

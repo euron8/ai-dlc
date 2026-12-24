@@ -4787,7 +4787,8 @@ Costs each port pays, per script:
 - The script's I75 root-block arm moves or goes when the wrapper drops the root block. For `audit-layer-debt.sh` that arm is A52 in `derived-fence-binding`.
 - When the script prints EXAMINED NOTHING, its `empty_subject_verdict` emitter row (`enforcement-map.yaml`, I93) moves to the `.py` file and `docs/vocabulary-index.md` is rendered again.
 - The I93 sweep of the package ships with phase 0b. Limits that remain: a file three or more directories down, or one without a `.py` name, is not read; arm E sees only statements that start with `print(` or `say(`, so a verdict line sent with `yield` escapes it; and only a `#` line counts as a comment, so a module names the token in a `#` comment, never in a docstring.
-- Until 0-supply lands, the port adds `core/scripts/py-exec.sh` and its package files to each declaring fixture's `inputs.decl` by hand.
+- A fixture that DECLARES by a file line a script that calls `ai_dlc_py "$d" <module>` gets the launcher, `python3` and the files those modules import by rule; the package lists them (`ai_dlc/deps.py`), and a fixture whose list cannot be made is refused. A fixture that declares it through a directory row declares `python3` itself. A fixture that COPIES a script alone still calls `fx_py_home` or copies the package.
+- **The first port that relies on derived rows needs this rule in the consumer's own pre-push hook.** The self-update never writes a consumer-modified machinery path (`self-update-refusals.md:10-16`, `self-update-gate.sh:1311`), so that port's pull runbook rehearses on a scratch consumer that the hook carries the rule before the port ships. Read from the code; no pull was rehearsed for this unit.
 
 Which old fixtures stay unedited, and why group B moves together. One hand's reading on 5d21576ba, nothing run, 13 sites checked by the owner, shards folded into their parent. In the copied text the "phase 1 cluster" is eight of group B's scripts, and "phase 2" beside `validate-enforcement-map` is the design's earlier numbering; that script is in a small group of phase 4 here. Fixtures per script that run it in place, copy it without the package, alter a copy, or declare it:
 
@@ -4873,6 +4874,12 @@ Result, 0-core: the unit tests pass under Python 3.9.6 and 3.15.2. `root.py` gav
 **PARTIAL (v0.1407.0).** Batch 286, PORT0B, phase 0b. The first script is ported: `core/scripts/audit-layer-debt.sh` is a wrapper, its logic is `core/scripts/ai_dlc/audit_layer_debt.py` with 116 unit tests, and its shell body is deleted. The I93 sweep reads the package. `validator-path-resolution` keeps a wrapper in its wrong-project runs when the module it starts imports or calls the package's root lookup, or names `AI_DLC_PROJECT_ROOT` or `CLAUDE_PROJECT_DIR`; a module that takes its root through another module's helper is not seen. Owed: the next release deletes `core/fixtures/layer-debt-due-and-discharge`, and the saving is read from that release's push.
 
 Result, phase 0b: old and new gave the same output and exit code in 528 of 528 cases, and answered about the same project in 936 of 936, each under Python 3.9.6 and 3.15.2. The old fixture passes unedited.
+
+**PARTIAL (v0.1409.0).** Batch 286, PORT0, unit 0-supply. The third of phase 0's three releases is built: a fixture that declares by a file line a script calling the package is keyed on, and its sandbox holds, the launcher, `python3` and the package files the script's modules import, as the package's own `deps.py` lists them. `py-unit` declares the package as one directory and arm W2 is deleted. No script is ported.
+
+Result, 0-supply: on this unit's tree, which sits above phase 0b, one script is a wrapper, `core/scripts/audit-layer-debt.sh`, and five of the 243 declared fixtures declare it by a file line. Under the old and the new rule the parsed rows of the other 238 are equal, while a scratch wrapper fixture in the same run gains 5. `gate-transition` and `story-evidence-scaffold-b`, `-c` and `-g` each gain five file rows (the launcher, the package's two entry files, `audit_layer_debt.py` and `root.py`), so each runs once more before its recorded pass is reused. `layer-debt-due-and-discharge` gets the same five rows, which repeat the five lines phase 0b wrote into its `inputs.decl` by hand. On phase 0's own tree, before phase 0b, with 0b's files laid over it, that fixture without its hand-written package lines exits 2 under the old rule and passes under the new one. The hook first read imports with its own awk parser; the lead replaced that with the package's walk before release, and for every declaring fixture the two give the same 51 package rows, in the same order (one run of the hook's own `readset_decl_parse` per fixture on each form). Residual: a `.py` that git ignores is copied into the sandbox and has no key row. The launcher runs Python in a subshell: on bash 3.2 a script that loads `py-exec.sh` after running a command could read a failing Python as status 0 when a process number was reused (found by ai-dlc-4e under BL-1387, forced on the real file); the four statuses for a `python3` that cannot be started are unchanged.
+
+Test debt, 0-supply: two defects its tip review found in the hooks' `readset_py_rows` path are repaired and proved by one hand probe each, with no fixture cell. A consumer-layout fixture whose package listing is refused was reported with the mapper's reason (`mapcount`) and now carries the listing's own. A fixture declaring scripts in two script homes lost the second home's derived rows and now keeps both.
 
 Outcome measured: no graph pipeline step; the cost lives in the distribution's own test suite, outside any sprint. One script is ported and nothing is saved yet: its old fixture (10 loaded seconds here, 9 in the installed layout, 2 bash starts and 11 in-process passes) still runs beside the unit tests.
 
@@ -5075,6 +5082,8 @@ verify: manual
 
 **PARTIAL (v0.1408.0).** Batch 286, cluster LOSTREAD. Item 14 is built, item 16 is built except for the lines it names, and item 12 is closed as built in 0.1407.0; items 13, 15, 16 and 17 are open.
 
+**PARTIAL (v0.1409.0).** Batch 286, PORT0, unit 0-supply (BL-1384's release). Item 15 is built, and so are the push-hook places item 16 names; item 16's other open line and items 13 and 17 are open, so the entry stays open, `verify: manual`.
+
 **DEFECT.** Filed 2026-12-24 (batch 286). Owner: `ps_run` in both pre-push hooks and the sites below.
 
 Goal, one done condition: no confirmed site on the list below decides a pass or a fail on a status that bash 3.2 can lose.
@@ -5186,7 +5195,7 @@ Work list:
    - `lib.sh:1235`: the repair costs a process on every reuse of a stored answer.
    - `scripts/validate-enforcement-map.sh:4724` (in part), `:4801`, `:5031`, `:5483`, `:6191`, `:6340`, `:6469`, `:8522`: these would pass silently if the number were held long enough. It is held for milliseconds there.
    - `core/hooks/ai-dlc-dispatch-guard.sh:1821`, `:2067` are not sites: the validator that runs before them is one `jq`, one `awk` and a `grep` for each role file (`core/scripts/validate-spawn-ledger.sh:888-957`), so the number is held only briefly.
-15. OPEN. `ai_dlc_py` in `core/scripts/py-exec.sh`. A wrapper run as its own process keeps the status. A script that loads the launcher after a plain command can read a failing Python as 0 (forced); the known callers are `look.sh` and `wait-for-deliverable.sh` on ai-dlc-14's branch. The repair is `( python3 ... ) || rc=$?` and not `exec`: with `exec`, a python3 that cannot start returns 1 and the file's "needs Python 3.9" line is lost. The carrier is ai-dlc-cb's 0-supply (now `a3dd7a752`, line 49), which has not landed; the item stays open until it does. That committed file was forced at 16 positions and lost none; the unrepaired file lost 4 of 16 in the same call. Proof files, in the batch 286 handoff directory: `LOSTEXIT-pyexec.out`, `LOSTEXIT-pyexec-nostart.out`, `LOSTEXIT-pyexec-paren.out`, `LOSTEXIT-pyexec-a3dd.out`.
+15. BUILT, in BL-1384's 0-supply release (ai-dlc-cb). `ai_dlc_py` in `core/scripts/py-exec.sh`. A wrapper run as its own process keeps the status. A script that loads the launcher after a plain command can read a failing Python as 0 (forced); the known callers are `look.sh` and `wait-for-deliverable.sh` on ai-dlc-14's branch. The repair is `( python3 ... ) || rc=$?` and not `exec`: with `exec`, a python3 that cannot start returns 1 and the file's "needs Python 3.9" line is lost. The carrier is ai-dlc-cb's 0-supply release, where the launcher's line is `[ "$rc" -ne 0 ] || ( python3 -I -B "$d/ai_dlc/__main__.py" "$@" ) || rc=$?` (`core/scripts/py-exec.sh:51`); the line is the one forced at `a3dd7a752`, and only the file's header comment changed after it. That committed file was forced at 16 positions and lost none; the unrepaired file lost 4 of 16 in the same call. Proof files, in the batch 286 handoff directory: `LOSTEXIT-pyexec.out`, `LOSTEXIT-pyexec-nostart.out`, `LOSTEXIT-pyexec-paren.out`, `LOSTEXIT-pyexec-a3dd.out`.
 16. PARTLY BUILT, cluster LOSTREAD. The function form: a function returns one status and its caller reads another. It takes a plain command A in the function, then a plain command B that is given A's old number, then `return N`. A can be the long step itself, or something long can run between A and B. The caller then reads B's status in place of N, in either direction. Six lines show it:
 
    ```
@@ -5215,15 +5224,16 @@ Work list:
 
    Open:
    - `core/scripts/merge-review-shards.sh:2783`: a code change in a `.py` file reads as comment-only. BL-1384's port removes the line.
-   - The push hooks. BL-1384's 0-supply release (ai-dlc-cb) carries the repair (it has not landed): eight places in `.githooks/pre-push` and seven in `core/git-hooks/pre-push`, each forced on the hook's own text, by this release's cases or by ai-dlc-cb's. Lines are `.githooks/pre-push`, with the consumer hook's line in brackets.
-     - `:4043` (`:3815`): the invalidation guard's own call.
-     - `:4151` (`:3919`): when the guard refuses, `rm` runs before `return 1`. The fixture step can pass with no fixture run, and by reading it then records the tree's suite key as green. The consumer hook's guard has no script to run, so no refusal arises there.
-     - `:4184` (`:3952`), "no fixtures found": the same `rm`, the same result.
-     - `:4103` (`:3875`), two places: the `mkdir` of the work folder, whose failure could read as made, and the `rm` in its failure branch.
-     - `:4156` (`:3924`): the `rm` after a refused consumer-layout selection.
-     - `:4696` (`:4428`): the `rm` on the ordinary exit of the fixture step, before `return $rc`. A red suite could reach the caller as 0.
-     - `:5021` (`fxcount_arm`, this repository's hook only): the judge's refusal to write its key rows is lost, and the counter reads as armed.
+   - The push hooks. Built in BL-1384's 0-supply release (ai-dlc-cb): eight places in `.githooks/pre-push` and seven in `core/git-hooks/pre-push`, each forced on the hook's own text, by this release's cases or by ai-dlc-cb's. Lines are `.githooks/pre-push`, with the consumer hook's line in brackets.
+     - `:4133` (`:3905`): the invalidation guard's own call.
+     - `:4241` (`:4009`): when the guard refuses, `rm` runs before `return 1`. The fixture step can pass with no fixture run, and by reading it then records the tree's suite key as green. The consumer hook's guard has no script to run, so no refusal arises there.
+     - `:4274` (`:4042`), "no fixtures found": the same `rm`, the same result.
+     - `:4193` (`:3965`), two places: the `mkdir` of the work folder, whose failure could read as made, and the `rm` in its failure branch.
+     - `:4246` (`:4014`): the `rm` after a refused consumer-layout selection.
+     - `:4786` (`:4518`): the `rm` on the ordinary exit of the fixture step, before `return $rc`. A red suite could reach the caller as 0.
+     - `:5111` (`fxcount_arm`, this repository's hook only): the judge's refusal to write its key rows is lost, and the counter reads as armed.
      Not repaired there: the `rm` before `return 0` on the nothing-changed exit, which returns 0 either way.
+     Not a site: that release's new `readset_py_rows` starts the launcher in `$( )` and never reads its status; it decides from the output.
 
    Read and cleared, because a `$( )` follows: `core/scripts/merge-review-shards.sh:1336`, `core/scripts/validate-adversarial-convergence.sh:1591`, `scripts/validate-fixture-hygiene.sh:1490`.
 

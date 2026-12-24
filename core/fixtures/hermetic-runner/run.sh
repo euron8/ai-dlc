@@ -63,6 +63,9 @@
 #   SK a consumer fixture that ends in a SKIP before its `!` input prints: exit 0, excused, one PENDING row, recorded as
 #      `#pending 1`. Still exit 1: no skip line; a PASS or a FAIL line before the SKIP; a PASS line last; an unspelled last
 #      line; a non-zero exit after the SKIP; the same probe in the distribution layout
+#   PW a declared wrapper alone runs its package module in the sandbox, which holds the launcher, the package entry, the
+#      module and what it imports, and no test file and no module nothing imports, in both layouts; a module that loads
+#      another by name fails on the launcher's own line, status 2
 #   cwd  the verdict is the same from two different working directories
 #
 # The probe is a throwaway git repo under mktemp: the runner's --key-only reads `git ls-files`.
@@ -266,6 +269,13 @@ sub_copy "$RUN" "$SUBJ/hermetic-run.sh"
 RUN="$SUBJ/hermetic-run.sh"; RUN_ORIG="$RUN"
 [ -z "$HOOK_SRC" ] || { sub_copy "$HOOK_SRC" "$SUBJ/pre-push"; HOOK_SRC="$SUBJ/pre-push"; }
 sub_copy "$SCK_SRC" "$SUBJ/suite-content-key.sh"; SCK_SRC="$SUBJ/suite-content-key.sh"
+# Arm PW's four package files. An absent one costs that arm alone: PW_PKG names it and the arm reports it.
+mkdir -p "$SUBJ/py" || exit 2
+PW_PKG=""
+for cand in py-exec.sh ai_dlc/__init__.py ai_dlc/__main__.py ai_dlc/deps.py; do [ -f "$(dirname "$RUN_TREE")/$cand" ] || PW_PKG="$PW_PKG $cand"; done
+if [ -z "$PW_PKG" ]; then
+  for cand in py-exec.sh ai_dlc/__init__.py ai_dlc/__main__.py ai_dlc/deps.py; do sub_copy "$(dirname "$RUN_TREE")/$cand" "$SUBJ/py/${cand##*/}"; done
+fi
 # mk_probe <dir> <stub function> <inputs.decl text> [tools.decl text]
 # Every probe's tools.decl carries PROBE_TOOLS, the externals the stubs fork, and then arg 4's lines: the
 # sandbox PATH is the declared farm alone, so an undeclared cat is `command not found`, and a SILENT arm whose
@@ -1451,6 +1461,57 @@ hermetic-run: probe: REQUIRED input core/scripts/x.sh was never consumed -- no H
 hermetic-run: probe: rc=0 sandbox_files=$((1 + $(nfiles "$WK/SK7/$FXR/probe"))) required_missing=1"
   FXR="$save"
 }
+# PW: the rule at the hook's readset_decl_batch. The probe declares one wrapper by a file line, and neither the package nor
+# python3. Its package is this tree's launcher, entry and deps.py (copied once into $SUBJ) with throwaway modules: zz_top prints a
+# token through zz_mid, zz_lone is imported by nothing, zz_byname loads zz_lone by name, which no reading of the source finds.
+stub_pw() { cat <<PW
+bash $PW_S/zz-wrap.sh; rc=\$?
+echo "wrap-rc=\$rc"
+find . -type f | LC_ALL=C sort
+exit \$rc
+PW
+}
+pw_run() { # <dir> <scripts directory in the probe> <module>: build under $FXR and run
+  PW_S="$2"
+  mk_probe "$1" stub_pw 'core/scripts/zz-wrap.sh' 'bash'
+  local k="$1/$2/ai_dlc"
+  mkdir -p "$k/tests" && cp "$SUBJ/py/py-exec.sh" "$1/$2/" && cp "$SUBJ/py/__init__.py" "$SUBJ/py/__main__.py" "$SUBJ/py/deps.py" "$k/" \
+    && printf '#!/bin/bash\nd="${BASH_SOURCE[0]%%/*}"\n. "$d/py-exec.sh"; ai_dlc_py "$d" %s "$@"\n' "$3" > "$1/$2/zz-wrap.sh" \
+    && printf 'from ai_dlc.zz_mid import token\ndef main(argv):\n    print(token())\n    return 0\n' > "$k/zz_top.py" \
+    && printf 'def token():\n    return "pw-" + "token"\n' > "$k/zz_mid.py" && printf 'V = 1\n' > "$k/zz_lone.py" && printf 'V = 1\n' > "$k/tests/test_zz.py" \
+    && printf 'import importlib\nimportlib.import_module("ai_dlc.zz_lone")\ndef main(argv):\n    return 0\n' > "$k/zz_byname.py" \
+    && { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t commit -qm pw; } >/dev/null 2>&1 \
+    || { echo "FIXTURE ERROR: could not build the wrapper probe $1" >&2; exit 2; }
+  run_hr "$1"
+}
+arm_PW() {
+  CUR=PW
+  local save="$FXR" PW_S="" s l f d
+  if ! grep -q '^readset_py_rows() ' "$HOOK_SRC"; then
+    if [ -d "$ROOT/core/scripts" ]; then bad "$CUR: the hook carries no package rule (readset_py_rows)"
+    else echo "PENDING  $CUR: the installed pre-push hook predates the wrapper rule, so its cells checked nothing"; fi
+    return
+  fi
+  if [ -n "$PW_PKG" ]; then
+    if [ -d "$ROOT/core/scripts" ]; then bad "$CUR: the package lacks$PW_PKG beside the runner"
+    else echo "PENDING  $CUR: the installed package lacks$PW_PKG, so its cells checked nothing"; fi
+    return
+  fi
+  for l in distribution consumer; do
+    if [ "$l" = consumer ]; then FXR="tests/fixtures"; s=scripts/ai-dlc; else FXR="core/fixtures"; s=core/scripts; fi
+    d="$WK/PW.$l"; pw_run "$d" "$s" zz_top
+    eq "$l, a wrapper declared alone: exit 0" "$RC" 0
+    yes "$l, a wrapper declared alone: its module ran" "$OUT" "pw-token"
+    eq "$l, a wrapper declared alone: the scripts in the sandbox are the launcher and what the module loads" \
+      "$(grep "^\./$s/" <<<"$OUT" | sed "s|^\./$s/||" | tr '\n' ' ')" "ai_dlc/__init__.py ai_dlc/__main__.py ai_dlc/zz_mid.py ai_dlc/zz_top.py py-exec.sh zz-wrap.sh "
+  done
+  FXR="core/fixtures"
+  pw_run "$WK/PW.byname" core/scripts zz_byname
+  eq "a module loading another by name: the run fails with the launcher's status" "$RC" 2
+  yes "a module loading another by name: the launcher's line names the module and the import error" "$OUT" "ai-dlc: zz_byname: ModuleNotFoundError: No module named 'ai_dlc.zz_lone'"
+  yes "a module loading another by name: status 2" "$OUT" "wrap-rc=2"
+  FXR="$save"
+}
 # mk_dist <probe>: give the probe root a core/scripts/ directory, the runner's distribution-layout test.
 mk_dist() {
   mkdir -p "$1/core/scripts" && printf 'k\n' > "$1/core/scripts/keep.txt" \
@@ -1468,9 +1529,9 @@ mkdir -p "$WORK/par"
 stray_check
 # Under a stray marker the runner refuses every probe run before it builds a sandbox, so only the Z arms'
 # DENY cells can say anything: every other arm SKIPs, naming the marker, rather than reading as a regression.
-ARMS="A B C D E F H I K L N G J P Q R S SK T TR U V W X XR Y Y2 Y3 Z1 Z2 Z3 Z4"
+ARMS="A B C D E F H I K L N G J P PW Q R S SK T TR U V W X XR Y Y2 Y3 Z1 Z2 Z3 Z4"
 if [ -n "$STRAY" ]; then
-  echo "  SKIP  arms A B C D E F H I K L N G J P Q R S SK T TR U V W X XR Y Y2 Y3 and cwd: each needs a probe run the stray marker refuses"
+  echo "  SKIP  arms A B C D E F H I K L N G J P PW Q R S SK T TR U V W X XR Y Y2 Y3 and cwd: each needs a probe run the stray marker refuses"
   ARMS="Z1 Z2 Z3 Z4"
 fi
 for _a in $ARMS; do

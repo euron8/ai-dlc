@@ -53,8 +53,13 @@ change. Building good arms is `fixture-mutants.md`'s; shipping is `fixture-ship-
   and every file under it); a leading `!` is REQUIRED (C7); a leading `+` keys a file outside the universe; `#` and
   blank lines are ignored. An absolute path, a `..`, `!+` together or `+` on a directory is refused. A directory
   line never keys another fixture's `inputs.decl` or `invocations.decl`; a fixture that reads every fixture's
-  declaration declares `core/fixtures/*/inputs.decl`, which expands to one file row per match. Enforcer:
-  `.githooks/pre-push` readset_decl_parse.
+  declaration declares `core/fixtures/*/inputs.decl`, which expands to one file row per match. A file
+  line naming a script that calls `ai_dlc_py "$d" <module>` (`core/scripts/py-exec.sh`) also declares, by rule, the
+  launcher, `python3` and the package files those modules import; a directory line over the script does not, so that
+  fixture declares `python3` itself, and neither does a call spelled another way: its run returns 2 with one line,
+  which a cell expecting status 2 must read to notice. Enforcer:
+  `.githooks/pre-push` readset_decl_parse; `core/fixtures/readset-skip/run.sh` vs_pymk; `core/scripts/ai_dlc/deps.py`;
+  `core/fixtures/hermetic-runner/run.sh` arm_PW.
 - **C13** Declare the narrowest file or span the fixture reads, derived from
   `bash core/scripts/derive-fixture-readsets.sh --list "<f>" --tracer sandbox`, never hand-listed. A whole shared
   program or a whole directory carries a `whole` or `legacy` row in `docs/inputs-decl-whole-rows.tsv`. Enforcer:

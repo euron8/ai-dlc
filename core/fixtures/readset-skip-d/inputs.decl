@@ -16,4 +16,9 @@ core/fixtures/readset-skip-c/run.sh
 core/scripts/hermetic-run.sh
 # The consumer-layout census world maps core/ declarations with the real mapper.
 core/scripts/core-paths.sh
+# The launcher and the package files the (py) world copies from beside the runner: the rule under test runs them.
+core/scripts/py-exec.sh
+core/scripts/ai_dlc/__init__.py
+core/scripts/ai_dlc/__main__.py
+core/scripts/ai_dlc/deps.py
 core/fixtures/lib/layout.sh
