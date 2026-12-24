@@ -1,0 +1,2 @@
+# The one part of emit-report.sh read here: run.sh (19-14) executes the projection over this fixture's own STABLE rows.
+core/skills/ai-dlc-update/reconcile/emit-report.sh PREDICATE_PROJECTION

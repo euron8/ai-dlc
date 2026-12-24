@@ -41,10 +41,19 @@
 # criteria genuinely moved and the new verdict is genuinely the right one. What is not
 # acceptable is that it happen unremarked. So every row is advisory, and no row changes the exit.
 #
+# THE RECORDS OF A CLOSED SPRINT ARE HISTORICAL AND ARE NOT JUDGED. No later step acts on their
+# verdicts. A record belongs to a closed sprint when the FIRST `s<digits>` directory of its path
+# below the site's corpus root is lower than the current sprint, which `sprint-status.sh sprint-id`
+# prints. A paused sprint is still the current one, so its records are judged; so are a higher
+# number's and a path with no such directory, save where a site's sprint form leaves other sprints out. When the current sprint cannot be read, every record
+# is judged and the row says why. Each row whose corpus was read carries `historical=<records set
+# aside>`.
+#
 # Output: TSV — STATUS<TAB>SUBJECT<TAB>DETAIL, the same grammar as self-update-gate.sh.
 #   PREDICATE-RECLASSIFIES  the incoming predicate renders a DIFFERENT verdict on stored
 #                           artifacts. Carries a FLOOR, not a count — see below.
-#   PREDICATE-STABLE        the predicate moved and no stored artifact changes verdict.
+#   PREDICATE-STABLE        the predicate moved and no judged artifact changes verdict, or every
+#                           stored artifact belongs to a closed sprint and nothing was compared.
 #   PREDICATE-UNDECIDABLE   the differential could not attribute an answer. Reported, never
 #                           silently folded into STABLE: a detector that cannot read its own
 #                           subject must not return clean.
@@ -81,15 +90,67 @@ fi
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/predicate-differential-XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
-# pd_records <out> -- the site's corpus, `find <consumer>/<corpus-root> -type f -name <corpus>`,
-# sorted, ABSOLUTE, in <out>. Walked through cr_walk, consumer-read.sh's door. Returns 2 when consumer-read.sh refuses the root; a failed find (an absent
+# pd_records <out> -- the site's JUDGED corpus, `find <consumer>/<corpus-root> -type f -name <corpus>` less the
+# records of closed sprints, sorted, ABSOLUTE, in <out>; the number set aside is in <out>.aside. Walked through cr_walk,
+# consumer-read.sh's door. Returns 2 when consumer-read.sh refuses the root; a failed find (an absent
 # root) is otherwise ignored, exactly as the `find … 2>/dev/null | sort` it replaces ignored it.
+# The slot is looked for BELOW the corpus root only, so an `s<digits>` directory above the consumer never counts, and
+# the basename is not a directory. PD_SPRINT empty or 1 sets nothing aside: 1 is also what an absent status file reads as.
 pd_records() {
-  local _rc=0 _r
+  local _rc=0
   cr_walk "$CONSUMER" "$P_ROOT" -type f -name "$P_CORPUS" > "$1.walk" 2>/dev/null || _rc=$?
   [ "$_rc" -ne 2 ] || return 2
-  while IFS= read -r _r; do printf '%s/%s\n' "$CONSUMER" "$_r"; done < "$1.walk" | sort > "$1"
+  PD__C="$CONSUMER/" PD__R="$P_ROOT" PD__N="$PD_SPRINT" PD__A="$1.aside" LC_ALL=C awk '
+    BEGIN { c = ENVIRON["PD__C"]; r = length(ENVIRON["PD__R"]); n = ENVIRON["PD__N"] + 0; h = 0 }
+    n > 1 { m = split(substr($0, r + 1), d, "/")
+            for (i = 1; i < m; i++) if (d[i] ~ /^s[0-9]+$/) { if (substr(d[i], 2) + 0 < n) { h++; next } break } }
+    { print c $0 }
+    END { print h > ENVIRON["PD__A"] }' "$1.walk" | sort > "$1"
   return 0
+}
+
+# pd_sprint -- the consumer's CURRENT SPRINT in PD_SPRINT, or PD_SPRINT empty and the reason in PD_WHY. Run at most once,
+# by the first site that reaches its corpus. The program and its schema come from <dist> at <theirs>, else from the
+# consumer's installed pair, as apply.sh's vd_join picks its classifier. `--root` names the consumer because the program
+# otherwise answers for the caller's directory; AI_DLC_PROJECT_ROOT because it refuses to start where no root resolves.
+# PD_WHY is one line with no scratch path in it: a row carrying it is byte-compared by `emit-report.sh --verify`.
+pd_sprint() {
+  local d="$TMP/sprint" p="" j="" rc=0
+  PD_SPRINT=""; PD_WHY=""; PD_ASKED=1
+  mkdir -p "$d/scripts" "$d/schemas"
+  if git -C "$DIST" show "${THEIRS}:core/scripts/sprint-status.sh" > "$d/scripts/sprint-status.sh" 2>/dev/null \
+     && git -C "$DIST" show "${THEIRS}:core/schemas/sprint-status.json" > "$d/schemas/sprint-status.json" 2>/dev/null; then
+    p="$d/scripts/sprint-status.sh"; j="$d/schemas/sprint-status.json"
+  elif cr_test "$CONSUMER" -f scripts/ai-dlc/sprint-status.sh && cr_test "$CONSUMER" -f .claude/schemas/sprint-status.json; then
+    p="$CONSUMER/scripts/ai-dlc/sprint-status.sh"; j="$CONSUMER/.claude/schemas/sprint-status.json"
+  else
+    PD_WHY="neither the distribution at ${THEIRS} nor this consumer carries sprint-status.sh and its schema"
+    return 0
+  fi
+  AI_DLC_PROJECT_ROOT="$CONSUMER" AI_DLC_SPRINT_STATUS_SCHEMA="$j" bash "$p" sprint-id --root "$CONSUMER" \
+    > "$d/out" 2> "$d/err" < /dev/null || rc=$?
+  PD_SPRINT="$(cat "$d/out")"
+  if [ "$rc" -ne 0 ]; then
+    PD_SPRINT=""
+    PD_WHY="sprint-status.sh sprint-id exited ${rc}: $(awk '/FAIL/ && f == "" { f = $0 } NF { l = $0 } END { print (f != "" ? f : l) }' "$d/err" \
+      | tr '\t' ' ' | sed 's#[^ ]*predicate-differential-[^ /]*#<scratch>#g')"
+  else
+    case "$PD_SPRINT" in ''|*[!0-9]*) PD_SPRINT=""; PD_WHY="sprint-status.sh sprint-id printed no sprint number" ;; esac
+  fi
+}
+
+# pd_counts <records> <series> <compared> <passed> -- the counts of one row in p_counts. A site with no `pass:` cannot split
+# its tokenless series, so it prints `unclassified=n/a`; `pass: in-verdict` declares that the verdict grammar already
+# extracts the PASS verdict as a token, so a pass is counted in `compared` and every tokenless series is unclassified.
+pd_counts() {
+  p_counts="records=$1 series=$2 compared=$3"
+  if [ "$P_PASS" = - ]; then
+    p_counts="$p_counts unclassified=n/a (grammar spells failures only)"
+  elif [ "$P_PASS" = in-verdict ]; then
+    p_counts="$p_counts unclassified=$(($2 - $3)) (passes are verdict tokens)"
+  else
+    p_counts="$p_counts passed=$4 unclassified=$(($2 - $3 - $4))"
+  fi
 }
 
 # The manifest's site blocks. Field-per-line, one block per predicate; a block is complete when
@@ -110,8 +171,11 @@ pd_records() {
 # both sides print that line and unclassified otherwise. Without it, a grammar that spells only
 # failures cannot tell those two apart, and the row says so instead of printing a number. It is
 # emitted as `-` when absent, for the same collapsing-tab reason as the root default.
+#
+# `invoke-sprint:` and `sprint-var:` are OPTIONAL and `-` when absent: the argument form that limits
+# the predicate to one sprint, and the variable the predicate's own parser stores that sprint in.
 awk '
-  /^reads:[[:space:]]/       { r=substr($0, index($0,$2)); e=""; c=""; s=""; i=""; v=""; k=""; p=""; next }
+  /^reads:[[:space:]]/       { r=substr($0, index($0,$2)); e=""; c=""; s=""; i=""; v=""; k=""; p=""; q=""; w=""; next }
   /^entry:[[:space:]]/       { e=$2; next }
   /^corpus-root:[[:space:]]/ { k=$0; sub(/^corpus-root:[[:space:]]*/, "", k); sub(/[[:space:]]+$/, "", k);
                                if (k ~ /[[:space:]]/)                 k="!bad:whitespace";
@@ -121,12 +185,16 @@ awk '
   /^corpus:[[:space:]]/      { c=substr($0, index($0,$2)); next }
   /^series:[[:space:]]/      { s=substr($0, index($0,$2)); next }
   /^invoke:[[:space:]]/      { i=substr($0, index($0,$2)); next }
+  /^invoke-sprint:[[:space:]]/ { q=substr($0, index($0,$2)); next }
+  /^sprint-var:[[:space:]]/  { w=$2; next }
   /^pass:[[:space:]]/        { p=$0; sub(/^pass:[[:space:]]*/, "", p); next }
   /^verdict:[[:space:]]/     { v=substr($0, index($0,$2));
                                if (k=="") k="_bmad-output";
                                if (p=="") p="-";
+                               if (q=="") q="-";
+                               if (w !~ /^[A-Za-z_][A-Za-z0-9_]*$/) w="-";
                                if (r!="" && e!="" && c!="" && s!="" && i!="" && v!="")
-                                 printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r, e, c, s, i, v, k, p;
+                                 printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r, e, c, s, i, v, k, p, q, w;
                                r=""; next }
 ' "$MANIFEST" > "$TMP/sites.tsv"
 
@@ -170,7 +238,8 @@ if [ ! -s "$TMP/sites.tsv" ]; then
   exit 0
 fi
 
-while IFS="$(printf '\t')" read -r P_READS P_ENTRY P_CORPUS P_SERIES P_INVOKE P_VERDICT P_ROOT P_PASS; do
+PD_SPRINT=""; PD_WHY=""; PD_ASKED=0
+while IFS="$(printf '\t')" read -r P_READS P_ENTRY P_CORPUS P_SERIES P_INVOKE P_VERDICT P_ROOT P_PASS P_SFORM P_SVAR; do
   [ -n "${P_READS:-}" ] || continue
   p_name="${P_ENTRY##*/}"
   case "$P_ROOT" in
@@ -246,9 +315,10 @@ $TMP/root-$side/${f%/*}" ;; esac
   fi
 
   # ---- the consumer's stored corpus --------------------------------------------------
-  # READ THE LIVE TREE, and FINGERPRINT IT EITHER SIDE OF THE RUN. The discriminating
-  # artifacts are the ones PREDATING the change, and a frozen or committed-only corpus
-  # silently drops the in-flight ones. But a consumer's `_bmad-output/` is written by its own
+  # READ THE LIVE TREE, and FINGERPRINT IT EITHER SIDE OF THE RUN. The subject is the current
+  # sprint's in-flight records, and a frozen or committed-only corpus silently drops them; the
+  # records of closed sprints are set aside before anything runs. The fingerprint covers the
+  # judged records on both walks. But a consumer's `_bmad-output/` is written by its own
   # running pipeline -- measured moving twice during a single upstream session -- so a figure
   # taken across a moving corpus is a snapshot of a file somebody else is holding open. The
   # honest handling is to take it live and refuse the answer if it moved underneath.
@@ -260,28 +330,72 @@ $TMP/root-$side/${f%/*}" ;; esac
   # WALKED THROUGH consumer-read.sh, root-relative, then made absolute again so `$TMP/records`, its
   # order and its byte count are what the absolute `find` produced. A walk refused as a path the
   # reader may not resolve (2) is UNDECIDABLE, never an empty corpus.
+  [ "$PD_ASKED" -eq 1 ] || pd_sprint
   _pdw=0; pd_records "$TMP/records" || _pdw=$?
   if [ "$_pdw" -eq 2 ]; then
     emit PREDICATE-UNDECIDABLE "$p_name" "the corpus root [${P_ROOT}] is not a path the consumer reader may resolve (a '..' component, a leading '/' or a leading '-'), so no corpus was walked. ${p_pop}; nothing compared."
     continue
   fi
   fp_before="$(wc -c < "$TMP/records" | tr -d ' ')"
+  n_aside=0; read -r n_aside < "$TMP/records.aside" || n_aside=0
+  # PRINTED ON EVERY ROW WHOSE CORPUS WAS READ, 0 INCLUDED: `emit-report.sh` keys its fixed phrase on the
+  # field being there, never on its value, so a sprint closing between approve and verify moves nothing.
+  if [ -z "$PD_SPRINT" ]; then
+    p_hist="historical=0 (every record judged: ${PD_WHY})"
+  elif [ "$PD_SPRINT" -le 1 ]; then
+    p_hist="historical=0 (every record judged: the current sprint reads as s${PD_SPRINT}, so none is earlier)"
+  else
+    p_hist="historical=${n_aside} (records of sprints before s${PD_SPRINT}, set aside)"
+  fi
+
+  # THE COUNTS OF THE TWO ROWS BELOW, whose judged corpus is empty.
+  pd_counts 0 0 0 0
+
+  # EVERY RECORD BELONGS TO A CLOSED SPRINT. Its own answer, decided before anything runs: not the
+  # no-artifact row below (the pattern matched) and not the no-token row (no grammar was tried).
+  if [ ! -s "$TMP/records" ] && [ "$n_aside" -gt 0 ]; then
+    emit PREDICATE-STABLE "$p_name" "the read-set moved and every stored artifact belongs to a closed sprint, so all of them are historical and none is judged again. ${p_pop}; nothing compared; ${p_counts}; ${p_hist}."
+    continue
+  fi
 
   if [ ! -s "$TMP/records" ]; then
-    emit PREDICATE-UNDECIDABLE "$p_name" "the corpus pattern [$P_CORPUS] matched NO stored artifact under ${CONSUMER}/${P_ROOT}. A pattern that matches nothing reports zero reclassifications and reads exactly like a clean tree; those are different answers and this is the second one. ${p_pop}; records=0."
+    emit PREDICATE-UNDECIDABLE "$p_name" "the corpus pattern [$P_CORPUS] matched NO stored artifact under ${CONSUMER}/${P_ROOT}. A pattern that matches nothing reports zero reclassifications and reads exactly like a clean tree; those are different answers and this is the second one. ${p_pop}; ${p_counts}; ${p_hist}."
     continue
   fi
 
   sed -E "$P_SERIES" "$TMP/records" | sort -u > "$TMP/series"
   n_series="$(grep -c . < "$TMP/series")"
 
+  # THE FORM BOTH SIDES RUN. A directory series can hold several sprints' records in one directory, which no
+  # path filter can split; a site declaring `invoke-sprint:` has the predicate itself limit the run. Only when
+  # BOTH sides' own parser takes it: a side that does not reads the flag as a path and fails, a false
+  # reclassification. Keyed on an ASSIGNMENT of the parser's variable, which a comment or usage line is not.
+  p_form="$P_INVOKE"
+  if [ "$P_SFORM" != - ]; then
+    pd_no=""
+    if [ -z "$PD_SPRINT" ]; then pd_no="the current sprint is not known"
+    elif [ "$PD_SPRINT" -le 1 ]; then pd_no="the current sprint reads as s${PD_SPRINT}"
+    elif [ "$P_SVAR" = - ]; then pd_no="the site declares no usable sprint-var:"
+    else
+      for side in base theirs; do
+        [ "$side" = base ] && ref="$BASE" || ref="$THEIRS"
+        grep -Eq "^[[:space:]]*${P_SVAR}=" "$TMP/root-$side/$P_ENTRY" || pd_no="${pd_no:+$pd_no and }the predicate at ${ref} does not take the sprint form"
+      done
+    fi
+    if [ -z "$pd_no" ]; then
+      p_form="$P_SFORM"; p_hist="${p_hist}; form=scoped to s${PD_SPRINT}; verdicts of other sprints in a judged directory are in records= and are not judged"
+    else
+      p_hist="${p_hist}; form=unscoped on both sides (${pd_no})"
+    fi
+  fi
+
   : > "$TMP/pairs"
   n_parsed=0; n_passed=0
   while IFS= read -r s; do
     [ -n "$s" ] || continue
     rel="${s#"$CONSUMER"/}"
-    # shellcheck disable=SC2086 -- P_INVOKE is a declared argument FORM, deliberately split.
-    inv="$(printf '%s' "$P_INVOKE" | sed "s|{series}|$rel|")"
+    # shellcheck disable=SC2086 -- p_form is a declared argument FORM, deliberately split.
+    inv="$(printf '%s' "$p_form" | sed "s|{sprint}|$PD_SPRINT|; s|{series}|$rel|")"
     # EACH SIDE IS ROOTED AT ITS OWN PROBE ROOT. A predicate that resolves a schema under its
     # project root otherwise falls through to the consumer's INSTALLED schema on both sides --
     # the cwd is the consumer, and `CLAUDE_PROJECT_DIR` or an inherited `AI_DLC_PROJECT_ROOT`
@@ -329,15 +443,8 @@ $TMP/root-$side/${f%/*}" ;; esac
   # rather than a number that would read as one: there, a tokenless series is either a pass or
   # unparseable, and nothing in the output says which.
   n_records="$(grep -c . < "$TMP/records")" || n_records=0
-  # `pass: in-verdict` declares that the verdict grammar already extracts the PASS verdict as a
-  # token, so a pass is counted in `compared` and every tokenless series is unclassified.
-  if [ "$P_PASS" = - ]; then
-    p_counts="records=${n_records} series=${n_series} compared=${n_parsed} unclassified=n/a (grammar spells failures only)"
-  elif [ "$P_PASS" = in-verdict ]; then
-    p_counts="records=${n_records} series=${n_series} compared=${n_parsed} unclassified=$((n_series - n_parsed)) (passes are verdict tokens)"
-  else
-    p_counts="records=${n_records} series=${n_series} compared=${n_parsed} passed=${n_passed} unclassified=$((n_series - n_parsed - n_passed))"
-  fi
+  pd_counts "$n_records" "$n_series" "$n_parsed" "$n_passed"
+  p_counts="${p_counts}; ${p_hist}"
   if [ "$fp_before" != "$fp_after" ]; then
     emit PREDICATE-UNDECIDABLE "$p_name" "the consumer's artifact corpus CHANGED while the differential was running (${fp_before} -> ${fp_after} bytes of path list) — its own pipeline is live. Any count taken across a moving corpus is a snapshot of a file another party is holding open. Re-run against a quiescent tree. ${p_pop}; ${p_counts}."
     continue
@@ -347,7 +454,9 @@ $TMP/root-$side/${f%/*}" ;; esac
   # token from EITHER side of any series, the grammar is wrong or the predicate never ran, and
   # both of those report zero reclassifications. `verification-discipline.md`: point a search
   # grammar at its own subject before trusting its zero.
-  if [ "$n_parsed" -eq 0 ]; then
+  # EVERY SERIES PASSING ON BOTH SIDES IS NOT THAT STATE: the pass line is a grammar that matched, on each
+  # side of each series. One series silent on either side is not counted as passed and keeps the row here.
+  if [ "$n_parsed" -eq 0 ] && { [ "$n_passed" -eq 0 ] || [ "$n_passed" -ne "$n_series" ]; }; then
     emit PREDICATE-UNDECIDABLE "$p_name" "the verdict grammar extracted NO token from either side across all ${n_series} series, so nothing was compared. A grammar that cannot spell its own subject scores every series as unchanged. This is a floor of unknown depth, not a clean result. ${p_pop}; ${p_counts}."
     continue
   fi
@@ -377,16 +486,21 @@ $TMP/root-$side/${f%/*}" ;; esac
 
   n_changed="$(awk -F'\t' '$1!=$2' "$TMP/pairs" | grep -c . || true)"
 
-  if [ "$n_changed" -eq 0 ]; then
-    emit PREDICATE-STABLE "$p_name" "the read-set moved and NO stored artifact changes verdict between ${BASE} and ${THEIRS}: ${n_series} series compared, ${n_parsed} of them yielding a verdict token on at least one side. THIS IS AN ENDPOINT COMPARISON AND SAYS NOTHING ABOUT THE INTERIOR of the range — a release that reclassifies and a later one in the same range that corrects it net to zero here, correctly, and that is not this detector failing. Measured: 0.441.0 -> 0.442.0 reclassifies, 0.442.0 -> 0.443.0 repairs, 0.441.0 -> 0.443.0 is silent. If you need per-release visibility, walk the release commits as \`self-update-gate.sh --safe-stop\` does. The ${n_parsed} is the discriminating subset and it is a FLOOR. ${p_pop}; ${p_counts}."
+  if [ "$n_parsed" -eq 0 ]; then
+    emit PREDICATE-STABLE "$p_name" "the read-set moved and NO judged artifact changes verdict between ${BASE} and ${THEIRS}: all ${n_series} series print the predicate's pass line on both sides. THIS IS AN ENDPOINT COMPARISON AND SAYS NOTHING ABOUT THE INTERIOR of the range: a release that reclassifies and a later one in the same range that corrects it net to zero here. ${p_pop}; ${p_counts}."
     continue
   fi
 
-  # THE COUNT IS A FLOOR AND THE ROW SAYS SO IN ITS OWN TEXT. Artifacts written UNDER the
-  # incoming predicate agree with it by construction, so they cannot discriminate; the series
-  # that can are the ones predating the change, and which those are is not derivable here. A
+  if [ "$n_changed" -eq 0 ]; then
+    emit PREDICATE-STABLE "$p_name" "the read-set moved and NO judged artifact changes verdict between ${BASE} and ${THEIRS}: ${n_series} series compared, ${n_parsed} of them yielding a verdict token on at least one side. THIS IS AN ENDPOINT COMPARISON AND SAYS NOTHING ABOUT THE INTERIOR of the range — a release that reclassifies and a later one in the same range that corrects it net to zero here, correctly, and that is not this detector failing. Measured: 0.441.0 -> 0.442.0 reclassifies, 0.442.0 -> 0.443.0 repairs, 0.441.0 -> 0.443.0 is silent. If you need per-release visibility, walk the release commits as \`self-update-gate.sh --safe-stop\` does. The ${n_parsed} is the discriminating subset and it is a FLOOR over the judged records: those of closed sprints are historical and in no count but \`historical=\`. ${p_pop}; ${p_counts}."
+    continue
+  fi
+
+  # THE COUNT IS A FLOOR AND THE ROW SAYS SO IN ITS OWN TEXT. It is a floor over the JUDGED records, the
+  # ones no closed sprint owns. Artifacts written UNDER the incoming predicate agree with it by
+  # construction, so they cannot discriminate, and which those are is not derivable here. A
   # detector that printed a bare count would reproduce the vacuous-clean failure one level up.
-  emit PREDICATE-RECLASSIFIES "$p_name" "AT LEAST ${n_changed} of ${n_series} stored series change verdict between ${BASE} and ${THEIRS} (${n_parsed} yielded a comparable verdict at all). This is a FLOOR, not a count: a series written under the incoming predicate agrees with it by construction and cannot discriminate, and one whose verdict is unparseable on both sides is scored unchanged. Nothing in the pull's own diff is wrong — the artifacts did not move, the verdict on them did. Review the changed series before accepting this pull, and note that accepting it is a legitimate choice: this row does not block. AND THIS IS AN ENDPOINT COMPARISON: a release INSIDE the range that reclassifies and a later one that corrects it cancel here, so this count can be far smaller than the disruption any single interior release would have caused. Measured on the reference consumer: 0.441.0 -> 0.442.0 moves 48 of 119 series, while 0.438.0 -> 0.443.0 across the same corpus moves 1, because 0.443.0 repaired 0.442.0. Both are correct answers to different questions. For per-release visibility, walk the release commits as \`self-update-gate.sh --safe-stop\` does. ${p_pop}; ${p_counts}."
+  emit PREDICATE-RECLASSIFIES "$p_name" "AT LEAST ${n_changed} of ${n_series} judged series change verdict between ${BASE} and ${THEIRS} (${n_parsed} yielded a comparable verdict at all). This is a FLOOR, not a count: a series written under the incoming predicate agrees with it by construction and cannot discriminate, and one whose verdict is unparseable on both sides is scored unchanged; records of closed sprints are historical and are not judged. Nothing in the pull's own diff is wrong — the artifacts did not move, the verdict on them did. Review the changed series before accepting this pull, and note that accepting it is a legitimate choice: this row does not block. AND THIS IS AN ENDPOINT COMPARISON: a release INSIDE the range that reclassifies and a later one that corrects it cancel here, so this count can be far smaller than the disruption any single interior release would have caused. Measured on the reference consumer: 0.441.0 -> 0.442.0 moves 48 of 119 series, while 0.438.0 -> 0.443.0 across the same corpus moves 1, because 0.443.0 repaired 0.442.0. Both are correct answers to different questions. For per-release visibility, walk the release commits as \`self-update-gate.sh --safe-stop\` does. ${p_pop}; ${p_counts}."
 
   awk -F'\t' '$1!=$2 {print $3"\t["$1"] -> ["$2"]"}' "$TMP/pairs" \
   | while IFS="$(printf '\t')" read -r c_path c_delta; do
