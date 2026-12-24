@@ -1991,11 +1991,32 @@ repair_list() {  # $1 label  $2 file
         print v; exit } }' "$2"
 }
 repair_record_lifts() { # -> 0 lifts, 1 does not; sets LIFT_REC / LIFT_WHY
-  local cand rid checks c f
+  local cand rid checks c f dir_n pass_n="" pass_read=0 old_dirs=0 old_last=""
   LIFT_REC=""; LIFT_WHY=""
   for cand in "$GATE_DIR/${LIVE_NONCE}.repair.md" \
               "${LOG_DIR}"/planning-artifacts/s*/gate-*repair*.md; do
     [ -f "$cand" ] || continue
+    # SKIPPED UNOPENED: a record under s<digits> numbered below the owed pass's OWN sprint (the `-s<N>-` of its
+    # gate_series_id, never the current sprint, which an owed pass can predate). KEPT: the sibling, that sprint, any
+    # higher one, a directory that is not s<digits>, and every directory when the pass's sprint cannot be read or
+    # compared. A skipped record can only leave the deny standing. Each skipped directory is counted once, and
+    # LIFT_WHY says how many were left out when nothing lifts.
+    if [ "$cand" != "$GATE_DIR/${LIVE_NONCE}.repair.md" ]; then
+      dir_n="${cand%/*}"; dir_n="${dir_n##*/}"; dir_n="${dir_n#s}"
+      case "$dir_n" in
+        ''|*[!0-9]*) : ;;
+        *)
+          if [ "$pass_read" -eq 0 ]; then
+            pass_read=1
+            pass_n="$(jq -rs 'if length == 1 then first((.[0].gate_series_id // "") | tostring | capture("-s(?<n>[0-9]+)-") | .n) else empty end' \
+              "$GATE_DIR/${LIVE_NONCE}.verdict.json" 2>/dev/null)" || pass_n=""
+          fi
+          if [ "$dir_n" -lt "$pass_n" ] 2>/dev/null; then
+            [ "${cand%/*}" = "$old_last" ] || { old_dirs=$((old_dirs + 1)); old_last="${cand%/*}"; }
+            continue
+          fi ;;
+      esac
+    fi
     grep -qF "$LIVE_NONCE" "$cand" 2>/dev/null || continue
 
     rid="$(repair_value remediator_agent_id "$cand" 2>/dev/null)"
@@ -2034,6 +2055,8 @@ repair_record_lifts() { # -> 0 lifts, 1 does not; sets LIFT_REC / LIFT_WHY
     LIFT_REC="$cand"
     return 0
   done
+  [ "$old_dirs" -eq 0 ] || \
+    LIFT_WHY="${LIFT_WHY:+$LIFT_WHY; }older sprint directories not searched: ${old_dirs}, because gate pass ${LIVE_NONCE} belongs to sprint ${pass_n}; a repair record for it counts under planning-artifacts/s${pass_n}/ or a later sprint's directory, or at gate-adjudication/${LIVE_NONCE}.repair.md"
   return 1
 }
 

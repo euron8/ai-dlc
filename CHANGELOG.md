@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1404.0] - 2026-12-24
+
+### An edit made while a gate repair is owed no longer searches the repair records of older sprints (BL-1377)
+
+- For anyone running gates in a project with finished sprints. While a gate pass owes a repair, the hook that refuses the lead's edits looks for that repair's record each time the lead tries one. It searched the records of every sprint. It now leaves out the sprints before the one the failed gate pass belongs to.
+- What is allowed and refused stays the same for a record filed under the gate pass's own sprint or a later one, including a pass left over from an earlier sprint. A record filed under a sprint before the pass's own no longer lifts the refusal. The refusal's entry in `_bmad-output/pipeline-continuation-log.md` then says how many older sprint directories were not searched, which sprint the gate pass belongs to, and where a record for it counts.
+- If the gate pass does not say which sprint it belongs to, every sprint's records are searched as before.
+
 ## [0.1403.0] - 2026-12-24
 
 ### An update no longer opens the documents of closed sprints (BL-1377)
