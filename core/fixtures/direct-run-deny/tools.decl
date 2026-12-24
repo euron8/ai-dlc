@@ -1,0 +1,10 @@
+# Tools run.sh and the hook invoke.
+awk
+bash
+dirname
+env
+jq
+mkdir
+mktemp
+rm
+sed

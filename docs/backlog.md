@@ -4653,3 +4653,31 @@ Step: n/a
 Provenance: batch 286, cluster AGENTSTALE, owner ai-dlc-8e; found by ai-dlc-e7; id allocated by lead ai-dlc-99.
 
 verify: manual
+
+## BL-1376 — the slot pool does not see every fixture run, and its size is set by hand
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/slot-pool.sh` and `core/scripts/pool-run.sh`.
+
+**PARTIAL (v0.1389.0; batch 286, cluster POOLRUN).** Item 1 is built. Items 2 and 3 are open.
+
+Goal: the pool sees and sizes all fixture load on a box. One done condition: a fixture run started by any documented command holds a slot, and the pool sets its own total from what the box shows, with no hand edit of the policy.
+
+Work list:
+
+1. BUILT. A direct run takes a slot. `core/scripts/pool-run.sh <fixture>` and `pool-run.sh -- <command>` hold one slot of the box's pool while the child runs. The commands in `CLAUDE.md`, `.claude/agents/ai-dlc-hand-writer.md` and rule C1 of `.claude/rules/fixture-contract.md` name it. A run typed as `bash core/fixtures/<fx>/run.sh` still takes none.
+   - BUILT, owed the operator's registration. `scripts/deny-direct-fixture-run.sh`, a tool hook for this repository's sessions, refuses a fixture run or a `hermetic-run.sh` typed without `pool-run.sh` and prints the pooled command. It does nothing until the operator adds it to `.claude/settings.local.json`. Its known gaps are in its header; its cells are `core/fixtures/direct-run-deny`.
+2. OPEN. The pool tunes its own total, from the release record `slot-pool/done` that BL-1375 writes and from the box's load.
+3. OPEN. The items BL-1375 carried here: reading and trimming the release record.
+
+Result, item 1: the `pool-run` cells of `core/fixtures/slot-pool`; which cell fails on which mutant is in the commit message.
+
+Known limits of item 1:
+
+- A command run through `pool-run.sh --` that sets `PREPUSH_POOL_DEPTH=0` for a program that takes a slot of its own can wait for ever when every slot is held by such commands. The usage text says never to wrap a push, the seeder or the pre-check.
+- A `kill -9` of `pool-run.sh` alone leaves its child running with the slot reclaimed.
+
+Related: BL-1373 (the pool), BL-1375 (order inside a class, the release record), BL-868 (zero tests depend on load).
+
+Provenance: batch 286, cluster POOLRUN, owner ai-dlc-53.
+
+verify: manual

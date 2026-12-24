@@ -12,8 +12,8 @@ change. Building good arms is `fixture-mutants.md`'s; shipping is `fixture-ship-
 
 ## The run.sh skeleton
 
-- **C1** `run.sh` runs as `bash core/fixtures/<f>/run.sh` from the repository root, never after a `cd` into its
-  directory, and resolves the root from the working directory. Enforcer: `core/scripts/hermetic-run.sh` HR_SANDBOX.
+- **C1** `run.sh` runs from the repository root, by hand as `bash core/scripts/pool-run.sh <f>` (counted:
+  `bash core/scripts/pool-run.sh -- bash core/scripts/hermetic-run.sh <f>`), never after a `cd` into its directory, and resolves the root from the working directory. Enforcer: `core/scripts/hermetic-run.sh` HR_SANDBOX.
 - **C2** Its first command sources `lib/preamble.sh`; the first statement after `set -uo pipefail` is the
   env-derived `AI_DLC_*` unset loop. Enforcer: `scripts/validate-fixture-git-env.sh`;
   `scripts/validate-fixture-hygiene.sh` H8.
