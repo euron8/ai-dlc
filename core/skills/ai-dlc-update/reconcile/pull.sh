@@ -21,9 +21,20 @@
 #
 # STDOUT, one item per line (every other line a subcommand prints is listed with it below):
 #   RESOLVE dist=<path> base=<sha> theirs=<sha>        resolve, exit 0
+#   EMPTY-RANGE base=<sha> theirs=<sha> <sentence>     resolve, exit 0, in place of RESOLVE: the range delivers
+#                                                     nothing to this consumer (pl_range_empty) and the stamp is
+#                                                     unchanged. TERMINAL: no later subcommand is run.
 #   GATE <OK|DEFER|UNDECIDED>                         gate, then its SAFE-STOP, CARRY, UNDECIDED and DEFER rows verbatim
 #   PULL run=<dir> key=<12> renders=<n>               dry-run and apply, after the render; an empty key
 #                                                     means no store was kept and every detector runs fresh
+#   PULL seed: reused <n> detector call(s)            apply: a refused round's store answered <n> calls
+#   REPORTS THAT NEED NO ACTION (the pull is as correct with them as without):
+#   NOTE store-not-kept <why>                         dry-run and apply: later detector calls run fresh
+#   NOTE seed-rejected <why>                          apply: the refused round's store answered nothing
+#   NOTE store-not-saved <why>                        apply, refused on HARD rows: the next round renders fresh
+#   TIMING <path>                                     apply, before the render: the file that gets one
+#                                                     `<phase><TAB><program><TAB><seconds><TAB><ran|reused|seeded>` row
+#                                                     as each detector and each phase ends
 #   REFUSED <what> rc=<n>                             a step that refused (exit 2); for a detector named in
 #                                                     the region's DETECTOR-REFUSED line it is a report only,
 #                                                     and the union gate decides on that line as it always has
@@ -161,6 +172,63 @@ pl_artifact_add() {
 }
 
 # --- resolve ------------------------------------------------------------------------------------
+# pl_range_empty <dist> <base> <theirs> <consumer> <skill_commit or empty> -- 0 when base..theirs delivers nothing
+# to this consumer and this consumer owes nothing from an earlier pull. Any other answer, and any condition that
+# cannot be decided, is 1: resolve then prints RESOLVE and the pull runs as it always has. A subshell: the functions
+# it loads and the names they read stay inside it. Cheapest condition first.
+pl_range_empty() (
+  dist="$1"; BASE="$2"; THEIRS="$3"; c="$4"; sk="$5"; DIST="$dist"; SELF="$R"; last=""
+  set -f; nl="$(printf '\n_')"; IFS="${nl%_}"
+  # No path under templates/, nor under core/ outside a fixture that is `.dist-only` at theirs.
+  files="$(git -C "$dist" -c core.quotePath=false diff --no-renames --name-only "$BASE" "$THEIRS" 2>/dev/null)" || exit 1
+  for p in $files; do
+    case "$p" in
+      core/fixtures/*/*)
+        p="${p#core/fixtures/}"; p="${p%%/*}"
+        [ "$p" != "$last" ] || continue
+        git -C "$dist" cat-file -e "${THEIRS}:core/fixtures/$p/.dist-only" 2>/dev/null || exit 1
+        last="$p" ;;
+      core/*|templates/*) exit 1 ;;
+    esac
+  done
+  # The checkout is on a branch, and not on one an unfinished pull left.
+  br="$(git -C "$c" symbolic-ref -q --short HEAD 2>/dev/null)" || exit 1
+  case "$br" in ''|ai-dlc-update/*) exit 1 ;; esac
+  # No apply in flight, and no pull whose writes are recorded and not delivered.
+  [ ! -e "$c/$PK_MARKER_REL" ] && [ ! -L "$c/$PK_MARKER_REL" ] || exit 1
+  GD="$(gitdir_of "$c")" && [ -n "$GD" ] || exit 1
+  f="$(pl_writes_file)"
+  if [ -e "$f" ]; then
+    h="$(sed -n '1s/^ai-dlc-pull-writes 1 //p' "$f" 2>/dev/null)"
+    [ -n "$h" ] && [ "$(cat "$f.delivered" 2>/dev/null)" = "$h" ] || exit 1
+  fi
+  # No machinery slice an earlier pull deferred: every machinery path (preclassify.sh's machinery_paths) reads
+  # the same at the stamp's skill_commit and at theirs.
+  # A stamp with no skill_commit line never split: its machinery is at its commit. A line with no value is unknown.
+  if [ -z "$sk" ]; then
+    grep -q '^skill_commit:' "$c/.claude/.ai-dlc-version" 2>/dev/null; [ "$?" -eq 1 ] || exit 1
+    sk="$BASE"
+  fi
+  sk="$(git -C "$dist" rev-parse -q --verify "${sk}^{commit}" 2>/dev/null)" || exit 1
+  mp="$(awk '/^machinery_paths\(\) \{/,/^\}/' "$R/preclassify.sh" 2>/dev/null)" || exit 1
+  q0='"$0"'; q1='"$R/preclassify.sh"'
+  eval "${mp/"$q0"/$q1}"
+  command -v machinery_paths >/dev/null 2>&1 || exit 1
+  # The list is split on blanks inside machinery_paths, so it runs under the default IFS.
+  mp="$(IFS="$(printf ' \t')$IFS"; BASE="$sk"; machinery_paths)" && [ -n "$mp" ] || exit 1
+  GIT_LITERAL_PATHSPECS=1 git -C "$dist" diff --quiet --no-renames "$sk" "$THEIRS" -- $mp 2>/dev/null || exit 1
+  # apply.sh's place-arm has nothing to place and no old-path copy to remove: its own list, loaded, never copied.
+  eval "$(awk '/^manifest_dests\(\) \{/,/^\}/' "$R/apply.sh" 2>/dev/null)"
+  command -v manifest_dests >/dev/null 2>&1 || exit 1
+  dests="$(manifest_dests)" && [ -n "$dests" ] || exit 1
+  for p in $dests; do
+    [ -f "$c/$p" ] && [ ! -f "$c/scripts/${p#scripts/ai-dlc/}" ] || exit 1
+  done
+  # The classifier agrees: any row but DIST-ONLY-SKIP is work, or the consumer's own state. Its --templates mode is
+  # not asked: every path in template-sites.md is under templates/, and a change there already ended the test above.
+  rows="$(bash "$R/preclassify.sh" "$dist" "$BASE" "$THEIRS" "$c" 2>/dev/null)" || exit 1
+  printf '%s\n' "$rows" | awk -F'\t' 'NF && $4 != "DIST-ONLY-SKIP" { bad = 1 } END { exit bad }' || exit 1
+)
 pl_resolve() {
   local c="${1:-}" ref="${2:-}" st base up sk out dist theirs head
   [ -n "$c" ] && [ -d "$c" ] || usage
@@ -188,6 +256,10 @@ pl_resolve() {
   head="$(git -C "$dist" rev-parse -q --verify HEAD 2>/dev/null)" || refuse "resolve default-branch" 2
   git -C "$dist" merge-base --is-ancestor "$theirs" "$head" 2>/dev/null || refuse "resolve reachable-from-default-branch" 2
   [ "$theirs" != "$base" ] || refuse "resolve not-equal-to-base" 2
+  if pl_range_empty "$dist" "$base" "$theirs" "$c" "$sk"; then
+    echo "EMPTY-RANGE base=$base theirs=$theirs nothing in this range reaches this consumer; the stamp is unchanged and this pull ends here"
+    exit 0
+  fi
   echo "RESOLVE dist=$dist base=$base theirs=$theirs"
   exit 0
 }
@@ -226,17 +298,37 @@ PL_SEED=""
 # with the partial fingerprint (pull-key.sh: F without the register and the decisions file) as FP, so the next
 # apply's render answers every detector but layer-drift from it while only those two files moved. Kept only while
 # the tree still carries the F the store was rendered at. pl_apply deletes it after an apply that is not refused.
+# Status 1 with the reason in PL_WHY when it could not be saved; the next round then renders fresh.
+PL_WHY=""
 pl_refused_persist() {
   local d="$GD/ai-dlc-pull/refused-raw" fp
+  PL_WHY="the render kept no store"
+  [ -d "$RUN/raw" ] || return 1
+  PL_WHY="the fingerprint moved after the render"
   pk_reuse_ok "$RUN/raw" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" || return 1
   fp="$(pk_partial_fingerprint "$DIST" "$BASE" "$CONSUMER" "$THEIRS")"
+  PL_WHY="partial fingerprint ${fp#pull-key-partial }"
   case "$fp" in "pull-key-partial 1 "*) ;; *) return 1 ;; esac
+  PL_WHY="the store could not be copied to $d"
   rm -rf "$d.new" && cp -R "$RUN/raw" "$d.new" && printf '%s\n' "$fp" > "$d.new/FP" && rm -rf "$d" && mv "$d.new" "$d"
 }
+# pl_timing_open: `$RUN/timing.tsv`, exported for pull-key.sh's pk_timing in every program this run starts. A file
+# that cannot be made leaves the variable unset, and every site then writes no row.
+pl_timing_open() {
+  unset AI_DLC_PULL_TIMING AI_DLC_PULL_PHASE
+  { : > "$RUN/timing.tsv"; } 2>/dev/null || return 1
+  export AI_DLC_PULL_TIMING="$RUN/timing.tsv"
+}
+# pl_phase <name>: the phase every row until the next one carries. pl_phase_row <program>: that phase's own row.
+PL_T0=0
+pl_phase() { export AI_DLC_PULL_PHASE="$1"; PL_T0="$SECONDS"; }
+pl_phase_row() { pk_timing "$1" "$PL_T0" ran; }
 pl_render() {
   local kept rc
+  pl_phase render
   bash "$R/emit-report.sh" --keep-raw "$RUN/raw" ${PL_SEED:+--seed "$PL_SEED"} "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$RUN/region" 2> "$RUN/render.err"
   rc=$?
+  pl_phase_row emit-report.sh
   RENDERS=$((RENDERS + 1))
   [ "$rc" -eq 0 ] || refuse "emit-report" "$rc"
   pl_write_region || refuse "report-write" 2
@@ -245,7 +337,8 @@ pl_render() {
   # a plain render does (the gate decides on it as it always has). Its store is not kept, so the
   # PULL line's key is empty and every later detector call in this invocation runs fresh.
   sed -n 's/^DETECTOR-REFUSED  \([^ ]*\)\(.*exited \([^ ]*\)\)\{0,1\}.*/REFUSED \1 rc=\3/p' "$RUN/region"
-  sed -n 's/^emit-report: seed: /PULL seed: /p' "$RUN/render.err"
+  sed -n -e 's/^emit-report: seed: reused /PULL seed: reused /p' -e 's/^emit-report: seed: rejected (\(.*\))$/NOTE seed-rejected \1/p' \
+    -e 's/^emit-report: keep-raw: not kept (\(.*\))$/NOTE store-not-kept \1/p' "$RUN/render.err"
   kept="$(grep -c '^emit-report: keep-raw: kept ' "$RUN/render.err")" || kept=0
   REUSED=0; [ "$kept" = 1 ] && REUSED=1
 }
@@ -358,14 +451,14 @@ pl_print_asks() {
   pk_region_asks "$RUN/region" "$ASKS" "$DIST" "$THEIRS" "$CONSUMER" > "$stg" || refuse "ask-families" 2
   while IFS="$TAB" read -r f p d row; do
     [ -n "$d" ] || continue
-    ra_recorded "$hist" "$d" "*" && continue
+    ra_recorded "$hist" "$d" "*" "$f" "$p" && continue
     echo "ASK $f $p $d $(question_of "$f" "$p")"; ASK_N=$((ASK_N + 1))
     pl_short_note "$p" "$d"
   done < "$stg"
   [ -f "$LEDGER" ] || return 0
   while IFS="$TAB" read -r f p d st; do
     [ -n "$d" ] || continue
-    ra_recorded "$hist" "$d" "*" && continue
+    ra_recorded "$hist" "$d" "*" "$f" "$p" && continue
     echo "ASK $f $p $d $(question_of "$f" "$p")"; ASK_N=$((ASK_N + 1))
     pl_short_note "$p" "$d"
   done < "$LEDGER"
@@ -442,7 +535,7 @@ pl_ledger_epoch() { # <theirs>: cut each row an earlier theirs raised and the op
   local f p d s s5
   [ -f "$LEDGER" ] || return 0
   while IFS="$TAB" read -r f p d s s5 || [ -n "$f" ]; do
-    [ "$s5" != "$1" ] && ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" && continue
+    [ "$s5" != "$1" ] && ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" "$f" "$p" && continue
     printf '%s\t%s\t%s\t%s%s\n' "$f" "$p" "$d" "$s" "${s5:+$TAB$s5}" || return 1
   done < "$LEDGER" > "$LEDGER.epoch.$$" && mv -f "$LEDGER.epoch.$$" "$LEDGER"
 }
@@ -1031,13 +1124,18 @@ pl_dry_run() {
   local vrc cc
   pl_stamp_gate dry-run "$@"
   pl_setup "$@"
+  pl_timing_open || :
   pl_render
+  pl_phase verify
   bash "$R/emit-report.sh" --verify --reuse "$RUN/raw" "$CONSUMER/$REPORT_REL" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$RUN/verify.out" 2> "$RUN/verify.err"
   vrc=$?
+  pl_phase_row emit-report.sh
   [ "$vrc" -eq 0 ] || refuse "emit-report-verify" "$vrc"
+  pl_phase classify-check
   awk '/^HARD-/ { r = $0; gsub(/[[:space:]]+/, " ", r); if (!(r in s)) { s[r] = 1; print "HARD " r } }' "$RUN/region"
   AI_DLC_PULL_RUN="$RUN" bash "$R/apply.sh" --classify-check "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$RUN/classify-check.out" 2> "$RUN/classify-check.err"
   cc=$?
+  pl_phase_row apply.sh
   [ "$cc" -eq 0 ] || refuse "classify-check" "$cc"
   awk -F'\t' '$1 == "CLASSIFY-CHECK" && $3 == "FAIL" {print "WORK classify " $2}' "$RUN/classify-check.out"
   awk -F'\t' '$1 == "CLASSIFY-CHECK" && $3 == "PASS" {print "DECIDE setup-site-merge " $2 " script"}' "$RUN/classify-check.out"
@@ -1061,12 +1159,15 @@ pl_apply() {
   pl_dirty_snapshot || refuse "dirty-snapshot" 2
   pl_decisions_epoch || refuse "decisions-epoch" 2
   PL_SEED=""; [ ! -d "$GD/ai-dlc-pull/refused-raw" ] || PL_SEED="$GD/ai-dlc-pull/refused-raw"
+  if pl_timing_open; then echo "TIMING $AI_DLC_PULL_TIMING"; fi
   pl_render
   # The driver's FIRST render of this apply replaces a bare-run or old-format approved-region record
   # (emit-report.sh --pull-record), before the union gate reads it; a record an earlier apply round
   # wrote stays first-wins.
+  pl_phase verify
   bash "$R/emit-report.sh" --pull-record --verify --reuse "$RUN/raw" "$CONSUMER/$REPORT_REL" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$RUN/verify.out" 2> "$RUN/verify.err"
   vrc=$?
+  pl_phase_row emit-report.sh
   [ "$vrc" -eq 0 ] || refuse "emit-report-verify" "$vrc"
   pl_classify_ledger
   pl_print_asks
@@ -1078,7 +1179,7 @@ pl_apply() {
       && while IFS= read -r p; do printf '%s\n' "$p"; map_consumer "core/$p" || :; done < "$RUN/hard-remedies.raw" > "$RUN/hard-remedies.add" \
       && pl_hr_add "$RUN/hard-remedies.add" \
       || echo "pull: the hard-remedies record could not be written; a remedy made before a theirs change may be left out of deliver's commit" >&2
-    pl_refused_persist || :
+    pl_refused_persist || echo "NOTE store-not-saved $PL_WHY"
   fi
   if [ "$ASK_N" -gt 0 ] || [ -n "$hard" ]; then exit 3; fi
   # THE BRANCH (SKILL.md step 6): every write lands on an `ai-dlc-update/*` branch cut off the
@@ -1091,8 +1192,10 @@ pl_apply() {
        git -C "$CONSUMER" checkout -q -b "$br" 2>"$RUN/branch.err" || refuse "branch" "$?" ;;
   esac
   pl_writes_arm apply
+  pl_phase apply.sh
   AI_DLC_PULL_RUN="$RUN" bash "$R/apply.sh" --stamp-at-finish ${flag:+"$flag"} "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$RUN/apply.out" 2> "$RUN/apply.err"
   arc=$?
+  pl_phase_row apply.sh
   if grep -q '^ASK-UNANSWERED' "$RUN/apply.err"; then
     awk -F'\t' '$1 == "ASK-UNANSWERED" {print $2 "\t" $3 "\t" $4}' "$RUN/apply.err" > "$RUN/apply.asks" || refuse "apply-asks" 2
     while IFS="$TAB" read -r f p d; do
@@ -1118,7 +1221,7 @@ pl_apply() {
     d="$( { printf 'delete-consumer-modified\t%s\n' "$p"; pk_ask_ctx "$DIST" "$THEIRS" "$CONSUMER" "$cp"; } | pk_sha256)" || refuse "deletion-digest" 2
     blob="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:$cp" 2>/dev/null)" || blob=MISSING
     grep -q "${TAB}${d}${TAB}" "$LEDGER" 2>/dev/null || printf 'delete-consumer-modified\t%s\t%s\t%s\t%s\n' "$p" "$d" "$blob" "$th" >> "$LEDGER"
-    ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" && continue
+    ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" delete-consumer-modified "$cp" && continue
     echo "ASK delete-consumer-modified $p $d $(question_of delete-consumer-modified "$p")"
     pl_short_note "$p" "$d"
     del_n=$((del_n + 1))
@@ -1126,7 +1229,9 @@ pl_apply() {
   awk -F'\t' '($1 == "WORKLIST" && $2 != "semantic-merge") || ($1 == "DECISION" && $2 != "deletion") {print "DECIDE " $2 " " ($3 == "" ? "-" : $3) " pending"}' "$RUN/apply.out"
   awk -F'\t' '{print "DECIDE " $1 " " $2 " " $5}' "$RUN/decisions.tsv"
   # HOOK pre-gate-repair (H-X1), after apply and before deliver: report-only rows, then the flush.
+  pl_phase pre-gate-repair
   pl_hook_pre_gate_repair
+  pl_phase_row pre-gate-repair
   pl_flush_decisions || refuse "decisions-write" 2
   # apply.sh deferred the stamp (its stderr `STAMP-DEFERRED` line): the finish, with this <base>, writes it.
   if grep -q '^STAMP-DEFERRED' "$RUN/apply.err"; then

@@ -12,8 +12,8 @@ it, or the timed decision `DP-<s>-<n>` they did not veto does, and the lead reco
 operator's authorization or that verified `timed_decision`, and then you execute *that kind* — you do not substitute a repair
 for it because the repair looks tidier.
 
-The gate checks the arithmetic: a record claiming `CUT_SCOPE` over an artifact that GREW
-fails, and so does a `REVERT_REPAIR` landing on a state no pass ever reviewed. Do not put
+The gate checks the bytes: a record claiming `CUT_SCOPE` over an artifact that GREW fails unless its
+`scope_delta` quotes at least 20 bytes of the text you removed, copied verbatim, and this checkout still holds the reviewed bytes (the pass's snapshot, or a commit), and so does a `REVERT_REPAIR` landing on a state no pass ever reviewed. Do not put
 the lead in the position of signing one of those.
 
 If you are dispatched into a stopped cycle with an ordinary repair brief, **escalate

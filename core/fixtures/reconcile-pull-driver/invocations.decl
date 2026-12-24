@@ -3,7 +3,8 @@
 # 942 -> 955 (N5): the 13 added bash starts are N5's own F work (the apply start line plus driver.lock) running inside the existing apply arms, accepted by the lead; the new arms live in reconcile-pull-driver-b. Measured by scripts/seed-verdict-store.sh, the judge's J3 line.
 # COPYSTART: subject path rows set from scripts/seed-verdict-store.sh's J3 lines on the COPYSTART combined tree (the copies now end in the subject's repo path).
 # 1120 -> 1088 (BL-878): the subjects run in process (CONVPULL): 159 program starts of them become 14 cli cells, 13 with an in-process twin; the ss world and the ca world are new. One counted run, scripts/seed-verdict-store.sh, the J3 lines.
-1088 *
+# 1089 -> 1203 (BL-1190): ledger-reverify.sh and predicate-differential.sh are never answered from a store, so each of the 57 passes that reads one starts both. 57 x 2 = 114.
+1203 *
 46 core/skills/ai-dlc-update/reconcile/apply.sh
 101 core/skills/ai-dlc-update/reconcile/emit-report.sh
 2 core/skills/ai-dlc-update/reconcile/pull-key.sh

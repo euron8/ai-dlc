@@ -19,7 +19,8 @@ because it writes the consumer.
 This skill and its reconcile engine MUST be self-contained. They read ONLY:
 - their own files under `.claude/skills/ai-dlc-update/`,
 - `git` (shelled out),
-- the consumer's `.ai-dlc-version` stamp.
+- the consumer's `.ai-dlc-version` stamp,
+- the consumer's `scripts/ai-dlc/timed-decision.sh`, run for a pull question on the timed route.
 
 They MUST NOT read or depend on the consumer's PIPELINE rulebook
 (`.claude/skills/ai-dlc/SKILL.md`, `steps/*.md`, `team-roles/*.md`). This is
@@ -80,10 +81,16 @@ sha. It sets `theirs` and nothing else; `base` still comes from the stamp.
 A bare invocation is the full run; `dry-run` gives the report only.
 
 A `dry-run` invocation is TERMINAL: steps 1-2 run as written, then `reconcile/pull.sh
-dry-run` writes the report and the run ends. It asks nothing and writes nothing else. The full run is
+dry-run` writes the report and the run ends. It asks nothing and writes nothing else. When step 1's
+`pull.sh resolve` prints `EMPTY-RANGE`, no report is written. The full run is
 steps 1-2, the step-6 checks, then ONE `reconcile/pull.sh apply`, the rows it
 hands back, `pull.sh finish` and `pull.sh deliver`. There is no approval stop between the dry run
 and the apply: the operator's merge of the update PR approves everything the pull decided.
+
+**An empty range ends the run at step 1.** When `reconcile/pull.sh resolve` prints
+`EMPTY-RANGE base=<sha> theirs=<sha> …`, the range delivers nothing to this consumer: report that line and
+STOP, for every invocation above. Run no gate, no dry-run, no apply and no finish, and leave the stamp
+as it is; the next pull starts from the same `base`.
 
 **Stopping short of HEAD.** When step 2's gate returns `SELF-UPDATE-DEFER`, the deferred
 machinery slice lands only with the gated apply, after the report was rendered by the engine
@@ -127,7 +134,7 @@ Every consumer block that differs from upstream is one of:
 | **rewording** | same concept, different prose; already-upstream in substance | take theirs (drop the consumer rewording) |
 | **domain-local** | consumer machinery upstream intentionally lacks AND no core text depends on | keep ours with `push_candidate: false`; layer theirs' non-conflicting additions around it. If core text at the hook target DOES depend on it, the bucket is `un-pushed-innovation` instead |
 | **un-pushed-innovation** | generalizable improvement not yet absorbed upstream — including anything core text presupposes | keep ours with `push_candidate: true`; **flag for push** (feeds the absorption arc) |
-| **conflict** | both changed the same core rule incompatibly | operator adjudicates |
+| **conflict** | both changed the same core rule incompatibly | operator adjudicates, by an answer or on the timed route |
 
 **Every ours/theirs claim is DERIVED, never recalled.** A bucket above is a claim about
 which side holds what, and the resolution prose you write is the only place that claim
@@ -159,7 +166,8 @@ invocation), the branch, the clean applies, the decisions record, the push and t
 and work only what it hands back. Its header is the contract; the subcommands are:
 
 - `pull.sh resolve <consumer> [<ref>]` — step 1's clone and ref checks: `RESOLVE dist=<path>
-  base=<sha> theirs=<sha>` (exit 0), `REFUSED resolve <check> rc=2`, or `ASK upstream-url …` (exit 3).
+  base=<sha> theirs=<sha>` (exit 0), `EMPTY-RANGE base=<sha> theirs=<sha> …` (exit 0, and the run ends),
+  `REFUSED resolve <check> rc=2`, or `ASK upstream-url …` (exit 3).
 - `pull.sh gate <dist> <base> <consumer> <theirs>` — step 2's gate: `GATE OK|DEFER|UNDECIDED`, then
   the gate's `SELF-UPDATE-SAFE-STOP`, `SELF-UPDATE-CARRY`, `SELF-UPDATE-UNDECIDED` and `SELF-UPDATE-DEFER` rows verbatim.
 - `pull.sh dry-run <dist> <base> <consumer> <theirs>` — the `dry-run` invocation's report; asks nothing.
@@ -175,7 +183,7 @@ and work only what it hands back. Its header is the contract; the subcommands ar
 - `pull.sh pr-body <consumer>` — the rendered PR body.
 - `pull.sh cut-from <consumer> <branch>` — prints the branch `<branch>` was cut from (step 1's reflog derivation), or nothing.
 
-**Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir> key=<12> renders=<n>`; `PULL seed: reused <n> detector call(s)` (a refused round's store answered the next round); `REFUSED <what> rc=<n>`;
+**Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir> key=<12> renders=<n>`; `PULL seed: reused <n> detector call(s)` (a refused round's store answered the next round); `NOTE store-not-kept <why>`, `NOTE seed-rejected <why>`, `NOTE store-not-saved <why>` and `TIMING <path>` (reports that need no action: detectors run fresh where a store would have answered, and `<path>` gets one row per detector and phase as each ends); `REFUSED <what> rc=<n>`;
 `ASK <kind> <path> <digest> <question>`; `DECIDE <kind> <path> <verdict>`; `WORK classify <path>`;
 `NOTE pull-writes-recorded <n> <theirs>` (`record`, exit 0); `NOTE pull-writes-absorbed <path> recorded <blob|none> now <blob> by <apply|finish|merge>` (that step re-records a file changed since the pull's last driver step as the pull's own; never a refusal, and deliver discloses it); `NOTE pull-writes-rerecorded <path>`, `NOTE deliver-dirty-whole <path>` and `NOTE deliver-ignored-untracked <n> ... <paths>` (deliver's disclosures; the last names untracked paths that were ignored when the pull began, left out of the commit); `HARD <row>`; `NEXT pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>`
 (apply's last line when nothing it ran is outstanding: the next step, not a decision). **Exit** 0
@@ -187,13 +195,14 @@ report's `reconcile-mechanical` region or the files under `<consumer git-dir>/ai
 
 **THE PULL ASKS ONLY ON CONFLICT.** The question families that ask the operator are the rows of
 `reconcile/ask-families.tsv`, and only those; read that file for the list, and the driver prints
-each as an `ASK` row. Answer an `ASK` row with AskUserQuestion, one question per row, whose
+each as an `ASK` row. Put an `ASK` row on the timed route (below), one decision per row; only a row that
+route excludes is answered with AskUserQuestion, one question per row, whose
 question line QUOTES the row's FULL 64-hex digest; a short-digest cite is not an answer, and the
 driver prints `NOTE ask-short-cite` beside the re-issued `ASK` row when the record holds one. The
 answer-capture hook records the answer in
 `_bmad-output/operator-answers-history.md`, and that record is the only proof of an answer. Then
-act on the answer and re-run the subcommand that printed the row. A typed operator message is not
-that answer, and neither is a decisions row.
+act on the answer and re-run the subcommand that printed the row. A typed operator message is
+that answer only as a reply to the row's timed decision, and a decisions row never is.
 
 **Every pull question carries a recommendation and a locator.** Mark exactly one option
 `(Recommended)` at the end of its label, the default the row's question names when it names one,
@@ -202,6 +211,42 @@ row's file, or, for a whole-file row, the row's line in
 `_bmad-output/ai-dlc-update/reconcile-report.md`. The digest is the answer's key, not its locator.
 A re-approval label that `apply.sh` prints is offered with ` (Recommended)` appended
 (`reconcile/detector-rows.md`, `restamp-withheld`).
+
+**A pull question on the timed route.** An `ASK` row nobody has answered is put as a timed decision,
+so the pull goes on without an answer when the operator lets it pass. A timed decision is valid only
+inside an `/ai-dlc-update` run the operator typed. Starting a pull, or the next one, is never a timed
+decision, and a distribution session never files one. The upstream URL and an `ASK base-confirm` row
+are the operator's to supply and never go on this route.
+1. Append the entry to `docs/escalations/pending.md`: `## [<subject> DP-<s>-<n>] [lead] - <now, UTC>`,
+   then the lines `**Status:** DECIDED_AUTONOMOUSLY`, `**Decision/Question:** source: recommendation, `
+   with the row's question and its FULL digest, `**Filed at step:** ai-dlc-update`,
+   `**Veto window:** open — DP-<s>-<n>` and `**Proceeds at:** <UTC time 30 to 60 minutes ahead>`.
+2. End the turn with a message that states the question and its premise, then the heading alone on its
+   line, then one list line per option, nothing after them:
+   `DECISION PENDING — DP-<s>-<n> — proceeding on (Recommended) at <HH:MMZ> unless you answer`.
+   The badged option opens `PULL <verb> <digest>`, `<verb>` being `Keep`, `Delete`, `Theirs`, `Ours`
+   or `Blend`; for the re-approval `apply.sh` prints, it opens `DECLARE <that label> <digest>`. Copy
+   the literal whole into the entry too. Every row put at this point goes in that message, one heading each.
+   Before ending the turn start one background wait, which wakes you for step 3:
+   `AI_DLC_WAIT_BEAT_SECS=<seconds until **Proceeds at:**> scripts/ai-dlc/wait-for-deliverable.sh _bmad-output/.dp/<DP id>.closed`.
+3. After the stated time, and in no tool call before it, quoted or not (`NOMATCH-ACTED-EARLY`), run
+   `bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release PULL <verb> <digest>`
+   (`--release DECLARE <that label> <digest>` for a re-approval). On exit 0 act on
+   the badged option and re-run the subcommand that printed the row: the driver reads the entry, and
+   its decisions row says the timer released it. Exit 4 prints the operator's typed reply: apply it; a
+   reply that opens with one of the verbs is read by the driver as the answer. Any other exit
+   releases nothing. A reply to the decision typed after you proceeded is recorded in the entry:
+   `**Late answer:** <that message's heading>` when it is the badged literal itself, else
+   `**Reversed:** <ts>`, and then undo the change. When a later message answers the decision without
+   naming it, write `**Reversed:** <ts>` too.
+   A decision shown again keeps its `DP-` id and gets a fresh time only while the operator has sent no
+   reply since its first block, other than a bare resume or handoff command or one naming only another
+   decision. After any other reply a new proposal takes a new id.
+4. **A `Delete` that git cannot give back** (the file differs from its committed copy, or `HEAD` does
+   not hold it) carries `**Irreversible act:** git rm -- <path>` and `**Act performer:** lead` in its
+   entry, and its badged line also states that command and `cannot be undone`. It runs as
+   `bash scripts/ai-dlc/timed-decision.sh pre-act DP-<s>-<n> -- 'git rm -- <path>'`, in place of
+   `proceed`. Every delete is a plain `git rm`, never `-f`: when git refuses, keep the file.
 
 **Every other decision is yours or the script's, and it is RECORDED, never asked.** That covers
 override drift with a clean merge, extension additivity, an in-place edit of an engine-owned file,
@@ -249,7 +294,8 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    **Run it through the driver:** `reconcile/pull.sh resolve <consumer> [<ref>]` reads the stamp,
    runs that clone, applies the four `<ref>` checks of *Invocation*, and prints
    `RESOLVE dist=<path> base=<sha> theirs=<sha>`. Those three values are the `<dist>`, `<base>`
-   and `<theirs>` of every later step. `ASK upstream-url` (exit 3) is the no-`upstream:` case
+   and `<theirs>` of every later step. An `EMPTY-RANGE` line in its place ends the run (*Invocation*).
+   `ASK upstream-url` (exit 3) is the no-`upstream:` case
    above; a `REFUSED resolve dist-clone rc=<n>` carries the clone's own STOP line on stderr.
 
    **Git preflight — the consumer branch must be in a reconcilable state.**
@@ -1019,14 +1065,14 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    `<base>`, or run `pull.sh resolve <consumer>`, which derives it.
 
    **On exit 3, nothing was written.** For each `ASK` row, ask its question (*The driver* above)
-   and act on the answer. For each `HARD` row, resolve it as `reconcile/detector-rows.md` gives
+   and act on the answer, or put it on the timed route. For each `HARD` row, resolve it as `reconcile/detector-rows.md` gives
    that code — a `HARD-*` row is a condition the tool cannot DECIDE, so the write waits for its
    resolution, never for a guess — and record your disposition as a decisions row with its
    evidence (a `HARD-LAYER-ADJUDICATION-MISSING` [LC-A1] row's disposition is its register line: append no decisions row for it; every other `HARD` code keeps its row). Then run `pull.sh apply` again with the same four arguments: each resolution round
    is exactly one more render, and a round whose only edits are the register and the decisions
    file re-runs layer-drift and any detector keyed on its rows (hard-blockers, when the round changes layer-drift's rows), and the adjudication rows. A HARD row you resolved by `--stamp readopt` or a register
    record no longer renders, and the driver's union gate accepts that on its own; an `ASK-UNANSWERED`
-   refusal means a conflict reached the tree without an operator answer, so ask it.
+   refusal means a conflict reached the tree without an operator answer or a released timed decision, so ask it.
 
    **Override merges go ONLY through `reconcile/pull.sh merge <dist> <base> <consumer> <theirs>
    <override>` — never call `readopt-override.sh --merge` directly.** A clean merge prints
@@ -1173,7 +1219,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    again, except a `finish-base-unverified` row that says there is nothing left to verify: that
    one is delivered, not re-finished (the stamp-already-written passage below). A `DECIDE <kind> <path> advisory` row (hook registration, transient ignore, agent
    definitions, taught schema) is printed after the stamp and never holds it or the marker: do its
-   work before deliver. When the `restamp-withheld` row says a fresh ordinary run is the remedy instead, run
+   work before deliver. For the agent-definitions row that work is `bash scripts/ai-dlc/render-agent-definitions.sh`,
+   and where the project's `.githooks/pre-push` is enabled a push with the definitions still not
+   current fails on its agent-definitions step. When the `restamp-withheld` row says a fresh ordinary run is the remedy instead, run
    `pull.sh apply` again with the same arguments; `finish` is not the next step there. Every row
    `--finish` can emit is listed in `reconcile/detector-rows.md`.
 
@@ -1192,8 +1240,8 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      Withholding still applies to BOTH pairs or neither. A stale `skill_commit` makes every
      machinery file this apply wrote read as consumer drift on the next pull.
 
-     **`pull.sh finish` stamps whenever its checks pass — INCLUDING an empty reconcile** (zero
-     rulebook blocks applied, e.g. a self-update-only pull): the `apply` run then hands back
+     **`pull.sh finish` stamps whenever its checks pass — INCLUDING an empty reconcile** (an apply that
+     ran and applied zero rulebook blocks, e.g. a self-update-only pull): the `apply` run then hands back
      nothing and prints `NEXT pull.sh finish …`, the finish is a stamp-only bump checked against
      that `<base>`, and the log records "already current, stamp advanced <base> → <theirs>."
 
@@ -1269,7 +1317,8 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
    `unrecorded`: its pre-pull content was not recorded, or it joined the selection after the pull's
    last driver step, the record does not name it, and it changed since the pull began; name it in
    `pull.sh record -- <path>` when the pull's row sent you to it). Staging the file does not lift the refusal.
-   Only the operator decides to commit such a file whole: re-run deliver with `--whole <path>` per
+   Only the operator decides to commit such a file whole, by an answer or by a timed decision whose
+   badged line states `DECLARE whole <path>` (`proceed` it with `--release DECLARE whole <path>`): re-run deliver with `--whole <path>` per
    file, which commits the worktree file, their edit included, and writes `NOTE deliver-dirty-whole
    <path>` into the commit message and the PR body. To keep the edit out, save it aside and take it
    out of the file first, re-run with `--whole <path>`, then restore it. A `DECIDE <status> <block> drain` row
@@ -1437,19 +1486,26 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      PR when `<cut-from>` matches step 1's skill-branch grammar, and report that this branch
      was cut from another skill branch whose work has not reached the working branch. When
      no reflog line matches (the reflog expired or is disabled), the prior behaviour applies:
-     state the base in the PR presentation for the operator to confirm; nothing refuses on
-     that account.
-   - **The merge is never asked.** No AskUserQuestion and no merge question. It proceeds
-     only on an operator-typed message in this session that approves merging this pull's
-     update PR. The message may come before or after the PR opens, but after this invocation
+     state the base in the PR presentation for the operator to confirm, never on the timed
+     route; nothing refuses on that account.
+   - **The merge is never asked with AskUserQuestion.** It proceeds on an operator-typed
+     message in this session that approves merging this pull's update PR, or on a timed
+     decision. For the timed decision, once the PR is green file one as an act that cannot be
+     undone (*A pull question on the timed route* above), its badged line stating
+     `MERGE #<PR> <40-hex head sha>`, the whole merge command and `cannot be undone`, its entry
+     carrying `**Irreversible act:** <the merge command>` and `**Act performer:** lead`. After its
+     time merge with `bash scripts/ai-dlc/timed-decision.sh pre-act DP-<s>-<n> --release MERGE '#<PR>' <40-hex head sha> -- '<the merge command with --match-head-commit <40-hex head sha>>'`,
+     and on any refusal do not merge. A push after the decision was shown needs a new one.
+     When the RETURN PROCEDURE restores `docs/escalations/pending.md`, re-append the entry's
+     `**Act check:**` and `**Act result:**` lines. The typed message may come before or after the PR opens, but after this invocation
      started.
      When a tip is already pushed when the message arrives, it covers that tip only; otherwise it
      covers the tip of the first `pull.sh deliver` that completes after it. A push after that tip needs a new approval typed after it. The approval is
      a message of its own, never an invocation argument such as `/ai-dlc-update merge approved`.
-     With no such message, report the PR URL and end the turn; an operator merge in the UI is
+     With no such message and no released timed decision, report the PR URL and end the turn; an operator merge in the UI is
      then handled by the RETURN PROCEDURE on the next invocation. None of the following
      authorize a merge: zero conflicts, a clean diff, the full-run invocation itself, or
-     inferred intent. Before merging, read `gh pr view <n> --json headRefOid`. STOP unless it
+     inferred intent; silence authorizes only through the released timed decision. Before merging, read `gh pr view <n> --json headRefOid`. STOP unless it
      equals `git rev-parse <reconcile-branch>` and equals the tip the approval covers. The
      merge is not an ASK family: `reconcile/ask-families.tsv` names none, nothing records it,
      and the ASK-answer rule above governs ASK rows only. If you hold the advisor tool, call

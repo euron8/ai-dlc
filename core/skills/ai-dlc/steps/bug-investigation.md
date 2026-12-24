@@ -123,7 +123,7 @@ COMPLETE.
 
 **When the investigation found relief the operator can apply WITHOUT a
 deploy — a config value, a restart, an existing endpoint or admin action, a
-feature flag — put it to the operator with `AskUserQuestion` BEFORE section 3**:
+feature flag — put it to the operator BEFORE section 3**:
 **apply now** / **wait for the fix**, each stating its effect and the value it
 leaves in force. Mark the option the lead recommends `(Recommended)` and put it
 first, **apply now** unless the lead recommends waiting; when the relief sets
@@ -132,9 +132,13 @@ or relaxes a config value or any other operator-owned value in SKILL.md Rule
 the relief rests on by `path:line`.
 State the relief's limit in the question; a stopgap that only buys time is
 still asked. Ask it now: if another question is due in the same turn, send
-both as separate questions in one `AskUserQuestion` call, and never hold this
+both together, and never hold this
 one back for another. Ask once per relief, and set NO pause flag (SKILL.md
 Rule 3(a)).
+
+**The question does not hold the pipeline.** File it as an open `OPERATOR_DECISION` entry, end the
+reply on a final line opening `Operator action:` that names the act, and go on with section 3. The
+operator performs the act, so it never goes on the timed route.
 
 If none exists, record `operator relief: none found` in the analysis and
 continue.

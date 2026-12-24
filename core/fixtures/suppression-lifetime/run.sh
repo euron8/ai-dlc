@@ -912,6 +912,22 @@ cell_ok cli-vlt-fail 1 err 'is past its lifetime'
 cell_ok cli-vlt-refuse 2 err 'FAIL: enforcement-map.yaml not found'
 cell_ok cli-vrd-pass 0 out 'PASS  validate-suppression-lifetime.sh'
 cell_ok cli-vrd-fail 1 out 'FAIL  validate-suppression-lifetime.sh'
+# --- a timed decision in place of the quote: the lifetime starts at that decision's **Proceeds at:** -------------------
+TDS="$WORK/td"; mkdir -p "$TDS"
+tds() { # <the decision entry's date line> -> $TDS/p.md, the --in-force answer in O, E, RC
+  printf '## [S9-T] [lead] - 2026-08-01T00:00:00Z\n**Status:** SUPPRESSED\n**Suppresses:** [core] 32 \342\200\224 x\n**Expires after:** 2 gates\n**Timed decision:** DP-9-1\n\n## [note DP-9-1] [lead] - x\n**Status:** DECIDED_AUTONOMOUSLY\n**Veto window:** open \342\200\224 DP-9-1\n%s\n' "$1" > "$TDS/p.md"
+  printf '{"ts":"2026-08-0%s:00:00Z","check":"32","verdict":"FAIL"}\n' 1T01 2T01 3T01 > "$TDS/gm.jsonl"
+  use_subj vlt; inproc_run "$VALIDATOR" vlt_main --escalations "$TDS/p.md" --gate-metrics "$TDS/gm.jsonl" --enforcement-map "$MAP" --in-force --now 2026-08-04T00:00:00Z > "$TDS/o" 2> "$TDS/e"; RC=$?
+}
+tds '**Proceeds at:** 2026-08-02T12:00Z'
+if [ "$RC" = 0 ] && grep -q "^core${SL_TAB}32${SL_TAB}2${SL_TAB}1${SL_TAB}Timed decision: DP-9-1${SL_TAB}" "$TDS/o"; then ok "td1: in force, 1 gate counted since the decision fell due, the row names the decision"
+else bad "td1: rc=$RC $(cat "$TDS/o" "$TDS/e")"; fi
+tds '**Proceeds at:** 2026-08-01T00:30Z'
+if [ "$RC" = 0 ] && [ ! -s "$TDS/o" ] && grep -q ' in_force=0 ' "$TDS/e"; then ok "td2: the same entry due before all three gates is past its lifetime"
+else bad "td2: rc=$RC $(cat "$TDS/o" "$TDS/e")"; fi
+tds '**Decision/Question:** no time here'
+if [ ! -s "$TDS/o" ] && grep -q 'Timed decision' "$TDS/e"; then ok "td3: a decision with no **Proceeds at:** is malformed and covers nothing"
+else bad "td3: rc=$RC $(cat "$TDS/o" "$TDS/e")"; fi
 echo "DRIVE-COUNT validator runs=$DRIVES"
 
 echo

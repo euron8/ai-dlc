@@ -78,8 +78,8 @@
 #   validate-adversarial-convergence.sh --series <prefix> --kind-check [--transcript-dir <dir>]
 #       READ-ONLY, exit 0 always, decides nothing: one line per resolution kind for a record that would
 #       resolve the LAST pass, `KIND <kind> RUNNABLE` or `KIND <kind> REFUSED <arm>: <reason>`, from the
-#       series state alone. It cannot judge the edit a kind authorizes: whether a proposed cut shrinks the
-#       artifact is known only once the cut is written.
+#       series state alone. It cannot judge the edit a kind authorizes: whether a proposed cut passes, on a
+#       byte fall or on a quoted span of at least 20 bytes removed, is known only once the cut is written.
 #   ... [--transcript <file>]
 #       The session transcript arm D reads when a pass cites operator_authorization.
 #       Without it that citation cannot be checked and the run says so by name. Passed
@@ -216,7 +216,7 @@ ac_resolve_record() {
 #   DIVERGENT  the terminal pass stamps DIVERGENT_HARD_BLOCK, unresolved.
 #   STALLED    arm E fires, unresolved.
 #   CAPPED     arm M fires, in a series the era binds: the terminal pass is p3 or later and does not
-#              stamp EXIT_CONDITION_MET, unresolved; or a pass walked past a capped one with no valid
+#              stamp EXIT_CONDITION_MET and is not PROVISIONAL, unresolved; or a pass walked past a capped one with no valid
 #              record. Ranked after STALLED, before CONVERGED.
 #   REOPENED   arm J fires: a pass ran after EXIT_CONDITION_MET on different artifact bytes.
 #   CEILING    arm I fires: the resolution ceiling is spent on unanchored resolution kinds.
@@ -463,6 +463,28 @@ blocking_major() {
   [ "$r" -gt "$x" ] 2>/dev/null && x="$r"
   [ "$x" -le "$m" ] && BLOCKING_MAJOR=$((m - x))
   return 0
+}
+# THE PROVISIONAL PASS, declared once; merge-adversarial-shards.sh loads both functions as it loads blocking_major.
+# A pass inside MAJOR_EXIT_CEILING only because the repair-introduced count was subtracted does not close the
+# series: its MAJORs are repaired and ONE full-width pass, the confirming pass, decides. The confirming pass is not
+# provisional again: it closes on the same discount, and numbered 3 or more and not met it caps as any pass does.
+#   provisional_counts <ceiling> <critical> <major> <underived> <repair_introduced> -> 0 when the counts are inside
+#     the ceiling only through repair_introduced: major - underived > ceiling >= major - max(underived, repair_introduced)
+#   provisional_pass <ceiling> <merged 0|1> <attestation> <share measure> <verdict> <critical> <major> <underived>
+#     <repair_introduced> -> 0 when the pass is provisional: merged, attested, measured by words, stamped
+#     EXIT_CONDITION_NOT_MET, 0 CRITICAL, and provisional_counts holds. The verdict is part of it: a confirming pass
+#     that closed MET, or a pass a shard stamped DIVERGENT_HARD_BLOCK, can have the same counts and is neither.
+# Anything absent or unreadable is not provisional. A pass merged before the measure was named carries none.
+provisional_counts() {
+  local n
+  for n in "$@"; do case "$n" in ""|*[!0-9]*) return 1 ;; esac; done
+  [ "$2" -eq 0 ] && [ $(($3 - $4)) -gt "$1" ] || return 1
+  blocking_major "$3" "$4" "$5"
+  [ "$BLOCKING_MAJOR" -le "$1" ]
+}
+provisional_pass() {
+  [ "$2" = 1 ] && [ "$3" = attested ] && [ "$4" = words ] && [ "$5" = EXIT_CONDITION_NOT_MET ] || return 1
+  provisional_counts "$1" "$6" "$7" "$8" "$9"
 }
 
 # THE DISPATCH-ID GRAMMAR, declared once; merge-adversarial-shards.sh reads both lines from here as
@@ -750,6 +772,18 @@ k2_sha() {  # $1 file -> sha256 hex on stdout; the merge's own spelling
   if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
   else sha256sum "$1" | cut -d' ' -f1; fi
 }
+k2_resolve_file() {  # $1 pass file, $2 artifact token -> K2_FILE (empty when no FILE resolves)
+  K2_FILE=""
+  kt="$2"
+  [ -n "$kt" ] || return 0
+  case "$kt" in */) return 0 ;; /*) [ -f "$kt" ] && K2_FILE="$kt"; return 0 ;; esac
+  case "$1" in /*/*) kd="${1%/*}" ;; */*) kd="$PWD/${1%/*}" ;; *) kd="$PWD" ;; esac
+  while [ -n "$kd" ]; do
+    if [ -f "$kd/$kt" ]; then K2_FILE="$kd/$kt"; return 0; fi
+    kd="${kd%/*}"
+  done
+  return 0
+}
 # THE RECOVERY OF NOTARIZED BYTES (arm J2's story-id set, and the ATTESTATION's `differs` pass). The notarized
 # sha is a sha256 and the repository may be sha1, so `--find-object` cannot resolve it; every committed version of
 # the path (`git log --all`) is hashed until one matches. ONE history walker serves both readers.
@@ -766,15 +800,18 @@ j2t_recover() {
     if [ "$(k2_sha "$3")" = "$2" ]; then J2T_BEFORE="$3"; return 0; fi
   done
 }
-# $1 pass file -> `<underived> <repair_introduced> <has_ri> <merged>`: the header lines the main loop reads
-# (`-` for an absent count; has_ri 1 only when the line is present; merged 1 only when the block carries
-# `shard_tool_use_ids:`, a line only the merge writes).
+# $1 pass file -> `<underived> <repair_introduced> <has_ri> <merged> <measure> <paired>`: the header lines the main
+# loop reads (`-` for an absent count; has_ri 1 only when the line is present; merged 1 only when the block carries
+# `shard_tool_use_ids:`, a line only the merge writes; measure the first word of `repair_share_measure:`, `-` when
+# absent; paired `findings_critical_paired:`, 0 when absent). Every field is non-empty: two readers split it by position.
 ac_hdr_counts() {
   awk '/SKILL_INVOCATION_PROVENANCE v1/ { inblk = 1; next } /SKILL_INVOCATION_PROVENANCE_END/ { inblk = 0 }
     inblk && !("u" in g) && /^findings_major_underived:/ { g["u"] = 1; v = $0; sub(/^findings_major_underived:/, "", v); gsub(/[^0-9]/, "", v); u = v }
     inblk && !("r" in g) && /^findings_major_repair_introduced:/ { g["r"] = 1; v = $0; sub(/^findings_major_repair_introduced:/, "", v); gsub(/[^0-9]/, "", v); r = v }
     inblk && /^shard_tool_use_ids:/ { s = 1 }
-    END { print (u == "" ? "-" : u), (r == "" ? "-" : r), ("r" in g) ? 1 : 0, s + 0 }' "$1"
+    inblk && !("m" in g) && /^repair_share_measure:/ { g["m"] = 1; sh = $2 }
+    inblk && !("p" in g) && /^findings_critical_paired:/ { g["p"] = 1; v = $0; sub(/^findings_critical_paired:/, "", v); gsub(/[^0-9]/, "", v); pq = v }
+    END { print (u == "" ? "-" : u), (r == "" ? "-" : r), ("r" in g) ? 1 : 0, s + 0, (sh == "" ? "-" : sh), pq + 0 }' "$1"
 }
 
 # A SIBLING ASKED IN PROCESS (BL-1175 item 15). The merge and the seal are sourced in a subshell and their own entry
@@ -833,6 +870,7 @@ ac_batch_get() { # $1 argument number -> B_OUT, B_RC (exit 2 when the merge wrot
 [ -f "$(dirname "${BASH_SOURCE[0]}")/era-token.sh" ] && . "$(dirname "${BASH_SOURCE[0]}")/era-token.sh"
 declare -F ai_dlc_era_open >/dev/null || ai_dlc_era_open() { AI_DLC_ERA_OPEN=""; return 1; }
 P_ATT=()
+P_PROV=(); prov=0; prov_shape=0
 P_BC=()
 P_REC=()
 att_st=""
@@ -916,6 +954,10 @@ for f in "${SORTED[@]}"; do
   underived="${1:--}"; ri="${2:--}"; ri_has="${3:-0}"
   [ "$underived" = "-" ] && underived=0
   [ "${4:-0}" = 1 ] || ri_has=0
+  # findings_critical_paired: how many CRITICALs the merge counted once although a part shard and the cross shard both
+  # filed them. ABSENT MEANS ZERO, and it is read only from a merged pass.
+  merged="${4:-0}"; measure="${5:--}"; paired="${6:-0}"
+  [ "$merged" = 1 ] || paired=0
   P_RI+=("$ri"); P_RI_HAS+=("$ri_has")
   { [ "$ri" = "-" ] || [ "${4:-0}" != 1 ]; } && ri=0
   att="${P_ATT[$att_i]:-none}"; att_pn="${SORTED_KEY[$att_i]:-0}"; att_i=$((att_i + 1))
@@ -932,7 +974,7 @@ for f in "${SORTED[@]}"; do
   if [ "$att" = differs ]; then
     att_rec="${P_REC[$((att_i - 1))]:-}"
     if [ -n "$att_rec" ]; then
-      # `<crit> <major> <underived> <ri> <has_ri> <merged>` of the bytes the merge row records, recovered from git.
+      # `<crit> <major>` then ac_hdr_counts' six fields, of the bytes the merge row records, recovered from git.
       set -- $att_rec
       att_msg="NOTE (ATTESTATION): $f is not attested (its newest program:merge-adversarial-shards row records other bytes); those bytes were recovered from git history and their header counts are read: findings_critical=$1 findings_major=$2 findings_major_underived=${3} findings_major_repair_introduced=${4}."
       if [ "$CYCLE_STATE" -eq 1 ]; then printf '%s\n' "$att_msg" >&2; else printf '%s\n' "$att_msg"; fi
@@ -942,13 +984,17 @@ for f in "${SORTED[@]}"; do
       [ "$underived" != "-" ] || underived=0
       [ "$ri" != "-" ] || ri=0
       [ "${6:-0}" = 1 ] || { underived=0; ri=0; }
+      # The measure and the merged mark come from the recovered bytes too: `-` there is a pass that never had the field.
+      merged="${6:-0}"; measure="${7:--}"; paired="${8:-0}"; [ "$merged" = 1 ] || paired=0
     elif [ "$underived" != 0 ] || [ "$ri" != 0 ]; then
       att_why="its newest program:merge-adversarial-shards row in the write ledger records other bytes"
       att_msg="NOTE (ATTESTATION): $f is not attested ($att_why), so its findings_major_underived=$underived and findings_major_repair_introduced=$ri are not believed and read 0: every MAJOR blocks. Re-merge the pass from its shards (move the file aside first), or restore the bytes the merge wrote."
       if [ "$CYCLE_STATE" -eq 1 ]; then printf '%s\n' "$att_msg" >&2; else printf '%s\n' "$att_msg"; fi
     fi
-    [ -n "$att_rec" ] || { underived=0; ri=0; }
+    [ -n "$att_rec" ] || { underived=0; ri=0; paired=0; }
     att_bcc="${P_BC[$((att_i - 1))]:-}"; att_bcm="${att_bcc#* }"; att_bcc="${att_bcc% *}"
+    # The body heads each paired CRITICAL twice; the pair count is believed only from the recovered bytes.
+    [ -z "$att_bcc" ] || [ "$paired" -gt "$att_bcc" ] || att_bcc=$((att_bcc - paired))
     if [ -n "$att_bcm" ] && { { [ -n "$crit" ] && [ "$att_bcc" -gt "$crit" ]; } || { [ -n "$major" ] && [ "$att_bcm" -gt "$major" ]; }; }; then
       att_msg="NOTE (ATTESTATION): $f is not attested and its body heads $att_bcc CRITICAL / $att_bcm MAJOR findings, more than its header's findings_critical=$crit / findings_major=$major; the larger counts are read."
       if [ "$CYCLE_STATE" -eq 1 ]; then printf '%s\n' "$att_msg" >&2; else printf '%s\n' "$att_msg"; fi
@@ -969,6 +1015,12 @@ for f in "${SORTED[@]}"; do
   P_CRIT+=("$crit")
   P_MAJOR+=("$major")
   P_NUM+=("$(order_key "$f" | sed 's/^0*//')")   # bare pass number for the repair-record glob (arm H)
+  # THE PROVISIONAL PASS (declared beside blocking_major): `prev_prov` is the pass before this one's answer.
+  prev_prov="${prov:-0}"; prev_shape="${prov_shape:-0}"; prov=0; prov_shape=0
+  if provisional_pass "$MAJOR_EXIT_CEILING" "$merged" attested "$measure" "$verdict" "$crit" "$major" "$underived" "$ri"; then
+    prov_shape=1; [ "$att" != attested ] || prov=1
+  fi
+  P_PROV+=("$prov")
 
   if [ "$CYCLE_STATE" -eq 0 ]; then
     printf '  %s\n' "$f"
@@ -1077,10 +1129,25 @@ for f in "${SORTED[@]}"; do
       findings_major_underived and does not block). A CRITICAL, or a blocking MAJOR count above
       the ceiling, is neither. This verdict claims a convergence the residue contradicts."
     fi
+    # THE CONFIRMING PASS. A MET that rests on the repair-introduced discount closes the series only right after a
+    # provisional pass. Off for a pass that names no measure. A predecessor whose header reads provisional and whose
+    # ledger row is gone is PENDING: the merge read that row when it stamped this pass.
+    if [ "$verdict" = "EXIT_CONDITION_MET" ] && [ "$merged" = 1 ] && [ "$measure" = words ] && [ "$prev_prov" -eq 0 ] \
+       && provisional_counts "$MAJOR_EXIT_CEILING" "$crit" "$major" "$underived" "$ri"; then
+      if [ "$prev_shape" -eq 1 ] && [ "${P_ATT[$((att_i - 2))]:-none}" = none ]; then
+        [ "$CYCLE_STATE" -eq 1 ] || echo "PENDING (B -- CONSISTENCY): $f closes on the repair-introduced discount after $PREV_FILE, whose header reads provisional and which has no program:merge-adversarial-shards row in a readable write ledger."
+      else
+        err "B -- CONSISTENCY" "$f stamps EXIT_CONDITION_MET with $major MAJOR less $underived underived, above the
+      ceiling of $MAJOR_EXIT_CEILING; only the $ri its predecessor's repair wrote bring it inside, and the pass before it
+      (${PREV_FILE:-none}) was not provisional. Such a pass is stamped EXIT_CONDITION_NOT_MET: repair its MAJORs, then
+      dispatch ONE full-width pass, which may close on the same discount. Re-merge the pass from its shards."
+      fi
+    fi
     # KEYED ON A FULLY CLEAN RESIDUE, NOT ON THE CEILING -- see the declaration's own note.
     # A pass holding 1-3 blocking MAJOR may legitimately choose another pass; a pass holding
-    # NOTHING has nothing left to find and cannot.
-    if [ "$verdict" = "EXIT_CONDITION_NOT_MET" ] \
+    # NOTHING has nothing left to find and cannot. A provisional pass is not one: its MAJORs are all
+    # repair-introduced, each is still owed its repair, and the confirming pass after it decides.
+    if [ "$verdict" = "EXIT_CONDITION_NOT_MET" ] && [ "$prov" -eq 0 ] \
        && [ "$crit" -le "$CRITICAL_EXIT_CEILING" ] && [ "$blocking" -eq 0 ]; then
       err "B -- CONSISTENCY" "$f reports 0 CRITICAL and 0 blocking MAJOR and still stamps
       EXIT_CONDITION_NOT_MET. Under the severity ladder that residue IS 'only nitpicks remain'
@@ -1194,7 +1261,9 @@ for f in "${SORTED[@]}"; do
     STALL_FROM=""
   fi
 
-  if [ -n "$crit" ]; then PREV_CRIT="$crit"; PREV_FILE="$f"; fi
+  # PREV_CRIT is the count the next pass is compared against, so a pair counted once is added back: that pass may
+  # not see the same two findings as one.
+  if [ -n "$crit" ]; then [ "$paired" -le "$crit" ] || paired=0; PREV_CRIT=$((crit + paired)); PREV_FILE="$f"; fi
   if [ -n "$major" ]; then PREV_MAJOR="$major"; fi
   if [ -n "$invoked_at" ]; then PREV_AT="$invoked_at"; at_key "$invoked_at"; PREV_AT_KEY="$AT_KEY"; fi
   LAST_VERDICT="$verdict"
@@ -1435,6 +1504,78 @@ validate_record() { # $1 record, $2 divergent-pass, $3 index-of-divergent-pass -
   return 1
 }
 
+# THE NAMED REMOVED SPAN (CUT_SCOPE's second proof). $1 record, $2 the resolved pass, $3 1 when artifact_sha_after
+# reads PENDING -> 0 when one quoted or backticked span of scope_delta, at least 20 bytes once every run of
+# whitespace is one space, is in the bytes the resolved pass reviewed and in none of the bytes artifact_sha_after
+# names (cut_bytes finds both); else 1 with CUT_WHY.
+#   scope_delta is read to the next `<key>:` line, so a delta on several lines counts whole.
+#   One after stem whose bytes are nowhere: no span proof, the byte rule decides. The same when no before stem has any.
+#   With the after sha PENDING only the first half is asked: the span is in the reviewed bytes.
+# cut_bytes <resolved pass> <stem|-> <sha256> -> CUT_F, a file holding exactly those bytes, or empty: the snapshot the
+# merge kept (`adversarial-snapshots/<sha>` beside the pass), the file on disk while its sha256 is that one, or the
+# committed version of that file whose sha256 is (j2t_recover); never the file as it reads now under another sha.
+cut_bytes() {
+  local d rel mf
+  d="$(dirname "$1")"; CUT_F="$d/adversarial-snapshots/$3"; [ ! -f "$CUT_F" ] || return 0
+  CUT_F=""; rel="$(block_field "$1" artifact)"; rel="${rel%%[[:space:]]*}"
+  if [ "$2" != - ]; then
+    mf="$d/requirements-subject.md"
+    if [ "${rel##*/}" = requirements-subject.md ]; then rel="$(awk -v s="$2" '$1 == "file:" && $2 == s { print $3; exit }' "$mf" 2>/dev/null)"
+    else rel="${rel%/}/$2.md"; fi
+  fi
+  k2_resolve_file "$1" "$rel"
+  [ -n "$K2_FILE" ] || return 0
+  if [ "$(k2_sha "$K2_FILE")" = "$3" ]; then CUT_F="$K2_FILE"; return 0; fi
+  j2t_recover "$K2_FILE" "$3" "$AC_T/cut.g"; CUT_F="$J2T_BEFORE"
+}
+cut_span_gone() {
+  local rec="$1" pf="$2" pend="$3" st sh
+  CUT_WHY="scope_delta quotes no span of 20 or more bytes"
+  awk '/ADVERSARIAL_RESOLUTION v1/ { i = 1; next } /ADVERSARIAL_RESOLUTION_END/ { i = 0 }
+    i && /^[a-z_]+:/ { on = ($0 ~ /^scope_delta:/); sub(/^[a-z_]+:/, "") } i && on' "$rec" | LC_ALL=C tr -s '[:space:]' ' ' > "$AC_T/cut.d"
+  LC_ALL=C awk '{ s = $0
+    gsub(/\342\200\234/, "\"", s); gsub(/\342\200\235/, "\"", s)
+    while (match(s, /[`"]/)) { q = substr(s, RSTART, 1); s = substr(s, RSTART + 1); p = index(s, q); if (p == 0) continue
+      v = substr(s, 1, p - 1); s = substr(s, p + 1); sub(/^ /, "", v); sub(/ $/, "", v); if (length(v) >= 20) print v } }' "$AC_T/cut.d" > "$AC_T/cut.s"
+  [ -s "$AC_T/cut.s" ] || return 1
+  CUT_WHY="the bytes $(basename "$pf") reviewed are in no snapshot and no commit of this checkout, so no removed span can be shown"
+  : > "$AC_T/cut.b"; : > "$AC_T/cut.a"
+  sh="$(block_field "$pf" artifact_sha)" && cut_pairs "$sh" > "$AC_T/cut.q" \
+    || { CUT_WHY="reading the artifact_sha of $(basename "$pf") did not run, so no removed span can be shown"; return 1; }
+  while IFS="$(printf '\t')" read -r st sh; do
+    [ -n "$sh" ] || continue
+    cut_bytes "$pf" "$st" "$sh"
+    [ -z "$CUT_F" ] || { LC_ALL=C tr -s '[:space:]' ' ' < "$CUT_F"; echo; } >> "$AC_T/cut.b"
+  done < "$AC_T/cut.q"
+  [ -s "$AC_T/cut.b" ] || return 1
+  if [ "$pend" -ne 1 ]; then
+    cut_pairs "$REC_AFTER" > "$AC_T/cut.p" \
+      || { CUT_WHY="reading artifact_sha_after did not run, so no removed span can be shown"; return 1; }
+    CUT_WHY="artifact_sha_after names no sha256"; [ -s "$AC_T/cut.p" ] || return 1
+    while IFS="$(printf '\t')" read -r st sh; do
+      cut_bytes "$pf" "$st" "$sh"
+      CUT_WHY="the bytes artifact_sha_after names ($([ "$st" = - ] || printf '%s ' "$st")$sh) are in no snapshot, are not the file on disk and are in no commit, so no removed span can be shown"
+      [ -n "$CUT_F" ] || return 1
+      { LC_ALL=C tr -s '[:space:]' ' ' < "$CUT_F" && echo; } >> "$AC_T/cut.a" \
+        || { CUT_WHY="reading the bytes artifact_sha_after names did not run, so no removed span can be shown"; return 1; }
+    done < "$AC_T/cut.p"
+  fi
+  CUT_WHY="no quoted span of scope_delta was in the bytes $(basename "$pf") reviewed$([ "$pend" -eq 1 ] || printf ' and gone from the bytes artifact_sha_after names')"
+  LC_ALL=C awk 'FILENAME == ARGV[1] { b[++nb] = $0; next } FILENAME == ARGV[2] { a[++na] = $0; next }
+    { in_b = 0; for (i = 1; i <= nb; i++) if (index(b[i], $0)) in_b = 1
+      if (!in_b) next
+      for (i = 1; i <= na; i++) if (index(a[i], $0)) next
+      ok = 1 }
+    END { exit !ok }' "$AC_T/cut.b" "$AC_T/cut.a" "$AC_T/cut.s"
+}
+# cut_pairs <artifact_sha value> -> `<stem>\t<sha256>` per pair, one bare sha256 as stem `-`. Read from the raw value:
+# sha_key folds the case of a stem, which here is a file name.
+cut_pairs() {
+  printf '%s\n' "$1" | LC_ALL=C tr -s '[:space:]' '\n' | awk -v sep="$PAIR_SEP" '{ st = "-"; h = $0; n = match($0, sep)
+    if (n > 1) { st = substr($0, 1, n - 1); h = substr($0, n + 1) }
+    h = tolower(h); if (length(h) == 64 && h !~ /[^0-9a-f]/) print st "\t" h }'
+}
+
 record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is the caller's
   local rec="$1" div="$2" idx="$3"
   local resolves kind sha_b sha_a b_b b_a delta auth timed arch i
@@ -1512,10 +1653,14 @@ record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is
   # close by ARITHMETIC and cannot be faked by declaring the field:
   case "$kind" in
     CUT_SCOPE)
-      # You said you cut. Bytes must fall. A repair that rewrites prose cannot pass this.
-      if [ -z "$b_b" ] || { [ "$bytes_pend" -eq 0 ] && { [ -z "$b_a" ] || [ "$b_a" -ge "$b_b" ]; }; }; then
+      # You said you cut. Either the bytes fell, or scope_delta quotes text that the resolved pass reviewed and
+      # that is gone (cut_span_gone). A repair that rewrites prose and names nothing it removed passes neither.
+      # While artifact_bytes_after reads PENDING either proof can still land, so neither is asked yet.
+      if { [ -z "$b_b" ] || { [ "$bytes_pend" -eq 0 ] && { [ -z "$b_a" ] || [ "$b_a" -ge "$b_b" ]; }; }; } \
+         && ! cut_span_gone "$rec" "$div" "$sha_pend"; then
         F_WHY="$rec declares CUT_SCOPE but the artifact did not shrink
-      (before=${b_b:-<none>} bytes, after=${b_a:-<none>}). A cut removes scope. If you rewrote
+      (before=${b_b:-<none>} bytes, after=${b_a:-<none>}), and $CUT_WHY. A cut removes scope: the
+      bytes fall, or scope_delta quotes at least 20 bytes of the text that was removed. If you rewrote
       the artifact to close the findings, that is a REPAIR, and a repair is what diverged."
         return 1
       fi
@@ -2159,8 +2304,9 @@ fi
 # This arm is its per-series half; the cross-sprint count it actually describes is a
 # different mechanism and is NOT claimed here.
 #
-#   ANCHORED   CUT_SCOPE     -- bytes must FALL (F5). REVERT_REPAIR -- artifact_sha_after
-#              must match a sha an EARLIER PASS NOTARIZED (F5). Neither can be obtained
+#   ANCHORED   CUT_SCOPE     -- bytes FALL, or scope_delta names a removed span (F5).
+#              REVERT_REPAIR -- artifact_sha_after must match a sha an EARLIER PASS
+#              NOTARIZED (F5). Neither can be obtained
 #              by relabelling a field, which is what makes them a release rather than a
 #              second escape hatch.
 #   UNANCHORED CHANGE_APPROACH, RESTART_CYCLE -- "no byte-level predicate exists", as
@@ -2233,7 +2379,8 @@ if [ "$CEILING_COUNT" -gt "$RESOLUTION_CEILING" ] && [ "$LAST_VERDICT" != "EXIT_
       is the shape that does not terminate.
       ANOTHER UNANCHORED RESOLUTION IS NOT THE REMEDY. Re-adjudicate to a kind that closes
       by arithmetic, and the block lifts on the same pass:
-        CUT_SCOPE      -- the artifact must SHRINK, with 'scope_delta:' naming what went.
+        CUT_SCOPE      -- the artifact SHRINKS, or 'scope_delta:' quotes 20 or more bytes
+                          that were removed; 'scope_delta:' names what went either way.
                           This is the one the measured instance reached on its own, one
                           pass later than here.
         REVERT_REPAIR  -- 'artifact_sha_after:' must match bytes an EARLIER PASS in this
@@ -2348,7 +2495,9 @@ done
 # M. CAP -- the series is bounded at p3 (BL-911).
 # =============================================================================
 # A pass numbered 3 or more that does not stamp EXIT_CONDITION_MET (cap_capped) STOPS the series as a
-# stall does. Runs in --cycle-state and at the gate, for a BOUND series only (era_resolve, above).
+# stall does. Runs in --cycle-state and at the gate, for a BOUND series only (era_resolve, above). A PROVISIONAL
+# pass (P_PROV) is exempt at each of the three reads below: --cycle-state answers CONTINUE and the confirming pass
+# runs. The confirming pass is not exempt: numbered 3 or more and not met, it caps.
 #   terminal   a capped terminal pass is CAP_LIVE: --cycle-state answers CAPPED (rc 3) until a resolution
 #              record validate_record accepts against it exists (terminal_record_resolves, the
 #              RESOLVED_TERMINAL site below), then RESOLVED (rc 0) and the verification pass may run.
@@ -2357,18 +2506,19 @@ done
 #              and CAP_UNRESOLVED, which --cycle-state reads as CAPPED. A capped pass that is
 #              DIVERGENT_HARD_BLOCK, or diverged by arm C's residue, is arm F's and the arm-C block's.
 #   The record kinds are VALID_RESOLUTIONS, unchanged: "repair it once more" is CHANGE_APPROACH, which
-#   arm I's RESOLUTION_CEILING counts; CUT_SCOPE and REVERT_REPAIR are byte-anchored.
+#   arm I's RESOLUTION_CEILING counts; CUT_SCOPE is anchored on a byte fall or a named removed span, and
+#   REVERT_REPAIR on a notarized sha.
 #   LEGACY     a series the era leaves unbound: nothing binds; the gate prints one PENDING line.
 # Fork-free unless a capped pass exists.
 CAP_LIVE=0
 CAP_UNRESOLVED=0
 cap_any=0
-for ((i = 0; i < N; i++)); do cap_capped "${P_NUM[$i]}" "${P_VERDICT[$i]}" && { cap_any=1; break; }; done
+for ((i = 0; i < N; i++)); do cap_capped "${P_NUM[$i]}" "${P_VERDICT[$i]}" && [ "${P_PROV[$i]}" != 1 ] && { cap_any=1; break; }; done
 if [ "$cap_any" -eq 1 ]; then
   era_resolve "${P_FILE[0]}" "${P_AT[0]:-}"
   if [ "$ERA_STATE" = bound ]; then
     for ((i = 0; i + 1 < N; i++)); do
-      cap_capped "${P_NUM[$i]}" "${P_VERDICT[$i]}" || continue
+      cap_capped "${P_NUM[$i]}" "${P_VERDICT[$i]}" && [ "${P_PROV[$i]}" != 1 ] || continue
       [ "${P_VERDICT[$i]}" = "DIVERGENT_HARD_BLOCK" ] && continue
       [ "${P_CDIV[$i]}" = "1" ] && continue
       cap_ver="${P_FILE[$((i + 1))]}"
@@ -2392,7 +2542,7 @@ if [ "$cap_any" -eq 1 ]; then
         CAP_UNRESOLVED=1
       fi
     done
-    if cap_capped "${P_NUM[$((N - 1))]}" "$LAST_VERDICT" && [ "$LAST_VERDICT" != "DIVERGENT_HARD_BLOCK" ]; then
+    if cap_capped "${P_NUM[$((N - 1))]}" "$LAST_VERDICT" && [ "${P_PROV[$((N - 1))]}" != 1 ] && [ "$LAST_VERDICT" != "DIVERGENT_HARD_BLOCK" ]; then
       CAP_LIVE=1
       [ "$RESOLVED_TERMINAL" -eq 1 ] || { terminal_record_resolves "$((N - 1))" && RESOLVED_TERMINAL=1; }
     fi
@@ -2831,19 +2981,6 @@ stamp_log() {  # $1 root
     TZ=UTC0 git -C "$1" log --no-color --no-ext-diff -p \
       --date=format-local:%Y-%m-%dT%H:%M:%SZ --format='C %cd' \
       -- .claude/.ai-dlc-version 2>/dev/null ) > "$STAMP_LOG"
-  return 0
-}
-
-k2_resolve_file() {  # $1 pass file, $2 artifact token -> K2_FILE (empty when no FILE resolves)
-  K2_FILE=""
-  kt="$2"
-  [ -n "$kt" ] || return 0
-  case "$kt" in */) return 0 ;; /*) [ -f "$kt" ] && K2_FILE="$kt"; return 0 ;; esac
-  case "$1" in /*/*) kd="${1%/*}" ;; */*) kd="$PWD/${1%/*}" ;; *) kd="$PWD" ;; esac
-  while [ -n "$kd" ]; do
-    if [ -f "$kd/$kt" ]; then K2_FILE="$kd/$kt"; return 0; fi
-    kd="${kd%/*}"
-  done
   return 0
 }
 
@@ -3373,8 +3510,9 @@ fi
 #              predecessor and the parts the predecessor's CRITICAL and MAJOR findings cite. An input it
 #              cannot read widens the owed set to the full map, never narrows it. A document or subject
 #              pass is narrowed by part CONTENT (its own and its predecessor's `part_sha:`), and owes
-#              the full map, with a `full width:` reason, where either list is absent or unjoinable or
-#              the series is not bound under NARROW_ERA_TOKEN.
+#              the full map, with a `full width:` reason, where either list is absent or unjoinable, the
+#              predecessor's header reads provisional (the confirming pass), or the series is not bound under
+#              NARROW_ERA_TOKEN.
 #   FAIL      (a) no `shard_set_derived_from:`; (b) it names another file than the series predecessor
 #              (the previous pass IN SERIES ORDER, never literal M-1); (c) the dispatched ordinal set is
 #              not EQUAL to the owed set -- a superset re-reviews what nothing changed, a subset (the
@@ -3454,7 +3592,8 @@ fi
 #   FAIL       both snapshots readable (the derivation answers, exit 0) and its count, or its key list (J3
 #              trusts `repair_introduced_keys:`), differs from the header.
 #   PENDING    printed, never counted: a snapshot absent or unreadable, or the derivation refused.
-# CALIBRATION of the merge's 25% changed-byte ceiling, measured by `--repair-introduced` itself (its `H` rows)
+# The join runs under the measure the pass's own header names (`repair_share_measure:`; none: lines at 25%).
+# CALIBRATION of the merge's 25% changed-byte ceiling for the LINE measure, measured by `--repair-introduced` itself (its `H` rows)
 # over graph blobs, read-only, each snapshot hashing to the pass's notarized artifact_sha:
 #   s321 architecture p3->p4        18.2%   (50870 of 278143 bytes)
 #   s321 test-strategy p4->p5       10.6%   (9509 of 89571)

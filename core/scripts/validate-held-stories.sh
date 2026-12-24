@@ -511,7 +511,23 @@ hs_content() {
 # gate_population -> HELD / HELD-UNRULED / MALFORMED-HOLD lines and the RESULT line; reads $TSV, $SNAP, $PEND, $PARC.
 # awk exit 0 evaluated, 3 no Open Items, 4 an unclosed fence.
 gate_population() {
-  awk -F '\t' '
+  local out rc key dp ok="" asks arc=0
+  out="$(HS_TIMED="" gate_population_awk)"; rc=$?
+  case "$out" in "TIMED-ASK "*|*"
+TIMED-ASK "*) ;; *) [ -z "$out" ] || printf '%s\n' "$out"; return "$rc" ;; esac
+  # An unruled hold whose entry names a timed decision: each is put to timed-decision.sh once, bound to the story.
+  asks="$(grep '^TIMED-ASK ' <<<"$out")" || arc=$?
+  [ "$arc" -le 1 ] || { echo "timed decisions: the holds could not be listed (grep exit $arc), so none was asked" >&2; asks=""; }
+  while IFS=$'\t' read -r _ key dp; do
+    [ -n "$dp" ] || continue
+    if out="$(AI_DLC_PROJECT_ROOT="$ROOT" bash "$AI_DLC_SELF_DIR/timed-decision.sh" verify "$dp" --release HOLD "$key" 2>&1)"; then ok="$ok|$key $dp|"
+    else echo "timed decision $dp does not release HOLD $key: ${out%%$'\n'*}" >&2; fi
+  done <<<"$asks"
+  HS_TIMED="$ok" gate_population_awk | grep -v '^TIMED-ASK '
+  return "${PIPESTATUS[0]}"
+}
+gate_population_awk() {
+  HS_TIMED="${HS_TIMED:-}" awk -F '\t' '
     # deploy-validate-run.sh wholetok, also refusing a dotted neighbour: 1.3 never matches 1.30 or 2.1.3
     function wholetok(s, t,   p, rest, off, b, a) {
       if (t == "") return 0
@@ -546,7 +562,8 @@ gate_population() {
     # Each entry keeps its heading: only an entry whose heading names the story sprint rules it.
     FILENAME != ARGV[2] {
       if (FNR == 1) ent = 0
-      if ($0 ~ /^#+ /) { lv = index($0, " ") - 1; if (lv <= 3) { ent = (lv >= 2); if (ent) { ne++; eh[ne] = $0; ea[ne] = "" } }; next }
+      if ($0 ~ /^#+ /) { lv = index($0, " ") - 1; if (lv <= 3) { ent = (lv >= 2); if (ent) { ne++; eh[ne] = $0; ea[ne] = ""; et[ne] = "" } }; next }
+      if (ent && $0 ~ /^\*\*Timed decision:\*\*/ && match($0, /DP-[0-9]+-[0-9]+/)) et[ne] = substr($0, RSTART, RLENGTH)
       if (ent && $0 ~ /^[ \t]*([->][ \t]*)?(\*\*)?Operator authorization:/) ea[ne] = ea[ne] "\n" $0
       next
     }
@@ -572,6 +589,12 @@ gate_population() {
           if (sn[k] != "") for (e = 1; e <= ne && !r; e++) {
             if (ea[e] == "" || eh[e] !~ ("[Ss]" sn[k] "([^0-9]|$)")) continue
             r = wholetok(ea[e], id) || wholetok(ea[e], key[k]) || wholetok(ea[e], ei[k]) || wholetok(ea[e], stem[k])
+          }
+          # an entry with no quote may name a timed decision; the caller asks whether it released this story
+          if (sn[k] != "") for (e = 1; e <= ne && !r; e++) {
+            if (ea[e] != "" || et[e] == "" || eh[e] !~ ("[Ss]" sn[k] "([^0-9]|$)")) continue
+            if (index(ENVIRON["HS_TIMED"], "|" key[k] " " et[e] "|")) r = 1
+            else print "TIMED-ASK \t" key[k] "\t" et[e]
           }
         }
         if (r) { print "HELD " lab; nh1++ } else { print "HELD-UNRULED " lab; nu++ }

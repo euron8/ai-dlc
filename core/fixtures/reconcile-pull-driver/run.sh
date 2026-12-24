@@ -8,11 +8,12 @@
 # Exit:  0 every assertion holds (or SKIP on a consumer whose engine predates the driver); 1 a regression;
 #        2 fixture broken.
 #
-# THE ARMS. Each drives a WORLD COPY of reconcile/ in which the seven detectors are stub-wrapped
+# THE ARMS. Each drives a WORLD COPY of reconcile/ in which the eight detectors are stub-wrapped
 # (seed.sh prd_instrument): every detector START appends one row to a world-local log, marked `pre` while the
 # consumer's session-driver file still reads `# driver v1` (the pull rewrites it to theirs) and `post` after.
 #   a    pull.sh apply: one render (emit-report.sh is wrapped too: a start without --verify), every detector
-#        starts pre-write, and no (detector, argv) starts twice pre-write.
+#        starts pre-write, and no (detector, argv) starts twice pre-write, except ledger-reverify.sh and
+#        predicate-differential.sh, which the --verify pass starts again.
 #   d    one model resolution round (a's classify row resolved, apply re-run): exactly one more render.
 #   b    theirs advanced after a dry run: F differs, apply.sh with that run's store runs the detectors fresh,
 #        and ends UPSTREAM-MOVED, exit 1, nothing written.
@@ -78,7 +79,8 @@
 #   F2      (world c3 copy) a written file reverted before finish: DECIDE finish-unapplied withheld, never
 #           finish-base-unverified, the stamp kept.
 #   adv     (world c3) the F1-cms finish with an agent-definition check that fires: DECIDE agent-definitions advisory,
-#           exit 0, the stamp written and the marker removed.
+#           exit 0, the stamp written and the marker removed.   adv-text  that row's wording in the run's finish.out.
+#           adv-quiet  (F2's world) a current tree's check runs with --check and prints no row.
 #   pw-retry  (world k, after an ABANDON to the original branch) a pull-written file edited, the same theirs retried:
 #           REFUSED apply-pull-writes-moved, nothing written; twin (no edit): the retry proceeds.
 #   rws-retry  (world orw) a HARD round, `pull.sh merge` then `readopt-override.sh --stamp readopt` on one override: the
@@ -378,10 +380,12 @@ a_miss=""
 for _d in $PRD_DETECTORS; do [ "$(pre_rows "$WORK/log-a" "$_d")" -ge 1 ] || a_miss="$a_miss $_d"; done
 a_dup="$(awk -F'\t' '$2 == "pre" {print $1 "\t" $3}' "$WORK/log-a" | sort | uniq -d | cut -f1 | tr '\n' ' ')"
 a_post="$(awk -F'\t' '$2 == "post"' "$WORK/log-a" | wc -l | tr -d ' ')"
-if [ -z "$a_miss" ] && [ -z "$a_dup" ] && [ "$a_post" -ge 1 ]; then
-  ok "a: each of the 7 detectors started pre-write, no (detector, argv) started twice pre-write ($(pre_rows "$WORK/log-a" "") pre rows, $a_post post-write rows)"
+# ledger-reverify.sh and predicate-differential.sh are never answered from the store (emit-report.sh, er_fresh), so each
+# --verify pass starts them again.
+if [ -z "$a_miss" ] && [ "$a_dup" = "ledger-reverify.sh predicate-differential.sh " ] && [ "$a_post" -ge 1 ]; then
+  ok "a: each of the 8 detectors started pre-write, no (detector, argv) but ledger-reverify's and predicate-differential's started more than once pre-write ($(pre_rows "$WORK/log-a" "") pre rows, $a_post post-write rows)"
 else
-  bad "a: detectors never started pre-write:[$a_miss] started twice pre-write:[$a_dup] post-write rows:$a_post"
+  bad "a: detectors never started pre-write:[$a_miss] started more than once pre-write:[$a_dup] post-write rows:$a_post"
 fi
 AREP="$A/c/_bmad-output/ai-dlc-update/reconcile-report.md"
 rr_note="NOTE report-restarted ${AB:0:12}..${AT0:0:12} -> ${AB:0:12}..${AT:0:12}: the report's prose described another pull; it was set aside at $A_RUN/report.previous.md"
@@ -1528,7 +1532,7 @@ ip_pull dry-run "$Bw/dist" "$BB" "$Bw/c" "$BT" > "$WORK/b-dry.out" 2> "$WORK/b-d
 B_RUN="$(run_dir "$WORK/b-dry.out")"
 # c4, on this dry run's store, before theirs moves. F does not name the consumer's PATH, so a byte-identical copy
 # of the consumer at another path has the same F and different detector argv: the same --verify --reuse answers
-# from the store at the store's own path and runs the detectors at the copy's.
+# from the store at the store's own path, all but the two detectors never answered from one, and runs every detector at the copy's.
 REP_REL=_bmad-output/ai-dlc-update/reconcile-report.md
 cp -R "$Bw/c" "$WORK/b-twin" || { echo "FIXTURE BROKEN: cannot copy the b consumer" >&2; exit 2; }
 c4_f="$(ip_pk "$Bw/dist" "$BB" "$WORK/b-twin" "$BT" 2>/dev/null)"
@@ -1540,8 +1544,8 @@ IP_LOG="$WORK/log-c4-twin" tw_arm 1 "emit-report.sh --verify of a region rendere
 count_off
 c4_same="$(awk -F"\t" '$1 != "emit-report.sh"' "$WORK/log-c4-same" | wc -l | tr -d " ")"
 if [ -n "$B_RUN" ] && [ "${c4_f#pull-key 1 }" != "$c4_f" ] && [ "$c4_f" = "$(cat "$B_RUN/raw/F" 2>/dev/null)" ] \
-   && [ "$c4_same" = 0 ] && [ "$(pre_rows "$WORK/log-c4-twin" preclassify.sh)" -ge 1 ]; then
-  ok "c4: under one F, --verify --reuse answers the exact argv from the store (0 detector starts) and runs the detectors for a different argv ($(pre_rows "$WORK/log-c4-twin" "") starts)"
+   && [ "$c4_same" = 2 ] && [ "$(pre_rows "$WORK/log-c4-same" ledger-reverify.sh)" = 1 ] && [ "$(pre_rows "$WORK/log-c4-same" predicate-differential.sh)" = 1 ] && [ "$(pre_rows "$WORK/log-c4-twin" preclassify.sh)" -ge 1 ]; then
+  ok "c4: under one F, --verify --reuse answers the exact argv from the store (only ledger-reverify and predicate-differential start) and runs the detectors for a different argv ($(pre_rows "$WORK/log-c4-twin" "") starts)"
 else
   bad "c4: F twin=$c4_f stored=$(cat "$B_RUN/raw/F" 2>/dev/null); starts at the store's argv: $c4_same; at the twin's: $(cut -f1 "$WORK/log-c4-twin" | tr '\n' ' ')"
 fi
@@ -1830,6 +1834,8 @@ fi
 copy_world s3 s3f2
 printf '#!/usr/bin/env bash\n# driver v1\n' > "$WORK/s3f2/c/$SENT_REL"
 s3f2_st0="$(git hash-object "$WORK/s3f2/c/.claude/.ai-dlc-version")"
+# adv-quiet: this world's agent-definition check answers current (exit 0) and records its arguments.
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexit 0\n' "$WORK/s3f2.adcheck" > "$WORK/s3f2/c/scripts/ai-dlc/render-agent-definitions.sh"
 # adv: the F1-cms consumer's agent-definition check reports drift (a renderer whose --check exits 1), so the finish
 # prints WORKLIST agent-definitions; it runs after the stamp and is reported advisory, never withheld.
 printf '#!/usr/bin/env bash\necho "role dev: .claude/agents/dev.md is stale"\nexit 1\n' > "$S3/c/scripts/ai-dlc/render-agent-definitions.sh"
@@ -1847,12 +1853,33 @@ if [ "$s3f_rc" = 0 ] && grep -qx 'DECIDE agent-definitions .claude/agents/ advis
 else
   bad "adv: finish rc=$s3f_rc stamp commit '$(s3_stamp commit)' marker=$([ -e "$S3/c/.claude/.ai-dlc-applying" ] && echo kept || echo gone) out: $(tr '\n' '|' < "$WORK/s3f.out" | cut -c1-300)"
 fi
+# adv-text: the row itself, read from the run directory's finish.out (an unmatched glob fails the cat). One line, all of it.
+if cat "$S3/c/.git/ai-dlc-pull"/run-*/finish.out > "$WORK/s3f.fin" 2>/dev/null \
+   && awk -F'\t' 'BEGIN { e = "Detail: role dev: .claude/agents/dev.md is stale" }
+        $1 == "WORKLIST" && $2 == "agent-definitions" { n++
+          if (index($0, "a role file that changed under the copy a definition embeds") && index($0, ".githooks/pre-push") \
+              && index($0, "pull.sh record") && !index($0, "hand-written definition alone") \
+              && substr($0, length($0) - length(e) + 1) == e) good++ }
+        END { exit !(n == 1 && good == 1) }' "$WORK/s3f.fin"; then
+  ok "adv-text: the agent-definitions row names the role-file cause, the pre-push step and pull.sh record, carries the check's Detail, and does not say hand-written definitions are left alone"
+else
+  bad "adv-text: row: $(awk -F'\t' '$1 == "WORKLIST" && $2 == "agent-definitions"' "$WORK/s3f.fin" 2>/dev/null | cut -c1-400)"
+fi
 ip_pull finish "$WORK/s3f2/dist" "$SB" "$WORK/s3f2/c" "$ST" > "$WORK/s3f2.out" 2> "$WORK/s3f2.err" < /dev/null; s3f2_rc=$?
 if [ "$s3f2_rc" = 3 ] && grep -q "^DECIDE finish-unapplied $SENT_REL withheld\$" "$WORK/s3f2.out" && ! grep -q 'finish-base-unverified' "$WORK/s3f2.out" \
    && [ "$(git hash-object "$WORK/s3f2/c/.claude/.ai-dlc-version")" = "$s3f2_st0" ] && [ -e "$WORK/s3f2/c/.claude/.ai-dlc-applying" ]; then
   ok "F2: a pull-written file reverted before finish: DECIDE finish-unapplied withheld (never finish-base-unverified), exit 3, the stamp and marker kept"
 else
   bad "F2: finish rc=$s3f2_rc out: $(tr '\n' '|' < "$WORK/s3f2.out" | cut -c1-400) err: $(head -c 300 "$WORK/s3f2.err")"
+fi
+# adv-quiet: the check ran (its marker holds --check) and a current answer prints no row and no DECIDE line.
+if grep -q -- '--check' "$WORK/s3f2.adcheck" 2>/dev/null \
+   && cat "$WORK/s3f2/c/.git/ai-dlc-pull"/run-*/finish.out > "$WORK/s3f2.fin" 2>/dev/null && [ -s "$WORK/s3f2.fin" ] \
+   && awk -F'\t' '$1 == "WORKLIST" && $2 == "agent-definitions" { f = 1 } END { exit f }' "$WORK/s3f2.fin" \
+   && ! grep -q '^DECIDE agent-definitions' "$WORK/s3f2.out"; then
+  ok "adv-quiet: a finish whose agent-definition check answers current ran it with --check and prints no agent-definitions row"
+else
+  bad "adv-quiet: check args '$(head -c 200 "$WORK/s3f2.adcheck" 2>/dev/null)' row: $(awk -F'\t' '$2 == "agent-definitions"' "$WORK/s3f2.fin" 2>/dev/null | cut -c1-400) out: $(tr '\n' '|' < "$WORK/s3f2.out" | cut -c1-300)"
 fi
 
 # ================================ h, i: pull.sh merge on the override world ================================
@@ -2536,4 +2563,4 @@ else
 fi
 
 hook_twins
-report_end reconcile-pull-driver "$((161 + rw_n + oov_n + lg_n))"
+report_end reconcile-pull-driver "$((163 + rw_n + oov_n + lg_n))"

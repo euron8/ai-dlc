@@ -1336,7 +1336,7 @@ d_prun() {
 #   (d_nera), either pass lacking `part_sha:` or `part_run:`, or either list malformed or not joinable to
 #   its map.
 derive_set() {
-  local mode="$1" sd="$2" art="$3" m="$4" cmap="$5" csrc="$6" lb="${7:-the current partition}" pv pc pm nx c sv_c sv_o
+  local mode="$1" sd="$2" art="$3" m="$4" cmap="$5" csrc="$6" lb="${7:-the current partition}" pv pc pm pq nx c sv_c sv_o
   D_FULL=""
   : > "$T/d.out" || return 1
   d_pred "$sd" "$art" "$m"
@@ -1349,6 +1349,10 @@ derive_set() {
       notoken) D_FULL="the installed rulebook carries no '$NARROW_ERA_TOKEN' sentence, so $mode mode is not narrowed"; return 0 ;;
       *) D_FULL="validate-adversarial-convergence.sh declares no single NARROW_ERA_TOKEN, so $mode mode is not narrowed"; return 0 ;;
     esac
+    ri_formula_load
+    if ri_pred_prov "$D_PRED"; then
+      D_FULL="$(basename "$D_PRED") is inside the exit ceiling only through repair-introduced MAJORs, so the pass after it is the confirming pass and reviews the full map"; return 0
+    fi
   fi
   d_map "$D_PRED" > "$T/d.pmap" || return 1
   sv_c="${CITE:-}"; sv_o="${OTHER:-}"
@@ -1359,7 +1363,9 @@ derive_set() {
   [ -s "$T/d.pmap" ] || { D_FULL="$(basename "$D_PRED") carries no shard ordinal map"; return 0; }
   pc="$(digits "$(field "$T/d.px" findings_critical)")"; pm="$(digits "$(field "$T/d.px" findings_major)")"
   nx="$(awk '$1 == "X" && ($3 == "CRITICAL" || $3 == "MAJOR")' "$T/d.px" | grep -c .)" || nx=0
-  if [ -z "$pc" ] || [ -z "$pm" ] || [ "$nx" -ne $((pc + pm)) ]; then
+  # A CRITICAL a part shard and the cross shard both filed is counted once and headed twice (THE PAIRED CRITICAL).
+  pq="$(digits "$(field "$T/d.px" findings_critical_paired)")"; pq="${pq:-0}"
+  if [ -z "$pc" ] || [ -z "$pm" ] || [ "$nx" -ne $((pc + pm + pq)) ]; then
     D_FULL="$(basename "$D_PRED") declares ${pc:-?} CRITICAL / ${pm:-?} MAJOR but heads $nx such findings, so its open findings cannot be read"
     return 0
   fi
@@ -1535,9 +1541,15 @@ derived_set_main() {
 #   ABSENT     no predecessor (the first pass): r=0, nothing to join. A predecessor whose artifact_sha
 #              names no sha, or ANY snapshot of pass M or of the predecessor absent or unreadable: EVERY
 #              MAJOR is UNJOINABLE and the share below is not computed (never an absent file read as empty).
-#   CEILING    per stem, the changed-byte share = bytes of M lines not in the predecessor (line multiset,
-#              each line counted with its newline) / bytes of M. Any stem above 25%: EVERY MAJOR of pass M
-#              counts unjoined, and the merge says why. A stem absent from the predecessor (a story added
+#   CEILING    per stem, the changed share = bytes of M words not in the predecessor (word multiset, a word a
+#              run of non-blanks) / word bytes of M. Any stem above 15%: EVERY MAJOR of pass M counts
+#              unjoined, and the merge says why. LIMIT: a multiset does not see order, so a repair that only
+#              reorders words reads as 0 changed; the QUOTE test above still requires every span to be new.
+#   MEASURE    the pass header names the measure its counts were taken under, `repair_share_measure: words`,
+#              chosen BEFORE the join: a new pass takes words; a pass file already on disk keeps its own, and
+#              one with no such line was measured by LINES (line multiset, each line with its newline) at 25%
+#              and re-derives that way, with no line printed. The predecessor's measure is never read here.
+#              A stem absent from the predecessor (a story added
 #              between the passes) rewrote nothing: its H row reads 100% and it is never held to the ceiling;
 #              a quote in such a stem is NEW only when it occurs 0 times in EVERY predecessor stem, so text a
 #              rename or a move carried over reads OLD.
@@ -1550,13 +1562,17 @@ derived_set_main() {
 #   --repair-introduced <pass file> re-derives the three from pass M's own bytes and the snapshots on disk
 #              and writes nothing: `REPAIR-INTRODUCED\t<r>\t<u>\t<keys>` exit 0; `PENDING\t<why>` exit 3
 #              when a snapshot is absent; exit 2 refused. Then the per-finding and per-stem rows.
-#   Calibration of the 25% ceiling, measured with ri_derive's own share loop on graph blobs (read-only):
+#   Calibration of the 25% LINE ceiling, measured with ri_derive's own share loop on graph blobs (read-only):
 #   the arm R header in validate-adversarial-convergence.sh.
+#   CONFIRMING PASS   a pass inside the MAJOR ceiling only through the repair-introduced discount closes the
+#              series only when its predecessor was PROVISIONAL (provisional_counts and provisional_pass,
+#              declared beside blocking_major and loaded with it). Otherwise it is itself provisional: stamped
+#              EXIT_CONDITION_NOT_MET, and the pass after it owes the full map (derive_set).
 # THE SNAPSHOT LOCATION, declared once: `<sprint dir>/<RI_SNAPS>/<64-hex sha256>`, no extension.
 RI_SNAPS=adversarial-snapshots
 ri_formula_load() {
-  local v n
-  RI_FORMULA=0; RI_LOAD_WHY=""
+  local v n fn
+  RI_FORMULA=0; RI_LOAD_WHY=""; RI_PROV=0; RI_MCEIL=""
   v="$(cd "$(dirname "$MERGE_SELF")" && pwd)/validate-adversarial-convergence.sh"
   [ -f "$v" ] || { RI_LOAD_WHY="$v is absent"; return 0; }
   n="$(grep -c '^blocking_major() {' "$v")" || n=0
@@ -1564,6 +1580,33 @@ ri_formula_load() {
   eval "$(awk 'index($0, "blocking_major() {") == 1 { on = 1 } on { print } on && /^}/ { exit }' "$v")"
   declare -F blocking_major > /dev/null || { RI_LOAD_WHY="blocking_major did not load from $v"; return 0; }
   RI_FORMULA=1
+  # THE PROVISIONAL PREDICATE, from the same file. A failed load leaves RI_PROV 0: no pass is provisional.
+  RI_MCEIL="$(sed -n 's/^MAJOR_EXIT_CEILING=\([0-9][0-9]*\)$/\1/p' "$v" | head -1)"
+  [ -n "$RI_MCEIL" ] || return 0
+  for fn in provisional_counts provisional_pass; do
+    n="$(grep -c "^$fn() {" "$v")" || n=0
+    [ "$n" = 1 ] || return 0
+    eval "$(awk -v h="$fn() {" 'index($0, h) == 1 { on = 1 } on { print } on && /^}/ { exit }' "$v")"
+    declare -F "$fn" > /dev/null || return 0
+  done
+  RI_PROV=1
+}
+# ri_hdr_get <file> <key> -> the first value of that key inside the file's provenance block.
+ri_hdr_get() {
+  awk -v k="$2:" '/SKILL_INVOCATION_PROVENANCE v1/ { i = 1; next } /SKILL_INVOCATION_PROVENANCE_END/ { i = 0 }
+    i && index($0, k) == 1 { v = substr($0, length(k) + 1); sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v); print v; exit }' "$1" 2> /dev/null
+}
+# ri_measure_of <pass file> -> RI_MEASURE lines|words, the measure that pass's stored counts were taken under.
+ri_measure_of() { if [ "$(ri_hdr_get "$1" repair_share_measure)" = words ]; then RI_MEASURE=words; else RI_MEASURE=lines; fi; }
+# ri_pred_prov <pass file> -> 0 when that pass's HEADER reads provisional. Attestation is the caller's to ask: the
+# merge asks it before it stamps, derive_set does not (a full-width pass is the safe answer).
+ri_pred_prov() {
+  local f="$1" mg=0
+  [ -n "$f" ] && [ -f "$f" ] && [ "${RI_PROV:-0}" -eq 1 ] || return 1
+  [ -z "$(ri_hdr_get "$f" shard_tool_use_ids)" ] || mg=1
+  provisional_pass "$RI_MCEIL" "$mg" attested "$(ri_hdr_get "$f" repair_share_measure)" "$(ri_hdr_get "$f" verdict)" \
+    "$(ri_hdr_get "$f" findings_critical)" "$(ri_hdr_get "$f" findings_major)" \
+    "$(ri_hdr_get "$f" findings_major_underived)" "$(ri_hdr_get "$f" findings_major_repair_introduced)"
 }
 # ri_pairs <artifact_sha value> -> `<stem>\t<sha>` per pair; one bare sha256 (document mode) is stem `-`.
 ri_pairs() {
@@ -1573,11 +1616,13 @@ ri_pairs() {
 }
 # ri_derive <text> <pass basename> <pass-M pairs file> <sprint dir> <artifact> <M> <pass-M snapshot dir>
 #   -> RI_STATE first|derived|pending, RI_WHY, RI_R, RI_UNJ, RI_UNQ, RI_KEYS, RI_CEIL.
-#   The predecessor's snapshots are read from <sprint dir>/adversarial-snapshots only.
+#   The predecessor's snapshots are read from <sprint dir>/adversarial-snapshots only. Reads RI_MEASURE (MEASURE
+#   above), which the caller sets first; RI_CPCT is the ceiling percentage that measure carries.
 ri_derive() {
   local txt="$1" pb="$2" np="$3" sd="$4" art="$5" m="$6" nd="$7" st sh miss="" allunj=0
   local ocite="$CITE" oother="$OTHER"
   RI_STATE=derived; RI_WHY=""; RI_R=0; RI_UNJ=0; RI_UNQ=0; RI_KEYS=""; RI_CEIL=""
+  RI_CPCT=25; [ "$RI_MEASURE" != words ] || RI_CPCT=15
   CITE=stories; OTHER=""
   parse_shard "$txt" > "$T/ri.p" || { CITE="$ocite"; OTHER="$oother"; RI_STATE=pending; RI_WHY="$pb did not parse"; return 0; }
   : > "$T/ri.man"
@@ -1601,7 +1646,18 @@ ri_derive() {
     if [ -n "$miss" ]; then RI_STATE=pending; RI_WHY="${miss# }"; allunj=1; : > "$T/ri.man"; fi
   fi
   CITE="$ocite"; OTHER="$oother"
-  awk -v allunj="$allunj" -v pb="$pb" -v first="$([ "$RI_STATE" = first ] && echo 1 || echo 0)" '
+  awk -v allunj="$allunj" -v pb="$pb" -v words="$([ "$RI_MEASURE" = words ] && echo 1 || echo 0)" -v cp="$RI_CPCT" \
+    -v first="$([ "$RI_STATE" = first ] && echo 1 || echo 0)" '
+    # wshare(<N stem>, <O stem>): the changed word bytes of the N stem into ch, its word bytes into tot. WC is the O
+    # stem word multiset, built fresh per call, so the line counts (OC) are never touched.
+    function wshare(ns_, os_,   i, j, n, w, WC) {
+      ch = 0; tot = 0
+      for (i = 1; i <= ON[os_]; i++) { n = split(OL[os_, i], w, " "); for (j = 1; j <= n; j++) WC[w[j]]++ }
+      for (i = 1; i <= NN[ns_]; i++) {
+        n = split(NL[ns_, i], w, " ")
+        for (j = 1; j <= n; j++) { tot += length(w[j]); if (WC[w[j]] > 0) WC[w[j]]--; else ch += length(w[j]) }
+      }
+    }
     function occ(stem, span, side, cap,   i, n, s, p, c) {
       c = 0; n = (side == "N") ? NN[stem] : ON[stem]
       for (i = 1; i <= n; i++) {
@@ -1628,15 +1684,16 @@ ri_derive() {
       if (!allunj) {
         for (j = 1; j <= nst; j++) {
           st = ns[j]; ch = 0; tot = 0
-          for (i = 1; i <= NN[st]; i++) {
+          if (words) { if (st in OS) wshare(st, st); else { for (i = 1; i <= NN[st]; i++) { n = split(NL[st, i], w, " "); for (k = 1; k <= n; k++) tot += length(w[k]) } ch = tot } }
+          else for (i = 1; i <= NN[st]; i++) {
             l = NL[st, i]; tot += length(l) + 1
             if ((st in OS) && OC[st, l] > 0) OC[st, l]--; else ch += length(l) + 1
           }
           print "H\t" st "\t" (tot > 0 ? int(ch * 1000 / tot) / 10 : 0) "%\t" ch "\t" tot
-          if ((st in OS) && tot > 0 && ch * 4 > tot) ceil = ceil " " st "=" int(ch * 1000 / tot) / 10 "%"
+          if ((st in OS) && tot > 0 && ch * 100 > tot * cp) ceil = ceil " " st "=" int(ch * 1000 / tot) / 10 "%"
         }
         # A RENAMED story: a stem new in this pass is paired with the predecessor stem it shares the most lines with among
-        # those this pass dropped, when it shares at least 20% of its own bytes, and the same 25% ceiling applies to the
+        # those this pass dropped, when it shares at least 20% of its own bytes by lines, and the same ceiling applies to the
         # pair (the new stem against the dropped stem it came from). An unrelated add plus drop that shares 20% or more of
         # its bytes by chance (boilerplate) reads as a rename: the false-positive shape.
         for (j = 1; j <= nst; j++) {
@@ -1651,8 +1708,9 @@ ri_derive() {
           }
           if (best == "" || tot == 0 || bm * 5 < tot) continue
           used[best] = 1; ch = tot - bm
+          if (words) { wshare(st, best); if (tot == 0) continue }
           print "H\t" st "\t" int(ch * 1000 / tot) / 10 "%\t" ch "\t" tot
-          if (ch * 4 > tot) ceil = ceil " " st "=" int(ch * 1000 / tot) / 10 "%"
+          if (ch * 100 > tot * cp) ceil = ceil " " st "=" int(ch * 1000 / tot) / 10 "%"
         }
       }
       if (ceil != "") print "C\t" substr(ceil, 2)
@@ -1667,7 +1725,7 @@ ri_derive() {
         if (first) { print "F\t" key "\t" s "\tFIRST\tno predecessor"; continue }
         why = ""
         if (allunj) why = "a snapshot is absent"
-        else if (ceil != "") why = "the 25% rewrite ceiling"
+        else if (ceil != "") why = "the " cp "% rewrite ceiling"
         else if (nq[x] + 0 == 0) why = "no quote line"
         else if (!(x in kid)) why = "no finding id"
         cls = (why == "") ? "NEW" : "UNJ"
@@ -1691,7 +1749,8 @@ ri_derive() {
         else if (cls == "NEW") { nr++; print "K\t" key }
       }
       print "R\t" nr + 0; print "U\t" unj + 0; print "Q\t" unq + 0
-    }' "$T/ri.man" "$T/ri.p" > "$T/ri.out" || { RI_STATE=pending; RI_WHY="the join did not run"; return 0; }
+    }' "$T/ri.man" "$T/ri.p" > "$T/ri.out" || { RI_STATE=pending; RI_WHY="the join did not run"
+      RI_UNJ="$(awk '$1 == "X" && $3 == "MAJOR" { n++ } END { print n + 0 }' "$T/ri.p")"; return 0; } # none was placed
   RI_R="$(awk -F'\t' '$1 == "R" { print $2 }' "$T/ri.out")"
   RI_UNJ="$(awk -F'\t' '$1 == "U" { print $2 }' "$T/ri.out")"
   RI_UNQ="$(awk -F'\t' '$1 == "Q" { print $2 }' "$T/ri.out")"
@@ -1699,6 +1758,74 @@ ri_derive() {
   RI_CEIL="$(awk -F'\t' '$1 == "C" { print $2 }' "$T/ri.out")"
   if grep -q '^E' "$T/ri.out"; then RI_STATE=pending; RI_WHY="$(awk -F'\t' '$1 == "E" { print $2 }' "$T/ri.out")"; fi
   [ -n "$RI_R" ] || { RI_STATE=pending; RI_WHY="the join printed no count"; RI_R=0; RI_KEYS=""; }
+  return 0
+}
+# ---- THE PAIRED CRITICAL ----------------------------------------------------------------------------
+# One defect filed as a CRITICAL by a part shard and again by a cross shard is ONE defect. The two are paired,
+# and counted once in findings_critical and findings_critical_prior_scope, only when ALL hold:
+#   QUOTES     the part finding carries a `quote:` line and every one of its values is a value of the cross finding
+#   ORDINAL    the cross finding cites the part's ordinal
+#   TITLE      the headings after the severity word share at least 5 words and at least 0.25 of all their words (a
+#              word: a run of 4 or more of [a-z0-9.-], lowercased)
+#   SCOPE      both shards declare findings_critical_prior_scope equal to findings_critical, so one subtraction from
+#              each merged count is right
+#   ONE TO ONE each finding is in at most one pair; a part finding takes its closest unpaired title
+# Anything unmet leaves both counted. Both findings stay in the body, and `findings_critical_paired: <n>` records how
+# many were paired: a reader that counts headings adds it back, and so does the next pass's divergence comparison.
+# Reads parse_shard's rows ($T/parse.<key>), and each heading by the line number its X row carries. -> PAIRED
+pair_criticals() {
+  local k f c p nx=0 np=0
+  PAIRED=0; : > "$T/pq.in" || return 1
+  for k in $ORDINALS $CROSS_KEYS; do
+    c="$(digits "$(field "$T/parse.$k" findings_critical)")"; p="$(digits "$(field "$T/parse.$k" findings_critical_prior_scope)")"
+    [ -n "$c" ] && [ "$c" -gt 0 ] && [ "$c" = "$p" ] || continue
+    f="$(awk -F'\t' -v k="$k" '$1 == k { print $2; exit }' "$T/shards")"
+    printf '%s\t%s\t%s\n' "$k" "$T/parse.$k" "$f" >> "$T/pq.in"
+    case "$k" in cross|cross-*) nx=1 ;; *) np=1 ;; esac
+  done
+  [ "$nx" -eq 1 ] && [ "$np" -eq 1 ] || return 0
+  awk -F'\t' '
+    function words(h, set,   n, s) {
+      n = 0; s = tolower(substr(h, index(h, "CRITICAL") + 8))
+      while (match(s, /[a-z0-9.-]+/)) { if (RLENGTH >= 4) set[++n] = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
+      return n
+    }
+    function overlap(a, b,   A, B, SA, SB, na, nb, i, sh, un) {
+      na = words(T[a], A); nb = words(T[b], B); sh = 0; un = 0
+      for (i = 1; i <= na; i++) if (!(A[i] in SA)) { SA[A[i]] = 1; un++ }
+      for (i = 1; i <= nb; i++) if (!(B[i] in SB)) { SB[B[i]] = 1; if (B[i] in SA) sh++; else un++ }
+      return (sh >= 5 && sh * 4 >= un) ? sh / un : 0
+    }
+    {
+      key = $1; pf = $2; sf = $3; isx = (key ~ /^cross/); split("", at)
+      while ((gs = (getline l < pf)) > 0) {
+        if (l ~ /^X /) { split(l, x, " "); if (x[3] == "CRITICAL") { n++; X[n] = isx; K[n] = key; C[n] = "," x[5] ","; at[x[2]] = n } }
+        else if (l ~ /^Q /) { m = substr(l, 3); p = index(m, " "); ln = substr(m, 1, p - 1); QL[pf, ln] = ++qn[pf, ln]; QV[pf, ln, qn[pf, ln]] = substr(m, p + 1) }
+      }
+      if (gs < 0) exit 1
+      close(pf); r = 0
+      while ((gs = (getline l < sf)) > 0) { r++; if (r in at) { T[at[r]] = l; NQ[at[r]] = qn[pf, r] + 0; for (q = 1; q <= qn[pf, r]; q++) { V[at[r], q] = QV[pf, r, q]; S[at[r], QV[pf, r, q]] = 1 } } }
+      if (gs < 0) exit 1
+      close(sf)
+    }
+    END {
+      for (a = 1; a <= n; a++) {
+        if (X[a] || NQ[a] == 0) continue
+        best = 0; bo = 0
+        for (b = 1; b <= n; b++) {
+          if (!X[b] || (b in used)) continue
+          hit = 0; m = split(C[b], cc, ","); for (i = 1; i <= m; i++) if (cc[i] != "" && cc[i] + 0 == K[a] + 0) hit = 1
+          for (q = 1; hit && q <= NQ[a]; q++) if (!((b, V[a, q]) in S)) hit = 0
+          if (!hit) continue
+          o = overlap(a, b); if (o > bo) { bo = o; best = b }
+        }
+        if (best) { used[best] = 1; print K[a] "\t" T[a] "\t" K[best] "\t" T[best] }
+      }
+    }' "$T/pq.in" > "$T/pq.out" || return 1
+  while IFS="$(printf '\t')" read -r k f c p; do
+    PAIRED=$((PAIRED + 1))
+    printf 'NOTE: one CRITICAL filed twice is counted once: shard %s "%s" and shard %s "%s"\n' "$k" "${f#\#\#\# }" "$c" "${p#\#\#\# }" >&2
+  done < "$T/pq.out"
   return 0
 }
 # ri_stage <N pairs file> <dir>: copy each stem's bytes into <dir>/<sha> when the copy hashes to the notarized sha.
@@ -1746,6 +1873,7 @@ repair_introduced_main() {
   CITE=stories; OTHER=""
   parse_shard "$pf" > "$T/rp" || return 2
   ri_pairs "$(field "$T/rp" artifact_sha)" > "$T/rn"
+  ri_measure_of "$pf"
   ri_derive "$pf" "$b" "$T/rn" "$SPRINT_DIR" "$art" "$m" "$SPRINT_DIR/$RI_SNAPS"
   ri_formula_load
   if [ "$RI_FORMULA" -ne 1 ]; then
@@ -1753,7 +1881,7 @@ repair_introduced_main() {
     RI_R=0; RI_KEYS=""
   fi
   # The status row first; then one `F\t<key>\t<severity>\tNEW|OLD|UNJ|FIRST\t<why>` per CRITICAL and MAJOR,
-  # one `H\t<stem>\t<share>\t<changed bytes>\t<bytes>` per stem, and `C\t<stems over 25%>` when any is.
+  # one `H\t<stem>\t<share>\t<changed bytes>\t<bytes>` per stem, and `C\t<stems over the ceiling>` when any is.
   if [ "$RI_STATE" = pending ]; then printf 'PENDING\t%s\n' "$RI_WHY"
   else printf 'REPAIR-INTRODUCED\t%s\t%s\t%s\n' "$RI_R" "$RI_UNJ" "${RI_KEYS# }"; fi
   [ ! -f "$T/ri.out" ] || awk -F'\t' '$1 == "F" || $1 == "H" || $1 == "C"' "$T/ri.out"
@@ -2983,7 +3111,16 @@ fi
 
 # THE REPAIR-INTRODUCED CLASS (header above): staged from the bytes this merge notarized, joined to the
 # series predecessor's snapshots, and the blocking formula loaded from the validator. Convergence axis only.
-RI_R=0; RI_UNJ=0; RI_KEYS=""; RI_STATE=""; RI_SNAP_WHY=""
+RI_R=0; RI_UNJ=0; RI_KEYS=""; RI_STATE=""; RI_SNAP_WHY=""; RI_PROV=0; PAIRED=0
+# THE MEASURE is chosen here, before the join: a pass file already on disk keeps the one its header names (none:
+# lines), so a stored pass re-derives as it did; a new pass is measured by words.
+RI_MEASURE=words; [ ! -f "$OUT" ] || ri_measure_of "$OUT"
+# THE PAIRED CRITICAL (header of pair_criticals). Convergence axis only. A pass file already on disk with no pair
+# line was summed, so it is summed again and an identical re-merge answers UNCHANGED.
+if [ "$ELICIT" -eq 0 ] && { [ ! -f "$OUT" ] || [ -n "$(ri_hdr_get "$OUT" findings_critical_paired)" ]; }; then
+  pair_criticals || refuse "pairing the CRITICAL findings of the part and cross shards did not run"
+  S_CRIT=$((S_CRIT - PAIRED)); S_PRIOR=$((S_PRIOR - PAIRED))
+fi
 BLOCKING=$((S_MAJOR - S_UNDER))
 if [ "$ELICIT" -eq 0 ]; then
   if [ -n "$SUBJECT" ]; then ri_pairs "$SUBJ_SHA_LIST" > "$T/ri.np"
@@ -3017,7 +3154,7 @@ if [ "$ELICIT" -eq 0 ]; then
     fi
   fi
   [ "$RI_STATE" != pending ] || [ "$_ri_stood" -eq 1 ] || printf 'NOTE: every MAJOR of this pass is unjoinable: %s\n' "$RI_WHY" >&2
-  [ -z "$RI_CEIL" ] || printf 'NOTE: every MAJOR of this pass counts blocking: the repair rewrote more than 25%% of %s\n' "$RI_CEIL" >&2
+  [ -z "$RI_CEIL" ] || printf 'NOTE: every MAJOR of this pass counts blocking: the repair rewrote more than %s%% of %s\n' "$RI_CPCT" "$RI_CEIL" >&2
   [ "${RI_UNQ:-0}" -eq 0 ] || [ "$RI_STATE" = first ] || printf 'NOTE: %s CRITICAL/MAJOR finding(s) carry no quote: line; each is unjoinable and blocks\n' "$RI_UNQ" >&2
   ri_formula_load
   if [ "$RI_FORMULA" -eq 1 ]; then
@@ -3030,6 +3167,21 @@ fi
 if [ "$ANY_DIVERGENT" -eq 1 ]; then VERDICT="DIVERGENT_HARD_BLOCK"
 elif [ "$S_CRIT" -le "$CRIT_CEIL" ] && [ "$BLOCKING" -le "$MAJOR_CEIL" ]; then VERDICT="EXIT_CONDITION_MET"
 else VERDICT="EXIT_CONDITION_NOT_MET"; fi
+# THE CONFIRMING PASS: a MET that rests on the repair-introduced discount stands only after a provisional
+# predecessor, attested by its own program row. Otherwise this pass is the provisional one.
+if [ "$VERDICT" = EXIT_CONDITION_MET ] && [ "$RI_PROV" -eq 1 ] && [ "$RI_MEASURE" = words ] \
+  && provisional_counts "$MAJOR_CEIL" "$S_CRIT" "$S_MAJOR" "$S_UNDER" "$RI_R"; then
+  d_pred "$SPRINT_DIR" "$ARTIFACT" "$PASS"; _pv_att=""; _pv_why=""
+  if ri_pred_prov "$D_PRED"; then
+    _pv_att="$(bash "$SEAL" --program-row "$REC_STATE" merge-adversarial-shards "$D_PRED" 2>/dev/null)" || _pv_att=""
+    _pv_att="${_pv_att##*$'\t'}"
+    _pv_why=" ($(basename "$D_PRED") reads provisional, but its newest program:merge-adversarial-shards row in the write ledger does not record its bytes: ${_pv_att:-unreadable}; so this pass is not its confirming pass)"
+  fi
+  if [ "$_pv_att" != attested ]; then
+    VERDICT="EXIT_CONDITION_NOT_MET"
+    printf 'NOTE: %s of the %s MAJOR(s) of this pass were written by the repair before it, and without that discount it is over the ceiling of %s%s: repair these MAJORs, then dispatch one full-width pass, which decides the exit\n' "$RI_R" "$S_MAJOR" "$MAJOR_CEIL" "$_pv_why" >&2
+  fi
+fi
 # THE SUMMED DIVERGENCE (BL-670): arm C of the convergence validator, applied by the program that owns
 # the summed prior-scope count, which no shard could see. Convergence axis only. A stamp needs
 # S_PRIOR > PREV_CRIT >= 0, so a merge with S_PRIOR 0 reads no earlier pass and stays byte-identical.
@@ -3057,8 +3209,11 @@ if [ "$ELICIT" -eq 0 ] && [ "$ANY_DIVERGENT" -eq 0 ] && [ "$S_PRIOR" -gt 0 ]; th
   PREV_CRIT=""; PREV_FILE=""
   while IFS="$(printf '\t')" read -r _k _pf; do
     # A pass with no readable CRITICAL count is skipped, as arm C skips it when PREV_CRIT rolls.
+    # A pair that pass counted once was two shard findings, so the comparison adds its pair count back.
     _c="$(severity_count "$_pf" CRITICAL)"
-    [ -n "$_c" ] && { PREV_CRIT="$((10#$_c))"; PREV_FILE="$_pf"; break; }
+    [ -n "$_c" ] || continue
+    _pq=""; [ -z "$(ri_hdr_get "$_pf" shard_tool_use_ids)" ] || _pq="$(digits "$(ri_hdr_get "$_pf" findings_critical_paired)")"
+    PREV_CRIT="$((10#$_c + 10#${_pq:-0}))"; PREV_FILE="$_pf"; break
   done < <(sort -t "$(printf '\t')" -k1,1nr -k2,2 "$T/prev")
   if [ -n "$PREV_CRIT" ] && [ "$S_PRIOR" -gt "$PREV_CRIT" ]; then
     VERDICT="DIVERGENT_HARD_BLOCK"
@@ -3105,11 +3260,13 @@ fi
   fi
   printf 'findings_critical: %s\n' "$S_CRIT"
   printf 'findings_critical_prior_scope: %s\n' "$S_PRIOR"
+  [ "$PAIRED" -eq 0 ] || printf 'findings_critical_paired: %s\n' "$PAIRED"
   printf 'findings_major: %s\n' "$S_MAJOR"
   printf 'findings_major_underived: %s\n' "$S_UNDER"
   if [ "$ELICIT" -eq 0 ] && [ "$RI_STATE" != first ]; then
     printf 'findings_major_repair_introduced: %s\n' "$RI_R"
     printf 'findings_major_unjoined: %s\n' "$RI_UNJ"
+    [ "$RI_MEASURE" != words ] || printf 'repair_share_measure: words\n'
     [ -z "$RI_KEYS" ] || printf 'repair_introduced_keys:%s\n' "$RI_KEYS"
   fi
   printf 'findings_minor: %s\n' "$S_MINOR"

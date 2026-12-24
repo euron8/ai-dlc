@@ -91,8 +91,8 @@ section carries its section 2 assessment (NO CHANGES NEEDED, or the change
 set), section 3's readiness findings, every operator-owned value it did not
 pick, and every change a notarized file would need. Once the join reports the
 record `DELIVERED`, the lead reads the record's `## Architect handoff` section
-and the record's `<lint json>` list, routes each operator-owned value and
-finding, and only then starts section 4. The lead
+and the record's `<lint json>` list, routes each finding and puts each
+operator-owned value on the timed route (`escalations.md`, "Timed decisions"), and only then starts section 4. The lead
 passes the record's `<lint json>` to Check 30.
 
 **Invoke `/bmad-architecture` for EVERY variant that reaches this step**, not

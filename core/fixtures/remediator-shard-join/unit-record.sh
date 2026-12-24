@@ -25,6 +25,7 @@ broken() { echo "FIXTURE BROKEN: $NAME: $1" >&2; exit 2; }
 . "$UR_HERE/lib.sh" > /dev/null || broken "sourcing lib.sh failed"
 . "$(cd "$UR_HERE/../lib" && pwd)/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 # each in-process pass of a subject below is logged by fx_inproc (lib/mutant.sh) under its root-relative path
+. "$(cd "$UR_HERE/../lib" && pwd)/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
 RSJ_J=core/scripts/join-remediator-shards.sh; RSJ_H=core/hooks/ai-dlc-gate-remediation-guard.sh
 JO="$WORK/unit.out"
 # shellcheck source=/dev/null
@@ -81,7 +82,7 @@ bash() {
 # prints, in a subshell. The values are the top level's own for that command line (join lines ~1469 and 1529-1550).
 uenter() {
   (
-    SRCMODE=2; SPRINT=305; PARTY=0; refuse_n=0
+    SRCMODE=2; SPRINT="${RSPRINT:-305}"; PARTY=0; refuse_n=0
     JR_ROOT="$1"; _STATE_DIR="_bmad-output"; STATE="${JR_ROOT}/${_STATE_DIR}"
     STATE_PARENT="${STATE%/*}/"; STATE_PARENT_P="$STATE_PARENT"
     PA="${STATE}/planning-artifacts"; SEAT_DIR="${STATE}/party-mode/s${SPRINT}"
@@ -143,6 +144,37 @@ p_dispvocab "$JOIN" && ok "EC23: a disposition outside the vocabulary -> REFUSED
   || bad "EC23: the disposition vocabulary did not discriminate (rc=$RC): $(cat "$JO")"
 p_dispruling "$JOIN" && ok "EC24: operator-ruling resolves by ISO heading and by SHA256 line with no source:; an unresolved and a missing cite REFUSED" \
   || bad "EC24: the operator-ruling cite did not discriminate (rc=$RC): $(cat "$JO")"
+# EC36: the same entry under a DP cite, each world one property from the first. $RTD holds a stub timed-decision.sh in the
+# place of this script's sibling; $RNO holds none. rtd <scripts dir> <what the decision releases> [NAME=value ...] -> RC, $JO.
+RTD="$WORK/rtd"; RNO="$WORK/rno"; mkdir -p "$RTD" "$RNO"; timed_answer "$RTD"
+RENTRY='### F-1 — MAJOR\n- disposition: operator-ruling\n- edit: n/a\n- ruling: DP-305-1\n'
+rtd() ( JR_SCRIPT_DIR="$1"; export STUB_RELEASES="DP-305-1 --release RULING $2" STUB_OUT="${3:-}" STUB_RC="${4:-2}" STUB_LOG="$WORK/rtd.log"
+  ruling_world "$JOIN" "${RBODY:-<!-- shard: 01.md -->\n$RENTRY}"; exit "$RC" )
+rwant() { # <id> <rc> <text> <what it shows>: rc 0 also needs the count line, so a silent subject fails
+  if [ "$RC" = "$2" ] && has "$JO" "$3" && { [ "$2" != 0 ] || ! has "$JO" REFUSED; }; then ok "$1: $4"; else bad "$1: $4 (rc=$RC): $(cat "$JO")"; fi
+}
+rtd "$RTD" "F-1 in rec/01.md"; RC=$?; rwant EC36a 0 "ESCALATED-COUNT: 0" "a released decision bound to this entry is its ruling"
+rtd "$RTD" "F-1 in rec/02.md"; RC=$?; rwant EC36b 2 "verify DP-305-1 --release RULING F-1 in rec/01.md" "one bound to another entry is REFUSED, asked by this entry's own literal"
+rtd "$RTD" "F-1 in rec/01.md" "NOMATCH-WINDOW-OPEN 2026-12-01T10:35:00Z"; RC=$?; rwant EC36c 2 "does not release it (NOMATCH-WINDOW-OPEN 2026-12-01T10:35:00Z); cite" "one whose window is open is REFUSED"
+rtd "$RNO" "F-1 in rec/01.md"; RC=$?; rwant EC36d 2 "timed-decision.sh is not beside this script" "with no timed-decision.sh it cannot be verified and is REFUSED"
+rtd "$RTD" "F-1 in rec/01.md" "TIMED-ANSWERED 2026-10-15T23:51:50Z -- (typed)\nBODY yes" 4; RC=$?; rwant EC36e 2 "cite that answer's own heading in place of the decision, as '- ruling: <ISO>': 2026-10-15T23:51:50Z" "a decision the operator answered is REFUSED, and the answer's heading is printed to cite"
+rtd "$RTD" "F-1 in rec/01.md" "NOMATCH-UNBOUND x"; RC=$?; rwant EC36f 2 "its (Recommended) line must carry 'RULING F-1 in rec/01.md'" "an unbound one is REFUSED with the literal its line lacks"
+RBODY="$RENTRY"; rtd "$RTD" "F-1 in rec.md"; RC=$?; rwant EC36g 0 "ESCALATED-COUNT: 0" "an entry under no shard marker is named by its record"
+: > "$WORK/rtd.log"; RBODY="${RENTRY/DP-305-1/2026-10-15T23:51:50Z}"; rtd "$RTD" "F-1 in rec.md"; RC=$?
+[ ! -s "$WORK/rtd.log" ] || RC="$RC, and timed-decision.sh was started"
+rwant EC36h 0 "ESCALATED-COUNT: 0" "an ISO cite is still accepted and asks timed-decision.sh nothing"
+RBODY="${RENTRY/DP-305-1/DP-304-1}"; rtd "$RTD" "F-1 in rec.md"; RC=$?; rwant EC36j 2 "is a decision of sprint 304, and this record is sprint 305's" "a decision of another sprint is REFUSED (EC36g is its twin)"
+RBODY="$RENTRY"; RSPRINT=0; rtd "$RTD" "F-1 in rec.md"; RC=$?; RSPRINT=""; rwant EC36k 2 "sprint is unknown: pass --sprint <N>" "a record whose sprint is unknown is REFUSED"
+RBODY="$RENTRY\n### F-1 — MINOR\n- disposition: repaired\n- edit: n/a\n"; rtd "$RTD" "F-1 in rec.md"; RC=$?; rwant EC36l 2 "the F-1 — MAJOR entry's ruling cite 'DP-305-1' cannot name it alone: 'F-1 — MINOR' in the same part" "a decision that names two entries of a part is REFUSED"
+RBODY="$RENTRY\n### F-2 — MINOR\n- disposition: repaired\n- edit: n/a\n"; rtd "$RTD" "F-1 in rec.md"; RC=$?; rwant EC36m 0 "ESCALATED-COUNT: 0" "the same pair under distinct ids is accepted"
+# A part is asked about with the literal of its joined record. The seal hands --check-part a copy of the bytes elsewhere.
+RPD="$WORK/planning-artifacts/s305/shards/rec"; mkdir -p "$RPD" "$WORK/bytes"; printf '%b' "$RENTRY" > "$RPD/01.md"; cp "$RPD/01.md" "$WORK/bytes/01.md"
+rpart() ( JR_SCRIPT_DIR="$RTD"; JR_ROOT="$WORK"; STATE="$WORK/none"; SPRINT=0; refuse_n=0; SHARD_DIR=""; CP_PATH="$RPD/01.md"; CHKPART="$WORK/bytes/01.md"
+  export STUB_RELEASES="DP-305-1 --release RULING $1"
+  fx_inproc $RSJ_J; fx_inproc $RSJ_J; contract_refusals 0 "$(contract_check 0 "$CHKPART")"; echo "refusals=$refuse_n" ) > "$JO" 2>&1
+rpart "F-1 in rec/01.md"; RC=$?; rwant EC36i 0 "refusals=0" "a part read from the bytes of a seal is asked about by its own record"
+rpart "F-1 in bytes/01.md"; RC=$?
+if has "$JO" "refusals=1" && has "$JO" "RULING F-1 in rec/01.md"; then ok "EC36n: the bytes directory names no record"; else bad "EC36n: a decision bound to the bytes directory (rc=$RC): $(cat "$JO")"; fi
 p_gapfill "$JOIN" && ok "EC26: a repaired claim calling the fix a gap fill for veto -> REPORTED after the escalation count, rc 0; the escalated entry in the same words is counted open, not reported" \
   || bad "EC26: the gap-fill tripwire did not discriminate (rc=$RC): $(cat "$JO")"
 p_chkrec "$JOIN" && ok "EC28: --escalations -- a record with neither field is outside the era (rc 0); one that opened it without derivations: is REFUSED" \

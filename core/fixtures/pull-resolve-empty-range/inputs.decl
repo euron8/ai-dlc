@@ -1,0 +1,16 @@
+# pull-resolve-empty-range drives pull.sh resolve in process and as a program over a seeded distribution and consumer.
+# resolve starts dist-clone.sh and preclassify.sh and loads functions from apply.sh and preclassify.sh.
+!core/skills/ai-dlc-update/reconcile/pull.sh
+core/skills/ai-dlc-update/reconcile/apply.sh
+core/skills/ai-dlc-update/reconcile/consumer-read.sh
+core/skills/ai-dlc-update/reconcile/dist-clone.sh
+core/skills/ai-dlc-update/reconcile/lib.sh
+core/skills/ai-dlc-update/reconcile/preclassify.sh
+core/skills/ai-dlc-update/reconcile/pull-key.sh
+core/skills/ai-dlc-update/reconcile/setup-sites.md
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/layout.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/world.sh

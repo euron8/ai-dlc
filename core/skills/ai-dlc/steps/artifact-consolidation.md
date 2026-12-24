@@ -47,9 +47,9 @@ sprint that has closed, or one that has not started. **Use the `sprint_id` the s
 holds when the pass runs.** A consolidation pass is bookkeeping for the sprint that
 produced the growth, not for the one about to begin, and the closed sprint is the one
 whose corpus the pass is draining. If the snapshot holds no `sprint_id` at all, STOP
-and ask the operator which sprint to stamp — **do not fall back to the area root**,
+and put which sprint to stamp as a timed decision (`escalations.md`, "Timed decisions") — **do not fall back to the area root**,
 which is the defect this section exists to prevent.
-That question marks the sprint the lead recommends `(Recommended)` and cites the line of the snapshot's Sprint Context section it read, `_bmad-output/pipeline-snapshot.md:<line>`; the operator decides.
+That decision marks the sprint the lead recommends `(Recommended)` and cites the line of the snapshot's Sprint Context section it read, `_bmad-output/pipeline-snapshot.md:<line>`; nothing is written before it is released or answered.
 
 **THE AREA ROOT IS FOR DURABLE ARTIFACTS ONLY** — the four this step targets, and their
 `*-history.md` / `*-archive.md` companions. Measured in the reference consumer before

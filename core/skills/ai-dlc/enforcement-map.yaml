@@ -96,6 +96,7 @@ empty_subject_verdict:
     - core/scripts/validate-scope-confirmation.sh
     - core/scripts/validate-spawn-ledger.sh
     - core/scripts/validate-write-format-steering.sh
+    - core/scripts/timed-decision.sh
     - core/scripts/derive-fixture-readsets.sh
     - scripts/validate-backlog-receipts.sh
   readers:
@@ -147,7 +148,13 @@ checks:
     enforcer:
       - core/scripts/validate-escalation-status-vocabulary.sh
       - core/scripts/validate-suppression-lifetime.sh
+      - core/scripts/timed-decision.sh
     call_sites:
+      - site: gate-validation.md Check 2 (irreversible timed decisions)
+        posture: "FAILS the gate (`arm`, exit 0 required; exit 0 with `TIMED-ARM: EXAMINED NOTHING` -- no
+          irreversible timed decision came due since the previous gate -- IS a pass)"
+        why: An act that cannot be undone, taken without its own check, leaves no other record;
+          `arm` dates each act from the transcript, so a typed **Act check:** line passes nothing.
       - site: gate-validation.md Check 2
         posture: "FAILS the gate (exit 0 required; exit 0 with `OK: EXAMINED NOTHING` — printed
           when no escalations file exists or it holds nothing — IS a pass, because no escalation
@@ -952,7 +959,9 @@ checks:
           operator blessed it; scope_confirmed_cite resolves into
           operator-answers-history.md, which the PostToolUse hook writes from its own
           payload before any agent sees it and whose hash covers the ANSWER, never the
-          lead-authored question. Kept OUT of Check 33 deliberately: that check reports
+          lead-authored question. `timed` is the third value: the cite is then a timed decision,
+          which timed-decision.sh verifies against the sprint, the request hash and every
+          deferred id. Kept OUT of Check 33 deliberately: that check reports
           NOT-APPLICABLE when the ask names no identifier, which was 5 of 23 measured
           requests, so an arm inside it would go silent on a fifth of sprints while
           printing a clean line. "No scope_confirmed field" is deliberately NOT a PENDING

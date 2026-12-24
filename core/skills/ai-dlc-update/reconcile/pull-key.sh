@@ -9,10 +9,12 @@
 # F covers, in this order:
 #   base and theirs, each resolved to a commit in <dist>
 #   the hash of <dist>'s `for-each-ref` listing and its HEAD
-#   the consumer's working tree as a temp-index tree, with EXACTLY two paths excluded:
+#   the consumer's working tree as a temp-index tree, with these paths excluded and no other:
 #     _bmad-output/ai-dlc-update/reconcile-report.md  (the driver writes the region there)
 #     .claude/.ai-dlc-applying                         (apply.sh writes it between the gate and ud)
-#   the hash of the consumer's real `git ls-files -s` (a staged-only change moves F)
+#     every path of PK_HOOK_LOG_RELS below             (the consumer's own hooks append to them mid-render)
+#   the hash of the consumer's real `git ls-files -s` (a staged-only change moves F), without the rows of
+#     PK_HOOK_LOG_RELS
 #   the stamp's bytes (.claude/.ai-dlc-version)
 #   every file beside this one in reconcile/, by blob (data files are read too)
 #   the tools a detector resolves on PATH, PATH itself, the bash version and the locale variables
@@ -35,6 +37,31 @@ PK_REPORT_REL="_bmad-output/ai-dlc-update/reconcile-report.md"
 PK_MARKER_REL=".claude/.ai-dlc-applying"
 PK_REGISTER_REL="_bmad-output/ai-dlc-update/layer-adjudication-register.jsonl"
 PK_DECISIONS_REL="_bmad-output/ai-dlc-update/pull-decisions.tsv"
+# THE HOOK-WRITTEN STATE THAT LEAVES F, BOTH FORMS. A member is a durable `_bmad-output/` path whose producer is
+# a hook (core/schemas/pipeline-state-paths.json) and that no detector ANSWERED FROM A STORE reads, itself or
+# through a program it starts. Two can: predicate-differential.sh, through the validators it starts (one reads
+# every tracked `*.md`), and ledger-reverify.sh, through the ledger's `verify: sh` receipts, which are any shell
+# text. emit-report.sh's er_fresh names both, so neither is ever answered from a store.
+# derivation-differential.sh and apply.sh's vd_join open every `*.md` under `_bmad-output` and so do read the logs;
+# their output is never stored. The distribution's I137 joins this list and the kept one below to that schema.
+PK_HOOK_LOG_RELS="_bmad-output/arm-log.jsonl
+_bmad-output/compaction-log.md
+_bmad-output/context-mode-protection-log.md
+_bmad-output/gate-adjudication/.verdict-writes.jsonl
+_bmad-output/operator-requests-history.md
+_bmad-output/pipeline-continuation-log.md
+_bmad-output/pipeline-snapshot.precompact.md
+_bmad-output/spawn-ledger.jsonl
+_bmad-output/subagent-context.jsonl"
+# The other durable paths with a hook producer STAY in F, one `kept <path> -- <why>` row each:
+#   kept _bmad-output/ai-dlc-update -- layer-drift.sh, ledger-reverify.sh and warn-shadowed-local-validators.sh read the register and the ledger in it
+#   kept _bmad-output/gate-adjudication -- predicate-differential.sh reads its `*.verdict.json`
+#   kept _bmad-output/implementation-artifacts -- predicate-differential.sh reads its gate-metrics.jsonl and its adversarial passes
+#   kept _bmad-output/operator-answers-history.md -- pull.sh and apply.sh read the operator's answers from it
+#   kept _bmad-output/pipeline-snapshot-history.md -- the snapshot edits of the pipeline write it, not a hook
+#   kept _bmad-output/pipeline-snapshot.md -- predicate-differential.sh reads it
+#   kept _bmad-output/planning-artifacts -- predicate-differential.sh reads its adversarial passes
+#   kept _bmad-output/planning-artifacts/.artifact-writes.jsonl -- a row in it comes with an artifact write that moves F anyway, so leaving it out would keep no store
 
 # pk_sha256 -- sha256 of stdin as 64 hex; empty output and status 1 when no working tool exists.
 pk_sha256() {
@@ -69,23 +96,22 @@ pk_components() (
   trap 'rm -f "$tmpi"' EXIT
   if [ -f "$idx" ]; then cp "$idx" "$tmpi" 2>/dev/null || { echo "UNAVAILABLE index-copy"; exit 1; }
   else rm -f "$tmpi"; fi
-  xa=(":(exclude)$PK_REPORT_REL" ":(exclude)$PK_MARKER_REL"); xr=("$PK_REPORT_REL" "$PK_MARKER_REL")
+  # The left-out paths are added and then removed: a `:(exclude)` pathspec that names an existing git-ignored
+  # path makes `git add` exit 1.
+  xr=("$PK_REPORT_REL" "$PK_MARKER_REL"); xi=" "
+  IFS=$' \t\n'
+  for f in $PK_HOOK_LOG_RELS; do xr[${#xr[@]}]="$f"; xi="$xi$f "; done
   if [ "${PK_PARTIAL:-0}" = 1 ]; then
-    xa[${#xa[@]}]=":(exclude)$PK_REGISTER_REL"; xa[${#xa[@]}]=":(exclude)$PK_DECISIONS_REL"
-    xr[${#xr[@]}]="$PK_REGISTER_REL"; xr[${#xr[@]}]="$PK_DECISIONS_REL"
+    xr[${#xr[@]}]="$PK_REGISTER_REL"; xr[${#xr[@]}]="$PK_DECISIONS_REL"; xi="$xi$PK_REGISTER_REL $PK_DECISIONS_REL "
     printf 'partial 1\n'
   fi
-  GIT_INDEX_FILE="$tmpi" git -C "$cons" add -A -- . "${xa[@]}" >/dev/null 2>&1 \
+  GIT_INDEX_FILE="$tmpi" git -C "$cons" add -A -- . >/dev/null 2>&1 \
     || { echo "UNAVAILABLE worktree-index"; exit 1; }
   GIT_INDEX_FILE="$tmpi" git -C "$cons" rm -q --cached --ignore-unmatch -- "${xr[@]}" >/dev/null 2>&1 \
     || { echo "UNAVAILABLE worktree-index-exclude"; exit 1; }
   tree="$(GIT_INDEX_FILE="$tmpi" git -C "$cons" write-tree 2>/dev/null)" || { echo "UNAVAILABLE worktree-tree"; exit 1; }
   printf 'consumer-tree %s\n' "$tree"
-  if [ "${PK_PARTIAL:-0}" = 1 ]; then
-    ls="$(git -C "$cons" ls-files -s 2>/dev/null | awk -F'\t' -v a="$PK_REGISTER_REL" -v b="$PK_DECISIONS_REL" '$2 != a && $2 != b' | git hash-object --stdin 2>/dev/null)" || { echo "UNAVAILABLE ls-files"; exit 1; }
-  else
-    ls="$(git -C "$cons" ls-files -s 2>/dev/null | git hash-object --stdin 2>/dev/null)" || { echo "UNAVAILABLE ls-files"; exit 1; }
-  fi
+  ls="$(git -C "$cons" ls-files -s 2>/dev/null | awk -F'\t' -v x="$xi" '!index(x, " " $2 " ")' | git hash-object --stdin 2>/dev/null)" || { echo "UNAVAILABLE ls-files"; exit 1; }
   printf 'index %s\n' "$ls"
   if [ -f "$cons/.claude/.ai-dlc-version" ]; then
     printf 'stamp %s\n' "$(git hash-object --no-filters -- "$cons/.claude/.ai-dlc-version" 2>/dev/null || echo unreadable)"
@@ -108,7 +134,7 @@ pk_components() (
 pk_fingerprint() {
   local c d
   if ! c="$(pk_components "$@")"; then
-    printf 'pull-key UNAVAILABLE %s\n' "${c#UNAVAILABLE }"; return 0
+    printf 'pull-key UNAVAILABLE %s\n' "${c##*UNAVAILABLE }"; return 0
   fi
   if d="$(printf '%s\n' "$c" | pk_sha256)"; then printf 'pull-key 1 %s\n' "$d"
   else printf 'pull-key UNAVAILABLE no-sha256-tool\n'; fi
@@ -126,15 +152,33 @@ pk_partial_fingerprint() {
 }
 
 # pk_partial_ok <seed-dir> <dist> <base> <consumer> <theirs> -- 0 when <seed-dir>/FP is a computed partial
-# fingerprint equal to the partial fingerprint now.
+# fingerprint equal to the partial fingerprint now; else 1, with the reason in PK_WHY.
+PK_WHY=""
 pk_partial_ok() {
   local raw="$1" now rec
   shift
+  PK_WHY="the refused round's store has no FP file"
   [ -f "$raw/FP" ] || return 1
   rec="$(cat "$raw/FP" 2>/dev/null)"
+  PK_WHY="the refused round's FP file holds no computed partial fingerprint"
   case "$rec" in "pull-key-partial 1 "*) ;; *) return 1 ;; esac
   now="$(pk_partial_fingerprint "$@")"
-  [ "$now" = "$rec" ]
+  case "$now" in
+    "pull-key-partial 1 "*) PK_WHY="the partial fingerprint moved since the refused round" ;;
+    *) PK_WHY="partial fingerprint ${now#pull-key-partial }" ;;
+  esac
+  [ "$now" = "$rec" ] || return 1
+  PK_WHY=""
+}
+
+# pk_timing <program> <SECONDS at its start> <ran|reused|seeded> -- one row in the pull driver's timing file,
+# `<phase><TAB><program basename><TAB><whole seconds><TAB><how>`, when pull.sh exported AI_DLC_PULL_TIMING (the
+# file) and AI_DLC_PULL_PHASE; nothing otherwise. Always 0 and never a byte on the caller's stdout or stderr. The
+# subshell is what keeps a failed write's unflushed bytes out of the caller's stdout buffer (bash 3.2).
+pk_timing() {
+  [ -n "${AI_DLC_PULL_TIMING:-}" ] || return 0
+  ( printf '%s\t%s\t%s\t%s\n' "${AI_DLC_PULL_PHASE:--}" "${1##*/}" "$((SECONDS - $2))" "$3" ) 2>/dev/null >> "$AI_DLC_PULL_TIMING"
+  return 0
 }
 
 # pk_canon <args...> -- the canonical argv (see the header).

@@ -241,9 +241,9 @@ Follow the three-tier escalation model in SKILL.md Rule 12:
 
 - **HARD_BLOCK** (contradicts approved decision, requirement divergence):
   Append to `docs/escalations/pending.md`, mark task BLOCKED, message
-  lead (`SendMessage` `to: "main"`), move to next unblocked task. Human
-  resolves at production
-  validation checkpoint.
+  lead (`SendMessage` `to: "main"`), move to next unblocked task. The operator's
+  answer, or the timed decision
+  the lead puts to them, resolves it.
 - **DECIDED_AUTONOMOUSLY** (trade-offs, ambiguous requirements, design
   choices): Make the best decision, document rationale in
   `docs/escalations/pending.md`, proceed without blocking. Human reviews

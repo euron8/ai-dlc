@@ -271,15 +271,24 @@ reapply_remedy="re-render the report with \`emit-report.sh ${DIST} ${BASE} ${CON
 # characters (UNAVAILABLE) never matches. The label `*` is the pull driver's ROW form (BL-1190 D-2):
 # the record's Question line quotes one ask row's digest and its answer body's first line is any
 # non-empty answer. No existing label is `*`, so the union gate's call reads as it always did.
+#
+# THE TIMED FORM: ra_recorded <answers-history> <digest> <label> [family] [path]. When no such record exists, the
+# newest entry of the consumer's docs/escalations/pending.md that quotes the digest, names a timed decision on its
+# `**Veto window:**` line and carries no `**Reversed:**` answers it, when the consumer's own timed-decision.sh releases
+# `PULL <verb> <digest>` (a `*` row, whose family must be given) or `DECLARE <label> <digest>` (the re-approval label).
+# RA_BY is empty for a hook-written answer and names the decision and its verb for a timed one. A Delete that git
+# cannot give back (the path is absent at HEAD, or its file differs from HEAD) needs the entry to be an irreversible
+# one, whose release is a pre-act the transcript dates.
 ra_recorded() {
+  RA_BY=""
   [ "${#2}" -eq 64 ] || return 1
   case "$2" in *[!0-9a-f]*) return 1 ;; esac
-  [ -n "$3" ] && [ -f "$1" ] || return 1
+  [ -n "$3" ] || return 1
   # The digest must stand alone: the characters either side of it are not hex, so a question
   # quoting `ab<digest>cd` (a longer hex string that merely contains it) does not match. The
   # answer's first body line must EQUAL the label, or the label with its ` (Recommended)` badge (the
   # ask badges it), so `<label> -- no wait` does not re-approve.
-  awk -v dg="$2" -v lb="$3" '
+  [ -f "$1" ] && awk -v dg="$2" -v lb="$3" '
     function alone(s, d,   i, a, b) {
       i = index(s, d)
       while (i > 0) {
@@ -294,7 +303,41 @@ ra_recorded() {
     inrec && index($0, "- Question") == 1 { if (alone($0, dg)) q = 1; next }
     inrec && q && fence == 0 && $0 == "```text" { fence = 1; next }
     inrec && q && fence == 1 { if ($0 == lb || $0 == lb " (Recommended)" || (lb == "*" && $0 != "")) found = 1; fence = 2; next }
-    END { exit !found }' "$1"
+    END { exit !found }' "$1" && return 0
+  local root="${1%/_bmad-output/*}" hit dp irr verb out rc p
+  [ -f "$root/docs/escalations/pending.md" ] && [ -f "$root/scripts/ai-dlc/timed-decision.sh" ] || return 1
+  [ "$3" != "*" ] || [ -n "${4:-}" ] || return 1
+  hit="$(LC_ALL=C awk -v dg="$2" '
+    function flush() { if (q && dp != "" && !rev) hit = dp " " (irr ? "irr" : "rev") " " verb }
+    /^## / { flush(); q = 0; dp = ""; rev = 0; irr = 0; verb = "-"; next }
+    /^\*\*Reversed:\*\*/ { rev = 1 }
+    /^\*\*Irreversible act:\*\*/ { irr = 1 }
+    /^\*\*Veto window:\*\*/ && match($0, /DP-[0-9]+-[0-9]+/) { dp = substr($0, RSTART, RLENGTH) }
+    { n = split($0, w, /[^0-9A-Za-z]+/); for (i = 1; i <= n; i++) if (w[i] == dg) { q = 1; if (i > 2 && w[i - 2] == "PULL") verb = w[i - 1] } }
+    END { flush(); print hit }' "$root/docs/escalations/pending.md")"
+  [ -n "$hit" ] || return 1
+  dp="${hit%% *}"; verb="${hit##* }"; irr="${hit#* }"; irr="${irr%% *}"
+  if [ "$3" != "*" ]; then
+    AI_DLC_PROJECT_ROOT="$root" bash "$root/scripts/ai-dlc/timed-decision.sh" verify "$dp" --release DECLARE "$3" "$2" > /dev/null 2>&1 || return 1
+    RA_BY="timed decision $dp"; return 0
+  fi
+  out="$(AI_DLC_PROJECT_ROOT="$root" bash "$root/scripts/ai-dlc/timed-decision.sh" verify "$dp" --release PULL "$verb" "$2" 2>/dev/null)"; rc=$?
+  if [ "$rc" -eq 4 ]; then
+    # Typed inside the window: the reply decides when its one line opens with one of the verbs.
+    [ "$(printf '%s\n' "$out" | grep -c '^BODY .')" = 1 ] || return 1
+    out="$(printf '%s\n' "$out" | sed -n 's/^BODY \(..*\)/\1/p')"; out="${out#PULL }"
+    case "${out%% *}" in Keep|Delete|Theirs|Ours|Blend) verb="${out%% *}" ;; *) return 1 ;; esac
+    RA_BY="operator reply to $dp: $verb"
+  elif [ "$rc" -eq 0 ]; then RA_BY="timed decision $dp: $verb"
+  else return 1; fi
+  [ "$verb" = Delete ] && [ "$irr" != irr ] || return 0
+  p="${5:-}"
+  if [ -n "$p" ] && ! git -C "$root" cat-file -e "HEAD:$p" 2>/dev/null && command -v map_consumer >/dev/null 2>&1; then p="$(map_consumer "core/${p#core/}")"; fi
+  [ -n "$p" ] && git -C "$root" cat-file -e "HEAD:$p" 2>/dev/null \
+    && { [ ! -e "$root/$p" ] || git -C "$root" diff --quiet HEAD -- ":(literal)$p" 2>/dev/null; } && return 0
+  # Deleted and committed since: HEAD no longer holds the path, and its history does.
+  [ -n "$p" ] && [ ! -e "$root/$p" ] && [ -n "$(git -C "$root" rev-list -1 HEAD -- ":(literal)$p" 2>/dev/null)" ] && return 0
+  RA_BY=""; return 1
 }
 # ra_short_cited <answers-history> <digest> -> 0 when ONE record of ra_recorded's row shape (a header
 # ending `-- AskUserQuestion`, a non-empty first answer-body line) has a `- Question` line citing a
@@ -371,6 +414,13 @@ pr_decide() {
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" >> "$PR_RUN/decisions.tsv" 2>/dev/null \
     || echo "apply: NOTE -- a decisions row ($1 $2) could not be written to $PR_RUN/decisions.tsv; the PR body will lack it" >&2
 }
+# pr_answered <kind> <path> <digest> -- the row for an answered ask; ra_recorded's RA_BY says who answered.
+pr_answered() {
+  case "${RA_BY:-}" in
+    "timed decision "*) pr_decide "$1" "$2" "$3" timed released "$RA_BY" ;;
+    *) pr_decide "$1" "$2" "$3" operator answered "${RA_BY:-hook-written answer quotes the digest}" ;;
+  esac
+}
 # pr_pristine_delete <core-path> <consumer-rel> <bucket> -- BL-1190 D-4, driver runs only. A pristine
 # delete is a SCRIPT action: `git rm` (never `-f`) of the consumer copy, and only when the WORKING-TREE
 # file's blob, re-read immediately before the rm, equals the base blob (UPSTREAM-DELETED) or a blob
@@ -437,7 +487,7 @@ pr_ledger_open() {
   # hook-written answer is open whatever its file now holds (a merged block or a hunk still marked alike).
   while IFS="$_tab" read -r _f _p _d _s; do
     [ -n "$_d" ] || continue
-    ra_recorded "$_hist" "$_d" "*" && { pr_decide "$_f" "$_p" "$_d" operator answered "hook-written answer quotes the digest"; continue; }
+    ra_recorded "$_hist" "$_d" "*" "$_f" "$_p" && { pr_answered "$_f" "$_p" "$_d"; continue; }
     ra_short_cited "$_hist" "$_d" && printf 'ASK-SHORT-CITE\t%s\t%s\t%s\n' "$_f" "$_p" "$_d" >&2
     printf 'ASK-UNANSWERED\t%s\t%s\t%s\n' "$_f" "$_p" "$_d"
   done < "$_gd/ai-dlc-pull/asks.tsv"
@@ -461,7 +511,7 @@ pr_conflict_guard() {
       _cur=0
       while IFS="$_tab" read -r _ _ _s _; do [ "$_s" = "$_d" ] && _cur=1; done < "$_stg/cur-asks"
       [ "$_cur" = 1 ] && continue
-      ra_recorded "$_hist" "$_d" "*" && { pr_decide "$_f" "$_p" "$_d" operator answered "hook-written answer quotes the digest"; continue; }
+      ra_recorded "$_hist" "$_d" "*" "$_f" "$_p" && { pr_answered "$_f" "$_p" "$_d"; continue; }
       ra_short_cited "$_hist" "$_d" && printf 'ASK-SHORT-CITE\t%s\t%s\t%s\n' "$_f" "$_p" "$_d" >&2
       _out="${_out}ASK-UNANSWERED${_tab}${_f}${_tab}${_p}${_tab}${_d}${NL_CH:-
 }"
@@ -473,7 +523,7 @@ pr_conflict_guard() {
   rm -rf "$_stg"
   [ -n "$_out" ] || return 0
   printf '%s' "$_out" >&2
-  err "ASK-UNANSWERED: an ASK-family decision this pull raised (a conflict, a blend, a delete of a consumer-modified file or an ORPHANED-UNKNOWN file) no longer renders and no hook-written AskUserQuestion record quotes its digest, so it was decided without the operator. Ask each row above with AskUserQuestion, quoting its digest, then re-run. NOTHING HAS BEEN WRITTEN."
+  err "ASK-UNANSWERED: an ASK-family decision this pull raised (a conflict, a blend, a delete of a consumer-modified file or an ORPHANED-UNKNOWN file) no longer renders and no hook-written AskUserQuestion record quotes its digest, so it was decided without the operator. Ask each row above with AskUserQuestion, quoting its digest, then re-run. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded. NOTHING HAS BEEN WRITTEN."
 }
 # THE `--finish` LEDGER CHECK, BEFORE ANYTHING ELSE `--finish` DOES, HOWEVER IT WAS INVOKED: a stamp
 # advanced over a conflict resolved by hand with no operator answer is the decision the ask ledger
@@ -492,7 +542,7 @@ if [ "$CLASSIFY_CHECK" = 0 ]; then
     _fl_rows="$(pr_ledger_open "$_fl_gd")"
     if [ -n "$_fl_rows" ]; then
       printf '%s\n' "$_fl_rows" >&2
-      echo "apply: ASK-UNANSWERED: a decision this pull asked the operator (the rows above, from ${_fl_gd}/ai-dlc-pull/asks.tsv) was settled with no hook-written AskUserQuestion record quoting its digest. Ask each row with AskUserQuestion, quoting the full 64-hex digest, then re-run \`pull.sh $([ "$FINISH" = 1 ] && echo finish || echo apply)\`. NOTHING HAS BEEN WRITTEN." >&2
+      echo "apply: ASK-UNANSWERED: a decision this pull asked the operator (the rows above, from ${_fl_gd}/ai-dlc-pull/asks.tsv) was settled with no hook-written AskUserQuestion record quoting its digest. Ask each row with AskUserQuestion, quoting the full 64-hex digest, then re-run \`pull.sh $([ "$FINISH" = 1 ] && echo finish || echo apply)\`. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded. NOTHING HAS BEEN WRITTEN." >&2
       exit 3
     fi
   fi
@@ -658,7 +708,7 @@ if [ "$FINISH" = 0 ] && [ "$CLASSIFY_CHECK" = 0 ]; then
         elif [ "$_ra_un" -eq 0 ]; then
           say NOTE blockers-resolved "${UNION_REPORT#"${CONSUMER}"/}" "union-gate condition (1), decided on --verify exit 3: ${_ug_cause} No finding renders that the approval did not show (unseen=0), so the approval covers this region and no re-approval is asked.${_ar_note}"
         elif ra_recorded "$_ra_hist" "$_ra_dg" "$_ra_lb"; then
-          say NOTE blockers-resolved "${UNION_REPORT#"${CONSUMER}"/}" "union-gate condition (1), decided on --verify exit 3: ${_ug_cause} The ${_ra_un} unseen row(s) were re-approved: ${_ra_hist#"${CONSUMER}"/} holds an AskUserQuestion record quoting digest ${_ra_dg} answered '${_ra_lb}'.${_ar_note}"
+          say NOTE blockers-resolved "${UNION_REPORT#"${CONSUMER}"/}" "union-gate condition (1), decided on --verify exit 3: ${_ug_cause} The ${_ra_un} unseen row(s) were re-approved: ${RA_BY:-${_ra_hist#"${CONSUMER}"/} holds an AskUserQuestion record quoting digest ${_ra_dg} answered '${_ra_lb}'}.${_ar_note}"
         elif [ -n "$PR_RUN" ] && [ "$(pr_unseen_ask_count "$_ug_verr")" = 0 ]; then
           # THE NARROWED RE-APPROVAL (BL-1190 D-2), driver runs only: no unseen row belongs to an ASK
           # family, so nothing here is the operator's to answer. A NOTE, and one decisions row per
@@ -882,11 +932,16 @@ ap_pdiff() {
 DT_DIR=""
 if [ -n "$AP_TMP" ] && mkdir -p "$AP_TMP/detectors" 2>/dev/null; then DT_DIR="$AP_TMP/detectors"; fi
 detector_run() {
-  local _k="$1" _s="$2"
+  local _k="$1" _s="$2" _t0="$SECONDS" _r=0
   shift 2
   [ -n "$DT_DIR" ] || return 126
-  bash "$SELF/$_s" "$@" > "$DT_DIR/$_k.out" 2> "$DT_DIR/$_k.err"
+  bash "$SELF/$_s" "$@" > "$DT_DIR/$_k.out" 2> "$DT_DIR/$_k.err" || _r=$?
+  ap_timing "$_s" "$_t0" ran
+  return "$_r"
 }
+# ap_timing <program> <start> <how> -- pull-key.sh's timing row, only in a pull driver run. A site that starts a
+# detector without detector_run calls it itself.
+ap_timing() { [ -z "$PR_RUN" ] || pk_timing "$@"; }
 # detector_reuse <key> <script> <args…> -- detector_run, except that under a pull driver run whose
 # store matched F at the gate (PR_REUSE_OK) a call whose EXACT argv the render recorded is answered
 # from the record (stdout, stderr and exit, raw) and starts nothing. Any other argv runs the
@@ -897,7 +952,8 @@ detector_recorded() {
   [ "$PR_REUSE_OK" = 1 ] && [ -n "$DT_DIR" ] && pk_fetch "$PR_RUN/raw" "$DT_DIR/$1.out" "$DT_DIR/$1.err" "$SELF/$2" "${@:3}"
 }
 detector_reuse() {
-  if detector_recorded "$@"; then return "$PK_RC"; fi
+  local _t0="$SECONDS"
+  if detector_recorded "$@"; then ap_timing "$2" "$_t0" reused; return "$PK_RC"; fi
   detector_run "$@"
 }
 detector_refused() {
@@ -1798,12 +1854,15 @@ if [ "$FINISH" = 0 ]; then
 # The in-flight marker is written only AFTER these two refusals, so a stop here leaves the tree
 # exactly as it was -- no marker for the next push to block on over a tree nothing touched. A
 # marker a PREVIOUS aborted run left is not this run's to remove, and is left alone.
+_ap_t0="$SECONDS"
 if [ "$PR_REUSE_OK" = 1 ] && [ -n "$DT_DIR" ] && pk_fetch "$PR_RUN/raw" "$DT_DIR/pc.out" "$DT_DIR/pc.err" "$SELF/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER"; then
   PC_RC="$PK_RC"
+  ap_timing preclassify.sh "$_ap_t0" reused
   PC="$(cat "$DT_DIR/pc.out")" || PC_RC=125
 else
 PC="$(bash "$SELF/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>/dev/null)"
 PC_RC=$?
+ap_timing preclassify.sh "$_ap_t0" ran
 fi
 if [ "$PC_RC" -ne 0 ]; then
   err "preclassify.sh exited ${PC_RC} without classifying, so which files this pull writes, merges or deletes is UNKNOWN. NOTHING HAS BEEN WRITTEN to core. Run reconcile/preclassify.sh $DIST $BASE $THEIRS $CONSUMER directly, fix what it reports, then re-run apply with the same four arguments."
@@ -2078,7 +2137,9 @@ fi
 # carries its status, and this line keeps its column-0 opening: apply-restamp-worklist's BL
 # mutants anchor on it, and on the FIRST column-0 `fi` after it, so the refusal check sits below
 # that `fi` and reads the status with a default for the mutants that move this block.
+_ap_t0="$SECONDS"
 RLP_OUT="$(bash "$SELF/retired-layer-passage.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>"${DT_DIR:-/nonexistent-apply-staging}/rlp.err")"; RLP_RC=$?
+ap_timing retired-layer-passage.sh "$_ap_t0" ran
 RLP_N="$(printf '%s\n' "$RLP_OUT" | awk -F'\t' '$1=="RETIRED-LAYER-PASSAGE"{n++} END{print n+0}')"
 case "${RLP_N:-0}" in ''|*[!0-9]*) RLP_N=0 ;; esac
 if [ "$RLP_N" -gt 0 ]; then
@@ -3352,8 +3413,10 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
         "this apply could not mint the reconcile log name the owed-derivations record must carry (\`date -u\` answered '${_dts:-<nothing>}', not a UTC stamp), so the derivation differential was NOT run and no owed-derivations record was written. Make \`date\` available, then re-run this apply, or run the differential by hand with a name you will use for your log: \`${DD_CMD_HAND} --log-name reconcile-log-<UTC stamp, e.g. 20261031T210000Z>.md\`."
     else
       say NOTE reconcile-log-name "_bmad-output/ai-dlc-update/${DD_LOG}" "write this pull's reconcile log at exactly this path: the owed-derivations record, when this run appends a row, carries this name in its last field so the reader's OPEN line points at the log you write."
+      _ap_t0="$SECONDS"
       dd_out="$(unset VD_ALL; bash "$DD_HELPER" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" --record-owed "$DD_RECORD" --log-name "$DD_LOG" 2>&1)"
       dd_rc=$?
+      ap_timing derivation-differential.sh "$_ap_t0" ran
       # THE DIFFERENTIAL'S INFO, NOTE, UNASSESSABLE AND SUMMARY ROWS REACH THE MANIFEST, on every exit, as NOTE rows:
       # the case arms below read only NEWLY-FAILING and REFUSED, and nothing else of dd_out reached the operator.
       # dd_out carries stderr, so only an exact <class><TAB> prefix is a row. The detail's TABs become spaces: the
@@ -3547,7 +3610,9 @@ finish_verify_tree() {
     say WORKLIST finish-base-unverified "${_fv_stamp#"$CONSUMER"/}" "${_fv_why}. Whether this tree was brought to \`${THEIRS}\` is decided against the base it started from, and that base is not established, so nothing was verified and the stamp is not advanced. Re-run with the stamp's own \`commit:\`${_fv_sc:+ (\`${_fv_sc}\`)} as \`<base>\` -- the restamp-withheld row below echoes the \`<base>\` this command was given, so do not copy its command on this row."
     return 0
   fi
+  _ap_t0="$SECONDS"
   _fv_rows="$(bash "$SELF/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>/dev/null)"; _fv_rc=$?
+  ap_timing preclassify.sh "$_ap_t0" ran
   if [ "$_fv_rc" -ne 0 ]; then
     say WORKLIST finish-unverified-tree "" "preclassify.sh exited ${_fv_rc}, so which files are still at base is UNKNOWN and the stamp is not advanced. Re-run it by hand with the same four arguments and fix what it reports, then re-run --finish."
     return 0
@@ -4031,7 +4096,9 @@ if [ -x "$CONSUMER/scripts/ai-dlc/validate-hook-registration.sh" ]; then
   HR_VALIDATOR="$CONSUMER/scripts/ai-dlc/validate-hook-registration.sh"
 fi
 if [ -n "$HR_VALIDATOR" ]; then
+  _ap_t0="$SECONDS"
   hr_out="$(bash "$HR_VALIDATOR" --root "$CONSUMER" 2>&1)"; hr_rc=$?
+  ap_timing validate-hook-registration.sh "$_ap_t0" ran
   hr_names="$(printf '%s\n' "$hr_out" | sed -n 's@^ *\.claude/hooks/@@p' | tr '\n' ' ')"
   # THE VALIDATOR HAS TWO FAILURE LISTS AND PRINTS THEM IN TWO SHAPES, AND THE `sed` ABOVE CAN READ
   # ONLY ONE. UNREGISTERED names carry a `.claude/hooks/` prefix; DANGLING names -- registered, no
@@ -4332,8 +4399,10 @@ fi
 #
 # THE SAME SHAPE AS THE TRANSIENT-IGNORE ROW ABOVE, one declaration over. `aiDlcRoles` reaches a
 # consumer through the settings merge; `.claude/agents/<role>.md` is `render-agent-definitions.sh`
-# projecting that declaration, and on a PULL nothing calls it -- its only invocation site in the
-# distribution is `scripts/install.sh`, the path a NEW consumer takes.
+# projecting that declaration AND embedding the role file's text, so a pull that changes either one,
+# or the renderer, leaves the definition stale. No pull step renders. `scripts/install.sh` renders for
+# a NEW consumer; the agent-definitions step of `core/git-hooks/pre-push` renders an absent directory
+# and checks a present one on every push, where the project has enabled that hook.
 #
 # WHAT AN UNRENDERED PROJECTION COSTS. The definition is the ONLY channel that binds a role's
 # reasoning EFFORT, and it OUTRANKS the session's own resolution rather than filling a gap in
@@ -4352,7 +4421,9 @@ fi
 # cannot, because there is only one.
 #
 # WHY A `WORKLIST` ROW AND NOT A CALL. `.claude/agents/` is a user-owned directory and the
-# renderer DELETES stale generated files in it. This driver has no channel to obtain the
+# renderer DELETES its generated file there for every role it does not render (gone from `aiDlcRoles`,
+# no model, or a model key that does not resolve) and OVERWRITES whatever file sits at a pinned
+# role's name, its own or hand-written. This driver has no channel to obtain the
 # operator's gate on that edit -- the same reason `settings-merge.sh` is named rather than
 # called by the hook row. `--check` never writes, so it is safe from a driver.
 agent_definitions_row() {
@@ -4368,7 +4439,7 @@ if [ -f "$AD_RENDERER" ]; then
     0|3) : ;;
     1)
       say WORKLIST agent-definitions ".claude/agents/" \
-        "the rendered agent definitions do not match \`aiDlcRoles\` in this consumer's settings. A role with no current definition runs at the session's launch-flag or settings-resolved reasoning effort, not at the one \`aiDlcRoles\` configures for it — the definition's \`effort:\` frontmatter is the only channel that binds the role's own level, and the dispatch guard's prompt sentence measurably does not. Re-render: \`bash scripts/ai-dlc/render-agent-definitions.sh\` (it writes only \`.claude/agents/<role>.md\` for roles \`aiDlcRoles\` declares with a model, removes its own stale projections, and leaves any hand-written definition alone). A file this changes after the finish is recorded by moving your own edits aside, then ONE \`pull.sh record ${rec_cmd_args}-- <path>...\` naming every file this pull's rows had you edit (run it before deliver). Detail: $(printf '%s' "$ad_out" | tr '\n' ' ')" ;;
+        "the rendered agent definitions are not current. On a pull the usual cause is a role file that changed under the copy a definition embeds; a definition edited by hand, a missing definition, a change to \`aiDlcRoles\` or a change to the renderer itself gives this same row. The Detail names the roles and the check's finding, and it cannot tell a hand edit from the other causes: look at any definition you edited before you run the command. A role whose definition is missing, or declares another model or effort than \`aiDlcRoles\`, runs at the session's launch-flag or settings-resolved reasoning effort, not at the one \`aiDlcRoles\` configures for it; a stale embedded copy gives the teammate the old role text. Re-render: \`bash scripts/ai-dlc/render-agent-definitions.sh\`. It overwrites \`.claude/agents/<role>.md\` for every role \`aiDlcRoles\` pins with a model, hand-written or not, and removes its own generated file for every role it does not render: one no longer in \`aiDlcRoles\`, one with no model, and one whose model key does not resolve; it leaves unmarked files at other names alone. A role the Detail lists under \`unresolvable model key(s)\` needs its \`aiDlcRoles\`/\`aiDlcModels\` entry fixed first: the command does not clear that, and it deletes that role's generated definition. Where this project's \`.githooks/pre-push\` is enabled, a push with the definitions still not current fails on its agent-definitions step. A file the command changes after the finish is recorded by moving your own edits aside, then ONE \`pull.sh record ${rec_cmd_args}-- <path>...\` naming every file this pull's rows had you edit (run it before deliver). Detail: $(printf '%s' "$ad_out" | tr '\n' ' ')" ;;
     *)
       say DECISION agent-definitions-unreadable ".claude/agents/" \
         "the agent-definition check could not run, so whether this consumer's roles bind their configured effort is UNKNOWN — and unknown reads exactly like clean. Detail: $(printf '%s' "$ad_out" | tr '\n' ' ')" ;;

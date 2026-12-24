@@ -91,7 +91,15 @@ rc_die() { echo "retro-close: $*" >&2; exit "${RC_EXIT:-2}"; }
 
 # retro 7a: merge the retro PR, then read its state from GitHub
 cmd_merge() {
-  local pr="$1" MERGE_RC PR_STATE
+  local pr="$1" MERGE_RC PR_STATE rn=""
+  # This sprint's checkpoint decision to route here: refused while it is open. A retro with none starts no child for this.
+  if grep -q 'ROUTE retro S[0-9]' docs/escalations/pending.md 2>/dev/null; then
+    rn="$(LC_ALL=C awk '{ l = $0; gsub(/[*`]/, "", l) } l ~ /^[ \t-]*sprint_id[ \t]*:/ { sub(/^[^:]*:/, "", l); gsub(/[^0-9]/, "", l); print l; exit }' "$SD/pipeline-snapshot.md" 2>/dev/null)"
+    [ -n "$rn" ] || { echo "MERGE: HARD_BLOCK sprint — $SD/pipeline-snapshot.md names no sprint_id, so this sprint's checkpoint decision cannot be found; nothing was merged"; return 1; }
+  fi
+  if [ -n "$rn" ] && grep -qE "ROUTE retro S$rn([^0-9A-Za-z_-]|\$)" docs/escalations/pending.md; then
+    bash "$RC_DIR/deploy-validate-run.sh" routed "$rn" || { echo "MERGE: HARD_BLOCK checkpoint — sprint $rn's checkpoint decision is open; nothing was merged"; return 1; }
+  fi
   gh pr merge "$pr" --squash --delete-branch; MERGE_RC=$?
   PR_STATE="$(gh pr view "$pr" --json state --jq .state)" || PR_STATE=""
   if [ "$PR_STATE" = MERGED ] && [ "$MERGE_RC" = 0 ]; then

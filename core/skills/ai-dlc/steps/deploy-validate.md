@@ -56,7 +56,15 @@ SKILL.md Rule 32 touchpoint I applies before the deploy.
 `docs/operator-runbooks/deploy-protocol.md` (in `offset`/`limit` chunks of at most 16 KB) when it exists; otherwise read the
 `## Project Operations Protocol` and `## Deployment Commands` sections of `CLAUDE.md`. Its
 pre-deployment checks, rollback procedure and approval-required operations bind this step
-and every ops dispatch it makes.
+and every ops dispatch it makes. An operation that text says the operator performs, or calls not
+an agent action, is the operator's act: it is asked for and never put on the timed route. One it
+says needs approval is put there as an act that cannot be undone (`escalations.md`, "Timed
+decisions"). The `ops` seat prepares it; the lead runs its one command itself, through
+`timed-decision.sh pre-act`.
+
+**Every decided value that ships was released first.** Before the first deploy command run
+`bash scripts/ai-dlc/timed-decision.sh arm --before-deploy --sprint S<N>`, exit 0 required. An
+address, a wallet or a secret with no operator source is the operator's to supply.
 
 **Pre-roll reads run before the first deploy command.** Before
 `{deploy_command}` runs, the lead reads every owed predicate as §4b does
@@ -133,8 +141,10 @@ that triggers one.
 
 The agent STAGES it and the operator FIRES it, per Rule 13's carve-out.
 Each firing needs explicit in-session operator authorization recorded per
-action; a standing "proceed" or a resume prompt is not authorization, and
-one acknowledgement never covers a batch.
+action, or a timed decision naming that one action with
+`**Act performer:** operator`; a standing "proceed" or a resume prompt is not
+authorization, and one acknowledgement never covers a batch. A MATCH
+authorizes staging; it never authorizes firing.
 
 Before soliciting that authorization, the lead MUST verify the go/no-go
 probe exercises the operation's own blast radius, not a steady-state proxy:
@@ -227,6 +237,7 @@ four fields below FAILS the gate the same way.
 
 If live infrastructure is unreachable (VPN down, SSM broken, cloud
 outage), file HARD_BLOCK — do NOT present PVC without smoke evidence.
+Restoring access is the operator's act: that entry never goes on the timed route.
 
 **§3b's and §4b's read-only work is dispatched beside smoke, not after it.**
 When §2b's freshness gate passes, the lead dispatches §3b's telemetry and
@@ -392,23 +403,26 @@ the gate log.
    result is FAILED under every one of the three. The disposition
    question marks one of `approved-deferral`, `do-now` and `descope`
    `(Recommended)` and cites the `HARD_BLOCK` entry by `path:line`.
-   The lead asks for the
-   disposition by `AskUserQuestion` with a second question in the same
-   call, asking the last sprint a deferral covers, whose options are exactly
+   The lead puts the
+   disposition as ONE timed decision (`escalations.md`, "Timed decisions") that also names
+   the last sprint a deferral covers, whose options are exactly
    `Deferred through S<N>` to `Deferred through S<N+3>`, N the current
    sprint, which the entry's header names as `S<N>`, one of them marked
    `(Recommended)`, and whose question text cites the `HARD_BLOCK` entry by
-   `path:line`; the deferral's lifetime is the operator's to set. Its
-   answer is used only when the first answer is `approved-deferral`. On
+   `path:line`; the deferral's lifetime is the operator's to set. That sprint is used only when the disposition is `approved-deferral`. On
    an `approved-deferral` the lead writes
    `**Deferred through:** S<n> | <id>[, <id>...]` on the entry, in the
-   same edit as its status, with n from that answer and each failing
-   test id the deferral covers as the smoke output reports it, and the
+   same edit as its status, with n from that sprint and each failing
+   test id the deferral covers as the smoke output reports it. When the operator answered, the
    entry's first `Operator authorization:` line quotes both answers
    whole, a ` (Recommended)` suffix included, in question order, as its one quoted text,
    `"<disposition answer> Deferred through S<n>"` (for example
    `"approved-deferral Deferred through S<n>"`). No other disposition writes the
    field.
+   The decision's `(Recommended)` line carries `RESOLVE <the entry's header>` and both values (for
+   example `approved-deferral, Deferred through S<n>`). When it was released unanswered, the entry
+   carries `**Timed decision:**` in place of the quote and the field takes its value from that line. A
+   `do-now` that redeploys names its command there as an act that cannot be undone.
 A deployment with failing smoke tests is a broken deployment. Do not
 present it to the human for validation.
 
@@ -588,7 +602,7 @@ each id, in BOTH views, only by one of:
    waiver owes §5's Red-gate dispositions slot with token `descope`. The
    `HARD_BLOCK` id a waived AC owes is the waiver entry's own when that entry
    is a Tier 1 `HARD_BLOCK`; otherwise the lead files a `HARD_BLOCK` that
-   cites the waiver's `**Operator authorization:**` line, disposition
+   cites the waiver's `**Operator authorization:**` or `**Timed decision:**` line, disposition
    `descope`. The Red-gate dispositions line and the Locked-requirement
    coverage line quote the `WAIVED-BY-RULING` entry id beside that
    `HARD_BLOCK` id.
@@ -755,7 +769,7 @@ See: _bmad-output/planning-artifacts/s<N>/locked-requirements.md
 [If multi-sprint: "Sprint 1 of N complete. Awaiting your validation
 before proceeding to Sprint 2."]
 [If single sprint: "Sprint complete. Retro will run next."]
-Operator action: [the exact reply that validates the sprint, or the fixes to name first, and an answer to each item under Decisions for You]
+Operator action: [the exact reply that validates the sprint, or the fixes to name first, and an answer to each item under Decisions for You; then the time this sprint is routed on without a reply]
 ```
 
 **The checkpoint is rendered from records.** `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` prints the checkpoint skeleton. The lead writes `### What Was Built` and `### Decisions for You`, marks each coverage line by the rules below, records the cluster exclusions, and presents the result.
@@ -819,10 +833,10 @@ An `operation` bullet is `delivered` only on the gate-log `file:line` of a §3, 
 That row names the bullet's target, and a bullet naming several targets cites one such row for each of them.
 "This deploy" is any deploy made under this sprint's deploy-validate, each later roll included, never a prior sprint's; the line names, beside each cited row, the deployed sha of the service that wrote the row, so the operator can see a stale row, and no rule reads that sha as a verdict.
 Not admissible for an `operation` bullet: a unit, integration or test-double result; a health-only or availability-only record; a record none of whose rows names the bullet's target; a §3b zero-expected-activity PASS; a `NOT_EVALUATED` record.
-An `artifact` bullet's evidence is the trunk merge sha and the `file:line`, or a verification command's output, at the deployed sha; a `constraint` bullet's evidence is `honoured —` and a read showing the forbidden event absent, beside its control; a `decision` bullet's evidence is the captured operator answer's `file:line`.
+An `artifact` bullet's evidence is the trunk merge sha and the `file:line`, or a verification command's output, at the deployed sha; a `constraint` bullet's evidence is `honoured —` and a read showing the forbidden event absent, beside its control; a `decision` bullet's evidence is the captured operator answer's `file:line`. A `decision` bullet a timed decision released cites `timed DP-<s>-<n>` instead.
 A bullet some of whose clauses are delivered and some not is `partial`, never `delivered`, unless its one undelivered action is a degraded branch the operator accepted, which is `descoped` as above; a `partial` line names each delivered clause with its evidence and each other clause as `phased — <story>`, `operator-owned — <LR id>` or undelivered.
 A `phased —` clause is one a later phase of the same Rule 14 plan delivers: it owes nothing until the plan's final checkpoint, every `phased` rule below applies to it as to a `phased` bullet, and at that final checkpoint one not delivered is an undelivered clause.
-An `operator-owned —` clause is one that the operator's own locked text, a bullet carrying no `(lead interpretation)` label, assigns to the operator or excludes; it owes no disposition.
+An `operator-owned —` clause is one that the operator's own locked text, a bullet carrying no `(lead interpretation)` label, assigns to the operator or excludes; it owes no disposition. A `(lead interpretation, timed DP-<s>-<n>)` label counts as that label.
 Every undelivered clause of a `partial` bullet owes the Tier 1 `HARD_BLOCK` with a recorded disposition that a deferred bullet owes, and the checkpoint is withheld for it as for a deferred bullet.
 A bullet a later phase of the same Rule 14 plan delivers is marked
 `phased — <the story or stories that deliver it>`.
@@ -849,13 +863,13 @@ in the block.
 **The checkpoint is not presented while any locked requirement that
 needs one lacks a recorded disposition.**
 The channel is the one a red gate already uses: the lead files the Tier 1
-`HARD_BLOCK` in `docs/escalations/pending.md`, marks the pause per Rule 3
-(`touch _bmad-output/pipeline-paused.flag`) and STOPS, and the lead
-records the operator's disposition — `approved-deferral` / `do-now` /
-`descope` — on that entry with its `Operator authorization:` citation.
+`HARD_BLOCK` in `docs/escalations/pending.md`, puts it to the operator on the
+timed route with no pause flag, holds the checkpoint until it is settled, and
+records the disposition — `approved-deferral` / `do-now` /
+`descope` — on that entry with its `Operator authorization:` or `Timed decision:` citation.
 An operator reply to the checkpoint does not stand in for a recorded
 disposition.
-A `(lead interpretation)` bullet the operator confirmed (`requirements.md` §3) is marked by its kind like any other, one struck or reworded is marked `descoped` quoting its `HARD_BLOCK` id and `descope` token, and one still unanswered at the checkpoint is a requirements-gate defect: report it and treat the bullet as deferred, owing its `HARD_BLOCK`.
+A `(lead interpretation)` bullet the operator confirmed, or a timed decision released (named `timed DP-<s>-<n>` and never as the operator's words) (`requirements.md` §3), is marked by its kind like any other, one struck or reworded is marked `descoped` quoting its `HARD_BLOCK` id and `descope` token, and one still unanswered at the checkpoint is a requirements-gate defect: report it and treat the bullet as deferred, owing its `HARD_BLOCK`.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: a generic checkpoint
 reply accepted as the operator's word on a locked requirement left
@@ -874,8 +888,8 @@ log, and presentation is refused mechanically while a non-delivered
 bullet has no matching disposition.
 
 **A locked-requirement `approved-deferral` names what it parks and until when.**
-The lead asks the last sprint the deferral covers in the same `AskUserQuestion`
-call as the disposition, as section 3 item 6 asks it, and the entry's first
+The lead names the last sprint the deferral covers in the same timed decision
+as the disposition, as section 3 item 6 puts it, and, when the operator answered, the entry's first
 `Operator authorization:` line quotes both answers as item 6 states. On an
 `approved-deferral` the lead writes `**Deferred through:** S<n> | <CO-id>[, <CO-id>...]`
 on the entry, in the same edit as its status, naming every `CO-` item of the
@@ -884,7 +898,7 @@ is scoped to the sprint its header names, `S<N>`, and writes
 `**Deferred through:** S<N>` with no ids. `steps/carry-over-evaluation.md`
 §4 asks the operator again about each parked item once its sprint has passed.
 
-**Disposition asks known at the same point go in one `AskUserQuestion` call.** Before the first disposition ask of section 3 item 6 or §4b, run `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` and mark its Locked-Requirement Coverage lines by the rules above, so every locked requirement that owes a `HARD_BLOCK` disposition is known together with the smoke and deferred-AC dispositions. Put every disposition known at that point, and any live-mutation authorization known at the same point, in one `AskUserQuestion` call of up to 4 questions, and use a further call only for what does not fit. These are pre-checkpoint asks: the rule that checkpoint items are not each put by `AskUserQuestion` (Decisions for the operator, below) does not reach them. An ask known earlier is never held back to batch it (`rule-bodies/rule-11.md`, dispatch, then ask).
+**Dispositions known at the same point are put together, each under its own heading in the message that ends the turn.** Before the first disposition of section 3 item 6 or §4b, run `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` and mark its Locked-Requirement Coverage lines by the rules above, so every locked requirement that owes a `HARD_BLOCK` disposition is known together with the smoke and deferred-AC dispositions. Put every disposition known at that point, and any live-mutation authorization known at the same point, together. One known earlier is never held back to batch it (`rule-bodies/rule-11.md`, dispatch, then ask).
 
 **A question whose options do not change what happens next is not asked.** "No action needed — proceed?" is such a question: report the item under `### For Your Information` and proceed.
 
@@ -908,8 +922,8 @@ Information` citing its id, never left out, so the operator can
 override it. That line states what the override would undo. An item that asks nothing of the operator -- a status, a
 fact already acted on -- goes under `### For Your Information` or is left
 out, never under `### Decisions for You`; with no decision owed that
-block reads `none`. These items belong to the prose checkpoint (Rule 3
-pause (b)) and are not each put by `AskUserQuestion`. An item the
+block reads `none`. Each is its own timed decision in the message section 6 ends the turn on
+(Rule 3 pause (b)), never an `AskUserQuestion`. An item the
 operator answers by reporting an act follows Rule 11(a)'s attested-act
 paragraph.
 
@@ -924,10 +938,15 @@ anything besides validation.
 
 ### 6. Wait for Human
 
-First, mark the pause so the Stop hook does not push you past this
-checkpoint (Rule 3): `touch _bmad-output/pipeline-paused.flag`.
+**End the turn on the checkpoint, on the timed route.** Set no pause flag. The message holds, in this
+order: the checkpoint body, whose `Operator action:` line asks for a review of the deployed
+instance; one timed decision per item under §5's `### Decisions for You`; and last the one that
+routes the sprint, whose `(Recommended)` line carries `ROUTE retro S<N>`, or `ROUTE next S<N>` when
+more sprints remain (`escalations.md`, "Timed decisions"). The routing entry repeats that literal on
+its `**Decision/Question:**` line and carries `**Reversible:** <the snapshot-update.sh command that
+sets this step again>`.
 
-**STOP.** Wait for the human to:
+Until the stated time the human may:
 1. Review the deployed production instance
 2. Answer each item under §5's `### Decisions for You`, open `HARD_BLOCK` and `DEFERRAL_REQUEST` entries included
 3. Override any `DECIDED_AUTONOMOUSLY` entry listed under §5's `### For Your Information`, or a standing-ruling release cited there
@@ -939,7 +958,13 @@ keeps its own recorded `HARD_BLOCK` disposition.
 
 ### 7. Post-Validation Routing
 
-After human validates:
+After the human validates, or the routing decision's time has passed with no reply:
+
+The route is written only by `bash scripts/ai-dlc/deploy-validate-run.sh route retro|next <N> DP-<s>-<n>`,
+after `bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release ROUTE retro|next S<N>` exits 0, or, when the operator
+replied, by `route retro|next <N> --operator-reply '<that message's heading in operator-requests-history.md>'`.
+It prints that reply: one that asks for fixes, or answers only some of the items, is not a
+validation. On exit 1 nothing was written; act on the `ROUTE: HARD_BLOCK` line.
 
 - If **human requests fixes:** dispatch `dev` for the fixes, `code-reviewer`
   to re-review the changed files, and `qa` to re-validate affected stories
@@ -949,7 +974,7 @@ After human validates:
   checkpoint re-presentation stay on the lead.
 
 - If **multi-sprint and more sprints remain:** Update sprint-status.yaml,
-  then run `bash scripts/ai-dlc/deploy-validate-run.sh route next`, and then **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/implementation.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
+  then run the `route next` form above, and then **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/implementation.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
 
 - If **single sprint or final sprint:** Proceed to retro, once every
   locked requirement that needs a disposition under §5's
@@ -957,11 +982,7 @@ After human validates:
   disposition — the operator's validation reply is not one.
 
   1. Refresh `## Pipeline Position` in `_bmad-output/pipeline-snapshot.md`
-     FIRST, OVERWRITING the existing `current_step_file` bullet rather than
-     adding a second live one — `steps/gate-validation.md`'s Pipeline Position
-     bullet states the rule and the labelled-key exception. Write it with
-     `snapshot-update.sh --set current_step_file retro.md 'Pipeline Position'`
-     and `--set last_completed_step_file deploy-validate.md 'Pipeline Position'`:
+     FIRST, with the `route retro` form above and never by hand. It writes
      `current_step_file: retro.md`,
      `last_completed_step_file: deploy-validate.md` (production validation
      checkpoint confirmed). Leave `last_gate_passed` as it stands — this step

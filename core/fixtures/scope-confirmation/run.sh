@@ -1047,5 +1047,38 @@ if cmp -s "$EQ/aac.ip.out" "$EQ/aac.cl.out" && cmp -s "$EQ/aac.ip.err" "$EQ/aac.
   ok "cli-aac-capture: the hook program records the answer under the same SHA256 and emits the same output as the in-process call, exit 0"
 else bad "cli-aac-capture: the hook program and the in-process call differ, or the capture holds no SHA256 of the answer (in-process rc=$(cat "$EQ/aac.ip.rc") / program rc=$(cat "$EQ/aac.cl.rc"))"; fi
 
+# --- TS: `scope_confirmed: timed`. The validator runs from a copy beside a stub timed-decision.sh, with NO answers file
+# in any cell, so each is what the validator does with that program's answer. The stub's decision was shown at
+# 2026-12-01T10:00:00Z, which the deferred-items arm and the locked-scope arm each compare against.
+. "$HERE/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
+TSD="$WORK/ts"; mkdir -p "$TSD"; cp "$VALIDATOR" "$TSD/"; timed_answer "$TSD"
+sed -e 's/^- scope_confirmed: .*/- scope_confirmed: timed/' -e 's/^- scope_confirmed_cite: .*/- scope_confirmed_cite: DP-319-1/' "$LS/snap-cited.md" > "$LS/snap-timed.md"
+grep -v scope_deferred_items "$LS/snap-timed.md" > "$LS/snap-timedabsent.md"
+ls_esc tslate 2026-12-02T00:00:00Z DEFERRAL_REQUEST "defer CO-S319-COLLECT-REWARDS-X to a later sprint."
+TS_BIND="DP-319-1 --release Confirm scope S319 $LS_RQ"
+export STUB_RELEASES="$TS_BIND --also CO-S319-RATIFIED-DEFER"
+ts_run() { # <snapshot> <escalations world> -> TS_OUT, TS_RC
+  TS_OUT="$(inproc_run "$TSD/${VALIDATOR##*/}" vscf_main --snapshot "$LS/snap-$1.md" --answers "$WORK/no-such-answers.md" \
+    --backlog "$LS/backlog.md" --repo "$REPO_STD" --requests "$LS/requests.md" --escalations "$LS/esc-$2.md" 2>&1)"; TS_RC=$?
+}
+ts_is() { # <cell> <rc> <text> <what it shows>
+  if [ "$TS_RC" = "$2" ] && grep -qF -- "$3" <<<"$TS_OUT"; then ok "$1: $4"; else bad "$1: rc=$TS_RC, wanted $2 with '$3': $TS_OUT"; fi
+}
+ts_run timed fire
+ts_is ts1 0 "locked_scope_deferrals_scanned: 0 " "a released decision confirms the scope with no answers file, and a deferral filed before it was shown is quiet"
+ts_run timed tslate
+ts_is ts2 1 "locked id(s): CO-S319-COLLECT-REWARDS-X" "a deferral filed after the decision was shown is refused"
+STUB_RELEASES="$TS_BIND" ts_run timedabsent fire
+ts_is ts3 1 "no 'scope_deferred_items' field" "an absent deferred-items field is judged at the time the decision was shown"
+STUB_RELEASES="$TS_BIND --also CO-S319-ANOTHER" ts_run timed fire
+ts_is ts4 1 "does not release this sprint's scope" "a decision that did not name the deferred id is refused"
+STUB_RC=4 STUB_OUT='TIMED-ANSWERED 2026-12-01T10:05:00Z -- (typed)\nBODY Confirm scope S319' ts_run timed fire
+ts_is ts5 0 "scope_confirmed: timed" "the operator's own confirmation typed inside the window counts"
+STUB_RC=4 STUB_OUT='TIMED-ANSWERED 2026-12-01T10:05:00Z -- (typed)\nBODY drop the second item' ts_run timed fire
+ts_is ts6 1 "answered the scope decision DP-319-1 with something other than" "any other reply is a correction"
+STUB_RC=3 STUB_OUT='TIMED-UNVERIFIABLE no session id' ts_run timed fire
+ts_is ts7 3 "could not be verified here" "a decision that cannot be verified here is PENDING"
+unset STUB_RELEASES
+
 echo
 report_end scope-confirmation

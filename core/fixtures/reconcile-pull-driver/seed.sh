@@ -163,7 +163,7 @@ prd_seed_res() { # <world>
 # 3 a fixed string the sentinel holds until the pull writes it, 4 (optional) a detector to refuse (exit 2).
 # The canonical argv is pull-key.sh's: the operand after --bucket-rows, --ld-rows or --ud-rows is the blob id
 # of that file. The rows are the in-world count of detector starts; nothing here reads elapsed time.
-PRD_DETECTORS="preclassify.sh unregistered-drift.sh layer-drift.sh hard-blockers.sh ledger-reverify.sh relabel-extension-checks.sh retired-layer-token.sh"
+PRD_DETECTORS="preclassify.sh unregistered-drift.sh layer-drift.sh hard-blockers.sh ledger-reverify.sh relabel-extension-checks.sh retired-layer-token.sh predicate-differential.sh"
 prd_instrument() { # <reconcile copy> <switch file>
   local r="$1" sw="$2" wrap det tmp n
   wrap="$(cd "$r/.." && pwd)/prd-wrap.sh" || return 1

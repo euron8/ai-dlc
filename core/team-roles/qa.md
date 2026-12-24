@@ -582,10 +582,10 @@ Follow the three-tier escalation model in SKILL.md Rule 12:
   test environment issue that prevents validation and cannot be worked
   around): Append to `docs/escalations/pending.md`, mark task BLOCKED,
   message lead (`SendMessage` `to: "main"`), move to next unblocked task.
-  Human resolves at production validation checkpoint.
+  The operator's answer, or the timed decision the lead puts to them, resolves it.
   A `requirement divergence` HARD_BLOCK from the Validation Checklist is the
   exception: QA writes `Verdict: NEEDS_REWORK` instead of marking the task
-  BLOCKED, and the lead asks the operator (see the locked-requirements appendix).
+  BLOCKED, and the lead puts it to the operator on the timed route (see the locked-requirements appendix).
 - **DECIDED_AUTONOMOUSLY** (ambiguous acceptance criteria that can be
   reasonably interpreted, judgment calls on test coverage sufficiency):
   Make the best decision, document rationale in

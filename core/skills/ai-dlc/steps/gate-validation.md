@@ -369,7 +369,8 @@ Two arms, either satisfies (dual-arm OR):
   summary line. An `OVERRIDDEN` entry naming a core check N is stood down by the
   same superseding entry only when Check N's latest row is `FAIL_WAIVED` under an
   expired `SUPPRESSED` waiver that targets `[core] N`; on a plain `FAIL` row for N
-  the gate still fails on that `OVERRIDDEN` entry. One operator turn buys one
+  the gate still fails on that `OVERRIDDEN` entry. One operator turn, or one timed
+  decision whose `(Recommended)` line carries `renewal <k>` for the k-th renewal, buys one
   window, charged only by gates that record a row for the suppressed
   `[catalog] check`, counted as above. Once the superseding entry is past its own
   `**Expires after:**`, the check's latest recorded row decides: a `FAIL_WAIVED` row fires the expiry FAIL of whichever of
@@ -400,8 +401,8 @@ Two arms, either satisfies (dual-arm OR):
   file is a REFUSAL (exit 2, `REFUSED: escalation archive ...`), never a pass.
 - **The blocking clause is SCOPED BY SPRINT, and the entry header carries the scope.**
   If an entry has status `HARD_BLOCK`, is not RESOLVED, and its header names THIS
-  sprint, do NOT proceed. `touch _bmad-output/pipeline-paused.flag` (Rule 3), then
-  report the block and wait for human input. The sprint predicate is Check 2a's, and
+  sprint, do NOT proceed: the gate waits until the entry is released, by the operator's
+  answer or by the timed decision it was filed on (`escalations.md`, "Timed decisions"). The sprint predicate is Check 2a's, and
   it is the same one `validate-escalation-resolution.sh` applies: `S<N>` in the
   header, not followed by another digit.
 - **A `HARD_BLOCK` filed by an EARLIER sprint is SURFACED, not blocking, at an
@@ -420,12 +421,16 @@ Two arms, either satisfies (dual-arm OR):
   sprint elapse buys a gate, never a disposition.
 - **An entry whose header names NO sprint blocks at EVERY gate.** An unknown sprint is
   not a past one, and this arm fails closed.
-- `DECIDED_AUTONOMOUSLY` entries do not block. They are informational.
+- `DECIDED_AUTONOMOUSLY` entries do not block. They are informational. One that an
+  earlier commit holds as `HARD_BLOCK` FAILS at Check 2a.
+- **Run `bash scripts/ai-dlc/timed-decision.sh arm`. Exit 0 required.** It re-verifies every
+  timed decision about an act that cannot be undone whose time passed since the previous
+  gate, and exits 1 naming each act the transcript does not date to its own check.
 - `SUPPRESSED` entries do not block **while in force**. They name a check, an
-  expiry and an operator citation, and the script above adjudicates them. Past
+  expiry and an operator citation or timed decision, and the script above adjudicates them. Past
   expiry with the named check still failing, the gate FAILS and the prior
   citation may not be re-cited — re-suppression is a new entry and a new
-  operator turn, and that entry, while in force, supersedes the expired one as
+  operator turn or timed decision, and that entry, while in force, supersedes the expired one as
   stated under the suppression lifetimes above. This holds for an escalated `adjudication: llm` check too:
   Check 26's validator consults the same script, verifies the citation against
   the corpus its `--transcript-dir` names, and a covered `FAIL` does not block
@@ -449,7 +454,8 @@ Two arms, either satisfies (dual-arm OR):
   invocation of workflow `<name>` after `<date>`", "release of
   `<package>` version `>=X.Y`", "fix-forward PR lands". Deferrals
   missing a valid signal MUST be escalated as `HARD_BLOCK` for
-  root-cause investigation rather than accepted. Gate FAILS if a
+  root-cause investigation rather than accepted, and that entry goes on the timed
+  route (`escalations.md`, "Timed decisions"). Gate FAILS if a
   deferral entry in scope for this gate lacks a valid reopen signal.
 
 ### 2a. Escalation resolution operator-citation?
@@ -459,7 +465,9 @@ A HARD_BLOCK exists because the decision is the operator's. Marking one
 `RESOLVED` (or a `DECIDED_AUTONOMOUSLY` entry `OVERRIDDEN`) asserts the
 operator adjudicated it — so the entry MUST carry
 `**Operator authorization:** <ISO ts> | "<verbatim operator quote, ≥12 chars after whitespace is collapsed>"`
-(see `escalations.md`; a short message is quoted whole).
+(see `escalations.md`; a short message is quoted whole),
+or `**Timed decision:** DP-<s>-<n>` naming a decision the operator was shown and let
+pass (`escalations.md`, "Timed decisions").
 
 **Check.** Invoke `scripts/ai-dlc/validate-escalation-resolution.sh --escalations
 docs/escalations/pending.md --sprint <N> --transcript <this session's
@@ -595,7 +603,8 @@ uncovered elements, re-validate the story, and re-run Check 3a. If
 the story cannot reasonably be expanded to cover the requirement
 (because the requirement is larger than one story's scope), escalate
 as Rule 12 HARD_BLOCK with `requirement divergence` as the blocker
-type and the original requirement quoted verbatim.
+type and the original requirement quoted verbatim, on the timed route
+(`escalations.md`, "Timed decisions").
 
 ### 3b. Locked-requirement full-text anchor integrity (story gates).
 <!-- CHECK_LOADED: 3b -->
@@ -920,6 +929,7 @@ The one exception on the transcript route is a disposition-shaped quote, `Strike
 The adjudicator records which route verified the entry: `MATCH` from the transcript, or the captured-answer line on stderr.
 An `**Operator authorization:**` line without a time of day, hours and minutes, does not verify.
 `--accept-captured` is passed only here, for Check 9's retro acceptance, and `NOMATCH-TRANSCRIPT-PRUNED` acquits nothing anywhere else.
+A cited entry carrying `**Timed decision:** DP-<s>-<n>` in place of that line verifies on exit 0 of `timed-decision.sh verify DP-<s>-<n> --release ENTRY "<that entry's header>" --dir <that same directory>`, and the `**Proceeds at:**` time of that decision is its timestamp.
 Any cited entry, `RESOLVED` or `SUPPRESSED`, counts only if its `**Operator authorization:**` timestamp is at or after the `Timestamp:` of the `## Gate Log: Sprint <N>` section that first records that deviation.
 Where that section has no `Timestamp:` line, the floor is the latest ISO-8601 timestamp in that section's body, the one that bounds the section's write time from below, and where the body carries none the floor is unmet and the acceptance fails.
 Only a body timestamp with a time of day counts toward that floor, written `YYYY-MM-DDTHH:MM` with a `T` and optional seconds and zone; a date-only value or a space-separated date and time is not counted, so a body carrying only those leaves the floor unmet and the acceptance fails.
@@ -1200,7 +1210,7 @@ lacks:
   `user_request_verbatim`, `user_request_cite`, `bug_signal_present`
   (yes/no), `carryover_or_sprint_signal_present` (yes/no),
   `clarification_asked` (yes/no/n-a), `scope_confirmed`
-  (confirmed/corrected) and `scope_confirmed_cite`.
+  (confirmed/corrected/timed) and `scope_confirmed_cite`.
   `scope_confirmed` records what the operator did at the Rule 3(d)
   sprint-scope pause point, and `scope_confirmed_cite` is the `SHA256:` of
   the `operator-answers-history.md` entry holding their selection, or the
@@ -2389,7 +2399,7 @@ parked a live pipeline for a day.)
 and all three take the same exit — a resolution record — so a cycle stopped and released
 repeatedly presents to every one of them as a cycle being legitimately resolved. Nothing
 counted how often. Arm I does: past the first, the newest record must declare a kind whose
-claim is checked against the bytes — `CUT_SCOPE` (the artifact must shrink) or
+claim is checked against the bytes — `CUT_SCOPE` (the artifact shrinks, or `scope_delta` quotes a span that was removed) or
 `REVERT_REPAIR` (`artifact_sha_after` must match a sha an earlier pass notarized).
 `CHANGE_APPROACH` and `RESTART_CYCLE` cannot be anchored arithmetically, as arm F5 says of
 them, so a second one of those is the cycle trying again at the same size. The block lifts
@@ -2914,7 +2924,8 @@ structured intake the operator fills in directly.
 - Exit 0 printing `SKIPPED-PRE-ADOPTION` — Checks 29, 30 and 31 report that same
   token and do not run. **Record the token in the gate log.**
 - Exit 2 (`PENDING`) — the gate FAILS. Escalate as Rule 12 HARD_BLOCK once; the
-  operator declares the floor with `--declare <sprint>`.
+  floor is declared with `--declare <sprint>`, by the operator or on a timed decision that
+  releases `DECLARE spec-adoption <sprint>`.
 - Exit 1 — the declaration exists and is malformed. The gate FAILS.
 
 **A missing declaration is never a pass.** A scope clause that skipped the spec
@@ -3368,8 +3379,9 @@ the identifier proxy redundant.
 _bmad-output/pipeline-snapshot.md --answers
 _bmad-output/operator-answers-history.md --backlog
 _bmad-output/planning-artifacts/carry-over-backlog.md`; exit 0 required. The routing record's
-`scope_confirmed` must read `confirmed` or `corrected`, and `scope_confirmed_cite`
-must resolve to a `SHA256:` entry the PostToolUse capture hook wrote — or be the
+`scope_confirmed` must read `confirmed`, `corrected` or `timed`. With `timed`,
+`scope_confirmed_cite` names the `DP-<s>-<n>` that released this scope, and the script
+verifies it; otherwise `scope_confirmed_cite` must resolve to a `SHA256:` entry the PostToolUse capture hook wrote — or be the
 literal `none` against a capture file holding no entries at all.
 `scope_deferred_items` must be `none` or a one-line bracketed list whose every id
 is well-formed and resolves to a `### <id>` item, not CLOSED, in the carry-over
@@ -3379,7 +3391,7 @@ next sprint's carry-over evaluation will read it.
 **The locked-scope arm refuses a lead-deferred confirmed item.** The check also reads
 `_bmad-output/operator-requests-history.md` and `docs/escalations/pending.md`, and exits 1
 on any entry whose canonical status is `DEFERRAL_REQUEST`, filed at or after the hook's
-timestamp on the cited scope answer, that names a confirmed item: a carry-over id the
+timestamp on the cited scope answer (for `timed`, the time the decision was shown), that names a confirmed item: a carry-over id the
 operator's ask named (the entry `user_request_cite` resolves to) or a `CO-S<sprint_id>-`
 id. Put that deferral to the operator as a Rule 12 HARD_BLOCK instead
 (`carry-over-evaluation.md` §4). A leg that cannot be read — no resolvable ask cite, no
@@ -3527,7 +3539,7 @@ it: every re-run walks the same range and stops on the same sha. When an entry
 in `docs/escalations/pending.md` or `pending-archive.md` names the first `FAIL`
 sha (a hex prefix of 7 or more characters) and is `**Status:** RESOLVED` or
 `OVERRIDDEN` with an `**Operator authorization:**` citation, as `escalations.md`
-defines one, the script re-audits from that sha forward and maps that run. The
+defines one, or with a timed decision that releases `AUDIT-PAST <that full sha>`, the script re-audits from that sha forward and maps that run. The
 citation's shape is decided by `validate-escalation-resolution.sh`, and Check 2a
 verifies it against the transcript. Without that entry the gate keeps FAILING
 after a fix-forward. That is the guard holding, not a wedge to work around. Never
@@ -3706,5 +3718,5 @@ The lead may not authorize itself to:
 
 **`DECIDED_AUTONOMOUSLY` does NOT clear either**, and that exclusion is the
 point: it is the lead authorizing its own deviation. Both lift on an operator
-authorization carrying the verbatim citation Check 2a verifies, and on nothing
-else.
+authorization that Check 2a verifies, the verbatim citation or a released timed
+decision, and on nothing else.

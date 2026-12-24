@@ -858,7 +858,10 @@ fi
 # RAISED 48413 -> 48530 by exactly the measured overrun: the operator ordered the roll call moved into the repo
 # as docs/roll-call.md, and CLAUDE.md's build process gained the one line that carries it (resident-context.md).
 # A6 WAS OBSERVED FAILING AT 48530/48413 BEFORE THE CEILING MOVED.
-DURABLE_MAX="${AI_DLC_DURABLE_BYTES:-48530}"
+# RAISED 48530 -> 50159 by exactly the measured overrun, ON THE OPERATOR'S RULING OF 2026-12-23:
+# `operator-rulings.md` gained the box-load directions, 1633 bytes, against 4 free; one clause cites its enforcer,
+# `core/scripts/slot-pool.sh`. A6 WAS OBSERVED FAILING AT 50159/48530 BEFORE THE CEILING MOVED.
+DURABLE_MAX="${AI_DLC_DURABLE_BYTES:-50159}"
 durable_files() {
   printf '%s\n' CLAUDE.md
   for f in $(rule_files); do has_paths_key "$f" || printf '%s\n' "$f"; done

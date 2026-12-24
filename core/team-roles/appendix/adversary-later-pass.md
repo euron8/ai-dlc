@@ -10,6 +10,11 @@ in `validate-adversarial-convergence.sh`. A CRITICAL always blocks, whatever tex
 repair-introduced MAJOR is still owed a repair: its key closes only as `repaired`, never as
 `DEFERRED`.
 
+**The confirming pass.** A pass inside the ceiling only because its repair-introduced MAJORs were subtracted is
+PROVISIONAL: the merge stamps it `EXIT_CONDITION_NOT_MET`, its MAJORs are repaired, and the pass after it is the
+confirming pass, over the full map. As that pass you are an ordinary next pass, at any pass number: declare no
+`resolves_divergence:`.
+
 **The bar for excluding a CRITICAL from `findings_critical_prior_scope`.** Name the
 artifact `file:line` and assert that text did not exist at the previous pass. If you
 cannot, **it counts as prior scope.** An unfalsifiable exclusion is not an exclusion

@@ -265,7 +265,8 @@ happened. `validate-locked-anchor.sh` already refuses a non-SoR target.
 
 **Returns.** On `{"status": "complete", ...}` proceed. On
 `{"status": "blocked", "error_code": "insufficient_intent" | "missing_slug"}`
-escalate as a Rule 12 HARD_BLOCK with the `reason` quoted verbatim.
+escalate as a Rule 12 HARD_BLOCK with the `reason` quoted verbatim. The missing intent is the
+operator's to supply, so `insufficient_intent` never goes on the timed route.
 
 **Headless runs `express` mode, so gaps land as `open_questions[]` rather
 than being walked with the operator.** That is the correct behavior — a

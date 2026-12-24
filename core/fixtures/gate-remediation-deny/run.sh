@@ -88,6 +88,7 @@ case "$_pw_d$_pw_g" in
   *) echo "  FAIL  $PARTITION carries one half of the in-process wrap (pdoc_main line, column-0 source guard: $_pw_d$_pw_g) -- a respelled splitter this fixture cannot drive" >&2; echo "gate-remediation-deny: 1 assertion(s) FAILED" >&2; exit 1 ;;
 esac
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: cannot source lib/inproc.sh" >&2; exit 2; }
+. "$HERE/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
 inproc_load "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; exit 2; }
 declare -F grg_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $HOOK defined no grg_main" >&2; exit 2; }
 
@@ -1958,6 +1959,29 @@ cli_cell cli-deny "$ART" 'denied "$(cat "$CLI_EQ/$id/cl.out")"' "denies a lead e
 cli_cell cli-allow "README-outside-corpus.md" '[ ! -s "$CLI_EQ/$id/cl.out" ]' "allows a lead edit to a file outside the corpus, silently"
 rm -rf "$CLI_EQ" "$CLI_BASE"
 
+
+# --- TIMED DECISIONS, in place of the operator's quote: the entry's `**Timed decision:**` line and the record's
+# `timed_decision:` line, each answered by a stub timed-decision.sh beside the verifier.
+seed suppressed; timed_answer "$W/scripts/ai-dlc"; TDL="$W/td.log"
+TDC="$W/_bmad-output/.gate-remediation-in-force"
+awk '/^\*\*Operator authorization:/ { print "**Timed decision:** DP-302-1"; next } { print } END { print "\n## [note DP-302-1] [lead] - x\n\n**Status:** DECIDED_AUTONOMOUSLY\n**Veto window:** open \342\200\224 DP-302-1\n**Proceeds at:** 2026-08-01T00:00:00Z" }' \
+  "$W/docs/escalations/pending.md" > "$W/p.new" && mv "$W/p.new" "$W/docs/escalations/pending.md"
+OUT="$(STUB_LOG="$TDL" STUB_RELEASES="DP-302-1 --release ENTRY" drive "$W" Edit "$W/$ART" "" "$W/$TRC")"
+if ! denied "$OUT" && grep -qF 'DP-302-1 --release ENTRY ## [S302-GATE3-STORY-1] [lead] - 2026-08-01T00:00:00Z' "$TDL" 2>/dev/null; then ok "TD1: a released timed suppression lifts the deny, asked by the whole entry header"
+else bad "TD1: denied, or the question did not carry the header: $(cat "$TDL" 2>/dev/null) $OUT"; fi
+if [ ! -e "$TDC" ] || ! grep -q 'DP-302-1' "$TDC"; then ok "TD1b: its answer is not cached"; else bad "TD1b: a timed row was cached"; fi
+OUT="$(STUB_LOG="$TDL" drive "$W" Edit "$W/$ART" "" "$W/$TRC")"
+if denied "$OUT" && [ "$(wc -l < "$TDL" | tr -d ' ')" -ge 2 ]; then ok "TD2: the next call asks again, and a refusal denies the edit"
+else bad "TD2: a later refusal was not read ($(cat "$TDL"))"; fi
+rm -rf "$W"
+seed open-fail; cp "$STEER" "$W/scripts/ai-dlc/validate-steering-budget.sh"; timed_answer "$W/scripts/ai-dlc"
+mkdir -p "$W/sj"; printf '{}\n' > "$W/sj/t.jsonl"
+printf 'timed_decision: DP-302-2\n' > "$W/_bmad-output/gate-adjudication/story-20260811T193044Z.authorization.md"
+OUT="$(STUB_RELEASES="DP-302-2 --release AUTHORIZE story-20260811T193044Z" drive "$W" Edit "$W/$ART" "" "$W/sj/t.jsonl")"
+if denied "$OUT"; then bad "TD3: a decision released for this gate pass did not lift its deny"; else ok "TD3: an authorization record naming a decision released for THIS pass lifts the deny"; fi
+OUT="$(STUB_RELEASES="DP-302-2 --release AUTHORIZE story-20260810T000000Z" drive "$W" Edit "$W/$ART" "" "$W/sj/t.jsonl")"
+if denied "$OUT"; then ok "TD4: one released for another pass does not"; else bad "TD4: a decision about another gate pass lifted this deny"; fi
+rm -rf "$W"
 
 echo
 report_end gate-remediation-deny

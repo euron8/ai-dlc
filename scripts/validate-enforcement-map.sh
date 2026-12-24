@@ -14479,6 +14479,113 @@ elif [ "$i136_own" -eq 0 ]; then
 fi
 [ -z "$i136_bad" ] || err "I136: line(s) outside core/scripts/wait-for-deliverable.sh use $i136_tok:$i136_bad. State lives at <root>/_bmad-output for every program and only the wait beat's records follow the variable. Write _bmad-output literally, or pass the directory as an argument."
 
+# --- I137: every durable state path a hook writes is either left out of the pull fingerprint or kept, with a reason ---
+# reconcile/pull-key.sh's fingerprint decides whether a pull may reuse the detector output its render stored. A
+# path the consumer's hooks append to while the render runs moves it on nothing a reused answer read, so
+# PK_HOOK_LOG_RELS leaves such paths out, and a `#   kept <path> -- <why>` row beside it names each durable
+# hook-written path that stays in. Joined to core/schemas/pipeline-state-paths.json, which names every path's
+# producer and whether it is transient (a nested ledger takes its parent's): both ways, so a new hook-written path
+# must be placed and a left-out path must be one a hook writes. That no detector answered from a store reads
+# a left-out path is not decided here: it is read once, when the row is added. The update skill reads only its own reconcile/
+# files, which is why the rows live there. False positives on the tree this shipped on: none, 17 paths placed.
+i137_key="core/skills/ai-dlc-update/reconcile/pull-key.sh"
+i137_schema="core/schemas/pipeline-state-paths.json"
+i137_out="$(python3 - "$i137_schema" "$i137_key" <<'PY' 2>&1
+import io, json, re, sys
+d = json.load(io.open(sys.argv[1], encoding='utf-8'))
+src = io.open(sys.argv[2], encoding='utf-8').read()
+want = set()
+for e in d['paths']:
+    if e.get('transient') is not False:
+        continue
+    for name, prod in [(e['name'], e['producer'])] + [(e['name'] + '/' + l['name'], l['producer']) for l in e.get('ledgers') or []]:
+        if prod.startswith('core/hooks/'):
+            want.add('_bmad-output/' + name)
+m = re.findall(r'^PK_HOOK_LOG_RELS="([^"]*)"$', src, re.M)
+out = m[0].split() if len(m) == 1 else []
+kept = re.findall(r'^#   kept (\S+)(?: -- (\S.*))?$', src, re.M)
+if len(want) < 2 or not out or not kept:
+    print('EMPTY\t%d path(s) from the schema, %d left out in %d PK_HOOK_LOG_RELS assignment(s), %d kept' % (len(want), len(out), len(m), len(kept)))
+if not any('$PK_HOOK_LOG_RELS' in l for l in src.splitlines() if not l.lstrip().startswith('#')):
+    print('UNREAD\t-')
+names = [k for k, _ in kept]
+for p in sorted(want - set(out) - set(names)):
+    print('UNPLACED\t%s' % p)
+for p in sorted((set(out) | set(names)) - want):
+    print('STRAY\t%s' % p)
+for p in sorted(p for p in set(out + names) if (out + names).count(p) > 1):
+    print('TWICE\t%s' % p)
+for p, why in kept:
+    if not why:
+        print('NOREASON\t%s' % p)
+print('END\t%d' % len(want))
+PY
+)" || tool_fail $? "I137 could not read $i137_schema and $i137_key: $i137_out"
+i137_end=0
+while IFS="$(printf '\t')" read -r _kind _what; do
+  case "$_kind" in
+    END) i137_end=1 ;;
+    EMPTY) err "I137 read too little to join: $_what. Whichever side came back empty was renamed or respelled, and a join over it would pass on nothing." ;;
+    UNREAD) err "I137: no non-comment line of $i137_key reads PK_HOOK_LOG_RELS, so the paths it names are still in the fingerprint." ;;
+    UNPLACED) err "I137: $_what is durable and a hook writes it ($i137_schema), and $i137_key places it nowhere. Add it to PK_HOOK_LOG_RELS when no detector a pull answers from its store reads it, itself or through a program it starts; otherwise add a \`#   kept $_what -- <which detector reads it>\` row beside that list." ;;
+    STRAY) err "I137: $i137_key places $_what, which $i137_schema does not declare as a durable path with a producer under core/hooks/. A path nothing but a hook writes may leave the fingerprint; any other write to it is one the pull must notice. Correct the name, or drop the row." ;;
+    TWICE) err "I137: $i137_key places $_what more than once, so whether it is in the fingerprint depends on which row is read." ;;
+    NOREASON) err "I137: the kept row for $_what in $i137_key gives no reason." ;;
+  esac
+done <<EOF
+$i137_out
+EOF
+[ "$i137_end" -eq 1 ] || err "I137's reader ended without its END row, so its silence is not an answer."
+
+# --- I138: every caller of timed-decision.sh, in code and in prose, names a mode it dispatches and a kind it releases ---
+# A mode or kind the program does not know is a usage error, which every caller reads as "not released": an operator's
+# 30-minute decision would then release nothing, and no output would say why. Modes are derived from the span between
+# MODE_DISPATCH_BEGIN and MODE_DISPATCH_END; kinds from td_bind's case labels. A citation is `timed-decision.sh <word>`
+# followed by a decision id, a quoted or placeholder argument, a flag or a closing backtick; prose that names the
+# file and goes on ("timed-decision.sh decides it") is not one. core/fixtures/ is out of the population: a stub answers
+# there. Control: the scan must find a `verify` citation. One grep, one awk.
+i138_f=core/scripts/timed-decision.sh
+i138_hits="$(cd "$REPO_ROOT" || exit 125; set --
+  for i138_p in core/* templates scripts; do [ "$i138_p" = core/fixtures ] || [ ! -e "$i138_p" ] || set -- "$@" "$i138_p"; done
+  grep -rnIE --exclude="${VEM_SELF##*/}" -e 'timed-decision\.sh|--(timed-)?release ' "$@")"; i138_rc=$?
+grep_rc "$i138_rc" "I138 could not read core, templates and scripts for timed-decision.sh"
+if [ ! -f "$REPO_ROOT/$i138_f" ]; then
+  err "I138: $i138_f is missing, so no caller's mode or kind can be checked."
+else
+  i138_out="$(I138_SUBJ="$i138_f" awk '
+    NR == FNR {
+      if ($0 ~ /MODE_DISPATCH_END/) inm = 0
+      if (inm && match($0, /^ *[a-z][a-z|-]*\)/)) { n = split(substr($0, RSTART, RLENGTH - 1), a, "|"); for (i = 1; i <= n; i++) { gsub(/ /, "", a[i]); mode[a[i]] = 1; nm++ } }
+      if ($0 ~ /MODE_DISPATCH_BEGIN/) inm = 1
+      if ($0 ~ /^td_bind\(\)/) inb = 1
+      if (inb && $0 ~ /^}/) inb = 0
+      if (inb && match($0, /^ *[A-Z][A-Za-z0-9:*|-]*\)/)) { n = split(substr($0, RSTART, RLENGTH - 1), a, "|"); for (i = 1; i <= n; i++) if (a[i] ~ /:/) { gsub(/ |:.*/, "", a[i]); kind[a[i]] = 1; nk++ } }
+      next
+    }
+    { f = $0; sub(/:.*/, "", f); if (f == ENVIRON["I138_SUBJ"]) next
+      l = $0; sub(/^[^:]*:/, "", l); ln = l; sub(/:.*/, "", ln); sub(/^[^:]*:/, "", l)
+      r = l
+      while (match(r, /timed-decision\.sh"? +[a-z][a-z-]*( +("|<|DP-|--)|`)/)) {
+        t = substr(r, RSTART, RLENGTH); r = substr(r, RSTART + RLENGTH)
+        sub(/^timed-decision\.sh"? +/, "", t); sub(/[ `].*/, "", t)
+        if (t in mode) { if (t == "verify") seen = 1 } else print "BAD " f ":" ln " mode " t
+      }
+      r = l
+      while (match(r, /--(timed-)?release +[A-Z][A-Za-z-]*/)) {
+        t = substr(r, RSTART, RLENGTH); r = substr(r, RSTART + RLENGTH); sub(/.* /, "", t)
+        if (t != "KIND" && !(t in kind)) print "BAD " f ":" ln " kind " t
+      } }
+    END { print "N " nm + 0 " " nk + 0 " " seen + 0 }' "$REPO_ROOT/$i138_f" - <<<"$i138_hits")"
+  i138_bad=""
+  while IFS= read -r i138_l; do
+    case "$i138_l" in
+      "BAD "*) i138_bad="$i138_bad [${i138_l#BAD }]" ;;
+      "N 0 "*|"N "*" 0 "*|"N "*" 0") err "I138 derived no mode, no kind or no \`verify\` caller of $i138_f ($i138_l). The derivation is broken, so its report of no unknown mode is unread." ;;
+    esac
+  done <<<"$i138_out"
+  [ -z "$i138_bad" ] || err "I138: caller(s) of $i138_f name a mode or a --release kind it does not dispatch:$i138_bad. The program refuses such a call as a usage error, which the caller reads as a decision that released nothing."
+fi
+
 # --- Verdict ------------------------------------------------------------------
 # Refuses a run that lost a finding's text: exit 1 without its FAIL line names nothing.
 if [ "$err_lost" -ne 0 ]; then

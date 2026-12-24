@@ -4,7 +4,8 @@
 # COPYSTART: subject path rows set from scripts/seed-verdict-store.sh's J3 lines on the COPYSTART combined tree (the copies now end in the subject's repo path).
 # 276 -> 448: the rs and rn worlds, the overrides resolved before and after the first apply (arms A1 to A20); one counted run, scripts/seed-verdict-store.sh, the J3 lines.
 # 448 -> 372 (BL-878): the subjects run in process (CONVPULL): 107 program starts of them become 7 cli cells, each with an in-process twin. One counted run, scripts/seed-verdict-store.sh, the J3 lines.
-372 *
+# 372 -> 432 (BL-1190): ledger-reverify.sh and predicate-differential.sh are never answered from a store, so each of the 30 passes that reads one starts both (18 verify, 10 apply re-check, 2 seeded renders). 30 x 2 = 60.
+432 *
 14 core/skills/ai-dlc-update/reconcile/apply.sh
 46 core/skills/ai-dlc-update/reconcile/emit-report.sh
 0 core/skills/ai-dlc-update/reconcile/pull-key.sh

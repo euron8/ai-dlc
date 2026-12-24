@@ -1,7 +1,8 @@
 ## `resolves_divergence` — you are the VERIFICATION pass
 
 If the pass before you stamped `DIVERGENT_HARD_BLOCK`, the cycle had stalled, or the pass
-before you was a p3 that did not stamp `EXIT_CONDITION_MET`, then you
+before you was a p3 that did not stamp `EXIT_CONDITION_MET` and was not provisional
+(`adversary-later-pass.md`, "The confirming pass"), then you
 are not an ordinary next pass. The cycle **stopped**, the operator adjudicated it, and
 someone changed *what is under review*. You are here to check that it worked.
 
@@ -12,11 +13,12 @@ running another repair pass, which is the thing that diverged.
 Then read the record before you review anything, and **hold it to its own claim**:
 
 - `REVERT_REPAIR` — the artifact should be back at a state an earlier pass reviewed.
-- `CUT_SCOPE` — the contested scope should be **gone**, not rewritten.
+- `CUT_SCOPE` — the contested scope should be **gone**, not rewritten, whether the artifact shrank or
+  `scope_delta` quotes the text that was removed.
 - `CHANGE_APPROACH` / `RESTART_CYCLE` — the operator authorized a different approach.
 
-A record that says `CUT_SCOPE` over an artifact that grew is a repair wearing a
-resolution's name. Say so, as a CRITICAL. The gate checks the arithmetic; you check whether
+A record that says `CUT_SCOPE` over an artifact that grew, and quotes no text that was removed, is a repair
+wearing a resolution's name. Say so, as a CRITICAL. The gate checks the bytes; you check whether
 the claim is honest. Neither of you is redundant.
 
 Unless the record cites a `timed_decision: DP-<s>-<n>` that Check 24 verified, its

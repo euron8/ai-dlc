@@ -144,6 +144,7 @@ esc_entry() {
   } >> "$1"
 }
 
+. "$HERE/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }
 W="$WORK/w"
 mkworld "$W/clean"     carry-over declared wm;   commit_under "$W/clean" src
 mkworld "$W/finding"   carry-over declared wm;   commit_under "$W/finding" broken
@@ -227,7 +228,7 @@ drive() { # $1 world dir. A fresh copy of the world per drive: the audit advance
   local cp="$WORK/run.$$.$RANDOM"
   rm -rf "$cp"; cp -R "$1" "$cp"
   DPN=$((DPN + 1))
-  OUT="$(drv_mark && AI_DLC_PROJECT_ROOT="$cp" AI_DLC_AUDIT_ANCHORS_SCHEMA="$SCHEMA" inproc_run "$SUBJ" vtag_main --sprint 7 2>&1)"; RC=$?
+  OUT="$(drv_mark && AI_DLC_PROJECT_ROOT="$cp" AI_DLC_AUDIT_ANCHORS_SCHEMA="$SCHEMA" INPROC_LOADED="${DRV_SUBJ:+$SUBJ}" inproc_run "${DRV_SUBJ:-$SUBJ}" vtag_main --sprint 7 2>&1)"; RC=$?
   rm -rf "$cp"
 }
 has() { grep -qF -- "$1" <<< "$OUT"; }
@@ -276,6 +277,20 @@ else bad "wedge-resolved: $LAST"; fi
 if expect wedge-noexit 1 'reported findings' && has 'an escalation names'; then
   ok "wedge-noexit: fix-forward with the entry still HARD_BLOCK -> still FAIL"
 else bad "wedge-noexit: $LAST"; fi
+# wedge-timed: the entry carries a timed decision in place of the quote. The gate and its siblings run from a copy beside a
+# stub timed-decision.sh; released for this sha it is the exit, released for another it is not. drive() logs the pass under $SUBJ, the subject copied, as its marker does.
+TD="$WORK/td"; mkdir -p "$TD"; for s in "${SUBJ##*/}" $SIBS; do cp "$SUBJ_DIR/$s" "$TD/"; done; timed_answer "$TD"
+cp -R "$W/wedge-noexit" "$W/wedge-timed"; rm -f "$W/wedge-timed/docs/escalations/pending.md"
+esc_entry "$W/wedge-timed/docs/escalations/pending.md" RESOLVED "$BAD_N" nocite
+printf '**Timed decision:** DP-7-1\n' >> "$W/wedge-timed/docs/escalations/pending.md"
+BAD_NF="$(cat "$W/wedge-noexit/.bad-sha")"
+export DRV_SUBJ="$TD/${SUBJ##*/}" STUB_RELEASES="DP-7-1 --release AUDIT-PAST $BAD_NF"
+if expect wedge-timed 0 'verdict  : PASS' && has "exit     : ${BAD_N}"; then ok "wedge-timed: a timed decision released for this sha -> PASS"
+else bad "wedge-timed: $LAST"; fi
+STUB_RELEASES="DP-7-1 --release AUDIT-PAST 0123456789012345678901234567890123456789"
+if expect wedge-timed 1 'reported findings' && has 'or a timed decision that releases AUDIT-PAST'; then ok "wedge-timed: the same entry released for another sha -> still FAIL"
+else bad "wedge-timed (other sha): $LAST"; fi
+unset DRV_SUBJ STUB_RELEASES
 if expect wedge-othersha 1 'reported findings' && has 'no escalation entry names'; then
   ok "wedge-othersha: a resolved entry naming another sha is not an exit -> still FAIL"
 else bad "wedge-othersha: $LAST"; fi

@@ -125,7 +125,7 @@ detection at the implementation gate.
 
 **Pre-dispatch auth check.** `scripts/ai-dlc/dispatch-story.sh` runs
 `gh auth status` before it creates anything; a failure is HARD_BLOCK
-(environment not authenticated) and the call exits 2.
+(environment not authenticated) and the call exits 2. Authenticating is the operator's act and never goes on the timed route.
 
 **Pre-dispatch capacity check.** When the consumer declares `AI_DLC_SUITE_ADMISSION_PROBE`, `scripts/ai-dlc/dispatch-story.sh` runs `suite-admission.sh --probe-only` on the sprint's first dispatch, before it creates anything. Its exit 3 (REFUSED) is reported to the operator before any dev dispatch.
 
@@ -274,9 +274,9 @@ Monitor task progress:
   re-runs on that rework first unless Rule A answers `GATE1-SKIP`
   (**Gate 1 after a QA rework**, below). The dev rework brief carries each finding's `Instances:` list verbatim.
 - When a QA `NEEDS_REWORK` names a `requirement divergence` HARD_BLOCK
-  (`qa.md` Validation Checklist), ask the operator by `AskUserQuestion`
-  under Rule 3(a), with no flag, before dispatching any dev rework.
-  The question marks one option `(Recommended)` and cites the `HARD_BLOCK` entry by `path:line`.
+  (`qa.md` Validation Checklist), put it to the operator on the timed
+  route (`escalations.md`, "Timed decisions"), with no flag, before dispatching any dev rework.
+  The decision marks one option `(Recommended)` and cites the `HARD_BLOCK` entry by `path:line`.
 - Gate progress is recorded in each gate's `gate-transition.sh` plan and the story's gate log;
   `sprint-status.yaml` carries no gate fields.
 - Every implementation gate 3 is dispatched for exactly one story (its adjudicator brief carries a

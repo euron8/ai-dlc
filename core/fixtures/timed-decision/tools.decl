@@ -1,0 +1,19 @@
+# Tools run.sh and the program under test invoke, keyed on their binaries.
+awk
+bash
+cat
+chmod
+cmp
+cp
+date
+dirname
+env
+git
+grep
+mkdir
+mktemp
+rm
+sed
+tail
+touch
+?node

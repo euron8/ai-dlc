@@ -22,7 +22,7 @@ Validation Checklist items for a story that carries a `LOCKED_REQUIREMENT`:
   QA files a Tier 1 `HARD_BLOCK` with blocker type `requirement divergence`
   (SKILL.md Rule 12), quoting the LR id, its verbatim text and the omitted
   action, through `qa.md`'s Escalation Protocol.
-  QA writes `Verdict: NEEDS_REWORK` with a `####` finding naming the HARD_BLOCK id; the lead puts it to the operator by `AskUserQuestion` under Rule 3(a), with no flag, before dispatching dev rework.
+  QA writes `Verdict: NEEDS_REWORK` with a `####` finding naming the HARD_BLOCK id; the lead puts it to the operator on the timed route, with no flag, before dispatching dev rework.
   If the operator accepts the degraded branch (`descope` of the omitted action), QA re-validates to PASS citing the entry; `do-now` proceeds as rework.
   Exempt only when (1) the degraded outcome is the one the requirement's own
   text prescribes (it asks to fail closed, or to degrade to exactly that

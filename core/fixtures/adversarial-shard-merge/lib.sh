@@ -2887,7 +2887,7 @@ p_pcn2() {
 # ---- THE REPAIR-INTRODUCED CLASS (BL-1175 item 6; merge-adversarial-shards.sh header of that name). One files world,
 # built once (wc_get ri): two stories in their own git repository with no rulebook (the full map, so every pass
 # dispatches shards 1, 2 and cross), p1 merged, the FIRST repair appends one EARLY line to each story, p2 merged, the
-# SECOND repair appends NEW-1..3 to story 1 and NEW-4 to story 2 (about 16% of story 1's bytes). Each use writes p3's
+# SECOND repair appends NEW-1..3 to story 1 and NEW-4 to story 2 (under the 15% word ceiling). Each use writes p3's
 # shards, eight MAJOR with `quote:` lines, and merges them:
 #   1.md  M1 NEW-1, M2 NEW-2 (both NEW); M3 EARLY-1 (the FIRST repair wrote it: OLD against p2, NEW against p1);
 #         M4 NEW-3 plus a base line (mixed: OLD under the ALL rule); M5 no quote (unjoined); underived 2
@@ -2912,7 +2912,7 @@ ri_world_build() { # -> the s1 dir
   s="$w/_bmad-output/planning-artifacts/s1"
   mkdir -p "$s/stories" && legacy_roles "$w" && dv_git "$w" || return 1
   for k in 1 2; do
-    { printf '# Story %s\n\n' "$k"; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ri_base "$k" "$i"; printf '\n'; done; } > "$s/stories/story-$k-k.md"
+    { printf '# Story %s\n\n' "$k"; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do ri_base "$k" "$i"; printf '\n'; done; } > "$s/stories/story-$k-k.md"
   done
   ri_pass "$s" 1 || return 1
   for k in 1 2; do { ri_early "$k"; printf '\n'; } >> "$s/stories/story-$k-k.md"; done
@@ -3023,7 +3023,7 @@ p_ri2() {
   RI_STAGE=gate; dv_gate "$m" "$s"; has "$CO" "PENDING (R -- REPAIR-INTRODUCED): stories-adversarial-p3.md" && ! has "$CO" "FAIL (R -- REPAIR-INTRODUCED)"
 }
 # RI10 (BL-1175 item 8 + the renamed-and-rewritten stem): story 2 becomes story-3-k with its first six base lines replaced
-# (over 25% of its bytes). rename: story-2-k is gone, so the new stem is paired with the dropped one and the ceiling
+# (over 15% of its word bytes). rename: story-2-k is gone, so the new stem is paired with the dropped one and the ceiling
 # applies: r 0, unjoined 8, the NOTE names story-3-k (the pairing threshold is 20% of the new stem's bytes shared; an
 # unrelated add plus drop sharing that much reads as a rename). add: story-2-k STAYS and story-3-k is a pure add, so no
 # dropped stem exists to pair with, no ceiling note, and the quotes of story-3-k read NEW (r 3, unjoined 1).
@@ -3035,14 +3035,136 @@ p_ri10() { # <merge> <rename|add>
   RI_STAGE=merge; ri_p3 "$m" "$s" story-3-k "$([ "$2" = rename ] || echo 3)" || return 1; [ "$RC" -eq 0 ] || return 1
   RI_GOT="r=$(ri_hdr "$s" findings_major_repair_introduced) u=$(ri_hdr "$s" findings_major_unjoined) $(ri_hdr "$s" verdict)"
   RI_STAGE=header
-  if [ "$2" = rename ]; then [ "$RI_GOT" = "r=0 u=8 EXIT_CONDITION_NOT_MET" ] && has "$MO" "the repair rewrote more than 25% of story-3-k="
-  else [ "$RI_GOT" = "r=3 u=1 EXIT_CONDITION_NOT_MET" ] && ! has "$MO" "the repair rewrote more than 25%"; fi
+  if [ "$2" = rename ]; then [ "$RI_GOT" = "r=0 u=8 EXIT_CONDITION_NOT_MET" ] && has "$MO" "the repair rewrote more than 15% of story-3-k="
+  else [ "$RI_GOT" = "r=3 u=1 EXIT_CONDITION_NOT_MET" ] && ! has "$MO" "the repair rewrote more than"; fi
 }
-# RI4: the second repair also appends eight lines to story 2 (over 25% of its bytes): r = 0, every MAJOR unjoined.
+# RI4: the second repair also appends eight lines to story 2 (over 15% of its word bytes): r = 0, every MAJOR unjoined.
 p_ri4() {
   local m="$1" s i; RI_STAGE=build; s="$(ri_world)" || return 1
   for i in 1 2 3 4 5 6 7 8; do printf 'Story 2 rewritten line %02d: a wide repair replaced the il-accuracy contract text.\n' "$i"; done >> "$s/stories/story-2-k.md"
   RI_STAGE=merge; ri_p3 "$m" "$s" || return 1; [ "$RC" -eq 0 ] || return 1
   RI_GOT="r=$(ri_hdr "$s" findings_major_repair_introduced) u=$(ri_hdr "$s" findings_major_unjoined) $(ri_hdr "$s" verdict)"
-  RI_STAGE=header; [ "$RI_GOT" = "r=0 u=8 EXIT_CONDITION_NOT_MET" ] && has "$MO" "the repair rewrote more than 25% of story-2-k="
+  RI_STAGE=header; [ "$RI_GOT" = "r=0 u=8 EXIT_CONDITION_NOT_MET" ] && has "$MO" "the repair rewrote more than 15% of story-2-k="
+}
+# RI11 (THE WORD MEASURE and THE CONFIRMING PASS). A world with the installed rulebook committed, so the series is bound
+# and the cap applies: two stories of ten LONG lines, p1 and p2 merged over the same bytes, then a repair that appends
+# one short span to four lines of each story: 40% of the bytes by lines, under 5% by words.
+pv_line() { local j; printf 'Story %s clause %02d:' "$1" "$2"; for j in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do printf ' term%s%02d%02d' "$1" "$2" "$j"; done; }
+pv_span() { printf 'SPAN-%s-%s-%s written by the repair' "$1" "$2" "$3"; } # <repair> <story> <clause>
+pv_repair() { # <s1 dir> <repair> <clause>...: append that repair's span to each named clause of both stories
+  local s="$1" r="$2" k c; shift 2
+  for k in 1 2; do for c in "$@"; do
+    awk -v h="$(printf 'Story %s clause %02d:' "$k" "$c")" -v a=" $(pv_span "$r" "$k" "$c")" 'index($0, h) == 1 { print $0 a; next } { print }' \
+      "$s/stories/story-$k-k.md" > "$s/x.tmp" && mv "$s/x.tmp" "$s/stories/story-$k-k.md" || return 1
+  done; done
+}
+pv_world_build() { # -> the s1 dir
+  local w s k i
+  w="$(mktemp -d "$WORK/pv.XXXXXX")" || return 1
+  s="$w/_bmad-output/planning-artifacts/s1"; mkdir -p "$s/stories" && dv_root "$w" || return 1
+  for k in 1 2; do for i in 1 2 3 4 5 6 7 8 9 10; do pv_line "$k" "$i"; printf '\n'; done > "$s/stories/story-$k-k.md"; done
+  ri_pass "$s" 1 && ri_pass "$s" 2 || return 1
+  printf '%s' "$s"
+}
+pv_merge() { # <merge> <s1 dir> <pass> <n1> <n2>: PVQ1/PVQ2 hold one quoted span per line for the n1/n2 MAJOR of story 1/2
+  local m="$1" s="$2" d="$2/shards/stories-p$3" k n q
+  mkdir -p "$d" || return 1
+  shard "$d" 1 "$4" EXIT_CONDITION_NOT_MET 1; shard "$d" 2 "$5" EXIT_CONDITION_NOT_MET 2; shard "$d" cross 0 EXIT_CONDITION_NOT_MET "1, 2"
+  for k in 1 2; do
+    n=0; eval "q=\$PVQ$k"
+    while IFS= read -r l; do [ -n "$l" ] || continue; n=$((n + 1)); ri_quote "$d/$k.md" "$n" "story-$k-k: $l"; done <<< "$q"
+  done
+  [ -z "${PVRD:-}" ] || for k in 1 2 cross; do
+    awk -v r="resolves_divergence: $PVRD" '{ print } /^mode: subagent$/ { print r }' "$d/$k.md" > "$d/$k.q" && mv "$d/$k.q" "$d/$k.md" || return 1
+  done
+  $ASM_RUN "$m" "$d" < /dev/null > "$MO" 2>&1; RC=$?
+}
+pv_hdr() { sed -n "s/^$3: //p" "$1/stories-adversarial-p$2.md" | head -1; } # <s1 dir> <pass> <field>
+pv_state() { asm_sub "$(dirname "$1")/validate-adversarial-convergence.sh" --series "$2/stories-adversarial-p" --cycle-state 2>/dev/null | cut -f1; }
+pv_ask() { $ASM_RUN "$1" --repair-introduced "$2" < /dev/null 2>/dev/null | awk -F'\t' 'NR == 1 { print $1 " " $2 " " $3 }'; }
+# p3: five MAJOR, every one quoting only what the repair wrote, 0 of them blocking: PROVISIONAL. Stamped NOT_MET with
+# the NOTE; --cycle-state CONTINUE although it is numbered 3; the gate has no FAIL (B) and no FAIL (M). The same pass
+# without its measure line re-derives by LINES: r 0.
+# p4a: a second small repair, five MAJOR quoting only it: the confirming pass closes MET, CONVERGED, no FAIL (B). With
+# p3's measure line taken out, p3 is no longer a provisional pass and the same p4 FAILS arm B.
+# p4b: four MAJOR quoting text from before any repair: NOT_MET, and the confirming pass caps the series (CAPPED).
+# p5: over that resolved cap, a small repair and five MAJOR quoting only it: PROVISIONAL again, so CONTINUE although an
+# earlier pass of the series is capped.
+# wide: eight of ten lines of each story rewritten instead: r 0, five unjoined, the NOTE names 15%, STALLED (p1 and p2 hold four).
+p_ri11() {
+  local m="$1" s t k i; RI_STAGE=build; dv_rulebook && s="$(wc_get pv pv_world_build)" || return 1
+  RI_STAGE=p3; pv_repair "$s" A 2 4 6 8 || return 1
+  PVQ1="$(for i in 2 4 6; do pv_span A 1 "$i"; echo; done)"; PVQ2="$(for i in 2 4; do pv_span A 2 "$i"; echo; done)"
+  pv_merge "$m" "$s" 3 3 2 || return 1; [ "$RC" -eq 0 ] || return 1
+  RI_GOT="r=$(pv_hdr "$s" 3 findings_major_repair_introduced) m=$(pv_hdr "$s" 3 repair_share_measure) $(pv_hdr "$s" 3 verdict) $(pv_state "$m" "$s")"
+  [ "$RI_GOT" = "r=5 m=words EXIT_CONDITION_NOT_MET CONTINUE" ] && has "$MO" "then dispatch one full-width pass" || return 1
+  RI_STAGE=p3-gate; dv_gate "$m" "$s"; has "$CO" "pass artifact" && ! has "$CO" "FAIL (B -- " && ! has "$CO" "FAIL (M -- " && ! has "$CO" "(R -- REPAIR" || return 1
+  RI_STAGE=p3-lines; cp "$s/stories-adversarial-p3.md" "$WORK/pv.p3" && grep -v '^repair_share_measure: ' "$WORK/pv.p3" > "$s/stories-adversarial-p3.md" || return 1
+  RI_GOT="$(pv_ask "$m" "$s/stories-adversarial-p3.md")"; cp "$WORK/pv.p3" "$s/stories-adversarial-p3.md"
+  RI_GOT="$RI_GOT / $(pv_ask "$m" "$s/stories-adversarial-p3.md")"; [ "$RI_GOT" = "REPAIR-INTRODUCED 0 5 / REPAIR-INTRODUCED 5 0" ] || return 1
+  RI_STAGE=p4a; pv_repair "$s" B 1 3 5 7 || return 1
+  PVQ1="$(for i in 1 3 5; do pv_span B 1 "$i"; echo; done)"; PVQ2="$(for i in 1 3; do pv_span B 2 "$i"; echo; done)"
+  pv_merge "$m" "$s" 4 3 2 || return 1; dv_gate "$m" "$s"
+  RI_GOT="$RC r=$(pv_hdr "$s" 4 findings_major_repair_introduced) $(pv_hdr "$s" 4 verdict) $(pv_state "$m" "$s")"
+  [ "$RI_GOT" = "0 r=5 EXIT_CONDITION_MET CONVERGED" ] && ! has "$CO" "FAIL (B -- " || return 1
+  RI_STAGE=p4a-enforcer; grep -v '^repair_share_measure: ' "$WORK/pv.p3" > "$s/stories-adversarial-p3.md"; dv_gate "$m" "$s"; cp "$WORK/pv.p3" "$s/stories-adversarial-p3.md"
+  has "$CO" "FAIL (B -- CONSISTENCY)" && has "$CO" "was not provisional" || return 1
+  RI_STAGE=p4b; rm -rf "$s/stories-adversarial-p4.md" "$s/shards/stories-p4"
+  PVQ1="$(for i in 1 3 5; do pv_line 1 "$i"; echo; done)"; PVQ2="$(pv_line 2 1)"
+  pv_merge "$m" "$s" 4 3 1 || return 1
+  RI_GOT="$RC r=$(pv_hdr "$s" 4 findings_major_repair_introduced) $(pv_hdr "$s" 4 verdict) $(pv_state "$m" "$s")"
+  [ "$RI_GOT" = "0 r=0 EXIT_CONDITION_NOT_MET CAPPED" ] || return 1
+  RI_STAGE=p5; pv_repair "$s" C 2 4 6 8 || return 1
+  PVQ1="$(for i in 2 4 6; do pv_span C 1 "$i"; echo; done)"; PVQ2="$(for i in 2 4; do pv_span C 2 "$i"; echo; done)"
+  PVRD=stories-resolution-p4.md; pv_merge "$m" "$s" 5 3 2; k=$?; PVRD=""; [ "$k" -eq 0 ] || return 1
+  printf '<!-- ADVERSARIAL_RESOLUTION v1\nresolves: stories-adversarial-p4.md\nresolution: CHANGE_APPROACH\nadjudicated_by: operator\nartifact: stories\nartifact_sha_before: %s\nartifact_sha_after: %s\nartifact_bytes_before: 4000\nartifact_bytes_after: 4100\nscope_delta: reframed the first clauses\noperator_authorization: 2026-08-24T15:10:00Z | "repair the first clauses once more"\noptions_presented: 3\nrecommended_option: CHANGE_APPROACH\nADVERSARIAL_RESOLUTION_END -->\n' \
+    "$(pv_hdr "$s" 4 artifact_sha)" "$(pv_hdr "$s" 5 artifact_sha)" > "$s/stories-resolution-p4.md"
+  RI_GOT="$RC r=$(pv_hdr "$s" 5 findings_major_repair_introduced) $(pv_hdr "$s" 5 verdict) $(pv_state "$m" "$s")"
+  [ "$RI_GOT" = "0 r=5 EXIT_CONDITION_NOT_MET CONTINUE" ] || return 1
+  RI_STAGE=wide; s="$(wc_get pv pv_world_build)" || return 1
+  for k in 1 2; do awk -v k="$k" 'NR <= 8 { printf "Story %s rewritten %d:", k, NR; for (j = 1; j <= 30; j++) printf " fresh%d%02d%02d", k, NR, j; print ""; next } { print }' \
+    "$s/stories/story-$k-k.md" > "$s/x.tmp" && mv "$s/x.tmp" "$s/stories/story-$k-k.md" || return 1; done
+  PVQ1="$(for i in 1 2 3; do printf 'Story 1 rewritten %d: fresh1%02d01\n' "$i" "$i"; done)"; PVQ2="$(for i in 1 2; do printf 'Story 2 rewritten %d: fresh2%02d01\n' "$i" "$i"; done)"
+  pv_merge "$m" "$s" 3 3 2 || return 1
+  RI_GOT="$RC r=$(pv_hdr "$s" 3 findings_major_repair_introduced) u=$(pv_hdr "$s" 3 findings_major_unjoined) $(pv_hdr "$s" 3 verdict) $(pv_state "$m" "$s")"
+  [ "$RI_GOT" = "0 r=0 u=5 EXIT_CONDITION_NOT_MET STALLED" ] && has "$MO" "the repair rewrote more than 15% of"
+}
+# RI12 (THE PAIRED CRITICAL). p1 carries one CRITICAL. p2's part shard and its cross shard each file one: the cross one
+# carries the part's quote and one more. `same`: the titles share 6 of 23 words (0.26), so the two count once, the pass is
+# not stamped divergent, both stay in the body, a re-merge is UNCHANGED, and p3's two unpaired prior-scope CRITICALs are
+# compared against 1 + 1 (no hard block). `other`: the same quotes under unrelated titles stay two: 2 > 1, stamped
+# DIVERGENT_HARD_BLOCK.
+PR_T1='the settlement deadline named by requirement nine contradicts the operator answer recorded yesterday'
+PR_X1='requirement nine and requirement twelve disagree: settlement deadline versus withdrawal window, while the operator answer fixes neither side clearly across both parts'
+PR_X2='withdrawal window arithmetic double counts every pending transfer across both parts'
+pr_crit() { # <shard file> <title>: its one MAJOR becomes one prior-scope CRITICAL under that title
+  awk -v t="$2" '/^### M1 — MAJOR — / { print "### C1 — CRITICAL — " t; next } /^findings_critical(_prior_scope)?: 0$/ { sub(/0$/, "1") } /^findings_major: 1$/ { sub(/1$/, "0") } { print }' "$1" > "$1.q" && mv "$1.q" "$1"
+}
+pr_pass() { # <merge> <s1 dir> <pass> <title of shard 1> [<title of cross>]
+  local d="$2/shards/stories-p$3"; mkdir -p "$d" || return 1
+  shard "$d" 1 1 EXIT_CONDITION_NOT_MET 1; shard "$d" 2 0 EXIT_CONDITION_NOT_MET 2; shard "$d" cross "$([ -n "${5:-}" ] && echo 1 || echo 0)" EXIT_CONDITION_NOT_MET "1, 2"
+  ri_quote "$d/1.md" 1 "story-1-k: $(ri_base 1 5)"; pr_crit "$d/1.md" "$4"
+  [ -z "${5:-}" ] || { ri_quote "$d/cross.md" 1 "story-2-k: $(ri_base 2 6)"; ri_quote "$d/cross.md" 1 "story-1-k: $(ri_base 1 5)"; pr_crit "$d/cross.md" "$5"; }
+  $ASM_RUN "$1" "$d" < /dev/null > "$MO" 2>&1; RC=$?
+}
+pr_world_build() { # -> the s1 dir, p1 merged with one CRITICAL
+  local w s k i
+  w="$(mktemp -d "$WORK/pr.XXXXXX")" || return 1
+  s="$w/_bmad-output/planning-artifacts/s1"; mkdir -p "$s/stories" && legacy_roles "$w" && dv_git "$w" || return 1
+  for k in 1 2; do for i in 1 2 3 4 5 6 7 8; do ri_base "$k" "$i"; printf '\n'; done > "$s/stories/story-$k-k.md"; done
+  pr_pass "$MERGE" "$s" 1 "$PR_T1" && [ "$RC" -eq 0 ] || return 1
+  printf '%s' "$s"
+}
+pr_hdr() { printf 'c=%s prior=%s pair=%s %s' "$(pv_hdr "$1" "$2" findings_critical)" "$(pv_hdr "$1" "$2" findings_critical_prior_scope)" "$(pv_hdr "$1" "$2" findings_critical_paired)" "$(pv_hdr "$1" "$2" verdict)"; }
+p_ri12() {
+  local m="$1" s; RI_STAGE=build; s="$(wc_get pr pr_world_build)" || return 1
+  RI_STAGE=same; pr_pass "$m" "$s" 2 "$PR_T1" "$PR_X1"; RI_GOT="$(pr_hdr "$s" 2)"
+  [ "$RC" -eq 0 ] && [ "$RI_GOT" = "c=1 prior=1 pair=1 EXIT_CONDITION_NOT_MET" ] && has "$MO" "one CRITICAL filed twice is counted once" \
+    && [ "$(grep -c '^### C1 — CRITICAL' "$s/stories-adversarial-p2.md")" = 2 ] || return 1
+  RI_STAGE=remerge; $ASM_RUN "$m" "$s/shards/stories-p2" < /dev/null > "$MO" 2>&1 && has "$MO" "UNCHANGED: " || return 1
+  RI_STAGE=next; pr_pass "$m" "$s" 3 "$PR_T1" "$PR_X2"; dv_gate "$m" "$s"; RI_GOT="$(pr_hdr "$s" 3)"
+  [ "$RC" -eq 0 ] && [ "$RI_GOT" = "c=2 prior=2 pair= EXIT_CONDITION_NOT_MET" ] && has "$CO" "pass artifact" && ! has "$CO" "FAIL (C -- " || return 1
+  RI_STAGE=other; s="$(wc_get pr pr_world_build)" || return 1
+  pr_pass "$m" "$s" 2 "$PR_T1" "$PR_X2"; RI_GOT="$(pr_hdr "$s" 2)"
+  [ "$RC" -eq 0 ] && [ "$RI_GOT" = "c=2 prior=2 pair= DIVERGENT_HARD_BLOCK" ]
 }

@@ -123,20 +123,8 @@ previous session.
 This sub-step runs only when Step 0 path 2 is taken (a resume). Do
 NOT silently dispatch to `current_step_file` if any check below
 fails. Surface the specific failure to the user with a proposed
-remediation and wait for direction.
-
-**On any failure, create the pause flag before surfacing:**
-`touch _bmad-output/pipeline-paused.flag`. Waiting for direction is
-an intentional pause, and the Stop hook only recognizes one by that
-flag. The `/ai-dlc` invocation deleted it (see SKILL.md, "Clear the
-pipeline pause flag before any other action"), so without this the
-Stop hook treats the failure message as a Rule 3 stall and returns a
-forced-continuation reason that argues for pairing the text with a
-tool call -- pressuring the lead toward the very dispatch this
-sub-step exists to prevent. The flag also lets
-`ai-dlc-driver-signal.sh` emit `.driver/idle`, which parks an
-auto-chained session for the operator instead of leaving it blocked.
-The lead clears the flag when the user directs the resume.
+remediation, as a timed decision (`escalations.md`, "Timed decisions"), and dispatch nothing
+before it is released or answered. Set no pause flag.
 
 The mechanical checks are one program. Run it first, from the project root:
 
@@ -146,9 +134,9 @@ It runs check 1 (snapshot budget, `scripts/ai-dlc/verdict.sh validate-artifact-b
 
 **Check 2, loading the snapshot, is yours.** Read `_bmad-output/pipeline-snapshot.md` **in full** (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`). This is the single load that serves the Step 0 dispatch and the rest of the session. Run the script before the read: check 1 protects it, because resume skips Steps 1–6, so Step 1a never runs and the next budget check is `gate-validation.md` Check 14, after the read.
 
-**On a check 1 failure, apply the `trim` remedy the verdict names YOURSELF, without asking,** by the mechanics Step 1a's `trim` bullet gives (in `route-fresh-start.md`). Rule 25(a) in `SKILL.md` owns move-never-delete and the history destination, and `gate-validation.md` Check 14 owns the seven-section schema. If the verdict names a stamp later than the current UTC time, apply the stamp remedy its first FAIL line prints before any trim: rewrite each `FUTURE` stamp to `date -u` in place with `snapshot-update.sh --line-replace <section> <match> <text>` (or `--row-set <agent> dispatched-at <value>` for a teammate row), keep line order, and add the one `CLOCK CORRECTION` line that line spells with `--activity`. Then re-run the script. The trim performs the whole read check 2 needs, so it costs nothing extra. If the script still fails check 1, one mechanical pass did not close the gap: create the pause flag and HARD_BLOCK with the verdict line verbatim and the reply set `archive` (start fresh), `abort`, or name what to move. A `snapshot-update.sh` write refused by the budget means moving every movable Recent Activity entry would not bring the snapshot under the ceiling, and nothing was written; trim other sections with `--move-to-history`.
+**On a check 1 failure, apply the `trim` remedy the verdict names YOURSELF, without asking,** by the mechanics Step 1a's `trim` bullet gives (in `route-fresh-start.md`). Rule 25(a) in `SKILL.md` owns move-never-delete and the history destination, and `gate-validation.md` Check 14 owns the seven-section schema. If the verdict names a stamp later than the current UTC time, apply the stamp remedy its first FAIL line prints before any trim: rewrite each `FUTURE` stamp to `date -u` in place with `snapshot-update.sh --line-replace <section> <match> <text>` (or `--row-set <agent> dispatched-at <value>` for a teammate row), keep line order, and add the one `CLOCK CORRECTION` line that line spells with `--activity`. Then re-run the script. The trim performs the whole read check 2 needs, so it costs nothing extra. If the script still fails check 1, one mechanical pass did not close the gap: HARD_BLOCK with the verdict line verbatim and put the reply set `archive` (start fresh), `abort`, or what to move as a timed decision. A `snapshot-update.sh` write refused by the budget means moving every movable Recent Activity entry would not bring the snapshot under the ceiling, and nothing was written; trim other sections with `--move-to-history`.
 
-**On any other failure, create the pause flag, then surface the line and wait for the operator's reply before dispatching:** `touch _bmad-output/pipeline-paused.flag`. Waiting for direction is an intentional pause, and the Stop hook only recognizes one by that flag. The `/ai-dlc` invocation deleted it (see SKILL.md, "Clear the pipeline pause flag before any other action"), so without this the Stop hook treats the failure message as a Rule 3 stall and pressures the lead toward the very dispatch this sub-step exists to prevent. The flag also lets `ai-dlc-driver-signal.sh` emit `.driver/idle`, which parks an auto-chained session for the operator. The lead clears the flag when the user directs the resume. Do NOT silently dispatch to `current_step_file` while a check fails.
+**On any other failure, surface the line as a timed decision and dispatch nothing before it is released or answered.** Its options are the replies the line names, one marked `(Recommended)`. Set no pause flag. A reply only the operator can carry out waits for the operator and never goes on the timed route. Do NOT silently dispatch to `current_step_file` while a check fails.
 
 **The replies.** On `edit` (check 3), add each missing section with `snapshot-update.sh --section-add <heading>`, then fill it with `--line-add`, `--activity` or `--open-item`. On `continue-here` (check 5), record it with `snapshot-update.sh --set branch <current_branch> 'Pipeline Position'`; on `switch`, run `git checkout {snapshot_branch}` and re-run the script. The seventh section, the teammate table Step 0 reconciles, AUTO-HEALS: if absent, create it empty with `snapshot-update.sh --section-add` naming its heading, say so in one line, and continue; the script does not check it, because a snapshot predating the section recorded no teammates and failing on it would strand every snapshot written by a prior version.
 

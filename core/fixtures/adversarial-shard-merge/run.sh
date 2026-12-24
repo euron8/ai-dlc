@@ -1391,14 +1391,18 @@ p_ri8 "$MERGE" && ok "RI8: the merge's program rows moved to another clone root:
   || bad "RI8: stage ${RI_STAGE:-?}: [$RI_GOT] $(grep -m1 -E 'NOTE|REFUSED' "$MO") $(grep -m1 -E 'ATTESTATION|FAIL \(B' "$CO")"
 p_ri2 "$MERGE" && ok "RI2: p2's snapshots deleted, p1's kept: r 0, unjoined 8, no keys line, NOT_MET, the merge says why; arm R PENDING for p3, no FAIL" \
   || bad "RI2: stage ${RI_STAGE:-?}: rc=${RC:-?} [$RI_GOT] $(grep -m2 '(R -- ' "$CO")"
-p_ri4 "$MERGE" && ok "RI4: the second repair rewrote over 25% of story 2: r 0, unjoined 8, NOT_MET, the merge names the stem" \
+p_ri4 "$MERGE" && ok "RI4: the second repair rewrote over 15% of story 2: r 0, unjoined 8, NOT_MET, the merge names the stem" \
   || bad "RI4: stage ${RI_STAGE:-?}: rc=${RC:-?} [$RI_GOT] $(head -3 "$MO")"
 p_ri9 && ok "RI9: pass 1 carrying 4 unquoted MAJOR prints no 'carry no quote: line' NOTE (the first-pass guard), while pass 2 of the same shards prints it" \
   || bad "RI9: stage ${RI_STAGE:-?}: $(grep -m1 'carry no quote' "${RI_S:-/nonexistent}/../ri_pass.1.out" 2>/dev/null)"
-p_ri10 "$MERGE" rename && ok "RI10: a story renamed AND rewritten (story-2-k -> story-3-k, six of its lines replaced): the new stem is paired with the dropped one, the 25% ceiling applies, r 0, unjoined 8, the merge names story-3-k" \
+p_ri10 "$MERGE" rename && ok "RI10: a story renamed AND rewritten (story-2-k -> story-3-k, six of its lines replaced): the new stem is paired with the dropped one, the 15% ceiling applies, r 0, unjoined 8, the merge names story-3-k" \
   || bad "RI10: stage ${RI_STAGE:-?}: rc=${RC:-?} [$RI_GOT] $(head -3 "$MO")"
 p_ri10 "$MERGE" add && ok "RI10n: the same story-3-k as a pure ADD (story-2-k stays): no dropped stem to pair with, no ceiling note, its quotes read NEW (r 3, unjoined 1)" \
   || bad "RI10n: stage ${RI_STAGE:-?}: rc=${RC:-?} [$RI_GOT] $(head -3 "$MO")"
+p_ri11 "$MERGE" && ok "RI11: small edits to long lines (40% by lines, under 5% by words): five MAJOR quoting only the repair read repair-introduced, p3 is PROVISIONAL (NOT_MET, CONTINUE, no arm B or M failure) and without its measure line re-derives by lines (r 0); the confirming p4 closes MET on the same discount and FAILS arm B when p3 is not provisional; a p4 with four old MAJOR is CAPPED, and a provisional p5 over that resolved cap reads CONTINUE; eight of ten lines rewritten: r 0, STALLED" \
+  || bad "RI11: stage ${RI_STAGE:-?}: rc=${RC:-?} [$RI_GOT] $(head -3 "$MO") $(grep -m2 'FAIL (' "$CO")"
+p_ri12 "$MERGE" && ok "RI12: one CRITICAL filed by a part shard and by the cross shard (quote subset, titles 6 of 23 words) counts once, both stay in the body, not divergent, re-merge UNCHANGED, and p3's two are compared against 1 + 1; the same quotes under unrelated titles stay two and stamp DIVERGENT_HARD_BLOCK" \
+  || bad "RI12: stage ${RI_STAGE:-?}: rc=${RC:-?} [$RI_GOT] $(head -3 "$MO") $(grep -m2 'FAIL (' "$CO")"
 fi # sg ri
 
 echo

@@ -116,6 +116,7 @@ bash() { # a subject's own `bash <sibling>` start of one of the three validators
     "$FX_SS") _e=ss_main ;;
     scripts/ai-dlc/snapshot-update.sh) _e=snu_main ;;
     */scripts/ai-dlc/validate-artifact-budget.sh) _e=vab_main ;;
+    "${FX_VHS%/*}/timed-decision.sh") [ "${*:2}" = "verify ${FX_TIMED:-}" ] && { echo "MATCH"; return 0; }; echo "TIMED-UNBOUND ${*:2}"; return 2 ;;
   esac
   if [ -z "$_e" ]; then command bash "$@"; return; fi
   shift
@@ -526,6 +527,15 @@ gdrive "$w"
 [ "$RC" = 0 ] && has 'HELD-UNRULED story-320-4 (2.1)' && has 'HELD-UNRULED story-320-3 (1.3)' && has 'HELD story-320-5 (2.2)' \
   && has "MALFORMED-HOLD held: story-320-1 until the gas probe passes" && has 'RESULT held=1 unruled=2 malformed=1' \
   && ok "g4: an S319 entry naming 2.1 rules no S320 hold, 2.1.3 does not rule 1.3, an unbulleted s326-shape held: line is a hold (unruled 1.3, ruled 2.2), one with no since is MALFORMED-HOLD" || bad "g4: rc=$RC $(tr '\n' ' ' <<<"$OUT")"
+# g5: the 2.1 entry names a timed decision in place of the quote. Released for 2.1's own key it rules the hold; released for
+# another story, or with no `**Timed decision:**` line, it does not.
+w="$WORK/g5"; gpw "$w" pending.md ""; sed -i.b 's/^\*\*Operator authorization:.*/**Timed decision:** DP-320-1/' "$w/docs/escalations/pending.md"
+export FX_TIMED="DP-320-1 --release HOLD story-320-4"; gdrive "$w"
+[ "$RC" = 0 ] && gone && has 'HELD story-320-4 (2.1)' && has 'RESULT held=1 unruled=1 malformed=0' && ! grep -q '^TIMED-ASK' <<<"$OUT" \
+  && ok "g5: a timed decision released for this story rules its hold" || bad "g5: rc=$RC $(tr '\n' ' ' <<<"$OUT")"
+FX_TIMED="DP-320-1 --release HOLD story-320-3"; gdrive "$w"; unset FX_TIMED
+[ "$RC" = 0 ] && has 'HELD-UNRULED story-320-4 (2.1)' && has 'HELD story-320-3 (1.3)' && has 'RESULT held=1 unruled=1 malformed=0' && grep -q '^timed decision DP-320-1 does not release HOLD story-320-4' <<<"$OUT" \
+  && ok "g6: one released for story 1.3 rules 1.3 and not 2.1, and the refusal is printed" || bad "g6: rc=$RC $(tr '\n' ' ' <<<"$OUT")"
 
 # l-arms: sprint-status.sh list-edges, through the shim's in-process entry. Each refusal is exit 2 with ONE stderr line naming its
 # reason; the allow twin is the declared edge, which prints its line and exits 0.

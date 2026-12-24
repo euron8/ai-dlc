@@ -540,6 +540,8 @@ SL_REC_AWK='
     k = header
     if (!sub(/^### /, "", k)) sub(/^## /, "", k)
     sub(/[[:space:]]+$/, "", k)
+    # A timed decision stands in for an absent quote: its time is resolved after the parse, from `@<id>`.
+    if (authline == "" && timed != "") { authts = "@" timed; authline = "Timed decision: " timed }
     printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037\037\n", header, status, supp, expires, authts, named, suppcat, authline, k, src
   }
   # An inline span line: a check it names is the inline entry one, and a suppression field in it
@@ -558,7 +560,7 @@ SL_REC_AWK='
     }
   }
   icur != "" && (/^[[:space:]]*$/ || /^#{2,3} / || /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/) { icur = "" }
-  /^#{2,3} / { flush(); header=$0; status=""; supp=""; expires=""; authts=""; named=""; suppcat=""; authline=""; canon=0; next }
+  /^#{2,3} / { flush(); header=$0; status=""; supp=""; expires=""; authts=""; named=""; suppcat=""; authline=""; timed=""; canon=0; next }
   /^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:/ {
     iid = $0; sub(/^\*\*\[/, "", iid); sub(/\]\*\*.*$/, "", iid)
     s = $0; sub(/^\*\*\[[^]]*\]\*\*[[:space:]]+[Ss]tatus:[[:space:]]*/, "", s)
@@ -602,6 +604,10 @@ SL_REC_AWK='
       s=$0; sub(/^.*\*\*Expires after:\*\*[[:space:]]*/,"",s)
       if (match(s,/[0-9]+/)) expires=substr(s,RSTART,RLENGTH)
     }
+    next
+  }
+  /^\*\*Timed decision:\*\*/ {
+    if (timed == "" && match($0, /DP-[0-9]+-[0-9]+/)) timed = substr($0, RSTART, RLENGTH)
     next
   }
   /\*\*Operator authorization:\*\*/ {
@@ -650,6 +656,28 @@ if [ -f "$ARCHIVE" ]; then
   SL_TABLE="${SL_TABLE}
 $(awk -v src=A "$SL_REC_AWK" "$ARCHIVE")"
 fi
+
+# THE TIME OF A TIMED DECISION is its own entry's `**Proceeds at:**`, wherever that entry lives; the
+# lifetime counts from it. An id no entry dates leaves the field empty, and the shape arm refuses it.
+# Whether the decision was shown and let pass is timed-decision.sh's answer, asked by the callers that
+# verify a citation.
+case "$SL_TABLE" in *"$US@DP-"*)
+  SL_DP="$(awk '
+    function out() { if (id != "" && at != "" && !(id in seen)) { seen[id] = 1; print id " " at } }
+    /^#{2,3} / { out(); id = ""; at = ""; next }
+    /^\*\*Veto window:\*\*/ { if (match($0, /DP-[0-9]+-[0-9]+/)) id = substr($0, RSTART, RLENGTH); next }
+    /^\*\*Proceeds at:\*\*/ { if (match($0, /[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}/)) { at = substr($0, RSTART, RLENGTH) ":00"; sub(/ /, "T", at) } }
+    END { out() }' "$SL_MAIN" $([ ! -f "$ARCHIVE" ] || printf '%s' "$ARCHIVE"))"
+  while IFS=' ' read -r sl_id sl_at; do
+    [ -n "$sl_id" ] || continue
+    RECORDS="${RECORDS//"$US@$sl_id$US"/$US$sl_at$US}"; SL_TABLE="${SL_TABLE//"$US@$sl_id$US"/$US$sl_at$US}"
+  done <<<"$SL_DP"
+  while :; do
+    case "$SL_TABLE" in *"$US@DP-"*) ;; *) break ;; esac
+    sl_id="${SL_TABLE#*"$US@DP-"}"; sl_id="DP-${sl_id%%"$US"*}"
+    RECORDS="${RECORDS//"$US@$sl_id$US"/$US$US}"; SL_TABLE="${SL_TABLE//"$US@$sl_id$US"/$US$US}"
+  done ;;
+esac
 
 # ---- 4. Gate timeline from the metrics -------------------------------------
 # BOTH JSON SPACINGS, BECAUSE THE REAL FILE CARRIES BOTH. Measured on the reference
@@ -991,7 +1019,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
       malformed=""
       [ -n "$supp" ]    || malformed="$malformed **Suppresses:**"
       [ -n "$expires" ] || malformed="$malformed **Expires after:**"
-      [ -n "$authts" ]  || malformed="$malformed **Operator authorization:**"
+      [ -n "$authts" ]  || malformed="$malformed **Operator authorization:** (or a **Timed decision:** whose entry carries **Proceeds at:**)"
       if [ -n "$malformed" ]; then
         bad=$((bad + 1))
         echo "FAIL: malformed SUPPRESSED entry -- missing:$malformed" >&2

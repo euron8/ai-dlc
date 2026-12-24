@@ -73,12 +73,12 @@ names no locked requirement as deferred and blocks nothing.
 at the production validation checkpoint; status updated to RESOLVED with a
 decision. A HARD_BLOCK on a locked requirement is the exception: it is
 resolved BEFORE the checkpoint, which is not presented while it lacks a
-recorded disposition — the lead files it, pauses per Rule 3 and stops,
+recorded disposition — the lead files it on the timed route,
 and the lead records the operator's disposition on the entry with its `Operator authorization:` citation
 (`steps/deploy-validate.md` §5). The `requirement divergence` HARD_BLOCK
 QA raises at gate 2 (`.claude/team-roles/appendix/qa-locked-requirements.md`) is filed by QA, not the
-lead, and the lead puts it to the operator by `AskUserQuestion` under Rule
-3(a) with no flag and no stop, then records the disposition on the entry.
+lead, and the lead puts it to the operator on the timed route
+with no flag, then records the disposition on the entry.
 That question marks one option `(Recommended)` and cites the entry it comes from by `path:line`.
 The lead-interpretation `HARD_BLOCK` of `steps/requirements.md` §3 is the other exception: when the operator's captured answer is an exact Strike or Reword option, the lead files it `RESOLVED` with that disposition and its `Operator authorization:` citation, with no flag and no stop.
 DECIDED_AUTONOMOUSLY reviewed by human
@@ -103,7 +103,8 @@ verifies only as one whole AskUserQuestion answer, a trailing
 operator message behind it, is not a resolution — it is a fabricated
 disposition, and the gate FAILS on it. If you genuinely made the call,
 its status is `DECIDED_AUTONOMOUSLY` (informational, non-blocking, no
-citation required) — the honest label.
+citation required) — the honest label. An entry already committed as `HARD_BLOCK` is
+not yours to relabel: without a released timed decision the gate FAILS on it.
 
 **The timestamp is WHEN THE OPERATOR SPOKE, not when you wrote the line, and it
 is verified.** The verifier bounds its scan to a window around it, so a citation
@@ -118,6 +119,79 @@ follow-up. The decay path is a handoff to a fresh session: a successor
 lead cannot reconstruct a verbatim substring it never received, so a
 citation deferred past the edit is not late, it is unrecoverable except
 by asking the operator to repeat themselves.
+
+**Timed decisions.** Where this file, a step or a gate check asks for
+`**Operator authorization:**`, the record may carry `**Timed decision:** DP-<s>-<n>`
+instead: the id of a decision put to the operator on the timed route
+(`rule-bodies/rule-11.md`), shown for its whole window and not answered. A released timed
+decision is a recorded disposition wherever a step asks for one. A record carrying both
+lines is judged by its quote. An answer the operator types inside the window is the
+decision, recorded as a quote above. One decision releases one record.
+
+A `HARD_BLOCK` is put on that route when it is filed, with your recommendation, and only
+the work it blocks waits. A value or an action only the operator can supply has no
+recommendation to wait on: it stays open until they supply it.
+
+1. File the decision's own entry with `**Filed at step:** <current_step_file of the snapshot>`,
+   and on the block's `(Recommended)` line put the literal its record needs, copied whole
+   (one line may carry several):
+
+   | Record | `verify --release` | Literal on the `(Recommended)` line |
+   |---|---|---|
+   | entry marked `RESOLVED` | `ENTRY "<header>"` | `RESOLVE <header without its ##>` |
+   | entry marked `OVERRIDDEN` | `ENTRY "<header>"` | `WAIVE <header without its ##>` |
+   | entry marked `SUPPRESSED` | `ENTRY "<header>"` | `SUPPRESS <catalog> <check-id> S<N>` |
+   | lead-interpretation entry | `Confirm <LR id>`, `Strike <LR id>` or `Reword <LR id>` | the same words |
+   | waived deferred AC | `WAIVE <story> <AC id>` | the same words |
+   | held story | `HOLD <story key>` | the same words |
+   | `<gate_nonce>.authorization.md`, as `timed_decision: DP-<s>-<n>` | `AUTHORIZE <gate_nonce>` | the same words |
+   | edit of a core file | `CORE-EDIT <path>`, one per path | the same words |
+   | trunk-audit finding passed | `AUDIT-PAST <full sha>` | the same words |
+   | repair entry disposed `operator-ruling`, as `- ruling: DP-<s>-<n>` | `RULING <finding id> in <record>/<part>`, or `in <record>.md` with no part | the same words |
+   | any other record a step names | `DECLARE <what> <value>` | the same words |
+
+2. After its `**Proceeds at:**` time run
+   `bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release <literal>`, the id directly
+   after the verb and the literal from the table word for word, a header as one quoted argument. A
+   block whose `(Recommended)` line lacks it is refused. Only for a decision no program reads, and
+   no record will name, give `--release NONE`; it then releases no record. Only exit 0 releases anything. Exit 4 prints the reply the operator typed: apply that
+   reply. On any other exit do not act: the printed line says what is missing.
+   Before that time put `timed-decision.sh proceed DP-<s>-<n>` or
+   `timed-decision.sh pre-act DP-<s>-<n>` in no tool call, quoted or not: the transcript can then
+   date the act too early (`NOMATCH-ACTED-EARLY`), and only a fresh window releases it.
+3. Write the record with its `**Timed decision:**` line, then run
+   `bash scripts/ai-dlc/timed-decision.sh verify DP-<s>-<n> --release <KIND> <target>`, exit 0 required.
+   The gate asks the same question again.
+
+A reply to the decision typed after you proceeded refuses its release until you dispose of it. When
+the reply is the recommended literal itself, write `**Late answer:** <that message's heading>` in the
+decision's entry. When it agrees in other words, quote it as `**Operator authorization:**` in place of
+the `**Timed decision:**` line. When it disagrees, write `**Reversed:** <ts>` and undo the change. An
+act already done that cannot be undone stands: `verify` prints the reply, and its remedy is a new
+decision. A message that names no decision refuses nothing: `verify` prints it as
+`LATE-OPERATOR-RECORD <ts> <heading>`. Read that message, and when it answers this decision write
+`**Reversed:** <ts>` yourself.
+
+A decision keeps its `DP-` id when it is shown again, with a new `**Proceeds at:**` and its whole
+window, in the session that will act (after a resume, by a handoff's successor, or when its time went
+stale), only while the operator has sent no reply since its first block. A bare resume or handoff
+command, and a reply naming only another decision, are no reply to it. After any other reply, a
+question included, a new proposal takes a new id and its own entry. So does a second try at a failed act that cannot be undone, except a merge, which
+runs again under its own decision.
+
+**An act that cannot be undone** carries `**Irreversible act:** <the exact command or operation>` and
+`**Act performer:** lead` or `operator`; its block states the whole act and
+`cannot be undone` on the `(Recommended)` line. Every decision filed at `deploy-validate.md` is
+read as one unless its entry carries `**Reversible:** <the undo command>`. It is checked and run in
+one call that you, the lead, make yourself and never a teammate,
+`bash scripts/ai-dlc/timed-decision.sh pre-act DP-<s>-<n> -- '<the exact command>'`, the act as one quoted
+argument, in the
+session that put the block, within 24 hours of its time; the call writes `**Act check:**` and
+`**Act result:**`. An act that is no single command takes the call without `--`, made by you
+immediately before you dispatch it; when the operator types anything before the act starts, stop the
+teammate and do not act. An act you decide not to take gets `**Not taken:** <reason>`. A MATCH on an act the
+operator performs authorizes staging it, never firing it. A value of yours that will reach a live
+system is recorded as `**Ships value:** <literal>`.
 
 **Deferred through — a deferral's lifetime.** `**Deferred through:** S<n> | <id>[, <id>...]`
 is the lifetime of an `approved-deferral` in two forms: a `steps/deploy-validate.md` section 3
@@ -162,8 +236,9 @@ charged; a `[catalog] check` no gate has ever recorded is charged every gate. `<
 distribution check and `extension:<id>` for a consumer domain check, matching
 the `GATE_METRIC v1` field of the same name — the id is a join key, so it is
 written the way the metrics write it. The `**Operator authorization:**` line
-carries the identical grammar as the `RESOLVED`/`OVERRIDDEN` citation above; a
-suppression is an operator decision or it is nothing.
+carries the identical grammar as the `RESOLVED`/`OVERRIDDEN` citation above, or the
+entry carries `**Timed decision:**` in its place and its lifetime counts from that decision's
+`**Proceeds at:**`; a suppression is an operator decision or it is nothing.
 
 **Where that citation is VERIFIED, and where it is not.** The lifetime script
 reads the line for its timestamp and does not decide whether the words were

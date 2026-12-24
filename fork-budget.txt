@@ -90,4 +90,13 @@
 # of its base is on record (a green run prints no count), so the rise is at least 1 and its sites are not
 # measured; by reading, the release adds one script to core/scripts/ and rows to six fixtures' declarations.
 # The budget is the tip reading plus HEADROOM_MARGIN 2.
-FORK_BUDGET=1897
+#
+# Raised 1897 -> 1898 for BL-1190, the update pull's empty-range stop. Measured with `scripts/fork-profile.sh
+# --section all`, each run from inside its own clean worktree: the base read 1895, EXIT 0; the release tip
+# read 1896, EXIT 0. The rise of 1 is the new arm I137, the only row of `by-arm` that differs. The budget is
+# the tip reading plus HEADROOM_MARGIN 2.
+#
+# Raised 1898 -> 1906 for BL-972, the release that adds core/scripts/timed-decision.sh and invariant I138. Measured by
+# the validator-fork-budget fixture in a counted run on the release tree: 1904, against the 1896 its base records
+# above (a rise of 8). The budget is the tip reading plus HEADROOM_MARGIN 2.
+FORK_BUDGET=1906

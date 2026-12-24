@@ -1,0 +1,23 @@
+# Tools run.sh, pull.sh resolve and the programs it starts invoke.
+bash
+git
+awk
+sed
+grep
+cat
+cp
+mv
+rm
+rmdir
+mkdir
+mktemp
+dirname
+head
+tail
+tr
+wc
+sort
+find
+cmp
+env
+chmod
