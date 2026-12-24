@@ -19,6 +19,22 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1410.0] - 2026-12-24
+
+### A closed ledger entry with subsections is archived whole (PC-S327-LEDGER-ROTATE-SPLITS-ENTRY-AT-SUBHEADING, BL-1392)
+
+- For a project that keeps a push-candidate ledger and rotates it. A closed entry that used `###` subheadings was split: `ledger-rotate.sh --apply` archived the title and the text above the first subheading, and left the subsections in the live ledger with no title. The whole entry now moves.
+- A subheading belongs to its entry when it has no id and is deeper than the entry's own heading. A heading with its own id is still an entry at any level, and a section with no id at the entry's own level is still separate and stays when the entry above it is archived.
+- Rotation refuses, and writes nothing, when a `verify:` line sits below a subheading of a closed entry, because that line may belong to a separate filing. It does so wherever the close annotation stands (under the title, on the title line, or in a later subsection), for an entry with a prose title and its id on the line below, and when the subsection only mentions a close. The message names the entry and the line. Move the receipt above the first subheading, or give the filing its own id heading.
+- What the refusal costs: it also stops a closed entry whose subsection has both a receipt and a close of its own, and the reference consumer's ledgers hold 0 `verify:` lines under such subheadings (live ledger at its HEAD and its main, and the archive).
+- A bold close annotation written inside a subsection now closes the whole entry. Before, only that subsection moved.
+- A filing written as a `###` heading with no id and no `verify:` line, under a closed entry, is archived with that entry. Give a real filing its own id heading.
+- To do by hand, once: subsections that earlier rotations left behind stay where they are. They now read as part of the entry above them, so remove them, or give them an id heading, before you close that entry. The same applies when you close a section that has no id and has `###` items under it: the items left behind join the entry above.
+- On the update that brings this release: if its self-update is deferred, the old rotator is still the one that runs in step 8. Do not rotate an entry with `###` subsections in that update.
+- The rotator's count of open entries, which it compares with 150, no longer counts subsections, so it can be lower than before.
+- When rotation refuses because of a bullet that ends in a colon, such as `- **Note:**`, and there is no receipt, the message no longer names a receipt at "line 0".
+- One more place where a busy Mac could turn a failure into a pass is fixed (BL-1387, item 17): when the update tool looked up a file that does not exist at a release, it could be told that the file is there, if the system gave the last command of that lookup a process number bash still held.
+
 ## [0.1409.0] - 2026-12-24
 
 ### A test that declares a Python-backed script gets the Python files by rule (BL-1384)

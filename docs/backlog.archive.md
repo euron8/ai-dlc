@@ -56443,3 +56443,38 @@ Step: n/a
 Provenance: batch 286, cluster LOSTREAD; id allocated by lead ai-dlc-99.
 
 verify: manual
+## BL-1392 — rotating a closed ledger entry that has `###` subsections archives its title and leaves the rest behind
+
+**LANDED (v0.1410.0).** Batch 286, cluster LEDGERSPLIT. The boundary rule and the refusal guard are built, and the receipt below drives the shipping rotator.
+
+**DEFECT.** Filed 2026-12-24 (batch 286) from the reference consumer's PC-S327-LEDGER-ROTATE-SPLITS-ENTRY-AT-SUBHEADING. Owner: `ledger_entry_shape()` in `core/skills/ai-dlc-update/reconcile/lib.sh`, and the refusal guard in `core/skills/ai-dlc-update/reconcile/ledger-rotate.sh`.
+
+What was wrong. The boundary rule opened an entry on every heading line of level 2 to 6. A closed entry with `###` subsections and no id on them read as one entry per subheading, so `ledger-rotate.sh --apply` archived only the block under the title and left the subsections in the live ledger under no title. The acceptance test did not see it, because the stranded text emits no row. The guard refused only when a `verify:` receipt sat below the first subheading and none sat above it.
+
+The rule now is by heading level. A heading with no id, deeper than the id-keyed heading entry it sits in, is a subsection of that entry. Every other heading opens an entry as before: one with an id at any level, and one with no id at the same or a shallower level. A backticked id line makes the prose heading above it count as id-keyed. A bullet entry, an id-less heading that opens an entry, and a level-1 title each end the scope.
+
+Rejected: the candidate's suggestion to open an entry only on a heading that carries an id. On the reference consumer's ledger at aa1478ed, 50 of the 54 level-2 headings carry none. That rule archives a standalone section together with the closed entry above it, and never rotates a closed entry with a prose title. Both rules were replayed over the 403 revisions of that ledger and compared with the old engine, on the open-entry rows that reverify reads (`lr_entries`) and on the whole dry-run output of the rotator with its exit status and stderr. The id-only rule changes the rows on 30 revisions and the rotator's output on 73, counted against this release so that new message text is not in the figure. This release changes the rows on none and the rotator's output on 8; the old rotator refused all 8 already, the exit status is the same, and only the wording of the "line 0" findings differs.
+
+The refusal. A `verify:` receipt below a subheading of a closed entry may belong to a separate filing written with no id, so the rotation refuses and writes nothing. It is decided at the move, where it is known whether the entry is closed. It therefore covers these five shapes, which the guard above the move cannot see: the close stands after the subheading; the title is prose, keyed by a backticked id line; the close is on the title line; the subsection's text mentions a close; the subheading itself mentions one. The message names the entry, the receipt's line and the two remedies: move the receipt above the first subheading, or give the filing its own id heading.
+
+What the refusal costs: it also stops a closed entry whose subsection carries its own close beside its receipt, and the reference consumer has nothing for it to stop, with 0 `verify:` lines under absorbed subheadings in its live ledger (at aa1478ed and at its main, 7b64668c) and in its archive.
+
+The guard above the move is as it was, but for one message: where only a label ending in a colon made it refuse, it named a receipt at "line 0", and it now says that the label reads as an annotation lead-in. A closed entry with no receipt and a subheading that ends in a colon was refused for the same reason and now rotates whole.
+
+Accepted changes in behaviour:
+
+1. A bold close annotation inside a subsection closes the whole entry; before, it moved that subsection only.
+2. The entry count held against the rotator's ceiling of 150 falls with the boundaries: 89 to 70 on the reference consumer's live ledger.
+3. Rotation can give live text a new parent. When a closed id-less level-2 section is rotated out, the id-less level-3 items that sat under it become part of the id-keyed entry above. The reference consumer has the shape at lines 691 and 735-816, under the open entry at line 530 (aa1478ed): those tails are to be cleaned before line 691 or line 530 is closed.
+4. A filing written as an id-less `###` with no `verify:` under a closed id-keyed entry is archived with it. Nothing distinguishes it from a subsection, so a real filing gets its own id heading.
+5. On a pull whose self-update defers, step 8 still runs the old engine: an entry with `###` subsections is not to be rotated there. The candidate's own entry has none.
+
+Not repaired here: the reference consumer's live ledger already holds tails stranded by earlier splits, at lines 604-690 and 735-816 (aa1478ed). The fix leaves them as they are and the consumer cleans them by hand.
+
+Out of scope: an id-less `- **…**` bullet at the start of a line inside an entry still opens an entry. It also ends the scope, so every id-less `###` after it in that entry is stranded as before.
+
+Step: n/a
+
+Provenance: batch 286, cluster LEDGERSPLIT, owner ai-dlc-bb; id allocated by lead ai-dlc-99.
+
+verify: sh grep -q 'ledger_entry_shape' core/skills/ai-dlc-update/reconcile/ledger-rotate.sh || exit 9; t="$(mktemp -d)" || exit 9; printf '# L\n\n## PC-A\n\n**ADOPTED UPSTREAM (v1.0.0, verified 2026-01-01).** x\n\nverify: manual\n\n### Sub\n\nSUBTAIL\n\n## Standalone section\n\nSECTIONTEXT\n' > "$t/l.md"; bash core/skills/ai-dlc-update/reconcile/ledger-rotate.sh "$t/l.md" --archive "$t/a.md" --apply >/dev/null 2>&1; r=1; if grep -q SUBTAIL "$t/a.md" 2>/dev/null && ! grep -q SUBTAIL "$t/l.md" && grep -q SECTIONTEXT "$t/l.md"; then r=0; fi; rm -rf "$t"; exit "$r"

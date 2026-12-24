@@ -99,6 +99,108 @@ verify: theirs_has core/scripts/thing.sh "MARKER_A"
 
 ---
 
+## PC-SUBS-CLOSED — closed, its receipt above two id-less subsections: the whole entry moves
+
+<br>**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+verify: theirs_has core/scripts/thing.sh "MARKER_A"
+
+### What runs
+
+SUBS-BODY-ONE
+
+### Questions for upstream:
+
+SUBS-BODY-TWO
+
+## PC-SUBS-NEXT — open, straight after the closed entry with subsections
+
+SUBS-NEXT-BODY
+
+verify: theirs_has core/scripts/thing.sh "MARKER_B"
+
+## PC-SUBS-PARENT — closed, with an open entry nested below it that carries its own id
+
+<br>**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+verify: theirs_has core/scripts/thing.sh "MARKER_A"
+
+### PC-SUBS-NESTED — open: a deeper heading WITH an id is an entry, not a subsection
+
+SUBS-NESTED-BODY
+
+## PC-SUBS-BEFORE-SECTION — closed, followed by a standalone section that has no id
+
+<br>**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+verify: theirs_has core/scripts/thing.sh "MARKER_A"
+
+## Standing section with no id
+
+SUBS-SECTION-BODY
+
+### A closed item of that section, with no id
+
+<br>**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+SUBS-ITEM-BODY
+
+## A prose-titled candidate, keyed by the id line below it
+
+`PC-SUBS-RELABELLED` —
+
+<br>**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+verify: theirs_has core/scripts/thing.sh "MARKER_A"
+
+### A subsection of the prose-titled candidate
+
+SUBS-RELABELLED-BODY
+
+## PC-SUBS-LATE-CLOSE — its receipt above the subheadings, its close in the last subsection
+
+verify: theirs_has core/scripts/thing.sh "MARKER_A"
+
+### What was found
+
+SUBS-LATE-BODY
+
+### Notes
+
+<br>**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+## PC-SUBS-TITLE-CLOSE — closed on this line **ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).**
+
+verify: theirs_has core/scripts/thing.sh "MARKER_A"
+
+### What was found
+
+SUBS-TITLECLOSE-BODY
+
+## PC-SUBS-BEFORE-TITLE — closed, followed by a level-1 title
+
+<br>**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+verify: theirs_has core/scripts/thing.sh "MARKER_A"
+
+# Open filings
+
+### A live filing with no id, below the level-1 title
+
+SUBS-TITLE-BODY
+
+## An open prose-titled candidate, below a closed entry that has its own receipt
+
+`PC-SUBS-OPEN-PROSE` —
+
+### Its subsection, with its receipt
+
+SUBS-OPEN-PROSE-BODY
+
+verify: theirs_has core/scripts/thing.sh "MARKER_A"
+
+---
+
 - **PC-OPEN-BULLET** — the bullet entry shape is also supported
 
   verify: theirs_has core/scripts/thing.sh "MARKER_B"

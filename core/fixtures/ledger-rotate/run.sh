@@ -166,12 +166,13 @@ ORIG="$WORK/ledger.orig.md"
 cp "$LEDGER" "$ORIG"
 
 # --- Assertion 0: SANITY — the seed really holds both kinds ---------------------------
-# 11 boundary-SHAPED lines by the fence-blind grep above: 10 entries plus the heading-shaped
-# line recorded inside PC-CLOSED-FENCED's fence, which is deliberately not an entry.
-if [ "$before_entries" -eq 11 ] && grep -q 'PC-CLOSED-A' "$LEDGER" && grep -q 'PC-OPEN-DECOY' "$LEDGER" \
+# 21 boundary-SHAPED lines by the fence-blind grep above: 20 entries plus the heading-shaped
+# line recorded inside PC-CLOSED-FENCED's fence, which is deliberately not an entry. The grep reads
+# `## ` and `- **` only, so the seed's `###` lines are outside this count.
+if [ "$before_entries" -eq 21 ] && grep -q 'PC-CLOSED-A' "$LEDGER" && grep -q 'PC-OPEN-DECOY' "$LEDGER" \
    && grep -q 'PC-S900-ALPHA' "$LEDGER" && grep -q 'PC-S900-BETA' "$LEDGER" && grep -q 'PC-S900-GAMMA' "$LEDGER" \
    && grep -q 'PC-CLOSED-FENCED' "$LEDGER"; then
-  ok "before: 10 entries — closed + open + a decoy that only MENTIONS the phrase + one closed-but-unarchivable + a PC-S900 prefix trio + a closed entry whose fence records a heading-shaped line"
+  ok "before: 20 entries — closed + open + a decoy that only MENTIONS the phrase + one closed-but-unarchivable + a PC-S900 prefix trio + a closed entry whose fence records a heading-shaped line + the ten of the subsection shapes"
 else
   bad "FIXTURE BROKEN — seed shape wrong ($before_entries entries)"; echo
   echo "ledger-rotate: FIXTURE BROKEN" >&2; exit 2
@@ -239,6 +240,146 @@ if [ $((fl % 2)) -eq 0 ] && [ $((fa % 2)) -eq 0 ] && [ "$fa" -ge 2 ]; then
   ok "  fence delimiters are balanced on both sides after the move (live=$fl archive=$fa, archive holds the moved fence)"
 else
   bad "  fence delimiters unbalanced after the move (live=$fl archive=$fa) — a split left an unterminated fence on one side"
+fi
+
+# --- Assertion 2c: AN ID-LESS SUBSECTION MOVES WITH ITS ENTRY, AND NOTHING ELSE DOES -----------
+# The rule is by heading LEVEL (`ledger_entry_shape()` in lib.sh): an id-less heading deeper than the
+# id-keyed heading entry it sits in is a subsection. Every cell reads the ONE rotation above and
+# names a body token that must be on one side and absent from the other, so a rotator that moved
+# nothing and one that moved everything each fail some of them.
+#
+# SHIPS AHEAD OF ITS SUBJECT. The key is the flag lib.sh sets on an absorbed heading. A consumer whose
+# installed engine predates it SKIPS these arms; in the distribution a missing key fails, and the
+# arms still run so that the failure names the shape and not only the key.
+SUBS_LIB="$(dirname "$ROT")/lib.sh"; SUBS_RUN=1
+if ! grep -qF '__lef_sub = 1' "$SUBS_LIB"; then
+  case "$ROT" in
+    */core/skills/ai-dlc-update/reconcile/ledger-rotate.sh)
+      bad "subsections: the distribution lib.sh does not carry the ship-ahead key '__lef_sub = 1' — re-anchor the key, or every consumer SKIPS these arms forever" ;;
+    *) printf '  SKIP  subsection arms -- the installed lib.sh predates the heading-level rule; it lands with the pull that carries this fixture\n'; SUBS_RUN=0 ;;
+  esac
+fi
+subs_side() { # <token> -> "archive", "live", "both" or "neither"
+  local a=0 l=0
+  if grep -qF "$1" "$ARCH" 2>/dev/null; then a=1; fi
+  if grep -qF "$1" "$LEDGER"; then l=1; fi
+  case "$a$l" in 10) echo archive ;; 01) echo live ;; 11) echo both ;; *) echo neither ;; esac
+}
+subs_cell() { # <label> <want> <why> <token>...
+  local label="$1" want="$2" why="$3" t got r=""; shift 3
+  for t in "$@"; do got="$(subs_side "$t")"; [ "$got" = "$want" ] || r="$r $t=$got"; done
+  if [ -z "$r" ]; then ok "subsections $label: $why"; else bad "subsections $label: wanted $want and read$r — $why"; fi
+}
+if [ "$SUBS_RUN" = 1 ]; then
+  subs_cell whole archive "a closed entry with its receipt above its subheadings moves whole, a subheading ending in a colon included" PC-SUBS-CLOSED SUBS-BODY-ONE SUBS-BODY-TWO
+  subs_cell next live "the open entry straight after it stays: two id-keyed headings at one level are two entries" PC-SUBS-NEXT SUBS-NEXT-BODY
+  subs_cell nested live "an open entry nested below a closed one stays, because a deeper heading WITH an id is an entry" PC-SUBS-NESTED SUBS-NESTED-BODY
+  subs_cell section live "a standalone section with no id stays when the closed entry above it moves: it is at the same level, so it is not a subsection" "Standing section with no id" SUBS-SECTION-BODY
+  subs_cell item archive "a closed id-less item under that section moves by itself: the section ended the scope of the entry above" "A closed item of that section" SUBS-ITEM-BODY
+  subs_cell relabelled archive "a prose-titled entry keyed by its backticked id line keeps its subsection" "A prose-titled candidate" SUBS-RELABELLED-BODY
+  subs_cell late-close archive "an entry whose close stands in its last subsection moves whole when its receipt is above the subheadings" PC-SUBS-LATE-CLOSE SUBS-LATE-BODY
+  subs_cell title-close archive "an entry closed on its own title line moves whole when its receipt is above the subheading" PC-SUBS-TITLE-CLOSE SUBS-TITLECLOSE-BODY
+  subs_cell title live "an id-less filing below a level-1 title stays when the closed entry above the title moves" "A live filing with no id" SUBS-TITLE-BODY
+  subs_cell open-relabelled live "an OPEN prose-titled entry with a receipt below its own subsection does not stop the rotation of the closed entry above it, and stays" "An open prose-titled candidate" SUBS-OPEN-PROSE-BODY
+fi
+
+# --- Assertion 2d: A RECEIPT BELOW A SUBHEADING REFUSES, WITH NOTHING WRITTEN ---------------------
+# A `verify:` below an id-less subheading may be the receipt of a separate filing, and nothing can
+# tell. The refusal is decided where the entry's closedness is final, so the seven closed entries
+# below differ in where the close stands and in what the subsection says about closes. One rotation
+# reads them all, and each must have its own finding, naming its id and its receipt's line. The
+# near-misses that must rotate are in the shared seed: PC-SUBS-CLOSED, -RELABELLED, -LATE-CLOSE and
+# -TITLE-CLOSE each have the receipt ABOVE the subheading, and PC-SUBS-OPEN-PROSE has it below and
+# is open.
+if [ "$SUBS_RUN" = 1 ]; then
+  SR="$WORK/subs-refuse"; mkdir -p "$SR"
+  cat > "$SR/ledger.md" <<'SRL'
+# Push-candidate ledger
+
+## PC-SR-ONLY-BELOW — closed under the title, its only receipt below a subheading
+
+**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+### A filing written with no id
+
+verify: theirs_has core/scripts/thing.sh "SR-ONLY-BELOW"
+
+## PC-SR-BOTH — one receipt above the subheading and one below it
+
+**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+verify: theirs_has core/scripts/thing.sh "MARKER_A"
+
+### A filing written with no id
+
+verify: theirs_has core/scripts/thing.sh "SR-BOTH"
+
+## PC-SR-LATE-CLOSE — the close stands after the receipt, in the last subsection
+
+### A filing written with no id
+
+verify: theirs_has core/scripts/thing.sh "SR-LATE-CLOSE"
+
+### Notes
+
+**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+## A prose title, keyed by the id line below it
+
+`PC-SR-RELABELLED` —
+
+**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+### A filing written with no id
+
+verify: theirs_has core/scripts/thing.sh "SR-RELABELLED"
+
+## PC-SR-TITLE-CLOSE — closed on the title line **ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).**
+
+### A filing written with no id
+
+verify: theirs_has core/scripts/thing.sh "SR-TITLE-CLOSE"
+
+## PC-SR-BODY-MENTION — the filing's own text mentions a close
+
+**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+### A filing written with no id
+
+It was once read as ADOPTED UPSTREAM (v0.1.0) and is open again.
+
+verify: theirs_has core/scripts/thing.sh "SR-BODY-MENTION"
+
+## PC-SR-HEADING-MENTION — the subheading itself mentions a close
+
+**ADOPTED UPSTREAM (v0.94.0, verified 2026-01-01).** Upstream took it.
+
+### Reopen the item once ADOPTED UPSTREAM (v0.1.0)
+
+verify: theirs_has core/scripts/thing.sh "SR-HEADING-MENTION"
+SRL
+  printf '# Archive\n\nAn earlier rotation wrote this.\n' > "$SR/archive.md"
+  cp "$SR/ledger.md" "$SR/ledger.was"; cp "$SR/archive.md" "$SR/archive.was"
+  sr_out="$(rot "$ROT" "$SR/ledger.md" --archive "$SR/archive.md" --apply 2>&1)"; sr_rc=$?
+  if [ "$sr_rc" -eq 1 ] && grep -q 'REFUSING to rotate' <<<"$sr_out" && cmp -s "$SR/ledger.md" "$SR/ledger.was" && cmp -s "$SR/archive.md" "$SR/archive.was"; then
+    ok "receipt below a subheading: the rotation REFUSES (exit 1), ledger and archive byte-identical"
+  else
+    bad "receipt below a subheading: the rotation did not refuse with nothing written (exit $sr_rc) — an open filing with no id is archived with the closed entry: $(head -1 <<<"$sr_out")"
+  fi
+  for sr_n in ONLY-BELOW BOTH LATE-CLOSE RELABELLED TITLE-CLOSE BODY-MENTION HEADING-MENTION; do
+    sr_v="$(grep -n "\"SR-$sr_n\"" "$SR/ledger.md" | cut -d: -f1)"
+    sr_row="$(grep -F "CLOSED entry \`PC-SR-$sr_n\`" <<<"$sr_out")"
+    if [ -n "$sr_v" ] && grep -qF "below that subheading at line $sr_v " <<<"$sr_row"; then
+      ok "  and it names PC-SR-$sr_n and its receipt's line ($sr_v)"
+    else
+      bad "  no finding names PC-SR-$sr_n with its receipt's line (${sr_v:-none}) — that shape would be archived with a filing that may be open: '$sr_row'"
+    fi
+  done
+  if grep -qF 'move the receipt above the' <<<"$sr_out" && grep -qF 'own id heading' <<<"$sr_out"; then
+    ok "  and it gives both ways out: move the receipt above, or give the filing its own id heading"
+  else
+    bad "  the refusal does not give both ways out, so an operator whose subsection is a real filing is told only to move its receipt"
+  fi
 fi
 
 # --- Assertion 3: NO LINE LOST ---------------------------------------------------------
