@@ -31,6 +31,11 @@ action falls in the **non-delegable set**:
   but it adopts an `llm` verdict only through fail-closed Check 26, never by
   judging the check inline.
 
+  **The exception to the dispatched repair:** the edits `gate-validation.md`
+  "Gate Failure" step 1 names as the LEAD's are made by the lead, and so is the
+  edit an `escalated` repair entry names on the escalation record
+  (`_gate-procedures.md`, "Adversarial repair dispatch").
+
 Triggering a validation sub-skill (Rule 20) is orchestration -- the lead
 triggers it but does not roleplay it, and Rule 20 requires the evaluation
 itself to run in real, independent subagents (`mode: subagent`), never solo

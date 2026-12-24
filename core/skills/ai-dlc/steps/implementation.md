@@ -341,8 +341,7 @@ absent or does not match the story and the frozen sha. A gate-adjudicator brief 
 lead, and the paragraphs below state what each outcome means.
 
 **Pre-gate commit-presence check.** The program confirms that the story branch
-holds at least one non-merge commit in `<base>..HEAD`. Zero commits = the dev
-produced no deliverable; resume or re-dispatch the dev BEFORE gating. Gating a
+holds at least one non-merge commit in `<base>..HEAD`. Gating a
 zero-commit story is a process violation; surface at retro. At the frozen SHA the
 program also runs the handoff-evidence validator and its `--strategy` arm.
 `<base>` is the gate-1 partition manifest's `base`, the parent of the dev's
@@ -381,8 +380,7 @@ only: they stay in the parts and in the range every reviewer reads. Under the
 flag, a range of at most one counted file answers `SERIAL`. A
 later pass appends its pass marker to the directory,
 `<story-index>-code-review-<sha12>-p<M>`, matching the `-p<M>` of the review
-file it merges into; the merge refuses a directory whose marker differs from
-its `--out`.
+file it merges into.
 Review sharding is on by default: the program answers `SERIAL:` (exit 3)
 when the story's counted reviewable files fall below the threshold, which is the
 built-in default in `partition-review-diff.sh`;
@@ -419,8 +417,7 @@ checks itself with `<lead engine>/merge-review-shards.sh <shard dir> --gate code
 until SHARD-OK, and, once finished, closes it with ONE Bash call, never with its header:
 `<lead engine>/wait-for-deliverable.sh --mark`, then the shard's own path, then `implementation code-reviewer <shard> findings=<n>` (`scripts/ai-dlc/render-brief.sh` renders the brief's closing `--mark` line with that same shard path filled in),
 <shard> the shard's own key (file basename without `.md`), <n> its `#### ` findings, which runs the same check and appends
-`seat-complete: implementation code-reviewer <shard> key=<k> sha=<hex> findings=<n>`; the join beat is `wait-for-deliverable.sh --complete <path> [<path> ...]`,
-and the merge refuses a count that disagrees. Join with the LEAD checkout's
+`seat-complete: implementation code-reviewer <shard> key=<k> sha=<hex> findings=<n>`; the join beat is `wait-for-deliverable.sh --complete <path> [<path> ...]`. Join with the LEAD checkout's
 `scripts/ai-dlc/merge-review-shards.sh <shard-dir> --gate code-review --out <frozen worktree>/docs/reviews/s<N>/<story-index>-code-review.md --transcript-dir <transcript dir>`,
 run against the shard directory in the frozen worktree,
 passing the pass-specific name on a later pass (`-p2`, ...). After a refused
@@ -429,9 +426,7 @@ handing it every line naming it verbatim: it corrects its own shard, re-runs `--
 and re-marks, then the lead re-merges. The lead never edits, moves findings
 between, or re-marks a reviewer's shard; an `[owner: lead]` refusal is corrected
 in the lead's own inputs, never in a shard body. The merge
-re-derives the parts, refuses (exit 2, nothing written) on a missing,
-duplicate or mis-cited shard, and on a hand-over not run exactly once, and
-writes the one review file Check 1 reads, verdict recomputed as the worst
+re-derives the parts and refuses (exit 2, nothing written) or writes the one review file Check 1 reads, verdict recomputed as the worst
 shard verdict and raised to at least `NEEDS_REWORK` by a replay that is not
 `RED`. A gate-1 reviewer,
 serial or shard, does NOT make the `done` transition, `deferred_acs` or the
@@ -444,13 +439,11 @@ shard does, each a `#### ` heading under its container, never a bullet, and carr
 partitions from that sha.
 **The record-only route of a re-review.** For a re-review, pass M >= 2,
 `gate-transition.sh <story> 1 --pass M <flags>` first asks `partition-review-diff.sh --route` of the
-pass M-1 file. On `ROUTE:` every Critical and Important finding of pass M-1 carries
-`Class: EVIDENCE` or `Class: BOOKKEEPING` and the delta from its `reviewed-sha:` carries no
-code or test path. The pass is then the handoff validator plus ONE serial reviewer: the plan
+pass M-1 file. On `ROUTE:` the pass is the handoff validator plus ONE serial reviewer: the plan
 records `route: record-only` and the validator's output, and the lead dispatches one reviewer,
 `shard: 1/1 <story-index>`, carrying every carried-findings line the plan lists and that output.
 Any other answer (`FULL:`, any exit but 0) is a full re-review as follows. Never route on the
-classes alone: a rework that edits a test under bookkeeping findings is exactly what a full pass catches.
+findings' `Class:` lines alone: a rework that edits a test under bookkeeping findings is exactly what a full pass catches.
 **Narrowing a mixed re-review.** On `FULL:` the program asks `--narrow` of the same file.
 On `NARROW:` the plan carries the `NARROW:` line, which names the delta's code paths that the
 prior's CODE and TEST findings' `Files:` lines name, and the `RESIDUE:` line, every other code
@@ -556,7 +549,7 @@ plan names a sha the pass M-1 reviewed-sha is an ancestor of or equal to, the fr
 that g3 sha, and the pass M-1 review reads APPROVED, `gate-transition.sh <story> 1 --pass M <flags>`
 asks `partition-review-diff.sh --gate1-rerun` from that reviewed-sha before `--route`.
 `GATE1-SKIP:` writes a `gate: skip` plan, `manifest: none` and no shard line: it authorizes no
-seat, and the dispatch guard denies every code-reviewer, QA or adjudicator brief that cites it. The
+seat. The
 lead records the plan's `route:` line in the story's gate log and runs the plan's `next:` gate-2
 command with the next QA pass. A gate-1 pass at the very sha gate 3 judged (the re-review gate 3
 asked for), or after a pass M-1 review that does not read APPROVED, is not asked and runs as a
@@ -576,26 +569,22 @@ file from the newest earlier pass that has one, past each pass whose plan reads 
 **Handoff preflight before every gate-2 dispatch.** Before every gate-2
 dispatch, including one that follows `GATE1-SKIP:`, the program runs the `--gate2` arm of the
 handoff-evidence validator in the frozen dev worktree.
-Exit 1 refuses the dispatch: send the dev its `REFUSED` lines.
 
 **The record-only route of a QA re-validation.** For a QA
 re-validation, pass M >= 2, `gate-transition.sh <story> 2 --pass M <flags>` first asks `--route` of the
 QA pass M-1 file.
-On `ROUTE:` every Critical and Important finding of pass M-1 carries
-`Class: EVIDENCE` or `Class: BOOKKEEPING` and the delta from its `reviewed-sha:` carries no
-code or test path. The pass is then the handoff validator plus ONE serial QA: the plan records
+On `ROUTE:` the pass is the handoff validator plus ONE serial QA: the plan records
 `route: record-only` and the `--gate2` validator's output, and the lead dispatches one QA,
 `shard: 1/1 <story-index>`, briefed `route: record-only`, carrying every carried-findings line
 the plan lists and the validator's output. Any other answer (`FULL:`, any exit but 0) is the
-full fan-out below. Never route on the classes alone.
+full fan-out below. Never route on the findings' `Class:` lines alone.
 
 **Gate-2 dispatch: the validation partitions by changed-file group too.**
 After the DAR-fold preflight, with the go-signal SHA recorded (it may differ
 from gate 1's frozen SHA after a rework pass), and before any QA is dispatched,
 `gate-transition.sh <story> 2 <flags>` runs the `--smoke` arm of the handoff-evidence validator
 (the mechanical half of `gate-validation.md` Check 11, **Smoke surface.**). Exit 1
-refuses the go-signal: no QA is dispatched, and the story returns to the dev with the
-`REFUSED` lines verbatim. A `SKIP SMOKE-SURFACE (<reason>)` or `SMOKE NO-SURFACE`
+refuses the go-signal. A `SKIP SMOKE-SURFACE (<reason>)` or `SMOKE NO-SURFACE`
 line is carried in the plan, the lead records it in the story's gate log, and it does not refuse; exit 2 is recorded
 there too. The program then partitions in the frozen dev worktree, fresh on that SHA,
 into `<root>/docs/reviews/s<N>/shards/<story-index>-qa-validation-<sha12>`, with the captures
@@ -648,7 +637,7 @@ SHARD-OK, and, once finished, closes it with ONE Bash call, never with its heade
 `<lead engine>/wait-for-deliverable.sh --mark`, then the shard's own path, then `implementation qa <shard> findings=<n>` (`scripts/ai-dlc/render-brief.sh` renders the brief's closing `--mark` line with that same shard path filled in),
 <shard> the shard's own key (file basename without `.md`), <n> its `#### ` findings,
 which runs the same check and appends `seat-complete: implementation qa <shard> key=<k> sha=<hex> findings=<n>`; the join beat is
-`wait-for-deliverable.sh --complete <path> [<path> ...]`, and the merge refuses a count that disagrees.
+`wait-for-deliverable.sh --complete <path> [<path> ...]`.
 Each shard gets the go-signal
 `gate-2 go-signal: <story-id> @ <SHA>` with the full SHA the manifest records, and every gate-2 QA brief, shard, cross, serial and record-only, carries `gate-plan: <plan path>` naming the g2 plan.
 Part QAs read their part, score the part-local checklist items and replay the
@@ -663,8 +652,7 @@ than scored. That finding carries a `handover: <AC-id>` line, and every part
 shard carries one header line `handovers: <n>` counting its hand-overs, `0` when
 it handed nothing over (the grammar is `merge-review-shards.sh`'s header). Once that join
 completes, the first cross QA reads every part shard file for `handover:` lines, runs each
-handed-over replay and records it as a `handover-run:` line; the merge refuses a hand-over with no
-matching run, a replay in any other cross shard, and a replay that is not `RED` forces
+handed-over replay and records it as a `handover-run:` line; a replay that is not `RED` forces
 `NEEDS_REWORK`. The first cross QA owns every other
 checklist item, the one honest-green
 canonical run in the frozen worktree and the RED replays a part QA handed
@@ -672,19 +660,13 @@ over, and writes the per-AC table and the
 `## Deferred ACs` section (`qa.md` "As a Shard"). Join with the LEAD checkout's
 `scripts/ai-dlc/merge-review-shards.sh <shard-dir> --gate qa --out <root>/docs/reviews/s<N>/<story-index>-qa-validation.md --story <story-file>`,
 run with the LEAD CHECKOUT as the working directory against the shard directory in the frozen worktree,
-passing the pass-specific name on a later pass (`-p2`, ...). The merge refuses a PASS whose
-first cross shard carries no `Canonical run:` and `Canonical result:` with counts,
-or, where qa.md at the base prescribes `--record-run`, whose `Canonical result:` is not a run recorded at the frozen sha (qa.md),
-unless it claims the record-only exemption over the manifest's base and sha, the whole
-story's range on every pass; it takes no `--range`. It refuses a `.manifest` whose base or sha
-differs from the story record `--record-partition` wrote, and binds `--story` on a run claim too. After a refused
+passing the pass-specific name on a later pass (`-p2`, ...). The merge binds `--story` whether the review claims a run or the record-only exemption. After a refused
 merge, re-dispatch each seat that every REFUSED line's `[owner: <key>]` names, in one wave,
 handing it every line naming it verbatim: it corrects its own shard, re-runs `--check-shard`
 and re-marks, then the lead re-merges. The lead never edits, moves findings
 between, or re-marks a reviewer's shard; an `[owner: lead]` refusal is corrected
 in the lead's own inputs, never in a shard body. The merge
-re-derives the parts, refuses (exit 2, nothing written) on a missing,
-duplicate or mis-cited shard, and writes the one validation file Check 1
+re-derives the parts and refuses (exit 2, nothing written) or writes the one validation file Check 1
 reads, verdict recomputed as the worst shard verdict. A QA shard does NOT make
 any closing write; the closing writer makes them, after gate 3, reading the
 merged file. The lead persists the shard directory together with the merged

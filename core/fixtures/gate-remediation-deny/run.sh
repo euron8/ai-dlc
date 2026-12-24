@@ -487,6 +487,29 @@ seed no-gate
 OUT="$(drive "$W" Edit "$W/$ART")"
 if denied "$OUT"; then bad "DECOY: a project that has never run a gate was DENIED"
 else ok "DECOY: no gate-adjudication directory -> allow (the common path stays free)"; fi
+# ARM 1b WITH NO VERDICT YET. A script FAIL precedes the gate nonce, so no gate directory exists; arm 1b must
+# decide before arm 4's exit. One Edit, one transcript, the two drives differ only in agent_id. The meta is
+# the producer's shape (see ARM 1b below); without it arm 1b falls open.
+NV_TR="$W/sess/lead.jsonl"; NV_PEND="$W/docs/escalations/pending.md"
+mkdir -p "$W/sess/lead/subagents"
+printf '%s\n' '{"type":"user","message":{"content":"dispatching"}}' > "$NV_TR"
+printf '%s\n' '{"agentType":"remediator","description":"Serial cross-section repair","toolUseId":"toolu_nvrem","spawnDepth":1,"requestShape":"background","requestNonInteractive":true}' \
+  > "$W/sess/lead/subagents/agent-z9rem.meta.json"
+[ ! -e "$W/_bmad-output/gate-adjudication" ] || bad "1b NV: FIXTURE BROKEN — a gate directory exists, so the no-verdict shape is not seeded"
+OUT="$(drive "$W" Edit "$NV_PEND" z9rem "$NV_TR")"
+if ! denied "$OUT"; then bad "1b NV1: with no gate directory, a remediator's Edit to pending.md was ALLOWED"
+else
+  case "$OUT" in
+    *'A REMEDIATOR DOES NOT EDIT THE ESCALATION RECORD'*)
+      if grep -qF 'REMEDIATOR_ESCALATION_EDIT_DENIED' "$W/_bmad-output/pipeline-continuation-log.md" 2>/dev/null; then
+        ok "1b NV1: with no gate directory, a remediator's Edit to pending.md is DENIED by arm 1b and logged"
+      else bad "1b NV1: the deny wrote no REMEDIATOR_ESCALATION_EDIT_DENIED event"; fi ;;
+    *) bad "1b NV1: the deny is not arm 1b's" ;;
+  esac
+fi
+OUT="$(drive "$W" Edit "$NV_PEND" "" "$NV_TR")"
+if denied "$OUT"; then bad "1b NV2: with no gate directory, the LEAD's identical Edit to pending.md was DENIED"
+else ok "1b NV2: with no gate directory, the LEAD's identical Edit (no agent_id) to pending.md is ALLOWED"; fi
 rm -rf "$W"
 
 # =============================================================================
@@ -1463,6 +1486,13 @@ $E1_CELLS
 E1EOF
 }
 e1_drive_all "$HOOK"
+# A3's control: the lead IS denied in this world, on a guarded artifact and for the live FAILs.
+OUT="$(drive "$W" Edit "$W/$ART" "" "$E1_TR")"
+if ! denied "$OUT"; then bad "1b C1: the LEAD's Edit to a guarded artifact was ALLOWED in this world, so A3's allow proves nothing"
+else
+  case "$OUT" in *'check(s) `7 3a`'*) ok "1b C1: CONTROL for A3: the LEAD's Edit to a guarded artifact is DENIED in this world, naming the live FAILs (7 3a)" ;;
+    *) bad "1b C1: the lead's deny does not name the live FAILs (7 3a), so another arm produced it" ;; esac
+fi
 # The deny's TEXT, guarded on the deny existing.
 OUT="$(drive "$W" Edit "$E1_PEND" z9rem "$E1_TR")"
 if denied "$OUT"; then

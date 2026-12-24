@@ -19,6 +19,26 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1411.0] - 2026-12-24
+
+### An edit to the escalation record is the lead's, at a failed gate and after a repair round (BL-819)
+
+- For the lead of a sprint. When a failed check needs an edit to `docs/escalations/pending.md` or `docs/escalations/pending-archive.md`, the lead now makes it. The step used to send a remediator, and a hook refuses a remediator `pending.md`, so the dispatch was wasted.
+- Any other file the repair needs still goes to a remediator, and the check is run again after both edits.
+- The same holds after an adversarial, party or elicitation repair. When a remediator's record hands on an edit to one of those two files, the lead applies it from the record, and no further remediator is started for that entry alone.
+- This gives the lead no new authority over an entry's status. `RESOLVED`, `OVERRIDDEN` and `SUPPRESSED` still need the operator's own words or a released timed decision.
+- The hook itself is unchanged. New test cases hold the new text in place, and hold the hook to what it already did: it refuses the remediator and allows the lead, also before any verdict exists.
+
+### The implementation step is shorter where a script already says it (BL-1187)
+
+- `implementation.md` goes from 60,499 to 59,039 bytes. The 14 passages cut or shortened told the lead what a script or hook tells it anyway at that point. The scripts are unchanged.
+- At the rates measured on two earlier sprints this is worth about $0.13 to $0.34 a sprint. That is unmeasured at today's rate, because the lead now reads parts of the file and not all of it.
+- Splitting the large role files to under 16 KB stays open and is not built here. Two readings of the reference project's last five sprints, the current one included, are now on record. Every gate-adjudicator dispatch, 329 of 329, selected the definition that already carries the role file. Some of those agents still read the file as well: 168 of 168, 34 of 74, 7 of 31, 3 of 33 and 6 of 6, sprint by sprint. Two fixes are possible, a smaller role file or no second read. No saving has been measured for either.
+
+### Filed, not built
+
+- The implementation step says the dispatch hook refuses a gate-3 brief whose plan does not match the story and the frozen commit. The hook does not check the adjudicator's story, and it does not check the commit when the plan has no partition manifest (BL-1394).
+
 ## [0.1410.0] - 2026-12-24
 
 ### A closed ledger entry with subsections is archived whole (PC-S327-LEDGER-ROTATE-SPLITS-ENTRY-AT-SUBHEADING, BL-1392)

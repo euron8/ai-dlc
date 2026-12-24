@@ -3667,10 +3667,10 @@ If any check fails:
 1. Dispatch the pass's repair per `_gate-procedures.md`
    **Adversarial repair dispatch** — the gate is that procedure's second caller,
    and that procedure owns the remediator count and any file or section sharding (Rule 28,
-   "Split dispatch" serial exception 2 between passes). It takes every FAILED check of this pass and writes its repair record to
+   "Split dispatch" serial exception 2 between passes). It takes every FAILED check of this pass, less the edits this step names as the LEAD's, and writes its repair record to
    `_bmad-output/planning-artifacts/s<N>/gate-<type>-repair-p<M>.md`. The lead
    dispatches, joins, and adjudicates; it does not edit the artifact.
-   **One exemption, and it is the only one:** a FAIL whose subject is
+   **The snapshot files are the lead's to repair.** A FAIL whose subject is
    `pipeline-snapshot.md` or `pipeline-snapshot-history.md` is repaired by the
    LEAD, not by a remediator — recover the destroyed content from git, never
    re-author it, per Check 35's own remedy. Those two files are the first two
@@ -3679,7 +3679,27 @@ If any check fails:
    write is already permitted there. Rule 28(c) routes a repair to the remediator
    because the lead would otherwise rebuild a planning ARTIFACT from a compacted
    summary; a state record the lead already owns and the guard already permits is
-   not that case. Every other FAIL goes to that procedure's remediator dispatch.
+   not that case. Every edit this step does not name as the LEAD's goes to that procedure's remediator dispatch.
+
+   **The escalation record is the lead's to repair.** An edit to
+   `docs/escalations/pending.md` or `docs/escalations/pending-archive.md` that a
+   FAIL calls for is made by the LEAD, never by a remediator, whichever check
+   FAILed. The gate-remediation guard denies a remediator `pending.md`. Apply the
+   cure named by the check's `REMEDY` line, the verdict's evidence or the check's
+   text in this file; deleting an entry is never the cure. This step authorizes no
+   status: `RESOLVED`, `OVERRIDDEN` and `SUPPRESSED` each need the operator's
+   quoted words or a released timed decision (`escalations.md`), and an open
+   `HARD_BLOCK` or an expired suppression waits for one. The push-candidate row a
+   `Core ambiguity:` line must cite is the lead's edit too. Where the cure also
+   needs any other file, that edit goes to the remediator dispatch above, and the
+   check is re-run after both edits. When the pass owes no edit but the LEAD's,
+   dispatch no remediator. When a verdict recorded the FAIL and no
+   remediator was dispatched for that pass, the lead writes
+   `_bmad-output/planning-artifacts/s<N>/gate-<type>-resolution-p<M>.md`, where
+   `<M>` is the pass that recorded the FAIL, with `disposition:`, `edit:` and
+   `derivation:` each opening its own line. A script FAIL found before the nonce
+   has no verdict and owes no such record.
+
 2. Re-run the failed check. What that costs depends on where the FAIL came from.
    A script-arm FAIL found before the dispatch is re-run as that script alone, and
    no adjudicator is involved. A FAIL inside the adjudicator's verdict is a whole
