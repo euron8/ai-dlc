@@ -344,7 +344,7 @@ for e in sorted(os.listdir(".")):
     # all -- a tree with zero carriers is not a live project, and a refusal there is the safe
     # side. Anything above 2 (not found, not executable, killed) means the walk did not run.
     _pb_rc=0
-    grep -rlI "${GREP_ARGS[@]}" -- "$STRAY_MARKER" "${STRAY_SCAN_PATHS[@]}" 2>/dev/null \
+    ( grep -rlI "${GREP_ARGS[@]}" -- "$STRAY_MARKER" "${STRAY_SCAN_PATHS[@]}" ) 2>/dev/null \
         > "$PB_T/candidates" || _pb_rc=$?
     if [ "$_pb_rc" -gt 2 ] || { [ "$_pb_rc" -eq 2 ] && [ ! -s "$PB_T/candidates" ]; }; then
         echo "FAIL: --strays: the candidate walk (grep -rlI) did not run (exit $_pb_rc), so the corpus was never walked; no verdict." >&2
@@ -361,7 +361,7 @@ for e in sorted(os.listdir(".")):
     STRAY_DEFAULT=0
     [ "${STRAY_PATHS[0]}" = "." ] && [ ${#STRAY_PATHS[@]} -eq 1 ] && STRAY_DEFAULT=1
 
-    python3 - "$SCHEMA" "$KNOWN_SKILLS_EXT" "$STRAY_DEFAULT" ${STRAY_CANDIDATES[@]+"${STRAY_CANDIDATES[@]}"} <<'PYSTRAY'
+    ( python3 - "$SCHEMA" "$KNOWN_SKILLS_EXT" "$STRAY_DEFAULT" ${STRAY_CANDIDATES[@]+"${STRAY_CANDIDATES[@]}"} ) <<'PYSTRAY'
 import json
 import os
 import re

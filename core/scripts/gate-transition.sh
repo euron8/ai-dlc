@@ -203,7 +203,7 @@ prior_file() {
     ps=""; [ "$p" -ge 2 ] && ps="-p${p}"
     rel="docs/reviews/s${SPRINT}/${IDX}-$1${ps}.md"
     if [ -f "$WT/$rel" ]; then printf '%s' "$WT/$rel"; return 0; elif [ -f "$ROOT/$rel" ]; then printf '%s' "$ROOT/$rel"; return 0; fi
-    grep -qx 'gate: skip' "$PDIR/${IDX}-g${g}-p${p}.plan" 2> /dev/null || return 1
+    ( grep -qx 'gate: skip' "$PDIR/${IDX}-g${g}-p${p}.plan" ) 2> /dev/null || return 1
     p=$((p - 1))
   done
   return 1
@@ -214,7 +214,7 @@ prior_file() {
 # file answers when its lines name exactly ONE distinct value and that value is hex. Otherwise exit 1, the cause
 # on stdout: no line, N distinct values, or a non-hex value (a value carrying prose).
 reviewed_sha() {
-  awk '
+  ( awk '
     f && $0 ~ /^[ \t]*(```+|~~~+)[ \t]*$/ { f = 0; next }
     !f && /^[ \t]*(```|~~~)/ { f = 1; next }
     f { next }
@@ -226,7 +226,7 @@ reviewed_sha() {
       if (n > 1) { print n " distinct column-0 reviewed-sha values outside a fence, where every line must name the one reviewed sha"; exit 1 }
       if (s !~ /^[0-9a-f]+$/) { print "a column-0 reviewed-sha value that is not a hex object name (" s ")"; exit 1 }
       print s
-    }' "$1"
+    }' "$1" )
 }
 
 # g1_scan: Rule A's gate-1 candidate (header, gate 2). The index forms are IDX, IDX with its first `-` made `.`, and
@@ -265,7 +265,7 @@ g1_scan() {
 # is_anc <a> <b>: ANC is yes when <a> is an ancestor of (or equal to) <b> in $WT, no when it is not, and err on any
 # other git answer, which the caller refuses and never reads as no.
 is_anc() {
-  git -C "$WT" merge-base --is-ancestor "$1" "$2" > /dev/null 2>&1 < /dev/null
+  ( git -C "$WT" merge-base --is-ancestor "$1" "$2" ) > /dev/null 2>&1 < /dev/null
   case "$?" in 0) ANC=yes ;; 1) ANC=no ;; *) ANC=err ;; esac
 }
 
@@ -561,9 +561,9 @@ case "$GATE" in
     refuse dar-fold "$STORY is not committed at $SHA12 in $WT" "commit the story file on the story branch"
   else
     dar_section "$ROOT/$STORY" > "$W.dar1"; dar_section "$W.story" > "$W.dar2"
-    if ! grep -q '[^[:space:]]' "$W.dar1"; then
+    if ! ( grep -q '[^[:space:]]' "$W.dar1" ); then
       refuse dar-fold "the canonical $STORY has an empty or absent Dev Agent Record" "copy the story branch's Dev Agent Record into the canonical sprint-branch story file, then re-run gate-transition.sh"
-    elif ! cmp -s "$W.dar1" "$W.dar2"; then
+    elif ! ( cmp -s "$W.dar1" "$W.dar2" ); then
       refuse dar-fold "the canonical $STORY Dev Agent Record differs from the story branch's at $SHA12 (stale)" "copy the story branch's Dev Agent Record into the canonical sprint-branch story file, then re-run gate-transition.sh"
     fi
   fi
@@ -595,7 +595,7 @@ case "$GATE" in
   ;;
 3)
   # THE FREEZE (header, gate 3), before the first arm: one read-only question to the persist's own freeze.
-  ( cd "$ROOT" && bash "$SELF/merge-review-shards.sh" --freeze-story "$SPRINT" "$IDX" "$WT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+  ( cd "$ROOT" && ( bash "$SELF/merge-review-shards.sh" --freeze-story "$SPRINT" "$IDX" "$WT" ) ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   l="$(first_line "$W.out")"
   case "$RC:$l" in
     0:FREEZE-HELD*) r="$(sed -n '2p' "$W.out")"; case "$r" in "note: "*) input gate-log "$r" ;; esac ;;
@@ -631,7 +631,7 @@ $(tail_of)" "repair the story's status in the story worktree $WT (its story file
     [ -f "$os" ] || continue
     slug="${os##*/bug-fix-oneshot-}"; slug="${slug%.md}"
     arm 17 validate-spawn-ledger.sh --fold-architect "$SLOT/fold-architecture-${slug}.md" "$SLOT/bug-fix-oneshot-${slug}.md" --ledger _bmad-output/spawn-ledger.jsonl --route .claude/skills/ai-dlc/steps/route-fresh-start.md
-    if grep -qE "^[[:space:]]*artifact:[[:space:]]*['\"]?([^[:space:]'\"]*/)?${STORY##*/}['\"]?[[:space:]]*$" "$os"; then
+    if ( grep -qE "^[[:space:]]*artifact:[[:space:]]*['\"]?([^[:space:]'\"]*/)?${STORY##*/}['\"]?[[:space:]]*$" "$os" ); then
       arm 17 validate-provenance-block.sh "$STORY" --require-skill bmad-review
     fi
   done
@@ -795,7 +795,7 @@ close)
     slug="$(printf '%s' "$IDX" | sed -e 's/[[:punct:]]*$//' | tr 'A-Z.-' 'a-zxx')"
     for v in "$STATE_DIR"/gate-adjudication/implementation-*.verdict.json; do
       [ -f "$v" ] || continue
-      grep -qE "\"gate_series_id\"[[:space:]]*:[[:space:]]*\"implementation-story${slug}-s${SPRINT}-" "$v" || continue
+      ( grep -qE "\"gate_series_id\"[[:space:]]*:[[:space:]]*\"implementation-story${slug}-s${SPRINT}-" "$v" ) || continue
       n="${v##*/}"; NONCE="${n%.verdict.json}"
     done
   fi
@@ -807,7 +807,7 @@ close)
   if [ -z "$NONCE" ]; then
     for v in "$STATE_DIR"/gate-adjudication/implementation-*.verdict.json; do
       [ -f "$v" ] || continue
-      grep -qE "\"gate_series_id\"[[:space:]]*:[[:space:]]*\"implementation-s${SPRINT}-[0-9]{8}T[0-9]{6}Z\"" "$v" || continue
+      ( grep -qE "\"gate_series_id\"[[:space:]]*:[[:space:]]*\"implementation-s${SPRINT}-[0-9]{8}T[0-9]{6}Z\"" "$v" ) || continue
       n="${v##*/}"; NONCE="${n%.verdict.json}"
     done
     [ -z "$NONCE" ] || input gate3-scope "sprint-scoped gate 3 (implementation-s${SPRINT}-<TS>, no story slug): its verdict names no story, so this close cannot bind to story $IDX"
@@ -818,7 +818,7 @@ close)
   bash "$SELF/gate-checkpoint.sh" --nonce "$NONCE" list > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   if [ "$RC" != 0 ] || ! grep -q '[^[:space:]]' "$W.out"; then
     refuse close "no gate-3 ledger for nonce $NONCE in this checkout (ledgers are checkout-local)" "close from the checkout that ran gate 3, or re-run gate 3"
-  elif ! awk -F'\t' '$1 == "26" && $2 == "PASS" { f = 1 } END { exit !f }' "$W.out"; then
+  elif ! ( awk -F'\t' '$1 == "26" && $2 == "PASS" { f = 1 } END { exit !f }' "$W.out" ); then
     refuse close "the gate-3 ledger for nonce $NONCE has no '26 PASS' row" "gate 3 has not passed; finish it through Check 26"
   fi
   C22L="$(awk -F'\t' '$1 == "22" { r = $2 } END { print r }' "$W.out")" || C22L=""

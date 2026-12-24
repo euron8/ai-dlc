@@ -117,8 +117,8 @@ run_one() {
   # process substitution, no `| tee`. Anything that puts the validator on the
   # left of a `|` hands its status to the right-hand side and loses it.
   case "$target" in
-    *.js) node "$target" "$@" >"$out" 2>&1 ;;
-    *)    bash "$target" "$@" >"$out" 2>&1 ;;
+    *.js) ( node "$target" "$@" ) >"$out" 2>&1 ;;
+    *)    ( bash "$target" "$@" ) >"$out" 2>&1 ;;
   esac
   rc=$?
 
@@ -186,7 +186,7 @@ run_one() {
     fi
   fi
 
-  rm -f "$out" 2>/dev/null || true
+  ( rm -f "$out" ) 2>/dev/null || true
   return "$rc"
 }
 

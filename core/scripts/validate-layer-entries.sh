@@ -422,7 +422,7 @@ vle_tracked() { # vle_tracked <pathspec>
   if vle_plain_rel "$1"; then
     case "$VLE_TRACKED_HITS" in *"$VLE_NL$VLE_REL$VLE_NL"*) return 0 ;; esac
   fi
-  git -C "$PROJECT_ROOT" ls-files --error-unmatch -- "$1" >/dev/null 2>&1
+  ( git -C "$PROJECT_ROOT" ls-files --error-unmatch -- "$1" ) >/dev/null 2>&1
 }
 
 # ONE heading normalizer. nrm() was defined identically in two awk programs in this file
@@ -600,11 +600,11 @@ unreadable_report() {
 # so the state must be carried in a flag and decided once, in END. Writing the rc
 # directly in the rules made this always-true, and it read as the trap passing.
 fm_unterminated() { # fm_unterminated <file> -- rc 0 when `---` opens and never closes
-  awk '
+  ( awk '
     NR==1 && $0!="---" { nofm=1; exit }
     NR>1  && $0=="---" { closed=1; exit }
     END { exit (nofm || closed) ? 1 : 0 }
-  ' "$1"
+  ' "$1" )
 }
 
 # Section anchors a file DEFINES. Both `### 5c. Title` headings and
@@ -918,7 +918,7 @@ out_of_band() { # out_of_band <id> -> conforming form on stdout; rc 1 = already 
 # reason. Change one, change the other. Full rationale lives beside same_section().
 same_title() { # same_title <normA> <normB>
   [ -n "$1" ] && [ -n "$2" ] || return 1
-  awk -v A="$1" -v B="$2" '
+  ( awk -v A="$1" -v B="$2" '
     BEGIN {
       split("the a an of and for to in on this its only gate gates", s, " ")
       for (i in s) stop[s[i]] = 1
@@ -929,7 +929,7 @@ same_title() { # same_title <normA> <normB>
       if (u == 0 || na == 0 || nb == 0) exit 1
       smaller = (na < nb) ? na : nb
       exit (inter / u >= 0.6 || (smaller >= 2 && inter / smaller >= 0.75)) ? 0 : 1
-    }'
+    }' )
 }
 
 # What may satisfy a "Step N" reference. The rulebook spells step sections TWO ways:
@@ -1082,7 +1082,7 @@ if [ -n "$LC_CV" ]; then
     if [ -z "$ct" ]; then
       LC_UNDECLARED=$((LC_UNDECLARED+1))
       err E17 "$(rel "$f"): missing 'conforms_to:' frontmatter. Every layer entry declares the contract version it has been migrated to; without it neither you nor core can say which of the contract's ${LC_CV} versions of clauses this entry has ever been read against. Add 'conforms_to: ${LC_CV}' once the entry holds every clause, or the lower version it was last migrated to."
-    elif ! grep -Eq '^[0-9]+$' <<<"$ct" || [ "$ct" -lt 1 ]; then
+    elif ! ( grep -Eq '^[0-9]+$' ) <<<"$ct" || [ "$ct" -lt 1 ]; then
       err E17 "$(rel "$f"): conforms_to '$ct' is not a positive integer. It names a contract version, so it is compared numerically against contract_version ${LC_CV}."
     elif [ "$ct" -gt "$LC_CV" ]; then
       err E17 "$(rel "$f"): conforms_to $ct claims a contract version this distribution has never reached — its contract_version is ${LC_CV}. A receipt for a contract that does not exist cannot be honoured by anything, and it reads as MORE conformant than a correct entry."
@@ -1136,7 +1136,7 @@ while IFS= read -r f; do
 
   if [ -z "$base_sha" ]; then
     err E1 "$(rel "$f"): missing 'base_sha:' — override-drift cannot be computed for this entry"
-  elif ! grep -Eq '^[0-9a-f]{7,40}$' <<<"$base_sha"; then
+  elif ! ( grep -Eq '^[0-9a-f]{7,40}$' ) <<<"$base_sha"; then
     err E1 "$(rel "$f"): base_sha '$base_sha' is not a 7-40 char hex sha"
   elif git -C "$PROJECT_ROOT" rev-parse -q --verify "${base_sha}^{commit}" >/dev/null 2>&1; then
     subj="$(git -C "$PROJECT_ROOT" log -1 --format='%s' "$base_sha" 2>/dev/null | cut -c1-46)"
@@ -1293,7 +1293,7 @@ CROSSWALK_UNREADABLE_N=0
 
 crosswalk_probe() {
   [ -z "$CROSSWALK_STATE" ] || return 0
-  if ! git -C "$PROJECT_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if ! ( git -C "$PROJECT_ROOT" rev-parse --is-inside-work-tree ) >/dev/null 2>&1; then
     CROSSWALK_STATE=no-git
   elif [ "$(git -C "$PROJECT_ROOT" rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
     CROSSWALK_STATE=shallow
@@ -1595,7 +1595,7 @@ while IFS= read -r f; do
   # See LAYER_KINDS for why the set is defined once and what its false-positive set
   # measured. Checked AFTER the hooks arm so a single entry missing both keys reports
   # the missing hook first; an unknown kind on an entry that hooks nothing is noise.
-  if [ -n "$kind" ] && ! grep -Fxq -- "$kind" <<<"$(printf '%s\n' $LAYER_KINDS)"; then
+  if [ -n "$kind" ] && ! ( grep -Fxq -- "$kind" ) <<<"$(printf '%s\n' $LAYER_KINDS)"; then
     err E10 "$(rel "$f"): kind '$kind' is not one of: $LAYER_KINDS. Rule 27's loader routes an entry by its kind, so an unrecognised one is read by nothing — the entry sits in the layer directory looking active and governs no run. If this is a new grain, it needs a loader that reads it before it needs a file that declares it."
   fi
 
@@ -1905,9 +1905,9 @@ while IFS= read -r f; do
         [ "$_cw_rc" -eq 0 ] || vle_refuse "the E16 retired-id difference for $(rel "$f")" "$_cw_rc"
         while IFS= read -r _rid; do
           [ -n "$_rid" ] || continue
-          grep -Fxq -- "$_rid" <<<"$CROSSWALK_IDS" && continue
-          grep -Fxq -- "${_lbl}${_rid}" <<<"$CROSSWALK_IDS" && continue
-          grep -Fxq -- "Check ${_rid}" <<<"$CROSSWALK_IDS" && continue
+          ( grep -Fxq -- "$_rid" ) <<<"$CROSSWALK_IDS" && continue
+          ( grep -Fxq -- "${_lbl}${_rid}" ) <<<"$CROSSWALK_IDS" && continue
+          ( grep -Fxq -- "Check ${_rid}" ) <<<"$CROSSWALK_IDS" && continue
           err E16 "$(rel "$f"): RETIRED ID WITH NO CROSSWALK ROW — this entry used to define '${_lbl}${_rid}' and no longer does, and the crosswalk file (${CROSSWALK_REL:-undeclared}) carries no row resolving it. Every gate log, retro and escalation written while it was live cites a bare \"${_lbl}${_rid}\", those citations are permanent, and no renumber can reach back into them — the row is the only thing that keeps them resolvable. Add one naming '${_lbl}${_rid}', the id it became, and the title, then this clears. Core does NOT claim to check the table's completeness against your evidence and cannot; it checks the one thing it can see, which is an id leaving this entry."
         done < "$VLE_T/e16-retired"
       done
@@ -2212,9 +2212,9 @@ else
         [ "$_cmp_rc" -eq 0 ] || vle_refuse "splitting \`$p\` into components" "$_cmp_rc"
         while IFS= read -r c; do
           [ -n "$c" ] || continue
-          [ -n "$LC_SLOTRE" ] && grep -qE "$LC_SLOTRE" <<<"$c" && continue
+          [ -n "$LC_SLOTRE" ] && ( grep -qE "$LC_SLOTRE" ) <<<"$c" && continue
           [ -z "$LC_SLOTRE" ] && { [ "$c" = 's<N>' ] && continue; [ "$c" = 's*' ] && continue; }
-          grep -qE "$LC_TOKRE" <<<"$c" && bad="$c"
+          ( grep -qE "$LC_TOKRE" ) <<<"$c" && bad="$c"
         done < "$VLE_T/w11-components"
         if [ -n "$bad" ]; then
           LC_AP_HIT=$((LC_AP_HIT + 1))
@@ -2227,7 +2227,7 @@ else
         case "$q" in "$LC_ST_AREA"/*) : ;; *) continue ;; esac
         case "/$q/" in *"/$LC_ST_TAIL/"*) : ;; *) continue ;; esac
         parent="${q%/"$LC_ST_TAIL"*}"; parent="${parent##*/}"
-        grep -qE "$LC_ST_PARENT_RE" <<<"$parent" && continue
+        ( grep -qE "$LC_ST_PARENT_RE" ) <<<"$parent" && continue
         LC_AP_HIT=$((LC_AP_HIT + 1))
         warn W11 "$(rel "$f"): prescribes \`$p\`, which is the story corpus written off its declared location. \`stories_dir\` in schemas/sprint-status.json declares it as \`${LC_ST_T}\`, so the corpus this entry names is not the one a sprint writes to. It may well RESOLVE — a migration leaves the old directory behind — and that is what makes it worse than a dangling path: an agent following this entry reads a residue of earlier sprints and nothing fails. Repoint it at the slotted form."
       done < "$VLE_T/w11-paths"
@@ -2364,13 +2364,13 @@ hook_resolves_ref() { # hook_resolves_ref <citing-file> <ref>
   local line hook_base ids _hr_rc=0
   # Called directly, never through `$( )`, so a refusal below ends the run. Each feed is staged
   # with grep alone, whose 1 is a line or file naming no hook -- healthy.
-  grep -nE "Check[ -]$2([^0-9a-z-]|\$)" "$1" 2>/dev/null > "$VLE_T/w7-cite-lines" || _hr_rc=$?
+  ( grep -nE "Check[ -]$2([^0-9a-z-]|\$)" "$1" ) 2>/dev/null > "$VLE_T/w7-cite-lines" || _hr_rc=$?
   vle_read_status "$_hr_rc" 1 "$1" w7-cite-lines
   while IFS= read -r line; do
     # A line with no `ai-dlc-` cannot match the hook-name scan below; it names no hook.
     case "$line" in *ai-dlc-*) ;; *) continue ;; esac
     _hr_rc=0
-    grep -oE 'ai-dlc-[a-z0-9-]+\.sh' <<<"$line" > "$VLE_T/w7-hook-raw" || _hr_rc=$?
+    ( grep -oE 'ai-dlc-[a-z0-9-]+\.sh' ) <<<"$line" > "$VLE_T/w7-hook-raw" || _hr_rc=$?
     vle_accept "$_hr_rc" "the hook-name scan of a citation in $1"
     vle_filter w7-hook-names w7-hook-raw sort -u
     while IFS= read -r hook_base; do
@@ -2400,9 +2400,9 @@ while IFS= read -r f; do
   while IFS= read -r ref; do
     [ -n "$ref" ] || continue
     hook_resolves_ref "$f" "$ref" && continue
-    grep -Fxq -- "$ref" <<<"$GLOBAL_CHECK_ANCHORS" && continue
-    grep -Fxq -- "$ref" <<<"$CROSSWALK_IDS" && continue
-    grep -Fxq -- "Check $ref" <<<"$CROSSWALK_IDS" && continue
+    ( grep -Fxq -- "$ref" ) <<<"$GLOBAL_CHECK_ANCHORS" && continue
+    ( grep -Fxq -- "$ref" ) <<<"$CROSSWALK_IDS" && continue
+    ( grep -Fxq -- "Check $ref" ) <<<"$CROSSWALK_IDS" && continue
     warn W7 "$(rel "$f"): references \"Check $ref\" but no core file, extension, or override defines check $ref anywhere in the rendered rulebook, no shipped hook named on that line declares it, and the crosswalk file (${CROSSWALK_REL:-undeclared}) carries no crosswalk row resolving it — dangling check pointer. Either repoint the citation at the id the check carries today, or add a crosswalk row naming '$ref', the id it became, and the title. If the check is implemented in a hook, name that hook on the same line as the citation — the hook's own \`# Check $ref:\` declaration is what resolves it. A renumber into the reserved band does not reach back into prose that cites the old id, which is how these are made."
   done < "$VLE_T/w7-check-refs"
 done <<< "$all_files"
@@ -2569,7 +2569,7 @@ crosswalk_corroborates() { # crosswalk_corroborates <ref> <band-title-nrm> <core
     # Called directly (never inside `$( )`), so a refusal here ends the run. An unread crosswalk
     # row set read as "no corroborating row", which restores the exemption this reader removes.
     local _cc_rc=0
-    awk -F'|' -v r="$_r" "$NRM_FN"'
+    ( awk -F'|' -v r="$_r" "$NRM_FN"'
       /^[[:space:]]*```/ { fence = !fence; next }
       fence { next }
       /^[[:space:]]*\|/ {
@@ -2577,7 +2577,7 @@ crosswalk_corroborates() { # crosswalk_corroborates <ref> <band-title-nrm> <core
         sub(/^[Cc]heck[ \t]+/,"",v)
         if (v != r) next
         for (i = 3; i <= NF; i++) { c = nrm($i); if (c != "") print c }
-      }' "$_f" 2>/dev/null > "$VLE_T/w12-crosswalk-cells" || _cc_rc=$?
+      }' "$_f" ) 2>/dev/null > "$VLE_T/w12-crosswalk-cells" || _cc_rc=$?
     [ "$_cc_rc" -eq 0 ] || vle_refuse "the crosswalk row read of $_f" "$_cc_rc"
     while IFS= read -r _cell; do
       [ -n "$_cell" ] || continue
@@ -2712,7 +2712,7 @@ while IFS= read -r f; do
       # cell wins only by prefixing the band title while NOT prefixing core's. A crosswalk
       # table is hand-written prose in three known shapes and an index would silently read the
       # wrong cell in two of them.
-      if grep -Fxq -- "$ref" <<<"$CROSSWALK_IDS" || grep -Fxq -- "Check $ref" <<<"$CROSSWALK_IDS"; then
+      if ( grep -Fxq -- "$ref" ) <<<"$CROSSWALK_IDS" || ( grep -Fxq -- "Check $ref" ) <<<"$CROSSWALK_IDS"; then
         title_in "$CONSUMER_LAYER_FILES" "$band"
         crosswalk_corroborates "$ref" "$VLE_IN" "$ctitle" \
           || continue
@@ -2797,7 +2797,7 @@ while IFS= read -r f; do
                   $0 ~ ("^#{2,4}[ \t]+(Check[ \t]+)?" a "[ \t]*(\\.|—)") { inb = 1; next }
                   inb && /^#{2,4}[ \t]/ { exit }
                   inb { printf "%s ", $0 }' "$f" 2>/dev/null)" \
-             && grep -qiE "(core'?s?|upstream'?s?)[\`'\"[:space:]]+Check[ -]${ref}([^0-9a-z]|$)" <<<"$sec_body"; then
+             && ( grep -qiE "(core'?s?|upstream'?s?)[\`'\"[:space:]]+Check[ -]${ref}([^0-9a-z]|$)" ) <<<"$sec_body"; then
           verdict="quiet"
         elif [ -n "$sec" ] && [ "$sec" = "$band" ]; then
           verdict="self"

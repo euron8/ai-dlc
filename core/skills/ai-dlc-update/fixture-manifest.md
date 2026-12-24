@@ -131,7 +131,6 @@ core_manifest:
   - core/fixtures/snapshot-edit-deny/**
   - core/fixtures/layer-anchor-declaration/**
   - core/fixtures/layer-catalog-collision/**
-  - core/fixtures/layer-debt-due-and-discharge/**
   - core/fixtures/layer-readopt-gate/**
   - core/fixtures/layer-readopt-gate-c/**
   - core/fixtures/ledger-reverify/**

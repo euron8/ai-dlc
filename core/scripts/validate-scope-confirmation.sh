@@ -299,7 +299,7 @@ if [ "$VALUE" = timed ]; then
   for t_id in $(sed -e 's/[*`]//g' "$SNAPSHOT" | grep -o 'scope_deferred_items[[:space:]]*:.*' | grep -o 'CO-S[0-9]*-[A-Z0-9-]*'); do
     set -- "$@" --also "$t_id"
   done
-  T_OUT="$(AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$AI_DLC_SELF_DIR/timed-decision.sh" verify "$@" --pending "$ESCALATIONS_PATH" --pending "${ESCALATIONS_PATH%.md}-archive.md" 2>&1)"; T_RC=$?
+  T_OUT="$( ( AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$AI_DLC_SELF_DIR/timed-decision.sh" verify "$@" --pending "$ESCALATIONS_PATH" --pending "${ESCALATIONS_PATH%.md}-archive.md" ) 2>&1)"; T_RC=$?
   T_L="${T_OUT%%$'\n'*}"
   if [ "$T_RC" -eq 4 ]; then
     if printf '%s\n' "$T_OUT" | awk -v w="Confirm scope S$T_S" '/^BODY / { l = substr($0, 6); sub(/ [(]Recommended[)]$/, "", l); if (l == w || index(l, w " ") == 1) ok = 1 } END { exit !ok }'; then

@@ -50,7 +50,7 @@ rpf_main() {
   # --- check 3: the six sections, by heading
   local sec missing=""
   for sec in 'Pipeline Position' 'Sprint Context' 'Recent Activity' 'Open Items' 'Locked Decisions' 'Context Reminders'; do
-    grep -qiE "^#{1,6}[[:space:]]+[*\`]*${sec}" "$SNAP" || missing="${missing:+$missing, }$sec"
+    ( grep -qiE "^#{1,6}[[:space:]]+[*\`]*${sec}" "$SNAP" ) || missing="${missing:+$missing, }$sec"
   done
   if [ -n "$missing" ]; then
     echo "PREFLIGHT FAIL check 3 sections: snapshot is missing section(s): $missing | replies: archive, edit, abort"

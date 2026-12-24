@@ -124,7 +124,7 @@ marker_in() {
 class_ok() {
   if [ -z "$MARK_CLASS" ]; then add_finding "$1" "unsourced: the proposal names no class"
   elif grep -qxF -- "$MARK_CLASS" <<<"$G_CLS_OUT"; then add_finding "$1" "class '$MARK_CLASS' is on the sort's Outside list; a row may not decide it"
-  elif ! grep -qxF -- "$MARK_CLASS" <<<"$G_CLS"; then add_finding "$1" "unsourced: the proposal names an unknown class '$MARK_CLASS'"; fi
+  elif ! ( grep -qxF -- "$MARK_CLASS" ) <<<"$G_CLS"; then add_finding "$1" "unsourced: the proposal names an unknown class '$MARK_CLASS'"; fi
 }
 
 # decision_asks <token> <match> -> 0 when an escalation entry whose Veto window line names the token
@@ -330,7 +330,7 @@ case "$cmd" in
       [ -n "$name" ] || continue
       n=$((n + 1))
       if [ -z "$ROOT" ] || [ ! -f "$ROOT/$emitter" ]; then echo "SKIP $name: $emitter absent in this tree"; continue; fi
-      if grep -qF -- "$anchor" "$ROOT/$emitter"; then echo "ok   $name"; else echo "FAIL $name: anchor not found in $emitter" >&2; bad=1; fi
+      if ( grep -qF -- "$anchor" "$ROOT/$emitter" ); then echo "ok   $name"; else echo "FAIL $name: anchor not found in $emitter" >&2; bad=1; fi
     done <<<"$anchors"
     [ "$n" -gt 0 ] || { echo "FAIL: no forbidden_matches declared" >&2; exit 1; }
     exit "$bad" ;;

@@ -67,7 +67,7 @@ trap 'rm -rf "$PD_T"' EXIT
 # rc 0 split it; 3 unterminated frontmatter; anything else the file could not be read.
 # NO APOSTROPHE IN THIS AWK PROGRAM, comments included: it sits in a single-quoted literal.
 pd_split() {
-  LC_ALL=C awk '
+  ( LC_ALL=C awk '
     { sub(/\r$/, "") }
     NR == 1 && /^---[ \t]*$/ { fm = 1; next }
     fm && /^---[ \t]*$/      { fm = 0; next }
@@ -96,7 +96,7 @@ pd_split() {
         h = head[k]; gsub(/[ \t]+/, " ", h); sub(/ $/, "", h)
         printf "%s\t%s\t%s\n", k, h, t
       }
-    }' "$1" > "$2"
+    }' "$1" ) > "$2"
 }
 
 pd_digest() { # pd_digest <collapsed text> -> the sha1 on stdout, or REFUSE

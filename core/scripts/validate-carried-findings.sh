@@ -201,7 +201,7 @@ pending_reason() { # prints a reason and returns 0 when the pair is pre-migratio
   [ -n "$VADD" ] || { printf 'no commit on the history of HEAD in %s adds validate-carried-findings.sh' "$TOP"; return 0; }
   r="$(addc "$CUR")"
   [ -n "$r" ] || return 1
-  git -C "$TOP" merge-base --is-ancestor "$VADD" "$r" 2>/dev/null && return 1
+  ( git -C "$TOP" merge-base --is-ancestor "$VADD" "$r" ) 2>/dev/null && return 1
   printf 'the review was added at %s, which does not descend from %s (the first commit that added this program)' \
     "${r%"${r#????????????}"}" "${VADD%"${VADD#????????????}"}"
   return 0
@@ -235,7 +235,7 @@ if [ "$LIST" -eq 0 ] && [ "$G2" -eq 1 ]; then
         git -C "$TOP" cat-file -e "${QSHA}:${qp_}" 2>/dev/null || continue
         qtxt_="$(git -C "$TOP" show "${QSHA}:${qp_}" 2>/dev/null)" || break
         QA_SRC="${qp_} at ${QSHA}"
-        if grep -q '^## Carried Findings' <<<"$qtxt_"; then QA_SEC=1; else QA_SEC=0; fi
+        if ( grep -q '^## Carried Findings' ) <<<"$qtxt_"; then QA_SEC=1; else QA_SEC=0; fi
         break
       done
       [ -n "$QA_SRC" ] || QWHY="qa.md is tracked at ${QSHA} in neither layout"
@@ -246,7 +246,7 @@ if [ "$LIST" -eq 0 ] && [ "$G2" -eq 1 ]; then
     for qp_ in .claude/team-roles/qa.md core/team-roles/qa.md; do
       [ -r "$TOP/$qp_" ] || continue
       QA_SRC="$TOP/$qp_ (on disk: $QWHY)"
-      if grep -q '^## Carried Findings' "$TOP/$qp_"; then QA_SEC=1; else QA_SEC=0; fi
+      if ( grep -q '^## Carried Findings' "$TOP/$qp_" ); then QA_SEC=1; else QA_SEC=0; fi
       break
     done
   fi
@@ -269,7 +269,7 @@ MARK="$(awk '
 EARLY=0
 if [ "$VAD_OK" -eq 1 ] && [ -n "$VADD" ]; then
   pr="$(addc "$PRIOR")"
-  if [ -n "$pr" ] && ! git -C "$TOP" merge-base --is-ancestor "$VADD" "$pr" 2>/dev/null; then EARLY=1; fi
+  if [ -n "$pr" ] && ! ( git -C "$TOP" merge-base --is-ancestor "$VADD" "$pr" ) 2>/dev/null; then EARLY=1; fi
 fi
 POST=0
 [ "$MARK" = "1" ] && [ "$EARLY" -eq 0 ] && POST=1
@@ -408,7 +408,7 @@ while IFS="$TAB" read -r sev disp k id; do
   esac
   n_prior=$((n_prior + 1))
   uid=""
-  if [ -n "$id" ] && grep -qxF -- "$id" <<<"$ids"; then uid="$id"; fi
+  if [ -n "$id" ] && ( grep -qxF -- "$id" ) <<<"$ids"; then uid="$id"; fi
   found="$(CF_K="$k" CF_I="$uid" awk -F'\t' '$1 == "OK" && ($3 == ENVIRON["CF_K"] || (ENVIRON["CF_I"] != "" && $3 == ENVIRON["CF_I"])) { print "y"; exit }' <<EOF
 $carried
 EOF

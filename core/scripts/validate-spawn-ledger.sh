@@ -594,7 +594,7 @@ fa_judge() {  # <residue> <one-shot> <ledger> -> 0 PASS, 1 finding, 2 refusal, 3
     [ "$tag" = "HIT" ] || continue
     if [ "$role" != "architect" ]; then why="${why}role '${role}' is not architect; "; continue; fi
     if [ "$rs" != "$sprint" ]; then why="${why}sprint ${rs} is not S${sprint}; "; continue; fi
-    if [ "$rte" = "__NONE__" ] || awk -v a="$rte" -v b="$one_e" 'BEGIN { exit !(a + 0 < b + 0) }'; then
+    if [ "$rte" = "__NONE__" ] || ( awk -v a="$rte" -v b="$one_e" 'BEGIN { exit !(a + 0 < b + 0) }' ); then
       why="${why}dispatched at ${rts}, before the one-shot ran (its own ledger row, ${one_ts}); "; continue
     fi
     ok=1
@@ -656,7 +656,7 @@ EOF
 
   # THE RESIDUE'S SHAPE, by the reader that owns it, and only here: owed, joined, stamped.
   [ -r "$FA_VPB" ] || { echo "FAIL: the sibling validate-provenance-block.sh is not at ${FA_VPB}, so the residue's shape cannot be checked." >&2; return 2; }
-  vout="$(bash "$FA_VPB" "$res" --require-skill bmad-review 2>&1)"; vrc=$?
+  vout="$( ( bash "$FA_VPB" "$res" --require-skill bmad-review ) 2>&1)"; vrc=$?
   if [ "$vrc" -ne 0 ]; then
     echo "FAIL: residue $(basename "$res") fails its shape check (validate-provenance-block.sh rc=${vrc}):" >&2
     printf '%s\n' "$vout" >&2

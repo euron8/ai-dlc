@@ -398,7 +398,7 @@ for rel in "${paths[@]}"; do
   fi
   n_hot=$((n_hot + 1))
 
-  ( cd "$ROOT" && bash "$RESOLVER" --is-core "$rel" ${MANIFEST:+"$MANIFEST"} >/dev/null 2>&1 )
+  ( cd "$ROOT" && ( bash "$RESOLVER" --is-core "$rel" ${MANIFEST:+"$MANIFEST"} >/dev/null 2>&1 ) )
   rc=$?
   if [ "$rc" -eq 0 ]; then
     n_exempt=$((n_exempt + 1))

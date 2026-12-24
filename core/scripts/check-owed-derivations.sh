@@ -554,7 +554,7 @@ living_sweep() {
   : > "$TMP/ls.cand"; : > "$TMP/ls.meta"
   while IFS="$(printf '\t')" read -r _i _ln _kind; do
     _c="$(sed -n "${_i}p" "$TMP/ls.rel")"
-    if [ -f "$TMP/covered" ] && grep -qxF -- "$_c:$_ln" "$TMP/covered"; then continue; fi
+    if [ -f "$TMP/covered" ] && ( grep -qxF -- "$_c:$_ln" "$TMP/covered" ); then continue; fi
     # The command is the validator's own listing of that line. A line it lists no command at (a GRAMMAR
     # fail names a fence opener) has no operand, so it can never be core.
     list_of "$_c"
@@ -634,14 +634,14 @@ living_sweep() {
     || { echo "REFUSED: core-paths.sh --list failed, so the ai-dlc core set is unknown and no LIVING derivation can be judged." >&2; exit 2; }
   [ -s "$TMP/ls.globs" ] \
     || { echo "REFUSED: core-paths.sh --list printed no core glob, so the ai-dlc core set is unknown." >&2; exit 2; }
-  awk '{ g = $0; gsub(/\[[^]]*\]/, "", g); if (index(g, "/") == 0) bad = 1 } END { exit bad ? 1 : 0 }' "$TMP/ls.globs" && _slashless_ok=1
+  ( awk '{ g = $0; gsub(/\[[^]]*\]/, "", g); if (index(g, "/") == 0) bad = 1 } END { exit bad ? 1 : 0 }' "$TMP/ls.globs" ) && _slashless_ok=1
   # A DIRECTORY is core when `<word>/` is a literal prefix of a core glob (lead ruling A: the axis is
   # ownership, so `ls .claude/skills/ai-dlc/steps` reads ai-dlc files). Compared in-process, no fork.
   _globsnl="$NL$(cat "$TMP/ls.globs")$NL"
   cat "$TMP/ls.force" > "$TMP/ls.core"
   while IFS="$(printf '\t')" read -r _id _q; do
     [ -n "$_q" ] || continue
-    if grep -qxF -- "$_id" "$TMP/ls.core"; then continue; fi
+    if ( grep -qxF -- "$_id" "$TMP/ls.core" ); then continue; fi
     eval "_w=$_q" 2>/dev/null || continue
     # The word itself, a `<rev>:<path>` word's path, and the word as a directory; a root-absolute word
     # is made root-relative. String forms only: existence is never tested, because a pull DELETES core files.
@@ -774,7 +774,7 @@ while IFS= read -r _f; do
   i=$((i + 1))
   printf '%s\n' "$_f" > "$TMP/f.$i.name"
   if [ -f "$ROOT/$_f" ]; then
-    ( cd "$ROOT" && AI_DLC_PROJECT_ROOT="$ROOT" bash "$VALIDATOR" "$ROOT/$_f" > /dev/null 2> "$TMP/f.$i.err" )
+    ( cd "$ROOT" && ( AI_DLC_PROJECT_ROOT="$ROOT" bash "$VALIDATOR" "$ROOT/$_f" > /dev/null 2> "$TMP/f.$i.err" ) )
     printf '%s\n' "$?" > "$TMP/f.$i.rc"
   fi
 done < "$TMP/files"
@@ -792,10 +792,10 @@ idx_of() { # <rel file> -> index, empty when none
 # exit 2, which reads as "no match" and CLOSED the row. awk index() compares bytes, and the prefix
 # travels by ENVIRON because awk -v strips one level of backslash escaping.
 verdict_has() { # <stderr file> <fail|unrun|any> <prefix after the head>
-  P="$3" awk -v kind="$2" 'BEGIN { p = ENVIRON["P"] }
+  ( P="$3" awk -v kind="$2" 'BEGIN { p = ENVIRON["P"] }
     kind != "unrun" && match($0, /^FAIL \([A-Z-]+\): /) && index(substr($0, RLENGTH + 1), p) == 1 { f = 1 }
     kind != "fail" && substr($0, 1, 7) == "UNRUN: " && index(substr($0, 8), p) == 1 { f = 1 }
-    END { exit f ? 0 : 1 }' "$1"
+    END { exit f ? 0 : 1 }' "$1" )
 }
 superseded_by() { # <stderr file> <abs:ln> -> the later line number, empty when not superseded
   P="SUPERSEDED: $2 by ${2%:*}:" awk 'BEGIN { p = ENVIRON["P"] }
@@ -827,7 +827,7 @@ while IFS="$SEP" read -r key cmd range logn sc tkey tcmd hops; do
     [ -n "$found" ] && nfound="$(printf '%s\n' "$found" | awk 'END { print NR + 0 }')"
   fi
   if [ "$nfound" -gt 1 ]; then
-    if grep -qxF -- "$ln" <<<"$found"; then nfound=1; found="$ln"
+    if ( grep -qxF -- "$ln" ) <<<"$found"; then nfound=1; found="$ln"
     else echo "REFUSED: $rel carries $nfound derived-fence copies of the recorded command for $key and none is at the recorded line, so the row cannot be placed." >&2; exit 2; fi
   fi
   if [ "$nfound" -eq 0 ]; then
@@ -874,7 +874,7 @@ cod_summary() {
   d="${f%/*}"; [ "$d" = "$f" ] && d="."
   mkdir -p "$d" || { echo "REFUSED: could not create the directory of the --summary file $f." >&2; return 2; }
   t="$(mktemp "$d/.owed-summary.XXXXXX")" || { echo "REFUSED: could not create a temp file beside $f." >&2; return 2; }
-  bash "${BASH_SOURCE[0]:-$0}" "${@:3}" > "$t"; rc=$?
+  ( bash "${BASH_SOURCE[0]:-$0}" "${@:3}" ) > "$t"; rc=$?
   mv -f "$t" "$f" || { echo "REFUSED: could not write the --summary file $f." >&2; return 2; }
   co="$(grep -c "^OPEN	" "$f")" || co=0
   ip="$(grep -c "^INFO	past-sprint	" "$f")" || ip=0
@@ -882,7 +882,7 @@ cod_summary() {
   um="$(grep -c "^UNMEASURED:" "$f")" || um=0
   [ "$um" -gt 0 ] && um=1
   echo "owed-derivations: OPEN $co, INFO past-sprint $ip, INFO history $ih, UNMEASURED $um, exit $rc, full output $f"
-  grep "^OPEN	" "$f"
+  ( grep "^OPEN	" "$f" )
   return "$rc"
 }
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0

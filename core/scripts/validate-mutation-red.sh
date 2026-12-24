@@ -318,12 +318,12 @@ evidence() {
 # mutant invocations on distinct lines. Output goes to $CHECK_LOG for the refusal.
 py_compiles() {
   # $1 = file, $2 = baseline|mutant
-  python3 -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' "$1" > "$CHECK_LOG" 2>&1
+  ( python3 -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' "$1" > "$CHECK_LOG" 2>&1 )
 }
 syntax_checks() {
   # $1 = file, $2 = baseline|mutant. Only called when SYNTAX_CHECK is set, and the flag
   # parse above refused a value that splits to no words, so SC_ARGV is non-empty.
-  "${SC_ARGV[@]}" "$1" > "$CHECK_LOG" 2>&1
+  ( "${SC_ARGV[@]}" "$1" > "$CHECK_LOG" 2>&1 )
 }
 
 # pytest exits 1 for failed tests and 2-5 for everything that is not a test failure.
@@ -384,7 +384,7 @@ SKIP_NOTE_TEXT="skip-check: not applied (no pytest summary line)"
 
 # --- baseline: the named test must be GREEN, or there is no transition to observe ----
 clear_pycache
-"${TEST_CMD[@]}" > "$BASE_LOG" 2>&1
+( "${TEST_CMD[@]}" ) > "$BASE_LOG" 2>&1
 base_rc=$?
 if [ "$base_rc" -ne 0 ]; then
   echo "validate-mutation-red: UNEVALUABLE — the named test is not GREEN before the mutation (exit $base_rc)." >&2
@@ -436,10 +436,10 @@ fi
 # --- mutate: rewrite line N, then PROVE the file changed --------------------------
 # awk with the replacement in the environment, never `-v` (which expands \n and \t) and
 # never sed (whose delimiter and & are live in the replacement text).
-REPL="$REPL" awk -v n="$LINE" 'NR == n { print ENVIRON["REPL"]; next } { print }' "$BACKUP" > "$MUTANT"
+( REPL="$REPL" awk -v n="$LINE" 'NR == n { print ENVIRON["REPL"]; next } { print }' "$BACKUP" > "$MUTANT" )
 cp "$MUTANT" "$TARGET" || { echo "validate-mutation-red: UNEVALUABLE — cannot write $TARGET" >&2; exit 2; }
 
-if cmp -s "$BACKUP" "$TARGET"; then
+if ( cmp -s "$BACKUP" "$TARGET" ); then
   echo "validate-mutation-red: UNEVALUABLE — the rewrite changed no bytes in $TARGET." >&2
   echo "  The file is as it was, so the run below would grade an unmutated tree." >&2
   exit 2
@@ -458,7 +458,7 @@ fi
 mut_rc=0
 if [ -z "$REFUSED" ]; then
   clear_pycache
-  "${TEST_CMD[@]}" > "$MUT_LOG" 2>&1
+  ( "${TEST_CMD[@]}" ) > "$MUT_LOG" 2>&1
   mut_rc=$?
 fi
 
@@ -474,8 +474,8 @@ if [ -z "$REFUSED" ] && [ "$IS_PYTEST" -eq 1 ]; then
 fi
 
 # --- restore, and verify the restore ------------------------------------------------
-cp "$BACKUP" "$TARGET" 2>/dev/null
-if ! cmp -s "$BACKUP" "$TARGET"; then
+( cp "$BACKUP" "$TARGET" 2>/dev/null )
+if ! ( cmp -s "$BACKUP" "$TARGET" ); then
   echo "validate-mutation-red: HARD — $TARGET did NOT restore byte-identical." >&2
   echo "  The tree is left MUTATED. The pre-mutation bytes are at: $BACKUP" >&2
   echo "  Restore that file before running anything else; every later result is" >&2

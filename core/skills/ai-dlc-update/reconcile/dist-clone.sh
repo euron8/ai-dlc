@@ -139,7 +139,7 @@ git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1 \
 # --- refs -------------------------------------------------------------------------------------------
 NAMED_NOTHING="the ref names nothing in the distribution clone: a typo, a ref upstream does not carry, or a consumer sha passed where a distribution one belongs. Correct it and re-run"
 pin_sha() { # pin_sha <full-sha> -- keep a fetched off-main sha against the clone's own gc
-  G merge-base --is-ancestor "$1" refs/heads/main 2>/dev/null && return 0
+  ( git --git-dir="$DIR" merge-base --is-ancestor "$1" refs/heads/main 2>/dev/null ) && return 0
   G update-ref "refs/ai-dlc-pin/$1" "$1" || stop "could not pin $1 at refs/ai-dlc-pin/$1"
 }
 resolved() { G rev-parse --verify -q "$1^{commit}" 2>/dev/null; }

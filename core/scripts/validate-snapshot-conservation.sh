@@ -243,7 +243,7 @@ if [ -z "$BASE" ]; then
   while read -r s; do
     [ -n "$s" ] || continue
     git -C "$ROOT" cat-file -e "${s}^{commit}" 2>/dev/null || continue
-    git -C "$ROOT" merge-base --is-ancestor "$s" HEAD 2>/dev/null || continue
+    ( git -C "$ROOT" merge-base --is-ancestor "$s" HEAD ) 2>/dev/null || continue
     BASE="$s"; break
   done <<< "$WALK"
 
@@ -261,7 +261,7 @@ if [ -z "$BASE" ]; then
     exit 0
   fi
 else
-  git -C "$ROOT" cat-file -e "${BASE}^{commit}" 2>/dev/null || {
+  ( git -C "$ROOT" cat-file -e "${BASE}^{commit}" ) 2>/dev/null || {
     echo "ERROR: --base is not a commit in this repository: $BASE" >&2
     exit 2
   }

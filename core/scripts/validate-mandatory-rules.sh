@@ -80,7 +80,7 @@ if git remote get-url origin >/dev/null 2>&1; then
     C7_REFRESH="origin/main NOT refreshed: fetch failed, so the local ref may be stale"
   fi
 fi
-if ! git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' >/dev/null 2>&1; then
+if ! ( git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' >/dev/null 2>&1 ); then
   echo "  CHECK 7: SKIP (no origin/main ref resolves in this checkout -- branch freshness cannot be measured here; ${C7_REFRESH})"
   SKIPPED_CHECKS="$SKIPPED_CHECKS 7"
 else
@@ -309,7 +309,7 @@ if [ ! -f "$RETRO_PREREQ_SH" ]; then
   echo "  CHECK 4: SKIP (no validate-retro-prereq.sh — consumer-provided)"
   SKIPPED_CHECKS="$SKIPPED_CHECKS 4"
 else
-  C4_OUT=$("$RETRO_PREREQ_SH" "$SPRINT_N" 2>&1)
+  C4_OUT=$( ( "$RETRO_PREREQ_SH" "$SPRINT_N" ) 2>&1)
   C4_EXIT=$?
   if [ $C4_EXIT -eq 0 ]; then
     echo "  CHECK 4: PASS"
@@ -557,7 +557,7 @@ else
       SKIPPED_CHECKS="$SKIPPED_CHECKS 5"
     else
       VISUAL_OK=0
-      if grep -qi 'USER-CONFIRMED' <<<"$SPRINT_SECTION"; then
+      if ( grep -qi 'USER-CONFIRMED' ) <<<"$SPRINT_SECTION"; then
         VISUAL_OK=1
       fi
       # The automated row is written at `core/skills/ai-dlc/steps/deploy-validate.md` §4 as
@@ -566,7 +566,7 @@ else
       # could-not-run row, is not evidence. Measured over graph's 111 committed sprint sections:
       # 10 closed false PASSes become FAIL, 0 live sprints change, and every USER-CONFIRMED
       # sprint still passes.
-      if awk 'tolower($0) ~ /playwright/ && tolower($0) ~ /\.zip/ {f=1} END{exit !f}' <<<"$SPRINT_SECTION"; then
+      if ( awk 'tolower($0) ~ /playwright/ && tolower($0) ~ /\.zip/ {f=1} END{exit !f}' ) <<<"$SPRINT_SECTION"; then
         VISUAL_OK=1
       fi
 

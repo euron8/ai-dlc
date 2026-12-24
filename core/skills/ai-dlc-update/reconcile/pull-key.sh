@@ -319,15 +319,15 @@ pk_conflict_ledger() {
 pk_merge3() {
   local t rc
   t="$(mktemp -d "${TMPDIR:-/tmp}/pull-key-merge3.XXXXXX" 2>/dev/null)" || return 2
-  if git -C "$1" cat-file blob "$2" > "$t/ours" 2>/dev/null && git -C "$1" cat-file blob "$3" > "$t/base" 2>/dev/null \
-     && git -C "$1" cat-file blob "$4" > "$t/theirs" 2>/dev/null; then
-    git merge-file -p "$t/ours" "$t/base" "$t/theirs" > "$t/out" 2>/dev/null; rc=$?
+  if ( git -C "$1" cat-file blob "$2" ) > "$t/ours" 2>/dev/null && ( git -C "$1" cat-file blob "$3" ) > "$t/base" 2>/dev/null \
+     && ( git -C "$1" cat-file blob "$4" ) > "$t/theirs" 2>/dev/null; then
+    ( git merge-file -p "$t/ours" "$t/base" "$t/theirs" ) > "$t/out" 2>/dev/null; rc=$?
     # merge-file exits with the conflict count, capped at 127; above it the merge did not run.
     if [ "$rc" -gt 127 ]; then rc=2
     elif [ "$rc" -gt 0 ]; then rc=1
-    else git -C "$1" hash-object -w --no-filters "$t/out" 2>/dev/null || rc=2; fi
+    else ( git -C "$1" hash-object -w --no-filters "$t/out" ) 2>/dev/null || rc=2; fi
   else rc=2; fi
-  rm -rf "$t"
+  ( rm -rf "$t" )
   return "$rc"
 }
 # pk_ovr_live <consumer> <git-dir> -- the record's rows whose HEAD blob is still HEAD's.

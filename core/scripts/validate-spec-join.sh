@@ -233,7 +233,7 @@ is_reason() {
     # WHOLE trimmed string only -- a reason that merely contains the word is untouched.
     reason|why|rationale|explanation|justification|reasons) return 1 ;;
   esac
-  grep -qE '[A-Za-z0-9]{2,}' <<<"$r"
+  ( grep -qE '[A-Za-z0-9]{2,}' ) <<<"$r"
 }
 
 no_ad_ids() {
@@ -1294,14 +1294,14 @@ if [ -n "$SPINE_MD" ]; then
   # which `all\b` accepted. A sentence saying the AD binds NOTHING turned the join off
   # entirely. Requiring `all` to be the ENTIRE value, on the marker line itself, makes
   # that state unconstructible from prose rather than detectable in it.
-  if grep -qiE '^[[:space:]]*[-*][[:space:]]*\*\*Binds:\*\*[[:space:]]*all[[:space:]]*\.?[[:space:]]*$' "$SPINE_MD"; then
+  if ( grep -qiE '^[[:space:]]*[-*][[:space:]]*\*\*Binds:\*\*[[:space:]]*all[[:space:]]*\.?[[:space:]]*$' "$SPINE_MD" ); then
     binds_all=1   # a spine-wide AD binds every capability
     echo "  note  $SPINE_MD declares '**Binds:** all', so join (2a) closes spine-wide for all $NCAPS capability(ies) without checking any of them individually."
     note=$((note+1))
   else
     binds_all=0
     for cap in $CAPS; do
-      if grep -qE "(^|[^A-Za-z0-9-])$cap([^A-Za-z0-9-]|\$)" <<<"$BINDS"; then
+      if ( grep -qE "(^|[^A-Za-z0-9-])$cap([^A-Za-z0-9-]|\$)" ) <<<"$BINDS"; then
         continue
       fi
       # THE THIRD DISPOSITION, ONE JOIN OVER. Join (2a) admitted "bound" or "FAIL" and had
@@ -1381,7 +1381,7 @@ if [ -n "$SPINE_MD" ]; then
         *REASON:*)
           if ! is_reason "${nad_line#*REASON:}"; then
             fail_join "no-ad-form:$(basename "$SPINE_MD")" "$SPINE_MD carries a '- **No-AD:**' bullet whose 'REASON:' has no text, so it disposes nothing and every capability it names still fails this join. The form is '- **No-AD:** <CAP ids> — REASON: <why>'. Offending bullet: $(printf '%s' "$nad_line" | cut -c1-120)"
-          elif ! grep -qE "$CAP_GRAMMAR" <<<"${nad_line%%REASON:*}"; then
+          elif ! ( grep -qE "$CAP_GRAMMAR" ) <<<"${nad_line%%REASON:*}"; then
             fail_join "no-ad-form:$(basename "$SPINE_MD")" "$SPINE_MD carries a '- **No-AD:**' bullet that names no capability before its 'REASON:'. The ids come from the segment BEFORE 'REASON:', so writing the fields in the other order disposes nothing and the capabilities it was meant to cover still fail this join, with nothing pointing at the bullet. The form is '- **No-AD:** <CAP ids> — REASON: <why>'. Offending bullet: $(printf '%s' "$nad_line" | cut -c1-120)"
           elif ! no_ad_id_segment_ok "$nad_line"; then
             fail_join "no-ad-form:$(basename "$SPINE_MD")" "$SPINE_MD carries a '- **No-AD:**' bullet whose id segment is not an id list. Everything before 'REASON:' must be CAP ids and separators only — a capability named there is DISPOSED by this bullet, so a parenthetical or an explanatory clause naming a capability it does not dispose would either excuse it silently or fail the gate for a contradiction that is not one. Move the commentary after 'REASON:', where prose belongs. Offending bullet: $(printf '%s' "$nad_line" | cut -c1-120)"
@@ -1400,7 +1400,7 @@ if [ -n "$SPINE_MD" ]; then
 "
     done <<<"$NO_AD"
     for nid in $(printf '%s\n' "$NO_AD_IDS" | grep -v '^$' | sort -u -V); do
-      if ! grep -qx -- "$nid" <<<"$CAPS"; then
+      if ! ( grep -qx -- "$nid" ) <<<"$CAPS"; then
         fail_join "no-ad:$nid" "$SPINE_MD carries a '- **No-AD:**' disposition for '$nid', which $KERNEL does not define. A disposition for an id that is not a capability excuses nothing — it is a typo, or it outlived the capability it named. Delete it from the bullet."
       elif [ "$binds_all" -eq 1 ] || grep -qE "(^|[^A-Za-z0-9-])$nid([^A-Za-z0-9-]|\$)" <<<"$BINDS"; then
         fail_join "no-ad-stale:$nid" "$SPINE_MD carries a '- **No-AD:**' disposition for '$nid' AND an architecture decision that binds it. The spine asserts both, and this join reads only the one that does not fire, so the contradiction is invisible from here. The decision not to write an AD was overtaken; delete '$nid' from the No-AD bullet."

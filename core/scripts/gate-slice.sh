@@ -154,7 +154,7 @@ if [ "$PROBE" = "1" ]; then
   # emitted set exactly as a consumer of this plan would read it.
   _ids="$(printf '%s\n' "$_out" | awk -F'\t' 'NF==3 {print $3}' | tr ',' '\n' | sed '/^-\{0,1\}$/d' | sort -u)"
   for _need in 1 2 7; do
-    grep -qx "$_need" <<<"$_ids" \
+    ( grep -qx "$_need" ) <<<"$_ids" \
       || { echo "gate-slice SELF-PROBE FAIL: required check ${_need} absent from the plan (got: $(printf '%s' "$_ids" | tr '\n' ' '))." >&2; exit 2; }
   done
   if grep -qx '9' <<<"$_ids"; then

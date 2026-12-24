@@ -80,8 +80,8 @@ finding() { echo "$*"; nfind=$((nfind + 1)); }
 
 for b in ${branches[@]+"${branches[@]}"}; do
   if ! git rev-parse --verify --quiet "${b}^{commit}" >/dev/null; then finding "NO-REF $b"; continue; fi
-  if git merge-base --is-ancestor "$b" HEAD; then echo "ANCESTOR $b"; continue; fi
-  if git merge --no-ff --no-edit -m "Merge $b into sprint branch" "$b" >/dev/null 2>&1; then
+  if ( git merge-base --is-ancestor "$b" HEAD ); then echo "ANCESTOR $b"; continue; fi
+  if ( git merge --no-ff --no-edit -m "Merge $b into sprint branch" "$b" ) >/dev/null 2>&1; then
     echo "MERGED $b"
   else
     files="$(git diff --name-only --diff-filter=U | tr '\n' ' ')"

@@ -213,7 +213,7 @@ ESC_TOOL="${AI_DLC_SELF_DIR}/validate-escalation-resolution.sh"
 ROUND=0
 while :; do
   ROUND=$((ROUND + 1))
-  OUT="$(cd "$AI_DLC_ROOT" && bash "$AUDIT" --audit-trunk ${RUN_GENESIS:+"$RUN_GENESIS"} 2>&1)"
+  OUT="$(cd "$AI_DLC_ROOT" && ( bash "$AUDIT" --audit-trunk ${RUN_GENESIS:+"$RUN_GENESIS"} ) 2>&1)"
   RC=$?
   LINE="$(printf '%s\n' "$OUT" | grep -E '^AUDIT-TRUNK: ' | tail -1)"
   echo "audit_rc : ${RC}"
@@ -238,7 +238,7 @@ while :; do
   # A timed entry is read from the full files: $SEL holds only the entries naming the sha, not the decision's own.
   TA_PEND=()
   for f in "${ESC_FILES[@]}"; do TA_PEND+=(--pending "$f"); done
-  AUTH_OUT="$(bash "$ESC_TOOL" --any-authorized "$SEL" --timed-release AUDIT-PAST --timed-target "$F_SHA" "${TA_PEND[@]}" 2>&1)"
+  AUTH_OUT="$( ( bash "$ESC_TOOL" --any-authorized "$SEL" --timed-release AUDIT-PAST --timed-target "$F_SHA" "${TA_PEND[@]}" ) 2>&1)"
   AUTH_RC=$?
   rm -f "$SEL"
   if [ "$AUTH_RC" -ne 0 ]; then

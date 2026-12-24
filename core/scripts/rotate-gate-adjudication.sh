@@ -552,7 +552,7 @@ awk -F'\t' '
 : > "$TMPD/unmatchable_fail"
 : > "$TMPD/unmatchable_pass"
 while IFS="$(printf '\t')" read -r _pt_series _pt_file; do
-  if grep -qxF -- "$_pt_series" "$TMPD/fail_series"; then
+  if ( grep -qxF -- "$_pt_series" "$TMPD/fail_series" ); then
     printf '%s\t%s\n' "$_pt_series" "$_pt_file" >> "$TMPD/unmatchable_fail"
   else
     printf '%s\t%s\n' "$_pt_series" "$_pt_file" >> "$TMPD/unmatchable_pass"
@@ -718,7 +718,7 @@ for f in "$SRC"/*.verdict.json; do
   [ -e "$f" ] || continue
   _stem="$(basename "$f" .verdict.json)"
   # Anything this run is about to move is not a survivor.
-  if grep -qxF "$_stem" "$TMPD/move_stems" 2>/dev/null; then continue; fi
+  if ( grep -qxF "$_stem" "$TMPD/move_stems" ) 2>/dev/null; then continue; fi
   _ts="$(conforming_nonce "$_stem")" || continue
   if [ -z "$SURVIVOR_TS" ] || [ "$_ts" \> "$SURVIVOR_TS" ]; then
     SURVIVOR_TS="$_ts"; SURVIVOR_STEM="$_stem"
@@ -809,7 +809,7 @@ fi
 # move, and the unmatchable ones (minus any this --series run moves) stay live.
 : > "$TMPD/unmatchable_left"
 while IFS="$(printf '\t')" read -r _w_series _w_file; do
-  grep -qxF "$(basename "$_w_file" .verdict.json)" "$TMPD/move_stems" 2>/dev/null && continue
+  ( grep -qxF "$(basename "$_w_file" .verdict.json)" "$TMPD/move_stems" ) 2>/dev/null && continue
   printf '%s\t%s\n' "$_w_series" "$_w_file" >> "$TMPD/unmatchable_left"
 done < "$TMPD/unmatchable"
 N_LEFT="$(grep -c . "$TMPD/unmatchable_left" 2>/dev/null)" || N_LEFT=0

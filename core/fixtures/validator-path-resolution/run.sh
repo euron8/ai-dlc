@@ -635,6 +635,40 @@ else
   esac
 fi
 
+# --- WRAPPER CLI: a Python-backed script passes its arguments, its status and its two streams through ---
+#
+# The main loop runs audit-layer-debt.sh with no argument and joins its streams. Its report rules are
+# unit-tested on the module (core/scripts/ai_dlc/tests/), never through the wrapper. These two runs start
+# the installed wrapper itself, from `/`, in each layout: one that reports on a register only this arm
+# seeds, and one it refuses. Each needs its status and its text on the right stream, so a wrapper that
+# drops "$@", swallows the status, joins the streams or prints nothing fails one of them.
+ALD_REG="$WORK/docs/vpr-ald-register.jsonl"
+printf '%s\n' '{"entry":"extensions/vpr.md","reason":"carries an obligation","owed":{"id":"OWED-VPR-CLI","what":"split X out","closes_when":"after the pull"}}' \
+  > "$ALD_REG" || exit 2
+for _d in scripts scripts/ai-dlc; do
+  ALD_S="$WORK/$_d/audit-layer-debt.sh"
+  if [ ! -f "$ALD_S" ]; then
+    bad "WRAPPER CLI: audit-layer-debt.sh is not among the scripts installed in $_d/ — the arm did not run"
+    continue
+  fi
+  ( cd / && exec bash "$ALD_S" --register "$ALD_REG" ) > "$WORK/.ald.out" 2> "$WORK/.ald.err"; ald_rc=$?
+  if [ "$ald_rc" -eq 0 ] && [ ! -s "$WORK/.ald.err" ] \
+     && grep -q '^OPEN (1) ' "$WORK/.ald.out" && grep -qF '  OWED-VPR-CLI  [vpr.md]' "$WORK/.ald.out"; then
+    ok "WRAPPER CLI: $_d/audit-layer-debt.sh --register reports the seeded debt on stdout, nothing on stderr, exit 0"
+  else
+    bad "WRAPPER CLI: $_d/audit-layer-debt.sh --register gave exit $ald_rc, want 0 with the seeded debt on stdout and an empty stderr"
+    sed -n '1,3s/^/        stdout: /p' "$WORK/.ald.out"; sed -n '1,3s/^/        stderr: /p' "$WORK/.ald.err"
+  fi
+  ( cd / && exec bash "$ALD_S" --bogus ) > "$WORK/.ald.out" 2> "$WORK/.ald.err"; ald_rc=$?
+  if [ "$ald_rc" -eq 2 ] && [ ! -s "$WORK/.ald.out" ] \
+     && grep -qxF "audit-layer-debt: unexpected argument '--bogus'" "$WORK/.ald.err"; then
+    ok "WRAPPER CLI: $_d/audit-layer-debt.sh refuses an unknown argument on stderr, nothing on stdout, exit 2"
+  else
+    bad "WRAPPER CLI: $_d/audit-layer-debt.sh --bogus gave exit $ald_rc, want 2 with the refusal on stderr and an empty stdout"
+    sed -n '1,3s/^/        stdout: /p' "$WORK/.ald.out"; sed -n '1,3s/^/        stderr: /p' "$WORK/.ald.err"
+  fi
+done
+
 echo ""
 n_sensitive=$(printf '%s' "$sensitive_list" | wc -w | tr -d ' ')
 n_inert=$(printf '%s' "$inert_list" | wc -w | tr -d ' ')

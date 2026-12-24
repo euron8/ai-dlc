@@ -98,7 +98,7 @@ cmd_merge() {
     [ -n "$rn" ] || { echo "MERGE: HARD_BLOCK sprint — $SD/pipeline-snapshot.md names no sprint_id, so this sprint's checkpoint decision cannot be found; nothing was merged"; return 1; }
   fi
   if [ -n "$rn" ] && grep -qE "ROUTE retro S$rn([^0-9A-Za-z_-]|\$)" docs/escalations/pending.md; then
-    bash "$RC_DIR/deploy-validate-run.sh" routed "$rn" || { echo "MERGE: HARD_BLOCK checkpoint — sprint $rn's checkpoint decision is open; nothing was merged"; return 1; }
+    ( bash "$RC_DIR/deploy-validate-run.sh" routed "$rn" ) || { echo "MERGE: HARD_BLOCK checkpoint — sprint $rn's checkpoint decision is open; nothing was merged"; return 1; }
   fi
   gh pr merge "$pr" --squash --delete-branch; MERGE_RC=$?
   PR_STATE="$(gh pr view "$pr" --json state --jq .state)" || PR_STATE=""
@@ -347,7 +347,7 @@ archive_entries() {
 cmd_sprint_close() {
   local n="$1" ev="$2" ss="$RC_DIR/sprint-status.sh"
   [ -f "$ss" ] || rc_die "sprint-status.sh not found beside $RC_HERE"
-  bash "$ss" close --evidence "$ev" --retro-doc "docs/retro/s${n}/retro.md" || { echo "SPRINT-CLOSE: HARD_BLOCK sprint-status.sh close refused"; return 3; }
+  ( bash "$ss" close --evidence "$ev" --retro-doc "docs/retro/s${n}/retro.md" ) || { echo "SPRINT-CLOSE: HARD_BLOCK sprint-status.sh close refused"; return 3; }
   echo "SPRINT-CLOSE: sprint $n envelope closed"
 }
 
@@ -367,7 +367,7 @@ cmd_anchor() {
       skip && /^<!-- END GENERATED: audit-anchors-schema/ { skip = 0; next }
       !skip { print }' "$f" > "$tmp/seeded" && cat "$tmp/seeded" > "$f"
   fi
-  if grep -q "^- sprint: ${n}\$" "$f"; then echo "ANCHOR: sprint $n already has an entry"; else
+  if ( grep -q "^- sprint: ${n}\$" "$f" ); then echo "ANCHOR: sprint $n already has an entry"; else
     awk -v n="$n" '
       { lines[NR] = $0 }
       END {
@@ -401,7 +401,7 @@ cmd_anchor() {
     if [ "$post" != "$pre" ]; then echo "ANCHOR: HARD_BLOCK prune lost entries (live+moved $post, before $pre); restore from git"; return 3; fi
     echo "ANCHOR: pruned $(grep -c '^- sprint: ' "$tmp/old-entries") entr(ies) to $arch"
   fi
-  bash "$va" "$f" || { echo "ANCHOR: HARD_BLOCK validate-audit-anchors.sh refused $f"; return 3; }
+  ( bash "$va" "$f" ) || { echo "ANCHOR: HARD_BLOCK validate-audit-anchors.sh refused $f"; return 3; }
 }
 
 durable_paths() {
@@ -444,7 +444,7 @@ cmd_commit() {
   git add -u
   while IFS= read -r p; do [ -e "$p" ] && git add -A -- "$p"; done <<<"$dp"
   for p in docs/retro docs/reviews docs/escalations docs/ai-dlc-feedback.md; do [ -e "$p" ] && git add -A -- "$p"; done
-  if git diff --cached --quiet; then echo "COMMIT: none — nothing to commit"; return 0; fi
+  if ( git diff --cached --quiet ); then echo "COMMIT: none — nothing to commit"; return 0; fi
   commit_rule_audit || return $?
   ( git commit -q -m "docs(retro): sprint ${n} retrospective, reviews, and process improvements" ) || { echo "COMMIT: HARD_BLOCK git commit refused"; return 3; }
   echo "COMMIT: $(git rev-parse HEAD)"
@@ -506,7 +506,7 @@ rc_push_decide() {
     PARSER)   why="no verdict recorded for HEAD: the refusal-record parser ai-dlc-prepush-refusal.sh is missing or unreadable under $AI_DLC_ROOT/.claude/hooks/ and $AI_DLC_ROOT/core/hooks/" ;;
     *)        why="no verdict recorded for HEAD: the record ${rec:-under the git common dir} or HEAD is unreadable" ;;
   esac
-  { mkdir -p "${flag%/*}" && touch "$flag"; } 2>/dev/null \
+  { mkdir -p "${flag%/*}" && ( touch "$flag" ); } 2>/dev/null \
     || { echo "$pfx: HARD_BLOCK could not touch $flag after a failed push ($why); never --no-verify"; return 3; }
   if [ "$code" = 5 ]; then
     echo "REPORT to the operator in ONE line, then stop: \"Retro push refused by the pre-push hook at <failing gate slot>; work is committed locally, not pushed.\""
@@ -530,15 +530,15 @@ cmd_blocked() {
 cmd_finish() {
   local n="$1" pr="$2" cf="${3:-}" sha snap f routing
   [ "$(git symbolic-ref -q --short HEAD)" = main ] || { echo "FINISH: HARD_BLOCK not on main; run land first"; return 2; }
-  git merge-base --is-ancestor origin/main HEAD 2>/dev/null || { echo "FINISH: HARD_BLOCK main lacks origin/main; run land first"; return 2; }
+  ( git merge-base --is-ancestor origin/main HEAD ) 2>/dev/null || { echo "FINISH: HARD_BLOCK main lacks origin/main; run land first"; return 2; }
   sha="$(git rev-parse HEAD)"
   # operator-commentary amendment: its own commit
   if [ -n "$cf" ]; then
     echo "FINISH: phase commentary"
     [ -s "$cf" ] || { echo "FINISH: HARD_BLOCK commentary file $cf is absent or empty"; return 2; }
-    if ! grep -q "retro-commentary-amendment s${n}" "docs/retro/s${n}/retro.md" 2>/dev/null; then
+    if ! ( grep -q "retro-commentary-amendment s${n}" "docs/retro/s${n}/retro.md" ) 2>/dev/null; then
       { printf '\n<!-- retro-commentary-amendment s%s -->\n## Operator Commentary\n\n' "$n"; cat "$cf"; } >> "docs/retro/s${n}/retro.md"
-      git add -- "docs/retro/s${n}/retro.md" && git commit -q -m "docs(retro): s${n} operator commentary" || { echo "FINISH: HARD_BLOCK commentary commit refused"; return 3; }
+      git add -- "docs/retro/s${n}/retro.md" && ( git commit -q -m "docs(retro): s${n} operator commentary" ) || { echo "FINISH: HARD_BLOCK commentary commit refused"; return 3; }
       echo "FINISH: operator commentary committed"
     fi
   fi
@@ -551,21 +551,21 @@ cmd_finish() {
   rotate_one "$SD/compaction-log.md" "$IA/s${n}/compaction-log-archive.md" "" || return $?
   echo "FINISH: phase adjudication rotation (rotate-gate-adjudication.sh)"
   if [ -f "$RC_DIR/rotate-gate-adjudication.sh" ]; then
-    bash "$RC_DIR/rotate-gate-adjudication.sh" --sprint "s${n}" --apply || { echo "FINISH: HARD_BLOCK rotate-gate-adjudication.sh refused; apply its printed remedy and re-run finish"; return 3; }
+    ( bash "$RC_DIR/rotate-gate-adjudication.sh" --sprint "s${n}" --apply ) || { echo "FINISH: HARD_BLOCK rotate-gate-adjudication.sh refused; apply its printed remedy and re-run finish"; return 3; }
   else
     echo "FINISH: HARD_BLOCK rotate-gate-adjudication.sh not found beside $RC_HERE"; return 2
   fi
   for f in "$IA/gate-log.md" "$IA/s${n}/gate-log-archive.md" "$SD/compaction-log.md" "$IA/s${n}/compaction-log-archive.md" "$SD/gate-adjudication" "$IA/s${n}/gate-adjudication"; do
     [ -e "$f" ] && git add -A -- "$f"
   done
-  if ! git diff --cached --quiet; then
-    git commit -q -m "chore(s${n}): rotate gate-log, compaction-log and gate-adjudication post-retro-merge" || { echo "FINISH: HARD_BLOCK rotation commit refused"; return 3; }
+  if ! ( git diff --cached --quiet ); then
+    ( git commit -q -m "chore(s${n}): rotate gate-log, compaction-log and gate-adjudication post-retro-merge" ) || { echo "FINISH: HARD_BLOCK rotation commit refused"; return 3; }
     echo "FINISH: rotation committed"
   fi
   # audit-anchor backfill: its own commit, nothing else in it
   echo "FINISH: phase anchor backfill"
   f="$SD/audit-anchors.md"
-  if [ -f "$f" ] && grep -q "^- sprint: ${n}\$" "$f"; then
+  if [ -f "$f" ] && ( grep -q "^- sprint: ${n}\$" "$f" ); then
     awk -v n="$n" -v sha="$sha" -v when="$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
       $0 == "- sprint: " n { inb = 1; print; next }
       inb && /^- sprint: / { inb = 0 }
@@ -573,8 +573,8 @@ cmd_finish() {
       inb && /^  closed_at: PENDING/ { print "  closed_at: " when; next }
       { print }' "$f" > "$f.tmp" && cat "$f.tmp" > "$f" && rm -f "$f.tmp"
     git add -- "$f"
-    if ! git diff --cached --quiet; then
-      git commit -q -m "chore(s${n}): backfill audit-anchor SHA after retro PR #${pr} merge" || { echo "FINISH: HARD_BLOCK anchor commit refused"; return 3; }
+    if ! ( git diff --cached --quiet ); then
+      ( git commit -q -m "chore(s${n}): backfill audit-anchor SHA after retro PR #${pr} merge" ) || { echo "FINISH: HARD_BLOCK anchor commit refused"; return 3; }
       echo "FINISH: audit-anchor backfilled with $sha"
     fi
   else
@@ -587,19 +587,19 @@ cmd_finish() {
   set -- --set current_step_file retro.md 'Pipeline Position' \
     --set last_completed_step_file "retro.md (sprint ${n} closed — retro PR merged, records rotated)" 'Pipeline Position'
   for routing in user_request_verbatim user_request_cite bug_signal_present carryover_or_sprint_signal_present clarification_asked scope_confirmed scope_confirmed_cite; do
-    if grep -q "^- ${routing}:" "$SD/pipeline-snapshot.md" 2>/dev/null; then
+    if ( grep -q "^- ${routing}:" "$SD/pipeline-snapshot.md" 2>/dev/null ); then
       set -- "$@" --key-delete 'Pipeline Position' "$routing"
     fi
   done
   echo "FINISH: phase terminal snapshot (one snapshot-update.sh call; its child processes with the same arguments are its own command substitutions, not a second writer: never kill them)"
-  bash "$snap" "$@" || { echo "FINISH: HARD_BLOCK terminal snapshot write refused"; return 3; }
+  ( bash "$snap" "$@" ) || { echo "FINISH: HARD_BLOCK terminal snapshot write refused"; return 3; }
   for f in "$SD/pipeline-snapshot.md" "$SD/pipeline-snapshot-history.md"; do [ -e "$f" ] && git add -- "$f"; done
-  if ! git diff --cached --quiet; then
-    git commit -q -m "chore(s${n}): finalize snapshot — sprint ${n} closed" || { echo "FINISH: HARD_BLOCK snapshot commit refused"; return 3; }
+  if ! ( git diff --cached --quiet ); then
+    ( git commit -q -m "chore(s${n}): finalize snapshot — sprint ${n} closed" ) || { echo "FINISH: HARD_BLOCK snapshot commit refused"; return 3; }
     echo "FINISH: terminal snapshot committed"
   fi
   echo "FINISH: phase push (git push origin main)"
-  if ! git push origin main; then
+  if ! ( git push origin main ); then
     rc_push_decide FINISH "Re-run finish ${n} ${pr} once, with run_in_background: true; it commits nothing new and pushes the same HEAD."
     return $?
   fi
@@ -698,7 +698,7 @@ cmd_falsifiers() {
   : > "$recs"
   if [ -f "$bl" ]; then
     [ -f "$lsc" ] || { echo "FALSIFIERS: HARD_BLOCK label-source-check.sh not found beside $RC_HERE"; return 3; }
-    AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$lsc" --entries "$bl" > "$ents.b" 2>/dev/null \
+    ( AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$lsc" --entries "$bl" ) > "$ents.b" 2>/dev/null \
       || { echo "FALSIFIERS: HARD_BLOCK the backlog reader label-source-check.sh --entries refused $bl"; return 3; }
     ( awk -v mode=backlog -v efile="$ents.b" "$RC_FAL_AWK" "$ents.b" "$bl" >> "$recs" ) || { echo "FALSIFIERS: HARD_BLOCK reading $bl failed"; return 3; }
   else
@@ -706,10 +706,10 @@ cmd_falsifiers() {
   fi
   if [ -f "$pe" ]; then
     [ -f "$esv" ] || { echo "FALSIFIERS: HARD_BLOCK validate-escalation-status-vocabulary.sh not found beside $RC_HERE"; return 3; }
-    bash "$esv" --open-entries "$pe" > "$ents" 2>/dev/null; erc=$?
+    ( bash "$esv" --open-entries "$pe" ) > "$ents" 2>/dev/null; erc=$?
     [ "$erc" -le 1 ] || { echo "FALSIFIERS: HARD_BLOCK the escalation reader refused $pe (exit $erc)"; return 3; }
     grep "^ENTRY	" "$ents" > "$ents.e"
-    awk -v mode=pending -v efile="$ents.e" "$RC_FAL_AWK" "$ents.e" "$pe" >> "$recs" || { echo "FALSIFIERS: HARD_BLOCK reading $pe failed"; return 3; }
+    ( awk -v mode=pending -v efile="$ents.e" "$RC_FAL_AWK" "$ents.e" "$pe" >> "$recs" ) || { echo "FALSIFIERS: HARD_BLOCK reading $pe failed"; return 3; }
   else
     echo "FALSIFIERS: $pe is absent; reading $bl only"
   fi

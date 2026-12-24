@@ -428,7 +428,7 @@ _reopen_if_left() {
   [ "$(_left_nonce)" = "$NONCE" ] || return 0
   local _t="${OPEN_MARKER}.$$"
   printf '%s\n' "$NONCE" > "$_t" 2>/dev/null || { rm -f "$_t"; return 0; }
-  if ln "$_t" "$OPEN_MARKER" 2>/dev/null; then
+  if ( ln "$_t" "$OPEN_MARKER" ) 2>/dev/null; then
     rm -f "$_t"
     _restore_step_from_left
     _clear_left_at_nonce
@@ -599,7 +599,7 @@ case "$ACTION" in
     # sent from one not sent YET, and a clock is the thing this seam exists to remove.
     _seam="${AI_DLC_GATE_CHECKPOINT_PROBE_SEAM:-}"; _seam_ev=""
     _tries=0
-    until mkdir "$_lock" 2>/dev/null; do
+    until ( mkdir "$_lock" ) 2>/dev/null; do
       # PROBE-SEAM(2) begin
       if [ -n "$_seam" ]; then
         [ "$_tries" -gt 0 ] || { printf 'L %s\n' "$_id" >> "${_seam}/ev" && _seam_ev=L; }

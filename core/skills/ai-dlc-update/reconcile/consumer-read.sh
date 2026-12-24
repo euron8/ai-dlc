@@ -149,7 +149,7 @@ cr_git() {
 cr_run() {
   local root="$1"
   shift
-  ( cd "$root" && "$@" )
+  ( cd "$root" && ( "$@" ) )
 }
 
 # CR_ADJKEY_FN -- awk function text, the ONE extraction of the adjudication key from a layer-drift

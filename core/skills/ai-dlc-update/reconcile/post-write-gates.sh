@@ -151,7 +151,7 @@ for gate in $GATES; do
 
   rc=""
   if [ -n "$prog" ] && [ -f "$prog" ]; then
-    "$@" > "$out" 2>&1
+    ( "$@" > "$out" 2>&1 )
     rc=$?
   else
     echo "$PROG: gate program not found: ${prog:-<none>}" > "$out"
