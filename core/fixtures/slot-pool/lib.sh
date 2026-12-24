@@ -109,12 +109,19 @@ st_looks() { # <store> <run dir> <n> <done file> <policy line>...
   while [ "$i" -lt "$n" ]; do i=$((i + 1)); st_policy "$s" "ceiling $((40 + i))" "$@"; st_until st_reported "$r/err" "$((40 + i))" "$d"; done
 }
 # THE TUNER'S CELLS. st_box makes the calling subshell a box of its own: its processors, its id, its clock (an epoch of today's
-# size, moved only by the cell) and what the timed loop prints. sp_loop is the one function of the library a cell replaces, so
-# the shipped code reads and judges every line.
+# size, moved only by the cell), what the timed loop prints and what its processors did. sp_loop and sp_ticks are the two functions of
+# the library a cell replaces, so the shipped code reads and judges every line. ST_FREE is how many processors, in tenths, the box
+# leaves unused from here on; empty, the box has nothing that tells, and the loop decides alone.
 ST_WAITED='0.250 0.150 0.010'; ST_CLEAR='0.163 0.150 0.010' # 90 ms and 3 ms over the loop's own time
 st_box() { # <processors> <reading>
   ST_CPUS="$1"; ST_SAY="$2"; ST_LOOPS=0
   unset SECONDS; SECONDS=0
+  ST_FREE=""; ST_TI=4294960000; ST_TA=4294850000 # both counters wrap on the way
+  sp_ticks() { # 30 seconds at 100 ticks a second for each processor since the last call
+    [ -n "$ST_FREE" ] || return 1
+    ST_TI=$(((ST_TI + ST_FREE * 300) % 4294967296)); ST_TA=$(((ST_TA + ST_CPUS * 3000) % 4294967296))
+    SP_TI="$ST_TI"; SP_TA="$ST_TA"
+  }
   date() { case "$*" in +%s) echo $((1700000000 + 86400 * ${ST_DAY:-0})) ;; *) command date "$@" ;; esac; }
   getconf() { [ -n "$ST_CPUS" ] && echo "$ST_CPUS"; }
   ioreg() { printf '  | "IOPlatformUUID" = "%s"\n' "${ST_ID:-BOX-1}"; }
@@ -191,7 +198,9 @@ st_ends() {
   done
 }
 st_lib() { fx_inproc "$SLOT_LIB_PATH"; "$@"; } # <function of the library> <args>: one counted pass
-st_moves() { sed -nE 's/^[0-9]+ (UP|DOWN|RESET) /\1 /p' "$1/slot-pool/log" | tr '\n' ';'; } # <store>: the tuner's log lines, less the time
+# The tuner's log lines less the time: st_moves the steps, less the unused processors too, st_reads every reading as it stands.
+st_moves() { sed -nE -e 's/^[0-9]+ (UP|DOWN) (.*) [^ ]+$/\1 \2/p' -e 's/^[0-9]+ (RESET) /\1 /p' "$1/slot-pool/log" | tr '\n' ';'; } # <store>
+st_reads() { sed -nE 's/^[0-9]+ (UP|DOWN|STAY) /\1 /p' "$1/slot-pool/log" | tr '\n' ';'; } # <store>
 st_go() { local r="$1" u; shift; for u in "$@"; do : > "$r/go/$u"; done; }
 st_field() { local a; { read -r -a a < "$1/slot-pool/slots/$2"; } 2>/dev/null; printf '%s' "${a[$3]:-}"; } # <store> <slot> <index>
 st_end() { # <xargs pid>...: waits for each run; ST_RC the last one's exit
