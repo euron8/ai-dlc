@@ -2365,7 +2365,7 @@ if [ -d "$VD_ART" ]; then
       say DECISION artifact-derivations-unreadable "_bmad-output/" \
         "the current sprint's and the living artifacts could not be fully read — ${VD_SCANNED} of ${VD_LISTED} markdown file(s) were opened — so whether this range stranded a recorded derivation is UNKNOWN, and unknown reads exactly like clean. Make every markdown file under _bmad-output/ readable and re-run this apply before treating this pull as done. A past sprint's file is not this row's to read."
     elif [ "$VD_HITS" -gt 0 ] && [ -f "$VD_VALIDATOR" ]; then
-      DD_OLD_ROW="${VD_HITS} recorded \`derived\` command(s) across ${VD_NF} artifact file(s) name a core path this range CHANGED between ${BASE} and ${THEIRS}. Core text that moved leaves each of those commands measuring whatever still happens to sit at the old path, which re-runs without failing. RE-POINT each one this range broke at the path core carries at ${THEIRS}. This driver RUNS the check on every ordinary pull, after its writes and before the stamp (the rows it draws are \`artifact-derivations-owed\` and \`artifact-derivations-differential\`, below); to re-run it by hand: \`bash .claude/skills/ai-dlc-update/reconcile/derivation-differential.sh <dist> ${BASE} . ${THEIRS}\`. It re-derives the file set with the same join, runs the installed validator over those files once against the pre-apply tree and once against this one, and keys each derivation on its pass/fail STATUS. The clear is ZERO NEWLY-FAILING — a derivation that passed before this apply and fails after it; exit 0 is that clear, exit 1 names each newly-failing one, exit 2 is a refusal and is never a clear. A derivation that was already stale before the apply is OUT OF THIS ROW'S SCOPE: this range did not break it, and the whole-corpus validator's exit 0 is a clear no edit made for this pull can reach. UNASSESSABLE derivations (refused by the validator on either side: ALLOWLIST, GRAMMAR, READS-STDIN) are LISTED, never counted as cleared — adjudicate each by hand. A NEWLY-FAILING derivation is already RECORDED OWED in \`_bmad-output/ai-dlc-update/owed-derivations.tsv\` by this driver's run, so LEAVING one needs no further step: \`scripts/ai-dlc/check-owed-derivations.sh\` keeps it open until the derivation reproduces (a past sprint's break prints INFO and is not recorded). To CLOSE an owed row by re-pointing it, append \`REPOINTED<TAB><old file:line><TAB><new file:line><TAB>\$ <new command>\` to that record; the reader re-derives the NEW derivation on every read, so the append closes nothing unless it reproduces."
+      DD_OLD_ROW="${VD_HITS} recorded \`derived\` command(s) across ${VD_NF} artifact file(s) name a core path this range CHANGED between ${BASE} and ${THEIRS}. Core text that moved leaves each of those commands measuring whatever still happens to sit at the old path, which re-runs without failing. RE-POINT each one this range broke at the path core carries at ${THEIRS}. This driver RUNS the check on every ordinary pull, after its writes and before the stamp (the rows it draws are \`artifact-derivations-owed\` and \`artifact-derivations-differential\`, below); to re-run it by hand: \`bash .claude/skills/ai-dlc-update/reconcile/derivation-differential.sh <dist> ${BASE} . ${THEIRS}\`. It re-derives the file set with the same join, runs the installed validator over those files once against the pre-apply tree and once against this one, and keys each derivation on its pass/fail STATUS. The clear is ZERO NEWLY-FAILING — a derivation that passed before this apply and fails after it; exit 0 is that clear, exit 1 names each newly-failing one, exit 2 is a refusal and is never a clear. A derivation that was already stale before the apply is OUT OF THIS ROW'S SCOPE: this range did not break it, and the whole-corpus validator's exit 0 is a clear no edit made for this pull can reach. UNASSESSABLE derivations (refused by the validator on either side: ALLOWLIST, GRAMMAR, READS-STDIN) are LISTED, never counted as cleared — adjudicate each by hand. A NEWLY-FAILING derivation is already RECORDED OWED in \`_bmad-output/ai-dlc-update/owed-derivations.tsv\` by this driver's run, and \`scripts/ai-dlc/check-owed-derivations.sh\` keeps it open until the derivation reproduces (a past sprint's break prints INFO and is not recorded). Leaving it open is not free: an open row whose file is in the current sprint or is a living document makes Check 37 deny every planning gate, and it clears when the recorded fence reproduces or a REPOINTED target does. To CLOSE an owed row by re-pointing it, append \`REPOINTED<TAB><old file:line><TAB><new file:line><TAB>\$ <new command>\` to that record; the reader re-derives the NEW derivation on every read, so the append closes nothing unless it reproduces."
     elif [ "$VD_HITS" -gt 0 ]; then
       say DECISION artifact-derivations-unchecked "_bmad-output/" \
         "${VD_HITS} recorded \`derived\` command(s) across ${VD_NF} artifact file(s) name a core path this range changed, and scripts/ai-dlc/validate-artifact-derivations.sh is not on this consumer, so nothing can re-run them. It is delivered by install.sh's copy loop over core/scripts/; run a fresh install of that script, then re-run this apply, which then draws the WORKLIST row and names the check that scopes to the current sprint."
@@ -3365,7 +3365,7 @@ exec_audit
 # exist, or a reader's OPEN line points at nothing and dedup (which ignores field 7) can never repair it. So this
 # program mints `reconcile-log-<UTC stamp>.md`, passes it as `--log-name`, and prints it on a `NOTE reconcile-log-name`
 # row whose path field is the file the session writes. A RE-RUN REUSES the name: when the record already holds an
-# OWED row for this exact range whose field 7 has the shape the reader classes as HISTORY, that name is the one
+# OWED or SHIFTED row for this exact range whose field 7 has the shape the reader classes as HISTORY, that name is the one
 # printed, because dedup drops the re-run's rows and the first run's name is the one on disk in the record.
 # An unmintable name (no `date`, or an answer without the stamp shape) is loud: the helper is not run.
 DD_HELPER="$SELF/derivation-differential.sh"
@@ -3391,6 +3391,7 @@ dd_placeholder_ignored() {
   git -C "$CONSUMER" -c core.excludesFile= check-ignore -q -- "$_f" 2>/dev/null
 }
 DD_FOLDED=0
+dd_rc=""; dd_unas=""   # read below by the held moved-path row, whether or not the helper ran
 if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
   if [ ! -f "$DD_HELPER" ]; then
     say DECISION artifact-derivations-differential "_bmad-output/" \
@@ -3399,7 +3400,7 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
     DD_LOG=""; _dts=""
     if [ -f "$DD_RECORD" ]; then
       set -f
-      for _dl in $(awk -F'\t' -v r="${BASE}..${THEIRS}" '$1 == "OWED" && $6 == r { print $7 }' "$DD_RECORD" 2>/dev/null); do
+      for _dl in $(awk -F'\t' -v r="${BASE}..${THEIRS}" '($1 == "OWED" || $1 == "SHIFTED") && $6 == r { print $7 }' "$DD_RECORD" 2>/dev/null); do
         if dd_log_shape "$_dl"; then DD_LOG="$_dl"; break; fi
       done
       set +f
@@ -3422,13 +3423,30 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
       # dd_out carries stderr, so only an exact <class><TAB> prefix is a row. The detail's TABs become spaces: the
       # out-of-scope row carries a TAB inside its detail, and kept raw it would add a fifth field to the manifest row.
       # Fields are split by parameter expansion, never `IFS=<TAB> read`, which drops an empty field and shifts the rest.
-      _T=$'\t'
+      _T=$'\t'; dd_nsh=0
       while IFS= read -r _ddl; do
         _ddr="${_ddl#*"$_T"}"; _ddk="${_ddr%%"$_T"*}"; _ddd="${_ddr#*"$_T"}"; _ddd="${_ddd//"$_T"/ }"
         case "$_ddl" in
           "INFO${_T}"*)         say NOTE "derivation-info-${_ddk}" "_bmad-output/" "$_ddd" ;;
+          "NOTE${_T}"*"${_T}LINE-SHIFT: "*) dd_nsh=$((dd_nsh + 1)) ;;   # one row for all of them, after the loop
           "NOTE${_T}"*)         say NOTE derivation-note "$_ddk" "$_ddd" ;;
           "UNASSESSABLE${_T}"*)
+            # DOES THIS UNMEASURED FENCE BELONG TO THE HELD MOVED-PATH ROW? Its file is one that row counted, and its
+            # command names a path the range moved, or the row shows no command so what it reads is unknown.
+            if [ -n "$DD_OLD_ROW" ]; then
+              case $'\n'"$VD_FILES"$'\n' in
+                *$'\n'"$CONSUMER/${_ddk%:*}"$'\n'*)
+                  _ddm=1
+                  case "$_ddd" in *"  \$ "*)
+                    _ddm=0; _ddc="${_ddd#*"  \$ "}"
+                    while IFS= read -r _ddp; do
+                      [ -n "$_ddp" ] || continue
+                      case "$_ddc" in *"$_ddp"*) _ddm=1; break ;; esac
+                    done <<< "${VD_MOVED//|/$'\n'}" ;;
+                  esac
+                  [ "$_ddm" = 0 ] || dd_unas="${dd_unas:+$dd_unas, }$_ddk" ;;
+              esac
+            fi
             # A row whose detail is EXACTLY the role files' placeholder fence, in a carrier file the consumer ignores and
             # does not track, is decided by this script. Any other row, and every row when no pull run records
             # decisions, stays the model-adjudicated `derivation-unassessable` NOTE.
@@ -3442,6 +3460,9 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
           "SUMMARY${_T}"*)      say NOTE derivation-summary "_bmad-output/" "$_ddd" ;;
         esac
       done <<< "$dd_out"
+      # The PR body relays this kind whole and refuses over its byte limit, so the row is one per pull and holds a count.
+      [ "$dd_nsh" = 0 ] || say NOTE derivation-line-shift "_bmad-output/" \
+        "${dd_nsh} derivation(s): only the line numbers moved; recorded as SHIFTED in _bmad-output/ai-dlc-update/owed-derivations.tsv; not owed."
       case "$dd_rc" in
         0) ;;
         1)
@@ -3451,10 +3472,10 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
             # moved-path row (held above, with its re-point guidance) carries the finding and no second row is drawn.
             DD_FOLDED=1
             say WORKLIST artifact-derivations "_bmad-output/" \
-              "${DD_OLD_ROW} THIS RUN FOUND the derivation(s) this pull broke: ${dd_nf}. They were RECORDED OWED at the end of this apply under reconcile log ${DD_LOG}; re-point each and append REPOINTED as above, or LEAVE it owed (nothing more to do). Full rows: \`bash .claude/skills/ai-dlc-update/reconcile/derivation-differential.sh <dist> ${BASE} . ${THEIRS}\`."
+              "${DD_OLD_ROW} THIS RUN FOUND the derivation(s) this pull broke: ${dd_nf}. They were RECORDED OWED at the end of this apply under reconcile log ${DD_LOG}; re-point each and append REPOINTED as above, or re-record its fence in place where the sentence it supports still holds. Until then an open row whose file is in the current sprint or is a living document makes Check 37 deny every planning gate, and it clears when the recorded fence reproduces or a REPOINTED target does. Full rows: \`bash .claude/skills/ai-dlc-update/reconcile/derivation-differential.sh <dist> ${BASE} . ${THEIRS}\`."
           else
             say WORKLIST artifact-derivations-owed "_bmad-output/" \
-              "this pull broke recorded derivation(s): ${dd_nf}. The differential ran at the end of this apply (the pre-apply tree against this one, the installed validator, each derivation keyed on its pass/fail status) and RECORDED each one OWED in _bmad-output/ai-dlc-update/owed-derivations.tsv under reconcile log ${DD_LOG}, so \`scripts/ai-dlc/check-owed-derivations.sh\` keeps it open until it reproduces. Either RE-POINT each at the path core carries at ${THEIRS} and append \`REPOINTED<TAB><old file:line><TAB><new file:line><TAB>\$ <new command>\` to that record, or LEAVE it owed (nothing more to do). Full rows: \`bash .claude/skills/ai-dlc-update/reconcile/derivation-differential.sh <dist> ${BASE} . ${THEIRS}\`."
+              "this pull broke recorded derivation(s): ${dd_nf}. The differential ran at the end of this apply (the pre-apply tree against this one, the installed validator, each derivation keyed on its pass/fail status) and RECORDED each one OWED in _bmad-output/ai-dlc-update/owed-derivations.tsv under reconcile log ${DD_LOG}, so \`scripts/ai-dlc/check-owed-derivations.sh\` keeps it open until it reproduces. Either RE-POINT each at the path core carries at ${THEIRS} and append \`REPOINTED<TAB><old file:line><TAB><new file:line><TAB>\$ <new command>\` to that record, or re-record its fence in place where the sentence it supports still holds. Until then an open row whose file is in the current sprint or is a living document makes Check 37 deny every planning gate, and it clears when the recorded fence reproduces or a REPOINTED target does. Full rows: \`bash .claude/skills/ai-dlc-update/reconcile/derivation-differential.sh <dist> ${BASE} . ${THEIRS}\`."
           fi
           ;;
         *)
@@ -3477,9 +3498,23 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
     fi
   fi
 fi
-# The held moved-path row, on every outcome that did not fold it into the helper's finding.
+# The held moved-path row, on every outcome that did not fold it into the helper's finding. It asks for work only when
+# something is unmeasured: the helper exited 0 AND said what it measured (its SUMMARY row, or the INFO row for a tree that
+# did not move) AND no fence of this row's own set was refused -> a NOTE. Exit 0 alone is not a measurement.
 if [ -n "$DD_OLD_ROW" ] && [ "$DD_FOLDED" != 1 ]; then
-  say WORKLIST artifact-derivations "_bmad-output/" "$DD_OLD_ROW"
+  dd_meas=0
+  if [ "$dd_rc" = 0 ]; then
+    case $'\n'"$dd_out" in *$'\nSUMMARY\t'*|*$'\nINFO\tunmoved\t'*) dd_meas=1 ;; esac
+  fi
+  if [ "$dd_meas" = 1 ] && [ -z "$dd_unas" ]; then
+    say NOTE artifact-derivations-measured "_bmad-output/" \
+      "${VD_HITS} recorded \`derived\` command(s) across ${VD_NF} artifact file(s) name a core path this range changed between ${BASE} and ${THEIRS}. The derivation differential ran at the end of this apply and measured every one of them: none that reproduced before this apply fails after it for a changed result, so there is nothing to repair. Fences of which only the line numbers moved are counted in the \`derivation-line-shift\` row."
+  elif [ -n "$dd_unas" ]; then
+    say WORKLIST artifact-derivations "_bmad-output/" \
+      "${DD_OLD_ROW} THIS RUN COULD NOT MEASURE these derivation(s), which the validator refused: ${dd_unas}. Adjudicate each by hand."
+  else
+    say WORKLIST artifact-derivations "_bmad-output/" "$DD_OLD_ROW"
+  fi
 fi
 
 fi  # ---- end of the resolution phases; see the `--finish` guard that opens them --------------

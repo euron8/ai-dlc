@@ -7,10 +7,11 @@
 #                                   [--record-owed <file> [--log-name <name>]]
 #
 # `--record-owed <file>` APPENDS every NEWLY-FAILING row this run prints to <file>, so a derivation the
-# operator chooses to LEAVE (disposing of the artifact-derivations WORKLIST row without re-pointing it)
-# stays owed instead of living only in the model's recollection. apply.sh RUNS THIS MODE ON EVERY ORDINARY
-# PULL (after its writes, before the stamp), so an owed derivation is recorded the moment it is found and
-# the operator's choice is to re-point it or leave it owed, never to remember to record it.
+# operator does not repair in this pull stays owed instead of living only in the model's recollection.
+# apply.sh RUNS THIS MODE ON EVERY ORDINARY PULL (after its writes, before the stamp), so an owed derivation is
+# recorded the moment it is found. AN OPEN ROW IS NOT FREE TO LEAVE: while its file is in the current sprint or is
+# a living document, Check 37 denies every planning gate. It clears when the recorded fence reproduces (which
+# re-recording the fence in place also does) or when a REPOINTED target does.
 #
 # RECORD MODE MEASURES EVERY PULL, NOT ONLY A PULL A FENCE NAMES. A derivation can read files its command line
 # never names, so the join-only set (fences naming a path the range changed) would miss it, and a record
@@ -32,6 +33,9 @@
 # classifier from the SAME variables as the printed row, never retyped, one tab-separated line:
 #   OWED <key = file:line, relative to the consumer> <recorded command> <recorded output>
 #        <actual output> <base>..<theirs> <reconcile log name>
+# A derivation whose matched text did not change and whose LINE NUMBERS did gets the other row this script writes:
+#   SHIFTED <key> <recorded command> <digest of the recorded output> <digest of the matched text> <base>..<theirs> <log>
+# See THE LINE-SHIFT PASS below. It is owed to nobody.
 # There is NO status cell: the record is append-only and a row closes only when
 # `scripts/ai-dlc/check-owed-derivations.sh` re-runs the validator on that key and finds it reproducing.
 # Without the flag nothing is written. `--log-name` names the reconcile log the row belongs to (field 7). apply.sh
@@ -68,6 +72,8 @@
 #                  output; the cause is read off the row, never re-derived by hand. Each is the
 #                  validator's `/`-joined text cut at 160 characters, so two outputs that differ only
 #                  past that column print identically.
+#   LINE-SHIFTED   the same two verdicts, but only the line numbers of a `grep -n` moved: the text it matches is the
+#                  same on both sides. Counted on its own, never as NEWLY-FAILING, with one NOTE row naming it.
 #   NEWLY-PASSING  failed at base, reproduces now. Listed.
 #   STALE-BOTH     stale on both sides -- pre-existing debt, out of this row's scope. Listed. A row
 #                  the IGNORED-FILE OVERLAY below relabelled also reads STALE-BOTH, prints base=STALE,
@@ -157,6 +163,21 @@
 # operator clear a set the row never named. The join is SCOPED: it keeps only the files the scope
 # classifier calls CURRENT or LIVING, so the NEWLY-FAILING set and the exit are the same with every
 # past sprint's artifacts deleted, and a classifier that cannot run refuses here (`scope`).
+#
+# THE LINE-SHIFT PASS. A pull that adds or removes lines above a match moves the number a `grep -n` fence records and
+# nothing else. This is the one moment both trees exist, so it is the one place the two texts can be compared. After
+# the first classify, the NEWLY-FAILING commands that could be a `grep` with `-n` go to the installed validator's
+# `--shift-text -` once per root (one start each, none when there is no such command), which answers a digest of the matched text with the line numbers removed, or NOT-ELIGIBLE; the
+# eligibility and the removal are the validator's alone. Equal digests make the key LINE-SHIFTED, and in record mode
+# one SHIFTED row is appended: the base side reproduced, so the digest of its whole output IS the digest of the
+# recorded output. The validator then accepts that fence for as long as the text is the same, wherever it is asked.
+#   - The pass runs only when the INSTALLED validator and check-owed-derivations.sh both carry the SHIFTED token. An
+#     older reader refuses a record holding a row type it does not know, and an older validator has no such mode;
+#     either way the row stays NEWLY-FAILING and owed. So does every key the pass cannot measure.
+#   - Both differential runs read the CONSUMER's record (AI_DLC_VD_SHIFT_RECORD, AI_DLC_VD_SHIFT_ROOT). The base worktree
+#     holds only a committed copy, and against that an uncommitted row makes an already shifted fence fail on the
+#     base side too: a later change of its TEXT would then read STALE-BOTH and be recorded nowhere.
+#   - Without --record-owed the key is relabelled and nothing is written.
 #
 # THE IGNORED-FILE OVERLAY. The base worktree is `git worktree add` of a commit, so it holds no ignored
 # file, and a directory-walking derivation (`grep -rn <token> <dir>`) whose directory holds a consumer
@@ -314,6 +335,7 @@ ART="$CONSUMER/_bmad-output"
 # still does not sit under the consumer stays absolute, and both readers treat that as no run-owned record.
 RO_MARKER=".claude/.ai-dlc-applying"
 RO_RECORD=""
+SHIFT_REC="$ART/ai-dlc-update/owed-derivations.tsv"   # the record both validator runs read (THE LINE-SHIFT PASS)
 if [ "$OWED_SET" -eq 1 ]; then
   _ro_a="$OWED_FILE"; case "$_ro_a" in /*) ;; *) _ro_a="$PWD/$_ro_a" ;; esac
   _ro_n=""; _ro_ifs="$IFS"; IFS=/; set -f
@@ -322,6 +344,7 @@ if [ "$OWED_SET" -eq 1 ]; then
   done
   IFS="$_ro_ifs"; set +f
   RO_RECORD="${_ro_n#"$CONSUMER"/}"
+  SHIFT_REC="$_ro_n"
 fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/$PROG-XXXXXX")" || refuse tmp "could not create a scratch directory."
@@ -336,7 +359,8 @@ cleanup() {
         "$TMP/b.out" "$TMP/b.err" "$TMP/t.out" "$TMP/t.err" "$TMP/rows" "$TMP/counts" \
         "$TMP/operands" "$TMP/moved" "$TMP/owed" "$TMP/owed.keep" "$TMP/owed.new" "$TMP/scope.err" "$TMP/dropped" \
         "$TMP/relabel" "$TMP/nf" "$TMP/ov.keys" "$TMP/ov.files" "$TMP/ov.copied" "$TMP/ov.dirs" "$TMP/ov.dirs.r" \
-        "$TMP/ov.st" "$TMP/ov.paths" "$TMP/ov.notes" 2>/dev/null
+        "$TMP/ov.st" "$TMP/ov.paths" "$TMP/ov.notes" \
+        "$TMP/shifted" "$TMP/sh.in" "$TMP/sh.b" "$TMP/sh.t" "$TMP/sh.rows" "$TMP/sh.new" 2>/dev/null
   # The two full-output directories hold only the validator's ordinal files `<n>.out` and its `index`,
   # so none is a dotfile and the glob reaches every one; each directory is then removed only if empty.
   local _fo
@@ -544,9 +568,9 @@ _lrc=$?
 [ "$_lrc" -eq 0 ] || refuse validator "--list exited ${_lrc} over the row's $# file(s); the universe of derivations is unknown."
 
 # ---- both sides, one binary, in parallel ---------------------------------------------------
-( cd "$BR" && AI_DLC_PROJECT_ROOT="$BR" bash "$VALIDATOR" "$@" > "$TMP/b.out" 2> "$TMP/b.err" ) &
+( cd "$BR" && AI_DLC_PROJECT_ROOT="$BR" AI_DLC_VD_SHIFT_RECORD="$SHIFT_REC" AI_DLC_VD_SHIFT_ROOT="$CONSUMER" bash "$VALIDATOR" "$@" > "$TMP/b.out" 2> "$TMP/b.err" ) &
 _bp=$!
-( cd "$CONSUMER" && AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$VALIDATOR" "$@" > "$TMP/t.out" 2> "$TMP/t.err" ) &
+( cd "$CONSUMER" && AI_DLC_PROJECT_ROOT="$CONSUMER" AI_DLC_VD_SHIFT_RECORD="$SHIFT_REC" AI_DLC_VD_SHIFT_ROOT="$CONSUMER" bash "$VALIDATOR" "$@" > "$TMP/t.out" 2> "$TMP/t.err" ) &
 _tp=$!
 wait "$_bp"; BRC=$?
 wait "$_tp"; TRC=$?
@@ -559,19 +583,21 @@ case "$TRC" in 0|1) ;; *) refuse validator "the consumer-side run exited ${TRC} 
 # THE STREAM IS NAMED BY FILENAME, NOT COUNTED BY `FNR == 1`: an exit-0 side leaves an EMPTY
 # stderr file, which has no first record, so a counter would shift the consumer side's lines into
 # the base side's slot and score every consumer failure as a base failure.
-# THE CLASSIFIER RUNS ONCE, AND A SECOND TIME ONLY WHEN THE OVERLAY PASS BELOW RELABELLED A KEY. Its fifth
+# THE CLASSIFIER RUNS ONCE, AND AGAIN ONLY WHEN THE LINE-SHIFT PASS OR THE OVERLAY PASS BELOW RELABELLED A KEY. Its
+# sixth input `$TMP/shifted` names the keys the line-shift pass took out of NEWLY-FAILING. Its fifth
 # input `$TMP/relabel` (empty on the first run) names the keys that pass relabelled; each prints as
 # STALE-BOTH with base=STALE, is counted there and not as NEWLY-FAILING, and renders no OWED row. The
 # base-side pass counts (bp, tp) and the operands list are read from the first-pass statuses on both runs.
-: > "$TMP/relabel"
+: > "$TMP/relabel"; : > "$TMP/shifted"
 dd_classify() {
 : > "$TMP/owed"; : > "$TMP/nf"
 awk -v C="$CONSUMER/" -v brc="$BRC" -v trc="$TRC" -v cf="$TMP/counts" -v of="$TMP/operands" \
     -v ow="$OWED_SET" -v of2="$TMP/owed" -v rng="${BASE}..${THEIRS}" -v lg="$LOG_NAME" -v nff="$TMP/nf" \
-    -v fF="$TMP/files" -v fL="$TMP/list.out" -v fB="$TMP/b.err" -v fT="$TMP/t.err" -v fR="$TMP/relabel" '
-  { src = (FILENAME == fF) ? 1 : (FILENAME == fL) ? 2 : (FILENAME == fB) ? 3 : (FILENAME == fT) ? 4 : (FILENAME == fR) ? 5 : 0 }
+    -v fF="$TMP/files" -v fL="$TMP/list.out" -v fB="$TMP/b.err" -v fT="$TMP/t.err" -v fR="$TMP/relabel" -v fS="$TMP/shifted" '
+  { src = (FILENAME == fF) ? 1 : (FILENAME == fL) ? 2 : (FILENAME == fB) ? 3 : (FILENAME == fT) ? 4 : (FILENAME == fR) ? 5 : (FILENAME == fS) ? 6 : 0 }
   src == 1 { F[$0] = 1; next }
   src == 5 { RL[$0] = 1; next }
+  src == 6 { SH[$0] = 1; next }
   function keyof(s,    f, r) {
     for (f in F) if (index(s, f ":") == 1) {
       r = substr(s, length(f) + 2)
@@ -630,7 +656,7 @@ awk -v C="$CONSUMER/" -v brc="$BRC" -v trc="$TRC" -v cf="$TMP/counts" -v of="$TM
     }
   }
   END {
-    nf = np = sb = un = pb = bp = tp = nsup = 0
+    nf = np = sb = un = pb = bp = tp = nsup = nsh = 0
     for (i = 1; i <= nu; i++) {
       k = ord[i]
       if (k in SUP) { nsup++; continue }
@@ -638,6 +664,7 @@ awk -v C="$CONSUMER/" -v brc="$BRC" -v trc="$TRC" -v cf="$TMP/counts" -v of="$TM
       if (T[k] == "") tp++
       if (refusal(B[k]) || refusal(T[k]))       { un++; row("UNASSESSABLE", k) }
       else if (B[k] == "" && T[k] == "STALE" && (k in RL)) { sb++; row("STALE-BOTH", k) }
+      else if (B[k] == "" && T[k] == "STALE" && (k in SH)) { nsh++; row("LINE-SHIFTED", k) }
       else if (B[k] == "" && T[k] == "STALE")   { nf++; row("NEWLY-FAILING", k); print k "\t" CMD[k] > nff }
       else if (B[k] == "STALE" && T[k] == "")   { np++; row("NEWLY-PASSING", k) }
       else if (B[k] == "STALE" && T[k] == "STALE") { sb++; row("STALE-BOTH", k) }
@@ -645,13 +672,13 @@ awk -v C="$CONSUMER/" -v brc="$BRC" -v trc="$TRC" -v cf="$TMP/counts" -v of="$TM
       if (B[k] != "" && (k in CMD)) print k "\t" CMD[k] > of
     }
     for (i = 1; i <= nx; i++) { k = xord[i]; un++; row("UNASSESSABLE", k) }
-    printf "%d %d %d %d %d %d %d %d %d %d %d\n", nu, nf, np, sb, un, pb, bp, tp, heads_b + 0, heads_t + 0, nsup > cf
+    printf "%d %d %d %d %d %d %d %d %d %d %d %d\n", nu, nf, np, sb, un, pb, bp, tp, heads_b + 0, heads_t + 0, nsup, nsh > cf
   }
-' "$TMP/files" "$TMP/list.out" "$TMP/b.err" "$TMP/t.err" "$TMP/relabel" > "$TMP/rows"
+' "$TMP/files" "$TMP/list.out" "$TMP/b.err" "$TMP/t.err" "$TMP/relabel" "$TMP/shifted" > "$TMP/rows"
 : >> "$TMP/operands"
-read -r N_U N_NF N_NP N_SB N_UN N_PB N_BP N_TP H_B H_T N_SUP < "$TMP/counts" 2>/dev/null \
+read -r N_U N_NF N_NP N_SB N_UN N_PB N_BP N_TP H_B H_T N_SUP N_SH < "$TMP/counts" 2>/dev/null \
   || refuse classify "the classifier produced no counts."
-[ -n "${N_SUP:-}" ] || refuse classify "the classifier produced no superseded count."
+[ -n "${N_SH:-}" ] || refuse classify "the classifier produced no superseded or no line-shifted count."
 }
 dd_classify
 
@@ -663,6 +690,44 @@ dd_classify
 [ "$N_BP" -gt 0 ] || [ "$N_TP" -eq 0 ] \
   || refuse base-root "ZERO derivations reproduce at the base root while ${N_TP} reproduce at the consumer. The validator exits 1 all-STALE over a missing or broken root rather than refusing, so this is the signature of a root that is not the pre-apply tree, not of a pull that repaired everything."
 say_row INFO superseded "${N_SUP} of ${N_U} derivation(s) are superseded by a later byte-identical copy in the same record; the validator runs only the later copy, so they are in no count or row below."
+
+# ---- the line-shift pass (the header's section of that name is the rule) --------------------------------------
+# A row it cannot measure stays NEWLY-FAILING. `$TMP/sh.rows` holds one finished SHIFTED row per key it took out.
+dd_shift_pass() {
+  local _sb _st
+  grep -q SHIFTED "$VALIDATOR" 2>/dev/null && grep -q SHIFTED "$CONSUMER/scripts/ai-dlc/check-owed-derivations.sh" 2>/dev/null || return 0
+  # ONLY A COMMAND THAT COULD BE A `grep` WITH `-n` IS SENT, and with none left the validator is not started. This is a
+  # PREFILTER, a superset of the validator's shift_form, which alone decides: with quotes and backslashes removed, `grep`
+  # and a word opening `-` that holds an `n` (`-n`, a cluster such as `-rn`, `--line-number`); or an unquoted glob or brace
+  # character anywhere, since the words bash makes of one are not in the text. A fence it drops stays NEWLY-FAILING.
+  LC_ALL=C awk '{ i = index($0, "\t"); if (!i) next
+      c = u = substr($0, i + 1)
+      gsub(/\\.|\047[^\047]*\047|"(\\.|[^"\\])*"/, "", u); gsub(/[\047"\\]/, "", c)
+      if (u ~ /[*?{]|\[/ || (c ~ /grep/ && c ~ /(^|[^A-Za-z0-9_.\/])-[^ \t]*n/)) print NR substr($0, i) }' "$TMP/nf" > "$TMP/sh.in" || return 0
+  [ -s "$TMP/sh.in" ] || return 0
+  ( cd "$BR" && AI_DLC_PROJECT_ROOT="$BR" bash "$VALIDATOR" --shift-text - < "$TMP/sh.in" > "$TMP/sh.b" 2>/dev/null ) &
+  _sb=$!
+  ( cd "$CONSUMER" && AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$VALIDATOR" --shift-text - < "$TMP/sh.in" > "$TMP/sh.t" 2>/dev/null ) &
+  _st=$!
+  wait "$_sb" || _sb=bad
+  wait "$_st" || _st=bad
+  [ "$_sb" != bad ] && [ "$_st" != bad ] || return 0
+  # The base side's WHOLE digest goes into the row, and both sides' text digests must be equal.
+  awk -F'\t' -v C="$CONSUMER/" -v fB="$TMP/sh.b" -v fT="$TMP/sh.t" -v kf="$TMP/shifted" -v rng="${BASE}..${THEIRS}" -v lg="$LOG_NAME" '
+    FILENAME == fB { if (NF == 3) { W[$1] = $2; X[$1] = $3 }; next }
+    FILENAME == fT { if (NF == 3) Y[$1] = $3; next }
+    (FNR in X) && (FNR in Y) && (X[FNR] "") == (Y[FNR] "") {
+      k = $1; c = substr($0, length(k) + 2); gsub(/\t/, " ", c)
+      print k > kf
+      if (index(k, C) == 1) k = substr(k, length(C) + 1)
+      printf "SHIFTED\t%s\t%s\t%s\t%s\t%s\t%s\n", k, c, W[FNR], X[FNR], rng, lg
+    }' "$TMP/sh.b" "$TMP/sh.t" "$TMP/nf" > "$TMP/sh.rows" || { : > "$TMP/shifted"; : > "$TMP/sh.rows"; }
+}
+: > "$TMP/sh.rows"
+if [ "$N_NF" -gt 0 ]; then
+  dd_shift_pass
+  [ -s "$TMP/shifted" ] && dd_classify
+fi
 
 # ---- the overlay pass: a NEWLY-FAILING row the consumer's PRE-EXISTING ignored files explain ------------
 # The header's IGNORED-FILE OVERLAY section is the rule; this is its one implementation. It runs only when
@@ -901,8 +966,8 @@ fi
 # SCOPE IS CURRENT SPRINT ONLY (operator ruling), AND THE CLASSIFIER IS THE READER'S, NOT A COPY. The
 # join above already kept only CURRENT and LIVING files, so every NEWLY-FAILING row here is in scope by
 # construction, and a past sprint's or a history file's break never reaches this loop (it is named by the
-# `INFO out-of-scope` rows below instead). Each row is still re-classified by the consumer's installed
-# `check-owed-derivations.sh --scope <path>` before it is appended, and anything but CURRENT or LIVING
+# `INFO out-of-scope` rows below instead). Each row's file is still re-classified, once, by the consumer's installed
+# `check-owed-derivations.sh --scope <path>` before its rows are appended, and anything but CURRENT or LIVING
 # refuses: the sprint can roll between the join and this write, and recording or dropping a row on a
 # scope that moved is the guess the ruling forbids. A classifier that is absent or refuses (exit 2: the
 # current sprint could not be resolved) refuses the run for the same reason.
@@ -915,12 +980,17 @@ if [ "$OWED_SET" -eq 1 ] && [ -s "$TMP/owed" ]; then
   [ -f "$_scope_tool" ] \
     || refuse record "$_scope_tool is not on this consumer, so a row's sprint scope cannot be classified and nothing was recorded. It is delivered by install.sh's copy loop over core/scripts/."
   : > "$TMP/owed.keep"
+  # ONE CLASSIFIER START PER FILE: `--scope` answers from the path, the current sprint and the live gate stem, never from
+  # the row. Any answer but CURRENT or LIVING refuses the run, so `_okd`, the files already passed, is the whole memory;
+  # it is a list, so rows of one file need not be adjacent.
+  _okd="$NL"
   while IFS= read -r _orow; do
     _okey="$(printf '%s\n' "$_orow" | cut -f2)"
+    case "$_okd" in *"$NL${_okey%:*}$NL"*) printf '%s\n' "$_orow" >> "$TMP/owed.keep"; continue ;; esac
     _sc="$(AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$_scope_tool" --scope "${_okey%:*}" 2>"$TMP/scope.err")" \
       || refuse record "the scope classifier exited non-zero for ${_okey%:*}: $(head -2 "$TMP/scope.err" | tr '\n' ' ')Nothing was recorded."
     case "$_sc" in
-      CURRENT|LIVING) printf '%s\n' "$_orow" >> "$TMP/owed.keep" ;;
+      CURRENT|LIVING) _okd="$_okd${_okey%:*}$NL"; printf '%s\n' "$_orow" >> "$TMP/owed.keep" ;;
       *) refuse record "the scope classifier printed '${_sc}' for ${_okey%:*}, which the join had kept as the current sprint's or a living document's. The scope moved between the two reads (did the sprint roll?), so nothing was recorded; re-run." ;;
     esac
   done < "$TMP/owed"
@@ -936,6 +1006,15 @@ if [ "$OWED_SET" -eq 1 ] && [ -s "$TMP/owed" ]; then
       || refuse record "could not append the NEWLY-FAILING rows to $OWED_FILE, so the debt this run found would be recorded nowhere. Nothing was cleared."
   fi
 fi
+# The SHIFTED rows. A row is a repeat only when its key, command, both digests and range all match one already there, so a
+# fence re-recorded inside one range still gets the row that names its new output.
+if [ "$OWED_SET" -eq 1 ] && [ -s "$TMP/sh.rows" ]; then
+  awk -F'\t' -v rec="$OWED_FILE" '{ i = $2 SUBSEP $3 SUBSEP $4 SUBSEP $5 SUBSEP $6 } FILENAME == rec { if ($1 == "SHIFTED") S[i] = 1; next } !(i in S)' \
+    "$OWED_FILE" "$TMP/sh.rows" > "$TMP/sh.new" 2>/dev/null \
+    || refuse record "could not compare the SHIFTED rows against $OWED_FILE, so a line shift this run accepted would be recorded nowhere."
+  cat "$TMP/sh.new" >> "$OWED_FILE" 2>/dev/null \
+    || refuse record "could not append the SHIFTED rows to $OWED_FILE, so a line shift this run accepted would be recorded nowhere. Nothing was cleared."
+fi
 
 cat "$TMP/rows"
 # A file the scope dropped is named, never silently absent: one row per hit-bearing PAST or HISTORY file.
@@ -949,6 +1028,13 @@ while IFS="$(printf '\t')" read -r _ok _op; do
   [ -n "$_ok" ] || continue
   say_row NOTE "$_ok" "$_op"
 done < "$TMP/ov.notes"
+# One NOTE per LINE-SHIFTED key. apply.sh knows them by the `LINE-SHIFT: ` opening and prints one row with their count.
+if [ "$OWED_SET" -eq 1 ]; then _sh_w="A SHIFTED row in the owed-derivations record says so, and the validator accepts this fence while that text is unchanged"
+else _sh_w="Nothing was recorded, because this run was not given --record-owed, so the validator still reports the fence STALE"; fi
+while IFS="$(printf '\t')" read -r _ok _oc; do
+  [ -n "$_ok" ] || continue
+  say_row NOTE "${_ok#"$CONSUMER"/}" "LINE-SHIFT: only the line numbers this fence records moved; the text its command matches is the same before and after this pull. It is not owed. ${_sh_w}. The numbers written in the fence, and any line number in the prose beside it, are the old ones."
+done < "$TMP/shifted"
 # Operands are read as whitespace-split words of the recorded command with globbing OFF, so a
 # `*` in a derivation is a word and never an expansion against this shell's cwd. A word counts
 # as an operand path when it carries a `/`; one derivation is counted at most once.
@@ -1004,7 +1090,7 @@ git -C "$CONSUMER" worktree list --porcelain 2>/dev/null \
       say_row NOTE worktree "$_p is a registered worktree left by an earlier run of this helper (PID $_pid, no longer running) that never reached its cleanup. It is not removed here; \`git worktree remove --force\` on that path clears it."
     done
 
-say_row SUMMARY "_bmad-output/" "${N_U} derivation(s) in $# file(s): ${N_NF} NEWLY-FAILING, ${N_NP} NEWLY-PASSING, ${N_SB} STALE-BOTH, ${N_UN} UNASSESSABLE, ${N_PB} reproduce on both sides. Base validator exit ${BRC}, consumer exit ${TRC}."
+say_row SUMMARY "_bmad-output/" "${N_U} derivation(s) in $# file(s): ${N_NF} NEWLY-FAILING, ${N_SH} LINE-SHIFTED, ${N_NP} NEWLY-PASSING, ${N_SB} STALE-BOTH, ${N_UN} UNASSESSABLE, ${N_PB} reproduce on both sides. Base validator exit ${BRC}, consumer exit ${TRC}."
 if [ "$N_NF" -gt 0 ]; then
   say_row VERDICT "_bmad-output/" "${N_NF} derivation(s) reproduced before this apply and fail after it. Re-point each NEWLY-FAILING one at the path core carries at ${THEIRS}, then re-run this check."
   exit 1

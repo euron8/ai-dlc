@@ -5,7 +5,7 @@
 #   exit 0   every cell run holds
 #   exit 1   a cell failed
 #   exit 9   the receipt cannot measure: a subject is missing, or a world could not be built
-#   <cell groups> is a space-separated subset of: a bd c e f g h i j k u   (default: all).
+#   <cell groups> is a space-separated subset of: a bd c e f g h i j k m u eq   (default: all).
 #   Cells: a  core paths changed, no fence names them -> record present with 0 OWED rows (the reader prints it)
 #          b  a derivation reading a changed file its command line never names -> NEWLY-FAILING, recorded
 #          c  no fence in scope -> record created
@@ -25,6 +25,9 @@
 #             NOTE row for a seeded untracked file, its SUMMARY row (a6) and its UNASSESSABLE row for a fence the validator
 #             refuses (b6) and its INFO out-of-scope row for a past-sprint file (b7) each reach the manifest as one 4-field
 #             NOTE derivation-* row
+#          m1 m2 m3  the differential exits 0 over a fence naming a moved path (a pure line shift): m1 three such fences -> ONE
+#             line-shift NOTE naming 3, a NOTE that all were measured, no WORKLIST row, and the stamp moves; m2 the same with a refused fence naming that path -> the WORKLIST row, naming the refused key;
+#             m3 the same with a refused fence naming only an unmoved path -> the NOTE again
 #   This script never names a git ref of the distribution.
 set -uo pipefail
 H="$(cd "$(dirname "$0")" && pwd)"
@@ -32,7 +35,7 @@ pick() { for c in "$@"; do [ -n "$c" ] && [ -e "$c" ] && { printf '%s' "$c"; ret
 RECON="$(pick "${1:-}" "$H/../../skills/ai-dlc-update/reconcile" "$H/../../../.claude/skills/ai-dlc-update/reconcile")"
 RD="$(pick "${2:-}" "$H/../../scripts/check-owed-derivations.sh" "$H/../../../scripts/ai-dlc/check-owed-derivations.sh")"
 VAL="$(pick "$H/../../scripts/validate-artifact-derivations.sh" "$H/../../../scripts/ai-dlc/validate-artifact-derivations.sh")"
-GROUPS_RUN="${3:-a bd c e f g h i j k u eq}"
+GROUPS_RUN="${3:-a bd c e f g h i j k m u eq}"
 [ -n "$RECON" ] && [ -f "$RECON/apply.sh" ] && [ -f "$RECON/derivation-differential.sh" ] && [ -n "$RD" ] && [ -n "$VAL" ] || exit 9
 RECON="$(cd "$RECON" && pwd)"; RD="$(cd "$(dirname "$RD")" && pwd)/$(basename "$RD")"; VAL="$(cd "$(dirname "$VAL")" && pwd)/$(basename "$VAL")"
 D="$(mktemp -d "${TMPDIR:-/tmp}/bl706rcpt.XXXXXX")" || exit 9
@@ -324,6 +327,42 @@ cell_k() {
   un="$(rows "$APPLY_OUT" DECISION artifact-derivations-unscoped)"; df="$(rows "$APPLY_OUT" DECISION artifact-derivations-differential)"
   cell k "$([ "$un" = 1 ] && [ "$df" = 0 ] && [ ! -e "$w/c/$REC" ] && echo 0 || echo 1)" "a scope-classifier failure draws $un artifact-derivations-unscoped DECISION row (want 1) and $df -differential refusal row(s) (want 0); the record stays $([ -e "$w/c/$REC" ] && echo present || echo absent) (want absent)"
 }
+# m: a pull that only adds a line above what a fence reads. The consumer carries the real validator at the installed path (mkc's wrapper
+# holds no SHIFTED token, so the differential would leave the fence owed). One distribution, three consumers one fence apart.
+cell_m() {
+  local w="$D/wm" t v wl nt ls st un sm rk lb sk=_bmad-output/story.md sc="grep -n" sp=scripts/ai-dlc/toy.sh
+  mkdir -p "$w"; cp -R "$DIST" "$w/dist" || exit 9
+  g "$w/dist" checkout -q --detach "$BASE" || exit 9
+  printf '2.0.0\n' > "$w/dist/VERSION"; printf 'pad\nqqalpha\n' > "$w/dist/core/scripts/toy.sh"
+  g "$w/dist" add -A; g "$w/dist" commit -qm shift; v="$(g "$w/dist" rev-parse HEAD)"; [ -n "$v" ] && [ "$v" != "$BASE" ] || exit 9
+  for t in 1 2 3; do
+    mkdir -p "$w/$t"; mkc "$w/$t/c" nofence || exit 9
+    cp "$VAL" "$w/$t/c/scripts/ai-dlc/validate-artifact-derivations.sh" || exit 9
+    printf '# Story\n\n```derived\n$ grep -n qqalpha scripts/ai-dlc/toy.sh\n1:qqalpha\n```\n' > "$w/$t/c/_bmad-output/story.md"
+    case "$t" in
+      1) printf '\n```derived\n$ grep -n qqalph scripts/ai-dlc/toy.sh\n1:qqalpha\n```\n\n```derived\n$ grep -n qqalp scripts/ai-dlc/toy.sh\n1:qqalpha\n```\n' >> "$w/$t/c/_bmad-output/story.md" ;;
+      2) printf '\n```derived\n$ curl scripts/ai-dlc/toy.sh\n1\n```\n' >> "$w/$t/c/_bmad-output/story.md" ;;
+      3) printf '\n```derived\n$ curl scripts/ai-dlc/stable.sh\n1\n```\n' >> "$w/$t/c/_bmad-output/story.md" ;;
+    esac
+    g "$w/$t/c" add -A; g "$w/$t/c" commit -qm story || exit 9
+    APN=$((APN + 1)); APPLY_OUT="$(cd / && export TMPDIR="$D" && apl_mark && inproc_run "$APPLY" apl_main "$w/dist" "$BASE" "$w/$t/c" "$v" 2>/dev/null)"
+    wl="$(rows "$APPLY_OUT" WORKLIST artifact-derivations)"; nt="$(rows "$APPLY_OUT" NOTE artifact-derivations-measured)"
+    ls="$(awk -F'\t' '$1 == "NOTE" && $2 == "derivation-line-shift" && NF == 4 { n++; d = $4 } END { print n + 0 " naming " d + 0 }' <<<"$APPLY_OUT")"
+    un="$(awk -F'\t' '$1 == "WORKLIST" && $2 == "artifact-derivations" && index($4, "refused: _bmad-output/story.md:9.") { n++ } END { print n + 0 }' <<<"$APPLY_OUT")"
+    # which fences moved is in the record's SHIFTED rows alone: each must name its fence by file, line and command
+    rk="$(awk -F'\t' '$1 == "SHIFTED" { printf "%s[%s %s]", (n++ ? " " : ""), $2, $3 }' "$w/$t/c/$REC" 2>/dev/null)"
+    lb="$(LC_ALL=C awk -F'\t' '$1 == "NOTE" && $2 == "derivation-line-shift" { b += length($0) + 1 } END { print b + 0 }' <<<"$APPLY_OUT")"
+    st="$(sed -n 's/^commit:[[:space:]]*//p' "$w/$t/c/.claude/.ai-dlc-version")"   # apply.sh stamps a short sha
+    case "$v" in "${st:-none}"*) st=moved ;; *) st=held ;; esac
+    sm="WORKLIST $wl, NOTE measured $nt, NOTE line-shift $ls, refused key named $un, stamp $st"
+    case "$t" in
+      1) cell m1 "$([ "$sm" = "WORKLIST 0, NOTE measured 1, NOTE line-shift 1 naming 3, refused key named 0, stamp moved" ] \
+           && [ "$rk" = "[$sk:4 $sc qqalpha $sp] [$sk:9 $sc qqalph $sp] [$sk:14 $sc qqalp $sp]" ] && echo 0 || echo 1)" "three shifted fences and nothing broken: ONE line-shift NOTE naming 3, a NOTE that all were measured, no WORKLIST row, the stamp moves, and the record names each fence ($sm; the note is $lb bytes; SHIFTED rows: $rk)" ;;
+      2) cell m2 "$([ "$sm" = "WORKLIST 1, NOTE measured 0, NOTE line-shift 1 naming 1, refused key named 1, stamp held" ] && echo 0 || echo 1)" "a refused fence naming the moved path keeps the WORKLIST row and is named in it ($sm)" ;;
+      3) cell m3 "$([ "$sm" = "WORKLIST 0, NOTE measured 1, NOTE line-shift 1 naming 1, refused key named 0, stamp moved" ] && echo 0 || echo 1)" "a refused fence naming only an unmoved path keeps the NOTE ($sm)" ;;
+    esac
+  done
+}
 # eq: the CLI half of apply.sh's two distinct outcomes -- a refusal (unknown option, exit 2) and a passing pull -- each started ONCE as
 # a program (FXCELL=cli-refuse / cli-pass) and compared byte for byte (stdout, stderr, exit) with the in-process answer on the same
 # input. The pass world is built once and copied, so both runs start from the same bytes at the same path. With no artifact
@@ -349,7 +388,7 @@ cell_eq() {
 
 for grp in $GROUPS_RUN; do
   case "$grp" in
-    a) cell_a ;; bd) cell_bd ;; c) cell_c ;; e) cell_e ;; f) cell_f ;; g) cell_g ;; h) cell_h ;; i) cell_i ;; j) cell_j ;; k) cell_k ;; u) cell_u ;; eq) cell_eq ;;
+    a) cell_a ;; bd) cell_bd ;; c) cell_c ;; e) cell_e ;; f) cell_f ;; g) cell_g ;; h) cell_h ;; i) cell_i ;; j) cell_j ;; k) cell_k ;; m) cell_m ;; u) cell_u ;; eq) cell_eq ;;
     *) printf 'receipt-bl706: unknown cell group %s\n' "$grp" >&2; exit 9 ;;
   esac
 done

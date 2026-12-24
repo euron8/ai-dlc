@@ -85,7 +85,10 @@
 #
 # RECORD GRAMMAR (append-only, no status cell, tab-separated):
 #   OWED        <key file:line> <command> <recorded> <actual> <base>..<theirs> <log>   (the writer)
+#   SHIFTED     <key file:line> <command> <recorded digest> <text digest> <base>..<theirs> <log>   (the writer)
 #   REPOINTED   <old key> <new file:line> $ <new command>                                (the re-pointer)
+# A SHIFTED row owes nothing and opens nothing: it is accepted here and otherwise ignored. The VALIDATOR reads it, to
+# decide whether a fence whose line numbers moved still matches the text it was recorded over.
 # A REPOINTED row names where a derivation went. It closes nothing by itself: the reader follows the
 # LATEST REPOINTED for a key (and the latest for that target, and so on) and JUDGES THE NEW DERIVATION
 # with the same content-location and fenced check, on every read.
@@ -709,6 +712,9 @@ awk -F'\t' -v rf="$TMP/rows" -v pf="$TMP/repoints" '
     if ($1 == "OWED") {
       kind = 1
       ok = (NF == 7 && $2 ~ /^.+:[0-9]+$/ && $3 != "" && $6 != "" && $7 != "")
+    } else if ($1 == "SHIFTED") {
+      kind = 3
+      ok = (NF == 7 && $2 ~ /^.+:[0-9]+$/ && $3 != "" && $4 ~ /^[0-9a-f]+$/ && $5 ~ /^[0-9a-f]+$/ && $6 != "" && $7 != "")
     } else if ($1 == "REPOINTED") {
       kind = 2
       ok = (NF == 4 && $2 ~ /^.+:[0-9]+$/ && $3 ~ /^.+:[0-9]+$/ && substr($4, 1, 2) == "$ " && length($4) > 2)
@@ -721,7 +727,7 @@ awk -F'\t' -v rf="$TMP/rows" -v pf="$TMP/repoints" '
 ' "$TMP/rec" 2> "$TMP/awk.err"
 arc=$?
 if [ "$arc" -ne 0 ]; then
-  echo "REFUSED: $REC is malformed ($(tr -d '\n' < "$TMP/awk.err")): a row is not OWED with seven tab-separated fields (file:line, command, recorded, actual, range, log) or REPOINTED with four (old key, new file:line, \$ command)." >&2
+  echo "REFUSED: $REC is malformed ($(tr -d '\n' < "$TMP/awk.err")): a row is not OWED with seven tab-separated fields (file:line, command, recorded, actual, range, log), SHIFTED with seven (file:line, command, recorded digest, text digest, range, log) or REPOINTED with four (old key, new file:line, \$ command)." >&2
   exit 2
 fi
 

@@ -1183,6 +1183,11 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    file:line><TAB>$ <new command>` to the record; the reader re-derives it on every read. The
    record's full contract is `reconcile/detector-rows.md`'s.
 
+   Re-recording the fence in place, with the sentence it supports, also closes an owed row. Until the
+   fence or its REPOINTED target reproduces, an open row in the current sprint or a living document
+   makes Check 37 deny every planning gate. A `NOTE derivation-line-shift` row counts the fences of
+   which only the line numbers moved: they are `SHIFTED` rows in the record and are not owed.
+
    Do NOT re-do a `RESOLVED` row by hand. Work the `WORKLIST` and `DECISION` rows, and every
    `NOTE` row as the NOTE bullet above says. **The adjudication loop for `HARD-*` and
    `override-readopt` rows** — build the evidence with `reconcile/readopt-override.sh <dist>

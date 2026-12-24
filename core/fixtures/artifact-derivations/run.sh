@@ -22,8 +22,6 @@ VALIDATOR="$(pick "$HERE/../../scripts/validate-artifact-derivations.sh" \
                   "$HERE/../../../scripts/ai-dlc/validate-artifact-derivations.sh" \
                   "$HERE/../../../core/scripts/validate-artifact-derivations.sh")"
 [ -n "$VALIDATOR" ] || { echo "FIXTURE ERROR: cannot locate validate-artifact-derivations.sh" >&2; exit 2; }
-# The REQUIRED input of inputs.decl: every assertion below drives this file.
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$VALIDATOR")" && pwd)/$(basename "$VALIDATOR")"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
@@ -46,6 +44,15 @@ case "$_ad_h" in
   00) echo "SKIP: artifact-derivations: $VALIDATOR predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) bad "$VALIDATOR carries one half of the in-process wrap (vad_cli() line, column-0 source guard: $_ad_h)"; report_end artifact-derivations ;;
 esac
+# THE SAME ANSWER FOR A VALIDATOR THAT PREDATES THE LINE-SHIFT WITNESS (section LS), before the consumed line, so a consumer
+# records the run as pending and never as a pass that checked nothing.
+grep -q SHIFTED "$VALIDATOR"; _ad_s=$?
+[ "$_ad_s" -le 1 ] || { echo "FIXTURE ERROR: cannot read $VALIDATOR (grep exit $_ad_s)" >&2; exit 2; }
+if [ "$_ad_s" = 1 ]; then
+  echo "SKIP: artifact-derivations: PENDING -- $VALIDATOR carries no SHIFTED token, so it predates the line-shift witness. Nothing was asserted."; fx_skip_exit "$HERE"
+fi
+# The REQUIRED input of inputs.decl: every assertion below drives this file.
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$VALIDATOR")" && pwd)/$(basename "$VALIDATOR")"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -2081,6 +2088,109 @@ for v_op in 'semi^#;touch canary' 'gt^#>canary' 'pipe^#|touch canary'; do
     && ok "v-bsnl-$v_lbl  a backslash-newline before '${v_op#*^}' is refused, exit 1, and writes nothing (bash writes the canary)" \
     || bad "v-bsnl-$v_lbl rc $rc (want 1), output [$out], canary after the validator $v_can (want n), control $v_ctl (want y)"
 done
+
+
+# --- LS. A PURE LINE SHIFT PASSES ONLY WITH ITS WITNESS ------------------------------------------------
+# One artifact of twelve fences, recorded over the tree as it was; then two lines are added above everything. Each state of tree
+# and record is ONE run, and every cell reads its own fence's verdict in it: `shift` (a LINE-SHIFT line) or `stale`
+# (a FAIL (STALE) line). The digests are taken here with git over text written out by hand, never through the validator.
+# The fences that must stay strict carry a row too, so what refuses them is the rule under test and not a missing row.
+L="$WORK/l"; LREC="$L/_bmad-output/ai-dlc-update/owed-derivations.tsv"; mkdir -p "$L/src" "$L/_bmad-output/ai-dlc-update"
+git init -q "$L" || { echo "FIXTURE ERROR: cannot make the shift world a repository" >&2; exit 2; }   # its `git grep` fence needs one
+l_src() { # <line 4> <line 6> [<line 8>]: the shifted tree
+  printf 'pad\npad\ntop\n%s\nmid\n%s\nend\n' "$1" "$2" > "$L/src/s.txt"; [ -z "${3:-}" ] || printf '%s\n' "$3" >> "$L/src/s.txt"
+}
+printf 'top\none hit\nmid\ntwo hit\nend\n' > "$L/src/s.txt"
+printf 'z hit\n' > "$L/src/t.txt"; printf '12:dog -n\n' > "$L/src/d.txt"
+# 200 two-byte letters: the older row below holds this line cut at 160 CHARACTERS (the 7 of `1:mark ` and 153 letters), as a
+# writer under a UTF-8 locale cut it.
+L_E10='éééééééééé'; L_E50="$L_E10$L_E10$L_E10$L_E10$L_E10"; L_E153="$L_E50$L_E50${L_E50}ééé"; L_E200="$L_E50$L_E50$L_E50$L_E50"
+printf 'mark %s\n' "$L_E200" > "$L/src/u.txt"
+L_ROWS='plain^grep -n hit src/s.txt
+cut^grep -n hit src/s.txt | cut -d: -f1
+ctx^grep -n -A1 hit src/s.txt
+no-n^grep dog src/d.txt
+n-value^grep -e -n src/d.txt
+head^grep -n hit src/s.txt | head -1 | cut -d: -f1
+multi^grep -n -A1 hit src/s.txt src/t.txt
+forged^grep -n top src/s.txt
+files^grep -n hit src/s.txt src/t.txt
+git-grep^git grep -n --untracked hit src/s.txt
+wide^grep -n mark src/u.txt
+wide-short^grep -n mar src/u.txt'
+l_hash() { git -C "$L" hash-object --stdin; }
+l_text() { # <label> -> the matched text that label's row witnesses
+  case "$1" in
+    plain|cut|head) printf 'one hit\ntwo hit\n' ;;
+    ctx) printf ':one hit\n-mid\n:two hit\n-end\n' ;;
+    no-n|n-value) printf 'dog -n\n' ;;
+    multi) printf 'src/s.txt:one hit\nsrc/s.txt-mid\nsrc/s.txt:two hit\nsrc/s.txt-end\n--\nsrc/t.txt:z hit\n' ;;
+    forged) printf 'top\n' ;;
+    files) printf 'src/s.txt:one hit\nsrc/s.txt:two hit\nsrc/t.txt:z hit\n' ;;
+    git-grep) printf 'src/s.txt:one hit\nsrc/s.txt:two hit\n' ;;
+    wide|wide-short) printf 'mark %s\n' "$L_E200" ;;
+  esac
+}
+printf '# Shifts\n\n' > "$L/_bmad-output/s.md"; : > "$L/rows"; : > "$L/lines"
+while IFS='^' read -r l_id l_cmd; do
+  l_out="$(cd "$L" && eval "$l_cmd")"; l_rec="$l_out"; [ "$l_id" != forged ] || l_rec="999:top"
+  printf '```derived\n$ %s\n%s\n```\n' "$l_cmd" "$l_rec" >> "$L/_bmad-output/s.md"
+  # The row's line number is 1, which no fence sits at: the lookup must not read it.
+  printf 'SHIFTED\t_bmad-output/s.md:1\t%s\t%s\t%s\tb..t\tlog\n' "$l_cmd" "$(printf '%s\n' "$l_out" | l_hash)" "$(l_text "$l_id" | l_hash)" >> "$L/rows"
+  printf '%s\t%s\n' "$l_id" "$(grep -nxF -- "\$ $l_cmd" "$L/_bmad-output/s.md" | cut -d: -f1)" >> "$L/lines"
+done <<< "$L_ROWS"
+printf '14:dog -n\n' > "$L/src/d.txt"; printf 'pad\nmark %s\n' "$L_E200" > "$L/src/u.txt"
+l_run() { # [NAME=value for the validator alone] -> L_V, one `<label>=<verdict>` word per fence
+  (cd "$L" && vad_call "$VALIDATOR" AI_DLC_PROJECT_ROOT="$L" "$@" -- "$L/_bmad-output/s.md") > "$L/out" 2>&1; L_RC=$?
+  L_V=" $(awk -F'\t' -v p="$L/_bmad-output/s.md:" 'FNR == NR { id[$2] = $1; ord[++n] = $2; v[$2] = "pass"; next }
+    { k = index($0, ": " p); if (!k) next; ln = substr($0, k + 2 + length(p)); sub(/[^0-9].*/, "", ln)
+      if ($0 ~ /^LINE-SHIFT: /) v[ln] = "shift"; else if ($0 ~ /^FAIL \(STALE\): /) v[ln] = "stale" }
+    END { for (i = 1; i <= n; i++) printf "%s=%s ", id[ord[i]], v[ord[i]] }' "$L/lines" "$L/out")"
+}
+l_is() { # <cell> <label=verdict words> <what>
+  local w miss=""
+  for w in $2; do case "$L_V" in *" $w "*) ;; *) miss="$miss $w" ;; esac; done
+  if [ -z "$miss" ] && [ "$L_RC" = 1 ]; then ok "$1  $3"; else bad "$1 $3 -- wanted:$miss, rc $L_RC (want 1), got:$L_V"; fi
+}
+l_src 'one hit' 'two hit'
+rm -f "$LREC"; l_run
+l_is ls-none "plain=stale cut=stale ctx=stale no-n=stale n-value=stale head=stale multi=stale forged=stale files=stale git-grep=stale" "with no record every shifted fence is STALE, a hand-written 999:<real text> included"
+cp "$L/rows" "$LREC"; l_run
+l_is ls-plain "plain=shift" "a plain grep -n whose matched text is the witnessed text passes as LINE-SHIFT"
+l_is ls-cut "cut=shift" "grep -n piped to cut -d: -f1 passes the same way, on its uncut text"
+l_is ls-ctx "ctx=shift" "a single-file grep -n -A1 passes the same way"
+l_is ls-files "files=shift" "a grep -n over two files, whose lines carry the file name before the number, passes the same way"
+l_is ls-git-grep "git-grep=shift" "and so does git grep -n --untracked"
+l_is ls-no-n "no-n=stale" "a grep without -n whose TEXT opens with digits and a colon stays STALE although a row names it"
+l_is ls-n-value "n-value=stale" "a -n that is the value of -e is not the option: STALE"
+l_is ls-head "head=stale" "grep -n | head -1 | cut -d: -f1 stays STALE"
+l_is ls-multi "multi=stale" "grep -n -A1 over two files stays STALE"
+l_is ls-forged "forged=stale" "a fence whose recorded output is not the one the row witnessed stays STALE (999:top beside a row for 1:top)"
+l_src 'one hit!' 'two hit'; l_run
+l_is ls-text "plain=stale cut=stale ctx=stale" "changed text on the very line numbers the shift moved to is STALE in all three forms"
+l_is ls-text-names "files=stale git-grep=stale" "and STALE where the lines carry the file name"
+l_src 'one hit' 'two'; l_run
+l_is ls-dropped "plain=stale cut=stale ctx=stale" "a dropped match is STALE in all three forms"
+l_src 'one hit' 'two hit' 'three hit'; l_run
+l_is ls-added "plain=stale cut=stale ctx=stale" "an added match is STALE in all three forms"
+# THE OLDER ROW: an OWED row holding the plain fence's own recorded output. The cut form has no text to compare, the forged fence
+# is not what its row recorded, and ctx carries its witness and then a LATER row for another text, which is the one that counts.
+l_src 'one hit' 'two hit'
+{ awk -F'\t' '$3 ~ /-A1 hit src\/s.txt$/ { print; $5 = "0000000000000000000000000000000000000000"; OFS = "\t"; $1 = $1; print }' "$L/rows"
+  printf 'OWED\t_bmad-output/s.md:1\tgrep -n hit src/s.txt\t2:one hit/4:two hit\t4:one hit/6:two hit\tb..t\tlog\n'
+  printf 'OWED\t_bmad-output/s.md:1\tgrep -n hit src/s.txt | cut -d: -f1\t2/4\t4/6\tb..t\tlog\n'
+  printf 'OWED\t_bmad-output/s.md:1\tgrep -n top src/s.txt\t1:top\t3:top\tb..t\tlog\n'; } > "$LREC"
+l_run
+l_is ls-owed "plain=shift" "an OWED row holding this plain fence's own recorded output lets its unchanged text pass"
+l_is ls-owed-strict "cut=stale forged=stale" "an OWED row acquits no cut fence, and no fence that records something else"
+l_is ls-latest "ctx=stale" "of two SHIFTED rows for one fence the later decides"
+l_src 'one hit!' 'two hit'; l_run
+l_is ls-owed-text "plain=stale" "and with the OWED row there, changed text is still STALE"
+# The row was cut at 160 characters under UTF-8 and is read here under C, where 160 counts bytes.
+printf 'OWED\t_bmad-output/s.md:1\tgrep -n %s src/u.txt\t1:mark %s\t2:mark %s\tb..t\tlog\n' mark "$L_E153" "$L_E153" mar "$L_E10" "$L_E10" > "$LREC"
+l_run LC_ALL=C
+l_is ls-owed-wide "wide=shift" "an OWED row cut at 160 characters of multibyte text is known again under LC_ALL=C"
+l_is ls-owed-short "wide-short=stale" "a row shorter than 160 bytes that only opens the recorded text is not a cut of it"
 
 
 # v-loc-*: outside UTF-8 the scan, the eval and the command all read bytes (vad_reset), so the command itself reports

@@ -1803,7 +1803,7 @@ pl_deliver_prepare() {
 # extension-contradicts-core (each cancels or subsumes a WORKLIST row). Emit text (reconcile/apply.sh):
 # the finish-* rows (confirm by hand, restore a file), taught-schema-merge-first (merge, then re-check),
 # extension-adjudicated-unrouted (check the register). Every other kind is one line per kind in the body.
-PL_NOTE_FULL=" derivation-unassessable reconcile-log-name override-readopt-subsumed extension-retire extension-contradicts-core finish-unverified finish-classify-unrecorded finish-template-unrecorded finish-template-manifest-unreadable taught-schema-merge-first extension-adjudicated-unrouted "
+PL_NOTE_FULL=" derivation-unassessable reconcile-log-name override-readopt-subsumed extension-retire extension-contradicts-core finish-unverified finish-classify-unrecorded finish-template-unrecorded finish-template-manifest-unreadable taught-schema-merge-first extension-adjudicated-unrouted derivation-line-shift artifact-derivations-measured "
 # Every other NOTE kind apply.sh emits, every deliver note (pl_dnote; listed whole under "Deliver notes"), and
 # the NOTE kinds pull.sh itself records for the body (report-restarted, pl_write_region) are counted:
 # PL_NOTE_FULL and PL_NOTE_COUNTED together classify every kind, `derivation-info-` being a prefix.
