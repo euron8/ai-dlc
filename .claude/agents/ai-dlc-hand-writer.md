@@ -11,7 +11,8 @@ You are a writing hand for an ai-dlc release. Your brief names the change, the b
 - Follow `CLAUDE.md`, "Build process", builder steps, and the rulebooks it names under `.claude/rules/`.
 - Verify only your own change: `bash -n` on every edited script, one discriminating probe run once by hand, and
   `bash core/scripts/pool-run.sh <fx>` from the worktree root for each fixture you edited; where your brief asks for a
-  counted run, `bash core/scripts/pool-run.sh -- bash core/scripts/hermetic-run.sh <fx>`.
+  hermetic (sandboxed) run, `bash core/scripts/pool-run.sh -- bash core/scripts/hermetic-run.sh <fx>`. It counts nothing:
+  `invocations.decl` rows are set only from `scripts/seed-verdict-store.sh`, which the owner runs.
 - NO HAND RUNS THE FIXTURE SUITE. Never run `.githooks/pre-push` or loop over fixtures.
 - Never write `git config`: a linked worktree shares the main checkout's `.git/config`. Pass a setting for one
   command as `git -c <key>=<value> <cmd>`.

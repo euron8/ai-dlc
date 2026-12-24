@@ -1,11 +1,12 @@
 # Every row is set from a counted run.
-190 *
+193 *
 # The two cli cells of cells.decl.
 1 core/scripts/slot-pool.sh
 1 core/scripts/pool-run.sh
-# 1 source, 3 for each of 44 stub runs (132), 3 for each of 9 gated waiters (27), 16 command calls, 1 end line, 2 in the start
-# cell, 2 in the takeover cell, 3 in the nested cell and 3 in each of its 2 child programs (9), 1 for the group's name and 3
-# for the launch width in the late cell.
-194 inproc:core/scripts/slot-pool.sh
-# 1 source, 18 calls through prun, 1 in the nested cell's program.
-20 inproc:core/scripts/pool-run.sh
+# 1 source, then by section of run.sh: prio 6, order 36, floor 6, fair 12, group 10, old 8, names 9, zero 6, record 9, polls 15,
+# width 6, late 7, orphan 6, reuse 6, takeover 6, trunc 3, lost 6, zombie 3, start 4, max 9, stop 3, nested 9, cmd 9: 195. The tuner's
+# add 135: tune 45, tunesw 42, tick 12, held 9, box 6, first 11, over 3, live 7. Together 330. A stub run or a gated waiter is 3 of
+# them, a run of st_tune 2 however many steps it takes (3 with `units` or `one`), a policy command and an st_lib call 1 each.
+330 inproc:core/scripts/slot-pool.sh
+# 1 source, 21 calls through prun, 1 in the nested cell's program.
+23 inproc:core/scripts/pool-run.sh

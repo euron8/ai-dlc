@@ -857,30 +857,35 @@ if [ "$POOL_DEPTH_IN" -ge 1 ]; then
   case "$FIXTURE_JOBS" in ''|*[!0-9]*|??????*) FIXTURE_JOBS=2 ;; esac
   if [ "$FIXTURE_JOBS" -lt 1 ] || [ "$FIXTURE_JOBS" -gt 2 ]; then FIXTURE_JOBS=2; fi
 fi
-# THE BOX-WIDE SLOT POOL (BL-1373). It is on for a depth-0 run whose verdict-store base holds a readable
-# `slot-pool/policy`; two builtin tests decide that before anything is sourced or forked. On, slot-pool.sh's
-# feeder hands xargs a unit only once a slot is held for it, and FIXTURE_JOBS becomes this run's ceiling: the
-# explicit AI_DLC_FIXTURE_JOBS, else the policy's. Off, or on but unusable (one line on stderr), nothing below
-# changes. Decided once: the hook calls it before the step label prints the width, run_fixtures calls it again.
+# THE BOX-WIDE SLOT POOL (BL-1373, BL-1376). It is on for a depth-0 run when its caller named no store, where the
+# first run writes the policy, or when the named store's base holds a readable `slot-pool/policy`; builtin tests
+# decide that before anything is sourced or forked, and slot_init refuses under AI_DLC_SLOT_POOL=off or a policy that
+# says off. On, slot-pool.sh's feeder hands xargs a unit only once a slot is held for it. An explicit
+# AI_DLC_FIXTURE_JOBS is the most this run uses at once; with none named run_fixtures starts a worker for each unit,
+# and the pool alone decides how many run. Off, or on but unusable (one line on stderr), nothing below changes.
+# Decided once: the hook calls it before the step label prints the width, run_fixtures calls it again.
 # POOL_SLOTS is empty (undecided), 0 or 1; POOL_PEAK is the most slots the run held, empty with the pool off.
+# POOL_STORE is AI_DLC_VERDICT_STORE as the caller gave it, read here because a later step of a hook exports one of its own.
 POOL_SLOTS=""
 POOL_PEAK=""
+POOL_STORE="${AI_DLC_VERDICT_STORE:-}"
 # Descriptor 9 is opened from a process substitution's path and bash's own copy of it is closed; a bare
 # `exec 9< <(...)` leaves that copy open, and every unit inherits the pipe.
 pool_fd9() { exec 9< "$1"; case "$1" in /dev/fd/*) eval "exec ${1##*/}<&-" ;; esac; }
 pool_slots_on() {
-  local sp_b="${AI_DLC_VERDICT_STORE:-}" sp_lib="" c
+  local sp_b="$POOL_STORE" sp_lib="" c
   [ -z "$POOL_SLOTS" ] || return 0
   POOL_SLOTS=0
   [ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
   case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
-  if [ "$POOL_DEPTH_IN" -eq 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+  if [ "$POOL_DEPTH_IN" -eq 0 ] && [ -n "$sp_b" ] && { [ -z "$POOL_STORE" ] || [ -r "$sp_b/slot-pool/policy" ]; }; then
     for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$c" ] && { sp_lib="$c"; break; }; done
-    if [ -z "$sp_lib" ]; then printf 'slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/\n' >&2
-    elif . "$sp_lib" && slot_init push; then POOL_SLOTS=1; FIXTURE_JOBS="$(slot_width "${AI_DLC_FIXTURE_JOBS:-}")"; fi
+    if [ -z "$sp_lib" ]; then [ ! -r "$sp_b/slot-pool/policy" ] || printf 'slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/\n' >&2
+    elif . "$sp_lib" && AI_DLC_VERDICT_STORE="$POOL_STORE" slot_init push; then POOL_SLOTS=1; FIXTURE_JOBS="$(slot_width "${AI_DLC_FIXTURE_JOBS:-}")"; fi
   fi
   return 0
 }
+pool_width_label() { if [ "$POOL_SLOTS" = 1 ] && [ -z "${AI_DLC_FIXTURE_JOBS:-}" ]; then printf 'as wide as the slot pool lets it'; else printf '%s-way' "$FIXTURE_JOBS"; fi; }
 # A UNIT THAT MAKES NO PROGRESS IS REFUSED, NEVER JUDGED ON ELAPSED TIME (BL-606). Every unit runs through
 # the worker's `pool_run`, which starts it in its own process group with TMPDIR set to a per-unit WATCHED
 # ROOT, a fresh `mktemp -d "$out/.t.XXXXX"` under a short "$out" `<root>/fx.XXXXXX` (never the fixture name; the
@@ -4136,6 +4141,8 @@ run_fixtures() {
     printf '   FAIL  no fixtures found -- an empty suite passes every assertion it never made\n'; skips_header "${SKIPS_LOG:-}" empty-suite
     rm -rf "$out"; trap - EXIT INT TERM HUP; return 1
   fi
+  # Only with the slot pool on: without its feeder every unit would start at once.
+  [ "$POOL_SLOTS" != 1 ] || local FIXTURE_JOBS="$(slot_width "${AI_DLC_FIXTURE_JOBS:-}" "$n_expected")"
 
   # DISPATCH LONGEST-FIRST, FROM WHAT THE LAST RUN ACTUALLY COST.
   #
@@ -5004,7 +5011,7 @@ PREPUSH_CL_ENTRY=1
 # The readset memo (BL-1163) is on only for the real entry at depth 0, the condition the `suite phases:` line prints under.
 readset_memo_on
 pool_slots_on
-step "fixture suite (${FIXTURE_JOBS}-way)" fixture_suite_step
+step "fixture suite ($(pool_width_label))" fixture_suite_step
 
 # 3b. PENDING, NEVER GREEN. The dynamic in-process arms (C1-C3, the stale allowlist row) run only inside a COUNTED
 #     run: validate-fixture-invocations.sh's fxc_judge, called by hermetic-run.sh. A fixture this push did not run

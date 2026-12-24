@@ -29,9 +29,10 @@ st_gone() { ! kill -0 "$1" 2>/dev/null; }
 st_slots() { local f n=0; for f in "$1"/slot-pool/slots/[1-9]*; do case "${f##*/}" in *[!0-9]*) ;; *) [ -e "$f" ] && n=$((n + 1)) ;; esac; done; printf '%s' "$n"; }
 st_live() { printf '%s' "$(($(st_n "$1/up") - $(st_n "$1/done")))"; } # <run dir>: its units that run now
 st_slots_is() { [ "$(st_slots "$1")" = "$2" ]; }
-st_policy() { # <store> <policy line>...: replaced by a rename, as `set` does
+st_left() { [ -z "${SP_TP:-}" ] || kill -TERM "$SP_TP"; } # for a shell that ends and leaves its one slot behind: ends the readings it started
+st_policy() { # <store> <policy line>...: replaced by a rename, as `set` does. The tuner is off in it: how long a cell takes is no input
   local s="$1"; shift
-  mkdir -p "$s/slot-pool" && printf '%s\n' "$@" > "$s/slot-pool/p.new" && mv -f "$s/slot-pool/p.new" "$s/slot-pool/policy"
+  mkdir -p "$s/slot-pool" && : > "$s/slot-pool/tune-off" && printf '%s\n' "$@" > "$s/slot-pool/p.new" && mv -f "$s/slot-pool/p.new" "$s/slot-pool/policy"
 }
 ST_CLASSES='class release 1
 class expedite 2 min 1
@@ -106,6 +107,90 @@ st_looks() { # <store> <run dir> <n> <done file> <policy line>...
   shift 4
   while [ "$i" -lt "$n" ]; do i=$((i + 1)); st_policy "$s" "ceiling $((40 + i))" "$@"; st_until st_reported "$r/err" "$((40 + i))" "$d"; done
 }
+# THE TUNER'S CELLS. st_box makes the calling subshell a box of its own: its processors, its id, its clock (an epoch of today's
+# size, moved only by the cell) and what the timed loop prints. sp_loop is the one function of the library a cell replaces, so
+# the shipped code reads and judges every line.
+ST_WAITED='0.250 0.150 0.010'; ST_CLEAR='0.163 0.150 0.010' # 90 ms and 3 ms over the loop's own time
+st_box() { # <processors> <reading>
+  ST_CPUS="$1"; ST_SAY="$2"; ST_LOOPS=0
+  unset SECONDS; SECONDS=0
+  date() { case "$*" in +%s) echo $((1700000000 + 86400 * ${ST_DAY:-0})) ;; *) command date "$@" ;; esac; }
+  getconf() { [ -n "$ST_CPUS" ] && echo "$ST_CPUS"; }
+  ioreg() { printf '  | "IOPlatformUUID" = "%s"\n' "${ST_ID:-BOX-1}"; }
+  sp_loop() {
+    local v="$ST_SAY"
+    ST_LOOPS=$((ST_LOOPS + 1))
+    case "$v" in
+      w) v="$ST_WAITED" ;; c) v="$ST_CLEAR" ;;
+    esac
+    printf '%s\n' "$v" > "$1"
+  }
+}
+st_on() { local s="$1"; st_policy "$@"; rm -f "$s/slot-pool/tune-off"; mkdir -p "$s/slot-pool/slots" "$s/slot-pool/wait"; } # <store> <policy line>...: a policy that is tuned
+st_from() { local s="$1" n="$2"; shift 2; st_on "$s" 'total 77' ${1+"$@"} "$ST_CLASSES"; printf 'total %s 0\n' "$n" > "$s/slot-pool/auto"; } # <store> <total> [<policy line>...]: a pool some tuner left at that total
+st_first_tick() { : >> "$AI_DLC_VERDICT_STORE/slot-pool/tick.$(($(date +%s) / 30))"; } # after st_box: another run has taken the interval the cell begins in. Appended to: a tick a run of the cell left is the same file as its `auto`
+# Another run's slot and its wait file. The pid is the fixture's own shell, which lives as long as the cell does.
+st_held() { printf '%s %s x - -\n%s.x\ntune\n' "$$" "$3" "$$" > "$1/slot-pool/slots/$2"; } # <store> <slot> <class>
+st_waits() { printf '%s\n%s.x\ntune\n' - "$$" > "$1/slot-pool/wait/$2.$$"; } # <store> <class>
+# st_tune <store> <processors> <width> <step>...: ONE run of the shipped loop on that box, slot_init and then slot_feed at that
+# width over the units of ST_LIST, which never end by themselves (a width of `one`: slot_take_one and slot_free_one; `units`: no
+# width named, the launch width for that list). ST_DAY=<n> puts the run n days later. The loop's own pause is where the steps are
+# taken, so one call goes through all of them and ends with the last: no cell can wait for a state that does not come. A step is
+#   <reading>[x<n>]  n intervals of 30 s with that reading; prints the total in force after each
+#   !<commands>      runs them, then lets the loop look once more in the same interval
+#   =<commands>      runs them at once        e  prints the slots in force
+# <store>.k/ps gets a line for each `ps` over the pool. After a lowering the run's newest units end before the next step, unless ST_KEEP is set.
+# A shell that dies on the way (a signal, a fork the system refuses) ends without a word of its own, so its status and the last
+# lines of its stderr are printed for it: a red then names what ended the run.
+st_tune() {
+  st_tune_run "$@"; set -- "$1" "$?"
+  [ "$2" = 0 ] || printf 'the shell of this run died: status %s, stderr: %s' "$2" "$(grep -v '^ *slot pool: ' "$1.k/err" | tail -n 2)"
+}
+st_tune_run() (
+  s="$1"; export AI_DLC_VERDICT_STORE="$s"; st_box "$2" c; ST_W="$3"; shift 3
+  st_first_tick
+  ST_STEPS=(); ST_I=0; ST_Q=0; ST_PR=""; ST_KEEP=""
+  for r in "$@"; do
+    n=1; case "$r" in [=!]*) ;; *x[0-9]*) n="${r##*x}"; r="${r%x*}" ;; esac
+    while [ "$n" -gt 0 ]; do n=$((n - 1)); ST_STEPS[${#ST_STEPS[@]}]="$r"; done
+  done
+  sleep() {
+    local r u k
+    if [ -z "$ST_KEEP" ] && [ -n "$SP_KD" ] && [ "$SP_MYN" -gt "$SP_E" ]; then
+      ST_Q=$((ST_Q + 1)); [ "$ST_Q" -le 9 ] || { printf 'units that ended keep their slots' >&3; exit 0; }
+      k="$SP_E"; for u in $SP_MY; do k=$((k - 1)); [ "$k" -ge 0 ] || : > "$SP_KD/${SP_UU[$u]}.k"; done
+      return 0
+    fi
+    ST_Q=0
+    [ -z "$ST_PR" ] || printf '%s ' "${SP_TT:-}" >&3
+    ST_PR=""
+    while [ "$ST_I" -lt "${#ST_STEPS[@]}" ]; do
+      r="${ST_STEPS[$ST_I]}"; ST_I=$((ST_I + 1))
+      case "$r" in
+        e) printf '%s ' "$SP_E" >&3 ;;
+        =*) eval "${r#=}" >&3 ;;
+        '!'*) eval "${r#!}" >&3; return 0 ;;
+        *) ST_SAY="$r"; SECONDS=$((SECONDS + 30)); ST_PR=1; return 0 ;;
+      esac
+    done
+    exit 0
+  }
+  mkdir -p "$s.k"; exec 3>&1 > /dev/null 2> "$s.k/err"; rm -f "$s.k"/*.k; ST_PSF="$s.k/ps"; : > "$ST_PSF"
+  ps() { case " $* " in *' -ax '*) echo ps >> "$ST_PSF" ;; esac; command ps "$@"; }
+  fx_inproc "$SLOT_LIB_PATH"; slot_init seed || { printf 'no pool' >&3; exit 0; }
+  [ "$ST_W" != units ] || { fx_inproc "$SLOT_LIB_PATH"; ST_W="$(slot_width "" "$(grep -c . "$ST_LIST")")"; }
+  if [ "$ST_W" = one ]; then fx_inproc "$SLOT_LIB_PATH"; slot_take_one u; printf 'took %s' "$SP_ONE" >&3; fx_inproc "$SLOT_LIB_PATH"; slot_free_one
+  else fx_inproc "$SLOT_LIB_PATH"; slot_feed "$s.k" "$s.k/.stop" --width "$ST_W" < "$ST_LIST"; printf 'the loop ended' >&3; fi
+)
+# A step of st_tune: the run's oldest unit whose pid the loop has seen ends in the pause that follows, and every other one is given a pid.
+st_ends() {
+  local n o=""
+  for n in $SP_MY; do
+    if [ -z "$o" ] && [ -n "${SP_UW[$n]}" ]; then o="$n"; : > "$SP_KD/${SP_UU[$n]}.k"; else echo "$$" > "$SP_KD/${SP_UU[$n]}.k"; fi
+  done
+}
+st_lib() { fx_inproc "$SLOT_LIB_PATH"; "$@"; } # <function of the library> <args>: one counted pass
+st_moves() { sed -nE 's/^[0-9]+ (UP|DOWN|RESET) /\1 /p' "$1/slot-pool/log" | tr '\n' ';'; } # <store>: the tuner's log lines, less the time
 st_go() { local r="$1" u; shift; for u in "$@"; do : > "$r/go/$u"; done; }
 st_field() { local a; { read -r -a a < "$1/slot-pool/slots/$2"; } 2>/dev/null; printf '%s' "${a[$3]:-}"; } # <store> <slot> <index>
 st_end() { # <xargs pid>...: waits for each run; ST_RC the last one's exit

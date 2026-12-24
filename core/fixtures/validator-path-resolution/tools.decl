@@ -33,3 +33,5 @@ sleep
 cksum
 rmdir
 stat
+# slot-pool.sh, run bare like every core script, reads the box's processor count before it reads its verb.
+getconf

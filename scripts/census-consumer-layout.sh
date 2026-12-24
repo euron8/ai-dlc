@@ -28,12 +28,12 @@
 # reported `not selected`: its record is current), which is how scripts/seed-verdict-store.sh seeds `<fx>@consumer`
 # names. --dirty-ok lets a dirty tree run; the keys are built from the tree that ran. Before any unit runs the script
 # waits while a push gate runs (scripts/gate-wait.sh); with the box-wide slot pool on (core/scripts/slot-pool.sh) each unit
-# waits for a slot instead, and --jobs defaults to the pool's ceiling. --keep <dir> (an existing directory) copies each red unit's WHOLE
+# waits for a slot instead, and without --jobs there is a worker for each unit. --keep <dir> (an existing directory) copies each red unit's WHOLE
 # log to <dir>/<fx>@consumer.out, beside the last 8 lines printed (scripts/seed-verdict-store.sh passes its own --keep);
 # a copy that fails prints a line and changes no verdict or exit code.
 #
 # Output: the tree, the selection line cl_select prints with its verdict-store line naming every `<fx>@consumer` unit
-# skipped on a store entry or an unconfirmed placement record, one `<fx>@consumer ok|FAIL` line per unit run, and a summary. Exit 0 when every selected unit passed, 1 on any red (each named), 2 on a refusal (wrong cwd, dirty
+# skipped on a store entry or an unconfirmed placement record, one `<fx>@consumer ok|FAIL` line per unit run (`<fx>@consumer no verdict: <why>` for one that could not start), and a summary. Exit 0 when every selected unit passed, 1 on any red (each named), 2 on a refusal (wrong cwd, dirty
 # tree, the span not extractable, the install failed, the keys could not be built).
 set -u
 jobs=4; jobs_arg=""; pool=""; only=""; dirty_ok=0; predict=0; keep=""
@@ -108,15 +108,15 @@ fi
 sp_on=0; sp_lib=""; sp_b="${AI_DLC_VERDICT_STORE:-}"
 [ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
 case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
-if [ "$sp_depth" = 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+if [ "$sp_depth" = 0 ] && [ -n "$sp_b" ] && { [ -z "${AI_DLC_VERDICT_STORE:-}" ] || [ -r "$sp_b/slot-pool/policy" ]; }; then
   for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$c" ] && { sp_lib="$c"; break; }; done
-  if [ -z "$sp_lib" ]; then echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
+  if [ -z "$sp_lib" ]; then [ ! -r "$sp_b/slot-pool/policy" ] || echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
   elif . "$sp_lib" && slot_init census; then sp_on=1; fi
 fi
 if [ "$sp_on" = 1 ]; then
   echo "census-consumer-layout: slot pool on: the push-gate wait is the pool's"
   trap 'exit 129' HUP
-  jobs="$(slot_width "$jobs_arg")"
+  jobs="$(slot_width "$jobs_arg" "$(grep -c . "$out/.cl.sel")")"
   mkdir -p "$out/.pr" || exit 2
 elif [ -f "$PWD/scripts/gate-wait.sh" ]; then . "$PWD/scripts/gate-wait.sh" && gate_wait census-consumer-layout; else echo "census-consumer-layout: wait skipped, no scripts/gate-wait.sh here, so a running push gate is not checked"; fi
 # Each selected unit, as the pool runs `<fx>@consumer`: from the tree, with its own TMPDIR and a scratch store.
@@ -125,7 +125,7 @@ cat > "$work/unit.sh" <<'UNIT'
 #!/bin/bash
 ct="$1"; out="$2"; cf="$3"; k=/dev/null; [ ! -d "$out/.pr" ] || k="$out/.pr/$cf.k"
 printf '%s\n' "$$" > "$k"
-t="$(mktemp -d /tmp/cu.XXXXXX)" || { : > "$k"; exit 0; }
+t="$(mktemp -d /tmp/cu.XXXXXX)" || { : > "$k"; printf '%s@consumer no verdict: could not make a temp dir under /tmp\n' "$cf"; exit 0; }
 if [ -f "$ct/tests/fixtures/$cf/inputs.decl" ]; then set -- bash "$ct/scripts/ai-dlc/hermetic-run.sh" --root "$ct" "$cf"
 else set -- bash "tests/fixtures/$cf/run.sh"; fi
 cs=""; read -r cs < "$out/.cl.store"

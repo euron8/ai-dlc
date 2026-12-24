@@ -20,9 +20,9 @@
 # proportion to their summed recorded cost, never above <n> in all; with --jobs 1, or one group empty, the plain
 # group runs first and the census second, each at the full width.
 # Before any unit runs the script waits, printing why, while a push gate runs in this repository (scripts/gate-wait.sh).
-# With the box-wide slot pool on (core/scripts/slot-pool.sh; a readable `slot-pool/policy` under the store base) that
-# wait is the pool's: each unit starts only once a slot is held for it, --jobs is the run's own cap and its default is
-# the pool's ceiling, and the consumer census draws its own slots.
+# With the box-wide slot pool on (core/scripts/slot-pool.sh; no store named, or a `slot-pool/policy` under it) that
+# wait is the pool's: each unit starts only once a slot is held for it, --jobs is the run's own cap, and without it
+# each of the two pools starts a worker for each of its units and only the slots limit it. The census draws its own slots.
 # --dirty-ok seeds from a work tree with uncommitted changes. hermetic-run.sh copies the sandbox from the work tree
 # and keys the entry on the same work tree (hr_population refuses when the copy population and the key manifest
 # disagree), so a dirty pass is recorded under the content that ran, which a push of a different tree never matches.
@@ -117,14 +117,13 @@ fi
 sp_on=0; sp_lib=""; sp_b="${AI_DLC_VERDICT_STORE:-}"
 [ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
 case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
-if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && { [ -z "${AI_DLC_VERDICT_STORE:-}" ] || [ -r "$sp_b/slot-pool/policy" ]; }; then
   for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$c" ] && { sp_lib="$c"; break; }; done
-  if [ -z "$sp_lib" ]; then echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
+  if [ -z "$sp_lib" ]; then [ ! -r "$sp_b/slot-pool/policy" ] || echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
   elif . "$sp_lib" && slot_init seed; then sp_on=1; fi
 fi
 if [ "$sp_on" = 1 ]; then
   echo "seed-verdict-store: slot pool on: the push-gate wait is the pool's"
-  jobs="$(slot_width "$jobs_arg")"
 elif [ -f "$PWD/scripts/gate-wait.sh" ]; then . "$PWD/scripts/gate-wait.sh" && gate_wait seed-verdict-store; else echo "seed-verdict-store: wait skipped, no scripts/gate-wait.sh here, so a running push gate is not checked"; fi
 POOL_DEPTH_IN=0
 fxcount_arm > "$work/arm.out" 2>&1 || { cat "$work/arm.out" >&2; echo "seed-verdict-store: arming failed" >&2; exit 2; }
@@ -164,10 +163,13 @@ svs_lpt "$svs_gc/ai-dlc-fixture-durations" "$work/cons.lpt" $cons
 # shellcheck disable=SC2086
 set -- $plain
 pjobs="$jobs"; cjobs="$jobs"; conc=0
-if [ -n "$cons" ] && [ "$#" -gt 0 ] && [ "$jobs" -ge 2 ]; then
+np="$#"; nc="$(grep -c . "$work/cons.lpt")" || nc=0
+if [ "$sp_on" = 1 ] && [ -z "$jobs_arg" ]; then
+  pjobs="$(slot_width "" "$np")"; cjobs="" # the census finds its own width: a worker a unit with the pool on, its default without
+  [ "$np" -eq 0 ] || [ "$nc" -eq 0 ] || conc=1
+elif [ -n "$cons" ] && [ "$#" -gt 0 ] && [ "$jobs" -ge 2 ]; then
   conc=1
   sp="$(svs_sum "$work/plain.lpt")"; sc="$(svs_sum "$work/cons.lpt")"
-  np="$#"; nc="$(grep -c . "$work/cons.lpt")" || nc=0
   if [ "$((sp + sc))" -eq 0 ]; then sp="$np"; sc="$nc"; fi
   cjobs=$(( (jobs * sc + (sp + sc) / 2) / (sp + sc) ))
   [ "$cjobs" -ge 1 ] || cjobs=1
@@ -178,7 +180,7 @@ cdo=""; [ "$dirty_ok" != 1 ] || cdo=--dirty-ok
 svs_census() {
   svs_only=""; for svs_n in $(svs_names "$work/cons.lpt"); do svs_only="$svs_only $svs_n"; done
   # shellcheck disable=SC2086
-  bash scripts/census-consumer-layout.sh --only "$svs_only" --jobs "$cjobs" $cdo ${keep:+--keep "$keep"} > "$work/cons.out" 2>&1 < /dev/null
+  bash scripts/census-consumer-layout.sh --only "$svs_only" ${cjobs:+--jobs "$cjobs"} $cdo ${keep:+--keep "$keep"} > "$work/cons.out" 2>&1 < /dev/null
   printf '%s\n' "$?" > "$work/cons.rc"
 }
 if [ "$conc" = 1 ]; then

@@ -45,12 +45,24 @@
 #            in-process call (its one cli cell)
 # THE pool-run CELLS (core/scripts/pool-run.sh over stub children): one slot held while the child runs and freed after it,
 #            what the child is given, when no slot is taken, the refusals, the wait, a signal
+# THE TUNER'S CELLS (a box, a clock and a timing line of the cell's own; lib.sh st_box)
+#   tune     the rule: where the total starts, what raises it, what lowers it, by how much, where it stops, and what is no reading
+#   tunesw   what takes the tuner's total out of force and that it comes back: tuning off, a total of 0, a record that does not
+#            parse, holds, a run of a library that does not tune, the pool's own off
+#   tick     one reading an interval, whoever takes it
+#   held     a shell that holds one slot reads too, in a background shell that ends with the slot
+#   box      the processor count, a control group's quota included
+#   first    the first policy where no store is named, a home that cannot be written, a second machine on one home
+#   over     a claim that puts its class over the max is given back
+#   live     a release goes first at a tuned total; a shell that waits for its one slot tunes too
 # THE HOOK CELLS (run_fixtures of the shipped pre-push hook's FIXTURE_POOL span in a consumer-layout world)
 #   same     one declared stub, pool off / one slot / four slots: the stored verdict and the counted start log are equal
 #   nopol    no policy file: the pool's whole output equals that of a world with no slot-pool.sh at all, and names no pool
 #   depth    inside another pool no slot is taken, whatever the policy says
 #   badpol   an invalid policy at start: the pool is off with one line and the suite still runs
-#   hookwidth  the width the hook settles on when none is named: pool off, inside another pool, pool on
+#   hookwidth  the width the hook settles on when none is named, and what its step title says: pool off, inside another pool, pool on
+#   hookunits  with the pool on and no width named the suite starts a worker for each unit
+#   hookcold the hook starts a pool only where no store is named, the library is there and nothing switched it off
 #   dead     a feeder that dies fails the suite, naming the unit it never handed out
 #
 # Usage: run.sh     Exit 0 = every arm holds, 1 = one regressed, 2 = fixture broken.
@@ -335,8 +347,8 @@ got="$(st_slots "$s")"
 for i in 3 4 5; do st_policy "$s" 'total 4' 'ceiling 2' "class session 4 min $i" 'default session'; st_until seen "$r" "$i" 4; done
 eq "late: a run that names no width follows a ceiling raised after it started" "$got $(st_slots "$s")" "1 2"
 st_go "$r" a1 a2 a3 a4; st_end "$X1"
-got="$(export AI_DLC_VERDICT_STORE="$s"; getconf() { echo 5; }; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; fx_inproc "$SLOT_LIB_PATH"; slot_width ""; fx_inproc "$SLOT_LIB_PATH"; slot_width 7)"
-eq "late: with no width named the launch width is the processor count, and a width that is named stays" "${got//$'\n'/ }" "5 7"
+got="$(export AI_DLC_VERDICT_STORE="$s"; getconf() { echo 5; }; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; fx_inproc "$SLOT_LIB_PATH"; slot_width ""; fx_inproc "$SLOT_LIB_PATH"; slot_width "" 40; fx_inproc "$SLOT_LIB_PATH"; slot_width 3 40)"
+eq "late: with no width named the launch width is the processor count, or the number of units when that is given; a width that is named stays" "${got//$'\n'/ }" "5 40 3"
 
 # --- orphan -----------------------------------------------------------------------------------------------------------
 s="$WORK/orphan"; r="$WORK/orphan.a"; q="$WORK/orphan.b"
@@ -370,7 +382,7 @@ st_go "$r" a1; st_go "$q" b1; st_end "$X1" "$X2"
 
 # --- takeover ---------------------------------------------------------------------------------------------------------
 s="$WORK/takeover"; q="$WORK/takeover.b"; st_policy "$s" 'total 1' "$ST_CLASSES"
-( export AI_DLC_VERDICT_STORE="$s"; fx_inproc "$SLOT_LIB_PATH"; slot_init seed && { fx_inproc "$SLOT_LIB_PATH"; slot_take_one gone; } )
+( export AI_DLC_VERDICT_STORE="$s"; fx_inproc "$SLOT_LIB_PATH"; slot_init seed && { fx_inproc "$SLOT_LIB_PATH"; slot_take_one gone; st_left; } )
 # This shell is the live process that has the dead taker's pid; the start time in the line is another one's.
 sed -e "s/^[0-9]* /$$ /" -e 's/ 20[0-9][0-9]$/ 1999/' "$s/slot-pool/slots/1" > "$s/slot-pool/slots/1.take"
 slotcmd "$s" status > "$WORK/takeover.st"
@@ -432,7 +444,7 @@ eq "zombie: a killed worker frees the only slot and the run goes on to its end" 
 # --- start ------------------------------------------------------------------------------------------------------------
 s="$WORK/start"; st_policy "$s" 'total 2' "$ST_CLASSES"
 ( export AI_DLC_VERDICT_STORE="$s" TZ=Asia/Tokyo LC_ALL=fr_FR.UTF-8
-  fx_inproc "$SLOT_LIB_PATH"; slot_init seed && { fx_inproc "$SLOT_LIB_PATH"; slot_take_one held; } && : > "$WORK/start.up"; st_until [ -e "$WORK/start.go" ] ) 2> "$WORK/start.err" & SP1=$!
+  fx_inproc "$SLOT_LIB_PATH"; slot_init seed && { fx_inproc "$SLOT_LIB_PATH"; slot_take_one held; } && : > "$WORK/start.up"; st_until [ -e "$WORK/start.go" ]; st_left ) 2> "$WORK/start.err" & SP1=$!
 st_until [ -e "$WORK/start.up" ]
 ( export TZ=America/New_York; slotcmd "$s" status ) > "$WORK/start.live"
 sed 's/ 20[0-9][0-9]$/ 1999/' "$s/slot-pool/slots/1" > "$WORK/start.old"; cat "$WORK/start.old" > "$s/slot-pool/slots/1"
@@ -477,19 +489,20 @@ eq "nested: under a parent that holds a slot the child takes none, otherwise it 
   "$(tr '\n' '|' < "$WORK/nested.out")" "child took ''|parent holds 1|child took '1'|left 0|"
 
 # --- cmd --------------------------------------------------------------------------------------------------------------
-s="$WORK/cmd"; p="$s/slot-pool/policy"; mkdir -p "$s"
+s="$WORK/cmd"; p="$s/slot-pool/policy"; mkdir -p "$s/slot-pool"; : > "$s/slot-pool/tune-off" # so the totals are the policy's on any box
+check1() { local o; o="$(slotcmd "$1" check)"; printf '%s' "${o%%$'\n'*}"; } # <store>: the first line of `check`; the second depends on this box
 slotcmd "$s" set total 12 > "$WORK/cmd.out" 2>&1; rc=$?
 slotcmd "$s" set hold 4 other run >> "$WORK/cmd.out" 2>&1 && slotcmd "$s" set hold 5 other run >> "$WORK/cmd.out" 2>&1 \
   && slotcmd "$s" set class session 4 min 2 max 6 >> "$WORK/cmd.out" 2>&1; rc="$rc $?"
 eq "cmd: set creates the policy and replaces one line at a time" \
-  "$rc $(slotcmd "$s" check) $(lines "$p" 'hold 5 other run') $(lines "$p" 'hold ') $(lines "$p" 'class session 4 min 2 max 6')" \
+  "$rc $(check1 "$s") $(lines "$p" 'hold 5 other run') $(lines "$p" 'hold ') $(lines "$p" 'class session 4 min 2 max 6')" \
   "0 0 ok: 7 slots (total 12, on hold 5) 1 1 1"
 cp "$p" "$WORK/cmd.before"
 slotcmd "$s" set class session 4 min 3 max 1 > "$WORK/cmd.bad" 2>&1; rc=$?
 if [ "$rc" = 1 ] && st_has "$WORK/cmd.bad" 'refused, the policy is unchanged' && cmp -s "$p" "$WORK/cmd.before"; then ok "cmd: an edit that does not parse is refused and the file keeps its bytes"
 else bad "cmd: rc $rc, $(cat "$WORK/cmd.bad")"; fi
 slotcmd "$s" unset hold other run > "$WORK/cmd.un" 2>&1
-eq "cmd: unset removes the line it names" "$(slotcmd "$s" check)" "ok: 12 slots (total 12, on hold 0)"
+eq "cmd: unset removes the line it names" "$(check1 "$s")" "ok: 12 slots (total 12, on hold 0)"
 slotcmd "$s" status > "$WORK/cmd.in" 2>&1; rc=$?
 AI_DLC_VERDICT_STORE="$s" FXCELL=cli-status bash "$SLOT_LIB_PATH" status > "$WORK/cmd.cli" 2>&1; rc="$rc $?"
 if [ "$rc" = "0 0" ] && st_has "$WORK/cmd.cli" 'slots 12 (total 12, on hold 0), held 0' && cmp -s "$WORK/cmd.in" "$WORK/cmd.cli"; then ok "cmd: the program answers as the in-process call does"
@@ -504,7 +517,7 @@ if [ -z "$POOL_RUN" ]; then
   ! fx_dist_layout "$HERE" || broken "no pool-run.sh beside $SLOT_LIB_PATH"
   echo "  PENDING  slot-pool: pool-run.sh is not installed here yet, so its cells checked nothing"
 else
-PR_CELLS=20
+PR_CELLS=23
 echo "HERMETIC-CONSUMED $POOL_RUN"
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$POOL_RUN" || broken "$POOL_RUN lacks the source guard"
 # shellcheck source=/dev/null
@@ -520,7 +533,7 @@ exit "$2"
 CHILD
 prun() {
   local o="$1"; shift
-  ( trap - EXIT; unset PREPUSH_POOL_DEPTH; export HOME="$P/home"
+  ( trap - EXIT; unset PREPUSH_POOL_DEPTH; export HOME="$P/home"; st_box 5 c
     while [ "$1" != : ]; do case "$1" in -*) unset "${1#-}" ;; AT=*) cd "${1#AT=}" || exit 125 ;; *) export "${1?}" ;; esac; shift; done
     shift; fx_inproc "$POOL_RUN"; pr_main "$@" ) > "$o" 2> "$o.err"
 }
@@ -560,7 +573,13 @@ no='pool-run: running without a worker slot:'
 bare "inside a pool worker" "$no this run is inside a pool worker" 1 PREPUSH_POOL_DEPTH=1
 bare "at depth 2, which stays 2" "$no this run is inside a pool worker" 2 PREPUSH_POOL_DEPTH=2
 bare "switched off" "$no AI_DLC_SLOT_POOL=off" 1 AI_DLC_SLOT_POOL=off
-bare "no policy" "$no no slot pool policy on this box" 1 HOME="$P/nohome"
+ST="[$P/none]" bare "a store its caller named, no policy anywhere" "$no no slot pool policy on this box" 1 HOME="$P/nohome" AI_DLC_VERDICT_STORE="$P/none"
+u="$([ -e "$P/none" ] || [ -e "$P/nohome" ] || echo untouched)"; prun "$P/n" HOME="$P/nohome" : -- bash "$P/child.sh" "$P/nohome/.cache/ai-dlc/verdicts" 0 <<< x
+eq "pool-run: that wrote nothing; with no store named the first run writes the policy and holds a slot of the new pool" \
+  "$u $(cat "$P/n")$(cat "$P/n.err") $(sed -n 1p "$P/nohome/.cache/ai-dlc/verdicts/slot-pool/policy")" "untouched store - group - class - depth [1]|slot session bash|stdin x total 5"
+bare "a home that cannot be written" "$no the pool's first policy cannot be written" 1 HOME="$P/child.sh"
+st_policy "$P/said/.cache/ai-dlc/verdicts" 'total 2' off
+bare "a policy that says off" "$no the pool's policy says off" 1 HOME="$P/said"
 bare "no HOME" "$no no slot pool policy on this box" 1 -HOME
 bare "no library" "$no no slot-pool.sh in $P" 1 PR_SCRIPT_DIR="$P"
 st_policy "$P/bad" 'total many'
@@ -577,7 +596,7 @@ eq "pool-run: a name with a slash or with no run.sh is refused and no slot is ta
   "2 2 pool-run: 'a/b' is not a fixture name|pool-run: no fixture nosuch under $W1| 0"
 ( cd "$W1" && HOME="$P/home" FXCELL=cli-foreign bash "$POOL_RUN" stub "$s" 0 ) > "$P/i" 2>&1; rc=$?
 eq "pool-run: the program refuses to run another tree's fixture" "$rc $(cat "$P/i")" \
-  "2 pool-run: $PR_SCRIPT_DIR is not the scripts directory of $W1; run that tree's own copy"
+  "2 pool-run: $PR_SCRIPT_DIR is not the scripts directory of $W1; cd into the tree you mean to test and run its own copy"
 
 # One slot. A command that starts a program that calls pool-run: at depth 0 the inner one would wait for ever for the slot the
 # outer one holds, and the library cannot tell, for the holder is not its parent.
@@ -607,12 +626,202 @@ eq "pool-run: with no slots in the pool it says that it waits for the total to b
   "The pool has no slots now: this waits until its total is raised. 0"
 fi
 
+# --- tune -------------------------------------------------------------------------------------------------------------
+# Each cell is one run of the feeder's own loop on a box of its own (lib.sh st_tune): no time passes that the cell did not name.
+# What it prints is the total in force after each interval of 30 seconds. `log` lines: old, new, the reading, slots held, slots in
+# force. st_from leaves `auto` as a tuner would have; the policy's total is always another number than the one expected.
+ST_LIST="$WORK/t.list"; awk 'BEGIN { for (i = 1; i <= 200; i++) print "u" i }' > "$ST_LIST"
+auto() { printf '%s\n' "$1" > "$s/slot-pool/auto"; }
+rec() { cat "$s/slot-pool/auto"; }
+# The holder and the waiter of an older library are another run's files less the third line.
+old() { sed -n 1,2p "$1" > "$1.n"; mv -f "$1.n" "$1"; }
+sc() { slotcmd "$s" "$@" > /dev/null; }
+s="$WORK/t.start"; st_on "$s" 'total 4' "$ST_CLASSES"
+eq "tune: the first start on a box is at the processor count, not at the policy's total, and the first reading writes the tuner's record" \
+  "$(st_tune "$s" 30 40 e '=[ -e "$s/slot-pool/auto" ] || printf "no record "' w =rec) $(st_moves "$s")" "30 no record 27 total 27 56666667 DOWN 30 27 waited 30 30;"
+eq "tune: a later run that starts alone, on what is now a box of eight, begins at that total" "$(ST_DAY=1 st_tune "$s" 8 40 e =rec)" "27 total 27 56666667"
+(st_box 8 c; slotcmd "$s" set total 7) > "$WORK/t.set7" # on the box whose pool it is
+eq "tune: a total typed by hand between two runs changes neither the total in force nor the record, and says so" \
+  "$(ST_DAY=2 st_tune "$s" 8 40 e =rec) $(sed -n 's/^  \(total .*\)/\1/p' "$WORK/t.set7") $(grep -c "^tuning is on: the tuner.s total, 27, stays in force, and the line above applies only while tuning is off" "$WORK/t.set7")" "27 total 27 56666667 total 7 1"
+s="$WORK/t.oldset"; st_from "$s" 9; st_held "$s" 1 session; old "$s/slot-pool/slots/1"
+typed() { (st_box 8 c; slotcmd "$s" "$@") | grep -v '^policy \|^  ' | tr '\n' '|'; }
+got="$(typed set total 7) $(typed check)"; : > "$s/slot-pool/tune-off"
+eq "tune: where the typed total does apply, under a live run of an older version or with tuning off, the command says that, and check agrees" "$got $(typed set total 6)" \
+  "tuning held: a run of an older version is live (the policy's total, 7, applies)| ok: 7 slots (total 7, on hold 0)|tuning held: a run of an older version is live (the policy's total, 7, applies)| tuning off: set tune off (the policy's total, 6, applies)|"
+s="$WORK/t.free"; st_from "$s" 10
+eq "tune: with slots free a reading is taken all the same, one an interval, and one that waited lowers the total" \
+  "$(st_tune "$s" 30 2 w w '=printf "%s " "$ST_LOOPS"' '!:' '!:' '=printf "%s " "$ST_LOOPS"' =rec) $(st_moves "$s")" "9 8 2 2 total 8 56666668 DOWN 10 9 waited 2 10;DOWN 9 8 waited 2 9;"
+s="$WORK/t.full"; st_from "$s" 8
+eq "tune: so does each one at a full pool" "$(st_tune "$s" 30 30 w w =rec) $(st_moves "$s")" "7 6 total 6 56666668 DOWN 8 7 waited 8 8;DOWN 7 6 waited 7 7;"
+s="$WORK/t.over"; st_from "$s" 4
+eq "tune: and while more slots are held than the lowered total allows" "$(st_tune "$s" 30 30 =ST_KEEP=1 w w) $(st_moves "$s")" "3 2  DOWN 4 3 waited 4 4;DOWN 3 2 waited 4 3;"
+s="$WORK/t.up"; st_from "$s" 2
+eq "tune: one clear reading raises the total when every slot is in use though no run waits; not while one is free, and again once it is taken" \
+  "$(st_tune "$s" 30 2 '=printf "%s waiting " "$(st_n "$s/slot-pool/wait")"' c c c '!st_held "$s" 3 session' c =rec) $(st_moves "$s")" \
+  "0 waiting 3 3 3 4 total 4 56666670 UP 2 3 clear 2 2;UP 3 4 clear 3 3;"
+s="$WORK/t.above"; st_on "$s" 'total 3' "$ST_CLASSES"
+eq "tune: it climbs past the processor count for as long as the run fills the slots, and stays one above what that can use" \
+  "$(st_tune "$s" 4 8 e cx7 =rec) $(st_moves "$s")" "4 5 6 7 8 9 9 9 total 9 56666673 UP 4 5 clear 4 4;UP 5 6 clear 5 5;UP 6 7 clear 6 6;UP 7 8 clear 7 7;UP 8 9 clear 8 8;"
+awk 'NR <= 12' "$ST_LIST" > "$WORK/t.list12"; s="$WORK/t.units"; st_on "$s" 'total 3' "$ST_CLASSES"
+eq "tune: one run with twelve units and no width named does so by itself" "$(ST_LIST="$WORK/t.list12" st_tune "$s" 4 units e cx3)$(st_moves "$s")" \
+  "4 5 6 7 UP 4 5 clear 4 4;UP 5 6 clear 5 5;UP 6 7 clear 6 6;"
+s="$WORK/t.one"; st_on "$s" 'total 5' "$ST_CLASSES"
+eq "tune: a box of one processor starts at one and rises" "$(st_tune "$s" 1 30 e c c =rec) $(st_moves "$s")" "1 2 3 total 3 56666668 UP 1 2 clear 1 1;UP 2 3 clear 2 2;"
+s="$WORK/t.floor"; st_from "$s" 3
+eq "tune: under steady queueing the total goes to one and stays there" "$(st_tune "$s" 30 30 wx4 =rec) $(st_moves "$s")" "2 1 1 1 total 1 56666670 DOWN 3 2 waited 3 3;DOWN 2 1 waited 2 2;"
+s="$WORK/t.floor2"; st_from "$s" 3 'hold 2 other work'
+eq "tune: so it does under a hold, with one slot in force throughout, and taking the hold away leaves the record alone" \
+  "$(st_tune "$s" 30 30 e w e w e w e '!sc unset hold' e =rec) $(st_moves "$s")" "1 2 1 1 1 1 1 1 total 1 56666669 DOWN 3 2 waited 1 1;DOWN 2 1 waited 1 1;"
+s="$WORK/t.step"; st_from "$s" 16
+eq "tune: a step is an eighth of the total" "$(st_tune "$s" 30 30 c w w =rec) $(st_moves "$s")" "18 16 14 total 14 56666669 UP 16 18 clear 16 16;DOWN 18 16 waited 18 18;DOWN 16 14 waited 16 16;"
+s="$WORK/t.alt"; st_from "$s" 4
+eq "tune: and at least one; readings that alternate move the total every time, and the record holds the total and the interval, nothing else" \
+  "$(st_tune "$s" 30 30 w c w c =rec) $(st_moves "$s")" "3 4 3 4 total 4 56666670 DOWN 4 3 waited 4 4;UP 3 4 clear 3 3;DOWN 4 3 waited 4 4;UP 3 4 clear 3 3;"
+s="$WORK/t.ceil"; st_from "$s" 3 'ceiling 2'
+eq "tune: slots that a ceiling keeps a run from taking are free ones" "$(st_tune "$s" 30 30 c c '!sc unset ceiling' c =rec) $(st_moves "$s")" "3 3 4 total 4 56666669 UP 3 4 clear 3 3;"
+# Short units: one ends in every pause, so its slot is over when the loop looks again.
+s="$WORK/t.short"; st_from "$s" 4
+eq "tune: a slot whose unit ended in the pause is in use for the reading that follows" "$(st_tune "$s" 30 30 '!st_ends' =st_ends c =st_ends c =st_ends w)$(st_moves "$s")" \
+  "5 6 5 UP 4 5 clear 4 4;UP 5 6 clear 5 5;DOWN 6 5 waited 6 6;"
+# Rows of runs that are gone: the fixture's own pid under another start time. The run takes the first one over.
+s="$WORK/t.dead"; st_from "$s" 4
+for i in 1 2 3 4 5; do printf '%s session x - Mon Jan 1 00:00:00 2001\n%s.x\ntune\n' "$$" "$$" > "$s/slot-pool/slots/$i"; done
+eq "tune: slots of runs that are gone are not in use, as many of them as there are slots in force" \
+  "$(st_tune "$s" 30 1 c c '=printf "%s %s " "$ST_LOOPS" "$SP_H"' =rec) $(st_slots "$s") $(st_moves "$s")" "4 4 2 1 total 4 56666668 5 "
+s="$WORK/t.bad"; st_from "$s" 2; got="$(st_tune "$s" 30 30 c '0,163 0,150 0,010' 'no numbers' '' '0.163 0.150' c)"
+eq "tune: a timing that does not parse is no reading and is said once" "$got$(lines "$s/slot-pool/log" 'the timing does not parse')" "3 3 3 3 3 4 1"
+got="$( (export AI_DLC_VERDICT_STORE="$WORK/t.real"; st_policy "$WORK/t.real" 'total 1' "$ST_CLASSES"; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; SP_ME=$$; SP_TX=0
+  SP_SM=""; st_lib sp_sample "$WORK/t.real/f"; [ "$SP_SM" != waited ] || SP_SM=clear; grep -cE '^[0-9]+[.][0-9]{3} [0-9]+[.][0-9]{3} [0-9]+[.][0-9]{3}$' "$WORK/t.real/f"; printf '%s ' "$SP_SM"; printf '%s' "${TIMEFORMAT-unset}") 2>/dev/null)"
+eq "tune: the shipped loop writes a line the shipped reader takes, and leaves the caller's time format alone" "${got//$'\n'/ }" "1 clear unset"
+
+# --- tunesw -----------------------------------------------------------------------------------------------------------
+# What takes the tuner's total out of force, and that it is back afterwards. Every line starts from a total of 9 the run has just
+# reached from 8, under a policy total of 5.
+tuned9() { local s="$1"; shift; st_on "$s" 'total 5' "$ST_CLASSES"; auto 'total 8 0'; st_tune "$s" 30 30 c "$@"; } # <store> <step>...
+s="$WORK/t.off"
+eq "tunesw: with tuning off the policy's total applies at once and nothing is read; switched on again the tuner's last total is back" \
+  "$(tuned9 "$s" '!sc set tune off' e '=printf "%s " "$(slotcmd "$s" check | grep -c "^tuning off: set tune off (the policy.s total, 5, applies)")"' c '!sc unset tune' e c)" "9 5 1 5 9 10 "
+eq "tunesw: that is no line in the log" "$(st_moves "$s")" "UP 8 9 clear 8 8;UP 9 10 clear 9 9;"
+s="$WORK/t.zero"
+eq "tunesw: a total of 0 starts nothing new though tuning is on, any other one typed by hand is not used" \
+  "$(tuned9 "$s" '!sc set total 0' e '=printf "%s; " "$SP_TUNE"' c '!sc set total 6' e =rec) $(st_moves "$s")" "9 0 off: the policy's total is 0; 0 9 total 9 56666667 UP 8 9 clear 8 8;"
+s="$WORK/t.junk"
+eq "tunesw: a record that does not parse is removed, and the processor count is the start again" \
+  "$(tuned9 "$s" '!auto "total 9 8 30 0 0 1"' e '=[ -e "$s/slot-pool/auto" ] || printf "gone "' '!auto total' e '!auto "total 0 5"' e '=check1 "$s"') $(st_moves "$s")" \
+  "9 30 gone 30 30 ok: $(fx_inproc "$SLOT_LIB_PATH"; sp_cpus; printf '%s slots (total %s' "$SP_NCPU" "$SP_NCPU"), on hold 0) UP 8 9 clear 8 8;RESET 9 30 it does not parse;RESET - 30 it does not parse;RESET 0 30 it does not parse;"
+s="$WORK/t.hold"
+eq "tunesw: a hold comes off the total and leaves one slot; it never changes the total, and the slots it leaves are all there are to fill" \
+  "$(tuned9 "$s" '!sc set hold 3 other' e c '!sc set hold 12 other' e '!sc unset hold' e)$(st_moves "$s")" "9 6 10 1 10 UP 8 9 clear 8 8;UP 9 10 clear 6 6;"
+s="$WORK/t.old"
+eq "tunesw: while a holder or a waiter without the mark lives the policy's total applies and nothing is read, and then the tuner's is back" \
+  "$(tuned9 "$s" '!st_held "$s" 20 session; old "$s/slot-pool/slots/20"' e '=ST_LOOPS=0' c '=printf "%s; " "$ST_LOOPS"' '!rm -f "$s/slot-pool/slots/20"' e c \
+    '!st_waits "$s" background; old "$s/slot-pool/wait/background.$$"' e '!rm -f "$s/slot-pool/wait/background.$$"' e)$(st_moves "$s")" \
+  "9 5 5 0; 9 10 5 10 UP 8 9 clear 8 8;UP 9 10 clear 9 9;"
+# The pid of a dead holder names another process now. There are free slots, so no other look at the processes comes first.
+s="$WORK/t.reuse"; st_from "$s" 9; st_held "$s" 5 session
+printf '%s session x - Mon Jan 1 00:00:00 2001\n%s.x\n' "$$" "$$" > "$s/slot-pool/slots/7"
+eq "tunesw: a slot without the mark whose pid now names another process leaves the tuner's total in force" "$(st_tune "$s" 30 2 '!:' '!:' e =rec)" "9 total 9 0"
+# Ten more looks after the one that found an older run, none of which finds anything new.
+s="$WORK/t.oldps"; st_on "$s" 'total 1' "$ST_CLASSES"; st_held "$s" 1 session; old "$s/slot-pool/slots/1" # one ps at the start, one when the older run's total comes in force
+pss='=printf "%s " $(($(wc -l < "$ST_PSF")))'
+eq "tunesw: looks that find the same older run within four seconds of a ps run no further one" "$(st_tune "$s" 30 30 !: "$pss" !: !: !: !: !: !: !: !: !: !: "$pss" '=printf "%s, %s" "$SP_WHY" "$SP_TUNE"')" \
+  "2 2 E=1 H=1 ahead=-, held: a run of an older version is live"
+s="$WORK/t.oldgone"; st_from "$s" 9; st_held "$s" 5 session
+eq "tunesw: a run at its own width sees that an older one has gone" \
+  "$(st_tune "$s" 30 2 '!st_held "$s" 20 session; old "$s/slot-pool/slots/20"' c '!rm -f "$s/slot-pool/slots/20"' e =rec) $(st_moves "$s")" "77 9 total 9 0 "
+s="$WORK/t.whole"; st_from "$s" 1
+eq "tunesw: a waiter file has all its lines when it gets its name" \
+  "$(st_tune "$s" 30 30 '!rm -f "$SP_WF"; SP_WF=""; mv() { case "$3" in */wait/*) wc -l < "$2" > "$s.lines" ;; esac; command mv "$@"; }' '=printf "%s " $(($(cat "$s.lines"))) $(($(wc -l < "$SP_WF")))')" "3 3 "
+# The reader of 0.1387.0, its lines as they were, over files this library wrote.
+r1387() { a=""; b=""; c=""; d=""; e=""; g=""; { { read -r a b c d e; read -r g; } < "$1"; } 2>/dev/null; }
+w1387() { s=""; g=""; { { read -r s; read -r g; } < "$1"; } 2>/dev/null; }
+mark() { local a b c d e g s; r1387 "$SLOT_DIR/slots/1"; [ "$a $e" = "$SP_ME $SP_ST" ] && st_lib sp_group_ok "$g" && [ "$g" = "$SP_GR" ] && printf 'slot '; w1387 "$SP_WF"; [ "$s $g" = "$SP_ST $SP_GR" ] && printf 'waiter '; sed -n 3p "$SLOT_DIR/slots/1"; }
+s="$WORK/t.mark"; eq "tunesw: the mark is a third line, and the reader of 0.1387.0 still finds the group on the second" "$(tuned9 "$s" =mark)" "9 slot waiter tune"
+s="$WORK/t.swoff"; starts() { (export AI_DLC_VERDICT_STORE="$s"; st_box 30 c; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; printf '%s ' "$?") 2>&1; }
+eq "tunesw: off keeps new runs out in silence, over every other line, and a live run keeps its total and stops stepping" \
+  "$(tuned9 "$s" '=printf "%s " "$(slotcmd "$s" set off | grep -c "the pool is off: a run that starts now")"; starts' c '!sc set tune off; sc set hold 2 other; sc set total 0' '=starts' e '!sc unset off' '=starts' e '=AI_DLC_SLOT_POOL=off; starts')" \
+  "9 1 1 9 1 9 0 0 1 "
+
+# --- tick -------------------------------------------------------------------------------------------------------------
+s="$WORK/t.tick"; st_from "$s" 2; : > "$s/slot-pool/tick.5"; : > "$s/slot-pool/tick.99999999"
+eq "tick: one run takes an interval, the leftover ticks go, an interval already read is not read again with its tick gone, and a clock set back stops nothing" \
+  "$(st_tune "$s" 30 30 c '=ls "$s/slot-pool" | grep "^tick" | tr "\n" " "' '!SP_TB=""' '=printf "%s " "$ST_LOOPS"' '!rm -f "$s"/slot-pool/tick.*; SP_TB=""' '=printf "%s; " "$ST_LOOPS"' c c '=SECONDS=$((SECONDS - 90))' c '=printf %s "$ST_LOOPS"')" \
+  "3 tick.56666667 1 1; 4 5 6 4"
+s="$WORK/t.stall"; st_from "$s" 2
+eq "tick: a run whose tick another one removed meanwhile writes nothing" \
+  "$(st_tune "$s" 30 30 c '=sp_loop() { printf "%s\n" "$ST_CLEAR" > "$1"; rm -f "$SLOT_DIR"/tick.*; }' c =rec)" "3 3 total 3 56666667"
+
+# Four runs, one after another; the second one's clock is an interval behind, and it takes the tick the first one never made.
+s="$WORK/t.behind"; st_from "$s" 2
+eq "tick: a run one interval behind reads nothing and leaves the record, so the interval is not read again; the next one is, once" \
+  "$(st_tune "$s" 30 30 c)$(st_tune "$s" 30 30 '!rm -f "$s"/slot-pool/tick.*; SP_TB=""' '=ls "$s/slot-pool" | grep "^tick" | tr "\n" " "' e)$(st_tune "$s" 30 30 c)$(st_tune "$s" 30 30 '=rm -f "$s"/slot-pool/tick.*' c c =rec) $(st_moves "$s")" \
+  "3 tick.56666666 3 3 3 4 total 4 56666668 UP 2 3 clear 2 2;UP 3 4 clear 3 3;"
+
+# --- held -------------------------------------------------------------------------------------------------------------
+# A shell that holds one slot. The cell ends its background shell, the slot out of the way first as slot_free_one has it, and calls the beat itself, an interval apart.
+s="$WORK/beat"; st_from "$s" 9; got="$( (export AI_DLC_VERDICT_STORE="$s"; st_box 30 w; st_first_tick; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; fx_inproc "$SLOT_LIB_PATH"; slot_take_one u
+  mv "$s/slot-pool/slots/1" "$s/row"; st_left; wait "${SP_TP:-}"; SP_TP=""; mv "$s/row" "$s/slot-pool/slots/1"
+  beat() { SECONDS=$((SECONDS + 30)); st_lib sp_beat; printf '%s ' "$SP_TT"; }; beat; : > "$s/slot-pool/tune-off"; beat; rm -f "$s/slot-pool/tune-off"; beat; printf '%s ' "$ST_LOOPS"; fx_inproc "$SLOT_LIB_PATH"; slot_free_one) 2>/dev/null)"
+eq "held: a shell that holds one slot takes the readings too, and again after tuning was off for a while" "$got$(st_moves "$s")" "8 77 7 2 DOWN 9 8 waited 1 9;DOWN 8 7 waited 1 8;"
+# The substitution ends when nobody holds its descriptors any more: the holder lets go of them, the background shell never had them.
+s="$WORK/held"; st_policy "$s" 'total 2' "$ST_CLASSES"
+got="$( (trap - EXIT; export AI_DLC_VERDICT_STORE="$s"; exec 8>&1; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; fx_inproc "$SLOT_LIB_PATH"; slot_take_one u
+  tp="${SP_TP:-}"; echo "${tp:-none}" > "$WORK/held.tp"; exec 8>&- > /dev/null 2>&1; st_until [ -e "$WORK/held.go" ]; fx_inproc "$SLOT_LIB_PATH"; slot_free_one
+  if kill -0 "${tp:-none}"; then echo runs; else echo gone; fi > "$WORK/held.new"; mv -f "$WORK/held.new" "$WORK/held.end") & )"
+read -r tp < "$WORK/held.tp"; kill -0 "$tp" 2>/dev/null && got="${got}lives"
+: > "$WORK/held.go"; st_until [ -e "$WORK/held.end" ]
+eq "held: its background shell lives while the slot is held, has none of the caller's descriptors, and is gone when the slot is freed" "$got, $(cat "$WORK/held.end")" "lives, gone"
+
+# --- box --------------------------------------------------------------------------------------------------------------
+cg="$WORK/cg"; mkdir -p "$cg/v2" "$cg/half" "$cg/max" "$cg/v1/cpu" "$cg/none"
+echo '200000 100000' > "$cg/v2/cpu.max"; echo '150000 100000' > "$cg/half/cpu.max"; echo 'max 100000' > "$cg/max/cpu.max"
+echo 50000 > "$cg/v1/cpu/cpu.cfs_quota_us"; echo 100000 > "$cg/v1/cpu/cpu.cfs_period_us"
+got="$( (st_box 64 c; for v in v2 half max v1 none; do SP_CG="$cg/$v"; st_lib sp_cpus; printf '%s ' "$SP_NCPU"; done; ST_CPUS=""; st_lib sp_cpus; printf '%s' "$SP_NCPU") 2>/dev/null)"
+eq "box: the processor count is a control group's quota rounded up when that is less, and nothing when the count cannot be read" "$got" "2 2 64 1 64 0"
+
+# --- first ------------------------------------------------------------------------------------------------------------
+# No store is named, the home is the cell's.
+home() { unset AI_DLC_VERDICT_STORE; export HOME="$1"; mkdir -p "$1"; d="$1/.cache/ai-dlc/verdicts/slot-pool"; st_box "$2" c; } # <home> <processors>
+init() { fx_inproc "$SLOT_LIB_PATH"; slot_init seed; printf '%s ' "$?"; }
+got="$( (home "$WORK/h1" 7; init; printf '%s ' "$SP_E" "$SP_TUNE"; sed -n 1p "$d/policy"; cat "$d/machine"; ls "$d" | grep -c tmp) 2>&1)"
+eq "first: with no store named the first run writes the policy at the processor count and names the machine" "${got//$'\n'/ }" "0 7 on total 7 BOX-1 0"
+got="$( (home "$WORK/h2" ""; init; printf '%s ' "$SP_E" "$SP_TUNE"; st_lib slot_width "") 2>&1)"
+eq "first: where the processors cannot be counted it is 12 and is not tuned" "$got" "0 12 off: the number of processors cannot be read 12"
+# The second run's link finds the first one's policy in place, which is the race lost.
+got="$( (home "$WORK/h3" 5; ln() { [ -e "$SLOT_DIR/policy" ] || st_lib sp_default 'total 3' > "$SLOT_DIR/policy"; command ln "$@"; }; init; printf '%s ' "$SP_TOTAL"; ls "$d" | grep -c tmp) 2>/dev/null)"
+eq "first: of two first runs one writes the policy and the other reads it" "$got" "0 3 0"
+got="$( (st_box 5 c; export AI_DLC_VERDICT_STORE="$WORK/h4"; init; [ -e "$WORK/h4" ] || printf 'nothing written') 2>/dev/null)"
+eq "first: under a store that was named nothing is created and the pool is off" "$got" "1 nothing written"
+: > "$WORK/h5"; got="$( (home "$WORK/h5/no" 5; init) 2>/dev/null; (unset AI_DLC_VERDICT_STORE; export HOME="$WORK/h5"; st_box 5 c; init) 2>&1)"
+eq "first: a home that cannot be written leaves the pool off in silence" "$got" "1 1 "
+got="$( (home "$WORK/h6" 5; AI_DLC_SLOT_POOL=off; init; [ -e "$d" ] || printf 'nothing written') 2>&1)"
+eq "first: switched off for one run it writes nothing" "$got" "1 nothing written"
+got="$( (home "$WORK/h1" 9; ST_ID=BOX-2; init; printf '%s %s ' "${SLOT_DIR#"$d"}" "$SP_E"; sed -n 1p "$d/policy"; ST_ID='../x'; init; printf '%s' "${SLOT_DIR#"$d"}") 2>&1)"
+eq "first: another machine on the same home gets a directory of its own, and an id that is no name gets none" "${got//$'\n'/ }" "0 /m.BOX-2 9 total 7 0 "
+
+# --- over -------------------------------------------------------------------------------------------------------------
+# Another run of the class takes its last slot under the max between this run's look and its link.
+got="$( (export AI_DLC_VERDICT_STORE="$WORK/over"; st_policy "$WORK/over" 'total 4' 'class session 4 max 1' 'default session'; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; st_lib sp_start; SP_UNIT=u
+  ln() { printf '%s session x - -\n' "$$" > "$SLOT_DIR/slots/4"; command ln "$@"; }; st_lib sp_claim; printf '%s %s %s' "$?" "$(st_slots "$WORK/over")" "$SP_WHY") 2>/dev/null)"
+eq "over: a claim that puts its class over the max is given back" "$got" "1 1 E=4 H=1 ahead=- (returned, its class is at its max)"
+
+# --- live -------------------------------------------------------------------------------------------------------------
+# Another run holds both slots of a box that has room for a third, and a second class waits beside this run.
+two() { st_from "$1" 2; st_held "$1" 1 session; st_held "$1" 2 session; st_waits "$1" "$2"; } # <store> <class that waits>
+third='=printf "%s, slot 3: %s" "${SP_WHY#* * }" "$(st_field "$s" 3 1)"'
+s="$WORK/live"; two "$s" session; got="$(AI_DLC_SLOT_CLASS=release; export AI_DLC_SLOT_CLASS; st_tune "$s" 3 4 c "$third") $(st_moves "$s")"
+s="$WORK/live.s"; two "$s" release; got="$got $(st_tune "$s" 3 4 c "$third") $(st_moves "$s")"
+eq "live, release: the slot that a raised total gives goes to the release" "$got" \
+  "3 ahead=-, slot 3: release UP 2 3 clear 2 2; 3 ahead=release, slot 3:  UP 2 3 clear 2 2;"
+s="$WORK/live3"; st_from "$s" 1; st_held "$s" 1 session
+eq "live, one: a shell that waits for its one slot takes readings, and the slot this gives" "$(st_tune "$s" 2 one c) $(st_moves "$s")" "took 2 UP 1 2 clear 1 1;"
+
 # --- the hook ---------------------------------------------------------------------------------------------------------
 POOL="$WORK/pool-span.sh"
 if ! pool_span "$HOOK" "$POOL" FIXTURE_POOL || ! grep -q 'slot_feed ' "$POOL"; then
   ! fx_dist_layout "$HERE" || broken "$HOOK has no FIXTURE_POOL span that calls slot_feed"
-  echo "  PENDING  slot-pool: this pre-push hook predates the slot pool, so its six cells checked nothing"
-  report_end slot-pool $((54 + PR_CELLS))
+  echo "  PENDING  slot-pool: this pre-push hook predates the slot pool, so its cells checked nothing"
+  report_end slot-pool $((102 + PR_CELLS))
 fi
 
 # drive <tree> <out> [NAME=value ...]: the hook's pool, run_fixtures, over <tree> in a shell of its own. The tree's
@@ -690,10 +899,23 @@ else bad "badpol: rc $(cat "$WORK/h.badpol.out.rc"), $(grep 'slot pool' "$WORK/h
 width_of() { # <world> <depth>
   ( cd "$1" && export AI_DLC_VERDICT_STORE="$1.verdicts" PREPUSH_POOL_DEPTH="$2" || exit 1
     getconf() { echo 5; }
-    . ./.githooks/pre-push > /dev/null 2>&1; pool_slots_on 2> /dev/null; printf '%s' "$FIXTURE_JOBS" )
+    . ./.githooks/pre-push > /dev/null 2>&1; pool_slots_on 2> /dev/null; printf '%s, %s' "$FIXTURE_JOBS" "$(pool_width_label)" )
 }
-eq "hookwidth: with no width named the hook runs 12 wide with no policy, 2 inside another pool, and the processor count with the pool on" \
-  "$(width_of "$WORK/h.off" 0) $(width_of "$WORK/h.depth" 1) $(width_of "$WORK/h.wide" 0)" "12 2 5"
+eq "hookwidth: with no width named the hook runs 12 wide with no policy, 2 inside another pool, and says that the pool decides when it is on" \
+  "$(width_of "$WORK/h.off" 0); $(width_of "$WORK/h.depth" 1); $(width_of "$WORK/h.wide" 0)" "12, 12-way; 2, 2-way; 5, as wide as the slot pool lets it"
+eq "hookunits: the suite of two units, no width named, went out with two workers on four slots" "$(sed -n 's/.* start: //p' "$WORK/h.wide.verdicts/slot-pool/log")" "4 slots, 0 held, width 2"
+
+# The span as a push has it: without the store pool_span exports for its worlds. After the hook has started, the store is
+# exported as the distribution hook's fxcount_arm does it, before the pool is asked.
+grep -v '^export AI_DLC_VERDICT_STORE=' "$POOL" > "$WORK/cold.sh"
+cold() { # <world> <home> [<the caller's store>]
+  ( cd "$1" && unset AI_DLC_VERDICT_STORE && export HOME="$2" PREPUSH_POOL_DEPTH=0; mkdir -p "$2"; [ -z "${3:-}" ] || export AI_DLC_VERDICT_STORE="$3"
+    . "$WORK/cold.sh" > /dev/null 2>&1; st_box 5 c; export AI_DLC_VERDICT_STORE="${AI_DLC_VERDICT_STORE:-$HOME/.cache/ai-dlc/verdicts}/counted-aaaaaaaaaaaa"
+    pool_slots_on 2>&1; printf '%s %s %s' "$POOL_SLOTS" "$FIXTURE_JOBS" "$(cd "$2" && find . -name policy)" )
+}
+eq "hookcold: with no store named by its caller the hook's first run starts the pool, though the hook has exported one since; with no library it says nothing and runs as before; nor does it when switched off" \
+  "$(cold "$WORK/h.off" "$WORK/hc1"); $(cold "$WORK/h.nolib" "$WORK/hc2"); $(AI_DLC_SLOT_POOL=off; export AI_DLC_SLOT_POOL; cold "$WORK/h.off" "$WORK/hc3")" "1 5 ./.cache/ai-dlc/verdicts/slot-pool/policy; 0 12 ; 0 12 "
+eq "hookcold: with a store its caller named and no policy it creates nothing, there or in the home" "$(cold "$WORK/h.off" "$WORK/hc4" "$WORK/hc4.vs")$([ -e "$WORK/hc4.vs" ] && echo made)" "0 12 "
 
 # --- dead: two units that block, one slot, and the feeder killed while the second waits ---------------------------------
 D="$WORK/d"; world "$D" || broken "could not build the dead-feeder world"
@@ -712,4 +934,4 @@ rc="$(cat "$D.out.rc")"
 if [ "$rc" != 0 ] && st_has "$D.out" "   ok    $u" && st_has "$D.out" "   FAIL  $o  (no verdict recorded)" && [ ! -e "$WORK/d.up/$o" ]; then ok "dead: a feeder that dies fails the suite and names the unit it never handed out"
 else bad "dead: rc $rc"; tail -n 15 "$D.out" | sed 's/^/      | /'; fi
 
-report_end slot-pool $((62 + PR_CELLS))
+report_end slot-pool $((113 + PR_CELLS))

@@ -26,6 +26,7 @@
 #   b_only   census --only cl-a@consumer runs only cl-a; the re-predict then lists cl-b and no longer cl-a (seeding X@consumer
 #            removes it from the re-predict)
 #   b_run    a plain census runs every selected unit (the twin of --predict and --only)
+#   b_nomk   a unit whose temp dir cannot be made says so on a line of its own, neither ok nor FAIL; the census counts it as no verdict
 #   c_skip   a census in a world with no scripts/gate-wait.sh prints that its wait was skipped
 #   b_hpred b_moved   over the world's hook span: a never-recorded unit is selected; a seeded unit whose run.sh then
 #            MOVED is selected again by the re-predict
@@ -267,6 +268,14 @@ cell_b_run() { # <variant|-> <tag>
   cw_run "$1" "$2" || return 1
   has "$T/cw.$2.out" "census: 2 unit(s) run, 2 passed" && [ "$(cat "$T/cw.$2.rc")" = 0 ]
 }
+# cell b_nomk: b_run with no temp dir for one unit's own `mktemp -d /tmp/cu.*` (the function reaches it through the environment)
+cell_b_nomk() { # <variant|-> <tag>
+  ( mktemp() { case "$*" in */cu.*) return 1 ;; esac; command mktemp "$@"; }; export -f mktemp; cw_run "$1" "$2" --only cl-b@consumer ) || return 1
+  grep -qxF "cl-b@consumer no verdict: could not make a temp dir under /tmp" "$T/cw.$2.out" \
+    && has "$T/cw.$2.out" "census: 1 unit(s) run, 0 passed and recorded, 0 failed, 1 gave no verdict" \
+    && has "$T/cw.$2.out" "census: no record for: cl-b(no verdict)" && [ "$(cat "$T/cw.$2.rc")" = 1 ] \
+    && ! grep -qE '^cl-b@consumer (ok|FAIL)$' "$T/cw.$2.out"
+}
 # cell c_skip: a world with no scripts/gate-wait.sh: the census PRINTS that its wait was skipped (a name it does not
 # select, so no unit runs)
 cell_c_skip() { # <variant|-> <tag>
@@ -411,12 +420,12 @@ PWC
   || { echo "FIXTURE BROKEN: could not build the predict world" >&2; exit 2; }
 
 # ---- every cell on the subjects
-G_CELLS="b_pred b_only b_run c_skip b_hpred b_moved g_live g_dead g_reuse g_cap g_gone h_green h_red h_int h_term h_nogate s_route s_none s_skip p_dist p_cons"
+G_CELLS="b_pred b_only b_run b_nomk c_skip b_hpred b_moved g_live g_dead g_reuse g_cap g_gone h_green h_red h_int h_term h_nogate s_route s_none s_skip p_dist p_cons"
 SUBJ_CENSUS="$CENSUS"; SUBJ_GATEW="$GATEW"; SUBJ_SPAN="$T/v2/gh.base.sh"; SUBJ_PRED="$PREDICT"
 cell_of() { # <cell> <variant> -> 0 when the cell holds
   case "$1" in
     b_pred) cell_b_pred "$2" "$1.$$.$RANDOM" ;; b_run) cell_b_run "$2" "$1.$$.$RANDOM" ;; b_only) cell_b_only "$2" "$1.$$.$RANDOM" ;;
-    c_skip) cell_c_skip "$2" "$1.$$.$RANDOM" ;; b_hpred) cell_b_hpred "$2" "$1.$$.$RANDOM" ;; b_moved) cell_b_moved "$2" "$1.$$.$RANDOM" ;;
+    b_nomk) cell_b_nomk "$2" "$1.$$.$RANDOM" ;; c_skip) cell_c_skip "$2" "$1.$$.$RANDOM" ;; b_hpred) cell_b_hpred "$2" "$1.$$.$RANDOM" ;; b_moved) cell_b_moved "$2" "$1.$$.$RANDOM" ;;
     g_live) cell_g_live "$2" ;; g_dead) cell_g_dead "$2" ;; g_reuse) cell_g_reuse "$2" ;; g_cap) cell_g_cap "$2" ;; g_gone) cell_g_gone "$2" ;;
     h_green) cell_h_green "$2" ;; h_red) cell_h_red "$2" ;; h_int) cell_h_int "$2" ;; h_term) cell_h_term "$2" ;; h_nogate) cell_h_nogate "$2" ;;
     s_route) cell_s_route "$2" ;; s_none) cell_s_none "$2" ;; s_skip) cell_s_skip "$2" ;;
@@ -429,6 +438,7 @@ subj_of() { # <cell> -> the subject file
 if cell_of b_pred "$(subj_of b_pred)"; then ok "n-b_pred holds on the unmutated subject"; else bad "n-b_pred does not hold on the unmutated subject"; fi
 if cell_of b_only "$(subj_of b_only)"; then ok "n-b_only holds on the unmutated subject"; else bad "n-b_only does not hold on the unmutated subject"; fi
 if cell_of b_run "$(subj_of b_run)"; then ok "n-b_run holds on the unmutated subject"; else bad "n-b_run does not hold on the unmutated subject"; fi
+if cell_of b_nomk "$(subj_of b_nomk)"; then ok "n-b_nomk holds on the unmutated subject"; else bad "n-b_nomk does not hold on the unmutated subject"; fi
 if cell_of c_skip "$(subj_of c_skip)"; then ok "n-c_skip holds on the unmutated subject"; else bad "n-c_skip does not hold on the unmutated subject"; fi
 if cell_of b_hpred "$(subj_of b_hpred)"; then ok "n-b_hpred holds on the unmutated subject"; else bad "n-b_hpred does not hold on the unmutated subject"; fi
 if cell_of b_moved "$(subj_of b_moved)"; then ok "n-b_moved holds on the unmutated subject"; else bad "n-b_moved does not hold on the unmutated subject"; fi

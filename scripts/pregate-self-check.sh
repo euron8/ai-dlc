@@ -54,7 +54,9 @@
 # (tree, base, UTC time), `seed.out` (the section's whole seed-verdict-store.sh output) and `unit.out` (the unit's whole
 # output; an `@consumer` unit's census log). Its red line names that dir. The three files are overwritten the next time
 # that unit reds and are never removed by a green; read `run` to tell a stale dir from this run's. A green unit keeps
-# nothing. A keep that fails prints `could not be kept` and changes no verdict or exit code.
+# nothing. A keep that fails prints `could not be kept` and changes no verdict or exit code. When the seeder of section e or f
+# gives a unit no verdict (`cannot run`, exit 2), the same three files go to `ai-dlc-pregate-red/cannot-run.<e|f>/`, `unit.out`
+# being the consumer census's whole output, with everything the seeder kept in `keep/` beside them.
 # MANDATORY: .githooks/pre-push refuses a push of any tree this script has not recorded green (PREGATE_GATE span).
 #
 # --member: THE MEMBER MODE, for a release that edits .githooks/pre-push, whose tree hook can never equal the hook a
@@ -182,6 +184,14 @@ psc_red_keep() {
   printf 'tree %s\nbase %s\nwhen %s\n' "$(git rev-parse --verify --quiet 'HEAD^{tree}')" "${BASE:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$k/run" || return 1
   if [ -n "$s" ]; then cp "$s" "$k/seed.out" || return 1; else printf 'no seed: this unit ran plain\n' > "$k/seed.out" || return 1; fi
   if [ -f "$o" ]; then cp "$o" "$k/unit.out" || return 1; else printf 'no unit output was written at %s\n' "$o" > "$k/unit.out" || return 1; fi
+  printf '%s\n' "$k"
+}
+# psc_cannot_keep <section letter> <section dir>: THE SAME KEEP for a section whose seeder gave a unit no verdict (BL-1379):
+# `cannot-run.<letter>`, plus the seeder's whole --keep directory as `keep/`, the last run's removed first.
+psc_cannot_keep() {
+  local k
+  k="$(psc_red_keep "cannot-run.$1" "$2/seed" "$2/keep/consumer.out")" || return 1
+  rm -rf "${k:?}/keep" && cp -R "$2/keep" "$k/keep" || return 1
   printf '%s\n' "$k"
 }
 psc_main() {
@@ -613,18 +623,18 @@ else
 fi
 
 # THE BOX-WIDE SLOT POOL (BL-1373): on, the seeder's units draw their own slots and, with AI_DLC_FIXTURE_JOBS unset, its
-# width is the pool's ceiling (no --jobs is passed); section f's plain loop takes one slot per fixture. Off, nothing here
+# width is the seeder's own choice (no --jobs is passed); section f's plain loop takes one slot per fixture. Off, nothing here
 # changes.
 sp_on=0; sp_lib=""; sp_b="${AI_DLC_VERDICT_STORE:-}"
 [ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
 case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
-if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && { [ -z "${AI_DLC_VERDICT_STORE:-}" ] || [ -r "$sp_b/slot-pool/policy" ]; }; then
   for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$ROOT/$c" ] && { sp_lib="$ROOT/$c"; break; }; done
-  if [ -z "$sp_lib" ]; then echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
+  if [ -z "$sp_lib" ]; then [ ! -r "$sp_b/slot-pool/policy" ] || echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
   elif . "$sp_lib" && slot_init pregate; then sp_on=1; fi
 fi
-# psc_jobs <NAME>: the seeder's --jobs value into <NAME>, empty when the pool's ceiling decides.
-psc_jobs() { if [ "$sp_on" = 1 ]; then printf -v "$1" '%s' "${AI_DLC_FIXTURE_JOBS:-}"; else printf -v "$1" '%s' "${AI_DLC_FIXTURE_JOBS:-12}"; fi; }
+# psc_jobs <NAME>: the seeder's --jobs value into <NAME>, empty when the pool decides; J_W is what the count lines say of it.
+psc_jobs() { J_W="as wide as the slot pool lets it"; if [ "$sp_on" = 1 ]; then printf -v "$1" '%s' "${AI_DLC_FIXTURE_JOBS:-}"; else printf -v "$1" '%s' "${AI_DLC_FIXTURE_JOBS:-12}"; fi; [ -z "${!1}" ] || J_W="${!1}-way"; }
 
 # THE PREDICTION, run at most once and read by sections e and f: $ROOT's scripts/predict-push-set.sh, the hook's own
 # composer, into $W/e/pred. P_OK=1 when it printed its `RUN <n>` line; $W/e/predrun then holds the units it would run.
@@ -677,7 +687,13 @@ seed_set() { # <section dir> <jobs> <unit count> <finding name> [<why nothing ra
           fi ;;
       esac
     fi
-    [ -n "$r" ] || { printf '   cannot run: seed-verdict-store.sh (exit %s) gave %s no rc:\n' "$s_rc" "$n" >&2; tail -5 "$d/seed" | sed 's/^/     /' >&2; exit 2; }
+    if [ -z "$r" ]; then
+      printf '   cannot run: seed-verdict-store.sh (exit %s) gave %s no rc; its own lines, then the last 5 of its output:\n' "$s_rc" "$n" >&2
+      { grep '^seed-verdict-store:' "$d/seed"; tail -5 "$d/seed"; } | sed 's/^/     /' >&2
+      s_kept="$(psc_cannot_keep "${4%%:*}" "$d")" || s_kept=""
+      if [ -n "$s_kept" ]; then printf '     whole output kept in %s\n' "$s_kept" >&2; else printf '     whole output could not be kept\n' >&2; fi
+      exit 2
+    fi
     if [ "$r" = 0 ]; then printf '     %s rc=%s\n' "$n" "$r"
     else
       s_kept="$(psc_red_keep "$n" "$d/seed" "$d/keep/$n.out")" || s_kept=""
@@ -782,8 +798,8 @@ else
   done
   e_n="$(awk 'END { print NR }' "$W/e/set")"
   psc_jobs E_JOBS
-  printf '   %s fixture(s): %s naming a hook or named by the ruling, %s wrapper(s) in %s round(s); %s-way\n' \
-    "$e_n" "$e_base" "$((e_n - e_base))" "$e_rounds" "${E_JOBS:-$SLOT_CEILING}"
+  printf '   %s fixture(s): %s naming a hook or named by the ruling, %s wrapper(s) in %s round(s); %s\n' \
+    "$e_n" "$e_base" "$((e_n - e_base))" "$e_rounds" "$J_W"
   # ONLY WHAT THE PUSH WOULD RUN: $ROOT's scripts/predict-push-set.sh decides with the hook's own composer which of
   # the set lack a counted pass on their current key rows; the rest reuse theirs, as the push does. With no
   # prediction the whole set runs, and the line says so.
@@ -931,9 +947,9 @@ else
   psc_jobs F_JOBS
   # The drop runs before the count line, so "to run" excludes undeclared units; its lines print after the selection.
   drop_undeclared "$W/f" > "$W/f/undeclared"
-  printf '   predict-push-set.sh: %s of %s RUN unit(s) reach a changed path (DIR %s, DECLFILE %s, NAME %s, OWN %s); %s already run in section e; %s to run, %s-way\n' \
+  printf '   predict-push-set.sh: %s of %s RUN unit(s) reach a changed path (DIR %s, DECLFILE %s, NAME %s, OWN %s); %s already run in section e; %s to run, %s\n' \
     "$f_sel" "$f_run" "$(grep -c 'DIR:' "$W/f/sel")" "$(grep -c 'DECLFILE:' "$W/f/sel")" "$(grep -c 'NAME:' "$W/f/sel")" "$(grep -c 'OWN:' "$W/f/sel")" \
-    "$((f_sel - f_k))" "$((f_k - u_drop))" "${F_JOBS:-$SLOT_CEILING}"
+    "$((f_sel - f_k))" "$((f_k - u_drop))" "$J_W"
   awk -F'\t' '{ printf "     %s  %s\n", $1, $2 }' "$W/f/sel"
   while IFS= read -r u_line; do printf '%s\n' "$u_line"; done < "$W/f/undeclared"
   f_why="no RUN unit that reaches a changed path is left to run"

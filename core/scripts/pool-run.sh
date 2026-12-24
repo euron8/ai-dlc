@@ -3,7 +3,8 @@
 # (core/scripts/slot-pool.sh). The usage text below is the contract; run it with no argument to print it.
 #
 # WHICH POOL. The one beside AI_DLC_VERDICT_STORE when that store has a readable policy, else the one under HOME, so a run
-# that keeps its verdicts in a private store still takes its slot from the box's pool. The child gets AI_DLC_VERDICT_STORE,
+# that keeps its verdicts in a private store still takes its slot from the box's pool. With no policy in either, a caller
+# that named no store starts the pool under HOME, as every caller of the library does. The child gets AI_DLC_VERDICT_STORE,
 # AI_DLC_SLOT_CLASS and AI_DLC_SLOT_GROUP as the caller had them: set, empty or unset.
 # THE CHILD is a plain foreground child: its stdin, its process group and Ctrl-C are those of a direct run. With no slot
 # taken this script becomes the child by `exec`.
@@ -15,15 +16,17 @@ pr_usage() {
   cat >&2 <<'USAGE'
 usage: pool-run.sh <fixture> [args]        run that fixture's run.sh from the repository root, holding one worker slot
        pool-run.sh -- <command> [args]     run any command from where you are, holding one worker slot
-  A counted run: pool-run.sh -- bash <scripts dir>/hermetic-run.sh <fixture>
+  The hermetic (sandboxed) run: pool-run.sh -- bash <scripts dir>/hermetic-run.sh <fixture>
+  It counts nothing: invocations.decl rows are set only from scripts/seed-verdict-store.sh.
   It waits for a free slot, runs the child, frees the slot and exits with the child's status (128+n for signal n).
   The slot's class is AI_DLC_SLOT_CLASS, or session. The child runs with PREPUSH_POOL_DEPTH=1, or higher if it was,
   so nothing inside it takes a second slot. A toy world that needs depth 0 sets it inside its own command.
   Never wrap a push, the seeder or the pre-check in it: they take their own slots, one for each unit.
-  With no pool on this box, inside a pool worker, or with AI_DLC_SLOT_POOL=off, the child runs without a slot.
-  AI_DLC_SLOT_POOL=off switches off the slot this script takes and nothing else.
-  A TERM sent to this script alone acts when the child ends. A kill -9 of it alone leaves the child running
-  while its slot is given to another run.
+  With no AI_DLC_VERDICT_STORE set, the first run on a box starts its pool. The child runs without a slot when a store
+  is set and no pool exists, inside a pool worker, when the pool's policy says off, or with AI_DLC_SLOT_POOL=off.
+  The child inherits AI_DLC_SLOT_POOL=off, so a pool runner started inside it takes no slots either.
+  A TERM sent to this script alone acts when the child ends; a HUP sent to it alone while the child runs does nothing.
+  A kill -9 of it alone leaves the child running while its slot is given to another run.
 USAGE
   exit 2
 }
@@ -57,7 +60,7 @@ pr_fixture() {
   d="${AI_DLC_PROJECT_ROOT:-}"; [ -n "$d" ] || d="$(ai_dlc_resolve_root "$(pwd -P)")" || d="$PR_ROOT"
   PR_RUN="$d"; d="$(cd "$d" 2>/dev/null && pwd -P)"
   case "$PR_SCRIPT_DIR" in "$d/core/scripts"|"$d/scripts/ai-dlc"|"$d/scripts") ;;
-    *) pr_die "$PR_SCRIPT_DIR is not the scripts directory of $PR_RUN; run that tree's own copy" ;;
+    *) pr_die "$PR_SCRIPT_DIR is not the scripts directory of $PR_RUN; cd into the tree you mean to test and run its own copy" ;;
   esac
   PR_RUN=""
   for d in core/fixtures tests/fixtures; do [ ! -f "$PR_ROOT/$d/$1/run.sh" ] || { PR_RUN="$d/$1/run.sh"; break; }; done
@@ -79,11 +82,18 @@ pr_take() {
   case "${PREPUSH_POOL_DEPTH:-0}" in 0) ;; *) why="this run is inside a pool worker" ;; esac
   if [ -n "$why" ]; then :
   elif [ "${AI_DLC_SLOT_POOL:-}" = off ]; then why="AI_DLC_SLOT_POOL=off"
-  elif ! pr_base; then why="no slot pool policy on this box"
+  elif ! pr_base && { [ -n "${AI_DLC_VERDICT_STORE:-}" ] || [ -z "${HOME:-}" ]; }; then why="no slot pool policy on this box"
   elif [ ! -f "$PR_SCRIPT_DIR/slot-pool.sh" ]; then why="no slot-pool.sh in $PR_SCRIPT_DIR"
   elif ! . "$PR_SCRIPT_DIR/slot-pool.sh"; then why="$PR_SCRIPT_DIR/slot-pool.sh does not load"
   else
-    AI_DLC_VERDICT_STORE="$PR_BASE" slot_init seed || return 0 # it said why
+    # With no store named the library is given none: it finds the pool under HOME, or writes its first policy.
+    [ -n "${AI_DLC_VERDICT_STORE:-}" ] || PR_BASE=""
+    if ! AI_DLC_VERDICT_STORE="$PR_BASE" slot_init seed; then # it said why, but for these two
+      if [ "$SP_OFF" = 1 ]; then why="the pool's policy says off"
+      elif [ ! -e "$SLOT_DIR/policy" ]; then why="the pool's first policy cannot be written"; fi
+      [ -z "$why" ] || printf 'pool-run: running without a worker slot: %s\n' "$why" >&2
+      return 0
+    fi
     # The library's own first refusal is the moment the wait begins.
     PR_NAME="$1"; PR_TOLD=""
     eval "pr_lib_$(declare -f sp_refused)"
