@@ -242,7 +242,7 @@ lh_restore() {
     if cat "$t" > "$p"; then rep="$rep; $p $how"
     else rep="$rep; $p FAILED"; echo "LAND-HOOK-DIRT: NOT RESTORED $p — the write failed; the working copy is saved at $sv"; fi
   done <<<"$LH_PATHS"
-  rm -f "$t" "$g"
+  ( rm -f "$t" "$g" )
   rep="${rep#; }"
   echo "LAND-HOOK-DIRT: set aside in $LH_DIR: ${rep:-nothing}"
 }
@@ -260,7 +260,7 @@ if [ -n "$LAND_HOLD" ]; then
   echo "LAND: HARD_BLOCK on-disk — main at origin/main tracks these paths, HEAD does not, and a file is on disk at each; move each aside and re-run the block"
   printf '%s\n' "$LAND_HOLD"
   return 1
-elif lh_aside && git fetch origin main && lh_settled && git checkout main && git merge --ff-only origin/main \
+elif lh_aside && ( git fetch origin main ) && lh_settled && ( git checkout main ) && git merge --ff-only origin/main \
     && [ "$(git symbolic-ref -q --short HEAD)" = main ]; then
   lh_restore
   echo "LAND: main at origin/main"
@@ -700,7 +700,7 @@ cmd_falsifiers() {
     [ -f "$lsc" ] || { echo "FALSIFIERS: HARD_BLOCK label-source-check.sh not found beside $RC_HERE"; return 3; }
     AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$lsc" --entries "$bl" > "$ents.b" 2>/dev/null \
       || { echo "FALSIFIERS: HARD_BLOCK the backlog reader label-source-check.sh --entries refused $bl"; return 3; }
-    awk -v mode=backlog -v efile="$ents.b" "$RC_FAL_AWK" "$ents.b" "$bl" >> "$recs" || { echo "FALSIFIERS: HARD_BLOCK reading $bl failed"; return 3; }
+    ( awk -v mode=backlog -v efile="$ents.b" "$RC_FAL_AWK" "$ents.b" "$bl" >> "$recs" ) || { echo "FALSIFIERS: HARD_BLOCK reading $bl failed"; return 3; }
   else
     echo "FALSIFIERS: $bl is absent; reading $pe only"
   fi

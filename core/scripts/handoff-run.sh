@@ -333,7 +333,7 @@ hr_rem_scan() {
 hr_rem_leg() {
   local n="$1" x; shift
   printf '== %s\n' "$n" >> "$HR_REM_LOG"
-  AI_DLC_PROJECT_ROOT="$HR_PROJ" bash "$@" < /dev/null >> "$HR_REM_LOG" 2>&1; x=$?
+  ( AI_DLC_PROJECT_ROOT="$HR_PROJ" bash "$@" < /dev/null >> "$HR_REM_LOG" 2>&1 ); x=$?
   hr_rem_scan
   HR_REM_OUT="${HR_REM_OUT}handoff-run: blocked: artifact-path remedy: $n: exit $x: ${HR_REM_V:-(no VERDICT line)}
 "

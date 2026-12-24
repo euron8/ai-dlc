@@ -112,11 +112,11 @@ if [ -n "$WT" ]; then
   case "$SF" in '' | -) refuse "story '$STORY' does not resolve to one story file under the implementation view of $WT" ;; esac
   DIRTY="$(git -C "$WT" status --porcelain --untracked-files=all -- "$SF" "$VW_IMPL" "$VW_PLAN")" || refuse "git status failed in $WT"
   [ -z "$DIRTY" ] || refuse "uncommitted or untracked change in $WT, nothing written: $(printf '%s' "$DIRTY" | tr '\n' ';')"
-  DOUT="$(bash "$SSH" derive-stories --story "$SKEY" --root "$WT" 2>&1)"; drc=$?
+  DOUT="$( ( bash "$SSH" derive-stories --story "$SKEY" --root "$WT" 2>&1 ) )"; drc=$?
   [ "$drc" -eq 0 ] || { printf '%s\n' "$DOUT" >&2; printf 'story-transition.sh: derive-stories exited %s in %s; no snapshot row written; it may have changed the views: git -C %s checkout -- %s %s\n' "$drc" "$WT" "$WT" "$VW_IMPL" "$VW_PLAN" >&2; exit 1; }
   CHANGED=()
   for v in "$VW_IMPL" "$VW_PLAN"; do
-    git -C "$WT" diff --quiet -- "$v" || CHANGED+=("$v")
+    ( git -C "$WT" diff --quiet -- "$v" ) || CHANGED+=("$v")
   done
   if [ "${#CHANGED[@]}" -gt 0 ]; then
     git -C "$WT" commit --only -q -m "sprint-status: sync views for story $STORY" -- "${CHANGED[@]}" > /dev/null || { printf 'story-transition.sh: committing the view files in %s failed; no snapshot row written; the views are changed: git -C %s checkout -- %s\n' "$WT" "$WT" "${CHANGED[*]}" >&2; exit 1; }
@@ -124,7 +124,7 @@ if [ -n "$WT" ]; then
 fi
 
 TS="$(date -u +%Y-%m-%dT%H:%MZ)"
-bash "$SU" --snapshot "$SNAP" --activity "$TS story $STORY $FROM->$TO ($TEAMMATE)" "$@"
+( bash "$SU" --snapshot "$SNAP" --activity "$TS story $STORY $FROM->$TO ($TEAMMATE)" "$@" )
 rc=$?
 [ "$rc" -eq 0 ] || { printf 'story-transition.sh: snapshot-update.sh exited %s; Seam C not evaluated\n' "$rc" >&2; exit "$rc"; }
 

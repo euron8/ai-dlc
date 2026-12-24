@@ -1153,6 +1153,66 @@ docs/retro/sprint-4/y.md" ] && [ "$(< "$CC/docs/retro/s4/y.md")" = other ]; then
 else bad "$(printf '%-26s %s\n' "case-only-collision" "rc=$CRC, ls-files: $(tr '\n' ';' <<<"$CLS") $(grep -m1 -E 'FAIL|DEST-EXISTS' <<<"$COUT")")"; fi
 rm -rf "$CW" "$CC"
 
+# =============================================================================
+# 5e. A RESOLVER THAT FAILS ENDS THE RUN (BL-1389). cfg()'s `exit 2` ends only its own `$( )`. A run that went on with
+#     an empty SCAN_ROOTS listed the whole tree, and --apply moved a file under a declared area OUTSIDE every scan root.
+#     The grammar here has its scan-roots fence misspelt, so only --scan-roots fails. The near-miss is the same world
+#     with the good grammar: the in-scope file moves and the outside file is left alone.
+# =============================================================================
+SRW="$(small_world docs/retro/sprint-301.md)"
+SRG=.claude/skills/ai-dlc/artifact-path-grammar.md
+[ -n "$SRW" ] && ( cd "$SRW" && mkdir -p src/reports && printf 'x\n' > src/reports/sprint-301-outside.md \
+  && printf 'areas:\n  src/reports\n' > .claude/skills/ai-dlc/artifact-paths.md \
+  && sed 's/^```scan-roots$/```scan-rootz/' "$GRAMMAR" > "$SRG" && grep -qxF '```scan-rootz' "$SRG" \
+  && git add -A && git commit -qm "outside area, misspelt fence" ) >/dev/null 2>&1 \
+  || { echo "FIXTURE BROKEN: the failed-resolver world could not be built" >&2; exit 2; }
+SROUT="$(mig --root "$SRW" --apply 2>&1)"; SRRC=$?
+if [ "$SRRC" -eq 2 ] && grep -qF 'artifact-path-config.sh --scan-roots failed' <<<"$SROUT" \
+   && ! grep -q 'moves planned' <<<"$SROUT" && [ -z "$(git -C "$SRW" status --porcelain)" ] \
+   && has "$SRW" docs/retro/sprint-301.md && has "$SRW" src/reports/sprint-301-outside.md; then
+  ok "$(printf '%-26s %s\n' "resolver-failure-stops" "--scan-roots fails: --apply exits 2, plans nothing, moves nothing")"
+else bad "$(printf '%-26s %s\n' "resolver-failure-stops" "rc=$SRRC; want exit 2, no plan, a clean tree: $(git -C "$SRW" status --porcelain | tr '\n' ';')")"; fi
+( cd "$SRW" && git reset -q --hard && cp "$GRAMMAR" "$SRG" && git add -A && git commit -qm "good grammar" ) >/dev/null 2>&1 \
+  || { echo "FIXTURE BROKEN: the good grammar could not be restored in the failed-resolver world" >&2; exit 2; }
+SROUT="$(mig --root "$SRW" --apply 2>&1)"; SRRC=$?
+if [ "$SRRC" -eq 0 ] && has "$SRW" docs/retro/s301/retro.md && ! has "$SRW" docs/retro/sprint-301.md \
+   && has "$SRW" src/reports/sprint-301-outside.md; then
+  ok "$(printf '%-26s %s\n' "resolver-good-near-miss" "with the good grammar the in-scope file moves and the outside file is left alone")"
+else bad "$(printf '%-26s %s\n' "resolver-good-near-miss" "rc=$SRRC; want the in-scope move only: $(git -C "$SRW" status --porcelain | tr '\n' ';')")"; fi
+rm -rf "$SRW"
+
+# =============================================================================
+# 5f. A CONSUMER FILE THAT EXISTS AND CANNOT BE READ ENDS THE RUN (BL-1389). Read as "declares nothing", it plans a move
+#     for a file whose id the project declared under `not-sprint-ids:`. One world, one dry run per state of that file:
+#     unreadable (refused), readable (the declared id is left alone), absent (nothing is declared, so both files move).
+# =============================================================================
+CUW="$(small_world docs/retro/sprint-301.md docs/reviews/s93-2-y.md)"
+CUF=.claude/skills/ai-dlc/artifact-paths.md
+[ -n "$CUW" ] && ( cd "$CUW" && printf 'not-sprint-ids:\n  s93-2\n' > "$CUF" \
+  && git add -A && git commit -qm "declared id" ) >/dev/null 2>&1 && chmod 000 "$CUW/$CUF" \
+  || { echo "FIXTURE BROKEN: the unreadable-consumer-file world could not be built" >&2; exit 2; }
+if cat "$CUW/$CUF" >/dev/null 2>&1; then
+  printf '  SKIP  config-unreadable-stops -- this host reads a mode-000 file, so the seed cannot express unreadable\n'
+else
+  CUOUT="$(mig --root "$CUW" 2>&1)"; CURC=$?
+  if [ "$CURC" -eq 2 ] && grep -qF "$CUF could not be read in full" <<<"$CUOUT" && ! grep -q 'moves planned' <<<"$CUOUT"; then
+    ok "$(printf '%-26s %s\n' "config-unreadable-stops" "the consumer file at mode 000: exit 2, the file is named, nothing is planned")"
+  else bad "$(printf '%-26s %s\n' "config-unreadable-stops" "rc=$CURC; want exit 2 naming $CUF and no plan: $(grep -E 'moves planned|->|could not be read' <<<"$CUOUT" | tr '\n' ';')")"; fi
+fi
+chmod 644 "$CUW/$CUF" || { echo "FIXTURE BROKEN: the consumer file's mode could not be restored" >&2; exit 2; }
+CUOUT="$(mig --root "$CUW" 2>&1)"; CURC=$?
+if [ "$CURC" -eq 0 ] && grep -q '^  moves planned: *1$' <<<"$CUOUT" && grep -qxF '    docs/retro/sprint-301.md' <<<"$CUOUT" \
+   && ! grep -qF 's93-2-y.md' <<<"$CUOUT"; then
+  ok "$(printf '%-26s %s\n' "config-readable-near-miss" "the same file readable: exit 0, one move planned, the declared s93-2 file is not in it")"
+else bad "$(printf '%-26s %s\n' "config-readable-near-miss" "rc=$CURC; want one move, docs/retro/sprint-301.md: $(grep -E 'moves planned|->' <<<"$CUOUT" | tr '\n' ';')")"; fi
+rm -f "$CUW/$CUF"
+CUOUT="$(mig --root "$CUW" 2>&1)"; CURC=$?
+if [ "$CURC" -eq 0 ] && grep -q '^  moves planned: *2$' <<<"$CUOUT" && grep -qxF '    docs/retro/sprint-301.md' <<<"$CUOUT" \
+   && grep -qxF '    docs/reviews/s93-2-y.md' <<<"$CUOUT"; then
+  ok "$(printf '%-26s %s\n' "config-absent-near-miss" "the file absent: exit 0, both moves planned, nothing refused")"
+else bad "$(printf '%-26s %s\n' "config-absent-near-miss" "rc=$CURC; want two moves: $(grep -E 'moves planned|->' <<<"$CUOUT" | tr '\n' ';')")"; fi
+rm -rf "$CUW"
+
 rm -rf "$ra" "$rb" "$FW1" "$FW2" "$PW" "$PGD" "$SHIMS" "$SHIMA" "$ABW" "$EQ"
 rm -rf "$TPL"
 echo

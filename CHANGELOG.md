@@ -19,6 +19,25 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1408.0] - 2026-12-24
+
+### More checks keep their result on a busy Mac (BL-1387)
+
+- For anyone who runs AI/DLC on a Mac that is busy with other work. 0.1406.0 fixed the places then known where the bash that ships with macOS can take a failed command as passed. This release fixes the places that had not been read yet, outside the scripts that are moving to Python.
+- For a project's own checks: the story gates, story dispatch and story transitions, timed decisions, waivers in the escalation files, gate verdicts that rest on the operator's words, the wait for a reviewer's file, the retro gate's record of each check, the step record of a deploy validation, and the retro close are less likely to read a failure as a pass for this reason.
+- For an update: the pull, its self-update check and push, and the detectors that report what a project has to do are covered in the same way.
+- A second form of the fault is fixed where it was found. There a function in a script reports one result and its caller reads another. A reviewer's file with a broken seal could count as delivered, and a handoff blocked over misplaced files could say that it had moved them when it had not.
+- For anyone who writes such scripts: the function form needs a plain command as the last one before `return`. Parentheses around that command prevent it, and so does any `$( )` that runs after it.
+- For work on this repository: the enforcement map check, the fixture hygiene check and the verdict seeder each had such lines, and they are fixed.
+- What is still open: the five scripts that are moving to Python keep these faults until they move. A few lines in the push hooks are not fixed in this release; on some of them a refused push can pass with no fixture run. The release that changes the hooks next carries the fix. Parts of three large update scripts were searched by a program and not read.
+- How it was tested: as in 0.1406.0, the repeated number was forced on a bash built from Apple's published source, once with each old line and once with the new one. How often this happens in real use was not measured.
+
+### The artifact migration and the path check stop when they cannot read their rules (BL-1389)
+
+- `migrate-artifact-paths.sh` asks another script which folders to scan. If that script failed, the migration printed the error, carried on with an empty list, scanned the whole project and could still exit 0. In a project that declares its own artifact area, `--apply` could then move files outside the normal folders. It now exits 2 and moves nothing.
+- The same script could not tell an unreadable project file from a missing one. If a project's `artifact-paths.md` existed and could not be read, the migration planned moves as though the project had declared nothing. It now stops and names the file.
+- `validate-artifact-paths.sh`, the check that a push and the retro gate run, had the first fault too. With a grammar it could not read it printed the error, said that it had examined nothing, and passed. It now exits 2.
+
 ## [0.1407.0] - 2026-12-24
 
 ### The layer-debt report runs in Python behind the same command (BL-1384)

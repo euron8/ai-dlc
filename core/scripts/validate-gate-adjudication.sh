@@ -810,7 +810,7 @@ if [ "$MODE" = "adjudicate" ]; then
                         case "$ga_auth" in "Timed decision: DP-"*)
                             ga_dp="${ga_auth#Timed decision: }"; ga_out="timed-decision.sh is not beside this script. Reinstall ai-dlc."; ga_rc=3
                             if [ -f "$GA_SCRIPT_DIR/timed-decision.sh" ]; then
-                                ga_out="$(AI_DLC_PROJECT_ROOT="$GA_ROOT" bash "$GA_SCRIPT_DIR/timed-decision.sh" verify "$ga_dp" --release ENTRY "$ga_header" "$STEER_FLAG" "$STEER_ARG" --pending "$ESC" --pending "$(dirname "$ESC")/pending-archive.md" 2>&1)"
+                                ga_out="$( ( AI_DLC_PROJECT_ROOT="$GA_ROOT" bash "$GA_SCRIPT_DIR/timed-decision.sh" verify "$ga_dp" --release ENTRY "$ga_header" "$STEER_FLAG" "$STEER_ARG" --pending "$ESC" --pending "$(dirname "$ESC")/pending-archive.md" 2>&1 ) )"
                                 ga_rc=$?
                             fi
                             if [ "$ga_rc" -eq 0 ]; then
@@ -853,7 +853,7 @@ if [ "$MODE" = "adjudicate" ]; then
                         # literal sits on the invocation where **I109** joins it
                         # to `--cite`.
                         ga_ts="$(cite_ts "$ga_auth")"
-                        bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite "$ga_quote" --authorized-at "$ga_ts" --quiet >/dev/null 2>&1
+                        ( bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite "$ga_quote" --authorized-at "$ga_ts" --quiet >/dev/null 2>&1 )
                         ga_rc=$?
                         if [ "$ga_rc" -eq 0 ]; then
                             [ -n "$ga_ts" ] || GA_UNBOUNDED_CITES=$((GA_UNBOUNDED_CITES + 1))

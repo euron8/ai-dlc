@@ -57,10 +57,10 @@ TOP="$(git rev-parse --show-toplevel 2> /dev/null < /dev/null)" || refuse "$(pwd
 if [ -n "${AI_DLC_SUITE_ADMISSION_PROBE:-}" ]; then
   SA="$SELF_DIR/suite-admission.sh"
   [ -f "$SA" ] || refuse "AI_DLC_SUITE_ADMISSION_PROBE is declared and suite-admission.sh is not beside this program ($SELF_DIR); nothing created"
-  bash "$MRS" --sprint-dispatched "$N" < /dev/null; SD_RC=$?
+  ( bash "$MRS" --sprint-dispatched "$N" < /dev/null ); SD_RC=$?
   case "$SD_RC" in
     0) ;;
-    1) bash "$SA" --probe-only >&2 < /dev/null; PR_RC=$?
+    1) ( bash "$SA" --probe-only >&2 < /dev/null ); PR_RC=$?
        case "$PR_RC" in
          0) ;;
          3) printf 'REFUSED: the declared admission probe refuses a suite run now; report this to the operator before any dev dispatch. Nothing was created.\n' >&2; exit 3 ;;
@@ -73,7 +73,7 @@ WT="${TOP}-s${N}-story-${IDX}"
 BR="dev/sprint-${N}/story-${IDX}"
 [ ! -e "$WT" ] || refuse "$WT exists; a rework re-dispatch reuses it and runs only: bash $MRS --record-dispatch $NAME $SHA"
 
-git worktree add "$WT" -b "$BR" "$SHA" > /dev/null 2>&1 < /dev/null || refuse "git worktree add $WT -b $BR $SHA failed"
+( git worktree add "$WT" -b "$BR" "$SHA" > /dev/null 2>&1 < /dev/null ) || refuse "git worktree add $WT -b $BR $SHA failed"
 RD_OUT="$(bash "$MRS" --record-dispatch "$NAME" "$SHA")" || refuse "--record-dispatch failed; the worktree $WT stands"
 printf '%s\n' "$RD_OUT"
 # The record's `worktree:` and `deliverable:` lines (validate-held-stories.sh header: MET reads them). The record path is
@@ -86,7 +86,7 @@ while IFS= read -r RD_L || [ -n "$RD_L" ]; do RD_HAS="$RD_HAS${RD_L%%: *} "; don
 DELIV="${WT}/_bmad-output/implementation-artifacts/s${N}/dev-${IDX}.md"
 case "$RD_HAS" in *" worktree "*) ;; *) printf 'worktree: %s\n' "$WT" >> "$RD_F" || refuse "cannot write $RD_F" ;; esac
 case "$RD_HAS" in *" deliverable "*) ;; *) printf 'deliverable: %s\n' "$DELIV" >> "$RD_F" || refuse "cannot write $RD_F" ;; esac
-bash "$ST" "$NAME" ready-for-dev in-progress "$TEAMMATE" --no-seam || refuse "story-transition.sh failed; the worktree and record stand"
+( bash "$ST" "$NAME" ready-for-dev in-progress "$TEAMMATE" --no-seam ) || refuse "story-transition.sh failed; the worktree and record stand"
 
 cat <<EOF
 BRIEF:

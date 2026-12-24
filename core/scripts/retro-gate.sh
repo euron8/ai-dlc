@@ -92,7 +92,7 @@ arm() {
     fi
   fi
   printf 'GATE-ARM %s %s examined=%s %s %s\n' "$id" "$verdict" "$n" "$loc" "$msg"
-  [ -z "$NONCE" ] || bash "$GC" --nonce "$NONCE" record "$id" "$verdict" "examined=$n" >/dev/null || { echo "retro-gate: gate-checkpoint.sh refused to record $id" >&2; exit 2; }
+  [ -z "$NONCE" ] || ( bash "$GC" --nonce "$NONCE" record "$id" "$verdict" "examined=$n" >/dev/null ) || { echo "retro-gate: gate-checkpoint.sh refused to record $id" >&2; exit 2; }
   N_EXAM=$((N_EXAM + n))
   case "$verdict" in
     PASS) N_PASS=$((N_PASS + 1)) ;;

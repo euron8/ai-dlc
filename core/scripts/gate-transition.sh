@@ -183,7 +183,7 @@ stop_if_refused() {
 : > "$W.inputs"
 input() { printf '%s: %s\n' "$1" "$2" >> "$W.inputs"; }
 # run <sibling> <args...>: the sibling under bash, stdout to $W.out, stderr to $W.err, status in RC.
-run() { local s="$1"; shift; bash "$SELF/$s" "$@" > "$W.out" 2> "$W.err" < /dev/null; RC=$?; }
+run() { local s="$1"; shift; ( bash "$SELF/$s" "$@" > "$W.out" 2> "$W.err" < /dev/null ); RC=$?; }
 first_line() { local l=""; IFS= read -r l < "$1" || true; printf '%s' "$l"; }
 tail_of() { cat "$W.out" "$W.err" 2> /dev/null | sed -n '1,12p'; }
 
@@ -300,7 +300,7 @@ map() {
   local sd="$1" b="$2"; shift 2
   set -f
   # shellcheck disable=SC2046
-  bash "$SELF/partition-review-diff.sh" --map "$WT" "$b" "$SHA" $(xcap) "$@" --shard-dir "$sd" > "$W.out" 2> "$W.err" < /dev/null
+  ( bash "$SELF/partition-review-diff.sh" --map "$WT" "$b" "$SHA" $(xcap) "$@" --shard-dir "$sd" > "$W.out" 2> "$W.err" < /dev/null )
   MAPRC=$?
   set +f
   MAPLINE="$(first_line "$W.out")"; [ -n "$MAPLINE" ] || MAPLINE="$(first_line "$W.err")"
@@ -462,7 +462,7 @@ case "$GATE" in
     g1_after_g3
     set -f
     # shellcheck disable=SC2046
-    bash "$SELF/partition-review-diff.sh" --route "$WT" "$PRIOR" "$SHA" $(xcap) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+    ( bash "$SELF/partition-review-diff.sh" --route "$WT" "$PRIOR" "$SHA" $(xcap) > "$W.out" 2> "$W.err" < /dev/null ); RC=$?
     set +f
     if [ "$RC" = 0 ]; then
       MANIFEST=none; ROUTE="record-only $(first_line "$W.out")"
@@ -537,14 +537,14 @@ case "$GATE" in
     input rule-a-base "$BKIND $BASE_A $BFILE"
     set -f
     # shellcheck disable=SC2046
-    bash "$SELF/partition-review-diff.sh" --gate1-rerun "$WT" "$BASE_A" "$SHA" $(xcap) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+    ( bash "$SELF/partition-review-diff.sh" --gate1-rerun "$WT" "$BASE_A" "$SHA" $(xcap) > "$W.out" 2> "$W.err" < /dev/null ); RC=$?
     set +f
     l="$(first_line "$W.out")"; [ -n "$l" ] || l="$(first_line "$W.err")"
     case "$RC:$l" in
       0:GATE1-SKIP*) input gate-log "$l" ;;
       *) input gate-log "Rule A: $l; the delta changes code, so gate 1 re-runs together with this gate 2 on the frozen sha $SHA12"
          G1P2="$NEXTP"; [ "$G1P" != 0 ] || G1P2=1
-         bash "$SELF/gate-transition.sh" "$G1IDX" 1 --pass "$G1P2" -C "$WT" --base "$BASE" --sprint "$SPRINT" --story-file "$STORY" > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+         ( bash "$SELF/gate-transition.sh" "$G1IDX" 1 --pass "$G1P2" -C "$WT" --base "$BASE" --sprint "$SPRINT" --story-file "$STORY" > "$W.out" 2> "$W.err" < /dev/null ); RC=$?
          if [ "$RC" = 0 ]; then
            input gate1-plan "$(first_line "$W.out")"
          else
@@ -574,7 +574,7 @@ case "$GATE" in
   if [ "$PASS" -ge 2 ]; then
     set -f
     # shellcheck disable=SC2046
-    bash "$SELF/partition-review-diff.sh" --route "$WT" "$PRIOR" "$SHA" $(xcap) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+    ( bash "$SELF/partition-review-diff.sh" --route "$WT" "$PRIOR" "$SHA" $(xcap) > "$W.out" 2> "$W.err" < /dev/null ); RC=$?
     set +f
     if [ "$RC" = 0 ]; then
       MANIFEST=none; ROUTE="record-only $(first_line "$W.out")"
@@ -691,7 +691,7 @@ $(tail_of)" "repair the story's status in the story worktree $WT (its story file
       done < "$p"
       [ "$hit" = 1 ] && [ -n "$n" ] || continue
       for c in "$PDIR"/*-gclose-p*.plan; do
-        [ -f "$c" ] && grep -qxF "nonce: $n" "$c" && return 0
+        [ -f "$c" ] && ( grep -qxF "nonce: $n" "$c" ) && return 0
       done
     done
     return 1
@@ -769,7 +769,7 @@ $(tail_of)" "repair what the validator names, then re-run gate-transition.sh $ID
   NONCE="$(sed -n 's/^GATE-RUN implementation-g3 arms [A-Z]* nonce=\([^ ]*\) .*/\1/p' "$W.out")"
   [ -n "$NONCE" ] || { refuse gate-run "gate-run.sh arms exited 0 and printed no nonce" "re-run gate-transition.sh $IDX 3"; stop_if_refused; }
   # Row 22's result, decided above, goes into the ledger gate-run.sh just opened.
-  bash "$SELF/gate-checkpoint.sh" --root "$ROOT" --nonce "$NONCE" record 22 "$C22RES" "$C22NOTE" > /dev/null 2> "$W.err" < /dev/null \
+  ( bash "$SELF/gate-checkpoint.sh" --root "$ROOT" --nonce "$NONCE" record 22 "$C22RES" "$C22NOTE" > /dev/null 2> "$W.err" < /dev/null ) \
     || { refuse check-22 "gate-checkpoint.sh record 22 $C22RES at nonce $NONCE failed: $(first_line "$W.err")" "repair the ledger directory, then re-run gate-transition.sh $IDX 3"; stop_if_refused; }
   LRSEEN=0
   while IFS= read -r l; do

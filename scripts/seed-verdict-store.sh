@@ -142,7 +142,7 @@ cat > "$work/unit.sh" <<'UNIT_END'
 w="$1"; k="$2"; fx="$3"
 [ ! -d "$w/.pr" ] || printf '%s\n' "$$" > "$w/.pr/$fx.k"
 PREPUSH_POOL_DEPTH=1 bash core/scripts/hermetic-run.sh "$fx" > "$w/$fx.out" 2>&1 < /dev/null; rc=$?
-if [ -n "$k" ]; then cp "$w/$fx.out" "$k/$fx.out" || rc=keep; fi
+if [ -n "$k" ]; then ( cp "$w/$fx.out" "$k/$fx.out" ) || rc=keep; fi
 printf '%s\n' "$rc" > "$w/$fx.rc"
 [ ! -d "$w/.pr" ] || : > "$w/.pr/$fx.k"
 UNIT_END
@@ -233,7 +233,7 @@ for fx in "$@"; do
 done
 if [ -n "$cons" ]; then
   [ "$conc" = 1 ] || { svs_cstart; svs_cwait; }
-  if [ -n "$keep" ]; then cp "$work/cons.out" "$keep/consumer.out" || { echo "seed-verdict-store: could not keep the consumer output in $keep" >&2; exit 2; }; fi
+  if [ -n "$keep" ]; then ( cp "$work/cons.out" "$keep/consumer.out" ) || { echo "seed-verdict-store: could not keep the consumer output in $keep" >&2; exit 2; }; fi
   case "$crc" in
     0|1) ;;
     *) n="$(grep -cE '@consumer (ok|FAIL)$' "$work/cons.out")" || n=0

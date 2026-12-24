@@ -1719,6 +1719,7 @@ sh_base_rc() { # <sh_prog> -> the receipt's status with $THEIRS REBOUND to $BASE
   # PREFIX ASSIGNMENTS, NEVER `env`: bash exports a temporary assignment before a FUNCTION call to
   # every command that function runs, and `env` is a binary the hermetic tool farm does not carry
   # (measured: every receipt exited 127 under it).
+  ( : )
   DIST="$DIST" BASE="$BASE" THEIRS="$BASE" CONSUMER="$CONSUMER" THEIRS_TREE="$THEIRS_TREE" \
     cr_run "$CONSUMER" bash -c "$1" </dev/null >/dev/null 2>&1
 }
@@ -2266,6 +2267,7 @@ consumer_reachable() {
     # NEVER emit a bare `:(exclude)`. Empty means the ledger is outside the tree, so there is
     # nothing of its to exclude — passing the empty pathspec would exclude everything and turn
     # this scan into a machine for false "absent" verdicts.
+    ( : )
     if [ -n "$LEDGER_TOP" ]; then
       cr_git "$CONSUMER" grep -qF -e "$_one" -- \
         ":(exclude)$LEDGER_TOP" ":(exclude)*/$SELF_BASE" >/dev/null 2>&1
@@ -3024,7 +3026,7 @@ while IFS="$(printf '\t')" read -r label ord directive; do
       # guards below -- never an evaluation at the caller's cwd.
       sh_prog="{ $rest
 }"
-      if ! bash -n -c "$sh_prog" >/dev/null 2>&1; then
+      if ! ( bash -n -c "$sh_prog" ) >/dev/null 2>&1; then
         emit NEEDS-REVIEW "$label" "unresolved: MALFORMED sh receipt — the one-liner does not parse ($(bash -n -c "$sh_prog" 2>&1 | head -1 | sed 's/^bash: -c: //')). This engine reads a receipt as ONE line, so a receipt written across two arrives here truncated at its first newline, usually inside a quote, a \$( ), after a trailing backslash or inside a heredoc. It was NOT evaluated, so this is not a verdict on the entry — and without this guard the syntax error's exit 2 would have read as CLOSE-CANDIDATE, the direction that retires a live entry. Rewrite the receipt on one line (printf '\\n' in place of a literal newline), then re-run."
         continue
       fi

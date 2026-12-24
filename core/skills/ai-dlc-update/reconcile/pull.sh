@@ -1756,7 +1756,7 @@ pl_bmad_probe() {
   [ -n "$cur" ] || { echo "NOTE bmad-probe SKIP rc=hash"; return 0; }
   rec="$(awk 'NR == 1 && $1 == "ai-dlc-bmad-manifest" && $2 == "1" {print $3}' "$CONSUMER/$BMAD_DIGEST_REL" 2>/dev/null)"
   if [ "$rec" = "$cur" ]; then echo "NOTE bmad-probe unchanged"; return 0; fi
-  AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$CONSUMER/scripts/ai-dlc/validate-bmad-invocations.sh" > "$RUN/bmad-probe.out" 2> "$RUN/bmad-probe.err"
+  ( AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$CONSUMER/scripts/ai-dlc/validate-bmad-invocations.sh" > "$RUN/bmad-probe.out" 2> "$RUN/bmad-probe.err" )
   rc=$?
   case "$rc" in
     0|1) ;;
@@ -1867,7 +1867,7 @@ pl_render_adjudications() {
   local reg="$CONSUMER/$PK_REGISTER_REL" t="$CONSUMER/$DECISIONS_REL" rc
   [ -s "$reg" ] || return 0
   command -v jq >/dev/null 2>&1 || { echo "pull: jq is not on PATH, so the layer-adjudication register's decisions rows were not rendered" >&2; pl_adj_fallback; return 0; }
-  bash "$R/layer-drift.sh" --list-adjudications "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$RUN/adj-list.out" 2> "$RUN/adj-list.err" < /dev/null
+  ( bash "$R/layer-drift.sh" --list-adjudications "$DIST" "$BASE" "$THEIRS" "$CONSUMER" > "$RUN/adj-list.out" 2> "$RUN/adj-list.err" < /dev/null )
   rc=$?
   if [ "$rc" -ne 0 ]; then echo "pull: layer-drift.sh --list-adjudications exited $rc, so the layer-adjudication register's decisions rows were not rendered (see $RUN/adj-list.err)" >&2; pl_adj_fallback; return 0; fi
   awk -F'\t' '$1 == "ADJUDICABLE" && length($4) == 40 && $4 !~ /[^0-9a-f]/ { print $4 }' "$RUN/adj-list.out" > "$RUN/adj-list.digests" || return 0
@@ -1934,7 +1934,7 @@ pl_merge_approval() {
   [ "$pw" != untangle ] || { echo "MERGE-NOT-PREAPPROVED an untangle run is never covered ($ph)"; return 1; }
   [ "$st" != on ] || { echo "MERGE-PREAPPROVED form=standing source=$sh"; return 0; }
   if [ "$pw" = approved ]; then
-    bt=""; [ ! -e "$gd/ai-dlc-pull/merge-approvals" ] || bt="$(awk -F'\t' -v h="$ph" '$1 == h { t = $2 } END { print t }' "$gd/ai-dlc-pull/merge-approvals" 2>/dev/null)" || bt=unreadable
+    bt=""; [ ! -e "$gd/ai-dlc-pull/merge-approvals" ] || bt="$( ( awk -F'\t' -v h="$ph" '$1 == h { t = $2 } END { print t }' "$gd/ai-dlc-pull/merge-approvals" 2>/dev/null ) )" || bt=unreadable
     [ -z "$bt" ] || [ "$bt" = "$2" ] || { echo "MERGE-NOT-PREAPPROVED the entry approved another pull ($ph, theirs $bt)"; return 1; }
     echo "MERGE-PREAPPROVED form=pull source=$ph"; return 0
   fi
@@ -1952,7 +1952,7 @@ pl_record_approval() {
   th="$(pl_theirs_sha)"
   out="$(pl_merge_approval "$CONSUMER" "$th")" || out=""
   if [ -f "$t" ]; then
-    awk -F'\t' '$1 != "merge-preapproved"' "$t" > "$RUN/decisions.noappr" || refuse "decisions-write" 2
+    ( awk -F'\t' '$1 != "merge-preapproved"' "$t" ) > "$RUN/decisions.noappr" || refuse "decisions-write" 2
     cmp -s "$RUN/decisions.noappr" "$t" || cat "$RUN/decisions.noappr" > "$t" || refuse "decisions-write" 2
   fi
   [ -n "$out" ] || return 0
@@ -1999,7 +1999,7 @@ pl_deliver() {
   pl_record_approval
   pl_bmad_probe
   # Step 8's drain reader: its rows are DECIDE rows for the model, which drains PUSH-CANDIDATE rows.
-  bash "$R/push-drain.sh" "$DIST" "$THEIRS" "$CONSUMER" > "$RUN/push-drain.out" 2> "$RUN/push-drain.err"
+  ( bash "$R/push-drain.sh" "$DIST" "$THEIRS" "$CONSUMER" > "$RUN/push-drain.out" 2> "$RUN/push-drain.err" )
   rc=$?
   [ "$rc" -eq 0 ] || echo "REFUSED push-drain rc=$rc"
   [ "$rc" -ne 0 ] || awk -F'\t' 'NF >= 2 {print "DECIDE " $1 " " $2 " drain"}' "$RUN/push-drain.out"
@@ -2076,12 +2076,12 @@ pl_deliver() {
   # An open PR is edited by NUMBER (its base stands); a failed edit or create is the push-red class: the branch is pushed,
   # fix gh and re-run deliver, which finds the PR through the lookup above.
   if [ -n "$prn" ]; then
-    gh pr edit "$prn" --body-file "$RUN/pr-body.md" > "$RUN/pr.out" 2>"$RUN/pr.err" || { echo "DECIDE pr-failed $RUN/pr.err"; exit 3; }
+    ( gh pr edit "$prn" --body-file "$RUN/pr-body.md" > "$RUN/pr.out" 2>"$RUN/pr.err" ) || { echo "DECIDE pr-failed $RUN/pr.err"; exit 3; }
     echo "DECIDE pr $pru updated"
     exit 0
   fi
   [ -n "$cut" ] || { echo "ASK base-confirm $br - No reflog line names the branch this one was cut from: which branch should the PR merge into? (premise: $(git -C "$CONSUMER" rev-parse --git-path logs/HEAD 2>/dev/null || echo .git/logs/HEAD):1)"; exit 3; }
-  url="$(gh pr create --base "$cut" --head "$br" --title "$subj" --body-file "$RUN/pr-body.md" 2>"$RUN/pr.err")" || { echo "DECIDE pr-failed $RUN/pr.err"; exit 3; }
+  url="$( ( gh pr create --base "$cut" --head "$br" --title "$subj" --body-file "$RUN/pr-body.md" 2>"$RUN/pr.err" ) )" || { echo "DECIDE pr-failed $RUN/pr.err"; exit 3; }
   echo "DECIDE pr $url opened"
   exit 0
 }

@@ -1834,7 +1834,7 @@ h9_scan() {
 # nothing when the id is on zero or several lines, so a copied marker never absorbs a second site. A marker whose
 # id has no row suppresses nothing and is itself a W-ALLOW-STALE row (stale in both directions). Returns 2 on a malformed or duplicate row (this file's own text is wrong).
 h9_join() {
-  awk -F'\t' -v KEEP="$4" -v NOTES="$5" '
+  ( awk -F'\t' -v KEEP="$4" -v NOTES="$5" '
     FILENAME == ARGV[1] { if ($0 ~ /^#/ || $0 == "") next
       if (NF != 3 || $1 == "" || $2 == "" || $3 == "" || $2 !~ /^[A-Za-z0-9_.-]+$/) { print "validate-fixture-hygiene: H9 malformed allowlist row: " $0 > "/dev/stderr"; bad = 1; next }
       if ($2 in AP) { print "validate-fixture-hygiene: H9 duplicate allowlist id " $2 > "/dev/stderr"; bad = 1; next }
@@ -1852,7 +1852,7 @@ h9_join() {
       for (k = 1; k <= no; k++) { split(ORPH[k], o, "\t"); print "W-ALLOW-STALE\t" o[1] "\t" o[2] "\tline " o[3] " carries # bl868-allow: " o[2] " and " o[4] }
       for (j = 1; j <= nr; j++) if (key[j] in SUP) HIT[key[j]] = 1; else print R[j] > KEEP
       for (s in SUP) if (!(s in HIT)) print "validate-fixture-hygiene: H9 NOTE -- " s " carries # bl868-allow: " SUP[s] " and the scan flags nothing there (the wait was fixed; drop the row and the marker)" > NOTES
-      close(KEEP); close(NOTES) }' "$1" "$2" "$3" || return 2
+      close(KEEP); close(NOTES) }' "$1" "$2" "$3" ) || return 2
   [ -f "$4" ] || : > "$4"; [ -f "$5" ] || : > "$5"
   return 0
 }

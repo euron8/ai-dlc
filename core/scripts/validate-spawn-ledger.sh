@@ -647,7 +647,7 @@ EOF
     echo "      stamp-story-provenance.sh --profile bug-story-provenance never ran on it from ${onebase}." >&2
     return 1
   fi
-  if ! grep -qxF -- "$sid" <<<"$stids"; then
+  if ! ( grep -qxF -- "$sid" <<<"$stids" ); then
     echo "FAIL: one-shot re-pointed after the story was stamped -- ${onebase} cites tool_use_id" >&2
     echo "      '${sid}', and the stamp on ${story} carries '$(printf '%s' "$stids" | tr '\n' ' ' | sed 's/ $//')'." >&2
     echo "      The stamp copies the one-shot's id verbatim, so they differ only if one moved." >&2

@@ -124,8 +124,8 @@ cfg() { # <mode> -> the resolver's answer, or die with its own message
 }
 
 GRAMMAR="$(cfg --grammar-file)"
-SCAN_ROOTS="$(cfg --scan-roots)"
-AREAS="$(cfg --areas)"
+SCAN_ROOTS="$(cfg --scan-roots)" || exit 2
+AREAS="$(cfg --areas)" || exit 2
 TOKEN_RE="$(cfg --token-re)"
 SLOT_RE="$(cfg --slot-re)"
 

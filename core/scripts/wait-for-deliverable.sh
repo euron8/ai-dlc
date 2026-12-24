@@ -1620,7 +1620,7 @@ is_delivered() {  # $1 = path, $2 = join epoch
   seal_of "$1"; id_sv_=$?
   if [ "$id_sv_" -eq 1 ] || admit_refused "$1"; then id_sv_=1; fi
   if [ "$id_sv_" -ne 2 ]; then
-    rm -f "$id_st_" 2>/dev/null; settle_memo "$id_st_" ""
+    ( rm -f "$id_st_" 2>/dev/null ); settle_memo "$id_st_" ""
     return "$id_sv_"
   fi
   settled "$1" "$id_st_"
@@ -1674,7 +1674,7 @@ admit_refused() {  # $1 = path
   if [ ! -f "$WD_SEAL" ]; then
     AD_MSG="no marker admission ran: content-seal.sh is missing beside this script ($WD_SEAL); reinstall ai-dlc"
   else
-    ar_o_="$(bash "$WD_SEAL" --admit-marker "$1" 2>&1)"; ar_rc_=$?
+    ar_o_="$( ( bash "$WD_SEAL" --admit-marker "$1" 2>&1 ) )"; ar_rc_=$?
     ar_o_="$(printf '%s' "$ar_o_" | tr '\n' ' ')"; ar_o_="${ar_o_% }"
     case "$ar_rc_" in
       0) AD_MSG="" ;;

@@ -1211,9 +1211,9 @@ _ai_dlc_memo_serve() { # <tmp> -> serve an uncacheable fill and discard it; 125 
 memo_show() {
   local _dist="$1" _ref="$2" _path="$3" _k _f _st _t
   _k="s $_dist $_ref:$_path"; _k="${_k//%/%25}"; _k="${_k//\//%2F}"
-  _ai_dlc_memo_open "$_k" || { git -C "$_dist" show "${_ref}:${_path}" 2>/dev/null; return $?; }
+  _ai_dlc_memo_open "$_k" || { ( git -C "$_dist" show "${_ref}:${_path}" 2>/dev/null ); return $?; }
   if [ -n "$_t" ]; then
-    git -C "$_dist" show "${_ref}:${_path}" > "$_t" 2>/dev/null
+    ( git -C "$_dist" show "${_ref}:${_path}" ) > "$_t" 2>/dev/null
     _st=$?
     if [ "$_st" -eq 0 ] || { [ "$_st" -eq 128 ] && _ai_dlc_memo_absent "$_dist" "$_ref" "$_path"; }; then
       _ai_dlc_memo_commit "$_f" "$_t" "$_st" || return 125
@@ -1252,10 +1252,10 @@ memo_has_path() {
   # The probe is a TEMP renamed onto `.s`, never an empty `.s` created in place: an empty `.s`
   # left behind by an uncacheable status would be read by the next HIT as `return ""`, which is
   # 255, the very wrong answer this guard exists to prevent.
-  _ai_dlc_memo_open "$_k" || { git -C "$_dist" cat-file -e "${_ref}:${_path}" 2>/dev/null; _st=$?
+  _ai_dlc_memo_open "$_k" || { ( git -C "$_dist" cat-file -e "${_ref}:${_path}" 2>/dev/null ); _st=$?
     [ "$_st" -eq 0 ] || _ai_dlc_memo_absent "$_dist" "$_ref" "$_path" || return 125; return "$_st"; }
   if [ -n "$_t" ]; then
-    git -C "$_dist" cat-file -e "${_ref}:${_path}" 2>/dev/null
+    ( git -C "$_dist" cat-file -e "${_ref}:${_path}" ) 2>/dev/null
     _st=$?
     # 128 is BOTH "absent" and "git could not answer" for `cat-file -e`; only the former is cached.
     if [ "$_st" -eq 0 ] || { [ "$_st" -eq 128 ] && _ai_dlc_memo_absent "$_dist" "$_ref" "$_path"; }; then

@@ -318,7 +318,7 @@ er_stage() {
 er_timing() { [ -z "${AI_DLC_PULL_TIMING:-}" ] || pk_timing "$@"; }
 er_direct() {
   local _t0="$SECONDS" _r=0
-  bash "$@" || _r=$?
+  ( bash "$@" ) || _r=$?
   er_timing "$1" "$_t0" ran
   return "$_r"
 }
@@ -337,7 +337,7 @@ er_bash() {
     _rc="$PK_RC"; _how=seeded
     [ -z "$ER_KEEP_STAGE" ] || printf '%s\n' "${1##*/}" >> "$ER_KEEP_STAGE/seed-hits"
   else
-    bash "$@" > "$_o" 2> "$_e" || _rc=$?
+    ( bash "$@" > "$_o" 2> "$_e" ) || _rc=$?
   fi
   [ -z "$ER_KEEP_STAGE" ] || pk_store "$ER_KEEP_STAGE" "$_o" "$_e" "$_rc" "$@" || : > "$ER_KEEP_STAGE/store-failed"
   cat "$_o"; cat "$_e" >&2

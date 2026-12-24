@@ -2,12 +2,12 @@
 # itself, seed.sh, the nine cli cells of cells.decl, and the resolver artifact-path-config.sh, which the
 # validator, the migration and the write guard each start as a program, in process or not. The migration starts only in process.
 # An inproc row counts one per CALL of the subject's entry (scripts/validate-fixture-invocations.sh, "THE fx_inproc UNIT").
-144 *
+153 *
 4 core/scripts/validate-artifact-paths.sh
 0 core/scripts/migrate-artifact-paths.sh
-134 core/scripts/artifact-path-config.sh
+143 core/scripts/artifact-path-config.sh
 3 core/hooks/ai-dlc-artifact-path-guard.sh
-9 inproc:core/scripts/validate-artifact-paths.sh
+11 inproc:core/scripts/validate-artifact-paths.sh
 3 inproc:core/scripts/migrate-artifact-paths.sh
 5 inproc:core/scripts/artifact-path-config.sh
 5 inproc:core/hooks/ai-dlc-artifact-path-guard.sh

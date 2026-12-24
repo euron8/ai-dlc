@@ -72,14 +72,17 @@
 #                   one line per UNREADABLE declaration in the consumer file, or nothing: an
 #                   `area:`-shaped file with no readable `areas:` block, a `not-sprint-ids:` header
 #                   carrying an inline value or no readable entry, and each `not-sprint-ids:` entry
-#                   that cannot be a mask. Diagnostic only: a finding is a line, never an exit code.
+#                   that cannot be a mask. A consumer file or a layer-contract.yaml that exists and
+#                   could not be read in full is one such line. Diagnostic only: a finding is a
+#                   line, never an exit code.
 #   --not-sprint-ids
 #                   the consumer's `not-sprint-ids:` block: literal ids that carry a sprint-token
 #                   shape and are NOT sprints (`s93-2`, `adr-s162`). Printed lowercased,
 #                   de-duplicated, one per line; only the entries that can be a mask (no `/`, no
 #                   whitespace or control character, and a --token-re match of their own). Empty
-#                   output, exit 0, when the file or the block is absent. The three readers of
-#                   real filenames mask each id out of a component before reading its tokens
+#                   output, exit 0, when the file or the block is absent; a file that exists and
+#                   could not be read in full is a refusal (exit 2), as it is for --areas. The three
+#                   readers of real filenames mask each id out of a component before reading its tokens
 #                   (apc_mask below); a component that is wholly a sprint token is never masked.
 #
 # SOURCED, this file defines apc_main and the mask helpers (apc_mask_load, apc_mask,
@@ -89,7 +92,14 @@
 #   0  -- resolved; the answer is on stdout
 #   2  -- usage error, no readable grammar, or an extraction that came back EMPTY. An empty
 #         area set makes every area inferred and an empty scan-root set makes every tree
-#         conforming, so both are refusals rather than empty output.
+#         conforming, so both are refusals rather than empty output. Also a read that FAILED, at
+#         the start (permissions) or partway (a byte that is not valid text in the locale); what
+#         was read before the failure is never the answer, and the tool's own line is on stderr:
+#           the grammar               --areas, --scan-roots
+#           the consumer file         --areas, --not-sprint-ids
+#           layer-contract.yaml       --areas, --not-sprint-ids, --consumer-file
+#         --scan-roots, --grammar-file and the ERE modes never use the contract, so they answer
+#         without it. --consumer-syntax reports a failed read as a line, exit 0.
 
 # --- the not-sprint-id mask, for the bash readers (sourced) ---------------------------------
 #
@@ -383,10 +393,25 @@ for c in ".claude/skills/ai-dlc/layer-contract.yaml" "core/skills/ai-dlc/layer-c
   [ -f "$c" ] && CONTRACT="$c" && break
 done
 
+# A read that failed, at the start or partway: the phrase every message about one carries, and the
+# --consumer-syntax form, which is a line and exit 0.
+UNREAD="could not be read in full (its permissions, or a byte that is not valid text in this locale)"
+syntax_unread() { printf '%s\n' "UNREADABLE DECLARATION: $1 $UNREAD, so what the project declares is unknown."; exit 0; }
+contract_value() { sed -n 's/^consumer_artifact_paths_file:[[:space:]]*//p' "$CONTRACT"; }
+
+# --scan-roots and --grammar-file never use the contract's answer, so an unreadable one does not
+# stop them; every other mode that reaches this point does.
 CONSUMER_AREAS_REL=""
 if [ -n "$CONTRACT" ]; then
-  CONSUMER_AREAS_REL="$(sed -n 's/^consumer_artifact_paths_file:[[:space:]]*//p' "$CONTRACT" \
-                        | head -1 | sed 's/[[:space:]]*$//' | tr -d '"')"
+  if [ "$MODE" = "--consumer-syntax" ]; then
+    CONSUMER_AREAS_REL="$(contract_value 2>/dev/null)" || syntax_unread "$CONTRACT"
+  else
+    CONSUMER_AREAS_REL="$(contract_value)" || case "$MODE" in
+      --scan-roots|--grammar-file) CONSUMER_AREAS_REL="" ;;
+      *) echo "$PROG: $CONTRACT $UNREAD, so the consumer file it names is unknown. Refusing rather than answering as if the project declared nothing." >&2; exit 2 ;;
+    esac
+  fi
+  CONSUMER_AREAS_REL="$(head -1 <<<"$CONSUMER_AREAS_REL" | sed 's/[[:space:]]*$//' | tr -d '"')"
 fi
 
 if [ "$MODE" = "--consumer-file" ]; then
@@ -401,6 +426,9 @@ fi
 # exactly two spaces; the next column-0 line ends the block.
 block_of() { awk -v h="$1:" '$0==h{f=1;next} f&&/^[^ ]/{f=0} f&&/^  [^ ]/{gsub(/^  /,"");print}' "$2"; }
 areas_of() { block_of areas "$1"; }
+# The refusals for a consumer file and a grammar whose read failed; awk's own line precedes each.
+grammar_unread() { echo "$PROG: $GRAMMAR $UNREAD, so what it declares is unknown. Refusing rather than answering from the part that was read." >&2; exit 2; }
+consumer_unread() { echo "$PROG: $CONSUMER_AREAS_REL $UNREAD, so what it declares is unknown. Refusing rather than answering as if it declared nothing." >&2; exit 2; }
 
 # A not-sprint id that can be a mask: lowercased, no `/`, no whitespace or control character, and
 # a sprint-token match of its own (an entry without one would mask nothing). Reads entries on
@@ -409,7 +437,8 @@ nsi_filter() { awk -v re="$TOKEN_RE" -v want="$1" '{ l = tolower($0); ok = (l !~
 
 if [ "$MODE" = "--not-sprint-ids" ]; then
   [ -n "$CONSUMER_AREAS_REL" ] && [ -f "$CONSUMER_AREAS_REL" ] || exit 0
-  block_of not-sprint-ids "$CONSUMER_AREAS_REL" | nsi_filter 1
+  _nsi="$(block_of not-sprint-ids "$CONSUMER_AREAS_REL")" || consumer_unread
+  nsi_filter 1 <<<"$_nsi" || exit 2
   exit 0
 fi
 
@@ -430,7 +459,8 @@ fi
 if [ "$MODE" = "--grammar-file" ]; then printf '%s\n' "$GRAMMAR"; exit 0; fi
 
 if [ "$MODE" = "--scan-roots" ]; then
-  out="$(awk '/^```scan-roots$/{f=1;next} f&&/^```/{f=0} f' "$GRAMMAR" | grep -E '.')"
+  out="$(awk '/^```scan-roots$/{f=1;next} f&&/^```/{f=0} f' "$GRAMMAR")" || grammar_unread
+  out="$(grep -E '.' <<<"$out")"
   [ -n "$out" ] || { echo "$PROG: extracted ZERO scan roots from $GRAMMAR. An empty root set reports a fully-conforming tree without reading one file." >&2; exit 2; }
   printf '%s\n' "$out"; exit 0
 fi
@@ -454,7 +484,8 @@ fi
 if [ "$MODE" = "--consumer-syntax" ]; then
   [ -n "$CONSUMER_AREAS_REL" ] || exit 0
   [ -f "$CONSUMER_AREAS_REL" ] || exit 0
-  if [ -z "$(areas_of "$CONSUMER_AREAS_REL")" ] \
+  _areas="$(areas_of "$CONSUMER_AREAS_REL" 2>/dev/null)" || syntax_unread "$CONSUMER_AREAS_REL"
+  if [ -z "$_areas" ] \
      && grep -qE '^area:[[:space:]]*[^[:space:]]' "$CONSUMER_AREAS_REL"; then
     printf '%s\n' "UNREADABLE DECLARATION: ${CONSUMER_AREAS_REL} carries $(grep -cE '^area:[[:space:]]*[^[:space:]]' "$CONSUMER_AREAS_REL") 'area:' line(s) and no readable 'areas:' block, so NONE of them is being read. The one reader takes an 'areas:' header at column 0 with each area indented exactly two spaces beneath it. Rewrite the block in that shape; the areas below are inferred only because the declaration could not be parsed."
   fi
@@ -465,6 +496,7 @@ if [ "$MODE" = "--consumer-syntax" ]; then
   # One awk pass names the first two shapes; the block runs from the exact header to the next line
   # whose first character is not whitespace. A tab or CR is shown as \t or \r.
   grep -qE '^not-sprint-ids:' "$CONSUMER_AREAS_REL" || exit 0
+  _nsi="$(block_of not-sprint-ids "$CONSUMER_AREAS_REL" 2>/dev/null)" || syntax_unread "$CONSUMER_AREAS_REL"
   awk -v f="$CONSUMER_AREAS_REL" '
     function shown(s) { gsub(/\t/, "\\t", s); gsub(/\r/, "\\r", s); return s }
     /^not-sprint-ids:/ && $0 != "not-sprint-ids:" {
@@ -475,7 +507,6 @@ if [ "$MODE" = "--consumer-syntax" ]; then
     b && $0 !~ /^[[:space:]]*$/ && $0 !~ /^  [^ ]/ {
       printf "UNREADABLE DECLARATION: %s %cnot-sprint-ids:%c line %c%s%c is not read: an entry is indented exactly two spaces, then the id, with no tab.\n", f, 39, 39, 39, shown($0), 39
     }' "$CONSUMER_AREAS_REL"
-  _nsi="$(block_of not-sprint-ids "$CONSUMER_AREAS_REL")"
   if grep -qxE 'not-sprint-ids:' "$CONSUMER_AREAS_REL" && [ -z "$_nsi" ]; then
     printf '%s\n' "UNREADABLE DECLARATION: ${CONSUMER_AREAS_REL} carries a 'not-sprint-ids:' header with no readable entry beneath it, so no id is declared. Indent each id exactly two spaces beneath the header."
   fi
@@ -488,7 +519,7 @@ if [ "$MODE" = "--consumer-syntax" ]; then
   exit 0
 fi
 
-CORE_AREAS="$(areas_of "$GRAMMAR")"
+CORE_AREAS="$(areas_of "$GRAMMAR")" || grammar_unread
 [ -n "$CORE_AREAS" ] || { echo "$PROG: extracted ZERO areas from $GRAMMAR. Without them every area is inferred and every caller reports nothing." >&2; exit 2; }
 
 # THE CONSUMER'S OWN AREAS ARE READ, NOT ONLY POINTED AT. Core prescribes the grammar; the
@@ -497,7 +528,7 @@ CORE_AREAS="$(areas_of "$GRAMMAR")"
 # consults is the inert-mechanism class.
 CONSUMER_AREAS=""
 if [ -n "$CONSUMER_AREAS_REL" ] && [ -f "$CONSUMER_AREAS_REL" ]; then
-  CONSUMER_AREAS="$(areas_of "$CONSUMER_AREAS_REL")"
+  CONSUMER_AREAS="$(areas_of "$CONSUMER_AREAS_REL")" || consumer_unread
 fi
 
 printf '%s\n%s\n' "$CORE_AREAS" "$CONSUMER_AREAS" | grep -E '.' | sort -u
