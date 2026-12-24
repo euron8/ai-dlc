@@ -266,6 +266,7 @@ while IFS="$hr_tab" read -r f k a b c; do
          dup) printf 'hermetic-run: %s: two declared tools share the basename %s -- the sandbox farm holds one\n' "$HR_FX" "$b" >&2 ;;
          plusdir) printf 'hermetic-run: %s: inputs.decl marks a directory with + (KEYED outside the universe); only a file may carry it: %s/\n' "$HR_FX" "$b" >&2 ;;
          plusbang) printf 'hermetic-run: %s: inputs.decl carries + and ! on one line; a line carries one marker: %s\n' "$HR_FX" "$b" >&2 ;;
+         pywrap) printf 'hermetic-run: %s: the package files of a declared script could not be listed, so its sandbox would lack them -- %s\n' "$HR_FX" "$b" >&2 ;;
          plushash) printf 'hermetic-run: %s: the + file %s could not be hashed, so it has no key value\n' "$HR_FX" "$b" >&2 ;;
          rnopath) printf 'hermetic-run: %s: git.decl range names no path: %s\n' "$HR_FX" "$b" >&2 ;;
          rabs) printf 'hermetic-run: %s: git.decl range path must be repo-relative with no .. and no leading -: %s\n' "$HR_FX" "$b" >&2 ;;

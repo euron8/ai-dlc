@@ -248,6 +248,7 @@ g_probe_keys() { # <probe dir> <hook path>: rewrite .dkeys from the probe tree's
 #       A respelling: a new row `!<path>` is accepted when the same fixture drops the base row `<path>`, bare and for
 #       that same path, and its row count does not grow. It keys the same bytes; an `inproc:` row needs the `!` (the
 #       invocation judge's J4). Each one prints one `respelling accepted:` line.
+#       And one row by name: py-unit's `core/scripts/ai_dlc/`, the package its unit tests run whole.
 #   r4  a malformed row: a class other than whole|legacy, or a duplicate
 #   r5  a distribution tree (its index tracks .githooks/pre-push) whose list is not tracked, or whose two hooks do
 #       not both define readset_invalidation_guard and call it after apply_readset_skip
@@ -287,7 +288,7 @@ g_ratchet() { # <root> <base list file, or empty when the base has none> <check 
                 if (l == "" || substr(l, 1, 1) == "#") continue
                 B[a[1] "\t" a[2]] = 1; BC[a[1]]++; nb++ }
               if (r < 0) { print "r3 the base list cannot be read"; exit }
-              for (k in L) if (!(k in B)) { split(k, a, "\t"); pl = nparent(a[1], a[2])
+              for (k in L) if (!(k in B) && k != "py-unit\tcore/scripts/ai_dlc/") { split(k, a, "\t"); pl = nparent(a[1], a[2])
                 if (pl != "") { print "invalidation-guard ratchet: narrowing accepted: " a[1] " " pl " -> " a[2] > ENVIRON["G_NAR"]; continue }
                 pl = bparent(a[1], a[2])
                 if (pl != "") { print "invalidation-guard ratchet: respelling accepted: " a[1] " " pl " -> " a[2] > ENVIRON["G_NAR"]; continue }

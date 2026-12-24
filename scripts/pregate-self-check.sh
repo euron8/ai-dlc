@@ -51,8 +51,7 @@
 # be pointed at an older checkout (its validators judge that tree) while the grammar stays the current one. A checkout is
 # refused (exit 2) when its hook lacks one of the four functions read out of it (inputs_decl_ratchet,
 # readset_invalidation_guard, readset_excluded_re, ps_slug), its `PS_DECL_ROOT="..."` line or a step statement section v
-# reads, when its scripts/validate-verdict-identity.sh lacks the `w2_pkg=...; w2_decl=...` line, or when the plan shape
-# step's inputs.decl is missing, empty or holds a `*` line.
+# reads, or when the plan shape step's inputs.decl is missing, empty or holds a `*` line.
 #
 # The hook a push runs is the one git resolves (core.hooksPath honoured); it must exist and be byte-identical to
 # $ROOT/.githooks/pre-push, else exit 2. A scratch root with no core.hooksPath therefore refuses (no hook would run).
@@ -462,9 +461,8 @@ X_RE="$( . "$W/fn/readset_excluded_re" && readset_excluded_re )" && [ -n "$X_RE"
 # core/fixtures/<f>/.dist-only fires hygiene: its arm H15 reads the marker to decide whether each fixture ships.
 # The in-process step also reads each fixture's DECLARED SUBJECTS (its guard line, its entry functions, its presence), so
 # v_subjects derives them from the tree's inputs.decl files: each required (`!`) file line whose name ends in `.sh` or has no dot.
-# The identity trigger is what the validator's three parts read: the pathspec of its arm W1, which holds the validator and
-# both pre-push hooks, and for its arm W2 every path under the package directory, whatever its extension, and the one
-# inputs.decl. Both W2 names are read on every run out of the validator's own `w2_pkg=...; w2_decl=...` line.
+# The identity trigger is what the validator's two parts read: the pathspec of its arm W1, which holds the validator and
+# both pre-push hooks.
 # The rules step also opens each file the fixture contract cites (arm A7) and fails a `paths:` glob that matches no tracked
 # file (arm A2), so its trigger takes a names list, derived on every run: every path v_cited reads out of the contract, a
 # superset of the files A7 opens, and every path the diff deletes, since only a deletion can empty a glob.
@@ -484,8 +482,6 @@ V_RAT=scripts/invalidation-guard.sh
 V_ENV=scripts/validate-fixture-git-env.sh
 V_PLA=scripts/validate-plan-shape.sh
 V_CON=.claude/rules/fixture-contract.md
-V_NL='
-'
 mkdir -p "$W/v" || exit 2
 v_refuse() { printf 'pregate-self-check: section v cannot run: %s\n' "$1" >&2; [ -z "${2:-}" ] || sed 's/^/     /' "$2" >&2; exit 2; }
 v_stmts() { # <validator path or function name>: the hook's column-0 step statements whose COMMAND holds that word, one joined line each
@@ -524,16 +520,13 @@ v_cited() { # <file>: each segment between backticks that holds a `/` and no whi
   # is split, never a line at a time: a code span there wraps lines, and pairing backticks per line misreads what follows it.
   ( awk 'BEGIN { RS = "`" } /\// && !/[[:space:]]/ && !S[$0]++' "$1" )
 }
-v_w2() { # <validator>: arm W2's package directory, then its inputs.decl, one a line
-  ( awk '/^w2_pkg=[A-Za-z0-9_.\/-]+; w2_decl=[A-Za-z0-9_.\/-]+$/ { split($0, a, /[=;]/); print a[2]; print a[4] }' "$1" )
-}
 v_decl() { # <a step's inputs.decl>: its paths, one a line, one leading `!` or `+` dropped; non-zero when it names none or a line holds `*`
   ( awk '{ sub(/\r$/, "") } !/[^ \t]/ || /^#/ { next } { sub(/^[!+]/, ""); if ($0 == "" || /[*]/) b = 1; n++; print }
     END { exit (n && !b) ? 0 : 1 }' "$1" )
 }
 v_fires() { # <hygiene|inprocess|receipts|rules|identity|ratchet|gitenv|planshape> <path> <names, one a line: hygiene's allowlists,
-  # inprocess's declared subjects, the contract's cited paths and the deleted paths for rules, v_w2's two lines for identity,
-  # v_decl's lines for planshape; receipts, ratchet and gitenv read none>
+  # inprocess's declared subjects, the contract's cited paths and the deleted paths for rules,
+  # v_decl's lines for planshape; receipts, identity, ratchet and gitenv read none>
   local v_d
   case "$1" in
     hygiene) case "$2" in
@@ -573,7 +566,6 @@ $3
 $2
 "*) return 0 ;; esac ;;
     identity) case "$2" in
-        "${3%%$V_NL*}"/*|"${3#*$V_NL}") return 0 ;; # W2, first: its inputs.decl is under core/fixtures/
         core/fixtures/*) ;; # W1's pathspec excludes it, and core/*.sh below would match it
         .githooks/*|core/git-hooks/*|core/*.sh|scripts/*.sh) return 0 ;;
       esac ;;
@@ -591,7 +583,7 @@ $2
   return 1
 }
 v_hits() { local p; while IFS= read -r p; do v_fires "$1" "$p" "$2" && printf '%s\n' "$p"; done; return 0; } # <kind> <names>, paths on stdin
-# The self-probe: v_subjects, v_cited, v_w2 and v_decl each read their seed exactly, then every path of <kind>.yes fires and none of <kind>.no does.
+# The self-probe: v_subjects, v_cited and v_decl each read their seed exactly, then every path of <kind>.yes fires and none of <kind>.no does.
 printf '%s\n' '# !p/comment.sh' '!p/x.sh' '!.p/noext' '+p/plus.sh' '!p/dir/' '!p/x.md' '' > "$W/v/seed.decl"
 printf '!+p/cr.sh\r\n' >> "$W/v/seed.decl"
 v_subjects "$W/v/seed.decl" > "$W/v/seed.got" || v_refuse "the declared-subject derivation failed on its seeded inputs.decl"
@@ -601,10 +593,6 @@ printf '%s\n' 'A `p/a.sh` and `p/run --x' 'q/tail` then `p/b.decl`, `p/a.sh`, `n
 v_cited "$W/v/cited.seed" > "$W/v/cited.got" || v_refuse "the cited-path derivation failed on its seeded contract"
 printf '%s\n' p/a.sh p/b.decl '<f>/c' p/d | cmp -s - "$W/v/cited.got" \
   || v_refuse "the cited-path derivation misread its seeded contract, so it cannot be trusted on the tree; it read:" "$W/v/cited.got"
-printf '%s\n' '# w2_pkg=p/no; w2_decl=p/no.decl' 'w2_pkg=p/pkg; w2_decl=core/fixtures/pd/inputs.decl' '  w2_pkg=p/no' > "$W/v/w2.seed"
-v_w2 "$W/v/w2.seed" > "$W/v/w2.got" || v_refuse "the arm W2 name derivation failed on its seeded line"
-printf '%s\n' p/pkg core/fixtures/pd/inputs.decl | cmp -s - "$W/v/w2.got" \
-  || v_refuse "the arm W2 name derivation misread its seeded line, so it cannot be trusted on $V_VID; it read:" "$W/v/w2.got"
 printf '%s\n' '# c/no' '' core/ '!p/need.txt' '+q/plus.txt' '!d/' .h/x > "$W/v/decl.seed"; printf 'r/cr\r\n' >> "$W/v/decl.seed"
 v_decl "$W/v/decl.seed" > "$W/v/decl.got" || v_refuse "the step declaration parse failed on its seed"
 printf '%s\n' core/ p/need.txt q/plus.txt d/ .h/x r/cr | cmp -s - "$W/v/decl.got" \
@@ -633,10 +621,9 @@ printf '%s\n' .claudex/a.md core/CLAUDE.md CLAUDE.md.bak docs/invariant-index.md
   scripts/validate-claude-rules.sh.bak scripts/a.sh core/fixtures/a/run.sh core/fixtures/libx/a.sh core/fixtures/a/inputs.declx \
   core/fixtures/f/.dist-onlyx core/fixtures/f/.undeclarablex xp/allow.txt > "$W/v/rules.no"
 printf '%s\n' .githooks/pre-push .githooks/commit-msg core/git-hooks/pre-push core/scripts/a.sh core/skills/a/b/c.sh core/fixturesx/a.sh \
-  scripts/validate-verdict-identity.sh scripts/a/b.sh p/pkg/a.py p/pkg/tests/data.txt core/fixtures/pd/inputs.decl > "$W/v/identity.yes"
+  scripts/validate-verdict-identity.sh scripts/a/b.sh > "$W/v/identity.yes"
 printf '%s\n' core/fixtures/a/run.sh core/fixtures/lib/a.sh p/allow.txt .githooksx/a core/scripts/a.awk core/scripts/a.shx scripts/a.txt \
-  xscripts/a.sh CLAUDE.md docs/backlog.md p/pkgx/a.py xp/pkg/a.py p/pkg core/fixtures/pd/inputs.declx core/fixtures/pd/run.sh \
-  core/fixtures/pdx/inputs.decl core/fixtures/a/inputs.decl > "$W/v/identity.no"
+  xscripts/a.sh CLAUDE.md docs/backlog.md core/scripts/ai_dlc/a.py core/fixtures/py-unit/inputs.decl core/fixtures/a/inputs.decl > "$W/v/identity.no"
 printf '%s\n' core/fixtures/a/inputs.decl docs/inputs-decl-whole-rows.tsv .githooks/pre-push core/git-hooks/pre-push \
   scripts/invalidation-guard.sh > "$W/v/ratchet.yes"
 printf '%s\n' core/fixturesx/a/inputs.decl core/fixtures/a/inputs.declx core/fixtures/a/xinputs.decl core/fixtures/a/spans.decl \
@@ -649,7 +636,7 @@ printf '%s\n' core/fixturesx/a.sh core/fixtures/a/run.shx core/fixtures/a/inputs
 printf '%s\n' core/a core/a/b.sh p/need.txt q/plus.txt d/a .h/x r/cr > "$W/v/planshape.yes"
 printf '%s\n' corex/a core xcore/a x/core/a p/need.tx p/need.txtx p/need.txt/a xp/need.txt q/plus d .h c/no README.md > "$W/v/planshape.no"
 for v_k in hygiene inprocess receipts rules identity ratchet gitenv planshape; do
-  v_n=p/allow.txt; [ "$v_k" != inprocess ] || v_n="$(cat "$W/v/seed.got")"; [ "$v_k" != identity ] || v_n="$(cat "$W/v/w2.got")"
+  v_n=p/allow.txt; [ "$v_k" != inprocess ] || v_n="$(cat "$W/v/seed.got")"
   [ "$v_k" != planshape ] || v_n="$(cat "$W/v/decl.got")"
   cat "$W/v/$v_k.yes" "$W/v/$v_k.no" | v_hits "$v_k" "$v_n" > "$W/v/$v_k.got"
   ( cmp -s "$W/v/$v_k.got" "$W/v/$v_k.yes" ) || v_refuse "the $v_k trigger matcher misread its seeded probe, so it cannot be trusted on the diff; it fired on:" "$W/v/$v_k.got"
@@ -660,8 +647,6 @@ v_n="$(grep -c '^[A-Z0-9]*_ALLOW_REL=' "$ROOT/$V_HYG")" || v_n=0
   || v_refuse "$V_HYG has $v_n allowlist name line(s) (*_ALLOW_REL=), and these names were read from them: ${V_ALLOW:-none}"
 V_SUBJ="$(v_subjects "$ROOT"/core/fixtures/*/inputs.decl)" && [ -n "$V_SUBJ" ] \
   || v_refuse "no declared subject could be read from $ROOT/core/fixtures/*/inputs.decl"
-V_W2="$(v_w2 "$ROOT/$V_VID")" && [ "$(grep -c . <<<"$V_W2")" = 2 ] \
-  || v_refuse "$V_VID holds no single \`w2_pkg=<dir>; w2_decl=<file>\` line; read: ${V_W2:-nothing}"
 V_PLD="$(sed -n 's/^PS_DECL_ROOT="\([^"$]*\)"$/\1/p' "$TREE_HOOK")"
 [ "$(grep -c . <<<"$V_PLD")" = 1 ] || v_refuse "$TREE_HOOK holds no single PS_DECL_ROOT=\"<dir>\" line; read: ${V_PLD:-nothing}"
 v_n="$( . "$W/fn/ps_slug" && ps_slug "$(sed -n 's/^step "\([^"]*\)".*/\1/p' "$W/v/planshape.stmt")" )" && [ -n "$v_n" ] \
@@ -681,8 +666,7 @@ for v_k in hygiene receipts; do v_hits "$v_k" "$V_ALLOW" < "$W/v/changed" > "$W/
 v_hits inprocess "$V_SUBJ" < "$W/v/changed" > "$W/v/inprocess.hits"
 v_hits rules "$V_CITE
 $(cat "$W/v/deleted")" < "$W/v/changed" > "$W/v/rules.hits"
-v_hits identity "$V_W2" < "$W/v/changed" > "$W/v/identity.hits"
-for v_k in ratchet gitenv; do v_hits "$v_k" "" < "$W/v/changed" > "$W/v/$v_k.hits"; done
+for v_k in identity ratchet gitenv; do v_hits "$v_k" "" < "$W/v/changed" > "$W/v/$v_k.hits"; done
 v_hits planshape "$V_PLN" < "$W/v/changed" > "$W/v/planshape.hits"
 V_CLONE=""
 v_clone() { # a stacked release's tree for every step here: HEAD, with origin/main read as the stacked base; made at most once

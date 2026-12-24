@@ -8,9 +8,8 @@
 # current sha names its one READSET_VS_FORMAT line and carries a reason, and no sha has two rows.
 #
 # Arm W1 (below the identity check) holds every verdict-store and pass-record writer site to a reviewed row.
-# Arm W2 (below W1) holds the unit-test fixture's declaration to the Python package's file list, file for file.
 #
-# Exit: 0 every pre-push hook passes and W1 and W2 hold; 1 a hook fails or an arm fails; 2 no hook.
+# Exit: 0 every pre-push hook passes and W1 holds; 1 a hook fails or the arm fails; 2 no hook.
 # `--sha <hook>` prints that hook's semantic sha and exits 0.
 set -u
 
@@ -81,37 +80,6 @@ else
   done < <(grep -v '^BADROW	' "$vw_t/rows" | LC_ALL=C sort | LC_ALL=C comm -13 <(LC_ALL=C sort "$vw_t/sites") -)
 fi
 
-# W2: THE FIXTURE THAT RUNS THE WHOLE PYTHON PACKAGE DECLARES EVERY FILE OF IT. core/fixtures/py-unit runs every test
-# of core/scripts/ai_dlc/ on a copy that holds only the files its inputs.decl names, and its recorded pass is reused
-# while its key rows hold. A package file with no line is therefore neither run nor keyed: its tests are left out
-# without a word, and an edit to it reuses the old pass. The package's files are git's (tracked, plus untracked and not
-# ignored: the population a declared directory is copied by). The lines are the file lines of that inputs.decl under
-# the package, read as readset_decl_parse reads them (CR stripped, blank and `#` lines dropped, leading `!`/`+`
-# dropped). The two are equal as sets: a file with no line fails, and so does a line with no file. A whole-directory
-# line is not a file line, so every file under it fails here (scripts/invalidation-guard.sh r3 refuses a new one).
-# A tree with neither the package nor the fixture (a probe world) is not judged.
-w2_pkg=core/scripts/ai_dlc; w2_decl=core/fixtures/py-unit/inputs.decl
-if [ -d "$w2_pkg" ] || [ -f "$w2_decl" ]; then
-  : > "$t/w2.files"; : > "$t/w2.rows"
-  git ls-files -co --exclude-standard -- "$w2_pkg" 2> /dev/null | LC_ALL=C sort -u > "$t/w2.files"
-  [ ! -f "$w2_decl" ] || awk -v p="$w2_pkg/" '
-    { sub(/\r$/, "") }
-    $0 == "" || /^#/ { next }
-    { while (substr($0, 1, 1) == "!" || substr($0, 1, 1) == "+") $0 = substr($0, 2) }
-    index($0, p) == 1 && $0 !~ /\/$/ { print }' "$w2_decl" | LC_ALL=C sort -u > "$t/w2.rows"
-  w2_nf="$(grep -c . "$t/w2.files")" || w2_nf=0
-  w2_nr="$(grep -c . "$t/w2.rows")" || w2_nr=0
-  if [ "$w2_nf" -eq 0 ] || [ "$w2_nr" -eq 0 ]; then
-    printf '   W2: %s/ holds %s file(s) and %s names %s of them: an empty side means the arm observed nothing\n' "$w2_pkg" "$w2_nf" "$w2_decl" "$w2_nr"; rc=1
-  else
-    while IFS= read -r l; do
-      printf '   W2: %s: a package file %s does not name, so the unit-test fixture neither runs it nor is keyed on it and would reuse its recorded pass -- add the line `%s` there\n' "$l" "$w2_decl" "$l"; rc=1
-    done < <(LC_ALL=C comm -23 "$t/w2.files" "$t/w2.rows")
-    while IFS= read -r l; do
-      printf '   W2: %s: %s names a file the package does not hold (stale; delete the line, or restore the file)\n' "$l" "$w2_decl"; rc=1
-    done < <(LC_ALL=C comm -13 "$t/w2.files" "$t/w2.rows")
-  fi
-fi
 # VS-WRITERS_BEGIN
 # VS-WRITER not-a-pass .githooks/pre-push DURATIONS_RECORD="$GITDIR/ai-dlc-fixture-durations"
 # VS-WRITER not-a-pass .githooks/pre-push LASTRUN_RECORD="$GITDIR/ai-dlc-fixture-durations.last"
