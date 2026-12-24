@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1405.0] - 2026-12-24
+
+### Core scripts can be written in Python (BL-1384)
+
+This release adds the Python package that core scripts will move into, and the way a script starts it. No script moves yet, so nothing you run behaves differently, except the update check below.
+
+- The package installs to `scripts/ai-dlc/ai_dlc/`. It reads files from disk, from a git ref or from memory, reads git history, runs other programs, and finds the project root by the same rules as the shell scripts. It needs Python 3.9 or newer and nothing else.
+- `scripts/ai-dlc/py-exec.sh` starts it. If the package is missing, or `python3` is missing, too old or cannot be run, it says so and exits 2.
+- The new fixture `py-unit` runs the package's own unit tests. It names each package file it runs, and a push of this repository fails when the package holds a file the fixture does not name.
+- An update compares how the old and new release judge your stored adversarial reviews. That check used to run `validate-adversarial-convergence.sh` without six scripts it loads. It could not say whether a review should have been split into sections, and it could not judge how a story elicitation was split. It gave no final verdict on a series with a resolution record, or on a review run in parts after the first pass. All of these are judged now, so an update can report changed verdicts on reviews it could not judge before.
+- That check, and the one for stored gate verdicts, also carry the Python package once a release has it.
+
 ## [0.1404.0] - 2026-12-24
 
 ### An edit made while a gate repair is owed no longer searches the repair records of older sprints (BL-1377)

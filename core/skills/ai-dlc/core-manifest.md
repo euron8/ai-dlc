@@ -302,6 +302,7 @@ core_manifest:
   - fixtures/emit-report-refusal/**
   - fixtures/relabel-theirs-collision/**
   - fixtures/pull-resolve-empty-range/**
+  - fixtures/py-unit/**
   - fixtures/relocation-preclassify/**
   - fixtures/preclassify-rename-row/**
   - fixtures/requirements-step/**

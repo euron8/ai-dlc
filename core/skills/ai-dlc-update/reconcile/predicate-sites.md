@@ -143,9 +143,18 @@ there. Every such input is therefore passed explicitly:
   Drop one and that side has no copy of it: without the module the side prints a NOTE, exits 2
   and yields no verdict on any series; without `validate-suppression-lifetime.sh` no waiver
   resolves and every `FAIL_WAIVED` counts as a FAIL on both sides.
+  A `reads:` member ending in `/` is a directory: every file under it is materialized. Both entries that run
+  `validate-adversarial-convergence.sh` carry `core/scripts/py-exec.sh` and the package `core/scripts/ai_dlc/`; a
+  release that has neither materializes neither, and the row is unchanged.
   `--series --sprint <N>` is the form the consumer's own gate runs and `invoke-sprint:` declares it;
   `--series` alone is the fallback. The per-pass form needs a gate type per file, which neither
   grammar can derive.
+- `validate-adversarial-convergence.sh` loads `partition-document.sh`, `partition-subject.sh`, `era-token.sh`,
+  `resolve-record.sh`, `merge-adversarial-shards.sh` and `content-seal.sh` from beside itself, so its own entry carries
+  them. Drop one and both sides answer alike without judging: arm K2 says "not installed beside this validator", a
+  series naming a `resolves_divergence:` record exits 2, and so does arm N or R on a sharded pass after the first;
+  without the merge arm L stays PENDING and an elicitation missing a shard reads PASS; without `content-seal.sh` no
+  merged pass is attested.
 - the escalations file is passed as `AI_DLC_ESCALATIONS`, resolved once from the consumer's
   `docs/escalations/pending.md`. `validate-gate-adjudication.sh` reads it in `--series` mode
   whenever a verdict in scope carries `FAIL_WAIVED`; searched under the probe root it is absent
@@ -176,7 +185,7 @@ and the values stay in the detector's own rows.
 
 ## Sites
 
-reads: core/scripts/validate-adversarial-convergence.sh
+reads: core/scripts/validate-adversarial-convergence.sh core/scripts/partition-document.sh core/scripts/partition-subject.sh core/scripts/era-token.sh core/scripts/resolve-record.sh core/scripts/merge-adversarial-shards.sh core/scripts/content-seal.sh core/scripts/py-exec.sh core/scripts/ai_dlc/
 entry: core/scripts/validate-adversarial-convergence.sh
 corpus: *adversarial*p*.md
 series: s/(pass|p)[0-9]+\.md$//
@@ -192,7 +201,7 @@ invoke: {series}
 pass: s/^VALIDATE-PROVENANCE-BLOCK: PASS .*/PASS/p
 verdict: s/^FAIL: ([A-Za-z0-9_-]+).*/\1/p
 
-reads: core/scripts/validate-gate-adjudication.sh core/scripts/gate_adjudication.py core/schemas/gate-adjudication-verdict.json core/skills/ai-dlc/enforcement-map.yaml core/scripts/validate-adversarial-convergence.sh core/scripts/validate-suppression-lifetime.sh
+reads: core/scripts/validate-gate-adjudication.sh core/scripts/gate_adjudication.py core/schemas/gate-adjudication-verdict.json core/skills/ai-dlc/enforcement-map.yaml core/scripts/validate-adversarial-convergence.sh core/scripts/validate-suppression-lifetime.sh core/scripts/py-exec.sh core/scripts/ai_dlc/
 entry: core/scripts/validate-gate-adjudication.sh
 corpus: *.verdict.json
 series: s|/[^/]*\.verdict\.json$||
