@@ -487,9 +487,9 @@ f2b_world() { # <seed fn> <dst> [seed args]
 # (rs_main) is called with the args; a plain script (hermetic-run.sh, a decision driver) simply runs. `exit` in either
 # ends this subshell with the status a process would have returned. Its output, files and exit are compared with the
 # CLI's in the equivalence cell beside the tracer unit, which is what makes this a stand-in rather than a model.
-# STATED DIFFERENCE: `$$` in the script is the fixture's pid (bash 3.2 has no BASHPID), so the deriver's
-# `pkill -P $$ -x fs_usage` cannot reach a stub fs_usage forked from this subshell; every stub world reaps its stubs
-# by recorded pid (stub_reap), so no verdict reads it. The --tracer both stub world's fs_usage reaping waits are
+# STATED DIFFERENCE: `$$` in the script is the fixture's pid (bash 3.2 has no BASHPID), so nothing in the deriver may
+# find its tracer as a child of `$$`: it stops a stub fs_usage by the pid `jobs` lists. Every stub world also reaps its
+# stubs by recorded pid (stub_reap). The --tracer both stub world's fs_usage reaping waits are
 # injected (READSET_SLEEP_CMD) and keyed on the capture holding the stub's last line, not on the clock.
 # EVERY DRIVE OF THE DERIVER IS ONE IN-PROCESS PASS (BL-982): fx_inproc (lib/mutant.sh) logs it when the sourced path IS
 # the deriver's, core/scripts/derive-fixture-readsets.sh in whatever world the drive runs, keyed on the PATH and never the
@@ -2232,7 +2232,7 @@ case "$RP_R6" in
   *) bad "(r6) a running trace with no status file was not reported: $(tr '\n' '|' <<< "$RP_R6")" ;;
 esac
 # (r9)-(r12) THE STOP LINE. A deriver group the status file names, still alive, with no exit: the report
-# prints the command that ends it when the trace subshell is gone (r9) or the trace is past its
+# prints the command that lists it when the trace subshell is gone (r9) or the trace is past its
 # ceiling (r10), and stays quiet for a live trace inside its ceiling (r11) and for a deriver group that
 # is already gone (r12). The live group is a `sleep` this fixture started under `set -m` and kills by
 # its recorded group on exit; the dead pid is a child that has already been reaped.
@@ -2241,13 +2241,13 @@ trap 'kill '"$LOCKPID"' 2>/dev/null; kill -- -'"$SDG"' 2>/dev/null; rm -rf "$WOR
 bash -c 'exit 0' & SDEAD=$!; wait "$SDEAD"
 kill -0 -- "-$SDG" 2>/dev/null || broken "the stop-line worlds' live group -$SDG is not alive"
 kill -0 "$SDEAD" 2>/dev/null && broken "the stop-line worlds' dead pid $SDEAD is alive"
-RP_STOP="stop it with: kill -TERM -- -$SDG"
+RP_STOP="list its processes with: ps -A -o pid,pgid,lstart,command | awk '\$2 == $SDG'"
 rp_stop_world() { # <pool> <name> <status pid> <deriver> <ceiling> <age>
   rp_world "$1" "$2" "printf 'start %s\npid %s\nlist gamma\nderiver %s\nceiling %s\n' \"\$((\$(date +%s) - $6))\" $3 $4 $5 > \"\$RL.status\""
 }
 RP_R9="$(rp_stop_world "$POOL" r9 "$SDEAD" "$SDG" 900 5)"; lt_arm
 case "$RP_R9" in
-  *"deriver group $SDG is still running and its trace subshell (pid $SDEAD) is gone; $RP_STOP"*) ok "(r9) a live deriver group whose trace subshell is gone: one WARN line naming kill -TERM -- -<deriver pgid>" ;;
+  *"deriver group $SDG is still running and its trace subshell (pid $SDEAD) is gone; $RP_STOP"*) ok "(r9) a live deriver group whose trace subshell is gone: one WARN line with the command that lists that group's processes" ;;
   *) bad "(r9) an orphaned deriver group was not named with its stop command: $(tr '\n' '|' <<< "$RP_R9")" ;;
 esac
 RP_R10="$(rp_stop_world "$POOL" r10 "$LOCKPID" "$SDG" 10 100)"; lt_arm
@@ -2257,13 +2257,13 @@ case "$RP_R10" in
 esac
 RP_R11="$(rp_stop_world "$POOL" r11 "$LOCKPID" "$SDG" 900 5)"; lt_arm
 case "$RP_R11" in
-  *"stop it with:"*) bad "(r11) a live trace inside its ceiling was told to stop: $(tr '\n' '|' <<< "$RP_R11")" ;;
+  *"list its processes with:"*) bad "(r11) a live trace inside its ceiling was told to stop: $(tr '\n' '|' <<< "$RP_R11")" ;;
   *"trace-report last trace: started"*) ok "(r11) near-miss: a live trace inside its ceiling gets no stop line" ;;
   *) bad "(r11) the near-miss report printed no last-trace line: $(tr '\n' '|' <<< "$RP_R11")" ;;
 esac
 RP_R12="$(rp_stop_world "$POOL" r12 "$SDEAD" "$SDEAD" 900 5)"; lt_arm
 case "$RP_R12" in
-  *"stop it with:"*) bad "(r12) a deriver group that is already gone was told to stop: $(tr '\n' '|' <<< "$RP_R12")" ;;
+  *"list its processes with:"*) bad "(r12) a deriver group that is already gone was told to stop: $(tr '\n' '|' <<< "$RP_R12")" ;;
   *"DIED without writing its exit"*) ok "(r12) near-miss: a gone deriver group gets no stop line (the trace still reads DIED)" ;;
   *) bad "(r12) the near-miss report did not read DIED: $(tr '\n' '|' <<< "$RP_R12")" ;;
 esac
@@ -3511,8 +3511,7 @@ STUB
     cat > "$SB/fs_usage" <<'STUB'
 #!/bin/bash
 echo $$ >> "${0%/*}/pids"   # the world reaps this pid by number (stub_reap); exec keeps it
-# Exits on its own once nobody reads it: `git push` runs hooks with SIGPIPE ignored, and the
-# deriver kills grep (the pipeline's last element), not this.
+# Ends on the deriver's TERM, or on its own once nobody reads it: `git push` runs hooks with SIGPIPE ignored.
 emit() { printf '%s\n' "$1" || exit 0; }
 emit "00:00:00  open  F=3  (R_____)  $STUB_ROOT/m/.readset-sentinel  0.000010  cat.1"
 while IFS= read -r p; do [ -n "$p" ] && emit "00:00:00  open  F=3  (R_____)  $STUB_ROOT/t/$p  0.000010  bash.2"; done < "$STUB_FS"

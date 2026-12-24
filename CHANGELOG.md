@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1401.0] - 2026-12-24
+
+### Clean-up steps no longer signal a process number that may belong to another program (BL-1383)
+
+- For anyone whose pushes, compactions or read-set traces run beside other work on the same machine. The system gives a process's number to a new process once the first has ended. Several clean-up steps kept a number, waited, and signalled it later without asking whether it was still theirs. On a busy machine that could end an unrelated program.
+- The push hook's background trace: its time limit is enforced only while the trace that set it is still running. Before, if that trace had been killed, the timer could fire hours later at whatever then held the number.
+- The push hook's fixture workers, and the background trace, stop their own watchdogs only while those are still running.
+- The push hook's warning about a left-over trace now gives a command that lists the group's processes, with start times. It used to give a ready-made `kill` command, which could be typed long after the number had changed hands.
+- The read-set deriver stops its tracer, and the backlog receipt check stops its background job, only while the shell still lists that job as running.
+- The compaction hook's timer ends a slow child only while the hook itself is still running.
+- What you give up: if the trace's shell, or the compaction hook, is killed on its own while its child hangs, nothing ends that child any more. For the trace, the next push prints the warning above.
+- Not tested: Linux, and the `fs_usage` tracer, which needs root.
+
 ## [0.1400.0] - 2026-12-24
 
 ### A valid citation is no longer rejected when `wc` fails (BL-1363)

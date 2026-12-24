@@ -4742,6 +4742,7 @@ Provenance: batch 286, cluster AGENTSTALE, owner ai-dlc-8e; found by ai-dlc-e7; 
 
 verify: manual
 
+
 ## BL-1385 — the slot pool gives up slots while the box has processors to spare
 
 **DEFECT.** Filed 2026-12-24 (batch 286), on an operator question. Owner: `core/scripts/slot-pool.sh` (`sp_tick`, `sp_free`, `sp_ticks`).

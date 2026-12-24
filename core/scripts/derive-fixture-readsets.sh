@@ -1793,7 +1793,7 @@ if [ -n "$LOCAL_MAP" ]; then
     kill -0 "$lv_pid" 2>/dev/null || break
     sleep 0.2; i=$(( i + 1 ))
   done
-  kill "$lv_pid" 2>/dev/null; wait "$lv_pid" 2>/dev/null
+  rs_stop_job "$lv_pid"
   [ "$lv_ok" -eq 1 ] || die "LIVENESS: a 10s log stream never saw this run's own tagged sentinel read -- a push from inside a sandbox, or a stream that delivers nothing. Nothing traced, nothing written; the fixtures stay unmapped."
 fi
 
@@ -2204,11 +2204,19 @@ mv -f "$MAP_TMP" "$MAP" || { rm -f "$MAP_TMP"; die "could not move $MAP_TMP over
 }
 
 # THE INJECTED WAIT. The fs_usage reaping waits in the per-fixture loop (`sleep 1` before the kill, `sleep 0.5`
-# after the pkill, in the fs_usage and the --tracer both branches) go through rs_sleep. Unset, READSET_SLEEP_CMD
+# after the stop, in the fs_usage and the --tracer both branches) go through rs_sleep. Unset, READSET_SLEEP_CMD
 # is `sleep` and nothing changes. core/fixtures/readset-skip's stub worlds, whose fake fs_usage has nothing in
 # flight to flush, set it to `:` on the command, or redefine rs_sleep in a sourced copy. No AI_DLC_ prefix:
 # fixtures scrub it. The settle, flush, liveness and slot polls end on events and do not use it.
 rs_sleep() { ${READSET_SLEEP_CMD:-sleep} "$@"; }
+
+# rs_stop_job <pid `jobs` lists for the job> [<pid to wait on>]: TERM the pid only while `jobs -pr` lists it, then
+# wait. An exited job's number is free before any `wait`, so an unlisted one may be a stranger's and gets no signal.
+rs_stop_job() {
+  [ -n "$1" ] || die "a tracer's job was not listed at its launch, so it cannot be stopped by its own pid; nothing was signalled"
+  case $'\n'"$(jobs -pr)"$'\n' in *$'\n'"$1"$'\n'*) kill "$1" 2>/dev/null ;; esac
+  wait "${2:-$1}" 2>/dev/null
+}
 
 # THE PER-FIXTURE LOOP IS THREE PHASES, called in order for each fixture: rs_fx_run (slot, streams, the
 # fixture's run, the flush), rs_fx_judge (the scan, the window cut, every fail-closed reason, the verdict) and
@@ -2227,18 +2235,19 @@ rs_fx_run() {
   echo "end-$fx" > "$ENDMARK"
   reset_atimes
 
-  fsu_pid=""
+  # A PIPELINE'S `$!` IS ITS grep; `jobs -p %%`, read before the next launch, is its first process, fs_usage.
+  fsu_pid=""; fsu_job=""
   if [ "$TRACER" = both ]; then
     # TWO CAPTURES OF ONE EXECUTION. fs_usage keeps the marker prefix as well as the tree's, so
     # the sentinel both tracers settle on is the SAME read, in the same window.
     fs_usage -w -f filesys 2>/dev/null | grep --line-buffered -F -e "$TREE/" -e "$MARKDIR/" > "$raw.fsu" &
-    fsu_pid=$!
+    fsu_pid=$!; fsu_job="$(jobs -p %% 2>/dev/null)"
     "$LOG_BIN" stream --style compact \
       --predicate "sender == \"Sandbox\" AND eventMessage CONTAINS \"$TRACE_ROOT/\"" > "$raw" 2>&1 &
     fs_pid=$!
   elif [ "$TRACER" = fs_usage ]; then
     fs_usage -w -f filesys 2>/dev/null | grep --line-buffered -F "$TREE/" > "$raw" &
-    fs_pid=$!
+    fs_pid=$!; fs_job="$(jobs -p %% 2>/dev/null)"
   else
     # STARTED BEFORE THE FIXTURE, per window. `log show` afterwards returns nothing for these
     # reports, so a stream that was not live when an event fired has lost it for good -- which is
@@ -2331,13 +2340,11 @@ rs_fx_run() {
     rs_sleep 1
     # `$!` names the LAST element of the pipeline -- grep, not fs_usage. Killing only that
     # orphans the tracer, and orphans accumulate across a hundred fixtures until every later
-    # trace drops events. That failure looks like a small read-set, not like a fault.
-    # `-P $$` NAMES ONLY THIS RUN'S TRACER: the pipeline's left element is forked straight from this
-    # top-level shell. Matching on the name alone killed every other run's tracer on the box, and a
-    # killed tracer reads as a small read-set (BL-466). A pipeline moved inside `( ... ) &` would
-    # parent its tracer to that subshell and escape `-P $$`.
-    kill "$fs_pid" 2>/dev/null; wait "$fs_pid" 2>/dev/null
-    pkill -P $$ -x fs_usage 2>/dev/null; rs_sleep 0.5
+    # trace drops events. That failure looks like a small read-set, not like a fault. So the
+    # TERM goes to fs_usage, and grep ends on its end of file.
+    # THE JOB'S PID NAMES ONLY THIS RUN'S TRACER. Matching on the name kills every other run's tracer
+    # on the box, and a killed tracer reads as a small read-set (BL-466).
+    rs_stop_job "$fs_job" "$fs_pid"; rs_sleep 0.5
   else
     # THE END SENTINEL IS THE FLUSH CONTROL. The stream delivers asynchronously, so the fixture
     # exiting says nothing about whether its last reports have arrived. Its own tail is read
@@ -2356,13 +2363,12 @@ rs_fx_run() {
       if grep -qF "$ENDMARK" "$raw" 2>/dev/null; then flushed=1; break; fi
       sleep 0.2; i=$(( i + 1 ))
     done
-    kill "$fs_pid" 2>/dev/null; wait "$fs_pid" 2>/dev/null
+    rs_stop_job "$fs_pid"
     rs_slot_release
     if [ -n "$fsu_pid" ]; then
-      # Same reaping as the fs_usage mode: `$!` is grep, so the tracer itself is named too.
+      # Same reaping as the fs_usage mode: `$!` is grep, so the tracer is stopped by its job's pid.
       rs_sleep 1
-      kill "$fsu_pid" 2>/dev/null; wait "$fsu_pid" 2>/dev/null
-      pkill -P $$ -x fs_usage 2>/dev/null; rs_sleep 0.5
+      rs_stop_job "$fsu_job" "$fsu_pid"; rs_sleep 0.5
     fi
   fi
 }
