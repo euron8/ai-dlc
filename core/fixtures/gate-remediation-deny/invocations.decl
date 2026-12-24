@@ -5,6 +5,6 @@
 # 250 -> 251 and 205 -> 210 (BL-1377): cells GW1 to GW5, one seed and five drives.
 251 *
 2 core/hooks/ai-dlc-gate-remediation-guard.sh
-210 inproc:core/hooks/ai-dlc-gate-remediation-guard.sh
+213 inproc:core/hooks/ai-dlc-gate-remediation-guard.sh
 0 core/scripts/partition-document.sh
 3 inproc:core/scripts/partition-document.sh

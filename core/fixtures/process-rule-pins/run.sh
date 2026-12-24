@@ -264,6 +264,12 @@
 #     `reconcile/<x>.md` inside that span, every name must exist beside SKILL.md, and a zero-stub
 #     scan or a fence left open at end of file (it hides every later stub) is a finding. KNOWN LIMIT: a stub naming two files passes on one; a stub re-pointed at
 #     another existing file passes.
+#   - at a gate failure an edit to the escalation record is the lead's, never a remediator's, and any other
+#     file the cure needs goes to the remediator dispatch (gate-validation.md "Gate Failure" step 1, the
+#     gv-fail-esc-* para rows; _gate-procedures.md "Adversarial repair dispatch", gp-gatefail-lead;
+#     rule-28.md (c), r28-c-gatefail-lead). An escalated repair entry's edit to that record is the lead's
+#     too, and dispatches no serial remediator (the gp-esc-record-* rows; rule-28.md (c), r28-c-escentry-lead). The gv-fail-old-* rows are `absentw` pins on the wording that
+#     named the snapshot files the only exemption.
 #
 # LEADS ARE NOT ENOUGH. A bold lead left intact over a body rewritten to say the opposite
 # ("need NOT carry", "dropped only through a HARD_BLOCK", "an assertion is a sufficient
@@ -457,6 +463,11 @@ gv-series-noclose|S|steps/gate-validation.md|## Validation Checklist|### 1.|Whet
 gv-series-nononce|S|steps/gate-validation.md|## Validation Checklist|### 1.|Whether `gate-checkpoint.sh close` ran plays no part in the choice.|para|it is never passed to `gate-checkpoint.sh --nonce`
 gv-series-exempt|S|steps/gate-validation.md|## Validation Checklist|### 1.|**Record every verdict the moment it is reached.**|para|The `gate_series_id` is exempt from that: the same-series rule above decides whether it carries forward.
 gv-fail-series|S|steps/gate-validation.md|## Gate Failure|## Gate Reset|`gate_series_id` rides into that dispatch's brief under the same-series rule|contains
+gv-fail-esc-lead|S|steps/gate-validation.md|## Gate Failure|## Gate Reset|**The escalation record is the lead's to repair.**|para|is made by the LEAD, never by a remediator
+gv-fail-esc-nostatus|S|steps/gate-validation.md|## Gate Failure|## Gate Reset|**The escalation record is the lead's to repair.**|para|This step authorizes no status
+gv-fail-esc-otherfile|S|steps/gate-validation.md|## Gate Failure|## Gate Reset|**The escalation record is the lead's to repair.**|para|that edit goes to the remediator dispatch above
+gv-fail-old-only|S|steps/gate-validation.md|||One exemption, and it is the only one|absentw
+gv-fail-old-every|S|steps/gate-validation.md|||Every other FAIL goes to|absentw
 gv-reset-mint|S|steps/gate-validation.md|## Gate Reset|## Not self-authorizable|1. Mint the new id as `<gate_type>-s<N>-<reset TS>`|contains
 gv-reset-legacy|S|steps/gate-validation.md|## Gate Reset|## Not self-authorizable|entry naming the retired `gate_series_id` (or `legacy` when the retired series|contains
 gv-reset-stamp|S|steps/gate-validation.md|## Gate Reset|## Not self-authorizable|3. Run the gate from pass 1 under the new `gate_series_id`, which is stamped on the next dispatch's brief.|prefix
@@ -465,6 +476,9 @@ gp-brief-series|S|steps/_gate-procedures.md|## Gate-adjudication dispatch|## Val
 gp-shard-series|S|steps/_gate-procedures.md|## Gate-adjudication dispatch|## Validation cycle|**Shard the worklist|para|the one `gate_series_id` every shard of this dispatch stamps, since `--merge` refuses parts that disagree on it
 gp-story-series|S|steps/_gate-procedures.md|## Gate-adjudication dispatch|## Validation cycle|**Dispatch** ONE `gate-adjudicator`|para|When the gate is dispatched for exactly one story, the brief also carries a `story: <story-index>` line naming it, the only source of the series id's slug; a gate dispatched over several stories, or over none, carries no `story:` line.
 gp-shardstory-series|S|steps/_gate-procedures.md|## Gate-adjudication dispatch|## Validation cycle|**Shard the worklist|para|the gate's `story: <story-index>` line when it has one
+gp-gatefail-lead|S|steps/_gate-procedures.md|## Adversarial repair dispatch|## Auto-handoff evaluation|**At a gate failure, some edits are the lead's.**|para|are not in the set the remediators take
+gp-esc-record-lead|S|steps/_gate-procedures.md|## Adversarial repair dispatch|## Auto-handoff evaluation|**An escalated entry on the escalation record is the lead's.**|para|is applied by the LEAD from the remediator's record
+gp-esc-record-nodispatch|S|steps/_gate-procedures.md|## Adversarial repair dispatch|## Auto-handoff evaluation|**An escalated entry on the escalation record is the lead's.**|para|That entry alone dispatches no serial remediator
 gp-advname-shard|S|steps/_gate-procedures.md|## Adversarial repair dispatch|## Auto-handoff evaluation|**Adversarial repair name.**|para|never `<artifact>-adversarial-repair-p<M>` or `<artifact>-adversarial-p<k>-repair-p<M>`, and the join refuses an artifact ending in `-adversarial`
 gp-advname-record|S|steps/_gate-procedures.md|## Adversarial repair dispatch|## Auto-handoff evaluation|**Repair record name, again.**|para|never `<artifact>-adversarial-repair-p<M>.md` or `<artifact>-adversarial-p<k>-repair-p<M>.md`, whether a join or a serial remediator writes it; the join refuses the first of those wrong shapes
 gp-redispatch-series|S|steps/_gate-procedures.md|## Gate-adjudication dispatch|## Validation cycle|**A re-dispatch is a whole new dispatch.**|para|The `gate_series_id` is exempt: the same-series rule decides it at dispatch, never `close`.
@@ -803,6 +817,8 @@ rem-render-before-mark|R|remediator.md|## The evidence contract|## NEVER DELETE 
 rem-serial-replay|R|remediator.md|## The evidence contract|## NEVER DELETE OR WEAKEN LOAD-BEARING SPEC|The two lines after each triple you write say which checks this dispatch ran.|para|The serial or unsharded remediator replays before its join, which runs before `--mark-repair`, and writes `replayed <n>` itself.
 gp-redispatch-fresh|S|steps/_gate-procedures.md|## Adversarial repair dispatch|## Auto-handoff evaluation|**A completed record is never reopened by `SendMessage`.**|para|`TaskStop` the resident remediator and send ONE fresh `Agent` dispatch
 gp-redispatch-never|S|steps/_gate-procedures.md|## Adversarial repair dispatch|## Auto-handoff evaluation|**A completed record is never reopened by `SendMessage`.**|para|Never resume the finished remediator with `SendMessage`
+r28-c-gatefail-lead|S|rule-bodies/rule-28.md|- **(c) Gate-validation decisions**|Triggering a validation sub-skill (Rule 20)|**The exception to the dispatched repair:**|para|step 1 names as the LEAD's are made by the lead
+r28-c-escentry-lead|S|rule-bodies/rule-28.md|- **(c) Gate-validation decisions**|Triggering a validation sub-skill (Rule 20)|**The exception to the dispatched repair:**|para|an `escalated` repair entry names on the escalation record
 r28-no-reopen|S|rule-bodies/rule-28.md||**A dispatched teammate reaches the lead with `SendMessage` `to: "main"`.**|- **Retracted or narrowed scope.**|para|re-dispatches it fresh
 r28-epoch-outside-round|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**A rejected spawn is undelivered, and holding it is not a retry.**|**The round's epoch is written down before wave 1.**|para|A beat outside a fan-out round, on an agent this session dispatched, has no round epoch and passes `--dispatch` alone, which sets the join to the dispatch
 r28-epoch-recorded|S|rule-bodies/rule-28.md|**Waves: the harness caps concurrent subagents.**|**A rejected spawn is undelivered, and holding it is not a retry.**|**The round's epoch is written down before wave 1.**|para|The `<epoch>` is the one recorded before wave 1, never one minted at the beat.
