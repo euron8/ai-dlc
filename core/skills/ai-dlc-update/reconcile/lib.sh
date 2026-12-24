@@ -443,6 +443,26 @@ unquote() { # unquote <value>
 # takes that id as the label. It is not a boundary because an entry whose own `## PC-X` heading
 # precedes the same id line would be split in two. The shape return set is unchanged. The regex
 # is PC-only and the em dash is a literal, never a bracket class.
+#
+# AN ID-LESS HEADING DEEPER THAN THE ID-KEYED HEADING ENTRY IT SITS IN IS A SUBSECTION, NOT AN
+# ENTRY. Its shape is "", so the entry above keeps it: `### What runs` under `## PC-X` belongs to
+# PC-X. `__lef_lvl` holds the level of the id-keyed heading entry the walk is inside, 0 for none.
+#   - An id-keyed heading opens an entry at ANY level and sets the tracked level, so a `### PC-Y`
+#     nested under `## PC-X` is an entry of its own.
+#   - An id-less heading at the same or a shallower level opens an entry and clears the tracked
+#     level: a standalone `##` section after a closed `## PC-X` is its own entry, and so is each
+#     id-less `###` under that section.
+#   - The backticked-id relabel line makes the id-less heading above it count as id-keyed
+#     (`__lef_hl` holds that heading`s level), so a prose-titled entry keeps its subsections.
+#   - A bullet entry and a level-1 `# ` title outside a fence clear the tracked level. The title
+#     opens no entry; it ends the scope the headings after it are measured against.
+# The rule is by LEVEL and not by id alone. Asking only for an id gives a standalone id-less
+# section to the entry above it, and a rotation of that entry then archives live text.
+#
+# `__lef_sub` is 1 on exactly the heading lines absorbed this way and 0 on every other line, and
+# the memo replays it. `ledger-rotate.sh`s split pass reads it, to refuse a receipt below one. What the rule cannot see: a
+# filing written as an id-less deeper heading under an id-keyed entry is byte-indistinguishable
+# from a subsection, and an id-less column-0 `- **` bullet inside an entry still opens one.
 # A `printf` literal, not a heredoc -- see the emitter note above `nrm_awk`.
 ledger_entry_awk() {
   printf '%s\n' 'function ledger_entry_id(label) {
@@ -450,15 +470,15 @@ ledger_entry_awk() {
     return substr(label, RSTART, RLENGTH)
   return ""
 }
-function ledger_entry_shape(l,   t, rest, sh, line) {
-  if (FNR == 1 && __lef_nr != NR) { __lef_in = 0; __lef_stray = 0 }
+function ledger_entry_shape(l,   t, rest, sh, line, lv) {
+  if (FNR == 1 && __lef_nr != NR) { __lef_in = 0; __lef_stray = 0; __lef_lvl = 0; __lef_hl = 0 }
   if (__lef_nr == NR) return __lef_shape
   __lef_nr = NR; __lef_reset = 0
-  __lef_idl = ""
+  __lef_idl = ""; __lef_sub = 0
   sh = ""
   if (l ~ /^\*\*`?(PC|BL)-[A-Za-z0-9_.-]+`?\*\*([ \t]+—|[ \t]*$)/) sh = "bullet"
   if (l ~ /^- \*\*/)           sh = "bullet"
-  else if (l ~ /^#{2,6}[ \t]/) sh = "heading"
+  else if (match(l, /^#{2,6}[ \t]/)) sh = "heading"
   t = l; sub(/^[ \t]+/, "", t)
   if (!__lef_in) {
     if (match(t, /^```+/) || match(t, /^~~~+/)) {
@@ -495,6 +515,14 @@ function ledger_entry_shape(l,   t, rest, sh, line) {
     }
   }
   if (!__lef_in && sh == "" && l ~ /^`PC-[A-Za-z0-9_.-]+`[ \t]+—[ \t]*$/) { __lef_idl = substr(l, 2); sub(/`.*/, "", __lef_idl) }
+  if (!__lef_in && l ~ /^#[ \t]/) { __lef_lvl = 0; __lef_hl = 0 }
+  if (sh == "heading") {
+    match(l, /^#+/); lv = RLENGTH; line = l; sub(/^#{2,6}[ \t]+/, "", line)
+    if (ledger_entry_id(line) != "") { __lef_lvl = lv; __lef_hl = lv }
+    else if (__lef_lvl > 0 && lv > __lef_lvl) { sh = ""; __lef_sub = 1 }
+    else { __lef_lvl = 0; __lef_hl = lv }
+  } else if (sh == "bullet") { __lef_lvl = 0; __lef_hl = 0 }
+  else if (__lef_idl != "" && __lef_hl > 0) __lef_lvl = __lef_hl
   __lef_shape = sh
   return sh
 }'
@@ -1259,7 +1287,7 @@ memo_has_path() {
     _st=$?
     # 128 is BOTH "absent" and "git could not answer" for `cat-file -e`; only the former is cached.
     if [ "$_st" -eq 0 ] || { [ "$_st" -eq 128 ] && _ai_dlc_memo_absent "$_dist" "$_ref" "$_path"; }; then
-      { printf '%s' "$_st" > "$_t" && mv -f "$_t" "$_f.s"; } 2>/dev/null || rm -f "$_t"
+      { printf '%s' "$_st" > "$_t" && ( mv -f "$_t" "$_f.s" ); } 2>/dev/null || rm -f "$_t"
     else
       rm -f "$_t"
       _ai_dlc_memo_absent "$_dist" "$_ref" "$_path" || _st=125

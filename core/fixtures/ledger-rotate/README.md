@@ -48,6 +48,12 @@ The asymmetry is deliberate and is stated in the script header.
    row that appears or disappears means the split took a live entry. This is the assertion
    that matters; the others localise the failure.
 10. **Idempotent** — a second `--apply` is a no-op.
+11. **An id-less subsection moves with its closed entry** — and an entry nested with its own id, a
+    standalone id-less section at the same level, and a filing below a level-1 title all stay. A
+    prose-titled entry keyed by its backticked id line keeps its subsections too.
+12. **A receipt below a subheading refuses** — exit 1, nothing written, and the message names the
+    entry, the receipt's line and both remedies. It may belong to a separate filing. Seven closed
+    entries in one ledger differ in where the close stands and what the subsection says about closes.
 13. **No row depends on the rotation archive** — the same rotated live ledger is classified
     with its archive present and with it deleted, and the output must be byte-identical and
     carry the unattributed `NAMED-UPSTREAM-AMBIGUOUS` row.
@@ -83,10 +89,10 @@ the assertion was decorative rather than merely unseeded.
 
 ## Notes for future edits
 
-The entry-boundary rules are lifted from `ledger-reverify.sh`'s parser unchanged: an entry is
-a top-level `- **…**` bullet or a `##`–`######` heading, and either one ends the entry above
-it. If that parser changes, this must change with it — they are one definition in two places
-and only the fixture joins them.
+The entry-boundary rule is `ledger_entry_shape()` in `reconcile/lib.sh`, and `ledger-reverify.sh`
+reads the same one: an entry is a top-level `- **…**` bullet or a `##`–`######` heading, and
+either one ends the entry above it, except an id-less heading deeper than the id-keyed heading
+entry it sits in, which is a subsection of that entry.
 
 `awk`'s `>` truncates per target on first write, so the split appends (`>>`) into
 pre-created files. Getting that wrong drops every entry but the last, and the line-accounting

@@ -53,8 +53,10 @@
 # a falsehood. Requiring the FORM and saying nothing about the parenthetical is what lets a
 # versionless close archive on its own terms without inventing a version for it.
 #
-# Entry BOUNDARIES are lifted from ledger-reverify's parser unchanged: an entry is a
-# top-level `- **…**` bullet or a `##`-`######` heading, and either one ENDS the entry above.
+# Entry BOUNDARIES are `ledger_entry_shape()`s, in lib.sh, the rule ledger-reverify reads too: an
+# entry is a top-level `- **…**` bullet or a `##`-`######` heading, and either one ENDS the entry
+# above. An id-less heading DEEPER than the id-keyed heading entry it sits in is not a boundary: it
+# is a subsection, and it moves with its entry.
 #
 # THE INVARIANT THAT MAKES THIS SAFE, AND THE PROJECTION IT HOLDS OVER. Closed entries are
 # exactly the ones ledger-reverify already skips, so rotating them must not change WHICH ROWS it
@@ -187,6 +189,10 @@ trap 'rm -rf "$TMPD"' EXIT
 # about to be stranded -- or the new entry`s, and NOTHING can tell which. That is exactly the
 # state in which refusing is the right answer rather than a guess.
 #
+# THIS GUARD READS BOUNDARIES ONLY. A subheading that `ledger_entry_shape()` keeps inside its entry
+# is not one, so nothing here sees it. A receipt BELOW such a subheading is a different loss, and
+# the split pass below refuses on it, where the entry`s closedness is final.
+#
 # `ledger_entry_id()` is the shared, single-homed id rule from lib.sh -- the same one
 # `ledger-reverify.sh`s ENTRY-SWALLOWED arm reads, so the two tools cannot drift about what an
 # id is. The close test is `ledger_body_archives()` -- rotation`s ARCHIVE grammar, the one that
@@ -238,8 +244,11 @@ SPLIT_FINDINGS="$(LC_ALL=C awk "$(ledger_entry_awk)$(ledger_entry_id_awk)${CLOSE
     return l
   }
   function report() {
-    if (susp_at && !susp_closed && !entry_hasv && (susp_colon || susp_hasv))
+    if (susp_at && !susp_closed && !entry_hasv && susp_hasv)
       printf "  line %d: `%s` sits inside the CLOSED entry `%s` opened at line %d, carries no close annotation of its own, and a verify: receipt follows it at line %d -- rotation would archive that entry head and strand the receipt in the live ledger under no heading\n", susp_at, substr(susp_lab, 1, 55), substr(entry_lab, 1, 55), entry_at, susp_v_at
+    # NO RECEIPT FOUND IS ITS OWN MESSAGE: the colon alone refused, so there is no receipt line to name.
+    else if (susp_at && !susp_closed && !entry_hasv && susp_colon)
+      printf "  line %d: `%s` sits inside the CLOSED entry `%s` opened at line %d and carries no close annotation of its own; its label ends in a colon, as an annotation lead-in does, and rotation would split the entry there -- the head archived, the rest left in the live ledger under no heading\n", susp_at, substr(susp_lab, 1, 55), substr(entry_lab, 1, 55), entry_at
     susp_at = 0; susp_closed = 0; susp_hasv = 0
   }
   {
@@ -341,9 +350,9 @@ fi
 # (`started` stays 0 until the first boundary, and only `started && closed` moves).
 # Append (`>>`) into pre-created files: awk's `>` truncates on first write per target, which
 # would drop every entry but the last.
-rm -f "$TMPD/keep" "$TMPD/move" "$TMPD/moved-names" "$TMPD/stuck-names" "$TMPD/kept-entries"
-: > "$TMPD/keep"; : > "$TMPD/move"; : > "$TMPD/moved-names"; : > "$TMPD/stuck-names"; : > "$TMPD/kept-entries"
-awk -v keep="$TMPD/keep" -v move="$TMPD/move" -v names="$TMPD/moved-names" -v stuck="$TMPD/stuck-names" -v kept="$TMPD/kept-entries" "$(ledger_entry_awk)${CLOSE_AWK}"'
+rm -f "$TMPD/keep" "$TMPD/move" "$TMPD/moved-names" "$TMPD/stuck-names" "$TMPD/kept-entries" "$TMPD/below-sub"
+: > "$TMPD/keep"; : > "$TMPD/move"; : > "$TMPD/moved-names"; : > "$TMPD/stuck-names"; : > "$TMPD/kept-entries"; : > "$TMPD/below-sub"
+awk -v keep="$TMPD/keep" -v move="$TMPD/move" -v names="$TMPD/moved-names" -v stuck="$TMPD/stuck-names" -v kept="$TMPD/kept-entries" -v below="$TMPD/below-sub" "$(ledger_entry_awk)${CLOSE_AWK}"'
   function flush(  i) {
     if (n == 0) return
     out = (started && closed) ? move : keep
@@ -353,6 +362,13 @@ awk -v keep="$TMPD/keep" -v move="$TMPD/move" -v names="$TMPD/moved-names" -v st
     # that decides the move, so the ceiling reads the same boundaries rotation does and never a
     # second grammar. A fixed token rather than the label, because a label can be empty.
     if (started && !closed) print "e" >> kept
+    # A RECEIPT BELOW A SUBHEADING OF AN ENTRY THAT WOULD MOVE. It may be the receipt of a separate
+    # open filing written with no id, and nothing here can tell, so the run refuses on it. DECIDED
+    # HERE because `closed` is final only at the flush: the close may stand after the subheading, on
+    # the title line, or under a prose title, and a close phrase inside the subsection says nothing
+    # about the filing. A subsection that carries its own close and a receipt refuses too.
+    if (started && closed && sub_v) printf "  line %d: the subheading `%s` is inside the CLOSED entry `%s` opened at line %d, and a verify: receipt sits below that subheading at line %d -- the receipt may belong to a separate filing, and rotation would archive it with the closed entry\n", sub_at, substr(sub_lab, 1, 55), (eid != "" ? eid : label), open_at, sub_v >> below
+    sub_at = 0; sub_v = 0; eid = ""
     # THE ENTRIES NEITHER RULE TAKES. `ledger-reverify.sh` skips on a line-leading marker with an
     # OPTIONAL bold span; this file archives on the same grammar with that span MANDATORY. The
     # asymmetry is deliberate and its stated cost is that "an entry wrongly kept costs one more
@@ -374,7 +390,8 @@ awk -v keep="$TMPD/keep" -v move="$TMPD/move" -v names="$TMPD/moved-names" -v st
   # ledger-reverify.sh. The em-dash split stays reverify-only: unifying the two label rules
   # changes this output, which lib.sh records as a separate call.
   function open_entry(l) {
-    flush(); started = 1
+    flush(); started = 1; open_at = NR
+    eid = l; sub(/^(#+[ \t]+|(- )?\*\*)/, "", eid); eid = ledger_entry_id(eid); gsub(/`/, "", eid)
     sub(/^[-#][ \t]*/, "", l); gsub(/\*\*/, "", l); gsub(/`/, "", l)
     sub(/[[:space:]]+$/, "", l); label = l
   }
@@ -423,6 +440,12 @@ awk -v keep="$TMPD/keep" -v move="$TMPD/move" -v names="$TMPD/moved-names" -v st
       # line is an entry line, and a title join may only ever start on one.
       ledger_title_arm($0)
       next } }
+  # THE FIRST RECEIPT BELOW A SUBHEADING, for the refusal `flush()` writes. `__lef_sub` and
+  # `__lef_idl` are the boundary rule`s own answers for this line: a heading kept inside the entry,
+  # and the id line that keys a prose title.
+  __lef_idl != "" && eid == "" { eid = __lef_idl }
+  __lef_sub && !sub_v { sub_at = NR; sub_lab = $0; sub(/^#+[ \t]+/, "", sub_lab) }
+  sub_at && !sub_v && /^[ \t]*(<br[ \t]*\/?[ \t]*>)?[ \t]*[-*]?[ \t]*`?verify:/ { sub_v = NR }
   # THE JOINED TITLE, TESTED BY THE SAME PREDICATE A SINGLE LINE GETS. `ledger_title_join`
   # returns the empty string until the span closes, so this fires at most once per title and
   # never on a body line. Only `closed` is set: `loose` is already 1 from the entry line, whose
@@ -497,6 +520,14 @@ awk -v keep="$TMPD/keep" -v move="$TMPD/move" -v names="$TMPD/moved-names" -v st
                      { buf[++n] = $0 }
   END { flush() }
 ' "$LEDGER"
+if [ -s "$TMPD/below-sub" ]; then
+  echo "ledger-rotate: REFUSING to rotate $LEDGER — a closed entry holds a receipt below a subheading." >&2
+  cat "$TMPD/below-sub" >&2
+  echo "  Two ways out: move the receipt above the first subheading of the entry, or, if the subheading" >&2
+  echo "  is a separate filing, give it its own id heading (a PC- id at the start of the heading)." >&2
+  echo "  Nothing written." >&2
+  exit 1
+fi
 
 # NO `|| echo 0` FALLBACK, and none is needed: `moved-names` is pre-created above, so the only
 # question is whether it is empty. `grep -c` PRINTS `0` on no match and ALSO exits 1, so a

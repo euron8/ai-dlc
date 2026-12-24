@@ -2346,7 +2346,8 @@ ledger_label_cut_awk() {
 # Extract (label<TAB>ordinal<TAB>directive) for each OPEN entry carrying a verify: line, plus
 # ONE `0/0` row (directive `-`) for each OPEN id-keyed entry carrying none -- that row reaches
 # the naming query and nothing else. An entry is a top-level `- **…**` bullet, a column-0
-# bare-bold `**<id>** — …` record, OR a `##`-`######` heading; any one ends the entry before it.
+# bare-bold `**<id>** — …` record, OR a `##`-`######` heading; any one ends the entry before it,
+# except an id-less heading deeper than its id-keyed heading entry, which is a subsection of it.
 # `ADOPTED UPSTREAM` anywhere in the entry marks it closed → skip. Piped into a while-read
 # loop rather than `mapfile` so it runs under bash 3.2 (macOS), like the sibling reconcile
 # classifiers.

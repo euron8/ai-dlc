@@ -2,5 +2,5 @@
 7 *
 5 core/skills/ai-dlc-update/reconcile/ledger-rotate.sh
 0 core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
-56 inproc:core/skills/ai-dlc-update/reconcile/ledger-rotate.sh
+57 inproc:core/skills/ai-dlc-update/reconcile/ledger-rotate.sh
 7 inproc:core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
