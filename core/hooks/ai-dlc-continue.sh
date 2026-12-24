@@ -2366,8 +2366,9 @@ else
 fi
 LAST_GATE=$(grep -iE "(last_gate_passed|last[ _]gate)" "$SNAPSHOT_FILE" 2>/dev/null | head -1 | sed 's/^[^:]*://;s/^[-* ]*//;s/[-* ]*$//' || echo "")
 
-# A STEP FILE OVER 16384 BYTES GETS THE CHUNK CLAUSE; one at or under it keeps the exact sentence, a
-# whole Read. The size is measured on the installed step file, else the distribution's.
+# THE FIDELITY CHECK SENDS THE LEAD TO step-resume-ranges.sh, as Rule 22 does; this hook does not run it. A STEP
+# FILE OVER 16384 BYTES ADDS THE CHUNK CLAUSE to the whole-file read that is left when no range is printed; one at
+# or under it is one whole Read. The size is measured on the installed step file, else the distribution's.
 FIDELITY_CHUNK=""
 if [ -n "$CURRENT_STEP" ]; then
   _fc_base="$(pos_base "$CURRENT_STEP")"
@@ -2392,7 +2393,7 @@ If you have a next action but emitted text first: pair the text with the tool ca
 
 IMPORTANT: This hook exists to prevent 'should I continue?' stalls (Rule 3). It does NOT mean 'skip the current step to produce a tool call faster.' Every numbered section in the current step file must be completed in full (Rule 4). If a section produces text output (party-mode results, failure classification, gate announcements), emit that text WITH the next section's tool call in the same response.
 
-FIDELITY CHECK: Do NOT pattern-match on prior sprint execution. Re-read the current step file's numbered sections${FIDELITY_CHUNK} and execute each one literally. The pipeline is designed for fidelity, not throughput. Rushing through deploy-validate and retro — treating them as formalities because implementation feels 'done' — is the documented failure mode. Each section exists for a reason. Execute it."
+FIDELITY CHECK: Do NOT pattern-match on prior sprint execution. Run \`bash scripts/ai-dlc/step-resume-ranges.sh '<sub_step>' <step file path> --headings\` on the snapshot's sub_step and re-read the line ranges it prints, or the whole current step file${FIDELITY_CHUNK} when it prints none or the snapshot has no sub_step; then enumerate the remaining numbered sections and execute each one literally. The pipeline is designed for fidelity, not throughput. Rushing through deploy-validate and retro — treating them as formalities because implementation feels 'done' — is the documented failure mode. Each section exists for a reason. Execute it."
 
 # THE PAUSE-QUESTION PARAGRAPH, PREPENDED. Second reader of the predicate computed above; the
 # verdict is already block and does not move. It goes FIRST because the paragraph it has to

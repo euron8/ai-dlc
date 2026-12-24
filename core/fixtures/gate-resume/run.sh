@@ -1276,6 +1276,64 @@ print(len(c), int("Mechanical state captured immediately before this compaction"
   _PC_N=1
   if grep -qF 'round state' "$WORK/b457-fix/wc/out.ctx"; then ok "WC note: the worst-case emission's sidecar note names the round state"
   else bad "WC note: the worst-case emission does not name the sidecar's round state"; fi
+
+  # WT: THE TIMED-DECISION SECTION UNDER THE CLIFF (BL-972). The WC world (gate in flight, step file unresolved, sidecar) with
+  # n open timed entries, and with x characters padded onto the nonce to spend the headroom. What must hold: under the cliff in every
+  # world, and the section never gone. The order it gives way in: the list to its count line, then the sidecar note.
+  #   two   2 entries: listed, note kept        many  5 entries: count line, note kept
+  #   tight 2 entries, x=24: count line, note kept        last  2 entries, x=84: count line, note dropped
+  if ! grep -qF 'TIMED_LIST=' "$HOOK"; then
+    skip "WT timed-decision budget arms" "the recovery hook lists no timed decisions; this fixture ships one pull ahead of its subject"
+  else
+    wt_world() { # wt_world <name> <entries> <x> -> "<under the cliff:0|1> <degraded> <note:0|1> <gate:0|1> <listed> <count line>"
+      local d="$WORK/wt-$1" i r; _mkc457 "$d" "$HOOK" unres yes "" 0
+      mkdir -p "$d/docs/escalations" "$d/_bmad-output/.gate-checkpoint"
+      printf '%s\n' "implementation-20261006T120000Z$(printf '%*s' "$3" '' | tr ' ' x)" > "$d/_bmad-output/.gate-checkpoint/OPEN"
+      for ((i = 1; i <= $2; i++)); do
+        printf '## [2026-10-06T12:00:00Z] Entry\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation, x\n**Veto window:** open \342\200\224 DP-300-1%s\n**Proceeds at:** 2026-10-06T12:35:00Z\n\n' "$i"
+      done > "$d/docs/escalations/pending.md"
+      r="$(_fire457 "$d")"; set -- $r "$2"
+      i="$(grep -cE '^- DP-300-1[0-9] \*\*Proceeds at:\*\* 2026-10-06T12:35:00Z$' "$d/out.ctx")" || i=0
+      r="$(sed -n 's/ open timed decisions: read docs\/escalations\/pending\.md$/ open/p' "$d/out.ctx")"
+      printf '%s %s %s %s %s %s\n' "$([ "$1" != none ] && [ "$1" -lt 10000 ] && echo 1 || echo 0)" "$3" "$4" "$6" "$i" "${r:-none}"
+    }
+    _wt=""
+    wt_is() { _wg="$(wt_world "$1" "$2" "$3")"; [ "$_wg" = "$4" ] || _wt="$_wt $1=[$_wg]-not-[$4]"; }
+    wt_is two 2 0 '1 no 1 1 2 none'
+    wt_is many 5 0 '1 no 1 1 0 5 open'
+    wt_is tight 2 24 '1 no 1 1 0 2 open'
+    wt_is last 2 84 '1 no 0 1 0 2 open'
+    # The position names two step files, with none, two and five open entries; `names` has five position files of 60
+    # characters. No mandate names a path here, so its two sentences are asserted in every world, with both candidates.
+    wa_world() { # wa_world <name> <entries> [long] -> "<under the cliff> <gate> <first mandate> <second mandate> <says how many> <listed> <count line>"
+      local d="$WORK/wa-$1" i r t m f s; _mkc457 "$d" "$HOOK" res yes "implementation-20261006T120000Z" 0
+      m="$(printf 'research-requirements.md\ndeep-codebase-analysis.md\n')"
+      [ -z "${3:-}" ] || m="$(for i in 1 2 3 4 5; do printf 's%056d.md\n' "$i"; done)"
+      { printf '# Pipeline Snapshot\n\n## Pipeline Position\n'; while IFS= read -r t; do printf -- '- current_step_file: %s\n' "$t"; done <<<"$m"
+        printf '\n## Sprint Context\nsprint_id: 300\n'; } > "$d/_bmad-output/pipeline-snapshot.md"
+      mkdir -p "$d/docs/escalations"
+      for ((i = 1; i <= $2; i++)); do
+        printf '## [2026-10-06T12:00:00Z] Entry\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation, x\n**Veto window:** open \342\200\224 DP-300-1%s\n**Proceeds at:** 2026-10-06T12:35:00Z\n\n' "$i"
+      done > "$d/docs/escalations/pending.md"
+      r="$(_fire457 "$d")"; set -- $r; t="$(tr '\n' ' ' < "$d/out.ctx")"
+      i="$(grep -c '^- DP-300-1[0-9] ' "$d/out.ctx")" || i=0
+      r="$(sed -n 's/ open timed decisions: read docs\/escalations\/pending\.md$/ open/p' "$d/out.ctx")"
+      f="$(grep -cF 'Your FIRST tool call MUST be `Read _bmad-output/pipeline-snapshot.md` in full' <<<"$t")" || f=0
+      s="$(grep -cF 'SECOND tool call MUST be `Read <that path>` in full' <<<"$t")" || s=0
+      printf '%s %s %s %s %s %s %s\n' "$([ "$1" != none ] && [ "$1" -lt 10000 ] && echo 1 || echo 0)" "$6" \
+        "$f" "$s" "$(sed -n 's/.*Position names \([0-9]*\) DIFFERENT step files.*/\1/p' <<<"$t")" "$i" "${r:-none}"
+    }
+    _wa=""
+    wa_is() { _wg="$(wa_world "$1" "$2" "${4:-}")"; [ "$_wg" = "$3" ] || _wa="$_wa $1=[$_wg $(sed -n 's/^injected_bytes=//p' "$WORK/wa-$1/_bmad-output/.recover-fired") chars]-not-[$3]"; }
+    wa_is none 0 '1 1 1 1 2 0 none'
+    wa_is two 2 '1 1 1 1 2 0 2 open'
+    wa_is many 5 '1 1 1 1 2 0 5 open'
+    wa_is names 5 '1 1 1 1 5 0 5 open' long
+    if [ -z "$_wa" ]; then ok "WA: with a gate in flight and a position naming two step files (or five long ones), the block is under the cliff and keeps both mandates, the resume section and the timed section, with no, two and five open timed decisions"
+    else bad "WA: the ambiguous-position block with a gate in flight:$_wa"; fi
+    if [ -z "$_wt" ]; then ok "WT: with a gate in flight and the step file unresolved, two open timed decisions are listed beside the sidecar note, five become the count line, and as the headroom goes the list shortens to its count line before the note is dropped -- under the cliff each time, the section never absent"
+    else bad "WT: the timed-decision section is not held under the cliff in its stated order:$_wt"; fi
+  fi
 else
   skip "BL-457 cliff arms" "gate-checkpoint.sh is not present in this tree"
 fi

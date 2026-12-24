@@ -187,7 +187,14 @@ $POSITION_BULLETS
 EOF
   if [ "$_pos_distinct" -ge 2 ]; then
     POSITION_AMBIGUOUS="$_pos_distinct"
-    POSITION_NAMES="${_pos_bases# }"
+    # What the block prints is bounded, whatever the snapshot holds: at most three names of 40 characters.
+    _pos_n=0
+    read -ra _pos_a <<<"$_pos_bases"
+    for _pos_b in "${_pos_a[@]}"; do
+      _pos_n=$((_pos_n + 1)); [ "$_pos_n" -le 3 ] || break
+      POSITION_NAMES="${POSITION_NAMES:+$POSITION_NAMES }${_pos_b:0:40}"
+    done
+    [ "$_pos_distinct" -le 3 ] || POSITION_NAMES="$POSITION_NAMES and $((_pos_distinct - 3)) more"
   fi
 fi
 
@@ -308,13 +315,12 @@ fi
 
 # THE STEP FILE'S RESUME RANGES. A step file with an unfenced `## Resume` table lets the snapshot's
 # `- sub_step: <step-file>.md#<value>` name the one section a compacted lead needs, so the mandate
-# names two ranges instead of the whole file: R1 = line 1 through the line before the next unfenced
-# `## ` after `## Resume`, R2 = the unique unfenced `### <value>. ` section through the line before
-# the next unfenced `#`/`##` heading or the next `### <row>. ` heading of another Resume row (or EOF).
-# Used only when exactly ONE sub_step line sits inside Pipeline Position, its file part is this step
-# file's basename, and its value is a row of the Resume table; anything else (and zero or two headings
-# for the value, or R2 not after R1) leaves today's whole-file mandate. The gate reads the result
-# from the marker (`step_ranges`, `step_ranges_id`) and never reads the snapshot (I113).
+# names two ranges instead of the whole file. step-resume-ranges.sh owns what the two ranges are; it is
+# EXECUTED, never sourced (I33), at the two paths the checkpoint script is looked for below, and it is
+# handed the sub_step value because this hook is the one that reads the snapshot. Used only when exactly
+# ONE sub_step line sits inside Pipeline Position. A script that is absent, refuses (the value names
+# another file) or prints no range leaves the whole-file mandate. The gate reads the result from the
+# marker (`step_ranges`, `step_ranges_id`) and never reads the snapshot (I113).
 STEP_RANGES=""; STEP_RANGES_ID=""; _rg_v=""
 if [ "$STEP_FILE_RESOLVED" -eq 1 ] && [ "$POSITION_COUNT" -ge 1 ] && [ "$POSITION_AMBIGUOUS" -lt 2 ]; then
   _rg_ss="$(awk "$AI_DLC_POS_SECTION_AWK" "$SNAPSHOT" 2>/dev/null \
@@ -322,34 +328,17 @@ if [ "$STEP_FILE_RESOLVED" -eq 1 ] && [ "$POSITION_COUNT" -ge 1 ] && [ "$POSITIO
   if [ -n "$_rg_ss" ] && [ "$(printf '%s\n' "$_rg_ss" | grep -c .)" = 1 ]; then
     _rg_val="$(printf '%s\n' "$_rg_ss" | sed -E 's/^[[:space:]]*- sub_step: //; s/[[:space:]]*$//')"
     case "$STEP_FILE" in /*) _rg_abs="$STEP_FILE" ;; *) _rg_abs="${PROJECT_DIR}/${STEP_FILE}" ;; esac
-    if [ "${_rg_val%%#*}" = "$(basename "$STEP_FILE")" ]; then
-      _rg_out="$(LC_ALL=C awk -v v="${_rg_val#*#}" '
-        { T[NR] = $0
-          if ($0 ~ /^[[:space:]]*(```|~~~)/) { fen = !fen; F[NR] = 1 } else F[NR] = fen }
-        END {
-          n = NR; r = 0
-          for (i = 1; i <= n; i++) if (!F[i] && T[i] ~ /^## Resume[[:space:]]*$/) { r = i; break }
-          if (!r) exit
-          b1 = n
-          for (i = r + 1; i <= n; i++) if (!F[i] && T[i] ~ /^## /) { b1 = i - 1; break }
-          for (i = r + 1; i <= b1; i++) if (!F[i] && T[i] ~ /^\|[[:space:]]*`[^`]+`[[:space:]]*\|/) {
-            s = T[i]; sub(/^\|[[:space:]]*`/, "", s); sub(/`.*$/, "", s); row[s] = 1 }
-          if (!(v in row)) exit
-          a2 = 0; k = 0
-          for (i = 1; i <= n; i++) if (!F[i] && T[i] ~ /^### /) { split(T[i], w, " "); if (w[2] == v ".") { k++; a2 = i } }
-          if (k != 1 || a2 <= b1) exit
-          b2 = n
-          for (i = a2 + 1; i <= n; i++) {
-            if (F[i]) continue
-            if (T[i] ~ /^##?[[:space:]]/) { b2 = i - 1; break }
-            if (T[i] ~ /^### /) { split(T[i], w, " "); t = w[2]
-              if (substr(t, length(t)) == "." && (substr(t, 1, length(t) - 1) in row)) { b2 = i - 1; break } }
-          }
-          if (b1 >= 1 && b2 >= a2) print "1-" b1 " " a2 "-" b2
-        }' "$_rg_abs" 2>/dev/null)"
+    _rg_out=""
+    for _rg_sh in "${PROJECT_DIR}/scripts/ai-dlc/step-resume-ranges.sh" "${PROJECT_DIR}/core/scripts/step-resume-ranges.sh"; do
+      if [ -r "$_rg_sh" ]; then
+        _rg_out="$(bash "$_rg_sh" "$_rg_val" "$_rg_abs" 2>/dev/null)" || _rg_out=""
+        break
+      fi
+    done
+    if [ -n "$_rg_out" ]; then
       _rg_sz="$(wc -c < "$_rg_abs" 2>/dev/null)" || _rg_sz=""; _rg_sz="${_rg_sz//[[:space:]]/}"
       _rg_mt="$(stat -c %Y "$_rg_abs" 2>/dev/null || stat -f %m "$_rg_abs" 2>/dev/null)" || _rg_mt=""
-      if [ -n "$_rg_out" ] && [ -n "$_rg_sz" ] && [ -n "$_rg_mt" ]; then
+      if [ -n "$_rg_sz" ] && [ -n "$_rg_mt" ]; then
         STEP_RANGES="$_rg_out"; STEP_RANGES_ID="${_rg_sz}-${_rg_mt}"; _rg_v="${_rg_val#*#}"
       fi
     fi
@@ -381,18 +370,15 @@ if [ "$STEP_FILE_RESOLVED" -eq 1 ] && [ -n "$STEP_RANGES" ]; then
 elif [ "$STEP_FILE_RESOLVED" -eq 1 ]; then
   SECOND_MANDATE="**Your SECOND tool call MUST be \`Read ${STEP_FILE}\` in full, with native Read in consecutive \`offset\`/\`limit\` chunks of at most 16 KB, never \`ctx_*\`.** ${_MANDATE_WHY}"
 elif [ "$POSITION_AMBIGUOUS" -ge 2 ]; then
+  # The three ambiguity texts (this mandate, the assurance and the note below) each say their part once: with a
+  # gate in flight they share the block with the resume section, and nothing in them can be dropped.
   SECOND_MANDATE="**This snapshot's Pipeline Position names ${POSITION_AMBIGUOUS} DIFFERENT step
-files -- ${POSITION_NAMES} -- so this hook refuses to pick one and the second
-mandate names an action instead of a path.** \`current_step_file\` is single-valued
-and overwritten in place; two live position bullets mean a stale one was never
-overwritten, and whichever a hook picked would be a coin toss you could not see.
-Read the Pipeline Position section, decide which of those files the pipeline is
-actually at, say WHICH you chose and WHY in your verification turn, and your
+files -- ${POSITION_NAMES} -- so this hook refuses to pick one.** Read that section, decide which
+file the pipeline is at, say WHICH and WHY in your verification turn, and your
 SECOND tool call MUST be \`Read <that path>\` in full, with native Read in
-consecutive \`offset\`/\`limit\` chunks of at most 16 KB, never \`ctx_*\`. Then repair the snapshot so
-it carries ONE live position bullet -- a superseded position is recorded under a
-labelled key (\`(prior)\`, \`superseded\`, \`retained history\`), never a second live
-bullet. ${_MANDATE_WHY}"
+consecutive \`offset\`/\`limit\` chunks of at most 16 KB, never \`ctx_*\`. Then repair the snapshot to
+ONE live position bullet; a superseded one goes under a labelled key (\`(prior)\`,
+\`superseded\`, \`retained history\`). ${_MANDATE_WHY}"
 else
   SECOND_MANDATE="**This snapshot does not name a current step file in a form this hook could
 resolve, so the second mandate names an action instead of a path.** Take the step
@@ -419,10 +405,9 @@ armed, and a bounded Read -- \`limit\` or a late \`offset\` -- is refused the sa
 way a wrong file is: complying is always available to you, which is why there is
 nothing to weigh."
 elif [ "$POSITION_AMBIGUOUS" -ge 2 ]; then
-  GATE_ASSURANCE="\`ai-dlc-recover-gate.sh\` CANNOT ARM for this recovery: the snapshot names
-${POSITION_AMBIGUOUS} step files and a gate armed on one of them would refuse your way to the
-other. Nothing mechanical is watching these two calls, so they are carried by your
-honesty alone -- which makes them stricter here, not weaker."
+  GATE_ASSURANCE="\`ai-dlc-recover-gate.sh\` CANNOT ARM for this recovery: a gate armed on one of
+the ${POSITION_AMBIGUOUS} step files would refuse your way to the other. Your honesty alone carries
+these two calls."
 else
   GATE_ASSURANCE="\`ai-dlc-recover-gate.sh\` CANNOT ARM for this recovery, for the reason in the
 disclosure paragraph below. Nothing mechanical is watching these two calls, so
@@ -436,10 +421,8 @@ fi
 # empty, and reports the wrong state in the verification turn the block asks it for.
 AMBIGUOUS_NOTE=""
 if [ "$POSITION_AMBIGUOUS" -ge 2 ]; then
-  AMBIGUOUS_NOTE="It also does not arm when the Pipeline Position names MORE THAN ONE live step
-file, which is this recovery: ${POSITION_AMBIGUOUS} of them (${POSITION_NAMES}). That is a
-snapshot defect, not an absent field -- do not report it as \"the snapshot names no
-step file\"."
+  AMBIGUOUS_NOTE="This snapshot names ${POSITION_AMBIGUOUS} live ones, a snapshot defect and not an
+absent field: do not report it as \"the snapshot names no step file\"."
 fi
 
 # A small, bounded excerpt so the lead can orient before its Read returns. This
@@ -615,6 +598,50 @@ else
   GATE_RESUME=""
 fi
 
+# THE OPEN TIMED DECISIONS (BL-972). rule-11.md tells a resumed lead to read every one of them, and a
+# compacted lead no longer holds that rule, so the block names them. THE PREDICATE IS dp_due_read's
+# (ai-dlc-continue.sh, Check 0g) WITHOUT ITS TIME TEST, so every entry that hook would block a Stop on is
+# one this block printed: entries split on `## `, the same status, source and window lines, closed by
+# `**Proceeded:**`, `**Act check:**` or `**Not taken:**` and by nothing else (`**Reversed:**` alone does not
+# close one there, so it does not here). It differs on one shape: a `**Proceeds at:**` that does not parse
+# is printed, because rule-11.md gives the lead a duty on it. handoff-completion-assertion drives both
+# hooks over one pending.md and holds them to that relation. No pending.md, or none open: no section.
+TIMED_LIST=""; TIMED_N=0; TIMED_NOTE=""
+if [ -f "${PROJECT_DIR}/docs/escalations/pending.md" ] && [ -r "${PROJECT_DIR}/docs/escalations/pending.md" ]; then
+  TIMED_LIST="$(LC_ALL=C awk '
+    function flush() { if (id != "" && st && src && at != "" && !done) print "- " id " " at
+                       id = ""; st = 0; src = 0; at = ""; done = 0 }
+    /^## / { flush(); next }
+    { v = $0; sub(/[ \t\r]+$/, "", v) }
+    v ~ /^\*\*Veto window:\*\* open \342\200\224 DP-[0-9]+-[0-9]+$/ { id = v; sub(/^.* /, "", id) }
+    v == "**Status:** DECIDED_AUTONOMOUSLY" { st = 1 }
+    index(v, "**Decision/Question:** source: recommendation") == 1 { src = 1 }
+    index(v, "**Proceeds at:**") == 1 { at = v }
+    index(v, "**Proceeded:**") == 1 || index(v, "**Act check:**") == 1 || index(v, "**Not taken:**") == 1 { done = 1 }
+    END { flush() }' "${PROJECT_DIR}/docs/escalations/pending.md" 2>/dev/null)" || TIMED_LIST=""
+  if [ -n "$TIMED_LIST" ]; then
+    TIMED_N="$(printf '%s\n' "$TIMED_LIST" | grep -c .)" || TIMED_N=0
+  fi
+fi
+# At most TIMED_MAX entries are listed; past it, and whenever the budget below cannot hold the list, the
+# one count line stands in for the whole list, so a list the lead sees is always the complete one.
+# TIMED_MAX is the count that fits the tightest state (gate open, step file unresolved, sidecar note kept).
+TIMED_MAX=2
+timed_note() { # timed_note <list|count> -> TIMED_NOTE, opening with the blank line that separates it
+  if [ "$1" = list ]; then
+    TIMED_NOTE="
+
+Open timed decisions (rule-11.md, \"A resumed lead reads every open timed pending decision\"):
+${TIMED_LIST}"
+  else
+    TIMED_NOTE="
+
+${TIMED_N} open timed decisions: read docs/escalations/pending.md"
+  fi
+}
+if [ "$TIMED_N" -gt "$TIMED_MAX" ]; then timed_note count
+elif [ "$TIMED_N" -ge 1 ]; then timed_note list; fi
+
 # THE WORST GATE-IN-FLIGHT BLOCK IS HELD A STATED MARGIN UNDER THE CLIFF, NOT MERELY UNDER IT
 # (BL-735). The sidecar note is dropped below once the wrapped bare directive reaches
 # CONTEXT_LIMIT, and the emission then FALLS by the note's length -- so a length bound alone
@@ -663,7 +690,7 @@ cannot leave the skip decision to that same belief. The disclosure is what makes
 real exception and a rationalized one different to an operator reading the
 transcript rather than identical.
 
-${GATE_RESUME}
+${GATE_RESUME}${TIMED_NOTE}
 
 ## Most of your rulebook is not in your context
 
@@ -810,12 +837,17 @@ WRAP_OVERHEAD=$(( ${#_PROV_HEAD} + ${#_PROV_TAIL} ))
 # harness -- it is replaced wholesale by a file path, so a directive that does
 # not fit is a directive that never runs. Two parts are droppable: the Pipeline
 # Position excerpt, which is fitted to whatever room is left, and the sidecar note.
-# The directive is the payload.
+# The directive is the payload, the timed-decision section included: it shortens, it is never dropped.
+# THE ORDER, first to give way first: the excerpt; the timed list, to its count line; the sidecar note.
 #
 # THE SIDECAR NOTE GOES ONLY WHEN THE WRAPPED BARE DIRECTIVE WOULD REACH THE CLIFF. It is kept
 # whenever it fits, ahead of the excerpt, because it is the one pointer to the pre-compaction
 # branch and gate-log tail, where the excerpt repeats a section the mandated Read returns whole.
 BARE="$(build no)"
+if [ "$TIMED_N" -ge 1 ] && [ "$TIMED_N" -le "$TIMED_MAX" ] && [ $(( ${#BARE} + WRAP_OVERHEAD )) -ge "$CONTEXT_LIMIT" ]; then
+  timed_note count
+  BARE="$(build no)"
+fi
 if [ -n "$SIDECAR_NOTE" ] && [ $(( ${#BARE} + WRAP_OVERHEAD )) -ge "$CONTEXT_LIMIT" ]; then
   SIDECAR_NOTE=""
   BARE="$(build no)"

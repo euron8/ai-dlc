@@ -14,6 +14,7 @@ cli core/hooks/ai-dlc-continue.sh cli-cont-block
 cli core/hooks/ai-dlc-continue.sh cli-cont-allow
 cli core/hooks/ai-dlc-recover.sh cli-rec-ctx
 cli core/hooks/ai-dlc-recover.sh cli-rec-quiet
+nested core/hooks/ai-dlc-recover.sh core/scripts/step-resume-ranges.sh why=the recover hook runs the world's installed ranges script on the snapshot's sub_step
 cli core/hooks/ai-dlc-handoff-entry.sh cli-ent-marker
 cli core/hooks/ai-dlc-handoff-entry.sh cli-ent-forced
 cli core/hooks/ai-dlc-handoff-entry.sh cli-ent-quiet

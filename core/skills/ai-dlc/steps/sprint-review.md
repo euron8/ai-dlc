@@ -10,6 +10,25 @@ nextStepFile: ./deploy-validate.md
 **Purpose:** Final sprint-level review across all stories before
 deployment. Adversarial review + party mode on the complete sprint.
 
+Execute all sub-skills back-to-back without pausing for human input
+between them. An operator decision this step raises, scope excepted, is filed as
+an open `OPERATOR_DECISION` entry (`**Status:** OPERATOR_DECISION`) in `docs/escalations/pending.md` for
+`deploy-validate.md` §5's `### Decisions for You` and the step continues; a
+scope decision goes on the timed route (`escalations.md`, "Timed decisions"), and this step
+issues no `AskUserQuestion`:
+
+## Resume
+
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step sprint-review.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+
+| sub_step | Section | Next action |
+|---|---|---|
+| `0` | 0. Local-tree freshness precondition | re-run the freshness count; when it is not 0 and a member of this review was already dispatched, read section 1's "A Step 0 restart on a changed tree is a new round" before the tree moves; then re-run `sprint-integration-check.sh` unless its refreshed summary is already committed for this tree |
+| `1` | 1. Sprint-Level Adversarial Review | decide the adversary and every seat from the section's "After a compaction or a resume" list before any dispatch, and read section 2 of this file too, because the party round and the disposition that list leads to are there |
+| `2` | 2. Sprint-Level Party Mode | read section 1 of this file too and decide the adversary and every seat from its "After a compaction or a resume" list before any dispatch; when this pass's `sprint-review-resolution-p<P>.md` exists, do not disposition again, and run the `Seam D` evaluation if it has not returned CONTINUE for this pass |
+| `3` | 3. Fix and Re-Validate | read this pass's `sprint-review-resolution-p<P>.md` and send out only the findings it routes to a repair or a fix that have no repair record, no fix commit and no live dispatch; then the code reviewer's re-review, and QA on the tip it approved; then re-run `sprint-integration-check.sh`, and run a further adversary pass, alone, only when a fix batch added story code to the sprint tree (section 1, last paragraph) |
+| `4` | 4. Gate Validation and Proceed | re-run `validate-handoff-evidence.sh` until it exits 0, then run the `Seam B` auto-handoff evaluation; on CONTINUE run the section's `gate-run.sh` calls, then read `deploy-validate.md` |
+
 ## EXECUTION SEQUENCE
 
 FIRST ACTION, before anything else in this step: run
@@ -17,13 +36,6 @@ FIRST ACTION, before anything else in this step: run
 It overwrites the existing `current_step_file` bullet in
 `_bmad-output/pipeline-snapshot.md` rather than adding a second live one; leave
 `last_gate_passed` and `last_completed_step_file` as they stand.
-
-Execute all sub-skills back-to-back without pausing for human input
-between them. An operator decision this step raises, scope excepted, is filed as
-an open `OPERATOR_DECISION` entry (`**Status:** OPERATOR_DECISION`) in `docs/escalations/pending.md` for
-`deploy-validate.md` §5's `### Decisions for You` and the step continues; a
-scope decision goes on the timed route (`escalations.md`, "Timed decisions"), and this step
-issues no `AskUserQuestion`:
 
 ### 0. Local-tree freshness precondition
 

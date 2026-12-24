@@ -170,6 +170,19 @@ from, and run BEFORE the corpus is read. The corpus's absence assertion carries 
 control in the same invocation — the `CHECK_LOADED: failure` marker, demanded exactly once — so
 a zero from an empty or mis-resolved file cannot read as a clause that is gone.
 
+## The subject record
+
+The CARRY arms read the record `--subjects` and `--merge` write: each file once under the row key `@`, then one
+`*` row a declared check with the combined hash. CARRY-old-shape reads a record whose file rows stand under every
+check id, sealed as its writer would seal it, and expects the plan its new-shape twin gave.
+
+CARRY-case-* first asks the disk whether it ignores case, then asserts the exact rows for that answer: one path a
+file where two spellings are one directory, every path where they are several.
+
+CARRY-vanish-* deletes a file between the listing and the read, from a stand-in the pass itself calls, so the
+order never depends on timing. A file that is gone is dropped; a dangling link, a file that cannot be read, a spec
+input and a `--list` that fails for another cause each still refuse.
+
 ## Files
 
 - `seed.sh` — builds a pristine, COMPLETE, all-PASS verdict for the `implementation` gate in a

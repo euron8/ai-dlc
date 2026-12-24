@@ -1255,6 +1255,50 @@ def walk_files(top):
             yield os.path.join(dp, fn)
 
 
+_NAMES_MEMO = {}
+
+
+def _same_file(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _vanished(p):
+    """True only when the path itself is gone. A dangling link still has an entry, and a path that cannot be
+    looked up (a directory that denies search) is not known to be gone; neither is vanished."""
+    try:
+        os.lstat(p)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def disk_spelling(root, rel):
+    """`rel` with each component spelled as its directory lists it, so one file on a disk that ignores case has
+    one path. A component listed exactly is kept; else a listed name that differs only in case and is the same
+    file replaces it; else (no such name, a directory that cannot be listed, a name the disk matches by another
+    rule) it keeps its own spelling. It drops nothing and raises nothing. Each directory is listed once a run."""
+    out, d = [], root
+    for c in os.path.normpath(rel).split("/"):
+        if d not in _NAMES_MEMO:
+            try:
+                _NAMES_MEMO[d] = frozenset(os.listdir(d))
+            except OSError:
+                _NAMES_MEMO[d] = frozenset()
+        names = _NAMES_MEMO[d]
+        if c not in names:
+            low = c.casefold()
+            c = next((n for n in sorted(names) if n.casefold() == low
+                      and _same_file(os.path.join(d, n), os.path.join(d, c))), c)
+        out.append(c)
+        d = os.path.join(d, c)
+    return "/".join(out)
+
+
 def fill_template(tmpl, sprint, fail):
     """The template with its sprint in, or a CARRY-BAD-TEMPLATE refusal."""
     if (os.path.isabs(tmpl) or ".." in tmpl.split("/") or "{" in tmpl.replace("{sprint}", "")
@@ -1268,15 +1312,16 @@ def fill_template(tmpl, sprint, fail):
 
 
 def expand_template(root, tmpl, sprint, fail):
+    """The files a template names, each under the spelling the disk holds (a walk below its top already has it)."""
     t = fill_template(tmpl, sprint, fail)
     out = set()
     if t.endswith("/**"):
-        for p in walk_files(os.path.join(root, t[:-3])):
+        for p in walk_files(os.path.join(root, disk_spelling(root, t[:-3]))):
             out.add(os.path.relpath(p, root))
     else:
         for p in glob.glob(os.path.join(root, t)):
             if os.path.isfile(p):
-                out.add(os.path.relpath(p, root))
+                out.add(disk_spelling(root, os.path.relpath(p, root)))
     return out
 
 
@@ -1348,11 +1393,26 @@ def run_derivations(root, sc, lead, paths, fail):
     return rc, "".join(out)
 
 
+def run_derivations_present(root, sc, lead, md_files, fail):
+    """run_derivations over `md_files`, asked again without the files that have vanished since they were listed: the
+    validator exits non-zero on a missing operand. It asks again only after a failure that a vanished file can
+    explain, so the set shrinks each time and a failure for any other cause is returned; only the last ask's
+    stdout is."""
+    md = sorted(md_files)
+    while True:
+        rc, out = run_derivations(root, sc, lead, md, fail)
+        left = [f for f in md if not _vanished(os.path.join(root, f))] if rc != 0 else md
+        if len(left) == len(md):
+            return rc, out
+        md = left
+
+
 def derived_operands(root, md_files, fail):
     """{file: {path operands of its `derived` commands}} from `validate-artifact-derivations.sh --list`,
     asked once per file set in a run. A file operand is itself; a directory operand is the files under it,
     except that a token resolving to the project root (`.`, `''`, `./`, which are as often a grep pattern)
-    and a directory named by or inside a PRUNED_DIRS name are no operand."""
+    and a directory named by or inside a PRUNED_DIRS name are no operand. A path is recorded, and its names
+    compared with PRUNED_DIRS, in the spelling the disk holds (disk_spelling)."""
     key = (root, tuple(sorted(md_files)))
     if key not in _OPS_MEMO:
         _OPS_MEMO[key] = _derived_operands(root, md_files, fail)
@@ -1367,11 +1427,10 @@ def _derived_operands(root, md_files, fail):
     if not sc:
         fail("CARRY-NO-DERIVATION-VALIDATOR: validate-artifact-derivations.sh is not beside this script, so "
              "the files a subject's `derived` blocks name cannot be hashed.")
-    lrc, lout = run_derivations(root, sc, ["--list"], sorted(md_files), fail)
+    lrc, lout = run_derivations_present(root, sc, ["--list"], md_files, fail)
     if lrc != 0:
         fail(f"CARRY-DERIVATION-LIST: validate-artifact-derivations.sh --list exited {lrc}; the "
              f"files the subjects' derivations name cannot be derived.")
-    rroot = os.path.realpath(root)
     for line in lout.splitlines():
         m = re.match(r"^  (.*?):([0-9]+)  (.*)$", line)
         if not m:
@@ -1386,11 +1445,12 @@ def _derived_operands(root, md_files, fail):
                 continue
             ap = os.path.join(root, tk)
             if os.path.isfile(ap):
-                ops.setdefault(f, set()).add(os.path.relpath(ap, root))
-            elif (os.path.isdir(ap) and os.path.realpath(ap) != rroot
-                  and not any(c in PRUNED_DIRS for c in tk.split("/"))):
-                for p in walk_files(ap):
-                    ops.setdefault(f, set()).add(os.path.relpath(p, root))
+                ops.setdefault(f, set()).add(disk_spelling(root, tk))
+            elif os.path.isdir(ap) and not _same_file(ap, root):
+                rel = disk_spelling(root, tk)
+                if not any(c in PRUNED_DIRS for c in rel.split("/")):
+                    for p in walk_files(os.path.join(root, rel)):
+                        ops.setdefault(f, set()).add(os.path.relpath(p, root))
     return ops
 
 
@@ -1450,19 +1510,20 @@ def roots_files(root, gt, sprint, map_path, fail):
     return files
 
 
-def carry_excluded(files, sprint, fail):
-    """The members of `files` a `carry_exclude` template names, matched on the PATH and never on the disk: a run-state
-    file deleted since the roots were listed is still excluded. A template reads as expand_template reads it: a
+def carry_excluded(root, files, sprint, fail):
+    """The members of `files` a `carry_exclude` template names, matched on the PATH and never on what the disk holds
+    now: a run-state file deleted since the roots were listed is still excluded. `files` are in the disk's spelling, so
+    the template is read in it too, and a name the disk does not hold keeps its own. A template reads as expand_template reads it: a
     trailing `/**` is every path under the directory, anything else a glob whose `*` crosses no `/` and matches no
     leading dot."""
     under, globs, out = [], [], set()
     for tmpl in CARRY_EXCLUDE:
         t = fill_template(tmpl, sprint, fail)
         if t.endswith("/**"):
-            d = os.path.normpath(t[:-3])
+            d = disk_spelling(root, t[:-3])
             under.append("" if d == "." else d + "/")
         elif not t.endswith("/"):
-            globs.append(os.path.normpath(t).split("/"))
+            globs.append(disk_spelling(root, t).split("/"))
     for p in files:
         q = p.split("/")
         if p.startswith(tuple(under)) or any(
@@ -1477,7 +1538,8 @@ _SUBJ_MEMO = {}
 
 def check_subjects(root, gt, c, sprint, schema_path, map_path, ops, fail):
     """(rows, combined) for check `c`: rows are sorted (path, sha256); combined is the sha256 of
-    `path NUL sha256 LF` lines, or the word EMPTY when the declared templates expand to no file. The file set
+    `path NUL sha256 LF` lines, or the word EMPTY when the declared templates expand to no file that is still there
+    to hash. The file set
     is the gate's, not the check's, so one pass computes it once."""
     key = (root, gt, str(sprint), schema_path, map_path, tuple(sorted((k, tuple(sorted(v))) for k, v in ops.items())))
     if key not in _SUBJ_MEMO:
@@ -1491,16 +1553,23 @@ def _check_subjects(root, gt, c, sprint, schema_path, map_path, ops, fail):
     files = roots_files(root, gt, sprint, map_path, fail)
     for f in list(files):
         files |= ops.get(f, set())
-    files -= carry_excluded(files, sprint, fail)
+    # A listed file that has vanished by its hash is no member of the set: a record that held it then compares unequal.
+    # One that is there and cannot be read refuses, and so does any spec input.
+    files -= carry_excluded(root, files, sprint, fail)
     if not files:
         return [], "EMPTY"
     rows = []
-    for p in sorted(files | spec_inputs(root, schema_path, map_path)):
+    spec = spec_inputs(root, schema_path, map_path)
+    for p in sorted(files | spec):
         ap = p if os.path.isabs(p) else os.path.join(root, p)
         try:
             rows.append((p, _sha_file(ap)))
         except OSError:
+            if p not in spec and _vanished(ap):
+                continue
             fail(f"CARRY-UNREADABLE: subject {p} of check {c} cannot be read.")
+    if not any(p in files for p, _ in rows):
+        return [], "EMPTY"
     blob = "".join(f"{p}\0{s}\n" for p, s in rows)
     return rows, hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -1512,7 +1581,8 @@ def subject_md_files(root, gt, cids, sprint, map_path, fail):
 
 
 def read_tsv(path):
-    """{check: {path: sha}} from a subjects tsv; `*` is the combined row."""
+    """{row key: {path: sha}} from a subjects tsv; a check's `*` is its combined hash, the one row a decision reads.
+    A record whose file rows stand under each check id, not once under FILE_ROWS, gives the same `*` rows."""
     out = {}
     with open(path, "r", encoding="utf-8") as fh:
         for line in fh.read().split("\n"):
@@ -1538,10 +1608,16 @@ def write_once(path, text, state, actor_name, fail, code):
                              f"({(r.stderr.strip().splitlines() or [''])[0]}); it will not read as attested\n")
 
 
+# The row key of a record's file rows. A check id is a number, a number and a letter, `H1`/`H2` or a kebab word: none
+# holds `@`, so no check's rows are read as these.
+FILE_ROWS = "@"
+
+
 def tsv_text(per_check):
-    """per_check: {check: (rows, combined)} -> the file text."""
+    """per_check: {check: (rows, combined)} -> the file text: each file once, then one combined row a check. The file
+    set is the gate's (check_subjects), so every check holds the same rows."""
     order = sorted(per_check, key=lambda x: (len(x), x))
-    lines = [f"{c}\t{p}\t{s}" for c in order for p, s in per_check[c][0]]
+    lines = [f"{FILE_ROWS}\t{p}\t{s}" for p, s in next((per_check[c][0] for c in order), [])]
     lines += [f"{c}\t*\t{per_check[c][1]}" for c in order]
     return "".join(l + "\n" for l in lines)
 
@@ -1789,8 +1865,7 @@ def mode_carry_plan(gt, nonce, verdict_path, schema_path, map_path, E, fail):
     if cand and not plevel:
         mdset = subject_md_files(root, gt, cand, sprint, map_path, fail)
         ops = derived_operands(root, mdset, fail)
-        md = sorted(mdset)
-        drc = run_derivations(root, _deriv_script(), [], md, fail)[0] if md else 0
+        drc = run_derivations_present(root, _deriv_script(), [], mdset, fail)[0] if mdset else 0
         if drc != 0:
             plevel = "CARRY-DERIVATIONS-FAIL"
     if plevel:

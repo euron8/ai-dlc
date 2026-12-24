@@ -4,7 +4,7 @@
 # BL-1212 (0.1241.0), one counted seed: `*` 57 to 66 (p_fastpath's cat, jq and mkdir shims are bash scripts the armed control starts); gate 232 to 250 (A16 digcov 11, p_fastpath's unprotected Read 1, the read-intent arms 6; the zero-byte library arm's gate copies are mktemp paths, not logged); recover 57 to 58 (the D8 world's arm_marker); handoff-entry 3 to 7 (the read-intent Posts, the byte-cap arm 1).
 # BL-1336 (GATENET), one counted seed on the rebased tree: `*` 66 to 68 (the two advisor-gate equivalence CLI cells); recover-gate inproc 512 to 520 (a_rpend 4 gate calls, two fx_inproc each); the advisor-gate rows 16, 2 and the gate-pending 0 row measured as declared.
 # BL-1354, one counted seed: `*` 68 to 93 (the 25 starts of the stub node; every hook call is in process); recover-gate 520 to 580 (30 more gate calls, two fx_inproc each), recover 116 to 118 (one more slice world), handoff-entry 7 to 13, rules-floor 22 (the canary cells).
-91 *
+98 *
 0 core/hooks/ai-dlc-advisor-detect.sh
 2 core/hooks/ai-dlc-advisor-gate.sh
 0 core/hooks/ai-dlc-context-provenance.sh
@@ -15,17 +15,21 @@
 3 core/hooks/ai-dlc-postcompact.sh
 2 core/hooks/ai-dlc-recover-gate.sh
 3 core/hooks/ai-dlc-recover.sh
+# RECOVERTEXT, derived from run.sh, accepted by the counted seed: the recover hook starts the script once in each of the sub_step worlds a, b, c, d, e, i, j.
+7 core/scripts/step-resume-ranges.sh
 2 core/scripts/validate-reattach-budget.sh
 0 core/scripts/verdict.sh
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
 8 inproc:core/hooks/ai-dlc-postcompact.sh
 # B22: W10-02's recover cells A12-A15 add 7 in-process gate runs (holder 3, grantcons 2, blob 1, nolib's control 1; nolib's copy of the gate is a mktemp path, not logged): 124 to 131, from one counted seed.
-580 inproc:core/hooks/ai-dlc-recover-gate.sh
+588 inproc:core/hooks/ai-dlc-recover-gate.sh
 # BL-1336: 8 advisor-gate hook_run calls (a_apend 4, a_anowall 2, the equivalence cells 2), two fx_inproc each; measured 16 by the counted seed.
 # BL-1265: 34 more advisor-gate hook_run calls (the M1 cells), two fx_inproc each: 16 to 84.
 84 inproc:core/hooks/ai-dlc-advisor-gate.sh
-118 inproc:core/hooks/ai-dlc-recover.sh
+130 inproc:core/hooks/ai-dlc-recover.sh
 13 inproc:core/hooks/ai-dlc-handoff-entry.sh
+# RECOVERTEXT, derived from run.sh, accepted by the counted seed: the 8 srr_is calls.
+8 inproc:core/scripts/step-resume-ranges.sh
 7 inproc:core/scripts/validate-reattach-budget.sh
 1 inproc:core/scripts/verdict.sh
 22 inproc:core/hooks/ai-dlc-rules-floor.sh

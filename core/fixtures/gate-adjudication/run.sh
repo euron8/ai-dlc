@@ -1977,7 +1977,7 @@ if [ "$CARRY_OK" -eq 1 ]; then
   cp "$CG/$CP1.subjects.tsv" "$CW/save/subjects.tsv"; cp "$CG/$CP1.verdict.json" "$CW/save/verdict.json"
   cp "$CS/spawn-ledger.jsonl" "$CW/save/spawn-ledger.jsonl"; cp "$CSUB" "$CW/save/a.md"
   # DENY: a hand-edited prior subjects record is not the file --subjects wrote.
-  echo "1	fxsubj/s1/a.md	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP1.subjects.tsv"
+  echo "@	fxsubj/s1/a.md	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP1.subjects.tsv"
   cv "$CMAP" --carry-plan planning "$CP2"
   if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 CARRY-SUBJECTS-UNATTESTED" && ! cvhas "CARRY 1 "; then
     ok "CARRY-tsv-edited: a hand-edited subjects record is refused by the seal -- check 1 reads ADJUDICATE CARRY-SUBJECTS-UNATTESTED, none carried"
@@ -2048,8 +2048,8 @@ if [ "$CARRY_OK" -eq 1 ]; then
   cpd series-moved CARRY-SERIES-MOVED "a prior part resealed under another series than its verdict's"
   rm -f "$CG/$CP1.merge-subjects.tsv"
   cpd merge-record CARRY-MERGE-RECORD-UNATTESTED "a prior pass with no merge-subjects record"
-  # The added row is check 7's, so check 1's combined hash still agrees and only the seal can refuse.
-  echo "7	fxsubj/s1/a.md	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP1.merge-subjects.tsv"
+  # The added row is a file row, so check 1's combined hash still agrees and only the seal can refuse.
+  echo "@	fxsubj/s1/a.md	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP1.merge-subjects.tsv"
   cpd merge-record-edited CARRY-MERGE-RECORD-UNATTESTED "a prior merge-subjects record with a hand-added row"
   : > "$CS/spawn-ledger.jsonl"
   cpd no-dispatch CARRY-NO-DISPATCH-WINDOW "a prior pass with no adjudicator spawn on the ledger"
@@ -2297,9 +2297,9 @@ $CK${TAB}$CP1${TAB}$CH
   cv "$CMAP" planning "$CG/$CP2.verdict.json"
   cer close-no-record 1 "CARRY-UNATTESTED: the verdict names carried checks and $CP2.carry.tsv is absent" "a carried verdict whose carry record is absent is refused at the close"
   cp "$CW/save/carry.tsv" "$CG/$CP2.carry.tsv"
-  # The origin's merge record edited, not absent: the added row is check 7's, so only the seal can refuse.
+  # The origin's merge record edited, not absent: the added row is a file row, so only the seal can refuse.
   cp "$CG/$CP1.merge-subjects.tsv" "$CW/save/origin-merge.tsv"
-  echo "7	fxsubj/s1/a.md	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP1.merge-subjects.tsv"
+  echo "@	fxsubj/s1/a.md	0000000000000000000000000000000000000000000000000000000000000000" >> "$CG/$CP1.merge-subjects.tsv"
   cv "$CMAP" planning "$CG/$CP2.verdict.json"
   cer merge-record-edited 1 "CARRY-MERGE-RECORD-UNATTESTED: $CG/$CP1.merge-subjects.tsv is absent or not the file the origin's merge wrote" "a carried verdict whose origin merge-subjects record has a hand-added row is refused at the close"
   cp "$CW/save/origin-merge.tsv" "$CG/$CP1.merge-subjects.tsv"
@@ -2351,7 +2351,7 @@ PY
   mkdir "$CW/fxsubj/s1/.run" && ln -s "$CW/fxsubj/s1/does-not-exist" "$CW/fxsubj/s1/.run/x" \
     && ln -s "$CW/fxsubj/s1/does-not-exist" "$CW/fxsubj/s1/.tmp.7" || { echo "FIXTURE ERROR: excluded links" >&2; exit 2; }
   cv "$CMAP" --subjects planning "$CSN"
-  if [ "$CVRC" -eq 0 ] && cvhas "SUBJECTS ($CG/$CSN.subjects.tsv" && grep -q '^1	fxsubj/s1/a\.md	' "$CG/$CSN.subjects.tsv" && ! grep -qF '.tmp.7' "$CG/$CSN.subjects.tsv" \
+  if [ "$CVRC" -eq 0 ] && cvhas "SUBJECTS ($CG/$CSN.subjects.tsv" && grep -q '^@	fxsubj/s1/a\.md	' "$CG/$CSN.subjects.tsv" && ! grep -qF '.tmp.7' "$CG/$CSN.subjects.tsv" \
      && ! grep -qF '.run/x' "$CG/$CSN.subjects.tsv"; then
     ok "CARRY-subjects-unreadable-allow: the same pass with a dangling link at a name a carry_exclude glob holds and one under a carry_exclude \`/**\` directory writes its subjects record (rc 0), the subject a row and neither link one"
   else bad "CARRY-subjects-unreadable-allow: a dangling link at an excluded name refused the pass or is a row (rc=$CVRC): $CVO"; fi
@@ -2455,14 +2455,22 @@ fi
 CP1="planning-$(cts -120 %Y%m%dT%H%M%SZ)"; CP2="planning-$(cts -60 %Y%m%dT%H%M%SZ)"; CP3="planning-$(cts -30 %Y%m%dT%H%M%SZ)"
 c_setw
 mkdir -p "$CW/.git" "$CW/node_modules/pkg" "$CW/fxdir/sub" "$CW/fxdir/.git" "$CW/fxdir/sub/node_modules" "$CW/fxsubj/s1/node_modules/dep" \
-  && ln -s "$CW" "$CW/selflink" || { echo "FIXTURE ERROR: walk world" >&2; exit 2; }
+  && ln -s "$CW" "$CW/selflink" && mkdir -p "$CW/Fxcase" "$CW/FXCASE" "$CW/fxcase" "$CW/NODE_MODULES/pkg" "$CW/Fxroot" "$CW/fxroot" "$CW/Fxglob" "$CW/fxglob" || { echo "FIXTURE ERROR: walk world" >&2; exit 2; }
 for f in stray.txt save/s.txt .git/g.txt node_modules/pkg/named.js node_modules/pkg/other.js fxdir/sub/plain.txt fxdir/.git/g.txt \
-         fxdir/sub/node_modules/m.js fxsubj/s1/node_modules/dep/d.md fxsubj/s1/keep.md; do echo "$f" > "$CW/$f"; done
+         fxdir/sub/node_modules/m.js fxsubj/s1/node_modules/dep/d.md fxsubj/s1/keep.md Fxcase/b.md FXCASE/b.md fxcase/b.md NODE_MODULES/pkg/other.js \
+         Fxroot/r.md fxroot/r.md Fxroot/run-log.md fxroot/run-log.md Fxglob/g.md fxglob/g.md; do echo "$f" > "$CW/$f"; done
 printf 'alpha\n```derived\n$ grep -c . fxout/b.md\n1\n```\n' > "$CSUB"
-c_rows() { awk -F'\t' '$1 == "1" && $2 != "*" { print $2 }' "$1" 2>/dev/null; } # c_rows <record> -> check 1's paths
+c_rows() { awk -F'\t' '$2 != "*" { print $2 }' "$1" 2>/dev/null; } # c_rows <record> -> the path of every file row, under any row key
 c_has() { local r="$1" f; shift; for f in "$@"; do grep -qxF -- "$f" <<<"$r" || return 1; done; }     # every path is a row
 c_hasnt() { local r="$1" f; shift; for f in "$@"; do ! grep -qxF -- "$f" <<<"$r" || return 1; done; } # no path is a row
 c_prior "$CMAP" - - " (walk world)"
+# One file row a file, whatever the number of declared checks: no path twice, and one combined row for each of the four.
+CDUP="$(c_rows "$CG/$CP1.merge-subjects.tsv" | awk 'n[$0]++ == 1' | grep -c .)" || CDUP=0
+CAT="$(awk -F'\t' '$1 == "@" && $2 != "*"' "$CG/$CP1.merge-subjects.tsv" 2>/dev/null | grep -c .)" || CAT=0
+CSTAR="$(awk -F'\t' '$2 == "*" { print $1 " " $3 }' "$CG/$CP1.merge-subjects.tsv" 2>/dev/null)"
+if [ "$CDUP" -eq 0 ] && [ "$CAT" -ge 2 ] && [ "$(cut -d' ' -f1 <<<"$CSTAR" | tr '\n' ' ')" = "1 20 27 29 " ] && [ "$(cut -d' ' -f2 <<<"$CSTAR" | sort -u | grep -c .)" -eq 1 ]; then
+  ok "CARRY-once: with four declared checks the merge record holds each file once, under \`@\` ($CAT rows), and one combined row for each of 1 20 27 29, all four equal"
+else bad "CARRY-once: the merge record repeats a file or lost a combined row ($CDUP paths twice, $CAT rows under @): $CSTAR"; fi
 CR1="$(c_rows "$CG/$CP1.subjects.tsv")"; CR2="$(c_rows "$CG/$CP1.merge-subjects.tsv")"
 if c_has "$CR1" fxsubj/s1/a.md fxout/b.md && c_has "$CR2" fxsubj/s1/a.md fxout/b.md && [ "$CR1" = "$CR2" ] \
    && c_hasnt "$CR1" stray.txt save/s.txt t/subagents/agent-a0123456789abcdef.meta.json .git/g.txt node_modules/pkg/other.js; then
@@ -2474,15 +2482,43 @@ if [ "$CARRY_OK" -eq 1 ]; then
   if [ "$CVRC" -eq 0 ] && cvhas "CARRY 1 $CP1" && [ -s "$CG/$CP2.carry.tsv" ] && grep -qx changed "$CW/stray.txt"; then
     ok "CARRY-walk-carries: with a file outside every root edited since, a subject carrying \`grep -c . fxout/b.md\` still carries (CARRY 1 $CP1)"
   else bad "CARRY-walk-carries: an unrelated edit refused the carry of a subject whose command holds a \`.\` token (rc=$CVRC): $CVO"; fi
+  # The record of an engine that writes the file rows once per check, sealed as its own: both of the prior's records are
+  # rewritten to that shape. It plans what its twin above planned; CARRY-walk-moved below reads it too, and refuses.
+  CTWIN="$CVO"; rm -f "$CG/$CP2.carry.tsv"
+  for f in subjects merge-subjects; do
+    cp "$CG/$CP1.$f.tsv" "$CW/save/new.tsv"
+    awk -F'\t' -v OFS='\t' '$1 == "@" { n++; p[n] = $2; h[n] = $3; next } { c[++m] = $1; s[m] = $0 }
+      END { for (j = 1; j <= m; j++) for (i = 1; i <= n; i++) print c[j], p[i], h[i]; for (j = 1; j <= m; j++) print s[j] }' "$CW/save/new.tsv" > "$CG/$CP1.$f.tsv"
+    c_seal "$CG/$CP1.$f.tsv" "gate-adjudication-$f"
+  done
+  COLD="$(grep -c '^1	fxout/b\.md	' "$CG/$CP1.subjects.tsv")" || COLD=0
+  CNEWK="$(grep -c '^@' "$CG/$CP1.subjects.tsv" "$CG/$CP1.merge-subjects.tsv" | awk -F: '{ n += $NF } END { print n + 0 }')"
+  cv "$CMAP" --carry-plan planning "$CP2"
+  if [ "$COLD" -eq 1 ] && [ "$CNEWK" -eq 0 ] && [ "$CVRC" -eq 0 ] && cvhas "CARRY 1 $CP1" && [ "$CVO" = "$CTWIN" ] && [ -s "$CG/$CP2.carry.tsv" ]; then
+    ok "CARRY-old-shape: the prior's two records with their file rows under each check id and no \`@\` row plan exactly as the new-shape twin did (CARRY 1 $CP1), the record written"
+  else bad "CARRY-old-shape: an old-shape prior record did not plan as its new-shape twin (check-1 rows $COLD, @ rows $CNEWK, rc=$CVRC): $CVO"; fi
+  rm -f "$CG/$CP2.carry.tsv"
+  # VANISH (BL-1365): a file deleted between two reads of one pass. --list is asked through a copy of the subject's directory whose
+  # validate-artifact-derivations.sh deletes a subject and then runs the real one, so the file is always listed and always gone.
+  CXV="$(c_copy -)" && mv "$CXV/validate-artifact-derivations.sh" "$CXV/real-derivations.sh" || { echo "FIXTURE ERROR: vanish copy" >&2; exit 2; }
+  printf '#!/usr/bin/env bash\nrm -f "$AI_DLC_PROJECT_ROOT/fxsubj/s1/gone.md"\nexec bash "%s" "$@"\n' "$CXV/real-derivations.sh" > "$CXV/validate-artifact-derivations.sh"
+  echo temp > "$CW/fxsubj/s1/gone.md"
+  cvf "$CXV" "$CMAP" --carry-plan planning "$CP2"
+  if [ "$CVRC" -eq 0 ] && [ ! -e "$CW/fxsubj/s1/gone.md" ] && cvhas "CARRY 1 $CP1" && [ -s "$CG/$CP2.carry.tsv" ]; then
+    ok "CARRY-vanish-plan: a .md deleted while the plan asks --list does not fail the plan's own run of the derivations -- the unchanged subject carries (CARRY 1 $CP1)"
+  else bad "CARRY-vanish-plan: a vanished .md stopped the carry of an unchanged subject (rc=$CVRC): $CVO"; fi
   rm -f "$CG/$CP2.carry.tsv"; echo beta >> "$CSUB"
   cv "$CMAP" --carry-plan planning "$CP2"
   if [ "$CVRC" -eq 0 ] && cvhas "ADJUDICATE 1 CARRY-SUBJECT-MOVED" && ! cvhas "CARRY 1 "; then
-    ok "CARRY-walk-moved: the same plan with the subject itself edited reads ADJUDICATE 1 CARRY-SUBJECT-MOVED, none carried"
+    ok "CARRY-walk-moved: the same plan over the old-shape records with the subject itself edited reads ADJUDICATE 1 CARRY-SUBJECT-MOVED, none carried"
   else bad "CARRY-walk-moved: an edited subject did not read CARRY-SUBJECT-MOVED (rc=$CVRC): $CVO"; fi
 fi
-printf '```derived\n$ grep -c '"''"' fxout/b.md\n1\n$ ls selflink\nx\n$ ls fxdir\nsub\n$ ls node_modules\npkg\n$ cat node_modules/pkg/named.js\nx\n```\n' > "$CSUB"
+printf '```derived\n$ grep -c '"''"' fxout/b.md\n1\n$ ls selflink\nx\n$ ls fxdir\nsub\n$ ls node_modules\npkg\n$ cat node_modules/pkg/named.js\nx\n$ grep -c x Fxcase/b.md fxcase/B.MD FXCASE fxcase\n1\n$ ls NODE_MODULES\npkg\n$ cat Fxroot/r.md Fxglob/g.md\nx\n```\n' > "$CSUB"
+# The case arms' map adds two read roots and an exclude, each in another case than the directory first made.
+CMAP_CASE="$CMW/map-case.yaml"
+awk '/^  planning: / { print "  planning: [fxsubj/s{sprint}/**, fxroot/**, fxglob/*.md]"; next } /^carry_exclude: / { sub(/\]$/, ", fxroot/run-log.md]") } { print }' "$CMAP" > "$CMAP_CASE"
 c_arms "$CP3"
-cv "$CMAP" --subjects planning "$CP3"
+cv "$CMAP_CASE" --subjects planning "$CP3"
 CR1="$(c_rows "$CG/$CP3.subjects.tsv")"
 if [ "$CVRC" -eq 0 ] && c_has "$CR1" fxsubj/s1/a.md fxout/b.md && c_hasnt "$CR1" stray.txt save/s.txt t/subagents/agent-a0123456789abcdef.meta.json .git/g.txt; then
   ok "CARRY-walk-empty: the empty pattern of \`grep -c '' fxout/b.md\` is no operand -- fxout/b.md is a row, no stray, save/, t/ or .git/ file is"
@@ -2499,6 +2535,105 @@ else bad "CARRY-walk-named: the named file is no row, or \`ls node_modules\` was
 if c_has "$CR1" fxsubj/s1/keep.md && c_hasnt "$CR1" fxsubj/s1/node_modules/dep/d.md; then
   ok "CARRY-walk-root: a \`/**\` read root records its files and none under a node_modules/ inside it"
 else bad "CARRY-walk-root: the read root lost its own file or entered node_modules/: $(head -12 <<<"$CR1" | tr '\n' ' ')"; fi
+# CASE: what the disk does with a name spelled in another case decides which half is asserted; each half asserts counts. The
+# world makes every spelling: on a disk that ignores case they are one directory under the first one's name, else two or three.
+c_ci() { awk -v p="$1" 'index(tolower($0), p) == 1' <<<"$CR1" | sort | tr '\n' ' '; } # c_ci <lower-case prefix> -> the rows under it in any case
+: > "$CW/CaseProbe"
+if [ -e "$CW/caseprobe" ]; then
+  CDISK="ignores case"; CW1="Fxcase/b.md "; CW2="node_modules/pkg/named.js "; CW3="Fxroot/r.md "; CW4="Fxglob/g.md "
+else
+  CDISK="keeps case"; CW1="FXCASE/b.md Fxcase/b.md fxcase/b.md "; CW2="NODE_MODULES/pkg/other.js node_modules/pkg/named.js "
+  CW3="Fxroot/r.md fxroot/r.md "; CW4="Fxglob/g.md fxglob/g.md "
+fi
+c_case() { # c_case <label> <prefix> <wanted rows> <why>
+  local got; got="$(LC_ALL=C; export LC_ALL; c_ci "$2")"
+  if [ "$CVRC" -eq 0 ] && [ "$got" = "$3" ]; then ok "CARRY-case-$1: on a disk that $CDISK, $4: $(wc -w <<<"$got" | tr -d ' ') row(s), $got"
+  else bad "CARRY-case-$1: on a disk that $CDISK, $4 recorded [$got], not [$3] (rc=$CVRC)"; fi
+}
+c_case word fxcase/ "$CW1" "\`grep -c x Fxcase/b.md fxcase/B.MD FXCASE fxcase\` records one row for each file the disk holds"
+c_case prune node_modules/ "$CW2" "\`ls NODE_MODULES\` is pruned where it is node_modules/ and walked where it is another directory"
+c_case root fxroot/ "$CW3" "the read root \`fxroot/**\` beside a command naming Fxroot/r.md, with the exclude \`fxroot/run-log.md\`"
+c_case glob fxglob/ "$CW4" "the read root \`fxglob/*.md\` beside a command naming Fxglob/g.md"
+
+# VANISH: the copy is the one the walk world's plan ran from.
+if [ "$CARRY_OK" -eq 1 ]; then
+  printf '```derived\n$ cat fxout/b.md\noutside\n```\n' > "$CSUB"
+  CPV="planning-$(cts -20 %Y%m%dT%H%M%SZ)"; c_arms "$CPV"; echo temp > "$CW/fxsubj/s1/gone.md"
+  cvf "$CXV" "$CMAP" --subjects planning "$CPV"
+  CR1="$(c_rows "$CG/$CPV.subjects.tsv")"
+  if [ "$CVRC" -eq 0 ] && [ ! -e "$CW/fxsubj/s1/gone.md" ] && c_has "$CR1" fxsubj/s1/a.md fxout/b.md && c_hasnt "$CR1" fxsubj/s1/gone.md; then
+    ok "CARRY-vanish-list: a .md deleted between the listing and --list does not refuse the pass -- its record (rc 0) holds the subject and the file the subject's command names, not the deleted one"
+  else bad "CARRY-vanish-list: a vanished .md refused the pass or lost another file's operands (rc=$CVRC): $CVO"; fi
+fi
+# The rest asks the module's own functions in one process: `_sha_file` and `run_derivations` are wrapped to delete the named
+# files just before the real one runs, which puts the deletion between the listing and the read every time.
+CVAN="$(PYTHONDONTWRITEBYTECODE=1 python3 - "$(dirname "$VALIDATOR")" "$CW/vanish" 2>&1 <<'PY'
+import os, sys, unicodedata
+sys.path.insert(0, sys.argv[1])
+import gate_adjudication as G
+base = os.path.realpath(os.path.dirname(sys.argv[2])) + "/vanish"
+G.READ_ROOTS = {"planning": ["fx/**"]}
+real_sha, real_run = G._sha_file, G.run_derivations
+class Refused(Exception): pass
+def fail(m): raise Refused(m.split(":")[0])
+def world(name, files):
+    root = os.path.join(base, name)
+    for f in files + ["spec/schema", "spec/map"]:
+        os.makedirs(os.path.dirname(os.path.join(root, f)), exist_ok=True)
+        with open(os.path.join(root, f), "w") as fh: fh.write(f)
+    return root
+def say(label, fn):
+    try: print(label, fn())
+    except Refused as e: print(label, "REFUSED", e)
+def subjects(root, gone=()):
+    def sha(p):
+        for g in gone:
+            if os.path.lexists(os.path.join(root, g)): os.unlink(os.path.join(root, g))
+        return real_sha(p)
+    G._sha_file = sha
+    rows, comb = G._check_subjects(root, "planning", "1", "1", root + "/spec/schema", root + "/spec/map", {}, fail)
+    return " ".join([p for p, _ in rows] + ["EMPTY" if comb == "EMPTY" else "HASH"])
+say("hash-gone", lambda: subjects(world("a", ["fx/a", "fx/b"]), ["fx/b"]))
+say("hash-all-gone", lambda: subjects(world("b", ["fx/a", "fx/b"]), ["fx/a", "fx/b"]))
+say("hash-spec-gone", lambda: subjects(world("c", ["fx/a"]), ["spec/schema"]))
+r = world("d", ["fx/a"]); os.symlink("nowhere", r + "/fx/dangling")
+say("hash-dangling", lambda: subjects(r))
+r = world("e", ["fx/a", "fx/shut/b"]); os.chmod(r + "/fx/shut", 0o444)
+say("hash-shut-dir", lambda: subjects(r)); os.chmod(r + "/fx/shut", 0o755)
+def listed(root, md, gone=(), rc=None):
+    asks = []
+    def run(rt, sc, lead, paths, f):
+        asks.append(len(paths))
+        for g in gone:
+            if os.path.lexists(os.path.join(root, g)): os.unlink(os.path.join(root, g))
+        return (rc, "") if rc is not None else real_run(rt, sc, lead, paths, f)
+    G.run_derivations = run
+    try: return "asks %s ops %d" % (asks, len(G._derived_operands(root, set(md), fail)))
+    except Refused as e: return "asks %s REFUSED %s" % (asks, e)
+r = world("f", ["fx/a.md"]); os.symlink("nowhere", r + "/fx/link.md")
+say("list-dangling", lambda: listed(r, ["fx/a.md", "fx/link.md"]))
+say("list-other-cause", lambda: listed(world("g", ["fx/a.md", "fx/b.md"]), ["fx/a.md", "fx/b.md"], ["fx/b.md"], 3))
+say("list-all-gone", lambda: listed(world("h", ["fx/a.md"]), ["fx/a.md"], ["fx/a.md"]))
+r = world("i", ["fx/in/a"]); os.chmod(r + "/fx", 0o311)
+say("spell-unlistable", lambda: G.disk_spelling(r, "fx/in/a")); os.chmod(r + "/fx", 0o755)
+nfc = unicodedata.normalize("NFC", "fx/\u00e9"); world("j", [unicodedata.normalize("NFD", nfc)])
+say("spell-nfc", lambda: G.disk_spelling(base + "/j", nfc) == nfc)
+PY
+)"
+cvan() { # cvan <label> <wanted line> <why>
+  if grep -qxF -- "$1 $2" <<<"$CVAN"; then ok "CARRY-vanish-$1: $3 ($2)"
+  else bad "CARRY-vanish-$1: $3 did not read [$2]: $CVAN"; fi
+}
+cvan hash-gone "fx/a spec/map spec/schema HASH" "a listed file deleted before its hash is no row, and the rest are hashed"
+cvan hash-all-gone "EMPTY" "a pass whose every listed file is deleted before its hash has an empty subject, the spec inputs notwithstanding"
+cvan hash-spec-gone "REFUSED CARRY-UNREADABLE" "a spec input deleted before its hash still refuses"
+cvan hash-dangling "REFUSED CARRY-UNREADABLE" "a dangling link under a root still refuses"
+cvan hash-shut-dir "REFUSED CARRY-UNREADABLE" "a file under a directory that lists it and denies the read still refuses"
+cvan list-dangling "asks [2] REFUSED CARRY-DERIVATION-LIST" "a dangling .md link fails --list, is not vanished and is not asked again"
+cvan list-other-cause "asks [2, 1] REFUSED CARRY-DERIVATION-LIST" "a --list that fails with nothing left to drop refuses after one more ask"
+cvan list-all-gone "asks [1, 0] ops 0" "a set whose every .md vanished has no operands"
+cvan spell-unlistable "fx/in/a" "a path through a directory that opens and cannot be listed keeps its spelling"
+cvan spell-nfc "True" "a name the disk may match by another rule than case keeps its spelling"
 
 # ARGV world (BL-1330): the planning root holds more .md paths than one argv can carry (1600 paths of ~770 bytes, over
 # the 1 MiB ARG_MAX by bytes alone, so the overflow does not depend on the environment's size). --subjects and --merge
@@ -2523,11 +2658,11 @@ with open(os.path.join(base, "..", "..", "fxout", "c.md"), "w") as fh:
     fh.write("first\n")
 PY
 c_prior "$CMAP" - - " (argv world)"
-CAN="$(awk -F'\t' '$1 == "1" && $2 ~ /^fxsubj\/s1\/d/' "$CG/$CP1.merge-subjects.tsv" 2>/dev/null | wc -l | tr -d ' ')"
-if [ "$CARRY_OK" -eq 1 ] && [ "$CAN" -eq 1600 ] && grep -q "^1	fxout/b\.md	" "$CG/$CP1.subjects.tsv" \
-   && grep -q "^1	fxout/b\.md	" "$CG/$CP1.merge-subjects.tsv" && grep -q "^1	fxout/c\.md	" "$CG/$CP1.subjects.tsv" \
-   && grep -q "^1	fxout/c\.md	" "$CG/$CP1.merge-subjects.tsv"; then
-  ok "CARRY-argv: 1600 subject paths past ARG_MAX -- --subjects and --merge both write their records, check 1 hashes all 1600 files, and fxout/c.md and fxout/b.md (named only by the first and last files' derived blocks) are in both"
+CAN="$(awk -F'\t' '$2 ~ /^fxsubj\/s1\/d/' "$CG/$CP1.merge-subjects.tsv" 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$CARRY_OK" -eq 1 ] && [ "$CAN" -eq 1600 ] && grep -q "^@	fxout/b\.md	" "$CG/$CP1.subjects.tsv" \
+   && grep -q "^@	fxout/b\.md	" "$CG/$CP1.merge-subjects.tsv" && grep -q "^@	fxout/c\.md	" "$CG/$CP1.subjects.tsv" \
+   && grep -q "^@	fxout/c\.md	" "$CG/$CP1.merge-subjects.tsv"; then
+  ok "CARRY-argv: 1600 subject paths past ARG_MAX -- --subjects and --merge both write their records, the merge record holds each of the 1600 files once, and fxout/c.md and fxout/b.md (named only by the first and last files' derived blocks) are in both"
 else bad "CARRY-argv: the over-ARG_MAX world did not record every subject (merge ok $CARRY_OK, $CAN of 1600 rows): $CVO"; fi
 
 # --- TD: a SUPPRESSED entry naming a timed decision. The validator runs from a copy of its directory beside a stub

@@ -1418,7 +1418,11 @@ grep '^next: ' "$WD/ngm.out" > "$WD/ngm.got"
 #   GB1  arms --gate toy4 (gate_type story) while toy's GAN is open: exit 2 naming GAN and toy, OPEN and the gate-run
 #        directory unchanged.  GB2  arms --gate toy over GAN (a same-gate re-arm): exit 0, OPEN moves. control of GB1.
 #   GMX  validate-gate-manifest.sh over a skill tree whose planning.arms lost row 37: exit 1, GM3 names 37. control: GMO.
-#   GMO  the same tree with the row restored: exit 0.
+#   GMO  the same tree with the row restored: exit 0. GMB, over the same run: CARRY-BIND ok, its counts equal to the ones
+#        taken here from the copied map and schema.
+#   GMBX the copied map's carry_exclude lost one transient member and one excepted member and gained a stray: exit 1,
+#        CARRY-BIND names each of the three and nothing else. control: GMB.
+#   GMBN the schema removed from the copy (GM4O's run): the "not compared" line and no CARRY-BIND ok. control: GMB.
 GRW="$T/gr"; GRR="$GRW/root"
 SKD="$(dirname "$(dirname "$STEPF")")"
 GRSCH=""; for _c in "$_d/core/schemas" "$_d/.claude/schemas"; do [ -d "$_c" ] && { GRSCH="$_c"; break; }; done
@@ -1711,6 +1715,8 @@ rm -f "$GRR/.claude/skills/ai-dlc/gates/toy4.arms"
 
 # GM3: the binding over a copy of the real skill tree
 GMS="$GRW/gm"; mkdir -p "$GMS/skills/ai-dlc" && skx_list && cp -R "${SKX[@]}" "$GMS/skills/ai-dlc/" || { echo "FIXTURE BROKEN: gm copy" >&2; exit 2; }
+GMPS="$GMS/core/schemas/pipeline-state-paths.json"
+mkdir -p "${GMPS%/*}" && cp "$GRSCH/pipeline-state-paths.json" "$GMPS" || { echo "FIXTURE BROKEN: gm schema copy" >&2; exit 2; }
 GMA="$GMS/skills/ai-dlc/gates/planning.arms"
 gm_run() { # <cell>: gmx and gmo (a refusal and a pass) are also command-line cells; the output file is stdout then stderr
   local _k=0; case "$1" in gmx|gmo) _k=1 ;; esac
@@ -1725,15 +1731,32 @@ else bad "GMX rc=$GRC: $(grep -E 'GM3|^    ' "$GRW/gmx.out" | head -2 | tr '\n' 
 cp "$GMA.orig" "$GMA"; gm_run gmo
 if [ "$GRC" = 0 ] && grep -q '^gates: GM3 ok' "$GRW/gmo.out"; then ok "GMO GM3 over the intact planning.arms: exit 0, GM3 ok"
 else bad "GMO rc=$GRC: $(tail -3 "$GRW/gmo.out" | tr '\n' ' ')"; fi
+GMM="$GMS/skills/ai-dlc/enforcement-map.yaml"; cp "$GMM" "$GMM.orig"
+GMBM="$(awk -F', ' '/^carry_exclude: \[/ { print NF }' "$GMM")"; GMBT="$(grep -c '"transient": true' "$GMPS")"
+if [ "$GRC" = 0 ] && grep -qxF "gates: CARRY-BIND ok ($GMBM carry_exclude member(s), $GMBT transient path(s), 10 exception(s))" "$GRW/gmo.out"; then
+  ok "GMB CARRY-BIND over the real map and schema: ok over $GMBM members, $GMBT transient paths and 10 exceptions"
+else bad "GMB rc=$GRC, want $GMBM members and $GMBT transient paths: $(grep 'CARRY-BIND' -A4 "$GRW/gmo.out" | tr '\n' ' ')"; fi
+sed 's|, _bmad-output/\.wait-beats/\*\*||; s|, _bmad-output/pipeline-snapshot\.md,|, _bmad-output/stray.txt,|' "$GMM.orig" > "$GMM"
+gm_run gmbx
+if [ "$GRC" = 1 ] && ! cmp -s "$GMM" "$GMM.orig" && grep -qF "FAIL CARRY-BIND" "$GRW/gmbx.out" \
+   && grep -qxF '    transient path _bmad-output/.wait-beats/** is not a carry_exclude member' "$GRW/gmbx.out" \
+   && grep -qxF '    carry_exclude member _bmad-output/stray.txt is no transient path' "$GRW/gmbx.out" \
+   && grep -qxF '    exception _bmad-output/pipeline-snapshot.md (a member, not transient) names no difference' "$GRW/gmbx.out" \
+   && [ "$(grep -c '^    ' "$GRW/gmbx.out")" = 3 ]; then
+  ok "GMBX CARRY-BIND over a map that lost .wait-beats/** and the excepted pipeline-snapshot.md and gained stray.txt: exit 1, names those three alone (the maps differ)"
+else bad "GMBX rc=$GRC: $(grep -E 'CARRY-BIND|^    ' "$GRW/gmbx.out" | head -3 | tr '\n' ' ')"; fi
+cp "$GMM.orig" "$GMM"
 
 # GM4: a carry_by_gate or read_roots declaration that cannot carry. Core ships no read_roots, so the roots under test come
 # from an extensions/gate-read-roots.json beside the map; the map is the tree's real one with one edit.
 #   GM4X  Check 3, a carry:never check and a check whose body names a carry_exclude path carry; the override names a `..` story root,
-#         an implementation list and a planning root with a mid-path `**`: exit 1, GM4 names all six. control: GM4O.
+#         an implementation list and a planning root with a mid-path `**`; the map spells that carry_exclude path with a
+#         trailing glob and lists a member of glob characters alone: exit 1, GM4 names all seven. control: GM4O.
 #   GM4O  the override holds one story list of a trailing `/**` root with a {sprint} token and a single-`*` root: exit 0, GM4 ok over one gate type.
-GMM="$GMS/skills/ai-dlc/enforcement-map.yaml"; GMX="$GMS/skills/ai-dlc/extensions/gate-read-roots.json"; cp "$GMM" "$GMM.orig"
+GMX="$GMS/skills/ai-dlc/extensions/gate-read-roots.json"
 mkdir -p "${GMX%/*}" || { echo "FIXTURE BROKEN: gm extensions dir" >&2; exit 2; }
-awk '{ print }
+awk '/^carry_exclude: / { sub(/gate-log\.md/, "gate-log*"); sub(/\]$/, ", _bmad-output/*.jsonl]") }
+     { print }
      /^  - id: / { id = $3; gsub(/"/, "", id) }
      /^    adjudication: llm( |$)/ && (id == "3" || id == "2" || id == "16") { print "    carry_by_gate: [planning]" }' "$GMM.orig" > "$GMM"
 printf '{"story": ["../x/s{sprint}/**"], "implementation": ["x/**"], "planning": ["docs/s{sprint}/**/*.md"]}\n' > "$GMX"
@@ -1741,15 +1764,22 @@ gm_run gm4x
 if [ "$GRC" = 1 ] && ! cmp -s "$GMM" "$GMM.orig" && grep -q 'FAIL GM4' "$GRW/gm4x.out" && grep -q '^    check 3 declares carry_by_gate' "$GRW/gm4x.out" \
    && grep -q '^    read_roots names implementation; only planning' "$GRW/gm4x.out" && grep -q "^    read_roots root '../x/s{sprint}/\*\*' for story is not project-root-relative" "$GRW/gm4x.out" \
    && grep -q '^    check 2 is marked `carry: never` and declares carry_by_gate' "$GRW/gm4x.out" \
-   && grep -q '^    read_roots root .docs/s{sprint}/\*\*/\*.md. for planning uses `\*\*` other than as a trailing' "$GRW/gm4x.out" && grep -q '^    check 16 declares carry_by_gate but its body names ' "$GRW/gm4x.out"; then
-  ok "GM4X GM4 over a carry key on Check 3, on a carry:never check and on a check whose body names a carry_exclude path, an implementation root list, a '..' story root and a mid-path \`**\` planning root: exit 1, names all six (the maps differ)"
-else bad "GM4X rc=$GRC: $(grep -E 'GM4|^    ' "$GRW/gm4x.out" | head -4 | tr '\n' ' ')"; fi
+   && grep -q '^    read_roots root .docs/s{sprint}/\*\*/\*.md. for planning uses `\*\*` other than as a trailing' "$GRW/gm4x.out" && grep -qF '    check 16 declares carry_by_gate but its body names gate-log (carry_exclude _bmad-output/implementation-artifacts/gate-log*)' "$GRW/gm4x.out" \
+   && grep -qF "    carry_exclude member '_bmad-output/*.jsonl' has no literal name" "$GRW/gm4x.out"; then
+  ok "GM4X GM4 over a carry key on Check 3, on a carry:never check and on a check whose body names a globbed carry_exclude path, a member with no literal name, an implementation root list, a '..' story root and a mid-path \`**\` planning root: exit 1, names all seven (the maps differ)"
+else bad "GM4X rc=$GRC: $(grep -E 'GM4|^    ' "$GRW/gm4x.out" | head -8 | tr '\n' ' ')"; fi
 cp "$GMM.orig" "$GMM"
 printf '{"story": ["docs/s{sprint}/**", "docs/s{sprint}/*.md"]}\n' > "$GMX"
+mv "$GMPS" "$GMPS.away" || { echo "FIXTURE BROKEN: gm schema away" >&2; exit 2; }
 gm_run gm4o
+mv "$GMPS.away" "$GMPS" || { echo "FIXTURE BROKEN: gm schema back" >&2; exit 2; }
 if [ "$GRC" = 0 ] && [ -s "$GMX" ] && grep -q '^gates: GM4 ok ([0-9]* declaring check(s), read_roots for 1 gate type(s))' "$GRW/gm4o.out"; then
   ok "GM4O GM4 over one ordinary story root with a {sprint} token and the real carry declarations: exit 0, GM4 ok over one gate type"
 else bad "GM4O rc=$GRC: $(grep -E 'GM4|^    ' "$GRW/gm4o.out" | head -4 | tr '\n' ' ')"; fi
+if [ "$GRC" = 0 ] && grep -qxF "gates: CARRY-BIND not compared (no pipeline-state-paths.json in core/schemas or .claude/schemas under $GMS)" "$GRW/gm4o.out" \
+   && ! grep -qF 'CARRY-BIND ok' "$GRW/gm4o.out"; then
+  ok "GMBN CARRY-BIND with no schema under the root: exit 0, the not-compared line, no ok line"
+else bad "GMBN rc=$GRC: $(grep 'CARRY-BIND' "$GRW/gm4o.out" | tr '\n' ' ')"; fi
 rm -f "$GMX"
 
 # GMT: an indented `<!-- GATE_TYPES:` line under an extension anchor is read as that check's types (the stripped-line read

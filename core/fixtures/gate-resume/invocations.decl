@@ -10,15 +10,15 @@
 # BL-1354: the three offset1 worlds each close a gate, one of them after a partial Read: `*` 230 to 233, gate-checkpoint.sh 148 to 151, handoff-entry inproc 41 to 45. Set from one counted run.
 # Batch 286, CONVRESUME (BL-878): the recover and recover-gate hooks in process, five cli cells with twins: `*` 233 to 168, recover 59 to 2, recover-gate 14 to 3, gate-checkpoint.sh 151 to 154 and its inproc 77 to 79 (the twins' worlds). Set from one counted run.
 # BL-819 (batch 286, LEADHOURS): the six pre-compaction worlds start the hook 6 times, and in them 12 more: `*` 168 to 186.
-186 *
+194 *
 6 core/hooks/ai-dlc-precompact.sh
 2 core/hooks/ai-dlc-recover.sh
 2 core/hooks/ai-dlc-handoff-entry.sh
 3 core/hooks/ai-dlc-recover-gate.sh
-154 core/scripts/gate-checkpoint.sh
+162 core/scripts/gate-checkpoint.sh
 5 core/scripts/gate-slice.sh
-79 inproc:core/scripts/gate-checkpoint.sh
+83 inproc:core/scripts/gate-checkpoint.sh
 18 inproc:core/scripts/gate-slice.sh
 45 inproc:core/hooks/ai-dlc-handoff-entry.sh
-62 inproc:core/hooks/ai-dlc-recover.sh
+70 inproc:core/hooks/ai-dlc-recover.sh
 17 inproc:core/hooks/ai-dlc-recover-gate.sh

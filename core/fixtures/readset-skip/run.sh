@@ -2438,21 +2438,30 @@ else
   # ------------------------------ the write pipeline drops `.git` through the hook's own predicate ----
   # THE MAP CARRIED `.git/**` ROWS THE HOOK STRIPS BEFORE KEYING. The deriver's write pipeline now ends in
   # readset_drop_git, the hook's predicate (READSET_UNIVERSE span), with a fallback inside the deriver's
-  # READSET_BOTH span for a runner whose span carries none. The pipeline is EXTRACTED from the deriver (the one
-  # line that redirects into "$WORK/$fx.set") and run over a seeded stream, so the shipped line is the subject.
+  # READSET_BOTH span for a runner whose span carries none. The pipeline is EXTRACTED from the deriver: its two
+  # statements, from the `cat` of the three per-tracer sets to the redirect into "$WORK/$fx.set", the first writing
+  # "$WORK/$fx.union" and the second reading it. Both run as lifted over seeded .at, .fs and .fsu files, so the
+  # shipped lines are the subject. A lift that is not exactly those three lines is a FAIL, never a shorter subject.
+  # The union is asserted as well as the set: the ignored-lookup join reads it, so it must hold what the drops remove.
   # The seed carries the nested `sub/.git/HEAD` (an unanchored predicate drops it) and `.gitignore` (the
-  # near-miss a prefix match on `.git` would drop).
+  # near-miss a prefix match on `.git` would drop), one path only each other filter drops (a pseudo-path, an ignored
+  # name, the two markers), and a kept path from each of the three files, one of them in two files.
   DG="$WORK/dg"
   mkdir -p "$DG/r" "$DG/w" || broken "mkdir failed"
-  ( cd "$DG/r" && git init -q . ) >/dev/null 2>&1 || broken "could not seed the .git-drop repo"
-  printf '%s\n' .git/objects/ab/cd .git/HEAD .git sub/.git/HEAD .gitignore core/x.sh > "$DG/seed"
+  ( cd "$DG/r" && git init -q . && mkdir -p .git/info && printf 'ign.log\n' >> .git/info/exclude && git check-ignore -q ign.log ) >/dev/null 2>&1 || broken "could not seed the .git-drop repo"
+  printf '%s\n' .readset-sentinel .git/objects/ab/cd .gitignore core/x.sh > "$DG/w/dgfx.at"
+  printf '%s\n' .git/HEAD .git core/x.sh ign.log > "$DG/w/dgfx.fs"
+  printf '%s\n' sub/.git/HEAD 'q/<string>' .readset-end > "$DG/w/dgfx.fsu"
+  printf '%s\n' .git .git/HEAD .git/objects/ab/cd .gitignore core/x.sh ign.log 'q/<string>' sub/.git/HEAD > "$DG/want.union"
   printf '%s\n' .gitignore core/x.sh sub/.git/HEAD > "$DG/want"
   sed -n '/^# READSET_DROP_BEGIN$/,/^# READSET_DROP_END$/p' "$DERIVER" > "$DG/drop.span"
   sed -n '/^# READSET_PSEUDO_BEGIN$/,/^# READSET_PSEUDO_END$/p' "$DERIVER" > "$DG/pseudo.span"
   sed -n '/^# READSET_BOTH_BEGIN$/,/^# READSET_BOTH_END$/p' "$DERIVER" > "$DG/both.span"
   sed -n '/^# READSET_UNIVERSE_BEGIN$/,/^# READSET_UNIVERSE_END$/p' "$HOOK" > "$DG/univ.span"
-  grep -F '> "$WORK/$fx.set"' "$DERIVER" > "$DG/wline"
-  # dg_pipe <deriver-for-the-write-line> <hook-span|-> : prints what the shipped write pipeline leaves of the seed
+  awk 'index($0, "  cat \"$WORK/$fx.at\" ") == 1 { on = 1 } on { print } on && index($0, "> \"$WORK/$fx.set\"") { exit }' "$DERIVER" > "$DG/wline"
+  # How many lines of the whole deriver open the pair, write the union and write the set, and how many were lifted.
+  DG_LIFT="$(awk 'index($0, "cat \"$WORK/$fx.at\"") { a++ } index($0, "> \"$WORK/$fx.union\"") { u++ } index($0, "> \"$WORK/$fx.set\"") { s++ } END { printf "%d|%d|%d", a, u, s }' "$DERIVER")|$(grep -c . "$DG/wline")"
+  # dg_pipe <lifted lines> <hook-span|-> : prints what the shipped write pipeline leaves of the seed
   dg_pipe() {
     local wl="$1" us="$2"
     {
@@ -2460,24 +2469,24 @@ else
       if [ "$us" = - ]; then :; else printf '. "%s"\n' "$us"; fi
       printf '. "%s"\n' "$DG/both.span"
       printf 'cd "%s" || exit 9\n' "$DG/r"
-      printf 'cat "%s" | LC_ALL=C sort -u \\\n' "$DG/seed"
       cat "$wl"
     } > "$DG/pipe.sh"
-    rm -f "$DG/w/dgfx.set"
+    rm -f "$DG/w/dgfx.set" "$DG/w/dgfx.union"
     ( inproc TREE="$DG/r" WORK="$DG/w" fx=dgfx -- "$DG/pipe.sh" ) >/dev/null 2>&1
     cat "$DG/w/dgfx.set" 2>/dev/null
   }
   dg_verdict() { if [ "$(LC_ALL=C sort "$1" 2>/dev/null | tr '\n' ' ')" = "$(LC_ALL=C sort "$DG/want" | tr '\n' ' ')" ]; then echo exact; else echo wrong; fi; }
   MERGE_ARMS=$((MERGE_ARMS+1))
-  if [ "$(grep -c . "$DG/wline")" -ne 1 ] || ! grep -q '^readset_drop_git()' "$DG/univ.span" || ! grep -q 'readset_drop_git()' "$DG/both.span"; then
-    bad "(g) extracted no single write line from $DERIVER, no readset_drop_git from the hook's READSET_UNIVERSE span, or no fallback from the deriver's READSET_BOTH span — nothing below ran"
+  if [ "$DG_LIFT" != '1|1|1|3' ] || ! grep -q '^readset_drop_git()' "$DG/univ.span" || ! grep -q 'readset_drop_git()' "$DG/both.span"; then
+    bad "(g) the lift of the union and set statements from $DERIVER reads '$DG_LIFT' (lines that open the pair|write the union|write the set|lifted), wanted '1|1|1|3'; or there is no readset_drop_git from the hook's READSET_UNIVERSE span, or no fallback from the deriver's READSET_BOTH span — nothing below ran"
   else
     dg_pipe "$DG/wline" "$DG/univ.span" > "$DG/out.hook"
+    cp "$DG/w/dgfx.union" "$DG/out.union" 2>/dev/null || : > "$DG/out.union"
     dg_pipe "$DG/wline" - > "$DG/out.fallback"
-    if [ "$(dg_verdict "$DG/out.hook")" = exact ]; then
-      ok "(g) the shipped write pipeline over .git/objects/ab/cd, .git/HEAD, a bare .git, sub/.git/HEAD, .gitignore and core/x.sh leaves exactly sub/.git/HEAD, .gitignore and core/x.sh, with the hook's predicate sourced"
+    if [ "$(dg_verdict "$DG/out.hook")" = exact ] && cmp -s "$DG/out.union" "$DG/want.union"; then
+      ok "(g) the shipped write pipeline over .git/objects/ab/cd, .git/HEAD, a bare .git, sub/.git/HEAD, .gitignore and core/x.sh leaves exactly sub/.git/HEAD, .gitignore and core/x.sh, with the hook's predicate sourced; a pseudo-path and an ignored name go too, and the union the set is read from still holds all of them but the markers"
     else
-      bad "(g) the write pipeline left [$(tr '\n' ' ' < "$DG/out.hook")], wanted exactly [$(tr '\n' ' ' < "$DG/want")]"
+      bad "(g) the write pipeline left [$(tr '\n' ' ' < "$DG/out.hook")], wanted exactly [$(tr '\n' ' ' < "$DG/want")]; the union [$(tr '\n' ' ' < "$DG/out.union")], wanted [$(tr '\n' ' ' < "$DG/want.union")]"
     fi
     MERGE_ARMS=$((MERGE_ARMS+1))
     if [ "$(dg_verdict "$DG/out.fallback")" = exact ]; then
@@ -4008,7 +4017,9 @@ _c=1; [ "$1" = env ] && { _c=2; for _w in "${@:2}"; do case "$_w" in *=*) _c=$((
 if [ "${!_c}" = bash ]; then
   # `$STUB_SB.<tag>`, when present, is that fixture's own stream list (the LOCAL shared-tree arm).
   _sb="$STUB_SB"; [ -z "$tag" ] || [ ! -f "$STUB_SB.$tag" ] || _sb="$STUB_SB.$tag"
-  while IFS= read -r p; do [ -n "$p" ] && emit "x Sandbox: bash(1) allow file-read-data $PWD/$p"; done < "$_sb"
+  # A list line `E <path>` reports a lone file-test-existence, the one line a `[ -f <path> ]` leaves in the real stream.
+  while IFS= read -r p; do case "$p" in '') ;; 'E '*) emit "x Sandbox: bash(1) allow file-test-existence $PWD/${p#E }" ;;
+    *) emit "x Sandbox: bash(1) allow file-read-data $PWD/$p" ;; esac; done < "$_sb"
   [ -z "${STUB_TRIP:-}" ] || { ss_emit 'x Sandbox: bash(1) allow process-exec* /usr/bin/sudo'; ss_emit "FXTAG=$tag;TRIP"; }
   [ -z "${STUB_DROP:-}" ] || ss_emit '=== Messages dropped during live streaming'
   # STUB_MV: create under a temporary name, then rename into the ignored `.cache/` (pytest's cache shape);
@@ -4303,6 +4314,112 @@ STUB
     ip_arm "IN-POOL trip" "$IPW_D" "0|*|*|0|yes|*|yes|*" "IN-POOL: a refused exec leaves <dir>/trip and still writes rc"
     ip_arm "MERGE-POOL empty dirs" "$IPW_EM" "0|2|yes|-|2|1" "MERGE-POOL: a subdirectory with neither rows nor discard changes nothing, so zz and other keep their rows"
     ip_arm "MERGE-POOL nothing" "$IPW_EN|$IPW_ENMSG" "0|*|*|*|*|*|same|yes" "MERGE-POOL: a pool holding only an empty directory says so and writes nothing"
+
+    # THE IGNORED-FILE JOIN (BL-1351 item 9). The trace copy carries no ignored file, so a fixture that looked one up
+    # may have taken another path there than in the checkout: its trace is discarded, and in the pool `trip` stays.
+    # A COPY OF THE REPO, made once: the drop, canary and tracked-under-ignored arms above read a repo that holds no
+    # ignored file. On disk here, each named by a rule: the FILE conf/local.cfg, beside the tracked conf/keep.txt, so
+    # the copy carries conf/; the DIRECTORY nm/; gen/out.tmpx, whose parent gen/ holds nothing else, so the copy lacks
+    # it; and a name with a backslash. conf/forced.cfg and forced\slash.tmpx match the same rules and are TRACKED.
+    IR="$WORK/ignrepo"; cp -Rp "$BR" "$IR" || broken "could not copy the repo for the ignored-file join"
+    [ -z "$(cd "$BR" && git ls-files -o -i --exclude-standard)" ] || broken "the shared stub repo holds an ignored file, so the IN-POOL arms above no longer say what a tree without one does"
+    mkdir -p "$IR/conf" "$IR/nm/pkg" "$IR/gen" || broken "mkdir failed"
+    printf 'conf/*.cfg\n*.tmpx\nnm/\nabsdir/\n' >> "$IR/.gitignore"
+    for _p in conf/keep.txt conf/local.cfg conf/forced.cfg nm/pkg/x.js gen/out.tmpx 'back\slash.tmpx' 'forced\slash.tmpx'; do
+      printf 'x\n' > "$IR/$_p" || broken "could not seed $_p"
+    done
+    # ig_fx <name> [<list line>...]: a fixture that reads src/a.sh, whose stream also carries each line given.
+    IGF=""
+    ig_fx() {
+      local f="$1"; shift; IGF="$IGF $f"
+      mkdir -p "$IR/core/fixtures/$f" "$WORK/iglogs" && printf '#!/bin/bash\ncat src/a.sh >/dev/null\necho "  ok    one"\n' > "$IR/core/fixtures/$f/run.sh" \
+        && printf '  ok    one\n' > "$WORK/iglogs/$f" && printf '%s\n' "core/fixtures/$f/run.sh" src/a.sh "$@" > "$SL/ign.list.$f" || broken "could not seed $f"
+    }
+    : > "$SL/ign.list"
+    ig_fx igplain
+    ig_fx igfile 'E conf/local.cfg'
+    ig_fx igforced 'E conf/forced.cfg' 'E forced\134slash.tmpx'
+    ig_fx igdir 'E nm'
+    ig_fx igunder 'E nm/pkg/x.js'
+    ig_fx ignone 'E conf/nothere.txt'
+    ig_fx igabsent 'E conf/never.cfg' 'E absdir'
+    ig_fx igkept 'E conf'
+    ig_fx igparent 'E gen'
+    ig_fx igslash 'E back\134slash.tmpx'
+    ig_fx igcase 'E CONF/Local.CFG'
+    printf '%s\n' core/fixtures/fxl/run.sh src/a.sh 'E conf/local.cfg' 'E nm' 'E nm/pkg/x.js' > "$SL/ign.hit"
+    printf '%s\n' core/fixtures/fxl/run.sh src/a.sh 'E conf/forced.cfg' 'E conf/nothere.txt' 'E conf/never.cfg' > "$SL/ign.clean"
+    ( cd "$IR" && git add -A && git add -f conf/forced.cfg 'forced\slash.tmpx' && git -c user.email=f@f -c user.name=f commit -qm ign ) >/dev/null 2>&1 || broken "could not commit the ignored-file repo"
+    _p="$(cd "$IR" && git ls-files -z -o -i --exclude-standard | tr '\0' ' ')"
+    [ "$_p" = 'back\slash.tmpx conf/local.cfg gen/out.tmpx nm/pkg/x.js ' ] || broken "the ignored files on disk are '$_p'"
+    # The listing alone fails; every other git call is the real one.
+    mkdir -p "$SL/nolist" || broken "mkdir failed"
+    printf '#!/bin/bash\ncase " $* " in *" ls-files "*" --directory "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$SL/nolist/git" && chmod +x "$SL/nolist/git" || broken "could not write the failing git"
+    # Both runs below are called inside $( ), so the names they point at $IR stay there.
+    ig_here() { BR="$IR"; STUB_DERIVER="$IR/core/scripts/derive-fixture-readsets.sh"; LMF="$IR/.git/ai-dlc-fixture-readsets.local"; IPP="$WORK/igpool"; }
+    # ig_local <out prefix> <fixtures> [env...]: ONE --local-map run over them all; prints its rc, leaves <prefix>.{out,map}
+    ig_local() {
+      local o="$1" l="$2" r; shift 2
+      ig_here; cp "$SL/deriver.sh" "$STUB_DERIVER"; lm_seed; rm -rf "$LMF.logs"; cp -R "$WORK/iglogs" "$LMF.logs"
+      ( cd "$IR" && rs_drive -u VAS_INNER_POOL_WIDTH -u EMS_POOL_WIDTH PATH="$SL:$PATH" STUB_FEED="$SL/feed" STUB_SB="$SL/ign.list" "$@" \
+          AI_DLC_READSET_TRACE_ROOT="$SL_TR" -- core/scripts/derive-fixture-readsets.sh --list "$l" --tracer sandbox --local-map "$LMF" ) > "$o.out" 2>&1 </dev/null
+      r=$?
+      stub_reap "${SL:-}"
+      ( cd "$IR" && git checkout -q -- . ) >/dev/null 2>&1
+      cp "$LMF" "$o.map"; printf '%s' "$r"
+    }
+    # ig_found <out> <fx>: every finding printed for it, `<class> <path>;` each, in path order.
+    ig_found() { awk -v f="$2:" '$1 == "ignored-lookup" && $3 == f { c = $2; sub(/^ *[^ ]+ [^ ]+ [^ ]+ /, ""); print c " " $0 ";" }' "$1" | LC_ALL=C sort | tr -d '\n'; }
+    ig_why() { sed -n "s/^  $2  *OMITTED (\(.*\)/\1/p" "$1" | head -1; }
+    # ig_of <prefix> <fx>: "<rows naming its run.sh and src/a.sh>|<#discards>|<findings>|<why>"
+    ig_of() {
+      local n d
+      n="$(grep -cE "^$2	(core/fixtures/$2/run\.sh|src/a\.sh)	" "$1.map")" || n=0
+      d="$(awk -F'\t' -v f="$2" '$1 == f && $2 == "#discards" { print $3 }' "$1.map")"
+      printf '%s|%s|%s|%s' "$n" "${d:--}" "$(ig_found "$1.out" "$2")" "$(ig_why "$1.out" "$2")"
+    }
+    ig_arm() { # <label> <result> <glob> <ok text>
+      TRACE_ARMS=$((TRACE_ARMS+1))
+      case "$2" in $3) ok "$4" ;; *) bad "$1: expected '$3', got '$2'" ;; esac
+    }
+    IGW='looked up an ignored file the trace copy does not carry:'
+    IGL="$WORK/ig.l"; IGL_RC="$(ig_local "$IGL" "${IGF# }")"
+    [ "$IGL_RC" = 0 ] || bad "IGNORED: the --local-map run over the ignored-file repo exited $IGL_RC — $(tail -2 "$IGL.out" | tr '\n' ' ')"
+    ig_arm "IGNORED file" "$(ig_of "$IGL" igfile)" "0|1|hit-present conf/local.cfg;|$IGW conf/local.cfg*" \
+      "IGNORED: a fixture that looked up an ignored file the checkout holds is discarded, a #discards row and no path row, the why naming the file"
+    ig_arm "IGNORED tracked twin" "$(ig_of "$IGL" igforced)" "2|-||" \
+      "  while files the same rules match, but TRACKED, one spelled with the stream's \\134, are looked up with no finding and the fixture is recorded"
+    ig_arm "IGNORED not probed" "$(ig_of "$IGL" igplain)" "2|-||" \
+      "  and a fixture that looks up no ignored file is recorded, whatever ignored files the checkout holds"
+    ig_arm "IGNORED directory" "$(ig_of "$IGL" igdir)" "0|1|hit-present nm;|$IGW nm)*" \
+      "IGNORED: a bare 'nm' is a hit under the directory-only rule 'nm/'"
+    ig_arm "IGNORED under a directory" "$(ig_of "$IGL" igunder)" "0|1|hit-present nm/pkg/x.js;|$IGW nm/pkg/x.js*" \
+      "  and so is a file below that directory"
+    ig_arm "IGNORED absent name" "$(ig_of "$IGL" ignone)" "2|-||" \
+      "IGNORED: an absent name no rule matches is no finding, and the fixture is recorded"
+    ig_arm "IGNORED hit-absent" "$(ig_of "$IGL" igabsent)" "2|-|hit-absent absdir;hit-absent conf/never.cfg;|" \
+      "  while absent names a rule does match, one by a directory-only rule, are REPORTED as hit-absent and the fixture is still recorded"
+    ig_arm "IGNORED carried parent" "$(ig_of "$IGL" igkept)" "2|-||" \
+      "IGNORED: a directory the copy carries is no hit though it holds an ignored file"
+    ig_arm "IGNORED uncarried parent" "$(ig_of "$IGL" igparent)" "0|1|hit-present gen;|$IGW gen)*" \
+      "  while the parent of an ignored file that the copy does NOT carry is a hit"
+    ig_arm "IGNORED escaped name" "$(ig_of "$IGL" igslash)" '0|1|hit-present back\\134slash.tmpx;|'"$IGW"' back\\134slash.tmpx*' \
+      "IGNORED: an ignored name holding a backslash is a hit as the stream writes it, \\134"
+    ig_arm "IGNORED case variant" "$(ig_of "$IGL" igcase)" "0|1|hit-present CONF/Local.CFG;|$IGW CONF/Local.CFG*" \
+      "IGNORED: a lookup in another case than the listed file's is a hit"
+    # A FAILED LISTING, over the two fixtures the run above recorded.
+    IGN="$WORK/ig.n"; IGN_RC="$(ig_local "$IGN" "igplain ignone" PATH="$SL/nolist:$SL:$PATH")"
+    ig_arm "IGNORED listing failed" "$IGN_RC|$(ig_of "$IGN" igplain)|$(ig_of "$IGN" ignone)|$(grep -c 'could not list the ignored files of' "$IGN.out")" \
+      "0|0|1||$IGW unknown, the ignored-file listing or its join failed*|0|1||$IGW unknown, the ignored-file listing or its join failed*|1" \
+      "IGNORED: when the ignored files cannot be listed, every fixture of the run is discarded and the run says why"
+    # IN THE POOL the verdict is at stake too: rc AND trip, so the worker runs the fixture plainly.
+    ig_pool() { ig_here; ip_run "$SL/deriver.sh" "$@"; printf '|%s|%s' "$(ig_found "$WORK/ip.out" fxl)" "$(ig_why "$WORK/ip.out" fxl)"; }
+    ig_arm "IN-POOL ignored hit" "$(ig_pool "$SL/ign.hit")" "0|0|no|0|yes|yes|yes|fxl|hit-present conf/local.cfg;hit-present nm/pkg/x.js;hit-present nm;|$IGW conf/local.cfg*" \
+      "IN-POOL: looked-up ignored files, a file, a directory and a path below it, write a discard and leave <dir>/trip beside rc"
+    ig_arm "IN-POOL ignored clean" "$(ig_pool "$SL/ign.clean")" "0|*|yes|0|yes|no|no|-|hit-absent conf/never.cfg;|" \
+      "IN-POOL: in the same tree a window whose lookups hit no ignored file writes rows and leaves no trip, a hit-absent name included"
+    ig_arm "IN-POOL ignored drop" "$(ig_pool "$SL/whole.list" STUB_DROP=1)" "0|0|no|0|yes|yes|yes|fxl||the stream dropped reports*" \
+      "IN-POOL: a drop notice in a tree that HOLDS an ignored file leaves <dir>/trip too, since the lost report may be the lookup"
 
     # THE MAP IS WRITTEN AFTER EACH ACCEPTED FIXTURE, SO AN INTERRUPTED RUN KEEPS WHAT IT TRACED.
     # Three fixtures with OLD committed rows; a `--list "fxw1 fxw2 fxw3"` run is SIGKILLed while

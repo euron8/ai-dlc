@@ -10,6 +10,19 @@ nextStepFile: ./stories-test-strategy.md
 **Purpose:** System design decisions, ADRs, and solutioning gate with
 full validation cycle.
 
+## Resume
+
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step architecture.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+
+| sub_step | Section | Next action |
+|---|---|---|
+| `0` | 0. Exploration dispatch (Rule 24) | where the section calls for an `analyst`, join its context digest `s<N>/architecture-context.md`, dispatching one only when that file is absent and no teammate row lists one; then list the `*-deferral-p*.md` records, check every `deferred-to: architecture` key is in that digest, and go on to section 1 |
+| `2` | 2. Architecture Creation or Update | read `s<N>/architecture-chain.md` in `offset`/`limit` chunks of at most 16 KB and re-arm the section's `--complete` join on it, never dispatching a second architect beside a live one; once it reports `DELIVERED`, route each finding and operator-owned value its `## Architect handoff` section lists that is not routed yet |
+| `3` | 3. Solutioning Gate | read the readiness findings in the chain record's `## Architect handoff` section and `s<N>/implementation-readiness-architecture.md` if it was written, route each design-coherence finding that is not routed yet, then go on to section 4 |
+| `4` | 4. Validation Cycle (Rule 8) | when no pass file exists yet, decide the section's **intensity** parameter first; otherwise read the newest pass file of the cycle's adversarial series in `offset`/`limit` chunks of at most 16 KB and continue at the next pass, or at §4a when the cycle has converged |
+| `4a` | 4a. Regenerate the architecture index (Rule 25(b) slice enabler) | check `git log` for the commit of the changelog, the index and the architecture doc, and run `architecture-close.sh` only when it is missing; then run `architecture-prenonce.sh` and the escalation vocabulary check, repairing what they name |
+| `5` | 5. Gate Validation and Proceed | run the `Seam B` auto-handoff evaluation; on CONTINUE run gate validation [planning] with the `--series` arguments the section names, then read `stories-test-strategy.md` |
+
 ## EXECUTION SEQUENCE
 
 **Step entry, the first action of this step:** run

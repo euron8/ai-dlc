@@ -219,6 +219,7 @@ core/skills/ai-dlc/rule-bodies/rule-6.md
 core/skills/ai-dlc/rule-bodies/rule-7.md
 core/skills/ai-dlc/rule-bodies/rule-8.md
 core/skills/ai-dlc/rule-bodies/rule-9.md
+core/skills/ai-dlc/steps/_deploy-validate-conditional.md
 core/skills/ai-dlc/steps/_dispatch-protocol.md
 core/skills/ai-dlc/steps/_gate-procedures.md
 core/skills/ai-dlc/steps/architecture.md

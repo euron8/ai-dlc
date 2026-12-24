@@ -41,18 +41,28 @@
 # A whole-file grep is satisfied by a mention in any other section, and by the checkpoint
 # block, which names the same concepts.
 #
+# THE RED-RUN ITEMS ARE READ WHERE §3 SENDS THE LEAD. Items 1 to 6 stand in
+# `_deploy-validate-conditional.md`, "Red smoke run", behind §3's pointer. Arm RED-POINTER asserts that pointer
+# with its firing condition in §3; the DISPATCH, STANDING-RULING and ITEM6 arms read the items through it, so a
+# lost pointer reads as lost items. This fixture reaches a consumer ahead of its rulebook: with the conditional
+# file absent there, those arms print a SKIP and assert nothing; in the distribution that is FIXTURE BROKEN.
+#
 # Exit 0 iff every arm holds; 1 on a finding; 2 (FIXTURE BROKEN) when the subject file
 # cannot be located or §3 cannot be isolated. An absent subject is never green: a
 # consumer that pulled this fixture ahead of the step file must see the gap.
 set -u
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
-STEP=""
-for cand in \
-  "$DIR/../../skills/ai-dlc/steps/deploy-validate.md" \
-  "$DIR/../../../.claude/skills/ai-dlc/steps/deploy-validate.md"; do
-  [ -f "$cand" ] && STEP="$cand" && break
-done
+step_file() { # <basename> -> FOUND: that step file's path in whichever layout this fixture stands in, or empty
+  local cand; FOUND=""
+  for cand in \
+    "$DIR/../../skills/ai-dlc/steps/$1" \
+    "$DIR/../../../.claude/skills/ai-dlc/steps/$1"; do
+    [ -f "$cand" ] && FOUND="$cand" && return
+  done
+}
+step_file deploy-validate.md; STEP="$FOUND"
+step_file _deploy-validate-conditional.md; COND="$FOUND"
 if [ -z "$STEP" ]; then
   echo "deploy-validate-smoke-classification: FIXTURE BROKEN -- could not locate deploy-validate.md in either layout (core/skills/ai-dlc/steps/ or .claude/skills/ai-dlc/steps/). An absent subject is not a passing one." >&2
   exit 2
@@ -64,6 +74,11 @@ trap 'rm -rf "$WORK"' EXIT
 . "$DIR/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
 
 echo "deploy-validate-smoke-classification: subject $STEP"
+if [ -z "$COND" ]; then
+  echo "deploy-validate-smoke-classification: SKIP the red-smoke-run arms (RED-POINTER, DISPATCH, STANDING-RULING, ITEM6): _deploy-validate-conditional.md not found in either layout; nothing about them was asserted"
+  . "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
+  fx_dist_layout "$DIR" && { echo "FIXTURE BROKEN: _deploy-validate-conditional.md absent in the distribution layout" >&2; exit 2; }
+fi
 
 FIELDS="first_run_failures transient_failures_cleared_on_retry persistent_failures per_action_attribution"
 # ONE VARIABLE PER SMOKE RUN: without it a run that follows two live mutations cannot say which
@@ -80,10 +95,16 @@ LEADSCOPE='a lead that edits product code here is applying a fix inline, which R
 sec3() { # <file> -> §3 body, heading line excluded
   awk '/^### 3\. Smoke Tests/{on=1; next} on && /^### /{exit} on{print}' "$1"
 }
-item2() { # <file> -> §3 item 2 (the diagnosis item) only: its first line up to, not including, item 3
-  sec3 "$1" | awk '/^2\. Diagnose the failure/{on=1} on && /^3\. If code issue/{exit} on{print}'
+RED_PTR='Smoke tests MUST pass. If any smoke test fails, do NOT proceed to the Production Validation Checkpoint: READ AND FOLLOW `_deploy-validate-conditional.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`), "Red smoke run".'
+redrun() { # <§3 flattened> -> RED: the red-run items' text; REDP=1 iff §3's pointer reaches them
+  RED=""; REDP=0
+  case "$1" in *"$RED_PTR"*) REDP=1 ;; *) return ;; esac
+  RED="$(awk '/^## Red smoke run/{on=1; next} on && /^## /{exit} on{print}' "$COND")"
 }
-item6() { # <§3 body> -> I6: §3 item 6 only, from its first line up to, not including, the line after the list,
+item2() { # <red-run text> -> item 2 (the diagnosis item) only: its first line up to, not including, item 3
+  <<<"$1" awk '/^2\. Diagnose the failure/{on=1} on && /^3\. If code issue/{exit} on{print}'
+}
+item6() { # <red-run text> -> I6: §3 item 6 only, from its first line up to, not including, the line after the list,
   # flattened as flat() does; bash expansion only, so it starts no process
   local t="$1" nl=$'\n'
   case "$t" in *"${nl}6. When the loop is exhausted"*) : ;; *) I6=""; return ;; esac
@@ -221,16 +242,20 @@ check() {
   case "$fl" in *'Every test in `persistent_failures` makes the smoke run red and enters the loop below'*) : ;; *) echo "LOOP: §3 does not send persistent failures into the fix loop" ;; esac
   case "$fl" in *"$ONEVAR"*) : ;; *) echo "ONEVAR: §3 does not require one live mutation per smoke run" ;; esac
   case "$fl" in *"$OPFIRED"*) : ;; *) echo "OPFIRED: §3 does not count an operator-fired §2a operation as a live mutation" ;; esac
+  if [ -n "$COND" ]; then  # the red-run arms, to the end of ITEM6-BADGE; an absent file was announced above
+  redrun "$fl"
+  [ "$REDP" = 1 ] || echo "RED-POINTER: §3 carries no READ AND FOLLOW of _deploy-validate-conditional.md \"Red smoke run\" under the condition that a smoke test fails"
+  fl="$(flat <<<"$RED")"
   # DISPATCH: the fix loop's code-issue item must itself OPEN with the `dev` dispatch. Line-anchored
   # on the item, because §7 already carries `dispatch `dev`` and a comment or a later sentence
   # inside §3 would satisfy a substring match while the item still routes namelessly.
-  grep -qE "$DISPATCH" <<<"$body" || echo "DISPATCH: §3's code-issue loop item does not open with a mandatory dev dispatch"
+  grep -qE "$DISPATCH" <<<"$RED" || echo "DISPATCH: §3's code-issue loop item does not open with a mandatory dev dispatch"
   case "$fl" in *"$LEADSCOPE"*) : ;; *) echo "DISPATCH: §3 does not name a lead's inline product-code edit in the fix loop as a Rule 28 finding" ;; esac
   # STANDING-RULING: item 2 must send the diagnosis to the escalation archive and the retro records
   # for a recorded operator disposition on the failing test. Every STANDING-RULING arm reads ITEM 2
   # ONLY (item2(), flattened: the item wraps), never the rest of §3, so the ruling cannot be satisfied
   # from a later paragraph of §3. Each branch owns its own arm prefix, so a defect fires one arm.
-  fl="$(item2 "$f" | flat)"
+  fl="$(item2 "$RED" | flat)"
   case "$fl" in *'docs/escalations/pending-archive.md'*) : ;; *) echo "STANDING-RULING: item 2 does not search the escalation archive for a standing ruling on the failing test" ;; esac
   case "$fl" in *'docs/retro/s*/retro.md'*) : ;; *) echo "STANDING-RULING: item 2 does not search the retro records for a standing ruling on the failing test" ;; esac
   # STANDING-RULING-ID: the id-match branch, the verbatim id the smoke output reports.
@@ -284,10 +309,11 @@ check() {
   # ITEM6-DEFERRED / ITEM6-ASK: item 6 writes the Deferred through field on an approved-deferral only, from a
   # same timed decision; the first Operator authorization line quotes both answers as one text. Reads
   # ITEM 6 ONLY (item6()).
-  item6 "$body"
+  item6 "$RED"
   case "$I6" in *'On an `approved-deferral` the lead writes `Deferred through: S<n> | <id>[, <id>...]` on the entry, in the same edit as its status, with n from that sprint and each failing test id the deferral covers as the smoke output reports it. When the operator answered, the entry'"'"'s first `Operator authorization:` line quotes both answers whole, a ` (Recommended)` suffix included, in question order, as its one quoted text, `"<disposition answer> Deferred through S<n>"` (for example `"approved-deferral Deferred through S<n>"`). No other disposition writes the field'*) : ;; *) echo "ITEM6-DEFERRED: item 6 does not write the Deferred through field on an approved-deferral, both answers quoted on the first Operator authorization line" ;; esac
   case "$I6" in *'The lead puts the disposition as ONE timed decision (`escalations.md`, "Timed decisions") that also names the last sprint a deferral covers, whose options are exactly `Deferred through S<N>` to `Deferred through S<N+3>`'*) : ;; *) echo "ITEM6-ASK: item 6 does not name the through-sprint in the same timed decision, from S<N> to S<N+3>" ;; esac
   case "$I6" in *'one of them marked `(Recommended)`, and whose question text cites the `HARD_BLOCK` entry by `path:line`'*) : ;; *) echo "ITEM6-BADGE: item 6 does not badge one through-sprint option and cite the HARD_BLOCK entry by path:line" ;; esac
+  fi
   # VISUAL: §4 must tell the writer to record the tokens Check 5 of validate-mandatory-rules.sh
   # reads in the gate-log section. Keyed on §4, so a mention elsewhere does not satisfy it.
   fl="$(sec4 "$f" | flat)"
@@ -390,8 +416,9 @@ check() {
 
 # --- the subject -------------------------------------------------------------
 out="$(check "$STEP")"
+RED_OK=""; [ -z "$COND" ] || RED_OK=" its pointer reaches the red-run items, whose fix loop dispatches dev;"
 if [ -z "$out" ]; then
-  ok "§3 defines all four fields, the transient definition, the in-run value, the loop routing, the dev dispatch in the fix loop and the one-live-mutation-per-run rule including operator-fired §2a operations; §4 names the Check 5 tokens; the checkpoint reports the split; §5's template carries the Locked-Requirement Coverage block with its status and disposition tokens and §5 prose withholds the checkpoint without a recorded disposition; §5's template carries Decisions for You (badged, with consequences) then For Your Information before Next Steps, §5 prose carries the any-source decisions rule and §6 waits on each decision and offers each override"
+  ok "§3 defines all four fields, the transient definition, the in-run value, the loop routing and the one-live-mutation-per-run rule including operator-fired §2a operations;$RED_OK §4 names the Check 5 tokens; the checkpoint reports the split; §5's template carries the Locked-Requirement Coverage block with its status and disposition tokens and §5 prose withholds the checkpoint without a recorded disposition; §5's template carries Decisions for You (badged, with consequences) then For Your Information before Next Steps, §5 prose carries the any-source decisions rule and §6 waits on each decision and offers each override"
 else
   while IFS= read -r l; do bad "$l"; done <<<"$out"
 fi

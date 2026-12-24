@@ -326,6 +326,41 @@
       "reason": "The sibling temp .handoff-complete.tmp.<pid> the completion stamp is written to before it is moved over .handoff-complete, so a reader never sees a half-written stamp; a leftover is from a hook killed between the write and the move."
     },
     {
+      "name": ".pipeline-snapshot.md.candidate",
+      "transient": true,
+      "producer": "core/scripts/snapshot-update.sh",
+      "ignore": "_bmad-output/.pipeline-snapshot.md.candidate.*",
+      "reason": "The next snapshot, .pipeline-snapshot.md.candidate.<pid>, built and checked beside the snapshot and moved over it, with its siblings .next, .bud, .pin, .bhist and .bsum; removed when the program exits, so a leftover is from a killed run."
+    },
+    {
+      "name": ".pipeline-snapshot.md.payload",
+      "transient": true,
+      "producer": "core/scripts/snapshot-update.sh",
+      "ignore": "_bmad-output/.pipeline-snapshot.md.payload.*",
+      "reason": "The lines one snapshot-update run adds, .pipeline-snapshot.md.payload.<pid>, handed to the stamp check and removed when the program exits."
+    },
+    {
+      "name": ".pipeline-snapshot.md.history",
+      "transient": true,
+      "producer": "core/scripts/snapshot-update.sh",
+      "ignore": "_bmad-output/.pipeline-snapshot.md.history.*",
+      "reason": "The lines one snapshot-update run moves out of the snapshot, .pipeline-snapshot.md.history.<pid>, staged before they are appended to pipeline-snapshot-history.md; removed when the program exits."
+    },
+    {
+      "name": ".pipeline-snapshot.md.exempt",
+      "transient": true,
+      "producer": "core/scripts/snapshot-update.sh",
+      "ignore": "_bmad-output/.pipeline-snapshot.md.exempt.*",
+      "reason": "The replaced lines the conservation check counts as surviving, .pipeline-snapshot.md.exempt.<pid>, written for that one check and removed after it."
+    },
+    {
+      "name": ".pipeline-snapshot.md.lock",
+      "transient": true,
+      "producer": "core/scripts/snapshot-update.sh",
+      "ignore": "_bmad-output/.pipeline-snapshot.md.lock/",
+      "reason": "The directory that serializes snapshot writers, holding the pid of its holder; removed when the program exits, and a later run breaks one whose holder is dead."
+    },
+    {
       "name": "ai-dlc-update",
       "transient": false,
       "producer": "core/hooks/ai-dlc-acknowledge.sh",

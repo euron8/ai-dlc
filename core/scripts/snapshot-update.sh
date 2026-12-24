@@ -408,13 +408,15 @@ VALIDATOR="$SU_SELF_DIR/validate-artifact-budget.sh"
 [ -f "$VALIDATOR" ] || refuse "validate-artifact-budget.sh is not beside this program ($SU_SELF_DIR), so the stamp check cannot run; reinstall ai-dlc"
 
 SDIR="$(cd "$(dirname "$SNAP")" && pwd)" || refuse "cannot enter $(dirname "$SNAP")"
-CAND="$SDIR/.pipeline-snapshot.md.candidate.$$"
-PAY="$SDIR/.pipeline-snapshot.md.payload.$$"
-HISTP="$SDIR/.pipeline-snapshot.md.history.$$"
+# The run-state names are spelled ${STATE_DIR}/<name>, the form invariant I95 joins to pipeline-state-paths.json.
+STATE_DIR="$SDIR"
+CAND="${STATE_DIR}/.pipeline-snapshot.md.candidate.$$"
+PAY="${STATE_DIR}/.pipeline-snapshot.md.payload.$$"
+HISTP="${STATE_DIR}/.pipeline-snapshot.md.history.$$"
 HIST="$SDIR/pipeline-snapshot-history.md"
 
 # --- the lock ------------------------------------------------------------------------------
-LOCK="$SDIR/.pipeline-snapshot.md.lock"
+LOCK="${STATE_DIR}/.pipeline-snapshot.md.lock"
 WAIT="${AI_DLC_SNAPSHOT_LOCK_TENTHS:-100}"
 case "$WAIT" in ''|*[!0-9]*) WAIT=100 ;; esac
 waited=0
@@ -883,7 +885,7 @@ if [ -f "$CSV" ] && [ -s "$SNAP" ]; then
       if [ "${CSLOST:-0}" -gt 0 ]; then
         # The old line a scalar --set replaces is rewritten, never destroyed: it counts as surviving, so the
         # mandatory `--set current_step_file` is never refused. Line deletes and row deletes stay judged.
-        CSEX="$SDIR/.pipeline-snapshot.md.exempt.$$"
+        CSEX="${STATE_DIR}/.pipeline-snapshot.md.exempt.$$"
         { [ ! -s "$HISTP" ] || cat "$HISTP"
           LC_ALL=C awk -F"$US" -v ops="$OPS" -v cand="$CAND" '
             function trim(x) { gsub(/^[ \t]+|[ \t]+$/, "", x); return x }

@@ -227,8 +227,9 @@ fi
 # the tree is an APFS clone of the tracked + untracked-not-ignored list plus `.git` (readset_clone_tree, the
 # tar copy where cloning fails); there is no normal-run log, so the VERDICT condition does not apply; and
 # nothing is written to the local map. <dir> receives `log` (the fixture's output), `rc` (its exit),
-# `trip` (present when the window reported a TRIP) and `rows` or `discard`, in readset_local_write's
-# grammar. The trace root is NOT removed on exit: the worker removes it in the background after recording.
+# `trip` (present when this run's verdict may not be used: the window reported a TRIP, or the tree holds an
+# ignored file and the window either looked one up or cannot show that it did not) and `rows` or `discard`, in
+# readset_local_write's grammar. The trace root is NOT removed on exit: the worker removes it in the background after recording.
 # `--merge-pool <dir>` is the ONE serial writer afterwards: it folds every `<dir>/<fx>/{rows,discard}` into
 # the --local-map file through readset_local_write, which twelve concurrent workers could not share.
 if [ -n "$IN_POOL" ]; then
@@ -618,9 +619,10 @@ readset_untraced_lost() {
 # walked by reset_atimes and the `-newerat` scan once per fixture. Measured on the reference
 # consumer: 117595 files in the trace copy against 11976 tracked. This population is the one
 # drop_ignored already treats as a possible input, so the NAMES a read-set can hold are
-# unchanged. What CAN change is behaviour: a fixture that reads an ignored file which exists
-# only in the working tree now finds it absent. That is the correct tree to trace -- a fresh
-# clone, which is what CI and every other checkout see, does not carry it either.
+# unchanged. What CAN change is behaviour: a fixture that reads or probes an ignored file which
+# exists only in the working tree finds it absent here and may take another path, so its set can
+# name the wrong inputs. Such a trace is discarded (readset_ignored_lookups), and under `--in-pool`
+# its verdict is not used either.
 #
 # WHAT LANDS, and each is asserted by core/fixtures/readset-skip, which drives this block:
 #   * `-z` END TO END. A name with a space or a newline is one record, never two.
@@ -1125,6 +1127,111 @@ readset_drop_pseudo() { # reads repo-relative paths on stdin, writes all but the
   return 0
 }
 # READSET_PSEUDO_END
+
+# READSET_IGNORED_BEGIN
+# THE IGNORED-LOOKUP DETECTOR. The trace copy carries no ignored file, so a fixture that probes one the real tree
+# holds takes another path in the copy than it takes in the checkout, and its set names the wrong inputs. Kept
+# between sentinels so readset-skip can source it alone: it reads its arguments and stdin and no global.
+#
+# readset_ignored_list <repo> <prefix> -- the snapshot of the real tree, taken once per run, BEFORE the copy:
+#   <prefix>.dirs   `ls-files -o -i --directory`, which names an ignored directory once (an empty one included)
+#   <prefix>.files  the same without --directory: every ignored file and symlink, and an ignored nested repository
+#                   as one `<name>/` entry, whose contents git does not list
+#   <prefix>.index  `ls-files -s`, for the gitlinks and symlinks git check-ignore refuses to look beyond
+# readset_ignored_kept <tree> <prefix> -- <prefix>.kept, the directories the copy carries, listed once BEFORE any
+# fixture runs. Either returns non-zero when it could not list.
+readset_ignored_list() {
+  ( cd "$1" && git ls-files -z -o -i --exclude-standard --directory > "$2.dirs" \
+      && git ls-files -z -o -i --exclude-standard > "$2.files" && git ls-files -s -z > "$2.index" )
+}
+readset_ignored_kept() {
+  ( cd "$1" && find . -name .git -prune -o -type d -print0 > "$2.kept" )
+}
+# readset_ignored_lookups <prefix> <tree> <repo> -- reads a fixture's looked-up paths on stdin, taken before
+# readset_drop_pseudo and drop_ignored, and prints one `<class>\t<path>` line per finding:
+#   hit-present   the path is a listed ignored file; a listed ignored directory, or a parent directory of a listed
+#                 entry, that the copy does not carry; or lies below an entry of <prefix>.files, a symlink or a
+#                 nested repository git does not look into. Decided from the snapshot alone, never from the real
+#                 tree's disk, which other fixtures write meanwhile.
+#   hit-absent    the path is in neither the snapshot nor <tree>, and <repo>'s ignore rules match its name, asked
+#                 with and without a trailing slash so that `nm/` matches a bare `nm`
+#   not-computed  why hit-absent has no answer for some or all paths; never a detection error
+# Returns non-zero when the join could not run: the caller treats that as a hit.
+# A PARENT THE COPY CARRIES IS NOT A HIT: `core` holds an ignored `core/.DS_Store` and is there in both trees.
+# SPELLING: both sides are compared case-folded and NFC-composed, since the volume may ignore either difference; on
+# a case-sensitive volume that can only add a hit. <prefix>.kept is compared exactly, since it acquits. A tab and
+# a quote compare as themselves. The log stream writes a backslash as `\134` and may write any byte so, while the
+# atime scan does not, so a path is compared as given and with its octal escapes decoded. A looked-up path is one line with its outer whitespace stripped
+# (norm), so a listed name is stripped too and one carrying a newline is matched by the text before it.
+readset_ignored_lookups() {
+  python3 -I -c '
+import os, re, subprocess, sys, unicodedata
+pfx, tree, repo = sys.argv[1:4]
+def recs(ext):
+    with open(pfx + ext, "rb") as f:
+        return [r for r in f.read().split(b"\0") if r]
+def key(b):
+    if b.isascii():
+        s = b.decode().lower()
+    else:
+        s = unicodedata.normalize("NFC", unicodedata.normalize("NFC", b.decode("utf-8", "surrogateescape")).casefold())
+    s = re.split("[\r\n]", s, maxsplit=1)[0].strip()
+    if not s:
+        sys.exit("a listed ignored name cannot be spelled on one line")
+    return s
+def raw(b):
+    return re.sub(rb"\\([0-3][0-7][0-7])", lambda m: bytes([int(m.group(1), 8)]), b)
+def ups(p, sep):
+    i = p.rfind(sep)
+    while i > 0:
+        p = p[:i]
+        yield p
+        i = p.rfind(sep)
+kept = {r[2:] for r in recs(".kept")}
+files = [r.rstrip(b"/") for r in recs(".files")]
+dirs = {r.rstrip(b"/") for r in recs(".dirs") if r.endswith(b"/")}
+above = set()
+for r in files + list(dirs):
+    for u in ups(r, b"/"):
+        if u in above:
+            break
+        above.add(u)
+dirs |= above
+opaque = {key(r) for r in files}
+hit = opaque | {key(r) for r in dirs - kept}
+links = {r.split(b"\t", 1)[1] for r in recs(".index") if r[:6] in (b"160000", b"120000")}
+out, ask, beyond = [], [], 0
+for p in sys.stdin.buffer.read().split(b"\n"):
+    if not p:
+        continue
+    q = raw(p)
+    if p not in kept and any(k in hit or any(u in opaque for u in ups(k, "/")) for k in {key(p), key(q)}):
+        out.append(b"hit-present\t" + p)
+    elif p in kept or q in kept or os.path.lexists(os.path.join(os.fsencode(tree), q)):
+        pass
+    elif any(u in links for u in ups(q, b"/")):
+        beyond += 1
+    else:
+        ask.append((p, q))
+if beyond:
+    out.append(b"not-computed\t%d path(s) beyond a submodule or a symlink" % beyond)
+if ask:
+    # `./` keeps a leading colon from being read as pathspec magic. 0 and 1 are verdicts; any other status is a
+    # refused batch, whose partial output is no answer.
+    try:
+        r = subprocess.run(["git", "check-ignore", "-z", "--stdin"], cwd=repo, capture_output=True,
+                           input=b"".join(b"./" + q + b"\0./" + q + b"/\0" for p, q in ask))
+    except OSError:
+        r = None
+    if r and r.returncode in (0, 1):
+        ign = {x[2:].rstrip(b"/") for x in r.stdout.split(b"\0") if x}
+        out += [b"hit-absent\t" + p for p, q in ask if q in ign]
+    else:
+        out.append(b"not-computed\t%d path(s): git check-ignore refused the batch" % len(ask))
+sys.stdout.buffer.write(b"".join(l + b"\n" for l in out))
+' "$1" "$2" "$3"
+}
+# READSET_IGNORED_END
 
 # READSET_CANARY_BEGIN
 # The loss canary's comparison: paths in the atime set ($1) absent from the stream set ($2),
@@ -1694,6 +1801,10 @@ fi
 # above, and a consumer pushing from inside a sandbox refuses on every green push -- so the tree copy,
 # the one step here that scales with the repository, is paid only by a run that can use it. Nothing
 # above reads the copy: the profile names $TREE as a string, and the probe reads a marker beside it.
+# RS_IGN is what the real tree's ignored-file listing says, taken here so that nothing a fixture writes later can
+# move it: `empty`, `present`, or `failed`, which discards every trace of this run.
+RS_IGN=failed
+! readset_ignored_list "$REPO_ROOT" "$WORK/ignored" || RS_IGN=listed
 say "copying the tree to $TREE"
 if [ -n "$IN_POOL" ]; then
   readset_clone_tree "$REPO_ROOT" "$TREE" "$WORK" || { rm -rf "$TREE" && mkdir -p "$TREE" && readset_copy_tree "$REPO_ROOT" "$TREE" "$WORK"; } || die "copy failed"
@@ -1701,6 +1812,11 @@ else
   readset_copy_tree "$REPO_ROOT" "$TREE" "$WORK" || die "copy failed"
 fi
 readset_populate "$REPO_ROOT" "$TREE" || die "copy failed"
+if [ "$RS_IGN" = listed ] && readset_ignored_kept "$TREE" "$WORK/ignored"; then
+  RS_IGN=empty; if [ -s "$WORK/ignored.dirs" ] || [ -s "$WORK/ignored.files" ]; then RS_IGN=present; fi
+else
+  RS_IGN=failed; say "note: could not list the ignored files of $REPO_ROOT, so every trace of this run is discarded"
+fi
 [ -d "$TREE/.git" ] || die "copy carries no .git; git-backed fixtures would fail for the wrong reason"
 # THE UNREAD CONTROL. A file nothing reads, reset with every other file before each fixture and
 # required to be STILL at the 2001 epoch after it. If its atime moved, either the reset did not
@@ -2201,9 +2317,13 @@ rs_fx_run() {
     rc=$?
   fi
   # `--in-pool`: the verdict is recorded the moment the fixture exits, so a refusal anywhere below still
-  # leaves the worker the run that happened -- the push never runs a fixture twice for a tracing failure.
+  # leaves the worker the run that happened. `trip` IS WRITTEN BEFORE `rc` WHERE THE REAL TREE HOLDS AN IGNORED
+  # FILE, and only rs_fx_judge removes it: the run may have looked up a file the copy lacks, and until the join
+  # says it did not, its verdict is the copy's and not the checkout's. A refusal between here and that removal
+  # leaves both files, and the worker runs the fixture plainly.
   if [ -n "$IN_POOL" ]; then
-    cp "$WORK/$fx.log" "$IN_POOL/log" && printf '%s\n' "$rc" > "$IN_POOL/rc" || die "could not record $fx's verdict in $IN_POOL"
+    cp "$WORK/$fx.log" "$IN_POOL/log" && { [ "$RS_IGN" = empty ] || : > "$IN_POOL/trip"; } \
+      && printf '%s\n' "$rc" > "$IN_POOL/rc" || die "could not record $fx's verdict in $IN_POOL"
   fi
 
   flushed=1
@@ -2376,8 +2496,26 @@ rs_fx_judge() {
   fi
 
   cat "$WORK/$fx.at" "$WORK/$fx.fs" "$WORK/$fx.fsu" | LC_ALL=C sort -u \
-    | grep -v '^\.readset-sentinel$' | grep -v '^\.readset-end$' | readset_drop_pseudo | readset_drop_git | drop_ignored > "$WORK/$fx.set"
+    | grep -v '^\.readset-sentinel$' | grep -v '^\.readset-end$' > "$WORK/$fx.union"
+  readset_drop_pseudo < "$WORK/$fx.union" | readset_drop_git | drop_ignored > "$WORK/$fx.set"
   n="$(grep -c . "$WORK/$fx.set" 2>/dev/null)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac
+
+  # THE IGNORED LOOKUPS, off the union the two filters above have not touched. ign_hit is the first hit-present path,
+  # or a statement that the join has no answer, and is empty only when the join ran and found none. Every finding is
+  # printed as `ignored-lookup <class> <fx>: <path>`; hit-absent and not-computed lines decide nothing. Not under
+  # `both`, which compares two tracers over one run and records no set.
+  ign_hit=""
+  if [ "$TRACER" != both ]; then
+    if [ "$RS_IGN" != failed ] && readset_drop_git < "$WORK/$fx.union" > "$WORK/$fx.union.ng" \
+       && readset_ignored_lookups "$WORK/ignored" "$TREE" "$REPO_ROOT" < "$WORK/$fx.union.ng" > "$WORK/$fx.ign"; then
+      ign_hit="$(awk '!d && index($0, "hit-present\t") == 1 { print substr($0, 13); d = 1 }' "$WORK/$fx.ign")" || ign_hit="unknown, the findings could not be read"
+      awk -v f="$fx" '{ i = index($0, "\t"); print "  ignored-lookup " substr($0, 1, i - 1) " " f ": " substr($0, i + 1) }' "$WORK/$fx.ign"
+    elif [ "$RS_IGN" = empty ]; then
+      echo "  ignored-lookup not-computed $fx: the join failed; the tree holds no ignored file"
+    else
+      ign_hit="unknown, the ignored-file listing or its join failed"
+    fi
+  fi
 
   # FAIL CLOSED. Anything that makes this trace untrustworthy omits the fixture from the map,
   # and the runner always runs a fixture it has no entry for.
@@ -2391,6 +2529,7 @@ rs_fx_judge() {
   [ "$canary" = 0 ]    || why="${why:+$why; }LOSS CANARY: $canary path(s) the fixture read (atime) are absent from the stream -- see $WORK/$fx.canary"
   [ "$statpair" = 0 ]  || why="${why:+$why; }STAT LOSS: $statpair metadata report(s) with no existence report from the same process for the same path -- see $WORK/$fx.statpair"
   why_loss="$why"
+  [ -z "$ign_hit" ]    || why="${why:+$why; }looked up an ignored file the trace copy does not carry: $ign_hit"
   [ "$unread_moved" -eq 0 ] || why="${why:+$why; }UNREAD CONTROL: $UNREAD_CTL left the 2001 atime epoch -- the reset did not hold or something walked the tree"
   [ "$nest_bypass" = 0 ] || why="${why:+$why; }NEST BYPASS: $nest_bypass escaped sandbox-exec exec(s) not made by the nest shim -- a nested run went unreported"
   [ "$n" -gt 0 ]      || why="${why:+$why; }empty read-set"
@@ -2404,11 +2543,15 @@ rs_fx_judge() {
   if [ -n "$LOCAL_MAP" ]; then
     trip="$(grep -c "FXTAG=$fx;TRIP" "$WORK/$fx.win" 2>/dev/null)" || trip=0
     [ "$trip" -eq 0 ] || why="${why:+$why; }TRIP: $trip exec(s) of a refused binary (setuid/setgid, log, sandbox-exec)"
-    grep -qxF "$FIXTURE_ROOT/$fx/run.sh" "$WORK/$fx.set" || why="${why:+$why; }the set does not name its own $FIXTURE_ROOT/$fx/run.sh"
-    # `--in-pool` HAS NO NORMAL RUN TO COMPARE: the traced run IS the push's run. A TRIP is recorded for
-    # the worker instead, which re-runs the fixture untraced and takes THAT run's verdict.
+    driver=1; grep -qxF "$FIXTURE_ROOT/$fx/run.sh" "$WORK/$fx.set" || { driver=0; why="${why:+$why; }the set does not name its own $FIXTURE_ROOT/$fx/run.sh"; }
+    # `--in-pool` HAS NO NORMAL RUN TO COMPARE: the traced run IS the push's run, unless `trip` is there, and then
+    # the worker re-runs the fixture untraced and takes THAT run's verdict. A TRIP writes it. The one rs_fx_run
+    # wrote is removed only here, and only when the join found no hit-present on a window that lost nothing.
     if [ -n "$IN_POOL" ]; then
-      [ "$trip" -eq 0 ] || : > "$IN_POOL/trip"
+      if [ "$trip" -ne 0 ]; then : > "$IN_POOL/trip"
+      elif [ -z "$ign_hit" ] && [ "$settled$flushed$driver" = 111 ] && [ "$lost" = 0 ] && [ "$canary" = 0 ] && [ "$statpair" = 0 ]; then
+        rm -f "$IN_POOL/trip"
+      fi
     elif [ ! -r "$LOCAL_MAP.logs/$fx" ]; then
       why="${why:+$why; }VERDICT: no normal-run log at $LOCAL_MAP.logs/$fx to compare against"
     elif [ "$(readset_verdict_sig "$WORK/$fx.log" "$TREE" "$REPO_ROOT")" != "$(readset_verdict_sig "$LOCAL_MAP.logs/$fx" "$TREE" "$REPO_ROOT")" ]; then

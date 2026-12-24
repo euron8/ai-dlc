@@ -58,8 +58,8 @@ Load from ai-dlc sessions on the batch is the lead's to schedule.
 - An aligned analysis action plan is scheduled as builds in the same batch, one fresh session per cluster; never only as backlog items.
 - A release's pre-check and push go ahead of every session run, which is held or stopped to make room. The lead alone starts a pre-check with `AI_DLC_SLOT_CLASS=release`.
 - `core/scripts/slot-pool.sh` serves `release` first once class minimums are met, and tunes its own total from box readings with no fixed upper limit; a running width follows it, never above its named cap (with none, the number of units the run was given), with no run stopped. Nobody hand-sets the total; policy and tuning change only on the operator's word.
-- Grant and stop on box readings, never on a count of sessions, traces or ended runs or a fixed threshold. Hot is not saturated: hold or stop for load only on about five minutes of work slowing, the newest run first, re-granted first.
-- A grant is sent when the run may start and names a cap or none (none: `env -u AI_DLC_FIXTURE_JOBS`, no `--jobs`); grant session runs after a release pre-check exits, never just before its fixture section. Before granting a pregate, check its files for overlap with the bundle about to stamp or land.
+- Stop on box readings, never on a count of sessions, traces or ended runs or a fixed threshold. Hot is not saturated: stop for load only on about five minutes of work slowing, the newest run first.
+- A session starts its seeds and pre-checks when it is ready, pool on, `env -u AI_DLC_FIXTURE_JOBS`, no `--jobs`; the pool decides when they run. Before stamping or landing a bundle, the lead checks its members' files for overlap.
 - No session blocks in the foreground on the box or a run: background it and use exit notices.
 - Name another project as the load's source only after a per-process check (process group, cwd).
 - List a run's descendants by parent pid, then stop it with TERM to the group recorded at launch, never KILL, never the pregate pid alone; then wait until `slot-pool.sh status` shows none of its slots live and every listed pid is gone.
