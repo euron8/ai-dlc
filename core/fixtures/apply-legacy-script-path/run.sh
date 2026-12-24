@@ -515,5 +515,89 @@ if [ "$X_RUN" = 1 ]; then
                          || bad "case 12 CONTROL: the copy scored '$XCV', want '$X_WANT'"
 fi
 
+# --- 13. A DIRECTORY UNDER core/scripts/ IS CARRIED AS ITS FILES --------------------------------
+# The member list used to be one level deep, so a directory reached the relocate loop as if it were a file: `git show` of a
+# tree exits 0, `mv` dropped `<dir>.incoming.<pid>` INSIDE the existing directory, and the verify pass named the directory
+# declared-missing. ONE world and one apply; every file is a different state, so each arm reads the same run:
+#   pkgdir/mod.py    changed in the range          -> THEIRS' content, by the row validate-mod.sh beside the directory gets
+#   pkgdir/new.py    added in the range            -> placed, 100644, by the row validate-new.sh gets
+#   pkgdir/gone.py   deleted in the range          -> the gated deletion row, as validate-gone.sh beside the directory gets
+#   pkgdir/still.py  unchanged, absent here        -> placed by the relocate pass (the changed-files pass never sees it)
+#   pkgdir/sub/run.py unchanged, 100755, absent    -> placed, executable, two levels down
+#   scripts/pkgdir/still.py  the CONSUMER's own    -> never touched: the pre-0.126.0 layout had no directory
+#   scripts/ai-dlc/pkgdir/pkgdir.incoming.99999    -> an older engine's stray, removed; `mine.incoming.txt` beside it is not one
+N_RUN=1
+if ! grep -qF 'ls-tree -r --name-only "$THEIRS" -- core/scripts/' "$APPLY"; then
+  if [ "$X_ISDIST" = 1 ]; then
+    printf '  --    (this apply.sh lists core/scripts/ one level deep; in the distribution case 13 runs anyway and must go red)\n'
+  else
+    N_RUN=0
+    printf '  SKIP  %s\n' "case 13 -- the installed apply.sh predates nested core/scripts/ files; it lands with the pull that carries this fixture"
+  fi
+fi
+if [ "$N_RUN" = 1 ]; then
+  ND="$WORK/n-dist"; NC="$WORK/n-consumer"; NP="$NC/scripts/ai-dlc/pkgdir"
+  mkdir -p "$ND/core/scripts/pkgdir/sub" "$NC/.claude" "$NP" "$NC/scripts/pkgdir" || exit 2
+  ng() { git -C "$ND" -c user.email=f@f -c user.name=fixture "$@"; }
+  printf '#!/usr/bin/env bash\necho top\n' > "$ND/core/scripts/validate-top.sh"; chmod +x "$ND/core/scripts/validate-top.sh"
+  cp -p "$ND/core/scripts/validate-top.sh" "$ND/core/scripts/validate-gone.sh"
+  cp -p "$ND/core/scripts/validate-top.sh" "$ND/core/scripts/validate-mod.sh"
+  for f in mod gone still; do printf '# %s v1\n' "$f" > "$ND/core/scripts/pkgdir/$f.py"; done
+  printf '#!/usr/bin/env python3\n# run v1\n' > "$ND/core/scripts/pkgdir/sub/run.py"; chmod +x "$ND/core/scripts/pkgdir/sub/run.py"
+  printf '1.0.0\n' > "$ND/VERSION"
+  git -C "$ND" init -q 2>/dev/null && ng add -A && ng commit -qm base || { echo "FIXTURE ERROR: case 13 base" >&2; exit 2; }
+  NB="$(git -C "$ND" rev-parse HEAD)"
+  cp -p "$ND/core/scripts/validate-top.sh" "$ND/core/scripts/validate-gone.sh" "$ND/core/scripts/validate-mod.sh" "$NC/scripts/ai-dlc/"
+  cp "$ND/core/scripts/pkgdir/mod.py" "$ND/core/scripts/pkgdir/gone.py" "$NP/"
+  printf '# the consumer owns this one\n' > "$NC/scripts/pkgdir/still.py"
+  printf '100644 blob\n' > "$NP/pkgdir.incoming.99999"; printf 'mine\n' > "$NP/mine.incoming.txt"
+  printf 'version: 1.0.0\ncommit: %s\n' "$NB" > "$NC/.claude/.ai-dlc-version"
+  printf '2.0.0\n' > "$ND/VERSION"; printf '# mod v2\n' > "$ND/core/scripts/pkgdir/mod.py"
+  printf '# new v2\n' > "$ND/core/scripts/pkgdir/new.py"; rm -f "$ND/core/scripts/pkgdir/gone.py" "$ND/core/scripts/validate-gone.sh"
+  printf 'echo mod v2\n' >> "$ND/core/scripts/validate-mod.sh"; cp -p "$ND/core/scripts/validate-top.sh" "$ND/core/scripts/validate-new.sh"
+  ng add -A && ng commit -qm theirs || { echo "FIXTURE ERROR: case 13 theirs" >&2; exit 2; }
+  NT="$(git -C "$ND" rev-parse HEAD)"
+  NO="$(apl "$APPLY" "$ND" "$NB" "$NC" "$NT" 2>&1)"
+  nbad=""
+  for f in mod.py new.py still.py sub/run.py; do cmp -s "$ND/core/scripts/pkgdir/$f" "$NP/$f" || nbad="$nbad $f"; done
+  [ -x "$NP/sub/run.py" ] || nbad="$nbad sub/run.py:not-executable"
+  { [ -f "$NP/still.py" ] && [ ! -x "$NP/still.py" ]; } || nbad="$nbad still.py:mode"
+  [ -z "$nbad" ] && ok "case 13: added, modified and unchanged files of a directory land with THEIRS' content and mode" \
+                 || bad "case 13: a directory under core/scripts/ was not carried file by file:$nbad"
+  # The changed-files pass carries them, not the relocate pass behind it: each row kind is its top-level twin's.
+  nkind() { awk -F'\t' -v p="$1" '$3 == p {printf "%s%s %s", (n++ ? "," : ""), $1, $2}' <<<"$NO"; }
+  nk="$(nkind scripts/pkgdir/mod.py)|$(nkind scripts/pkgdir/new.py)|$(nkind scripts/pkgdir/gone.py)"
+  nkt="$(nkind scripts/validate-mod.sh)|$(nkind scripts/validate-new.sh)|$(nkind scripts/validate-gone.sh)"
+  if [ "$nk" = "$nkt" ] && [ "$nk" = "RESOLVED pure-apply|RESOLVED pure-apply|DECISION deletion" ]; then
+    ok "case 13: a nested file modified, added and deleted in the range gets its top-level twin's row ($nk)"
+  else
+    bad "case 13: the rows for modified|added|deleted read '$nk' nested and '$nkt' top-level"
+  fi
+  ndel="$(awk -F'\t' '$1 == "DECISION" && $2 == "deletion" {print $3}' <<<"$NO" | sort | tr '\n' ' ')"
+  if [ "$ndel" = "scripts/pkgdir/gone.py scripts/validate-gone.sh " ]; then
+    ok "case 13: a deleted nested file gets the gated deletion row its top-level twin gets"
+  else
+    bad "case 13: the deletion rows name '$ndel', want the nested file and its top-level twin"
+  fi
+  # Presence first: the withheld row (the gated deletions keep it there) counts zero files that could not be placed.
+  if grep -q '^DECISION	restamp-withheld	.*	0 file(s) could not be placed mechanically ' <<<"$NO" && ! grep -qE 'declared-missing|unmapped-path' <<<"$NO"; then
+    ok "case 13: the run counts 0 files it could not place, with no declared-missing and no unmapped-path row"
+  else
+    bad "case 13: the directory was reported as a file that could not be placed"
+    printf '%s\n' "$NO" | grep -E '^(DECISION|WORKLIST)' | sed 's/^/        /'
+  fi
+  nstray="$(find "$NC/scripts/ai-dlc" -name '*.incoming.[0-9]*' ! -name '*.99999' | sed "s#^$NC/##")"
+  [ -z "$nstray" ] && [ -f "$NP/new.py" ] && ok "case 13: the apply leaves no .incoming file of its own" \
+                   || bad "case 13: the apply left a stray staging file: $nstray"
+  if [ ! -e "$NP/pkgdir.incoming.99999" ] && [ -f "$NP/mine.incoming.txt" ]; then
+    ok "case 13: an older engine's stray .incoming file is removed, and a file that is not one is kept"
+  else
+    bad "case 13: the older engine's stray survived the apply, or a consumer file beside it was removed"
+  fi
+  grep -q 'the consumer owns this one' "$NC/scripts/pkgdir/still.py" 2>/dev/null && [ -f "$NP/still.py" ] \
+    && ok "case 13: the consumer's own scripts/pkgdir/still.py is untouched beside the still.py the apply placed" \
+    || bad "case 13: the legacy move deleted a consumer file at scripts/pkgdir/ (it applies to top-level names only), or still.py was not placed"
+fi
+
 echo ""
 report_end apply-legacy-script-path

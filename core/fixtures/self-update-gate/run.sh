@@ -77,13 +77,14 @@ sg_copy() { # sg_copy <dest dir> <file>... -> copies the named siblings of the g
 #   b  vr pl hu1 sh       the verdict record, the pre-written miniature, the unchanged-script hook
 #                         worlds, the hook shapes the scan must not misread
 #   c  pu hu2 gl          the push wrapper (self-update-push.sh), the second half of the hook-world
-#                         arms and the real-hook depth probe, the hook's for-list glob syntax route
+#                         arms and the real-hook depth probe, the hook's for-list glob syntax route,
+#                         the library files behind an unchanged hook-named script
 #   d  qw mp hk av        the quoting cells, the failed-producer worlds, the hook-the-push-runs worlds,
 #                         the hook's own argv and the remedy
 SHARDS="a b c d"
 UNITS_a="base ss sc ac su pp stg"
 UNITS_b="vr pl hu1 sh"
-UNITS_c="pu hu2 gl"
+UNITS_c="pu hu2 gl lb"
 UNITS_d="qw mp hk av"
 GROUP=""
 while [ "$#" -gt 0 ]; do
@@ -3896,6 +3897,75 @@ ss_assert "gl-own" "own=$(gl_st "$GL_O" scripts/ai-dlc/gl-own.sh) hook=$(gl_st "
 GL_D="$(av_run "$GATE" "$GL/drop")"
 ss_assert "gl-drop" "good=$(gl_st "$GL_D" scripts/ai-dlc/gl-good.sh) route=$(gl_st "$GL_D" syntax-route) all=$(gl_st "$GL_D" -)" "good=none route=none all=OK" \
   "theirs' hook drops the route: the push asks no syntax question, so nothing defers on it"
+fi
+if sg lb; then
+# --- A LIBRARY CHANGE BEHIND A BYTE-UNCHANGED HOOK SCRIPT (BL-1384) --------------------------------
+# No script below changes in the range; only what each one runs does. One distribution, three runs:
+#   lb-b    names lb_lib.py, which starts failing            lb-w    names py-exec.sh; pkg/entry.py starts failing
+#   lb-ok   names lb_good.py, a harmless change              lb-near names old-lb_lib.py, which nothing changes
+#   lb-x    names lb_lib.py, but its hook line holds a `$`   lb-car  names lb_car.py alone, a CARRIED file
+#   lb-mix  names lb_good.py and lb_car.py: theirs' lb_car.py fails, and the consumer keeps its own
+# lb-near, lb-x and lb-car keep the verdict they had, which is no row at all.
+# Run 3: theirs' hook also runs lb-ask, lb-ed and lb-ok with --strict. lb-ask fails under it, and a prior self-update
+# landed the one library it names; lb-ed passes under it as shipped, and the consumer's own edit of it fails.
+# Run 2 is the tree a prior self-update to `mid` left: lb_lib.py and pkg/ committed at theirs' bytes under a
+# stamp naming mid (landed), and lb_good.py at theirs' bytes over a HEAD that does not hold them (pre-written).
+if ! grep -qx 'LIB_SEL=""' "$GATE" && ! fx_dist_layout "$DIR"; then
+  echo "  SKIP  lb: $GATE predates the library route; it lands with the pull that carries this fixture"
+else
+LB="$(dirname "$DIST")/lb"; LBS="$LB/main/dist/core/scripts"
+mkdir -p "$LBS/pkg" "$LB/main/dist/core/rules" "$LB/main/dist/core/git-hooks" "$LB/main/cons/.githooks" "$LB/main/cons/scripts" "$LB/main/cons/.claude/agents"
+git -C "$LB/main/dist" init -q
+lb_commit() { av_git "$1" add -A >/dev/null 2>&1; av_git "$1" commit -qm "$2" >/dev/null 2>&1; git -C "$1" rev-parse HEAD; }
+lb_src() { printf '#!/usr/bin/env bash\n'; printf '. "${0%%/*}/%s"\n' "$@"; printf 'exit 0\n'; }
+lb_src lb_lib.py > "$LBS/lb-b.sh"; lb_src lb_lib.py > "$LBS/lb-x.sh"; lb_src lb_good.py > "$LBS/lb-ok.sh"
+lb_src old-lb_lib.py > "$LBS/lb-near.sh"; lb_src lb_car.py > "$LBS/lb-car.sh"; lb_src lb_good.py lb_car.py > "$LBS/lb-mix.sh"
+printf '#!/usr/bin/env bash\n# through py-exec.sh\nfor f in "${0%%/*}"/pkg/*; do . "$f"; done\nexit 0\n' > "$LBS/lb-w.sh"
+for _f in lb_lib.py lb_good.py lb_car.py old-lb_lib.py pkg/entry.py; do printf ': base\n' > "$LBS/$_f"; done
+{ lb_src lb_land.py | sed '$d'; printf '[ "${1:-}" != --strict ]\n'; } > "$LBS/lb-ask.sh"; lb_src lb_good.py > "$LBS/lb-ed.sh"; printf ': base\n' > "$LBS/lb_land.py"
+printf '#!/usr/bin/env bash\n' > "$LB/hook"
+for _f in b w ok near car mix; do printf 'bash scripts/ai-dlc/lb-%s.sh || exit 1\n' "$_f" >> "$LB/hook"; done
+printf 'bash scripts/ai-dlc/lb-x.sh "$1" || exit 1\n' >> "$LB/hook"
+cp "$LB/hook" "$LB/main/dist/core/git-hooks/pre-push"; cp "$LB/hook" "$LB/main/cons/.githooks/pre-push"
+printf 'lb machinery\n' > "$LB/main/dist/core/rules/lb.md"; printf '1.0.0\n' > "$LB/main/dist/VERSION"
+LB_B="$(lb_commit "$LB/main/dist" base)"; printf '%s\n' "$LB_B" > "$LB/main/B"
+cp -R "$LBS" "$LB/main/cons/scripts/ai-dlc"; printf 'definitions\n' > "$LB/main/cons/.claude/agents/dev.md"
+printf ': the consumer edited this\n' > "$LB/main/cons/scripts/ai-dlc/lb_car.py"
+for _f in lb_lib.py lb_car.py pkg/entry.py; do printf 'exit 1\n' > "$LBS/$_f"; done; printf ': reworded\n' > "$LBS/lb_good.py"; cp "$LBS/lb_good.py" "$LBS/lb_land.py"
+LB_M="$(lb_commit "$LB/main/dist" mid)"
+printf '1.1.0\n' > "$LB/main/dist/VERSION"; lb_commit "$LB/main/dist" theirs > "$LB/main/T"
+git -C "$LB/main/cons" init -q; lb_commit "$LB/main/cons" consumer >/dev/null
+mkdir -p "$LB/landed"; cp -R "$LB/main/." "$LB/landed/"
+cp "$LBS/lb_lib.py" "$LB/landed/cons/scripts/ai-dlc/lb_lib.py"; cp "$LBS/pkg/entry.py" "$LB/landed/cons/scripts/ai-dlc/pkg/entry.py"
+printf 'version: 1.0.0\ncommit: %s\nskill_version: 1.0.1\nskill_commit: %s\n' "$LB_B" "$LB_M" > "$LB/landed/cons/.claude/.ai-dlc-version"
+lb_commit "$LB/landed/cons" prior-self-update >/dev/null
+cp "$LBS/lb_good.py" "$LB/landed/cons/scripts/ai-dlc/lb_good.py"
+lb_st() { printf '%s\n' "$1" | awk -F'\t' -v s="$2" '$2 == s {r = $1; sub(/^SELF-UPDATE-/, "", r); print r; f = 1; exit} END {if (!f) print "none"}'; }
+LB_O="$(av_run "$GATE" "$LB/main")"
+ss_assert "lb-names" "b=$(lb_st "$LB_O" lb-b.sh) ok=$(lb_st "$LB_O" lb-ok.sh) near=$(lb_st "$LB_O" lb-near.sh) all=$(lb_st "$LB_O" -) $(av_has "$LB_O" lb-b.sh 'changes core/scripts/lb_lib.py behind it[)] 1$|changes core/scripts/lb_lib.py behind it[)] 1[)]')" \
+  "b=DEFER ok=OK near=none all=DEFER yes" \
+  "an unchanged hook script whose named library starts failing DEFERs and the row names the library; a harmless library change reads OK; a script naming only a longer name keeps no row"
+ss_assert "lb-pkg" "w=$(lb_st "$LB_O" lb-w.sh) $(av_has "$LB_O" lb-w.sh 'core/scripts/pkg/entry.py')" "w=DEFER yes" \
+  "a change to a file in a directory of core/scripts/ alone reaches the unchanged wrapper that names py-exec.sh"
+ss_assert "lb-reach" "b=$(lb_st "$LB_O" lb-b.sh) x=$(lb_st "$LB_O" lb-x.sh)" "b=DEFER x=none" "of two scripts naming one library, the script whose hook line cannot be resolved keeps the verdict its own blob gives it"
+ss_assert "lb-carried" "carry=$(lb_st "$LB_O" core/scripts/lb_car.py) car=$(lb_st "$LB_O" lb-car.sh) mix=$(lb_st "$LB_O" lb-mix.sh)" "carry=CARRY car=none mix=OK" \
+  "a carried library selects nothing, and a script selected by another library runs beside the consumer's copy of it"
+LB_O2="$(av_run "$GATE" "$LB/landed")"
+ss_assert "lb-landed" "b=$(lb_st "$LB_O2" lb-b.sh) w=$(lb_st "$LB_O2" lb-w.sh) $(av_has "$LB_O2" lb-b.sh '^landed by the prior self-update')$(av_has "$LB_O2" lb-w.sh '^landed by the prior self-update')" "b=OK w=OK yesyes" \
+  "a library a prior self-update landed and committed leaves this cycle nothing to write behind the script"
+ss_assert "lb-prewritten" "ok=$(lb_st "$LB_O2" lb-ok.sh) mix=$(lb_st "$LB_O2" lb-mix.sh) $(av_has "$LB_O2" lb-ok.sh 'ALREADY at theirs')" "ok=UNDECIDED mix=UNDECIDED yes" \
+  "a library already at theirs and not committed is this cycle's own write: the differential would compare a program with itself"
+mkdir -p "$LB/asks"; cp -R "$LB/main/." "$LB/asks/"
+for _f in ask ed ok; do printf 'bash scripts/ai-dlc/lb-%s.sh --strict || exit 1\n' "$_f"; done >> "$LB/asks/dist/core/git-hooks/pre-push"
+printf '1.2.0\n' > "$LB/asks/dist/VERSION"; lb_commit "$LB/asks/dist" asks > "$LB/asks/T"
+cp "$LBS/lb_land.py" "$LB/asks/cons/scripts/ai-dlc/lb_land.py"; cp "$LBS/lb-ask.sh" "$LB/asks/cons/scripts/ai-dlc/lb-ed.sh"
+cp "$LB/landed/cons/.claude/.ai-dlc-version" "$LB/asks/cons/.claude/.ai-dlc-version"; lb_commit "$LB/asks/cons" prior-self-update >/dev/null
+LB_O3="$(av_run "$GATE" "$LB/asks")"
+ss_assert "lb-asks-landed" "ask=$(lb_st "$LB_O3" lb-ask.sh) ok=$(lb_st "$LB_O3" lb-ok.sh)" "ask=DEFER ok=OK" \
+  "a script whose library a prior self-update landed is still asked the question theirs' hook adds, and DEFERs when it fails it"
+ss_assert "lb-asks-edited" "ed=$(lb_st "$LB_O3" lb-ed.sh) $(av_has "$LB_O3" lb-ed.sh 'changes core/scripts/lb_good.py behind it')" "ed=DEFER yes" \
+  "the incoming side of an unchanged script is the consumer's own copy, so its local edit that fails the added question DEFERs"
+fi
 fi
 
 echo "$NAME: shard $GROUP ran $((oks + fails)) assertions"

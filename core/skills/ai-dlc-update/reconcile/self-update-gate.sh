@@ -33,6 +33,15 @@
 # with different argv, reads UNDECIDED. A bare probe asks a question the hook never asks: the
 # renderer exits 2 bare on both sides while the hook's `--check --root .` goes 0 to 1 (BL-456).
 #
+# A SCRIPT IS ALSO GATING FOR THE LIBRARY BEHIND IT (BL-1384). A hook-named script whose own blob the pull
+# leaves alone still counts as changed when its text at theirs names the basename of a changed core/scripts/
+# file that is not itself a hook-named `.sh`, or names `py-exec.sh` while the pull changes any file in a
+# SUBDIRECTORY of core/scripts/. Its incoming side is the consumer's own copy of the script beside the files the pull writes.
+# LIMITS. It applies only where the hook-line scan resolves the script (an R row, no X and no U row) and the
+# consumer holds the script; every other script keeps the verdict its own blob gives it. The name is
+# matched in the script's text, comments included, one level deep: a library reached only through another
+# library is not followed.
+#
 # RESIDUE, NOT BUILT. Both runs see the consumer's CURRENT `.claude/schemas/` and every other
 # non-script input the scripts resolve from `AI_DLC_PROJECT_ROOT`. A pull whose incoming script is
 # fine but whose incoming SCHEMA makes it fail is outside this differential.
@@ -489,6 +498,25 @@ gate_stage() { # gate_stage <file-name> <value> <what> -- MAIN SHELL ONLY; UNDEC
   [ "$_rc" = 0 ] && return 0
   emit SELF-UPDATE-UNDECIDED "-" "$3 could not be staged (${_rc}), so the arm reading it would read an EMPTY input — and every arm here reads an empty input as the clean answer. A gate that could not read its own subject must not return OK; treat as DEFER and re-run."
   exit 0
+}
+
+# gate_landed <path under core/scripts/> <consumer blob> -> 0 when that copy is the one a PRIOR self-update wrote:
+# conjuncts A1 to A6, stated at the pre-written arm of the differential loop. Sets pl_sk for the caller's row.
+gate_landed() {
+  local _th _skb="" _hd
+  pl_sk="$(gate_rec_skill_commit)" || pl_sk="-"
+  [ -n "$pl_sk" ] || pl_sk="-"
+  _th="$(git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" 2>/dev/null)" || _th=""
+  if [ "$pl_sk" != "-" ]; then
+    _skb="$(git -C "$DIST" rev-parse -q --verify "${pl_sk}:core/scripts/$1" 2>/dev/null)" || _skb=""
+  fi
+  _hd="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:scripts/ai-dlc/$1" 2>/dev/null)" || _hd=""
+  [ "$pl_sk" != "-" ] && [ -n "$_th" ] && [ "$pl_sk" != "$_th" ] \
+    && [ -n "$_skb" ] && [ "$_skb" = "$2" ] \
+    && git -C "$DIST" merge-base --is-ancestor "$BASE" "$pl_sk" 2>/dev/null \
+    && git -C "$DIST" merge-base --is-ancestor "$pl_sk" "$_th" 2>/dev/null \
+    && [ ! -e "$CONSUMER/.claude/.ai-dlc-applying" ] \
+    && [ -n "$_hd" ] && [ "$_hd" = "$2" ]
 }
 
 # gate_refline <file> -- write the ref line step 2's push will send, which is what the consumer's
@@ -1997,13 +2025,91 @@ if [ "$HOOK" != "$HOOK_CUR" ]; then
 "
   done < "$TMP/hook-names"
 fi
+# ---- A SCRIPT WHOSE LIBRARY THE PULL CHANGES (BL-1384; the rule and its limits are in the header) ----------
+# LIB_SEL is the scripts selected, one per line; `$TMP/lib-sel` holds `<script>TAB<core path that selected it>`.
+# `--no-renames`: a library renamed away is a change of the OLD name, the one an unchanged script still spells.
+# A CARRIED PATH SELECTS NOTHING: step 2 does not write it. Every failed read is UNDECIDED, never "none".
+LIB_SEL=""
+lib_why=""
+lib_rc=0
+git -C "$DIST" -c core.quotePath=false diff --no-renames --name-only "${BASE}..${THEIRS}" -- core/scripts/ > "$TMP/lib-raw" 2>/dev/null || lib_rc=$?
+if [ "$lib_rc" -ne 0 ]; then
+  lib_why="git diff --no-renames --name-only exited ${lib_rc}"
+elif ! while IFS= read -r lib_p; do
+       [ -n "$lib_p" ] || continue
+       lib_b="${lib_p#core/scripts/}"
+       gate_has_line "$INVOKED" "$lib_b" && continue
+       gate_has_line "${GATE_CARRIED:-}" "$lib_p" && continue
+       printf '%s\n' "$lib_p"
+     done < "$TMP/lib-raw" > "$TMP/lib-paths"; then
+  lib_why="the changed library paths could not be staged"
+elif [ -s "$TMP/lib-paths" ]; then
+  # ONE git grep narrows the hook-named scripts to those whose text at theirs could name a library.
+  set --
+  while IFS= read -r lib_n; do
+    [ -n "$lib_n" ] || continue
+    gate_has_line "$CHANGED" "$lib_n" && continue
+    [ -f "$CONSUMER/scripts/ai-dlc/$lib_n" ] || continue
+    set -- "$@" ":(literal)core/scripts/$lib_n"
+  done < "$TMP/invoked"
+  if [ "$#" -gt 0 ]; then
+    if ! { sed 's|.*/||' "$TMP/lib-paths" && printf 'py-exec.sh\n'; } > "$TMP/lib-names"; then
+      lib_why="the changed library names could not be staged"
+    else
+      git -C "$DIST" -c core.quotePath=false grep --no-color -lF -f "$TMP/lib-names" "$THEIRS" -- "$@" > "$TMP/lib-hits" 2>/dev/null || lib_rc=$?
+      [ "$lib_rc" -le 1 ] || lib_why="git grep over the hook-named scripts at $THEIRS exited ${lib_rc}"
+    fi
+  else
+    : > "$TMP/lib-hits" || lib_why="the script list could not be staged"
+  fi
+  set -- "$DIST" "$BASE" "$THEIRS" "$CONSUMER"
+  if [ -z "$lib_why" ] && ! : > "$TMP/lib-sel"; then lib_why="the selection could not be staged"; fi
+  if [ -z "$lib_why" ]; then
+    while IFS= read -r lib_h; do
+      lib_n="${lib_h##*/}"
+      # RESOLVABLE ONLY: the hook line must say how the script runs, or this route has no question to ask.
+      if ! gate_argv_scan "$HOOK" "$lib_n" > "$TMP/lib-scan" 2>/dev/null; then lib_why="the hook lines naming $lib_n could not be scanned (awk failed)"; break; fi
+      awk -F'\t' '$1 == "R" {r = 1} $1 == "X" || $1 == "U" {x = 1} END {exit !(r && !x)}' "$TMP/lib-scan" || continue
+      if ! git -C "$DIST" show "${THEIRS}:core/scripts/$lib_n" > "$TMP/lib-text" 2>/dev/null; then lib_why="core/scripts/$lib_n at $THEIRS could not be read"; break; fi
+      # A name counts only whole: `a.py` is not named by `data.py`, nor `x.sh` by `x.sh-old`.
+      if ! awk -v n="$lib_n" '
+          function named(b,  t, i, o, c, d) {
+            for (t = 1; t <= nt; t++) {
+              o = 0
+              while ((i = index(substr(T[t], o + 1), b)) > 0) {
+                o += i; c = (o > 1) ? substr(T[t], o - 1, 1) : ""; d = substr(T[t], o + length(b), 1)
+                if (c !~ /[A-Za-z0-9_.-]/ && d !~ /[A-Za-z0-9_-]/) return 1
+              }
+            }
+            return 0
+          }
+          FILENAME == ARGV[1] { T[++nt] = $0; next }
+          { P[++np] = $0 }
+          END {
+            px = named("py-exec.sh")
+            for (k = 1; k <= np; k++) {
+              r = substr(P[k], length("core/scripts/") + 1); b = r; sub(/.*\//, "", b)
+              if ((px && index(r, "/") > 0) || named(b)) printf "%s\t%s\n", n, P[k]
+            }
+          }' "$TMP/lib-text" "$TMP/lib-paths" > "$TMP/lib-one" 2>/dev/null; then lib_why="the library names in $lib_n could not be matched (awk failed)"; break; fi
+      [ -s "$TMP/lib-one" ] || continue
+      cat "$TMP/lib-one" >> "$TMP/lib-sel" || { lib_why="the selection could not be staged"; break; }
+      LIB_SEL="${LIB_SEL}${lib_n}
+"
+    done < "$TMP/lib-hits"
+  fi
+fi
+if [ -n "$lib_why" ]; then
+  emit SELF-UPDATE-UNDECIDED "-" "which hook-invoked scripts depend on a library file this pull changes could not be computed (${lib_why}). An uncomputed set reads as an empty one, which is the OK this gate exists to withhold; treat as DEFER and re-run."
+  exit 0
+fi
 # SITED ABOVE `gating_why=""` ON PURPOSE: procsub-staged-refusal-boot's M-S2 cuts the span from
 # that line through the second column-0 `fi`, and a block between them would shift its cut.
 gating_why=""
 GATING=""
 if [ -z "${TMP:-}" ] || [ ! -d "$TMP" ]; then
   gating_why="no staging directory exists for this run"
-elif ! printf '%s\n%s' "$CHANGED" "$HOOK_ASKS_NEW" > "$TMP/gating-changed" || ! printf '%s\n' "$INVOKED" > "$TMP/gating-invoked"; then
+elif ! printf '%s\n%s%s' "$CHANGED" "$HOOK_ASKS_NEW" "$LIB_SEL" > "$TMP/gating-changed" || ! printf '%s\n' "$INVOKED" > "$TMP/gating-invoked"; then
   gating_why="the changed-script and invoked-script sets could not be staged"
 else
   GATING="$(grep -Fxf "$TMP/gating-changed" "$TMP/gating-invoked" 2>/dev/null)"
@@ -2058,6 +2164,26 @@ elif ! git -C "$DIST" archive --format=tar --prefix=scripts/ai-dlc/ -o "$TMP/new
 elif [ -d "$CONSUMER/scripts/ai-dlc" ] && ! cp -R "$CONSUMER/scripts/ai-dlc" "$TMP/cur/scripts/" 2>/dev/null; then
   dl_why="the consumer's scripts/ai-dlc/ could not be copied"
 fi
+# THE LIBRARY ROUTE'S INCOMING SIDE IS WHAT THE CONSUMER HOLDS AFTER THE WRITE: its own tree, with each file the range
+# changes put at theirs unless arm C carried it. So the selected script is the consumer's copy, the one the push runs,
+# and a file the range deletes stays, as step 2 leaves it. Its own tree, so a script changed by its own blob keeps the
+# incoming side it always had.
+LIB_NEW="$TMP/lib-new"
+if [ -z "$dl_why" ] && [ -n "$LIB_SEL" ]; then
+  if ! mkdir -p "$LIB_NEW" || ! cp -R "$TMP/cur/scripts" "$LIB_NEW/" 2>/dev/null; then
+    dl_why="the incoming side of the library route could not be staged"
+  else
+    while IFS= read -r lib_p; do
+      [ -n "$lib_p" ] || continue
+      lib_b="${lib_p#core/scripts/}"
+      gate_has_line "${GATE_CARRIED:-}" "$lib_p" && continue
+      [ -f "$TMP/new/scripts/ai-dlc/$lib_b" ] || continue
+      if ! mkdir -p "$(dirname "$LIB_NEW/scripts/ai-dlc/$lib_b")" || ! cp -p "$TMP/new/scripts/ai-dlc/$lib_b" "$LIB_NEW/scripts/ai-dlc/$lib_b" 2>/dev/null; then
+        dl_why="the incoming $lib_p could not be put beside the scripts it is behind"; break
+      fi
+    done < "$TMP/lib-raw"
+  fi
+fi
 if [ -n "$dl_why" ]; then
   emit SELF-UPDATE-UNDECIDED "-" "the differential could not stage its two sides (${dl_why}). A gating script run without its siblings or its stdin fails the same way on both sides, and the equality arm reads that as agreement; treat as DEFER and re-run."
   exit 0
@@ -2086,9 +2212,21 @@ while IFS= read -r name; do
   # copy fails the new step, and DEFER where the consumer's passes or the step is guarded away.
   sc_written=1
   gate_has_line "$CHANGED" "$name" || sc_written=0
+  # SELECTED BY ITS LIBRARY: the consumer's copy of the script stays, what it runs changes, so the incoming side is
+  # that copy in the tree the write leaves behind.
+  sc_new="$TMP/new/scripts/ai-dlc/$name"; sc_lib=""
+  if gate_has_line "$LIB_SEL" "$name"; then
+    sc_written=1; sc_new="$LIB_NEW/scripts/ai-dlc/$name"
+    if ! awk -F'\t' -v n="$name" '$1 == n {print $2}' "$TMP/lib-sel" > "$TMP/lib-mine" 2>/dev/null || [ ! -s "$TMP/lib-mine" ]; then
+      emit SELF-UPDATE-UNDECIDED "$name" "the changed library files behind scripts/ai-dlc/$name could not be listed, so its incoming side is unknown; treat as defer."
+      deferred=1
+      continue
+    fi
+    sc_lib="$(tr '\n' ' ' < "$TMP/lib-mine")"; sc_lib="${sc_lib% }"
+  fi
 
   # Incoming copy, out of the distribution at theirs.
-  if [ "$sc_written" -eq 1 ] && [ ! -f "$TMP/new/scripts/ai-dlc/$name" ]; then
+  if [ "$sc_written" -eq 1 ] && [ ! -f "$sc_new" ]; then
     emit SELF-UPDATE-UNDECIDED "$name" "cannot read core/scripts/$name at $THEIRS, so the differential has no incoming side to compare."
     deferred=1
     continue
@@ -2240,20 +2378,7 @@ while IFS= read -r name; do
     # identical bytes; A4 is kept HERE because a gate refusal costs one deferred cycle, the
     # fail-closed direction this file takes everywhere. The runner carries no A6 because it reads
     # after step 2's commit; the gate reads the live tree and the live stamp, before or between.
-    pl_sk="$(gate_rec_skill_commit)" || pl_sk="-"
-    [ -n "$pl_sk" ] || pl_sk="-"
-    pl_th="$(git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" 2>/dev/null)" || pl_th=""
-    pl_skb=""
-    if [ "$pl_sk" != "-" ]; then
-      pl_skb="$(git -C "$DIST" rev-parse -q --verify "${pl_sk}:core/scripts/$name" 2>/dev/null)" || pl_skb=""
-    fi
-    pl_hd="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:scripts/ai-dlc/$name" 2>/dev/null)" || pl_hd=""
-    if [ "$pl_sk" != "-" ] && [ -n "$pl_th" ] && [ "$pl_sk" != "$pl_th" ] \
-       && [ -n "$pl_skb" ] && [ "$pl_skb" = "$gi_cur_h" ] \
-       && git -C "$DIST" merge-base --is-ancestor "$BASE" "$pl_sk" 2>/dev/null \
-       && git -C "$DIST" merge-base --is-ancestor "$pl_sk" "$pl_th" 2>/dev/null \
-       && [ ! -e "$CONSUMER/.claude/.ai-dlc-applying" ] \
-       && [ -n "$pl_hd" ] && [ "$pl_hd" = "$gi_cur_h" ]; then
+    if gate_landed "$name" "$gi_cur_h"; then
       pl_s8="${pl_sk:0:8}"
       emit SELF-UPDATE-OK "$name" "landed by the prior self-update at ${pl_s8}: the consumer's committed copy of scripts/ai-dlc/$name is the blob that self-update wrote and ${pl_s8}..theirs does not change it, so this cycle's slice does not contain it. The differential is SKIPPED: a failure under theirs' new argv or under a sibling helper changed in base..theirs is caught by self-update-push.sh's own hook run as HOOK-REFUSED and the cycle is discarded"
       continue
@@ -2261,6 +2386,36 @@ while IFS= read -r name; do
     emit SELF-UPDATE-UNDECIDED "$name" "the consumer's copy of scripts/ai-dlc/$name is ALREADY at theirs while base..theirs changes it, so the differential would run this file against itself: cur and new are the same bytes, they agree by construction, and their agreement says nothing about whether the incoming version fails where the current one passes. This is what a gate re-run AFTER step 2 wrote the slice looks like. Take the verdict BEFORE the write, once, and do not re-run this gate to refresh a record. Treat as defer — a verdict that could not ask its own question must not read as OK."
     deferred=1
     continue
+  fi
+
+  # THE SAME REFUSAL, ASKED OF THE LIBRARY THAT SELECTED THE SCRIPT. The wrapper's own blob never differs, so the
+  # test above cannot fire for it; a library already at theirs makes cur and new the same program just as well.
+  # One such path a prior self-update did not land refuses. Where a prior self-update landed every one of them,
+  # this cycle writes none and the script is OK; where it landed only some, the rest still differ and the
+  # differential below has a question to ask.
+  if [ -n "$sc_lib" ]; then
+    lib_pre=""; lib_left=0
+    while IFS= read -r lib_p; do
+      lib_b="${lib_p#core/scripts/}"
+      gate_input "scripts/ai-dlc/$lib_b" "$lib_p"
+      gi_cur_h=""
+      [ ! -f "$CONSUMER/scripts/ai-dlc/$lib_b" ] || gi_cur_h="$(git hash-object "$CONSUMER/scripts/ai-dlc/$lib_b" 2>/dev/null)" || gi_cur_h=""
+      gi_th_h="$(git -C "$DIST" rev-parse -q --verify "${THEIRS}:$lib_p" 2>/dev/null)" || gi_th_h=""
+      if [ -z "$gi_cur_h" ] || [ "$gi_cur_h" != "$gi_th_h" ]; then lib_left=1
+      elif ! gate_landed "$lib_b" "$gi_cur_h"; then lib_pre="${lib_pre:+$lib_pre }$lib_p"; fi
+    done < "$TMP/lib-mine"
+    if [ -n "$lib_pre" ]; then
+      emit SELF-UPDATE-UNDECIDED "$name" "the consumer's copy of ${lib_pre}, which scripts/ai-dlc/$name runs, is ALREADY at theirs while base..theirs changes it, so the differential would run the same program against itself. This is what a gate re-run AFTER step 2 wrote the slice looks like. Take the verdict BEFORE the write, once, and do not re-run this gate to refresh a record. Treat as defer — a verdict that could not ask its own question must not read as OK."
+      deferred=1
+      continue
+    fi
+    if [ "$lib_left" -eq 0 ] && gate_has_line "$HOOK_ASKS_NEW" "$name"; then
+      # THE NEW HOOK STILL ASKS IT SOMETHING NEW: nothing behind it is written, so it is judged as any unwritten script is.
+      sc_written=0; sc_lib=""
+    elif [ "$lib_left" -eq 0 ]; then
+      emit SELF-UPDATE-OK "$name" "landed by the prior self-update at ${pl_sk:0:8}: scripts/ai-dlc/$name is unchanged and the consumer's committed copy of ${sc_lib} is what that self-update wrote, so this cycle's slice contains none of it. The differential is SKIPPED: a failure it leaves unasked is caught by self-update-push.sh's own hook run as HOOK-REFUSED and the cycle is discarded"
+      continue
+    fi
   fi
 
   awk -F'\t' '$1 == "R" && !seen[$3]++ {print $3}' "$TMP/scan" > "$TMP/argvs" 2>/dev/null
@@ -2301,8 +2456,8 @@ while IFS= read -r name; do
       gate_run_side "$TMP/cur/scripts/ai-dlc/$name" "$sc_a"; rc_cur=$?
     fi
     if [ "$sc_written" -eq 1 ]; then
-      gate_run_side "$TMP/new/scripts/ai-dlc/$name" "$sc_a"; rc_new=$?
-      sc_src=incoming
+      gate_run_side "$sc_new" "$sc_a"; rc_new=$?
+      sc_src="incoming${sc_lib:+ (scripts/ai-dlc/$name is unchanged; this pull changes $sc_lib behind it)}"
     elif [ "$cur_absent" -eq 0 ]; then
       gate_run_side "$TMP/cur/scripts/ai-dlc/$name" "$sc_a"; rc_new=$?
       sc_src="after-write (the consumer's own copy; this pull does not change it)"

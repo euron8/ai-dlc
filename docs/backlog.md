@@ -4743,6 +4743,139 @@ Provenance: batch 286, cluster AGENTSTALE, owner ai-dlc-8e; found by ai-dlc-e7; 
 verify: manual
 
 
+## BL-1384 — product logic moves out of shell into Python functions tested in one process
+
+**NOTE (efficiency).** Filed 2026-12-24 (batch 286, PORT0), on operator instruction. Owner: every script under `scripts/` and `core/scripts/`, the update engine under `core/skills/ai-dlc-update/reconcile/`, and the hooks' decision logic.
+
+Goal: logic becomes Python functions that take data and return findings, and their tests call them in one process. Every script name stays, as a wrapper with no logic. The approved design is `PORTDESIGN-design.md` in the batch 286 handoff directory; where its section "Changes at approval" differs from its body, that section is what was approved.
+
+Done condition (one): no script under `scripts/` or `core/scripts/` outside the list below carries logic in shell, and every logic case of the 244 fixtures is a unit test or is recorded as deleted with its reason.
+
+What stays shell: `install.sh`, `uninstall.sh` and `bootstrap-update-skill.sh`; the two `pre-push` files' entry and orchestration; each script name a caller uses, as a wrapper; the entry and early exit of each Claude Code hook; the slot pool, `pool-run.sh` and the session driver; shell a user writes (receipts, derivation commands, CI steps); and the real-world tests whose subject is a shell entry point or an installed tree.
+
+Baseline, derived on 5d21576ba. No target number.
+- 23,109 bash starts declared for one whole-suite run: the sum of the `*` rows of the 242 `core/fixtures/*/invocations.decl`. That counter does not count awk, grep, sed or git starts.
+- 244 fixtures with 174,787 lines of `run.sh`.
+- 148 scripts with 127,582 lines of shell: `scripts/*.sh` and `core/scripts/*.sh`.
+
+Decision rule: "A step with no measured value goes" (`.claude/rules/operator-rulings.md`).
+
+Work list, in the order the operator set on 2026-12-24 (a hard subsystem first, to show the relief is real):
+
+1. Phase 0, enabling, three releases in order. 0-carry: the installer and the pull carry a directory under `core/scripts/`, the self-update gate sees library changes, the installer checks for Python 3.9. 0-core: the package `core/scripts/ai_dlc/`, its unit tests, the fixture that runs them, the wrapper helper `py-exec.sh`. 0-supply: a fixture that declares a wrapper is keyed on the package by rule.
+2. Phase 0b, `core/scripts/audit-layer-debt.sh` (PORT0B, its own owner). It gives a measured before and after and a proven delivery to a consumer.
+3. Phase 1, group B, 20 scripts: gate, join and seal (PORTHARD, ai-dlc-14). Its behaviour is redesigned into one package, design first. It is not converted script by script.
+4. Under phase 1: `core/fixtures/check-24-adversarial-convergence/run.sh:2188` (cell k3-pin) alters a copy of `partition-document.sh` with no guard that the alteration applied. That is a defect today, whatever happens to the port.
+5. Under phase 1, a decision owed. A finding heading such as "MINOR-3 — folded into CRITICAL-1" is MINOR to `merge-adversarial-shards.sh` and `validate-adversarial-convergence.sh`, where the first severity word wins. The serial carry-over join counts it as blocking: `join-remediator-shards.sh:3865` matches CRITICAL or MAJOR anywhere in the heading. 16 of 23,185 finding headings in the consumer's committed passes and shards have this shape (PORTHARD's figures). The port keeps both answers, through one reader with a parameter per caller. To decide: whether the join should use the first word, which would stop a block.
+6. Under phase 1, a known gap the port keeps on purpose, and a decision owed. A superseded remediator's shard can still be merged under `--rerun` when its meta file is forged to look like an adversary dispatch and the probe ledger has no row for it. The old fixture states it as a known gap (`core/fixtures/adversarial-shard-merge/run.sh:513`, arm RR5). The port behaves the same, held by a named test. To decide: whether a missing probe row should refuse the merge. No real case has been looked for in the consumer (PORTHARD's account).
+7. After phase 1, its own release: the waiting loop of `wait-for-deliverable.sh`, ported with an injected clock. PORTHARD moves only its `--mark` and `--mark-repair` judgements. 238 of the 273 arms of `wait-beat-liveness` test the script's own waiting, and that fixture is recorded at 175 loaded seconds (PORTHARD's figures).
+8. Phase 2, the standalone scripts, in batches ordered by the recorded cost of the tests that run them. Each batch is its own small release, and none is assigned until phase 0b's number is in. 82 of the 133 scripts that no other shipped script sources or reads have no edge to another shell script in either direction. The same holds for 14 of the 32 that only `validate-enforcement-map.sh` reads. Each of the rest ports after, or with, the helper or script it reads itself.
+9. Phase 3, group A, 28 files: the two pre-push hooks and the update engine. One release.
+10. Phase 4, the remaining small groups and the helper libraries.
+11. Phase 5, the Claude Code hooks' decision logic. Shell entry and early exit stay.
+12. Unphased, for whoever ports that script: `core/scripts/validate-provenance-block.sh:599` sources `lib/meta-gate.sh` when it is readable, and no tracked file has that name. A defect to read.
+
+Changes to the port's design are approved by the lead (ai-dlc-99), not the operator: the operator's ruling of 2026-12-24.
+
+Rules of every port:
+- The shell body is deleted in the port's own release. No logic ships twice.
+- The script's old shell fixtures keep running against the Python through the unchanged name for one release. Their logic cases are deleted in the next.
+- Before a port, derive three counts for the script: the fixtures that run it in place, that copy it alone, and that alter the copy's text. An altered copy of a wrapper tests nothing, so those cases move to unit tests in the port's own release.
+
+Costs each port pays, per script:
+- A fixture that copies the script alone, without the package, calls `fx_py_home` after its scrub loop or copies the package too. 134 of the 244 fixtures scrub `AI_DLC_*`, so no runner can supply the setting for them.
+- The script's I75 root-block arm moves or goes when the wrapper drops the root block. For `audit-layer-debt.sh` that arm is A52 in `derived-fence-binding`.
+- When the script prints EXAMINED NOTHING, its `empty_subject_verdict` emitter row (`enforcement-map.yaml`, I93) moves to the `.py` file and `docs/vocabulary-index.md` is rendered again.
+- The I93 sweep of the package ships with phase 0b. Two limits remain: a file three or more directories down is not read, and arm E sees only statements that start with `print(` or `say(`.
+- Until 0-supply lands, the port adds `core/scripts/py-exec.sh` and its package files to each declaring fixture's `inputs.decl` by hand.
+
+Which old fixtures stay unedited, and why group B moves together. One hand's reading on 5d21576ba, nothing run, 13 sites checked by the owner, shards folded into their parent. In the copied text the "phase 1 cluster" is eight of group B's scripts, and "phase 2" beside `validate-enforcement-map` is the design's earlier numbering; that script is in a small group of phase 4 here. Fixtures per script that run it in place, copy it without the package, alter a copy, or declare it:
+
+| script | in place | copy alone | alter | declare |
+|---|---|---|---|---|
+| audit-layer-debt (0b) | 1 | 1 | 1 (text only, A52) | 5 |
+| partition-document | 9 | 4 | 1 | 30 |
+| partition-subject | 5 | 5 | 1 | 20 |
+| partition-review-diff | 2 | 0 | 0 | 12 |
+| merge-adversarial-shards | 9 | 7 | 0 | 33 |
+| merge-review-shards | 4 | 3 | 2 (text only) | 12 |
+| join-remediator-shards | 3 | 4 | 2 | 8 |
+| validate-adversarial-convergence | 10 | 9 | 2 | 41 |
+| content-seal | 6 | 6 | 1 (text only) | 25 |
+| validate-enforcement-map (phase 2) | 4 | 2 | 0 | 10 |
+
+- "Old fixtures stay unedited for one release" holds only for a fixture that RUNS the script as a program in place.
+  A fixture that copies it without the package adds one `fx_py_home` call. A fixture that alters a copy, sources
+  the script to call an inner function, or reads its text is edited or replaced by unit tests in the port's own
+  release. Executed altered copies: 9 sites in 5 fixtures; on a wrapper 8 go red on their own guards and one
+  (`check-24-adversarial-convergence/run.sh:2188`, cell k3-pin) would pass for the wrong reason.
+- **The phase 1 cluster cannot be ported one script at a time.** Its scripts source each other and call functions
+  (`merge-adversarial-shards.sh:2352,2357`; `wait-for-deliverable.sh`; `core/hooks/ai-dlc-content-seal.sh:74`;
+  `validate-adversarial-convergence.sh:880,892`), lift each other's text and eval it
+  (`join-remediator-shards.sh:1837-1839`; `wait-for-deliverable.sh:932-942`; four places in
+  `merge-adversarial-shards.sh`), and the convergence validator runs historical copies of the partitioners out of
+  git and greps them for option names (`validate-adversarial-convergence.sh:2919-2934`). "The name stays, so callers
+  do not change" covers only callers that run the script. The eight scripts, `wait-for-deliverable.sh` and the
+  content-seal hook's sourcing move in one release; the historical-copy reader needs its own answer for commits
+  after the port.
+- The first counted instance of an altered copy is `core/fixtures/derived-fence-binding/run.sh:963-969` (A52, `audit-layer-debt.sh`). It moves to `validate-audit-anchors.sh` in phase 0b's commit.
+
+Which scripts are free to port alone, and which travel as a group. The same hand's reading on a71f25daf, by scanner and reading, nothing run. It is a floor; 9 sites were checked by the owner. Per shipped script, the count is of OTHER shipped scripts or hooks that source it or read its text; running it does not count, and fixtures do not count. Population 221: `core/scripts` 106, `scripts` 42, `core/hooks` 38, `core/skills` 33, the two pre-push hooks. 231 edges (118 source, 113 text).
+
+- **Free: 133 scripts have figure 0** (68 / 29 / 19 / 17 by directory, hooks named pre-push 0). 82 of them have no
+  edge in either direction; 51 source a helper or read another script's text themselves. 32 more are read only by
+  `validate-enforcement-map.sh` and are free once its arm moves in the same commit.
+- **Group A, 28: the two pre-push hooks and the update engine.** Eleven tools read spans out of
+  `.githooks/pre-push`; ten update-engine scripts eval functions out of `preclassify.sh` (`apply.sh:799`); the hooks
+  read `suite-content-key.sh` and `hermetic-run.sh`.
+- **Group B, 20: gates, joins and seals** — the eight phase 1 scripts plus `wait-for-deliverable`, `look`,
+  `gen-round-briefs`, `sprint-status`, `record-only-diff`, `render-agent-definitions`, `validate-artifact-budget`,
+  `validate-gate-adjudication`, `validate-handoff-evidence` and the content-seal hook.
+- **Small groups:** `install.sh` with three fixture validators (5); `validate-enforcement-map` with its two
+  renderers and `fork-profile` (4); the backlog trio (3); four pairs.
+- **Helpers:** 17 files exist only to be sourced and 10 are sourced and also run; a helper's port moves every
+  sourcer (`lib` 17, `ai-dlc-context-provenance` 14, `consumer-read` 14, `slot-pool` 8).
+- Unresolved: `validate-provenance-block.sh:599` sources `lib/meta-gate.sh`, which no tracked file is. Validators
+  that sweep scripts by glob are not counted as edges.
+
+The order inside phase 2, from the same reading. "The figure above" is the 133:
+
+- **"Free" means free in both directions: 82 scripts, not 133.** The figure above counts inbound readers only. Of
+  the 133 with no inbound reader, 82 have no outbound edge and 51 themselves source a shell helper or read another
+  script's text; of the 32 read only by `validate-enforcement-map.sh`, 14 have no outbound edge and 18 do (owner's
+  join of the two tables: 96 and 69 of 165). A Python port cannot source shell or lift its text: each of the 69
+  ports after, or with, what it reads (`wait-for-deliverable` reads five group B scripts and belongs to group B).
+  The helper libraries decide when those 69 open up. Tables: the owner's edge and
+  cost tables (batch 286 handoff).
+- **Recorded cost, for the ordering** (same hand, a71f25daf, no run; LOADED seconds from
+  `.git/ai-dlc-fixture-durations` and declared `*` rows; one row checked end to end by the owner). All fixtures:
+  11,045 s and 23,189 starts. Fixtures whose only population script is the one ported and that start no other
+  shipped script ("strict sole"): 1,221 s, 2,675 starts, 48 scripts — an upper bound on what standalone batches
+  remove; the rest falls only when the last script a fixture runs is ported. 28 of the 165 have no fixture that
+  runs them. Per-script figures: the owner's edge and cost tables (batch 286 handoff).
+
+Delivery order: an engine older than 0-carry, when a pull's self-update is DEFERred, writes the files of `scripts/ai-dlc/ai_dlc/` that changed in the pulled range (its changed-files pass goes file by file), then its one-level listing pass takes the directory for a file, leaves `ai_dlc.incoming.<pid>` inside it, which the pull commits, and reports the directory `declared-missing` (PORT0B's rehearsal on the consumer's installed engine, one run). Not run by anyone: a package file missing on the consumer that did not change in the pulled range, which by reading that engine does not place. So a consumer takes 0-carry before any later release.
+
+Known cost: until the old fixtures are deleted, a release that changes the package runs again every fixture that declares a wrapper.
+
+BL-878: the operator stopped its conversions on 2026-12-24, when this design was commissioned. This entry does not close or edit BL-878. The operator decides whether it closes as superseded when the port reaches the scripts its open items name, or stays open for the fixtures that remain shell.
+
+Expected movement: each port turns fixture cases that start the script into unit tests in one process, so the declared bash starts and the lines of `run.sh` fall by what that port's release records. Phase 0b's release gives the first figure.
+
+**PARTIAL (v0.1402.0).** Batch 286, PORT0, unit 0-carry. The first of phase 0's three releases is built; every other item is open.
+
+Result, 0-carry: case 13 of `core/fixtures/apply-legacy-script-path` was red on the engine before this change, for the reason stated under "Delivery order", and is green with it.
+
+Outcome measured: no graph pipeline step; the cost lives in the distribution's own test suite, outside any sprint. Baseline only; no script is ported yet.
+
+Step: n/a
+
+Related: BL-878 (in-process fixtures).
+
+Provenance: batch 286, PORT0, session ai-dlc-cb; id allocated by the lead.
+
+verify: manual
+
 ## BL-1385 — the slot pool gives up slots while the box has processors to spare
 
 **DEFECT.** Filed 2026-12-24 (batch 286), on an operator question. Owner: `core/scripts/slot-pool.sh` (`sp_tick`, `sp_free`, `sp_ticks`).

@@ -1,4 +1,4 @@
 # Rows from one counted run of this fixture, stdin /dev/null.
-28 *
+30 *
 2 core/skills/ai-dlc-update/reconcile/pull.sh
-16 inproc:core/skills/ai-dlc-update/reconcile/pull.sh
+17 inproc:core/skills/ai-dlc-update/reconcile/pull.sh

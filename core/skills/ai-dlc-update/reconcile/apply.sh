@@ -2926,7 +2926,9 @@ manifest_dests() { # -> consumer-relative destinations declared under scripts/ai
       case "$decl" in
         # A glob entry names the directory; its members come from THEIRS' tree.
         scripts/ai-dlc/\*)
-          git -C "$DIST" -c core.quotePath=false ls-tree --name-only "$THEIRS" -- core/scripts/ 2>/dev/null \
+          # RECURSIVE: a directory under core/scripts/ is its files. Listed one level deep, the directory itself came
+          # back as a member, and the loops below wrote a tree listing into it and then called it missing.
+          git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$THEIRS" -- core/scripts/ 2>/dev/null \
             | sed -n 's#^core/scripts/#scripts/ai-dlc/#p' ;;
         # A literal entry passes through, so a future single-file entry still works.
         *) printf '%s\n' "$decl" ;;
@@ -2936,6 +2938,7 @@ manifest_dests() { # -> consumer-relative destinations declared under scripts/ai
 
 legacy_moved=""
 legacy_moved_n=0
+stray_dir=""
 manifest_n=0
 for dest in $(manifest_dests); do
   manifest_n=$((manifest_n+1))
@@ -2960,6 +2963,23 @@ for dest in $(manifest_dests); do
       mech_fail=$((mech_fail+1))
     fi
   fi
+
+  # A NESTED FILE HAS NO OLD PATH: the pre-0.126.0 layout was flat, so scripts/<dir>/<file> is the
+  # consumer's own and step 2 never reaches it. What a nested file can have beside it is an older
+  # engine's stray: that engine took the directory for a file and left `<dir>.incoming.<pid>`
+  # inside it. Asked once per directory, and only that exact name shape is removed.
+  case "$base" in
+    */*)
+      if [ "${base%%/*}" != "$stray_dir" ]; then
+        stray_dir="${base%%/*}"
+        for stray in "$CONSUMER/scripts/ai-dlc/$stray_dir/$stray_dir.incoming."*; do
+          [ -f "$stray" ] || continue
+          case "${stray##*.incoming.}" in ''|*[!0-9]*) continue ;; esac
+          rm -f "$stray" && say RESOLVED stray-removed "${stray#"$CONSUMER"/}" "a staging file an older engine left inside the directory; no release ships it"
+        done
+      fi
+      continue ;;
+  esac
 
   # 2. MOVE: the old path is emptied once the new one holds THEIRS' content. A
   #    leftover is not harmless -- it shadows nothing, nothing refreshes it, and it
