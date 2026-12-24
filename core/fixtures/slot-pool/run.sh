@@ -33,7 +33,10 @@
 #   late     a run that names no width, started under ceiling 1: raised to 2, it runs two units at once and not three
 #   orphan   a feeder killed with SIGKILL: its slot stays held while its unit lives and is taken over afterwards
 #   reuse    a dead feeder's slot whose worker pid now belongs to another process reads dead and is taken over
-#   takeover a take-over abandoned by a dead run, its pid now another process's, is shown as dead and does not lose the slot
+#   takeover a take-over abandoned by a dead run, its pid now another process's, is shown as dead and does not lose the slot; a
+#            starting run leaves the row behind it for the claim
+#   begin    what a starting run tidies: the rows of runs that are gone, inside and above the slots in force, and an old `log` and `done`
+#   trim     which first line makes a file move, and that no line is lost when two runs move it at once
 #   trunc    a unit whose record is still empty while it runs keeps its slot however often the feeder looks
 #   lost     a worker killed before it wrote its record gives its slot back
 #   zombie   a killed worker frees its slot at total 1 and the run ends
@@ -50,7 +53,8 @@
 #   tunesw   what takes the tuner's total out of force and that it comes back: tuning off, a total of 0, a record that does not
 #            parse, holds, a run of a library that does not tune, the pool's own off
 #   tick     one reading an interval, whoever takes it
-#   held     a shell that holds one slot reads too, in a background shell that ends with the slot
+#   held     a shell that holds one slot reads too, in a background shell that ends with the slot; a number that is no running
+#            child of the shell gets no signal
 #   box      the processor count, a control group's quota included
 #   first    the first policy where no store is named, a home that cannot be written, a second machine on one home
 #   over     a claim that puts its class over the max is given back
@@ -444,7 +448,7 @@ eq "zombie: a killed worker frees the only slot and the run goes on to its end" 
 # --- start ------------------------------------------------------------------------------------------------------------
 s="$WORK/start"; st_policy "$s" 'total 2' "$ST_CLASSES"
 ( export AI_DLC_VERDICT_STORE="$s" TZ=Asia/Tokyo LC_ALL=fr_FR.UTF-8
-  fx_inproc "$SLOT_LIB_PATH"; slot_init seed && { fx_inproc "$SLOT_LIB_PATH"; slot_take_one held; } && : > "$WORK/start.up"; st_until [ -e "$WORK/start.go" ]; st_left ) 2> "$WORK/start.err" & SP1=$!
+  fx_inproc "$SLOT_LIB_PATH"; slot_init seed && { fx_inproc "$SLOT_LIB_PATH"; slot_take_one held; } && st_left && : > "$WORK/start.up"; st_until [ -e "$WORK/start.go" ] ) 2> "$WORK/start.err" & SP1=$!
 st_until [ -e "$WORK/start.up" ]
 ( export TZ=America/New_York; slotcmd "$s" status ) > "$WORK/start.live"
 sed 's/ 20[0-9][0-9]$/ 1999/' "$s/slot-pool/slots/1" > "$WORK/start.old"; cat "$WORK/start.old" > "$s/slot-pool/slots/1"
@@ -683,11 +687,12 @@ eq "tune: slots that a ceiling keeps a run from taking are free ones" "$(st_tune
 s="$WORK/t.short"; st_from "$s" 4
 eq "tune: a slot whose unit ended in the pause is in use for the reading that follows" "$(st_tune "$s" 30 30 '!st_ends' =st_ends c =st_ends c =st_ends w)$(st_moves "$s")" \
   "5 6 5 UP 4 5 clear 4 4;UP 5 6 clear 5 5;DOWN 6 5 waited 6 6;"
-# Rows of runs that are gone: the fixture's own pid under another start time. The run takes the first one over.
+# gone <slot>...: rows of runs that are gone, the fixture's own pid under another start time. They come once the run has begun, for one
+# that starts removes them.
+gone() { local i; for i in "$@"; do printf '%s session x - Mon Jan 1 00:00:00 2001\n%s.x\ntune\n' "$$" "$$" > "$s/slot-pool/slots/$i"; done; }
 s="$WORK/t.dead"; st_from "$s" 4
-for i in 1 2 3 4 5; do printf '%s session x - Mon Jan 1 00:00:00 2001\n%s.x\ntune\n' "$$" "$$" > "$s/slot-pool/slots/$i"; done
 eq "tune: slots of runs that are gone are not in use, as many of them as there are slots in force" \
-  "$(st_tune "$s" 30 1 c c '=printf "%s %s " "$ST_LOOPS" "$SP_H"' =rec) $(st_slots "$s") $(st_moves "$s")" "4 4 2 1 total 4 56666668 5 "
+  "$(st_tune "$s" 30 1 '!gone 2 3 4 5 6' c c '=printf "%s %s " "$ST_LOOPS" "$SP_H"' =rec) $(st_slots "$s") $(st_moves "$s")" "4 4 2 1 total 4 56666668 6 "
 s="$WORK/t.bad"; st_from "$s" 2; got="$(st_tune "$s" 30 30 c '0,163 0,150 0,010' 'no numbers' '' '0.163 0.150' c)"
 eq "tune: a timing that does not parse is no reading and is said once" "$got$(lines "$s/slot-pool/log" 'the timing does not parse')" "3 3 3 3 3 4 1"
 got="$( (export AI_DLC_VERDICT_STORE="$WORK/t.real"; st_policy "$WORK/t.real" 'total 1' "$ST_CLASSES"; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; SP_ME=$$; SP_TX=0
@@ -717,10 +722,10 @@ eq "tunesw: while a holder or a waiter without the mark lives the policy's total
   "$(tuned9 "$s" '!st_held "$s" 20 session; old "$s/slot-pool/slots/20"' e '=ST_LOOPS=0' c '=printf "%s; " "$ST_LOOPS"' '!rm -f "$s/slot-pool/slots/20"' e c \
     '!st_waits "$s" background; old "$s/slot-pool/wait/background.$$"' e '!rm -f "$s/slot-pool/wait/background.$$"' e)$(st_moves "$s")" \
   "9 5 5 0; 9 10 5 10 UP 8 9 clear 8 8;UP 9 10 clear 9 9;"
-# The pid of a dead holder names another process now. There are free slots, so no other look at the processes comes first.
+# The pid of a dead holder names another process now. Its row comes once the run has begun, together with the end of a unit, so the
+# run claims again; there are free slots, so no other look at the processes comes first.
 s="$WORK/t.reuse"; st_from "$s" 9; st_held "$s" 5 session
-printf '%s session x - Mon Jan 1 00:00:00 2001\n%s.x\n' "$$" "$$" > "$s/slot-pool/slots/7"
-eq "tunesw: a slot without the mark whose pid now names another process leaves the tuner's total in force" "$(st_tune "$s" 30 2 '!:' '!:' e =rec)" "9 total 9 0"
+eq "tunesw: a slot without the mark whose pid now names another process leaves the tuner's total in force" "$(st_tune "$s" 30 2 '!st_ends' '!gone 7; old "$s/slot-pool/slots/7"; st_ends' '!:' e =rec) $(st_field "$s" 7 2)" "9 total 9 0 x"
 # Ten more looks after the one that found an older run, none of which finds anything new.
 s="$WORK/t.oldps"; st_on "$s" 'total 1' "$ST_CLASSES"; st_held "$s" 1 session; old "$s/slot-pool/slots/1" # one ps at the start, one when the older run's total comes in force
 pss='=printf "%s " $(($(wc -l < "$ST_PSF")))'
@@ -772,6 +777,45 @@ read -r tp < "$WORK/held.tp"; kill -0 "$tp" 2>/dev/null && got="${got}lives"
 : > "$WORK/held.go"; st_until [ -e "$WORK/held.end" ]
 eq "held: its background shell lives while the slot is held, has none of the caller's descriptors, and is gone when the slot is freed" "$got, $(cat "$WORK/held.end")" "lives, gone"
 
+# The number of a background shell that has ended names a process of somebody else's.
+s="$WORK/stray"; st_policy "$s" 'total 1' "$ST_CLASSES"; while [ -d "$WORK" ]; do sleep 0.1; done & by=$!
+got="$( (export AI_DLC_VERDICT_STORE="$s"; fx_inproc "$SLOT_LIB_PATH"; slot_init seed; fx_inproc "$SLOT_LIB_PATH"; slot_take_one u; st_left; SP_TP="$by"; fx_inproc "$SLOT_LIB_PATH"; slot_free_one) 2>/dev/null; kill -0 "$by" 2>/dev/null && printf lives)"
+st_lib sp_job "$by"; got="$got $? $(st_slots "$s")"; { kill "$by"; wait "$by"; } 2>/dev/null; st_lib sp_job "$by"
+eq "held: a number that is no running child of the shell is not signalled when the slot is freed; a running child is known as one, an ended one is not" "$got $?" "lives 0 0 1"
+
+# --- begin ------------------------------------------------------------------------------------------------------------
+# One world for each of the two calls that start a run. Rows 1, 5 and 12 are of runs that are gone, 6 too but with a take-over in
+# progress, 2 is held, 3 has a dead feeder and a live worker, 4 does not parse. Another run takes 7 over between the look and the
+# removal: the first `ln` to its `.take` finds the new owner. The files begin one second past the seven days.
+ln() { case "${2:-}" in */7.take) printf '%s background y - -\n%s.y\ntune\n' "$$" "$$" > "${2%.take}" ;; esac; command ln "$@"; }
+for v in 1:slot_feed one:slot_take_one; do
+  s="$WORK/begin.${v%%:*}"; st_from "$s" 9; st_held "$s" 2 session; gone 1 5 6 7 12; cp "$s/slot-pool/slots/6" "$s/slot-pool/slots/6.take"
+  printf '%s session x %s Mon Jan 1 00:00:00 2001 | -\n%s.x\ntune\n' "$$" "$$" "$$" > "$s/slot-pool/slots/3"; echo junk > "$s/slot-pool/slots/4"
+  printf '2023-11-07T22:13:19Z 1 session a\n1699999999 1 session b\n' > "$s/slot-pool/log"; echo '1699395199 g session a 3 9 1 unit' > "$s/slot-pool/done"; echo older > "$s/slot-pool/log.1"
+  got="$(st_tune "$s" 30 "${v%%:*}")"; rm -f "$s/slot-pool/slots/1" # the run's own: the feeder leaves it, the other one gave it back
+  eq "begin: ${v#*:}: the rows of runs that are gone go, whatever their number; a held one, one with a live worker, one that does not parse, one being taken over and one taken over meanwhile stay" \
+    "$got $(ls "$s/slot-pool/slots" | tr '\n' ' ')$(st_field "$s" 7 2)" "$([ "${v%%:*}" = 1 ] || echo 'took 1') 2 3 4 6 6.take 7 y"
+  eq "begin: ${v#*:}: a log and a release record that begin more than seven days back are moved, whole, over the ones before" \
+    "$(cut -d' ' -f4 "$s/slot-pool/log.1" | tr '\n' ' ')$(grep -c . "$s/slot-pool/done.1") $(grep -c ' session [ab]$' "$s/slot-pool/log" 2>/dev/null) $(ls "$s/slot-pool" | grep -c '[.]mv[.]')" \
+    "a b 1 $([ "${v%%:*}" = 1 ] && echo 0) 0"
+done
+unset -f ln
+
+# --- trim -------------------------------------------------------------------------------------------------------------
+# Now is 1700000000, 2023-11-14T22:13:20Z. trimmed <first line>...: `moved` or `left`, for a file that begins with it.
+tf="$WORK/trim" # not `f`: sp_trim has its own, and the `mv` below runs inside it
+got="$( (st_box 1 c; SP_T0=1700000000; SP_ME=$$; SP_ID=""
+  trimmed() { local l; for l in "$@"; do printf '%s\nlast\n' "$l" > "$tf"; rm -f "$tf.1"; st_lib sp_trim "$tf"; if [ -e "$tf" ] && [ ! -e "$tf.1" ]; then printf 'left '; elif [ "$(tail -n 1 "$tf.1")" = last ]; then printf 'moved '; fi; done; }
+  trimmed '1699395199 x' '1699395200 x' '2023-11-07T22:13:19Z x' '2023-11-07T22:13:20Z x' '2023-11-09T08:09:08Z x' '2023-11-08T09:08:09Z x' 'no time' '' '12 x'
+  SP_T0=0; trimmed '1600000000 x' 'no time'; rm -f "$tf" "$tf.1"; st_lib sp_trim "$tf"; : > "$tf"; st_lib sp_trim "$tf"; ls "$tf"* | grep -c .) 2>&1)"
+eq "trim: a file moves when its first line, in either format, is more than seven days old or carries no time; not when a run with no usable clock stamped it, nor when this one has none, nor when it is empty or missing" \
+  "$got" "moved left moved left left left moved moved left left left 1"
+# This run judged the old file; before its rename another one moved that away and two lines were logged, and a third comes after it.
+got="$( (SP_T0=1700000000; SECONDS=0; SP_ME=$$; echo '1600000000 old' > "$tf"; rm -f "$tf.1"; : > "$tf.mv.99999999"
+  mv() { [ "$2" != "$tf.mv.$$" ] || { command mv "$tf" "$tf.1"; printf '1699999998 one\n1699999999 two\n' > "$tf"; }; command mv "$@"; [ "$2" != "$tf.mv.$$" ] || echo '1700000000 three' >> "$tf"; }
+  st_lib sp_trim "$tf"; sort "$tf" "$tf.1" | cut -d' ' -f2 | tr '\n' ' '; ls "$tf".mv.* 2>/dev/null | grep -c .) )"
+eq "trim: a run that loses the race puts the young file back, so no line of either is lost, and removes what a dead run left half moved" "$got" "old one two three 0"
+
 # --- box --------------------------------------------------------------------------------------------------------------
 cg="$WORK/cg"; mkdir -p "$cg/v2" "$cg/half" "$cg/max" "$cg/v1/cpu" "$cg/none"
 echo '200000 100000' > "$cg/v2/cpu.max"; echo '150000 100000' > "$cg/half/cpu.max"; echo 'max 100000' > "$cg/max/cpu.max"
@@ -821,7 +865,7 @@ POOL="$WORK/pool-span.sh"
 if ! pool_span "$HOOK" "$POOL" FIXTURE_POOL || ! grep -q 'slot_feed ' "$POOL"; then
   ! fx_dist_layout "$HERE" || broken "$HOOK has no FIXTURE_POOL span that calls slot_feed"
   echo "  PENDING  slot-pool: this pre-push hook predates the slot pool, so its cells checked nothing"
-  report_end slot-pool $((102 + PR_CELLS))
+  report_end slot-pool $((109 + PR_CELLS))
 fi
 
 # drive <tree> <out> [NAME=value ...]: the hook's pool, run_fixtures, over <tree> in a shell of its own. The tree's
@@ -934,4 +978,4 @@ rc="$(cat "$D.out.rc")"
 if [ "$rc" != 0 ] && st_has "$D.out" "   ok    $u" && st_has "$D.out" "   FAIL  $o  (no verdict recorded)" && [ ! -e "$WORK/d.up/$o" ]; then ok "dead: a feeder that dies fails the suite and names the unit it never handed out"
 else bad "dead: rc $rc"; tail -n 15 "$D.out" | sed 's/^/      | /'; fi
 
-report_end slot-pool $((113 + PR_CELLS))
+report_end slot-pool $((120 + PR_CELLS))

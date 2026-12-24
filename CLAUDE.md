@@ -43,8 +43,8 @@ consolidate them here.
   read-only, the set a push runs.
 - After a red push the failing set is in `.git/ai-dlc-fixture-failures`; a re-push re-runs those and any
   whose key moved.
-- Pool width is `AI_DLC_FIXTURE_JOBS` (default 12; not `FIXTURE_JOBS`), read at the top of the hook's pool
-  block. A nested pool (depth 1 or more) is capped at two workers. Re-measure on a smaller box.
+- `AI_DLC_FIXTURE_JOBS` caps the slots one run holds; leave it unset and the slot pool sets the width. With the
+  pool off the hook runs 12 wide. A nested pool (depth 1 or more) is capped at two workers.
 - `<vs>/fixture-verified/<root>` (with its `.format` sidecar, which must read `v2`) is the
   verified-state record: written after a green fixture suite, even under a red step, as a copy of that run's
   file-content manifest; the read-set skip reads it to decide which fixtures' inputs moved. A red suite never

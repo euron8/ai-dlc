@@ -42,7 +42,8 @@ reap_tree() {  # <pid>: stop it, reap its descendants depth-first, then kill it
 fixture_cleanup() {
   trap '' TERM INT
   local p
-  for p in $KPIDS; do reap_tree "$p"; done
+  # Only a worker that still runs: bash collects one the moment it ends, and its number is free from then on.
+  for p in $(jobs -pr); do case " $KPIDS " in *" $p "*) reap_tree "$p" ;; esac; done
   for p in $KPIDS; do wait "$p" 2>/dev/null; done
   if command -v chflags >/dev/null 2>&1; then chflags -R nouchg "$WORK" 2>/dev/null; fi
   rm -rf "$WORK"

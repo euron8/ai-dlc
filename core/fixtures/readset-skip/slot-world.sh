@@ -90,8 +90,8 @@ WPID="$(exec bash -c 'echo $PPID' </dev/null)"
 LIVE=""
 SW_GROUPS="${SW_GROUPS:-$W/pgids}"
 : >> "$SW_GROUPS" || { echo "slot-world: cannot write the group record $SW_GROUPS" >&2; exit 9; }
-# kill_tree <pgid>: the whole group, then its leader by pid (a leader that left its group is still ours).
-kill_tree() { kill -KILL -- "-$1" 2>/dev/null; kill -KILL "$1" 2>/dev/null; return 0; }
+# kill_tree <pgid>: the whole group, never the leader by its pid: bash collects a child the moment it ends, and its number is free from then on.
+kill_tree() { kill -KILL -- "-$1" 2>/dev/null; return 0; }
 # Every group this world started, so the exit path can reap them however the run ended.
 cleanup() {
   local g
@@ -241,7 +241,7 @@ if [ -n "${SW_B_MODE:-}" ]; then
   while :; do
     grep -q 'slot: waiting' "$SW_BOUT" 2>/dev/null && { echo b-waited >> "$O"; break; }
     grep -qx b-stream-down "$O" && break
-    bp="$(cat "$SW_BPID" 2>/dev/null)"; [ -n "$bp" ] && ! kill -0 "$bp" 2>/dev/null && break
+    bp="$(cat "$SW_BPID" 2>/dev/null)"; case $'\n'"$(jobs -pr)"$'\n' in *$'\n'"$bp"$'\n'*) ;; *) break ;; esac
     /bin/sleep 0.1
   done
 fi
@@ -259,6 +259,8 @@ bash -c 'echo $$ >> "$1"; kill -0 $PPID 2>/dev/null || exit 0; : > "$2"; exec ta
 LIVE=$!
 set +m
 while [ ! -e "$W/live.checked" ] && kill -0 "$LIVE" 2>/dev/null; do /bin/sleep 0.1; done
+# reap_b below asks a group for its members: a pgrep that cannot list this one would read every deriver B as ended.
+[ "$(pgrep -g "$LIVE" 2>/dev/null)" = "$LIVE" ] || { echo "slot-world: pgrep does not list the live control $LIVE in its own group" >&2; exit 9; }
 ( : ) & DEAD=$!; wait "$DEAD"
 kill -0 "$DEAD" 2>/dev/null && { echo "slot-world: the dead-pid control $DEAD is alive" >&2; exit 9; }
 
@@ -270,14 +272,16 @@ wait_for() {
     /bin/sleep 0.1
   done
 }
-# reap <pid> -- wait for a deriver to finish on its own (no count of polls: a deriver still working is not a leak
-# at any load), then kill it by its recorded pid in case it left a member behind.
+# reap <pid> -- wait for a deriver A, a child of this shell, to finish on its own (no count of polls: a deriver still
+# working is not a leak at any load). Nothing is killed here: a member it left behind is in its group, which the reaped line reads.
 reap() {
-  while kill -0 "$1" 2>/dev/null; do /bin/sleep 0.1; done
-  kill -0 "$1" 2>/dev/null && kill_tree "$1"
   wait "$1" 2>/dev/null
   echo "$?" > "${SD:-$W}/rc.last"
   return 0
+}
+# reap_b <pid> -- the same for deriver B, which is fa's child: it is still B for as long as it is a member of deriver A's group.
+reap_b() {
+  while case $'\n'"$(pgrep -g "$APID" 2>/dev/null)"$'\n' in *$'\n'"$1"$'\n'*) true ;; *) false ;; esac; do /bin/sleep 0.1; done
 }
 
 rc=0
@@ -329,22 +333,20 @@ run_a() {
   fi
 }
 order_of() { tr '\n' ' ' < "$1/order" | sed 's/ $//'; }
-# rc.last is deriver A's exit status; reaping B overwrites it, so it is written back.
 # IN PROCESS ONLY: A has exited, and its holder pid (`$$`) is still live, so B can never break a slot A failed to
 # release and would wait forever. A pid file still naming `$$` is that failure, read before B is waited on. A CLI
 # deriver's pid dies with it, so there B breaks the slot and the read would race that break.
 pair() { # <scenario> <B mode> <expected order>
-  local s="$1" d="${SD:-$W/$1}" got bp ra rp
+  local s="$1" d="${SD:-$W/$1}" got bp rp
   run_a "$s" "$d" "$W/deriver.in.sh" "$2" --list fa --tracer sandbox --in-pool "$d/ipA"
   wait_for "$APID" "$d/aout" 'slot: (waiting|broke)|copying the tree' >/dev/null
-  reap "$APID"; ra="$(cat "${SD:-$W}/rc.last" 2>/dev/null)"
+  reap "$APID"
   if [ -n "${A_IP:-}" ]; then
     rp=""; { read -r rp _; } 2>/dev/null < "$d/slot/pid"
     if [ "$rp" = "$$" ]; then kill_tree "$APID"; fail "$s" "deriver A exited still holding the slot (pid file names $rp)"; return; fi
   fi
   bp="$(cat "$d/bpid" 2>/dev/null)"
-  [ -n "$bp" ] && reap "$bp"
-  echo "$ra" > "${SD:-$W}/rc.last"
+  [ -n "$bp" ] && reap_b "$bp"
   got="$(order_of "$d")"
   if [ "$got" != "$3" ]; then fail "$s" "order '$got', expected '$3' -- A: $(cat "$d/aout" "$d/aerr" | grep -m1 'ERROR' | cut -c1-300) B: $(grep -m1 'slot:\|ERROR' "$d/bout" | cut -c1-100)"; return; fi
   case "$s" in
@@ -514,14 +516,17 @@ sw_settled() { # <pgid>: 0 when it has a live member and every live member is bl
   done
   [ "$n" -gt 0 ]
 }
-kill_tree "$LIVE"; wait "$LIVE" 2>/dev/null
-ng=0; live=""
+# A group read empty leaves the record, so neither the EXIT trap nor the caller signals its number again.
+kill_tree "$LIVE"; wait "$LIVE" 2>/dev/null; LIVE=""
+ng=0; live=""; left=""
 if [ -f "$SW_GROUPS" ]; then
   while IFS= read -r g; do
     ng=$((ng + 1))
     while kill -0 -- "-$g" 2>/dev/null && ! sw_settled "$g"; do /bin/sleep 0.1; done
-    kill -0 -- "-$g" 2>/dev/null && live="$live group $g: $(pgrep -g "$g" 2>/dev/null | tr '\n' ',' | sed 's/,$//');"
+    kill -0 -- "-$g" 2>/dev/null || continue
+    left="$left$g"$'\n'; live="$live group $g: $(pgrep -g "$g" 2>/dev/null | tr '\n' ',' | sed 's/,$//');"
   done < "$SW_GROUPS"
+  printf '%s' "$left" > "$SW_GROUPS"
 fi
 if [ "$ng" -gt 0 ] && [ -z "$live" ]; then echo "PASS reaped ($ng group(s), none alive)"
 elif [ "$ng" -eq 0 ]; then fail reaped "no process group was recorded, so a leak could not be seen"

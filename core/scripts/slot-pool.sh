@@ -48,19 +48,24 @@
 # worker is known ` | <worker start time>`; its second line is the run's group, its third the word `tune`. It is made by `ln` of the claimer's OWN owner file, which succeeds for one
 # caller and carries its owner from its first instant. `slots/<n>.take` marks a take-over in progress and is a link to the
 # taker's owner line, `slots/.o.*` are owner files not yet linked or already replaced, `wait/<class>.<pid>` is a waiter
-# (its start time, its group and the word `tune`, a line each), `log` holds `<utc> <pid> <class> <event>` lines and, for each
+# (its start time, its group and the word `tune`, a line each), `log` holds `<epoch s> <pid> <class> <event>` lines and, for each
 # step of the tuner, `<epoch s> UP|DOWN <old total> <new total> <clear|waited> <live slots> <slots in force>`, and for an `auto`
 # that was removed `<epoch s> RESET <old total or -> <new total> it does not parse`, `done` the release
 # record: one line for each slot freed because the unit it was held for is over,
 #   <epoch s> <group> <class> <unit> <seconds held> <slots in force> <live at the last scan> <path>
 # <path> being `unit` (sp_units saw the unit's pid end), `lost` (sp_lost: no pid was ever seen, so the seconds are an upper
 # bound) or `one` (slot_free_one). A slot given back after a claim, or dropped because the run stops, leaves no line. A later
-# library may append fields; a reader ignores those it does not know. Nothing here reads it, and
-# neither `log` nor `done` is ever cut.
+# library may append fields; a reader ignores those it does not know. Nothing here reads it but its first line.
+# THE TRIM. A starting run moves `log`, and `done`, to `<file>.1`, over the one before it, when the first line is more than 7 days old
+# or carries no time (sp_trim). A `log` line of an older library begins with `YYYY-MM-DDTHH:MM:SSZ`, which is read too. With no usable clock
+# nothing is moved, nor for a line stamped by a run that had none. `<file>.mv.<pid>` is a move in
+# progress; one left by a run that was killed in it is deleted, lines and all, by the next run that moves the file.
 # LEFTOVERS. A starting run (sp_start) deletes the `wait/*` and `slots/.o.*` files whose pid no longer answers, and those
 # under its own pid that carry another start time (an earlier process had the pid). It leaves
 # `slots/<n>` and `slots/<n>.take`: a dead slot is taken over in place by the next claim that needs it, and a dead run's
-# .take is removed by that same claim.
+# .take is removed by that same claim. Right after its first look the run removes each row it read as dead, whatever its number
+# (sp_sweep). It takes the row's `.take` for that, so a claimer that meets it may be refused once and looks again after its usual
+# pause. A dead row behind a dead `.take` stays until a claim reaches it.
 # A SLOT IS LIVE while its feeder or its recorded worker is: alive, not a zombie, and with the start time recorded for it.
 # A pid that answers `kill -0` and has no `ps` row is live (a sandbox denies ps), and so is an owner that does not parse.
 # Start times are always read under TZ=UTC0 LC_ALL=C: `ps` renders them in the reader's zone and locale otherwise.
@@ -189,9 +194,10 @@ sp_reset() { # removes an `auto` that does not parse. Of several runs that see i
   local f="$SLOT_DIR/auto.gone.$$.$RANDOM"
   mv "$SLOT_DIR/auto" "$f" 2>/dev/null || return 0
   rm -f "$f"
-  { printf '%s RESET %s %s it does not parse\n' "$((SP_T0 + SECONDS))" "$SP_RS" "$SP_TT" >> "$SLOT_DIR/log"; } 2>/dev/null
+  sp_log "RESET $SP_RS $SP_TT it does not parse"
   return 0
 }
+sp_log() { { printf '%s %s\n' "$((SP_T0 + SECONDS))" "$1" >> "$SLOT_DIR/log"; } 2>/dev/null; } # <text>: one line in the pool's log, builtins only
 sp_clock() { SP_T0="$(date +%s)"; case "$SP_T0" in ''|*[!0-9]*) SP_T0="$SECONDS" ;; esac; SP_T0=$((SP_T0 - SECONDS)); }
 sp_class() { # <name>: sets SP_RK SP_MN SP_MX; 1 (last rank, no min, no max) when the policy does not list it
   local w IFS=$' \t\n'
@@ -232,7 +238,7 @@ sp_event() { # <text>: one timed line on stderr and in the pool's log
   local t
   t="$(sp_utc)"
   printf 'slot pool: %s %s\n' "$t" "$1" >&2
-  { printf '%s %s %s %s\n' "$t" "$SP_ME" "$SLOT_CLASS" "$1" >> "$SLOT_DIR/log"; } 2>/dev/null
+  sp_log "$SP_ME $SLOT_CLASS $1"
 }
 
 # --- the box ----------------------------------------------------------------------------------------------------------
@@ -618,7 +624,7 @@ sp_tick() {
   s=UP; [ "$n" -gt "$SP_TT" ] || s=DOWN
   { printf 'total %s %s\n' "$n" "$b" > "$o"; } 2>/dev/null
   if [ "$t" -ef "$o" ] && mv -f "$o" "$SLOT_DIR/auto" 2>/dev/null; then
-    [ "$n" = "$SP_TT" ] || { printf '%s %s %s %s %s %s %s\n' "$((SP_T0 + SECONDS))" "$s" "$SP_TT" "$n" "$SP_SM" "$SP_H" "$SP_E" >> "$SLOT_DIR/log"; } 2>/dev/null
+    [ "$n" = "$SP_TT" ] || sp_log "$s $SP_TT $n $SP_SM $SP_H $SP_E"
   else rm -f "$o"; fi
   sp_total
 }
@@ -641,6 +647,50 @@ sp_start() { # what a run needs before its first claim; sweeps the files of runs
   done
   sp_refresh
 }
+# sp_aged <file>: 0 when its first line is a reason to move it away: more than 7 days old, or no time at all. Builtins only.
+sp_aged() {
+  local l="" x y m d now=$((SP_T0 + SECONDS)) IFS=$' \t\n'
+  [ "$now" -ge 1000000000 ] || return 1 # sp_clock fell back: seconds since this shell began
+  { read -r l x < "$1"; } 2>/dev/null
+  [ -n "$l" ] || { [ -s "$1" ]; return; }
+  case "$l" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z)
+      # Days since 1970-01-01, the year counted from March so that a leap day is its last.
+      y=$((10#${l:0:4})); m=$((10#${l:5:2})); d=$((10#${l:8:2}))
+      [ "$m" -gt 2 ] || { y=$((y - 1)); m=$((m + 12)); }
+      l=$(((365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + d - 719469) * 86400 + 10#${l:11:2} * 3600 + 10#${l:14:2} * 60 + 10#${l:17:2})) ;;
+    *[!0-9]*|?????????????*) return 0 ;;
+    *) l=$((10#$l)); [ "$l" -ge 1000000000 ] || return 1 ;; # a run with no usable clock stamped it
+  esac
+  [ $((now - l)) -gt 604800 ]
+}
+# sp_trim <file>: moves it to <file>.1 when it is aged. With no lock: of several runs that see it so, the rename of one takes the old
+# file and another's may take the new one a third began meanwhile. So the file in hand is read again, and a young one goes back.
+sp_trim() {
+  local h="$1.mv.$SP_ME" f p
+  sp_aged "$1" && mv "$1" "$h" 2>/dev/null || return 0
+  if sp_aged "$h"; then mv -f "$h" "$1.1"; else cat "$h" >> "$1" && rm -f "$h"; fi 2>/dev/null
+  for f in "$1".mv.*; do
+    p="${f##*.}"; case "$p" in ''|*[!0-9]*|"$SP_ME") continue ;; esac
+    kill -0 "$p" 2>/dev/null || rm -f "$f"
+  done
+  return 0
+}
+# sp_sweep: after sp_look, removes the rows it read as dead. Never a bare `rm`: another run may take the row over meanwhile, so it goes
+# only under this run's own `.take`, and only while its owner line is the one judged.
+sp_sweep() {
+  local n s t="$SLOT_DIR/slots/.o.$SP_ME.s" SP_UNIT=sweep a b c d e w g IFS=$' \t\n'
+  [ "$SP_DEAD" != " " ] && sp_put "$t" 2>/dev/null || return 0
+  for n in $SP_DEAD; do
+    s="$SLOT_DIR/slots/$n"
+    [ ! -e "$s.take" ] && ln "$t" "$s.take" 2>/dev/null || continue
+    sp_owner "$s"
+    [ "$SP_LINE" != "${SP_OR[$n]}" ] || [ ! "$s.take" -ef "$t" ] || rm -f "$s"
+    [ ! "$s.take" -ef "$t" ] || rm -f "$s.take"
+  done
+  rm -f "$t"
+}
+sp_begin() { sp_start; sp_look; sp_trim "$SLOT_DIR/log"; sp_trim "$SLOT_DIR/done"; sp_sweep; } # once for each run that starts
 slot_init() { # <kind>
   local why="" d
   SLOT_CLASS=""; SLOT_CEILING=""; SP_CLS=""; SP_DEF=""; SP_LAST=1; SP_E=""; SP_CEIL=""; SP_OFF=0; SP_OLD=0; SP_NCPU=0
@@ -784,9 +834,9 @@ slot_feed() { # <kdir> <stop file> [--width <n>] [--nul | --word1]
   trap '' PIPE
   exec 7<&0 0</dev/null
   SP_PEAK=0; SP_WS_S=0; SP_WS_N=0; SP_W0=""; SP_SAID=""
-  sp_start; sp_look; sp_stats
+  sp_begin; sp_stats
   printf '   slot pool: class %s, %s slots (%s held)\n' "$SLOT_CLASS" "$SP_E" "$SP_H" >&2
-  { printf '%s %s %s start: %s slots, %s held, width %s\n' "$(sp_utc)" "$SP_ME" "$SLOT_CLASS" "$SP_E" "$SP_H" "$width" >> "$SLOT_DIR/log"; } 2>/dev/null
+  sp_log "$SP_ME $SLOT_CLASS start: $SP_E slots, $SP_H held, width $width"
   while :; do
     [ ! -e "$stop" ] && [ -d "$SP_KD" ] || break
     [ -n "$SP_XP" ] || { { read -r SP_XP < "$SP_KD/.xp"; } 2>/dev/null; case "$SP_XP" in *[!0-9]*) SP_XP="" ;; esac; }
@@ -847,14 +897,14 @@ slot_feed() { # <kdir> <stop file> [--width <n>] [--nul | --word1]
   # A unit still running keeps its slot by its recorded pid; one never started, or over before its pid was seen, gives it back.
   for n in $SP_MY; do if [ -n "${SP_UW[$n]}" ]; then rm -f "${SP_UT[$n]}"; else [ -n "$i" ] || sp_record "$n" lost; sp_drop "$n"; fi; done
   [ -z "$SP_W0" ] || { SP_WS_S=$((SP_WS_S + SECONDS - SP_W0)); sp_stats; }
-  { printf '%s %s %s end: peak %s, waited %ss in %s waits\n' "$(sp_utc)" "$SP_ME" "$SLOT_CLASS" "$SP_PEAK" "$SP_WS_S" "$SP_WS_N" >> "$SLOT_DIR/log"; } 2>/dev/null
+  sp_log "$SP_ME $SLOT_CLASS end: peak $SP_PEAK, waited ${SP_WS_S}s in $SP_WS_N waits"
   return 0
 }
 
 slot_take_one() { # <unit>
   local n IFS=$' \t\n'
   SP_ONE=""; SP_TP=""; SP_KD=""; SP_PEAK=0; SP_WS_S=0; SP_WS_N=0; SP_W0=""; SP_SAID=""
-  sp_start; sp_look
+  sp_begin
   for n in $SP_SL; do
     if [ "${SP_OF[$n]}" = "$PPID" ] && sp_alive "$PPID" "${SP_OS[$n]}"; then return 0; fi
   done
@@ -880,9 +930,11 @@ sp_ticker() {
     wait "$p"; p=""
   done
 }
+# sp_job <pid>: 0 while it is a running job of this shell. bash collects a child the moment it ends, and its number is free from then on.
+sp_job() { local l; l="$(jobs -pr)"; case $'\n'"$l"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac; return 1; }
 slot_free_one() {
   [ -z "${SP_ONE:-}" ] || { sp_record "$SP_ONE" one; sp_drop "$SP_ONE"; }
-  [ -z "${SP_TP:-}" ] || { kill -TERM "$SP_TP"; wait "$SP_TP"; } 2>/dev/null
+  [ -z "${SP_TP:-}" ] || { ! sp_job "$SP_TP" || kill -TERM "$SP_TP"; wait "$SP_TP"; } 2>/dev/null
   SP_ONE=""; SP_TP=""
   return 0
 }

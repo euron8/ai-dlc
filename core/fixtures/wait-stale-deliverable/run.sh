@@ -871,9 +871,11 @@ marker_of() { # <work> -> the marker's bytes, empty when absent. `read`, not `ca
 }
 count_glob() { [ -e "$1" ] || { echo 0; return; }; echo "$#"; }   # call as: count_glob <glob>
 # SIGKILL a backgrounded beat's whole tree, collected top-down before any kill. A bare kill of
-# `$!` leaves the subject reparented to init and still sweeping.
+# `$!` leaves the subject reparented to init and still sweeping. A beat that has ended by itself is only waited for: bash has
+# collected it, and its number is free.
 reap_tree() {
   local all="$1" frontier="$1" next p
+  case $'\n'"$(jobs -pr)"$'\n' in *$'\n'"$1"$'\n'*) ;; *) wait "$1" 2>/dev/null; return 0 ;; esac
   while [ -n "$frontier" ]; do
     next=""
     for p in $frontier; do next="$next $(pgrep -P "$p" 2>/dev/null | tr '\n' ' ')"; done

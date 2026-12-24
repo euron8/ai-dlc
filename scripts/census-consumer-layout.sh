@@ -33,7 +33,7 @@
 # a copy that fails prints a line and changes no verdict or exit code.
 #
 # Output: the tree, the selection line cl_select prints with its verdict-store line naming every `<fx>@consumer` unit
-# skipped on a store entry or an unconfirmed placement record, one `<fx>@consumer ok|FAIL` line per unit run (`<fx>@consumer no verdict: <why>` for one that could not start), and a summary. Exit 0 when every selected unit passed, 1 on any red (each named), 2 on a refusal (wrong cwd, dirty
+# skipped on a store entry or an unconfirmed placement record, one `<fx>@consumer ok|FAIL` line per unit run (`<fx>@consumer no verdict: <why>` for one that could not start or was stopped), and a summary. A run stopped by INT, TERM or HUP says so in one line, with how many units have a verdict. Exit 0 when every selected unit passed, 1 on any red (each named), 2 on a refusal (wrong cwd, dirty
 # tree, the span not extractable, the install failed, the keys could not be built).
 set -u
 jobs=4; jobs_arg=""; pool=""; only=""; dirty_ok=0; predict=0; keep=""
@@ -58,13 +58,34 @@ st="$(git status --porcelain)" || { echo "census-consumer-layout: git status fai
 [ -z "$st" ] || [ "$dirty_ok" = 1 ] || [ "$predict" = 1 ] || { echo "census-consumer-layout: worktree is dirty; run from a clean worktree detached at the pushed sha" >&2; exit 2; }
 work="$(mktemp -d "${TMPDIR:-/tmp}/clcensus.XXXXXX")" || exit 2
 tree="$(mktemp -d /tmp/cl.XXXXXX)" || exit 2
-# With the slot pool on, xargs is a background group (`$cl_xp`): a stop writes the feeder's stop file and is passed on to it.
-cl_xp=""
+# xargs is a background group (`$cl_xp`) and this shell sits in `wait`, so a signal to it alone is answered at once: with the slot pool
+# on the stop writes the feeder's stop file, and the group gets a TERM. xargs does not wait for its units, so the tree and the logs
+# are removed only once the GROUP is empty. Never a KILL: a unit that ignores TERM is waited for, and a line says so. A child a fixture
+# put in another group is that fixture's runner's to end.
+cl_xp=""; out=""; cl_listed=""
 cleanup() {
-  [ -z "$cl_xp" ] || { : > "$out/.pr/.stop"; kill -TERM -- "-$cl_xp"; wait "$cl_xp"; } 2>/dev/null
+  local i=0
+  trap '' INT TERM HUP
+  if [ -n "$cl_xp" ]; then
+    { [ ! -d "$out/.pr" ] || : > "$out/.pr/.stop"; kill -TERM -- "-$cl_xp"; wait "$cl_xp"; } 2>/dev/null
+    while kill -0 -- "-$cl_xp" 2>/dev/null; do
+      i=$((i + 1)); [ "$i" != 50 ] || echo "census-consumer-layout: stopping: waiting for units of process group $cl_xp that have not ended on TERM"
+      sleep 0.1
+    done
+  fi
   rm -rf -- "$work" "$tree"
 }
-trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+cl_stop() { # <signal> <status>
+  local b n=0 m=0
+  if [ -z "$cl_listed" ]; then echo "census-consumer-layout: stopped by $1 before any unit was selected"; exit "$2"; fi
+  while IFS= read -r b; do
+    [ -n "$b" ] || continue
+    m=$((m + 1)); [ ! -s "$out/$b@consumer" ] || n=$((n + 1))
+  done < "$out/.cl.sel"
+  echo "census-consumer-layout: stopped by $1: $n of $m selected units have a verdict"
+  exit "$2"
+}
+trap cleanup EXIT; trap 'cl_stop INT 130' INT; trap 'cl_stop TERM 143' TERM; trap 'cl_stop HUP 129' HUP
 if [ -n "$pool" ]; then cp "$pool" "$work/pool.sh" || { echo "census-consumer-layout: cannot read --pool $pool" >&2; exit 2; }
 else sed -n '/^# FIXTURE_POOL_BEGIN$/,/^# FIXTURE_POOL_END$/p' "$HOOK" > "$work/pool.sh"; fi
 grep -q '^cl_select() ' "$work/pool.sh" && grep -q '^cl_write() ' "$work/pool.sh" && grep -q '^cl_tree_init() ' "$work/pool.sh" \
@@ -105,6 +126,7 @@ if [ -n "$only" ]; then
   done
   cp "$out/.cl.only" "$out/.cl.sel"
 fi
+cl_listed=1
 sp_on=0; sp_lib=""; sp_b="${AI_DLC_VERDICT_STORE:-}"
 [ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
 case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
@@ -115,7 +137,6 @@ if [ "$sp_depth" = 0 ] && [ -n "$sp_b" ] && { [ -z "${AI_DLC_VERDICT_STORE:-}" ]
 fi
 if [ "$sp_on" = 1 ]; then
   echo "census-consumer-layout: slot pool on: the push-gate wait is the pool's"
-  trap 'exit 129' HUP
   jobs="$(slot_width "$jobs_arg" "$(grep -c . "$out/.cl.sel")")"
   mkdir -p "$out/.pr" || exit 2
 elif [ -f "$PWD/scripts/gate-wait.sh" ]; then . "$PWD/scripts/gate-wait.sh" && gate_wait census-consumer-layout; else echo "census-consumer-layout: wait skipped, no scripts/gate-wait.sh here, so a running push gate is not checked"; fi
@@ -123,7 +144,17 @@ elif [ -f "$PWD/scripts/gate-wait.sh" ]; then . "$PWD/scripts/gate-wait.sh" && g
 mkdir -p "$out/.log" || exit 2
 cat > "$work/unit.sh" <<'UNIT'
 #!/bin/bash
-ct="$1"; out="$2"; cf="$3"; k=/dev/null; [ ! -d "$out/.pr" ] || k="$out/.pr/$cf.k"
+ct="$1"; out="$2"; cf="$3"; k=/dev/null; [ ! -d "$out/.pr" ] || k="$out/.pr/$cf.k"; t=""
+# The fixture gets the same signal, and bash runs a trap once its foreground child has ended: the directory is not removed under it.
+stopped() { # <signal>; a unit that has its verdict goes on to record and report it
+  [ ! -s "$out/$cf@consumer" ] || return 0
+  trap '' INT TERM HUP
+  printf '%s@consumer no verdict: stopped by %s\n' "$cf" "$1"
+  [ -z "$t" ] || rm -rf -- "$t"
+  : > "$k"
+  exit 0
+}
+trap 'stopped INT' INT; trap 'stopped TERM' TERM; trap 'stopped HUP' HUP
 printf '%s\n' "$$" > "$k"
 t="$(mktemp -d /tmp/cu.XXXXXX)" || { : > "$k"; printf '%s@consumer no verdict: could not make a temp dir under /tmp\n' "$cf"; exit 0; }
 if [ -f "$ct/tests/fixtures/$cf/inputs.decl" ]; then set -- bash "$ct/scripts/ai-dlc/hermetic-run.sh" --root "$ct" "$cf"
@@ -132,18 +163,19 @@ cs=""; read -r cs < "$out/.cl.store"
 if [ -n "$cs" ] && ( cd "$ct" && TMPDIR="$t" env -u FXCOUNT_RC -u FXCOUNT_DIR -u FXCOUNT_JUDGE -u AI_DLC_FX_CL_TREE -u PREPUSH_POOL_DEPTH \
      AI_DLC_VERDICT_STORE="$cs" "$@" ) < /dev/null > "$out/.log/$cf@consumer" 2>&1; then v=ok; else v=FAIL; fi
 printf '%s' "$v" > "$out/$cf@consumer"
+trap '' INT TERM HUP # from here a stop would cut only the record and the clean-up, which end by themselves
 # A PASS IS KEPT THE MOMENT IT HAPPENS: the hook's own cl_publish, as cl_select wrote it, never batched for the end.
 [ "$v" != ok ] || { . "$out/.cl.pub" && cl_publish "$out" "$cf"; }
 printf '%s@consumer %s\n' "$cf" "$v"
 rm -rf -- "$t"
 : > "$k"
 UNIT
+tr '\n' '\000' < "$out/.cl.sel" > "$work/order"
 if [ ! -s "$out/.cl.sel" ]; then :
 elif [ "$sp_on" = 1 ]; then
   # xargs reads the feeder on descriptor 9 and leads its own group; `set -m`, because a plain `&` ignores SIGINT.
   # Opens the substitution on 9 and closes bash's own copy of it, which every unit would inherit.
   sp_fd9() { exec 9< "$1"; case "$1" in /dev/fd/*) eval "exec ${1##*/}<&-" ;; esac; }
-  tr '\n' '\000' < "$out/.cl.sel" > "$work/order"
   set -m
   { sp_fd9 <(slot_feed "$out/.pr" "$out/.pr/.stop" --width "$jobs" --nul < "$work/order")
     exec xargs -0 -n 1 -P "$jobs" bash "$work/unit.sh" "$tree" "$out" <&9 9<&-; } &
@@ -152,7 +184,13 @@ elif [ "$sp_on" = 1 ]; then
   printf '%s\n' "$cl_xp" > "$out/.pr/.xp"
   wait "$cl_xp"; cl_xp=""
   slot_end_line "$out/.pr"
-else tr '\n' '\000' < "$out/.cl.sel" | xargs -0 -n 1 -P "$jobs" bash "$work/unit.sh" "$tree" "$out"; fi
+else
+  set -m
+  { exec xargs -0 -n 1 -P "$jobs" bash "$work/unit.sh" "$tree" "$out" < "$work/order"; } &
+  cl_xp=$!
+  set +m
+  wait "$cl_xp"; cl_xp=""
+fi
 n_sel="$(grep -c . "$out/.cl.sel")" || n_sel=0
 n_ok=0; n_fail=0; n_none=0; reds=""
 while IFS= read -r b; do

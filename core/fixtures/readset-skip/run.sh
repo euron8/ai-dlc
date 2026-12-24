@@ -1686,6 +1686,8 @@ printf ok > "$o/gamma"; printf '  ok    g\n' > "$o/.log/gamma"
 printf 'alpha\t#deriver\tseeded\n' > "$READSET_LOCAL"; cp "$READSET_LOCAL" "$o/map.before"
 lk="$GITDIR/ai-dlc-fixture-readsets.local.lock"
 al() { kill -0 -- "$1" 2>/dev/null && echo alive || echo gone; }
+# The grandchild is a member of the deriver's group for as long as it is the process the stub recorded.
+gcl() { case $'\n'"$(pgrep -g "$dp" 2>/dev/null)"$'\n' in *$'\n'"$gc"$'\n'*) echo alive ;; *) echo gone ;; esac; }
 readset_live_trace "$o" > "$o/msg" 2>&1
 # THE STUB'S THREE RECORDS, OR THE TRACE SUBSHELL'S DEATH. The live controls below are read only once all
 # three exist, so a slow stub start no longer reads as a dead one.
@@ -1699,7 +1701,7 @@ tp="$(sed -n 1p "$lk/pid" 2>/dev/null | cut -d' ' -f1)"
 gc="$(cat "$o/gc" 2>/dev/null)"; dp="$(cat "$o/self" 2>/dev/null)"
 tr="$(ls -d "$o/tmp/"ai-dlc-readset-live.* 2>/dev/null)"
 case "$tp" in ''|*[!0-9]*) tp=0 ;; esac; case "$dp" in ''|*[!0-9]*) dp=0 ;; esac; case "$gc" in ''|*[!0-9]*) gc=0 ;; esac
-printf '%s,%s,%s,%s,%s' "$(al "-$tp")" "$(al "-$dp")" "$(al "$gc")" "$([ -n "$tr" ] && [ -d "$tr" ] && echo tr || echo notr)" \
+printf '%s,%s,%s,%s,%s' "$(al "-$tp")" "$(al "-$dp")" "$(gcl)" "$([ -n "$tr" ] && [ -d "$tr" ] && echo tr || echo notr)" \
   "$(ls "$READSET_LOCAL".tmp.* >/dev/null 2>&1 && echo tmp || echo notmp)" > "$o/live"
 : > "$o/rel"
 [ "$hk" = hk ] && kill -TERM -- "-$tp" 2>/dev/null
@@ -1718,14 +1720,16 @@ printf '%s,%s,%s,%s,%s' "$(al "-$tp")" "$(al "-$dp")" "$(al "$gc")" "$([ -n "$tr
 ct_cl="$(sed -n 's/^ceiling //p' "$READSET_LOCAL.status" 2>/dev/null)"; case "$ct_cl" in ''|*[!0-9]*) ct_cl="$ceil" ;; esac
 aw_wait '[ ! -d "$lk" ]' 'aw_status_pid "$READSET_LOCAL.status"' 'aw_overslept "$tp" "$ct_cl"'
 [ "$tp" != 0 ] && aw_wait '! kill -0 -- "-$tp" 2>/dev/null' '' 'aw_group_settled "$tp"'
-printf '%s,%s,%s,%s,%s,%s,%s' "$([ -d "$lk" ] && echo held || echo released)" "$(al "-$tp")" "$(al "-$dp")" "$(al "$gc")" \
+printf '%s,%s,%s,%s,%s,%s,%s' "$([ -d "$lk" ] && echo held || echo released)" "$(al "-$tp")" "$(al "-$dp")" "$(gcl)" \
   "$([ -n "$tr" ] && [ -d "$tr" ] && echo tr || echo notr)" "$(ls "$READSET_LOCAL".tmp.* >/dev/null 2>&1 && echo tmp || echo notmp)" \
   "$(cmp -s "$o/map.before" "$READSET_LOCAL" && echo same || echo moved)" > "$o/after"
 sed -n 's/^exit //p' "$READSET_LOCAL.status" 2>/dev/null > "$o/exit"
 readset_trace_report "" > "$o/rep" 2>&1
-# REAP BY RECORDED PID AND GROUP ONLY. A watchdog that never kills may have left all three alive; the kill is not scored.
-[ "$dp" != 0 ] && kill -KILL -- "-$dp" 2>/dev/null; [ "$gc" != 0 ] && kill -KILL "$gc" 2>/dev/null
-[ "$tp" != 0 ] && kill -KILL -- "-$tp" 2>/dev/null
+# REAP BY RECORDED GROUP ONLY, and only a group the line above read alive: the number of an empty one is free. A watchdog that never
+# kills may have left both alive, the grandchild with the deriver's; the kill is not scored.
+IFS=, read -r _ r_tp r_dp _ < "$o/after"
+[ "$dp" != 0 ] && [ "$r_dp" = alive ] && kill -KILL -- "-$dp" 2>/dev/null
+[ "$tp" != 0 ] && [ "$r_tp" = alive ] && kill -KILL -- "-$tp" 2>/dev/null
 :
 CT
   seed_ct() { # <t>: seed() plus the TRACKED hanging stub deriver
@@ -2288,20 +2292,31 @@ fi
 
 fi
 
-# stub_live <pid file>: how many of the recorded pids answer `kill -0`.
-stub_live() { local p n=0; [ -f "$1" ] || { echo 0; return 0; }; while read -r p; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null && n=$((n+1)); done < "$1"; echo "$n"; }
-# stub_reap <world dir> -- moves <dir>/pids to pids.last (and appends it to pids.all), kills each recorded pid by number,
-# waits up to 3s for them to go, and logs "<recorded> <live>" to <dir>/reap.log. Only a pid recorded by a stub this world started is ever signalled; nothing is found by pattern.
+# stub_is <world dir> <recorded pid>: 0 while that pid is still the stub: its command line names the world's directory, before its
+# exec and after it. A deriver has mostly ended its stub before the reap, and the number is free from then on. A `ps` that cannot
+# read this shell's own pid says nothing about the stub: a refusal, never `gone`.
+stub_is() {
+  local c
+  kill -0 "$2" 2>/dev/null || return 1
+  c="$(ps -ww -o command= -p "$2" 2>/dev/null)"
+  [ -n "$c" ] || [ -n "$(ps -o pid= -p "$$" 2>/dev/null)" ] || { aw_stalled "stub_is: ps cannot read this shell's own pid, so whether pid $2 is a stub cannot be read"; return 0; }
+  case "$c" in *"$1/"*) return 0 ;; esac
+  return 1
+}
+# stub_live <pid file>: how many of the recorded pids are still the stubs that recorded them.
+stub_live() { local p n=0; [ -f "$1" ] || { echo 0; return 0; }; while read -r p; do [ -n "$p" ] && stub_is "${1%/*}" "$p" && n=$((n+1)); done < "$1"; echo "$n"; }
+# stub_reap <world dir> -- moves <dir>/pids to pids.last (and appends it to pids.all), kills each recorded pid that is still its stub,
+# waits for them to go, and logs "<recorded> <live>" to <dir>/reap.log. Only a pid recorded by a stub this world started is ever signalled; nothing is found by pattern.
 stub_reap() {
   local d="${1:-}" p i=0 n live
   [ -d "$d" ] || return 0
   [ -f "$d/pids" ] || : > "$d/pids"
   cat "$d/pids" > "$d/pids.last"; cat "$d/pids" >> "$d/pids.all"; : > "$d/pids"
-  while read -r p; do [ -n "$p" ] && kill "$p" 2>/dev/null; done < "$d/pids.last"
+  while read -r p; do [ -n "$p" ] && stub_is "$d" "$p" && kill "$p" 2>/dev/null; done < "$d/pids.last"
   # GONE, OR NEVER GOING: a killed stub is dying and never reads blocked; one the kill missed blocks forever.
   while :; do
     live=0; i=1
-    while read -r p; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null || continue; live=1; aw_blocked "$p" || i=0; done < "$d/pids.last"
+    while read -r p; do [ -n "$p" ] && stub_is "$d" "$p" || continue; live=1; aw_blocked "$p" || i=0; done < "$d/pids.last"
     [ "$live" = 0 ] || [ "$i" = 1 ] && break
     sleep 0.1
   done
@@ -3525,7 +3540,7 @@ STUB
 echo $$ >> "${0%/*}/pids"   # the world reaps this pid by number (stub_reap); exec keeps it
 . "$STUB_STREAM_LIB"
 ss_register live
-exec tail -f /dev/null
+: > "${0%/*}/held"; exec tail -f "${0%/*}/held" # empty; its path is how stub_is knows the process
 STUB
     chmod +x "$SB/id" "$SB/sudo" "$SB/sandbox-exec" "$SB/fs_usage" "$SB/logstream"
     : > "$SB/feed"
@@ -4042,7 +4057,7 @@ echo $$ >> "${0%/*}/pids"   # the world reaps this pid by number (stub_reap); ex
 m=live
 case "$*" in *FXTAG=__liveness__\;*) [ -z "${STUB_DEADLIVE:-}" ] || m=deaf ;; esac
 ss_register "$m"
-exec tail -f /dev/null
+: > "${0%/*}/held"; exec tail -f "${0%/*}/held" # empty; its path is how stub_is knows the process
 STUB
     chmod +x "$SL/sandbox-exec" "$SL/logstream"
     : > "$SL/feed"
@@ -4772,8 +4787,8 @@ STUB
     # <world>/pids before its exec; stub_reap, called after every deriver invocation, kills those pids and
     # logs "<recorded> <live>" to <world>/reap.log. The two worlds are $SB (bothstub: also driven through
     # sbx_run, omit_run, all_run, unread_run, iw_run and dw_run) and $SL (lmstub: lm_run, fg_run, ip_run,
-    # mp_run and the lmwt worlds). A process-table grep proves nothing here: liveness is `kill -0` on the
-    # RECORDED pid. The pid files live under $WORK because the hermetic run is `env -i`.
+    # mp_run and the lmwt worlds). A process-table grep proves nothing here: liveness is asked of the
+    # RECORDED pid (stub_is). The pid files live under $WORK because the hermetic run is `env -i`.
     reap_world() { # <label> <world dir>
       local d="$2" inv rec live
       inv="$(grep -c . "$d/reap.log" 2>/dev/null)" || inv=0
@@ -4781,7 +4796,7 @@ STUB
       live="$(awk '{ s += $2 } END { print s + 0 }' "$d/reap.log" 2>/dev/null)"
       TRACE_ARMS=$((TRACE_ARMS+1))
       if [ "$inv" -gt 0 ] && [ "$rec" -gt 0 ] && [ "$live" = 0 ]; then
-        ok "REAP $1: $inv deriver invocations, $rec stub pid(s) recorded in $d/pids.all, 0 live after the reap (kill -0 fails on every recorded pid)"
+        ok "REAP $1: $inv deriver invocations, $rec stub pid(s) recorded in $d/pids.all, 0 live after the reap (no recorded pid is still its stub)"
       else
         bad "REAP $1: $inv invocations, $rec recorded stub pid(s) in $d/pids.all, $live live after the reap — a stub outlived its world, or none was recorded so the arm saw nothing"
       fi
@@ -4793,23 +4808,26 @@ STUB
     RM="$WORK/reapprobe"; mkdir -p "$RM" || broken "mkdir failed"
     cp "${SB:-/nonexistent}/logstream" "$RM/logstream" 2>/dev/null || cp "${SL:-/nonexistent}/logstream" "$RM/logstream" || broken "no logstream stub to probe the reap with"
     : > "$RM/feed"
-    reap_drive() { # prints "<recorded>|<live>" for one stub its starter left running
-      local i rec live
+    reap_drive() { # prints "<recorded>|<known as the stub before the reap, its exec done>|<live>" for one stub its starter left running
+      local i rec own live
       : > "$RM/pids"
       ( STUB_FEED="$RM/feed" "$RM/logstream" </dev/null >/dev/null 2>&1 & )
       # THE STUB'S OWN RECORD, ON A CONDITION WITH NO BOUND (BL-868): a 50-poll cap read a stub slow to start as
       # one never recorded ('0|0'). A stub that never records hangs until the gate's watchdog, never a verdict.
       until [ -s "$RM/pids" ]; do sleep 0.1; done
+      read -r i < "$RM/pids"
+      until case "$(ps -o comm= -p "$i" 2>/dev/null)" in ''|*tail) true ;; *) false ;; esac; do sleep 0.1; done
+      own="$(stub_live "$RM/pids")"
       stub_reap "$RM"
       rec="$(grep -c . "$RM/pids.last")" || rec=0
       live="$(stub_live "$RM/pids.last")"
-      while read -r i; do [ -n "$i" ] && kill "$i" 2>/dev/null; done < "$RM/pids.last"
-      printf '%s|%s' "$rec" "$live"
+      while read -r i; do [ -n "$i" ] && stub_is "$RM" "$i" && kill -KILL "$i" 2>/dev/null; done < "$RM/pids.last"
+      printf '%s|%s|%s' "$rec" "$own" "$live"
     }
     TRACE_ARMS=$((TRACE_ARMS+1))
     RP_C="$(reap_drive)"
-    if [ "$RP_C" = "1|0" ]; then ok "REAP probe: one stub left running by its starter is recorded (1) and reaped (0 live): '$RP_C'"
-    else bad "REAP probe: expected '1|0' (recorded|live), got '$RP_C'"; fi
+    if [ "$RP_C" = "1|1|0" ]; then ok "REAP probe: one stub left running by its starter is recorded (1), known as the stub (1) and reaped (0 live): '$RP_C'"
+    else bad "REAP probe: expected '1|1|0' (recorded|known|live), got '$RP_C'"; fi
     fi
   fi
 fi
@@ -6547,15 +6565,15 @@ SLOT_WV="$SLOT_W"   # the slot-world program a score runs
 # THE CALLER'S REAP (BL-875). every process group slot-world starts, its live-pid control's included, records itself
 # in the SW_GROUPS file this caller names, and this caller kills every recorded group after the world returns, however
 # it ended: a world taken down by SIGKILL runs no EXIT trap, and its groups are not its own, so they outlive it. A
-# group the world already reaped is gone, and the kill finds nothing.
+# group the world has read empty is no longer in the record: its number is free.
 SLOT_REAP_LIB="$SLOT_T/reap.sh"
 cat > "$SLOT_REAP_LIB" <<'SR'
-slot_reap() { # <group record>: kill every recorded group, then its leader by pid
+slot_reap() { # <group record>: kill every recorded group; never a pid alone, which may be another process's by now
   local g
   [ -f "$1" ] || return 0
   while IFS= read -r g; do
     case "$g" in ''|0|*[!0-9]*) continue ;; esac
-    kill -KILL -- "-$g" 2>/dev/null; kill -KILL "$g" 2>/dev/null
+    kill -KILL -- "-$g" 2>/dev/null
   done < "$1"
   return 0
 }
@@ -6599,7 +6617,8 @@ fi
 # the live control and the last recorded group were all up when the kill landed, 0 when one was not, and `exited` when
 # the world exited before writing the gate, with its evidence in $SLOT_T/pre.exit.<arm name>. The world's output goes to
 # $T/world.out and its directory is kept (SW_KEEP).
-# Whatever the verdict, every recorded group and the live control are reaped by their recorded ids before it returns.
+# Whatever the verdict, every group the census still found alive is killed before it returns, the live control's (it leads a group of
+# its own) included; one that was read empty is not signalled again. A world that ended by itself is not signalled either.
 # With a third argument (slot-shellkill) the teardown is that lib's pool_kill_tree applied to the world's shell pid, and the
 # caller's reap does NOT run before the census: the hook's own teardown is the only reaper the census reads.
 slot_kill_drive() { # <slot-world copy> <reap lib> <pool_kill_tree lib, or empty> <arm name>
@@ -6629,14 +6648,16 @@ slot_kill_drive() { # <slot-world copy> <reap lib> <pool_kill_tree lib, or empty
   if [ "$p1" = 1 ]; then p2=0; grep -qx a-hold "$d/order" 2>/dev/null && p2=1; fi
   if [ "$p2" = 1 ]; then p3=0; grep -qx a-stream-up "$d/order" && p3=1; fi
   if [ "$p3" = 1 ]; then p4=0; [ -n "$lp" ] && p4=1; fi
-  if [ "$p4" = 1 ]; then p5=0; kill -0 "$lp" 2>/dev/null && p5=1; fi
+  if [ "$p4" = 1 ]; then p5=0; kill -0 -- "-$lp" 2>/dev/null && p5=1; fi
   if [ "$p5" = 1 ]; then p6=0; [ -n "$g" ] && p6=1; fi
   if [ "$p6" = 1 ]; then p7=0; kill -0 -- "-$g" 2>/dev/null && p7=1; fi
   if [ "$p7" = 1 ]; then p8=0; kill -0 "$swp" 2>/dev/null && p8=1; fi
   printf 'gate=%s a-hold=%s a-stream-up=%s lp-set=%s lp-live=%s g-set=%s g-live=%s world-live=%s' "$p1" "$p2" "$p3" "$p4" "$p5" "$p6" "$p7" "$p8" > "$SLOT_T/pre.parts.$4"
   [ "$p8" = 1 ] && pre=1
   [ "$aw" = 1 ] && pre=exited
-  if [ -n "${3:-}" ]; then
+  if [ "$aw" = 1 ]; then
+    wait "$swp" 2>/dev/null; ( . "$2" && slot_reap "$gf" )
+  elif [ -n "${3:-}" ]; then
     ( . "$3" && pool_kill_tree "$swp" "" "" ) 2>/dev/null; wait "$swp" 2>/dev/null
   else
     kill -KILL "$swp" 2>/dev/null; wait "$swp" 2>/dev/null
@@ -6645,10 +6666,10 @@ slot_kill_drive() { # <slot-world copy> <reap lib> <pool_kill_tree lib, or empty
   while IFS= read -r g; do
     [ -n "$g" ] || continue
     ng=$((ng + 1))
-    aw_wait '! kill -0 -- "-$g" 2>/dev/null' '' 'aw_group_settled "$g"'; [ $? = 2 ] && sv=$((sv + 1))
+    aw_wait '! kill -0 -- "-$g" 2>/dev/null' '' 'aw_group_settled "$g"'; [ $? = 2 ] && { sv=$((sv + 1)); echo "$g" >> "$gf.left"; }
   done < "$gf"
-  if [ -n "$lp" ]; then aw_wait '! kill -0 "$lp" 2>/dev/null' '' 'aw_blocked "$lp"'; [ $? = 2 ] && lv=1; fi
-  slot_reap "$gf"; [ -n "$lp" ] && kill -KILL "$lp" 2>/dev/null
+  if [ -n "$lp" ]; then aw_wait '! kill -0 -- "-$lp" 2>/dev/null' '' 'aw_group_settled "$lp"'; [ $? = 2 ] && { lv=1; echo "$lp" >> "$gf.left"; }; fi
+  slot_reap "$gf.left"
   printf '%s|%s|%s|%s' "$pre" "$ng" "$sv" "$lv"
 }
 SLOT_ARMS=$((SLOT_ARMS+1))
@@ -6665,20 +6686,20 @@ else bad "SLOT KILL: expected '1|2|0|0' (pre|groups|surviving|live), got '$_k' (
 # record, so a child that failed to record itself is still seen. Prints "<pre>|<recorded groups>|<A surviving>", pre=1
 # when the gate, the pid file, A's live group and the world were all present when the KILL landed.
 slot_fork_drive() { # <slot-world copy>
-  local T gf swp d ap pre=0 ng sv=0
+  local T gf swp d ap pre=0 ng sv=0 aw
   T="$(mktemp -d "$SLOT_T/fk.XXXXXX")" || broken "mktemp failed for the slot-forkkill world"
   gf="$T/groups"; : > "$gf"
   ( inproc TMPDIR="$T" SW_GROUPS="$gf" SW_FORK_GATE="$T/gate" -- "$1" "$DERIVER" "$HOOK" hold ) >/dev/null 2>&1 &
   swp=$!
-  aw_wait '[ -e "$T/gate" ]' 'echo "$swp"' ''
+  aw_wait '[ -e "$T/gate" ]' 'echo "$swp"' ''; aw=$?
   d="$(ls -d "$T"/slot-world.*/hold 2>/dev/null | head -1)"
   ap="$(cat "$d/apid" 2>/dev/null)"
   if [ -e "$T/gate" ] && grep -qx a-hold "$d/order" 2>/dev/null && [ -n "$ap" ] && kill -0 -- "-$ap" 2>/dev/null && kill -0 "$swp" 2>/dev/null; then pre=1; fi
-  kill -KILL "$swp" 2>/dev/null; wait "$swp" 2>/dev/null
+  [ "$aw" = 1 ] || kill -KILL "$swp" 2>/dev/null; wait "$swp" 2>/dev/null
   slot_reap "$gf"
   ng="$(grep -c . "$gf")" || ng=0
   if [ -n "$ap" ]; then aw_wait '! kill -0 -- "-$ap" 2>/dev/null' '' 'aw_group_settled "$ap"'; [ $? = 2 ] && sv=1; fi
-  [ -n "$ap" ] && { kill -KILL -- "-$ap" 2>/dev/null; kill -KILL "$ap" 2>/dev/null; }
+  [ "$sv" = 1 ] && kill -KILL -- "-$ap" 2>/dev/null
   printf '%s|%s|%s' "$pre" "$ng" "$sv"
 }
 SLOT_ARMS=$((SLOT_ARMS+1))

@@ -45,7 +45,7 @@ export TMPDIR="$JY_RUN"
 jy_freeze_tree() { kill -STOP "$1" 2>/dev/null; for _c in $(pgrep -P "$1" 2>/dev/null); do jy_freeze_tree "$_c"; done; }
 jy_term_tree()   { for _c in $(pgrep -P "$1" 2>/dev/null); do jy_term_tree "$_c"; done; kill -TERM "$1" 2>/dev/null; kill -CONT "$1" 2>/dev/null; }
 jy_cleanup() {
-  _jp="$(jobs -p)"
+  _jp="$(jobs -pr)" # running ones only: the number of a job that has ended is free
   for _p in $_jp; do jy_freeze_tree "$_p"; done
   for _p in $_jp; do jy_term_tree "$_p"; done
   wait 2>/dev/null

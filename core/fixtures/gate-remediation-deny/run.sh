@@ -1689,6 +1689,14 @@ hd_blocked() { # <pid>: alive, in state S/I/T, no signal pending
   case "$pd" in ''|*[!0]*) return 1 ;; esac
 }
 HD="$W.hang.hd"; mkdir -p "$HD"
+# hd_res <pid>: sets HD_PP to the parent of the resolver that recorded this pid, or to nothing when the pid is no longer that
+# resolver: its command line names this world's copy of the script.
+hd_res() {
+  local x
+  HD_PP=""; x="$(ps -ww -o ppid= -o command= -p "$1" 2>/dev/null)"
+  [ -n "$x" ] || [ -n "$(ps -o pid= -p "$$" 2>/dev/null)" ] || { echo "FIXTURE BROKEN: ps cannot read this shell's own pid, so whether the resolver is gone cannot be read" >&2; exit 2; }
+  case "$x" in *"${W##*/}.hang/scripts/ai-dlc/artifact-path-config.sh"*) read -r HD_PP x <<< "$x" ;; esac
+}
 hd_run() { # <hook> <tag> -> HD_OUT, HD_PID, HD_HUNG (1: seen waiting on the blocked resolver), HD_REL (1: marker)
   local h="$1" f="$HD/$2.fifo" pf="$HD/$2.pid" mk="$HD/$2.released" dp r hp k st kids
   rm -f "$pf" "$mk" "$f"; mkfifo "$f" && [ -p "$f" ] || { echo "FIXTURE ERROR: cannot make $f" >&2; exit 2; }
@@ -1699,7 +1707,7 @@ hd_run() { # <hook> <tag> -> HD_OUT, HD_PID, HD_HUNG (1: seen waiting on the blo
   while kill -0 "$dp" 2>/dev/null; do
     r="$(cat "$pf" 2>/dev/null)"
     case "$r" in ''|*[!0-9]*) sleep 0.05; continue ;; esac
-    hp="$(ps -o ppid= -p "$r" 2>/dev/null | tr -d ' ')"
+    hd_res "$r"; hp="$HD_PP"
     # ORDER IS THE PROOF. The watcher is read gone FIRST, and the resolver blocked with nothing pending
     # AFTER: a watcher that left by killing the resolver has already sent the signal, so from then on
     # the resolver is dead, exiting or carries it pending -- never read blocked. Read the other way
@@ -1724,10 +1732,12 @@ if denied "$HD_OUT" && [ "$HD_HUNG" = 0 ]; then ok "3b: a hung scan-roots resolv
 else bad "3b: a hung scan-roots resolver: the product edit was not DENIED by a hook that gave up (hung=$HD_HUNG)"; fi
 # THE RESOLVER IS GONE, by the pid it recorded -- never by a process-table grep -- and it was KILLED:
 # its marker is absent, so the fifo release after the verdict is not what ended it. A missing pid file
-# means the resolver never ran, and then the bound above was never exercised.
+# means the resolver never ran, and then the bound above was never exercised. In the passing case the resolver has long ended,
+# so a live pid is scored, and killed, only while hd_res knows it.
 case "$HD_PID" in
   ''|*[!0-9]*) bad "3b: the hung resolver never recorded its pid, so the bound above was never exercised" ;;
-  *) if kill -0 "$HD_PID" 2>/dev/null; then
+  *) hd_res "$HD_PID"
+     if [ -n "$HD_PP" ]; then
        kill "$HD_PID" 2>/dev/null
        bad "3b: the hung resolver (pid $HD_PID) was still alive after the hook returned -- abandoned but not reaped"
      elif [ "$HD_REL" = 1 ]; then

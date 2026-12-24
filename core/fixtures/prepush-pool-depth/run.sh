@@ -1242,6 +1242,7 @@ tl_drive() {
       launched) p="$b" ;;
       frozen) n=$((n + 1)); fz="$fz $b"; sh="$sh $c" ;;
       fallback-*) fb="${fb:-$a}" ;;
+      subject-exit) p=""; break ;; # it has ended, so its number is free: the teardown neither signals it nor waits on it
       *) break ;;
     esac
   done
@@ -1249,14 +1250,14 @@ tl_drive() {
     # THE CONTROL, the drive alive: it answers a probe, and then both shims are still in their watchers' groups
     printf 'probe\n' >&3
     # the reply is MATCHED: the loop reads past any line other than the sub-drive's `marker` reply, and it cannot spin, because a read on fd 7 blocks rather than fails
-    while read -r a b <&7 && [ "$a" != marker ]; do :; done
+    while read -r a b <&7 && [ "$a" != marker ]; do [ "$a" != subject-exit ] || p=""; done
     l=""; for c in $fz; do l="$l"$'\n'"$(pgrep -g "$c" 2>/dev/null)"; done
     al="$a:$(td_inl "$l" $sh):$(tl_held "$d/s/life")"
   else
     al="nofreeze:${fb:-$a}:$n"; n=0
   fi
-  # THE SUB-DRIVE DIES, by its recorded pid; once reaped none of its descriptors is open
-  kill -KILL "$sd"; wait "$sd" 2>/dev/null
+  # THE SUB-DRIVE DIES, by its recorded pid while it runs (one that said `failed` has ended); once reaped none of its descriptors is open
+  case $'\n'"$(jobs -pr)"$'\n' in *$'\n'"$sd"$'\n'*) kill -KILL "$sd" ;; esac; wait "$sd" 2>/dev/null
   wr="$(tl_held "$d/s/life")"
   if [ "$n" != 2 ]; then res=nofreeze
   elif [ "$wr" = free ]; then

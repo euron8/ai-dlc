@@ -56225,3 +56225,71 @@ Related: BL-1373, BL-1376 (the pool), BL-1091 (the pre-suite queue), BL-1383 (th
 Provenance: batch 286, cluster PRESUITEPOOL.
 
 verify: manual
+## BL-1376 — the slot pool does not see every fixture run, and its size is set by hand
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/slot-pool.sh` and `core/scripts/pool-run.sh`.
+
+**PARTIAL (v0.1391.0; batch 286, clusters POOLRUN and AUTOTUNE).** Items 1 and 2 are built. Items 3, 4 and 5 are open, and item 2's done condition is still to be read from the pool's log on real runs.
+
+**LANDED (v0.1395.0).** Batch 286, cluster POOLFINISH, owner ai-dlc-fa. Items 3 and 5 are built, item 4 is built as reworded below, and item 2's done condition is met. Closed on the operator's ruling, relayed by the lead.
+
+Goal: the pool sees and sizes all fixture load on a box. One done condition: a fixture run started by any documented command holds a slot, and the pool sets its own total from what the box shows, with no hand edit of the policy.
+
+Work list:
+
+1. BUILT. A direct run takes a slot. `core/scripts/pool-run.sh <fixture>` and `pool-run.sh -- <command>` hold one slot of the box's pool while the child runs. The commands in `CLAUDE.md`, `.claude/agents/ai-dlc-hand-writer.md` and rule C1 of `.claude/rules/fixture-contract.md` name it. A run typed as `bash core/fixtures/<fx>/run.sh` still takes none.
+   - BUILT and registered. `scripts/deny-direct-fixture-run.sh`, a tool hook for this repository's sessions, refuses a fixture run or a `hermetic-run.sh` typed without `pool-run.sh` and prints the pooled command. It is registered in `.claude/settings.local.json` since 0.1389.0. Not yet shown: a refusal in a session started after that; a session already open then does not load it. Its known gaps are in its header; its cells are `core/fixtures/direct-run-deny`.
+2. BUILT. The pool tunes its own total. The first start on a box is at the processor count; every later one takes the last total the tuner recorded in `slot-pool/auto`, whatever the policy says. Every 30 s while a run is live, a shell that holds one slot included, one run times a fixed loop and reads whether it queued for a processor. One reading moves the total one step, an eighth and at least 1: down when it queued, whatever is held; up when it did not and every slot in force is held. No upper limit; the lower one is 1. A run that names no width starts a worker for each unit, so the slots are the only gate. The policy's `total` applies only while tuning is off, and 0 still starts nothing. Where the caller named no store the first run writes the policy. The release record is not an input. Done condition, read from the pool log on real runs: each UP and DOWN moves exactly one step, each DOWN beside a `waited` reading and each UP beside a `clear` one with every slot held; the first tuned start is at the processor count and each later start at the last logged total. Met: read from the log at 01:39 EST Dec 24, 13 tuner lines and 10 later starts, the first tuned start at 30 on 30 processors. That `set tune off` puts the policy's total in force at once is shown by a cell of `core/fixtures/slot-pool`, "tunesw: with tuning off the policy's total applies at once and nothing is read; switched on again the tuner's last total is back".
+3. BUILT. The items BL-1375 carried here. A starting run moves `slot-pool/log`, and `slot-pool/done`, to `<file>.1`, over the one before, once its first line is more than seven days old, so each keeps at most the last file and the one before it. Every `log` line now begins with epoch seconds; the older format is still read. The release record keeps being written and is not an input of the tuner (item 2). Cells `begin` and `trim`.
+4. BUILT, as reworded: no test signals a process id that may no longer be its own. One tuner cell's shell died once under load, in the member pre-check of 2026-12-23 (`tune: mixed readings` of `core/fixtures/slot-pool` printed 14 of its 25 totals and then nothing; red at 20:27:44 EST Dec 23 2026, the kept output's file time). The cause of that red is not established. The shell most likely ended by a stray signal: several statements in the tests could send one to a number the system had given to another process, and no kept output names the sender. One such statement hitting that cell was estimated at about 2 in 10,000 per run. Those statements were a defect on their own and are gone from `readset-skip`, `consumer-suite-pool`, `prepush-pool-depth`, `snapshot-archive-rotate`, `implementation-join-yield`, `wait-stale-deliverable`, `gate-remediation-deny` and `slot-pool`: a recorded id is signalled, waited on or counted only while it is a running child of the shell that started it, or a look at the process (`ps`, `pgrep` or `lsof`) shows it as the recorded one, and a group only until it was once seen empty. If it happens again, the `status <n>` line `st_tune` prints names the signal: 137 a KILL, 143 a TERM, 128 a refused fork. The operator's rule: "the load only reds could probably be closed if they haven't reproduced within the last 24 hours". The 24 hours end at 20:27 EST Dec 24: a recurrence before then reopens this item, one after it is a new finding.
+5. BUILT. A starting run removes the slot rows of runs that are gone, whatever their number, each under its own take-over file, so a row another run took over meanwhile stays. A dead row behind a dead take-over stays until a claim reaches it. Cell `begin`.
+
+Result, item 1: the `pool-run` cells of `core/fixtures/slot-pool`; which cell fails on which mutant is in the commit message.
+
+Result, item 2: its cells `tune`, `tunesw`, `tick`, `held`, `box`, `first`, `over`, `live`, `hookunits` and `hookcold`, by the same rule. Not measured: a real run, and Linux, where the control-group reads ran on stand-in files only.
+
+Known limits of item 2:
+
+- It reads queueing for a processor and nothing else, so it can raise the total on a box short of disk, memory or kernel time. `set tune off` is the hand remedy.
+- A box that stays saturated loses one step every 30 s, down to 1, the slots of long units that are still running included.
+- A holder of one slot killed with KILL leaves its background shell for up to 30 s; it holds no slot and no descriptor of the holder.
+- While a run of a version without the tuner holds or waits for a slot nothing is read and the policy's total applies; afterwards the tuner's last total is back.
+- The fixture does not run two real runs side by side: another run's slots and wait files stand in for the second one. That case is not shown by any test; the readings of the pool's log under item 2 are from real runs.
+
+Known limits of item 1:
+
+- A command run through `pool-run.sh --` that sets `PREPUSH_POOL_DEPTH=0` for a program that takes a slot of its own can wait for ever when every slot is held by such commands. The usage text says never to wrap a push, the seeder or the pre-check.
+- A `kill -9` of `pool-run.sh` alone leaves its child running with the slot reclaimed.
+- `pool-run.sh` prints its `slot pool:` lines only when it had to wait: a run that takes a slot at once prints nothing about the pool.
+
+Related: BL-1373 (the pool), BL-1375 (order inside a class, the release record), BL-868 (zero tests depend on load).
+
+Provenance: batch 286, cluster POOLRUN, owner ai-dlc-53.
+
+verify: manual
+
+## BL-1379 — when a test in the pre-check gives no verdict, the output that says why is deleted
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: `scripts/pregate-self-check.sh` and `scripts/census-consumer-layout.sh`.
+
+**PARTIAL (v0.1391.0; batch 286, cluster AUTOTUNE).** Items 1 and 2 are built. Items 3 and 4 are open.
+
+**LANDED (v0.1395.0).** Batch 286, cluster POOLFINISH, owner ai-dlc-fa. Items 3 and 4 are built. What caused the exit under Evidence is still not established.
+
+Goal: the pre-check's cannot-run exit keeps the seeder's and the census's whole output and prints the seeder's diagnosis line. One done condition: the next such exit names its cause from what it printed and kept, with no second run.
+
+Evidence: one unexplained cannot-run exit on 6ff01afa6, 00:19-00:22 EST Dec 24, pool off, 21 consumer units running beside 16 plain. The seeder's diagnosis was cut from the five printed lines and its directory was gone.
+
+Work list:
+
+1. BUILT. `scripts/pregate-self-check.sh`, `seed_set` and `psc_cannot_keep`: the exit prints every `seed-verdict-store:` line, then the last five lines, then the directory it keeps, `<git common dir>/ai-dlc-pregate-red/cannot-run.<e|f>/`.
+2. BUILT. `scripts/census-consumer-layout.sh:128`: a consumer unit whose `mktemp -d /tmp/cu.XXXXXX` failed ended with exit 0 and no line that names it as it ended. It now prints `<fixture>@consumer no verdict: could not make a temp dir under /tmp`; the census counts it as no verdict, as before. Cell `b_nomk` of `core/fixtures/seed-verdict-store-red-print`.
+3. BUILT. `scripts/seed-verdict-store.sh`: the seeder waited for a shell around the census, so it could read the census's output while the census still ran, and nothing checked that the census had ended. It now waits for the census itself. A census that ends with any status but 0 or 1 makes the seeder refuse (exit 2) with that status, the number of units that have a verdict and the census's last lines, and print no `@consumer rc=` line. A stopped seeder waits for the census and, with `--keep`, keeps its output. Not shown to be what happened. Cells `s_kill` and `s_stop` of `core/fixtures/seed-verdict-store-red-print`.
+4. BUILT. `scripts/census-consumer-layout.sh`: a census stopped by INT, TERM or HUP says so in one line with how many selected units have a verdict, each unit then running prints `<fixture>@consumer no verdict: stopped by <signal>` and removes its `/tmp/cu.*` directory, and a stopped census removes its tree only when its units have ended. Cells `b_stop_off` and `b_stop_on`.
+
+Related: BL-1272 (the red unit's keep).
+
+Provenance: batch 286, cluster AUTOTUNE, owner ai-dlc-53.
+
+verify: manual
+

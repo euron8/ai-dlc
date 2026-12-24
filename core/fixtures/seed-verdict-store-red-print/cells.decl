@@ -6,3 +6,5 @@ cli scripts/seed-verdict-store.sh control
 cli scripts/seed-verdict-store.sh s-none
 cli scripts/seed-verdict-store.sh s-skip
 cli scripts/seed-verdict-store.sh s-term
+# A seeder that is sent a TERM while its census runs: a signal needs a process of its own.
+cli scripts/seed-verdict-store.sh s-stop
