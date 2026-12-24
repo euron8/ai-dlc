@@ -2229,17 +2229,19 @@ fi
 # pull that first delivers the classifier is scoped by it; only where <theirs> carries none is the
 # consumer's installed copy used. Root is the parent of <artifact-dir>, the consumer itself.
 #
-# THE CLASSIFIER IS CONSULTED ONLY WHEN A ROW IS POSSIBLE: some fenced hit, or some listed file the
-# scan could not open. A corpus with neither draws no row before scoping and none after, so the
-# answer is the same with every past sprint deleted and nothing is spent learning it.
+# THE LISTING IS CLASSIFIED BEFORE ANY ARTIFACT IS OPENED, whenever the scan is due, and the scan is then handed
+# only the CURRENT and LIVING files. A PAST or HISTORY file is set aside UNOPENED: VD_DROPPED holds one
+# `<TOKEN><TAB><count>` line per class (PAST, HISTORY), and is empty when both are 0. It is a count of files, and says
+# nothing about whether any of them carries a derivation.
 #
-# A CLASSIFIER THAT CANNOT RUN IS LOUD, NEVER A GUESS. VD_SCOPE_ERR then names why and every count
-# is left unscoped; each caller turns it into its own refusal (a DECISION row here, `refuse` in the
-# helper). Dropping the scan, or keeping it unscoped and silent, would be the guessed scope the
-# ruling forbids.
+# A CLASSIFIER THAT CANNOT ANSWER IS LOUD WHERE IT MATTERS, NEVER A GUESS. The whole listing is then scanned, and
+# VD_SCOPE_ERR names why only if that scan finds a hit or a file it could not open; every count is left
+# unscoped, and each caller turns it into its own refusal (a DECISION row here, `refuse` in the helper).
+# A corpus with neither draws no row whatever the scope is, so it stays silent.
 vd_join() {
   VD_MOVED=""; VD_LISTED=0; VD_SCAN=""; VD_SCANNED=0; VD_HITS=0; VD_NF=0; VD_FILES=""; VD_SCOPE_ERR=""; VD_DROPPED=""
-  local _vt _vr _vrc _vc
+  # _ve: why the classifier could not answer, held until the full scan shows whether it matters. _vk: the scan reads the kept list.
+  local _vt _vr _vrc _vc _ve="" _vk=0
   # Consumer-relative, because that is how an artifact writes a path. `map_consumer` is the one
   # mapper this program has (loaded from preclassify.sh above); a private table here is the
   # defect I17 exists to prevent.
@@ -2248,51 +2250,10 @@ vd_join() {
   VD_LISTED="$(find "$4" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
   case "${VD_LISTED:-0}" in ''|*[!0-9]*) VD_LISTED=0 ;; esac
   if { [ -n "${VD_MOVED:-}" ] || [ "${VD_ALL:-0}" = 1 ]; } && [ "$VD_LISTED" -gt 0 ]; then
-    # THE NEEDLES RIDE IN `-v`, NOT IN A FILE awk OPENS. `getline < file` returns -1 for an
-    # unopenable file and 0 for an empty one and raises nothing, so a needle set that failed to
-    # load scores every artifact as a non-instance and the run reads clean. A `-v` that did not
-    # bind is visible as an empty split. `|` is the separator because it cannot occur in a path
-    # this mapper emits, and `awk -v` carries no newline at all.
-    #
-    # EACH INVOCATION REPORTS WHAT IT OPENED. `xargs` splits the corpus into batches, so the
-    # counts are summed below and compared against the `find` listing: a batch that never ran
-    # produces the same empty stdout as a batch that matched nothing.
-    #
-    # EACH BATCH ALSO NAMES ITS HIT FILES, one `F<TAB>hits<TAB>path` line per file, and each file
-    # it OPENED, one `O<TAB>path` line, and the count line stays the only line whose first field
-    # is numeric. The sums skip the `F` and `O` lines, so the three counts the rows print are
-    # computed exactly as they were before the file names rode along; the names are what the
-    # scoping below re-counts over.
-    #
-    # OPENED IS COUNTED BY A PROBE READ IN BEGIN, NOT BY `FNR == 1`. An EMPTY file has no first
-    # record, so a counter on `FNR == 1` scores it unopened, and one zero-byte log in the corpus
-    # turns every pull into `artifact-derivations-unreadable` -- measured on the reference
-    # consumer, 4556 of 4557 on the 0.614.0 -> 0.618.0 reconcile. `getline` answers -1 only for a
-    # file it cannot open and 0 for an empty one, which is exactly the distinction wanted here.
-    VD_SCAN="$(find "$4" -type f -name '*.md' -print0 2>/dev/null \
-      | xargs -0 awk -v paths="$VD_MOVED" -v all="${VD_ALL:-0}" '
-          BEGIN { n = split(paths, A, "|"); for (i = 1; i <= n; i++) if (A[i] != "") P[A[i]] = 1
-                  for (i = 1; i < ARGC; i++) if ((getline _vl < ARGV[i]) >= 0) { files++; printf "O\t%s\n", ARGV[i]; close(ARGV[i]) } }
-          FNR == 1 { infence = 0 }
-          /^[[:blank:]]*```derived[[:blank:]]*$/ { infence = 1; next }
-          infence && /^[[:blank:]]*```[[:blank:]]*$/ { infence = 0; next }
-          infence && /^[[:blank:]]*\$ / {
-            if (all == 1) { hits++; H[FILENAME]++ }
-            else for (p in P) if (index($0, p) > 0) { hits++; H[FILENAME]++; break }
-          }
-          END { m = 0; for (f in H) { m++; printf "F\t%d\t%s\n", H[f], f }; printf "%d\t%d\t%d\n", files + 0, hits + 0, m }
-        ' 2>/dev/null)"
-    VD_FILES="$(printf '%s\n' "$VD_SCAN" | awk -F'\t' '$1 == "F" { sub(/^F\t[0-9]+\t/, ""); print }' | sort -u)"
-    VD_SCANNED="$(printf '%s\n' "$VD_SCAN" | awk -F'\t' '$1 != "F" && $1 != "O" {a+=$1} END{print a+0}')"
-    VD_HITS="$(printf '%s\n' "$VD_SCAN" | awk -F'\t' '$1 != "F" && $1 != "O" {a+=$2} END{print a+0}')"
-    VD_NF="$(printf '%s\n' "$VD_SCAN" | awk -F'\t' '$1 != "F" && $1 != "O" {a+=$3} END{print a+0}')"
-    case "${VD_SCANNED:-0}" in ''|*[!0-9]*) VD_SCANNED=0 ;; esac
-    case "${VD_HITS:-0}" in ''|*[!0-9]*) VD_HITS=0 ;; esac
-    case "${VD_NF:-0}" in ''|*[!0-9]*) VD_NF=0 ;; esac
-    if [ "$VD_HITS" -gt 0 ] || [ "$VD_SCANNED" -lt "$VD_LISTED" ]; then
-      _vr="${4%/*}"
-      _vt="$(mktemp -d "${TMPDIR:-/tmp}/vd-join.XXXXXX" 2>/dev/null)" \
-        || { VD_SCOPE_ERR="could not create a scratch directory for the scope classifier"; return 0; }
+    _vr="${4%/*}"
+    if ! _vt="$(mktemp -d "${TMPDIR:-/tmp}/vd-join.XXXXXX" 2>/dev/null)"; then
+      _vt=""; _ve="could not create a scratch directory for the scope classifier"
+    else
       mkdir -p "$_vt/scripts" "$_vt/schemas" 2>/dev/null
       _vc="$_vt/scripts/check-owed-derivations.sh"
       if git -C "$1" show "${3}:core/scripts/check-owed-derivations.sh" > "$_vc" 2>/dev/null \
@@ -2302,47 +2263,90 @@ vd_join() {
       elif [ -f "$_vr/scripts/ai-dlc/check-owed-derivations.sh" ]; then
         # A distribution that does not carry the classifier at <theirs> cannot be the one that
         # scopes; the consumer's installed copy, beside its own sprint-status.sh, is the next
-        # real classifier. One too old for --scope-batch exits 2, which is the loud refusal below.
+        # real classifier. One too old for --scope-batch exits 2, a classifier that could not answer.
         _vc="$_vr/scripts/ai-dlc/check-owed-derivations.sh"
       else
         _vc=""
-        VD_SCOPE_ERR="neither the distribution at ${3} (core/scripts/check-owed-derivations.sh, core/scripts/sprint-status.sh, core/schemas/sprint-status.json) nor this consumer (scripts/ai-dlc/check-owed-derivations.sh) carries the scope classifier, so which artifacts belong to the current sprint cannot be classified"
+        _ve="neither the distribution at ${3} (core/scripts/check-owed-derivations.sh, core/scripts/sprint-status.sh, core/schemas/sprint-status.json) nor this consumer (scripts/ai-dlc/check-owed-derivations.sh) carries the scope classifier, so which artifacts belong to the current sprint cannot be classified"
       fi
       if [ -n "$_vc" ]; then
         # Every LISTED file, root-relative, one per line: the classifier refuses a blank line, and
-        # `find` never emits one, so the input is exactly the listing.
-        find "$4" -type f -name '*.md' 2>/dev/null \
-          | awk -v r="$_vr/" 'index($0, r) == 1 { print substr($0, length(r) + 1) }' > "$_vt/rel"
-        AI_DLC_PROJECT_ROOT="$_vr" bash "$_vc" --scope-batch \
-          < "$_vt/rel" > "$_vt/cls" 2> "$_vt/cls.err"
-        _vrc=$?
-        if [ "$_vrc" -ne 0 ]; then
-          VD_SCOPE_ERR="the scope classifier (check-owed-derivations.sh --scope-batch, from ${3}) exited ${_vrc}: $(head -2 "$_vt/cls.err" | tr '\n' ' ')"
-        elif [ "$(awk 'END { print NR + 0 }' "$_vt/cls")" -ne "$VD_LISTED" ]; then
-          VD_SCOPE_ERR="the scope classifier answered for $(awk 'END { print NR + 0 }' "$_vt/cls") of ${VD_LISTED} listed artifact file(s)"
+        # `find` never emits one, so the input is exactly the listing. find's own status is not read (one
+        # unreadable directory sets it); a listing cut short is caught by the count of answers below.
+        find "$4" -type f -name '*.md' > "$_vt/all" 2>/dev/null
+        if ! awk -v r="$_vr/" 'index($0, r) == 1 { print substr($0, length(r) + 1) }' "$_vt/all" > "$_vt/rel" 2>/dev/null; then
+          _ve="could not write the artifact listing for the scope classifier"
         else
-          # RE-COUNT OVER THE KEPT SET. Every number the rows print, and VD_FILES, now describes only
-          # CURRENT and LIVING files, so `VD_SCANNED -lt VD_LISTED` still means a kept file went unread.
-          printf '%s\n' "$VD_SCAN" > "$_vt/scan"
-          VD_LISTED="$(awk -F'\t' '$1 == "CURRENT" || $1 == "LIVING" { n++ } END { print n + 0 }' "$_vt/cls")"
-          VD_SCANNED="$(awk -F'\t' -v r="$_vr/" 'FNR == NR { if ($1 == "CURRENT" || $1 == "LIVING") K[r substr($0, length($1) + 2)] = 1; next }
-                          $1 == "O" && (substr($0, 3) in K) { n++ } END { print n + 0 }' "$_vt/cls" "$_vt/scan")"
-          awk -F'\t' -v r="$_vr/" 'FNR == NR { if ($1 == "CURRENT" || $1 == "LIVING") K[r substr($0, length($1) + 2)] = 1; next }
-                 $1 == "F" { p = $0; sub(/^F\t[0-9]+\t/, "", p); if (p in K) printf "%s\t%s\n", $2, p }' \
-            "$_vt/cls" "$_vt/scan" > "$_vt/kept"
-          # The hit-bearing files the scope DROPPED, as `<TOKEN><TAB><root-relative path>`, so a caller
-          # can name each one rather than let it vanish: out of scope is not the same as absent.
-          VD_DROPPED="$(awk -F'\t' -v r="$_vr/" 'FNR == NR { if ($1 == "PAST" || $1 == "HISTORY") D[r substr($0, length($1) + 2)] = $1; next }
-                 $1 == "F" { p = $0; sub(/^F\t[0-9]+\t/, "", p); if (p in D) printf "%s\t%s\n", D[p], substr(p, length(r) + 1) }' \
-            "$_vt/cls" "$_vt/scan" | LC_ALL=C sort -t "$(printf '\t')" -k2,2)"
-          VD_HITS="$(awk -F'\t' '{ a += $1 } END { print a + 0 }' "$_vt/kept")"
-          VD_NF="$(awk 'END { print NR + 0 }' "$_vt/kept")"
-          VD_FILES="$(awk -F'\t' '{ print substr($0, length($1) + 2) }' "$_vt/kept" | sort -u)"
+          AI_DLC_PROJECT_ROOT="$_vr" bash "$_vc" --scope-batch \
+            < "$_vt/rel" > "$_vt/cls" 2> "$_vt/cls.err"
+          _vrc=$?
+          if [ "$_vrc" -ne 0 ]; then
+            _ve="the scope classifier (check-owed-derivations.sh --scope-batch, from ${3}) exited ${_vrc}: $(head -2 "$_vt/cls.err" | tr '\n' ' ')"
+          elif [ "$(awk 'END { print NR + 0 }' "$_vt/cls")" -ne "$VD_LISTED" ]; then
+            _ve="the scope classifier answered for $(awk 'END { print NR + 0 }' "$_vt/cls") of ${VD_LISTED} listed artifact file(s)"
+          elif ! awk -F'\t' -v r="$_vr/" '$1 == "CURRENT" || $1 == "LIVING" { print r substr($0, length($1) + 2) }' "$_vt/cls" > "$_vt/kept" 2>/dev/null; then
+            _ve="could not write the list of the current sprint's and the living artifact files"
+          else
+            # Every number the rows print, and VD_FILES, describes only the kept files from here on. VD_LISTED is counted from
+            # the answers, not from the list the scan reads, so a list cut short reads as a kept file that went unread.
+            _vk=1
+            VD_LISTED="$(awk -F'\t' '$1 == "CURRENT" || $1 == "LIVING" { n++ } END { print n + 0 }' "$_vt/cls")"
+            # The files set aside, as `<TOKEN><TAB><count>`, one line per class. None of them is opened.
+            VD_DROPPED="$(awk -F'\t' '$1 == "PAST" || $1 == "HISTORY" { n[$1]++ } END { if (n["PAST"] + n["HISTORY"] > 0) printf "PAST\t%d\nHISTORY\t%d\n", n["PAST"], n["HISTORY"] }' "$_vt/cls")"
+          fi
         fi
       fi
-      rm -f "$_vt/scripts/check-owed-derivations.sh" "$_vt/scripts/sprint-status.sh" "$_vt/schemas/sprint-status.json" \
-            "$_vt/rel" "$_vt/cls" "$_vt/cls.err" "$_vt/scan" "$_vt/kept" 2>/dev/null
-      rmdir "$_vt/scripts" "$_vt/schemas" "$_vt" 2>/dev/null
+    fi
+    # AN EMPTY KEPT SET STARTS NO SCAN: awk with no operand reads stdin, and an xargs that runs its command on empty
+    # input would start exactly that.
+    if [ "$_vk" -eq 0 ] || [ "$VD_LISTED" -gt 0 ]; then
+      # THE NEEDLES RIDE IN `-v`, NOT IN A FILE awk OPENS. `getline < file` returns -1 for an
+      # unopenable file and 0 for an empty one and raises nothing, so a needle set that failed to
+      # load scores every artifact as a non-instance and the run reads clean. A `-v` that did not
+      # bind is visible as an empty split. `|` is the separator because it cannot occur in a path
+      # this mapper emits, and `awk -v` carries no newline at all.
+      #
+      # EACH INVOCATION REPORTS WHAT IT OPENED. `xargs` splits the corpus into batches, so the
+      # counts are summed below and compared against VD_LISTED: a batch that never ran
+      # produces the same empty stdout as a batch that matched nothing.
+      #
+      # EACH BATCH ALSO NAMES ITS HIT FILES, one `F<TAB>hits<TAB>path` line per file, and each file
+      # it OPENED, one `O<TAB>path` line, and the count line stays the only line whose first field
+      # is numeric. The sums skip the `F` and `O` lines. An awk that meets a file it cannot open ends there and prints
+      # no count line, so over the kept files VD_SCANNED is the number of `O` lines, which BEGIN had already printed.
+      #
+      # OPENED IS COUNTED BY A PROBE READ IN BEGIN, NOT BY `FNR == 1`. An EMPTY file has no first
+      # record, so a counter on `FNR == 1` scores it unopened, and one zero-byte log in the corpus
+      # turns every pull into `artifact-derivations-unreadable` -- measured on the reference
+      # consumer, 4556 of 4557 on the 0.614.0 -> 0.618.0 reconcile. `getline` answers -1 only for a
+      # file it cannot open and 0 for an empty one, which is exactly the distinction wanted here.
+      #
+      # The kept list is one path a line: a path holding a newline never reaches it, because the classifier's answers
+      # then do not match the listing's count.
+      VD_SCAN="$(if [ "$_vk" -eq 1 ]; then tr '\n' '\0' < "$_vt/kept"; else find "$4" -type f -name '*.md' -print0 2>/dev/null; fi \
+        | xargs -0 awk -v paths="$VD_MOVED" -v all="${VD_ALL:-0}" '
+            BEGIN { n = split(paths, A, "|"); for (i = 1; i <= n; i++) if (A[i] != "") P[A[i]] = 1
+                    for (i = 1; i < ARGC; i++) if ((getline _vl < ARGV[i]) >= 0) { files++; printf "O\t%s\n", ARGV[i]; close(ARGV[i]) } }
+            FNR == 1 { infence = 0 }
+            /^[[:blank:]]*```derived[[:blank:]]*$/ { infence = 1; next }
+            infence && /^[[:blank:]]*```[[:blank:]]*$/ { infence = 0; next }
+            infence && /^[[:blank:]]*\$ / {
+              if (all == 1) { hits++; H[FILENAME]++ }
+              else for (p in P) if (index($0, p) > 0) { hits++; H[FILENAME]++; break }
+            }
+            END { m = 0; for (f in H) { m++; printf "F\t%d\t%s\n", H[f], f }; printf "%d\t%d\t%d\n", files + 0, hits + 0, m }
+          ' 2>/dev/null)"
+      VD_FILES="$(printf '%s\n' "$VD_SCAN" | awk -F'\t' '$1 == "F" { sub(/^F\t[0-9]+\t/, ""); print }' | sort -u)"
+      VD_SCANNED="$(printf '%s\n' "$VD_SCAN" | awk -F'\t' -v k="$_vk" '$1 == "O" {o++} $1 != "F" && $1 != "O" {a+=$1} END{print (k == 1 ? o : a)+0}')"
+      VD_HITS="$(printf '%s\n' "$VD_SCAN" | awk -F'\t' '$1 != "F" && $1 != "O" {a+=$2} END{print a+0}')"
+      VD_NF="$(printf '%s\n' "$VD_SCAN" | awk -F'\t' '$1 != "F" && $1 != "O" {a+=$3} END{print a+0}')"
+      case "${VD_SCANNED:-0}" in ''|*[!0-9]*) VD_SCANNED=0 ;; esac
+      case "${VD_HITS:-0}" in ''|*[!0-9]*) VD_HITS=0 ;; esac
+      case "${VD_NF:-0}" in ''|*[!0-9]*) VD_NF=0 ;; esac
+    fi
+    if [ -n "$_ve" ] && { [ "$VD_HITS" -gt 0 ] || [ "$VD_SCANNED" -lt "$VD_LISTED" ]; }; then VD_SCOPE_ERR="$_ve"; fi
+    if [ -n "$_vt" ]; then
+      rm -rf "$_vt" 2>/dev/null
     fi
   fi
 }
@@ -3440,8 +3444,8 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
       ap_timing derivation-differential.sh "$_ap_t0" ran
       # THE DIFFERENTIAL'S INFO, NOTE, UNASSESSABLE AND SUMMARY ROWS REACH THE MANIFEST, on every exit, as NOTE rows:
       # the case arms below read only NEWLY-FAILING and REFUSED, and nothing else of dd_out reached the operator.
-      # dd_out carries stderr, so only an exact <class><TAB> prefix is a row. The detail's TABs become spaces: the
-      # out-of-scope row carries a TAB inside its detail, and kept raw it would add a fifth field to the manifest row.
+      # dd_out carries stderr, so only an exact <class><TAB> prefix is a row. The detail's TABs become spaces: a
+      # TAB kept raw inside a detail would add a fifth field to the manifest row.
       # Fields are split by parameter expansion, never `IFS=<TAB> read`, which drops an empty field and shifts the rest.
       _T=$'\t'; dd_nsh=0
       while IFS= read -r _ddl; do

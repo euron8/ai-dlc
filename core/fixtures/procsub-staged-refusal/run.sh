@@ -520,6 +520,11 @@ PBU="$W/pbu"; cp -R "$PB" "$PBU"; printf 'locked\n' > "$PBU/docs/locked.md"; chm
 PBZ="$W/pbz"; cp -R "$PB" "$PBZ"; rm -f "$PBZ/server/handler.py" "$PBZ/.claude/schemas/provenance-block.json"
 printf 'plain\n' > "$PBZ/server/plain.py"
 printf 'locked\n' > "$PBZ/docs/locked.md"; chmod 000 "$PBZ/docs/locked.md"
+# Added after the copies, so only the healthy world holds them: the same block under the top-level home, under a
+# directory of that home's NAME inside a service, and in a top-level dot directory. The last two are strays.
+mkdir -p "$PB/_bmad-output/x" "$PB/server/_bmad-output" "$PB/.svc"
+cp "$PB/server/handler.py" "$PB/_bmad-output/x/home.md"; cp "$PB/server/handler.py" "$PB/server/_bmad-output/deep.md"
+cp "$PB/server/handler.py" "$PB/.svc/hidden.md"
 fi
 
 if wantw validate-adversarial-convergence.sh -- ; then
@@ -938,8 +943,18 @@ arm_ld_sup() { local rc=0
 pb_run() { # pb_run <script> <project> [stub-dir]
   local p="$PATH"; [ -n "${3:-}" ] && p="$3:$PATH"
   PATH="$p" AI_DLC_PROJECT_ROOT="$2" AI_DLC_KNOWN_SKILLS_EXT="" bash "$1" --strays > "$OUT" 2> "$ERR"; }
-arm_pb_healthy() { local rc=0; pb_run "$1" "$PB" || rc=$?; ARM_WHY="rc=$rc: $(head -1 "$ERR")"
+# This run's grep is a stub that fails no call: it logs the operands and passes through. arm_pb_pruned and arm_pb_nested
+# read the log and the stderr of this one run.
+arm_pb_healthy() { local rc=0; mkstub grep '*"-rlI"*' -1 1; pb_run "$1" "$PB" "$STUB" || rc=$?; ARM_WHY="rc=$rc: $(head -1 "$ERR")"
+  cp "$STUB/LOG" "$W/pb.ops"; cp "$ERR" "$W/pb.err"
   [ "$rc" -eq 1 ] && grep -q 'STRAY PARTY-MODE PROVENANCE: server/handler.py' "$ERR"; }
+arm_pb_pruned() { local l; l="$(cat "$W/pb.ops") "; ARM_WHY="grep was called with: $l"
+  case "$l" in *" ./_bmad-output "*|*" . "*) return 1 ;; esac
+  case "$l" in *" ./.svc "*" ./server "*) return 0 ;; esac; return 1; }
+arm_pb_nested() { ARM_WHY="$(tr '\n' '|' < "$W/pb.err")"
+  grep -q 'STRAY PARTY-MODE PROVENANCE: server/_bmad-output/deep.md' "$W/pb.err" \
+    && grep -q 'STRAY PARTY-MODE PROVENANCE: .svc/hidden.md' "$W/pb.err" \
+    && ! grep -q 'PROVENANCE: _bmad-output/' "$W/pb.err"; }
 # The A3 near-miss: a REAL grep over a tree holding one unreadable file exits 2 WITH the candidate
 # listed. Accepted: the stray is still reported, exit 1, never a refusal. The precondition is
 # asserted, because as root or on a filesystem with no permission bits the file stays readable and
@@ -1852,6 +1867,8 @@ run_arm arm_ac_healthy  "$S_AC"  "validate-ac-falsifiability reads 1 AC block, P
 run_arm arm_le_healthy  "$S_LE"  "validate-layer-entries reports the missing receipt (E17), exit 1"
 run_arm arm_ld_healthy  "$S_LD"  "layer-drift reports OVERRIDE-SUPERSEDED with a MEASURED surplus of 3, exit 0"
 run_arm arm_pb_healthy  "$S_PB"  "validate-provenance-block --strays reports the stray, exit 1"
+run_arm arm_pb_pruned   "$S_PB"  "--strays: the default walk hands grep the root's other entries (./server and ./.svc), never the top-level home _bmad-output or the whole root"
+run_arm arm_pb_nested   "$S_PB"  "--strays: a stray under server/_bmad-output/ and one in a top-level dot directory are reported, a block under the top-level home is not"
 run_arm arm_pb_unreadable "$S_PB" "--strays: a real grep exiting 2 WITH the stray listed (one unreadable file) is accepted, exit 1"
 run_arm arm_pb_zero     "$S_PB"  "--strays: an unreadable file in a tree with ZERO carriers refuses, exit 2 (designed)"
 run_arm arm_cv_healthy  "$S_CV"  "validate-adversarial-convergence reads a converged 3-pass series, exit 0"

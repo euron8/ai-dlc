@@ -357,7 +357,7 @@ cleanup() {
   [ -n "$WT_PARENT" ] && { rm -f "$WT_PARENT/pid" 2>/dev/null; rmdir "$WT_PARENT" 2>/dev/null; }
   rm -f "$TMP/files" "$TMP/chain" "$TMP/blobs" "$TMP/pairs" "$TMP/list.out" "$TMP/list.err" \
         "$TMP/b.out" "$TMP/b.err" "$TMP/t.out" "$TMP/t.err" "$TMP/rows" "$TMP/counts" \
-        "$TMP/operands" "$TMP/moved" "$TMP/owed" "$TMP/owed.keep" "$TMP/owed.new" "$TMP/scope.err" "$TMP/dropped" \
+        "$TMP/operands" "$TMP/moved" "$TMP/owed" "$TMP/owed.keep" "$TMP/owed.new" "$TMP/scope.err" \
         "$TMP/relabel" "$TMP/nf" "$TMP/ov.keys" "$TMP/ov.files" "$TMP/ov.copied" "$TMP/ov.dirs" "$TMP/ov.dirs.r" \
         "$TMP/ov.st" "$TMP/ov.paths" "$TMP/ov.notes" \
         "$TMP/shifted" "$TMP/sh.in" "$TMP/sh.b" "$TMP/sh.t" "$TMP/sh.rows" "$TMP/sh.new" 2>/dev/null
@@ -391,21 +391,13 @@ make_record() {
   mkdir -p "$(dirname "$OWED_FILE")" 2>/dev/null && : >> "$OWED_FILE" 2>/dev/null \
     || refuse record "could not create the owed-derivations record $OWED_FILE, so a measured-clean run would read as never measured."
 }
-# One row per hit-bearing PAST or HISTORY file the scope dropped. Out of scope is not the same as absent.
+# ONE row with the counts of PAST and HISTORY files the join set aside, and no row when it set none aside. The join never
+# opened them, so the row says how many there are and not which of them carries a derivation.
 print_dropped() {
-  local _dt _dp _dw _dn
-  printf '%s\n' "$VD_DROPPED" > "$TMP/dropped" \
-    || refuse tmp "could not stage the out-of-scope file list, so a dropped file would go unnamed."
-  while IFS="$(printf '\t')" read -r _dt _dp; do
-    [ -n "$_dp" ] || continue
-    case "$_dt" in
-      PAST) _dw="a sprint that has since finished" ;;
-      *)    _dw="a history file (an archive, or an ai-dlc rotation output)" ;;
-    esac
-    if [ "$OWED_SET" -eq 1 ]; then _dn="carries a recorded derivation"
-    else _dn="carries a recorded derivation naming a path this range changed"; fi
-    say_row INFO out-of-scope "${_dt}	${_dp} ${_dn}, and is ${_dw}: it is not this pull's to repair, so it is NOT run, NOT recorded, NOT refused at the gate and NOT carried forward, and it is not closed."
-  done < "$TMP/dropped"
+  [ -n "$VD_DROPPED" ] || return 0
+  local _np _nh   # VD_DROPPED is `PAST<TAB><n>` and `HISTORY<TAB><n>`, in that order
+  _np="${VD_DROPPED#*$'\t'}"; _np="${_np%%$'\n'*}"; _nh="${VD_DROPPED##*$'\t'}"
+  say_row INFO out-of-scope "${_np} PAST file(s) (of a sprint that has since finished) and ${_nh} HISTORY file(s) (an archive, or an ai-dlc rotation output) under _bmad-output/ were set aside unopened: they are not this pull's to repair, so nothing in them is run, recorded, refused at the gate or carried forward."
 }
 if [ "$OWED_SET" -eq 1 ]; then
   # Record mode: VD_MOVED empty is not a refusal (the tree-moved test below owns that question), and a corpus
@@ -421,7 +413,7 @@ if [ "$OWED_SET" -eq 1 ]; then
 else
   [ -n "${VD_MOVED:-}" ] \
     || refuse join "the range ${BASE}..${THEIRS} changes no core path (or the diff could not be read), so the artifact-derivations row cannot have been emitted for it. Check the refs against the row."
-  [ "$VD_LISTED" -gt 0 ] || refuse join "$ART lists no markdown file."
+  [ "$VD_LISTED" -gt 0 ] || [ -n "$VD_DROPPED" ] || refuse join "$ART lists no markdown file."
   [ "$VD_SCANNED" -ge "$VD_LISTED" ] \
     || refuse join "the join opened ${VD_SCANNED} of ${VD_LISTED} artifact file(s), so the row's file set is not known."
   [ -n "$VD_FILES" ] \
@@ -965,8 +957,8 @@ fi
 # The record is appended only after every refusal above has passed, so a refused run records nothing.
 # SCOPE IS CURRENT SPRINT ONLY (operator ruling), AND THE CLASSIFIER IS THE READER'S, NOT A COPY. The
 # join above already kept only CURRENT and LIVING files, so every NEWLY-FAILING row here is in scope by
-# construction, and a past sprint's or a history file's break never reaches this loop (it is named by the
-# `INFO out-of-scope` rows below instead). Each row's file is still re-classified, once, by the consumer's installed
+# construction, and a past sprint's or a history file is never opened, so no break in it reaches this loop (the
+# `INFO out-of-scope` row below counts such files). Each row's file is still re-classified, once, by the consumer's installed
 # `check-owed-derivations.sh --scope <path>` before its rows are appended, and anything but CURRENT or LIVING
 # refuses: the sprint can roll between the join and this write, and recording or dropping a row on a
 # scope that moved is the guess the ruling forbids. A classifier that is absent or refuses (exit 2: the
@@ -1017,8 +1009,7 @@ if [ "$OWED_SET" -eq 1 ] && [ -s "$TMP/sh.rows" ]; then
 fi
 
 cat "$TMP/rows"
-# A file the scope dropped is named, never silently absent: one row per hit-bearing PAST or HISTORY file.
-# It is not run, not recorded, not refused and not closed.
+# The files the scope set aside are counted, never silently absent: one row, by class.
 print_dropped
 
 # ---- NOTEs: what the differential cannot attribute -----------------------------------------

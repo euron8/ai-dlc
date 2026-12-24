@@ -42,7 +42,7 @@ PK_DECISIONS_REL="_bmad-output/ai-dlc-update/pull-decisions.tsv"
 # through a program it starts. Two can: predicate-differential.sh, through the validators it starts (one reads
 # every tracked `*.md`), and ledger-reverify.sh, through the ledger's `verify: sh` receipts, which are any shell
 # text. emit-report.sh's er_fresh names both, so neither is ever answered from a store.
-# derivation-differential.sh and apply.sh's vd_join open every `*.md` under `_bmad-output` and so do read the logs;
+# derivation-differential.sh and apply.sh's vd_join open the current sprint's and the living `*.md`, living logs too;
 # their output is never stored. The distribution's I137 joins this list and the kept one below to that schema.
 PK_HOOK_LOG_RELS="_bmad-output/arm-log.jsonl
 _bmad-output/compaction-log.md

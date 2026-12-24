@@ -1356,6 +1356,10 @@ K_WPAST="_bmad-output/planning-artifacts/s0/old.md:4"
 mkdir -p "$C/_bmad-output/planning-artifacts/s1/archive"
 { printf '# Archived\n\n```derived\n$ grep -c qqalpha scripts/ai-dlc/toy.sh\n1\n```\n'; } > "$C/_bmad-output/planning-artifacts/s1/archive/old.md"
 K_WHIST="_bmad-output/planning-artifacts/s1/archive/old.md:4"
+# a second PAST file with no derivation, so the two set-aside counts differ (2 PAST, 1 HISTORY) and count files, not
+# hits; and a CURRENT file, so the scan's operands hold one of each kept class (story.md is LIVING)
+printf 'no derivation here\n' > "$C/_bmad-output/planning-artifacts/s0/plain.md"
+printf 'no derivation here\n' > "$C/_bmad-output/planning-artifacts/s1/cur.md"
 g "$C" add -A; g "$C" commit -qm "pull to 1.0.0"
 g "$DIST" show "${THEIRS}:core/scripts/toy.sh" > "$C/scripts/ai-dlc/toy.sh"
 # wr_mark: one `#inproc` row per in-process differential pass (the apl_mark shape of receipt-bl706.sh), appended inside the
@@ -1369,7 +1373,25 @@ wr_mark() {
   printf '#inproc\t%s\t\t%s\t%s\n' "w$$.$n" "${FXCOUNT_PARENT:-}" "$p" 2>/dev/null >> "$FXCOUNT_LOG" || :
   export FXCOUNT_PARENT="w$$.$n"
 }
-dd() { OUTD="$(cd / && export TMPDIR="$WORK" && wr_mark && inproc_run "$DDS" dd_main "$DIST" "$BASE" "$C" "$THEIRS" "$@" 2>&1)"; RCD=$?; }
+# dd_ops: `xargs` and `mktemp` as FUNCTIONS of the pass's own subshell; the join calls both in that shell. The join's scan is
+# `xargs -0 awk -v paths=...`: the function logs the operands of that call to $WORK/scan.ops, one a line, and hands every call to
+# the real xargs. No file afterwards means no scan started. `mktemp` fails for the join's scratch directory alone, while
+# $WORK/no-scratch exists. inproc_run removes every function outside INPROC_FNS and every unexported variable, so the two names
+# join that list for the pass and the directory is exported.
+dd_ops() {
+  rm -f "$WORK/scan.ops"; export DD_OPS_DIR="$WORK"
+  xargs() {
+    case "${1:-} ${2:-} ${3:-} ${4:-}" in "-0 awk -v paths="*) ;; *) command xargs "$@"; return ;; esac
+    cat > "$DD_OPS_DIR/scan.raw" && tr '\000' '\n' < "$DD_OPS_DIR/scan.raw" > "$DD_OPS_DIR/scan.ops" || return 1
+    command xargs "$@" < "$DD_OPS_DIR/scan.raw"
+  }
+  mktemp() {
+    case "$*" in *"/vd-join."*) [ ! -e "$DD_OPS_DIR/no-scratch" ] || return 1 ;; esac
+    command mktemp "$@"
+  }
+  INPROC_FNS="${INPROC_FNS}xargs mktemp "; INPROC_DEFS="$(declare -f $INPROC_FNS)"
+}
+dd() { OUTD="$(cd / && dd_ops && export TMPDIR="$WORK" && wr_mark && inproc_run "$DDS" dd_main "$DIST" "$BASE" "$C" "$THEIRS" "$@" 2>&1)"; RCD=$?; }
 OWED="$WORK/owed.tsv"
 # THE cli CELL (cells.decl): W0's in-process run, stdout and stderr kept apart, is the in-process twin of the writer run
 # as a PROGRAM once, for the one CLI outcome this unit reaches (exit 1 naming the broken derivation), on the same input,
@@ -1390,6 +1412,8 @@ rc_is "Wa without --record-owed NOTHING is written (no file named *owed* appears
 dd --record-owed "$OWED" --log-name reconcile-log-t1.md
 rc_is "Wb with --record-owed the exit is unchanged (1)" 1 "$RCD"
 K_W="_bmad-output/story.md:4"
+rc_is "Op1 the scan is handed the LIVING and the CURRENT file and neither PAST nor HISTORY one: they are never opened" \
+  "$C/_bmad-output/planning-artifacts/s1/cur.md $C/_bmad-output/story.md" "$(LC_ALL=C sort "$WORK/scan.ops" 2>/dev/null | paste -sd' ' -)"
 printed="$(awk -F'\t' '$1 == "NEWLY-FAILING" { print }' <<<"$OUTD")"
 want_rec="$(awk -F'\t' -v rng="$BASE..$THEIRS" '$1 == "NEWLY-FAILING" {
   s = $3; i = index(s, "  $ "); j = index(s, "  recorded: "); k = index(s, "  actual: ")
@@ -1397,8 +1421,9 @@ want_rec="$(awk -F'\t' -v rng="$BASE..$THEIRS" '$1 == "NEWLY-FAILING" {
 rc_is "Wc the record has exactly one row (the LIVING one; the past-sprint break is not recorded)" 1 "$(awk 'END { print NR + 0 }' "$OWED" 2>/dev/null)"
 rc_is "Sp3a the record carries no row for the past-sprint key, and the helper never ran that file" 0 "$([ "$(awk -F'\t' -v k="$K_WPAST" '$2 == k { n++ } END { print n + 0 }' "$OWED" 2>/dev/null)" = 0 ] && [ -z "$(awk -F'\t' -v k="$K_WPAST" '$1 == "NEWLY-FAILING" && $2 == k' <<<"$OUTD")" ] && echo 0 || echo 1)"
 rc_is "Hw1 the record carries no row for a history key (s1/archive/, HISTORY beats CURRENT), and the helper never ran that file" 0 "$([ "$(awk -F'\t' -v k="$K_WHIST" '$2 == k { n++ } END { print n + 0 }' "$OWED" 2>/dev/null)" = 0 ] && [ -z "$(awk -F'\t' -v k="$K_WHIST" '$1 == "NEWLY-FAILING" && $2 == k' <<<"$OUTD")" ] && echo 0 || echo 1)"
-ck "Hw2 and the helper prints an INFO out-of-scope HISTORY row that names the file" "$(printf 'INFO\tout-of-scope\tHISTORY\t_bmad-output/planning-artifacts/s1/archive/old.md')" "$OUTD"
-ck "Sp3b and the helper prints an INFO out-of-scope PAST row that names the file" "$(printf 'INFO\tout-of-scope\tPAST\t_bmad-output/planning-artifacts/s0/old.md')" "$OUTD"
+OOS="$(awk -F'\t' '$1 == "INFO" && $2 == "out-of-scope" { print }' <<<"$OUTD")"
+rc_is "Hw2 and the helper prints ONE INFO out-of-scope row, which counts the HISTORY file (1)" 1 "$(grep -c ' and 1 HISTORY file(s) .*set aside unopened' <<<"$OOS")"
+rc_is "Sp3b and that one row counts the PAST files (2, one of them with no derivation)" "1 1" "$(grep -c '' <<<"$OOS") $(grep -c "^INFO${TAB}out-of-scope${TAB}2 PAST file(s) " <<<"$OOS")"
 nk "Sp3c the dropped PAST file was never RUN: the helper prints no NEWLY-FAILING row for its key" "$(printf 'NEWLY-FAILING\t%s\t' "$K_WPAST")" "$OUTD"
 nk "Hw3 and the dropped HISTORY file was never RUN either" "$(printf 'NEWLY-FAILING\t%s\t' "$K_WHIST")" "$OUTD"
 if [ -n "$want_rec" ] && [ "$(cat "$OWED" 2>/dev/null)" = "$want_rec" ]; then
@@ -1414,6 +1439,29 @@ rc_is "Wg the reader over the WRITER'S record: exit 1 and the key is OPEN once" 
 printf 'qqalpha\nqqgamma\n' > "$C/scripts/ai-dlc/toy.sh"
 rd "$C" "$OWED"
 rc_is "Wh once the tree reproduces the derivation again the writer's rows read closed -> exit 0" 0 "$RC"
+
+# ---- J: the join's scope, one consumer copy narrowed step by step ------------------------------------------------
+CJ="$WORK/cj"; cp -R "$C" "$CJ" || { echo "FIXTURE BROKEN: cannot copy the writer world" >&2; exit 2; }
+ddj() { OUTD="$(cd / && dd_ops && export TMPDIR="$WORK" && wr_mark && inproc_run "$DDS" dd_main "$DIST" "$BASE" "$CJ" "$THEIRS" 2>&1)"; RCD=$?; }
+NOFENCE="^REFUSED${TAB}join${TAB}no fenced derivation names a path this range changed (0 hit(s))"
+: > "$WORK/no-scratch"; ddj; rm -f "$WORK/no-scratch"
+rc_is "J1 a scratch directory that cannot be made, with fences that name a changed path: all 5 files are scanned and the refusal is the scope's, with the reason" "2 1 5" \
+  "$RCD $(grep -c "^REFUSED${TAB}scope${TAB}.*could not create a scratch directory for the scope classifier" <<<"$OUTD") $(grep -c . "$WORK/scan.ops" 2>/dev/null)"
+rm -rf "$CJ/_bmad-output/story.md" "$CJ/_bmad-output/planning-artifacts/s1"
+ddj
+rc_is "J2 a corpus that is all PAST, one file with a hit: the refusal is that no fenced derivation names a changed path, and no scan started" "2 1 none" \
+  "$RCD $(grep -c "$NOFENCE" <<<"$OUTD") $([ -e "$WORK/scan.ops" ] && echo started || echo none)"
+rm -f "$CJ/_bmad-output/planning-artifacts/s0/old.md"
+: > "$WORK/no-scratch"; ddj; rm -f "$WORK/no-scratch"
+rc_is "J3 the same failed scratch directory where no fence names a changed path is silent: the PAST file is scanned and the refusal is the join's, not the scope's" "2 1 1" \
+  "$RCD $(grep -c "$NOFENCE" <<<"$OUTD") $(grep -c '/s0/plain[.]md$' "$WORK/scan.ops" 2>/dev/null)"
+rm -f "$CJ/.sprint-id"
+ddj
+rc_is "J4 a classifier that exits non-zero where no fence names a changed path is silent too: the whole listing is scanned and the refusal is the join's, not the scope's" "2 1 1" \
+  "$RCD $(grep -c "$NOFENCE" <<<"$OUTD") $(grep -c '/s0/plain[.]md$' "$WORK/scan.ops" 2>/dev/null)"
+rm -f "$CJ/_bmad-output/planning-artifacts/s0/plain.md"
+ddj
+rc_is "J5 a corpus with no markdown file draws the refusal that says so" "2 1" "$RCD $(grep -c "^REFUSED${TAB}join${TAB}.*/_bmad-output lists no markdown file[.]" <<<"$OUTD")"
 
 # ---- P: PURE LINE SHIFTS over three pulls on one consumer -------------------------------------------------------
 # One plain `grep -n` fence and one `| cut -d: -f1` fence over a core file. Pull 1 and pull 2 add lines above the match, pull 3
@@ -1476,7 +1524,7 @@ fi  # end of the wrapped-writer branch
 fi  # ---- end of unit wr
 
 # ---- B7: BL-706 -- the shipping apply.sh runs the differential on EVERY ordinary pull ------------------------
-# receipt-bl706.sh drives the shipping apply.sh and the helper beside it over seeded worlds (cells a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k m1 m2 m3 u u2 u3 eq,
+# receipt-bl706.sh drives the shipping apply.sh and the helper beside it over seeded worlds (cells a a2 a3 a4 a5 a6 b b4 b5 b6 b7 b8 d l c c2 e e2 f g h i i2 j k m1 m2 m3 u u2 u3 eq,
 # its header names each) and prints one `CELL <id> ok|FAIL` line per cell. It runs once here and every cell is asserted.
 b7_state() { awk -v c="$2" '$1 == "CELL" && $2 == c { print $3; f = 1; exit } END { if (!f) print "MISSING" }' <<<"$1"; }
 b7_text() { awk -v c="$2" '$1 == "CELL" && $2 == c { sub(/^CELL [^ ]+ [^ ]+ /, ""); print; exit }' <<<"$1"; }
@@ -1486,7 +1534,7 @@ b7_real() {
   [ -f "$B7_RCPT" ] && [ -f "$B7_RECON/apply.sh" ] || { echo "FIXTURE ERROR: receipt-bl706.sh or the reconcile/ directory is missing" >&2; exit 2; }
   B7_REAL="$(TMPDIR="$WORK" bash "$B7_RCPT" "$B7_RECON" "$READER" 2>&1)"; B7_RC=$?
   [ "$B7_RC" != 9 ] || { echo "FIXTURE BROKEN: receipt-bl706.sh could not measure (exit 9): $(tail -n 3 <<<"$B7_REAL")" >&2; exit 2; }
-  for _c in a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k m1 m2 m3 u u2 u3 eq; do
+  for _c in a a2 a3 a4 a5 a6 b b4 b5 b6 b7 b8 d l c c2 e e2 f g h i i2 j k m1 m2 m3 u u2 u3 eq; do
     if [ "$(b7_state "$B7_REAL" "$_c")" = ok ]; then
       ok "B7$_c $(b7_text "$B7_REAL" "$_c" | cut -c1-200)"
     else bad "B7$_c the shipping apply.sh/helper did not hold cell $_c: $(b7_text "$B7_REAL" "$_c" | cut -c1-300) (state $(b7_state "$B7_REAL" "$_c"))"; fi

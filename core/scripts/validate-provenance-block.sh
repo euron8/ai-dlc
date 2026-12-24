@@ -268,8 +268,8 @@ if [ "$MODE" = "strays" ]; then
         [ -n "$_d" ] && GREP_ARGS+=("--exclude-dir=$_d")
     done < "$PB_T/exclude-dirs"
 
-    # No paths given = the whole tree. `.` keeps every hit repo-relative, which is what the
-    # homes are judged against; an absolute scan root would make every path miss every home.
+    # No paths given = the whole tree, less the top-level homes pruned below. `.` keeps every hit repo-relative, which is
+    # what the homes are judged against; an absolute scan root would make every path miss every home.
     [ ${#STRAY_PATHS[@]} -gt 0 ] || STRAY_PATHS=(".")
 
     # AN ARGUMENT THAT NAMES NOTHING PRODUCES NO CANDIDATE, AND NO CANDIDATE IS A CLEAN RUN.
@@ -303,6 +303,37 @@ if [ "$MODE" = "strays" ]; then
             STRAY_SCAN_PATHS+=("$(python3 -c 'import os,sys; sys.stdout.write(os.path.realpath(sys.argv[1]))' "$_sp")")
         fi
     done
+
+    # THE DEFAULT SCAN DOES NOT WALK A TOP-LEVEL DIRECTORY THAT IS ITSELF A HOME, a schema home of the form
+    # `<one component>/**`. The decision below skips every file under such a home before opening it, so none can be
+    # reported and walking it only costs time. grep is handed the root's other entries in place of `.`, each spelled
+    # `./<name>`. `--exclude-dir` cannot say this: it matches by basename, at any depth, and would hide a directory of the
+    # same name inside a service. Symlinks are left out, because `grep -r .` does not follow one either, and so
+    # is anything that is neither a file nor a directory: grep opens a FIFO it is handed by name.
+    if [ ${#STRAY_PATHS[@]} -eq 1 ] && [ "${STRAY_PATHS[0]}" = "." ]; then
+        _pb_rc=0
+        python3 -c '
+import json, os, sys
+homes = json.load(open(sys.argv[1]))["stray_scan"]["homes"]
+whole = {h[:-3] for h in homes if h.endswith("/**") and "/" not in h[:-3]}
+for e in sorted(os.listdir(".")):
+    if os.path.islink(e) or not (os.path.isdir(e) or os.path.isfile(e)) or (os.path.isdir(e) and e in whole):
+        continue
+    sys.stdout.buffer.write(os.fsencode("./" + e) + b"\0")
+' "$SCHEMA" > "$PB_T/top" || _pb_rc=$?
+        if [ "$_pb_rc" -ne 0 ]; then
+            echo "FAIL: --strays could not list the project root against stray_scan.homes from $SCHEMA (python3 exited $_pb_rc); no verdict." >&2
+            exit 2
+        fi
+        STRAY_SCAN_PATHS=()
+        while IFS= read -r -d '' _e; do
+            STRAY_SCAN_PATHS+=("$_e")
+        done < "$PB_T/top"
+        if [ ${#STRAY_SCAN_PATHS[@]} -eq 0 ]; then
+            echo "FAIL: --strays found nothing to walk under $PB_ROOT outside the homes; no verdict." >&2
+            exit 2
+        fi
+    fi
 
     # grep's statuses, each decided here: 0 candidates found; 1 none; 2 WITH candidates listed is
     # ACCEPTED, because `grep -r` returns it for any unreadable file met inside a walk that

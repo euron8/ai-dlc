@@ -23,8 +23,10 @@
 #          e2 (inside e) the refusal row's hand remedy carries --base-root where the refusal is base-root
 #          a4 a5 a6 (inside a, helper exit 0) and b4 b5 b6 (inside bd, helper exit 1): the differential's INFO stamps row, its
 #             NOTE row for a seeded untracked file, its SUMMARY row (a6) and its UNASSESSABLE row for a fence the validator
-#             refuses (b6) and its INFO out-of-scope row for a past-sprint file (b7) each reach the manifest as one 4-field
+#             refuses (b6) and its one INFO out-of-scope row, with the PAST and HISTORY files counted (b7), each reach the manifest as one 4-field
 #             NOTE derivation-* row
+#          b8 (inside bd) and c2 (inside c): an unreadable PAST file draws no artifact-derivations-unreadable row, an unreadable
+#             CURRENT one draws it
 #          m1 m2 m3  the differential exits 0 over a fence naming a moved path (a pure line shift): m1 three such fences -> ONE
 #             line-shift NOTE naming 3, a NOTE that all were measured, no WORKLIST row, and the stamp moves; m2 the same with a refused fence naming that path -> the WORKLIST row, naming the refused key;
 #             m3 the same with a refused fence naming only an unmoved path -> the NOTE again
@@ -187,17 +189,23 @@ cell_bd() {
   # a second fence the validator refuses (ALLOWLIST), so the differential prints an UNASSESSABLE row; and an untracked
   # file outside the range's changed set, so it prints a NOTE row naming that path
   printf '\n```derived\n$ curl scripts/ai-dlc/stable.sh\n1\n```\n' >> "$w/c/_bmad-output/story.md"
-  # a PAST-sprint document (the sprint is 1) whose fence names the changed toy.sh: the helper prints INFO out-of-scope for it
-  mkdir -p "$w/c/_bmad-output/planning-artifacts/s0" || exit 9
+  # one PAST-sprint document (the sprint is 1) whose fence names the changed toy.sh, and two HISTORY files with no fence: the join
+  # opens none of them and the helper prints one INFO out-of-scope row with both counts. The PAST one is made unreadable after the
+  # commit, so a join that opened it would draw artifact-derivations-unreadable.
+  mkdir -p "$w/c/_bmad-output/planning-artifacts/s0" "$w/c/_bmad-output/planning-artifacts/s1/archive" || exit 9
+  printf 'archived\n' > "$w/c/_bmad-output/planning-artifacts/s1/archive/h1.md"; printf 'archived\n' > "$w/c/_bmad-output/planning-artifacts/s1/archive/h2.md"
   printf '# Old sprint\n\n```derived\n$ grep -c qqalpha scripts/ai-dlc/toy.sh\n1\n```\n' > "$w/c/_bmad-output/planning-artifacts/s0/old.md"
   g "$w/c" add -A; g "$w/c" commit -qm unassessable || exit 9
   printf 'u\n' > "$w/c/zz-untracked.txt"
+  chmod 000 "$w/c/_bmad-output/planning-artifacts/s0/old.md"
+  [ ! -r "$w/c/_bmad-output/planning-artifacts/s0/old.md" ] || { echo "receipt-bl706: old.md is still readable after chmod 000, so cell b8 cannot measure" >&2; exit 9; }
   apply "$w/c"
   dd_rows b "$APPLY_OUT"
   local un; un="$(awk -F'\t' '$1 == "NOTE" && $2 == "derivation-unassessable" && $3 ~ /^_bmad-output\/story\.md:[0-9]+$/ && $4 ~ /^base=.*[$] curl / && NF == 4 { n++ } END { print n + 0 }' <<<"$APPLY_OUT")"
   cell b6 "$([ "$un" = 1 ] && echo 0 || echo 1)" "the refused derivation reaches the manifest as one 4-field NOTE derivation-unassessable row keyed on story.md:<line> ($un, want 1)"
-  local os; os="$(awk -F'\t' '$1 == "NOTE" && $2 == "derivation-info-out-of-scope" && $3 == "_bmad-output/" && index($4, "PAST _bmad-output/planning-artifacts/s0/old.md ") == 1 && NF == 4 { n++ } END { print n + 0 }' <<<"$APPLY_OUT")"
-  cell b7 "$([ "$os" = 1 ] && echo 0 || echo 1)" "the past-sprint file's INFO out-of-scope row (a TAB inside its detail) reaches the manifest as one 4-field NOTE derivation-info-out-of-scope row naming it ($os, want 1)"
+  local os; os="$(awk -F'\t' '$1 == "NOTE" && $2 == "derivation-info-out-of-scope" && $3 == "_bmad-output/" && index($4, "1 PAST file(s) ") == 1 && index($4, " and 2 HISTORY file(s) ") > 0 && NF == 4 { n++ } END { print n + 0 }' <<<"$APPLY_OUT")"
+  cell b7 "$([ "$os" = 1 ] && echo 0 || echo 1)" "the INFO out-of-scope row reaches the manifest as one 4-field NOTE derivation-info-out-of-scope row counting 1 PAST and 2 HISTORY files ($os, want 1)"
+  cell b8 "$([ "$(rows "$APPLY_OUT" DECISION artifact-derivations-unreadable)" = 0 ] && [ "$os" = 1 ] && echo 0 || echo 1)" "an unreadable PAST file draws no artifact-derivations-unreadable row ($(rows "$APPLY_OUT" DECISION artifact-derivations-unreadable), want 0) in the run whose out-of-scope row counts it"
   b_n="$(owed_rows "$w/c")"; b_w="$(rows "$APPLY_OUT" WORKLIST artifact-derivations-owed)"
   cell b "$([ "$b_n" = 1 ] && [ "$b_w" = 1 ] && echo 0 || echo 1)" "the NEWLY-FAILING derivation is recorded ($b_n OWED row(s), want 1) and apply.sh draws the WORKLIST row ($b_w, want 1)"
   local nm fld shape=1
@@ -214,6 +222,14 @@ cell_c() {
   mkdir -p "$w"; mkc "$w/c" nofence || exit 9
   apply "$w/c"; out="$(rd "$w/c" c)"; rd_ck "$?" "$out"
   cell c "$([ -f "$w/c/$REC" ] && [ "$(owed_rows "$w/c")" = 0 ] && echo 0 || echo 1)" "no fence in scope: record created with 0 OWED rows (reader: ${out:-<empty>})"
+  # b8's twin: the same pull over a consumer whose CURRENT-sprint file cannot be opened
+  mkdir -p "$D/wc2"; mkc "$D/wc2/c" nofence || exit 9
+  mkdir -p "$D/wc2/c/_bmad-output/planning-artifacts/s1" || exit 9
+  printf 'current\n' > "$D/wc2/c/_bmad-output/planning-artifacts/s1/cur.md"; g "$D/wc2/c" add -A; g "$D/wc2/c" commit -qm current || exit 9
+  chmod 000 "$D/wc2/c/_bmad-output/planning-artifacts/s1/cur.md"
+  apply "$D/wc2/c"
+  local ur; ur="$(awk -F'\t' '$1 == "DECISION" && $2 == "artifact-derivations-unreadable" && index($4, "1 of 2 markdown file(s) were opened") > 0 { n++ } END { print n + 0 }' <<<"$APPLY_OUT")"
+  cell c2 "$([ "$ur" = 1 ] && echo 0 || echo 1)" "an unreadable CURRENT-sprint file draws the artifact-derivations-unreadable row, which says 1 of 2 files were opened ($ur, want 1)"
 }
 cell_e() {
   local w="$D/we" ref t
