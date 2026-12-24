@@ -370,8 +370,26 @@ argv_for() {
 # Scripts that take the root as an ARGUMENT (`${1:-$(pwd)}`, `ROOT="$PWD"`) match none
 # of the three tokens and are correctly out of scope — a different and legitimate
 # contract. That exemption is stated so it is a decision rather than an accident.
-SENSITIVE_REQUIRED="$(grep -lE 'AI_DLC_PROJECT_ROOT|CLAUDE_PROJECT_DIR|ai_dlc_resolve_root' "$SRC"/*.sh 2>/dev/null \
-  | while IFS= read -r p; do basename "$p"; done | sort | tr '\n' ' ')"
+#
+# A wrapper whose logic is in the Python package names none of the tokens itself: it owes path-sensitivity
+# when the module it starts calls or imports the package's root lookup, or names a root variable. Every script
+# that sources py-exec.sh must yield a module that exists; one that does not is an error, never a script left out.
+PY_ROOT_RE='AI_DLC_PROJECT_ROOT|CLAUDE_PROJECT_DIR|root\.(resolve|require)\(|^[[:space:]]*(from|import)[[:space:]].*[^A-Za-z0-9_]root([^A-Za-z0-9_]|$)'
+PY_ROOTED=""
+while IFS= read -r p; do
+  [ -n "$p" ] || continue
+  mods="$(sed -nE 's/^[^#]*ai_dlc_py "[^"]*" ([a-z_][a-z0-9_]*).*/\1/p' "$p")"
+  [ -n "$mods" ] || {
+    echo "FIXTURE ERROR: $p sources py-exec.sh and no line names the module it starts as: ai_dlc_py \"<dir>\" <module>" >&2; exit 2; }
+  for m in $mods; do
+    t="$SRC/ai_dlc/$m"; [ -d "$t" ] || t="$t.py"
+    [ -e "$t" ] || { echo "FIXTURE ERROR: $p starts module $m, and $SRC/ai_dlc has none of that name" >&2; exit 2; }
+    ! grep -rqE "$PY_ROOT_RE" "$t" || PY_ROOTED="$PY_ROOTED$p
+"
+  done
+done <<<"$(grep -lE '^[^#]*py-exec\.sh' "$SRC"/*.sh 2>/dev/null | grep -v '/py-exec\.sh$')"
+SENSITIVE_REQUIRED="$({ grep -lE 'AI_DLC_PROJECT_ROOT|CLAUDE_PROJECT_DIR|ai_dlc_resolve_root' "$SRC"/*.sh 2>/dev/null
+    printf '%s' "$PY_ROOTED"; } | while IFS= read -r p; do basename "$p"; done | sort -u | tr '\n' ' ')"
 [ -n "${SENSITIVE_REQUIRED// /}" ] || {
   echo "FIXTURE ERROR: derived an EMPTY required-sensitive set from $SRC — every" >&2
   echo "  wrong-root assertion below would pass vacuously. A zero here is not a finding." >&2

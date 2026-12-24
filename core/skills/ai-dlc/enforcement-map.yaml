@@ -81,7 +81,7 @@ empty_subject_verdict:
     - core/scripts/gate_run.py
     - core/scripts/validate-request-coverage.sh
     - core/scripts/audit-upstream-routing.sh
-    - core/scripts/audit-layer-debt.sh
+    - core/scripts/ai_dlc/audit_layer_debt.py
     - core/scripts/validate-ac-falsifiability.sh
     - core/scripts/validate-bmad-invocations.sh
     - core/scripts/validate-spec-join.sh

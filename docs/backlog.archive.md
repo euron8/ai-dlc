@@ -56341,3 +56341,76 @@ Related: BL-1376 (item 4 there suspects a signal to a reused number), BL-466 (th
 Provenance: batch 286, cluster PIDSIGNAL, owner ai-dlc-51.
 
 verify: manual
+## BL-1388 — a green pre-check did not run three push checks that had refused a push, or the push's invalidation guard, and did not name the fixtures it reused
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: `scripts/pregate-self-check.sh`.
+
+Not an efficiency filing: a missed-red defect; checks the push makes were absent from the pre-check.
+
+Goal: a green pre-check means the push is not refused for a reason the pre-check could have shown. One done condition: a tree the pre-check passes is not refused by a hook step with a recorded refusal after a green pre-check, or by the invalidation guard; and the output names every fixture reused as well as run.
+
+Defect, from the push logs of batch 286:
+- The inputs.decl whole-row ratchet refused push 71 on 2026-12-24 after a green pre-check.
+- The fixture git-env scrub refused push 33 on 2026-12-23 after a green pre-check.
+- The plan shape step refused push 74 on 2026-12-24 after a green pre-check of the same tree: a ported script had shrunk below a line that `docs/plans/sprint-302-303-push-candidates.md` cites.
+- The hook could reuse a recorded pass of the plan shape step over a changed rulebook file or a changed file under `patterns/`: the step's `inputs.decl` listed neither. Found by reading; no push recorded it.
+- The invalidation guard has 0 FAIL in 38 guard lines over 84 distinct hook logs. It is built here because it can refuse a push.
+
+What runs, when and why, all BUILT:
+
+1. Section v runs the whole-row ratchet as `v:inputs-decl-ratchet`. The step's command is a function of the hook, so its text is cut out of the tree's hook, as `scripts/predict-push-set.sh` cuts `fxcount_arm`. It runs when the diff touches an `inputs.decl`, `docs/inputs-decl-whole-rows.tsv`, either pre-push hook or `scripts/invalidation-guard.sh`. A run that prints a SKIP line stops the pre-check with exit 2. On a stacked base it compares with the predecessor.
+2. A new section g runs the hook's own `readset_invalidation_guard`, after section f, on a copy of the prediction already made. A unit that this run passed and recorded in the counted store counts as reused there, as it will in the push. A red unit, an unrecorded one and a plain `.undeclarable` one stay selected. So does a passed unit whose `git-range:<n>` row differs from the one in its key record, and one line names those units with a count: the row hashes commit ids, so a push of another commit of the same tree runs them. A passed unit whose range rows equal its record counts as reused, and a unit the prediction already skips on a stored pass stays skipped. The guard's red is `g:invalidation-guard`, its refusal is exit 2, and a SKIP is printed as not judged.
+3. Section e names the units of its set that it does not run. Section f names every unit outside the RUN set that a changed path reaches, except the one section d runs. It also names, with a count, each unit of the RUN set that no changed path reaches and that sections d and e did not run: the push runs those and the pre-check does not.
+4. In section f, a changed path that no fixture key holds (the names between `# EXCLUDE_BEGIN` and `# EXCLUDE_END` of `scripts/suite-content-key.sh`) selects a fixture only when that fixture keys the path itself, through a `+` line or a `spans.decl` line, or when its declaration is refused because of that path. The set comes from the hook's `readset_excluded_re`.
+5. The verdict-store identity step also runs on any path under the Python package directory and on the one `inputs.decl` its arm W2 reads. Both names are read on every run out of the validator's own line.
+6. Section v runs the fixture git-env scrub as `v:fixture-git-env`, when the diff touches a `.sh` file under `core/fixtures/`, `.githooks/pre-push` or the validator.
+7. Section v runs the plan shape step as `v:plan-shape`. Its trigger is the `inputs.decl` by which the hook keys that step, found as the hook finds it, through the hook's own `PS_DECL_ROOT` and `ps_slug`. A declaration that is missing, names no path or holds a `*` line stops the pre-check with exit 2. The step judges the whole tree, so on a stacked base it also reports the predecessor's red.
+8. The plan shape step's `inputs.decl` lists everything `scripts/validate-plan-shape.sh` can open: `.claude/agents/`, `.claude/rules/` and `CLAUDE.md`, which it scans, and every tracked top-level directory a plan can cite as `path:line`, `.githooks/` and `patterns/` among them. The hook's step and section v read the same list.
+
+Also here, from BL-1387: every exit status in the script that can decide a verdict and is read after a long child, with no later check behind it, is now read in a safe form. They are the release triple on a stacked base, the diffs of sections c, v, e and f, the merge-base, the subject and cited-path readers and the trigger self-probe of section v, the clone's checkout, the prediction and its RUN line, the script list, name match, closure test and set copy of section e, the `not-selected` test in `seed_set`, the plain run of an undeclarable fixture, the clean-tree reading at the start and the end, and the move of the pre-check record. bash 3.2 can report 0 for a plain command whose process number repeats that of the shell's previous plain command. A subshell inherits that remembered number, so a function called in a subshell is exposed at its first plain command. So is a command substitution that carries a redirect, or that sits inside a function called in another one. The safe form is parentheses around the one command, or `$(exec cmd ...)`. Where the command belongs to the hook, in the step that section v evaluates and in section g's call of the guard, the empty subshell `( : )` runs directly before it, inside the same subshell, and replaces the remembered number.
+
+Cost, median and maximum seconds over 62 push logs, under load: ratchet 0 and 1, git-env scrub 9 and 25, guard 1 and 3, plan shape 15 and 43 (19 in push 74). The pre-check pays the first two only when their triggers fire, and plan shape on nearly every diff, since its declaration holds `CLAUDE.md` and every tracked top-level directory (under `.claude/`, `agents/` and `rules/`).
+
+NOT RUN by the pre-check, by BL-1325, since the push is their one run, all 15 by name: taught schema, invariant index, vocabulary index, path mapping, post-compact digest, stray party-mode, no-dead-doc-refs, PE1 report coverage, backlog depth, shell portability, re-attach budget, rule-file audit, write-format steering, agent definitions, shell syntax. One red among them in those logs: rule-file audit, in a consumer copy's log (`prof/repo/test-results/retro-push.txt`), not a push of this repo. Two more steps are outside that list: enforcement-map integrity is not run by the pre-check either, and the release version triple runs only on a stacked base (section rv).
+
+Proved by hand, once each, old script against new. Each tree is one commit on e606514bf, whose tree adfbaf2a3 has too. Section v was driven on copies of both scripts cut after it. Sections e, f and g were driven on copies of both whole scripts with the section v steps left out, a stub seeder and a seeded prediction, so no fixture ran:
+- A new whole-directory line `core/rules/` in the `inputs.decl` of vocabulary-index, with its list row: the new script fails with `v:inputs-decl-ratchet`, r3 naming the row. The old script is green. With the ratchet step deleted, the new one is green too.
+- The preamble line removed from audit-anchors-schema, whose `run.sh` runs `git init`: the new script fails with `v:fixture-git-env`, naming the file. The old script is green. With the git-env step deleted, the new one is green too.
+- A new `.py` file in the package with no declaration line, and an edit that only deletes one such line: the new script fails with `v:verdict-identity`, W2 naming the file, in both. The old script is green in both. With the names withheld from the trigger, the new one is green in both.
+- `scripts/invalidation-guard.sh` absent from HEAD on a stacked base: the ratchet prints its SKIP line, and the new script exits 2.
+- The header comment of `core/scripts/hermetic-run.sh` edited, and direct-run-deny selected by that change alone. With its pass not recorded, or red, or recorded only for its `@consumer` unit, the new script fails with `g:invalidation-guard` and the guard's own line. With its pass recorded, the new script is clean. The old script is clean on the unrecorded pass. A copy that takes every unit as recorded is clean on the unrecorded pass, and a copy that takes none fails on the recorded one.
+- On that tree the new script names 41 reused units in section e, and 62 units outside the RUN set in section f. The old script names none.
+- `VERSION` alone changed: the old script selects vocabulary-index and the new one does not. `docs/roll-call.md` changed: both select plan-shape, which declares it with `+`.
+- With a trigger path, a W2 name, the excluded set or the keyed-path rule removed, the self-probe stops the script with exit 2.
+- The two tests of BL-1387, each run in a built bash 3.2 with one process number forced to repeat: the old form reads 0 for a command that exits 1, three runs of three. The new form reads 1, three of three. Without the forced repeat both read 1.
+- `v_step` with a step that exits 1, and section g's call with a guard that exits 1, each cut from the script and run in that bash with the subshell's first process number forced to repeat the parent's last one: without `( : )` the step reads as ok and the guard as 0. With it both read 1, with the repeat forced on the first or the second process of the subshell.
+- The release triple's lines, cut the same way, with a validator that exits 1 and the repeat forced: the old form prints ok, three runs of three, and the new one FAIL with `rv:release-triple-stacked`, three of three. The clean-tree reading with a `git status` that fails: the old form reads a clean tree, the new one a failure. The other sites were changed by reading, not forced. A run of the old and the new script on the `core/scripts/hermetic-run.sh` tree prints the same lines.
+- On the `core/scripts/hermetic-run.sh` tree with the declaration of validator-fork-budget parsed: a copy without the exception names that fixture as not run right after section d ran it. The new script does not, whether or not its pass was recorded, and still names document-partition.
+- The same tree, that declaration not parsed, with vocabulary-index and validator-fork-budget selected and reached by nothing: the new script prints `1 RUN unit(s) the push runs that no changed path reaches, not run here: vocabulary-index`, and leaves out hermetic-runner and validator-fork-budget, which sections e and d ran.
+- `git ls-files` forced to fail for each of section f's two lists: exit 2, with a line that names the list.
+- Section g cut from the script and run on a seeded prediction over the `core/scripts/hermetic-run.sh` tree, with three units passed and recorded: request-coverage with a moved range row, scope-confirmation with an unmoved one, and direct-run-deny with none. The section keeps request-coverage selected, names it, and marks the other two as reused. A copy that drops no unit marks all three.
+- The same, with scope-confirmation alone selected, its range row unmoved and `core/scripts/hermetic-run.sh` moved with every span unchanged: not refused. A copy without the value comparison keeps it selected and fails with `g:invalidation-guard`.
+- The same, with request-coverage alone, its range row moved and its row in the prediction already `skip`: it counts as reused and is not named as selected.
+- Section v at b82bf4597, the commit of push 74, against adfbaf2a3: the new script fails with `v:plan-shape` and the validator's own line. The old script is green. With the plan shape step deleted, the new one is green too.
+- One line added under `docs/`: the new script runs the plan shape step and it passes. `README.md` alone changed: the step is SKIPPED.
+- The hook's own key code, sourced in a scratch clone with its own verdict store and only the plan shape step queued, over a stub: an unchanged tree skips on the recorded pass with the old declaration and with the new. An edit to `.claude/rules/mechanism-design.md`, `.claude/agents/ai-dlc-hand-writer.md`, `CLAUDE.md` or `patterns/bundle-verification.md`, or a new file under `.githooks/`, still skips with the old one and runs with the new. `README.md` skips with both, and a file under `docs/` runs with both.
+- A commit that only adds "The roll call runs every 5 minutes." to `.claude/rules/mechanism-design.md`: section v fails with `v:plan-shape` on the new declaration and SKIPS the step on the old.
+
+Limits:
+- Section g judges the key records and the counted store as they stand when it runs.
+- A push of the very commit the pre-check ran on reuses a passed unit whose git-range row moved, so section g's guard line then counts one more selected, for each such unit, than the push's.
+- A unit whose git-range row moved, and that the prediction already skips on a pass an earlier run stored, counts as reused in section g, although a push of another commit runs it. Its moved range row is a read input to the guard, so it cannot be the guard's FAIL.
+- With `AI_DLC_PREGATE_ROOT`, a checkout whose hook lacks a function or a step this script reads, or whose identity validator lacks the W2 line, or whose plan shape declaration cannot be read, is refused with exit 2.
+- Two changes do not move the plan shape step's key: a new top-level directory that an existing plan already cites, and a git-ignored file under a declared directory.
+- An untracked file is not in the diff.
+- Exit statuses read before the first long child, or repeated by a later check, are still read from plain commands.
+
+**LANDED (v0.1407.0).** Batch 286, cluster PRECHECKGAPS; filed and closed in one release. All eight items are built.
+
+Step: n/a
+
+Related: BL-1325, whose ruling stands for the steps not run here. BL-1268 item 17, which built section v. BL-1364 and BL-1380, which added three steps to it the same way. BL-1387, the exit-status defect.
+
+Provenance: batch 286, cluster PRECHECKGAPS, owner ai-dlc-7f.
+
+verify: manual

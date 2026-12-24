@@ -2,7 +2,7 @@
 # pregate-self-check.sh -- a builder's own diff, checked in seconds, before a push asks for a gate slot.
 #
 # WHAT. The pre-push hook finds some classes of red only after the fixture pool; this runs those checks before a push
-# asks for a slot. Of the hook's steps above the fixture suite it runs six, and only when the diff can move them
+# asks for a slot. Of the hook's steps above the fixture suite it runs nine, and only when the diff can move them
 # (section v); the push's own prefix is the one run of the others. Sections, in order:
 #
 #   h. the hook a push runs equals this tree's hook (HOOK-RESOLVE, below): a refusal (exit 2) otherwise.
@@ -11,26 +11,34 @@
 #      -- the diff the fixture builds, with <base> in place of its PIN. The grammar and its seeded
 #      probe (procsub-spell-probe.diff beside it) are SINGLE-SOURCED: the fixture reads the same two
 #      files, and neither reader restates them.
-#   v. the hook's fixture hygiene step, its in-process cells step, its two backlog receipts steps, its claude-rules step
-#      and its verdict-store identity step, each when the diff
+#   v. the hook's fixture hygiene step, its in-process cells step, its two backlog receipts steps, its claude-rules step,
+#      its verdict-store identity step, its inputs.decl whole-row ratchet, its fixture git-env scrub and its plan shape step, each when the diff
 #      touches a path that can move it (v_fires), run with the command text read out of the tree's hook. LIMITS, each of which leaves a red for
 #      the push to find: a changed tracked file outside the trigger lists that a ledger line cites, a receipt reads, or a
-#      fixture receipt is run from; origin/main moving after this run, since the receipts arms, the P2 ratchet and
-#      the allowlist arm M4 compare with it; a diff that adds or removes a file which an invocations.decl `<c>+<k>x<glob>`
+#      fixture receipt is run from; origin/main moving after this run, since the receipts arms, the P2 ratchet, the
+#      whole-row ratchet's arm r3 and the allowlist arm M4 compare with it; a diff that adds or removes a file which an invocations.decl `<c>+<k>x<glob>`
 #      row counts, which does not fire the in-process step (no such row exists today); and the
 #      --archive form on an unstamped tip, which does not read the owner's own entries: they are still in docs/backlog.md.
 #      On such a tip neither form judges an efficiency close (E1, E2): the live form reads only `**LANDED (v<digit>`.
 #      On a stacked <base>, receipts arm R11 also accepts a `verified <sha>` naming an unlanded commit of the predecessor,
 #      an ancestor in the clone; the squash leaves it off main, so the push refuses it. There, too, a red that belongs to the
 #      predecessor is not reported by the steps that compare with origin/main: they compare with the predecessor's tree.
-#      The claude-rules and verdict-store identity steps compare with nothing: they judge the whole tree. Triggered on a
+#      The claude-rules, verdict-store identity, git-env and plan shape steps compare with nothing: they judge the whole tree. Triggered on a
 #      stacked <base>, they report a predecessor's red too; not triggered, they are SKIPPED and that red is left to the push.
 #   d. core/scripts/hermetic-run.sh validator-fork-budget, invocation counter armed -- the fork-budget fixture
 #      itself, the most frequent catcher in the failure captures, with its invocations.decl rows judged (J3) as
 #      the gate judges them; named `d:fork-budget`. On a clean tree it runs through scripts/seed-verdict-store.sh,
 #      so its pass is recorded in the counted store the push reads and the push does not run it again.
 #   e. the hook-driving fixtures, when the diff touches a pre-push hook or a script one names.
-#   f. the fixtures the push would run that reach a changed path.
+#   f. the fixtures the push would run that reach a changed path; every other fixture that reaches one is named as not run,
+#      and so is every fixture the push would run that reaches none.
+#   g. the hook's invalidation guard over the predicted set, with the units this run passed and recorded taken as reused,
+#      as the push will take them. Such a unit whose git-range row differs from its key record stays selected: a new commit of the
+#      same tree moves that row, and the push then runs the unit. LIMITS: it judges the key records and the counted store as
+#      they stand now, so a record another run writes before the push can change the answer; a push of this very commit reuses
+#      such a git-range unit, so the guard line here counts it as one more selected than the push does; with an empty diff
+#      there is no prediction and it is SKIPPED. A unit the prediction already skips on a stored
+#      pass is not reselected here, although a push of another commit runs it when its git-range row moved.
 #
 # THE SPELLING ARM'S SELF-PROBE RUNS FIRST, in both directions (the seeded offenders flagged r1-r4,
 # the six correct spellings not flagged). A grammar that cannot flag its seed has not scanned the diff.
@@ -38,9 +46,13 @@
 #
 # DISTRIBUTION-ONLY. This reads scripts/validate-*.sh and the enforcement map, none of which a consumer has.
 #
-# AI_DLC_PREGATE_ROOT, when set, names the tree whose hook (h) is compared and whose diff (c, v, e, f) is taken;
+# AI_DLC_PREGATE_ROOT, when set, names the tree whose hook (h) is compared and whose diff (c, v, e, f, g) is taken;
 # the grammar and probe are always loaded from THIS script's own tree. That split is what lets the self-check
-# be pointed at an older checkout (its validators judge that tree) while the grammar stays the current one.
+# be pointed at an older checkout (its validators judge that tree) while the grammar stays the current one. A checkout is
+# refused (exit 2) when its hook lacks one of the four functions read out of it (inputs_decl_ratchet,
+# readset_invalidation_guard, readset_excluded_re, ps_slug), its `PS_DECL_ROOT="..."` line or a step statement section v
+# reads, when its scripts/validate-verdict-identity.sh lacks the `w2_pkg=...; w2_decl=...` line, or when the plan shape
+# step's inputs.decl is missing, empty or holds a `*` line.
 #
 # The hook a push runs is the one git resolves (core.hooksPath honoured); it must exist and be byte-identical to
 # $ROOT/.githooks/pre-push, else exit 2. A scratch root with no core.hooksPath therefore refuses (no hook would run).
@@ -71,7 +83,7 @@
 # --stack-diff <owner-base> <owner-tip> <stacked>   (BL-1270; opt-in, read-only, its own exit code)
 # What a STACKED or re-parented release changes beyond its owner's range, printed by path instead of reported by the
 # hand that stacked it. <owner-base>..<owner-tip> is the owner's RANGE (not one commit); <stacked> is the stacking
-# commit, taken against its first parent. It runs none of sections h, rv, c, v, d, e, f, never writes the pregate record, and the
+# commit, taken against its first parent. It runs none of sections h, rv, c, v, d, e, f, g, never writes the pregate record, and the
 # default path above is unchanged. One tab row per path the owner range touched or a finding names, ZERO rows included
 # so an absence prints (`docs/backlog.md ... deleted=0`) instead of silence:
 #   ROW <path> owner-del=N owner-add=N stack-del=N deleted=N nonowner-add=N lost-tokens=N
@@ -271,8 +283,8 @@ W="$(mktemp -d)" || exit 2
 # non-ignored path) at the start AND at the end of this run with the same HEAD tree, so the record names exactly the
 # tree every section judged. Path: <verdict store base>/pregate-green/<root commit>/<HEAD tree>; body `#format pg1`, then the
 # tree, the base commit and the UTC time.
-pg_state() { local t s; t="$(git rev-parse --verify --quiet 'HEAD^{tree}')" || return 1
-  s="$(GIT_OPTIONAL_LOCKS=0 git status --porcelain --untracked-files=normal)" || return 1; printf '%s\n%s' "$t" "$s"; }
+pg_state() { local t s; t="$(exec git rev-parse --verify --quiet 'HEAD^{tree}')" || return 1
+  s="$(export GIT_OPTIONAL_LOCKS=0; exec git status --porcelain --untracked-files=normal)" || return 1; printf '%s\n%s' "$t" "$s"; }
 PG_START="$(pg_state)" || PG_START=""
 fail=0
 fail_checks=""
@@ -363,7 +375,7 @@ fi
 # nothing runs here: the push judges the release triple.
 printf '== rv. release version triple from a stacked base\n'
 if [ -n "$RV_BASE" ]; then
-  if bash scripts/validate-release-version.sh --range "$RV_BASE..HEAD" < /dev/null > "$W/rv.out" 2>&1; then
+  if ( bash scripts/validate-release-version.sh --range "$RV_BASE..HEAD" ) < /dev/null > "$W/rv.out" 2>&1; then
     printf '   ok: validate-release-version.sh --range %s..HEAD (arm D scoped out; the push still judges in default mode)\n' "$RV_BASE"
   else
     printf '   FAIL: validate-release-version.sh --range %s..HEAD:\n' "$RV_BASE"
@@ -376,7 +388,7 @@ fi
 
 # --- (c) the spelling grammar over this diff ---------------------------------------------------------
 printf '== c. procsub spelling arm r1-r4 over the diff against %s\n' "$BASE"
-if git diff -U0 "$BASE" -- 'core/*.sh' ':(exclude)core/fixtures/**' > "$W/c.diff" 2> "$W/c.err"; then
+if ( git diff -U0 "$BASE" -- 'core/*.sh' ':(exclude)core/fixtures/**' ) > "$W/c.diff" 2> "$W/c.err"; then
   n_added="$(grep -c '^+[^+]' "$W/c.diff")" || n_added=0
   hits="$(awk -f "$AWK_FILE" "$W/c.diff")"
   if [ -n "$hits" ]; then
@@ -403,44 +415,80 @@ red_print() { # <drop ERE> <cap> <file>
     END { k = 0; for (i = 1; i <= n; i++) { if (!E[i]) k++; if (E[i] || E[i + 1] || k > m - cap) print "     " L[i] } }' "$3"
 }
 # THE MERGE-BASE every later section diffs from.
-E_MB="$(git merge-base HEAD "$BASE" 2>/dev/null)" \
+E_MB="$(exec git merge-base HEAD "$BASE" 2>/dev/null)" \
   || { printf 'pregate-self-check: no merge-base between HEAD and %s, so the diff sections v, e and f read is unknown\n' "$BASE" >&2; exit 2; }
 
+# THE HOOK FUNCTIONS this script calls, cut out of $ROOT/.githooks/pre-push as scripts/predict-push-set.sh cuts fxcount_arm:
+# from `<name>() {` at column 0 to the first `}` at column 0, or that one line when it ends in `; }`. Nothing of them is restated here. Each cut is made and checked on
+# every run, before any fixture runs: an empty or unclosed one is a refusal, and so is one of the two that start
+# scripts/invalidation-guard.sh when it no longer names the call, or when that script is absent, since each function then
+# returns 0 having judged nothing.
+hook_fn() { # <function name>: its text into $W/fn/<name>
+  ( awk -v F="$1() {" 'index($0, F) == 1 { on = 1 } on { print } on && (/^}/ || (index($0, F) == 1 && /; }$/)) { ok = 1; exit } END { exit ok ? 0 : 1 }' "$TREE_HOOK" ) > "$W/fn/$1"
+}
+mkdir -p "$W/fn" "$W/g/out" || exit 2
+: > "$W/g/passed" # the distribution units of sections d, e and f that passed AND were recorded in the counted store
+for h_f in inputs_decl_ratchet readset_invalidation_guard readset_excluded_re ps_slug; do
+  hook_fn "$h_f" || { printf 'pregate-self-check: the function %s could not be read out of %s\n' "$h_f" "$TREE_HOOK" >&2; exit 2; }
+done
+[ -s "$ROOT/scripts/invalidation-guard.sh" ] || { printf 'pregate-self-check: missing or empty %s\n' "$ROOT/scripts/invalidation-guard.sh" >&2; exit 2; }
+for h_f in 'inputs_decl_ratchet --ratchet' 'readset_invalidation_guard --out'; do
+  ( grep -qE "^[^#]*bash scripts/invalidation-guard[.]sh ${h_f#* }( |\$)" "$W/fn/${h_f% *}" ) \
+    || { printf 'pregate-self-check: the function %s of %s does not call scripts/invalidation-guard.sh %s\n' "${h_f% *}" "$TREE_HOOK" "${h_f#* }" >&2; exit 2; }
+done
+# X_RE: the paths no fixture key holds, as the hook's own regex over the EXCLUDE names of scripts/suite-content-key.sh.
+X_RE="$( . "$W/fn/readset_excluded_re" && readset_excluded_re )" && [ -n "$X_RE" ] \
+  || { printf 'pregate-self-check: readset_excluded_re of %s named no excluded path\n' "$TREE_HOOK" >&2; exit 2; }
+
 # --- (v) the pre-suite validators this diff can move (BL-1268 item 17) -------------------------------------
-# Six of the hook's own steps, each run only when a path of the diff from the merge-base to the work tree fires it:
+# Nine of the hook's own steps, each run only when a path of the diff from the merge-base to the work tree fires it:
 #   hygiene    scripts/validate-fixture-hygiene.sh                 finding v:fixture-hygiene
 #   inprocess  scripts/validate-fixture-inprocess.sh               finding v:fixture-inprocess
 #   receipts   scripts/validate-backlog-receipts.sh, the live form  finding v:backlog-receipts
 #   archive    the same script, the --archive form                  finding v:backlog-archive
 #   rules      scripts/validate-claude-rules.sh                    finding v:claude-rules
 #   identity   scripts/validate-verdict-identity.sh                finding v:verdict-identity
+#   ratchet    the hook's inputs_decl_ratchet function             finding v:inputs-decl-ratchet
+#   gitenv     scripts/validate-fixture-git-env.sh                 finding v:fixture-git-env
+#   planshape  scripts/validate-plan-shape.sh                      finding v:plan-shape
 # THE COMMAND IS THE HOOK'S. Each `step "` statement is read out of $ROOT/.githooks/pre-push and evaluated as the hook
 # evaluates it, in the caller's locale; no flag is restated here. The hook must hold exactly one hygiene statement,
-# one in-process statement, two receipts statements, one of them --archive, one claude-rules statement and one identity
-# statement, none holding `$` or a backtick. That count, the allowlist names, the declared subjects, the names the rules
-# trigger takes and the self-probes are read on every run, triggered or not; anything else is a refusal (exit 2).
+# one in-process statement, two receipts statements, one of them --archive, one claude-rules statement, one identity
+# statement, one ratchet statement, one git-env statement and one plan shape statement, none holding `$` or a backtick. The ratchet's command is a
+# function of the hook: its text (hook_fn) is defined in the subshell that evaluates the statement, and a run of it that
+# prints a SKIP line is a refusal, since it judged nothing. That count, the allowlist names, the declared subjects, the
+# names the rules, identity and plan shape triggers take and the self-probes are read on every run, triggered or not; anything else is a refusal (exit 2).
 # THE TRIGGERS are v_fires, one path at a time. The hygiene allowlists are read from the validator's `*_ALLOW_REL=` lines.
 # core/fixtures/<f>/.dist-only fires hygiene: its arm H15 reads the marker to decide whether each fixture ships.
 # The in-process step also reads each fixture's DECLARED SUBJECTS (its guard line, its entry functions, its presence), so
 # v_subjects derives them from the tree's inputs.decl files: each required (`!`) file line whose name ends in `.sh` or has no dot.
-# The identity trigger is the validator's own `git ls-files` pathspec, which holds the validator and both pre-push hooks.
+# The identity trigger is what the validator's three parts read: the pathspec of its arm W1, which holds the validator and
+# both pre-push hooks, and for its arm W2 every path under the package directory, whatever its extension, and the one
+# inputs.decl. Both W2 names are read on every run out of the validator's own `w2_pkg=...; w2_decl=...` line.
 # The rules step also opens each file the fixture contract cites (arm A7) and fails a `paths:` glob that matches no tracked
 # file (arm A2), so its trigger takes a names list, derived on every run: every path v_cited reads out of the contract, a
 # superset of the files A7 opens, and every path the diff deletes, since only a deletion can empty a glob.
-# A STACKED BASE: the receipts forms, the P2 ratchet and M4 compare with origin/main whatever <base> says. That would judge
+# The plan shape trigger is the hook's own: the inputs.decl by which the hook keys that step, found as the hook finds it, at
+# <PS_DECL_ROOT><ps_slug of the step's title>/inputs.decl. A `dir/` line fires on any path under it, any other on that path.
+# A STACKED BASE: the receipts forms, the P2 ratchet, the whole-row ratchet and M4 compare with origin/main whatever <base> says. That would judge
 # the unlanded predecessor's entries as this release's own, and pass a row the predecessor removed and this release restores.
 # There every step runs in one shared clone of HEAD under $W whose origin/main is the stacked base, and a red is a finding
-# as anywhere else. The rules and identity steps compare with nothing, so there they judge the predecessor's part too.
-printf '== v. pre-suite validators the diff can move (fixture hygiene, fixture in-process cells, backlog receipts, claude-rules, verdict-store identity)\n'
+# as anywhere else. The rules, identity, git-env and plan shape steps compare with nothing, so there they judge the predecessor's part too.
+printf '== v. pre-suite validators the diff can move (fixture hygiene, fixture in-process cells, backlog receipts, claude-rules, verdict-store identity, inputs.decl whole-row ratchet, fixture git-env scrub, plan shape)\n'
 V_HYG=scripts/validate-fixture-hygiene.sh
 V_INP=scripts/validate-fixture-inprocess.sh
 V_REC=scripts/validate-backlog-receipts.sh
 V_RUL=scripts/validate-claude-rules.sh
 V_VID=scripts/validate-verdict-identity.sh
+V_RAT=scripts/invalidation-guard.sh
+V_ENV=scripts/validate-fixture-git-env.sh
+V_PLA=scripts/validate-plan-shape.sh
 V_CON=.claude/rules/fixture-contract.md
+V_NL='
+'
 mkdir -p "$W/v" || exit 2
 v_refuse() { printf 'pregate-self-check: section v cannot run: %s\n' "$1" >&2; [ -z "${2:-}" ] || sed 's/^/     /' "$2" >&2; exit 2; }
-v_stmts() { # <validator path>: the hook's column-0 step statements whose COMMAND holds that word, one joined line each
+v_stmts() { # <validator path or function name>: the hook's column-0 step statements whose COMMAND holds that word, one joined line each
   awk -v V="$1" '
     !on && /^step "/ { on = 1; s = "" }
     !on { next }
@@ -448,33 +496,45 @@ v_stmts() { # <validator path>: the hook's column-0 step statements whose COMMAN
       on = 0; c = s; sub(/^step "[^"]*"/, "", c); n = split(c, w, /[ \t]+/)
       for (i = 1; i <= n; i++) if (w[i] == V) { print s; break } }' "$ROOT/.githooks/pre-push"
 }
-v_read() { # <validator path> <count> <file>
+v_read() { # <the command's word: a validator path, or a hook function> <count> <file> [<the script a function starts>]
   local n
-  [ -s "$ROOT/$1" ] || v_refuse "$1 is missing or empty"
+  [ -s "$ROOT/${4:-$1}" ] || v_refuse "${4:-$1} is missing or empty"
   v_stmts "$1" > "$3" || v_refuse "the hook could not be read for $1"
   n="$(grep -c . "$3")" || n=0
   [ "$n" -eq "$2" ] || v_refuse "$ROOT/.githooks/pre-push holds $n step statement(s) running $1, expected $2; read:" "$3"
-  ! grep -q '[$`]' "$3" || v_refuse "a step statement running $1 holds a \$ or a backtick, so it cannot be evaluated outside the hook; read:" "$3"
+  ! ( grep -q '[$`]' "$3" ) || v_refuse "a step statement running $1 holds a \$ or a backtick, so it cannot be evaluated outside the hook; read:" "$3"
 }
 v_read "$V_HYG" 1 "$W/v/hygiene.stmt"
 v_read "$V_INP" 1 "$W/v/inprocess.stmt"
 v_read "$V_REC" 2 "$W/v/rec.stmt"
 v_read "$V_RUL" 1 "$W/v/rules.stmt"
 v_read "$V_VID" 1 "$W/v/identity.stmt"
+v_read inputs_decl_ratchet 1 "$W/v/ratchet.stmt" "$V_RAT"
+v_read "$V_ENV" 1 "$W/v/gitenv.stmt"
+v_read "$V_PLA" 1 "$W/v/planshape.stmt"
 grep -E -- ' --archive( |$)' "$W/v/rec.stmt" > "$W/v/archive.stmt"
 grep -vE -- ' --archive( |$)' "$W/v/rec.stmt" > "$W/v/receipts.stmt"
 [ "$(grep -c . "$W/v/archive.stmt")" = 1 ] || v_refuse "of the two step statements running $V_REC not exactly one is the --archive form; read:" "$W/v/rec.stmt"
 v_subjects() { # <inputs.decl>...: the declared subjects, one a line; the parse is FXC_REQ_AWK's (validate-fixture-invocations.sh)
-  awk '{ sub(/\r$/, "") } $0 == "" || /^#/ { next }
+  ( awk '{ sub(/\r$/, "") } $0 == "" || /^#/ { next }
     { r = 0; while ((c = substr($0, 1, 1)) == "!" || c == "+") { if (c == "!") r = 1; $0 = substr($0, 2) }
-      b = $0; sub(/.*\//, "", b); if (r && b != "" && (b ~ /[.]sh$/ || b !~ /[.]/) && !S[$0]++) print }' "$@"
+      b = $0; sub(/.*\//, "", b); if (r && b != "" && (b ~ /[.]sh$/ || b !~ /[.]/) && !S[$0]++) print }' "$@" )
 }
 v_cited() { # <file>: each segment between backticks that holds a `/` and no whitespace, once each, one a line. The WHOLE file
   # is split, never a line at a time: a code span there wraps lines, and pairing backticks per line misreads what follows it.
-  awk 'BEGIN { RS = "`" } /\// && !/[[:space:]]/ && !S[$0]++' "$1"
+  ( awk 'BEGIN { RS = "`" } /\// && !/[[:space:]]/ && !S[$0]++' "$1" )
 }
-v_fires() { # <hygiene|inprocess|receipts|rules|identity> <path> <names, one a line: hygiene's allowlists, inprocess's declared
-  # subjects, the contract's cited paths and the deleted paths for rules; receipts and identity read none>
+v_w2() { # <validator>: arm W2's package directory, then its inputs.decl, one a line
+  ( awk '/^w2_pkg=[A-Za-z0-9_.\/-]+; w2_decl=[A-Za-z0-9_.\/-]+$/ { split($0, a, /[=;]/); print a[2]; print a[4] }' "$1" )
+}
+v_decl() { # <a step's inputs.decl>: its paths, one a line, one leading `!` or `+` dropped; non-zero when it names none or a line holds `*`
+  ( awk '{ sub(/\r$/, "") } !/[^ \t]/ || /^#/ { next } { sub(/^[!+]/, ""); if ($0 == "" || /[*]/) b = 1; n++; print }
+    END { exit (n && !b) ? 0 : 1 }' "$1" )
+}
+v_fires() { # <hygiene|inprocess|receipts|rules|identity|ratchet|gitenv|planshape> <path> <names, one a line: hygiene's allowlists,
+  # inprocess's declared subjects, the contract's cited paths and the deleted paths for rules, v_w2's two lines for identity,
+  # v_decl's lines for planshape; receipts, ratchet and gitenv read none>
+  local v_d
   case "$1" in
     hygiene) case "$2" in
         core/fixtures/*.sh|core/fixtures/*/tools.decl|core/fixtures/*/.dist-only|.githooks/*|scripts/receipt*.sh) return 0 ;;
@@ -513,14 +573,25 @@ $3
 $2
 "*) return 0 ;; esac ;;
     identity) case "$2" in
-        core/fixtures/*) ;; # the pathspec excludes it, and core/*.sh below would match it
+        "${3%%$V_NL*}"/*|"${3#*$V_NL}") return 0 ;; # W2, first: its inputs.decl is under core/fixtures/
+        core/fixtures/*) ;; # W1's pathspec excludes it, and core/*.sh below would match it
         .githooks/*|core/git-hooks/*|core/*.sh|scripts/*.sh) return 0 ;;
       esac ;;
+    ratchet) case "$2" in
+        core/fixtures/*/inputs.decl|docs/inputs-decl-whole-rows.tsv) return 0 ;;
+        .githooks/pre-push|core/git-hooks/pre-push|scripts/invalidation-guard.sh) return 0 ;;
+      esac ;;
+    gitenv) case "$2" in
+        core/fixtures/*.sh|.githooks/pre-push|scripts/validate-fixture-git-env.sh) return 0 ;;
+      esac ;;
+    planshape) while IFS= read -r v_d; do
+        case "$v_d" in */) case "$2" in "$v_d"?*) return 0 ;; esac ;; "$2") return 0 ;; esac
+      done <<<"$3" ;;
   esac
   return 1
 }
 v_hits() { local p; while IFS= read -r p; do v_fires "$1" "$p" "$2" && printf '%s\n' "$p"; done; return 0; } # <kind> <names>, paths on stdin
-# The self-probe: v_subjects and v_cited each read their seed exactly, then every path of <kind>.yes fires and none of <kind>.no does.
+# The self-probe: v_subjects, v_cited, v_w2 and v_decl each read their seed exactly, then every path of <kind>.yes fires and none of <kind>.no does.
 printf '%s\n' '# !p/comment.sh' '!p/x.sh' '!.p/noext' '+p/plus.sh' '!p/dir/' '!p/x.md' '' > "$W/v/seed.decl"
 printf '!+p/cr.sh\r\n' >> "$W/v/seed.decl"
 v_subjects "$W/v/seed.decl" > "$W/v/seed.got" || v_refuse "the declared-subject derivation failed on its seeded inputs.decl"
@@ -530,6 +601,16 @@ printf '%s\n' 'A `p/a.sh` and `p/run --x' 'q/tail` then `p/b.decl`, `p/a.sh`, `n
 v_cited "$W/v/cited.seed" > "$W/v/cited.got" || v_refuse "the cited-path derivation failed on its seeded contract"
 printf '%s\n' p/a.sh p/b.decl '<f>/c' p/d | cmp -s - "$W/v/cited.got" \
   || v_refuse "the cited-path derivation misread its seeded contract, so it cannot be trusted on the tree; it read:" "$W/v/cited.got"
+printf '%s\n' '# w2_pkg=p/no; w2_decl=p/no.decl' 'w2_pkg=p/pkg; w2_decl=core/fixtures/pd/inputs.decl' '  w2_pkg=p/no' > "$W/v/w2.seed"
+v_w2 "$W/v/w2.seed" > "$W/v/w2.got" || v_refuse "the arm W2 name derivation failed on its seeded line"
+printf '%s\n' p/pkg core/fixtures/pd/inputs.decl | cmp -s - "$W/v/w2.got" \
+  || v_refuse "the arm W2 name derivation misread its seeded line, so it cannot be trusted on $V_VID; it read:" "$W/v/w2.got"
+printf '%s\n' '# c/no' '' core/ '!p/need.txt' '+q/plus.txt' '!d/' .h/x > "$W/v/decl.seed"; printf 'r/cr\r\n' >> "$W/v/decl.seed"
+v_decl "$W/v/decl.seed" > "$W/v/decl.got" || v_refuse "the step declaration parse failed on its seed"
+printf '%s\n' core/ p/need.txt q/plus.txt d/ .h/x r/cr | cmp -s - "$W/v/decl.got" \
+  || v_refuse "the step declaration parse misread its seed, so it cannot be trusted on the tree; it read:" "$W/v/decl.got"
+printf 'core/\np/*.sh\n' > "$W/v/decl.star"; printf '# only\n\n' > "$W/v/decl.none"
+! v_decl "$W/v/decl.star" > /dev/null && ! v_decl "$W/v/decl.none" > /dev/null || v_refuse "the step declaration parse accepted a seed holding a \`*\` line, or one naming no path"
 printf '%s\n' core/fixtures/a/run.sh core/fixtures/a/b/c.sh core/fixtures/a/tools.decl core/fixtures/f/.dist-only .githooks/pre-push .githooks/commit-msg \
   scripts/receipt-x.sh scripts/validate-fixture-hygiene.sh scripts/validate-fixture-invocations.sh p/allow.txt > "$W/v/hygiene.yes"
 printf '%s\n' core/fixturesx/a.sh core/fixtures/a/README.md core/fixtures/a/inputs.decl core/fixtures/a/tools.declx core/fixtures/f/.dist-onlyx core/git-hooks/pre-push \
@@ -552,13 +633,26 @@ printf '%s\n' .claudex/a.md core/CLAUDE.md CLAUDE.md.bak docs/invariant-index.md
   scripts/validate-claude-rules.sh.bak scripts/a.sh core/fixtures/a/run.sh core/fixtures/libx/a.sh core/fixtures/a/inputs.declx \
   core/fixtures/f/.dist-onlyx core/fixtures/f/.undeclarablex xp/allow.txt > "$W/v/rules.no"
 printf '%s\n' .githooks/pre-push .githooks/commit-msg core/git-hooks/pre-push core/scripts/a.sh core/skills/a/b/c.sh core/fixturesx/a.sh \
-  scripts/validate-verdict-identity.sh scripts/a/b.sh > "$W/v/identity.yes"
+  scripts/validate-verdict-identity.sh scripts/a/b.sh p/pkg/a.py p/pkg/tests/data.txt core/fixtures/pd/inputs.decl > "$W/v/identity.yes"
 printf '%s\n' core/fixtures/a/run.sh core/fixtures/lib/a.sh p/allow.txt .githooksx/a core/scripts/a.awk core/scripts/a.shx scripts/a.txt \
-  xscripts/a.sh CLAUDE.md docs/backlog.md > "$W/v/identity.no"
-for v_k in hygiene inprocess receipts rules identity; do
-  v_n=p/allow.txt; [ "$v_k" != inprocess ] || v_n="$(cat "$W/v/seed.got")"
+  xscripts/a.sh CLAUDE.md docs/backlog.md p/pkgx/a.py xp/pkg/a.py p/pkg core/fixtures/pd/inputs.declx core/fixtures/pd/run.sh \
+  core/fixtures/pdx/inputs.decl core/fixtures/a/inputs.decl > "$W/v/identity.no"
+printf '%s\n' core/fixtures/a/inputs.decl docs/inputs-decl-whole-rows.tsv .githooks/pre-push core/git-hooks/pre-push \
+  scripts/invalidation-guard.sh > "$W/v/ratchet.yes"
+printf '%s\n' core/fixturesx/a/inputs.decl core/fixtures/a/inputs.declx core/fixtures/a/xinputs.decl core/fixtures/a/spans.decl \
+  core/fixtures/a/run.sh docs/inputs-decl-whole-rows.tsv.bak docs/backlog.md .githooks/pre-pushx .githooks/commit-msg \
+  core/git-hooks/commit-msg scripts/invalidation-guard.sh.bak xscripts/invalidation-guard.sh p/allow.txt > "$W/v/ratchet.no"
+printf '%s\n' core/fixtures/a/run.sh core/fixtures/a/b/c.sh core/fixtures/lib/preamble.sh .githooks/pre-push \
+  scripts/validate-fixture-git-env.sh > "$W/v/gitenv.yes"
+printf '%s\n' core/fixturesx/a.sh core/fixtures/a/run.shx core/fixtures/a/inputs.decl core/git-hooks/pre-push .githooks/pre-pushx \
+  .githooks/commit-msg scripts/validate-fixture-git-env.sh.bak scripts/a.sh core/hooks/a.sh p/allow.txt > "$W/v/gitenv.no"
+printf '%s\n' core/a core/a/b.sh p/need.txt q/plus.txt d/a .h/x r/cr > "$W/v/planshape.yes"
+printf '%s\n' corex/a core xcore/a x/core/a p/need.tx p/need.txtx p/need.txt/a xp/need.txt q/plus d .h c/no README.md > "$W/v/planshape.no"
+for v_k in hygiene inprocess receipts rules identity ratchet gitenv planshape; do
+  v_n=p/allow.txt; [ "$v_k" != inprocess ] || v_n="$(cat "$W/v/seed.got")"; [ "$v_k" != identity ] || v_n="$(cat "$W/v/w2.got")"
+  [ "$v_k" != planshape ] || v_n="$(cat "$W/v/decl.got")"
   cat "$W/v/$v_k.yes" "$W/v/$v_k.no" | v_hits "$v_k" "$v_n" > "$W/v/$v_k.got"
-  cmp -s "$W/v/$v_k.got" "$W/v/$v_k.yes" || v_refuse "the $v_k trigger matcher misread its seeded probe, so it cannot be trusted on the diff; it fired on:" "$W/v/$v_k.got"
+  ( cmp -s "$W/v/$v_k.got" "$W/v/$v_k.yes" ) || v_refuse "the $v_k trigger matcher misread its seeded probe, so it cannot be trusted on the diff; it fired on:" "$W/v/$v_k.got"
 done
 V_ALLOW="$(sed -n 's/^[A-Z0-9]*_ALLOW_REL="\([^"$]*\)".*/\1/p' "$ROOT/$V_HYG")"
 v_n="$(grep -c '^[A-Z0-9]*_ALLOW_REL=' "$ROOT/$V_HYG")" || v_n=0
@@ -566,19 +660,30 @@ v_n="$(grep -c '^[A-Z0-9]*_ALLOW_REL=' "$ROOT/$V_HYG")" || v_n=0
   || v_refuse "$V_HYG has $v_n allowlist name line(s) (*_ALLOW_REL=), and these names were read from them: ${V_ALLOW:-none}"
 V_SUBJ="$(v_subjects "$ROOT"/core/fixtures/*/inputs.decl)" && [ -n "$V_SUBJ" ] \
   || v_refuse "no declared subject could be read from $ROOT/core/fixtures/*/inputs.decl"
-git -c core.quotePath=false diff --name-only --no-renames "$E_MB" -- > "$W/v/changed" 2> "$W/v/err" \
+V_W2="$(v_w2 "$ROOT/$V_VID")" && [ "$(grep -c . <<<"$V_W2")" = 2 ] \
+  || v_refuse "$V_VID holds no single \`w2_pkg=<dir>; w2_decl=<file>\` line; read: ${V_W2:-nothing}"
+V_PLD="$(sed -n 's/^PS_DECL_ROOT="\([^"$]*\)"$/\1/p' "$TREE_HOOK")"
+[ "$(grep -c . <<<"$V_PLD")" = 1 ] || v_refuse "$TREE_HOOK holds no single PS_DECL_ROOT=\"<dir>\" line; read: ${V_PLD:-nothing}"
+v_n="$( . "$W/fn/ps_slug" && ps_slug "$(sed -n 's/^step "\([^"]*\)".*/\1/p' "$W/v/planshape.stmt")" )" && [ -n "$v_n" ] \
+  || v_refuse "ps_slug of $TREE_HOOK gave the plan shape step no name"
+V_PLD="$V_PLD$v_n/inputs.decl"
+[ -s "$ROOT/$V_PLD" ] || v_refuse "the plan shape step's declaration $V_PLD is missing or empty"
+V_PLN="$(v_decl "$ROOT/$V_PLD")" || v_refuse "the plan shape step's declaration $V_PLD names no path, or holds a line with \`*\`; read: ${V_PLN:-nothing}"
+( git -c core.quotePath=false diff --name-only --no-renames "$E_MB" -- ) > "$W/v/changed" 2> "$W/v/err" \
   || v_refuse "git diff against $E_MB failed:" "$W/v/err"
 V_CITE=""
 if [ -e "$ROOT/$V_CON" ]; then
   V_CITE="$(v_cited "$ROOT/$V_CON")" && [ -n "$V_CITE" ] || v_refuse "no cited path could be read from $V_CON"
 fi
-git -c core.quotePath=false diff --name-only --no-renames --diff-filter=D "$E_MB" -- > "$W/v/deleted" 2> "$W/v/err" \
+( git -c core.quotePath=false diff --name-only --no-renames --diff-filter=D "$E_MB" -- ) > "$W/v/deleted" 2> "$W/v/err" \
   || v_refuse "git diff for deleted paths against $E_MB failed:" "$W/v/err"
 for v_k in hygiene receipts; do v_hits "$v_k" "$V_ALLOW" < "$W/v/changed" > "$W/v/$v_k.hits"; done
 v_hits inprocess "$V_SUBJ" < "$W/v/changed" > "$W/v/inprocess.hits"
 v_hits rules "$V_CITE
 $(cat "$W/v/deleted")" < "$W/v/changed" > "$W/v/rules.hits"
-v_hits identity "" < "$W/v/changed" > "$W/v/identity.hits"
+v_hits identity "$V_W2" < "$W/v/changed" > "$W/v/identity.hits"
+for v_k in ratchet gitenv; do v_hits "$v_k" "" < "$W/v/changed" > "$W/v/$v_k.hits"; done
+v_hits planshape "$V_PLN" < "$W/v/changed" > "$W/v/planshape.hits"
 V_CLONE=""
 v_clone() { # a stacked release's tree for every step here: HEAD, with origin/main read as the stacked base; made at most once
   local d="" h
@@ -586,7 +691,7 @@ v_clone() { # a stacked release's tree for every step here: HEAD, with origin/ma
   V_CLONE="$W/v/clone"
   # The clone fills origin/main from $ROOT's local main, which may be stale, so the ref is set after it and read back.
   { h="$(git rev-parse --verify 'HEAD^{commit}')" && git clone -q --shared --no-checkout "$ROOT" "$V_CLONE" \
-    && git -C "$V_CLONE" checkout -q --detach "$h" && git -C "$V_CLONE" update-ref refs/remotes/origin/main "$RV_BASE" \
+    && ( git -C "$V_CLONE" checkout -q --detach "$h" ) && git -C "$V_CLONE" update-ref refs/remotes/origin/main "$RV_BASE" \
     && [ "$(git -C "$V_CLONE" rev-parse --verify 'refs/remotes/origin/main^{commit}')" = "$RV_BASE" ]
   } < /dev/null > "$W/v/clone.err" 2>&1 \
     || v_refuse "the clone of HEAD that judges a stacked release could not be made with origin/main at $RV_BASE:" "$W/v/clone.err"
@@ -594,6 +699,7 @@ v_clone() { # a stacked release's tree for every step here: HEAD, with origin/ma
 *}" ] || d="; the work tree is not clean, and its uncommitted changes were not judged"
   printf '   stacked: every step of this section that runs is judged at HEAD, on a clone with origin/main read as %s%s\n' "$RV_BASE" "$d"
 }
+# `( : )` in step() is the pid refresh of BL-1387, stated above seed_set: the statement's first command follows it.
 v_step() { # <statement name> <trigger kind> <finding name> <what it is>
   local n rc stmt dir="$ROOT"
   n="$(grep -c . "$W/v/$2.hits")" || n=0
@@ -607,9 +713,13 @@ v_step() { # <statement name> <trigger kind> <finding name> <what it is>
   stmt="$(cat "$W/v/$1.stmt")"
   arm_start
   ( trap '' PIPE; if [ "$PSC_LC" = unset ]; then unset LC_ALL; else LC_ALL="$PSC_LC"; fi
-    cd "$dir" || exit 2; step() { shift; "$@"; }; eval "$stmt" ) < /dev/null > "$W/v/$1.out" 2>&1
+    cd "$dir" || exit 2; [ "$1" != ratchet ] || . "$W/fn/inputs_decl_ratchet" || exit 2
+    step() { shift; ( : ); "$@"; }; eval "$stmt" ) < /dev/null > "$W/v/$1.out" 2>&1
   rc=$?
   arm_took
+  if [ "$rc" -eq 0 ] && [ "$1" = ratchet ] && ( grep -qE '^   SKIP  |^invalidation-guard ratchet: SKIP ' "$W/v/$1.out" ); then
+    v_refuse "$4 judged nothing; it printed:" "$W/v/$1.out"
+  fi
   if [ "$rc" -eq 0 ]; then printf '   ok: %s\n' "$4"; return 0; fi
   printf '   FAIL (exit %s): %s\n' "$rc" "$4"
   red_print '^H8 SCRUBBED ' 1000000 "$W/v/$1.out"
@@ -621,6 +731,9 @@ v_step receipts receipts v:backlog-receipts "$V_REC"
 v_step archive receipts v:backlog-archive "$V_REC --archive"
 v_step rules rules v:claude-rules "$V_RUL"
 v_step identity identity v:verdict-identity "$V_VID"
+v_step ratchet ratchet v:inputs-decl-ratchet "$V_RAT --ratchet"
+v_step gitenv gitenv v:fixture-git-env "$V_ENV"
+v_step planshape planshape v:plan-shape "$V_PLA"
 
 # --- (d) the validator fork budget, single-sourced -----------------------------------------------------
 # The fixture IS the reader of FORK_BUDGET (arms A0-A5 and its mutants); this runs it the way the gate does,
@@ -663,6 +776,7 @@ printf '   %s (%s)\n' "$(sed -n 's/^counted store: /counted store /p' "$W/d.seed
 d_judged="$(grep -c '^validator-fork-budget: invocation budget ok: ' "$W/d.out")" || d_judged=0
 if [ "$d_rc" -eq 0 ] && [ "$d_judged" -eq 1 ]; then
   printf '   ok: %s\n' "$(grep '^validator-fork-budget: invocation budget ok: ' "$W/d.out")"
+  if ( grep -q '^hermetic-run: validator-fork-budget: verdict recorded in ' "$W/d.out" ); then printf 'validator-fork-budget\n' >> "$W/g/passed"; fi
 elif [ "$d_rc" -eq 0 ]; then
   printf '   cannot run: the counted run exited 0 but the judge printed no pass line for validator-fork-budget, so its invocations.decl rows were not judged:\n' >&2
   tail -5 "$W/d.out" | sed 's/^/     /' >&2
@@ -701,8 +815,8 @@ pred_once() {
   [ "$P_DONE" = 1 ] && return 0
   P_DONE=1
   mkdir -p "$W/e" || exit 2
-  if [ -f "$E_PRED" ] && bash "$E_PRED" "$ROOT" "$W/e/pred" > "$W/e/pred.out" 2> "$W/e/pred.err" < /dev/null \
-     && grep -q '^RUN [0-9][0-9]*$' "$W/e/pred.out"; then
+  if [ -f "$E_PRED" ] && ( bash "$E_PRED" "$ROOT" "$W/e/pred" ) > "$W/e/pred.out" 2> "$W/e/pred.err" < /dev/null \
+     && ( grep -q '^RUN [0-9][0-9]*$' "$W/e/pred.out" ); then
     sed -n 's/^run //p' "$W/e/pred.out" | sort -u > "$W/e/predrun"; P_OK=1
   fi
 }
@@ -710,7 +824,15 @@ pred_once() {
 # reads: one rc line per unit (a unit with none is a refusal), and any red is a finding under $4. The one exception
 # is the seeder's own non-failure line for an @consumer unit the selection no longer holds,
 # `<fx>@consumer not-selected (record current; nothing ran)`: it is printed as not-selected and counted neither as
-# red nor as a run or recorded pass.
+# red nor as a run or recorded pass. A unit with rc 0 whose own kept output says its verdict was recorded is added to
+# $W/g/passed, which section g reads.
+# A STATUS READ FROM AN EXTERNAL COMMAND THAT DECIDES A VERDICT IS TAKEN FROM A SUBSHELL HOLDING THAT ONE COMMAND: `( cmd )`,
+# or `$(exec cmd ...)` where a command substitution carries a redirect or an assignment. A status that a later check repeats may stay plain.
+# bash 3.2 reports 0 for a plain command whose pid equals that of the shell's previous plain command (BL-1387).
+# A subshell inherits that held pid, so `( function )` and `( cd x && cmd )` are exposed at their first plain command. A
+# function of this script takes the form above at the command itself; where the command belongs to a hook function or a
+# hook statement (v_step, section g), `( : )` goes directly before it, inside the subshell: it replaces the held pid,
+# starts no program, and protects the first plain command after it only.
 # THE UNDECLARED DROP: core/scripts/hermetic-run.sh refuses (exit 2) a fixture whose directory has no inputs.decl, so
 # such a unit cannot be counted-seeded; the push runs it plain. It leaves $1/torun, printed as undeclared, and
 # u_drop counts it. An `<fx>@consumer` unit is run by the consumer census, not hermetic-run.sh, and stays. Builtins only.
@@ -739,7 +861,7 @@ seed_set() { # <section dir> <jobs> <unit count> <finding name> [<why nothing ra
     if [ -z "$r" ]; then
       case "$n" in
         *@consumer)
-          if grep -qxF "$n not-selected (record current; nothing ran)" "$d/seed"; then
+          if ( grep -qxF "$n not-selected (record current; nothing ran)" "$d/seed" ); then
             printf '     %s not-selected (record current)\n' "$n"; s_ns=$((s_ns + 1)); continue
           fi ;;
       esac
@@ -758,7 +880,9 @@ seed_set() { # <section dir> <jobs> <unit count> <finding name> [<why nothing ra
       printf '     %s rc=%s (%s)\n' "$n" "$r" "$s_km"
       s_red="$s_red $n"
     fi
-    grep -q "^hermetic-run: ${n}: verdict recorded in " "$d/keep/$n.out" 2>/dev/null && s_rec=$((s_rec + 1))
+    if ( grep -q "^hermetic-run: ${n}: verdict recorded in " "$d/keep/$n.out" 2>/dev/null ); then
+      s_rec=$((s_rec + 1)); [ "$r" != 0 ] || printf '%s\n' "$n" >> "$W/g/passed"
+    fi
   done < "$d/torun"
   if [ -n "$s_red" ]; then
     printf '   FAIL: red:%s\n' "$s_red"
@@ -813,13 +937,13 @@ if [ "$e_probe" != "core/scripts/x.sh core/scripts/y.sh " ]; then
   printf '   cannot run: the path matcher read "%s" on its seeded probe, expected "core/scripts/x.sh core/scripts/y.sh " -- it cannot be trusted on the hooks\n' "$e_probe" >&2
   exit 2
 fi
-git diff --name-only "$E_MB" -- > "$W/e/changed" 2> "$W/e/err" \
+( git diff --name-only "$E_MB" -- ) > "$W/e/changed" 2> "$W/e/err" \
   || { printf 'pregate-self-check: git diff against %s failed: %s\n' "$E_MB" "$(head -1 "$W/e/err")" >&2; exit 2; }
-git ls-files -- scripts core/scripts > "$W/e/cand" || exit 2
+( git ls-files -- scripts core/scripts ) > "$W/e/cand" || exit 2
 : > "$W/e/hooks"
 for h in .githooks/pre-push core/git-hooks/pre-push; do [ -f "$ROOT/$h" ] && printf '%s\n' "$h" >> "$W/e/hooks"; done
 if [ -s "$W/e/cand" ]; then
-  ( cd "$ROOT" && awk "$E_AWK" "$W/e/cand" $(cat "$W/e/hooks") ) > "$W/e/named" || exit 2
+  ( awk "$E_AWK" "$W/e/cand" $(cat "$W/e/hooks") ) > "$W/e/named" || exit 2
 else : > "$W/e/named"; fi
 e_hits="$(cat "$W/e/hooks" "$W/e/named" | awk 'NR == FNR { T[$0] = 1; next } ($0 in T)' - "$W/e/changed" | tr '\n' ' ')"
 if [ -z "$e_hits" ]; then
@@ -850,7 +974,7 @@ else
       | sort -u | while IFS= read -r n; do [ -f "core/fixtures/$n/run.sh" ] && printf '%s\n' "$n"; done > "$W/e/wrap"
     sort -u "$W/e/set" "$W/e/wrap" > "$W/e/next"
     e_rounds=$((e_rounds + 1))
-    cmp -s "$W/e/next" "$W/e/set" && break
+    ( cmp -s "$W/e/next" "$W/e/set" ) && break
     mv "$W/e/next" "$W/e/set" || exit 2
   done
   e_n="$(awk 'END { print NR }' "$W/e/set")"
@@ -866,8 +990,11 @@ else
     e_k="$(awk 'END { print NR }' "$W/e/torun")"
     printf '   predict-push-set.sh: %s of %s hold a counted pass on their current key rows (reused); %s to run\n' \
       "$((e_n - e_k))" "$e_n" "$e_k"
+    # Keyed on FILENAME, never NR == FNR: with every unit reused, torun is empty.
+    e_not="$(awk 'FILENAME == ARGV[1] { R[$0] = 1; next } !($0 in R)' "$W/e/torun" "$W/e/set" | paste -sd ' ' -)"
+    printf '   not run: %s\n' "${e_not:-none, every unit of the set runs}"
   else
-    cp "$W/e/set" "$W/e/torun" || exit 2
+    ( cp "$W/e/set" "$W/e/torun" ) || exit 2
     e_k="$e_n"
     printf '   PREDICTION UNAVAILABLE (%s): running all %s\n' \
       "$( [ -f "$E_PRED" ] && { head -1 "$W/e/pred.err" 2>/dev/null; true; } || echo "no $E_PRED")" "$e_n"
@@ -893,17 +1020,26 @@ fi
 #   NAME      a shell file under core/fixtures/<fx>/ names the basename of a changed *.sh under core/scripts, scripts,
 #             core/hooks, core/skills or core/session-driver (nested included), bounded as section e bounds a name (a `/`
 #             before it is a directory prefix).
+# A PATH NO KEY HOLDS (X_RE: the EXCLUDE names of scripts/suite-content-key.sh) feeds neither DIR nor DECLFILE, since a change
+# there cannot be why the push runs a fixture, except to a fixture whose own parse holds a P row for it (`<path>`, a `+`
+# line, or `<path>#<NAME>`, a spans.decl line), which keys it, or an X row naming it, a refusal the push runs the
+# fixture on. Those rows can follow the F and D rows they rescue, so such a hit is held until the parse is read whole.
+# THE UNITS NOT RUN ARE NAMED: the same matcher runs a second time over every fixture, and every `<fx>@consumer` of a fixture
+# that ships, outside the RUN set and other than the unit section d runs; UNDECLARABLE alone is not a reach there. The RUN
+# units that no changed path reaches are named too, less those section d or e ran: the push runs them and this run does not.
 # Units section e already ran are not run again. Its self-probe runs first, both directions. With no prediction, or a
 # non-empty RUN set and no parse, the section cannot know what the push measures: a refusal.
 printf '== f. fixtures that reach a changed path (when the diff is not empty)\n'
 F_AWK='FILENAME == ARGV[1] { st = substr($0, 1, 1); p = substr($0, index($0, "\t") + 1); K[++nk] = p
+  if (p ~ ENVIRON["F_XRE"]) EX[p] = 1
   if (st == "A" || st == "D" || p !~ /^core\/fixtures\/[^\/]+\/(inputs|invocations)\.decl$/) L[++nl] = p
   if (p ~ /^(core\/(scripts|hooks|skills|session-driver)|scripts)\/.*\.sh$/) { B[++nc] = p; sub(/.*\//, "", B[nc]) }
   next }
 FILENAME == ARGV[2] { u = $0; b = u; sub(/@consumer$/, "", b); if (!(u in U)) { U[u] = 1; O[++no] = u; OB[no] = b; R[b] = 1 }; next }
 FILENAME == ARGV[3] { n = split($0, f, "\t"); if (n < 3 || !(f[1] in R)) next
-  for (i = 1; i <= nl; i++) if (f[2] == "D" && index(L[i], f[3] "/") == 1 && !((f[1], "D", f[3]) in G)) { G[f[1], "D", f[3]] = 1; why[f[1]] = why[f[1]] " DIR:" f[3] }
-  for (i = 1; i <= nk; i++) if (f[2] == "F" && K[i] == f[3] && !((f[1], "F", f[3]) in G)) { G[f[1], "F", f[3]] = 1; why[f[1]] = why[f[1]] " DECLFILE:" f[3] }
+  if (f[2] == "P" || f[2] == "X") { p = f[(f[2] == "P") ? 3 : 4]; PK[f[1], p] = 1; sub(/#[A-Z0-9_]+$/, "", p); PK[f[1], p] = 1; next }
+  for (i = 1; i <= nl; i++) if (f[2] == "D" && index(L[i], f[3] "/") == 1) hit(f[1], "D", f[3], L[i])
+  for (i = 1; i <= nk; i++) if (f[2] == "F" && K[i] == f[3]) hit(f[1], "F", f[3], K[i])
   next }
 { split(FILENAME, q, "/"); x = q[3]; if (q[1] != "core" || q[2] != "fixtures" || !(x in R)) next
   for (i = 1; i <= nc; i++) if (!((x, "N", B[i]) in G) && named($0, B[i])) { G[x, "N", B[i]] = 1; why[x] = why[x] " NAME:" B[i] } }
@@ -916,7 +1052,10 @@ function named(t, p,   s, k, b, a) {
   }
   return 0
 }
-END { for (i = 1; i <= nk; i++) { split(K[i], q, "/")
+function route(x, kd, d) { if (!((x, kd, d) in G)) { G[x, kd, d] = 1; why[x] = why[x] ((kd == "D") ? " DIR:" : " DECLFILE:") d } }
+function hit(x, kd, d, c) { if (c in EX) { HX[++nh] = x; HK[nh] = kd; HP[nh] = d; HC[nh] = c } else route(x, kd, d) }
+END { for (i = 1; i <= nh; i++) if (((HX[i], HC[i]) in PK) || ((HX[i], HP[i]) in PK)) route(HX[i], HK[i], HP[i])
+  for (i = 1; i <= nk; i++) { split(K[i], q, "/")
     # OWN: a changed path under core/fixtures/<base>/ selects that RUN unit.
     if (q[1] == "core" && q[2] == "fixtures" && q[4] != "" && (q[3] in R) && !((q[3], "O", K[i]) in G)) { G[q[3], "O", K[i]] = 1; why[q[3]] = why[q[3]] " OWN:" K[i] } }
   for (k = 1; k <= no; k++) {
@@ -936,15 +1075,22 @@ printf '%s\tD\t%s\t1\tx\n' fdh core/fixtures/fcell fdn core/fixtures/fcellx fdi 
   fdr core/fixtures/frun fds core/fixtures/fseed fdt core/fixtures/ftool fda core/fixtures/fadd fdd core/fixtures/fdel \
   fdq core/fixtures/fnest fdm core/team-roles ftpl templates >> "$W/f/probe.dparse"
 printf 'fver\tF\tVERSION\t1\tx\n' >> "$W/f/probe.dparse"
+printf '%s\t%s\t%s\t1\tx\n' fxp F docs/p.md fxp P docs/p.md fxs F docs/s.md fxs P 'docs/s.md#SPAN_A' fxo F docs/p.md fxo P docs/other.md \
+  fxd D docs fxn F docsx/p.md fxq D docs fxq P docs/p.md >> "$W/f/probe.dparse"
+printf 'fxa\tF\tdocs/gone.md\t0\tdocs/gone.md\nfxa\tX\tabsf\tdocs/gone.md\tdocs/gone.md\n' >> "$W/f/probe.dparse"
+F_PRE='^VERSION(/|$)|^docs(/|$)' # the probe's own excluded set, whatever the tree's is
 printf '%s\n' 'bash "$ROOT/core/scripts/x.sh" --check' > "$W/f/probe/core/fixtures/fname/run.sh"
 printf '%s\n' 'bash core/scripts/wx.sh' 'cat core/scripts/x.shy' > "$W/f/probe/core/fixtures/fnear/run.sh"
 printf '%s\n' 'bash core/scripts/x.sh' > "$W/f/probe/core/fixtures/fout/run.sh"
 printf '%s\n' 'true' > "$W/f/probe/core/fixtures/fund/run.sh"
 printf '%s\n' 'cat core/skills/doc/z.md' > "$W/f/probe/core/fixtures/fmdn/run.sh"
 : > "$W/f/probe/core/fixtures/fund/.undeclarable"; : > "$W/f/probe/core/fixtures/fout/.undeclarable"
-f_probe="$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.changed" "$W/f/probe.run0" "$W/f/probe.dparse" core/fixtures/fname/run.sh core/fixtures/fnear/run.sh core/fixtures/fout/run.sh core/fixtures/fund/run.sh core/fixtures/fmdn/run.sh | cut -f1 | tr '\n' ' ')"
-# The DECLFILE feed: fhold holds an F row for fdecl/inputs.decl, fshard one for its parent fpar/run.sh, fver one for
-# VERSION, a path with no directory (all selected), fnh a near-miss F.
+f_probe="$( cd "$W/f/probe" && F_XRE="$F_PRE" awk "$F_AWK" "$W/f/probe.changed" "$W/f/probe.run0" "$W/f/probe.dparse" core/fixtures/fname/run.sh core/fixtures/fnear/run.sh core/fixtures/fout/run.sh core/fixtures/fund/run.sh core/fixtures/fmdn/run.sh | cut -f1 | tr '\n' ' ')"
+# The DECLFILE feed: fhold holds an F row for fdecl/inputs.decl, fshard one for its parent fpar/run.sh (both
+# selected), fnh a near-miss F.
+# The excluded paths, VERSION and docs/. Selected: fxp (a `+` file, its P row after its F row), fxs (a declared span), fxq (a
+# directory holding its `+` file), fxa (a declared file the diff deleted, refused by an X row), fxn (docsx/, a near-miss of
+# the set). Not selected: fver (a plain F row for VERSION), fxd (a D row for docs), fxo (its P row names another path).
 # The DIR feed, one D row per unit, each over a directory holding one change. Selected: fdh (cells.decl), fdr (run.sh), fds
 # (seed.txt), fdt (tools.decl), fda (an added inputs.decl), fdd (a deleted invocations.decl), fdq (an inputs.decl one level
 # deeper), fdm (a file under core/team-roles), ftpl (a deleted file outside core/). Not selected: fdi (a modified inputs.decl), fdv (a modified
@@ -960,22 +1106,35 @@ printf '%s\n' 'bash core/fixtures/frun/run.sh' > "$W/f/probe/core/fixtures/fnrun
 for f_d in fnsc:v fnhk:h fnsk:k fnsd:d; do
   mkdir -p "$W/f/probe/core/fixtures/${f_d%:*}" && printf 'bash %s.sh\n' "${f_d#*:}" > "$W/f/probe/core/fixtures/${f_d%:*}/run.sh" || exit 2
 done
-printf '%s\n' fdir ffile fname fname@consumer fund fnear fdecl fcell fcell@consumer finv frun fhold fnh fdh fdn fdi fshard fdv fdr fds fdt fda fdd fdq fdm fnrun ftpl fver fown fnew fnsc fnhk fnsk fnsd > "$W/f/probe.run"
+printf '%s\n' fdir ffile fname fname@consumer fund fnear fdecl fcell fcell@consumer finv frun fhold fnh fdh fdn fdi fshard fdv fdr fds fdt fda fdd fdq fdm fnrun ftpl fver fown fnew fnsc fnhk fnsk fnsd fxp fxs fxo fxd fxn fxq fxa > "$W/f/probe.run"
 printf '%s\t%s\n' M core/fixtures/fdecl/inputs.decl M core/fixtures/fcell/cells.decl M core/fixtures/finv/invocations.decl \
   M core/fixtures/frun/run.sh M core/fixtures/fpar/run.sh M core/fixtures/fseed/seed.txt M core/fixtures/ftool/tools.decl \
   A core/fixtures/fadd/inputs.decl D core/fixtures/fdel/invocations.decl M core/fixtures/fnest/sub/inputs.decl \
   M core/team-roles/dev.md D templates/t.md M VERSION D core/fixtures/fown/seed.txt A core/fixtures/fnew/seed.txt \
-  M scripts/v.sh M core/hooks/h.sh M core/skills/k/k.sh M core/session-driver/d.sh > "$W/f/probe.decl1"
+  M scripts/v.sh M core/hooks/h.sh M core/skills/k/k.sh M core/session-driver/d.sh \
+  M docs/p.md M docs/s.md D docs/gone.md M docsx/p.md > "$W/f/probe.decl1"
 printf 'M\t%s\n' core/fixtures/fdeclx/inputs.decl core/fixtures/fnone/inputs.decl > "$W/f/probe.decl2"
 for f_d in decl1 decl2; do
-  f_probe="$f_probe|$( cd "$W/f/probe" && awk "$F_AWK" "$W/f/probe.$f_d" "$W/f/probe.run" "$W/f/probe.dparse" core/fixtures/fdecl/run.sh core/fixtures/fnrun/run.sh core/fixtures/fnsc/run.sh core/fixtures/fnhk/run.sh core/fixtures/fnsk/run.sh core/fixtures/fnsd/run.sh | cut -f1 | tr '\n' ' ')"
+  f_probe="$f_probe|$( cd "$W/f/probe" && F_XRE="$F_PRE" awk "$F_AWK" "$W/f/probe.$f_d" "$W/f/probe.run" "$W/f/probe.dparse" core/fixtures/fdecl/run.sh core/fixtures/fnrun/run.sh core/fixtures/fnsc/run.sh core/fixtures/fnhk/run.sh core/fixtures/fnsk/run.sh core/fixtures/fnsd/run.sh | cut -f1 | tr '\n' ' ')"
 done
-f_want="fdir ffile fname fname@consumer fund fpy fmdd |fund fdecl fcell fcell@consumer finv frun fhold fdh fshard fdr fds fdt fda fdd fdq fdm ftpl fver fown fnew fnsc fnhk fnsk fnsd |fund "
+f_want="fdir ffile fname fname@consumer fund fpy fmdd |fund fdecl fcell fcell@consumer finv frun fhold fdh fshard fdr fds fdt fda fdd fdq fdm ftpl fown fnew fnsc fnhk fnsk fnsd fxp fxs fxn fxq fxa |fund "
 if [ "$f_probe" != "$f_want" ]; then
   printf '   cannot run: the route matcher read "%s" on its seeded probe, expected "%s" -- it cannot be trusted on the RUN set\n' "$f_probe" "$f_want" >&2
   exit 2
 fi
-git diff --name-status --no-renames "$E_MB" -- > "$W/f/changed" 2> "$W/f/err" \
+f_reach() { # <units file> <out file> <what the units are>: F_AWK over those units and their shell files; on a failed listing
+  # or matcher, one line on stderr naming both, and 1
+  local rc=0 why="git ls-files could not list the shell files"
+  sed 's/@consumer$//' "$1" | sort -u | sed 's|.*|core/fixtures/&/*.sh|' > "$2.globs"
+  : > "$2.sh"
+  set -f
+  if [ -s "$2.globs" ]; then ( git ls-files -- $(cat "$2.globs") ) > "$2.sh" || rc=1; fi
+  if [ "$rc" = 0 ]; then why="the route matcher failed"; ( F_XRE="$X_RE" awk "$F_AWK" "$W/f/changed" "$1" "$W/f/dparse" $(cat "$2.sh") ) > "$2" || rc=1; fi
+  set +f
+  [ "$rc" = 0 ] || printf '   cannot run: %s for %s\n' "$why" "$3" >&2
+  return "$rc"
+}
+( git diff --name-status --no-renames "$E_MB" -- ) > "$W/f/changed" 2> "$W/f/err" \
   || { printf 'pregate-self-check: git diff against %s failed: %s\n' "$E_MB" "$(head -1 "$W/f/err")" >&2; exit 2; }
 f_nc="$(awk 'END { print NR }' "$W/f/changed")"
 if [ "$f_nc" -eq 0 ]; then
@@ -991,13 +1150,18 @@ else
     exit 2
   fi
   if [ -f "$W/e/pred/out/.dparse" ]; then cp "$W/e/pred/out/.dparse" "$W/f/dparse" || exit 2; else : > "$W/f/dparse"; fi
-  sed 's/@consumer$//' "$W/e/predrun" | sort -u | sed 's|.*|core/fixtures/&/*.sh|' > "$W/f/globs"
-  set -f
-  if [ -s "$W/f/globs" ]; then git ls-files -- $(cat "$W/f/globs") > "$W/f/sh" || { set +f; exit 2; }; else : > "$W/f/sh"; fi
-  awk "$F_AWK" "$W/f/changed" "$W/e/predrun" "$W/f/dparse" $(cat "$W/f/sh") > "$W/f/sel" || { set +f; exit 2; }
-  set +f
+  f_reach "$W/e/predrun" "$W/f/sel" "the RUN set" || exit 2
+  for f_d in core/fixtures/*/run.sh; do
+    [ -f "$f_d" ] || continue
+    f_d="${f_d%/run.sh}"; printf '%s\n' "${f_d##*/}"; [ -f "$f_d/.dist-only" ] || printf '%s@consumer\n' "${f_d##*/}"
+  done > "$W/f/units"
+  # Section d's unit is left out by name: it ran here, whatever its verdict and whether or not it was recorded.
+  awk 'FILENAME == ARGV[1] { R[$0] = 1; next } !($0 in R) && $0 != "validator-fork-budget"' "$W/e/predrun" "$W/f/units" > "$W/f/other"
+  f_reach "$W/f/other" "$W/f/other.sel" "the units outside the RUN set" || exit 2
+  awk -F'\t' '$2 != "UNDECLARABLE" { print $1 }' "$W/f/other.sel" > "$W/f/notrun"
   f_sel="$(awk 'END { print NR }' "$W/f/sel")"
   : > "$W/f/done"; [ -f "$W/e/torun" ] && cp "$W/e/torun" "$W/f/done"
+  awk -F'\t' 'FILENAME != ARGV[3] { R[$1] = 1; next } !($1 in R) && $1 != "validator-fork-budget"' "$W/f/sel" "$W/f/done" "$W/e/predrun" > "$W/f/unreached"
   # Keyed on FILENAME, never NR == FNR: an empty done file (section e ran nothing) would read the selection as itself.
   cut -f1 "$W/f/sel" | awk 'FILENAME == ARGV[1] { D[$0] = 1; next } !($0 in D)' "$W/f/done" - > "$W/f/torun"
   f_k="$(awk 'END { print NR }' "$W/f/torun")"
@@ -1008,6 +1172,11 @@ else
     "$f_sel" "$f_run" "$(grep -c 'DIR:' "$W/f/sel")" "$(grep -c 'DECLFILE:' "$W/f/sel")" "$(grep -c 'NAME:' "$W/f/sel")" "$(grep -c 'OWN:' "$W/f/sel")" \
     "$((f_sel - f_k))" "$((f_k - u_drop))" "$J_W"
   awk -F'\t' '{ printf "     %s  %s\n", $1, $2 }' "$W/f/sel"
+  f_not="$(awk 'END { print NR }' "$W/f/notrun")"
+  if [ "$f_not" -eq 0 ]; then printf '   not run: no unit outside the RUN set reaches a changed path\n'
+  else printf '   %s unit(s) outside the RUN set reach a changed path (not run: its key record is unchanged or it holds a recorded pass): %s\n' "$f_not" "$(paste -sd ' ' - < "$W/f/notrun")"; fi
+  f_not="$(awk 'END { print NR }' "$W/f/unreached")"
+  [ "$f_not" -eq 0 ] || printf '   %s RUN unit(s) the push runs that no changed path reaches, not run here: %s\n' "$f_not" "$(paste -sd ' ' - < "$W/f/unreached")"
   while IFS= read -r u_line; do printf '%s\n' "$u_line"; done < "$W/f/undeclared"
   f_why="no RUN unit that reaches a changed path is left to run"
   [ "$u_drop" -eq 0 ] || f_why="every selected unit is undeclared and runs plain in the push"
@@ -1018,7 +1187,7 @@ else
   f_pl_red=""
   while IFS= read -r u_pl; do
     [ "$sp_on" = 0 ] || slot_take_one "$u_pl" < /dev/null
-    if bash "core/fixtures/$u_pl/run.sh" < /dev/null > "$W/f/keep/$u_pl.plain.out" 2>&1; then printf '     %s plain rc=0\n' "$u_pl"
+    if ( bash "core/fixtures/$u_pl/run.sh" ) < /dev/null > "$W/f/keep/$u_pl.plain.out" 2>&1; then printf '     %s plain rc=0\n' "$u_pl"
     else f_kept="$(psc_red_keep "$u_pl" '' "$W/f/keep/$u_pl.plain.out")" || f_kept=""
       f_km="whole output could not be kept"; [ -z "$f_kept" ] || f_km="whole output kept in $f_kept"
       printf '     %s plain rc=1 (%s)\n' "$u_pl" "$f_km"
@@ -1026,6 +1195,56 @@ else
     [ "$sp_on" = 0 ] || slot_free_one
   done < "$W/f/plain"
   [ -z "$f_pl_red" ] || { printf '   FAIL: undeclarable fixture(s) red:%s\n' "$f_pl_red"; note_fail f:undeclarable-fixtures; }
+fi
+
+# --- (g) the invalidation guard over the predicted set ----------------------------------------------------------
+# The push runs readset_invalidation_guard before it dispatches a fixture: it refuses when a declared fixture is selected only
+# by a change it cannot read. This runs the hook's own function (hook_fn), from $ROOT, on a COPY of the one prediction above
+# and the key records that prediction read. In the copy, the `run` row of a distribution unit this run passed and recorded
+# ($W/g/passed) reads `skip`, as the push will reuse that pass; a red, an unrecorded and a plain `.undeclarable` unit stay
+# `run`. So does a passed unit with a `git-range:<n>` row whose value differs from the one in its key record ($W/g/moved): the
+# row hashes commit ids, so a push of another commit of this tree runs it. One whose range rows all equal the record is
+# reused: keeping it `run` could refuse a tree the push accepts. An absent .dkeys or key record, or a record without that row, moves no unit, and a unit the
+# prediction already skips on a stored pass stays skipped. No row is added or dropped: the guard does not judge a decision
+# with fewer rows than there are fixtures.
+# Exit 1 is a finding and any other non-zero exit a refusal. Exit 0 is ok only beside the guard's own count line: with
+# any SKIP line it judged nothing, and that is printed as not judged.
+printf '== g. invalidation guard over the predicted set\n'
+if [ "$P_OK" != 1 ]; then
+  printf '   SKIPPED: no prediction was made, since the diff from %s to the work tree is empty\n' "$(git rev-parse --short "$E_MB")"
+else
+  for g_f in .kdec .dfx .dkeys; do
+    [ ! -f "$W/e/pred/out/$g_f" ] || ( cp "$W/e/pred/out/$g_f" "$W/g/out/$g_f" ) || exit 2
+  done
+  g_dk="$W/e/pred/out/.dkeys"; [ -f "$g_dk" ] || g_dk=/dev/null
+  ( awk -F'\t' -v K="$W/e/pred/keys" 'FILENAME == ARGV[1] { P[$0] = 1; next }
+      FILENAME == ARGV[2] { if ($2 == "run" && ($1 in P)) S[$1] = 1; next }
+      ($1 in S) && index($2, "git-range:") == 1 { f = K "/" $1 ".key"; r = $3
+        while ((getline l < f) > 0) if (index(l, $2 "\t") == 1) r = substr(l, length($2) + 2)
+        close(f); if (r != $3 && !($1 in M)) { M[$1] = 1; print $1 } }' \
+    "$W/g/passed" "$W/e/pred/out/.kdec" "$g_dk" ) > "$W/g/moved" || exit 2
+  ( awk 'FILENAME == ARGV[1] { M[$0] = 1; next } !($0 in M)' "$W/g/moved" "$W/g/passed" ) > "$W/g/reused" || exit 2
+  ( awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { P[$0] = 1; next } $2 == "run" && ($1 in P) { $2 = "skip" } { print }' \
+    "$W/g/reused" "$W/e/pred/out/.kdec" ) > "$W/g/out/.kdec" || exit 2
+  ( READSET_NO_CHANGE=0; KEYS_DIR="$W/e/pred/keys"; . "$W/fn/readset_invalidation_guard" || exit 2
+    ( : ) # the pid refresh, stated above seed_set
+    readset_invalidation_guard "$W/g/out" ) < /dev/null > "$W/g/log" 2>&1
+  g_rc=$?
+  printf '   %s unit(s) this run passed and recorded are read as reused\n' "$(awk 'END { print NR }' "$W/g/reused")"
+  [ ! -s "$W/g/moved" ] || printf '   %s unit(s) that passed here stay selected, since their git-range row moved and a push of another commit reruns them: %s\n' \
+    "$(awk 'END { print NR }' "$W/g/moved")" "$(paste -sd ' ' - < "$W/g/moved")"
+  sed 's/^/  /' "$W/g/log"
+  if [ "$g_rc" -eq 1 ]; then
+    printf '   FAIL (exit 1): the push would be refused by its invalidation guard\n'
+    note_fail g:invalidation-guard
+  elif [ "$g_rc" -ne 0 ]; then
+    printf '   cannot run: the invalidation guard refused (exit %s); its lines are above\n' "$g_rc" >&2
+    exit 2
+  elif ( grep -q '^   [.][.]    invalidation guard: [0-9][0-9]* selected; ' "$W/g/log" ); then
+    printf '   ok: no fixture is selected only by a change it cannot read\n'
+  else
+    printf '   NOT JUDGED: the guard examined no selection, so this is not a pass; the push judges it\n'
+  fi
 fi
 
 printf '\n'
@@ -1050,7 +1269,7 @@ if [ -n "$PG_START" ] && [ "$PG_START" = "$pg_tree" ] && [ "$PG_END" = "$PG_STAR
   eval "$(sed -n '/^# READSET_VS_BEGIN$/,/^# READSET_VS_END$/p;/^# RECORD_HOME_BEGIN$/,/^# RECORD_HOME_END$/p' "$ROOT/.githooks/pre-push")"
   { rec_home pg_dir pregate-green && [ "$pg_dir" != "$REC_OFF" ]; } 2>/dev/null && mkdir -p "$pg_dir" \
     && printf '#format pg1\ntree %s\nbase %s\nwhen %s\n' "$pg_tree" "$(git rev-parse "${BASE}^{commit}")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$pg_dir/$pg_tree.tmp" \
-    && mv -f "$pg_dir/$pg_tree.tmp" "$pg_dir/$pg_tree" \
+    && ( mv -f "$pg_dir/$pg_tree.tmp" "$pg_dir/$pg_tree" ) \
     && printf 'pregate-self-check: recorded green for tree %s in %s; a push delivering it may proceed\n' "$pg_tree" "$pg_dir" \
     || { printf 'pregate-self-check: could not write the pregate record for tree %s under %s (the verdict store is OFF when that reads %s); a push of it will be refused\n' "$pg_tree" "${pg_dir:-<unresolved>}" "${REC_OFF:-<no RECORD_HOME span>}" >&2; exit 2; }
 else

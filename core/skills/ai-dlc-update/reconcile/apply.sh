@@ -1801,6 +1801,23 @@ ud_capture() {
   return 0
 }
 
+# stray_sweep -- removes `scripts/ai-dlc/<dir>/<dir>.incoming.<pid>`: an engine that took a directory
+# under core/scripts/ for a file left one inside it. Only that exact name shape, and only in a
+# directory <theirs> ships. TWO CALL SITES: the ordinary run's relocate pass, and `--finish`, which is
+# the first step of the delivered engine in a pull whose apply ran on the older one. RESOLVED rows
+# only, so it never withholds a stamp. No process starts when there is no such file.
+stray_sweep() {
+  local f d
+  for f in "$CONSUMER"/scripts/ai-dlc/*/*.incoming.*; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    d="${f%/*}"; d="${d##*/}"
+    case "${f##*/}" in "$d".incoming.*) ;; *) continue ;; esac
+    case "${f##*/"$d".incoming.}" in ''|*[!0-9]*) continue ;; esac
+    git -C "$DIST" cat-file -e "${THEIRS}:core/scripts/${d}" 2>/dev/null || continue
+    rm -f "$f" && say RESOLVED stray-removed "${f#"$CONSUMER"/}" "a staging file an older engine left inside the directory; no release ships it"
+  done
+}
+
 # =============================================================================================
 # THE RESOLUTION PHASES. Everything to the matching `fi` -- phases 0 through the exec-bit audit
 # -- is what `--finish` SKIPS. That mode exists to advance a stamp this program deliberately
@@ -1808,7 +1825,7 @@ ud_capture() {
 # phases there would not merely be wasted work, it would NOT TERMINATE. A file the caller
 # semantically merged keeps a consumer delta by definition, so preclassify buckets it
 # BOTH-CHANGED->CLASSIFY on every subsequent run (preclassify.sh, the `ours_h` comparisons) and
-# the hand-back re-appears forever. The finisher must therefore be the stamp and nothing else.
+# the hand-back re-appears forever. The finisher must therefore be the stamp, and stray_sweep above, and nothing else.
 # =============================================================================================
 if [ "$FINISH" = 0 ]; then
 
@@ -2942,7 +2959,6 @@ manifest_dests() { # -> consumer-relative destinations declared under scripts/ai
 
 legacy_moved=""
 legacy_moved_n=0
-stray_dir=""
 manifest_n=0
 for dest in $(manifest_dests); do
   manifest_n=$((manifest_n+1))
@@ -2969,21 +2985,8 @@ for dest in $(manifest_dests); do
   fi
 
   # A NESTED FILE HAS NO OLD PATH: the pre-0.126.0 layout was flat, so scripts/<dir>/<file> is the
-  # consumer's own and step 2 never reaches it. What a nested file can have beside it is an older
-  # engine's stray: that engine took the directory for a file and left `<dir>.incoming.<pid>`
-  # inside it. Asked once per directory, and only that exact name shape is removed.
-  case "$base" in
-    */*)
-      if [ "${base%%/*}" != "$stray_dir" ]; then
-        stray_dir="${base%%/*}"
-        for stray in "$CONSUMER/scripts/ai-dlc/$stray_dir/$stray_dir.incoming."*; do
-          [ -f "$stray" ] || continue
-          case "${stray##*.incoming.}" in ''|*[!0-9]*) continue ;; esac
-          rm -f "$stray" && say RESOLVED stray-removed "${stray#"$CONSUMER"/}" "a staging file an older engine left inside the directory; no release ships it"
-        done
-      fi
-      continue ;;
-  esac
+  # consumer's own and step 2 never reaches it.
+  case "$base" in */*) continue ;; esac
 
   # 2. MOVE: the old path is emptied once the new one holds THEIRS' content. A
   #    leftover is not harmless -- it shadows nothing, nothing refreshes it, and it
@@ -3020,6 +3023,8 @@ if [ "$manifest_n" -eq 0 ]; then
     "the core_manifest block yielded no scripts/ai-dlc/ destinations — either it is unreadable or THEIRS ships no core/scripts/ files. Refusing to treat that as 'nothing to relocate'."
   mech_fail=$((mech_fail+1))
 fi
+
+stray_sweep
 
 if [ "$legacy_moved_n" -gt 0 ]; then
   say RESOLVED relocate-move "$legacy_moved" \
@@ -3925,6 +3930,7 @@ finish_id_mismatch=""
 finish_id_note=""
 if [ "$FINISH" = 1 ]; then
   finish_identity
+  [ -z "$finish_id_mismatch" ] && stray_sweep
   [ -z "$finish_id_mismatch" ] && finish_verify_tree
   [ -z "$finish_id_mismatch" ] && finish_classify_unmerged
   [ -z "$finish_id_mismatch" ] && finish_template_unmerged

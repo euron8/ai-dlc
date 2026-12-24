@@ -3,6 +3,7 @@
 # scripts/validate-verdict-identity.sh arm W2 fails the push on one, and on a line that names no file.
 core/scripts/ai_dlc/__init__.py
 core/scripts/ai_dlc/__main__.py
+core/scripts/ai_dlc/audit_layer_debt.py
 core/scripts/ai_dlc/finding.py
 core/scripts/ai_dlc/history.py
 core/scripts/ai_dlc/root.py
@@ -10,6 +11,7 @@ core/scripts/ai_dlc/runner.py
 core/scripts/ai_dlc/tests/__init__.py
 core/scripts/ai_dlc/tests/contracts.py
 core/scripts/ai_dlc/tests/repo.py
+core/scripts/ai_dlc/tests/test_audit_layer_debt.py
 core/scripts/ai_dlc/tests/test_history.py
 core/scripts/ai_dlc/tests/test_main.py
 core/scripts/ai_dlc/tests/test_root.py
