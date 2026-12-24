@@ -79,7 +79,7 @@ arm() {
   if [ ! -f "$RG_DIR/$v" ]; then
     verdict=SKIP; n=0; loc="reason=validator-absent"; msg="$v is not installed beside retro-gate.sh"
   else
-    bash "$RG_DIR/$v" "$@" > "$OUT" 2>&1; rc=$?
+    ( bash "$RG_DIR/$v" "$@" ) > "$OUT" 2>&1; rc=$?
     n="$($exam)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac
     first="$(grep -m1 -E '^[^ ]+:[0-9]+' "$OUT")"
     msg="$v exit $rc: $(grep -m1 -v '^[[:space:]]*$' "$OUT" | cut -c1-160)"

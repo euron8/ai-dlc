@@ -83,7 +83,8 @@
 # second copy of the regex is a second grammar. The optional `- ` is the list-item spelling.
 AI_DLC_HANDOFF_RECORD_RE='^[[:space:]]*(-[[:space:]]+)?(#{1,6}[[:space:]]*)?(\*\*)?HANDOFF POINT'
 ai_dlc_handoff_records() { # <snapshot> -> every record line, verbatim; exit 1 when there is none
-  grep -iE "$AI_DLC_HANDOFF_RECORD_RE" "$1" 2>/dev/null
+  # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+  ( grep -iE "$AI_DLC_HANDOFF_RECORD_RE" "$1" 2>/dev/null )
 }
 
 # ai_dlc_handoff_stamp <stamp>: sets AI_DLC_HC_AT and AI_DLC_HC_SESS from a stamp whose line 1
@@ -168,7 +169,7 @@ ai_dlc_handoff_pending() {
   if [ -r "$_snap" ]; then
     if ai_dlc_handoff_stamp "$_hc"; then
       if _rec="$(ai_dlc_handoff_records "$_snap")" \
-         && LC_ALL=C awk 'NR == FNR { if (FNR > 2) done[$0] = 1; next } !($0 in done) { hit = 1 } END { exit !hit }' "$_hc" - <<<"$_rec"; then
+         && ( LC_ALL=C awk 'NR == FNR { if (FNR > 2) done[$0] = 1; next } !($0 in done) { hit = 1 } END { exit !hit }' "$_hc" - <<<"$_rec" ); then
         AI_DLC_HANDOFF_KEY="snapshot-section"
         return 0
       fi
@@ -233,7 +234,7 @@ ai_dlc_handoff_pending() {
   local _row
   while IFS= read -r _row; do
     [ -n "$_row" ] || continue
-    if grep -qiE "$_hi" <<<"$_row" && ! grep -qiE "$_hm" <<<"$_row"; then
+    if ( grep -qiE "$_hi" <<<"$_row" ) && ! grep -qiE "$_hm" <<<"$_row"; then
       AI_DLC_HANDOFF_KEY="log-request"
       return 0
     fi

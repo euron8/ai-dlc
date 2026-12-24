@@ -105,7 +105,8 @@ if command -v jq >/dev/null 2>&1; then
     startup|resume)
       if [ -n "$snap_sid" ] && [ -d "$PROJECT_DIR/.claude/agents" ]; then
         [ -d "$SNAP_ROOT" ] && find "$SNAP_ROOT" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null
-        mkdir -p "$SNAP_ROOT/$snap_sid" 2>/dev/null \
+        # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+        ( mkdir -p "$SNAP_ROOT/$snap_sid" 2>/dev/null ) \
           && cp -p "$PROJECT_DIR/.claude/agents/"*.md "$SNAP_ROOT/$snap_sid/" 2>/dev/null
       fi ;;
   esac

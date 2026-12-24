@@ -113,8 +113,8 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
 # distribution -- so the tree this run is about is named, once, by the one program that knows it.
 cfg() { # <mode> -> the resolver's answer, or die with its own message
   local out rc
-  if [ -n "$GRAMMAR_ARG" ]; then out="$(bash "$CONFIG" "$1" --root "$ROOT_ABS" --grammar "$GRAMMAR_ARG" 2>&1)"; rc=$?
-  else                           out="$(bash "$CONFIG" "$1" --root "$ROOT_ABS" 2>&1)"; rc=$?; fi
+  if [ -n "$GRAMMAR_ARG" ]; then out="$(exec bash "$CONFIG" "$1" --root "$ROOT_ABS" --grammar "$GRAMMAR_ARG" 2>&1)"; rc=$?
+  else                           out="$(exec bash "$CONFIG" "$1" --root "$ROOT_ABS" 2>&1)"; rc=$?; fi
   if [ "$rc" -ne 0 ]; then
     echo "$PROG: artifact-path-config.sh $1 failed (rc=$rc):" >&2
     printf '%s\n' "$out" >&2

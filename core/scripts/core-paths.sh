@@ -546,7 +546,7 @@ EOT
     printf '%s' "$OFFENDERS" >&2
     exit 2
   fi
-  if AUTH_OUT="$(bash "$ESC_DIR/validate-escalation-resolution.sh" --any-authorized "$ESC" 2>&1)"; then
+  if AUTH_OUT="$(exec bash "$ESC_DIR/validate-escalation-resolution.sh" --any-authorized "$ESC" 2>&1)"; then
     echo "PASS (with citation): core path(s) touched by non-reconcile commit(s), and the WORKING"
     echo "  TREE's docs/escalations/pending.md carries an operator citation that"
     echo "  validate-escalation-resolution.sh accepts -- the working tree and not <head-ref>,"
@@ -571,7 +571,7 @@ EOT
         */timed-decision.sh|*/validate-steering-budget.sh|*/validate-escalation-resolution.sh|*/core-paths.sh|/core/hooks/*|/.claude/hooks/*)
           TIMED_LEFT="$TIMED_LEFT  $cp_p -- in the verifying chain: only the operator's quote clears it"$'\n'; continue ;;
       esac
-      if cp_o="$(bash "$ESC_DIR/validate-escalation-resolution.sh" --any-authorized "$ESC" --timed-release CORE-EDIT --timed-target "$cp_p" --pending "$ESC" --pending "${ESC%.md}-archive.md" 2>&1)"; then
+      if cp_o="$(exec bash "$ESC_DIR/validate-escalation-resolution.sh" --any-authorized "$ESC" --timed-release CORE-EDIT --timed-target "$cp_p" --pending "$ESC" --pending "${ESC%.md}-archive.md" 2>&1)"; then
         TIMED_CLEARED="$TIMED_CLEARED  $cp_p -- ${cp_o%%$'\n'*}"$'\n'
       else cp_o="$(grep '^  DP-' <<<"$cp_o")"; TIMED_LEFT="$TIMED_LEFT  $cp_p -- ${cp_o%%$'\n'*}"$'\n'; fi
     done <<<"$cp_paths" ;;

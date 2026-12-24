@@ -105,6 +105,8 @@ ps_enqueue() { # <title> <cmd...>
 ps_run() { # <n>: one queued step in a forked subshell (a fork, never a new bash start): output, verdict and seconds into $PS_W
   local n="$1" s="$SECONDS" a
   set --; while IFS= read -r -d '' a; do set -- "$@" "$a"; done < "$PS_W/$n.argv"
+  # bash 3.2 reads a failed command as 0 when it gets the pid of the shell's last fork, however old; `( : )` makes that pid a new one
+  ( : )
   ( "$@" ) > "$PS_W/$n.out" 2>&1 < /dev/null 7>&-
   echo $? > "$PS_W/$n.rc"
   echo $((SECONDS - s)) > "$PS_W/$n.sec"

@@ -1274,7 +1274,7 @@ print(len(c), int("Mechanical state captured immediately before this compaction"
     fi
   done
   _PC_N=1
-  if grep -qF 'round state' "$WORK/b457-fix/wc/out.ctx"; then ok "WC note: the worst-case emission's sidecar note names the round state"
+  if ( grep -qF 'round state' "$WORK/b457-fix/wc/out.ctx" ); then ok "WC note: the worst-case emission's sidecar note names the round state"
   else bad "WC note: the worst-case emission does not name the sidecar's round state"; fi
 
   # WT: THE TIMED-DECISION SECTION UNDER THE CLIFF (BL-972). The WC world (gate in flight, step file unresolved, sidecar) with

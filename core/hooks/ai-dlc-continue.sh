@@ -834,8 +834,9 @@ if [ "$HANDOFF_VOCAB_OK" = "1" ] && { [ "$HANDOFF_TRANSCRIPT_OK" = "1" ] || [ "$
     fi
   fi
 
+  # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
   if [ "$HANDOFF_ON_DISK" = "1" ] || [ "$HANDOFF_STICKY" = "1" ] || [ "$HANDOFF_DRIVER_ENTRY" = "1" ] \
-     || { grep -qiE "$HANDOFF_INTENT_RE" <<<"$LAST_USER" \
+     || { ( grep -qiE "$HANDOFF_INTENT_RE" <<<"$LAST_USER" ) \
           && ! grep -qiE "$HANDOFF_MENTION_RE" <<<"$LAST_USER"; }; then
     HANDOFF_DECIDED=1
     [ -n "$SESSION_ID" ] && printf '%s\n' "$SESSION_ID" > "$HANDOFF_ARMED_FILE"
@@ -1597,7 +1598,7 @@ if [ -n "$SERIES" ] && [ "$CYCLE_SKIPPED" -eq 0 ]; then
       CYCLE_ARGS+=(--transcript-dir "$(dirname "$TRANSCRIPT")")
     # stderr is read with stdout: the state line is the LAST line the validator prints, and when it gives
     # no state (any code but 0 and 3) its FAIL lines are what the log entry below names.
-    OUT="$(bash "$CONVERGENCE_VALIDATOR" "${CYCLE_ARGS[@]}" 2>&1)"
+    OUT="$( ( bash "$CONVERGENCE_VALIDATOR" "${CYCLE_ARGS[@]}" 2>&1 ) )"
     CYCLE_RC=$?
     if [ "$CYCLE_RC" -eq 0 ] || [ "$CYCLE_RC" -eq 3 ]; then
       _nl=$'\n'; OUT="${OUT##*"$_nl"}"
@@ -1611,8 +1612,8 @@ if [ -n "$SERIES" ] && [ "$CYCLE_SKIPPED" -eq 0 ]; then
       OUT=""
       # Skipped when the last entry of its kind, from either hook, carries the same line.
       UNADJ_ID="- Series: ${SERIES} | validator rc: ${CYCLE_RC} | ${CYCLE_WHY}"
-      if ! U="$UNADJ_ID" LC_ALL=C awk '/^## / { on = ($0 ~ / -- ADVERSARIAL_STATE_UNADJUDICABLE$/); if (on) hit = 0; next }
-          on && $0 == ENVIRON["U"] { hit = 1 } END { exit !hit }' "$LOG_FILE" 2>/dev/null; then
+      if ! ( U="$UNADJ_ID" LC_ALL=C awk '/^## / { on = ($0 ~ / -- ADVERSARIAL_STATE_UNADJUDICABLE$/); if (on) hit = 0; next }
+          on && $0 == ENVIRON["U"] { hit = 1 } END { exit !hit }' "$LOG_FILE" 2>/dev/null ); then
         mkdir -p "$LOG_DIR"
         {
           echo "## ${TIMESTAMP} -- ADVERSARIAL_STATE_UNADJUDICABLE"
@@ -1877,7 +1878,7 @@ PQ_DP_PROG="${PQ_PRE}"'| ($last | split("\n")) as $L
 pq_dp_open() { # $1 = token, $2 = "timed" or empty -> 0 when exactly one entry names it open under the recommendation shape
   [ -f "${PROJECT_DIR}/docs/escalations/pending.md" ] || return 1
   if [ "${2:-}" = "timed" ]; then beat_lease_live || return 1; fi
-  awk -v t="$1" -v timed="${2:-}" '
+  ( awk -v t="$1" -v timed="${2:-}" '
     function flush() { if (hit) { n++; if (st && src && op && (timed == "" || pa)) ok++ } hit = 0; st = 0; src = 0; op = 0; pa = 0 }
     /^## / { flush(); next }
     { v = $0; sub(/[ \t\r]+$/, "", v) }
@@ -1890,7 +1891,7 @@ pq_dp_open() { # $1 = token, $2 = "timed" or empty -> 0 when exactly one entry n
     index(v, "**Decision/Question:** source: recommendation") == 1 { src = 1 }
     index(v, "**Proceeds at:** ") == 1 && length(v) > 17 { pa = 1 }
     END { flush(); exit !(n == 1 && ok == 1) }
-  ' "${PROJECT_DIR}/docs/escalations/pending.md" 2>/dev/null
+  ' "${PROJECT_DIR}/docs/escalations/pending.md" 2>/dev/null )
 }
 # LAZY, AND MEMOISED. The predicate is a `jq -s` over the WHOLE transcript, and the transcript
 # is the largest thing this hook can touch -- measured on the reference consumer's biggest
@@ -2069,7 +2070,7 @@ dp_due_pause_ok() { # -> 0 when no operator pause stands in the way
   local _l=""
   IFS= read -r _l < "$PAUSE_FLAG" 2>/dev/null
   [[ "$_l" =~ ^(DIVERGENT|REOPENED|STALLED|CEILING|CAPPED):\ .+ ]] || return 1
-  awk '/^## .* -- ADVERSARIAL_STOP$/ { s = 1; u = 0 } /^## .* -- USER_PAUSE$/ { u = 1 } END { exit !(s && !u) }' "$LOG_FILE" 2>/dev/null
+  ( awk '/^## .* -- ADVERSARIAL_STOP$/ { s = 1; u = 0 } /^## .* -- USER_PAUSE$/ { u = 1 } END { exit !(s && !u) }' "$LOG_FILE" 2>/dev/null )
 }
 dp_due_read
 if [ -n "$DP_DUE" ] && [ "$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)" = "false" ] && dp_due_pause_ok; then

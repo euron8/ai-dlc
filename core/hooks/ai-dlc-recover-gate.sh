@@ -780,7 +780,8 @@ fid() { # fid <file> -> "<bytes>-<mtime>"; fails when either is unreadable
   local _s _m
   _s="$(wc -c < "$1" 2>/dev/null)" || return 1
   _s="${_s//[[:space:]]/}"
-  _m="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null)" || return 1
+  # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+  _m="$( ( stat -c %Y "$1" 2>/dev/null ) || ( stat -f %m "$1" 2>/dev/null ) )" || return 1
   [ -n "$_s" ] && [ -n "$_m" ] || return 1
   printf '%s-%s' "$_s" "$_m"
 }

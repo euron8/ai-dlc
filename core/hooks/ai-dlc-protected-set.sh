@@ -114,12 +114,13 @@ ps_load_ext() {
   [ "$_PS_EXT_LOADED" = 1 ] && return 0
   _PS_EXT_LOADED=1
   [ -n "$EXT_JSON" ] || return 0
-  if jq -e '
+  # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+  if ( jq -e '
         type == "object"
         and ((.protected_paths // []) | type == "array")
         and ((.excluded_paths  // []) | type == "array")
         and ((((.protected_paths // []) + (.excluded_paths // [])) | map(type == "string") | all))
-      ' "$EXT_JSON" >/dev/null 2>&1; then
+      ' "$EXT_JSON" >/dev/null 2>&1 ); then
     _pl="$(jq -r '(.protected_paths // [])[]' "$EXT_JSON" 2>/dev/null)" || _pl=""
     while IFS= read -r _p; do
       [ -n "$_p" ] && PROTECTED_PATTERNS+=("$_p")

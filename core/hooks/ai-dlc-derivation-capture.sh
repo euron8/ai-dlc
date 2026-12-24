@@ -329,7 +329,8 @@ printf '%s\n' "$PAYLOAD" > "$TMPD/payload.txt" 2>/dev/null || exit 0
 # index because nearly every payload has one and it would touch every pair.
 MASK="$TMPD/$(basename "$FILE")"
 DOOMED="$TMPD/doomed"
-SELF_ALIASES="$SELF_ALIASES" SEC_ALIASES="$SEC_ALIASES" awk -v lane="${LANE_SEC:+1}" -v sa="$SELF_DOC" -v sr="$SELF_REL" -v sl="$SELF_LOG" \
+# The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+( SELF_ALIASES="$SELF_ALIASES" SEC_ALIASES="$SEC_ALIASES" awk -v lane="${LANE_SEC:+1}" -v sa="$SELF_DOC" -v sr="$SELF_REL" -v sl="$SELF_LOG" \
     -v da="${SEC_PHYS:+$SEC_PHYS/}" -v dr="${SEC_REL:+$SEC_REL/}" -v dl="${SEC_LOG:+$SEC_LOG/}" -v dout="$DOOMED" '
 # lead(s): the leading blanks of s. shed(s, ind): s with the block indent removed -- exactly
 # `ind` when s carries it, else whatever leading blanks s has. The same two rules the
@@ -510,7 +511,7 @@ END {
     }
   }
 }
-' "$TMPD/payload.txt" "$FILE" > "$MASK" 2>/dev/null || exit 0
+' "$TMPD/payload.txt" "$FILE" > "$MASK" 2>/dev/null ) || exit 0
 
 # A part's derivation over the section copy: refused whether or not it reproduces now.
 if [ -s "$DOOMED" ]; then
@@ -593,8 +594,8 @@ fi
 # in a review or repair record, and sits under a `mktemp -d` parent where `is_record` never holds,
 # so the validator reads supersession from $FILE itself -- its header says how, and why the two
 # must join line for line.
-OUT=$( ( cd "$DERIV_ROOT" 2>/dev/null && AI_DLC_PROJECT_ROOT="$DERIV_ROOT" \
-         AI_DLC_DERIV_SUPERSEDE_FROM="$FILE" bash "$VALIDATOR" "$MASK" ) 2>&1 )
+OUT=$( ( cd "$DERIV_ROOT" 2>/dev/null && ( AI_DLC_PROJECT_ROOT="$DERIV_ROOT" \
+         AI_DLC_DERIV_SUPERSEDE_FROM="$FILE" bash "$VALIDATOR" "$MASK" ) ) 2>&1 )
 RC=$?
 
 # 0 reproduces and 1 is a verdict about the text. 2 has TWO meanings, and the exit status
@@ -622,7 +623,7 @@ RC=$?
 UNRUN_SEEN=0
 case "$RC" in
   1) ;;
-  2) if _jg="$(grep -m1 '^REFUSED: AI_DLC_DERIV_SUPERSEDE_FROM=' <<<"$OUT")"; then
+  2) if _jg="$( ( grep -m1 '^REFUSED: AI_DLC_DERIV_SUPERSEDE_FROM=' <<<"$OUT" ) )"; then
        _AI_DLC_PROV="$(dirname "${BASH_SOURCE[0]}")/ai-dlc-context-provenance.sh"
        if [ -r "$_AI_DLC_PROV" ]; then . "$_AI_DLC_PROV"
        else ai_dlc_provenance_wrap() { printf %s "${3:-}"; }; fi
@@ -635,7 +636,7 @@ case "$RC" in
        }' 2>/dev/null || true
        exit 0
      fi
-     grep -qE '^(UNRUN|REFUSED):' <<<"$OUT" || exit 0
+     ( grep -qE '^(UNRUN|REFUSED):' <<<"$OUT" ) || exit 0
      UNRUN_SEEN=1 ;;
   *) exit 0 ;;
 esac

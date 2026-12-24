@@ -689,7 +689,7 @@ sp_tick() {
   [ "$b" != "$SP_TB" ] || return 0
   SP_TB="$b"; t="$SLOT_DIR/tick.$b"; o="$SLOT_DIR/slots/.o.$SP_ME.t"
   [ ! -e "$t" ] || return 0
-  { sp_put "$o" && ln "$o" "$t"; } 2>/dev/null || { rm -f "$o"; return 0; }
+  { sp_put "$o" && ( ln "$o" "$t" ); } 2>/dev/null || { rm -f "$o"; return 0; }
   set --
   for f in "$SLOT_DIR"/tick.*; do [ "$f" = "$t" ] || set -- ${1+"$@"} "$f"; done
   [ $# -eq 0 ] || rm -f "$@"

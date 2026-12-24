@@ -520,7 +520,7 @@ TIMED-ASK "*) ;; *) [ -z "$out" ] || printf '%s\n' "$out"; return "$rc" ;; esac
   [ "$arc" -le 1 ] || { echo "timed decisions: the holds could not be listed (grep exit $arc), so none was asked" >&2; asks=""; }
   while IFS=$'\t' read -r _ key dp; do
     [ -n "$dp" ] || continue
-    if out="$(AI_DLC_PROJECT_ROOT="$ROOT" bash "$AI_DLC_SELF_DIR/timed-decision.sh" verify "$dp" --release HOLD "$key" 2>&1)"; then ok="$ok|$key $dp|"
+    if out="$( ( AI_DLC_PROJECT_ROOT="$ROOT" bash "$AI_DLC_SELF_DIR/timed-decision.sh" verify "$dp" --release HOLD "$key" 2>&1 ) )"; then ok="$ok|$key $dp|"
     else echo "timed decision $dp does not release HOLD $key: ${out%%$'\n'*}" >&2; fi
   done <<<"$asks"
   HS_TIMED="$ok" gate_population_awk | grep -v '^TIMED-ASK '

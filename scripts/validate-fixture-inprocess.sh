@@ -451,7 +451,7 @@ judge_tree() {
   [ "$n" -gt 0 ] || return 3
   if [ -n "$b" ]; then bash "$JUDGE" --static-join "$r" --p2-base "$b" > "$o.join" 2> "$o.join.err" || return 2
   else bash "$JUDGE" --static-join "$r" > "$o.join" 2> "$o.join.err" || return 2; fi
-  bash "$JUDGE" --b2-census --root "$r" > "$o.census" 2>&1; [ $? -le 1 ] || return 2
+  ( bash "$JUDGE" --b2-census --root "$r" ) > "$o.census" 2>&1; [ $? -le 1 ] || return 2
   return 0
 }
 # p2_base <root> <dir> <git runner>: THE PUSH BASE of the P2 ratchet, materialised. It is `git merge-base HEAD

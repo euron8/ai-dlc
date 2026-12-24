@@ -129,3 +129,4 @@ absent is exit 2, a refusal and not a finding).
 - A process-table liveness probe (`ps ax | grep -c`, `pgrep -f`) scores a subject never started as running,
   because the wrapper's argv holds the script text, and two concurrent watchers match each other. Block on the
   CONDITION: `wait`, a pid file, or a sentinel the subject writes on exit.
+- bash 3.2 can read a failure as 0. Always safe: `( cmd )`, `$(exec cmd)`; not `( fn )`, `( cd x && cmd )`.

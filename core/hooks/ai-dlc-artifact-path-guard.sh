@@ -125,7 +125,8 @@ ai_dlc_apg_classify() {
     *[!0-9a-zA-Z._-]*) return 1 ;;   # anything exotic: not ours to judge
   esac
 
-  grep -qE "$SLOT_RE" <<<"$BASE" && return 1
+  # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+  ( grep -qE "$SLOT_RE" <<<"$BASE" ) && return 1
   grep -qE "$TOKEN_RE" <<<"$BASE" || return 1
 
   # THE CONSUMER'S not-sprint-ids, resolved only now, after a basename has already shown a

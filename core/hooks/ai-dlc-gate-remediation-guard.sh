@@ -1675,7 +1675,8 @@ timed_verifies() { # <DP id> <KIND> <target> -> 0 released, 1 not
     flag="--transcript"; arg="$TRANSCRIPT"
   fi
   [ -n "$flag" ] || return 1
-  AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$ts_sh" verify "$1" --release "$2" "$3" "$flag" "$arg" >/dev/null 2>&1 || return 1
+  # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+  ( AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$ts_sh" verify "$1" --release "$2" "$3" "$flag" "$arg" >/dev/null 2>&1 ) || return 1
 }
 
 # THE CITATION PREDICATE, asked of the script that owns it. Returns 0 only when the quote on
@@ -1710,7 +1711,7 @@ cite_verifies() { # <auth-line> <entry header> -> 0 verified, 1 not
     flag="--transcript"; arg="$TRANSCRIPT"
   fi
   [ -n "$flag" ] || return 1
-  bash "$STEER_SCRIPT" "$flag" "$arg" --cite "$q" --authorized-at "$ts" --quiet >/dev/null 2>&1
+  ( bash "$STEER_SCRIPT" "$flag" "$arg" --cite "$q" --authorized-at "$ts" --quiet >/dev/null 2>&1 )
 }
 
 if [ ! -f "$ESC_FILE" ]; then
@@ -1758,11 +1759,11 @@ else
     # I107 in scripts/validate-enforcement-map.sh joins the mode spelled at a call site to the
     # modes that script dispatches, and it reads the literal beside the basename.
     if [ -n "${AI_DLC_GATE_METRICS:-}" ]; then
-      IN_FORCE_ROWS="$(AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$SUPP_DIR/validate-suppression-lifetime.sh" --in-force \
-        --escalations "$ESC_FILE" --gate-metrics "$AI_DLC_GATE_METRICS" 2>/dev/null)"
+      IN_FORCE_ROWS="$( ( AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$SUPP_DIR/validate-suppression-lifetime.sh" --in-force \
+        --escalations "$ESC_FILE" --gate-metrics "$AI_DLC_GATE_METRICS" 2>/dev/null ) )"
     else
-      IN_FORCE_ROWS="$(AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$SUPP_DIR/validate-suppression-lifetime.sh" --in-force \
-        --escalations "$ESC_FILE" 2>/dev/null)"
+      IN_FORCE_ROWS="$( ( AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$SUPP_DIR/validate-suppression-lifetime.sh" --in-force \
+        --escalations "$ESC_FILE" 2>/dev/null ) )"
     fi
     SUPP_RC=$?
     # THE WAIVING ENTRIES, asked of the same owner and ONLY when the live pass carries a
@@ -1774,11 +1775,11 @@ else
     WAIVERS_STATUS=""
     if [ "$SUPP_RC" -eq 0 ] && [ -n "$WAIVED_CANDIDATES" ]; then
       if [ -n "${AI_DLC_GATE_METRICS:-}" ]; then
-        _WROWS="$(AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$SUPP_DIR/validate-suppression-lifetime.sh" --waivers \
-          --escalations "$ESC_FILE" --gate-metrics "$AI_DLC_GATE_METRICS" 2>/dev/null)"
+        _WROWS="$( ( AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$SUPP_DIR/validate-suppression-lifetime.sh" --waivers \
+          --escalations "$ESC_FILE" --gate-metrics "$AI_DLC_GATE_METRICS" 2>/dev/null ) )"
       else
-        _WROWS="$(AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$SUPP_DIR/validate-suppression-lifetime.sh" --waivers \
-          --escalations "$ESC_FILE" 2>/dev/null)"
+        _WROWS="$( ( AI_DLC_PROJECT_ROOT="$PROJECT_DIR" bash "$SUPP_DIR/validate-suppression-lifetime.sh" --waivers \
+          --escalations "$ESC_FILE" 2>/dev/null ) )"
       fi
       _WRC=$?
       if [ "$_WRC" -eq 0 ]; then
@@ -1858,7 +1859,7 @@ partition_pass() { # <catalog> <verdict file>
   # errors here, which lists no waiver -- fail closed.
   WAIVED_CHECKS=""
   if [ -n "$WAIVED_CANDIDATES" ]; then
-    WAIVED_CHECKS="$(jq -r --arg rows "$IN_FORCE_ROWS" '
+    WAIVED_CHECKS="$( ( jq -r --arg rows "$IN_FORCE_ROWS" '
       def ws: sub("[\\s\\p{Z}\\x1c-\\x1f\\x85]+$"; "");
       def tok: tostring | if . == "" or (explode | any(. <= 32)) then "(malformed-id)" else . end;
       ($rows | split("\n") | map(split("\t")) | map(select(length >= 6 and (.[0] | startswith("waiver:"))))
@@ -1871,7 +1872,7 @@ partition_pass() { # <catalog> <verdict file>
           | {c: $c, ok: ($w != null and $n != null and ($wid | test("[Ss]" + $n + "(?![0-9])"))
                          and ($w.st == "OVERRIDDEN" or ($w.st == "SUPPRESSED" and $w.cat == $cat and $w.cid == $c)))}]
       | group_by(.c)[] | select(all(.ok)) | .[0].c
-      ' "$2" 2>/dev/null)" || WAIVED_CHECKS=""
+      ' "$2" 2>/dev/null ) )" || WAIVED_CHECKS=""
   fi
   # THE PARTITION, kept by KIND. A plain FAIL can be covered by an in-force SUPPRESSED entry and by
   # nothing else; a FAIL_WAIVED by its resolved waiver first, then the same SUPPRESSED cover.
@@ -1880,16 +1881,16 @@ partition_pass() { # <catalog> <verdict file>
     # `-x`, and the mutant that drops it is committed. A substring match acquits a FAIL on `3`
     # under a suppression naming `3a` and the reverse, which is the grain the repair-record
     # join at arm 8 already spells out one screen down.
-    if grep -qxF "$_c" <<<"$COVERED"; then
+    if ( grep -qxF "$_c" <<<"$COVERED" ); then
       SUPPRESSED_CHECKS="${SUPPRESSED_CHECKS:+$SUPPRESSED_CHECKS }$_c"
     else
       REMAINING="${REMAINING:+$REMAINING }$_c"
     fi
   done
   for _c in $WAIVED_CANDIDATES; do
-    if [ -n "$WAIVED_CHECKS" ] && grep -qxF "$_c" <<<"$WAIVED_CHECKS"; then
+    if [ -n "$WAIVED_CHECKS" ] && ( grep -qxF "$_c" <<<"$WAIVED_CHECKS" ); then
       WAIVER_LIFTED="${WAIVER_LIFTED:+$WAIVER_LIFTED }$_c"
-    elif grep -qxF "$_c" <<<"$COVERED"; then
+    elif ( grep -qxF "$_c" <<<"$COVERED" ); then
       SUPPRESSED_CHECKS="${SUPPRESSED_CHECKS:+$SUPPRESSED_CHECKS }$_c"
     else
       REMAINING="${REMAINING:+$REMAINING }$_c"
@@ -2017,7 +2018,7 @@ repair_record_lifts() { # -> 0 lifts, 1 does not; sets LIFT_REC / LIFT_WHY
           fi ;;
       esac
     fi
-    grep -qF "$LIVE_NONCE" "$cand" 2>/dev/null || continue
+    ( grep -qF "$LIVE_NONCE" "$cand" 2>/dev/null ) || continue
 
     rid="$(repair_value remediator_agent_id "$cand" 2>/dev/null)"
     [ -n "$rid" ] || { LIFT_WHY="${cand}: no remediator_agent_id"; continue; }
@@ -2138,7 +2139,7 @@ auth_lifts() { # -> 0 when THIS pass's authorization verifies
       STEER_FLAG="--transcript"; STEER_ARG="$TRANSCRIPT"
     fi
     if [ -n "$STEER_FLAG" ]; then
-      bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite "$AUTH_QUOTE" --authorized-at "$AUTH_TS" --quiet >/dev/null 2>&1
+      ( bash "$STEER_SCRIPT" "$STEER_FLAG" "$STEER_ARG" --cite "$AUTH_QUOTE" --authorized-at "$AUTH_TS" --quiet >/dev/null 2>&1 )
       if [ $? -eq 0 ]; then
         # AN UNBOUNDED LIFT IS STILL A LIFT, AND IT LOOKED IDENTICAL TO A BOUNDED ONE.
         # `cite_ts` requires `T` between the date and the time; a space, a lowercase `t` or a

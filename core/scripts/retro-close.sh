@@ -421,7 +421,7 @@ durable_paths() {
 commit_rule_audit() {
   local ar="$RC_DIR/audit-rule-files.sh" out rc=0
   [ -f "$ar" ] || { echo "COMMIT: HARD_BLOCK audit-rule-files.sh not found beside $RC_HERE; nothing committed"; return 2; }
-  out="$(bash "$ar" --fail-on=local-deterministic 2>&1)" || rc=$?
+  out="$(exec bash "$ar" --fail-on=local-deterministic 2>&1)" || rc=$?
   case "$rc" in
     0) return 0 ;;
     1)
@@ -446,7 +446,7 @@ cmd_commit() {
   for p in docs/retro docs/reviews docs/escalations docs/ai-dlc-feedback.md; do [ -e "$p" ] && git add -A -- "$p"; done
   if git diff --cached --quiet; then echo "COMMIT: none — nothing to commit"; return 0; fi
   commit_rule_audit || return $?
-  git commit -q -m "docs(retro): sprint ${n} retrospective, reviews, and process improvements" || { echo "COMMIT: HARD_BLOCK git commit refused"; return 3; }
+  ( git commit -q -m "docs(retro): sprint ${n} retrospective, reviews, and process improvements" ) || { echo "COMMIT: HARD_BLOCK git commit refused"; return 3; }
   echo "COMMIT: $(git rev-parse HEAD)"
 }
 
@@ -719,7 +719,7 @@ cmd_falsifiers() {
     case "$kind" in
       E) ex=$((ex + 1)); continue ;;
       RUN)
-        res="$(AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$v" --run-cmd "$cmd" 2>/dev/null </dev/null)"; vrc=$?
+        res="$(AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" exec bash "$v" --run-cmd "$cmd" 2>/dev/null </dev/null)"; vrc=$?
         if [ "$vrc" -eq 0 ]; then
           ran=$((ran + 1)); det="${res%%
 *}"; det="${det#EXIT }"
