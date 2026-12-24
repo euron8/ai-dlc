@@ -549,7 +549,8 @@ if [ -z "$GATE_LEFT_REC" ] && [ -n "$GATE_NONCE" ] && [ -n "$GATE_CKP" ] && [ -n
   fi
 fi
 if [ -n "$GATE_LEFT" ] && [ -z "$GATE_LEFT_REC" ]; then
-  CLAUDE_PROJECT_DIR="$PROJECT_DIR" bash "$GATE_CKP" --nonce "$GATE_NONCE" close >/dev/null 2>&1 || GATE_LEFT=""
+  # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+  ( CLAUDE_PROJECT_DIR="$PROJECT_DIR" bash "$GATE_CKP" --nonce "$GATE_NONCE" close >/dev/null 2>&1 ) || GATE_LEFT=""
   # The section below tells the lead `record|done` re-opens the gate, and gate-checkpoint.sh re-opens
   # only at the nonce LEFT names. So this close writes LEFT too, after the close and only once the
   # marker is gone, already `noted`: the section is emitted by this very recovery. Without it a
@@ -558,7 +559,7 @@ if [ -n "$GATE_LEFT" ] && [ -z "$GATE_LEFT_REC" ]; then
   _lf="${STATE_DIR}/.gate-checkpoint/LEFT"
   if [ -n "$GATE_LEFT" ] && [ ! -f "${STATE_DIR}/.gate-checkpoint/OPEN" ]; then
     printf '%s\t%s\t%s\tnoted\n' "$GATE_NONCE" "$GATE_LEFT" "${GATE_LEFT_STEP:--}" > "${_lf}.$$" 2>/dev/null \
-      && mv "${_lf}.$$" "$_lf" 2>/dev/null || rm -f "${_lf}.$$" 2>/dev/null || true
+      && ( mv "${_lf}.$$" "$_lf" 2>/dev/null ) || rm -f "${_lf}.$$" 2>/dev/null || true
   fi
 fi
 #

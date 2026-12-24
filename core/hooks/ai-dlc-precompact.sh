@@ -166,7 +166,8 @@ listing() { # listing <scripts dir> <pending.md> <entries file>: --open's report
   local rc=0
   bash "$1/validate-escalation-status-vocabulary.sh" --open "$2" || rc=$?
   [ "$rc" -le 1 ] || return "$rc"
-  bash "$1/validate-escalation-status-vocabulary.sh" --open-entries "$2" >"$3" || rc=$?
+  # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+  ( bash "$1/validate-escalation-status-vocabulary.sh" --open-entries "$2" >"$3" ) || rc=$?
   return "$rc"
 }
 # The block's rows are cut by byte (awk substr, cut, head -c, here and in look.sh), which can end inside a UTF-8 character:
@@ -200,7 +201,7 @@ round_body() { # with round_block's $scripts and $t
   dir="$(sed -n 1p <<<"$dirs")"; dir="${dir%/}"
   next="$(sed -n 2p <<<"$dirs")"; next="${next%/}"
   export AI_DLC_PROJECT_ROOT="$PWD"
-  bounded 30 "$t/look" bash "$scripts/look.sh" round --dir "$dir" && grep -qF -- "$dir/ seats=" "$t/look" || return 0
+  bounded 30 "$t/look" bash "$scripts/look.sh" round --dir "$dir" && ( grep -qF -- "$dir/ seats=" "$t/look" ) || return 0
   {
     printf '\n## Round state\n\n'
     echo "shard dir $dir (newest by mtime of $n under $slot/shards/${next:+; next ${next##*/}})"

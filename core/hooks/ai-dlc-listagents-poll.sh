@@ -51,7 +51,8 @@ lap_wait_own_line() {
   case "$w" in ''|*[!0-9]*) w=1 ;; esac
   [ "$w" -le 10 ] || w=1
   while :; do
-    grep -qF "\"id\":\"$id\"" "$f" 2>/dev/null && return 0
+    # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+    ( grep -qF "\"id\":\"$id\"" "$f" 2>/dev/null ) && return 0
     [ "$ticks" -lt $((w * 5)) ] || return 1
     sleep 0.2
     ticks=$((ticks + 1))

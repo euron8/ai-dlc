@@ -241,7 +241,7 @@ if [ -n "$cons" ]; then
        tail -n 8 "$work/cons.out" >&2; exit 2 ;;
   esac
   for fx in $cons; do
-    if grep -qxF "${fx}@consumer ok" "$work/cons.out"; then printf '%s@consumer rc=0\n' "$fx"
+    if ( grep -qxF "${fx}@consumer ok" "$work/cons.out" ); then printf '%s@consumer rc=0\n' "$fx"
     elif grep -qF "${fx}@consumer not selected" "$work/cons.out"; then printf '%s@consumer not-selected (record current; nothing ran)\n' "$fx"
     elif grep -qxF "${fx}@consumer FAIL" "$work/cons.out"; then printf '%s@consumer rc=1\n' "$fx"; fail=1
     else echo "seed-verdict-store: ${fx}@consumer gave no verdict (census exit $crc):" >&2; tail -n 8 "$work/cons.out" >&2; exit 2; fi

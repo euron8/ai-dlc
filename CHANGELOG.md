@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1406.0] - 2026-12-24
+
+### On a busy Mac, a failed check is less likely to be read as passed (BL-1387)
+
+- For anyone who pushes from a Mac that is busy with other work. The bash that ships with macOS remembers the process number of the last command it started. If the system runs through all its numbers and gives that same one to the next command, bash does not wait for that command and takes its result as success. A failed check could then read as passed. Less often, the same fault can make a check block when it should not.
+- Both push hooks now start a trivial command before each step they queue, so a step no longer begins with a number held since an earlier step. This costs one short-lived process for each step that runs.
+- The `validator-path-resolution` fixture no longer loses a script's exit status this way. It had failed once on files nobody had touched, and this is the likely cause. One check in the `gate-resume` fixture is fixed too.
+- For consumers: the retro gate, and the checks that run when a story moves through gate 3, are less likely to take a failed check as passed for this reason. In gate 3 that covers the story status checks, the suppression check, the review partition record, the spawn ledger check and the main list of gate checks.
+- For consumers: an update, a retro close and the session hooks are less likely to read a failed check as passed for this reason. The update's checks on hook registration, agent definitions, ignored files and retired passages are covered. So are the rule-file audit before the retro commit, the retro commit itself, the falsifier runs, the audit of edits to core files, the release of held stories and the artifact path check. Among the session hooks, the guard that holds work until a failed gate is repaired, the check on derivations as you write them, the handoff checks and the check that runs when a session stops are covered.
+- For work on this repository: the in-process fixture check and the verdict seeder each had one such line, and both are fixed.
+- What is still open: a step that itself waits a long time on one command, and then decides on the next, can still lose that result. Fourteen known places are not fixed here: five in the scripts that join and merge review shards, six in the `content-seal` and `remediator-shard-join` fixtures, two in this repository's pre-check, and one in the launcher that the new Python scripts use. Other places have not been read yet.
+- How it was tested: the repeated number was forced on a bash built from Apple's published source. The bash that ships with macOS was checked by reading its machine code, not by a forced run.
+
 ## [0.1405.0] - 2026-12-24
 
 ### Core scripts can be written in Python (BL-1384)

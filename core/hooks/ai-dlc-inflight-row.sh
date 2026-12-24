@@ -286,11 +286,12 @@ say_unwritten() {  # $1 = why; exit 2 (header: EXIT SEMANTICS)
 FIRST="${CELL%% *}"
 if [ -n "$(row_of "$FIRST")" ]; then
   [ "$STATUS" = delivered-reachable ] || exit 0
-  OUT="$(bash "$SU" --snapshot "$SNAP" --row-status "$FIRST" "$STATUS" 2>&1)" \
+  # The ( ) stay: bash 3.2 can read a failed plain command as 0 when it gets the last child's old pid.
+  OUT="$( ( bash "$SU" --snapshot "$SNAP" --row-status "$FIRST" "$STATUS" 2>&1 ) )" \
     || say_unwritten "snapshot-update.sh --row-status exited $?: $(printf '%s' "$OUT" | head -3 | tr '\n' ' ')"
   exit 0
 fi
-OUT="$(bash "$SU" --snapshot "$SNAP" --row-add "$CELL | $ROLE | $DL | $TS | $STATUS" 2>&1)" \
+OUT="$( ( bash "$SU" --snapshot "$SNAP" --row-add "$CELL | $ROLE | $DL | $TS | $STATUS" 2>&1 ) )" \
   || say_unwritten "snapshot-update.sh --row-add exited $?: $(printf '%s' "$OUT" | head -3 | tr '\n' ' ')"
 exit 0
 }

@@ -586,7 +586,7 @@ case "$GATE" in
   map_answer "$SD"
   if [ "$MAPRC" = 0 ]; then
     # After --map and before any QA seat: it trusts the manifest only while no seat has touched it.
-    ( cd "$ROOT" && bash "$SELF/merge-review-shards.sh" --record-partition "$SD" ) > "$W.out" 2> "$W.err" < /dev/null \
+    ( cd "$ROOT" && exec bash "$SELF/merge-review-shards.sh" --record-partition "$SD" ) > "$W.out" 2> "$W.err" < /dev/null \
       || refuse record-partition "merge-review-shards.sh --record-partition $SD failed: $(grep -m1 -E 'REFUSED|refuse' "$W.err" "$W.out" 2> /dev/null)" "run gate-transition.sh from the lead checkout, with the worktree added from it"
   fi
   [ "$PASS" -lt 2 ] || carried "$PRIOR"
@@ -607,7 +607,7 @@ case "$GATE" in
   # Each arm runs from the project root, as the lead runs it there.
   arm() { # <check id> <sibling> <args...>
     local id="$1" s="$2"; shift 2
-    ( cd "$ROOT" && bash "$SELF/$s" "$@" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+    ( cd "$ROOT" && exec bash "$SELF/$s" "$@" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
     [ "$RC" = 0 ] || refuse "check-$id" "$s $* exited $RC:
 $(tail_of)" "take Check $id through gate-validation.md Gate Failure now, while no adjudicator runs; then re-run gate-transition.sh $IDX 3"
   }
@@ -620,7 +620,7 @@ $(tail_of)" "take Check $id through gate-validation.md Gate Failure now, while n
   # the story's entry is absent from the story worktree and present on the lead checkout (a story added mid-sprint):
   # SKIP reason=story-absent, recorded on a gate-log line; the unfiltered arms above compared it there. An entry
   # absent from both trees is exit 3, a refusal.
-  ( cd "$ROOT" && bash "$SELF/sprint-status.sh" derive-stories --check --root "$WT" --sprint "$SPRINT" --story "$STORY" --lead-root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+  ( cd "$ROOT" && exec bash "$SELF/sprint-status.sh" derive-stories --check --root "$WT" --sprint "$SPRINT" --story "$STORY" --lead-root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   if [ "$RC" = 5 ]; then
     input gate-log "Check 5 derive-stories --check --story ${STORY##*/}: SKIP reason=story-absent (entry absent from the story worktree $WT)"
   elif [ "$RC" != 0 ]; then refuse check-5 "sprint-status.sh derive-stories --check --root $WT --story ${STORY##*/} exited $RC:
@@ -697,7 +697,7 @@ $(tail_of)" "repair the story's status in the story worktree $WT (its story file
     return 1
   }
   ESCF=""; [ ! -f "$ROOT/docs/escalations/pending.md" ] || ESCF=docs/escalations/pending.md
-  ( cd "$ROOT" && bash "$SELF/validate-spawn-ledger.sh" --ledger _bmad-output/spawn-ledger.jsonl --sprint "$SPRINT" --probe _bmad-output/subagent-context.jsonl --settings .claude/settings.json ${ESCF:+--escalations "$ESCF"} ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+  ( cd "$ROOT" && exec bash "$SELF/validate-spawn-ledger.sh" --ledger _bmad-output/spawn-ledger.jsonl --sprint "$SPRINT" --probe _bmad-output/subagent-context.jsonl --settings .claude/settings.json ${ESCF:+--escalations "$ESCF"} ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   CL="$(grep -m1 '^COUNTS:' "$W.out")" || CL=""
   C22H=""; C22U=""; C22R=""
   if [ "$RC" = 1 ] || [ "$RC" = 4 ]; then
@@ -753,7 +753,7 @@ $(tail_of)" "repair what the validator names, then re-run gate-transition.sh $ID
   # under more than one index form (19m SKIPs both; Check 19 itself is Gate 2 only and SKIPS here).
   g1_scan
   G3REV="$G1F"; [ "$G1P" != 0 ] || G3REV=none; [ "$G1NF" -le 1 ] || G3REV=multi-index
-  ( cd "$ROOT" && bash "$SELF/gate-run.sh" arms --gate implementation-g3 --sprint "$SPRINT" --step implementation.md --story "$STORY" --base "$BASE" --sha "$SHA" --worktree "$WT" --review "$G3REV" --transcript-dir "$TDIR" --root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
+  ( cd "$ROOT" && exec bash "$SELF/gate-run.sh" arms --gate implementation-g3 --sprint "$SPRINT" --step implementation.md --story "$STORY" --base "$BASE" --sha "$SHA" --worktree "$WT" --review "$G3REV" --transcript-dir "$TDIR" --root "$ROOT" ) > "$W.out" 2> "$W.err" < /dev/null; RC=$?
   case "$RC" in
     0) ;;
     # Check 16's repair (the stub audit) commits code or test text in $WT after the gate-2 pin: the re-run's own freeze decides

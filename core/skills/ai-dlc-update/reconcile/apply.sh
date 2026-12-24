@@ -2138,7 +2138,7 @@ fi
 # mutants anchor on it, and on the FIRST column-0 `fi` after it, so the refusal check sits below
 # that `fi` and reads the status with a default for the mutants that move this block.
 _ap_t0="$SECONDS"
-RLP_OUT="$(bash "$SELF/retired-layer-passage.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>"${DT_DIR:-/nonexistent-apply-staging}/rlp.err")"; RLP_RC=$?
+RLP_OUT="$(exec bash "$SELF/retired-layer-passage.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>"${DT_DIR:-/nonexistent-apply-staging}/rlp.err")"; RLP_RC=$?
 ap_timing retired-layer-passage.sh "$_ap_t0" ran
 RLP_N="$(printf '%s\n' "$RLP_OUT" | awk -F'\t' '$1=="RETIRED-LAYER-PASSAGE"{n++} END{print n+0}')"
 case "${RLP_N:-0}" in ''|*[!0-9]*) RLP_N=0 ;; esac
@@ -4156,7 +4156,7 @@ if [ -x "$CONSUMER/scripts/ai-dlc/validate-hook-registration.sh" ]; then
 fi
 if [ -n "$HR_VALIDATOR" ]; then
   _ap_t0="$SECONDS"
-  hr_out="$(bash "$HR_VALIDATOR" --root "$CONSUMER" 2>&1)"; hr_rc=$?
+  hr_out="$(exec bash "$HR_VALIDATOR" --root "$CONSUMER" 2>&1)"; hr_rc=$?
   ap_timing validate-hook-registration.sh "$_ap_t0" ran
   hr_names="$(printf '%s\n' "$hr_out" | sed -n 's@^ *\.claude/hooks/@@p' | tr '\n' ' ')"
   # THE VALIDATOR HAS TWO FAILURE LISTS AND PRINTS THEM IN TWO SHAPES, AND THE `sed` ABOVE CAN READ
@@ -4391,7 +4391,7 @@ TI_SCHEMA="$CONSUMER/.claude/schemas/pipeline-state-paths.json"
 # states stop reading alike.
 [ -f "$TI_SCHEMA" ] || return 0
 if [ -f "$TI_RENDERER" ]; then
-  ti_out="$(bash "$TI_RENDERER" --check --root "$CONSUMER" 2>&1)"; ti_rc=$?
+  ti_out="$( ( bash "$TI_RENDERER" --check --root "$CONSUMER" 2>&1 ) )"; ti_rc=$?
   if [ "$ti_rc" = "1" ]; then
     # TWO CAUSES, AND THE ROW MUST NOT FLATTEN THEM. `--check` exits 1 for a block that was NEVER
     # WRITTEN (`carries no ... block`) and for one that was written and has since DRIFTED from the
@@ -4493,7 +4493,7 @@ AD_SETTINGS="$CONSUMER/.claude/settings.json"
 # exactly the state every consumer predating this mechanism is in, which is why the absent
 # branch is gated on the declaration rather than firing on every older tree.
 if [ -f "$AD_RENDERER" ]; then
-  ad_out="$(bash "$AD_RENDERER" --check --root "$CONSUMER" 2>&1)"; ad_rc=$?
+  ad_out="$(exec bash "$AD_RENDERER" --check --root "$CONSUMER" 2>&1)"; ad_rc=$?
   case "$ad_rc" in
     0|3) : ;;
     1)
