@@ -161,7 +161,7 @@ the arm can fail before trusting its silence.
 
 ## R2 — `audit-layer-debt.sh` iterates a string character by character
 
-`core/scripts/audit-layer-debt.sh:105` reads the two halves of the debt contract with
+`core/scripts/ai_dlc/audit_layer_debt.py:128` (then line 105 of `audit-layer-debt.sh`) reads the two halves of the debt contract with
 different rigour — `owed` is `isinstance`-guarded, `closes_owed` is not:
 
 ```

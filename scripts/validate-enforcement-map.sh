@@ -11109,6 +11109,16 @@ EOF
     # each and pushed the tree 42 over FORK_BUDGET, which `validator-fork-budget` caught on
     # the push. This shape costs 1 + one-per-retired-spelling forks whatever the
     # declaration's length, so the list can grow again without touching the budget.
+    # THE PYTHON PACKAGE'S MODULES JOIN EVERY SWEEP BELOW: a ported validator prints from core/scripts/ai_dlc/, one
+    # level or more under a glob that does not descend. Subpackages are read two levels deep. A tests/ directory is left
+    # out for core/fixtures/'s reason: a test carries the token because it asserts on one. An unmatched glob stays
+    # literal and is dropped by its `*`; arm A reports a declared emitter
+    # in a directory under core/scripts/ that this list does not hold, so a renamed package cannot leave the sweep.
+    esv_pkg=()
+    for esv_p in "$REPO_ROOT"/core/scripts/ai_dlc/{*,*/*,*/*/*}.py; do
+      case "${esv_p#"$REPO_ROOT"/}" in *'*'*|*/tests/*) continue ;; esac
+      esv_pkg+=("$esv_p")
+    done
     esv_paths=()
     while IFS= read -r esv_f; do
       [ -n "$esv_f" ] || continue
@@ -11116,6 +11126,13 @@ EOF
         err "I93: $MAP declares '$esv_f' as an emitter of the empty-subject verdict and no such file exists. A scan over a missing file reads exactly like an emitter that conforms."
         continue
       fi
+      case "$esv_f" in
+        core/scripts/*/*)
+          case " ${esv_pkg[*]-} " in
+            *" $REPO_ROOT/$esv_f "*) : ;;
+            *) err "I93: $MAP declares '$esv_f' as an emitter of the empty-subject verdict and the package sweep does not read it, so an undeclared emitter beside it would go unreported. The sweep reads core/scripts/ai_dlc/ two directories deep, tests/ left out; extend esv_pkg in this unit to cover the file." ;;
+          esac ;;
+      esac
       esv_paths[${#esv_paths[@]}]="$REPO_ROOT/$esv_f"
     done <<EOF
 $esv_emitters
@@ -11174,6 +11191,7 @@ EOF
     # and headers that record what each code used to be called.
     esv_files=("$REPO_ROOT"/core/scripts/*.sh)
     esv_glob_matched "${#esv_files[@]}" "${esv_files[0]}" || esv_files=()
+    [ "${#esv_files[@]}" -eq 0 ] || [ "${#esv_pkg[@]}" -eq 0 ] || esv_files+=("${esv_pkg[@]}")
     # HELD IN A VARIABLE RATHER THAN COMPUTED AND DISCARDED, so the message below can say what
     # the scan actually found. Assigned INSIDE the empty-glob guard,
     # never above it: `esv_sites "$tok"` with no file arguments reads STDIN and hangs, and an
@@ -11190,13 +11208,13 @@ EOF
       # core/scripts/, so the identical scan over this file list MUST find them. If it does
       # not, the sweep is not reading the corpus it was handed and every "no revived
       # spelling" below is a zero taken over nothing.
-      err "I93: arm C's control failed -- scanning $(printf '%s' "${#esv_files[@]}") core/scripts/*.sh file(s) for the DECLARED token '$esv_tok' found no emission, while arm A above requires three of those files to emit it. The file list or esv_sites is not reading the tree, so the retired-spelling sweep below cannot be believed."
+      err "I93: arm C's control failed -- scanning $(printf '%s' "${#esv_files[@]}") core/scripts/ file(s) for the DECLARED token '$esv_tok' found no emission, while arm A above requires three of those files to emit it. The file list or esv_sites is not reading the tree, so the retired-spelling sweep below cannot be believed."
     else
     while IFS= read -r esv_r; do
       [ -n "$esv_r" ] || continue
       esv_hits="$(esv_sites "$esv_r" "${esv_files[@]}" | sed "s|^$REPO_ROOT/||" | tr '\n' ' '; stages_ok 000 "${PIPESTATUS[@]}")" || { tf_st=$?; [ "$esv_c_open" -eq 0 ] || tool_fail "$tf_st" "I93 could not read core/scripts for the retired spelling $esv_r"; }
       [ -z "$esv_hits" ] || \
-        err "I93: the retired empty-subject spelling '$esv_r' is emitted again under core/scripts/: $esv_hits. This vocabulary exists because three validators each invented their own name for one state. The declared token is '$esv_tok' ($MAP \`empty_subject_verdict:\`); if a new validator needs this verdict it emits that, and if the token itself must change it changes at the owner."
+        err "I93: the retired empty-subject spelling '$esv_r' is emitted again under core/scripts/: $esv_hits. This vocabulary exists because three validators each invented their own name for one state. The declared token is '$esv_tok' ($MAP \`empty_subject_verdict:\`); if a new validator needs this verdict it emits that, and if the token itself must change it changes at the owner. Only a \`#\` line is a comment here: a Python docstring that records the old name moves to one."
     done <<EOF
 $esv_retired
 EOF
@@ -11223,14 +11241,14 @@ EOF
     # vocabulary and are excluded for the same reason. Ask of this arm what its population
     # EXCLUDES, because a coverage proof cannot see outside its own.
     #
-    # WIDER THAN ARM C's `*.sh`, AND DELIBERATELY. Arm C sweeps shipped SHELL validators for a
-    # retired SPELLING, which is a shell-grammar question. This arm asks who joined a
+    # WIDER THAN ARM C's POPULATION, AND DELIBERATELY. Arm C sweeps the shipped shell scripts
+    # and the package's modules for a retired SPELLING. This arm asks who joined a
     # vocabulary, and no file extension answers that: core/scripts/gen-architecture-index.js,
     # scripts/ab-lead-model.js and scripts/verify-backlog-bl056.py exist TODAY, so an `*.sh`
     # sweep would have shipped a reverse join carrying the same blind spot, one grain over,
-    # as the forward join it exists to fix. Both directories are FLAT -- derived, `find
-    # -mindepth 1 -maxdepth 1 -type d` returns 0 for each against a control of 10 under core/
-    # -- so a bare `*` matches files only and awk is never handed a directory.
+    # as the forward join it exists to fix. A bare `*` does not descend: core/scripts/ holds one
+    # directory, the Python package, whose modules esv_pkg (arm C) adds. can_read and awk both
+    # pass over the directory entry itself. A second directory here needs its own line there.
     #
     # THE EXEMPTION CARRIES ITS REASON AND IS ITSELF CHECKED IN THREE DIRECTIONS. An
     # unreasoned exemption is indistinguishable from a forgotten declaration; an exemption for
@@ -11282,6 +11300,7 @@ EOF
       err "I93: the glob core/scripts/* matched no file, so arm D's reverse sweep would report every emitter declared having opened half of nothing. An unmatched glob and a conforming corpus print the same zero."
       esv_rev_ok=0
     }
+    [ "${#esv_pkg[@]}" -eq 0 ] || esv_rev_core+=("${esv_pkg[@]}")
     esv_glob_matched "${#esv_rev_dist[@]}" "${esv_rev_dist[0]}" || {
       err "I93: the glob scripts/* matched no file, so arm D's reverse sweep would never see a distribution-only emitter -- which is the half that PROVED this arm was missing."
       esv_rev_ok=0
@@ -11347,7 +11366,7 @@ EOF
     esv_undecl="$(esv_undeclared "$esv_all_hits" "$esv_emitters" "$esv_exempt_paths" "$REPO_ROOT")" || tool_fail $? "I93 could not join the emitters to the declaration"
     while IFS= read -r esv_u; do
       [ -n "$esv_u" ] || continue
-      err "I93: $esv_u prints '$esv_tok' outside a comment and $MAP declares it neither an emitter of the empty-subject verdict nor an exemption. It has joined a controlled vocabulary without registering, so docs/vocabulary-index.md under-reports the set and nothing binds this file to the token if the token ever changes. Add it to \`empty_subject_verdict: emitters:\` in $MAP, or -- if it must not be declared, as a distribution-only file must not be -- add it to arm D's ESV_EXEMPT list with the reason."
+      err "I93: $esv_u prints '$esv_tok' outside a comment and $MAP declares it neither an emitter of the empty-subject verdict nor an exemption. It has joined a controlled vocabulary without registering, so docs/vocabulary-index.md under-reports the set and nothing binds this file to the token if the token ever changes. Add it to \`empty_subject_verdict: emitters:\` in $MAP, or -- if it must not be declared, as a distribution-only file must not be -- add it to arm D's ESV_EXEMPT list with the reason. Only a \`#\` line is a comment here: a Python module that merely names the token in a docstring moves that sentence to a \`#\` comment and is not declared."
     done <<EOF
 $esv_undecl
 EOF

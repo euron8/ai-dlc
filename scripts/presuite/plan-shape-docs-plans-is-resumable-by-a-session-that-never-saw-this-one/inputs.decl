@@ -1,8 +1,14 @@
 # The inputs of the pre-suite step whose title slugs to this directory name, in the inputs.decl grammar the fixtures use
 # (.githooks/pre-push, ps_flush). A directory is keyed by its listing and every file under it, so a path added to it moves the key.
-# Each top-level directory the step read is declared whole; the hook file is declared because it holds the step command and its flags.
-.githooks/pre-push
+# scripts/validate-plan-shape.sh, run without arguments, opens the plans and docs/roll-call.md, the rulebook files (.claude/agents/,
+# .claude/rules/, CLAUDE.md), and each file a plan cites as `path:line`. Such a path can open with any top-level directory, so every
+# tracked one is declared whole; the two under .claude/ hold every tracked file there. .githooks/ also holds the step command and its flags.
+.claude/agents/
+.claude/rules/
+.githooks/
+CLAUDE.md
 core/
 docs/
+patterns/
 scripts/
 templates/

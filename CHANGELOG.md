@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1407.0] - 2026-12-24
+
+### The layer-debt report runs in Python behind the same command (BL-1384)
+
+- `scripts/ai-dlc/audit-layer-debt.sh` now starts `scripts/ai-dlc/ai_dlc/audit_layer_debt.py`. Its name, arguments, report text and exit codes are the same.
+- It needs `py-exec.sh` and the `ai_dlc/` directory beside it. If they are missing, or `python3` is missing or older than 3.9, it prints one line saying so and exits 2.
+- It no longer reads Python's own settings, such as `PYTHONIOENCODING`, from your environment.
+- The shipped test `validator-path-resolution` follows a command to the Python module it starts, so a ported command is still checked for reading the right project.
+- On any release older than 0.1402.0, take two updates: 0.1402.0 first, then this one. In a single update the older updater prints a `declared-missing` row for `scripts/ai-dlc/ai_dlc` although the directory is complete. It also leaves a stray `ai_dlc.incoming.<number>` file there.
+- The update's `finish` step now removes that stray file before the update is committed. Before, only a later update removed it.
+
 ## [0.1406.0] - 2026-12-24
 
 ### On a busy Mac, a failed check is less likely to be read as passed (BL-1387)

@@ -4786,7 +4786,7 @@ Costs each port pays, per script:
 - A fixture that copies the script alone, without the package, calls `fx_py_home` after its scrub loop or copies the package too. 134 of the 244 fixtures scrub `AI_DLC_*`, so no runner can supply the setting for them.
 - The script's I75 root-block arm moves or goes when the wrapper drops the root block. For `audit-layer-debt.sh` that arm is A52 in `derived-fence-binding`.
 - When the script prints EXAMINED NOTHING, its `empty_subject_verdict` emitter row (`enforcement-map.yaml`, I93) moves to the `.py` file and `docs/vocabulary-index.md` is rendered again.
-- The I93 sweep of the package ships with phase 0b. Two limits remain: a file three or more directories down is not read, and arm E sees only statements that start with `print(` or `say(`.
+- The I93 sweep of the package ships with phase 0b. Limits that remain: a file three or more directories down, or one without a `.py` name, is not read; arm E sees only statements that start with `print(` or `say(`, so a verdict line sent with `yield` escapes it; and only a `#` line counts as a comment, so a module names the token in a `#` comment, never in a docstring.
 - Until 0-supply lands, the port adds `core/scripts/py-exec.sh` and its package files to each declaring fixture's `inputs.decl` by hand.
 
 Which old fixtures stay unedited, and why group B moves together. One hand's reading on 5d21576ba, nothing run, 13 sites checked by the owner, shards folded into their parent. In the copied text the "phase 1 cluster" is eight of group B's scripts, and "phase 2" beside `validate-enforcement-map` is the design's earlier numbering; that script is in a small group of phase 4 here. Fixtures per script that run it in place, copy it without the package, alter a copy, or declare it:
@@ -4854,7 +4854,7 @@ The order inside phase 2, from the same reading. "The figure above" is the 133:
   remove; the rest falls only when the last script a fixture runs is ported. 28 of the 165 have no fixture that
   runs them. Per-script figures: the owner's edge and cost tables (batch 286 handoff).
 
-Delivery order: an engine older than 0-carry, when a pull's self-update is DEFERred, writes the files of `scripts/ai-dlc/ai_dlc/` that changed in the pulled range (its changed-files pass goes file by file), then its one-level listing pass takes the directory for a file, leaves `ai_dlc.incoming.<pid>` inside it, which the pull commits, and reports the directory `declared-missing` (PORT0B's rehearsal on the consumer's installed engine, one run). A package file missing on the consumer that did not change in the pulled range (PORT0B's runs, one each): 0-carry's engine puts it back byte-equal, with no leftover; the 0.1389.0 engine leaves it absent, commits one `.incoming` file, names only the directory `declared-missing`, and its finish still stamps; no sequence of completed pulls was found that reaches that state. So a consumer takes 0-carry before any later release.
+Delivery order: an engine older than 0-carry, when a pull's self-update is DEFERred, writes the files of `scripts/ai-dlc/ai_dlc/` that changed in the pulled range (its changed-files pass goes file by file), then its one-level listing pass takes the directory for a file, leaves `ai_dlc.incoming.<pid>` inside it, and reports the directory `declared-missing`, falsely (PORT0B's rehearsal on the consumer's installed engine). 0-carry's ordinary run removes such a file; its `--finish` did not, so the pull committed it. From item 0b's release `finish`, which runs on the delivered engine, removes it before the commit. The false row stays: the older engine prints it before any delivered code runs. A package file missing on the consumer that did not change in the pulled range (PORT0B's runs, one each): 0-carry's engine puts it back byte-equal, with no leftover; the 0.1389.0 engine leaves it absent, commits one `.incoming` file, names only the directory `declared-missing`, and its finish still stamps; no sequence of completed pulls was found that reaches that state. So a consumer on any release older than 0.1402.0 takes two pulls: 0-carry's release, 0.1402.0, first, then any later release.
 
 Known cost: until the old fixtures are deleted, a release that changes the package runs again every fixture that declares a wrapper.
 
@@ -4870,7 +4870,11 @@ Result, 0-carry: case 13 of `core/fixtures/apply-legacy-script-path` was red on 
 
 Result, 0-core: the unit tests pass under Python 3.9.6 and 3.15.2. `root.py` gave the shell root block's answer in 936 of 936 cases, run under each of the two. In the update comparison, `validate-adversarial-convergence.sh` was run without six shell scripts it loads from beside itself. Asked of eight seeded series before this change, arm K2 could not judge its subject and arm L stayed PENDING on two, one of them a stories elicitation missing a shard, which read PASS; a series naming a resolution record, two whose sharded passes arm N binds after the first, one of a sectioned document and one only arm R binds each exited 2 with no verdict. With the six scripts all eight are judged, and the old and new sides agree. `py-unit` declares the package one file a line, with no whole-directory line: its run is a copy that holds only declared files, so a package file with no line would be neither run nor keyed. Arm W2 of `scripts/validate-verdict-identity.sh`, a step of every push of this repository, fails on a package file the declaration does not name and on a line that names no file; a later phase adds one line a file it adds.
 
-Outcome measured: no graph pipeline step; the cost lives in the distribution's own test suite, outside any sprint. Baseline only; no script is ported yet.
+**PARTIAL (v0.1407.0).** Batch 286, PORT0B, phase 0b. The first script is ported: `core/scripts/audit-layer-debt.sh` is a wrapper, its logic is `core/scripts/ai_dlc/audit_layer_debt.py` with 116 unit tests, and its shell body is deleted. The I93 sweep reads the package. `validator-path-resolution` keeps a wrapper in its wrong-project runs when the module it starts imports or calls the package's root lookup, or names `AI_DLC_PROJECT_ROOT` or `CLAUDE_PROJECT_DIR`; a module that takes its root through another module's helper is not seen. Owed: the next release deletes `core/fixtures/layer-debt-due-and-discharge`, and the saving is read from that release's push.
+
+Result, phase 0b: old and new gave the same output and exit code in 528 of 528 cases, and answered about the same project in 936 of 936, each under Python 3.9.6 and 3.15.2. The old fixture passes unedited.
+
+Outcome measured: no graph pipeline step; the cost lives in the distribution's own test suite, outside any sprint. One script is ported and nothing is saved yet: its old fixture (10 loaded seconds here, 9 in the installed layout, 2 bash starts and 11 in-process passes) still runs beside the unit tests.
 
 Step: n/a
 
@@ -5043,6 +5047,28 @@ Provenance: batch 286, cluster PULLAPPROVE, owner ai-dlc-b1; id allocated by lea
 
 verify: manual
 
+## BL-1386 — `finish` stamps a pull whose `declared-missing` row is still open
+
+**DEFECT.** Filed 2026-12-24 (batch 286, PORT0B), at the lead's direction. Not built. Owner: `core/skills/ai-dlc-update/reconcile/apply.sh` (the `--finish` checks; the row is emitted by `say DECISION declared-missing`).
+
+`apply.sh` prints `DECISION declared-missing <path>` when a file the core manifest declares is absent after the apply, and withholds the stamp. `pull.sh finish` then stamps the release with that file still absent. The stamp is the next pull's base, so the consumer reads as complete while a shipped file is missing. When the missing file is a script's module, every run of that script fails until a later pull places it.
+
+Seen in two rehearsal cases on scratch clones of the reference consumer, 2026-12-24. In both, the `apply` that printed the row was the one of 0.1389.0:
+- One pull straight to a release with a Python package. The row was false there, because the package was whole. That `apply` had already installed the newer engine, so `finish` ran on the engine that carries directories (BL-1384, unit 0-carry); it exited 0 and stamped. Repeated twice on the later stack, same result.
+- A package file deleted on the consumer and unchanged in the pulled range, with the 0.1389.0 engine put back by hand for both steps. The row was true; `finish` exited 0 and stamped, and `audit-layer-debt.sh` stayed broken. No sequence of completed pulls was found that reaches this state.
+
+In both, the PR body did not carry the `declared-missing` row.
+
+The `apply` that carries directories printed no such row in any of its three rehearsal runs, one of them with a package file missing, which it restored. So the known ways to the open row need the older `apply`; the `finish` that ignores it is in both engines.
+
+Why, by reading: `detector-rows.md`, "What `--finish` checks before it stamps", looks for files that still read as unapplied inside the pulled range. A declared file outside the range is in none of its checks, and the document does not name the row.
+
+Done condition (one): with a file the core manifest declares absent from the consumer, `pull.sh finish` withholds the stamp and names the file, whether or not the pulled range changed it; with the file present it stamps.
+
+Related: BL-1384 (the port, where it was seen).
+
+verify: manual
+
 ## BL-1387 — a shell that held one old child can read a failed command as passed
 
 **PARTIAL (v0.1406.0).** Batch 286, cluster LOSTEXIT. Items 1 to 11 are built and items 12 to 15 are open, so the entry stays open, `verify: manual`.
@@ -5149,3 +5175,4 @@ Step: n/a
 Provenance: batch 286, cluster LOSTEXIT; sighting reported by ai-dlc-d9; id allocated by lead ai-dlc-99.
 
 verify: manual
+

@@ -960,13 +960,13 @@ if edit "$t" "core/scripts/merge-review-shards.sh" '
     "$t" "does not fail closed" "merge-review-shards.sh"
 fi
 
-# A52: audit-layer-debt.sh's end marker removed -- the span runs to EOF, past its register guard.
+# A52: validate-audit-anchors.sh's end marker removed -- the span runs to EOF, past its later exits.
 t="$(fresh)"
-if edit "$t" "core/scripts/audit-layer-debt.sh" '
+if edit "$t" "core/scripts/validate-audit-anchors.sh" '
   /^# --- end AI_DLC_ROOT ---/ { next }
   { print }'; then
-  i75_says "A52 I75 a start marker with NO end marker (audit-layer-debt.sh, span to EOF) is REPORTED by name" \
-    "$t" "has NO end marker" "audit-layer-debt.sh"
+  i75_says "A52 I75 a start marker with NO end marker (validate-audit-anchors.sh, span to EOF) is REPORTED by name" \
+    "$t" "has NO end marker" "validate-audit-anchors.sh"
 fi
 
 # --- Verdict ------------------------------------------------------------------

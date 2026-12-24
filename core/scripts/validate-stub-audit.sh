@@ -130,7 +130,7 @@ fi
 # obvious `STUB_MARKER='\b(...)\b'` is a TOTAL DISARM that examines 0 markers over every
 # corpus file and passes `# stub, wire later` and `raise NotImplementedError()` alike. It
 # reads as a fix and reports as a clean tree. The cited precedent for `\b` is
-# `audit-layer-debt.sh:187`, which is a PYTHON `re.compile` run through `python3`, not
+# `PROSE` in `ai_dlc/audit_layer_debt.py`, which is a PYTHON `re.compile`, not
 # something `[[ =~ ]]` can take.
 #
 # BOTH HALVES ARE LOAD-BEARING AND NEITHER COVERS THE OTHER. The boundary alone still
