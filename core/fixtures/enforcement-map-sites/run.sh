@@ -10,17 +10,17 @@
 # every assertion here seeds a copy of the distribution (seed.sh), plants one input in the copy
 # and runs the copy's validator over it, in process (`vem_entry`). What is asserted:
 #
-#   A00  the pristine copy passes every arm. It runs first and alone: every other assertion reads
-#        a verdict of the same validator, and a validator that errors for its own reasons would
-#        make each negative below read as a pass.
+#   A00  the pristine copy passes every arm; shard a only, first and alone. In shards b and c a
+#        run that gives no verdict (no_verdict) fails the dealt assertion that made it.
 #   A10, A29, A35, A39  near-miss inputs the named arm must leave silent (I16, I54, I93 arm D,
-#        I93 arm E), each beside a run that still reaches the validator's OK verdict.
+#        I93 arm E). A35 and A39 each check that a run reaches the validator's OK verdict; A10
+#        and A29 check only that the finding is absent, in a run that gave a verdict (no_verdict).
 #   A40-A43  I91 / I94 / I95 / I81 name a seeded offender from every cwd: a scratch directory,
 #        a decoy root, "$ROOT/core" by a relative path, and an inherited VEM_SELF. Each carries
 #        a command-line half where the property exists only for a started program.
 #   eq   `vem_entry` and a command-line start of the same file agree byte for byte (eq_pair).
 #
-# SHARDS. Shards a, b and c are dealt the assertions after A00 round-robin, in the order this
+# SHARDS. Shard a runs A00. Shards a, b and c are dealt the assertions after it round-robin, in the order this
 # file DEFINES them; the cwd assertions are defined first so that I91 and I81 land in shard a,
 # I94 in b and I95 in c, which is where each directory's cells.decl declares its command-line
 # cell. The `eq` group (enforcement-map-sites-d) runs the full-run equivalence pairs only.
@@ -52,9 +52,9 @@ echo "HERMETIC-CONSUMED scripts/validate-enforcement-map.sh" >&2
 # it. They are independent, so each is a function, each runs in its own process against its own
 # seed, and the driver at the foot of this file runs them through a worker pool.
 #
-# THE CONTROL STAYS SERIAL AND STAYS FIRST. Assertion 0 asserts the PRISTINE tree passes;
-# running it concurrently with the assertions it licenses would report them in an order where
-# that licence had not yet been established.
+# IN SHARD A THE CONTROL STAYS SERIAL AND STAYS FIRST. Assertion 0 asserts the PRISTINE tree
+# passes; running it concurrently with shard a's assertions would report them before that was
+# established. Shards b and c do not run it.
 #
 # SEEDED ONCE PER SHARD, COPIED PER TREE. `seed.sh` copies core/, scripts/, .githooks/ and
 # templates/ out of the LIVE distribution. The shard driver runs `seed.sh` ONCE into a template,
@@ -737,8 +737,8 @@ fi
 # ROUND-ROBIN, NOT CONTIGUOUS THIRDS: dealing the assertions out in turn spreads cost without a
 # cost table that would go stale. The order is the order this file DEFINES them (see the header).
 #
-# EVERY SHARD RUNS THE CONTROL. A00 is the arm that says the validator is not simply broken, and a
-# shard without it would report its own assertions against a tree nobody checked.
+# SHARD A ALONE RUNS THE CONTROL, A00. The `eq` group's eq-pass is the full pristine run in its own
+# directory, enforcement-map-sites-d.
 SHARDS="a b c"
 
 # THE SHARD ARRIVES AS AN ARGUMENT, NOT AS AN ENVIRONMENT VARIABLE: this file scrubs every ambient
@@ -994,20 +994,23 @@ for _s in "$TPL_S0" "$DCY_S0"; do
 done
 set --
 
-# The control, first and alone. Its verdict licenses every assertion after it, so a failure
-# here stops the run rather than reporting unattributable verdicts.
+# The control, in shard a only, first and alone: a failure here stops shard a before its dealt
+# assertions. Every shard derives CTL, which the selection control below reads; the deal drops the
+# same first name by position.
 CTL="$(printf '%s\n' "$NAMES" | head -1)"
-bash "$SELF" --run-one "$CTL" "$OUT/$CTL.vrun" "$CELL_TPL" "$CELL_DCY" > "$OUT/$CTL" 2>"$OUT/$CTL.err"
-ctl_rc=$?
-cat "$OUT/$CTL"
-# The control's ok lines count too, so the summary equals the ok lines printed.
-_wok="$(grep -c '^  ok    ' "$OUT/$CTL")" || _wok=0
-oks=$((oks + _wok))
-if [ "$ctl_rc" -ne 0 ]; then
-  [ -s "$OUT/$CTL.err" ] && cat "$OUT/$CTL.err" >&2
-  echo
-  echo "$NAME: 1 assertion(s) FAILED" >&2
-  exit 2
+if [ "$GROUP" = a ]; then
+  bash "$SELF" --run-one "$CTL" "$OUT/$CTL.vrun" "$CELL_TPL" "$CELL_DCY" > "$OUT/$CTL" 2>"$OUT/$CTL.err"
+  ctl_rc=$?
+  cat "$OUT/$CTL"
+  # The control's ok lines count here, so the summary equals the ok lines printed.
+  _wok="$(grep -c '^  ok    ' "$OUT/$CTL")" || _wok=0
+  oks=$((oks + _wok))
+  if [ "$ctl_rc" -ne 0 ]; then
+    [ -s "$OUT/$CTL.err" ] && cat "$OUT/$CTL.err" >&2
+    echo
+    echo "$NAME: 1 assertion(s) FAILED" >&2
+    exit 2
+  fi
 fi
 
 # The `--arms I12` equivalence trees (shard a only), built from the template the cells use; the pair
@@ -1095,8 +1098,9 @@ done < "$OUT/list"
 #
 # BOTH SIDES ARE DERIVED, and neither is a list. The expectation is this shard's own dealt
 # assertion list; the observation is which of those wrote a ledger. The complement is derived
-# too: the control assertion -- the one deliberately left on a FULL run -- must have recorded
-# nothing, so a control that quietly started selecting fails here as well. An empty dealt list
+# too: in shard a the control assertion -- the one deliberately left on a FULL run -- must have
+# recorded nothing, so a control that quietly started selecting fails here as well. In shards b
+# and c the control does not run, so its ledger never exists. An empty dealt list
 # is already a FIXTURE ERROR above, which is what stops this join being satisfied by having no
 # subjects.
 sel_got=0
