@@ -20,6 +20,9 @@
 #            open fd, so each token read proves the two steps were live at once (ordering, not timing)
 #   content  two worktrees of one repo, one path set, core/a.txt differing: after the other tree records, a tree skips on
 #            its own pass (the one <slug>.key holds the other's rows), and a third content no run passed runs (BL-1058)
+#   slots    a store with a slot policy of total 2: each of four steps holds a slot of its own name while it runs, at pool depth
+#            1, never more than 2 slots, two steps are live at once, and no slot is left when ps_flush returns. Every other
+#            arm's store has no policy, so they run on the token fifo
 #   order    the steps print in declaration order, each followed by its own verdict
 #   trewrite a step rewrites a declared file and puts it back by cp -p while the steps run: its pass is not
 #            recorded, and the next flush runs it (BL-919: the keys were taken before the change)
@@ -81,7 +84,24 @@ flush() {
         *) return 1 ;;
       esac
     }
-    if [ "$mode" = conc ]; then step "meet p" ps_meet p q "$MEET_BOUND"; step "meet q" ps_meet q p "$MEET_BOUND"
+    # ps_slot <n.slug> [<me> <other>]: meet the other step when one is named, then log whether a slot file names this step,
+    # how many slot files there are, and the pool depth. A file that vanishes meanwhile reads empty and is not counted.
+    ps_slot() {
+      local f x y u n=0 own=no rc=0
+      [ $# -eq 1 ] || ps_meet "$2" "$3" "$MEET_BOUND" || rc=1
+      for f in "$AI_DLC_VERDICT_STORE"/slot-pool/slots/*; do
+        case "${f##*/}" in *[!0-9]*) continue ;; esac
+        u=""; { read -r x y u x < "$f"; } 2>/dev/null
+        [ -n "$u" ] || continue
+        n=$((n + 1)); [ "$u" != "$1" ] || own=yes
+      done
+      [ "$n" -gt 2 ] || n=ok
+      printf '%s own=%s slots=%s depth=%s\n' "$1" "$own" "$n" "${PREPUSH_POOL_DEPTH:-none}" >> "$RAN"
+      return "$rc"
+    }
+    if [ "$mode" = slots ]; then
+      step "slot a" ps_slot 1.slot-a; step "slot p" ps_slot 2.slot-p p q; step "slot q" ps_slot 3.slot-q q p; step "slot d" ps_slot 4.slot-d
+    elif [ "$mode" = conc ]; then step "meet p" ps_meet p q "$MEET_BOUND"; step "meet q" ps_meet q p "$MEET_BOUND"
     elif [ "$mode" = flip ]; then step stepa ps_probe a; step stepb ps_flip "$FLIP"; step stepc ps_probe c
     else step stepa ps_probe a; step stepb ps_probe b; step stepc ps_probe c; fi
     ps_flush
@@ -118,6 +138,20 @@ conc_arm() {
   mkfifo "$w.f.p" "$w.f.q" || broken "mkfifo failed"
   rc="$(MEET_BOUND="$b" flush "$w" "$psu" "$w.out" conc)"
   echo "rc=$rc:$(grep -c '   PASS' "$w.out")"
+}
+# slots_arm <psu> <tag>: four steps under a slot policy of total 2, tuning off; AI_DLC_FIXTURE_JOBS is 4 in flush, so only
+# the pool can hold them to 2. Prints the flush's status and, `|`-separated, the steps' own lines, the slot files left, the
+# units `done` records as ended, and the titles and verdicts as printed.
+slots_arm() {
+  local psu="$1" w="$WORK/slots-$2" rc
+  world "$w" || broken "could not build the slots world"
+  cp core/scripts/slot-pool.sh "$w/core/scripts/slot-pool.sh" && mkdir -p "$w.vs/slot-pool" && : > "$w.vs/slot-pool/tune-off" \
+    && printf '%s\n' 'total 2' 'class release 1' 'class session 2' 'default session' > "$w.vs/slot-pool/policy" \
+    && mkfifo "$w.f.p" "$w.f.q" || broken "could not seed the slots world"
+  rc="$(MEET_BOUND=120 flush "$w" "$psu" "$w.out" slots)"
+  printf 'rc=%s|%s|left=%s|%s|%s' "$rc" "$(ran_of "$w")" "$(ls "$w.vs/slot-pool/slots" 2>/dev/null | wc -l | tr -d ' ')" \
+    "$(awk '$8 == "unit" { print $4 }' "$w.vs/slot-pool/done" 2>/dev/null | sort | tr '\n' ' ')" \
+    "$(sed -n 's/^── //p;s/^   PASS$/PASS/p;s/^   FAIL$/FAIL/p' "$w.out" | tr '\n' ' ')"
 }
 # content_arm <psu> <tag>: two worktrees of one repo share one root commit, so one keys dir; their path sets are equal and
 # core/a.txt differs. A records, B records, A again must skip stepa on its own pass; then B moves to content no run
@@ -170,6 +204,9 @@ run_arm() { # run_arm <tag> <psu> <arm>
       chk "$tag" ignored "$p" "an edit of a declared file git ignores runs the step declaring it: the manifest does not list it, so it cannot move the key" "an edited git-ignored declared file ran '$r', want a and c (a declared file the manifest omits must force its step to run)" ;;
     conc) r="$(conc_arm "$psu" "$tag")"; [ "$r" = "rc=0:2" ] && p=0
       chk "$tag" conc "$p" "two steps that each read the other's token off a fifo both pass: the steps were live at once (a serial pool drops the first step's token with its fd)" "the meeting steps gave '$r', want rc=0 and 2 PASS (a serial pool cannot pass both)" ;;
+    slots) r="$(slots_arm "$psu" "$tag")"
+      [ "$r" = "rc=0|1.slot-a own=yes slots=ok depth=1 2.slot-p own=yes slots=ok depth=1 3.slot-q own=yes slots=ok depth=1 4.slot-d own=yes slots=ok depth=1 |left=0|1.slot-a 2.slot-p 3.slot-q 4.slot-d |slot a PASS slot p PASS slot q PASS slot d PASS " ] && p=0
+      chk "$tag" slots "$p" "under a slot policy of total 2 each of four steps holds its own slot at pool depth 1, two are live at once, and every slot is given back before ps_flush returns" "the slot-pool flush gave '$r', want rc=0, own=yes slots=ok depth=1 for all four steps, left=0, four units recorded and four PASS in declaration order" ;;
     content) r="$(content_arm "$psu" "$tag")"; [ "$r" = "A=c ;B=a c " ] && p=0
       chk "$tag" content "$p" "a tree whose declared input differs from another tree's at the same path set skips on its own pass after the other recorded, and content no run passed still runs" "two trees at one path set gave '$r', want A=c ;B=a c  (a tree's pass must survive another tree's record, and must not cover content it never passed)" ;;
     trewrite) r="$(flip_arm "$psu" "$tag" rewrite)"; [ "$r" = "rc=0:ran=b c :1" ] && p=0
@@ -180,11 +217,11 @@ run_arm() { # run_arm <tag> <psu> <arm>
       chk "$tag" tunrel "$p" "a file created and removed outside the step's declared inputs leaves its pass recorded, so the next flush skips it" "a path outside stepb's inputs, changed during the run, gave '$r', want rc=0:ran=c :0 (only the step's own key rows may void its record)" ;;
   esac
 }
-for _a in skip unrel moved absent ignored conc content trewrite tcreate tunrel; do run_arm base "$WORK/psu.sh" "$_a"; done
+for _a in skip unrel moved absent ignored conc slots content trewrite tcreate tunrel; do run_arm base "$WORK/psu.sh" "$_a"; done
 # the order arm reads the base `none` world's second flush output
 cp "$WORK/base-none.out2" "$WORK/o.txt" 2>/dev/null || broken "the skip world left no second-flush output"
 r="$(sed -n '/^── /p;/^   PASS$/p;/^   skipped on/p' "$WORK/o.txt" | tr '\n' '|')"
 chk base order "$([ "$r" = "── stepa|   skipped on a recorded pass: none of its declared inputs changed|   PASS|── stepb|   skipped on a recorded pass: none of its declared inputs changed|   PASS|── stepc|   PASS|" ] && echo 0 || echo 1)" \
   "the steps print in declaration order, each title followed by its own verdict" "the print order was '$r', want stepa stepb stepc in order, each with its own verdict"
-report_end presuite-units 11
+report_end presuite-units 12
 

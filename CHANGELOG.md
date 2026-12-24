@@ -19,6 +19,23 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1394.0] - 2026-12-24
+
+### The push hook no longer rebuilds its whole argument list for every input when it records a passed check (BL-1382)
+
+- For work on AI/DLC itself: pushes from this repository. In a project with AI/DLC installed nothing changes: its push hook gets the same edit, because the two copies are kept identical, but never runs this part, since no check there is skipped on a recorded pass. After a check passes, the push hook looks whether any file that check reads was changed while it ran. To do that it built a list of those files, and it copied the whole list again for each file it added. Twice the files meant about four times the work. Now each file is added to the list once, and twice the files means about twice the work.
+- What does not change: which files are looked at, the answer, the message, and when a check is recorded as passed or run again.
+- Not measured: how much time this saves on a push. Only the work of this one function was counted, with the file search itself left out.
+
+
+### A push's checks before the fixture suite take their slots from the shared pool too (BL-1381)
+
+- For anyone who pushes with the AI/DLC pre-push hook. The checks that run before the fixture suite used to run up to 12 at once, whatever else the machine was doing. Each one now waits for a slot of the shared worker-slot pool, as the suite's tests do, so the pool's own total decides how many run. `AI_DLC_FIXTURE_JOBS` still limits one push.
+- With the pool on, the push also prints the pool's own lines for these checks: their class and the number of slots at the start, a line when they have to wait for a slot, and at the end the most slots they held and how long they waited. Every slot is given back before the suite starts.
+- Where the pool is off (`AI_DLC_SLOT_POOL=off`, the policy line `off`, a store you named that has no policy, or a push started inside another pool) nothing changes: up to 12 at once, or two inside another pool.
+- Interrupting a push during these checks sends the stop signal only to checks that are still running. Before, it also went to the process numbers of checks that had ended, which could by then belong to another program.
+- What is not promised: that these checks take less time. On a busy machine they can wait for a slot.
+
 ## [0.1393.0] - 2026-12-24
 
 ### A `derived` command is no longer refused for text that is only quoted (BL-1366)

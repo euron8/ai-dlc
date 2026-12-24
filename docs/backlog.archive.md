@@ -56184,3 +56184,44 @@ Provenance: batch 286, cluster PRECHECKGAP.
 
 verify: manual
 
+## BL-1382 — the push hook copies its whole argument list once for every input of a passed check
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: `ps_moved` in `.githooks/pre-push` and `core/git-hooks/pre-push`.
+
+**LANDED (v0.1394.0).** Batch 286, cluster PSMOVED. Built in both hooks.
+
+What was wrong, read from the code: `ps_moved` ran `set -- "$@" "./$q"` for each row of a step's key record, so row n copied the n-1 arguments before it, and the work grew with the square of the number of rows. `ps_flush` calls it once for each passed step that has a key. Only this repository's hook has such steps: the consumer hook's `PS_DECL_ROOT` names a directory that does not exist, so no step there is keyed and `ps_moved` is never called. Its copy carries the edit because I66 holds the span identical.
+
+Fix: the paths are collected in a local array with `args+=("./$q")` and passed to the same single `find`, in the same order. The empty record is answered before the array is expanded, because bash 3.2 aborts on an empty array under `set -u`. The output, the return status and the three answers that count as moved (no mark, an unreadable record, a failed `find`) are unchanged.
+
+Result: instructions retired by one call with `find` stubbed, at 1,500 and then 3,000 rows: 21,679,045,693 and 87,840,819,030 before (4.05 times), 642,521,162 and 1,259,443,130 after (1.96 times). Output and status are equal before and after on nine records: nothing moved, only the first of three rows moved, only the last moved, a removed file, a path with a space, a directory row with a trailing slash, only `#` lines, no mark, an unreadable record. Not measured: the wall-clock saving on a push.
+
+Provenance: batch 286, cluster PSMOVED.
+
+verify: sh h="$PWD/.githooks/pre-push"; grep -q '^ps_moved()' .githooks/pre-push || exit 9; d="$(mktemp -d)" && cd "$d" || exit 9; awk '/^ps_moved\(\)/{p=1} p{print} p&&/^}/{exit}' "$h" > f; i=0; : > firstrow; echo firstrow > k; while [ $i -lt 399 ]; do i=$((i+1)); : > r$i; echo r$i >> k; done; : > m; s=0; [ -s f ] || s=9; /bin/bash -xc 'set -uo pipefail; . ./f; ps_moved ./k ./m' >/dev/null 2>t; n="$(grep -c firstrow t)" || n=0; rm -f "$d"/*; cd /; rmdir "$d"; [ $s = 0 ] && [ "$n" -gt 0 ] || exit 9; [ "$n" -le 40 ] || exit 1
+
+## BL-1381 — a push's checks before the fixture suite run up to 12 at once, outside the slot pool
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: the `PRESUITE_UNITS` span of `.githooks/pre-push` and `core/git-hooks/pre-push`, and `core/fixtures/presuite-units`.
+
+**LANDED (v0.1394.0).** Batch 286, cluster PRESUITEPOOL. The whole work list is built.
+
+Goal: the push hook's pre-suite checks take their slots from the self-tuning slot pool, with no fixed 12. One done condition: `core/fixtures/presuite-units` is green with its arm `slots`, and that arm is red on the span of 0.1391.0.
+
+Mechanism, at 87011ff61. `ps_flush` ran the queued steps behind a private fifo of `$FIXTURE_JOBS` tokens. That was 12, because `pool_slots_on` was first called after the flush. So a push added up to 12 processes the pool could not see.
+
+Work list:
+
+1. BUILT. `ps_flush` calls `pool_slots_on` when a step has to run. With the pool on, `slot_feed` hands out one `<n>.<slug>` line for each slot it holds, the hook forks that step and records the fork's pid, and the slot is freed when the pid ends. The pid file is moved into place whole, because the feeder frees the slot of a live step whose file stays empty for two looks. The flush returns after its feeder has ended, so the suite starts beside no pre-suite slot. With the pool off, or its files not made, the token fifo runs as before.
+2. BUILT. A step runs with `PREPUSH_POOL_DEPTH` one higher, so a step that starts a pool user never waits for a slot of the pool that feeds it. At a total of 1 it would wait for ever.
+3. BUILT. `ps_stop` signals only the forks that `jobs -pr` still lists as running, on both paths. Before, it signalled every recorded pid, and an ended step's number may belong to another process by then. It does not wait for the feeder, which ends by itself within about a second.
+
+Result: the arm `slots` runs four steps under a policy of total 2 with a named width of 4. Each step finds its own slot at pool depth 1, never more than 2 slots exist, two steps are live at once, and no slot is left when the flush returns. `ps_stop` has no arm; it was proved by one hand probe on bash 3.2.
+
+Known limit, unchanged by this entry: an interrupt ends each step's fork, and a command that fork was running goes on to its own end.
+
+Related: BL-1373, BL-1376 (the pool), BL-1091 (the pre-suite queue), BL-1383 (the `ps_stop` finding).
+
+Provenance: batch 286, cluster PRESUITEPOOL.
+
+verify: manual
