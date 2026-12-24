@@ -1,4 +1,4 @@
-# Tools run.sh invokes, and the tools the sourced spans call (readset_manifest, readset_keys, ps_flush).
+# Tools run.sh invokes, and the tools the sourced spans call (readset_manifest, readset_keys, ps_flush, slot_feed).
 awk
 basename
 bash
@@ -13,6 +13,7 @@ dirname
 env
 expr
 find
+getconf
 git
 grep
 head
@@ -22,9 +23,11 @@ mkdir
 mkfifo
 mktemp
 mv
+ps
 readlink
 rm
 sed
+sh
 shasum
 sleep
 sort

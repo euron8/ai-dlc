@@ -277,7 +277,8 @@ PS_SKIP_OK=1
 # set PS_SKIP_OK=1 outside this span. PS_DECL_ROOT, also set outside it, is the directory holding the declarations
 # (<root><slug>/inputs.decl); a root that does not exist keys no step, so every step runs on every push.
 # A step whose declaration names a file the manifest does not list (git-ignored) runs: that file cannot move the key.
-# AI_DLC_FIXTURE_NO_SKIP=1 runs every step. The width is FIXTURE_JOBS (two in a nested pool).
+# AI_DLC_FIXTURE_NO_SKIP=1 runs every step. With the slot pool on (pool_slots_on) each step runs on a slot of it, and the
+# pool sets how many run at once, never more than a named AI_DLC_FIXTURE_JOBS; off, the width is FIXTURE_JOBS (two in a nested pool).
 PS_N=0; PS_W=""; PS_ALWAYS=0
 ps_slug() { printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9' '-' | tr -s '-' | sed 's/^-//; s/-$//' | cut -c1-80; }
 ps_enqueue() { # <title> <cmd...>
@@ -383,10 +384,9 @@ ps_keep() {
 # changed and restored while they ran (a rewrite put back, a file created and removed, an mtime reset); its inode change
 # time can, because nothing in this hook resets an atime or a ctime.
 ps_moved() {
-  local rec="$1" mark="$2" l q tab out
+  local rec="$1" mark="$2" l q tab out args=()
   [ -f "$mark" ] && [ -r "$rec" ] || { printf '%s' "${rec##*/} (no mark or record)"; return 0; }
   tab="$(printf '\t')"
-  set --
   while IFS= read -r l; do
     case "$l" in '#'*|'') continue ;; esac
     q="${l%%"$tab"*}"; q="${q%/}"
@@ -394,22 +394,36 @@ ps_moved() {
       case "$q" in */*) q="${q%/*}" ;; *) q=. ;; esac
     done
     [ -n "$q" ] || q=.
-    case "$q" in .) set -- "$@" . ;; *) set -- "$@" "./$q" ;; esac
+    case "$q" in .) args+=(.) ;; *) args+=("./$q") ;; esac
   done < "$rec"
-  [ "$#" -gt 0 ] || return 1
-  out="$(find "$@" -prune -cnewer "$mark" -print 2>/dev/null)" || { printf '%s' "${rec##*/} (find failed)"; return 0; }
+  [ "${#args[@]}" -gt 0 ] || return 1
+  out="$(find "${args[@]}" -prune -cnewer "$mark" -print 2>/dev/null)" || { printf '%s' "${rec##*/} (find failed)"; return 0; }
   [ -n "$out" ] || return 1
   out="${out%%
 *}"
   printf '%s' "${out#./}"
 }
 ps_stop() { # <exit status>: an interrupted flush stops the step forks it started, by their recorded pids
-  local p
+  local p l IFS=$' \t\n'
   trap '' INT TERM HUP
-  for p in $PS_PIDS; do kill -TERM "$p" 2>/dev/null; done
-  wait $PS_PIDS
+  [ ! -d "$PS_W/pr" ] || : > "$PS_W/pr/.stop"
+  # Only a fork `jobs` still lists as running: an ended step's number may be another process by now. The feeder ends by itself.
+  l=" $(echo $(jobs -pr)) "
+  for p in $PS_PIDS; do case "$l" in *" $p "*) kill -TERM "$p" 2>/dev/null ;; esac; done
+  [ -z "$PS_PIDS" ] || wait $PS_PIDS
   case "$PS_W" in */presuite.*) rm -rf -- "$PS_W" ;; esac
   exit "$1"
+}
+# ps_feed_ready: what the slot pool's feeder reads and writes, made before it starts: `pr/`, this shell's pid in `pr/.xp`, one
+# `<n>.<slug>` line for each step to run in `pr.list`, their number in PS_K, and the fifo `pr.f`. 1 when one could not be made.
+ps_feed_ready() {
+  local n s
+  mkdir "$PS_W/pr" 2>/dev/null && printf '%s\n' "$$" > "$PS_W/pr/.xp" || return 1
+  PS_K=0
+  for n in $(cat "$PS_W/runlist.run"); do
+    s=""; { read -r s < "$PS_W/$n.slug"; } 2>/dev/null
+    printf '%s.%s\n' "$n" "$s"; PS_K=$((PS_K + 1))
+  done > "$PS_W/pr.list" && mkfifo "$PS_W/pr.f" 2>/dev/null
 }
 ps_flush() {
   local n slug title jobs why rc ps_nskip=0 p mv_p
@@ -423,12 +437,31 @@ ps_flush() {
   done
   ps_select
   for n in $(cat "$PS_W/runlist"); do [ -f "$PS_W/$n.keyskip" ] || printf '%s\n' "$n"; done > "$PS_W/runlist.run"
+  [ ! -s "$PS_W/runlist.run" ] || pool_slots_on
   jobs="$FIXTURE_JOBS"; case "$jobs" in ''|*[!0-9]*|0) jobs=2 ;; esac
-  # THE POOL: fd 7 is a fifo holding $jobs tokens. A step starts only on a token it read, and its fork writes the token
-  # back when the step ends, so at most $jobs steps are live and a freed slot is taken the moment it frees; nothing
+  # THE SLOT POOL ON: slot_feed writes a step's line to the fifo on fd 9 once it holds a slot for it, and frees the slot when
+  # the pid in `pr/<n>.<slug>.k` ends. This shell alone writes that file and moves it into place whole: the feeder takes
+  # one that stays empty for a step already over. With no file at all it would hold the slot for ever. The loop's `read` has
+  # no IFS of its own: the traps run inside it and split PS_PIDS. A step runs at pool depth + 1, so it never waits for a slot
+  # of the pool that feeds it. A feeder that dies early leaves steps with no verdict, and each is a FAIL below.
+  # OFF: fd 7 is a fifo holding $jobs tokens. A step starts only on a token it read, and its fork writes the token
+  # back when the step ends, so at most $jobs steps are live and a freed token is taken the moment it frees; nothing
   # polls and no elapsed time decides admission. Without a fifo the steps run one after another, and the hook says so.
-  PS_PIDS=""
-  if mkfifo "$PS_W/slots" 2>/dev/null && exec 7<>"$PS_W/slots"; then
+  PS_PIDS=""; PS_FP=""
+  if [ "$POOL_SLOTS" = 1 ] && [ -s "$PS_W/runlist.run" ] && ps_feed_ready; then
+    trap 'ps_stop 130' INT; trap 'ps_stop 143' TERM; trap 'ps_stop 129' HUP
+    slot_feed "$PS_W/pr" "$PS_W/pr/.stop" --width "$(slot_width "${AI_DLC_FIXTURE_JOBS:-}" "$PS_K")" < "$PS_W/pr.list" > "$PS_W/pr.f" &
+    PS_FP=$!
+    exec 9< "$PS_W/pr.f"
+    while read -r -u 9 p; do
+      { export PREPUSH_POOL_DEPTH="$((POOL_DEPTH_IN + 1))"; ps_run "${p%%.*}"; } 9<&- &
+      PS_PIDS="$PS_PIDS $!"
+      { printf '%s\n' "$!" > "$PS_W/pr/$p.k.t" && mv -f "$PS_W/pr/$p.k.t" "$PS_W/pr/$p.k"; } || : > "$PS_W/pr/$p.k"
+    done
+    wait $PS_PIDS
+    trap - INT TERM HUP
+    exec 9<&-
+  elif mkfifo "$PS_W/slots" 2>/dev/null && exec 7<>"$PS_W/slots"; then
     p=0; while [ "$p" -lt "$jobs" ]; do printf 't\n' >&7; p=$((p + 1)); done
     trap 'ps_stop 130' INT; trap 'ps_stop 143' TERM; trap 'ps_stop 129' HUP
     for n in $(cat "$PS_W/runlist.run"); do
@@ -476,6 +509,8 @@ ps_flush() {
     while IFS= read -r slug; do ps_keep "$PS_W/k/.k/$slug" "$slug" "$PS_KD"; done < "$PS_W/k/.passed"
   fi
   printf '\n   ..    pre-suite keys: %s of %s step(s) skipped on a recorded pass\n' "$ps_nskip" "$PS_N"
+  # The feeder has ended before the suite starts, so no pre-suite slot is held beside it.
+  [ -z "$PS_FP" ] || { wait "$PS_FP"; slot_end_line "$PS_W/pr"; }
   case "$PS_W" in */presuite.*) rm -rf -- "$PS_W" ;; esac
   PS_N=0; PS_W=""
 }
