@@ -22,6 +22,7 @@ ls
 mkdir
 mktemp
 mv
+paste
 python3
 rm
 sed

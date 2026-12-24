@@ -39,11 +39,18 @@ WORK="$(cd "$WORK" && pwd -P)"
 trap 'chmod 755 "$WORK/refuses/.claude/ci-templates" 2>/dev/null; rm -rf "$WORK"' EXIT
 broken() { echo "FIXTURE BROKEN: $*" >&2; exit 2; }
 
+# A file in a directory of core/scripts/: an apply.sh that lists core/scripts/ one level deep predates it.
+NEST=1; NARMS=19
+if ! grep -qF 'ls-tree -r --name-only "$THEIRS" -- core/scripts/' "${PULL%/*}/apply.sh" && ! fx_dist_layout "$HERE"; then
+  NEST=0; NARMS=18; echo "  SKIP  nested-own: the installed apply.sh predates nested core/scripts/ files"
+fi
+
 # --- the distribution: OLD -> BASE (a hook changes) -> DOCS -> DISTONLY -> CORE -> TPL, one commit each -----------
 D="$WORK/dist"; mkdir -p "$D"
 world_repo "$D" || broken "the distribution could not be created"
 mkdir -p "$D/core/scripts" "$D/core/hooks" "$D/core/rules" "$D/core/fixtures/kept-here" "$D/templates" "$D/docs"
 printf 'a\n' > "$D/core/scripts/a.sh"; printf 'b\n' > "$D/core/scripts/b.sh"
+[ "$NEST" = 0 ] || { mkdir "$D/core/scripts/pkg" && printf 'n\n' > "$D/core/scripts/pkg/n.py"; } || broken "the nested script"
 printf 'hook 1\n' > "$D/core/hooks/ai-dlc-x.sh"; printf 'rule 1\n' > "$D/core/rules/r.md"
 printf 'subject is distribution-only\n' > "$D/core/fixtures/kept-here/.dist-only"; printf 'run 1\n' > "$D/core/fixtures/kept-here/run.sh"
 printf 'template 1\n' > "$D/templates/CLAUDE.md.template"; printf 'doc 1\n' > "$D/docs/notes.md"; printf '1.0.0\n' > "$D/VERSION"
@@ -61,6 +68,7 @@ world_repo "$C0" || broken "the consumer could not be created"
 stamp() { printf 'version: 1.0.0\ncommit: %s\nskill_commit: %s\nupstream: %s\n' "$2" "$3" "$D" > "$1/.claude/.ai-dlc-version"; } # <consumer> <commit> <skill_commit>
 mkdir -p "$C0/scripts/ai-dlc" "$C0/.claude/hooks" "$C0/.claude/rules"
 cp "$D/core/scripts/a.sh" "$D/core/scripts/b.sh" "$C0/scripts/ai-dlc/"
+[ "$NEST" = 0 ] || cp -R "$D/core/scripts/pkg" "$C0/scripts/ai-dlc/" || broken "the consumer's nested script"
 printf 'hook 2\n' > "$C0/.claude/hooks/ai-dlc-x.sh"; printf 'rule 1\n' > "$C0/.claude/rules/r.md"; printf 'mine\n' > "$C0/CLAUDE.md"
 stamp "$C0" "$BASE" "$BASE"
 world_commit "$C0" consumer || broken "the consumer commit"
@@ -109,6 +117,11 @@ world script-missing; rm -f "$WORK/script-missing/scripts/ai-dlc/b.sh"
 goes_on script-missing "$DOCS" "a consumer that lacks a declared script"
 world script-old-path; cp "$D/core/scripts/b.sh" "$WORK/script-old-path/scripts/b.sh"
 goes_on script-old-path "$DOCS" "a consumer with a script copy at its old path"
+# The old layout had no directory, so a consumer's own scripts/pkg/n.py is not an old copy.
+if [ "$NEST" = 1 ]; then
+  world nested-own; mkdir "$WORK/nested-own/scripts/pkg"; printf 'mine\n' > "$WORK/nested-own/scripts/pkg/n.py"
+  stops nested-own "$DOCS" "a docs-only range for a consumer whose own scripts/pkg/n.py shares a nested script's name"
+fi
 world slice-owed; stamp "$WORK/slice-owed" "$BASE" "$OLD"
 goes_on slice-owed "$DOCS" "a stamp whose skill_commit is behind on a machinery file"
 world no-skill-commit; grep -v '^skill_commit:' "$C0/.claude/.ai-dlc-version" > "$WORK/no-skill-commit/.claude/.ai-dlc-version"
@@ -143,4 +156,4 @@ cli cli-empty docs "$DOCS" EMPTY-RANGE
 cli cli-resolve core "$CORE" RESOLVE
 
 echo
-report_end pull-resolve-empty-range 18
+report_end pull-resolve-empty-range "$NARMS"

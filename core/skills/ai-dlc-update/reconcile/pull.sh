@@ -227,7 +227,10 @@ pl_range_empty() (
   command -v manifest_dests >/dev/null 2>&1 || exit 1
   dests="$(manifest_dests)" && [ -n "$dests" ] || exit 1
   for p in $dests; do
-    [ -f "$c/$p" ] && [ ! -f "$c/scripts/${p#scripts/ai-dlc/}" ] || exit 1
+    [ -f "$c/$p" ] || exit 1
+    # The old layout was flat: scripts/<dir>/<file> is the consumer's own, never an old copy.
+    case "${p#scripts/ai-dlc/}" in */*) continue ;; esac
+    [ ! -f "$c/scripts/${p#scripts/ai-dlc/}" ] || exit 1
   done
   # The classifier agrees: any row but DIST-ONLY-SKIP is work, or the consumer's own state. Its --templates mode is
   # not asked: every path in template-sites.md is under templates/, and a change there already ended the test above.

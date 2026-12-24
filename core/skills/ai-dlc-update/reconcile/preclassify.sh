@@ -784,7 +784,11 @@ while IFS=$'\t' read -r status path; do
   # (deletions), and matches neither `^RELOCATE-MOVE` (scripts relocation) nor `consumer-edited`
   # (unregistered-drift and self-update-gate's carried classes). It appears only in the
   # per-file bucket list, which is a listing, not work.
+  #
+  # TOP-LEVEL NAMES ONLY: the old layout was flat, so scripts/<dir>/<file> is the consumer's own and says nothing
+  # about a file in a directory of core/scripts/.
   case "$path" in
+    core/scripts/*/*) ;;
     core/scripts/*)
       if [ "$(file_hash "$cons")" = MISSING ] && pc_ctest -f "scripts/${path#core/scripts/}"; then
         printf '%s\t%s\t%s\t%s\n' "$status" "$path" "$cons" "PRE-RELOCATION-NOOP"

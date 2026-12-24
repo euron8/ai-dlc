@@ -106,6 +106,8 @@ BASE="$(git -C "$DIST" rev-parse HEAD)"
 
 # theirs: only alpha changes. beta/gamma are byte-identical to base.
 printf '#!/usr/bin/env bash\necho A theirs\n' > "$DIST/core/scripts/validate-alpha.sh"
+# A file added in a directory of core/scripts/, whose name the consumer already uses for a file of its own.
+mkdir -p "$DIST/core/scripts/pkgdir" && printf '# new\n' > "$DIST/core/scripts/pkgdir/n.py" || exit 2
 printf '2.0.0\n' > "$DIST/VERSION"
 gitc add -A && gitc commit -q -m theirs
 THEIRS="$(git -C "$DIST" rev-parse HEAD)"
@@ -122,6 +124,7 @@ cp "$DIST/core/scripts/validate-gamma.sh" "$CONS/scripts/"
 git -C "$DIST" show "$BASE:core/scripts/validate-alpha.sh" > "$CONS/scripts/validate-alpha.sh"
 printf '# LOCAL EDIT made while the old layout permitted it\n' >> "$CONS/scripts/validate-alpha.sh"
 printf '#!/usr/bin/env bash\necho mine\n' > "$CONS/scripts/audit-dormant-gates.sh"
+mkdir -p "$CONS/scripts/pkgdir" && printf '# mine\n' > "$CONS/scripts/pkgdir/n.py" || exit 2
 printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$CONS/.claude/.ai-dlc-version"
 
 # pc_run <tag> <args...>: one in-process pass of preclassify.sh, kept in $WORK/pc-<tag>.{out,err,rc}. A git or staging
@@ -176,6 +179,17 @@ if grep -q . <<<"$(printf '%s\n' "$PC" | awk -F'\t' '$3 ~ /audit-dormant-gates/'
   bad "a consumer-authored script was reported — the pass globbed the shared dir instead of the upstream tree"
 else
   ok "the consumer's own scripts/audit-dormant-gates.sh is not mentioned"
+fi
+
+# --- D2. a nested core/scripts/ file is never read against the consumer's scripts/<dir>/ ---------
+# The old layout was flat, so the consumer's own scripts/pkgdir/n.py is not an old copy: the added file is a plain add.
+b="$(printf '%s\n' "$PC" | awk -F'\t' '$2 == "core/scripts/pkgdir/n.py" {print $1 " " $3 " " $4}')"
+if [ "$b" = "A scripts/ai-dlc/pkgdir/n.py UPSTREAM-ONLY-ADD" ]; then
+  ok "a nested file added upstream is UPSTREAM-ONLY-ADD beside a consumer's own scripts/pkgdir/n.py"
+elif ! grep -qF 'core/scripts/*/*) ;;' "$PCS" && case "$RECON" in */core/skills/ai-dlc-update/reconcile) false ;; esac; then
+  printf '  SKIP  D2 -- the installed preclassify.sh predates nested core/scripts/ files; it lands with the pull that carries this fixture\n'
+else
+  bad "a nested file added upstream beside a consumer's own scripts/pkgdir/n.py reads '${b:-<no row>}'"
 fi
 
 # --- E. a MIGRATED copy is NOT a relocation row -------------------------------

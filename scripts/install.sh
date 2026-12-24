@@ -58,6 +58,17 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 1
 fi
 
+# Verify Python 3.9 or newer (the floor every shipped Python program is written to). One interpreter start, before
+# anything is written; a python3 that does not run prints no version and is refused like an old one.
+if ! ai_dlc_py="$(command -v python3 2>/dev/null)"; then
+  echo "Error: Python 3.9 or newer is required; found no python3 on PATH. Nothing was written to $PROJECT_ROOT."
+  exit 1
+fi
+if ! ai_dlc_pyv="$(python3 -I -c 'import sys; print("%d.%d.%d" % sys.version_info[:3]); sys.exit(sys.version_info[:2] < (3, 9))' 2>/dev/null)"; then
+  echo "Error: Python 3.9 or newer is required; found $ai_dlc_py ${ai_dlc_pyv:-(it did not run)}. Nothing was written to $PROJECT_ROOT."
+  exit 1
+fi
+
 # The source must be a git work tree whose top level IS this distribution (BL-892).
 #
 # SHIPPING FIXTURES ARE COPIED FROM THE INDEX, NOT FROM THE DIRECTORY. A directory copy carries
@@ -569,17 +580,28 @@ mkdir -p "$PROJECT_ROOT/scripts/ai-dlc"
 # below (which uninstall.sh must mirror, and which validate-enforcement-map.sh
 # I8 binds), nothing pairs with this one, so deriving it is strictly simpler
 # than adding a check to guard it.
+#
+# THE MEMBERS ARE THE INDEX'S, AT ANY DEPTH, as the fixture copy below reads them: a tracked file under a
+# directory of core/scripts/ lands at the same relative path, and an untracked one (a `__pycache__/`, a `.pyc`)
+# never reaches a consumer. A nested file takes its executable bit from the index.
 STALE_CORE_SCRIPTS=()
-core_scripts=("$SCRIPT_DIR"/../core/scripts/*)
-if [ ! -e "${core_scripts[0]}" ]; then
-  echo "  Error: core/scripts/ is empty or missing — refusing to install zero validators."
-  echo "  A silent no-op here yields a project whose every check is absent and inert."
-  exit 1
-fi
-core_cp=(); core_chm=()
-for script_path in "${core_scripts[@]}"; do
+ai_dlc_src_git ls-files -s -z -- ":(literal)core/scripts" > "$AI_DLC_FX_LS" \
+  || { echo "Error: git ls-files failed for core/scripts/"; exit 1; }
+core_cp=(); core_chm=(); core_nst=(); core_nst_x=(); core_nst_nx=()
+while IFS= read -r -d '' _cs_row; do
+  _cs_path="${_cs_row#*$'\t'}"; script="${_cs_path#core/scripts/}"
+  script_path="$SCRIPT_DIR/../core/scripts/$script"
   [ -f "$script_path" ] || continue
-  script="${script_path##*/}"
+  case "$script" in
+    */*)
+      core_nst+=("$script")
+      case "$_cs_row" in
+        100755*) core_nst_x+=("$PROJECT_ROOT/scripts/ai-dlc/$script") ;;
+        *) core_nst_nx+=("$PROJECT_ROOT/scripts/ai-dlc/$script") ;;
+      esac
+      echo "  ai-dlc/$script installed"
+      continue ;;
+  esac
   # One cp and one chmod after the loop, not one pair per script.
   core_cp+=("$script_path"); core_chm+=("$PROJECT_ROOT/scripts/ai-dlc/$script")
   echo "  ai-dlc/$script installed"
@@ -587,13 +609,26 @@ for script_path in "${core_scripts[@]}"; do
   # scripts/, possibly with local edits (the reference consumer had one). Deleting
   # it here would discard those silently, so the old copy is REPORTED and left in
   # place. Removing it is the operator's call, after they have looked at it.
+  # Top-level names only: that layout had no directory, so a nested name there is the consumer's.
   if [ -f "$PROJECT_ROOT/scripts/$script" ]; then
     STALE_CORE_SCRIPTS+=("scripts/$script")
   fi
-done
+done < "$AI_DLC_FX_LS"
+if [ "${#core_cp[@]}" -eq 0 ] && [ "${#core_nst[@]}" -eq 0 ]; then
+  echo "  Error: core/scripts/ is empty or missing — refusing to install zero validators."
+  echo "  A silent no-op here yields a project whose every check is absent and inert."
+  exit 1
+fi
 if [ "${#core_cp[@]}" -gt 0 ]; then
   cp "${core_cp[@]}" "$PROJECT_ROOT/scripts/ai-dlc/"
   chmod +x "${core_chm[@]}"
+fi
+# One tar pipeline for every nested file, as the fixture copy below does.
+if [ "${#core_nst[@]}" -gt 0 ]; then
+  ( set -o pipefail; printf '%s\0' "${core_nst[@]}" | tar -C "$AI_DLC_ROOT/core/scripts" -cf - --null -T - \
+    | tar -C "$PROJECT_ROOT/scripts/ai-dlc" -xmpf - ) || { echo "Error: copying the directories of core/scripts/ failed" >&2; exit 1; }
+  [ "${#core_nst_x[@]}" -eq 0 ] || chmod +x "${core_nst_x[@]}"
+  [ "${#core_nst_nx[@]}" -eq 0 ] || chmod -x "${core_nst_nx[@]}"
 fi
 
 # bash 3.2 (macOS default) errors on "${arr[@]}" for an EMPTY array under set -u,

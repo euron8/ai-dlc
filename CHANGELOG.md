@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1402.0] - 2026-12-24
+
+### Core scripts can ship in a directory, and the installer needs Python 3.9 (BL-1384)
+
+This release moves no script. It prepares installs and updates for core scripts written in Python, which arrive as a directory in a later release. Take this release before that one: an updater older than this one writes the changed files of a directory under `scripts/ai-dlc/`, then leaves a stray file inside it and reports the directory as missing.
+
+- `install.sh` now stops when `python3` is missing or older than 3.9. It prints one line naming what it found and writes nothing.
+- `install.sh` and the update both carry files in a directory under `core/scripts/` to the same place under `scripts/ai-dlc/`, with their executable bit. `install.sh` copies only files git tracks there, so a `__pycache__/` is never installed.
+- An update removes the stray `<directory>.incoming.<number>` file an older updater leaves inside such a directory. It never touches your own files under `scripts/<directory>/`.
+- Before an update installs its own new tooling, it checks whether a script your pre-push hook runs would start failing. It now also checks when the script itself is unchanged and only a library file behind it changes, such as `gate_run.py` behind `gate-run.sh`.
+- That check covers a script only when the hook line shows plainly how it is run. Any other script is judged by its own change, as before.
+
 ## [0.1401.0] - 2026-12-24
 
 ### Clean-up steps no longer signal a process number that may belong to another program (BL-1383)
