@@ -293,6 +293,9 @@
 #         two mutant batteries anchor their seds on acknowledge.sh's line. Snapshot
 #         presence is NOT this predicate: the reference consumer tracks its snapshot,
 #         and seven non-pipeline operator sessions there would have been denied.
+#         With no marker at all, the harness's `invoked_skills` attachment decides: one that
+#         names `ai-dlc` is a pipeline lead continued after a compaction in a new transcript,
+#         unless an attachment also names `ai-dlc-update`.
 #         No transcript, or an unreadable one, is not a pipeline session -> ALLOW.
 # Every conjunct that cannot be evaluated ALLOWS. The deny names the dev seat.
 #
@@ -322,6 +325,9 @@
 #   `git status` byte-identical (digest compared before and after). The worktree set is as
 #   registered when the replay ran: 4 product edits in the since-removed `graph-s315-ff2`
 #   worktree read as outside every tree, i.e. ALLOW -- a replay artifact, not a hole in (i).
+#   THE ATTACHMENT TEST IN (iv) WAS NOT IN THAT REPLAY, which classed every session by its last
+#   marker. The evidence for it is a count of edit calls, not a replay: the one known continued lead
+#   on the reference consumer (df56108b) made 26, none to product code.
 #
 # ORDERING THE PASSES: THE NONCE, NEVER mtime
 # `gate_nonce` is `<gate_type>-<YYYYMMDD>T<HHMMSS>Z` (schema `patterns.gate_nonce`)
@@ -1042,7 +1048,8 @@ LPEEOF
   fi
   # (iv) LAST, because it reads the transcript. The two statements from `LAST_SKILL=` to the
   # `esac` are BYTE-IDENTICAL to `ai-dlc-acknowledge.sh`'s, and the fixture
-  # `gate-remediation-deny` cmp's the two blocks: a pipeline session is decided by one rule.
+  # `gate-remediation-deny` cmp's the two blocks. The attachment test after the `esac` is this
+  # hook's own: acknowledge.sh keeps that answer out of AIDLC_SESSION.
   if [ "$LPE_PRODUCT" -eq 1 ]; then
     UPDATER_SESSION=0
     AIDLC_SESSION=0
@@ -1055,6 +1062,19 @@ LPEEOF
     *'/ai-dlc</command-name>')        AIDLC_SESSION=1 ;;
     *'"skill":"ai-dlc"')              AIDLC_SESSION=1 ;;
   esac
+      # NO MARKER: a lead continued after a compaction in a new transcript carries only the harness's
+      # `invoked_skills` attachment. The INVOKED line is ai-dlc-continue.sh's (I126 holds the copies equal).
+      # An attachment naming `ai-dlc-update` leaves the class unsettled, and what cannot be evaluated allows.
+      if [ "$UPDATER_SESSION" -eq 0 ] && [ "$AIDLC_SESSION" -eq 0 ]; then
+        INVOKED=$(grep -av '^{"type":"api-request-blob"' "$TRANSCRIPT" 2>/dev/null | grep -acE '"type":"invoked_skills".*\{"name":"ai-dlc","path":"') || INVOKED=0
+        if [ "$INVOKED" -gt 0 ]; then
+          # One process reads the file, so a transcript it cannot open is a failed command and never a count of 0.
+          if UPD_INVOKED=$(LC_ALL=C awk '
+              index($0, "{\"type\":\"api-request-blob\"") == 1 { next }
+              /"type":"invoked_skills".*[{]"name":"ai-dlc-update","path":"/ { n++ }
+              END { print n + 0 }' "$TRANSCRIPT" 2>/dev/null) && [ "$UPD_INVOKED" = 0 ]; then AIDLC_SESSION=1; fi
+        fi
+      fi
     fi
     if [ "$AIDLC_SESSION" -eq 1 ]; then
       LPE_REASON="AI/DLC Rule 28: THE LEAD DOES NOT EDIT PRODUCT CODE. \`${TOOL_NAME}\` on \`${FP}\` is DENIED: it is product code (\`${LPE_REL}\` in the tree at \`${LPE_ROOT}\`) and this is an /ai-dlc pipeline session.
@@ -1574,7 +1594,8 @@ esac
 #
 # THE CITATION FILTER RUNS ON THE COLD PATH ONLY, and that siting is worth a second of the
 # two. Verified on every read instead, the warm edit measured 0.48s -- eight times the cached
-# figure above, because a `--cite` scan crosses the whole transcript corpus. What the cache
+# figure above, because a `--cite` scan crossed the whole transcript corpus; one that does not
+# verify still does, and one that verifies reads in full only the transcripts around the cited time. What the cache
 # holds is therefore the set that already passed.
 #
 # THE KEY IS THE ESCALATION FILE'S CONTENT, NEVER ITS SIZE AND MTIME. Measured: an entry
@@ -1766,9 +1787,9 @@ else
     if [ "$SUPP_RC" -eq 0 ]; then
       IN_FORCE_STATUS="ok:${ESC_FILE}"
       # THE CITATION IS VERIFIED BEFORE THE ROWS ARE CACHED, so what the cache holds is the
-      # set that already passed. Verifying on every read instead would put a `--cite` scan of
-      # the whole transcript corpus on every guarded edit -- measured at 0.48s warm against
-      # 0.09s once the filter moved here. A verified quote stays verified, so caching the
+      # set that already passed. Verifying on every read instead would put a `--cite` scan on
+      # every guarded edit, of the whole transcript corpus for a citation that does not verify --
+      # measured, when every scan read it whole, at 0.48s warm against 0.09s once the filter moved here. A verified quote stays verified, so caching the
       # survivors is sound; the `+cite` term in the key stops a build that did not verify from
       # ever handing its rows to one that does.
       # A TIMED ROW IS NEVER CACHED, verified or refused: its answer moves with the clock and with what the

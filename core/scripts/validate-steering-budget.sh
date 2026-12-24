@@ -159,7 +159,7 @@
 #       gate-validation.md Check 25 needs an integer to compare against the count
 #       the previous gate recorded; it must not have to grep one out of prose.
 #   core/scripts/validate-steering-budget.sh (--transcript PATH | --dir PATH) --cite-batch ROWS [--since ISO]
-#       The --cite question for many quotes over ONE read of the corpus. ROWS is newline-separated
+#       The --cite question for many quotes, reading no transcript in full twice. ROWS is newline-separated
 #       `<index><TAB><authorized-at><TAB><quote>` rows; each pair is answered as the single form
 #       below answers it alone. Exit 0 with framed answers on stdout (see the batch arm of the
 #       --cite block), or 1 with nothing answered.
@@ -168,7 +168,10 @@
 #       above: not "did the lead mishandle operator messages?" but "did a GENUINE
 #       operator message actually contain these words?" Prints MATCH <ts> or NOMATCH
 #       and exits 0 (found) / 2 (not found). With neither corpus flag the corpus is this
-#       session's project directory, derived (see DERIVE-SESSION-CORPUS below). --since bounds the search to messages at
+#       session's project directory, derived (see DERIVE-SESSION-CORPUS below). With --authorized-at
+#       over a directory, the transcripts that can hold that moment are read first and a MATCH among
+#       them is the answer; every other answer reads the whole corpus. The stderr line of such a MATCH
+#       reads `scanned N transcript(s) from <corpus>, of M`. --since bounds the search to messages at
 #       or after an ISO-8601 timestamp (the pause window). This exists so a record
 #       that CLAIMS operator authorization (an ADVERSARIAL_RESOLUTION operator_
 #       authorization citation) can be checked against the harness-owned transcript.
@@ -307,7 +310,7 @@ AUTH_AT=""
 # to node as an explicit assignment on the invocation line so an inherited AI_DLC_ACC is
 # overwritten. See the NOMATCH-TRANSCRIPT-PRUNED note in the --cite block for what it accepts.
 ACC=0
-# --cite-batch ROWS: many --cite pairs over one corpus read. It sets CITE_SET, so every mode test
+# --cite-batch ROWS: many --cite pairs, no transcript read in full twice. It sets CITE_SET, so every mode test
 # below that keys on --cite (the derived corpus directory, the corpus requirement) applies to it;
 # CITE_ONE and AUTH_SEEN say whether --cite or --authorized-at was ALSO passed, which it refuses.
 CITE_BATCH=0
@@ -1030,13 +1033,18 @@ const files = one ? [one]
 // The machine notarizes provenance; the human owns meaning.
 if (CITE) {
   const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
-  // THE CORPUS, READ ONCE PER PROCESS AND ONLY WHEN A PAIR NEEDS IT. `files` is already [one] for
+  // THE CORPUS, READ PER FILE, AND ONLY WHEN A PAIR NEEDS IT. `files` is already [one] for
   // --transcript and the since-bounded directory listing for --dir, so this needs no second
   // assembly. A needle refused before any record is read (NOMATCH-SHORT, an unparseable
-  // --authorized-at) never triggers the read. askIds is built over EVERY record before any
-  // record's citable text is taken, and each record's citableOperatorText -- the one predicate,
-  // called here and nowhere else in this block -- is computed once; `cands` keeps the records it
-  // accepts, in corpus order. Nothing in the memo depends on a pair's needle or bound.
+  // --authorized-at) never triggers a read. What one member yields is kept in citeFiles, so one
+  // process reads a member in full at most once, whatever its pairs ask. askIds is built over EVERY
+  // record of the set being answered over before any record's citable text is taken; `cands` keeps the
+  // records with citable text, in corpus order. Nothing kept depends on a pair's needle or bound.
+  //
+  // THE WINDOW SET FIRST. A --dir pair with an --authorized-at is answered over the members that can
+  // hold the cited moment (citeWindow) before the rest is read in full. Only a MATCH is an answer there; any
+  // other outcome reads the remaining members and decides over the whole of `files`, so every NOMATCH,
+  // its token and its note are facts about the whole corpus. A bound on those would change a verdict.
   //
   // STREAMED, NEVER HELD. Each member is read synchronously in fixed chunks and split on the
   // newline BYTE; a complete line is decoded alone (a newline byte never sits inside a UTF-8
@@ -1044,9 +1052,10 @@ if (CITE) {
   // line is done. What survives a line is only what citePair reads: the record count, the
   // AskUserQuestion tool_use ids, and per citable record a compact tuple. A record whose text
   // can come only from an AskUserQuestion answer keeps its answer blocks unresolved, because
-  // the tool_use naming them may sit in a later member; every tuple is resolved against the
-  // final askIds after the last member, in corpus order. A member that fails to open, or fails
-  // part-way, contributes nothing, as an unreadable one always has. Synchronous on purpose:
+  // the tool_use naming them may sit in a later member; citeResolve resolves every tuple against
+  // the askIds of the whole set it is given. A member that fails to open, or fails
+  // part-way, contributes nothing, as an unreadable one always has; one whose record threw is kept
+  // as that error and throws it again at every later use. Synchronous on purpose:
   // citePair and --cite-batch answer in line and leave by the throwing process.exit defined at the top.
   // onLeadRecord: --timed-proceed's view of each parsed non-sidechain record, handed over in corpus
   // order by the one reader below. null in every --cite form, which then does nothing extra.
@@ -1075,16 +1084,16 @@ if (CITE) {
       if (parts.length) onLine(Buffer.concat(parts).toString("utf8"));
     } finally { fs.closeSync(fd); }
   };
-  const citeCorpus = () => {
-    if (citeMemo) return citeMemo;
-    let count = 0;
-    // Which tool_use ids are AskUserQuestion calls. Resolved by PAIRING, never by sniffing the
-    // result text: any subagent can emit a string that looks like an answer block, and only the
-    // tool_use it replies to says what actually asked the operator.
-    const askIds = new Set();
-    const pend = [];
-    for (const f of files) {
-      let fCount = 0, fAsk = [], fPend = [], perr = null;
+  // ONE MEMBER, READ IN FULL AT MOST ONCE: { count, ask, pend }, null for an unreadable one, or a
+  // thrown { e } kept so that a later pair meets the same error instead of a partial member.
+  const citeFiles = new Map();
+  const citeFile = (f) => {
+    if (!citeFiles.has(f)) {
+      // Which tool_use ids are AskUserQuestion calls. Resolved by PAIRING, never by sniffing the
+      // result text: any subagent can emit a string that looks like an answer block, and only the
+      // tool_use it replies to says what actually asked the operator.
+      const ask = [], pend = [];
+      let count = 0, perr = null, kept = null;
       try {
         citeLines(f, (l) => {
           if (!l) return;
@@ -1092,10 +1101,10 @@ if (CITE) {
           try { r = JSON.parse(l); } catch { return; }
           if (!r || r.isSidechain) return;
           try {
-            fCount++;
+            count++;
             if (onLeadRecord) onLeadRecord(r);
             const c = r.message?.content;
-            if (Array.isArray(c)) for (const b of c) if (b.type === "tool_use" && b.name === "AskUserQuestion") fAsk.push(b.id);
+            if (Array.isArray(c)) for (const b of c) if (b.type === "tool_use" && b.name === "AskUserQuestion") ask.push(b.id);
             // citableOperatorText's arms, with the AskUserQuestion arm left unresolved: its
             // answers per tool_result block, kept only when a block yields one.
             const g = genuineOperatorText(r);
@@ -1105,8 +1114,8 @@ if (CITE) {
             if (r.type === "user" && Array.isArray(c)) {
               for (const b of c) {
                 if (b.type !== "tool_result") continue;
-                // A block whose extraction throws keeps the error: it is re-thrown below only
-                // where citableOperatorText would have reached it (a block replying to an
+                // A block whose extraction throws keeps the error: it is re-thrown in citeResolve
+                // only where citableOperatorText would have reached it (a block replying to an
                 // AskUserQuestion tool_use), and nowhere else.
                 let one;
                 try { one = askUserQuestionAnswerList({ type: "user", message: { content: [b] } }, { has: () => true }); }
@@ -1114,21 +1123,34 @@ if (CITE) {
                 if (one.length) blocks.push([b.tool_use_id, one]);
               }
             }
-            if (g || rest || blocks.length) fPend.push({ ts: r.timestamp, g, rest, blocks, cmd: args !== "" });
+            if (g || rest || blocks.length) pend.push({ ts: r.timestamp, g, rest, blocks, cmd: args !== "" });
           } catch (e) { perr = { e }; throw e; }
         });
-      } catch (e) {
-        if (perr) throw perr.e;
-        continue;   // an unreadable member is not a verdict; the count below shows the scan
-      }
-      count += fCount;
-      for (const id of fAsk) askIds.add(id);
-      for (const p of fPend) pend.push(p);
+        kept = { count, ask, pend };
+      } catch { /* an unreadable member is not a verdict; a record that threw is kept as its error */ }
+      citeFiles.set(f, perr || kept);
     }
-    // THE TUPLES, resolved against the whole corpus's askIds, in corpus order. `txt` is
-    // citableOperatorText's answer for the record; `answers` is askUserQuestionAnswerList's.
+    const got = citeFiles.get(f);
+    if (got && "e" in got) throw got.e;
+    return got;
+  };
+  // THE TUPLES OF ONE SET OF MEMBERS, resolved against that set's askIds, in the set's order. `txt` is
+  // citableOperatorText's answer for the record; `answers` is askUserQuestionAnswerList's.
+  // `partial` says members were left out: a record with an answer block whose tool_use is not in the
+  // set would then get a text the whole corpus does not give it, so it yields no tuple.
+  const citeResolve = (set, partial) => {
+    let count = 0;
+    const askIds = new Set(), got = [];
+    for (const f of set) {
+      const m = citeFile(f);
+      if (!m) continue;
+      count += m.count;
+      for (const id of m.ask) askIds.add(id);
+      got.push(m.pend);
+    }
     const cands = [];
-    for (const p of pend) {
+    for (const pend of got) for (const p of pend) {
+      if (partial && p.blocks.some(([id]) => !askIds.has(id))) continue;
       const answers = [];
       for (const [id, one, err] of p.blocks) {
         if (!askIds.has(id)) continue;
@@ -1138,9 +1160,44 @@ if (CITE) {
       const txt = p.g || answers.join(" ").trim() || p.rest;
       if (txt) cands.push({ timestamp: p.ts, ms: Date.parse(p.ts), txt: norm(txt), answers, cmd: p.cmd && txt === p.rest });
     }
-    citeMemo = { count, askIds, cands };
-    return citeMemo;
+    return { count, askIds, cands };
   };
+  const citeCorpus = () => citeMemo || (citeMemo = citeResolve(files, false));
+  // THE MEMBERS THAT CAN HOLD A RECORD OF [lo, hi]: written at or after lo, and opening at or before hi
+  // by the first `timestamp` among the complete records of the file's first CITE_HEAD bytes. The first
+  // record and not the file's birth, which a resumed session's file has hours later. A failed stat, a
+  // failed read and a head with no such timestamp all keep the member. The `try`s hold the stat and the
+  // head read ONLY: an exit is a throw here, and one inside them would be swallowed.
+  const CITE_HEAD = 1 << 18;
+  const citeHeads = new Map();
+  const citeHeadMs = (f) => {
+    if (citeHeads.has(f)) return citeHeads.get(f);
+    let ms = null;
+    try {
+      const fd = fs.openSync(f, "r");
+      try {
+        const buf = Buffer.allocUnsafe(CITE_HEAD);
+        const n = fs.readSync(fd, buf, 0, CITE_HEAD, 0);
+        const ls = buf.toString("utf8", 0, n).split("\n");
+        if (n === CITE_HEAD) ls.pop();
+        for (const l of ls) {
+          let t = null;
+          try { t = JSON.parse(l).timestamp; } catch { continue; }
+          const v = typeof t === "string" ? Date.parse(t) : NaN;
+          if (!Number.isNaN(v)) { ms = v; break; }
+        }
+      } finally { fs.closeSync(fd); }
+    } catch { ms = null; }
+    citeHeads.set(f, ms);
+    return ms;
+  };
+  const citeWindow = (lo, hi) => files.filter((f) => {
+    let mt = null;
+    try { mt = fs.statSync(f).mtimeMs; } catch { mt = null; }
+    if (mt !== null && mt < lo) return false;
+    const first = citeHeadMs(f);
+    return first === null || first <= hi;
+  });
   // ONE PAIR'S ANSWER. `console` and `process` are PARAMETERS: the single form passes the real
   // ones, so every verdict below is printed and every exit taken exactly as before; --cite-batch
   // passes a sink that buffers this pair's stdout and stderr and an `exit` that ends only this
@@ -1198,13 +1255,59 @@ if (CITE) {
     // can no longer change an outcome is a loaded gun -- it would go on reading as though the
     // knob still existed and invite the next author to restore it.
   }
-  // Records carrying the quote that fell OUTSIDE the window. The two NOMATCHes are different
+  // A DISPOSITION-SHAPED QUOTE VERIFIES ONLY AS ONE WHOLE AskUserQuestion ANSWER. A quote like
+  // `Strike LR-S7-2` names an operator choice among options the LEAD wrote, so the substring test
+  // below let it verify against the answer `Strike LR-S7-2 but keep the index`, against
+  // `Strike LR-S7-20`, against the joined text of several answers, and against typed prose that
+  // merely mentions the option. For such a needle a record verifies only when SOME SINGLE answer
+  // of an AskUserQuestion result, normalised, equals it; typed prose and slash-command args never
+  // do. A trailing ` (recommended)` -- the badge the harness appends to a recommended option -- is
+  // stripped from the needle and from each answer first, so the badge is neither required nor
+  // refused. Every other needle keeps the substring test on the citable text.
+  const unbadge = (s) => s.replace(/ \(recommended\)$/, "");
+  const dispNeedle = unbadge(needle);
+  const DISPOSITION = /^(strike|reword|confirm) lr-s[0-9]+-[0-9]+$/.test(dispNeedle);
+  // A tuple's `txt` is already normalised and its `answers` already resolved (citeResolve).
+  const carriesQuote = (t) => DISPOSITION
+    ? t.answers.some(a => unbadge(norm(a)) === dispNeedle)
+    : t.txt.includes(needle);
+  // ONE LOOP FOR BOTH PASSES: the first tuple in the window that carries the quote, and how many
+  // carried it OUTSIDE the window. The two NOMATCHes are different
   // findings and a caller cannot act on them alike: nothing carried these words at all is the
   // S290 fabrication, while the operator said them a fortnight from the stated authorization is
   // a citation pointed at the wrong turn. Counted so the diagnostic can say which.
-  let outsideWindow = 0;
-  // THE CORPUS, not one file: citeCorpus() above, shared by every pair of one process.
-  const { count: nrecs, cands } = citeCorpus();
+  const firstCarrier = (cands) => {
+    let outside = 0;
+    for (const t of cands) {
+      const ts = t.ms;
+      if (!(ts >= sinceMs)) continue;
+      const carries = carriesQuote(t);
+      if (authMs !== null && Math.abs(ts - authMs) > authTolMs) {
+        if (carries) outside++;
+        continue;
+      }
+      if (carries) return { hit: t, outside };
+    }
+    return { hit: null, outside };
+  };
+  // THE WINDOW SET, then the corpus. `scanned` is the set this answer was taken over, never what
+  // earlier pairs of the process had read, so a batch frame is the single form's bytes.
+  let hit = null, outsideWindow = 0, scanned = "", nrecs = 0;
+  if (authMs !== null && !one) {
+    const set = citeWindow(authMs - authTolMs, authMs + authTolMs);
+    hit = firstCarrier(citeResolve(set, true).cands).hit;
+    scanned = `${set.length} transcript(s) from ${CORPUS_ID}, of ${files.length}`;
+  }
+  if (!hit) {
+    const all = citeCorpus();
+    nrecs = all.count;
+    ({ hit, outside: outsideWindow } = firstCarrier(all.cands));
+    scanned = `${files.length} transcript(s) from ${CORPUS_ID}`;
+  }
+  if (hit) {
+    console.error(`cite: scanned ${scanned}`);
+    console.log(`MATCH ${hit.timestamp}`); process.exit(0);
+  }
   // THE TWO NOMATCHES CARRY DIFFERENT STDOUT TOKENS AND THE SAME EXIT CODE, and the split is
   // load-bearing exactly once -- on the convergence gate's --cycle-state path.
   //
@@ -1237,35 +1340,6 @@ if (CITE) {
   if (!nrecs) {
     console.error(`NOMATCH (0 records across ${files.length} transcript(s) from ${CORPUS_ID})`);
     console.log(files.length ? "NOMATCH-NO-RECORDS" : "NOMATCH"); process.exit(2);
-  }
-  // A DISPOSITION-SHAPED QUOTE VERIFIES ONLY AS ONE WHOLE AskUserQuestion ANSWER. A quote like
-  // `Strike LR-S7-2` names an operator choice among options the LEAD wrote, so the substring test
-  // below let it verify against the answer `Strike LR-S7-2 but keep the index`, against
-  // `Strike LR-S7-20`, against the joined text of several answers, and against typed prose that
-  // merely mentions the option. For such a needle a record verifies only when SOME SINGLE answer
-  // of an AskUserQuestion result, normalised, equals it; typed prose and slash-command args never
-  // do. A trailing ` (recommended)` -- the badge the harness appends to a recommended option -- is
-  // stripped from the needle and from each answer first, so the badge is neither required nor
-  // refused. Every other needle keeps the substring test on the citable text.
-  const unbadge = (s) => s.replace(/ \(recommended\)$/, "");
-  const dispNeedle = unbadge(needle);
-  const DISPOSITION = /^(strike|reword|confirm) lr-s[0-9]+-[0-9]+$/.test(dispNeedle);
-  // A tuple's `txt` is already normalised and its `answers` already resolved (citeCorpus).
-  const carriesQuote = (t) => DISPOSITION
-    ? t.answers.some(a => unbadge(norm(a)) === dispNeedle)
-    : t.txt.includes(needle);
-  for (const t of cands) {
-    const ts = t.ms;
-    if (!(ts >= sinceMs)) continue;
-    const carries = carriesQuote(t);
-    if (authMs !== null && Math.abs(ts - authMs) > authTolMs) {
-      if (carries) outsideWindow++;
-      continue;
-    }
-    if (carries) {
-      console.error(`cite: scanned ${files.length} transcript(s) from ${CORPUS_ID}`);
-      console.log(`MATCH ${t.timestamp}`); process.exit(0);
-    }
   }
   const windowNote = authMs === null ? ""
     : outsideWindow
@@ -1544,7 +1618,7 @@ if (CITE) {
   } else if (!CITE_BATCH) {
     citePair(CITE_TEXT, AUTH_AT, console, process);
   } else {
-    // --cite-batch: N pairs, one corpus read. Each row is `<index><TAB><authorized-at><TAB><quote>`,
+    // --cite-batch: N pairs, no member read in full twice. Each row is `<index><TAB><authorized-at><TAB><quote>`,
     // the timestamp BEFORE the quote because a quote may itself hold a tab; an empty timestamp is
     // "no bound", exactly as an empty --authorized-at is, and a row with no timestamp COLUMN is
     // refused with the whole batch (exit 1, nothing answered), as is a repeated or non-decimal

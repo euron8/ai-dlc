@@ -1752,6 +1752,23 @@ else
   else bad "3b-bind: the session-class scan has FORKED between ai-dlc-acknowledge.sh and this hook"; fi
 fi
 
+# A CONTINUED LEAD (BL-1371). After a compaction the harness may continue a lead in a new transcript, which carries no
+# marker, only the `invoked_skills` attachment. Naming `ai-dlc`, anywhere in its list, it makes the session the pipeline's.
+# Near-misses, each one property away: the same record as quoted text, an attachment naming only `ai-dlc-update`, and one
+# naming both, which leaves the class unsettled. This block writes its own transcripts and uses `lpe` and `$W` above.
+cl_skill() { printf '{"name":"%s","path":"projectSettings:%s","content":"Base directory for this skill: /p/.claude/skills/%s\\n\\n# Skill"}' "$1" "$1" "$1"; }
+cl_line() { # <skill> <skill> -> the harness's attachment record, trimmed to the keys it opens and closes with
+  printf '{"parentUuid":"2991ccc8","isSidechain":false,"attachment":{"type":"invoked_skills","skills":[%s,%s]},"type":"attachment","uuid":"73ddfb98","sessionId":"t"}\n' "$(cl_skill "$1")" "$(cl_skill "$2")"; }
+CL="$W/sessions-jsonl/continued"
+cl_line bmad-party-mode ai-dlc > "$CL-lead.jsonl"
+printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-9","content":"%s"}]}}\n' "$(sed 's/[\"]/\\&/g' "$CL-lead.jsonl")" > "$CL-quoted.jsonl"
+cl_line bmad-party-mode ai-dlc-update > "$CL-update.jsonl"
+cl_line ai-dlc ai-dlc-update > "$CL-both.jsonl"
+lpe deny  "3b-continued: a lead continued after a compaction, known only by its invoked_skills attachment, is DENIED a product edit" "$W/src/app.py" "$CL-lead.jsonl"
+lpe allow "3b-continued: the same attachment as quoted text in a tool result is ALLOWED" "$W/src/app.py" "$CL-quoted.jsonl"
+lpe allow "3b-continued: an attachment naming ai-dlc-update and not ai-dlc is ALLOWED" "$W/src/app.py" "$CL-update.jsonl"
+lpe allow "3b-continued: an attachment naming both is ALLOWED (the class cannot be settled)" "$W/src/app.py" "$CL-both.jsonl"
+
 git -C "$W" worktree remove --force "$SIB" >/dev/null 2>&1
 rm -rf "$W" "$SIB" "$W.hang" "$W.hang.hd"
 

@@ -733,8 +733,8 @@ if [ -z "$RECORDS" ]; then
   exit 0
 fi
 
-# ONE CITATION QUERY PER RUN, NOT ONE PER ENTRY. Each query parses the whole transcript corpus,
-# so the sibling is asked once, with --cite-batch, for every entry that carries a citation line,
+# ONE CITATION QUERY PER RUN, NOT ONE PER ENTRY. Each query reads the transcripts around its cited
+# time, and the whole corpus when it does not verify there, so the sibling is asked once, with --cite-batch, for every entry that carries a citation line,
 # the first time the loop below reaches its citation check (a run whose entries all stop earlier
 # asks nothing). Each row is `<CHECKED index><TAB><cite_ts><TAB><cite_quote>` of one RECORDS row,
 # read exactly as the loop reads it; the loop then takes each entry's rc and corpus report by its
@@ -898,7 +898,8 @@ while IFS="$(printf '\t')" read -r header status dq timed authline; do
   fi
 
   # CAPTURE THE SIBLING'S OWN CORPUS REPORT; DO NOT RESTATE IT. It prints
-  # `cite: scanned <N> transcript(s) from <corpus>`, which is the only line in this system that
+  # `cite: scanned <N> transcript(s) from <corpus>`, with `, of <M>` after it when the transcripts
+  # around the cited time answered (M is the corpus size), which is the only line in this system that
   # says WHICH corpus state a verdict came from. This caller used to discard it, and that is
   # half of PC-S340-VALIDATE-ESCALATION-RESOLUTION-NONDETERMINISTIC-ON-BYTE-IDENTICAL-INPUT:
   # a transcript directory is LIVE -- measured, its listing digest moved four times across ten

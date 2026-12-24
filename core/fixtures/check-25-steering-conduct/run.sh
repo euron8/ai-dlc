@@ -944,6 +944,90 @@ tp TP-twob 2 "NOMATCH-UNBOUND s9-ux-adversarial-p2.md" "text about the second de
 else echo "  SKIP  TP: this validator predates --timed-proceed"; fi
 
 # ===========================================================================
+# THE CITED MOMENT'S TRANSCRIPTS FIRST (BL-1371). A --dir citation with an --authorized-at is answered over the members
+# that can hold that moment: written at or after it, and whose first record is not later than it, each by the tolerance.
+# Only a MATCH is an answer there; anything else reads every member and decides as it always did.
+#
+# READS ARE COUNTED, NEVER TIMED. A preload logs one `<member>:<kind>` line per opened .jsonl: `full` when the bytes read
+# are the file's size, `head` when they are at most the 262144 the program may read to find a first record, `part`
+# otherwise. Every member is padded past that bound, so a head read is never a full one. The log must open with `loaded`.
+# THE WINDOW MEMBER IS THE LAST ONE LISTED. a-early is excluded by its mtime alone (its records are inside the window),
+# b-late by its first record alone. Mtimes are set in UTC, days from every bound.
+echo
+echo "  -- a citation reads the cited moment's transcripts first (BL-1371) --"
+CWD="$AWORK/cw"; mkdir -p "$CWD/three" "$CWD/empty" "$CWD/poison"
+cat > "$CWD/preload.js" <<'JS'
+const fs = require("fs"), path = require("path"), at = new Map();
+const { openSync, readSync, closeSync } = fs, log = (s) => fs.appendFileSync(process.env.CW_LOG, s + "\n");
+log("loaded");
+fs.openSync = (f, ...a) => { const fd = openSync(f, ...a); if (/\.jsonl$/.test(String(f))) at.set(fd, { f, n: 0, size: fs.fstatSync(fd).size }); return fd; };
+fs.readSync = (fd, ...a) => { const n = readSync(fd, ...a); if (at.has(fd)) at.get(fd).n += n; return n; };
+fs.closeSync = (fd) => {
+  const o = at.get(fd); at.delete(fd); closeSync(fd);
+  if (o) log(`${path.basename(o.f, ".jsonl")}:${o.n === o.size ? "full" : o.n <= 262144 ? "head" : "part"}`);
+};
+JS
+cw_op() { printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":"%s"}}\n' "$1" "$2"; } # <ts> <text>
+cw_ask() { printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"%s","name":"AskUserQuestion","input":{"questions":[]}}]}}\n' "$1" "$2"; } # <ts> <id>
+cw_res() { printf '{"type":"tool_result","tool_use_id":"%s","content":"Your questions have been answered: \\"Which one?\\"=\\"%s\\". You can now continue."}' "$1" "$2"; } # <id> <answer>
+cw_pad() { printf '%300000s\n' ''; }
+CW_AT=2026-07-02T14:37:00Z; CW_LATE_AT=2026-07-05T10:00:00Z
+CW_Q="Suppress this check for this gate only"; CW_EARLY="Ship the second build after lunch"; CW_LATE="Move the index to the next sprint"
+CW_A="keep the alpha index"; CW_B="rename the beta view"; CW_C="drop the gamma table"
+{ cw_op 2026-07-02T14:00:00Z "Start the gate."; cw_ask 2026-07-02T14:20:00Z toolu_B; cw_op 2026-07-02T14:40:00Z "$CW_EARLY"; cw_pad; } > "$CWD/three/a-early.jsonl"
+{ cw_op 2026-07-05T09:00:00Z "Good morning."; cw_op 2026-07-05T10:01:00Z "$CW_LATE"; cw_pad; } > "$CWD/three/b-late.jsonl"
+{ cw_op 2026-07-02T14:10:00Z "Carry on."; cw_ask 2026-07-02T14:21:00Z toolu_A; cw_ask 2026-07-02T14:22:00Z toolu_C
+  printf '{"type":"user","timestamp":"2026-07-02T14:30:00Z","message":{"role":"user","content":[%s,%s,%s]}}\n' "$(cw_res toolu_A "$CW_A")" "$(cw_res toolu_B "$CW_B")" "$(cw_res toolu_C "$CW_C")"
+  cw_op 2026-07-02T14:37:41Z "$CW_Q"; cw_pad; } > "$CWD/three/c-win.jsonl"
+cp "$CWD/three/a-early.jsonl" "$CWD/empty/a-early.jsonl"
+{ printf '{"isSidechain":true,"type":"user","timestamp":"2026-07-02T14:15:00Z","message":{"role":"user","content":"%s"}}\n' "$CW_Q"; cw_pad; } > "$CWD/empty/b-side.jsonl"
+cw_op 2026-07-02T14:37:41Z "$CW_Q" > "$CWD/poison/a-good.jsonl"
+printf '{"type":"user","timestamp":"2026-07-02T14:38:00Z","message":{"role":"user","content":[null]}}\n' > "$CWD/poison/b-null.jsonl"
+TZ=UTC touch -t 202606200000 "$CWD/three/a-early.jsonl" "$CWD/empty/a-early.jsonl"
+TZ=UTC touch -t 202612010000 "$CWD/three/b-late.jsonl" "$CWD/three/c-win.jsonl" "$CWD/empty/b-side.jsonl" "$CWD/poison/a-good.jsonl" "$CWD/poison/b-null.jsonl"
+cw() { # <world> <args...> -> CW_OUT "<stdout>/<rc>", CW_ERR, CW_READS (the log, sorted, on one line)
+  local d="$CWD/$1" r; shift
+  : > "$CWD/log"
+  CW_OUT="$(export CW_LOG="$CWD/log" NODE_OPTIONS="--require $CWD/preload.js"; sbv --dir "$d" "$@" --quiet 2> "$CWD/err")"; r=$?
+  CW_OUT="$CW_OUT/$r"; CW_ERR="$(cat "$CWD/err")"; CW_READS="$(sort "$CWD/log" | tr '\n' ' ')"
+}
+CW_WINDOW="b-late:head c-win:full c-win:head loaded "
+CW_ALL="a-early:full b-late:full b-late:head c-win:full c-win:head loaded "
+cw three --cite "$CW_Q" --authorized-at "$CW_AT"
+w cite-window-match "$CW_OUT|$CW_ERR|$CW_READS" "MATCH 2026-07-02T14:37:41Z/0|cite: scanned 1 transcript(s) from $CWD/three, of 3|$CW_WINDOW" \
+  "a MATCH at the cited time reads in full only the transcript that can hold it: not the one last written before, not the one begun after"
+cw three --cite "$CW_EARLY" --authorized-at "$CW_AT"
+w cite-window-falls-through "$CW_OUT|$CW_ERR|$CW_READS" "MATCH 2026-07-02T14:40:00Z/0|cite: scanned 3 transcript(s) from $CWD/three|$CW_ALL" \
+  "words said at the cited time in a transcript the window left out still MATCH, and no transcript is read in full twice"
+cw three --cite "$CW_A $CW_C" --authorized-at "$CW_AT"
+w cite-window-unresolved-answer "$CW_OUT|$CW_READS" "NOMATCH/2|$CW_ALL" \
+  "an answer whose question sits in a transcript the window left out lends no text to the window's answer: two of three answers run together do not verify"
+cw three --cite "$CW_A $CW_B $CW_C" --authorized-at "$CW_AT"
+w cite-window-resolved-answer "$CW_OUT|$CW_READS" "MATCH 2026-07-02T14:30:00Z/0|$CW_ALL" \
+  "TWIN: the three answers together verify once every transcript is read"
+cw three --cite "words nobody ever typed here" --authorized-at "$CW_AT"
+w cite-window-refuted "$CW_OUT|$CW_READS" "NOMATCH/2|$CW_ALL" "a refuted quote is refuted by every transcript, never by the window alone"
+cw empty --cite "words nobody ever typed here" --authorized-at "$CW_AT"
+w cite-window-no-records "$CW_OUT|$CW_READS" "NOMATCH/2|a-early:full b-side:full b-side:head loaded " \
+  "a window with no record beside a transcript that has some is NOMATCH, never NOMATCH-NO-RECORDS"
+cw three --cite-batch "0	$CW_AT	$CW_Q
+1	$CW_LATE_AT	$CW_LATE"
+w cite-window-batch "$CW_OUT|$CW_READS" "0	0	1	1
+MATCH 2026-07-02T14:37:41Z
+cite: scanned 1 transcript(s) from $CWD/three, of 3
+1	0	1	1
+MATCH 2026-07-05T10:01:00Z
+cite: scanned 2 transcript(s) from $CWD/three, of 3
+END/0|b-late:full b-late:head c-win:full c-win:head loaded " \
+  "two pairs with different windows read no transcript in full twice, and each frame counts only its own pair's transcripts"
+cw poison --cite-batch "0	$CW_AT	$CW_Q
+1	$CW_AT	$CW_Q"
+CW_RCS=""; while IFS=$'\t' read -r _i _r _x; do case "$_i" in 0|1) CW_RCS="$CW_RCS$_i=$_r " ;; esac; done <<<"$CW_OUT"
+case "$CW_OUT" in *MATCH*) CW_RCS="${CW_RCS}MATCH" ;; esac
+w cite-window-poisoned "$CW_RCS" "0=1 1=1 " \
+  "a record that throws inside the window fails both pairs of a batch: the second never meets a half-read transcript"
+
+# ===========================================================================
 # THE CLI CELLS (cells.decl). The validator run as a PROGRAM once per distinct CLI outcome: exit 0 with the --count
 # integer, exit 0 with the PASS report, exit 1 with the starvation report, exit 0 MATCH, exit 2 NOMATCH and exit 1 with
 # a FAIL refusal. One `FXCELL=<id> bash "$VALIDATOR"` start per outcome, each compared with the in-process call on the

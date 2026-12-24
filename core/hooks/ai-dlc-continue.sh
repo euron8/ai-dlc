@@ -1391,7 +1391,7 @@ fi
 # NO MARKER IS NOT YET `none`: a lead continued after a compaction in a new transcript has no marker there, only the
 # harness's `invoked_skills` attachment. One attachment lists several skills and `ai-dlc` may stand anywhere in the list.
 # A quoted copy has escaped quotes and an `ai-dlc-update` entry another name, so neither matches. The INVOKED line is the
-# one ai-dlc-pause.sh carries: a session this hook blocks must be one whose operator can pause it.
+# one ai-dlc-pause.sh, ai-dlc-acknowledge.sh and ai-dlc-gate-remediation-guard.sh carry (I126): a session this hook blocks must be one whose operator can pause it.
 STOP_SESSION_SKILL=""
 stop_session_skill_scan() {
   [ -z "$STOP_SESSION_SKILL" ] || return 0

@@ -443,8 +443,8 @@ fi
 #
 # WITH NO MARKER, THE HARNESS'S `invoked_skills` ATTACHMENT DECIDES: a lead continued after a
 # compaction in a new transcript carries the ai-dlc skill there, anywhere in the list, and no
-# marker. ai-dlc-continue.sh carries the same INVOKED line and blocks that lead's Stop, so a
-# session it reads as a lead and this hook does not could not be paused by its operator.
+# marker. ai-dlc-continue.sh carries the same INVOKED line (I126 holds its four copies equal) and
+# blocks that lead's Stop, so a session it reads as a lead and this hook does not could not be paused by its operator.
 #
 # ONE ABSENT-FILE CASE SKIPS: a transcript_path naming a file that does not exist yet, in a
 # directory that does. The harness writes a new session's transcript AFTER its first
