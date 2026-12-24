@@ -53,15 +53,16 @@ discriminating probe, and CLAUDE.md's builder steps; the gate runs everything el
 
 ## The lead orchestrates the box's load
 
-Load from peer ai-dlc sessions on the lead's batch is the lead's to schedule.
+Load from ai-dlc sessions on the batch is the lead's to schedule.
 
-- An aligned analysis action plan is scheduled as builds in the same batch, one fresh session per cluster; it is never left only as backlog items.
-- A release's pre-check and push go ahead of every session run, which is held or stopped to make room. The lead alone starts a pre-check with `AI_DLC_SLOT_CLASS=release` and edits the pool's policy; `core/scripts/slot-pool.sh` then serves `release` first once class minimums are met, and moves a running width down or up with the policy, never above its named cap (with none, the larger of the processor count and its start ceiling), with no run stopped.
+- An aligned analysis action plan is scheduled as builds in the same batch, one fresh session per cluster; never only as backlog items.
+- A release's pre-check and push go ahead of every session run, which is held or stopped to make room. The lead alone starts a pre-check with `AI_DLC_SLOT_CLASS=release`.
+- `core/scripts/slot-pool.sh` serves `release` first once class minimums are met, and tunes its own total from box readings with no fixed upper limit; a running width follows it, never above its named cap (with none, the number of units the run was given), with no run stopped. Nobody hand-sets the total; policy and tuning change only on the operator's word.
 - Grant and stop on box readings, never on a count of sessions, traces or ended runs or a fixed threshold. Hot is not saturated: hold or stop for load only on about five minutes of work slowing, the newest run first, re-granted first.
-- A grant is sent when the run may start and names a cap or none: with none the run starts with `AI_DLC_FIXTURE_JOBS` unset (`env -u`) and no `--jobs`, and the pool sets its width (`<vs>/slot-pool/log` keeps every run's pool lines); grant session runs after a release pre-check exits, never just before its fixture section. Before granting a pregate, check its files for overlap with the bundle about to be stamped or landed.
-- No session blocks in the foreground on the box or on a run: background it and use exit notices.
+- A grant is sent when the run may start and names a cap or none (none: `env -u AI_DLC_FIXTURE_JOBS`, no `--jobs`); grant session runs after a release pre-check exits, never just before its fixture section. Before granting a pregate, check its files for overlap with the bundle about to stamp or land.
+- No session blocks in the foreground on the box or a run: background it and use exit notices.
 - Name another project as the load's source only after a per-process check (process group, cwd).
-- List a run's descendants by parent pid, then stop it with TERM to the group recorded at launch, never KILL and never the pregate pid alone; then read `bash core/scripts/slot-pool.sh status` until none of its slots is live, and check that every listed pid is gone.
+- List a run's descendants by parent pid, then stop it with TERM to the group recorded at launch, never KILL, never the pregate pid alone; then wait until `slot-pool.sh status` shows none of its slots live and every listed pid is gone.
 - Derive an ETA from recorded unit costs, never a rate.
 
 ## No needless timing runs
@@ -78,6 +79,8 @@ no repeat reading passes, and "two agreeing counted runs" is one counted run plu
 test that cannot be trusted to catch what it claims gets a filing against the test, never a manual re-check
 around it. A change never invalidates a verdict whose read inputs it did not change; no release forces a
 whole-suite re-run. Enforcer: `scripts/invalidation-guard.sh` (pre-push).
+
+Past sprint records are historical: no update step or check spends time re-judging a closed sprint's records.
 
 ## Zero tests depend on load (BL-868)
 
