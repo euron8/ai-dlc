@@ -3592,6 +3592,13 @@ The deny text states, in this order:
      `_bmad-output/ai-dlc-update/owed-derivations.tsv`.** The reader re-derives the new derivation on
      every read, so the append closes the row only if that derivation reproduces; a REPOINTED row that
      is stale, unrunnable or aimed at a line that is not a derived-fence command stays OPEN.
+
+     Re-recording the fence in place, with the sentence it supports, also closes the row: re-run its
+     command and write the output it prints now.
+
+     A `SHIFTED` row in that file is not an open row and prints nothing here. The validator reads it to
+     accept a `grep -n` fence of which only the line numbers moved.
+
    - **A 6th column of `living-sweep`** is a fence in a LIVING document under `_bmad-output/` that
      reads an ai-dlc core file and no longer reproduces. No record row exists for it and no reconcile
      log names it, so its 5th column is `-`. Its reason is `LIVING-STALE`, `LIVING-ALLOWLIST`,

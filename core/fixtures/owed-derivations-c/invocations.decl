@@ -7,12 +7,14 @@
 # in-process applies (inproc apply.sh 14), each starting the differential once (differential 12). Values from one counted seed run.
 # 252 to 250 and 29 to 27, BL-878: the receipt's two reader calls (cells a and c) are in-process passes (inproc reader 2). Values from one
 # counted seed run.
-250 *
-27 core/scripts/check-owed-derivations.sh
+# 250 to 301, BL-1374: cells m1, m2 and m3 are three more in-process applies (inproc apply.sh 17) at 17 starts each, over consumers that carry
+# the real validator: the differential once (15), the validator five times (55), the reader twice (33) and nine others. Values from one counted seed run.
+301 *
+33 core/scripts/check-owed-derivations.sh
 0 core/scripts/core-paths.sh
-40 core/scripts/validate-artifact-derivations.sh
+55 core/scripts/validate-artifact-derivations.sh
 2 core/skills/ai-dlc-update/reconcile/apply.sh
-12 core/skills/ai-dlc-update/reconcile/derivation-differential.sh
-14 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
+15 core/skills/ai-dlc-update/reconcile/derivation-differential.sh
+17 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
 7 inproc:core/skills/ai-dlc-update/reconcile/derivation-differential.sh
 2 inproc:core/scripts/check-owed-derivations.sh

@@ -80,9 +80,10 @@ done
 # `if sg <unit>; then` lines, the dealt lists must be disjoint and their union must equal the declared set
 # exactly, and every declared shard must have a driver directory. The join proves it can fire first, on a seeded
 # duplicate and a seeded omission.
-#   a  rec wr   B0-B8, Sc, H, Bt, Sp, Sn, Rp, G (the reader over R and its siblings); W (the writer, then the reader over its record)
+#   a  rec wr   B0-B8, Sc, H, Bt, Sp, Sn, Rp, G (the reader over R and its siblings); W (the writer, then the reader over its record);
+#               P (pure line shifts over three pulls)
 #   b  lw       S1-S15 living sweep, SC1
-#   c  b7       B7a-B7k (the shipping apply.sh over seeded worlds)
+#   c  b7       B7a-B7m3 (the shipping apply.sh over seeded worlds)
 SHARDS="a b c"
 UNITS_a="rec wr"
 UNITS_b="lw"
@@ -230,6 +231,15 @@ wrap_gate() { # <file> <entry function>
 }
 wrap_gate "$READER" cod_main
 sg b7 || wrap_gate "$VALIDATOR" vad_cli
+# THE SAME ANSWER FOR A SUBJECT THAT PREDATES THE LINE-SHIFT WITNESS, one gate per subject, in the two shards whose cells drive it
+# (unit wr's P cells, unit b7's m cells): a validator, writer, reader or apply.sh with no SHIFTED token. PENDING, never an ok.
+token_gate() { # <file>
+  local x; grep -q SHIFTED "$1"; x=$?
+  [ "$x" -le 1 ] || { echo "FIXTURE BROKEN: cannot read $1 (grep exit $x) -- an unreadable subject is not one that predates the witness" >&2; exit 2; }
+  [ "$x" = 0 ] || { echo "SKIP: $NAME: PENDING -- $1 carries no SHIFTED token, so it predates the line-shift witness. Nothing was asserted."; fx_skip_exit "$HERE"; }
+}
+case "$GROUP" in a|c) token_gate "$VALIDATOR"; token_gate "$DIFFER"; token_gate "$READER" ;; esac
+[ "$_bgate" = 0 ] || [ ! -f "$_ba" ] || token_gate "$_ba"
 _sgate=0; sg rec && _sgate=1
 if [ "$_sgate" = 1 ]; then
   awk '/^cod_summary\(\) \{/ { s = 1 } $0 == "[ \"${BASH_SOURCE[0]}\" = \"$0\" ] || return 0" { exit } END { exit s ? 0 : 1 }' "$READER"; _sx=$?
@@ -1405,11 +1415,68 @@ printf 'qqalpha\nqqgamma\n' > "$C/scripts/ai-dlc/toy.sh"
 rd "$C" "$OWED"
 rc_is "Wh once the tree reproduces the derivation again the writer's rows read closed -> exit 0" 0 "$RC"
 
+# ---- P: PURE LINE SHIFTS over three pulls on one consumer -------------------------------------------------------
+# One plain `grep -n` fence and one `| cut -d: -f1` fence over a core file. Pull 1 and pull 2 add lines above the match, pull 3
+# changes the matched text. The record sits at its real path, where the validator reads it. P3u is pull 3 on a twin whose record was
+# never committed: the base worktree then holds none, and only the consumer's own record shows the base side reproducing.
+SD="$WORK/sdist"; SF=core/scripts/shift.sh; mkdir -p "$SD/core/scripts"; world_git init -q "$SD"
+s_ver() { printf '%b' "$1" > "$SD/$SF"; g "$SD" add -A; g "$SD" commit -qm v; g "$SD" rev-parse HEAD; }
+S0="$(s_ver 'top\nqqsh one\n')"; S1="$(s_ver 'a\nb\ntop\nqqsh one\n')"; S2="$(s_ver 'a\nb\nc\nd\ntop\nqqsh one\n')"; S3="$(s_ver 'a\nb\nc\nd\ntop\nqqsh one CHANGED\n')"
+[ -n "$S0" ] && [ -n "$S1" ] && [ -n "$S2" ] && [ -n "$S3" ] || { echo "FIXTURE BROKEN: the shift distribution has no refs" >&2; exit 2; }
+SREC=_bmad-output/ai-dlc-update/owed-derivations.tsv
+SC="$WORK/shiftc"; mkdir -p "$SC/scripts/ai-dlc" "$SC/.claude" "$SC/_bmad-output"; world_git init -q "$SC"
+cp "$VALIDATOR" "$SC/scripts/ai-dlc/validate-artifact-derivations.sh"; cp "$READER" "$SC/scripts/ai-dlc/check-owed-derivations.sh"
+write_stub "$SC/scripts/ai-dlc"; printf '1\n' > "$SC/.sprint-id"
+printf '# Story\n\n```derived\n$ grep -n qqsh scripts/ai-dlc/shift.sh\n2:qqsh one\n```\n\n```derived\n$ grep -n qqsh scripts/ai-dlc/shift.sh | cut -d: -f1\n2\n```\n' > "$SC/_bmad-output/story.md"
+KP="_bmad-output/story.md:4"; KC="_bmad-output/story.md:9"
+s_at() { g "$SD" show "$2:$SF" > "$1/scripts/ai-dlc/shift.sh"; }                                    # <consumer> <version>: the apply's write
+s_stamp() { printf 'version: 1.0.0\ncommit: %s\n' "$2" > "$1/.claude/.ai-dlc-version"; g "$1" add -A; }  # <consumer> <version>: stamp and stage
+s_dd() { local c="$1" b="$2" t="$3"; shift 3; OUTD="$(cd / && export TMPDIR="$WORK" && wr_mark && inproc_run "$DDS" dd_main "$SD" "$b" "$c" "$t" "$@" 2>&1)"; RCD=$?; }
+s_rec() { s_dd "$1" "$2" "$3" --record-owed "$1/$SREC" --log-name reconcile-log-s.md; }
+s_n() { awk -F'\t' -v k="$1" '$1 == k { n++ } END { print n + 0 }' "$2/$SREC" 2>/dev/null || echo 0; }     # <row type> <consumer>
+s_keys() { awk -F'\t' -v s="$1" '$1 == s { printf "%s%s", (n++ ? "," : ""), $2 } END { print "" }' <<<"$OUTD"; } # <status> -> keys DD printed
+s_ck() { # <cell> <what> <want> <got>
+  if [ "$3" = "$4" ]; then ok "$1 $2"; else bad "$1 $2 -- want [$3], got [$4]"; printf '%s\n' "$OUTD" | sed 's/^/        | /' | head -12; fi
+}
+s_at "$SC" "$S0"; s_stamp "$SC" "$S0"; g "$SC" commit -qm "at S0"
+s_at "$SC" "$S1"
+s_dd "$SC" "$S0" "$S1"
+s_ck P0 "without --record-owed both shifted fences are relabelled, the exit is 0 and no record is written" "0 $KP,$KC absent" "$RCD $(s_keys LINE-SHIFTED) $([ -e "$SC/$SREC" ] && echo present || echo absent)"
+cp -R "$SC" "$WORK/shiftold" || { echo "FIXTURE BROKEN: cannot copy the shift world" >&2; exit 2; }
+s_rec "$SC" "$S0" "$S1"
+s_ck P1 "pull 1 moves the lines: exit 0, one SHIFTED row per fence and no OWED row" "0 $KP,$KC 2 0" "$RCD $(s_keys LINE-SHIFTED) $(s_n SHIFTED "$SC") $(s_n OWED "$SC")"
+s_ck P1n "and each shifted fence is one NOTE naming it, and the SUMMARY counts both on their own" "$KP,$KC 1" \
+  "$(awk -F'\t' '$1 == "NOTE" && index($3, "LINE-SHIFT: ") == 1 { printf "%s%s", (n++ ? "," : ""), $2 }' <<<"$OUTD") $(grep -c '^SUMMARY.* 0 NEWLY-FAILING, 2 LINE-SHIFTED, ' <<<"$OUTD")"
+rd "$SC" "$SC/$SREC"
+s_ck P1r "the reader over that record: exit 0, no OPEN line, and the record is read (0 OWED rows)" "0 0 1" "$RC $(open_count) $(grep -c '^UNMEASURED: .*present with 0 OWED rows' <<<"$OUT")"
+cp -R "$SC" "$WORK/shiftun" || { echo "FIXTURE BROKEN: cannot copy the shift world" >&2; exit 2; }
+s_stamp "$SC" "$S1"; g "$SC" commit -qm "at S1"
+s_at "$SC" "$S2"; s_rec "$SC" "$S1" "$S2"
+s_ck P2 "pull 2 moves the same lines again: exit 0, both fences reproduce on both sides (neither reads STALE-BOTH), the record is unchanged" "0 [] 2 0 1" \
+  "$RCD [$(s_keys STALE-BOTH)] $(s_n SHIFTED "$SC") $(s_n OWED "$SC") $(grep -c '^SUMMARY.* 2 reproduce on both sides' <<<"$OUTD")"
+rd "$SC" "$SC/$SREC"
+s_ck P2r "the reader after pull 2: exit 0 and no OPEN line" "0 0" "$RC $(open_count)"
+s_stamp "$SC" "$S2"; g "$SC" commit -qm "at S2"
+s_at "$SC" "$S3"; s_rec "$SC" "$S2" "$S3"
+s_ck P3 "pull 3 changes the matched text: exit 1, both fences NEWLY-FAILING and recorded OWED" "1 $KP,$KC 2 2" "$RCD $(s_keys NEWLY-FAILING) $(s_n SHIFTED "$SC") $(s_n OWED "$SC")"
+rd "$SC" "$SC/$SREC"
+s_ck P3r "the reader after pull 3: exit 1 and both keys OPEN" "1 $KP,$KC" "$RC $(open_keys)"
+SU="$WORK/shiftun"; s_stamp "$SU" "$S1"; g "$SU" rm -q --cached "$SREC"; g "$SU" commit -qm "at S1, record not committed"
+s_at "$SU" "$S3"; s_rec "$SU" "$S1" "$S3"
+s_ck P3u "the same text change where the record was NEVER COMMITTED: exit 1, both fences NEWLY-FAILING (not STALE-BOTH) and recorded OWED" \
+  "1 $KP,$KC [] 2 absent" "$RCD $(s_keys NEWLY-FAILING) [$(s_keys STALE-BOTH)] $(s_n OWED "$SU") $(g "$SU" cat-file -e "HEAD:$SREC" 2>/dev/null && echo committed || echo absent)"
+# A consumer whose installed reader predates the row type: a SHIFTED row would make it refuse the whole record.
+SO="$WORK/shiftold"; sed 's/SHIFTED/SHFTXX/g' "$READER" > "$SO/scripts/ai-dlc/check-owed-derivations.sh"
+s_rec "$SO" "$S0" "$S1"
+s_ck P4 "an installed reader with no SHIFTED token gets no SHIFTED row: exit 1, both fences stay OWED" "1 $KP,$KC 0 2" "$RCD $(s_keys NEWLY-FAILING) $(s_n SHIFTED "$SO") $(s_n OWED "$SO")"
+rd "$SO" "$SO/$SREC"
+s_ck P5 "over those OWED rows, which the writer made, the present reader closes the plain fence and leaves only the cut one OPEN" "1 $KC" "$RC $(open_keys)"
+
 fi  # end of the wrapped-writer branch
 fi  # ---- end of unit wr
 
 # ---- B7: BL-706 -- the shipping apply.sh runs the differential on EVERY ordinary pull ------------------------
-# receipt-bl706.sh drives the shipping apply.sh and the helper beside it over seeded worlds (cells a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k u u2 u3 eq,
+# receipt-bl706.sh drives the shipping apply.sh and the helper beside it over seeded worlds (cells a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k m1 m2 m3 u u2 u3 eq,
 # its header names each) and prints one `CELL <id> ok|FAIL` line per cell. It runs once here and every cell is asserted.
 b7_state() { awk -v c="$2" '$1 == "CELL" && $2 == c { print $3; f = 1; exit } END { if (!f) print "MISSING" }' <<<"$1"; }
 b7_text() { awk -v c="$2" '$1 == "CELL" && $2 == c { sub(/^CELL [^ ]+ [^ ]+ /, ""); print; exit }' <<<"$1"; }
@@ -1419,7 +1486,7 @@ b7_real() {
   [ -f "$B7_RCPT" ] && [ -f "$B7_RECON/apply.sh" ] || { echo "FIXTURE ERROR: receipt-bl706.sh or the reconcile/ directory is missing" >&2; exit 2; }
   B7_REAL="$(TMPDIR="$WORK" bash "$B7_RCPT" "$B7_RECON" "$READER" 2>&1)"; B7_RC=$?
   [ "$B7_RC" != 9 ] || { echo "FIXTURE BROKEN: receipt-bl706.sh could not measure (exit 9): $(tail -n 3 <<<"$B7_REAL")" >&2; exit 2; }
-  for _c in a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k u u2 u3 eq; do
+  for _c in a a2 a3 a4 a5 a6 b b4 b5 b6 b7 d l c e e2 f g h i i2 j k m1 m2 m3 u u2 u3 eq; do
     if [ "$(b7_state "$B7_REAL" "$_c")" = ok ]; then
       ok "B7$_c $(b7_text "$B7_REAL" "$_c" | cut -c1-200)"
     else bad "B7$_c the shipping apply.sh/helper did not hold cell $_c: $(b7_text "$B7_REAL" "$_c" | cut -c1-300) (state $(b7_state "$B7_REAL" "$_c"))"; fi

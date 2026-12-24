@@ -19,6 +19,23 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1397.0] - 2026-12-24
+
+### A pull that only moves line numbers no longer leaves `grep -n` derivations owed (BL-1374)
+
+- For anyone who pulls an update into a project whose artifacts cite core files with `grep -n`. A pull that added lines above a cited line made the recorded number wrong, so the derivation was recorded as owed and somebody had to renew it although nothing it cited had changed. On one consumer 15 of 23 open rows were that, and 104 of the 105 past rows that could be derived again.
+- Now the pull compares the matched text at both ends. When only the numbers moved it reports `LINE-SHIFTED`, writes a `SHIFTED` row to the owed-derivations record, and the validator accepts the fence with a `LINE-SHIFT` line for as long as that text stays the same. This covers `grep -n` and `git grep -n`, the same piped to `cut -d: -f1`, and one file with `-A`, `-B` or `-C`.
+- A line cited with `sed -n 'Np'` is not covered: lines inserted above it still leave the derivation owed. That part of BL-1374 is open.
+- A changed text, an added or dropped match, a command without `-n`, `| head -1 | cut -d: -f1` and context output over several files are as strict as before.
+- A row recorded as owed by an earlier version closes by itself when it is a plain `grep -n` and the text it recorded is still there. One in the `cut` form holds no text and still has to be renewed by hand.
+- The number a fence shows can now be old. Read it as the place at the time of writing, and run the command for today's. Line numbers in prose are neither checked nor updated.
+- A `SHIFTED` row in your project's owed-derivations record is now what turns a stale fence of these forms into a pass, so that file is a new thing the gate trusts. A forged row works only when it holds two digests: of the output the fence records and of the matched text without its line numbers.
+- Some changes pass because the text without its line numbers is the same: another distance between two matches, or matches in another order that read the same; a file renamed to a path that itself holds `:<digits>:`; and, in a `grep -n` over several files whose names are only digits, such as `grep -n hit 12 13`, a match that went from one of those files to another at the same line. In the `cut` form, a changed text whose line number stayed the same passes, as it did before.
+- `apply.sh` prints one line with the number of fences that only moved, whatever their count. The record names each of them.
+- `apply.sh` used to hold the version stamp whenever a derivation named a file the pull changed. It now prints a note and moves the stamp when every such derivation was measured and none broke. One it could not measure still holds the stamp, and the row names it.
+- Until the installed validator and reader both know the new row, none is written and the derivation is owed as before.
+- Cost, read from the code: a pull with no newly failing derivation starts nothing more, and neither does one where none of the newly failing commands could be a `grep` with `-n`. Otherwise the pull starts the validator twice more, whatever the number of derivations. A derivation recorded as owed no longer starts the sprint check once per row, only once per file.
+
 ## [0.1396.0] - 2026-12-24
 
 ### You can approve an update's merge before it is ready (BL-1190)
