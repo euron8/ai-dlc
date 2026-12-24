@@ -61,6 +61,8 @@
 #            .claude/.ai-dlc-version stamp and "Version:" echo carry that version and the copy's short sha.
 #   ST1/ST2  agent-definition-render: the definitions the install renders from templates/settings.json.template
 #            carry the seats' tool lists, `Skill, Agent` for adversary (ST1) and `Agent` for architect (ST2).
+#   XB1/XB2  BL-1372 item 7: a top-level core script lands with its index mode, in a fresh install (XB1) and in CW2's
+#            re-install over a consumer copy whose mode was changed in either direction (XB2).
 #
 # DISTRIBUTION-ONLY (.dist-only): the subject is a tree install.sh builds, and install.sh is not
 # shipped. validator-path-resolution carries the distribution-side half of the same fix.
@@ -677,6 +679,27 @@ printf '%s\n' "$VS_VER" > "$DIST/VERSION" && world_git -C "$DIST" add -f VERSION
 VS_SHA="$(world_git -C "$DIST" rev-parse --short HEAD)"
 [ -n "$VS_SHA" ] || { echo "FIXTURE ERROR: no HEAD in $DIST after its commit" >&2; exit 2; }
 
+# XB1/XB2 (BL-1372 item 7): a top-level file of core/scripts/ takes its executable bit from the index. gate_run.py and
+# gate_adjudication.py are 100644 there and sprint-status.sh is 100755; a copy that says otherwise cannot express the case.
+XB_D="$BASE/t/scripts/ai-dlc"
+_xb="$(git -C "$DIST" ls-files -s -- core/scripts/gate_adjudication.py core/scripts/gate_run.py core/scripts/sprint-status.sh | cut -c1-6 | tr '\n' ' ')"
+[ "$_xb" = "100644 100644 100755 " ] \
+  || { echo "FIXTURE ERROR: XB's three files are indexed [$_xb], want [100644 100644 100755 ]" >&2; exit 2; }
+xb_modes() { # -> "<file>:x|-|ABSENT " for each of the three installed files
+  local f
+  for f in gate_adjudication.py gate_run.py sprint-status.sh; do
+    if [ ! -f "$XB_D/$f" ]; then printf '%s:ABSENT ' "$f"; elif [ -x "$XB_D/$f" ]; then printf '%s:x ' "$f"; else printf '%s:- ' "$f"; fi
+  done
+}
+XB_WANT="gate_adjudication.py:- gate_run.py:- sprint-status.sh:x "
+_xb="$(xb_modes)"
+[ "$_xb" = "$XB_WANT" ] \
+  && ok "XB1 (BL-1372): a fresh install leaves the two 100644 .py files not executable and a 100755 sibling executable" \
+  || bad "XB1 (BL-1372): a fresh install gave [$_xb], want [$XB_WANT]"
+# XB2's seed, for CW2's re-install below: both modes turned over, so `cp` alone, which keeps a target's mode, leaves them wrong.
+chmod 755 "$XB_D/gate_run.py" && chmod 644 "$XB_D/sprint-status.sh" && [ -x "$XB_D/gate_run.py" ] && [ ! -x "$XB_D/sprint-status.sh" ] \
+  || { echo "FIXTURE ERROR: seeding XB2's modes in $XB_D failed" >&2; exit 2; }
+
 # CW1/CW2, from layer-crosswalk-home (LC-N7 / W8): the installer scaffolds the consumer's
 # crosswalk file ONCE and a re-install preserves it. A file the installer re-copies is core's
 # however the contract describes it, and the consumer's rows would vanish at the next install.
@@ -698,6 +721,14 @@ elif [ -f "$BASE/t/$CW_REL" ]; then
 else
   bad "CW1 (layer-crosswalk-home): install.sh did not scaffold '$CW_REL' into a fresh tree"
   bad "CW2 (layer-crosswalk-home): preserve-on-reinstall not reached: nothing was scaffolded"
+fi
+_xb="$(xb_modes)"
+if [ ! -f "$WORK/reinstall.log" ]; then
+  bad "XB2 (BL-1372): the re-install did not run, so no arm reads the modes it leaves"
+elif [ "$_xb" = "$XB_WANT" ]; then
+  ok "XB2 (BL-1372): a re-install clears the bit on a consumer copy of gate_run.py held at 755 and sets it on sprint-status.sh held at 644"
+else
+  bad "XB2 (BL-1372): a re-install over turned-over modes gave [$_xb], want [$XB_WANT]"
 fi
 VS_STAMP="$BASE/t/.claude/.ai-dlc-version"
 if [ ! -f "$WORK/reinstall.log" ]; then

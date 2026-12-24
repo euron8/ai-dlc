@@ -121,6 +121,13 @@
 #   `definition_bound: false`; `subagent_type` is never rewritten to a name the harness
 #   cannot resolve, because that errors the spawn rather than mis-binding it.
 #
+#   A MENTION IS NOT A READ ORDER. A prompt that names `team-roles/<role>.md` is cited, via prompt,
+#   whatever it says about the path. When it is MENTION-ONLY (`dg_mention_only`: no sentence naming
+#   the path, nor the one after it, orders the Read, and the prompt names one role only) over a bound
+#   definition that is not a current carrier for this session, the guard also puts the Rule 19(b)
+#   line at the head of the prompt, as it does for an uncited one. No ledger field moves and nothing
+#   is denied for it. With no bound definition the prompt is left as sent.
+#
 #   FAIL-OPEN on any ambiguity: no prompt, no role binding, unreadable or unpinned
 #   role file, an unreadable/invalid settings.json, a missing `aiDlcModels` block,
 #   a key absent from it, unparseable input, or a `tool_input` jq cannot amend.
@@ -451,6 +458,10 @@ ROLE="$(printf '%s' "$PROMPT" | grep -oE 'team-roles/[a-z][a-z-]*\.md' \
 # across two lines, and the second one is identical in every role body, so matching it
 # (or the sentence loosely) would credit a role R definition that names role S. The
 # frontmatter agreement test does not read the body, so it cannot stand in for this.
+#
+# A MENTION-ONLY prompt (`dg_mention_only` below) keeps cited=true and `contract_via` prompt: the
+# record is of the path named. What changes for it is the prompt the teammate gets, at THE CITATION
+# INJECTION, and only over a bound definition that is not a current carrier for this session.
 ROLE_CONTRACT_CITED=false
 CONTRACT_VIA=""
 if [ -n "$ROLE" ]; then
@@ -674,17 +685,68 @@ fi
 # LINES ARE COMPARED AS BYTES, here and at THE BASE-CURRENCY LINE below: under LC_ALL=C, because a
 # UTF-8 locale calls two different lines equal when they collate alike, and with `""` operands where
 # both sides were read from a file, because awk compares two numeric-looking lines as numbers.
+#
+# MENTION-ONLY: dg_mention_only <role>, the prompt on stdin, exits 0 when the prompt names this
+# role's path and orders no Read of it. The text is read with every whitespace run collapsed to one
+# space, and a sentence ends at `.`, `!` or `?` followed by a space or the end. It is NOT mention-only
+# when a sentence containing `team-roles/<role>.md` has the word `read` in any case, or the sentence
+# after one starts with `Read it`; nor when the identity is ambiguous: a second `team-roles/<x>.md`
+# role, a `Your operating contract is` sentence whose first `.md` path is another file, or a `role: `
+# line (THE ROLE LINE grammar) naming another role. The caller adds the `subagent_type` test. The
+# standing line itself is recognised in the shell, so the usual cited prompt costs no fork.
+dg_mention_only() {
+  ( LC_ALL=C awk -v role="$1" '
+    /^[ \t]*(```|~~~)/ { fence = !fence }
+    !fence && /^role: [a-z][a-z-]*[ \t\r]*$/ { v = substr($0, 7); sub(/[ \t\r]+$/, "", v); if (v != role) no = 1 }
+    { s = s " " $0 }
+    END {
+      if (no) exit 1
+      path = "team-roles/" role ".md"; std = "Your operating contract is "
+      gsub(/[ \t\r\f\v]+/, " ", s); sub(/^ /, "", s)
+      gsub(/[.!?] /, "&\n", s)
+      n = split(s, S, "\n")
+      for (i = 1; i <= n; i++) {
+        if (named && index(S[i], "Read it") == 1) exit 1
+        named = 0
+        t = S[i]
+        while (match(t, /team-roles\/[a-z][a-z-]*\.md/)) {
+          if (substr(t, RSTART, RLENGTH) != path) exit 1
+          named = 1; t = substr(t, RSTART + RLENGTH)
+        }
+        if (named) { seen = 1; if ((" " tolower(S[i]) " ") ~ /[^a-z0-9_]read[^a-z0-9_]/) exit 1 }
+        t = S[i]
+        while ((k = index(t, std)) > 0) {
+          t = substr(t, k + length(std))
+          if (match(t, /[A-Za-z0-9_.\/-]+\.md/)) {
+            f = substr(t, RSTART, RLENGTH)
+            if (length(f) < length(path) || substr(f, length(f) - length(path) + 1) != path) exit 1
+          }
+        }
+      }
+      exit !seen
+    }' ) 2>/dev/null
+}
 DG_INJECT_TI=""
 _dg_base=""   # the base role of an escalated role, else empty
 case "$ROLE" in ?*-escalated) _dg_base="${ROLE%-escalated}" ;; esac
+_dg_mention=false
+if [ "$DEFINITION_BOUND" = true ] && [ "$CONTRACT_VIA" = prompt ] && [ "$ROLE_FILE_READABLE" = true ]; then
+  case "$PROMPT" in
+    *"Your operating contract is \`.claude/team-roles/${ROLE}.md\`. Read it"*) ;;
+    *) if dg_mention_only "$ROLE" <<<"$PROMPT"; then
+         _dg_st="$(printf '%s' "$INPUT" | jq -r '.tool_input.subagent_type // empty' 2>/dev/null)" || _dg_st="?"
+         case "$_dg_st" in ''|"$ROLE") _dg_mention=true ;; esac
+       fi ;;
+  esac
+fi
 _dg_sid=""; _dg_snap=""; _dg_have_snap=false
-if [ "$DEFINITION_BOUND" = true ] && { [ "$ROLE_CONTRACT_CITED" = false ] || [ -n "$_dg_base" ]; }; then
+if [ "$DEFINITION_BOUND" = true ] && { [ "$ROLE_CONTRACT_CITED" = false ] || [ -n "$_dg_base" ] || [ "$_dg_mention" = true ]; }; then
   _dg_sid="$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
   case "$_dg_sid" in ''|*[!A-Za-z0-9_-]*) _dg_sid="" ;; esac
   _dg_snap="${PROJECT_DIR}/_bmad-output/.agent-definitions/${_dg_sid:-/nonexistent}/$ROLE.md"
   if [ -n "$_dg_sid" ] && [ -r "$_dg_snap" ]; then _dg_have_snap=true; fi
 fi
-if [ "$ROLE_CONTRACT_CITED" = false ] && [ "$DEFINITION_BOUND" = true ]; then
+if [ "$DEFINITION_BOUND" = true ] && { [ "$ROLE_CONTRACT_CITED" = false ] || [ "$_dg_mention" = true ]; }; then
   _dg_line="$(printf 'Your operating contract is `.claude/team-roles/%s.md`. Read it and follow it as your' "$ROLE")"
   _dg_src="$DEF_FILE"
   [ "$_dg_have_snap" = false ] || _dg_src="$_dg_snap"
@@ -724,15 +786,17 @@ if [ "$ROLE_CONTRACT_CITED" = false ] && [ "$DEFINITION_BOUND" = true ]; then
     _dg_rc=$?
   fi
   if [ "$_dg_rc" = 0 ] && [ "$_dg_have_snap" = true ]; then
+    # A MENTION-ONLY prompt stays cited via the prompt: the current definition carries the order.
+    [ "$_dg_mention" = true ] || CONTRACT_VIA=definition
     ROLE_CONTRACT_CITED=true
-    CONTRACT_VIA=definition
   elif [ "$_dg_rc" = 3 ]; then
-    :   # A FOREIGN BODY: left uncited, so THE CITATION DENY decides.
+    :   # A FOREIGN BODY: an uncited one stays uncited, so THE CITATION DENY decides.
   elif [ "$ROLE_FILE_READABLE" = true ]; then
     # THE CITATION INJECTION. The selected definition is not a current carrier for this session,
     # so the standing Rule 19(b) line is put at the head of the prompt, where the prompt carrier
-    # reads it. Built HERE, before the ledger row, so a row reads cited=true only for a prompt
-    # that was amended; a jq failure leaves the dispatch uncited and the deny below decides.
+    # reads it. Built HERE, before the ledger row, so an uncited dispatch reads cited=true only for
+    # a prompt that was amended; a jq failure leaves it uncited and the deny below decides. A
+    # MENTION-ONLY prompt was cited already, so a jq failure leaves it as sent.
     DG_INJECT_TI="$(printf '%s' "$INPUT" | jq -c --arg l "Your operating contract is \`.claude/team-roles/${ROLE}.md\`. Read it and follow it as your FIRST action before any other work, reading it with native Read in consecutive \`offset\`/\`limit\` chunks of at most 16 KB covering the whole file, never \`ctx_*\`." \
       '.tool_input | .prompt = ($l + "\n\n" + (.prompt // ""))' 2>/dev/null || true)"
     case "$DG_INJECT_TI" in
