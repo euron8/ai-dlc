@@ -4710,6 +4710,33 @@ Provenance: batch 286, cluster AGENTSTALE, owner ai-dlc-8e; found by ai-dlc-e7; 
 
 verify: manual
 
+## BL-1385 — the slot pool gives up slots while the box has processors to spare
+
+**DEFECT.** Filed 2026-12-24 (batch 286), on an operator question. Owner: `core/scripts/slot-pool.sh` (`sp_tick`, `sp_free`, `sp_ticks`).
+
+Goal, one done condition: the tuner lowers the pool only when the box had less than one whole processor unused, on average, since the reading before; read from the pool's log on real runs, each DOWN line that carries the last field ends in a figure below 1.0, or in `-` on a box where the figure cannot be read. A line without that field was written by a run of an older library and does not count.
+
+What was wrong: one loop of about a sixth of a second decided for 30 seconds. It says that a processor was short at that instant, not that the box was full. How often it lowered the total with processors unused is not on record: eight box readings within 30 s of a tuner reading (01:33 to 03:20 EST Dec 24) all agreed with it, `waited` at 0 to 7 percent idle and `clear` at 11 to 23, and eight are too few for a rate. The log held no figure to judge a reading by.
+
+Work list:
+
+1. BUILT. `sp_free` compares the box's unused processor time with the count of the interval before. With one processor or more unused a `waited` reads `free` and acts as `clear`. Unused time never lowers the total. A `waited` with no count before it leaves the total. The loop decides alone without python3 on macOS, where the counters stand still, under a processor quota, and where the list of allowed processors leaves out one that is on.
+2. BUILT. Every reading leaves a line in `log`, with the processors unused, one that moves nothing included.
+3. OPEN. The reading that closes this: one day of the log on real runs after the release, against the done condition.
+
+Rejected, with the reason: load average above the processor count (a one-minute average; at 30 to 35 on 30 processors the box was still a median 12 percent idle); several loops and a majority (settles at the same total, because half the readings waiting stays the balance point); scheduler delay of the pool's live processes (sees about 3 percent of the workers' processor time); system time per process start (no natural zero, so it needs an earlier reading to compare with).
+
+Residual: it does not see disk, memory or contention inside the kernel, and it cannot say whether more slots finish more work. A quota set on a control group above the run's own is not read.
+
+**PARTIAL (v0.1398.0).** Batch 286, cluster SATPROBE. Items 1 and 2 are built; item 3 is open.
+
+Result, items 1 and 2: cells `unused` and `box` of `core/fixtures/slot-pool`; which cell fails on which mutant is in the commit message. Not run: Linux, whose counters were read from stand-in files only.
+
+Related: BL-1376 (the tuner).
+
+Provenance: batch 286, cluster SATPROBE; id allocated by lead ai-dlc-99.
+
+verify: manual
 ## BL-1374 — a pull that only moves line numbers leaves `grep -n` derivations owed although nothing they cite changed
 
 **PARTIAL (v0.1397.0).** Batch 286, cluster LINESHIFT. Items 1 to 5 are built; item 6 is open, so the entry stays open, `verify: manual`.

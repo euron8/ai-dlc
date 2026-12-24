@@ -32,13 +32,17 @@
 # on a box, it is the processor count (sp_cpus). A total typed into the policy is never the tuner's, and no command sets that.
 # Once in 30 seconds while a run is live, however many slots are held, one run (the one that links `tick.<interval>`) times a
 # fixed loop. Elapsed time more than 3 ms above the loop's own processor time says it had to queue for a processor: `waited`,
-# otherwise `clear`; 3 ms is what three values printed to 1 ms can be out by, on any box. ONE reading moves the total by one
-# step, an eighth of it and at least 1: `waited` lowers it, whatever is held; `clear` raises it when every slot in force is held,
-# and leaves it where it is otherwise. There is no upper limit; the lower one is 1.
+# otherwise `clear`; 3 ms is what three values printed to 1 ms can be out by, on any box. The loop sees one instant, so the run also
+# reads how much processor time the box left unused since the reading of the interval before (sp_free). With one whole processor or
+# more unused on average a `waited` reads `free`. ONE reading moves the total by one step, an eighth of it and at least 1: `waited`
+# lowers it, whatever is held; `clear` and `free` raise it when every slot in force is held, and leave it where it is otherwise.
+# There is no upper limit; the lower one is 1. Unused time never lowers the total. A `waited` with no count from the interval before
+# to compare with leaves the total where it is. The loop decides alone where that time cannot be read (no python3 on macOS) and where
+# it would be another box's: under a control group's quota, or on part of the processors (SP_LIM).
 # WHAT FOLLOWS. A box that stays saturated loses a step every 30 seconds, down to 1, the slots of long units that are still
 # running included. The total climbs only while there are units to fill it. Slots under a hold count as in use; slots that a
 # ceiling or a class `max` keeps a run from taking count as free. Under a hold as large as the total one slot is left.
-# It sees queueing for a processor and nothing else: not disk, memory or work inside the kernel.
+# It sees processors and nothing else: not disk or memory, and time spent inside the kernel is a busy processor like any other.
 # It does not tune (sp_total gives the reason, `status` shows it), and the policy's total applies: with the file `tune-off` there, at
 # total 0, with no `auto` and a processor count that cannot be read, or while a live holder or waiter was written by a library
 # that does not tune: that one cannot see `auto`, and two totals would be in force. `auto` stays as it is meanwhile and is in
@@ -49,8 +53,10 @@
 # caller and carries its owner from its first instant. `slots/<n>.take` marks a take-over in progress and is a link to the
 # taker's owner line, `slots/.o.*` are owner files not yet linked or already replaced, `wait/<class>.<pid>` is a waiter
 # (its start time, its group and the word `tune`, a line each), `log` holds `<epoch s> <pid> <class> <event>` lines and, for each
-# step of the tuner, `<epoch s> UP|DOWN <old total> <new total> <clear|waited> <live slots> <slots in force>`, and for an `auto`
-# that was removed `<epoch s> RESET <old total or -> <new total> it does not parse`, `done` the release
+# reading of the tuner, `<epoch s> UP|DOWN|STAY <old total> <new total> <clear|waited|free> <live slots> <slots in force> <processors
+# unused on average, to a tenth, or - when that is not known>`, and for an `auto`
+# that was removed `<epoch s> RESET <old total or -> <new total> it does not parse`, `idle` is
+# `<number of the last interval read> <unused> <all>`, the box's processor time since it started in clock ticks, `done` the release
 # record: one line for each slot freed because the unit it was held for is over,
 #   <epoch s> <group> <class> <unit> <seconds held> <slots in force> <live at the last scan> <path>
 # <path> being `unit` (sp_units saw the unit's pid end), `lost` (sp_lost: no pid was ever seen, so the seconds are an upper
@@ -243,18 +249,39 @@ sp_event() { # <text>: one timed line on stderr and in the pool's log
 
 # --- the box ----------------------------------------------------------------------------------------------------------
 # sp_cpus: SP_NCPU, the processor count: the processors that are on, or a control group's quota rounded up when that is less; 0
-# when it cannot be read. SP_CG is the cells' way to a control group directory of their own.
+# when it cannot be read. SP_LIM is 1 when this run may not use all of the box: a quota below the processors that are on, or, on Linux,
+# a list of allowed processors that leaves one of those out or cannot be read. SP_CG, SP_PROC and SP_ONLINE are the cells' way to files of their own.
 sp_cpus() {
-  local q="" p="" d="${SP_CG:-/sys/fs/cgroup}" IFS=$' \t\n'
+  local q="" p="" l="" d="${SP_CG:-/sys/fs/cgroup}" IFS=$' \t\n'
+  SP_LIM=0
   SP_NCPU="$(getconf _NPROCESSORS_ONLN 2>/dev/null)" || SP_NCPU=""
   sp_num "$SP_NCPU" || { SP_NCPU=0; return 0; }
   SP_NCPU=$((10#$SP_NCPU))
+  if [ -r "${SP_PROC:-/proc}/self/status" ]; then
+    while read -r p l; do [ "$p" != Cpus_allowed_list: ] || q="$l"; done < "${SP_PROC:-/proc}/self/status"
+    l=""; { read -r l < "${SP_ONLINE:-/sys/devices/system/cpu/online}"; } 2>/dev/null
+    sp_within "$l" "$q" || SP_LIM=1
+    q=""; p=""
+  fi
   if [ -r "$d/cpu.max" ]; then { read -r q p < "$d/cpu.max"; } 2>/dev/null
   else { read -r q < "$d/cpu/cpu.cfs_quota_us"; read -r p < "$d/cpu/cpu.cfs_period_us"; } 2>/dev/null; fi
   case "$q" in ''|*[!0-9]*) return 0 ;; esac # `max` and -1 are no quota
   case "$p" in ''|*[!0-9]*|0) return 0 ;; esac
+  [ "$q" -ge $((SP_NCPU * p)) ] || SP_LIM=1
   q=$(((q + p - 1) / p)); [ "$q" -ge 1 ] || q=1
   [ "$q" -ge "$SP_NCPU" ] || SP_NCPU="$q"
+  return 0
+}
+# sp_within <list> <list>: 0 when every range of the first, as in 0-3,8, lies in one of the second; not when either is empty. Linux
+# allows an unrestricted process every processor the box could have, so its list can be longer than that of the ones that are on.
+sp_within() {
+  local r s f IFS=,
+  [ -n "$1" ] && [ -n "$2" ] || return 1
+  for r in $1; do
+    f=1
+    for s in $2; do { [ "${r%-*}" -ge "${s%-*}" ] && [ "${r#*-}" -le "${s#*-}" ]; } 2>/dev/null && { f=0; break; }; done
+    [ "$f" = 0 ] || return 1
+  done
   return 0
 }
 sp_mid() { # SP_MID: the machine whose process ids these are, empty when it cannot be read
@@ -583,7 +610,7 @@ sp_claim() {
 
 # --- the tuner --------------------------------------------------------------------------------------------------------
 # sp_loop <file>: the fixed work, and its `<elapsed> <user> <system>` seconds into <file>. It runs in a subshell, so no child this
-# shell reaps meanwhile is in the figures. The cells replace this function and nothing after it.
+# shell reaps meanwhile is in the figures. The cells replace this function, sp_ticks, and nothing else.
 sp_loop() {
   local TIMEFORMAT='%3R %3U %3S' LC_ALL=C i
   { time ( for ((i = 0; i < 60000; i++)); do :; done ); } 2> "$1"
@@ -602,6 +629,56 @@ sp_sample() { # <file>: SP_SM = waited or clear; 1, said once per run, when the 
   fi
   SP_SM=clear; [ $(($1 - $2 - $3)) -le 3 ] || SP_SM=waited
 }
+# sp_ticks: SP_TI and SP_TA, the box's unused and its whole processor time in clock ticks since it started, both modulo 2^32, where the
+# counters of macOS wrap; 1 when they cannot be read. Linux: the first line of /proc/stat, builtins only; a processor that waits for a
+# disk is unused. macOS: one start of python3 (SP_PY, looked up once per run). /usr/bin/python3 may be a stub that offers an install
+# when it is run, so it is never run: the one in the installed developer tools is.
+sp_ticks() {
+  local k="" u n s i w q r t x IFS=$' \t\n'
+  SP_TI=""; SP_TA=""
+  if [ -r "${SP_PROC:-/proc}/stat" ]; then
+    { read -r k u n s i w q r t x < "${SP_PROC:-/proc}/stat"; } 2>/dev/null
+    [ "$k" = cpu ] || return 1
+    case "$u$n$s$i$w$q$r$t" in ''|*[!0-9]*) return 1 ;; esac
+    SP_TI=$(((i + w) & 4294967295)); SP_TA=$(((u + n + s + i + w + q + r + t) & 4294967295))
+    return 0
+  fi
+  if [ -z "$SP_PY" ]; then
+    SP_PY="$(command -v python3)" || SP_PY=-
+    if [ "$SP_PY" = /usr/bin/python3 ] || [ "$SP_PY" -ef /usr/bin/python3 ]; then
+      SP_PY="$(xcode-select -p 2>/dev/null)" || SP_PY=""
+      SP_PY="${SP_PY:+$SP_PY/usr/bin/python3}"
+    fi
+    [ -x "$SP_PY" ] || SP_PY=-
+  fi
+  [ "$SP_PY" != - ] || return 1
+  read -r u n x < <("$SP_PY" -I -S -c '
+import ctypes
+l = ctypes.CDLL("/usr/lib/libSystem.dylib")
+a = (ctypes.c_uint32 * 4)()
+n = ctypes.c_uint32(4)
+if l.host_statistics(l.mach_host_self(), 3, a, ctypes.byref(n)) == 0: print(a[2], sum(a) % 2**32)
+' < /dev/null 2>/dev/null)
+  case "$u" in ''|*[!0-9]*) return 1 ;; esac
+  case "$n" in ''|*[!0-9]*) return 1 ;; esac
+  SP_TI="$u"; SP_TA="$n"
+}
+# sp_free <interval>: SP_FR, the processors the box left unused on average since the reading of the interval before, in tenths; `none`
+# when `idle` has no count from that interval; `alone` when there is nothing to read here, and the loop decides by itself.
+sp_free() {
+  local b="" i="" a="" x="" t="$SLOT_DIR/slots/.o.$SP_ME.i" IFS=$' \t\n'
+  SP_FR=alone
+  [ "$SP_LIM" = 0 ] && [ "$SP_NCPU" -ge 1 ] && sp_ticks || return 0
+  SP_FR=none
+  { read -r b i a x < "$SLOT_DIR/idle"; } 2>/dev/null
+  { printf '%s %s %s\n' "$1" "$SP_TI" "$SP_TA" > "$t" && mv -f "$t" "$SLOT_DIR/idle"; } 2>/dev/null || rm -f "$t"
+  [ "$b" = $(($1 - 1)) ] && [ -n "$i" ] && [ -n "$a" ] && [ -z "$x" ] || return 0
+  case "$i$a" in *[!0-9]*|?????????????????????*) return 0 ;; esac
+  i=$(((SP_TI - 10#$i) & 4294967295)); a=$(((SP_TA - 10#$a) & 4294967295))
+  [ "$a" -ge 1 ] || { SP_FR=alone; return 0; } # counters that stand still tell nothing, in any interval
+  [ "$i" -le "$a" ] || return 0
+  SP_FR=$((i * SP_NCPU * 10 / a))
+}
 # sp_tick: after every pause of a run. The first run to link this interval's tick looks at the pool and takes one reading. The number
 # in `auto` is what keeps an interval from being read twice, by a run whose clock is one interval behind the reader's too: no reading
 # is taken in the interval recorded there nor in the one before it. Deleting the other ticks only tidies.
@@ -618,13 +695,18 @@ sp_tick() {
   [ $# -eq 0 ] || rm -f "$@"
   sp_refresh; sp_look; sp_total
   if [ "$SP_TUNE" != on ] || [ "$SP_AB" = "$b" ] || [ "$SP_AB" = "$((b + 1))" ] || ! sp_sample "$o"; then rm -f "$o"; return 0; fi
+  sp_free "$b"; f=-
+  case "$SP_FR" in
+    none|alone) ;;
+    *) f="$((SP_FR / 10)).$((SP_FR % 10))"; [ "$SP_SM" = clear ] || [ "$SP_FR" -lt 10 ] || SP_SM=free ;;
+  esac
   n="$SP_TT"; s=$((n / 8)); [ "$s" -ge 1 ] || s=1
-  if [ "$SP_SM" = waited ]; then n=$((n - s)); [ "$n" -ge 1 ] || n=1
+  if [ "$SP_SM" = waited ]; then [ "$SP_FR" = none ] || n=$((n - s)); [ "$n" -ge 1 ] || n=1
   elif [ "$SP_H" -ge "$SP_E" ]; then n=$((n + s)); fi
-  s=UP; [ "$n" -gt "$SP_TT" ] || s=DOWN
+  s=STAY; [ "$n" -le "$SP_TT" ] || s=UP; [ "$n" -ge "$SP_TT" ] || s=DOWN
   { printf 'total %s %s\n' "$n" "$b" > "$o"; } 2>/dev/null
   if [ "$t" -ef "$o" ] && mv -f "$o" "$SLOT_DIR/auto" 2>/dev/null; then
-    [ "$n" = "$SP_TT" ] || sp_log "$s $SP_TT $n $SP_SM $SP_H $SP_E"
+    sp_log "$s $SP_TT $n $SP_SM $SP_H $SP_E $f"
   else rm -f "$o"; fi
   sp_total
 }
@@ -633,7 +715,7 @@ sp_beat() { sp_refresh; sp_tick; } # the policy first: `set tune off` or a total
 # --- the caller's side ----------------------------------------------------------------------------------------------
 sp_start() { # what a run needs before its first claim; sweeps the files of runs that are gone
   local f p a b c d e w g IFS=$' \t\n'
-  SP_MY=""; SP_MYN=0; SP_SEQ=0; SP_WF=""; SP_FP=""; SP_BAD=""; SP_SL=""; SP_WP=""; SP_TL=""; SP_XP=""; SP_NP=0; SP_MT=0; SP_PV=0; SP_PG=""; SP_SG=""; SP_TB=""; SP_TX=0
+  SP_MY=""; SP_MYN=0; SP_SEQ=0; SP_WF=""; SP_FP=""; SP_BAD=""; SP_SL=""; SP_WP=""; SP_TL=""; SP_XP=""; SP_NP=0; SP_MT=0; SP_PV=0; SP_PG=""; SP_SG=""; SP_TB=""; SP_TX=0; SP_PY=""
   SP_OF=(); SP_OC=(); SP_OU=(); SP_OW=(); SP_OS=(); SP_OX=(); SP_OG=(); SP_OM=(); SP_OR=(); SP_TF=(); SP_TC=(); SP_TS=(); SP_TR=(); SP_WC=(); SP_WS=(); SP_WG=(); SP_WM=(); SP_PSS=(); SP_PST=()
   SP_UT=(); SP_UU=(); SP_US=(); SP_UW=(); SP_UX=(); SP_UE=()
   sp_identity
@@ -922,7 +1004,7 @@ slot_take_one() { # <unit>
 sp_ticker() {
   local p=""
   trap - EXIT
-  trap 'rm -f "$SLOT_DIR/slots/.o.$SP_ME.t"; [ -z "$p" ] || kill -TERM "$p"; exit 0' TERM
+  trap 'rm -f "$SLOT_DIR/slots/.o.$SP_ME.t" "$SLOT_DIR/slots/.o.$SP_ME.i"; [ -z "$p" ] || kill -TERM "$p"; exit 0' TERM
   while sp_mine "$SP_ONE"; do
     sp_ps_own; sp_alive "$SP_ME" "$SP_ST" || break
     sp_beat

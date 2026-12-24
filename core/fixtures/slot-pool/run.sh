@@ -50,6 +50,8 @@
 #            what the child is given, when no slot is taken, the refusals, the wait, a signal
 # THE TUNER'S CELLS (a box, a clock and a timing line of the cell's own; lib.sh st_box)
 #   tune     the rule: where the total starts, what raises it, what lowers it, by how much, where it stops, and what is no reading
+#   unused   a box with a whole processor unused over the interval is not lowered, whatever the loop says; what is no count of that,
+#            where the loop decides alone, and the readers of the box's own counters
 #   tunesw   what takes the tuner's total out of force and that it comes back: tuning off, a total of 0, a record that does not
 #            parse, holds, a run of a library that does not tune, the pool's own off
 #   tick     one reading an interval, whoever takes it
@@ -699,6 +701,36 @@ got="$( (export AI_DLC_VERDICT_STORE="$WORK/t.real"; st_policy "$WORK/t.real" 't
   SP_SM=""; st_lib sp_sample "$WORK/t.real/f"; [ "$SP_SM" != waited ] || SP_SM=clear; grep -cE '^[0-9]+[.][0-9]{3} [0-9]+[.][0-9]{3} [0-9]+[.][0-9]{3}$' "$WORK/t.real/f"; printf '%s ' "$SP_SM"; printf '%s' "${TIMEFORMAT-unset}") 2>/dev/null)"
 eq "tune: the shipped loop writes a line the shipped reader takes, and leaves the caller's time format alone" "${got//$'\n'/ }" "1 clear unset"
 
+# --- unused -----------------------------------------------------------------------------------------------------------
+# The first reading of a run has no count from the interval before it. Log: old, new, the reading, held, in force, processors unused.
+s="$WORK/u.full"; st_from "$s" 8
+eq "unused: with one processor or more unused a loop that waited raises a full pool, with less it lowers it, and with no count before it it moves nothing" \
+  "$(st_tune "$s" 30 30 =ST_FREE=70 w w =ST_FREE=9 w =ST_FREE=10 w =ST_FREE=0 w =rec) $(st_reads "$s")" \
+  "8 9 8 9 8 total 8 56666671 STAY 8 8 waited 8 8 -;UP 8 9 free 8 8 7.0;DOWN 9 8 waited 9 9 0.9;UP 8 9 free 8 8 1.0;DOWN 9 8 waited 9 9 0.0;"
+s="$WORK/u.part"; st_from "$s" 8
+eq "unused: with slots free it leaves the total where it is" "$(st_tune "$s" 30 2 =ST_FREE=70 w w) $(st_reads "$s")" "8 8  STAY 8 8 waited 2 8 -;STAY 8 8 free 2 8 7.0;"
+s="$WORK/u.clear"; st_from "$s" 8
+eq "unused: none of it lowers nothing by itself, and a clear loop raises with no count before it" "$(st_tune "$s" 30 30 =ST_FREE=0 c c) $(st_reads "$s")" "9 10  UP 8 9 clear 8 8 -;UP 9 10 clear 9 9 0.0;"
+s="$WORK/u.alone"; st_from "$s" 8
+eq "unused: where it cannot be read, or the run may not use the whole box, the loop decides alone" \
+  "$(st_tune "$s" 30 30 w =ST_FREE=70 w w =SP_LIM=1 w '=[ -e "$s/slot-pool/idle" ] && printf "count "') $(st_reads "$s")" \
+  "7 7 8 7 count  DOWN 8 7 waited 8 8 -;STAY 7 7 waited 7 7 -;UP 7 8 free 7 7 7.0;DOWN 8 7 waited 8 8 -;"
+s="$WORK/u.count"; st_from "$s" 8
+idle() { printf '%s\n' "$1" > "$s/slot-pool/idle"; }
+eq "unused: an older count, a damaged one and one from a box that has restarted since are no count; counters that stand still leave it to the loop" \
+  "$(st_tune "$s" 30 2 =ST_FREE=70 w '=SECONDS=$((SECONDS + 30))' w '=idle "56666669 5"' w '=idle "56666670 1 2 3"' w '=idle "56666671 x 9"' w '=idle "56666672 $((ST_TI + 30000)) $((ST_TA + 100000))"' w w '=sp_ticks() { SP_TI=5; SP_TA=9; }' w w)$(st_reads "$s" | tr ';' '\n' | awk '{ printf "%s%s ", $1, $NF }')" \
+  "8 8 8 8 8 8 8 8 7 STAY- STAY- STAY- STAY- STAY- STAY- STAY7.0 STAY- DOWN- "
+# The shipped readers. Linux's is given files of its own, macOS's a python3 that only prints; the stub in /usr/bin is never run.
+mkdir -p "$WORK/proc/self" "$WORK/py/usr/bin" "$WORK/nopy"; echo 'cpu  10 5 5 100 20 1 2 3 90 90' > "$WORK/proc/stat"; echo 'cpu0 1 2 3 4 5 6 7 8 9 9' > "$WORK/nopy/stat"
+printf '#!/bin/bash\necho 7 21\n' > "$WORK/py/python3"; cp "$WORK/py/python3" "$WORK/py/usr/bin/python3"; chmod +x "$WORK/py/python3" "$WORK/py/usr/bin/python3"
+ticks() { SP_PY=""; st_lib sp_ticks; printf '%s:%s:%s ' "$?" "$SP_TI" "$SP_TA"; }
+eq "unused: Linux's counters count a wait for a disk as unused and a guest's time once; a file with no total is no count" \
+  "$( (SP_PROC="$WORK/proc"; ticks; SP_PROC="$WORK/nopy"; ticks) 2>&1)" "0:120:146 1:: "
+eq "unused: macOS's come from python3, from the developer tools' one where the one found may be the stub, and from none otherwise" \
+  "$( (SP_PROC="$WORK/none"; PATH="$WORK/py:$PATH"; ticks
+    command() { if [ "$*" = '-v python3' ]; then echo /usr/bin/python3; else builtin command "$@"; fi; }; xcode-select() { echo "$WORK/py"; }; ticks
+    xcode-select() { return 2; }; ticks; printf '%s ' "$SP_PY"; command() { return 1; }; ticks) 2>&1)" "0:7:21 0:7:21 1:: - 1:: "
+
 # --- tunesw -----------------------------------------------------------------------------------------------------------
 # What takes the tuner's total out of force, and that it is back afterwards. Every line starts from a total of 9 the run has just
 # reached from 8, under a policy total of 5.
@@ -822,6 +854,9 @@ echo '200000 100000' > "$cg/v2/cpu.max"; echo '150000 100000' > "$cg/half/cpu.ma
 echo 50000 > "$cg/v1/cpu/cpu.cfs_quota_us"; echo 100000 > "$cg/v1/cpu/cpu.cfs_period_us"
 got="$( (st_box 64 c; for v in v2 half max v1 none; do SP_CG="$cg/$v"; st_lib sp_cpus; printf '%s ' "$SP_NCPU"; done; ST_CPUS=""; st_lib sp_cpus; printf '%s' "$SP_NCPU") 2>/dev/null)"
 eq "box: the processor count is a control group's quota rounded up when that is less, and nothing when the count cannot be read" "$got" "2 2 64 1 64 0"
+echo '6400000 100000' > "$cg/v2/cpu.max"; printf 'Name:\tx\nCpus_allowed_list:\t0-63\nMems_allowed_list:\t0\n' > "$WORK/proc/self/status"; echo 0-63 > "$cg/online"; echo 0-31,64-95 > "$cg/more"; echo 0-15,32-63 > "$cg/fewer"
+got="$( (st_box 64 c; SP_PROC="$WORK/proc"; SP_ONLINE="$cg/online"; for v in v2 half none; do SP_CG="$cg/$v"; st_lib sp_cpus; printf '%s ' "$SP_LIM"; done; for v in more fewer nofile; do SP_ONLINE="$cg/$v"; st_lib sp_cpus; printf '%s ' "$SP_LIM"; done) 2>/dev/null)"
+eq "box: a quota below the processors that are on, or a list of allowed ones that leaves one of them out, says the run may not use the whole box; a longer list does not" "$got" "0 1 0 1 0 1 "
 
 # --- first ------------------------------------------------------------------------------------------------------------
 # No store is named, the home is the cell's.
@@ -865,7 +900,7 @@ POOL="$WORK/pool-span.sh"
 if ! pool_span "$HOOK" "$POOL" FIXTURE_POOL || ! grep -q 'slot_feed ' "$POOL"; then
   ! fx_dist_layout "$HERE" || broken "$HOOK has no FIXTURE_POOL span that calls slot_feed"
   echo "  PENDING  slot-pool: this pre-push hook predates the slot pool, so its cells checked nothing"
-  report_end slot-pool $((109 + PR_CELLS))
+  report_end slot-pool $((117 + PR_CELLS))
 fi
 
 # drive <tree> <out> [NAME=value ...]: the hook's pool, run_fixtures, over <tree> in a shell of its own. The tree's
@@ -978,4 +1013,4 @@ rc="$(cat "$D.out.rc")"
 if [ "$rc" != 0 ] && st_has "$D.out" "   ok    $u" && st_has "$D.out" "   FAIL  $o  (no verdict recorded)" && [ ! -e "$WORK/d.up/$o" ]; then ok "dead: a feeder that dies fails the suite and names the unit it never handed out"
 else bad "dead: rc $rc"; tail -n 15 "$D.out" | sed 's/^/      | /'; fi
 
-report_end slot-pool $((120 + PR_CELLS))
+report_end slot-pool $((128 + PR_CELLS))

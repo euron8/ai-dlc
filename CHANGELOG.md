@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1398.0] - 2026-12-24
+
+### The worker-slot pool no longer shrinks while the machine has a processor to spare (BL-1385)
+
+- For anyone who runs fixture suites on a machine with the slot pool. Every 30 seconds the pool times a short loop to see whether work has to queue for a processor. That loop sees one instant, and one bad instant took slots away although processors were free for most of the time. The pool now also reads how much processor time the machine left unused since the reading before. With one whole processor or more unused on average, a loop that had to wait no longer lowers the number of slots; it counts as a good reading and adds slots when all of them are in use.
+- Unused time never lowers the number of slots, and a machine that is busy but has nothing queueing still gains slots, as before.
+- After a pause in the readings the first one has nothing to compare with. If its loop had to wait, the number of slots stays as it is once.
+- On macOS this needs `python3`, one start every 30 seconds while a run is live. Apple's placeholder in `/usr/bin` is never run, so nothing offers to install anything. Without `python3` the pool works as it did before this release. On Linux nothing is needed.
+- In a container with a processor limit, or where a run is allowed only some of the processors, the machine's unused time says nothing about the run, so the pool works as it did before this release.
+- The pool's `log` now has a line for every reading, `STAY` for one that changed nothing, and each ends with the number of processors left unused, or `-` when that is not known. The third word for a reading is `free`. A script of your own that reads these lines has to allow for that. A new file `idle` in the pool's directory holds the last count.
+- It still does not see disk, memory or work inside the system kernel. On a machine whose processors are mostly busy inside the kernel, more slots can make each test slower.
+- Not measured: how many slots a machine now settles at, any run time, and Linux on a real machine, where the reading ran on stand-in files only.
+
 ## [0.1397.0] - 2026-12-24
 
 ### A pull that only moves line numbers no longer leaves `grep -n` derivations owed (BL-1374)
