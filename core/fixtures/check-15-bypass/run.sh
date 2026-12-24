@@ -68,7 +68,6 @@ if [ -z "$AUDIT" ]; then
   echo "      on a consumer it lands with this same pull. Nothing was asserted."
   fx_skip_exit "$HERE"
 fi
-echo "HERMETIC-CONSUMED $AUDIT"
 
 # IN PROCESS (BL-878). The validator is loaded ONCE (inproc_load: its column-0 guard returns after defining
 # vstub_main) and every drive is inproc_run, which calls vstub_main in a subshell made to look like a fresh
@@ -89,6 +88,7 @@ case "$_wd$_wg" in
   10) echo "  FAIL  $AUDIT defines \`vstub_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vstub_main in this shell"; echo "FAIL  check-15-bypass: 1 assertion(s) wrong." >&2; exit 1 ;;
   *) echo "  FAIL  $AUDIT carries the column-0 source guard but no \`vstub_main() {\` line -- a respelled subject this fixture cannot drive"; echo "FAIL  check-15-bypass: 1 assertion(s) wrong." >&2; exit 1 ;;
 esac
+echo "HERMETIC-CONSUMED $AUDIT"
 inproc_load "$AUDIT" || { echo "FIXTURE BROKEN: sourcing $AUDIT defined nothing" >&2; exit 2; }
 
 # audit <path>... -> sets OUT to the validator's combined output and RC to its exit code.

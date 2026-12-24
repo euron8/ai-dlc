@@ -63,9 +63,6 @@ for _s in partition-document.sh partition-subject.sh; do
 done
 command -v python3 >/dev/null 2>&1 || { echo "FIXTURE ERROR: python3 not on PATH" >&2; exit 2; }
 echo "serial-remediation-worklist: resolved subject = $SRC"
-echo "HERMETIC-CONSUMED $SRC/serial-remediation-worklist.sh"
-echo "HERMETIC-CONSUMED $SRC/partition-document.sh"
-echo "HERMETIC-CONSUMED $SRC/partition-subject.sh"
 
 _tmp="${TMPDIR:-/tmp}"; _tmp="${_tmp%/}"
 WORK="$(mktemp -d "$_tmp/serial-worklist.XXXXXX")" || exit 2
@@ -95,6 +92,9 @@ case "$_pw_all" in
   *10*|*01*) bad "a subject carries one half of the in-process wrap (entry line and guard of srw, pdoc, psub: $_pw_all) -- a respelled program this fixture cannot drive"; report_end serial-remediation-worklist; exit 1 ;;
   *00*) echo "SKIP: serial-remediation-worklist: a subject predates the in-process wrap (srw, pdoc, psub: $_pw_all)"; fx_skip_exit "$HERE" ;;
 esac
+echo "HERMETIC-CONSUMED $SRC/serial-remediation-worklist.sh"
+echo "HERMETIC-CONSUMED $SRC/partition-document.sh"
+echo "HERMETIC-CONSUMED $SRC/partition-subject.sh"
 # ---- in-process route (template; adapt the entry table per fixture) ---------------------------------------
 # Sourced AFTER the pre-wrap gate and AFTER lib/report.sh + lib/layout.sh. lib/inproc.sh gives fx_inproc.
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }

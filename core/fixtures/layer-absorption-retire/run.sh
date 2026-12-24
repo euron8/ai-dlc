@@ -36,7 +36,6 @@ DRIFT="$(pick "${1:-}" "$HERE/../../skills/ai-dlc-update/reconcile/layer-drift.s
 [ -n "$DRIFT" ] || { echo "FIXTURE ERROR: cannot locate layer-drift.sh" >&2; exit 2; }
 # Absolute, because the loaded ld_main locates its siblings from the path it was sourced by.
 case "$DRIFT" in /*) ;; *) DRIFT="$PWD/$DRIFT" ;; esac
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$DRIFT")" && pwd)/$(basename "$DRIFT")"
 
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/layer-absorption-retire.XXXXXX")"
 trap 'rm -rf "$ROOT"' EXIT
@@ -75,6 +74,7 @@ wrap_gate "$DRIFT" ld_main; g_ld=$?
 [ "$g_ld" = 2 ] && exit 2
 if [ "$g_ld" = 1 ]; then echo "layer-absorption-retire: 1 FAILED"; exit 1; fi
 if [ "$g_ld" = 3 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$DRIFT")" && pwd)/$(basename "$DRIFT")"
 inproc_load "$DRIFT" || { echo "FIXTURE BROKEN: sourcing $DRIFT defined nothing" >&2; exit 2; }
 declare -F ld_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $DRIFT defined no ld_main" >&2; exit 2; }
 ld_ip() { # what `bash "$DRIFT" "$@"` gives, in process; a fresh private memo per run unless the caller exported one

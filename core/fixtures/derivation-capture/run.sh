@@ -80,10 +80,10 @@ dc_gate() { # <file> <entry>
     *) bad "${1##*/} carries one half of the in-process wrap ($2 line, column-0 source guard: $h) -- a respelled subject this fixture cannot drive"; _dc_half=1 ;;
   esac
 }
-# EVERY `!` INPUT'S CONSUMED LINE IS PRINTED BEFORE ANY SKIP CAN EXIT: core/scripts/hermetic-run.sh, which a consumer's
-# pre-push hook runs this fixture through, fails a run whose log lacks one, a SKIP at exit 0 included. So the splitter
-# is resolved here too (its rules are at THE SECTION SPLIT below), and the two gates that follow read the hook and the
-# validator. The other four `!` inputs print from seed.sh.
+# THE HOOK'S AND THE VALIDATOR'S CONSUMED LINES ARE PRINTED ONLY AFTER THE GATE BELOW HAS PASSED BOTH: a consumer run that
+# SKIPs on a pre-wrap subject leaves them unprinted, which core/scripts/hermetic-run.sh reads as PENDING, never as a pass.
+# The splitter is resolved here too (its rules are at THE SECTION SPLIT below) and prints its own line whether or not it
+# predates the wrap, because the rest of the fixture runs without it. The other four `!` inputs print from seed.sh.
 PDOC=""
 for _c in "$HERE/../../../core/scripts/partition-document.sh" "$HERE/../../../scripts/ai-dlc/partition-document.sh"; do
   [ -f "$_c" ] && { PDOC="$_c"; break; }
@@ -98,12 +98,12 @@ if [ -n "$PDOC" ]; then
   if [ "$pd_def$pd_guard" = 10 ]; then echo "  FAIL  $PDOC defines \`pdoc_main() {\` but carries no column-0 source guard -- sourcing it would run pdoc_main with this file's argv" >&2; exit 1; fi
   echo "HERMETIC-CONSUMED core/scripts/partition-document.sh"
 fi
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-derivation-capture.sh"
-echo "HERMETIC-CONSUMED core/scripts/validate-artifact-derivations.sh"
 dc_gate "$HOOK" adc_main
 dc_gate "$VALIDATOR" vad_cli
 [ "$_dc_half" = 0 ] || report_end derivation-capture
 if [ -n "$_dc_pre" ]; then echo "SKIP: derivation-capture:$_dc_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-derivation-capture.sh"
+echo "HERMETIC-CONSUMED core/scripts/validate-artifact-derivations.sh"
 # dc_mark: in the pass's own subshell, the #inproc parent marker (scripts/validate-fixture-invocations.sh, "AN IN-PROCESS
 # PARENT"). The hook starts the project's validator as a program; that start is logged under the marker and the nested row
 # of cells.decl covers it. EVERY hook pass carries one, a pass that never reaches the validator included (the judge's

@@ -450,7 +450,6 @@ if [ -z "$DVR" ]; then
   fx_dist_layout "$DIR" && { echo "FIXTURE BROKEN: deploy-validate-run.sh absent in the distribution layout" >&2; exit 2; }
 else
 DVR="$(cd "$(dirname "$DVR")" && pwd)/$(basename "$DVR")"
-echo "HERMETIC-CONSUMED $DVR"
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a script with neither its `dvr_main() {` line nor the column-0 source guard
 # predates the in-process wrap and reads SKIP through fx_skip_exit; exactly one half FAILs.
 . "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
@@ -465,6 +464,7 @@ case "$_wd$_wg" in
   10) echo "  FAIL $DVR defines \`dvr_main() {\` but carries no column-0 source guard -- sourcing it would run dvr_main in this shell"; echo "FAIL: 1 of 1 assertions wrong."; exit 1 ;;
   *) echo "  FAIL $DVR carries the column-0 source guard but no \`dvr_main() {\` line -- a respelled subject this fixture cannot drive"; echo "FAIL: 1 of 1 assertions wrong."; exit 1 ;;
 esac
+echo "HERMETIC-CONSUMED $DVR"
 . "$DIR/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 . "$DIR/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 . "$DIR/../lib/timed-stub.sh" || { echo "FIXTURE BROKEN: cannot source lib/timed-stub.sh" >&2; exit 2; }

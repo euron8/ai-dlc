@@ -65,7 +65,6 @@ skip() { # skip <what> <why>
 
 echo "apply-machinery-stamp:"
 
-echo "HERMETIC-CONSUMED $APPLY"
 if ! grep -q -- '--carried-machinery-slice)' "$APPLY"; then
   skip "the whole file" "this apply.sh does not dispatch --carried-machinery-slice; it lands with this same pull"
   echo
@@ -91,6 +90,7 @@ case "$_ms_d$_ms_g" in
   00) echo "SKIP: apply-machinery-stamp: $APPLY predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) echo "FIXTURE ERROR: $APPLY carries one half of the in-process wrap (apl_main line, column-0 source guard: $_ms_d$_ms_g)" >&2; exit 2 ;;
 esac
+echo "HERMETIC-CONSUMED $APPLY"
 inproc_load "$APPLY" || { echo "FIXTURE BROKEN: cannot load $APPLY in process" >&2; exit 2; }
 apl() { inproc_run "$APPLY" apl_main "$@"; } # apl <args...> -> apl_main's stdout, stderr and exit
 apl_copy() { local _c="$1"; shift; inproc_run "$_c" apl_main "$@"; } # a copy of apply.sh, sourced in the subshell (its siblings are the copy's)

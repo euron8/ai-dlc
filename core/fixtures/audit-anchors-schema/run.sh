@@ -15,7 +15,6 @@ WORK="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-echo "HERMETIC-CONSUMED core/scripts/validate-audit-anchors.sh"
 
 # shellcheck source=/dev/null
 . "$HERE/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
@@ -41,6 +40,7 @@ case "$_wd$_wg" in
   10) echo "  FAIL $VALIDATOR defines \`vaa_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vaa_main in this shell"; echo "audit-anchors-schema: FAIL (1 assertion(s))"; exit 1 ;;
   *) echo "  FAIL $VALIDATOR carries the column-0 source guard but no \`vaa_main() {\` line -- a respelled subject this fixture cannot drive"; echo "audit-anchors-schema: FAIL (1 assertion(s))"; exit 1 ;;
 esac
+echo "HERMETIC-CONSUMED core/scripts/validate-audit-anchors.sh"
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "$VALIDATOR" || { echo "FIXTURE BROKEN: sourcing $VALIDATOR defined nothing" >&2; exit 2; }
 vaa() { inproc_run "$VALIDATOR" vaa_main "$@"; }

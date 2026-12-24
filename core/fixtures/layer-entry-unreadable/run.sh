@@ -67,8 +67,6 @@ LINTER="$(pick "${1:-}" "$HERE/../../../scripts/ai-dlc/validate-layer-entries.sh
 # PRINTED, so the log names which copy of the subject the run loaded.
 echo "layer-entry-unreadable: subject = $LINTER"
 _LDIR="$(cd "$(dirname "$LINTER")" && pwd)"
-echo "HERMETIC-CONSUMED ${_LDIR}/$(basename "$LINTER")"
-[ -f "${_LDIR}/artifact-path-config.sh" ] && echo "HERMETIC-CONSUMED ${_LDIR}/artifact-path-config.sh"
 
 # IN PROCESS (BL-878). The validator is SOURCED ONCE into this shell (its guard returns after defining vle_main), and
 # every drive calls vle_main inside the subshell of the `$( )` that captures it, so its `exit`, `set -u`, EXIT trap and
@@ -96,6 +94,8 @@ wrap_gate "$LINTER" vle_main; g_vle=$?
 [ "$g_vle" = 1 ] && { echo "layer-entry-unreadable: 1 FAILED"; exit 1; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 [ "$g_vle" = 3 ] && { echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; }
+echo "HERMETIC-CONSUMED ${_LDIR}/$(basename "$LINTER")"
+[ -f "${_LDIR}/artifact-path-config.sh" ] && echo "HERMETIC-CONSUMED ${_LDIR}/artifact-path-config.sh"
 
 ROOT="$(bash "$HERE/seed.sh")"
 [ -n "$ROOT" ] && [ -d "$ROOT" ] || { echo "FIXTURE BROKEN: seed produced no sandbox" >&2; exit 2; }

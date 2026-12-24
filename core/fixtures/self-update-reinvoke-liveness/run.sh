@@ -39,9 +39,6 @@ while [ "$ROOT" != "/" ]; do
 done
 [ -n "$RECON" ] && [ -f "$SKILL" ] && [ -f "$RECON/setup-sites.md" ] \
   || { echo "FIXTURE ERROR: cannot locate reconcile/ and SKILL.md in either layout" >&2; exit 2; }
-echo "HERMETIC-CONSUMED $SKILL"
-echo "HERMETIC-CONSUMED $RECON/preclassify.sh"
-echo "HERMETIC-CONSUMED $RECON/setup-sites.md"
 
 W="$(mktemp -d 2>/dev/null)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 trap 'rm -rf "$W"' EXIT
@@ -65,6 +62,9 @@ case "$_gd$_gg" in
          report_end self-update-reinvoke-liveness ;;
   *) echo "FIXTURE ERROR: cannot read $PRE (grep exit $_gd/$_gg)" >&2; exit 2 ;;
 esac
+echo "HERMETIC-CONSUMED $SKILL"
+echo "HERMETIC-CONSUMED $RECON/preclassify.sh"
+echo "HERMETIC-CONSUMED $RECON/setup-sites.md"
 eq()   { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: got [$2] want [$3]"; fi; }
 G()    { git -c user.name=fx -c user.email=fx@fx -c commit.gpgsign=false "$@"; }
 

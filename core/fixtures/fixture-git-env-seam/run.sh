@@ -236,7 +236,7 @@ fi
 # B1. SEAM INTACT on the `git -C` form (its init is in a seed.sh the run.sh never makes; the seam reaches it by inheritance).
 cell B; SV_B="$(printf '%s' "$VERD")"; DET_B="$DET"
 # B0. THE INNER RUN REACHED ITS INIT. setup-config-drift's run.sh:16 runs seed.sh, whose `git -C "$DIST" init` is the
-# form B exists for, and prints its HERMETIC-CONSUMED line at :20 only once that seed exited 0, so the line is what
+# form B exists for, and prints its HERMETIC-CONSUMED line only once that seed exited 0, so the line is what
 # proves the armed init ran; without it an INTACT victim would describe a run that never reached git.
 if grep -qxF 'HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/unregistered-drift.sh' "$WORK/v_cell.stdout" 2>/dev/null; then
   ok "B0 $SUBJECT_C ran its seed.sh (the \`git -C\` init) to exit 0 under the armed GIT_DIR: its post-seed line appeared"

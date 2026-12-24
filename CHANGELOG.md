@@ -19,6 +19,30 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1400.0] - 2026-12-24
+
+### A valid citation is no longer rejected when `wc` fails (BL-1363)
+
+- For anyone who cites what the operator said to resolve an escalation or pass a gate. The length check started `tr` and `wc` and read neither status, so a failing one could make a valid citation read as none.
+- It now counts in bash and starts no program, in the three validators and the gate remediation guard hook that carry it. Answers are unchanged (74 inputs in 2 locales, 0 differences). It is faster at 200 and 2,000 characters and slower on very long text: at 20,000 characters, 0.024 s before and 0.063 s now.
+- BL-1363 stays open: the cause of the lost finding it records is not yet established.
+
+### A test skipped on an older consumer is reported PENDING, not passed (BL-878)
+
+- For consumer projects whose installed script predates what a test needs. Many shipped tests printed their required inputs before deciding to skip, so the push stored the skip as an ordinary pass that had checked nothing. They now print those lines only after that decision, so the push shows PENDING.
+- `inflight-row-hook` and `snapshot-edit-deny` now FAIL a script that is half updated, where they skipped it. `snapshot-archive-rotate` now SKIPs when some of its scripts are current and others are not, where it failed.
+- `deploy-validate-smoke-classification` on such a project can now be red (it printed failures) or PENDING, where both used to store a pass.
+- A runner older than 0.1379.0 would show such a skip as red. Tests and runner arrive in the same pull.
+
+### A test that ends before its checks run is not told to expect nothing (BL-878)
+
+- For people working on AI/DLC itself. When a start count measures 0 against a declared number, the message now says the test may have ended before its cells ran, and no longer offers 0 as the new value.
+- The check that a test skips correctly on an older consumer now also sees scripts whose entry function ends in `_cli` and guards written as `if`. BL-878 names the three entry functions it still does not see.
+
+### The write guard's report of files a Bash command created is now tested (BL-878)
+
+- For people working on AI/DLC itself. The write guard reports a badly placed file that a Bash command created. The write guard's path test now covers that report, its silence on a second pass, and a compared command-line run; nothing tested it before.
+
 ## [0.1399.0] - 2026-12-24
 
 ### Changed

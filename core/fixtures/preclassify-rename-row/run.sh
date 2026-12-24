@@ -68,9 +68,6 @@ trap 'rm -rf "$WORK"' EXIT
 
 echo "preclassify-rename-row"
 echo "  subject: ${RECON#$ROOT/}/preclassify.sh"
-# The REQUIRED inputs of inputs.decl: the subject and the library it sources, both driven below.
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/preclassify.sh"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/lib.sh"
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
 [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: sourcing lib/mutant.sh failed" >&2; exit 2; }
@@ -96,6 +93,9 @@ grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$PCS"; _gx=$?
 if [ "$prec_def$prec_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$prec_def" = 0 ]; then echo "   FAIL  $PCS carries the column-0 source guard but no \`prec_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "preclassify-rename-row: FAIL (1)" >&2; exit 1; fi
 if [ "$prec_guard" = 0 ]; then echo "   FAIL  $PCS defines \`prec_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run prec_main in this shell" >&2; echo "preclassify-rename-row: FAIL (1)" >&2; exit 1; fi
+# The REQUIRED inputs of inputs.decl: the subject and the library it sources, both driven below.
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/preclassify.sh"
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/lib.sh"
 fx_inproc "$PCS"
 . "$PCS" || { echo "FIXTURE BROKEN: sourcing $PCS failed" >&2; exit 2; }
 declare -F prec_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $PCS defined no prec_main" >&2; exit 2; }

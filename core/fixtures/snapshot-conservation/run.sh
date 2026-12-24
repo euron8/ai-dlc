@@ -33,7 +33,6 @@ WORK="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-printf 'HERMETIC-CONSUMED %s\n' "$VALIDATOR"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
@@ -58,6 +57,7 @@ if [ "$vsc_def$vsc_guard" != 11 ]; then
   bad "$VALIDATOR carries one half of the in-process wrap (vsc_main line: $vsc_def, column-0 source guard: $vsc_guard) -- a respelled validator this fixture cannot drive"
   report_end snapshot-conservation
 fi
+printf 'HERMETIC-CONSUMED %s\n' "$VALIDATOR"
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "$VALIDATOR" || { echo "FIXTURE BROKEN: sourcing $VALIDATOR defined nothing" >&2; exit 2; }
 declare -F vsc_main >/dev/null || { echo "FIXTURE BROKEN: sourcing $VALIDATOR defined no vsc_main" >&2; exit 2; }

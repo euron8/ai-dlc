@@ -20,7 +20,6 @@ trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
 
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$HOOK")" && pwd -P)/${HOOK##*/}"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. The manifest this seed copies is the consumer's
@@ -54,6 +53,7 @@ grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _gx=$?
 if [ "$cwg_def$cwg_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$cwg_def" = 0 ]; then echo "   FAIL  $HOOK carries the column-0 source guard but no \`cwg_main() {\` line -- a respelled hook this fixture cannot drive" >&2; echo "core-write-guard: FAIL (1)" >&2; exit 1; fi
 if [ "$cwg_guard" = 0 ]; then echo "   FAIL  $HOOK defines \`cwg_main() {\` but carries no column-0 source guard -- a respelled hook; sourcing it would run cwg_main in this shell" >&2; echo "core-write-guard: FAIL (1)" >&2; exit 1; fi
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$HOOK")" && pwd -P)/${HOOK##*/}"
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
 [ -f "$HERE/../lib/mutant.sh" ] || { echo "FIXTURE ERROR: lib/mutant.sh not found beside $HERE" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE ERROR: sourcing lib/mutant.sh failed" >&2; exit 2; }

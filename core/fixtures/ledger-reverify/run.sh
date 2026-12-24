@@ -151,7 +151,6 @@ for cand in \
   [ -f "$cand" ] && CLOSER="$cand" && break
 done
 [ -n "$CLOSER" ] || { printf 'FAIL: cannot locate ledger-reverify.sh from %s. Looked in:\n%s' "$DIR" "$LOOKED"; exit 1; }
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$CLOSER")" && pwd)/$(basename "$CLOSER")"
 
 # lib/report.sh defines ok and bad, which lib/mutant.sh needs first; lr_okf and lr_badf take a printf format and its
 # arguments and report the formatted line (one trailing newline dropped) through them. mutant.sh defines fx_inproc,
@@ -197,6 +196,7 @@ case "$_wg1$_wg2" in
   *) bad "$CLOSER carries one half of the in-process wrap (lr_main line: rc $_wg1, column-0 source guard: rc $_wg2) -- a respelled subject this fixture cannot drive"
      report_end "ledger-reverify shard '$LR_GROUP' of '$SHARDS'" ;;
 esac
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$CLOSER")" && pwd)/$(basename "$CLOSER")"
 inproc_load "$CLOSER" || { echo "FIXTURE BROKEN: sourcing $CLOSER defined nothing" >&2; exit 2; }
 declare -F lr_main >/dev/null || { echo "FIXTURE BROKEN: $CLOSER defined no lr_main when sourced" >&2; exit 2; }
 lr_eng() { # <engine> [args...] -> what `bash <engine> [args...]` prints and exits with

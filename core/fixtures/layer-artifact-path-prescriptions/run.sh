@@ -29,9 +29,6 @@ LINTER="$(pick "${1:-}" "$HERE/../../scripts/validate-layer-entries.sh" \
                         "$HERE/../../../scripts/ai-dlc/validate-layer-entries.sh" \
                         "$HERE/../../../core/scripts/validate-layer-entries.sh")"
 [ -n "$LINTER" ] || { echo "FIXTURE ERROR: cannot locate validate-layer-entries.sh from $HERE" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
-# The linter loads artifact-path-config.sh beside itself and FAILS OPEN (W11) when it is absent.
-[ -f "$(dirname "$LINTER")/artifact-path-config.sh" ] && echo "HERMETIC-CONSUMED core/scripts/artifact-path-config.sh"
 
 # IN PROCESS (BL-878). The validator is SOURCED ONCE into this shell (its guard returns after defining vle_main), and
 # the fixture's one state is one vle_main call inside a subshell, so its `exit`, `set -u`, EXIT trap and function
@@ -58,6 +55,9 @@ wrap_gate "$LINTER" vle_main; g_vle=$?
 [ "$g_vle" = 1 ] && { echo "layer-artifact-path-prescriptions: 1 FAILED"; exit 1; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 [ "$g_vle" = 3 ] && { echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; }
+echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
+# The linter loads artifact-path-config.sh beside itself and FAILS OPEN (W11) when it is absent.
+[ -f "$(dirname "$LINTER")/artifact-path-config.sh" ] && echo "HERMETIC-CONSUMED core/scripts/artifact-path-config.sh"
 
 ROOT="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 2; }
 trap 'rm -rf "$ROOT"' EXIT

@@ -432,10 +432,11 @@ fi
 
 # THE WRITE GUARD. A deny is a JSON decision on stdout; an allow is silence. Each allow has a
 # deny twin one property apart in the same world, so a guard that never answers fails here.
-# Asked in process; the allow and the deny are also its two cli cells. The hook exits 0 on every path, so any other
+# Asked in process; the allow, the deny and the Bash report are also its cli cells. The hook exits 0 on every path, so any other
 # status in process means the harness, not the hook, answered: FIXTURE BROKEN. The deny's provenance nonce is read from
 # the world's own store, which the first deny writes, so the two sides carry the same one.
-guard_in() { printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$1"; }
+# A payload argument starting with `{` is passed as it is; anything else is the path of a Write.
+guard_in() { case "$1" in '{'*) printf '%s' "$1" ;; *) printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$1" ;; esac; }
 guard() { # guard <id> <path> -> $EQ/<id>.ip.{out,err,rc}, in process
   local rc
   guard_in "$2" | CLAUDE_PROJECT_DIR="$NW" ipf "$HOOK" apg_main > "$EQ/$1.ip.out" 2> "$EQ/$1.ip.err"; rc=$?
@@ -462,6 +463,30 @@ else bad "guard: declared s93-2-x.md gave [$(head -c 120 <<<"$G_ID")], undeclare
 grep -qF 'docs/reviews/s317/s3-x.md' <<<"$G_N4" \
   && ok "guard: s3-s317-x.md with s3 declared is denied for sprint 317 and told docs/reviews/s317/s3-x.md, the id kept" \
   || bad "guard: s3-s317-x.md was not denied toward docs/reviews/s317/s3-x.md: [$(head -c 200 <<<"$G_N4")]"
+
+# THE BASH BRANCH (PostToolUse). Four untracked files in the same world: one the command names, one only the response's
+# stdout names, a declared-id twin the command names (exempt), and a blamed one the call names nowhere. The report
+# lists exactly the first two, and each claim leaves a marker.
+for f in s41-cmd s42-out s93-2-twin s43-unnamed; do : > "$NW/docs/reviews/$f.md" || { echo "FIXTURE ERROR: cannot seed $f.md" >&2; exit 2; }; done
+G_POST='{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"touch docs/reviews/s41-cmd.md docs/reviews/s93-2-twin.md"},"tool_response":{"stdout":"wrote docs/reviews/s42-out.md","stderr":""}}'
+G_MARKS="$NW/.git/ai-dlc-artifact-path-reported"
+G_WANT=$'docs/reviews/s41-cmd.md\ndocs/reviews/s42-out.md'
+marked() { cat "$G_MARKS"/*/path 2>/dev/null | sort; }
+guard guard-report "$G_POST"
+G_LIST="$(jq -r 'select(.decision == "block") | .reason' < "$EQ/guard-report.ip.out" 2>/dev/null | sed -n 's/^- \(.*\)    remedy: .*$/\1/p' | sort)"
+[ "$G_LIST" = $'docs/reviews/s41-cmd.md -> docs/reviews/s41/cmd.md\ndocs/reviews/s42-out.md -> docs/reviews/s42/out.md' ] && [ "$(marked)" = "$G_WANT" ] \
+  && ok "guard-report: a Bash call is told the file its command names and the file its stdout names, each with its destination, and both are marked; the declared-id twin and the unnamed file are not listed" \
+  || bad "guard-report: listed [$(tr '\n' ';' <<<"$G_LIST")], marked [$(marked | tr '\n' ';')]"
+guard guard-again "$G_POST"
+[ ! -s "$EQ/guard-again.ip.out" ] && [ ! -s "$EQ/guard-again.ip.err" ] && [ "$(marked)" = "$G_WANT" ] \
+  && ok "guard-again: the same call again is silent, and both markers are still there" \
+  || bad "guard-again: the repeat was not silent or the markers changed (out=[$(head -c 200 "$EQ/guard-again.ip.out")], marked [$(marked | tr '\n' ';')])"
+for x in out err rc; do cp "$EQ/guard-report.ip.$x" "$EQ/cli-guard-report.ip.$x" || { echo "FIXTURE ERROR: cannot copy guard-report.ip.$x" >&2; exit 2; }; done
+rm -rf "$G_MARKS"
+if guard_cl cli-guard-report "$G_POST" && [ "$(eq_rc cli-guard-report)" = 0 ] \
+   && grep -qF 'docs/reviews/s42-out.md' "$EQ/cli-guard-report.cl.out"; then
+  ok "cli-guard-report: the hook started as a program reports the same two files exactly as in process (stdout, stderr, exit 0)"
+else bad "cli-guard-report: the program and the in-process call differ, or the outcome is not a report at exit 0 ($(eq_twin cli-guard-report))"; fi
 rm -rf "$NW"
 
 # =============================================================================

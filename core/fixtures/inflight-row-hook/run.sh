@@ -70,8 +70,6 @@ GATEPROC="$(pick "$ROOT/core/skills/ai-dlc/steps/_gate-procedures.md" "$ROOT/.cl
   || { echo "FIXTURE ERROR: _gate-procedures.md not found in either layout" >&2; exit 2; }
 SIBS="snapshot-update.sh validate-artifact-budget.sh wait-for-deliverable.sh validate-adversarial-convergence.sh merge-adversarial-shards.sh wfd-start-of.sh"
 for f in $SIBS; do [ -f "$SDIR/$f" ] || { echo "FIXTURE ERROR: $SDIR/$f is absent; the hook and the waiter run it as a sibling" >&2; exit 2; }; done
-printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$HOOK" "$WFD" "$GATEPROC"
-printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$SDIR/snapshot-update.sh" "$SDIR/validate-artifact-budget.sh"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/inflight-row-hook.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
@@ -83,15 +81,22 @@ trap 'rm -rf "$WORK"' EXIT
 # Pre-wrap gate: a consumer can receive this fixture one pull before the wrapped hook or waiter, and sourcing a pre-wrap
 # program would run its whole body in this shell. Nothing below sources or runs either before this line.
 _pre=""
-ifr_halves() { # ifr_halves <file> <entry>: a subject with neither half joins _pre; exactly one half is an error
+ifr_halves() { # ifr_halves <file> <entry>: a subject with neither half joins _pre; exactly one half FAILs
   grep -qxF "$2() {" "$1"; _wd=$?
   grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$1"; _wg=$?
   if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then echo "FIXTURE ERROR: cannot read $1" >&2; exit 2; fi
-  [ "$_wd$_wg" = 00 ] || _pre="$_pre $1"
+  case "$_wd$_wg" in # grep exits: 0 present, 1 absent
+    00) : ;;
+    11) _pre="$_pre $1" ;;
+    *) bad "$1 carries one half of the in-process wrap ($2 line, column-0 source guard, 0 = present: $_wd$_wg) -- a respelled subject this fixture cannot drive"
+       report_end inflight-row-hook; exit 1 ;;
+  esac
 }
 ifr_halves "$HOOK" ifrow_main
 ifr_halves "$WFD" wfd_beat_main
 if [ -n "$_pre" ]; then echo "SKIP: inflight-row-hook:$_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
+printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$HOOK" "$WFD" "$GATEPROC"
+printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$SDIR/snapshot-update.sh" "$SDIR/validate-artifact-budget.sh"
 inproc_load "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; exit 2; }
 
 export AI_DLC_SNAPSHOT_NOW_EPOCH=1893456000      # 2030-01-01T00:00:00Z: the stamp check's "now", pinned

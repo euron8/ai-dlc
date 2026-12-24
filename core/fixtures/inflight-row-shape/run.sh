@@ -70,7 +70,6 @@ else
   echo "  looked in: $ROOT/core/scripts/ (distribution), $ROOT/scripts/ (consumer)" >&2
   exit 2
 fi
-echo "HERMETIC-CONSUMED $VALIDATOR"
 
 WORK="$(mktemp -d 2>/dev/null)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
@@ -111,6 +110,7 @@ case "$_vh" in
   *) bad "$VALIDATOR carries one half of the in-process wrap (vab_main line, column-0 source guard: $_vh) -- a respelled subject this fixture cannot drive"
      report_end inflight-row-shape ;;
 esac
+echo "HERMETIC-CONSUMED $VALIDATOR"
 inproc_load "$VALIDATOR" || { echo "FIXTURE ERROR: could not load $VALIDATOR" >&2; exit 2; }
 vab_ip() { inproc_run "$VALIDATOR" vab_main "$@"; }
 # vab_eqv <cell-id> <args...> -> $EQ/<id>.{ip,cl}.{out,err,rc}: the in-process answer and the program's, for the cli cell.

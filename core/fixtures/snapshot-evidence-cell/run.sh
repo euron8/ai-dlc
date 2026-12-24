@@ -42,7 +42,6 @@ else
   echo "  looked in: $ROOT/core/scripts/ (distribution), $ROOT/scripts/ (consumer)" >&2
   exit 2
 fi
-echo "HERMETIC-CONSUMED $VALIDATOR"
 
 # The validator's gate-log fallback runs its SIBLING scope classifier (check-owed-derivations.sh), which
 # runs ITS sibling sprint-status.sh (python3), which loads schemas/sprint-status.json from <script
@@ -57,11 +56,6 @@ else
   echo "FIXTURE ERROR: schemas/sprint-status.json not found in either layout" >&2
   exit 2
 fi
-for sib in $SIB_SCRIPTS; do
-  [ -f "$VAL_DIR/$sib" ] || { echo "FIXTURE ERROR: $VAL_DIR/$sib not found" >&2; exit 2; }
-  echo "HERMETIC-CONSUMED $VAL_DIR/$sib"
-done
-echo "HERMETIC-CONSUMED $SIB_SCHEMA"
 
 WORK="$(mktemp -d 2>/dev/null)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
@@ -105,6 +99,12 @@ case "$_vh" in
   *) bad "$VALIDATOR carries one half of the in-process wrap (vab_main line, column-0 source guard: $_vh) -- a respelled subject this fixture cannot drive"
      report_end snapshot-evidence-cell ;;
 esac
+echo "HERMETIC-CONSUMED $VALIDATOR"
+for sib in $SIB_SCRIPTS; do
+  [ -f "$VAL_DIR/$sib" ] || { echo "FIXTURE ERROR: $VAL_DIR/$sib not found" >&2; exit 2; }
+  echo "HERMETIC-CONSUMED $VAL_DIR/$sib"
+done
+echo "HERMETIC-CONSUMED $SIB_SCHEMA"
 _ch="$(vab_halves "$VAL_DIR/check-owed-derivations.sh" cod_main)" || exit 2
 case "$_ch" in
   11|00) : ;;

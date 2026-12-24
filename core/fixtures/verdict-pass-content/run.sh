@@ -51,8 +51,6 @@ fi
 VERDICT="$SCRIPTS/verdict.sh"
 VALIDATOR="$SCRIPTS/validate-artifact-budget.sh"
 [ -f "$VALIDATOR" ] || { echo "FIXTURE ERROR: validate-artifact-budget.sh missing" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/verdict.sh"
-echo "HERMETIC-CONSUMED core/scripts/validate-artifact-budget.sh"
 
 WORK="$(mktemp -d 2>/dev/null)" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 WORK="$(cd "$WORK" && pwd)"
@@ -87,6 +85,8 @@ for _s in "$VERDICT:vrd_main" "$VALIDATOR:vab_main"; do
   esac
 done
 if [ -n "$vp_pre" ]; then echo "SKIP: subject predates the in-process wrap:$vp_pre"; fx_skip_exit "$HERE"; fi
+echo "HERMETIC-CONSUMED core/scripts/verdict.sh"
+echo "HERMETIC-CONSUMED core/scripts/validate-artifact-budget.sh"
 
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
 export FX_VAB="$VALIDATOR" # exported: inproc_run keeps exported variables and drops the rest

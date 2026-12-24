@@ -46,7 +46,6 @@ for c in "$ROOT/core/hooks/ai-dlc-snapshot-edit-deny.sh" "$ROOT/.claude/hooks/ai
 done
 [ -n "$HOOK" ] || { echo "FIXTURE ERROR: ai-dlc-snapshot-edit-deny.sh not found in either layout" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "FIXTURE BROKEN: jq not found; the hook fails open without it, so no deny cell could fire" >&2; exit 2; }
-echo "HERMETIC-CONSUMED $HOOK"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/snapshot-edit-deny.XXXXXX")" || exit 2
 
@@ -58,9 +57,15 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/snapshot-edit-deny.XXXXXX")" || exit 2
 # its whole body in this shell.
 grep -q '^sned_main() {$' "$HOOK"; _wd=$?
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK"; _wg=$?
-if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then echo "FIXTURE ERROR: cannot read $HOOK" >&2; exit 2; fi
-if [ "$_wd$_wg" != 00 ]; then echo "SKIP: $HOOK is not yet wrapped (sned_main and the source guard); the fixture ships ahead of its subject"; fx_skip_exit "$HERE"; fi
-inproc_load "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; exit 2; }
+if [ "$_wd" -gt 1 ] || [ "$_wg" -gt 1 ]; then echo "FIXTURE ERROR: cannot read $HOOK" >&2; rmdir "$WORK" 2>/dev/null; exit 2; fi
+case "$_wd$_wg" in # grep exits: 0 present, 1 absent
+  00) : ;;
+  11) echo "SKIP: $HOOK is not yet wrapped (sned_main and the source guard); the fixture ships ahead of its subject"; rmdir "$WORK" 2>/dev/null; fx_skip_exit "$HERE" ;;
+  *) bad "$HOOK carries one half of the in-process wrap (sned_main line, column-0 source guard, 0 = present: $_wd$_wg) -- a respelled subject this fixture cannot drive"
+     rmdir "$WORK" 2>/dev/null; report_end snapshot-edit-deny; exit 1 ;;
+esac
+echo "HERMETIC-CONSUMED $HOOK"
+inproc_load "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; rmdir "$WORK" 2>/dev/null; exit 2; }
 
 B='/proj/_bmad-output'; S='/proj/state'
 UNITS="EDIT WRITE MULTI NBEDIT STATEDIR BARE CASE HIST BAK NOTES XPIPE NBFILE"

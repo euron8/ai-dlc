@@ -14,7 +14,6 @@ WORK="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-echo "HERMETIC-CONSUMED $RV"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 
@@ -42,6 +41,7 @@ case "$_wg1$_wg2" in
   *) bad "$RV carries one half of the in-process wrap (lr_main line: rc $_wg1, column-0 source guard: rc $_wg2) -- a respelled subject this fixture cannot drive"
      report_end ledger-reverify-unfalsifiable ;;
 esac
+echo "HERMETIC-CONSUMED $RV"
 inproc_load "$RV" || { echo "FIXTURE BROKEN: sourcing $RV defined nothing" >&2; exit 2; }
 declare -F lr_main >/dev/null || { echo "FIXTURE BROKEN: $RV defined no lr_main when sourced" >&2; exit 2; }
 
