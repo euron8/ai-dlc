@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1390.0] - 2026-12-23
+
+### Checking what the operator said reads the right transcripts first, and a lead continued after a compaction is again kept out of product code (BL-1371)
+
+- For any project running the pipeline: when a Stop hook, a gate or an edit guard checks that the operator really said some quoted words at a stated time, it now opens the session transcripts that can hold that time first. When the words are there, the rest are not read in full: at most the first 256 KiB of each is read, to date it, and one last written well before that time is not opened. Before, the check read every transcript the project had kept, or every one written since a given date.
+- The answer does not change. A quote that is not found there is still checked against every transcript before it is refused. Refusing a made-up quote costs what it did plus those first 256 KiB reads. A PASS answered from the first group now reads `scanned N transcript(s) from <corpus>, of M`: N were read, of the M there are. A project sees that line in the gate's output.
+- One narrow difference: a damaged record in a transcript from another time no longer turns a good citation into a tool error.
+- A pipeline lead that continues in a new session file after a compaction is again denied edits to product code, as the lead was before the compaction. A session that also shows the updater's skill is left alone.
+- For anyone changing AI/DLC itself: the build now fails when the line that recognises a continued lead differs between the four hooks that carry it, is missing from one, or appears in another of the eleven hooks that work out which kind of session is running.
+- No run time is claimed.
+
 ## [0.1389.0] - 2026-12-23
 
 ### A test started by hand waits for a worker slot like every other run (BL-1376)

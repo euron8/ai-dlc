@@ -387,7 +387,7 @@ case "$TOOL_NAME" in Agent|Task|Skill|TaskCreate) ADVANCING_TOOL=1 ;; esac
 # carries; and a current call that is not `Skill ai-dlc`, plugin-qualified included. Matching too much only runs the
 # check. AIDLC_SESSION=0 IS NOT THAT EVIDENCE: it is also the value for a transcript that is unset, missing, empty or
 # unreadable, and for every form the marker scan does not match; each of those still runs the check.
-# The INVOKED line is the one ai-dlc-continue.sh and ai-dlc-pause.sh carry. Its answer stays in PLAIN_SESSION and never
+# The INVOKED line is the one ai-dlc-continue.sh, ai-dlc-pause.sh and ai-dlc-gate-remediation-guard.sh carry (I126). Its answer stays in PLAIN_SESSION and never
 # sets AIDLC_SESSION: Check 2z reads that flag and would deny the continued lead's writes until it read the router again.
 PLAIN_SESSION=0
 if [ "$ADVANCING_TOOL" -eq 1 ]; then

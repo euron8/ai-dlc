@@ -245,7 +245,8 @@ g pending-offset.md 50 real.jsonl 0 "(w) an offset stamp naming the same instant
 # of files minutes apart. Two differently-named directories would be separated by an output that
 # merely echoed its own argument, which is blind to exactly the thing that moves.
 #
-# ASSERT THE VALUE THAT VARIES, NEVER THE SENTENCE. `1 transcript(s)` against `2 transcript(s)`
+# ASSERT THE VALUE THAT VARIES, NEVER THE SENTENCE. The corpus size M of `scanned N transcript(s)
+# from <corpus>, of M` (N is 1 in both runs: the added file is outside the cited window): `, of 1` against `, of 2`
 # over one byte-identical pending.md is a difference no constant can produce -- and the DIFFER
 # assertion beside it is what makes this an arm rather than two hardcoded strings, since a reader
 # printing the same line on every run satisfies neither.
@@ -266,8 +267,8 @@ pass_corpus_pair() {  # $1 validator  -> 0 if the PASS output moves with the cor
   # output says nothing about which side of the pair produced it.
   [ "$md5a" = "$md5b" ] || PCP_WHY="$PCP_WHY [pending.md moved between the runs: $md5a vs $md5b]"
   [ "$ra" -eq 0 ] && [ "$rb" -eq 0 ] || PCP_WHY="$PCP_WHY [not both PASS: rc=$ra,$rb]"
-  grep -qF -- "1 transcript(s)" <<<"$a" || PCP_WHY="$PCP_WHY [run A does not report its 1-file corpus]"
-  grep -qF -- "2 transcript(s)" <<<"$b" || PCP_WHY="$PCP_WHY [run B does not report its 2-file corpus]"
+  grep -qF -- ", of 1" <<<"$a" || PCP_WHY="$PCP_WHY [run A does not report its 1-file corpus]"
+  grep -qF -- ", of 2" <<<"$b" || PCP_WHY="$PCP_WHY [run B does not report its 2-file corpus]"
   [ "$a" != "$b" ] || PCP_WHY="$PCP_WHY [both PASSes are byte-identical over two different corpora]"
   [ -z "$PCP_WHY" ]
 }

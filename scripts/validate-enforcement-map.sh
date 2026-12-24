@@ -8654,7 +8654,15 @@ fi
 #
 # THE SPAN MUST BE FOUND IN EVERY BOUND HOOK, exactly once, and be a LAST_SKILL= scan, so a
 # broken extractor (two empty strings compare equal) reports OPENERS or EMPTY, never SAME.
+#
+# THE ATTACHMENT LINE IS BOUND TOO. A lead continued after a compaction in a new transcript has no
+# marker there, only the harness's `invoked_skills` attachment, and the hooks named in i126_carriers
+# read it with one `INVOKED=` line. Each carrier holds exactly one line that starts `INVOKED=` after
+# its indentation, all byte-identical once that is stripped. A bound hook that is no carrier and holds
+# one fails: either it is a fifth copy nothing compares, or its answer is unused and the line goes.
+# A hook that takes the line on purpose is appended to i126_carriers.
 i126_hooks="core/hooks/ai-dlc-acknowledge.sh core/hooks/ai-dlc-pause.sh core/hooks/ai-dlc-continue.sh core/hooks/ai-dlc-advisor-gate.sh core/hooks/ai-dlc-recover.sh core/hooks/ai-dlc-recover-gate.sh core/hooks/ai-dlc-postcompact.sh core/hooks/ai-dlc-gate-remediation-guard.sh core/hooks/ai-dlc-inflight-row.sh core/hooks/ai-dlc-dispatch-guard.sh core/hooks/ai-dlc-commit-inflight-guard.sh"
+i126_carriers="core/hooks/ai-dlc-acknowledge.sh core/hooks/ai-dlc-continue.sh core/hooks/ai-dlc-pause.sh core/hooks/ai-dlc-gate-remediation-guard.sh"
 i126_open='>>> I126 SESSION-MARKER SCAN: the next line, byte-identical in every bound hook >>>'
 # ONE awk, ONE fork: the bound hooks are its file arguments, and it prints one `real <verdict>`
 # line. Every assignment and read here is a builtin.
@@ -8666,7 +8674,10 @@ function start(g, u) {
 FNR == 1 { start("real", FILENAME) }
 want                   { l = $0; sub(/^[[:space:]]+/, "", l); got[cur] = l; want = 0 }
 index($0, m)           { cnt[cur]++; if (cnt[cur] == 1) want = 1 }
+/^[[:space:]]*INVOKED=/ { l = $0; sub(/^[[:space:]]+/, "", l); inv[cur] = l; ninv[cur]++ }
 END {
+  nc = split(c4, car, " ")
+  for (i = 1; i <= nc; i++) isc[car[i]] = 1
   for (k = 1; k <= ng; k++) {
     g = order[k]; v = ""; first = ""
     for (i = 1; i <= gn[g]; i++) {
@@ -8677,6 +8688,14 @@ END {
       if (i == 1) first = l
       else if (l != first) { v = "DIFFER"; break }
     }
+    if (v == "" && nc < 2) v = "INVOKED-CARRIERS:" nc
+    for (i = 1; v == "" && i <= nc; i++) {
+      u = g SUBSEP car[i]
+      if (ninv[u] + 0 != 1) v = "INVOKED-LINES:" car[i] ":" (ninv[u] + 0)
+      else if (inv[u] != inv[g SUBSEP car[1]]) v = "INVOKED-DIFFER:" car[i]
+    }
+    for (i = 1; v == "" && i <= gn[g]; i++)
+      if (!(gu[g, i] in isc) && ninv[g SUBSEP gu[g, i]] > 0) v = "INVOKED-STRAY:" gu[g, i]
     if (v == "") v = (gn[g] < 2) ? "TOO-FEW" : "SAME"
     print g " " v
   }
@@ -8689,7 +8708,7 @@ if [ -n "$i126_missing" ]; then
     err "I126 cannot find bound hook(s):${i126_missing}. A missing hook leaves the others compared among themselves, which reads as agreement."
 else
   # shellcheck disable=SC2086
-  i126_out="$(awk -v m="$i126_open" "$I126_AWK" $i126_present 2>/dev/null)" || tool_fail $? "I126 could not read the open-pass readers"
+  i126_out="$(awk -v m="$i126_open" -v c4="$i126_carriers" "$I126_AWK" $i126_present 2>/dev/null)" || tool_fail $? "I126 could not read the open-pass readers"
   i126_v=""
   while IFS=' ' read -r i126_g i126_r; do
     [ "$i126_g" = real ] && i126_v="$i126_r"
@@ -8699,6 +8718,10 @@ else
       DIFFER) err "I126 the ai-dlc session-marker scan has FORKED between the bound hooks ($i126_hooks). Each answers 'is this an /ai-dlc session, the updater, or neither' for the same transcript; one copy drifting means one hook pauses or blocks a session another lets through. Make the line after each '$i126_open' marker byte-identical (leading whitespace aside)." ;;
       OPENERS:*) err "I126 expected exactly ONE '$i126_open' marker per bound hook; got ${i126_v#OPENERS:}. Zero means the marker moved and this arm scans nothing; more than one means the hook asks the question in two places." ;;
       EMPTY:*) err "I126 the line after the marker in ${i126_v#EMPTY:} is not a LAST_SKILL= scan. The marker sits on the line ABOVE the scan; anything else between them makes this arm compare the wrong line." ;;
+      INVOKED-LINES:*) err "I126 expected exactly ONE line starting \`INVOKED=\` in each hook that reads the \`invoked_skills\` attachment ($i126_carriers); got ${i126_v#INVOKED-LINES:}. Zero means that hook no longer sees a lead continued after a compaction, or left the bound set, and the other copies then agree among themselves." ;;
+      INVOKED-DIFFER:*) err "I126 the \`INVOKED=\` line has FORKED: ${i126_v#INVOKED-DIFFER:} differs from ${i126_carriers%% *}. One hook would then treat a continued lead as the pipeline's and another would not. Make the line byte-identical in $i126_carriers (leading whitespace aside)." ;;
+      INVOKED-STRAY:*) err "I126 ${i126_v#INVOKED-STRAY:} holds an \`INVOKED=\` line and is not in i126_carriers, so nothing compares that copy. Append the hook to i126_carriers if its outcome depends on the answer; otherwise delete the line." ;;
+      INVOKED-CARRIERS:*) err "I126 i126_carriers names ${i126_v#INVOKED-CARRIERS:} hook(s); fewer than two compares nothing." ;;
       *) err "I126 unexpected verdict '$i126_v'." ;;
     esac
 fi
