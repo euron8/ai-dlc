@@ -336,6 +336,75 @@ else bad "LIFT: an unverifiable operator quote lifted the deny — S290 rebuilt 
 rm -rf "$W"
 
 # =============================================================================
+# GW -- WHICH SPRINT DIRECTORIES THE LIFT SEARCHES. One valid record (nonce, dispatched id, live
+# FAIL), moved between directories; the pass's sprint is the `-s<N>-` of its own gate_series_id.
+# =============================================================================
+seed open-fail
+TR="$W/transcript.jsonl"
+printf '{"type":"assistant","content":"dispatching"}\n{"agent_id":"remediator@session-abc123"}\n' > "$TR"
+GW_V="$W/_bmad-output/gate-adjudication/story-20260811T193044Z.verdict.json"
+GW_REC=""
+gw_series() { # <gate_series_id>: written into the seeded verdict, and read back
+  jq --arg s "$1" '.gate_series_id = $s' "$GW_V" > "$GW_V.tmp" && mv "$GW_V.tmp" "$GW_V"
+  [ "$(jq -r '.gate_series_id' "$GW_V")" = "$1" ] \
+    || { echo "FIXTURE BROKEN: gate_series_id '$1' did not land in the seeded verdict" >&2; exit 2; }
+}
+gw_record() { # <directory name>: the valid record there, and nowhere else
+  [ -z "$GW_REC" ] || rm -f "$GW_REC"
+  GW_REC="$W/_bmad-output/planning-artifacts/$1/gate-story-repair-p1.md"
+  mkdir -p "${GW_REC%/*}"
+  printf 'gate_nonce: story-20260811T193044Z\nremediator_agent_id: remediator@session-abc123\nrepaired_checks: 7, 3a\n' > "$GW_REC"
+}
+gw_series story-s302-20260811T193044Z
+
+gw_record s302
+OUT="$(drive "$W" Edit "$W/$ART" "" "$TR")"
+if denied "$OUT"; then bad "GW1: a record in the pass's OWN sprint directory (s302) was not read, so a real repair no longer lifts"
+else ok "GW1: a record in the pass's own sprint directory (s302) is kept and lifts"; fi
+
+# The pipeline has moved on to 303, which holds a repair record for some other pass.
+mkdir -p "$W/_bmad-output/planning-artifacts/s303"
+printf 'gate_nonce: story-20260901T101010Z\nremediator_agent_id: remediator@session-abc123\nrepaired_checks: 7\n' \
+  > "$W/_bmad-output/planning-artifacts/s303/gate-plan-repair-p1.md"
+printf 'sprint: 303\n' > "$W/_bmad-output/planning-artifacts/sprint-status.yaml"
+printf 'sprint: 303\n' > "$W/_bmad-output/implementation-artifacts/sprint-status.yaml"
+OUT="$(drive "$W" Edit "$W/$ART" "" "$TR")"
+if denied "$OUT"; then bad "GW2: with sprint 303 current, the older owed pass's own record (s302) was not read -- the skip is keyed on the current sprint"
+else ok "GW2: with sprint 303 current and its own record beside it, an owed s302 pass's record in s302 is kept and lifts"; fi
+
+gw_record s303
+OUT="$(drive "$W" Edit "$W/$ART" "" "$TR")"
+if denied "$OUT"; then bad "GW3: a record in a HIGHER sprint directory (s303) than the s302 pass was not read"
+else ok "GW3: a record in a higher sprint directory (s303) than the s302 pass is kept and lifts"; fi
+
+# Two records under s301 and one under s300: three files, two directories. The added two name another pass.
+gw_record s301
+GW_OLD="$W/_bmad-output/planning-artifacts/s301/gate-plan-repair-p1.md"
+GW_OLDER="$W/_bmad-output/planning-artifacts/s300/gate-plan-repair-p1.md"
+mkdir -p "${GW_OLDER%/*}"
+printf 'gate_nonce: plan-20260701T101010Z\nremediator_agent_id: remediator@session-abc123\nrepaired_checks: 7\n' > "$GW_OLD"
+cp "$GW_OLD" "$GW_OLDER"
+OUT="$(drive "$W" Edit "$W/$ART" "" "$TR")"
+if ! grep -qF 'gate_nonce: story-20260811T193044Z' "$GW_REC" 2>/dev/null; then
+  bad "GW5: FIXTURE BROKEN: no record naming the live nonce is on disk under s301, so the deny proves nothing"
+elif [ ! -s "$GW_OLD" ] || [ ! -s "$GW_OLDER" ]; then
+  bad "GW5: FIXTURE BROKEN: the second s301 record or the s300 record is not on disk, so a count of files equals a count of directories"
+elif ! denied "$OUT"; then bad "GW5: a record in a lower sprint directory (s301) than the s302 pass was read"
+elif ! awk -v want='older sprint directories not searched: 2, because gate pass story-20260811T193044Z belongs to sprint 302' \
+       '/^## / { e = index($0, "GATE_REMEDIATION_DENIED") } e && index($0, want) { f = 1 } END { exit !f }' \
+       "$W/_bmad-output/pipeline-continuation-log.md"; then
+  bad "GW5: the deny stands, but its GATE_REMEDIATION_DENIED entry does not say that 2 older sprint directories were not searched"
+else ok "GW5: a record in a LOWER sprint directory (s301) than the s302 pass is skipped, the deny stands, and its log entry says 2 older sprint directories (three records) were not searched; GW1 is the twin, the same record under s302, which lifts"; fi
+rm -f "$GW_OLD" "$GW_OLDER"
+
+gw_series story-20260811T193044Z
+gw_record s5
+OUT="$(drive "$W" Edit "$W/$ART" "" "$TR")"
+if denied "$OUT"; then bad "GW4: the pass's gate_series_id carries no sprint, and a record in s5 was skipped on a sprint nobody could read"
+else ok "GW4: the pass's gate_series_id carries no sprint, so every directory is kept and a record in s5 lifts"; fi
+rm -rf "$W"
+
+# =============================================================================
 # THE LIFT, WITH THE VERIFIER PRESENT — the branch arm 6 above can never reach.
 # =============================================================================
 # Arm 6 is the `[ -f "$STEER_SCRIPT" ]` guard failing: the seed leaves

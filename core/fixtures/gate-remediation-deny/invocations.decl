@@ -2,8 +2,9 @@
 # 824 -> 860 and 185 -> 200 (BL-989): arm RR's 13 unmutated cells plus rr-docdrift's drive of the real hook (+14 on the hook row), the copied-hook control, 17 plain-run drives of hook mutant copies and one seed; receipt-bl989.sh's own start, its seed and its drive of the hook (+1 on the hook row) -- +36 in all.
 # 241 -> 238 (BL-878): arm MD's three splits run in process.
 # 246 -> 250 and 201 -> 205 (BL-1371): the four 3b-continued drives, each with one start of the scan-roots resolver.
-250 *
+# 250 -> 251 and 205 -> 210 (BL-1377): cells GW1 to GW5, one seed and five drives.
+251 *
 2 core/hooks/ai-dlc-gate-remediation-guard.sh
-205 inproc:core/hooks/ai-dlc-gate-remediation-guard.sh
+210 inproc:core/hooks/ai-dlc-gate-remediation-guard.sh
 0 core/scripts/partition-document.sh
 3 inproc:core/scripts/partition-document.sh
