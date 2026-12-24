@@ -1,0 +1,3 @@
+# Every row set from one counted run (scripts/seed-verdict-store.sh) of this change.
+# `*` is run.sh, the wrapper and launcher starts of the cells, and the `/bin/bash -c pwd` starts the unit tests make.
+14 *

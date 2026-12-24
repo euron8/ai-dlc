@@ -582,6 +582,27 @@ rend() { awk -F'\t' "$a0_pd" <<<"$1"; }
   && [ "$(rend "$ap19")" = 'PREDICATE-STABLE  toy-allpass.sh  population: root=`_bmad-output` corpus=`*pass[0-9]*` series=`s/pass[0-9]+.*$/pass/`; records of closed sprints are set aside as historical, count in the row of the detector' ]
 arm "19-14 a STABLE row renders the fixed phrase and neither the count nor the sprint" $? "$(rend "$ap19") // $(rend "$apn")"
 
+# ---- PART 20: THE SHIPPED MANIFEST CARRIES THE PYTHON PACKAGE AND THE CONVERGENCE VALIDATOR'S SIBLINGS -----------
+# Over seed.sh's distpk, whose toys turn the files beside them into verdict tokens. The base side lacks the package.
+DK="$ROOT/distpk"; CK="$ROOT/conspk"
+BK="$(git -C "$DK" rev-parse HEAD~1)"; TK="$(git -C "$DK" rev-parse HEAD)"
+[ -n "$BK" ] && [ -n "$TK" ] || { echo "FIXTURE ERROR: distpk refs unresolvable" >&2; exit 2; }
+outpk="$(pd "$RG/predicate-differential.sh" "$DK" "$BK" "$TK" "$CK")"
+ck "20a the convergence validator runs beside its six shell siblings, and beside the package once a release has it" \
+  "verdict tokens [ERA,MERGE,PARTDOC,PARTSUB,RECORD,SEAL,] -> [ERA,MERGE,PARTDOC,PARTSUB,PKG,PKGSUB,PYEXEC,RECORD,SEAL,] under validate-adversarial-convergence.sh" "$outpk"
+ck "20b the gate-adjudication validator is given the package too" \
+  "verdict tokens [FAIL,] -> [PASS,] under validate-gate-adjudication.sh" "$outpk"
+# Where neither side has the package, naming it changes nothing: distga answered through a manifest without the names.
+PKW=' core/scripts/py-exec.sh core/scripts/ai_dlc/'
+nopk="$(sed "s|$PKW\$||" "$MAN")"
+outgn="$(pd "$(mkrecon "$nopk")/predicate-differential.sh" "$DG" "$BG" "$MG" "$CG")"
+if [ "$(grep -c "^reads: .*$PKW\$" "$MAN")" -eq 2 ] && ! grep -qF "$PKW" <<<"$nopk" \
+   && has "PREDICATE-RECLASSIFIES	validate-gate-adjudication.sh" "$outga" && [ "$outga" = "$outgn" ]; then
+  ok "20c with no package on either side the two sites answer as they do without its names"
+else
+  bad "20c with no package on either side the two sites answer as they do without its names"; diff <(printf '%s\n' "$outgn") <(printf '%s\n' "$outga")
+fi
+
 # ---- THE PROGRAM STARTS, EACH AGAINST ITS IN-PROCESS PASS ----------------------------------------
 # twin <cell> <exit> <out|err> <text> <copy> [args...]: the subject as a program under FXCELL=cli-<cell>, against the pass
 # pd_ip kept under the same name. Holds when stdout, stderr and exit are byte-identical, the exit is <exit>, and the

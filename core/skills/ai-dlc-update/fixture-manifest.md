@@ -170,6 +170,7 @@ core_manifest:
   - core/fixtures/emit-report-refusal/**
   - core/fixtures/relabel-theirs-collision/**
   - core/fixtures/pull-resolve-empty-range/**
+  - core/fixtures/py-unit/**
   - core/fixtures/relocation-preclassify/**
   - core/fixtures/preclassify-rename-row/**
   - core/fixtures/requirements-step/**

@@ -124,6 +124,14 @@ for f in "$SRC"/*.py; do
   [ -f "$f" ] || continue
   cp "$f" "$WORK/scripts/" && cp "$f" "$WORK/scripts/ai-dlc/" || exit 2
 done
+# The Python package a wrapper runs, beside it in both layouts. Absent on a consumer that has not received it.
+if [ -d "$SRC/ai_dlc" ]; then
+  while IFS= read -r f; do
+    for _d in "$WORK/scripts" "$WORK/scripts/ai-dlc"; do
+      mkdir -p "$_d/${f%/*}" && cp "$SRC/$f" "$_d/$f" || exit 2
+    done
+  done <<<"$(cd "$SRC" && find ai_dlc -name __pycache__ -prune -o -type f -print)"
+fi
 echo "HERMETIC-CONSUMED core/scripts/"
 
 # --- invocation table ----------------------------------------------------------

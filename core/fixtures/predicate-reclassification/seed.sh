@@ -436,4 +436,38 @@ printf '# no sprint key here\n' > "$CB/_bmad-output/implementation-artifacts/spr
 mkdir -p "$ROOT/elsewhere/_bmad-output/implementation-artifacts"
 printf 'sprint: 5\nstatus: in-progress\n' > "$ROOT/elsewhere/_bmad-output/implementation-artifacts/sprint-status.yaml"
 
+# ---- THE PACKAGE WORLD (part 20): the incoming release adds py-exec.sh and the package ai_dlc/ -----------------
+# Both toys name what stands beside them, so a side's verdict tokens are the list of files the side was given. The six
+# shell siblings are there at both refs; py-exec.sh and ai_dlc/ (a file in it, and one in a directory below) only at HEAD.
+DK="$ROOT/distpk"; CK="$ROOT/conspk"
+mkdir -p "$DK/core/scripts" "$CK/_bmad-output/planning" "$CK/_bmad-output/gate-adjudication/s1"
+cat > "$DK/core/scripts/validate-adversarial-convergence.sh" <<'PRED'
+#!/usr/bin/env bash
+d="${0%/*}"
+for m in PARTDOC:partition-document.sh PARTSUB:partition-subject.sh ERA:era-token.sh RECORD:resolve-record.sh \
+         MERGE:merge-adversarial-shards.sh SEAL:content-seal.sh PYEXEC:py-exec.sh PKG:ai_dlc/__main__.py PKGSUB:ai_dlc/tests/test_x.py; do
+  [ ! -f "$d/${m#*:}" ] || echo "FAIL (${m%%:*} -- PRESENT): $2"
+done
+exit 1
+PRED
+cat > "$DK/core/scripts/validate-gate-adjudication.sh" <<'PRED'
+#!/usr/bin/env bash
+d="${0%/*}"; v=FAIL
+[ -f "$d/py-exec.sh" ] && [ -f "$d/ai_dlc/__main__.py" ] && [ -f "$d/ai_dlc/tests/test_x.py" ] && v=PASS
+echo "VALIDATE-GATE-ADJUDICATION: $v"
+[ "$v" = PASS ]
+PRED
+for f in partition-document partition-subject era-token resolve-record merge-adversarial-shards content-seal; do printf '# %s\n' "$f" > "$DK/core/scripts/$f.sh"; done
+git -C "$DK" init -q 2>/dev/null
+git -C "$DK" config user.email fixture@example.invalid
+git -C "$DK" config user.name fixture
+git -C "$DK" add -A >/dev/null
+git -C "$DK" commit -qm "base: no package" >/dev/null
+mkdir -p "$DK/core/scripts/ai_dlc/tests"
+for f in py-exec.sh ai_dlc/__main__.py ai_dlc/tests/test_x.py; do printf '# %s\n' "$f" > "$DK/core/scripts/$f"; done
+git -C "$DK" add -A >/dev/null
+git -C "$DK" commit -qm "theirs: the package arrives" >/dev/null
+printf 'x\n' > "$CK/_bmad-output/planning/prd-adversarial-p1.md"
+printf '{}\n' > "$CK/_bmad-output/gate-adjudication/s1/p1.verdict.json"
+
 printf '%s\n' "$ROOT"

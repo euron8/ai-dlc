@@ -1,0 +1,17 @@
+# run.sh's own, then git and python3, which the package's tests start.
+awk
+bash
+cat
+chmod
+cp
+dirname
+env
+grep
+ln
+mkdir
+mktemp
+rm
+sed
+tail
+git
+python3

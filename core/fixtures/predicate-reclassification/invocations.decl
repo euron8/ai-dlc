@@ -1,7 +1,7 @@
 # Set from one counted run (scripts/seed-verdict-store.sh), part 19 included: 80 `*` starts over its four drives
 # (27, 25, 25, 3): one sprint-status.sh each, and two starts of a site's toy per judged series.
-242 *
+248 *
 # The three `cli` cells of cells.decl.
 3 core/skills/ai-dlc-update/reconcile/predicate-differential.sh
 # 28 cases, plus the in-process sides of cli-usage and cli-nolib; cli-rows compares the first case's pass.
-30 inproc:core/skills/ai-dlc-update/reconcile/predicate-differential.sh
+32 inproc:core/skills/ai-dlc-update/reconcile/predicate-differential.sh
