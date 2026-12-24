@@ -56,6 +56,8 @@ core/skills/ai-dlc/escalations.md
 # The shipping escalation-status validator, installed into world a by round d (arms p2, p3).
 core/scripts/validate-escalation-status-vocabulary.sh
 core/fixtures/lib/preamble.sh
+# The operator-history reader pull.sh merge-approval runs from the consumer, installed into world a-ma (arms ma-*).
+core/scripts/timed-decision.sh
 # The machinery classifier pull.sh runs from the hr variants' dist, and the manifest it reads (hr-k arms).
 !core/scripts/core-paths.sh
 core/skills/ai-dlc/core-manifest.md

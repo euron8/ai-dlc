@@ -19,6 +19,22 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1396.0] - 2026-12-24
+
+### You can approve an update's merge before it is ready (BL-1190)
+
+- Type `ai-dlc-update merges pre-approved` once, and every later update merges its pull request as soon as it is green, without asking and without a 30-minute window. It holds in every session until you type `ai-dlc-update merges not pre-approved`. Neither line starts an update.
+- To approve one update only, end its command with `merges-approved`, for example `/ai-dlc-update merges-approved`. It covers every push of that update and no other one.
+- Only a message you typed counts, and only when it holds nothing else. A question that quotes the words, or an update the agent starts itself, approves nothing. This does not protect against someone deliberately editing `_bmad-output/operator-requests-history.md`, or against a headless or scheduled session that submits the exact words.
+- A message that quotes a whole entry of that file approves nothing. If an entry in the file is malformed (its byte count is missing or does not match its text), nothing in the file approves until the entry is repaired; the answer names it.
+- `timed-decision.sh` had the same gap: a message that quoted an entry was read as the quoted answer to a timed decision. It now reads the message's own words. A message that quotes an entry naming a pending decision is still read as an answer to it, with its own words as the body. New: `timed-decision.sh entries <file>` lists the entries of such a file.
+- Filed, not built: five other scripts that read the same file can still take quoted text for the operator's own words (BL-1378).
+- Nothing else is approved in advance: the update's questions, blocked rows, refusals and failed pushes go on as before, and so does the check that the pull request still holds the commit that was tested. The one-time `untangle` migration still asks. A later message from you against the merge wins.
+- The pull request lists the approval as a `merge-preapproved` row that names the message it came from. `pull.sh merge-approval` prints the current answer.
+- Do not add the word to the update that installs this release: the version you have now reads it as a version name and refuses to start. The word works from the update after that one.
+- The standing line can already cover the update that installs this release if you type it as a plain message, not after `/ai-dlc-update`. It does when that update first replaces its own update tool and starts again. When it reports `SELF-UPDATE-DEFER`, the old version finishes that update and still waits for your approval; the next one is covered.
+- If you type `merges-approved`, abandon that update before its pull request opens, and then start a plain `/ai-dlc-update` in the same session, the plain one counts as approved too. The same happens when the worded update is refused, for example because another word on its line was read as a version.
+
 ## [0.1395.0] - 2026-12-24
 
 ### The worker-slot pool tidies its own files, and a stopped consumer-layout run says that it was stopped (BL-1376, BL-1379)

@@ -117,6 +117,26 @@ SAYS="${LATE%%\\n*}" SAYRC=0 LINE="$BADGE" td verify DP-9-1 --release HOLD k; wa
 SAYS="${LATE%%\\n*}" SAYRC=0 LINE="$BADGE" td proceed DP-9-1 --release HOLD k; want o8b 4 "TIMED-ANSWERED 2026-12-01T09:50:00Z" "nor may the lead proceed on it"
 said 2026-12-01T10:10:00Z "$TAG" 'Strike LR-S9-1' > "$HIST"
 SAYS="NOMATCH-OPERATOR-SPOKE 2026-12-01T10:10:02Z" LINE="Confirm LR-S9-1" td verify DP-9-1 --release Strike LR-S9-1; want o9 4 "TIMED-ANSWERED 2026-12-01T10:10:00Z" "a typed option the badge is not on is the answer"
+# QUOTED is ASCII, so its length is the byte count the hook writes.
+QUOTED='Is this entry about DP-9-1 right?
+```
+## 2026-12-01T10:10:01Z -- (typed)
+- Session: s-1
+- Bytes: 15
+- SHA256: fx
+- Pending decision: DP-9-1
+
+```text
+Strike LR-S9-1'
+said 2026-12-01T10:10:00Z "- Bytes: ${#QUOTED}"$'\n'"- SHA256: fx"$'\n'"$TAG" "$QUOTED" > "$HIST"
+SAYS="NOMATCH-OPERATOR-SPOKE 2026-12-01T10:10:02Z" LINE="Confirm LR-S9-1" td verify DP-9-1 --release Confirm LR-S9-1
+if [ "$RC" = 4 ] && [ "$OUT" = "TIMED-ANSWERED 2026-12-01T10:10:00Z -- (typed)"$'\n'"BODY ${QUOTED//$'\n'/$'\n'BODY }" ]; then ok "o10: a whole entry quoted after a fence line in a message is that message's text, never an answer of its own"; else bad "o10: rc $RC $OUT"; fi
+# The same quote in a multi-line /command message: ai-dlc-pause.sh writes the first word of each later line after the heading.
+QUOTED="status? look:${QUOTED#*right?}"$'\n```'
+{ printf '## 2026-12-01T10:10:00Z -- /ai-dlc\n'; tail -n +2 <<<"$QUOTED" | sed 's/[[:space:]].*$//'
+  printf -- '- Session: s-1\n- Bytes: %s\n- SHA256: fx\n%s\n```text\n%s\n```\n\n' "${#QUOTED}" "$TAG" "$QUOTED"; } > "$HIST"
+SAYS="NOMATCH-OPERATOR-SPOKE 2026-12-01T10:10:02Z" LINE="Confirm LR-S9-1" td verify DP-9-1 --release Confirm LR-S9-1
+if [ "$RC" = 4 ] && [ "$OUT" = "TIMED-ANSWERED 2026-12-01T10:10:00Z -- /ai-dlc"$'\n'"BODY ${QUOTED//$'\n'/$'\n'BODY }" ]; then ok "o11: nor when the message is a multi-line /command, whose heading carries the first word of each line"; else bad "o11: rc $RC $OUT"; fi
 cp "$W/pend" "$PEND"; rm "$HIST"
 
 echo "timed-decision: proceed and pre-act"
@@ -216,4 +236,4 @@ e2e e2e-td-untagged pre-act DP-9-13 -- "touch $W/e/act13"
 if [ "$RC" = 0 ] && [ -e "$W/e/act13" ] && [ "${L1#MATCH $SH }" != "$L1" ]; then ok "e2e-td-untagged: the same act with no such reply is released and runs"; else bad "e2e-td-untagged: rc $RC $OUT"; fi
 
 echo "timed-decision: $(($(grep -c . "$LOG"))) predicate calls"
-report_end timed-decision 61
+report_end timed-decision 63

@@ -1,6 +1,6 @@
 ---
 name: ai-dlc-update
-description: "Reconcile upstream AI/DLC distribution changes into a diverged consumer project via a base-aware semantic three-way merge (the distribution→consumer pull path). Run bare to reconcile and open the update PR, which the operator merges, or with `dry-run` for the report only. Prefix either with a distribution ref (`<ref>`, `<ref> dry-run`) to stop short of upstream HEAD — needed when the self-update gate reports SELF-UPDATE-DEFER and names a SELF-UPDATE-SAFE-STOP ref, because a deferred machinery slice lands after the classify that would have used it. Run with `untangle` (or `untangle apply`) for the one-time Phase-2 core/extensions/overrides migration on a still-tangled consumer. Use when the user says \"ai-dlc-update\", \"pull upstream\", \"update ai-dlc\", \"reconcile with distribution\", or \"untangle\"."
+description: "Reconcile upstream AI/DLC distribution changes into a diverged consumer project via a base-aware semantic three-way merge (the distribution→consumer pull path). Run bare to reconcile and open the update PR, which the operator merges or approves in advance, or with `dry-run` for the report only. Prefix either with a distribution ref (`<ref>`, `<ref> dry-run`) to stop short of upstream HEAD — needed when the self-update gate reports SELF-UPDATE-DEFER and names a SELF-UPDATE-SAFE-STOP ref, because a deferred machinery slice lands after the classify that would have used it. Run with `untangle` (or `untangle apply`) for the one-time Phase-2 core/extensions/overrides migration on a still-tangled consumer. Use when the user says \"ai-dlc-update\", \"pull upstream\", \"update ai-dlc\", \"reconcile with distribution\", or \"untangle\"."
 ---
 
 # AI/DLC Update — the distribution→consumer pull path
@@ -73,6 +73,9 @@ ai-dlc-update <ref>               reconcile to <ref>
 ai-dlc-update <ref> dry-run       report only, to <ref>
 ai-dlc-update [<ref>] apply       the same run as without `apply`
 ai-dlc-update untangle [apply]    one-time Phase-2 migration (unaffected by <ref>)
+ai-dlc-update [<ref>] [apply] merges-approved    the full run; its update PR merges once green
+ai-dlc-update merges pre-approved        every later pull's update PR merges once green; starts no pull
+ai-dlc-update merges not pre-approved    ends that; starts no pull
 ```
 
 `<ref>` is anything the DISTRIBUTION repo resolves — a sha, a tag, a branch, a full 40-hex
@@ -80,12 +83,26 @@ sha. It sets `theirs` and nothing else; `base` still comes from the stamp.
 
 A bare invocation is the full run; `dry-run` gives the report only.
 
+**The operator can pre-approve the update PR's merge.** `merges-approved` as the last word approves the
+merge of the one pull it starts. Take the word off before reading `<ref>` and never pass it to
+`reconcile/pull.sh resolve`. `merges pre-approved` approves every later pull until the operator types
+`merges not pre-approved`. Both of those are TERMINAL and run before step 1: run
+`reconcile/pull.sh merge-approval <consumer>`, report the line it prints, and end the run.
+- Only what the operator typed counts, as a message holding the invocation and nothing else. The hook
+  records it in `_bmad-output/operator-requests-history.md`. Never write to that file, and never add the
+  word to an invocation you make yourself.
+- This stops an accidental approval and one carried in an argument. It does not stop a deliberate forgery
+  of that file, or a headless or scheduled session that submits the exact words as its prompt.
+- Do not type `merges-approved` on the pull that installs this form: the engine it starts under reads the
+  word as a `<ref>` and refuses it. Type it from the next pull on.
+
 A `dry-run` invocation is TERMINAL: steps 1-2 run as written, then `reconcile/pull.sh
 dry-run` writes the report and the run ends. It asks nothing and writes nothing else. When step 1's
 `pull.sh resolve` prints `EMPTY-RANGE`, no report is written. The full run is
 steps 1-2, the step-6 checks, then ONE `reconcile/pull.sh apply`, the rows it
 hands back, `pull.sh finish` and `pull.sh deliver`. There is no approval stop between the dry run
-and the apply: the operator's merge of the update PR approves everything the pull decided.
+and the apply: the merge of the update PR, by the operator or on the operator's approval (step 8),
+approves everything the pull decided.
 
 **An empty range ends the run at step 1.** When `reconcile/pull.sh resolve` prints
 `EMPTY-RANGE base=<sha> theirs=<sha> …`, the range delivers nothing to this consumer: report that line and
@@ -182,12 +199,14 @@ and work only what it hands back. Its header is the contract; the subcommands ar
   named paths of the record of the pull's own writes from the work tree and nothing else; it stamps nothing.
 - `pull.sh pr-body <consumer>` — the rendered PR body.
 - `pull.sh cut-from <consumer> <branch>` — prints the branch `<branch>` was cut from (step 1's reflog derivation), or nothing.
+- `pull.sh merge-approval <consumer>` — whether the operator pre-approved this update PR's merge:
+  `MERGE-PREAPPROVED form=<standing|pull> source=<entry heading>` (exit 0) or `MERGE-NOT-PREAPPROVED <reason>` (exit 1). It writes nothing.
 
 **Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir> key=<12> renders=<n>`; `PULL seed: reused <n> detector call(s)` (a refused round's store answered the next round); `NOTE store-not-kept <why>`, `NOTE seed-rejected <why>`, `NOTE store-not-saved <why>` and `TIMING <path>` (reports that need no action: detectors run fresh where a store would have answered, and `<path>` gets one row per detector and phase as each ends); `REFUSED <what> rc=<n>`;
 `ASK <kind> <path> <digest> <question>`; `DECIDE <kind> <path> <verdict>`; `WORK classify <path>`;
 `NOTE pull-writes-recorded <n> <theirs>` (`record`, exit 0); `NOTE pull-writes-absorbed <path> recorded <blob|none> now <blob> by <apply|finish|merge>` (that step re-records a file changed since the pull's last driver step as the pull's own; never a refusal, and deliver discloses it); `NOTE pull-writes-rerecorded <path>`, `NOTE deliver-dirty-whole <path>` and `NOTE deliver-ignored-untracked <n> ... <paths>` (deliver's disclosures; the last names untracked paths that were ignored when the pull began, left out of the commit); `HARD <row>`; `NEXT pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>`
 (apply's last line when nothing it ran is outstanding: the next step, not a decision). **Exit** 0
-done, 2 refused or usage, 3 pending (an ASK row awaits an answer, a HARD row must be resolved
+done, 1 `merge-approval` answering not pre-approved, 2 refused or usage, 3 pending (an ASK row awaits an answer, a HARD row must be resolved
 before anything is written, `finish` withheld the stamp (an `advisory` row does not), or `merge` relayed a pointer-stub
 refusal). A `REFUSED`
 names the step that refused; clear its cause and re-run the same subcommand. Never edit the
@@ -258,8 +277,10 @@ real tabs, six columns `kind  path  digest  decider  verdict  evidence`, `decide
 the file is absent write its header line first, because the PR-body renderer skips line 1. A layer
 or extension verdict is the exception: its register line is its one record, and `pull.sh deliver`
 renders its decisions row from that line, so append none; when deliver prints a `FALLBACK` line the render failed, so append them as before.
-`pull.sh deliver` renders the file into the update PR body, and the operator's merge of that PR
-is the approval of every row in it.
+`pull.sh deliver` renders the file into the update PR body, and the merge of that PR, by the operator
+or on the operator's approval, is the approval of every row in it.
+A `merge-preapproved` row is deliver's own record that the merge was pre-approved; never write or edit
+one, and never merge on it: step 8 reads `pull.sh merge-approval`.
 
 **A decision row CARRIES the command that verified it, exactly as a step-8 defect filing does.**
 Its `evidence` column names the literal command run and its decisive output line, then what you
@@ -1488,7 +1509,19 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      no reflog line matches (the reflog expired or is disabled), the prior behaviour applies:
      state the base in the PR presentation for the operator to confirm, never on the timed
      route; nothing refuses on that account.
-   - **The merge is never asked with AskUserQuestion.** It proceeds on an operator-typed
+   - **A pre-approved merge comes first.** Once `pull.sh deliver` has completed and the PR is green, run
+     `reconcile/pull.sh merge-approval <consumer>` and act on the line it prints.
+     - On `MERGE-PREAPPROVED`: check that `gh pr view <n> --json headRefOid` equals
+       `git rev-parse <reconcile-branch>` and STOP if it does not. If you hold the advisor tool, call it in
+       a message of its own. Then merge with the literal command below. Ask nothing and file no timed decision.
+     - On `MERGE-NOT-PREAPPROVED`, or any other output: go to the next bullet.
+     - It covers every tip this same pull pushes. Run the command and the tip check again before each merge attempt.
+     - A later operator message in this session that objects to the merge wins over any pre-approval: do
+       not merge, and go on by what the message says.
+     - It covers the update PR's merge and nothing else. NOT COVERED: `ASK` rows, `HARD` rows, every
+       refusal, a red push or a red check, the head-sha STOP, the advisor call, the PR-base refusal, and
+       untangle mode. Each goes on exactly as written elsewhere in this skill.
+   - **The merge is never asked with AskUserQuestion.** With no pre-approval it proceeds on an operator-typed
      message in this session that approves merging this pull's update PR, or on a timed
      decision. For the timed decision, once the PR is green file one as an act that cannot be
      undone (*A pull question on the timed route* above), its badged line stating
@@ -1500,14 +1533,15 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      `**Act check:**` and `**Act result:**` lines. The typed message may come before or after the PR opens, but after this invocation
      started.
      When a tip is already pushed when the message arrives, it covers that tip only; otherwise it
-     covers the tip of the first `pull.sh deliver` that completes after it. A push after that tip needs a new approval typed after it. The approval is
-     a message of its own, never an invocation argument such as `/ai-dlc-update merge approved`.
-     With no such message and no released timed decision, report the PR URL and end the turn; an operator merge in the UI is
+     covers the tip of the first `pull.sh deliver` that completes after it. A push after that tip needs a new approval typed after it, unless the merge is pre-approved. This typed approval is
+     a message of its own. The only invocation argument that approves a merge is `merges-approved`, read
+     through `pull.sh merge-approval`; any other wording, such as `/ai-dlc-update merge approved`, approves nothing.
+     With no pre-approval, no such message and no released timed decision, report the PR URL and end the turn; an operator merge in the UI is
      then handled by the RETURN PROCEDURE on the next invocation. None of the following
-     authorize a merge: zero conflicts, a clean diff, the full-run invocation itself, or
+     authorize a merge: zero conflicts, a clean diff, a full-run invocation without `merges-approved`, or
      inferred intent; silence authorizes only through the released timed decision. Before merging, read `gh pr view <n> --json headRefOid`. STOP unless it
-     equals `git rev-parse <reconcile-branch>` and equals the tip the approval covers. The
-     merge is not an ASK family: `reconcile/ask-families.tsv` names none, nothing records it,
+     equals `git rev-parse <reconcile-branch>` and equals the tip the approval covers; a pre-approval covers every tip of its pull. The
+     merge is not an ASK family: `reconcile/ask-families.tsv` names none, only a pre-approval is recorded (deliver's `merge-preapproved` row),
      and the ASK-answer rule above governs ASK rows only. If you hold the advisor tool, call
      it in a message of its own before `gh pr merge`. On merge, the re-stamp + log + changes
      reach the working branch. The literal merge command is the next bullet.
