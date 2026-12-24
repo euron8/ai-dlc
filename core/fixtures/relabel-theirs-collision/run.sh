@@ -16,7 +16,6 @@ trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
 
-echo "HERMETIC-CONSUMED $SCRIPT"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 # A literal-tail path, never `. "$VAR"`: in a fixture opted in by an inproc: row, P1 reads an opaque source as a drive.
@@ -48,6 +47,7 @@ wrap_gate "$SCRIPT" rec_main; g_rec=$?
 [ "$g_rec" != 2 ] || exit 2
 [ "$g_rec" != 1 ] || { echo "relabel-theirs-collision: 1 FAILED" >&2; exit 1; }
 [ "$g_rec" != 3 ] || { echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; }
+echo "HERMETIC-CONSUMED $SCRIPT"
 inproc_load "$SCRIPT" || { echo "FIXTURE BROKEN: sourcing $SCRIPT defined nothing" >&2; exit 2; }
 declare -F rec_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $SCRIPT defined no rec_main" >&2; exit 2; }
 rec_ip() { inproc_run "$SCRIPT" rec_main "$@"; }

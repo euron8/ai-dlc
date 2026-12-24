@@ -57,8 +57,6 @@ for s in "$ROOT/core/schemas/sprint-status.json" "$ROOT/.claude/schemas/sprint-s
   [ -f "$s" ] && { SCHEMA="$s"; break; }
 done
 [ -n "$VAL" ] && [ -n "$SCHEMA" ] || { echo "FIXTURE ERROR: validate-held-stories.sh, sprint-status.sh, snapshot-update.sh, validate-artifact-budget.sh and sprint-status.json not found together in either layout" >&2; exit 2; }
-printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$VAL" "$SS" "$SCHEMA"
-printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$SU" "$VAB"
 # The sibling resolves its schema script-relative first; a mutant copy carries schemas/ beside it,
 # and the override makes both layouts read the one schema this fixture resolved.
 export AI_DLC_SPRINT_STATUS_SCHEMA="$SCHEMA"
@@ -102,6 +100,8 @@ hs_gate "$SS:ss_main"
 hs_gate "$SU:snu_main"
 hs_gate "$VAB:vab_main"
 if [ -n "$hs_pre" ]; then echo "SKIP: subject predates the in-process wrap:$hs_pre"; fx_skip_exit "$HERE"; fi
+printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$VAL" "$SS" "$SCHEMA"
+printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$SU" "$VAB"
 
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
 export FX_VAB="$VAB" FX_VHS="$VAL" FX_SS="$SS" FX_SU="$SU" # exported: inproc_run keeps exported variables and drops the rest

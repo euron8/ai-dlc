@@ -88,12 +88,6 @@ done
 # unreachable both callers stand down and every assertion below passes for the wrong reason.
 [ -n "$SCHEMA" ] || broken "schemas/pause-routing.json not found in either layout; the handoff vocabulary is read from there and both hooks would skip, so every assertion below would pass without the predicate running"
 
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-continue.sh"
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-recover.sh"
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-pending.sh"
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-entry.sh"
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-recover-gate.sh"
-echo "HERMETIC-CONSUMED core/schemas/pause-routing.json"
 
 # IN PROCESS (BL-878). ai-dlc-continue.sh is wrapped (hkcont_main behind the column-0 source guard); ai-dlc-recover.sh
 # (hrec_main), ai-dlc-handoff-entry.sh (hed_main) and ai-dlc-recover-gate.sh (hrcg_main) are wrapped too, and an `exit` ends
@@ -139,6 +133,12 @@ case "$_h" in
   *) bad "$HOOKS_DIR/ai-dlc-recover-gate.sh carries one half of the in-process wrap (hrcg_main line, column-0 source guard: $_h) -- a respelled subject this fixture cannot drive"
      report_end handoff-completion-assertion ;;
 esac
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-continue.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-recover.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-pending.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-entry.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-recover-gate.sh"
+echo "HERMETIC-CONSUMED core/schemas/pause-routing.json"
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
 . "$HERE/../lib/inproc-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc-drive.sh" >&2; exit 2; }
 export FX_CONT="$HOOKS_DIR/ai-dlc-continue.sh" FX_REC="$HOOKS_DIR/ai-dlc-recover.sh" FX_ENT="$HOOKS_DIR/ai-dlc-handoff-entry.sh" FX_GATE="$HOOKS_DIR/ai-dlc-recover-gate.sh" # exported: the shim's subshell keeps exported variables and drops the rest

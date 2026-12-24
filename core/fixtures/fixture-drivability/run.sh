@@ -36,7 +36,6 @@ if [ -z "$SCRIPT" ]; then
   exit 2
 fi
 
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$SCRIPT")" && pwd)/$(basename "$SCRIPT")"
 
 ROOT="$(bash "$HERE/seed.sh" "$SCRIPT")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 2; }
 WORK="$(mktemp -d)"
@@ -66,6 +65,7 @@ if [ "$vfd_def$vfd_guard" != 11 ]; then
   bad "$SCRIPT carries one half of the in-process wrap (vfd_main line: $vfd_def, column-0 source guard: $vfd_guard) -- a respelled script this fixture cannot drive"
   report_end fixture-drivability
 fi
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$SCRIPT")" && pwd)/$(basename "$SCRIPT")"
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "$SCRIPT" || { echo "FIXTURE BROKEN: sourcing $SCRIPT defined nothing" >&2; exit 2; }
 declare -F vfd_main >/dev/null || { echo "FIXTURE BROKEN: sourcing $SCRIPT defined no vfd_main" >&2; exit 2; }

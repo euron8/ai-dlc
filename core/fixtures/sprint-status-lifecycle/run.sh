@@ -25,7 +25,6 @@ WORK="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-echo "HERMETIC-CONSUMED core/scripts/sprint-status.sh"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
@@ -49,6 +48,7 @@ case "$_wd$_wg" in
   *) bad "$TOOL carries one half of the in-process wrap (entry line, column-0 source guard: $_wd$_wg) -- a respelled subject this fixture cannot drive"
      report_end sprint-status-lifecycle ;;
 esac
+echo "HERMETIC-CONSUMED core/scripts/sprint-status.sh"
 inproc_load "$TOOL" || { echo "FIXTURE BROKEN: cannot load $TOOL in process" >&2; exit 2; }
 
 

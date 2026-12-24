@@ -33,10 +33,8 @@ ROOT="$(cd "$HERE/../../.." 2>/dev/null && pwd || true)"
 
 if [ -n "$ROOT" ] && [ -f "$ROOT/core/scripts/validate-layer-entries.sh" ]; then
   VAL="$ROOT/core/scripts/validate-layer-entries.sh"
-  echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
 elif [ -n "$ROOT" ] && [ -f "$ROOT/scripts/ai-dlc/validate-layer-entries.sh" ]; then
   VAL="$ROOT/scripts/ai-dlc/validate-layer-entries.sh"
-  echo "HERMETIC-CONSUMED scripts/ai-dlc/validate-layer-entries.sh"
 else
   echo "FIXTURE ERROR: validate-layer-entries.sh not found in either layout" >&2; exit 2
 fi
@@ -66,6 +64,7 @@ wrap_gate "$VAL" vle_main; g_vle=$?
 [ "$g_vle" = 1 ] && { echo "consumer-machinery-inventory: 1 FAILED"; exit 1; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 [ "$g_vle" = 3 ] && { echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; }
+echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
 # The contract and manifest this fixture copies into its synthetic consumers, resolved in
 # BOTH layouts. install.sh splits what shares a parent in core/, so a fixture that knows only
 # the distribution path dies with exit 2 on every consumer — which the suite reports as a

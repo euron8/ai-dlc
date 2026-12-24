@@ -12,16 +12,22 @@
 # THE WORLDS, each built once:
 #   dirty   fnew starts g.sh once with no cells.decl (R), fwhy declares an e2e cell with an empty why= (C4), fguard
 #           declares a cli cell on a subject whose only guard is a DATA STRING (C5); fok (one guarded cli cell) and
-#           fzero (no start, no cells.decl) are the near-misses beside them. No allowlist.
-#   clean   the same five, fixed: fnew gains its cell, fwhy its reason, fguard's subject a column-0 guard statement.
+#           fzero (no start, no cells.decl) are the near-misses beside them. No allowlist. Three in-process loaders for
+#           arm W's operand count: fwcli loads a `_main` subject and a `_cli` one behind one gate, fwif a `_main` one and
+#           one with the `if`-form guard behind one gate; fwok, the near-miss, loads all three behind three gates plus a
+#           fourth subject with an indented guard, which is not wrapped and owes none.
+#   clean   the same eight, fixed: fnew gains its cell, fwhy its reason, fguard's subject a column-0 guard statement,
+#           fwcli and fwif their second gate.
 #   listed  clean plus an allowlist with one well-formed row naming fok (`--complete` must refuse it).
 # THE ARMS, each one read of a validator run:
 #   DR  dirty, gate          rc 1, `FAIL  R fnew: core/scripts/g.sh declares 1 start(s) against 0 cell(s)`
 #   D4  dirty, gate          rc 1, the C4 line naming fwhy:1
 #   D5  dirty, gate          rc 1, the C5 line naming fguard's data-string subject
-#   DQ  dirty, gate          the near-misses fok and fzero carry no finding
+#   WC  dirty, gate          rc 1, the arm W line naming fwcli's 2 wrapped subjects against 1 source-guard grep
+#   WI  dirty, gate          rc 1, the same line naming fwif
+#   DQ  dirty, gate          the near-misses fok, fzero and fwok carry no finding, and arm W read the 3 loaders
 #   C   clean, gate          rc 0 and the OK line (a run that scanned nothing cannot print it)
-#   N   clean, gate          the scanned count is the probe's own (5 fixtures), so the root walk resolved to the probe
+#   N   clean, gate          the scanned count is the probe's own (8 fixtures), so the root walk resolved to the probe
 #   DV  dirty, --derive      writes exactly fguard, fnew and fwhy as rows, the same bytes on a second run
 #   K   listed, --complete   rc 1, `INCOMPLETE  1 allowlist row(s) remain`
 #   DG  both pre-push hooks: the READSET_VS span, extracted and sourced the way core/scripts/hermetic-run.sh does it,
@@ -66,6 +72,21 @@ mkf() { # <world> <fixture> <invocations rows |-joined> <cells rows |-joined, or
   printf '%s\n' "$3" | tr '|' '\n' > "$f/invocations.decl"
   [ "$4" = - ] || printf '%s\n' "$4" | tr '|' '\n' > "$f/cells.decl"
 }
+# mkw <world> <fixture> <gated subjects> <loaded subjects>: an in-process loader with one pre-wrap gate per gated subject. A
+# subject is spelled as its entry name, <file>_main or <file>_cli.
+mkw() {
+  local f="$1/core/fixtures/$2" s
+  mkdir -p "$f" && : > "$f/run.sh" && printf '1 *\n' > "$f/invocations.decl" && : > "$f/inputs.decl" || return 1
+  for s in $3; do
+    printf 'grep -qxF %s core/scripts/%s.sh && grep -qF "%s" core/scripts/%s.sh || exit 1\n' \
+      "'[ \"\${BASH_SOURCE[0]}\" = \"\$0\" ] || return 0'" "${s%_*}" "$s() {" "${s%_*}" >> "$f/run.sh"
+  done
+  for s in $4; do
+    printf 'inproc_%s core/scripts/%s.sh %s\n' run "${s%_*}" "$s" >> "$f/run.sh"
+    printf '!core/scripts/%s.sh\n' "${s%_*}" >> "$f/inputs.decl"
+    printf '0 core/scripts/%s.sh\n1 inproc:core/scripts/%s.sh\n' "${s%_*}" "${s%_*}" >> "$f/invocations.decl"
+  done
+}
 mk_world() { # <dir> <dirty|clean|listed>
   local w="$1"
   mkdir -p "$w/scripts" "$w/core/scripts" && : > "$w/VERSION" && cp -p "$ROOT/$VREL" "$ROOT/$JREL" "$ROOT/$HREL" "$w/scripts/" || return 1
@@ -83,6 +104,13 @@ mk_world() { # <dir> <dirty|clean|listed>
     mkf "$w" fnew '2 *|1 core/scripts/g.sh|0 core/scripts/d.sh' 'cli core/scripts/g.sh a' || return 1
     mkf "$w" fwhy '2 *|1 core/scripts/g.sh|0 core/scripts/d.sh' 'e2e core/scripts/g.sh a why=the wiring' || return 1
   fi
+  printf '#!/usr/bin/env bash\nwm_main() {\n  :\n}\n[ "${BASH_SOURCE[0]}" = "$0" ] || return 0\nwm_main "$@"\n' > "$w/core/scripts/wm.sh"
+  printf '#!/usr/bin/env bash\nwc_cli() {\n  :\n}\n[ "${BASH_SOURCE[0]}" = "$0" ] || return 0\nwc_cli "$@"\n' > "$w/core/scripts/wc.sh"
+  printf '#!/usr/bin/env bash\nwi_main() {\n  :\n}\nif [ "${BASH_SOURCE[0]}" = "$0" ]; then\n  wi_main "$@"\nfi\n' > "$w/core/scripts/wi.sh"
+  printf '#!/usr/bin/env bash\nwn_cli() {\n  if [ "${BASH_SOURCE[0]}" = "$0" ]; then\n    :\n  fi\n}\n' > "$w/core/scripts/wn.sh"
+  mkw "$w" fwok 'wm_main wc_cli wi_main' 'wm_main wc_cli wi_main wn_cli' || return 1
+  if [ "$2" = dirty ]; then mkw "$w" fwcli wm_main 'wm_main wc_cli' && mkw "$w" fwif wm_main 'wm_main wi_main' || return 1
+  else mkw "$w" fwcli 'wm_main wc_cli' 'wm_main wc_cli' && mkw "$w" fwif 'wm_main wi_main' 'wm_main wi_main' || return 1; fi
   [ "$2" = listed ] && printf '# probe\nfok\tseeded\n' > "$w/scripts/fixture-inprocess-allowlist.txt"
   return 0
 }
@@ -151,9 +179,12 @@ verdict() { # <arm> <tag> [<world dir> for DV]
     DR) rcis "$t" 1 && has "$t" '  FAIL  R fnew: core/scripts/g.sh declares 1 start(s) against 0 cell(s)' ;;
     D4) rcis "$t" 1 && has "$t" '  FAIL  C4 fwhy:1: an empty why= on an e2e row' ;;
     D5) rcis "$t" 1 && has "$t" '  FAIL  C5 fguard:1: cli subject core/scripts/d.sh carries no column-0 BASH_SOURCE source guard statement' ;;
-    DQ) rcis "$t" 1 && has "$t" '5 fixture(s) scanned' && ! grep -qE 'FAIL  [A-Z0-9]+ (fok|fzero)[:]' "$WORK/c.$t.out" ;;
-    C)  rcis "$t" 0 && has "$t" 'OK: validate-fixture-inprocess -- 5 fixture(s) scanned' ;;
-    N)  rcis "$t" 0 && has "$t" 'judges GRAMMAR only' && has "$t" '; 5 fixture(s) scanned; 5 predicted to pass, 0 refused' ;;
+    WC) rcis "$t" 1 && has "$t" '  FAIL  W core/fixtures/fwcli/run.sh: 2 wrapped subject(s) with an inproc: row, 1 source-guard grep(s)' ;;
+    WI) rcis "$t" 1 && has "$t" '  FAIL  W core/fixtures/fwif/run.sh: 2 wrapped subject(s) with an inproc: row, 1 source-guard grep(s)' ;;
+    DQ) rcis "$t" 1 && has "$t" '8 fixture(s) scanned' && has "$t" 'arm W scanned 8 shipping run.sh, 3 in-process loader(s)' \
+          && ! grep -qE 'FAIL  ([A-Z0-9]+ (fok|fzero|fwok)[:]|W core/fixtures/fwok/)' "$WORK/c.$t.out" ;;
+    C)  rcis "$t" 0 && has "$t" 'OK: validate-fixture-inprocess -- 8 fixture(s) scanned' ;;
+    N)  rcis "$t" 0 && has "$t" 'judges GRAMMAR only' && has "$t" '; 8 fixture(s) scanned; 8 predicted to pass, 0 refused' ;;
     DV) rcis "$t" 0 && has "$t" '--derive wrote 3 row(s)' && [ "$(rows "$3/scripts/fixture-inprocess-allowlist.txt")" = "fguard fnew fwhy " ] \
           && cmp -s "$3/scripts/fixture-inprocess-allowlist.txt" "$3.first" \
           && [ "$(awk -F'\t' '$1 == "fnew" { print $2 }' "$3/scripts/fixture-inprocess-allowlist.txt")" = "core/scripts/g.sh runs outside a declared cell" ] ;;
@@ -182,6 +213,8 @@ cfail() { bad "$1 fails on the clean world (rc $(cat "$WORK/c.clean.rc")): $(hea
 if verdict DR dirty; then ok "DR holds on the dirty world"; B_DR=1; else dfail DR; fi
 if verdict D4 dirty; then ok "D4 holds on the dirty world"; else dfail D4; fi
 if verdict D5 dirty; then ok "D5 holds on the dirty world"; else dfail D5; fi
+if verdict WC dirty; then ok "WC holds on the dirty world"; else dfail WC; fi
+if verdict WI dirty; then ok "WI holds on the dirty world"; else dfail WI; fi
 if verdict DQ dirty; then ok "DQ holds on the dirty world"; else dfail DQ; fi
 if verdict C clean; then ok "C holds on the clean world"; B_C=1; else cfail C; fi
 if verdict N clean; then ok "N holds on the clean world"; else cfail N; fi
@@ -201,7 +234,7 @@ fi
 if cli_cell cli-dirty "$WORK/w-dirty" dirty 1 '  FAIL  R fnew: core/scripts/g.sh declares 1 start(s) against 0 cell(s)'; then
   ok "cli-dirty: the program fails the dirty world with its findings, exit 1, exactly as the in-process call does"
 else bad "cli-dirty: the program and the in-process call differ, or the outcome is not exit 1 with the R finding (rc $(cat "$WORK/k.cli-dirty.rc"))"; fi
-if cli_cell cli-clean "$WORK/w-clean" clean 0 'OK: validate-fixture-inprocess -- 5 fixture(s) scanned'; then
+if cli_cell cli-clean "$WORK/w-clean" clean 0 'OK: validate-fixture-inprocess -- 8 fixture(s) scanned'; then
   ok "cli-clean: the program passes the clean world with the OK line, exit 0, exactly as the in-process call does"
 else bad "cli-clean: the program and the in-process call differ, or the outcome is not exit 0 with the OK line (rc $(cat "$WORK/k.cli-clean.rc"))"; fi
 if cli_cell cli-k "$WORK/w-listed" k 1 '  INCOMPLETE  1 allowlist row(s) remain in scripts/fixture-inprocess-allowlist.txt' --complete; then

@@ -45,8 +45,6 @@ for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v";
 # copy leaves every arm green and reads exactly like an arm that cannot fire.
 echo "gate-adjudication-rotate: resolved rotator = ${ROT}"
 echo "gate-adjudication-rotate: resolved guard   = ${GUARD}"
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$ROT")" && pwd)/$(basename "$ROT")"
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$GUARD")" && pwd)/$(basename "$GUARD")"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 
@@ -79,6 +77,8 @@ case "$_gw_d$_gw_g" in
   00|01) echo "SKIP: gate-adjudication-rotate: $GUARD predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) bad "$GUARD carries one half of the in-process wrap (grg_main line, column-0 source guard: $_gw_d$_gw_g) -- a respelled guard this fixture cannot drive"; report_end gate-adjudication-rotate; exit 1 ;;
 esac
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$ROT")" && pwd)/$(basename "$ROT")"
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$GUARD")" && pwd)/$(basename "$GUARD")"
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 ip_entry() { case "${1##*/}" in rotate-gate-adjudication.sh) echo rga_main ;; ai-dlc-gate-remediation-guard.sh) echo grg_main ;; *) return 1 ;; esac; }
 IP_SUBJ="$ROT"  # seed env.sh redefines ROT, so the logged subject path is taken here

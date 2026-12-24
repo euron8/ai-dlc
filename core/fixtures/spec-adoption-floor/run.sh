@@ -29,7 +29,6 @@ for cand in \
 done
 [ -n "$V" ] || { echo "run.sh: could not locate validate-spec-adoption.sh" >&2; exit 2; }
 
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$V")" && pwd)/$(basename "$V")"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/spec-adoption-floor.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
@@ -63,6 +62,7 @@ grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$V"; _gx=$?
 if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$DIR"; fi
 if [ "$w_def" = 0 ]; then echo "  FAIL  $V carries the column-0 source guard but no \`vsa_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "spec-adoption-floor: FAILED" >&2; exit 1; fi
 if [ "$w_guard" = 0 ]; then echo "  FAIL  $V defines \`vsa_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vsa_main in this shell" >&2; echo "spec-adoption-floor: FAILED" >&2; exit 1; fi
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$V")" && pwd)/$(basename "$V")"
 fx_inproc "$V"
 . "$V" || { echo "FIXTURE BROKEN: sourcing $V failed" >&2; exit 2; }
 declare -F vsa_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $V defined no vsa_main" >&2; exit 2; }

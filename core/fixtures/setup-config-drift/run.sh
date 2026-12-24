@@ -17,7 +17,6 @@ WORK="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/unregistered-drift.sh"
 
 CF="$CONSUMER/.claude/$REL"
 BASECONTENT="$WORK/base.md"
@@ -52,6 +51,7 @@ grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$SCRIPT"; _gx=$?
 if [ "$ud_def$ud_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$ud_def" = 0 ]; then echo "   FAIL  $SCRIPT carries the column-0 source guard but no \`ud_main() {\` line -- a respelled subject this fixture cannot drive" >&2; echo "setup-config-drift: FAIL (1)" >&2; exit 1; fi
 if [ "$ud_guard" = 0 ]; then echo "   FAIL  $SCRIPT defines \`ud_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run ud_main in this shell" >&2; echo "setup-config-drift: FAIL (1)" >&2; exit 1; fi
+echo "HERMETIC-CONSUMED core/skills/ai-dlc-update/reconcile/unregistered-drift.sh"
 # shellcheck source=/dev/null
 . "$HERE/../lib/inproc.sh" 2>/dev/null || { echo "FIXTURE BROKEN: core/fixtures/lib/inproc.sh absent beside $HERE" >&2; exit 2; }
 inproc_load "${SCRIPT%/*}/unregistered-drift.sh" || { echo "FIXTURE BROKEN: sourcing $SCRIPT defined nothing" >&2; exit 2; }

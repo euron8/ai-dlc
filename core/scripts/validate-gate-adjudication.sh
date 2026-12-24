@@ -617,9 +617,13 @@ cite_norm() { # $1 text -> ECMAScript-\s runs collapsed to one space, ends trimm
 # accented quote was 12 to one caller and 6 to the predicate. Every byte that is not a UTF-8
 # continuation byte starts one character, and a four-byte lead starts one that JS counts twice.
 cite_nlen() { # $1 text -> length in UTF-16 code units
-  _cn_c="$(printf '%s' "$1" | LC_ALL=C tr -d '\200-\277' | wc -c)"
-  _cn_a="$(printf '%s' "$1" | LC_ALL=C tr -cd '\360-\367' | wc -c)"
-  printf '%s' "$((_cn_c + _cn_a))"
+  local LC_ALL=C _cn_t="$1" _cn_n=0 _cn_p _cn_c _cn_a
+  while [ -n "$_cn_t" ]; do
+    _cn_p="${_cn_t:0:256}"; _cn_t="${_cn_t:256}"
+    _cn_c="${_cn_p//[$'\200'-$'\277']/}"; _cn_a="${_cn_p//[!$'\360'-$'\367']/}"
+    _cn_n=$((_cn_n + ${#_cn_c} + ${#_cn_a}))
+  done
+  printf '%s' "$_cn_n"
 }
 
 cite_quote() { # $1 authline

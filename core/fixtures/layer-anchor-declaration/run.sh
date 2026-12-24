@@ -33,8 +33,6 @@ done
 [ -n "$VLE" ] || { printf 'FAIL: cannot locate validate-layer-entries.sh from %s. Looked in:\n%s' "$DIR" "$LOOKED"; exit 1; }
 
 VLE_DIR="$(cd "$(dirname "$VLE")" && pwd)"
-printf 'HERMETIC-CONSUMED %s/validate-layer-entries.sh\n' "$VLE_DIR"
-[ -f "$VLE_DIR/artifact-path-config.sh" ] && printf 'HERMETIC-CONSUMED %s/artifact-path-config.sh\n' "$VLE_DIR"
 
 # IN PROCESS (BL-878). The validator is SOURCED ONCE into this shell (its guard returns after defining vle_main), and
 # every drive calls vle_main inside a subshell, so its `exit`, `set -u`, EXIT trap and function definitions stay there.
@@ -61,6 +59,8 @@ wrap_gate "$VLE" vle_main; g_vle=$?
 [ "$g_vle" = 1 ] && { echo "FAIL: 1 of 1 assertions wrong."; exit 1; }
 . "$DIR/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 [ "$g_vle" = 3 ] && { echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$DIR"; }
+printf 'HERMETIC-CONSUMED %s/validate-layer-entries.sh\n' "$VLE_DIR"
+[ -f "$VLE_DIR/artifact-path-config.sh" ] && printf 'HERMETIC-CONSUMED %s/artifact-path-config.sh\n' "$VLE_DIR"
 
 CONS="$(bash "$DIR/seed.sh")"
 trap 'rm -rf "$(dirname "$CONS")"' EXIT

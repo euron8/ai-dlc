@@ -130,9 +130,6 @@ for d in "$ROOT/core/scripts" "$ROOT/scripts/ai-dlc"; do
   fi
 done
 [ -n "$PROG" ] || { echo "FIXTURE ERROR: snapshot-update.sh and validate-artifact-budget.sh not found together in either layout" >&2; exit 2; }
-# Both layouts print the resolved absolute paths: the runner maps a consumer's declared path and
-# accepts it prefixed by the sandbox root, so a sentinel printed in one layout only fails the other.
-printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$PROG" "$VAL"
 # The shipped position and sprint readers (READERS, SETBOLD), in either layout.
 hookpick() { local c; for c in "$ROOT/core/hooks/$1" "$ROOT/.claude/hooks/$1"; do [ -f "$c" ] && { printf '%s' "$c"; return 0; }; done; return 1; }
 CONT_HOOK="$(hookpick ai-dlc-continue.sh)" && RECOVER_HOOK="$(hookpick ai-dlc-recover.sh)" && GUARD="$(hookpick ai-dlc-dispatch-guard.sh)" \
@@ -141,11 +138,9 @@ CONT_HOOK="$(hookpick ai-dlc-continue.sh)" && RECOVER_HOOK="$(hookpick ai-dlc-re
 GUARD_SPRINT_LINE="$(grep -F 'SPAWN_SPRINT="$(sed -n' "$GUARD")"
 [ "$(printf '%s\n' "$GUARD_SPRINT_LINE" | grep -c .)" = 1 ] \
   || { echo "FIXTURE ERROR: ai-dlc-dispatch-guard.sh carries $(printf '%s\n' "$GUARD_SPRINT_LINE" | grep -c .) SPAWN_SPRINT sed line(s), not one" >&2; exit 2; }
-printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$CONT_HOOK" "$RECOVER_HOOK" "$GUARD"
 # The third shipped position reader (POSLINE): Check 8 of validate-mandatory-rules.sh, beside the program.
 VMR="${PROG%/*}/validate-mandatory-rules.sh"
 [ -f "$VMR" ] || { echo "FIXTURE ERROR: validate-mandatory-rules.sh is not beside $PROG" >&2; exit 2; }
-printf 'HERMETIC-CONSUMED %s\n' "$VMR"
 LIVE="$(cd "$(dirname "$0")" && pwd)/live-snapshot.md"
 [ -s "$LIVE" ] || { echo "FIXTURE ERROR: live-snapshot.md is missing beside run.sh" >&2; exit 2; }
 
@@ -191,6 +186,11 @@ sus_gate "$CONT_HOOK" hkcont_main
 sus_gate "$RECOVER_HOOK" hrec_main
 sus_gate "$VMR" vmr_main
 if [ -n "$sus_pre" ]; then echo "SKIP: subject predates the in-process wrap:$sus_pre"; fx_skip_exit "$HERE"; fi
+# Both layouts print the resolved absolute paths: the runner maps a consumer's declared path and
+# accepts it prefixed by the sandbox root, so a sentinel printed in one layout only fails the other.
+printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$PROG" "$VAL"
+printf 'HERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\nHERMETIC-CONSUMED %s\n' "$CONT_HOOK" "$RECOVER_HOOK" "$GUARD"
+printf 'HERMETIC-CONSUMED %s\n' "$VMR"
 
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
 export FX_SNU="$PROG" FX_VAB="$VAL" FX_CONT="$CONT_HOOK" FX_REC="$RECOVER_HOOK" FX_VMR="$VMR" # exported: inproc_run keeps exported variables and drops the rest

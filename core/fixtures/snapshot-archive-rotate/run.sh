@@ -81,16 +81,6 @@ HOOK_C="$HOOKDIR/ai-dlc-continue.sh"
 HOOK_P="$HOOKDIR/ai-dlc-pause.sh"
 [ -f "$HOOK_C" ] && [ -f "$HOOK_P" ] \
   || { echo "FIXTURE ERROR: ai-dlc-continue.sh / ai-dlc-pause.sh not found beside the rotator (${HOOKDIR})" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/rotate-snapshot-archive.sh"
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-continue.sh"
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-pause.sh"
-# The hooks load these siblings only when present and fail open on absence, so the sentinel is guarded.
-[ -f "$HOOKDIR/ai-dlc-handoff-pending.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-pending.sh"
-[ -f "$HOOKDIR/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-context-provenance.sh"
-_PRS=""; for _c in "$HERE/../../schemas/pause-routing.json" "$HERE/../../../.claude/schemas/pause-routing.json"; do [ -f "$_c" ] && { _PRS="$_c"; break; }; done
-[ -n "$_PRS" ] && echo "HERMETIC-CONSUMED core/schemas/pause-routing.json"
-_HOS=""; for _c in "$HERE/../../schemas/harness-origin.json" "$HERE/../../../.claude/schemas/harness-origin.json"; do [ -f "$_c" ] && { _HOS="$_c"; break; }; done
-[ -n "$_HOS" ] && echo "HERMETIC-CONSUMED core/schemas/harness-origin.json"
 command -v jq >/dev/null 2>&1 || { echo "FIXTURE ERROR: jq is required to drive the hooks" >&2; exit 2; }
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
@@ -114,14 +104,23 @@ grep -qxF 'hkcont_main() {' "$HOOK_C" && _pw_c_d=1
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK_C" && _pw_c_g=1
 grep -qxF 'hkpause_main() {' "$HOOK_P" && _pw_p_d=1
 grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$HOOK_P" && _pw_p_g=1
-case "$_pw_r_d$_pw_r_g$_pw_c_d$_pw_c_g$_pw_p_d$_pw_p_g" in
-  111111) : ;;
-  *00*) case "$_pw_r_d$_pw_r_g$_pw_c_d$_pw_c_g$_pw_p_d$_pw_p_g" in
-          *01*|*10*) bad "a subject carries one half of the in-process wrap (rotator $_pw_r_d$_pw_r_g, continue hook $_pw_c_d$_pw_c_g, pause hook $_pw_p_d$_pw_p_g) -- a respelled file this fixture cannot drive"; report_end "$NAME"; exit 1 ;;
-        esac
-        echo "SKIP: $NAME: a subject predates the in-process wrap"; fx_skip_exit "$HERE" ;;
-  *) bad "a subject carries one half of the in-process wrap (rotator $_pw_r_d$_pw_r_g, continue hook $_pw_c_d$_pw_c_g, pause hook $_pw_p_d$_pw_p_g) -- a respelled file this fixture cannot drive"; report_end "$NAME"; exit 1 ;;
-esac
+# Each subject is judged on its own pair (def, guard; 1 = present), and one half anywhere wins over a SKIP of the others.
+_pw_half=0; _pw_pre=0
+for _p in "$_pw_r_d$_pw_r_g" "$_pw_c_d$_pw_c_g" "$_pw_p_d$_pw_p_g"; do
+  case "$_p" in 11) : ;; 00) _pw_pre=1 ;; *) _pw_half=1 ;; esac
+done
+if [ "$_pw_half" = 1 ]; then bad "a subject carries one half of the in-process wrap (rotator $_pw_r_d$_pw_r_g, continue hook $_pw_c_d$_pw_c_g, pause hook $_pw_p_d$_pw_p_g) -- a respelled file this fixture cannot drive"; report_end "$NAME"; exit 1; fi
+if [ "$_pw_pre" = 1 ]; then echo "SKIP: $NAME: a subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+echo "HERMETIC-CONSUMED core/scripts/rotate-snapshot-archive.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-continue.sh"
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-pause.sh"
+# The hooks load these siblings only when present and fail open on absence, so the sentinel is guarded.
+[ -f "$HOOKDIR/ai-dlc-handoff-pending.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-handoff-pending.sh"
+[ -f "$HOOKDIR/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-context-provenance.sh"
+_PRS=""; for _c in "$HERE/../../schemas/pause-routing.json" "$HERE/../../../.claude/schemas/pause-routing.json"; do [ -f "$_c" ] && { _PRS="$_c"; break; }; done
+[ -n "$_PRS" ] && echo "HERMETIC-CONSUMED core/schemas/pause-routing.json"
+_HOS=""; for _c in "$HERE/../../schemas/harness-origin.json" "$HERE/../../../.claude/schemas/harness-origin.json"; do [ -f "$_c" ] && { _HOS="$_c"; break; }; done
+[ -n "$_HOS" ] && echo "HERMETIC-CONSUMED core/schemas/harness-origin.json"
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 ip_entry() { case "${1##*/}" in
   rotate-snapshot-archive.sh) echo rsa_main ;; ai-dlc-continue.sh) echo hkcont_main ;; ai-dlc-pause.sh) echo hkpause_main ;; *) return 1 ;; esac; }

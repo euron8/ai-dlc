@@ -73,7 +73,8 @@
 #       and an entry-line (`() {` closed by a quote or `$`) line anywhere. File order against the function is NOT read:
 #       the first-call widening read 11 ungated, 6 or more of them false (a gate present, a name collision on the way).
 #       Measured gap, fixed in this change: review-reroute and wait-beat-liveness sourced a WRAPPED subject with no gate.
-#       W3 (operand count): each wrapped subject (guard line plus `<p>_main() {` line) a loader has an `inproc:` row for
+#       W3 (operand count): each wrapped subject (a guard line, `|| return 0` or `if` form, plus a `<p>_main() {` or
+#       `<p>_cli() {` line) a loader has an `inproc:` row for
 #       needs one gate of its own: a non-comment source-guard grep line, a call of a helper function whose body (or
 #       whose callee) carries one (one per call line, so a gate spelled as a helper called once per subject counts per
 #       call, a loop counts once), a `name '<guard literal>'` helper line, or a seed.sh credit. No fixture is owed.
@@ -740,7 +741,8 @@ awk -v sgf="$w_sg" '
   END { w_emit(); printf "WSCAN %d %d\n", nf, nl }' $w_files > "$WORK/w.out" 2>&1 || { echo "validate-fixture-inprocess: REFUSED -- arm W's awk failed" >&2; exit 2; }
 w_sc="$(awk '$1 == "WSCAN" { print $2 }' "$WORK/w.out")"; w_ld="$(awk '$1 == "WSCAN" { print $3 }' "$WORK/w.out")"
 [ "$w_sc" = "$w_n" ] || { echo "validate-fixture-inprocess: REFUSED W: listed $w_n shipping run.sh, awk scanned ${w_sc:-none}" >&2; exit 2; }
-# W, operand count: a loader's invocations.decl names each wrapped subject (guard line and a `<p>_main() {` line) it has an
+# W, operand count: a loader's invocations.decl names each wrapped subject (a guard line in either form C5
+# accepts, and a `<p>_main() {` or `<p>_cli() {` line) it has an
 # inproc: row for; the fixture needs at least as many source-guard greps as wrapped subjects, so one gate cannot cover two.
 # A fixture with such a row that is no loader needs both greps in its own files or its parent's (w.dirgate); WNL counts them.
 w_decls=""
@@ -753,8 +755,8 @@ w_subj=""
 for s in $(cut -f2 "$WORK/w.pairs" | LC_ALL=C sort -u); do [ -f "$ROOT/$s" ] && w_subj="$w_subj $ROOT/$s"; done
 # shellcheck disable=SC2086
 awk 'FNR == 1 { if (f != "" && g && e) print substr(f, length(R) + 2); f = FILENAME; g = 0; e = 0 }
-  $0 == "[ \"${BASH_SOURCE[0]}\" = \"$0\" ] || return 0" { g = 1 }
-  /^[a-z0-9_]+_main\(\) \{/ { e = 1 }
+  $0 == "[ \"${BASH_SOURCE[0]}\" = \"$0\" ] || return 0" || $0 == "if [ \"${BASH_SOURCE[0]}\" = \"$0\" ]; then" { g = 1 }
+  /^[a-z0-9_]+_(main|cli)\(\) \{/ { e = 1 }
   END { if (f != "" && g && e) print substr(f, length(R) + 2) }' R="$ROOT" $w_subj | LC_ALL=C sort -u > "$WORK/w.wrapped"
 grep -q . "$WORK/w.wrapped" || [ -z "$w_subj" ] || { echo "validate-fixture-inprocess: REFUSED W: no wrapped subject among the inproc: rows" >&2; exit 2; }
 awk -F'\t' 'FILENAME == ARGV[1] { W[$1] = 1; next }
@@ -772,7 +774,7 @@ w_nl="$(awk '$1 == "WNL" { print $2 }' "$WORK/w3.raw")"
 if grep -q '^W ' "$WORK/w.out"; then
   rc=1
   grep '^W ' "$WORK/w.out" | LC_ALL=C sort | sed -e "s#$ROOT/##" -e 's/^/  FAIL  /'
-  echo "  Remedy: before the first load, grep -qxF the subject for its \`<p>_main() {\` line and for the column-0 source guard, and on neither half SKIP through lib/layout.sh fx_skip_exit (core/fixtures/gate-resume/run.sh gr_halves); exactly one half FAILs."
+  echo "  Remedy: before the first load, grep -qxF the subject for its \`<p>_main() {\` (or \`<p>_cli() {\`) line and for the column-0 source guard, and on neither half SKIP through lib/layout.sh fx_skip_exit (core/fixtures/gate-resume/run.sh gr_halves); exactly one half FAILs."
 fi
 echo "validate-fixture-inprocess: arm W scanned $w_n shipping run.sh, $w_ld in-process loader(s), $w_nl non-loader(s) with an inproc: row for a wrapped subject"
 # ARM CP (header above): one awk (cp_arm), its output read by one loop, then the CP allowlist's down-only m4.

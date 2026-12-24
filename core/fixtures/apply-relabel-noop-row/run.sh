@@ -52,7 +52,6 @@ else
   exit 2
 fi
 
-echo "HERMETIC-CONSUMED $APPLY"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/apply-relabel-noop.XXXXXX")" || { echo "FIXTURE ERROR: mktemp failed" >&2; exit 2; }
 trap 'rm -rf "$WORK"' EXIT
 
@@ -80,6 +79,7 @@ case "$_ra_d$_ra_g" in
   00) echo "SKIP: apply-relabel-noop-row: $APPLY predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) echo "FIXTURE ERROR: $APPLY carries one half of the in-process wrap (apl_main line, column-0 source guard: $_ra_d$_ra_g)" >&2; exit 2 ;;
 esac
+echo "HERMETIC-CONSUMED $APPLY"
 inproc_load "$APPLY" || { echo "FIXTURE BROKEN: cannot load $APPLY in process" >&2; exit 2; }
 apl() { inproc_run "$APPLY" apl_main "$@"; } # apl <args...> -> apl_main's stdout, stderr and exit
 

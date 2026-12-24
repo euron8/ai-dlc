@@ -37,7 +37,6 @@ if [ -z "$DS" ] || ! grep -qF 'AI_DLC_SUITE_ADMISSION_PROBE' "$DS" || ! grep -qF
   echo "SKIP: dispatch-story.sh with the admission probe step and merge-review-shards.sh --sprint-dispatched are not both present"
   fx_skip_exit "$HERE"
 fi
-echo "HERMETIC-CONSUMED $DS"
 # IN PROCESS (BL-878). A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a dispatch-story.sh with neither its `dss_main() {` line nor
 # the column-0 source guard predates the wrap and reads SKIP through fx_skip_exit; exactly one half FAILs; an unreadable one
 # is FIXTURE ERROR.
@@ -52,6 +51,7 @@ case "$_wd$_wg" in
   01) echo "  FAIL $DS defines \`dss_main() {\` but carries no column-0 source guard -- a respelled subject"; echo "dispatch-story-probe: FAIL (1 assertion(s))"; exit 1 ;;
   *) echo "  FAIL $DS carries the column-0 source guard but no \`dss_main() {\` line -- a respelled subject this fixture cannot drive"; echo "dispatch-story-probe: FAIL (1 assertion(s))"; exit 1 ;;
 esac
+echo "HERMETIC-CONSUMED $DS"
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "$DS" || { echo "FIXTURE BROKEN: sourcing $DS defined nothing" >&2; exit 2; }
 

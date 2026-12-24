@@ -55,7 +55,6 @@ done
 . "$DIR/../lib/layout.sh" || { echo "FIXTURE ERROR: lib/layout.sh not found" >&2; exit 2; }
 # shellcheck source=/dev/null
 . "$DIR/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/validate-ac-falsifiability.sh"
 
 # THE PRE-WRAP GATE. A subject with neither half of the wrap (`acf_main() {`, the column-0 source guard) predates it and
 # SKIPs; exactly one half is a respelled subject this fixture cannot drive, and FAILs before anything is loaded.
@@ -76,6 +75,7 @@ case "$_ph" in
   *) bad "$V carries one half of the in-process wrap (acf_main line, column-0 source guard: $_ph) -- a respelled subject this fixture cannot drive"
      report_end check-31-ac-falsifiability ;;
 esac
+echo "HERMETIC-CONSUMED core/scripts/validate-ac-falsifiability.sh"
 # The load sources the subject in THIS shell: a top-level `exit 0` in it would end the fixture green with nothing asserted.
 # WORK and its own EXIT trap come after the load, so clearing this trap never drops the cleanup.
 trap 'echo "FIXTURE BROKEN: loading $V ended the run" >&2; exit 2' EXIT

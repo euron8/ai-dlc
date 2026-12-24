@@ -12,12 +12,6 @@ WORK="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-# The REQUIRED input of inputs.decl: every fire() below pipes into this hook, and seed.sh has
-# already resolved it into $HOOK, so this is the point the declaration is consumed.
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-subagent-probe.sh"
-# The hook sources its per-turn token def from this sibling and writes NO ROW without it, so
-# every row asserted below is the point this second declaration is consumed.
-echo "HERMETIC-CONSUMED core/hooks/ai-dlc-usage-tokens.sh"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 # IN PROCESS (BL-878). The hook is SOURCED ONCE (inproc_load; its column-0 guard returns after defining sap_main) and
@@ -40,6 +34,12 @@ case "$_pw_d$_pw_g" in
   00) echo "SKIP: subagent-probe: $HOOK predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) bad "$HOOK carries one half of the in-process wrap (sap_main line, column-0 source guard: $_pw_d$_pw_g) -- a respelled hook this fixture cannot drive"; report_end subagent-probe; exit 1 ;;
 esac
+# The REQUIRED input of inputs.decl: every fire() below pipes into this hook, and seed.sh has
+# already resolved it into $HOOK, so this is the point the declaration is consumed.
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-subagent-probe.sh"
+# The hook sources its per-turn token def from this sibling and writes NO ROW without it, so
+# every row asserted below is the point this second declaration is consumed.
+echo "HERMETIC-CONSUMED core/hooks/ai-dlc-usage-tokens.sh"
 inproc_load "$HOOK" || { echo "FIXTURE BROKEN: sourcing $HOOK defined nothing" >&2; exit 2; }
 declare -F sap_main > /dev/null || { echo "FIXTURE BROKEN: sourcing $HOOK defined no sap_main" >&2; exit 2; }
 sap_ip() { inproc_run "$HOOK" sap_main; }

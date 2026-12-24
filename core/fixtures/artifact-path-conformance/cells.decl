@@ -11,9 +11,10 @@ cli core/scripts/validate-artifact-paths.sh cli-usage
 # The resolver: exit 0 with the declared ids, exit 2 an unknown option.
 cli core/scripts/artifact-path-config.sh cli-cfg-ids
 cli core/scripts/artifact-path-config.sh cli-cfg-usage
-# The write guard, which exits 0 on every path: a deny (JSON on stdout) and an allow (silence).
+# The write guard, which exits 0 on every path: a deny (JSON on stdout), an allow (silence) and the Bash branch's report.
 cli core/hooks/ai-dlc-artifact-path-guard.sh cli-guard-deny
 cli core/hooks/ai-dlc-artifact-path-guard.sh cli-guard-allow
+cli core/hooks/ai-dlc-artifact-path-guard.sh cli-guard-report
 # The three subjects that start the resolver themselves, from a program or from an in-process pass (ip_mark).
 nested core/scripts/validate-artifact-paths.sh core/scripts/artifact-path-config.sh why=the validator starts the resolver beside it for every grammar answer; R1
 nested core/scripts/migrate-artifact-paths.sh core/scripts/artifact-path-config.sh why=the migration starts the resolver beside it for every grammar answer; R1

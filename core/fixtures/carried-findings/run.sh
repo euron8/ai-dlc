@@ -116,7 +116,6 @@ while [ -n "$d" ] && [ "$d" != "/" ]; do
 done
 [ -n "$V" ] || { echo "FIXTURE ERROR: validate-carried-findings.sh not found above $HERE in either layout; nothing was asserted" >&2; exit 2; }
 [ -n "$ROLE" ] || { echo "FIXTURE ERROR: team-roles/code-reviewer.md not found above $HERE in either layout; nothing was asserted" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/validate-carried-findings.sh"
 echo "carried-findings: subject = $V"
 echo "carried-findings: role    = $ROLE"
 
@@ -143,6 +142,7 @@ if [ "$g_def" -gt 1 ] || [ "$g_guard" -gt 1 ]; then echo "FIXTURE ERROR: cannot 
 if [ "$w_def$w_guard" = 00 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
 if [ "$w_def" = 0 ]; then echo "  FAIL  $V carries the column-0 source guard but no \`vcf_main() {\` line -- a respelled subject this fixture cannot drive"; echo "carried-findings: 1 FAILED"; exit 1; fi
 if [ "$w_guard" = 0 ]; then echo "  FAIL  $V defines \`vcf_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vcf_main in this shell"; echo "carried-findings: 1 FAILED"; exit 1; fi
+echo "HERMETIC-CONSUMED core/scripts/validate-carried-findings.sh"
 src() { # src <copy> -- source one copy of the validator; every arm drives the copy sourced last
   unset -f vcf_main
   fx_inproc "$1"

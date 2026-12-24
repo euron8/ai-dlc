@@ -33,9 +33,6 @@ for cand in \
 done
 [ -n "$VALIDATOR" ] || { echo "FAIL: cannot locate validate-escalation-resolution.sh from $DIR"; exit 1; }
 
-# The REQUIRED input of inputs.decl: every assertion below drives this file.
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$VALIDATOR")" && pwd)/$(basename "$VALIDATOR")"
-
 ROOT="$(bash "$DIR/seed.sh" | tail -1)"
 trap 'rm -rf "$ROOT"' EXIT
 # shellcheck source=/dev/null
@@ -65,6 +62,8 @@ case "$_wd$_wg" in
   10) echo "  FAIL $VALIDATOR defines \`ver_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run ver_main in this shell"; echo "FAIL: 1 of 1 assertions wrong."; exit 1 ;;
   *) echo "  FAIL $VALIDATOR carries the column-0 source guard but no \`ver_main() {\` line -- a respelled subject this fixture cannot drive"; echo "FAIL: 1 of 1 assertions wrong."; exit 1 ;;
 esac
+# The REQUIRED input of inputs.decl, printed after the gate: a SKIP above leaves it unconsumed.
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$VALIDATOR")" && pwd)/$(basename "$VALIDATOR")"
 VALIDATOR="$(cd "$(dirname "$VALIDATOR")" && pwd)/$(basename "$VALIDATOR")"
 . "$DIR/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "$VALIDATOR" || { echo "FIXTURE BROKEN: sourcing $VALIDATOR defined nothing" >&2; exit 2; }

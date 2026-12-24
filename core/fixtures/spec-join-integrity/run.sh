@@ -31,7 +31,6 @@ for cand in \
 done
 [ -n "$V" ] || { echo "run.sh: could not locate validate-spec-join.sh" >&2; exit 2; }
 
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$V")" && pwd)/$(basename "$V")"
 R="$(bash "$DIR/seed.sh")"
 trap 'rm -rf "$R"' EXIT
 
@@ -64,6 +63,7 @@ case "$_wd$_wg" in
   10) echo "  FAIL  $V defines \`vsj_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vsj_main in this shell"; echo "spec-join-integrity: 1 FAILED"; exit 1 ;;
   *) echo "  FAIL  $V carries the column-0 source guard but no \`vsj_main() {\` line -- a respelled subject this fixture cannot drive"; echo "spec-join-integrity: 1 FAILED"; exit 1 ;;
 esac
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$V")" && pwd)/$(basename "$V")"
 inproc_load "$V" || { echo "FIXTURE BROKEN: sourcing $V defined nothing" >&2; exit 2; }
 
 # --- capture: the subject is run ONCE per distinct (program, argument list) --------------------

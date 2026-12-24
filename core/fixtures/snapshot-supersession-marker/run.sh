@@ -40,7 +40,6 @@ for cand in \
   [ -f "$cand" ] && V="$cand" && break
 done
 [ -n "$V" ] || { echo "run.sh: could not locate validate-artifact-budget.sh" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/validate-artifact-budget.sh"
 
 # shellcheck source=/dev/null
 . "$DIR/../lib/report.sh" || { echo "FIXTURE ERROR: lib/report.sh not found" >&2; exit 2; }
@@ -86,6 +85,7 @@ vab_cell cli-vab-pass 0 "ordinary prose passes under --fail-on" --root "$WORK" -
 
 report_end snapshot-supersession-marker ;;
 esac
+echo "HERMETIC-CONSUMED core/scripts/validate-artifact-budget.sh"
 inproc_load "$V" || { echo "FIXTURE ERROR: could not load $V" >&2; exit 2; }
 vab_ip() { inproc_run "$V" vab_main "$@"; }
 # vab_eqv <cell-id> <args...> -> $EQ/<id>.{ip,cl}.{out,err,rc}: the in-process answer and the program's, for the cli cell.

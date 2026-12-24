@@ -69,9 +69,6 @@ fi
 # PRINT THE RESOLVED PATH. A different copy than the one the run loads would leave every arm
 # green, which reads exactly like an arm that cannot fire.
 echo "  subject: ${SUBJECT#"$ROOT"/}"
-# The REQUIRED inputs of inputs.decl: the renderer and its declaration are resolved and about to be driven.
-echo "HERMETIC-CONSUMED core/scripts/sync-transient-ignore.sh"
-echo "HERMETIC-CONSUMED core/schemas/pipeline-state-paths.json"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 
@@ -97,6 +94,9 @@ if [ "$sti_def$sti_guard" != 11 ]; then
   bad "$SUBJECT carries one half of the in-process wrap (sti_main line: $sti_def, column-0 source guard: $sti_guard) -- a respelled renderer this fixture cannot drive"
   report_end transient-ignore-block
 fi
+# The REQUIRED inputs of inputs.decl: the renderer and its declaration are resolved and about to be driven.
+echo "HERMETIC-CONSUMED core/scripts/sync-transient-ignore.sh"
+echo "HERMETIC-CONSUMED core/schemas/pipeline-state-paths.json"
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc.sh" >&2; exit 2; }
 inproc_load "$SUBJECT" || { echo "FIXTURE BROKEN: sourcing $SUBJECT defined nothing" >&2; exit 2; }
 declare -F sti_main >/dev/null || { echo "FIXTURE BROKEN: sourcing $SUBJECT defined no sti_main" >&2; exit 2; }

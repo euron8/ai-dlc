@@ -40,10 +40,8 @@ trap 'chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
 
-[ -f "$VALIDATOR" ] && echo "HERMETIC-CONSUMED $VALIDATOR"
 # verdict.sh sits beside the validator in both layouts; arm slvd drives the T1 world through it.
 VERDICT="$(dirname "$VALIDATOR")/verdict.sh"
-[ -f "$VERDICT" ] && echo "HERMETIC-CONSUMED $VERDICT"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
@@ -77,6 +75,8 @@ sl_gate() { # sl_gate <file>:<entry> -- one call line per wrapped subject, so ea
 sl_gate "$VALIDATOR:vlt_main"
 sl_gate "$VERDICT:vrd_main"
 if [ -n "$sl_pre" ]; then echo "SKIP: subject predates the in-process wrap:$sl_pre"; fx_skip_exit "$HERE"; fi
+[ -f "$VALIDATOR" ] && echo "HERMETIC-CONSUMED $VALIDATOR"
+[ -f "$VERDICT" ] && echo "HERMETIC-CONSUMED $VERDICT"
 
 . "$HERE/../lib/inproc.sh" || { echo "FIXTURE ERROR: lib/inproc.sh not found" >&2; exit 2; }
 export FX_VLT="$VALIDATOR" # exported: inproc_run keeps exported variables and drops the rest

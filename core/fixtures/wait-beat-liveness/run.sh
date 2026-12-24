@@ -43,19 +43,15 @@ SUBJ="$(pick "$HERE/../../scripts/wait-for-deliverable.sh" \
              "$HERE/../../../scripts/ai-dlc/wait-for-deliverable.sh" \
              "$HERE/../../../core/scripts/wait-for-deliverable.sh")"
 [ -n "$SUBJ" ] || { echo "FIXTURE ERROR: cannot locate wait-for-deliverable.sh" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/wait-for-deliverable.sh"
 # --shard-header's checker is the subject's SIBLING in both layouts, so it is found beside the
 # resolved subject -- the same directory, no walk (I33).
 MERGE="$(dirname "$SUBJ")/merge-adversarial-shards.sh"
 [ -f "$MERGE" ] || { echo "FIXTURE ERROR: merge-adversarial-shards.sh is not beside $SUBJ" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/merge-adversarial-shards.sh"
 # --dispatch reads its id prefixes from this sibling's DISPATCH_ID_PREFIXES (sections 18-19).
 GRAMMAR="$(dirname "$SUBJ")/validate-adversarial-convergence.sh"
 [ -f "$GRAMMAR" ] || { echo "FIXTURE ERROR: validate-adversarial-convergence.sh is not beside $SUBJ" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/validate-adversarial-convergence.sh"
 # Section 26 sources the start-time helper the subject sources, from beside the subject.
 [ -f "$(dirname "$SUBJ")/wfd-start-of.sh" ] || { echo "FIXTURE ERROR: wfd-start-of.sh is not beside $SUBJ" >&2; exit 2; }
-echo "HERMETIC-CONSUMED core/scripts/wfd-start-of.sh"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
@@ -84,6 +80,10 @@ case "$_wg3$_wg4" in
   *) bad "$MERGE carries one half of the in-process wrap (merge_main line: rc $_wg3, column-0 source guard: rc $_wg4) -- a respelled subject this fixture cannot drive"
      report_end wait-beat-liveness ;;
 esac
+echo "HERMETIC-CONSUMED core/scripts/wait-for-deliverable.sh"
+echo "HERMETIC-CONSUMED core/scripts/merge-adversarial-shards.sh"
+echo "HERMETIC-CONSUMED core/scripts/validate-adversarial-convergence.sh"
+echo "HERMETIC-CONSUMED core/scripts/wfd-start-of.sh"
 broken() { printf 'wait-beat-liveness: FIXTURE BROKEN — %s\n' "$1" >&2; exit 2; }
 
 TMPROOT="$(mktemp -d)" || broken "mktemp failed"

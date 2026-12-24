@@ -18,7 +18,6 @@ WORK="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
-echo "HERMETIC-CONSUMED core/scripts/core-paths.sh"
 
 OUT="$WORK/out.txt"
 ESC="$PROJ/docs/escalations/pending.md"
@@ -59,6 +58,7 @@ case "$_cp_h" in
   *) bad "$VALIDATOR carries one half of the in-process wrap (cpth_main line, column-0 source guard: $_cp_h) -- a respelled subject this fixture cannot drive"
      report_end core-paths-audit-diff ;;
 esac
+echo "HERMETIC-CONSUMED core/scripts/core-paths.sh"
 cp_f() { # cp_f <dir> <file> [args...] -> cpth_main's stdout, stderr and exit from <dir>, logged as a pass of $VALIDATOR
   local _d="$1" _f="$2"; shift 2
   case "$_f" in */core-paths.sh) ;; *) echo "FIXTURE BROKEN: cp_f was handed $_f, not a core-paths.sh" >&2; return 125 ;; esac

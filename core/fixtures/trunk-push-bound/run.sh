@@ -41,7 +41,6 @@ else
   echo "FIXTURE ERROR: cannot locate validate-audit-anchors.sh in either layout" >&2; exit 2
 fi
 [ -f "$S" ] || { echo "FIXTURE ERROR: cannot locate audit-anchors.json ($S)" >&2; exit 2; }
-echo "HERMETIC-CONSUMED $(cd "$(dirname "$V")" && pwd)/$(basename "$V")"
 
 # IN PROCESS (BL-878). The validator is loaded once (inproc_load: its column-0 guard returns after defining vaa_main) and
 # every push is answered by core/fixtures/lib/inproc.sh's inproc_run on it: a subshell made to look like a fresh
@@ -65,6 +64,7 @@ case "$_wd$_wg" in
   10) echo "  FAIL $V defines \`vaa_main() {\` but carries no column-0 source guard -- a respelled subject; sourcing it would run vaa_main in this shell"; echo "trunk-push-bound: FAIL (1 assertion(s))"; exit 1 ;;
   *) echo "  FAIL $V carries the column-0 source guard but no \`vaa_main() {\` line -- a respelled subject this fixture cannot drive"; echo "trunk-push-bound: FAIL (1 assertion(s))"; exit 1 ;;
 esac
+echo "HERMETIC-CONSUMED $(cd "$(dirname "$V")" && pwd)/$(basename "$V")"
 inproc_load "$V" || { echo "FIXTURE BROKEN: sourcing $V defined nothing" >&2; exit 2; }
 
 WORK="$(mktemp -d)" || exit 2

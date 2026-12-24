@@ -43,27 +43,10 @@ trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 # shellcheck source=/dev/null
 . "$WORK/env.sh"
 
-# Sentinels for the declared REQUIRED inputs, printed where env.sh first hands them to the run.
-# The gate, postcompact hook, sourced siblings and verdict.sh are tolerated absent below, so
-# each of those is guarded by [ -f ].
-echo "HERMETIC-CONSUMED $HOOK"
-echo "HERMETIC-CONSUMED $VAL"
-[ -n "${GATE:-}" ] && [ -f "$GATE" ] && echo "HERMETIC-CONSUMED $GATE"
-[ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-advisor-detect.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$GATE")/ai-dlc-advisor-detect.sh"
-[ -n "${POSTCOMPACT:-}" ] && [ -f "$POSTCOMPACT" ] && echo "HERMETIC-CONSUMED $POSTCOMPACT"
-[ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-handoff-entry.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$GATE")/ai-dlc-handoff-entry.sh"
 RF_HOOK=""; [ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-rules-floor.sh" ] && RF_HOOK="$(dirname "$GATE")/ai-dlc-rules-floor.sh"
-[ -n "$RF_HOOK" ] && echo "HERMETIC-CONSUMED $RF_HOOK"
-[ -f "$(dirname "$HOOK")/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$HOOK")/ai-dlc-context-provenance.sh"
-[ -f "$(dirname "$HOOK")/ai-dlc-handoff-pending.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$HOOK")/ai-dlc-handoff-pending.sh"
-[ -f "$(dirname "$VAL")/verdict.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$VAL")/verdict.sh"
 # The advisor gate and the pending-marker library both gates source (BL-1336), siblings of the recover gate.
 AGATE=""; [ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-advisor-gate.sh" ] && AGATE="$(dirname "$GATE")/ai-dlc-advisor-gate.sh"
 GP_LIB=""; [ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-gate-pending.sh" ] && GP_LIB="$(dirname "$GATE")/ai-dlc-gate-pending.sh"
-[ -n "$AGATE" ] && echo "HERMETIC-CONSUMED $AGATE"
-[ -n "$GP_LIB" ] && echo "HERMETIC-CONSUMED $GP_LIB"
-_PRS=""; for _c in "$HERE/../../schemas/pause-routing.json" "$HERE/../../../.claude/schemas/pause-routing.json"; do [ -f "$_c" ] && { _PRS="$(cd "$(dirname "$_c")" && pwd -P)/pause-routing.json"; break; }; done
-[ -n "$_PRS" ] && echo "HERMETIC-CONSUMED $_PRS"
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
@@ -107,6 +90,23 @@ pr_check "${GATE:+${GATE%/*}/ai-dlc-handoff-entry.sh}" hed_main
 pr_check "$RF_HOOK" arf_main
 pr_check "$SRR" srr_main
 if [ -n "$_pr_pre" ]; then echo "SKIP: postcompact-rulebook-recovery:$_pr_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
+# Sentinels for the declared REQUIRED inputs, printed only once the pre-wrap gate above has passed: a SKIP there leaves
+# them unprinted, which core/scripts/hermetic-run.sh reads as PENDING on a consumer, never as a pass. The gate, postcompact
+# hook, sourced siblings and verdict.sh are tolerated absent below, so each of those is guarded by [ -f ].
+echo "HERMETIC-CONSUMED $HOOK"
+echo "HERMETIC-CONSUMED $VAL"
+[ -n "${GATE:-}" ] && [ -f "$GATE" ] && echo "HERMETIC-CONSUMED $GATE"
+[ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-advisor-detect.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$GATE")/ai-dlc-advisor-detect.sh"
+[ -n "${POSTCOMPACT:-}" ] && [ -f "$POSTCOMPACT" ] && echo "HERMETIC-CONSUMED $POSTCOMPACT"
+[ -n "${GATE:-}" ] && [ -f "$(dirname "$GATE")/ai-dlc-handoff-entry.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$GATE")/ai-dlc-handoff-entry.sh"
+[ -n "$RF_HOOK" ] && echo "HERMETIC-CONSUMED $RF_HOOK"
+[ -f "$(dirname "$HOOK")/ai-dlc-context-provenance.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$HOOK")/ai-dlc-context-provenance.sh"
+[ -f "$(dirname "$HOOK")/ai-dlc-handoff-pending.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$HOOK")/ai-dlc-handoff-pending.sh"
+[ -f "$(dirname "$VAL")/verdict.sh" ] && echo "HERMETIC-CONSUMED $(dirname "$VAL")/verdict.sh"
+[ -n "$AGATE" ] && echo "HERMETIC-CONSUMED $AGATE"
+[ -n "$GP_LIB" ] && echo "HERMETIC-CONSUMED $GP_LIB"
+_PRS=""; for _c in "$HERE/../../schemas/pause-routing.json" "$HERE/../../../.claude/schemas/pause-routing.json"; do [ -f "$_c" ] && { _PRS="$(cd "$(dirname "$_c")" && pwd -P)/pause-routing.json"; break; }; done
+[ -n "$_PRS" ] && echo "HERMETIC-CONSUMED $_PRS"
 skip() { # skip <what> <why> — tolerated only where the subject legitimately has not arrived
   if [ "${IS_DIST:-0}" = 1 ]; then bad "$1 -- $2 (HARD in the distribution: the subject must be present here)"
   else printf '  SKIP  %s -- %s\n' "$1" "$2"; fi

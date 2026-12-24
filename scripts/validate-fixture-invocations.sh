@@ -92,7 +92,8 @@
 #   J1  the start log absent or empty -> BROKEN. run.sh is itself a start, so a counted run logs at least one row; an
 #       empty log means the counter never loaded and nothing below would be a measurement.
 #   J2  no invocations.decl -> FAIL, printing the measured rows as the declaration to write.
-#   J3  measured != declared on any row -> FAIL, naming fixture, row, measured, declared and the remedy.
+#   J3  measured != declared on any row -> FAIL, naming fixture, row, measured, declared and the remedy. A measured 0 is never
+#       offered as the row to set: the message says the fixture may have ended before its cells ran.
 #   J4  grammar: a malformed row (a `±` count included), a duplicate path, no `*` row or two, a path row naming no `!` line -> FAIL.
 #   J6  a `!` (REQUIRED) file line of inputs.decl naming a BASH SUBJECT with no invocations.decl row -> FAIL, printing
 #       the row to add with this run's measured count; `0 <path>` satisfies it. The population is decided from the file
@@ -1523,7 +1524,11 @@ EOF
         dcl=$((c + k * n))
       fi
       # J3
-      if [ "$m" != "$dcl" ]; then
+      if [ "$m" != "$dcl" ] && [ "$m" = 0 ]; then
+        printf '%s: FAIL (J3): row "%s": measured 0, declared %s -- the fixture may have ended before its cells ran (e.g. a script exited while being loaded); find where the run stopped before changing the row\n' \
+          "$fx" "$raw" "$dcl"
+        rc=1
+      elif [ "$m" != "$dcl" ]; then
         printf '%s: FAIL (J3): row "%s": measured %s, declared %s -- if this change was meant to alter how often the fixture runs its subject, set the row to %s; %s\n' \
           "$fx" "$raw" "$m" "$dcl" "$m" "$FXC_REMEDY_TAIL"
         rc=1
@@ -1856,7 +1861,7 @@ fxc_inproc_self_probe() {
   cp "$SPR/log" "$SPR/iprlx"; { cat "$SPR/iprl.inproc"; printf '%s\n' "/xcore/scripts/sub.sh"; } > "$SPR/iprlx.inproc"
   sp_seed "IP the near miss /xcore/scripts/sub.sh names no inproc: row and FAILs J7" 1 iproot "$SPR/iprlx" "p: FAIL (J7): 1 in-process pass(es) logged by fx_inproc name no"
   ipw ipmiss '6 *|2 core/scripts/sub.sh|1 inproc:core/scripts/sub.sh'
-  sp_cell "IP a declared pass with no .inproc log reads 0 and FAILs J3" 1 ipmiss "$SPR/log" 'row "1 inproc:core/scripts/sub.sh": measured 0, declared 1'
+  sp_cell "IP a declared pass with no .inproc log reads 0 and FAILs J3" 1 ipmiss "$SPR/log" 'row "1 inproc:core/scripts/sub.sh": measured 0, declared 1 -- the fixture may have ended before its cells ran'
   ipw ipz '6 *|2 core/scripts/sub.sh|0 inproc:core/scripts/sub.sh'
   sp_cell "IP a 0 inproc: row with no .inproc log passes" 0 ipz "$SPR/log" "ok J7: p: 0 in-process pass(es) over 1 inproc: row(s)"
   ipw ipglob '6 *|2 core/scripts/sub.sh|1+1xcore/* inproc:core/scripts/sub.sh'
@@ -2226,3 +2231,4 @@ fiv_main "$@"
 # FXC-IDENTITY 1 d91b30051e8486048545c43bd8dd34c117456e80c994a7dd54c7de811cbb9eb4 C1 also judges the starts of a `!` bash subject with no invocations.decl row (BL-1268 item 2); that fixture already FAILs J6, so no passing fixture's judgement moves (--b2-census: 0 gaps over 239 fixtures)
 # FXC-IDENTITY 1 75c0add4a661dbe5eef2ad2812cf94531b2ec0f0a7261fa371e20cbc12655755 the install map (all seven started-program classes of install.sh) and the cells.decl stub row (BL-1268 item 12): a start from an installed path counts against its core/ row in fxc_count and C1-C3, so a judgement can move; FXC_FORMAT stays 1 because every fixture whose judgement can move is re-keyed by the +imap marker its --key-rows row carries (a mapped-class path row and a population spelling an installed path), and every other row is byte-identical
 # FXC-IDENTITY 1 cf7e61dde4c946cecc858f2a8d48a7f90a8136e4aceee9d18bc38df5bdd5e8cd an option given last with no value is refused instead of looping forever; every judge call passes its values, so no judgement moves
+# FXC-IDENTITY 1 2d935c969cc6721ddeed00b67a0631c9aaa0337d60609bbd45a5085309606cbf remedy text only: J3 on a measured 0 says the fixture may have ended before its cells ran and no longer offers 0 as the row to set (BL-878 item 12); no fixture's judgement moves

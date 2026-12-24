@@ -65,11 +65,9 @@ LINTER="$(pick "${1:-}" "$HERE/../../scripts/validate-layer-entries.sh" \
                         "$HERE/../../../core/scripts/validate-layer-entries.sh")"
 [ -n "$LINTER" ] || { echo "FIXTURE ERROR: cannot locate validate-layer-entries.sh from $HERE" >&2; exit 2; }
 
-echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
 APC="$(dirname "$LINTER")/artifact-path-config.sh"
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 [ -f "$APC" ] || { echo "SKIP: no artifact-path-config.sh beside $LINTER, so the resolver cells have no subject"; fx_skip_exit "$HERE"; }
-echo "HERMETIC-CONSUMED core/scripts/artifact-path-config.sh"
 
 # IN PROCESS (BL-878). The validator is SOURCED ONCE into this shell (its guard returns after defining vle_main), and
 # every drive calls vle_main inside the `$( )` that captures its output, so its `exit`, `set -u`, EXIT trap and
@@ -97,6 +95,8 @@ wrap_gate "$APC" apc_main; g_apc=$?
 if [ "$g_vle" = 2 ] || [ "$g_apc" = 2 ]; then exit 2; fi
 if [ "$g_vle" = 1 ] || [ "$g_apc" = 1 ]; then echo "layer-reference-resolution: 1 FAILED"; exit 1; fi
 if [ "$g_vle" = 3 ] || [ "$g_apc" = 3 ]; then echo "SKIP: subject predates the in-process wrap"; fx_skip_exit "$HERE"; fi
+echo "HERMETIC-CONSUMED core/scripts/validate-layer-entries.sh"
+echo "HERMETIC-CONSUMED core/scripts/artifact-path-config.sh"
 
 ROOT="$(bash "$HERE/seed.sh")" || { echo "FIXTURE ERROR: seed failed" >&2; exit 2; }
 trap 'rm -rf "$ROOT"' EXIT
