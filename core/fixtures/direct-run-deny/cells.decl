@@ -1,0 +1,5 @@
+# direct-run-deny's cells. Every unit is one in-process pass of the hook (dfr_main through inproc_run); the hook is
+# started as a program only for one cli cell per distinct CLI outcome, a deny and a pass, each compared byte for byte
+# with the in-process answer on the same payload.
+cli scripts/deny-direct-fixture-run.sh cli.deny
+cli scripts/deny-direct-fixture-run.sh cli.pass

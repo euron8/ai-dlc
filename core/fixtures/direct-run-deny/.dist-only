@@ -1,0 +1,1 @@
+the subject is scripts/deny-direct-fixture-run.sh, a tool hook for sessions in this repository; install.sh ships core/scripts/, never scripts/, so no consumer has it

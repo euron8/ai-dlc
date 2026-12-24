@@ -1,0 +1,5 @@
+# Counted by hand from run.sh, not by the judge: run.sh itself and the two cli cells are the starts; the passes are one
+# per judge call (40), the no-parser unit and the in-process side of the two cli cells.
+3 *
+2 scripts/deny-direct-fixture-run.sh
+43 inproc:scripts/deny-direct-fixture-run.sh

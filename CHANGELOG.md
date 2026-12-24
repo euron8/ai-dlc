@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1389.0] - 2026-12-23
+
+### A test started by hand waits for a worker slot like every other run (BL-1376)
+
+- For anyone who starts one test, or one probe, by hand on a machine with the slot pool on. Such a run took no slot, so the pool neither counted it nor made it wait, and hand runs came on top of the pool's total.
+- New: `scripts/ai-dlc/pool-run.sh <fixture>` runs that test's `run.sh` from the repository root while it holds one slot, and `pool-run.sh -- <command>` does the same for any command. It waits for a free slot, gives the slot back when the child ends, and exits with the child's status. The child's input, output, Ctrl-C and `AI_DLC_*` variables are those of a direct run; only `PREPUSH_POOL_DEPTH` is raised to 1, so nothing inside it asks for a second slot.
+- It takes the slot from the machine's own pool also when `AI_DLC_VERDICT_STORE` names a private store with no pool. Its class is `session`, the class of a pre-check, unless `AI_DLC_SLOT_CLASS` names another.
+- When no slot is free it says so once, with the held and total counts, before it waits. Run it in the background or with a long tool timeout.
+- With no pool, inside a pool worker, or with `AI_DLC_SLOT_POOL=off`, the child runs without a slot and one line says why. `AI_DLC_SLOT_POOL=off` acts on this script only.
+- Never wrap a push, the seeder or the pre-check in it: they take their own slots.
+- Not covered: a test started the old way, `bash .../<fixture>/run.sh`, still takes no slot. A TERM sent to `pool-run.sh` alone acts when its child ends, and a `kill -9` of it alone leaves the child running while its slot goes to another run.
+
 ## [0.1388.0] - 2026-12-23
 
 ### A pull says why your agent definitions are stale, and what the re-render overwrites (BL-1372)

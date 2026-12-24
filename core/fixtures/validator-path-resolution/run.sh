@@ -251,6 +251,8 @@ argv_for() {
     story-transition.sh)            printf '%s' "vpr-1 a b vpr" ;;
     # A bare run stops at its usage refusal. An unknown gate id reaches the gates/ lookup, whose refusal names the root it resolved
     gate-run.sh)                    printf '%s' "arms --gate vpr-probe --sprint 1 --step x.md" ;;
+    # A bare run stops at its usage text. A fixture name nobody has reaches "no fixture ... under <root>", which names the root
+    pool-run.sh)                    printf '%s' "vpr-probe" ;;
     validate-audit-anchors.sh)     printf '%s' "--render" ;;
     validate-gate-adjudication.sh)  printf '%s' "--expected implementation" ;;
     validate-provenance-block.sh)   printf '%s' "$WORK/docs/artifact.md" ;;

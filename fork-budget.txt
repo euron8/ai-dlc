@@ -99,4 +99,9 @@
 # Raised 1898 -> 1906 for BL-972, the release that adds core/scripts/timed-decision.sh and invariant I138. Measured by
 # the validator-fork-budget fixture in a counted run on the release tree: 1904, against the 1896 its base records
 # above (a rise of 8). The budget is the tip reading plus HEADROOM_MARGIN 2.
-FORK_BUDGET=1906
+#
+# Raised 1906 -> 1912 for BL-1376, the runner that makes a direct fixture run hold a pool slot. Measured by
+# the validator-fork-budget fixture in a counted run on the release tree: 1910, against the 1904 its base records
+# above (a rise of 6): one script added to core/scripts/ and twenty cells in core/fixtures/slot-pool/run.sh. The
+# budget is the tip reading plus HEADROOM_MARGIN 2.
+FORK_BUDGET=1912

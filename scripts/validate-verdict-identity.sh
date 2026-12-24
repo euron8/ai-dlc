@@ -112,5 +112,7 @@ fi
 # VS-WRITER not-a-pass .githooks/pre-push if { : >> "$GITDIR/ai-dlc-fixture-skips.log"; } 2>/dev/null; then
 # VS-WRITER not-a-pass .githooks/pre-push SKIPS_LOG="$GITDIR/ai-dlc-fixture-skips.log"
 # VS-WRITER not-a-pass .githooks/pre-push else printf ' .. skip record: %s is not writable; this push records no skip set\n' "$GITDIR/ai-dlc-fixture-skips.log"; fi
+# pool-run.sh points the slot-pool library at the store base whose pool it takes a slot from, for its own shell only; it writes no verdict and the child keeps the store the caller had.
+# VS-WRITER shared core/scripts/pool-run.sh AI_DLC_VERDICT_STORE="$PR_BASE" slot_init seed || return 0 # it said why
 # VS-WRITERS_END
 exit "$rc"

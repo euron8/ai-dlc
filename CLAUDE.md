@@ -35,7 +35,7 @@ consolidate them here.
 
 - `.githooks/pre-push` is the runner: worker pool, content-keyed skip, and a check that every dispatched
   fixture gave a verdict. Invariant **I66** binds that runner to be one program across both pre-push hooks.
-  Never loop over fixtures by hand; run one as `bash core/fixtures/<fx>/run.sh` from the repo root.
+  Never loop over fixtures by hand; run one as `bash core/scripts/pool-run.sh <fx>`.
 - A unit's push is its gate: a green push delivers that exact sha, merged as pushed, and fills the verdict
   store `<vs>` (`$AI_DLC_VERDICT_STORE`, default `~/.cache/ai-dlc/verdicts`) and its key records
   (`<vs>/fixture-keys/<root>/<fx>.key`). Never push to a throwaway ref.
@@ -160,7 +160,7 @@ Builder:
    runs `scripts/backlog-rotate.sh --apply`; otherwise the subject names no version.
 4. Run `bash -n` on every edited script, one probe that fails without the change plus a mutant it kills (by
    hand, once; the output goes in the sha message, never into a fixture); run edited .undeclarable
-   fixtures: `bash core/fixtures/<fx>/run.sh`. Fold tip-adv BLOCKERs and every DEFECT inside the release's own files.
+   fixtures: `bash core/scripts/pool-run.sh <fx>`. Fold tip-adv BLOCKERs and every DEFECT inside the release's own files.
 5. Run `bash scripts/pregate-self-check.sh` on the exact tree (`--member` when it edits `.githooks/pre-push`).
 6. Send the lead the sha; remove worktree and scratch copies.
 

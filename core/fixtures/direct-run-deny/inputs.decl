@@ -1,0 +1,6 @@
+# direct-run-deny drives the hook under test (`!`) on payloads it builds, over worlds it builds; nothing else is read.
+!scripts/deny-direct-fixture-run.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc.sh
+core/fixtures/lib/preamble.sh

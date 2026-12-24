@@ -42,7 +42,9 @@
 #   stop     the stop file ends a waiting run with nothing started
 #   nested   slot_take_one takes nothing when the parent process holds a live slot, and one when it does not
 #   cmd      set, unset, check: a valid edit lands, an invalid one leaves the policy's bytes alone; the program equals the
-#            in-process call (the one cli cell)
+#            in-process call (its one cli cell)
+# THE pool-run CELLS (core/scripts/pool-run.sh over stub children): one slot held while the child runs and freed after it,
+#            what the child is given, when no slot is taken, the refusals, the wait, a signal
 # THE HOOK CELLS (run_fixtures of the shipped pre-push hook's FIXTURE_POOL span in a consumer-layout world)
 #   same     one declared stub, pool off / one slot / four slots: the stored verdict and the counted start log are equal
 #   nopol    no policy file: the pool's whole output equals that of a world with no slot-pool.sh at all, and names no pool
@@ -76,6 +78,7 @@ done
 for _c in "$HERE/../../scripts" "$HERE/../../../scripts/ai-dlc"; do
   [ -f "$_c/hermetic-run.sh" ] && { RUNNER="$(cd "$_c" && pwd)/hermetic-run.sh"; break; }
 done
+POOL_RUN="${SLOT_LIB_PATH%/*}/pool-run.sh"; [ -f "$POOL_RUN" ] || POOL_RUN=""
 [ -n "$HOOK" ] && [ -n "$RUNNER" ] || broken "no pre-push hook or no hermetic-run.sh in either layout from $HERE"
 [ -n "$(ps -o pid= -p $$ 2>/dev/null)" ] || broken "ps is denied here, so no cell could tell a live process from a dead one"
 
@@ -492,12 +495,124 @@ AI_DLC_VERDICT_STORE="$s" FXCELL=cli-status bash "$SLOT_LIB_PATH" status > "$WOR
 if [ "$rc" = "0 0" ] && st_has "$WORK/cmd.cli" 'slots 12 (total 12, on hold 0), held 0' && cmp -s "$WORK/cmd.in" "$WORK/cmd.cli"; then ok "cmd: the program answers as the in-process call does"
 else bad "cmd: rc $rc, $(diff "$WORK/cmd.in" "$WORK/cmd.cli")"; fi
 
+# --- pool-run ---------------------------------------------------------------------------------------------------------------
+# core/scripts/pool-run.sh in process, in a subshell of its own. `prun <out> [NAME=value | -NAME]... : <its arguments>` sets
+# or unsets each name first; stderr goes to <out>.err. HOME is a scratch one whose pool has two slots unless the cell says
+# otherwise, and the child reports what it was given.
+PR_CELLS=0
+if [ -z "$POOL_RUN" ]; then
+  ! fx_dist_layout "$HERE" || broken "no pool-run.sh beside $SLOT_LIB_PATH"
+  echo "  PENDING  slot-pool: pool-run.sh is not installed here yet, so its cells checked nothing"
+else
+PR_CELLS=20
+echo "HERMETIC-CONSUMED $POOL_RUN"
+grep -qxF '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0' "$POOL_RUN" || broken "$POOL_RUN lacks the source guard"
+# shellcheck source=/dev/null
+. "$POOL_RUN" || broken "cannot source $POOL_RUN"
+fx_inproc "$POOL_RUN"
+P="$WORK/poolrun"; s="$P/home/.cache/ai-dlc/verdicts"; mkdir -p "$P"; st_policy "$s" 'total 2' "$ST_CLASSES"
+cat > "$P/child.sh" <<'CHILD' # <pool's store> <exit status>
+v() { eval "[ -z \"\${$1+x}\" ] && printf '%s' - || printf '[%s]' \"\${$1-}\""; }
+printf 'store %s group %s class %s depth %s|' "$(v AI_DLC_VERDICT_STORE)" "$(v AI_DLC_SLOT_GROUP)" "$(v AI_DLC_SLOT_CLASS)" "$(v PREPUSH_POOL_DEPTH)"
+for f in "$1"/slot-pool/slots/[1-9]*; do [ ! -e "$f" ] || { read -r _ c u _ < "$f"; printf 'slot %s %s|' "$c" "${u%%_*}"; }; done
+read -r x; printf 'stdin %s\n' "$x"
+exit "$2"
+CHILD
+prun() {
+  local o="$1"; shift
+  ( trap - EXIT; unset PREPUSH_POOL_DEPTH; export HOME="$P/home"
+    while [ "$1" != : ]; do case "$1" in -*) unset "${1#-}" ;; AT=*) cd "${1#AT=}" || exit 125 ;; *) export "${1?}" ;; esac; shift; done
+    shift; fx_inproc "$POOL_RUN"; pr_main "$@" ) > "$o" 2> "$o.err"
+}
+left() { printf '%s held, %s waiting' "$(st_slots "$s")" "$(st_n "$s/slot-pool/wait")"; }
+# Two scratch trees, one of each layout, each with a fixture `stub` that is the child above.
+for l in core/scripts:core/fixtures:.git scripts/ai-dlc:tests/fixtures:.claude; do
+  t="${l%%:*}"; u="${l#*:}"; w="$P/${t%%/*}"
+  mkdir -p "$w/$t" "$w/${u%:*}/stub" "$w/${u#*:}" "$w/docs/deep"
+  cp "$SLOT_LIB_PATH" "$POOL_RUN" "$w/$t/"; cp "$P/child.sh" "$w/${u%:*}/stub/run.sh"
+done
+W1="$(cd "$P/core" && pwd -P)"; W2="$(cd "$P/scripts" && pwd -P)"
+
+prun "$P/a" AI_DLC_VERDICT_STORE="$P/priv" PR_SCRIPT_DIR="$W1/core/scripts" AT="$W1/docs/deep" : stub "$s" 7 <<< hello; rc=$?
+eq "pool-run: a fixture holds one slot of HOME's pool, keeps its private store, reads its stdin, and its status comes back" \
+  "$rc $(cat "$P/a")" "7 store [$P/priv] group - class - depth [1]|slot session stub|stdin hello"
+eq "pool-run: the slot is freed afterwards, with one line in done, and the private store is never made" \
+  "$(left) $(cut -d' ' -f3,4,8 "$s/slot-pool/done") $([ -e "$P/priv" ] && echo made)$(cat "$P/a.err")" "0 held, 0 waiting session stub one "
+prun "$P/b" PR_SCRIPT_DIR="$W2/scripts/ai-dlc" AI_DLC_PROJECT_ROOT="$W2" : stub "$s" 0 <<< hello; rc=$?
+eq "pool-run: the installed layout, its root named by AI_DLC_PROJECT_ROOT" "$rc $(cat "$P/b")" "0 store - group - class - depth [1]|slot session stub|stdin hello"
+
+prun "$P/c" AI_DLC_VERDICT_STORE= AI_DLC_SLOT_GROUP= AI_DLC_SLOT_CLASS=expedite : -- bash "$P/child.sh" "$s" 0 <<< x
+eq "pool-run: a command holds one slot of the caller's class; an empty store and group stay empty" "$(cat "$P/c")" \
+  "store [] group [] class [expedite] depth [1]|slot expedite bash|stdin x"
+prun "$P/d" AI_DLC_SLOT_GROUP=77.abc AI_DLC_SLOT_CLASS= : -- bash "$P/child.sh" "$s" 0 <<< x
+eq "pool-run: an empty class means session and stays empty; a set group and an unset store stay as they were" "$(cat "$P/d")" \
+  "store - group [77.abc] class [] depth [1]|slot session bash|stdin x"
+
+# No slot: the child still runs, with depth 1 or what it was, and one line says why. The world of the cells above, one
+# property apart each time.
+bare() { # <label> <reason> <depth> [NAME=value | -NAME]...
+  local l="$1" y="$2" d="$3"; shift 3
+  prun "$P/e" "$@" : -- bash "$P/child.sh" "$s" 3 <<< x; rc=$?
+  eq "pool-run: $l: no slot, the child runs, one line" "$rc $(cat "$P/e")|$(cat "$P/e.err")" \
+    "3 store ${ST:--} group - class - depth [$d]|stdin x|$y"
+}
+no='pool-run: running without a worker slot:'
+bare "inside a pool worker" "$no this run is inside a pool worker" 1 PREPUSH_POOL_DEPTH=1
+bare "at depth 2, which stays 2" "$no this run is inside a pool worker" 2 PREPUSH_POOL_DEPTH=2
+bare "switched off" "$no AI_DLC_SLOT_POOL=off" 1 AI_DLC_SLOT_POOL=off
+bare "no policy" "$no no slot pool policy on this box" 1 HOME="$P/nohome"
+bare "no HOME" "$no no slot pool policy on this box" 1 -HOME
+bare "no library" "$no no slot-pool.sh in $P" 1 PR_SCRIPT_DIR="$P"
+st_policy "$P/bad" 'total many'
+ST="[$P/bad]" bare "a policy that does not parse" "slot pool: off for this run: $P/bad/slot-pool/policy: line 1 does not parse: total many" 1 AI_DLC_VERDICT_STORE="$P/bad"
+
+prun "$P/f" : -- bash -c 'kill -TERM $$'; rc=$?
+eq "pool-run: a child killed by a signal gives 128+n and its slot is freed" "$rc $(left)" "143 0 held, 0 waiting"
+
+n="$(grep -c '' "$s/slot-pool/done")"
+prun "$P/g" PR_SCRIPT_DIR="$W1/core/scripts" AT="$W1" : a/b; rc=$?
+prun "$P/h" PR_SCRIPT_DIR="$W1/core/scripts" AT="$W1" : nosuch; rc="$rc $?"
+eq "pool-run: a name with a slash or with no run.sh is refused and no slot is taken" \
+  "$rc $(cat "$P/g.err" "$P/h.err" | tr '\n' '|') $(($(grep -c '' "$s/slot-pool/done") - n))" \
+  "2 2 pool-run: 'a/b' is not a fixture name|pool-run: no fixture nosuch under $W1| 0"
+( cd "$W1" && HOME="$P/home" FXCELL=cli-foreign bash "$POOL_RUN" stub "$s" 0 ) > "$P/i" 2>&1; rc=$?
+eq "pool-run: the program refuses to run another tree's fixture" "$rc $(cat "$P/i")" \
+  "2 pool-run: $PR_SCRIPT_DIR is not the scripts directory of $W1; run that tree's own copy"
+
+# One slot. A command that starts a program that calls pool-run: at depth 0 the inner one would wait for ever for the slot the
+# outer one holds, and the library cannot tell, for the holder is not its parent.
+st_policy "$s" 'total 1' "$ST_CLASSES"
+printf '. "$1"; . "$2"; fx_inproc "$2"; shift 2; pr_main -- bash "$@"\n' > "$P/nest.sh"
+prun "$P/j" : -- bash -c 'bash "$@"; exit "$?"' _ "$P/nest.sh" "$HERE/../lib/mutant.sh" "$POOL_RUN" "$P/child.sh" "$s" 4 <<< x; rc=$?
+eq "pool-run: a pool-run inside a pool-run ends at total 1, on the outer one's slot" "$rc $(cat "$P/j")" \
+  "4 store - group - class - depth [1]|slot session bash|stdin x"
+
+# A holder and a waiter, each step ended by the cell. The holder is sent a TERM while its child runs.
+printf ': > "$1.up"; until [ -e "$1.go" ]; do sleep 0.1; done; : > "$1.over"\n' > "$P/hold.sh"
+pbg() { set -m; prun "$@" & X="$!"; set +m; ST_LIVE="$ST_LIVE $X"; }
+waits() { [ "$(st_n "$s/slot-pool/wait")" = 1 ] && [ -s "$1.err" ]; }
+pbg "$P/k" AT="$P" : -- bash hold.sh k; X1="$X"; st_until [ -e "$P/k.up" ]
+pbg "$P/l" AT="$P" : -- bash hold.sh l; X2="$X"; st_until waits "$P/l"
+kill -TERM "$(st_field "$s" 1 0)" # the shell that holds the slot, pool-run itself
+eq "pool-run: with every slot held it waits, says so first, and has not started its child" "$([ -e "$P/l.up" ] && echo started)$(head -n 1 "$P/l.err")" \
+  "pool-run: bash hold.sh l has not started; waiting for a worker slot (1 of 1 busy). Run it in the background or with a longer tool timeout."
+: > "$P/k.go"; st_end "$X1"
+eq "pool-run: a TERM sent to it alone acts when its child has ended" "$ST_RC $([ -e "$P/k.over" ] && echo over)" "143 over"
+st_until [ -e "$P/l.up" ]; u="$(left)"; : > "$P/l.go"; st_end "$X2"
+eq "pool-run: the freed slot starts the waiter, which frees it in turn" "$u, $ST_RC $(left)" "1 held, 0 waiting, 0 0 held, 0 waiting"
+st_policy "$s" 'total 0' "$ST_CLASSES"
+pbg "$P/m" : -- sh -c :; X1="$X"; st_until waits "$P/m"; u="$(head -n 1 "$P/m.err")"
+st_policy "$s" 'total 1' "$ST_CLASSES"; st_end "$X1"
+eq "pool-run: with no slots in the pool it says that it waits for the total to be raised, and then runs" "${u##*timeout. } $ST_RC" \
+  "The pool has no slots now: this waits until its total is raised. 0"
+fi
+
 # --- the hook ---------------------------------------------------------------------------------------------------------
 POOL="$WORK/pool-span.sh"
 if ! pool_span "$HOOK" "$POOL" FIXTURE_POOL || ! grep -q 'slot_feed ' "$POOL"; then
   ! fx_dist_layout "$HERE" || broken "$HOOK has no FIXTURE_POOL span that calls slot_feed"
   echo "  PENDING  slot-pool: this pre-push hook predates the slot pool, so its six cells checked nothing"
-  report_end slot-pool 54
+  report_end slot-pool $((54 + PR_CELLS))
 fi
 
 # drive <tree> <out> [NAME=value ...]: the hook's pool, run_fixtures, over <tree> in a shell of its own. The tree's
@@ -597,4 +712,4 @@ rc="$(cat "$D.out.rc")"
 if [ "$rc" != 0 ] && st_has "$D.out" "   ok    $u" && st_has "$D.out" "   FAIL  $o  (no verdict recorded)" && [ ! -e "$WORK/d.up/$o" ]; then ok "dead: a feeder that dies fails the suite and names the unit it never handed out"
 else bad "dead: rc $rc"; tail -n 15 "$D.out" | sed 's/^/      | /'; fi
 
-report_end slot-pool 62
+report_end slot-pool $((62 + PR_CELLS))
