@@ -19,6 +19,23 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1392.0] - 2026-12-23
+
+### An update no longer re-judges the records of closed sprints (BL-1377)
+
+- When an update changes a validator that judges stored records (adversarial passes, provenance blocks, gate verdicts, pipeline snapshots), the update runs the old and the new version over your stored records and reports each verdict that changes. It did that for every sprint you ever ran. It now does it only for records that are not from a closed sprint. On the reference consumer 222 of 235 adversarial series and 546 of 573 provenance files belong to closed sprints.
+- A record belongs to a closed sprint when the first `s<number>` directory in its path is lower than your current sprint. Your current sprint, a paused one, a higher number, and a record outside any sprint directory are still judged, except gate verdicts of other sprints that share a directory with the current one (below).
+- What is set aside by its directory is counted. The check's own row carries `historical=<count>` and the sprint it counted from. If your current sprint cannot be read, every record is judged as before and the row says why.
+- Gate verdicts of several sprints can sit in one directory. For them the check now runs the validator limited to your current sprint, as your own gate does. The verdicts it leaves out, a higher-numbered sprint's included, are not in `historical=`; the row says they are not judged. An installed version too old to have that option is compared without it, on both sides.
+- Your suppressions file is still checked whole.
+
+### Changed
+
+- A site where every record passes before and after the update is now reported as `PREDICATE-STABLE`. It was `PREDICATE-UNDECIDABLE`, because a run with no failure at all was read as a run that had measured nothing. If no record fails and even one gets no verdict on one of the two sides, the site is still `PREDICATE-UNDECIDABLE`.
+- A site whose records all belong to closed sprints is reported as `PREDICATE-STABLE` with nothing compared.
+- In the update report, a stable site whose records were read says that closed sprints' records are set aside. The count is only in the check's own output, so a sprint that closes between approval and apply does not make the report read as edited.
+- Not yet covered: the update's check of commands quoted in your documents still opens every sprint's files. That is the next part of this work.
+
 ## [0.1391.0] - 2026-12-23
 
 ### The shared pool of worker slots sets its own total, and is on by default (BL-1376)

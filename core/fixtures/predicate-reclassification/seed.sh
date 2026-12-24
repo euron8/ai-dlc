@@ -10,7 +10,10 @@
 #
 # Prints the path of the seeded root. `$ROOT/dist` is a git repo with the predicate at two
 # refs; `$ROOT/consumer` holds the stored artifacts.
+#
+# usage: seed.sh <sprint-status.sh> <sprint-status.json>  -- the real pair the closed-sprint world's dist carries.
 set -uo pipefail
+SS="${1:?usage: seed.sh <sprint-status.sh> <sprint-status.json>}"; SJ="${2:?}"
 
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/predicate-reclass-XXXXXX")"
 mkdir -p "$ROOT/dist/core/scripts" "$ROOT/dist/core/schemas" "$ROOT/consumer/_bmad-output/planning-artifacts"
@@ -351,5 +354,86 @@ git -C "$DW" add -A >/dev/null
 git -C "$DW" commit -qm "theirs: the escalations row is no longer honoured" >/dev/null
 printf '{"verdicts": [{"check_id": "7", "verdict": "FAIL_WAIVED", "waiver_id": "W-S1-check-7"}]}\n' > "$CW/_bmad-output/gate-adjudication/s1/p1.verdict.json"
 printf '# Pending\n\n## W-S1-check-7\n\n**Status:** OVERRIDDEN\n' > "$CW/docs/escalations/pending.md"
+
+# ---- THE CLOSED-SPRINT WORLD (part 19): the current sprint is s327 --------------------------------
+# The dist carries the real sprint-status.sh and its schema at every ref. Three refs:
+#   HEAD~2  the gate toy has no --sprint: it reads the flag as a path and prints FAIL. Its comment and its
+#           usage line spell the parser's variable, so a search for the bare name reads it as supported.
+#   HEAD~1  the gate toy takes --sprint and renders PASS; every toy is at its base mode
+#   HEAD    the gate toy names a STALLED series per verdict in scope; every toy is at its incoming mode
+# The consumer sits UNDER an `s12` directory, lower than s327: a filter reading the whole path sets every
+# record aside. `s9` is lower as a number and higher as a string.
+DP="$ROOT/distps"; CP="$ROOT/s12/consps"
+mkdir -p "$DP/core/scripts" "$DP/core/schemas"
+cp "$SS" "$DP/core/scripts/sprint-status.sh" && cp "$SJ" "$DP/core/schemas/sprint-status.json" || exit 1
+write_ps() { # write_ps <file> <mode>: a pass or a fail line for every series, or nothing on the flat one
+  cat > "$DP/core/scripts/$1" <<PRED
+#!/usr/bin/env bash
+MODE=$2
+case "\$MODE:\$2" in
+  fail:*)       echo "FAIL (B -- CONSISTENCY): \$2"; exit 1 ;;
+  quiet:*flat*) exit 0 ;;
+esac
+echo "PASS: every value is within ceiling for \$2"
+PRED
+}
+write_gate() { # write_gate <old|pass|stall>
+  {
+    printf '#!/usr/bin/env bash\n# GA_SERIES_SPRINT="$2" is where the sprint form keeps its number.\n'
+    if [ "$1" = old ]; then
+      cat <<'PRED'
+[ $# -gt 0 ] || { echo "usage: --series <dir> (GA_SERIES_SPRINT= is not read here)"; exit 2; }
+shift
+for p in "$@"; do [ -d "$p" ] || { echo "VALIDATE-GATE-ADJUDICATION: FAIL -- no such path: $p"; exit 2; }; done
+echo "VALIDATE-GATE-ADJUDICATION: PASS"
+PRED
+    else
+      printf 'mode=%s\n' "$1"
+      cat <<'PRED'
+GA_SERIES_SPRINT=""; dir=""
+shift
+while [ $# -gt 0 ]; do case "$1" in --sprint) GA_SERIES_SPRINT="$2"; shift 2 || exit 2 ;; *) dir="$1"; shift ;; esac; done
+v=PASS
+for f in "$dir"/*.verdict.json; do
+  n="$(sed -n 's/.*"sprint": *\([0-9]*\).*/\1/p' "$f")"
+  [ -z "$GA_SERIES_SPRINT" ] || [ "$n" = "$GA_SERIES_SPRINT" ] || continue
+  [ "$mode" = stall ] || continue
+  v=FAIL; echo "  - STALLED: series 'g3-s$n-1' (g3) check '7' has held FAIL for 3 passes"
+done
+echo "VALIDATE-GATE-ADJUDICATION: $v"
+[ "$v" = PASS ]
+PRED
+    fi
+  } > "$DP/core/scripts/validate-gate-adjudication.sh"
+}
+git -C "$DP" init -q 2>/dev/null
+git -C "$DP" config user.email fixture@example.invalid
+git -C "$DP" config user.name fixture
+write_gate old
+for t in move allpass quiet closed; do write_ps "toy-$t.sh" pass; done
+git -C "$DP" add -A >/dev/null
+git -C "$DP" commit -qm "the gate toy has no sprint form" >/dev/null
+write_gate pass
+git -C "$DP" add -A >/dev/null
+git -C "$DP" commit -qm "base: the gate toy takes the sprint form" >/dev/null
+write_gate stall
+write_ps toy-move.sh fail; write_ps toy-allpass.sh pass-reworded; write_ps toy-quiet.sh quiet; write_ps toy-closed.sh fail
+git -C "$DP" add -A >/dev/null
+git -C "$DP" commit -qm "theirs: every toy at its incoming mode" >/dev/null
+A="$CP/_bmad-output/a"
+mkdir -p "$A/s9" "$A/s326" "$A/s327/rounds/s3" "$A/s328" "$CP/_bmad-output/gate-adjudication" "$CP/_bmad-output/implementation-artifacts"
+for f in s9/nine-pass1 s326/closed-pass1 s327/live-pass1 s327/rounds/s3/deep-pass1 s328/next-pass1 flat-pass1 s9/old-rec1 s326/old-rec2; do
+  printf 'x\n' > "$A/$f.md"
+done
+printf '{"sprint": 326}\n' > "$CP/_bmad-output/gate-adjudication/a.verdict.json"
+printf '{"sprint": 327}\n' > "$CP/_bmad-output/gate-adjudication/b.verdict.json"
+cp -R "$CP" "$ROOT/s12/consps-nostatus"
+# The status file's refusal names its path, and this directory is spelled as the script's scratch directory is.
+CB="$ROOT/s12/predicate-differential-badstatus"; cp -R "$CP" "$CB"
+printf 'sprint: 327\nstatus: in-progress\n' > "$CP/_bmad-output/implementation-artifacts/sprint-status.yaml"
+printf '# no sprint key here\n' > "$CB/_bmad-output/implementation-artifacts/sprint-status.yaml"
+# The directory the runs start from: no root marker, and a status file naming another sprint.
+mkdir -p "$ROOT/elsewhere/_bmad-output/implementation-artifacts"
+printf 'sprint: 5\nstatus: in-progress\n' > "$ROOT/elsewhere/_bmad-output/implementation-artifacts/sprint-status.yaml"
 
 printf '%s\n' "$ROOT"

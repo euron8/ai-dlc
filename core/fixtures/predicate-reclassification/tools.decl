@@ -1,4 +1,4 @@
-# Tools run.sh, seed.sh and predicate-differential.sh invoke, keyed on their binaries.
+# Tools run.sh, seed.sh, predicate-differential.sh and sprint-status.sh invoke, keyed on their binaries.
 awk
 basename
 bash
@@ -17,6 +17,7 @@ head
 md5
 mkdir
 mktemp
+python3
 rm
 sed
 sort

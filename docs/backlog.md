@@ -4668,3 +4668,46 @@ Related: BL-1272 (the red unit's keep).
 Provenance: batch 286, cluster AUTOTUNE, owner ai-dlc-53.
 
 verify: manual
+
+## BL-1377 — an update pull spends most of its report step re-judging the records of closed sprints
+
+**DEFECT (efficiency).** Filed 2026-12-23 (batch 286), on operator instruction. Owner: `core/skills/ai-dlc-update/reconcile/predicate-differential.sh`, `core/skills/ai-dlc-update/reconcile/predicate-sites.md`, `core/skills/ai-dlc-update/reconcile/apply.sh` (`vd_join`), `core/skills/ai-dlc-update/reconcile/derivation-differential.sh` (`print_dropped`), `core/scripts/validate-provenance-block.sh`.
+
+Goal, the operator's ruling: past sprint records are historical. One done condition: on a consumer pull running every built item, no step judges a record of a closed sprint, and each open item below is built or closed by a reading.
+
+Definition of closed, shared by every item: a record whose first `s<digits>` directory below the walked root is lower than the number `sprint-status.sh sprint-id` prints for the consumer. The current sprint, a paused one, a higher number and a path with no such directory stay judged, except under the scoped gate form (see Residual). When the number cannot be read, everything is judged and the row says why.
+
+Baseline: the reference consumer's pull 0.1387.0 to 0.1389.0, sampled on a loaded box, 2026-12-23. One run of the predicate differential took 436 to 447 s of a 543 s report step. From 0.1388.0 an apply runs it three times, because its result is never reused.
+
+Decision rule: "A step with no measured value goes" (`.claude/rules/operator-rulings.md`) applies to each item.
+
+Work list:
+
+1. BUILT (unit A). The predicate differential sets closed sprints' records aside before it runs a validator, and counts them. Measured waste, by site: convergence 281 s, provenance 109 s, gate verdicts 39 s, suppression at most 17 s. Closed share by path: 222 of 235 convergence series and 546 of 573 provenance files. The gate-verdict site also runs `--series --sprint <N>`, the form the consumer's gate runs, when both sides' validators take it. The suppression site stays whole, because a suppression in force applies whatever sprint its header names.
+2. OPEN (unit B, the next release). `vd_join` classifies first and opens only current and living files. Measured waste: 15,022 files opened, 243 MB; its time is not on record.
+3. OPEN (unit B). `print_dropped` writes one row with counts by class instead of one row per past file. Measured waste: 5,115 of 5,172 lines of `apply.out`.
+4. OPEN (unit B, on one condition). The provenance strays walk (`validate-provenance-block.sh:316`) skips closed sprints' files. Condition: its refusal on an unreadable file is kept for the files still walked. If that cannot be built safely, the reason is recorded here. Closed share: to be recorded as a file count, no timing.
+5. OPEN (unit B, if the engine already defines a live session). The session files under `.agent-definitions` that `apply.sh` reads. If no such definition exists, that reason is recorded here; no second definition is added.
+6. OPEN. Pull steps that are not fixture runs take no slot of the box's pool. The reading that closes it: `timing.tsv` of the reference consumer's next pull.
+7. NOT AN INSTANCE. `validate-artifact-paths.sh:159` walks every sprint's paths; a misplaced file from a closed sprint is what it looks for.
+8. OPEN. The rule line "Past sprint records are historical: no update step or check spends time re-judging a closed sprint's records." goes into `.claude/rules/operator-rulings.md` with cluster BOXRULES (session ai-dlc-aa), after 0.1391.0. This entry's releases do not edit that file.
+
+Residual, by the definition: records under an `archive/` directory with no sprint directory stay judged. The scoped gate form leaves out every other sprint's series in a judged directory, higher-numbered ones included; the row says so and does not count them. It still opens verdicts that carry no series id.
+
+Coverage gaps of the sweep behind this list: the processes `ledger-reverify.sh` starts per entry were not counted, and `apply.sh`, `pull.sh` and `emit-report.sh` were not read whole. No fixture joins the `sprint-var:` name in `predicate-sites.md` to the shipped `validate-gate-adjudication.sh`; if the validator renames it, both sides run unscoped and the row says so.
+
+Expected movement: item 1 removes the validator runs over closed sprints' records from each run of the differential; items 2 and 3 remove the reads and the rows of past files. The outcome is read from `timing.tsv` of the first consumer pull that runs them, against the baseline above.
+
+**PARTIAL (v0.1392.0).** Batch 286, cluster PASTSPRINTS, unit A. Item 1 is built; items 2 to 6 and 8 are open.
+
+Result, item 1: cells 19-1 to 19-14 of `core/fixtures/predicate-reclassification` run the differential over a consumer with records of four sprints. On a copy of the reference consumer at sprint 327, one run of the differential started validators 1,658 times without the change and 84 times with it; every site read `PREDICATE-STABLE` on both.
+
+Outcome measured: no graph pipeline step; the cost lives in the consumer's update pull, outside any sprint. Baseline only; the after-figure is owed by the next consumer pull.
+
+Step: n/a
+
+Related: BL-1190 (the pull reuses its checks' output, never this one's), BL-1376 (the pool).
+
+Provenance: batch 286, cluster PASTSPRINTS; id allocated by lead ai-dlc-99.
+
+verify: manual

@@ -1,7 +1,8 @@
-# Batch 286 (BL-878, the subject in process): the three rows are set from one counted run (scripts/seed-verdict-store.sh)
-# on 8f57de565.
-162 *
+# 162 of the `*` starts and 26 of the in-process passes are from one counted run (scripts/seed-verdict-store.sh); part 19's
+# are read from the code and owe one: 80 `*` starts over its four drives
+# (27, 25, 25, 3): one sprint-status.sh each, and two starts of a site's toy per judged series.
+242 *
 # The three `cli` cells of cells.decl.
 3 core/skills/ai-dlc-update/reconcile/predicate-differential.sh
-# 24 cases, plus the in-process sides of cli-usage and cli-nolib; cli-rows compares the first case's pass.
-26 inproc:core/skills/ai-dlc-update/reconcile/predicate-differential.sh
+# 28 cases, plus the in-process sides of cli-usage and cli-nolib; cli-rows compares the first case's pass.
+30 inproc:core/skills/ai-dlc-update/reconcile/predicate-differential.sh

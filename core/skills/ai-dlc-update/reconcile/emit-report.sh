@@ -1057,7 +1057,13 @@ render() {
   # the null, and a bare `none` carries none. ONLY THE STATIC DEFINITION is rendered, never the
   # counts after it: `--verify` byte-compares this region at step 7, the counts come from a live
   # corpus, and an artifact written between approve and verify would fail it as hand-edited.
-  a0_render "$a0_rc" "$a0_raw" '$1!="PREDICATE-STABLE"{print $1"  "$2"  "$3; next} match($3, /population: root=`[^`]*` corpus=`[^`]*` series=`[^`]*`/){print $1"  "$2"  "substr($3, RSTART, RLENGTH); next} {print $1"  "$2}' "predicate-differential.sh <dist> <base> <theirs> <consumer>"
+  # Nor is `historical=` or the sprint beside it: a sprint closing between approve and verify moves both. A row
+  # that has the field gets one fixed phrase, keyed on the field being there, which only the two refs decide.
+  local a0_pd
+# PREDICATE_PROJECTION_BEGIN
+  a0_pd='$1!="PREDICATE-STABLE"{print $1"  "$2"  "$3; next} {h=($3 ~ /; historical=/) ? "; records of closed sprints are set aside as historical, count in the row of the detector" : ""} match($3, /population: root=`[^`]*` corpus=`[^`]*` series=`[^`]*`/){print $1"  "$2"  "substr($3, RSTART, RLENGTH) h; next} {print $1"  "$2}'
+# PREDICATE_PROJECTION_END
+  a0_render "$a0_rc" "$a0_raw" "$a0_pd" "predicate-differential.sh <dist> <base> <theirs> <consumer>"
 
   sub "Retired core fixtures the consumer still carries (core stopped shipping them; the operator retires the orphan):"
   er_tmpf a0_raw a0.rf

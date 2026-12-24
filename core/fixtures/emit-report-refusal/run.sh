@@ -226,8 +226,9 @@ fi
 # PREDICATE-STABLE row, so a differential whose every site was STABLE rendered `none`: the null reached the
 # operator with no population definition. A stub differential with FIXED rows drives the copy, so the cell
 # is about the projection alone. The non-STABLE row's rendering is held byte-for-byte. Only the STATIC
-# definition renders on the STABLE line; the live counts after it do not (A9 says why).
-A8_STABLE="$(printf 'PREDICATE-STABLE\tvalidate-x.sh\tthe read-set moved and NO stored artifact changes verdict, long prose. population: root=`_bmad-output` corpus=`*p*` series=`s/$//`; records=3 series=3 compared=1 passed=1 unclassified=1.')"
+# definition renders on the STABLE line, with one fixed phrase in place of `historical=` and the sprint beside it;
+# the live counts after it do not (A9 says why).
+A8_STABLE="$(printf 'PREDICATE-STABLE\tvalidate-x.sh\tthe read-set moved and NO judged artifact changes verdict, long prose. population: root=`_bmad-output` corpus=`*p*` series=`s/$//`; records=3 series=3 compared=1 passed=1 unclassified=1; historical=7 (records of sprints before s327, set aside).')"
 A8_RECL="$(printf 'PREDICATE-RECLASSIFIES\tvalidate-y.sh\tAT LEAST 1 of 2 stored series change verdict. population: root=`_bmad-output` corpus=`*q*` series=`s/$//`; records=2 series=2 compared=2 unclassified=n/a (grammar spells failures only).')"
 a8_prog() { # a8_prog <dir> <emit-source> <rows...> -> a reconcile/ copy whose differential prints <rows>
   local d="$1" e="$2"; shift 2
@@ -238,7 +239,7 @@ a8_sect() { # a8_sect <dir> -> the rendered Predicate reclassification section
   er_ip "$1/emit-report.sh" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" > "$1.out" 2>/dev/null
   sect "$1.out" '**Predicate reclassification'
 }
-a8_want_s='PREDICATE-STABLE  validate-x.sh  population: root=`_bmad-output` corpus=`*p*` series=`s/$//`'
+a8_want_s='PREDICATE-STABLE  validate-x.sh  population: root=`_bmad-output` corpus=`*p*` series=`s/$//`; records of closed sprints are set aside as historical, count in the row of the detector'
 a8_want_r="$(printf '%s' "$A8_RECL" | awk -F'\t' '{print $1"  "$2"  "$3}')"
 
 # A9: A CORPUS THAT GROWS BETWEEN APPROVE AND VERIFY DOES NOT FAIL --verify. `apply.sh` runs `--verify` at
@@ -253,7 +254,7 @@ a9_world() { # a9_world <dir> <emit-source> -> a reconcile/ copy and a private c
   cat > "$d/predicate-differential.sh" <<'A9STUB'
 #!/usr/bin/env bash
 n="$(find "$4/_bmad-output/a9" -type f -name 'a9-pass*' | wc -l | tr -d ' ')"
-printf 'PREDICATE-STABLE\tvalidate-a9.sh\tthe read-set moved and NO stored artifact changes verdict. population: root=`_bmad-output` corpus=`a9-pass*` series=`s/$//`; records=%s series=%s compared=0 unclassified=n/a (grammar spells failures only).\n' "$n" "$n"
+printf 'PREDICATE-STABLE\tvalidate-a9.sh\tthe read-set moved and NO judged artifact changes verdict. population: root=`_bmad-output` corpus=`a9-pass*` series=`s/$//`; records=%s series=%s compared=0 unclassified=n/a (grammar spells failures only); historical=%s (records of sprints before s%s, set aside).\n' "$n" "$n" "$n" "$n"
 exit 0
 A9STUB
 }

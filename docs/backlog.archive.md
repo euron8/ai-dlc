@@ -56137,3 +56137,50 @@ Related: BL-868 (zero tests depend on load).
 Provenance: batch 286, cluster STOPCITE, session ai-dlc-92.
 
 verify: manual
+## BL-1380 — a green pre-check did not run the push's claude-rules and verdict-store identity steps, so two reds were found only by hand runs
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: section v of `scripts/pregate-self-check.sh`.
+
+Not an efficiency filing: a missed-red defect; two checks the push makes were absent from the pre-check.
+
+Goal: a green pre-check means the push's steps `bash scripts/validate-claude-rules.sh` and `bash scripts/validate-verdict-identity.sh` are green too, whenever the diff can move them. One done condition: the pre-check runs each step on such a diff and reports its red.
+
+Defect, from the lead's rulings log of batch 286:
+- claude-rules, 2026-12-23 19:37 EST: two pre-checks were recorded green on trees where arm A6 fails, 50,162 bytes against a ceiling of 50,159.
+- verdict-store identity, 2026-12-23 19:49 EST: the push of 0.1389.0 was held. Its release pre-check had exited 0, and arm W1 fails on that tree: `core/scripts/pool-run.sh` held an unreviewed store writer.
+- Both were found only by hand runs of the validators. The operator withdrew those hand runs on 2026-12-24, so nothing before the push would find the next one.
+
+What runs, when and why, all BUILT:
+
+1. Section v runs the two steps as `v:claude-rules` and `v:verdict-identity`, with the command text read out of the tree's hook, as it does for the other four.
+2. The identity step runs when the diff touches a path of the validator's own file list: `.githooks/`, `core/git-hooks/`, a `.sh` file under `core/` outside `core/fixtures/`, or a `.sh` file under `scripts/`.
+3. The claude-rules step runs when the diff touches `.claude/`, `CLAUDE.md`, `docs/invariant-index.md`, `.githooks/pre-push`, the validator, a `.sh` file of `core/fixtures/lib/`, or a fixture's `.decl`, `.dist-only` or `.undeclarable` file.
+4. It also runs when the diff touches a path the fixture contract cites, because arm A7 opens those files, and when the diff deletes any file, because only a deletion can leave a `paths:` glob with no match (arm A2). Both lists are derived on every run. The derivation of the cited paths reads a seeded contract first and must give the exact answer. A wrong answer, or a contract that yields no path, stops the pre-check with exit 2.
+
+Cost, from 46 push logs of the batch, under load, counting the steps that ran: claude-rules median 2 s, maximum 7 s; verdict-store identity median 1 s, maximum 2 s. The pre-check pays each only when its trigger fires.
+
+Proved by hand, once each, on copies of the new and the old script cut after section v, before the line that names the findings. Each tree is one commit on 87011ff61:
+- `CLAUDE.md` grown by 23 bytes: the new script fails at the claude-rules step, A6 at 50,171 against 50,159. The old script is green.
+- An unreviewed `AI_DLC_VERDICT_STORE=` line in `core/scripts/era-token.sh`: the new script fails at the identity step, W1 naming the file. The old script is green.
+- Every file under `docs/plans/` deleted: the new script fails at the claude-rules step, A2 naming both rule files whose glob matches nothing. The deleted paths alone fired it. The old script is green.
+- The comment that declares arm H10 renamed in `scripts/validate-fixture-hygiene.sh` only: the new script fails at the claude-rules step, A7 naming clauses C3 and C8. The cited path alone fired it. The hygiene, in-process and identity steps also ran there and are ok. The old script is green.
+- One new docs file: both steps print SKIPPED.
+- An edit of `CLAUDE.md` that keeps its length: claude-rules ok, identity SKIPPED.
+- This change's own commit, before this line was added: identity ok, claude-rules SKIPPED, both receipts steps ok.
+- With the names list removed from the claude-rules trigger, or with the backticks of the contract paired line by line, the script exits 2 before it judges the diff.
+
+Limits:
+- Both steps judge the whole tree. On a stacked base, a triggered step reports a red that belongs to the predecessor too. A step that is not triggered is SKIPPED, and such a red is left to the push.
+- An untracked file is not in the diff.
+- The other steps of the push's prefix are still not run here. The push is their one run.
+
+**LANDED (v0.1392.0).** Batch 286, cluster PRECHECKGAP; filed and closed in one release. All four items are built.
+
+Step: n/a
+
+Related: BL-1325, whose ruling stands for every other prefix step. BL-1268 item 17, which built section v. BL-1364, which added the in-process step the same way.
+
+Provenance: batch 286, cluster PRECHECKGAP.
+
+verify: manual
+

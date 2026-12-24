@@ -7,7 +7,8 @@ DERIVES. Nothing here restates the pipeline rulebook, and the detector never rea
 ## What a predicate site is, and why the set is not "every validator"
 
 An ADJUDICATION PREDICATE renders a verdict on an artifact the consumer has already STORED.
-That is the whole membership rule, and it is narrower than "a script the pull changes":
+That is the whole membership rule, and it is narrower than "a script the pull changes". Which of
+its stored artifacts are judged is a separate question, answered under "Records of closed sprints".
 
 - A validator that reads the consumer's SOURCE is not one. Its subject moves with the pull, so
   the pull's own diff already reports it.
@@ -83,6 +84,13 @@ member. A site whose `reads:` resolves to nothing at BOTH refs is refused, not s
   adjudicates single files declares the identity expression.
 - `invoke:` — the argument form, `{series}` substituted. This mirrors the form the consumer's
   own gate uses; where they disagree the CONSUMER's is right and this field is stale.
+- `invoke-sprint:` — OPTIONAL, the argument form that limits the predicate to one sprint, with
+  `{sprint}` and `{series}` substituted. For a site whose series is a directory that can hold several
+  sprints' records. Used on BOTH sides or on neither, and only when the current sprint is known, is
+  above 1, and both sides' `entry:` take the form; otherwise both run `invoke:` and the row says why.
+- `sprint-var:` — required beside `invoke-sprint:`: the variable the predicate's own argument parser
+  stores that sprint in. A side takes the form when its `entry:` assigns the variable; a mention in a
+  comment or a usage line does not count. A side that lacks the form reads the flag as a path and fails.
 - `verdict:` — a `sed -nE` expression extracting the comparable verdict tokens from the
   predicate's combined stdout+stderr. The compared value is the SORTED SET of what it prints.
 - `pass:` — OPTIONAL `sed -nE` expression matching the line the predicate prints when it
@@ -93,6 +101,22 @@ member. A site whose `reads:` resolves to nothing at BOTH refs is refused, not s
   `verdict:` already extracts the pass verdict as a token (`PASS`, `OK`, a verdict class), so a
   pass is counted in `compared` and every tokenless series is unclassified. Never write a pass
   line the validator does not print.
+
+## Records of closed sprints are historical and are not judged
+
+The current sprint N is what `sprint-status.sh sprint-id` prints for the consumer. A record belongs to
+a closed sprint when the first `s<digits>` directory below the site's `corpus-root:` is lower than N;
+the file name is not looked at. Those records are set aside before the series are formed. Everything
+else is judged: the current sprint, a paused one (it is still N), a higher number, and a path with no
+such directory. At N = 1, which is also what a consumer with no status file reads as, and when N cannot
+be read, nothing is set aside and the row says why.
+
+- A site whose records are all set aside reports `PREDICATE-STABLE`, nothing compared.
+- The gate-adjudication site also declares `invoke-sprint:`, because its live directory holds the
+  verdicts of several sprints. That form also leaves out series numbered above N, and still opens the
+  verdicts that carry no series id.
+- The suppression-lifetime site is judged whole: a suppression in force applies whatever sprint its
+  header names, so its file is never split by sprint.
 
 ## Each side runs rooted at its own probe root, so consumer DATA must be passed in
 
@@ -119,8 +143,9 @@ there. Every such input is therefore passed explicitly:
   Drop one and that side has no copy of it: without the module the side prints a NOTE, exits 2
   and yields no verdict on any series; without `validate-suppression-lifetime.sh` no waiver
   resolves and every `FAIL_WAIVED` counts as a FAIL on both sides.
-  `--series` is the form the consumer's own gate runs; the per-pass form needs a gate type per
-  file, which the `invoke:` grammar cannot derive.
+  `--series --sprint <N>` is the form the consumer's own gate runs and `invoke-sprint:` declares it;
+  `--series` alone is the fallback. The per-pass form needs a gate type per file, which neither
+  grammar can derive.
 - the escalations file is passed as `AI_DLC_ESCALATIONS`, resolved once from the consumer's
   `docs/escalations/pending.md`. `validate-gate-adjudication.sh` reads it in `--series` mode
   whenever a verdict in scope carries `FAIL_WAIVED`; searched under the probe root it is absent
@@ -142,9 +167,12 @@ searched only `_bmad-output/` and the site reported UNDECIDABLE whenever its rea
 Every row past the manifest carries `population: root=… corpus=… series=…`, each value
 backticked. Every row whose corpus was read also carries `records= series= compared=` and either
 `passed= unclassified=` (a site with `pass:`) or `unclassified=n/a (grammar spells failures
-only)`. The population is static; the counts come from a live corpus, so `emit-report.sh`
-carries only the population into the byte-compared report region and the counts stay in the
-detector's own rows.
+only)`, then `historical=`, the number of RECORDS set aside, with the sprint they are earlier than
+or the reason none was. `records=` and `series=` count judged ones only, except that under `invoke-sprint:`
+the verdicts of other sprints in a judged directory are in `records=` and are not judged. The population is static;
+the counts come from a live corpus, so `emit-report.sh` carries only the population of a STABLE row
+into the byte-compared report region, with one fixed phrase where the row has a `historical=` field,
+and the values stay in the detector's own rows.
 
 ## Sites
 
@@ -169,6 +197,8 @@ entry: core/scripts/validate-gate-adjudication.sh
 corpus: *.verdict.json
 series: s|/[^/]*\.verdict\.json$||
 invoke: --series {series}
+invoke-sprint: --series --sprint {sprint} {series}
+sprint-var: GA_SERIES_SPRINT
 pass: in-verdict
 verdict: s/^VALIDATE-GATE-ADJUDICATION: (PASS|FAIL).*/\1/p; s/^  - STALLED: series '([^']+)'.* check '([^']+)' has held FAIL.*/STALLED \1 \2/p; s/^  - (MISSING|UNSTRUCTURED) REPAIR RECORD: series '([^']+)' \([^)]*\) pass ([0-9]+).*/\1 REPAIR RECORD \2 p\3/p; s/^  - SPLIT SERIES: check '([^']+)'.* between series '([^']+)'.*/SPLIT SERIES \2 \1/p; s/^  - series '([^']+)' (has two passes|spans gate_types).*/\2 \1/p; s/^  - ([^ ]+): (gate_nonce|carries no gate_series_id).*/\2 \1/p
 

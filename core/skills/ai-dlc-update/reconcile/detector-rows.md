@@ -482,21 +482,30 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
    BYTE-IDENTICAL. A script differential returns 0 there by construction rather than by
    measurement, which is the failure this step exists to catch.
 
-   The predicates in scope are declared in `reconcile/predicate-sites.md`; the script reads that
-   manifest and nothing else. Statuses:
+   **The records of closed sprints are historical and are not judged.** A record whose first
+   `s<digits>` directory below the site's corpus root is lower than the current sprint
+   (`sprint-status.sh sprint-id`) is set aside and counted in `historical=`. The current sprint, a
+   paused one, a higher number and a path with no such directory are judged, except that a
+   gate-adjudication run limited to the current sprint leaves out every other sprint's verdicts,
+   higher-numbered ones included, though they are in `records=`. When the current sprint
+   cannot be read, everything is judged and the row says why.
+
+   The predicates in scope are declared in `reconcile/predicate-sites.md`; the script takes its
+   sites from that manifest and nothing else. Statuses:
    - `PREDICATE-RECLASSIFIES` → the incoming predicate renders a different verdict on stored
      artifacts, and the row names each one. **Report-only; never blocks `apply`.** Accepting a
      reclassification is a legitimate call — the criteria may genuinely have moved and the new
      verdict may genuinely be the right one. What must not happen is that it go unremarked.
-     **The count is a FLOOR, never a census**: an artifact written UNDER the incoming predicate
-     agrees with it by construction and cannot discriminate, so the discriminating subset is the
-     one predating the change and it is not fully derivable here.
-   - `PREDICATE-STABLE` → either the predicate is byte-identical across the range, or it moved
-     and no stored artifact changes verdict. The row says WHICH, because they are different
-     answers: the first measured nothing and the second measured something.
+     **The count is a FLOOR over the judged records, never a census**: an artifact written UNDER
+     the incoming predicate agrees with it by construction and cannot discriminate, and which
+     artifacts those are is not fully derivable here.
+   - `PREDICATE-STABLE` → the predicate is byte-identical across the range or new in it, or it moved
+     and no judged artifact changes verdict, or it moved and every stored artifact belongs to a
+     closed sprint. The row says WHICH, because they are different answers: only the second
+     measured something.
    - `PREDICATE-UNDECIDABLE` → the differential could not attribute an answer — an absent or
      unparsable manifest, a corpus pattern matching no file, a verdict grammar matching no
-     output, one-sided silence (on a site that declares `pass:`, one side yields no verdict token
+     output (unless every judged series prints the pass line on both sides, which is STABLE), one-sided silence (on a site that declares `pass:`, one side yields no verdict token
      and no pass line on any series while the other side does; the row names the silent side, and
      a `pass: -` site abstains because a fail-only grammar cannot tell "every series now passes"
      from "the predicate crashed"), or a corpus that moved mid-run because the consumer's own
@@ -510,8 +519,11 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
    `records= series= compared=`, then either `passed= unclassified=` or, for a site whose
    validator prints no pass line, `unclassified=n/a (grammar spells failures only)` — there a
    series with no verdict token may be a pass or an unparseable output, and nothing says which.
+   `historical=` follows, and on the gate-adjudication site, once a series runs, `form=`, which says whether both sides
+   ran limited to the current sprint.
    In the step-5 report a STABLE site renders as one line carrying only the population
-   definition, so a null can be re-derived rather than read as `none`. The counts stay in the
+   definition, so a null can be re-derived rather than read as `none`, and, where its corpus was
+   read, one fixed phrase saying closed sprints' records are set aside. The counts stay in the
    detector's own output: they come from a live corpus, and the report region is byte-compared
    at step 7.
 
