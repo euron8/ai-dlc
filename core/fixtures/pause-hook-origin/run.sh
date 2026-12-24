@@ -92,9 +92,10 @@ fi
 # --- Assertion 2: whitespace + a system-reminder does not pause ---------------
 # This is the shape a harness-synthetic event actually arrives in: no operator prose, but not
 # a bare empty string either.
-fire '"  \n<system-reminder>background task finished</system-reminder>\n  "'
+# Its last line holds two blocks, the shape assertion 4b puts prose into.
+fire '"  \n<system-reminder>background task finished</system-reminder>\n  <system-reminder>a</system-reminder> <system-reminder>b</system-reminder>"'
 if [ ! -f "$FLAG" ]; then
-  ok "whitespace + system-reminder only: no pause flag created"
+  ok "whitespace + system-reminder blocks only: no pause flag created"
 else
   bad "a prompt with no operator prose still created the pause flag"
 fi
@@ -117,6 +118,31 @@ if [ -f "$FLAG" ]; then
   ok "prose + system-reminder: pause flag created (stripping does not consume the prose)"
 else
   bad "a real steer arriving with a system-reminder was discarded — the strip is eating operator text"
+fi
+
+# --- Assertion 4b: prose BETWEEN two system-reminders on one line pauses and is recorded ---
+# Each block is stripped by itself; a strip from the first opening tag to the last closing one takes the prose with it.
+# The hook runs with a stand-in `cat` that keeps a copy of what each call was given: the whole entry, and the
+# whole row of the flow log, each went through ONE call. One written piece by piece interleaves with another hook's.
+CATS="$WORK/cats"; mkdir -p "$CATS/bin"
+printf '#!/usr/bin/env bash\nf="$(mktemp "%s/c.XXXXXX")"; "%s" "$@" > "$f"; "%s" "$f"\n' "$CATS" "$(command -v cat)" "$(command -v cat)" > "$CATS/bin/cat"; chmod +x "$CATS/bin/cat"
+whole() { # <file> <offset> -> how many calls were given exactly the bytes the hook added to the file past the offset
+  local w n=0 c; w="$(tail -c "+$(($2 + 1))" "$1" | sed -n '/^## [0-9]/,$p'; echo .)"
+  [ "${#w}" -gt 100 ] || { echo "nothing added"; return; }
+  for c in "$CATS"/c.*; do [ "$(cat "$c" 2>/dev/null; echo .)" = "$w" ] && n=$((n + 1)); done; echo "$n"
+}
+REQS="$PROJECT/_bmad-output/operator-requests-history.md"; ONE_R="$(wc -c < "$REQS")"; ONE_L="$(wc -c < "$LOG")"
+_path="$PATH"; PATH="$CATS/bin:$PATH"
+fire '"<system-reminder>an a</system-reminder>stop, revert that<system-reminder>b</system-reminder>"'
+PATH="$_path"
+ONE_GOT="$(whole "$REQS" "$ONE_R")|$(whole "$LOG" "$ONE_L")"
+if [ "$ONE_GOT" = "1|1" ]; then ok "the request entry and the USER_PAUSE row are each appended whole by one command, so a second hook cannot write inside them"
+else bad "THE REQUEST ENTRY OR THE USER_PAUSE ROW IS NOT APPENDED BY ONE COMMAND: calls given the whole entry|row [$ONE_GOT], expected [1|1] -- two hooks at once interleave their lines"; fi
+TWO_GOT="$([ -f "$FLAG" ] && echo paused || echo unpaused)|$(grep -F 'stop, revert that' "$PROJECT/_bmad-output/operator-requests-history.md" 2>/dev/null)"
+if [ "$TWO_GOT" = "paused|stop, revert that" ]; then
+  ok "prose between two system-reminders on one line: pause flag created, and the record holds the prose alone"
+else
+  bad "PROSE BETWEEN TWO SYSTEM-REMINDERS WAS NOT KEPT AS TYPED: read [$TWO_GOT], expected [paused|stop, revert that]"
 fi
 
 # --- Assertion 5: the skip is RECORDED, not silent ----------------------------
@@ -269,6 +295,36 @@ dp_tags() { # <project> <prompt> -> the tags of the message, space-joined, or th
 DPP="$(mktemp -d)"; mkdir -p "$DPP/docs/escalations" "$DPP/_bmad-output"
 { dp_entry DP-7-1; dp_entry DP-7-2; dp_entry DP-7-10; } > "$DPP/docs/escalations/pending.md"
 DP_GOT="$(dp_tags "$DPP" "DP-7-2: keep the cut")|$(dp_tags "$DPP" "DP-7-10 yes, and DP-7-2 no.")|$(dp_tags "$DPP" "keep going")|$(dp_tags "$DPP" "DP-9-9 is stale")"
+# A multi-line /command with a fence among its later lines, three decisions open: the heading is one line holding the
+# command word, the `- Session:` line follows it, and the tag is read above the entry's own fence.
+ML_GOT="$(dp_tags "$DPP" '/ai-dlc look at this\nDP-7-2: no\n```\nquoted\n```')|$(awk 'h { print c "|" $0; exit } /^## [0-9]/ { c = $0; sub(/^.* -- /, "", c); h = 1 }' "$DPP/_bmad-output/operator-requests-history.md")"
+# A message that quotes an earlier entry, two decisions open. The history and the quote are the hook's own bytes: its first
+# entry answers DP-7-1. QUOTE_GOT holds the tags of four messages: the quote and own words naming DP-7-2; the quote and own
+# words naming none; the first again in a project without the script that knows a quote; a made-up entry, never on record.
+# The script is found beside the hook's package; one that predates own-words skips the cells on a consumer.
+QUOTE_TD=""; for _c in "$HERE/../../scripts/timed-decision.sh" "$HERE/../../../scripts/ai-dlc/timed-decision.sh"; do [ -f "$_c" ] && { QUOTE_TD="$_c"; break; }; done
+QUOTE_GOT=""
+if [ -n "$QUOTE_TD" ] && grep -q '^ *own-words) ' "$QUOTE_TD"; then
+  { dp_entry DP-7-1; dp_entry DP-7-2; } > "$DPP/docs/escalations/pending.md"
+  QH="$DPP/_bmad-output/operator-requests-history.md"
+  QUOTE_GOT="$(dp_tags "$DPP" "DP-7-1: keep the cut")"
+  cp "$QH" "$DPP/first.md"; QUOTED="$(sed -n '/^## [0-9]/,$p' "$QH")"
+  q_tags() { # <message> -> the tags of the entry the hook appends for it after the first one, space-joined
+    cp "$DPP/first.md" "$QH"
+    jq -nc --arg p "$1" '{session_id:"fixture",prompt:$p}' | CLAUDE_PROJECT_DIR="$DPP" inproc_run "${HOOK%/*}/ai-dlc-pause.sh" hkpause_main >/dev/null 2>&1
+    tail -c "+$(($(wc -c < "$DPP/first.md") + 1))" "$QH" | awk '/^```/ { if (!f) print (t != "" ? t : (rec ? "untagged" : "unrecorded")); f = 1 } !f && /^- Pending decision: / { t = t (t == "" ? "" : " ") $4 } /^- SHA256: / { rec = 1 }'
+  }
+  mkdir -p "$DPP/core/scripts"; cp "$QUOTE_TD" "$DPP/core/scripts/timed-decision.sh"
+  QUOTE_GOT="$QUOTE_GOT|$(q_tags "$QUOTED"$'\n\nDP-7-2: no')|$(q_tags "$QUOTED"$'\n\nno, revert that one')"
+  # A made-up entry reads as the no-script fallback does, so the script's own answer is kept: it called the heading the
+  # operator's own line and ended with its Z.
+  mv "$DPP/core/scripts/timed-decision.sh" "$DPP/core/scripts/td.sh"
+  printf '#!/usr/bin/env bash\n. "%s"\n( td_main "$@" ) > "%s"; rc=$?\ncat "%s"; exit "$rc"\n' "$DPP/core/scripts/td.sh" "$DPP/answer" "$DPP/answer" > "$DPP/core/scripts/timed-decision.sh"
+  MADE_UP="$(q_tags "${QUOTED/ -- / -- made up }"$'\n\nDP-7-2: no')"
+  if grep -q '^B ## .* -- made up ' "$DPP/answer" 2>/dev/null && [ "$(tail -n 1 "$DPP/answer")" = Z ]; then MADE_UP="$MADE_UP, script asked"; fi
+  rm -rf "$DPP/core"
+  QUOTE_GOT="$QUOTE_GOT|$(q_tags "$QUOTED"$'\n\nDP-7-2: no')|$MADE_UP"
+elif ! fx_dist_layout "$HERE"; then QUOTE_GOT=skip; fi
 dp_entry DP-7-1 > "$DPP/docs/escalations/pending.md"
 DP_GOT="$DP_GOT|$(dp_tags "$DPP" "keep going")"
 dp_entry DP-7-1 | sed 's/^\*\*Veto window.*/&\
@@ -281,6 +337,16 @@ DP_WANT="DP-7-2|DP-7-2 DP-7-10|untagged|untagged|DP-7-1|untagged|DP-7-1|DP-7-1|u
 if [ "$DP_GOT" = "$DP_WANT" ]; then
   ok "decision tags: a reply naming one of three open decisions is tagged with that one, naming two with both, naming none or an unknown id with none; with one open and none named, that one, unless the lead already proceeded on it, when only a reply naming it, in either letter case, is tagged; a bare /ai-dlc resume answers nothing, one with more words does [$DP_GOT]"
 else bad "DECISION TAGS WRONG: read [$DP_GOT], expected [$DP_WANT]"; fi
+QUOTE_WANT="DP-7-1|DP-7-2|DP-7-1|DP-7-1 DP-7-2|DP-7-1 DP-7-2, script asked"
+case "$QUOTE_GOT" in
+  skip) echo "  SKIP: the quoted-entry tags: timed-decision.sh is absent here or predates own-words" ;;
+  "$QUOTE_WANT") ok "quoted entries: a reply that quotes an entry on record and names another open decision is tagged with that one alone, one that names none keeps the quote's, and without the script, or with a made-up entry, both are tagged [$QUOTE_GOT]" ;;
+  *) bad "QUOTED ENTRY TAGS WRONG: the first entry, own words naming another, own words naming none, no script and a made-up entry read [$QUOTE_GOT], expected [$QUOTE_WANT]" ;;
+esac
+ML_WANT="DP-7-2|/ai-dlc|- Session: fixture"
+if [ "$ML_GOT" = "$ML_WANT" ]; then
+  ok "a multi-line /command with a fence in it: one heading line with the command word, then the Session line, and the decision it names is tagged [$ML_GOT]"
+else bad "MULTI-LINE COMMAND ENTRY WRONG: tag, command word and the line after the heading read [$ML_GOT], expected [$ML_WANT] -- a message line above the entry's fields hides the operator's answer from a reader"; fi
 
 # --- Assertion 7b: the Notification hook announces a session waiting on the operator -----------
 # `osascript` is a stub that records its arguments, so no cell posts a real notification. The lease is epoch 9999999999
@@ -370,18 +436,18 @@ ANS_HOOK="$(pick "$HERE/../../hooks/ai-dlc-answer-capture.sh" \
 [ -f "$ESC_HOOK" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-escalation-delivery.sh"
 [ -f "$ANS_HOOK" ] && echo "HERMETIC-CONSUMED core/hooks/ai-dlc-answer-capture.sh"
 
-# The heredoc body between `cat > "$LOG_FILE" <<'EOF'` and its terminator. Keyed on the
+# The heredoc body between `cat >> "$LOG_FILE" <<'EOF'` and its terminator. Keyed on the
 # EMITTING line, not on a mention of the log elsewhere in the file. LC_ALL=C because the
 # legend carries a multibyte em-dash and awk aborts mid-file on it under a UTF-8 locale.
 legend_body() { # <hook-path> -> body on stdout
   LC_ALL=C awk '
-    /^[[:space:]]*cat > "\$LOG_FILE" <<.EOF.$/ { inb=1; next }
+    /^[[:space:]]*cat >> "\$LOG_FILE" <<.EOF.$/ { inb=1; next }
     inb && /^EOF$/                             { inb=0; next }
     inb                                        { print }
   ' "$1"
 }
 legend_openers() { # <hook-path> -> count of legend-emitting lines
-  LC_ALL=C grep -c '^[[:space:]]*cat > "\$LOG_FILE" <<.EOF.$' "$1"
+  LC_ALL=C grep -c '^[[:space:]]*cat >> "\$LOG_FILE" <<.EOF.$' "$1"
 }
 # One word on stdout: SAME, DIFFER, or a guard verdict naming which hook tripped it. The
 # guards run over EVERY hook passed before any comparison, so an empty extraction can never
@@ -434,6 +500,27 @@ else
     bad "FIXTURE BROKEN — legend extraction returned no subject ($V8); this arm was about to compare empty strings and pass"
   fi
 fi
+
+# --- Assertion 8b: opening the log never takes another hook's row ---------------------
+# Each hook's own opening block runs on a missing log. Between the moment the shell opens the log and the moment the
+# header is written, a second opener runs the same block on the still empty log, then a peer's row lands; `cat` is the
+# shell function that puts both there. The row and ONE header must stand after it. A header written by a truncating or a
+# non-appending open lands on top of the row; a block that goes by the log being empty writes a second header.
+opening() { # <hook> -> its opening block, as a program
+  LC_ALL=C awk '/^seed_log_header\(\) \{$/ { fn = on = 1 } !on && /^if \[ ! -[a-z] "\$LOG_FILE" \]/ { on = 1 }
+    on { print } on && ((fn && /^}$/) || (!fn && /^fi$/)) { if (fn) print "seed_log_header"; exit }' "$1"
+}
+OPEN_GOT=""
+for _h in "$CONT_HOOK" "$ACK_HOOK" "$PAUSE_HOOK" "$ESC_HOOK" "$ANS_HOOK"; do
+  _o="$WORK/open"; rm -rf "$_o"; mkdir -p "$_o"; opening "$_h" > "$_o/block"
+  ( LOG_DIR="$_o"; LOG_FILE="$_o/log"; _in=""
+    cat() { [ -n "$_in" ] || { _in=1; ( . "$_o/block" ); printf '## peer row\n\n' >> "$LOG_FILE"; }; command cat "$@"; }
+    . "$_o/block" ) 2>/dev/null
+  OPEN_GOT="$OPEN_GOT $(grep -c '^## peer row$' "$_o/log")/$(grep -c '^# Pipeline Flow Log$' "$_o/log")"
+done
+if [ "$OPEN_GOT" = " 1/1 1/1 1/1 1/1 1/1" ]; then
+  ok "all five hooks open a missing log without taking a row another hook appended meanwhile, and two that open it at once write one header"
+else bad "OPENING THE LOG LOSES ANOTHER HOOK'S ROW OR WRITES A SECOND HEADER: peer rows/headers after continue, acknowledge, pause, escalation-delivery, answer-capture read [$OPEN_GOT ], expected 1/1 for each"; fi
 
 # --- Assertion 10: the resume CLEAR is its own call, and its absence is VERIFIED --------------
 # A denied Bash call runs none of its parts. A pause-flag rm chained into a compound call that

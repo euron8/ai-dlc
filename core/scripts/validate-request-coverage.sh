@@ -47,14 +47,19 @@
 # spellings and an unrecognised closer extracts as zero blocks, which once read as a clean
 # pass; that grammar lives in validate-locked-anchor.sh and this calls it via --emit-blocks.
 #
+# Nor is the capture's entry format: `td_entries <file>` of timed-decision.sh, beside this script, is its one reader, and every
+# question asked of the capture here (which entry, its hash, its body, its session) is asked of that reader's records.
+#
 # USAGE
 #   validate-request-coverage.sh --requests <file> --brief <file> --sprint <n> [--cite-sha <sha>]
-#                                [--session <id>] [--gate-step <step.md>]
+#                                [--snapshot <file>] [--session <id>] [--gate-step <step.md>]
 #
 #     --requests   operator-requests-history.md, written by the UserPromptSubmit hook
 #     --brief      product-brief.md carrying the LOCKED blocks
 #     --sprint     sprint number, selecting which block is this sprint's
 #     --cite-sha   pin the entry by its recorded SHA256 instead of taking the newest
+#     --snapshot   the pipeline snapshot. Without --cite-sha, its `user_request_cite` pins the entry; with no snapshot
+#                  there, no such field, or `none` in it, the newest entry is taken
 #     --gate-step  the step file whose gate runs this check. When the brief is absent and this step is a
 #                  variant's OPENING planning step, the brief is not owed yet (exit 3). The opening steps
 #                  are derived from route-fresh-start.md's route table: every step before the first
@@ -69,9 +74,11 @@
 # EXIT
 #   0  every named identifier is covered or dispositioned; or the ask named none
 #   1  an identifier the operator named reaches neither the block nor a disposition
-#   2  the requests file, the brief, or the sprint's block could not be resolved
+#   2  the requests file, the brief, or the sprint's block could not be resolved; or the entry reader failed; or a
+#      malformed entry leaves the ask unknown; or the pinned entry is no request (the harness raised it, or it
+#      holds nothing but an earlier entry it quotes)
 #   3  NOT-YET-AUTHORED: the brief is absent, --gate-step names an opening planning step, and the
-#      requests file holds at least one operator entry (VRC_ENTRY_RE). Printed first on stdout.
+#      requests file holds at least one operator entry. Printed first on stdout.
 #
 # Compatible with bash 3.2+ and Python 3 (standard on macOS).
 
@@ -108,10 +115,9 @@ REQUESTS=""
 BRIEF=""
 SPRINT=""
 CITE_SHA=""
+SNAPSHOT=""
 SESSION=""
 GATE_STEP=""
-# The operator-entry header. The Python below and the exit-3 entry count both read this one value.
-VRC_ENTRY_RE='^## (\S+) -- (.*)$'
 
 while [ $# -gt 0 ]; do _args_left=$#
     case "$1" in
@@ -119,6 +125,7 @@ while [ $# -gt 0 ]; do _args_left=$#
         --brief)    BRIEF="${2:-}";    shift 2 ;;
         --sprint)   SPRINT="${2:-}";   shift 2 ;;
         --cite-sha) CITE_SHA="${2:-}"; shift 2 ;;
+        --snapshot) SNAPSHOT="${2:-}"; shift 2 ;;
         # OPTIONAL, and deliberately not a fourth required argument: every existing caller
         # passes three or four, and promoting this one would turn each of them into the
         # exit-2 usage fault this block exists to keep distinguishable from a finding.
@@ -129,11 +136,37 @@ while [ $# -gt 0 ]; do _args_left=$#
 done
 
 if [ -z "$REQUESTS" ] || [ -z "$BRIEF" ] || [ -z "$SPRINT" ]; then
-    echo "usage: validate-request-coverage.sh --requests <file> --brief <file> --sprint <n> [--cite-sha <sha>] [--session <id>] [--gate-step <step.md>]" >&2
+    echo "usage: validate-request-coverage.sh --requests <file> --brief <file> --sprint <n> [--cite-sha <sha>] [--snapshot <file>] [--session <id>] [--gate-step <step.md>]" >&2
     exit 2
 fi
 if [ -n "$GATE_STEP" ] && ! [[ "$GATE_STEP" =~ ^[A-Za-z0-9_.-]+\.md$ ]]; then
     echo "ERROR: --gate-step must be a step file basename (<name>.md), got: $GATE_STEP" >&2
+    exit 2
+fi
+
+# FAIL CLOSED on an absent capture. A missing requests file means the hook is not installed or
+# the request predates it -- either way this check has no evidence, and "no evidence" must not
+# render as "no problem". That direction is the whole defect being repaired: a routing record
+# nothing could contradict.
+if [ ! -r "$REQUESTS" ]; then
+    echo "ERROR: operator-requests file not readable: $REQUESTS" >&2
+    echo "       Without it there is no record of what was asked, and this check cannot" >&2
+    echo "       distinguish a faithful plan from the reference failure. Install the" >&2
+    echo "       UserPromptSubmit hook (ai-dlc-pause.sh), or record why it is absent." >&2
+    exit 2
+fi
+# Resolve this script's directory so the sibling grammars are found in BOTH layouts
+# (core/scripts/ in the distribution, scripts/ai-dlc/ in a consumer).
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# THE CAPTURE'S RECORDS. `H` opens an entry, `F` is a line outside its body, `B` a line of its body, `X` marks it malformed,
+# `Q` a line of its body that belongs to an earlier entry it quotes, `Z` ends the output (td_entries' header in timed-decision.sh). A reader that is missing, fails or stops before its `Z`
+# is a refusal: read as "no entries", or as fewer entries, it would let another entry stand in for the ask.
+# It is loaded into this subshell, not started: the file defines its functions and returns.
+if ! ENTRIES="$(. "$SELF_DIR/timed-decision.sh" && td_entries "$REQUESTS" < /dev/null)" || [[ $'\n'$ENTRIES != *$'\n'Z ]]; then
+    echo "ERROR: $SELF_DIR/timed-decision.sh is missing or could not list the entries of $REQUESTS." >&2
+    echo "       It is the one reader of the capture's format, and it failed or stopped before the end of its list." >&2
+    echo "       Nothing was compared." >&2
     exit 2
 fi
 
@@ -164,15 +197,13 @@ fi
 # because a session with no capture is an absent EVIDENCE base, not a plan that dropped a
 # topic, and those two want different remedies.
 if [ -n "$SESSION" ]; then
-    if [ ! -r "$REQUESTS" ]; then
-        echo "ERROR: operator-requests file not readable: $REQUESTS" >&2
-        exit 2
-    fi
-    # Anchored on the field the hook writes, and counted rather than tested, so the message
-    # can say how many entries the file holds for OTHER sessions -- a zero beside a non-zero
-    # total is the shape that says "capture ran, and not for you".
-    _rc_mine="$(LC_ALL=C grep -cF -- "- Session: ${SESSION}" "$REQUESTS")" || _rc_mine=0
-    _rc_all="$(LC_ALL=C grep -cE '^- Session: ' "$REQUESTS")" || _rc_all=0
+    # One field per entry, from the reader's records, so a `- Session:` line quoted in a message is not one.
+    # Counted rather than tested, so the message can say how many entries the file holds for OTHER
+    # sessions -- a zero beside a non-zero total is the shape that says "capture ran, and not for you".
+    read -r _rc_mine _rc_all <<<"$(VRC_SESSION="$SESSION" LC_ALL=C awk '
+        /^H / { s = 0 }
+        /^F - Session: / && !s { s = 1; all++; if (index(substr($0, 14), ENVIRON["VRC_SESSION"]) == 1) mine++ }
+        END { print mine + 0, all + 0 }' <<<"$ENTRIES")"
     if [ "$_rc_mine" -eq 0 ]; then
         echo "ERROR: no captured request for session ${SESSION} in ${REQUESTS}." >&2
         echo "       That file holds ${_rc_all} entr(ies) carrying a session id, and none of them" >&2
@@ -186,26 +217,12 @@ if [ -n "$SESSION" ]; then
     fi
 fi
 
-# FAIL CLOSED on an absent capture. A missing requests file means the hook is not installed or
-# the request predates it -- either way this check has no evidence, and "no evidence" must not
-# render as "no problem". That direction is the whole defect being repaired: a routing record
-# nothing could contradict.
-if [ ! -r "$REQUESTS" ]; then
-    echo "ERROR: operator-requests file not readable: $REQUESTS" >&2
-    echo "       Without it there is no record of what was asked, and this check cannot" >&2
-    echo "       distinguish a faithful plan from the reference failure. Install the" >&2
-    echo "       UserPromptSubmit hook (ai-dlc-pause.sh), or record why it is absent." >&2
-    exit 2
-fi
 # With --gate-step, an absent brief is decided after the root is resolved (below).
 if [ ! -r "$BRIEF" ] && [ -z "$GATE_STEP" ]; then
     echo "ERROR: brief not readable: $BRIEF" >&2
     exit 2
 fi
 
-# Resolve this script's directory so the sibling grammar is found in BOTH layouts
-# (core/scripts/ in the distribution, scripts/ai-dlc/ in a consumer).
-SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ANCHOR="$SELF_DIR/validate-locked-anchor.sh"
 if [ ! -x "$ANCHOR" ] && [ ! -f "$ANCHOR" ]; then
     echo "ERROR: validate-locked-anchor.sh not found beside this script at $ANCHOR." >&2
@@ -293,11 +310,7 @@ $_vrc_open
         *"
 $GATE_STEP
 "*)
-            if VRC_ENTRY_RE="$VRC_ENTRY_RE" python3 -c '
-import os, re, sys
-r = re.compile(os.environ["VRC_ENTRY_RE"])
-t = open(sys.argv[1], encoding="utf-8", errors="replace").read()
-sys.exit(0 if any(r.match(l) for l in t.splitlines()) else 1)' "$REQUESTS"; then
+            if [[ $'\n'$ENTRIES == *$'\n''H '* ]]; then
                 echo "NOT-YET-AUTHORED: $BRIEF is not owed at the opening planning gate ($GATE_STEP)"
                 exit 3
             fi
@@ -323,12 +336,26 @@ for _hoc in "$AI_DLC_SELF_DIR/../schemas/harness-origin.json" \
   [ -n "$_hoc" ] && [ -f "$_hoc" ] && { HARNESS_ORIGIN="$_hoc"; break; }
 done
 
-REQUESTS="$REQUESTS" BLOCKS="$BLOCKS" SPRINT="$SPRINT" CITE_SHA="$CITE_SHA" BRIEF="$BRIEF" HARNESS_ORIGIN="$HARNESS_ORIGIN" VRC_ENTRY_RE="$VRC_ENTRY_RE" python3 <<'PYEOF'
+# The snapshot's cite, read by the function Check 34 reads the routing record with (field_of, lifted from
+# validate-scope-confirmation.sh by the boundaries its header names), so both checks read one value from one field.
+if [ -z "$CITE_SHA" ] && [ -n "$SNAPSHOT" ] && [ -r "$SNAPSHOT" ]; then
+    eval "$(sed -n '/^field_of() {/,/^}/p' "$SELF_DIR/validate-scope-confirmation.sh")"
+    if ! declare -F field_of >/dev/null; then
+        echo "ERROR: $SELF_DIR/validate-scope-confirmation.sh is missing or defines no field_of, so the" >&2
+        echo "       user_request_cite of $SNAPSHOT cannot be read. Nothing was compared." >&2
+        exit 2
+    fi
+    CITE_SHA="$(field_of user_request_cite "$SNAPSHOT")"
+    [ "$CITE_SHA" != none ] || CITE_SHA=""
+fi
+
+REQUESTS="$REQUESTS" BLOCKS="$BLOCKS" SPRINT="$SPRINT" CITE_SHA="$CITE_SHA" BRIEF="$BRIEF" HARNESS_ORIGIN="$HARNESS_ORIGIN" python3 3<<<"$ENTRIES" <<'PYEOF'
 import json
 import os
 import re
 import sys
 
+# The reader's records arrive on descriptor 3: the environment cannot carry a long history.
 requests_path = os.environ["REQUESTS"]
 blocks_raw = os.environ["BLOCKS"]
 sprint = os.environ["SPRINT"]
@@ -346,28 +373,29 @@ if cite_sha.startswith("SHA256:"):
             "       The routing record cites a hash that resolves to nothing.\n")
         sys.exit(2)
 
-text = open(requests_path, encoding="utf-8", errors="replace").read()
+with os.fdopen(3, "rb") as fh:
+    records = fh.read().decode("utf-8", "replace").split("\n")
 
 # ---- select the request entry ----------------------------------------------
-# Entries are `## <ts> -- <command>` followed by fields and a ```text fence.
-ENTRY_RE = re.compile(os.environ["VRC_ENTRY_RE"])
+# The reader's records, in the file's order. The hash is the entry's first `- SHA256: ` line: after a
+# malformed entry's body, a later one can be quoted text.
 entries, cur = [], None
-for line in text.splitlines():
-    m = ENTRY_RE.match(line)
-    if m:
-        cur = {"ts": m.group(1), "cmd": m.group(2), "sha": "", "body": [], "in": False}
+for rec in records:
+    kind, line = rec[:1], rec[2:]
+    if kind == "H":
+        ts, _, cmd = line.partition(" -- ")
+        cur = {"ts": ts, "cmd": cmd, "head": line, "sha": "", "body": [], "quotes": False, "malformed": False}
         entries.append(cur)
+    elif cur is None:
         continue
-    if cur is None:
-        continue
-    if line.startswith("- SHA256: "):
-        cur["sha"] = line[len("- SHA256: "):].strip()
-    elif line.strip() == "```text":
-        cur["in"] = True
-    elif line.strip() == "```" and cur["in"]:
-        cur["in"] = False
-    elif cur["in"]:
+    elif kind == "X":
+        cur["malformed"] = True
+    elif kind == "Q":
+        cur["quotes"] = True
+    elif kind == "B":
         cur["body"].append(line)
+    elif kind == "F" and not cur["sha"] and line.startswith("- SHA256: "):
+        cur["sha"] = line[len("- SHA256: "):].strip()
 
 if not entries:
     sys.stderr.write(
@@ -415,7 +443,11 @@ def _harness_raised(e):
     body = "\n".join(e["body"]).lstrip()
     return any(body.startswith(p) for p in _prefixes)
 
-operator_entries = [e for e in entries if not _harness_raised(e)]
+def _quote_only(e):
+    """The message repeats an earlier entry and adds no words of its own, so it asks for nothing new."""
+    return e["quotes"] and not any(l.strip() for l in e["body"])
+
+operator_entries = [e for e in entries if not _harness_raised(e) and not _quote_only(e)]
 
 if cite_sha:
     picked = [e for e in entries if e["sha"] == cite_sha]
@@ -434,15 +466,36 @@ if cite_sha:
             "       The routing record cites a background event as the sprint's ask.\n"
             % (cite_sha, os.path.basename(_prefix_home)))
         sys.exit(2)
+    if _quote_only(entry):
+        sys.stderr.write(
+            "ERROR: SHA256 %s resolves to an entry that only quotes an earlier one (%s).\n"
+            "       It holds no words of the operator's own, so it is not a request. Cite the entry it quotes.\n"
+            % (cite_sha, entry["head"]))
+        sys.exit(2)
 else:
     if not operator_entries:
         sys.stderr.write(
             "ERROR: %s carries %d entr(ies), and every one of them was raised by the harness\n"
-            "       rather than typed by an operator. There is no ask to compare the plan\n"
+            "       rather than typed by an operator, or only quotes an earlier one. There is no ask to compare the plan\n"
             "       against. This is not NOT-APPLICABLE -- it is a capture with no operator in it.\n"
             % (requests_path, len(entries)))
         sys.exit(2)
     entry = operator_entries[-1]
+
+# ---- a malformed entry can hide words of the ask ----------------------------
+# Its body ends at its first fence line, and what follows may be read as entries of their own. An entry
+# quoted in a message is older than the message, so an unpinned pick no newer than a malformed entry may be
+# that quote. A pinned pick is known by its hash and refused only when it is malformed itself.
+unsure = [e for e in ([entry] if cite_sha else entries) if e["malformed"] and e["ts"] >= entry["ts"]]
+if unsure:
+    sys.stderr.write(
+        "ERROR: %s holds a malformed entry (%s), so the operator's words cannot be read whole.\n"
+        "       Its `- Bytes:` count does not end at its closing fence, and identifiers after that point would be\n"
+        "       missed. Nothing was compared. %s\n"
+        % (requests_path, unsure[-1]["head"],
+           "Have the operator send the request again and cite that entry." if cite_sha else
+           "Pin the sprint's ask with --cite-sha, or have the operator send it again."))
+    sys.exit(2)
 
 ask = "\n".join(entry["body"])
 

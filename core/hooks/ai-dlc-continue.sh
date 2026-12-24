@@ -435,8 +435,9 @@ AGENT_BG_CEIL=3600
 # Seed log header if needed
 # -----------------------------------------------------------------------------
 mkdir -p "$LOG_DIR"
-if [ ! -s "$LOG_FILE" ]; then
-  cat > "$LOG_FILE" <<'EOF'
+# Only the hook that creates the log writes the header, and it appends: a truncating write here took another hook's row.
+if [ ! -e "$LOG_FILE" ] && ( set -C; : > "$LOG_FILE" ) 2>/dev/null; then
+  cat >> "$LOG_FILE" <<'EOF'
 # Pipeline Flow Log
 
 Records pipeline-level events: user pauses, Rule 3 enforcement, operator

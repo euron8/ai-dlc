@@ -19,6 +19,24 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1413.0] - 2026-12-24
+
+### Text you quote from the record no longer counts as your own words (BL-1378, PARTIAL)
+
+- When a message pastes in an earlier entry of the operator history, the request check, the scope check, the deploy-validation routing and the timed decisions (with the update's merge approval) now read only what you typed around it. Before, a quoted heading could stand in for your request or cut your reply short.
+- Only an exact copy of an entry already on record is set aside. An altered or partial copy, or an entry that was never recorded, still reads as your words, so a "no" inside one is not lost.
+- A reply that names several timed decisions counts for each of them. Before, it counted only for the last, and an act you had refused could still run.
+- A reply that quotes an earlier message is recorded only against the open decisions your own words name. If they name none, the whole message is matched, as before.
+- The planning gate's Check 33 compares the plan with the request the snapshot cites, not with your newest message.
+- Text typed between two system reminders on one line is kept, and a multi-line slash command is recorded under one heading line. If a history file is there and cannot be read, a timed decision is not released on it.
+- The scope, request-coverage and deploy checks read the operator's message history without starting another shell.
+- Still open: the review convergence check, the repair join, the transcript side of timed decisions and one reader in the update engine can still take quoted text for yours.
+
+### Hooks that run at the same moment no longer damage each other's records (BL-1378, BL-1395, PARTIAL)
+
+- Two messages or answers that arrive together are each recorded whole. Before, in forced simultaneous starts, their lines were mixed in 29 of 30 runs for messages and 26 of 30 for answers; now in none.
+- A hook that starts the pipeline's flow log no longer wipes a row another hook has just written, and the pause and answer hooks write each row in one piece. The rows of three other hooks are still written in several pieces, and two other logs still have the first fault.
+
 ## [0.1412.0] - 2026-12-24
 
 ### A teammate whose prompt only mentions its role file is told to read it (BL-1372)

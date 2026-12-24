@@ -887,19 +887,23 @@ done
 # (the measured false positive: the operator deferred the stretch tier at Step 6, the lead
 # listed CARRIER ids in scope_deferred_items, and each entry named its carrier AND the
 # original id the ask named). Escalation entries use that consumer's header grammar
-# `## [ID] lead - <ISO>Z`; the request entry uses the capture hook's `- SHA256:` grammar.
+# `## [ID] lead - <ISO>Z`; a request entry is written by req_entry in the shape ai-dlc-pause.sh writes one.
 LS="$WORK/lsd"; mkdir -p "$LS"
-LS_RQ="$(printf 'e%.0s' $(seq 1 64))"
+req_entry() {   # $1 ISO-Z timestamp, $2 message -> one entry of operator-requests-history.md
+  printf '## %s -- (typed)\n- Session: s1\n- Bytes: %s\n- SHA256: %s\n\n```text\n%s\n```\n\n' \
+    "$1" "$(printf '%s' "$2" | wc -c | tr -d '[:space:]')" "$(sha_of "$2")" "$2"
+}
+LS_ASK=$'1. CO-S318-ASKED-ITEM: take it.\n5. Add a Collect Rewards button.'
+LS_RQ="$(sha_of "$LS_ASK")"
 sd_answers lsans 2026-10-15T18:55:29Z
 LS_ANS="$SD/answers-lsans.md"
 # The recurring-answer world: the same answer body (so the same hash) given once long before
 # and again at this sprint's Step 6. The reference consumer's `Confirmed` recurs exactly so.
 sd_answers lsold 2026-08-01T00:00:00Z
 { cat "$SD/answers-lsold.md"; echo; sed -n '/^## /,$p' "$LS_ANS"; } > "$SD/answers-lsdup.md"
-{ printf '# Operator Requests\n\n## 2026-10-15T18:49:36Z -- (typed)\n- Session: s1\n- Bytes: 99\n'
-  printf -- '- SHA256: %s\n\n```text\n' "$LS_RQ"
-  printf '1. CO-S318-ASKED-ITEM: take it.\n5. Add a Collect Rewards button.\n```\n'
-  printf '\n## 2026-10-15T19:00:00Z -- (typed)\n- SHA256: %s\n\n```text\nCO-S300-UNRELATED later\n```\n' "$(printf 'f%.0s' $(seq 1 64))"
+{ printf '# Operator Requests\n\n'
+  req_entry 2026-10-15T18:49:36Z "$LS_ASK"
+  req_entry 2026-10-15T19:00:00Z "CO-S300-UNRELATED later"
 } > "$LS/requests.md"
 { printf '# Carry-over Backlog\n\n### CO-S319-RATIFIED-DEFER\n**Status:** OPEN\n'; } > "$LS/backlog.md"
 ls_snap() {   # $1 name, $2 user_request_cite
@@ -946,9 +950,9 @@ ls_esc ratified 2026-10-15T21:42:08Z DEFERRAL_REQUEST "carrier CO-S319-RATIFIED-
 ls_esc outside  2026-10-15T21:42:08Z DEFERRAL_REQUEST "defer CO-S300-UNRELATED to a later sprint."
 ls_esc noask    2026-10-15T21:42:08Z DEFERRAL_REQUEST "defer CO-S318-ASKED-ITEM to a later sprint."
 LS_OUT=""; LS_RC=0
-ls_run() {    # $1 validator, $2 snapshot, $3 escalations world, [$4 answers path]
+ls_run() {    # $1 validator, $2 snapshot, $3 escalations world, [$4 answers path, [$5 requests path]]
   LS_OUT="$(TZ=UTC vsc --snapshot "$LS/snap-$2.md" --answers "${4:-$LS_ANS}" --backlog "$LS/backlog.md" \
-            --repo "$REPO_STD" --requests "$LS/requests.md" --escalations "$LS/esc-$3.md" 2>&1)"; LS_RC=$?
+            --repo "$REPO_STD" --requests "${5:-$LS/requests.md}" --escalations "$LS/esc-$3.md" 2>&1)"; LS_RC=$?
 }
 ls_has() { grep -qF -- "$1" <<<"$LS_OUT"; }
 # Every cell is PRESENCE-shaped: a refusal must name its id, and a quiet cell must print its
@@ -1013,6 +1017,68 @@ else
 fi
 
 # =============================================================================
+# QUOTED TEXT IN AN OPERATOR HISTORY: a message may hold a heading, a fence, a `- SHA256:` line or a whole entry, and
+# none of it is an entry's own field. Every cell names an id outside this sprint's CO-S319- leg, so only the ask leg or
+# the answer it is dated by can decide it.
+# =============================================================================
+Q_A=$'Plan the next sprint.\n```\n## Notes\n```\nFinish CO-S317-AFTER-HEADING.'
+Q_B=$'Plan the sprint after.\nFinish CO-S317-BEFORE-QUOTE.'
+Q_C='Plan the third sprint.'
+Q_X='Finish CO-S317-MALFORMED.'
+Q_GONE="$(printf 'b%.0s' $(seq 1 64))"
+# The quoting messages stand LATER than the entries they quote and never beside them.
+{ printf '# Operator Requests\n\n'
+  req_entry 2026-10-15T10:00:00Z "$Q_A"
+  req_entry 2026-10-15T11:00:00Z "$Q_B"
+  req_entry 2026-10-15T12:00:00Z "$Q_C"
+  req_entry 2026-10-15T13:00:00Z "$Q_X" | sed '/^- Bytes: /d'
+  req_entry 2026-10-15T14:00:00Z "Unrelated."
+  req_entry 2026-10-15T15:00:00Z "Which request is this?"$'\n'"- SHA256: $(sha_of "$Q_B")"
+  req_entry 2026-10-15T16:00:00Z "You recorded this:"$'\n'"$(req_entry 2026-10-15T12:00:00Z "$Q_C")"$'\n'"What is CO-S317-LATER-ONLY?"
+  req_entry 2026-10-15T17:00:00Z "And this?"$'\n'"- SHA256: $Q_GONE"$'\n'"It named CO-S317-LATER-ONLY."
+} > "$LS/requests-quoted.md"
+ls_snap qa "$(sha_of "$Q_A")"; ls_snap qb "$(sha_of "$Q_B")"; ls_snap qc "$(sha_of "$Q_C")"; ls_snap qx "$(sha_of "$Q_X")"; ls_snap qgone "$Q_GONE"
+for _q in AFTER-HEADING BEFORE-QUOTE LATER-ONLY MALFORMED; do
+  ls_esc "$_q" 2026-10-15T21:42:08Z DEFERRAL_REQUEST "defer CO-S317-$_q to a later sprint."
+done
+# The answers file is the capture hook's own: one payload of four answers. The third quotes the cited answer's hash, the
+# fourth quotes a hash no entry carries (snap-fabricated's). Only the four headings' times are then set, in order.
+mkdir -p "$LS/qproj/_bmad-output"
+jq -cn --arg a "$ANSWER" --arg s "$SHA" --arg g "$(printf 'd%.0s' $(seq 1 64))" \
+  '{session_id: "sess-1", tool_use_id: "toolu_q", tool_name: "AskUserQuestion", tool_response: {answers:
+    {"Scope?": $a, "Colour?": "Blue", "Which one?": ("I meant this one:\n- SHA256: " + $s), "And?": ("Not this:\n- SHA256: " + $g)}}}' > "$LS/qpayload.json"
+CLAUDE_PROJECT_DIR="$LS/qproj" aac < "$LS/qpayload.json" > /dev/null 2>&1
+awk 'BEGIN { split("2026-10-15T18:55:29Z 2026-10-15T20:00:00Z 2026-10-15T22:00:00Z 2026-10-15T23:00:00Z", t, " ") }
+  /^## .* -- AskUserQuestion$/ { $2 = t[++n] } { print }' "$LS/qproj/_bmad-output/operator-answers-history.md" > "$LS/answers-quoted.md"
+sed 's/^- Bytes: .*/- Bytes: 9999/' "$LS_ANS" > "$LS/answers-malformed.md"
+q_is() {   # $1 cell, $2 rc, $3 text the output must hold, $4 what it shows -- reads LS_OUT and LS_RC
+  if [ "$LS_RC" = "$2" ] && ls_has "$3"; then ok "$1: $4"; else bad "$1: rc=$LS_RC, wanted $2 with '$3': $LS_OUT"; fi
+}
+q_req() { ls_run "$VALIDATOR" "$1" "$2" "$LS_ANS" "$LS/requests-quoted.md"; }
+# A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a validator that does not ask the reader SKIPs here on a consumer only.
+grep -qE '(^|[^a-z_])td_entries "' "$VALIDATOR"; _q_rd=$?
+if [ "$_q_rd" -eq 1 ] && ! fx_dist_layout "$HERE"; then
+  printf '  SKIP  the quoted-text cells -- the installed validator does not read the histories through timed-decision.sh; this fixture ships ahead of it\n'
+else
+  q_req qa AFTER-HEADING
+  q_is qr-heading 1 "locked id(s): CO-S317-AFTER-HEADING" "an id after a '## ' line inside the cited message is still one the operator asked for"
+  q_req qb BEFORE-QUOTE
+  q_is qr-later-line 1 "locked id(s): CO-S317-BEFORE-QUOTE" "a later message quoting the cited entry's hash line does not replace the cited message"
+  q_req qc LATER-ONLY
+  q_is qr-later-entry 0 "PASS  no live DEFERRAL_REQUEST names a confirmed-scope item (ask leg: 0 id(s)" "a later message quoting the whole cited entry adds none of its own ids to the ask"
+  q_req qgone LATER-ONLY
+  q_is qr-only-quoted 0 "SKIP  locked-scope ask leg: no resolvable user_request_cite" "a hash that stands only inside a message resolves to no entry"
+  q_req qx MALFORMED
+  q_is qr-malformed 0 "SKIP  locked-scope ask leg: user_request_cite names a malformed entry" "a cited entry with no byte count is a skipped leg that says so, and one standing in the file refuses nothing"
+  ls_run "$VALIDATOR" cited fireask "$LS/answers-quoted.md"
+  q_is qa-later-line 1 "locked id(s): CO-S318-ASKED-ITEM" "a later answer quoting the cited answer's hash line does not move the time the scope was confirmed"
+  LS_OUT="$(vsc --snapshot "$WORK/snap-fabricated.md" --answers "$LS/answers-quoted.md" 2>&1)"; LS_RC=$?
+  q_is qa-only-quoted 1 "(4 entries scanned)" "a scope cite that stands only inside an answer resolves to no entry, and a quoted hash line is not counted as one"
+  LS_OUT="$(vsc --snapshot "$WORK/snap-good.md" --answers "$LS/answers-malformed.md" 2>&1)"; LS_RC=$?
+  q_is qa-malformed 1 "names a malformed entry" "a scope cite resolving only to an answer whose count does not match its body is refused"
+fi
+
+# =============================================================================
 # THE CLI CELLS (cells.decl): each subject run as a PROGRAM once per distinct CLI outcome, each compared with the
 # in-process call on the same input: stdout, stderr and exit, byte for byte. The validator's four exits (0 pass, 1
 # refusal, 2 unreadable snapshot, 3 PENDING) read one world; the hook's capture runs in a fresh project dir per twin and
@@ -1057,9 +1123,10 @@ grep -v scope_deferred_items "$LS/snap-timed.md" > "$LS/snap-timedabsent.md"
 ls_esc tslate 2026-12-02T00:00:00Z DEFERRAL_REQUEST "defer CO-S319-COLLECT-REWARDS-X to a later sprint."
 TS_BIND="DP-319-1 --release Confirm scope S319 $LS_RQ"
 export STUB_RELEASES="$TS_BIND --also CO-S319-RATIFIED-DEFER"
-ts_run() { # <snapshot> <escalations world> -> TS_OUT, TS_RC
-  TS_OUT="$(inproc_run "$TSD/${VALIDATOR##*/}" vscf_main --snapshot "$LS/snap-$1.md" --answers "$WORK/no-such-answers.md" \
-    --backlog "$LS/backlog.md" --repo "$REPO_STD" --requests "$LS/requests.md" --escalations "$LS/esc-$2.md" 2>&1)"; TS_RC=$?
+# ts1 to ts7 name no history; ts8 and ts9 give one of the two to a reader that stops before its `Z`.
+ts_run() { # <snapshot> <escalations world> [<requests path> [<answers path>]] -> TS_OUT, TS_RC
+  TS_OUT="$(inproc_run "$TSD/${VALIDATOR##*/}" vscf_main --snapshot "$LS/snap-$1.md" --answers "${4:-$WORK/no-such-answers.md}" \
+    --backlog "$LS/backlog.md" --repo "$REPO_STD" --requests "${3:-$WORK/no-such-requests.md}" --escalations "$LS/esc-$2.md" 2>&1)"; TS_RC=$?
 }
 ts_is() { # <cell> <rc> <text> <what it shows>
   if [ "$TS_RC" = "$2" ] && grep -qF -- "$3" <<<"$TS_OUT"; then ok "$1: $4"; else bad "$1: rc=$TS_RC, wanted $2 with '$3': $TS_OUT"; fi
@@ -1078,6 +1145,18 @@ STUB_RC=4 STUB_OUT='TIMED-ANSWERED 2026-12-01T10:05:00Z -- (typed)\nBODY drop th
 ts_is ts6 1 "answered the scope decision DP-319-1 with something other than" "any other reply is a correction"
 STUB_RC=3 STUB_OUT='TIMED-UNVERIFIABLE no session id' ts_run timed fire
 ts_is ts7 3 "could not be verified here" "a decision that cannot be verified here is PENDING"
+if [ "$_q_rd" -eq 1 ] && ! fx_dist_layout "$HERE"; then
+  printf '  SKIP  ts8 and ts9 -- the installed validator does not read the histories through timed-decision.sh\n'
+else
+  # The reader here prints one entry heading, succeeds and never reaches its `Z`: output that is not empty is not a whole list.
+  { sed -n 1p "$TSD/timed-decision.sh"
+    printf 'td_entries() { echo "H 2026-10-15T18:49:36Z -- (typed)"; }\n[ "${BASH_SOURCE[0]}" = "$0" ] || return 0\n'
+    sed 1d "$TSD/timed-decision.sh"; } > "$TSD/td.new" && cat "$TSD/td.new" > "$TSD/timed-decision.sh"
+  ts_run timed fire "$LS/requests.md"
+  ts_is ts8 2 "cannot read the entries of $LS/requests.md" "a reader that cannot list the requests is a refusal, never an ask that named no id"
+  ts_run cited fire "" "$LS_ANS"
+  ts_is ts9 2 "cannot read the entries of $LS_ANS" "a reader that cannot list the answers is a refusal, never a cite that resolves to nothing"
+fi
 unset STUB_RELEASES
 
 echo

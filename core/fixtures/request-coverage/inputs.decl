@@ -1,10 +1,13 @@
-# request-coverage reads six files outside its own directory: the validator under test, the sibling
-# grammar it shells to (validate-locked-anchor.sh), harness-origin.json, which the validator and
+# request-coverage reads eight files outside its own directory: the validator under test, the sibling
+# grammar it shells to (validate-locked-anchor.sh), the capture's reader it shells to (timed-decision.sh), harness-origin.json, which the validator and
 # the BL-327 arm read, route-fresh-start.md, the route table the --gate-step arms derive the
-# opening steps from, gate_run.py, whose find_skill_dir locates that table, and planning.arms,
-# which puts the gates/ directory find_skill_dir requires into the sandbox. The map rows under .git/.claude/core/skills are walk-up probes, not reads.
+# opening steps from, gate_run.py, whose find_skill_dir locates that table and whose build_argv expands Check 33's row,
+# planning.arms, which carries that row and puts the gates/ directory find_skill_dir requires into the sandbox, and
+# validate-scope-confirmation.sh, whose field_of the validator reads the snapshot's cite with. The map rows under .git/.claude/core/skills are walk-up probes, not reads.
 !core/scripts/validate-request-coverage.sh
 core/scripts/validate-locked-anchor.sh
+core/scripts/timed-decision.sh
+core/scripts/validate-scope-confirmation.sh
 core/schemas/harness-origin.json
 core/skills/ai-dlc/steps/route-fresh-start.md
 core/scripts/gate_run.py

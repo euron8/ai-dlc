@@ -68,7 +68,8 @@
 #      DEFERRAL_REQUEST, filed after the scope answer, naming a confirmed-scope item
 #   2  input unreadable -- no snapshot at the resolved path, or a scope_deferred_items
 #      list whose carry-over backlog or archive exists and cannot be read (or whose
-#      status lookup exits non-zero or returns no verdict). A FAIL, never a pass.
+#      status lookup exits non-zero or returns no verdict), or an operator history whose
+#      entries `td_entries` of timed-decision.sh did not list. A FAIL, never a pass.
 #   3  PENDING: a timed scope decision that cannot be verified from here; routing record predates the routing-record release, the capture
 #      hook is not installed, or scope_deferred_items is absent on a record whose
 #      scope answer predates the release that introduced it. Never a silent pass.
@@ -144,15 +145,53 @@ if [ ! -f "$SNAPSHOT" ]; then
   exit 2
 fi
 
-# Entry count first, so every path below can print it. Counted from the hook's own
-# record grammar (`- SHA256: <hex>`), not from the `## ` headings, because the header
-# block of the file carries prose that must never score as an entry.
-if [ -f "$ANSWERS" ]; then
-  ENTRIES="$(grep -c '^- SHA256: [0-9a-f]' "$ANSWERS" 2>/dev/null || true)"
-else
-  ENTRIES=0
-fi
-[ -n "$ENTRIES" ] || ENTRIES=0
+# THE TWO OPERATOR HISTORIES ARE READ THROUGH ONE READER, `td_entries` of timed-decision.sh, beside this script. A message may
+# hold a heading, a fence, a `- SHA256:` line or a whole quoted entry, so a line of the file says nothing until that
+# program has said whether it is a field of an entry or text inside one. An entry's hash is its own field line, above its
+# body; its ids are read from its body.
+#
+# hist_rows <file>         one row per entry, in file order: `E <heading time> <hash>`, or `X ...` for one the reader calls
+#                          malformed (no `- Bytes:` count, or a count its body does not match).
+# hist_rows <file> <hash>  FOUND and then the body of the newest well-formed entry with that hash; MALFORMED when only
+#                          malformed entries carry it; NONE when no entry does.
+# Exit non-zero: the reader is missing, failed, or did not reach the end of the file. That is never "no entries".
+#
+# A MALFORMED ENTRY IS NEVER A RESOLVED CITE: where its body ends is not known, so neither is what the operator said in it.
+# It refuses nothing by standing in the file, so an old one costs a later sprint nothing.
+hist_rows() {
+  # Loaded into the subshell, not started: the file defines its functions and returns.
+  ( . "$AI_DLC_SELF_DIR/timed-decision.sh" && td_entries "$1" ) < /dev/null 2>/dev/null \
+    | HIST_CITE="${2:-}" LC_ALL=C awk '
+      function keep() {
+        if (sha != "" && want == "") print (bad ? "X" : "E"), ts, sha
+        if (sha != "" && sha == want) { if (bad) nbad++; else { found = 1; last = body } }
+        ts = ""; sha = ""; body = ""; bad = 0
+      }
+      BEGIN { want = ENVIRON["HIST_CITE"] }
+      /^H / { keep(); ts = $2; next }
+      /^X/ { bad = 1; next }
+      /^B/ { if (want != "" && sha == want) body = body substr($0, 3) "\n"; next }
+      /^F - SHA256: [0-9a-f]+$/ { if (ts != "" && sha == "") sha = $4; next }
+      /^Z/ { whole = 1 }
+      END {
+        if (!whole) exit 1
+        keep()
+        if (want != "") printf "%s\n%s", (found ? "FOUND" : nbad ? "MALFORMED" : "NONE"), last
+      }'
+}
+hist_refuse() {   # $1 = the history file hist_rows could not read
+  echo "FAIL: cannot read the entries of $1" >&2
+  echo "      The file is unreadable, or ${AI_DLC_SELF_DIR}/timed-decision.sh is missing or could not list" >&2
+  echo "      it. Exit 2 is a FAIL: entries that were not read are not entries that are not there." >&2
+  exit 2
+}
+
+# Entry count first, so every path below can print it. Entries, not `## ` headings: the header
+# block of the file carries prose that must never score as an entry. A file that could not be read
+# prints 0 here and is refused below, at the first line that needs an answer.
+ANS_ROWS=""; ANS_READ=0
+if [ -f "$ANSWERS" ]; then ANS_ROWS="$(hist_rows "$ANSWERS")" || ANS_READ=1; fi
+ENTRIES="$(grep -c . <<<"$ANS_ROWS")" || ENTRIES=0
 
 say "answers_entries_scanned: ${ENTRIES}"
 say "  snapshot: ${SNAPSHOT}"
@@ -290,6 +329,7 @@ if [ -z "$TIMED_TS" ] && [ ! -f "$ANSWERS" ]; then
   say "         a missing hook. Install it and this check becomes decidable."
   exit 3
 fi
+[ -n "$TIMED_TS" ] || [ "$ANS_READ" -eq 0 ] || hist_refuse "$ANSWERS"
 
 # --- the field itself --------------------------------------------------------
 if [ -z "$VALUE" ]; then
@@ -315,7 +355,7 @@ esac
 # The hook's record line is `- SHA256: <hex>`, and a lead copying "the SHA256: value" off it
 # naturally carries the label: graph wrote `SHA256:<hex>` in 3 snapshot commits, and every one
 # resolved bare. Exactly ONE literal `SHA256:` is stripped HERE, at the assignment, so the resolve
-# grep below and the deferred-items timestamp join both read the bare hex. Not `${CITE#*:}` (any
+# below and the deferred-items timestamp join both read the bare hex. Not `${CITE#*:}` (any
 # label would pass), not case-folded, not repeated (`SHA256:SHA256:<hex>` stays refused).
 CITE="${CITE#SHA256:}"
 if [ -z "$CITE" ]; then
@@ -346,7 +386,13 @@ else
       exit 1 ;;
   esac
 
-  if ! grep -q "^- SHA256: ${CITE}\$" "$ANSWERS"; then
+  if ! grep -q "^E [^ ]* ${CITE}\$" <<<"$ANS_ROWS"; then
+    if grep -q "^X [^ ]* ${CITE}\$" <<<"$ANS_ROWS"; then
+      echo "FAIL: scope_confirmed_cite '${CITE}' names a malformed entry in" >&2
+      echo "      ${ANSWERS}: its \`- Bytes:\` count is missing or does not match its body, so" >&2
+      echo "      where the operator's answer ends is not known. Ask the scope question again and cite the new entry." >&2
+      exit 1
+    fi
     echo "FAIL: scope_confirmed_cite '${CITE}' resolves to no entry in" >&2
     echo "      ${ANSWERS} (${ENTRIES} entries scanned)." >&2
     echo "      The hash must be COPIED from a hook-written record, never computed by the" >&2
@@ -474,7 +520,7 @@ sdi_utc_epoch() {   # $1 = YYYY-MM-DDTHH:MM:SSZ, read as UTC whatever the caller
 # deferred-items legacy join and the locked-scope window, so both date the answer alike.
 answer_ts() {
   [ -z "$TIMED_TS" ] || { printf '%s\n' "$TIMED_TS"; return; }
-  awk -v c="- SHA256: ${CITE}" '/^## / { h = $2 } $0 == c { t = h } END { print t }' "$ANSWERS"
+  awk -v c="$CITE" '$1 == "E" && $3 == c { t = $2 } END { print t }' <<<"$ANS_ROWS"
 }
 
 ARCHIVE="$(dirname "$BACKLOG")/carry-over-backlog-archive.md"
@@ -674,19 +720,18 @@ else
   # Each leg records whether it RAN, at the site that decides it, so the closing line can
   # name the legs that contributed and never claim the whole property after a SKIP. A cite
   # that is a hash but matches no entry in the requests file is a skipped leg, not a leg that
-  # ran and found nothing; an entry that resolves and names no id (the sprint-319 ask) ran.
-  LS_ASK_LEG=skip
-  if [ -f "$REQUESTS" ] && [ -n "$LS_REQ_CITE" ] && [ "$LS_REQ_CITE" != "none" ] \
-     && grep -qxF -- "- SHA256: ${LS_REQ_CITE}" "$REQUESTS" 2>/dev/null; then
-    LS_ASK_LEG=ran
-    LS_ASK_IDS="$(awk -v c="- SHA256: ${LS_REQ_CITE}" '
-        $0 == c { buf = ""; on = 1; next }
-        on && /^## / { on = 0; last = buf }
-        on { buf = buf $0 "\n" }
-        END { if (on) last = buf; printf "%s", last }' "$REQUESTS" | co_ids)"
+  # ran and found nothing; an entry that resolves and names no id (the sprint-319 ask) ran. A cite
+  # that resolves only to a malformed entry is a skipped leg too, and the line says which it was.
+  LS_ASK_LEG=skip; LS_ASK_WHY="no resolvable user_request_cite"
+  if [ -f "$REQUESTS" ] && [ -n "$LS_REQ_CITE" ] && [ "$LS_REQ_CITE" != "none" ]; then
+    LS_ASK="$(hist_rows "$REQUESTS" "$LS_REQ_CITE")" || hist_refuse "$REQUESTS"
+    case "$LS_ASK" in
+      FOUND*) LS_ASK_LEG=ran; LS_ASK_IDS="$(co_ids <<<"$LS_ASK")" ;;
+      MALFORMED*) LS_ASK_WHY="user_request_cite names a malformed entry, whose text cannot be delimited" ;;
+    esac
   fi
   if [ "$LS_ASK_LEG" = skip ]; then
-    say "SKIP  locked-scope ask leg: no resolvable user_request_cite (cite '${LS_REQ_CITE:-absent}', requests"
+    say "SKIP  locked-scope ask leg: ${LS_ASK_WHY} (cite '${LS_REQ_CITE:-absent}', requests"
     say "      ${REQUESTS}), so ids the operator's ask named are NOT joined; only CO-S<sprint_id>- ids are."
   fi
   [ -n "$LS_SPRINT" ] || say "SKIP  locked-scope sprint leg: the snapshot carries no integer sprint_id, so CO-S<N>- ids are NOT joined."

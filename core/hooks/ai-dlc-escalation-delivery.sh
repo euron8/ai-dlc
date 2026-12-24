@@ -109,8 +109,9 @@ mkdir -p "$LOG_DIR" 2>/dev/null || exit 0
 # counts events out of it. `core/fixtures/pause-hook-origin` assertion 8 compares all
 # FOUR bodies and fails the push on any disagreement -- so this copy is bound, not
 # trusted. Do not edit it here alone.
-if [ ! -s "$LOG_FILE" ]; then
-  cat > "$LOG_FILE" <<'EOF'
+# Only the hook that creates the log writes the header, and it appends: a truncating write here took another hook's row.
+if [ ! -e "$LOG_FILE" ] && ( set -C; : > "$LOG_FILE" ) 2>/dev/null; then
+  cat >> "$LOG_FILE" <<'EOF'
 # Pipeline Flow Log
 
 Records pipeline-level events: user pauses, Rule 3 enforcement, operator

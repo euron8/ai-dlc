@@ -721,17 +721,31 @@ for b in snapshot-update.sh timed-decision.sh; do
   printf '%s\n' '#!/bin/bash' 'case "$1" in arm) echo "TIMED-ARM: ${STUB_ARM:-OK}"; [ -z "${STUB_ARM:-}" ]; exit ;; --set) echo "$2 $3" >> "$RT_LOG"; exit 0 ;; esac' > "$W3/bin/$b"
 done
 printf '%s\n' 'case "$*" in "verify ${STUB_RELEASES:-none}") echo "MATCH a b c"; exit 0 ;; esac; echo "TIMED-UNBOUND $*"; exit 2' >> "$W3/bin/timed-decision.sh"
+# td_entries, which deploy-validate-run.sh loads, is the real reader's answer; STUB_ENTRIES=cut is a reader that prints one entry's heading, no closing `Z`, and succeeds.
+{ sed -n 1p "$W3/bin/timed-decision.sh"; printf 'td_entries() { [ "${STUB_ENTRIES:-}" != cut ] || { echo "H 2999-01-01T00:00:00Z -- (typed)"; return 0; }; . "%s" && td_entries "$1"; }\n[ "${BASH_SOURCE[0]}" = "$0" ] || return 0\n' "${DVR%/*}/timed-decision.sh"
+  sed 1d "$W3/bin/timed-decision.sh"; } > "$W3/td.new" && cp "$W3/td.new" "$W3/bin/timed-decision.sh"
 cp "${DVR%/*}/file-mtime.sh" "$W3/bin/"
 mkdir -p "$W3/_bmad-output/implementation-artifacts/s31"; : > "$W3/_bmad-output/implementation-artifacts/s31/production-validation-checkpoint.md"
-printf '%s\n' '## 2001-01-01T00:00:00Z -- (typed)' 'validated' '' '## 2026-12-01T10:00:01Z -- (typed)' 'validated: early' '' '## 2999-01-01T00:00:00Z -- (typed)' 'validated: go on' > "$W3/_bmad-output/operator-requests-history.md"
+rt_entry() { # <stamp> <body> [<count>] -> one entry as ai-dlc-pause.sh writes it (ASCII bodies; the reader never checks the SHA256 line)
+  printf '## %s -- (typed)\n- Session: s-1\n- Bytes: %s\n- SHA256: 0\n\n```text\n%s\n```\n\n' "$1" "${3:-${#2}}" "$2"
+}
+# 2999-01-02 types a heading line; 2999-01-03 quotes whole an entry the file does not hold (2999-01-04), then the 2999-01-01 one; 2999-01-05's count is wrong.
+# 2999-01-06 is a blank line and the whole 2999-01-02 entry, nothing else; 2999-01-07 is the same quote and one typed word.
+{ printf '%s\n' '# Operator Requests' '' '---' ''
+  rt_entry 2001-01-01T00:00:00Z validated; rt_entry 2026-12-01T10:00:01Z 'validated: early'; rt_entry 2999-01-01T00:00:00Z 'validated: go on'
+  rt_entry 2999-01-02T00:00:00Z $'All good.\n\n## Open problems\nNOT yet: the login page is broken'
+  rt_entry 2999-01-03T00:00:00Z "I wrote this before:"$'\n\n'"$(rt_entry 2999-01-04T00:00:00Z validated; rt_entry 2999-01-01T00:00:00Z 'validated: go on')"$'\n\n'"NOT now: fix the export first"
+  q="$(rt_entry 2999-01-02T00:00:00Z $'All good.\n\n## Open problems\nNOT yet: the login page is broken')"
+  rt_entry 2999-01-06T00:00:00Z $'\n'"$q"; rt_entry 2999-01-07T00:00:00Z $'\n'"$q"$'\n\nagreed'
+  rt_entry 2999-01-05T00:00:00Z 'validated: half' 900; } > "$W3/_bmad-output/operator-requests-history.md"
 printf '%s\n' '## [checkpoint DP-31-7] [lead] - 2026-12-01T10:00:00Z' '**Decision/Question:** source: recommendation, ROUTE retro S31' '**Veto window:** open - DP-31-7' > "$W3/docs/escalations/pending.md"
 rt() { # <cell> <what the stub releases> <args...> -> $EQ/<cell>.{out,rc,set}
   local c="$1" r="$2"; shift 2; : > "$EQ/$c.set"
   ( INPROC_LOADED="$DVR"; AI_DLC_PROJECT_ROOT="$W3" AI_DLC_STATE_DIR=_bmad-output RT_LOG="$EQ/$c.set" STUB_RELEASES="$r" inproc_run "$W3/bin/deploy-validate-run.sh" dvr_main "$@" ) > "$EQ/$c.out" 2>&1 </dev/null; echo "$?" > "$EQ/$c.rc"
 }
-rt_is() { # <cell> <rc> <snapshot writes> <text> <what it shows>
+rt_is() { # <cell> <rc> <snapshot writes> <text> <what it shows> [<text that must not be printed>]
   local n; n="$(grep -c . "$EQ/$1.set")" || n=0
-  if [ "$(cat "$EQ/$1.rc")" = "$2" ] && [ "$n" = "$3" ] && grep -qF -- "$4" "$EQ/$1.out"; then okf '%-18s %s' "$1" "$5"
+  if [ "$(cat "$EQ/$1.rc")" = "$2" ] && [ "$n" = "$3" ] && grep -qF -- "$4" "$EQ/$1.out" && { [ -z "${6:-}" ] || ! grep -qF -- "$6" "$EQ/$1.out"; }; then okf '%-18s %s' "$1" "$5"
   else badf '%-18s rc=%s writes=%s: %s' "$1" "$(cat "$EQ/$1.rc")" "$n" "$(cat "$EQ/$1.out")"; fi
 }
 RT_OK="DP-31-7 --closed --release ROUTE retro S31"
@@ -741,12 +755,28 @@ rt g-route-other "$RT_OK" route next 31 DP-31-7; rt_is g-route-other 1 0 "does n
 STUB_ARM=FAIL rt g-route-arm "$RT_OK" route retro 31 DP-31-7; rt_is g-route-arm 1 0 "ROUTE: HARD_BLOCK arm" "an undated irreversible decision stops the route"
 rt g-route-old "" route retro 31 --operator-reply "2001-01-01T00:00:00Z -- (typed)"; rt_is g-route-old 1 0 "is not later than the checkpoint (2026-12-01T10:00:00Z)" "a message older than the checkpoint is not a reply to it"
 rt g-route-none "" route retro 31 --operator-reply "2999-01-01T00:00:01Z -- (typed)"; rt_is g-route-none 1 0 "holds no message headed" "a heading the history does not hold is refused"
-rt g-route-reply "" route retro 31 --operator-reply "2999-01-01T00:00:00Z -- (typed)"; rt_is g-route-reply 0 2 "  validated: go on" "a later message routes and its body is printed"
+rt g-route-reply "" route retro 31 --operator-reply "2999-01-01T00:00:00Z -- (typed)"; rt_is g-route-reply 0 2 "  validated: go on" "a later message routes and its body is printed, with nothing of a later message that quotes it" "NOT now"
+rt g-route-heading "" route next 31 --operator-reply "2999-01-02T00:00:00Z -- (typed)"; rt_is g-route-heading 0 2 "  NOT yet: the login page is broken" "a reply is printed past a heading line the operator typed in it"
+rt g-route-tail "" route next 31 --operator-reply "2999-01-03T00:00:00Z -- (typed)"; rt_is g-route-tail 0 2 "  NOT now: fix the export first" "a reply is printed past the whole entries quoted in it"
+rt g-route-quoted "" route retro 31 --operator-reply "2999-01-04T00:00:00Z -- (typed)"; rt_is g-route-quoted 1 0 "holds no message headed" "a heading that exists only as quoted text is no message"
+rt g-route-malformed "" route retro 31 --operator-reply "2999-01-05T00:00:00Z -- (typed)"; rt_is g-route-malformed 1 0 "is malformed, so its text may be cut" "an entry whose count does not end at its fence is refused"
+for m in retro next; do
+  rt g-route-quoteonly-$m "" route $m 31 --operator-reply "2999-01-06T00:00:00Z -- (typed)"; rt_is g-route-quoteonly-$m 1 0 "ROUTE: HARD_BLOCK reply — that message only quotes an earlier entry" "route $m refuses a message that is only a quoted earlier entry" "NOT yet"
+done
+rt g-route-quoteword "" route next 31 --operator-reply "2999-01-07T00:00:00Z -- (typed)"; rt_is g-route-quoteword 0 2 "  agreed" "the same quote with one typed word routes, and only the typed word is printed" "NOT yet"
+STUB_ENTRIES=cut rt g-route-reader "" route retro 31 --operator-reply "2999-01-01T00:00:00Z -- (typed)"; rt_is g-route-reader 1 0 "ROUTE: HARD_BLOCK reader" "a reader that stops before the end of the file refuses, though it listed the message"
 cp "$W3/docs/escalations/pending.md" "$W3/pend.keep"; sed 's/^\*\*Operator reply:.*/**Operator reply:** 2001-01-01T00:00:00Z -- (typed)/' "$W3/pend.keep" > "$W3/docs/escalations/pending.md"
 rt g-routed-old "" routed 31;                  rt_is g-routed-old 1 0 "is not later than the checkpoint (2026-12-01T10:00:00Z)" "a reply line naming a message older than the checkpoint answers nothing"
 sed 's/^\*\*Operator reply:.*/**Operator reply:** 2026-12-01T10:00:01Z -- (typed)/' "$W3/pend.keep" > "$W3/docs/escalations/pending.md"
 rt g-routed-touched "" routed 31;              rt_is g-routed-touched 0 0 "answered by the operator's message 2026-12-01T10:00:01Z" "one second after the decision was filed is later, though the checkpoint file was written since"
+sed 's/^\*\*Operator reply:.*/**Operator reply:** 2999-01-04T00:00:00Z -- (typed)/' "$W3/pend.keep" > "$W3/docs/escalations/pending.md"
+rt g-routed-quoted "" routed 31;               rt_is g-routed-quoted 1 0 "is neither released nor answered" "a reply line naming a heading that is only quoted text answers nothing"
+sed 's/^\*\*Operator reply:.*/**Operator reply:** 2999-01-05T00:00:00Z -- (typed)/' "$W3/pend.keep" > "$W3/docs/escalations/pending.md"
+rt g-routed-malformed "" routed 31;            rt_is g-routed-malformed 0 0 "answered by the operator's message 2999-01-05T00:00:00Z" "a recorded reply whose entry reads malformed is still the operator's message"
+sed 's/^\*\*Operator reply:.*/**Operator reply:** 2999-01-06T00:00:00Z -- (typed)/' "$W3/pend.keep" > "$W3/docs/escalations/pending.md"
+rt g-routed-quoteonly "" routed 31;            rt_is g-routed-quoteonly 0 0 "answered by the operator's message 2999-01-06T00:00:00Z" "a reply already recorded stays answered though its entry only quotes"
 cp "$W3/pend.keep" "$W3/docs/escalations/pending.md"
+STUB_ENTRIES=cut rt g-routed-reader "$RT_OK" routed 31; rt_is g-routed-reader 1 0 "ROUTED: HARD_BLOCK reader" "a reader that stops before the end of the file holds the retro merge, a released decision beside it or not"
 rt g-routed-reply "" routed 31;                rt_is g-routed-reply 0 0 "answered by the operator's message 2999-01-01T00:00:00Z" "the reply route recorded answers the retro merge"
 
 # --- arm f: `pvc` renders the layer-entry audit record into the Deployment block; twins one property apart ---

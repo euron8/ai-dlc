@@ -151,8 +151,10 @@ PAIRS=$(jq -r '
 
 mkdir -p "$LOG_DIR" 2>/dev/null || exit 0
 
-if [ ! -s "$ANSWERS_FILE" ]; then
-  cat > "$ANSWERS_FILE" <<'EOF'
+# Of two hooks that find no file, the one that creates it writes the header, and it appends: a truncating write here
+# could take the other hook's entry with it.
+if [ ! -e "$ANSWERS_FILE" ] && ( set -C; : > "$ANSWERS_FILE" ) 2>/dev/null; then
+  cat >> "$ANSWERS_FILE" <<'EOF'
 # Operator Answers
 
 Every AskUserQuestion answer an operator selected, recorded by the PostToolUse hook
@@ -228,19 +230,20 @@ while IFS=$'\t' read -r Q_ESC A_ESC; do
     HANDOFF_QUESTION="$QUESTION"
   fi
   ANS_SHA=$(printf '%s' "$ANSWER" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)
-  {
-    echo "## ${TIMESTAMP} -- AskUserQuestion"
-    echo "- Session: ${SESSION_ID}"
-    echo "- Tool-use: ${TOOL_USE_ID}"
-    echo "- Question (lead-authored, NOT covered by the hash): ${QUESTION}"
-    echo "- Bytes: $(printf '%s' "$ANSWER" | wc -c | tr -d '[:space:]')"
-    echo "- SHA256: ${ANS_SHA}"
-    echo ""
-    echo '```text'
-    printf '%s\n' "$ANSWER"
-    echo '```'
-    echo ""
-  } >> "$ANSWERS_FILE"
+  # ONE APPEND PER ENTRY: two hooks running at once would interleave the lines of an entry written piece by piece. `cat`
+  # hands the kernel what it has read in one write; bash's own printf splits a string past about 1 KB.
+  ANS_ENTRY="## ${TIMESTAMP} -- AskUserQuestion
+- Session: ${SESSION_ID}
+- Tool-use: ${TOOL_USE_ID}
+- Question (lead-authored, NOT covered by the hash): ${QUESTION}
+- Bytes: $(printf '%s' "$ANSWER" | wc -c | tr -d '[:space:]')
+- SHA256: ${ANS_SHA}
+
+\`\`\`text
+${ANSWER}
+\`\`\`
+"
+  cat >> "$ANSWERS_FILE" <<<"$ANS_ENTRY"
 done <<<"$PAIRS"
 
 # -----------------------------------------------------------------------------
@@ -265,8 +268,9 @@ touch "$PAUSE_FLAG" 2>/dev/null || exit 0
 # definition of what a count MEANS, would get a different definition depending on nothing.
 # core/fixtures/pause-hook-origin assertion 8 compares every seeding hook's copy and fails
 # the push if any one of them drifts; this file is one of the copies it compares.
-if [ ! -s "$LOG_FILE" ]; then
-  cat > "$LOG_FILE" <<'EOF'
+# Only the hook that creates the log writes the header, and it appends: a truncating write here took another hook's row.
+if [ ! -e "$LOG_FILE" ] && ( set -C; : > "$LOG_FILE" ) 2>/dev/null; then
+  cat >> "$LOG_FILE" <<'EOF'
 # Pipeline Flow Log
 
 Records pipeline-level events: user pauses, Rule 3 enforcement, operator
@@ -343,15 +347,15 @@ plausible enough that nothing about the result signals it counted documentation.
 EOF
 fi
 
-{
-  echo "## ${TIMESTAMP} -- USER_PAUSE"
-  echo "- Session: ${SESSION_ID}"
-  echo "- Channel: AskUserQuestion answer (handoff intent)"
-  echo "- Tool-use: ${TOOL_USE_ID}"
-  echo "- Question (lead-authored, NOT the intent signal): $(printf '%s' "$HANDOFF_QUESTION" | head -c 120)"
-  echo "- Answer (first 120 chars): $(printf '%s' "$HANDOFF_ANSWER" | tr '\n' ' ' | head -c 120)"
-  echo ""
-} >> "$LOG_FILE"
+# One append, as the entries above are.
+LOG_ROW="## ${TIMESTAMP} -- USER_PAUSE
+- Session: ${SESSION_ID}
+- Channel: AskUserQuestion answer (handoff intent)
+- Tool-use: ${TOOL_USE_ID}
+- Question (lead-authored, NOT the intent signal): $(printf '%s' "$HANDOFF_QUESTION" | head -c 120)
+- Answer (first 120 chars): $(printf '%s' "$HANDOFF_ANSWER" | tr '\n' ' ' | head -c 120)
+"
+cat >> "$LOG_FILE" <<<"$LOG_ROW"
 
 # The routing block. Preamble and branch text both come from the declaration; a partial
 # instruction is worse than none, so an unreadable one emits nothing. The pause flag and the

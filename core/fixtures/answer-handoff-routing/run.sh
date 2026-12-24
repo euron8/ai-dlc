@@ -250,9 +250,21 @@ fi
 # The routing arm was bolted onto a hook whose whole job was provenance. If it ever short-
 # circuits the record, the operator's own words stop reaching disk and the field that cites
 # them becomes a lead's account again.
-newcase yes; OUT="$(fire "$Q_REAL" "handoff")"
+# The hook runs with a stand-in `cat` that keeps a copy of what each call was given: the whole entry, and the
+# whole row of the flow log, each went through ONE call. One written piece by piece interleaves with another hook's.
+CATS="$ROOT/cats"; mkdir -p "$CATS/bin"
+printf '#!/usr/bin/env bash\nf="$(mktemp "%s/c.XXXXXX")"; "%s" "$@" > "$f"; "%s" "$f"\n' "$CATS" "$(command -v cat)" "$(command -v cat)" > "$CATS/bin/cat"; chmod +x "$CATS/bin/cat"
+whole() { # <file> <offset> -> how many calls were given exactly the bytes the hook added to the file past the offset
+  local w n=0 c; w="$(tail -c "+$(($2 + 1))" "$1" | sed -n '/^## [0-9]/,$p'; echo .)"
+  [ "${#w}" -gt 100 ] || { echo "nothing added"; return; }
+  for c in "$CATS"/c.*; do [ "$(cat "$c" 2>/dev/null; echo .)" = "$w" ] && n=$((n + 1)); done; echo "$n"
+}
+newcase yes; OUT="$(PATH="$CATS/bin:$PATH"; fire "$Q_REAL" "handoff")"
 [ "$(captured)" = "1" ] && ok "a ROUTED answer is still written to operator-answers-history.md" \
   || bad "the routed answer was not captured (rows=$(captured)) — routing has displaced provenance, which is the thing this hook was built for"
+ONE_GOT="$(whole "$CASE_DIR/_bmad-output/operator-answers-history.md" 0)|$(whole "$CASE_DIR/_bmad-output/pipeline-continuation-log.md" 0)"
+if [ "$ONE_GOT" = "1|1" ]; then ok "the answer entry and the USER_PAUSE row are each appended whole by one command, so a second hook cannot write inside them"
+else bad "THE ANSWER ENTRY OR THE USER_PAUSE ROW IS NOT APPENDED BY ONE COMMAND: calls given the whole entry|row [$ONE_GOT], expected [1|1] -- two hooks at once interleave their lines"; fi
 
 # --- the cli cells (cells.decl): the answer hook started as a PROGRAM once per distinct outcome -----------------
 # A routed answer prints a PostToolUse hookSpecificOutput and raises the pause flag; an ordinary answer prints nothing

@@ -56,9 +56,19 @@ timed_entry() {
 # timed_answer <dir>              writes a stub timed-decision.sh there, for a caller whose cell asks what it does with the
 #                                 answer: exit 0 with a MATCH line when the arguments after `verify` start with
 #                                 STUB_RELEASES, else TIMED-UNBOUND, exit 2; STUB_OUT, STUB_RC and STUB_LOG as above.
+#                                 `entries` and `own-words` are answered by the real program, unlogged; under STUB_ENTRIES=none
+#                                 they print nothing and exit 0, as a reader that stopped before its `Z` does.
 timed_answer() {
-  cat > "$1/timed-decision.sh" <<'STUB'
-#!/usr/bin/env bash
+  local here; here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)" || return 1
+  printf '#!/usr/bin/env bash\nTD_LIB=%q\n' "$here" > "$1/timed-decision.sh"
+  cat >> "$1/timed-decision.sh" <<'STUB'
+stub_real() { for real in "$TD_LIB/../../scripts/timed-decision.sh" "$TD_LIB/../../../scripts/ai-dlc/timed-decision.sh"; do [ ! -f "$real" ] || return 0; done; return 1; }
+td_entries() { [ "${STUB_ENTRIES:-}" != none ] || return 0; stub_real && . "$real" && td_entries "$1"; }
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+case "${1:-}" in entries|own-words)
+  [ "${STUB_ENTRIES:-}" != none ] || exit 0
+  ! stub_real || exec bash "$real" "$@" ;;
+esac
 [ -z "${STUB_LOG:-}" ] || printf '%s\n' "$*" >> "$STUB_LOG"
 [ -z "${STUB_OUT:-}" ] || { printf '%b\n' "$STUB_OUT"; exit "${STUB_RC:-2}"; }
 case "$*" in "verify ${STUB_RELEASES:-no release} "*|"verify ${STUB_RELEASES:-no release}") echo "MATCH 2026-12-01T10:00:00Z 2026-12-01T10:35:00Z 2026-12-01T10:36:00Z"; exit 0 ;; esac

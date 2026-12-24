@@ -990,8 +990,9 @@ This is not a stall and Rule 3 does not override it. Rule 3 forbids stalling whe
 # the live log away at close (Rule 25(c)), so any of the three hooks may find
 # the file absent and must be able to open a fresh one.
 mkdir -p "$LOG_DIR"
-if [ ! -s "$LOG_FILE" ]; then
-  cat > "$LOG_FILE" <<'EOF'
+# Only the hook that creates the log writes the header, and it appends: a truncating write here took another hook's row.
+if [ ! -e "$LOG_FILE" ] && ( set -C; : > "$LOG_FILE" ) 2>/dev/null; then
+  cat >> "$LOG_FILE" <<'EOF'
 # Pipeline Flow Log
 
 Records pipeline-level events: user pauses, Rule 3 enforcement, operator

@@ -922,7 +922,7 @@ no sprint token and there is one destination rule rather than one per log.
 
 The live log is NOT recreated by hand. All three hooks (`ai-dlc-pause.sh`,
 `ai-dlc-continue.sh`, `ai-dlc-acknowledge.sh`) re-seed the header on their next
-write when the file is absent or empty, so the next sprint's first event opens a
+write when the file is absent, so the next sprint's first event opens a
 clean log. The archive is write-only and never re-read in the hot path.
 
 Rotation is unconditional and per-sprint — not threshold-triggered. A threshold

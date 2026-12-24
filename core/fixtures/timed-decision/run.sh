@@ -33,6 +33,7 @@ case "$_h" in
   0) echo "SKIP: timed-decision: $SUBJECT predates the in-process wrap"; fx_skip_exit "$HERE" ;;
   *) bad "$SUBJECT carries one half of the in-process wrap"; report_end timed-decision ;;
 esac
+grep -q "^td_own_words() {" "$SUBJECT" || { echo "SKIP: timed-decision: $SUBJECT does not tell a quoted entry from a reply yet; nothing was checked"; fx_skip_exit "$HERE"; }
 inproc_load "$SUBJECT" || { echo "FIXTURE BROKEN: cannot load $SUBJECT" >&2; exit 2; }
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/timed-decision.XXXXXX")" || exit 2
@@ -137,7 +138,73 @@ QUOTED="status? look:${QUOTED#*right?}"$'\n```'
   printf -- '- Session: s-1\n- Bytes: %s\n- SHA256: fx\n%s\n```text\n%s\n```\n\n' "${#QUOTED}" "$TAG" "$QUOTED"; } > "$HIST"
 SAYS="NOMATCH-OPERATOR-SPOKE 2026-12-01T10:10:02Z" LINE="Confirm LR-S9-1" td verify DP-9-1 --release Confirm LR-S9-1
 if [ "$RC" = 4 ] && [ "$OUT" = "TIMED-ANSWERED 2026-12-01T10:10:00Z -- /ai-dlc"$'\n'"BODY ${QUOTED//$'\n'/$'\n'BODY }" ]; then ok "o11: nor when the message is a multi-line /command, whose heading carries the first word of each line"; else bad "o11: rc $RC $OUT"; fi
+# A message naming several open decisions carries one tag line for each, in the order of pending.md. o2 is the twin: a tag for another decision only.
+tags() { printf -- '- Pending decision: %s\n' "$@"; echo .; }
+T2="$(tags DP-9-1 DP-9-7)"; said 2026-12-01T12:05:00Z "${T2%.}" 'DP-9-1 and DP-9-7: no, leave both' > "$HIST"
+SAYS="$LATE" SAYRC=0 LINE="$BADGE" td verify DP-9-1 --release HOLD k; want o12 2 "TIMED-LATE-ANSWER 2026-12-01T12:05:00Z" "a late reply naming two decisions answers the first of them"
+T2="$(tags DP-9-4 DP-9-1 DP-9-7)"; said 2026-12-01T10:10:00Z "${T2%.}" 'no to DP-9-4, DP-9-1 and DP-9-7' > "$HIST"
+SAYS="NOMATCH-OPERATOR-SPOKE 2026-12-01T10:10:02Z" LINE="$BADGE" td proceed DP-9-1 --release HOLD k
+if [ "$RC" = 4 ] && [ "$OUT" = "TIMED-ANSWERED 2026-12-01T10:10:00Z -- (typed)"$'\n''BODY no to DP-9-4, DP-9-1 and DP-9-7' ]; then ok "o13: a reply naming three answers the middle one, with its body"; else bad "o13: rc $RC $OUT"; fi
 cp "$W/pend" "$PEND"; rm "$HIST"
+
+echo "timed-decision: an entry quoted in a message"
+# hent <ts> <command> <body> [<count>]: one entry as the capture hooks write it; the bodies are ASCII, so a length is a byte count. fin: its text as pasted.
+hent() { printf '## %s -- %s\n- Session: s-1\n%s- Bytes: %s\n- SHA256: %064d\n%s\n```text\n%s\n```\n\n' "$1" "$2" "${HPRE:-}" "${4:-${#3}}" 0 "${HTAG:-}" "$3"; }
+pre() { local l; while IFS= read -r l; do printf '%s %s\n' "$1" "$l"; done; }   # pre <letter>: stdin as records of that letter
+QA="$W/p/_bmad-output/q"; mkdir -p "$QA"; QR="$QA/operator-requests-history.md"; QN="$QA/operator-answers-history.md"
+E1="$(hent 2026-12-01T01:00:00Z '(typed)' 'first words')"; EM="$(hent 2026-12-01T01:30:00Z '(typed)' 'no, revert it')"; EX="${E1/first words/First words}"
+EA="$(HPRE=$'- Tool-use: t1\n- Question (lead-authored, NOT covered by the hash): Which level?\n' hent 2026-12-01T01:10:00Z AskUserQuestion Debug)"
+{ hent 2026-12-01T01:05:00Z AskUserQuestion 'Info'; printf '%s\n\n' "$EA"; hent 2026-12-01T01:15:00Z AskUserQuestion $'why\n```\n'"$(hent 2026-12-01T08:00:00Z '(typed)' 'real')"$'\nend' 7; } > "$QN"
+{ printf '# Operator Requests\n\n---\n\n%s\n\n' "$E1"
+  hent 2026-12-01T02:00:00Z '(typed)' "see"$'\n'"$E1"$'\n\nand\n```\n'"$E1"$'\n```\nthanks'
+  hent 2026-12-01T03:00:00Z '(typed)' "$EM"$'\nmid\n'"$EX"$'\nend'
+  hent 2026-12-01T04:00:00Z '(typed)' "$EA"$'\nlower it'
+  hent 2026-12-01T05:00:00Z '(typed)' "$E1"$'\nmid\n'"$E1"$'\ntail' 7
+  hent 2026-12-01T06:00:00Z '(typed)' $'look\n```\n'"$E1"$'\nend' 7
+  hent 2026-12-01T08:00:00Z '(typed)' 'real'
+  printf '## 2026-12-01T09:00:00Z -- (typed)\n- Session: s-1\n- Bytes: 40\n- SHA256: 0\n\n```text\ncut of\n'
+  hent 2026-12-01T10:00:00Z '(typed)' 'the reply after it'; } > "$QR"
+td entries "$QR"; QO="$OUT"
+rec() { awk -v h="H 2026-12-01T$1:00:00Z -- (typed)" '/^H / { on = ($0 == h) } on && /^[HXBQ]/' <<<"$QO"; }   # rec <HH>: the records of one entry, less its field lines
+qis() { # qis <cell> <HH> <expected records after H> <what it shows>
+  local w="H 2026-12-01T$2:00:00Z -- (typed)"$'\n'"$3"
+  if [ "$RC" = 0 ] && [ "$(rec "$2")" = "$w" ]; then ok "$1: $4"; else bad "$1: rc $RC, want [$w] got [$(rec "$2")]"; fi
+}
+Q1="$(pre Q <<<"$E1")"
+qis q1 02 "B see"$'\n'"$Q1"$'\nQ \nB and\nB ```\n'"$Q1"$'\nB ```\nB thanks' "an earlier entry quoted in a message, bare or inside a fence, is marked and the operator's own lines are kept"
+qis q2 03 "$(pre B <<<"$EM"$'\nmid\n'"$EX"$'\nend')" "an entry that never stood in the history, and a quote altered by one byte, are the operator's words"
+qis q3 04 "$(pre Q <<<"$EA")"$'\nB lower it' "a captured answer quoted in a request is found in the other history"
+qis q4 05 "X 2026-12-01T05:00:00Z -- (typed)"$'\n'"$Q1"$'\nB mid\n'"$Q1"$'\nB tail' "the first quote inside a malformed entry is marked too, and the body goes on to its own fence"
+qis q5 06 "X 2026-12-01T06:00:00Z -- (typed)"$'\nB look\n'"$Q1" "a quote left where an entry would stand, after a malformed one, is no entry"
+qis q6 08 "B real" "a real entry stays one although the other history holds a copy of it inside a malformed answer"
+# THE LIMIT, pinned: an entry cut off before its closing fence takes the entry after it into its body.
+qis q7 09 "X 2026-12-01T09:00:00Z -- (typed)"$'\n'"$(pre B <<<"cut of"$'\n'"$(hent 2026-12-01T10:00:00Z '(typed)' 'the reply after it' | sed '/^```$/d')")" "LIMIT: the reply after an entry cut off before its closing fence is read as body and not listed"
+td own-words "$QR" "$QN" <<<"keep"$'\n'"$E1"$'\n\n'"$EM"$'\n'"$EA"$'\nthis'
+if [ "$RC" = 0 ] && [ "$OUT" = "B keep"$'\n'"$Q1"$'\nQ \n'"$(pre B <<<"$EM")"$'\n'"$(pre Q <<<"$EA")"$'\nB this\nZ' ]; then ok "w1: a message not yet recorded is split into the operator's lines and the entries it quotes from either history"; else bad "w1: rc $RC $OUT"; fi
+td own-words "$QA/none.md" "$QN" <<<"$E1"$'\n'"$EA"$'\nyes'
+if [ "$RC" = 0 ] && [ "$OUT" = "$(pre B <<<"$E1")"$'\n'"$(pre Q <<<"$EA")"$'\nB yes\nZ' ]; then ok "w2: a missing history holds no entry, and the other one is still read"; else bad "w2: rc $RC $OUT"; fi
+# lock <file>: a regular file this user cannot read. A user for whom mode 000 is still readable gets a directory there, and a line that says so.
+lock() { chmod 000 "$1"; [ ! -r "$1" ] || { echo "  NOTE  mode 000 is readable for this user: $1 is a directory instead, so the read-permission half of this cell is not tested"; rm -f "$1"; mkdir "$1"; }; }
+unlock() { if [ -d "$1" ]; then rm -r "$1"; else chmod 644 "$1"; rm "$1"; fi; }
+lock "$QN"
+td entries "$QR"; if [ "$RC" = 1 ] && [ -z "$OUT" ]; then ok "x1: with the other history there and its read permission gone, the list q1 to q7 read fails"; else bad "x1: rc $RC $OUT"; fi
+unlock "$QN"; mkdir "$QN"
+td own-words "$QR" "$QN" <<<"yes"; if [ "$RC" = 1 ] && [ -z "$OUT" ]; then ok "x2: and so does the split w1 read, over a history that is no file"; else bad "x2: rc $RC $OUT"; fi
+said 2026-12-01T12:05:00Z "$TAG" 'DP-9-1: no' > "$HIST"; echo x > "$ANSW"; lock "$ANSW"
+SAYS="$LATE" SAYRC=0 LINE="$BADGE" td verify DP-9-1 --release HOLD k; want x3 3 "TIMED-UNVERIFIABLE $ANSW cannot be read" "a decision is not released over a history that cannot be read"
+unlock "$ANSW"; unlock "$QN"; rm "$HIST"
+
+# What a reader does with the operator's own words beside a quoted entry: the words alone decide, and a made-up entry is among them.
+reply() { { printf '%s\n\n' "$E1"; HTAG="$TAG" hent "2026-12-01T$1:00Z" '(typed)' "$2"; } > "$HIST"; }   # reply <HH:MM> <body>
+awk -v n="$NOTED" '{ print } /^\*\*Veto window:.*DP-9-1$/ { print n }' "$W/pend" > "$PEND"
+reply 12:05 'HOLD k (Recommended)'$'\n\n'"$E1"
+SAYS="$LATE" SAYRC=0 LINE="$BADGE" td verify DP-9-1 --release HOLD k; want o14 0 "MATCH " "a late reply that is the recommended literal and an earlier entry quoted under it agrees"
+reply 12:05 'HOLD k (Recommended)'$'\n\n'"$EM"
+SAYS="$LATE" SAYRC=0 LINE="$BADGE" td verify DP-9-1 --release HOLD k; want o15 2 "TIMED-LATE-ANSWER" "the same reply over an entry that never stood in the history does not"
+cp "$W/pend" "$PEND"; reply 10:10 'Theirs'$'\n\n'"$E1"; O_D="$(printf '%064d' 7)"
+SAYS="NOMATCH-OPERATOR-SPOKE 2026-12-01T10:10:02Z" LINE="PULL Keep $O_D" td verify DP-9-1 --release PULL Keep "$O_D"
+if [ "$RC" = 4 ] && [ "$(grep '^BODY .' <<<"$OUT")" = "BODY Theirs" ]; then ok "o16: a one-word reply over a quoted entry is handed on as one line of text, which is what apply.sh counts"; else bad "o16: rc $RC $OUT"; fi
+rm "$HIST"
 
 echo "timed-decision: proceed and pre-act"
 SAYS="NOMATCH-EARLY 2026-12-01T10:00:00Z" td proceed DP-9-1 --release HOLD k
@@ -168,6 +235,9 @@ SAYS="$LATE" SAYRC=0 LINE="$BADGE" td verify DP-9-4 --release HOLD k
 if [ "$RC" = 0 ] && [ "${OUT#*$'\n'}" = "LATE-OPERATOR-RECORD 2026-12-01T12:00:03Z 2026-12-01T12:00:00Z -- (typed)" ]; then ok "a6: a message after an act already performed is printed and the release stands"; else bad "a6: rc $RC $OUT"; fi
 SAYS="NOMATCH-OPERATOR-SPOKE 2026-12-01T12:00:03Z" LINE="$BADGE" td pre-act DP-9-9 -- "touch $W/nine"
 if [ "$RC" = 2 ] && [ ! -e "$W/nine" ] && [ "${L1#NOMATCH-OPERATOR-SPOKE}" != "$L1" ]; then ok "a6b: the same message before the act refuses it"; else bad "a6b: rc $RC $OUT"; fi
+T2="$(tags DP-9-9 DP-9-10)"; said 2026-12-01T12:05:00Z "${T2%.}" 'DP-9-9 and DP-9-10: do neither' > "$HIST"
+LINE="$BADGE" td pre-act DP-9-9 -- "touch $W/nine"
+if [ "$RC" = 2 ] && [ ! -e "$W/nine" ] && case "$OUT" in "TIMED-ANSWERED 2026-12-01T12:05:00Z "*$'\nBODY DP-9-9 and DP-9-10: do neither\n'*) true ;; *) false ;; esac; then ok "a6d: a recorded reply naming this act's decision and a later one refuses the act, which does not run"; else bad "a6d: rc $RC, act ran: $([ -e "$W/nine" ] && echo yes || echo no): $OUT"; fi
 said 2026-12-01T12:05:00Z "${TAG/9-1/9-4}" 'undo it' > "$HIST"
 SAYS="$LATE" SAYRC=0 LINE="$BADGE" td verify DP-9-4 --release HOLD k; case "$RC:$OUT" in 0:*"LATE-OPERATOR-RECORD 2026-12-01T12:05:00Z 2026-12-01T12:05:00Z -- (typed)"*"BODY undo it"*) ok "a6c: a reply to it is printed with its body" ;; *) bad "a6c: rc $RC $OUT" ;; esac
 rm "$HIST"
@@ -236,4 +306,4 @@ e2e e2e-td-untagged pre-act DP-9-13 -- "touch $W/e/act13"
 if [ "$RC" = 0 ] && [ -e "$W/e/act13" ] && [ "${L1#MATCH $SH }" != "$L1" ]; then ok "e2e-td-untagged: the same act with no such reply is released and runs"; else bad "e2e-td-untagged: rc $RC $OUT"; fi
 
 echo "timed-decision: $(($(grep -c . "$LOG"))) predicate calls"
-report_end timed-decision 63
+report_end timed-decision 81
