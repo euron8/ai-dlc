@@ -47,6 +47,7 @@ core/scripts/snapshot-update.sh
 core/scripts/stamp-story-provenance.sh
 core/scripts/sync-taught-schema.sh
 core/scripts/sync-transient-ignore.sh
+core/scripts/timed-decision.sh
 core/scripts/validate-ac-falsifiability.sh
 core/scripts/validate-adversarial-convergence.sh
 core/scripts/validate-artifact-budget.sh

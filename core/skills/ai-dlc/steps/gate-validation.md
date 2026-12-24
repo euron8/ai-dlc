@@ -3367,7 +3367,7 @@ committed; what surrounding prose mentions is not. Reading the whole block inste
 scores the previous sprint's references as coverage and passes the exact failure
 this exists to catch.
 
-**Exit 2 is a FAIL, and both of its causes matter.** No captured request means the
+**Exit 2 is a FAIL, and each of its causes matters.** No captured request means the
 hook is absent or the ask predates it — no evidence, which must never render as no
 problem. No LOCKED bullet declaring this sprint's id means there is no declared
 scope to compare against — an unanswerable question, not a clean one.

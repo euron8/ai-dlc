@@ -13,6 +13,8 @@
 !core/hooks/ai-dlc-context-provenance.sh
 !core/schemas/pause-routing.json
 !core/skills/ai-dlc/SKILL.md
+# the hook asks it which lines of a message quote an entry (assertion 7), run from a copy in the fixture's project
+core/scripts/timed-decision.sh
 core/fixtures/lib/report.sh
 # the in-process drive (inproc_load / inproc_run / fx_inproc) and the pre-wrap SKIP gate
 core/fixtures/lib/inproc.sh

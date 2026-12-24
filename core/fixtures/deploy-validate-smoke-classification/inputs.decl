@@ -8,3 +8,5 @@ core/fixtures/lib/inproc.sh
 core/fixtures/lib/timed-stub.sh
 core/fixtures/lib/world.sh
 core/scripts/file-mtime.sh
+# The route world's history is read by the real `timed-decision.sh entries`, through the stub.
+core/scripts/timed-decision.sh

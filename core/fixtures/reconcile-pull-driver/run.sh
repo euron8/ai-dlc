@@ -2630,6 +2630,29 @@ else
 fi
 fi
 
+# ================================ ma-quote: an approval typed over a quoted entry ===========
+# An entry that stands earlier in the history is no part of the message that quotes it; one that does not is. In the ma world, by its helpers.
+if [ "$ma_n" -gt 0 ] && { fx_dist_layout "$HERE" || grep -q '^td_own_words() {' "$TD_SRC"; }; then
+ma_new; ma_q="$(awk '/^## / { on = 1 } on' "$MAH")"; ma_entry 2026-12-02T00:00:00Z '(typed)' fx-A "ai-dlc-update merges pre-approved
+
+$ma_q"
+ma_is ma-quote fx-A 0 'MERGE-PREAPPROVED form=standing source=2026-12-02T00:00:00Z -- (typed)' "the standing text over an earlier entry quoted whole approves"
+ma_new; ma_entry 2026-12-02T00:00:00Z '(typed)' fx-A "ai-dlc-update merges pre-approved
+
+## 2026-12-01T12:00:00Z -- (typed)
+- Session: fx-A
+- Bytes: 13
+- SHA256: $(printf '%064d' 0)
+
+\`\`\`text
+no, revert it
+\`\`\`"
+ma_is ma-quote-madeup fx-A 1 'MERGE-NOT-PREAPPROVED no standing approval, and this session typed no /ai-dlc-update entry' "the same text over an entry that never stood in the history approves nothing"
+ma_n=$((ma_n + 2))
+else
+  echo "SKIP reconcile-pull-driver ma-quote, ma-quote-madeup: the installed timed-decision.sh does not tell a quoted entry from the message yet"
+fi
+
 # ================================ hr-key: the hard-remedies record is keyed on the consumer HEAD (BL-1256) ===========
 for _n in hrd hrm hrv hre; do hr_t2 "$_n"; done
 # hrk_*: what deliver left, per variant: the paths in its commit, Rule-8's status, whether T1's decisions row was kept, the NOTE rows in its PR body.

@@ -189,7 +189,7 @@ cat >> "$HREQ" <<'HEOF'
 
 ## 2026-08-05T23:59:59Z -- (typed)
 - Session: sess-h
-- Bytes: 180
+- Bytes: 159
 - SHA256: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 
 ```text
@@ -273,11 +273,12 @@ fi
 # The lookup used to climb `$SELF_DIR/../..`, which is the consumer root only from scripts/ai-dlc/X.
 # From the pre-relocation scripts/X it lands one level ABOVE the project, HARNESS_ORIGIN came back
 # empty, and every run refused with exit 2. A consumer-shaped tree is built here holding the schema
-# ONLY at .claude/schemas/ (the install mapping) and a copy of the validator plus the sibling it
+# ONLY at .claude/schemas/ (the install mapping) and a copy of the validator plus the siblings it
 # shells to in BOTH layouts; each is driven from a SUBDIRECTORY so no cwd-relative path can rescue
 # it. The scripts/ai-dlc/ copy is the near-miss: the hop count was right there, so it must agree
 # with the original on the covered brief (exit 0) under the old code and the new.
 ANCHOR_SRC="$(dirname "$VALIDATOR")/validate-locked-anchor.sh"
+TD_SRC="$(dirname "$VALIDATOR")/timed-decision.sh"
 # The schema is located from THIS fixture's own location, naming both layouts (I33): the fixture
 # sits three levels below the project root as core/fixtures/<x>/ upstream and tests/fixtures/<x>/
 # in a consumer, where install.sh puts core/schemas/ at .claude/schemas/.
@@ -287,13 +288,14 @@ for _c in "$FX_ROOT/core/schemas/harness-origin.json" "$FX_ROOT/.claude/schemas/
   [ -f "$_c" ] && { HO_SRC="$_c"; break; }
 done
 CT="$WORK/consumer-tree"
-if [ -z "$HO_SRC" ] || [ ! -f "$ANCHOR_SRC" ]; then
-  bad "FIXTURE BROKEN: BL-327 arm cannot find harness-origin.json or validate-locked-anchor.sh beside $VALIDATOR"
+if [ -z "$HO_SRC" ] || [ ! -f "$ANCHOR_SRC" ] || [ ! -f "$TD_SRC" ]; then
+  bad "FIXTURE BROKEN: BL-327 arm cannot find harness-origin.json, or validate-locked-anchor.sh and timed-decision.sh beside $VALIDATOR"
 else
   mkdir -p "$CT/.git" "$CT/.claude/schemas" "$CT/scripts/ai-dlc" "$CT/docs/sub"
   cp "$HO_SRC" "$CT/.claude/schemas/harness-origin.json"
   for _l in scripts scripts/ai-dlc; do
     cp "$VALIDATOR" "$CT/$_l/validate-request-coverage.sh"; cp "$ANCHOR_SRC" "$CT/$_l/validate-locked-anchor.sh"
+    cp "$TD_SRC" "$CT/$_l/timed-decision.sh"
   done
   cons_rc() { ( cd "$CT/docs/sub" && inproc_run "$CT/$1/validate-request-coverage.sh" vrc_main --requests "$REQ" --brief "$COVERED" --sprint 42 ) >/dev/null 2>&1; echo $?; }
   NM="$(cons_rc scripts/ai-dlc)"; LG="$(cons_rc scripts)"
@@ -369,6 +371,170 @@ if [ -n "$RT_SRC" ] && [ -f "$CT/scripts/ai-dlc/validate-request-coverage.sh" ];
     ok "GS8 consumer layout: a skill directory with gates/ and no route table is exit 2, the table under .claude/skills/ai-dlc/steps/ is exit 3"
   else bad "GS8 consumer layout: without the table exit $GSA (want 2), with it exit $GSB (want 3)"; fi
 else bad "FIXTURE BROKEN: GS7/GS8 found no route table or no consumer-tree copy"; fi
+
+# --- the capture is read through timed-decision.sh's records: text QUOTED in a message is never the file's structure ------
+# Seeds follow the hook's own entry shape, `- Bytes:` counted over the body. The arms assert which identifiers of the
+# operator's OWN words are missing, never what becomes of identifiers inside a quoted entry.
+#   QR1 the newest message quotes a whole older entry between two of its identifiers: both are missing, the entry is its own.
+#   QR2 the newest message holds an ordinary code block before its last identifier, cited by hash: that identifier is missing.
+#   QR3 a session id that only the quoted entry carries is not captured, and the count is the two real entries.
+#   QR4 the newest entry's count is false and it quotes an older entry: refused, naming it. QR5 is its twin: the same
+#       false count on an entry OLDER than a whole newest one changes nothing.
+#   QR6 no reader beside the validator, and a reader that stops before its closing record: refused, never "no entries".
+q_entry() { # <stamp> <session> <body> [<false byte count>]
+  printf '## %s -- (typed)\n- Session: %s\n- Bytes: %s\n- SHA256: %s\n\n```text\n%s\n```\n\n' "$1" "$2" "${4:-${#3}}" \
+    "$(printf '%s' "$3" | shasum -a 256 | cut -d' ' -f1)" "$3"
+}
+q_brief() { # <file> <id>...
+  printf '<!-- LOCKED_REQUIREMENTS — DO NOT MODIFY DURING VALIDATION -->\n### LOCKED block: S42\n' > "$1"
+  printf -- '- **LR-S42-0 (`%s`):** do it.\n' "${@:2}" >> "$1"
+  printf '<!-- END LOCKED_REQUIREMENTS -->\n' >> "$1"
+}
+q_miss() { grep -E '^        (CO|LR|CAP|Epic)-' "$WORK/q.out" | tr -d ' ' | tr '\n' ' '; }
+q_run() { # <validator> <requests> <brief> [args...] -> $WORK/q.out, $WORK/q.err, RC
+  inproc_run "$1" vrc_main --requests "$2" --brief "$3" --sprint 42 "${@:4}" > "$WORK/q.out" 2> "$WORK/q.err"; RC=$?
+}
+Q_OLD="$(q_entry 2026-08-01T08:00:00Z sess-quoted 'Ship CO-S41-ALPHA first.')"
+Q_SAID="Also take CO-S41-BETA. My earlier message was:
+$Q_OLD
+Besides that, CO-S41-GAMMA is in scope too."
+Q_CODE='Also take CO-S41-BETA. The log said:
+```
+some log line
+```
+Besides that, CO-S41-GAMMA is in scope too.'
+q_file() { printf '# Operator Requests\n\n---\n\n'; q_entry 2026-08-02T08:00:00Z sess-a 'Ship CO-S41-ALPHA first.'; }
+{ q_file; q_entry 2026-08-03T08:00:00Z sess-b "$Q_SAID"; } > "$WORK/q-quoted.md"
+{ q_file; q_entry 2026-08-03T08:00:00Z sess-b "$Q_CODE"; } > "$WORK/q-code.md"
+{ q_file; q_entry 2026-08-03T08:00:00Z sess-b "$Q_SAID" 7; } > "$WORK/q-false-new.md"
+{ cat "$WORK/q-false-new.md"; q_entry 2026-08-04T08:00:00Z sess-c 'Take CO-S41-ALPHA and CO-S41-DELTA.'; } > "$WORK/q-false-old.md"
+q_brief "$WORK/q-alpha.md" CO-S41-ALPHA
+q_brief "$WORK/q-alphabeta.md" CO-S41-ALPHA CO-S41-BETA
+q_run "$VALIDATOR" "$WORK/q-quoted.md" "$WORK/q-alpha.md"
+if [ "$RC" = 1 ] && [ "$(q_miss)" = "CO-S41-BETA CO-S41-GAMMA " ] && grep -qxF 'request: 2026-08-03T08:00:00Z ((typed))' "$WORK/q.out"; then
+  ok "QR1 a message that quotes an older entry whole is one request: its own two identifiers are missing (exit 1)"
+else bad "QR1 a quoted entry stood in for the request: rc=$RC missing=[$(q_miss)] $(grep '^request:' "$WORK/q.out") err=[$(head -1 "$WORK/q.err")]"; fi
+q_run "$VALIDATOR" "$WORK/q-code.md" "$WORK/q-alphabeta.md" --cite-sha "$(printf '%s' "$Q_CODE" | shasum -a 256 | cut -d' ' -f1)"
+if [ "$RC" = 1 ] && [ "$(q_miss)" = "CO-S41-GAMMA " ]; then
+  ok "QR2 a code block inside the cited message does not end it: the identifier after the block is missing (exit 1)"
+else bad "QR2 the body ended at the message's own code block: rc=$RC missing=[$(q_miss)] err=[$(head -1 "$WORK/q.err")]"; fi
+q_run "$VALIDATOR" "$WORK/q-quoted.md" "$WORK/q-alpha.md" --session sess-quoted
+if [ "$RC" = 2 ] && grep -q 'no captured request for session sess-quoted' "$WORK/q.err" && grep -q 'holds 2 entr' "$WORK/q.err"; then
+  ok "QR3 a session id that only a quoted entry carries has no captured request, and the file holds 2 entries"
+else bad "QR3 a quoted session line was counted: rc=$RC err=[$(head -2 "$WORK/q.err" | tr '\n' ' ')]"; fi
+q_run "$VALIDATOR" "$WORK/q-false-new.md" "$WORK/q-alpha.md"
+if [ "$RC" = 2 ] && grep -qF 'holds a malformed entry (2026-08-03T08:00:00Z -- (typed))' "$WORK/q.err"; then
+  ok "QR4 a newest entry whose count is false is refused by name (exit 2); the older entry it quotes is not picked"
+else bad "QR4 rc=$RC $(grep '^request:' "$WORK/q.out") err=[$(head -1 "$WORK/q.err")]"; fi
+q_run "$VALIDATOR" "$WORK/q-false-old.md" "$WORK/q-alpha.md"
+if [ "$RC" = 1 ] && [ "$(q_miss)" = "CO-S41-DELTA " ]; then
+  ok "QR5 the same false count on an older entry leaves a whole newest one to be compared (exit 1, its identifier missing)"
+else bad "QR5 rc=$RC missing=[$(q_miss)] err=[$(head -1 "$WORK/q.err")]"; fi
+QN="$WORK/q-noreader"; QS="$WORK/q-shortreader"
+mkdir -p "$QN/.git" "$QS/.git" && cp "$VALIDATOR" "$QN/validate-request-coverage.sh" && cp "$VALIDATOR" "$QS/validate-request-coverage.sh" \
+  || { echo "FIXTURE ERROR: cannot build the reader worlds" >&2; exit 2; }
+printf '#!/bin/bash\ntd_entries() { printf "H 2026-08-02T08:00:00Z -- (typed)\\nB Ship CO-S41-ALPHA first.\\n"; }\n' > "$QS/timed-decision.sh"
+q_run "$QN/validate-request-coverage.sh" "$WORK/q-quoted.md" "$WORK/q-alpha.md"; QRC="$RC"; QER="$(cat "$WORK/q.err")"
+q_run "$QS/validate-request-coverage.sh" "$WORK/q-quoted.md" "$WORK/q-alpha.md"
+if [ "$QRC$RC" = 22 ] && grep -q 'could not list the entries of' <<<"$QER" && grep -q 'could not list the entries of' "$WORK/q.err"; then
+  ok "QR6 a missing reader and one that stops before its closing record are both refused (exit 2)"
+else bad "QR6 missing reader rc=$QRC err=[$QER]; short reader rc=$RC err=[$(head -1 "$WORK/q.err")]"; fi
+
+# --- An entry that only QUOTES an earlier one is not an ask ----------------------------------------------------------------
+# A STAND-IN READER beside a copy of the validator prints its records verbatim from the file it is given: these cells pin
+# the record contract (`Q` = a body line of a quoted entry), not the reader that finds the quote.
+#   QS1 the newest entry is quote-only: the older request is judged, its uncovered identifier missing.  QS2 the quote-only
+#   entry pinned: refused.  QS3 a quote beside the operator's own words: only the identifier in those words is demanded.
+QW="$WORK/q-standin"
+mkdir -p "$QW/.git" "$QW/.claude/schemas" "$QW/scripts/ai-dlc" && cp "$HO_SRC" "$QW/.claude/schemas/harness-origin.json" \
+  && cp "$VALIDATOR" "$QW/scripts/ai-dlc/validate-request-coverage.sh" && cp "$ANCHOR_SRC" "$QW/scripts/ai-dlc/validate-locked-anchor.sh" \
+  || { echo "FIXTURE ERROR: cannot build the stand-in reader's world" >&2; exit 2; }
+printf '#!/bin/bash\n# Stand-in for the record contract of td_entries: the file IS the records.\ntd_entries() { cat "$1"; }\n' \
+  > "$QW/scripts/ai-dlc/timed-decision.sh"
+QW_ASK='H 2026-08-02T08:00:00Z -- (typed)
+F - Session: sess-a
+F - SHA256: aaaa
+B Ship CO-S41-ALPHA and CO-S41-GAMMA.'
+QW_QUOTE='H 2026-08-03T08:00:00Z -- (typed)
+F - Session: sess-a
+F - SHA256: bbbb
+Q ## 2026-08-01T08:00:00Z -- (typed)
+Q - SHA256: cccc
+Q Ship CO-S41-ALPHA and CO-S41-OMEGA.
+B '
+printf '%s\n' "$QW_ASK" "$QW_QUOTE" Z > "$WORK/q-only.rec"
+printf '%s\n' "$QW_ASK" "$QW_QUOTE" 'B Now take CO-S41-DELTA.' Z > "$WORK/q-own.rec"
+q_run "$QW/scripts/ai-dlc/validate-request-coverage.sh" "$WORK/q-only.rec" "$WORK/q-alpha.md"
+if [ "$RC" = 1 ] && [ "$(q_miss)" = "CO-S41-GAMMA " ] && grep -q '^request: 2026-08-02T08:00:00Z ' "$WORK/q.out"; then
+  ok "QS1 a newest entry that only quotes is passed over: the older request is judged (exit 1, its identifier missing)"
+else bad "QS1 rc=$RC $(grep '^request:' "$WORK/q.out") missing=[$(q_miss)] err=[$(head -1 "$WORK/q.err")]"; fi
+q_run "$QW/scripts/ai-dlc/validate-request-coverage.sh" "$WORK/q-only.rec" "$WORK/q-alpha.md" --cite-sha bbbb
+if [ "$RC" = 2 ] && grep -q 'SHA256 bbbb resolves to an entry that only quotes an earlier one' "$WORK/q.err"; then
+  ok "QS2 a pinned entry that only quotes is refused by name (exit 2)"
+else bad "QS2 rc=$RC $(grep '^request:' "$WORK/q.out") missing=[$(q_miss)] err=[$(head -1 "$WORK/q.err")]"; fi
+q_run "$QW/scripts/ai-dlc/validate-request-coverage.sh" "$WORK/q-own.rec" "$WORK/q-alpha.md"
+if [ "$RC" = 1 ] && [ "$(q_miss)" = "CO-S41-DELTA " ] && grep -q '^request: 2026-08-03T08:00:00Z ' "$WORK/q.out"; then
+  ok "QS3 a quote beside own words: only the identifier in the operator's own words is demanded"
+else bad "QS3 rc=$RC $(grep '^request:' "$WORK/q.out") missing=[$(q_miss)] err=[$(head -1 "$WORK/q.err")]"; fi
+
+# The same state through the REAL reader: the newest message is a byte-identical copy of the entry before it and nothing else.
+# Both requests name the same identifiers, so the `request:` line is what tells which one was judged.
+Q_COPY="$(q_entry 2026-08-02T08:00:00Z sess-a 'Ship CO-S41-ALPHA and CO-S41-GAMMA.')"
+{ printf '# Operator Requests\n\n---\n\n%s\n\n' "$Q_COPY"; q_entry 2026-08-03T08:00:00Z sess-b "$Q_COPY"; } > "$WORK/q-copy.md"
+q_run "$VALIDATOR" "$WORK/q-copy.md" "$WORK/q-alpha.md"
+if [ "$RC" = 1 ] && [ "$(q_miss)" = "CO-S41-GAMMA " ] && grep -q '^request: 2026-08-02T08:00:00Z ' "$WORK/q.out"; then
+  ok "QS4 the real reader: a newest message that is only a copy of the entry before it is passed over, the older request is judged"
+else bad "QS4 rc=$RC $(grep '^request:' "$WORK/q.out") missing=[$(q_miss)] err=[$(head -1 "$WORK/q.err")]"; fi
+q_run "$VALIDATOR" "$WORK/q-copy.md" "$WORK/q-alpha.md" --cite-sha "$(printf '%s' "$Q_COPY" | shasum -a 256 | cut -d' ' -f1)"
+if [ "$RC" = 2 ] && grep -q 'resolves to an entry that only quotes an earlier one (2026-08-03T08:00:00Z ' "$WORK/q.err"; then
+  ok "QS5 the real reader: that copying message pinned by its hash is refused by name (exit 2)"
+else bad "QS5 rc=$RC $(grep '^request:' "$WORK/q.out") missing=[$(q_miss)] err=[$(head -1 "$WORK/q.err")]"; fi
+
+# --- Check 33's own gate row judges the CITED request ----------------------------------------------------------------------
+# The row is read from gates/planning.arms and expanded by the runner's own load_arms and build_argv, then run in a world of
+# two requests whose brief covers the OLDER one only. One property apart:
+#   CS1 the snapshot cites the older request: PASS on it.  CS2 `user_request_cite: none`, CS3 no snapshot: the newest one is
+#   judged and its identifier is missing.  CS4 a cite no entry carries: exit 2.  CS5 --cite-sha wins over the snapshot.
+CSW="$WORK/cited"; CSN="$CSW/_bmad-output/pipeline-snapshot.md"
+mkdir -p "$CSW/_bmad-output/planning-artifacts/s42" || { echo "FIXTURE ERROR: cannot build the cited world" >&2; exit 2; }
+CS_OLD='Ship CO-S41-ALPHA first.'; CS_NEW='Thanks. Also look at CO-S41-DELTA some day.'
+cs_sha() { printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; }
+{ printf '# Operator Requests\n\n---\n\n'; q_entry 2026-08-02T08:00:00Z sess-a "$CS_OLD"; q_entry 2026-08-03T08:00:00Z sess-a "$CS_NEW"; } \
+  > "$CSW/_bmad-output/operator-requests-history.md"
+q_brief "$CSW/_bmad-output/planning-artifacts/s42/locked-requirements.md" CO-S41-ALPHA
+CS_ARGV=()
+while IFS= read -r _a; do CS_ARGV+=("$_a"); done <<<"$(python3 -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import gate_run
+row = [r for r in gate_run.load_arms(sys.argv[2], "planning")["rows"] if r["id"] == "33"][0]
+print("\n".join(gate_run.build_argv(row, {"ROOT": sys.argv[3], "SPRINT": "42", "STEP": "requirements.md"})))' \
+  "$(dirname "$VALIDATOR")" "$FX_ROOT" "$CSW")"
+cs_snap() { printf '# Pipeline Snapshot\n\n## Pipeline Position\n- sprint_id: 42\n- user_request_verbatim: %s\n- user_request_cite: %s\n' "$CS_OLD" "$1" > "$CSN"; }
+cs_run() { # [args...] -> the row's command from the world's root; $WORK/q.out, $WORK/q.err, RC
+  ( cd "$CSW" && inproc_run "$VALIDATOR" vrc_main "${CS_ARGV[@]:1}" "$@" ) > "$WORK/q.out" 2> "$WORK/q.err"; RC=$?
+}
+cs_said() { printf 'rc=%s %s missing=[%s] err=[%s]' "$RC" "$(grep '^request:' "$WORK/q.out")" "$(q_miss)" "$(head -1 "$WORK/q.err")"; }
+if [ "${CS_ARGV[0]}" != validate-request-coverage.sh ]; then
+  bad "FIXTURE BROKEN: Check 33's row did not expand to the validator (got '${CS_ARGV[0]}')"
+else
+  cs_snap "$(cs_sha "$CS_OLD")"; cs_run
+  if [ "$RC" = 0 ] && grep -q '^PASS:' "$WORK/q.out" && grep -q '^request: 2026-08-02T08:00:00Z ' "$WORK/q.out"; then
+    ok "CS1 the gate row judges the request the snapshot cites, not the newer message (exit 0)"
+  else bad "CS1 $(cs_said)"; fi
+  cs_run --cite-sha "$(cs_sha "$CS_NEW")"
+  if [ "$RC" = 1 ] && [ "$(q_miss)" = "CO-S41-DELTA " ]; then ok "CS5 an explicit --cite-sha wins over the snapshot's cite"
+  else bad "CS5 $(cs_said)"; fi
+  cs_snap none; cs_run
+  if [ "$RC" = 1 ] && [ "$(q_miss)" = "CO-S41-DELTA " ]; then ok "CS2 a snapshot whose cite is none: the newest request is judged"
+  else bad "CS2 $(cs_said)"; fi
+  cs_snap "$(cs_sha 'never sent')"; cs_run
+  if [ "$RC" = 2 ] && grep -q "no captured request carries SHA256 $(cs_sha 'never sent')" "$WORK/q.err"; then ok "CS4 a snapshot cite no entry carries is refused by name (exit 2)"
+  else bad "CS4 $(cs_said)"; fi
+  rm -f "$CSN"; cs_run
+  if [ "$RC" = 1 ] && [ "$(q_miss)" = "CO-S41-DELTA " ]; then ok "CS3 no snapshot: the newest request is judged"
+  else bad "CS3 $(cs_said)"; fi
+fi
 
 # --- The cli cells (cells.decl): the validator run as a PROGRAM once per distinct CLI outcome --------------------------
 # Each `FXCELL=<id> bash` start is compared with the in-process call on the same input: stdout, stderr and exit

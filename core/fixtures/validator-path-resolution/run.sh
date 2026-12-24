@@ -197,7 +197,7 @@ printf '# pending\n\n## [x] [lead] - 2026-01-01T00:00:00Z\n**Status:** RESOLVED\
 # capture and a brief with no LOCKED block get it past argument parsing to that read: under the
 # right root it resolves the schema and stops at "no LOCKED bullet", under the poisoned one it
 # refuses the schema. Both exit 2; the words differ, which is the separation the wrong-root probe reads.
-printf '# requests\n\n## 2026-01-01T00:00:00Z -- /ai-dlc\n- SHA256: abc\n\n```text\nplease\n```\n' \
+printf '# requests\n\n## 2026-01-01T00:00:00Z -- /ai-dlc\n- Bytes: 6\n- SHA256: abc\n\n```text\nplease\n```\n' \
   > "$WORK/docs/requests.md"
 printf '# brief\n' > "$WORK/docs/brief.md"
 # validate-steering-budget.sh --cite: a corpus with one operator record that does not carry the

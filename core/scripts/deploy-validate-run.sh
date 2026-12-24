@@ -41,8 +41,8 @@
 #   route retro|next <N> (DP-<s>-<n> | --operator-reply <heading>)
 #                               step 7: the routing boundary writes, refused (exit 1) unless the checkpoint of
 #                               sprint <N> was released: the timed decision verifies `ROUTE retro|next S<N>`, or
-#                               <heading> is a whole `## ` line of operator-requests-history.md later than the
-#                               checkpoint file (its body is printed; a reply that asks for fixes, or answers
+#                               <heading> heads an entry of operator-requests-history.md (as `timed-decision.sh
+#                               entries` lists them) later than the checkpoint (its body is printed; a reply that asks for fixes, or answers
 #                               only some items, is not a validation). `timed-decision.sh arm` must pass first
 #   routed <N>                  retro 7a: exit 1 when sprint <N>'s newest `ROUTE retro` decision is neither verified
 #                               nor carries the `**Operator reply:**` line route writes; 0 when there is none
@@ -189,14 +189,21 @@ dvr_route_entry() {
   [ -n "$RE_DP" ]
 }
 
-# dvr_reply_body <heading> -> the body of that whole-line heading in the requests history; 1 when no such record.
+# dvr_reply_body <heading> -> the body of the operator's message with that heading. td_entries of timed-decision.sh is the one reader of
+# the history's format: a heading or a whole entry quoted inside a message is body, never an entry. 1 when no entry has the
+# heading; 2 when the reader did not list the file to its closing `Z`; 3 when the entry is malformed, so its body may be cut;
+# 4 when it holds no word of the operator's own: the reader lists a quoted earlier entry as `Q`, which is never printed.
 dvr_reply_body() {
-  [ -f "$STATE/operator-requests-history.md" ] || return 1
-  DVR_H="$1" awk '
-    BEGIN { h = ENVIRON["DVR_H"]; sub(/^## /, "", h) }
-    /^## / { on = ($0 == "## " h); if (on) n++; next }
-    on { print }
-    END { exit !n }' "$STATE/operator-requests-history.md"
+  local f="$STATE/operator-requests-history.md" rec
+  [ -e "$f" ] || return 1
+  # Loaded into the subshell, not started: the file defines its functions and returns.
+  rec="$(. "$SELF_DIR/timed-decision.sh" && td_entries "$f" < /dev/null)" || return 2
+  DVR_H="$1" LC_ALL=C awk '
+    /^H / { on = (substr($0, 3) == ENVIRON["DVR_H"]); if (on) n++; next }
+    /^X / { if (on) bad = 1; next }
+    on && /^B / { l = substr($0, 3); print l; if (l ~ /[^ \t\r]/) own = 1 }
+    $0 == "Z" { whole = 1 }
+    END { exit (!whole ? 2 : !n ? 1 : bad ? 3 : !own ? 4 : 0) }' <<<"$rec"
 }
 
 # dvr_asked <N> -> ASKED, when the checkpoint of S<N> was put to the operator; 1 when no source gives it. The routing
@@ -231,7 +238,14 @@ cmd_route() {
     --operator-reply)
       [ -n "$h" ] || die "--operator-reply needs the message's heading in operator-requests-history.md"
       h="${h#\#\# }"; cp="$STATE/implementation-artifacts/s$n/production-validation-checkpoint.md"
-      out="$(dvr_reply_body "$h")" || { echo "ROUTE: HARD_BLOCK reply — operator-requests-history.md holds no message headed: $h"; exit 1; }
+      out="$(dvr_reply_body "$h")"
+      case $? in
+        0) ;;
+        1) echo "ROUTE: HARD_BLOCK reply — operator-requests-history.md holds no message headed: $h"; exit 1 ;;
+        3) echo "ROUTE: HARD_BLOCK reply — the entry of that message is malformed, so its text may be cut: $h; ask the operator to send the reply again and name that message"; exit 1 ;;
+        4) echo "ROUTE: HARD_BLOCK reply — that message only quotes an earlier entry and holds no words of the operator's own, so it answers nothing: $h"; exit 1 ;;
+        *) echo "ROUTE: HARD_BLOCK reader — $SELF_DIR/timed-decision.sh did not list the entries of operator-requests-history.md, so the reply was not read"; exit 1 ;;
+      esac
       [ -f "$cp" ] && dvr_asked "$n" || { echo "ROUTE: HARD_BLOCK checkpoint — $cp is absent, so no reply to it exists"; exit 1; }
       t="${h%% *}"
       [[ "$t" > "$ASKED" ]] || { echo "ROUTE: HARD_BLOCK reply — that message ($t) is not later than the checkpoint ($ASKED)"; exit 1; }
@@ -247,11 +261,14 @@ cmd_route() {
 }
 
 cmd_routed() {
-  local out dp rep
+  local out dp rep rc=1
   num "${1:-}"
   dvr_route_entry retro "$1" || { echo "ROUTED: no open checkpoint decision for S$1"; return 0; }
   dp="$RE_DP"; rep="${RE_REPLY#\#\# }"
-  if [ -n "$rep" ] && dvr_reply_body "$rep" > /dev/null; then
+  [ -z "$rep" ] || { dvr_reply_body "$rep" > /dev/null; rc=$?; }
+  case "$rc" in 0|1|3|4) ;; *) echo "ROUTED: HARD_BLOCK reader — $SELF_DIR/timed-decision.sh did not list the entries of operator-requests-history.md, so the reply $dp names was not read"; exit 1 ;; esac
+  # A malformed entry (3) or one that only quotes (4) answers here: the message exists, and `route` never replaces a recorded reply line, so a refusal could not be cleared.
+  if [ "$rc" != 1 ]; then
     if dvr_asked "$1" && [[ "${rep%% *}" > "$ASKED" ]]; then echo "ROUTED: $dp, answered by the operator's message $rep"; return 0; fi
     echo "ROUTED: the message $dp names as its reply (${rep%% *}) is not later than the checkpoint (${ASKED:-undated})"
   fi

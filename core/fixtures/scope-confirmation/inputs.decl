@@ -6,6 +6,8 @@
 !core/hooks/ai-dlc-answer-capture.sh
 !core/hooks/ai-dlc-context-provenance.sh
 !core/schemas/pause-routing.json
+# The reader the validator asks for the entries of both operator histories.
+core/scripts/timed-decision.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/inproc.sh
 core/fixtures/lib/mutant.sh

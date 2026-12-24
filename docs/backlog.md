@@ -5099,22 +5099,47 @@ verify: manual
 
 **DEFECT.** Filed 2026-12-23 (batch 286). Owner: the five scripts in the work list and `core/scripts/timed-decision.sh`.
 
-Goal: a reader of the operator record takes only the operator's own words, never quoted text. One done condition: a message, written by `core/hooks/ai-dlc-pause.sh`, that quotes a whole entry of `_bmad-output/operator-requests-history.md` changes the answer of none of the programs below, and a message that names several timed decisions counts for each of them.
+Goal: a reader of the operator record takes only the operator's own words, never quoted text. One done condition: a message, written by `core/hooks/ai-dlc-pause.sh`, that quotes a whole entry of `_bmad-output/operator-requests-history.md` changes the answer of none of the programs below, and a message that names several timed decisions counts for each of them. One exception: when the operator's own words name no open decision, the hook matches the whole body, quote included, as before.
 
-Work list. Every item is read from code, not probed:
+What counts as a quote. A quoted entry is only a run of lines byte-identical, heading through closing fence, to a well-formed entry already on record: one that stands earlier in the same file, or one of the other operator history under that hook's own heading. `timed-decision.sh entries` prints those lines, and the one blank line directly after them, as `Q` records and never as body; nothing else is ever `Q`. The first proposed rule knew a quote by its shape. The contract adversary showed that it strips the operator's own words: a message with a made-up entry whose body is "no, revert it", under an approval, read as `MERGE-PREAPPROVED`. Under the rule as built that message stays `MERGE-NOT-PREAPPROVED` (cell `ma-quote-madeup` of `core/fixtures/reconcile-pull-driver`), and an approval over a genuine quote reads `MERGE-PREAPPROVED` (cell `ma-quote`).
 
-1. OPEN. `core/scripts/validate-request-coverage.sh:355-370` ends a body at the first fence line, and a quoted heading opens an entry. Read from code, not probed.
-2. OPEN. `core/scripts/validate-adversarial-convergence.sh:2076-2079` counts a quoted heading and its `- Pending decision:` tag as real. Read from code, not probed.
-3. OPEN. `core/scripts/deploy-validate-run.sh:193-199` splits the file at any line that opens with `## `. Read from code, not probed.
-4. OPEN. `core/scripts/validate-scope-confirmation.sh:679-687` ends the cited message at any line that opens with `## ` after the cited digest. Read from code, not probed.
-5. OPEN. `core/scripts/join-remediator-shards.sh:1387-1388` accepts a heading line anywhere in the file, a quoted one included. Read from code, not probed.
-6. OPEN. `core/hooks/ai-dlc-pause.sh` writes one `- Pending decision:` line per decision a message names, and `td_history` (`core/scripts/timed-decision.sh`) keeps only the last, so the reply can be missed for the others. Read from code, not probed.
+How it is called. The three validators of items 1, 3 and 4 load `td_entries` from `timed-decision.sh` into their own subshell, so each history read costs one `awk` and no bash start.
 
-Remedy direction: `timed-decision.sh entries <file>` is the one reader of the format; each program calls it instead of splitting the file itself.
+Work list. Items 1 to 6 were each probed, and each fault showed:
 
-A cause to allow for: `core/hooks/ai-dlc-pause.sh:214` cuts the command from every line of a multi-line `/command` message, so the first word of each later line stands between the heading and `- Session:`.
+1. BUILT. `core/scripts/validate-request-coverage.sh` ended a body at the first fence line, and a quoted heading opened an entry. It reads through `timed-decision.sh entries`; its own splitter is gone. A reader that is missing or fails, and a malformed pinned entry, are exit 2. An entry that only quotes an earlier one is not an ask: it is passed over when the newest is picked, and exit 2 when pinned.
+2. OPEN, probed. `core/scripts/validate-adversarial-convergence.sh:2079-2083` counts a quoted heading and its `- Pending decision:` tag as real. It is wrong in both directions: an entry quoted from another tree gives a false answer (gate rc 1), and the answer in a multi-line `/ai-dlc` reply that contains a fence line is lost (rc 0, PASS). That shell file and those lines are where the behaviour lives today. Waits for the Go port design (operator chose Go, 2026-12-24).
+3. BUILT. `core/scripts/deploy-validate-run.sh` split the history at any line that opens with `## `. `route retro`, `route next` and `routed` read the reply through the reader; a reader that fails is a `HARD_BLOCK`. A reply that only quotes an earlier entry is refused by `route` (`HARD_BLOCK reply`), since it holds no words of the operator's own; in the tip adversary's run such a reply released the route with an empty reply printed, and the base released it too. A heading that stands only as a quote inside a malformed entry released the route on the base; the quote rule closes that: it is refused on this tree, and released again with the rule switched off. `route` does not judge meaning: it releases on any named entry with words of the operator's own, and the caller reads the printed reply.
+4. BUILT. `core/scripts/validate-scope-confirmation.sh` ended the cited message at any line that opens with `## ` after the cited digest. Both histories go through the reader, and a cite is matched on an entry's field lines only. The two places that read the answers history, `:349` and `:477` before this change, are included.
+5. OPEN, probed. `core/scripts/join-remediator-shards.sh:1387-1391` accepts a heading line anywhere in the file: a ruling that cites a heading which exists only as quoted text is accepted (`--check-part`, `--escalations` and the full join give rc 0 where 2 is right). The digest branch beside it reads the answers history the same way. That shell file and those lines are where the behaviour lives today. Waits for the Go port design, as item 2 does.
+6. BUILT. `core/hooks/ai-dlc-pause.sh` writes one `- Pending decision:` line per decision a message names, and `td_history` (`core/scripts/timed-decision.sh`) kept only the last. A reply that names several timed decisions now counts for each; the same line repairs `arm`.
+7. BUILT. The hook tags a message with a pending decision only where the operator's own words name it, with the exception in the done condition. It asks the new mode `timed-decision.sh own-words`; when that script is absent or fails, the whole body is matched as before.
+8. BUILT. The hook cut the command from every line of a multi-line `/command` message, so the first word of each later line stood between the heading and `- Session:`. It now reads the first line only.
+9. BUILT. The hook's strip of system reminders ran from a line's first opening tag to its last closing one, so text the operator typed between two reminders was lost. Each reminder now goes by itself.
+10. BUILT. Check 33 of the planning gate judged the newest message. It now pins the request by the snapshot's `user_request_cite` (`--snapshot`); with no snapshot, no such field or `none`, the newest is taken as before.
+11. BUILT. `core/hooks/ai-dlc-pause.sh` and `core/hooks/ai-dlc-answer-capture.sh` append each history entry in one write, so two hooks running at once no longer mix their lines into one malformed entry.
+12. BUILT. `verify`, `proceed`, `pre-act` and `arm` of `timed-decision.sh` answer `TIMED-UNVERIFIABLE` when a history exists and cannot be read. Before, that read as no reply.
+13. OPEN, probed, for a later release. `core/scripts/validate-steering-budget.sh`, near :1558-1563: the transcript predicate counts decision ids inside quoted text, so "no, stop that" over a quoted entry tagged DP-9-2 gives `--timed-proceed DP-9-1` a `MATCH`.
+14. OPEN, read from code, not probed. `ra_recorded` in `core/skills/ai-dlc-update/reconcile/apply.sh`, near :293-306, reads the answers history with its own awk and accepts an `-- AskUserQuestion` heading line inside an answer's body. That is a bootstrapping-set file, so its release ships alone.
+15. OPEN, noted. In a malformed entry, quoted tag lines still read as field lines. That can refuse wrongly and never release.
+16. OPEN, probed, also on the base; hand-damaged input the hook does not write. A malformed entry whose wrong byte count lands exactly on a quoted entry's inner closing fence reads as well formed, and `deploy-validate-run.sh route` naming it releases and prints the quoted words as the reply.
+17. OPEN, probed, also on the base; hand-damaged input the hook does not write. Inside a malformed entry, after a fence line, a copy of a real entry's heading over a different body is listed as a second entry under that heading, so `route` naming it prints the real words followed by the false ones.
 
-Related: BL-1190 item (12), which built that reader and moved `pull.sh merge-approval` and `timed-decision.sh` onto it.
+**PARTIAL (v0.1413.0).** Batch 286, cluster QUOTEREAD. Items 1, 3, 4 and 6 to 12 are built; items 2, 5 and 13 to 17 are open, so the entry stays open, `verify: manual`.
+
+Result, item 11: two hooks forced to start together, 30 runs each, runs that did not end as two well-formed entries. Requests: 29 before, 0 after. Answers: 26 before, 0 after.
+
+Result, the reference consumer's histories, read only: 2,784 request entries, none malformed; 1,019 answer entries, 3 malformed, all hand-written with no byte count. No entry there is byte-identical to an earlier one, and the new reader's output is byte-identical to the old one's on both files. A scope confirmation that cites a malformed answer is refused (exit 1); no cite on that population meets it.
+
+Limits:
+
+- A quote that is altered, cut short, prefixed with `> ` or indentation, pasted with CRLF, or taken from another tree stays body.
+- A made-up entry is not a quote and stays the operator's text.
+- The reply after an entry cut off before its closing fence, or in mid-line, is read as that entry's body and is not listed. The lead ruled that this is not built; cell q7 of `core/fixtures/timed-decision` pins it.
+- The single write is one `cat`. It is whole up to 1,000,000 bytes and was split at 3,000,000 on the build Mac. There is no lock.
+- The history's preamble can land after another hook's first entry, and an existing empty history gets none.
+
+Related: BL-1190 item (12), which built that reader and moved `pull.sh merge-approval` and `timed-decision.sh` onto it. BL-1384 (the Python port that held items 2 and 5; it does not land). BL-1395 (the same race on the pipeline's flow log).
 
 Step: n/a
 
@@ -5370,3 +5395,40 @@ Provenance: batch 286, cluster PORTFILES (session ai-dlc-25), found while tracin
 
 verify: manual
 
+## BL-1395 — two hooks that write the pipeline's flow log at once lose or tear a row
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: the hooks in the work list.
+
+Goal: every row a hook writes to `_bmad-output/pipeline-continuation-log.md` survives, whole, when hooks run at once. One done condition: any two of the hooks below, forced to start together on a missing log, end with every row present and in one piece.
+
+Work list:
+
+1. BUILT. A hook that found the log missing wrote its header with a truncating write, which took a row another hook had written in between. Five hooks did so: `ai-dlc-pause.sh`, `ai-dlc-answer-capture.sh`, `ai-dlc-acknowledge.sh`, `ai-dlc-continue.sh` and `ai-dlc-escalation-delivery.sh`, all under `core/hooks/`. Now only the hook that creates the file writes the header, and it appends. The header's bytes are unchanged and the same in all five (73 lines, 4,431 bytes).
+2. BUILT for `ai-dlc-pause.sh` and `ai-dlc-answer-capture.sh`. Each row is built whole and appended in one write, a single `cat`, whole up to 1,000,000 bytes; rows are small.
+3. OPEN, not probed under the race. The rows of `ai-dlc-acknowledge.sh`, `ai-dlc-continue.sh` (23 appends) and `ai-dlc-escalation-delivery.sh` are still several writes each.
+4. OPEN, read from code, not probed. The same truncating header on two other logs: `core/hooks/ai-dlc-protect.sh:57-58` (`context-mode-protection-log.md`) and `core/hooks/ai-dlc-postcompact.sh:127-128` (`compaction-log.md`).
+5. OPEN, read, not run. `ai-dlc-acknowledge.sh` appends rows above its own header test, so a log that it starts never gets a header.
+6. OPEN, read from the step, not run. The retro step reads a rotated archive's first line for its span (`core/skills/ai-dlc/steps/retro.md`, "Each such archive states its span in its first line"). With another hook's row above the header, that line is neither a span nor the header, so a missing span goes unnoticed. Either the header is first in every log a hook starts, or the step's test stops depending on the first line.
+
+**PARTIAL (v0.1413.0).** Batch 286, cluster QUOTEREAD. Items 1 and 2 are built; items 3, 4, 5 and 6 are open, so the entry stays open, `verify: manual`.
+
+Result, items 1 and 2: two hooks forced to start together on a missing log, 30 runs a pair.
+
+| Pair | Runs with a lost row, before / after | Runs with mixed rows, before / after |
+|---|---|---|
+| pause and pause | 6 / 0 | 3 / 0 |
+| answers and answers | 5 / 0 | 25 / 0 |
+| pause and answers | 8 / 0 | 7 / 0 |
+
+Limits:
+
+- Another hook's row can land above the header (4 of 30 pause and pause runs). No program reads the header's position, but the retro step reads a rotated archive's first line (`core/skills/ai-dlc/steps/retro.md`, "Each such archive states its span in its first line"), and with a row on top that line is neither a span nor the header, so a missing span goes unnoticed (item 6).
+- An existing empty log gets no header. The retro step's sentence on when a hook writes the header was corrected to match: only when the file is absent.
+
+Related: BL-1378 item 11 (the same repair on the two operator histories).
+
+Step: n/a
+
+Provenance: batch 286, cluster QUOTEREAD, owner ai-dlc-7d; found by a hand that read the hooks during BL-1378; id allocated by lead ai-dlc-99.
+
+verify: manual

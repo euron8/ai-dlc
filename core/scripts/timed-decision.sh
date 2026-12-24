@@ -6,6 +6,7 @@
 #   timed-decision.sh verify  DP-<s>-<n>  --release <KIND> <target>...  [corpus] [--pending P]... [--also L]... [--closed]
 #   timed-decision.sh pre-act DP-<s>-<n> [--release <KIND> <target>...] [--pending P]... [-- '<command>']
 #   timed-decision.sh entries <file>
+#   timed-decision.sh own-words <requests history> <answers history>  < message
 #   timed-decision.sh arm     [--since-gate <ISO>] [--before-deploy --sprint S<N>] [corpus] [--pending P]...
 #   corpus := --transcript PATH | --dir PATH      (none: this session's, from CLAUDE_CODE_SESSION_ID)
 #
@@ -21,6 +22,7 @@
 #          every entry carrying `**Ships value:**` too.
 #
 # entries  prints an operator history as records (td_entries below), for a program that reads what the operator typed.
+# own-words  splits a message not yet recorded into the operator's own lines and the entries quoted in it (td_own_words below).
 #
 # THE BINDING is computed here, from --release, and must sit on the block's `(Recommended)` option line:
 #   ENTRY <header key>     (verify) the terminal entry naming this decision; the literal follows its status:
@@ -291,6 +293,11 @@ td_ask() {
   local acted="$1" want="$2" plain="$3" pred="$TD_SELF/validate-steering-budget.sh" l out f
   P_RC=3; P_L1=""; P_LATE=""; TD_AQ="$acted"; TD_WQ="$want"
   [ -f "$pred" ] || { TD_WHY="validate-steering-budget.sh is not beside this script"; return 1; }
+  # A reply in a history that cannot be read is not a reply that was never sent.
+  for f in "$TD_ROOT/_bmad-output/operator-requests-history.md" \
+           "$TD_ROOT/_bmad-output/operator-answers-history.md"; do
+    [ ! -e "$f" ] || td_readable "$f" || { TD_WHY="$f cannot be read"; return 1; }
+  done
   td_corpus "$want" || return 1
   set -- "$TD_CF" "$TD_CV" --timed-proceed "$TD_DP"
   # The bound only spares old transcripts, and must never hide the id's FIRST block: a reply to that one ends the id.
@@ -319,44 +326,135 @@ td_ask() {
 
 # td_entries <file> -> an operator history as records, the one reader of the entry format the capture hooks write. `H <heading>` opens an entry,
 # `F <line>` is a non-blank line outside its body, `B <line>` a line of its body, `Z` the end of the file. A body ends at the
-# entry's own `- Bytes:` count, so a fence line, a heading or a whole entry quoted in a message is body. `X <heading>` reports a
+# entry's own `- Bytes:` count, so a fence line, a heading or a made-up entry in a message is body. `X <heading>` reports a
 # malformed entry: no count, a count that does not end at a closing fence, or no body. Its body ends at the
 # first fence line, and a later line may be quoted text or may be lost: the caller decides what an `X` means to it.
+# The entry after one cut off before its closing fence is read as that one's body and is not listed.
 # The heading of a multi-line `/command` message is followed by the first word of each later line, a "```text" among them. That one is no
 # opener: the entry still has its count to come. Such a word holds no space, so it spells neither a count line nor a dated heading.
+#
+# `Q <line>` is a line of a QUOTED entry: a run of lines byte-identical, heading through closing fence, to a well-formed entry that stands
+# earlier in the file, or anywhere in the other of the two histories beside it. The one blank line after the run goes with it. A run
+# is `Q` inside a body, in place of an entry, and inside a malformed entry, whose body then goes on after it, up to that body's fence
+# or to a dated heading that starts no run. Nothing else is ever `Q`: an altered, truncated, indented, `> `-prefixed or CRLF quote, a
+# quote from another project's history and a made-up entry stay as they are. The words a reader judges are the `B` lines alone.
+# Exit 1 when the file, or the other history where it exists, cannot be read; a list with no `Z` is not whole.
 td_entries() {
-  [ -f "$1" ] && [ -r "$1" ] || return 1
+  local f="$1" s="" k
+  td_readable "$f" || return 1
+  case "$f" in /*) ;; *) f="./$f" ;; esac
+  case "${f##*/}" in
+    operator-requests-history.md) s="${f%/*}/operator-answers-history.md"; k=a ;;
+    operator-answers-history.md) s="${f%/*}/operator-requests-history.md"; k=q ;;
+  esac
+  if [ -n "$s" ] && [ -e "$s" ]; then
+    td_readable "$s" || return 1
+    td_scan seg="$k" "$s" seg=m "$f"
+  else td_scan seg=m "$f"; fi
+}
+td_readable() { [ -f "$1" ] && [ -r "$1" ]; }
+
+# td_own_words <requests history> <answers history>: a message on stdin -> `Q <line>` for each line of an entry of either
+# history quoted in it, `B <line>` for every other line, then `Z`. A missing history holds no entry; an unreadable one is exit 1.
+td_own_words() {
+  local f k=q
+  local -a segs
+  segs=()
+  for f in "$1" "$2"; do
+    if [ -e "$f" ]; then
+      td_readable "$f" || return 1
+      case "$f" in /*) ;; *) f="./$f" ;; esac
+      segs+=(seg="$k" "$f")
+    fi
+    k=a
+  done
+  td_scan ${segs+"${segs[@]}"} seg=o -
+}
+
+# td_scan [seg=<q|a|m|o> <file>]...: q the requests and a the answers, read for their entries; m the history to list; o the message
+# to split. From q and a only an entry of that hook's own heading counts, so a copy quoted there never hides its original here.
+td_scan() {
   LC_ALL=C awk '
-    function count_ahead(j) {
-      while (++j <= NR && a[j] !~ /^## [0-9][0-9][0-9][0-9]-/) if (a[j] ~ /^- Bytes: [0-9]+$/) return 1
+    function out(l) { if (show) print l }
+    function dated(l) { return l ~ /^## [0-9][0-9][0-9][0-9]-/ }
+    function count_ahead(j, lim) {
+      while (++j <= lim && !dated(a[j])) if (a[j] ~ /^- Bytes: [0-9]+$/) return 1
       return 0
     }
-    { a[NR] = $0 }
-    END {
-      for (i = 1; i <= NR; i++) {
-        if (a[i] ~ /^## [0-9][0-9][0-9][0-9]-/) {
-          if (hd != "" && !body) print "X " hd
-          hd = substr(a[i], 4); need = 0; body = 0; print "H " hd; continue
+    # The well-formed entry s..e joins those a later run is compared with.
+    function store(s, e) {
+      if (part != "m" && (a[s] ~ / -- AskUserQuestion$/) != (part == "a")) return
+      at[a[s], ++known[a[s]]] = s; last[s] = e
+    }
+    # The closing fence of the stored entry that the lines from the dated heading i repeat, within lim; 0 when none does.
+    function run(i, lim,   c, s, m, len) {
+      if (!(a[i] in known)) return 0
+      for (c = 1; c <= known[a[i]]; c++) {
+        s = at[a[i], c]; len = last[s] - s
+        if (i + len > lim) continue
+        for (m = 1; m <= len && a[i + m] == a[s + m]; m++) ;
+        if (m > len) return i + len
+      }
+      return 0
+    }
+    function quoted(i, e, lim) {
+      if (e < lim && a[e + 1] == "") e++
+      for (; i <= e; i++) out("Q " a[i])
+      return e
+    }
+    function text(i, lim,   e) {
+      for (; i <= lim; i++) if (dated(a[i]) && (e = run(i, lim))) i = quoted(i, e, lim); else out("B " a[i])
+    }
+    # The first line past the body of a malformed entry: its fence, or, after a run, a dated heading that starts none.
+    function rough_end(i, lim,   e, after) {
+      for (; i <= lim && a[i] != "```"; i++) if (dated(a[i])) {
+        if (e = run(i, lim)) { i = e; after = 1 } else if (after) break
+      }
+      return i
+    }
+    function shut() {
+      if (fit) store(hs, he)
+      else if (hs && !body) { out("X " substr(a[hs], 4)); body = 1 }
+      fit = 0
+    }
+    function scan(i, lim,   e, got, need) {
+      hs = 0; body = 0; fit = 0
+      for (; i <= lim; i++) {
+        if (dated(a[i])) {
+          shut()
+          if (e = run(i, lim)) { i = quoted(i, e, lim); continue }
+          hs = i; need = 0; body = 0; out("H " substr(a[i], 4)); continue
         }
-        if (hd == "" || a[i] != "```text" || (!body && !need && count_ahead(i))) {
-          if (hd != "" && !body && !need && a[i] ~ /^- Bytes: [0-9]+$/) need = substr(a[i], 10) + 1
-          if (a[i] ~ /[^ \t\r]/) print "F " a[i]
+        if (!hs || a[i] != "```text" || (!body && !need && count_ahead(i, lim))) {
+          if (hs && !body && !need && a[i] ~ /^- Bytes: [0-9]+$/) need = substr(a[i], 10) + 1
+          if (a[i] ~ /[^ \t\r]/) out("F " a[i])
           continue
         }
         got = 0; e = i + 1
-        while (e <= NR && got < need) got += length(a[e++]) + 1
-        if (body || !need || got != need || e > NR || a[e] != "```") { print "X " hd; e = i + 1; while (e <= NR && a[e] != "```") e++ }
-        while (++i < e) print "B " a[i]
+        while (e <= lim && got < need) got += length(a[e++]) + 1
+        fit = (!body && need && got == need && e <= lim && a[e] == "```"); he = e
+        if (!fit) { out("X " substr(a[hs], 4)); e = rough_end(i + 1, lim) }
+        text(i + 1, e - 1)
+        i = (e <= lim && a[e] != "```") ? e - 1 : e
         body = 1
       }
-      if (hd != "" && !body) print "X " hd
+      shut()
+    }
+    { if (!(seg in lo)) lo[seg] = n + 1; a[++n] = $0; hi[seg] = n }
+    END {
+      for (c = 1; c <= 3; c++) {
+        part = substr("qam", c, 1); show = (part == "m")
+        if (part in lo) scan(lo[part], hi[part])
+      }
+      show = 1
+      if ("o" in lo) text(lo["o"], hi["o"])
       print "Z"
-    }' "$1"
+    }' "$@"
 }
 
 # td_history <DP id> <from ISO or empty> <before ISO or empty> <newest|all> -> the operator's entries that answer this
-# decision and are dated in that range: a typed request the hook tagged with the id, or a captured answer whose question
-# or body names it. Each is its heading, then `BODY <line>` per line; under `all` the heading opens `HEAD `. 1 when none.
+# decision and are dated in that range: a typed request the hook tagged with the id, alone or among others (one tag line
+# per decision the message names), or a captured answer whose question or body names it. Each is its heading, then `BODY <line>` per line; under `all` the heading opens `HEAD `. 1 when none.
 td_history() {
   local h="$TD_ROOT/_bmad-output/operator-requests-history.md" a="$TD_ROOT/_bmad-output/operator-answers-history.md" id="$1" from="$2" to="$3" how="$4"
   [ -r "$h" ] || [ -r "$a" ] || return 1
@@ -375,7 +473,7 @@ td_history() {
     { l = substr($0, 3) }
     /^A/ { keep(); ans = 1; next }
     /^H/ { keep(); hd = l; ts = $2; next }
-    /^F/ && !ans && l ~ /^- Pending decision: / { tag = $5; next }
+    /^F/ && !ans && l ~ /^- Pending decision: / { if ($5 == id) tag = id; next }
     /^F/ && ans && l ~ /^- Question/ { if (names(l)) tag = id; next }
     /^B/ { sub(/\r$/, "", l); if (ans && names(l)) tag = id; b[++n] = l }
     END { keep(); if (!found) exit 1; if (how != "all") print out }'
@@ -674,8 +772,10 @@ td_main() {
       TD_SPRINT="${TD_DP#DP-}"; TD_SPRINT="${TD_SPRINT%-*}" ;;
     arm) shift ;;
     entries) [ $# -eq 2 ] || td_usage "entries takes one file"; td_entries "$2"; exit $? ;;
+    own-words) [ $# -eq 3 ] || td_usage "own-words takes the requests history and the answers history, and the message on stdin"
+      td_own_words "$2" "$3"; exit $? ;;
     -h|--help) awk 'NR == 1 { next } !/^#/ { exit } { print }' "${BASH_SOURCE[0]}"; exit 0 ;;
-    *) td_usage "the mode is proceed, verify, pre-act, entries or arm" ;;
+    *) td_usage "the mode is proceed, verify, pre-act, entries, own-words or arm" ;;
   esac
   # MODE_DISPATCH_END
   local rel=()

@@ -56,8 +56,8 @@ cat > "$WORK/requests-noids.md" <<'EOF'
 
 ## 2026-08-02T19:00:00Z -- /ai-dlc
 - Session: sess-2
-- Bytes: 96
-- SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+- Bytes: 84
+- SHA256: e87eb60feee97a3e044ecd0d6a6e83b051c66399c60ed1c5652fe10607191afe
 
 ```text
 Rebalancing sometimes strands capital in the wallet. Find the root cause and fix it.

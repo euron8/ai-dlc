@@ -167,8 +167,17 @@ is_harness_origin() {
   ' >/dev/null 2>&1
 }
 
+# Each reminder block on a line goes by itself, so operator text between two blocks survives. sed has no non-greedy
+# match: every closing tag becomes a newline, which no input line can hold; newline and `|` trade places for the match,
+# because BSD sed reads `[^\n]` as neither backslash nor n; then both go back, an unmatched closing tag included.
+REMINDER_STRIP='s/<\/system-reminder>/\
+/g
+y/\n|/|\n/
+s/<system-reminder>[^|]*|//g
+y/\n|/|\n/
+s/\n/<\/system-reminder>/g'
 PROMPT_NO_REMINDERS=$(printf '%s' "$PROMPT_RAW" \
-  | sed -e 's/<system-reminder>.*<\/system-reminder>//g' \
+  | sed -e "$REMINDER_STRIP" \
   | sed -e 's/^[[:space:]]*//')
 PROMPT_STRIPPED=$(printf '%s' "$PROMPT_NO_REMINDERS" | tr -d '[:space:]')
 if [ -n "$PROMPT_STRIPPED" ] && is_harness_origin "$PROMPT_NO_REMINDERS"; then
@@ -211,7 +220,7 @@ fi
 REQUESTS_FILE="${LOG_DIR}/operator-requests-history.md"
 if [ -n "$PROMPT_STRIPPED" ]; then
   case "$PROMPT_RAW" in
-    /*) REQ_COMMAND=$(printf '%s' "$PROMPT_RAW" | sed -e 's/[[:space:]].*$//' -e 's/^\(.\{1,64\}\).*/\1/')
+    /*) REQ_COMMAND=$(printf '%s' "$PROMPT_RAW" | sed -e '1!d' -e 's/[[:space:]].*$//' -e 's/^\(.\{1,64\}\).*/\1/')
         REQ_BODY=$(printf '%s' "$PROMPT_RAW" | sed -e '1s/^[^[:space:]]*[[:space:]]*//') ;;
     *)  REQ_COMMAND="(typed)"
         REQ_BODY="$PROMPT_RAW" ;;
@@ -220,11 +229,13 @@ if [ -n "$PROMPT_STRIPPED" ]; then
   # above strips them: they are harness injection, not operator prose. Everything else --
   # newlines, punctuation, casing -- is preserved byte-for-byte, because the whole value of
   # this record is that it was not paraphrased.
-  REQ_BODY=$(printf '%s' "$REQ_BODY" | sed -e 's/<system-reminder>.*<\/system-reminder>//g')
+  REQ_BODY=$(printf '%s' "$REQ_BODY" | sed -e "$REMINDER_STRIP")
   if [ -n "$(printf '%s' "$REQ_BODY" | tr -d '[:space:]')" ]; then
     mkdir -p "$LOG_DIR"
-    if [ ! -s "$REQUESTS_FILE" ]; then
-      cat > "$REQUESTS_FILE" <<'EOF'
+    # Of two hooks that find no file, the one that creates it writes the header, and it appends: a truncating write here
+    # could take the other hook's entry with it.
+    if [ ! -e "$REQUESTS_FILE" ] && ( set -C; : > "$REQUESTS_FILE" ) 2>/dev/null; then
+      cat >> "$REQUESTS_FILE" <<'EOF'
 # Operator Requests
 
 Every message an operator sent, recorded by the UserPromptSubmit hook BEFORE any agent read
@@ -255,10 +266,24 @@ EOF
     # either letter case: one line each. Naming none, only entries with no `**Proceeded:**` line count, and several record nothing: a
     # decision the lead already proceeded on takes a reply that names it, never an unrelated one. The pause flag
     # is untouched.
+    # An entry QUOTED in the message names its ids in someone else's words: when the operator's own lines name an open id,
+    # only those are recorded. `timed-decision.sh own-words` alone says which lines are quoted; it is started only for a
+    # body that holds an entry's hash line, and without a whole answer from it the entire body is matched.
     REQ_DP=""
     if [ -r "${PROJECT_DIR}/docs/escalations/pending.md" ]; then
       _dp_ws=$' \t\r'; _dp_re='^DP-[0-9]+-[0-9]+$'; _dp_win=$'**Veto window:** open \342\200\224 '
       _dp_tok=""; _dp_st=0; _dp_src=0; _dp_n=0; _dp_last=""; _dp_end=0; _dp_named=""; _dp_pr=0
+      _dp_own=""; _dp_mine=""
+      case $'\n'"$REQ_BODY" in *$'\n- SHA256: '*)
+        for _dp_l in "${PROJECT_DIR}/scripts/ai-dlc/timed-decision.sh" "${PROJECT_DIR}/core/scripts/timed-decision.sh"; do
+          [ -f "$_dp_l" ] || continue
+          _dp_v="$(bash "$_dp_l" own-words "$REQUESTS_FILE" "${LOG_DIR}/operator-answers-history.md" 2>/dev/null <<<"$REQ_BODY")" || _dp_v=""
+          case "$_dp_v" in *$'\nZ')
+            while IFS= read -r _dp_l; do case "$_dp_l" in 'B '*) _dp_own="${_dp_own}${_dp_l#B }"$'\n' ;; esac; done <<<"$_dp_v" ;;
+          esac
+          break
+        done ;;
+      esac
       while :; do
         IFS= read -r _dp_l || { [ -n "$_dp_l" ] || _dp_end=1; }
         if [ "$_dp_end" = 1 ] || [[ $_dp_l == '## '* ]]; then
@@ -266,6 +291,7 @@ EOF
             [ "$_dp_pr" = 1 ] || { _dp_n=$((_dp_n + 1)); _dp_last="$_dp_tok"; }
             shopt -s nocasematch
             if [[ $REQ_BODY =~ (^|[^A-Za-z0-9_.-])${_dp_tok}($|[^0-9]) ]]; then _dp_named="${_dp_named}- Pending decision: ${_dp_tok}"$'\n'; fi
+            if [[ $_dp_own =~ (^|[^A-Za-z0-9_.-])${_dp_tok}($|[^0-9]) ]]; then _dp_mine="${_dp_mine}- Pending decision: ${_dp_tok}"$'\n'; fi
             shopt -u nocasematch
           fi
           _dp_tok=""; _dp_st=0; _dp_src=0; _dp_pr=0
@@ -283,21 +309,22 @@ EOF
       done < "${PROJECT_DIR}/docs/escalations/pending.md" 2>/dev/null
       # `/ai-dlc resume` and `/ai-dlc handoff` start or end a session: they answer no decision.
       case "${REQ_COMMAND}:$(printf '%s' "$REQ_BODY" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in /*:resume|/*:handoff) _dp_n=0 ;; esac
-      if [ -n "$_dp_named" ]; then REQ_DP="$_dp_named"
+      if [ -n "$_dp_mine" ]; then REQ_DP="$_dp_mine"
+      elif [ -n "$_dp_named" ]; then REQ_DP="$_dp_named"
       elif [ "$_dp_n" = 1 ]; then REQ_DP="- Pending decision: ${_dp_last}"$'\n'; fi
     fi
-    {
-      echo "## ${TIMESTAMP} -- ${REQ_COMMAND}"
-      echo "- Session: ${SESSION_ID}"
-      echo "- Bytes: $(printf '%s' "$REQ_BODY" | wc -c | tr -d '[:space:]')"
-      echo "- SHA256: ${REQ_SHA}"
-      if [ -n "$REQ_DP" ]; then printf '%s' "$REQ_DP"; fi
-      echo ""
-      echo '```text'
-      printf '%s\n' "$REQ_BODY"
-      echo '```'
-      echo ""
-    } >> "$REQUESTS_FILE"
+    # ONE APPEND PER ENTRY: two hooks running at once would interleave the lines of an entry written piece by piece. `cat`
+    # hands the kernel what it has read in one write; bash's own printf splits a string past about 1 KB.
+    REQ_ENTRY="## ${TIMESTAMP} -- ${REQ_COMMAND}
+- Session: ${SESSION_ID}
+- Bytes: $(printf '%s' "$REQ_BODY" | wc -c | tr -d '[:space:]')
+- SHA256: ${REQ_SHA}
+${REQ_DP}
+\`\`\`text
+${REQ_BODY}
+\`\`\`
+"
+    cat >> "$REQUESTS_FILE" <<<"$REQ_ENTRY"
   fi
 fi
 
@@ -316,8 +343,9 @@ fi
 # call this: whichever event lands first, the legend that explains it must already be there.
 seed_log_header() {
   mkdir -p "$LOG_DIR"
-  [ -s "$LOG_FILE" ] && return 0
-  cat > "$LOG_FILE" <<'EOF'
+  # Only the hook that creates the log writes the header, and it appends: a truncating write here took another hook's row.
+  { [ ! -e "$LOG_FILE" ] && ( set -C; : > "$LOG_FILE" ) 2>/dev/null; } || return 0
+  cat >> "$LOG_FILE" <<'EOF'
 # Pipeline Flow Log
 
 Records pipeline-level events: user pauses, Rule 3 enforcement, operator
@@ -398,25 +426,28 @@ if [ -z "$PROMPT_STRIPPED" ]; then
   # A SILENT skip is the same defect one layer down: a pause that never happened reads
   # exactly like a pause the lead already cleared, and nothing would record which.
   seed_log_header
-  {
-    echo "## ${TIMESTAMP} -- PAUSE_SKIPPED"
-    echo "- Session: ${SESSION_ID}"
-    # THE TWO SKIP REASONS ARE NAMED SEPARATELY, because they have different remedies and
-    # a reader counting PAUSE_SKIPPED cannot otherwise tell "quiet sprint" from "the
-    # harness-origin declaration went missing and every prompt is being treated as prose".
-    if [ "${HARNESS_ORIGIN:-0}" = "1" ]; then
-      echo "- Reason: prompt was raised by the harness, not the operator (matched a prefix in schemas/harness-origin.json)"
-      echo "- Preview: ${PROMPT_PREVIEW}"
-    else
-      echo "- Reason: UserPromptSubmit carried no operator prose (empty after stripping system-reminders)"
-    fi
-    if [ -z "$HARNESS_ORIGIN_SCHEMA" ]; then
-      echo "- HARNESS_ORIGIN_UNRESOLVED: schemas/harness-origin.json was not found, so no prompt could be"
-      echo "  classified as harness-raised this run. Every prompt was treated as operator prose, which is the"
-      echo "  safe direction and the wrong answer. Reinstall ai-dlc."
-    fi
-    echo ""
-  } >> "$LOG_FILE"
+  # THE TWO SKIP REASONS ARE NAMED SEPARATELY, because they have different remedies and
+  # a reader counting PAUSE_SKIPPED cannot otherwise tell "quiet sprint" from "the
+  # harness-origin declaration went missing and every prompt is being treated as prose".
+  # Every row of this log is built whole and appended by one `cat`, as the operator record's entries are.
+  LOG_ROW="## ${TIMESTAMP} -- PAUSE_SKIPPED
+- Session: ${SESSION_ID}
+"
+  if [ "${HARNESS_ORIGIN:-0}" = "1" ]; then
+    LOG_ROW="${LOG_ROW}- Reason: prompt was raised by the harness, not the operator (matched a prefix in schemas/harness-origin.json)
+- Preview: ${PROMPT_PREVIEW}
+"
+  else
+    LOG_ROW="${LOG_ROW}- Reason: UserPromptSubmit carried no operator prose (empty after stripping system-reminders)
+"
+  fi
+  if [ -z "$HARNESS_ORIGIN_SCHEMA" ]; then
+    LOG_ROW="${LOG_ROW}- HARNESS_ORIGIN_UNRESOLVED: schemas/harness-origin.json was not found, so no prompt could be
+  classified as harness-raised this run. Every prompt was treated as operator prose, which is the
+  safe direction and the wrong answer. Reinstall ai-dlc.
+"
+  fi
+  cat >> "$LOG_FILE" <<<"$LOG_ROW"
   exit 0
 fi
 
@@ -483,25 +514,23 @@ fi
 case "$SESSION_SKILL" in
   new-session)
     seed_log_header
-    {
-      echo "## ${TIMESTAMP} -- PAUSE_SKIPPED"
-      echo "- Session: ${SESSION_ID}"
-      echo "- Reason: operator prose typed in a new session whose transcript is not written yet (the harness writes it after the first prompt, so no /ai-dlc marker can exist); captured in operator-requests-history.md, no pause"
-      echo "- Preview: ${PROMPT_PREVIEW}"
-      echo ""
-    } >> "$LOG_FILE"
+    LOG_ROW="## ${TIMESTAMP} -- PAUSE_SKIPPED
+- Session: ${SESSION_ID}
+- Reason: operator prose typed in a new session whose transcript is not written yet (the harness writes it after the first prompt, so no /ai-dlc marker can exist); captured in operator-requests-history.md, no pause
+- Preview: ${PROMPT_PREVIEW}
+"
+    cat >> "$LOG_FILE" <<<"$LOG_ROW"
     exit 0 ;;
 esac
 case "$SESSION_SKILL" in
   none|ai-dlc-update)
     seed_log_header
-    {
-      echo "## ${TIMESTAMP} -- PAUSE_SKIPPED"
-      echo "- Session: ${SESSION_ID}"
-      echo "- Reason: operator prose typed in a session that is not an /ai-dlc session (its transcript's last ai-dlc marker: ${SESSION_SKILL}); captured in operator-requests-history.md, no pause"
-      echo "- Preview: ${PROMPT_PREVIEW}"
-      echo ""
-    } >> "$LOG_FILE"
+    LOG_ROW="## ${TIMESTAMP} -- PAUSE_SKIPPED
+- Session: ${SESSION_ID}
+- Reason: operator prose typed in a session that is not an /ai-dlc session (its transcript's last ai-dlc marker: ${SESSION_SKILL}); captured in operator-requests-history.md, no pause
+- Preview: ${PROMPT_PREVIEW}
+"
+    cat >> "$LOG_FILE" <<<"$LOG_ROW"
     exit 0 ;;
 esac
 
@@ -516,29 +545,30 @@ touch "$PAUSE_FLAG"
 # -----------------------------------------------------------------------------
 seed_log_header
 
-{
-  echo "## ${TIMESTAMP} -- USER_PAUSE"
-  echo "- Session: ${SESSION_ID}"
-  # NAMED, not implied by which hook wrote it. USER_PAUSE now has two producers and the
-  # log is read by retro.md long after both are out of context; "which channel" is the
-  # first question a nonzero count raises and the entry is the only thing that can answer.
-  echo "- Channel: UserPromptSubmit (typed message)"
-  echo "- Prompt (first 120 chars): ${PROMPT_PREVIEW}"
-  # Emitted on THIS path too, not only on the skip path. A missing declaration produces
-  # pauses, not skips -- so a note that appeared only where nothing was skipped would be
-  # absent from every run where the condition actually cost something.
-  if [ -z "$HARNESS_ORIGIN_SCHEMA" ]; then
-    echo "- HARNESS_ORIGIN_UNRESOLVED: schemas/harness-origin.json was not found, so this pause may have been"
-    echo "  raised by the harness rather than the operator and nothing could tell. Reinstall ai-dlc."
-  fi
-  # Same shape, same reason: a note INSIDE an existing event rather than a new event type,
-  # because a new type would have to be added to the legend every log-seeding hook carries.
-  if [ -z "$PAUSE_ROUTING_SCHEMA" ]; then
-    echo "- PAUSE_ROUTING_UNRESOLVED: schemas/pause-routing.json was not found, so this pause was recorded"
-    echo "  but the lead was given NO branch instruction with it. Reinstall ai-dlc."
-  fi
-  echo ""
-} >> "$LOG_FILE"
+# NAMED, not implied by which hook wrote it. USER_PAUSE now has two producers and the
+# log is read by retro.md long after both are out of context; "which channel" is the
+# first question a nonzero count raises and the entry is the only thing that can answer.
+LOG_ROW="## ${TIMESTAMP} -- USER_PAUSE
+- Session: ${SESSION_ID}
+- Channel: UserPromptSubmit (typed message)
+- Prompt (first 120 chars): ${PROMPT_PREVIEW}
+"
+# Emitted on THIS path too, not only on the skip path. A missing declaration produces
+# pauses, not skips -- so a note that appeared only where nothing was skipped would be
+# absent from every run where the condition actually cost something.
+if [ -z "$HARNESS_ORIGIN_SCHEMA" ]; then
+  LOG_ROW="${LOG_ROW}- HARNESS_ORIGIN_UNRESOLVED: schemas/harness-origin.json was not found, so this pause may have been
+  raised by the harness rather than the operator and nothing could tell. Reinstall ai-dlc.
+"
+fi
+# Same shape, same reason: a note INSIDE an existing event rather than a new event type,
+# because a new type would have to be added to the legend every log-seeding hook carries.
+if [ -z "$PAUSE_ROUTING_SCHEMA" ]; then
+  LOG_ROW="${LOG_ROW}- PAUSE_ROUTING_UNRESOLVED: schemas/pause-routing.json was not found, so this pause was recorded
+  but the lead was given NO branch instruction with it. Reinstall ai-dlc.
+"
+fi
+cat >> "$LOG_FILE" <<<"$LOG_ROW"
 
 # -----------------------------------------------------------------------------
 # Inject context so the lead knows about the pause
