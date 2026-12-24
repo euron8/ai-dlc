@@ -197,7 +197,7 @@ printf '%s\n' "$SU_CK_OUT" >&2
 # no configured refspec, no hook (it already ran, or git would run none). git's own output goes to
 # stderr; stdout carries only this script's status lines. Exits the script.
 pinned_push() {
-  git -C "$ROOT" push --no-verify --no-follow-tags "$REMOTE" "$LOCAL_SHA:refs/heads/$BRANCH" >&2
+  ( git -C "$ROOT" push --no-verify --no-follow-tags "$REMOTE" "$LOCAL_SHA:refs/heads/$BRANCH" >&2 )
   su_rc=$?
   if [ "$su_rc" -ne 0 ]; then
     printf 'TRANSPORT %s\n' "$su_rc"
@@ -229,7 +229,7 @@ trap '[ -n "${TMP:-}" ] && [ -d "$TMP" ] && rm -rf "$TMP"' EXIT
 # and with `remote.<r>.pushurl` set the remote NAME would answer for the fetch url instead.
 # `ls-remote` exits 0 with no output when the branch is absent, and non-zero when the push url
 # cannot be read; only the second is TRANSPORT.
-git -C "$ROOT" ls-remote "$URL" "refs/heads/$BRANCH" > "$TMP/ls-remote" 2> "$TMP/ls-remote.err"
+( git -C "$ROOT" ls-remote "$URL" "refs/heads/$BRANCH" > "$TMP/ls-remote" 2> "$TMP/ls-remote.err" )
 su_rc=$?
 if [ "$su_rc" -ne 0 ]; then
   cat "$TMP/ls-remote.err" >&2
@@ -257,7 +257,7 @@ printf 'self-update-push: running the pre-push hook git would run (%s), once; th
 # subshell ignores SIGPIPE before starting the hook, so the hook inherits the disposition `git push`
 # gives it, exactly as before; a reader that goes away costs the hook an EPIPE, never a 141.
 ( trap '' PIPE; cd "$ROOT" || { echo 2 > "$TMP/hook.rc"; exit 0; }
-  "$HOOK" "$REMOTE" "$URL" < "$TMP/refline"; echo "$?" > "$TMP/hook.rc" ) 2>&1 | tee "$TMP/hook.out" >&2
+  ( "$HOOK" "$REMOTE" "$URL" < "$TMP/refline" ); echo "$?" > "$TMP/hook.rc" ) 2>&1 | tee "$TMP/hook.out" >&2
 HOOK_RC="$(cat "$TMP/hook.rc" 2>/dev/null)" || HOOK_RC=""
 case "$HOOK_RC" in ''|*[!0-9]*) refuse "the hook's exit status was not recorded, so whether it refused cannot be told. Nothing was pushed." ;; esac
 

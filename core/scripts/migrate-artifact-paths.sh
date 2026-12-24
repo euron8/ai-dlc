@@ -136,8 +136,8 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
 # would find from its own install path.
 cfg() { # <mode> -> the resolver's answer, or die carrying its own message
   local out rc
-  if [ -n "$GRAMMAR_ARG" ]; then out="$(bash "$CONFIG" "$1" --root "$ROOT_ABS" --grammar "$GRAMMAR_ARG" 2>&1)"; rc=$?
-  else                           out="$(bash "$CONFIG" "$1" --root "$ROOT_ABS" 2>&1)"; rc=$?; fi
+  if [ -n "$GRAMMAR_ARG" ]; then out="$( ( bash "$CONFIG" "$1" --root "$ROOT_ABS" --grammar "$GRAMMAR_ARG" 2>&1 ) )"; rc=$?
+  else                           out="$( ( bash "$CONFIG" "$1" --root "$ROOT_ABS" 2>&1 ) )"; rc=$?; fi
   if [ "$rc" -ne 0 ]; then
     echo "$PROG: artifact-path-config.sh $1 failed (rc=$rc):" >&2
     printf '%s\n' "$out" >&2
@@ -146,9 +146,9 @@ cfg() { # <mode> -> the resolver's answer, or die carrying its own message
   printf '%s\n' "$out"
 }
 
-GRAMMAR="$(cfg --grammar-file)"
-SCAN_ROOTS="$(cfg --scan-roots)"
-DECLARED_AREAS="$(cfg --areas)"
+GRAMMAR="$(cfg --grammar-file)" || exit 2
+SCAN_ROOTS="$(cfg --scan-roots)" || exit 2
+DECLARED_AREAS="$(cfg --areas)" || exit 2
 
 # Where the report sends the operator. The contract's declared path even when the file does not
 # exist yet, because "go write this file" is the correct remedy then; only a missing CONTRACT
@@ -173,12 +173,12 @@ ARCHIVE_HOME="_bmad-output/implementation-artifacts"
 # The sprint-token expression, from the same resolver, for the same reason: the validator that
 # blocks a push on it and the migration that clears the block must not be able to disagree about
 # what a sprint token is.
-TOKEN_RE="$(cfg --token-re)"
+TOKEN_RE="$(cfg --token-re)" || exit 2
 
 # THE CONSUMER'S not-sprint-ids. With none declared nothing below changes; with some, the mask
 # helpers come from the resolver itself (sourced, so no process starts per path) and every
 # enumeration, strip and self-check reads the masked copy of a component.
-NSI="$(cfg --not-sprint-ids)"
+NSI="$(cfg --not-sprint-ids)" || exit 2
 _NSI_ON=0
 if [ -n "$NSI" ]; then
   . "$CONFIG" || exit 2

@@ -56414,3 +56414,32 @@ Related: BL-1325, whose ruling stands for the steps not run here. BL-1268 item 1
 Provenance: batch 286, cluster PRECHECKGAPS, owner ai-dlc-7f.
 
 verify: manual
+## BL-1389 — the artifact migration and the path check carry on after a failed read of their rules
+
+**LANDED (v0.1408.0).** Batch 286, cluster LOSTREAD. Built, all three items.
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: `cfg` and its callers in `core/scripts/migrate-artifact-paths.sh` and `core/scripts/validate-artifact-paths.sh`, and `core/scripts/artifact-path-config.sh`.
+
+Goal: neither script plans a move or gives a verdict from a failed read of the grammar or of the project's own declaration.
+
+1. BUILT. The migration. `cfg` asks `artifact-path-config.sh` for the grammar, the folders to scan, the declared areas and the sprint-token rule. When the resolver failed, `cfg` printed its message and ran `exit 2`, but inside `$( )`, so only the subshell ended. The script went on with an empty answer and could exit 0 after printing the error. An empty list of folders made it scan the whole tree; a file outside the listed folders was then moved only when the project had declared an area there. The five calls that matter now end the script with exit 2 (`migrate-artifact-paths.sh:149`, `:150`, `:151`, `:176`, `:181`). `:156` is as it was: it only names the file to edit in the report.
+2. BUILT. The resolver. When the project's `artifact-paths.md` existed and its read failed (no permission, or a byte that is not valid text in the locale), `--areas` and `--not-sprint-ids` exited 0, and the caller took the answer as "nothing declared". A dry run of the migration then planned to move a file whose id the project had declared as not a sprint. Both forms now exit 2 with a message that names the file, after the tool's own error line. `--consumer-syntax` prints one UNREADABLE DECLARATION line and keeps exit 0, as its contract says. A `layer-contract.yaml` whose read fails is refused in the same way by the three forms that use its answer (`--areas`, `--not-sprint-ids`, `--consumer-file`), and `--consumer-syntax` prints its one line; before, the project's file was dropped without a word. `--scan-roots`, `--grammar-file` and the expression forms do not use the contract and answer as before, so the hooks and the review partition that ask them keep working. A grammar read that fails partway is refused too: before, `--areas` could print 3 areas in place of 9 with exit 0, and `--scan-roots` a short list. With every file good, and with the project file absent, all 13 forms answer byte for byte as before, in both layouts (by hand, old against new, with a control that the two scripts differ).
+3. BUILT. The path check. `validate-artifact-paths.sh` had the fault of item 1 in its own `cfg` calls. With a misspelt scan-roots fence it printed the resolver's error, then `NOT-APPLICABLE: EXAMINED NOTHING`, and exited 0 on a project that the good grammar fails. The two calls whose failure changes the result now end the script with exit 2: `:127` (scan roots), without which the verdict is the false pass above, and `:128` (areas), without which the script stops later with a message that blames its own classifier. `:126`, `:129`, `:130` and `:142` carry no guard and need none: no input was found on which one changes the exit or the verdict. A resolver that cannot run at all fails every form, and the script already exits 2 then; the two expression forms read no tree; and `--consumer-syntax` fails only where `:128` or `:140` has already stopped the run.
+
+Result:
+- Item 1: arms `resolver-failure-stops` and `resolver-good-near-miss` of `core/fixtures/artifact-path-migration/run.sh`, on a project with a declared area outside the scan folders. With a misspelt fence in the grammar, `--apply` exits 2, plans nothing and moves nothing. With the good grammar it moves the one file in scope and leaves the outside file alone. By hand, the script before this change exited 0 on the misspelt grammar and moved the outside file.
+- Item 2: arms `config-unreadable-stops`, `config-readable-near-miss` and `config-absent-near-miss` of the same fixture. With the file at mode 000 a dry run exits 2, names the file and plans nothing; before, it planned two moves. The fixture reaches the refusal through `--areas`; the `--not-sprint-ids` refusal, the `--consumer-syntax` line, the contract refusal and the partial grammar read were shown by hand only. Where mode 000 does not stop a read (a run as root), the first arm prints SKIP and the other two still run; that branch was read, not run.
+- Item 3: arms `resolver-failure-stops` and `resolver-good-near-miss` of `core/fixtures/artifact-path-conformance/run.sh`. With the old script the first arm fails on exit 0.
+
+Known and left:
+- `core/hooks/ai-dlc-artifact-path-guard.sh:141` takes a refusal from `--not-sprint-ids` as "no declared ids", as it took the empty answer before, so its behaviour does not change. In that state a basename that carries a declared id and a real sprint (`s93-2-notes-s301.md`) is allowed, because `:169` passes any name with two sprints. The hook passes on every resolver failure so that a broken install never blocks all writes. The push catches the case: `validate-artifact-paths.sh:140` stops on the refusal and names the file.
+- `validate-artifact-paths.sh:159` and `:164` discard a failure of `git ls-files`; the subject would then be empty and the answer NOT-APPLICABLE with exit 0. Read, not shown.
+- A project file whose folder cannot be searched still reads as absent.
+
+Related: BL-1387 item 14, whose reading found item 1.
+
+Step: n/a
+
+Provenance: batch 286, cluster LOSTREAD; id allocated by lead ai-dlc-99.
+
+verify: manual

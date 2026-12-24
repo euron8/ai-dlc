@@ -8152,7 +8152,7 @@ else
   # Tab-delimited is safe here and asserted to be: every declared value is a single-line JSON
   # string with no tab in it, and the dump refuses to emit a field that has one rather than
   # producing a row that would silently truncate at the split below.
-  i94_dump="$(python3 - "$i94_schema" <<'PY' 2>/dev/null
+  i94_dump="$( ( python3 - "$i94_schema" <<'PY' 2>/dev/null
 import json, sys
 want = ["pause_branch_text", "prompt_pause_preamble", "answer_pause_preamble",
         "handoff_intent_pattern", "handoff_mention_exclusion_pattern"]
@@ -8163,7 +8163,7 @@ for k in want:
         v = ""          # unsplittable -> reported as EMPTY, never as a truncated value
     print("%s\t%s" % (k, v))
 PY
-)" || tool_fail $? "I94 could not read the values of pause-routing.json"
+) )" || tool_fail $? "I94 could not read the values of pause-routing.json"
   i94_empty=""
   i94_copies=""
   if [ -z "$i94_dump" ]; then
@@ -8183,7 +8183,7 @@ PY
       # this loop runs once per declared field -- 15 forks for a filter and a join the shell
       # does for free. The declaration's own path is excluded here rather than by a second
       # grep, and the list is joined by accumulation rather than by `tr`.
-      _out="$(grep -rlF -- "$_v" core/ scripts/ 2>/dev/null)" || grep_rc $? "I94 could not read the shipped files for a pause-routing value"
+      _out="$( ( grep -rlF -- "$_v" core/ scripts/ 2>/dev/null ) )" || grep_rc $? "I94 could not read the shipped files for a pause-routing value"
       _hits=""
       while IFS= read -r _p; do
         [ -n "$_p" ] || continue
@@ -9058,12 +9058,12 @@ else
   # extractions below read beside the markdown corpus. `<<-` strips leading tabs from the terminator.
   i82_hd="$(mktemp)"
   i82_hdtxt=""
-  ! has_files "$REPO_ROOT/core/scripts" "*.sh" || i82_hdtxt="$(awk 'FNR==1 { term="" }
+  ! has_files "$REPO_ROOT/core/scripts" "*.sh" || i82_hdtxt="$( ( awk 'FNR==1 { term="" }
     term != "" { t=$0; if (strip) sub(/^\t+/, "", t); if (t == term) { term=""; next } print; next }
     { s=$0
       if (match(s, /cat[^<|;]*<<-?[ ]*['"'"'"]?[A-Za-z_][A-Za-z0-9_]*['"'"'"]?/)) {
         w=substr(s, RSTART, RLENGTH); strip = (index(w, "<<-") > 0)
-        sub(/^cat[^<]*<<-?[ ]*/, "", w); gsub(/['"'"'"]/, "", w); term=w } }' "$REPO_ROOT"/core/scripts/*.sh 2>/dev/null)" || tool_fail $? "I82 could not read the heredocs of core/scripts"
+        sub(/^cat[^<]*<<-?[ ]*/, "", w); gsub(/['"'"'"]/, "", w); term=w } }' "$REPO_ROOT"/core/scripts/*.sh 2>/dev/null ) )" || tool_fail $? "I82 could not read the heredocs of core/scripts"
   printf '%s\n' "$i82_hdtxt" >"$i82_hd"
   [ -n "$i82_hdtxt" ] || err "I82 extracted ZERO cat-heredoc body lines from core/scripts/*.sh. The distribution prints briefs from them; zero means the heredoc extraction no longer matches, and an extractor that matches nothing reports every brief as conforming."
 
@@ -12636,7 +12636,7 @@ i112_strays() {  # <span text> <owner set> <enum set> -> unowned screaming compo
   # this file declares about itself is measured in exactly these. `grep -oE` emits in document
   # order, which is the order a reader opening Check 1 encounters the tokens in.
   i112_s_out=""
-  i112_s_all="$(/usr/bin/grep -oE '\b[A-Z]+([-_][A-Z]+)+\b' <<<"$1")" || stages_ok 1 "$?" || return $?
+  i112_s_all="$( ( /usr/bin/grep -oE '\b[A-Z]+([-_][A-Z]+)+\b' <<<"$1" ) )" || stages_ok 1 "$?" || return $?
   while IFS= read -r i112_s_t; do
     [ -n "$i112_s_t" ] || continue
     in_lines "$i112_s_t" "$2" && continue

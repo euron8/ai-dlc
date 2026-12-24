@@ -288,7 +288,7 @@ ra_recorded() {
   # quoting `ab<digest>cd` (a longer hex string that merely contains it) does not match. The
   # answer's first body line must EQUAL the label, or the label with its ` (Recommended)` badge (the
   # ask badges it), so `<label> -- no wait` does not re-approve.
-  [ -f "$1" ] && awk -v dg="$2" -v lb="$3" '
+  [ -f "$1" ] && ( awk -v dg="$2" -v lb="$3" '
     function alone(s, d,   i, a, b) {
       i = index(s, d)
       while (i > 0) {
@@ -303,7 +303,7 @@ ra_recorded() {
     inrec && index($0, "- Question") == 1 { if (alone($0, dg)) q = 1; next }
     inrec && q && fence == 0 && $0 == "```text" { fence = 1; next }
     inrec && q && fence == 1 { if ($0 == lb || $0 == lb " (Recommended)" || (lb == "*" && $0 != "")) found = 1; fence = 2; next }
-    END { exit !found }' "$1" && return 0
+    END { exit !found }' "$1" ) && return 0
   local root="${1%/_bmad-output/*}" hit dp irr verb out rc p
   [ -f "$root/docs/escalations/pending.md" ] && [ -f "$root/scripts/ai-dlc/timed-decision.sh" ] || return 1
   [ "$3" != "*" ] || [ -n "${4:-}" ] || return 1
@@ -318,10 +318,10 @@ ra_recorded() {
   [ -n "$hit" ] || return 1
   dp="${hit%% *}"; verb="${hit##* }"; irr="${hit#* }"; irr="${irr%% *}"
   if [ "$3" != "*" ]; then
-    AI_DLC_PROJECT_ROOT="$root" bash "$root/scripts/ai-dlc/timed-decision.sh" verify "$dp" --release DECLARE "$3" "$2" > /dev/null 2>&1 || return 1
+    ( AI_DLC_PROJECT_ROOT="$root" bash "$root/scripts/ai-dlc/timed-decision.sh" verify "$dp" --release DECLARE "$3" "$2" ) > /dev/null 2>&1 || return 1
     RA_BY="timed decision $dp"; return 0
   fi
-  out="$(AI_DLC_PROJECT_ROOT="$root" bash "$root/scripts/ai-dlc/timed-decision.sh" verify "$dp" --release PULL "$verb" "$2" 2>/dev/null)"; rc=$?
+  out="$( ( AI_DLC_PROJECT_ROOT="$root" bash "$root/scripts/ai-dlc/timed-decision.sh" verify "$dp" --release PULL "$verb" "$2" 2>/dev/null ) )"; rc=$?
   if [ "$rc" -eq 4 ]; then
     # Typed inside the window: the reply decides when its one line opens with one of the verbs.
     [ "$(printf '%s\n' "$out" | grep -c '^BODY .')" = 1 ] || return 1
@@ -410,7 +410,7 @@ fi
 # the union gate, then the CONFLICT GUARD), and each answered row is one decision.
 pr_decide() {
   [ -n "$PR_RUN" ] || return 0
-  ! grep -qxF -- "$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$1" "$2" "$3" "$4" "$5" "$6")" "$PR_RUN/decisions.tsv" 2>/dev/null || return 0
+  ! ( grep -qxF -- "$(printf '%s\t%s\t%s\t%s\t%s\t%s' "$1" "$2" "$3" "$4" "$5" "$6")" "$PR_RUN/decisions.tsv" 2>/dev/null ) || return 0
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" >> "$PR_RUN/decisions.tsv" 2>/dev/null \
     || echo "apply: NOTE -- a decisions row ($1 $2) could not be written to $PR_RUN/decisions.tsv; the PR body will lack it" >&2
 }
@@ -935,7 +935,7 @@ detector_run() {
   local _k="$1" _s="$2" _t0="$SECONDS" _r=0
   shift 2
   [ -n "$DT_DIR" ] || return 126
-  bash "$SELF/$_s" "$@" > "$DT_DIR/$_k.out" 2> "$DT_DIR/$_k.err" || _r=$?
+  ( bash "$SELF/$_s" "$@" > "$DT_DIR/$_k.out" 2> "$DT_DIR/$_k.err" ) || _r=$?
   ap_timing "$_s" "$_t0" ran
   return "$_r"
 }
@@ -1885,7 +1885,7 @@ if [ "$PC_RC" -ne 0 ]; then
   err "preclassify.sh exited ${PC_RC} without classifying, so which files this pull writes, merges or deletes is UNKNOWN. NOTHING HAS BEEN WRITTEN to core. Run reconcile/preclassify.sh $DIST $BASE $THEIRS $CONSUMER directly, fix what it reports, then re-run apply with the same four arguments."
 fi
 if [ -z "$PC" ]; then
-  PC_RNG="$(git -C "$DIST" -c core.quotePath=false diff --name-only "$BASE" "$THEIRS" -- core/ 2>/dev/null)" \
+  PC_RNG="$( ( git -C "$DIST" -c core.quotePath=false diff --name-only "$BASE" "$THEIRS" -- core/ 2>/dev/null ) )" \
     || err "preclassify.sh returned no rows and whether \`${BASE}..${THEIRS}\` changes \`core/\` could not be read. NOTHING HAS BEEN WRITTEN to core. Re-run apply with the same four arguments."
   [ -z "$PC_RNG" ] \
     || err "preclassify.sh returned no rows while \`${BASE}..${THEIRS}\` changes \`core/\`, which is not the same as nothing to apply. NOTHING HAS BEEN WRITTEN to core. Run reconcile/preclassify.sh $DIST $BASE $THEIRS $CONSUMER directly, fix what it reports, then re-run apply with the same four arguments."
@@ -3886,7 +3886,7 @@ finish_reapply_owed() {
         _s="${_added%%"$NL_CH"*}"
         case "$_added" in *"$NL_CH"*) _added="${_added#*"$NL_CH"}" ;; *) _added="" ;; esac
         [ -n "$_s" ] || continue
-        grep -qF "\"${_s}\"" "$_ext" 2>/dev/null || _owed="${_owed}${_s} "
+        ( grep -qF "\"${_s}\"" "$_ext" 2>/dev/null ) || _owed="${_owed}${_s} "
       done
       if [ -n "$_owed" ]; then
         say WORKLIST finish-refile-owed "$_rel" "known_skills the consumer added in place are still not in extensions/known-skills.json: ${_owed}— the refile the ordinary run performs was never done, so the stamp would claim theirs over drift it has not migrated. Add each to .claude/skills/ai-dlc/extensions/known-skills.json and restore the schema with \`git -C <dist> show \"${THEIRS}:core/${_rel}\" > .claude/${_rel}\`, or follow the drift row's re-render/re-approve/apply remedy, then re-run --finish."
@@ -4564,7 +4564,7 @@ if [ -z "$AP_TMP" ] || [ ! -d "$AP_TMP" ]; then
   return 0
 fi
 _out="$AP_TMP/taught-schema.out"
-AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$_script" --check > "$_out" 2>&1
+( AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$_script" --check > "$_out" 2>&1 )
 _rc=$?
 [ "$_rc" = 0 ] && return 0
 if [ "$_rc" = 2 ]; then

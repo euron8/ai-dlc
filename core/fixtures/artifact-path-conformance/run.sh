@@ -291,6 +291,25 @@ grep -q 'VERDICT: PASS' <<<"$OUTE" && bad "an empty subject printed a PASS verdi
                                    || ok "no PASS verdict is printed over an empty subject"
 
 # =============================================================================
+# 3b. A RESOLVER THAT FAILS ENDS THE RUN (BL-1389). cfg()'s `exit 2` ends only its own `$( )`. A run that went on with an
+#     empty SCAN_ROOTS read no file and answered NOT-APPLICABLE, exit 0, over a project it refuses. The grammar here has
+#     its scan-roots fence misspelt, so --scan-roots fails. The near-miss is the same project with the good grammar.
+#     The project is section 3's empty world with one misplaced file added.
+# =============================================================================
+SRP=docs/retro/sprint-301.md
+( mkdir -p "$WE/${SRP%/*}" && printf 'x\n' > "$WE/$SRP" && git -C "$WE" add -- "$SRP" \
+  && sed 's/^```scan-roots$/```scan-rootz/' "$GRAMMAR" > "$EQ/scan-rootz.md" && grep -qxF '```scan-rootz' "$EQ/scan-rootz.md" ) >/dev/null 2>&1 \
+  || { echo "FIXTURE BROKEN: the failed-resolver project could not be built" >&2; exit 2; }
+SROUT="$(vreal --root "$WE" --grammar "$EQ/scan-rootz.md" 2>&1)"; SRRC=$?
+if [ "$SRRC" -eq 2 ] && grep -qF 'extracted ZERO scan roots' <<<"$SROUT" && ! grep -qE 'VERDICT|NOT-APPLICABLE' <<<"$SROUT"; then
+  ok "resolver-failure-stops: --scan-roots fails, so the validator exits 2 with the resolver's message and gives no verdict"
+else bad "resolver-failure-stops: rc=$SRRC; want exit 2, the resolver's message and no verdict, got: $(grep -E 'ZERO|VERDICT|NOT-APPLICABLE' <<<"$SROUT" | tr '\n' ';')"; fi
+SROUT="$(vreal --root "$WE" --grammar "$GRAMMAR" 2>&1)"; SRRC=$?
+if [ "$SRRC" -eq 1 ] && grep -qF 'VERDICT: FAIL — 1 blocking' <<<"$SROUT"; then
+  ok "resolver-good-near-miss: the same project with the good grammar exits 1 on its one misplaced file"
+else bad "resolver-good-near-miss: rc=$SRRC; want exit 1 and 'VERDICT: FAIL — 1 blocking', got: $(grep -E 'ZERO|VERDICT|NOT-APPLICABLE' <<<"$SROUT" | tr '\n' ';')"; fi
+
+# =============================================================================
 # 4. --report ADDS DETAIL AND CHANGES NO VERDICT. A reporting flag that also
 #    relaxes the gate is a gate with an off switch in its own usage line.
 # =============================================================================

@@ -84,7 +84,7 @@ td_epoch() {
 
 # td_iso <epoch> -> TD_I
 td_iso() {
-  if date -u -d '@0' +%s >/dev/null 2>&1; then TD_I="$(date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ)"
+  if ( date -u -d '@0' +%s >/dev/null 2>&1 ); then TD_I="$(date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ)"
   else TD_I="$(date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ)"; fi
 }
 
@@ -187,11 +187,11 @@ td_one_record() {
     n=$((n + 1)); rest="${rest#*$'\037'}"; where="$where; entry ${rest%%$'\037'*}"
   done <<<"$TD_RECS"
   for f in "$TD_ROOT"/_bmad-output/gate-adjudication/*.authorization.md; do
-    [ -f "$f" ] && LC_ALL=C grep -qE "^[[:space:]]*timed_decision:[[:space:]]*$1([^0-9]|\$)" "$f" || continue
+    [ -f "$f" ] && ( LC_ALL=C grep -qE "^[[:space:]]*timed_decision:[[:space:]]*$1([^0-9]|\$)" "$f" ) || continue
     n=$((n + 1)); where="$where; ${f##*/}"
   done
   f="$TD_ROOT/_bmad-output/pipeline-snapshot.md"
-  if [ -f "$f" ] && LC_ALL=C grep -qE "scope_confirmed_cite[*_\`]*[[:space:]]*:[*_\`]*[[:space:]]*[*_\`]*$1([^0-9]|\$)" "$f"; then
+  if [ -f "$f" ] && ( LC_ALL=C grep -qE "scope_confirmed_cite[*_\`]*[[:space:]]*:[*_\`]*[[:space:]]*[*_\`]*$1([^0-9]|\$)" "$f" ); then
     n=$((n + 1)); where="$where; scope_confirmed_cite"
   fi
   [ "$n" -le 1 ] || { td_out "TIMED-REUSED $1 is named by $n records and one decision releases one${where}"; return 1; }
@@ -517,7 +517,7 @@ td_verify_core() {
 td_write() {
   local t
   t="$(mktemp "$E_FILE.XXXXXX")" || return 1
-  if LC_ALL=C TD_L="$1" awk -v id="$TD_DP" '
+  if ( LC_ALL=C TD_L="$1" awk -v id="$TD_DP" '
       NR == FNR {
         if (/^###? /) on = 0
         if (!at && /^\*\*Veto window:\*\*/ && match($0, /DP-[0-9]+-[0-9]+/) && substr($0, RSTART, RLENGTH) == id) { on = 1; at = FNR }
@@ -526,7 +526,7 @@ td_write() {
       }
       { print }
       FNR == at { print ENVIRON["TD_L"]; done = 1 }
-      END { exit !done }' "$E_FILE" "$E_FILE" > "$t" && cat "$t" > "$E_FILE"; then rm -f "$t"; return 0; fi
+      END { exit !done }' "$E_FILE" "$E_FILE" > "$t" ) && cat "$t" > "$E_FILE"; then rm -f "$t"; return 0; fi
   rm -f "$t"; return 1
 }
 

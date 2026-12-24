@@ -98,7 +98,7 @@ num() { case "${1:-}" in ''|*[!0-9]*) die "'${1:-}' is not a sprint number" ;; e
 
 snap_set() {
   [ -f "$SNAP" ] || die "snapshot-update.sh is not beside this script"
-  bash "$SNAP" --set "$1" "$2" 'Pipeline Position' || die "snapshot write failed: $1 $2"
+  ( bash "$SNAP" --set "$1" "$2" 'Pipeline Position' ) || die "snapshot write failed: $1 $2"
   echo "RECORD: $1: $2"
 }
 

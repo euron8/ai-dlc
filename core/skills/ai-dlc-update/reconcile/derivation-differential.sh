@@ -705,7 +705,7 @@ dd_shift_pass() {
   wait "$_st" || _st=bad
   [ "$_sb" != bad ] && [ "$_st" != bad ] || return 0
   # The base side's WHOLE digest goes into the row, and both sides' text digests must be equal.
-  awk -F'\t' -v C="$CONSUMER/" -v fB="$TMP/sh.b" -v fT="$TMP/sh.t" -v kf="$TMP/shifted" -v rng="${BASE}..${THEIRS}" -v lg="$LOG_NAME" '
+  ( awk -F'\t' -v C="$CONSUMER/" -v fB="$TMP/sh.b" -v fT="$TMP/sh.t" -v kf="$TMP/shifted" -v rng="${BASE}..${THEIRS}" -v lg="$LOG_NAME" '
     FILENAME == fB { if (NF == 3) { W[$1] = $2; X[$1] = $3 }; next }
     FILENAME == fT { if (NF == 3) Y[$1] = $3; next }
     (FNR in X) && (FNR in Y) && (X[FNR] "") == (Y[FNR] "") {
@@ -713,7 +713,7 @@ dd_shift_pass() {
       print k > kf
       if (index(k, C) == 1) k = substr(k, length(C) + 1)
       printf "SHIFTED\t%s\t%s\t%s\t%s\t%s\t%s\n", k, c, W[FNR], X[FNR], rng, lg
-    }' "$TMP/sh.b" "$TMP/sh.t" "$TMP/nf" > "$TMP/sh.rows" || { : > "$TMP/shifted"; : > "$TMP/sh.rows"; }
+    }' "$TMP/sh.b" "$TMP/sh.t" "$TMP/nf" > "$TMP/sh.rows" ) || { : > "$TMP/shifted"; : > "$TMP/sh.rows"; }
 }
 : > "$TMP/sh.rows"
 if [ "$N_NF" -gt 0 ]; then
@@ -913,7 +913,7 @@ dd_overlay_pass() {
               dd_ov_skip "$_k" "the re-run with ${_cnt} ignored file(s) copied in (${_paths}) left no full output for this derivation on ${_q} (a validator without the AI_DLC_VD_FULL_OUT_DIR opt-in, or one that did not reach the comparison), so the two outputs cannot be compared"
               continue
             fi
-            if ! cmp -s "$TMP/fo.b/$_vb.out" "$TMP/fo.t/$_vt.out"; then
+            if ! ( cmp -s "$TMP/fo.b/$_vb.out" "$TMP/fo.t/$_vt.out" ); then
               dd_ov_skip "$_k" "with ${_cnt} ignored file(s) copied into the base root (${_paths}) the base and consumer full outputs still differ, so something besides those ignored files moved this derivation"
               continue
             fi
@@ -988,8 +988,8 @@ if [ "$OWED_SET" -eq 1 ] && [ -s "$TMP/owed" ]; then
   done < "$TMP/owed"
   # DEDUP AT THE PRODUCER: the reader does not collapse OWED rows by key, so a row whose (key, range) -- fields 2 and
   # 6, never the log name in field 7 -- already sits as an OWED row in the record is not appended again.
-  awk -F'\t' -v rec="$OWED_FILE" 'FILENAME == rec { if ($1 == "OWED") S[$2 SUBSEP $6] = 1; next } !(($2 SUBSEP $6) in S)' \
-    "$OWED_FILE" "$TMP/owed.keep" > "$TMP/owed.new" 2>/dev/null \
+  ( awk -F'\t' -v rec="$OWED_FILE" 'FILENAME == rec { if ($1 == "OWED") S[$2 SUBSEP $6] = 1; next } !(($2 SUBSEP $6) in S)' \
+    "$OWED_FILE" "$TMP/owed.keep" > "$TMP/owed.new" 2>/dev/null ) \
     || refuse record "could not compare the NEWLY-FAILING rows against $OWED_FILE, so nothing was recorded."
   _ndup=$(( $(awk 'END { print NR + 0 }' "$TMP/owed.keep") - $(awk 'END { print NR + 0 }' "$TMP/owed.new") ))
   [ "$_ndup" -le 0 ] || say_row INFO recorded "${_ndup} NEWLY-FAILING row(s) already sit as OWED rows for ${BASE}..${THEIRS} in $OWED_FILE and were not appended again."

@@ -272,7 +272,7 @@ pk_region_asks() {
     d="$( { printf '%s\n' "$row"; pk_ask_ctx "$dist" "$th" "$cons" "${row##* }"; } | pk_sha256)" || { rc=1; break; }
     printf '%s\t%s\t%s\t%s\n' "$f" "${row##* }" "$d" "$row"
   done < "$stg"
-  rm -f "$stg"
+  ( rm -f "$stg" )
   return "$rc"
 }
 

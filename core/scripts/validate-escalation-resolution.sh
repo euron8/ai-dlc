@@ -560,7 +560,7 @@ if [ "$ANY_AUTHORIZED" -ne 1 ]; then
       ER_F="$ESCALATIONS"; [ "$ER_SIDE" = A ] && ER_F="$ESC_ARCH"
       # rc and stdout only: in this mode the sibling reports malformed entries on stderr at exit 0.
       # An ABSENT sibling is this same branch (bash exits 127), never a separate guard.
-      ER_ROWS="$(bash "$SUPP_SCRIPT" --waivers --escalations "$ER_F" 2>/dev/null)"
+      ER_ROWS="$( ( bash "$SUPP_SCRIPT" --waivers --escalations "$ER_F" 2>/dev/null ) )"
       ER_RC=$?
       if [ "$ER_RC" -ne 0 ]; then
         echo "REFUSED: an entry in $ER_F carries **Suppresses:**, and" >&2
@@ -592,7 +592,7 @@ er_timed() {
     set -- "$@" --pending "$ESC_MAIN"
     [ "$ESC_ARCH" = /dev/null ] || set -- "$@" --pending "$ESC_ARCH"
   fi
-  ET_OUT="$(bash "$TIMED_SCRIPT" verify "$@" 2>&1)" || return $?
+  ET_OUT="$( ( bash "$TIMED_SCRIPT" verify "$@" 2>&1 ) )" || return $?
   case "$ET_OUT" in *$'\n'"LATE-OPERATOR-RECORD "*) echo "NOTE: $dp: ${ET_OUT#*$'\n'} -- read that message; when it answers this decision write **Reversed:**, or, for an act already done, put the remedy as a new decision" ;; esac
 }
 

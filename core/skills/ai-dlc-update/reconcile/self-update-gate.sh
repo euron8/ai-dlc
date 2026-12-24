@@ -1408,12 +1408,12 @@ fi
 # space became two halves that each mapped to no consumer file, so a consumer ALREADY holding
 # theirs' copy read as missing it -- a false DEFER that strands the machinery slice.
 R2_RC=0
-R2_CAND="$(git -C "$DIST" -c core.quotePath=false diff --name-only "${BASE}..${THEIRS}" -- \
+R2_CAND="$( ( git -C "$DIST" -c core.quotePath=false diff --name-only "${BASE}..${THEIRS}" -- \
            core/skills/ai-dlc/SKILL.md \
            core/skills/ai-dlc/steps/ \
            core/skills/ai-dlc/escalations.md \
            core/skills/ai-dlc/rule-authoring.md \
-           core/team-roles/ 2>/dev/null)" || R2_RC=$?
+           core/team-roles/ 2>/dev/null ) )" || R2_RC=$?
 if [ "$R2_RC" -ne 0 ]; then
   emit SELF-UPDATE-UNDECIDED "rulebook-coupled-fixtures" "the rulebook candidate listing of ${BASE}..${THEIRS} failed (git diff exited ${R2_RC}), so whether this pull changes a rulebook file is UNKNOWN. A listing that failed prints nothing, which reads exactly like a pull that changes no rulebook -- the OK this arm exists to withhold; treat as DEFER and re-run."
   exit 0
@@ -1426,7 +1426,7 @@ while IFS= read -r r2p; do
   # Absent at the consumer: a change only when THEIRS holds the file (this pull ADDS it); absent at both is a match.
   # Present at the consumer: compared against THEIRS below, so a file THEIRS deleted reads as a change.
   if [ ! -f "$r2_consumer" ]; then
-    if git -C "$DIST" cat-file -e "${THEIRS}:${r2p}" 2>/dev/null; then
+    if ( git -C "$DIST" cat-file -e "${THEIRS}:${r2p}" 2>/dev/null ); then
       R2_RB="$R2_RB $(basename "$r2p")"
     fi
     continue
@@ -1470,13 +1470,13 @@ if [ -n "$R2_RB" ]; then
     # Each `*.sh` directly in the fixture directory, as the old glob `"$fx"*.sh` took them, read
     # with `git show`. A failed listing or a failed `show` is UNDECIDED, never an empty body.
     r2_files_rc=0
-    r2_files="$(git -C "$DIST" -c core.quotePath=false ls-tree --name-only "${THEIRS}:core/fixtures/${fxn}/" 2>/dev/null)" || r2_files_rc=$?
+    r2_files="$( ( git -C "$DIST" -c core.quotePath=false ls-tree --name-only "${THEIRS}:core/fixtures/${fxn}/" 2>/dev/null ) )" || r2_files_rc=$?
     r2_body=""
     if [ "$r2_files_rc" -eq 0 ]; then
       gate_stage r2-fx-files "$r2_files" "the file list of fixture ${fxn} at theirs"
       while IFS= read -r r2f; do
         case "$r2f" in *.sh) ;; *) continue ;; esac
-        if ! r2_one="$(git -C "$DIST" show "${THEIRS}:core/fixtures/${fxn}/${r2f}" 2>/dev/null)"; then
+        if ! r2_one="$( ( git -C "$DIST" show "${THEIRS}:core/fixtures/${fxn}/${r2f}" 2>/dev/null ) )"; then
           r2_files_rc=128; break
         fi
         r2_body="$r2_body
@@ -1550,7 +1550,7 @@ fi
 # only filter is the consumer-existence test, and a pull whose deleted paths the consumer already
 # lacks stays quiet.
 R3_RC=0
-R3_DEL="$(git -C "$DIST" -c core.quotePath=false diff --no-renames --diff-filter=D --name-only "${BASE}..${THEIRS}" -- core/fixtures/ 2>/dev/null)" || R3_RC=$?
+R3_DEL="$( ( git -C "$DIST" -c core.quotePath=false diff --no-renames --diff-filter=D --name-only "${BASE}..${THEIRS}" -- core/fixtures/ 2>/dev/null ) )" || R3_RC=$?
 if [ "$R3_RC" -ne 0 ]; then
   emit SELF-UPDATE-UNDECIDED "deletion-coupled-fixtures" "the fixture deletion listing of ${BASE}..${THEIRS} failed (git diff exited ${R3_RC}), so whether this pull deletes a fixture file the consumer still holds is UNKNOWN. A listing that failed prints nothing, which reads exactly like a pull that deletes nothing -- the OK this arm exists to withhold; treat as DEFER and re-run."
   exit 0
