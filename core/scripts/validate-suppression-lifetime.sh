@@ -242,7 +242,8 @@
 #      escalations file was read and the in-force rows, possibly none, were printed
 #   1  a violation above, a malformed SUPPRESSED entry, suppression fields on an
 #      entry that does not classify as SUPPRESSED, or an inline entry whose span carries
-#      SUPPRESSED or a suppression field (never under --in-force)
+#      SUPPRESSED or a suppression field (never under --in-force). The line naming the entry behind a
+#      FAIL opens with VIOLATION, a token gate_run.py reads as failing, so a REMEDY names it
 #   2  bad arguments (a malformed --now among them), a system clock that cannot be read, or a
 #      required input could not be read — a refusal, not a pass. An
 #      escalations path that exists but is not a regular file, or could not be read, refuses
@@ -975,7 +976,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
       malformed_attempt_n=$((malformed_attempt_n + 1))
       bad=$((bad + 1))
       echo "FAIL: malformed inline entry -- its span carries:$imal." >&2
-      echo "      entry: $ESCALATIONS:$iline $header (last line carrying that ID)" >&2
+      echo "      VIOLATION entry: $ESCALATIONS:$iline $header (last line carrying that ID)" >&2
       echo '      A suppression is a `##` entry: an inline `**[ID]** Status:` line has no waiver key,' >&2
       echo "      so its target, expiry and citation are never joined. Move it to a \`##\` entry." >&2
       continue
@@ -1000,7 +1001,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
     else
       bad=$((bad + 1))
       echo "FAIL: suppression fields on an entry that does not classify as SUPPRESSED." >&2
-      echo "      entry: $short" >&2
+      echo "      VIOLATION entry: $short" >&2
       echo "      Parsed **Status:** as '${status:-(none)}'; the entry carries" \
            "${supp:+**Suppresses:** $supp}${supp:+ }${expires:+**Expires after:** $expires}." >&2
       echo "      The status token is read as the first [A-Z_] run after the label, so a" >&2
@@ -1023,7 +1024,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
       if [ -n "$malformed" ]; then
         bad=$((bad + 1))
         echo "FAIL: malformed SUPPRESSED entry -- missing:$malformed" >&2
-        echo "      entry: $short" >&2
+        echo "      VIOLATION entry: $short" >&2
         echo "      A suppression without a target, a lifetime and an operator citation is" >&2
         echo "      an OVERRIDDEN with a new name. Those three fields are what make it" >&2
         echo "      expire, and what make the expiry checkable." >&2
@@ -1032,7 +1033,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
       if [ "$expires" -lt 1 ] || [ "$expires" -gt 3 ]; then
         bad=$((bad + 1))
         echo "FAIL: **Expires after:** $expires gates is outside the permitted 1..3." >&2
-        echo "      entry: $short" >&2
+        echo "      VIOLATION entry: $short" >&2
         continue
       fi
       # A future-dated authorization (header, "THE CLOCK"). Gate mode only: --in-force and --waivers
@@ -1043,7 +1044,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
         bad=$((bad + 1))
         echo "FAIL: **Operator authorization:** $authts is later than the clock, $SL_NOW ($SL_CLOCK_SRC)," >&2
         echo "      by more than the ${SL_CLOCK_TOL_S} s a hand-typed stamp may run ahead." >&2
-        echo "      entry: $short" >&2
+        echo "      VIOLATION entry: $short" >&2
         echo "      A suppression authorized in the future counts 0 gates at every gate until that date," >&2
         echo "      so its **Expires after:** never binds. It is not in force, waives nothing and" >&2
         echo "      supersedes nothing. Write the timestamp of the operator turn that authorized it." >&2
@@ -1053,7 +1054,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
         unknown_n=$((unknown_n + 1))
         bad=$((bad + 1))
         echo "FAIL: **Suppresses:** names '$supp', which is not a check in the catalog." >&2
-        echo "      entry: $short" >&2
+        echo "      VIOLATION entry: $short" >&2
         echo "      Catalog: $ENFORCEMENT_MAP ($CATALOG_N ids). A suppression whose target" >&2
         echo "      does not exist suppresses nothing and expires never." >&2
         continue
@@ -1122,7 +1123,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
             echo "      Verdict source: the row at ts $vts in $GATE_METRICS -- the PREVIOUS" >&2
             echo "      gate's recorded verdict. This gate's own row is written by Check 12," >&2
             echo "      which runs after Check 2." >&2
-            echo "      entry: $short" >&2
+            echo "      VIOLATION entry: $short" >&2
             echo "      The prior citation may not be re-cited. Obtain fresh operator" >&2
             echo "      authorization as a NEW entry, or fix the underlying failure." >&2
             echo "      A NEW SUPPRESSED entry in this file for the same [catalog] check, in force," >&2
@@ -1208,7 +1209,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
       fi
       bad=$((bad + 1))
       echo "FAIL: a $status entry names check(s)$hit, which are recorded FAILING." >&2
-      echo "      entry: $short${iline:+ (inline, $ESCALATIONS:$iline)}" >&2
+      echo "      VIOLATION entry: $short${iline:+ (inline, $ESCALATIONS:$iline)}" >&2
       echo "      $status closes a QUESTION and names no check, so nothing joins this" >&2
       echo "      entry to the failure it is standing in front of. Use SUPPRESSED with" >&2
       echo "      **Suppresses:**, **Expires after:** and an operator citation, or fix it." >&2
@@ -1270,7 +1271,7 @@ while IFS="$(printf '\t')" read -r wcat wcheck wts wid; do
       if [ "$LK_SUPP" != "$wcheck" ] || [ "${LK_SUPPCAT:-core}" != "$wcat" ]; then
         bad=$((bad + 1))
         echo "FAIL: check '$wcheck' [$wcat] is recorded FAIL_WAIVED under the SUPPRESSED entry" >&2
-        echo "      '$wid', which suppresses [${LK_SUPPCAT:-core}] '$LK_SUPP' and nothing else. A suppression" >&2
+        echo "      VIOLATION '$wid', which suppresses [${LK_SUPPCAT:-core}] '$LK_SUPP' and nothing else. A suppression" >&2
         echo "      waives the check it names. The entry is archived to $ARCHIVE." >&2
         continue
       fi
@@ -1284,7 +1285,7 @@ while IFS="$(printf '\t')" read -r wcat wcheck wts wid; do
         bad=$((bad + 1))
         wel="an uncountable number of"; [ -n "$LK_AUTHTS" ] && wel="$(gates_since "$LK_AUTHTS" "$LK_SUPP" "$LK_SUPPCAT")"
         echo "FAIL: check '$wcheck' [$wcat] is recorded FAIL_WAIVED at ts $wts under the ARCHIVED SUPPRESSED" >&2
-        echo "      entry '$wshort', which is not in force: **Expires after:** ${LK_EXPIRES:-(none)}," >&2
+        echo "      VIOLATION entry '$wshort', which is not in force: **Expires after:** ${LK_EXPIRES:-(none)}," >&2
         echo "      authorized ${LK_AUTHTS:-(no timestamp)}, $wel gate(s) that recorded this check since, clock $SL_NOW ($SL_CLOCK_SRC)." >&2
         echo "      In force means an expiry in 1..3, an authorization not later than the clock, and no" >&2
         echo "      more gates that recorded this check than the expiry. Moving a suppression into the" >&2
@@ -1296,7 +1297,7 @@ while IFS="$(printf '\t')" read -r wcat wcheck wts wid; do
     fi
     bad=$((bad + 1))
     echo "FAIL: check '$wcheck' [$wcat] is recorded FAIL_WAIVED at ts $wts under waiver_id" >&2
-    echo "      '$wid', which names NO entry in $ESCALATIONS. A waiver is an escalation entry's" >&2
+    echo "      VIOLATION '$wid', which names NO entry in $ESCALATIONS. A waiver is an escalation entry's" >&2
     echo "      header verbatim after its '## ' (rules.waiver_id); one that resolves to nothing" >&2
     echo "      waives nothing, and the check is a FAIL." >&2
     continue
@@ -1310,7 +1311,7 @@ while IFS="$(printf '\t')" read -r wcat wcheck wts wid; do
       if [ "$wsupp" != "$wcheck" ] || [ "${wscat:-core}" != "$wcat" ]; then
         bad=$((bad + 1))
         echo "FAIL: check '$wcheck' [$wcat] is recorded FAIL_WAIVED under the SUPPRESSED entry" >&2
-        echo "      '$wid', which suppresses [${wscat:-core}] '$wsupp' and nothing else. A suppression" >&2
+        echo "      VIOLATION '$wid', which suppresses [${wscat:-core}] '$wsupp' and nothing else. A suppression" >&2
         echo "      waives the check it names." >&2
       fi
       # Its lifetime is the expiry arm's, applied to this entry in section 6 above.

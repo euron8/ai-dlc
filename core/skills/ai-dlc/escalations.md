@@ -274,7 +274,7 @@ recorded a row for the suppressed `[catalog] check` since the authorization
 timestamp, counted as `**Expires after:**` defines above, a still-failing named
 check is a live failure again and the gate must obtain fresh authorization. The prior
 citation may not be re-cited; re-suppression is a new entry with a new operator
-turn. Enforced by `scripts/ai-dlc/validate-suppression-lifetime.sh` at Check 2,
+turn. Enforced by `scripts/ai-dlc/validate-suppression-lifetime.sh` at Check 2t,
 which counts those gates from `gate-metrics.jsonl` and re-reads the named
 check's own recorded verdict — the PREVIOUS gate's, since Check 12 writes that
 file after Check 2, and the FAIL names the row's `ts` — so a suppression whose cause has genuinely been
@@ -301,7 +301,7 @@ archival rule below moves only `RESOLVED` and `OVERRIDDEN` entries, so no step
 moves a `SUPPRESSED` one, and moving it by hand is off-protocol. It also buys
 nothing, even when it was the last entry and `pending.md` is left absent or empty
 beside the archive: when a check's latest row is `FAIL_WAIVED` under a `SUPPRESSED` entry
-found only in `pending-archive.md`, Check 2 judges that entry as it judges a live
+found only in `pending-archive.md`, Check 2t judges that entry as it judges a live
 waiver. A waiver of another target fails; one stood down by an in-force
 re-suppression in `pending.md` prints the same `WARN: superseded:` line; any
 other that is not in force fails. An archived `OVERRIDDEN` waiver is still
@@ -313,14 +313,14 @@ are adopted only through Check 26, whose validator asks the same script
 recorded stays recorded, and an in-force entry naming `[<catalog>] <check-id>`
 in the verdict's own catalog is what lets the gate proceed past it. An entry
 that names the wrong catalog, is malformed, or is past its lifetime covers
-nothing there, exactly as at Check 2.
+nothing there, exactly as at Check 2t.
 
 **In force also means not dated in the future.** The lifetime counts gates
 recorded after the authorization timestamp, so an entry authorized at a future
 date would count none until then and never expire. An entry whose
 `**Operator authorization:**` timestamp is more than two hours (7200 s, a fixed
 bound) later than the clock is not in force anywhere: `--in-force` does not list
-it, it supersedes nothing, it acquits no terminal entry, and at Check 2 it fails
+it, it supersedes nothing, it acquits no terminal entry, and at Check 2t it fails
 by name. Write the timestamp of the operator turn itself.
 
 **AC verification-category-change disclosure.** When resolving a

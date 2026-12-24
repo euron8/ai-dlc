@@ -340,6 +340,10 @@ otherwise to `standard` (Rule 8). Record the revised value with
 `snapshot-update.sh --set validation_intensity <value> 'Sprint Context'`
 before the first gate.
 
+The story gate's Check 24 run refuses a `carry-over-single` declaration with more
+than 2 story files in `stories/`, or on a variant that is not `carry-over`, and
+reads the revised value from the pipeline snapshot.
+
 **Intensity gate for carry-over-single.** When
 `validation_intensity == carry-over-single`, skip `/bmad-create-epics-and-stories`
 and create stories directly from carry-over items. The carry-over-evaluation

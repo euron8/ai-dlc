@@ -9,6 +9,7 @@
 144 core/scripts/partition-document.sh
 0 core/scripts/merge-adversarial-shards.sh
 # Re-measured (BL-878, item b) by one counted seed: the receipts ask the validator in process through vac-inproc.sh (inproc row), so no start of it remains and its start row is gone.
-126 inproc:core/scripts/validate-adversarial-convergence.sh
+# BL-819 (the six cells l-rv-a to l-rv-f, one in-process pass each): the validator's inproc row 126 -> 132; one counted seed.
+132 inproc:core/scripts/validate-adversarial-convergence.sh
 6 inproc:core/scripts/partition-document.sh
 1 inproc:core/scripts/merge-adversarial-shards.sh

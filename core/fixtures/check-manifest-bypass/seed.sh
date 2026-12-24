@@ -45,6 +45,7 @@ actually present in context:
 <!-- CHECK_LOADED: 2 -->
 <!-- CHECK_LOADED: 2a -->
 <!-- CHECK_LOADED: 2c -->
+<!-- CHECK_LOADED: 2t -->
 <!-- CHECK_LOADED: 3 -->
 <!-- CHECK_LOADED: 4 -->
 <!-- CHECK_LOADED: 7 -->

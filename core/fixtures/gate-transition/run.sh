@@ -937,11 +937,11 @@ st_cp() { # close, story 3-1, its slugged verdict older than the storyless one: 
 # check22-waiver line recorded. G3Q (rc 1, no lines) is its refusing twin.
 C22HDR='[S1-CHECK22-GT-OVERRIDE] fixture waiver'
 # The naming entry, seeded just before G3W: trailing blanks on one body line and a trailing blank line, which the
-# digest's normalisation drops. C22DG is that normalised entry's blob id, the digest gate 3 must record.
+# digest's normalisation drops. Every status is in the closed set: gate 3's row 2c runs the real vocabulary script here. C22DG is that normalised entry's blob id, the digest gate 3 must record.
 c22_entry() {
   mkdir -p "$L/docs/escalations" || return 1
   { printf '# Escalations\n\n## %s\n**Status:** OVERRIDDEN\nNames toolu_GTX1.   \n%s\n\n' "$C22HDR" "${1:-}"
-    printf '## [S1-OTHER] another entry\n**Status:** OPEN\n'; } > "$L/docs/escalations/pending.md"
+    printf '## [S1-OTHER] another entry\n**Status:** DECIDED_AUTONOMOUSLY\n'; } > "$L/docs/escalations/pending.md"
 }
 C22DG="$(printf '## %s\n**Status:** OVERRIDDEN\nNames toolu_GTX1.\n' "$C22HDR" | git hash-object --stdin)"
 [ -n "$C22DG" ] || { echo "FIXTURE BROKEN: git hash-object gave no digest" >&2; exit 2; }
@@ -1867,6 +1867,82 @@ else
   if [ "$GRC" = 0 ] && grep -q '^GATE-RESULT 2c SKIP .*reason=empty' "$GRW/vocs.out"; then ok "VOCS no pending.md: exit 0, row 2c SKIP reason=empty"
   else bad "VOCS rc=$GRC: $(grep -E '^(GATE-RESULT|REMEDY|gate-run:)' "$GRW/vocs.out" | tr '\n' ' ' | cut -c1-500)"; fi
   cp "$GRW/pending.voc" "$VOCP"; rm -f "$GRR/.claude/skills/ai-dlc/gates/toy5.arms"
+fi
+
+# VOCG (BL-819): implementation gate 3's own row 2c, taken from the real implementation-g3.arms and run from a toy arms file.
+#   VOCI that row is byte-identical to planning.arms's, the row VOCR holds the other three gates to.
+#   VOCG two off-set statuses after an in-set one: exit 1, REMEDY 2c names both path:line and not the in-set entry's. A row that goes
+#   through verdict.sh names none: its failing lines carry a line-number prefix gate_run.py does not read as failing. control: the
+#   in-set entry in the same file; VOCP is the PASS twin of the same script. A consumer whose arms file predates the direct row SKIPs.
+VOCGR="$(awk -F'\t' '$1 == "2c"' "$GRR/.claude/skills/ai-dlc/gates/implementation-g3.arms")"
+if ! fx_dist_layout "$HERE" && case "$VOCGR" in ''|*verdict.sh*) true ;; *) false ;; esac; then
+  echo "  SKIP  VOCG -- the installed implementation-g3.arms predates the direct row 2c"
+else
+  VOCM="$(awk -F'\t' '$1 == "2c"' "$GRR/.claude/skills/ai-dlc/gates/planning.arms")"
+  [ -n "$VOCGR" ] && [ "$VOCGR" = "$VOCM" ] && ok "VOCI implementation-g3.arms carries planning.arms's row 2c byte for byte" \
+    || bad "VOCI implementation-g3.arms row 2c [$VOCGR] is not planning.arms's [$VOCM]"
+  VOCGP="$GRR/docs/escalations/pending.md"; cp "$VOCGP" "$GRW/pending.vocg" || { echo "FIXTURE BROKEN: VOCG pending copy" >&2; exit 2; }
+  printf '# gate_type: implementation\n%s\n' "$VOCGR" > "$GRR/.claude/skills/ai-dlc/gates/toyg3.arms"
+  printf '# Escalations\n\n## [S7-VOCG-A] in the set - 2026-11-20\n**Status:** RESOLVED\n\n## [S7-VOCG-B] off the set - 2026-11-20\n**Status:** CLOSED_BY_LEAD\n\n## [S7-VOCG-C] off the set too - 2026-11-20\n**Status:** WONTFIX_BY_LEAD\n' > "$VOCGP"
+  rm -rf "$GRR/_bmad-output/.gate-checkpoint"
+  gr_run vocg arms --gate toyg3 --sprint 7 --step implementation.md
+  VOCM="$(grep '^REMEDY 2c ' "$GRW/vocg.out")"
+  if [ "$GRC" = 1 ] && grep -q '^GATE-RESULT 2c FAIL ' "$GRW/vocg.out" && grep -qF 'docs/escalations/pending.md:7 ' <<< "$VOCM" \
+    && grep -qF 'docs/escalations/pending.md:10 ' <<< "$VOCM" && ! grep -qF 'docs/escalations/pending.md:4 ' <<< "$VOCM"; then
+    ok "VOCG implementation gate 3's row 2c over two off-set statuses: exit 1, REMEDY 2c names docs/escalations/pending.md:7 and :10, not :4"
+  else bad "VOCG rc=$GRC: $(grep -E '^(GATE-RESULT|REMEDY|gate-run:)' "$GRW/vocg.out" | tr '\n' ' ' | cut -c1-500)"; fi
+  cp "$GRW/pending.vocg" "$VOCGP"; rm -f "$GRR/.claude/skills/ai-dlc/gates/toyg3.arms"; rm -rf "$GRR/_bmad-output/.gate-checkpoint"
+fi
+
+# LT (BL-819): row 2t, the suppression lifetimes, taken from the real arms files and run from a toy arms file over the real script.
+#   LTR planning, story, sprint-review, retro and bug-investigation carry one identical row 2t and implementation-g3.arms none
+#       (gate-transition.sh runs the script there). A consumer whose five arms files all predate the row SKIPs the group.
+#   LTF an expired suppression of check 32, recorded FAIL at two gates since: exit 1, nonce=-, no OPEN, REMEDY 2t names that entry
+#       and not the RESOLVED one before it. control: LTC, LTM.
+#   LTC LTF's file plus a fresh SUPPRESSED entry for the same check: exit 0, row 2t PASS citing the supersession. control: LTF.
+#   LTM LTF's pending.md with no gate-metrics.jsonl: exit 0, row 2t PASS over one suppression, zero gates. control: LTF.
+#   LTS no pending.md: exit 0, row 2t SKIP reason=empty. control: LTF (the same row reads the file when it is there).
+LTROW=""; LTN=0; LTSAME=1
+for _t in planning story sprint-review retro bug-investigation; do
+  _r="$(awk -F'\t' '$1 == "2t"' "$GRR/.claude/skills/ai-dlc/gates/$_t.arms")"
+  [ -n "$_r" ] || continue
+  LTN=$((LTN + 1)); [ -n "$LTROW" ] || LTROW="$_r"; [ "$_r" = "$LTROW" ] || LTSAME=0
+done
+if [ "$LTN" = 0 ] && ! fx_dist_layout "$HERE"; then
+  echo "  SKIP  LT -- the installed arms files predate row 2t"
+else
+  LTG3="$(awk -F'\t' '$1 == "2t" || $1 == "2c" { printf "%s ", $1 }' "$GRR/.claude/skills/ai-dlc/gates/implementation-g3.arms")"
+  [ "$LTN" = 5 ] && [ "$LTSAME" = 1 ] && [ "$LTG3" = "2c " ] && ok "LTR planning, story, sprint-review, retro and bug-investigation carry one identical row 2t; implementation-g3 carries 2c and no 2t" \
+    || bad "LTR row 2t is in $LTN of 5 arms files, identical=$LTSAME, implementation-g3 rows=[$LTG3]: [$LTROW]"
+  LTP="$GRR/docs/escalations/pending.md"
+  cp "$LTP" "$GRW/pending.lt" && cp "$GRM" "$GRW/metrics.lt" && [ ! -e "$GRR/docs/escalations/pending-archive.md" ] || { echo "FIXTURE BROKEN: LT world" >&2; exit 2; }
+  printf '# gate_type: planning\n%s\n' "$LTROW" > "$GRR/.claude/skills/ai-dlc/gates/toylt.arms"
+  lt_sup() { printf '\n## %s\n**Status:** SUPPRESSED\n**Suppresses:** [core] 32 — BMAD invocation ids resolve\n**Expires after:** 1 gates\n**Operator authorization:** %s | "Override, proceed, file backlog item"\n' "$1" "$2"; }
+  lt_run() { # <cell>
+    rm -rf "$GRR/_bmad-output/.gate-checkpoint"; gr_run "$1" arms --gate toylt --sprint 7 --step requirements.md
+    LTM="$(grep '^REMEDY 2t ' "$GRW/$1.out")"; LTL="$(grep '^GATE-RESULT 2t ' "$GRW/$1.out")"
+  }
+  lt_gates() { local t; for t in 2026-05-01T01:00:00Z 2026-05-02T01:00:00Z; do printf '{"v":1,"sprint":7,"gate":"planning","phase":"requirements","ts":"%s","sha":"d","catalog":"core","check":"32","title":"t","verdict":"FAIL","defect_class":null,"evidence":"e","tok_slice":1}\n' "$t"; done > "$GRM"; }
+  lt_bad() { bad "$1 rc=$GRC: $(grep -E '^(GATE-RESULT|REMEDY|GATE-RUN|gate-run:)' "$GRW/$2.out" | tr '\n' ' ' | cut -c1-600)"; }
+  { printf '# Escalations\n\n## [S7-LT-A] a closed question - 2026-04-29\n**Status:** RESOLVED\n'; lt_sup '[S7-LT-B] the expired suppression - 2026-04-30' 2026-04-30T00:00:00Z; } > "$LTP"
+  lt_gates
+  lt_run ltf
+  if [ "$GRC" = 1 ] && grep -q '^GATE-RUN toylt arms FAIL nonce=- ' "$GRW/ltf.out" && [ "$(gr_ckpt)" = 0 ] && [[ "$LTL" == 'GATE-RESULT 2t FAIL '* ]] \
+    && grep -qF "suppression of check '32' is past its lifetime" <<< "$LTM" && grep -qF 'VIOLATION entry: ## [S7-LT-B] the expired suppression - 2026-04-30' <<< "$LTM" && ! grep -qF 'S7-LT-A' <<< "$LTM"; then
+    ok "LTF an expired suppression of a still-failing check: exit 1, no nonce, no OPEN, REMEDY 2t names [S7-LT-B] alone"
+  else lt_bad LTF ltf; fi
+  rm -f "$GRM"; lt_run ltm
+  if [ "$GRC" = 0 ] && [[ "$LTL" == 'GATE-RESULT 2t PASS '*' suppressed=1 '*' gates_recorded=0 '* ]]; then ok "LTM the same pending.md with no gate-metrics.jsonl: exit 0, row 2t PASS over suppressed=1, gates_recorded=0"
+  else lt_bad LTM ltm; fi
+  lt_gates
+  lt_sup '[S7-LT-C] the renewal - 2026-05-02' 2026-05-02T02:00:00Z >> "$LTP"
+  lt_run ltc
+  if [ "$GRC" = 0 ] && [[ "$LTL" == 'GATE-RESULT 2t PASS '*"WARN: superseded: check '32' "*'[S7-LT-B]'* ]]; then ok "LTC a fresh SUPPRESSED entry for the same check: exit 0, row 2t PASS, [S7-LT-B] superseded"
+  else lt_bad LTC ltc; fi
+  rm -f "$LTP"; lt_run lts
+  if [ "$GRC" = 0 ] && [[ "$LTL" == 'GATE-RESULT 2t SKIP '*'reason=empty'* ]]; then ok "LTS no pending.md: exit 0, row 2t SKIP reason=empty"
+  else lt_bad LTS lts; fi
+  cp "$GRW/pending.lt" "$LTP"; cp "$GRW/metrics.lt" "$GRM"; rm -f "$GRR/.claude/skills/ai-dlc/gates/toylt.arms"; rm -rf "$GRR/_bmad-output/.gate-checkpoint"
 fi
 
 # GRS (BL-1209): a repeated --series at a gate checks EVERY series, not only the last. Row 24 of gate toy3 is a stub that

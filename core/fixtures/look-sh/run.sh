@@ -516,6 +516,15 @@ if [ "$RC" -eq 0 ] && grep -q ' merged round rv-p3: ' "$SNAP" && [ "$(grep -c '^
    && hasre '^OPEN-ITEM-NOT-CLOSED 2 ' && hasre "^close the one this round opened: scripts/ai-dlc/snapshot-update.sh .*--close-item "; then
   ok "round-run merge with two open items naming the round: the activity line is written, neither item is closed, and both are printed with the command that closes one"
 else bad "round-run two items: rc=$RC out=[$OUT] snap=[$(cat "$SNAP")]"; fi
+# The snapshot without the heading --activity writes under: the real snapshot-update.sh refuses on stderr.
+rr_snap "fan-out round rv-p3 since 200"
+grep -vxF '## Recent Activity' "$WORK/snap.was" > "$SNAP"; cp "$SNAP" "$WORK/snap.was"
+rr d-snaperr 0 "$MLINE" merge -- "$DP/shards/rv-p3"
+if [ "$RC" -eq 0 ] && hasre '^SNAPSHOT-NOT-WRITTEN snapshot-update\.sh exit 2 \(its reason is above\); the command: ' \
+   && grep -qxF 'stub stderr' "$WORK/d-snaperr.err" && cmp -s "$SNAP" "$WORK/snap.was" \
+   && grep -qxF 'snapshot-update: REFUSED: --activity: the snapshot has no section for it (rc 6); check the heading named, or add the section first with --section-add <heading>' "$WORK/d-snaperr.err"; then
+  ok "round-run merge, snapshot refused: snapshot-update.sh's own reason is on stderr beside the merge's line, as SNAPSHOT-NOT-WRITTEN says"
+else bad "round-run snapshot refusal: rc=$RC out=[$OUT] err=[$(cat "$WORK/d-snaperr.err")]"; fi
 rr_snap "fan-out round rv-p3 since 200"
 rr d-refuse 2 "REFUSED: shard 2 is missing
 " merge -- "$DP/shards/rv-p3"
@@ -545,4 +554,4 @@ if [ "$RC" -eq 0 ] && hasre '^PLAN-NOT-WRITTEN ' && has "record $DP/big-repair.m
   ok "round-run join with no plan line and no snapshot: both are rows, the digest still prints from the record's directory, and the exit is 0"
 else bad "round-run no snapshot: rc=$RC out=[$OUT] err=[$(cat "$WORK/d-nosnap.err")]"; fi
 
-report_end look-sh 34
+report_end look-sh 35

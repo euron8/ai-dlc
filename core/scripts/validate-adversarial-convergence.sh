@@ -3644,7 +3644,10 @@ fi
 #              `s<N>/` directory. That string test is the whole cost for every other series.
 #   K          `*.md` in `s<N>/stories/`, counted as arm K counts (`k_count_md`, the merge's own
 #              set). K = 0 is silent: no stories, nothing elicited.
-#   intensity  `validation_intensity:` from the first of `s<N>/sprint-status.yaml`, the planning
+#   intensity  the pipeline snapshot's `validation_intensity` when its `sprint_id` is N and the value is
+#              a Rule 8 intensity (`l_snap`): a revision is recorded there and nowhere else. Otherwise
+#              (another sprint, `none`, absent, off-table) `validation_intensity:` from the first of
+#              `s<N>/sprint-status.yaml`, the planning
 #              canonical, the implementation canonical whose `sprint:` is N. Only `full` owes
 #              Advanced Elicitation (SKILL.md Rule 8's table); the other three are NOT-OWED.
 #              Unresolved or off-table is PENDING, never a finding.
@@ -3669,6 +3672,15 @@ fi
 #                    duplicate ordinal, `cross.md` beside the complete `cross-1..G`, or any cross
 #                    file where none is owed);
 #                (e) owed-absent -- `full`, no record and no shard dir.
+#
+# INTENSITY REVISION, the second verdict of this arm: Rule 8 ends `carry-over-single` past 2 stories and
+# assigns it only to the carry-over variant. Over the intensity resolved above and K, FAIL when it is
+# `carry-over-single` and (i) K > 2, or (ii) the snapshot's `pipeline_variant` is set, not `none` and not
+# `carry-over` (route.md's variant list holds that one carry-over name). `full` versus `standard` is NOT
+# judged: no script knows the service code paths. Known false positive: a `.md` file in `stories/`
+# that is not a story is counted, and the message says to move it out. It is judged only when the
+# snapshot's `sprint_id` is N, the CURRENT sprint, so a re-run over an old series is silent; an absent or
+# `none` variant is silent. It carries no era: the current sprint can still be revised.
 #
 # A RECORD IS JUDGED BY THE RULE OF THE RELEASE IT WAS PRODUCED UNDER. Item 2's sharded shape
 # shipped at L_RELEASE (0.782.0, 6fe903b6); a single voice over two or more stories was legal before
@@ -3769,6 +3781,25 @@ fi
 # most real dirs fall to the first row and are judged exactly as before. A single-voice record (no
 # shard dir) records no K and is judged as today.
 L_RELEASE="0.782.0"
+
+# $1 pipeline-snapshot.md -> L_SN (its sprint_id's digits), L_SI (validation_intensity) and L_SVAR
+# (pipeline_variant), each the first word of the FIRST column-0 bullet of that key, emphasis and backticks
+# dropped (gate_run.py's compose_entry reads the same bullet). Fork-free; all empty when there is no file.
+l_snap() {
+  L_SN=""; L_SI=""; L_SVAR=""; l_smk='[!*`"[:space:]]'
+  [ -f "$1" ] && [ -r "$1" ] || return 0
+  while IFS= read -r l_sl || [ -n "$l_sl" ]; do
+    case "$l_sl" in [-*]*sprint_id*:*|[-*]*validation_intensity*:*|[-*]*pipeline_variant*:*) ;; *) continue ;; esac
+    l_sk="${l_sl%%:*}"; l_sk="${l_sk//[-*[:space:]]/}"
+    l_sv="${l_sl#*:}"; l_sv="${l_sv#"${l_sv%%$l_smk*}"}"; l_sv="${l_sv%%[!A-Za-z0-9-]*}"
+    case "$l_sk" in
+      sprint_id) [ -n "$L_SN" ] || L_SN="${l_sv%%[!0-9]*}" ;;
+      validation_intensity) [ -n "$L_SI" ] || L_SI="$l_sv" ;;
+      pipeline_variant) [ -n "$L_SVAR" ] || L_SVAR="$l_sv" ;;
+    esac
+    [ -z "$L_SN" ] || [ -z "$L_SI" ] || [ -z "$L_SVAR" ] || break
+  done < "$1"
+}
 
 l_records() {  # $1 sprint dir -> L_RECS, the elicitation record basenames (repair records excluded)
   L_RECS=""
@@ -4053,7 +4084,11 @@ if [ -n "$l_sd" ] && [ "$K_COUNT" -ge 1 ]; then
 
   l_term="${LAST_FILE##*/}"
   l_int=""; l_int_src=""
-  for l_ss in "$l_sd/sprint-status.yaml" "${l_sd%/*}/sprint-status.yaml" "${l_sd%/*/*}/implementation-artifacts/sprint-status.yaml"; do
+  l_snap "${l_sd%/*/*}/pipeline-snapshot.md"
+  if [ "$L_SN" = "$l_n" ]; then
+    case "$L_SI" in full|standard|lightweight|carry-over-single) l_int="$L_SI"; l_int_src="${l_sd%/*/*}/pipeline-snapshot.md" ;; esac
+  fi
+  [ -n "$l_int" ] || for l_ss in "$l_sd/sprint-status.yaml" "${l_sd%/*}/sprint-status.yaml" "${l_sd%/*/*}/implementation-artifacts/sprint-status.yaml"; do
     [ -f "$l_ss" ] || continue
     l_row="$(awk '
       function val(s) { sub(/^[^:]*:[ \t]*/, "", s); sub(/[ \t]+#.*$/, "", s); gsub(/"/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -4063,6 +4098,14 @@ if [ -n "$l_sd" ] && [ "$K_COUNT" -ge 1 ]; then
     [ "${l_row%% *}" = "$l_n" ] || continue
     l_int="${l_row#* }"; l_int_src="$l_ss"; break
   done
+  # INTENSITY REVISION (see the header): the current sprint only.
+  if [ "$L_SN" = "$l_n" ] && [ "$l_int" = carry-over-single ]; then
+    [ "$l_k" -le 2 ] || err "L -- INTENSITY REVISION" "s${l_n}: validation_intensity is carry-over-single with ${l_k} story file(s) in ${l_sd}/stories; Rule 8 ends carry-over-single past 2 stories: revise to full when 3 or more stories touch service code paths, otherwise to standard, with snapshot-update.sh --set validation_intensity <value> 'Sprint Context' (a .md in that directory that is not a story counts: move it out)."
+    case "$L_SVAR" in
+      ""|none|carry-over) ;;
+      *) err "L -- INTENSITY REVISION" "s${l_n}: validation_intensity is carry-over-single on pipeline_variant ${L_SVAR}; Rule 8: carry-over-single may only be assigned to carry-over variants. Record the intensity the stories owe with snapshot-update.sh --set validation_intensity <value> 'Sprint Context'." ;;
+    esac
+  fi
   l_records "$l_sd"
   l_rec=0; [ -z "$L_RECS" ] || l_rec=1
   l_xd="$l_sd/shards/stories-elicitation"
@@ -4076,7 +4119,7 @@ if [ -n "$l_sd" ] && [ "$K_COUNT" -ge 1 ]; then
   fi
   l_pending=""; l_want=""
   if [ -z "$l_int" ]; then
-    l_pending="no sprint-status.yaml beside ${l_sd} declares sprint ${l_n} with a validation_intensity"
+    l_pending="no sprint-status.yaml beside ${l_sd} declares sprint ${l_n} with a validation_intensity, and pipeline-snapshot.md records none for it"
   elif [ "$l_int" = "full" ] && [ "$l_k" -ge 2 ] && [ "$l_dir" -eq 1 ]; then
     # The want set, from its owners. Absence of either sibling is never a failure (K2's rule).
     l_merge="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/merge-adversarial-shards.sh"

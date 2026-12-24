@@ -242,6 +242,8 @@ empty evidence, a bad envelope, a nonce mismatch, or any `FAIL` blocks the gate.
   entry. That run decided the SCRIPT arm, not the judgment, and `--expected` printed the check
   anyway — which is the answer about scope. Adjudicate it like any other: the script's result
   is evidence you may cite, never a reason to omit the id.
+- **Never run the suppression-lifetime script under Check 2.** It is Check 2t, decided at gate
+  entry before your dispatch.
 
 ## Escalation
 

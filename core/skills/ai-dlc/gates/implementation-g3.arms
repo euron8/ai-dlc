@@ -3,8 +3,8 @@
 # The implementation gate-3 rows: the manifest's `universal` row plus its `implementation` row, nothing else (g1 and g2 own the complement).
 # Run by `gate-run.sh arms --gate implementation-g3` (gate-transition.sh <story> 3 makes that call), `{WORKTREE}` is its --worktree: the frozen dev worktree.
 # kind `judgment` rows go to the one adjudicator seat (shard 1/1). Class per row = adjudication_by_gate[implementation], else adjudication.
-# Rows for 17 (one arm per bug-fix-oneshot slug) is absent: it does not fit one argv row. 2c, 5, 17 and 22 each run a second script or a script half in gate-transition.sh
-# (suppression-lifetime; check-stories and derive-stories --check; provenance; validate-spawn-ledger.sh): one row holds one arm, and gate-transition.sh runs those and no row's arm.
+# Rows for 17 (one arm per bug-fix-oneshot slug) is absent: it does not fit one argv row. Row 2t is absent: gate-transition.sh runs its script. 5, 17 and 22 each run a second script or a script half there
+# (check-stories and derive-stories --check; provenance; validate-spawn-ledger.sh): one row holds one arm, and gate-transition.sh runs those and no row's arm.
 # Row 22 is that block's: gate-transition.sh records its ledger row (PASS, SKIP pre-ledger or new-waiver, WAIVED for a standing waiver). 22r, its routing and new-waiver half, is a judgment row on every gate 3.
 # Row 5 is check-stories over the frozen worktree for the gated story only (--story {STORY}, matched by story file, never by key); gate-transition.sh runs
 # derive-stories --check with the same filter there, and both scripts unfiltered on the lead checkout. Exit 5 (skip=rc5,
@@ -16,7 +16,7 @@
 1	judgment	-	-
 2	judgment	-	-
 2a	script	validate-escalation-resolution.sh --escalations docs/escalations/pending.md --sprint {SPRINT} --transcript-dir {TRANSCRIPT_DIR}	legacy	skip=empty
-2c	script	verdict.sh validate-escalation-status-vocabulary docs/escalations/pending.md	legacy	skip=empty
+2c	script	validate-escalation-status-vocabulary.sh docs/escalations/pending.md	legacy	skip=empty
 3	judgment	-	-
 4	script	validate-gate3-tables.sh 4 {STORIES:--story-file} --base {BASE} --sha {SHA} --root {WORKTREE}	native
 5	script	sprint-status.sh check-stories --root {WORKTREE} --sprint {SPRINT} --story {STORY} --lead-root {ROOT}	legacy	skip=rc5

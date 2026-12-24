@@ -2,10 +2,10 @@
 # output), BL-819 N4. The starts are run.sh itself and the readers look.sh runs as programs (sprint-status.sh
 # list-stories and story-status, wait-for-deliverable.sh --status, gate-slice.sh). inproc rows (fx_inproc, one per
 # pass): the source once and each of the 28 lk_main calls.
-# BL-819 (batch 286, LEADHOURS): seven `round --dir` calls, and seven in-process passes of round-run.sh, which start its
-# stubs, look.sh (once per round it reports, five) and snapshot-update.sh with its checks.
-45 *
-5 core/scripts/look.sh
+# BL-819 (batch 286, LEADHOURS): seven `round --dir` calls, and eight in-process passes of round-run.sh, which start its
+# stubs, look.sh (once per round it reports, six) and snapshot-update.sh with its checks.
+49 *
+6 core/scripts/look.sh
 0 core/scripts/round-run.sh
 29 inproc:core/scripts/look.sh
-7 inproc:core/scripts/round-run.sh
+8 inproc:core/scripts/round-run.sh
