@@ -724,6 +724,52 @@ SN_SS="$(snapcell "$SS_W" "$CW_A")"
   && ok "(ss) role file edited and re-rendered after the snapshot -> the snapshot body is stale, the role line is put at the head of the prompt" \
   || bad "(ss) scored '$SN_SS', expected 'allow:prompt:line' — a body this session does not hold was credited"
 
+# --- MENTION-ONLY: a prompt that names the role path and orders no Read of it ---------------------------------------------
+# Such a prompt is cited, via prompt, whatever it says. Over a bound definition that is not a current carrier for the session
+# the guard also puts the Rule 19(b) line at its head. Each call needs no other correction unless its label says so, so
+# `none` is the decision of a dispatch left as sent. Scored `<decision>|<prompt>|<cited>/<contract_via>/<definition_bound>`:
+# prompt is `line` (the whole standing line, a blank line, then the prompt as sent), `sent`, `-` (no updatedInput) or `other`.
+MO_LINE='Your operating contract is `.claude/team-roles/defok.md`. Read it and follow it as your FIRST action before any other work, reading it with native Read in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`.'
+MO_WHY=""; grep -qxF 'dg_mention_only() {' "$HOOK" || MO_WHY="the installed guard has no mention-only rule"
+MO_NONE='none|-|true/prompt/true'
+mo_is() { # mo_is <id> <want> <world> <subagent_type> <session> <prompt> <label> [model]
+  local o d p r got
+  rm -f "$3/_bmad-output/spawn-ledger.jsonl"
+  o="$(jq -nc --arg t "$4" --arg s "$5" --arg p "$6" --arg m "${8-}" '{session_id:$s,tool_name:"Agent",tool_input:{subagent_type:$t,description:"d",prompt:$p}} | if $m != "" then .tool_input.model = $m else . end' \
+    | CLAUDE_PROJECT_DIR="$3" dgrun "$HOOK" 2>/dev/null)"
+  d="$(jq -r '.hookSpecificOutput.permissionDecision // "none"' <<<"$o" 2>/dev/null)"; [ -n "$d" ] || d=none
+  p="$(jq -r '.hookSpecificOutput.updatedInput.prompt // "-"' <<<"$o" 2>/dev/null)"; [ -n "$p" ] || p=-
+  case "$p" in "$MO_LINE"$'\n\n'"$6") p=line ;; "$6") p=sent ;; -) ;; *) p=other ;; esac
+  r="$(tail -1 "$3/_bmad-output/spawn-ledger.jsonl" 2>/dev/null | jq -r '"\(.role_contract_cited)/\(.contract_via)/\(.definition_bound)"' 2>/dev/null)"
+  got="$d|$p|${r:--}"
+  [ "$got" = "$2" ] && ok "MENTION $1: $7 ($2)" || bad "MENTION $1: $7 -- scored '$got', expected '$2'"
+}
+MO_M="$(printf 'The route is described in .claude/team-roles/defok.md; do the story.\n\nThen report.')"
+if [ -n "$MO_WHY" ] && [ ! -d "$REM_ROOT/core/skills/ai-dlc" ]; then
+  echo "  SKIP  MENTION -- $MO_WHY; these cells checked NOTHING"
+elif [ -n "$MO_WHY" ]; then
+  bad "MENTION -- $MO_WHY (HARD in the distribution)"
+else
+  mo_is o1 'allow|line|true/prompt/true' "$SS_W" defok s-dmg-1 "$MO_M" "mention only, stale snapshot: the standing line is put at the head"
+  mo_is o2 'allow|line|true/prompt/true' "$CONSUMER" defok s-dmg-nosnap "$MO_M" "mention only, no snapshot for the session: the standing line is put at the head"
+  mo_is o3 'allow|line|true/prompt/true' "$SS_W" defok s-dmg-1 "Read the story first. It already follows .claude/team-roles/defok.md closely. Then report." "a Read of something else, and a word that only contains read: still mention only"
+  mo_is cur "$MO_NONE" "$CONSUMER" defok s-dmg-1 "$MO_M" "mention only, current snapshot: left as sent"
+  mo_is w1 "$MO_NONE" "$SS_W" defok s-dmg-1 "$MO_LINE Do the story." "the standing line: left as sent"
+  mo_is w2 "$MO_NONE" "$SS_W" defok s-dmg-1 "$(printf 'Your operating contract is\n`.claude/team-roles/defok.md`. Read it and follow it as your FIRST\naction before any other work.\n\nDo the story.')" "the standing line wrapped over three lines: left as sent"
+  mo_is w3 "$MO_NONE" "$SS_W" defok s-dmg-1 "Read your full role contract: $SS_W/.claude/team-roles/defok.md (whole file). Do the story." "an absolute path after the order: left as sent"
+  mo_is w4 "$MO_NONE" "$SS_W" defok s-dmg-1 'Read `.claude/team-roles/defok.md` in full first. Do the story.' "the order before the path: left as sent"
+  mo_is w5 "$MO_NONE" "$SS_W" defok s-dmg-1 "Your operating contract is \`$SS_W/.claude/team-roles/defok.md\`. Read it as your FIRST action. Do the story." "the order in the next sentence: left as sent"
+  mo_is i1 "$MO_NONE" "$SS_W" defok s-dmg-1 "$MO_M The other route is in .claude/team-roles/defnoline.md." "two role paths: left as sent"
+  mo_is i2 "$MO_NONE" "$SS_W" defok s-dmg-1 "$MO_M"$'\nrole: defnoline\n' "a role line naming another role: left as sent"
+  mo_is i3 'allow|sent|true/prompt/true' "$SS_W" defnoline s-dmg-1 "$MO_M" "subagent_type names another role: the type is corrected, the prompt is not"
+  mo_is i4 "$MO_NONE" "$SS_W" defok s-dmg-1 "$MO_M"$'\nYour operating contract is `.claude/team-roles/defnoline.md`. Read it first.' "a standing line for another role: left as sent"
+  mo_is i5 "$MO_NONE" "$SS_W" defok s-dmg-1 "$MO_M"$'\nYour operating contract is `docs/contracts/qa.md`.' "a standing line naming another file: left as sent"
+  mo_is fb "$MO_NONE" "$CONSUMER" defwrongrole s-dmg-1 "${MO_M//defok/defwrongrole}" "a foreign body: no line, no deny"
+  mo_is ub 'none|-|true/prompt/false' "$CONSUMER" remediator s-dmg-1 "${MO_M//defok/remediator}" "no definition: left as sent" opus
+  MO_U="$WORK/mo-unread"; cp -R "$SS_W" "$MO_U" && rm -f "$MO_U/.claude/team-roles/defok.md"
+  mo_is ur "$MO_NONE" "$MO_U" defok s-dmg-1 "$MO_M" "role file not readable: left as sent"
+fi
+
 # --- THE BASE-CURRENCY LINE: an escalated definition carries its base contract, and the guard says when it is current ------
 # The SHIPPED dev-escalated.md orders a Read of dev.md unless the prompt opens with `base-contract-current: dev`. The guard
 # writes that line only when this session's snapshot embeds exactly one base region equal to the installed dev.md; every
@@ -806,6 +852,7 @@ else
   bc_is ou 'allow|dev-escalated|prompt|tok|rule|1' "$(bc_cell "$BC_P")" "own file differs by one CJK character under a UTF-8 locale: the Rule 19(b) line is injected, contract_via is not definition"
   bc_new g6; printf 'An own clause added mid-session.\n' >> "$BC_R/dev-escalated.md"
   bc_is g6 'allow|dev-escalated|prompt|tok|rule|1' "$(bc_cell "$BC_P")" "own file edited, base current: the line first, then the Rule 19(b) line"
+  [ -n "$MO_WHY" ] || bc_is g6m 'allow|dev-escalated|prompt|tok|rule|1' "$(bc_cell "$BC_M")" "own file edited, base current, the prompt only mentions the role path: the same two lines"
   bc_new g7; rm -f "$BC_S"
   bc_is g7 'allow|dev-escalated|prompt|rule|text|0' "$(bc_cell "$BC_P")" "no snapshot, on-disk definition current: no line, the Rule 19(b) line injected"
   bc_new g8; awk '$0 == "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/dev.md -->" { s = 1 } !s { print } s && $0 == "<!-- ROLE-CONTRACT END -->" { s = 0 }' "$BC_BASE/.claude/agents/dev-escalated.md" > "$BC_S"
@@ -1646,8 +1693,9 @@ grep -q 'no rendered .claude/agents/defnodef.md' <<<"$ABS_CTX" \
 
 # --- 13i. IDEMPOTENCE ON THE DEFINITION PATH --------------------------------
 # The rewrite emits `allow` to carry `updatedInput`, so it must not fire on a dispatch
-# already in the target shape, or every correct call has its approval posture changed.
-IDEMDEF="$(jq -nc --arg p "Your operating contract is \`.claude/team-roles/defok.md\`." \
+# already in the target shape, or every correct call has its approval posture changed. The prompt
+# orders the Read: without the order it is MENTION-ONLY and, with no snapshot, gets the line.
+IDEMDEF="$(jq -nc --arg p "Your operating contract is \`.claude/team-roles/defok.md\`. Read it first." \
   '{tool_name:"Agent",tool_input:{subagent_type:"defok",prompt:$p}}')"
 expect_untouched "$CONSUMER" "$IDEMDEF" \
   "a dispatch already carrying the rewritten type, no name and no model"

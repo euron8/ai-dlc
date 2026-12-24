@@ -64,8 +64,9 @@
 #
 # EXIT STATUS:
 #   0  every definition written (default), or every one current (--check)
-#   1  --check only: a definition is missing, has drifted, is a stale projection of a role
-#      that left `aiDlcRoles`, or names a model key that resolves in no `aiDlcModels`
+#   1  --check only: a definition is missing, is not a generated one, has drifted, embeds a
+#      stale copy of its role file, is a generated file for a role that left `aiDlcRoles` or that
+#      renders no definition, or names a model key that resolves in no `aiDlcModels`
 #   2  REFUSAL: the root could not be resolved, jq is absent, or settings.json is present and
 #      unparseable. Nothing was read, so nothing is known.
 #   3  NOT APPLICABLE: no .claude/settings.json, or it declares no `aiDlcRoles`. This is a
@@ -79,6 +80,13 @@
 # two codes differently, and none of them re-derives the applicability test.
 #
 # --check NEVER WRITES, so it is safe to call from a gate.
+#
+# --check NAMES EACH CAUSE ON ITS OWN LINE. A file at a pinned role's name without the GENERATED
+# marker is named only as not generated. A generated file that differs is named on the role-file
+# line when an embedded contract differs, on the DRIFTED line when the rest of it differs (a
+# settings change or a hand edit), and on both when both do; one that differs in neither way is
+# named as DRIFTED, so exit 1 always names a definition. Write mode overwrites a file that is not
+# generated and prints its name.
 #
 # --role <r> LIMITS THE RUN TO ONE ROLE, in both modes. `--check --role <r>` exits 0 when that one
 # definition is current and 1 when it is missing, has drifted, or <r> has no rendered definition
@@ -161,6 +169,12 @@ fi
 # the full line is built from the prefix rather than written twice.
 GEN_PREFIX='<!-- AI/DLC GENERATED: rendered by scripts/ai-dlc/render-agent-definitions.sh'
 
+# The body lines outside the embedded contracts that depend on a role file being there: the first
+# two are alternatives (a role file, none), the third introduces the base contract.
+RF_EMBED_LINE='contract: its text follows below, between the ROLE-CONTRACT BEGIN and END markers, so you hold it without a Read. If your brief tells you to Read that file, Read that file in consecutive `offset`/`limit` chunks of at most 16 KB through its last line (when a chunk is refused for size, halve its limit): the file is then newer than the copy below. Read an appendix only when a pointer in the contract tells you to.'
+RF_READ_LINE='FIRST action before any other work, reading it with native Read in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`.'
+RF_BASE_LINE='The next region is a copy of the base contract. Use it only as the contract above says.'
+
 # The effort vocabulary. SAME FIVE LEVELS AS core/hooks/ai-dlc-dispatch-guard.sh's `PIN_EFFORT`
 # case and core/scripts/validate-spawn-ledger.sh; an invariant in the distribution binds the
 # three to one list. An unrecognised level is DROPPED, never rendered -- a definition carrying
@@ -229,6 +243,40 @@ contract_region() {
   printf '.\n'
 }
 
+# contract_remainder <role> < <definition> -> every line that no role file decides, then a `.` line: the definition without
+# the region of <role>, the region of <r> when <role> is `<r>-escalated`, and RF_BASE_LINE. A region goes whether or not
+# this render writes it, because a role file that stops asking for its base contract removes one. A region for any other
+# role stays. RF_EMBED_LINE and RF_READ_LINE each print as `PAIR`: every render writes exactly one of them, so a swap of
+# the two compares equal and a deleted one is a difference. Builtins only.
+contract_remainder() {
+  local _l _f=0 _b=""
+  case "$1" in ?*-escalated) _b="${1%-escalated}" ;; esac
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    if [ "$_f" = 1 ]; then
+      [ "$_l" != '<!-- ROLE-CONTRACT END -->' ] || _f=0
+      continue
+    fi
+    case "$_l" in
+      "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/$1.md -->") _f=1; continue ;;
+      "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/$_b.md -->") _f=1; continue ;;
+      "$RF_EMBED_LINE"|"$RF_READ_LINE") printf 'PAIR\n'; continue ;;
+      "$RF_BASE_LINE") continue ;;
+    esac
+    printf '%s\n' "$_l"
+  done
+  printf '.\n'
+}
+
+# is_unmarked <file> -> 0 when the file was read and carries no GENERATED marker. An unreadable file is not known to be
+# unmarked, so it answers 1. Builtins only.
+is_unmarked() {
+  local _l
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    case "$_l" in *"$GEN_PREFIX"*) return 1 ;; esac
+  done 2>/dev/null < "$1" || return 1
+  return 0
+}
+
 # render_one <role> <model-key> <effort-or-empty> <omit-true-or-empty> <disallowedTools-or-empty>
 #   -> the definition text.
 #
@@ -264,7 +312,7 @@ render_one() {
   printf 'Your operating contract is `.claude/team-roles/%s.md`. Read it and follow it as your\n' "$1"
   _rf="$(role_file "$1")"
   if [ -n "$_rf" ]; then
-    printf 'contract: its text follows below, between the ROLE-CONTRACT BEGIN and END markers, so you hold it without a Read. If your brief tells you to Read that file, Read that file in consecutive `offset`/`limit` chunks of at most 16 KB through its last line (when a chunk is refused for size, halve its limit): the file is then newer than the copy below. Read an appendix only when a pointer in the contract tells you to.\n'
+    printf '%s\n' "$RF_EMBED_LINE"
     printf '<!-- ROLE-CONTRACT BEGIN .claude/team-roles/%s.md -->\n' "$1"
     # Builtins only: each line as read, a final newline added only where the file lacks one.
     while IFS= read -r _l || [ -n "$_l" ]; do printf '%s\n' "$_l"; done < "$_rf"
@@ -275,7 +323,7 @@ render_one() {
       # Asked by reading, not by file metadata: no first line is an unreadable or an empty file.
       _l=""
       if [ -n "$_bf" ] && { { IFS= read -r _l; } 2>/dev/null < "$_bf" || [ -n "$_l" ]; }; then
-        printf 'The next region is a copy of the base contract. Use it only as the contract above says.\n'
+        printf '%s\n' "$RF_BASE_LINE"
         printf '<!-- ROLE-CONTRACT BEGIN .claude/team-roles/%s.md -->\n' "$_br"
         while IFS= read -r _l || [ -n "$_l" ]; do printf '%s\n' "$_l"; done < "$_bf"
         printf '<!-- ROLE-CONTRACT END -->\n'
@@ -285,7 +333,7 @@ render_one() {
       fi
     fi
   else
-    printf 'FIRST action before any other work, reading it with native Read in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`.\n'
+    printf '%s\n' "$RF_READ_LINE"
   fi
   printf 'Never create documentation or report files unless your brief names the path; return findings\n'
   printf 'as text. Do not re-delegate your assignment to another agent.\n'
@@ -327,6 +375,10 @@ RENDERED_NAMES=""
 drift=""
 drift_rf=""
 missing=""
+unmarked=""
+# Declared roles that render no definition: `<role>` US `<reason>` lines, for the stale scan's report.
+NO_DEF="
+"
 
 while IFS= read -r role; do
   [ -n "$role" ] || continue
@@ -345,8 +397,9 @@ EOR
   # the role-file grammar the dispatch guard already derives (`[a-z][a-z-]*`) is refused rather
   # than turned into a filename -- `../../x` under `.claude/agents/` writes outside the tree.
   case "$role" in
-    *[!a-z-]*|'' ) bad_name="$bad_name $role"; continue ;;
-    [!a-z]*)          bad_name="$bad_name $role"; continue ;;
+    *[!a-z-]*|''|[!a-z]*)
+      bad_name="$bad_name $role"; NO_DEF="$NO_DEF$role${US}name outside the role-name grammar
+"; continue ;;
   esac
 
   [ -n "$fast" ] || mkey="$(jq -r --arg r "$role" '.aiDlcRoles[$r].model // empty' "$SETTINGS" 2>/dev/null)"
@@ -354,6 +407,8 @@ EOR
     # NORMAL, NOT AN ERROR. See the header: a role configuring no model (a party persona whose
     # model /bmad-party-mode chooses) is one this renderer has nothing to say about.
     skipped_nomodel=$((skipped_nomodel+1))
+    NO_DEF="$NO_DEF$role${US}no model
+"
     continue
   fi
   [ -n "$fast" ] || mstr="$(jq -r --arg k "$mkey" '.aiDlcModels[$k] // empty' "$SETTINGS" 2>/dev/null)"
@@ -363,6 +418,8 @@ EOR
     # effort -- which is the exact state this renderer exists to end. Reported, and fatal to
     # --check.
     unresolved="$unresolved ${role}(${mkey})"
+    NO_DEF="$NO_DEF$role${US}model key $mkey does not resolve
+"
     rc=1
     continue
   fi
@@ -402,13 +459,22 @@ EOR
     if [ ! -f "$target" ]; then
       missing="$missing $role"
       rc=1
+    elif is_unmarked "$target"; then
+      # Asked before any comparison: a hand-written file differs everywhere, and no other line's cause is true of it.
+      unmarked="$unmarked $role"
+      rc=1
     elif ! printf '%s\n' "$want" | cmp -s - "$target"; then
       _rf="$(role_file "$role")"
       _named=""
       # Each region is compared against the region THIS render would write, never against the file
       # bytes, so a role file without a final newline is not reported forever. The own and the base
       # region are compared separately, so the line names the file that moved.
-      if [ -n "$_rf" ] && [ "$(printf '%s\n' "$want" | contract_region "$role")" != "$(contract_region "$role" < "$target")" ]; then
+      # A target carrying the other line of the RF_EMBED_LINE/RF_READ_LINE pair was rendered before the role file came or
+      # went; a pair line in neither spelling is a hand edit, which the remainder below sees.
+      _other="$RF_EMBED_LINE"; [ -z "$_rf" ] || _other="$RF_READ_LINE"
+      if { [ -n "$_rf" ] && [ "$(printf '%s\n' "$want" | contract_region "$role")" != "$(contract_region "$role" < "$target")" ]; } \
+         || ( grep -qxF -- "$_other" "$target" ); then
+        _rf="${_rf:-.claude/team-roles/$role.md}"
         drift_rf="$drift_rf ${role}(${_rf#"$PROJECT_ROOT"/})"; _named=1
       fi
       _br="$(base_role "$role")"
@@ -416,11 +482,16 @@ EOR
         _bf="$(role_file "$_br")"; _bf="${_bf:-.claude/team-roles/$_br.md}"
         drift_rf="$drift_rf ${role}(${_bf#"$PROJECT_ROOT"/})"; _named=1
       fi
+      if [ "$(printf '%s\n' "$want" | contract_remainder "$role")" != "$(contract_remainder "$role" < "$target")" ]; then
+        drift="$drift $role"; _named=1
+      fi
+      # Never red without a name: a difference neither comparison sees (a missing final newline) is a drift.
       [ -n "$_named" ] || drift="$drift $role"
       rc=1
     fi
   else
     mkdir -p "$AGENTS_DIR" || { echo "render-agent-definitions.sh: cannot create $AGENTS_DIR" >&2; exit 2; }
+    if [ -f "$target" ] && is_unmarked "$target"; then unmarked="$unmarked $role"; fi
     printf '%s\n' "$want" > "$target" || { echo "render-agent-definitions.sh: cannot write $target" >&2; exit 2; }
     rendered=$((rendered+1))
   fi
@@ -436,11 +507,15 @@ EOF
 #
 # WRITE MODE DELETES THEM. If it did not, `--check` would go red on a stale projection with no
 # command able to clear it, and a standard nothing can satisfy is one an operator switches off.
+#
+# TWO CAUSES, TWO LISTS. A role that left `aiDlcRoles` and one still declared there that renders no
+# definition need different repairs, so the second is listed apart with its reason (NO_DEF above).
 stale=""
+stale_nodef=""
 if [ -z "$ONLY_ROLE" ] && [ -d "$AGENTS_DIR" ]; then
   for f in "$AGENTS_DIR"/*.md; do
     [ -f "$f" ] || continue
-    grep -qF -- "$GEN_PREFIX" "$f" || continue
+    ( grep -qF -- "$GEN_PREFIX" "$f" ) || continue
     base="${f##*/}"; base="${base%.md}"
     case "
 $RENDERED_NAMES" in
@@ -448,7 +523,15 @@ $RENDERED_NAMES" in
 $base
 "*) continue ;;
     esac
-    stale="$stale $base"
+    case "$NO_DEF" in
+      *"
+$base$US"*)
+        _why="${NO_DEF#*"
+$base$US"}"; _why="${_why%%
+*}"
+        stale_nodef="$stale_nodef $base($_why)" ;;
+      *) stale="$stale $base" ;;
+    esac
     if [ "$MODE" = "check" ]; then
       rc=1
     else
@@ -486,9 +569,11 @@ if [ "$MODE" = "check" ]; then
     exit 0
   fi
   [ -n "${missing// /}" ] && echo "FAIL: no .claude/agents/<role>.md for pinned role(s):${missing}"
+  [ -n "${unmarked// /}" ] && echo "FAIL: .claude/agents/<role>.md is not a generated definition and a render overwrites it (to keep it, move it to a name that is no pinned role first), for:${unmarked}"
   [ -n "${drift// /}" ]   && echo "FAIL: .claude/agents/<role>.md has DRIFTED from aiDlcRoles for:${drift}"
   [ -n "${drift_rf// /}" ] && echo "FAIL: .claude/agents/<role>.md embeds a stale copy of its role file, which changed since the last render, for:${drift_rf}"
   [ -n "${stale// /}" ]   && echo "FAIL: generated .claude/agents/<role>.md for role(s) no longer in aiDlcRoles:${stale}"
+  [ -n "${stale_nodef// /}" ] && echo "FAIL: generated .claude/agents/<role>.md for role(s) still declared in aiDlcRoles that render no definition:${stale_nodef}"
   [ -n "${unresolved// /}" ] && echo "FAIL: unresolvable model key(s):${unresolved}"
   [ -n "${drift_rf// /}" ] && echo "  The role file is the source of the embedded contract: keep the role-file edit and re-render."
   echo "  These are a rendered region: change .claude/settings.json aiDlcRoles, then run:"
@@ -497,6 +582,8 @@ if [ "$MODE" = "check" ]; then
 fi
 
 echo "  .claude/agents/: $rendered definition(s) written, $skipped_nomodel model-less role(s) left undefined"
+[ -n "${unmarked// /}" ] && echo "  overwrote file(s) at a pinned role's name that were not generated definitions:${unmarked}"
+[ -n "${stale_nodef// /}" ] && echo "  removed generated definition(s) for role(s) still declared in aiDlcRoles that render no definition:${stale_nodef}"
 [ -n "${stale// /}" ] && echo "  removed stale generated definition(s) for role(s) no longer in aiDlcRoles:${stale}"
 # rc is 1 here only when a model key resolved to nothing, which the stderr line above named.
 exit "$rc"

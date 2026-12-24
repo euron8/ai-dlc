@@ -19,6 +19,32 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1412.0] - 2026-12-24
+
+### A teammate whose prompt only mentions its role file is told to read it (BL-1372)
+
+- When a spawn's prompt names the role file but does not order the teammate to read it, and the agent definition this session loaded is out of date or was not recorded, the dispatch guard now puts the standing "Read it and follow it" line at the head of the prompt. Before, the teammate could work from the old role text.
+- Such a spawn is now explicitly allowed by the guard. Before, if nothing else needed correcting, the guard gave no decision on it. No new refusal is added.
+- A prompt that already orders the read, in any wording that puts the word "read" in the sentence naming the file or starts the next sentence with "Read it", is left as it was. So is a prompt that names two roles, and a spawn with no generated definition.
+
+### The agent-definition check names causes separately (BL-1372)
+
+- `render-agent-definitions.sh --check` used to report a definition with a changed role file only as that, and so hid a hand edit or a settings change in the same file. It now names the definition on both lines. "embeds a stale copy of its role file" means the embedded copy differs from the role file: the role file changed, or the copy was edited by hand. "has DRIFTED from aiDlcRoles" means something outside the embedded copy differs: a hand edit elsewhere in the definition, a settings change or a renderer change.
+- "is not a generated definition and a render overwrites it" is new. It names your own file at the name of a role that has a model. Move it to another name before you render if you want to keep it. A render now also prints the names of such files it overwrote.
+- "still declared in aiDlcRoles that render no definition" is new. It names a role that is in your settings but gets no definition, with the reason: no model, a model key that does not resolve, or a name that is not allowed. Before, such a role was reported as no longer in `aiDlcRoles`.
+- Exit codes and options are the same, and a render still overwrites and removes the same files.
+- Three checks no longer risk reading a failed check as passed on bash 3.2. The renderer's check for the generated marker, in the loop that removes stale definitions, could have removed a hand-written definition. The renderer's `--check` test for the other pointer line could have reported a role file as changed when it was not. The dispatch guard's mention-only test could have added a Read order that was not needed (BL-1387 item 17).
+
+### An install no longer marks two Python files executable (BL-1372)
+
+- A fresh install or a re-install no longer makes `gate_run.py` and `gate_adjudication.py` executable. This removes two `extra-executable` rows from the next update of a project that changed nothing.
+- A project installed earlier keeps the two bits until it runs `install.sh` again or runs the `chmod -x` that the row names.
+
+### Records (BL-1372)
+
+- Item 9 is closed by reading: the update that seemed to lack an agent-definitions record did have its definitions rendered, and its log says so.
+- Item 10 is filed: two texts of the update still say that the check cannot tell a hand edit from other causes. They are corrected in a later release.
+
 ## [0.1411.0] - 2026-12-24
 
 ### An edit to the escalation record is the lead's, at a failed gate and after a repair round (BL-819)

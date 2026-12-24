@@ -659,6 +659,129 @@ arm_base_missing_or_empty_embeds_nothing() {
   done
 }
 
+# ONE CAUSE, ONE LINE. --check names a file that is no generated definition, a changed role file, any other difference and
+# a declared role with no definition on a line each. Every arm asserts WHICH role is on WHICH line; the arms of one world
+# read one --check output. Each role carries one shape, so a wrong line names its role.
+L_UNM='is not a generated definition and a render overwrites it'
+L_DRI='has DRIFTED from aiDlcRoles'
+L_RF='embeds a stale copy of its role file'
+L_GONE='no longer in aiDlcRoles'
+L_NODEF='still declared in aiDlcRoles that render no definition'
+on_line() { # on_line <output> <phrase> <role> -> 0 when the line holding <phrase> names <role> in its list
+  local l
+  l="$(grep -F -- "$2" <<<"$1")" || return 1
+  l="${l##*:}"
+  case "$l " in *" $3 "*|*" $3("*) return 0 ;; esac
+  return 1
+}
+only_on() { # only_on <output> <phrase> <role> -> 0 when that line names <role> and no other line of the five does
+  local q
+  on_line "$1" "$2" "$3" || return 1
+  for q in "$L_UNM" "$L_DRI" "$L_RF" "$L_GONE" "$L_NODEF"; do
+    [ "$q" = "$2" ] || ! on_line "$1" "$q" "$3" || return 1
+  done
+}
+hand_edit() { # hand_edit <definition> <awk program> -> the file rewritten; 1 when the edit changed nothing
+  awk "$2" "$1" > "$1.new" && ! cmp -s "$1" "$1.new" && mv "$1.new" "$1"
+}
+rolefile_world() { # a copy of the shared render plus the role india, with a role file per role, rendered once
+  local r
+  [ -z "${RW_P:-}" ] || return 0
+  RW_P="$(clone "$1" rw)" || return 1
+  mkdir -p "$RW_P/.claude/team-roles" || return 1
+  jq '.aiDlcRoles.india = .aiDlcRoles.golf' "$RW_P/.claude/settings.json" > "$RW_P/s.new" && mv "$RW_P/s.new" "$RW_P/.claude/settings.json" || return 1
+  for r in alpha bravo delta sm echo foxtrot golf hotel india; do
+    [ "$r" = india ] || [ -f "$RW_P/.claude/agents/$r.md" ] || return 1
+    printf '# Role: %s\n\nDo the role.\n' "$r" > "$RW_P/.claude/team-roles/$r.md" || return 1
+  done
+  RW_OUT="$(render "$SUBJECT" "$RW_P")"
+}
+causes_world() {
+  local a
+  [ -z "${CW_OUT:-}" ] || return 0
+  rolefile_world "$1" && CW_P="$(clone "$RW_P" cw)" || return 1
+  a="$CW_P/.claude/agents"
+  printf 'A clause added later.\n' >> "$CW_P/.claude/team-roles/alpha.md" || return 1
+  printf 'A clause added later.\n' >> "$CW_P/.claude/team-roles/bravo.md" || return 1
+  hand_edit "$a/alpha.md" '/^effort: /{print "effort: max"; next} {print}' || return 1
+  hand_edit "$a/delta.md" '/^model: /{print "model: haiku"; next} {print}' || return 1
+  hand_edit "$a/sm.md" '/^contract: its text follows below/{print $0 " Edited."; next} {print}' || return 1
+  printf 'A clause added later.\n' >> "$CW_P/.claude/team-roles/india.md" && hand_edit "$a/india.md" '!/^contract: its text follows below/' || return 1
+  hand_edit "$a/echo.md" '{print} END{print "<!-- ROLE-CONTRACT BEGIN .claude/team-roles/zulu.md -->\nDo zulu.\n<!-- ROLE-CONTRACT END -->"}' || return 1
+  printf '%s' "$(cat "$a/foxtrot.md")" > "$a/foxtrot.new" && ! cmp -s "$a/foxtrot.new" "$a/foxtrot.md" && mv "$a/foxtrot.new" "$a/foxtrot.md" || return 1
+  printf '\n' >> "$a/golf.md"
+  printf -- '---\nname: hotel\nmodel: sonnet\n---\nMy own hotel.\n' > "$a/hotel.md"
+  CW_OUT="$(render "$SUBJECT" "$CW_P" --check)"; CW_RC=$?
+}
+arm_check_names_both_causes() {
+  causes_world "$1" && [ "$CW_RC" = 1 ] && on_line "$CW_OUT" "$L_RF" alpha && on_line "$CW_OUT" "$L_DRI" alpha
+}
+arm_check_deleted_pair_line_beside_role_file_change() {
+  causes_world "$1" && on_line "$CW_OUT" "$L_RF" india && on_line "$CW_OUT" "$L_DRI" india
+}
+arm_check_role_file_change_alone() {
+  causes_world "$1" && only_on "$CW_OUT" "$L_RF" bravo
+}
+arm_check_hand_edit_alone() {
+  causes_world "$1" && only_on "$CW_OUT" "$L_DRI" delta && only_on "$CW_OUT" "$L_DRI" sm
+}
+arm_check_red_always_names_a_definition() {
+  local r
+  causes_world "$1" || return 1
+  for r in echo foxtrot golf; do only_on "$CW_OUT" "$L_DRI" "$r" || return 1; done
+}
+arm_unmarked_file_named_apart() {
+  local o a
+  causes_world "$1" && only_on "$CW_OUT" "$L_UNM" hotel || return 1
+  ! grep -q my-own-helper <<<"$CW_OUT" || return 1
+  grep -q 'definition(s) written' <<<"$RW_OUT" && ! grep -q 'were not generated definitions' <<<"$RW_OUT" || return 1
+  a="$(clone "$CW_P" cww)" || return 1
+  o="$(render "$SUBJECT" "$a")" || return 1
+  on_line "$o" 'were not generated definitions' hotel && ! on_line "$o" 'were not generated definitions' delta || return 1
+  ! grep -q my-own-helper <<<"$o" && cmp -s "$PRE/.claude/agents/my-own-helper.md" "$a/.claude/agents/my-own-helper.md" || return 1
+  o="$(render "$SUBJECT" "$a" --check)" && grep -q '^OK: agent definitions current' <<<"$o"
+}
+settings_world() {
+  [ -z "${SW_OUT:-}" ] || return 0
+  rolefile_world "$1" && SW_P="$(clone "$RW_P" sw)" || return 1
+  jq '.aiDlcRoles.alpha.model = "gone" | del(.aiDlcRoles.bravo.model) | del(.aiDlcRoles.delta) | .aiDlcRoles.echo.model = "opus" | .aiDlcRoles.golf2 = .aiDlcRoles.golf' \
+    "$SW_P/.claude/settings.json" > "$SW_P/s.new" && mv "$SW_P/s.new" "$SW_P/.claude/settings.json" || return 1
+  cp "$SW_P/.claude/agents/golf.md" "$SW_P/.claude/agents/golf2.md" && rm -f "$SW_P/.claude/team-roles/sm.md" || return 1
+  SW_OUT="$(render "$SUBJECT" "$SW_P" --check)"; SW_RC=$?
+  SW_WR="$(render "$SUBJECT" "$SW_P")"   # exits 1: alpha's key does not resolve
+  return 0
+}
+arm_declared_role_without_definition() {
+  local r
+  settings_world "$1" && [ "$SW_RC" = 1 ] || return 1
+  for r in alpha bravo golf2; do
+    only_on "$SW_OUT" "$L_NODEF" "$r" && only_on "$SW_WR" "$L_NODEF" "$r" && [ ! -e "$SW_P/.claude/agents/$r.md" ] || return 1
+  done
+  grep -qF 'alpha(model key gone does not resolve) bravo(no model)' <<<"$SW_OUT" && grep -qF 'unresolvable model key(s): alpha(gone)' <<<"$SW_OUT"
+}
+arm_removed_role_named_apart() {
+  settings_world "$1" && only_on "$SW_OUT" "$L_GONE" delta && only_on "$SW_WR" "$L_GONE" delta && [ ! -e "$SW_P/.claude/agents/delta.md" ]
+}
+arm_settings_change_and_role_file_gone() {
+  settings_world "$1" && only_on "$SW_OUT" "$L_DRI" echo && only_on "$SW_OUT" "$L_RF" sm
+}
+# The base-role sentence comes (pm) and goes (dev): the second region appears or vanishes because the ROLE FILE changed.
+arm_base_sentence_moves_role_file_line_only() {
+  local p t r o
+  esc_world && p="$(clone "$ESC_P" escs)" || return 1
+  t="$p/.claude/team-roles"
+  for r in dev pm; do
+    grep -vF "Read \`.claude/team-roles/$r.md\` unless your task prompt opens with" "$TEAM_ROLES/$r-escalated.md" > "$t/$r-escalated.md" || return 1
+  done
+  render "$SUBJECT" "$p" --role pm-escalated >/dev/null || return 1
+  cp "$TEAM_ROLES/pm-escalated.md" "$t/pm-escalated.md" || return 1
+  [ "$(esc_regions "$p/.claude/agents/dev-escalated.md" | grep -c .)" = 2 ] && [ "$(esc_regions "$p/.claude/agents/pm-escalated.md" | grep -c .)" = 1 ] || return 1
+  o="$(render "$SUBJECT" "$p" --check)" && return 1
+  for r in dev pm; do
+    only_on "$o" "$L_RF" "$r-escalated" && grep -qF "$r-escalated(.claude/team-roles/$r-escalated.md)" <<<"$o" || return 1
+  done
+}
+
 # THE CLI CELLS (cells.decl). The subject run as a PROGRAM once per distinct CLI outcome, each compared with the in-process
 # call on the same input: stdout, stderr, exit and the definitions left on disk, separately, byte for byte. Both sides get
 # a fresh copy of the same seed at the SAME path, because the report names the settings path and a write leaves files. A
@@ -721,6 +844,12 @@ cli_write cli_check_current cli_check_drifted cli_refuse cli_not_applicable cli_
 # THE FIXTURE SHIPS AHEAD OF ITS SUBJECT: a consumer can hold these arms before the renderer or the role files they need.
 # There they print SKIP; in the distribution every half must be present.
 TEAM_ROLES=""; for _c in "$ROOT/core/team-roles" "$ROOT/.claude/team-roles"; do [ -d "$_c" ] && { TEAM_ROLES="$_c"; break; }; done
+CAUSE_WHY=""
+grep -qxF 'contract_remainder() {' "$SUBJECT" || CAUSE_WHY="the renderer does not compare the lines outside the embedded contracts"
+if [ -z "$CAUSE_WHY" ]; then
+  ARMS="$ARMS check_names_both_causes check_deleted_pair_line_beside_role_file_change check_role_file_change_alone check_hand_edit_alone check_red_always_names_a_definition unmarked_file_named_apart declared_role_without_definition removed_role_named_apart settings_change_and_role_file_gone"
+elif [ -d "$ROOT/core/team-roles" ]; then bad "one-cause-one-line arms -- $CAUSE_WHY (HARD in the distribution)"
+else echo "  SKIP  one-cause-one-line arms -- $CAUSE_WHY; they checked NOTHING"; fi
 ESC_WHY=""
 grep -qxF 'base_role() {' "$SUBJECT" || ESC_WHY=" the renderer embeds no base contract;"
 for _r in $ESC_ROLES; do
@@ -728,6 +857,7 @@ for _r in $ESC_ROLES; do
     || ESC_WHY="$ESC_WHY $_r-escalated.md or its base does not carry the base-currency sentence;"
 done
 if [ -z "$ESC_WHY" ]; then
+  [ -n "$CAUSE_WHY" ] || ARMS="$ARMS base_sentence_moves_role_file_line_only"
   ARMS="$ARMS base_embedded_second base_old_wording_unchanged base_needs_the_suffix base_drift_names_the_base own_drift_names_the_own base_missing_or_empty_embeds_nothing"
 elif [ -d "$ROOT/core/team-roles" ]; then bad "base contract arms --$ESC_WHY (HARD in the distribution)"
 else echo "  SKIP  base contract arms --$ESC_WHY they checked NOTHING"; fi
@@ -780,6 +910,16 @@ while IFS=: read -r name rc; do
     base_drift_names_the_base)           msg="a base role-file edit fails --check and the line names the base file, not the own file" ;;
     own_drift_names_the_own)             msg="an own role-file edit fails --check and the line names the own file, not the base file" ;;
     base_missing_or_empty_embeds_nothing) msg="a missing and an empty base file each embed no second region and are named on stderr; a present one is not" ;;
+    check_names_both_causes)             msg="a changed role file AND a hand-edited frontmatter line are named on the role-file line and on the DRIFTED line" ;;
+    check_deleted_pair_line_beside_role_file_change) msg="a changed role file AND a deleted contract line outside the markers are named on the role-file line and on the DRIFTED line" ;;
+    check_role_file_change_alone)        msg="a role-file change alone is named on the role-file line only" ;;
+    check_hand_edit_alone)               msg="a hand-edited model line, and a hand-edited contract line outside the markers, are each named on the DRIFTED line only" ;;
+    check_red_always_names_a_definition) msg="a region for an unrelated role, a missing final newline and an extra one are each red AND named on the DRIFTED line" ;;
+    unmarked_file_named_apart)           msg="an unmarked file at a pinned role's name is named on its own line only and in the write output; a just-rendered file and an unmarked file at a non-role name are not" ;;
+    declared_role_without_definition)    msg="a generated file for a declared role with an unresolved model key, no model or a name off the grammar is named as still declared, with its reason, never as gone; a write removes it" ;;
+    removed_role_named_apart)            msg="a generated file for a role removed from aiDlcRoles is named as gone only; a write removes it" ;;
+    settings_change_and_role_file_gone)  msg="a changed model key reads DRIFTED only; a removed role file is named on the role-file line only" ;;
+    base_sentence_moves_role_file_line_only) msg="an escalated role file that gains or loses the base-role sentence is named on the role-file line only" ;;
     idempotent)                          msg="four renders are byte-identical and leave no duplicate" ;;
     cli_write)                           msg="cli-write: the program writes the definitions exactly as the in-process call does (stdout, stderr, exit 0, files)" ;;
     cli_check_current)                   msg="cli-check-current: the program says OK over a current tree exactly as the in-process call does (exit 0)" ;;

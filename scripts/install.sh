@@ -583,11 +583,12 @@ mkdir -p "$PROJECT_ROOT/scripts/ai-dlc"
 #
 # THE MEMBERS ARE THE INDEX'S, AT ANY DEPTH, as the fixture copy below reads them: a tracked file under a
 # directory of core/scripts/ lands at the same relative path, and an untracked one (a `__pycache__/`, a `.pyc`)
-# never reaches a consumer. A nested file takes its executable bit from the index.
+# never reaches a consumer. A file takes its executable bit from the index, at any depth. The -x is explicit because
+# `cp` keeps the mode of a target that already exists.
 STALE_CORE_SCRIPTS=()
 ai_dlc_src_git ls-files -s -z -- ":(literal)core/scripts" > "$AI_DLC_FX_LS" \
   || { echo "Error: git ls-files failed for core/scripts/"; exit 1; }
-core_cp=(); core_chm=(); core_nst=(); core_nst_x=(); core_nst_nx=()
+core_cp=(); core_top_x=(); core_top_nx=(); core_nst=(); core_nst_x=(); core_nst_nx=()
 while IFS= read -r -d '' _cs_row; do
   _cs_path="${_cs_row#*$'\t'}"; script="${_cs_path#core/scripts/}"
   script_path="$SCRIPT_DIR/../core/scripts/$script"
@@ -602,8 +603,12 @@ while IFS= read -r -d '' _cs_row; do
       echo "  ai-dlc/$script installed"
       continue ;;
   esac
-  # One cp and one chmod after the loop, not one pair per script.
-  core_cp+=("$script_path"); core_chm+=("$PROJECT_ROOT/scripts/ai-dlc/$script")
+  # One cp and at most two chmods after the loop, not one pair per script.
+  core_cp+=("$script_path")
+  case "$_cs_row" in
+    100755*) core_top_x+=("$PROJECT_ROOT/scripts/ai-dlc/$script") ;;
+    *) core_top_nx+=("$PROJECT_ROOT/scripts/ai-dlc/$script") ;;
+  esac
   echo "  ai-dlc/$script installed"
   # MIGRATION, NOT CLEANUP. A pre-0.126.0 consumer has this script loose in
   # scripts/, possibly with local edits (the reference consumer had one). Deleting
@@ -621,7 +626,8 @@ if [ "${#core_cp[@]}" -eq 0 ] && [ "${#core_nst[@]}" -eq 0 ]; then
 fi
 if [ "${#core_cp[@]}" -gt 0 ]; then
   cp "${core_cp[@]}" "$PROJECT_ROOT/scripts/ai-dlc/"
-  chmod +x "${core_chm[@]}"
+  [ "${#core_top_x[@]}" -eq 0 ] || chmod +x "${core_top_x[@]}"
+  [ "${#core_top_nx[@]}" -eq 0 ] || chmod -x "${core_top_nx[@]}"
 fi
 # One tar pipeline for every nested file, as the fixture copy below does.
 if [ "${#core_nst[@]}" -gt 0 ]; then
