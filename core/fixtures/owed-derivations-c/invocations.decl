@@ -9,12 +9,15 @@
 # counted seed run.
 # 250 to 301, BL-1374: cells m1, m2 and m3 are three more in-process applies (inproc apply.sh 17) at 17 starts each, over consumers that carry
 # the real validator: the differential once (15), the validator five times (55), the reader twice (33) and nine others. Values from one counted seed run.
-301 *
-33 core/scripts/check-owed-derivations.sh
+# 301 to 335 and 33 to 46, BL-1377: the join asks the classifier before it scans, so eleven joins that found no hit now start it (the reader once and
+# sprint-status.sh once each, 22), and cell c2 is one more in-process apply (12: the differential once (16), the reader and sprint-status.sh twice each,
+# seven others; inproc apply.sh 18). Values from one counted seed run.
+335 *
+46 core/scripts/check-owed-derivations.sh
 0 core/scripts/core-paths.sh
 55 core/scripts/validate-artifact-derivations.sh
 2 core/skills/ai-dlc-update/reconcile/apply.sh
-15 core/skills/ai-dlc-update/reconcile/derivation-differential.sh
-17 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
+16 core/skills/ai-dlc-update/reconcile/derivation-differential.sh
+18 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
 7 inproc:core/skills/ai-dlc-update/reconcile/derivation-differential.sh
 2 inproc:core/scripts/check-owed-derivations.sh

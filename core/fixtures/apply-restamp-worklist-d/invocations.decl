@@ -1,6 +1,7 @@
 # Measured by one counted run through core/scripts/hermetic-run.sh (scripts/seed-verdict-store.sh, the judge armed as .githooks/pre-push fxcount_arm arms it), for BL-1099.
 # 108 to 107: the same removed HU-b run (one bash start).
-107 *
+# 107 to 109, BL-1377: the pull whose fences name no changed path now starts the scope classifier and its sprint-status.sh.
+109 *
 0 core/scripts/check-owed-derivations.sh
 0 core/scripts/sprint-status.sh
 0 core/skills/ai-dlc-update/reconcile/apply.sh

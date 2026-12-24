@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1403.0] - 2026-12-24
+
+### An update no longer opens the documents of closed sprints (BL-1377)
+
+- For anyone who pulls an update into a project with finished sprints. The update looks for `derived` commands in your documents that name a file it changed. It read every markdown file under `_bmad-output/` to find them, and only then asked which ones belong to your current sprint. It now asks first and opens only the current sprint's files and the living documents. Which files it finds is the same as before, except where a file could not be opened: the last point of this section says what changed there.
+- Files of closed sprints and history files are reported in one `INFO out-of-scope` row with a count of each. There was one row for every such file that held a matching command: 5,115 of 5,172 lines of one update's output. The count covers all files set aside, because none is opened to see what it holds.
+- If your current sprint cannot be read, every file is read as before. The update reports the problem only when a file holds a matching command or could not be opened.
+- When every document belongs to a closed sprint, `derivation-differential.sh` run by hand now says that no command names a changed path. When one of those documents held a matching command, it used to say that there is no markdown file.
+- The check for party-mode provenance blocks outside their homes (`validate-provenance-block.sh --strays`) no longer walks `_bmad-output/` when it is given no path. It could never report a file there, because the whole directory is a declared home. A directory of the same name deeper in your project is still checked. The number of files in its `PASS` line is lower for that reason.
+- One unreadable file of a closed sprint no longer hides a broken command. The scan stopped at a file it could not open and lost what it had found in every file read with it, and nothing said so.
+
 ## [0.1402.0] - 2026-12-24
 
 ### Core scripts can ship in a directory, and the installer needs Python 3.9 (BL-1384)

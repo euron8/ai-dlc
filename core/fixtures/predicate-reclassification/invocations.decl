@@ -1,5 +1,4 @@
-# 162 of the `*` starts and 26 of the in-process passes are from one counted run (scripts/seed-verdict-store.sh); part 19's
-# are read from the code and owe one: 80 `*` starts over its four drives
+# Set from one counted run (scripts/seed-verdict-store.sh), part 19 included: 80 `*` starts over its four drives
 # (27, 25, 25, 3): one sprint-status.sh each, and two starts of a site's toy per judged series.
 242 *
 # The three `cli` cells of cells.decl.
