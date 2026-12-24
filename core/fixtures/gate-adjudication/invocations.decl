@@ -2,8 +2,8 @@
 # BL-819 4b: `*` 88 -> 181 and the inproc row 150 -> 177, the CARRY section's validator passes and their content-seal.sh starts;
 # one carried-nonce merge arm (CARRY-merge-full) added and the story-roots baseline pass dropped.
 # 276 -> 273 (BL-878): FW0's three asks of validate-suppression-lifetime.sh run in process; its path row is the validator's children.
-277 *
+298 *
 3 core/scripts/validate-gate-adjudication.sh
-256 inproc:core/scripts/validate-gate-adjudication.sh
+259 inproc:core/scripts/validate-gate-adjudication.sh
 49 core/scripts/validate-suppression-lifetime.sh
 3 inproc:core/scripts/validate-suppression-lifetime.sh

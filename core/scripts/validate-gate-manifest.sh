@@ -40,10 +40,14 @@ set -euo pipefail
 #   GM4 a `carry_by_gate:` or `read_roots:` declaration the carry-forward cannot act on: a gate type that
 #       is not planning, story or sprint-review, a check whose effective class there is not llm, a gate
 #       with no root list, a root that is not project-root-relative with only {sprint} as a token, or any
-#       key on Check 3.
+#       key on Check 3. A `carry_exclude` member with no literal text to search a check body for is refused too.
 #   GM2 a `gate_types:` declaration no loader can act on — declared on an entry
 #       hooking another file, on an entry with no anchor to file, or naming a gate
 #       type the rendered manifest has no row for.
+#
+# CARRY-BIND joins `carry_exclude` in enforcement-map.yaml to the transient half of pipeline-state-paths.json, both
+# ways, less the exceptions listed beside the arm. It has no GM code: a GM code is a clause of layer-contract.yaml,
+# and both files of this join are core's, so no layer entry can break it.
 #
 # WHY `gate_types:` EXISTS AT ALL. Before it, the only way to make an extension's
 # check loadable was an overrides/ entry SHADOWING this whole manifest section, since
@@ -75,7 +79,7 @@ set -euo pipefail
 # still the contract and still wins; only the default moved.
 #
 # exit 0 = both directions resolve
-# exit 1 = MISSING or ORPHAN ids
+# exit 1 = MISSING or ORPHAN ids, or a GM1, GM3, GM4 or CARRY-BIND finding
 # exit 2 = the scan could not be performed (usage, unreadable file, unparseable
 #          manifest, or an undecidable layer state). Never degrades to a pass: a
 #          comparison of nothing reads exactly like a clean resolve, which is the
@@ -507,6 +511,8 @@ gm3 = []
 gm4 = []
 gm4_note = "no gates/ directory"
 gm3_note = "no gates/ directory"
+bind = []
+bind_note = "not compared (no gates/ directory)"
 if skill_dir and os.path.isdir(os.path.join(skill_dir, "gates")):
     arms_files = sorted(f for f in os.listdir(os.path.join(skill_dir, "gates")) if f.endswith(".arms"))
     gm3_note = "%d .arms file(s)" % len(arms_files)
@@ -660,12 +666,18 @@ if skill_dir and os.path.isdir(os.path.join(skill_dir, "gates")):
     # A check whose BODY names the gate's own run-written state (carry_exclude) is never carried: its judgment
     # reads what the subject hash leaves out. The body is the span gate-slice.sh plans for that one check
     # (--done every other id), less the preamble span, so the span grammar stays gate-slice.sh's.
+    # A member's token is its literal stem: the longest run of its file stem (or directory name) that holds no
+    # glob character, since a body spells the name and never the glob. A member with no such run would match
+    # every body, so it is refused.
     tokens = []
     for e in excl:
-        if e.endswith("/**"):
-            tokens.append(e[:-3].rstrip("/").split("/")[-1] + "/")
-        else:
-            tokens.append(os.path.splitext(os.path.basename(e))[0])
+        tree = e.endswith("/**")
+        stem = e[:-3].rstrip("/").split("/")[-1] if tree else os.path.splitext(os.path.basename(e))[0]
+        lit = max(re.split(r"\[[^\]]*\]?|[*?]+", stem), key=len)
+        if not lit:
+            gm4.append("    carry_exclude member %r has no literal name to search a check body for" % e)
+            continue
+        tokens.append((lit + "/" if tree else lit, e))
     gs = os.path.join(os.environ.get("AI_DLC_GM_SELF", ""), "gate-slice.sh")
     decl = [i for i in sorted(mapped) if mapped[i]["subj"]]
     if decl and excl and os.path.isfile(gs):
@@ -720,11 +732,60 @@ if skill_dir and os.path.isdir(os.path.join(skill_dir, "gates")):
                         if i in w.get("checks", []):
                             body |= lines_of(w)
                 text = "\n".join(slines[n - 1] for n in sorted(body - preamble) if 0 < n <= len(slines))
-                for tk, e in zip(tokens, excl):
+                for tk, e in tokens:
                     if tk in text:
                         gm4.append("    check %s declares carry_by_gate but its body names %s (carry_exclude %s)" % (i, tk, e))
                         break
     gm4_note = "%d declaring check(s), read_roots for %d gate type(s)" % (sum(1 for i in mapped if mapped[i]["subj"] is not None), len(roots))
+    # --- CARRY-BIND: carry_exclude and the transient paths of pipeline-state-paths.json -----------------
+    # Every transient entry's `ignore` pattern (a trailing `/` read as `/**`) is a carry_exclude member, and every
+    # member is such a pattern. The exceptions are listed here, each with its reason; one that names no real
+    # difference fails, so neither list outlives its cause.
+    schema_only = {
+        "_bmad-output/retro-artifacts/**": "the retro step authors these files, so a change to one is a change to what a check judges",
+    }
+    map_only = {
+        "_bmad-output/gate-adjudication/**": "durable: the verdicts the gate itself writes",
+        "_bmad-output/implementation-artifacts/gate-log.md": "durable: the gate appends its own result",
+        "_bmad-output/implementation-artifacts/gate-metrics.jsonl": "durable: the gate appends its own metrics",
+        "_bmad-output/implementation-artifacts/sprint-status.yaml": "durable: the pipeline's own status record moves between passes",
+        "_bmad-output/pipeline-snapshot.md": "durable: the session's own position record moves at every step",
+        "_bmad-output/planning-artifacts/.artifact-writes.jsonl": "durable: a hook appends a row per artifact write",
+        "_bmad-output/planning-artifacts/sprint-status.yaml": "durable: the pipeline's own status record moves between passes",
+        "_bmad-output/spawn-ledger.jsonl": "durable: a hook appends a row per dispatch",
+        "_bmad-output/subagent-context.jsonl": "durable: a hook appends a row per teammate stop",
+    }
+    groot = os.environ.get("AI_DLC_GM_ROOT", ".")
+    sp = next((p for p in (os.path.join(groot, d, "schemas", "pipeline-state-paths.json") for d in ("core", ".claude"))
+               if os.path.isfile(p)), None)
+    if sp is None:
+        bind_note = "not compared (no pipeline-state-paths.json in core/schemas or .claude/schemas under %s)" % groot
+    else:
+        try:
+            trans = [p for p in json.loads(read(sp))["paths"] if p.get("transient") is True]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            trans = None
+        if not trans:
+            bind.append("    %s does not parse as a path schema with a transient entry" % sp)
+        else:
+            pats = set()
+            for p in trans:
+                ig = p.get("ignore")
+                if not isinstance(ig, str) or not ig:
+                    bind.append("    transient path %s declares no ignore pattern" % p.get("name"))
+                    continue
+                pats.add(ig + "**" if ig.endswith("/") else ig)
+            mem = set(excl)
+            for t in sorted(pats - mem - set(schema_only)):
+                bind.append("    transient path %s is not a carry_exclude member" % t)
+            for t in sorted(mem - pats - set(map_only)):
+                bind.append("    carry_exclude member %s is no transient path" % t)
+            for t in sorted(set(schema_only) - (pats - mem)):
+                bind.append("    exception %s (transient, not a member) names no difference" % t)
+            for t in sorted(set(map_only) - (mem - pats)):
+                bind.append("    exception %s (a member, not transient) names no difference" % t)
+            bind_note = "ok (%d carry_exclude member(s), %d transient path(s), %d exception(s))" % (
+                len(mem), len(trans), len(schema_only) + len(map_only))
 if gm3:
     sys.stderr.write("validate-gate-manifest: FAIL GM3 — a gates/*.arms file disagrees with the rendered set or the map:\n"
                      + "\n".join(gm3) + "\n")
@@ -732,8 +793,13 @@ if gm3:
 if gm4:
     sys.stderr.write("validate-gate-manifest: FAIL GM4 — a carry_by_gate or read_roots declaration cannot carry:\n" + "\n".join(gm4) + "\n")
     sys.exit(1)
+if bind:
+    sys.stderr.write("validate-gate-manifest: FAIL CARRY-BIND — carry_exclude in %s and the transient paths of %s disagree:\n" % (mp, sp)
+                     + "\n".join(bind) + "\n")
+    sys.exit(1)
 print("gates: GM3 ok (%s)" % gm3_note)
 print("gates: GM4 ok (%s)" % gm4_note)
+print("gates: CARRY-BIND %s" % bind_note)
 print("validate-gate-manifest: PASS — both directions resolve.")
 PY
 }

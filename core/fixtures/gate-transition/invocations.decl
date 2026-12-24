@@ -17,7 +17,7 @@
 # BL-819 (row 2c at four gates; the VOCF, VOCP, VOCA and VOCS cells): four in-process gate-run.sh arms passes, each starting the
 # validator, and the two with no FAIL also the adjudication validator and two checkpoint calls: `*` 1445 -> 1459,
 # validate-gate-adjudication.sh 41 -> 43, gate-checkpoint.sh 436 -> 440, inproc:gate-run.sh 46 -> 50.
-1459 *
+1461 *
 26 core/scripts/gate-transition.sh
 2 core/hooks/ai-dlc-dispatch-guard.sh
 20 core/scripts/gate-run.sh
@@ -37,7 +37,7 @@
 10 inproc:core/scripts/sprint-integration-check.sh
 9 inproc:core/scripts/sprint-status.sh
 5 inproc:core/scripts/validate-gate-adjudication.sh
-6 inproc:core/scripts/validate-gate-manifest.sh
+7 inproc:core/scripts/validate-gate-manifest.sh
 7 inproc:core/scripts/validate-gate3-tables.sh
 4 inproc:core/scripts/validate-handoff-evidence.sh
 440 core/scripts/gate-checkpoint.sh

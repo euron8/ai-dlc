@@ -99,7 +99,7 @@ previous session.
    - Skip the rest of this routing sequence. Steps 1–6 are for fresh
      pipeline starts; on resume they would misclassify the input and
      overwrite the snapshot.
-   - **READ AND FOLLOW** the step file named in `current_step_file` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`):
+   - **READ AND FOLLOW** the step file named in `current_step_file`: run `bash scripts/ai-dlc/step-resume-ranges.sh '<sub_step>' <step file path> --headings` on the snapshot's whole `sub_step` value (`<file>.md#<value>`) and Read the line ranges it prints, or the whole file when it prints no range or the snapshot carries no `sub_step` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB, never `ctx_*`):
      `{project-root}/.claude/skills/ai-dlc/steps/{current_step_file}`
    - The snapshot is already current (kept fresh by
      `gate-validation.md` Check 14 on each gate passage throughout the

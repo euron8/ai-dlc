@@ -19,6 +19,73 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1393.0] - 2026-12-24
+
+### A `derived` command is no longer refused for text that is only quoted (BL-1366)
+
+- For anyone whose planning documents carry `derived` blocks. The check that decides whether such a command may run now reads three more pieces of text the way bash does. `||` inside single or double quotes, and `$(` or `${` inside single quotes, are plain text and are admitted: `grep -c 'a||b' f`, `grep -c '$(x)' f`. Outside quotes all three stay refused, and so do `$(` and `${` inside double quotes, where bash expands them. A quoted `|`, `>` or, in single quotes, backtick was admitted before and still is.
+- An awk comparison is admitted: `awk '$2 > 1' f`, `awk '$2 > 1 {print $1}' f`, `awk '{if ($2 > 1) n++} END {print n}' f`. A `>` that comes anywhere after the first `print` in the program is still refused, because there it can write a file.
+- Still refused although correct: a comparison after a print, as in `{print ($1 > 0)}`, `{print $1; if ($2 > 1) n++}` and `{print} $2 > 1 {n++}`; and any awk command containing `|`, so `awk '$1 == 1 || $2 == 2' f` too, quoted or not.
+
+### Newly refused `derived` commands (BL-1366)
+
+- gawk's indirect calls spelled `@ f(` and `@ns::f(`, and its `@include`, `@load` and `@namespace` with blanks after the `@`, are refused like the spellings without them. The check does not read awk strings, so an awk program that only prints such text is refused too: `print "user @ host (x)"` was admitted before and is not now. `print "user@host"` stays admitted.
+- An unquoted `$` directly before `,` or `}`, as in `{$,x}`, and an unquoted letter range that runs between upper and lower case, as in `{Z..a}`, are refused. The next section says why.
+- Some commands that stay refused now give another reason. `awk '$1 == 1 || $2 == 2' f` was refused as a chain and is now refused as an awk program containing a pipe.
+
+### Fixed: the check itself could run a command it was only reading (BL-1366)
+
+- Two brace expansions made bash run a backtick that stood in single quotes, while the check was still deciding whether the command was safe: one through `{$,x}[...]`, one through the range `{Z..a}`. It happened in all three ways of asking: a `derived` block in a document, `--run-cmd` and `--explain-cmd`. Both forms are now refused, and the text in them is not run.
+- In a GBK, GB18030, Big5, Shift-JIS or EUC-JP locale the check could run quoted text, because one part of it read bytes and another read characters, and the two disagreed on where a quote opened. The script now reads bytes whenever the locale is not UTF-8. A `derived` command then also runs with `LC_ALL=C`, so in such a locale its sort order or character counts can differ from before. Nothing changes in a UTF-8 or C locale.
+
+### The planning gate's subject record is smaller, and a vanishing file no longer refuses the pass (BL-1365)
+
+- The record of which files a gate pass was judged over held every file once for each declared check. It now holds each file once, then one combined line a check.
+- A file that disappears while the pass runs no longer refuses it; it is left out of the record. A dangling link, a file that is there and cannot be read, a missing spec file and any other failure still refuse.
+- On a disk that ignores case, a file named in two spellings is recorded once, under the spelling the disk holds, and `NODE_MODULES` is skipped there as `node_modules` is.
+- No migration. This engine reads a record the previous engine wrote, and the previous engine reads the new one. An update itself changes files every verdict is judged by, so the first pass after it carries no earlier verdict, as before.
+
+### The gate's list of files that never count as its subject is checked against the path schema (BL-1365)
+
+- `carry_exclude` in `enforcement-map.yaml` and the transient paths of `pipeline-state-paths.json` were two hand-kept lists. `validate-gate-manifest.sh` has a new arm, `CARRY-BIND`, that fails when a transient path is missing from the list or a listed path is not transient, apart from ten exceptions named in the script with their reasons. An exception that no longer names a difference fails too. With no schema in reach it prints `not compared`, never `ok`.
+- The four temp files and the lock directory `snapshot-update.sh` makes beside the snapshot are now declared transient and are on the list. Your next update asks you to add their patterns to `.gitignore`.
+- The GM4 arm now looks for a listed path's name without its `*`, so the five `.recover-*` entries that could match no check can match one. It refuses an entry that has no name left without its glob characters.
+
+### Not in this release
+
+- What a `getline` from a `/inet/...` path must do under gawk (BL-1366 item 2), and whether gawk runs the two indirect-call spellings now refused (the rest of item 1). Both need a machine with gawk.
+- The locale fix was proved by hand in those five locales. The test rows added for it check that a run outside UTF-8 uses `LC_ALL=C` and that a UTF-8 run keeps its locale; they do not replay the attack, which needs one of them installed.
+- No test added here depends on load (BL-868).
+
+
+### A push no longer trusts a trace that missed a git-ignored file (BL-1351)
+
+- For any project whose tests look at a git-ignored file, such as a local config or a cache. To learn which files a test reads, the push traces it in a copy of the tree, and that copy holds no ignored file. A test that behaves differently when the file exists was traced on the wrong path. A later edit to a file it really reads could then be skipped, and the push passed. When the traced run was also the push's own run, the push could report `ok` for a test that fails in your checkout, or `FAIL` for one that passes.
+- Now `scripts/ai-dlc/derive-fixture-readsets.sh` lists your ignored files before it copies the tree and discards the trace of any test that looked one up. The reason it prints is `looked up an ignored file the trace copy does not carry: <path>`. If the traced run was the push's own, the test runs again in your real tree and that result counts.
+- What it costs: a test whose trace is discarded runs more often. With no rows in the committed map it runs when any tracked or unignored file that can affect a test changes; with rows there it runs on every push. After three discards in a row the push stops tracing it until its `run.sh` or the tracing script changes. In a tree that holds an ignored file, a trace that lost reports in the push also costs one more run of that test. Local traces taken before the update no longer count, so those tests run and are traced again, once. On the reference consumer 6 of 22 traced tests are affected. Together they cost between 3 seconds and about 2 minutes of test time a push by its own record, depending on which of its recorded runs is taken.
+- A test that looks up a name your ignore rules match, but that does not exist, is only reported (`ignored-lookup hit-absent`). Nothing changes for it.
+- Not covered: rows already in your committed map that were recorded on the wrong path stay in use until that test goes stale; record the map again to replace them. A test that only lists a directory holding an ignored file is not detected, and an edit to the ignored file itself still selects no test. BL-1351 stays open on these and the other cases it lists.
+- The suite's `readset-skip` test gains 15 checks for this, in its part `readset-skip-c`.
+
+
+### A lead that recovers or resumes sees its open timed decisions and reads less of the step file (BL-972, BL-1187)
+
+- After a compaction, the note the lead receives names each open timed decision of `docs/escalations/pending.md` with the time it proceeds. It lists up to two; for more, or when space is short, one line gives the count and the file to read. With none open, nothing is added.
+- A lead that resumes at a pause point reads the step file's resume table and its current section instead of the whole file. The new `scripts/ai-dlc/step-resume-ranges.sh` prints the lines to read, and Rule 22 names it. When it prints no lines, the lead reads the whole file as before.
+- A lead that starts with `/ai-dlc resume` gets the same instruction, instead of an order to read the whole step file.
+- When a turn ends with no action while the pipeline is active, the hook's reminder also sends the lead to those lines. It asked for the step file's numbered sections before, and for the whole file when that was over 16 KB.
+- The architecture and sprint-review steps carry a Resume table, so a lead that is compacted inside one of them can also read only its section.
+- Three parts of the deploy-validate step are now in `_deploy-validate-conditional.md` and are read only when they apply: a destructive one-time operation, a failed smoke run, and a feature behind a configuration flag. `deploy-validate.md` goes from 68,420 to 56,957 bytes. A sprint that needs one of the parts reads 2,064 bytes more in all than before.
+
+### Fixed
+
+- The note after a compaction stays under its size limit when two step files are in the snapshot position. With a gate open it was 10,307 characters, over the limit of 10,000.
+- The `process-rule-pins` test no longer passes when words are added to one of the two headings around an exactly pinned paragraph, or when a look-alike heading is placed before the real one.
+
+### Not changed
+
+- A lead whose snapshot has no usable `sub_step` line is still told to read the whole step file.
+
 ## [0.1392.0] - 2026-12-23
 
 ### An update no longer re-judges the records of closed sprints (BL-1377)

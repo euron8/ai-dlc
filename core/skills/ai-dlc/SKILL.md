@@ -269,9 +269,14 @@ A `READ AND FOLLOW` directive MUST produce a `Read` tool call (native Read, in c
 ### Rule 22 -- Pause-point resume MUST re-read the step file
 
 When a pipeline pause point (Rule 3(a)-(d)) receives human input and
-the lead resumes execution, the lead's FIRST action MUST be a `Read`
-tool call for the current step file. The lead MUST then enumerate the
-remaining numbered sections in output before executing any of them.
+the lead resumes execution, the lead's FIRST action MUST be to run
+`bash scripts/ai-dlc/step-resume-ranges.sh '<sub_step>' <step file path> --headings`,
+where `<sub_step>` is the snapshot's whole `sub_step` value (`<file>.md#<value>`).
+The lead MUST then `Read` the line ranges it prints first. When it prints no
+range, or the snapshot carries no `sub_step` to run it on, the lead MUST
+`Read` the whole step file. The lead MUST then enumerate the remaining
+numbered sections in output, from the headings printed or read, before
+executing any of them.
 READ AND FOLLOW `rule-bodies/rule-22.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
 **Carrier:** none -- the post-compact directive names the re-read but nothing verifies it happened; measured at 41% against the snapshot's 66% from the same injected block. Declared a GAP.

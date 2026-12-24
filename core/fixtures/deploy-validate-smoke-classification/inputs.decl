@@ -1,4 +1,5 @@
 core/skills/ai-dlc/steps/deploy-validate.md
+core/skills/ai-dlc/steps/_deploy-validate-conditional.md
 !core/scripts/deploy-validate-run.sh
 core/fixtures/lib/report.sh
 core/fixtures/lib/mutant.sh

@@ -140,6 +140,7 @@ case "$_h" in
      report_end handoff-completion-assertion ;;
 esac
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc-drive.sh" >&2; exit 2; }
 export FX_CONT="$HOOKS_DIR/ai-dlc-continue.sh" FX_REC="$HOOKS_DIR/ai-dlc-recover.sh" FX_ENT="$HOOKS_DIR/ai-dlc-handoff-entry.sh" FX_GATE="$HOOKS_DIR/ai-dlc-recover-gate.sh" # exported: the shim's subshell keeps exported variables and drops the rest
 bash() { # `bash <continue|recover|entry|gate>` runs the hook in a fresh-options subshell, one fx_inproc pass per call; any other start is real
   local _p="${1:-}" _e=""
@@ -152,6 +153,7 @@ bash() { # `bash <continue|recover|entry|gate>` runs the hook in a fresh-options
   if [ -z "$_e" ]; then command bash "$@"; return; fi
   shift
   (
+    if [ "$_e" = hrec_main ]; then WORK="$ROOT"; inproc_mark "$_p"; fi # the ranges script this hook starts names the pass as its parent
     _x=" $(compgen -e) "; _x="${_x//$'\n'/ }"
     for _v in $(compgen -v); do
       case "$_x" in *" $_v "*) continue ;; esac
@@ -1988,6 +1990,8 @@ awk '/^current_step_file: implementation.md$/ { print "- current_step_file: impl
 grep -qF -- '- sub_step: implementation.md#alpha' "$_k_snap" || broken "the (k) seed carries no sub_step line, so it cannot express the case"
 _k_orig="$ROOT/impl-orig.md"; cp "$P_REC/$STEP_IMPL" "$_k_orig"
 printf '# implementation\n\nThe step the handoff interrupted.\n\n## Resume\n\n| Value | Meaning |\n| `alpha` | first |\n\n## Body\n\n### alpha. Alpha\nalpha body\n' > "$P_REC/$STEP_IMPL"
+_k_srr="$(pick "$HERE/../../scripts/step-resume-ranges.sh" "$HERE/../../../scripts/ai-dlc/step-resume-ranges.sh")"
+if [ -n "$_k_srr" ]; then _k_srr="$(cd "$(dirname "$_k_srr")" && pwd -P)/step-resume-ranges.sh"; echo "HERMETIC-CONSUMED $_k_srr"; mkdir -p "$P_REC/scripts/ai-dlc"; cp "$_k_srr" "$P_REC/scripts/ai-dlc/step-resume-ranges.sh"; fi
 rsetup "$P_REC" "$_k_snap" no no
 _k_ctl="$(rdrive "$P_REC" "$SESS_A")"
 _k_ctl_mk="$(grep -c '^step_ranges=' "$P_REC/_bmad-output/.recover-fired" 2>/dev/null)" || _k_ctl_mk=0
@@ -1996,12 +2000,41 @@ _k_ctx="$(rdrive "$P_REC" "$SESS_A")"
 _k_mk="$(grep -c '^step_ranges=' "$P_REC/_bmad-output/.recover-fired" 2>/dev/null)" || _k_mk=0
 cp "$_k_orig" "$P_REC/$STEP_IMPL"
 cmp -s "$_k_orig" "$P_REC/$STEP_IMPL" || broken "failed to restore $STEP_IMPL after case (k)"
+rm -f "$P_REC/scripts/ai-dlc/step-resume-ranges.sh"
 if [ "$_k_ctl_mk" != 1 ] || ! grep -qF -- "Read ${STEP_IMPL} offset=1 limit=" <<<"$_k_ctl"; then
   bad "(k16) the CONTROL did not narrow: with no pending handoff the sub_step implementation.md#alpha left marker step_ranges lines=$_k_ctl_mk and mandate [$(grep -o 'SECOND tool call MUST be[^.]*' <<<"$_k_ctl" | head -1)] — the seed cannot express a range, so the absence below proves nothing"
 elif [ "$_k_mk" = 0 ] && grep -qF -- "Read ${STEP_HANDOFF}\` in full" <<<"$_k_ctx" && ! grep -qF -- "offset=1 limit=" <<<"$_k_ctx"; then
   ok "(k16) a pending handoff plus a sub_step naming the interrupted step -> the whole handoff.md mandate and NO step_ranges in the marker (while the same sub_step with nothing pending narrows the interrupted step)"
 else
   bad "(k16) a pending handoff with a sub_step on the interrupted step did not give the whole handoff.md mandate (marker step_ranges lines=$_k_mk): [$(grep -o 'SECOND tool call MUST be[^.]*' <<<"$_k_ctx" | head -1)]"
+fi
+
+# (td) THE TWO TIMED-DECISION READERS AGREE. ai-dlc-continue.sh blocks a Stop on each open timed entry whose time has passed
+#      (Check 0g) and ai-dlc-recover.sh lists the open timed entries to a compacted lead; the two predicates are two awk
+#      programs. One pending.md, every time in it passed and readable, both hooks: the ids are the same, so no Stop is ever
+#      blocked on an entry the recovery block left out. Six closed or foreign shapes sit between the two open ones.
+if ! grep -qF 'TIMED_LIST=' "$FX_REC" || ! grep -qF 'dp_due_read' "$FX_CONT"; then
+  if fx_dist_layout "$HERE"; then bad "(td) one of the two hooks carries no timed-decision reader"
+  else echo "  SKIP  (td) one of the two hooks carries no timed-decision reader; this fixture ships one pull ahead of its subject"; fi
+else
+mkdir -p "$P_REC/docs/escalations"
+td_e() { # td_e <n> <last line> [status] [source]
+  printf '## [2020-01-01T00:00:00Z] Entry %s\n**Status:** %s\n**Decision/Question:** %s\n**Veto window:** open \342\200\224 DP-300-%s\n**Proceeds at:** 2020-01-01T00:35:00Z\n%s\n\n' "$1" "${3:-DECIDED_AUTONOMOUSLY}" "${4:-source: recommendation, which path}" "$1" "$2"
+}
+{ td_e 1 ''; td_e 2 '**Act check:** 2020-01-01T00:36:00Z MATCH'; td_e 3 '**Not taken:** superseded'; td_e 4 '**Proceeded:** 2020-01-01T00:36:00Z'
+  td_e 5 '' RESOLVED; td_e 6 '' '' 'which path'; td_e 7 '**Reversed:** 2020-01-01T00:36:00Z'; } > "$P_REC/docs/escalations/pending.md"
+printf '%s\n' '{"type":"user","message":{"role":"user","content":"<command-message>ai-dlc</command-message>\n<command-name>/ai-dlc</command-name>"}}' \
+  '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Working."}]}}' > "$ROOT/td.jsonl"
+rsetup "$P_REC" "$SNAP_PLAIN" no no
+_td_c="$(reason "$(drive "$P_REC" "$SESS_A" "$ROOT/td.jsonl")" | grep -oE 'DP-[0-9]+-[0-9]+' | sort -u | tr '\n' ' ')"
+rsetup "$P_REC" "$SNAP_PLAIN" no no
+_td_r="$(rdrive "$P_REC" "$SESS_A" | sed -nE 's/^- (DP-[0-9]+-[0-9]+) .*/\1/p' | sort -u | tr '\n' ' ')"
+rm -f "$P_REC/docs/escalations/pending.md"
+if [ "$_td_c" = "DP-300-1 DP-300-7 " ] && [ "$_td_r" = "$_td_c" ]; then
+  ok "(td) over one pending.md the Stop hook blocks on, and the recovery block lists, the same two open timed decisions [${_td_c% }]"
+else
+  bad "(td) the two timed-decision readers disagree: the Stop hook names [$_td_c], the recovery block lists [$_td_r], expected DP-300-1 DP-300-7 from both"
+fi
 fi
 
 # (o) KEY 2, the snapshot's handoff record, alone: no entry marker and no continuation log.

@@ -91,7 +91,8 @@ mkproj() { # <dir> <flag 0|1> <snapshot 0|1> [pending.md to copy under docs/esca
 # drive's 7th argument `lease` writes a wait-beat lease (`.beat-inflight`) an hour ahead; STOP_ACTIVE=true sends
 # `stop_hook_active: true` (the harness's forced-continuation flag).
 # STOP_FLAG="<text>" writes the pause flag holding that text, beside a log carrying the rows in STOP_ROWS.
-STOP_ACTIVE=false; STOP_FLAG=""; STOP_ROWS=""
+# STEP_BIG=1 installs a step file over 16,384 B under the name the seeded snapshot's current_step_file gives.
+STOP_ACTIVE=false; STOP_FLAG=""; STOP_ROWS=""; STEP_BIG=""
 drive() {
   local case="$1" t="$2" flag="$3" snap="$4" hk="${5:-$HOOK}" pend="${6:-}" lease="${7:-}" ho="${8:-}"
   local proj="$ROOT/proj-$case"
@@ -101,6 +102,10 @@ drive() {
     printf '%s\n' "$STOP_FLAG" > "$proj/_bmad-output/pipeline-paused.flag"
     printf '# log\n\n' > "$proj/_bmad-output/pipeline-continuation-log.md"
     for _sr in $STOP_ROWS; do printf '## 2026-11-20T14:00:00Z -- %s\n\n' "$_sr" >> "$proj/_bmad-output/pipeline-continuation-log.md"; done
+  fi
+  if [ -n "$STEP_BIG" ]; then
+    mkdir -p "$proj/.claude/skills/ai-dlc/steps"
+    awk 'BEGIN { for (i = 0; i < 400; i++) print "a step line of fifty characters, padded to size..." }' > "$proj/.claude/skills/ai-dlc/steps/gate-validation.md"
   fi
   [ "$lease" = lease ] && echo "$(( $(date +%s) + 3600 ))" > "$proj/_bmad-output/.beat-inflight"
   jq -nc --arg t "$t" --arg s "fx-$case" --argjson sa "$STOP_ACTIVE" '{transcript_path:$t,session_id:$s} + (if $sa then {stop_hook_active:true} else {} end)' \
@@ -296,6 +301,27 @@ logged a7 '^- Question in prose: yes$' \
 logged a7 '^## .*-- BLOCKED' \
   && ok "A7 control: a BLOCKED row was written (the hook reached the default path)" \
   || bad "A7 HARNESS BROKEN — no BLOCKED row, so the two absences above prove nothing"
+
+# --- R1-R2: the FIDELITY CHECK sends the lead to step-resume-ranges.sh -----------------------
+# R1 reads A7's answer (no step file installed); R2 is the same Stop with a step file over 16,384 B, which adds the chunk
+# clause to the whole-file read left for a value the script prints no range for. Each requires its text to APPEAR.
+FID_RUN="Run \`bash scripts/ai-dlc/step-resume-ranges.sh '<sub_step>' <step file path> --headings\` on the snapshot's sub_step and re-read the line ranges it prints, or the whole current step file"
+FID_END=" when it prints none or the snapshot has no sub_step; then enumerate the remaining numbered sections and execute each one literally."
+FID_CHUNK=' (it is over 16 KB: Read it in consecutive `offset`/`limit` chunks of at most 16 KB through its last line; when a chunk is refused for size, halve its limit)'
+if ! grep -qF 'step-resume-ranges.sh' "$HOOK" && ! fx_dist_layout "$HERE"; then
+  echo "  SKIP  R1-R2 the hook's FIDELITY CHECK does not name step-resume-ranges.sh; this fixture ships one pull ahead of its subject"
+else
+  case "$(reason a7)" in
+    *"$FID_RUN$FID_END"*) ok "R1 the block reason runs step-resume-ranges.sh, reads the ranges it prints or the whole step file, and has each section executed literally" ;;
+    *) bad "R1 the FIDELITY CHECK does not send the lead to step-resume-ranges.sh: $(reason a7 | grep -o 'FIDELITY CHECK:.*')" ;;
+  esac
+  STEP_BIG=1; drive r2 "$ROOT/noq.jsonl" 0 1; STEP_BIG=""
+  [ "$(wc -c < "$ROOT/proj-r2/.claude/skills/ai-dlc/steps/gate-validation.md")" -gt 16384 ] || { echo "FIXTURE BROKEN: R2's step file is not over 16,384 B" >&2; exit 2; }
+  case "$(reason r2)" in
+    *"$FID_RUN$FID_CHUNK$FID_END"*) ok "R2 a step file over 16 KB -> the whole-file read carries the chunk clause, after the same script" ;;
+    *) bad "R2 a step file over 16 KB did not get the script and the chunk clause: $(reason r2 | grep -o 'FIDELITY CHECK:.*')" ;;
+  esac
+fi
 
 # --- S1-S4: Check 2a -- a session that is not an /ai-dlc session may STOP ---------------------
 # THE DEFECT. The snapshot is project-wide, so once a pipeline exists every session in the

@@ -1509,7 +1509,7 @@ eff_fell_ok() {
 }
 # THE STEP VOCABULARY (BL-817 item 2), READ AT RUN TIME FROM THE EXTRACTOR, never copied. The step
 # set is every `*.md` under `$SELF_ROOT/core` whose path matches extract.py's `STEP_RE` (its `(?:`
-# rewritten to `(` for grep -E), less the names in its `SUBPROC` set, plus `pre-step` (the
+# rewritten to `(` for grep -E), less the names in its `SUBPROC` set and every `_` name (extract.py skips both), plus `pre-step` (the
 # extractor's pre-step bucket) and `gate-validation[<main>]` for any <main> in the set other than
 # gate-validation itself. Bare `gate-validation` is NOT a step: the extractor never emits it, every
 # gate-validation read becomes `gate-validation[<main>]`. A missing extractor, a missing STEP_RE or
@@ -1519,7 +1519,7 @@ EFF_EXTRACT="$SELF_ROOT/docs/analysis/pipeline-efficiency-s317-s320/scripts/extr
 EFF_STEP_RE="$(sed -n 's/^STEP_RE = re\.compile(r"\(.*\)")$/\1/p' "$EFF_EXTRACT" | sed 's/(?:/(/g')"
 EFF_SUBPROC="$(sed -n 's/^SUBPROC = {\(.*\)}$/\1/p' "$EFF_EXTRACT" | tr -d '" ' | tr ',' '\n')"
 [ -n "$EFF_STEP_RE" ] && [ -n "$EFF_SUBPROC" ] || { echo "$(me): FAIL -- no STEP_RE or SUBPROC line in $EFF_EXTRACT; the F-STEP vocabulary has drifted from the extractor." >&2; exit 2; }
-EFF_VOCAB="$(find "$SELF_ROOT/core" -name '*.md' -path '*/steps/*' 2>/dev/null | grep -E -- "$EFF_STEP_RE" | sed -e 's#.*/##' -e 's/\.md$//' | grep -vxF -- "$EFF_SUBPROC" | LC_ALL=C sort -u)"
+EFF_VOCAB="$(find "$SELF_ROOT/core" -name '*.md' -path '*/steps/*' 2>/dev/null | grep -E -- "$EFF_STEP_RE" | sed -e 's#.*/##' -e 's/\.md$//' | grep -vxF -- "$EFF_SUBPROC" | grep -v '^_' | LC_ALL=C sort -u)"
 [ -n "$EFF_VOCAB" ] || { echo "$(me): FAIL -- no step file under $SELF_ROOT/core matches extract.py's STEP_RE ($EFF_STEP_RE); the F-STEP vocabulary is empty." >&2; exit 2; }
 # THE BUCKET TOKENS (b255 F2b), READ AT RUN TIME FROM roll.py, never copied: the second column of
 # every row of its `GROUPS = [` ... `]` list whose step set is `None` -- today `pipeline` and

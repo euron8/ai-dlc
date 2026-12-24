@@ -67,6 +67,7 @@ _PRS=""; for _c in "$HERE/../../schemas/pause-routing.json" "$HERE/../../../.cla
 
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
 . "$HERE/../lib/mutant.sh" || { echo "FIXTURE BROKEN: cannot source lib/mutant.sh" >&2; exit 2; }
+. "$HERE/../lib/inproc-drive.sh" || { echo "FIXTURE BROKEN: cannot source lib/inproc-drive.sh" >&2; exit 2; }
 . "$HERE/../lib/layout.sh" || { echo "FIXTURE BROKEN: cannot source lib/layout.sh" >&2; exit 2; }
 
 # A CORE FIXTURE SHIPS AHEAD OF ITS SUBJECT. The postcompact hook and the budget validator are wrapped (hpcm_main, vrab_main
@@ -94,6 +95,8 @@ pr_check() { # pr_check <file> <entry>
        report_end postcompact-rulebook-recovery ;;
   esac
 }
+# The ranges script the recovery hook runs and the srr arms source.
+SRR=""; [ -f "$(dirname "$VAL")/step-resume-ranges.sh" ] && SRR="$(dirname "$VAL")/step-resume-ranges.sh"
 pr_check "${POSTCOMPACT:-}" hpcm_main
 pr_check "$VAL" vrab_main
 pr_check "$(dirname "$VAL")/verdict.sh" vrd_main
@@ -102,6 +105,7 @@ pr_check "${GATE:-}" hrcg_main
 pr_check "${AGATE:-}" adg_main
 pr_check "${GATE:+${GATE%/*}/ai-dlc-handoff-entry.sh}" hed_main
 pr_check "$RF_HOOK" arf_main
+pr_check "$SRR" srr_main
 if [ -n "$_pr_pre" ]; then echo "SKIP: postcompact-rulebook-recovery:$_pr_pre predate(s) the in-process wrap"; fx_skip_exit "$HERE"; fi
 skip() { # skip <what> <why> — tolerated only where the subject legitimately has not arrived
   if [ "${IS_DIST:-0}" = 1 ]; then bad "$1 -- $2 (HARD in the distribution: the subject must be present here)"
@@ -113,6 +117,8 @@ skip() { # skip <what> <why> — tolerated only where the subject legitimately h
 # from the named arm, and reporting it again would be one finding counted twice. Without this
 # split a single wrong figure fails four arms and three of them are vacuous.
 defer() { printf '  ----  %s -- stands down; %s owns this finding\n' "$1" "$2"; }
+# Printed after the gate above, so a SKIP there leaves the ranges script unconsumed.
+[ -n "$SRR" ] && echo "HERMETIC-CONSUMED $SRR"
 
 # IN PROCESS. Every subject here -- the recovery hook, the gate, the postcompact hook and the budget
 # validator -- is a whole script that reads its payload on stdin (or its arguments) and EXITS, so
@@ -156,6 +162,7 @@ hook_run() { # hook_run <subject> <project> [args...] -- stdin is the payload
         . "${_hr_f%/*}/ai-dlc-rules-floor.sh" && fx_inproc "$_hr_f" && arf_main "$@" ;;
       */ai-dlc-recover.sh)
         _hr_l="${FXCOUNT_LOG:-}"; [[ "$_hr_f" == */core/hooks/* ]] || FXCOUNT_LOG=""
+        inproc_mark "$_hr_f"; inproc_mark "$_hr_f" # one marker per fx_inproc row: the ranges script this hook starts names the pass as its parent
         fx_inproc "$_hr_f"
         . "${_hr_f%/*}/ai-dlc-recover.sh" && fx_inproc "$_hr_f" && { [ -z "$_hr_l" ] || FXCOUNT_LOG="$_hr_l"; } && hrec_main "$@" ;;
       *) # any other recovery-hook copy (the legacy producer): the source names no literal basename, so it takes its own pairing
@@ -3069,6 +3076,8 @@ fi
 # =============================================================================
 if [ -z "${GATE:-}" ] || ! command -v jq >/dev/null 2>&1; then
   skip "sub_step range arms" "the gate is in neither layout or jq is absent; this fixture ships one pull ahead of its subject"
+elif [ -z "$SRR" ] && grep -qF 'step-resume-ranges.sh' "$HOOK"; then
+  skip "sub_step range arms" "the hook runs step-resume-ranges.sh and it is in neither layout"
 else
 rg_body() { # rg_body <full|noresume> <outfile>
   if [ "$1" = full ]; then
@@ -3079,7 +3088,8 @@ rg_body() { # rg_body <full|noresume> <outfile>
 }
 rgworld() { # rgworld <tag> <full|noresume|nostep> <position-lines (newline separated)> -> project dir
   _rw="$(mktemp -d "$WORK/rg-$1.XXXXXX")" || return 1
-  mkdir -p "$_rw/_bmad-output" "$_rw/${STEPS_REL}"
+  mkdir -p "$_rw/_bmad-output" "$_rw/${STEPS_REL}" "$_rw/scripts/ai-dlc"
+  [ -z "$SRR" ] || cp "$SRR" "$_rw/scripts/ai-dlc/step-resume-ranges.sh"
   [ "$2" = nostep ] || rg_body "$2" "$_rw/${STEPS_REL}/retro.md"
   printf 'steady step body\n' > "$_rw/${STEPS_REL}/live.md"
   {
@@ -3215,6 +3225,82 @@ rg_read "$RG_J" step 1 22 >/dev/null
 [ -f "$RG_J/$mk" ] && rg_miss="$rg_miss the-whole-file-left-it-armed"
 if [ -z "$rg_miss" ]; then ok "sub_step (j): a step_ranges_id that no longer matches the file (it grew a line) falls back to 1..N: R1 plus R2 leave it armed and only the whole file clears it"
 else bad "sub_step (j): a stale step_ranges_id was honoured:$rg_miss"; fi
+
+# --- the ranges script itself, in process: what it prints, what it refuses ---------------------------------------------
+# srr <args...> -> "<rc>|<stdout, newlines as />"
+srr() { _so="$( set +u +e +o pipefail; fx_inproc "$SRR"; . "$SRR" && srr_main "$@" 2>/dev/null)"; printf '%s|%s' "$?" "${_so//$'\n'//}"; }
+if [ -z "$SRR" ]; then skip "step-resume-ranges.sh arms" "the script is in neither layout; this fixture ships one pull ahead of its subject"
+else
+_sd="$(mktemp -d "$WORK/srr.XXXXXX")"; rg_body full "$_sd/retro.md"; mkdir "$_sd/nr"; rg_body noresume "$_sd/nr/retro.md"
+mkdir "$_sd/two" "$_sd/fen"
+{ cat "$_sd/retro.md"; printf '### alpha. Alpha again\nx\n'; } > "$_sd/two/retro.md"
+awk '{ print } /^## Sections/ { print "```"; print "### alpha. decoy"; print "```" }' "$_sd/retro.md" > "$_sd/fen/retro.md"
+_sm=""
+srr_is() { _sg="$(srr "${@:3}")"; [ "$_sg" = "$2" ] || _sm="$_sm $1=[$_sg]-not-[$2]"; } # srr_is <label> <expected> <args...>
+srr_is rowed '0|1-10 13-15' 'retro.md#alpha' "$_sd/retro.md"
+srr_is unrowed '0|' 'retro.md#5' "$_sd/retro.md"
+srr_is two-headings '0|' 'retro.md#alpha' "$_sd/two/retro.md"
+srr_is fenced-decoy '0|1-10 16-18' 'retro.md#alpha' "$_sd/fen/retro.md"
+srr_is no-resume '0|' 'retro.md#alpha' "$_sd/nr/retro.md"
+srr_is basename-mismatch '2|' 'other.md#alpha' "$_sd/retro.md"
+srr_is headings '0|1-10 13-15/13: ### alpha. Alpha/16: ### beta. Beta/18: ### 5. Extra' 'retro.md#alpha' "$_sd/retro.md" --headings
+srr_is headings-without-ranges '0|16: ### alpha. Alpha/19: ### beta. Beta/21: ### 5. Extra' 'retro.md#5' "$_sd/fen/retro.md" --headings
+if [ -z "$_sm" ]; then ok "step-resume-ranges.sh prints both ranges for a rowed value and past a fenced decoy, nothing for an unrowed value, two headings or no Resume table, exits 2 on another file's value, and lists the unfenced headings on --headings"
+else bad "step-resume-ranges.sh:$_sm"; fi
+
+# --- the hook with the script absent: (a)'s world less the one file ----------------------------------------------------
+if grep -qF 'step-resume-ranges.sh' "$HOOK"; then
+  RG_K="$(rgworld k full "$RG_POS
+$RG_SS_A")"; rm -f "$RG_K/scripts/ai-dlc/step-resume-ranges.sh"
+  rg_whole k "$RG_K" yes "a matching sub_step with step-resume-ranges.sh absent keeps the whole-file mandate"
+else skip "sub_step (k)" "the recovery hook does not run step-resume-ranges.sh; this fixture ships one pull ahead of its subject"; fi
+fi
+
+# =============================================================================
+# THE OPEN TIMED DECISIONS (BL-972): the block names each open timed entry of docs/escalations/pending.md
+#
+# One world per distinct file state. The closed shapes sit BETWEEN the two open ones, so a list that stopped at its first entry,
+# or that read a closer as belonging to the next entry, differs. The budget states are gate-resume's; the agreement with the
+# Stop hook that blocks on the same entries is handoff-completion-assertion's.
+# =============================================================================
+if ! grep -qF 'TIMED_LIST=' "$HOOK"; then
+  skip "open timed decision arms" "the recovery hook lists no timed decisions; this fixture ships one pull ahead of its subject"
+else
+td_e() { # td_e <n> <proceeds-at text> [extra line] [status] [source] -> one entry, the lines rule-11.md's timed route files
+  printf '## [2026-12-01T00:00:00Z] Entry %s\n**Status:** %s\n**Decision/Question:** %s\n\n### Options\n- one\n\n**Veto window:** open \342\200\224 DP-300-%s\n**Proceeds at:** %s\n' "$1" "${4:-DECIDED_AUTONOMOUSLY}" "${5:-source: recommendation, which path}" "$1" "$2"
+  [ -z "${3:-}" ] || printf '%s\n' "$3"
+  printf '\n'
+}
+td_world() { # td_world <tag> -> a project; stdin is its pending.md, or nothing is written for `none`
+  _tw="$(rgworld "td-$1" full "$RG_POS")"; mkdir -p "$_tw/docs/escalations"
+  [ "$1" = none ] || cat > "$_tw/docs/escalations/pending.md"
+  printf '%s\n' "$_tw"
+}
+td_list() { grep -E '^- DP-' <<<"$1"; }
+TD_T='2026-12-01T00:35:00Z'
+_td="$({ td_e 1 "$TD_T"; td_e 2 "$TD_T" '**Act check:** 2026-12-01T00:36:00Z MATCH'; td_e 3 "$TD_T" '**Not taken:** superseded'
+  td_e 4 "$TD_T" '**Proceeded:** 2026-12-01T00:36:00Z'; td_e 5 "$TD_T" '' 'RESOLVED'; td_e 6 "$TD_T" '' '' 'which path'
+  td_e 7 "$TD_T" '**Reversed:** 2026-12-01T00:36:00Z'; } | td_world shapes)"
+_tc="$(fire_at "$HOOK" "$_td")"
+_tx="- DP-300-1 **Proceeds at:** $TD_T
+- DP-300-7 **Proceeds at:** $TD_T"
+if [ "$(td_list "$_tc")" = "$_tx" ] && grep -qF 'Open timed decisions (rule-11.md, "A resumed lead reads every open timed pending decision"):' <<<"$_tc"; then
+  ok "timed decisions: the block cites rule-11 and lists exactly the open entry and the reversed one with no closer, each with its **Proceeds at:** line, past an act check, a not-taken, a proceeded, a resolved and a no-source entry"
+else bad "timed decisions: expected [$_tx], got [$(td_list "$_tc")]"; fi
+_td="$({ td_e 1 'in half an hour'; td_e 2 '2999-01-01T00:00:00Z'; } | td_world unparsed)"
+_tc="$(td_list "$(fire_at "$HOOK" "$_td")")"
+if [ "$_tc" = "- DP-300-1 **Proceeds at:** in half an hour
+- DP-300-2 **Proceeds at:** 2999-01-01T00:00:00Z" ]; then
+  ok "timed decisions: an entry whose time does not parse and one whose time is ahead are both listed, verbatim"
+else bad "timed decisions: the unparseable and the future entry are not both listed: [$_tc]"; fi
+_tn="$(fire_at "$HOOK" "$(td_world none </dev/null)" | sed 1d)"
+_tz="$(fire_at "$HOOK" "$(td_e 2 "$TD_T" '**Proceeded:** 2026-12-01T00:36:00Z' | td_world zero)" | sed 1d)"
+_td="$(td_world dir </dev/null)"; rm -f "$_td/docs/escalations/pending.md"; mkdir "$_td/docs/escalations/pending.md"
+_tu="$(fire_at "$HOOK" "$_td" | sed 1d)"
+if grep -qF 'Your FIRST tool call MUST be' <<<"$_tn" && [ "$_tn" = "$_tz" ] && [ "$_tn" = "$_tu" ] && ! grep -qi 'open timed decisions' <<<"$_tn"; then
+  ok "timed decisions: no pending.md, one with none open and one that is no readable file give one and the same block, with no timed section"
+else bad "timed decisions: an absent, all-closed or unreadable pending.md changed the block"; fi
+fi
 fi
 
 # =============================================================================

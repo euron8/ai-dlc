@@ -1427,8 +1427,8 @@ VAD_ARGV=("$@")
 
 fail() { printf 'FAIL (%s): %s\n' "$1" "$2" >&2; fails=$((fails + 1)); }
 
-# A command is refused if it can chain, redirect, substitute or background: `;` `&` `<` `>` where
-# bash would act on them (quote_scan decides), `$(` `${` `||` and a backslash-newline anywhere. Pipes are
+# A command is refused if it can chain, redirect, substitute or background: `;` `&` `<` `>` `||` `$(`
+# `${` where bash would act on them (quote_scan decides), and a backslash-newline anywhere. Pipes are
 # permitted because a count is routinely `grep ... | wc -l`, and every element of the
 # pipe is checked against the allowlist independently.
 #
@@ -1447,9 +1447,11 @@ fail() { printf 'FAIL (%s): %s\n' "$1" "$2" >&2; fails=$((fails + 1)); }
 #     walker, the sed grammar, the awk program check, and the corpus sweep through
 #     `--explain-cmd` -- reads that NUL argv and nothing else, so none of them can disagree with
 #     bash about where a word starts or ends. Running that eval is safe because every test that
-#     refuses a substitution or a redirection runs BEFORE it: cmd_is_safe's substring ban, and the
-#     operator, backtick, `$'` and expansion tests in the quote scan. What is left for bash to do is quote removal, brace and
-#     glob expansion and a tilde, and none of those runs anything.
+#     refuses a substitution or a redirection runs BEFORE it: cmd_is_safe's backslash-newline ban,
+#     and the operator, substitution, backtick, `$'`, expansion and brace tests in the quote scan.
+#     What is left for bash to do is quote removal, brace and glob expansion and a tilde. A brace
+#     expansion runs BEFORE parameter expansion, so the scan refuses the two forms that MAKE an
+#     active character: an alternative ending in `$`, and a letter range that spans both cases.
 #   - A DENYLIST CANNOT BE COMPLETE. `sort --compress-program` was on no list, and it RUNS the
 #     program it names. So each allowlisted command now carries the list of options it may use,
 #     and anything not on that list is refused.
@@ -1497,9 +1499,10 @@ fail() { printf 'FAIL (%s): %s\n' "$1" "$2" >&2; fails=$((fails + 1)); }
 # STARTUP the validator exits 2 when any NEVER token is also a table row, so a row that widens the
 # table onto a known exec vector fails every run instead of shipping.
 # THE QUOTE SCAN, ONE PROGRAM IN TWO MODES. `quote_scan 0` is the safety scan cmd_is_safe runs:
-# it splits a command on its top-level `|` and exits 3/4/5/6/9 on an unbalanced quote, ANSI-C
-# quoting, a backtick, an expanding `$`, or a `;` `&` `<` `>` outside quotes and unescaped
-# (cmd_is_safe's comments, below, say why each). The lines that open with `chain &&` are inert in it.
+# it splits a command on its top-level `|` and exits 3/4/5/6 on an unbalanced quote, ANSI-C
+# quoting, a backtick or an expanding `$`, and 9 on a `;` `&` `<` `>` outside quotes and unescaped,
+# a `||` outside quotes, a `$(` or `${` outside single quotes, or a brace form that makes a `$`, a
+# backtick or a backslash (cmd_is_safe's comments, below, say why each). The lines that open with `chain &&` are inert in it.
 #
 # `quote_scan 1` serves ONLY --explain-cmd, through explain_chain (below cmd_is_safe). It reads
 # the same quote state with the same rules and splits on the top-level CONTROL operators `;`
@@ -1539,16 +1542,36 @@ fail() { printf 'FAIL (%s): %s\n' "$1" "$2" >&2; fails=$((fails + 1)); }
 quote_scan() { # $1 mode: 0 = pipe split (the safety scan), 1 = control-operator split (explain only)
   awk -v chain="$1" '
     BEGIN { SQ = sprintf("%c", 39); DQ = sprintf("%c", 34); BS = sprintf("%c", 92); HASH = sprintf("%c", 35); BT = sprintf("%c", 96)
-            DX = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789@*#?$!-[" }
+            DX = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789@*#?$!-["
+            UC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; LC = "abcdefghijklmnopqrstuvwxyz" }
     { sq = 0; dq = 0; out = ""; n = length($0); prev = " "
       ns = 0; st = 0; stk = ""; aq = 0; gl = 0
       for (i = 1; i <= n; i++) {
         ch = substr($0, i, 1)
         # Inside an ANSI-C quote (mode 1): a backslash takes the next character, the first other SQ ends it.
         if (chain && aq) { out = out ch; if (ch == BS) { i++; if (i <= n) out = out substr($0, i, 1) } else if (ch == SQ) aq = 0; prev = "x"; continue }
+        # (mode 0) A SUBSTITUTION OR AN OR-LIST, READ AS A RAW PAIR: `$(` and `${` outside single
+        # quotes, `||` outside both. It sits before the backslash branch and looks one past a
+        # backslash, so an escaped first character does not acquit the pair.
+        if (!chain && sq == 0 && (ch == "$" || ch == "|" || ch == BS)) {
+          pr = substr($0, (ch == BS) ? i + 1 : i, 2)
+          if (pr == "$(" || pr == "${" || (dq == 0 && pr == "||")) exit 9
+        }
+        # (mode 0) A BRACE FORM THAT MAKES AN ACTIVE CHARACTER, outside quotes. A `$` ending an
+        # alternative meets whatever follows the brace; a letter range spanning both cases yields a
+        # backslash and a backtick, which open what follows or unquote it.
+        if (!chain && sq == 0 && dq == 0 && ch == "$" && i < n && index(",}", substr($0, i+1, 1)) > 0) exit 9
+        if (!chain && sq == 0 && dq == 0 && ch == "{" && i + 5 <= n && substr($0, i+2, 2) == ".." && index("}.", substr($0, i+5, 1)) > 0) {
+          lo = substr($0, i+1, 1); hi = substr($0, i+4, 1)
+          if ((index(UC, lo) > 0 && index(LC, hi) > 0) || (index(LC, lo) > 0 && index(UC, hi) > 0)) exit 9
+        }
         # Unquoted `#` opening a word is a comment: the shell reads no further and
-        # neither do we, so nothing after it can open a quote or be a pipe.
-        if (ch == HASH && sq == 0 && dq == 0 && (prev == " " || prev == "\t")) break
+        # neither do we, so nothing after it can open a quote or be a pipe. (mode 0) The raw pairs
+        # stay refused in it.
+        if (ch == HASH && sq == 0 && dq == 0 && (prev == " " || prev == "\t")) {
+          if (!chain && (index(substr($0, i), "$(") > 0 || index(substr($0, i), "${") > 0 || index(substr($0, i), "||") > 0)) exit 9
+          break
+        }
         # ANSI-C QUOTING IS REFUSED, AND THE TEST BELONGS HERE RATHER THAN IN THE
         # SUBSTRING BAN OF cmd_is_safe. A dollar sign opening a quote makes bash read an
         # escaped quote inside it as a LITERAL where this scan reads a toggle, so the two
@@ -1618,11 +1641,14 @@ quote_scan() { # $1 mode: 0 = pipe split (the safety scan), 1 = control-operator
 cmd_is_safe() { # $1 command -> 0 safe, 1 refused (reason in REFUSED)
   local c="$1" seg segs scan_rc=0 first_kind="" first_why=""
   REFUSED=""
-  # THE SUBSTRING BAN IS `$(`, `${`, `||` AND A BACKSLASH-NEWLINE, refused wherever they stand and
-  # before any scan starts. A BACKTICK, `;`, `&`, `<` AND `>` ARE NOT IN IT; THE QUOTE SCAN TESTS THEM.
-  # Inside single quotes bash reads each as a literal, so banning the character anywhere refused
-  # `grep -c -F 'a`b' d.txt` and `grep -c '<a' f.xml`, correct derivations bash runs with no
-  # substitution and no redirection. Only the scan knows which side of a quote a character is on.
+  # THE SUBSTRING BAN IS A BACKSLASH-NEWLINE ALONE, refused wherever it stands and before any scan
+  # starts. `$(`, `${`, `||`, A BACKTICK, `;`, `&`, `<` AND `>` ARE NOT IN IT; THE QUOTE SCAN TESTS THEM.
+  # Inside single quotes bash reads each as a literal, so banning the character anywhere would refuse
+  # `grep -c -F 'a`b' d.txt`, `grep -c '<a' f.xml` and `grep -c 'a||b' f`, correct derivations bash runs
+  # with no substitution and no operator. Only the scan knows which side of a quote a character is on.
+  # Inside double quotes `||` is a literal too, while `$(` and `${` expand and stay refused. The scan
+  # reads those three as raw pairs: an escaped first character (`\$(`, `\||`) and a comment that
+  # carries one are refused as well.
   #
   # THE BACKSLASH-NEWLINE IS BANNED BECAUSE THE SCAN READS ONE LINE AT A TIME AND BASH JOINS THE TWO.
   # In `f\<newline>#|touch C` bash sees the word `f#` and runs the pipe; the scan sees a second line
@@ -1654,27 +1680,31 @@ cmd_is_safe() { # $1 command -> 0 safe, 1 refused (reason in REFUSED)
   # and unescaped, a `$` expands when the next character is a name character, a digit, one of the
   # special parameters `@ * # ? $ ! -`, or `[` (`$[ ]` arithmetic); outside double quotes `$"`
   # is a locale string too. Each class was measured against bash with a benign `printf`; every
-  # other `$` -- at the end of a word, before a closing `"`, before `.` `/` `:` `=` `%` `^` `,` `+`
-  # `]` `}` `)` `~` or a blank -- printed literally, so `grep -c "^x$" f`, the regex end-anchor the
+  # other `$` -- at the end of a word, before a closing `"`, before `.` `/` `:` `=` `%` `^` `+`
+  # `]` `)` `~` or a blank -- printed literally, so `grep -c "^x$" f`, the regex end-anchor the
   # reference corpus carries, is admitted. The test exists because the argv below is built by an
   # eval, and an expansion is the one thing that eval would do that the derivation text does not
-  # say. `${` and `$(` are NOT in the class, deliberately: the substring ban above refuses both
-  # and the scan never runs on them, so a branch here could never decide a verdict, and a dead
-  # branch in a security check is a trap for whoever later loosens that ban.
+  # say. `${` and `$(` are NOT in the class: the scan's raw-pair test refuses both as status 9.
   #
-  # A COMMAND THAT CARRIES ONE OF `; & > <` AND FAILS THE SCAN FOR ANY REASON IS STATUS 9, the chain
-  # refusal, so an unbalanced quote or an expanding `$` beside an operator is explained as a chain. Such
-  # a command goes on to seg_check only when the scan is clean, which means every one of the four is
-  # quoted, escaped or in a comment.
+  # A `$` BEFORE AN UNQUOTED `,` OR `}` IS NOT LITERAL, because a brace expansion can end an
+  # alternative there and join the `$` to the text after the brace: `{$,x}[0'$(cmd)']` becomes
+  # `$[0'$(cmd)']`, arithmetic that runs cmd out of single quotes. A LETTER RANGE SPANNING BOTH CASES
+  # is the same hazard: `{Z..a}` yields a backslash and a backtick, so `{Z..a}'$(cmd)'` has a word
+  # whose quote is escaped and whose `$(cmd)` runs. Both are status 9.
+  #
+  # A COMMAND THAT CARRIES ONE OF `; & > < $( ${ ||` AND FAILS THE SCAN FOR ANY REASON IS STATUS 9, the
+  # chain refusal, so an unbalanced quote or an expanding `$` beside an operator is explained as a
+  # chain. Such a command goes on to seg_check only when the scan is clean, which means bash acts on
+  # none of them.
   #
   # The quote characters are built with `sprintf` rather than written literally, because a
   # literal `'` inside a single-quoted awk program needs `'"'"'` and that escaping is
   # itself a place this has to be got right.
   case "$c" in
-    *'$('*|*'${'*|*'||'*|*$'\\\n'*) scan_rc=9 ;;
+    *$'\\\n'*) scan_rc=9 ;;
     *) segs="$(printf '%s' "$c" | quote_scan 0)" || scan_rc=$?
        case "$c" in
-         *';'*|*'&'*|*'>'*|*'<'*) [ "$scan_rc" = 0 ] || scan_rc=9 ;;
+         *';'*|*'&'*|*'>'*|*'<'*|*'$('*|*'${'*|*'||'*) [ "$scan_rc" = 0 ] || scan_rc=9 ;;
        esac ;;
   esac
   case "${scan_rc:-0}" in
@@ -1716,7 +1746,7 @@ cmd_is_safe() { # $1 command -> 0 safe, 1 refused (reason in REFUSED)
 # guarded by `EXPLAIN = 1`, and outside --explain-cmd no line of it runs.
 #
 # EVERY SEGMENT IS RE-GATED BEFORE seg_check, BECAUSE seg_check EVALS ITS INPUT. The eval is safe in
-# cmd_is_safe only because the substring ban and the quote scan run first; measured against the
+# cmd_is_safe only because the backslash-newline ban and the quote scan run first; measured against the
 # eval with neither in front of it, `$(touch C)`, `> C` and `<(touch C)` each created C. So a
 # segment reaches seg_check only when (a) its own text carries none of `< > $( ${ &`, quoted or not
 # (an unquoted `&` survives the split only inside a redirection)
@@ -1981,18 +2011,20 @@ opt_take() { # $1 option token  $2 its value -- a sed `-e` value is a script the
 
 # AWK TAKES A PROGRAM AS ITS FIRST OPERAND, read here from argv. `system` with any whitespace
 # before its parenthesis runs a shell; a gawk indirect call `@name(...)` can reach a function by a
-# name held in a variable, so a program carrying one is refused too. `-f` is in the NEVER set,
-# because a program in a file is a program this check cannot see.
+# name held in a variable, so a program carrying one is refused too, with blanks after the `@` or a
+# `ns::` qualifier as well. `-f` is in the NEVER set, because a program in a file is a program this
+# check cannot see.
 # gawk's `@include "f"`, `@load "lib"` and `@namespace "n"` take a quoted name and NO parenthesis,
 # so AWK_AT_RE never saw them; the first two load a source file or a shared library, inert on the
 # BWK awk macOS ships and live on gawk, which a consumer may run. They are ENUMERATED rather than
-# caught as any `@word`, because `print "user@host"` is a plain string; the trailing class (not
+# caught as any `@word`, because `print "user@host"` is a plain string; blanks after the `@` are
+# read as gawk's lexer may read them; the trailing class (not
 # `\b`, which POSIX ERE lacks and arm S12 of validate-shell-portability.sh refuses) keeps
 # `@includes` a near-miss.
 vad_awk_re() {
 AWK_SYS_RE='system[[:space:]]*\('
-AWK_AT_RE='@[A-Za-z_][A-Za-z_0-9]*[[:space:]]*\('
-AWK_DIR_RE='@(include|load|namespace)([^A-Za-z0-9_]|$)'
+AWK_AT_RE='@[[:space:]]*[A-Za-z_][A-Za-z_0-9]*(::[A-Za-z_][A-Za-z_0-9]*)?[[:space:]]*\('
+AWK_DIR_RE='@[[:space:]]*(include|load|namespace)([^A-Za-z0-9_]|$)'
 }
 awk_prog_refusal() { # $1 an awk program -> AWK_WHY (empty = admitted)
   AWK_WHY=""
@@ -2106,6 +2138,7 @@ seg_check() { # $1 one pipeline segment -> 0 allowed | 1 refused (SEG_KIND, SEG_
       *) SEG_KIND=BADGIT; SEG_WHY="$sub"; return 1 ;;
     esac
   fi
+  local progi=-1  # the argv index of an awk program, or none
   case "$first" in find|test) mode=word ;; esac
   opt_endopts "$first" "$sub"
   # THE OPTION WALK (the header's rules).
@@ -2135,7 +2168,7 @@ seg_check() { # $1 one pipeline segment -> 0 allowed | 1 refused (SEG_KIND, SEG_
     case "$isop" in
       0) ;;
       *) nops=$((nops + 1)); explain_word operand "" "$w"
-         if [ "$first" = "awk" ] && [ "$PROG_SET" -eq 0 ]; then PROG="$w"; PROG_SET=1
+         if [ "$first" = "awk" ] && [ "$PROG_SET" -eq 0 ]; then PROG="$w"; PROG_SET=1; progi=$((i - 1))
          elif [ "$first" = "sed" ] && [ "$SEDOP_SET" -eq 0 ]; then SEDOP="$w"; SEDOP_SET=1
          fi
          if [ "$first" = "uniq" ] && [ "$nops" -gt 1 ]; then
@@ -2189,11 +2222,21 @@ seg_check() { # $1 one pipeline segment -> 0 allowed | 1 refused (SEG_KIND, SEG_
   # `/alpha|beta/` needs a scan of awk's OWN string and regex grammar, so any bar in an
   # awk SEGMENT is refused -- which also covers the program word, so the program check
   # above carries no bar test of its own. It costs `awk -F'|' ...`.
-  # A `>` IS THE SAME CASE AND WRITES A FILE: `print "x" > "C"`, `print >> "C"` and `printf "x" >"C"` each
-  # create C from inside the quotes, and separating them from the comparison `$1 > 2` needs the
-  # same scan, so any `>` in an awk segment is refused too. This is the only test that sees it.
+  # A `>` WRITES A FILE ONLY AFTER `print` OR `printf`: `print "x" > "C"`, `print >> "C"` and
+  # `printf "x" >"C"` each create C from inside the quotes, and awk has no other output redirection. So
+  # a `>` in the program word is refused when it follows the first `print` in the text, whatever
+  # stands between them, and admitted otherwise (`$1 > 2`, `$1 > 2 {print $2}`). Where the print
+  # statement ends is not read: strings, regex literals and division make that a guess. It costs a
+  # comparison after a print, `{print ($1 > 2)}`. A `>` in any other word of the segment is refused.
+  # This is the only test that sees it.
   case "$first" in
-    awk) case "$seg" in *'>'*) seg_refuse BADOPT "awk program containing a >" || return 1 ;; esac
+    awk) j=1
+         while [ "$j" -lt "$n" ]; do
+           w="${SA[j]}"
+           if [ "$j" -eq "$progi" ]; then case "$w" in *print*'>'*) ;; *) w="" ;; esac; fi
+           case "$w" in *'>'*) seg_refuse BADOPT "awk program containing a >" || return 1; break ;; esac
+           j=$((j + 1))
+         done
          case "$seg" in *'|'*) seg_refuse BADOPT "awk program containing a pipe" || return 1 ;; esac ;;
   esac
   # SED'S WRITING VERBS LIVE INSIDE THE SCRIPT ARGUMENT, WHERE NO OPTION-WORD SCAN CAN
@@ -2954,9 +2997,19 @@ exit 0
 #                      run. In a subshell, once per call.
 # `( vad_invoke <args> )` prints and exits as `bash validate-artifact-derivations.sh <args>`
 # does; core/fixtures/artifact-derivations pins the two byte for byte.
+# THE SCAN, THE EVAL AND THE COMMAND READ ONE CHARACTER SET. quote_scan's awk may read bytes where bash's
+# eval reads characters. In GBK, GB18030, Big5, Shift-JIS or EUC-JP bash can take a backslash as the
+# second half of a character, so the two disagree on where a quote opens and the eval runs quoted text. LC_ALL=C on that awk alone leaves the
+# eval reading characters. So unless the locale is UTF-8, where no byte of a longer character is an ASCII one,
+# the whole run reads bytes. THE TEST IS WHAT THIS BASH DOES, NOT A NAME: the three bytes of the euro sign are one
+# character in UTF-8 and two or three in every other charset, C and a locale bash cannot load included. It
+# starts no process. It stands here because vad_cli and vad_invoke both begin with vad_reset, before any
+# argument is read; sourcing the file and vad_load change no locale.
 vad_reset() {
   set +e +f
   IFS=$' \t\n'
+  local euro=$'\342\202\254'
+  [ "${#euro}" -eq 1 ] || export LC_ALL=C
 }
 vad_cli() {
   vad_reset

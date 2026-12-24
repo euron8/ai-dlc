@@ -45,11 +45,11 @@
 #     An `exact` row (below) fails an addition only inside its own span: a sentence appended to its
 #     paragraph, a second paragraph or a sub-heading in the span, a fenced block in the span, or an
 #     HTML comment in the span or on the span-start line. The lead model reads raw markdown, so a
-#     drain instruction in any of those shapes reaches it. Text added outside the span is not its
-#     subject. KNOWN LIMITS, three shapes that pass because both span markers are prefix matches:
-#     words appended to the span-start heading line; words appended to the span-end heading line; and
-#     a new heading that opens with the span-end text, placed before the real one, since the span
-#     closes there and the text under it is outside the span.
+#     drain instruction in any of those shapes reaches it. Both of its
+#     span markers match a WHOLE line, so words or a comment appended to either heading line, a new
+#     heading inside the span that opens with the span-end text, and a second copy of the span-end line all fail it
+#     too. KNOWN LIMIT: text added outside the span is not its subject, so a contradicting sentence
+#     under any other heading passes.
 #   - a change that makes an existing name, role or unit resolve to a different value, party or
 #     unit while its text stays the same prices every literal and threshold the re-bound value
 #     flows into under both bindings, in the unit it is compared against, and records old -> new,
@@ -284,13 +284,17 @@
 #
 # `exact` IS PARA MODE WITH AN END ANCHOR AND A CLOSED SPAN. It splits paragraphs as `para` does
 # (blank-line separated, whitespace collapsed, trailing blank dropped), and a hit is a paragraph
-# that begins with the lead and EQUALS the token, the whole pinned paragraph. Three rules are its
-# own, and each applies INSIDE the span only; breaking one makes the row read in-span 0:
+# that begins with the lead and EQUALS the token, the whole pinned paragraph. Four rules are its
+# own, and breaking one makes the row read in-span 0:
+#   - each span marker is the WHOLE line, trailing blanks ignored, so the row spells both headings
+#     in full. The span-end line is compared as written, a comment on it included, and it occurs
+#     exactly once among the lines of the file outside fences and comments;
 #   - the span-start line is consumed alone, so text glued under it is a paragraph of its own;
 #   - the span holds exactly ONE paragraph after that line, headings counted;
 #   - the span holds no fenced block and no HTML comment, the span-start line included. That is a
 #     comment of any kind, a `CHECK_LOADED` marker too; no current row's span needs one.
-# A heading, fence or comment before the span start or from the span-end line on changes nothing.
+# A heading, fence or comment before the span start or after the span-end line changes nothing, unless
+# it is a second copy of the span-end line.
 # A `para` row passes a sentence appended after its clause or a paragraph added beside it; an
 # `exact` row fails both. Section 2 probes it both ways.
 #
@@ -348,9 +352,12 @@ dirs_for() { # dirs_for "<layout> <root>" -> sets SKILL_DIR ROLES_DIR ROOT LAYOU
 #   lead, which a lead-only pin cannot see negated.
 #
 #   exact mode is para mode whose paragraph EQUALS the token, and it reads in-span 0 when its span
-#   holds a second paragraph (a heading is one), a fenced block or a comment.
+#   holds a second paragraph (a heading is one), a fenced block or a comment. Its span start and end
+#   are whole lines, not prefixes, and a second visible copy of the end line also reads in-span 0.
 pin_scan() {
   PS_START="$2" PS_END="$3" PS_LEAD="$4" PS_MODE="$5" PS_TOK="${6:-}" awk '
+  # The span markers: a whole line in exact mode, trailing blanks ignored; a prefix in every other mode.
+  function at(a, b) { if (!x) return index(a, b) == 1; sub(/[ \t]+$/, "", a); return a == b }
   function flush(   q) {
     if (p == "") return
     q = p; gsub(/[ \t]+/, " ", q); sub(/^ /, "", q)
@@ -364,7 +371,8 @@ pin_scan() {
           # exact is para with an end anchor and a closed span. np counts the paragraphs in span after
           # the span-start line, headings included; xb is set by a fence or comment in span. An exact
           # span with np other than 1, or with xb set, reads 0. Text outside the span moves neither.
-          x = 0; np = 0; xb = 0; if (m == "exact") { x = 1; m = "para" }
+          # ne counts the visible copies of the span-end line in the whole file; above 1 reads 0.
+          x = 0; np = 0; xb = 0; ne = 0; if (m == "exact") { x = 1; m = "para" }
           fence = ""; com = 0; ins = 0; whole = 0; el = 0; fl = 0; p = ""
           if (s == "") { state = 1; sl = 1 } else { state = 0; sl = 0 } }
   {
@@ -382,13 +390,16 @@ pin_scan() {
     }
     if (substr(t, 1, 4) == "<!--") { if (index(substr(t, 5), "-->") == 0) com = 1; if (x && state == 1) xb = 1; if (m == "para") flush(); next }
     c = index(line, "<!--")
-    # The span-start line is in the span and the span-end line is not.
+    if (x && at($0, e)) ne++
+    # The span-start line is in the span and the span-end line is not. These two tests stay prefixes: a
+    # comment on the start line must set xb, and one on the end line leaves the span open at the end test.
     if (x && c > 0 && ((state == 1 && index(line, e) != 1) || (state == 0 && index(line, s) == 1))) xb = 1
     if (c > 0 && index(substr(line, c + 4), "-->") == 0) { line = substr(line, 1, c - 1); com = 1 }
     if (m == "para") {
       if (line ~ /^[ \t]*$/) { flush(); next }
-      if (state == 0) { if (index(line, s) == 1) { flush(); state = 1; sl = NR; if (x) next }; if (p == "") { p = line; pl = NR; pst = state } else p = p " " line; next }
-      if (state == 1 && index(line, e) == 1) { flush(); state = 2; el = NR; next }
+      if (state == 0) { if (at(line, s)) { flush(); state = 1; sl = NR; if (x) next }; if (p == "") { p = line; pl = NR; pst = state } else p = p " " line; next }
+      # exact tests the RAW line: the line above may have cut a comment off the end marker.
+      if (state == 1 && at(x ? $0 : line, e)) { flush(); state = 2; el = NR; next }
       if (substr(line, 1, 1) == "#") { flush(); p = line; pl = NR; pst = state; flush(); next }
       if (p == "") { p = line; pl = NR; pst = state } else p = p " " line
       next
@@ -405,7 +416,7 @@ pin_scan() {
         if (m == "absent") { print whole, whole, 1, 1, fl; exit 0 }
         if (m == "para") flush()
         if (e == "<EOF>" && state == 1) el = NR + 1
-        if (x && (np != 1 || xb)) ins = 0
+        if (x && (np != 1 || xb || ne > 1)) ins = 0
         if (fence != "" || com) { print "UNBALANCED"; exit 2 }
         print ins, whole, sl, el, fl }' "$1"
 }
@@ -674,7 +685,7 @@ r11a-unbadged|S|rule-bodies/rule-11.md||#### Operator decisions: sort before ask
 r11a-pointer|S|rule-bodies/rule-11.md||#### Operator decisions: sort before asking (Rule 11(a))|**One shape for every operator decision|para|stated in full under the first four of the `#### Operator decisions` subsections that close this file; apply all four to every question you put to the operator. The last three say when a decision is filed and proceeded on instead of asked, and what to do with a need no timer can take.
 r11a-four-things|S|rule-bodies/rule-11.md||#### Operator decisions: sort before asking (Rule 11(a))|**Before any question reaches the operator, do|para|four things to it
 r11a-lanes-dispatch|S|rule-bodies/rule-11.md||#### Operator decisions: sort before asking (Rule 11(a))|**Before any question reaches the operator, do|para|(4) Dispatch, then ask, as the `#### Operator decisions: dispatch, then ask` subsection below.
-r11a-dispatch-ask|S|rule-bodies/rule-11.md|#### Operator decisions: dispatch, then ask|#### Operator decisions: proceed on the recommendation|**Immediately before the turn ends on a `DECISION PENDING` block, dispatch, then ask.**|exact|**Immediately before the turn ends on a `DECISION PENDING` block, dispatch, then ask.** Join every lane whose completion has arrived: read the completion and record it. Acting on its output is itself a ready action, dispatched below, not work to finish before asking. Dispatch every ready action the decision does not hold, in the background (Rule 29), and arm its join. An action is ready when its inputs exist now, and the decision holds it only when it reads the answer. Name the lanes held in your output above the block, not inside it. Then end the turn on the block at once, unchanged by the lane state. Never wait for a running lane before asking, and never hold back, defer or drop a decision, or fold it into a later one, to suit the lanes.
+r11a-dispatch-ask|S|rule-bodies/rule-11.md|#### Operator decisions: dispatch, then ask (Rule 11(a))|#### Operator decisions: proceed on the recommendation (Rule 11(a))|**Immediately before the turn ends on a `DECISION PENDING` block, dispatch, then ask.**|exact|**Immediately before the turn ends on a `DECISION PENDING` block, dispatch, then ask.** Join every lane whose completion has arrived: read the completion and record it. Acting on its output is itself a ready action, dispatched below, not work to finish before asking. Dispatch every ready action the decision does not hold, in the background (Rule 29), and arm its join. An action is ready when its inputs exist now, and the decision holds it only when it reads the answer. Name the lanes held in your output above the block, not inside it. Then end the turn on the block at once, unchanged by the lane state. Never wait for a running lane before asking, and never hold back, defer or drop a decision, or fold it into a later one, to suit the lanes.
 r11a-one-shape|S|rule-bodies/rule-11.md|#### Operator decisions: one shape (Rule 11(a))|#### Operator decisions: an attested act is not raised again (Rule 11(a))|**Every decision put to the operator has one shape|para|gives every option with its effect and the consequence of choosing it
 r11a-say-why|S|rule-bodies/rule-11.md|#### Operator decisions: one shape (Rule 11(a))|#### Operator decisions: an attested act is not raised again (Rule 11(a))|**Every decision put to the operator has one shape|para|A question that states no premise says so in its own text, with the reason, as `No premise: <reason>` at the end of the question text;
 r11a-premise-locator|S|rule-bodies/rule-11.md|#### Operator decisions: one shape (Rule 11(a))|#### Operator decisions: an attested act is not raised again (Rule 11(a))|**Every decision put to the operator has one shape|para|Each premise the question states as fact carries one `path:line`
@@ -890,6 +901,8 @@ dv-preroll-never-notdue|S|steps/deploy-validate.md|### 2. Deploy|### 3. Smoke Te
 dv-preroll-skeleton-refused|S|steps/deploy-validate.md|### 2. Deploy|### 3. Smoke Tests|**The marked arms come from a script.**|para|the lead runs it before `{deploy_command}`, and no unit rolls while one prints.
 dv-readonly-beside-smoke|S|steps/deploy-validate.md|### 3. Smoke Tests|### 3b.|**§3b's and §4b's read-only work is dispatched beside smoke, not after it.**|para|the lead dispatches §3b's telemetry and config-value reads and §4b's predicate reads and `literals` check to the `ops` seat, to run while §3's smoke run runs; every verdict stays the lead's.
 dv-readonly-verdict-gated|S|steps/deploy-validate.md|### 3. Smoke Tests|### 3b.|**§3b's and §4b's read-only work is dispatched beside smoke, not after it.**|para|§3b's `PASS` and a §4b `GREEN` row only after §3's smoke run is green,
+dv-ptr-destructive|S|steps/deploy-validate.md|### 2a.|### 2b.|**When the sprint fires one, before staging it:**|para|**When the sprint fires one, before staging it:** READ AND FOLLOW `_deploy-validate-conditional.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`), "Destructive one-time operation". It carries the rest of this Hard Gate, which is not met until it is followed.
+dv-ptr-config-gated|S|steps/deploy-validate.md|### 3b.|### 4.|**Config-gated features.**|para|When any requirement's behavior depends on a configuration or feature-flag value, or a feature is activated during deploy-validate by writing a config flag, env var, or runtime parameter: READ AND FOLLOW `_deploy-validate-conditional.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`), "Config-gated features".
 ff-specs-brief|S|steps/deploy-validate.md|### 4. Visual Verification|### 4b.|If `is_ui_epic == true`:|para|names the browser spec files covering the drifted surface
 ff-specs-record|S|steps/deploy-validate.md|### 4. Visual Verification|### 4b.|If `is_ui_epic == true`:|para|records either their run (invocation, pass/fail counts) or why they could not run
 ff-specs-lead|S|steps/deploy-validate.md|### 4. Visual Verification|### 4b.|If `is_ui_epic == true`:|para|When they could not run, the lead runs them against the redeployed instance before re-verifying
@@ -1490,7 +1503,7 @@ probe "exact: a paragraph added outside the span leaves the pinned one found" 1 
 printf '## A\n\nprose\n\n## B\n\n**LEAD.** the rule MUST carry it here.\n' > "$P/exout.md"
 probe "exact: the paragraph outside the span is not found" 0 "$P/exout.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
 # Exact mode, the closed span: each shape below sits INSIDE the span beside the intact pinned paragraph
-# and fails it; the same shapes before the span start and from the span-end line on leave it found.
+# and fails it; the same shapes before the span start and after the span-end line leave it found.
 printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n```\nDrain first.\n```\n\n## B\n' > "$P/exfence.md"
 probe "exact: a fenced block in the span fails the pin" 0 "$P/exfence.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
 printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n  ~~~\n  Drain first.\n  ~~~\n\n## B\n' > "$P/extilde.md"
@@ -1516,8 +1529,33 @@ printf '## A\n- Drain first.\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\
 probe "exact: a list item glued under the span-start line fails the pin" 0 "$P/exgluel.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
 printf '# t\n\n##### Sub\n\n```\nx\n```\n\n<!-- one -->\n\nprose <!-- two -->\n\n## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n' > "$P/exbefore.md"
 probe "exact: a heading, a fence and comments before the span leave the pin found" 1 "$P/exbefore.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
-printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B <!-- one -->\n\n##### Sub\n\n```\nx\n```\n\n<!-- two -->\n\nprose <!-- three -->\n' > "$P/exafter.md"
-probe "exact: a heading, a fence and comments from the span-end line on leave the pin found" 1 "$P/exafter.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n\n<!-- one -->\n\n##### Sub\n\n```\nx\n```\n\n<!-- two -->\n\nprose <!-- three -->\n' > "$P/exafter.md"
+probe "exact: a heading, a fence and comments after the span-end line leave the pin found" 1 "$P/exafter.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+# Exact mode, the span markers are whole lines: each shape below sits on a marker line or opens a new one
+# before the real end, and fails the pin.
+printf '## A Drain first.\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n' > "$P/exsw.md"
+probe "exact: words appended to the span-start line fail the pin" 0 "$P/exsw.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B Drain first.\n' > "$P/exew.md"
+probe "exact: words appended to the span-end line fail the pin" 0 "$P/exew.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B first\n\nDrain first.\n\n## B\n' > "$P/exdecoy.md"
+probe "exact: a decoy heading opening with the span-end text fails the pin" 0 "$P/exdecoy.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n\nDrain first.\n\n## B\n' > "$P/exdup.md"
+probe "exact: an identical second span-end line fails the pin" 0 "$P/exdup.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A <!-- Drain\nfirst. -->\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n' > "$P/exscm.md"
+probe "exact: a multi-line comment opened on the span-start line fails the pin" 0 "$P/exscm.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B <!-- Drain first. -->\n' > "$P/exec1.md"
+probe "exact: a one-line comment on the span-end line fails the pin" 0 "$P/exec1.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B <!-- Drain\nfirst. -->\n' > "$P/execm.md"
+probe "exact: a multi-line comment opened on the span-end line fails the pin" 0 "$P/execm.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+# The same first three shapes outside the span, and trailing blanks on both marker lines, leave it found.
+printf '## A Drain first.\n\nprose\n\n## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n' > "$P/exosw.md"
+probe "exact: a heading opening with the span-start text outside the span leaves the pin found" 1 "$P/exosw.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## B Drain first.\n\n## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n' > "$P/exoew.md"
+probe "exact: the span-end text with words appended outside the span leaves the pin found" 1 "$P/exoew.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A\n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\n\n## B first\n\nDrain first.\n' > "$P/exodecoy.md"
+probe "exact: a decoy heading after the span-end line leaves the pin found" 1 "$P/exodecoy.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
+printf '## A  \n\n**LEAD.** the rule MUST\ncarry it here.\n\n## B\t \n' > "$P/exblank.md"
+probe "exact: trailing blanks on both marker lines leave the pin found" 1 "$P/exblank.md" "## A" "## B" "**LEAD.**" exact "**LEAD.** the rule MUST carry it here."
 
 # Range scan probe, both directions.
 mkdir -p "$P/r1" "$P/r2" || exit 2
@@ -1922,7 +1960,9 @@ fi
 # `--complete` read a header-only file as DELIVERED.
 #   (a) home: the slice carries exactly one rendered `--mark` span, `<lead engine>`-rooted, `findings=<n>`
 #       last, plus the `"mark":"rendered"` condition and its `--complete --dispatch` call.
-#   (b) deploy-validate.md: every dispatch site reads and follows the home. GRAMMAR: a match of
+#   (b) deploy-validate.md and _deploy-validate-conditional.md, the file its section 3 pointer loads on a red
+#       smoke run: every dispatch site reads and follows the home, 5 across the two. The second file is
+#       counted only while that pointer stands; without it nothing sends the lead there. GRAMMAR: a match of
 #       `[Dd]ispatch (its |the |a )?(`<role>`|closing writer)` that STARTS on a line (the next line is
 #       joined so a wrapped `dispatch its` / `closing writer` is read); outside fences. The site's UNIT is
 #       its list item (a `- ` or `<n>. ` line up to the next item or blank) or its paragraph, with
@@ -2083,13 +2123,21 @@ printf '%s\n' 'Each remedial dispatch is one repair between two smoke runs.' '"S
 dv_probe="$(dv_sites "$DV/probe.md" | cut -f1 | tr '\n' ' ')"
 if [ "$dv_probe" = "3 7 9 11 " ]; then
   DVF="$SKILL_DIR/steps/deploy-validate.md"
+  DVC="$SKILL_DIR/steps/_deploy-validate-conditional.md"
   dv_out="$(dv_sites "$DVF")"
-  dv_n="$(grep -c . <<<"$dv_out")" || dv_n=0
+  dv_s="$(grep -c . <<<"$dv_out")" || dv_s=0
   dv_unc="$(awk -F'\t' '$2 == 0 { printf "%s ", $1 }' <<<"$dv_out")"
+  dv_c=0
+  if [ -f "$DVC" ] && grep -q '^\*\*Smoke tests MUST pass\.\*\* If any smoke test fails.*READ AND FOLLOW `_deploy-validate-conditional\.md`.*"Red smoke run"' "$DVF"; then
+    dv_out="$(dv_sites "$DVC")"
+    dv_c="$(grep -c . <<<"$dv_out")" || dv_c=0
+    dv_unc="$dv_unc$(awk -F'\t' '$2 == 0 { printf "conditional:%s ", $1 }' <<<"$dv_out")"
+  fi
+  dv_n=$((dv_s + dv_c))
   if [ "$dv_n" = 5 ] && [ -z "$dv_unc" ]; then
-    ok "mark-dv: deploy-validate.md has 5 dispatch sites by the stated grammar, each reading and following \"Bounded-join beat\" (probe: 4 shapes read, 6 near-misses and a fenced line not)"
+    ok "mark-dv: 5 dispatch sites by the stated grammar, $dv_s in deploy-validate.md and $dv_c in _deploy-validate-conditional.md, each reading and following \"Bounded-join beat\" (probe: 4 shapes read, 6 near-misses and a fenced line not)"
   else
-    bad "mark-dv: deploy-validate.md has $dv_n dispatch site(s) by the stated grammar (want 5); uncited at line(s): ${dv_unc:-none}"
+    bad "mark-dv: $dv_n dispatch site(s) by the stated grammar (want 5): $dv_s in deploy-validate.md and $dv_c in _deploy-validate-conditional.md as its section 3 pointer reaches it; uncited at line(s): ${dv_unc:-none}"
   fi
 else
   bad "mark-dv: FIXTURE BROKEN -- the grammar read probe lines [$dv_probe], want [3 7 9 11 ]"

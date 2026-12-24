@@ -1463,8 +1463,8 @@ bat_base "a-control" A
 #
 # The `$` arms (contract rev 3a): the scan refuses a `$` bash expands -- a name, a digit, a special
 # parameter, `$[`, and `$"` outside double quotes -- and `$'` as ANSI-C quoting; the end-anchor in
-# "^x$" is admitted. `${` and `$(` are absent from the scan's class, because the substring ban
-# refuses both before the scan runs; s-dl-brace and s-dl-paren hold that ban to its message.
+# "^x$" is admitted. `${` and `$(` are absent from that class, because the scan's raw-pair test
+# refuses both as a chain; s-dl-brace and s-dl-paren hold that test to its message.
 S="$WORK/s"; mkdir -p "$S/.claude"
 printf 'x\ny\nx\n' > "$S/d.txt"
 printf 'x\n' > "$S/pats.txt"
@@ -1570,8 +1570,7 @@ scase s-dl-brace   'it can chain, redirect or substitute' 'grep -c ${ZZ_NAME} d.
 scase s-dl-paren   'it can chain, redirect or substitute' 'grep -c $(echo x) d.txt'
 # QUOTED METACHARACTERS. `;` `&` `<` `>` are refused only where bash would act on them, so each accepted
 # row carries one inside quotes or escaped and its refused twin carries the same character bare. The
-# rows after them put an operator or a substitution beside a quote the scan must not lose track of, and
-# s-qb-or holds the characters refused wherever they stand.
+# rows after them put an operator or a substitution beside a quote the scan must not lose track of.
 S_CHAIN='it can chain, redirect or substitute (one of ; & > < $( ${ ||)'
 scase s-qb-lt-acc OK                                   "grep -c '<a' d.txt"
 scase s-qb-lt-ref "$S_CHAIN"                           "grep -c <a d.txt"
@@ -1590,7 +1589,51 @@ scase s-qb-here "$S_CHAIN"                             "grep -c x <<<'x'"
 scase s-qb-dqparen "$S_CHAIN"                          'grep -c "$(echo x)" d.txt'
 scase s-qb-dqbrace "$S_CHAIN"                          'grep -c "${ZZ_NAME}" d.txt'
 scase s-qb-dqbt "it carries a backtick outside single quotes" 'grep -c "`echo x`" d.txt'
-scase s-qb-or "$S_CHAIN"                               "grep -c 'a||b' d.txt"
+scase s-qb-or-acc OK                                   "grep -c 'a||b' d.txt"
+scase s-qb-or-ref "$S_CHAIN"                           "grep -c a||wc d.txt"
+scase s-qb-ordq-acc OK                                 'grep -c "a||b" d.txt'
+scase s-qb-ordq-ref "$S_CHAIN"                         'grep -c "a"||wc d.txt'
+scase s-qb-paren-acc OK                                "grep -c '\$(x)' d.txt"
+scase s-qb-paren-ref "$S_CHAIN"                        "grep -c 'a'\"\$(x)\" d.txt"
+scase s-qb-brace-acc OK                                "grep -c '\${x}' d.txt"
+scase s-qb-brace-ref "$S_CHAIN"                        "grep -c 'a'\${x} d.txt"
+# THE RAW PAIRS, escaped or in a comment, stay refused; each accepted twin breaks the pair.
+scase s-qb-escor-acc OK                                'grep a\| d.txt'
+scase s-qb-escor-ref "$S_CHAIN"                        'grep a\||wc -l'
+scase s-qb-escbrace-acc OK                             'grep \$x} d.txt'
+scase s-qb-escbrace-ref "$S_CHAIN"                     'grep \${x} d.txt'
+scase s-qb-escparen-ref "$S_CHAIN"                     'grep \$(id) d.txt'
+scase s-qb-cmt-acc OK                                  'grep a d.txt # id | x'
+scase s-qb-cmt-ref "$S_CHAIN"                          'grep a d.txt # $(id)'
+scase s-qb-cmtor-ref "$S_CHAIN"                        'grep a d.txt # id || x'
+scase s-qb-cmtbrace-ref "$S_CHAIN"                     'grep a d.txt # ${id}'
+# A BRACE EXPANSION THAT MAKES AN ACTIVE CHARACTER: an alternative ending in an unquoted `$`, and a letter
+# range spanning both cases (it yields a backslash and a backtick). Section W runs the live forms.
+scase s-mk-comma-acc OK                                "grep -c {'\$',x} d.txt"
+scase s-mk-comma-ref "$S_CHAIN"                        "grep -c {\$,x} d.txt"
+scase s-mk-close-acc OK                                'grep -c {x,\$} d.txt'
+scase s-mk-close-ref "$S_CHAIN"                        'grep -c {x,$} d.txt'
+scase s-mk-anchor-acc OK                               "grep -c 'a{1,2}\$' d.txt"
+scase s-mk-bare-acc OK                                 'grep -c ^x$ d.txt'
+scase s-mk-range-acc OK                                'echo {Y..Z} {a..b} {1..2}'
+scase s-mk-range-ref "$S_CHAIN"                        'echo {Z..a}'
+scase s-mk-rangedown-ref "$S_CHAIN"                    'echo {a..Z}'
+scase s-mk-rangestep-ref "$S_CHAIN"                    'echo {Z..a..1}'
+scase s-mk-rangeq-acc OK                               'echo "{Z..a}"'
+# AWK. A `>` is refused after the first `print` of the program and in any other word; the two spellings of a
+# gawk indirect call and of a directive with blanks after the `@` are refused.
+S_AWKGT="awk program containing a >"
+scase s-ak-pat-acc OK                                  "awk '\$1 > 0' d.txt"
+scase s-ak-pat-ref "$S_AWKGT"                          "awk '{print \$1 > 0}' d.txt"
+scase s-ak-act-acc OK                                  "awk '\$1 > 0 {print \$2}' d.txt"
+scase s-ak-noprint-acc OK                              "awk '{if (\$1 > 2) n++}' d.txt"
+scase s-ak-word-ref "$S_AWKGT"                         "awk -v 'x=>' '{print}' d.txt"
+scase s-ak-operand-ref "$S_AWKGT"                      "awk '\$1 > 0' 'x=>'"
+S_AWKAT="awk @name() indirect call"
+scase s-ak-at-acc OK                                   "awk '{print \"user@host\"}' d.txt"
+scase s-ak-at-ref "$S_AWKAT"                           "awk 'BEGIN{f=\"g\"; @ f(1)}' d.txt"
+scase s-ak-ns-ref "$S_AWKAT"                           "awk 'BEGIN{@ns::f(1)}' d.txt"
+scase s-ak-dir-ref "awk @include/@load/@namespace directive" "awk '@ include \"f\"' d.txt"
 # s-qb-chain is also read for its whole explanation below: the refused chain still prints its safe segment.
 scase s-qb-chain "$S_CHAIN"                            'echo $X; cat d.txt'
 S_NCASES="$(grep -c . "$S/cases.tsv")" || S_NCASES=0
@@ -1946,7 +1989,9 @@ bat_base "t-control" T
 # segment checks. ONE artifact carries every row and the validator runs once. Each refused row first runs under
 # this shell, where it must create its own canary; through the validator its refusal must be printed and that
 # canary must not appear. The three admitted rows reproduce, and the fourth repeats the sed one with a wrong value, so
-# the tally (6 of 9: five refused, one stale) shows the admitted rows ran.
+# the tally (18 of 21: seventeen refused, one stale) shows the admitted rows ran. The w-print rows put text between
+# `print` and its `>` that a reader of awk statements can take for the end of the statement; the w-mk rows are brace
+# expansions that carry a single-quoted substitution out of its quotes.
 WR="$WORK/w"; mkdir -p "$WR/.claude"
 printf '<a>\nb\nc\n' > "$WR/data.txt"
 W_GT="awk program containing a >"
@@ -1954,7 +1999,19 @@ W_ROWS="w-awk-gt^awk 'BEGIN{print \"x\" > \"canary-gt\"}'^$W_GT
 w-awk-gtgt^awk '{print >> \"canary-gtgt\"}' data.txt^$W_GT
 w-awk-printf^awk 'BEGIN{printf \"x\" >\"canary-printf\"}' data.txt^$W_GT
 w-sed-semi-w^sed -n 'p;w canary-sed' data.txt^sed script command \`w\`, which WRITES the named file
-w-closed-quote^grep -c 'a'>canary-closed data.txt^it can chain, redirect or substitute"
+w-closed-quote^grep -c 'a'>canary-closed data.txt^it can chain, redirect or substitute
+w-print-div^awk '{x = 4 / 2; print \"/\" > \"canary-div\"}' data.txt^$W_GT
+w-print-diveq^awk '{x=1; x /= 2; print \"/\" > \"canary-diveq\"}' data.txt^$W_GT
+w-print-re^awk '{print /;/ > \"canary-re\"}' data.txt^$W_GT
+w-print-str^awk '{print \"a;b\\\"};\" > \"canary-str\"}' data.txt^$W_GT
+w-print-paren^awk '{print(\$1)(\$2) > \"canary-paren\"}' data.txt^$W_GT
+w-print-later^awk '{print; x = 1; print x > \"canary-later\"}' data.txt^$W_GT
+w-mk-comma^echo {\$,x}[0'\$(touch canary-comma)']^it can chain, redirect or substitute
+w-mk-close^echo {x,\$}[0'\$(touch canary-close)']^it can chain, redirect or substitute
+w-mk-param^echo {\$,x}{HOME:'\$(touch canary-param)'}^it can chain, redirect or substitute
+w-mk-tick^echo {\$,x}[0'\`touch canary-tick\`']^it can chain, redirect or substitute
+w-mk-range^echo {Z..a}'\$(touch canary-range)'^it can chain, redirect or substitute
+w-mk-rangetick^echo {Z..a}'\`touch canary-rangetick\`'^it can chain, redirect or substitute"
 { printf '# w\n'
   while IFS='^' read -r w_lbl w_cmd w_why; do printf '\n```derived\n$ %s\n```\n' "$w_cmd"; done <<< "$W_ROWS"
   printf '\n```derived\n$ %s\n%s\n$ %s\n%s\n$ %s\n%s\n$ %s\n%s\n```\n' \
@@ -1978,9 +2035,9 @@ while IFS='^' read -r w_lbl w_cmd w_why; do
   fi
 done <<< "$W_ROWS"
 w_stale="$(grep -c '^FAIL (STALE)' <<< "$out")" || w_stale=0
-[ "$rc" = 1 ] && [ "$w_stale" = 1 ] && grep -q '^FAIL: 6 stale or unrunnable derivation(s) of 9 checked' <<< "$out" \
+[ "$rc" = 1 ] && [ "$w_stale" = 1 ] && grep -q '^FAIL: 18 stale or unrunnable derivation(s) of 21 checked' <<< "$out" \
   && ok "w-admit  a reading awk, a quoted '<a' and a ;-joined sed script are admitted and reproduce; only the wrong value is STALE" \
-  || bad "w-admit rc $rc (want 1), $w_stale STALE (want 1), and the tally must read 6 of 9: $out"
+  || bad "w-admit rc $rc (want 1), $w_stale STALE (want 1), and the tally must read 18 of 21: $out"
 
 
 # --- V. --run-cmd RUNS ONE COMMAND THROUGH THE SAME BOUNDARY AND RUNNER, AND COMPARES NOTHING ----------
@@ -2024,6 +2081,24 @@ for v_op in 'semi^#;touch canary' 'gt^#>canary' 'pipe^#|touch canary'; do
     && ok "v-bsnl-$v_lbl  a backslash-newline before '${v_op#*^}' is refused, exit 1, and writes nothing (bash writes the canary)" \
     || bad "v-bsnl-$v_lbl rc $rc (want 1), output [$out], canary after the validator $v_can (want n), control $v_ctl (want y)"
 done
+
+
+# v-loc-*: outside UTF-8 the scan, the eval and the command all read bytes (vad_reset), so the command itself reports
+# LC_ALL=C. POSIX is a locale every box has and one whose name is not C, so v-loc-bytes needs none installed. v-loc-utf8
+# is its twin: a UTF-8 locale is left alone; where this shell cannot load en_US.UTF-8 the wanted answer is C.
+V_LCMD="awk 'BEGIN{print ENVIRON[\"LC_ALL\"]}'"
+v_loc() { ( cd "$VR" && vad_call "$VALIDATOR" AI_DLC_PROJECT_ROOT="$VR" LC_ALL="$1" -- --run-cmd "$V_LCMD" 2>/dev/null ); }
+out="$(v_loc POSIX)"; rc=$?
+[ "$rc" = 0 ] && [ "$out" = "EXIT 0
+C" ] \
+  && ok "v-loc-bytes  under LC_ALL=POSIX the command runs with LC_ALL=C: a locale that is not UTF-8 is read as bytes" \
+  || bad "v-loc-bytes rc $rc (want 0), output [$out] (want EXIT 0 then C)"
+v_want="$(export LC_ALL=en_US.UTF-8; v_e=$'\303\251\303\251'; [ "${#v_e}" -eq 2 ] && echo "$LC_ALL" || echo C)" 2>/dev/null
+out="$(v_loc en_US.UTF-8)"; rc=$?
+[ "$rc" = 0 ] && [ "$out" = "EXIT 0
+$v_want" ] \
+  && ok "v-loc-utf8   under LC_ALL=en_US.UTF-8 the command runs with LC_ALL=$v_want: a UTF-8 locale is left as it is" \
+  || bad "v-loc-utf8 rc $rc (want 0), output [$out] (want EXIT 0 then $v_want)"
 
 
 # --- U. THE IN-PROCESS CALL IS THE CLI ---------------------------------------------------------

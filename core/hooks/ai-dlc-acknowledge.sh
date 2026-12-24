@@ -976,7 +976,7 @@ Do this now, in order:
 1. READ the operator's message. It arrived mid-turn, most likely alongside a tool result, and is easy to scroll past. Find it.
 2. RESPOND to it in text. Answer the question, accept the correction, or state what you will do differently. Do not silently continue.
 3. THEN classify intent, per the pause contract:
-   (a) Resume intent (including /ai-dlc resume, handoff resume, or natural resume language) -> run \`bash scripts/ai-dlc/handoff-run.sh clear-pause\` as its own Bash call, with nothing chained before or after it; it must exit 0 before anything advances. A denied call runs none of its parts. Then RE-READ the current step file (Rule 22) and continue.
+   (a) Resume intent (including /ai-dlc resume, handoff resume, or natural resume language) -> run \`bash scripts/ai-dlc/handoff-run.sh clear-pause\` as its own Bash call, with nothing chained before or after it; it must exit 0 before anything advances. A denied call runs none of its parts. Then run \`bash scripts/ai-dlc/step-resume-ranges.sh '<sub_step>' <step file path> --headings\` on the snapshot's sub_step, Read the line ranges it prints, or the whole current step file when it prints none or the snapshot has no sub_step, enumerate the remaining numbered sections in output (Rule 22), and continue.
    (b) Question / correction / clarification -> answer it, leave the flag in place, and wait. The operator is steering.
    (c) Handoff request -> follow the Rule 2 handoff protocol; leave the flag in place.
 
