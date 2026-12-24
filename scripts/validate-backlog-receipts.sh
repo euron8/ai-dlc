@@ -933,10 +933,13 @@ parent_cleanup_trees() {
 }
 parent_cleanup() { parent_cleanup_trees; rm -rf "$WORK"; }
 # r9_reap [kill]: an exit WAITS for R9's background job, so a run that stops before r9_run makes the same starts on
-# every run; only an interrupt (r9_start's INT/TERM trap) kills it, by its recorded process group.
+# every run; only an interrupt (r9_start's INT/TERM trap) kills it, by its recorded process group and
+# only while `jobs -pr` lists it: an exited job's number may already be a stranger's.
 r9_reap() {
   [ -n "${R9_PID:-}" ] || return 0
-  [ "${1:-}" = kill ] && kill -TERM -- "-$R9_PID" 2>/dev/null
+  if [ "${1:-}" = kill ]; then
+    case $'\n'"$(jobs -pr)"$'\n' in *$'\n'"$R9_PID"$'\n'*) kill -TERM -- "-$R9_PID" 2>/dev/null ;; esac
+  fi
   wait "$R9_PID" 2>/dev/null; R9_PID=""
 }
 # A SIGNAL HANDLER THAT RETURNS RESUMES THE RUN. INT and TERM therefore `exit`, and the EXIT trap does the cleanup once;

@@ -1737,8 +1737,9 @@ readset_live_trace() { # <out>
   # groups, each made by `set -m` around exactly one launch: the subshell is its own group (pgid
   # `$tp`, the lock's pid), and inside it the deriver is a BARE background command, so its pid `$dp` is
   # the deriver's own `$$` and the leader of a second group holding every `log stream` and sandboxed
-  # fixture it starts. The watchdog sits in group `$tp`; at the ceiling it sends TERM, then KILL after
-  # a 5s grace, to `-$dp` and nowhere else. Measured on bash 3.2: a KILL to `-$tp` kills this subshell,
+  # fixture it starts. The watchdog sits in group `$tp`; at the ceiling, while the trace subshell lives,
+  # it sends TERM, then KILL after a 5s grace, to `-$dp` and nowhere else.
+  # Measured on bash 3.2: a KILL to `-$tp` kills this subshell,
   # so nothing writes the exit or releases the lock; and `trap '' TERM` here would be inherited as
   # SIG_IGN by the deriver, which then survives the TERM. A TERM to `$dp` alone leaves its children
   # running -- the orphan this exists to end. After a kill the deriver's EXIT trap never ran, so this
@@ -1796,6 +1797,9 @@ readset_live_trace() { # <out>
     (
       sleep "$cl" & s=$!; wait "$s"
       trap '' TERM
+      # With the subshell gone nothing holds `$dp` for this trace: the number may be a stranger's. `$sp` cannot be
+      # reused while this watchdog is in its group.
+      kill -0 "$sp" 2>/dev/null || exit 0
       kill -TERM -- "-$dp" 2>/dev/null || exit 0
       g=0; while kill -0 -- "-$dp" 2>/dev/null && [ "$g" -lt 50 ]; do sleep 0.1; g=$((g + 1)); done
       kill -KILL -- "-$dp" 2>/dev/null
@@ -1806,7 +1810,7 @@ readset_live_trace() { # <out>
     wait "$dp"; rc=$?
     while kill -0 "$dp" 2>/dev/null; do wait "$dp"; rc=$?; done
     trap '' TERM
-    kill "$wp" 2>/dev/null
+    case $'\n'"$(jobs -pr)"$'\n' in *$'\n'"$wp"$'\n'*) kill "$wp" 2>/dev/null ;; esac   # a lost watchdog's number may be a stranger's
     wait "$wp" 2>/dev/null; [ "$?" = 3 ] && rc=timeout
     kill -TERM -- "-$sp" 2>/dev/null
     case "$tr" in */ai-dlc-readset-live.[0-9]*) rm -rf "$tr" ;; esac
@@ -1981,13 +1985,14 @@ readset_trace_report() { # <out, or empty where this push built no keys>
   # so a `kill -9` of the trace subshell leaves it and its `log stream` children running with no
   # ceiling, and a hung one runs past the ceiling if the watchdog itself was lost. Keyed on what the
   # status file records: a `deriver` pgid, no `exit`, that group still alive, and EITHER the status pid
-  # is gone OR the trace has run past its `ceiling` plus the kill grace. One line, with the command.
+  # is gone OR the trace has run past its `ceiling` plus the kill grace. One line, with a command that LISTS the
+  # group, never a kill: it is typed later, when the number may belong to another process.
   case "$s_dp" in ''|*[!0-9]*) ;; *)
     if [ -z "$s_exit" ] && [ -n "$s_start" ] && kill -0 -- "-$s_dp" 2>/dev/null; then
       why=""
       case "$s_pid" in ''|*[!0-9]*) why="its trace subshell is unrecorded" ;; *) kill -0 "$s_pid" 2>/dev/null || why="its trace subshell (pid $s_pid) is gone" ;; esac
       case "$s_ceil" in ''|*[!0-9]*) ;; *) [ -z "$why" ] && [ $(( now - s_start )) -gt $(( s_ceil + 5 )) ] && why="it has run $(( now - s_start ))s, past its ${s_ceil}s ceiling" ;; esac
-      [ -n "$why" ] && printf '   WARN  trace-report warning: the last trace'"'"'s deriver group %s is still running and %s; stop it with: kill -TERM -- -%s\n' "$s_dp" "$why" "$s_dp"
+      [ -n "$why" ] && printf '   WARN  trace-report warning: the last trace'"'"'s deriver group %s is still running and %s; list its processes with: ps -A -o pid,pgid,lstart,command | awk '"'"'$2 == %s'"'"'\n' "$s_dp" "$why" "$s_dp"
     fi ;;
   esac
   dv="$(readset_deriver_path)"
@@ -4352,8 +4357,10 @@ run_fixtures() {
       { read -r kp; read -r kg; } < "$pr.g"
       pool_kill "$pid" "$self" "$kp" "$kg"
     } 2>/dev/null
+    # The watcher is stopped only while this worker still lists it as running: a lost one leaves its number to strangers.
+    pool_unwatch() { local j; for j in $(jobs -pr); do [ "$j" = "$wpid" ] && kill -KILL -- "-$j"; done; }
     pool_abort() {
-      [ -n "${wpid:-}" ] && kill -KILL -- "-$wpid"
+      [ -n "${wpid:-}" ] && pool_unwatch
       [ -n "${pid:-}" ] && pool_kill_saved
       : > "$pr.k"
       exit 130
@@ -4402,7 +4409,7 @@ run_fixtures() {
       wait "$pid"; rc=$?
       if [ -f "$pr.refused" ]; then wait "$wpid"
       else
-        kill -KILL -- "-$wpid"; wait "$wpid"
+        pool_unwatch; wait "$wpid"
         [ -f "$pr.refused" ] && pool_kill_saved
       fi
       pid=""; wpid=""

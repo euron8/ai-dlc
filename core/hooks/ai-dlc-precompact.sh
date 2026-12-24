@@ -147,17 +147,19 @@ EOF
 #    together within the minute a hook may be given, and several times what each
 #    took on the largest records measured. The child runs in its own process group
 #    (`set -m`), so the kill takes its children with it and touches nothing else.
+#    It is sent only while this hook lives: after that the group's number may be a stranger's.
 # -----------------------------------------------------------------------------
 bounded() { # bounded <seconds> <out file> <command...> -> the command's status, 137 when it was killed
   local s="$1" o="$2" p w rc; shift 2
   set -m
   "$@" >"$o" 2>/dev/null </dev/null &
   p=$!
-  { sleep "$s"; kill -KILL -- "-$p"; } >/dev/null 2>&1 </dev/null &
+  { sleep "$s"; kill -0 "$$" 2>/dev/null && kill -KILL -- "-$p"; } >/dev/null 2>&1 </dev/null &
   w=$!
   set +m
   wait "$p"; rc=$?
-  kill -KILL -- "-$w"; wait "$w"
+  case $'\n'"$(jobs -pr)"$'\n' in *$'\n'"$w"$'\n'*) kill -KILL -- "-$w" ;; esac   # a lost timer's number may be a stranger's
+  wait "$w"
   return "$rc"
 }
 listing() { # listing <scripts dir> <pending.md> <entries file>: --open's report on stdout, --open-entries' rows in the file

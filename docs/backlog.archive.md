@@ -56293,3 +56293,51 @@ Provenance: batch 286, cluster AUTOTUNE, owner ai-dlc-53.
 
 verify: manual
 
+## BL-1383 — a program can signal a process number that already belongs to another process
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: the programs named in the work list.
+
+**LANDED (v0.1401.0).** Batch 286, cluster PIDSIGNAL. Items 1 to 8 are built.
+
+Goal: no shipped program signals a process id, or group id, that may have been reused. One done condition: every signal site is listed below as fixed or as safe with its reason, and a hand probe shows a fixed site no longer signals a process that holds the recorded number. Test fixtures' own kills are not in this entry; cluster POOLFINISH has them.
+
+The rule used: bash collects an exited background child by itself, before any `wait`, so the number is free from the moment the child exits (measured on /bin/bash 3.2.57: `ps` shows neither process nor zombie, while an unpolled Python child stays a zombie). A site is safe when the number cannot have been free for more than about a second, or when the target is proved ours as the signal is sent. A shell can prove it with `jobs -pr`, which lists running jobs only.
+
+Work list (line numbers on 87011ff61, item 8 on 0.1394.0, items 6 and 7 on 0.1395.0):
+
+1. BUILT. The live trace's watchdog, `.githooks/pre-push:1761` and `core/git-hooks/pre-push:1541`: it signals the deriver's group only while the trace subshell lives. The watchdog is in that subshell's group, so the subshell's number cannot be reused under it. `.githooks/pre-push:1774` and `core/git-hooks/pre-push:1554`: the subshell stops the watchdog only while `jobs -pr` lists it, since a watchdog killed alone leaves its number free for the rest of the trace.
+   `.githooks/pre-push:4321`, `:4370` and `core/git-hooks/pre-push:4080`, `:4129`: a pool worker stops its own watcher by the same rule (`pool_unwatch`).
+2. BUILT. The trace report's warning, `.githooks/pre-push:1955` and `core/git-hooks/pre-push:1735`: it prints a command that lists the group, no longer a ready-made kill. Arms r9 to r12 of `core/fixtures/readset-skip/run.sh` carry the new text.
+3. BUILT. `core/scripts/derive-fixture-readsets.sh:1689`, `:2219`, `:2239`, `:2244`: `rs_stop_job` signals a tracer only while `jobs -pr` lists it. For a `fs_usage | grep` pipeline the recorded pid is the job's first process, not `$!`. Both `pkill -P $$ -x fs_usage` lines are gone.
+4. BUILT. `scripts/validate-backlog-receipts.sh:939`, `r9_reap`: the same `jobs -pr` rule.
+5. BUILT. `core/hooks/ai-dlc-precompact.sh:156`, `bounded`: the timer signals only while the hook lives. `:160`: the hook stops the timer only while `jobs -pr` lists it.
+6. BUILT in 0.1395.0, cluster POOLFINISH (ai-dlc-fa). `core/scripts/slot-pool.sh:935`, `slot_free_one`: it signals the ticker only while `jobs -pr` lists it.
+7. BUILT in 0.1395.0, cluster POOLFINISH (ai-dlc-fa). `scripts/seed-verdict-store.sh:97`, `svs_exit`: it signals the census group only while `jobs -pr` lists its first process.
+8. BUILT in 0.1394.0, cluster PRESUITEPOOL (ai-dlc-b4). `ps_stop`, `.githooks/pre-push:406` and `core/git-hooks/pre-push:215`: it signals only the steps `jobs -pr` still lists.
+
+Safe, with the reason:
+
+- `.githooks/pre-push:1770`, `:1776` (`core/git-hooks/pre-push:1550`, `:1556`): the first is replaced by an ignore within moments of the wait on that deriver returning; the second goes to the sender's own live group.
+- `pool_stop`, `.githooks/pre-push:3985` (`core/git-hooks/pre-push:3757`): sent only to a member of the group xargs leads.
+- The pool worker's kills of its unit's tree, `.githooks/pre-push:4298` to `:4313` and `:4360` (`core/git-hooks/pre-push:4057` to `:4072` and `:4119`): the tree is walked again right before the kill, and saved groups are re-read on every tick of the watcher and need a known member.
+- `core/hooks/ai-dlc-gate-remediation-guard.sh:1035`: polled every 0.1 s. `core/hooks/ai-dlc-rules-floor.sh:136`, `:149`: the pid is cleared once its status is read.
+- `core/skills/ai-dlc-update/reconcile/preclassify.sh:97`, `:105`: the script's own top shell, waiting on the substitution.
+- `core/scripts/slot-pool.sh:875`, `scripts/seed-verdict-store.sh:104`, `scripts/census-consumer-layout.sh:64`, `scripts/census-hermetic-coverage.sh:597`: the pid is cleared right after the wait on it.
+- `core/scripts/sprint-status.sh:2068`, `:2161`: Python's Popen keeps the number until it is polled. `core/session-driver/ai-dlc-session-driver.sh:58`: a tmux session by name.
+
+Result, item 1: with the subshell killed alone, the old watchdog text killed a stand-in group that held the recorded number and the new text left it alive, in both hooks; a hung deriver under a live subshell still ended with `exit timeout`. Items 3 to 5: an exited job got no signal and a live one was stopped; the timer still gives 137 for a hung child and 0 for a quick one.
+
+Known limits:
+
+- A child that hangs after its trace subshell (item 1) or its compaction hook (item 5) was killed alone is no longer ended. Item 2's warning names the first case on the next push.
+- Item 1: a trace subshell suspended on its own, not killed, reads as alive, so the watchdog could still reach a stale number.
+- A pool worker that is interrupted after its watcher was killed alone still uses the groups that watcher saved last, so a reused number that is both a saved group and a saved member could be reached.
+- Item 4: if the job's first process has died while its children live, they are not signalled.
+- Item 5: a stranger is still hit if the hook's number and the child's group number are both reused within one bound, 30 s at most.
+- Not tested: Linux, and the real `fs_usage`, which needs root.
+
+Related: BL-1376 (item 4 there suspects a signal to a reused number), BL-466 (the tracer killed by name).
+
+Provenance: batch 286, cluster PIDSIGNAL, owner ai-dlc-51.
+
+verify: manual
