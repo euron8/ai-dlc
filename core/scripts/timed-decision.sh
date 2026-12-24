@@ -5,6 +5,7 @@
 #   timed-decision.sh proceed DP-<s>-<n>  --release <KIND> <target>...  [corpus] [--pending P]...
 #   timed-decision.sh verify  DP-<s>-<n>  --release <KIND> <target>...  [corpus] [--pending P]... [--also L]... [--closed]
 #   timed-decision.sh pre-act DP-<s>-<n> [--release <KIND> <target>...] [--pending P]... [-- '<command>']
+#   timed-decision.sh entries <file>
 #   timed-decision.sh arm     [--since-gate <ISO>] [--before-deploy --sprint S<N>] [corpus] [--pending P]...
 #   corpus := --transcript PATH | --dir PATH      (none: this session's, from CLAUDE_CODE_SESSION_ID)
 #
@@ -18,6 +19,8 @@
 #          the act the entry names, it checks and then runs that text with `bash -c`, recording `**Act check:**` and `**Act result:**`.
 # arm      re-verifies every irreversible entry whose time has passed since the previous gate; with --before-deploy,
 #          every entry carrying `**Ships value:**` too.
+#
+# entries  prints an operator history as records (td_entries below), for a program that reads what the operator typed.
 #
 # THE BINDING is computed here, from --release, and must sit on the block's `(Recommended)` option line:
 #   ENTRY <header key>     (verify) the terminal entry naming this decision; the literal follows its status:
@@ -314,16 +317,51 @@ td_ask() {
   esac
 }
 
+# td_entries <file> -> an operator history as records, the one reader of the entry format the capture hooks write. `H <heading>` opens an entry,
+# `F <line>` is a non-blank line outside its body, `B <line>` a line of its body, `Z` the end of the file. A body ends at the
+# entry's own `- Bytes:` count, so a fence line, a heading or a whole entry quoted in a message is body. `X <heading>` reports a
+# malformed entry: no count, a count that does not end at a closing fence, or no body. Its body ends at the
+# first fence line, and a later line may be quoted text or may be lost: the caller decides what an `X` means to it.
+# The heading of a multi-line `/command` message is followed by the first word of each later line, a "```text" among them. That one is no
+# opener: the entry still has its count to come. Such a word holds no space, so it spells neither a count line nor a dated heading.
+td_entries() {
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  LC_ALL=C awk '
+    function count_ahead(j) {
+      while (++j <= NR && a[j] !~ /^## [0-9][0-9][0-9][0-9]-/) if (a[j] ~ /^- Bytes: [0-9]+$/) return 1
+      return 0
+    }
+    { a[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (a[i] ~ /^## [0-9][0-9][0-9][0-9]-/) {
+          if (hd != "" && !body) print "X " hd
+          hd = substr(a[i], 4); need = 0; body = 0; print "H " hd; continue
+        }
+        if (hd == "" || a[i] != "```text" || (!body && !need && count_ahead(i))) {
+          if (hd != "" && !body && !need && a[i] ~ /^- Bytes: [0-9]+$/) need = substr(a[i], 10) + 1
+          if (a[i] ~ /[^ \t\r]/) print "F " a[i]
+          continue
+        }
+        got = 0; e = i + 1
+        while (e <= NR && got < need) got += length(a[e++]) + 1
+        if (body || !need || got != need || e > NR || a[e] != "```") { print "X " hd; e = i + 1; while (e <= NR && a[e] != "```") e++ }
+        while (++i < e) print "B " a[i]
+        body = 1
+      }
+      if (hd != "" && !body) print "X " hd
+      print "Z"
+    }' "$1"
+}
+
 # td_history <DP id> <from ISO or empty> <before ISO or empty> <newest|all> -> the operator's entries that answer this
 # decision and are dated in that range: a typed request the hook tagged with the id, or a captured answer whose question
 # or body names it. Each is its heading, then `BODY <line>` per line; under `all` the heading opens `HEAD `. 1 when none.
 td_history() {
   local h="$TD_ROOT/_bmad-output/operator-requests-history.md" a="$TD_ROOT/_bmad-output/operator-answers-history.md" id="$1" from="$2" to="$3" how="$4"
-  set --
-  [ ! -r "$h" ] || set -- "$h"
-  [ ! -r "$a" ] || set -- "$@" "$a"
-  [ $# -gt 0 ] || return 1
-  LC_ALL=C awk -v id="$id" -v from="${from:0:19}" -v to="${to:0:19}" -v how="$how" '
+  [ -r "$h" ] || [ -r "$a" ] || return 1
+  { [ ! -r "$h" ] || td_entries "$h"; [ ! -r "$a" ] || { echo A; td_entries "$a"; }; } \
+    | LC_ALL=C awk -v id="$id" -v from="${from:0:19}" -v to="${to:0:19}" -v how="$how" '
     function names(l) { return l ~ ("(^|[^A-Za-z0-9_.-])" id "($|[^0-9])") }
     function keep(   i, t, o) {
       t = substr(ts, 1, 19)
@@ -334,14 +372,13 @@ td_history() {
       }
       hd = ""; tag = ""; n = 0
     }
-    FNR == 1 { keep(); fence = 0; ans = (FILENAME ~ /operator-answers-history[.]md$/) }
-    # A body is fenced, so a `## ` line the operator typed is not a heading.
-    !fence && /^## [0-9][0-9][0-9][0-9]-/ { keep(); hd = substr($0, 4); ts = $2; next }
-    !fence && !ans && /^- Pending decision: / { tag = $4; next }
-    !fence && ans && /^- Question/ { if (names($0)) tag = id; next }
-    /^```/ { if (fence && $0 == "```") fence = 0; else if (!fence && $0 == "```text") fence = 1; else if (fence) b[++n] = $0; next }
-    fence { sub(/\r$/, ""); if (ans && names($0)) tag = id; b[++n] = $0 }
-    END { keep(); if (!found) exit 1; if (how != "all") print out }' "$@"
+    { l = substr($0, 3) }
+    /^A/ { keep(); ans = 1; next }
+    /^H/ { keep(); hd = l; ts = $2; next }
+    /^F/ && !ans && l ~ /^- Pending decision: / { tag = $5; next }
+    /^F/ && ans && l ~ /^- Question/ { if (names(l)) tag = id; next }
+    /^B/ { sub(/\r$/, "", l); if (ans && names(l)) tag = id; b[++n] = l }
+    END { keep(); if (!found) exit 1; if (how != "all") print out }'
 }
 
 # td_agrees <body lines> -> 0 when the one non-blank line is a literal the (Recommended) line carries.
@@ -394,12 +431,11 @@ td_advise() {
   # near <file> <lo> <hi> [any]: the first untagged heading in the range, or the first of any kind
   near() {
     [ -r "$1" ] || return 0
-    LC_ALL=C awk -v lo="$2" -v hi="$3" -v any="${4:-}" '
-      function keep() { if (hd != "" && !tag) { print hd; done = 1; exit } hd = "" }
-      !fence && /^## [0-9][0-9][0-9][0-9]-/ { keep(); tag = 0; if ($2 >= lo && (hi == "" || $2 <= hi)) hd = substr($0, 4); next }
-      !fence && !any && /^- Pending decision: / { tag = 1; next }
-      /^```/ { if (fence && $0 == "```") fence = 0; else if (!fence && $0 == "```text") fence = 1 }
-      END { if (!done) keep() }' "$1"
+    td_entries "$1" | LC_ALL=C awk -v lo="$2" -v hi="$3" -v any="${4:-}" '
+      function keep() { if (hd != "" && !tag && !done) { print hd; done = 1 } hd = "" }
+      /^H/ { keep(); tag = 0; if ($2 >= lo && (hi == "" || $2 <= hi)) hd = substr($0, 3); next }
+      /^F - Pending decision: / && !any { tag = 1 }
+      END { keep() }'
   }
   m="$(near "$h" "$lo" "$hi")"
   if [ -z "$m" ] && [ -n "$(near "$a" "$lo" "$hi"; near "$h" "$lo" "$hi" any)" ]; then
@@ -637,8 +673,9 @@ td_main() {
       [[ $TD_DP =~ ^DP-[0-9]+-[0-9]+$ ]] || td_usage "$mode takes DP-<sprint>-<n> directly after it (got '$TD_DP')"
       TD_SPRINT="${TD_DP#DP-}"; TD_SPRINT="${TD_SPRINT%-*}" ;;
     arm) shift ;;
+    entries) [ $# -eq 2 ] || td_usage "entries takes one file"; td_entries "$2"; exit $? ;;
     -h|--help) awk 'NR == 1 { next } !/^#/ { exit } { print }' "${BASH_SOURCE[0]}"; exit 0 ;;
-    *) td_usage "the mode is proceed, verify, pre-act or arm" ;;
+    *) td_usage "the mode is proceed, verify, pre-act, entries or arm" ;;
   esac
   # MODE_DISPATCH_END
   local rel=()

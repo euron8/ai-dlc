@@ -135,8 +135,20 @@
 #           answered rows and a model's decisions row are kept.   lg-note  Rule 8, merged and answered before the first apply, was
 #           dirty at it: deliver commits and counts it, and one NOTE deliver-override-resolved names it on stdout, in the commit message
 #           and in the PR body (the override record's other arms are reconcile-pull-driver-b's).   lg-quiet  its twin Rule 9, clean at the first apply and resolved after it, is committed with no such NOTE.
+#   ma-*  (BL-1190 item 12, world a-ma: applied and finished, not delivered) pull.sh merge-approval over an operator-requests history in
+#           the shape ai-dlc-pause.sh writes, each arm one history: the exact line and exit.   ma-on / ma-off / ma-slash  the standing text
+#           typed, withdrawn, given again as /ai-dlc-update arguments.   ma-slash-withdraw  withdrawn as /ai-dlc-update arguments.   ma-slash-multiline
+#           an approval after a multi-line /command message that holds a fence.   ma-question  a
+#           typed question holding the phrase.   ma-forged  a typed question holding a fence line and the whole text of an ON entry.   ma-miscount / ma-miscount-short /
+#           ma-miscount-none  an entry whose byte count is too large, too small or missing, between an approval and its withdrawal.   ma-pull  the
+#           worded pull entry of this session.   ma-newer  a newer entry of the session without the word.   ma-other  the word in another
+#           session's entry.   ma-typed  the word as a typed message.   ma-untangle  standing on an untangle branch.   ma-answers  the phrase
+#           in operator-answers-history.md only.   ma-nohist  no history.   ma-oldreader  the installed timed-decision.sh
+#           has no entries mode.   ma-row  deliver commits one merge-preapproved row and binds the
+#           entry.   ma-bound  the bound entry under another theirs.   ma-drop  a withdrawal, then a second deliver: the row is gone.
 set -uo pipefail
 for _v in $(env | sed -n 's/^\(AI_DLC_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$_v"; done
+unset CLAUDE_CODE_SESSION_ID
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/report.sh" || { echo "FIXTURE BROKEN: cannot source lib/report.sh" >&2; exit 2; }
@@ -257,6 +269,14 @@ lg_o=1
 if [ "$lg_n" -gt 0 ] && { ! grep -q '^pk_ovr_record() {' "$REC/pull-key.sh" || ! grep -q '^pl_note_overrides() {' "$REC/pull.sh"; } && ! fx_dist_layout "$HERE"; then
   echo "SKIP reconcile-pull-driver lg-note: the installed reconcile/ predates the override record; it arrives with the pull that carries this fixture"
   lg_o=0; lg_n=10
+fi
+
+# The ma arms key on the merge-approval reader and on the record reader it runs, the consumer's timed-decision.sh: the same rule.
+ma_n=0; TD_SRC="$ROOT/core/scripts/timed-decision.sh"; [ -f "$TD_SRC" ] || TD_SRC="$ROOT/scripts/ai-dlc/timed-decision.sh"
+if { ! grep -q '^pl_merge_approval() {' "$REC/pull.sh" || ! grep -q '^td_entries() {' "$TD_SRC"; } 2>/dev/null && ! fx_dist_layout "$HERE"; then
+  echo "SKIP reconcile-pull-driver ma-on, ma-off, ma-slash, ma-slash-withdraw, ma-slash-multiline, ma-question, ma-forged, ma-miscount, ma-miscount-short, ma-miscount-none, ma-pull, ma-newer, ma-other, ma-typed, ma-untangle, ma-answers, ma-nohist, ma-oldreader, ma-row, ma-bound, ma-drop: the installed reconcile/pull.sh predates merge-approval, or timed-decision.sh its entries mode; they arrive with the pull that carries this fixture"
+else
+  ma_n=21
 fi
 
 # --- worlds, each built once --------------------------------------------------------------------------
@@ -598,7 +618,7 @@ printf 'refile\t_bmad-output/subagent-context.jsonl\t-\tmodel\tkept\ta hook-writ
 mkdir -p "$A/c/_bmad-output/implementation-artifacts" || { echo "FIXTURE BROKEN: mkdir implementation-artifacts" >&2; exit 2; }
 printf 'a hook wrote this story\n' > "$A/c/_bmad-output/implementation-artifacts/story-1.md"
 printf '# archive\n' > "$A/c/_bmad-output/ai-dlc-update/push-candidate-ledger.archive.md"
-for _v in ov v1 w0 st ns lt ab pp ps nr; do copy_world a "a-$_v"; done
+for _v in ov v1 w0 st ns lt ab pp ps nr ma; do copy_world a "a-$_v"; done
 # ov: the pull's change also lands on the line the operator edited (HEAD, the snapshot blob and the worktree all differ there).
 sed 's/"k1": "operatorDirtyKey",/"k1": "pullRewroteThis",/' "$WORK/a-ov/c/.claude/settings.json" > "$WORK/a-ov/c/.claude/settings.json.new" \
   && mv -f "$WORK/a-ov/c/.claude/settings.json.new" "$WORK/a-ov/c/.claude/settings.json" || { echo "FIXTURE BROKEN: cannot build world a-ov" >&2; exit 2; }
@@ -2499,6 +2519,117 @@ else
   bad "dp-c skill control: rc=$ps2_rc log: $(tr '\n' '|' < "$PSG/log") out: $(tr '\n' '|' < "$WORK/a-ps-deliver.out" | cut -c1-200) err: $(head -c 200 "$WORK/a-ps-deliver.err")"
 fi
 
+# ================================ ma: the operator's pre-approval of the update PR's merge (BL-1190 item 12) =============
+if [ "$ma_n" -gt 0 ]; then
+MA="$WORK/a-ma"; MAC="$MA/c"; MAH="$MAC/_bmad-output/operator-requests-history.md"; MASNAP="$MAC/.git/ai-dlc-pull/dirty-snapshot"
+ma_br="$(world_git -C "$MAC" symbolic-ref -q --short HEAD)"; ma_th="$(world_git -C "$MA/dist" rev-parse "$AT")"
+[ -n "$ma_br" ] && [ "$(sed -n 1p "$MASNAP" | awk '{print $3}')" = "$ma_th" ] && deliver_env a-ma || { echo "FIXTURE BROKEN: ma world" >&2; exit 2; }
+# The reader pull.sh runs, installed where a consumer has it and kept out of the world's git status.
+MATD="$MAC/scripts/ai-dlc/timed-decision.sh"
+mkdir -p "$MAC/scripts/ai-dlc" "$MAC/.git/info" && cp "$TD_SRC" "$MATD" && echo '/scripts/ai-dlc/timed-decision.sh' >> "$MAC/.git/info/exclude" \
+  || { echo "FIXTURE BROKEN: cannot install timed-decision.sh in the ma world" >&2; exit 2; }
+# ma_entry <utc second> <(typed)|/command> <session> <body>: one entry as ai-dlc-pause.sh appends it. ma_new: a history of one other request,
+# whose body holds multibyte characters: its byte count is not its character count.
+ma_entry() { printf '## %s -- %s\n- Session: %s\n- Bytes: %s\n- SHA256: fx\n\n```text\n%s\n```\n\n' "$1" "$2" "$3" "$(printf '%s' "$4" | wc -c | tr -d ' ')" "$4" >> "$MAH"; }
+ma_new() { printf '# Operator Requests\n\n---\n\n' > "$MAH" && ma_entry 2026-12-01T00:00:00Z /ai-dlc fx-A 'Sprint 9: ship it — naïvely → now'; }
+# ma_is <arm> <session or empty> <exit> <line> <what>: the reader's whole answer.
+ma_is() {
+  local rc
+  if [ -n "$2" ]; then CLAUDE_CODE_SESSION_ID="$2" ip_pull merge-approval "$MAC" > "$WORK/ma.out" 2> "$WORK/ma.err" < /dev/null; rc=$?
+  else ( unset CLAUDE_CODE_SESSION_ID; ip_pull merge-approval "$MAC" ) > "$WORK/ma.out" 2> "$WORK/ma.err" < /dev/null; rc=$?; fi
+  if [ "$rc" = "$3" ] && [ "$(cat "$WORK/ma.out")" = "$4" ] && [ ! -s "$WORK/ma.err" ]; then ok "$1: $5"
+  else bad "$1: rc=$rc want $3 '$4' out: $(tr '\n' '|' < "$WORK/ma.out" | cut -c1-300) err: $(head -c 200 "$WORK/ma.err")"; fi
+}
+ma_new; ma_entry 2026-12-02T00:00:00Z '(typed)' fx-A 'ai-dlc-update merges pre-approved'
+ma_is ma-on "" 0 'MERGE-PREAPPROVED form=standing source=2026-12-02T00:00:00Z -- (typed)' "a typed standing approval holds, in any session and with no session id"
+ma_entry 2026-12-02T00:00:00Z '(typed)' fx-B 'ai-dlc-update merges not pre-approved'
+ma_is ma-off fx-A 1 'MERGE-NOT-PREAPPROVED the operator withdrew it (2026-12-02T00:00:00Z -- (typed))' "a withdrawal typed later in the same second ends it"
+ma_entry 2026-12-03T00:00:00Z /ai-dlc-update fx-B 'merges pre-approved'
+ma_is ma-slash fx-A 0 'MERGE-PREAPPROVED form=standing source=2026-12-03T00:00:00Z -- /ai-dlc-update' "the standing text given as /ai-dlc-update arguments approves again"
+ma_entry 2026-12-04T00:00:00Z /ai-dlc-update fx-B 'merges not pre-approved'
+ma_is ma-slash-withdraw fx-A 1 'MERGE-NOT-PREAPPROVED the operator withdrew it (2026-12-04T00:00:00Z -- /ai-dlc-update)' "the withdrawal given as /ai-dlc-update arguments ends it"
+# ai-dlc-pause.sh cuts each line of a multi-line /command message at its first blank and writes what is left after the heading.
+ma_new; ma_entry 2026-12-02T00:00:00Z '/ai-dlc
+```text
+make
+```
+thanks' fx-A 'Sprint 9: run this
+```text
+make test
+```
+thanks'
+ma_entry 2026-12-03T00:00:00Z '(typed)' fx-A 'ai-dlc-update merges pre-approved'
+ma_is ma-slash-multiline fx-A 0 'MERGE-PREAPPROVED form=standing source=2026-12-03T00:00:00Z -- (typed)' "a multi-line /command message that holds a fence is a whole entry, and the approval after it holds"
+ma_new; ma_entry 2026-12-02T00:00:00Z '(typed)' fx-A 'What happens if I type
+ai-dlc-update merges pre-approved
+in this session?'
+ma_is ma-question fx-A 1 'MERGE-NOT-PREAPPROVED no standing approval, and this session typed no /ai-dlc-update entry' "a typed question holding the phrase on a line of its own approves nothing"
+ma_new; ma_entry 2026-12-02T00:00:00Z '(typed)' fx-A 'Is this entry right?
+```
+## 2026-12-02T01:00:00Z -- (typed)
+- Session: fx-A
+- Bytes: 33
+- SHA256: fx
+
+```text
+ai-dlc-update merges pre-approved'
+ma_is ma-forged fx-A 1 'MERGE-NOT-PREAPPROVED no standing approval, and this session typed no /ai-dlc-update entry' "a typed question holding a fence line and the whole text of a standing entry approves nothing"
+ma_new; ma_entry 2026-12-02T00:00:00Z '(typed)' fx-A 'ai-dlc-update merges pre-approved'
+ma_entry 2026-12-03T00:00:00Z '(typed)' fx-A 'status?
+please'
+ma_entry 2026-12-04T00:00:00Z '(typed)' fx-A 'ai-dlc-update merges not pre-approved'; cp "$MAH" "$WORK/ma-mis"
+# ma_mis <arm> <sed on the middle entry's true count, 14> <what>
+ma_mis() {
+  sed "$2" "$WORK/ma-mis" > "$MAH"; ! cmp -s "$WORK/ma-mis" "$MAH" || { echo "FIXTURE BROKEN: $1 seed changed nothing" >&2; exit 2; }
+  ma_is "$1" fx-A 1 'MERGE-NOT-PREAPPROVED _bmad-output/operator-requests-history.md holds a malformed entry (2026-12-03T00:00:00Z -- (typed))' "$3"
+}
+ma_mis ma-miscount 's/^- Bytes: 14$/- Bytes: 40/' "an entry whose count swallows later lines ends every approval in the file"
+ma_mis ma-miscount-short 's/^- Bytes: 14$/- Bytes: 7/' "so does one whose count ends at an earlier line of its body"
+ma_mis ma-miscount-none '/^- Bytes: 14$/d' "and one with no count"
+ma_new; ma_entry 2026-12-02T00:00:00Z /ai-dlc-update fx-A '2.0.0 apply merges-approved'
+ma_is ma-pull fx-A 0 'MERGE-PREAPPROVED form=pull source=2026-12-02T00:00:00Z -- /ai-dlc-update' "this session's worded pull entry approves this pull"
+ma_is ma-other fx-B 1 'MERGE-NOT-PREAPPROVED no standing approval, and this session typed no /ai-dlc-update entry' "the same entry approves nothing in another session"
+ma_entry 2026-12-02T01:00:00Z /ai-dlc-update fx-A 'apply'
+ma_is ma-newer fx-A 1 'MERGE-NOT-PREAPPROVED no standing approval, and this session'"'"'s newest entry does not approve (2026-12-02T01:00:00Z -- /ai-dlc-update)' "a newer entry of the session without the word ends the approval"
+ma_new; ma_entry 2026-12-02T00:00:00Z '(typed)' fx-A 'merges-approved'
+ma_is ma-typed fx-A 1 'MERGE-NOT-PREAPPROVED no standing approval, and this session typed no /ai-dlc-update entry' "the word typed as a message of its own approves nothing"
+ma_new; ma_entry 2026-12-02T00:00:00Z '(typed)' fx-A 'ai-dlc-update merges pre-approved'
+world_git -C "$MAC" symbolic-ref HEAD refs/heads/ai-dlc-update/untangle-fx || { echo "FIXTURE BROKEN: ma untangle branch" >&2; exit 2; }
+ma_is ma-untangle fx-A 1 'MERGE-NOT-PREAPPROVED an untangle branch is never covered' "a standing approval does not reach an untangle branch"
+world_git -C "$MAC" symbolic-ref HEAD "refs/heads/$ma_br" || { echo "FIXTURE BROKEN: ma branch restore" >&2; exit 2; }
+printf '%s\n' 'echo "timed-decision: the mode is proceed, verify, pre-act or arm" >&2; exit 1' > "$MATD"
+ma_is ma-oldreader fx-A 1 'MERGE-NOT-PREAPPROVED scripts/ai-dlc/timed-decision.sh is missing or cannot list the entries of _bmad-output/operator-requests-history.md' "a standing approval read by a timed-decision.sh with no entries mode approves nothing"
+cp "$TD_SRC" "$MATD"
+ma_new; ma_ans="$MAC/_bmad-output/operator-answers-history.md"; [ ! -f "$ma_ans" ] || cp "$ma_ans" "$WORK/ma-ans.sav"
+( MAH="$ma_ans"; ma_entry 2026-12-02T00:00:00Z '(typed)' fx-A 'ai-dlc-update merges pre-approved' )
+ma_is ma-answers fx-A 1 'MERGE-NOT-PREAPPROVED no standing approval, and this session typed no /ai-dlc-update entry' "the phrase in operator-answers-history.md only approves nothing"
+rm -f "$ma_ans" "$MAH"; [ ! -f "$WORK/ma-ans.sav" ] || cp "$WORK/ma-ans.sav" "$ma_ans"
+ma_is ma-nohist fx-A 1 'MERGE-NOT-PREAPPROVED _bmad-output/operator-requests-history.md cannot be read' "no history file is an answer of not pre-approved, never a refusal"
+# The row and the binding: two delivers of one world, a withdrawal between them.
+ma_rows() { world_git -C "$MAC" show HEAD:_bmad-output/ai-dlc-update/pull-decisions.tsv 2>/dev/null | grep '^merge-preapproved	'; true; }
+ma_src='2026-12-02T00:00:00Z -- /ai-dlc-update'
+ma_new; ma_entry 2026-12-02T00:00:00Z /ai-dlc-update fx-A 'merges-approved'
+CLAUDE_CODE_SESSION_ID=fx-A deliver_run a-ma "$MA/dist" "$AB" "$MAC" "$AT"; ma1_rc=$?; ma1_h="$(world_git -C "$MAC" rev-parse HEAD)"
+if [ "$ma1_rc" = 0 ] && [ "$(ma_rows)" = "merge-preapproved	-	-	script	pull	$ma_src" ] \
+   && [ "$(cat "$MAC/.git/ai-dlc-pull/merge-approvals")" = "$ma_src	$ma_th" ]; then
+  ok "ma-row: deliver commits one merge-preapproved row (decider script, the form, the entry heading) and binds the entry to this theirs"
+else
+  bad "ma-row: rc=$ma1_rc rows '$(ma_rows)' bound '$(cat "$MAC/.git/ai-dlc-pull/merge-approvals" 2>&1)' err: $(head -c 200 "$WORK/a-ma-deliver.err")"
+fi
+cp "$MASNAP" "$WORK/ma-snap.sav" && sed "1s/$ma_th/$AB/" "$WORK/ma-snap.sav" > "$MASNAP" && ! cmp -s "$MASNAP" "$WORK/ma-snap.sav" || { echo "FIXTURE BROKEN: ma snapshot rewrite changed nothing" >&2; exit 2; }
+ma_is ma-bound fx-A 1 "MERGE-NOT-PREAPPROVED the entry approved another pull ($ma_src, theirs $ma_th)" "the entry a delivered pull bound approves no pull of another theirs"
+cp "$WORK/ma-snap.sav" "$MASNAP"
+CLAUDE_CODE_SESSION_ID=fx-A ip_pull merge-approval "$MAC" > "$WORK/ma-same.out" 2>&1 < /dev/null; ma_same="$(cat "$WORK/ma-same.out")"
+ma_entry 2026-12-02T02:00:00Z '(typed)' fx-A 'ai-dlc-update merges not pre-approved'
+CLAUDE_CODE_SESSION_ID=fx-A deliver_run a-ma "$MA/dist" "$AB" "$MAC" "$AT"; ma2_rc=$?
+if [ "$ma2_rc" = 0 ] && [ "$ma_same" = "MERGE-PREAPPROVED form=pull source=$ma_src" ] && [ -z "$(ma_rows)" ] && [ "$(world_git -C "$MAC" rev-parse HEAD)" != "$ma1_h" ] \
+   && [ "$(world_git -C "$MAC" show HEAD:_bmad-output/ai-dlc-update/pull-decisions.tsv | grep -c .)" -gt 1 ]; then
+  ok "ma-drop: the bound entry still approves its own theirs; after a withdrawal a second deliver commits the decisions file without the row, its other rows kept"
+else
+  bad "ma-drop: rc=$ma2_rc before the withdrawal '$ma_same' rows after '$(ma_rows)' err: $(head -c 200 "$WORK/a-ma-deliver.err")"
+fi
+fi
+
 # ================================ hr-key: the hard-remedies record is keyed on the consumer HEAD (BL-1256) ===========
 for _n in hrd hrm hrv hre; do hr_t2 "$_n"; done
 # hrk_*: what deliver left, per variant: the paths in its commit, Rule-8's status, whether T1's decisions row was kept, the NOTE rows in its PR body.
@@ -2563,4 +2694,4 @@ else
 fi
 
 hook_twins
-report_end reconcile-pull-driver "$((163 + rw_n + oov_n + lg_n))"
+report_end reconcile-pull-driver "$((163 + rw_n + oov_n + lg_n + ma_n))"

@@ -646,6 +646,7 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
    **(4) Record THAT ONE disposition** as a decisions row: the verdict, its one-line reason,
    and the evidence you used, `decider` = `model`. It is not asked: the operator's merge of
    the update PR approves it.
+   The merge of a pull the operator pre-approved (SKILL.md step 8) approves it too.
 
    **(5) Stamp**: `--stamp readopt` / `--stamp reaffirm --note "<their words>"` /
    `--stamp retire`. `--stamp readopt` is refused while superseded core text or

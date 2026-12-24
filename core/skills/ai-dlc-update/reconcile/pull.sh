@@ -18,6 +18,7 @@
 #   pull.sh record  <dist> <base> <consumer> <theirs> [-- <path>...]
 #   pull.sh pr-body <consumer>
 #   pull.sh cut-from <consumer> <branch>
+#   pull.sh merge-approval <consumer>
 #
 # STDOUT, one item per line (every other line a subcommand prints is listed with it below):
 #   RESOLVE dist=<path> base=<sha> theirs=<sha>        resolve, exit 0
@@ -88,9 +89,12 @@
 #   its REGISTERED, EXTENSION and `core reverted:` lines name join the hard-remedies record (THE RUN, below).
 #   cut-from prints the branch <branch> was cut from (SKILL.md step 1's reflog derivation), or nothing
 #   when no reflog line matches, exit 0; exit 2 on usage; git's own exit (128) when <consumer> is no repository.
+#   merge-approval prints exactly one line and writes nothing (pl_merge_approval):
+#   MERGE-PREAPPROVED form=<standing|pull> source=<entry heading>   exit 0: the operator pre-approved this update PR's merge
+#   MERGE-NOT-PREAPPROVED <reason>                    exit 1: every other answer, a missing input included
 # Exit: 0 done; 2 refused (usage too); 3 pending: an ASK row awaits an operator answer, or a HARD row
 # must be resolved before anything is written, or (finish) a WORKLIST row withholds the stamp (an
-# advisory row does not).
+# advisory row does not). merge-approval alone uses 1: not pre-approved.
 #
 # THE RUN: `<consumer git-dir>/ai-dlc-pull/run-<utc>-<pid>/` (`run-<utc>-<pid>.<n>`, n from 2, when that name is
 # taken: pl_setup) holds `raw/` (emit-report.sh --keep-raw),
@@ -114,6 +118,7 @@ ASKS="$R/ask-families.tsv"
 TAB="$(printf '\t')"
 REPORT_REL="_bmad-output/ai-dlc-update/reconcile-report.md"
 DECISIONS_REL="$PK_DECISIONS_REL"
+REQUESTS_REL="_bmad-output/operator-requests-history.md"
 HIST_REL="_bmad-output/operator-answers-history.md"
 BMAD_DIGEST_REL="_bmad-output/ai-dlc-update/bmad-manifest-digest"
 
@@ -1877,6 +1882,84 @@ pl_render_adjudications() {
     FNR > 1 && $1 == "layer-adjudication" && $4 == "model" && ($3 in dg) && !($0 in rend) { next } { print }' "$RUN/adj-rendered.tsv" "$t" > "$RUN/decisions.dedup" \
     && cat "$RUN/decisions.dedup" > "$t" || refuse "decisions-write" 2
 }
+# --- merge-approval: did the operator pre-approve the merge of this pull's update PR ------------------------------
+# pl_merge_approval <consumer> <theirs sha or empty> -- one line, exit 0 or 1 (header, STDOUT). The one source is the
+# operator-requests history ai-dlc-pause.sh writes, one entry per typed message; a Skill call writes none. An entry counts by its
+# command and its WHOLE trimmed body, never by a phrase inside it. It writes nothing; deliver binds and records (pl_record_approval).
+#   standing  the newest entry, any session, that is one of the two fixed texts: `merges pre-approved` holds, `merges not pre-approved` ends it.
+#   pull      this session's newest `/ai-dlc-update` entry is `[<ref>] [apply] merges-approved`, no withdrawal is newer, and
+#             `<git-dir>/ai-dlc-pull/merge-approvals` (`<entry heading><TAB><theirs>` rows) does not bind it to another theirs.
+# Untangle is never covered. Any input that cannot be read is an answer of NOT, never a refusal.
+pl_merge_approval() {
+  local h="$1/$REQUESTS_REL" td="$1/scripts/ai-dlc/timed-decision.sh" gd br out st sh ph pw bt
+  gd="$(gitdir_of "$1")" && [ -n "$gd" ] || { echo "MERGE-NOT-PREAPPROVED the consumer is not a git repository"; return 1; }
+  br="$(git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null)" || { echo "MERGE-NOT-PREAPPROVED the checkout is on no branch"; return 1; }
+  case "$br" in ai-dlc-update/untangle-*) echo "MERGE-NOT-PREAPPROVED an untangle branch is never covered"; return 1 ;; esac
+  [ -f "$h" ] && [ -r "$h" ] || { echo "MERGE-NOT-PREAPPROVED $REQUESTS_REL cannot be read"; return 1; }
+  # Four lines: the standing state (on, off, none, or malformed), its heading, the session entry's heading, and what that entry says.
+  # The consumer's timed-decision.sh reads the file: its `entries` mode holds the entry format. At an entry it reports malformed (`X`; one
+  # with no `- Bytes:` line is) a withdrawal may be lost, so the whole answer is NOT, whatever stands before or after it. Output without
+  # the closing `Z` is a reader that is absent, or older than the mode.
+  out="$(AI_DLC_PROJECT_ROOT="$1" bash "$td" entries "$h" < /dev/null 2>/dev/null | PL_SID="${CLAUDE_CODE_SESSION_ID:-}" LC_ALL=C awk '
+    function keep(   i, b, p, t, n, a) {
+      if (hd != "" && (cmd == "(typed)" || cmd == "/ai-dlc-update")) {
+        b = ""; for (i = 1; i <= m; i++) b = b "\n" l[i]
+        gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", b)
+        t = substr(ts, 1, 19); seq++; p = (cmd == "(typed)" ? "ai-dlc-update " : "")
+        if ((b == p "merges pre-approved" || b == p "merges not pre-approved") && t >= st) {
+          st = t; sn = seq; sh = hd; state = (b == p "merges pre-approved" ? "on" : "off") }
+        if (cmd == "/ai-dlc-update" && ENVIRON["PL_SID"] != "" && ses == ENVIRON["PL_SID"] && t >= pt) {
+          pt = t; pn = seq; ph = hd; word = "none"
+          n = split(b, a, /[ \t\r\n]+/)
+          for (i = 1; i <= n; i++) if (a[i] == "untangle") word = "untangle"
+          if (word == "none" && b !~ /\n/ && a[n] == "merges-approved" && (n == 1 || n == 2 || (n == 3 && a[2] == "apply")) \
+              && (n == 1 || (a[1] !~ /^-/ && a[1] != "dry-run" && a[1] != "not"))) word = "approved" }
+      }
+    }
+    /^H/ { keep(); hd = substr($0, 3); ts = $2; cmd = ($3 == "--" && NF == 4 ? $4 : ""); ses = ""; m = 0; next }
+    /^X/ { if (mal == "") mal = substr($0, 3); next }
+    /^F - Session: / { if (ses == "") ses = $4; next }
+    /^B/ { l[++m] = substr($0, 3); next }
+    /^Z/ { whole = 1 }
+    END { if (!whole) exit 1; if (mal != "") { print "malformed"; print mal; exit }
+      keep()
+      if (word == "approved" && state == "off" && (st > pt || (st == pt && sn > pn))) word = "withdrawn"
+      print (state == "" ? "none" : state); print sh; print ph; print word }' 2>/dev/null)" \
+    || { echo "MERGE-NOT-PREAPPROVED scripts/ai-dlc/timed-decision.sh is missing or cannot list the entries of $REQUESTS_REL"; return 1; }
+  { IFS= read -r st; IFS= read -r sh; IFS= read -r ph; IFS= read -r pw; } <<< "$out"
+  [ "$st" != malformed ] || { echo "MERGE-NOT-PREAPPROVED $REQUESTS_REL holds a malformed entry ($sh)"; return 1; }
+  [ "$pw" != untangle ] || { echo "MERGE-NOT-PREAPPROVED an untangle run is never covered ($ph)"; return 1; }
+  [ "$st" != on ] || { echo "MERGE-PREAPPROVED form=standing source=$sh"; return 0; }
+  if [ "$pw" = approved ]; then
+    bt=""; [ ! -e "$gd/ai-dlc-pull/merge-approvals" ] || bt="$(awk -F'\t' -v h="$ph" '$1 == h { t = $2 } END { print t }' "$gd/ai-dlc-pull/merge-approvals" 2>/dev/null)" || bt=unreadable
+    [ -z "$bt" ] || [ "$bt" = "$2" ] || { echo "MERGE-NOT-PREAPPROVED the entry approved another pull ($ph, theirs $bt)"; return 1; }
+    echo "MERGE-PREAPPROVED form=pull source=$ph"; return 0
+  fi
+  if [ "$st" = off ]; then echo "MERGE-NOT-PREAPPROVED the operator withdrew it ($sh)"
+  elif [ -z "${CLAUDE_CODE_SESSION_ID:-}" ]; then echo "MERGE-NOT-PREAPPROVED no standing approval, and no session id to find this pull's entry by"
+  elif [ -n "$ph" ]; then echo "MERGE-NOT-PREAPPROVED no standing approval, and this session's newest entry does not approve ($ph)"
+  else echo "MERGE-NOT-PREAPPROVED no standing approval, and this session typed no /ai-dlc-update entry"; fi
+  return 1
+}
+# pl_record_approval -- deliver's half: the decisions file holds one `merge-preapproved` row when the merge is pre-approved at this
+# deliver and none otherwise, and a `pull` entry is bound to this theirs at its first use. Column 2 is `-` (staging reads it),
+# the decider `script` (`operator` rows are counted as conflict adjudications). Called beside pl_render_adjudications, for the same reasons.
+pl_record_approval() {
+  local t="$CONSUMER/$DECISIONS_REL" b="$GD/ai-dlc-pull/merge-approvals" th out form src
+  th="$(pl_theirs_sha)"
+  out="$(pl_merge_approval "$CONSUMER" "$th")" || out=""
+  if [ -f "$t" ]; then
+    awk -F'\t' '$1 != "merge-preapproved"' "$t" > "$RUN/decisions.noappr" || refuse "decisions-write" 2
+    cmp -s "$RUN/decisions.noappr" "$t" || cat "$RUN/decisions.noappr" > "$t" || refuse "decisions-write" 2
+  fi
+  [ -n "$out" ] || return 0
+  form="${out#MERGE-PREAPPROVED form=}"; src="${form#* source=}"; form="${form%% *}"
+  if [ "$form" = pull ] && ! grep -qxF -- "$src$TAB$th" "$b" 2>/dev/null; then
+    printf '%s\t%s\n' "$src" "$th" >> "$b" || { echo "pull: $b could not be written, so the operator's approval of this pull is not recorded" >&2; return 0; }
+  fi
+  printf 'merge-preapproved\t-\t-\tscript\t%s\t%s\n' "$form" "$src" >> "$RUN/decisions.tsv"
+  pl_flush_decisions || refuse "decisions-write" 2
+}
 pl_deliver() {
   local br cut bv tv subj body p s n_notes rc url xy ix wt pair n dm nl prl npr prn pru hd
   nl="$(printf '\n_')"; nl="${nl%_}"
@@ -1910,6 +1993,7 @@ pl_deliver() {
   esac
   # The first write of deliver: the decisions rows join the tracked file before the real selection's staging read.
   pl_render_adjudications
+  pl_record_approval
   pl_bmad_probe
   # Step 8's drain reader: its rows are DECIDE rows for the model, which drains PUSH-CANDIDATE rows.
   bash "$R/push-drain.sh" "$DIST" "$THEIRS" "$CONSUMER" > "$RUN/push-drain.out" 2> "$RUN/push-drain.err"
@@ -2153,6 +2237,8 @@ case "$cmd" in
     pl_record "$@" ;;
   pr-body) [ $# -eq 1 ] || usage; pl_pr_body "$@" ;;
   cut-from) [ $# -eq 2 ] || usage; pl_cut_from "$@" ;;
+  merge-approval) [ $# -eq 1 ] || usage
+    pl_merge_approval "$1" "$(sed -n 1p "$(gitdir_of "$1")/ai-dlc-pull/dirty-snapshot" 2>/dev/null | awk '{print $3}')" ;;
   *) usage ;;
 esac
 }

@@ -4012,6 +4012,28 @@ Open, each recorded and not built:
 
 Owed: the outcome, read on graph's first complete sprint after this release, as minutes from command to merge per pull and minutes in refused applies against the baseline above.
 
+**Work item added (2026-12-23, batch 286, PULLAPPROVE, session ai-dlc-b1; the entry stays open, `verify: manual` unchanged).** (12) The operator can approve the merge of an update pull's PR before it is ready: standing, for every later pull until withdrawn, or for one pull, by a word on the typed pull command. A pre-approved pull merges its PR as soon as it is green. Pulls only: untangle keeps asking.
+
+**PARTIAL (v0.1396.0).** batch 286, PULLAPPROVE (session ai-dlc-b1). Work item 12 is built. The entry stays open on its one done condition.
+
+Baseline, read from graph's session transcripts since 2026-11-29T22:00Z (each `gh pr merge` call paired to its result, errored calls dropped): 41 merges of an update PR. 25 of them had a message the operator typed between the PR opening and the merge, with 496.4 minutes in front of the last such message. That figure is an UPPER BOUND on the wait for the operator: it can hold CI wait, and 2 of the 25 messages are not approvals. 16 had no message in between, and 10 of those were approved by a message typed earlier in the run.
+
+Measured waste per fix: the wait for a merge approval, at most the 496.4 minutes above over 25 merges. Standing form: it also reaches the pulls started by a bare `/ai-dlc-update`, which records no entry. Per-pull form: it replaces the approval typed by hand on 10 of the 16. The lead's own minutes spent reporting the PR and resuming after the approval were available from the same transcripts and were not taken.
+
+Built:
+
+- `core/skills/ai-dlc-update/reconcile/pull.sh`, `pull.sh merge-approval <consumer>`: one line, `MERGE-PREAPPROVED form=<standing|pull> source=<entry heading>` (exit 0) or `MERGE-NOT-PREAPPROVED <reason>` (exit 1). It reads `_bmad-output/operator-requests-history.md`, which `core/hooks/ai-dlc-pause.sh` writes when the operator types a message, and matches an entry's whole body, never a phrase inside it. Standing: the newest of `ai-dlc-update merges pre-approved` and `ai-dlc-update merges not pre-approved`, from any session, with no expiry and no settings file. Per pull: this session's newest `/ai-dlc-update` entry ends in `merges-approved`. Any input it cannot read is an answer of not pre-approved, which leaves the typed approval and the timed decision as they were.
+- `pull.sh deliver` binds a per-pull entry to the version it is first used for (`<git-dir>/ai-dlc-pull/merge-approvals`), so a second pull in the same session is not covered by it, and keeps one `merge-preapproved` row in the decisions file, and so in the PR body, while the approval holds.
+- `core/skills/ai-dlc-update/SKILL.md`: the three invocation forms, and a step-8 branch in front of the typed and timed ones. Questions, HARD rows, refusals, a red push, the head-sha check, the advisor call, the PR-base refusal and untangle are not covered. A later message that objects wins.
+
+Known gap: a pull typed with `merges-approved` and abandoned before `pull.sh deliver`, then a bare pull in the same session, is approved by the first pull's entry, because a bare command records no entry. The same holds for a worded pull whose ref is refused: `/ai-dlc-update no merges-approved` reads `no` as a ref, `resolve` refuses it, and a later bare pull in that session is approved. If deliver cannot write the binding, it omits the `merge-preapproved` row and the entry stays unbound.
+
+Trust limit: this stops an accidental approval and one carried in an argument or in a model's own call. It does not stop anything that can submit a prompt to the hook, such as a headless or scheduled session with the exact phrase, nor a deliberate forgery of the history file, which `timed-decision.sh` trusts the same way. An entry's body is delimited by the entry's own byte count, so a message that quotes a fence and another entry's text approves nothing. One parser reads the entries, `td_entries` (`timed-decision.sh entries <file>`): `pull.sh` runs the consumer's copy as `apply.sh` does. An entry it reports as malformed (no `- Bytes:` line, a count that does not end the body, or no body) makes the whole pull answer NOT and is named, because a withdrawal may be lost behind it; `verify` and `proceed` keep reading such an entry to its first fence, because a lost answer is their unsafe side. A missing or older `timed-decision.sh` answers NOT. `core/hooks/ai-dlc-pause.sh:214` cuts the command from every line of a multi-line `/command` message, so the first word of each later line, a fence among them, lands between the heading and `- Session:`; the reader takes a "```text" there as no opener while the entry's count is still to come, and the hook is not changed. The other programs that read this file are BL-1378. `timed-decision.sh` ended a body at its first fence before this change, so a message that quoted an entry was read as the quoted answer (`TIMED-ANSWERED`, `BODY` the quoted text). A message that quotes an entry naming a pending decision is still read as an answer to it, with its own words as the body, because the hook tags it with that decision.
+
+Delivering pull: the engine installed before this release reads the word as a `<ref>`. On a scratch clone of graph at 0.1387.0, `pull.sh resolve <consumer> merges-approved` answered `REFUSED resolve dist-clone rc=1`, exit 2, and changed nothing in the tree. The word works from the pull after the delivering one. The standing text can work on the delivering pull itself: typed as a plain message, not as `/ai-dlc-update` arguments, it is recorded by the hook already installed, and step 8 reads it when step 2 self-updated and re-invoked, because `core/skills/ai-dlc-update/**` is in the self-update slice and the new engine is live from step 3. The history reader it runs, the consumer's `scripts/ai-dlc/timed-decision.sh`, is the new one by step 8 when the pull's apply has written it; where it is not, the answer is NOT and the merge waits as before. When the gate answers DEFER the old engine finishes that pull, its step 8 never runs `merge-approval`, and the merge waits as before until the next pull; no load-dependent test is added.
+
+Owed: the outcome reading on graph's first complete sprint running this release, against the baseline above.
+
 Step: pipeline
 
 verify: manual
@@ -4731,3 +4753,29 @@ Provenance: batch 286, cluster PASTSPRINTS; id allocated by lead ai-dlc-99.
 
 verify: manual
 
+## BL-1378 — five readers of the operator record can take text quoted in a message for the operator's own words
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: the five scripts in the work list and `core/scripts/timed-decision.sh`.
+
+Goal: a reader of the operator record takes only the operator's own words, never quoted text. One done condition: a message, written by `core/hooks/ai-dlc-pause.sh`, that quotes a whole entry of `_bmad-output/operator-requests-history.md` changes the answer of none of the programs below, and a message that names several timed decisions counts for each of them.
+
+Work list. Every item is read from code, not probed:
+
+1. OPEN. `core/scripts/validate-request-coverage.sh:355-370` ends a body at the first fence line, and a quoted heading opens an entry. Read from code, not probed.
+2. OPEN. `core/scripts/validate-adversarial-convergence.sh:2076-2079` counts a quoted heading and its `- Pending decision:` tag as real. Read from code, not probed.
+3. OPEN. `core/scripts/deploy-validate-run.sh:193-199` splits the file at any line that opens with `## `. Read from code, not probed.
+4. OPEN. `core/scripts/validate-scope-confirmation.sh:679-687` ends the cited message at any line that opens with `## ` after the cited digest. Read from code, not probed.
+5. OPEN. `core/scripts/join-remediator-shards.sh:1387-1388` accepts a heading line anywhere in the file, a quoted one included. Read from code, not probed.
+6. OPEN. `core/hooks/ai-dlc-pause.sh` writes one `- Pending decision:` line per decision a message names, and `td_history` (`core/scripts/timed-decision.sh`) keeps only the last, so the reply can be missed for the others. Read from code, not probed.
+
+Remedy direction: `timed-decision.sh entries <file>` is the one reader of the format; each program calls it instead of splitting the file itself.
+
+A cause to allow for: `core/hooks/ai-dlc-pause.sh:214` cuts the command from every line of a multi-line `/command` message, so the first word of each later line stands between the heading and `- Session:`.
+
+Related: BL-1190 item (12), which built that reader and moved `pull.sh merge-approval` and `timed-decision.sh` onto it.
+
+Step: n/a
+
+Provenance: batch 286, cluster PULLAPPROVE, owner ai-dlc-b1; id allocated by lead ai-dlc-99.
+
+verify: manual
