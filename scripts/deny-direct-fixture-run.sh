@@ -151,7 +151,7 @@ EOF
   [ -n "$hit" ] || exit 0
   # Only plain name characters reach the JSON string; a loop variable or a hermetic run prints the placeholder.
   case "$fx" in ''|*[!A-Za-z0-9._-]*) fx='<fixture>' ;; esac
-  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"A direct fixture run holds no worker slot of the shared pool, so it is refused. From the repository root run: bash core/scripts/pool-run.sh '"$fx"' -- or, for the hermetic (counted) run: bash core/scripts/pool-run.sh -- bash core/scripts/hermetic-run.sh '"$fx"'"}}'
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"A direct fixture run holds no worker slot of the shared pool, so it is refused. From the repository root run: bash core/scripts/pool-run.sh '"$fx"' -- or, for the hermetic (sandboxed) run: bash core/scripts/pool-run.sh -- bash core/scripts/hermetic-run.sh '"$fx"' . That run counts nothing: invocations.decl rows are set only from scripts/seed-verdict-store.sh."}}'
   exit 0
 }
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0

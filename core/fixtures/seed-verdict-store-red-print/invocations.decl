@@ -10,6 +10,7 @@
 # beside their in-process drive, whose children count again: control's three unit.sh and three stub hermetic-run.sh starts,
 # and one stub census each for s-none and s-skip. Set from one counted run (scripts/seed-verdict-store.sh) of this change.
 # BL-1373: the s-term cell is a fourth program start of the seeder (3 -> 4); the `*` row moved 63 -> 64 with it.
-64 *
+# BL-1379: the b_nomk cell (a census unit whose mktemp fails) is three more starts; `*` 64 -> 67, from one counted run through scripts/seed-verdict-store.sh.
+67 *
 4 scripts/seed-verdict-store.sh
 4 inproc:scripts/seed-verdict-store.sh

@@ -10,7 +10,7 @@
 #                hermetic-run.sh sets it to its own sandbox, so a census run inside a sandboxed fixture would
 #                otherwise inherit the outer sandbox as its root.
 #   --list "a b" restrict the census to these fixture names (default: every fixture dir with inputs.decl)
-#   --jobs N     worker pool width (default 4; with the box-wide slot pool on, its ceiling, and each pair waits for a slot)
+#   --jobs N     worker pool width (default 4; with the box-wide slot pool on, one for each fixture, and each pair waits for a slot)
 #   --out PATH   write the per-fixture TSV to PATH instead of stdout
 #   --work DIR   build the work tree (rows, the TSV, the pair links) under DIR (default: a fresh mktemp -d
 #                under TMPDIR)
@@ -582,12 +582,12 @@ N="$(grep -c . "$CENSUS_WORK/list")" || N=0
 sp_on=0; sp_lib=""; sp_b="${AI_DLC_VERDICT_STORE:-}"
 [ -n "$sp_b" ] || [ -z "${HOME:-}" ] || sp_b="$HOME/.cache/ai-dlc/verdicts"
 case "$sp_b" in */counted-*) sp_b="${sp_b%/counted-*}" ;; esac
-if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && [ -f "$sp_b/slot-pool/policy" ] && [ -r "$sp_b/slot-pool/policy" ]; then
+if [ "${PREPUSH_POOL_DEPTH:-0}" = 0 ] && [ -n "$sp_b" ] && { [ -z "${AI_DLC_VERDICT_STORE:-}" ] || [ -r "$sp_b/slot-pool/policy" ]; }; then
   for c in scripts/ai-dlc/slot-pool.sh core/scripts/slot-pool.sh; do [ -f "$CENSUS_ROOT/$c" ] && { sp_lib="$CENSUS_ROOT/$c"; break; }; done
-  if [ -z "$sp_lib" ]; then echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
+  if [ -z "$sp_lib" ]; then [ ! -r "$sp_b/slot-pool/policy" ] || echo "slot pool: off for this run: no slot-pool.sh at scripts/ai-dlc/ or core/scripts/" >&2
   elif . "$sp_lib" && slot_init census; then sp_on=1; fi
 fi
-[ "$sp_on" = 0 ] || { JOBS="$(slot_width "$JOBS_ARG")"; mkdir -p "$CENSUS_WORK/.pr" || exit 2; }
+[ "$sp_on" = 0 ] || { JOBS="$(slot_width "$JOBS_ARG" "$N")"; mkdir -p "$CENSUS_WORK/.pr" || exit 2; }
 say "root $CENSUS_ROOT, $N fixture(s), $JOBS job(s), work dir $CENSUS_WORK"
 
 export CENSUS_ROOT CENSUS_WORK CENSUS_RUNNER CENSUS_TOOLDIRS CENSUS_FXREL CENSUS_PD CENSUS_KEEP CENSUS_SCRATCH

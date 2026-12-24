@@ -384,8 +384,10 @@ run_one() { # run_one <layout-dir> <script-name> <wrong-root|""> -> "rc=<n>\n<ou
   # through to `${CLAUDE_PROJECT_DIR:-.}` = cwd = $WORK, the correct root under both
   # layouts, agreed trivially, and scored inert. A probe that leaves a channel open
   # tests the channel it closed, not the script.
+  # THE SLOT POOL IS OFF: with no store named, pool-run.sh would start a pool under HOME. The subject here is where a script
+  # looks for the repository, and the pool is no part of that answer.
   local dir="$1" name="$2" out rc
-  out="$(cd "$WORK" && AI_DLC_PROJECT_ROOT="${3:-}" CLAUDE_PROJECT_DIR="${3:-}" \
+  out="$(cd "$WORK" && AI_DLC_SLOT_POOL=off AI_DLC_PROJECT_ROOT="${3:-}" CLAUDE_PROJECT_DIR="${3:-}" \
          bash "$WORK/$dir/$name" $(argv_for "$name") 2>&1)"
   rc=$?
   printf '%s\n' "rc=$rc"
