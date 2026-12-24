@@ -5,13 +5,14 @@
 # Rows 4, 7, 16, 17, 19 and 19m are absent: 4, 7 and 16 read a dev range ({BASE}, {SHA}, {WORKTREE}) this gate has not got, 17's arms do not fit one argv row,
 # and 19m reads the story's gate-1 review ({REVIEW}), which only gate-transition.sh's gate 3 resolves. Check 19's scope is Gate 2 only and it SKIPS here
 # (map class script at implementation, by operator ruling), so no adjudicator judges it.
-# Checks 4, 5, 7 and 16, the second script of 2c, the script half of 22, and 17 run by hand before `gate-run.sh arms`, as bug-investigation.md §6 lists them;
+# Checks 4, 5, 7 and 16, the script half of 22, and 17 run by hand before `gate-run.sh arms`, as bug-investigation.md §6 lists them;
 # row 5 is absent (its class is script at implementation) and 5j, its judgment half, stays here.
 # Row 22 is absent (gate-transition.sh's gate 3 records it, and this gate has no gate-3 plan to stand on); the adjudicator judges 22r, the ledger half included.
 1	judgment	-	-
 2	judgment	-	-
 2a	script	validate-escalation-resolution.sh --escalations docs/escalations/pending.md --sprint {SPRINT} --transcript-dir {TRANSCRIPT_DIR}	legacy	skip=empty
 2c	script	validate-escalation-status-vocabulary.sh docs/escalations/pending.md	legacy	skip=empty
+2t	script	validate-suppression-lifetime.sh --escalations docs/escalations/pending.md	legacy	skip=empty
 3	judgment	-	-
 5j	judgment	-	-
 6	judgment	-	-

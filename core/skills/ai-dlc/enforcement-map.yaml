@@ -166,7 +166,7 @@ checks:
           recorded — no verdict is computed for it and the gate reports PASS.
           The script guards the vocabulary the LLM adjudication branches on; the
           adjudication itself stays llm.
-      - site: gate-validation.md Check 2 (suppression lifetime)
+      - site: gate-validation.md Check 2 (suppression lifetime), run as Check 2t
         posture: "FAILS the gate (exit 0 required; exit 0 with `OK: EXAMINED NOTHING` — printed
           with entries_scanned=0 when no escalations file exists or it holds nothing — IS a pass,
           because no escalation exists to be unresolved; an unreadable or non-regular
@@ -194,7 +194,6 @@ checks:
     hard_block: true
     enforcer:
       - core/scripts/validate-escalation-status-vocabulary.sh
-      - core/scripts/validate-suppression-lifetime.sh
     call_sites:
       - site: core/skills/ai-dlc/gates/<gate-id>.arms row 2c, run by gate-run.sh arms at gate entry
         posture: a non-zero exit of the vocabulary script refuses the gate before any adjudicator is dispatched,
@@ -204,14 +203,28 @@ checks:
           implementation-g3.arms's, run by gate-run.sh from gate-transition.sh, and refuses the gate-3 plan
         why: Check 2 branches on a closed set of status words, so whether every entry carries one is decided by
           the script and no adjudicator is dispatched over an entry its branches cannot reach
-      - site: core/scripts/gate-transition.sh gate 3 (arm 2), the suppression-lifetime script only
-        posture: refuses the gate-3 plan on a non-zero exit, before the adjudicator is dispatched. No arms row
-          runs this script. At the bug-investigation gate the lead runs it by hand before the arms, and a FAIL is
-          a Gate Failure; at planning, story, sprint-review and retro gates the adjudicator runs it under Check 2
+    ci_workflow: ~
+    fixtures: [tests/fixtures/escalation-status-vocabulary]
+
+  - id: "2t"
+    title: Suppression lifetimes
+    gate_types: [universal]
+    adjudication: script
+    hard_block: true
+    enforcer:
+      - core/scripts/validate-suppression-lifetime.sh
+    call_sites:
+      - site: core/skills/ai-dlc/gates/<gate-id>.arms row 2t, run by gate-run.sh arms at gate entry
+        posture: a non-zero exit refuses the gate before any adjudicator is dispatched; with no escalation on
+          file the row is recorded SKIP. implementation-g3.arms carries no row 2t
+        why: a suppression past its lifetime over a check still recorded failing, or a malformed one, is decided
+          by the script, so no adjudicator is dispatched over a licence that has run out
+      - site: core/scripts/gate-transition.sh gate 3 (arm 2)
+        posture: refuses the gate-3 plan on a non-zero exit, before the adjudicator is dispatched
         why: at an implementation gate the lifetime half of Check 2 is settled before the adjudicator is
           dispatched, which leaves that adjudicator the hard-block half alone
     ci_workflow: ~
-    fixtures: [tests/fixtures/escalation-status-vocabulary, tests/fixtures/suppression-lifetime]
+    fixtures: [tests/fixtures/suppression-lifetime]
 
   - id: "2a"
     title: Escalation resolution operator-citation

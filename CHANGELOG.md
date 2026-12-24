@@ -19,6 +19,22 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1399.0] - 2026-12-24
+
+### Changed
+
+- The story gate refuses `carry-over-single` on a sprint with more than two stories, or on a variant that is not `carry-over`, and says which command records the revised intensity. It judges the current sprint only. (BL-819)
+- After an intensity is revised, the story gate reads the new value from the pipeline snapshot. Before, a sprint revised to `full` was told it owed no elicitation. (BL-819)
+- `carry-over-single` is assigned on the story count: a carry-over sprint with at most two stories. A carry-over sprint with three or more stories no longer qualifies, even when two or fewer touch service code. (BL-819)
+- An expired or malformed suppression now stops a planning, story, sprint-review, retro or bug-investigation gate at entry, as check `2t`, before an adjudicator is dispatched, and the `REMEDY` line names the entry. The adjudicator and the bug-investigation step no longer run that script. Fixing the failed check does not clear an expired suppression by itself: file a fresh `SUPPRESSED` entry too. (BL-819)
+- Implementation gate 3's `REMEDY` line names each escalation entry whose status is outside the allowed set, as the other gates already did. (BL-819)
+
+### Tests
+
+- `gate-transition` runs the new row `2t` from the real gate files, and gate 3's vocabulary row.
+- `check-24-adversarial-convergence` covers the refusal and the snapshot read.
+- `look-sh` holds `round-run.sh` to printing the reason when the snapshot refuses its write.
+
 ## [0.1398.0] - 2026-12-24
 
 ### The worker-slot pool no longer shrinks while the machine has a processor to spare (BL-1385)

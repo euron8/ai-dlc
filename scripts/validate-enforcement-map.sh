@@ -8496,7 +8496,7 @@ fi
 # vocabulary-invariant: I80
 # vocabulary-owner: core/skills/ai-dlc/SKILL.md
 # vocabulary-extract: intensity-table
-# vocabulary-readers: core/skills/ai-dlc/steps/route-fresh-start.md, core/skills/ai-dlc/steps/gate-validation.md
+# vocabulary-readers: core/skills/ai-dlc/steps/route-fresh-start.md, core/skills/ai-dlc/steps/gate-validation.md, core/skills/ai-dlc/steps/stories-test-strategy.md, core/skills/ai-dlc/rule-bodies/rule-8.md
 # I19 binds the intensity table's MINIMUMS column: it forbids a second copy of what an
 # intensity requires. It does not bind the SET. So the same row kept dropping out of the
 # other half — route.md, the file that ASSIGNS validation_intensity, listed three of four
@@ -8514,6 +8514,11 @@ fi
 # The set is DERIVED from Rule 8's table, never hand-listed. Two enumeration shapes exist in
 # the tree and both wrap across source lines, so paragraphs are whitespace-flattened before
 # matching — a line-oriented scan sees neither, and reports CLEAN on both.
+#
+# The REVISE sentence ("revised upward: to `X` when ..., otherwise to `Y`") names a SUBSET on
+# purpose, so it owes MEMBERSHIP, not completeness: every name it sends a sprint to is a row of
+# the table. It is carried by three files (Rule 8's body, the route step, the stories step), and
+# fewer than three carriers is a finding, so a reworded sentence cannot pass by matching nothing.
 i80_out="$(python3 - "$REPO_ROOT" <<'PY' 2>&1
 import re, glob, io, os, sys
 root = os.path.join(sys.argv[1], 'core/skills/ai-dlc')
@@ -8545,14 +8550,34 @@ for f in sorted(glob.glob(os.path.join(root, 'steps/*.md'))) + [skill_p]:
                 print("  %s:%d  %s enumeration names %d of %d — missing %s"
                       % (os.path.relpath(f, sys.argv[1]), line_no, kind,
                          len(grp), len(names), ', '.join(sorted(set(names) - grp))))
+carriers = set()
+for f in sorted(glob.glob(os.path.join(root, 'steps/*.md')) + glob.glob(os.path.join(root, 'rule-bodies/*.md'))):
+    raw = io.open(f, encoding='utf-8').read()
+    if 'revised' not in raw:
+        continue
+    for m in re.finditer(r'(?:[^\n]*\S[^\n]*(?:\n|$))+', raw):
+        flat = ' '.join(m.group(0).split())
+        if 'revised upward: to' not in flat:
+            continue
+        rel = os.path.relpath(f, sys.argv[1])
+        targets = re.findall(r'\bto `([a-z-]+)`', flat)
+        if targets:
+            carriers.add(rel)
+        for t in targets:
+            if t not in names:
+                print("  %s:%d  revise sentence names `%s`, which is not a row of the table"
+                      % (rel, raw[:m.start()].count('\n') + 1, t))
+if len(carriers) < 3:
+    print("  revise sentence found in %d file(s), need 3 (rule-8.md, route-fresh-start.md, stories-test-strategy.md) — found: %s"
+          % (len(carriers), ', '.join(sorted(carriers)) or 'none'))
 PY
 )" || tool_fail $? "I80 could not read the intensity table and the steps: $i80_out"
 case "$i80_out" in
   DISARMED:*) err "I80 could not derive the intensity set: $i80_out
       The set is read from SKILL.md Rule 8's table. An unreadable table is not an empty one, so this reports rather than passing." ;;
-  ?*) err "I80: a validation-intensity enumeration is missing a member of the set:
+  ?*) err "I80: a validation-intensity enumeration is missing a member of the set, or the revise sentence is unbound from it:
 $i80_out
-      Rule 8's table is the set. A file may name ONE intensity and branch on it; enumerating two or more claims to present the set, and a partial set is how carry-over-single became unassignable in the step that assigns it." ;;
+      Rule 8's table is the set. A file may name ONE intensity and branch on it; enumerating two or more claims to present the set, and a partial set is how carry-over-single became unassignable in the step that assigns it. The revise sentence may name a subset, but only rows of the table, and all three of its carriers keep it." ;;
 esac
 
 # --- I81: the live adversarial series is derived ONE way, in both hooks ----------

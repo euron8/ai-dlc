@@ -59,7 +59,7 @@ planning gate that edits `scripts/*.sh`.
 <!-- GATE_MANIFEST v1 -->
 | Gate type      | Required checks                                                 |
 |----------------|-----------------------------------------------------------------|
-| universal      | 1, 2, 2a, 2c, 3, 4, 7, 12, 13, 14, 15, 16, 25, 26, H1, H2, failure |
+| universal      | 1, 2, 2a, 2c, 2t, 3, 4, 7, 12, 13, 14, 15, 16, 25, 26, H1, H2, failure |
 | planning       | 1c, 17, 20, 23, 24, 27, 28, 29, 29a, 32, 33, 34, 35, 36, 37        |
 | story          | 3a, 3b, 5, 17, 24, 30, 31                                       |
 | implementation | 5, 5j, 6, 8, 9, 10, 11, 11a, 17, 19, 19m, 22, 22r               |
@@ -338,11 +338,9 @@ Two arms, either satisfies (dual-arm OR):
   caught there. Read both before the branches, not after: a
   token the branches cannot reach is not a wrong verdict, it is a missing one.
 
-  No arms row runs the suppression-lifetime script at a planning, story, sprint-review or
-  retro gate; the adjudicator runs it (below).
-- **Second, the suppression lifetimes.** Run
-
-      scripts/ai-dlc/verdict.sh validate-suppression-lifetime --escalations docs/escalations/pending.md
+- **Second, the suppression lifetimes.** Check 2t decided them at gate entry, before the adjudicator was
+  dispatched; do not run the script again. Row `2t` of the same ledger holds the result, except at implementation
+  gate 3, where `gate-transition.sh` ran the script before the nonce and the ledger has no row `2t`.
 
   `RESOLVED` and `OVERRIDDEN` close a QUESTION and name no check, so an operator's
   one-time permission to proceed past a failing check has no target and no expiry.
@@ -388,7 +386,7 @@ Two arms, either satisfies (dual-arm OR):
   **An authorization dated in the future is refused.** An entry whose
   authorization timestamp is more than 7200 s ahead of the clock counts no gates
   and would never expire, so it is not in force, supersedes nothing, and fails
-  this check by name. The summary line names the clock it judged against
+  Check 2t by name. The summary line names the clock it judged against
   (`clock=system`).
 - **An absent or empty `pending.md` is a PASS.** Both scripts then exit 0 with a line
   containing `OK: EXAMINED NOTHING`, and at this check that line IS a pass, because no
@@ -516,17 +514,34 @@ both are given. Supplying ground truth must never be worse than supplying none.
 Row `2c` of the gate's `gates/<gate-id>.arms` runs
 `scripts/ai-dlc/validate-escalation-status-vocabulary.sh docs/escalations/pending.md` at gate entry; exit 0 is
 required. Exit 0 printing `OK: EXAMINED NOTHING` is recorded `SKIP`, because no escalation exists. A FAIL refuses
-the gate before any adjudicator is dispatched, and its `REMEDY` line names each offending `path:line`. At
-implementation gate 3 the row runs the script through `verdict.sh`, whose output file lists only the first
-offenders; run `scripts/ai-dlc/validate-escalation-status-vocabulary.sh docs/escalations/pending.md` for all of
-them. The row also FAILs, as `FAIL: CORE-AMBIGUITY <path>:<line>`, on a `Core ambiguity:` line with a value other
-than `none` that cites no push-candidate id, or cites one no push-candidate ledger heading carries. This check
-carries no adjudicator verdict.
+the gate before any adjudicator is dispatched, and its `REMEDY` line names each offending `path:line`. The
+row also FAILs, as `FAIL: CORE-AMBIGUITY <path>:<line>`, on a `Core ambiguity:` line with a value other than `none`
+that cites no push-candidate id, or cites one no push-candidate ledger heading carries. This check carries no
+adjudicator verdict.
 
-The suppression-lifetime script is not part of this row. Its command is
-`scripts/ai-dlc/verdict.sh validate-suppression-lifetime --escalations docs/escalations/pending.md`; exit 0 is
-required. At implementation gate 3 `gate-transition.sh` runs it, at the bug-investigation gate it is run by hand
-before the arms, and at planning, story, sprint-review and retro gates the Check 2 adjudicator runs it.
+### 2t. Suppression lifetimes?
+<!-- CHECK_LOADED: 2t -->
+
+Row `2t` of the gate's `gates/<gate-id>.arms` runs
+`scripts/ai-dlc/validate-suppression-lifetime.sh --escalations docs/escalations/pending.md` at gate entry; exit 0 is
+required. Exit 0 printing `OK: EXAMINED NOTHING` is recorded `SKIP`, because no escalation exists. A FAIL refuses
+the gate before any adjudicator is dispatched, and its `REMEDY` line names each offending entry after the word
+`VIOLATION`. Check 2's suppression-lifetime text says what the script judges. This check carries no adjudicator
+verdict.
+
+At implementation gate 3 no arms row carries this check: `gate-transition.sh` runs the same script before the arms,
+and a FAIL there prints `REFUSED check-2`.
+
+Clear a FAIL by the cure its cause calls for, then re-run the arms:
+
+1. **An expired suppression.** File a NEW `SUPPRESSED` entry in `pending.md` for the same `[catalog] check`, on a
+   fresh operator turn or timed decision with a different timestamp. The prior citation may not be re-cited.
+2. **A failure that can be repaired.** Fix the underlying failure. The script reads the check's last recorded
+   verdict, so the FAIL stands until a gate records the check not failing: file the entry of cure 1 as well, to
+   cover the gate that records it.
+3. **A malformed entry.** Correct the entry the `REMEDY` line names: its status, its `**Suppresses:**` target, its
+   `**Expires after:**` count of 1 to 3, or its authorization line and timestamp. A `RESOLVED` or `OVERRIDDEN`
+   entry that names a failing check becomes a `SUPPRESSED` entry carrying those fields.
 
 ### 3. Requirement anchor integrity?
 <!-- CHECK_LOADED: 3 -->
@@ -2352,6 +2367,10 @@ by its self-probe and check-24's seeded worlds. (This list is
 hand-maintained and nothing joins it to the script's own `err` labels, so it can drift — and
 had: it read "eight arms: A–H" for several releases while the script also carried arm J, and
 "ten arms" after K and K2 shipped.)
+Arm L takes the intensity from the pipeline snapshot when the snapshot is for the series' sprint and
+from `sprint-status.yaml` otherwise, and FAILs (`L -- INTENSITY REVISION`) a `carry-over-single`
+declaration with more than 2 story files or on a variant other than `carry-over`, for the current
+sprint only.
 
 **At every gate after the first planning gate, also run it over every earlier series in the
 sprint.** For each `_bmad-output/planning-artifacts/s<N>/*-adversarial-p*` series whose terminal

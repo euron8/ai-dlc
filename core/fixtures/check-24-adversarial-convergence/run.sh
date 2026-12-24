@@ -2884,6 +2884,42 @@ else
     "shards record K=5, but they never name the story file(s) stories/ holds: story-new"
 fi
 
+# --- ARM L, INTENSITY REVISION and the snapshot read. Each world sits one directory deeper than those
+# above, so its `../pipeline-snapshot.md` is its own. The status file says one thing and the snapshot
+# another wherever the source read decides the verdict.
+#   l-rv/a  snapshot s9 carry-over-single, 3 stories                      FAIL (i)
+#   l-rv/b  the same with 2 stories                                       OK NOT-OWED, no FAIL
+#   l-rv/c  snapshot s9 revised to full (bold, backticked), status carry-over-single, nothing elicited
+#                                                                         FAIL (e) owed-absent
+#   l-rv/d  snapshot of sprint 8, carry-over-single, variant bug, 3 stories; status standard
+#                                                                         OK NOT-OWED, standard from the status
+#   l-rv/e  snapshot s9 with intensity and variant `none`; status standard  OK NOT-OWED, the same
+#   l-rv/f  snapshot s9 carry-over-single on variant bug, 2 stories       FAIL (ii) alone
+echo "--- arm L (INTENSITY REVISION), end to end"
+l_rv() { # <cell> <K> <status intensity> <snapshot sprint> <snapshot intensity> <variant> <l_git mode>
+  l_world "l-rv-$1/p" "$2" "$3" && l_git "l-rv-$1/p" "$7" \
+    && printf '# Pipeline Snapshot\n\n## Pipeline Position\n- current_step_file: stories-test-strategy.md\n- pipeline_variant: %s\n\n## Sprint Context\n- sprint_id: %s\n- sprint_name: none\n- validation_intensity: %s\n- scope: none\n' \
+         "$6" "$4" "$5" > "$LW/l-rv-$1/pipeline-snapshot.md"
+}
+L_RV="FAIL (L -- INTENSITY REVISION): s9: validation_intensity is carry-over-single"
+L_STD="s9 NOT-OWED -- validation_intensity is standard, whose Rule 8 row runs no Advanced Elicitation (3 stories, intensity standard from $LWP/l-rv"
+if l_rv a 3 carry-over-single 9 carry-over-single carry-over none \
+   && l_rv b 2 carry-over-single 9 carry-over-single carry-over none \
+   && l_rv c 3 carry-over-single 9 '**`full`** (revised)' carry-over two \
+   && l_rv d 3 standard 8 carry-over-single bug none \
+   && l_rv e 3 standard 9 none none none \
+   && l_rv f 2 carry-over-single 9 carry-over-single bug none; then
+  l_cell l-rv-a/p 1 "on pipeline_variant" "$L_RV with 3 story file(s) in $LWP/l-rv-a/p/s9/stories; Rule 8 ends carry-over-single past 2 stories"
+  l_cell l-rv-b/p 0 "INTENSITY REVISION" "s9 NOT-OWED -- validation_intensity is carry-over-single, whose Rule 8 row runs no Advanced Elicitation (2 stories, intensity carry-over-single from"
+  l_cell l-rv-c/p 1 "INTENSITY REVISION" "FAIL (L -- ELICITATION)" "(e) owed-absent: validation_intensity is full"
+  l_cell l-rv-d/p 0 "INTENSITY REVISION" "$L_STD-d/p/s9/sprint-status.yaml)"
+  l_cell l-rv-e/p 0 "INTENSITY REVISION" "$L_STD-e/p/s9/sprint-status.yaml)"
+  l_cell l-rv-f/p 1 "story file(s) in" "$L_RV on pipeline_variant bug; Rule 8: carry-over-single may only be assigned to carry-over variants"
+else
+  FAILURES=$((FAILURES + 1)); ASSERTIONS=$((ASSERTIONS + 1))
+  printf '  FAIL  %-28s FIXTURE BROKEN -- an l-rv world did not build (under %s)\n' "l-rv" "$LW"
+fi
+
 # --- BL-733: THE DELTA, the receipt as an arm. Its worlds are the reference consumer's s319 split
 # (base complete at K=19, the 8th story split, K=20): owed by name {story-08a story-08b; cross-1
 # cross-4 cross-5}, where a diff of the index lists answers {3,5,6}.

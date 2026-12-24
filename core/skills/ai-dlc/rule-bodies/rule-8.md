@@ -14,7 +14,7 @@ more is always permitted.
 |---|---|---|
 | `full` | ≥3 stories touching service code paths | Party Mode → Advanced Elicitation → Adversarial Review |
 | `standard` | 1-2 stories touching service code paths | Party Mode → Adversarial Review |
-| `carry-over-single` | carry-over variant with ≤2 stories touching service code paths | Party Mode → Adversarial Review |
+| `carry-over-single` | carry-over variant with ≤2 stories | Party Mode → Adversarial Review |
 | `lightweight` | All stories touch only pipeline-infra paths | Adversarial Review at discovery (or requirements) + stories-test-strategy only |
 
 **The Adversarial Review runs until a pass stamps `EXIT_CONDITION_MET`. That

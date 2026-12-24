@@ -6,6 +6,7 @@
 2	judgment	-	-
 2a	script	validate-escalation-resolution.sh --escalations docs/escalations/pending.md --sprint {SPRINT} --transcript-dir {TRANSCRIPT_DIR}	legacy	skip=empty
 2c	script	validate-escalation-status-vocabulary.sh docs/escalations/pending.md	legacy	skip=empty
+2t	script	validate-suppression-lifetime.sh --escalations docs/escalations/pending.md	legacy	skip=empty
 3	judgment	-	-
 4	judgment	-	-
 7	judgment	-	-

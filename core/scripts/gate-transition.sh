@@ -612,7 +612,7 @@ case "$GATE" in
 $(tail_of)" "take Check $id through gate-validation.md Gate Failure now, while no adjudicator runs; then re-run gate-transition.sh $IDX 3"
   }
   # The rows of gates/implementation-g3.arms (2a, 2c, 4, 5, 7, 16, 19m, 25, H2) run in gate-run.sh below; this block
-  # holds only what no one row carries: the second script of 2c, the script halves of 5 and 22, and 17.
+  # holds only what no one row carries: the script of 2t, the script halves of 5 and 22, and 17.
   arm 2 verdict.sh validate-suppression-lifetime --escalations docs/escalations/pending.md
   arm 5 sprint-status.sh check-stories
   arm 5 sprint-status.sh derive-stories --check

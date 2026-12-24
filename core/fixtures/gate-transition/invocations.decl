@@ -17,12 +17,16 @@
 # BL-819 (row 2c at four gates; the VOCF, VOCP, VOCA and VOCS cells): four in-process gate-run.sh arms passes, each starting the
 # validator, and the two with no FAIL also the adjudication validator and two checkpoint calls: `*` 1445 -> 1459,
 # validate-gate-adjudication.sh 41 -> 43, gate-checkpoint.sh 436 -> 440, inproc:gate-run.sh 46 -> 50.
-1461 *
+# BL-819 (row 2t and gate 3's vocabulary row; the VOCI, VOCG, LTR, LTF, LTC, LTM and LTS cells): five in-process gate-run.sh arms
+# passes (VOCG, LTF, LTM, LTC, LTS; VOCI and LTR read the arms files alone), and the three with no FAIL also the adjudication
+# validator and two checkpoint calls each: `*` 1461 -> 1480, validate-gate-adjudication.sh 43 -> 46, gate-checkpoint.sh 440 -> 446,
+# inproc:gate-run.sh 50 -> 55; one counted seed.
+1480 *
 26 core/scripts/gate-transition.sh
 2 core/hooks/ai-dlc-dispatch-guard.sh
 20 core/scripts/gate-run.sh
 2 core/scripts/validate-gate-manifest.sh
-43 core/scripts/validate-gate-adjudication.sh
+46 core/scripts/validate-gate-adjudication.sh
 66 core/scripts/validate-gate3-tables.sh
 3 core/scripts/sprint-integration-check.sh
 # BL-1186 3c (stack build, 0.1304.0): re-counted on the stack, whose sprint-status.sh runs (E3's filtered check 5) the N7 cells also reach: sprint-status.sh 101 -> 117, validate-handoff-evidence.sh 111 -> 113, record-only-diff.sh 195 -> 197. Measured by the counted seed on the stacked commit.
@@ -32,7 +36,7 @@
 74 core/scripts/merge-review-shards.sh
 88 inproc:core/scripts/merge-review-shards.sh
 6 inproc:core/hooks/ai-dlc-dispatch-guard.sh
-50 inproc:core/scripts/gate-run.sh
+55 inproc:core/scripts/gate-run.sh
 73 inproc:core/scripts/gate-transition.sh
 10 inproc:core/scripts/sprint-integration-check.sh
 9 inproc:core/scripts/sprint-status.sh
@@ -40,7 +44,7 @@
 7 inproc:core/scripts/validate-gate-manifest.sh
 7 inproc:core/scripts/validate-gate3-tables.sh
 4 inproc:core/scripts/validate-handoff-evidence.sh
-440 core/scripts/gate-checkpoint.sh
+446 core/scripts/gate-checkpoint.sh
 26 inproc:core/scripts/gate-checkpoint.sh
 88 core/scripts/partition-review-diff.sh
 14 inproc:core/scripts/partition-review-diff.sh

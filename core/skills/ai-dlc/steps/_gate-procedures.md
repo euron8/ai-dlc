@@ -237,6 +237,9 @@ before any nonce exists, so no adjudicator is running while the repair happens. 
 those pass does the program mint the nonce and the lead dispatch. A script FAIL discovered after a dispatch costs a second full
 adjudication, because there is no partial re-adjudication to fall back on.
 
+**The suppression lifetimes are Check 2t, a script check.** Row `2t` runs them inside `gate-run.sh arms`; at
+implementation gate 3 `gate-transition.sh <story> 3` runs them itself. No adjudicator runs them under Check 2.
+
 **At gate entry `gate-run.sh arms` mints the nonce** — `<gate_type>-<UTC>` as `YYYYMMDDTHHMMSSZ`, e.g.
 `implementation-20260715T140322Z` — and the verdict path is:
 
