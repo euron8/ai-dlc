@@ -39,7 +39,8 @@
 #
 # Output: the counted store dir once, then one `<fx> rc=<n>` line per fixture, in argument order. Exit 0 only if
 # every fixture passed; exit 1 on any red; exit 2 on a refusal (dirty tree without --dirty-ok, no fixture, a name
-# given twice or not a plain name, a bad --jobs, wrong cwd, arming not extractable or failed, a unit with no rc).
+# given twice or not a plain name, a bad --jobs, wrong cwd, arming not extractable or failed, a unit with no rc, a census
+# that ended with any status but 0 or 1: then no `@consumer rc=` line is printed, though some units may have a verdict).
 # Honours AI_DLC_VERDICT_STORE as the BASE (default ~/.cache/ai-dlc/verdicts), like the hook.
 #
 # --keep <dir>: each fixture's whole output is also copied to <dir>/<fixture>.out (scripts/pregate-self-check.sh
@@ -87,11 +88,15 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/seedvs.XXXXXX")" || exit 2
 # foreground command); a launcher that signals the whole group stops xargs too. Builtins only, no exec. The EXIT trap is
 # the one that removes $work. WITH THE SLOT POOL ON the plain xargs is a background group of its own (`$svs_xp`) and the
 # shell sits in `wait`, so a signal is answered at once: svs_exit writes the feeder's stop file, so nothing further
-# starts, and passes the stop on to that group as it does to the census's.
+# starts, and passes the stop on to that group as it does to the census's. A stop waits for the census to end, and with
+# --keep its output is kept: the census says there which signal stopped it and which units it stopped.
 svs_cpid=""; svs_xp=""; svs_sig=none; svs_units="$*"; svs_rec="${TMPDIR:-/tmp}/seedvs.exits"
 printf 'START pid=%s cwd=%s units=%s\n' "$$" "$PWD" "$svs_units" 2>/dev/null >> "$svs_rec" || true
+# svs_job <pid>: 0 while it is a running job of this shell. bash collects a child the moment it ends, and its number is free from then on.
+svs_job() { svs_l="$(jobs -pr)"; case $'\n'"$svs_l"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac; return 1; }
 svs_exit() {
   svs_rc=$?
+  trap '' TERM INT HUP
   svs_done=0; svs_all=0
   for svs_u in $svs_units; do
     case "$svs_u" in --*|*@consumer) continue ;; esac
@@ -100,8 +105,10 @@ svs_exit() {
   done
   printf 'END pid=%s rc=%s signal=%s done=%s/%s\n' "$$" "$svs_rc" "$svs_sig" "$svs_done" "$svs_all" 2>/dev/null >> "$svs_rec" || true
   # The census runs as its own process group (set -m around its spawn); a stop signal or an early exit ends that group.
-  [ -z "${svs_cpid:-}" ] || kill -TERM -- "-$svs_cpid" 2>/dev/null || true
-  [ -z "${svs_xp:-}" ] || { : > "$work/.pr/.stop"; kill -TERM -- "-$svs_xp"; wait "$svs_xp"; } 2>/dev/null || true
+  [ -z "${svs_cpid:-}" ] || ! svs_job "$svs_cpid" || kill -TERM -- "-$svs_cpid" 2>/dev/null || true
+  [ -z "${svs_xp:-}" ] || { : > "$work/.pr/.stop"; ! svs_job "$svs_xp" || kill -TERM -- "-$svs_xp"; wait "$svs_xp"; } 2>/dev/null || true
+  [ -z "${svs_cpid:-}" ] || wait "$svs_cpid" 2>/dev/null || true
+  [ -z "$keep" ] || [ ! -f "$work/cons.out" ] || cp "$work/cons.out" "$keep/consumer.out" 2>/dev/null || true
   rm -rf "$work"
 }
 trap svs_exit EXIT
@@ -177,15 +184,16 @@ elif [ -n "$cons" ] && [ "$#" -gt 0 ] && [ "$jobs" -ge 2 ]; then
   pjobs=$((jobs - cjobs))
 fi
 cdo=""; [ "$dirty_ok" != 1 ] || cdo=--dirty-ok
+# svs_census is started by svs_cstart and collected by svs_cwait alone: the subshell becomes the census, so `$!` is the census itself
+# and `wait` gives the status it ended with.
 svs_census() {
   svs_only=""; for svs_n in $(svs_names "$work/cons.lpt"); do svs_only="$svs_only $svs_n"; done
   # shellcheck disable=SC2086
-  bash scripts/census-consumer-layout.sh --only "$svs_only" ${cjobs:+--jobs "$cjobs"} $cdo ${keep:+--keep "$keep"} > "$work/cons.out" 2>&1 < /dev/null
-  printf '%s\n' "$?" > "$work/cons.rc"
+  exec bash scripts/census-consumer-layout.sh --only "$svs_only" ${cjobs:+--jobs "$cjobs"} $cdo ${keep:+--keep "$keep"} > "$work/cons.out" 2>&1 < /dev/null
 }
-if [ "$conc" = 1 ]; then
-  set -m; svs_census & svs_cpid=$!; set +m
-fi
+svs_cstart() { set -m; svs_census & svs_cpid=$!; set +m; }
+svs_cwait() { wait "$svs_cpid"; crc=$?; svs_cpid=""; }
+[ "$conc" != 1 ] || svs_cstart
 # THE POOL-ON FORM: xargs reads the feeder on descriptor 9 (a process substitution, so `$!` is xargs and leads the group).
 # `set -m`, never a plain `&`: bash 3.2 starts a plain background job with SIGINT ignored, and every unit would inherit it.
 # Opens the substitution on 9 and closes bash's own copy of it, which every unit would inherit.
@@ -204,7 +212,7 @@ svs_pooled() {
 if [ "$#" -eq 0 ]; then :
 elif [ "$sp_on" = 1 ]; then svs_pooled
 else svs_names "$work/plain.lpt" | xargs -P "$pjobs" -n 1 bash "$work/unit.sh" "$work" "$keep"; fi
-if [ "$conc" = 1 ]; then wait "$svs_cpid"; svs_cpid=""; fi
+[ "$conc" != 1 ] || svs_cwait
 fail=0
 for fx in "$@"; do
   rc="$(cat "$work/$fx.rc" 2>/dev/null)" || rc=""
@@ -224,11 +232,14 @@ for fx in "$@"; do
   fi
 done
 if [ -n "$cons" ]; then
-  if [ "$conc" = 1 ]; then :
-  elif [ "$sp_on" = 1 ]; then set -m; svs_census & svs_cpid=$!; set +m; wait "$svs_cpid"; svs_cpid=""
-  else svs_census; fi
-  crc="$(cat "$work/cons.rc" 2>/dev/null)" || crc=""
+  [ "$conc" = 1 ] || { svs_cstart; svs_cwait; }
   if [ -n "$keep" ]; then cp "$work/cons.out" "$keep/consumer.out" || { echo "seed-verdict-store: could not keep the consumer output in $keep" >&2; exit 2; }; fi
+  case "$crc" in
+    0|1) ;;
+    *) n="$(grep -cE '@consumer (ok|FAIL)$' "$work/cons.out")" || n=0
+       echo "seed-verdict-store: the consumer census ended with status $crc, not 0 or 1, so nothing of it is reported: $n of $nc unit(s) have a verdict. Its last lines:" >&2
+       tail -n 8 "$work/cons.out" >&2; exit 2 ;;
+  esac
   for fx in $cons; do
     if grep -qxF "${fx}@consumer ok" "$work/cons.out"; then printf '%s@consumer rc=0\n' "$fx"
     elif grep -qF "${fx}@consumer not selected" "$work/cons.out"; then printf '%s@consumer not-selected (record current; nothing ran)\n' "$fx"

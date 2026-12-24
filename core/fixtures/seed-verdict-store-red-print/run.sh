@@ -27,6 +27,8 @@
 #            removes it from the re-predict)
 #   b_run    a plain census runs every selected unit (the twin of --predict and --only)
 #   b_nomk   a unit whose temp dir cannot be made says so on a line of its own, neither ok nor FAIL; the census counts it as no verdict
+#   b_stop_off b_stop_on   a TERM to the census alone, slot pool off and on, one unit done and one running: one line with the signal and the
+#            count, a no-verdict line for the running unit, and that unit's temp dir is gone when the census has ended
 #   c_skip   a census in a world with no scripts/gate-wait.sh prints that its wait was skipped
 #   b_hpred b_moved   over the world's hook span: a never-recorded unit is selected; a seeded unit whose run.sh then
 #            MOVED is selected again by the re-predict
@@ -36,9 +38,13 @@
 #   h_nogate no marker when the push delivers no tree (PUSH_LINES empty)
 #   s_route s_none s_skip   the seed's @consumer names go to the census as --only "<names>", rc 0/1 by its verdict line,
 #            a name with no verdict is exit 2, and a missing scripts/gate-wait.sh prints that the wait was skipped
+#   s_kill   a census killed after one `ok` line: a refusal with its status and the count, no `@consumer rc=` line, its output kept; s_skip,
+#            whose census ends 0, prints that line
+#   s_stop   a TERM to the seeder waits for the census and keeps what it said on being stopped
 #   p_dist p_cons   predict-push-set prints its distribution lines, then CONSUMER <m> and `run <fx>@consumer`
 #
-# THE SUBJECT IS ASKED IN PROCESS: each drive is one inproc_run of svs_main over a staged copy. Three program starts remain,
+# THE SUBJECT IS ASKED IN PROCESS: each drive is one inproc_run of svs_main over a staged copy. The two cells that send it a signal
+# (s-term, s-stop) start it as a program, and three more program starts remain,
 # one per exit code (control exits 1, s-none 2, s-skip 0; cells.decl), each compared byte for byte (stdout, stderr, exit)
 # with its in-process drive, and a4 is asked of both control drives. The other scripts the cells start (census, gate-wait,
 # predict-push-set) are still programs.
@@ -97,6 +103,8 @@ printf '%s\n' "$@" > ../census.argv
 only=""; while [ "$#" -gt 0 ]; do case "$1" in --only) only="$2"; shift 2 || exit 2 ;; *) shift ;; esac; done
 rc=0
 for n in $only; do case "$n" in
+  s-kill) echo "$n@consumer ok"; kill -KILL $$ ;;
+  s-hold) trap 'echo "census: stopped by TERM"; exit 143' TERM; echo "$n@consumer ok"; : > ../census.up; while [ -e ../census.up ]; do sleep 0.1; done ;;
   s-ok*) echo "$n@consumer ok" ;; s-red*) echo "$n@consumer FAIL"; rc=1 ;; s-cur*) echo "$n@consumer not selected: its record is current" ;; esac; done
 echo "census: stub"; exit "$rc"
 SC
@@ -187,7 +195,8 @@ while :; do
   kill -0 "$tpid" 2>/dev/null || break
   sleep 0.1
 done
-kill -TERM "$tpid" 2>/dev/null; wait "$tpid"; trc=$?
+[ "$tseen" = 0 ] || kill -TERM "$tpid" 2>/dev/null
+wait "$tpid"; trc=$?
 if [ "$tseen" = 1 ] && [ "$trc" = 143 ] && has "$T/term/tmp/seedvs.exits" "END pid=$tpid rc=143 signal=TERM done=0/2" && [ ! -e "$T/term/stdin.rec" ]; then
   ok "s_term: a seeder sent TERM while it waits for a slot stops without running its list"
 else bad "s_term: refusal line seen $tseen, rc $trc, $(tail -n 1 "$T/term/tmp/seedvs.exits" 2>/dev/null), $(cat "$T/term/stdin.rec" 2>/dev/null)"; sed 's/^/  | /' "$T/term/out"; fi
@@ -275,6 +284,29 @@ cell_b_nomk() { # <variant|-> <tag>
     && has "$T/cw.$2.out" "census: 1 unit(s) run, 0 passed and recorded, 0 failed, 1 gave no verdict" \
     && has "$T/cw.$2.out" "census: no record for: cl-b(no verdict)" && [ "$(cat "$T/cw.$2.rc")" = 1 ] \
     && ! grep -qE '^cl-b@consumer (ok|FAIL)$' "$T/cw.$2.out"
+}
+# cells b_stop_*: cl-a has passed and cl-b runs, one unit at a time, when the census alone gets a TERM. cl-b names its temp dir in the
+# hold file and goes on for as long as that dir is there, so nothing but the stop ends it.
+own_job() { local l; l="$(jobs -pr)"; case $'\n'"$l"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac; return 1; } # <pid>: a running child of this shell
+cell_b_stop() { # <variant> <tag> <off|on>
+  local w="$T/cw.$2" h="$T/cw.$2.hold" o="$T/cw.$2.out" p rc d
+  cp -Rp "$CW" "$w" && cp "$1" "$w/scripts/census-consumer-layout.sh" || return 1
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$TMPDIR" > "%s.new" && mv "%s.new" "%s"\nwhile [ -d "$TMPDIR" ]; do sleep 0.1; done\n' "$h" "$h" "$h" > "$w/core/fixtures/cl-b/run.sh"
+  if [ "$3" = on ]; then
+    mkdir -p "$w/core/scripts" "$w.vs/slot-pool" && cp "$ROOT/core/scripts/slot-pool.sh" "$w/core/scripts/slot-pool.sh" && : > "$w.vs/slot-pool/tune-off" \
+      && printf 'total 1\nclass session 1\ndefault session\n' > "$w.vs/slot-pool/policy" || return 1
+  fi
+  ( cd "$w" && git add -A && git -c core.hooksPath=/dev/null -c user.name=fx -c user.email=fx@example.invalid commit -q -m hold ) > /dev/null 2>&1 || return 1
+  ( cd "$w" && unset PREPUSH_POOL_DEPTH PREPUSH_CL_ENTRY AI_DLC_FX_CL_TREE && export AI_DLC_VERDICT_STORE="$w.vs" AI_DLC_READSET_LIVE_TRACE=0 TMPDIR="$T/tmp" \
+    && exec bash scripts/census-consumer-layout.sh --jobs 1 ) > "$o" 2>&1 < /dev/null &
+  p=$!
+  while [ ! -e "$h" ] && own_job "$p"; do sleep 0.1; done
+  ! own_job "$p" || kill -TERM "$p"
+  wait "$p"; rc=$?; d="$(cat "$h" 2>/dev/null)"
+  case "$d" in /tmp/cu.*) ;; *) return 1 ;; esac
+  [ "$rc" = 143 ] && [ ! -e "$d" ] && grep -qxF "census-consumer-layout: stopped by TERM: 1 of 2 selected units have a verdict" "$o" \
+    && grep -qxF "cl-a@consumer ok" "$o" && grep -qxF "cl-b@consumer no verdict: stopped by TERM" "$o" && ! grep -qE '^cl-b@consumer (ok|FAIL)$' "$o" \
+    && [ "$(grep -c "slot pool on: the push-gate wait is the pool's" "$o")" = "$([ "$3" = on ] && echo 1 || echo 0)" ]
 }
 # cell c_skip: a world with no scripts/gate-wait.sh: the census PRINTS that its wait was skipped (a name it does not
 # select, so no unit runs)
@@ -381,7 +413,21 @@ cell_s_none() { # a name the census gives no verdict for is a refusal, never a p
 }
 cell_s_skip() { # no scripts/gate-wait.sh in the world: the skipped wait is PRINTED
   svs_ip "$1" "$T/s.skip.out" s-ok@consumer
-  has "$T/s.skip.out" "seed-verdict-store: wait skipped, no scripts/gate-wait.sh here"
+  has "$T/s.skip.out" "seed-verdict-store: wait skipped, no scripts/gate-wait.sh here" && has "$T/s.skip.out" "s-ok@consumer rc=0"
+}
+cell_s_kill() {
+  mkdir -p "$T/kill.keep"; svs_ip "$1" "$T/s.kill.out" --keep "$T/kill.keep" s-kill@consumer
+  has "$T/s.kill.out" "seed-verdict-store: the consumer census ended with status 137, not 0 or 1, so nothing of it is reported: 1 of 1 unit(s) have a verdict" \
+    && has "$T/s.kill.out" "exit=2" && ! has "$T/s.kill.out" "@consumer rc=" && has "$T/kill.keep/consumer.out" "s-kill@consumer ok"
+}
+cell_s_stop() {
+  local p rc
+  rm -f "$T/census.up"; mkdir -p "$T/stop.keep"
+  ( cd "$T/w" && export TMPDIR="$T/tmp" FXCELL=s-stop && exec bash "$1" --keep "$T/stop.keep" s-hold@consumer > "$T/s.stop.out" 2>&1 < /dev/null ) & p=$!
+  while [ ! -e "$T/census.up" ] && own_job "$p"; do sleep 0.1; done
+  ! own_job "$p" || kill -TERM "$p"
+  wait "$p"; rc=$?; rm -f "$T/census.up"
+  [ "$rc" = 143 ] && has "$T/stop.keep/consumer.out" "s-hold@consumer ok" && has "$T/stop.keep/consumer.out" "census: stopped by TERM"
 }
 
 # ---- predict-push-set.sh's consumer tail, over a variant, in the stub world $T/pw (a stub hook span whose composer
@@ -420,15 +466,16 @@ PWC
   || { echo "FIXTURE BROKEN: could not build the predict world" >&2; exit 2; }
 
 # ---- every cell on the subjects
-G_CELLS="b_pred b_only b_run b_nomk c_skip b_hpred b_moved g_live g_dead g_reuse g_cap g_gone h_green h_red h_int h_term h_nogate s_route s_none s_skip p_dist p_cons"
+G_CELLS="b_pred b_only b_run b_nomk b_stop_off b_stop_on c_skip b_hpred b_moved g_live g_dead g_reuse g_cap g_gone h_green h_red h_int h_term h_nogate s_route s_none s_skip s_kill s_stop p_dist p_cons"
 SUBJ_CENSUS="$CENSUS"; SUBJ_GATEW="$GATEW"; SUBJ_SPAN="$T/v2/gh.base.sh"; SUBJ_PRED="$PREDICT"
 cell_of() { # <cell> <variant> -> 0 when the cell holds
   case "$1" in
     b_pred) cell_b_pred "$2" "$1.$$.$RANDOM" ;; b_run) cell_b_run "$2" "$1.$$.$RANDOM" ;; b_only) cell_b_only "$2" "$1.$$.$RANDOM" ;;
     b_nomk) cell_b_nomk "$2" "$1.$$.$RANDOM" ;; c_skip) cell_c_skip "$2" "$1.$$.$RANDOM" ;; b_hpred) cell_b_hpred "$2" "$1.$$.$RANDOM" ;; b_moved) cell_b_moved "$2" "$1.$$.$RANDOM" ;;
+    b_stop_off) cell_b_stop "$2" "$1.$$.$RANDOM" off ;; b_stop_on) cell_b_stop "$2" "$1.$$.$RANDOM" on ;;
     g_live) cell_g_live "$2" ;; g_dead) cell_g_dead "$2" ;; g_reuse) cell_g_reuse "$2" ;; g_cap) cell_g_cap "$2" ;; g_gone) cell_g_gone "$2" ;;
     h_green) cell_h_green "$2" ;; h_red) cell_h_red "$2" ;; h_int) cell_h_int "$2" ;; h_term) cell_h_term "$2" ;; h_nogate) cell_h_nogate "$2" ;;
-    s_route) cell_s_route "$2" ;; s_none) cell_s_none "$2" ;; s_skip) cell_s_skip "$2" ;;
+    s_route) cell_s_route "$2" ;; s_none) cell_s_none "$2" ;; s_skip) cell_s_skip "$2" ;; s_kill) cell_s_kill "$2" ;; s_stop) cell_s_stop "$2" ;;
     p_dist) cell_p_dist "$2" ;; p_cons) cell_p_cons "$2" ;;
   esac
 }
@@ -439,6 +486,8 @@ if cell_of b_pred "$(subj_of b_pred)"; then ok "n-b_pred holds on the unmutated 
 if cell_of b_only "$(subj_of b_only)"; then ok "n-b_only holds on the unmutated subject"; else bad "n-b_only does not hold on the unmutated subject"; fi
 if cell_of b_run "$(subj_of b_run)"; then ok "n-b_run holds on the unmutated subject"; else bad "n-b_run does not hold on the unmutated subject"; fi
 if cell_of b_nomk "$(subj_of b_nomk)"; then ok "n-b_nomk holds on the unmutated subject"; else bad "n-b_nomk does not hold on the unmutated subject"; fi
+if cell_of b_stop_off "$(subj_of b_stop_off)"; then ok "n-b_stop_off holds on the unmutated subject"; else bad "n-b_stop_off does not hold on the unmutated subject"; sed 's/^/  | /' "$T"/cw.b_stop_off.*.out; fi
+if cell_of b_stop_on "$(subj_of b_stop_on)"; then ok "n-b_stop_on holds on the unmutated subject"; else bad "n-b_stop_on does not hold on the unmutated subject"; sed 's/^/  | /' "$T"/cw.b_stop_on.*.out; fi
 if cell_of c_skip "$(subj_of c_skip)"; then ok "n-c_skip holds on the unmutated subject"; else bad "n-c_skip does not hold on the unmutated subject"; fi
 if cell_of b_hpred "$(subj_of b_hpred)"; then ok "n-b_hpred holds on the unmutated subject"; else bad "n-b_hpred does not hold on the unmutated subject"; fi
 if cell_of b_moved "$(subj_of b_moved)"; then ok "n-b_moved holds on the unmutated subject"; else bad "n-b_moved does not hold on the unmutated subject"; fi
@@ -457,6 +506,8 @@ if cell_of s_none "$(subj_of s_none)"; then ok "n-s_none holds on the unmutated 
 svs_cli s-none "$SVS" "$T/s.none.cl" s-none@consumer; twin s-none 2 "$T/s.none.out" "$T/s.none.cl"
 if cell_of s_skip "$(subj_of s_skip)"; then ok "n-s_skip holds on the unmutated subject"; else bad "n-s_skip does not hold on the unmutated subject"; fi
 svs_cli s-skip "$SVS" "$T/s.skip.cl" s-ok@consumer; twin s-skip 0 "$T/s.skip.out" "$T/s.skip.cl"
+if cell_of s_kill "$(subj_of s_kill)"; then ok "n-s_kill holds on the unmutated subject"; else bad "n-s_kill does not hold on the unmutated subject"; sed 's/^/  | /' "$T/s.kill.out"; fi
+if cell_of s_stop "$(subj_of s_stop)"; then ok "n-s_stop holds on the unmutated subject"; else bad "n-s_stop does not hold on the unmutated subject"; sed 's/^/  | /' "$T/s.stop.out"; fi
 if cell_of p_dist "$(subj_of p_dist)"; then ok "n-p_dist holds on the unmutated subject"; else bad "n-p_dist does not hold on the unmutated subject"; fi
 if cell_of p_cons "$(subj_of p_cons)"; then ok "n-p_cons holds on the unmutated subject"; else bad "n-p_cons does not hold on the unmutated subject"; fi
 

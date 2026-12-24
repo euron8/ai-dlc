@@ -783,7 +783,7 @@ seed_set() { # <section dir> <jobs> <unit count> <finding name> [<why nothing ra
 # A change to either pre-push hook, or to a script either hook names, can break a fixture world that drives the
 # hook, and the gate finds that only in the bundle. So when the diff from the merge-base with <base> to the work
 # tree touches one of them, every hook-driving fixture runs here, through this tree's seed-verdict-store.sh at
-# AI_DLC_FIXTURE_JOBS (the hook's default 12), and any red is a finding. Every pass lands in the counted store.
+# the width the slots give (12 only with the pool off), and any red is a finding. Every pass lands in the counted store.
 #   TRIGGER: .githooks/pre-push, core/git-hooks/pre-push, and every tracked path under scripts/ or core/scripts/
 #     that either hook of $ROOT names (core/scripts/<x> also when named as the consumer's scripts/ai-dlc/<x>). A
 #     name is a whole path: a letter, digit, `_`, `.` or `-` on either side, or a `/` after it, makes it part of a
@@ -882,7 +882,7 @@ fi
 # invocations.decl rows the child or not, and whether it names the script or sweeps its whole directory. So every fixture
 # of predict-push-set's RUN set that reaches a path of the diff from the merge-base with <base> to the work tree (added,
 # modified or deleted, anywhere in the tree) runs here, through this tree's seed-verdict-store.sh at
-# AI_DLC_FIXTURE_JOBS, and any red is a finding. F_AWK reads the one `status<TAB>path` listing and alone decides which
+# the width the slots give, and any red is a finding. F_AWK reads the one `status<TAB>path` listing and alone decides which
 # route a path feeds. The read-set map .ai-dlc-fixture-readsets.tsv contributes no route (none of its rows holds
 # gate_run.py). Every pass lands in the counted store, so the push reuses it. The member set (a `<fx>@consumer` unit by its fixture's routes) is the RUN fixtures with any route:
 #   DIR       a D row of the composer's own parse (predict-push-set's out/.dparse, readset_decl_parse) is a directory

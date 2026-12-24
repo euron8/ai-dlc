@@ -926,6 +926,11 @@ st_alive() {
   done < "$f"
   ST_LIVE="$n"
 }
+# csp_job <pid>: 0 while it is a running child of this shell. bash collects a child the moment it ends, and its number is free from then on.
+csp_job() { local l; l="$(jobs -pr)"; case $'\n'"$l"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac; return 1; }
+csp_ours() { csp_own "$1"; [ "$CSP_OWN" = ours ]; } # <pid>: a stranger under a reused number is not waited for
+# csp_kill_ours <pid file>: kills each recorded pid that is still this fixture's process
+csp_kill_ours() { local p; while read -r p; do csp_own "$p"; [ "$CSP_OWN" != ours ] || kill -KILL "$p" 2>/dev/null; done < "$1"; }
 st_refused() { grep -q "REFUSED  $2  (no progress for $ST polls; a refusal costs a re-run, never a verdict)" "$1"; }
 
 T="$WORK/stall"; st_world "$T" "$HOOK" h p s w g gh f
@@ -1024,39 +1029,40 @@ st_orphan() {                  # st_orphan <hook> <tag> [<stub-dir>] -> prints "
   WK=$!
   while [ ! -s "$R/out/.pr/u.w" ] && kill -0 "$WK" 2>/dev/null; do sleep 0.1; done
   WP="$(cat "$R/out/.pr/u.w" 2>/dev/null)"
-  case "$WP" in ''|*[!0-9]*) kill -KILL "$WK" 2>/dev/null; wait "$WK" 2>/dev/null
-    [ -s "$R/pids" ] && while read -r p; do kill -KILL "$p" 2>/dev/null; done < "$R/pids"
+  case "$WP" in ''|*[!0-9]*) ! csp_job "$WK" || kill -KILL "$WK" 2>/dev/null; wait "$WK" 2>/dev/null
+    [ ! -s "$R/pids" ] || csp_kill_ours "$R/pids"
     echo BROKEN; return ;; esac
-  kill -0 "$WP" 2>/dev/null || { echo BROKEN; return; }
+  csp_ours "$WP" || { echo BROKEN; return; }
   # The unit has recorded its own pid AND its sleep child before the worker is killed, or a survivor arm
   # would count a child that was never started (a condition, not a delay).
   while [ "$(wc -l < "$R/pids" 2>/dev/null | tr -d ' ')" != 2 ] && kill -0 "$WK" 2>/dev/null; do sleep 0.1; done
-  [ "$(wc -l < "$R/pids" 2>/dev/null | tr -d ' ')" = 2 ] || { kill -KILL "$WK" 2>/dev/null; echo BROKEN; return; }
-  kill -KILL "$WK" 2>/dev/null; wait "$WK" 2>/dev/null
+  [ "$(wc -l < "$R/pids" 2>/dev/null | tr -d ' ')" = 2 ] || { ! csp_job "$WK" || kill -KILL "$WK" 2>/dev/null; echo BROKEN; return; }
+  ! csp_job "$WK" || kill -KILL "$WK" 2>/dev/null; wait "$WK" 2>/dev/null
   # The watcher's polls are GRANTED one at a time, exactly POOL_STALL of them, and each grant waits on the
   # CONDITION (that poll measured, or the watcher gone) -- never on elapsed seconds.
-  n=0; while kill -0 "$WP" 2>/dev/null && [ "$n" -lt "$ST" ]; do
+  n=0; while csp_ours "$WP" && [ "$n" -lt "$ST" ]; do
     n=$((n + 1)); : > "$R/gate/u/written.$n"
-    while kill -0 "$WP" 2>/dev/null && [ ! -e "$R/gate/u/polled.$n" ]; do sleep 0.02; done
+    while [ ! -e "$R/gate/u/polled.$n" ] && csp_ours "$WP"; do sleep 0.02; done
   done
-  local wl=0; if kill -0 "$WP" 2>/dev/null; then wl=1; kill -KILL -- "-$WP" 2>/dev/null; fi
+  local wl=0; if csp_ours "$WP"; then wl=1; kill -KILL -- "-$WP" 2>/dev/null; fi
+  # Each pid is asked of csp_own first, as in st_alive: most of them have ended, and a number in use again is not a survivor.
   # A pid SIGKILLed a moment ago can still answer `kill -0` until it is reaped, so the count blocks on the CONDITION:
   # every recorded pid gone, or every one not gone csp_state `settled`. A busy survivor is STOPped
   # by csp_state and counted, so no state of the unit's tree can hold this loop open.
   while :; do
     ul=0; set_=1
-    while read -r p; do csp_state "$p"; [ "$CSP_ST" = gone ] && continue; ul=$((ul + 1)); [ "$CSP_ST" = settled ] || set_=0; done < "$R/pids"
+    while read -r p; do csp_own "$p"; [ "$CSP_OWN" = ours ] || continue; csp_state "$p"; [ "$CSP_ST" = gone ] && continue; ul=$((ul + 1)); [ "$CSP_ST" = settled ] || set_=0; done < "$R/pids"
     [ "$ul" -eq 0 ] && break
     [ "$set_" = 1 ] && break
     sleep 0.1
   done
-  ul=0; while read -r p; do csp_state "$p"; [ "$CSP_ST" = gone ] || { ul=$((ul + 1)); kill -KILL "$p" 2>/dev/null; }; done < "$R/pids"
+  ul=0; while read -r p; do csp_own "$p"; [ "$CSP_OWN" = ours ] || continue; csp_state "$p"; [ "$CSP_ST" = gone ] || { ul=$((ul + 1)); kill -KILL "$p" 2>/dev/null; }; done < "$R/pids"
   # A STUBBED drive must prove the stub refused the worker's own `-p` lookup, or `self` was never empty.
   [ -z "$SB" ] || [ -s "$SB/refused" ] || { echo BROKEN; return; }
   echo "$wl $ul"
 }
 
-o="$(st_orphan "$HOOK" fix)"
+o="$(st_orphan "$HOOK" fix)" || exit 2 # csp_own refused, and has said why
 case "$o" in
   BROKEN) bad "orphan arm: the extracted worker recorded no live watcher pid -- the arm cannot read its subject" ;;
   "0 0") ok "a SIGKILLed worker's watcher exits within POOL_STALL polls and takes the unit's tree with it" ;;
@@ -1072,7 +1078,7 @@ SP="$WORK/ps-stub"; mkdir -p "$SP"
 PS_REAL="$(command -v ps)" || broken "no ps on PATH to wrap"
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = -p ] && { printf "%%s\\n" "$*" >> "%s/refused"; exit 1; }; done\nexec "%s" "$@"\n' "$SP" "$PS_REAL" > "$SP/ps"
 chmod +x "$SP/ps"
-o="$(st_orphan "$HOOK" eself "$SP")"
+o="$(st_orphan "$HOOK" eself "$SP")" || exit 2
 case "$o" in
   BROKEN) bad "empty-self arm: the stubbed worker recorded no watcher, or the stub never refused a -p lookup -- self was not shown empty" ;;
   "0 0") ok "with self empty (ps fails on -p) a SIGKILLed worker's watcher still kills the unit's whole tree, its child included" ;;
@@ -1117,14 +1123,14 @@ FX
   ( cd "$R/t" && PATH="$GBIN:$PATH" CSP_GATE="$R/gate" TMPDIR="$R/tmp" CSP_TR_PIDS="$R/pids" CSP_TR_KIND="$3" CSP_STALL="$ST" \
      AI_DLC_FX_OUT="$R/out" AI_DLC_FX_TRACE="$R/tmp/trace" AI_DLC_FX_TRACE_LIST="u" AI_DLC_FX_DV="$R/dv.sh" \
      POOL_STALL="$ST" POOL_WALK="$POOL_WALK" bash -c "$(cat "$R/body.sh")" _ tests/fixtures/u/ ) >/dev/null 2>&1
-  [ -s "$R/pids" ] && while read -r p; do kill -KILL "$p" 2>/dev/null; done < "$R/pids"
   [ -s "$R/pids" ] || { echo BROKEN; return; }
+  csp_kill_ours "$R/pids"
   cat "$R/out/u" 2>/dev/null || echo none
 }
-v_t="$(st_trace "$HOOK" t t)"
+v_t="$(st_trace "$HOOK" t t)" || exit 2
 [ "$v_t" = ok ] && ok "(t) a traced unit whose only progress is the fixture's output under the trace root is ok, not refused" \
               || bad "(t) a traced unit progressing only through its output was not ok (verdict $v_t)"
-v_r="$(st_trace "$HOOK" r r)"
+v_r="$(st_trace "$HOOK" r r)" || exit 2
 [ "$v_r" = REFUSED ] && ok "(r) a traced unit whose only growth is the stream capture (.raw) is REFUSED -- stream reports are not progress" \
                    || bad "(r) a traced unit growing only its .raw was not refused (verdict $v_r) -- a hung traced unit would never be refused"
 unset CSP_PIDS CSP_FIFO CSP_STALL CSP_GATE CSP_GLIB

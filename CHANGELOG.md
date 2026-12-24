@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1395.0] - 2026-12-24
+
+### The worker-slot pool tidies its own files, and a stopped consumer-layout run says that it was stopped (BL-1376, BL-1379)
+
+- For anyone who runs fixture suites on a machine with the slot pool. The pool's `log` and `done` files grew for ever. A starting run now moves each to `<file>.1`, over the one before, once its first line is more than seven days old.
+- Every line of the pool's `log` now begins with the time in epoch seconds. Until now some lines had that and some a written date. Lines of older versions are still read; a script of your own that reads the written date from `log` has to change.
+- `slot-pool.sh status` no longer lists the slots of runs that ended long ago: a starting run removes them. One that sits behind an abandoned take-over stays until a run claims that slot.
+- A shell that holds one slot and gives it back no longer signals its background reader when that has already ended, because its process number may belong to another program by then.
+- For anyone who runs these fixtures, in a project or here: eight of them could send a stop signal to a process number they had written down earlier, after the process had ended and the system had given the number to something else. They now check first that it is still their own. One test cell was once stopped in the middle of a run on a busy machine. Such a signal is the most likely reason, but the cause is not known; if it happens again, the output names the signal.
+- For work on AI/DLC itself (BL-1379): when the consumer-layout run inside a seed is killed or stopped, the seeder now refuses, with the status and how many tests have a verdict, and reports none of its results. Before, it could read results from a run that had not ended. A stopped consumer-layout run now says which signal stopped it, how many tests had a verdict and which were running, and removes their temporary directories.
+- For work on AI/DLC itself: `CLAUDE.md` and the pre-check's comments now say that the pool sets how many tests run at once, and that 12 applies only with the pool off.
+- Not measured: any run time.
+
 ## [0.1394.0] - 2026-12-24
 
 ### The push hook no longer rebuilds its whole argument list for every input when it records a passed check (BL-1382)

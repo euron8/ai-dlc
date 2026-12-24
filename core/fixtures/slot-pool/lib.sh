@@ -29,7 +29,8 @@ st_gone() { ! kill -0 "$1" 2>/dev/null; }
 st_slots() { local f n=0; for f in "$1"/slot-pool/slots/[1-9]*; do case "${f##*/}" in *[!0-9]*) ;; *) [ -e "$f" ] && n=$((n + 1)) ;; esac; done; printf '%s' "$n"; }
 st_live() { printf '%s' "$(($(st_n "$1/up") - $(st_n "$1/done")))"; } # <run dir>: its units that run now
 st_slots_is() { [ "$(st_slots "$1")" = "$2" ]; }
-st_left() { [ -z "${SP_TP:-}" ] || kill -TERM "$SP_TP"; } # for a shell that ends and leaves its one slot behind: ends the readings it started
+st_job() { local l; l="$(jobs -pr)"; case $'\n'"$l"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac; return 1; } # <pid>: a running child of this shell
+st_left() { [ -z "${SP_TP:-}" ] || ! st_job "$SP_TP" || kill -TERM "$SP_TP"; return 0; } # for a shell that ends and leaves its one slot behind: ends the readings it started
 st_policy() { # <store> <policy line>...: replaced by a rename, as `set` does. The tuner is off in it: how long a cell takes is no input
   local s="$1"; shift
   mkdir -p "$s/slot-pool" && : > "$s/slot-pool/tune-off" && printf '%s\n' "$@" > "$s/slot-pool/p.new" && mv -f "$s/slot-pool/p.new" "$s/slot-pool/policy"

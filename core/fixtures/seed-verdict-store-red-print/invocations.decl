@@ -11,6 +11,8 @@
 # and one stub census each for s-none and s-skip. Set from one counted run (scripts/seed-verdict-store.sh) of this change.
 # BL-1373: the s-term cell is a fourth program start of the seeder (3 -> 4); the `*` row moved 63 -> 64 with it.
 # BL-1379: the b_nomk cell (a census unit whose mktemp fails) is three more starts; `*` 64 -> 67, from one counted run through scripts/seed-verdict-store.sh.
-67 *
-4 scripts/seed-verdict-store.sh
-4 inproc:scripts/seed-verdict-store.sh
+# BL-1379: the b_stop_off, b_stop_on, s_kill and s_stop cells: `*` 67 -> 82; s_stop is a fifth program start of the seeder and
+# s_kill a fifth in-process drive. From one counted run through scripts/seed-verdict-store.sh.
+82 *
+5 scripts/seed-verdict-store.sh
+5 inproc:scripts/seed-verdict-store.sh
