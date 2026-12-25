@@ -185,3 +185,10 @@ func transcriptInt(raw json.RawMessage) (int64, bool) {
 	}
 	return int64(x), true
 }
+
+// TranscriptEachLine calls f with every line of transcript bytes that is not blank and its number from 1,
+// with no parse: a line cut off mid-write, or one that is not a JSON object, is handed over with its bytes
+// unchanged. Blank lines are numbered and not handed over; a last line with no line end is. The bytes are
+// the line without its newline, and a closing carriage return stays. A reader that must not miss a line
+// TranscriptParse leaves out reads through this.
+func TranscriptEachLine(data []byte, f func(n int, line []byte)) { transcriptEachLine(data, f) }

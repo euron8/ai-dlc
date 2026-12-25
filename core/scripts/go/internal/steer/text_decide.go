@@ -1,0 +1,217 @@
+package steer
+
+import (
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	"ai-dlc/internal/record"
+)
+
+// Origin is what tells a prompt the harness raised from one a person typed. Its prefixes and its teammate
+// tag come from the harness-origin declaration at run time; no file of this package holds one.
+type Origin struct {
+	Prefixes    []string // a prompt opening with one of these was raised by the harness
+	TeammateTag string   // a prompt holding this anywhere is a teammate's traffic
+}
+
+// originTeammateName is the element a teammate's message arrives in, without its angle bracket: the
+// declaration holds the opening tag, and the tag is taken from there.
+const originTeammateName = "teammate" + "-" + "message"
+
+// CompactResumeOpening is how the prompt the harness writes after a compaction opens. It is in no
+// declaration.
+const CompactResumeOpening = "This session is being continued from a previous conversation"
+
+// OriginOf takes what the predicates need from the declaration. A declaration that names no teammate tag
+// is an error: without the tag the rule would read every such message as the operator's.
+func OriginOf(o record.StatefileOrigin) (Origin, error) {
+	for _, p := range o.Prefixes {
+		if strings.TrimPrefix(p, "<") == originTeammateName {
+			return Origin{Prefixes: o.Prefixes, TeammateTag: p}, nil
+		}
+	}
+	return Origin{}, errors.New("the harness-origin declaration names no teammate tag")
+}
+
+var reminderRe = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
+
+// OperatorPrompt is the text of a prompt when a person typed it, and "" when the harness or a teammate
+// raised it: reminder blocks are cut, the ends trimmed, and a prompt that opens with a declared prefix,
+// holds the teammate tag, or opens as the compaction prompt is refused.
+func OperatorPrompt(o Origin, raw string) string {
+	txt := trimSpace(reminderRe.ReplaceAllString(raw, ""))
+	if txt == "" {
+		return ""
+	}
+	for _, p := range o.Prefixes {
+		if p != "" && strings.HasPrefix(txt, p) {
+			return ""
+		}
+	}
+	if o.TeammateTag != "" && strings.Contains(txt, o.TeammateTag) {
+		return ""
+	}
+	if strings.HasPrefix(txt, CompactResumeOpening) {
+		return ""
+	}
+	return txt
+}
+
+// typed is the text a person freely typed in this record, "" for any other record: one the harness marked
+// as its own, one that carries a tool result, a harness or teammate prompt.
+func (r rec) typed(o Origin) string {
+	if r.kind != "user" || r.meta || r.hasResult() {
+		return ""
+	}
+	return OperatorPrompt(o, r.typedText())
+}
+
+// queued is a message the operator typed while the lead was mid-turn: a queued-command attachment whose
+// origin kind is exactly "human". Any other kind, and no origin at all, is another session or the harness.
+func (r rec) queued(o Origin) string {
+	if r.kind != "attachment" || r.attach == nil {
+		return ""
+	}
+	if t, _ := jsString(r.attach["type"]); t != "queued_command" {
+		return ""
+	}
+	if kind, _ := jsString(jsObject(r.attach["origin"])["kind"]); kind != "human" {
+		return ""
+	}
+	prompt, ok := jsString(r.attach["prompt"])
+	if !ok {
+		return ""
+	}
+	return OperatorPrompt(o, prompt)
+}
+
+const commandOpen = "<command-"
+
+var commandArgsRe = regexp.MustCompile(`(?s)<command-args>(.*?)</command-args>`)
+
+// commandArgs is what the operator typed after a slash command: the argument side of the command envelope
+// only, never the command's name and never a command's output.
+func (r rec) commandArgs() string {
+	if r.kind != "user" || r.hasResult() {
+		return ""
+	}
+	txt := trimSpace(reminderRe.ReplaceAllString(r.typedText(), ""))
+	if !strings.HasPrefix(txt, commandOpen) {
+		return ""
+	}
+	var out []string
+	for _, m := range commandArgsRe.FindAllStringSubmatch(txt, -1) {
+		out = append(out, m[1])
+	}
+	return trimSpace(strings.Join(out, " "))
+}
+
+var answerRe = pattern(`"\s*=\s*"([^"]*)"`)
+
+// answersOf is the answer side of every question-and-answer pair in one result block. The question side is
+// text the lead wrote and is never returned.
+func (b block) answersOf() []string {
+	raw, ok := jsString(b.content)
+	if !ok {
+		list, _ := jsList(b.content)
+		parts := make([]string, len(list))
+		for i, x := range list {
+			o := jsObject(x)
+			if t, _ := jsString(o["type"]); t == "text" {
+				parts[i], _ = jsString(o["text"])
+			}
+		}
+		raw = strings.Join(parts, " ")
+	}
+	var out []string
+	for _, m := range answerRe.FindAllStringSubmatch(raw, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// OperatorTyped is the audit's reading of a transcript line: the words a person freely typed, or "". A
+// subagent's line carries none.
+func OperatorTyped(o Origin, l record.TranscriptLine, zone *time.Location) string {
+	if sidechain(l) {
+		return ""
+	}
+	return newRec(l, zone).typed(o)
+}
+
+// OperatorCitable is the citation's reading: the typed words, else the answers to the questions whose tool
+// use ids are in asked, else a slash command's arguments, else a queued human message. A subagent's line
+// carries none.
+func OperatorCitable(o Origin, l record.TranscriptLine, asked map[string]bool, zone *time.Location) string {
+	if sidechain(l) {
+		return ""
+	}
+	r := newRec(l, zone)
+	if t := r.typed(o); t != "" {
+		return t
+	}
+	var answers []string
+	if r.kind == "user" {
+		for _, b := range r.blocks {
+			if b.kind == "tool_result" && asked[b.useID] {
+				answers = append(answers, b.answersOf()...)
+			}
+		}
+	}
+	if t := trimSpace(strings.Join(answers, " ")); t != "" {
+		return t
+	}
+	if t := r.commandArgs(); t != "" {
+		return t
+	}
+	return r.queued(o)
+}
+
+var (
+	routingArgsRe  = regexp.MustCompile(`^(resume|handoff)$`)
+	routingTypedRe = regexp.MustCompile(`^/ai-dlc( (resume|handoff))?$`)
+)
+
+// OperatorAnswers says whether citable text, normalised, can be an answer to the decision id: it is no
+// bare routing command (a slash command whose whole argument is resume or handoff, or that command typed
+// while the lead was mid-turn), and it names this id or no decision id at all. fromArgs: the text is a
+// slash command's arguments.
+func OperatorAnswers(normalised string, fromArgs bool, id string) bool {
+	if fromArgs {
+		if routingArgsRe.MatchString(normalised) {
+			return false
+		}
+	} else if routingTypedRe.MatchString(normalised) {
+		return false
+	}
+	ids := decisionIDs(normalised)
+	if len(ids) == 0 {
+		return true
+	}
+	want := strings.ToLower(id)
+	for _, x := range ids {
+		if x == want {
+			return true
+		}
+	}
+	return false
+}
+
+var decisionIDRe = regexp.MustCompile(`dp-[0-9]+-[0-9]+`)
+
+// decisionIDs lists the decision ids a normalised text names: each not preceded by a letter, digit, `_`,
+// `.` or `-`.
+func decisionIDs(t string) []string {
+	var out []string
+	for _, m := range decisionIDRe.FindAllStringIndex(t, -1) {
+		if m[0] > 0 {
+			if c := t[m[0]-1]; c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-' {
+				continue
+			}
+		}
+		out = append(out, t[m[0]:m[1]])
+	}
+	return out
+}

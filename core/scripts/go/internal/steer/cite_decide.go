@@ -1,0 +1,315 @@
+package steer
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"regexp"
+	"strings"
+	"unicode/utf16"
+
+	"ai-dlc/internal/record"
+)
+
+// The two bounds of a citation. Neither is read from the environment or from a flag: a bound a caller can
+// widen is no bound.
+const (
+	// CiteToleranceSeconds is how far an operator record may stand from the time the citation states.
+	CiteToleranceSeconds = 7200
+	// CiteFloor is the least length of a quote, normalised, in UTF-16 code units.
+	CiteFloor = 12
+)
+
+// The answers a citation gets. Each is the first word of Values["answer"].
+const (
+	CiteMatch         = "MATCH"
+	CiteNoMatch       = "NOMATCH"
+	CiteShort         = "NOMATCH-SHORT"
+	CiteUnparseableAt = "NOMATCH-UNPARSEABLE-AT"
+	CiteNoRecords     = "NOMATCH-NO-RECORDS"
+	CitePruned        = "NOMATCH-TRANSCRIPT-PRUNED"
+)
+
+// QuoteNormal is a quote as it is compared: every run of white space one space, the ends trimmed, lower case.
+func QuoteNormal(s string) string {
+	return strings.ToLower(strings.Trim(spaceRunRe.ReplaceAllString(s, " "), " "))
+}
+
+// QuoteLength is a text's length in UTF-16 code units, the unit CiteFloor is stated in.
+func QuoteLength(s string) int { return len(utf16.Encode([]rune(s))) }
+
+// AuthRowSegments are the quoted segments of an operator-authorization line, in order, the empty ones left
+// out. An odd count of quote marks leaves the text after the last one as a segment.
+func AuthRowSegments(line string) []string {
+	var out []string
+	for _, l := range strings.Split(line, "\n") {
+		for i, p := range strings.Split(l, `"`) {
+			if i%2 == 1 && p != "" {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// AuthRowQuote is the quote an operator-authorization line cites: its first quoted segment long enough to
+// verify. A line with no quoted segment gives what follows its first `|`, trimmed. When no segment is long
+// enough it gives the longest, so that a message can name something the reader finds in the file.
+func AuthRowQuote(line string) string {
+	segs := AuthRowSegments(line)
+	if len(segs) == 0 {
+		rest := line
+		if i := strings.Index(line, "|"); i >= 0 {
+			rest = line[i+1:]
+		}
+		for _, l := range strings.Split(rest, "\n") {
+			segs = append(segs, strings.Trim(l, " \t\v\f\r"))
+		}
+	}
+	longest := ""
+	for _, s := range segs {
+		if len(s) > len(longest) {
+			longest = s
+		}
+	}
+	for _, s := range segs {
+		if QuoteLength(strings.Trim(spaceRunRe.ReplaceAllString(s, " "), " ")) >= CiteFloor {
+			return s
+		}
+	}
+	return longest
+}
+
+var authRowTimeRe = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})?`)
+
+// AuthRowTime is the time an operator-authorization line states: the first full timestamp on its first
+// line that holds one, "" when it holds none.
+func AuthRowTime(line string) string {
+	for _, l := range strings.Split(line, "\n") {
+		if m := authRowTimeRe.FindString(l); m != "" {
+			return m
+		}
+	}
+	return ""
+}
+
+// answerBlock is the answers one result block gives, and the tool use it replies to.
+type answerBlock struct {
+	useID   string
+	answers []string
+}
+
+// tuple is what a record keeps for the citation: its texts, with the answer blocks not yet resolved,
+// because the question that names them may stand in another member of the corpus.
+type tuple struct {
+	stamp    string
+	ms       int64
+	timed    bool
+	typed    string
+	rest     string // a slash command's arguments, else a queued human message
+	fromArgs bool
+	blocks   []answerBlock
+}
+
+// tupleOf is the record's tuple; ok is false for a record with no citable text of any kind.
+func tupleOf(r rec, o Origin) (tuple, bool) {
+	t := tuple{stamp: r.stamp, ms: r.ms, timed: r.timed, typed: r.typed(o)}
+	args := r.commandArgs()
+	t.rest, t.fromArgs = args, args != ""
+	if args == "" {
+		t.rest = r.queued(o)
+	}
+	if r.kind == "user" {
+		for _, b := range r.blocks {
+			if b.kind != "tool_result" {
+				continue
+			}
+			if a := b.answersOf(); len(a) > 0 {
+				t.blocks = append(t.blocks, answerBlock{useID: b.useID, answers: a})
+			}
+		}
+	}
+	return t, t.typed != "" || t.rest != "" || len(t.blocks) > 0
+}
+
+// candidate is one record that can carry a quote: its citable text, normalised.
+type candidate struct {
+	stamp    string
+	ms       int64
+	timed    bool
+	text     string
+	answers  []string // each answer of a question the corpus holds, as written
+	fromArgs bool     // the text is a slash command's arguments
+}
+
+// resolve turns tuples into candidates against the questions the set of members holds. partial says members
+// were left out: a record with an answer block whose question is not in the set would get a text the whole
+// corpus does not give it, so it gives no candidate.
+func resolve(tuples []tuple, asked map[string]bool, partial bool) []candidate {
+	var out []candidate
+	for _, t := range tuples {
+		var answers []string
+		missing := false
+		for _, b := range t.blocks {
+			if !asked[b.useID] {
+				missing = true
+				continue
+			}
+			answers = append(answers, b.answers...)
+		}
+		if partial && missing {
+			continue
+		}
+		joined := trimSpace(strings.Join(answers, " "))
+		c := candidate{stamp: t.stamp, ms: t.ms, timed: t.timed, answers: answers}
+		switch {
+		case t.typed != "":
+			c.text = t.typed
+		case joined != "":
+			c.text = joined
+		default:
+			c.text, c.fromArgs = t.rest, t.fromArgs
+		}
+		if c.text == "" {
+			continue
+		}
+		c.text = QuoteNormal(c.text)
+		out = append(out, c)
+	}
+	return out
+}
+
+var (
+	dispositionRe = regexp.MustCompile(`^(strike|reword|confirm) lr-s[0-9]+-[0-9]+$`)
+	badgeSuffix   = " (recommended)"
+)
+
+// carrier decides whether one candidate carries a normalised quote. A quote shaped as a disposition (strike,
+// reword or confirm of one residue id) names a choice among options the lead wrote: it is carried only by
+// one whole answer equal to it, the recommended badge aside. Any other quote is carried by a candidate whose
+// text holds it.
+func carrier(needle string) func(c candidate) bool {
+	plain := strings.TrimSuffix(needle, badgeSuffix)
+	if !dispositionRe.MatchString(plain) {
+		return func(c candidate) bool { return strings.Contains(c.text, needle) }
+	}
+	return func(c candidate) bool {
+		for _, a := range c.answers {
+			if strings.TrimSuffix(QuoteNormal(a), badgeSuffix) == plain {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// bound is an optional time: set false means none was given.
+type bound struct {
+	ms  int64
+	set bool
+}
+
+// firstCarrier is the first candidate, at or after since and inside the window around at, that carries the
+// quote, and how many carried it outside the window. A candidate whose time cannot be read carries nothing.
+func firstCarrier(cands []candidate, needle string, since, at bound) (hit *candidate, outside int) {
+	carries := carrier(needle)
+	const tol = int64(CiteToleranceSeconds) * 1000
+	for i := range cands {
+		c := &cands[i]
+		if !c.timed || since.set && c.ms < since.ms {
+			continue
+		}
+		if at.set && (c.ms-at.ms > tol || at.ms-c.ms > tol) {
+			if carries(*c) {
+				outside++
+			}
+			continue
+		}
+		if carries(*c) {
+			return c, outside
+		}
+	}
+	return nil, outside
+}
+
+var (
+	histSessionRe = regexp.MustCompile(`^- Session: ([A-Za-z0-9-]+)$`)
+	histHashRe    = regexp.MustCompile(`^- SHA256: ([0-9a-f]{64})$`)
+	histToolRe    = regexp.MustCompile(`^- Tool-use: toolu_[A-Za-z0-9_-]+$`)
+	histAnswerRe  = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z) -- AskUserQuestion$`)
+)
+
+// histField is the first capture of re on the first field line it matches, "" for none.
+func histField(e record.DecHistEntry, re *regexp.Regexp) string {
+	for _, l := range e.Fields {
+		if m := re.FindStringSubmatch(l); m != nil {
+			if len(m) > 1 {
+				return m[1]
+			}
+			return m[0]
+		}
+	}
+	return ""
+}
+
+// prunedSessions are the sessions of the history entries that carry what is asked and whose transcript is
+// not on disk beside the corpus, in entry order, each once. A malformed entry carries nothing.
+func prunedSessions(entries []record.DecHistEntry, carries func(e record.DecHistEntry) bool, onDisk func(session string) bool) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range entries {
+		sid := histField(e, histSessionRe)
+		if sid == "" || e.Malformed || seen[sid] || !carries(e) || onDisk(sid) {
+			continue
+		}
+		seen[sid] = true
+		out = append(out, sid)
+	}
+	return out
+}
+
+// captured decides the accepted-capture route: ONE entry of the answers history must carry every guard
+// itself. It is the record of an answered question with its tool use line; its body, normalised, EQUALS the
+// quote; its time is inside the window around at and not before the entry above it; its hash is its body's;
+// its session has no transcript on disk. An entry that equals the quote inside the window and whose
+// transcript IS on disk refuses the route outright: that transcript was read and lacked the quote.
+func captured(entries []record.DecHistEntry, needle string, at int64, onDisk func(session string) bool) (stamp, session string, ok bool) {
+	const tol = int64(CiteToleranceSeconds) * 1000
+	var prev int64
+	havePrev, contradicted := false, false
+	for _, e := range entries {
+		m := histAnswerRe.FindStringSubmatch(e.Heading)
+		var ms int64
+		dated := false
+		if m != nil {
+			ms, dated = ParseTime(m[1], nil)
+		}
+		ordered := dated && (!havePrev || ms >= prev)
+		if dated {
+			prev, havePrev = ms, true
+		}
+		if e.Malformed || !dated || QuoteNormal(e.Body) != needle {
+			continue
+		}
+		if ms-at > tol || at-ms > tol {
+			continue
+		}
+		sid := histField(e, histSessionRe)
+		if sid != "" && onDisk(sid) {
+			contradicted = true
+			continue
+		}
+		sha := histField(e, histHashRe)
+		if ok || sid == "" || histField(e, histToolRe) == "" || !ordered || sha == "" {
+			continue
+		}
+		sum := sha256.Sum256([]byte(e.Body))
+		if hex.EncodeToString(sum[:]) != sha {
+			continue
+		}
+		stamp, session, ok = m[1], sid, true
+	}
+	if contradicted {
+		return "", "", false
+	}
+	return stamp, session, ok
+}

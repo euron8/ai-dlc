@@ -1,0 +1,228 @@
+package steer
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
+)
+
+// CiteQuery is one citation to verify: did a genuine operator message carry this quote, at or after Since
+// and, when AuthorizedAt is given, within CiteToleranceSeconds of it. AcceptCaptured comes from the command
+// line or the calling program only, never from the environment.
+type CiteQuery struct {
+	Corpus
+	Quote          string
+	Since          string
+	AuthorizedAt   string
+	AcceptCaptured bool
+}
+
+// CitePair is one citation of a batch: the quote and the time its record states, "" for no bound.
+type CitePair struct {
+	Quote        string
+	AuthorizedAt string
+}
+
+// CiteAnswer is the answer to one citation.
+type CiteAnswer struct {
+	Exit      int      // 0 a match, 1 no match or a refused input, 2 the question could not be put
+	Answer    string   // "MATCH <time>", or a NOMATCH token
+	MatchedAt string   // the matching record's time
+	Route     string   // on a match: "transcript", or "captured" for the accepted-capture route
+	Report    string   // which corpus the answer was taken over, and how much of it
+	Notes     []string // what goes to standard error, the report among them
+}
+
+// Routes a match can come by.
+const (
+	RouteTranscript = "transcript"
+	RouteCaptured   = "captured"
+)
+
+// citer answers citations over one opened corpus, reading no member twice.
+type citer struct {
+	w       base.World
+	o       opened
+	rd      *reader
+	since   bound
+	sinceOK bool // false: a lower bound was given and cannot be read
+	sinceIn string
+}
+
+func newCiter(w base.World, c Corpus, since string) (*citer, error) {
+	origin, err := OriginRead(w)
+	if err != nil {
+		return nil, fmt.Errorf("the harness-origin declaration cannot be read: %w", err)
+	}
+	ci := &citer{w: w, sinceOK: true, sinceIn: since}
+	if since != "" {
+		ci.since.ms, ci.since.set = ParseTime(since, LocalZone(w))
+		ci.sinceOK = ci.since.set
+	}
+	if ci.o, err = c.open(w, ci.since); err != nil {
+		return nil, err
+	}
+	ci.rd = newReader(w, origin)
+	return ci, nil
+}
+
+func refused(token string, notes ...string) CiteAnswer {
+	return CiteAnswer{Exit: 1, Answer: token, Notes: notes}
+}
+
+func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswer {
+	needle := QuoteNormal(quote)
+	// The floor is a fact about the quote, so it is decided before any record is read.
+	if n := QuoteLength(needle); n < CiteFloor {
+		return refused(CiteShort, fmt.Sprintf("%s: the cited quote is %d character(s) after white space is collapsed and trimmed, under the floor of %d; a quote that short is carried by too many operator turns to be evidence of any one", CiteShort, n, CiteFloor))
+	}
+	var at bound
+	if authorizedAt != "" {
+		// A time with no zone is UTC here: the window must not move with the machine the check runs on.
+		if at.ms, at.set = ParseTime(authorizedAt, nil); !at.set {
+			return refused(CiteUnparseableAt, fmt.Sprintf("the authorization time %q is not a timestamp, so the citation's window cannot be computed; refusing, not verifying unbounded", authorizedAt))
+		}
+	}
+	if !ci.sinceOK {
+		return refused(CiteNoMatch, fmt.Sprintf("the lower bound %q is not a timestamp, so no record can be shown to follow it", ci.sinceIn))
+	}
+	const tol = int64(CiteToleranceSeconds) * 1000
+	o := ci.o
+	matched := func(hit *candidate, report string) CiteAnswer {
+		return CiteAnswer{Answer: CiteMatch + " " + hit.stamp, MatchedAt: hit.stamp, Route: RouteTranscript,
+			Report: report, Notes: []string{report}}
+	}
+	// The members that can hold the cited moment first. Only a match is an answer there: every other
+	// answer is taken over the whole corpus.
+	if at.set && !o.single {
+		var set []string
+		for _, f := range o.files {
+			if mt, known := o.mtimes[f]; known && mt < at.ms-tol {
+				continue
+			}
+			set = append(set, f)
+		}
+		_, cands, err := ci.rd.candidates(set, true)
+		if err != nil {
+			return CiteAnswer{Exit: 2, Notes: []string{err.Error()}}
+		}
+		if hit, _ := firstCarrier(cands, needle, ci.since, at); hit != nil {
+			return matched(hit, fmt.Sprintf("cite: scanned %d transcript(s) from %s, of %d", len(set), o.id, len(o.files)))
+		}
+	}
+	count, cands, err := ci.rd.candidates(o.files, false)
+	if err != nil {
+		return CiteAnswer{Exit: 2, Notes: []string{err.Error()}}
+	}
+	hit, outside := firstCarrier(cands, needle, ci.since, at)
+	if hit != nil {
+		return matched(hit, fmt.Sprintf("cite: scanned %d transcript(s) from %s", len(o.files), o.id))
+	}
+	// No record at all is a fact about the corpus, and only when files were read: an empty list is a
+	// fact about the lower bound, which the lead writes, and keeps the plain answer.
+	if count == 0 {
+		report := fmt.Sprintf("cite: 0 records across %d transcript(s) from %s", len(o.files), o.id)
+		token := CiteNoMatch
+		if len(o.files) > 0 {
+			token = CiteNoRecords
+		}
+		return CiteAnswer{Exit: 1, Answer: token, Report: report, Notes: []string{report}}
+	}
+	window := ""
+	switch {
+	case at.set && outside > 0:
+		window = fmt.Sprintf(", though %d operator turn(s) carried it outside the +/-%ds window around the cited authorization time %s: the words were said, but not when this record says they were", outside, CiteToleranceSeconds, authorizedAt)
+	case at.set:
+		window = fmt.Sprintf(" within +/-%ds of the cited authorization time %s", CiteToleranceSeconds, authorizedAt)
+	}
+	report := fmt.Sprintf("cite: scanned %d transcript(s) from %s, no genuine operator message carried it%s", len(o.files), o.id, window)
+	ans := CiteAnswer{Exit: 1, Answer: CiteNoMatch, Report: report, Notes: []string{report}}
+
+	// The words may have been captured in a session whose transcript is gone. That is a diagnosis and
+	// acquits nothing, except by the accepted-capture route.
+	log := record.HistoryAnswersPath(ci.w)
+	hist, err := record.DecHistRead(ci.w, log)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			ans.Notes = append(ans.Notes, fmt.Sprintf("cite: the check for a pruned transcript was not made: %v", err))
+		}
+		return ans
+	}
+	onDisk := o.onDisk(ci.w)
+	pruned := prunedSessions(hist.Entries, func(e record.DecHistEntry) bool {
+		return strings.Contains(QuoteNormal(e.Body), needle)
+	}, onDisk)
+	if len(pruned) == 0 {
+		return ans
+	}
+	if acceptCaptured && at.set {
+		if stamp, session, ok := captured(hist.Entries, needle, at.ms, onDisk); ok {
+			note := fmt.Sprintf("cite: accepted as captured: %s holds it at %s in session %s, whose transcript is not on disk in %s", log, stamp, session, o.beside)
+			return CiteAnswer{Answer: CiteMatch + " " + stamp, MatchedAt: stamp, Route: RouteCaptured, Report: report,
+				Notes: []string{report, note}}
+		}
+	}
+	ans.Answer = CitePruned
+	ans.Notes = append(ans.Notes, fmt.Sprintf("cite: %s captured it in session(s) %s, whose transcript is not on disk in %s: pruned, so the words cannot be verified either way", log, strings.Join(pruned, ", "), o.beside))
+	return ans
+}
+
+// Cite verifies one citation. Exit 2 with a note says the question could not be put: the corpus, a member
+// or the declaration cannot be read, or the accepted-capture route was asked for with no time of day.
+func Cite(w base.World, q CiteQuery) CiteAnswer {
+	if q.AcceptCaptured && !capturedAtRe.MatchString(q.AuthorizedAt) {
+		return CiteAnswer{Exit: 2, Notes: []string{fmt.Sprintf("the accepted-capture route needs an authorization time with a time of day, YYYY-MM-DDTHH:MM (seconds, fraction and zone optional); got %q", q.AuthorizedAt)}}
+	}
+	ci, err := newCiter(w, q.Corpus, q.Since)
+	if err != nil {
+		return CiteAnswer{Exit: 2, Notes: []string{err.Error()}}
+	}
+	return ci.pair(q.Quote, q.AuthorizedAt, q.AcceptCaptured)
+}
+
+// CiteBatch verifies many citations over one corpus, reading no member twice. Each pair gets the answer a
+// single citation gets, its report included, in the pairs' order; no pair's answer touches another's. An
+// error says the batch could not be put at all.
+func CiteBatch(w base.World, c Corpus, since string, pairs []CitePair) ([]CiteAnswer, error) {
+	ci, err := newCiter(w, c, since)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CiteAnswer, len(pairs))
+	for i, p := range pairs {
+		out[i] = ci.pair(p.Quote, p.AuthorizedAt, false)
+	}
+	return out, nil
+}
+
+// CiteVerb is `steering cite`. With neither corpus flag it reads this session's directory.
+func CiteVerb(w base.World, args []string) base.Result {
+	var sinces, ats []string
+	accept := false
+	c, rest, ok := corpusFlags(args, map[string]*[]string{"--since": &sinces, "--authorized-at": &ats},
+		map[string]*bool{"--accept-captured": &accept})
+	since, s1 := one(sinces)
+	at, s2 := one(ats)
+	if !ok || !s1 || !s2 || len(rest) != 1 || c.Transcript != "" && c.Dir != "" {
+		return base.Usage(w, VerbCite)
+	}
+	if c.Transcript == "" && c.Dir == "" {
+		var err error
+		if c, err = DeriveCorpus(w, true); err != nil {
+			return base.Refuse(w, "%s: no corpus named and this session's transcript was not found: %v", VerbCite, err)
+		}
+	}
+	a := Cite(w, CiteQuery{Corpus: c, Quote: rest[0], Since: since, AuthorizedAt: at, AcceptCaptured: accept})
+	for _, n := range a.Notes {
+		fmt.Fprintln(w.Stderr, n)
+	}
+	if a.Answer != "" {
+		fmt.Fprintln(w.Stdout, a.Answer)
+	}
+	return base.Result{Exit: a.Exit, Values: map[string]string{
+		"answer": a.Answer, "matched_at": a.MatchedAt, "report": a.Report, "route": a.Route}}
+}
