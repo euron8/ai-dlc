@@ -56478,3 +56478,36 @@ Step: n/a
 Provenance: batch 286, cluster LEDGERSPLIT, owner ai-dlc-bb; id allocated by lead ai-dlc-99.
 
 verify: sh grep -q 'ledger_entry_shape' core/skills/ai-dlc-update/reconcile/ledger-rotate.sh || exit 9; t="$(mktemp -d)" || exit 9; printf '# L\n\n## PC-A\n\n**ADOPTED UPSTREAM (v1.0.0, verified 2026-01-01).** x\n\nverify: manual\n\n### Sub\n\nSUBTAIL\n\n## Standalone section\n\nSECTIONTEXT\n' > "$t/l.md"; bash core/skills/ai-dlc-update/reconcile/ledger-rotate.sh "$t/l.md" --archive "$t/a.md" --apply >/dev/null 2>&1; r=1; if grep -q SUBTAIL "$t/a.md" 2>/dev/null && ! grep -q SUBTAIL "$t/l.md" && grep -q SECTIONTEXT "$t/l.md"; then r=0; fi; rm -rf "$t"; exit "$r"
+## BL-1394 — the implementation step says the dispatch guard denies a gate-3 brief that the guard lets through
+
+**LANDED (v0.1415.0).** Batch 286, cluster GUARDGATE3 (session ai-dlc-ec); implementation.md's gate-plan sentence narrowed to what the dispatch guard denies; no hook change.
+
+**DEFECT.** Filed 2026-12-24 (batch 286, cluster PORTFILES), at the lead's direction. Owner: `core/hooks/ai-dlc-dispatch-guard.sh`.
+
+`core/skills/ai-dlc/steps/implementation.md:337-339` said, before this release, "the dispatch guard denies a code-reviewer, code-reviewer-escalated, qa or implementation gate-3 gate-adjudicator brief whose plan is absent or does not match the story and the frozen sha." Two of the cases it names are not checked, by reading:
+
+- **The gate-3 adjudicator's story.** The check of the brief's story or part key against the plan is wrapped in `if [ "$ROLE" != gate-adjudicator ]; then` (`core/hooks/ai-dlc-dispatch-guard.sh:1814`). What the hook does check for that role is that the plan is a gate-3 plan and that its nonce is the one of the open gate.
+- **The sha, for any role, when the plan has no manifest.** The only comparison of the plan's sha sits inside `if [ -n "$p_man" ] && [ "$p_man" != none ]; then` (`:1835`). `core/scripts/gate-transition.sh` sets `MANIFEST=none`, which the plan carries as `manifest: none`, on the serial (`:313`), refused-map (`:314`), record-only (`:468`, `:580`), gate-3 (`:788`) and close (`:862`) plans, and on the two skip plans (`:405`, `:436`), which authorize no seat.
+
+What it costs: a lead who trusts the sentence can dispatch a reviewer, a QA or an adjudicator on a plan for another sha, or an adjudicator whose brief names another story than the open gate's plan, and expect a deny that does not come. On record for the story half: 54 of 277 real adjudicator briefs spelled the story differently from their plan and none named another story (Result, below); for the sha half no dispatch on another sha is on record and none was looked for.
+
+Done condition (one): the hook denies each case the step names, or the step says only what the hook denies, decided from a false-positive count on real dispatches.
+
+Related: BL-1187 item 12, whose emitter trace found it.
+
+Result:
+- Decision: the step now says only what the hook denies, on both halves. The hook is unchanged: `core/hooks/ai-dlc-dispatch-guard.sh:1814` reads `if [ "$ROLE" != gate-adjudicator ]; then` and `:1835` reads `if [ -n "$p_man" ] && [ "$p_man" != none ]; then`.
+- The story half was decided by a count over the reference consumer's session transcripts (10,761 jsonl files, 2026-10-07 to 2026-12-24). Executed Agent dispatches were paired with their results by id, and errored and denied ones were dropped. 277 executed implementation gate-adjudicator dispatches carried a `gate-plan:` line: 236 named the role file and 41 were bound by their agent definition. Control: 387 executed reviewer or QA dispatches carried one.
+- A byte comparison of the brief's story token with the plan's `story:` would have denied 54 of the 277. In all 54 the plan was the plan of the story the brief named, written differently: 34 a dot against a hyphen (`5.4` beside `5-4`), 17 a sprint prefix (`S323-4.3` beside `4-3`), 3 an epic-story index against a bare one (`1-4` beside `4`). None cited a plan for another story.
+- Under the slug normalisation of `gate-validation.md` 20 would still be denied; with a sprint-prefix strip added, 3.
+- Not measured, though available from the consumer's history: whether the snapshot's current step armed the plan check at each dispatch, so 54 is an upper bound.
+- 7 of 508 plans carry a `story:` line that differs from their file name's index, so no byte comparison of story tokens is safe today.
+- The sha half: the hook reads no sha from the brief. The gate-2 go-signal line carries one and was not counted. This half is closed by narrowing the text, not by a count.
+- Evidence, kept outside the repo: `~/.cache/ai-dlc/handoffs/batch-286/GUARDGATE3-count/` (the scanner, its output and the 54 rows).
+
+Step: n/a
+
+Provenance: batch 286, cluster PORTFILES (session ai-dlc-25), found while tracing BL-1187 item 12's emitters; id allocated by lead ai-dlc-99.
+
+verify: manual
+

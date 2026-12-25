@@ -167,14 +167,14 @@ Builder:
 Lead:
 1. A brief states, from the record, its subject's cost, a failure it caught, and who would notice it gone. With no
    catch on record, delete the subject instead.
-2. Squash commits that ship together into one commit on `origin/main`; rerun builder step 5 on that tree.
-3. Call the advisor in its own message, then push from a clean worktree at that sha, backgrounded, to a named
-   branch, with the exit written to a file.
+2. `scripts/lead-release.sh stamp`: squash commits that ship together into one commit on `origin/main`;
+   `precheck`: rerun builder step 5.
+3. Call the advisor in its own message, then run the line `push` prints, backgrounded; `verify-push`.
 4. On a red, send each failing unit from the log to its owner.
-5. If `origin/main` moved since the push, rebase, rerun builder step 5 and push again. Then `gh pr create` and
+5. If `origin/main` moved since the push: `restack`, `precheck`, push again. Then `merge`: `gh pr create` and
    `gh pr merge --squash`, subject and body from files.
-6. Verify once: `origin/main`'s tree equals the pushed tree, with the previous main tree as a DIFF control.
-7. Detach the main checkout at the new `origin/main`.
+6. `landed`: verify once: `origin/main`'s tree equals the pushed tree, with the previous main tree as a DIFF control.
+7. `landed`: detach the main checkout at the new `origin/main`.
 
 While builder sessions are active, the lead runs the roll call in `docs/roll-call.md`, as written.
 

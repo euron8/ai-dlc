@@ -1,0 +1,21 @@
+# lead-release copies the program and what it runs into scratch worlds, and reads line formats out of two producers.
+core/fixtures/lib/preamble.sh
+core/fixtures/lib/report.sh
+core/fixtures/lib/world.sh
+core/fixtures/lib/mutant.sh
+core/fixtures/lib/inproc-drive.sh
+# The subject, driven in process; run.sh starts it as a program twice (cells.decl).
+!scripts/lead-release.sh
+# The two programs a stamp runs, real, inside the release worktree it builds.
+!scripts/backlog-rotate.sh
+!scripts/validate-release-version.sh
+# What those two load or run: the rotator's re-verifier and receipt library and the ledger library, the validator's
+# citation grammar.
+scripts/backlog-reverify.sh
+scripts/backlog-receipt-lib.sh
+core/skills/ai-dlc-update/reconcile/lib.sh
+scripts/cite-grammar.sh
+# gate_held_live, which the window sources.
+scripts/gate-wait.sh
+# The producer of the pre-check's two closing lines, whose formats the stand-in pre-check prints. It has no spans.
+scripts/pregate-self-check.sh

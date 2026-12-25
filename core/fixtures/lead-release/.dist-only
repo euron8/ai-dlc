@@ -1,0 +1,6 @@
+This fixture is DISTRIBUTION-ONLY. It must never be copied to a consumer.
+
+Its subject is scripts/lead-release.sh, the lead's release steps for ai-dlc itself (stamp, pre-check, push, merge,
+landing, window). install.sh does not ship it: a consumer cuts no ai-dlc release and holds none of the programs it
+runs (scripts/backlog-rotate.sh, scripts/validate-release-version.sh, scripts/pregate-self-check.sh), nor the
+distribution .githooks/pre-push whose lines the fixture binds.

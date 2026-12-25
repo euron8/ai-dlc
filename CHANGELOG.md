@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1415.0] - 2026-12-24
+
+### The implementation step says what the dispatch guard checks on a gated brief, and what it does not (BL-1394)
+
+- For the lead of a sprint. `implementation.md` said the guard refuses any gated brief whose plan does not match the story and the frozen commit. The guard does not compare an adjudicator's story, and does not compare the commit when the plan has no partition manifest, so a lead could wait for a refusal that does not come.
+- The step now names which briefs the guard judges and what it refuses among them: a plan that is absent, or whose `gate:` the role may not cite; a reviewer or QA brief whose shard line does not match its plan's story or map; a plan whose sha differs from the partition manifest it names; and an adjudicator brief whose plan's nonce is not the open gate's.
+- It also says what the guard does not check. An adjudicator's `story:` line is not compared with its plan, and a plan with `manifest: none` gets no sha check. A reviewer or QA brief whose `shard:` line is missing, malformed or repeated, and an adjudicator brief with no `story:` line or no implementation gate nonce or shard, is not judged against a plan at all.
+- The guard itself is unchanged. On 277 real adjudicator dispatches of the reference project, comparing the story would have refused 54 correct ones and caught no wrong one, because the same story is written in several ways (`5.4` and `5-4`).
+
 ## [0.1414.0] - 2026-12-24
 
 ### Many more checks keep a failed command's result on a busy Mac (BL-1387)
