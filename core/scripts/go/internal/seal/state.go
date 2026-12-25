@@ -35,10 +35,12 @@ func CauseOf(err error) string {
 // place is a state directory as the reads and the appends see it.
 type place struct {
 	exists bool
-	phys   string     // the directory with no link in it
-	name   string     // its last name as spelled: what a row's path starts with
-	root   string     // the physical form of its spelled parent: a row's root
-	world  base.World // the caller's, with Root set so that record finds this directory's ledger
+	phys   string            // the directory with no link in it
+	name   string            // its last name as spelled: what a row's path starts with
+	root   string            // the physical form of its spelled parent: a row's root
+	world  base.World        // the caller's, with Root set so that record finds this directory's ledger
+	asked  string            // the directory as it was named, made absolute: what a file spelled under it starts with
+	dirs   map[string]string // a row directory and where it leads, "" for one that does not resolve; read once each
 }
 
 // absolute is a path as World.FS is given it: taken against the working directory and nothing else, so the
@@ -86,7 +88,7 @@ func stateOf(w base.World, state string) (place, error) {
 	if name != record.OutputName {
 		return place{}, fault(CauseUsage, "the state directory %s is not named %s, so its write ledger cannot be found", state, record.OutputName)
 	}
-	p := place{name: name, world: w}
+	p := place{name: name, world: w, asked: abs, dirs: map[string]string{}}
 	info, err := w.FS.Stat(abs)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -99,10 +101,7 @@ func stateOf(w base.World, state string) (place, error) {
 	}
 	root, err := base.PhysicalPath(w.FS, w.Cwd, parent)
 	if err != nil {
-		if p.exists {
-			return place{}, fault(CauseEnvironment, "the directory holding %s does not resolve: %v", state, err)
-		}
-		root = parent
+		return place{}, fault(CauseEnvironment, "the directory holding %s does not resolve: %v", state, err)
 	}
 	p.root = root
 	p.world.Root = root
@@ -131,7 +130,7 @@ func ledger(p place) ([]record.ArtifactRow, error) {
 	return nil, fault(CauseLedger, "the write ledger %s cannot be read: %v", path, got.Err)
 }
 
-// physicalFile is a file's path with no link in its directory; the last name is kept as given, so a file
+// physicalFile is a file's path with no link in its directory; the last name is not followed, so a file
 // that is itself a link is read through it, as the recorder hashed it. Directories that do not exist are
 // kept as named under the deepest one that does, so a recorded file whose directory was removed is still
 // placed, and compared as a file that is gone. Any other failure (a directory that cannot be searched, a
@@ -143,7 +142,14 @@ func physicalFile(w base.World, file string) (string, error) {
 	for {
 		d, err := base.PhysicalPath(w.FS, w.Cwd, dir)
 		if err == nil {
-			return strings.TrimRight(d, "/") + "/" + rest, nil
+			at := strings.TrimRight(d, "/") + "/" + rest
+			if rest != "" && rest != "." && rest != ".." && !strings.Contains(rest, "/") {
+				// Its directory exists: the last name is base's to give, as it gives every other one.
+				if named, err := base.PhysicalFile(w.FS, w.Cwd, at); err == nil {
+					return named, nil
+				}
+			}
+			return at, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) || dir == "/" || dir == "." {
 			return "", err

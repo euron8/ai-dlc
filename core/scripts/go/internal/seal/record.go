@@ -1,7 +1,9 @@
 package seal
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -90,7 +92,8 @@ func RecordReview(w base.World, state, program, sha string, loc ReviewPlace) (Re
 // the two sealed sets; any other write leaves no row. state is the session's own state directory, which
 // need not exist yet. A review shard's row goes into this ledger with the shard's own worktree as its root.
 // It never panics, and the only commands it starts are git's two placement questions, each bounded: the
-// recording check must not be able to stop or hold a tool call. A file that does not exist leaves no row.
+// recording check must not be able to stop or hold a tool call. A file that does not exist leaves no row;
+// one that cannot be placed for any other reason is a Fault.
 func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -116,7 +119,10 @@ func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err erro
 	// judged on it and the row carries it. A path spelled through a link is recorded as the file it is.
 	phys, perr := physicalFile(w, file)
 	if perr != nil {
-		return notRecorded("%s cannot be placed: %v", t.FilePath, perr), nil
+		if errors.Is(perr, fs.ErrNotExist) {
+			return notRecorded("%s cannot be placed: %v", t.FilePath, perr), nil
+		}
+		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed, so no seal row was taken: %v", t.FilePath, perr)
 	}
 	if looksReview(phys) {
 		return recordToolReview(w, p, phys, t)

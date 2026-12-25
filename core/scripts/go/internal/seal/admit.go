@@ -11,19 +11,22 @@ import (
 
 // AdmitMarker says, per file, whether its closing completion marker may be consumed. A file outside the
 // sealed set, or one whose last line is no marker, is admitted. A marker with sha= is admitted when that
-// is the hash of the body above it and the file matches its newest seal row. A bare marker (no sha=) is a
-// line any writer can append: it is admitted only while its seat's role file is still in the legacy state,
-// and a role file that cannot be found or read refuses. The path is taken as spelled, as the mark takes it:
-// the state directory is the one the spelling names.
+// is the hash of the body above it and the row the comparison compares the file with matches, or when no
+// row exists in the place that file's rows are kept; where that row cannot be established it is refused.
+// A bare marker (no sha=) is a line any writer can append: it is admitted only while its seat's role file
+// is still in the legacy state, and a role file that cannot be found or read refuses. Whether a file is
+// of the sealed set is the comparison's answer about the file the system opens (sealedPath), and a file
+// whose path reads as a sealed one is of the set as well; the admission has no answer of its own.
 // The error is a Fault: no file was named (a caller that meant to pass some must not read "all admitted"),
 // or a comparison could not run, which admits nothing.
 func AdmitMarker(w base.World, files []string) ([]Admission, error) {
 	var out []Admission
+	opened := books{}
 	for _, f := range files {
 		if f == "" {
 			continue
 		}
-		a, err := admitOne(w, f)
+		a, err := admitOne(w, opened, f)
 		if err != nil {
 			return nil, err
 		}
@@ -35,13 +38,13 @@ func AdmitMarker(w base.World, files []string) ([]Admission, error) {
 	return out, nil
 }
 
-func admitOne(w base.World, file string) (Admission, error) {
+func admitOne(w base.World, b books, file string) (Admission, error) {
 	admitted := Admission{File: file, Admitted: true}
 	noDir := Admission{File: file, Text: file + ": its directory does not exist, so no marker on it can be admitted"}
-	// The file is judged where its spelling puts it, as the shell judges it: the names read as text, the
-	// state directory the one before the first planning directory. A spelling with a ".." in it is read
-	// so only where the system opens the same file for it; where a link before the ".." makes the two
-	// differ, the text names one file and the bytes come from another, and nothing sealed is admitted so.
+	// A spelling with a ".." in it is read as text only where the system opens the same file for it;
+	// where a link before the ".." makes the two differ, the text names one file and the bytes come from
+	// another, and nothing sealed is admitted so: not a path that reads as sealed, and not a file the
+	// comparison says is of the sealed set.
 	logical, climbs := plainSpelling(absolute(w, file))
 	if climbs {
 		opened, err := physicalFile(w, file)
@@ -52,7 +55,16 @@ func admitOne(w base.World, file string) (Admission, error) {
 			return noDir, nil
 		}
 		if named, nerr := physicalFile(w, logical); nerr != nil || named != opened {
-			if readsSealed(logical) || readsSealed(opened) {
+			sealed := readsSealed(logical) || readsSealed(opened)
+			if !sealed {
+				// The file the system opens is asked, as it was named: the text names another.
+				j, err := b.judge(w, file, file)
+				if err != nil {
+					return Admission{}, fault(CauseOf(err), "%s: the content-seal comparison could not run, so no marker on it is admitted: %v", file, err)
+				}
+				sealed = j.sealed()
+			}
+			if sealed {
 				return Admission{File: file, Text: file + ": its \"..\" follows a link, so the path names one file and the system opens another; no marker on it can be admitted. Name the file without the \"..\"."}, nil
 			}
 			// Neither is of the sealed set: judged below as any file outside it, by the path as it reads.
@@ -64,25 +76,32 @@ func admitOne(w base.World, file string) (Admission, error) {
 	if dir, _ := splitPath(logical); !isDir(w, dir) || !isDir(w, given+"/.") {
 		return noDir, nil
 	}
-	state, rel, ok := markerState(logical)
-	if !ok || !Sealed(rel) {
-		return admitted, nil
-	}
-	data, err := w.FS.ReadFile(logical)
-	if errors.Is(err, fs.ErrNotExist) {
+	data, rerr := w.FS.ReadFile(logical)
+	if errors.Is(rerr, fs.ErrNotExist) {
 		return admitted, nil // no file, no marker: the caller's own read reports it
 	}
-	if err != nil {
-		return Admission{}, fault(CauseEnvironment, "%s cannot be read, so its marker cannot be judged: %v", file, err)
+	var m marker
+	if rerr == nil {
+		if m = parseMarker(LastLine(data)); m.Kind == "" {
+			return admitted, nil
+		}
 	}
-	m := parseMarker(LastLine(data))
-	if m.Kind == "" {
+	// Whether the file is of the sealed set, and which row it is compared with, is the comparison's own
+	// answer about the file the system opens: there is no second one here.
+	j, err := b.judge(w, logical, file)
+	if err != nil {
+		return Admission{}, fault(CauseOf(err), "%s: the content-seal comparison for its %s: marker could not run, so it is not admitted: %v", file, orWord(m.Kind, "closing"), err)
+	}
+	if !j.sealed() {
 		return admitted, nil
 	}
-	if m.HasSha {
-		return admitSealed(w, file, logical, state, data, m)
+	if rerr != nil {
+		return Admission{}, fault(CauseEnvironment, "%s cannot be read, so its marker cannot be judged: %v", file, rerr)
 	}
-	root, _ := splitPath(state)
+	if m.HasSha {
+		return admitSealed(w, file, j, data, m), nil
+	}
+	root, _ := splitPath(j.roleState())
 	if seatNamesRole(m.Seat) {
 		for _, c := range roleFiles(root, m.Seat) {
 			if info, err := w.FS.Stat(c); err != nil || info.IsDir {
@@ -101,26 +120,211 @@ func admitOne(w base.World, file string) (Admission, error) {
 	return Admission{File: file, Text: noRoleText(file, m, root)}, nil
 }
 
-// admitSealed judges a marker that carries sha=: the body above it, then the file against its seal row.
-func admitSealed(w base.World, file, logical, state string, data []byte, m marker) (Admission, error) {
-	if have := BodyHash(data, false); m.Sha == "" || have != m.Sha {
-		return Admission{File: file, Text: bodyDiffersText(file, m, have)}, nil
+// judged is what the comparison says about a file whose marker is asked about, over every state directory
+// that could keep its rows.
+type judged struct {
+	spelled  string // the state directory the path is spelled under, when it reads as a sealed file there
+	named    bool   // that directory carries the name the ledger is found by
+	state    string // the first state directory that says the file is of the sealed set
+	status   string // the worst answer: StatusMismatch, StatusMatch, StatusNone; StatusUnsealed when none says sealed
+	text     string // with StatusMismatch: the comparison's sentence
+	unplaced bool   // a state directory says the file is of its sealed set and cannot look its rows up
+}
+
+// sealed says whether the file is of the sealed set: by the file the system opens, or by its spelling.
+func (j judged) sealed() bool { return j.status != StatusUnsealed || j.spelled != "" }
+
+// roleState is the state directory beside whose parent a seat's role file is looked for.
+func (j judged) roleState() string {
+	if j.spelled != "" {
+		return j.spelled
 	}
-	if _, name := splitPath(state); name != record.OutputName {
-		// A state directory of another name: its ledger is not one this package reads. With no ledger
-		// there the file has no row and is admitted; with one, the file cannot be compared and is refused.
-		at := state + strings.TrimPrefix(record.ArtifactLedgerPath(base.World{Root: "/"}), "/"+record.OutputName)
-		if _, err := w.FS.Lstat(at); errors.Is(err, fs.ErrNotExist) {
-			return Admission{File: file, Admitted: true}, nil
+	return j.state
+}
+
+// books is the state directories one admission call has opened, by the spelling each is asked under; a
+// ledger is read at most once for a spelling.
+type books map[string]*book
+
+type book struct {
+	p    place
+	err  error
+	rows []record.ArtifactRow
+	rerr error
+	read bool
+}
+
+func (b books) open(w base.World, state string) *book {
+	if k, ok := b[state]; ok {
+		return k
+	}
+	k := &book{}
+	k.p, k.err = stateOf(w, state)
+	b[state] = k
+	return k
+}
+
+func (k *book) load() ([]record.ArtifactRow, error) {
+	if !k.read {
+		k.rows, k.rerr = ledger(k.p)
+		k.read = true
+	}
+	return k.rows, k.rerr
+}
+
+// judge asks the comparison about one file, in every state directory that could keep its rows: every
+// directory of the ledger's name the path is spelled under, each asked as it is spelled, the
+// session's own, and every directory of the ledger's name that the path as given names or passes through
+// while its links are followed. The path is asked again as it reads with each link on the way replaced
+// by the link's target, under every such directory that reading is spelled under: a file is of the sealed
+// set where any reading of its path says so. One that says "changed" decides. Otherwise one that counts the file as
+// sealed and cannot look its rows up refuses, and "matches" and "no row" are answers only where there is
+// none. A state directory that does not exist compares nothing.
+func (b books) judge(w base.World, logical, given string) (judged, error) {
+	j := judged{status: StatusUnsealed}
+	if state, rel, ok := markerState(logical); ok && Sealed(rel) {
+		_, name := splitPath(state)
+		j.spelled, j.named = state, name == record.OutputName
+	}
+	crossed, readings := statesCrossed(w, given)
+	states := append(append(statesSpelled(logical), record.OutputDir(w)), crossed...)
+	seen := map[string]bool{}
+	rank := map[string]int{StatusUnsealed: 0, StatusNone: 1, StatusMatch: 2, StatusMismatch: 3}
+	ask := func(state, file string) error {
+		k := b.open(w, state)
+		if k.err != nil {
+			return k.err
 		}
-		return Admission{File: file, Text: file + ": its state directory " + state + " is not named " + record.OutputName + " and holds a write ledger (" + at + "), which cannot be compared under that name; its marker is not admitted. Name the file under " + record.OutputName + "."}, nil
+		if !k.p.exists || seen[k.p.asked+"\x00"+file] {
+			return nil
+		}
+		seen[k.p.asked+"\x00"+file] = true
+		seal, placed, err := checkOne(w, k.p, k.load, file)
+		if err != nil || seal.Status == StatusUnsealed {
+			return err
+		}
+		if j.state == "" {
+			j.state = state
+		}
+		if !placed {
+			j.unplaced = true
+		}
+		if rank[seal.Status] > rank[j.status] {
+			j.status, j.text = seal.Status, seal.Text
+		}
+		return nil
 	}
-	got, err := Check(w, state, []string{logical})
-	if err != nil {
-		return Admission{}, fault(CauseOf(err), "%s: the content-seal comparison for its %s: marker could not run, so it is not admitted: %v", file, m.Kind, err)
+	for _, state := range states {
+		if err := ask(state, logical); err != nil {
+			return j, err
+		}
 	}
-	if got[0].Status == StatusMismatch {
-		return Admission{File: file, Text: file + " " + got[0].Text}, nil
+	for _, reading := range readings {
+		for _, state := range statesSpelled(reading) {
+			if err := ask(state, reading); err != nil {
+				return j, err
+			}
+		}
 	}
-	return Admission{File: file, Admitted: true}, nil
+	if j.state == "" {
+		j.state = states[0]
+	}
+	return j, nil
+}
+
+// statesSpelled is every directory of the ledger's name that a path is spelled under, the outermost first.
+func statesSpelled(logical string) []string {
+	cut := "/" + record.OutputName + "/"
+	var out []string
+	for from := 0; ; {
+		i := strings.Index(logical[from:], cut)
+		if i < 0 {
+			return out
+		}
+		out = append(out, logical[:from+i+len(cut)-1])
+		from += i + len(cut) - 1
+	}
+}
+
+// statesCrossed is every directory of the ledger's name that a path names or passes through while the
+// system resolves it: in the path as given, and in the target of every link followed on the way, a link
+// in a target included. A name the path climbs out of again is one of them, and so is every such
+// directory above the file the system opens. Each name is taken as base gives it for what is there.
+// readings is the path as it reads each time a link on the way is replaced by the link's target: the same
+// file, spelled as the link spells it.
+func statesCrossed(w base.World, p string) (out, readings []string) {
+	var walk func(p, rest string, depth int)
+	walk = func(p, rest string, depth int) {
+		cur := ""
+		parts := strings.Split(p, "/")
+		for i, part := range parts {
+			if part == "" || part == "." {
+				continue
+			}
+			next := cur + "/" + part
+			st, err := w.FS.Lstat(next)
+			if err != nil {
+				return
+			}
+			at := next
+			if named, err := base.PhysicalFile(w.FS, w.Cwd, next); err == nil {
+				at = strings.TrimRight(named, "/")
+			}
+			if _, name := splitPath(at); name == record.OutputName {
+				if info, err := w.FS.Stat(at); err == nil && info.IsDir {
+					out = append(out, at)
+				}
+			}
+			if !st.IsLink {
+				cur = at
+				continue
+			}
+			to, err := w.FS.Readlink(next)
+			if err != nil || depth >= 40 {
+				return
+			}
+			if !strings.HasPrefix(to, "/") {
+				to = cur + "/" + to
+			}
+			tail := strings.Join(append(parts[i+1:len(parts):len(parts)], rest), "/")
+			readings = append(readings, strings.TrimRight(to+"/"+tail, "/"))
+			walk(to, tail, depth+1)
+			d, err := base.PhysicalPath(w.FS, w.Cwd, next)
+			if err != nil {
+				return
+			}
+			cur = strings.TrimRight(d, "/")
+		}
+	}
+	walk(absolute(w, p), "", 0)
+	return out, readings
+}
+
+// admitSealed judges a marker that carries sha=: the body above it, then the file against its seal row.
+// It is admitted when the row matches, or when the place its rows are kept was looked in and holds none.
+func admitSealed(w base.World, file string, j judged, data []byte, m marker) Admission {
+	if have := BodyHash(data, false); m.Sha == "" || have != m.Sha {
+		return Admission{File: file, Text: bodyDiffersText(file, m, have)}
+	}
+	if j.status == StatusMismatch {
+		return Admission{File: file, Text: file + " " + j.text}
+	}
+	if j.spelled != "" && !j.named {
+		// Spelled under a state directory of another name: its ledger is not one this package reads, and a
+		// ledger there cannot be compared under that name.
+		at := j.spelled + strings.TrimPrefix(record.ArtifactLedgerPath(base.World{Root: "/"}), "/"+record.OutputName)
+		if _, err := w.FS.Lstat(at); !errors.Is(err, fs.ErrNotExist) {
+			return Admission{File: file, Text: file + ": its state directory " + j.spelled + " is not named " + record.OutputName + " and holds a write ledger (" + at + "), which cannot be compared under that name; its marker is not admitted. Name the file under " + record.OutputName + "."}
+		}
+	}
+	if j.unplaced {
+		return Admission{File: file, Text: unplacedText(file, j.state)}
+	}
+	// Its row matches; or no row exists in the place its rows are kept; or, spelled under another name
+	// with no ledger there, the file the system opens is under no seal.
+	return Admission{File: file, Admitted: true}
+}
+
+func unplacedText(file, state string) string {
+	return file + ": it is a sealed file of " + state + ", and the row it would be compared with cannot be established: the file the system opens is not where its path reads and no row of the ledger names it, or a row for its path names a tree that is not there. Its marker is not admitted. Write the file again where the state directory itself holds it, which seals it."
 }
