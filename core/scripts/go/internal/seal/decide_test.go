@@ -149,6 +149,15 @@ func tRows(t *testing.T, lines ...string) []record.ArtifactRow {
 
 func tSeal(s record.ArtifactSeal) string { return string(record.ArtifactSealEncode(s)) }
 
+// newestFor and lastToolFor are the two selections over the rows of this tree for a path.
+func newestFor(rows []record.ArtifactRow, path, root string) (record.ArtifactSeal, bool) {
+	return newestOf(named(rows, path, root))
+}
+
+func lastToolFor(rows []record.ArtifactRow, path, root string) (record.ArtifactSeal, bool) {
+	return lastToolOf(named(rows, path, root))
+}
+
 func TestRowDecisions(t *testing.T) {
 	const p, root, ts = "st/" + tPlan + "/s3/shards/a-p1/x.md", "/r", "2030-01-02T03:04:05Z"
 	seal := func(actor, sha, at string, more ...func(*record.ArtifactSeal)) string {
@@ -503,4 +512,14 @@ func TestRootKinds(t *testing.T) {
 			t.Errorf("root %q: the first tool time is %s", rootJSON, ts)
 		}
 	}
+}
+
+func named(rows []record.ArtifactRow, path, root string) []record.ArtifactRow {
+	var out []record.ArtifactRow
+	for _, r := range rows {
+		if isNamed(r, path, root) {
+			out = append(out, r)
+		}
+	}
+	return out
 }

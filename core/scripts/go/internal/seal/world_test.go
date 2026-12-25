@@ -981,8 +981,13 @@ func TestAdmitMarker(t *testing.T) {
 		tPut(t, record.ArtifactLedgerPath(w), "{torn\n")
 		_, err = AdmitMarker(w, []string{epic, f})
 		tFault(t, "a ledger that does not parse", err, CauseLedger)
-		if a := tAdmit(t, w, epic); !a.Admitted {
-			t.Errorf("a file outside the set needs no ledger: %+v", a)
+		// A row can make a file one of the sealed set wherever it stands, so a file that ends in a marker
+		// is not answered without the ledger; one that ends in none is.
+		_, err = AdmitMarker(w, []string{epic})
+		tFault(t, "a file that ends in a marker, with a ledger that does not parse", err, CauseLedger)
+		plain := tPut(t, tState(w)+"/"+tPlan+"/epics/part-2.md", "no marker\n")
+		if a := tAdmit(t, w, plain); !a.Admitted {
+			t.Errorf("a file with no marker needs no ledger: %+v", a)
 		}
 	}
 }
@@ -1339,9 +1344,9 @@ func TestRecordToolStateIsALink(t *testing.T) {
 	}
 }
 
-// A marker is judged against the state directory the path is spelled under, links or not: a state
-// directory, a planning directory or a shard directory that is a link never moves a sealed file out of the
-// sealed set, and a spelling with a ".." in it is judged as the plain spelling of the same file is.
+// A state, planning or shard directory that is a link does not make a sealed file read as outside the
+// sealed set, and a spelling with a ".." in it is placed as the plain spelling of the same file is;
+// whether its row is found is not asserted here (TestSealMatrix asserts it).
 func TestAdmitThroughLinks(t *testing.T) {
 	bare := seatMarker + "step-3 adversary shard=a"
 	closed := func(t *testing.T, w base.World) {

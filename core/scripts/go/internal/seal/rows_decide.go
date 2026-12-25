@@ -39,21 +39,24 @@ func thisTree(r record.ArtifactRow, root string) bool {
 
 func toolActor(actor string) bool { return actor == ActorAgent || actor == ActorSession }
 
-// newestFor is the newest seal row for a path in this tree, whoever wrote it.
-func newestFor(rows []record.ArtifactRow, path, root string) (row record.ArtifactSeal, ok bool) {
-	for _, r := range rows {
-		if r.Seal.Path == path && path != "" && thisTree(r, root) {
-			row, ok = r.Seal, true
-		}
-	}
-	return row, ok
+// isNamed says whether a row is one of this tree's for a path.
+func isNamed(r record.ArtifactRow, path, root string) bool {
+	return r.Seal.Path == path && path != "" && thisTree(r, root)
 }
 
-// lastToolFor is the last row for a path in this tree that an agent's or the session's tool left. Program
-// rows are passed over, so a mark's row cannot hide the tool write before it.
-func lastToolFor(rows []record.ArtifactRow, path, root string) (row record.ArtifactSeal, ok bool) {
-	for _, r := range rows {
-		if r.Seal.Path == path && path != "" && toolActor(r.Seal.Actor) && thisTree(r, root) {
+// newestOf is the newest of one file's rows, whoever wrote it.
+func newestOf(own []record.ArtifactRow) (row record.ArtifactSeal, ok bool) {
+	if len(own) == 0 {
+		return row, false
+	}
+	return own[len(own)-1].Seal, true
+}
+
+// lastToolOf is the last of one file's rows that an agent's or the session's tool left. Program rows are
+// passed over, so a mark's row cannot hide the tool write before it.
+func lastToolOf(own []record.ArtifactRow) (row record.ArtifactSeal, ok bool) {
+	for _, r := range own {
+		if toolActor(r.Seal.Actor) {
 			row, ok = r.Seal, true
 		}
 	}

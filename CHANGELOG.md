@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1438.0] - 2026-12-25
+
+### The Go seal admits a sealed file's marker only when the row the comparison finds for it matches; nothing calls it yet (BL-1448)
+
+- For a project with AI/DLC installed: nothing changes in what runs. No step, role, hook or setting names the Go source under `scripts/ai-dlc/go/`, and no script calls it.
+- What was wrong: in the Go seal, the marker admission decided from the text of a path whether a file is one of the sealed files, and the comparison decided from the file the system opens. Where a state, planning or shard directory is a link, or a path passes through a second link, the two could differ, and the admission then did not ask for the file's row.
+- What changed: one function answers both. A file is one of the sealed files when the file the system opens stands at a sealed path of the state directory, when a sealed row of the write ledger names a path that opens it, or when its path reads as a sealed one. The admission asks the comparison in every state directory the path is spelled under, names or passes through, the session's own included, and again with the path as it reads when a link on the way is replaced by the link's target. A `sha=` marker on such a file is admitted only when the row the comparison compares it with matches, or when the place its rows are kept was looked in and holds none; where that row cannot be established the marker is refused.
+- The comparison (`seal check`, and the functions `Check`, `NewestRow`, `LastToolRow`) now finds the row of a sealed file behind a planning or shard directory that is a link, and of a link that stands for a sealed file, by the file the row opens.
+- A row recorded under another name of the same tree is that tree's row. A sealed file with no row of its own and a row under its path whose tree is not there is refused, since its row cannot be established; writing the file again seals it.
+- A write ledger that cannot be read, a ledger row whose directory or tree cannot be read, and a path that cannot be resolved stop the answer with a fault; nothing is admitted and no row is reported as absent.
+- Tested by a generated matrix of 20 directory layouts, 41 spellings of a path and 3 file states, and by named rows for links that stand for a file, a second project's state directory, a `..` after a link, a link whose target reads through the state directory, and a row whose tree is spelled another way. BL-1448 stays open with one item.
+
 ## [0.1437.0] - 2026-12-25
 
 ### Agent definitions, the ignore block, taught examples and artifact paths can be kept in step from Go; nothing calls it yet (BL-1425)
