@@ -392,8 +392,8 @@ readset_reconcile_list() {
     [ -f "${d}inputs.decl" ] && continue
     d="${d%/}"; b="${d##*/}"
     if ! ( grep -qxF "$b" "$s/mapped" ); then printf '%s\tunmapped\n' "$b"
-    elif grep -qxF "$b" "$s/stale"; then printf '%s\tstale\n' "$b"
-    elif grep -qxF "$b" "$s/changed"; then printf '%s\tchanged\n' "$b"
+    elif ( grep -qxF "$b" "$s/stale" ); then printf '%s\tstale\n' "$b"
+    elif ( grep -qxF "$b" "$s/changed" ); then printf '%s\tchanged\n' "$b"
     fi
   done
   return 0

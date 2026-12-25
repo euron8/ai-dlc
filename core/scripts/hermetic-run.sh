@@ -320,7 +320,7 @@ hr_population() { # <copy|key>
     [ "$1" = key ] || exit 0
     mkdir -p "$HR_WORK/m" && readset_manifest "$HR_WORK/m"
     cut -f1 "$HR_WORK/m/.now" > "$HR_WORK/m/.is" && readset_listings "$HR_WORK/m/.is" "$HR_WORK/m/.ls.now" || exit 2
-    cmp -s "$o/.paths" "$HR_WORK/m/.paths" || { printf 'hermetic-run: the copy population and readset_manifest disagree under %s -- the key and the sandbox would describe different trees\n' "$HR_ROOT" >&2; exit 2; }
+    ( cmp -s "$o/.paths" "$HR_WORK/m/.paths" ) || { printf 'hermetic-run: the copy population and readset_manifest disagree under %s -- the key and the sandbox would describe different trees\n' "$HR_ROOT" >&2; exit 2; }
   )
 }
 if [ "$HR_KEY_ONLY" = 1 ]; then hr_population key || exit 2; else hr_population copy || exit 2; fi
@@ -431,8 +431,8 @@ fi
 if [ "$HR_FXDIR" != "$HR_ROOT/$HR_FXROOT/$HR_FX" ]; then
   for hr_l in copy files; do
     [ -f "$HR_WORK/$hr_l" ] || continue
-    awk -v p="$HR_FXROOT/$HR_FX/" 'index($0, p) != 1' "$HR_WORK/$hr_l" > "$HR_WORK/$hr_l.ovr" \
-      && mv "$HR_WORK/$hr_l.ovr" "$HR_WORK/$hr_l" || exit 2
+    ( awk -v p="$HR_FXROOT/$HR_FX/" 'index($0, p) != 1' "$HR_WORK/$hr_l" > "$HR_WORK/$hr_l.ovr" ) \
+      && ( mv "$HR_WORK/$hr_l.ovr" "$HR_WORK/$hr_l" ) || exit 2
   done
 fi
 while IFS= read -r d; do
@@ -445,12 +445,12 @@ if [ -s "$HR_WORK/copy" ]; then
   hr_par=""; set --
   while IFS="$(printf '\t')" read -r par f; do
     if [ "$par" != "$hr_par" ]; then
-      [ $# -eq 0 ] || cp -p "$@" "$HR_SB/$hr_par/" || exit 2
+      [ $# -eq 0 ] || ( cp -p "$@" "$HR_SB/$hr_par/" ) || exit 2
       set --; hr_par="$par"; mkdir -p "$HR_SB/$par" || exit 2
     fi
     set -- "$@" "$HR_ROOT/$f"
   done < "$HR_WORK/copy.bp"
-  [ $# -eq 0 ] || cp -p "$@" "$HR_SB/$hr_par/" || exit 2
+  [ $# -eq 0 ] || ( cp -p "$@" "$HR_SB/$hr_par/" ) || exit 2
 fi
 hr_no_symlinks() { # <root-relative path, file or dir>: exit 2 naming the first symlink under it
   local l
@@ -461,7 +461,7 @@ while IFS= read -r p; do
   [ -n "$p" ] || continue
   hr_no_symlinks "$p"
   [ -f "$HR_SB/$p" ] && continue
-  mkdir -p "$HR_SB/$(dirname "$p")" && cp -p "$HR_ROOT/$p" "$HR_SB/$p" || exit 2
+  ( mkdir -p "$HR_SB/$(dirname "$p")" ) && ( cp -p "$HR_ROOT/$p" "$HR_SB/$p" ) || exit 2
 done < "$HR_WORK/files"
 # THE FIXTURE'S OWN DIRECTORY IS THE STATED EXCEPTION: copied whole with `cp -Rp`, links refused by
 # `hr_no_symlinks` over the disk. Two reasons. `--fixture-dir` names a directory OUTSIDE the work tree
@@ -480,7 +480,7 @@ done < "$HR_WORK/files"
 mkdir -p "$HR_SB/$HR_FXROOT" || exit 2
 hr_no_symlinks "$HR_FXROOT/$HR_FX"
 [ "$HR_FXDIR" = "$HR_ROOT/$HR_FXROOT/$HR_FX" ] || hr_no_symlinks "$HR_FXDIR"
-mkdir -p "$HR_SB/$HR_FXROOT/$HR_FX" && cp -Rp "$HR_FXDIR/." "$HR_SB/$HR_FXROOT/$HR_FX/" || exit 2
+( mkdir -p "$HR_SB/$HR_FXROOT/$HR_FX" ) && ( cp -Rp "$HR_FXDIR/." "$HR_SB/$HR_FXROOT/$HR_FX/" ) || exit 2
 # A SEEDED REPOSITORY, WHEN THE FIXTURE DECLARES ONE IN `<fixture dir>/git.decl`. `seed` makes the
 # sandbox root a git work tree holding one commit of everything copied in. `pin <40-hex sha>` imports
 # that commit and its tree -- never its parents, so `log` past it fails loudly -- from the project's
@@ -530,13 +530,13 @@ if [ -f "$HR_FXDIR/git.decl" ]; then
       git -C "$HR_ROOT" rev-list --boundary "${hr_rb}..${hr_rt}" < /dev/null | sed 's/^-//'
     } >> "$HR_WORK/pins" || { printf 'hermetic-run: %s: could not list git.decl range %s of %s\n' "$HR_FX" "$hr_rn" "$HR_ROOT" >&2; exit 2; }
   done < "$HR_WORK/ranges"
-  LC_ALL=C sort -u "$HR_WORK/pins" > "$HR_WORK/pins.u" && mv "$HR_WORK/pins.u" "$HR_WORK/pins" || exit 2
+  ( LC_ALL=C sort -u "$HR_WORK/pins" > "$HR_WORK/pins.u" ) && ( mv "$HR_WORK/pins.u" "$HR_WORK/pins" ) || exit 2
   hr_sbgit() { ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-                 git -C "$HR_SB" -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@" ); }
+                 exec git -C "$HR_SB" -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@" ); }
   hr_sbgit init -q --template= . || { printf 'hermetic-run: %s: git init in the sandbox failed\n' "$HR_FX" >&2; exit 2; }
   if [ -s "$HR_WORK/pins" ]; then
-    git -C "$HR_ROOT" rev-list --objects --no-walk --stdin < "$HR_WORK/pins" > "$HR_WORK/pin.objs" \
-      && git -C "$HR_ROOT" pack-objects -q "$HR_SB/.git/objects/pack/pack" < "$HR_WORK/pin.objs" > /dev/null \
+    ( git -C "$HR_ROOT" rev-list --objects --no-walk --stdin < "$HR_WORK/pins" > "$HR_WORK/pin.objs" ) \
+      && ( git -C "$HR_ROOT" pack-objects -q "$HR_SB/.git/objects/pack/pack" < "$HR_WORK/pin.objs" > /dev/null ) \
       || { printf 'hermetic-run: %s: could not pack the declared pins out of %s\n' "$HR_FX" "$HR_ROOT" >&2; exit 2; }
     while IFS= read -r hr_ps; do
       hr_sbgit cat-file -e "${hr_ps}^{commit}" 2>/dev/null \
@@ -675,7 +675,12 @@ set --
 [ -z "$hr_gtd" ] || set -- "$@" "GIT_TEMPLATE_DIR=$hr_gtd"
 [ "$hr_fxc" = 0 ] || set -- "$@" "BASH_ENV=$FXCOUNT_RC" "FXCOUNT_LOG=$FXCOUNT_DIR/$HR_FX"
 HR_LOG="$HR_WORK/log"
-( cd "$HR_SB" && env -i PATH="$HR_BIN:$hr_trap" HR_TRAP_LOG="$HR_WORK/trap.log" HOME="$HR_WORK/home" TMPDIR="$HR_WORK/tmp" \
+# THE FORM OF THE COMMANDS HERE WHOSE STATUS DECIDES A PASS (BL-1399). bash 3.2 can answer a plain command with the
+# status of the child it ran just before, when the system gives both the same pid. So the fixture is EXEC'd by its
+# subshell, as is git in hr_sbgit, and these are each a `( cmd )` of their own: the copies of the declared inputs and
+# of the fixture's directory, the override's list filter, the pin list and its pack, the comparison, the sentinel match,
+# the SKIP check and the judge call. Any other command here is plain, readset_drop_ignored's git among them.
+( cd "$HR_SB" && exec env -i PATH="$HR_BIN:$hr_trap" HR_TRAP_LOG="$HR_WORK/trap.log" HOME="$HR_WORK/home" TMPDIR="$HR_WORK/tmp" \
     AI_DLC_PROJECT_ROOT="$HR_SB" PREPUSH_POOL_DEPTH="${PREPUSH_POOL_DEPTH:-}" ${1+"$@"} \
     "$HR_BASH" "$HR_FXROOT/$HR_FX/run.sh" ) > "$HR_LOG" 2>&1
 hr_rc=$?
@@ -702,7 +707,7 @@ while IFS="$(printf '\t')" read -r r rdecl; do
   [ -n "$r" ] || continue
   rr="${r%/}"; rd="${rdecl%/}"
   rlbl="$r"; [ "$r" = "$rdecl" ] || rlbl="$r (declared as $rdecl)"
-  if ! grep -qxF -e "HERMETIC-CONSUMED $rr" -e "HERMETIC-CONSUMED $rr/" -e "HERMETIC-CONSUMED $HR_SB/$rr" -e "HERMETIC-CONSUMED $HR_SB/$rr/" -e "HERMETIC-CONSUMED $rd" -e "HERMETIC-CONSUMED $rd/" "$HR_LOG"; then
+  if ! ( grep -qxF -e "HERMETIC-CONSUMED $rr" -e "HERMETIC-CONSUMED $rr/" -e "HERMETIC-CONSUMED $HR_SB/$rr" -e "HERMETIC-CONSUMED $HR_SB/$rr/" -e "HERMETIC-CONSUMED $rd" -e "HERMETIC-CONSUMED $rd/" "$HR_LOG" ); then
     printf 'hermetic-run: %s: REQUIRED input %s was never consumed -- no HERMETIC-CONSUMED line names it, so the verdict did not depend on it\n' "$HR_FX" "$rlbl"
     hr_missing=1
   fi
@@ -710,7 +715,7 @@ done < "$HR_WORK/required"
 # THE INVOCATION JUDGE, on a clean exit only and BEFORE the verdict store below: a budget mismatch is this
 # fixture's FAIL, so it records no pass and cannot be skipped green on the next push.
 if [ "$hr_fxc" = 1 ] && [ "$hr_rc" -eq 0 ]; then
-  bash "$FXCOUNT_JUDGE" --fixture "$HR_FX" --decl "$HR_SB/$HR_FXROOT/$HR_FX/invocations.decl" --log "$FXCOUNT_DIR/$HR_FX" --root "$HR_SB" 2>&1 || hr_rc=1
+  ( bash "$FXCOUNT_JUDGE" --fixture "$HR_FX" --decl "$HR_SB/$HR_FXROOT/$HR_FX/invocations.decl" --log "$FXCOUNT_DIR/$HR_FX" --root "$HR_SB" ) 2>&1 || hr_rc=1
 fi
 # HR_SANDBOX_END
 
@@ -725,8 +730,8 @@ fi
 # row is printed for the hook's count and appended to $HR_LOG for the store's `#pending`; the append opens with a
 # newline because the fixture's last line may lack one.
 if [ "$hr_missing" = 1 ] && [ "$HR_LAYOUT" = consumer ] && [ "$hr_rc" = 0 ] \
-  && LC_ALL=C awk '/[^[:space:]]/ { l = $0 } /^PASS: / || /^[[:space:]]*FAIL/ { a = 1 }
-       END { exit (!a && l ~ /^(  SKIP: |SKIP[: ]|[a-z0-9-]+: SKIP \()/) ? 0 : 1 }' "$HR_LOG"; then
+  && ( LC_ALL=C awk '/[^[:space:]]/ { l = $0 } /^PASS: / || /^[[:space:]]*FAIL/ { a = 1 }
+       END { exit (!a && l ~ /^(  SKIP: |SKIP[: ]|[a-z0-9-]+: SKIP \()/) ? 0 : 1 }' "$HR_LOG" ); then
   hr_pend="PENDING  $HR_FX: the fixture ended in a SKIP before it used its REQUIRED inputs"
   if printf '\n%s\n' "$hr_pend" >> "$HR_LOG"; then
     hr_missing=0

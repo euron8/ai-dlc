@@ -1641,7 +1641,7 @@ RT
   # it reaps by those recorded groups and still scores, so a watchdog that never kills cannot hang the shard.
   #   (t1) hang, ceiling 3s: grandchild, deriver group and subshell group gone; status `exit timeout`;
   #        lock released; trace root and map temp removed; map unchanged; report reads TIMED OUT
-  #   (t2) finish, ceiling 900s: the normal path -- `exit 0`, lock released, and group `$tp` empty,
+  #   (t2) finish, ceiling 900s: the normal path -- `exit 0`, lock released, and group `$sp` empty,
   #        which is the watchdog's `sleep` reaped (it is the only other member of that group)
   #   (t3) hang, ceiling 900s, and a hand's `kill -TERM -- -<lock pid>`: the subshell forwards it to the
   #        deriver's group, so the grandchild is gone too and the exit is written
@@ -1868,7 +1868,7 @@ FX
   fi
   RT2="$(ct_drive "$POOL" t2 900 finish)"; lt_arm
   case "$RT2" in
-    "$CT_LIVE|released,gone,gone,gone,notr,notmp,same|0|finished-0") ok "(t2) at a 900s ceiling the normal finish is unchanged: exit 0, lock released, and group \$tp is empty -- the watchdog's sleep was reaped, not left for 900s" ;;
+    "$CT_LIVE|released,gone,gone,gone,notr,notmp,same|0|finished-0") ok "(t2) at a 900s ceiling the normal finish is unchanged: exit 0, lock released, and group \$sp is empty -- the watchdog's sleep was reaped, not left for 900s" ;;
     *) bad "(t2) the normal finish changed under the ceiling: '$RT2'" ;;
   esac
   RT3="$(ct_drive "$POOL" t3 900 hang hk)"; lt_arm
@@ -6177,8 +6177,9 @@ fi
 # any path. hermetic-run.sh writes `$AI_DLC_VERDICT_STORE/<sha256 of body>` on a clean pass (rc 0, no REQUIRED input
 # missing) and is the store's ONLY writer; the hook's decision turns a
 # declared `run` into a `skip` (c `v`) when the store holds that entry. The body is the fixture name, the sha of the
-# runner, the sha of the hook spans the runner sources, and the --key-only rows, so a pass under an older runner or
-# universe is not reused. The reader fails closed. Undeclared fixtures never read the store.
+# runner, the sha of the hook spans the runner sources, and the --key-only rows, so a pass under another universe is not
+# reused, and one under an older runner only through a READSET_RUNNER_CARRY pair. The reader fails closed. Undeclared
+# fixtures never read the store.
 # THE OVERRIDE IS PASSED ON EACH COMMAND, never exported: this file scrubs AI_DLC_* at its top, so an export made
 # before the scrub would silently fall back to the default path and pass against whatever is there. Arm (a) asserts the
 # override directory holds entries, and the real default store is snapshotted before and after the unit.
@@ -6188,7 +6189,8 @@ fi
 #   t  A's own declared input changed after its pass -> RUN; B's fixture-own file added -> RUN
 #   g  one byte added inside the runner's HR_SANDBOX span -> RUN; a line added inside the READSET_UNIVERSE span -> RUN;
 #      g3/g4, edits OUTSIDE the runner's HR_SANDBOX span (store code, a trailing comment), SKIP: the declared key
-#      carries the runner's span sha (readset_decl_keys' runner row), never its whole-file hash
+#      carries the runner's span sha (readset_decl_keys' runner row), never its whole-file hash; g7, g1's own edit read
+#      by a pool copy whose READSET_RUNNER_CARRY pairs the old span with the new one -> SKIP on the store (c `v`)
 #   c  failed run, REQUIRED-sentinel-missing run, undeclared run: nothing written; their fixtures RUN in B
 #   d  an entry planted for an UNDECLARED fixture is ignored; the same plant for a declared one skips (the control)
 #   e  truncated, emptied, edited entry -> RUN; the restored entry skips (the control)
@@ -6264,7 +6266,7 @@ vs_world() { # <pool> <fixture root> <runner file> <t> [<cells>]: one vector
   # <cells>, when given, is a space-joined subset of b t g e d f p: the base (rcd..ann, A's four runs, the
   # clone and decision a, which every later cell reads) always runs, and only the named later cells are
   # driven and printed. Empty or absent drives every cell.
-  local p="$1" x="$2" rn="$3" t="$4" SB="$4.S" S A="$4/A" B="$4/B" rd e v n1 rcs ra cs=" ${5:-b t g e d f p w} "
+  local p="$1" x="$2" rn="$3" t="$4" SB="$4.S" S A="$4/A" B="$4/B" rd e v n1 rcs ra g7 cs=" ${5:-b t g e d f p w} "
   case "$x" in core/fixtures) rd=core/scripts ;; *) rd=scripts/ai-dlc ;; esac
   mkdir -p "$t" "$SB" || { printf SEED; return; }
   vs_mk "$A" "$x" "$rn" || { printf SEED; return; }
@@ -6288,6 +6290,17 @@ vs_world() { # <pool> <fixture root> <runner file> <t> [<cells>]: one vector
   case "$cs" in *" g "*)
   cp "$B/$rd/hermetic-run.sh" "$t/rn.save"
   sed 's/^HR_ROOT_OPT=""$/HR_ROOT_OPT=""; : x/' "$t/rn.save" > "$B/$rd/hermetic-run.sh"; vs_dec "$p" "$B" "$SB" g1
+  # g7: g1's tree unchanged, the pair alone added; both shas are the hook's own readset_span_sha. B has no key record, so
+  # the skip can come from the store carry only; its decision row must read `skip` with c `v`. No pair built: BADINS.
+  g7="$( cd "$B" || exit 1
+    # shellcheck disable=SC1090
+    . "$p" 2>/dev/null
+    fx_inproc "$ROOT/core/git-hooks/pre-push"; o="$(readset_span_sha "$t/rn.save" HR_SANDBOX)"
+    fx_inproc "$ROOT/core/git-hooks/pre-push"; n="$(readset_span_sha "$rd/hermetic-run.sh" HR_SANDBOX)"
+    [ "${#o}" -eq 64 ] && [ "${#n}" -eq 64 ] && [ "$o" != "$n" ] && printf '%s:%s' "$o" "$n" )"
+  if [ -n "$g7" ] && cp "$p" "$t/pool.g7" && printf '\nREADSET_RUNNER_CARRY="%s"\n' "$g7" >> "$t/pool.g7"; then
+    vs_dec "$t/pool.g7" "$B" "$SB" g7; g7="$(awk -F'\t' '$1 == "decl" { printf "%s:%s", $2, $4 }' "$B.vd.g7/.kdec" 2>/dev/null)"
+  else g7=BADINS; fi
   sed 's/^  hr_population key || return 0$/  : x; hr_population key || return 0/' "$t/rn.save" > "$B/$rd/hermetic-run.sh"; vs_dec "$p" "$B" "$SB" g3
   printf '# trailing\n' >> "$B/$rd/hermetic-run.sh"; vs_dec "$p" "$B" "$SB" g4
   cp "$t/rn.save" "$B/$rd/hermetic-run.sh"
@@ -6301,7 +6314,7 @@ vs_world() { # <pool> <fixture root> <runner file> <t> [<cells>]: one vector
     vs_dec "$p" "$B" "$SB" g5; g5="$(vs_cell "$B.vd.g5" decl)"; else g5=BADINS; fi
   awk '{ print } NR == 1 { print "# one more line" }' "$t/hk.save" > "$B/.githooks/pre-push"; vs_dec "$p" "$B" "$SB" g6
   cp "$t/hk.save" "$B/.githooks/pre-push"
-  v="$v g=$(vs_cell "$B.vd.g1" decl)/$(vs_cell "$B.vd.g2" decl)/$(vs_cell "$B.vd.g3" decl)/$(vs_cell "$B.vd.g4" decl)/$g5/$(vs_cell "$B.vd.g6" decl)" ;; esac
+  v="$v g=$(vs_cell "$B.vd.g1" decl)/$(vs_cell "$B.vd.g2" decl)/$(vs_cell "$B.vd.g3" decl)/$(vs_cell "$B.vd.g4" decl)/$g5/$(vs_cell "$B.vd.g6" decl)/$g7" ;; esac
   case "$cs" in *" e "*)
   e="$(find "$S" -maxdepth 1 -type f ! -name '.tmp*' | LC_ALL=C sort | while IFS= read -r _f; do grep -qxF '#fixture decl' "$_f" && { printf '%s' "$_f"; break; }; done)"
   if [ -f "$e" ]; then
@@ -6336,7 +6349,7 @@ vs_world() { # <pool> <fixture root> <runner file> <t> [<cells>]: one vector
   v="$v w=$(vs_cell "$B.vd.w" decl)" ;; esac
   printf '%s' "$v"
 }
-VS_WANT='rcd=0 rcb=1 rcn=1 rcu=2 a=skip/run/run/run n=1 ann=1 b=run t=run/run g=run/skip/skip/skip/run/skip e=run/run/run/skip d=run/run/skip f=0/0/intact p=run/run/1/0 w=run'
+VS_WANT='rcd=0 rcb=1 rcn=1 rcu=2 a=skip/run/run/run n=1 ann=1 b=run t=run/run g=run/skip/skip/skip/run/skip/skip:v e=run/run/run/skip d=run/run/skip f=0/0/intact p=run/run/1/0 w=run'
 # (v) THE SPAN CANNOT GO VACUOUS: the digested runner span is non-empty and still holds the env -i line and the copy loop.
 VS_ARMS=$((VS_ARMS+1)); sed -n '/^# HR_SANDBOX_BEGIN$/,/^# HR_SANDBOX_END$/p' "$VS_RUN" > "$WORK/vs.span"
 if [ "$(grep -c . "$WORK/vs.span")" -gt 50 ] && grep -qF 'env -i PATH=' "$WORK/vs.span" && grep -qF 'cp -Rp "$HR_FXDIR/."' "$WORK/vs.span" \

@@ -1011,7 +1011,7 @@ if [ -n "$LPE_ROOT" ]; then
   # (iii) Rule 28(a)'s merge-conflict resolution is the lead's: a file carrying a conflict
   # marker is mid-merge, whatever tree it is in. Keyed on the FILE, never on `.git/MERGE_HEAD`,
   # which in a linked worktree is not where `.git` points.
-  if [ "$LPE_PRODUCT" -eq 1 ] && [ -f "$LPE_TARGET" ] && grep -q '^<<<<<<< ' "$LPE_TARGET" 2>/dev/null; then
+  if [ "$LPE_PRODUCT" -eq 1 ] && [ -f "$LPE_TARGET" ] && ( grep -q '^<<<<<<< ' "$LPE_TARGET" 2>/dev/null ); then
     LPE_PRODUCT=0
   fi
   # (ii, continued) The grammar's scan roots, read from the PROJECT's grammar (one grammar for
@@ -1025,6 +1025,7 @@ if [ -n "$LPE_ROOT" ]; then
   # given: `artifact-path-config.sh --scan-roots` prints its roots and exits 0, or prints nothing
   # and exits 2 (its `if [ "$MODE" = "--scan-roots" ]` block); no path prints and then fails.
   # The kill reaps the resolver's own process, not a child it forked.
+  # The watcher is DISOWNED, so no later command of this hook can be answered with its exit status (BL-1399).
   if [ "$LPE_PRODUCT" -eq 1 ] && [ -f "${PROJECT_DIR}/scripts/ai-dlc/artifact-path-config.sh" ]; then
     LPE_RESOLVER_TICKS=50
     _lpe_out="$(mktemp "${TMPDIR:-/tmp}/ai-dlc-scanroots.XXXXXX" 2>/dev/null)" || _lpe_out=""
@@ -1039,6 +1040,7 @@ if [ -n "$LPE_ROOT" ]; then
           [ "$_lpe_t" -gt "$LPE_RESOLVER_TICKS" ] && { kill "$_lpe_pid" 2>/dev/null; break; }
           sleep 0.1
         done ) >/dev/null 2>&1 &
+      _lpe_wpid=$!; disown "$_lpe_wpid" 2>/dev/null
       wait "$_lpe_pid" 2>/dev/null && _lpe_roots="$(cat "$_lpe_out" 2>/dev/null)"
       rm -f "$_lpe_out"
     fi
@@ -1146,10 +1148,10 @@ done
 # is the fail-OPEN branch below, so it must hold on any jq. The waiver join uses regex and fails
 # closed instead.
 fail_sets() { # <verdict> -> "<FAIL ids>\n<FAIL_WAIVED ids>\n<plain FAIL count>", jq's own rc
-  jq -r 'def tok: tostring | if . == "" or (explode | any(. <= 32)) then "(malformed-id)" else . end;
+  ( jq -r 'def tok: tostring | if . == "" or (explode | any(. <= 32)) then "(malformed-id)" else . end;
          ([.verdicts[]? | select(.verdict=="FAIL") | .check_id | tok] | join(" ")),
          ([.verdicts[]? | select(.verdict=="FAIL_WAIVED") | .check_id | tok] | join(" ")),
-         ([.verdicts[]? | select(.verdict=="FAIL")] | length)' "$1" 2>/dev/null
+         ([.verdicts[]? | select(.verdict=="FAIL")] | length)' "$1" 2>/dev/null )
 }
 read_fail_sets() { # <fail_sets output> -> PLAIN_FAILS WAIVED_CANDIDATES PLAIN_N FAILED_CHECKS
   PLAIN_FAILS=""; WAIVED_CANDIDATES=""; PLAIN_N=""
@@ -2027,7 +2029,7 @@ repair_record_lifts() { # -> 0 lifts, 1 does not; sets LIFT_REC / LIFT_WHY
     # drawn from the id alphabet.
     case "$rid" in *[0-9]*) c=1 ;; *) c=0 ;; esac
     if [ "${#rid}" -lt 8 ] || [ "$c" -eq 0 ] || \
-       ! LC_ALL=C grep -Eq '^[A-Za-z0-9][A-Za-z0-9_@.:-]*$' <<< "$rid"; then
+       ! ( LC_ALL=C grep -Eq '^[A-Za-z0-9][A-Za-z0-9_@.:-]*$' <<< "$rid" ); then
       LIFT_WHY="${cand}: remediator_agent_id '${rid}' is not an agent id; a passing id is one token of at least 8 characters carrying a digit, letters/digits/_@.:- only, first character a letter or digit: the teammate name the remediator was dispatched under (e.g. remediator-s322-gate3) or the agentId the spawn returned; the bare role name remediator does not pass (.claude/team-roles/remediator.md)"; continue
     fi
 
@@ -2043,7 +2045,7 @@ repair_record_lifts() { # -> 0 lifts, 1 does not; sets LIFT_REC / LIFT_WHY
     # CORROBORATION. Fail CLOSED when the transcript is readable and the claimed
     # dispatch is not in it; fail OPEN (logged) when there is no transcript at all.
     if [ -n "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ]; then
-      if ! grep -qF "$rid" "$TRANSCRIPT" 2>/dev/null; then
+      if ! ( grep -qF "$rid" "$TRANSCRIPT" 2>/dev/null ); then
         LIFT_WHY="${cand}: remediator_agent_id '${rid}' appears in NO dispatch in this session's transcript"
         continue
       fi
