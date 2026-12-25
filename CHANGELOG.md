@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1424.0] - 2026-12-25
+
+### The sprint status file in Go: read, query, update; nothing calls it yet (BL-1404)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `sprint-status.sh` stays in place and stays what the pipeline runs. Nothing changes in how a sprint is numbered, rolled, checked or closed.
+- What is in it: six verbs of `ai-dlc` that do the work of `sprint-status.sh` on the two views of `sprint-status.yaml`. `sprint id` prints the sprint a new pipeline uses. `sprint roll` freezes the closed sprint and starts the next. `sprint close` marks the sprint done and writes its close block. `sprint check` compares every story entry with the story file it names. `sprint derive` writes a story file's declared fields back into its entry, or with `--check` only reports the drift. `sprint edges` prints the declared `needs_tip` edges and, with `--holds`, the command that records each hold.
+- Exits are 0, 1 and 2 only. Where the shell answered 3, 4 or 5 the verb answers 1 with its own text (the views disagree, nothing was compared, no story file matched) or 0 with `SKIP` and the reason `story-absent`, and names which one in a value a caller can read, so a gate does not have to match text.
+- A writing verb looks again at every file it read before its first write, and at each file once more just before writing it, and does not write a file whose bytes are no longer the ones it decided on: a hand edit made while it ran is not overwritten, but for one made between that last look and the rename. It exits 2 and names the file. Each write is a temporary file and a rename, so a reader never sees half a view. On close and derive a view keeps its own line endings and its last-newline state; the shell rewrote a CRLF view with line feeds.
+- Links. `sprint roll`, `sprint close` and `sprint derive` refuse before any write, exit 1 with both paths named and the remedy, when a symbolic link makes two of the paths they work on one file on disk: a planning view linked to the implementation view, an artifacts directory linked to the other, a freeze slot linked to a view. The shell wrote such a file twice. A view linked to a file that is none of those paths is written through the link. The verbs that only read, and `sprint derive --check`, answer on a linked tree, and a roll or close with nothing left to write is still a no-op there.
+- With no `--root`, the tree is the nearest directory at or above the caller that holds a view, and the search stops at the first directory that holds `.git`: a story worktree that holds a view is read as itself, never as the checkout around it. With no view found by then, the tree is the project root. The shell read the working directory only.
+- For the parts built later: functions that read a view in the working tree or at a commit (entries, one story's status, what the view's commits added or removed), with replace objects and grafts off, so those parts do not parse this file a second time.
+- In this repository only: the tests fire the refusals with their nearest passing cases (`sprint id` in both layouts) and run the readers at a commit against a real repository with a replace object, a graft, a shallow clone, a CRLF view and a byte that is not UTF-8.
+
 ## [0.1423.0] - 2026-12-25
 
 ### The Go package for the pipeline's shared state files ships; nothing runs it yet (BL-1403)
