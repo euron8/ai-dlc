@@ -18,14 +18,46 @@ func init() {
 	})
 }
 
-// fromRoot is a path as it reads from the project root, after taking it against where the caller stands;
-// a path outside the root comes back absolute.
-func fromRoot(w base.World, p string) string {
-	abs := base.Abs(w.Cwd, p)
-	if rel, ok := strings.CutPrefix(abs, strings.TrimRight(w.Root, "/")+"/"); ok {
+// asTyped is the name the caller wrote, read from the project root, for the rules that go by a name. It is
+// never opened. The path is taken against where the caller stands; an empty step and a `.` step are
+// dropped, which names the same file; a `..` step takes back the step before it, and where that step is a
+// link it first becomes the place the link leads to, as the system would take it. So the name still names
+// the file the path leads to, with only the links a `..` crossed followed. "" comes back when a step cannot
+// be looked at, and the file's real name alone decides. A path outside the root comes back absolute.
+func asTyped(w base.World, p string) string {
+	if !strings.HasPrefix(p, "/") {
+		p = strings.TrimRight(w.Cwd, "/") + "/" + p
+	}
+	var steps []string
+	for _, step := range strings.Split(p, "/") {
+		switch step {
+		case "", ".":
+		case "..":
+			if len(steps) == 0 {
+				continue
+			}
+			before := "/" + strings.Join(steps, "/")
+			st, err := w.FS.Lstat(before)
+			if err != nil {
+				return ""
+			}
+			if st.IsLink {
+				// Stepping back out of a link leaves from where the link leads.
+				if before, err = base.PhysicalPath(w.FS, "/", before); err != nil {
+					return ""
+				}
+				steps = strings.Split(strings.Trim(before, "/"), "/")
+			}
+			steps = steps[:len(steps)-1]
+		default:
+			steps = append(steps, step)
+		}
+	}
+	p = "/" + strings.Join(steps, "/")
+	if rel, ok := strings.CutPrefix(p, strings.TrimRight(w.Root, "/")+"/"); ok {
 		return rel
 	}
-	return abs
+	return p
 }
 
 // Check is the verb `provenance check`: every block of one artifact is well-formed, and a required one is
@@ -71,7 +103,14 @@ func Check(w base.World, args []string, opts ...Option) base.Result {
 		s = s.withSkills(extra)
 	}
 
-	st, err := w.FS.Stat(artifact)
+	// The artifact's path is resolved once, links followed as the system follows them, and that one path is
+	// the file read and judged: a path that steps back out of a linked directory names the file beside the
+	// link's target, which is the one the caller's other tools open.
+	phys, err := base.PhysicalPath(w.FS, w.Cwd, artifact)
+	var st base.Info
+	if err == nil {
+		st, err = w.FS.Stat(phys)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return base.Result{Exit: 1, Findings: []base.Finding{{Rule: RuleAbsent, Path: artifact, Text: "artifact not found"}}}
 	}
@@ -81,7 +120,7 @@ func Check(w base.World, args []string, opts ...Option) base.Result {
 	if st.IsDir {
 		return refuse(w, CheckVerb, "%s is a directory, not an artifact", artifact)
 	}
-	raw, err := w.FS.ReadFile(artifact)
+	raw, err := w.FS.ReadFile(phys)
 	if err != nil {
 		return refuse(w, CheckVerb, "%s cannot be read: %v", artifact, err)
 	}
@@ -92,8 +131,10 @@ func Check(w base.World, args []string, opts ...Option) base.Result {
 
 	ans := decideCheck(checkInput{
 		Schema: s, Path: artifact, Text: text,
-		Retro:        IsRetroPath(fromRoot(w, artifact)),
-		Residue:      isResidueName(path.Base(artifact)),
+		// A retro or a fold residue is known by its name, as the caller gave it or as the file is really
+		// called: reaching one through a link does not take it out of its rule.
+		Retro:        IsRetroPath(asTyped(w, artifact)) || IsRetroPath(artifactName(w, phys, artifact)),
+		Residue:      isResidueName(path.Base(artifact)) || isResidueName(path.Base(phys)),
 		RequireSkill: require, AllowMissing: allow,
 	})
 	switch ans.Exit {

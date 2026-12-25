@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1434.0] - 2026-12-25
+
+### The Go provenance stamp and check read, judge and write one file per path; nothing calls them yet (BL-1409)
+
+- For a project with AI/DLC installed: nothing changes in what runs. `stamp-story-provenance.sh` and `validate-provenance-block.sh` are still what the lead and the gate run; the Go beside them is called by nothing.
+- What was wrong in the Go: `ai-dlc provenance stamp` read a pass or story by its path as text and wrote it through its links. For a path that steps back out of a linked directory, such as `work/ln/../one.md` where `work/ln` is a link, it read the file beside the link and wrote the result beside the link's target: another file was replaced with this story's text, or a new file was made and the story left unstamped, both with exit 0. `ai-dlc provenance check` judged the file beside the link, where the shell and every other tool open the one beside the target.
+- Now each path the caller gives (the pass, each story, the artifact, the directory of a `--series` prefix) is resolved once, links followed as the system follows them, and that one path is what is read, judged and written. Such a path that leads nowhere is "not found" (exit 1); one that runs through a plain file, such as `a.md/../b.md`, is exit 2; both are refused before the first write, so a refused stamp still leaves every file as it was. The extension file `AI_DLC_KNOWN_SKILLS_EXT` names and the story a one-shot pass names in its block are resolved the same way; one of those that leads nowhere or through a plain file counts as no extension, or as not the story being stamped.
+- A retro document or a fold residue is known by the name the caller wrote or by the name the file really has. The written name is read with empty and `.` steps dropped and each `..` step taken as the system takes it (out of a link, from where the link leads), so a retro whose directory is reached through a link is held to the retro rule under those spellings too. Not covered, where the shell check still holds the file to the rule: a path that steps back out of the retro's own linked directory and in again (`s3/../s3` where `s3` is the link). A link under another name that leads to a retro is held to the rule, which the shell check does not do.
+
 ## [0.1433.0] - 2026-12-25
 
 ### The steering audit, the citation check and the timed-decision check in Go; nothing calls them yet (BL-1411)
