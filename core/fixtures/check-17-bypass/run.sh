@@ -216,6 +216,35 @@ else
   fails=$((fails + 1))
 fi
 
+# ---- V7's comment cells: a required value that is only a comment is EMPTY ------
+# Three documents, each V7 with one line changed. A comment alone in the required `lead_role` is refused as empty; the
+# same comment AFTER a value is accepted; a comment alone in `verdict`, which has an enum, is refused BY THE ENUM (read as
+# empty there, the value would skip its own check and pass).
+v7_with() { # v7_with <suffix> <sed expression> -> V7C, V7 with that one line changed; 1 when nothing changed
+  V7C="${V7%.md}-$1.md"
+  sed "$2" "$V7" > "$V7C" && [ -s "$V7C" ] && ! cmp -s "$V7" "$V7C"
+}
+if v7_with bare 's/^lead_role: .*/lead_role: # todo/' && refused_by "required field 'lead_role' is present but EMPTY" "$V7C"; then
+  note "ok" "V7, 'lead_role: # todo'" "refused as an empty required field"
+else
+  note "BAD" "V7, 'lead_role: # todo'" "not refused as empty — a comment alone answers a required field"
+  printf '%s\n' "${P_OUT:-}" | sed 's/^/        /' >&2
+  fails=$((fails + 1))
+fi
+if v7_with note 's/^lead_role: .*/lead_role: discovery.md # note/' && prov "$V7C" >/dev/null 2>&1; then
+  note "ok" "V7, 'lead_role: <value> # note'" "accepted: the comment follows a value"
+else
+  note "BAD" "V7, 'lead_role: <value> # note'" "REFUSED — a trailing comment took the value with it"
+  fails=$((fails + 1))
+fi
+if v7_with enum 's/^verdict: .*/verdict: # todo/' && refused_by "verdict '# todo' is not one of" "$V7C"; then
+  note "ok" "V7, 'verdict: # todo'" "refused by the field's own enum"
+else
+  note "BAD" "V7, 'verdict: # todo'" "not refused by the enum — an emptied value skips its own check"
+  printf '%s\n' "${P_OUT:-}" | sed 's/^/        /' >&2
+  fails=$((fails + 1))
+fi
+
 # ---- V8: mode: solo with NO skill field must still be rejected AS SOLO --------
 # The decoupling's only witness. Restore the `skill in KNOWN_SKILLS and` guard on the
 # solo rung and this block still exits 1 (missing required field) -- but the solo rung

@@ -1903,6 +1903,11 @@ record_core() { # validate_record's arguments -> 0 ok, 1 bad; the after-state is
       resolution is not an operator adjudication, and neither is a real operator turn from
       some other moment cited as though it were this one."
     return 1
+  elif [ "$cite_rc" -eq 1 ] && [ "$cite_out" = "NOMATCH-UNPARSEABLE-AT" ]; then
+    # The lead writes this timestamp, so one that does not parse refuses in both modes; it is not a tooling error.
+    F_WHY="$rec operator_authorization carries a timestamp that does not parse (\"${auth_ts}\"), so the
+      citation was not checked. Write the time of the operator's message as YYYY-MM-DDTHH:MM:SSZ."
+    return 1
   elif [ "$cite_rc" -ne 0 ]; then
     # Tooling error (e.g. node absent), not a NOMATCH. Same two-tier posture.
     if [ "$CYCLE_STATE" -eq 1 ]; then

@@ -279,6 +279,27 @@ usage_is_2() {   # <label> <expected-message-substring> <close-record args...>
 usage_is_2 "a non-integer sprint" "needs <sprint-n> as a positive integer" nine reset "$REPO_SHA"
 usage_is_2 "no reason at all"     "needs <reason>"                          902
 usage_is_2 "no sha at all"        "needs <sha>"                             902 reset
+# A SPRINT THAT IS NOT ONE OF THE TEN DIGITS, under a UTF-8 locale. A `[0-9]` range follows the locale's collation order,
+# and en_US.UTF-8 puts U+2185 (three bytes, below) inside it. The run's own locale is C, where every form refuses it, so
+# the locale is EXPORTED in the capture subshell: bash 3.2 does not switch it for a prefix assignment on an in-process
+# call. The allow twin is the accepted `--close-record 901` above. The refusal holds in every locale and is always
+# asserted. That this box can tell the two patterns apart is a separate question: a box that cannot is a FAIL in the
+# distribution and one printed line on a consumer.
+ODD=$'\342\206\205'
+cp "$CLOSE" "$WORK/usage.md"
+ODD_OUT="$( ( cd "$REPO" && export LC_ALL=en_US.UTF-8 && vaa --close-record "$WORK/usage.md" "$ODD" reset "$REPO_SHA" ) 2>&1 >/dev/null )"; ODD_RC=$?
+if [ "$ODD_RC" -eq 2 ] && grep -qF "needs <sprint-n> as a positive integer" <<<"$ODD_OUT" && cmp -s "$CLOSE" "$WORK/usage.md"; then
+  ok "--close-record with U+2185 for the sprint, under en_US.UTF-8 → exit 2 (usage) and nothing appended"
+else
+  bad "--close-record (U+2185 under en_US.UTF-8): wanted exit 2 + [needs <sprint-n> as a positive integer] + an unchanged file; got rc=$ODD_RC out=[${ODD_OUT:-<nothing>}]"
+fi
+if ( export LC_ALL=en_US.UTF-8; case "$ODD" in *[!0-9]*) exit 1 ;; esac ) 2>/dev/null; then
+  echo "       (this box's en_US.UTF-8 puts U+2185 inside [0-9], so the arm above can fail)"
+elif fx_dist_layout "$HERE"; then
+  bad "the U+2185 arm asserts nothing here: under en_US.UTF-8 this box's [0-9] does not hold U+2185, so a range pattern would refuse it too"
+else
+  echo "       (this box's en_US.UTF-8 keeps U+2185 outside [0-9], so the arm above cannot tell a range pattern from the digit list)"
+fi
 
 # --- the cli cells (cells.decl): the validator run as a PROGRAM once per distinct CLI outcome ---------------------
 # The outcomes this fixture reaches are exit 0 (a valid file), exit 1 (a shape FAIL) and exit 2 (a fumbled argument).
@@ -314,4 +335,4 @@ if ! cmp -s "$EQ/cli-pass.cl.rc" "$EQ/cli-fail.cl.rc" && ! cmp -s "$EQ/cli-fail.
   ok "cli cells discriminate: the passing, refusing and usage inputs give three different exits"
 else bad "cli cells do not discriminate: two of cli-pass, cli-fail and cli-usage gave the same exit or stdout"; fi
 
-report_end audit-anchors-schema 25
+report_end audit-anchors-schema 26

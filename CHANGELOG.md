@@ -19,6 +19,41 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1418.0] - 2026-12-24
+
+### An update says when no push check guards stale agent definitions (BL-1372)
+
+- When the rendered agent definitions are not current, the update's `agent-definitions` row told you that a push would fail on them where this project's hook is enabled. If git has no executable pre-push hook to run, the row now says that no pre-push check stops a push or a session on stale definitions, names the path git looked at, and says what enables this project's hook, its exec bit included.
+- Known limit: the row claims only that no hook is there. If you run a different pre-push hook, you still get the usual sentence about this project's own hook.
+
+### `deliver` names an agent definition it leaves out of the commit (BL-1372)
+
+- If a tracked, generated definition was already modified when the update began and changed again since, `deliver` leaves it out of the commit, as it does any file you had already edited. It now prints `NOTE deliver-agents-uncommitted` with the file names and the remedy: `git add` them and run `deliver` again. That commits the files whole, your own edit included. What `deliver` commits is otherwise the same, and nothing new is refused.
+- Known limits: a deleted definition is not named, nor is one rewritten to exactly what you had staged, nor one that is now a symlink or cannot be read. An update begun by an older version, whose snapshot does not record file contents, gets no note. Nothing prints where git ignores `.claude/agents`.
+
+### An update that starts on its own update branch no longer reports a lost record (BL-1372)
+
+- On an `ai-dlc-update/*` branch the update keeps no record of hard remedies, on purpose, but it warned that the record "could not be written". It now says that no record is kept there, that `deliver` on that branch commits every changed path, including your own uncommitted and untracked files, and that a remedy you have not committed is left out if you leave the branch and run `apply` again.
+- In every other state the old warning still prints.
+
+### The texts about stale definitions give every cause (BL-1372)
+
+- The update's row, its reference text and `render-agent-definitions.sh --check` now all say the same of a definition that embeds a stale copy: a role file it embeds was changed, added or removed, or the embedded copy was edited by hand. Before, the check's line named only a changed role file, and the other two said that a hand edit could not be told from other causes. Look at any definition you edited before you render.
+
+### Records (BL-1372)
+
+- Item 6, an automatic render during the update, is not built and stays open; whether to build it is the operator's decision. Its smallest form could overwrite a hand edit that git holds no copy of. You still run the render yourself.
+
+### Seven checks now refuse input they used to accept or skip over (BL-1401)
+
+- For the gate: Check 25, which looks for calls that kept the operator waiting, was skipped when its script crashed on a damaged line in the session transcript, even if the transcript held a violation. It now fails and says that this is not a violation. The damaged line stays in that session's transcript, so hand off to a new session to clear it.
+- For the lead, in an adversarial series: an operator authorization with a timestamp that does not parse no longer releases a blocked series. The record is refused and the reason quotes the timestamp. This also refuses a genuine operator quote with such a timestamp; write the time as `YYYY-MM-DDTHH:MM:SSZ`.
+- For the lead, when opening a review pass: a write ledger that holds a NUL byte no longer makes a spent pass look free, and a ledger that cannot be read is refused.
+- For anyone who writes a provenance block: `lead_role: # todo` is refused as empty. So is `lead_role: #2`. A comment after a value is still accepted.
+- For developers at handoff: a story file that exists but cannot be read is reported as `UNEVALUABLE` (exit 2) instead of passing the strategy, smoke and capture-heads checks as if it were empty. `--render-dar` stops with the same exit when the `record-only-diff.sh` beside it cannot answer, instead of leaving out the test count.
+- For the retro: closing a sprint record refuses a sprint number that is not made of the digits 0 to 9. In a UTF-8 locale one other character was accepted and written to the audit anchors file.
+- Not changed: a machine without node still skips Check 25. That, and three related gaps, stay open in BL-1401.
+
 ## [0.1417.0] - 2026-12-24
 
 ### The derivations check refuses three kinds of command it used to run (BL-1400)

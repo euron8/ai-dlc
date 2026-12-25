@@ -80,7 +80,9 @@
 #           finish-base-unverified, the stamp kept.
 #           F2-out  (F2 world) two unchanged declared files absent too: the last stderr line counts 2 and names finish.out.
 #   adv     (world c3) the F1-cms finish with an agent-definition check that fires: DECIDE agent-definitions advisory,
-#           exit 0, the stamp written and the marker removed.   adv-text  that row's wording in the run's finish.out.
+#           exit 0, the stamp written and the marker removed.   adv-text  that row's wording in the run's finish.out,
+#           this world having no pre-push hook.   adv-hook-git, adv-hook-path, adv-hook-noexec  the row's pre-push sentence
+#           with an executable .git/hooks/pre-push, an executable .githooks/pre-push git is pointed at, and one with no exec bit.
 #           adv-quiet  (F2's world) a current tree's check runs with --check and prints no row.
 #   pw-retry  (world k, after an ABANDON to the original branch) a pull-written file edited, the same theirs retried:
 #           REFUSED apply-pull-writes-moved, nothing written; twin (no edit): the retry proceeds.
@@ -132,6 +134,11 @@
 #           override `pull.sh register-drift` wrote is committed.   hr-d  a control file written in the window stays untracked
 #           and out.   hr-e  the core file register-drift reverted and T2's apply rewrote is committed as theirs.   hr-f  a T1
 #           pull-decisions.tsv row survives into the commit.
+#   hr-l    (worlds hrn, hrs, hrx, hro) the line apply and register-drift print when the hard-remedies record is not written: on an update
+#           branch with no snapshot, that none is kept there (and its deliver commits every changed path); in every other state, that
+#           it could not be written; and no line when it was.
+#   ag-*    (world ag) tracked agent definitions modified before the pull and rendered since: NOTE deliver-agents-uncommitted names them, its
+#           git add then lets a second deliver commit them, and seven near-misses it does not name.
 #   BL-1355 (the ask ledger `asks.tsv` belongs to one pull; the rows are readopt-override.sh --merge's own):
 #   lg-none  (world a, first apply) no ledger file: the apply gives its normal rows and records its theirs.
 #   lg-finish  (world a) the answer given between two finishes is an operator row of the decisions file.
@@ -895,6 +902,71 @@ if [ "$dl_rc" = 0 ] && ! grep -q '\.beats/' <<<"$dl_ns" && [ "$(dl_st _bmad-outp
   ok "ign-untracked: an untracked file ignored at the snapshot and un-ignored by the pull is left out with one NOTE deliver-ignored-untracked naming it; a never-ignored untracked file beside it is committed"
 else
   bad "ign-untracked: b1 status '$(dl_st _bmad-output/.beats/b1.txt)' notes: $(grep '^NOTE deliver-ignored' "$WORK/a-deliver.out" | tr '\n' '|' | cut -c1-300) commit: $(grep 'beats\|gitignore' <<<"$dl_ns" | tr '\n\t' '| ')"
+fi
+# ag-*: rendered agent definitions the operator had already modified when the pull began (world ag: an apply that stops on its ASK row, the
+# snapshot written; an update branch; a deliver; the NOTE's own git add; a second deliver). No file of this world is an ignored
+# untracked one the pull stopped ignoring, so no deliver-ignored-untracked NOTE prints beside it.
+copy_world seed-stray ag
+AG="$WORK/ag"; AGC="$AG/c"; AGB="$(cat "$AG/.B")"; AGT="$(cat "$AG/.T")"; AGD=.claude/agents
+ag_mark='<!-- AI/DLC GENERATED: rendered by scripts/ai-dlc/render-agent-definitions.sh from .claude/settings.json aiDlcRoles. -->'
+ag_put() { printf -- '---\nname: %s\n---\n%s\n%s\n' "$1" "$ag_mark" "$2" > "$AGC/$AGD/$1.md"; }
+mkdir -p "$AGC/$AGD" "$AGC/notes" "$AGC/.claude/schemas" && cp "$SCHEMA_SRC" "$AGC/.claude/schemas/pipeline-state-paths.json" && printf '%s\n' "$AGD/ign.md" > "$AGC/.gitignore" \
+  && for _f in dev qa unch clean gone staged ign; do ag_put "$_f" committed || exit 2; done && cp "$AGC/$AGD/dev.md" "$AGC/notes/dev.md" \
+  && printf -- '---\nname: own\n---\nmine\n' > "$AGC/$AGD/own.md" && world_commit "$AGC" "agent definitions" >/dev/null \
+  && for _f in dev qa unch; do ag_put "$_f" "operator edit" || exit 2; done && cp "$AGC/$AGD/dev.md" "$AGC/notes/dev.md" && printf 'operator edit\n' >> "$AGC/$AGD/own.md" \
+  && rm -f "$AGC/$AGD/gone.md" && ag_put staged "staged S" && world_git -C "$AGC" add "$AGD/staged.md" && ag_put staged "worktree W" \
+  || { echo "FIXTURE BROKEN: cannot build world ag" >&2; exit 2; }
+ip_pull apply "$AG/dist" "$AGB" "$AGC" "$AGT" > "$WORK/ag.out" 2> "$WORK/ag.err" < /dev/null; ag_a_rc=$?
+[ "$ag_a_rc" = 3 ] && [ "$(sed -n 1p "$AGC/.git/ai-dlc-pull/dirty-snapshot" | cut -d' ' -f1-3)" = "ai-dlc-dirty-snapshot 2 $AGT" ] \
+  && [ "$(cut -f4 "$AGC/.git/ai-dlc-pull/dirty-snapshot" | grep -c "^$AGD/")" = 6 ] && world_git -C "$AGC" checkout -q -b ai-dlc-update/2.0.0-reconcile-20260101T000000Z && deliver_env ag \
+  || { echo "FIXTURE BROKEN: world ag has no snapshot of its six dirty definitions, or no update branch (apply rc=$ag_a_rc)" >&2; exit 2; }
+for _f in dev qa clean ign; do ag_put "$_f" rendered; done; ag_put staged "staged S"
+cp "$AGC/$AGD/dev.md" "$AGC/notes/dev.md"; printf 'changed since\n' >> "$AGC/$AGD/own.md"
+ag_st() { world_git -C "$AGC" status --porcelain=v1 -- "$1"; }
+deliver_run ag "$AG/dist" "$AGB" "$AGC" "$AGT"; ag_rc=$?
+cp "$WORK/ag-deliver.out" "$WORK/ag-1.out"; ag_ns="$(world_git -C "$AGC" show --name-status --format= HEAD)"
+ag_line="$(grep '^NOTE deliver-agents-uncommitted ' "$WORK/ag-1.out")"
+ag_want="NOTE deliver-agents-uncommitted $AGD/dev.md $AGD/qa.md already modified when the pull began and changed since, so this commit leaves it out and the push can carry a stale definition; \`git add -- $AGD/dev.md $AGD/qa.md\` and re-run deliver to commit them whole, your own edit included."
+# ag_ran: the first deliver committed, pushed and printed its NOTE, so an absence below is read off a run that spoke.
+ag_ran() { [ "$ag_rc" = 0 ] && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/ag-1.out" && [ -n "$ag_line" ]; }
+if ag_ran && [ "$ag_line" = "$ag_want" ] && [ "$(ag_st "$AGD/dev.md")" = " M $AGD/dev.md" ] && [ "$(ag_st "$AGD/qa.md")" = " M $AGD/qa.md" ] \
+   && ! grep -q "$AGD/\(dev\|qa\)\.md" <<<"$ag_ns" && ! grep -q '^NOTE deliver-ignored-untracked' "$WORK/ag-1.out" \
+   && grep -qxF -- "- $ag_want" "$(ls -td "$AGC/.git/ai-dlc-pull"/run-*/ | head -1)pr-body.md"; then
+  ok "ag-note: two tracked definitions modified before the pull and rendered since are left out, and one NOTE deliver-agents-uncommitted names both, in the output and the PR body, with no deliver-ignored-untracked NOTE beside it"
+else
+  bad "ag-note: rc=$ag_rc line '$ag_line' status '$(ag_st "$AGD/dev.md")' '$(ag_st "$AGD/qa.md")' out: $(tr '\n' '|' < "$WORK/ag-1.out" | cut -c1-500) err: $(head -c 300 "$WORK/ag-deliver.err")"
+fi
+# ag_quiet <arm> <path> <status after the first deliver> <what>: a path that NOTE does not name.
+ag_quiet() {
+  if ag_ran && ! grep -qF -- "$2" <<<"$ag_line" && [ "$(ag_st "$2")" = "$3" ] && ! grep -qF -- "	$2" <<<"$ag_ns"; then ok "$1: $4 is left out, and the NOTE that names its neighbours does not name it"
+  else bad "$1: rc=$ag_rc status '$(ag_st "$2")' want '$3' line '$ag_line'"; fi
+}
+ag_quiet ag-unchanged "$AGD/unch.md" " M $AGD/unch.md" "a definition modified before the pull and unchanged since"
+ag_quiet ag-outside notes/dev.md " M notes/dev.md" "a file outside .claude/agents holding the same marked text, modified before the pull and changed since"
+ag_quiet ag-unmarked "$AGD/own.md" " M $AGD/own.md" "an agent file without the renderer's marker, modified before the pull and changed since"
+ag_quiet ag-gone "$AGD/gone.md" " D $AGD/gone.md" "a definition deleted before the pull and still absent"
+ag_quiet ag-staged "$AGD/staged.md" "M  $AGD/staged.md" "a definition rendered back to exactly what the operator had staged"
+if ag_ran && ! grep -qF "$AGD/ign.md" "$WORK/ag-1.out" && [ -z "$(ag_st "$AGD/ign.md")" ] && ! grep -qF "$AGD/ign.md" <<<"$ag_ns" && grep -qx rendered "$AGC/$AGD/ign.md"; then
+  ok "ag-ignored: an untracked, ignored definition rendered since the pull began is in no NOTE and not in the commit"
+else
+  bad "ag-ignored: rc=$ag_rc status '$(ag_st "$AGD/ign.md")' notes: $(grep '^NOTE deliver' "$WORK/ag-1.out" | tr '\n' '|' | cut -c1-400)"
+fi
+if ag_ran && ! grep -qF "$AGD/clean.md" <<<"$ag_line" && grep -qxF "M	$AGD/clean.md" <<<"$ag_ns" && [ -z "$(ag_st "$AGD/clean.md")" ]; then
+  ok "ag-clean: a definition clean when the pull began and rendered since is committed and not named"
+else
+  bad "ag-clean: rc=$ag_rc status '$(ag_st "$AGD/clean.md")' commit: $(tr '\n\t' '| ' <<<"$ag_ns" | cut -c1-300)"
+fi
+# ag-remedy: the git add the NOTE printed, run as printed, then deliver again.
+ag_cmd="$(sed -n 's/^[^`]*`\(git add -- [^`]*\)`.*$/\1/p' <<<"$ag_line")"
+if [ -n "$ag_cmd" ]; then ( cd "$AGC" && eval "$ag_cmd" ) || bad "ag-remedy: '$ag_cmd' failed"; fi
+deliver_run ag "$AG/dist" "$AGB" "$AGC" "$AGT"; ag2_rc=$?
+ag_ns2="$(world_git -C "$AGC" show --name-status --format= HEAD)"
+if [ -n "$ag_cmd" ] && [ "$ag2_rc" = 0 ] && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/ag-deliver.out" && ! grep -q '^NOTE deliver-agents-uncommitted' "$WORK/ag-deliver.out" \
+   && grep -qxF "M	$AGD/dev.md" <<<"$ag_ns2" && grep -qxF "M	$AGD/qa.md" <<<"$ag_ns2" && [ -z "$(ag_st "$AGD/dev.md")$(ag_st "$AGD/qa.md")" ] \
+   && [ "$(world_git -C "$AGC" rev-parse "HEAD:$AGD/dev.md")" = "$(world_git -C "$AGC" hash-object --no-filters -- "$AGD/dev.md")" ] && [ "$(ag_st "$AGD/unch.md")" = " M $AGD/unch.md" ]; then
+  ok "ag-remedy: the git add the NOTE prints, run as printed, then deliver again: both definitions are committed whole, no NOTE of this kind prints, and an unnamed definition stays out"
+else
+  bad "ag-remedy: cmd '$ag_cmd' rc=$ag2_rc out: $(tr '\n' '|' < "$WORK/ag-deliver.out" | cut -c1-400) commit: $(tr '\n\t' '| ' <<<"$ag_ns2" | cut -c1-300) err: $(head -c 300 "$WORK/ag-deliver.err")"
 fi
 # register-unstaged: the register, an UNSTAGED edit dirty at the snapshot, is committed whole by the one deliver.
 reg=_bmad-output/ai-dlc-update/layer-adjudication-register.jsonl
@@ -2032,7 +2104,9 @@ printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexit 0\n' "$WORK/s3f2
 # adv: the F1-cms consumer's agent-definition check reports drift (a renderer whose --check exits 1), so the finish
 # prints WORKLIST agent-definitions; it runs after the stamp and is reported advisory, never withheld.
 printf '#!/usr/bin/env bash\necho "role dev: .claude/agents/dev.md is stale"\nexit 1\n' > "$S3/c/scripts/ai-dlc/render-agent-definitions.sh"
-ip_pull finish --carried-machinery-slice "$S3/dist" "$SB" "$S3/c" "$ST" > "$WORK/s3f.out" 2> "$WORK/s3f.err" < /dev/null; s3f_rc=$?
+copy_world s3 s3hk # the adv-hook cells' world
+# GIT_CONFIG_*: the row reads git's own hook path, so a core.hooksPath in the caller's global or system config must not reach this run.
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 ip_pull finish --carried-machinery-slice "$S3/dist" "$SB" "$S3/c" "$ST" > "$WORK/s3f.out" 2> "$WORK/s3f.err" < /dev/null; s3f_rc=$?
 s3_full() { world_git -C "$S3/dist" rev-parse -q --verify "$(s3_stamp "$1")^{commit}"; }
 if [ "$s3f_rc" = 0 ] && [ "$(s3_full commit)" = "$ST" ] && [ "$(s3_full skill_commit)" = "$ST" ] \
    && [ "$(s3_stamp version)" = 2.0.0 ] && [ "$(s3_stamp skill_version)" = 2.0.0 ] && [ ! -e "$S3/c/.claude/.ai-dlc-applying" ]; then
@@ -2047,17 +2121,44 @@ else
   bad "adv: finish rc=$s3f_rc stamp commit '$(s3_stamp commit)' marker=$([ -e "$S3/c/.claude/.ai-dlc-applying" ] && echo kept || echo gone) out: $(tr '\n' '|' < "$WORK/s3f.out" | cut -c1-300)"
 fi
 # adv-text: the row itself, read from the run directory's finish.out (an unmatched glob fails the cat). One line, all of it.
+# This world has no hook at the path git runs, so the row says so and names the path.
+AD_ON="Where this project's \`.githooks/pre-push\` is enabled, a push with the definitions still not current fails"
+AD_OFF="No executable pre-push hook is at the path git runs ("
 if cat "$S3/c/.git/ai-dlc-pull"/run-*/finish.out > "$WORK/s3f.fin" 2>/dev/null \
-   && awk -F'\t' 'BEGIN { e = "Detail: role dev: .claude/agents/dev.md is stale" }
+   && awk -F'\t' -v on="$AD_ON" -v off="$AD_OFF$S3/c/.git/hooks/pre-push)" 'BEGIN { e = "Detail: role dev: .claude/agents/dev.md is stale" }
         $1 == "WORKLIST" && $2 == "agent-definitions" { n++
           if (index($0, "a role file that changed under the copy a definition embeds") && index($0, ".githooks/pre-push") \
               && index($0, "pull.sh record") && !index($0, "hand-written definition alone") \
+              && index($0, "changed, added or removed") && index($0, "or the embedded copy was edited by hand") && !index($0, "cannot tell a hand edit") \
+              && index($0, off) && !index($0, on) \
               && substr($0, length($0) - length(e) + 1) == e) good++ }
         END { exit !(n == 1 && good == 1) }' "$WORK/s3f.fin"; then
-  ok "adv-text: the agent-definitions row names the role-file cause, the pre-push step and pull.sh record, carries the check's Detail, and does not say hand-written definitions are left alone"
+  ok "adv-text: the agent-definitions row names the role-file cause, the pre-push step and pull.sh record, carries the check's Detail, gives each finding line its causes, says no executable hook is at the path git runs, and does not say hand-written definitions are left alone"
 else
-  bad "adv-text: row: $(awk -F'\t' '$1 == "WORKLIST" && $2 == "agent-definitions"' "$WORK/s3f.fin" 2>/dev/null | cut -c1-400)"
+  bad "adv-text: row: $(awk -F'\t' '$1 == "WORKLIST" && $2 == "agent-definitions"' "$WORK/s3f.fin" 2>/dev/null | cut -c1-2600)"
 fi
+# adv-hook-*: one world, one finish per hook state; each asserts the one row and the sentence that state gives.
+HK="$WORK/s3hk"
+adv_hook() { # adv_hook <id> <wanted sentence> <the other sentence> <what the state is>
+  local n
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 ip_apply --finish --carried-machinery-slice "$HK/dist" "$SB" "$HK/c" "$ST" > "$WORK/$1.out" 2> "$WORK/$1.err" < /dev/null
+  n="$(grep -c "^WORKLIST	agent-definitions	" "$WORK/$1.out")" || n=0
+  if [ "$n" = 1 ] && grep "^WORKLIST	agent-definitions	" "$WORK/$1.out" > "$WORK/$1.row" && grep -qF -- "$2" "$WORK/$1.row" && ! grep -qF -- "$3" "$WORK/$1.row"; then
+    ok "$1: $4: the agent-definitions row says: $2"
+  else
+    bad "$1: $4: $n row(s), wanted: $2 got: $(grep -o "Where this project[^,]*,\|No executable pre-push hook[^)]*)" "$WORK/$1.out" | tr '\n' '|') err: $(head -c 300 "$WORK/$1.err")"
+  fi
+}
+printf '#!/usr/bin/env bash\nexit 0\n' > "$HK/c/.git/hooks/pre-push" && chmod +x "$HK/c/.git/hooks/pre-push" && [ -z "$(git config -f "$HK/c/.git/config" --get core.hooksPath)" ] \
+  || { echo "FIXTURE BROKEN: cannot seed the .git/hooks/pre-push world" >&2; exit 2; }
+adv_hook adv-hook-git "$AD_ON" "$AD_OFF" "core.hooksPath unset and an executable .git/hooks/pre-push"
+mkdir -p "$HK/c/.githooks" && mv "$HK/c/.git/hooks/pre-push" "$HK/c/.githooks/pre-push" && world_git -C "$HK/c" config core.hooksPath .githooks \
+  || { echo "FIXTURE BROKEN: cannot seed the .githooks world" >&2; exit 2; }
+adv_hook adv-hook-path "$AD_ON" "$AD_OFF" "core.hooksPath .githooks and an executable .githooks/pre-push"
+chmod -x "$HK/c/.githooks/pre-push"
+adv_hook adv-hook-noexec "$AD_OFF$HK/c/.githooks/pre-push)" "$AD_ON" "a .githooks/pre-push git is pointed at with no exec bit"
+if grep -qF -- 'chmod +x .githooks/pre-push' "$WORK/adv-hook-noexec.row"; then ok "adv-hook-noexec: that row gives the chmod for the missing exec bit"
+else bad "adv-hook-noexec: the row does not carry: chmod +x .githooks/pre-push; got: $(grep -o "this project's [^;]*pre-push. \(is enabled\|runs when\)[^.]*" "$WORK/adv-hook-noexec.row" | head -1)"; fi
 ip_pull finish "$WORK/s3f2/dist" "$SB" "$WORK/s3f2/c" "$ST" > "$WORK/s3f2.out" 2> "$WORK/s3f2.err" < /dev/null; s3f2_rc=$?
 if [ "$s3f2_rc" = 3 ] && grep -q "^DECIDE finish-unapplied $SENT_REL withheld\$" "$WORK/s3f2.out" && ! grep -q 'finish-base-unverified' "$WORK/s3f2.out" \
    && [ "$(git hash-object "$WORK/s3f2/c/.claude/.ai-dlc-version")" = "$s3f2_st0" ] && [ -e "$WORK/s3f2/c/.claude/.ai-dlc-applying" ]; then
@@ -2515,9 +2616,11 @@ mkdir -p "$HRD/core/skills/ai-dlc/steps" "$HRD/core/session-driver" && world_git
   && prd_consumer_commit "$HRC" >/dev/null && deliver_env hr \
   && printf '\nOPERATOR NOTE before the pull.\n' >> "$HRC/$HR_OVR/SKILL__Rule-9.md" \
   || { echo "FIXTURE BROKEN: cannot build world hr" >&2; exit 2; }
+copy_world hr hrn; copy_world hr hro   # hr-l: the world before any apply, so with no snapshot
 # hr_base_sha <file>: the remedy, base_sha written as the frontmatter's second line.
 hr_base_sha() { awk -v b="$HRB" 'NR == 2 { print "base_sha: " b } { print }' "$1" > "$1.new" && mv -f "$1.new" "$1"; }
 ip_pull apply "$HRD" "$HRB" "$HRC" "$HRT1" > "$WORK/hr-t1.out" 2> "$WORK/hr-t1.err" < /dev/null; hr1_rc=$?
+copy_world hr hrs; copy_world hr hrx   # hr-l: the world after T1's apply, so with its snapshot
 hr_r9_head="$(world_git -C "$HRC" show "HEAD:$HR_OVR/SKILL__Rule-9.md" | awk -v b="$HRB" 'NR == 2 { print "base_sha: " b } { print }')"
 hr_base_sha "$HRC/$HR_OVR/SKILL__Rule-8.md" && hr_base_sha "$HRC/$HR_OVR/SKILL__Rule-9.md" \
   || { echo "FIXTURE BROKEN: cannot write the base_sha remedies" >&2; exit 2; }
@@ -2874,6 +2977,78 @@ else
   bad "hr-k empty: rc $hre_a_rc/$hre_f_rc/$hre_d_rc notes $(hrk_notes hre) hrd notes $(hrk_notes hrd)"
 fi
 
+# hr-l: what apply and register-drift print when the hard-remedies record is not written. hrn: on an update branch with no snapshot, where no
+# record is ever kept. hrs: on an update branch with a snapshot. hrx: off one, with a snapshot. hro: off one, with none. The record's write
+# is refused by an mv on PATH that fails for that one target.
+mkdir -p "$WORK/hrl-bin" && printf '%s\n' '#!/usr/bin/env bash' 'for _a in "$@"; do _l="$_a"; done' \
+  'case "$_l" in */ai-dlc-pull/hard-remedies) echo "mv: injected failure" >&2; exit 1 ;; esac' "exec $(command -v mv) \"\$@\"" > "$WORK/hrl-bin/mv" \
+  && chmod +x "$WORK/hrl-bin/mv" || { echo "FIXTURE BROKEN: cannot write the hr-l mv shim" >&2; exit 2; }
+HRL_NEW="pull: no dirty snapshot is recorded (this pull is on an ai-dlc-update/* branch), so no hard-remedies record is kept. deliver on this branch commits every changed path: the remedies, and any uncommitted or untracked file of your own. If you leave this branch and run apply again, a remedy still uncommitted counts as your own edit and is left out."
+HRL_OLD="pull: the hard-remedies record could not be written; a remedy made before a theirs change may be left out of deliver's commit"
+HRL_RD="pull: the files register-drift.sh wrote could not join the hard-remedies record; a theirs change before the next apply may leave them out of deliver's commit"
+hrl_apply() { ip_pull apply "$WORK/$1/dist" "$HRB" "$WORK/$1/c" "$HRT1" > "$WORK/$1-l.out" 2> "$WORK/$1-l.err" < /dev/null; }
+hrl_rd() { ip_pull register-drift "$WORK/$1/dist" "$HRB" "$WORK/$1/c" "$HRT1" skills/ai-dlc/steps/alpha.md > "$WORK/$1-lrd.out" 2> "$WORK/$1-lrd.err" < /dev/null; }
+# hrl_says <stderr file> <new|old|rd|none>: which of the three lines the run printed, whole, and no other.
+hrl_says() {
+  local n=0 o=0 r=0
+  ! grep -qxF -- "$HRL_NEW" "$1" || n=1; ! grep -qxF -- "$HRL_OLD" "$1" || o=1; ! grep -qxF -- "$HRL_RD" "$1" || r=1
+  case "$2$n$o$r" in new100|old010|rd001|none000) return 0 ;; esac; return 1
+}
+hrl_hard() { [ "$(grep -c '^HARD ' "$WORK/$1-l.out")" = 3 ]; }
+hrl_rec() { [ -f "$WORK/$1/c/.git/ai-dlc-pull/hard-remedies" ]; }
+hrl_snap() { [ -f "$WORK/$1/c/.git/ai-dlc-pull/dirty-snapshot" ]; }
+HRL_BR=ai-dlc-update/2.0.0-reconcile-20260101T000000Z
+for _n in hrn hrs; do world_git -C "$WORK/$_n/c" checkout -q -b "$HRL_BR" || { echo "FIXTURE BROKEN: cannot cut the $_n branch" >&2; exit 2; }; done
+rm -f "$WORK/hrs/c/.git/ai-dlc-pull/hard-remedies"
+hrl_snap hrs && hrl_snap hrx && ! hrl_snap hrn && ! hrl_snap hro \
+  && world_git init -q --bare "$WORK/hrn-origin.git" && world_git -C "$WORK/hrn/c" remote set-url origin "file://$WORK/hrn-origin.git" || { echo "FIXTURE BROKEN: the hr-l worlds" >&2; exit 2; }
+hrl_apply hrn; hrl_rc=$?
+if [ "$hrl_rc" = 3 ] && hrl_hard hrn && ! hrl_snap hrn && ! hrl_rec hrn && hrl_says "$WORK/hrn-l.err" new; then
+  ok "hr-l branch: an apply with HARD rows on an update branch with no snapshot says no record is kept there and what deliver commits, and does not say the record could not be written"
+else
+  bad "hr-l branch: rc=$hrl_rc hard=$(grep -c '^HARD ' "$WORK/hrn-l.out") err: $(head -c 700 "$WORK/hrn-l.err")"
+fi
+hrl_rd hrn; hrl_rc=$?
+if [ "$hrl_rc" = 0 ] && grep -q '^REGISTERED ' "$WORK/hrn-lrd.out" && ! hrl_rec hrn && hrl_says "$WORK/hrn-lrd.err" new; then
+  ok "hr-l register-drift: in the same state a register-drift that wrote its override prints the same line"
+else
+  bad "hr-l register-drift: rc=$hrl_rc out: $(tr '\n' '|' < "$WORK/hrn-lrd.out" | cut -c1-200) err: $(head -c 700 "$WORK/hrn-lrd.err")"
+fi
+# The line's claim: the remedies, the operator's own edit made before the pull and an untracked file are all in that branch's deliver commit.
+hr_base_sha "$WORK/hrn/c/$HR_R8" && hr_base_sha "$WORK/hrn/c/$HR_R9" && printf 'operator scratch\n' > "$WORK/hrn/c/control.txt" || { echo "FIXTURE BROKEN: the hrn remedies" >&2; exit 2; }
+deliver_run hrn "$WORK/hrn/dist" "$HRB" "$WORK/hrn/c" "$HRT1"; hrl_rc=$?
+if [ "$hrl_rc" = 0 ] && grep -q '^NOTE deliver-no-snapshot ' "$WORK/hrn-deliver.out" && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened' "$WORK/hrn-deliver.out" \
+   && [ "$(hrk_inc hrn "$HR_R8")$(hrk_inc hrn "$HR_R9")$(hrk_inc hrn "$HR_ALPHA")$(hrk_inc hrn control.txt)" = 1111 ] \
+   && grep -qx 'OPERATOR NOTE before the pull.' <<<"$(world_git -C "$WORK/hrn/c" show "HEAD:$HR_R9")" && [ -z "$(world_git -C "$WORK/hrn/c" status --porcelain=v1)" ]; then
+  ok "hr-l deliver: deliver on that branch commits the remedies, the operator's earlier edit and an untracked file, and leaves nothing changed"
+else
+  bad "hr-l deliver: rc=$hrl_rc left: $(world_git -C "$WORK/hrn/c" status --porcelain=v1 | tr '\n' '|' | cut -c1-300) out: $(tr '\n' '|' < "$WORK/hrn-deliver.out" | cut -c1-300) err: $(head -c 300 "$WORK/hrn-deliver.err")"
+fi
+hrl_apply hrs; hrl_rc=$?
+if [ "$hrl_rc" = 3 ] && hrl_hard hrs && hrl_rec hrs && grep -qxF "$HR_R8" "$WORK/hrs/c/.git/ai-dlc-pull/hard-remedies" && hrl_says "$WORK/hrs-l.err" none; then
+  ok "hr-l snapshot: the same apply on an update branch with a snapshot writes the record and prints neither line"
+else
+  bad "hr-l snapshot: rc=$hrl_rc record: $(tr '\n' '|' < "$WORK/hrs/c/.git/ai-dlc-pull/hard-remedies" 2>&1 | cut -c1-200) err: $(head -c 500 "$WORK/hrs-l.err")"
+fi
+PATH="$WORK/hrl-bin:$PATH" hrl_rd hrs; hrl_rc=$?
+if [ "$hrl_rc" = 0 ] && grep -q '^REGISTERED ' "$WORK/hrs-lrd.out" && grep -qx 'mv: injected failure' "$WORK/hrs-lrd.err" && hrl_says "$WORK/hrs-lrd.err" rd; then
+  ok "hr-l snapshot refused: on an update branch with a snapshot, a register-drift whose record write fails says the files could not join the record"
+else
+  bad "hr-l snapshot refused: rc=$hrl_rc err: $(head -c 700 "$WORK/hrs-lrd.err")"
+fi
+PATH="$WORK/hrl-bin:$PATH" hrl_apply hrx; hrl_rc=$?
+if [ "$hrl_rc" = 3 ] && hrl_hard hrx && grep -qx 'mv: injected failure' "$WORK/hrx-l.err" && hrl_says "$WORK/hrx-l.err" old; then
+  ok "hr-l refused: off an update branch, an apply whose record write fails says the record could not be written"
+else
+  bad "hr-l refused: rc=$hrl_rc hard=$(grep -c '^HARD ' "$WORK/hrx-l.out") err: $(head -c 700 "$WORK/hrx-l.err")"
+fi
+hrl_rd hro; hrl_rc=$?
+if [ "$hrl_rc" = 0 ] && grep -q '^REGISTERED ' "$WORK/hro-lrd.out" && ! hrl_snap hro && hrl_says "$WORK/hro-lrd.err" rd; then
+  ok "hr-l off-branch: off an update branch with no snapshot, register-drift says the files could not join the record"
+else
+  bad "hr-l off-branch: rc=$hrl_rc err: $(head -c 700 "$WORK/hro-lrd.err")"
+fi
+
 # ================================ pk-bind: the partial key's two excluded paths ==============================
 # pull-key.sh PK_REGISTER_REL / PK_DECISIONS_REL are the only paths a seeded round does not key on. They are safe only
 # while (1) layer-drift.sh (never seeded) reads the register at the SAME path, and (2) no other reconcile program a
@@ -2899,4 +3074,4 @@ else
 fi
 
 hook_twins
-report_end reconcile-pull-driver "$((163 + rw_n + oov_n + lg_n + ma_n + sf_n + fo_n + as_n))"
+report_end reconcile-pull-driver "$((183 + rw_n + oov_n + lg_n + ma_n + sf_n + fo_n + as_n))"

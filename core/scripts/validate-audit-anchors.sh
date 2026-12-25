@@ -148,7 +148,7 @@ esac
 # this script means "the anchor chain is wrong", and a caller must not read a typo as that.
 if [ "$MODE" = "close-record" ]; then
   case "$SPRINT" in
-    ''|*[!0-9]*) echo "validate-audit-anchors: --close-record needs <sprint-n> as a positive integer (got: '${SPRINT}')" >&2; exit 2 ;;
+    ''|*[!0123456789]*) echo "validate-audit-anchors: --close-record needs <sprint-n> as a positive integer (got: '${SPRINT}')" >&2; exit 2 ;;
   esac
   [ -n "$REASON" ] || { echo "validate-audit-anchors: --close-record needs <reason>. The schema's close_reason enum is the closed set." >&2; exit 2; }
   [ -n "$CLOSE_SHA" ] || { echo "validate-audit-anchors: --close-record needs <sha> — the commit the sprint actually stopped at. A close record without a resolvable anchor is the hole this mode exists to fill, not a smaller version of it." >&2; exit 2; }
@@ -158,7 +158,7 @@ fi
 # on. A wrong argument and an absent anchor are different findings and must not share an exit code.
 if [ "$MODE" = "prior-sprint-sha" ]; then
   case "$SPRINT" in
-    ''|*[!0-9]*) echo "validate-audit-anchors: --prior-sprint-sha needs <current-sprint-n> as a positive integer (got: '${SPRINT}')" >&2; exit 2 ;;
+    ''|*[!0123456789]*) echo "validate-audit-anchors: --prior-sprint-sha needs <current-sprint-n> as a positive integer (got: '${SPRINT}')" >&2; exit 2 ;;
   esac
   [ "$SPRINT" -ge 1 ] 2>/dev/null || { echo "validate-audit-anchors: --prior-sprint-sha needs <current-sprint-n> >= 1 (got: '${SPRINT}')" >&2; exit 2; }
 fi

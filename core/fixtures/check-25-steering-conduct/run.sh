@@ -1029,9 +1029,9 @@ w cite-window-poisoned "$CW_RCS" "0=1 1=1 " \
 
 # ===========================================================================
 # THE CLI CELLS (cells.decl). The validator run as a PROGRAM once per distinct CLI outcome: exit 0 with the --count
-# integer, exit 0 with the PASS report, exit 1 with the starvation report, exit 0 MATCH, exit 2 NOMATCH and exit 1 with
-# a FAIL refusal. One `FXCELL=<id> bash "$VALIDATOR"` start per outcome, each compared with the in-process call on the
-# same input: stdout, stderr and exit separately, byte for byte. A cell also asserts its own outcome (a positive
+# integer, exit 0 with the PASS report, exit 1 with the starvation report, exit 0 MATCH, exit 2 NOMATCH, exit 1 with
+# a FAIL refusal and exit 4 with an uncaught error. One `FXCELL=<id> bash "$VALIDATOR"` start per outcome, each compared with
+# the in-process call on the same input: stdout, stderr and exit separately, byte for byte. A cell also asserts its own outcome (a positive
 # conjunct, so two runs that both printed nothing cannot read as equivalent).
 echo
 echo "  -- cli cells --"
@@ -1066,6 +1066,10 @@ cell cli-violation 1 '~PASS  (D)' '~FAIL (A -- STARVATION): ' "the full report o
 cell cli-match 0 '~MATCH 2026-07-02T14:37:41Z' '~cite: scanned' "--cite of an authorized phrase" --dir "$AWORK/corpus" --cite "$CITE_AUTH" --authorized-at "$AUTH_TS" --quiet
 cell cli-nomatch 2 '=NOMATCH' '~no genuine operator message carried it' "--cite of a phrase said weeks before the authorization" --dir "$AWORK/corpus" --cite "$CITE_OLD" --authorized-at "$AUTH_TS" --quiet
 cell cli-refuse 1 - '~FAIL: dir not readable' "--dir naming a directory that does not exist" --dir "$ROOT/no-such-dir"
+# The starving session of cli-count with one damaged line after it. Status 1 is "nothing to examine" to the gate's row for
+# this check, so a run that crashed on a transcript holding a violation must not answer 1.
+{ cat "$ROOT/starves/session.jsonl"; printf '%s\n' '{"type":"assistant","timestamp":"2026-07-13T12:20:00.000Z","message":{"content":[null]}}'; } > "$ROOT/crash.jsonl"
+cell cli-crash 4 - '~FAIL: the check could not run' "--count over the same session with a line the program cannot read" --transcript "$ROOT/crash.jsonl" --count
 if ! cmp -s "$EQ/cli-match.cl.out" "$EQ/cli-nomatch.cl.out" && ! cmp -s "$EQ/cli-match.cl.rc" "$EQ/cli-nomatch.cl.rc" \
    && ! cmp -s "$EQ/cli-pass.cl.rc" "$EQ/cli-violation.cl.rc"; then
   ok_ cli-discriminate "the passing and the refusing inputs give different stdout and exit"

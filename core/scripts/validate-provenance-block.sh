@@ -777,7 +777,7 @@ def parse_block(block_text):
         # made every faithfully-copied example unparseable — the enum saw the comment text as
         # part of the value. That was true for as long as the examples have existed, and
         # nothing noticed, because nothing had ever run a taught example through this parser.
-        val = re.sub(r"\s+#.*$", "", val).strip()
+        val = re.sub(r"(^|\s+)#.*$" if FIELDS.get(key, {}).get("required") else r"\s+#.*$", "", val).strip()
         fields[key] = val
         last_key = key
     return fields, None

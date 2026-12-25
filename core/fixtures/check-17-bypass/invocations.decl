@@ -3,5 +3,5 @@
 6 *
 2 core/scripts/validate-provenance-block.sh
 2 core/scripts/validate-retro-evidence.sh
-18 inproc:core/scripts/validate-provenance-block.sh
+21 inproc:core/scripts/validate-provenance-block.sh
 15 inproc:core/scripts/validate-retro-evidence.sh

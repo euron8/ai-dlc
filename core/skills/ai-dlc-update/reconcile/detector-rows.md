@@ -1309,10 +1309,15 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
      `WORKLIST` rows are advisory: they print (`pull.sh finish` reports each as
      `DECIDE <kind> <path> advisory`), but they never hold the stamp or keep
      `.claude/.ai-dlc-applying`. Do their work before deliver. For `agent-definitions` that work is
-     `bash scripts/ai-dlc/render-agent-definitions.sh`: the check cannot tell a hand edit from a
-     role-file change, so look at any definition you edited before you render, and where the
+     `bash scripts/ai-dlc/render-agent-definitions.sh`. A line saying a definition embeds a stale
+     copy of its role file means a role file it embeds was changed, added or removed, or the
+     embedded copy was edited by hand. A DRIFTED line means a difference outside the embedded copy:
+     a hand edit elsewhere in the definition, a settings change or a renderer change. Neither line
+     tells its own causes apart, so look at any definition you edited before you render. Where the
      project's `.githooks/pre-push` is enabled a push with the definitions still not current fails
-     on its agent-definitions step.
+     on its agent-definitions step. When no executable hook is at the path git runs
+     (`git rev-parse --git-path hooks/pre-push`), the row says instead that no pre-push check stops a
+     push or a session on stale definitions, and names that path.
 
      The taught-schema check runs the consumer's `scripts/ai-dlc/sync-taught-schema.sh --check`
      and names a `WORKLIST taught-schema` row (each file whose generated example is stale; the remedy is

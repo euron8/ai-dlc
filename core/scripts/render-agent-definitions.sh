@@ -571,7 +571,7 @@ if [ "$MODE" = "check" ]; then
   [ -n "${missing// /}" ] && echo "FAIL: no .claude/agents/<role>.md for pinned role(s):${missing}"
   [ -n "${unmarked// /}" ] && echo "FAIL: .claude/agents/<role>.md is not a generated definition and a render overwrites it (to keep it, move it to a name that is no pinned role first), for:${unmarked}"
   [ -n "${drift// /}" ]   && echo "FAIL: .claude/agents/<role>.md has DRIFTED from aiDlcRoles for:${drift}"
-  [ -n "${drift_rf// /}" ] && echo "FAIL: .claude/agents/<role>.md embeds a stale copy of its role file, which changed since the last render, for:${drift_rf}"
+  [ -n "${drift_rf// /}" ] && echo "FAIL: .claude/agents/<role>.md embeds a stale copy of its role file (a role file it embeds was changed, added or removed, or the embedded copy was edited by hand), for:${drift_rf}"
   [ -n "${stale// /}" ]   && echo "FAIL: generated .claude/agents/<role>.md for role(s) no longer in aiDlcRoles:${stale}"
   [ -n "${stale_nodef// /}" ] && echo "FAIL: generated .claude/agents/<role>.md for role(s) still declared in aiDlcRoles that render no definition:${stale_nodef}"
   [ -n "${unresolved// /}" ] && echo "FAIL: unresolvable model key(s):${unresolved}"

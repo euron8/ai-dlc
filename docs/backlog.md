@@ -4819,7 +4819,9 @@ verify: manual
 
 **PARTIAL (v0.1412.0).** Batch 286, cluster AGENTDEFS. Items 4, 5 and 7 are built, item 9 is closed by a reading, item 10 is filed; items 2, 3, 6, 8 and 10 are open, so the entry stays open.
 
-Goal: no session after a pull runs on a stale agent definition without the lead having been told the true cause and the true effect of the remedy. One done condition: items 2, 3, 6, 8 and 10 are each built or closed by a reading.
+**PARTIAL (v0.1418.0).** Batch 286, cluster AGENTDEFS. Items 2, 3, 8 and 10 are built; item 6 is open, so the entry stays open, `verify: manual`.
+
+Goal: no session after a pull runs on a stale agent definition without the lead having been told the true cause and the true effect of the remedy. One done condition: item 6, the only item still open, is built or closed by the operator's decision.
 
 Occurrence: ai-dlc-e7's consumer rehearsal, 2026-12-23. A consumer installed at 1f9b893a9 was pulled to a commit that changes a role file. `pull.sh apply` and then `finish` exited 0, the stamp moved, and 19 definitions were byte-unchanged. The only signal was `DECIDE agent-definitions .claude/agents/ advisory`.
 
@@ -4832,12 +4834,20 @@ Consequence, narrower than first reported:
 Method: read from the code at 1f9b893a9 and from the reference consumer's committed record; neither the pull nor the hook was run for this entry. The owner's first call-site search was limited by file extension and could not see `core/git-hooks/pre-push`, so the premise first sent said that nothing in the pull's path gated stale definitions. It was corrected before the lead's ruling.
 
 Lead ruling (ai-dlc-99): an automatic render by the pull was designed and not built, because it is more mechanism than the defect carries. The pull still leaves the render to the lead.
+That ruling was the lead's, not the operator's: item 6 is OPEN and the decision is with the operator.
 
 Work list:
 
 1. BUILT. The advisory row and the two passages in `core/skills/ai-dlc-update/SKILL.md` and `core/skills/ai-dlc-update/reconcile/detector-rows.md` name the re-render command and the push that fails where the hook is enabled. The row also names the true causes, what the command overwrites, and that it does not clear an unresolvable model key. It no longer says that the command leaves hand-written definitions alone.
-2. OPEN. Where the hook is not enabled, only the advisory row speaks. Evidence: `scripts/install.sh:671-688` leaves `core.hooksPath` to the operator, and `core/skills/ai-dlc-update/reconcile/pull.sh:1877` pushes without checking for a hook.
-3. OPEN. A tracked definition that was dirty when the pull began and is then re-rendered can be pushed stale. Evidence: the row names the directory, deliver's selection does not take the file (`pull.sh:1427`), and the hook judges the working tree and passes, so the pushed commit keeps the stale copy.
+2. BUILT. Where no pre-push hook runs, only the advisory row speaks, and it did not say so. `agent_definitions_row` in `core/skills/ai-dlc-update/reconcile/apply.sh` now asks git for the path it runs (`git rev-parse --git-path hooks/pre-push`, not `core.hooksPath`, which a project can leave unset while `.git/hooks/pre-push` works). When no executable file is there, the row says that no pre-push check stops a push or a session on stale definitions, names the path, and says what enables this project's hook, its exec bit included. The row claims only that absent case. Known limit: an executable hook of another kind still gets the usual sentence, which speaks only of this project's `.githooks/pre-push`. Cases: `core/fixtures/reconcile-pull-driver` ids `adv-text`, `adv-hook-git`, `adv-hook-path`, `adv-hook-noexec`.
+3. BUILT, as disclosure only. A tracked definition that was already modified when the pull began and is then re-rendered is left out of deliver's commit, while the hook judges the working tree and passes, so a stale copy can be pushed. `deliver` (`pl_deliver_select` in `core/skills/ai-dlc-update/reconcile/pull.sh`) now prints `NOTE deliver-agents-uncommitted`, which names each tracked definition that carries the renderer's marker, was already modified when the pull began, has changed since and is left out of the commit. It gives the remedy: `git add` the named files and re-run deliver, which commits them whole, the operator's own edit included. What deliver selects is unchanged and nothing is refused. Known limits:
+   - A deleted definition is not named, because there is no marker to read. In general a path whose current content is absent, a symlink or unreadable is skipped.
+   - A file rewritten to exactly what was staged is not named, because `git add` would move nothing.
+   - It needs a version-2 snapshot; an older one holds no record of the file's content.
+   - It cannot fire where `.claude/agents` is ignored by git, which is the reference consumer's state (0 tracked definitions).
+   - The printed `git add --` names paths unquoted, so a marked file whose name holds a space gives a command that needs quoting by hand (a rendered role name cannot hold a space).
+
+   Cases: `core/fixtures/reconcile-pull-driver` ids `ag-note`, `ag-unchanged`, `ag-outside`, `ag-unmarked`, `ag-gone`, `ag-staged`, `ag-ignored`, `ag-clean`, `ag-remedy`.
 4. BUILT. The dispatch guard was silent when a prompt named the role path without ordering a Read, because the path alone counted as the citation. The guard (`dg_mention_only` in `core/hooks/ai-dlc-dispatch-guard.sh`) now puts the standing Read line at the head of the prompt of a definition-bound dispatch when all of these hold:
    - The prompt names this role's file with no Read order: no sentence naming `team-roles/<role>.md` has the whole word `read`, in any case, and the next sentence does not start `Read it`.
    - The session's snapshot of the definition is not a current carrier: it is missing, or its embedded contract is stale.
@@ -4853,11 +4863,11 @@ Work list:
    - A differing file named by no cause still reads DRIFTED, so a red check always names a definition.
 
    The two comparison rules, verbatim: "the remainder also drops the own region and, for `<r>-escalated`, the region of `<r>`, even when this render writes neither; a region for any OTHER role stays in the remainder and reads DRIFTED" and "the role-file line pair outside the markers counts as an own-region difference only when the target carries the other line of the pair; a pair line edited or deleted by hand reads DRIFTED". Exit codes and options are unchanged; write mode still overwrites and still deletes. Cases: `core/fixtures/agent-definition-render`, arms `check_names_both_causes`, `check_deleted_pair_line_beside_role_file_change`, `check_role_file_change_alone`, `check_hand_edit_alone`, `check_red_always_names_a_definition`, `unmarked_file_named_apart`, `declared_role_without_definition`, `removed_role_named_apart`, `settings_change_and_role_file_gone` and `base_sentence_moves_role_file_line_only`.
-6. OPEN. The automatic render: a `--check` variant that exits distinctly when role-file drift is the only finding, and `apply.sh` rendering on it. It needs item 5 first. Evidence, from the headers of `pull.sh` and not run: a render inside apply or finish is recorded by the pull-writes trap (`:610-618`) and taken by deliver's selection for a path that was clean at the snapshot (`:1289-1293`). Item 5 gives it the per-cause check lines; no distinct exit code was added (lead ruling).
+6. OPEN. The automatic render: `apply.sh` renders when role-file drift is the check's only finding. Whether to build it or close it is the operator's decision, not yet made. Finding: the smallest form is unsafe. The check cannot tell a changed role file from a hand-edited embedded copy, so an unguarded render would overwrite the hand edit, and where `.claude/agents` is ignored git holds no copy to restore. The guarded design, if it is built: render only when the role-file line is the check's sole finding AND each named definition's embedded region equals the role file as committed at HEAD before the pull; any miss prints today's row. Its cost is a new NOTE kind in `pull.sh`, a print clause at two `pull.sh` sites, and restated behaviour in `apply.sh`'s header, `detector-rows.md` and the update `SKILL.md`.
 7. BUILT. An untouched consumer got two `extra-executable` rows, for `gate_run.py` and `gate_adjudication.py`, because `scripts/install.sh` set the executable bit on every top-level file it copied from `core/scripts`. It now gives a top-level `core/scripts` file its executable bit from the index, as it already did for a nested one, with an explicit `chmod -x`, so a re-install clears a stale bit. Hand reading on an install into an empty directory: 111 executable top-level files before, 109 after, against 109 at 100755 and 2 at 100644 in the index. Known limit: a consumer installed earlier keeps the two bits until it re-runs `install.sh` or follows the row's own `chmod -x` remedy. Cases: `core/fixtures/schema-install-fallback` XB1, XB2.
-8. OPEN. `the hard-remedies record could not be written` prints when a pull starts on an `ai-dlc-update/*` branch with no snapshot and its report has a `HARD-` row. Evidence: `pull.sh:546-548` takes no snapshot on such a branch, `:890` refuses to write the record without one, and `:1071-1076` writes the record, and prints the message when that fails, only when the report has a `HARD-` row.
+8. BUILT. `the hard-remedies record could not be written` printed when a pull started on an `ai-dlc-update/*` branch, where the driver takes no snapshot and so keeps no record by design, and its report had a `HARD-` row. On such a branch with no snapshot, both places that print the warning (apply's, and the one after `register-drift`; `pl_hr_lost` in `core/skills/ai-dlc-update/reconcile/pull.sh`) now say that no record is kept there, that deliver on that branch commits every changed path, the operator's own uncommitted and untracked files included, and what happens to an uncommitted remedy if the lead leaves the branch and runs apply again. The old text prints in every other state, including an empty `register-drift` path list, which means the paths were lost. No case covers that last state. Exit codes are unchanged. Cases: `core/fixtures/reconcile-pull-driver`, the seven `hr-l` cells (branch, register-drift, deliver, snapshot, snapshot refused, refused, off-branch).
 9. CLOSED BY READING. The row was raised and worked: the reference consumer's commit 59be15db6 adds `_bmad-output/ai-dlc-update/reconcile-log-20261213T033018Z.md`, whose line 23 records the render of 19 definitions under `WORKLISTs worked`. Only the hand-written `agent-definitions` line in `pull-decisions.tsv` is absent (0 lines there, 1 in the control commit c43f70ebc). Not established: the engine's raw printed row for that pull (the lead's log is the evidence, not captured output), and why that lead wrote no pull-decisions line. An earlier pull, c915745e6, changed 4 role files and its log records no render; whether the row was raised there is not established.
-10. OPEN. The first work item of the second release: correct two sentences that item 5 made out of date. In `core/skills/ai-dlc-update/reconcile/apply.sh`, function `agent_definitions_row`, the advisory row says of the check "it cannot tell a hand edit from the other causes". In `core/skills/ai-dlc-update/reconcile/detector-rows.md`, the passage on the work of an `agent-definitions` row says "the check cannot tell a hand edit from". The check now names an embedded copy that differs from its role file, a file it did not generate and a role with no definition on lines of their own. The role-file line covers a role file that changed and a copy edited by hand; the DRIFTED line covers a hand edit elsewhere in the definition, a settings change and a renderer change. Neither file is edited in this release.
+10. BUILT. Item 5 made two sentences out of date: the advisory row (`agent_definitions_row` in `core/skills/ai-dlc-update/reconcile/apply.sh`) and the passage on an `agent-definitions` row in `core/skills/ai-dlc-update/reconcile/detector-rows.md` both said that the check cannot tell a hand edit from other causes. The renderer's own role-file line named one cause only, a role file that changed. All three now say that "a role file it embeds was changed, added or removed, or the embedded copy was edited by hand". The row and the passage also say what a DRIFTED line covers: a hand edit elsewhere in the definition, a settings change or a renderer change. Cases: `core/fixtures/reconcile-pull-driver` id `adv-text`; `core/fixtures/agent-definition-render` arm `check_role_file_change_alone`.
 
 Known limits: the hook itself renders an absent `.claude/agents/`, an absent renderer omits the hook step, and a project with no `aiDlcRoles` leaves both the row and the hook quiet.
 
@@ -5558,5 +5568,61 @@ Related: BL-1386, whose finish row gives the command.
 Step: n/a
 
 Provenance: batch 286, cluster STATEFILTER, owner ai-dlc-b4; id allocated by the lead.
+
+verify: manual
+
+## BL-1401 — shell checks that accept or pass when they should refuse
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: the scripts in the work list, all under `core/scripts/`.
+
+Goal: a check that could not read its input, or was handed a value it cannot use, says so and refuses. One done condition: each built item's arm sits in the fixture that owns the script and refuses the input shown below, and items 8, 9, 10 and 11 are each decided or built.
+
+Work list:
+
+1. BUILT. `validate-audit-anchors.sh --close-record` took a non-ASCII character for a sprint number. In a UTF-8 locale the shell's `[0-9]` follows the locale's sort order, and U+2185 sorts inside it. The test now names the ten digits. The same test for `--prior-sprint-sha` was changed too, so one file has one rule; that call already refused the character further on, so it was no false accept.
+2. BUILT. `validate-provenance-block.sh` read a required field whose value is only a comment (`lead_role: # todo`) as answered. It is now refused as present but empty. Only `lead_role` changes: it is the one required field without a pattern or a list of values. An optional or patterned field is read as before, because an emptied value would skip that field's own check. Newly refused as well: `lead_role: #2`. `PM # note` still reads `PM`, and `PM#2` still reads `PM#2`.
+3. BUILT. `partition-document.sh --shard-dir` handed out an adversarial pass that was already spent when the write ledger held a NUL byte or could not be read. The rows are now read as text whatever bytes the file holds, and a ledger that cannot be read is refused.
+4. BUILT. An `operator_authorization` whose timestamp does not parse made `validate-adversarial-convergence.sh --cycle-state` count the citation as verified. The lead writes that field. It is now refused in both modes, with a reason that quotes the timestamp. A genuine operator quote beside a timestamp that does not parse is refused too, until the timestamp is corrected.
+5. BUILT. When `validate-steering-budget.sh` crashed on a damaged transcript line it exited 1, which the gate reads as nothing to examine, so Check 25 was skipped over a transcript that held a violation. It now exits 4, which the gate reports as a failure, and says on stderr that this is not a violation. The damaged line stays in that session's transcript, so the check fails at each later gate of that session; a handoff to a new session starts a clean transcript.
+6. BUILT. `validate-handoff-evidence.sh` read a story it could not open as an empty one, so `--strategy`, `--smoke` and `--render-dar --check` passed it. This held for an untracked file without read permission and for a tracked story whose git object is there but cannot be read. Both are now `UNEVALUABLE`, exit 2.
+7. BUILT. `validate-handoff-evidence.sh --render-dar` left out the passed or failed count, and said nothing, when the `record-only-diff.sh` beside it could not answer. It now refuses with the same sentence and exit as the handoff mode; both modes call one function.
+8. OPEN, the operator's decision. A check that could not run reads as no finding in two places.
+   - With node absent, or with the operator-record predicate crashing, `validate-adversarial-convergence.sh --cycle-state` counts an operator citation and a timed decision as resolved without checking them. Shown: exit 3 `DIVERGENT` or `CAPPED` with node, exit 0 `RESOLVED` without it. The script states this as its posture ("Tooling error (e.g. node absent), not a NOMATCH. Same two-tier posture."), and the gate, which does not pass `--cycle-state`, refuses.
+   - A missing node reads as a skipped Check 25 row. Shown: `GATE-RESULT 25 SKIP reason=rc1 FAIL: node is required`. By reading, no other gate row requires node outright.
+9. OPEN. The class behind item 1: a letter or digit range in a shell `case` test follows the locale. Measured under en_US.UTF-8: `[0-9a-f]` accepts `B`, and `[a-z]` accepts `B`, `F` and `é`; under C all are refused. About 459 shell `case` lines in 108 scripts carry a range (an approximate scan), and many of those scripts set the C locale first. These lines, in ten files that do not set it themselves, were named by reading only and none was run: `gate-transition.sh:134`, `:135` and `:136`, `retro-gate.sh:65`, `deploy-validate-run.sh:97`, `architecture-close.sh:56`, `dispatch-story.sh:46`, `content-seal.sh:585`, `validate-gate-adjudication.sh:382`, `validate-h2-attestation.sh:145`, `validate-spawn-ledger.sh:469`, `timed-decision.sh:251` (line numbers at d59c71b1c).
+10. OPEN. The taught line `lead_role: <the step file …>`, left unfilled, passes `validate-provenance-block.sh` in artifact mode (measured), while the merge refuses a value in `<…>`.
+11. OPEN, read, not edited here. The gate step's text for Check 25, `core/skills/ai-dlc/steps/gate-validation.md:2504` ("**On FAIL.** The validator names the offending calls."), has no line for a FAIL caused by the check crashing (status 4), which names no call; the remedy is only on the script's own error line (not a violation; hand off to a new session).
+
+**PARTIAL (v0.1418.0).** Batch 286, owner ai-dlc-99. Items 1 to 7 are built; items 8, 9, 10 and 11 are open, so the entry stays open, `verify: manual`.
+
+Result, items 1 to 7: the real scripts on one input each, before and after.
+
+| Item | Input | Before | After |
+|---|---|---|---|
+| 1 | `--close-record` with U+2185, en_US.UTF-8 | exit 0, `sprint: ↅ` written | exit 2, file unchanged |
+| 2 | `lead_role: # todo` | exit 0 | exit 1, present but EMPTY |
+| 3 | the spent pass's row, then a line with a NUL byte | exit 0, the pass handed out | exit 2, the pass is spent |
+| 3 | a ledger without read permission | exit 0, the pass handed out | exit 2, cannot read the write ledger |
+| 4 | a timestamp of `2026-13-45T99:99:99Z`, `--cycle-state` | exit 0, `RESOLVED` | exit 3, `STALLED` |
+| 5 | `--count` over a violation and a damaged line | exit 1 | exit 4 |
+| 6 | an untracked story without read permission, `--strategy` | exit 0, `strategy OK` | exit 2, `UNEVALUABLE` |
+| 6 | a tracked story whose git object cannot be read, `--strategy` | exit 0, `strategy OK` | exit 2, `UNEVALUABLE` |
+| 7 | `--render-dar` beside a one-line `record-only-diff.sh` | exit 0, no count | exit 2, `UNEVALUABLE` |
+
+Each has an arm, except the ledger without read permission, which was proved by a hand probe only: an arm would cost a further run of the script.
+
+Looked at and not a defect:
+
+- `validate-scope-confirmation.sh` exits 3 when a timed decision cannot be verified. The gate reports `GATE-RESULT 34 FAIL … rc=3`, as it does for exit 1.
+- `validate-handoff-evidence.sh` loses the `WARN head-tree` line when a head's tree object is missing. The exit is 0 with and without it, so a warning is lost and no refusal.
+- A NUL byte in a capture whose count is rendered puts `Binary file (standard input) matches` where the count belongs. `--check` and the handoff mode exit 0 with and without it: no check reads the count.
+- A `git diff` that fails once in `validate-handoff-evidence.sh` and not at the same script's earlier, identical call. It was shown only by an injected failure of that one call.
+- A comment-only `sha:` in the audit anchors file is refused already (exit 1, `does not match ^\S+$`).
+
+Left as it is: `stamp-story-provenance.sh` keeps its own copy of the comment rule and still reads `lead_role: # todo` as a value. The validator refuses the story it stamps, so the verdict is the same.
+
+Step: n/a
+
+Provenance: batch 286, owner ai-dlc-99; reported by the owners of four other releases in the batch, shown by three read-only hands on the real scripts at d59c71b1c.
 
 verify: manual

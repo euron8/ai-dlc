@@ -289,6 +289,7 @@
 #      no unbounded wait sequence
 #   1  a violation was found, or input unreadable
 #   3  a flag that takes a value was given last with none
+#   4  the check could not run (an uncaught error)
 
 sb_main() {
 set -u
@@ -536,7 +537,7 @@ const fs = require("fs"), path = require("path");
 // execution would continue, so no exit call may sit inside one.
 const SB_LEAVE = Symbol("leave");
 process.exit = (c) => { process.exitCode = c === undefined ? 0 : c; throw SB_LEAVE; };
-process.on("uncaughtException", (e) => { if (e !== SB_LEAVE) { console.error(e && e.stack ? e.stack : e); process.exitCode = 1; } });
+process.on("uncaughtException", (e) => { if (e !== SB_LEAVE) { console.error(e && e.stack ? e.stack : e); console.error("FAIL: the check could not run (the uncaught error above). This is not a violation. If a damaged transcript line caused it, that line stays in this session's transcript: hand off to a new session, which starts a clean one."); process.exitCode = 4; } });
 const TH = +process.env.AI_DLC_TH, BUDGET = +process.env.AI_DLC_B;
 const MAX_BEATS = +process.env.AI_DLC_MB;
 const QUIET = process.env.AI_DLC_Q === "1";
@@ -1246,6 +1247,8 @@ if (CITE) {
     const v = zl.test(AUTH_AT) ? AUTH_AT + "Z" : AUTH_AT;
     authMs = Date.parse(v);
     if (Number.isNaN(authMs)) {
+      // The status stays 1, so the token is what lets a caller tell this input refusal from a run that failed.
+      console.log("NOMATCH-UNPARSEABLE-AT");
       console.error(`FAIL: --authorized-at "${AUTH_AT}" is not an ISO-8601 timestamp, so the citation window cannot be computed. Refusing rather than verifying unbounded.`);
       process.exit(1);
     }
@@ -1629,7 +1632,8 @@ if (CITE) {
     //   `<index><TAB><rc><TAB><o><TAB><e>` then <o> lines of that pair's stdout and <e> lines of
     //   its stderr, byte for byte what the single form prints for that quote alone (each console
     //   write ends in a newline, so a count of newlines is a count of lines).
-    // rc is the single form's exit: 0 MATCH, 2 NOMATCH, 1 a refusal or a crash of that pair.
+    // rc is 0 MATCH, 2 NOMATCH, 1 a refusal or a crash of that pair. It is the single form's exit except for a crash,
+    // where the single form exits 4.
     const util = require("util");
     const pairs = [];
     const seen = new Set();

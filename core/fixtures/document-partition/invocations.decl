@@ -2,4 +2,4 @@
 # `*` is run.sh and the four `cli` cells of cells.decl; the inproc row is every arm's drive plus the four cells' in-process sides.
 5 *
 4 core/scripts/partition-document.sh
-215 inproc:core/scripts/partition-document.sh
+216 inproc:core/scripts/partition-document.sh
