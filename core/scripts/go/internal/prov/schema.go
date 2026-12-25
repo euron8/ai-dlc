@@ -118,10 +118,15 @@ func extension(w base.World, o options) (data []byte, path string, found bool, e
 			}
 		}
 	}
-	if path == "" || !isFile(w, path) {
+	if path == "" {
 		return nil, "", false, nil
 	}
-	data, err = w.FS.ReadFile(path)
+	// One file: the one the path leads to with its links followed, the file the system opens under it.
+	phys, perr := base.PhysicalPath(w.FS, w.Cwd, path)
+	if perr != nil || !isFile(w, phys) {
+		return nil, "", false, nil
+	}
+	data, err = w.FS.ReadFile(phys)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, "", false, nil
 	}

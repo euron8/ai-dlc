@@ -18,28 +18,34 @@ func init() {
 	})
 }
 
-// subject reads one file a stamp is about. exit is 0 with the text; 1 when the file is not there; 2 when
-// it is there and cannot be read as text.
-func subject(w base.World, what, p string) (raw []byte, text string, mode uint32, exit int, why string) {
-	st, err := w.FS.Stat(p)
+// subject reads one file a stamp is about. The path is resolved ONCE, links followed as the system follows
+// them, and that one resolved path is what is read here and written later: a path that steps back out of a
+// linked directory must not be read beside the link and written beside the link's target. exit is 0 with
+// the text; 1 when the file is not there; 2 when it is there and cannot be read as text.
+func subject(w base.World, what, p string) (phys string, raw []byte, text string, mode uint32, exit int, why string) {
+	phys, err := base.PhysicalPath(w.FS, w.Cwd, p)
+	var st base.Info
+	if err == nil {
+		st, err = w.FS.Stat(phys)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, "", 0, 1, what + " not found: " + p
+		return "", nil, "", 0, 1, what + " not found: " + p
 	}
 	if err != nil {
-		return nil, "", 0, 2, fmt.Sprintf("%s %s: %v", what, p, err)
+		return "", nil, "", 0, 2, fmt.Sprintf("%s %s: %v", what, p, err)
 	}
 	if st.IsDir {
-		return nil, "", 0, 2, fmt.Sprintf("%s %s is a directory", what, p)
+		return "", nil, "", 0, 2, fmt.Sprintf("%s %s is a directory", what, p)
 	}
-	raw, err = w.FS.ReadFile(p)
+	raw, err = w.FS.ReadFile(phys)
 	if err != nil {
-		return nil, "", 0, 2, fmt.Sprintf("%s %s cannot be read: %v", what, p, err)
+		return "", nil, "", 0, 2, fmt.Sprintf("%s %s cannot be read: %v", what, p, err)
 	}
 	text, ok := Text(raw)
 	if !ok {
-		return nil, "", 0, 2, fmt.Sprintf("%s %s is not UTF-8 text", what, p)
+		return "", nil, "", 0, 2, fmt.Sprintf("%s %s is not UTF-8 text", what, p)
 	}
-	return raw, text, st.Mode, 0, ""
+	return phys, raw, text, st.Mode, 0, ""
 }
 
 // seriesPass resolves --series: the highest pass among the files in the prefix's directory whose names
@@ -50,13 +56,19 @@ func seriesPass(w base.World, prefix string) (pass string, exit int, why string)
 	if listed == "" {
 		listed = "."
 	}
-	names, err := w.FS.ReadDir(listed)
+	// The directory listed is the one the prefix leads to with its links followed, so the pass picked here is
+	// the file the stamp then reads under the same name.
+	var names []string
+	phys, err := base.PhysicalPath(w.FS, w.Cwd, listed)
+	if err == nil {
+		names, err = w.FS.ReadDir(phys)
+	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", 2, fmt.Sprintf("--series '%s': %s cannot be listed: %v", prefix, listed, err)
 	}
 	var files []string
 	for _, n := range names {
-		if strings.HasPrefix(n, stem) && !(stem == "" && strings.HasPrefix(n, ".")) && isFile(w, dir+n) {
+		if strings.HasPrefix(n, stem) && !(stem == "" && strings.HasPrefix(n, ".")) && isFile(w, phys+"/"+n) {
 			files = append(files, n)
 		}
 	}
@@ -78,7 +90,12 @@ func names(w base.World, ref, p string) bool {
 		cands = []string{w.Cwd + "/" + ref, w.Root + "/" + ref}
 	}
 	for _, c := range cands {
-		if same, err := w.FS.SameFile(c, p); err == nil && same {
+		// Each candidate is resolved the way the story was, so the two are compared as the system sees them.
+		phys, err := base.PhysicalPath(w.FS, w.Cwd, c)
+		if err != nil {
+			continue
+		}
+		if same, err := w.FS.SameFile(phys, p); err == nil && same {
 			return true
 		}
 	}
@@ -86,12 +103,8 @@ func names(w base.World, ref, p string) bool {
 }
 
 // artifactName is what a story's block names the story by: its path from the project root, links
-// resolved; a story outside the root keeps the path the caller gave.
-func artifactName(w base.World, story string) string {
-	phys, err := base.PhysicalPath(w.FS, w.Cwd, story)
-	if err != nil {
-		return story
-	}
+// resolved; a story outside the root keeps the path the caller gave. phys is the story's resolved path.
+func artifactName(w base.World, phys, story string) string {
 	root, err := base.PhysicalPath(w.FS, w.Cwd, w.Root)
 	if err != nil {
 		return story
@@ -100,15 +113,6 @@ func artifactName(w base.World, story string) string {
 		return rel
 	}
 	return story
-}
-
-// writeWhole replaces a file's content through its physical path, so a link stays a link, keeping its mode.
-func writeWhole(w base.World, p string, data []byte, mode uint32) error {
-	phys, err := base.PhysicalPath(w.FS, w.Cwd, p)
-	if err != nil {
-		return err
-	}
-	return w.FS.WriteFile(phys, data, mode)
 }
 
 // Stamp is the verb `provenance stamp`: write the terminal pass's block onto each story, or with --check
@@ -143,7 +147,7 @@ func Stamp(w base.World, args []string) base.Result {
 			return fail(exit, RuleStamp, a.Series, why)
 		}
 	}
-	passRaw, passText, passMode, exit, why := subject(w, "terminal pass file", pass)
+	passPhys, passRaw, passText, passMode, exit, why := subject(w, "terminal pass file", pass)
 	if exit != 0 {
 		return fail(exit, RuleAbsent, pass, why)
 	}
@@ -153,26 +157,27 @@ func Stamp(w base.World, args []string) base.Result {
 	}
 
 	type story struct {
-		path string
+		path string // as the caller gave it, for messages
+		phys string // the one file that was read, and the one that is written
 		mode uint32
 		ans  storyAnswer
 	}
 	var stories []story
 	var unbound []string
 	for _, sp := range a.Stories {
-		_, text, mode, exit, why := subject(w, "story file", sp)
+		phys, _, text, mode, exit, why := subject(w, "story file", sp)
 		if exit != 0 {
 			return fail(exit, RuleAbsent, sp, why)
 		}
-		if plan.OneShot && !names(w, plan.Pass.Get("artifact"), sp) {
+		if plan.OneShot && !names(w, plan.Pass.Get("artifact"), phys) {
 			unbound = append(unbound, sp)
 			continue
 		}
 		artifact := storyArtifact(s, text)
-		if !names(w, artifact, sp) {
-			artifact = artifactName(w, sp)
+		if !names(w, artifact, phys) {
+			artifact = artifactName(w, phys, sp)
 		}
-		stories = append(stories, story{sp, mode, decideStory(s, plan, text, artifact)})
+		stories = append(stories, story{sp, phys, mode, decideStory(s, plan, text, artifact)})
 	}
 	if len(unbound) > 0 {
 		doing := "stamped"
@@ -206,7 +211,7 @@ func Stamp(w base.World, args []string) base.Result {
 	}
 	if plan.Backfill {
 		if data, changed := backfill(passRaw, passText, plan.Block, plan.ToolUseID); changed {
-			if err := writeWhole(w, pass, data, passMode); err != nil {
+			if err := w.FS.WriteFile(passPhys, data, passMode); err != nil {
 				return failed(pass, err)
 			}
 			wrote = append(wrote, pass)
@@ -218,7 +223,7 @@ func Stamp(w base.World, args []string) base.Result {
 		if st.ans.Current {
 			continue
 		}
-		if err := writeWhole(w, st.path, []byte(st.ans.New), st.mode); err != nil {
+		if err := w.FS.WriteFile(st.phys, []byte(st.ans.New), st.mode); err != nil {
 			return failed(st.path, err)
 		}
 		wrote = append(wrote, st.path)
