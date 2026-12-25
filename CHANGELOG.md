@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1420.0] - 2026-12-24
+
+### A failed test can no longer be stored as a pass by the test runner itself (BL-1399)
+
+- For anyone whose push runs its tests on a busy Mac. The bash that ships with macOS can answer a command with the result of an earlier one when a process number comes round again. In the sandboxed test runner this could turn a red test, a required file the test never used, or a refused start count into a pass, and the pass was stored and reused by later pushes. Those lines now keep their own result.
+- For the lead of a sprint: the hook that refuses edits after a failed gate had the same weakness. It could take a repair record with an unusable agent id, or an agent that was never dispatched, for a good one, and a verdict file it could not read for a readable one. It now keeps each result, also after the background helper it starts.
+- For a push that starts a background trace of its tests: the trace is no longer a child of the push, so its result cannot be taken for the result of a later step.
+- The tool that lists tests to trace again could list one as out of date that was not. It now keeps each result.
+- A test whose inputs did not change keeps its recorded pass across this change to the runner, in a project and here. A test that declares the whole runner file as an input runs again. Such a pass has the guarantee it had when it was recorded; the test is judged by the repaired runner the next time it runs.
+- In this repository only: the last lines of a push no longer count such a reused pass as PENDING, and a test now covers the plain "all gates green" line.
+- How it was tested: the repeated number was forced by hand on a bash built from Apple's published source, with the old line and with the new one. Each old line gave a wrong answer and no new line did.
+
 ## [0.1419.0] - 2026-12-24
 
 ### An update pull is less likely to read a failed step as passed (BL-1397)

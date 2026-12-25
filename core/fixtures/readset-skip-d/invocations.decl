@@ -4,4 +4,4 @@
 0 core/git-hooks/pre-push
 0 core/scripts/derive-fixture-readsets.sh
 # BL-878 (c): every pool-span and deriver-span drive is paired with fx_inproc naming the program the span was cut from; one counted run.
-129 inproc:core/git-hooks/pre-push
+133 inproc:core/git-hooks/pre-push

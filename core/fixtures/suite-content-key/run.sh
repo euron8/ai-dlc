@@ -436,6 +436,13 @@ if bl954_okw2 "$BR2"; then ok "W2 key matched its record: the banner names the c
 else bad "W2 the content-key world's banner/log is wrong: $(printf '%s' "$BR2" | tail -6 | tr '\n' '|')"; fi
 if [ -n "$(bl954_banner "$BR1")" ] && [ "$(bl954_banner "$BR1")" != "$(bl954_banner "$BR2")" ]; then ok "W1 and W2 banners differ, each matching its own log line (MISS and HIT)"
 else bad "W1 and W2 banners are identical or empty: a banner that cannot tell the arms apart"; fi
+# W0 THE PLAIN BANNER IS IN THE SPAN: a suite that RAN (SUITE_SKIPPED=0) prints the plain line from the same SUITE_BANNER
+# span, with the pending note it was given and no skip clause. W1 and W2 leave the span before that line.
+sed -n '/^# SUITE_BANNER_BEGIN$/,/^# SUITE_BANNER_END$/p' "$BHOOK" > "$BW/banner0"
+BR0="$( SUITE_SKIPPED=0; SUITE_SKIP_CAUSE=""; pending_note=" -- W0 NOTE"; . "$BW/banner0" 2>&1 )"
+if grep -qxF 'pre-push: all gates green -- W0 NOTE.' <<< "$BR0" && ! grep -qF 'FIXTURE SUITE SKIPPED' <<< "$BR0"; then
+  ok "W0 a suite that ran: the banner span prints the plain 'all gates green' line with its pending note and no skip clause"
+else bad "W0 the banner span printed no plain 'all gates green' line for a suite that ran: [$(tr '\n' '|' <<< "$BR0")]"; fi
 # --- BL-998. A WHOLE-SUITE HIT NAMES THE PENDING FIXTURES IT SKIPPED, FROM THE RECORD'S OWN SNAPSHOT --------
 # Every fixture is skipped on a HIT, so its PENDING counts come from line 2 of the key record, written at the green
 # write beside the key. W2P's snapshot names alpha=3 and not beta while the per-fixture key records say alpha 0 and
@@ -473,6 +480,10 @@ else bad "W1P the green write's snapshot is wrong: $(sed -n '/^---REC---$/,/^---
 #   pend     the record with `#pending 2`   -> skipped on a counted pass, 0 PENDING
 #   legacy   the record with no `#pending`  -> the same
 #   nostore  the record against an empty counted store -> 1 PENDING, named (the step CAN report PENDING)
+# and then, the world's runner given a code edit inside HR_SANDBOX and the record the NEW span's row, while the entry
+# stays the one the old runner wrote (BL-1399):
+#   carry    READSET_RUNNER_CARRY pairs the old span with the new one -> skipped on a counted pass, 0 PENDING
+#   nocarry  no pair                                                  -> 1 PENDING, named
 HRS="$DIST/core/scripts/hermetic-run.sh"
 [ -f "$HRS" ] || broken "no core/scripts/hermetic-run.sh at $DIST"
 echo "HERMETIC-CONSUMED core/scripts/hermetic-run.sh"
@@ -500,7 +511,16 @@ fail=0; PENDING_N=0
 AI_DLC_VERDICT_STORE="$t.vs/counted-x"; [ "$v" = nostore ] && AI_DLC_VERDICT_STORE="$t.vs0/counted-x"
 export AI_DLC_VERDICT_STORE
 FXCOUNT_DIR="$sp/fxc"; KEYS_DIR="$sp/keys"; mkdir -p "$FXCOUNT_DIR" "$KEYS_DIR"
-{ printf '#format k1\n#state ok\n#tools canonical\n'; [ "$v" = legacy ] || printf '#pending 2\n'; cat "$t.rows"; } > "$KEYS_DIR/dc.key"
+rows="$t.rows"
+case "$v" in carry|nocarry)
+  # The old span sha is the row the old runner printed; the new one is the hook's readset_span_sha over the edited runner.
+  hk='core/scripts/hermetic-run.sh#HR_SANDBOX'
+  o="$(K="$hk" awk -F'\t' '$1 == ENVIRON["K"] { print $2 }' "$rows")"; n="$(readset_span_sha core/scripts/hermetic-run.sh HR_SANDBOX)"
+  [ "${#o}" -eq 64 ] && [ "${#n}" -eq 64 ] && [ "$o" != "$n" ] || { echo "DRIVER: the runner edit moved no span ($o $n)"; exit 3; }
+  K="$hk" N="$n" awk -F'\t' '$1 == ENVIRON["K"] { print $1 "\t" ENVIRON["N"]; next } { print }' "$rows" > "$sp/rows"; rows="$sp/rows"
+  READSET_RUNNER_CARRY=""; [ "$v" = nocarry ] || READSET_RUNNER_CARRY="$o:$n" ;;
+esac
+{ printf '#format k1\n#state ok\n#tools canonical\n'; [ "$v" = legacy ] || printf '#pending 2\n'; cat "$rows"; } > "$KEYS_DIR/dc.key"
 inproc_pending_step; echo "STEP-RC $?"
 DRV
 ip_run() { bash "$BW/drvip.sh" "$1" "$IPW" "$2" "$BW/ipsp.$3.$2" 2>&1; } # <hook> <variant> <tag>
@@ -509,11 +529,15 @@ IP_PN='   1 declared fixture(s): 0 counted this push, 0 skipped on a counted pas
 ip_ok() { # ip_ok <output> <variant>: the variant's own predicate
   grep -q 'STEP-RC 0' <<< "$1" || return 2
   case "$2" in
-    pend|legacy) grep -qxF "$IP_VS" <<< "$1" && ! grep -q '^   PENDING (no counted run' <<< "$1" ;;
-    nostore) grep -qxF "$IP_PN" <<< "$1" && grep -qxF '   PENDING (no counted run under this judge): dc' <<< "$1" ;;
+    pend|legacy|carry) grep -qxF "$IP_VS" <<< "$1" && ! grep -q '^   PENDING (no counted run' <<< "$1" ;;
+    nostore|nocarry) grep -qxF "$IP_PN" <<< "$1" && grep -qxF '   PENDING (no counted run under this judge): dc' <<< "$1" ;;
   esac
 }
-for _v in pend legacy nostore; do
+for _v in pend legacy nostore carry nocarry; do
+  if [ "$_v" = carry ]; then   # one edit of the world's runner, kept for nocarry
+    sed 's/^HR_ROOT_OPT=""$/HR_ROOT_OPT=""; : x/' "$HRS" > "$IPW/core/scripts/hermetic-run.sh"
+    ! cmp -s "$HRS" "$IPW/core/scripts/hermetic-run.sh" || broken "step 3b carry: the runner edit did not apply"
+  fi
   _o="$(ip_run "$BHOOK" "$_v" base)"
   if ip_ok "$_o" "$_v"; then ok "step 3b $_v: $(grep -E '^   1 declared|^   PENDING \(' <<< "$_o" | tr '\n' ' ')"
   else bad "step 3b $_v is wrong: $(printf '%s' "$_o" | tail -4 | tr '\n' '|')"; fi

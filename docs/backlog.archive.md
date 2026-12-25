@@ -56706,3 +56706,43 @@ Step: n/a
 Provenance: batch 286, owner ai-dlc-3d.
 
 verify: sh bash core/scripts/pool-run.sh artifact-derivations >/dev/null 2>&1
+## BL-1399 — a lost failure in the suite runner and the hooks can be stored or read as a pass
+
+**LANDED (v0.1420.0).** Batch 286, cluster HOOKEDIT. The sandboxed test runner, both push hooks, the gate-repair guard and the read-set tracer keep the status of each command listed below, and a pass recorded under an earlier runner text is still reused.
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: `core/scripts/hermetic-run.sh`, `.githooks/pre-push` and `core/git-hooks/pre-push` (I66 binds the runner as one program), `core/hooks/ai-dlc-gate-remediation-guard.sh`.
+
+Goal, one done condition: every site listed below is repaired, or recorded as forced clean with the case that was forced, and both readers of a carried pass (the push's store reader and the pending count) are shown to work on the shipping tree.
+
+What was wrong. The bash of macOS can answer a command with the exit status of an earlier child when the system gives both the same process number. Two shapes:
+
+- A plain command (`cmd`, `if cmd`, `cmd || x`, a function's last command) can read the status of the child that ran just before it. This holds inside `( )`, `$( )` and `{ } &` too. `( cmd )`, `$(exec cmd)` and `( a && exec cmd )` keep the status.
+- After a `&` child that has ended and that no `wait <pid>`, `jobs` or `disown` has collected, every form can lose it. A child started inside `( ... & )` leaves nothing behind in the outer shell.
+
+What it could do here: a red fixture, a missing required input or a refused start count could be stored as a pass that later pushes reuse, and the guard on gate repairs could take a refused test for an accepted one.
+
+Work list:
+
+1. BUILT. The sandboxed runner, `core/scripts/hermetic-run.sh`: the line that starts the fixture replaces its subshell with `exec`, and the sentinel match, the start-count judge, the copies into the sandbox, the comparison of the two file populations and the test that excuses a consumer's SKIP each run in parentheses of their own. So do three further sites: the filter that drops the in-tree fixture's files when a run names another fixture directory, the sort of the pinned commits, and the listing and packing of those commits. The helper that runs git in the sandbox (`hr_sbgit`) replaces its subshell with git through `exec`, which covers its five kinds of call: init, the test that a pin arrived, the range refs, add and the seed commit. Left, not edited: the git call inside `readset_drop_ignored` (called at `:319`), because its text lives in a hook span that is part of the identity of every stored pass, so an edit there would void them all.
+2. BUILT. The runner's sandbox text is part of every declared fixture's key, so `READSET_RUNNER_CARRY` in both hooks pairs each of the four earlier texts with the new one. A fixture whose inputs did not change keeps its recorded pass across this edit; a fixture that declares the whole runner file as an input runs again.
+3. BUILT. The guard, `core/hooks/ai-dlc-gate-remediation-guard.sh`: the watcher of the scan-roots call is disowned as soon as it starts, which clears every later decision in the hook; and the conflict-marker test, the agent-id test, the transcript test and the read of the verdict file run in parentheses. Forced clean, not edited: the process substitution at `:773`.
+4. BUILT. Both hooks: the detached read-set trace is started by a subshell that ends at once, so it is no child of the hook. Forced clean, not edited: `.githooks/pre-push:300-302`, `core/git-hooks/pre-push:109-111` and `core/scripts/slot-pool.sh:692`.
+5. BUILT. Both hooks: the comment that says when the pool runs a traced fixture again (BL-1351, item 9, point 10).
+6. BUILT. The distribution hook's final banner: the plain `all gates green` line is inside the span that `core/fixtures/suite-content-key` runs, and the fixture now requires that line for a suite that ran.
+7. BUILT. `core/scripts/derive-fixture-readsets.sh`: the two greps that sort a fixture as stale or changed (`readset_reconcile_list`) run in parentheses.
+8. BUILT. The store reader in both hooks (`readset_verdicts`): a stored pass written under an earlier runner text that a carry pair names is read as one of the current runner. Only that entry's own runner row is read so, and the entry is not rewritten. `core/fixtures/readset-skip` cell g7 holds it, beside g1, the same edit without a pair.
+9. BUILT. The second store reader, in the distribution hook only (`inproc_pending_step`): on a miss it looks once more under each paired earlier text, so a carried pass is not counted as PENDING. `core/fixtures/suite-content-key` holds it in two variants, with the pair and without.
+
+Limits:
+
+- Points 6 and 13 of BL-1351's item 9 are outside this done condition.
+- The repeated process number was forced on a bash built from Apple's published source, not on the shipped `/bin/bash`.
+- A pass stored before this repair and carried across it has the guarantee it had, which may itself have been a lost failure. The fixture is judged by the repaired runner on its next run.
+
+Related: BL-1387 item 17, BL-1351 item 9.
+
+Step: n/a
+
+Provenance: batch 286, cluster HOOKEDIT, owner ai-dlc-c3; found while BL-1387 item 17 was read against the runner and the hooks.
+
+verify: manual

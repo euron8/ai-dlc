@@ -1635,7 +1635,7 @@ readset_lock_write() { # <lock dir> <pid>
 
 # IS THE LIVE-TRACE LOCK STALE? `$lk/pid` is line 1 `<pid> <epoch>` (the only line an older hook
 # writes or reads) and line 2 the start time of that pid as readset_pid_start printed it when the
-# lock was taken. The pid is the detached trace subshell's `$!`, never `$$`. Decided in this order:
+# lock was taken. The pid is the detached trace subshell's own, which it writes itself, never `$$`. Decided in this order:
 #   (1) a malformed pid or epoch                                   -> stale
 #   (2) `kill -0` on the pid fails                                 -> stale
 #   (3) the epoch is more than 6h old                              -> stale
@@ -1682,7 +1682,7 @@ readset_lock_stale() { # <lock dir>
 # lock: if another trace holds it this push starts none and says so. Every precondition that fails
 # is ONE line naming it, and the fixtures stay unmapped -- the behaviour before this existed.
 readset_live_trace() { # <out>
-  local out="$1" b names="" n=0 dv why="" lk tr logf tp cl stash lt_o lt_q=""
+  local out="$1" b names="" n=0 dv why="" lk tr logf cl stash lt_o lt_q=""
   [ "${AI_DLC_READSET_LIVE_TRACE:-1}" = 0 ] && return 0
   if [ -s "$out/.trace.held" ]; then
     printf '   ..    read-set live trace: NOT re-tracing %s -- discarded 3 times in a row on the same run.sh and deriver; unmapped until one of them changes (see %s.log)\n' \
@@ -1731,29 +1731,32 @@ readset_live_trace() { # <out>
   # whole (temp + mv): `start`, `pid`, `list`, `deriver`, `ceiling` once the deriver is launched, and
   # the same plus `exit` and `finish` when the deriver returns -- before the lock is released, so a
   # reader that finds the lock gone finds the exit too, or knows the trace died. Its pid is read from
-  # inside it (`$PPID` of a child it execs), the pid the lock records as `$!`. `exit timeout` is a
+  # inside it (`$PPID` of a child it execs, `$sp`), the pid the lock records. `exit timeout` is a
   # trace the ceiling killed. readset_trace_report reads it on the next push.
   #
   # THE CEILING, AND WHY THE KILL IS AIMED WHERE IT IS. A consumer's detached trace outlived its push
   # by 42 minutes, holding one `log stream` per fixture, with nothing that could end it. Two process
   # groups, each made by `set -m` around exactly one launch: the subshell is its own group (pgid
-  # `$tp`, the lock's pid), and inside it the deriver is a BARE background command, so its pid `$dp` is
+  # `$sp`, the lock's pid), and inside it the deriver is a BARE background command, so its pid `$dp` is
   # the deriver's own `$$` and the leader of a second group holding every `log stream` and sandboxed
-  # fixture it starts. The watchdog sits in group `$tp`; at the ceiling, while the trace subshell lives,
+  # fixture it starts. The watchdog sits in group `$sp`; at the ceiling, while the trace subshell lives,
   # it sends TERM, then KILL after a 5s grace, to `-$dp` and nowhere else.
-  # Measured on bash 3.2: a KILL to `-$tp` kills this subshell,
+  # Measured on bash 3.2: a KILL to `-$sp` kills this subshell,
   # so nothing writes the exit or releases the lock; and `trap '' TERM` here would be inherited as
   # SIG_IGN by the deriver, which then survives the TERM. A TERM to `$dp` alone leaves its children
   # running -- the orphan this exists to end. After a kill the deriver's EXIT trap never ran, so this
   # subshell removes the trace root and the deriver's map temp itself, by their literal names. Rows the
   # deriver finished before the kill stand (it writes the map after every fixture); the fixture in
   # progress gets none and stays unmapped. On a normal finish the watchdog is stopped by its pid and
-  # its `sleep` is swept by a TERM to group `$tp`, so that group empties once this subshell exits, just after it
+  # its `sleep` is swept by a TERM to group `$sp`, so that group empties once this subshell exits, just after it
   # releases the lock -- not at the release itself, which a reader must not assume. The deriver is
-  # outside group `$tp`, so a hand's `kill -- -<lock pid>` would leave it running with no ceiling:
+  # outside group `$sp`, so a hand's `kill -- -<lock pid>` would leave it running with no ceiling:
   # the subshell's TERM trap (a handler, never SIG_IGN, so the deriver does not inherit it) forwards
   # that TERM to `-$dp` and then waits the deriver out before writing the exit.
-  set -m
+  # THE TRACE IS STARTED BY A SUBSHELL THAT ENDS AT ONCE, so it is no child of this shell (BL-1399): bash 3.2 can answer
+  # a later command with the status of an exited `&` child it never waited for, when both get the same pid. The trace's
+  # pid is `$sp`, read inside it.
+  ( set -m
   ( trap '' HUP
     set +m
     lt_s=0
@@ -1821,9 +1824,7 @@ readset_live_trace() { # <out>
       && mv "$READSET_LOCAL.status.tmp.$sp" "$READSET_LOCAL.status" 2>/dev/null
     rm -f "$lk/pid"; rmdir "$lk" 2>/dev/null
     [ "$lt_s" = 0 ] || slot_free_one
-  ) </dev/null >"$lt_o" 2>&1 &
-  tp="$!"
-  set +m
+  ) </dev/null >"$lt_o" 2>&1 & )
   printf '   ..    read-set live trace: started detached for %s unmapped fixture(s) (%s) -> %s; ceiling %ss%s\n' "$n" "$names" "$logf" "$cl" "$lt_q"
   return 0
 }
@@ -1854,8 +1855,10 @@ readset_trace_ceiling() { # <space-separated fixture names>
 # `derive-fixture-readsets.sh --in-pool`, in an APFS clone of the tree, so the run that gives the push its
 # verdict is the run that is traced -- readset_live_trace's second run after the suite is gone for it. Every
 # omission rule of the detached trace holds (drop notices, the loss canary, the unread control, the dirty
-# delta, TRIP, the driver), so a lossy window discards and never maps a smaller set; a TRIP re-runs the
-# fixture untraced and takes THAT verdict. Any failure to trace leaves the fixture to a plain run and to the
+# delta, TRIP, the driver), so a lossy window discards and never maps a smaller set. The worker runs the fixture
+# untraced and takes THAT verdict wherever the deriver leaves `trip`: on a TRIP, and, where the checkout holds an
+# ignored file or the listing of its ignored files failed, on an ignored-file match, a failed join or a window that
+# lost reports. Any failure to trace leaves the fixture to a plain run and to the
 # detached trace, exactly as before. readset_pool_trace_prep sets PT_ROOT, PT_LIST and PT_DV for the
 # worker; readset_pool_trace_merge is the ONE writer of the local map afterwards, under the live trace's lock.
 # A LINKED WORKTREE TRACES TOO: the deriver builds the clone's `.git` standalone from the common dir and the
@@ -3251,8 +3254,9 @@ readset_declared() { # <list> <out>
 # files, its tools), so it is valid in any clone at any path. `${AI_DLC_VERDICT_STORE:-$HOME/.cache/ai-dlc/verdicts}`
 # holds one entry per pass, NAMED for the sha256 of its body: `#format k1`, `#state ok`, then the digest input
 # (`#fixture`, `#runner`, `#universe`, `#inproc` and the key rows). `#runner` is the comment-stripped sha of the
-# runner's HR_SANDBOX span and `#universe` the format version (READSET_VS span), so a pass under an older runner or
-# format is not reused. The key rows carry the same span sha for every declared fixture (the RUNNER ROW of
+# runner's HR_SANDBOX span and `#universe` the format version (READSET_VS span), so a pass under another format is not
+# reused, and one under an older runner only where READSET_RUNNER_CARRY pairs that span with the current one. The key
+# rows carry the same span sha for every declared fixture (the RUNNER ROW of
 # readset_decl_keys), so a code edit inside that span also moves the per-fixture key decision.
 # AN ENTRY MAY END IN `#pending <n>`, the PENDING rows of the pass that wrote it (hermetic-run.sh writes it; the
 # entry's name stays the sha256 of its digest input). Every reader takes the count from that last line, or `-` when
@@ -3261,7 +3265,9 @@ readset_declared() { # <list> <out>
 # A STORED PASS COVERS THE CURRENT ROWS, IT NEED NOT EQUAL THEM (readset_verdicts). An entry is reused when every
 # current row is in it with the same value, its rows under the fixture's own directory are exactly the current ones,
 # and its `#inproc` and identity lines match. The own inputs.decl is an own-directory row, so a declaration changed in
-# any way, a narrowing included, runs once in each layout. An entry written
+# any way, a narrowing included, runs once in each layout. An entry whose `#runner` is the OLD side of a
+# READSET_RUNNER_CARRY pair to the current span, under the current `#universe`, is read as the current runner's, its
+# own runner row included; the entry is not rewritten. An entry written
 # under the LEGACY identity (`#runner` the raw span sha, `#universe` one of READSET_VS_LEGACY_UNIVERSE, the runner
 # keyed whole-file) is read the same way with the runner row as it was then keyed, at today's whole-file hash.
 # hermetic-run.sh writes the same entry on a clean pass; it is the store's ONLY writer -- this hook reads the
@@ -3323,12 +3329,13 @@ readset_verdicts() { # <out>: a DECLARED fixture decided `run` with a stored pas
         while ((getline l < f) > 0) { if (l in P) { print f; break }; if (++n == 3 && substr(l, 1, 9) == "#fixture ") break }
         close(f) }' > "$out/.vs.files"
   [ -s "$out/.vs.files" ] || return 0
-  tr '\n' '\000' < "$out/.vs.files" | VW="$out/.vs.want" VN="$out/.now" VR="${ident%% *}" VU="${ident#* }" VL="$rraw" VLU="$READSET_VS_LEGACY_UNIVERSE" VJ="$vj" VLD="$vld" VLOK="$vlok" \
+  tr '\n' '\000' < "$out/.vs.files" | VW="$out/.vs.want" VN="$out/.now" VR="${ident%% *}" VU="${ident#* }" VRC="$READSET_RUNNER_CARRY" VL="$rraw" VLU="$READSET_VS_LEGACY_UNIVERSE" VJ="$vj" VLD="$vld" VLOK="$vlok" \
     xargs -0 awk -v root="$FXROOT" '
     function addw(md, f, r, o) { if ((md SUBSEP f SUBSEP r) in W) return; W[md SUBSEP f SUBSEP r] = 1; NW[md SUBSEP f]++; if (o) NO[md SUBSEP f]++ }
     function fin() { if (ok && fx != "" && md != "" && !(fx in HIT) && m == NW[md SUBSEP fx] && own == NO[md SUBSEP fx] + 0) { HIT[fx] = 1; print fx "\t" pn } }
     BEGIN {
       n = split(ENVIRON["VLU"], a, " "); for (j = 1; j <= n; j++) LU[a[j]] = 1
+      n = split(ENVIRON["VRC"], a, " "); for (j = 1; j <= n; j++) if (split(a[j], rcb, ":") == 2 && rcb[2] == ENVIRON["VR"]) RCY[rcb[1]] = 1
       if (ENVIRON["VLOK"] != "") while ((getline l < ENVIRON["VLOK"]) > 0) LOK[l] = 1
       vj = (ENVIRON["VJ"] != ""); vld = ENVIRON["VLD"]
       while ((getline l < ENVIRON["VN"]) > 0) { t = index(l, "\t"); p = substr(l, 1, t - 1)
@@ -3343,11 +3350,13 @@ readset_verdicts() { # <out>: a DECLARED fixture decided `run` with a stored pas
         addw("n", f, r, o)
         if (k ~ /#HR_(SANDBOX|EXIT)$/) { sub(/#HR_[A-Z]+$/, "", k); if (!(k in NOW)) continue; r = k "\t" NOW[k] }
         addw("l", f, r, o) } }
-    FNR == 1 { fin(); ok = ($0 == "#format k1"); fx = ""; md = ""; m = 0; own = 0; pn = "-"; leg = (vld != "" && index(FILENAME, vld "/") == 1); next }
+    # oc: the old span sha of a CARRIED entry, empty for any other. Only that entry has its runner row read as the current one.
+    FNR == 1 { fin(); ok = ($0 == "#format k1"); fx = ""; md = ""; oc = ""; m = 0; own = 0; pn = "-"; leg = (vld != "" && index(FILENAME, vld "/") == 1); next }
     FNR == 2 { ok = ok && ($0 == "#state ok"); next }
     FNR == 3 { if (substr($0, 1, 9) == "#fixture ") fx = substr($0, 10); ok = ok && (fx in INP) && (!leg || (fx in LOK)); next }
     FNR == 4 { rr = $0; next }
     FNR == 5 { if (rr == "#runner " ENVIRON["VR"] && $0 == "#universe " ENVIRON["VU"]) md = "n"
+               else if (substr(rr, 1, 8) == "#runner " && (substr(rr, 9) in RCY) && $0 == "#universe " ENVIRON["VU"]) { md = "n"; oc = substr(rr, 9) }
                else if (rr == "#runner " ENVIRON["VL"] && substr($0, 1, 10) == "#universe " && (substr($0, 11) in LU)) md = "l"
                else ok = 0
                next }
@@ -3357,6 +3366,7 @@ readset_verdicts() { # <out>: a DECLARED fixture decided `run` with a stored pas
     !ok { next }
     { t = index($0, "\t"); k = substr($0, 1, t - 1); row = $0
       if (k == root fx "/run.sh" && (fx in SV) && (k in RAW) && substr($0, t + 1) == RAW[k]) row = k "\t" SV[fx]
+      if (oc != "" && (k == "core/scripts/hermetic-run.sh#HR_SANDBOX" || k == "scripts/ai-dlc/hermetic-run.sh#HR_SANDBOX") && substr($0, t + 1) == oc) row = k "\t" ENVIRON["VR"]
       if ((md SUBSEP fx SUBSEP row) in W) { m++; if (index(k, root fx "/") == 1) own++ }
       else if (index(k, root fx "/") == 1) ok = 0 }
     END { fin() }' 2>/dev/null | awk -F'\t' '!s[$1]++' > "$out/.vs.hit"
@@ -3389,11 +3399,14 @@ readset_verdicts() { # <out>: a DECLARED fixture decided `run` with a stored pas
 READSET_RUNNER_LEGACY="424152daacd574e7998875de703bcfa957951fe690809e7208bcb95b3b449c06:ad96b5dbb41480ae48a6dd818f8ead71a3fe6618d5f897a95bc7b58e5a0069e1:90f62e6944174ca1c9e82d68bf2ca14c7cffda305e5f9189bb6c2827e5f618e6"
 # THE RUNNER CARRY: `<old HR_SANDBOX span sha>:<new HR_SANDBOX span sha>` pairs. A key record whose `<runner>#HR_SANDBOX`
 # row holds the OLD sha, read while the current span sha is the NEW one, is read as holding the new one and republished
-# (c `m`), so a runner span edit that only ADDS a way to fail re-runs no fixture its other rows do not move: a pass
-# carried this way is exactly the guarantee it had before the edit, and the new arm judges each fixture on its next
-# run. A pair whose NEW sha is not the current span is inert. Each span a key record may still hold maps to the current
-# one: the undeclared-tool trap (BL-1118) and its distribution-layout FAIL (BL-1143).
-READSET_RUNNER_CARRY="ad96b5dbb41480ae48a6dd818f8ead71a3fe6618d5f897a95bc7b58e5a0069e1:059bbe1a035443c9e2e31a2d395cc11120e27cac4bd01cfc7097bb6bd5a977c9 366c7a6c930e1b61a719e0d5122fa54c2c3626ee89943c19652bd0b5d1e64238:059bbe1a035443c9e2e31a2d395cc11120e27cac4bd01cfc7097bb6bd5a977c9"
+# (c `m`), so a runner span edit that only ADDS a way to fail re-runs no fixture its other rows do not move. A STORED
+# PASS IS READ BY THE SAME PAIRS (readset_verdicts, and the distribution hook's inproc_pending_step). A pass
+# carried this way has exactly the guarantee it had before the edit, which may itself have been a lost failure, and the
+# new arm judges each fixture on its next run. A pair whose NEW sha is not the current span is inert. Each span a record
+# may still hold maps to the current one, and the edits crossed are, oldest first: the undeclared-tool trap (BL-1118),
+# its distribution-layout FAIL (BL-1143), the refusal line for package files that cannot be listed (0.1409.0), and the
+# commands whose failing status could be lost, made to keep it (BL-1399).
+READSET_RUNNER_CARRY="ad96b5dbb41480ae48a6dd818f8ead71a3fe6618d5f897a95bc7b58e5a0069e1:3a3574c98b63c14d666ef89b71b3d69968230a81335045003e5dbc6974343023 366c7a6c930e1b61a719e0d5122fa54c2c3626ee89943c19652bd0b5d1e64238:3a3574c98b63c14d666ef89b71b3d69968230a81335045003e5dbc6974343023 059bbe1a035443c9e2e31a2d395cc11120e27cac4bd01cfc7097bb6bd5a977c9:3a3574c98b63c14d666ef89b71b3d69968230a81335045003e5dbc6974343023 9206bcdb24ab35ee0ad79aeb44f4c3bad63098d4308421c2c14928b86ac2de26:3a3574c98b63c14d666ef89b71b3d69968230a81335045003e5dbc6974343023"
 readset_keys() { # <list> <out>
   local list="$1" out="$2" seed=0 v2=/dev/null lp=/dev/null lv=/dev/null pp=/dev/null pv=/dev/null tab
   tab="$(printf '\t')"
@@ -5158,7 +5171,8 @@ step "fixture suite ($(pool_width_label))" fixture_suite_step
 #     declared fixture (inputs.decl, no .undeclarable) that is not an allowlist row:
 #       counted this push      $FXCOUNT_DIR/<fx> exists (hermetic-run.sh creates it, armed, before the fixture runs)
 #       counted elsewhere      the digest of readset_vs_input over <fx>.key's rows names an entry of the counted store
-#                              whose body is that digest input -- readset_verdicts' own test, over the record the skip used
+#                              whose body is that digest input, under the current runner or, on a miss, under each old
+#                              runner span READSET_RUNNER_CARRY pairs with it -- the entries readset_verdicts reads
 #       otherwise              PENDING (no counted run under this judge), named, and counted on the final banner.
 #     No counter armed (a nested copy, or arming failed): every such fixture is PENDING. The undeclared and
 #     `.undeclarable` fixtures never run counted and are out of BL-879's population (B2). It reads only records this
@@ -5171,7 +5185,7 @@ inproc_vs_hit() { # <store dir>: 0 when the entry named for the digest of $w/d h
   [ "${#dig}" -eq 64 ] && [ -f "$e" ] && readset_vs_entry "$e" "$w/d" > /dev/null
 }
 inproc_pending_step() {
-  local d fx ident="" store="" rec dig e n_dec=0 n_cnt=0 n_vs=0 n_al=0 pl="" w
+  local d fx ident="" store="" rec dig e n_dec=0 n_cnt=0 n_vs=0 n_al=0 pl="" w rcp
   w="$(mktemp -d "${TMPDIR:-/tmp}/inproc-pending.XXXXXX")" || { printf '   could not make a scratch dir\n'; return 1; }
   # Armed, AI_DLC_VERDICT_STORE is <base>/counted-<vk>, so readset_vs_store resolves the counted store's project dir.
   if [ -n "${FXCOUNT_DIR:-}" ] && [ -d "$FXCOUNT_DIR" ]; then
@@ -5190,6 +5204,15 @@ inproc_pending_step() {
     rec="$KEYS_DIR/$fx.key"
     if [ -n "$store" ] && [ -n "$ident" ] && [ -f "$rec" ] && readset_key_rows "$rec" > "$w/rows" 2>/dev/null && [ -s "$w/rows" ]; then
       if readset_vs_input "$fx" "$ident" "$w/rows" > "$w/d" 2>/dev/null && inproc_vs_hit "$store"; then n_vs=$((n_vs + 1)); continue; fi
+      # A pass counted under a runner span the carry pairs with the current one: the record holds the current sha (it was
+      # republished), the entry the old one, so the row is turned back before the digest. The counted store only.
+      for rcp in ${READSET_RUNNER_CARRY:-}; do
+        [ "${rcp#*:}" = "${ident%% *}" ] || continue
+        RO="${rcp%%:*}" RN="${rcp#*:}" awk '{ t = index($0, "\t"); k = substr($0, 1, t - 1)
+            if ((k == "core/scripts/hermetic-run.sh#HR_SANDBOX" || k == "scripts/ai-dlc/hermetic-run.sh#HR_SANDBOX") && substr($0, t + 1) == ENVIRON["RN"]) $0 = k "\t" ENVIRON["RO"]
+            print }' "$w/rows" > "$w/rows.o" || continue
+        if readset_vs_input "$fx" "${rcp%%:*} ${ident#* }" "$w/rows.o" > "$w/d" 2>/dev/null && inproc_vs_hit "$store"; then n_vs=$((n_vs + 1)); continue 2; fi
+      done
       # The legacy counted store (fxcount_arm): its entries carry no `#judge` row, and only a listed fixture reads it.
       if [ -n "${FXCOUNT_LEGACY_STORE:-}" ] && [ -f "${FXCOUNT_LEGACY_OK:-}" ] && grep -qxF -- "$fx" "$FXCOUNT_LEGACY_OK" \
         && ( unset FXCOUNT_JUDGE; readset_vs_input "$fx" "$ident" "$w/rows" ) > "$w/d" 2>/dev/null \
@@ -5278,8 +5301,8 @@ if [ "$SUITE_SKIPPED" -ne 0 ]; then
   printf '\npre-push: all gates green -- FIXTURE SUITE SKIPPED -- %s%s.\n\n' "$skip_why" "$pending_note"
   exit 0
 fi
-# SUITE_BANNER_END
 printf '\npre-push: all gates green%s.\n\n' "$pending_note"
+# SUITE_BANNER_END
 }
 # Sourced, this file only defines pph_main; started as a program, it runs it.
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
