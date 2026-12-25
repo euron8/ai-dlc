@@ -5727,3 +5727,56 @@ Step: n/a
 Provenance: batch 286, Go unit H0, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1403 — the Go package for the pipeline's shared state files
+
+**PARTIAL (v0.1423.0).** Batch 286, Go unit R4. Items 1 to 9 are built. Open: a gate marker left by a hook that a signal ends is not removed, because the World has no exit hook yet (BL-1431); the entry closes when that function is in `record` and its test passes, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/record/`.
+
+Goal, one done condition: every state file that two or more parts of the pipeline read or write has one Go reader and one Go writer in package `record`, each with its tests, so that no later unit of the rewrite parses such a file itself.
+
+Work list:
+
+1. BUILT. The verb `ai-dlc record gate-slice`: which line ranges of the gate file a gate of one type has to read. For every plan and every refusal tested its output and exit are those of `gate-slice.sh`, compared on the real gate file for all five gate types in both formats.
+2. BUILT. The verbs `ai-dlc record checkpoint open`, `put`, `done`, `list`, `close` and `current`, and the functions the hooks will call (is a gate open or left, leave a gate, record the step, mark a left gate as told). The ledger of one gate and the three markers are each changed under a lock; twenty processes writing at once leave twenty rows.
+3. BUILT. Is a handoff pending, with the key that armed it; the completion stamp; the pause flag, the entry marker and the driver signals; the pipeline flow log with its legend. Asked of the same 33 states, it answers as `ai-dlc-handoff-pending.sh` does.
+4. BUILT. The In-Flight Teammates table read from the snapshot's bytes, with each row's position, and which dispatched teammates are still live.
+5. BUILT. The session transcript: finding it from a session id (exactly one file, and only this project's), its lines, dispatches, usage tokens, the advisor's state and the subagent files.
+6. BUILT. The ledgers: dispatches, stopped teammates, artifact writes and seals, verdict writes, gate metrics; the gate log; the two operator histories' paths and their first creation with a header.
+7. BUILT. The state the hook libraries held: the protected set, the push refusal record, the context window, the context nonce and its marker, the wait lease, the gate-pending markers.
+8. BUILT. The reader of `pipeline-state-paths.json`, the installed version stamp, the update-in-progress marker, the context sensor's state and the compaction log.
+9. BUILT. The table rows that say what replaced `gate-slice.sh`, `gate-checkpoint.sh`, `wfd-start-of.sh` and the eight hook libraries, with a test that every row naming a command names a verb of this package.
+
+Limits: nothing calls the Go yet, so each function is judged by its own tests and by comparison with the shell where the shell is in the tree. The Go differs from the shell on purpose where the shell read a file it could not read as empty or absent: those are now errors or the stricter answer. A malformed consumer `protected-paths.json` protects every path. A live two-field wait lease is read as live.
+
+Step: n/a
+
+Provenance: batch 286, Go unit R4, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1405 — the pipeline snapshot's writer and archive rotation in Go
+
+**PARTIAL (v0.1423.0).** Batch 286, Go unit R2. Items 1 to 5 are built. The entry stays open until the four rules the writer asks exist in Go and one write passes through them end to end, which the unit that builds the last of them shows, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/record/` (`snapshot_*.go`, `replaced_r2.go`).
+
+Goal, one done condition: the snapshot is written and its history rotated by Go verbs that hold every refusal of the two shell scripts they replace, and one write passes through the Go stamp, budget, conservation and held-stories rules.
+
+Work list:
+
+1. BUILT. The verb `snapshot update`: the twenty operations of `snapshot-update.sh` with their arguments, guards and usage text; one lock from the first read to the write; the candidate, payload and exempt files beside the snapshot, removed on every return of the verb; history first, then the snapshot; exit 0, 1 and 2 and the five `refused` words.
+2. BUILT. The verb `snapshot rotate`: the cut at the Nth-last entry heading, never at one of the seven sections; the archive appended and staged before the history is cut; a stale snapshot absorbed and emptied; a report without `--apply` that writes nothing.
+3. BUILT. The shared reader: `SnapshotParse`, `SnapshotKey`, `SnapshotPosition`, `SnapshotSprintID`, `SnapshotBranchLine`, `SnapshotGateRecorded`, `SnapshotStampKey`, the section and word constants, the lock and the paths.
+4. BUILT. The rows that say what replaces the two scripts, with a test that each names a registered verb.
+5. BUILT. Tests: functions on written text, the verbs on a real temporary repository with the four rules as stand-ins, and the lock with the test binary started as twenty processes.
+6. OPEN. One write through the four rules once they are built in Go.
+
+Limits: nothing calls the Go yet. The four rules are asked by name and none is built, so a real write ends in exit 2. Rows of the In-Flight table are located by the table reader of this package, so an unpiped line whose cell count differs from the header's is not a row here where the shell counted it. A table row written as free text is compared, like the row operations, with the table's rows only: a line above the header or a line the table reader does not take for a row can carry the same agent id. The lock waits on the real clock. A writer stopped by a signal leaves its lock and its candidate and payload files behind where the shell cleaned up: the next writer breaks the dead lock, and nothing removes the two files (the World has no signal hook). The rotation tells its three files apart by resolved path with letter case folded, so two files that are one under a hard link are not seen as the same file; its re-read before each cut refuses where the file changed under it. A history whose only headings are the seven section names is refused by the rotation, a fresh-start absorb beside it included, where the shell cut at those headings.
+
+Step: n/a
+
+Provenance: batch 286, Go unit R2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual

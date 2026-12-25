@@ -1,0 +1,58 @@
+package record
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+)
+
+// GatelogMetric is one row of the gate metrics ledger: one check of one gate run.
+type GatelogMetric struct {
+	V           int             `json:"v"`
+	Sprint      int             `json:"sprint"`
+	Gate        string          `json:"gate"`
+	Phase       string          `json:"phase"`
+	TS          string          `json:"ts"`
+	SHA         string          `json:"sha"`
+	Catalog     string          `json:"catalog"`
+	Check       string          `json:"check"`
+	Title       string          `json:"title"`
+	Verdict     string          `json:"verdict"`
+	DefectClass *string         `json:"defect_class"`
+	Evidence    json.RawMessage `json:"evidence"`
+	TokSlice    int             `json:"tok_slice"`
+	WaiverID    *string         `json:"waiver_id,omitempty"`
+}
+
+// GatelogMetricsParse reads the ledger's bytes: every row in file order. A line that is not a JSON object is
+// skipped and counted, and the read goes on; a blank line is neither.
+func GatelogMetricsParse(data []byte) (rows []GatelogMetric, skipped int) {
+	for _, l := range splitLines(data) {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		var m GatelogMetric
+		// the whole line must be one object: text after the object makes the line a bad one
+		if !strings.HasPrefix(strings.TrimSpace(l), "{") || json.Unmarshal([]byte(l), &m) != nil {
+			skipped++
+			continue
+		}
+		rows = append(rows, m)
+	}
+	return rows, skipped
+}
+
+var gatelogTSRE = regexp.MustCompile(`"ts" *: *"([^"]*)"`)
+
+// GatelogMetricsLastTS is the time the previous gate wrote: the "ts" of the LAST line in file order that
+// carries one, never the greatest. "" when no line carries one. A line is read as text, so a row that is
+// otherwise damaged still answers.
+func GatelogMetricsLastTS(data []byte) string {
+	last := ""
+	for _, l := range splitLines(data) {
+		if m := gatelogTSRE.FindStringSubmatch(l); m != nil {
+			last = m[1]
+		}
+	}
+	return last
+}
