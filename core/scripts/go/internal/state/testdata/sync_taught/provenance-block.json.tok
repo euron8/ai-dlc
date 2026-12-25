@@ -1,0 +1,597 @@
+{
+  "$comment": [
+    "THE SINGLE DEFINITION OF @@PROV-WORD@@ v1. There is no other.",
+    "",
+    "This block used to be described in three places at once: a regex in",
+    "validate-provenance-block@@DOT-SH@@ (the READER), an example in gate-validation.md Check 17",
+    "(the SPEC), and an example in team-roles/adversary.md (the INSTRUCTION the agent reads).",
+    "Three hand-synchronised copies of one schema, in three languages, with nothing comparing",
+    "them. They diverged: adversary.md taught a bare ``` fence with no terminator, the",
+    "adversary emitted exactly what it was shown, the reader's regex matched nothing, and",
+    "validate-provenance-block@@DOT-SH@@ reported 'no provenance block required or present' and exited",
+    "0. Two full adversarial passes of the reference consumer's sprint 290 went unadjudicated",
+    "and the gate called them clean. An unparseable block scores exactly like a clean artifact.",
+    "",
+    "So: the reader LOADS this file. The example every agent is taught is RENDERED from this",
+    "file. scripts/ai-dlc/sync-taught-schema@@DOT-SH@@ --check fails the build if any rendered example has",
+    "drifted, or if any provenance example exists in an agent-read file that was NOT rendered",
+    "from here. Add a field here and it appears in the parser and in every doc at once.",
+    "",
+    "Do not hand-write a provenance example anywhere. Render it."
+  ],
+  "schema_id": "@@PROV-WORD@@ v1",
+  "$region_slug_comment": [
+    "The generated-region name, declared once, the way audit-anchors.json declares `region_label`.",
+    "sync-taught-schema@@DOT-SH@@ WRITES `<!-- BEGIN GENERATED: <slug>/<profile> … -->` regions from it;",
+    "validate-provenance-block@@DOT-SH@@ --strays READS them, to cut the taught example out before asking",
+    "whether a party-mode block is a forgery. Those two had to agree, and a restated literal in",
+    "either would drift silently in the worst direction: the reader's carve-out stops matching, the",
+    "one legitimately-rendered example in core reads as a stray, and the operator turns off a scan",
+    "that is working correctly. Both READ this key; validate-enforcement-map@@DOT-SH@@ I48 asserts they do.",
+    "",
+    "The verdict kind sync-taught-schema@@DOT-SH@@ also renders carries its own slug; no reader of this",
+    "schema builds a region name for anything but the provenance block."
+  ],
+  "region_slug": "provenance-block",
+  "envelope": {
+    "$comment": "The delimiters are load-bearing. A ``` code fence is not a provenance block: nothing parses it.",
+    "open": "<!-- @@PROV-WORD@@ v1",
+    "close": "@@PROV-WORD@@_END -->",
+    "marker": "@@PROV-WORD@@ v1"
+  },
+  "$patterns_comment": [
+    "artifact_sha: a pair is `<stem>=<sha>` or `<stem>@<sha>`, and one list may mix them. `@` exists",
+    "because a keyword-bearing stem before `=` is the shape gitleaks generic-api-key matches in a",
+    "consumer. validate-adversarial-convergence@@DOT-SH@@ keys both forms as the `=` form, so records written",
+    "before and after compare equal. Emitters and teachers stay on `=` until a later release: readers",
+    "move first, because a consumer pull can carry this schema apart from the scripts that write lists."
+  ],
+  "patterns": {
+    "iso8601_utc": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?(\\.\\d+)?(Z|[+-]\\d{2}:?\\d{2})$",
+    "tool_use_id": "^toolu_[A-Za-z0-9_-]{6,}$",
+    "transcript_citation": "^[^\\s@]+@[a-f0-9]{7,40}$",
+    "sha256": "^[a-f0-9]{64}$",
+    "artifact_sha": "^([a-f0-9]{64}|[^\\s=@]+[=@][a-f0-9]{64}( [^\\s=@]+[=@][a-f0-9]{64})+)$",
+    "integer": "^\\d+$"
+  },
+  "known_skills": [
+    "bmad-party-mode",
+    "bmad-advanced-elicitation",
+    "bmad-review-adversarial-general",
+    "bmad-review",
+    "bmad-validate-prd",
+    "bmad-prd",
+    "ai-dlc-adversary-review"
+  ],
+  "superseded_skills": {
+    "$comment": [
+      "UPSTREAM-RENAMED evaluations: <old name>: <name it now runs under>. The two names denote",
+      "the SAME evaluation, so `--require-skill` on either accepts a block citing the other, in",
+      "both directions. This exists so a pin can be repointed to the current name without",
+      "invalidating every artifact stamped before the rename — the historical block is not wrong,",
+      "it is what the pipeline correctly wrote at the time.",
+      "",
+      "bmad-validate-prd was consolidated into bmad-prd's `validate` intent and ships as a",
+      "deprecated shim that forwards there, to be removed in BMAD v7. The reference consumer",
+      "carries 74 blocks citing the old name under @@STATE-DIR@@/ (72 of them in",
+      "planning-artifacts/) across 30+ sprints; every one is a correct record of a correct run.",
+      "",
+      "bmad-review-adversarial-general is an UPSTREAM RENAME too: BMAD 6.11 consolidated it into",
+      "bmad-review, where it runs as the `adversarial` lens (directive `lenses=adversarial`). Because",
+      "bmad-review runs MANY lenses, the skill name alone no longer proves the adversarial lens ran,",
+      "so a block citing bmad-review carries `lens: adversarial` and validate-provenance-block@@DOT-SH@@",
+      "requires it whenever the pin is either name; a block citing the old name implies the lens.",
+      "",
+      "THIS IS NOT THE RETIRED-PIN RELATION, and conflating them would be the bug.",
+      "validate-provenance-block@@DOT-SH@@ separately diagnoses a pin on bmad-review (or its old name)",
+      "where a CONVERGENCE review ran. The one-shot evaluation is live and correct for the sweeps",
+      "in bug-investigation and sprint-review; only the PIN is wrong, and only in that one",
+      "position, so it is a diagnostic and not an alias."
+    ],
+    "bmad-validate-prd": "bmad-prd",
+    "bmad-review-adversarial-general": "bmad-review"
+  },
+  "lens_pins": {
+    "$comment": [
+      "<current skill name>: <the lens a pin on it requires>. A pin (`--require-skill`) on such a",
+      "skill, or on any superseded name for it, is satisfied only by a block citing the current",
+      "name WITH `lens: <value>`, or by a block citing a superseded name, which IMPLIES the lens,",
+      "because the old skill ran exactly that evaluation and nothing else. stamp-story-provenance@@DOT-SH@@",
+      "reads the same map: it writes the current name plus this lens and never the old name, so",
+      "the alias is accepted on READ only and no new record carries the superseded name."
+    ],
+    "bmad-review": "adversarial"
+  },
+  "stray_scan": {
+    "$comment": [
+      "THE CORPUS-WIDE FLOOR, read by validate-provenance-block@@DOT-SH@@ --strays. Every other reader",
+      "of this schema is handed ONE artifact path by a gate that already decided the artifact is",
+      "in scope. That is deliberate: the current-scope rule exists so an ever-growing artifact",
+      "tree does not brick every future sprint on a historical block. But the carve-out is bounded",
+      "to INFORMATIONAL blocks. A block citing a party-mode skill sitting in a file with no",
+      "pipeline-validation purpose is the relocated-forgery shape — a retro party-mode block moved",
+      "somewhere the retro's own transcript-SHA match will never look at it — and no scope-bounded",
+      "reader can see it, because the file it moved to is never in anyone's scope.",
+      "",
+      "WHAT THIS IS NOT. sync-taught-schema@@DOT-SH@@'s invariant 2 also finds provenance blocks outside",
+      "a generated region, and it is NOT this check one directory over. Its corpus is skills/ +",
+      "team-roles/ (the agent-read docs) and its grammar is fenced examples only; it asks whether a",
+      "TAUGHT example was hand-written. A block in server/, scripts/ or @@DOCS@@ is outside both its",
+      "corpus and its question. The two overlap on exactly one file class — an agent-read doc",
+      "carrying a fenced party-mode example — and there the generated-region carve-out below is the",
+      "same span sync-taught-schema@@DOT-SH@@ renders, bound byte-for-byte by I48.",
+      "",
+      "`homes` is judged against the file's ACTUAL repo-relative path, so a fixture that merely",
+      "SIMULATES a home path is still scanned. Consumers extend it, never edit it: see",
+      "`party_mode_homes` in extensions/known-skills.json."
+    ],
+    "party_mode_skills": [
+      "bmad-party-mode"
+    ],
+    "scan_exclude_dirs": [
+      ".git",
+      "node_modules",
+      "worktrees"
+    ],
+    "$scan_exclude_comment": [
+      "Directories the candidate grep never descends into. These are NOT homes — nothing in them",
+      "is legitimate, they are simply not the repo: packfiles, vendored dependencies, and the",
+      "agent worktree cache, each of which can hold a full copy of the tree and turn one scan",
+      "into N. Keep this list to things that cannot author a block; a directory added here",
+      "because it currently reports a finding is an exemption wearing a performance argument."
+    ],
+    "homes": [
+      "@@STATE-DIR@@/**",
+      "@@DOCS@@retro/**",
+      "@@DOCS@@reviews/**",
+      "@@DOCS@@architecture.md",
+      "@@DOCS@@architecture-history.md",
+      "tests/fixtures/**",
+      "core/fixtures/**",
+      ".claude/fixtures/**"
+    ],
+    "$homes_comment": [
+      "Each entry is a path AI/DLC itself declares, not a guess about a consumer's layout:",
+      "  @@STATE-DIR@@/**          every pipeline ceremony's artifact tree (core writes it)",
+      "  @@DOCS@@retro/**            the retro document's home (steps/retro.md)",
+      "  @@DOCS@@reviews/**          adversarial + sprint-review output",
+      "  @@DOCS@@architecture*.md    the architecture doc and its Rule 25(a) archive counterpart,",
+      "                           into which superseded sections relocate VERBATIM, block included",
+      "  tests/fixtures/**        the consumer fixture home ai-dlc-core-guard@@DOT-SH@@'s deny text names",
+      "  core/fixtures/**         the distribution's own fixture home",
+      "  .claude/fixtures/**      the same, as installed",
+      "A fixture home is a home because forged blocks ARE the test data — core/fixtures/",
+      "check-17-bypass embeds five of them on purpose to assert the forgery floor holds."
+    ]
+  },
+  "fields": [
+    {
+      "name": "skill",
+      "required": true,
+      "enum_ref": "known_skills",
+      "placeholder": "<bmad-party-mode|bmad-advanced-elicitation|bmad-review-adversarial-general|bmad-review|bmad-validate-prd|bmad-prd|ai-dlc-adversary-review>",
+      "doc": "the evaluation that ACTUALLY RAN. Naming one you did not invoke is a forged block."
+    },
+    {
+      "name": "lens",
+      "required": false,
+      "placeholder": "adversarial",
+      "doc": "the bmad-review lens that ran; `adversarial` for the one-shot evaluation."
+    },
+    {
+      "name": "invoked_at",
+      "required": true,
+      "pattern_ref": "iso8601_utc",
+      "placeholder": "<ISO 8601 UTC, to the second>",
+      "doc": "Check 24 orders the pass series on this. Ambiguity here reorders the cycle."
+    },
+    {
+      "name": "tool_use_id",
+      "required": true,
+      "pattern_ref": "tool_use_id",
+      "sentinel": "NOT_ACCESSIBLE",
+      "sentinel_reason": "the exact literal written when the Skill/Agent tool's id is not retrievable from the conversation (common after a compact). It bypasses the toolu_ pattern because it is an honest declaration of absence, not a shape claim — retro.md mandates it over inventing an id, and a fabricated id is a forged block. Distinct from a placeholder literal (forbidden), which pretends to be a real id.",
+      "forbidden": [
+        "toolu_placeholder",
+        "toolu_Placeholder",
+        "toolu_PLACEHOLDER",
+        "toolu_example",
+        "toolu_Example",
+        "toolu_EXAMPLE",
+        "toolu_changeme",
+        "toolu_replaceme"
+      ],
+      "forbidden_match": "prefix_ci",
+      "forbidden_match_reason": "a DECORATED placeholder — `toolu_PLACEHOLDER_LEAD_TO_FILL` — is the same forged evidence cell as the bare literal, and under exact matching it PASSED. The list can never be complete under exact matching because the decoration is free text, so the match is by case-insensitive PREFIX: a value whose id begins with a placeholder stem is refused however it continues. Declared per field rather than globally because `mode` must stay EXACT — its forbidden value `solo` is an enum member, and a prefix rule there would be a rule about a closed set that already discriminates. Measured over the 870 distinct `tool_use_id` values in the distribution and the reference consumer, whole tree: prefix matching newly refuses exactly ONE value that exact matching admits, and it is the decorated placeholder itself, so the false-positive set is EMPTY. State the population when quoting that figure — it is a working-tree count over two repos the consumer writes to continuously, and it moves.",
+      "forbidden_reason": "a placeholder literal that passes the toolu_ charset but cannot have come from a real Skill/Agent call. The id must be the one from the Skill tool response, or the Agent dispatch that spawned you. A value that satisfies the SHAPE but was not drawn from the RUN is a forged evidence cell. Every value here clears the tool_use_id pattern, so it is caught as forbidden and not double-reported as a pattern miss. A value that merely BEGINS with one of these stems is the same cell with decoration on it.",
+      "placeholder": "<NOT_ACCESSIBLE as a shard; unsharded, the toolu_... id of the Skill call or Agent dispatch that spawned you>",
+      "doc": "a SHARD writes the literal NOT_ACCESSIBLE, never an id it was told or guessed: it cannot know its own dispatch id, and the merge derives each shard's id from the harness records and refuses a real-shaped id that differs. An UNSHARDED pass writes the id of the Skill/Agent call that ran this evaluation. CHECKED FOR SHAPE ONLY — nothing verifies it against a transcript, so it is not proof the evaluation ran."
+    },
+    {
+      "name": "mode",
+      "required": true,
+      "enum": [
+        "solo",
+        "subagent"
+      ],
+      "forbidden": [
+        "solo"
+      ],
+      "forbidden_reason": "Rule 20 requires mode: subagent. Dispatch the evaluation to a real subagent; single-voice sub-skills go to a Rule-19-bound teammate; the convergence review goes to the `adversary` role. Solo defeats independent evaluation.",
+      "placeholder": "subagent",
+      "doc": "never solo."
+    },
+    {
+      "name": "lead_role",
+      "required": true,
+      "placeholder": "<the step file that invoked or dispatched the evaluation>",
+      "doc": "which step owns this pass."
+    },
+    {
+      "name": "transcript_path",
+      "required": false,
+      "required_when": {
+        "skill": "bmad-party-mode",
+        "artifact_is_retro": true
+      },
+      "pattern_ref": "transcript_citation",
+      "placeholder": "<@@STATE-DIR@@/party-mode-transcripts/s<N>/retro.md@<sha>>",
+      "doc": "required for retro party-mode; byte-matched by validate-retro-evidence@@DOT-SH@@."
+    },
+    {
+      "name": "artifact",
+      "required": false,
+      "required_for_verdict": false,
+      "placeholder": "<path of the artifact you reviewed>",
+      "doc": "what this pass reviewed.",
+      "enforced_by": "Check 24 arm A (validate-adversarial-convergence@@DOT-SH@@), not Check 17. Named here so the taught example carries it; asserted there, where the series is in scope."
+    },
+    {
+      "name": "artifact_sha",
+      "required": false,
+      "required_for_verdict": false,
+      "pattern_ref": "artifact_sha",
+      "placeholder": "<sha256 of that file, as you read it>",
+      "doc": "`shasum -a 256 <artifact> | cut -d' ' -f1`. Makes the pass a notarization of the bytes it reviewed, which is what lets the gate later prove a claimed revert landed on a state some pass actually saw. What a shard notarizes depends on its axis: a per-story shard on the files axis carries its one story's sha; a cross-story shard carries one `<stem><sep><sha>` per story it read; the merged files-axis pass, which the merge writes, carries one `<stem><sep><sha>` per story; a subject-axis shard, cross included, carries one `<stem><sep><sha>` per subject stem; and a sections-axis shard, cross included, carries the whole document's sha. Write `<sep>` as `@` only if `scripts/ai-dlc/merge-adversarial-shards@@DOT-SH@@ --pair-sep` prints exactly `@`, otherwise `=`; both are accepted. The `artifact_sha` pattern accepts exactly those two shapes: one sha256, or two or more space-separated `<stem><sep><sha>` entries.",
+      "enforced_by": "Check 24 arm A (validate-adversarial-convergence@@DOT-SH@@), not Check 17. Named here so the taught example carries it; asserted there, where the series is in scope."
+    },
+    {
+      "name": "findings_critical",
+      "required": false,
+      "required_for_verdict": true,
+      "required_for_evaluation": true,
+      "pattern_ref": "integer",
+      "placeholder": "<int>",
+      "doc": "the residue the verdict is adjudicated against. Required of EVERY known evaluation, not only verdict-bearing ones — see rules.counts_always."
+    },
+    {
+      "name": "findings_critical_prior_scope",
+      "required": false,
+      "required_for_verdict": false,
+      "pattern_ref": "integer",
+      "placeholder": "<int>",
+      "doc": "of the CRITICALs above, those in text the PRIOR pass also reviewed. OPTIONAL BY DESIGN: absent means the validator assumes ALL of them (fail-closed). Requiring it would invert that default and reject the safe omission. This is what separates 'not converging' from 'the document is moving'."
+    },
+    {
+      "name": "findings_critical_paired",
+      "required": false,
+      "required_for_verdict": false,
+      "pattern_ref": "integer",
+      "placeholder": "<int>",
+      "doc": "WRITTEN BY merge-adversarial-shards@@DOT-SH@@, never by an adversary: how many CRITICALs a part shard and a cross shard both filed and the merge counted once. Both findings stay in the body. ABSENT MEANS ZERO; the next pass's divergence comparison adds it back to findings_critical."
+    },
+    {
+      "name": "findings_major",
+      "required": false,
+      "required_for_verdict": true,
+      "required_for_evaluation": true,
+      "pattern_ref": "integer",
+      "placeholder": "<int>",
+      "doc": "omit it and the stall rung goes silent for the ENTIRE series."
+    },
+    {
+      "name": "findings_major_underived",
+      "required": false,
+      "required_for_verdict": false,
+      "pattern_ref": "integer",
+      "placeholder": "<int>",
+      "doc": "of the MAJORs above, those whose ONLY defect is a MISSING DERIVATION -- a count, a universal, a call-site list or a negative asserted without one, which you have NOT shown to be false. These are RECORDED and do NOT block the exit condition; a MAJOR you have shown WRONG still does. OPTIONAL, and ABSENT MEANS ZERO -- the inverse of findings_critical_prior_scope's default, deliberately. There, absent means ALL, because assuming a cycle has not progressed is the safe assumption. Here, absent means NONE, because assuming a claim is merely unproven is not: an omission leaves every MAJOR blocking, exactly as before this field existed, so no pre-existing block changes verdict and a producer that never emits it can only be stricter, never laxer. It may never exceed findings_major -- that is arm B's business, not the reader's."
+    },
+    {
+      "name": "findings_major_repair_introduced",
+      "required": false,
+      "required_for_verdict": false,
+      "pattern_ref": "integer",
+      "placeholder": "<int>",
+      "doc": "WRITTEN BY merge-adversarial-shards@@DOT-SH@@, never by an adversary: of the MAJORs above, those every `quote:` span of which the repair between the series predecessor and this pass wrote (THE REPAIR-INTRODUCED CLASS). blocking = findings_major - max(findings_major_underived, this). ABSENT MEANS ZERO, and the validator reads it only from a merged pass; arm R re-derives it at the gate."
+    },
+    {
+      "name": "findings_major_unjoined",
+      "required": false,
+      "required_for_verdict": false,
+      "pattern_ref": "integer",
+      "placeholder": "<int>",
+      "doc": "WRITTEN BY merge-adversarial-shards@@DOT-SH@@: of the MAJORs above, those the repair-introduced join could not place (no quote, a quote not exactly once in this pass's bytes, no snapshot, or a stem the repair rewrote past the ceiling of repair_share_measure). Each one blocks."
+    },
+    {
+      "name": "repair_share_measure",
+      "required": false,
+      "required_for_verdict": false,
+      "placeholder": "words",
+      "doc": "WRITTEN BY merge-adversarial-shards@@DOT-SH@@ beside findings_major_repair_introduced: how that merge measured the share of each stem the repair rewrote. `words`: changed word bytes, ceiling 15%. ABSENT MEANS changed lines, ceiling 25%, the measure of a pass merged before the field existed; arm R re-derives a pass under its own measure."
+    },
+    {
+      "name": "repair_introduced_keys",
+      "required": false,
+      "required_for_verdict": false,
+      "placeholder": "<shard-file>#<id> ...",
+      "doc": "WRITTEN BY merge-adversarial-shards@@DOT-SH@@ when findings_major_repair_introduced > 0: the J3 key of each repair-introduced MAJOR. Arm J3 closes these only by a repair record, never by a deferral."
+    },
+    {
+      "name": "findings_minor",
+      "required": false,
+      "required_for_verdict": true,
+      "required_for_evaluation": true,
+      "pattern_ref": "integer",
+      "placeholder": "<int>",
+      "doc": "the nitpick bucket. Does not block the exit condition."
+    },
+    {
+      "name": "resolves_divergence",
+      "required": false,
+      "placeholder": "<path to the resolution record>",
+      "doc": "ONLY on the verification pass, and only if the pass before you STOPPED."
+    },
+    {
+      "name": "verdict",
+      "required": false,
+      "required_for_verdict": true,
+      "enum": [
+        "EXIT_CONDITION_MET",
+        "EXIT_CONDITION_NOT_MET",
+        "DIVERGENT_HARD_BLOCK"
+      ],
+      "placeholder": "<EXIT_CONDITION_MET|EXIT_CONDITION_NOT_MET|DIVERGENT_HARD_BLOCK>",
+      "doc": "required on every adversarial-review pass. There is no free-text verdict."
+    }
+  ],
+  "profiles": {
+    "$comment": [
+      "A profile is a VIEW of the one field list — never a second copy of it. Docs differ in",
+      "which fields they show and which values are pinned; they must not differ in the envelope,",
+      "the field names, or the semantics. sync-taught-schema@@DOT-SH@@ renders every taught example",
+      "from a profile, so adding a field here reaches every doc that shows it, at once."
+    ],
+    "full": {
+      "title": "every field",
+      "fields": "*"
+    },
+    "adversary-pass": {
+      "title": "a Rule 8 convergence pass",
+      "pin": {
+        "skill": "ai-dlc-adversary-review",
+        "mode": "subagent"
+      },
+      "fields": [
+        "skill",
+        "invoked_at",
+        "tool_use_id",
+        "mode",
+        "lead_role",
+        "artifact",
+        "artifact_sha",
+        "findings_critical",
+        "findings_critical_prior_scope",
+        "findings_critical_paired",
+        "findings_major",
+        "findings_major_underived",
+        "findings_major_repair_introduced",
+        "findings_major_unjoined",
+        "repair_share_measure",
+        "repair_introduced_keys",
+        "findings_minor",
+        "resolves_divergence",
+        "verdict"
+      ]
+    },
+    "elicitation": {
+      "$comment": [
+        "An elicitation shard's header. It is the adversary-pass view minus `verdict` and",
+        "`resolves_divergence`, with the elicitation skill pinned: elicitation records findings and",
+        "is not a convergence pass, and merge-adversarial-shards@@DOT-SH@@ --check-header --axis",
+        "elicitation refuses a verdict on it. The brief copies this region verbatim."
+      ],
+      "title": "an elicitation shard",
+      "pin": {
+        "skill": "bmad-advanced-elicitation",
+        "mode": "subagent"
+      },
+      "fields": [
+        "skill",
+        "invoked_at",
+        "tool_use_id",
+        "mode",
+        "lead_role",
+        "artifact",
+        "artifact_sha",
+        "findings_critical",
+        "findings_critical_prior_scope",
+        "findings_major",
+        "findings_major_underived",
+        "findings_minor"
+      ]
+    },
+    "retro-party-mode": {
+      "$comment": [
+        "The findings_* fields are in this profile because rules.counts_always requires them of",
+        "every known evaluation. A profile that showed fewer fields than the reader demands is",
+        "precisely the drift this schema exists to prevent: the agent emits what it was taught,",
+        "the reader rejects it, and the gate fails on a block the doc told the agent to write.",
+        "No verdict — party-mode is measured, not gated. See rules.counts_always.scope."
+      ],
+      "title": "a retro party-mode invocation",
+      "pin": {
+        "skill": "bmad-party-mode",
+        "mode": "subagent"
+      },
+      "fields": [
+        "skill",
+        "invoked_at",
+        "tool_use_id",
+        "mode",
+        "lead_role",
+        "transcript_path",
+        "findings_critical",
+        "findings_major",
+        "findings_minor"
+      ]
+    },
+    "story-provenance": {
+      "$comment": [
+        "The terminal-pass residue transcribed onto EACH story file, required by Check 17's",
+        "story-readiness gate. It is NOT hand-authored: scripts/ai-dlc/stamp-story-provenance@@DOT-SH@@ derives",
+        "every field from the terminal adversarial pass (the single source of truth) and computes",
+        "artifact_sha over the story BODY with provenance blocks stripped; that script's own --check",
+        "mode re-derives the same and fails closed on any drift. The batch-invariant fields",
+        "(skill/invoked_at/tool_use_id/mode/lead_role/findings_*/verdict) are COPIED from the",
+        "terminal pass verbatim; artifact and artifact_sha are the ONLY per-story fields. Both are",
+        "`require`d here (not merely for-verdict) so the s291/s292 drift — one block with artifact_sha,",
+        "one without — is impossible by construction: the writer always emits them and the cross-check",
+        "always demands them. This profile-scoped requirement does not touch the global field flags,",
+        "so party-mode blocks (which carry no artifact_sha) are unaffected."
+      ],
+      "title": "a terminal-pass residue stamped onto a story file",
+      "pin": {
+        "skill": "ai-dlc-adversary-review",
+        "mode": "subagent"
+      },
+      "require": [
+        "artifact",
+        "artifact_sha"
+      ],
+      "batch_invariant": [
+        "skill",
+        "invoked_at",
+        "tool_use_id",
+        "mode",
+        "lead_role",
+        "findings_critical",
+        "findings_critical_prior_scope",
+        "findings_major",
+        "findings_major_underived",
+        "findings_minor",
+        "verdict"
+      ],
+      "per_story": [
+        "artifact",
+        "artifact_sha"
+      ],
+      "fields": [
+        "skill",
+        "invoked_at",
+        "tool_use_id",
+        "mode",
+        "lead_role",
+        "artifact",
+        "artifact_sha",
+        "findings_critical",
+        "findings_critical_prior_scope",
+        "findings_major",
+        "findings_major_underived",
+        "findings_minor",
+        "verdict"
+      ]
+    },
+    "bug-story-provenance": {
+      "$comment": [
+        "The one-shot residue stamped onto a BUG-FIX story, required by Check 17's bug-fix",
+        "story-readiness gate. Same writer, same envelope, same per-story fields as",
+        "story-provenance — it differs in exactly two ways, and both follow from the bug variant",
+        "running a ONE-SHOT rather than a convergence cycle.",
+        "",
+        "(1) `pin.skill` is bmad-review (its adversarial lens, recorded as `lens: adversarial`), the",
+        "evaluation steps/bug-investigation.md actually dispatches; a terminal pass citing the",
+        "pre-6.11 name bmad-review-adversarial-general is accepted through superseded_skills. (2) `verdict` is absent from every list here. A one-shot stamps NO",
+        "verdict — team-roles/adversary.md says so, and gate-validation.md Check 24 self-skips",
+        "bug-investigation by name for the same reason — so demanding EXIT_CONDITION_MET here would",
+        "be demanding a field the producer is forbidden to write. The writer reads that absence as",
+        "the profile's instruction: with no `verdict` in batch_invariant it REFUSES a terminal pass",
+        "that carries one at all, so a convergence pass can never be laundered through this profile,",
+        "and the convergence door keeps its own EXIT_CONDITION_MET guard unchanged.",
+        "",
+        "Without this profile the bug variant had no path to a block at all: the writer pinned the",
+        "convergence skill and required a verdict, so it refused every bug story, and nothing else",
+        "wrote one. Two consecutive bug-variant stories shipped with no provenance."
+      ],
+      "title": "a one-shot review residue stamped onto a bug-fix story file",
+      "pin": {
+        "skill": "bmad-review",
+        "mode": "subagent"
+      },
+      "require": [
+        "artifact",
+        "artifact_sha"
+      ],
+      "batch_invariant": [
+        "skill",
+        "lens",
+        "invoked_at",
+        "tool_use_id",
+        "mode",
+        "lead_role",
+        "findings_critical",
+        "findings_major",
+        "findings_minor"
+      ],
+      "per_story": [
+        "artifact",
+        "artifact_sha"
+      ],
+      "fields": [
+        "skill",
+        "lens",
+        "invoked_at",
+        "tool_use_id",
+        "mode",
+        "lead_role",
+        "artifact",
+        "artifact_sha",
+        "findings_critical",
+        "findings_major",
+        "findings_minor"
+      ]
+    }
+  },
+  "rules": {
+    "$comment": "Cross-field invariants the reader enforces. Named so a failure can cite the rule.",
+    "verdict_requires_counts": {
+      "when": "verdict is present",
+      "assert": "when `verdict` is present, findings_critical / findings_major / findings_minor are present and non-empty",
+      "why": "A verdict is adjudicated AGAINST a residue. A pass with a verdict and no counts turns the stall rung off for the whole series.",
+      "scope": "Check 17 asserts the COUNTS a verdict is adjudicated against. It does NOT assert artifact/artifact_sha — those are Check 24 arm A's, and duplicating them here made Check 17 reject blocks arm A accepts."
+    },
+    "counts_always": {
+      "when": "skill is in known_skills",
+      "assert": "findings_critical / findings_major / findings_minor are present and non-empty on EVERY known evaluation, verdict-bearing or not",
+      "why": "An evaluation that records no residue cannot be scored, and 30+ sprints of the reference consumer prove what that costs: of 831 bmad-party-mode / bmad-advanced-elicitation / bmad-review-adversarial-general / bmad-validate-prd blocks on disk, 16 carried any severity residue (0.7% for party-mode). ai-dlc-adversary-review carried it on 55 of 55, which is the ONLY reason anyone can say whether a convergence pass earns its cost — and the answer turned out to be interesting (pass 1 finds real defects; 12 of 13 second passes find no CRITICAL or MAJOR). The same question about party-mode and elicitation is unanswerable, not answered-negative. This rule makes it answerable. Counting is not adjudicating: the counts are recorded, and nothing here gates on them.",
+      "scope": "Counts ONLY. `verdict` stays optional by design — a verdict is a convergence-cycle exit signal that Check 24 orders into a series, and stamping one on a party-mode or elicitation pass would enrol it in a cycle it is not part of. These evaluations are MEASURED, not GATED."
+    },
+    "no_solo": {
+      "when": "always",
+      "assert": "mode != solo",
+      "why": "Rule 20. This assertion was once gated on `skill in known_skills`, which was vacuous and coupled the only teeth Check 17 has to the enum's membership — drop the skill field and the solo rejection silently stopped firing. It is unconditional now."
+    },
+    "required_non_empty": {
+      "when": "always",
+      "assert": "a required field present with an empty value is a failure",
+      "why": "The parser accepts `key:` with the value on indented lines below, so presence and answeredness are different questions. A blank required field must not read like a supplied one."
+    }
+  },
+  "parser": {
+    "$comment": "How the reader tokenises the block body. Stated here so the docs and the reader cannot disagree about it either.",
+    "shape": "flat `key: value` lines",
+    "continuation": "an INDENTED line continues the key above it — a folded value, or a YAML list. The gate adjudicates the flat fields it names; a structured value is folded to one line and left to the reader.",
+    "comments": "a whole line beginning # is ignored, AND a trailing ' #' comment is stripped from a value — as YAML does. This is not a nicety: the taught examples carry their teaching in inline comments, so a parser that did NOT strip them made every faithfully-copied example unparseable. It did exactly that, silently, for as long as the examples have existed.",
+    "unknown_fields": "permitted and recorded. A gate that rejects an author for adding an honest extra field is a gate that punishes candour."
+  }
+}
