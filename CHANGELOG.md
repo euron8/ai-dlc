@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1422.0] - 2026-12-25
+
+### The Go hook program gets its frame; nothing registers it yet (BL-1407)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`, and two prepared files under `scripts/ai-dlc/go/cutover/` that nothing reads. No setting names the new program, the hooks in `.claude/hooks/` are unchanged, and nothing changes in how a session runs.
+- What it is: the part of the hook program `ai-dlc-hook` that every hook check will run inside once the rewrite switches over. The harness will then start one command per event where the settings register 33 hook scripts today. The frame reads the event's payload once, runs the checks registered for it from one table, and gives the harness one answer.
+- What the frame decides: a tool call is refused when any check refuses it, with every reason given; a check that crashes or does not answer in time refuses the call too, where the check is one that can refuse; the answer goes out five seconds before the harness's own limit for the event, because the harness drops the answer of a hook it cuts off; a stop that was already held once is let through if the stop check itself cannot run, so a session can always end.
+- The table lists the 33 hooks of today's settings template in its order, with a time limit for each event. No check is attached yet: the six later hook units attach theirs without editing the frame, and until then the program answers "nothing to say".
+- Prepared for the switch and not in use: the one hook entry file, and the registrations of the ten events with their limits (355 seconds for a tool call).
+- Decided by the operator and written into the prepared tool-call registration (`"onFailure": "block"`, on no other event): once these registrations are installed at the switch, a tool call is refused when the hook program is cut off at its limit of 355 seconds (the program itself did not answer; guards that are slow are refused by the frame at 350 seconds, with or without the field), is missing, or exits 1. Without the field the harness lets such a call run. The field is documented from harness 2.1.295; harness 2.1.294 was observed to ignore it, so there such a call still runs. Nothing changes for a project on this release.
+- In this repository only: tests drive the frame with 17 payloads recorded from real sessions and 6 built from the harness documentation; start the built program through the entry file in both layouts; and hold the table to the settings template, and the two prepared files to what the kept settings merge and registration check read.
+- What the harness does with a hook's exit, its time limit, a missing hook file and standard output on each event was observed in real sessions and is written at the head of `core/scripts/go/internal/hooks/table.go`.
+
 ## [0.1421.0] - 2026-12-25
 
 ### The first Go source ships; nothing runs it yet (BL-1402)
