@@ -13,10 +13,12 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -87,7 +89,7 @@ func EndOnSignal(w World, program string, signum int) int {
 	if _, idle := e.waiting(); idle != nil {
 		select {
 		case <-idle:
-		case <-time.After(termGrace):
+		case <-time.After(termGrace()):
 			// Still listed: the Run of each has not finished with it.
 			live, idle := e.waiting()
 			for _, g := range live {
@@ -96,7 +98,7 @@ func EndOnSignal(w World, program string, signum int) int {
 			if idle != nil {
 				select {
 				case <-idle:
-				case <-time.After(groupGoneWait + termGrace):
+				case <-time.After(groupGoneWait + termGrace()):
 				}
 			}
 		}
@@ -108,13 +110,14 @@ func EndOnSignal(w World, program string, signum int) int {
 }
 
 // groupGoneWait bounds the wait for a killed process group to be gone. KILL cannot be refused, so the bound
-// is reached only when the kernel does not get to it.
+// is reached only when the kernel does not get to it, or on a system where a dead process nobody has
+// collected still answers for its group.
 const groupGoneWait = 30 * time.Second
 
-// killGroup sends KILL to what is left of a command's process group and waits until no process of it is
-// left, at most groupGoneWait. It is called right after the command was waited for: the id was the
-// command's a moment ago, and only a process started in that moment and given the same id as a group of its
-// own could be hit instead.
+// killGroup sends KILL to what is left of a command's process group and waits, at most groupGoneWait, until
+// the group is gone or nothing this process can kill is left of it. It is called right after the command
+// was waited for: the id was the command's a moment ago, and only a process started in that moment and
+// given the same id as a group of its own could be hit instead.
 func killGroup(pgid int) {
 	if syscall.Kill(-pgid, syscall.SIGKILL) != nil {
 		return // no such group, or nothing in it that this process can kill
@@ -188,12 +191,35 @@ func (f osFS) ReadFile(p string) ([]byte, error) { return os.ReadFile(f.abs(p)) 
 
 func info(st os.FileInfo) Info {
 	return Info{
-		Size:    st.Size(),
-		ModTime: st.ModTime(),
-		IsDir:   st.IsDir(),
-		IsLink:  st.Mode()&os.ModeSymlink != 0,
-		Mode:    uint32(st.Mode().Perm()),
+		Size:       st.Size(),
+		ModTime:    st.ModTime(),
+		AccessTime: accessTime(st.Sys()),
+		IsDir:      st.IsDir(),
+		IsRegular:  st.Mode().IsRegular(),
+		IsLink:     st.Mode()&os.ModeSymlink != 0,
+		Mode:       uint32(st.Mode().Perm()),
 	}
+}
+
+// accessTime reads the access time out of what the system said about a file. The field is named Atimespec
+// on macOS and Atim on Linux; it is found by name, so that this file, the only one that may ask the
+// system, needs no copy per system. Anything else is the zero time.
+func accessTime(sys any) time.Time {
+	v := reflect.ValueOf(sys)
+	if v.Kind() == reflect.Pointer && !v.IsNil() {
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return time.Time{}
+	}
+	for _, name := range []string{"Atimespec", "Atim"} {
+		if f := v.FieldByName(name); f.IsValid() {
+			if ts, ok := f.Interface().(syscall.Timespec); ok {
+				return time.Unix(ts.Unix())
+			}
+		}
+	}
+	return time.Time{}
 }
 
 func (f osFS) Stat(p string) (Info, error) {
@@ -311,9 +337,58 @@ func (f osFS) SameFile(a, b string) (bool, error) {
 	return os.SameFile(sa, sb), nil
 }
 
-// termGrace is how long a command's process group has between TERM and KILL, once its Timeout passed or a
-// signal is ending the process. A test sets it, so that its verdict does not hang on two seconds of real time.
-var termGrace = 2 * time.Second
+// termGrace is how long a command's process group has between TERM and KILL, once its Timeout or its Idle
+// time passed or a signal is ending the process. A test sets it, so that its verdict does not hang on two
+// seconds of real time. Every command reads it, some of them still running when a test sets it, hence the
+// atomic.
+var termGraceNanos atomic.Int64
+
+func init() { termGraceNanos.Store(int64(2 * time.Second)) }
+
+func termGrace() time.Duration { return time.Duration(termGraceNanos.Load()) }
+
+// idleNow and idleAfter are the clock and the timer of a command's Idle time. A test sets them, so that no
+// verdict about idle time hangs on how fast a command writes on a busy machine.
+var (
+	idleNow   = time.Now
+	idleAfter = time.After
+)
+
+// runWaited is called when a command with an Idle has been waited for and its end is there for Run to read.
+// A test sets it, to know that moment without guessing at it.
+var runWaited = func() {}
+
+// idleSeen is a command's output on its way to where it goes, with the time of its last byte kept.
+type idleSeen struct {
+	mu   sync.Mutex
+	last time.Time
+}
+
+func (s *idleSeen) touch(at time.Time) {
+	s.mu.Lock()
+	if at.After(s.last) { // the two streams are written at once: the later byte is the last one
+		s.last = at
+	}
+	s.mu.Unlock()
+}
+
+func (s *idleSeen) since(now time.Time) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return now.Sub(s.last)
+}
+
+type idleWriter struct {
+	to   io.Writer
+	seen *idleSeen
+}
+
+func (w idleWriter) Write(p []byte) (int, error) {
+	if len(p) > 0 {
+		w.seen.touch(idleNow())
+	}
+	return w.to.Write(p)
+}
 
 // OSRun starts real commands. A Cmd with an empty Dir runs in cwd; a relative Dir is taken against it.
 func OSRun(cwd string) func(c Cmd) Out { return OSRunEnv(cwd, os.Environ) }
@@ -357,10 +432,17 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		if c.Stderr != nil {
 			cmd.Stderr = c.Stderr
 		}
+		var seen *idleSeen
+		if c.Idle > 0 {
+			// Both streams, wherever they go: a byte on either is the command at work.
+			seen = &idleSeen{}
+			cmd.Stdout = idleWriter{cmd.Stdout, seen}
+			cmd.Stderr = idleWriter{cmd.Stderr, seen}
+		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		// A child that outlives the command and still holds its pipes must not hold Run: once the command
 		// itself has ended, its output is read for this long and no longer.
-		cmd.WaitDelay = termGrace
+		cmd.WaitDelay = termGrace()
 		pgid := 0
 		begin := func() (int, error) {
 			if err := cmd.Start(); err != nil {
@@ -378,30 +460,83 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		if err != nil {
 			return Out{Exit: -1, Err: err}
 		}
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
-		var werr error
-		timedOut := false
+		var timeout, idle <-chan time.Time
 		if c.Timeout > 0 {
+			timeout = time.After(c.Timeout)
+		}
+		if seen != nil {
+			seen.touch(idleNow()) // the idle time starts when the command does
+			idle = idleAfter(c.Idle)
+		}
+		done := make(chan error, 1)
+		waited := func() {}
+		if seen != nil {
+			waited = runWaited // read, like the other two, only for a command with an Idle
+		}
+		go func() {
+			done <- cmd.Wait()
+			waited()
+		}()
+		// ask calls Alive, which is the caller's code. If it does not answer (it panics, or ends its
+		// goroutine), the command is not left running behind it, nor its group left listed.
+		ask := func() (yes bool) {
+			answered := false
+			defer func() {
+				if answered {
+					return
+				}
+				syscall.Kill(-pgid, syscall.SIGKILL)
+				<-done
+				killGroup(pgid)
+				if e != nil && e.finish(pgid) {
+					e.ended(pgid)
+					select {} // a signal is ending the process: the verb does not go on, panic or not
+				}
+			}()
+			yes = c.Alive()
+			answered = true
+			return yes
+		}
+		var werr, stopped error
+		for ended := false; !ended && stopped == nil; {
 			select {
 			case werr = <-done:
-			case <-time.After(c.Timeout):
-				timedOut = true
-				syscall.Kill(-pgid, syscall.SIGTERM)
-				ended := false
-				select {
-				case werr = <-done:
-					ended = true
-				case <-time.After(termGrace):
-				}
-				// The group, not only the command: a child it left must not outlive the timeout.
-				syscall.Kill(-pgid, syscall.SIGKILL)
-				if !ended {
-					werr = <-done
+				ended = true
+			case <-timeout:
+				stopped = ErrTimeout
+			case <-idle:
+				if left := c.Idle - seen.since(idleNow()); left > 0 {
+					idle = idleAfter(left) // it wrote since the time was set: the rest of its time, from that byte
+				} else if c.Alive != nil && ask() {
+					idle = idleAfter(c.Idle) // progress was seen elsewhere: the whole time again
+				} else {
+					// Alive may have taken a while. A command that wrote meanwhile, or whose end is there, is not idle.
+					select {
+					case werr = <-done:
+						ended = true
+					default:
+						if left := c.Idle - seen.since(idleNow()); left > 0 {
+							idle = idleAfter(left)
+						} else {
+							stopped = ErrIdle
+						}
+					}
 				}
 			}
-		} else {
-			werr = <-done
+		}
+		if stopped != nil {
+			syscall.Kill(-pgid, syscall.SIGTERM)
+			ended := false
+			select {
+			case werr = <-done:
+				ended = true
+			case <-time.After(termGrace()):
+			}
+			// The group, not only the command: a child it left must not outlive the stop.
+			syscall.Kill(-pgid, syscall.SIGKILL)
+			if !ended {
+				werr = <-done
+			}
 		}
 		if e != nil && e.finish(pgid) {
 			// A signal is ending the process, and the group is still listed as running. The group, not only
@@ -412,8 +547,8 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			select {} // the verb does not hear how its command ended
 		}
 		res := Out{Stdout: out.Bytes(), Stderr: errb.Bytes()}
-		if timedOut {
-			res.Exit, res.Err = -1, ErrTimeout
+		if stopped != nil {
+			res.Exit, res.Err = -1, stopped
 			return res
 		}
 		var ee *exec.ExitError
@@ -483,8 +618,8 @@ func OSLock(pid int, alive func(pid int) (time.Time, bool)) func(l LockSpec) (fu
 
 // OSLockExits is OSLock for the verb's World of a process whose undoing e keeps: a lock still held when the
 // verb returns, panics, or the process gets a signal is released after the exit functions, and once a signal
-// has come the call neither takes a lock nor returns without one. It also gives e the Lock an exit function is handed,
-// which keeps working then and knows the same held locks. A nil e is none.
+// has come the call neither takes a lock nor returns without one. It also gives e the Lock an exit function
+// is handed, which keeps working then and knows the same held locks. A nil e is none.
 func OSLockExits(pid int, alive func(pid int) (time.Time, bool), e *Exits) func(l LockSpec) (func(), error) {
 	if e == nil {
 		return OSLock(pid, alive)

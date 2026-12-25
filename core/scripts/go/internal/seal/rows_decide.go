@@ -1,0 +1,189 @@
+package seal
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"ai-dlc/internal/record"
+)
+
+// "Newest" is file order everywhere below: the ledger is append-only and a row's time has one-second
+// resolution, so the last matching line is the newest write.
+
+// sealRows keeps the seal rows of a ledger, in file order.
+func sealRows(rows []record.ArtifactRow) []record.ArtifactRow {
+	var out []record.ArtifactRow
+	for _, r := range rows {
+		if r.Kind == record.ArtifactKindSeal {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// thisTree is the root filter of the state-directory reads: a row of this tree, or one that names no tree.
+// A row another worktree or clone left in this ledger is not this tree's seal. A row names no tree when it
+// has no root, or an empty, null or false one; a root of any other kind (a number, a list) is some other
+// tree's, not none, although record reads it as "".
+func thisTree(r record.ArtifactRow, root string) bool {
+	if r.Seal.Root != "" {
+		return r.Seal.Root == root
+	}
+	switch strings.TrimSpace(string(r.Fields["root"])) {
+	case "", `""`, "null", "false":
+		return true
+	}
+	return false
+}
+
+func toolActor(actor string) bool { return actor == ActorAgent || actor == ActorSession }
+
+// newestFor is the newest seal row for a path in this tree, whoever wrote it.
+func newestFor(rows []record.ArtifactRow, path, root string) (row record.ArtifactSeal, ok bool) {
+	for _, r := range rows {
+		if r.Seal.Path == path && path != "" && thisTree(r, root) {
+			row, ok = r.Seal, true
+		}
+	}
+	return row, ok
+}
+
+// lastToolFor is the last row for a path in this tree that an agent's or the session's tool left. Program
+// rows are passed over, so a mark's row cannot hide the tool write before it.
+func lastToolFor(rows []record.ArtifactRow, path, root string) (row record.ArtifactSeal, ok bool) {
+	for _, r := range rows {
+		if r.Seal.Path == path && path != "" && toolActor(r.Seal.Actor) && thisTree(r, root) {
+			row, ok = r.Seal, true
+		}
+	}
+	return row, ok
+}
+
+// firstToolTime is the earliest time a tool row of this tree carries: when the recorder first ran here.
+// Program rows, review-shard rows (the ones that carry a body hash) and another tree's rows do not count.
+func firstToolTime(rows []record.ArtifactRow, root string) (ts string, ok bool) {
+	for _, r := range rows {
+		if !toolActor(r.Seal.Actor) || !thisTree(r, root) {
+			continue
+		}
+		if _, review := r.Fields["body_sha"]; review {
+			continue
+		}
+		if raw := r.Fields["ts"]; len(raw) == 0 || raw[0] != '"' {
+			continue
+		}
+		if !ok || r.Seal.TS < ts {
+			ts, ok = r.Seal.TS, true
+		}
+	}
+	return ts, ok
+}
+
+// programNewest is, per path, the newest row one program left, at any root: a row the same program wrote
+// in another clone attests the same tracked bytes.
+func programNewest(rows []record.ArtifactRow, program string) map[string]record.ArtifactSeal {
+	out := map[string]record.ArtifactSeal{}
+	for _, r := range rows {
+		if r.Seal.Actor == ProgramActor+program && r.Seal.Path != "" {
+			out[r.Seal.Path] = r.Seal
+		}
+	}
+	return out
+}
+
+// attest compares a file's hash with its program row. have is "" for bytes that could not be read.
+func attest(row record.ArtifactSeal, hasRow bool, have string) string {
+	switch {
+	case !hasRow:
+		return AttestNone
+	case have != "" && row.SHA256 == have:
+		return AttestAttested
+	}
+	return AttestDiffers
+}
+
+// compare is the comparison of one sealed file with its newest row. have is "" for bytes that could not
+// be read, which never match.
+func compare(row record.ArtifactSeal, hasRow bool, have string) string {
+	switch {
+	case !hasRow:
+		return StatusNone
+	case have != "" && row.SHA256 == have:
+		return StatusMatch
+	}
+	return StatusMismatch
+}
+
+// writer names who left a row.
+func writer(actor, agentID, tool string) string {
+	if name, ok := strings.CutPrefix(actor, ProgramActor); ok {
+		return "program " + name
+	}
+	if tool == "" {
+		tool = "tool"
+	}
+	if agentID != "" {
+		return fmt.Sprintf("agent %s (%s)", agentID, tool)
+	}
+	return fmt.Sprintf("the top-level session, which carries no agent_id (%s)", tool)
+}
+
+var (
+	remedyReview = regexp.MustCompile(`(?s)^` + reviewTree + `.*/.*\.md$`)
+	remedyRepair = regexp.MustCompile(`(?s)^` + planningName + `/s[0-9].*/shards/.*-repair-p.*/.*\.md$`)
+	remedyShard  = sealedSet[0]
+	remedyPart   = sealedSet[2]
+)
+
+// remedy says what clears a refusal. rel is the path from the state directory, or a review shard's from
+// its worktree's root.
+func remedy(actor, rel string) string {
+	if remedyReview.MatchString(rel) {
+		return "re-dispatch the reviewer for that shard, which rewrites it with Write and marks it (a lead Write or Edit re-seals the bytes but leaves a shard last written by the top-level session, which is refused), and never amend a review shard through Bash"
+	}
+	if !remedyRepair.MatchString(rel) && remedyShard.MatchString(rel) && actor != ProgramActor+ProgramWait {
+		return "re-dispatch the adversary for that shard, then merge again naming that shard as re-run (a lead Write or Edit re-seals the bytes but leaves a shard last written by the top-level session, which the merge refuses), and never amend a join input through Bash"
+	}
+	if remedyPart.MatchString(rel) {
+		return "re-dispatch the gate-adjudicator for that slice, which writes the file with Write and seals it again (a lead Edit re-seals the bytes but leaves a part the top-level session wrote, which the merge of the parts refuses), and never amend a gate file through Bash"
+	}
+	if name, ok := strings.CutPrefix(actor, ProgramActor); ok {
+		if name == ProgramWait {
+			return "restore the bytes with Edit, then mark the file again, which re-seals it"
+		}
+		return "re-run " + name + ", which writes the file and seals it again (it never overwrites, so move the file aside first), or restore its bytes with Edit, which seals them again"
+	}
+	return "restore the file with Write or Edit (which seals it again) or re-dispatch its writer, and never amend a join input through Bash"
+}
+
+func orWord(s, word string) string {
+	if s == "" {
+		return word
+	}
+	return s
+}
+
+// changedText is the sentence for a file whose bytes are not its newest row's. It does not name the file.
+func changedText(row record.ArtifactSeal, have string) string {
+	return fmt.Sprintf("changed after its last sealed write: the content seal %s wrote at %s records sha256 %s and the file is %s on disk, so its bytes came through a channel that records no seal (a Bash redirect, sed -i, perl -pi, a script's open for writing, git checkout)",
+		writer(row.Actor, row.AgentID, row.Tool), orWord(row.TS, "<no ts>"), orWord(row.SHA256, "<none>"), orWord(have, "<unreadable>"))
+}
+
+// mismatchText is what a state-directory comparison says about a file that differs.
+func mismatchText(row record.ArtifactSeal, have, rel string) string {
+	return changedText(row, have) + ", or a Write/Edit whose seal has not landed yet; re-run; " + remedy(row.Actor, rel)
+}
+
+// worst is the answer for several files at once: a mismatch before a file with no row, before a match.
+// Files outside the sealed set do not count; "" when no file was under seal.
+func worst(statuses []string) string {
+	rank := map[string]int{StatusMatch: 1, StatusNone: 2, StatusMismatch: 3}
+	out := ""
+	for _, s := range statuses {
+		if rank[s] > rank[out] {
+			out = s
+		}
+	}
+	return out
+}

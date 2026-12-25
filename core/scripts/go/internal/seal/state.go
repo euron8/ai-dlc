@@ -1,0 +1,155 @@
+package seal
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
+)
+
+// Fault is why a question could not be answered. It is never a refusal and never a pass: a caller that gets
+// one stops, and re-dispatching a writer does not repair it.
+type Fault struct {
+	Cause string // CauseUsage, CauseEnvironment or CauseLedger
+	Text  string
+}
+
+func (f *Fault) Error() string { return f.Text }
+
+func fault(cause, format string, a ...any) *Fault {
+	return &Fault{Cause: cause, Text: fmt.Sprintf(format, a...)}
+}
+
+// CauseOf is the cause an error carries; CauseEnvironment for an error that is no Fault.
+func CauseOf(err error) string {
+	var f *Fault
+	if errors.As(err, &f) {
+		return f.Cause
+	}
+	return CauseEnvironment
+}
+
+// place is a state directory as the reads and the appends see it.
+type place struct {
+	exists bool
+	phys   string     // the directory with no link in it
+	name   string     // its last name as spelled: what a row's path starts with
+	root   string     // the physical form of its spelled parent: a row's root
+	world  base.World // the caller's, with Root set so that record finds this directory's ledger
+}
+
+// absolute is a path as World.FS reads it: taken against the working directory and cleaned, so a ".." is
+// dropped with the name before it and never followed through a link. The comparison judges the file a
+// caller's own read of the same name opens.
+func absolute(w base.World, p string) string { return base.Abs(w.Cwd, p) }
+
+// splitPath cuts a path into its directory and its last name, as dirname and basename do.
+func splitPath(p string) (dir, name string) {
+	p = strings.TrimRight(p, "/")
+	if p == "" {
+		return "/", ""
+	}
+	i := strings.LastIndex(p, "/")
+	switch {
+	case i < 0:
+		return ".", p
+	case i == 0:
+		return "/", p[1:]
+	}
+	return p[:i], p[i+1:]
+}
+
+// stateOf reads where a state directory is. The ledger is found through record, which looks under a
+// root for record.OutputName: a directory of any other name is refused, never read as holding no rows.
+func stateOf(w base.World, state string) (place, error) {
+	if state == "" {
+		return place{}, fault(CauseUsage, "no state directory was named")
+	}
+	abs := absolute(w, state)
+	parent, name := splitPath(abs)
+	if name != record.OutputName {
+		return place{}, fault(CauseUsage, "the state directory %s is not named %s, so its write ledger cannot be found", state, record.OutputName)
+	}
+	p := place{name: name, world: w}
+	info, err := w.FS.Stat(abs)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return place{}, fault(CauseEnvironment, "the state directory %s cannot be read: %v", state, err)
+	case !info.IsDir:
+		return place{}, fault(CauseEnvironment, "the state directory %s is not a directory", state)
+	default:
+		p.exists = true
+	}
+	root, err := base.PhysicalPath(w.FS, w.Cwd, parent)
+	if err != nil {
+		if p.exists {
+			return place{}, fault(CauseEnvironment, "the directory holding %s does not resolve: %v", state, err)
+		}
+		root = base.Abs(w.Cwd, parent)
+	}
+	p.root = root
+	p.world.Root = root
+	p.phys = strings.TrimRight(root, "/") + "/" + name
+	if p.exists {
+		if p.phys, err = base.PhysicalPath(w.FS, w.Cwd, abs); err != nil {
+			return place{}, fault(CauseEnvironment, "the state directory %s does not resolve: %v", state, err)
+		}
+	}
+	return p, nil
+}
+
+// ledger reads the seal rows of a state directory's write ledger. No ledger is no rows. A ledger that
+// cannot be read, or that holds a line that is not a row, is a Fault: it is never read as "nothing recorded".
+func ledger(p place) ([]record.ArtifactRow, error) {
+	got := record.ArtifactWrites(p.world)
+	path := record.ArtifactLedgerPath(p.world)
+	switch got.Answer {
+	case record.ArtifactAbsent:
+		return nil, nil
+	case record.ArtifactOK:
+		return sealRows(got.Rows), nil
+	case record.ArtifactUnparseable:
+		return nil, fault(CauseLedger, "the write ledger %s holds %d line(s) that are not a JSON object, so its rows cannot be trusted", path, got.Skipped)
+	}
+	return nil, fault(CauseLedger, "the write ledger %s cannot be read: %v", path, got.Err)
+}
+
+// physicalFile is a file's path with no link in its directory; the last name is kept as given, so a file
+// that is itself a link is read through it, as the recorder hashed it. Directories that do not exist are
+// kept as named under the deepest one that does, so a recorded file whose directory was removed is still
+// placed, and compared as a file that is gone. Any other failure (a directory that cannot be searched, a
+// link loop, a file where a directory is named) is an error: the file could not be placed.
+func physicalFile(w base.World, file string) (string, error) {
+	dir, rest := splitPath(absolute(w, file))
+	for {
+		d, err := base.PhysicalPath(w.FS, w.Cwd, dir)
+		if err == nil {
+			return strings.TrimRight(d, "/") + "/" + rest, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) || dir == "/" || dir == "." {
+			return "", err
+		}
+		var name string
+		dir, name = splitPath(dir)
+		rest = name + "/" + rest
+	}
+}
+
+// under gives a physical file's path below a physical directory.
+func under(phys, dir string) (rel string, ok bool) {
+	rel, ok = strings.CutPrefix(phys, strings.TrimRight(dir, "/")+"/")
+	return rel, ok && rel != ""
+}
+
+// hashFile reads a file once. have is "" when it cannot be read; missing says there is no such file.
+func hashFile(w base.World, path string) (data []byte, have string, missing bool) {
+	data, err := w.FS.ReadFile(path)
+	if err != nil {
+		return nil, "", errors.Is(err, fs.ErrNotExist)
+	}
+	return data, Sha(data), false
+}

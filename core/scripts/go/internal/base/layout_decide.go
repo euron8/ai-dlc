@@ -14,6 +14,7 @@ var installedTop = map[string]string{
 	"schemas":        ".claude/schemas/",
 	"rules":          ".claude/rules/",
 	"skills":         ".claude/skills/",
+	"ci-templates":   ".github/workflows/",
 }
 
 // MapToInstalled turns a path from the distribution's root into the path the same file has in a project

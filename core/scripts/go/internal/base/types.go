@@ -61,12 +61,23 @@ type Cmd struct {
 	Env     []string      // added to the program's own, after Unset
 	Unset   []string      // names dropped from the program's own environment before Env is added
 	Timeout time.Duration // 0: none. When it passes, the command's process group gets TERM, then KILL
+	// Idle 0: none. When the command has written no new byte of output for that long, Alive is called if it
+	// is set, and true starts the idle time again; otherwise the group gets TERM, the same grace, then KILL,
+	// and Out.Err is ErrIdle. Alive is called by Run itself, on the goroutine that called Run, and Run does
+	// nothing else until it answers: it must be quick, and it must not call the World's Run, Lock or Sleep
+	// (after a signal those never return, and the end of the process waits for Alive; so does Timeout). A
+	// command that wrote while Alive was being asked, or whose end was collected meanwhile, is not stopped.
+	// An end is collected at once, except when something the command left still holds its output: then up
+	// to the grace later, and until then the command counts as running, for Idle as for Timeout. If Alive
+	// panics or ends its goroutine, the command's group is killed first.
+	Idle  time.Duration
+	Alive func() bool
 	// Stdout, Stderr: nil keeps the command's output in Out; set, the output goes there as it is written and
 	// Out holds none of it.
 	Stdout, Stderr io.Writer
 }
 
-// Out is what a command left. Err: it could not be started, or ErrTimeout.
+// Out is what a command left. Err: it could not be started, ErrTimeout or ErrIdle.
 type Out struct {
 	Stdout, Stderr []byte
 	Exit           int
@@ -76,12 +87,20 @@ type Out struct {
 // ErrTimeout is Out.Err for a command stopped because its Timeout passed.
 var ErrTimeout = errors.New("command timed out")
 
+// ErrIdle is Out.Err for a command stopped because it wrote nothing for its Idle time and its Alive, if it
+// had one, did not say otherwise.
+var ErrIdle = errors.New("command wrote nothing for its idle time")
+
 // Info is what Stat and Lstat say about a path.
 type Info struct {
 	Size          int64
 	ModTime       time.Time
+	AccessTime    time.Time // when the file was last read; the zero time where the system does not say
 	IsDir, IsLink bool
-	Mode          uint32
+	// IsRegular: a plain file, whose bytes can be read to an end. False for a directory, for a link seen by
+	// Lstat, and for a fifo, a socket or a device: reading one of those can wait for ever.
+	IsRegular bool
+	Mode      uint32
 }
 
 // FS is every file operation. A relative path is taken against World.Cwd.
