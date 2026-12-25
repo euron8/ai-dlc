@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the prior finding 'C1. first' is Class CODE, not one of EVIDENCE BOOKKEEPING
+--- err
+--- manifest

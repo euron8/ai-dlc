@@ -1,0 +1,25 @@
+exit 0
+--- out
+01	web/app/*	web/app/a.js	web/app/a.test.js
+02	api/x.py	api/tests/test_x.py	api/x.py
+03	plan/*	plan/story.md
+04	api/deep/one/z.go	api/deep/one/z.go
+05	web/lib/*	web/lib/b.ts	web/lib/deep/b.spec.ts
+06	captures/c1.txt	captures/c1.txt
+07	api/deep/two/*	api/deep/two/z.go
+08	api/deep/one/z_test.go	api/deep/one/z_test.go
+09	conf/k.yaml	conf/k.yaml
+10	api/y_test.py	api/y_test.py
+11	captures/c2.log	captures/c2.log
+12	conf/tool.cfg	conf/tool.cfg
+13	tests/	tests/golden/g.txt
+14	*	*
+15	10	10
+16	9	9
+17	a,b.txt	a,b.txt
+18	bin.dat	bin.dat
+19	café.txt	café.txt
+20	one blank.txt	one blank.txt
+21	outer.txt	outer.txt
+--- err
+--- manifest

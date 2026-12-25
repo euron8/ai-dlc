@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — --min-files '8x' is not a non-negative integer (0 turns review sharding off)
+--- manifest

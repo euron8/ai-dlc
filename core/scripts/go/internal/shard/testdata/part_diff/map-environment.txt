@@ -1,0 +1,7 @@
+exit 0
+--- out
+1	src/a.go	src/a.go
+2	src/b.go	src/b.go
+3	src/c_test.go	src/c_test.go
+--- err
+--- manifest

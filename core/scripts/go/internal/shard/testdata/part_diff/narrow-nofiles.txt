@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the prior TEST finding 'C1. first' carries no Files: line; a CODE or TEST finding that names no file is re-reviewed in full
+--- err
+--- manifest

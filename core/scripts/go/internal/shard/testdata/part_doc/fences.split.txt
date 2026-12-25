@@ -1,0 +1,9 @@
+document	@ROOT@/fences.txt
+sha256	6696af86e39faaf8f99ac970371b9bb86d9ffe07679e7e5bd0e3dbb45a581ab5
+part	1	1	12	## One
+part	2	13	22	## Two
+part	3	23	30	## Three
+file 1.md fd7ec0e79aa4fa7cd2ea1fb9a0bdf1a256785ff64ebf8831b03a7cd5212f23ab
+file 2.md e80593cd57b54d3bb650f8c55921aaf4968724e57afe08dbd226daf04b4634c4
+file 3.md bd9e9f8731bed37d9db67ae5df6654db744800e8f7199b32e8bfbd546512ad3d
+file .before 6696af86e39faaf8f99ac970371b9bb86d9ffe07679e7e5bd0e3dbb45a581ab5

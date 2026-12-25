@@ -1,0 +1,2 @@
+exit 2
+err partition-document: REFUSED — pass 1 has no shard dir at @ROOT@/_bmad-output/planning-artifacts/s3/shards/prd-p1; --existing resumes a dispatched pass and creates nothing

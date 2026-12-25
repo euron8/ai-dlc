@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the prior reviewed-sha 'abcde' is too short to resolve
+--- err
+--- manifest

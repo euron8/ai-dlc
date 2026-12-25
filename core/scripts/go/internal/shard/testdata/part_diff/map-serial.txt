@@ -1,0 +1,5 @@
+exit 3
+--- out
+SERIAL: 24 reviewable file(s) (26 in the diff, scan roots excluded), below the threshold of 50 (--min-files)
+--- err
+--- manifest

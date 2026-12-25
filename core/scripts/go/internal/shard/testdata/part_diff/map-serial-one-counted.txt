@@ -1,0 +1,5 @@
+exit 3
+--- out
+SERIAL: 1 reviewable file(s) (3 in the diff, scan roots excluded, 2 cited capture(s) not counted); a review of at most one counted file is never sharded, whatever the threshold
+--- err
+--- manifest

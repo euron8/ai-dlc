@@ -1,0 +1,17 @@
+exit 0
+--- out
+1	web/app/*	web/app/a.js	web/app/a.test.js
+2	api/*	api/tests/test_x.py	api/x.py	api/y_test.py
+3	api/deep/,captures/,conf/	api/deep/one/z.go	api/deep/one/z_test.go	api/deep/two/z.go	captures/c1.txt	captures/c2.log	conf/k.yaml	conf/tool.cfg
+4	*,plan/,tests/,web/lib/	*	9	10	a,b.txt	bin.dat	café.txt	one blank.txt	outer.txt	plan/story.md	tests/golden/g.txt	web/lib/b.ts	web/lib/deep/b.spec.ts
+--- err
+--- manifest
+worktree	@WT@
+base	f344013a8fc6a2c1e9c2a25f7c7212f8b0a992cf
+sha	4200a83262a5abff203750fc552751a02f8506ea
+min-files	8
+max-parts	4
+part	1	web/app/*	web/app/a.js	web/app/a.test.js
+part	2	api/*	api/tests/test_x.py	api/x.py	api/y_test.py
+part	3	api/deep/,captures/,conf/	api/deep/one/z.go	api/deep/one/z_test.go	api/deep/two/z.go	captures/c1.txt	captures/c2.log	conf/k.yaml	conf/tool.cfg
+part	4	*,plan/,tests/,web/lib/	*	9	10	a,b.txt	bin.dat	café.txt	one blank.txt	outer.txt	plan/story.md	tests/golden/g.txt	web/lib/b.ts	web/lib/deep/b.spec.ts

@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: no code path of the delta 4200a83262a5..03885c78fd40 is a file the prior's CODE or TEST findings name; a rework of other files is re-reviewed in full
+--- err
+--- manifest

@@ -1,0 +1,12 @@
+sprint	3
+base	@BASE@
+manifest	_bmad-output/planning-artifacts/s3/requirements-subject.md
+sha	product-brief	78dbec0f254fc246a641c562152fa554e9c414f6fdf7ca2a975bafe56db4b323
+sha	SPEC	fcaa4428f51f7d636f61dc58ee636a1b23443e7b3afc96d708278ec12cff4499
+sha	prd	d74ac17ae482a8baa2678852fd536e8f04b6843df785bf2c1ed6f74c032c2360
+sha	architecture-impact	74b0e87376d443055be62c8ec8a0c21bb98020135e39d1097588bb84492f48a1
+part	1	product-brief	_bmad-output/planning-artifacts/product-brief.md	1	1	-	(whole file)
+part	2	SPEC	_bmad-output/specs/s3/kernel/SPEC.md	1	7	-	(whole file)
+part	3	prd	_bmad-output/planning-artifacts/prd.md	12	19	_bmad-output/planning-artifacts/s3/repair/prd/sections/1.md	## Part B
+part	4	prd	_bmad-output/planning-artifacts/prd.md	36	43	_bmad-output/planning-artifacts/s3/repair/prd/sections/2.md	## Part E
+part	5	architecture-impact	_bmad-output/planning-artifacts/architecture-impact.md	1	4	-	(whole file)

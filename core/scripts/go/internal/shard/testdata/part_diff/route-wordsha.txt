@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the prior reviewed-sha 'HEAD' is not a hex object name
+--- err
+--- manifest

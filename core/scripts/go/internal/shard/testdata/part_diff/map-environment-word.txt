@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — AI_DLC_REVIEW_SHARD_MIN_FILES 'many' is not a non-negative integer (0 turns review sharding off)
+--- manifest

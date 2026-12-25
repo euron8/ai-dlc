@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: no worktree directory at run/absent
+--- err
+--- manifest

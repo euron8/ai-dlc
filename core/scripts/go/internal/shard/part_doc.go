@@ -1,0 +1,478 @@
+package shard
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
+)
+
+// The verbs that map and split one document.
+const (
+	PartMapVerb   = "part map"
+	PartSplitVerb = "part split"
+)
+
+func init() {
+	base.Register(base.Verb{Name: PartMapVerb, Usage: "<doc> [--scope-ref <sha>]", Run: partDocMapRun})
+	base.Register(base.Verb{Name: PartSplitVerb, Usage: "<doc> <dir> [--expect-sha <sha256>] [--scope-ref <sha>]", Run: partDocSplitRun})
+}
+
+// partDocEnd prints a refusal and gives the verb's exit.
+func partDocEnd(w base.World, err error) base.Result {
+	fmt.Fprintln(w.Stderr, err)
+	var r *PartDocRefusal
+	if errors.As(err, &r) {
+		return base.Result{Exit: r.Exit}
+	}
+	return base.Result{Exit: 2}
+}
+
+// partDocSerial is the answer of a verb whose subject is one part: the line, and the reason for a caller.
+func partDocSerial(w base.World, reason string) base.Result {
+	fmt.Fprint(w.Stdout, partDocSerialLine(reason))
+	return base.Result{Values: map[string]string{"serial": reason}}
+}
+
+func partDocMapRun(w base.World, args []string) base.Result {
+	p := partDocParse(args, 1, map[string]string{"--scope-ref": "a value"})
+	if p.bad == "" && (len(p.words) == 0 || p.words[0] == "") {
+		p.bad = "usage: " + PartMapVerb + " <doc> [--scope-ref <sha>]"
+	}
+	if p.bad != "" {
+		return partDocEnd(w, partDocCannot("%s", p.bad))
+	}
+	m, err := PartSections(w, p.words[0], p.flags["--scope-ref"])
+	if err != nil {
+		return partDocEnd(w, err)
+	}
+	if m.Serial != "" {
+		return partDocSerial(w, m.Serial)
+	}
+	fmt.Fprint(w.Stdout, m.Text())
+	return base.Result{}
+}
+
+func partDocSplitRun(w base.World, args []string) base.Result {
+	p := partDocParse(args, 2, map[string]string{"--expect-sha": "a value?", "--scope-ref": "a value"})
+	if p.bad == "" && (len(p.words) < 2 || p.words[0] == "" || p.words[1] == "") {
+		p.bad = "usage: " + PartSplitVerb + " <doc> <dir> [--expect-sha <sha256>] [--scope-ref <sha>]"
+	}
+	if p.bad != "" {
+		return partDocEnd(w, partDocCannot("%s", p.bad))
+	}
+	s, err := PartSplit(w, p.words[0], p.words[1], p.flags["--expect-sha"], p.flags["--scope-ref"])
+	if err != nil {
+		return partDocEnd(w, err)
+	}
+	if s.Serial != "" {
+		return partDocSerial(w, s.Serial)
+	}
+	fmt.Fprintf(w.Stdout, "SPLIT: %d parts of %s into %s\n", len(s.Manifest.Parts()), s.Manifest.Document, s.Sections)
+	return base.Result{}
+}
+
+// partDocGit runs git on the repository that holds dir, whatever repository a hook that started us names in
+// its environment.
+func partDocGit(w base.World, dir string, args ...string) base.Out {
+	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...),
+		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}})
+}
+
+// partDocGitLine is git's one-line answer; ok is false when it failed.
+func partDocGitLine(w base.World, dir string, args ...string) (string, bool) {
+	out := partDocGit(w, dir, args...)
+	return strings.TrimRight(string(out.Stdout), "\n"), out.Err == nil && out.Exit == 0
+}
+
+// partDocIsFile and partDocIsDir follow links; what cannot be looked at is neither.
+func partDocIsFile(w base.World, p string) bool {
+	st, err := w.FS.Stat(p)
+	return err == nil && !st.IsDir
+}
+
+func partDocIsDir(w base.World, p string) bool {
+	st, err := w.FS.Stat(p)
+	return err == nil && st.IsDir
+}
+
+func partDocExists(w base.World, p string) bool {
+	_, err := w.FS.Stat(p)
+	return err == nil
+}
+
+// partDocLoad reads the document a verb is asked about. at is the path every later file call on it uses: the
+// World's file calls take ".." out of a path as text, while the system takes it from where a link leads.
+func partDocLoad(w base.World, doc string) (at string, data []byte, bad *PartDocRefusal) {
+	at, err := partDocAbs(w, doc)
+	if err != nil || !partDocIsFile(w, at) {
+		return "", nil, partDocCannot("no document at %s", doc)
+	}
+	if data, err = w.FS.ReadFile(at); err != nil {
+		return "", nil, partDocCannot("cannot read %s", doc)
+	}
+	return at, data, nil
+}
+
+// partDocAbs is a file's absolute path with no link in its directory; the file keeps its own name even when
+// it is a link itself.
+func partDocAbs(w base.World, p string) (string, error) {
+	dir, name := partDocDirBase(p)
+	d, err := partDocPhysicalDir(w, dir)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(d, "/") + "/" + name, nil
+}
+
+// partDocPhysicalDir is an existing directory's path with no link in it. The base resolver takes a "." or
+// ".." only out of a directory that may be searched, as the system does.
+func partDocPhysicalDir(w base.World, dir string) (string, error) {
+	p, err := base.PhysicalPath(w.FS, w.Cwd, dir)
+	if err == nil && !partDocIsDir(w, p) {
+		err = fmt.Errorf("%s: %w", dir, fs.ErrNotExist)
+	}
+	return p, err
+}
+
+// partDocPlace is where a directory is, or would be made: the deepest directory above it that exists, with
+// no link in its path, and the rest as given. A name in that rest may itself be a link (after a ".." that
+// was taken as text): it leads where the system's own walk of the path given would lead.
+func partDocPlace(w base.World, dir string) (string, error) {
+	p, err := partDocPhysicalDir(w, dir)
+	if err == nil || dir == "." || dir == "/" {
+		return p, err
+	}
+	up, name := partDocDirBase(strings.TrimRight(dir, "/"))
+	at, uperr := partDocPlace(w, up)
+	if uperr != nil {
+		return "", uperr
+	}
+	at = strings.TrimSuffix(at, "/")
+	if name == "." || name == ".." {
+		// The dots may have climbed back to a directory that exists: from there on links count again.
+		if p, perr := partDocPhysicalDir(w, at+"/"+name); perr == nil {
+			return p, nil
+		}
+		if _, there := w.FS.Lstat(at); there == nil {
+			return "", err // a file, or a link that leads nowhere
+		}
+		// Nothing is there yet, so no link can be: the dots are taken as text, as making the path would.
+		if name == ".." {
+			if at, _ = partDocDirBase(at); at == "" {
+				at = "/"
+			}
+		}
+		return at, nil
+	}
+	return at + "/" + name, nil
+}
+
+// PartSections maps a document. With a scopeRef it maps the parts of it that differ from the file in that
+// commit; a file the commit does not have is all in scope.
+func PartSections(w base.World, doc, scopeRef string) (PartDocMap, error) {
+	at, data, bad := partDocLoad(w, doc)
+	if bad != nil {
+		return PartDocMap{}, bad
+	}
+	m, _, bad := partDocMapBytes(w, doc, at, data, scopeRef)
+	if bad != nil {
+		return PartDocMap{}, bad
+	}
+	return m, nil
+}
+
+// partDocMapBytes maps bytes read from doc, which lies at at. commit is the scope's, "" with none.
+func partDocMapBytes(w base.World, doc, at string, data []byte, scopeRef string) (m PartDocMap, commit string, bad *PartDocRefusal) {
+	if scopeRef == "" {
+		return partDocPartition(data, nil), "", nil
+	}
+	scope, commit, bad := partDocReadScope(w, doc, at, data, scopeRef)
+	if bad != nil {
+		return PartDocMap{}, "", bad
+	}
+	return partDocPartition(data, &scope), commit, nil
+}
+
+// partDocReadScope asks git which lines of the file on disk differ from the file in the ref's tree: not the
+// index, not another commit. The ref is resolved first, so that one that names nothing is never read as "the
+// file is not there".
+func partDocReadScope(w base.World, doc, at string, data []byte, ref string) (scope partDocScope, commit string, bad *PartDocRefusal) {
+	dir, name := partDocDirBase(at)
+	out := partDocGit(w, dir, "rev-parse", "--show-toplevel")
+	if out.Err != nil {
+		return nil, "", partDocCannot("--scope-ref needs git on PATH")
+	}
+	top := strings.TrimRight(string(out.Stdout), "\n")
+	if out.Exit != 0 || top == "" {
+		return nil, "", partDocCannot("%s is not inside a git work tree; --scope-ref has nothing to diff against", doc)
+	}
+	commit, ok := partDocGitLine(w, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if !ok {
+		return nil, "", partDocCannot("--scope-ref %s does not name a commit in %s", ref, top)
+	}
+	prefix, ok := partDocGitLine(w, dir, "rev-parse", "--show-prefix")
+	if !ok {
+		return nil, "", partDocCannot("cannot locate %s inside %s", doc, top)
+	}
+	blob := commit + ":./" + name
+	if _, ok := partDocGitLine(w, dir, "cat-file", "-e", blob); !ok {
+		return partDocEvery(partDocCount(data)), commit, nil
+	}
+	old := partDocGit(w, dir, "cat-file", "blob", blob)
+	if old.Err != nil || old.Exit != 0 {
+		return nil, "", partDocCannot("cannot read %s at %s", prefix+name, commit)
+	}
+	diff, err := partDocDiff(w, doc, at, old.Stdout)
+	if err != nil {
+		return nil, "", partDocCannot("cannot stage the scope list")
+	}
+	if diff.Err != nil || diff.Exit > 1 || diff.Exit < 0 {
+		return nil, "", partDocCannot("git diff of %s against %s failed (rc=%d)", prefix+name, commit, diff.Exit)
+	}
+	return partDocHunks(diff.Stdout), commit, nil
+}
+
+// partDocDiff is git's diff of some bytes against the document on disk. The bytes go through a file, in the
+// directory for temporary files: git converts a file it reads (line endings, a clean filter) and does not
+// convert standard input, so only two files are compared alike. Git gets the document's path as it was given,
+// because the attributes that apply depend on how it is spelled. The algorithm is named so that a configured
+// one cannot move a hunk.
+func partDocDiff(w base.World, doc, at string, old []byte) (base.Out, error) {
+	dir := w.Env("TMPDIR")
+	if dir == "" {
+		dir = "/tmp"
+	}
+	dir, err := partDocPhysicalDir(w, dir)
+	if err != nil {
+		return base.Out{}, err
+	}
+	tmp := &partDocTemp{path: partDocTempName(w, dir, at, old)}
+	if w.AtExit != nil {
+		w.AtExit(func(x base.World) { tmp.end(x.FS) })
+		w.Sleep(0) // does not return when a signal came before the function was added
+	}
+	defer tmp.end(w.FS)
+	if err := tmp.write(w.FS, old); err != nil {
+		return base.Out{}, err
+	}
+	return partDocGit(w, "", "--no-pager", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-renames",
+		"--diff-algorithm=myers", "-U0", "--", tmp.path, doc), nil
+}
+
+// partDocTemps counts the temporary names this process made.
+var partDocTemps atomic.Int64
+
+// partDocTempName is a name nothing in dir has. This process's id and the count tell it from every other
+// running call's, the hash from one with the same id on another system.
+func partDocTempName(w base.World, dir, at string, old []byte) string {
+	sum := partDocSHA(append([]byte(at+"\x00"), old...))[:16]
+	for {
+		p := fmt.Sprintf("%s/partition-document-scope.%s.%d.%d.base", dir, sum, w.Pid, partDocTemps.Add(1))
+		if _, err := w.FS.Lstat(p); err != nil {
+			return p
+		}
+	}
+}
+
+// partDocTemp is one temporary file. Once ended it is not written any more, so a signal between the two
+// leaves none.
+type partDocTemp struct {
+	path        string
+	mu          sync.Mutex
+	made, ended bool
+}
+
+func (t *partDocTemp) write(fsys base.FS, data []byte) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ended {
+		return errors.New("the process is ending")
+	}
+	err := fsys.WriteFile(t.path, data, 0o600)
+	t.made = err == nil
+	return err
+}
+
+func (t *partDocTemp) end(fsys base.FS) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ended = true; t.made && fsys.Remove(t.path) == nil {
+		t.made = false
+	}
+}
+
+// PartDocSplit is what a split left: Serial, with nothing written, or the manifest and the physical path of
+// the sections directory.
+type PartDocSplit struct {
+	Serial   string
+	Manifest record.PartSectionManifest
+	Sections string
+}
+
+// PartSplit writes a copy of each part of doc into dir/sections, the document as split beside them, and the
+// manifest last. A refusal leaves none of them. A sections directory that exists is never touched.
+func PartSplit(w base.World, doc, dir, expectSHA, scopeRef string) (PartDocSplit, error) {
+	abs, data, bad := partDocLoad(w, doc)
+	if bad != nil {
+		return PartDocSplit{}, bad
+	}
+	st, err := w.FS.Stat(abs)
+	if err != nil {
+		return PartDocSplit{}, partDocCannot("cannot read %s", doc)
+	}
+	sha := partDocSHA(data)
+	if expectSHA != "" && expectSHA != sha {
+		return PartDocSplit{}, partDocState("%s is not the reviewed bytes: sha256 %s, expected %s", abs, sha, expectSHA)
+	}
+	sections := dir + "/sections"
+	place, noPlace := partDocPlace(w, dir)
+	if noPlace == nil && partDocExists(w, place+"/sections") {
+		return PartDocSplit{}, partDocState("%s already exists; a split never overwrites", sections)
+	}
+	m, commit, bad := partDocMapBytes(w, doc, abs, data, scopeRef)
+	switch {
+	case bad != nil:
+		return PartDocSplit{}, bad
+	case m.Serial != "":
+		return PartDocSplit{Serial: m.Serial}, nil
+	case len(m.Rows) == 0:
+		return PartDocSplit{}, partDocState("nothing in %s differs from %s; there is no part to split", abs, commit)
+	}
+	man := record.PartSectionManifest{Document: abs, SHA256: sha, Tiles: partDocTiles(data, m.Rows)}
+	if noPlace != nil || w.FS.Mkdir(place+"/sections", 0o755) != nil {
+		return PartDocSplit{}, partDocCannot("cannot create %s", sections)
+	}
+	sec, err := partDocPhysicalDir(w, place+"/sections")
+	if err != nil {
+		w.FS.Remove(place + "/sections")
+		return PartDocSplit{}, partDocCannot("cannot resolve %s", sections)
+	}
+	if bad := partDocWriteSplit(w, abs, sec, data, st.Mode, man); bad != nil {
+		partDocUnsplit(w, sec, man)
+		return PartDocSplit{}, bad
+	}
+	return PartDocSplit{Manifest: man, Sections: sec}, nil
+}
+
+// partDocWriteSplit writes a split's files, reads the sections back, and records the split only when they and
+// the gaps make the document as it now is.
+func partDocWriteSplit(w base.World, abs, sec string, data []byte, mode uint32, man record.PartSectionManifest) *PartDocRefusal {
+	if err := w.FS.WriteFile(sec+"/.before", data, mode); err != nil {
+		return partDocCannot("cannot keep the pre-repair copy %s/.before", sec)
+	}
+	var whole []byte
+	for _, t := range man.Tiles {
+		part := partDocSlice(data, t.First, t.Last)
+		if !t.Gap {
+			path := sec + "/" + t.Ordinal + ".md"
+			if err := w.FS.WriteFile(path, part, 0o644); err != nil {
+				return partDocCannot("cannot write section %s into %s", t.Ordinal, sec)
+			}
+			got, err := w.FS.ReadFile(path)
+			if err != nil {
+				return partDocCannot("cannot stage the split check")
+			}
+			part = got
+		}
+		whole = append(whole, part...)
+	}
+	now, err := w.FS.ReadFile(abs)
+	if err != nil || !bytes.Equal(whole, data) || !bytes.Equal(now, data) {
+		return partDocState("the sections of %s do not concatenate to its bytes (sha256 %s); the document moved during the split or the slicer is wrong -- nothing kept", abs, man.SHA256)
+	}
+	if err := w.FS.WriteFile(sec+"/.manifest", record.PartSectionManifestEncode(man), 0o644); err != nil {
+		return partDocCannot("cannot write %s/.manifest", sec)
+	}
+	return nil
+}
+
+// partDocUnsplit takes away what a split wrote. A directory that holds anything else stays.
+func partDocUnsplit(w base.World, sec string, man record.PartSectionManifest) {
+	w.FS.Remove(sec + "/.manifest")
+	for _, p := range man.Parts() {
+		w.FS.Remove(sec + "/" + p.Ordinal + ".md")
+	}
+	w.FS.Remove(sec + "/.before")
+	w.FS.Remove(sec)
+}
+
+// PartDigests hashes each part of a document as a split would write it. It refuses a document that is not
+// expectSHA ("" for any), or that moved while it was hashed.
+func PartDigests(w base.World, doc, expectSHA string) (PartDocDigests, error) {
+	at, data, bad := partDocLoad(w, doc)
+	if bad != nil {
+		return PartDocDigests{}, bad
+	}
+	sha := partDocSHA(data)
+	if expectSHA != "" && expectSHA != sha {
+		return PartDocDigests{}, partDocState("%s is not the expected bytes: sha256 %s, expected %s", doc, sha, expectSHA)
+	}
+	m := partDocPartition(data, nil)
+	if m.Serial != "" {
+		return PartDocDigests{Serial: m.Serial}, nil
+	}
+	var d PartDocDigests
+	for _, r := range m.Rows {
+		d.Parts = append(d.Parts, PartDocDigest{r.Ordinal, partDocSHA(partDocSlice(data, r.First, r.Last))})
+	}
+	for _, r := range m.Runs {
+		d.Runs = append(d.Runs, partDocRunLine(r))
+	}
+	if now, err := w.FS.ReadFile(at); err != nil || !bytes.Equal(now, data) {
+		return PartDocDigests{}, partDocState("%s moved while its parts were hashed", doc)
+	}
+	return d, nil
+}
+
+// PartDigestRows hashes the line ranges a subject's map names, a relative file taken under root. With a
+// scopeRef, the subject's base, it also gives the cut tables, asked of each file's own scoped map.
+func PartDigestRows(w base.World, root string, rows []record.PartSubjectRow, scopeRef string) (PartDocDigests, error) {
+	var d PartDocDigests
+	if _, err := partDocPhysicalDir(w, root); err != nil {
+		return d, partDocCannot("no directory at %s to take the rows' files under", root)
+	}
+	under := func(f string) string {
+		if strings.HasPrefix(f, "/") {
+			return f
+		}
+		return root + "/" + f
+	}
+	read := map[string][]byte{}
+	for _, r := range rows {
+		if bad := partDocCheckRow(r); bad != "" {
+			return d, partDocCannot("%s", bad)
+		}
+		p := under(r.File)
+		data, done := read[r.File]
+		if !done {
+			at, err := partDocAbs(w, p)
+			if err != nil || !partDocIsFile(w, at) {
+				return d, partDocCannot("row %s: no file at %s", r.Ordinal, p)
+			}
+			got, err := w.FS.ReadFile(at)
+			if err != nil {
+				return d, partDocCannot("cannot slice lines %d-%d of %s", r.First, r.Last, p)
+			}
+			data, read[r.File] = got, got
+			if scopeRef != "" {
+				m, _, bad := partDocMapBytes(w, p, at, data, scopeRef)
+				if bad != nil {
+					return PartDocDigests{}, bad
+				}
+				d.Runs = append(d.Runs, partDocJoinRuns(m, r.File, rows)...)
+			}
+		}
+		d.Parts = append(d.Parts, PartDocDigest{r.Ordinal, partDocSHA(partDocSlice(data, r.First, r.Last))})
+	}
+	if len(d.Parts) == 0 {
+		return d, partDocCannot("no part to hash")
+	}
+	return d, nil
+}

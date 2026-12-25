@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — frozen sha 'big' is not a full lowercase hex object name
+--- manifest

@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — base 51f4facc81e7fbf840b696e734d097de798ed36c is not an ancestor of the frozen sha 4200a83262a5abff203750fc552751a02f8506ea; the two-dot range would charge the story with every commit on the base's side (pass the merge base)
+--- manifest

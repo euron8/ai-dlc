@@ -1,0 +1,2 @@
+exit 64
+err partition-document: USAGE — pass must be a positive integer with no leading zero (got '0')

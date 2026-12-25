@@ -1,0 +1,12 @@
+# Requirements subject -- sprint 3
+
+Written by @PS@ at the subject's first map. Every later sub-pass, the merge, the
+join and Check 24 arm K3 READ the base here; nothing re-derives it.
+
+<!-- REQUIREMENTS_SUBJECT v1
+sprint: 3
+trunk: main
+base: @BASE@
+file: SPEC _bmad-output/specs/s3/kernel/SPEC.md
+file: prd _bmad-output/planning-artifacts/prd.md
+REQUIREMENTS_SUBJECT_END -->

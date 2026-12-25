@@ -1,0 +1,13 @@
+exit 0
+--- out
+1	a/*	a/two  blanks.txt
+2	b/*	b/x
+--- err
+--- manifest
+worktree	@WT@
+base	f344013a8fc6a2c1e9c2a25f7c7212f8b0a992cf
+sha	b3af35a768a63d4400821c4f493b8b12e8d552cd
+min-files	1
+max-parts	9
+part	1	a/*	a/two  blanks.txt
+part	2	b/*	b/x

@@ -1,0 +1,2 @@
+exit 2
+err partition-document: REFUSED — '_bmad-output/planning-artifacts/s3/prd-adversarial.md' derives the name 'prd-adversarial', which names the adversarial series and not an artifact; pass the artifact path

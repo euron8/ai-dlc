@@ -1,0 +1,5 @@
+exit 0
+--- out
+GATE1-SKIP: the range 4200a83262a5..305d0f93f636 adds no test file and changes no code or test line outside blanks, comments and docstrings (0 code path(s) read, 1 path(s) in the range)
+--- err
+--- manifest

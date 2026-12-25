@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the prior reviewed-sha 51f4facc81e7fbf840b696e734d097de798ed36c is not an ancestor of ce69e8b69095daa0682c525e58ce0bdd4d8ac377 (a rebase or force-push); the delta is not this rework
+--- err
+--- manifest

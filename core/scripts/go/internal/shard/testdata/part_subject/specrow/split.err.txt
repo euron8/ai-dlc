@@ -1,0 +1,1 @@
+partition-subject: REFUSED — the subject maps to one part; a one-part subject is repaired by one remediator, never split

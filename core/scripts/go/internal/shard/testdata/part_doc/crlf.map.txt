@@ -1,0 +1,8 @@
+1	1	7	## Small
+2	8	11	## Table
+3	12	15	## Table
+4	16	18	## Table
+5	19	21	## Table
+6	22	24	## Table
+7	25	27	## Table
+8	28	33	## Table

@@ -1,0 +1,3 @@
+exit 2
+err partition-document: REFUSED — pass 2 of prd in s3 cannot open: pass 1's accepted repair is uncommitted ( M _bmad-output/planning-artifacts/prd.md; ?? _bmad-output/planning-artifacts/s3/prd-repair-p1.md); commit the round (one commit per round) first
+era ai-dlc-era: e4-forward-1

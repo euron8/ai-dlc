@@ -1,0 +1,13 @@
+document	@ROOT@/sc-new.txt
+sha256	677a0a9a805b63d40aa43d69a138781b038cdfc654cfc31143393aed56ffb024
+part	1	1	11	## Part A
+part	2	12	19	## Part B
+part	3	20	27	## Part C
+part	4	28	35	## Part D
+part	5	36	43	## Part E
+file 1.md b5dc7346e9a1b9289e7576f18b7574820ab3594722f6c3eec09219cb135a1ded
+file 2.md ee5eddad7cf487ad7df02cd64a9171b18a626350a1d25e01eeef04997ba5e2d2
+file 3.md bbbaff2c218ab35376026589e50fcb7b639fd861d90308da9dad789326ff7d81
+file 4.md 11e5e9ac82a8d612ba9db8b8d7673e60c558d10794806b66869e30701e0edaef
+file 5.md ce830b29c0451f7abe6ef7ea845276a2dc16d47db454aac021b2e8f5dedfeb0f
+file .before 677a0a9a805b63d40aa43d69a138781b038cdfc654cfc31143393aed56ffb024

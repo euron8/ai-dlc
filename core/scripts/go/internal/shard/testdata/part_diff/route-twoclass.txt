@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the class of the prior finding 'C1. first' could not be decided (?); a finding in doubt is re-reviewed in full
+--- err
+--- manifest

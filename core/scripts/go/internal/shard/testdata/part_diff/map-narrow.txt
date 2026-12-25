@@ -1,0 +1,18 @@
+exit 0
+--- out
+1	web/app/*	web/app/a.js
+2	api/	api/new.py
+3	tests/	tests/golden/g.txt
+4	residue	README.md	api/x.py	captures/c1.txt	conf/k.yaml	web/lib/b.ts
+--- err
+--- manifest
+worktree	@WT@
+base	4200a83262a5abff203750fc552751a02f8506ea
+sha	03885c78fd40733de57d983367b096dd0f3e0148
+min-files	1
+max-parts	4
+narrow-from	run/code.md
+part	1	web/app/*	web/app/a.js
+part	2	api/	api/new.py
+part	3	tests/	tests/golden/g.txt
+part	4	residue	README.md	api/x.py	captures/c1.txt	conf/k.yaml	web/lib/b.ts

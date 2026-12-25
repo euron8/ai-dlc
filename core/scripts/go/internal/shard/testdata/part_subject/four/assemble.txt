@@ -1,0 +1,1 @@
+prd ASSEMBLED: @ROOT@/_bmad-output/planning-artifacts/prd.md sha256=d74ac17ae482a8baa2678852fd536e8f04b6843df785bf2c1ed6f74c032c2360

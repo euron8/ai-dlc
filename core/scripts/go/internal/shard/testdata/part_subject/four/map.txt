@@ -1,0 +1,5 @@
+1	_bmad-output/planning-artifacts/product-brief.md	1	1	product-brief (whole file)
+2	_bmad-output/specs/s3/kernel/SPEC.md	1	7	SPEC (whole file)
+3	_bmad-output/planning-artifacts/prd.md	12	19	prd ## Part B
+4	_bmad-output/planning-artifacts/prd.md	36	43	prd ## Part E
+5	_bmad-output/planning-artifacts/architecture-impact.md	1	4	architecture-impact (whole file)

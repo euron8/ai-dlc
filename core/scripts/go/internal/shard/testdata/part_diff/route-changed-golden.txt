@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the delta 4200a83262a5..305d0f93f636 changes 1 code path(s), first tests/golden/g.txt; a rework that edits code or tests is re-reviewed in full whatever the findings' classes
+--- err
+--- manifest

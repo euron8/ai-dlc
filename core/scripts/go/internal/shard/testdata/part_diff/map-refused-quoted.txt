@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — the diff names a path git had to quote ("a/tab\there.py"); a quoted path is never parsed
+--- manifest

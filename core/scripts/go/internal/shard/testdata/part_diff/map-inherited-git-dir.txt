@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — frozen sha 4200a83262a5abff203750fc552751a02f8506ea names no commit in @WT@
+--- manifest

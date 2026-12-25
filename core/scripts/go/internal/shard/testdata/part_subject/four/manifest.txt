@@ -1,0 +1,10 @@
+# four
+<!-- REQUIREMENTS_SUBJECT v1
+sprint: 3
+trunk: main
+base: @BASE@
+file: product-brief _bmad-output/planning-artifacts/product-brief.md
+file: SPEC _bmad-output/specs/s3/kernel/SPEC.md
+file: prd _bmad-output/planning-artifacts/prd.md
+file: architecture-impact _bmad-output/planning-artifacts/architecture-impact.md
+REQUIREMENTS_SUBJECT_END -->

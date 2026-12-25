@@ -1,0 +1,5 @@
+exit 3
+--- out
+SERIAL: one group (*); a review with one group has no independent parts
+--- err
+--- manifest

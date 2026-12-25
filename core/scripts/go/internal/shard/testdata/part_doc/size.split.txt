@@ -1,0 +1,9 @@
+document	@ROOT@/size.txt
+sha256	1bbf2088d62ff9c304df55da2fbdeb934727a088f08e796fb6507b21c77f1d2b
+part	1	1	701	## First
+part	2	702	1222	## Bullets
+part	3	1223	1923	## Last
+file 1.md 4a8b362440fcb4bb90b1b9feac6cee5affe7ba0e17cc431ad3908b6cab50ba34
+file 2.md ecb02cdae5f8fe6c1c8d86b754797e6266466129b0e50248a976b3e5aafb3e25
+file 3.md 767fc75d66c381a343b2598e5d3864158301a9425bc218e4a57b91072e68d98e
+file .before 1bbf2088d62ff9c304df55da2fbdeb934727a088f08e796fb6507b21c77f1d2b

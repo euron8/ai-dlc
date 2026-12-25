@@ -1,0 +1,5 @@
+exit 3
+--- out
+SERIAL: part 1 groups column ' z' carries a leading blank, from the file ' z', so no shard line can carry its key byte for byte; review it whole
+--- err
+--- manifest

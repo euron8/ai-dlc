@@ -1,0 +1,338 @@
+package shard
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"strconv"
+	"strings"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
+)
+
+// PartDirVerb opens or resumes the directory a review pass's shards are written in.
+const PartDirVerb = "part dir"
+
+func init() {
+	base.Register(base.Verb{Name: PartDirVerb, Usage: "[--existing] <artifact> <M> [--sprint <N>]", Run: partDirRun})
+}
+
+func partDirRun(w base.World, args []string) base.Result {
+	p := partDocParse(args, 2, map[string]string{"--existing": "", "--sprint": "a value?"})
+	if p.bad == "" && (len(p.words) < 2 || p.words[0] == "" || p.words[1] == "") {
+		p.bad = PartDirVerb + " [--existing] <artifact path> <pass> [--sprint <N>]"
+	}
+	if p.bad != "" {
+		return partDocEnd(w, partDocUsage("%s", p.bad))
+	}
+	dir, err := PartDir(w, p.words[0], p.words[1], p.flags["--sprint"], p.has("--existing"))
+	if err != nil {
+		return partDocEnd(w, err)
+	}
+	fmt.Fprintln(w.Stdout, dir)
+	return base.Result{}
+}
+
+// PartDir makes the directory of a pass over an artifact and returns its path with no link in it. The
+// directory lies under the state directory the write ledger is in, whatever checkout the caller stands in. A
+// pass that was used is refused, and so is one opened over a round not yet committed. The pass that opens a
+// cycle gets the era token, and every pass the map record of the artifact as it is now. With existing the
+// directory must be there, and nothing is written. sprint is "" when the path names it.
+func PartDir(w base.World, artifact, pass, sprint string, existing bool) (string, error) {
+	a, bad := partDirRead(artifact, pass, sprint, w.Cwd)
+	if bad != nil {
+		return "", bad
+	}
+	state, bad := partDirState(w, a)
+	if bad != nil {
+		return "", bad
+	}
+	s := partDirSeries{said: state, sprint: a.sprint, name: a.name}
+	// From here on every file call takes the state directory's and the artifact's paths with no link above
+	// their last name; what is not there yet is placed under what is.
+	if s.state, bad = partDirPlace(w, state); bad != nil {
+		return "", bad
+	}
+	if a.at, bad = partDirPlace(w, a.path); bad != nil {
+		a.at = a.path // an artifact that cannot be reached is no refusal: its map record says so
+	}
+	dir := s.dir(a.pass)
+	if existing {
+		if !partDocIsDir(w, dir) {
+			return "", partDocState("pass %d has no shard dir at %s; --existing resumes a dispatched pass and creates nothing", a.pass, s.as(dir))
+		}
+	} else if bad := partDirOpen(w, a, s); bad != nil {
+		return "", bad
+	}
+	got, err := partDocPhysicalDir(w, dir)
+	if err != nil {
+		return "", partDocCannot("cannot resolve %s", s.as(dir))
+	}
+	return got, nil
+}
+
+// partDirPlace is an absolute path with no link above its last name, which stays as it is spelled. A last
+// name of dots is no name: the whole path is placed.
+func partDirPlace(w base.World, p string) (string, *PartDocRefusal) {
+	up, name := partDocDirBase(p)
+	if name == "." || name == ".." {
+		up, name = p, ""
+	}
+	at, err := partDocPlace(w, up)
+	if err != nil {
+		return "", partDocCannot("cannot resolve the directory of %s", p)
+	}
+	if name == "" {
+		return at, nil
+	}
+	return strings.TrimSuffix(at, "/") + "/" + name, nil
+}
+
+// partDirState finds the state directory: the one the artifact's path names, which must be the repository's
+// own, or the one beside the repository's common git directory, where the write ledger is kept.
+func partDirState(w base.World, a partDirAsk) (string, *PartDocRefusal) {
+	near, _ := partDocDirBase(a.path)
+	for {
+		if p, err := partDocPhysicalDir(w, near); err == nil || near == "/" {
+			near = p
+			break
+		}
+		near, _ = partDocDirBase(near)
+	}
+	top := partDirTop(w, near)
+	if a.state != "" {
+		if top == "" {
+			return a.state, nil
+		}
+		parent, _ := partDocDirBase(a.state)
+		if p, err := partDocPhysicalDir(w, parent); err == nil {
+			parent = p
+		}
+		return a.state, a.owned(parent, top)
+	}
+	if top == "" {
+		return "", partDocCannot("cannot find a git repository above '%s'; give a path under planning-artifacts/s<N>/", a.artifact)
+	}
+	if bad := partDirTwin(w, a, near, top); bad != nil {
+		return "", bad
+	}
+	return strings.TrimSuffix(top, "/") + "/" + record.OutputName, nil
+}
+
+// partDirTop is the directory that holds the repository's common git directory: the main checkout, also for a
+// linked worktree. "" when there is no repository.
+func partDirTop(w base.World, near string) string {
+	common, _ := partDocGitLine(w, near, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if !strings.HasPrefix(common, "/") { // a git too old for the option answers from near
+		got, ok := partDocGitLine(w, near, "rev-parse", "--git-common-dir")
+		if !ok || got == "" {
+			return ""
+		}
+		if common = got; !strings.HasPrefix(got, "/") {
+			common = near + "/" + got
+		}
+	}
+	p, err := partDocPhysicalDir(w, common)
+	if err != nil {
+		return ""
+	}
+	top, _ := partDocDirBase(p)
+	return top
+}
+
+// partDirTwin refuses an artifact in a linked worktree that is not the main checkout's copy byte for byte:
+// the merge reads that one.
+func partDirTwin(w base.World, a partDirAsk, near, top string) *PartDocRefusal {
+	path, err := partDocAbs(w, a.path)
+	if err != nil || !partDocIsFile(w, path) {
+		return nil
+	}
+	tree, ok := partDocGitLine(w, near, "rev-parse", "--show-toplevel")
+	if !ok || tree == "" || tree == top {
+		return nil
+	}
+	rel, in := strings.CutPrefix(path, tree+"/")
+	if !in {
+		return nil
+	}
+	twin := top + "/" + rel
+	mine, e1 := w.FS.ReadFile(path)
+	theirs, e2 := w.FS.ReadFile(twin)
+	if e1 != nil || e2 != nil || !bytes.Equal(mine, theirs) {
+		return partDocState("'%s' is in the linked worktree %s and differs from, or has no counterpart at, the lead checkout's copy %s; pass the lead checkout's copy so the document partitioned and the document merged are one file", path, tree, twin)
+	}
+	return nil
+}
+
+// partDirOpen makes a pass's directory, if the pass is free and the round before it is committed.
+func partDirOpen(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
+	paths, bad := partDirLedger(w, s)
+	if bad != nil {
+		return bad
+	}
+	facts := partDirLook(w, s, paths, a.pass)
+	if s.spent(a.pass, facts) != "" {
+		next := a.pass + 1
+		for next <= partDirLast && s.spent(next, partDirLook(w, s, paths, next)) != "" {
+			next++
+		}
+		return s.refuse(a.pass, facts, next)
+	}
+	if a.pass > 1 {
+		if bad := partDirRound(w, a, s); bad != nil {
+			return bad
+		}
+	}
+	dir := s.dir(a.pass)
+	if err := w.FS.Mkdir(dir, 0o755); err != nil {
+		return partDocCannot("cannot create %s", s.as(dir))
+	}
+	if partDirOpensCycle(w, s, a.pass) {
+		if err := w.FS.WriteFile(dir+"/.era", partDirEra(base.EraToken, base.EraRestart, a.pass), 0o644); err != nil {
+			return partDocCannot("cannot write the era token into %s", s.as(dir))
+		}
+	}
+	// Several files have no one map. A directory is one only when the path as given reaches it.
+	if _, err := partDocPhysicalDir(w, a.path); a.slashed || err == nil {
+		w.FS.Remove(dir + "/" + record.PartMapName)
+		return nil
+	}
+	if err := record.PartMapWrite(w, dir, partDirMap(w, a, s)); err != nil {
+		return partDocCannot("cannot write the map record into %s", s.as(dir))
+	}
+	return nil
+}
+
+// partDirLedger is the path of every row of the write ledger beside the state directory. A ledger that cannot
+// be read whole refuses: the row that is missing may be the pass's.
+func partDirLedger(w base.World, s partDirSeries) (paths []string, bad *PartDocRefusal) {
+	file := s.plan() + "/.artifact-writes.jsonl"
+	data, err := w.FS.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, partDocState("cannot read the write ledger %s (%v)", s.as(file), err)
+	}
+	rows, skipped, answer := record.ArtifactParse(data)
+	if answer != record.ArtifactOK {
+		return nil, partDocState("cannot read the write ledger %s (lines that are not a JSON object: %d)", s.as(file), skipped)
+	}
+	for _, r := range rows {
+		paths = append(paths, r.Path())
+	}
+	return paths, nil
+}
+
+// partDirLook gathers what is on record of a pass. A directory that cannot be listed counts as holding
+// something.
+func partDirLook(w base.World, s partDirSeries, paths []string, pass int) (f partDirFacts) {
+	f.written = s.written(paths, pass)
+	f.merged = partDocExists(w, s.file("adversarial", pass))
+	if dir := s.dir(pass); partDocIsDir(w, dir) {
+		names, err := w.FS.ReadDir(dir)
+		f.holds = err != nil || partDirHolds(names)
+	}
+	return f
+}
+
+// partDirRound refuses a pass while the repair the pass before it accepted is not committed. Only a series
+// opened under the present rules owes the commit.
+func partDirRound(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
+	prev := s.file("repair", a.pass-1)
+	if !partDocIsFile(w, prev) {
+		return nil
+	}
+	if _, owed := base.EraOpen(w, s.sprintDir(), s.name, strconv.Itoa(a.pass-1)); !owed {
+		fmt.Fprintf(w.Stderr, "%s: ROUND-COMMIT: SKIP pre-era %s\n", partDocProgram, s.name)
+		return nil
+	}
+	dirty, _ := partDocGitLine(w, s.sprintDir(), "status", "--porcelain", "--untracked-files=all", "--", prev, a.at)
+	if dirty == "" {
+		return nil
+	}
+	return partDocState("pass %d of %s in s%s cannot open: pass %d's accepted repair is uncommitted (%s); commit the round (one commit per round) first",
+		a.pass, s.name, s.sprint, a.pass-1, strings.ReplaceAll(dirty, "\n", "; "))
+}
+
+// partDirOpensCycle: pass 1, or a pass below which no record of an earlier one stands in the sprint
+// directory, as a restarted cycle leaves it.
+func partDirOpensCycle(w base.World, s partDirSeries, pass int) bool {
+	for k := 1; k < pass; k++ {
+		for _, kind := range []string{"adversarial", "repair", "serial-repair"} {
+			if partDocExists(w, s.file(kind, k)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// partDirMap makes the map record of the artifact as it is now. What cannot be read or mapped is recorded as
+// that; it never refuses the pass.
+func partDirMap(w base.World, a partDirAsk, s partDirSeries) record.PartMapRecord {
+	r := record.PartMapRecord{Kind: record.PartMapDocument, Sprint: s.sprint, Pass: a.pass}
+	if a.subject {
+		return partDirSubjectMap(w, s, r)
+	}
+	_, data, bad := partDocLoad(w, a.path)
+	if bad != nil {
+		r.Files = []record.PartMapFile{{Path: a.at}}
+		r.Answer, r.Reason = record.PartMapUnread, bad.Reason
+		return r
+	}
+	r.Files = []record.PartMapFile{{Path: a.at, SHA256: partDocSHA(data)}}
+	m := partDocPartition(data, nil)
+	var rows []string
+	for _, row := range m.Rows {
+		rows = append(rows, row.Line())
+	}
+	return partDirAnswer(r, m.Serial, rows)
+}
+
+// partDirSubjectMap is the subject's map with the base its manifest holds. With no manifest there is none
+// yet, and none is made: the subject's first map chooses the base.
+func partDirSubjectMap(w base.World, s partDirSeries, r record.PartMapRecord) record.PartMapRecord {
+	r.Kind = record.PartMapSubject
+	if _, err := w.FS.Lstat(s.sprintDir() + "/" + partSubjManifestName); errors.Is(err, fs.ErrNotExist) {
+		r.Answer = record.PartMapUnmapped
+		return r
+	}
+	at := w
+	at.Root, _ = partDocDirBase(s.state)
+	at.Stderr = io.Discard
+	m, bad := partSubjMap(at, PartSubjectAsk{Sprint: s.sprint, ReadOnly: true})
+	r.Base = m.Base
+	for _, f := range m.Files {
+		file := record.PartMapFile{Stem: f.Stem, Path: f.Path}
+		if data, ok := m.bytes[f.Stem]; ok {
+			file.SHA256 = partDocSHA(data)
+		}
+		r.Files = append(r.Files, file)
+	}
+	if bad != nil {
+		r.Answer, r.Reason = record.PartMapUnread, bad.Reason
+		return r
+	}
+	var rows []string
+	for _, row := range m.Rows {
+		rows = append(rows, row.Line())
+	}
+	return partDirAnswer(r, m.Serial, rows)
+}
+
+// partDirAnswer fills in a map that was made.
+func partDirAnswer(r record.PartMapRecord, serial string, rows []string) record.PartMapRecord {
+	if serial != "" {
+		r.Answer, r.Reason = record.PartMapSerial, serial
+		return r
+	}
+	r.Answer, r.Rows = record.PartMapMapped, rows
+	for _, g := range partCrossGroups(len(rows)) {
+		r.Cross = append(r.Cross, g.Line())
+	}
+	return r
+}
