@@ -17,8 +17,9 @@ func TestMapToInstalled(t *testing.T) {
 		{"corex/scripts/a", "corex/scripts/a", true},           // the nearest quiet case: not the core/ prefix
 		{"core", "", false},
 		{"core/", "", false},
-		{"core/ci-templates/a.yml", "", false}, // a top install does not place
-		{"core/scripts", "", false},            // a top with nothing under it
+		{"core/ci-templates/a.yml", ".github/workflows/a.yml", true},
+		{"core/nowhere/a.yml", "", false}, // a top install does not place
+		{"core/scripts", "", false},       // a top with nothing under it
 	}
 	for _, c := range cases {
 		got, ok := MapToInstalled(c.in)

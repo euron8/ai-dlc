@@ -5866,3 +5866,55 @@ Step: n/a
 Provenance: batch 286, Go unit L2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1408 — the content seal in Go: record a write, and tell whether a file still holds it
+
+**PARTIAL (v0.1429.0).** Batch 286, Go unit L1. Items 1 to 7 are built. The entry stays open until the hook program records every tool write through this package, the mark, the joins, the merges and the gate read it, and `content-seal.sh` and its hook have no caller left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/seal/` (every file but `doc.go`).
+
+Goal, one done condition: every seal row is written and every sealed file compared through package `seal`, and the shell library and its hook have no caller.
+
+Work list:
+
+1. BUILT. The two sealed sets (state-directory files, review shards) as one grammar each, the agent id grammar, the hash of a file and of a body above its last line.
+2. BUILT. The reads: `Check` (per file `match`, `mismatch`, `none`, `unsealed`, with the sentence a caller prints), `NewestRow`, `LastToolRow`, `FirstToolTime`, `ProgramRow`. A file with no row is `none`; a row of another tree is not this tree's seal; a program's attestation of a file outside the set takes a row of any clone.
+3. BUILT. The writes: `Record` (a program's row, only where the file still holds the hash the program took; state-directory files only; starts no command, takes no lock, never sleeps), `RecordReview` (the same for a review shard already placed), `RecordTool` (the hook's row for a tool's write; never panics).
+4. BUILT. Review shards: `ReviewLocate` asks git for the file's worktree and the main checkout's state directory, bounded at 20 seconds, with `GIT_DIR`, `GIT_WORK_TREE` and `GIT_COMMON_DIR` dropped; `ReviewShard` answers sound, refused or (legacy only) no row.
+5. BUILT. `AdmitMarker`: a bare marker under seal is refused once its role file carries the mark instruction (the shell's wording or the Go verb's) and no fallback; a marker with `sha=` is held to its body and then to its row.
+6. BUILT. Two verbs of `ai-dlc`, `seal check` and `seal record`. Exits 0, 1 and 2; `Result.Values["row"]` is the worst status, `Result.Values["cause"]` is `usage`, `environment` or `ledger`.
+7. BUILT. The rows of what replaces each form of the script, in the package's own `replaced_l1.go`, with a test that each row naming a verb names one the package registers.
+8. NOT BUILT, other units: the callers. The hook program (the tool-write recorder), the completion mark, the remediator join, the three merges, the gate's adjudication, requirements bookkeeping and the fixtures still run the shell.
+
+Limits: nothing calls the Go yet, so the package is judged by its own tests and by one test that runs it beside the shell and its hook on the same files and ledger. Changed from the shell: with no state directory every file is `none` and the exit is 0 (the shell exited 2); a ledger that cannot be read or holds a line that is not a JSON object is exit 2, where the shell passed over a bare number or string line; a program's row needs the hash taken at the write (the form that hashed at call time is not carried, and its callers pass the hash when they move); a hash must be hex digits; a file that cannot be placed (a directory above it that cannot be searched) is exit 2 `environment`, and a recorded file whose directory is gone is a mismatch, where the shell read both as outside the sealed set (a project does not meet either in normal work, by a reading of the close path and of each caller around its call: the retro close moves each adjudication part file out and leaves the directory (a missing file with a row, which the shell also answers as a mismatch), the write ledger is never rotated so the rows stay, removing a dev worktree removes review shards that no later step compares, and every caller either lists the files it compares from disk or refuses a missing file first. The one path that shows the new answer is a part named by hand to the gate's merge after its directory was removed: the shell refused that one step later, as unreadable); a row whose root is not text is another tree's row (`null` and `false` read as no root, as in the shell). A name is taken as `World.FS` reads it, so a `..` drops the name before it and is not followed through a link. For a review shard `seal check` prints `none` and exits 1 on no row, and prints `mismatch` for one the session wrote last. Not carried: the batch form, the fallback for git older than 2.31, the fallback where no SHA-256 tool exists, and the refusal "rows exist but the script is absent", which has no subject once the reader is compiled in. `Check`, the other reads and the writes take only a state directory of the name package `record` reads, and refuse another name; `AdmitMarker` admits a file under a state directory of another name, as the shell did where its ledger was absent. `Record` and `RecordReview` make no directory, so a program's row is not recorded before the planning directory exists; `RecordTool` makes the ledger's directory, as the hook does. An append is one write and takes no lock; a reader that sees a row half written by a process stopped mid-write gets exit 2 until the line is removed. A review shard whose directory git cannot place is exit 2 `environment`, not a refusal. A review shard whose whole worktree was removed cannot be placed and is exit 2 `environment`; one whose own directory was removed inside a worktree that still stands is a mismatch. `RecordTool` takes a tool's relative path, and the root of its row, against the project; the hook took the root against its own working directory, so the two leave different roots where a tool path is relative and the hook does not run in the project, and for a state directory directly under the file system's root, which the hook rooted at its working directory and `RecordTool` roots at `/`; and for a path spelled through a link and back with `..` the hook left no row where `RecordTool` leaves the one a reader finds. The remedies in the sentences name no shell command.
+
+Step: n/a
+
+Provenance: batch 286, Go unit L1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1444 — the Go base package: a stop for a command that makes no progress, a file's access time and kind, the workflow-templates row
+
+**PARTIAL (v0.1429.0).** Batch 286, the second follow-up to Go unit B1. Items 1 to 5 are built. Item 6 is open, so the entry stays open, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/base`.
+
+Goal, one done condition: package `base` has the further things the push, release, update and walking units were ruled to need from it, each held by a test that fails without it, and each has been used by the unit that asked for it.
+
+Work list:
+
+1. BUILT. `Cmd.Idle` and `Cmd.Alive`, `ErrIdle`: when a command has written no byte on either output stream for `Idle`, `Alive` is called if it is set, and true starts the whole idle time again; otherwise the command's process group gets TERM, the grace a timeout gives, then KILL, and `Out.Err` is `ErrIdle` with exit -1. A byte starts the time again from that byte. `Alive` is called by `Run`, on the goroutine that called `Run`; a command that wrote while it was being asked, or whose end was collected meanwhile, is not stopped, whatever it answers. An `Alive` that panics, or ends its goroutine, has the command's group killed and unlisted first; after a signal the verb does not go on with the panic. A `Timeout` that passes first is still `ErrTimeout`. The test World obeys both.
+2. BUILT. `Info.AccessTime`: `Stat` gives the access time of the file a name leads to, `Lstat` the name's own; the zero time where the system does not say.
+3. BUILT. The installed-path table has the row `ci-templates` to `.github/workflows/`; there is no catch-all row, and a top under `core/` that install does not place is still refused.
+4. BUILT. Two comments of 0.1425.0 say what the code does (a third is only re-wrapped): the wait for a killed group ends when nothing this process can kill is left of it; its thirty-second bound can also be reached where a dead process nobody collected still answers for its group.
+5. BUILT. `Info.IsRegular`: true for a plain file only; false for a directory, a link seen by `Lstat` and a fifo (each tested), and by the same test of the file's kind for a socket and a device (not tested), so a walk can leave alone what would hold a read for ever.
+6. OPEN. No unit uses `Idle`, `AccessTime`, `IsRegular` or the new row yet: the push unit shows a test that makes no progress stopped and refused, the backlog unit reads an access time in its traced-removal rule, and the update unit holds its classifier equal to the table, and the units that walk a tree read only what `IsRegular` says is a file. `AccessTime` on Linux is compiled (`GOOS=linux go vet`) and not run.
+
+Limits: with `Idle` set, a command's output always passes through this process on its way to `Cmd.Stdout` and `Cmd.Stderr`, a file among them. A byte is counted when this process reads it, not when the command writes it. `Alive` must be quick and must not call the World's `Run`, `Lock` or `Sleep`: `Run` does nothing else until it answers, so an `Alive` that never answers holds `Run`, a `Timeout` is not acted on meanwhile, and a signal waits for it (one that calls the stopped World's `Run` after a signal holds the end of the process for the whole thirty-four seconds the runner waits). A command's end is collected at once unless something it left still holds its output; then it is collected up to two seconds later, and until then the command counts as running and can be stopped as idle or timed out though it has ended. The idle time is not a bound on the command: one that writes a byte now and then runs for as long as it likes unless `Timeout` is set.
+
+Step: n/a
+
+Provenance: batch 286, rulings of lead ai-dlc-manager of 2026-12-25 (type changes 9 and 10; the path-mapping ruling on the release cards; the file-kind field asked for by the wave 2 units); id allocated by the lead.
+
+verify: manual

@@ -578,9 +578,9 @@ func signalChild(dir string) {
 	mode := os.Getenv("AI_DLC_SIGNAL_MODE")
 	// No verdict hangs on the grace being long enough for a command's trap to run on a busy machine: a
 	// command that will stop when asked is given all the time it needs; only the one that never will is cut.
-	termGrace = time.Hour
+	termGraceNanos.Store(int64(time.Hour))
 	if mode == "deaf" {
-		termGrace = 200 * time.Millisecond
+		termGraceNanos.Store(int64(200 * time.Millisecond))
 	}
 	Register(Verb{Name: "zzsignal run", Run: func(w World, args []string) Result {
 		if _, err := w.Lock(LockSpec{Dir: filepath.Join(dir, "the.lock")}); err != nil {

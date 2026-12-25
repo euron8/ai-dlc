@@ -1,0 +1,179 @@
+package seal
+
+import (
+	"fmt"
+	"strings"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
+)
+
+func init() {
+	base.Register(base.Verb{Name: RecordVerb, Usage: "<program> <sha256> <file>", Run: runRecord})
+}
+
+// recordPlace is the state directory a row is appended under, or the reason nothing can be recorded there.
+func recordPlace(w base.World, state string) (place, Recorded, error) {
+	p, err := stateOf(w, state)
+	if err != nil {
+		return p, Recorded{}, err
+	}
+	if !p.exists {
+		return p, notRecorded("the state directory %s does not exist", state), nil
+	}
+	if !isDir(w, p.phys+"/"+planningName) {
+		return p, notRecorded("%s holds no %s directory, so it is not a pipeline state directory", state, planningName), nil
+	}
+	return p, Recorded{}, nil
+}
+
+func appendRow(p place, row record.ArtifactSeal) (Recorded, error) {
+	if err := record.ArtifactSealAppend(p.world, row); err != nil {
+		return Recorded{}, fault(CauseLedger, "the row could not be appended to %s: %v", record.ArtifactLedgerPath(p.world), err)
+	}
+	return Recorded{Status: RecordAppended}, nil
+}
+
+// Record appends one program row for a file under the state directory, and only when the file's bytes on
+// disk ARE the hash given: a program passes the hash of the bytes it wrote, so a write that lands between
+// its own write and this row is never sealed as the program's. The file is read once. The file need not be
+// in the sealed set: a program's row on its own output is that output's attestation. It starts no command,
+// takes no lock and does not sleep, so a caller may use it where an exit function also runs. A review shard
+// is outside every state directory: ReviewLocate places it, RecordReview records it.
+func Record(w base.World, state, program, sha, file string) (Recorded, error) {
+	if err := recordArgs(program, sha); err != nil {
+		return Recorded{}, err
+	}
+	p, rec, err := recordPlace(w, state)
+	if err != nil || rec.Status != "" {
+		return rec, err
+	}
+	phys, err := physicalFile(w, file)
+	if err != nil {
+		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed: %v", file, err)
+	}
+	rel, ok := under(phys, p.phys)
+	if !ok {
+		return notRecorded("%s is not under the state directory %s", file, state), nil
+	}
+	if _, have, _ := hashFile(w, phys); have != sha {
+		return Recorded{Status: RecordMoved, Have: have}, nil
+	}
+	return appendRow(p, programSeal(p.name+"/"+rel, p.root, program, sha, ""))
+}
+
+// RecordReview appends one program row for a review shard that ReviewLocate has placed, under the same rule
+// as Record: only when the shard's bytes are the hash given. state must be the main checkout's state
+// directory, the one the place names. Like Record it starts no command, takes no lock and does not sleep.
+func RecordReview(w base.World, state, program, sha string, loc ReviewPlace) (Recorded, error) {
+	if err := recordArgs(program, sha); err != nil {
+		return Recorded{}, err
+	}
+	p, rec, err := recordPlace(w, state)
+	if err != nil || rec.Status != "" {
+		return rec, err
+	}
+	if !SealedReview(loc.Rel) {
+		return notRecorded("%s is %s under its worktree root, which is no review shard", loc.File, loc.Rel), nil
+	}
+	if main, err := base.PhysicalPath(w.FS, w.Cwd, loc.State); err != nil || main != p.phys {
+		return Recorded{}, fault(CauseUsage, "%s is a review shard whose ledger is under %s, not under %s; no row was recorded", loc.File, loc.State, state)
+	}
+	data, have, _ := hashFile(w, loc.File)
+	if have != sha {
+		return Recorded{Status: RecordMoved, Have: have}, nil
+	}
+	return appendRow(p, programSeal(loc.Rel, loc.Top, program, sha, reviewBodyHash(data)))
+}
+
+// RecordTool appends the row for a write an agent's or the session's tool made, when the file is in one of
+// the two sealed sets; any other write leaves no row. state is the session's own state directory, which
+// need not exist yet. A review shard's row goes into this ledger with the shard's own worktree as its root.
+// It never panics, and the only commands it starts are git's two placement questions, each bounded: the
+// recording check must not be able to stop or hold a tool call. A file that does not exist leaves no row.
+func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			rec, err = Recorded{}, fault(CauseEnvironment, "the seal row could not be taken: %v", p)
+		}
+	}()
+	if !sealingTool(t.Tool) || t.FilePath == "" {
+		return notRecorded("not a write of a file by Write, Edit or MultiEdit"), nil
+	}
+	p, err := stateOf(w, state)
+	if err != nil {
+		return Recorded{}, err
+	}
+	stateAbs := strings.TrimRight(absolute(w, state), "/")
+	project, _ := splitPath(stateAbs)
+	hashPath := t.FilePath
+	if !strings.HasPrefix(hashPath, "/") {
+		hashPath = project + "/" + hashPath
+	}
+	if phys, perr := physicalFile(w, hashPath); perr == nil && looksReview(phys) {
+		return recordToolReview(w, p, hashPath, t)
+	}
+	rel, rawRoot, ok := normPath(t.FilePath, p.name, stateAbs)
+	if !ok || !Sealed(rel[len(p.name)+1:]) {
+		return notRecorded("%s is not under seal", t.FilePath), nil
+	}
+	_, have, _ := hashFile(w, hashPath)
+	if have == "" {
+		return notRecorded("%s cannot be read", hashPath), nil
+	}
+	// The root is resolved as the bytes above were read: a relative one against the project, and from the
+	// cleaned name, so a ".." in the tool's path is dropped with the name before it and never followed
+	// through a link. Otherwise the row would carry a root no reader looks under.
+	rawRoot = toolRoot(rawRoot, project)
+	root, rerr := base.PhysicalPath(w.FS, w.Cwd, absolute(w, rawRoot))
+	if rerr != nil {
+		root = rawRoot
+	}
+	return appendRow(p, toolSeal(rel, root, t, have, ""))
+}
+
+func recordToolReview(w base.World, p place, file string, t ToolWrite) (Recorded, error) {
+	loc, err := ReviewLocate(w, file)
+	if err != nil {
+		return notRecorded("%v", err), nil
+	}
+	if !SealedReview(loc.Rel) {
+		return notRecorded("%s is not under seal", t.FilePath), nil
+	}
+	data, have, _ := hashFile(w, loc.File)
+	if have == "" {
+		return notRecorded("%s cannot be read", file), nil
+	}
+	return appendRow(p, toolSeal(loc.Rel, loc.Top, t, have, reviewBodyHash(data)))
+}
+
+// runRecord is `seal record <program> <sha256> <file>`: exit 0 one row appended, 1 the bytes on disk are
+// not that hash (no row), 2 nothing could be recorded.
+func runRecord(w base.World, args []string) base.Result {
+	if len(args) != 3 {
+		res := base.Usage(w, RecordVerb)
+		res.Values = map[string]string{"cause": CauseUsage}
+		return res
+	}
+	program, sha, file := args[0], args[1], args[2]
+	state := record.OutputDir(w)
+	rec, err := Record(w, state, program, sha, file)
+	if err == nil && rec.Status == RecordNotRecorded {
+		if phys, perr := physicalFile(w, file); perr == nil && looksReview(phys) {
+			var loc ReviewPlace
+			if loc, err = ReviewLocate(w, file); err == nil {
+				rec, err = RecordReview(w, state, program, sha, loc)
+			}
+		}
+	}
+	switch {
+	case err != nil:
+		return refused(w, err)
+	case rec.Status == RecordNotRecorded:
+		return refused(w, fault(CauseUsage, "no row was recorded: %s", rec.Reason))
+	case rec.Status == RecordMoved:
+		return base.Result{Exit: 1, Findings: []base.Finding{{Rule: "seal", Path: file, Text: fmt.Sprintf(
+			"is %s on disk, not the %s %s%s wrote; no row was recorded", orWord(rec.Have, "<unreadable>"), sha, ProgramActor, program)}}}
+	}
+	return base.Result{}
+}

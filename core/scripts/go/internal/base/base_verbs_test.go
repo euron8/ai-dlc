@@ -473,6 +473,18 @@ func TestRunTimeoutStopsTheGroup(t *testing.T) {
 	}
 }
 
+// A test World's commands obey Idle as a real one's do: one that never writes is stopped.
+func TestRunIdleInATestWorld(t *testing.T) {
+	w, _ := basetest.World(t)
+	if out := w.Run(base.Cmd{Argv: []string{"sleep", "300"}, Idle: 30 * time.Millisecond}); !errors.Is(out.Err, base.ErrIdle) {
+		t.Errorf("want ErrIdle, got %+v", out)
+	}
+	// The nearest quiet case: a command that ends inside its Idle is not stopped.
+	if out := w.Run(base.Cmd{Argv: []string{"true"}, Idle: time.Hour}); out.Err != nil || out.Exit != 0 {
+		t.Errorf("a command inside its idle time: %+v", out)
+	}
+}
+
 // ---- the test kit ----------------------------------------------------------------------------------
 
 func TestWorldOfATestIsItsOwn(t *testing.T) {
