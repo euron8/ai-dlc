@@ -1,0 +1,108 @@
+# Standards for Go units
+
+Every unit under `core/scripts/go/`, every hand and every reviewer works to this file. The rules a test
+enforces are in `.claude/rules/go-units.md`, each beside its test; they bind here too. Every brief for a hand
+or a reviewer names both files and tells the hand to Read them whole first.
+
+"The program a unit replaces" is the script or the part of one that the unit's `Replaced` rows name.
+
+## 1. Answers
+
+1. The Go never accepts, finds or equates where the program it replaces refuses. One such case is a BLOCKER.
+   Where that program is weaker, the Go takes the stricter answer.
+2. A refusal that names something to fix is exit 1. A bad argument, and anything that could not be read,
+   resolved, listed or run, is exit 2.
+3. An error is never an empty reading. A failed read, listing, path resolution or git call is exit 2.
+   "Nothing there" is the answer only when the thing is absent, when a plain file stands where a directory was
+   expected, or for a link loop where package base already answers so and a test row says it.
+4. A file that is only watched, and never decides the answer, does not cause exit 2 when it cannot be read.
+   One line names it, every verdict that would rest on it is withheld, and nothing is ended early, extended or
+   overwritten on its account.
+5. A check that runs after a tool cannot refuse the tool. It says, every time, that the thing was not checked
+   and why.
+6. A call into a unit that is not on the base goes through one named seam whose default is the refusing answer:
+   exit 2, naming the unit. The default is never "allow", "match", "not a member" or a skipped check.
+7. An arm that could not judge is named in the result.
+
+## 2. Letters, separators, bytes
+
+1. Letters and separators are matched by the base package's helpers, never by the standard library's Unicode-wide
+   ones: outside package base, no `EqualFold`, `ToLower`, `ToUpper`, `ToTitle`, `Title`, `Fields` or `TrimSpace`
+   of `strings` or `bytes`, no `unicode.Is*`, `unicode.To*` or `unicode.SimpleFold`, and no pattern flag group
+   that names `i`. Where base has no helper for a case, the unit writes the byte-level form in its own file and
+   names it at READY.
+2. Match what the replaced program matches under both the C locale and UTF-8. Where the two differ, take the
+   answer that refuses.
+3. Text that is not valid UTF-8, or that holds a NUL, is decided on purpose, with a test row. It is never read
+   as if it were ordinary text.
+
+## 3. Paths and files
+
+1. A path compared as text: a compare that accepts on equal judges the path as it was asked for; a compare
+   that refuses on equal judges the path as the directory holds it.
+2. Whether two names are one file is asked of the file system, never of the text.
+3. No Go unit starts `python3`. A unit starts a shell only on a command it was given, to split it into words or to
+   run it. Any other start of a shell is ruled by the lead and stated at READY.
+
+## 4. Files and structure
+
+1. A unit's owner edits only the unit's own files, its backlog entry and its CHANGELOG block. A change to
+   another unit's file is asked of the lead.
+2. Never copy another unit's rule, reader, grammar or constant. Call it, or take it through a seam.
+3. Decision code lives in `_decide.go` files, apart from code that reads and writes. A decision function takes
+   values and returns values.
+4. Each verb a package registers has a row in the package's `replaced_*.go`, saying which form of which script
+   it replaces.
+5. The commit that is reviewed is clean under `gofmt -l`, `go vet ./...` and `go test -count=1 ./...`.
+
+## 5. Tests
+
+1. Each choice has a test that holds the refusing case beside its nearest passing neighbour.
+2. A new row is red on the code before the change. Each guard is proved once by a mutant run by hand
+   (`CLAUDE.md`, "Build process", builder step 4); the commit message gives the count.
+3. The comparison with the replaced program is a matrix, run under C and UTF-8. For every reader and compare in
+   the changed files it has these cells: bytes that are not valid UTF-8, a NUL, a non-ASCII space and a
+   non-ASCII letter where a separator or a letter is expected, a tab, and a line end inside a value. The same
+   run has one control that must pass and one that must refuse. At most four cells start the program at a time.
+4. A replaced program that must not be run is read, not run. A change made from such a reading goes only in the
+   refusing direction, has a row showing that well-formed input still passes, and is listed at READY as read,
+   not run.
+5. No test and no hand writes a project marker (`.git`, `.claude`, `core/skills/ai-dlc`) directly under `/tmp`
+   or `/private/tmp`, and no mutant redirects a path to a fixed place there.
+6. A test's verdict never depends on load (`.claude/rules/operator-rulings.md`, "Zero tests depend on load").
+
+## 6. Tests and text that ship
+
+A unit's tests ship with it in the repository. Its text (the commit body, the CHANGELOG block, the backlog entry,
+comments, test names and test rows) says plainly what the Go answers.
+
+## 7. Review
+
+1. The first tip adversary reads the changed files whole, not only the diff, and runs its own matrix (5.3).
+2. A fold gets a reading of that fold, through the final tip. This is never waived.
+3. A reviewer runs on the session's model.
+4. Findings are tiered as `.claude/rules/operator-rulings.md` states ("Tier findings on consequence"). BLOCKERs
+   and DEFECTs inside the unit's own files are folded; a finding in another unit's file goes to the lead.
+
+## 8. Hands and the shared box
+
+1. No session, hand or reviewer writes, edits or runs Python, one-line commands included. A `python3` that fails
+   goes first on `PATH` for everything a hand designs.
+2. Worktrees and scratch live under the session's own scratchpad and are named by absolute path; a writing hand's
+   worktree is where the Agent tool's isolation puts it. No `git config` write. No unit work is run in the main
+   checkout.
+3. A hand's script that runs git or writes a file stops unless its working directory is the hand's own worktree or
+   under the session's scratchpad, and stops when a library it loads is missing.
+4. A session runs at most three hands at once. While building, tests run as `go test -p 4` on the changed
+   packages; the whole module runs once, before READY.
+5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run.
+6. Name a base as `origin/main` or a sha, never as a local branch called `main`. A builder never pushes, and
+   moves its commit only when the lead says so.
+7. Clock times: `.claude/rules/operator-rulings.md`, "Reaching the operator".
+
+## 9. READY
+
+A unit is one commit on its base. The READY message carries the sha, the text of the commit body, the CHANGELOG
+block and the backlog entry, the result of the whole-module run, the reviewer's verdict on the final tip, a
+statement for each hand that it touched nothing outside the tree, and one line for each of sections 1 to 8 saying
+that it was checked and naming any exception. The pre-check starts only after the lead has answered on the text.

@@ -17,6 +17,7 @@ You are a writing hand for an ai-dlc release. Your brief names the change, the b
 - Never write `git config`: a linked worktree shares the main checkout's `.git/config`. Pass a setting for one
   command as `git -c <key>=<value> <cmd>`.
 - Commit only when your brief says to, and never push.
+- Work under `core/scripts/go/`: Read `docs/go-unit-standards.md` whole first; it binds what you write and what you review.
 - Report findings AS TEXT in your final reply: the sha, what changed, each probe's output. Never write a report file.
 
 Time matters here: do not spend time that can be avoided, and the earlier a correct result is obtained, the better.
