@@ -1,0 +1,563 @@
+package steer
+
+import (
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"ai-dlc/internal/record"
+)
+
+// The answers a timed decision gets. Each is the first word of Values["answer"].
+const (
+	TimedMatch            = "MATCH"
+	TimedNoRecords        = "NOMATCH-NO-RECORDS"
+	TimedPruned           = "NOMATCH-TRANSCRIPT-PRUNED"
+	TimedNoHeading        = "NOMATCH-NO-HEADING"
+	TimedNoRecommendation = "NOMATCH-NO-RECOMMENDATION"
+	TimedUnbound          = "NOMATCH-UNBOUND"
+	TimedEarly            = "NOMATCH-EARLY"
+	TimedActedEarly       = "NOMATCH-ACTED-EARLY"
+	TimedOperatorSpoke    = "NOMATCH-OPERATOR-SPOKE"
+	TimedEntry            = "NOMATCH-ENTRY"
+	TimedLateRecord       = "LATE-OPERATOR-RECORD"
+)
+
+// The block a lead puts up for a timed decision: the heading line of one decision, any decision's heading,
+// and the shape of an option line under it.
+var (
+	DecisionHeadingRe    = pattern(`^\s*DECISION PENDING \x{2014} (DP-[0-9]+-[0-9]+) \x{2014} proceeding on \(Recommended\) at ([0-9]{2}):([0-9]{2})Z unless you answer\s*$`)
+	DecisionAnyHeadingRe = pattern(`^\s*DECISION PENDING \x{2014} DP-[0-9]+-[0-9]+ `)
+	DecisionOptionRe     = pattern(`^\s*([-*\x{2022}]|[0-9]+[.)]|[A-Za-z][.)])\s+\S`)
+	decisionIDWholeRe    = regexp.MustCompile(`^DP-[0-9]+-[0-9]+$`)
+	blockFenceRe         = pattern("^\\s*(```|~~~)")
+	nonBlankRe           = pattern(`\S`)
+)
+
+// DecisionRecommended is the badge exactly one option line of a block carries.
+const DecisionRecommended = "(Recommended)"
+
+func nameByte(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+}
+
+// bounded: text holds lit as a whole token: not after a letter, digit, `_`, `.` or `-`, and not before a
+// letter, digit, `_` or `-`, nor before a `.` that a letter or digit follows. DP-1-1 is not in DP-1-12.
+func bounded(text, lit string) bool {
+	if lit == "" {
+		return false
+	}
+	for from := 0; ; {
+		i := strings.Index(text[from:], lit)
+		if i < 0 {
+			return false
+		}
+		at := from + i
+		end := at + len(lit)
+		before := at == 0 || !(nameByte(text[at-1]) || text[at-1] == '.')
+		after := end == len(text) || !nameByte(text[end]) &&
+			!(text[end] == '.' && end+1 < len(text) && (nameByte(text[end+1]) && text[end+1] != '_' && text[end+1] != '-'))
+		if before && after {
+			return true
+		}
+		from = at + 1
+	}
+}
+
+// names: text holds lit where no letter, digit, `_` or `-` follows it.
+func names(text, lit string) bool {
+	if lit == "" {
+		return false
+	}
+	for from := 0; ; {
+		i := strings.Index(text[from:], lit)
+		if i < 0 {
+			return false
+		}
+		end := from + i + len(lit)
+		if end == len(text) || !nameByte(text[end]) {
+			return true
+		}
+		from += i + 1
+	}
+}
+
+var (
+	sedPrintRe   = regexp.MustCompile(`\bsed[ \t]+-n[ \t]+(?:'[0-9,$]+p'|"[0-9,$]+p"|[0-9,$]+p)`)
+	quotedRe     = pattern(`(^|[\s;&|(])#[^\n]*|\$'(?:[^'\\]|\\(?s:.))*'|\\(?s:.)|'[^']*'|"(?:[^"\\]|\\(?s:.))*"`)
+	dupRe        = regexp.MustCompile(`[0-9]*>&[0-9-]`)
+	nullRe       = pattern(`(?:[0-9]*|&)>>?\s*/dev/null`)
+	hereDocRe    = regexp.MustCompile(`(^|[^<])<<([^<]|$)`)
+	commandCutRe = regexp.MustCompile("\\|\\||&&|\\$\\(|[|;&\\n(){}`]")
+	keywordRe    = pattern(`^(?:(?:if|then|else|elif|while|do|!)\s+)+`)
+
+	readerPlainRe = pattern(`^(?:ls|cat|head|tail|wc|grep|egrep|fgrep|stat|cmp|diff|cut|tr|jq|basename|dirname|realpath|readlink|pwd|cd|echo|printf|test|\[|\[\[|true|false|shasum|sha256sum|md5|date)(?:\s|$)`)
+	readerGitRe   = pattern(`^git\s+(?:log|diff|show|status|ls-files|grep|blame)(?:\s|$)`)
+	// The two old checks by their script names, and the verbs that replace them and this package's own. A
+	// program named wholly inside quotes is not read here: quoted text is dropped before this list is asked.
+	readerOldRe    = pattern(`^(?:bash\s+)?(?:\S*/)?(?:` + regexp.QuoteMeta(oldConvergeName) + `|` + regexp.QuoteMeta(oldSteeringName) + `)(?:\s|$)`)
+	readerNewRe    = pattern(`^(?:bash\s+)?(?:\S*/)?` + regexp.QuoteMeta(entryTail) + `\s+(?:` + readerVerbs() + `)(?:\s|$)`)
+	readerAssignRe = pattern(`^[A-Za-z_][A-Za-z0-9_]*=\S*$`)
+)
+
+func readerVerbs() string {
+	var out []string
+	// The longer name before the name it starts with.
+	for _, v := range []string{VerbRoundConvergeState, VerbRoundConvergeKinds, VerbRoundConverge, VerbAudit, VerbCite, VerbTimed} {
+		out = append(out, strings.ReplaceAll(words(v), `[ \t]+`, `\s+`))
+	}
+	return strings.Join(out, "|")
+}
+
+// readsOnly: one simple command that only reads.
+func readsOnly(x string) bool {
+	if readerPlainRe.MatchString(x) || readerOldRe.MatchString(x) || readerNewRe.MatchString(x) || readerAssignRe.MatchString(x) {
+		return true
+	}
+	if m := readerGitRe.FindStringIndex(x); m != nil {
+		return !strings.Contains(x[m[1]:], "--output")
+	}
+	return false
+}
+
+func endsCommand(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == ';' || c == '|' || c == '&' || c == ')'
+}
+
+// OnlyReads says whether a shell command only reads. It is an allow list, so a form it does not know counts
+// as a write. Quoted text is dropped first; then no `>` may remain beyond a duplicate or the null device,
+// and every simple command must open with a reader. Where the quotes cannot be trusted (a substitution in
+// double quotes beside an apostrophe or holding double quotes of its own, a here-document) the command
+// counts as a write.
+func OnlyReads(cmd string) bool {
+	c := strings.ReplaceAll(cmd, "\\\n", " ")
+	// A print of numbered lines is a read, whatever its quotes.
+	var b strings.Builder
+	last := 0
+	for _, m := range sedPrintRe.FindAllStringIndex(c, -1) {
+		if m[1] < len(c) && !endsCommand(c[m[1]]) {
+			continue
+		}
+		b.WriteString(c[last:m[0]])
+		b.WriteString("head")
+		last = m[1]
+	}
+	b.WriteString(c[last:])
+	c = b.String()
+
+	blind := false
+	b.Reset()
+	last = 0
+	for _, m := range quotedRe.FindAllStringSubmatchIndex(c, -1) {
+		whole := c[m[0]:m[1]]
+		b.WriteString(c[last:m[0]])
+		last = m[1]
+		switch {
+		case whole[0] == '\\':
+			b.WriteString("_")
+		case m[2] >= 0: // a comment: what stood before it stays
+			b.WriteString(c[m[2]:m[3]])
+		case whole[0] != '"' || !strings.Contains(whole, "$(") && !strings.Contains(whole, "`"):
+			b.WriteString("Q")
+		default:
+			if strings.Contains(cmd, "'") || strings.Count(whole, "(") != strings.Count(whole, ")") || strings.Count(whole, "`")%2 == 1 {
+				blind = true
+			}
+			b.WriteString(whole[1 : len(whole)-1])
+		}
+	}
+	b.WriteString(c[last:])
+	c = dupRe.ReplaceAllString(b.String(), " ")
+
+	b.Reset()
+	last = 0
+	for _, m := range nullRe.FindAllStringIndex(c, -1) {
+		if m[1] < len(c) && !endsCommand(c[m[1]]) {
+			if next, _ := utf8.DecodeRuneInString(c[m[1]:]); !isSpace(next) {
+				continue
+			}
+		}
+		b.WriteString(c[last:m[0]])
+		b.WriteString(" ")
+		last = m[1]
+	}
+	b.WriteString(c[last:])
+	c = b.String()
+
+	if blind || strings.Contains(c, ">") || hereDocRe.MatchString(c) {
+		return false
+	}
+	for _, x := range commandCutRe.Split(c, -1) {
+		x = keywordRe.ReplaceAllString(trimSpace(x), "")
+		if x != "" && x != "fi" && x != "done" && !readsOnly(x) {
+			return false
+		}
+	}
+	return true
+}
+
+// wrote: the call wrote a path one of the literals names: a file tool whose target holds it, or a shell
+// command that holds it and does not only read.
+func (b block) wrote(literals []string) bool {
+	var target string
+	switch b.name {
+	case "Bash":
+		target = b.inputString("command")
+	case "NotebookEdit":
+		target = b.inputString("notebook_path")
+	case "Write", "Edit", "MultiEdit":
+		target = b.inputString("file_path")
+	default:
+		return false
+	}
+	named := false
+	for _, lit := range literals {
+		if names(target, lit) {
+			named = true
+			break
+		}
+	}
+	return named && (b.name != "Bash" || !OnlyReads(target))
+}
+
+// heading is one block that put a decision up with exactly one recommended option.
+type heading struct {
+	ms     int64
+	hh, mm int
+	text   string // the decision's own segment of the block
+	badge  string // its recommended option line
+}
+
+type act struct {
+	id string
+	ms int64
+}
+
+// timedScan gathers, from the lead's records in corpus order, what the judgment of one decision reads.
+type timedScan struct {
+	id       string
+	acted    []string
+	since    bound
+	heads    []heading
+	first    int64 // the first turn that put this id up, whatever its options
+	hasFirst bool
+	unbadged bool // a block that failed only the option-line test
+	acts     []act
+	failed   map[string]bool // calls whose result is an error: a refused or failed call wrote nothing
+}
+
+func (s *timedScan) see(r rec) {
+	if len(s.acted) > 0 && r.kind == "user" {
+		for _, b := range r.blocks {
+			if b.kind == "tool_result" && b.isErr {
+				s.failed[b.useID] = true
+			}
+		}
+	}
+	// The lead's own turn in an interactive session: a record with no entrypoint, or the SDK's, is neither.
+	if r.kind != "assistant" || r.entrypoint == "" || r.entrypoint == "sdk-cli" || !r.isList || !r.timed {
+		return
+	}
+	if len(s.acted) > 0 {
+		for _, b := range r.blocks {
+			if b.kind == "tool_use" && b.wrote(s.acted) {
+				s.acts = append(s.acts, act{id: b.id, ms: r.ms})
+			}
+		}
+	}
+	if r.stop != "end_turn" || s.since.set && r.ms < s.since.ms {
+		return
+	}
+	for _, b := range r.blocks {
+		if b.kind != "text" || !strings.Contains(b.text, s.id) {
+			continue
+		}
+		h, put, ok := blockHeading(b.text, s.id)
+		if !put {
+			continue
+		}
+		if !s.hasFirst || r.ms < s.first {
+			s.first, s.hasFirst = r.ms, true
+		}
+		if !ok {
+			s.unbadged = true
+			continue
+		}
+		h.ms = r.ms
+		s.heads = append(s.heads, h)
+	}
+}
+
+// blockHeading reads one text block for the decision id. put: the block holds the id's heading outside a
+// code fence. ok: under it stand option lines only, exactly one of them recommended. A block may carry
+// several decisions; each is judged on its own segment, from the line after the heading before it's last
+// option line (or the block's start) through its own options.
+func blockHeading(text, id string) (h heading, put, ok bool) {
+	lines := strings.Split(text, "\n")
+	fence := false
+	at := -1
+	var all []int
+	var m []string
+	for i, l := range lines {
+		if blockFenceRe.MatchString(l) {
+			fence = !fence
+			continue
+		}
+		if fence {
+			continue
+		}
+		if DecisionAnyHeadingRe.MatchString(l) {
+			all = append(all, i)
+		}
+		if x := DecisionHeadingRe.FindStringSubmatch(l); x != nil && x[1] == id {
+			at, m = i, x
+		}
+	}
+	if at < 0 {
+		return h, false, false
+	}
+	lastOption := func(from, to int) int {
+		j := to
+		for j > from && !DecisionOptionRe.MatchString(lines[j]) {
+			j--
+		}
+		return j
+	}
+	k := sort.SearchInts(all, at)
+	from, to := 0, len(lines)
+	if k > 0 {
+		from = lastOption(all[k-1], at-1) + 1
+	}
+	if k < len(all)-1 {
+		to = lastOption(at, all[k+1]-1) + 1
+	}
+	var rest, badge []string
+	for _, l := range lines[at+1 : to] {
+		if !nonBlankRe.MatchString(l) {
+			continue
+		}
+		rest = append(rest, l)
+		if strings.Contains(l, DecisionRecommended) {
+			badge = append(badge, l)
+		}
+	}
+	if len(rest) == 0 || len(badge) != 1 {
+		return h, true, false
+	}
+	for _, l := range rest {
+		if !DecisionOptionRe.MatchString(l) {
+			return h, true, false
+		}
+	}
+	h.hh, _ = strconv.Atoi(m[2])
+	h.mm, _ = strconv.Atoi(m[3])
+	h.text, h.badge = strings.Join(lines[from:to], "\n"), badge[0]
+	return h, true, true
+}
+
+// shellHeadRe is where the shell cut an escalation file into entries: "## " at the start of the text or
+// after any character its pattern took for a line end.
+var shellHeadRe = regexp.MustCompile(`(^|[\n\r\x{2028}\x{2029}])## `)
+
+// entryMinute reduces the pending entries that name the decision to the minute it proceeds at. ok is false
+// unless exactly ONE entry names the id on its veto window line, and that entry was decided on the
+// recommendation, was not reversed, and states its time. entries are the files' sections in order;
+// texts are the same files whole.
+func entryMinute(entries []record.DecEntry, texts []string, id string) (minute int64, ok bool) {
+	// Two readings, and a release needs both to agree on one minute.
+	//   - The shell's, taken from the file text exactly as the shell cut it: a piece runs from one "## "
+	//     to the next, the heading's own text and the text before the first heading included. The piece
+	//     names the id on a veto window line, any line of it is the decided status and the
+	//     recommendation, no line of it is a reversal, and its minute is its first Proceeds line. So a
+	//     reversal anywhere in the piece refuses, and nothing is released here that the shell refused.
+	//   - Section by section (a section opens at "## " or "### "; the lines before a file's first heading
+	//     are none): the one section that names the id carries its own status, source and minute. So
+	//     nothing is released on another section's lines, and two sections for one decision refuse.
+	// judged is one reading of some lines: whether they name the id, and the minute when they are sound.
+	judged := func(lines []string) (named bool, at int64, sound bool) {
+		const proceeds = "**Proceeds at:** "
+		var decided, reversed, recommended bool
+		p, stated := "", false
+		for _, l := range lines {
+			switch {
+			case strings.HasPrefix(l, "**Veto window:**") && bounded(l, id):
+				named = true
+			case l == "**Status:** DECIDED_AUTONOMOUSLY":
+				decided = true
+			case strings.HasPrefix(l, "**Reversed:**"):
+				reversed = true
+			case strings.HasPrefix(l, "**Decision/Question:** source: recommendation"):
+				recommended = true
+			case strings.HasPrefix(l, proceeds) && !stated:
+				p, stated = l[len(proceeds):], true
+			}
+		}
+		if !named || !decided || reversed || !recommended || !stated {
+			return named, 0, false
+		}
+		ms, parsed := ParseTime(p, nil)
+		return named, floorDiv(ms, 60000), parsed
+	}
+	var whole, alone []int64 // the minute of each reading that names the id; -1 for one that is not sound
+	note := func(list *[]int64, raw []string) {
+		lines := make([]string, len(raw))
+		for i, l := range raw {
+			lines[i] = strings.TrimRightFunc(l, isSpace)
+		}
+		if named, at, sound := judged(lines); named {
+			if !sound {
+				at = -1
+			}
+			*list = append(*list, at)
+		}
+	}
+	for _, t := range texts {
+		for _, piece := range shellHeadRe.Split(t, -1) {
+			note(&whole, strings.Split(piece, "\n"))
+		}
+	}
+	for _, e := range entries {
+		note(&alone, e.Text)
+	}
+	if len(whole) != 1 || len(alone) != 1 || whole[0] < 0 || whole[0] != alone[0] {
+		return 0, false
+	}
+	return whole[0], true
+}
+
+func floorDiv(a, b int64) int64 {
+	q := a / b
+	if a%b != 0 && a < 0 {
+		q--
+	}
+	return q
+}
+
+// timedVerdict is the judgment's answer: the first line, and the late record's time.
+type timedVerdict struct {
+	answer               string
+	late                 string
+	heading, stated, act string
+}
+
+// judge decides one decision from what the corpus holds. Each heading is judged alone, earliest first, and
+// the first that passes wins; with none, the failure given is the first in the order unbound, early, acted
+// early, operator spoke, entry over all of them. spoke are the operator records that can answer this
+// decision, in time order. actedAt is the act's time as the caller gave it, set false when it gave none,
+// and actedRaw its text, which is the answer's when it cannot be read.
+func judge(s *timedScan, spoke []candidate, binds, badged []string, actedRaw string, actedAt bound, entry int64, entryOK bool, now int64) timedVerdict {
+	const minute = int64(60000)
+	heads := append([]heading{}, s.heads...)
+	sort.SliceStable(heads, func(i, j int) bool { return heads[i].ms < heads[j].ms })
+	acts := append([]act{}, s.acts...)
+	sort.SliceStable(acts, func(i, j int) bool { return acts[i].ms < acts[j].ms })
+
+	order := map[string]int{TimedUnbound: 0, TimedEarly: 1, TimedActedEarly: 2, TimedOperatorSpoke: 3, TimedEntry: 4}
+	worst, worstVal := "", ""
+	fail := func(kind, val string) {
+		if worst == "" || order[kind] < order[worst] {
+			worst, worstVal = kind, val
+		}
+	}
+	for _, h := range heads {
+		miss, missing := "", false
+		for _, x := range binds {
+			if !bounded(h.text, x) {
+				miss, missing = x, true
+				break
+			}
+		}
+		if !missing {
+			for _, x := range badged {
+				if !bounded(h.badge, x) {
+					miss, missing = x, true
+					break
+				}
+			}
+		}
+		if missing {
+			fail(TimedUnbound, miss)
+			continue
+		}
+		// The stated minute is the first such minute at or after the block, 29 to 60 minutes on.
+		if h.hh > 23 || h.mm > 59 {
+			fail(TimedEarly, formatTime(h.ms))
+			continue
+		}
+		d := time.UnixMilli(h.ms).UTC()
+		stated := time.Date(d.Year(), d.Month(), d.Day(), h.hh, h.mm, 0, 0, time.UTC).UnixMilli()
+		if stated < h.ms {
+			stated += 24 * 60 * minute
+		}
+		if stated < h.ms+29*minute || stated > h.ms+60*minute || now < stated {
+			fail(TimedEarly, formatTime(h.ms))
+			continue
+		}
+		var first int64
+		seen := false
+		for _, a := range acts {
+			if a.ms > h.ms && !s.failed[a.id] {
+				first, seen = a.ms, true
+				break
+			}
+		}
+		// A given act time that cannot be read shows no wait, so it denies like an act before the time.
+		if actedRaw != "" && !actedAt.set {
+			fail(TimedActedEarly, actedRaw)
+			continue
+		}
+		acted := now
+		switch {
+		case seen && actedAt.set:
+			acted = min(first, actedAt.ms)
+		case seen:
+			acted = first
+		case actedAt.set:
+			acted = actedAt.ms
+		}
+		if acted < stated {
+			fail(TimedActedEarly, formatTime(acted))
+			continue
+		}
+		// The quiet window runs from the id's FIRST block to the act that was seen; a given act time ends
+		// it only when no act was seen.
+		end := now
+		switch {
+		case seen:
+			end = first
+		case actedAt.set:
+			end = actedAt.ms
+		}
+		spokeIn := false
+		for _, c := range spoke {
+			if c.ms <= end && c.ms > s.first {
+				fail(TimedOperatorSpoke, c.stamp)
+				spokeIn = true
+				break
+			}
+		}
+		if spokeIn {
+			continue
+		}
+		if !entryOK || entry != stated/minute {
+			fail(TimedEntry, "")
+			continue
+		}
+		v := timedVerdict{heading: formatTime(h.ms), stated: formatTime(stated), act: formatTime(acted)}
+		v.answer = TimedMatch + " " + v.heading + " " + v.stated + " " + v.act
+		for _, c := range spoke {
+			if c.ms > end {
+				v.late = c.stamp
+				break
+			}
+		}
+		return v
+	}
+	if worstVal != "" {
+		return timedVerdict{answer: worst + " " + worstVal}
+	}
+	return timedVerdict{answer: worst}
+}

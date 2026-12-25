@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1433.0] - 2026-12-25
+
+### The steering audit, the citation check and the timed-decision check in Go; nothing calls them yet (BL-1411)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `validate-steering-budget.sh` stays in place and stays what the gate, the retro and the guards run. Nothing changes in how steering is audited, how an operator citation is verified, or how a timed decision is released.
+- What is in it: three verbs of `ai-dlc`. `steering audit` runs the four conduct checks over the session's transcripts (a foreground call that starved the operator, an operator message run over, a wait that never ended, a task join handed the wrong id) and with `--count` prints the count alone. `steering cite` answers whether a genuine operator message carried a quote, inside 7200 seconds of the time a record states. `steering timed` answers whether one timed decision proceeded on a timer the harness witnessed; `decision verify`, delivered in 0.1426.0, asks it by name, and a test now runs the two together.
+- Exits are 0, 1 and 2. Where the script answered 2 for "no match" the verb answers 1 with the same token in `Values["answer"]`; where it answered 1, 3 or 4 for a question it could not put, the verb answers 2. A time the lead wrote that cannot be read (`--authorized-at`, `--since` on a citation or a timed decision) is a refusal, exit 1, never "could not run".
+- Stricter than the script: a transcript of a directory that cannot be read stops the answer (exit 2) where the script read past it; a budget, grace or wait-ceiling variable that is not digits is exit 2 naming the variable, where the script turned the starvation check off; an audit whose `--since` cannot be read is exit 2, where the script audited everything; a time is read by one grammar (a date, or a date, `T` and a time, then `Z`, an offset or no zone; a space for the `T` only before a zone), and a form outside it that the script's `Date.parse` took, or a day the month does not have, cannot be read, which refuses.
+- The harness-origin prefixes are read from `harness-origin.json` at run time; with the declaration missing, or without its teammate tag, every verb is exit 2 and no prompt is taken for the operator's.
+- Also in it, for the hooks that will be rewritten: one reader of a session's kind from its transcript (`SessionKind`), which reads every raw line so that a marker on a line cut off mid-write counts as it does today, and `record.TranscriptEachLine`, the line splitter it reads through.
+
 ## [0.1432.0] - 2026-12-25
 
 ### The derivation check and the owed-derivations reader in Go; nothing calls them yet (BL-1410)
