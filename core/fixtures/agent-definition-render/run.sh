@@ -665,6 +665,7 @@ arm_base_missing_or_empty_embeds_nothing() {
 L_UNM='is not a generated definition and a render overwrites it'
 L_DRI='has DRIFTED from aiDlcRoles'
 L_RF='embeds a stale copy of its role file'
+L_RF_WHY='a role file it embeds was changed, added or removed, or the embedded copy was edited by hand'
 L_GONE='no longer in aiDlcRoles'
 L_NODEF='still declared in aiDlcRoles that render no definition'
 on_line() { # on_line <output> <phrase> <role> -> 0 when the line holding <phrase> names <role> in its list
@@ -720,7 +721,8 @@ arm_check_deleted_pair_line_beside_role_file_change() {
   causes_world "$1" && on_line "$CW_OUT" "$L_RF" india && on_line "$CW_OUT" "$L_DRI" india
 }
 arm_check_role_file_change_alone() {
-  causes_world "$1" && only_on "$CW_OUT" "$L_RF" bravo
+  causes_world "$1" && only_on "$CW_OUT" "$L_RF" bravo && on_line "$CW_OUT" "$L_RF_WHY" bravo && ! on_line "$CW_OUT" "$L_RF_WHY" delta \
+    && ! grep -F -- "$L_DRI" <<<"$CW_OUT" | grep -F "embedded copy was edited by hand" >/dev/null
 }
 arm_check_hand_edit_alone() {
   causes_world "$1" && only_on "$CW_OUT" "$L_DRI" delta && only_on "$CW_OUT" "$L_DRI" sm
@@ -912,7 +914,7 @@ while IFS=: read -r name rc; do
     base_missing_or_empty_embeds_nothing) msg="a missing and an empty base file each embed no second region and are named on stderr; a present one is not" ;;
     check_names_both_causes)             msg="a changed role file AND a hand-edited frontmatter line are named on the role-file line and on the DRIFTED line" ;;
     check_deleted_pair_line_beside_role_file_change) msg="a changed role file AND a deleted contract line outside the markers are named on the role-file line and on the DRIFTED line" ;;
-    check_role_file_change_alone)        msg="a role-file change alone is named on the role-file line only" ;;
+    check_role_file_change_alone)        msg="a role-file change alone is named on the role-file line only, and that line gives each cause it can have" ;;
     check_hand_edit_alone)               msg="a hand-edited model line, and a hand-edited contract line outside the markers, are each named on the DRIFTED line only" ;;
     check_red_always_names_a_definition) msg="a region for an unrelated role, a missing final newline and an extra one are each red AND named on the DRIFTED line" ;;
     unmarked_file_named_apart)           msg="an unmarked file at a pinned role's name is named on its own line only and in the write output; a just-rendered file and an unmarked file at a non-role name are not" ;;

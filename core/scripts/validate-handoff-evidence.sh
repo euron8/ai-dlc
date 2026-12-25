@@ -594,7 +594,7 @@ tracked() { # <ref> <path>
   G cat-file -e "$1:$2" 2>/dev/null
 }
 story_text() { # <ref> <normalised story> -> the story bytes on stdout; 1 if unreadable, 2 if outside
-  if tracked "$1" "$2"; then G show "$1:$2"; return 0; fi
+  if tracked "$1" "$2"; then ( git -C "$REPO" show "$1:$2" ) || return 1; return 0; fi
   # norm_story contained the DIRECTORY and kept the link name, so an untracked story that is itself
   # a symlink is followed here, hop by hop, and its final target's physical directory is held to
   # the same containment test. A tracked symlink never reaches this: `git show` emits the link string.
@@ -612,7 +612,7 @@ story_text() { # <ref> <normalised story> -> the story bytes on stdout; 1 if unr
       *) echo "$ME: UNEVALUABLE — the story is a symlink to a file outside the repository top level $TOP: $2 (directory $d)" >&2; return 2 ;;
     esac
   fi
-  [ -f "$TOP/$2" ] && { cat "$TOP/$2"; return 0; }
+  [ -f "$TOP/$2" ] && { ( cat "$TOP/$2" ) || return 1; return 0; }
   return 1
 }
 # norm_story <story> -> the toplevel-relative path on stdout; exit status 2 (with the reason on
@@ -805,6 +805,16 @@ dar_span() {
 he_ro_label() {
   [ -e "$1" ] || return 127
   ( . "$1" label "$2" && ro_main label "$2" )
+}
+# he_ro_need <record-only-diff.sh>: sources it. A copy whose source guard defines no ro_main would render no count: refused
+# here, never read as a story with none. A refusal an arm already printed outranks it: exit 1, never the 2 callers read as
+# "nothing checked".
+he_ro_need() {
+  # shellcheck source=/dev/null
+  . "$1" ro-source && declare -F ro_main >/dev/null && return 0
+  echo "$ME: UNEVALUABLE — record-only-diff.sh at $HE_SELF defines no ro_main when sourced" >&2
+  [ "$refused" -eq 1 ] && exit 1
+  exit 2
 }
 # render_dar: sets DAR_RENDER (the block, no trailing newline) for the story in $TEXT (stripped) at $FROZEN. In the current shell, never `$( )`.
 render_dar() {
@@ -1318,6 +1328,7 @@ if [ "${1:-}" = "--render-dar" ]; then
   TEXT_RAW="$(story_text "$FROZEN" "$STORY")" || { echo "$ME: UNEVALUABLE — cannot read $STORY at $FROZEN or on disk" >&2; exit 2; }
   TEXT="$(dar_strip <<<"$TEXT_RAW")"
   [ -f "$HE_SELF/record-only-diff.sh" ] || { echo "$ME: UNEVALUABLE — record-only-diff.sh is not beside this script at $HE_SELF" >&2; exit 2; }
+  he_ro_need "$HE_SELF/record-only-diff.sh"
   if [ $# -eq 3 ]; then render_dar; printf '%s\n' "$DAR_RENDER"; exit 0; fi
   dar_eval
   case "$DAR_STATE" in
@@ -1659,10 +1670,7 @@ esac
 RO="$HE_SELF/record-only-diff.sh"
 # A refusal an arm above already printed outranks the missing sibling: exit 1, never the 2 callers read as "nothing checked".
 [ -f "$RO" ] || { echo "$ME: UNEVALUABLE — record-only-diff.sh is not beside this script at $HE_SELF" >&2; [ "$refused" -eq 1 ] && exit 1; exit 2; }
-# A copy whose source guard defines no ro_main would render no count: refused here, never read as a story with none.
-# shellcheck source=/dev/null
-. "$RO" ro-source && declare -F ro_main >/dev/null \
-  || { echo "$ME: UNEVALUABLE — record-only-diff.sh at $HE_SELF defines no ro_main when sourced" >&2; [ "$refused" -eq 1 ] && exit 1; exit 2; }
+he_ro_need "$RO"
 
 dar_eval
 case "$DAR_STATE" in

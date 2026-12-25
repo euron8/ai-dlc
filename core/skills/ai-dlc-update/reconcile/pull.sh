@@ -1000,6 +1000,17 @@ pl_hr_add() {
 }
 # pl_sq <value> -- SQ: the value single-quoted for a printed command line, an embedded quote as '\''.
 pl_sq() { SQ="$1"; case "$SQ" in *"'"*) SQ="$(printf '%s' "$SQ" | sed "s/'/'\\\\''/g")" ;; esac; SQ="'$SQ'"; }
+# pl_hr_lost <message> [<paths file>] -- the stderr line after a pl_hr_add that did not record. On an `ai-dlc-update/*` branch
+# with no snapshot no record is ever kept, and deliver commits every changed path there (deliver-no-snapshot): say that.
+# Any other state, an empty <paths file> included: <message>.
+pl_hr_lost() {
+  local cur=""
+  if [ ! -f "$GD/ai-dlc-pull/dirty-snapshot" ] && { [ $# -lt 2 ] || [ -s "$2" ]; }; then cur="$(git -C "$CONSUMER" symbolic-ref -q --short HEAD 2>/dev/null)" || cur=""; fi
+  case "$cur" in
+    ai-dlc-update/*) echo "pull: no dirty snapshot is recorded (this pull is on an ai-dlc-update/* branch), so no hard-remedies record is kept. deliver on this branch commits every changed path: the remedies, and any uncommitted or untracked file of your own. If you leave this branch and run apply again, a remedy still uncommitted counts as your own edit and is left out." >&2 ;;
+    *) echo "$1" >&2 ;;
+  esac
+}
 # pl_writes_check <apply|deliver> -- refuses (`REFUSED <apply|deliver>-pull-writes-moved rc=2`) when a
 # path the record names no longer holds its recorded content, naming each path. No record for this
 # theirs (a pull begun under an earlier engine): one NOTE, no refusal. apply before any apply.sh since
@@ -1186,7 +1197,7 @@ pl_apply() {
     awk '/^HARD-/ && $2 != "" { print $2 }' "$RUN/region" > "$RUN/hard-remedies.raw" \
       && while IFS= read -r p; do printf '%s\n' "$p"; map_consumer "core/$p" || :; done < "$RUN/hard-remedies.raw" > "$RUN/hard-remedies.add" \
       && pl_hr_add "$RUN/hard-remedies.add" \
-      || echo "pull: the hard-remedies record could not be written; a remedy made before a theirs change may be left out of deliver's commit" >&2
+      || pl_hr_lost "pull: the hard-remedies record could not be written; a remedy made before a theirs change may be left out of deliver's commit"
     pl_refused_persist || echo "NOTE store-not-saved $PL_WHY"
   fi
   if [ "$ASK_N" -gt 0 ] || [ -n "$hard" ]; then exit 3; fi
@@ -1390,7 +1401,7 @@ pl_register_drift() {
   sed -n -e 's/^REGISTERED  *//p' -e 's/^EXTENSION  *\([^ ]*\)  (.*$/\1/p' -e 's/^  core reverted: \(.*\) restored to .*$/\1/p' \
     "$RUN/register-drift.out" > "$RUN/register-drift.paths"
   [ -s "$RUN/register-drift.paths" ] && pl_hr_add "$RUN/register-drift.paths" \
-    || echo "pull: the files register-drift.sh wrote could not join the hard-remedies record; a theirs change before the next apply may leave them out of deliver's commit" >&2
+    || pl_hr_lost "pull: the files register-drift.sh wrote could not join the hard-remedies record; a theirs change before the next apply may leave them out of deliver's commit" "$RUN/register-drift.paths"
   exit 0
 }
 
@@ -1580,6 +1591,23 @@ pl_deliver_select() {
       ns="$(wc -l < "$RUN/deliver.stateskip" | tr -d ' ')"
       pl_dnote "NOTE deliver-state-skipped $ns changed path(s) listed as an owed derivation of this pull are left out of this commit; review each and commit what belongs in the update yourself (full list: ai-dlc-pull/${RUN##*/}/deliver.stateskip under the git dir)"
     fi
+  fi
+  # A rendered agent definition the operator had already modified when the pull began, and that changed since, is left out like
+  # any such file: one NOTE names each. Its raw blob must differ from the snapshot's worktree blob and from its index blob
+  # (at the index blob `git add` moves nothing). A version-1 snapshot holds no worktree blob: off.
+  if [ "$h2" = 2 ]; then
+    local ag=""
+    ( awk -F'\t' -v OFS='\t' -v fs="$snap" -v fse="$RUN/deliver.sel" '
+      FILENAME == fs { if (FNR > 1) { ix[$4] = $2; wt[$4] = $3 } next }
+      FILENAME == fse { sel[$4] = 1; next }
+      $4 ~ /^\.claude\/agents\/[^\/]+\.md$/ && $2 != "-" && ($4 in ix) && !($4 in sel) && !seen[$4]++ { print $4, ix[$4], wt[$4] }' \
+      "$snap" "$RUN/deliver.sel" "$RUN/deliver.rows" > "$RUN/deliver.agents" ) || return 1
+    while IFS="$TAB" read -r k x w; do
+      r="$(pl_writes_blob "$k")"
+      case "$r" in ""|"$w"|"$x"|*[!0-9a-f]*) continue ;; esac
+      [ -z "$(grep -lF -- '<!-- AI/DLC GENERATED: rendered by scripts/ai-dlc/render-agent-definitions.sh' "$CONSUMER/$k" 2>/dev/null)" ] || ag="$ag $k"
+    done < "$RUN/deliver.agents"
+    [ -z "$ag" ] || pl_dnote "NOTE deliver-agents-uncommitted$ag already modified when the pull began and changed since, so this commit leaves it out and the push can carry a stale definition; \`git add --$ag\` and re-run deliver to commit them whole, your own edit included."
   fi
   [ -s "$RUN/deliver.ignored" ] || return 0
   local ni pl
@@ -1840,7 +1868,7 @@ PL_NOTE_FULL=" derivation-unassessable reconcile-log-name override-readopt-subsu
 # the NOTE kinds pull.sh itself records for the body (report-restarted, pl_write_region) are counted:
 # PL_NOTE_FULL and PL_NOTE_COUNTED together classify every kind, `derivation-info-` being a prefix.
 # core/fixtures/reconcile-pull-driver nr-bind fails on an emitted kind in neither.
-PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered deliver-state-skipped pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped deliver-asked-uncommitted deliver-override-resolved deliver-override-uncommitted deliver-staged-kept derivation-placeholder-ignored "
+PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered deliver-state-skipped pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped deliver-asked-uncommitted deliver-override-resolved deliver-override-uncommitted deliver-staged-kept derivation-placeholder-ignored deliver-agents-uncommitted "
 # pl_run_set <git-dir> -- the run directories this pull reads, one per line: from the run the dirty
 # snapshot names, whatever theirs it was written for (pl_deliver_select checks theirs; this does not), so
 # a snapshot left by an earlier pull makes this read from that pull's first run onward. With no

@@ -595,7 +595,11 @@ case "${1:-}" in
     # trailing `/` on each tested prefix keeps a -p10 sibling from matching p1.
     SD_BASE="${SD_STATE##*/}/planning-artifacts/s$SN/shards/$NAME-p"
     SD_ROWS=""
-    if [ -f "$SD_LEDGER" ]; then SD_ROWS="$(grep -F -e "\"path\":\"$SD_BASE" -e "\"path\": \"$SD_BASE" "$SD_LEDGER")"; fi
+    # -a: one NUL byte makes a text-mode grep print "Binary file ... matches" instead of the rows, and the pass would read free.
+    if [ -f "$SD_LEDGER" ]; then
+      SD_ROWS="$(exec grep -a -F -e "\"path\":\"$SD_BASE" -e "\"path\": \"$SD_BASE" "$SD_LEDGER")"; SD_GRC=$?
+      [ "$SD_GRC" -le 1 ] || refuse "cannot read the write ledger $SD_LEDGER (grep exit $SD_GRC)"
+    fi
     sd_nonempty() { # <dir>: 0 when the dir holds any entry (dotfiles included), no fork
       for _e in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ "${_e##*/}" = .era ] && continue; [ -e "$_e" ] || [ -L "$_e" ] && return 0; done
       return 1

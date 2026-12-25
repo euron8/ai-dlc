@@ -29,7 +29,7 @@ invariant because the set kept getting restated from memory somewhere else.
 | reasoning effort levels | `high` `low` `max` `medium` `xhigh` | `core/hooks/ai-dlc-dispatch-guard.sh` | I111 | — | `scripts/validate-enforcement-map.sh`, `core/scripts/render-agent-definitions.sh` |
 | code-review verdicts | `APPROVED` `BLOCKED` `NEEDS_REWORK` | `core/team-roles/code-reviewer.md` | I112 | — | `core/skills/ai-dlc/steps/gate-validation.md` |
 | QA verdicts | `NEEDS_REWORK` `PASS` | `core/team-roles/qa.md` | I112 | — | `core/skills/ai-dlc/steps/gate-validation.md` |
-| steering-budget --cite verdicts | `MATCH` `NOMATCH` `NOMATCH-ACTED-EARLY` `NOMATCH-EARLY` `NOMATCH-ENTRY` `NOMATCH-NO-HEADING` `NOMATCH-NO-RECOMMENDATION` `NOMATCH-NO-RECORDS` `NOMATCH-OPERATOR-SPOKE` `NOMATCH-SHORT` `NOMATCH-TRANSCRIPT-PRUNED` `NOMATCH-UNBOUND` | `core/scripts/validate-steering-budget.sh` | I117 | — | `core/scripts/validate-adversarial-convergence.sh` |
+| steering-budget --cite verdicts | `MATCH` `NOMATCH` `NOMATCH-ACTED-EARLY` `NOMATCH-EARLY` `NOMATCH-ENTRY` `NOMATCH-NO-HEADING` `NOMATCH-NO-RECOMMENDATION` `NOMATCH-NO-RECORDS` `NOMATCH-OPERATOR-SPOKE` `NOMATCH-SHORT` `NOMATCH-TRANSCRIPT-PRUNED` `NOMATCH-UNBOUND` `NOMATCH-UNPARSEABLE-AT` | `core/scripts/validate-steering-budget.sh` | I117 | — | `core/scripts/validate-adversarial-convergence.sh` |
 | shardable roles | `adversary` `analyst` `code-reviewer` `code-reviewer-escalated` `gate-adjudicator` `qa` `remediator` | `core/scripts/validate-spawn-ledger.sh` | I125 | — | `core/hooks/ai-dlc-dispatch-guard.sh` |
 | finding classes | `BOOKKEEPING` `CODE` `EVIDENCE` `TEST` | `core/team-roles/code-reviewer.md` | I129 | — | `core/scripts/merge-review-shards.sh`, `core/scripts/partition-review-diff.sh`, `core/team-roles/qa.md` |
 

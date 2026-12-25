@@ -516,6 +516,20 @@ if gsel equiv; then
   else
     bad "EQUIV: want [$EQWANT] with each refusal differing from its pass, got [$got]"
   fi
+  # RENDER-DAR SIBLING: the validator beside a record-only-diff.sh that defines no ro_main (one line, `return 0`), asked the
+  # `rd` row's question. A render without the sibling's reader would drop the full-collection count and say nothing, so it
+  # is refused as handoff mode refuses it. The `rd` row above, exit 0 on this world with the real sibling, is the allow twin.
+  if NOMAIN="$(mk_tree dar-nomain)" && printf 'return 0\n' > "$(dirname "$NOMAIN")/record-only-diff.sh"; then
+    got="$(he_run "$NOMAIN" -C "$wc_" --render-dar "$STORY" "$(cat "$wc_/.T")" 2>&1)"; rc=$?
+    if [ "$rc" -eq 2 ] && grep -qF 'defines no ro_main when sourced' <<<"$got" && ! grep -qF 'capture-heads' <<<"$got" \
+       && grep -qF 'capture-heads' "$WORK/eq.rd.u"; then
+      ok "RENDER-DAR SIBLING: beside a record-only-diff.sh that defines no ro_main, --render-dar exits 2 (UNEVALUABLE) and prints no block; beside the real one it renders"
+    else
+      bad "RENDER-DAR SIBLING: want exit 2 naming the missing ro_main and no block, got rc=$rc [$got]"
+    fi
+  else
+    bad "FIXTURE BROKEN: could not build the tree whose record-only-diff.sh defines no ro_main"
+  fi
 fi
 if gsel inplace; then
   se_need yamlmis noyaml
@@ -701,7 +715,9 @@ if gsel abs-sym; then
     # `git show` emits the link string, nothing outside is read).
     if cp "$ABSW/$STORY" "$WORK/abs-out/evil.md" && cp "$WORK/world-clean/$STORY" "$ABSW/stories/clean-copy.md" \
        && ln -s "$WORK/abs-out/evil.md" "$ABSW/stories/untrk.md" && ln -s clean-copy.md "$ABSW/stories/inlink.md" \
-       && ln -s "$WORK/abs-out/evil.md" "$ABSW/stories/tlink.md" && gitw "$ABSW" add stories/tlink.md \
+       && ln -s "$WORK/abs-out/evil.md" "$ABSW/stories/tlink.md" \
+       && { cat "$ABSW/$STORY"; echo 'the story whose git object is made unreadable below'; } > "$ABSW/stories/dmg.md" \
+       && gitw "$ABSW" add stories/tlink.md stories/dmg.md \
        && gitw "$ABSW" commit -qm tlink; then
       sym_vec() { # <script>
         local s="$1" pa out=""
@@ -716,6 +732,22 @@ if gsel abs-sym; then
       got="$(sym_vec "$HECTL")"
       if [ "$got" = "$SYMWANT" ]; then ok "STORY SYMLINK: an untracked story symlinked out of the tree exits 2 (relative and absolute), one symlinked to an in-tree file is read, and a tracked symlink blob reads as its link string"
       else bad "STORY SYMLINK: want [$SYMWANT] got [$got]"; fi
+      # STORY UNREADABLE. Two stories that are there and cannot be read, each carrying an empty cell a read would refuse
+      # (1): an untracked file at mode 0, and a tracked one whose git object is at mode 0. Read as empty, either would
+      # pass (0). The allow twins are the `in` and `tracked` cells above.
+      DMGO="$(gitw "$ABSW" rev-parse HEAD:stories/dmg.md)"; DMGO="$ABSW/.git/objects/${DMGO%"${DMGO#??}"}/${DMGO#??}"
+      if cp "$ABSW/$STORY" "$ABSW/stories/unread.md" && chmod 000 "$ABSW/stories/unread.md" && [ -f "$DMGO" ] && chmod 000 "$DMGO" \
+         && [ ! -r "$ABSW/stories/unread.md" ] && [ ! -r "$DMGO" ]; then
+        got=""
+        for a in unread dmg; do
+          o="$(he_run "$HECTL" -C "$ABSW" --strategy HEAD "stories/$a.md" 2>&1)"; rc=$?
+          got="$got $a=$rc"; grep -qF "UNEVALUABLE — cannot read stories/$a.md" <<<"$o" && got="$got:named"
+        done
+        if [ "$got" = " unread=2:named dmg=2:named" ]; then ok "STORY UNREADABLE: an untracked story at mode 0 and a tracked one whose git object cannot be read each exit 2 naming the story, never a pass over an empty text"
+        else bad "STORY UNREADABLE: want [ unread=2:named dmg=2:named] got [$got]"; fi
+      else
+        bad "FIXTURE BROKEN: could not seed two stories this user cannot read"
+      fi
     else
       bad "FIXTURE BROKEN: could not seed the story-symlink cells"
     fi

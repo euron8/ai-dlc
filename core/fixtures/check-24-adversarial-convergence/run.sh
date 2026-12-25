@@ -793,14 +793,14 @@ mkdir -p "$CORP/since-excluded"
 cp "$ROOT/prior-session-transcript.jsonl" "$CORP/since-excluded/session-a.jsonl"
 touch -t 200001010000 "$CORP/since-excluded/session-a.jsonl"
 
-# $1 label  $2 corpus-dir  $3 expected STATE  $4 expected rc  $5 stderr expectation (UNVERIFIABLE|quiet)  $6 why
+# $1 label  $2 corpus-dir  $3 expected STATE  $4 expected rc  $5 stderr expectation (UNVERIFIABLE|quiet)  $6 why  $7 (optional) series dir
 # ASSERTS THE MESSAGE, not only the state. A fail-open that stops SAYING it is unverifiable
 # is indistinguishable from a verified citation in the flow log, which is the whole reason
 # the no-transcript branch prints one.
 corp_state() {
-  local label="$1" cdir="$2" want_state="$3" want_rc="$4" want_err="$5" why="$6" out rc state err
+  local label="$1" cdir="$2" want_state="$3" want_rc="$4" want_err="$5" why="$6" sdir="${7:-$ROOT/stalled-resolved}" out rc state err
   ASSERTIONS=$((ASSERTIONS + 1))
-  vrun split "$VALIDATOR" --series "$ROOT/stalled-resolved/s1-adversarial-p" --cycle-state \
+  vrun split "$VALIDATOR" --series "$sdir/s1-adversarial-p" --cycle-state \
          --transcript-dir "$cdir"
   out="$VR_OUT"; rc="$VR_RC"
   state="$(printf '%s' "$out" | cut -f1)"
@@ -823,6 +823,15 @@ corp_state corpus-sidechain     "$CORP/sidechain"        RESOLVED 0 UNVERIFIABLE
 corp_state corpus-since-excluded "$CORP/since-excluded"  STALLED  3 quiet        "THE BOUND, NOT THE CORPUS: --since dropped the only FILE, so zero is a fact about a lead-written field -- DENIED"
 corp_state corpus-assistant     "$CORP/assistant"        STALLED  3 quiet        "THE NEAR-MISS: records WERE read and none is an operator turn -- the S290 shape, still DENIED"
 corp_state corpus-operator-quiet "$CORP/operator-no-quote" STALLED 3 quiet       "THE NEAR-MISS: a real operator turn that does not carry the quote REFUTES the record -- still DENIED"
+# A TIMESTAMP THAT DOES NOT PARSE. corpus-real's own series and corpus, with only the record's authorization time changed to
+# one that has the shape of a timestamp and names no moment. The lead writes that field, so the citation is not verified and
+# the record releases nothing. Under $CORP, because the pairing loop walks every directory of $ROOT as a series.
+BADTS="$CORP/bad-auth-ts"
+cp -R "$ROOT/stalled-resolved" "$BADTS" && sed -i.bak 's/^operator_authorization: [^ ]* /operator_authorization: 2026-13-45T99:99:99Z /' "$BADTS/s1-resolution-p4.md" \
+  && rm -f "$BADTS/s1-resolution-p4.md.bak" \
+  && grep -qF 'operator_authorization: 2026-13-45T99:99:99Z | "Cut the claim and re-verify"' "$BADTS/s1-resolution-p4.md" \
+  || broken "could not seed the unparseable-timestamp record"
+corp_state corpus-real-bad-ts   "$ROOT"                  STALLED  3 quiet        "corpus-real with an authorization time that does not parse: the citation was not checked -- DENIED" "$BADTS"
 
 # THE PROOF THAT since-excluded IS A LIVE ATTACK AND NOT A CURIOSITY. Unbounded, that SAME
 # corpus verifies that SAME citation -- so its zero came from the bound, over ground truth

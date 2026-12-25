@@ -4,16 +4,17 @@
 # COPYSTART: subject path rows set from scripts/seed-verdict-store.sh's J3 lines on the COPYSTART combined tree (the copies now end in the subject's repo path).
 # 1120 -> 1088 (BL-878): the subjects run in process (CONVPULL): 159 program starts of them become 14 cli cells, 13 with an in-process twin; the ss world and the ca world are new. One counted run, scripts/seed-verdict-store.sh, the J3 lines.
 # 1089 -> 1203 (BL-1190): ledger-reverify.sh and predicate-differential.sh are never answered from a store, so each of the 57 passes that reads one starts both. 57 x 2 = 114.
-1237 *
+# 1237 -> 1355 (BL-1372 items 2, 3, 8): the 118 added bash starts are the new ag-, hr-l and adv-hook cells' own worlds and runs; emit-report.sh 101 -> 109, inproc pull.sh 149 -> 159, inproc apply.sh 6 -> 9. Predicted on this base from the unit's own counted run; judged by scripts/seed-verdict-store.sh, the J3 lines.
+1355 *
 46 core/skills/ai-dlc-update/reconcile/apply.sh
-101 core/skills/ai-dlc-update/reconcile/emit-report.sh
+109 core/skills/ai-dlc-update/reconcile/emit-report.sh
 2 core/skills/ai-dlc-update/reconcile/pull-key.sh
 3 core/skills/ai-dlc-update/reconcile/pull.sh
 6 core/skills/ai-dlc-update/reconcile/readopt-override.sh
 2 core/hooks/ai-dlc-answer-capture.sh
 3 core/scripts/core-paths.sh
-149 inproc:core/skills/ai-dlc-update/reconcile/pull.sh
-6 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
+159 inproc:core/skills/ai-dlc-update/reconcile/pull.sh
+9 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
 5 inproc:core/skills/ai-dlc-update/reconcile/emit-report.sh
 8 inproc:core/skills/ai-dlc-update/reconcile/readopt-override.sh
 7 inproc:core/skills/ai-dlc-update/reconcile/pull-key.sh

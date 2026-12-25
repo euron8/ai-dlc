@@ -4,4 +4,4 @@
 # and the 3 cli starts.
 5 *
 3 core/scripts/validate-audit-anchors.sh
-30 inproc:core/scripts/validate-audit-anchors.sh
+31 inproc:core/scripts/validate-audit-anchors.sh

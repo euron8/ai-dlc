@@ -704,6 +704,13 @@ p_sd_ledger() { # refusal a: rows under the prefix refuse, name the next free pa
   rm "$pa/s5/architecture-adversarial-p1.md" || return 1
   sd "$1" "$w" docs/architecture.md 2 --sprint 5
   [ "$SD_RC" -eq 2 ] && [ ! -e "$sh" ] || return 1
+  # A38b's cell: a line holding one NUL byte joins the same ledger. Pass 1 must still read as spent, from its row; pass 4
+  # below, on this same ledger, is its allow twin.
+  printf 'x\000y\n' >> "$pa/.artifact-writes.jsonl"
+  sd "$1" "$w" docs/architecture.md 1 --sprint 5
+  SD_NUL="$SD_RC"
+  case "$SD_ERR" in *"is spent: the write ledger already holds rows"*"take pass 4"*) SD_NUL="$SD_NUL spent" ;; esac
+  [ ! -e "$sh" ] || SD_NUL="$SD_NUL created"
   sd "$1" "$w" docs/architecture.md 4 --sprint 5
   [ "$SD_RC" -eq 0 ] && [ -d "$sh/architecture-p4" ]
 }
@@ -853,7 +860,9 @@ if p_cross_refuse "$PD"; then ok "A34: --cross-groups K in {1,0,x,2.5,-3,''} -> 
 if p_cross_owner "$PD"; then ok "A35: --cross-owner -> the lowest g holding the two smallest cited ordinals (order and padding free); under two distinct or out of range -> exit 64"; else bad "A35: --cross-owner -> the lowest g holding the two smallest cited ordinals (order and padding free); under two distinct or out of range -> exit 64"; fi
 if p_sd_name "$PD"; then ok "A36: --shard-dir derives the name for each row of the table and the plain stem (architecture, stories, requirements, test-strategy, coe, prd); a series name or a round word refuses and creates nothing"; else bad "A36: --shard-dir derives the name for each row of the table and the plain stem (architecture, stories, requirements, test-strategy, coe, prd); a series name or a round word refuses and creates nothing"; fi
 if p_sd_merge "$PD"; then ok "A37: the printed path is accepted by the shipping merge's merge_locate and merge_rec_paths, and the merge's REC_PREFIX is the prefix the ledger refusal keys on"; else bad "A37: the printed path is accepted by the shipping merge's merge_locate and merge_rec_paths, and the merge's REC_PREFIX is the prefix the ledger refusal keys on"; fi
+SD_NUL=""
 if p_sd_ledger "$PD"; then ok "A38: ledger rows under the pass prefix refuse (exit 2, one REFUSED line, nothing created) and name the next free pass, through a pass spelled with the one-space form"; else bad "A38: ledger rows under the pass prefix refuse (exit 2, one REFUSED line, nothing created) and name the next free pass, through a pass spelled with the one-space form"; fi
+if [ "$SD_NUL" = "2 spent" ]; then ok "A38b: a NUL byte in the ledger hides no row -- pass 1 still refuses as spent (exit 2, nothing created) naming pass 4, and pass 4 opens on the same ledger"; else bad "A38b: a NUL byte in the ledger -- pass 1 answered [$SD_NUL], wanted [2 spent] (exit 2, 'is spent' naming pass 4, nothing created)"; fi
 if p_sd_xsprint "$PD"; then ok "A39: ledger rows under the same dir name in ANOTHER sprint do not refuse"; else bad "A39: ledger rows under the same dir name in ANOTHER sprint do not refuse"; fi
 if p_sd_p10 "$PD"; then ok "A40: ledger rows under a -p10 sibling do not refuse pass 1"; else bad "A40: ledger rows under a -p10 sibling do not refuse pass 1"; fi
 if p_sd_record "$PD"; then ok "A41: a merged record and a non-empty dir (dotfile included) refuse naming the next pass; an existing EMPTY dir is accepted twice"; else bad "A41: a merged record and a non-empty dir (dotfile included) refuse naming the next pass; an existing EMPTY dir is accepted twice"; fi
