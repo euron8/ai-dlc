@@ -26,6 +26,7 @@ core/fixtures/*/inputs.decl
 .claude/rules/fixture-contract.md
 .claude/rules/fixture-mutants.md
 .claude/rules/fixture-ship-decl.md
+.claude/rules/go-units.md
 .claude/rules/mechanism-design.md
 .claude/rules/operator-rulings.md
 .claude/rules/plan-shape-measured.md

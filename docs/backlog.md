@@ -6076,3 +6076,27 @@ Step: n/a
 Provenance: batch 286, Go unit RL2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1452 — the standards for Go units are in the repository
+
+**PARTIAL (batch 286, GOSTD).** Items 1 to 3 are built; items 4 and 5 are open, `verify: manual`.
+
+**NOTE.** Filed 2026-12-25 (batch 286). Owner: `docs/go-unit-standards.md` and `.claude/rules/go-units.md`.
+
+Goal, one done condition: a session, hand or reviewer that starts on `core/scripts/go/` is given every standing rule for that work from the repository, and each name of a function or a test those two files give exists.
+
+Work list:
+
+1. BUILT. `docs/go-unit-standards.md`: the standing rules for answers and exits, letters and separators, paths and files, structure, tests, the text a unit ships, review, hands and the READY message.
+2. BUILT. `.claude/rules/go-units.md`: a rule file scoped to `core/scripts/go/**` that points to the standards and gives the rules a test holds, each beside the test's name.
+3. BUILT. The three hand definitions that work on or review Go units (`ai-dlc-hand-writer`, `ai-dlc-hand-reader`, `ai-dlc-tip-adversary`) tell the hand to read the standards first.
+4. OPEN. When BL-1447 is on main: section 2 of the standards names package base's letter and separator helpers, and the rule file names the module test that comes with them.
+5. OPEN. When BL-1450 is on main: section 3 of the standards names the base function that gives a path as it was asked for.
+
+Limits: neither file ships to a project; both are for work in this repository.
+
+Step: n/a
+
+Provenance: batch 286, asked for by the operator; id allocated by lead ai-dlc-manager.
+
+verify: manual

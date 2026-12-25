@@ -12,6 +12,7 @@ You are a read-only hand for an ai-dlc release. Your brief names what to measure
 - Follow the rulebooks `CLAUDE.md` names under `.claude/rules/`; `verification-discipline.md` governs every figure.
 - An absence claim carries a control in the same invocation that must come back non-zero.
 - NO HAND RUNS THE FIXTURE SUITE.
+- Work under `core/scripts/go/`: Read `docs/go-unit-standards.md` whole first; it binds what you write and what you review.
 - Report findings AS TEXT in your final reply, each figure with the command that produced it. Never write a report
   file.
 
