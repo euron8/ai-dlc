@@ -240,6 +240,20 @@ drive_run() { # <validator path> <drive> -> O E RC X
     c2m)     c=c2-mistargeted; gm="$GM_W_C2" ;;
     wsd)     c=own-standdown; gm="$GM_W_SD" ;;
     inl)     c=inline; gm="$GM_FAILING" ;;
+    hx_rw)   c=hx-rewritten; gm="$GM_HX_F" ;;
+    hx_del)  c=empty; gm="$GM_HX_F" ;;
+    hx_last) c=blank-file; gm="$GM_HX_F" ;;
+    hx_none) c=never-written; gm="$GM_HX_F" ;;
+    hx_mov)  c=hx-moved; gm="$GM_HX_F" ;;
+    hx_mvi)  c=hx-moved-inforce; gm="$GM_HX_F" ;;
+    hx_ret)  c=hx-rewritten; gm="$GM_HX_R" ;;
+    hx_retb) c=hx-rewritten; gm="$GM_HX_RF" ;;
+    hx_cat)  c=hx-other-catalog; gm="$GM_HX_F" ;;
+    hx_inf)  c=in-force; gm="$GM_HX_F" ;;
+    hx_exp)  c=expired-still-failing; gm="$GM_HX_F" ;;
+    hx_pdel) c=hx-rewritten; gm="$GM_HX_P" ;;
+    hx_pres) c=terminal-names-failing; gm="$GM_HX_P" ;;
+    hx_ord)  c=hx-rewritten; gm="$GM_HX_O" ;;
     sl_t1b)  c=sl-t1; gm="$GM_SL_F" ;;
     sl_t11e) c=sl-t11; gm="$GM_SL_F" ;;
     sl_t12)  c=sl-t1; gm="$GM_SL_W"; ex="--baseline $BASELINE_EXP32" ;;
@@ -624,6 +638,32 @@ ar_gl_notrun() { gl_q "$1" && gl_row 3a; }
 ar_gl_ran()    { gl_q "$1" && gl_row 3a && ! grep -q "${SL_TAB}33${SL_TAB}" <<<"$DV_O"; }
 ar_gl_cat()    { gl_q "$1" && gl_row 16; }
 ar_gl_zero()   { gl_q "$1" && gl_row 3a && ! grep -q "${SL_TAB}14${SL_TAB}" <<<"$DV_O"; }
+# ---- A REMOVED SUPPRESSION (seed.sh, GM_HX_*): the latest row is a FAIL Check 26 adopted ----------------
+# hx_gone: the arm's own FAIL, naming the check, its catalog and the row's ts, as the run's one violation.
+# hx_quiet: exit 0 with the count of adopted FAIL rows the run judged, which a silent copy cannot print.
+hx_gone() { dv "$1" "$2"; [ "$DV_RC" = 1 ] && hasF "VIOLATION check '32' [core]: no SUPPRESSED entry in " \
+              && hasF "is recorded FAIL at ts $G2 and let through" && hasF 'FAIL: 1 suppression-lifetime violation(s).' && hasF ' adopted_fail_rows=1 '; }
+hx_quiet() { dv "$1" "$2"; [ "$DV_RC" = 0 ] && hasF 'OK: entries_scanned=' && hasF " adopted_fail_rows=$3 "; }
+ar_hx_rw()   { hx_gone "$1" hx_rw && hasF ' entries_scanned=2 ' && ! hasF 'the archive holds its entry' \
+              && hasF 'The lead restores the entry; that clears this FAIL only while the entry is within its lifetime.' \
+              && hasF 'the lead files a NEW SUPPRESSED entry for [core] 32 on fresh operator authorization, also when'; }
+hx_arch() { hx_gone "$1" "$2" && has "^ *VIOLATION the archive holds its entry, the lead moves it back: $CASES/$3/pending-archive.md, '\[S400 gate — bmad invocation\] \[lead\] - ${A0}'\$"; }
+HX_NOTE="NOTE: check '32a' [core] is recorded FAIL at ts "
+ar_hx_del()  { hx_gone "$1" hx_del && hasF ' entries_scanned=1 '; }
+ar_hx_last() { hx_gone "$1" hx_last && hasF 'NOTE: escalations file present but empty' && ! hasF 'EXAMINED NOTHING'; }
+ar_hx_none() { hx_gone "$1" hx_none && hasF 'NOTE: no escalations file' && ! hasF 'EXAMINED NOTHING'; }
+ar_hx_mov()  { hx_arch "$1" hx_mov hx-moved; }
+ar_hx_mvi()  { hx_arch "$1" hx_mvi hx-moved-inforce; }
+ar_hx_ret()  { hx_quiet "$1" hx_ret 1 && hasF "$HX_NOTE$G1" && hasF 'no longer carries that check'; }
+ar_hx_retb() { dv "$1" hx_retb; [ "$DV_RC" = 1 ] && hasF "$HX_NOTE$G1" && hasF "VIOLATION check '32' [core]: no SUPPRESSED entry in " \
+              && hasF 'FAIL: 1 suppression-lifetime violation(s).' && hasF ' adopted_fail_rows=2 '; }
+ar_hx_cat()  { hx_gone "$1" hx_cat && hasF ' suppressed=1 '; }
+ar_hx_inf()  { hx_quiet "$1" hx_inf 1 && hasF ' suppressed=1 '; }
+ar_hx_exp()  { dv "$1" hx_exp; [ "$DV_RC" = 1 ] && hasF "$C1_MSG" && hasF 'FAIL: 1 suppression-lifetime violation(s).' && hasF ' adopted_fail_rows=1 '; }
+ar_hx_pdel() { hx_quiet "$1" hx_pdel 0; }
+ar_hx_pres() { hx_quiet "$1" hx_pres 0 && hasF ' terminal_naming_check=0 '; }
+ar_hx_ord()  { hx_quiet "$1" hx_ord 0; }
+HX_ARMS="hx_rw hx_del hx_last hx_none hx_mov hx_mvi hx_ret hx_retb hx_cat hx_inf hx_exp hx_pdel hx_pres hx_ord"
 GL_ARMS="gl_notrun gl_ran gl_cat gl_zero"
 # ---- INLINE ENTRIES (seed.sh, case inline): one gate drive, one --waivers drive ----
 ar_il_term() { dv "$1" inl; [ "$DV_RC" = 1 ] && hasF 'FAIL: a RESOLVED entry names check(s) 32, which are recorded FAILING.' \
@@ -640,7 +680,7 @@ ARCH_ARMS="arch_sup arch_over arch_mis arch_ovr"
 ARCHG_ARMS="arch_gx arch_bx arch_gi arch_gd"
 SL_ARMS="sl1 sl1b sl2 sl3 sl3b sl4 sl5 sl5e sl5s sl6 sl6b sl6c sl7 sl8a sl8b slf3 sl9 sl11 sl11b sl11c sl11d sl11e slq1 slq2 slq3 slq4 sl12 slvd sl10i sl10w slinf slinfx slw3"
 
-ARMS="s1 s2 s2m s3 s4 s4m s5 s6 s7 s8 s9 s9z s11 s12 s13a s13b s14 s15 s16 s17 s18 t18a t18b t18c t18d ident cand att17a att17b att17c att18 att19 att20 cwA_gates cwA_inf cwA_met cwA_agree cwA_root cwB_note cwB_inf cwB_gates c31 sen_A sen_B sen_C sen_D sen_E sen_F sr_Ag sr_Ai sr_Bg sr_Bi sr_Cg sr_Dg sr_Di sr_Eg sr_Ei sr_Fg w1 w1b w2 w3 w4 w5 w6 w7 w8 wesc c1 c1b c1u c2ab c2ba c2a c2s c2x c2xi c2x18 c2xu c2xt c2u c2r c2m wsd $SL_ARMS $CLK_ARMS $ARCH_ARMS $ARCHG_ARMS $GL_ARMS $IL_ARMS"
+ARMS="s1 s2 s2m s3 s4 s4m s5 s6 s7 s8 s9 s9z s11 s12 s13a s13b s14 s15 s16 s17 s18 t18a t18b t18c t18d ident cand att17a att17b att17c att18 att19 att20 cwA_gates cwA_inf cwA_met cwA_agree cwA_root cwB_note cwB_inf cwB_gates c31 sen_A sen_B sen_C sen_D sen_E sen_F sr_Ag sr_Ai sr_Bg sr_Bi sr_Cg sr_Dg sr_Di sr_Eg sr_Ei sr_Fg w1 w1b w2 w3 w4 w5 w6 w7 w8 wesc c1 c1b c1u c2ab c2ba c2a c2s c2x c2xi c2x18 c2xu c2xt c2u c2r c2m wsd $SL_ARMS $CLK_ARMS $ARCH_ARMS $ARCHG_ARMS $GL_ARMS $IL_ARMS $HX_ARMS"
 
 reg() { printf -v "OK_$1" '%s' "$2"; printf -v "BAD_$1" '%s' "$3"; }
 reg s1 "a SUPPRESSED entry inside its lifetime does not fire (exit 0)" "in-force suppression FAILED — the arm has no green state and would wedge every gate"
@@ -783,6 +823,20 @@ reg il_term "INLINE: a **[X1]** Status: RESOLVED line inside a DECIDED_AUTONOMOU
 reg il_last "INLINE: **[X2]** RESOLVED then **[X2]** OPEN -- the LAST line per ID wins, so X2 does not fire (entries_scanned=7: 2 ## entries, 5 inline IDs)" "INLINE: X2 fired or the entry count moved -- the first inline line per ID won, not the last"
 reg il_mal "INLINE: an inline span carrying **Suppresses:**/**Expires after:**, and an inline SUPPRESSED token, each FAIL as malformed (a suppression is a ## entry), and the fields are not the enclosing entry's" "INLINE: an inline suppression was not refused as malformed, or its fields were attributed to the enclosing ## entry"
 reg il_waiv "INLINE: --waivers lists the ## OVERRIDDEN entry as its one row and no inline entry" "INLINE: --waivers listed an inline entry, or lost the ## OVERRIDDEN row"
+reg hx_rw "REMOVED: an adopted FAIL whose SUPPRESSED entry was rewritten RESOLVED, fields gone and no check named, FAILS naming the check, and the cure says restoring works only within the lifetime" "REMOVED: rewriting a suppression as RESOLVED cleared a check still recorded FAIL, or the cure omits the lifetime"
+reg hx_del "REMOVED: the same row with the entry deleted and another entry left FAILS" "REMOVED: deleting a suppression cleared a check still recorded FAIL"
+reg hx_last "REMOVED: the entry deleted as the LAST one (blank pending.md, no archive) FAILS, not EXAMINED NOTHING" "REMOVED: a blank pending.md exited before the metrics were read"
+reg hx_none "REMOVED: pending.md removed outright (no archive) FAILS, not EXAMINED NOTHING" "REMOVED: an absent pending.md exited before the metrics were read"
+reg hx_mov "REMOVED: the expired entry moved to the archive FAILS naming the archive" "REMOVED: moving a suppression into the archive cleared a check still recorded FAIL"
+reg hx_mvi "REMOVED: an in-force entry moved to the archive FAILS, naming the archive and the move back" "REMOVED: an archived in-force suppression passed, or the message does not name the archive"
+reg hx_ret "REMOVED: an adopted FAIL of a check the catalog dropped is a NOTE and exit 0" "REMOVED: a retired check's last row failed the run, and no gate can write it a newer one"
+reg hx_retb "REMOVED: beside that retired row, an in-catalog adopted FAIL still FAILS as the one violation" "REMOVED: the retired-check NOTE silenced an in-catalog row"
+reg hx_cat "REMOVED: an in-force suppression of the same number in another catalog does not stand in for the core one" "REMOVED: the target was joined on the check number alone"
+reg hx_inf "REMOVED: the same row with its suppression on file and in force is quiet (adopted_fail_rows=1)" "REMOVED: the arm fired on a suppression that is in force -- every suppressed gate would wedge"
+reg hx_exp "REMOVED: the same row with the expired entry still on file is ONE violation, the expiry arm's" "REMOVED: an expired entry still on file was not the expiry arm's one violation"
+reg hx_pdel "REMOVED: the rewritten entry is quiet once a later gate records the check PASS" "REMOVED: the arm fired on a repaired check"
+reg hx_pres "REMOVED: a RESOLVED entry naming the check is quiet once the check is recorded PASS" "REMOVED: a properly RESOLVED entry fired after its check passed"
+reg hx_ord "REMOVED: a FAIL row carrying any other evidence, a path ending in verdict.json included, proves no suppression and is quiet" "REMOVED: an ordinary FAIL that was never suppressed fired"
 
 in_set() { case "$2" in *" $1 "*) return 0 ;; esac; return 1; }
 arm_eval() { # <key> <arm> -> 0 holds, 1 does not
@@ -864,6 +918,11 @@ fi
 if ! grep -qF 'malformed inline entry' "$VALIDATOR" && [ "$SEN_IS_DIST" -ne 1 ]; then
   printf '  SKIP  the inline-entry arms -- the installed validator predates the inline-entry port; this fixture ships one pull ahead of it\n'
   SKIPPED="$SKIPPED $IL_ARMS "
+fi
+# The removed-suppression arms likewise: an installed validator that predates them prints no adopted_fail_rows= field.
+if ! grep -qF 'adopted_fail_rows=' "$VALIDATOR" && [ "$SEN_IS_DIST" -ne 1 ]; then
+  printf '  SKIP  the removed-suppression arms -- the installed validator predates them; this fixture ships one pull ahead of it\n'
+  SKIPPED="$SKIPPED $HX_ARMS "
 fi
 for a in $ARMS; do
   in_set "$a" "$SKIPPED" && continue

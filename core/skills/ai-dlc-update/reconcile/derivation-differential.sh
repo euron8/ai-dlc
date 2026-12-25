@@ -72,8 +72,8 @@
 #                  output; the cause is read off the row, never re-derived by hand. Each is the
 #                  validator's `/`-joined text cut at 160 characters, so two outputs that differ only
 #                  past that column print identically.
-#   LINE-SHIFTED   the same two verdicts, but only the line numbers of a `grep -n` moved: the text it matches is the
-#                  same on both sides. Counted on its own, never as NEWLY-FAILING, with one NOTE row naming it.
+#   LINE-SHIFTED   the same two verdicts, but only the line numbers of a `grep -n` or a `sed -n '<N>p'` moved: the text
+#                  it cites is the same on both sides. Counted on its own, never as NEWLY-FAILING, with one NOTE row naming it.
 #   NEWLY-PASSING  failed at base, reproduces now. Listed.
 #   STALE-BOTH     stale on both sides -- pre-existing debt, out of this row's scope. Listed. A row
 #                  the IGNORED-FILE OVERLAY below relabelled also reads STALE-BOTH, prints base=STALE,
@@ -166,9 +166,10 @@
 #
 # THE LINE-SHIFT PASS. A pull that adds or removes lines above a match moves the number a `grep -n` fence records and
 # nothing else. This is the one moment both trees exist, so it is the one place the two texts can be compared. After
-# the first classify, the NEWLY-FAILING commands that could be a `grep` with `-n` go to the installed validator's
-# `--shift-text -` once per root (one start each, none when there is no such command), which answers a digest of the matched text with the line numbers removed, or NOT-ELIGIBLE; the
-# eligibility and the removal are the validator's alone. Equal digests make the key LINE-SHIFTED, and in record mode
+# the first classify, the NEWLY-FAILING commands that could be a `grep` with `-n` or a `sed` line range go to the
+# installed validator's `--shift-text -` once per root (one start each, none when there is no such command). It answers
+# a digest of the matched text with the line numbers removed, or NOT-ELIGIBLE; the eligibility and the removal are the
+# validator's alone. Equal digests make the key LINE-SHIFTED, and in record mode
 # one SHIFTED row is appended: the base side reproduced, so the digest of its whole output IS the digest of the
 # recorded output. The validator then accepts that fence for as long as the text is the same, wherever it is asked.
 #   - The pass runs only when the INSTALLED validator and check-owed-derivations.sh both carry the SHIFTED token. An
@@ -178,6 +179,10 @@
 #     holds only a committed copy, and against that an uncommitted row makes an already shifted fence fail on the
 #     base side too: a later change of its TEXT would then read STALE-BOTH and be recorded nowhere.
 #   - Without --record-owed the key is relabelled and nothing is written.
+#   - A line range (`sed -n '<N>p' <file>`, `sed -n '<N>,<M>p' <file>`) prints other text after a shift, so the consumer
+#     side is given the base root (AI_DLC_VD_SHIFT_BASE) and follows the cited lines into its own copy of the file.
+#   - A key the base side itself accepted as LINE-SHIFT is not sent: what its command prints at base is not the text the
+#     fence records, so the pass would witness the wrong lines. It fails here because its text changed.
 #
 # THE IGNORED-FILE OVERLAY. The base worktree is `git worktree add` of a commit, so it holds no ignored
 # file, and a directory-walking derivation (`grep -rn <token> <dir>`) whose directory holds a consumer
@@ -688,18 +693,22 @@ say_row INFO superseded "${N_SUP} of ${N_U} derivation(s) are superseded by a la
 dd_shift_pass() {
   local _sb _st
   grep -q SHIFTED "$VALIDATOR" 2>/dev/null && grep -q SHIFTED "$CONSUMER/scripts/ai-dlc/check-owed-derivations.sh" 2>/dev/null || return 0
-  # ONLY A COMMAND THAT COULD BE A `grep` WITH `-n` IS SENT, and with none left the validator is not started. This is a
-  # PREFILTER, a superset of the validator's shift_form, which alone decides: with quotes and backslashes removed, `grep`
+  # ONLY A COMMAND THAT COULD BE A `grep` WITH `-n` OR A `sed` LINE RANGE IS SENT, and with none left the validator is
+  # not started. This is a PREFILTER, a superset of the validator's shift_form, which alone decides: with quotes and backslashes removed, `grep`
   # and a word opening `-` that holds an `n` (`-n`, a cluster such as `-rn`, `--line-number`); or an unquoted glob or brace
-  # character anywhere, since the words bash makes of one are not in the text. A fence it drops stays NEWLY-FAILING.
-  LC_ALL=C awk '{ i = index($0, "\t"); if (!i) next
+  # character anywhere, since the words bash makes of one are not in the text; or `sed -n <digits>[,<digits>]p` with no
+  # unquoted pipe. A fence it drops stays NEWLY-FAILING.
+  LC_ALL=C awk -v fB="$TMP/b.err" '
+      FILENAME == fB { if (index($0, "LINE-SHIFT: ") == 1 && (i = index($0, " only the line numbers moved"))) SB[substr($0, 13, i - 13)] = 1; next }
+      { i = index($0, "\t"); if (!i || (substr($0, 1, i - 1) in SB)) next
       c = u = substr($0, i + 1)
       gsub(/\\.|\047[^\047]*\047|"(\\.|[^"\\])*"/, "", u); gsub(/[\047"\\]/, "", c)
-      if (u ~ /[*?{]|\[/ || (c ~ /grep/ && c ~ /(^|[^A-Za-z0-9_.\/])-[^ \t]*n/)) print NR substr($0, i) }' "$TMP/nf" > "$TMP/sh.in" || return 0
+      if (u ~ /[*?{]|\[/ || (c ~ /grep/ && c ~ /(^|[^A-Za-z0-9_.\/])-[^ \t]*n/) ||
+          (u !~ /[|]/ && c ~ /^[[:blank:]]*sed[[:blank:]]+-n[[:blank:]]+[0-9]+(,[0-9]+)?p[[:blank:]]/)) print FNR substr($0, i) }' "$TMP/b.err" "$TMP/nf" > "$TMP/sh.in" || return 0
   [ -s "$TMP/sh.in" ] || return 0
-  ( cd "$BR" && AI_DLC_PROJECT_ROOT="$BR" bash "$VALIDATOR" --shift-text - < "$TMP/sh.in" > "$TMP/sh.b" 2>/dev/null ) &
+  ( cd "$BR" && AI_DLC_PROJECT_ROOT="$BR" AI_DLC_VD_SHIFT_BASE="$BR" bash "$VALIDATOR" --shift-text - < "$TMP/sh.in" > "$TMP/sh.b" 2>/dev/null ) &
   _sb=$!
-  ( cd "$CONSUMER" && AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$VALIDATOR" --shift-text - < "$TMP/sh.in" > "$TMP/sh.t" 2>/dev/null ) &
+  ( cd "$CONSUMER" && AI_DLC_PROJECT_ROOT="$CONSUMER" AI_DLC_VD_SHIFT_BASE="$BR" bash "$VALIDATOR" --shift-text - < "$TMP/sh.in" > "$TMP/sh.t" 2>/dev/null ) &
   _st=$!
   wait "$_sb" || _sb=bad
   wait "$_st" || _st=bad
@@ -1024,7 +1033,7 @@ if [ "$OWED_SET" -eq 1 ]; then _sh_w="A SHIFTED row in the owed-derivations reco
 else _sh_w="Nothing was recorded, because this run was not given --record-owed, so the validator still reports the fence STALE"; fi
 while IFS="$(printf '\t')" read -r _ok _oc; do
   [ -n "$_ok" ] || continue
-  say_row NOTE "${_ok#"$CONSUMER"/}" "LINE-SHIFT: only the line numbers this fence records moved; the text its command matches is the same before and after this pull. It is not owed. ${_sh_w}. The numbers written in the fence, and any line number in the prose beside it, are the old ones."
+  say_row NOTE "${_ok#"$CONSUMER"/}" "LINE-SHIFT: only the line numbers of this fence moved; the text it cites is the same before and after this pull. It is not owed. ${_sh_w}. The numbers written in the fence, and any line number in the prose beside it, are the old ones."
 done < "$TMP/shifted"
 # Operands are read as whitespace-split words of the recorded command with globbing OFF, so a
 # `*` in a derivation is a word and never an expansion against this shell's cwd. A word counts

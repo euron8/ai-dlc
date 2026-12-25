@@ -19,6 +19,46 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1417.0] - 2026-12-24
+
+### The derivations check refuses three kinds of command it used to run (BL-1400)
+
+- `validate-artifact-derivations.sh` decides whether a command in a markdown file may be run. Under a UTF-8 locale it accepted an awk program that calls `system()`, `@include`, `@load`, `@namespace` or an indirect `@name()` when a byte that is not valid UTF-8 stood before the call. It refuses these now, as it already did under the C locale.
+- Under a UTF-8 locale it accepted some sed scripts that write a file when a non-ASCII character stood before the `w`, as in `sed -e ':a;é' -e 'w C' f`. It refuses these now. If the script cannot be read at all, the command is refused with "its script could not be read".
+- In every locale it accepted an awk program with the bare word `system` and no parenthesis, which macOS awk runs as a shell command. It refuses this now, also where a number stands directly before the word.
+- What you may notice: an awk derivation that holds `system` as a whole word is refused even where it is only text, as in `awk '/system/{print}' f`. Use `grep` for such a search. Words such as `subsystem` or `system_x` are accepted; a name that ends in a digit and then `system` (`x1system`) is not. Under UTF-8, a sed script whose delimiter is a non-ASCII character is refused too.
+- `--run-cmd` now prints the reason for a refusal under UTF-8 when that reason holds half a character. Before, the line said only `REFUSED`.
+
+### An expired suppression that is removed no longer passes the gate (BL-819)
+
+- For anyone who runs gates with a suppressed check. A `SUPPRESSED` entry lets a failing check through for a few gates. When it ran out, deleting it, archiving it or rewriting it under another status made Check 2t pass, although the check still failed. Check 2t now fails and names the check, and names the archive when the entry is there.
+- An absent or blank `docs/escalations/pending.md` can now fail Check 2t. It does so when a check's latest recorded result is a failure that was let through under a suppression, or a `FAIL_WAIVED` whose entry is missing.
+- What the lead does: restore the entry, or move it back from the archive. That clears the failure only while the entry is within its lifetime. Past it, the lead files a new `SUPPRESSED` entry on fresh authorization, for a check that is already repaired too.
+- A check that the catalog no longer has gets a NOTE and no failure.
+- An update that first brings this to a project whose `pending.md` is blank, with no archive beside it, reports a changed verdict and names the check for these three failures: a latest `FAIL` let through under a suppression the file no longer holds, a `FAIL_WAIVED` whose waiver id names no entry, and a `FAIL_WAIVED` with no waiver id. Where the file has entries, a removed suppression is normally reported the same way. The two `FAIL_WAIVED` failures already failed there before this release, so they are not reported as a change.
+- Still open: `retro-close.sh archive-escalations` moves a `SUPPRESSED` entry when it is given one, and the next gate then fails until the lead moves it back. Raising the expiry of an expired entry in place, or moving its authorization time later, still passes.
+
+### A moved line cited with `sed -n` is no longer owed after an update (BL-1374)
+
+- For anyone who pulls an update into a project whose artifacts cite core files by line. 0.1397.0 did this for `grep -n`. Now a fence of the form `sed -n '<N>p' <file>` or `sed -n '<N>,<M>p' <file>` is recorded as a line shift at the pull too, and it stops reading as owed. The pull must have left the cited lines unchanged where they were, and they must be in the file exactly once before and after it.
+- A changed line, a line deleted in one place and added in another, and a line that is in the file twice are still recorded as owed.
+- These stay as strict as before: a file given by an absolute path, a `sed` fence an earlier version already recorded as owed, the `-e`, `'<N>p;<M>p'` and piped forms, and any command that contains `*`, `?` or `[`. Record an already owed fence again, or re-point it.
+- An accepted fence keeps its old line number, so its command now prints other text. Read the number as the place at the time of writing.
+
+### After a compaction the lead resumes three more places by line range (BL-1187)
+
+- For whoever leads a sprint. After a compaction the lead was told to read the whole step file when the file had no table of its sections. Carry-over evaluation and bug investigation now have that table, and retro has a row for section 4b, so the lead reads the opening of the file and the one section it was in.
+- It works when the lead has set `sub_step` in the snapshot, which both steps now ask for. Without it the lead still reads the whole file, and that file is now longer by the table.
+- What this saves on a real sprint has not been measured.
+
+### The archive rotation's test reads files as the conservation check does (BL-819)
+
+- For work on this repository. The `snapshot-archive-rotate` fixture now ends each file's last line and compares by bytes, as the conservation check does. Before, it missed a line replaced by one that sorts as equal in `en_US.UTF-8`, and reported a line as lost when a file had no final newline. The rotation script itself changes only in a comment.
+
+### Lost exit statuses in three record checks (BL-1387)
+
+- 12 commands in the three record checks (`rotate-snapshot-archive.sh`, `validate-artifact-derivations.sh`, `validate-suppression-lifetime.sh`) now have a failed status read reliably, where the bash that ships with macOS could take it as passed. Each was forced to fail first (BL-1387 item 17).
+
 ## [0.1416.0] - 2026-12-24
 
 ### An update commits the repairs it ordered under `party-mode` and `specs`, and names any it leaves out (BL-1393)

@@ -1332,7 +1332,7 @@ Owed on item 6b from the 0.1311.0 tip review (batch 274 close; D6's READY, rulin
     | one character changed (fe4f to a892) | `zh_CN.GBK` | 0 | 50 | 50 |
 
     Not run at filing: `--candidate` mode on these worlds (run since, below), and the other legacy locales. The tying characters came from a search, not from real text.
- 43. Open, not built. `core/scripts/rotate-snapshot-archive.sh:217` still describes the conservation corpus as `xargs -0 cat`, and `core/fixtures/snapshot-archive-rotate/run.sh:176`, `:1039` and `:1179` still build their own comparison corpus that way, and `core/fixtures/snapshot-archive-rotate/README.md:12` describes it that way, while the check now reads each file with its last line ended (the SNAPLIMITS paragraph below). What differs: that fixture's corpus has one line fewer than the check's for each tracked markdown file with no final newline that is followed by another file, because the unterminated last line and the next file's first line are one joined line there. No instance on record: on the consumer, 34 tracked markdown files end without a newline, and 0 of the lines at those seams is a line of any of 1,962 committed snapshot versions. Work: make the comment, the three fixture lines and the README line read the corpus the way the check does.
+ 43. BUILT (the batch 286 GATERECS paragraph at the end of this entry): the comment in `core/scripts/rotate-snapshot-archive.sh`, the header and the README of `core/fixtures/snapshot-archive-rotate`, and the four comparisons in its `run.sh` now read the conservation corpus as the check reads it. The three corpus lines (`core/fixtures/snapshot-archive-rotate/run.sh:177`, `:1040` and `:1180`) and the read of the history and archive files at `:633` use `grep -ah -e ''`, which ends each file's last line, and every list is sorted and compared in C order on both sides. As filed: they read it with `cat`, so the fixture's corpus had one line fewer than the check's for each tracked markdown file with no final newline that is followed by another file, because the unterminated last line and the next file's first line are one joined line there. No instance on record: on the consumer, 34 tracked markdown files end without a newline, and 0 of the lines at those seams is a line of any of 1,962 committed snapshot versions.
 
 **PARTIAL (v0.1366.0).** Batch 286, cluster SNAPEXACT, owner ai-dlc-af; the entry stays open, `verify: manual` unchanged, no LANDED line. Item 34 is built: `core/scripts/validate-snapshot-conservation.sh` compares lines by their bytes in every locale. Every `sort -u` and `comm` runs under `LC_ALL=C`, and so does every `sed` that carries snapshot or corpus text, because an unprefixed `sed` stops at a byte its locale cannot read and nothing judges its exit. The corpus lookup now keys on the whole line and no longer strips non-ASCII bytes. No process is added. `core/fixtures/snapshot-conservation` holds the worlds below, 50 lines a form, floor 40; the old figures are the new fixture run against the script of 0.1365.0. Gate mode, changed lines: `en_US.UTF-8` 0 destroyed before and 50 now; `C`, `ja_JP.SJIS` and `zh_CN.GBK` 50 before and 50 now. Lines moved to history unchanged: 0 destroyed before and now, UTF-8 text under `en_US.UTF-8` and `C`, EUC-JP under `ja_JP.eucJP` and `C`, Shift-JIS under `ja_JP.SJIS` and `C`. `--candidate` mode, not run at filing, under `en_US.UTF-8` with F0 9F 98 80 (A) and F0 9F 98 81 (B):
 
@@ -1426,7 +1426,9 @@ Owed on item 6b from the 0.1311.0 tip review (batch 274 close; D6's READY, rulin
 **Work items added.**
 - (49) Open, not built: fixing the underlying failure does not clear an expired-suppression `2t` FAIL by itself. Only `gate-run.sh close` records a check's row (`core/scripts/gate_run.py:914`), and a script-row FAIL ends `arms` with no nonce (`core/scripts/gate_run.py:647-652`), so while the expired entry stands, no gate that runs the script can record the check as passing; the documented way through is a fresh `SUPPRESSED` entry. Implementation gate 3 already behaves this way. Needed: a way to record a repaired check while `2t` is red.
 - (50) BUILT (the PORTFILES paragraph below). As filed: Gate Failure step 1 sends a `2t` or `2c` FAIL to a remediator (`core/skills/ai-dlc/steps/gate-validation.md:3660-3675`, whose one exemption is the two pipeline-snapshot files), and the guard denies a remediator's edit to `docs/escalations/pending.md` (`core/hooks/ai-dlc-gate-remediation-guard.sh:784-821`). It predates this release for `2c`. Needed: route these two rows to the lead, or exempt that file.
-- (51) Open, not built: on a plain `FAIL` row `validate-suppression-lifetime.sh` exits 0 when the expired entry is rewritten as `RESOLVED` with its suppression fields removed and no check number in its body, or is deleted, whether or not the check was repaired; on a `FAIL_WAIVED` row both edits still fail. The expiry arm reads only `SUPPRESSED` entries and the `RESOLVED`/`OVERRIDDEN` arm skips an entry that names no check (`core/scripts/validate-suppression-lifetime.sh:1149`). Read on the script at 21a73bbaa and on this release's: the exits are the same, so it predates row `2t`; with the row the lead meets the FAIL before any adjudicator. Check 26 still blocks a `FAIL` with no in-force entry at a gate that loads the check. Needed: start from the metrics row for `FAIL`, as the script does for `FAIL_WAIVED`.
+- (51) BUILT (the batch 286 GATERECS paragraph below): an expired suppression that is deleted, archived or rewritten under another status no longer passes. When a check's latest metrics row is a plain `FAIL` with the evidence `verdict.json`, the row written only when Check 26 adopts a FAIL under an in-force suppression, `docs/escalations/pending.md` must hold a `SUPPRESSED` entry for that check. With none, `core/scripts/validate-suppression-lifetime.sh` (section 6c, `:1274`) fails and names the check, and the archive when it holds the entry. As filed: on a plain `FAIL` row the script exited 0 when the expired entry was rewritten as `RESOLVED` with its suppression fields removed and no check number in its body, or was deleted, whether or not the check was repaired; on a `FAIL_WAIVED` row both edits already failed. It predated row `2t`, and Check 26 still blocked a `FAIL` with no in-force entry at a gate that loads the check.
+- (52) Open, not built: `core/scripts/retro-close.sh` `archive-escalations` (`:762`, the function at `:294`) moves every entry it is given with no status test, so an in-force `SUPPRESSED` entry can be archived at retro, and the next gate then fails Check 2t until the lead moves it back. On record: the consumer's archive holds two `Status: SUPPRESSED` entries (`pending-archive.md:17718` and `:20157`). Needed: refuse a `SUPPRESSED` entry there. Not built here because another release is editing that script.
+- (53) Open, not built: two in-place edits to an expired suppression still pass: its `expiry` raised, or its authorization timestamp moved later. It cannot be built from what is on disk, because each edited file is byte-identical to a legitimate one: an entry written with the larger expiry from the start, or the NEW entry the cure tells the lead to file. Needed: the covering entry's header, expiry and authorization stored on the adopted FAIL row by `write_metrics` in `core/scripts/gate_run.py`. `core/scripts/gate_adjudication.py:2603-2610` already holds the header and the expiry and only prints them.
 
 **Owed.**
 - Outcome against baseline: not measured; owed on a sprint running this release: gate failures on suppression lifetimes found after an adjudicator was dispatched, and `carry-over-single` sprints that end past 2 stories unrevised. No target number.
@@ -1455,6 +1457,26 @@ Recorded with item 50, not built:
 - What has no bound: a fixture started outside that pool, by `scripts/seed-verdict-store.sh` (so in every pre-check), `scripts/census-consumer-layout.sh`, `core/scripts/pool-run.sh`, or `core/scripts/hermetic-run.sh` run directly.
 - Not built for the seeder and the census, for two reasons. No hang is on record on that path: the two recorded ones, `readset-stage1-verdict` at 51 minutes (BL-1034) and `readset-skip` at 47 minutes (BL-1072), were runs by hand whose causes those entries fixed, and item 47's own `look.sh` case has not happened. And the one design that voids no stored verdict, the hook's no-progress refusal reused in those two scripts, makes a run's outcome move with load: a fixture that is starved and silent can reach 600 still polls. The longest silent stretch in the push record read on 2026-12-24 is 85 polls, and BL-606's own measurement was 96. The ruling that no test depends on load (BL-868) forbids it. By the design reading it would also run 12 of the 245 fixtures again.
 - Ruled out: a bound inside `core/scripts/hermetic-run.sh`. The line that starts the fixture is in the span that keys every declared fixture, 243 of 245 at 37343a396, so the edit would void every stored verdict. A bound on wall clock or on a recorded cost depends on load as well.
+
+**PARTIAL (v0.1417.0).** Batch 286, cluster GATERECS, owner ai-dlc-7f; the entry stays open, `verify: manual` unchanged, no LANDED line. Items 43 and 51 are built; items 52 and 53 are filed.
+- Item 51, built. A blank or absent `pending.md` no longer passes when a check's latest row is such a `FAIL`, or a `FAIL_WAIVED` naming a missing entry. A check the catalog no longer has gets a NOTE and not a failure, because no gate will write it a newer row. Invariant I139 holds the evidence literal to one spelling in `core/scripts/gate_run.py`, which writes it, and in the validator, which reads it. The reconcile's verdict grammar (`core/skills/ai-dlc-update/reconcile/predicate-sites.md`) now spells the three failure lines a blank `pending.md` can newly reach, each with the check and its catalog as the key: `REMOVED <check> [<catalog>]` for the `FAIL` whose suppression is gone, `WAIVER-NO-ENTRY <check> [<catalog>]` for a `FAIL_WAIVED` whose waiver id names no entry, and `WAIVER-NO-ID <check> [<catalog>]` for a `FAIL_WAIVED` with no waiver id. The validator's other `FAIL_WAIVED` failures have no expression there; 0.1410.0 already printed them in the same states.
+- What a lead does: restore the entry, or move it back from the archive. That clears the FAIL only while the entry is within its lifetime; past it, file a NEW `SUPPRESSED` entry on fresh authorization, for a repaired check too (`core/skills/ai-dlc/steps/gate-validation.md:546`).
+- Item 51, probe, exits of the base script and of the built one:
+
+    | World | Base | Built |
+    |---|---|---|
+    | expired entry still present | 1 | 1 |
+    | expired entry rewritten to `RESOLVED` | 0 | 1 |
+    | expired entry deleted (blank file) | 0 | 1 |
+    | check repaired, latest row PASS | 0 | 0 |
+    | ordinary FAIL | 0 | 0 |
+    | `RESOLVED` entry whose check passes | 0 | 0 |
+
+- Item 51, consumer reading on a scratch clone, built against base: newly failing 0 on its main and 0 on its sprint branch. Its main has 2 checks whose latest row is an adopted FAIL, both with `SUPPRESSED` entries. With those entries retargeted in the copy, the base exits 0 and the built script exits 1 with 2 violations. Over 397 commits since 2026-11-01 the rule fires at 0, a zero that rests on 3 distinct events.
+- Item 51, known limits. The rule checks that SOME `SUPPRESSED` entry exists for the check: where older entries for the same check remain, deleting the newest does not trip it, and the expiry arm judges the ones left. `FAIL` rows with other evidence are not judged. A metrics row written by hand with an empty `ts` field is misread by section 6c, because its fields shift, and is reported as a `FAIL_WAIVED` with no waiver id; the gate's own writer always writes `ts`. The new failure takes no `--baseline` key, unlike the expired and terminal arms. Items 52 and 53 stay open.
+- Item 43, built. A line replaced by one that ties with it in `en_US.UTF-8` read 0 lost before and reads 1 now, at all four comparison sites. A history with no final newline, followed by the archive, read 1 falsely lost before and reads 0 now.
+- Process starts: the suppression validator's count for one run is unchanged with an entry present (19 before and after) and goes from 4 to 6 on a blank file with metrics present. I139 adds one awk to each `scripts/validate-enforcement-map.sh` run.
+- BL-868: no load-dependent test is added. Owed: items 52 and 53, and every earlier owed line.
 
 Step: pipeline
 
@@ -3823,7 +3845,7 @@ Work item added, not built here:
 
 Work item added, not built here:
 
-17. The 39 of 169 compactions whose snapshot carried no well-formed `sub_step` line still get the whole-file mandate; nothing built here reaches them.
+17. BUILT in part (the batch 286 GATERECS paragraph below), and corrected to the record. Of the 169 compactions the consumer logged since 2026-11-29, the recovery blocks actually emitted, read from its session transcripts and not replayed, were 95 ranged and 74 whole-file; these replace the 99, 70 and 39 of the replay above. Of the 74: 43 had no `sub_step` line at all; 24 named a step file that had no Resume table then, which the v0.1393.0 tables now range; 6 named `handoff.md`; and 1 named `retro.md#4b`, a section with no table row. No malformed `sub_step` line exists: 0, against 336 canonical lines across 404 committed snapshot revisions. Built here: a Resume table and the paragraph that tells the lead to set `sub_step` in `carry-over-evaluation.md` and `bug-investigation.md` (10 and 3 of the 43), and row `4b` in `retro.md` (the 1). Reachable and unmeasured: 22 more of the 43 (`architecture.md` 19, `sprint-review.md` 3) had no value, and have a table and the instruction since v0.1393.0. Not reachable by a reader change: the 8 left of the 43, which fell between entering a step and the lead's first `sub_step` write (implementation 5, retro 2, deploy-validate 1; one of the retro ones followed a deliberate key delete), and the 6 `handoff.md` ones.
 
 **Verdict, item 3 (batch 286, RECOVERTEXT).** NOT DONE, and not built here. Six role files are over 16,384 B (`wc -c core/team-roles/*.md` on this release): qa 40,945, adversary 36,353, code-reviewer 35,717, remediator 30,054, dev 28,341, gate-adjudicator 17,697. The PARTIAL (v0.1234.0) paragraph moved situational text out; the item's condition, role files under 16 KB, is unmet.
 
@@ -3862,6 +3884,19 @@ Work item added, not built here:
 - **Two candidate fixes for item 3:** trim the role file, or stop the redundant Read on a bound dispatch. No saving has been measured for either. Stopping the redundant Read would be an edit to `core/hooks/ai-dlc-dispatch-guard.sh` near its citation injection, the area the AGENTDEFS release (ai-dlc-42) changes; build it from that release's landed tree.
 - A fact, not a work item: the gate-adjudicator's `contract_via` reads definition / prompt 12 / 173 (s323), 27 / 47 (s324), 21 / 10 (s325), 32 / 1 (s326) and 0 / 6 (s327).
 - **Owed, so the entry stays open:** item 3, the rest of item 12 (the classes above), the outcome reading on graph's first complete sprint after delivery beside the entry's one `Outcome measured:` line, and what the earlier paragraphs list as owed. BL-868: no load-dependent test is added.
+
+**PARTIAL (v0.1417.0).** Batch 286, cluster GATERECS, owner ai-dlc-7f; the entry stays open, `verify: manual` unchanged, no LANDED line. Item 17 is built where a table can reach it; no outcome reading yet.
+
+- **Baseline** (item 17): 74 of 169 recovery blocks told the lead to read a whole step file.
+- **Built: two more step files carry a `## Resume` table and the instruction to set `sub_step`,** `core/skills/ai-dlc/steps/carry-over-evaluation.md` and `core/skills/ai-dlc/steps/bug-investigation.md`, and `core/skills/ai-dlc/steps/retro.md` gains row `4b`.
+- **Measured waste per fix,** bytes the ranged read names per new row, against the whole file (`wc -c`):
+  - `carry-over-evaluation.md`, 26,103 B before and 29,687 B after: `0` 6,618; `1` 5,176; `1a` 4,955; `1b` 5,600; `2` 8,399; `3` 5,872; `3a` 13,838; `4` 8,068; `4a` 5,676; `5` 4,736; `6` 4,772; `7` 6,194.
+  - `bug-investigation.md`, 21,751 B before and 24,898 B after: `0` 6,865; `1` 4,175; `2` 5,623; `2b` 5,101; `2c` 5,229; `3` 4,443; `4` 10,067; `5` 4,389; `6` 6,831.
+  - `retro.md`, 93,508 B before and 93,841 B after: row `4b` 14,193, where it was the whole file, and row `4a` 34,910 before and 23,675 after, because its section now ends where `4b` begins. Each other row grows by 333 B, the new table line.
+- **The cost:** a whole-file read grows by the table and its paragraph, 3,584 B, 3,147 B and 333 B in the three files.
+- **Fixture.** `core/fixtures/postcompact-rulebook-recovery` reads each new row's bounds from the step file, and holds the missing case: a step file with a table and a snapshot with no `sub_step` line keeps the whole-file mandate.
+- **Also recorded:** sections 5b and 5 of `retro.md` have no Resume row.
+- **Owed, so the entry stays open:** the outcome reading on the consumer's compactions under this version or later, ranged against whole-file, beside the entry's one `Outcome measured:` line; and what the paragraphs above list as owed. BL-868: no load-dependent test is added.
 
 Step: pipeline
 
@@ -5012,58 +5047,6 @@ Result, items 1 and 2: cells `unused` and `box` of `core/fixtures/slot-pool`; wh
 Related: BL-1376 (the tuner).
 
 Provenance: batch 286, cluster SATPROBE; id allocated by lead ai-dlc-99.
-
-verify: manual
-## BL-1374 — a pull that only moves line numbers leaves `grep -n` derivations owed although nothing they cite changed
-
-**PARTIAL (v0.1397.0).** Batch 286, cluster LINESHIFT. Items 1 to 5 are built; item 6 is open, so the entry stays open, `verify: manual`.
-
-**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/validate-artifact-derivations.sh`, `core/scripts/check-owed-derivations.sh`, `derivation-differential.sh` and `apply.sh` under `core/skills/ai-dlc-update/reconcile/`.
-
-Goal: a consumer pull that only adds or removes lines above a cited line leaves no `grep -n` derivation owed, while a changed text, a changed number of matches and any command without `-n` are judged exactly as strictly as before.
-
-What it cost, read on a clone of a consumer at its commit 6e5a6b0bd: 23 open owed rows, of which 15 were a changed line number and nothing else. Its reconcile logs hold 175 owed rows; 105 could be derived again, and 104 of those were pure line shifts and 1 a real change. That is a floor: 23 older logs state 130 newly failing derivations and recorded no row.
-
-Work list:
-
-1. BUILT. The validator accepts a stale fence when the owed-derivations record holds a row for the same file and command with the digest of the fence's own recorded output, and the matched text without its line numbers still has the digest that row recorded. It says so on stderr as `LINE-SHIFT`. Three forms are eligible: plain `grep -n` or `git grep -n`, over one file or several, the same piped to `cut -d: -f1`, and a single-file `grep -n` with `-A`, `-B` or `-C`.
-2. BUILT. The derivation differential measures the matched text at both ends of a pull. Where only the numbers moved it reports `LINE-SHIFTED`, writes a `SHIFTED` row and exits 0. It does this only when the installed validator and the installed reader both know the row.
-3. BUILT. Both of its validator runs read the consumer's own record, so a fence accepted at an earlier pull is not read as stale on both sides at the next one.
-4. BUILT. The reader of the record accepts `SHIFTED` rows and never counts one as open. An `OWED` row recorded before this release for a plain `grep -n` fence closes when the text the fence shows is still the text in the file. Such a row holds its output cut at 160 columns, and it is recognised whichever locale cut it.
-5. BUILT. `apply.sh` prints one NOTE with the number of shifted fences for the whole pull, so the pull request body does not grow with them; the `SHIFTED` rows name each fence. It prints a NOTE and no longer withholds the stamp when every derivation naming a moved path was measured and none broke. A derivation it could not measure that names a moved path keeps the worklist row and is named in it.
-6. OPEN. A release that inserts lines above a line a consumer cites with `sed -n 'Np'` leaves that derivation owed; this release does not cover `sed -n`. The consumer's sprint 327 has six such fences on lines 154-155 of `validate-artifact-derivations.sh`. This release leaves those two lines where they were.
-
-What this accepts, and what it does not:
-
-- The record is a new input that can turn a stale fence into a passing one. A forged row must carry both digests, of the recorded output and of the text.
-- A fence can keep its original line numbers for good and pass while the text matches. The number it shows may be old.
-- A renamed file whose path itself holds `:<digits>:` is accepted, because the strip takes that for the line number. So is a changed distance between two matches, and an identical line that moved past another match.
-- In a plain `grep -n` over several files whose names are only digits, such as `grep -n hit 12 13`, the strip takes the file name for the number. A match that went from one of those files to another at the same line, with the same text, is accepted.
-- `| head -1 | cut -d: -f1` and context output over several files stay strict. A cut-form row recorded as `OWED` before this release stays owed, because it holds no text.
-- A line number written in prose is neither checked nor updated.
-- A cut-form fence whose cited text changed while its number stayed the same passes, as it did before.
-
-Consumer cost, read from the code: a pull starts no more shell programs when no fence is newly failing or none of the newly failing commands could be a `grep` with `-n`, and otherwise 2 more validator starts in all, one per tree, plus, for each eligible fence in each tree, 6 small processes (8 in the `cut` form) and its own command again; every later validator run spends 5 more processes on each shifted fence (7 and its `grep` again in the `cut` form) until the fence is re-recorded. A stale eligible fence with no row costs 3 in each run once the record exists. The scope check before an owed row is written starts once per file, no longer once per row.
-
-Result, measured on a scratch clone of the consumer pinned to its reconcile commit and that commit's parent, with the built scripts laid over it by copy: the stock engine recorded 6 newly failing derivations, the six motivating rows and no others. The built engine recorded 0 newly failing, classified 6 of 6 as line-shifted with one `SHIFTED` row each, and wrote no owed row for that pull.
-
-Still strict, in the same clone: a changed word on two of the matched lines left those two newly failing and owed while the other four stayed shifted. A dropped match was newly failing. An awk command that prints line numbers, moved by the same pull, stayed newly failing. Eleven `sed -n` single-line fences moved by one inserted line stayed newly failing; that is item 6, open.
-
-Rows already owed, measured on the consumer's record exactly as it was committed, with the six rows owed and no `SHIFTED` row: the built validator reads all six as line-shifted, and the built check of owed rows no longer lists them as open, with the record file unchanged. So the six close on delivery without a repair pass. The same check also stops listing nine older lines from earlier pulls whose matched text is unchanged; the open count in that clone went from 23 to 8.
-
-Not measured: `apply.sh` from end to end and `install.sh` on the clone. The fixtures cover how `apply.sh` handles `SHIFTED` rows.
-
-Read on the same clone, not from a run of this build: of the 23 open rows, 8 stay open and are the consumer's to clear, 3 `grep -c` counts that really changed and 5 piped `grep -r` commands without `-n`.
-
-One done condition: on a clone of that consumer, with the sides pinned to 6e5a6b0bd^ and 6e5a6b0bd, the differential leaves none of the six motivating rows owed, and a changed text, a dropped match and a changed text in the cut form, seeded into the same run, are still newly failing; and a pull that only inserts lines above a line cited with `sed -n 'Np'` leaves that derivation not owed, while a change to the cited line itself stays newly failing.
-
-Step: n/a
-
-Provenance: batch 286, cluster LINESHIFT, owner ai-dlc-c4; id allocated by lead ai-dlc-99.
-
-Related: BL-706 (the owed-derivations record and its reader). BL-868: zero tests depend on load.
-
-Receipt to restore as the `verify:` line when the entry closes: `sh v="$PWD/core/scripts/validate-artifact-derivations.sh"; grep -q '^vad_cli()' "$v" || exit 9; t="$(mktemp -d)" || exit 9; trap 'rm -rf "$t"' EXIT; cd "$t" && git init -q . || exit 9; r=_bmad-output/ai-dlc-update; mkdir -p "$r"; h(){ printf '%s\n' "$1" | git hash-object --stdin; }; run(){ AI_DLC_PROJECT_ROOT="$t" bash "$v" "$t/_bmad-output/s.md" </dev/null >/dev/null 2>&1; echo $?; }; printf '```derived\n$ grep -n hit f\n1:a hit\n```\n' > _bmad-output/s.md; echo 'a hit' > f; [ "$(run)" = 0 ] || exit 9; printf 'pad\na hit\n' > f; [ "$(run)" = 1 ] || exit 9; printf 'SHIFTED\t_bmad-output/s.md:2\tgrep -n hit f\t%s\t%s\ta..b\tlog\n' "$(h '1:a hit')" "$(h 'a hit')" > "$r/owed-derivations.tsv"; [ "$(run)" = 0 ] || exit 1; printf 'pad\na hit!\n' > f; [ "$(run)" = 1 ]`
 
 verify: manual
 ## BL-1377 — an update pull spends most of its report step re-judging the records of closed sprints

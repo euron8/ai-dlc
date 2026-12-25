@@ -2,4 +2,4 @@
 81 *
 8 core/scripts/validate-artifact-derivations.sh
 # inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
-610 inproc:core/scripts/validate-artifact-derivations.sh
+614 inproc:core/scripts/validate-artifact-derivations.sh

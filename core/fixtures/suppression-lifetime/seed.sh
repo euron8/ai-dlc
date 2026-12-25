@@ -699,6 +699,52 @@ cat > "$f" <<EOF
 **[X4]** Status: OVERRIDDEN — a note.
 EOF
 
+# ---- A REMOVED SUPPRESSION: a FAIL row Check 26 adopted, whose SUPPRESSED entry is gone ----
+# The rows are spelled as gate_run.py's write_metrics spells them: compact, ASCII, evidence `verdict.json`
+# on every adjudicated check. Check 32 is never the first row, and other checks PASS under the same evidence.
+#   GM_HX_F -- 32 FAIL, FAIL: the latest row was let through under a suppression.
+#   GM_HX_P -- 32 FAIL, PASS: a later gate recorded the check not failing.
+#   GM_HX_O -- 32 FAIL, FAIL whose evidence is a path ENDING in verdict.json: not that writer's row.
+emit_run() { # <ts> <check> <verdict> <evidence>
+  printf '{"v":1,"sprint":400,"gate":"planning","phase":"epics","ts":"%s","sha":"deadbeef","catalog":"core","check":"%s","title":"t","verdict":"%s","defect_class":null,"evidence":"%s","tok_slice":1}\n' "$1" "$2" "$3" "$4"
+}
+hx_gm() { # <file> <verdict of 32 at G2> <evidence of the 32 rows>
+  { emit_run "$G1" "16" "PASS" "verdict.json"; emit_run "$G1" "32" "FAIL" "$3"; emit_run "$G1" "33" "PASS" "verdict.json"
+    emit_run "$G2" "16" "PASS" "verdict.json"; emit_run "$G2" "32" "$2" "$3"; emit_run "$G2" "33" "PASS" "verdict.json"; } > "$1"
+}
+GM_HX_F="$WORK/gm-hx-adopted.jsonl";  hx_gm "$GM_HX_F" FAIL "verdict.json"
+GM_HX_P="$WORK/gm-hx-repaired.jsonl"; hx_gm "$GM_HX_P" PASS "verdict.json"
+GM_HX_O="$WORK/gm-hx-ordinary.jsonl"; hx_gm "$GM_HX_O" FAIL "_bmad-output/gate-adjudication/planning-1.verdict.json"
+# The expired entry rewritten: RESOLVED, its suppression fields gone, no check number anywhere in it.
+f="$(mkcase hx-rewritten)"
+cat > "$f" <<EOF
+## [S400] [Lead] - ${A0} — informational
+**Status:** DECIDED_AUTONOMOUSLY
+
+Nothing here.
+
+## [S400 gate — bmad invocation] [lead] - ${A0}
+**Status:** RESOLVED
+**Operator authorization:** ${A0} | "Override, proceed, file backlog item"
+
+The invocation question is closed.
+EOF
+# The expired entry moved to the archive, an unrelated entry left behind.
+f="$(mkcase hx-moved)"
+cp "$WORK/cases/empty/pending.md" "$f"
+cp "$WORK/cases/expired-still-failing/pending.md" "${f%pending.md}pending-archive.md"
+# The in-force entry archived, as retro-close.sh archive-escalations moves any entry it is given.
+f="$(mkcase hx-moved-inforce)"
+cp "$WORK/cases/empty/pending.md" "$f"
+cp "$WORK/cases/in-force/pending.md" "${f%pending.md}pending-archive.md"
+# A check the catalog dropped (32a: adopted FAIL, no entry) beside GM_HX_F's in-catalog 32. GM_HX_R is 32a alone.
+GM_HX_R="$WORK/gm-hx-retired.jsonl"
+{ emit_run "$G1" "16" "PASS" "verdict.json"; emit_run "$G1" "32a" "FAIL" "verdict.json"; emit_run "$G2" "16" "PASS" "verdict.json"; } > "$GM_HX_R"
+GM_HX_RF="$WORK/gm-hx-retired-beside.jsonl"; cat "$GM_HX_R" "$GM_HX_F" > "$GM_HX_RF"
+# An in-force suppression of the SAME NUMBER in another catalog.
+f="$(mkcase hx-other-catalog)"
+sed 's/^\*\*Suppresses:\*\* \[core\]/**Suppresses:** [extension:probe]/' "$WORK/cases/in-force/pending.md" > "$f"
+
 # ---- baseline files --------------------------------------------------------
 printf 'TERMINAL:##[S400][Lead]-%s—gateBLOCKED\n' "$A0" > "$WORK/baseline-good.txt"
 printf 'TERMINAL:##[S400][Lead]-%s—gateBLOCKED\nEXPIRED:16\n' "$A0" > "$WORK/baseline-stale.txt"
@@ -726,6 +772,11 @@ BASELINE_EXP32="$WORK/baseline-expired32.txt"
 GM_SL_W="$GM_SL_W"
 GM_SL_F="$GM_SL_F"
 GM_GL="$GM_GL"
+GM_HX_F="$GM_HX_F"
+GM_HX_P="$GM_HX_P"
+GM_HX_O="$GM_HX_O"
+GM_HX_R="$GM_HX_R"
+GM_HX_RF="$GM_HX_RF"
 A0="$A0"
 A1="$A1"
 SL_OLD="$SL_OLD"

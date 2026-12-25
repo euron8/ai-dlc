@@ -8,9 +8,9 @@ That rotating `pipeline-snapshot-history.md` into one append-only archive **cons
 substantive line into the conservation corpus**, and that each of the rotator's three refusals
 can actually fire.
 
-The acceptance arm is not "the archive exists". It is that
-`git ls-files -z -- '*.md' | xargs -0 cat` — the corpus
-`validate-snapshot-conservation.sh` builds — still contains every substantive line the history
+The acceptance arm is not "the archive exists". It is that the corpus
+`validate-snapshot-conservation.sh` builds — every line of every tracked `*.md` file, each file's
+last line ended — still contains every substantive line the history
 held before the rotation. Writing the bytes and conserving them are different claims, and only
 the second one is what Check 35 measures.
 

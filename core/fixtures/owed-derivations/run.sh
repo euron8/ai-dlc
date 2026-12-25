@@ -1464,7 +1464,7 @@ ddj
 rc_is "J5 a corpus with no markdown file draws the refusal that says so" "2 1" "$RCD $(grep -c "^REFUSED${TAB}join${TAB}.*/_bmad-output lists no markdown file[.]" <<<"$OUTD")"
 
 # ---- P: PURE LINE SHIFTS over three pulls on one consumer -------------------------------------------------------
-# One plain `grep -n` fence and one `| cut -d: -f1` fence over a core file. Pull 1 and pull 2 add lines above the match, pull 3
+# One plain `grep -n` fence, one `| cut -d: -f1` fence and one `sed -n '2p'` fence over a core file. Pull 1 and pull 2 add lines above the match, pull 3
 # changes the matched text. The record sits at its real path, where the validator reads it. P3u is pull 3 on a twin whose record was
 # never committed: the base worktree then holds none, and only the consumer's own record shows the base side reproducing.
 SD="$WORK/sdist"; SF=core/scripts/shift.sh; mkdir -p "$SD/core/scripts"; world_git init -q "$SD"
@@ -1475,8 +1475,8 @@ SREC=_bmad-output/ai-dlc-update/owed-derivations.tsv
 SC="$WORK/shiftc"; mkdir -p "$SC/scripts/ai-dlc" "$SC/.claude" "$SC/_bmad-output"; world_git init -q "$SC"
 cp "$VALIDATOR" "$SC/scripts/ai-dlc/validate-artifact-derivations.sh"; cp "$READER" "$SC/scripts/ai-dlc/check-owed-derivations.sh"
 write_stub "$SC/scripts/ai-dlc"; printf '1\n' > "$SC/.sprint-id"
-printf '# Story\n\n```derived\n$ grep -n qqsh scripts/ai-dlc/shift.sh\n2:qqsh one\n```\n\n```derived\n$ grep -n qqsh scripts/ai-dlc/shift.sh | cut -d: -f1\n2\n```\n' > "$SC/_bmad-output/story.md"
-KP="_bmad-output/story.md:4"; KC="_bmad-output/story.md:9"
+printf '# Story\n\n```derived\n$ grep -n qqsh scripts/ai-dlc/shift.sh\n2:qqsh one\n```\n\n```derived\n$ grep -n qqsh scripts/ai-dlc/shift.sh | cut -d: -f1\n2\n```\n\n```derived\n$ sed -n 2p scripts/ai-dlc/shift.sh\nqqsh one\n```\n' > "$SC/_bmad-output/story.md"
+KP="_bmad-output/story.md:4"; KC="_bmad-output/story.md:9"; KS="_bmad-output/story.md:14"
 s_at() { g "$SD" show "$2:$SF" > "$1/scripts/ai-dlc/shift.sh"; }                                    # <consumer> <version>: the apply's write
 s_stamp() { printf 'version: 1.0.0\ncommit: %s\n' "$2" > "$1/.claude/.ai-dlc-version"; g "$1" add -A; }  # <consumer> <version>: stamp and stage
 s_dd() { local c="$1" b="$2" t="$3"; shift 3; OUTD="$(cd / && export TMPDIR="$WORK" && wr_mark && inproc_run "$DDS" dd_main "$SD" "$b" "$c" "$t" "$@" 2>&1)"; RCD=$?; }
@@ -1489,36 +1489,50 @@ s_ck() { # <cell> <what> <want> <got>
 s_at "$SC" "$S0"; s_stamp "$SC" "$S0"; g "$SC" commit -qm "at S0"
 s_at "$SC" "$S1"
 s_dd "$SC" "$S0" "$S1"
-s_ck P0 "without --record-owed both shifted fences are relabelled, the exit is 0 and no record is written" "0 $KP,$KC absent" "$RCD $(s_keys LINE-SHIFTED) $([ -e "$SC/$SREC" ] && echo present || echo absent)"
+s_ck P0 "without --record-owed all three shifted fences are relabelled, the exit is 0 and no record is written" "0 $KP,$KC,$KS absent" "$RCD $(s_keys LINE-SHIFTED) $([ -e "$SC/$SREC" ] && echo present || echo absent)"
 cp -R "$SC" "$WORK/shiftold" || { echo "FIXTURE BROKEN: cannot copy the shift world" >&2; exit 2; }
 s_rec "$SC" "$S0" "$S1"
-s_ck P1 "pull 1 moves the lines: exit 0, one SHIFTED row per fence and no OWED row" "0 $KP,$KC 2 0" "$RCD $(s_keys LINE-SHIFTED) $(s_n SHIFTED "$SC") $(s_n OWED "$SC")"
-s_ck P1n "and each shifted fence is one NOTE naming it, and the SUMMARY counts both on their own" "$KP,$KC 1" \
-  "$(awk -F'\t' '$1 == "NOTE" && index($3, "LINE-SHIFT: ") == 1 { printf "%s%s", (n++ ? "," : ""), $2 }' <<<"$OUTD") $(grep -c '^SUMMARY.* 0 NEWLY-FAILING, 2 LINE-SHIFTED, ' <<<"$OUTD")"
+s_ck P1 "pull 1 moves the lines: exit 0, one SHIFTED row per fence and no OWED row" "0 $KP,$KC,$KS 3 0" "$RCD $(s_keys LINE-SHIFTED) $(s_n SHIFTED "$SC") $(s_n OWED "$SC")"
+s_ck P1n "and each shifted fence is one NOTE naming it, and the SUMMARY counts them on their own" "$KP,$KC,$KS 1" \
+  "$(awk -F'\t' '$1 == "NOTE" && index($3, "LINE-SHIFT: ") == 1 { printf "%s%s", (n++ ? "," : ""), $2 }' <<<"$OUTD") $(grep -c '^SUMMARY.* 0 NEWLY-FAILING, 3 LINE-SHIFTED, ' <<<"$OUTD")"
 rd "$SC" "$SC/$SREC"
 s_ck P1r "the reader over that record: exit 0, no OPEN line, and the record is read (0 OWED rows)" "0 0 1" "$RC $(open_count) $(grep -c '^UNMEASURED: .*present with 0 OWED rows' <<<"$OUT")"
 cp -R "$SC" "$WORK/shiftun" || { echo "FIXTURE BROKEN: cannot copy the shift world" >&2; exit 2; }
 s_stamp "$SC" "$S1"; g "$SC" commit -qm "at S1"
 s_at "$SC" "$S2"; s_rec "$SC" "$S1" "$S2"
-s_ck P2 "pull 2 moves the same lines again: exit 0, both fences reproduce on both sides (neither reads STALE-BOTH), the record is unchanged" "0 [] 2 0 1" \
-  "$RCD [$(s_keys STALE-BOTH)] $(s_n SHIFTED "$SC") $(s_n OWED "$SC") $(grep -c '^SUMMARY.* 2 reproduce on both sides' <<<"$OUTD")"
+s_ck P2 "pull 2 moves the same lines again: exit 0, every fence reproduces on both sides (none reads STALE-BOTH), the record is unchanged" "0 [] 3 0 1" \
+  "$RCD [$(s_keys STALE-BOTH)] $(s_n SHIFTED "$SC") $(s_n OWED "$SC") $(grep -c '^SUMMARY.* 3 reproduce on both sides' <<<"$OUTD")"
 rd "$SC" "$SC/$SREC"
 s_ck P2r "the reader after pull 2: exit 0 and no OPEN line" "0 0" "$RC $(open_count)"
 s_stamp "$SC" "$S2"; g "$SC" commit -qm "at S2"
 s_at "$SC" "$S3"; s_rec "$SC" "$S2" "$S3"
-s_ck P3 "pull 3 changes the matched text: exit 1, both fences NEWLY-FAILING and recorded OWED" "1 $KP,$KC 2 2" "$RCD $(s_keys NEWLY-FAILING) $(s_n SHIFTED "$SC") $(s_n OWED "$SC")"
+# The line that sed command prints at S2 is in the file once at S2 and at S3, and it is not the line the fence records.
+s_ck P3 "pull 3 changes the matched text: exit 1, all three fences NEWLY-FAILING and recorded OWED" "1 $KP,$KC,$KS 3 3" "$RCD $(s_keys NEWLY-FAILING) $(s_n SHIFTED "$SC") $(s_n OWED "$SC")"
 rd "$SC" "$SC/$SREC"
-s_ck P3r "the reader after pull 3: exit 1 and both keys OPEN" "1 $KP,$KC" "$RC $(open_keys)"
+s_ck P3r "the reader after pull 3: exit 1 and all three keys OPEN" "1 $KP,$KC,$KS" "$RC $(open_keys)"
 SU="$WORK/shiftun"; s_stamp "$SU" "$S1"; g "$SU" rm -q --cached "$SREC"; g "$SU" commit -qm "at S1, record not committed"
 s_at "$SU" "$S3"; s_rec "$SU" "$S1" "$S3"
-s_ck P3u "the same text change where the record was NEVER COMMITTED: exit 1, both fences NEWLY-FAILING (not STALE-BOTH) and recorded OWED" \
-  "1 $KP,$KC [] 2 absent" "$RCD $(s_keys NEWLY-FAILING) [$(s_keys STALE-BOTH)] $(s_n OWED "$SU") $(g "$SU" cat-file -e "HEAD:$SREC" 2>/dev/null && echo committed || echo absent)"
+s_ck P3u "the same text change where the record was NEVER COMMITTED: exit 1, all three fences NEWLY-FAILING (not STALE-BOTH) and recorded OWED" \
+  "1 $KP,$KC,$KS [] 3 absent" "$RCD $(s_keys NEWLY-FAILING) [$(s_keys STALE-BOTH)] $(s_n OWED "$SU") $(g "$SU" cat-file -e "HEAD:$SREC" 2>/dev/null && echo committed || echo absent)"
 # A consumer whose installed reader predates the row type: a SHIFTED row would make it refuse the whole record.
 SO="$WORK/shiftold"; sed 's/SHIFTED/SHFTXX/g' "$READER" > "$SO/scripts/ai-dlc/check-owed-derivations.sh"
 s_rec "$SO" "$S0" "$S1"
-s_ck P4 "an installed reader with no SHIFTED token gets no SHIFTED row: exit 1, both fences stay OWED" "1 $KP,$KC 0 2" "$RCD $(s_keys NEWLY-FAILING) $(s_n SHIFTED "$SO") $(s_n OWED "$SO")"
+s_ck P4 "an installed reader with no SHIFTED token gets no SHIFTED row: exit 1, all three fences stay OWED" "1 $KP,$KC,$KS 0 3" "$RCD $(s_keys NEWLY-FAILING) $(s_n SHIFTED "$SO") $(s_n OWED "$SO")"
 rd "$SO" "$SO/$SREC"
-s_ck P5 "over those OWED rows, which the writer made, the present reader closes the plain fence and leaves only the cut one OPEN" "1 $KC" "$RC $(open_keys)"
+s_ck P5 "over those OWED rows, which the writer made, the present reader closes the plain fence and leaves the cut one and the line range OPEN" "1 $KC,$KS" "$RC $(open_keys)"
+# Six line ranges over one pull. Only `x`, which the added lines moved, is a witnessed shift. Every other one is refused for one
+# reason of its own: a line in the file twice before, one in it twice after, a range asking for a line more than the file
+# had, a line deleted there and added elsewhere (in the file once before and once after), and a range split by an added line.
+S4="$(s_ver 'tw\nx\ntw\nk\nz\nmv\ne1\ne2\n')"; S5="$(s_ver 'pad\npad\nx\ntw\nk\n\nz\nk\ne1\nmv\ne2\n')"
+[ -n "$S4" ] && [ -n "$S5" ] || { echo "FIXTURE BROKEN: the line-range distribution has no refs" >&2; exit 2; }
+for _sr in 3:tw 2:x 4:k 8,9:e2 6:mv '4,5:k\nz'; do printf '```derived\n$ sed -n %sp scripts/ai-dlc/shift.sh\n%b\n```\n\n' "${_sr%%:*}" "${_sr#*:}"; done > "$SO/_bmad-output/story.md"
+s_at "$SO" "$S4"; s_stamp "$SO" "$S4"; g "$SO" commit -qm "at S4"; cp "$READER" "$SO/scripts/ai-dlc/check-owed-derivations.sh"
+rm -f "$SO/$SREC"; s_at "$SO" "$S5"; s_rec "$SO" "$S4" "$S5"
+s_ck P6 "of six line ranges only the moved line is LINE-SHIFTED, with the one SHIFTED row" "1 _bmad-output/story.md:7 1" "$RCD $(s_keys LINE-SHIFTED) $(s_n SHIFTED "$SO")"
+s_ck P6n "a line there twice before or twice after, too few lines and a split range are NEWLY-FAILING" "2 12 17 27" \
+  "$(awk -F'\t' '$1 == "OWED" { sub(/.*:/, "", $2); if ($2 != 22) printf "%s%s", (n++ ? " " : ""), $2 }' "$SO/$SREC")"
+s_ck P6m "a line deleted where it was cited and added elsewhere is OWED, although the file holds it once before and once after" "1 0" \
+  "$(awk -F'\t' '$2 == "_bmad-output/story.md:22" { n[$1]++ } END { print n["OWED"] + 0, n["SHIFTED"] + 0 }' "$SO/$SREC")"
 
 fi  # end of the wrapped-writer branch
 fi  # ---- end of unit wr

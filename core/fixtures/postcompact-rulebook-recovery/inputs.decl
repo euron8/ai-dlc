@@ -13,6 +13,10 @@
 !core/scripts/validate-reattach-budget.sh
 !core/scripts/verdict.sh
 core/skills/ai-dlc/SKILL.md
+# The step files whose shipped Resume rows run.sh checks against their own sections.
+core/skills/ai-dlc/steps/bug-investigation.md
+core/skills/ai-dlc/steps/carry-over-evaluation.md
+core/skills/ai-dlc/steps/retro.md
 !core/schemas/pause-routing.json
 core/fixtures/lib/report.sh
 core/fixtures/lib/mutant.sh

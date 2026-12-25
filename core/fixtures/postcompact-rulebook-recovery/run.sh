@@ -3192,6 +3192,8 @@ $RG_SS_A
 - sub_step: retro.md#beta")" yes "two sub_step lines keep the whole-file mandate"
 rg_whole g "$(rgworld g full "$RG_POS
 - sub_step: retro.md#al pha")" yes "a malformed sub_step value keeps the whole-file mandate"
+# (l) the sub_step line is absent altogether from a position whose step file HAS a Resume table (c, d and g each carry one that does not match)
+rg_whole l "$(rgworld l full "$RG_POS")" yes "a step file with a Resume table and no sub_step line at all keeps the whole-file mandate"
 # (h) the two states that resolve no step file (each also asserted to record step_file_resolved=0): two different files in the position (ambiguous), and the named file absent
 rg_whole h-ambiguous "$(rgworld h1 full "- **Current step file:** live.md
 $RG_POS
@@ -3247,6 +3249,61 @@ srr_is headings '0|1-10 13-15/13: ### alpha. Alpha/16: ### beta. Beta/18: ### 5.
 srr_is headings-without-ranges '0|16: ### alpha. Alpha/19: ### beta. Beta/21: ### 5. Extra' 'retro.md#5' "$_sd/fen/retro.md" --headings
 if [ -z "$_sm" ]; then ok "step-resume-ranges.sh prints both ranges for a rowed value and past a fenced decoy, nothing for an unrowed value, two headings or no Resume table, exits 2 on another file's value, and lists the unfenced headings on --headings"
 else bad "step-resume-ranges.sh:$_sm"; fi
+
+# --- the SHIPPED tables: each row of the two planning tables, and retro.md 4b, against the step file itself -------------
+# st_row <step file> <row> <ranges as printed> -> OK, or what is wrong. The bounds are read off the file and never off the
+# script: range 1 starts at line 1, holds the last `## Resume` table line and stops at the line before the next `## `; range 2
+# opens at the heading the row's own Section cell spells (`### <cell>`), holds every line down to the next `### ` heading, and
+# is followed by a heading or the end of the file, with no `## ` heading and no other row's heading inside it.
+st_row() {
+  awk -v v="$2" -v rg="$3" '
+    { T[NR] = $0; if ($0 ~ /^[[:space:]]*(```|~~~)/) { fen = !fen; F[NR] = 1 } else F[NR] = fen }
+    END {
+      if (rg !~ /^[0-9]+-[0-9]+ [0-9]+-[0-9]+$/) { print "no-ranges=[" rg "]"; exit }
+      split(rg, r, /[- ]/); a1 = r[1] + 0; b1 = r[2] + 0; a2 = r[3] + 0; b2 = r[4] + 0
+      if (a1 != 1 || b1 < 1 || a2 <= b1 || b2 < a2 || b2 > NR) { print "outside-the-file=[" rg "] of " NR; exit }
+      for (i = 1; i <= NR; i++) { if (F[i]) continue
+        if (T[i] == "## Resume") res = i
+        else if (res && !next2 && T[i] ~ /^## /) next2 = i
+        if (res && !next2 && T[i] ~ /^\| `/) { last = i; split(T[i], c, "|"); k = c[2]; gsub(/[ `]/, "", k); s = c[3]; sub(/^ +/, "", s); sub(/ +$/, "", s); S["### " s] = 1; if (k == v) want = "### " s } }
+      if (!last || b1 < last || b1 + 1 != next2) { print "range-1-ends-at-" b1 "-not-the-table-end-" (next2 - 1); exit }
+      if (want == "" || T[a2] != want) { print "range-2-opens-at=[" T[a2] "]-not=[" want "]"; exit }
+      for (e = a2 + 1; e <= NR; e++) if (!F[e] && T[e] ~ /^##?#? /) break
+      if (b2 < e - 1) { print "range-2-ends-at-" b2 "-before-the-section-end-" (e - 1); exit }
+      if (b2 < NR && (F[b2 + 1] || T[b2 + 1] !~ /^##?#? /)) { print "line-" (b2 + 1) "-after-range-2-is-no-heading"; exit }
+      for (i = a2 + 1; i <= b2; i++) if (!F[i] && (T[i] ~ /^##? / || (T[i] in S))) { print "range-2-runs-into-line-" i; exit }
+      print "OK"
+    }' "$1"
+}
+ST_DIR="$(dirname "$SKILL")/steps"
+# st_file <step file> <its rows, in table order, or the ones to check with a leading `+`> <row the hook case names>: the row
+# checks, then the recovery hook on a snapshot naming that row, in a world holding the real step file.
+st_file() {
+  _tf="$ST_DIR/$1"; _tw="${2#+}"; _tm=""; _tr=""
+  if [ "${IS_DIST:-0}" != 1 ] && ! grep -qF "| \`$3\` |" "$_tf" 2>/dev/null; then
+    skip "$1 Resume rows" "the installed step file carries no row $3; this fixture ships one pull ahead of its subject"; return; fi
+  if [ "$2" = "$_tw" ]; then
+    _tg="$(sed -nE '/^## Resume/,/^## [^R]/ s/^\| `([^`]+)` \|.*/\1/p' "$_tf" | paste -sd' ' -)"
+    [ "$_tg" = "$_tw" ] || _tm="$_tm table-rows=[$_tg]-not-[$_tw]"
+  fi
+  for _tv in $_tw; do
+    _to="$(srr "$1#$_tv" "$_tf")"; _ta="$(st_row "$_tf" "$_tv" "${_to#0|}")"
+    [ "$_ta" = OK ] || _tm="$_tm $_tv:$_ta"
+    [ "$_tv" != "$3" ] || _tr="${_to#0|}"
+  done
+  if [ -z "$_tm" ]; then ok "$1: the ranges of row(s) $_tw each open at the heading the Section cell names and leave no line of the section out, after the whole Resume table"
+  else bad "$1: a Resume row does not range over its own section:$_tm"; fi
+  _tp="$(rgworld "st-${1%.md}" nostep "- **Current step file:** $1
+- sub_step: $1#$3")"; cp "$_tf" "$_tp/${STEPS_REL}/$1"
+  _tc="$(fire_at "$HOOK" "$_tp")"; _tb="${_tr%% *}"; _tm=""
+  { [ -n "$_tr" ] && [ "$(rg_mk "$_tp" step_ranges)" = "$_tr" ]; } || _tm="$_tm marker-step_ranges=[$(rg_mk "$_tp" step_ranges)]-not-[$_tr]"
+  grep -qF "MUST be \`Read .claude/skills/ai-dlc/steps/$1 offset=1 limit=${_tb#*-}\`, then lines ${_tr#* } (section \`$3\`)" <<<"$_tc" || _tm="$_tm mandate-not-the-two-ranges"
+  if [ -z "$_tm" ]; then ok "$1#$3: the recovery hook mandates lines $_tr of the shipped step file, not the whole file"
+  else bad "$1#$3: the recovery hook does not range the shipped step file:$_tm"; fi
+}
+st_file carry-over-evaluation.md '0 1 1a 1b 2 3 3a 4 4a 5 6 7' 3a
+st_file bug-investigation.md '0 1 2 2b 2c 3 4 5 6' 2c
+st_file retro.md '+4a 4b' 4b
 
 # --- the hook with the script absent: (a)'s world less the one file ----------------------------------------------------
 if grep -qF 'step-resume-ranges.sh' "$HOOK"; then

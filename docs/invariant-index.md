@@ -155,3 +155,4 @@ To change this file, change the arm header it came from and re-run the renderer.
 | I136 | nothing under core/ or templates/ reads AI_DLC_STATE_DIR except wait-for-deliverable.sh |
 | I137 | every durable state path a hook writes is either left out of the pull fingerprint or kept, with a reason |
 | I138 | every caller of timed-decision.sh, in code and in prose, names a mode it dispatches and a kind it releases |
+| I139 | the evidence value that marks an adopted FAIL row is one literal in its writer and its reader |

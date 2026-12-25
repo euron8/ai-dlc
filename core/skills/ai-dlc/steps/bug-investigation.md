@@ -10,6 +10,22 @@ nextStepFile: conditional (see Step 6)
 **Purpose:** Investigate a bug, determine root cause, create a targeted
 fix story, then route to implementation.
 
+## Resume
+
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step bug-investigation.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+
+| sub_step | Section | Next action |
+|---|---|---|
+| `0` | 0. Exploration dispatch (Rule 24) | take `<bug-slug>` from the `bug investigation <bug-slug>:` line of Open Items; with `planning_offload: on`, join the analysis `bug-analysis-<bug-slug>.md`, dispatching an `analyst` only when that file is absent and no teammate row lists one, then go on to section 2b; with `planning_offload: off`, go on to section 1 |
+| `1` | 1. Context Loading | inline only with `planning_offload: off`: read the artifacts the section lists, then go on to section 2 |
+| `2` | 2. Investigation | inline only with `planning_offload: off`: take `<bug-slug>` from the `bug investigation <bug-slug>:` line of Open Items; read `bug-analysis-<bug-slug>.md` as written so far and finish what the section asks for that it lacks, then go on to section 2b |
+| `2b` | 2b. Operator Relief | when `docs/escalations/pending.md` carries the relief's `OPERATOR_DECISION` entry, or the analysis records `operator relief: none found`, go on to section 2c; otherwise put the relief to the operator first |
+| `2c` | 2c. Adversarial verification of the root-cause claim | take `<bug-slug>` from the `bug investigation <bug-slug>:` line of Open Items; join the findings file `bug-analysis-oneshot-<bug-slug>.md`, dispatching the `adversary` only when that file is absent and no teammate row lists one; then dispose of each CRITICAL and MAJOR that has no disposition yet |
+| `3` | 3. Create Fix Story | read section 0's "Close the line when the analysis is cited." paragraph too; take `<bug-slug>` from the `bug investigation <bug-slug>:` line of Open Items; list the fix stories already under `s<N>/stories/` and write only the missing ones |
+| `4` | 4. Validation | for each fix story, continue at the first of these not done: the one-shot `s<N>/bug-fix-oneshot-<slug>.md`, its repair, the architect residue `s<N>/fold-architecture-<slug>.md` for a folded story, the provenance stamp, the direct fold's gate arms |
+| `5` | 5. Sprint Setup | run the readiness check when no verdict of it is recorded, route each finding not routed yet, then write the sprint-status entries that are missing |
+| `6` | 6. Gate Validation and Proceed | read section 0's "Close the line when the analysis is cited." paragraph too; continue at the first of the section's numbered gate items not done, then route to `discovery.md` on a design flaw or `implementation.md` on an implementation error |
+
 ## EXECUTION SEQUENCE
 
 **Step entry.** Before anything else in this step, run `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file bug-investigation.md 'Pipeline Position'`, so a resume or a compaction names this step.

@@ -51,6 +51,13 @@ grep -q SHIFTED "$VALIDATOR"; _ad_s=$?
 if [ "$_ad_s" = 1 ]; then
   echo "SKIP: artifact-derivations: PENDING -- $VALIDATOR carries no SHIFTED token, so it predates the line-shift witness. Nothing was asserted."; fx_skip_exit "$HERE"
 fi
+# AND FOR ONE THAT PREDATES THE BYTE PASS (rows v-by-*): its definition line is absent, so those rows would read a
+# validator that was never built to refuse them.
+grep -q '^awk_prog_match() {' "$VALIDATOR"; _ad_b=$?
+[ "$_ad_b" -le 1 ] || { echo "FIXTURE ERROR: cannot read $VALIDATOR (grep exit $_ad_b)" >&2; exit 2; }
+if [ "$_ad_b" = 1 ]; then
+  echo "SKIP: artifact-derivations: PENDING -- $VALIDATOR defines no awk_prog_match, so it predates the byte pass. Nothing was asserted."; fx_skip_exit "$HERE"
+fi
 # The REQUIRED input of inputs.decl: every assertion below drives this file.
 echo "HERMETIC-CONSUMED $(cd "$(dirname "$VALIDATOR")" && pwd)/$(basename "$VALIDATOR")"
 
@@ -2091,12 +2098,16 @@ done
 
 
 # --- LS. A PURE LINE SHIFT PASSES ONLY WITH ITS WITNESS ------------------------------------------------
-# One artifact of twelve fences, recorded over the tree as it was; then two lines are added above everything. Each state of tree
+# One artifact of twenty fences, recorded over the tree as it was; then two lines are added above everything. Each state of tree
 # and record is ONE run, and every cell reads its own fence's verdict in it: `shift` (a LINE-SHIFT line) or `stale`
 # (a FAIL (STALE) line). The digests are taken here with git over text written out by hand, never through the validator.
 # The fences that must stay strict carry a row too, so what refuses them is the rule under test and not a missing row.
 L="$WORK/l"; LREC="$L/_bmad-output/ai-dlc-update/owed-derivations.tsv"; mkdir -p "$L/src" "$L/_bmad-output/ai-dlc-update"
 git init -q "$L" || { echo "FIXTURE ERROR: cannot make the shift world a repository" >&2; exit 2; }   # its `git grep` fence needs one
+l_rng() { # <two hit>: the shifted file the line ranges read
+  printf 'pad\npad\nr top\nr one\n\nr two%s\nr dup\nr dup\nr end\n' "$1" > "$L/src/r.txt"
+}
+printf 'r top\nr one\n\nr two\nr dup\nr dup\nr end\n' > "$L/src/r.txt"
 l_src() { # <line 4> <line 6> [<line 8>]: the shifted tree
   printf 'pad\npad\ntop\n%s\nmid\n%s\nend\n' "$1" "$2" > "$L/src/s.txt"; [ -z "${3:-}" ] || printf '%s\n' "$3" >> "$L/src/s.txt"
 }
@@ -2117,7 +2128,15 @@ forged^grep -n top src/s.txt
 files^grep -n hit src/s.txt src/t.txt
 git-grep^git grep -n --untracked hit src/s.txt
 wide^grep -n mark src/u.txt
-wide-short^grep -n mar src/u.txt'
+wide-short^grep -n mar src/u.txt
+sed-one^sed -n '4p' src/r.txt
+sed-range^sed -n 2,4p src/r.txt
+sed-dup^sed -n '5p' src/r.txt
+sed-re^sed -n '/one/,4p' src/r.txt
+sed-e^sed -n -e '4p' src/r.txt
+sed-two^sed -n '4p' src/r.txt src/t.txt
+sed-pipe^sed -n '4p' src/r.txt | cat
+sed-glob^sed -n 4p src/r*'
 l_hash() { git -C "$L" hash-object --stdin; }
 l_text() { # <label> -> the matched text that label's row witnesses
   case "$1" in
@@ -2129,6 +2148,9 @@ l_text() { # <label> -> the matched text that label's row witnesses
     files) printf 'src/s.txt:one hit\nsrc/s.txt:two hit\nsrc/t.txt:z hit\n' ;;
     git-grep) printf 'src/s.txt:one hit\nsrc/s.txt:two hit\n' ;;
     wide|wide-short) printf 'mark %s\n' "$L_E200" ;;
+    sed-one|sed-e|sed-two|sed-pipe|sed-glob) printf 'r two\n' ;;
+    sed-range|sed-re) printf 'r one\nr two\n' ;;
+    sed-dup) printf 'r dup\n' ;;
   esac
 }
 printf '# Shifts\n\n' > "$L/_bmad-output/s.md"; : > "$L/rows"; : > "$L/lines"
@@ -2136,7 +2158,8 @@ while IFS='^' read -r l_id l_cmd; do
   l_out="$(cd "$L" && eval "$l_cmd")"; l_rec="$l_out"; [ "$l_id" != forged ] || l_rec="999:top"
   printf '```derived\n$ %s\n%s\n```\n' "$l_cmd" "$l_rec" >> "$L/_bmad-output/s.md"
   # The row's line number is 1, which no fence sits at: the lookup must not read it.
-  printf 'SHIFTED\t_bmad-output/s.md:1\t%s\t%s\t%s\tb..t\tlog\n' "$l_cmd" "$(printf '%s\n' "$l_out" | l_hash)" "$(l_text "$l_id" | l_hash)" >> "$L/rows"
+  # Its first digest is of the recorded output without blank lines, which only a line range prints here.
+  printf 'SHIFTED\t_bmad-output/s.md:1\t%s\t%s\t%s\tb..t\tlog\n' "$l_cmd" "$(printf '%s\n' "$l_out" | grep . | l_hash)" "$(l_text "$l_id" | l_hash)" >> "$L/rows"
   printf '%s\t%s\n' "$l_id" "$(grep -nxF -- "\$ $l_cmd" "$L/_bmad-output/s.md" | cut -d: -f1)" >> "$L/lines"
 done <<< "$L_ROWS"
 printf '14:dog -n\n' > "$L/src/d.txt"; printf 'pad\nmark %s\n' "$L_E200" > "$L/src/u.txt"
@@ -2152,9 +2175,9 @@ l_is() { # <cell> <label=verdict words> <what>
   for w in $2; do case "$L_V" in *" $w "*) ;; *) miss="$miss $w" ;; esac; done
   if [ -z "$miss" ] && [ "$L_RC" = 1 ]; then ok "$1  $3"; else bad "$1 $3 -- wanted:$miss, rc $L_RC (want 1), got:$L_V"; fi
 }
-l_src 'one hit' 'two hit'
+l_src 'one hit' 'two hit'; l_rng ''
 rm -f "$LREC"; l_run
-l_is ls-none "plain=stale cut=stale ctx=stale no-n=stale n-value=stale head=stale multi=stale forged=stale files=stale git-grep=stale" "with no record every shifted fence is STALE, a hand-written 999:<real text> included"
+l_is ls-none "plain=stale cut=stale ctx=stale no-n=stale n-value=stale head=stale multi=stale forged=stale files=stale git-grep=stale sed-one=stale sed-range=stale" "with no record every shifted fence is STALE, a hand-written 999:<real text> included"
 cp "$L/rows" "$LREC"; l_run
 l_is ls-plain "plain=shift" "a plain grep -n whose matched text is the witnessed text passes as LINE-SHIFT"
 l_is ls-cut "cut=shift" "grep -n piped to cut -d: -f1 passes the same way, on its uncut text"
@@ -2166,7 +2189,11 @@ l_is ls-n-value "n-value=stale" "a -n that is the value of -e is not the option:
 l_is ls-head "head=stale" "grep -n | head -1 | cut -d: -f1 stays STALE"
 l_is ls-multi "multi=stale" "grep -n -A1 over two files stays STALE"
 l_is ls-forged "forged=stale" "a fence whose recorded output is not the one the row witnessed stays STALE (999:top beside a row for 1:top)"
-l_src 'one hit!' 'two hit'; l_run
+l_is ls-sed "sed-one=shift sed-range=shift" "a sed -n line range passes while the lines it recorded are in the file exactly once, a blank line between them or not"
+l_is ls-sed-dup "sed-dup=stale" "a recorded line that is in the file twice stays STALE although a row names it"
+l_is ls-sed-form "sed-re=stale sed-e=stale sed-two=stale sed-pipe=stale sed-glob=stale" "an address regex, a -e, a second file, a pipe and a glob for the file are not that form: STALE"
+l_src 'one hit!' 'two hit'; l_rng '!'; l_run
+l_is ls-sed-text "sed-one=stale sed-range=stale" "a changed recorded line is STALE, alone or as one line of a range"
 l_is ls-text "plain=stale cut=stale ctx=stale" "changed text on the very line numbers the shift moved to is STALE in all three forms"
 l_is ls-text-names "files=stale git-grep=stale" "and STALE where the lines carry the file name"
 l_src 'one hit' 'two'; l_run
@@ -2175,14 +2202,15 @@ l_src 'one hit' 'two hit' 'three hit'; l_run
 l_is ls-added "plain=stale cut=stale ctx=stale" "an added match is STALE in all three forms"
 # THE OLDER ROW: an OWED row holding the plain fence's own recorded output. The cut form has no text to compare, the forged fence
 # is not what its row recorded, and ctx carries its witness and then a LATER row for another text, which is the one that counts.
-l_src 'one hit' 'two hit'
+l_src 'one hit' 'two hit'; l_rng ''
 { awk -F'\t' '$3 ~ /-A1 hit src\/s.txt$/ { print; $5 = "0000000000000000000000000000000000000000"; OFS = "\t"; $1 = $1; print }' "$L/rows"
   printf 'OWED\t_bmad-output/s.md:1\tgrep -n hit src/s.txt\t2:one hit/4:two hit\t4:one hit/6:two hit\tb..t\tlog\n'
   printf 'OWED\t_bmad-output/s.md:1\tgrep -n hit src/s.txt | cut -d: -f1\t2/4\t4/6\tb..t\tlog\n'
+  printf "OWED\t_bmad-output/s.md:1\tsed -n '4p' src/r.txt\tr two\tr one\tb..t\tlog\n"
   printf 'OWED\t_bmad-output/s.md:1\tgrep -n top src/s.txt\t1:top\t3:top\tb..t\tlog\n'; } > "$LREC"
 l_run
 l_is ls-owed "plain=shift" "an OWED row holding this plain fence's own recorded output lets its unchanged text pass"
-l_is ls-owed-strict "cut=stale forged=stale" "an OWED row acquits no cut fence, and no fence that records something else"
+l_is ls-owed-strict "cut=stale forged=stale sed-one=stale" "an OWED row acquits no cut fence, no line range, and no fence that records something else"
 l_is ls-latest "ctx=stale" "of two SHIFTED rows for one fence the later decides"
 l_src 'one hit!' 'two hit'; l_run
 l_is ls-owed-text "plain=stale" "and with the OWED row there, changed text is still STALE"
@@ -2210,6 +2238,45 @@ $v_want" ] \
   && ok "v-loc-utf8   under LC_ALL=en_US.UTF-8 the command runs with LC_ALL=$v_want: a UTF-8 locale is left as it is" \
   || bad "v-loc-utf8 rc $rc (want 0), output [$out] (want EXIT 0 then $v_want)"
 
+# v-by-*: text the locale cannot decode is not text without the pattern. Under UTF-8 a byte that starts no character, or a
+# character the sed helper's awk cannot convert, stands before a call or a writing verb, and the command is still refused.
+# Each row has its accepted twin in the same call. The locale is read from this shell first: under C these rows are refused
+# whatever the validator does about UTF-8, so a run with no UTF-8 locale is BROKEN and never a pass.
+V_U8=""
+{ for v_l in en_US.UTF-8 C.UTF-8; do
+  [ "$(export LC_ALL="$v_l"; v_e=$'\342\202\254'; echo "${#v_e}")" = 1 ] && { V_U8="$v_l"; break; }
+done; } 2>/dev/null
+[ -n "$V_U8" ] || { echo "FIXTURE BROKEN: neither en_US.UTF-8 nor C.UTF-8 gives a euro sign length 1 in this shell, so the v-by rows cannot be read" >&2; exit 2; }
+: > "$S/by.tsv"; : > "$S/by.exp"
+v_by() { # $1 label  $2 OK, or a substring of the refusal  $3 the command as a printf format (octal escapes for the bytes)
+  { printf '%s\t' "$1"; printf "$3\n"; } >> "$S/by.tsv"
+  printf '%s\t%s\n' "$1" "$2" >> "$S/by.exp"
+}
+v_by v-by-sys      "'awk system()'"  "awk 'BEGIN{x=\"\\351\"; system(\"echo RAN\")}' f"
+v_by v-by-dir      "awk @include/@load/@namespace directive" "awk 'BEGIN{x=\"\\351\"; @include \"g\"}' f"
+v_by v-by-at       "$S_AWKAT"        "awk 'BEGIN{x=\"\\351\"; f=\"g\"; @f()}' f"
+v_by v-by-acc      OK                "awk 'BEGIN{x=\"\\351\"; print x}' f"
+v_by v-by-sed      "'sed -- a construct" "sed -e ':a;\\303\\251' -e 'w C' f"
+v_by v-by-sed-acc  OK                "sed -n 's/\\303\\251/x/p' f"
+v_by v-by-bare     "'awk system()'"  "awk '{system}' g"
+v_by v-by-num      "'awk system()'"  "awk '{x=1system}' g"
+v_by v-by-bare-acc OK                "awk '{print subsystem, system_x}' f"
+v_by v-by-call     "'awk system()'"  "awk 'BEGIN{system(\"echo RAN\")}' f"
+v_by v-by-call-acc OK                "awk 'BEGIN{print \"echo RAN\"}' f"
+v_by_read() { # $1 label  $2 expected  $3 locale -- one row of $S/by.out
+  local line
+  line="$(LC_ALL=C grep -a -m1 "^$1	VERDICT	" "$S/by.out")" || line=""
+  if [ "$2" = OK ]; then [ "$line" = "$1	VERDICT	OK" ]
+  else LC_ALL=C grep -aqF "$1	VERDICT	REFUSED	" <<< "$line" && LC_ALL=C grep -aqF -- "$2" <<< "$line"; fi \
+    && ok "$1  under LC_ALL=$3 the verdict is [$2]" \
+    || bad "$1 under LC_ALL=$3: verdict line [$line] (want [$2])"
+}
+(cd "$S" && vad_call "$VALIDATOR" AI_DLC_PROJECT_ROOT="$S" LC_ALL="$V_U8" -- --explain-cmd - < by.tsv > by.out 2>/dev/null)
+while IFS=$'\t' read -r v_l v_x; do v_by_read "$v_l" "$v_x" "$V_U8"; done < "$S/by.exp"
+# The control the UTF-8 rows are read against: as bytes, the same two commands are refused.
+(cd "$S" && vad_call "$VALIDATOR" AI_DLC_PROJECT_ROOT="$S" LC_ALL=C -- --explain-cmd - < by.tsv > by.out 2>/dev/null)
+v_by_read v-by-sys "'awk system()'" C
+v_by_read v-by-sed "'sed -- a construct" C
 
 # --- U. THE IN-PROCESS CALL IS THE CLI ---------------------------------------------------------
 # Every cell above asks the validator through vad_call (unit.sh): the file sourced in a subshell,
