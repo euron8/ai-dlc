@@ -5811,3 +5811,58 @@ Step: n/a
 Provenance: batch 286, Go unit R3, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1413 — cited passages in Go: resolve the paths a subject cites, show the lines a finding cites
+
+**PARTIAL (v0.1428.0).** Batch 286, Go unit S2. Items 1 to 5 are built. The entry stays open until the units that call the verb and the function are on main and `resolve-cited-paths.sh` and `show-cites.sh` have no caller left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/shard/` (the `cite_*` files and `replaced_s2.go`).
+
+Goal, one done condition: the block of cited paths pasted into every seat brief, and the cited lines the lead reads after a round, both come from package `shard`, and the two shell scripts have no caller.
+
+Work list:
+
+1. BUILT. `CiteSpans`, the one rule for what a citation is: a backticked run with no blank, or a bare word that ends in a line span; the test id, the span, trailing punctuation and a leading `./` are taken off; a path that opens with `/`, `~` or `-`, holds `:`, `..`, a pattern or placeholder character, or has no `/` and no listed extension is not a citation. The extension is a real dot and a listed ending: the shell's rule read the dot as any character and took words such as `fetch`, `sync` and `happy` for paths.
+2. BUILT. The verb `cite resolve <subject-file> [<subject-file> ...]` of `ai-dlc`: the `cited-paths:` line, then `SUFFIX`, `AMBIGUOUS` and `ABSENT` lines for each distinct backticked path that does not resolve as cited, in order of first citation. Exit 0 with the block on standard output; exit 2 with one line on standard error and nothing on standard output for no argument, a subject file that cannot be read, no git work tree, a file list that cannot be read or is empty. Subject files are read from where the caller stands; the tracked files and the on-disk test are the project root's. No `Result.Values`, never exit 1.
+3. BUILT. `CiteShow`, a function with no verb, for `look cites`: a findings file or a list of cites, one finding or all, a root, a subject directory, context lines. It returns each cite with its kind, the file as found (never a link's target), the span, the numbered lines and the reason when it cannot be shown, and four counts; `CiteShowText` prints them as `CITE`, `<n>: <text>`, `UNRESOLVED` and the last line.
+4. BUILT. A cited path with no line: shown as `CITE <path>` with no numbered lines when it names one file; returned, not printed and counted apart when it names none or several. The shell printed the findings text's own line number as the span.
+5. BUILT. The rows of what replaces the two scripts, in the package's own `replaced_s2.go`, with a test that each row with a verb names one the package registers.
+6. NOT BUILT, other units: the callers. The brief writer still pastes the shell's block, `look.sh cites` still sources the shell, and the step text that quotes the last line (`_gate-procedures.md`, the paragraph on reading a finding's cited lines) still quotes three counts.
+
+Limits: nothing calls the Go yet, so the verb and the function are judged by their own tests, which run both beside the shell scripts on seeded trees and find the same bytes wherever the answer was not changed on purpose. Changed on purpose, beside items 1 and 4: the last line is `show-cites: <n> examined, <p> printed, <u> unresolved, <k> no-span not shown`, the fourth count always present; `cite resolve` run from a subdirectory answers for the project root, where the shell answered for the subdirectory and called real paths `ABSENT`; a finding id must be `F-` and digits whole (the shell took `F-1x`); a quote's stem is compared as text, so a stem holding `*`, `?`, `[` or a backslash names only a file of exactly that name, and a stem holding `/` names none; a cited path is compared as text too, where the shell's `find` read a backslash in it as a pattern character; a directory that cannot be read makes every cite the walk would decide `UNRESOLVED ... cannot tell` with the directory named, and an exact path the system refuses to look at, or one under a directory it will not list, `cannot tell` with that path or directory named, where the shell read `absent`, took an ambiguous cite for unique, or (the directory that can be entered but not listed) showed the file; `cite resolve` exits 2 for a cited path that is not tracked as cited and lies under a directory that cannot be read, where the shell printed `ABSENT`; a span written with a leading zero is a decimal number (the shell read `010` as eight and stopped with no output on `08`), and one too large to be a number is out of range (the shell printed a `CITE` with no lines); a quote that overlaps itself in the stem file is counted at every place it starts (the shell counted one and showed it); a cite handed over in a list that is no cited path is `UNRESOLVED <cite> not a cited path` and a list with no cite in it is an error, where the shell passed both over; the file an item names is spelled with no doubled slash and no `.` component, and an exact path counts only when each of its parts is a name its directory lists, so on a disk that ignores letter case, or one that stores an accented name in another form than the cite's, a finding's cite written the other way is absent, where the shell showed the file (`cite resolve` answers such a path as the shell does: found); a path `git` lists twice (an unmerged file) counts once. Not closed: the World cannot tell a FIFO, a socket or a device from a regular file, so the walk lists one where `find -type f` did not, and a cite that resolves to a FIFO would wait on it; the field that tells them apart arrives with BL-1444. The root is walked once for each call and each directory, the files are read whole, and a nested worktree's files count, so a cite it duplicates is ambiguous, as today.
+
+Step: n/a
+
+Provenance: batch 286, Go unit S2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1409 — the provenance block of a story in Go: check it, stamp it, find a stray one
+
+**PARTIAL (v0.1428.0).** Batch 286, Go unit L2. Items 1 to 6 are built. The entry stays open until the gate, the retro gate, the spawn-ledger check, the shard merge, both push hooks and the update engine call the Go and `validate-provenance-block.sh` and `stamp-story-provenance.sh` have no caller left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/prov/`, `core/scripts/go/internal/base/installroot_l2.go` and `core/scripts/go/internal/jointest/prov_schema_test.go`.
+
+Goal, one done condition: every provenance block is checked, every story stamped and every out-of-place party-mode block found through package `prov`, and the two shell scripts have no caller.
+
+Work list:
+
+1. BUILT. The schema loader: `core/schemas/provenance-block.json` is found under the project root in either layout, then under the tree the programs were started from, and parsed into the envelope, patterns, known skills, renames, lens pins, stray-scan lists, fields and profiles. There is no built-in copy: a schema that is absent, unparseable or holds a pattern that does not compile is exit 2 in every verb.
+2. BUILT. The two readers of a block, exported for the later units that read pass files: the strict one (the exact opening and closing text, with offsets and line numbers) and the loose one (opened by any line holding the marker, closed by the END word, or never). One tokenizer for fields. The body hash a stamp writes as `artifact_sha`.
+3. BUILT. `ai-dlc provenance check <artifact> [--require-skill S | --allow-missing]`, with the rules of `validate-provenance-block.sh`: malformed is not absent, required fields, enums, patterns, placeholder ids, the counts a verdict and a known skill need, the pin through a rename in both directions, the lens pin, the retired pin, the retro's party-mode block.
+4. BUILT. `ai-dlc provenance strays`: the walk of the whole tree under the root for a party-mode block in a file that is no home for one.
+5. BUILT. `ai-dlc provenance stamp (--terminal F | --series P) [--profile N] [--tool-use-id T] [--check] <story>...`: the terminal pass's block written onto each story, or with `--check` compared and nothing written.
+6. BUILT. The rows of what replaces each form of the two scripts, in `replaced_l2.go`, with a test that each names a verb the package registers; three forms have no command and are Go functions (`AcceptedSkills`, `AcceptsAtPair`, `SchemaPath`). One join test runs the three verbs on the schema that ships.
+7. NOT BUILT, other units: every caller. The gate (Check 17, by prose and by `gate-transition.sh`, `story.arms`, `planning.arms`), `retro-gate.sh`, `validate-spawn-ledger.sh`, `merge-adversarial-shards.sh`, both push hooks, the update engine's predicate comparison and the CI template still run the shell.
+
+Result: on nine story shapes (newlines, carriage returns with and without a newline, no final newline, a no-break space or a unit separator at the end, a block mid-file, two blocks, a fenced envelope) the Go stamp and the shell stamp wrote byte-equal stories, each program's `--check` passed the other's stories, and on sixteen check inputs and five trees the two gave the same exit.
+
+What differs from the shell, on purpose: a refused stamp leaves the pass untouched (the shell had already written the id into it before a one-shot's bind refused or a later story could not be read); the id is written into the block that was read, the last, not into the first envelope of the pass; a required field whose whole value is a comment is not copied onto stories; `artifact:` is the story's path from the root, and a story stamped under another spelling of its path is current; `--terminal` with `--series`, and a profile no story is stamped under, are exit 2; a broken extension file, an artifact, pass or story that exists and cannot be read or is not UTF-8, and a schema that cannot be found are exit 2 (the shell: 1); a retro is known by its path from the root however the caller names it, so `retro.md` named from inside its directory is held to the retro rule and a path that merely ends like one under another directory name is not; the stray scan takes no path arguments.
+
+Limits: nothing calls the Go yet. The stray walk reads every file it reaches whole, where the shell asked grep for the files holding the marker; its cost on a push is not measured until a hook calls it. A file of size 0 is not opened, which is also how a pipe or device is skipped, because the base package on this release does not say what kind of file a path is. A party-mode block between a hand-written `BEGIN GENERATED: provenance-block/` line and its END line is cut out and never judged, as in the shell. An envelope quoted inside a code fence is read as a block by both readers, as in the shell (BL-1390's item; one test per reader pins it). The schema's patterns are compiled by Go's matcher with the whitespace escape widened to the shell's set and `\d` taking the ASCII digits only; a pattern using a construct Go lacks is exit 2 at load. The extension file named by `AI_DLC_KNOWN_SKILLS_EXT` set to empty cannot be told from unset by a verb; a Go caller says "no extension" with an option.
+
+Step: n/a
+
+Provenance: batch 286, Go unit L2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
