@@ -4,6 +4,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"ai-dlc/internal/base"
 )
 
 // snapshotUsageLines is the usage of every operation: a line that opens with an operation's name starts
@@ -156,8 +159,45 @@ var (
 	snapshotUTCRE     = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`)
 )
 
+// m1bSpaceAt is how many bytes the white space at the head of s takes, 0 for none, read with the spaces of
+// either locale. valid says whether the text is UTF-8.
+func m1bSpaceAt(s string, valid bool) int {
+	if s == "" {
+		return 0
+	}
+	r, n := rune(s[0]), 1
+	if valid {
+		r, n = utf8.DecodeRuneInString(s)
+	}
+	if base.IsSpaceEither(r) {
+		return n
+	}
+	return 0
+}
+
+// m1bHasSpace says whether a name holds white space as m1bSpaceAt reads it.
+func m1bHasSpace(s string) bool {
+	valid := utf8.ValidString(s)
+	for s != "" {
+		if m1bSpaceAt(s, valid) > 0 {
+			return true
+		}
+		n := 1
+		if valid {
+			_, n = utf8.DecodeRuneInString(s)
+		}
+		s = s[n:]
+	}
+	return false
+}
+
+// snapshotOpensHash says whether a text can be taken for a heading, read with the spaces of either locale.
 func snapshotOpensHash(s string) bool {
-	return strings.HasPrefix(strings.TrimLeft(s, " \t\n\v\f\r"), "#")
+	valid := utf8.ValidString(s)
+	for n := m1bSpaceAt(s, valid); n > 0; n = m1bSpaceAt(s, valid) {
+		s = s[n:]
+	}
+	return strings.HasPrefix(s, "#")
 }
 
 // snapshotParseArgs reads a call's arguments into its operations. branch answers the current git branch
@@ -337,7 +377,7 @@ func snapshotParseArgs(args []string, branch func() string) (call snapshotCall, 
 			nonEmpty(args[1], args[2])
 			oneLine(args[1], args[2])
 			noHash(args[1])
-			if strings.ContainsAny(args[1], " \t\n\v\f\r") {
+			if m1bHasSpace(args[1]) {
 				fail("--init: the step file '" + args[1] + "' carries whitespace")
 			}
 			if _, ok := snapshotDigits(args[2]); !ok {
@@ -355,7 +395,7 @@ func snapshotParseArgs(args []string, branch func() string) (call snapshotCall, 
 			oneLine(label, nonce, utc, step)
 			noHash(label)
 			noHash(step)
-			if strings.ContainsAny(step, " \t\n\v\f\r") {
+			if m1bHasSpace(step) {
 				fail("--gate-passed: the step file '" + step + "' carries whitespace")
 			}
 			rec("set-in", SnapshotSectionPosition, snapshotPosKey, step)

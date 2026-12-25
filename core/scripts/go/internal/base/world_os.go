@@ -739,7 +739,7 @@ func OSAlive(pid int) (time.Time, bool) {
 	if err != nil {
 		return time.Time{}, false // gone between the two looks
 	}
-	started, perr := time.Parse("Mon Jan _2 15:04:05 2006", strings.TrimSpace(string(out)))
+	started, perr := time.Parse("Mon Jan _2 15:04:05 2006", TrimSpaceC(string(out)))
 	if perr != nil {
 		return time.Time{}, true // alive; its start could not be read
 	}

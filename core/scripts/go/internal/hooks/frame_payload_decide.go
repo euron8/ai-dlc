@@ -3,13 +3,14 @@ package hooks
 import (
 	"encoding/json"
 	"errors"
-	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // frameParse reads one payload. It fails when the text is not one JSON object. A field of the wrong kind is
 // left empty and does not fail the payload: the checks that read it decide what its absence means.
 func frameParse(raw []byte) (Payload, error) {
-	if len(strings.TrimSpace(string(raw))) == 0 {
+	if len(base.TrimSpaceC(string(raw))) == 0 {
 		return Payload{}, errors.New("the payload is empty")
 	}
 	var m map[string]json.RawMessage

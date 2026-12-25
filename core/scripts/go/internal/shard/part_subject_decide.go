@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -146,7 +147,7 @@ func partSubjExpect(list string, shas []record.PartSubjectSHA) *PartDocRefusal {
 		if n := count[s.Stem]; n != 1 {
 			return partSubjCannot("--expect-sha names stem %s %d time(s); it names every subject stem once", s.Stem, n)
 		}
-		if strings.ToLower(want[s.Stem]) != s.SHA256 {
+		if base.LowerASCII(want[s.Stem]) != s.SHA256 {
 			return partSubjState("%s is not the reviewed bytes: sha256 %s, expected %s", s.Stem, s.SHA256, want[s.Stem])
 		}
 	}

@@ -3,7 +3,6 @@ package hooks
 import (
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
@@ -182,7 +181,7 @@ func (fr frameRunner) row(sel frameSel, p Payload, total *frameTotal) (res frame
 			if v := recover(); v != nil {
 				// A failure is told from an answer by this text being there: it is never empty.
 				text := fmt.Sprint(v)
-				if strings.TrimSpace(text) == "" {
+				if base.TrimSpaceC(text) == "" {
 					text = "it panicked with no text"
 				}
 				done <- frameDone{failed: text}

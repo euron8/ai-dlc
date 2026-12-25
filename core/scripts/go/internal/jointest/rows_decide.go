@@ -1,6 +1,10 @@
 package jointest
 
-import "strings"
+import (
+	"strings"
+
+	"ai-dlc/internal/base"
+)
 
 // RowTrouble says what is wrong with the command a Replaced row names, or "" for nothing. verb is the
 // row's whole replacing invocation from the program name on ("" for a row that names no command). names
@@ -10,7 +14,7 @@ func RowTrouble(verb string, names []string, starts func(names, words []string) 
 	if verb == "" {
 		return ""
 	}
-	words := strings.Fields(verb)
+	words := base.FieldsAwk(verb)
 	ours := false
 	for _, p := range VerbPrograms {
 		if words[0] == p {

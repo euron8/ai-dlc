@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // The words an invocation is made of: tokens, commands of a chain, which command runs pytest, and the wrappers a
@@ -38,7 +40,7 @@ func partRoBaseName(s string) string { return s[strings.LastIndexByte(s, '/')+1:
 
 func partRoSet(words string) map[string]bool {
 	set := map[string]bool{}
-	for _, w := range strings.Fields(words) {
+	for _, w := range base.FieldsAwk(words) {
 		set[w] = true
 	}
 	return set
@@ -628,7 +630,7 @@ func partRunVar(s string) (v string, ok bool) {
 }
 
 var partRunNumber = regexp.MustCompile(`^[ \t\n\v\f\r]*([+-]?(?:0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)(?:[pP][+-]?[0-9]+)?` +
-	`|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|(?i:nan)(?:\([A-Za-z0-9_]*\))?|(?i:inf(?:inity)?)))[ \t\r\n]*$`)
+	`|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[nN][aA][nN](?:\([A-Za-z0-9_]*\))?|[iI][nN][fF](?:[iI][nN][iI][tT][yY])?))[ \t\r\n]*$`)
 
 // partRunSameValue compares two values as text, or as numbers when both are written as one (`-m 1` is `-m 1.0`).
 func partRunSameValue(a, b string) bool {

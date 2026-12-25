@@ -3,6 +3,8 @@ package record
 import (
 	"strings"
 	"time"
+
+	"ai-dlc/internal/base"
 )
 
 // StatefileCompaction is one compaction of the lead's conversation.
@@ -54,14 +56,14 @@ func StatefileCompactionParse(data []byte) []StatefileCompaction {
 	for _, l := range splitLines(data) {
 		l = strings.TrimRight(l, " \t\r")
 		if at, ok := strings.CutPrefix(l, "## "); ok {
-			out = append(out, StatefileCompaction{At: strings.TrimSpace(at)})
+			out = append(out, StatefileCompaction{At: base.TrimSpaceC(at)})
 			continue
 		}
 		k, v, ok := strings.Cut(l, ":")
 		if !ok || len(out) == 0 {
 			continue
 		}
-		c, v := &out[len(out)-1], strings.TrimSpace(v)
+		c, v := &out[len(out)-1], base.TrimSpaceC(v)
 		switch k {
 		case "- trigger":
 			c.Trigger = v

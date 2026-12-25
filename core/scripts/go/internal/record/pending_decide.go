@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"ai-dlc/internal/base"
 )
 
 // pendingLife is how long a marker counts, in seconds: a little longer than the longest wait of a hook.
@@ -43,7 +45,7 @@ func pendingOther(name, session, toolUse string) bool {
 // pendingParse reads "<pid> <epoch>" from the marker's first line.
 func pendingParse(data []byte) (pid int, epoch int64, ok bool) {
 	line, _, _ := strings.Cut(string(data), "\n")
-	f := strings.Fields(line)
+	f := base.FieldsAwk(line)
 	if len(f) < 2 || strings.HasPrefix(f[0], "0") {
 		return 0, 0, false
 	}

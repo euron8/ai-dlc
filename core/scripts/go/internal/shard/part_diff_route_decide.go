@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // PartRouteClasses is the classes of a finding that a record-only re-review may close, separated by one blank.
@@ -68,7 +70,7 @@ func partRouteFindings(classes string) (out []partRouteFinding) {
 }
 
 func partRouteIsRecord(class string) bool {
-	for _, c := range strings.Fields(PartRouteClasses) {
+	for _, c := range base.FieldsAwk(PartRouteClasses) {
 		if class == c {
 			return true
 		}
@@ -296,7 +298,7 @@ func partRouteDoubt(raw []string) string {
 	const link = "160000"
 	for _, l := range raw {
 		head, p, _ := strings.Cut(l, "\t")
-		modes := strings.Fields(strings.TrimPrefix(head, ":"))
+		modes := base.FieldsAwk(strings.TrimPrefix(head, ":"))
 		switch {
 		case p == "" || len(modes) < 2:
 			continue
@@ -418,7 +420,7 @@ func partRouteHunks(diff []byte) (old, new []int, binary bool) {
 		if strings.HasPrefix(l, "Binary files ") {
 			return nil, nil, true
 		}
-		if f := strings.Fields(l); strings.HasPrefix(l, "@@ ") && len(f) >= 3 {
+		if f := base.FieldsAwk(l); strings.HasPrefix(l, "@@ ") && len(f) >= 3 {
 			old, new = append(old, span(f[1])...), append(new, span(f[2])...)
 		}
 	}

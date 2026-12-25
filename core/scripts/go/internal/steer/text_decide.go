@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -190,7 +191,7 @@ func OperatorAnswers(normalised string, fromArgs bool, id string) bool {
 	if len(ids) == 0 {
 		return true
 	}
-	want := strings.ToLower(id)
+	want := base.LowerASCII(id)
 	for _, x := range ids {
 		if x == want {
 			return true

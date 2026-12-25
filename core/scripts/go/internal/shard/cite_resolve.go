@@ -36,7 +36,7 @@ func CiteResolve(w base.World, args []string) base.Result {
 		texts = append(texts, data)
 	}
 	in := base.Git(w, w.Root, "rev-parse", "--is-inside-work-tree")
-	if in.Err != nil || in.Exit != 0 || strings.TrimSpace(string(in.Stdout)) != "true" {
+	if in.Err != nil || in.Exit != 0 || base.TrimSpaceC(string(in.Stdout)) != "true" {
 		return base.Refuse(w, "%s: not inside a git work tree: %s", CiteResolveVerb, w.Root)
 	}
 	ls := base.Git(w, w.Root, "ls-files", "-z")

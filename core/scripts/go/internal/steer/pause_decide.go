@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -40,7 +41,7 @@ const (
 
 // words is a verb's words as a pattern: one or more blanks between them.
 func words(verb string) string {
-	return strings.Join(strings.Fields(regexp.QuoteMeta(verb)), `[ \t]+`)
+	return strings.Join(base.FieldsAwk(regexp.QuoteMeta(verb)), `[ \t]+`)
 }
 
 // The bare push the pipeline orders in the foreground: `git push ...`, optionally behind one `cd <path> &&`

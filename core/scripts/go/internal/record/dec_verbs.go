@@ -428,10 +428,7 @@ func DecArm(w base.World, args []string) base.Result {
 			if strings.HasPrefix(strings.TrimPrefix(e.Act, "`"), "gh pr merge ") {
 				what = "the merge may run again under this decision"
 			}
-			rc := e.ActResult
-			if f := strings.Fields(rc); len(f) > 0 {
-				rc = f[len(f)-1]
-			}
+			rc := e.ActResult[strings.LastIndexByte(e.ActResult, ' ')+1:]
 			fmt.Fprintf(w.Stdout, "ACT-FAILED: %s was checked, ran and failed (%s): %s\n", e.ID, rc, what)
 			continue
 		}

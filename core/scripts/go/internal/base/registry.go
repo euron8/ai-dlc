@@ -29,7 +29,7 @@ var (
 func Register(v Verb) {
 	regMu.Lock()
 	defer regMu.Unlock()
-	name := strings.Join(strings.Fields(v.Name), " ")
+	name := strings.Join(FieldsAwk(v.Name), " ")
 	if name == "" || name != v.Name {
 		panic(fmt.Sprintf("base.Register: verb name %q is empty or not single-spaced words", v.Name))
 	}

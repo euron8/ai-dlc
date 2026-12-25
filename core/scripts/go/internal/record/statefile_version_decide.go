@@ -15,7 +15,7 @@ type StatefileStamp struct {
 }
 
 var (
-	statefileStampRE = regexp.MustCompile(`^(version|commit|skill_version|skill_commit|installed_at|upstream):[ \t]*([^ \t\r]*)`)
+	statefileStampRE = regexp.MustCompile(`^(version|commit|skill_version|skill_commit|installed_at|upstream):[[:space:]]*([^[:space:]]*)`)
 	// The first stamps were one line, "X.Y.Z @ <sha>".
 	statefileOldStampRE = regexp.MustCompile(`^[ \t]*([0-9]+\.[0-9]+\.[0-9]+)[ \t]+@[ \t]+([0-9A-Za-z-]+)[ \t\r]*$`)
 )

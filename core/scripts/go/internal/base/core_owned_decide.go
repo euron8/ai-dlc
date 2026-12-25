@@ -45,7 +45,7 @@ type coreFile struct {
 }
 
 var (
-	coreListOpen = regexp.MustCompile(`^core_manifest:[ \t\r]*$`)
+	coreListOpen = regexp.MustCompile(`^core_manifest:[ \t]*$`)
 	coreListItem = regexp.MustCompile(`^[ \t]*-[ \t]+(.*)$`)
 )
 
@@ -63,12 +63,12 @@ func coreEntries(text string) []string {
 			continue
 		}
 		if m := coreListItem.FindStringSubmatch(line); m != nil {
-			if e := strings.TrimRight(m[1], " \t\r"); e != "" {
+			if e := strings.TrimRight(m[1], Blanks); e != "" {
 				out = append(out, e)
 			}
 			continue
 		}
-		if line != "" && !strings.ContainsAny(line[:1], " \t\r") {
+		if line != "" && !IsBlank(line[0]) {
 			in = false
 		}
 	}
@@ -111,6 +111,8 @@ func coreSet(manifests []string, files map[string]coreFile) (globs []string, use
 		case !f.There:
 			tried = append(tried, m+" (missing)")
 			continue
+		case strings.Contains(f.Text, "\r"):
+			return nil, "", m + " holds a carriage return, so its entries cannot be told from their line ends"
 		case len(entries) == 0:
 			tried = append(tried, m+" (no core_manifest: list with an entry)")
 			continue
@@ -119,6 +121,9 @@ func coreSet(manifests []string, files map[string]coreFile) (globs []string, use
 			more := files[name]
 			if more.Fault != "" {
 				return nil, "", name + " cannot be read: " + more.Fault
+			}
+			if strings.Contains(more.Text, "\r") {
+				return nil, "", name + " holds a carriage return, so its entries cannot be told from their line ends"
 			}
 			entries = append(entries, coreEntries(more.Text)...)
 		}
@@ -147,8 +152,12 @@ func IsCore(globs []string, path string) (glob string, ok bool) {
 
 // coreMatch matches a whole path against a pattern the way a bash case pattern does: * is any run of
 // characters, / included; ? is one; [...] is one of a set, with ranges, negated by a leading ! or ^; a
-// backslash makes the next character plain; a [ that is never closed is plain.
+// backslash makes the next character plain; a [ that is never closed is plain. Where the locale would decide
+// how the pattern meets the path, coreMatchWide answers.
 func coreMatch(pat, s string) bool {
+	if strings.ContainsAny(pat, "?[") && !(coreASCII(pat) && coreASCII(s)) {
+		return coreMatchWide(pat, s)
+	}
 	p, i := 0, 0
 	star, mark := -1, 0 // after the last * seen, and how much of s it has taken
 	for i < len(s) {
@@ -176,6 +185,55 @@ func coreMatch(pat, s string) bool {
 	return p == len(pat)
 }
 
+func coreASCII(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
+}
+
+// coreMatchWide is coreMatch where the locale would decide the answer. A path that may be core is protected:
+// it takes the reading that makes the pattern match.
+func coreMatchWide(pat, s string) bool {
+	at := make([]bool, len(s)+1) // the offsets of s where the pattern read so far can end
+	at[0] = true
+	for p := 0; p < len(pat); {
+		next := make([]bool, len(s)+1)
+		if pat[p] == '*' {
+			for i, on := range at {
+				next[i] = on || i > 0 && next[i-1]
+			}
+			at, p = next, p+1
+			continue
+		}
+		end, set := p+1, pat[p] == '?'
+		any := set
+		if pat[p] == '[' {
+			if _, e, closed := coreBracket(pat, p, 0); closed {
+				end, set, any = e, true, !coreASCII(pat[p:e])
+			}
+		}
+		if pat[p] == '\\' && end < len(pat) {
+			p, end = p+1, end+1
+		}
+		for i := 0; i < len(s); i++ {
+			switch {
+			case !at[i]:
+			case !set:
+				next[i+1] = next[i+1] || s[i] == pat[p]
+			case s[i] < utf8.RuneSelf:
+				in := any
+				if !in {
+					in, _, _ = coreBracket(pat, p, rune(s[i]))
+				}
+				next[i+1] = next[i+1] || in
+			default:
+				_, n := utf8.DecodeRuneInString(s[i:])
+				next[i+1], next[i+n] = true, true
+			}
+		}
+		at, p = next, end
+	}
+	return at[len(s)]
+}
+
 // coreMatchOne matches the one-character element at pat[p:] with the character at s[i:].
 func coreMatchOne(pat string, p int, s string, i int) (nextP, nextS int, ok bool) {
 	r, n := utf8.DecodeRuneInString(s[i:])
@@ -196,9 +254,11 @@ func coreMatchOne(pat string, p int, s string, i int) (nextP, nextS int, ok bool
 }
 
 // coreBracket reads the set that opens at pat[p] and says whether r is in it. end is past the closing ].
+// A range is read toward the answer that keeps a path core in either reading.
 func coreBracket(pat string, p int, r rune) (in bool, end int, closed bool) {
 	q := p + 1
 	negate := q < len(pat) && (pat[q] == '!' || pat[q] == '^')
+	must := false // every reading of the set holds r
 	if negate {
 		q++
 	}
@@ -218,7 +278,10 @@ func coreBracket(pat string, p int, r rune) (in bool, end int, closed bool) {
 			return false, 0, false
 		}
 		if pat[q] == ']' && !first {
-			return in != negate, q + 1, true
+			if negate {
+				return !must, q + 1, true
+			}
+			return in, q + 1, true
 		}
 		lo, ok := next()
 		if !ok {
@@ -231,8 +294,11 @@ func coreBracket(pat string, p int, r rune) (in bool, end int, closed bool) {
 				return false, 0, false
 			}
 		}
-		if lo <= r && r <= hi {
-			in = true
+		if lo < utf8.RuneSelf && hi < utf8.RuneSelf && r < utf8.RuneSelf && lo != hi {
+			all, some := RangeEither(byte(lo), byte(hi), byte(r))
+			in, must = in || some, must || all
+		} else if lo <= r && r <= hi {
+			in, must = true, true
 		}
 	}
 }

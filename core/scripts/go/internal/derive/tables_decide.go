@@ -3,14 +3,16 @@ package derive
 import (
 	"sort"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // The read-only allowlist. A command whose first word is not here does not run; git is admitted only for
 // the subcommands below. The cd list names the commands whose every operand is a path (the chain reading).
 var (
-	allowedCmds   = strings.Fields("grep rg awk sed wc comm sort uniq cut head tail nl find ls cat diff shasum sha256sum basename dirname printf echo test git")
-	allowedGitSub = strings.Fields("grep log show diff ls-files rev-parse cat-file describe status")
-	cdListed      = strings.Fields("cat wc head cut nl comm sha256sum")
+	allowedCmds   = base.FieldsAwk("grep rg awk sed wc comm sort uniq cut head tail nl find ls cat diff shasum sha256sum basename dirname printf echo test git")
+	allowedGitSub = base.FieldsAwk("grep log show diff ls-files rev-parse cat-file describe status")
+	cdListed      = base.FieldsAwk("cat wc head cut nl comm sha256sum")
 )
 
 func inList(list []string, s string) bool {
@@ -71,7 +73,7 @@ func parseTables(options, endopts, never string) optTables {
 		key := f[0] + "|" + f[1] + "|" + f[2]
 		t.never[key] = f[3]
 		if _, ok := t.arity[key]; ok {
-			hits = append(hits, strings.TrimSpace(f[0]+" "+f[1])+" "+f[2])
+			hits = append(hits, base.TrimSpaceC(f[0]+" "+f[1])+" "+f[2])
 		}
 	}
 	if len(hits) > 0 {

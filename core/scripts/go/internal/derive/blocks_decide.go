@@ -162,6 +162,19 @@ func normLines(lines []string, chars bool) []string {
 	return out
 }
 
+// readable says whether the comparison can be made on the lines: a run that reads UTF-8 cannot trim a line that is
+// not UTF-8, so nothing is compared and there is no verdict. A run that reads bytes reads every line.
+func readable(lines []string, chars bool) bool {
+	if chars {
+		for _, l := range lines {
+			if !utf8.ValidString(l) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func sameLines(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

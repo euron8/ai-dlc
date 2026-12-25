@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -445,7 +446,7 @@ func partDocHunks(diff []byte) partDocScope {
 		if !strings.HasPrefix(l, "@@ ") {
 			continue
 		}
-		f := strings.Fields(l)
+		f := base.FieldsAwk(l)
 		if len(f) < 3 {
 			continue
 		}

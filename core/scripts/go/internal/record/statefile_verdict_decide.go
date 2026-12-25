@@ -34,7 +34,7 @@ func StatefileVerdictLine(r StatefileVerdictWrite) []byte {
 // asks for the earliest time must not lose one because another field is odd.
 func StatefileVerdictParse(data []byte) (rows []StatefileVerdictWrite, skipped int) {
 	for _, l := range splitLines(data) {
-		l = strings.TrimSpace(l)
+		l = strings.Trim(l, " \t\r\n") // what JSON allows around a value, and no other space
 		if l == "" {
 			continue
 		}

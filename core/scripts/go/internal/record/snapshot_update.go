@@ -320,7 +320,7 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		if newSize > oldSize {
 			m := base.Call(w, snapshotBudgetVerb, "--measure", cand)
 			if m.Exit != 0 {
-				return r.refuse("the budget measure could not run: "+strings.TrimSpace(snapshotCombined(m)), "")
+				return r.refuse("the budget measure could not run: "+base.TrimSpaceC(snapshotCombined(m)), "")
 			}
 			tok, ok1 := snapshotDigits(m.Values["tokens"])
 			bud, ok2 := snapshotDigits(m.Values["budget"])

@@ -8,7 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
+
+	"ai-dlc/internal/base"
 )
 
 const (
@@ -45,12 +46,12 @@ var windowNumber = regexp.MustCompile(`^([0-9]+\.?[0-9]*|\.[0-9]+)$`)
 // WindowParse reads a window as the harness spells it: "400k", "1m", or a plain number, where 100 to 1000
 // means thousands. "auto", nothing, and anything else are no window.
 func WindowParse(raw string) (int64, bool) {
-	s := strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
+	s := base.LowerASCII(strings.Map(func(r rune) rune {
+		if strings.ContainsRune(base.SpacesC, r) {
 			return -1
 		}
-		return unicode.ToLower(r)
-	}, raw)
+		return r
+	}, raw))
 	for suffix, unit := range map[string]float64{"m": 1000000, "k": 1000} {
 		if n, ok := strings.CutSuffix(s, suffix); ok {
 			if !windowNumber.MatchString(n) {
@@ -158,7 +159,7 @@ func windowDefined(raw, source string) WindowAnswer {
 
 // WindowFamily is the model family an id or alias belongs to.
 func WindowFamily(id string) string {
-	id = strings.ToLower(id)
+	id = base.LowerASCII(id)
 	for _, f := range []struct{ word, family string }{
 		{"fable", "FABLE"}, {"mythos", "FABLE"}, {"opus", "OPUS"}, {"sonnet", "SONNET"}, {"haiku", "HAIKU"},
 	} {
@@ -172,7 +173,7 @@ func WindowFamily(id string) string {
 // WindowAliasDefault is the window assumed for a model nothing declares. Only an id that is exactly an alias
 // has the large one: a full id without the [1m] suffix is the smaller variant.
 func WindowAliasDefault(id string) (int64, string) {
-	alias := strings.TrimSuffix(strings.ToLower(id), "[1m]")
+	alias := strings.TrimSuffix(base.LowerASCII(id), "[1m]")
 	switch alias {
 	case "fable", "opus", "sonnet":
 		return 1000000, "bare alias " + alias + " default"

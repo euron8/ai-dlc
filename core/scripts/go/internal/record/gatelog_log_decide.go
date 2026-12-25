@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // gatelogTitle is the log's first line, which its rotation leaves behind alone.
@@ -125,7 +127,7 @@ func gatelogFill(s *GatelogSection) {
 		if m := gatelogEntryRE.FindStringSubmatch(s.Heading); m != nil {
 			s.Entry = true
 			s.Sprint, _ = strconv.Atoi(m[1])
-			title := strings.TrimSpace(s.Heading[len(m[0]):])
+			title := base.TrimSpaceC(s.Heading[len(m[0]):])
 			for _, dash := range []string{"— ", "- "} {
 				title = strings.TrimPrefix(title, dash)
 			}
@@ -169,19 +171,19 @@ func gatelogFill(s *GatelogSection) {
 			s.Times = append(s.Times, t)
 		}
 		if stories && strings.HasPrefix(l, "  ") {
-			if name, state, ok := strings.Cut(strings.TrimSpace(l), ": "); ok {
-				s.Stories = append(s.Stories, GatelogStory{name, strings.TrimSpace(state)})
+			if name, state, ok := strings.Cut(base.TrimSpaceC(l), ": "); ok {
+				s.Stories = append(s.Stories, GatelogStory{name, base.TrimSpaceC(state)})
 			}
 			continue
 		}
 		stories = false
 		if m := gatelogFieldRE.FindStringSubmatch(l); m != nil {
-			v := strings.TrimSpace(m[2])
+			v := base.TrimSpaceC(m[2])
 			stories = m[1] == "story_status"
 			if gate, nonce, two := strings.Cut(v, " | nonce: "); m[1] == "Gate" && two {
-				v = strings.TrimSpace(gate)
+				v = base.TrimSpaceC(gate)
 				if s.Nonce == "" {
-					s.Nonce = strings.TrimSpace(nonce)
+					s.Nonce = base.TrimSpaceC(nonce)
 				}
 			}
 			if m[1] == "Gate" && s.Gate == "" {
@@ -195,7 +197,7 @@ func gatelogFill(s *GatelogSection) {
 func gatelogRow(l string) GatelogRow {
 	r := GatelogRow{Cells: gatelogCells(l, true)}
 	for i, c := range r.Cells {
-		r.Cells[i] = strings.TrimSpace(c)
+		r.Cells[i] = base.TrimSpaceC(c)
 	}
 	label := r.Cells[0]
 	if m := gatelogLabelRE.FindStringSubmatch(label); m != nil {

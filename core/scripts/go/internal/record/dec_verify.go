@@ -32,8 +32,9 @@ const (
 	decWeek       = 7 * 86400
 )
 
-var decScopeCiteRe = regexp.MustCompile("scope_confirmed_cite[*_`]*[ \t]*:[*_`]*[ \t]*[*_`]*(DP-[0-9]+-[0-9]+)([^0-9]|$)")
-var decAuthRe = regexp.MustCompile(`^[ \t]*timed_decision:[ \t]*(DP-[0-9]+-[0-9]+)([^0-9]|$)`)
+// White space in the two is the shell program's own class, so the Go counts the records it counts.
+var decScopeCiteRe = regexp.MustCompile("scope_confirmed_cite[*_`]*[[:space:]]*:[*_`]*[[:space:]]*[*_`]*(DP-[0-9]+-[0-9]+)([^0-9]|$)")
+var decAuthRe = regexp.MustCompile(`^[[:space:]]*timed_decision:[[:space:]]*(DP-[0-9]+-[0-9]+)([^0-9]|$)`)
 
 // DecPendingPaths are the two escalation files a decision is read from when the caller names none.
 func DecPendingPaths(w base.World) []string {
@@ -92,7 +93,7 @@ func (a decAnswer) values() map[string]string {
 		v["heading"], v["reply"] = a.Heading, strings.Join(a.Reply, "\n")
 	}
 	if a.Outcome == DecReleased || a.Outcome == DecActFailed {
-		f := strings.Fields(a.Line)
+		f := base.FieldsAwk(a.Line)
 		if len(f) >= 3 {
 			v["shown"], v["stated"] = f[1], f[2]
 		}
@@ -417,7 +418,7 @@ func (r *decRun) ask(acted []string, want string, bound bool) bool {
 	}
 	said := r.l1
 	if said == "" {
-		said = strings.TrimSpace(string(res.PrintedErr))
+		said = base.TrimSpaceC(string(res.PrintedErr))
 	}
 	if said == "" {
 		said = "no answer"
@@ -439,7 +440,7 @@ func decAnsweredBy(rep decReply) decAnswer {
 // decision is the answer.
 func (r *decRun) spoke() (decAnswer, bool) {
 	from := ""
-	if f := strings.Fields(r.l1); len(f) >= 2 {
+	if f := base.FieldsAwk(r.l1); len(f) >= 2 {
 		if sec, ok := decEpoch(f[1]); ok {
 			from = decISO(sec - 300)
 		}
@@ -512,7 +513,7 @@ func (r *decRun) verifyCore() decAnswer {
 	if !r.matched {
 		return r.nomatch()
 	}
-	f := strings.Fields(r.l1)
+	f := base.FieldsAwk(r.l1)
 	act := f[len(f)-1]
 	if len(f) < 4 || !decActBefore(act, started) {
 		tail := ", with its --release"
@@ -530,14 +531,14 @@ func (r *decRun) verifyCore() decAnswer {
 		// An act already performed that cannot be undone stands. The reply is shown; its remedy is a
 		// decision of its own.
 		for _, rep := range after {
-			notes = append(notes, "LATE-OPERATOR-RECORD "+decFirstWord(rep.Heading)+" "+rep.Heading)
+			notes = append(notes, "LATE-OPERATOR-RECORD "+decToSpace(rep.Heading)+" "+rep.Heading)
 			for _, l := range rep.Body {
 				notes = append(notes, "BODY "+l)
 			}
 		}
 	} else if rep, open := decLateOpen(after, r.e, r.id, r.lits); open {
 		a := decAnsweredBy(rep)
-		return decRefuse("TIMED-LATE-ANSWER "+decFirstWord(rep.Heading)+" the operator answered "+r.id+" after it proceeded ("+rep.Heading+"). When the reply is the recommended literal itself write **Late answer:** with that heading in its entry; when it agrees in other words quote it as **Operator authorization:** in place of the timed line; when it disagrees write **Reversed:** and undo the change", a.More...)
+		return decRefuse("TIMED-LATE-ANSWER "+decToSpace(rep.Heading)+" the operator answered "+r.id+" after it proceeded ("+rep.Heading+"). When the reply is the recommended literal itself write **Late answer:** with that heading in its entry; when it agrees in other words quote it as **Operator authorization:** in place of the timed line; when it disagrees write **Reversed:** and undo the change", a.More...)
 	}
 	if n := decAdvise(r.hists, r.late); n != "" {
 		notes = append(notes, n)

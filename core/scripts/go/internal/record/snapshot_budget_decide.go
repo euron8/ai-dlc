@@ -2,22 +2,21 @@ package record
 
 import (
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
-// snapshotMeasureTrim is what the conservation rule trims from a line before it measures it.
-const snapshotMeasureTrim = " \t\r"
-
 // snapshotLostLines counts the old snapshot's lines of at least SnapshotConservationMinBytes bytes, trimmed
-// of space, tab and carriage return, that the candidate no longer holds. With none lost the conservation
+// of space and tab, that the candidate no longer holds. With none lost the conservation
 // rule is not asked.
 func snapshotLostLines(old, cand []string) int {
 	have := map[string]bool{}
 	for _, l := range cand {
-		have[strings.Trim(l, snapshotMeasureTrim)] = true
+		have[base.TrimBlank(l)] = true
 	}
 	n := 0
 	for _, l := range old {
-		if t := strings.Trim(l, snapshotMeasureTrim); len(t) >= SnapshotConservationMinBytes && !have[t] {
+		if t := base.TrimBlank(l); len(t) >= SnapshotConservationMinBytes && !have[t] {
 			n++
 		}
 	}
@@ -166,7 +165,7 @@ func snapshotBudget(cand []string, payload []string, size, target int64, now str
 		for j := i; j <= end; j++ {
 			sz += int64(len(cand[j])) + 1
 			l := cand[j]
-			if HandoffRecordLine(l) || strings.Contains(strings.ToLower(l), "operator source:") || added[l] || (unstamped && SnapshotBranchLine(l)) {
+			if HandoffRecordLine(l) || strings.Contains(base.LowerASCII(l), "operator source:") || added[l] || (unstamped && SnapshotBranchLine(l)) {
 				pinned = true
 			}
 		}

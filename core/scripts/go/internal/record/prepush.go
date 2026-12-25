@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"ai-dlc/internal/base"
@@ -75,7 +74,7 @@ func prepushHead(w base.World, dir, head string) (string, error) {
 		return head, nil
 	}
 	out := base.Git(w, dir, "rev-parse", "--verify", "-q", "HEAD")
-	got := strings.TrimSpace(string(out.Stdout))
+	got := base.TrimSpaceC(string(out.Stdout))
 	if out.Err != nil {
 		return "", out.Err
 	}

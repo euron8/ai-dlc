@@ -40,7 +40,7 @@ func GitCommonDir(w base.World, dir string) (string, error) {
 	}
 	got := strings.TrimRight(string(out.Stdout), "\n")
 	if out.Exit != 0 || got == "" {
-		return "", errors.New("git rev-parse --git-common-dir: " + strings.TrimSpace(string(out.Stderr)))
+		return "", errors.New("git rev-parse --git-common-dir: " + base.TrimSpaceC(string(out.Stderr)))
 	}
 	if !filepath.IsAbs(got) {
 		return "", errors.New("git rev-parse --git-common-dir answered a path that is not absolute: " + got)

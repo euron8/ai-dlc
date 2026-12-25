@@ -68,7 +68,8 @@ func SprintEdges(w base.World, tree string) ([]SprintEdge, error) {
 			ee.Resolved, _ = sprintResolveOn(w, s, tree, SprintImplementation, e, f.Sprint)
 		}
 		if ee.Resolved != "" {
-			ee.Text, ee.Readable = sprintReadText(w, sprintUnder(tree, ee.Resolved))
+			text, readable := sprintReadText(w, sprintUnder(tree, ee.Resolved))
+			ee.Text, ee.Readable = sprintFold(text), readable
 		}
 		entries = append(entries, ee)
 	}

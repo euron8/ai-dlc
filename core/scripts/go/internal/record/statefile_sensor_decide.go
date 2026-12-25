@@ -46,13 +46,13 @@ func statefileCount(s string) StatefileCount {
 }
 
 // StatefileSensorParse reads the sensor's file: "key=value" lines, the first of a key counts, and a value may
-// hold "=".
+// hold "=". A value is taken as it stands: one with white space at an end is no level and no count.
 func StatefileSensorParse(data []byte) StatefileSensor {
 	kv := map[string]string{}
 	for _, l := range splitLines(data) {
 		k, v, ok := strings.Cut(l, "=")
 		if _, have := kv[k]; ok && !have {
-			kv[k] = strings.TrimSpace(v)
+			kv[k] = v
 		}
 	}
 	s := StatefileSensor{

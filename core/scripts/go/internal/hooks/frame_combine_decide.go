@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"ai-dlc/internal/base"
 )
 
 // FrameContextCap is the most characters of joined context the harness delivers whole for one event. A
@@ -102,7 +104,7 @@ func (t *frameTotal) add(r frameResult) {
 
 // frameIsObject says whether b is one JSON object: a tool's input is never anything else.
 func frameIsObject(b []byte) bool {
-	return json.Valid(b) && strings.HasPrefix(strings.TrimSpace(string(b)), "{")
+	return json.Valid(b) && strings.HasPrefix(base.TrimSpaceC(string(b)), "{")
 }
 
 // denied says whether any row so far denied: phase 2 does not start, and a phase-2 deny ends it.

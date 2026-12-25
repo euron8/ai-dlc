@@ -6,6 +6,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // TranscriptOptions says which lines of a session transcript a reader wants. The zero value keeps every line
@@ -130,7 +132,7 @@ func transcriptEachLine(data []byte, f func(n int, line []byte)) {
 		} else {
 			data = nil
 		}
-		if len(bytes.TrimSpace(line)) > 0 {
+		if len(bytes.Trim(line, base.SpacesC)) > 0 {
 			f(n, line)
 		}
 	}
@@ -138,7 +140,7 @@ func transcriptEachLine(data []byte, f func(n int, line []byte)) {
 
 // transcriptObject reads one JSON object; ok is false for anything else, null included.
 func transcriptObject(raw []byte) (map[string]json.RawMessage, bool) {
-	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '{' {
+	if t := bytes.TrimLeft(raw, base.SpacesC); len(t) == 0 || t[0] != '{' {
 		return nil, false
 	}
 	var m map[string]json.RawMessage

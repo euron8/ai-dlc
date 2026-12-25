@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // CiteKind says what an item was read from.
@@ -91,7 +93,7 @@ func citeShowEntries(cites []string) []string {
 	var out []string
 	for _, group := range cites {
 		for _, c := range strings.FieldsFunc(group, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' }) {
-			if c = strings.TrimSpace(c); c != "" {
+			if c = base.TrimSpaceC(c); c != "" {
 				out = append(out, c)
 			}
 		}

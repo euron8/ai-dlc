@@ -3,6 +3,8 @@ package jointest
 import (
 	"regexp"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // goTree is where the entry files are, from the root of a project with AI/DLC installed. Built from its
@@ -62,7 +64,7 @@ func FindCommands(text string) []Command {
 			if rest != "" && rest[0] != ' ' && rest[0] != '\t' {
 				rest = "" // the name ran straight into something else: no words follow
 			}
-			for n, w := range strings.Fields(rest) {
+			for n, w := range base.FieldsAwk(rest) {
 				w = unquoted(w)
 				plain := strings.TrimRight(w, "`'\".,;:)]}")
 				if !wordRE.MatchString(plain) {

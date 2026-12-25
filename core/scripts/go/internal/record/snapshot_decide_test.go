@@ -621,7 +621,7 @@ func TestSnapshotPayloadAndSurvivors(t *testing.T) {
 		want      int
 	}{
 		{"a long line gone", []string{long, "x"}, []string{"x"}, 1},
-		{"a long line kept with other blanks around it", []string{long}, []string{"\t " + long + " \r"}, 0},
+		{"a long line kept with a carriage return after it", []string{long}, []string{"\t " + long + " \r"}, 1},
 		{"a line of 19 bytes gone", []string{"1234567890123456789"}, nil, 0},
 		{"a line of 20 bytes gone", []string{"12345678901234567890"}, nil, 1},
 		{"20 bytes only with its blanks", []string{"  123456789012345678\t"}, nil, 0},

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"ai-dlc/internal/base"
 )
 
 // The three limits of the audit and the variables that set them.
@@ -214,7 +216,7 @@ func auditMember(file string, recs []rec, o Origin, lim Limits, t *tally) {
 		if errText, ok := jsString(a["stderr"]); !ok || !hookHoldRe.MatchString(errText) {
 			continue
 		}
-		dur, err := strconv.ParseFloat(strings.TrimSpace(string(a["durationMs"])), 64)
+		dur, err := strconv.ParseFloat(base.TrimSpaceC(string(a["durationMs"])), 64)
 		if err != nil || !(dur > 0) {
 			continue
 		}

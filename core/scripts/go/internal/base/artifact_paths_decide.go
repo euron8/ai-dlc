@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -251,10 +250,10 @@ func decideArtifactConsumerSyntax(f artifactFiles) ([]string, error) {
 		if strings.HasPrefix(l, header) {
 			say("carries the header line '%s' that is not exactly '%s', so it is not read. Put the header alone on its line and each id beneath it, indented exactly two spaces.", artifactShown(l), header)
 		}
-		if strings.TrimSpace(l) == "" {
+		if TrimSpaceC(l) == "" {
 			continue
 		}
-		if first, _ := utf8.DecodeRuneInString(l); !unicode.IsSpace(first) {
+		if !IsSpaceC(l[0]) {
 			inBlock = false
 		}
 		if inBlock && !artifactIsEntry(l) {
@@ -326,28 +325,22 @@ func artifactScanRootsOf(text string) []string {
 func artifactConsumerPath(contract string) string {
 	for _, l := range artifactLines(contract) {
 		if v, ok := strings.CutPrefix(l, "consumer_artifact_paths_file:"); ok {
-			return strings.ReplaceAll(strings.TrimSpace(v), `"`, "")
+			return strings.ReplaceAll(TrimSpaceC(v), `"`, "")
 		}
 	}
 	return ""
 }
 
 // artifactCanMask: one filename part that carries a sprint token of its own. Without one it would mask
-// nothing. id is already lowercased.
+// nothing. id is already lowercased. A character that either reading refuses refuses the id.
 func artifactCanMask(id string) bool {
-	bad := strings.ContainsFunc(id, func(r rune) bool { return r == '/' || unicode.IsSpace(r) || unicode.IsControl(r) })
+	bad := strings.ContainsFunc(id, func(r rune) bool { return r == '/' || r <= ' ' || r >= 0x7F && r <= 0xA0 || r == 0xAD })
 	return !bad && SprintToken(id)
 }
 
 // artifactLower lowers ASCII letters only, so every byte keeps its place.
 func artifactLower(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + 'a' - 'A'
-		}
-	}
-	return string(b)
+	return LowerASCII(s)
 }
 
 // The sprint-token rules. Each function reads ONE component of a path. The plain form reads the name of a
