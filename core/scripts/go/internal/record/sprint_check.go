@@ -29,13 +29,13 @@ func sprintDefers(w base.World, file string) (ids []string, why string) {
 	r := base.Call(w, sprintDefersVerb, "--list-defers", file)
 	if r.Exit != 0 {
 		first := "no message"
-		if lines := strings.Split(strings.TrimSpace(string(r.PrintedErr)), "\n"); lines[0] != "" {
+		if lines := strings.Split(base.TrimSpaceC(string(r.PrintedErr)), "\n"); lines[0] != "" {
 			first = lines[0]
 		}
 		return nil, fmt.Sprintf("exit %d: %s", r.Exit, first)
 	}
 	for _, id := range strings.Split(r.Values["defer_ids"], "\n") {
-		if id = strings.TrimSpace(id); id != "" {
+		if id = base.TrimSpaceC(id); id != "" {
 			ids = append(ids, id)
 		}
 	}

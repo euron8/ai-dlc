@@ -6,11 +6,11 @@ import "strings"
 // the `version:` line of the installed stamp in a project. ok is false when the text holds none.
 func versionFrom(l Layout, text string) (version string, ok bool) {
 	if l == Distribution {
-		version = strings.TrimSpace(text)
+		version = TrimSpaceC(text)
 	} else {
 		for _, line := range strings.Split(text, "\n") {
 			if rest, found := strings.CutPrefix(line, "version:"); found {
-				version = strings.TrimSpace(rest)
+				version = TrimSpaceC(rest)
 				break
 			}
 		}

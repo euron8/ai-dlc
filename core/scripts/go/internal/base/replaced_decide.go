@@ -68,7 +68,7 @@ func matchOld(olds []string, name string) (old string, ok bool) {
 // value each takes), else the row with Form "", and no argument of the old line is
 // passed on. ok is false for no row, a row with an empty Verb, or more than one candidate.
 func PickReplacement(rows []Replacement, args string) (r Replacement, whole, ok bool) {
-	args = strings.TrimSpace(args)
+	args = TrimSpaceC(args)
 	var cands []Replacement
 	if args != "" {
 		for _, row := range rows {
@@ -87,7 +87,7 @@ func PickReplacement(rows []Replacement, args string) (r Replacement, whole, ok 
 	for _, row := range rows {
 		forms[row.Form] = true
 	}
-	first := modeWord(strings.Fields(args), forms)
+	first := modeWord(FieldsAwk(args), forms)
 	if first != "" {
 		for _, row := range rows {
 			if row.Form == first {

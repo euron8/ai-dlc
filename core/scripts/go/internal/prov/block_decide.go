@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"regexp"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // Block is one provenance block found in a text.
@@ -32,7 +34,7 @@ func Blocks(s Schema, text string) []Block {
 func HasMarker(s Schema, text string) bool { return strings.Contains(text, s.Marker) }
 
 // closeWord is the first word of the envelope's closing text: what ends a loose block.
-func closeWord(s Schema) string { return strings.Fields(s.Close)[0] }
+func closeWord(s Schema) string { return base.FieldsAwk(s.Close)[0] }
 
 // LooseBlocks is the loose reading, the one the hand readers of pass files use: a block opens on any line
 // that holds the marker and closes on the next line that holds the first word of the closing text; its

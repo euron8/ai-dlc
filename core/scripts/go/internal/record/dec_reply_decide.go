@@ -3,6 +3,8 @@ package record
 import (
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // What the operator wrote about a decision, read from the two histories the capture hooks keep.
@@ -20,11 +22,19 @@ type decReply struct {
 	Body    []string
 }
 
+// decFirstWord is the first word as the shell program's field split gives it: words end at a blank or a tab only.
 func decFirstWord(s string) string {
-	if f := strings.Fields(s); len(f) > 0 {
+	if f := base.FieldsAwk(s); len(f) > 0 {
 		return f[0]
 	}
 	return ""
+}
+
+// decToSpace is the text up to the first space, the whole text when there is none: the time of a heading as
+// the late lines print it.
+func decToSpace(s string) string {
+	word, _, _ := strings.Cut(s, " ")
+	return word
 }
 
 func decCut(s string, n int) string {
@@ -69,7 +79,7 @@ func decOwn(e DecHistEntry) []string {
 func decAnswers(e DecHistEntry, id string, isAnswer bool) bool {
 	for _, f := range e.Fields {
 		if !isAnswer && strings.HasPrefix(f, "- Pending decision: ") {
-			if w := strings.Fields(f); len(w) >= 4 && w[3] == id {
+			if w := base.FieldsAwk(f); len(w) >= 4 && w[3] == id {
 				return true
 			}
 		}
@@ -120,7 +130,7 @@ func decHistory(h decHists, id, from, to string, newest bool) []decReply {
 func decAgrees(body []string, id string, lits []string) bool {
 	one, n := "", 0
 	for _, l := range body {
-		if l = strings.TrimSpace(l); l != "" {
+		if l = base.TrimSpaceC(l); l != "" {
 			one = l
 			n++
 		}
@@ -129,7 +139,7 @@ func decAgrees(body []string, id string, lits []string) bool {
 		return false
 	}
 	if rest, ok := strings.CutPrefix(one, id+":"); ok {
-		one = strings.TrimLeft(rest, " \t\n\v\f\r")
+		one = base.TrimLeftSpaceC(rest)
 	}
 	one = strings.TrimSuffix(one, " (Recommended)")
 	for _, l := range lits {
@@ -192,7 +202,7 @@ func decAdvise(h decHists, late string) string {
 		if m = decNear(h.Requests, late, "", true); m == "" {
 			return ""
 		}
-		late = decFirstWord(m)
+		late = decToSpace(m)
 	}
 	line := "LATE-OPERATOR-RECORD " + late
 	if m != "" {

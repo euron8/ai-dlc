@@ -3,15 +3,18 @@ package record
 import (
 	"regexp"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
-// handoffRecordWords are the two words that open a handoff record line in the snapshot.
-const handoffRecordWords = "HANDOFF" + " " + "POINT"
+// handoffRecordWords are the two words that open a handoff record line in the snapshot, each letter in either case.
+const handoffRecordWords = "[Hh][Aa][Nn][Dd][Oo][Ff][Ff]" + " " + "[Pp][Oo][Ii][Nn][Tt]"
 
 // HandoffRecordPattern is the one grammar of a handoff record line: the record opens its own line, as a
 // heading, a bold lead-in, a list item or bare, in any letter case. A mention inside prose is not a record.
 // The stamp writer, the pending question and the snapshot's own writer all select record lines with it.
-const HandoffRecordPattern = `(?i)^[[:space:]]*(-[[:space:]]+)?(#{1,6}[[:space:]]*)?(\*\*)?` + handoffRecordWords
+// Its spaces are those of either locale, so a record line is one whichever locale wrote or reads it.
+const HandoffRecordPattern = `^` + base.SpaceEitherClass + `*(-` + base.SpaceEitherClass + `+)?(#{1,6}` + base.SpaceEitherClass + `*)?(\*\*)?` + handoffRecordWords
 
 var handoffRecordRE = regexp.MustCompile(HandoffRecordPattern)
 

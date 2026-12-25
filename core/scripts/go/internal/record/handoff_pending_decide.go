@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"ai-dlc/internal/base"
 )
 
 // The key that armed a pending handoff.
@@ -66,19 +68,35 @@ type handoffRouting struct {
 	Mention string `json:"handoff_mention_exclusion_pattern"`
 }
 
-// handoffPatterns compiles the two patterns of the declaration, matched in any letter case. ok is false when
-// the declaration is not JSON, either pattern is empty or either does not compile.
+// handoffPatterns compiles the two patterns of the declaration. The intent pattern, whose match holds a
+// handoff pending, is read with the spaces and letters of either locale. The mention pattern, whose match
+// releases, is read so that a request holds in either reading. ok is false when the declaration is not JSON,
+// either pattern is empty or either does not compile.
 func handoffPatterns(schema []byte) (intent, mention *regexp.Regexp, ok bool) {
 	var r handoffRouting
 	if json.Unmarshal(schema, &r) != nil || r.Intent == "" || r.Mention == "" {
 		return nil, nil, false
 	}
-	intent, err1 := regexp.Compile("(?i)" + r.Intent)
-	mention, err2 := regexp.Compile("(?i)" + r.Mention)
+	intent, err1 := regexp.Compile("(?i)" + strings.ReplaceAll(r.Intent, "[[:space:]]", base.SpaceEitherClass))
+	mention, err2 := handoffMention(r.Mention)
 	if err1 != nil || err2 != nil {
 		return nil, nil, false
 	}
 	return intent, mention, true
+}
+
+// handoffNothing matches no text.
+var handoffNothing = regexp.MustCompile(`[^\x00-\x{10FFFF}]`)
+
+func handoffMention(expr string) (*regexp.Regexp, error) {
+	if _, err := regexp.Compile(expr); err != nil {
+		return nil, err
+	}
+	folded, err := base.FoldASCII(expr)
+	if err != nil {
+		return handoffNothing, nil
+	}
+	return regexp.Compile(folded)
 }
 
 var (

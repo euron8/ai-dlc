@@ -263,7 +263,7 @@ func (p *frameShellParser) list(closer byte, first string) bool {
 			return false
 		}
 		cur.After = after
-		cur.Raw = strings.TrimSpace(p.src[curStart:p.pos])
+		cur.Raw = strings.Trim(p.src[curStart:p.pos], " \t\n")
 		empty := len(cur.Words) == 0 && len(cur.Assign) == 0 && len(cur.Redirs) == 0
 		for _, w := range cur.Wrap {
 			empty = empty && frameShellKeywords[w]
@@ -336,7 +336,7 @@ func (p *frameShellParser) list(closer byte, first string) bool {
 		}
 		c := p.src[p.pos]
 		switch {
-		case c == ' ' || c == '\t' || c == '\r':
+		case c == ' ' || c == '\t': // a carriage return is no blank: it is part of a word, a heredoc tag included
 			p.pos++
 		case c == '\\' && p.at("\\\n"):
 			p.pos += 2
@@ -664,7 +664,7 @@ func (p *frameShellParser) heredocs(closer byte) {
 			if h.strip {
 				probe = strings.TrimLeft(line, "\t")
 			}
-			if probe == h.tag {
+			if probe == h.tag || line == h.tag { // a tag led by a tab ends at the line that is the tag as written
 				closed = true
 				break
 			}
@@ -1216,7 +1216,7 @@ loop:
 			p.depth--
 			text.WriteString(p.src[start:p.pos])
 			w.Expands, any = true, true
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+		case c == ' ' || c == '\t' || c == '\n':
 			break loop
 		case c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>':
 			break loop

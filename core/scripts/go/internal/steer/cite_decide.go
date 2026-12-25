@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"ai-dlc/internal/record"
 )
@@ -29,10 +30,19 @@ const (
 	CitePruned        = "NOMATCH-TRANSCRIPT-PRUNED"
 )
 
-// QuoteNormal is a quote as it is compared: every run of white space one space, the ends trimmed, lower case.
+// QuoteNormal is a quote as it is compared: every run of white space one space, the ends trimmed, lower case. The
+// lower case is the one the citation rules were written for, in which U+0130 becomes an i and a combining dot.
+// There U+03A3 becomes one of two letters by its place in a word; here it is left as it is, so that a text
+// holding it equals no quote written with either of them, and a quote holding it is refused (citer.pair).
 func QuoteNormal(s string) string {
-	return strings.ToLower(strings.Trim(spaceRunRe.ReplaceAllString(s, " "), " "))
+	parts := strings.Split(strings.Trim(spaceRunRe.ReplaceAllString(s, " "), " "), capitalSigma)
+	for i, p := range parts {
+		parts[i] = strings.ToLower(strings.ReplaceAll(p, "\u0130", "i\u0307"))
+	}
+	return strings.Join(parts, capitalSigma)
 }
+
+const capitalSigma = "\u03a3"
 
 // QuoteLength is a text's length in UTF-16 code units, the unit CiteFloor is stated in.
 func QuoteLength(s string) int { return len(utf16.Encode([]rune(s))) }
@@ -53,8 +63,12 @@ func AuthRowSegments(line string) []string {
 
 // AuthRowQuote is the quote an operator-authorization line cites: its first quoted segment long enough to
 // verify. A line with no quoted segment gives what follows its first `|`, trimmed. When no segment is long
-// enough it gives the longest, so that a message can name something the reader finds in the file.
+// enough it gives the longest, so that a message can name something the reader finds in the file. A line that
+// is not UTF-8 text gives "", which is under every floor: its length and its white space cannot be read.
 func AuthRowQuote(line string) string {
+	if !utf8.ValidString(line) {
+		return ""
+	}
 	segs := AuthRowSegments(line)
 	if len(segs) == 0 {
 		rest := line

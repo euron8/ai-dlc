@@ -6,7 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
+
+	"ai-dlc/internal/base"
 )
 
 const (
@@ -24,7 +25,7 @@ var provenanceHex = regexp.MustCompile(`^[0-9a-f]{2,}$`)
 func provenanceNewest(store []byte) string {
 	lines := strings.Split(string(store), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if f := strings.Fields(lines[i]); len(f) > 0 && provenanceHex.MatchString(f[len(f)-1]) {
+		if f := base.FieldsAwk(lines[i]); len(f) > 0 && provenanceHex.MatchString(f[len(f)-1]) {
 			return f[len(f)-1]
 		}
 	}
@@ -57,7 +58,7 @@ func provenanceWord(s string) string {
 		return "unknown"
 	}
 	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
+		if r < 0x80 && (base.IsSpaceC(byte(r)) || base.IsCntrlC(byte(r))) {
 			return '_'
 		}
 		return r

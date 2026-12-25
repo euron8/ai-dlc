@@ -88,15 +88,6 @@ func TestInflightParseAsTheOldReader(t *testing.T) {
 			got = append(got, "R\t"+strings.Join(r.Cells[:n], "\t"))
 		}
 		want := strings.Split(strings.TrimSuffix(string(out.Stdout), "\n"), "\n")
-		if name == "status not last" {
-			// The old reader knows no header here, so it drops the bare row with it and counts nothing; ours
-			// takes the header, so the row is a data row. Neither reads it as in flight: the last cell is
-			// not the status.
-			if !reflect.DeepEqual(want, []string{"1", "0"}) || !reflect.DeepEqual(got, []string{"1", "1"}) {
-				t.Errorf("%s: got %q, the old reader %q", name, got, want)
-			}
-			continue
-		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %q, the old reader %q", name, got, want)
 		}

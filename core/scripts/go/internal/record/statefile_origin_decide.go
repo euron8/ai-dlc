@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // StatefileOrigin is the harness-origin declaration: how a prompt the harness raised itself opens. Its
@@ -26,7 +28,7 @@ func StatefileOriginParse(data []byte) (StatefileOrigin, error) {
 			From  string `json:"agent_message_from"`
 		} `json:"handback"`
 	}
-	if !strings.HasPrefix(strings.TrimSpace(string(data)), "{") || json.Unmarshal(data, &raw) != nil {
+	if !strings.HasPrefix(base.TrimSpaceC(string(data)), "{") || json.Unmarshal(data, &raw) != nil {
 		return StatefileOrigin{}, StatefileMalformed
 	}
 	o := StatefileOrigin{Frame: raw.Handback.Frame, AgentMessageFrom: raw.Handback.From}

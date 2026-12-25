@@ -266,16 +266,14 @@ func partDiffInsert(s []string, after func(a, b string) bool) {
 	}
 }
 
-var partDiffNumber = regexp.MustCompile(`^[ \t]*[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?[ \t]*$`)
-
-// partDiffAfter is the order of keys and files inside a part: bytes, except that two names that are both plain
-// numbers (`9` and `10` at the root) are ordered as numbers. Every manifest written before this package orders
-// them so, and a merge compares the bytes.
+// partDiffAfter is the order of keys and files inside a part: bytes, except that two names that are both
+// numbers (`9` and `10` at the root), as partRunNumberOf reads one, are ordered as
+// numbers. Every manifest written before this package orders them so, and a merge compares the bytes.
 func partDiffAfter(a, b string) bool {
-	if partDiffNumber.MatchString(a) && partDiffNumber.MatchString(b) {
-		x, _ := strconv.ParseFloat(strings.Trim(a, " \t"), 64)
-		y, _ := strconv.ParseFloat(strings.Trim(b, " \t"), 64)
-		return x > y
+	if x, ok := partRunNumberOf(a); ok {
+		if y, ok := partRunNumberOf(b); ok {
+			return x > y
+		}
 	}
 	return a > b
 }

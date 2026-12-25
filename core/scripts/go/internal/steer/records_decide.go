@@ -73,7 +73,7 @@ func trimSpace(s string) string { return strings.TrimFunc(s, isSpace) }
 
 // jsString is a JSON string's text; ok is false for any other value.
 func jsString(raw json.RawMessage) (string, bool) {
-	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '"' {
+	if t := jsonTrim(raw); len(t) == 0 || t[0] != '"' {
 		return "", false
 	}
 	var s string
@@ -83,11 +83,11 @@ func jsString(raw json.RawMessage) (string, bool) {
 	return s, true
 }
 
-func jsTrue(raw json.RawMessage) bool { return string(bytes.TrimSpace(raw)) == "true" }
+func jsTrue(raw json.RawMessage) bool { return string(jsonTrim(raw)) == "true" }
 
 // jsSet: the value is there and is not null, false, zero or the empty string.
 func jsSet(raw json.RawMessage) bool {
-	switch t := string(bytes.TrimSpace(raw)); t {
+	switch t := string(jsonTrim(raw)); t {
 	case "", "null", "false", `""`, "0", "-0", "0.0":
 		return false
 	}
@@ -95,7 +95,7 @@ func jsSet(raw json.RawMessage) bool {
 }
 
 func jsObject(raw json.RawMessage) map[string]json.RawMessage {
-	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '{' {
+	if t := jsonTrim(raw); len(t) == 0 || t[0] != '{' {
 		return nil
 	}
 	var m map[string]json.RawMessage
@@ -106,7 +106,7 @@ func jsObject(raw json.RawMessage) map[string]json.RawMessage {
 }
 
 func jsList(raw json.RawMessage) ([]json.RawMessage, bool) {
-	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '[' {
+	if t := jsonTrim(raw); len(t) == 0 || t[0] != '[' {
 		return nil, false
 	}
 	var l []json.RawMessage
@@ -122,7 +122,7 @@ func jsText(raw json.RawMessage, indent bool) string {
 	if s, ok := jsString(raw); ok {
 		return s
 	}
-	if !jsSet(raw) && string(bytes.TrimSpace(raw)) != "0" {
+	if !jsSet(raw) && string(jsonTrim(raw)) != "0" {
 		return ""
 	}
 	var v any
@@ -241,3 +241,6 @@ func (r rec) typedText() string {
 	}
 	return strings.Join(parts, " ")
 }
+
+// jsonTrim is a raw JSON value without the white space JSON allows around it.
+func jsonTrim(raw []byte) []byte { return bytes.Trim(raw, " \t\n\r") }

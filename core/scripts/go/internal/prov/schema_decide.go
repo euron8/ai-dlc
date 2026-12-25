@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"ai-dlc/internal/base"
 )
 
 // SchemaFile is the schema's file name. In the distribution it sits under core/schemas, in a project
@@ -181,7 +183,7 @@ func ParseSchema(data []byte) (Schema, error) {
 	if !strings.Contains(s.Open, s.Marker) {
 		return Schema{}, fmt.Errorf("envelope.open does not hold envelope.marker")
 	}
-	if len(strings.Fields(s.Close)) == 0 {
+	if len(base.FieldsAwk(s.Close)) == 0 {
 		return Schema{}, fmt.Errorf("envelope.close holds no word")
 	}
 	if len(raw.KnownSkills) == 0 {

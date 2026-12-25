@@ -21,7 +21,7 @@ func auditGit(w World, dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git: %v", out.Err)
 	}
 	if out.Exit != 0 {
-		return "", fmt.Errorf("git exited %d: %s", out.Exit, strings.TrimSpace(string(out.Stderr)))
+		return "", fmt.Errorf("git exited %d: %s", out.Exit, TrimSpaceC(string(out.Stderr)))
 	}
 	return string(out.Stdout), nil
 }

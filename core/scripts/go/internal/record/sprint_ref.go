@@ -33,7 +33,7 @@ func (r *sprintRef) git(stdin []byte, args ...string) ([]byte, bool) {
 
 func (r *sprintRef) words(args ...string) ([]string, bool) {
 	out, ok := r.git(nil, args...)
-	return strings.Fields(string(out)), ok
+	return base.FieldsAwk(string(out)), ok
 }
 
 // sprintRefOpen resolves a ref to a commit of the tree's repository.

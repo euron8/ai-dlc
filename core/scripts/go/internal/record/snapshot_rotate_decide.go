@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // snapshotRotateKeep is how many entries stay in the history when the caller names no number.
@@ -103,7 +105,7 @@ func snapshotRotateCutHistory(history []byte, keep int) snapshotRotateCut {
 			if !snapshotRotateIsSection(line) {
 				cuts = append(cuts, at)
 			}
-		} else if strings.HasPrefix(strings.TrimLeft(line, " \t\r\v\f"), "[MOVED") {
+		} else if strings.HasPrefix(strings.TrimLeftFunc(line, base.IsSpaceEither), "[MOVED") {
 			unheaded++
 		}
 		at = end
@@ -140,7 +142,7 @@ func snapshotRotateCutHistory(history []byte, keep int) snapshotRotateCut {
 
 // snapshotRotateIsSection says whether a heading line is one of the snapshot's seven sections.
 func snapshotRotateIsSection(line string) bool {
-	name := strings.TrimRight(strings.TrimPrefix(line, "## "), " \t\r\n\v\f")
+	name := strings.TrimRightFunc(strings.TrimPrefix(line, "## "), base.IsSpaceEither)
 	for _, s := range SnapshotSections() {
 		if name == s {
 			return true

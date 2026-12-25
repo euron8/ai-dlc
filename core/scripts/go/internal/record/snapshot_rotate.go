@@ -154,7 +154,7 @@ func (r *snapshotRotation) askGit() error {
 		return out.Err
 	}
 	if out.Exit > 1 {
-		return errors.New("git check-ignore: " + strings.TrimSpace(string(out.Stderr)))
+		return errors.New("git check-ignore: " + base.TrimSpaceC(string(out.Stderr)))
 	}
 	r.ignored = out.Exit == 0
 	return nil
@@ -324,5 +324,5 @@ func snapshotRotateGitWhy(out base.Out) string {
 	if out.Err != nil {
 		return out.Err.Error()
 	}
-	return strings.TrimSpace(string(out.Stderr))
+	return base.TrimSpaceC(string(out.Stderr))
 }

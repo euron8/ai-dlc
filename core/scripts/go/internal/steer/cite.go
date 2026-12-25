@@ -80,6 +80,9 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 	if n := QuoteLength(needle); n < CiteFloor {
 		return refused(CiteShort, fmt.Sprintf("%s: the cited quote is %d character(s) after white space is collapsed and trimmed, under the floor of %d; a quote that short is carried by too many operator turns to be evidence of any one", CiteShort, n, CiteFloor))
 	}
+	if strings.Contains(needle, capitalSigma) {
+		return refused(CiteNoMatch, "the cited quote holds a capital sigma (U+03A3), whose lower case depends on its place in a word, so no record can be shown to carry it; cite words without it")
+	}
 	var at bound
 	if authorizedAt != "" {
 		// A time with no zone is UTC here: the window must not move with the machine the check runs on.

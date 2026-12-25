@@ -5,8 +5,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"ai-dlc/internal/base"
 )
@@ -35,7 +33,9 @@ const (
 	residuePrefix   = "fold-architecture-"
 )
 
-var retroPath = regexp.MustCompile(`(^|/)` + "docs" + `/retro/s\d+/retro\.md$`)
+// A digit is any decimal digit of Unicode and one line end may follow the name, as the program this stands beside
+// reads the path: a narrower pattern would leave such a retro without its requirements.
+var retroPath = regexp.MustCompile(`(^|/)` + "docs" + `/retro/s\p{Nd}+/retro\.md\n?$`)
 
 // IsRetroPath reports whether a path from the project root names a sprint's retro document.
 func IsRetroPath(fromRoot string) bool { return retroPath.MatchString(fromRoot) }
@@ -329,6 +329,5 @@ func capitalise(s string) string {
 	if s == "" {
 		return s
 	}
-	r, n := utf8.DecodeRuneInString(s)
-	return string(unicode.ToUpper(r)) + strings.ToLower(s[n:])
+	return base.UpperASCII(s[:1]) + base.LowerASCII(s[1:])
 }

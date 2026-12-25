@@ -3,6 +3,8 @@ package derive
 import (
 	"regexp"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // Which words of a command name files, and whether one of them is an upstream-owned file. The words come
@@ -31,7 +33,7 @@ var plainWordRE = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 
 // The first words that may change the directory or run another command: after one, nothing of a chain is
 // explained, because every operand is read as if it were relative to the root.
-var chainStops = strings.Fields("cd pushd popd builtin command eval exec source . time if then elif else while until do for case select function coproc")
+var chainStops = base.FieldsAwk("cd pushd popd builtin command eval exec source . time if then elif else while until do for case select function coproc")
 
 const spaceSet = " \t\n\v\f\r"
 

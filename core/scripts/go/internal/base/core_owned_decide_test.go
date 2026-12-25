@@ -21,7 +21,7 @@ func TestCoreEntries(t *testing.T) {
 		{"a blank or indented line does not", "core_manifest: \n  - a\n\n  # note\n\t- b\n", []string{"a", "b"}},
 		{"an item with no text", "core_manifest:\n  -  \n  - a\n", []string{"a"}},
 		{"two lists", "core_manifest:\n - a\nx\ncore_manifest:\n - b\n", []string{"a", "b"}},
-		{"carriage returns", "core_manifest:\r\n  - a\r\n\r\n  - b\r\n", []string{"a", "b"}},
+		{"carriage returns", "core_manifest:\r\n  - a\r\n\r\n  - b\r\n", nil}, // the key is not alone on its line
 	} {
 		if got := coreEntries(c.text); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
@@ -79,6 +79,10 @@ func TestCoreSet(t *testing.T) {
 		{"core manifest leaves the fixture list alone", map[string]coreFile{coreManifests[0]: there(list), beside: broken}, []string{steps}, coreManifests[0]},
 		{"a fixture list alone is no manifest", map[string]coreFile{beside: there(fixtures)}, nil, ""},
 		{"a named class", map[string]coreFile{coreManifests[0]: there("core_manifest:\n - a[[:alpha:]]\n")}, nil, ""},
+		{"carriage returns at the line ends", map[string]coreFile{coreManifests[0]: there("core_manifest:\r\n  - steps/*.md\r\n"), coreManifests[1]: there(list)}, nil, ""},
+		{"a carriage return after one entry", map[string]coreFile{coreManifests[0]: there("core_manifest:\n  - steps/*.md\r\n  - b\n")}, nil, ""},
+		{"a carriage return in a manifest with no list", map[string]coreFile{coreManifests[0]: there("none\r\n"), coreManifests[1]: there(list)}, nil, ""},
+		{"a carriage return in the fixture list", map[string]coreFile{coreManifests[2]: there(sites), beside: there("core_manifest:\r\n  - core/fixtures/one/**\r\n")}, nil, ""},
 	} {
 		globs, used, why := coreSet(coreManifests, c.files)
 		if !reflect.DeepEqual(globs, c.globs) || used != c.used || (why == "") != (c.globs != nil) {

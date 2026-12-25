@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // PartSubjectWhole is the heading of a part that is a whole file.
@@ -84,8 +86,12 @@ func PartSubjectManifestParse(data []byte) (m PartSubjectManifest) {
 		case "base":
 			partSectionFirst(&m.Base, v)
 		case "file":
-			stem, path, _ := strings.Cut(strings.Trim(v, " \t"), " ")
-			m.Files = append(m.Files, PartSubjectFile{stem, strings.TrimLeft(path, " \t")})
+			// The first blank, a space or a tab, ends the stem: the Go gives the shell program's answer.
+			stem, path := base.TrimBlank(v), ""
+			if i := strings.IndexAny(stem, base.Blanks); i >= 0 {
+				stem, path = stem[:i], strings.TrimLeft(stem[i:], base.Blanks)
+			}
+			m.Files = append(m.Files, PartSubjectFile{stem, path})
 		}
 	}
 	return m

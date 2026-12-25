@@ -41,7 +41,7 @@ type sprintRollStep struct {
 	Freeze     []byte
 }
 
-var sprintBmadKeyRE = regexp.MustCompile(`(?m)^development_status:(?:[ \t]*$|[ \t]*\{|[ \t]*#|[ \t]+\S)`)
+var sprintBmadKeyRE = regexp.MustCompile(`(?m)^development_status:(?:[ \t]*$|[ \t]*\{|[ \t]*#|[ \t]+[^` + sprintPySpace + `])`)
 
 // sprintIsBmadCopy reports whether a file in a freeze slot is a planner's own status file: no top-level
 // sprint key and a column-0 development_status key. A file with a sprint key is a freeze whatever else it

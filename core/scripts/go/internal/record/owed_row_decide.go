@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // The record of derivations a pull left broken: one row a line, tab-separated, appended by the update and
@@ -64,12 +65,15 @@ func owedRowOf(f []string, at int) OwedRow {
 func owedBlankLine(l string) bool { return strings.Trim(l, " \t\n\v\f\r") == "" }
 
 // OwedParse reads the record's text: its rows in file order. A blank line is skipped; one line that is no
-// row refuses the whole record, and the error names it.
+// row refuses the whole record, and the error names it. So does a line that is not UTF-8 text.
 func OwedParse(text string) ([]OwedRow, error) {
 	var rows []OwedRow
 	for i, l := range owedLines(text) {
 		if owedBlankLine(l) {
 			continue
+		}
+		if !utf8.ValidString(l) {
+			return nil, fmt.Errorf("line %d is malformed: it is not UTF-8 text", i+1)
 		}
 		f := strings.Split(l, "\t")
 		if why := owedShape(f); why != "" {

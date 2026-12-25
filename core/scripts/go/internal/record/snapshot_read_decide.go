@@ -3,6 +3,9 @@ package record
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
+
+	"ai-dlc/internal/base"
 )
 
 // SnapshotSectionSpan is one second-level section of a snapshot: where its heading is and where it ends.
@@ -172,25 +175,35 @@ func snapshotNamesPos(lower string) bool {
 // snapshotReadsAsPos says whether a line reads as a position line to any reader arm: the key is named
 // before the line's first colon, with any bullet character or none.
 func snapshotReadsAsPos(line string) bool {
-	t := strings.ToLower(line)
+	t := base.LowerASCII(line)
 	i := strings.Index(t, ":")
 	return i >= 0 && snapshotNamesPos(t[:i])
 }
 
 // snapshotCountedPos says whether a line is a position bullet the readers count: a dash bullet naming the key
-// before its first colon, with no label word before that colon.
-func snapshotCountedPos(line string) bool { return snapshotCountedBy(line, snapshotNamesPos) }
+// before its first colon, with no label word before that colon. lead is as snapshotCountedBy takes it.
+func snapshotCountedPos(line, lead string) bool {
+	return snapshotCountedBy(line, lead, snapshotNamesPos)
+}
 
 // snapshotCountedBy says whether a line is a dash bullet whose text before its first colon names a key (as
-// names judges it, on lower-cased text) and carries no label word.
-func snapshotCountedBy(line string, names func(lower string) bool) bool {
-	t := strings.ToLower(line)
+// names judges it, on lower-cased text) and carries no label word. lead is the bytes that may stand before the
+// dash: the readers of the file take base.SpacesC there, and the update, when it asks whether the file holds a
+// position bullet, only base.Blanks. snapshotLeadEither stands for the spaces of either locale.
+const snapshotLeadEither = "\x00either"
+
+func snapshotCountedBy(line, lead string, names func(lower string) bool) bool {
+	t := base.LowerASCII(line)
 	i := strings.Index(t, ":")
 	if i < 0 {
 		return false
 	}
 	pre := t[:i]
-	if !strings.HasPrefix(strings.TrimLeft(pre, " \t\v\f\r"), "-") || !names(pre) {
+	led := strings.TrimLeft(pre, lead)
+	if lead == snapshotLeadEither {
+		led = strings.TrimLeftFunc(pre, base.IsSpaceEither)
+	}
+	if !strings.HasPrefix(led, "-") || !names(pre) {
 		return false
 	}
 	for _, l := range snapshotPosLabels {
@@ -235,9 +248,24 @@ func snapshotPosValue(line string) string {
 	return strings.Trim(s, "`*")
 }
 
+var snapshotPosDashEitherRE = regexp.MustCompile(`^([^` + base.SpaceEitherClass[1:] + `+)` + base.SpaceEitherClass + `+—.*$`)
+
+// snapshotPosValueEither is snapshotPosValue with the spaces of either locale.
+func snapshotPosValueEither(line string) string {
+	s := line
+	if i := strings.Index(s, ":"); i >= 0 {
+		s = s[i+1:]
+	}
+	s = strings.TrimLeftFunc(s, func(r rune) bool { return r == 0x2D || r == 0x2A || base.IsSpaceEither(r) })
+	s = strings.TrimRightFunc(s, base.IsSpaceEither)
+	s = snapshotPosTickRE.ReplaceAllString(s, "$1")
+	s = snapshotPosDashEitherRE.ReplaceAllString(s, "$1")
+	return strings.Trim(s, "`*")
+}
+
 // snapshotPosBase is a position value's file name: its first word, trailing punctuation and directories gone.
 func snapshotPosBase(value string) string {
-	f := strings.Fields(value)
+	f := base.FieldsAwk(value)
 	if len(f) == 0 {
 		return ""
 	}
@@ -249,26 +277,35 @@ func snapshotPosBase(value string) string {
 }
 
 // SnapshotPosition reads the position as the stop and recover guards do: the counted bullets of the
-// Pipeline Position section; two that name different files are ambiguous; with none counted, the first line
+// Pipeline Position section; two that name different files are ambiguous, and so is a second file named by
+// a bullet that only the spaces of either locale make one; with none counted, the first line
 // anywhere that names the key.
 func SnapshotPosition(d SnapshotDoc) SnapshotPositionReading {
 	var r SnapshotPositionReading
 	var bullets []string
 	for _, l := range snapshotSectionLines(d, SnapshotSectionPosition) {
-		if snapshotCountedPos(l) {
+		if snapshotCountedPos(l, base.SpacesC) {
 			bullets = append(bullets, l)
 		}
 	}
 	r.Bullets = len(bullets)
-	r.Names = snapshotPosNames(bullets)
+	r.Names = snapshotPosNames(bullets, snapshotPosValue)
+	var either []string
+	for _, l := range snapshotSectionLines(d, SnapshotSectionPosition) {
+		if snapshotCountedPos(l, snapshotLeadEither) {
+			either = append(either, l)
+		}
+	}
+	all := snapshotNamesUnion(r.Names, snapshotPosNames(either, snapshotPosValue))
+	two := len(snapshotNamesUnion(all, snapshotPosNames(either, snapshotPosValueEither))) >= 2
 	switch {
-	case len(bullets) >= 2 && len(r.Names) >= 2:
+	case two:
 		r.Ambiguous = true
 	case len(bullets) >= 1:
 		r.StepFile, r.FromBullet = snapshotPosValue(bullets[0]), true
 	default:
 		for _, l := range d.Lines {
-			if !snapshotNamesPos(strings.ToLower(l)) {
+			if !snapshotNamesPos(base.LowerASCII(l)) {
 				continue
 			}
 			s := l
@@ -302,12 +339,39 @@ func snapshotSectionLines(d SnapshotDoc, section string) []string {
 	return out
 }
 
-// snapshotPosNames is the distinct file names a list of counted bullets gives, in order; a bullet that
-// gives none adds none.
-func snapshotPosNames(bullets []string) []string {
+// m1bStepValue is the text of a step file bullet as the resume preflight takes it: as snapshotPosValue, but the
+// end of the line is left as it stands, so a carriage return there stays in the name.
+func m1bStepValue(line string) string {
+	s := line
+	if i := strings.Index(s, ":"); i >= 0 {
+		s = s[i+1:]
+	}
+	s = strings.TrimLeft(s, "-*"+base.SpacesC)
+	s = snapshotPosTickRE.ReplaceAllString(s, "$1")
+	return strings.TrimLeft(s, "`*")
+}
+
+// snapshotNamesUnion is a and then every name of b that a does not hold.
+func snapshotNamesUnion(a, b []string) []string {
+	out := append([]string(nil), a...)
+	for _, n := range b {
+		seen := false
+		for _, have := range out {
+			seen = seen || have == n
+		}
+		if !seen {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// snapshotPosNames is the distinct file names a list of counted bullets gives, in order, value reading the
+// text of each; a bullet that gives none adds none.
+func snapshotPosNames(bullets []string, value func(line string) string) []string {
 	var names []string
 	for _, b := range bullets {
-		name := snapshotPosBase(snapshotPosValue(b))
+		name := snapshotPosBase(value(b))
 		if name == "" {
 			continue
 		}
@@ -324,19 +388,17 @@ func snapshotPosNames(bullets []string) []string {
 	return names
 }
 
-// snapshotNamesStepFile says whether lower-cased text names the step file key and no shorter one: the
-// three words of the key in order, with any one character between each two. The text given ends before the
-// line's first colon, so a colon is never that character (the shell's reader takes one there).
+// snapshotNamesStepFile says whether lower-cased text, a line's part before its first colon, names the step
+// file key and no shorter one.
 func snapshotNamesStepFile(lower string) bool {
-	words := [][]rune{[]rune("current"), []rune("step"), []rune("file")}
-	r := []rune(lower)
-	for at := 0; at < len(r); at++ {
+	words := []string{"current", "step", "file"}
+	for at := 0; at < len(lower); at++ {
 		i, hit := at, true
 		for n, w := range words {
 			if n > 0 {
-				i++ // the one character between two words
+				i++ // the one byte between two words
 			}
-			if i+len(w) > len(r) || string(r[i:i+len(w)]) != string(w) {
+			if i > len(lower) || !strings.HasPrefix(lower[i:], w) {
 				hit = false
 				break
 			}
@@ -347,6 +409,24 @@ func snapshotNamesStepFile(lower string) bool {
 		}
 	}
 	return false
+}
+
+var snapshotStepColonRE = regexp.MustCompile(`^` + base.SpaceEitherClass + `*-[^:]*current(?s:.)step(?s:.)file[^:]*:`)
+
+// snapshotStepColon says whether a line is a step file bullet when the key is read on the whole line; the
+// label words are read as snapshotCountedBy reads them.
+func snapshotStepColon(line string) bool {
+	t := base.LowerASCII(line)
+	if !snapshotStepColonRE.MatchString(t) {
+		return false
+	}
+	pre, _, _ := strings.Cut(t, ":")
+	for _, l := range snapshotPosLabels {
+		if strings.Contains(pre, l) {
+			return false
+		}
+	}
+	return true
 }
 
 // SnapshotStepFileReading is the step file as the resume preflight reads it.
@@ -360,24 +440,55 @@ type SnapshotStepFileReading struct {
 // SnapshotStepFile reads the step file from the bullets of Pipeline Position that name the step file key
 // itself. It is narrower than SnapshotPosition, which also counts a bullet naming the step or the phase: a
 // snapshot that holds a phase bullet beside its step file bullet reads here as one name, and there as two.
+// A second name given by a bullet that only the reading of either locale counts makes the file ambiguous.
+// A snapshot that is not UTF-8 text, or holds a NUL byte, gives no name.
 func SnapshotStepFile(d SnapshotDoc) SnapshotStepFileReading {
 	var r SnapshotStepFileReading
 	var bullets []string
 	for _, l := range snapshotSectionLines(d, SnapshotSectionPosition) {
-		if snapshotCountedBy(l, snapshotNamesStepFile) {
+		if snapshotCountedBy(l, base.SpacesC, snapshotNamesStepFile) {
 			bullets = append(bullets, l)
 		}
 	}
 	r.Bullets = len(bullets)
-	r.Names = snapshotPosNames(bullets)
+	r.Names = snapshotPosNames(bullets, m1bStepValue)
+	var either []string
+	for _, l := range snapshotSectionLines(d, SnapshotSectionPosition) {
+		if snapshotStepColon(l) {
+			either = append(either, l)
+		}
+	}
+	value := func(l string) string {
+		v := l
+		if i := strings.Index(v, ":"); i >= 0 {
+			v = v[i+1:]
+		}
+		return m1bStepValue(":" + strings.TrimLeftFunc(v, func(r rune) bool { return r == 0x2D || r == 0x2A || base.IsSpaceEither(r) }))
+	}
+	if all := snapshotNamesUnion(r.Names, snapshotPosNames(either, value)); len(all) >= 2 {
+		r.Names, r.Ambiguous = all, true
+		return r
+	}
 	switch len(r.Names) {
 	case 0:
 	case 1:
-		r.Name = r.Names[0]
+		if snapshotIsText(d) {
+			r.Name = r.Names[0]
+		}
 	default:
 		r.Ambiguous = true
 	}
 	return r
+}
+
+// snapshotIsText says whether every line of a snapshot is UTF-8 text with no NUL byte in it.
+func snapshotIsText(d SnapshotDoc) bool {
+	for _, l := range d.Lines {
+		if !utf8.ValidString(l) || strings.IndexByte(l, 0) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 var snapshotSprintValueRE = regexp.MustCompile(`^- *[*]*` + snapshotSprintKey + `:[*]* *([0-9][0-9]*)`)
@@ -397,7 +508,7 @@ var snapshotBranchLineRE = regexp.MustCompile("^[[:space:]]*[-*]*[[:space:]]*[*`
 
 // SnapshotBranchLine says whether a line reads as the recorded branch, in any letter case.
 func SnapshotBranchLine(line string) bool {
-	return snapshotBranchLineRE.MatchString(strings.ToLower(line))
+	return snapshotBranchLineRE.MatchString(base.LowerASCII(line))
 }
 
 // snapshotBranchCut is the characters that open and end a recorded branch's value.
@@ -415,6 +526,37 @@ func SnapshotBranchValue(line string) string {
 		s = s[:i]
 	}
 	return s
+}
+
+var snapshotBranchEitherRE = regexp.MustCompile("^" + base.SpaceEitherClass + "*[-*]*" + base.SpaceEitherClass + "*[*`]*(current_|git_|finalized_)?" + snapshotBranchKey + "[*`]*" + base.SpaceEitherClass + "*:")
+
+// snapshotBranchEitherValue is the branch a line records when its spaces are those of either locale; ""
+// for a line that does not read as the recorded branch so.
+func snapshotBranchEitherValue(line string) string {
+	if !snapshotBranchEitherRE.MatchString(base.LowerASCII(line)) {
+		return ""
+	}
+	cut := func(r rune) bool { return r == 0x2A || r == 0x60 || base.IsSpaceEither(r) }
+	s := strings.TrimLeftFunc(line[strings.Index(line, ":")+1:], cut)
+	if i := strings.IndexFunc(s, cut); i >= 0 {
+		s = s[:i]
+	}
+	return s
+}
+
+// SnapshotBranchConflict says whether the snapshot records a branch that SnapshotBranch does not give: the
+// first line that reads as the recorded branch with the spaces of either locale records another value, or
+// one where SnapshotBranch finds none. A caller that checks the branch refuses on it.
+func SnapshotBranchConflict(d SnapshotDoc) bool {
+	plain, _ := SnapshotBranch(d)
+	for _, section := range []string{SnapshotSectionPosition, SnapshotSectionActivity} {
+		for _, l := range snapshotSectionLines(d, section) {
+			if snapshotBranchEitherRE.MatchString(base.LowerASCII(l)) {
+				return snapshotBranchEitherValue(l) != plain
+			}
+		}
+	}
+	return false
 }
 
 // SnapshotBranch is the branch the snapshot records, as the resume preflight reads it: the value of the
@@ -451,7 +593,7 @@ func SnapshotGateRecorded(d SnapshotDoc, label, utc, nonce string) bool {
 	for _, l := range d.Lines {
 		if snapshotIsHeading(l) {
 			want = ""
-			switch t := strings.TrimSpace(l[3:]); {
+			switch t := base.TrimSpaceC(l[3:]); {
 			case strings.HasPrefix(t, SnapshotSectionPosition):
 				want = field
 			case strings.HasPrefix(t, SnapshotSectionActivity):

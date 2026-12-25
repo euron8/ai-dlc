@@ -8,7 +8,7 @@ import "strings"
 // is picked from it. n is 0 for no verb.
 func pickVerb(names []string, args []string) (name string, n int) {
 	for _, cand := range names {
-		words := strings.Fields(cand)
+		words := FieldsAwk(cand)
 		if cand == GroupWord {
 			continue // the runner's word, listed by `verbs` beside the names: no verb
 		}
@@ -36,9 +36,9 @@ func pickVerb(names []string, args []string) (name string, n int) {
 // wordPrefixOf returns the first of names that clashes with name: one is the other's first words, whole
 // words, and the two are not the same name. "" for none.
 func wordPrefixOf(name string, names []string) string {
-	a := strings.Fields(name)
+	a := FieldsAwk(name)
 	for _, other := range names {
-		b := strings.Fields(other)
+		b := FieldsAwk(other)
 		short, long := a, b
 		if len(short) > len(long) {
 			short, long = long, short
@@ -85,7 +85,7 @@ func noVerbText(program string, args []string) string {
 	return program + ": no verb starts `" + strings.Join(args, " ") + "`; `" + program + " " + VerbsWord + "` lists them"
 }
 
-func splitWords(s string) []string { return strings.Fields(s) }
+func splitWords(s string) []string { return FieldsAwk(s) }
 
 // envWithout is an environment less every variable of the given names: what a command starts from when it
 // must not inherit them. A name matches whole, never as a prefix of a longer name.
@@ -114,8 +114,8 @@ func envWithout(env, names []string) []string {
 // older two-line file is read by its first line), startText the start file ("" when there is none: the
 // holder is then judged on its pid alone). pid is 0 when no pid can be read.
 func holderFromFiles(pidText, startText string) (pid int, started int64) {
-	first, _, _ := strings.Cut(strings.TrimSpace(pidText), "\n")
-	for _, r := range strings.TrimSpace(first) {
+	first, _, _ := strings.Cut(TrimSpaceC(pidText), "\n")
+	for _, r := range TrimSpaceC(first) {
 		if r < '0' || r > '9' {
 			return 0, 0
 		}
@@ -127,7 +127,7 @@ func holderFromFiles(pidText, startText string) (pid int, started int64) {
 	if pid <= 0 {
 		return 0, 0
 	}
-	for _, r := range strings.TrimSpace(startText) {
+	for _, r := range TrimSpaceC(startText) {
 		if r < '0' || r > '9' {
 			return pid, 0
 		}

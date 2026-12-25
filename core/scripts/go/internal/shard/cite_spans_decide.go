@@ -3,6 +3,8 @@ package shard
 import (
 	"regexp"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // CiteSpan is one citation found in a text.
@@ -26,7 +28,7 @@ var (
 
 var citeExtensions = func() map[string]bool {
 	m := map[string]bool{}
-	for _, e := range strings.Fields("py pyi ts tsx js jsx mjs cjs sh bash md json jsonl yml yaml toml ini cfg conf " +
+	for _, e := range base.FieldsAwk("py pyi ts tsx js jsx mjs cjs sh bash md json jsonl yml yaml toml ini cfg conf " +
 		"txt log sql csv tsv html css scss go rs rb java kt c h cpp hpp sol tf lua xml lock pem env") {
 		m[e] = true
 	}

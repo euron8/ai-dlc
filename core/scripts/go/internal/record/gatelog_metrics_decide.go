@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // GatelogMetric is one row of the gate metrics ledger: one check of one gate run.
@@ -28,12 +30,12 @@ type GatelogMetric struct {
 // skipped and counted, and the read goes on; a blank line is neither.
 func GatelogMetricsParse(data []byte) (rows []GatelogMetric, skipped int) {
 	for _, l := range splitLines(data) {
-		if strings.TrimSpace(l) == "" {
+		if base.TrimSpaceC(l) == "" {
 			continue
 		}
 		var m GatelogMetric
 		// the whole line must be one object: text after the object makes the line a bad one
-		if !strings.HasPrefix(strings.TrimSpace(l), "{") || json.Unmarshal([]byte(l), &m) != nil {
+		if !strings.HasPrefix(base.TrimSpaceC(l), "{") || json.Unmarshal([]byte(l), &m) != nil {
 			skipped++
 			continue
 		}

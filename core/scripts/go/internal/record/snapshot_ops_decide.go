@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // snapshotSay opens every line the snapshot writer prints about itself.
@@ -176,7 +178,7 @@ func (e *snapshotEdit) guard(line string, okPos, okSprint bool) {
 	if snapshotReadsAsPos(line) && !okPos {
 		e.die(snapshotShape, "refused: an added line reads as a Pipeline Position bullet outside --set/--init of that section: %s", line)
 	}
-	if e.fb && snapshotNamesPos(strings.ToLower(line)) && !okPos {
+	if e.fb && snapshotNamesPos(base.LowerASCII(line)) && !okPos {
 		e.die(snapshotShape, "refused: Pipeline Position holds no position bullet, so the readers take the first line naming the position key anywhere; write the position first with --set %s <file> \"Pipeline Position\": %s", snapshotPosKey, line)
 	}
 	if snapshotReadsAsSprint(line) && !okSprint {
@@ -337,6 +339,64 @@ const snapshotStatusWords = SnapshotStatusInFlight + ", " + SnapshotStatusDelive
 
 var snapshotRuleCellRE = regexp.MustCompile(`^:?---+:?$`)
 
+// m1bCells cuts one table line into its cells, trimmed of blanks and tabs, as the update does: the bar that
+// opens the line and the bar that closes it, with only blanks and tabs outside them, are not cells.
+func m1bCells(line string) (cells []string, piped bool) {
+	body, piped := strings.CutPrefix(strings.TrimLeft(line, base.Blanks), "|")
+	if !piped {
+		body = line
+	}
+	if in, closed := strings.CutSuffix(strings.TrimRight(body, base.Blanks), "|"); closed {
+		body = in
+	}
+	if body == "" {
+		return nil, piped
+	}
+	for _, c := range strings.Split(body, "|") {
+		cells = append(cells, base.TrimBlank(c))
+	}
+	return cells, piped
+}
+
+// m1bTable is the In-Flight table of the working section as the update's operations see it. It differs from
+// InflightParse in two places: the section is the one secFind found, and a table line whose cells have two
+// readings is refused in either reading, but for the lines from to, which the operation replaces and so can
+// write over. The status column is the one a new row's status word is judged in.
+func (e *snapshotEdit) m1bTable(from, to int) InflightTable {
+	t := InflightTable{Found: true, SectionLine: e.hs, SectionEnd: e.he, HeaderLine: -1, StatusColumn: -1}
+	width, named := 0, false
+	for i := e.hs + 1; i < e.he; i++ {
+		if !strings.Contains(e.L[i], "|") {
+			continue
+		}
+		cells, piped := m1bCells(e.L[i])
+		if strings.Contains(e.L[i], "\r") && (i < from || i > to) {
+			e.die(snapshotShape, "refused: a line of the In-Flight Teammates table holds a carriage return: %q", e.L[i])
+		}
+		has := inflightHasCell(cells, InflightDispatchedCell) >= 0
+		if has || base.LowerASCII(inflightLast(cells)) == InflightStatusCell {
+			width = len(cells)
+			if t.HeaderLine < 0 || has && !named {
+				t.HeaderLine, t.HeaderPiped, t.Header, t.Columns = i, piped, cells, len(cells)
+				t.StatusColumn = -1
+				for j, c := range cells {
+					if base.LowerASCII(c) == InflightStatusCell {
+						t.StatusColumn = j
+					}
+				}
+			}
+			named = named || has
+			continue
+		}
+		if !piped && len(cells) != width {
+			continue // prose that holds a bar
+		}
+		t.Rows = append(t.Rows, InflightRow{Line: i, Piped: piped, Cells: cells, AfterHead: named,
+			Separator: strings.Trim(e.L[i], "-:|"+base.Blanks) == ""})
+	}
+	return t
+}
+
 // inflightStatusCheck holds a table row written as free text into In-Flight Teammates to what the row ops
 // require: the header's cell count, a status word, and no agent id another row of the table carries.
 // A text that is no table row, a rule of dashes, and any text that replaces the header line are not judged;
@@ -347,7 +407,7 @@ func (e *snapshotEdit) inflightStatusCheck(text string, target, targetEnd int) (
 	if !strings.Contains(text, "|") {
 		return -1
 	}
-	cells, _, _ := inflightCells(text)
+	cells, _ := m1bCells(text)
 	rule := true
 	for _, c := range cells {
 		if !snapshotRuleCellRE.MatchString(c) {
@@ -357,7 +417,7 @@ func (e *snapshotEdit) inflightStatusCheck(text string, target, targetEnd int) (
 	if rule {
 		return -1
 	}
-	t := InflightParse(snapshotText(e.L))
+	t := e.m1bTable(target, targetEnd)
 	if t.HeaderLine < 0 || t.StatusColumn < 0 || target == t.HeaderLine {
 		return -1
 	}
@@ -392,7 +452,7 @@ var snapshotIDSplitRE = regexp.MustCompile(`[^A-Za-z0-9_@.-]+`)
 // eight or more characters with a digit in it.
 func snapshotIDTokens(cell string) []string {
 	var out []string
-	for _, w := range strings.Fields(snapshotIDSplitRE.ReplaceAllString(cell, " ")) {
+	for _, w := range base.FieldsAwk(snapshotIDSplitRE.ReplaceAllString(cell, " ")) {
 		if strings.HasPrefix(w, "toolu_") || (len(w) >= 8 && strings.ContainsAny(w, "0123456789")) {
 			out = append(out, w)
 		}
@@ -461,7 +521,7 @@ func (e *snapshotEdit) prepare() {
 	}
 	e.fb = true
 	for i, l := range e.L {
-		if e.inSection(i, SnapshotSectionPosition) && snapshotCountedPos(l) {
+		if e.inSection(i, SnapshotSectionPosition) && snapshotCountedPos(l, base.Blanks) {
 			e.fb = false
 			break
 		}
@@ -799,7 +859,7 @@ func (e *snapshotEdit) setBlock(section, key, file string, content []string) {
 		if strings.HasPrefix(snapshotTrim(ln), "#") {
 			e.die(snapshotShape, "refused: a --set-block content line begins with #: %s", ln)
 		}
-		if e.fb && snapshotNamesPos(strings.ToLower(ln)) {
+		if e.fb && snapshotNamesPos(base.LowerASCII(ln)) {
 			e.die(snapshotShape, "refused: Pipeline Position holds no position bullet, so the readers take the first line naming the position key anywhere, and this --set-block content line names it; write the position first with --set %s <file> \"Pipeline Position\": %s", snapshotPosKey, ln)
 		}
 		if snapshotReadsAsPos(ln) || snapshotReadsAsSprint(ln) {
@@ -856,7 +916,7 @@ func snapshotRowText(cells []string, piped bool) (joined, text string) {
 // columns, the rows.
 func (e *snapshotEdit) row(A, B, C string) {
 	op := e.op.Name
-	t := InflightParse(snapshotText(e.L))
+	t := e.m1bTable(-1, -1)
 	hdr, nc, sc, piped := t.HeaderLine, t.Columns, t.StatusColumn, t.HeaderPiped
 	headerNew := false
 	last := hdr
@@ -864,7 +924,7 @@ func (e *snapshotEdit) row(A, B, C string) {
 		if op != "row-add" {
 			e.die(snapshotNoSection, "no In-Flight Teammates header row; the section exists, so write the header with --line-add '%s' '%s'", SnapshotSectionInflight, InflightHeader)
 		}
-		head, _, _ := inflightCells(InflightHeader)
+		head, _ := m1bCells(InflightHeader)
 		nc, sc, piped, headerNew = len(head), len(head)-1, false, true
 		last = e.bottom()
 		e.insAfter(last, InflightHeader)
@@ -886,7 +946,7 @@ func (e *snapshotEdit) row(A, B, C string) {
 		if op == "row-replace" {
 			src = B
 		}
-		newCells, _, _ = inflightCells(src)
+		newCells, _ = m1bCells(src)
 		if len(newCells) != nc {
 			panic(&snapshotRefusal{Code: snapshotCellCount, Detail: fmt.Sprintf("the row has %d cells, the header %d", len(newCells), nc)})
 		}
@@ -922,7 +982,7 @@ func (e *snapshotEdit) row(A, B, C string) {
 		if len(r.Cells) == 0 {
 			continue
 		}
-		if w := strings.Fields(r.Cells[0]); len(w) > 0 && w[0] == A {
+		if w := base.FieldsBlank(r.Cells[0]); len(w) > 0 && w[0] == A {
 			m++
 			hit = r
 		}

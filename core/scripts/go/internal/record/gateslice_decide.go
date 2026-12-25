@@ -9,7 +9,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -175,7 +174,7 @@ func gatesliceText(data []byte) string {
 func gatesliceList(s string) []string {
 	var out []string
 	for _, part := range strings.Split(s, ",") {
-		if part = strings.TrimSpace(part); part != "" {
+		if part = sprintStrip(part); part != "" {
 			out = append(out, part)
 		}
 	}
@@ -192,7 +191,7 @@ func gatesliceManifest(text string) (string, bool) {
 
 func gatesliceField(text, key string) string {
 	if m := gatesliceKey[key].FindStringSubmatch(text); m != nil {
-		return strings.TrimSpace(m[1])
+		return sprintStrip(m[1])
 	}
 	return ""
 }
@@ -207,7 +206,7 @@ func gatesliceTarget(value string) string {
 func gatesliceEntryTypes(text string) []string {
 	v := gatesliceField(text, "gate_types")
 	if len(v) >= 2 && v[0] == v[len(v)-1] && (v[0] == '"' || v[0] == '\'') {
-		v = strings.TrimSpace(v[1 : len(v)-1])
+		v = sprintStrip(v[1 : len(v)-1])
 	}
 	if len(v) >= 2 && strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
 		v = v[1 : len(v)-1]
@@ -270,7 +269,7 @@ func gatesliceExtension(layer gatesliceLayer) (types map[string][]string, arms m
 		var next []string
 		var at []int
 		for j := i + 1; j < len(lines) && len(next) < 3; j++ {
-			if strings.TrimSpace(lines[j]) != "" {
+			if sprintStrip(lines[j]) != "" {
 				next, at = append(next, lines[j]), append(at, j+1)
 			}
 		}
@@ -301,7 +300,7 @@ func gatesliceExtension(layer gatesliceLayer) (types map[string][]string, arms m
 }
 
 func gatesliceArmLine(line, after string) GatesliceExtCheck {
-	m := gatesliceArm.FindStringSubmatch(line)
+	m := gatesliceWord(gatesliceArm.FindStringSubmatch(line), 2)
 	switch {
 	case line != gatesliceUnindent(line):
 		return GatesliceExtCheck{ArmError: "indented"}
@@ -319,7 +318,17 @@ func gatesliceArmLine(line, after string) GatesliceExtCheck {
 	return c
 }
 
-func gatesliceUnindent(s string) string { return strings.TrimLeftFunc(s, unicode.IsSpace) }
+// gatesliceWord is the match m, or none when its group i holds white space the pattern's own class for a word
+// lets through: white space here is what sprintIsSpace says, in a word as at a line's ends. No other cut of the
+// line could match then, since the text around the word takes blanks and tabs alone.
+func gatesliceWord(m []string, i int) []string {
+	if m == nil || strings.ContainsFunc(m[i], sprintIsSpace) {
+		return nil
+	}
+	return m
+}
+
+func gatesliceUnindent(s string) string { return sprintLStrip(s) }
 
 // gateslicePlan makes the plan from the gate file's text and the layer files beside it, or refuses. It never
 // answers with a plan that leaves out a required check.

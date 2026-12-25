@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"strings"
 )
 
 // RunProgram is the runner without the process around it: it finds the verb the words select, calls it,
@@ -150,7 +149,7 @@ func FindingLine(f Finding) string {
 // Usage answers exit 2 with the verb's usage line on Stderr: what a verb returns for arguments it cannot take.
 func Usage(w World, name string) Result {
 	v, _ := lookup(name)
-	fmt.Fprintf(w.Stderr, "usage: %s\n", strings.TrimSpace(name+" "+v.Usage))
+	fmt.Fprintf(w.Stderr, "usage: %s\n", TrimSpaceC(name+" "+v.Usage))
 	return Result{Exit: 2}
 }
 

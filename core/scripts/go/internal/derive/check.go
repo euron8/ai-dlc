@@ -342,7 +342,14 @@ func (s *starter) judge(o Options, from string, d Derivation, rec []string) Deri
 	}
 	// A non-zero status is no failure by itself: grep exiting 1 on no hits is a derivation of a negative,
 	// and its block records nothing, which compares equal to nothing printed.
-	nexp, nout := normLines(rec, a.Chars), normLines(textLines(string(r.Stdout)), a.Chars)
+	printed := textLines(string(r.Stdout))
+	if !readable(rec, a.Chars) {
+		return unrun("it ran, but its output could not be compared: the recorded output is not UTF-8 text")
+	}
+	if !readable(printed, a.Chars) {
+		return unrun("it ran, but its output could not be compared: what it printed is not UTF-8 text")
+	}
+	nexp, nout := normLines(rec, a.Chars), normLines(printed, a.Chars)
 	d.Compared = true
 	if o.KeepOutput {
 		d.Output = nout

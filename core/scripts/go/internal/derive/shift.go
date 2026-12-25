@@ -59,7 +59,11 @@ func (s *starter) fileLines(root, file string) ([]string, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return normLines(textLines(string(b)), s.chars), true
+	ls := textLines(string(b))
+	if !readable(ls, s.chars) {
+		return nil, false
+	}
+	return normLines(ls, s.chars), true
 }
 
 // The inputs of the witness that the pull's two-tree run sets, and a plain run leaves empty.
@@ -140,7 +144,11 @@ func (s *starter) shiftAccepts(in shiftInputs, file, command string, walks []seg
 		if !r.Whole {
 			return shiftNo, shape
 		}
-		uncut = normLines(textLines(string(r.Stdout)), s.chars)
+		printed := textLines(string(r.Stdout))
+		if !readable(printed, s.chars) {
+			return shiftUnrun, shape
+		}
+		uncut = normLines(printed, s.chars)
 	}
 	got := s.stripDigest(shape.Form, uncut)
 	if got == "" {
@@ -210,6 +218,9 @@ func (s *starter) shiftOne(o ShiftOptions, c string) ShiftDigest {
 			return nil, 0, false
 		}
 		raw := textLines(string(r.Stdout))
+		if !readable(raw, at.chars) {
+			return nil, 0, false
+		}
 		return normLines(raw, at.chars), len(raw), true
 	}
 	if shape.Form == shiftLines {

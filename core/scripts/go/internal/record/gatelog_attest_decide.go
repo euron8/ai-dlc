@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // GatelogAttestState is what the log says of one sprint's attestation at one digest.
@@ -38,7 +40,7 @@ var (
 	gatelogFenceRE     = regexp.MustCompile("^(?:   |  | )?(```|~~~)")
 	gatelogIndentRE    = regexp.MustCompile("^(?:    |\t| \t|  \t|   \t)")
 	gatelogTableRE     = regexp.MustCompile(`^ *\|`)
-	gatelogColumnRE    = regexp.MustCompile(`^(?i:result|verdict|status|outcome)$`)
+	gatelogColumnRE    = regexp.MustCompile(`^(?:result|verdict|status|outcome)$`)
 	gatelogPassStartRE = regexp.MustCompile(`^PASS(?:ED)?(?:[^0-9A-Za-z_]|$)`)
 	gatelogPassWholeRE = regexp.MustCompile(`^PASS(?:ED)?(?: \([^()]*\))?\.?$`)
 	gatelogRevokeRE    = regexp.MustCompile(`VOID|REVOKE|RETRACT|SUPERSEDE|INVALID`)
@@ -151,8 +153,9 @@ func GatelogAttest(data []byte, sprint int, digest string) GatelogAttestation {
 
 // gatelogRevokes says whether a line withdraws the attestation given: it carries the span and a word that
 // voids, or it says that the attestation is void and names no digest.
+// A voiding word withdraws in either reading.
 func gatelogRevokes(l string, span *regexp.Regexp) bool {
-	u := strings.ToUpper(l)
+	u := strings.ToUpper(strings.ToLower(l))
 	if span.MatchString(l) {
 		return gatelogRevokeRE.MatchString(u)
 	}
@@ -202,15 +205,17 @@ func (j gatelogSpan) judgeRow(l, header string, everyBar bool) (cite, why string
 	named := false
 	for i, h := range gatelogCells(header, everyBar) {
 		h = strings.NewReplacer(" ", "", "*", "", "_", "", "`", "").Replace(h)
-		if !gatelogColumnRE.MatchString(h) {
+		// The cell under a column that is a result column in either reading is judged.
+		plain := gatelogColumnRE.MatchString(base.LowerASCII(h))
+		if !plain && !gatelogColumnRE.MatchString(strings.ToLower(strings.ToUpper(h))) {
 			continue
 		}
-		named = true
+		named = named || plain
 		v := ""
 		if i < len(cells) {
 			v = strings.Trim(cells[i], gatelogDecorated)
 		}
-		u := strings.ToUpper(v)
+		u := strings.ToUpper(strings.ToLower(v))
 		switch {
 		case !gatelogPassStartRE.MatchString(v):
 			return "", "in a row whose " + h + " cell does not begin PASS"
