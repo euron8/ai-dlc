@@ -1,0 +1,124 @@
+package base
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestMatchOld(t *testing.T) {
+	olds := []string{
+		"core/scripts/sprint-status.sh",
+		"core/scripts/look.sh",
+		"core/skills/ai-dlc-update/reconcile/look.sh", // a bare name two files share
+		"core/hooks/ai-dlc-core-guard.sh",
+		"core/fixtures/gate-adjudication/run.sh",
+	}
+	cases := []struct {
+		name, want string
+		ok         bool
+	}{
+		{"core/scripts/sprint-status.sh", "core/scripts/sprint-status.sh", true},     // distribution path
+		{"scripts/ai-dlc/sprint-status.sh", "core/scripts/sprint-status.sh", true},   // installed path
+		{"./scripts/ai-dlc/sprint-status.sh", "core/scripts/sprint-status.sh", true}, // a leading ./
+		{"sprint-status.sh", "core/scripts/sprint-status.sh", true},                  // bare and unique
+		{".claude/hooks/ai-dlc-core-guard.sh", "core/hooks/ai-dlc-core-guard.sh", true},
+		{"look.sh", "", false},                                 // bare but shared: by path only
+		{"core/scripts/look.sh", "core/scripts/look.sh", true}, // the shared name, by path
+		{"run.sh", "", false},                                  // an old test is never matched by bare name
+		{"tests/fixtures/gate-adjudication/run.sh", "core/fixtures/gate-adjudication/run.sh", true},
+		{"gate-adjudication", "", false},      // nor by its directory's name
+		{"other/sprint-status.sh", "", false}, // a path that is neither layout's
+		{"sprint-status", "", false},          // not the file's name
+		{"", "", false},
+	}
+	for _, c := range cases {
+		got, ok := matchOld(olds, c.name)
+		if ok != c.ok || (ok && got != c.want) {
+			t.Errorf("matchOld(%q) = %q, %v; want %q, %v", c.name, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestPickReplacement(t *testing.T) {
+	wait := []Replacement{
+		{Old: "w", Form: "--mark", Verb: "ai-dlc round mark"},
+		{Old: "w", Form: "", Verb: "ai-dlc round wait"},
+	}
+	budget := []Replacement{
+		{Old: "b", Form: "--only pipeline-snapshot.md", Verb: "ai-dlc check artifact-budget snapshot"},
+		{Old: "b", Form: "", Verb: "ai-dlc check artifact-budget"},
+	}
+	lib := []Replacement{{Old: "l", Note: "library; no command"}}
+	two := []Replacement{{Old: "t", Form: "--a", Verb: "x"}, {Old: "t", Form: "--b", Verb: "y"}}
+	cases := []struct {
+		label string
+		rows  []Replacement
+		args  string
+		verb  string
+		whole bool
+		ok    bool
+	}{
+		{"flag row", wait, "--mark shard-3", "ai-dlc round mark", false, true},
+		{"no flag: the every-use row", wait, "notes/x.md", "ai-dlc round wait", false, true},
+		{"no arguments", wait, "", "ai-dlc round wait", false, true},
+		{"whole argument text wins", budget, "--only pipeline-snapshot.md", "ai-dlc check artifact-budget snapshot", true, true},
+		{"nearly the whole text: falls back", budget, "--only other.md", "ai-dlc check artifact-budget", false, true},
+		{"a row with no command", lib, "", "", false, false},
+		{"no row for this use and no every-use row", two, "--c", "", false, false},
+		{"no rows", nil, "", "", false, false},
+	}
+	for _, c := range cases {
+		r, whole, ok := PickReplacement(c.rows, c.args)
+		if ok != c.ok || whole != c.whole || r.Verb != c.verb {
+			t.Errorf("%s: got verb %q whole %v ok %v; want %q %v %v", c.label, r.Verb, whole, ok, c.verb, c.whole, c.ok)
+		}
+	}
+}
+
+func TestReplacedRowsOfB1(t *testing.T) {
+	rows := Replaced("core-paths" + ".sh")
+	var forms []string
+	for _, r := range rows {
+		forms = append(forms, r.Form)
+	}
+	if want := []string{"--is-core", "--list", "--audit-diff", "--map"}; !reflect.DeepEqual(forms, want) {
+		t.Errorf("rows come back in the order added: got %v, want %v", forms, want)
+	}
+	if got := Replaced("scripts/ai-dlc/file-mtime" + ".sh"); len(got) != 1 || got[0].Verb != "ai-dlc paths mtime" {
+		t.Errorf("installed path: %v", got)
+	}
+	if got := Replaced("era-token" + ".sh"); len(got) != 1 || got[0].Verb != "" || got[0].Note == "" {
+		t.Errorf("a library row has a note and no verb: %v", got)
+	}
+	if got := Replaced("no-such-script" + ".sh"); got != nil {
+		t.Errorf("no row: want nil, got %v", got)
+	}
+	// Every verb a row names is registered in this package, or is one the hands add to it.
+	for _, r := range ReplacedAll() {
+		if r.Verb == "" {
+			continue
+		}
+		words := splitWords(r.Verb)
+		if words[0] != "ai-dlc" || !StartsWithVerb(Names(), words[1:]) {
+			t.Errorf("row %s %q names %q, which no registered verb starts", r.Old, r.Form, r.Verb)
+		}
+	}
+}
+
+func TestAddReplacedRefuses(t *testing.T) {
+	for label, r := range map[string]Replacement{
+		"no Old":            {Verb: "x"},
+		"verb and note":     {Old: "o", Verb: "x", Note: "n"},
+		"neither":           {Old: "o"},
+		"same Old and Form": {Old: "core/scripts/file-mtime" + ".sh", Verb: "x"},
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: AddReplaced did not refuse", label)
+				}
+			}()
+			AddReplaced(r)
+		}()
+	}
+}

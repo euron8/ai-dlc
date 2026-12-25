@@ -5093,6 +5093,27 @@ fi
 ps_flush
 PRESUITE_DONE=1
 
+# 2h. THE GO TESTS (BL-1402). The one line of shell that runs Go: the module's vet, every package's tests, and the
+#     join tests uncached, because what a join test reads lies outside the module where Go sees no change. It runs
+#     after PRESUITE_DONE, so step() runs it where it is written: no queue, no key, no AI_DLC_PRESUITE_SKIP, and in a
+#     tree with no go.mod (a fixture world running this hook) builtins only, so no process is started there.
+#     A go.mod with no `go` to run it is a FAIL, never "nothing to run". Programs a test builds go under a
+#     directory of this step's own, removed after. Distribution hook only, outside FIXTURE_POOL.
+go_tests() {
+  local gc rc
+  [ -f core/scripts/go/go.mod ] || { printf '   NOTHING TO RUN -- core/scripts/go/go.mod is absent: this tree has no Go. Not a pass of any Go test.\n'; return 0; }
+  command -v go >/dev/null 2>&1 || { printf '   core/scripts/go/go.mod is present and no go is on PATH: the Go tests did not run\n'; return 1; }
+  gc="$(exec mktemp -d "${TMPDIR:-/tmp}/go-tests.XXXXXX")" || { printf '   no temporary directory for the programs the tests build: the Go tests did not run\n'; return 1; }
+  # Each command in a subshell of its own: bash 3.2 can read a failed command as 0 after earlier background forks.
+  ( GOPROXY=off GOTOOLCHAIN=local AI_DLC_GO_CACHE="$gc" go -C core/scripts/go vet ./... < /dev/null ) \
+    && ( GOPROXY=off GOTOOLCHAIN=local AI_DLC_GO_CACHE="$gc" go -C core/scripts/go test ./... < /dev/null ) \
+    && ( GOPROXY=off GOTOOLCHAIN=local AI_DLC_GO_CACHE="$gc" go -C core/scripts/go test -count=1 ./internal/jointest/ < /dev/null )
+  rc=$?
+  rm -rf -- "$gc"
+  return "$rc"
+}
+step "Go tests (core/scripts/go: vet, every package, the join tests uncached)" go_tests
+
 # 2f. THE INVOCATION BUDGET. Every declared fixture's bash starts are counted by an rc generated into a private run
 #     dir and judged by scripts/validate-fixture-invocations.sh inside hermetic-run.sh, before its verdict-store
 #     write, so a budget mismatch is that fixture's own FAIL. Armed at depth 0 only: a nested copy of this hook is

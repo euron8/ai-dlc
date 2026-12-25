@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# launch <program> [arguments] -- find or build one Go program of this directory and run it.
+# launch --build <program>     -- build it if it is missing or older than its source; run nothing.
+#
+# The source is the directory this file is in. The program is kept at
+#   ${AI_DLC_GO_CACHE:-$HOME/.cache/ai-dlc/go-build}/<sha256 of the source's full path>/<program>
+# with a file `source` beside it holding that path. Nothing built is ever written under the source.
+#
+# A program other than ai-dlc-hook never runs a build older than its source: it is built first, and when
+# that cannot be done the reason is printed and the exit is 2.
+#
+# ai-dlc-hook is started as `launch ai-dlc-hook <event>` with the payload on standard input. It is built in
+# the foreground only on SessionStart. On any other event a build is started in the background, and until
+# it is in place an earlier build answers (with AI_DLC_HOOK_NOTE saying so); with no earlier build the
+# message is printed and the exit is 2 on PreToolUse, which refuses the tool call, and 1 on any other event.
+# Every way this file itself can fail ends the same way for a hook call: 2 on PreToolUse, 1 otherwise.
+set -u
+shopt -s execfail                     # an exec that fails returns here, so the exit stays this file's to choose
+only_build=0
+[ "${1:-}" != "--build" ] || { only_build=1; shift; }
+prog="${1:-}"
+case "$prog" in
+  ai-dlc|ai-dlc-hook|ai-dlc-push|ai-dlc-update|ai-dlc-release) shift ;;
+  *) echo "launch: usage: launch [--build] ai-dlc|ai-dlc-hook|ai-dlc-push|ai-dlc-update|ai-dlc-release [arguments]" >&2; exit 2 ;;
+esac
+event=""
+[ "$prog" != "ai-dlc-hook" ] || [ "$only_build" = 1 ] || event="${1:-}"
+
+# fail <reason>: this file cannot go on.
+fail() {
+  echo "launch: $1" >&2
+  if [ "$prog" = "ai-dlc-hook" ] && [ "$only_build" = 0 ] && [ "$event" != "PreToolUse" ]; then exit 1; fi
+  exit 2
+}
+# hash_of <text>: its sha256, or nothing when no tool for it is on the path.
+hash_of() {
+  local h
+  if command -v shasum >/dev/null 2>&1; then h="$(printf '%s' "$1" | shasum -a 256)"
+  else h="$(printf '%s' "$1" | sha256sum 2>/dev/null)"; fi
+  printf '%s' "${h%% *}"
+}
+
+src="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || fail "cannot find its own directory"
+key="$(hash_of "$src")"
+[ "${#key}" -eq 64 ] || fail "cannot hash the source path (no shasum or sha256sum)"
+croot="${AI_DLC_GO_CACHE:-}"
+if [ -z "$croot" ]; then
+  [ -n "${HOME:-}" ] || fail "no place for the build cache: neither AI_DLC_GO_CACHE nor HOME is set"
+  croot="$HOME/.cache/ai-dlc/go-build"
+fi
+# The build runs inside the source directory, so a relative cache would be written under the source.
+case "$croot" in /*) ;; *) fail "the build cache must be an absolute path, not $croot" ;; esac
+cache="$croot/$key"
+bin="$cache/$prog"; building="$bin.building"; failed="$bin.failed"
+
+# newer <file>: true when <file> is missing or something under the source is newer than it. A directory
+# counts: deleting or renaming a file changes no file's time but does change its directory's.
+newer() {
+  [ -e "$1" ] || return 0
+  [ -n "$(find "$src" \( -name '*.go' -o -name go.mod -o -type d \) -newer "$1" 2>/dev/null | head -1)" ]
+}
+first_error() { grep -m1 -E '\.go:[0-9]+' "$failed" 2>/dev/null || head -1 "$failed" 2>/dev/null; }
+# go_wanted: the Go version go.mod asks for.
+go_wanted() { awk '$1 == "go" { print $2; exit }' "$src/go.mod" 2>/dev/null; }
+# go_ok: false only when the go on the path says it is older than go.mod asks for. That is not a fault of
+# the source, so it is never recorded as a failed build: the first call after Go is upgraded builds.
+go_ok() {
+  local want have wmaj wmin hmaj hmin r
+  want="$(go_wanted)"
+  have="$(GOTOOLCHAIN=local go env GOVERSION 2>/dev/null)"; have="${have##*go}"
+  wmaj="${want%%.*}"; r="${want#*.}"; wmin="${r%%[!0-9]*}"
+  hmaj="${have%%.*}"; r="${have#*.}"; hmin="${r%%[!0-9]*}"
+  case "$wmaj$wmin$hmaj$hmin" in ''|*[!0-9]*) return 0 ;; esac
+  [ -n "$wmaj" ] && [ -n "$wmin" ] && [ -n "$hmaj" ] && [ -n "$hmin" ] || return 0
+  [ "$hmaj" -gt "$wmaj" ] || { [ "$hmaj" -eq "$wmaj" ] && [ "$hmin" -ge "$wmin" ]; }
+}
+
+# A .building file names the call that is building: its process id, a space, the time that process started.
+# The start time tells the builder from a later process that was given the same id.
+# holder_alive <text of a .building file>
+holder_alive() {
+  local pid="${1%% *}" was="" now
+  case "$1" in *" "*) was="${1#* }" ;; esac
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null || return 1
+  [ -n "$was" ] || return 0
+  now="$(ps -o lstart= -p "$pid" 2>/dev/null)"
+  [ -z "$now" ] || [ "$now" = "$was" ]
+}
+# break_stale <text of the dead builder's .building file>: take that file away, and no other. One call at a
+# time is inside (a directory made with mkdir is the gate); inside, the file is removed only if it still
+# holds the dead builder's text. A new builder's file can appear only after the removal, so a live
+# builder's file is never the one removed. A gate older than a minute was left by a call that died inside.
+break_stale() {
+  local gate="$building.break"
+  if mkdir "$gate" 2>/dev/null; then
+    [ "$(cat "$building" 2>/dev/null)" != "$1" ] || rm -f "$building"
+    rmdir "$gate" 2>/dev/null
+  else
+    [ -z "$(find "$gate" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$gate" 2>/dev/null
+    sleep 0.1
+  fi
+}
+
+# build: 0 the program is in place and current; 1 the build ran and failed ($failed holds the compiler's
+# output); 2 no go on the path, or one older than go.mod asks for; 3 the cache could not be written.
+build() {
+  local held mine stamp tmp out d n s tries=0
+  command -v go >/dev/null 2>&1 || return 2
+  go_ok || return 2
+  { mkdir -p "$cache" && printf '%s\n' "$src" > "$cache/source"; } 2>/dev/null || return 3
+  # The .building file appears whole or not at all: written under this call's own name, then linked.
+  mine="$building.$$"
+  printf '%s %s\n' "$$" "$(ps -o lstart= -p "$$" 2>/dev/null)" 2>/dev/null > "$mine" || return 3
+  while ! ln "$mine" "$building" 2>/dev/null; do
+    held="$(cat "$building" 2>/dev/null)"
+    if [ -n "$held" ]; then
+      if holder_alive "$held"; then
+        sleep 0.2                     # another call is building this program: wait for it, build nothing
+      else
+        break_stale "$held"           # its builder is gone: the build starts again
+      fi
+    elif [ -n "$(find "$building" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+      break_stale ""                  # an empty file a minute old: nothing this file writes; take it away
+    else
+      sleep 0.2
+    fi
+    if ! newer "$bin"; then rm -f "$mine"; return 0; fi
+    if [ -e "$failed" ] && ! newer "$failed" && [ ! -e "$building" ]; then rm -f "$mine"; return 1; fi
+    tries=$((tries + 1)); [ "$tries" -lt 3000 ] || { rm -f "$mine"; return 3; }
+  done
+  rm -f "$mine"
+  if ! newer "$bin"; then rm -f "$building"; return 0; fi
+  stamp="$bin.stamp.$$"; tmp="$bin.tmp.$$"
+  : > "$stamp" || { rm -f "$building"; return 3; }
+  if out="$(cd "$src" && GOENV=off CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off go build -trimpath -buildvcs=false -o "$tmp" "./cmd/$prog" 2>&1)"; then
+    # The program carries the time the build BEGAN, so a source file edited during the build is newer.
+    touch -r "$stamp" "$tmp" && mv -f "$tmp" "$bin" || { rm -f "$stamp" "$tmp" "$building"; return 3; }
+    rm -f "$stamp" "$failed" "$building"
+    # Drop every sibling cache whose source directory is gone. A sibling is ours only when its name is
+    # the sha256 of the path its `source` file holds; any other directory here is left alone.
+    for d in "$croot"/*/; do
+      d="${d%/}"; n="${d##*/}"
+      [ "${#n}" -eq 64 ] || continue
+      case "$n" in *[!0-9a-f]*) continue ;; esac
+      [ -f "$d/source" ] || continue
+      s="$(cat "$d/source" 2>/dev/null)"
+      [ -n "$s" ] && [ ! -d "$s" ] && [ "$(hash_of "$s")" = "$n" ] && rm -rf "$d"
+    done
+    return 0
+  fi
+  printf '%s\n' "$out" > "$failed"; touch -r "$stamp" "$failed"
+  rm -f "$stamp" "$tmp" "$building"
+  return 1
+}
+why() { # <build's return> -> the reason, one line
+  case "$1" in
+    1) first_error ;;
+    2) echo "Go $(go_wanted) or newer is not on the path" ;;
+    *) echo "the build cache $cache cannot be written" ;;
+  esac
+}
+
+if [ "$only_build" = 1 ]; then newer "$bin" || exit 0; build; exit $?; fi
+export AI_DLC_ENTRY_DIR="$src"
+
+if [ "$prog" != "ai-dlc-hook" ]; then
+  if newer "$bin"; then
+    build; rc=$?
+    [ "$rc" = 0 ] || { [ "$rc" != 1 ] || cat "$failed" >&2; echo "launch: $prog cannot be built: $(why "$rc")" >&2; exit 2; }
+  fi
+  exec "$bin" "$@"
+  fail "$bin cannot be started"
+fi
+
+if ! newer "$bin"; then
+  exec "$bin" "$@"
+  fail "$bin cannot be started"
+fi
+rc=0; note="ai-dlc hooks are rebuilding"; none="ai-dlc hooks are building; retry"
+if [ -e "$failed" ] && ! newer "$failed"; then
+  rc=1                                # the same source already failed to build: no second build of it
+elif [ "$event" = "SessionStart" ]; then
+  build; rc=$?
+  if [ "$rc" = 0 ]; then
+    exec "$bin" "$@"
+    fail "$bin cannot be started"
+  fi
+elif command -v go >/dev/null 2>&1 && go_ok; then
+  "${BASH_SOURCE[0]}" --build "$prog" </dev/null >/dev/null 2>&1 &
+else
+  rc=2
+fi
+[ "$rc" = 0 ] || { note="ai-dlc hooks are out of date: $(why "$rc")"; none="ai-dlc hooks cannot run: $(why "$rc")"; }
+if [ -x "$bin" ]; then
+  export AI_DLC_HOOK_NOTE="$note"     # an earlier build answers: the guards of the last tree that compiled
+  exec "$bin" "$@"
+  fail "$bin cannot be started"
+fi
+echo "$none" >&2
+[ "$event" = "PreToolUse" ] && exit 2
+exit 1

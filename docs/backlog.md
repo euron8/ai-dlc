@@ -5674,3 +5674,29 @@ Step: n/a
 Provenance: batch 286, cluster BOOTLOST (session ai-dlc-c0); the first three lines were recorded by ai-dlc-51 and the `ra_recorded` reading by ai-dlc-7d; id allocated by lead ai-dlc-99.
 
 verify: manual
+
+## BL-1402 — the Go base package and module
+
+**PARTIAL (v0.1421.0).** Batch 286, Go unit B1. Items 1 to 7 are built. The entry stays open until a push has run the Go tests from the main checkout's hook, which only the push that lands this release can show, `verify: manual`.
+
+Filed 2026-12-24 (batch 286). Owner: `core/scripts/go/` (`go.mod`, `cmd/`, `internal/base`, `internal/basetest`, `internal/jointest`, the entry files).
+
+Goal, one done condition: the Go module that every later unit of the rewrite stands on is on main, with its package `base`, its five programs and its entry files, and a push in this repository runs its tests.
+
+Work list:
+
+1. BUILT. The module `ai-dlc` (Go 1.27, standard library only), `cmd/<program>/main.go` for the five programs, and a `doc.go` in each of the seventeen package directories.
+2. BUILT. Package `base`: the World through which code reaches files, commands, the clock, the process table and locks; the verb registry, `Call` for a verb of a higher package, and the runner; the project root and layout; the table of what replaces each deleted file. Two tests hold the module to its shape: only `world_os.go` reaches the operating system, and a decision file names no World.
+3. BUILT. Package `basetest`: a World on a real temporary directory and git repository, with a clock, a process table, an environment and standard streams the test controls, and a stand-in for a verb that is not built yet.
+4. BUILT. The verbs of `ai-dlc` that say where things are: `version`, `paths root`, `paths layout`, `paths core`, `paths core-list`, `paths core-audit`, `paths map`, `paths artifact`, `paths mtime`; and, with no verb, the rule for where a pass's record is and the era marker with its resolve.
+5. BUILT. The entry files `launch`, `ai-dlc`, `ai-dlc-push`, `ai-dlc-update`, `ai-dlc-release`: build a program when it is missing or older than its source, one build at a time, and never run an earlier build of any program but the hook's.
+6. BUILT. Package `jointest`: the test that every command a tracked file writes for one of the programs starts with a verb of that program, and the entry files run for real.
+7. BUILT (Go unit B0). One step in `.githooks/pre-push`, placed after the queued steps so that it is run where it is written: when `core/scripts/go/go.mod` exists it runs `go vet`, every package's tests and the join tests uncached; a `go.mod` with no `go` on the path is a FAIL; a tree with no `go.mod` starts no process and prints that nothing ran. The install join test (`internal/jointest/install_test.go`): `scripts/install.sh` into an empty project delivers every tracked file of the Go tree with its bytes and its executable bit and nothing else; the entry file builds and answers `ai-dlc version` there, in a fresh clone and in a second worktree, with no file added to any of the three trees; `scripts/uninstall.sh` removes the scripts directory and leaves a neighbour's file. Not covered: what else `uninstall.sh` leaves in a project (empty directories, `.gitignore`, `docs/smoke-surface.txt`); the release pre-check does not run this step, so the first run of it by the hook is the landing push.
+
+Limits: nothing calls the Go yet, so each verb is judged by its own tests and not by the pipeline. `paths core-audit` asks the escalation-resolution rule by name, and that rule is not built: until it is, a range that needs the operator's citation ends in exit 2 from this verb. `paths core-audit` differs from `core-paths.sh --audit-diff` on purpose in two places: a git command that fails inside the audit is exit 2 where the shell answered N/A or PASS, and a core path that a merge changed with no commit of the range listing it (an old release's file put back) is refused like any other edit where the shell passed it. The Go toolchain writes its own build cache and its telemetry counters under the home directory when an entry file builds; its documentation gives no per-command way to move or stop the counters (`go help telemetry`: the mode is set per user with `go telemetry off`).
+
+Step: n/a
+
+Provenance: batch 286, Go unit B1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
