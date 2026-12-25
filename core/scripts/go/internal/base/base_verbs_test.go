@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,7 +25,6 @@ func TestRunnerExits(t *testing.T) {
 		fmt.Fprintf(w.Stdout, "args=%v\n", args)
 		return base.Result{Findings: []base.Finding{{Rule: "R1", Path: "a/b.md", Line: 7, Text: "wrong"}}, Exit: 1}
 	})
-	basetest.Stub(t, "zz", func(w base.World, args []string) base.Result { return base.Result{Exit: 0} })
 	basetest.Stub(t, "zz panic", func(w base.World, args []string) base.Result { panic("boom") })
 	basetest.Stub(t, "zz skip", func(w base.World, args []string) base.Result {
 		return base.Result{Status: "SKIP", Reason: "empty"}
@@ -44,8 +44,9 @@ func TestRunnerExits(t *testing.T) {
 		out     string // must appear on Stdout
 		errText string // must appear on Stderr
 	}{
-		{"the longest name wins and the rest are arguments", []string{"zz", "ok", "x", "y"}, 1, "args=[x y]\nR1: a/b.md:7: wrong\n", ""},
-		{"the shorter verb when the next word is not a verb's", []string{"zz", "other"}, 0, "", ""},
+		{"a verb by its exact name; the rest are arguments", []string{"zz", "ok", "x", "y"}, 1, "args=[x y]\nR1: a/b.md:7: wrong\n", ""},
+		{"the first word of a verb's name is not a verb", []string{"zz"}, 2, "", "no verb starts `zz`"},
+		{"nor is it with another word after", []string{"zz", "other"}, 2, "", "no verb starts `zz other`"},
 		{"no verb of that name", []string{"nonesuch"}, 2, "", "no verb starts `nonesuch`"},
 		{"no words at all", nil, 2, "", "no verb given"},
 		{"a panic is exit 2, printed", []string{"zz", "panic"}, 2, "", "panic: boom"},
@@ -166,18 +167,18 @@ func TestCall(t *testing.T) {
 	if ctl.Stdout() != "" || ctl.Stderr() != "" {
 		t.Errorf("a called verb's output reached the program's: out %q err %q", ctl.Stdout(), ctl.Stderr())
 	}
-	basetest.Stub(t, "zz callee panics", func(w base.World, args []string) base.Result {
+	basetest.Stub(t, "zz callee-panics", func(w base.World, args []string) base.Result {
 		fmt.Fprint(w.Stdout, "before")
 		panic("inside")
 	})
-	res = base.Call(w, "zz callee panics")
+	res = base.Call(w, "zz callee-panics")
 	if res.Exit != 2 || !strings.Contains(string(res.PrintedErr), "inside") || string(res.Printed) != "before" {
 		t.Errorf("a panic in a called verb: %+v", res)
 	}
-	basetest.Stub(t, "zz callee badskip", func(w base.World, args []string) base.Result {
+	basetest.Stub(t, "zz callee-badskip", func(w base.World, args []string) base.Result {
 		return base.Result{Status: "SKIP", Reason: "empty", Exit: 1}
 	})
-	if res = base.Call(w, "zz callee badskip"); res.Exit != 2 || res.Status != "" {
+	if res = base.Call(w, "zz callee-badskip"); res.Exit != 2 || res.Status != "" {
 		t.Errorf("a SKIP with exit 1 came back as %+v", res)
 	}
 }
@@ -598,4 +599,63 @@ func TestRunUnset(t *testing.T) {
 			t.Errorf("%s: got %+v", c.label, out)
 		}
 	}
+}
+
+// The parent's pid is fixed when the World is made: 0 unless the test gives one.
+func TestWorldOfATestPpid(t *testing.T) {
+	if w, _ := basetest.World(t); w.Ppid != 0 {
+		t.Errorf("no parent given: Ppid %d", w.Ppid)
+	}
+	w, ctl := basetest.World(t, basetest.Ppid(4711))
+	if w.Ppid != 4711 || w.Pid == 4711 {
+		t.Errorf("Ppid %d, Pid %d", w.Ppid, w.Pid)
+	}
+	if _, ok := w.Alive(w.Ppid); ok {
+		t.Error("the parent is in the process table before the test put it there")
+	}
+	started := basetest.Start.Add(-time.Minute)
+	ctl.SetAlive(w.Ppid, started)
+	if s, ok := w.Alive(w.Ppid); !ok || !s.Equal(started) {
+		t.Errorf("the parent's start: %v %v", s, ok)
+	}
+}
+
+// What a verb gives AtExit in a test World runs when the runner is used, and a lock it left held is released.
+func TestWorldOfATestRunsExitFunctions(t *testing.T) {
+	w, _ := basetest.World(t)
+	ran := false
+	name := "zz at-exit" + uniq()
+	lockDir := filepath.Join(w.Root, "held.lock")
+	basetest.Stub(t, name, func(w base.World, args []string) base.Result {
+		if _, err := w.Lock(base.LockSpec{Dir: lockDir}); err != nil {
+			t.Error(err)
+		}
+		w.AtExit(func(base.World) { ran = true })
+		return base.Result{}
+	})
+	if got := base.RunProgram(w, "ai-dlc", strings.Fields(name)); got != 0 || !ran {
+		t.Errorf("exit %d, the exit function ran: %v", got, ran)
+	}
+	if _, err := os.Stat(lockDir); err == nil {
+		t.Error("the lock the verb left held was not released")
+	}
+}
+
+// The test kit fails a test whose verb left an exit function that panics, also when no runner ran it. The
+// test binary runs itself on the one test below, which is such a test and does nothing otherwise.
+func TestKitReportsAPanicAtExit(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestKitChildWithAPanicAtExit$", "-test.count=1")
+	cmd.Env = append(os.Environ(), "AI_DLC_KIT_CHILD=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "panic at exit: the kit must tell") {
+		t.Errorf("a test whose exit function panics: err %v, output %q", err, out)
+	}
+}
+
+func TestKitChildWithAPanicAtExit(t *testing.T) {
+	if os.Getenv("AI_DLC_KIT_CHILD") == "" {
+		return
+	}
+	w, _ := basetest.World(t)
+	w.AtExit(func(base.World) { panic("the kit must tell") })
 }

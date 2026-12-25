@@ -356,7 +356,8 @@ func TestLockPidGivenToALaterProcess(t *testing.T) {
 	lock := OSLock(os.Getpid(), alive)
 	dir := filepath.Join(t.TempDir(), "the.lock")
 	os.MkdirAll(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, lockPidFile), []byte("4242\n"+strconv.FormatInt(holderStart.Unix(), 10)+"\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, lockPidFile), []byte("4242\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, lockStartFile), []byte(strconv.FormatInt(holderStart.Unix(), 10)+"\n"), 0o644)
 	if _, err := lock(LockSpec{Dir: dir}); err == nil {
 		t.Fatal("a live holder's lock was taken")
 	}
@@ -365,8 +366,12 @@ func TestLockPidGivenToALaterProcess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a lock whose pid was given to a later process was not broken: %v", err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, lockPidFile)); string(b) != strconv.Itoa(os.Getpid())+"\n1700000000\n" {
+	// The pid file is the pid alone on one line: a shell that shares a lock hands the whole file to kill -0.
+	if b, _ := os.ReadFile(filepath.Join(dir, lockPidFile)); string(b) != strconv.Itoa(os.Getpid())+"\n" {
 		t.Errorf("the pid file holds %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, lockStartFile)); string(b) != "1700000000\n" {
+		t.Errorf("the start file holds %q", b)
 	}
 	unlock()
 }
@@ -417,14 +422,19 @@ func TestTailFromWholeLine(t *testing.T) {
 // all of those holds together. Without the file lock around the break every breaker has looked before any
 // has removed, so the second removes the lock the first one took in the meantime, and two are inside. With
 // it, one breaker at a time looks and removes, and the next one's look finds a live holder.
+// A breaker is held a second time after its rename, while the lock's name is free: without the file lock a
+// late breaker renames away a live holder's lock, another taker gets the free name, and what the late
+// breaker took cannot be put back.
 func TestLockBreakHeldAtItsWorstPoint(t *testing.T) {
 	var calls int32
 	old := lockBreakPause
 	lockBreakPause = func() {
 		n := atomic.AddInt32(&calls, 1)
-		time.Sleep(time.Duration(n-1) * 10 * time.Millisecond)
+		time.Sleep(time.Duration(n-1) * 20 * time.Millisecond)
 	}
-	t.Cleanup(func() { lockBreakPause = old })
+	oldTook := lockTookPause
+	lockTookPause = func() { time.Sleep(60 * time.Millisecond) } // longer than a waiter's poll: the name is free meanwhile
+	t.Cleanup(func() { lockBreakPause, lockTookPause = old, oldTook })
 	dead := deadPid(t)
 	dir := filepath.Join(t.TempDir(), "the.lock")
 	const takers = 4
@@ -450,7 +460,7 @@ func TestLockBreakHeldAtItsWorstPoint(t *testing.T) {
 					worst = inside
 				}
 				mu.Unlock()
-				time.Sleep(takers * 10 * time.Millisecond) // longer than every breaker's hold
+				time.Sleep(200 * time.Millisecond) // longer than every breaker's two holds together
 				mu.Lock()
 				inside--
 				mu.Unlock()

@@ -49,6 +49,10 @@ func TestPickReplacement(t *testing.T) {
 		{Old: "b", Form: "", Verb: "ai-dlc check artifact-budget"},
 	}
 	lib := []Replacement{{Old: "l", Note: "library; no command"}}
+	cp := []Replacement{
+		{Old: "c", Form: "record", Verb: "ai-dlc record checkpoint"},
+		{Old: "c", Form: "verify", Verb: "ai-dlc record verify"},
+	}
 	two := []Replacement{{Old: "t", Form: "--a", Verb: "x"}, {Old: "t", Form: "--b", Verb: "y"}}
 	cases := []struct {
 		label string
@@ -66,6 +70,14 @@ func TestPickReplacement(t *testing.T) {
 		{"a row with no command", lib, "", "", false, false},
 		{"no row for this use and no every-use row", two, "--c", "", false, false},
 		{"no rows", nil, "", "", false, false},
+		{"an option and its value before the mode word", cp, "--nonce 41 record gate-3", "ai-dlc record checkpoint", false, true},
+		{"two options before it, one carrying its value", cp, "--quiet --nonce=41 record gate-3", "ai-dlc record checkpoint", false, true},
+		{"the mode word first, as before", cp, "verify --nonce 41", "ai-dlc record verify", false, true},
+		{"an option whose value is not a mode, then an argument: no mode", cp, "--nonce 41 notes.md record", "", false, false},
+		{"an option carrying its value, then an argument: no mode", cp, "--nonce=41 notes.md record", "", false, false},
+		{"an argument first: nothing after it is a mode", wait, "notes/x.md --mark", "ai-dlc round wait", false, true},
+		{"an unknown option before a flag row", wait, "--verbose --mark shard-3", "ai-dlc round mark", false, true},
+		{"only options: the every-use row", wait, "--verbose", "ai-dlc round wait", false, true},
 	}
 	for _, c := range cases {
 		r, whole, ok := PickReplacement(c.rows, c.args)

@@ -77,11 +77,8 @@ func TestReplacedRowsOfR4(t *testing.T) {
 	if r, _, ok := base.PickReplacement(rows, "record 5 PASS"); !ok || r.Verb != "ai-dlc "+record.CheckpointPutVerb {
 		t.Errorf("the old record form: %+v %v", r, ok)
 	}
-	// The step files write the nonce BEFORE the mode word. base's reader takes the first word as the mode,
-	// so that spelling finds no row until base skips leading options; pinned here so the day it does, this
-	// line is turned round.
-	if _, _, ok := base.PickReplacement(rows, "--nonce n record 5 PASS"); ok {
-		t.Error("base now reads the mode after leading options: assert the verb here instead")
+	if r, _, ok := base.PickReplacement(rows, "--nonce n record 5 PASS"); !ok || r.Verb != "ai-dlc "+record.CheckpointPutVerb {
+		t.Errorf("the old record form with the nonce first: %+v %v", r, ok)
 	}
 	// a form nothing replaces gives no command to run
 	if r, _, ok := base.PickReplacement(rows, "clear --nonce n"); ok {

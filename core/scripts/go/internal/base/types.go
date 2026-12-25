@@ -10,9 +10,10 @@ import (
 type Layout int
 
 const (
-	// Distribution is this repo: core/skills/ai-dlc exists under the root.
+	// Distribution is this repo: core/skills/ai-dlc exists under the root and no installed skill file does.
 	Distribution Layout = iota
-	// Installed is a project with AI/DLC installed into it.
+	// Installed is a project with AI/DLC installed into it: .claude/skills/ai-dlc/SKILL.md exists under the
+	// root, or neither marker does.
 	Installed
 )
 
@@ -22,16 +23,34 @@ type World struct {
 	Layout Layout
 	Cwd    string // where the caller stands: the directory the program was started in
 	Pid    int    // this process
+	Ppid   int    // its parent, fixed when the World is made; 0 when it cannot be read
 	FS     FS
 	Run    func(c Cmd) Out // start a command that is not ours and wait for it
 	Lock   func(l LockSpec) (unlock func(), err error)
 	Env    func(name string) string
 	Now    func() time.Time
 	Sleep  func(d time.Duration)
+	// AtExit adds a function the runner runs when the verb returns or panics, and when the process gets INT,
+	// TERM or HUP: every function once, the last added first. The function is handed a World of its own,
+	// whose Run, Lock and Sleep work during the shutdown, and must use that one: once a signal has come the
+	// verb's own World stops for good at its next Run, Lock or Sleep, while a command the function starts
+	// through its own World runs as any command does. A lock taken through Lock and still held is released
+	// after every function has run, so a function works under its verb's locks and cannot take one of them:
+	// asking for a lock this process holds is an immediate error. A write the verb makes directly through
+	// FS has no such stop: a verb whose exit function puts a file back must not be able to write that file
+	// again after a signal (write it through a command, or as the verb's last act before it returns). A
+	// verb ends every goroutine it started before it returns: one that still uses the verb's World while an
+	// exit function runs panics, and ends the process. An exit function does not call the unlock its verb
+	// got: after a signal that does nothing, and the lock stays the verb's until every exit function ended.
+	// The undoing does not run when the process is ended by a signal other than the three, or by a panic
+	// outside the verb's own goroutine.
+	AtExit func(f func(w World))
 	Alive  func(pid int) (started time.Time, ok bool)
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+
+	exits *Exits // what AtExit adds to; set by WithExits
 }
 
 // Cmd is one command to start. An empty Dir runs it in World.Cwd.
@@ -42,6 +61,9 @@ type Cmd struct {
 	Env     []string      // added to the program's own, after Unset
 	Unset   []string      // names dropped from the program's own environment before Env is added
 	Timeout time.Duration // 0: none. When it passes, the command's process group gets TERM, then KILL
+	// Stdout, Stderr: nil keeps the command's output in Out; set, the output goes there as it is written and
+	// Out holds none of it.
+	Stdout, Stderr io.Writer
 }
 
 // Out is what a command left. Err: it could not be started, or ErrTimeout.
@@ -76,10 +98,12 @@ type FS interface {
 	Remove(path string) error                              // a missing file is not an error
 	Mkdir(path string, mode uint32) error                  // parents included
 	Rename(from, to string) error
+	SameFile(a, b string) (bool, error) // both names lead to one file, links followed; a missing one is an error
 }
 
-// LockSpec names a lock: mkdir Dir, a pid file inside; a holder that is no longer alive is broken after
-// re-reading its pid.
+// LockSpec names a lock: mkdir Dir, inside it the file `pid` holding the holder's pid alone on one line and
+// the file `start` holding the second its process started; a holder with no start file is judged on its pid
+// alone. A holder that is no longer alive is broken after re-reading its pid.
 type LockSpec struct {
 	Dir  string
 	Wait time.Duration

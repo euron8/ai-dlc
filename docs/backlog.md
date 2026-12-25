@@ -5805,3 +5805,35 @@ Step: n/a
 Provenance: batch 286, Go unit R1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1431 — the Go base package: exit functions, signals, a lock a shell can share, exact verb names
+
+**PARTIAL (v0.1425.0).** Batch 286, the follow-up to Go unit B1. Items 1 to 12 are built. Item 13 is open, so the entry stays open, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/base`, `internal/basetest`, `internal/jointest`.
+
+Goal, one done condition: package `base` has what the later waves of the Go rewrite were ruled to need from it, each addition held by a test that fails without it, and a verb of the pipeline that uses them has been ended by a signal and left nothing behind.
+
+Work list:
+
+1. BUILT. `World.Ppid`: the parent's process id, fixed when the World is made; the test World's is 0 unless the test gives one.
+2. BUILT. `World.AtExit(f func(w World))`: the runner runs every function given to it when the verb returns or panics, each once, the last given first; a function that panics does not stop the others and makes the exit 2. The function is handed a World of its own and must use it: one that uses the verb's World panics. A lock taken through `World.Lock` and still held is released after every function has run, the last taken first, so a function works under its verb's locks and cannot take one of them; a lock its verb was only waiting for is free to it. A verb or a called verb whose exit function panics keeps what it found: only its exit becomes 2. The test kit fails a test whose exit function panics. `Call` on a World that came with none runs them when the called verb returns.
+3. BUILT. A verb is matched by its exact name. `Register` panics on a name that is the first words of another's, either way round; so does the test kit's stand-in. The join that reads commands out of tracked files matches the same way.
+4. BUILT. The layout rule: Installed when `.claude/skills/ai-dlc/SKILL.md` exists under the root, otherwise Distribution when `core/skills/ai-dlc` exists, otherwise Installed.
+5. BUILT. The lock's files: `pid` holds the process id alone on one line, `start` beside it the second the holder started; a holder with no `start` is judged on its process id alone. A break is a rename; what was renamed is read again and put back when it is a newcomer's. A take, a release and a finished break leave nothing beside the lock directory.
+6. BUILT. `Cmd.Stdout` and `Cmd.Stderr`: set, the command's output goes there as it is written. On INT, TERM or HUP the runner sends TERM to the process group of every command the verb still runs, waits for them (KILL after two seconds), kills what is left of each group and waits, at most thirty seconds, until it is gone or nothing this process can kill is left of it, then runs the exit functions, releases the locks, and exits with 128 plus the signal's number. From the signal on, the verb's World is stopped: its Run starts nothing and answers nothing, its Lock takes nothing and gives no answer, its release of a lock it holds does nothing, its Sleep does not end, the next verb of a `check` run does not start, and its return is not the exit. A command that is being started when the signal lands is either seen and stopped or never started. A command an exit function starts through its own World runs as any command does.
+7. BUILT. HUP is taken like INT and TERM. A HUP or an INT ignored when the program started stays ignored; TERM is taken even then (the Go runtime keeps an inherited ignore for those two only).
+8. BUILT. `FS.SameFile`: whether two names lead to one file, links followed; a name that leads nowhere is an error.
+9. BUILT. A unit's "replaced by" rows live in its own package. A test in `jointest` links every package under `internal/` and reads every row against every registered verb; a second test fails when a package directory is missing from that link list.
+10. BUILT. The runner's word `check`: given alone, it reads standard input once and runs every registered verb whose `Group` is `release-push`, in name order, each with no arguments and a reader of its own over those bytes; it prints each one's findings, runs them all, and exits with the highest exit. Each verb's exit functions run and its locks are released before the next starts. A program with no verb in the group answers the word as it answers any word that starts no verb. No verb may be named `check` alone.
+11. BUILT. `<program> verbs` prints the word `check` as a line, in order among the names, when the program has a verb in the group; the join that reads commands out of tracked files accepts the word alone exactly where it is listed.
+12. BUILT. `PickReplacement` finds the mode word after leading options: the first word that is some row's `Form`; an option before it that is no row's `Form` is passed over with the one word after it when that is no `Form` either; the search ends at the first plain argument.
+13. OPEN. No verb of the pipeline uses the exit functions, the signal path or a shared lock yet, and no verb sets `Group`. The first unit that does shows, in its own test, a signal ending its verb with its files put back and its lock released.
+
+Limits: a verb that is between two commands when a signal comes is stopped at its next Run, Lock or Sleep, not before: what it does directly until then (a file written through `FS`) is not stopped, and goes on while the exit functions run. What a command that ended before the signal left running is not looked for. Only the first signal is read: an exit function that never ends, or that runs a command with no `Timeout` that never ends, leaves KILL as the only way out. A goroutine the verb left running that uses the verb's World while an exit function runs panics outside any recover and ends the process with the lock left: a verb ends its goroutines before it returns. No exit function runs when the process is ended by a signal other than INT, TERM and HUP (a closed pipe among them) or by a panic outside the verb's own goroutine. A breaker killed, or ended by a signal, in the middle of a break can leave `<lock>.break` (an empty file) and `<lock>.dead.<pid>` (the dead holder's directory) beside the lock; the next break removes the first, and only a breaker with the same process id removes the second. A shell that shares a lock does not take turns with our breakers; the rename and the put-back are what keep the two from removing a live lock, and the put-back cannot happen when a third process has taken the name in between.
+
+Step: n/a
+
+Provenance: batch 286, rulings of lead ai-dlc-manager of 2026-12-25 on the wave 3 to 5 cards (type changes 5 to 8, the shared suite lock, the row placement); id allocated by the lead.
+
+verify: manual

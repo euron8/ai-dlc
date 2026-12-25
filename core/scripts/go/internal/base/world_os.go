@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -21,16 +22,113 @@ import (
 )
 
 // Main is the runner of a program that takes verbs: ai-dlc, ai-dlc-update, ai-dlc-release.
-func Main() {
-	w := RealWorld()
-	os.Exit(RunProgram(w, filepath.Base(os.Args[0]), os.Args[1:]))
-}
+func Main() { os.Exit(runProcess(filepath.Base(os.Args[0]), os.Args[1:], RunProgram)) }
 
 // MainFunc is the runner of a program that takes no verb: ai-dlc-hook, ai-dlc-push. It runs the function
 // SetMain gave for the program; with none set it prints "not built" and exits 2.
-func MainFunc(program string) {
+func MainFunc(program string) { os.Exit(runProcess(program, os.Args[1:], RunFunc)) }
+
+// runProcess is a runner with the process's World and signals around it. It returns the exit; when a signal
+// came while the verb was returning it does not return, and the signal's side ends the process.
+func runProcess(program string, args []string, run func(w World, program string, args []string) int) int {
 	w := RealWorld()
-	os.Exit(RunFunc(w, program, os.Args[1:]))
+	watchSignals(w, program)
+	exit := run(w, program, args)
+	w.exits.hold()
+	return exit
+}
+
+// watchSignals makes INT, TERM and HUP end the process the runner's way: TERM to the group of every command
+// the verb still runs, a wait for them (KILL after termGrace), then the exit functions, then exit with 128
+// plus the signal's number. A HUP or an INT that was ignored when the program started stays ignored: a
+// program started under nohup is not ended by HUP. TERM is taken even then: the Go runtime keeps an
+// inherited ignore for those two only. It returns the signals it took.
+func watchSignals(w World, program string) []os.Signal {
+	var sigs []os.Signal
+	for _, s := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		if !signal.Ignored(s) {
+			sigs = append(sigs, s)
+		}
+	}
+	if len(sigs) == 0 {
+		return nil
+	}
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, sigs...)
+	go func() {
+		s := <-ch
+		n := 0
+		if sn, ok := s.(syscall.Signal); ok {
+			n = int(sn)
+		}
+		os.Exit(EndOnSignal(w, program, n))
+	}()
+	return sigs
+}
+
+// EndOnSignal is what a signal does, without the process's end: it stops the commands the verb runs, runs
+// the exit functions, releases the locks, and returns the exit, 128 plus the signal's number. From its
+// first line the verb's World is stopped: no command of the verb's starts and none answers. A second call
+// never returns: the first is doing the work.
+func EndOnSignal(w World, program string, signum int) int {
+	e := w.exits
+	if e == nil {
+		return 128 + signum
+	}
+	groups, first := e.stop()
+	if !first {
+		select {} // the first signal's side ends the process
+	}
+	for _, g := range groups {
+		syscall.Kill(-g, syscall.SIGTERM)
+	}
+	// Each command's own Run kills what is left of its group and waits until the group is gone before it
+	// counts as ended, so "none is running" below means no process of any of them is left.
+	if _, idle := e.waiting(); idle != nil {
+		select {
+		case <-idle:
+		case <-time.After(termGrace):
+			// Still listed: the Run of each has not finished with it.
+			live, idle := e.waiting()
+			for _, g := range live {
+				syscall.Kill(-g, syscall.SIGKILL)
+			}
+			if idle != nil {
+				select {
+				case <-idle:
+				case <-time.After(groupGoneWait + termGrace):
+				}
+			}
+		}
+	}
+	for _, p := range e.Run() {
+		fmt.Fprintf(w.Stderr, "%s: panic at exit: %s\n", program, p)
+	}
+	return 128 + signum
+}
+
+// groupGoneWait bounds the wait for a killed process group to be gone. KILL cannot be refused, so the bound
+// is reached only when the kernel does not get to it.
+const groupGoneWait = 30 * time.Second
+
+// killGroup sends KILL to what is left of a command's process group and waits until no process of it is
+// left, at most groupGoneWait. It is called right after the command was waited for: the id was the
+// command's a moment ago, and only a process started in that moment and given the same id as a group of its
+// own could be hit instead.
+func killGroup(pgid int) {
+	if syscall.Kill(-pgid, syscall.SIGKILL) != nil {
+		return // no such group, or nothing in it that this process can kill
+	}
+	deadline := time.Now().Add(groupGoneWait)
+	for pause := 200 * time.Microsecond; time.Now().Before(deadline); {
+		if syscall.Kill(-pgid, 0) != nil {
+			return // gone, or only what this process cannot kill is left (a dead process not yet collected)
+		}
+		time.Sleep(pause)
+		if pause < 20*time.Millisecond {
+			pause *= 2
+		}
+	}
 }
 
 // RealWorld builds the World of this process. Root is "" when no root resolves; the runner refuses then.
@@ -56,12 +154,15 @@ func RealWorld() World {
 		Cwd:        cwd,
 		Has:        has,
 	})
+	e := NewExits()
 	w := World{
 		Root:   root,
 		Cwd:    cwd,
 		Pid:    os.Getpid(),
+		Ppid:   os.Getppid(),
 		FS:     OSFS(cwd),
-		Run:    OSRun(cwd),
+		Run:    OSRunExits(cwd, os.Environ, e),
+		Lock:   OSLockExits(os.Getpid(), OSAlive, e),
 		Env:    os.Getenv,
 		Now:    time.Now,
 		Sleep:  time.Sleep,
@@ -73,8 +174,7 @@ func RealWorld() World {
 	if root != "" {
 		w.Layout = LayoutOf(root, has)
 	}
-	w.Lock = OSLock(w.Pid, w.Alive)
-	return w
+	return w.WithExits(e) // last: what an exit function is handed is fixed from w as it stands here
 }
 
 // OSFS is the real file system, with relative paths taken against cwd.
@@ -198,8 +298,22 @@ func (f osFS) Mkdir(p string, mode uint32) error { return os.MkdirAll(f.abs(p), 
 
 func (f osFS) Rename(from, to string) error { return os.Rename(f.abs(from), f.abs(to)) }
 
-// termGrace is how long a command's process group has between TERM and KILL once its Timeout passed.
-const termGrace = 2 * time.Second
+// SameFile says whether two names lead to one file, links followed. A name that leads nowhere is an error.
+func (f osFS) SameFile(a, b string) (bool, error) {
+	sa, err := os.Stat(f.abs(a))
+	if err != nil {
+		return false, err
+	}
+	sb, err := os.Stat(f.abs(b))
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(sa, sb), nil
+}
+
+// termGrace is how long a command's process group has between TERM and KILL, once its Timeout passed or a
+// signal is ending the process. A test sets it, so that its verdict does not hang on two seconds of real time.
+var termGrace = 2 * time.Second
 
 // OSRun starts real commands. A Cmd with an empty Dir runs in cwd; a relative Dir is taken against it.
 func OSRun(cwd string) func(c Cmd) Out { return OSRunEnv(cwd, os.Environ) }
@@ -207,6 +321,23 @@ func OSRun(cwd string) func(c Cmd) Out { return OSRunEnv(cwd, os.Environ) }
 // OSRunEnv is OSRun with the environment commands start from given by environ instead of this process's own.
 // The test kit uses it so that no command a test starts obeys a GIT_DIR the test binary inherited.
 func OSRunEnv(cwd string, environ func() []string) func(c Cmd) Out {
+	return OSRunExits(cwd, environ, nil)
+}
+
+// OSRunExits is OSRunEnv for the verb's World of a process whose undoing e keeps: e knows its commands while
+// they run, so that a signal stops them before the exit functions run, and once a signal has come the call
+// neither starts a command nor returns. It also gives e the Run an exit function is handed, which keeps
+// working then. A nil e is none.
+func OSRunExits(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
+	if e != nil {
+		e.mu.Lock()
+		e.sideRun = osRun(cwd, environ, nil)
+		e.mu.Unlock()
+	}
+	return osRun(cwd, environ, e)
+}
+
+func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 	return func(c Cmd) Out {
 		if len(c.Argv) == 0 {
 			return Out{Exit: -1, Err: errors.New("no command")}
@@ -220,11 +351,31 @@ func OSRunEnv(cwd string, environ func() []string) func(c Cmd) Out {
 		cmd.Stdin = bytes.NewReader(c.Stdin)
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
+		if c.Stdout != nil {
+			cmd.Stdout = c.Stdout
+		}
+		if c.Stderr != nil {
+			cmd.Stderr = c.Stderr
+		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		// A child that outlives the command and still holds its pipes must not hold Run: once the command
 		// itself has ended, its output is read for this long and no longer.
 		cmd.WaitDelay = termGrace
-		if err := cmd.Start(); err != nil {
+		pgid := 0
+		begin := func() (int, error) {
+			if err := cmd.Start(); err != nil {
+				return 0, err
+			}
+			pgid = cmd.Process.Pid
+			return pgid, nil
+		}
+		var err error
+		if e != nil {
+			err = e.start(begin) // one step against a signal: seen and stopped by it, or never started
+		} else {
+			_, err = begin()
+		}
+		if err != nil {
 			return Out{Exit: -1, Err: err}
 		}
 		done := make(chan error, 1)
@@ -236,7 +387,7 @@ func OSRunEnv(cwd string, environ func() []string) func(c Cmd) Out {
 			case werr = <-done:
 			case <-time.After(c.Timeout):
 				timedOut = true
-				syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+				syscall.Kill(-pgid, syscall.SIGTERM)
 				ended := false
 				select {
 				case werr = <-done:
@@ -244,13 +395,21 @@ func OSRunEnv(cwd string, environ func() []string) func(c Cmd) Out {
 				case <-time.After(termGrace):
 				}
 				// The group, not only the command: a child it left must not outlive the timeout.
-				syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				syscall.Kill(-pgid, syscall.SIGKILL)
 				if !ended {
 					werr = <-done
 				}
 			}
 		} else {
 			werr = <-done
+		}
+		if e != nil && e.finish(pgid) {
+			// A signal is ending the process, and the group is still listed as running. The group, not only
+			// the command: a child it left (one started after the TERM, or one that ignores it) must be
+			// gone before the exit functions run.
+			killGroup(pgid)
+			e.ended(pgid)
+			select {} // the verb does not hear how its command ended
 		}
 		res := Out{Stdout: out.Bytes(), Stderr: errb.Bytes()}
 		if timedOut {
@@ -303,10 +462,14 @@ func OSAlive(pid int) (time.Time, bool) {
 // lockPoll is how often a waiter looks again. It is a real pause: another process holds the lock.
 const lockPoll = 25 * time.Millisecond
 
-// lockPidFile is the file inside a lock directory that names its holder: the pid on the first line, and on
-// the second the second its process started (0 when that could not be read). The start time is what tells
-// the holder from a later process that was given the same pid.
-const lockPidFile = "pid"
+// lockPidFile is the file inside a lock directory that names its holder: the pid alone, on one line. A
+// shell that shares the lock hands the whole file to `kill -0`, so nothing else may be in it.
+// lockStartFile, beside it, holds the second the holder's process started: what tells the holder from a
+// later process that was given the same pid. A lock with no start file is judged on its pid alone.
+const (
+	lockPidFile   = "pid"
+	lockStartFile = "start"
+)
 
 // OSLock makes World.Lock for a process: a directory made with one mkdir, a pid file inside. A lock this
 // process already holds is an immediate error. A holder that is not alive is broken after its pid file is
@@ -315,79 +478,167 @@ const lockPidFile = "pid"
 // pid is a holder between its mkdir and its write, and is broken only once it is older than
 // lockNoPidGrace.
 func OSLock(pid int, alive func(pid int) (time.Time, bool)) func(l LockSpec) (func(), error) {
-	var mu sync.Mutex
-	held := map[string]bool{}
+	return osLock(pid, alive, nil, newLockSet(), false)
+}
+
+// OSLockExits is OSLock for the verb's World of a process whose undoing e keeps: a lock still held when the
+// verb returns, panics, or the process gets a signal is released after the exit functions, and once a signal
+// has come the call neither takes a lock nor returns without one. It also gives e the Lock an exit function is handed,
+// which keeps working then and knows the same held locks. A nil e is none.
+func OSLockExits(pid int, alive func(pid int) (time.Time, bool), e *Exits) func(l LockSpec) (func(), error) {
+	if e == nil {
+		return OSLock(pid, alive)
+	}
+	e.mu.Lock()
+	e.sideLock = osLock(pid, alive, e, e.held, false)
+	e.mu.Unlock()
+	return osLock(pid, alive, e, e.held, true)
+}
+
+// osLock is the lock maker. e, when not nil, is told of every lock taken; verb says the caller is the verb's
+// side, which a signal stops.
+func osLock(pid int, alive func(pid int) (time.Time, bool), e *Exits, set *lockSet, verb bool) func(l LockSpec) (func(), error) {
 	return func(l LockSpec) (func(), error) {
+		if verb {
+			e.hold()
+		}
 		dir := filepath.Clean(l.Dir)
-		mu.Lock()
-		if held[dir] {
-			mu.Unlock()
+		// The verb's side (and a World with no Exits) asks once per name: a second ask while the first
+		// holds the lock or still waits for it is refused at once. An exit function is refused only a lock
+		// that is held: a name its stopped verb was merely waiting for is free to it.
+		claims := verb || e == nil
+		set.mu.Lock()
+		if set.held[dir] || (claims && set.waiting[dir]) {
+			set.mu.Unlock()
 			return nil, fmt.Errorf("lock %s: this process already holds it", dir)
 		}
-		held[dir] = true
-		mu.Unlock()
-		release := func() {
-			mu.Lock()
-			delete(held, dir)
-			mu.Unlock()
+		if claims {
+			set.waiting[dir] = true
+		}
+		set.mu.Unlock()
+		stopWaiting := func() { // the lock was not taken
+			if claims {
+				set.mu.Lock()
+				delete(set.waiting, dir)
+				set.mu.Unlock()
+			}
+		}
+		release := func() { // the lock was taken, and is given up
+			set.mu.Lock()
+			delete(set.held, dir)
+			if claims {
+				delete(set.waiting, dir)
+			}
+			set.mu.Unlock()
+		}
+		// fail is every way out without the lock. For the verb's side the last thing before it is a look
+		// at whether a signal came while it waited: then it does not hear the answer.
+		fail := func(err error) (func(), error) {
+			stopWaiting()
+			if verb {
+				e.hold()
+			}
+			return nil, err
 		}
 		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-			release()
-			return nil, err
+			return fail(err)
 		}
 		var mine int64
 		if started, ok := alive(pid); ok && !started.IsZero() {
 			mine = started.Unix()
 		}
+		var once sync.Once
+		unlock := func() {
+			once.Do(func() {
+				os.RemoveAll(dir)
+				release()
+			})
+		}
 		deadline := time.Now().Add(l.Wait)
 		for {
-			err := os.Mkdir(dir, 0o755)
-			if err == nil {
-				body := strconv.Itoa(pid) + "\n" + strconv.FormatInt(mine, 10) + "\n"
-				if werr := os.WriteFile(filepath.Join(dir, lockPidFile), []byte(body), 0o644); werr != nil {
-					os.RemoveAll(dir)
-					release()
-					return nil, werr
+			// The mkdir, the note that undoes it and the lock's two files are one step, and for the verb's
+			// side the look at whether a signal came is part of it: the undoing never starts in the middle
+			// (it would miss the lock, or remove it under the files still being written and leave a
+			// directory behind), and never ends before a mkdir it has not seen.
+			var err, werr error
+			stopped := false
+			take := func() {
+				if verb && e.stopped() {
+					stopped = true
+					return
 				}
-				var once sync.Once
-				return func() {
-					once.Do(func() {
-						os.RemoveAll(dir)
-						release()
-					})
-				}, nil
+				if err = os.Mkdir(dir, 0o755); err != nil {
+					return
+				}
+				set.mu.Lock()
+				set.held[dir] = true
+				set.mu.Unlock()
+				if e != nil {
+					lockMadePause()
+					e.addLock(unlock)
+				}
+				werr = os.WriteFile(filepath.Join(dir, lockPidFile), []byte(strconv.Itoa(pid)+"\n"), 0o644)
+				if werr == nil {
+					werr = os.WriteFile(filepath.Join(dir, lockStartFile), []byte(strconv.FormatInt(mine, 10)+"\n"), 0o644)
+				}
+			}
+			if e != nil {
+				e.whole(take)
+			} else {
+				take()
+			}
+			if stopped {
+				select {} // never taken: an exit function may take it
+			}
+			if err == nil {
+				if werr != nil {
+					unlock()
+					return fail(werr)
+				}
+				if verb {
+					// Once a signal has come the lock is the undoing's to release, after the exit functions:
+					// a verb still running between two commands must not drop it under them. The look and the
+					// release are one step, so the undoing never starts between them.
+					return func() {
+						e.whole(func() {
+							if !e.stopped() {
+								lockDropPause()
+								unlock()
+							}
+						})
+					}, nil
+				}
+				return unlock, nil
 			}
 			if !errors.Is(err, fs.ErrExist) {
-				release()
-				return nil, err
+				return fail(err)
 			}
 			h := readHolder(dir)
 			if lockAction(h.pid, holderAlive(h, alive), h.age) == lockBreak && breakLock(dir, h, pid, alive) {
 				continue // the dead holder's lock is gone: try the mkdir again at once
 			}
 			if !time.Now().Before(deadline) {
-				release()
-				return nil, fmt.Errorf("lock %s: held by pid %d after waiting %s", dir, h.pid, l.Wait)
+				return fail(fmt.Errorf("lock %s: held by pid %d after waiting %s", dir, h.pid, l.Wait))
 			}
 			time.Sleep(lockPoll)
 		}
 	}
 }
 
-// breakLock takes a dead holder's lock away, and reports whether it did. Breakers are serialised by a file
-// lock on a sibling file: under it the holder is read again, and the directory is removed only when it
-// still names the same dead holder. A new holder takes the lock with mkdir, which can only succeed after
-// the directory is gone, so what a breaker removes is never a live holder's.
+// breakLock takes a dead holder's lock away, and reports whether it did. Breakers of ours are serialised by
+// a file lock on a sibling file: under it the holder is read again, and the directory is taken only when it
+// still names the same dead holder. The taking is a rename, so of several breakers (a shell's among them,
+// which does not know the file lock) exactly one gets the directory. What was taken is read once more: if
+// a breaker outside the file lock got in first and a new holder now owns the name, the directory taken is
+// that holder's, and it is put back.
 func breakLock(dir string, seen holder, self int, alive func(pid int) (time.Time, bool)) bool {
-	gate, err := os.OpenFile(dir+".break", os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
+	gate := openGate(dir + ".break")
+	if gate == nil {
 		return false
 	}
+	// Removed while still locked: a breaker that was waiting on it finds the name gone, and opens it anew.
 	defer gate.Close()
-	if err := syscall.Flock(int(gate.Fd()), syscall.LOCK_EX); err != nil {
-		return false
-	}
-	defer syscall.Flock(int(gate.Fd()), syscall.LOCK_UN)
+	defer os.Remove(dir + ".break")
 	now := readHolder(dir)
 	if !now.exists || now.pid != seen.pid || now.started != seen.started {
 		return false
@@ -401,8 +652,38 @@ func breakLock(dir string, seen holder, self int, alive func(pid int) (time.Time
 	if os.Rename(dir, grave) != nil {
 		return false
 	}
+	lockTookPause()
+	if got := readHolder(grave); got.pid != seen.pid || got.started != seen.started {
+		// Not the dead holder's: give the name back, unless someone has taken it since.
+		if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) && os.Rename(grave, dir) == nil {
+			return false
+		}
+	}
 	os.RemoveAll(grave)
 	return true
+}
+
+// openGate opens the file breakers of one lock take turns on, and returns it locked; nil when it cannot. The
+// file is removed by the breaker that holds it, so one that waited for it checks, once it has the lock, that
+// the name still leads to the file it locked, and starts over when it does not: two breakers never hold
+// two files of the one name.
+func openGate(path string) *os.File {
+	for {
+		gate, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+		if err != nil {
+			return nil
+		}
+		if err := syscall.Flock(int(gate.Fd()), syscall.LOCK_EX); err != nil {
+			gate.Close()
+			return nil
+		}
+		mine, err1 := gate.Stat()
+		named, err2 := os.Stat(path)
+		if err1 == nil && err2 == nil && os.SameFile(mine, named) {
+			return gate
+		}
+		gate.Close()
+	}
 }
 
 // holder is what a lock directory says about who holds it.
@@ -435,22 +716,27 @@ func readHolder(dir string) holder {
 	if err != nil {
 		return h
 	}
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	n, err := strconv.Atoi(strings.TrimSpace(lines[0]))
-	if err != nil || n <= 0 {
-		return h
-	}
-	h.pid = n
-	if len(lines) > 1 {
-		h.started, _ = strconv.ParseInt(strings.TrimSpace(lines[1]), 10, 64)
-	}
+	s, _ := os.ReadFile(filepath.Join(dir, lockStartFile))
+	h.pid, h.started = holderFromFiles(string(b), string(s))
 	return h
 }
 
-// lockBreakPause runs between a breaker's second look at a dead holder and its removal of the lock. It does
+// lockBreakPause runs between a breaker's second look at a dead holder and its rename of the lock. It does
 // nothing; a test replaces it to hold a breaker at the one point where, without the file lock around the
 // break, another breaker could finish and a new holder come in.
 var lockBreakPause = func() {}
+
+// lockMadePause runs between a lock's mkdir and the note that undoes it. It does nothing; a test replaces it
+// to start the undoing at the one point where, were the two not one step, it would miss the lock.
+var lockMadePause = func() {}
+
+// lockDropPause runs inside the verb's release of a lock, after its look at whether a signal came. It does
+// nothing; a test replaces it to start the undoing at that moment.
+var lockDropPause = func() {}
+
+// lockTookPause runs between a breaker's rename and its look at what it renamed. It does nothing; a test
+// replaces it to hold a breaker while the lock's name is free.
+var lockTookPause = func() {}
 
 // ReadTail returns the last max bytes of a file, starting at the first whole line: when the cut falls
 // inside a line, that partial line is dropped. A file no longer than max comes back whole.

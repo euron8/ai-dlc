@@ -60,7 +60,7 @@ func goFiles(t *testing.T, root string, keep func(rel string) bool) []string {
 	return out
 }
 
-var outsideImports = map[string]bool{"os": true, "os/exec": true, "io/ioutil": true, "net": true, "syscall": true}
+var outsideImports = map[string]bool{"os": true, "os/exec": true, "os/signal": true, "io/ioutil": true, "net": true, "syscall": true}
 
 var outsideCalls = map[string]map[string]bool{
 	"time":     {"Now": true, "Sleep": true, "After": true, "Since": true},
