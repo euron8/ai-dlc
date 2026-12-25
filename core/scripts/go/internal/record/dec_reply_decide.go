@@ -1,0 +1,247 @@
+package record
+
+import (
+	"strconv"
+	"strings"
+)
+
+// What the operator wrote about a decision, read from the two histories the capture hooks keep.
+
+// decHists is the two histories as entries. A nil list is a history that is not there.
+type decHists struct {
+	Requests []DecHistEntry
+	Answers  []DecHistEntry
+	Any      bool // at least one of the two files is there
+}
+
+// decReply is one entry that answers a decision: its heading and the operator's own lines.
+type decReply struct {
+	Heading string
+	Body    []string
+}
+
+func decFirstWord(s string) string {
+	if f := strings.Fields(s); len(f) > 0 {
+		return f[0]
+	}
+	return ""
+}
+
+func decCut(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// decNamesID: the line names the decision, with nothing before it that could be part of a longer name and
+// no digit after it.
+func decNamesID(l, id string) bool {
+	for from := 0; ; {
+		i := strings.Index(l[from:], id)
+		if i < 0 {
+			return false
+		}
+		at := from + i
+		end := at + len(id)
+		before := at == 0 || !(decNameByte(l[at-1]) || l[at-1] == '.')
+		after := end == len(l) || l[end] < '0' || l[end] > '9'
+		if before && after {
+			return true
+		}
+		from = at + 1
+	}
+}
+
+// decOwn is an entry's own lines: the body less every quoted line, a closing carriage return cut.
+func decOwn(e DecHistEntry) []string {
+	var out []string
+	for _, l := range e.Lines {
+		if !l.Quoted {
+			out = append(out, strings.TrimSuffix(l.Text, "\r"))
+		}
+	}
+	return out
+}
+
+// decAnswers: the entry answers the decision. A typed request does when the hook tagged it with the id; a
+// captured answer does when its question or its own words name the id.
+func decAnswers(e DecHistEntry, id string, isAnswer bool) bool {
+	for _, f := range e.Fields {
+		if !isAnswer && strings.HasPrefix(f, "- Pending decision: ") {
+			if w := strings.Fields(f); len(w) >= 4 && w[3] == id {
+				return true
+			}
+		}
+		if isAnswer && strings.HasPrefix(f, "- Question") && decNamesID(f, id) {
+			return true
+		}
+	}
+	if isAnswer {
+		for _, l := range decOwn(e) {
+			if decNamesID(l, id) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// decHistory lists the entries that answer the decision and are dated from `from` up to but not at `to`
+// ("" is no bound), requests first. With newest it keeps one: the latest, the later file winning a tie.
+func decHistory(h decHists, id, from, to string, newest bool) []decReply {
+	from, to = decCut(from, 19), decCut(to, 19)
+	var out []decReply
+	best := ""
+	scan := func(entries []DecHistEntry, isAnswer bool) {
+		for _, e := range entries {
+			if e.Heading == "" || !decAnswers(e, id, isAnswer) {
+				continue
+			}
+			t := decCut(decFirstWord(e.Heading), 19)
+			if t < from || (to != "" && t >= to) {
+				continue
+			}
+			r := decReply{Heading: e.Heading, Body: decOwn(e)}
+			switch {
+			case !newest:
+				out = append(out, r)
+			case t >= best:
+				best, out = t, []decReply{r}
+			}
+		}
+	}
+	scan(h.Requests, false)
+	scan(h.Answers, true)
+	return out
+}
+
+// decAgrees: the reply's one non-blank line is a literal the block's (Recommended) line carries.
+func decAgrees(body []string, id string, lits []string) bool {
+	one, n := "", 0
+	for _, l := range body {
+		if l = strings.TrimSpace(l); l != "" {
+			one = l
+			n++
+		}
+	}
+	if n != 1 {
+		return false
+	}
+	if rest, ok := strings.CutPrefix(one, id+":"); ok {
+		one = strings.TrimLeft(rest, " \t\n\v\f\r")
+	}
+	one = strings.TrimSuffix(one, " (Recommended)")
+	for _, l := range lits {
+		if l != "" && l == one {
+			return true
+		}
+	}
+	return false
+}
+
+// decLateOpen picks the first reply made after the act that the entry does not dispose of. A reply is
+// disposed of when a Late answer line names its heading and it is the recommended literal itself.
+func decLateOpen(replies []decReply, e DecEntry, id string, lits []string) (decReply, bool) {
+	named := map[string]bool{}
+	for _, l := range e.LateAnswers {
+		named[strings.TrimPrefix(l, "## ")] = true
+	}
+	for _, r := range replies {
+		if named[r.Heading] && decAgrees(r.Body, id, lits) {
+			continue
+		}
+		return r, true
+	}
+	return decReply{}, false
+}
+
+// decNear is the first heading of a history dated from lo to hi ("" is no upper bound). With untagged, a
+// request the hook tagged to a decision is passed over.
+func decNear(entries []DecHistEntry, lo, hi string, untagged bool) string {
+	for _, e := range entries {
+		t := decFirstWord(e.Heading)
+		if e.Heading == "" || t < lo || (hi != "" && t > hi) {
+			continue
+		}
+		tagged := false
+		for _, f := range e.Fields {
+			if strings.HasPrefix(f, "- Pending decision: ") {
+				tagged = true
+			}
+		}
+		if untagged && tagged {
+			continue
+		}
+		return e.Heading
+	}
+	return ""
+}
+
+// decAdvise turns the time of an operator message after the act, tagged to no decision, into the line the
+// lead reads. It refuses nothing. A captured answer to another question and a message tagged to a decision
+// are not it; then the next untagged request is. "" when there is nothing to show.
+func decAdvise(h decHists, late string) string {
+	sec, ok := decEpoch(late)
+	if late == "" || !ok {
+		return ""
+	}
+	lo, hi := decISO(sec-300), decISO(sec+300)
+	m := decNear(h.Requests, lo, hi, true)
+	if m == "" && (decNear(h.Answers, lo, hi, true) != "" || decNear(h.Requests, lo, hi, false) != "") {
+		if m = decNear(h.Requests, late, "", true); m == "" {
+			return ""
+		}
+		late = decFirstWord(m)
+	}
+	line := "LATE-OPERATOR-RECORD " + late
+	if m != "" {
+		line += " " + m
+	}
+	return line
+}
+
+// decActBefore: the act's time, as the steering check dated it, is a time before the moment this check
+// started (both as digits, year first). A call made by this very check is not the act.
+func decActBefore(act, started string) bool {
+	digits := make([]byte, 0, 14)
+	for _, c := range []byte(act) {
+		if c >= '0' && c <= '9' && len(digits) < 14 {
+			digits = append(digits, c)
+		}
+	}
+	if len(digits) == 0 {
+		return false
+	}
+	a, _ := strconv.ParseInt(string(digits), 10, 64)
+	s, _ := strconv.ParseInt(started, 10, 64)
+	return a < s
+}
+
+// decMayRerun: an act already checked may run again under its decision only when it is a merge that ran
+// and failed, and the check on record is for this same command.
+func decMayRerun(cmd string, e DecEntry) bool {
+	const merge = "gh pr merge "
+	if !strings.HasPrefix(cmd, merge) {
+		return false
+	}
+	s := cmd + ":" + e.ActResult
+	if strings.HasSuffix(s, "rc=0") || strings.HasSuffix(s, ":") || strings.HasSuffix(s, ":-") {
+		return false
+	}
+	rest := s[len(merge):]
+	colon := strings.Index(rest, ":")
+	if colon < 0 || !strings.Contains(rest[colon+1:], "rc=") {
+		return false
+	}
+	return strings.HasSuffix(e.ActCheck, " MATCH "+cmd)
+}
+
+// decActFailed: the entry records an act that was checked, ran and failed.
+func decActFailed(e DecEntry) bool {
+	s := e.ActCheck + ":" + e.ActResult
+	if e.ActCheck == "" || strings.HasSuffix(s, " rc=0") {
+		return false
+	}
+	return strings.Contains(s, " rc=")
+}
