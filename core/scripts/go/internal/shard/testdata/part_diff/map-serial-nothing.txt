@@ -1,0 +1,5 @@
+exit 3
+--- out
+SERIAL: 0 reviewable file(s) (0 in the diff, scan roots excluded), below the threshold of 8 (the built-in default; AI_DLC_REVIEW_SHARD_MIN_FILES overrides it, 0 turns sharding off)
+--- err
+--- manifest

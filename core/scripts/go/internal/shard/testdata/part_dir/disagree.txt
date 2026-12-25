@@ -1,0 +1,2 @@
+exit 2
+err partition-document: REFUSED — --sprint 3 disagrees with the sprint s4 in '_bmad-output/planning-artifacts/s4/x.md'

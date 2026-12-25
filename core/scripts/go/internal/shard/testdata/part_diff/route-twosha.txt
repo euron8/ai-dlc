@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: run/twosha.md carries 2 distinct reviewed-sha value(s) outside a fence; the delta needs exactly one
+--- err
+--- manifest

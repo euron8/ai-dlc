@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — --min-files '0000000008' is longer than 9 digits; shell arithmetic would wrap it
+--- manifest

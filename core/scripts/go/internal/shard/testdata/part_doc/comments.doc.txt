@@ -1,0 +1,26 @@
+## One
+<!-- opens
+```
+## in a comment
+closes --> here
+a 1
+a 2
+a 3
+a 4
+a 5
+## Two
+  <!-- one line -->
+## Three
+mid <!-- is not tracked
+## Four
+b 1
+b 2
+b 3
+b 4
+<!-->
+## the opener above does not close itself
+-->
+c 1
+c 2
+c 3
+c 4

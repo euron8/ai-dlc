@@ -1,0 +1,5 @@
+exit 3
+--- out
+SERIAL: 8 reviewable file(s) (9 in the diff, scan roots excluded), below the threshold of 9 (--min-files)
+--- err
+--- manifest

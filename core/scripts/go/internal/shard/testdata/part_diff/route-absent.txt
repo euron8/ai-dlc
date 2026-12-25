@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: prior review run/absent.md is not a readable file
+--- err
+--- manifest

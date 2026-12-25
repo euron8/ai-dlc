@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — --max-parts 65 is above 64; the packer loops to K
+--- manifest

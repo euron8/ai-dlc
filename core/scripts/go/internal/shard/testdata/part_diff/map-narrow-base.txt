@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — --narrow-from: the base f344013a8fc6a2c1e9c2a25f7c7212f8b0a992cf is not the prior's reviewed-sha 4200a83262a5abff203750fc552751a02f8506ea; a narrowed partition is of the delta from it
+--- manifest

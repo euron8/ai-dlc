@@ -1,0 +1,2 @@
+exit 2
+err partition-document: REFUSED — pass 1 of prd in s3 is spent: @ROOT@/_bmad-output/planning-artifacts/s3/shards/prd-p1 is non-empty on disk; take pass 2 (resume a dispatched pass with --existing)

@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: run/replay.md carries 'handover-run: npm x GREEN-SURVIVED', a hand-over replay whose result is not RED; a failed replay is re-validated in full
+--- err
+--- manifest

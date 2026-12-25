@@ -1,0 +1,5 @@
+exit 0
+--- out
+GATE1-RERUN: the range 7cc6782c87b4..5e918b543331 changes "a/tab\there.py", a path git had to quote, which is never parsed
+--- err
+--- manifest

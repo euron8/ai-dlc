@@ -1,0 +1,1 @@
+SERIAL: the subject maps to one part (SPEC (whole file), lines 1-7)

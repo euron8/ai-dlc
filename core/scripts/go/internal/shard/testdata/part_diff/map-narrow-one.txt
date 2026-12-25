@@ -1,0 +1,6 @@
+exit 0
+--- out
+1	api/*	api/new.py
+2	residue	README.md	api/x.py	captures/c1.txt	conf/k.yaml	tests/golden/g.txt	web/app/a.js	web/lib/b.ts
+--- err
+--- manifest

@@ -1,0 +1,30 @@
+## One
+````md
+## not a part
+```
+## nor this
+```
+````
+a 1
+a 2
+a 3
+a 4
+a 5
+## Two
+  ~~~
+```
+## nor this either
+~~~~ closes
+b 1
+b 2
+b 3
+b 4
+b 5
+## Three
+``
+## Four
+c 1
+c 2
+c 3
+c 4
+c 5

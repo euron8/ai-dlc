@@ -1,0 +1,6 @@
+exit 1
+--- out
+FULL: the prior reviewed-sha '
+4200a83262a5abff203750fc552751a02f8506ea' is not a hex object name
+--- err
+--- manifest

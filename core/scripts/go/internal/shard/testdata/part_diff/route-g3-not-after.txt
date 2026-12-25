@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the go-signal sha 20e90d62af9d27f37f1325aee8e17880344cb328 is not an ancestor of the gate-3 sha 4200a83262a5abff203750fc552751a02f8506ea; gate 3 did not judge a rework of what QA passed
+--- err
+--- manifest

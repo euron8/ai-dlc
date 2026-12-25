@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the go-signal sha 'nobranch' names no commit in @WT@
+--- err
+--- manifest

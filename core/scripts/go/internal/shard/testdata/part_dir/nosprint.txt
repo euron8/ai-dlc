@@ -1,0 +1,2 @@
+exit 64
+err partition-document: USAGE — '_bmad-output/planning-artifacts/prd.md' is not under planning-artifacts/s<N>/; pass --sprint <N> (the route snapshot's sprint_id)

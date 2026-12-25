@@ -1,0 +1,5 @@
+exit 3
+--- out
+SERIAL: review sharding is disabled -- AI_DLC_REVIEW_SHARD_MIN_FILES is 0
+--- err
+--- manifest

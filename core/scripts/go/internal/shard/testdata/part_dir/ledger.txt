@@ -1,0 +1,2 @@
+exit 2
+err partition-document: REFUSED — pass 1 of prd in s3 is spent: the write ledger already holds rows under _bmad-output/planning-artifacts/s3/shards/prd-p1/ (dispatched, unmerged: resume it with --existing); take pass 3 (resume a dispatched pass with --existing)

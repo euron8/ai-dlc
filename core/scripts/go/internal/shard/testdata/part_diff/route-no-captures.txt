@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: --exclude-captures file run/absent is not a readable file
+--- err
+--- manifest

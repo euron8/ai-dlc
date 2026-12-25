@@ -1,0 +1,512 @@
+package shard
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
+)
+
+// The verbs that map and split the requirements step's subject: a spec and the PRD, reviewed as one.
+const (
+	PartSubjectMapVerb   = "part subject map"
+	PartSubjectSplitVerb = "part subject split"
+)
+
+func init() {
+	base.Register(base.Verb{Name: PartSubjectMapVerb, Usage: "<N> [--base <sha>] [--read-only|--manifest <path>]", Run: partSubjMapRun})
+	base.Register(base.Verb{Name: PartSubjectSplitVerb, Usage: "<N> <dir> [--base <sha>] [--expect-sha <list|@file>]", Run: partSubjSplitRun})
+}
+
+func partSubjMapRun(w base.World, args []string) base.Result {
+	p := partDocParse(args, 1, map[string]string{"--base": "a value", "--read-only": "", "--manifest": "a path"})
+	if p.bad == "" && len(p.words) == 0 {
+		p.bad = "usage: " + PartSubjectMapVerb + " <N> [--base <sha>] [--read-only|--manifest <path>]"
+	}
+	if p.bad != "" {
+		return partDocEnd(w, partSubjCannot("%s", p.bad))
+	}
+	m, err := PartSubjectMap(w, PartSubjectAsk{Sprint: p.words[0], Base: p.flags["--base"],
+		ReadOnly: p.has("--read-only"), Manifest: p.flags["--manifest"]})
+	if err != nil {
+		return partDocEnd(w, err)
+	}
+	if m.Serial != "" {
+		return partDocSerial(w, m.Serial)
+	}
+	fmt.Fprint(w.Stdout, m.Text())
+	return base.Result{}
+}
+
+func partSubjSplitRun(w base.World, args []string) base.Result {
+	p := partDocParse(args, 2, map[string]string{"--base": "a value", "--expect-sha": "a value"})
+	if p.bad == "" && (len(p.words) < 2 || p.words[1] == "") {
+		p.bad = "usage: " + PartSubjectSplitVerb + " <N> <dir> [--base <sha>] [--expect-sha <list|@file>]"
+	}
+	if p.bad != "" {
+		return partDocEnd(w, partSubjCannot("%s", p.bad))
+	}
+	s, err := PartSubjectSplit(w, p.words[0], p.words[1], p.flags["--base"], p.flags["--expect-sha"])
+	if err != nil {
+		return partDocEnd(w, err)
+	}
+	cut := ""
+	for _, stem := range s.Sectioned {
+		cut += " " + stem
+	}
+	fmt.Fprintf(w.Stdout, "SPLIT: %d parts of the sprint %s subject into %s (%d sectioned stem(s):%s)\n",
+		len(s.Record.Parts), s.Record.Sprint, s.Dir, len(s.Sectioned), cut)
+	return base.Result{}
+}
+
+// PartSubjectMap maps a sprint's subject: each file that differs from the base, the spec whole and any other
+// in the parts that differ. The sprint's first map fixes the base and writes the subject manifest; every
+// later one reads it there.
+func PartSubjectMap(w base.World, ask PartSubjectAsk) (PartSubjectMapped, error) {
+	m, bad := partSubjMap(w, ask)
+	if bad != nil {
+		return PartSubjectMapped{}, bad
+	}
+	return m, nil
+}
+
+// partSubjMap also gives, beside a refusal, what it had found by then.
+func partSubjMap(w base.World, ask PartSubjectAsk) (m PartSubjectMapped, bad *PartDocRefusal) {
+	sprint, ok := partSubjSprint(ask.Sprint)
+	if !ok {
+		return m, partSubjCannot("the sprint must be a number (got '%s')", sprint)
+	}
+	m.sprint, m.bytes = sprint, map[string][]byte{}
+	first := false // this map writes the manifest
+	if ask.Manifest != "" {
+		bad = partSubjFromManifest(w, ask.Manifest, &m)
+	} else {
+		first, bad = partSubjFromTree(w, ask.ReadOnly, &m)
+	}
+	if bad != nil {
+		return m, bad
+	}
+	full, ok := partDocGitLine(w, m.Root, "rev-parse", "--verify", "--quiet", m.Base+"^{commit}")
+	if !ok {
+		return m, partSubjCannot("the base %s does not name a commit in %s", m.Base, m.Root)
+	}
+	m.Base = full
+	if ask.Base != "" {
+		if got, _ := partDocGitLine(w, m.Root, "rev-parse", "--verify", "--quiet", ask.Base+"^{commit}"); got != full {
+			return m, partSubjState("--base %s is not the subject's base %s (the manifest's, or the first map's merge-base); the base is read, never re-chosen", ask.Base, full)
+		}
+	}
+	for _, f := range m.Files {
+		at, ok := partSubjAt(w, m.Root, f.Path)
+		data, err := w.FS.ReadFile(at)
+		if !ok || err != nil {
+			return m, partSubjCannot("cannot read the subject file %s", f.Path)
+		}
+		m.bytes[f.Stem] = data
+	}
+	for _, f := range m.Files {
+		rows, bad := partSubjFile(w, m, f)
+		if bad != nil {
+			return m, bad
+		}
+		m.Rows = append(m.Rows, rows...)
+	}
+	if len(m.Rows) == 0 {
+		return m, partSubjState("no subject file differs from the base %s; there is nothing to review", full)
+	}
+	if first {
+		man := record.PartSubjectManifest{Sprint: sprint, Trunk: partSubjTrunk(w), Base: full, Files: m.Files}
+		if err := w.FS.WriteFile(m.Manifest, record.PartSubjectManifestEncode(man), 0o644); err != nil {
+			return m, partSubjCannot("cannot write the subject manifest %s", m.Manifest)
+		}
+	}
+	m.Serial = partSubjNumber(m.Rows)
+	return m, nil
+}
+
+// partSubjAt is the path every file call on a subject file uses: the file the system opens for the words a
+// manifest holds, never those words cleaned as text. ok is false when it is no file.
+func partSubjAt(w base.World, root, rel string) (at string, ok bool) {
+	at, err := partDocAbs(w, root+"/"+rel)
+	return at, err == nil && partDocIsFile(w, at)
+}
+
+// partSubjFile is one file's rows; none when it is what the base holds.
+func partSubjFile(w base.World, m PartSubjectMapped, f record.PartSubjectFile) ([]record.PartSubjectRow, *PartDocRefusal) {
+	data := m.bytes[f.Stem]
+	blob := m.Base + ":./" + f.Path
+	if _, ok := partDocGitLine(w, m.Root, "cat-file", "-e", blob); ok {
+		old := partDocGit(w, m.Root, "cat-file", "blob", blob)
+		if old.Err != nil || old.Exit != 0 {
+			return nil, partSubjCannot("cannot read %s at %s", f.Path, m.Base)
+		}
+		if bytes.Equal(old.Stdout, data) {
+			return nil, nil
+		}
+	}
+	if f.Stem == partSubjSpec {
+		return partSubjRowsOf(f, data, PartDocMap{}), nil
+	}
+	file := m.Root + "/" + f.Path
+	at, err := partDocAbs(w, file)
+	if err != nil {
+		return nil, partSubjCannot("cannot read the subject file %s", f.Path)
+	}
+	dm, _, bad := partDocMapBytes(w, file, at, data, m.Base)
+	if bad != nil {
+		return nil, partSubjCannot("%s --map %s --scope-ref %s exited %d: %s", partDocProgram+".sh", f.Path, m.Base, bad.Exit, bad.Error())
+	}
+	return partSubjRowsOf(f, data, dm), nil
+}
+
+func partSubjTrunk(w base.World) string {
+	if t := w.Env("AI_DLC_TRUNK"); t != "" {
+		return t
+	}
+	return "main"
+}
+
+// partSubjOld says on standard error that a manifest's four files are served as they were recorded.
+func partSubjOld(w base.World, manifest string) {
+	fmt.Fprintf(w.Stderr, "SUBJECT: SKIP pre-era %s\n", manifest)
+}
+
+// partSubjListed checks that every file a manifest names is there.
+func partSubjListed(w base.World, m *PartSubjectMapped) *PartDocRefusal {
+	for _, f := range m.Files {
+		if _, ok := partSubjAt(w, m.Root, f.Path); !ok {
+			return partSubjCannot("%s names %s, which is not a file under %s", m.Manifest, f.Path, m.Root)
+		}
+	}
+	return nil
+}
+
+func partSubjBase(m *PartSubjectMapped, base string) *PartDocRefusal {
+	if m.Base = base; base == "" {
+		return partSubjState("%s records no base", m.Manifest)
+	}
+	return nil
+}
+
+// partSubjFromManifest takes the subject from a manifest alone. The root is the nearest directory above it
+// that holds the first file it names.
+func partSubjFromManifest(w base.World, file string, m *PartSubjectMapped) *PartDocRefusal {
+	abs, err := partDocAbs(w, file)
+	if err != nil || !partDocIsFile(w, abs) {
+		return partSubjCannot("no subject manifest at %s", file)
+	}
+	m.Manifest = abs
+	raw, err := w.FS.ReadFile(abs)
+	if err != nil {
+		return partSubjCannot("cannot read %s", abs)
+	}
+	man := record.PartSubjectManifestParse(raw)
+	m.Files = man.Files
+	if partSubjHas(man.Files, partSubjOldStems) {
+		partSubjOld(w, abs)
+	} else if !partSubjHas(man.Files, partSubjStems) {
+		return partSubjState("%s does not list the subject stems (%s) in order", abs, strings.Join(partSubjStems, " "))
+	}
+	first := man.Files[0].Path
+	for d, _ := partDocDirBase(abs); d != "/"; d, _ = partDocDirBase(d) {
+		if _, ok := partSubjAt(w, d, first); ok {
+			m.Root = d
+			break
+		}
+	}
+	if m.Root == "" {
+		return partSubjCannot("no directory above %s holds %s", abs, first)
+	}
+	if bad := partSubjListed(w, m); bad != nil {
+		return bad
+	}
+	if bad := partSubjBase(m, man.Base); bad != nil {
+		return bad
+	}
+	if man.Sprint != m.sprint {
+		return partSubjState("%s is not sprint %s's manifest", abs, m.sprint)
+	}
+	return nil
+}
+
+// partSubjFromTree derives the subject from the project and holds the sprint's manifest to it. first is true
+// when there is no manifest yet and the base was taken from the trunk.
+func partSubjFromTree(w base.World, readOnly bool, m *PartSubjectMapped) (first bool, bad *PartDocRefusal) {
+	root, err := partDocPhysicalDir(w, w.Root)
+	if err != nil {
+		return false, partSubjCannot("the project root %s does not exist", w.Root)
+	}
+	m.Root = root
+	specs := record.OutputName + "/specs/s" + m.sprint
+	names, _ := w.FS.ReadDir(root + "/" + specs) // no such directory: no spec
+	var found []string
+	for _, n := range names {
+		if p := specs + "/" + n + "/SPEC.md"; !strings.HasPrefix(n, ".") && partDocIsFile(w, root+"/"+p) {
+			found = append(found, p)
+		}
+	}
+	if len(found) != 1 {
+		return false, partSubjState("%s/*/SPEC.md matches %d file(s) under %s; the subject takes exactly one spec kernel", specs, len(found), root)
+	}
+	plan := record.OutputName + "/planning-artifacts"
+	m.Files = []record.PartSubjectFile{{Stem: partSubjSpec, Path: found[0]}, {Stem: "prd", Path: plan + "/prd.md"}}
+	for _, f := range m.Files {
+		if !partDocIsFile(w, root+"/"+f.Path) {
+			return false, partSubjCannot("the subject file %s (%s) does not exist", f.Path, f.Stem)
+		}
+	}
+	m.Manifest = root + "/" + plan + "/s" + m.sprint + "/" + partSubjManifestName
+	if !partDocIsFile(w, m.Manifest) {
+		return true, partSubjFirstBase(w, readOnly, m)
+	}
+	raw, err := w.FS.ReadFile(m.Manifest)
+	if err != nil {
+		return false, partSubjCannot("cannot read %s", m.Manifest)
+	}
+	man := record.PartSubjectManifestParse(raw)
+	if partSubjHas(man.Files, partSubjOldStems) {
+		m.Files = man.Files
+		if bad := partSubjListed(w, m); bad != nil {
+			return false, bad
+		}
+		partSubjOld(w, m.Manifest)
+	} else if !partSubjSame(m.Files, man.Files) {
+		return false, partSubjState("%s records a subject other than the one this tree derives (%svs %s); the subject moved under a running cycle",
+			m.Manifest, partSubjList(man.Files), partSubjList(m.Files))
+	}
+	return false, partSubjBase(m, man.Base)
+}
+
+// partSubjFirstBase is the base of a sprint's first map: where its branch left the trunk.
+func partSubjFirstBase(w base.World, readOnly bool, m *PartSubjectMapped) *PartDocRefusal {
+	if readOnly {
+		return partSubjState("no subject manifest at %s; the subject's first --map writes it", m.Manifest)
+	}
+	trunk := partSubjTrunk(w)
+	if _, ok := partDocGitLine(w, m.Root, "rev-parse", "--verify", "--quiet", trunk+"^{commit}"); !ok {
+		return partSubjCannot("trunk '%s' does not resolve to a commit in %s; set AI_DLC_TRUNK if this project's trunk is not '%s'", trunk, m.Root, trunk)
+	}
+	base, ok := partDocGitLine(w, m.Root, "merge-base", trunk, "HEAD")
+	if !ok || base == "" {
+		return partSubjCannot("git merge-base %s HEAD has no answer in %s", trunk, m.Root)
+	}
+	m.Base = base
+	return nil
+}
+
+// PartSubjectSplitDone is what a subject split left.
+type PartSubjectSplitDone struct {
+	Dir       string // the repair directory, with no link in it
+	Sectioned []string
+	Record    record.PartSubjectSplit
+}
+
+// PartSubjectSplit cuts the subject for repair: a sections directory for each file mapped into sections, a
+// copy of each file that is one part, and last the .subject record that joins them. What it wrote is taken
+// away again when it cannot finish.
+func PartSubjectSplit(w base.World, sprint, dir, baseRef, expect string) (PartSubjectSplitDone, error) {
+	none := PartSubjectSplitDone{}
+	m, bad := partSubjMap(w, PartSubjectAsk{Sprint: sprint, Base: baseRef})
+	if bad != nil {
+		return none, bad
+	}
+	if m.Serial != "" {
+		return none, partSubjState("the subject maps to one part; a one-part subject is repaired by one remediator, never split")
+	}
+	place, noPlace := partDocPlace(w, dir)
+	if noPlace == nil && partDocExists(w, place+"/.subject") {
+		return none, partSubjState("%s/.subject already exists; a split never overwrites", dir)
+	}
+	if file, at := strings.CutPrefix(expect, "@"); at {
+		path, err := partDocAbs(w, file)
+		var data []byte
+		if err == nil {
+			data, err = w.FS.ReadFile(path)
+		}
+		if err != nil {
+			return none, partSubjCannot("--expect-sha file %s does not exist", file)
+		}
+		expect = string(data)
+	}
+	var shas []record.PartSubjectSHA
+	for _, f := range m.Files {
+		shas = append(shas, record.PartSubjectSHA{Stem: f.Stem, SHA256: partDocSHA(m.bytes[f.Stem])})
+	}
+	if expect != "" {
+		if bad := partSubjExpect(expect, shas); bad != nil {
+			return none, bad
+		}
+	}
+	if noPlace != nil || w.FS.Mkdir(place, 0o755) != nil {
+		return none, partSubjCannot("cannot create %s", dir)
+	}
+	real, err := partDocPhysicalDir(w, place)
+	if err != nil {
+		return none, partSubjCannot("cannot resolve %s", dir)
+	}
+	rel, in := strings.CutPrefix(real, m.Root+"/")
+	if !in {
+		return none, partSubjCannot("%s is not under the project root %s", dir, m.Root)
+	}
+	stems := partSubjOf(m.Rows, false)
+	for _, stem := range stems {
+		if partDocExists(w, real+"/"+stem+"/sections") {
+			return none, partSubjState("%s/%s/sections already exists; a split never overwrites", dir, stem)
+		}
+	}
+	cut, undo, bad := partSubjWrite(w, m, real, rel, stems, shas)
+	if bad != nil {
+		for i := len(undo) - 1; i >= 0; i-- {
+			undo[i]()
+		}
+		return none, bad
+	}
+	return PartSubjectSplitDone{Dir: real, Sectioned: stems, Record: partSubjRecord(m, rel, shas, partSubjParts(cut))}, nil
+}
+
+func partSubjParts(cut map[string]PartDocSplit) map[string][]record.PartSectionRow {
+	out := map[string][]record.PartSectionRow{}
+	for stem, s := range cut {
+		out[stem] = s.Manifest.Parts()
+	}
+	return out
+}
+
+// partSubjMake makes a directory, and gives what takes it away again: nothing when something had its name
+// before.
+func partSubjMake(w base.World, dir string) (undo func(), err error) {
+	undo = func() {}
+	if _, there := w.FS.Lstat(dir); errors.Is(there, fs.ErrNotExist) {
+		undo = func() { w.FS.Remove(dir) }
+	}
+	return undo, w.FS.Mkdir(dir, 0o755)
+}
+
+// partSubjKeep writes a copy, and gives what takes it away again, or puts back the file that had its name.
+func partSubjKeep(w base.World, path string, data []byte, mode uint32) (undo func(), err error) {
+	if path, err = base.PhysicalPath(w.FS, w.Cwd, path); err != nil { // a link there is written through
+		return nil, err
+	}
+	undo = func() { w.FS.Remove(path) }
+	st, err := w.FS.Lstat(path)
+	if err == nil {
+		was, err := w.FS.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		undo = func() { w.FS.WriteFile(path, was, st.Mode) }
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if err := w.FS.WriteFile(path, data, mode); err != nil {
+		return nil, err
+	}
+	return undo, nil
+}
+
+// partSubjWrite writes a subject split's files. It gives back the sections made and, also beside a refusal,
+// the steps that take away what it wrote, to be run last first: only what this run made is on them.
+func partSubjWrite(w base.World, m PartSubjectMapped, real, rel string, stems []string, shas []record.PartSubjectSHA) (cut map[string]PartDocSplit, undo []func(), bad *PartDocRefusal) {
+	cut = map[string]PartDocSplit{}
+	path := map[string]string{}
+	for _, f := range m.Files {
+		path[f.Stem] = f.Path
+	}
+	for _, stem := range stems {
+		if _, err := w.FS.Lstat(real + "/" + stem); errors.Is(err, fs.ErrNotExist) {
+			undo = append(undo, func() { w.FS.Remove(real + "/" + stem) }) // the split below makes it
+		}
+		s, err := PartSplit(w, m.Root+"/"+path[stem], real+"/"+stem, "", m.Base)
+		if err != nil {
+			bad := partSubjState("%s --split %s failed: %v", partDocProgram+".sh", path[stem], err)
+			if r, ok := err.(*PartDocRefusal); ok {
+				bad.Exit = r.Exit
+				bad.Reason = fmt.Sprintf("%s --split %s exited %d: %v", partDocProgram+".sh", path[stem], r.Exit, err)
+			}
+			return cut, undo, bad
+		}
+		if s.Serial == "" {
+			cut[stem] = s
+			undo = append(undo, func() { partDocUnsplit(w, s.Sections, s.Manifest) })
+		}
+		if !partSubjReproduces(stem, m.Rows, s.Manifest.Parts()) {
+			return cut, undo, partSubjState("the split of %s does not reproduce its map rows; the file moved during the split", path[stem])
+		}
+	}
+	for _, stem := range partSubjOf(m.Rows, true) {
+		file, _ := partSubjAt(w, m.Root, path[stem])
+		st, err := w.FS.Stat(file)
+		var back func()
+		if err == nil {
+			back, err = partSubjMake(w, real+"/.before")
+			undo = append(undo, back)
+		}
+		if err == nil {
+			if back, err = partSubjKeep(w, real+"/.before/"+stem, m.bytes[stem], st.Mode); err == nil {
+				undo = append(undo, back)
+			}
+		}
+		if err != nil {
+			return cut, undo, partSubjCannot("cannot keep the pre-repair copy of %s in %s/.before", path[stem], real)
+		}
+	}
+	for _, f := range m.Files { // the hashes recorded are of the bytes mapped: they must still be the files'
+		at, _ := partSubjAt(w, m.Root, f.Path)
+		if now, err := w.FS.ReadFile(at); err != nil || !bytes.Equal(now, m.bytes[f.Stem]) {
+			return cut, undo, partSubjState("%s moved during the split", f.Path)
+		}
+	}
+	text := record.PartSubjectSplitEncode(partSubjRecord(m, rel, shas, partSubjParts(cut)))
+	if err := w.FS.WriteFile(real+"/.subject", text, 0o644); err != nil {
+		return cut, undo, partSubjCannot("cannot write %s/.subject", real)
+	}
+	return cut, undo, nil
+}
+
+// PartSubjectAssembled is one file of a subject put back together.
+type PartSubjectAssembled struct {
+	Stem string
+	PartDocAssembly
+}
+
+// Line is the answer as printed, with no newline.
+func (a PartSubjectAssembled) Line() string { return a.Stem + " " + a.PartDocAssembly.Line() }
+
+// PartSubjectAssemble assembles every file a subject split cut, in order. A second run changes nothing. A
+// refusal comes with the files assembled before it.
+func PartSubjectAssemble(w base.World, dir string) (done []PartSubjectAssembled, err error) {
+	file := dir + "/.subject"
+	at, err := partDocAbs(w, file)
+	if err != nil || !partDocIsFile(w, at) {
+		return nil, partSubjCannot("no subject split record at %s; run --split first", file)
+	}
+	raw, err := w.FS.ReadFile(at)
+	if err != nil {
+		return nil, partSubjCannot("cannot read %s", file)
+	}
+	rec, err := record.PartSubjectSplitParse(raw)
+	if err != nil {
+		return nil, partSubjCannot("cannot read %s: %v", file, err)
+	}
+	last := ""
+	for _, p := range rec.Parts {
+		if p.Section == "-" || p.Stem == last {
+			continue
+		}
+		last = p.Stem
+		a, err := PartAssemble(w, dir+"/"+p.Stem, false)
+		if err != nil {
+			bad := partSubjState("the sections of %s did not assemble; the stems before it are assembled and a re-run answers UNCHANGED for them", p.Stem)
+			if r, ok := err.(*PartDocRefusal); ok {
+				bad.Cause, bad.Exit = r, r.Exit
+			}
+			return done, bad
+		}
+		done = append(done, PartSubjectAssembled{p.Stem, a})
+	}
+	return done, nil
+}

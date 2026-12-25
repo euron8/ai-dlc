@@ -1,0 +1,6 @@
+exit 0
+--- out
+NARROW:	api/new.py
+RESIDUE:	api/x.py	conf/k.yaml	tests/golden/g.txt	web/app/a.js	web/lib/b.ts
+--- err
+--- manifest

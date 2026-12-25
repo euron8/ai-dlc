@@ -1,0 +1,5 @@
+exit 0
+--- out
+GATE1-RERUN: the range 4200a83262a5..54d07e9faf0a changes 2 non-blank, non-comment, non-docstring line(s) in code or test paths, first web/app/a.js
+--- err
+--- manifest

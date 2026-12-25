@@ -1,0 +1,6 @@
+exit 0
+--- out
+1	*,api/,captures/,tests/	*	9	10	a,b.txt	api/deep/one/z.go	api/deep/one/z_test.go	api/deep/two/z.go	api/tests/test_x.py	api/x.py	api/y_test.py	bin.dat	café.txt	captures/c1.txt	captures/c2.log	one blank.txt	outer.txt	tests/golden/g.txt
+2	conf/,plan/,web/	conf/k.yaml	conf/tool.cfg	plan/story.md	web/app/a.js	web/app/a.test.js	web/lib/b.ts	web/lib/deep/b.spec.ts
+--- err
+--- manifest

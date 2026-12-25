@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: frozen sha 'big' is not a full lowercase hex object name
+--- err
+--- manifest

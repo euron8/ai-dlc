@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the delta 4200a83262a5..3b8455e91745 changes 4 code path(s), first 9; a rework that edits code or tests is re-validated in full
+--- err
+--- manifest

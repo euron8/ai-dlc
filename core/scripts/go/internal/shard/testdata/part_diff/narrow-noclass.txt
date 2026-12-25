@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the prior finding 'C1. first' is unclassed (no Class line), so its fix cannot be placed
+--- err
+--- manifest

@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — --max-parts '-2' is not an integer
+--- manifest

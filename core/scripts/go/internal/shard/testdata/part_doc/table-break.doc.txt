@@ -1,0 +1,29 @@
+## Small
+## Table
+|-|-|
+| row 1 | value number 1 |
+| row 2 | value number 2 |
+| row 3 | value number 3 |
+| row 4 | value number 4 |
+| row 5 | value number 5 |
+| row 6 | value number 6 |
+| row 7 | value number 7 |
+| row 8 | value number 8 |
+| row 9 | value number 9 |
+| row 10 | value number 10 |
+| row 11 | value number 11 |
+| row 12 | value number 12 |
+
+|a|
+| row 1 | value number 1 |
+| row 2 | value number 2 |
+| row 3 | value number 3 |
+| row 4 | value number 4 |
+| row 5 | value number 5 |
+| row 6 | value number 6 |
+| row 7 | value number 7 |
+| row 8 | value number 8 |
+| row 9 | value number 9 |
+| row 10 | value number 10 |
+| row 11 | value number 11 |
+| row 12 | value number 12 |

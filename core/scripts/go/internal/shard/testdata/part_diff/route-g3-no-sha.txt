@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: frozen sha 0123456789012345678901234567890123456789 names no commit in @WT@
+--- err
+--- manifest

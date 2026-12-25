@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — --exclude-captures file run/absent is not a readable file
+--- manifest

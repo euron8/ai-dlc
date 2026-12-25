@@ -1,0 +1,5 @@
+exit 1
+--- out
+FULL: the frozen sha is the sha gate 3 judged, no new commit: a re-validation gate 3 asked for
+--- err
+--- manifest

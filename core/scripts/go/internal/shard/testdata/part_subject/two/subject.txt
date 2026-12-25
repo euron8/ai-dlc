@@ -1,0 +1,8 @@
+sprint	3
+base	@BASE@
+manifest	_bmad-output/planning-artifacts/s3/requirements-subject.md
+sha	SPEC	fcaa4428f51f7d636f61dc58ee636a1b23443e7b3afc96d708278ec12cff4499
+sha	prd	d74ac17ae482a8baa2678852fd536e8f04b6843df785bf2c1ed6f74c032c2360
+part	1	SPEC	_bmad-output/specs/s3/kernel/SPEC.md	1	7	-	(whole file)
+part	2	prd	_bmad-output/planning-artifacts/prd.md	12	19	_bmad-output/planning-artifacts/s3/repair/prd/sections/1.md	## Part B
+part	3	prd	_bmad-output/planning-artifacts/prd.md	36	43	_bmad-output/planning-artifacts/s3/repair/prd/sections/2.md	## Part E

@@ -1,0 +1,5 @@
+exit 2
+--- out
+--- err
+partition-review-diff: REFUSED — --narrow-from run/code.md: the narrowed map would need more reviewers than the full delta map (3 parts against 2); run the un-narrowed partition
+--- manifest

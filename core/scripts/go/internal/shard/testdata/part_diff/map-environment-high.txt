@@ -1,0 +1,5 @@
+exit 3
+--- out
+SERIAL: 24 reviewable file(s) (26 in the diff, scan roots excluded), below the threshold of 99 (AI_DLC_REVIEW_SHARD_MIN_FILES)
+--- err
+--- manifest
