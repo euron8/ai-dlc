@@ -1,0 +1,372 @@
+package record
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"ai-dlc/internal/base"
+)
+
+func init() {
+	base.Register(base.Verb{Name: SnapshotUpdateVerb, Usage: snapshotCallForm, Run: SnapshotUpdate})
+}
+
+// The rules of a higher package the writer asks, by verb name.
+const (
+	snapshotConservationVerb = "check snapshot-conservation"
+	snapshotBudgetVerb       = "check artifact-budget"
+	snapshotHeldVerb         = "check held-stories"
+)
+
+// The names of the files a call keeps beside the snapshot while it runs, each ending in the process id.
+const (
+	snapshotCandidateStem = "." + SnapshotName + ".candidate."
+	snapshotPayloadStem   = "." + SnapshotName + ".payload."
+	snapshotExemptStem    = "." + SnapshotName + ".exempt."
+)
+
+// snapshotHistoryHead is the first line of a new history file.
+const snapshotHistoryHead = "# Pipeline Snapshot -- History (write-only; never whole-read)\n\n"
+
+const snapshotAttempts = 3
+
+// snapshotRun is one call of the writer.
+type snapshotRun struct {
+	w      base.World
+	snap   string
+	values map[string]string
+}
+
+func (r *snapshotRun) errf(format string, a ...any) { fmt.Fprintf(r.w.Stderr, format, a...) }
+func (r *snapshotRun) outf(format string, a ...any) { fmt.Fprintf(r.w.Stdout, format, a...) }
+
+func (r *snapshotRun) result(exit int) base.Result { return base.Result{Exit: exit, Values: r.values} }
+
+// refuse is a call that was wrong: the reason, the usage of the operation that failed to read (if any), and
+// nothing written. Exit 2.
+func (r *snapshotRun) refuse(msg string, usageOf string) base.Result {
+	r.errf("%sREFUSED: %s\n", snapshotSay, msg)
+	if u := snapshotUsage(usageOf); usageOf != "" && u != nil {
+		r.errf("%susage of %s:\n%s\n", snapshotSay, usageOf, strings.Join(u, "\n"))
+	}
+	r.errf("%snothing written.\n", snapshotSay)
+	return r.result(2)
+}
+
+// refuseRule is a write a rule refused: exit 1, with the one word a caller decides on.
+func (r *snapshotRun) refuseRule(word, format string, a ...any) base.Result {
+	r.errf(snapshotSay+format+"\n", a...)
+	r.values = map[string]string{SnapshotRefusedKey: word}
+	return r.result(1)
+}
+
+// refuseOp is an operation the engine did not apply.
+func (r *snapshotRun) refuseOp(op snapshotOp, ref *snapshotRefusal) base.Result {
+	if ref.Detail != "" {
+		r.errf("%s%s\n", snapshotSay, ref.Detail)
+	}
+	if ref.Word != "" {
+		r.values = map[string]string{SnapshotRefusedKey: ref.Word}
+	}
+	flag := "--" + op.Name
+	switch ref.Code {
+	case snapshotNoMatch:
+		return r.refuse(flag+" '"+op.A+"': no line matches; pass a substring of the target line (a bullet is matched on its first line only)", "")
+	case snapshotManyMatch:
+		return r.refuse(flag+" '"+op.A+"': more than one line matches; name it exactly", "")
+	case snapshotCellCount:
+		return r.refuse(flag+": cell count differs from the In-Flight Teammates header; pass one cell per header column, separated by |", "")
+	case snapshotShape:
+		return r.refuse(flag+": the shape above is refused", "")
+	}
+	return r.refuse(flag+": the snapshot has no section for it; check the heading named, or add the section first with --section-add <heading>", "")
+}
+
+func snapshotCombined(res base.Result) string {
+	return string(res.Printed) + string(res.PrintedErr)
+}
+
+// snapshotRootRel is a snapshot's path from the project root, for the conservation rule: by its spelling
+// when that starts with the root, else by its physical path. ok is false for a snapshot outside the root.
+func snapshotRootRel(w base.World, snap string) (rel string, ok bool) {
+	if strings.HasPrefix(snap, w.Root+"/") {
+		return snap[len(w.Root)+1:], true
+	}
+	dir, err := base.PhysicalPath(w.FS, w.Cwd, filepath.Dir(snap))
+	if err != nil {
+		return "", false
+	}
+	root, err := base.PhysicalPath(w.FS, w.Cwd, w.Root)
+	if err != nil {
+		return "", false
+	}
+	abs := dir + "/" + filepath.Base(snap)
+	if strings.HasPrefix(abs, root+"/") {
+		return abs[len(root)+1:], true
+	}
+	return "", false
+}
+
+// readSnapshot reads the snapshot's bytes; exists is false when there is no file.
+func (r *snapshotRun) readSnapshot() (data []byte, exists bool, err error) {
+	data, err = r.w.FS.ReadFile(r.snap)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return data, true, nil
+}
+
+// SnapshotUpdate is the verb `snapshot update`: every operation of one call applied to the snapshot under
+// its lock, written whole or not at all.
+func SnapshotUpdate(w base.World, args []string) base.Result {
+	r := &snapshotRun{w: w}
+	call, bad := snapshotParseArgs(args, func() string {
+		out := base.Git(w, w.Root, "branch", "--show-current")
+		if out.Err != nil || out.Exit != 0 {
+			return ""
+		}
+		return strings.TrimRight(string(out.Stdout), "\n")
+	})
+	if bad != nil {
+		return r.refuse(bad.Msg, bad.Flag)
+	}
+	if call.Help != nil {
+		r.outf("%s\n", strings.Join(call.Help, "\n"))
+		return r.result(0)
+	}
+	r.snap = SnapshotPath(w)
+	if call.Snapshot != "" {
+		r.snap = base.Abs(w.Cwd, call.Snapshot)
+	}
+	if st, err := w.FS.Stat(r.snap); (err != nil || st.IsDir) && call.Ops[0].Name != "init" {
+		return r.refuse("no snapshot at "+r.snap+"; pass --snapshot <path> naming the existing snapshot, or make --init the first op to create it", "")
+	}
+	for i, op := range call.Ops {
+		if op.Name != "open-item-file" && op.Name != "set-block" {
+			continue
+		}
+		name := op.A
+		if op.Name == "set-block" {
+			name = op.C
+		}
+		data, err := w.FS.ReadFile(name)
+		if err != nil || len(data) == 0 {
+			return r.refuse("--"+op.Name+": '"+name+"' is not a readable, non-empty file", "--"+op.Name)
+		}
+		call.Ops[i].File = snapshotLinesOf(data)
+	}
+	dir := filepath.Dir(r.snap)
+	if st, err := w.FS.Stat(dir); err != nil || !st.IsDir {
+		return r.refuse("cannot enter "+dir, "")
+	}
+
+	unlock, err := w.Lock(SnapshotLockAt(w, r.snap))
+	if err != nil {
+		r.errf("%sLOCK TIMEOUT: %v. Nothing read or written.\n", snapshotSay, err)
+		r.values = map[string]string{SnapshotRefusedKey: SnapshotRefusedLock}
+		return r.result(2)
+	}
+	held := true
+	release := func() {
+		if held {
+			held = false
+			unlock()
+		}
+	}
+	defer release()
+
+	pid := strconv.Itoa(w.Pid)
+	cand := filepath.Join(dir, snapshotCandidateStem+pid)
+	pay := filepath.Join(dir, snapshotPayloadStem+pid)
+	exempt := filepath.Join(dir, snapshotExemptStem+pid)
+	defer func() {
+		for _, f := range []string{cand, pay, exempt} {
+			w.FS.Remove(f)
+		}
+	}()
+
+	extra := snapshotExtraSections(w.Env("AI_DLC_SNAPSHOT_EXTRA_SECTIONS"))
+	var (
+		final   []byte
+		mode    uint32
+		staged  string
+		warns   []string
+		notes   []string
+		summary []string
+		moved   int
+		added   int
+		csExit  int
+		csOut   string
+	)
+	for try := 1; ; try++ {
+		old, existed, err := r.readSnapshot()
+		if err != nil {
+			return r.refuse("cannot read "+r.snap+": "+err.Error(), "")
+		}
+		mode = 0o644
+		if st, err := w.FS.Stat(r.snap); err == nil {
+			mode = st.Mode & 0o777
+		}
+		oldLines := snapshotLinesOf(old)
+		lines := append([]string(nil), oldLines...)
+		now := w.Now().UTC().Format("2006-01-02T15:04:05Z")
+		staged, notes, summary, moved, csExit, csOut = "", nil, nil, 0, 0, ""
+		for _, op := range call.Ops {
+			res, ref := snapshotApply(lines, op, now, extra)
+			if ref != nil {
+				return r.refuseOp(op, ref)
+			}
+			lines = res.Lines
+			staged += res.Moved
+			if res.Note != "" {
+				notes = append(notes, res.Note)
+			}
+		}
+		final = snapshotText(lines)
+		if err := w.FS.WriteFile(cand, final, 0o644); err != nil {
+			return r.refuse("cannot write a candidate beside "+r.snap+": "+err.Error(), "")
+		}
+
+		// The conservation rule, asked only when the candidate lacks a substantive line of the old file.
+		if rel, under := snapshotRootRel(w, r.snap); existed && len(old) > 0 && under && snapshotLostLines(oldLines, lines) > 0 {
+			keep := snapshotSurvivors(staged, oldLines, lines, snapshotSetKeys(call.Ops))
+			if err := w.FS.WriteFile(exempt, keep, 0o644); err != nil {
+				return r.refuse("cannot write beside "+r.snap+": "+err.Error(), "")
+			}
+			res := base.Call(w, snapshotConservationVerb, "--snapshot", rel, "--candidate", cand, "--extra", exempt)
+			w.FS.Remove(exempt)
+			csExit, csOut = res.Exit, snapshotCombined(res)
+			if res.Exit == 1 {
+				r.errf("%s", csOut)
+				return r.refuseRule(SnapshotRefusedConservation, "REFUSED by the conservation check; %s is unchanged. Re-run the removals as --move-to-history.", r.snap)
+			}
+		}
+
+		// The stamp rule judges what the candidate added.
+		payload := snapshotPayload(oldLines, lines)
+		added = len(payload)
+		if err := w.FS.WriteFile(pay, snapshotText(payload), 0o644); err != nil {
+			return r.refuse("cannot write beside "+r.snap+": "+err.Error(), "")
+		}
+		res := base.Call(w, snapshotBudgetVerb, "--stamps", cand, "--payload", pay)
+		if res.Exit == 1 {
+			r.errf("%s", snapshotCombined(res))
+			return r.refuseRule(SnapshotRefusedStamp, "REFUSED by the stamp check; %s is unchanged. Fix the stamp and re-run the whole call.", r.snap)
+		}
+		if res.Exit != 0 {
+			r.errf("%s", snapshotCombined(res))
+			return r.refuse("the stamp check could not run (exit "+strconv.Itoa(res.Exit)+")", "")
+		}
+		warns = snapshotWarnLines([]byte(snapshotCombined(res)), filepath.Base(cand), filepath.Base(r.snap))
+
+		// The budget: a candidate over the ceiling AND larger than the file it replaces first gives up its
+		// oldest Recent Activity entries to the history; it is refused only when that is not enough.
+		newSize, oldSize := int64(len(final)), int64(len(old))
+		if newSize > oldSize {
+			m := base.Call(w, snapshotBudgetVerb, "--measure", cand)
+			if m.Exit != 0 {
+				return r.refuse("the budget measure could not run: "+strings.TrimSpace(snapshotCombined(m)), "")
+			}
+			tok, ok1 := snapshotDigits(m.Values["tokens"])
+			bud, ok2 := snapshotDigits(m.Values["budget"])
+			ceil, ok3 := snapshotDigits(m.Values["ceiling"])
+			bpt, ok4 := snapshotDigits(m.Values["bytes_per_token"])
+			if !ok1 || !ok2 || !ok3 || !ok4 || bpt == 0 {
+				return r.refuse(fmt.Sprintf("the budget measure gave an unreadable figure: %v", m.Values), "")
+			}
+			if tok > ceil {
+				mv := snapshotBudget(lines, payload, newSize, bud*bpt, now)
+				if !snapshotBudgetAccepts(mv.Moved, snapshotSize(mv.Lines), bpt, ceil, oldSize) {
+					r.errf("%smove superseded entries out with --move-to-history in this call (a call that does not grow the file is allowed), then re-run.\n", snapshotSay)
+					return r.refuseRule(SnapshotRefusedBudget, "REFUSED by the budget: the candidate is %d tok, past the %d tok ceiling, and %d bytes against %d. %s is unchanged.", tok, ceil, newSize, oldSize, r.snap)
+				}
+				lines, final = mv.Lines, snapshotText(mv.Lines)
+				staged += mv.Staged
+				summary, moved = mv.Summary, mv.Moved
+			}
+		}
+
+		// Under the lock a change means a writer that takes no lock landed: build again from the new file.
+		// The compare comes before anything is written, the history included.
+		cur, curExists, err := r.readSnapshot()
+		if err != nil {
+			return r.refuse("cannot read "+r.snap+": "+err.Error(), "")
+		}
+		if curExists == existed && bytes.Equal(cur, old) {
+			break
+		}
+		if try >= snapshotAttempts {
+			return r.refuse(r.snap+" changed under every one of "+strconv.Itoa(snapshotAttempts)+" attempts (a writer that takes no lock is active); re-run it", "")
+		}
+	}
+	for _, l := range warns {
+		r.errf("%s\n", l)
+	}
+
+	// History FIRST (a crash between the two leaves a duplicate, never a loss), then the snapshot.
+	if staged != "" {
+		hist := filepath.Join(dir, SnapshotHistoryName)
+		data := staged
+		have, err := w.FS.ReadFile(hist)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			data = snapshotHistoryHead + staged
+		case err != nil:
+			return r.refuse("cannot read "+hist+": "+err.Error(), "")
+		case len(have) > 0 && have[len(have)-1] != '\n':
+			data = "\n" + staged // another writer left the last line without a newline
+		}
+		if err := w.FS.Append(hist, []byte(data), 0o644); err != nil {
+			return r.refuse("cannot append to "+hist+": "+err.Error(), "")
+		}
+	}
+	if err := w.FS.WriteFile(r.snap, final, mode); err != nil {
+		if staged == "" {
+			return r.refuse("cannot write "+r.snap+": "+err.Error(), "")
+		}
+		r.errf("%sREFUSED: cannot write %s: %v\n", snapshotSay, r.snap, err)
+		r.errf("%sthe snapshot is unchanged, and the history beside it already holds the lines this call moved. Fix the cause and re-run the whole call: it appends them to the history again, a duplicate and never a loss.\n", snapshotSay)
+		return r.result(2)
+	}
+	if csExit != 0 {
+		r.errf("%s", csOut)
+		r.errf("%sNOT JUDGED by the conservation check (exit %d); %s was written without it.\n", snapshotSay, csExit, r.snap)
+	}
+	for _, l := range notes {
+		r.errf("%s\n", l)
+	}
+	for _, l := range summary {
+		r.outf("%s\n", l)
+	}
+	if moved > 0 {
+		r.outf("%s%d entr(ies) moved to history by the budget\n", snapshotSay, moved)
+	}
+	r.outf("%s%d op(s) written to %s (stamp check passed on %d added line(s))\n", snapshotSay, len(call.Ops), r.snap, added)
+	if !call.HasActivity {
+		return r.result(0)
+	}
+
+	// The held-stories rule reads the snapshot just written, after the lock is released. The write stands
+	// and the exit is 0 whatever it reports.
+	release()
+	res := base.Call(w, snapshotHeldVerb, "--snapshot", r.snap)
+	out := snapshotCombined(res)
+	switch res.Exit {
+	case 0:
+		r.outf("%s", out)
+	case 1:
+		r.outf("%s", out)
+		r.outf("%sthe snapshot WAS written; do not re-run this call. Act on the held-stories findings above before the next wave.\n", snapshotSay)
+	default:
+		r.outf("%sheld-stories NOT EVALUATED (exit %d):\n%s", snapshotSay, res.Exit, out)
+	}
+	return r.result(0)
+}
