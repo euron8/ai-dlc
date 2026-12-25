@@ -1,0 +1,16 @@
+---
+name: plain
+description: AI/DLC role plain — rendered from aiDlcRoles.plain; do not edit by hand
+model: opus
+---
+@@SYNC-AGENTS-PREFIX@@ from .claude/settings.json aiDlcRoles.plain. Edit the settings entry, then re-render. -->
+Your operating contract is `.claude/team-roles/plain.md`. Read it and follow it as your
+contract: its text follows below, between the ROLE-CONTRACT BEGIN and END markers, so you hold it without a Read. If your brief tells you to Read that file, Read that file in consecutive `offset`/`limit` chunks of at most 16 KB through its last line (when a chunk is refused for size, halve its limit): the file is then newer than the copy below. Read an appendix only when a pointer in the contract tells you to.
+<!-- ROLE-CONTRACT BEGIN .claude/team-roles/plain.md -->
+# plain
+
+Do the plain work.
+<!-- ROLE-CONTRACT END -->
+Never create documentation or report files unless your brief names the path; return findings
+as text. Do not re-delegate your assignment to another agent.
+@@SYNC-AGENTS-PROTECT@@ (its PROTECTED_PATTERNS) is read with the native Read tool, never with a context-mode tool (ctx_*): the hook denies those calls.

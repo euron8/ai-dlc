@@ -1,0 +1,37 @@
+{
+  "aiDlcModels": {
+    "opus": "claude-opus-x",
+    "sonnet": "claude-sonnet-x",
+    "7": "num-model",
+    "true": "bool-model",
+    "blank": ""
+  },
+  "aiDlcRoles": {
+    "plain": {"model": "opus"},
+    "effort": {"model": "sonnet", "effort": "xhigh"},
+    "badeffort": {"model": "opus", "effort": "extreme"},
+    "omit-true": {"model": "opus", "omitClaudeMd": true},
+    "omit-false": {"model": "opus", "omitClaudeMd": false},
+    "omit-string": {"model": "opus", "omitClaudeMd": "true"},
+    "omit-bad": {"model": "opus", "omitClaudeMd": "yes"},
+    "tools": {"model": "opus", "effort": "low", "omitClaudeMd": true, "disallowedTools": "Skill, Agent, mcp__x_*"},
+    "tools-empty": {"model": "opus", "disallowedTools": ""},
+    "tools-bad": {"model": "opus", "disallowedTools": "Skill,Agent"},
+    "tools-list": {"model": "opus", "disallowedTools": ["Skill"]},
+    "nonl": {"model": "opus"},
+    "dev": {"model": "opus"},
+    "dev-escalated": {"model": "opus"},
+    "qa-escalated": {"model": "opus"},
+    "ops-escalated": {"model": "opus"},
+    "gone-escalated": {"model": "opus"},
+    "nofile": {"model": "opus"},
+    "numkey": {"model": 7},
+    "boolkey": {"model": true},
+    "nomodel": {"effort": "high"},
+    "falsemodel": {"model": false},
+    "unresolved": {"model": "nope"},
+    "blankmodel": {"model": "blank"},
+    "notobject": "x",
+    "Bad_Name": {"model": "opus"}
+  }
+}

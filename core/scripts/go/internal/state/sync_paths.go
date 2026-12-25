@@ -1,0 +1,624 @@
+package state
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"ai-dlc/internal/base"
+)
+
+// SyncArtifactPathsVerb plans, or performs and verifies, the renames that put a project's artifacts onto the
+// path grammar: `<area>/s<N>/...`, with no sprint anywhere else in the path.
+const SyncArtifactPathsVerb = "sync artifact-paths"
+
+const (
+	syncPathsEvery = 1000 // progress is said once in this many files
+	syncPathsBatch = 256  // moves staged by one index update
+)
+
+// SyncArtifactPaths is the verb. Without --apply it changes nothing. Every file it will not move is a
+// finding. Values: outcome (planned, applied, refused, self-check, failed), planned, refused; a dry run also
+// sources and destinations, one a line in the same order; an apply also moved.
+func SyncArtifactPaths(w base.World, args []string) base.Result {
+	a, ok := syncPathsParseArgs(args)
+	if !ok {
+		return base.Usage(w, SyncArtifactPathsVerb)
+	}
+	in := base.Git(w, w.Root, "rev-parse", "--is-inside-work-tree", "--show-prefix")
+	prefix, ok := syncPathsPrefix(in.Stdout)
+	if in.Err != nil || in.Exit != 0 || !ok {
+		return base.Refuse(w, "%s: %s is not a git work tree; without git a bad run could not be undone", SyncArtifactPathsVerb, w.Root)
+	}
+	r, grammar, err := syncPathsDeclared(w, a.Grammar)
+	if err != nil {
+		return base.Refuse(w, "%s: %v", SyncArtifactPathsVerb, err)
+	}
+	if a.Apply {
+		st := base.Git(w, w.Root, "status", "--porcelain")
+		if st.Err != nil || st.Exit != 0 {
+			return base.Refuse(w, "%s: git status did not run, so whether the work tree is clean is unknown", SyncArtifactPathsVerb)
+		}
+		if len(st.Stdout) > 0 {
+			return base.Refuse(w, "%s: the work tree is dirty; commit first, so that a stopped run can be undone", SyncArtifactPathsVerb)
+		}
+	}
+	ls := base.Git(w, w.Root, append([]string{"ls-files", "-z", "--"}, r.Roots...)...)
+	if ls.Err != nil || ls.Exit != 0 {
+		return base.Refuse(w, "%s: git ls-files over the scan roots did not run, so no artifact was listed", SyncArtifactPathsVerb)
+	}
+
+	p := syncPathsMakePlan(w, r, syncPathsRecords(ls.Stdout))
+	res := base.Result{Findings: p.refused, Values: map[string]string{
+		"planned": strconv.Itoa(len(p.moves)), "refused": strconv.Itoa(len(p.refused))}}
+	if a.Apply {
+		res.Values["moved"] = "0"
+	} else {
+		var from, to []string
+		for _, m := range p.moves {
+			from, to = append(from, m.Src), append(to, m.Dest)
+		}
+		res.Values["sources"], res.Values["destinations"] = strings.Join(from, "\n"), strings.Join(to, "\n")
+	}
+	end := func(exit int, outcome, format string, v ...any) base.Result {
+		res.Exit, res.Values["outcome"] = exit, outcome
+		fmt.Fprintf(w.Stdout, "VERDICT: "+format+"\n", v...)
+		return res
+	}
+	syncPathsPrintPlan(w, r, grammar, a, p)
+
+	if len(p.moves) == 0 {
+		if len(p.refused) > 0 {
+			return end(1, "refused", "nothing can be moved, %d file(s) refused. Resolve them and run again.", len(p.refused))
+		}
+		fmt.Fprintf(w.Stdout, "VERDICT: already conforming; %d tracked file(s) were read and none carries a sprint outside its sprint directory.\n", p.scanned)
+		res.Status, res.Reason = "SKIP", "empty"
+		return res
+	}
+	left := 0
+	for _, m := range p.moves {
+		if syncPathsLeftover(r.NotSprint, m) {
+			left++
+			fmt.Fprintf(w.Stderr, "%s: the planned destination %s still carries a sprint outside its sprint directory\n", SyncArtifactPathsVerb, m.Dest)
+		}
+	}
+	if left > 0 {
+		return end(1, "self-check", "nothing was moved: %d planned destination(s) still carry a sprint outside the sprint directory.", left)
+	}
+	if !a.Apply {
+		return end(0, "planned", "%d move(s) planned, %d file(s) refused. Nothing was written; run again with --apply to perform them.", len(p.moves), len(p.refused))
+	}
+
+	run := &syncPathsApply{prefix: prefix}
+	w.AtExit(func(xw base.World) { run.undo(xw, true) })
+	moved, err := run.apply(w, p.moves)
+	res.Values["moved"] = strconv.Itoa(moved)
+	if errors.Is(err, errSyncPathsStopped) {
+		res.Exit, res.Values["outcome"] = 1, "failed" // the exit function has put back and said what is owed
+		return res
+	}
+	if err != nil {
+		fmt.Fprintf(w.Stderr, "%s: %v\n", SyncArtifactPathsVerb, err)
+		return end(1, "failed", "stopped after %d of %d planned move(s), which are staged: %v", moved, len(p.moves), err)
+	}
+	return end(0, "applied", "%d of %d planned move(s) applied, each verified, %d file(s) refused. Nothing was deleted and no content changed; review with git status, then commit.",
+		moved, len(p.moves), len(p.refused))
+}
+
+// syncPathsDeclared asks package base what the grammar and the project declare.
+func syncPathsDeclared(w base.World, given string) (r syncPathsRules, grammar string, err error) {
+	if grammar, err = base.ArtifactGrammarFile(w, w.Root, given); err != nil {
+		return r, "", err
+	}
+	if r.Roots, err = base.ArtifactScanRoots(w, w.Root, given); err != nil {
+		return r, "", err
+	}
+	if r.Roots = syncPathsWords(r.Roots); len(r.Roots) == 0 {
+		return r, "", fmt.Errorf("%s declares only blank scan roots", grammar)
+	}
+	if r.Areas, err = base.ArtifactAreas(w, w.Root, given); err != nil {
+		return r, "", err
+	}
+	r.NotSprint, err = base.ArtifactNotSprintIDs(w, w.Root)
+	return r, grammar, err
+}
+
+// syncPathsPlan is what a run would do, and what it says about it.
+type syncPathsPlan struct {
+	scanned, stories int
+	moves            []syncPathsMove
+	refused          []base.Finding // one a file
+	recovered        []string       // printed rows
+	inferred         map[string]int // area -> files
+	tracked          map[string]bool
+}
+
+func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPathsPlan) {
+	p.inferred, p.tracked = map[string]int{}, map[string]bool{}
+	if len(files) >= syncPathsEvery {
+		fmt.Fprintf(w.Stderr, "%s: %d tracked file(s) to read\n", SyncArtifactPathsVerb, len(files))
+	}
+	for _, f := range files {
+		for ; f != "" && !p.tracked[f]; f = syncPathsParent(f) {
+			p.tracked[f] = true
+		}
+	}
+	for _, src := range files {
+		if p.scanned++; p.scanned%syncPathsEvery == 0 {
+			fmt.Fprintf(w.Stderr, "%s: read %d of %d\n", SyncArtifactPathsVerb, p.scanned, len(files))
+		}
+		var h syncPathsHeader
+		if syncPathsLegacyStory(src) {
+			p.stories++
+			h = syncPathsHeaderOf(w, src)
+		}
+		a := syncPathsDecide(r, src, h)
+		if a.Rule != "" {
+			p.refused = append(p.refused, base.Finding{Rule: a.Rule, Path: syncPathsShown(src), Text: a.Text})
+			continue
+		}
+		if a.Dest == "" {
+			continue
+		}
+		p.moves = append(p.moves, syncPathsMove{Src: src, Dest: a.Dest, Area: a.Area})
+		if a.Channel != "" {
+			p.recovered = append(p.recovered, fmt.Sprintf("s%-6s %-11s %s", a.Sprint, a.Channel, src))
+		}
+		if a.Inferred {
+			p.inferred[a.Area]++
+		}
+	}
+	moves, refused := syncPathsCollide(p.moves, syncPathsFolds(w, p.moves))
+	p.refused = append(p.refused, refused...)
+	p.moves = nil
+	for _, m := range moves {
+		if _, err := syncPathsFree(w, m, p.tracked); err != nil {
+			p.refused = append(p.refused, base.Finding{Rule: syncPathsDestExists, Path: syncPathsShown(m.Src), Text: err.Error()})
+			continue
+		}
+		p.moves = append(p.moves, m)
+	}
+	// A path listed twice (a merge conflict) is one file refused.
+	sort.SliceStable(p.refused, func(i, j int) bool { return p.refused[i].Path < p.refused[j].Path })
+	once := p.refused[:0]
+	for i, f := range p.refused {
+		if i == 0 || f.Path != once[len(once)-1].Path {
+			once = append(once, f)
+		}
+	}
+	p.refused = once
+	return p
+}
+
+// syncPathsHeaderOf reads a story's own header. Anything but a regular file, a link to one included, is not opened.
+func syncPathsHeaderOf(w base.World, src string) syncPathsHeader {
+	at := w.Root + "/" + src
+	if st, err := w.FS.Lstat(at); err != nil || !st.IsRegular {
+		return syncPathsHeader{Unread: true}
+	}
+	data, err := w.FS.ReadFile(at)
+	if err != nil {
+		return syncPathsHeader{Unread: true}
+	}
+	return syncPathsReadHeader(data)
+}
+
+// syncPathsFolds: the volume takes two names that differ in letter case as one, asked of the first planned
+// source that is there.
+func syncPathsFolds(w base.World, moves []syncPathsMove) bool {
+	for _, m := range moves {
+		if _, err := w.FS.Stat(w.Root + "/" + m.Src); err != nil {
+			continue
+		}
+		same, err := w.FS.SameFile(w.Root+"/"+m.Src, w.Root+"/"+syncPathsFlip(m.Src))
+		return err == nil && same
+	}
+	return false
+}
+
+// syncPathsFree says whether a destination can be made: nothing is there, and what is above it is a real
+// directory or nothing. caseOnly: what is there is the source itself, listed under the source's spelling.
+func syncPathsFree(w base.World, m syncPathsMove, tracked map[string]bool) (caseOnly bool, err error) {
+	if tracked[m.Dest] {
+		return false, fmt.Errorf("its destination %s is a tracked path already and is never overwritten; resolve which file is the artifact and run again", m.Dest)
+	}
+	parts := strings.Split(m.Dest, "/")
+	for i := 1; i < len(parts); i++ {
+		up := strings.Join(parts[:i], "/")
+		st, err := w.FS.Lstat(w.Root + "/" + up)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("its destination %s cannot be made: %w", m.Dest, err)
+		}
+		if st.IsLink || !st.IsDir {
+			return false, fmt.Errorf("its destination %s cannot be made: %s is there and is no directory (a file or a link), and is never replaced", m.Dest, up)
+		}
+	}
+	_, err = w.FS.Lstat(w.Root + "/" + m.Dest)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("its destination %s cannot be looked at: %w", m.Dest, err)
+	}
+	if same, err := w.FS.SameFile(w.Root+"/"+m.Src, w.Root+"/"+m.Dest); err == nil && same && syncPathsOnDisk(w, m.Dest) == m.Src {
+		return true, nil
+	}
+	return false, fmt.Errorf("its destination %s exists already and is never overwritten; resolve which file is the artifact and run again", m.Dest)
+}
+
+// syncPathsOnDisk is a path as the directories list it, name by name; "" when a name is not listed, or two
+// listed names differ from it in letter case alone.
+func syncPathsOnDisk(w base.World, p string) string {
+	at := ""
+	for _, c := range strings.Split(p, "/") {
+		names, err := w.FS.ReadDir(w.Root + at)
+		if err != nil {
+			return ""
+		}
+		n, ok := syncPathsSpelled(names, c)
+		if !ok {
+			return ""
+		}
+		at += "/" + n
+	}
+	return strings.TrimPrefix(at, "/")
+}
+
+func syncPathsPrintPlan(w base.World, r syncPathsRules, grammar string, a syncPathsArgs, p syncPathsPlan) {
+	say := func(format string, v ...any) { fmt.Fprintf(w.Stdout, format+"\n", v...) }
+	say("%s: root %s", SyncArtifactPathsVerb, w.Root)
+	say("  grammar:               %s", grammar)
+	say("  scan roots:            %s", strings.Join(r.Roots, " "))
+	say("  tracked files read:    %d", p.scanned)
+	say("  moves planned:         %d", len(p.moves))
+	say("  refused:               %d", len(p.refused))
+	if p.stories > 0 {
+		say("\n%d story file(s) sit under no sprint directory. The sprint is the one the file's own `**Sprint:**` line names, else the one its name gives.", p.stories)
+	}
+	if len(p.recovered) > 0 {
+		say("\nSprint read from the file's header or from a bare number in its name; look these over:")
+		sort.Strings(p.recovered)
+		for _, l := range p.recovered {
+			say("  %s", l)
+		}
+	}
+	if len(p.inferred) > 0 {
+		say("\nAreas nothing declares, taken from the scan root:")
+		var areas []string
+		for d := range p.inferred {
+			areas = append(areas, d)
+		}
+		sort.Strings(areas)
+		for _, d := range areas {
+			say("  %5d %s", p.inferred[d], d)
+		}
+		if file, err := base.ArtifactConsumerFile(w, w.Root); err == nil {
+			say("  Declare them under `areas:` in the project's own file, %s.", file)
+		}
+		if lines, err := base.ArtifactConsumerSyntax(w, w.Root, a.Grammar); err == nil {
+			for _, l := range lines {
+				say("  %s", l)
+			}
+		}
+	}
+	if !a.Apply && len(p.moves) > 0 {
+		say("\nPlanned moves:")
+		for _, m := range p.moves {
+			say("    %s\n      -> %s", m.Src, m.Dest)
+		}
+	}
+	say("")
+}
+
+// errSyncPathsStopped: the exit function has taken over and nothing more may be moved.
+var errSyncPathsStopped = errors.New("stopped")
+
+// syncPathsApply performs the moves. mu is held across each rename and its noting, so that the exit
+// function, which runs beside the verb when a signal comes, sees every file that was moved; once it has set
+// stop, the verb renames nothing.
+type syncPathsApply struct {
+	prefix string
+
+	mu    sync.Mutex
+	stop  bool
+	moved []syncPathsMoved // renamed, and not yet read back from the index
+	made  []string         // directories made for them, the upper one first
+	owed  []syncPathsMoved // put back on disk, and the index no longer holds the source
+}
+
+// guarded runs f under mu; the verb's side does nothing once stop is set.
+func (a *syncPathsApply) guarded(exiting bool, f func() error) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stop && !exiting {
+		return errSyncPathsStopped
+	}
+	return f()
+}
+
+// apply performs every move, a batch at a time, and returns how many are staged. On an error the moves that
+// are not staged were put back, or are named on Stderr.
+func (a *syncPathsApply) apply(w base.World, moves []syncPathsMove) (staged int, err error) {
+	if len(moves) >= syncPathsEvery {
+		fmt.Fprintf(w.Stderr, "%s: %d move(s) to apply\n", SyncArtifactPathsVerb, len(moves))
+	}
+	for len(moves) > staged {
+		batch := moves[staged:]
+		if len(batch) > syncPathsBatch {
+			batch = batch[:syncPathsBatch]
+		}
+		if err := a.batch(w, batch); err != nil {
+			staged += a.undo(w, false)
+			if a.guarded(false, func() error { return nil }) != nil {
+				return staged, errSyncPathsStopped
+			}
+			return staged, err
+		}
+		for range batch {
+			if staged++; staged%syncPathsEvery == 0 {
+				fmt.Fprintf(w.Stderr, "%s: moved %d of %d\n", SyncArtifactPathsVerb, staged, len(moves))
+			}
+		}
+	}
+	return staged, nil
+}
+
+func (a *syncPathsApply) batch(w base.World, moves []syncPathsMove) error {
+	index, err := syncPathsIndex(w, moves)
+	if err != nil {
+		return err
+	}
+	var done []syncPathsMoved
+	for _, m := range moves {
+		entry, ok := index[m.Src]
+		if !ok {
+			return fmt.Errorf("%s has no single entry in the index, so it was not moved", m.Src)
+		}
+		one, err := a.move(w, syncPathsMoved{syncPathsMove: m, Entry: entry})
+		if err != nil {
+			return err
+		}
+		done = append(done, one)
+	}
+	up := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "update-index", "-z", "--index-info"}, Stdin: syncPathsIndexInfo(a.prefix, done)})
+	if up.Err != nil || up.Exit != 0 {
+		return fmt.Errorf("git update-index did not stage the renames from %s on: %s", moves[0].Src, strings.TrimSuffix(string(up.Stderr), "\n"))
+	}
+	if index, err = syncPathsIndex(w, moves); err != nil {
+		return err
+	}
+	for _, m := range done {
+		if !syncPathsStaged(index, m) {
+			return fmt.Errorf("the index does not hold %s as the rename of %s", m.Dest, m.Src)
+		}
+	}
+	return a.guarded(false, func() error {
+		a.moved, a.made = nil, nil
+		return nil
+	})
+}
+
+// move renames one file and verifies it: the source gone, the destination readable, its bytes the source's.
+func (a *syncPathsApply) move(w base.World, m syncPathsMoved) (syncPathsMoved, error) {
+	src, dest := w.Root+"/"+m.Src, w.Root+"/"+m.Dest
+	data, err := w.FS.ReadFile(src)
+	if err != nil {
+		return m, fmt.Errorf("%s cannot be read, so it was not moved: %w", m.Src, err)
+	}
+	before := sha256.Sum256(data)
+	err = a.guarded(false, func() error {
+		// The tracked paths were asked at the plan; what is on disk is asked again.
+		var err error
+		if m.CaseOnly, err = syncPathsFree(w, m.syncPathsMove, nil); err != nil {
+			return fmt.Errorf("%s was not moved: %w", m.Src, err)
+		}
+		if err := a.mkdir(w, syncPathsParent(m.Dest)); err != nil {
+			return fmt.Errorf("%s was not moved: %w", m.Src, err)
+		}
+		if err := w.FS.Rename(src, dest); err != nil {
+			return fmt.Errorf("%s was not moved: %w", m.Src, err)
+		}
+		a.moved = append(a.moved, m)
+		return nil
+	})
+	if err != nil {
+		return m, err
+	}
+	if !syncPathsGone(w, src, dest, m.CaseOnly) {
+		return m, fmt.Errorf("verification failed for %s -> %s: the source is still there", m.Src, m.Dest)
+	}
+	if data, err = w.FS.ReadFile(dest); err != nil {
+		return m, fmt.Errorf("verification failed for %s -> %s: the destination cannot be read: %w", m.Src, m.Dest, err)
+	}
+	if after := sha256.Sum256(data); after != before {
+		return m, fmt.Errorf("verification failed for %s -> %s: sha256 %x before, %x after", m.Src, m.Dest, before, after)
+	}
+	return m, nil
+}
+
+// syncPathsGone: nothing is at from, or, for a move that changed letter case alone, only the moved file.
+func syncPathsGone(w base.World, from, to string, caseOnly bool) bool {
+	if _, err := w.FS.Lstat(from); err != nil {
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	if !caseOnly {
+		return false
+	}
+	same, err := w.FS.SameFile(from, to)
+	return err == nil && same
+}
+
+// mkdir makes a directory and what is missing above it, noting each. The caller holds mu.
+func (a *syncPathsApply) mkdir(w base.World, dir string) error {
+	parts := strings.Split(dir, "/")
+	for i := 1; i <= len(parts); i++ {
+		d := strings.Join(parts[:i], "/")
+		if _, err := w.FS.Lstat(w.Root + "/" + d); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := w.FS.Mkdir(w.Root+"/"+d, 0o777); err != nil {
+			return err
+		}
+		a.made = append(a.made, d)
+	}
+	return nil
+}
+
+// undo puts back every file that was moved and that the index does not hold as moved, the last first, never
+// onto a path that is there, then removes the directories made for them that are empty. What the index
+// holds is read from the index. A file it cannot put back is named on Stderr. exiting: it is the exit
+// function, and from here on the verb moves nothing; otherwise the verb calls it, and it leaves the rest to
+// the exit function as soon as that has begun.
+func (a *syncPathsApply) undo(w base.World, exiting bool) (kept int) {
+	var moves []syncPathsMove
+	a.mu.Lock()
+	if exiting {
+		a.stop = true
+	}
+	for _, m := range a.moved {
+		moves = append(moves, m.syncPathsMove)
+	}
+	dirs := len(a.made)
+	owed := len(a.owed)
+	a.mu.Unlock()
+	if len(moves) == 0 && dirs == 0 && owed == 0 {
+		return
+	}
+	var index map[string]syncPathsEntry
+	var unread error
+	if len(moves) > 0 {
+		index, unread = syncPathsIndex(w, moves)
+	}
+	back := 0
+	// An index update can take a batch's sources out and stop before a destination goes in. Each file
+	// put back gets its own entry back, so that the index names it where it is again.
+	defer a.restore(w, exiting)
+	for more := true; more; {
+		err := a.guarded(exiting, func() error {
+			if more = len(a.moved) > 0; !more {
+				return nil
+			}
+			m := a.moved[len(a.moved)-1]
+			a.moved = a.moved[:len(a.moved)-1]
+			why := unread
+			if why == nil {
+				if syncPathsStaged(index, m) {
+					kept++
+					return nil
+				}
+				why = syncPathsPutBack(w, m)
+			}
+			if why != nil {
+				fmt.Fprintf(w.Stderr, "%s: %s was not moved back to %s, and is not known to be staged: %v\n", SyncArtifactPathsVerb, m.Dest, m.Src, why)
+				return nil
+			}
+			back++
+			if _, held := index[m.Src]; !held {
+				a.owed = append(a.owed, m)
+			}
+			return nil
+		})
+		if err != nil {
+			return
+		}
+	}
+	for more := true; more; {
+		err := a.guarded(exiting, func() error {
+			if more = len(a.made) > 0; !more {
+				return nil
+			}
+			d := w.Root + "/" + a.made[len(a.made)-1]
+			a.made = a.made[:len(a.made)-1]
+			// Looked at first: a file that took the directory's place is not this run's to remove.
+			if st, err := w.FS.Lstat(d); err != nil || !st.IsDir {
+				return nil
+			}
+			if names, err := w.FS.ReadDir(d); err == nil && len(names) == 0 {
+				w.FS.Remove(d)
+			}
+			return nil
+		})
+		if err != nil {
+			return
+		}
+	}
+	if len(moves) > 0 {
+		fmt.Fprintf(w.Stderr, "%s: of the last %d file(s) moved, %d moved back, %d staged and left moved\n", SyncArtifactPathsVerb, len(moves), back, kept)
+	}
+	return kept
+}
+
+// restore gives every file of owed its index entry back and reads the index again. A file the index then
+// holds as it was leaves owed; one it does not is named on Stderr and leaves owed too. The list stays on a
+// until the reading, so that the exit function, when it begins while the verb is here, does it again
+// through the World it is handed; the verb's side says nothing once the exit function has begun.
+func (a *syncPathsApply) restore(w base.World, exiting bool) {
+	var owed []syncPathsMoved
+	if a.guarded(exiting, func() error { owed = append(owed, a.owed...); return nil }) != nil || len(owed) == 0 {
+		return
+	}
+	var b strings.Builder
+	var moves []syncPathsMove
+	for _, m := range owed {
+		fmt.Fprintf(&b, "%s %s 0\t%s%s\x00", m.Entry.Mode, m.Entry.Blob, a.prefix, m.Src)
+		moves = append(moves, m.syncPathsMove)
+	}
+	up := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "update-index", "-z", "--index-info"}, Stdin: []byte(b.String())})
+	after, err := syncPathsIndex(w, moves)
+	a.guarded(exiting, func() error {
+		done := map[string]bool{}
+		for _, m := range owed {
+			done[m.Src] = true
+			if at, held := after[m.Src]; up.Err != nil || up.Exit != 0 || err != nil || !held || at != m.Entry {
+				fmt.Fprintf(w.Stderr, "%s: %s was moved back, and the index does not hold it again; restore its entry with git reset, naming that path\n", SyncArtifactPathsVerb, syncPathsShown(m.Src))
+			}
+		}
+		var left []syncPathsMoved
+		for _, m := range a.owed {
+			if !done[m.Src] {
+				left = append(left, m)
+			}
+		}
+		a.owed = left
+		return nil
+	})
+}
+
+// syncPathsPutBack renames one file back to its source. The caller holds mu.
+func syncPathsPutBack(w base.World, m syncPathsMoved) error {
+	src, dest := w.Root+"/"+m.Src, w.Root+"/"+m.Dest
+	if _, err := w.FS.Lstat(dest); err != nil {
+		return err
+	}
+	if !syncPathsGone(w, src, dest, m.CaseOnly) {
+		return errors.New("a file is at that path again, and is never overwritten")
+	}
+	return w.FS.Rename(dest, src)
+}
+
+// syncPathsIndex is what the index holds for the sources and destinations of some moves.
+func syncPathsIndex(w base.World, moves []syncPathsMove) (map[string]syncPathsEntry, error) {
+	argv := []string{"--literal-pathspecs", "ls-files", "-s", "-z", "--"}
+	for _, m := range moves {
+		argv = append(argv, m.Src, m.Dest)
+	}
+	out := base.Git(w, w.Root, argv...)
+	if out.Err != nil || out.Exit != 0 {
+		return nil, errors.New("git ls-files did not run, so what the index holds is unknown")
+	}
+	return syncPathsEntries(out.Stdout)
+}
+
+func init() {
+	base.Register(base.Verb{Name: SyncArtifactPathsVerb, Usage: "[--apply] [--grammar <file>]", Run: SyncArtifactPaths})
+}
