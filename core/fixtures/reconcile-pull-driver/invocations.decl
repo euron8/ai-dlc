@@ -12,7 +12,7 @@
 6 core/skills/ai-dlc-update/reconcile/readopt-override.sh
 2 core/hooks/ai-dlc-answer-capture.sh
 3 core/scripts/core-paths.sh
-148 inproc:core/skills/ai-dlc-update/reconcile/pull.sh
+149 inproc:core/skills/ai-dlc-update/reconcile/pull.sh
 6 inproc:core/skills/ai-dlc-update/reconcile/apply.sh
 5 inproc:core/skills/ai-dlc-update/reconcile/emit-report.sh
 8 inproc:core/skills/ai-dlc-update/reconcile/readopt-override.sh

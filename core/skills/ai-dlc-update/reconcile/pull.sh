@@ -998,12 +998,14 @@ pl_hr_add() {
   awk 'NR == 1 || ($0 != "" && !seen[$0]++)' "$f.$$" "$1" > "$f.$$.u" && mv -f "$f.$$.u" "$f" || { rm -f "$f.$$" "$f.$$.u"; return 1; }
   rm -f "$f.$$"
 }
+# pl_sq <value> -- SQ: the value single-quoted for a printed command line, an embedded quote as '\''.
+pl_sq() { SQ="$1"; case "$SQ" in *"'"*) SQ="$(printf '%s' "$SQ" | sed "s/'/'\\\\''/g")" ;; esac; SQ="'$SQ'"; }
 # pl_writes_check <apply|deliver> -- refuses (`REFUSED <apply|deliver>-pull-writes-moved rc=2`) when a
 # path the record names no longer holds its recorded content, naming each path. No record for this
 # theirs (a pull begun under an earlier engine): one NOTE, no refusal. apply before any apply.sh since
 # the snapshot (pl_writes_ran): not checked.
 pl_writes_check() {
-  local f th h1 h2 h3 p b now n=0
+  local f th h1 h2 h3 p b now n=0 named=""
   if [ "$1" = apply ] && ! pl_writes_ran; then return 0; fi # not checked before any apply.sh since the snapshot: the first apply that runs apply.sh (or a later merge) re-records each recorded path that moved
   f="$(pl_writes_file)"; th="$(pl_theirs_sha)"
   h1=""; h2=""; h3=""
@@ -1017,13 +1019,13 @@ pl_writes_check() {
     [ -n "$p" ] || continue
     now="$(pl_writes_blob "$p")"
     [ "$now" = "$b" ] && continue
-    echo "NOTE pull-writes-moved $p recorded $b now $now"; n=$((n + 1))
+    echo "NOTE pull-writes-moved $p recorded $b now $now"; n=$((n + 1)); pl_sq "$p"; named="$named $SQ"
   done < "$RUN/pw-check.rows"
   # A tracked path the record never named, edited after the last driver step, would be committed whole.
   pl_writes_unrecorded "$RUN/pw-check.rows" "$RUN/pw-check.new" || refuse "$1-pull-writes-read" 2
   while IFS= read -r p; do
     [ -n "$p" ] || continue
-    echo "NOTE pull-writes-moved $p recorded none now $(pl_writes_blob "$p")"; n=$((n + 1))
+    echo "NOTE pull-writes-moved $p recorded none now $(pl_writes_blob "$p")"; n=$((n + 1)); pl_sq "$p"; named="$named $SQ"
   done < "$RUN/pw-check.new"
   [ "$n" -eq 0 ] && return 0
   # deliver runs only on a finished pull, where finish refuses (finish-base-unverified on the stamped tree):
@@ -1032,18 +1034,16 @@ pl_writes_check() {
   # ends `finish-unapplied` (apply.sh finish_verify_tree), and `pull.sh merge` absorbs every moved path, so neither is its
   # remedy. Only the re-apply re-writes the pull's files.
   local step="copy it out of the tree, undo the edit by hand until \`git hash-object --no-filters <path>\` prints the \`recorded\` blob on its NOTE line (\`git checkout -- <path>\` for a \`recorded none\` row), re-run \`pull.sh apply\` with the same arguments, redo the edit on the re-applied file, and run \`pull.sh finish\` only after that apply prints its \`NEXT\` line" ra="" rv
-  # The four values single-quoted (an embedded quote as '\''), as apply.sh's rec_cmd_args prints them.
+  # The four values single-quoted, as apply.sh's rec_cmd_args prints them, then every path a NOTE line above names: the command
+  # runs as printed. A named file whose edit was moved aside is back at its recorded content, and record passes over it.
   if [ "$1" = deliver ]; then
-    for rv in "$DIST" "$BASE" "$CONSUMER" "$THEIRS"; do
-      case "$rv" in *"'"*) rv="$(printf '%s' "$rv" | sed "s/'/'\\\\''/g")" ;; esac
-      ra="$ra'$rv' "
-    done
+    for rv in "$DIST" "$BASE" "$CONSUMER" "$THEIRS"; do pl_sq "$rv"; ra="$ra$SQ "; done
+    step="ONE \`pull.sh record ${ra}--$named\`, which names every file above, after moving your own edits to the files named above aside (the PR discloses each one)"
   fi
-  [ "$1" = deliver ] && step="ONE \`pull.sh record ${ra}-- <path>...\` naming every file above that the pull wrote, after moving your own edits to the files named above aside (the PR discloses each one)"
   if [ "$1" = apply ]; then
-    echo "pull: $n file(s) this pull wrote changed after its last driver step (pull.sh apply, finish, merge or record): your own edit since the pull's last step, or an edit made after an apply that is not finished. Nothing was written. This apply is unfinished, so \`pull.sh finish\` is not its remedy (it ends finish-unapplied) and \`pull.sh merge\` is not either (it absorbs every moved path): for each file named above, $step. Your own edit, as against one the pull's step 7 made, is re-applied after the PR merges, not before finish. Pipeline-state files are never named here; do not revert them." >&2
+    echo "pull: $n file(s) this pull wrote changed after its last driver step (pull.sh apply, finish, merge or record): your own edit since the pull's last step, or an edit made after an apply that is not finished. Nothing was written. This apply is unfinished, so \`pull.sh finish\` is not its remedy (it ends finish-unapplied) and \`pull.sh merge\` is not either (it absorbs every moved path): for each file named above, $step. Your own edit, as against one the pull's step 7 made, is re-applied after the PR merges, not before finish. Pipeline-state files outside PL_STATE_EXEMPT are never named here; do not revert them." >&2
   else
-    echo "pull: $n file(s) this pull wrote changed after its last driver step (pull.sh apply, finish, merge or record): your own edit since the pull's last step, or a step-7 merge made after the last driver run. Nothing was written. If the pull wrote the change (a step-7 merge, or an edit a WORKLIST row sent you to make), run $step so the record takes it; if it is your own edit to a file named above, move that edit aside (stash it, or commit it on the working branch) and re-apply it after the PR merges. Pipeline-state files are never named here; do not revert them. Then re-run $1." >&2
+    echo "pull: $n file(s) this pull wrote changed after its last driver step (pull.sh apply, finish, merge or record): your own edit since the pull's last step, or a step-7 merge made after the last driver run. Nothing was written. If the pull wrote the change (a step-7 merge, or an edit a WORKLIST row sent you to make), run $step so the record takes it; if it is your own edit to a file named above, move that edit aside (stash it, or commit it on the working branch) and re-apply it after the PR merges. Pipeline-state files outside PL_STATE_EXEMPT are never named here; do not revert them. Then re-run $1." >&2
   fi
   refuse "$1-pull-writes-moved" 2
 }
@@ -1091,7 +1091,7 @@ pl_record() {
     esac
   done < "$RUN/pw-check.new"
   if [ "$n" -gt 0 ]; then
-    echo "pull: $n file(s) above changed since the pull's last driver step and were not named. record re-records only the files named after \`--\`, and deliver discloses each one in the PR. Nothing was written. Name each file whose new content belongs in the update (\`pull.sh record <dist> <base> <consumer> <theirs> -- <path>...\`), and move your own edit out of any other file named above. Pipeline-state files are never named here; do not revert them." >&2
+    echo "pull: $n file(s) above changed since the pull's last driver step and were not named. record re-records only the files named after \`--\`, and deliver discloses each one in the PR. Nothing was written. Name each file whose new content belongs in the update (\`pull.sh record <dist> <base> <consumer> <theirs> -- <path>...\`), and move your own edit out of any other file named above. Pipeline-state files outside PL_STATE_EXEMPT are never named here; do not revert them." >&2
     refuse "record-path-unnamed" 2
   fi
   ( pl_writes_record ) > /dev/null 2>&1 || refuse "record-write" 2
@@ -1305,7 +1305,7 @@ pl_hook_pre_gate_repair() {
 
 # --- finish -------------------------------------------------------------------------------------
 pl_finish() {
-  local flag="" frc f p d
+  local flag="" frc f p d n
   if [ "${1:-}" = --carried-machinery-slice ]; then flag="$1"; shift; fi
   [ $# -eq 4 ] || usage
   pl_setup "$@"
@@ -1332,7 +1332,12 @@ pl_finish() {
   # definitions, taught schema), printed after the stamp and never holding it.
   awk -F'\t' 'index($2, "restamp") == 1 {s = 1} $1 == "WORKLIST" {print "DECIDE " $2 " " ($3 == "" ? "-" : $3) (s ? " advisory" : " withheld")}' "$RUN/finish.out"
   pl_flush_decisions || refuse "decisions-write" 2
-  if awk -F'\t' 'index($2, "restamp") == 1 {s = 1} $1 == "WORKLIST" && !s {f = 1} END {exit !f}' "$RUN/finish.out"; then exit 3; fi
+  if awk -F'\t' 'index($2, "restamp") == 1 {s = 1} $1 == "WORKLIST" && !s {f = 1} END {exit !f}' "$RUN/finish.out"; then
+    n="$(grep -c "^WORKLIST${TAB}finish-declared-missing${TAB}" "$RUN/finish.out")" || n=0
+    if [ "$n" -gt 0 ]; then n="$n declared core file(s) missing; "; else n=""; fi
+    echo "pull: ${n}the full text of each withheld row, with its remedy, is in $RUN/finish.out" >&2
+    exit 3
+  fi
   exit 0
 }
 
@@ -1408,8 +1413,10 @@ pl_cut_from() { # <consumer> <branch> -> the branch it was cut from, by HEAD's r
 # the schema's root, less PL_STATE_EXEMPT) and is not an untracked path the snapshot's ignored sidecar
 # covers (an exact `!!` entry, or a `!!` directory above it; one deliver NOTE counts them, and
 # `$RUN/deliver.ignored` lists them). A file created after the snapshot under a FILE-level ignore
-# pattern the pull then drops is not covered; one under a matched DIRECTORY is. A state-tree path clean
-# at the snapshot is a hook's write, not the pull's. Anything else is the
+# pattern the pull then drops is not covered; one under a matched DIRECTORY is. A state-tree path outside
+# PL_STATE_EXEMPT, clean at the snapshot, is a hook's or the operator's write, not the pull's. A changed path left out that
+# an OWED row of this theirs names is counted by one deliver NOTE, and `$RUN/deliver.stateskip` lists each;
+# the row is a report's input only: it never joins `$RUN/deliver.keep` and never selects a file. Anything else is the
 # operator's: a hook appending to a file that was already dirty, an untracked file, a staged entry. A
 # rename pair is taken or left whole. No snapshot for this theirs (a pull begun under an older
 # engine): every changed path, and one NOTE line. Without the schema or jq: the state filter is off,
@@ -1428,7 +1435,11 @@ pl_cut_from() { # <consumer> <branch> -> the branch it was cut from, by HEAD's r
 # whole, the operator's edit in it, and a deliver NOTE says so. Staging never stands in for `--whole`.
 # Always-stage and pull-artifacts paths are committed whole. A settings-merge key the operator also
 # set, where user wins, leaves the template's key out of the commit.
-PL_STATE_EXEMPT="ai-dlc-update implementation-artifacts planning-artifacts"
+# PL_STATE_EXEMPT: the schema's artifact directories, whose files a pull's WORKLIST row can order repaired. HAND-WRITTEN: no
+# schema field yields the set. `transient` cannot: of the schema's 61 entries 22 are `transient: false`; 6 of those are the
+# directories below, and 16 must stay filtered (15 files hooks, gates or the operator write, and gate-adjudication, whose verdicts a gate
+# writes). A new schema name is filtered until it is added here.
+PL_STATE_EXEMPT="ai-dlc-update implementation-artifacts planning-artifacts party-mode party-mode-transcripts specs"
 # pl_always_stage <theirs sha> -- the always-stage set, then the pull-artifacts record's paths when
 # it is this theirs's; one path per line. deliver commits them whole; the pull-writes record omits them.
 pl_always_stage() {
@@ -1462,7 +1473,8 @@ pl_deliver_select() {
   if [ ! -f "$sch" ]; then why="no $CONSUMER/.claude/schemas/pipeline-state-paths.json"
   elif ! command -v jq >/dev/null 2>&1; then why="no jq"
   else
-    # deliver.state: every schema name outside PL_STATE_EXEMPT (deliver's third disjunct reads it). deliver.ledgers: every ledger file of every
+    # deliver.state: every schema name outside PL_STATE_EXEMPT; the isstate of deliver's third disjunct, of pl_writes_unrecorded
+    # and of pl_deliver_merge read it. deliver.ledgers: every ledger file of every
     # entry, an exempt tree's included; only pl_writes_unrecorded reads it, so deliver still commits a ledger clean at the snapshot.
     jq -er --arg ex "$PL_STATE_EXEMPT" '($ex | split(" ")) as $e | .root as $r | select($r | type == "string")
       | .paths[].name | select(. as $n | ($e | map(. == $n) | any) | not) | $r + "/" + .' "$sch" > "$RUN/deliver.state" 2>>"$RUN/deliver.err" \
@@ -1552,6 +1564,23 @@ pl_deliver_select() {
     { cp = $5; sub(/o$/, "", cp)
       if (($4 in sel) || (cp != "-" && (cp in gc)) || (($4 in spair) && spair[$4] != "-" && (spair[$4] in gs))) print }' \
     "$snap" "$RUN/deliver.keep" "$RUN/deliver.state" "$RUN/deliver.ign" "$RUN/deliver.hold" "$RUN/deliver.rows" "$RUN/deliver.rows" > "$RUN/deliver.sel" || return 1
+  # The changed paths left out that the owed-derivations record lists for this theirs (an OWED row's key less the `:<line>`): a report,
+  # never a selection. No record or an empty one: no NOTE. The writer puts theirs in the range as the pull was given it, so a row is this
+  # theirs's when the text after `..` is its full sha or a hexadecimal prefix of it, 7 characters or longer. A row whose range
+  # ends in a ref name (a branch or a tag) or in a shorter prefix is not matched, and its path is not reported.
+  local od="$CONSUMER/_bmad-output/ai-dlc-update/owed-derivations.tsv" ns
+  : > "$RUN/deliver.stateskip"
+  if [ -s "$od" ]; then
+    awk -F'\t' -v fo="$od" -v fs="$RUN/deliver.sel" -v th="$th" '
+      function ours(r) { sub(/^.*[.][.]/, "", r); if (r == th) return 1; r = tolower(r); return length(r) >= 7 && r ~ /^[0-9a-f]+$/ && index(th, r) == 1 }
+      FILENAME == fo { if ($1 == "OWED" && ours($6)) { k = $2; sub(/:[0-9]+$/, "", k); owed[k] = 1 } next }
+      FILENAME == fs { sel[$4] = 1; next }
+      ($4 in owed) && !($4 in sel) && !seen[$4]++ { print $4 }' "$od" "$RUN/deliver.sel" "$RUN/deliver.rows" > "$RUN/deliver.stateskip" || return 1
+    if [ -s "$RUN/deliver.stateskip" ]; then
+      ns="$(wc -l < "$RUN/deliver.stateskip" | tr -d ' ')"
+      pl_dnote "NOTE deliver-state-skipped $ns changed path(s) listed as an owed derivation of this pull are left out of this commit; review each and commit what belongs in the update yourself (full list: ai-dlc-pull/${RUN##*/}/deliver.stateskip under the git dir)"
+    fi
+  fi
   [ -s "$RUN/deliver.ignored" ] || return 0
   local ni pl
   ni="$(wc -l < "$RUN/deliver.ignored" | tr -d ' ')"
@@ -1811,7 +1840,7 @@ PL_NOTE_FULL=" derivation-unassessable reconcile-log-name override-readopt-subsu
 # the NOTE kinds pull.sh itself records for the body (report-restarted, pl_write_region) are counted:
 # PL_NOTE_FULL and PL_NOTE_COUNTED together classify every kind, `derivation-info-` being a prefix.
 # core/fixtures/reconcile-pull-driver nr-bind fails on an emitted kind in neither.
-PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped deliver-asked-uncommitted deliver-override-resolved deliver-override-uncommitted deliver-staged-kept derivation-placeholder-ignored "
+PL_NOTE_COUNTED=" blockers-resolved derivation-note derivation-summary extension-adjudicated override-adjudicated reapproval-narrowed report-unverified report-verified derivation-info- deliver-dirty-whole deliver-state-unfiltered deliver-state-skipped pull-writes-rerecorded deliver-ignored-untracked report-restarted hard-remedies-dropped deliver-asked-uncommitted deliver-override-resolved deliver-override-uncommitted deliver-staged-kept derivation-placeholder-ignored "
 # pl_run_set <git-dir> -- the run directories this pull reads, one per line: from the run the dirty
 # snapshot names, whatever theirs it was written for (pl_deliver_select checks theirs; this does not), so
 # a snapshot left by an earlier pull makes this read from that pull's first run onward. With no
@@ -1964,7 +1993,7 @@ pl_record_approval() {
   pl_flush_decisions || refuse "decisions-write" 2
 }
 pl_deliver() {
-  local br cut bv tv subj body p s n_notes rc url xy ix wt pair n dm nl prl npr prn pru hd
+  local br cut bv tv subj body p s n_notes rc url xy ix wt pair n dm nl prl npr prn pru hd rw
   nl="$(printf '\n_')"; nl="${nl%_}"
   pl_setup "$@"
   pl_lock_take
@@ -2005,21 +2034,6 @@ pl_deliver() {
   [ "$rc" -ne 0 ] || awk -F'\t' 'NF >= 2 {print "DECIDE " $1 " " $2 " drain"}' "$RUN/push-drain.out"
   # Commit: only the pull's own writes (pl_deliver_select), each by its own pathspec.
   pl_deliver_prepare
-  # Each path `pull.sh record -- <path>` re-recorded, or apply, finish or merge absorbed (pl_writes_absorbed), for this theirs is disclosed.
-  if [ -f "$(pl_writes_file).rerecorded" ] && [ "$(sed -n 1p "$(pl_writes_file).rerecorded")" = "ai-dlc-pull-rerecorded 1 $(pl_theirs_sha)" ]; then
-    sed -n '2,$p' "$(pl_writes_file).rerecorded" > "$RUN/deliver.rerecorded"
-    while IFS="$TAB" read -r p s; do
-      [ -n "$p" ] || continue
-      if grep -qxF -- "$p" "$RUN/deliver.dmsame" 2>/dev/null; then
-        pl_dnote "NOTE pull-writes-rerecorded $p re-recorded by pull.sh ${s:-record}; nothing of it is in this commit"
-        continue
-      fi
-      case "${s:-record}" in
-        record) pl_dnote "NOTE pull-writes-rerecorded $p re-recorded by pull.sh record at the operator's request; edits made in it after the pull's last step are in this commit" ;;
-        *) pl_dnote "NOTE pull-writes-rerecorded $p absorbed by pull.sh $s, which re-recorded it as the pull's own; changed between driver steps (a WORKLIST or step-7 edit, or yours); now in this commit" ;;
-      esac
-    done < "$RUN/deliver.rerecorded"
-  fi
   # A hard-remedies record the key rule read as invalid (pl_hr_note_dropped) is disclosed per path.
   hd="$GD/ai-dlc-pull/hard-remedies.dropped"
   if [ -f "$hd" ] && [ "$(sed -n 1p "$hd")" = "ai-dlc-hard-remedies-dropped 1 $(pl_theirs_sha)" ]; then
@@ -2040,6 +2054,30 @@ pl_deliver() {
     case "$xy" in ?" ") continue ;; esac
     git -C "$CONSUMER" add -A -- ":(literal)$p" 2>>"$RUN/deliver.err" || refuse "deliver-stage" 2
   done < "$RUN/deliver.sel"
+  # Each path `pull.sh record -- <path>` re-recorded, or apply, finish or merge absorbed (pl_writes_absorbed), for this theirs is
+  # disclosed. After the staging above, so each NOTE says what this commit takes: `$RUN/deliver.dmsame` holds only merged and held paths,
+  # and a path with no change (a missing file restored to its committed content) is in neither it nor the selection.
+  if [ -f "$(pl_writes_file).rerecorded" ] && [ "$(sed -n 1p "$(pl_writes_file).rerecorded")" = "ai-dlc-pull-rerecorded 1 $(pl_theirs_sha)" ]; then
+    sed -n '2,$p' "$(pl_writes_file).rerecorded" > "$RUN/deliver.rerecorded"
+    awk -F'\t' '{print $4}' "$RUN/deliver.rows" > "$RUN/deliver.rowp"
+    awk -F'\t' '{print $4}' "$RUN/deliver.sel" > "$RUN/deliver.selp"
+    while IFS="$TAB" read -r p s; do
+      [ -n "$p" ] || continue
+      # in: the commit takes a change of it; left: it has a change and the commit takes none; same: it has no change.
+      rw=in
+      if grep -qxF -- "$p" "$RUN/deliver.dmsame" 2>/dev/null; then rw=left
+      elif ! grep -qxF -- "$p" "$RUN/deliver.selp"; then
+        rw=same; ! grep -qxF -- "$p" "$RUN/deliver.rowp" || rw=left
+      elif ! grep -qxF -- "$p" "$RUN/deliver.dm" && ( git -C "$CONSUMER" diff --cached --quiet HEAD -- ":(literal)$p" 2>>"$RUN/deliver.err" ); then rw=same
+      fi
+      case "$rw:${s:-record}" in
+        left:*) pl_dnote "NOTE pull-writes-rerecorded $p re-recorded by pull.sh ${s:-record}; nothing of it is in this commit" ;;
+        same:*) pl_dnote "NOTE pull-writes-rerecorded $p re-recorded by pull.sh ${s:-record}; nothing of it is in this commit, because git shows no change to it (an edit that an earlier deliver of this pull committed is named in that commit's message)" ;;
+        in:record) pl_dnote "NOTE pull-writes-rerecorded $p re-recorded by pull.sh record at the operator's request; edits made in it after the pull's last step are in this commit" ;;
+        *) pl_dnote "NOTE pull-writes-rerecorded $p absorbed by pull.sh $s, which re-recorded it as the pull's own; changed between driver steps (a WORKLIST or step-7 edit, or yours); now in this commit" ;;
+      esac
+    done < "$RUN/deliver.rerecorded"
+  fi
   bv="$(git -C "$DIST" show "${BASE}:VERSION" 2>/dev/null | tr -d '[:space:]')"
   tv="$(git -C "$DIST" show "${THEIRS}:VERSION" 2>/dev/null | tr -d '[:space:]')"
   subj="chore(ai-dlc-update): reconcile distribution ${bv:-$BASE} → ${tv:-$THEIRS}"

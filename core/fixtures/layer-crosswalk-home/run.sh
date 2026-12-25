@@ -417,6 +417,8 @@ else
     git -C "$d" -c user.email=f@f -c user.name=fixture commit -qm theirs >/dev/null 2>&1
     printf 'version: 1.0.0\ncommit: %s\n' "$b" > "$c/.claude/.ai-dlc-version"
     [ "$1" = none ] || cp "$d/core/skills/ai-dlc/layer-contract.yaml" "$c/.claude/skills/ai-dlc/layer-contract.yaml"
+    # The templates core ships are installed too: --finish withholds on a declared core file the consumer lacks.
+    cp -R "$d/core/skills/ai-dlc/templates" "$c/.claude/skills/ai-dlc/templates" || return 1
     # The none world's consumer already holds BASE's validator at its installed path, so its pull is a
     # clean apply that re-stamps: LN's two runs then differ only in whether the sibling loaded.
     if [ "$1" = none ]; then

@@ -56511,3 +56511,85 @@ Provenance: batch 286, cluster PORTFILES (session ai-dlc-25), found while tracin
 
 verify: manual
 
+## BL-1386 — `finish` stamps a pull whose `declared-missing` row is still open
+
+**LANDED (v0.1416.0).** Batch 286, cluster STATEFILTER, owner ai-dlc-b4. Built.
+
+**DEFECT.** Filed 2026-12-24 (batch 286, PORT0B), at the lead's direction. Built. Owner: `core/skills/ai-dlc-update/reconcile/apply.sh` (the `--finish` checks; the row is emitted by `say DECISION declared-missing`).
+
+`apply.sh` prints `DECISION declared-missing <path>` when a file the core manifest declares is absent after the apply, and withholds the stamp. `pull.sh finish` then stamps the release with that file still absent. The stamp is the next pull's base, so the consumer reads as complete while a shipped file is missing. When the missing file is a script's module, every run of that script fails until a later pull places it.
+
+Seen in two rehearsal cases on scratch clones of the reference consumer, 2026-12-24. In both, the `apply` that printed the row was the one of 0.1389.0:
+- One pull straight to a release with a Python package. The row was false there, because the package was whole. That `apply` had already installed the newer engine, so `finish` ran on the engine that carries directories (BL-1384, unit 0-carry); it exited 0 and stamped. Repeated twice on the later stack, same result.
+- A package file deleted on the consumer and unchanged in the pulled range, with the 0.1389.0 engine put back by hand for both steps. The row was true; `finish` exited 0 and stamped, and `audit-layer-debt.sh` stayed broken. No sequence of completed pulls was found that reaches this state.
+
+In both, the PR body did not carry the `declared-missing` row.
+
+The `apply` that carries directories printed no such row in any of its three rehearsal runs, one of them with a package file missing, which it restored. So the known ways to the open row need the older `apply`; the `finish` that ignores it is in both engines.
+
+Why, by reading: `detector-rows.md`, "What `--finish` checks before it stamps", looks for files that still read as unapplied inside the pulled range. A declared file outside the range is in none of its checks, and the document does not name the row.
+
+Done condition (one): with a file the core manifest declares absent from the consumer, `pull.sh finish` withholds the stamp and names the file, whether or not the pulled range changed it; with the file present it stamps.
+
+What was built. `apply.sh --finish` now checks that every file the core manifest declares, and `<theirs>` ships, is in the consumer, whether or not the pulled range changed it. The set has three parts: the scripts, through `manifest_dests`; the other entries, through the `core_manifest` globs of `reconcile/setup-sites.md`; and the fixtures, read from the tree of `<theirs>` less the `.dist-only` directories and the dotfiles at the top of a fixture directory. `map_consumer` gives each file's place in the consumer. Each absent file is one `WORKLIST finish-declared-missing <path>` row with the command that restores it. When the manifest block yields no entry, or the listing fails, the row is `finish-declared-unverified`. Either row withholds the stamp. `pull.sh finish` relays the first as `DECIDE finish-declared-missing <path> withheld` and exits 3. On a tree that an earlier run already stamped, the row says to restore the file, run `pull.sh record` on it and deliver. For a file that setup fills in, the row asks for the project's own copy from git history first, and otherwise for the release's copy with each setup `{token}` filled. When a finish withholds, its last stderr line gives the number of declared files missing and the path of `finish.out`, which holds each row in full.
+
+The rule that is reversed: a core file deleted on purpose is refused at finish. Everywhere else in `--finish` a deletion counts as a decision about the file; for a file the manifest declares it does not.
+
+Result:
+- The control: against an empty consumer the check lists 1523 files.
+- A consumer built by `scripts/install.sh`: 0 rows.
+- A `file://` clone of the reference consumer, at its stamp: 0 rows.
+- The same clone with `scripts/ai-dlc/validate-spec-shape.sh` deleted: `pull.sh finish` exits 3 and names the file, and the stamp's md5 is unchanged. With the file restored it exits 0 and stamps.
+- Fixtures: case 8b of `core/fixtures/apply-legacy-script-path/run.sh`, and arm `F2-out` of `core/fixtures/reconcile-pull-driver/run.sh`.
+
+Limits:
+- The declared set is read from the `setup-sites.md` beside the engine that runs. A class of file that manifest does not name is not checked.
+- Each missing file is one row with one command, and only their number is summed up. A project that removed every installed fixture gets one row for each fixture file.
+- A core file deleted on purpose is refused at every later finish while the release ships it.
+- A tree in the distribution's own layout is not a consumer, and could not be stamped before this either.
+- The two setup-sited step files have no leftover-token check; BL-1396.
+
+Related: BL-1384 (the port, where it was seen).
+
+verify: manual
+
+## BL-1393 — an update leaves a repair it ordered under `party-mode` out of its commit and says nothing
+
+**LANDED (v0.1416.0).** Batch 286, cluster STATEFILTER, owner ai-dlc-b4. Built, all three items.
+
+**DEFECT.** Filed 2026-12-24 (batch 286, STATEFILTER). Owner: `core/skills/ai-dlc-update/reconcile/pull.sh` (`PL_STATE_EXEMPT`, the selection in `deliver`, and the `deliver-pull-writes-moved` refusal). Consumer candidate: PC-S327-LEDGER-STATE-FILTER-OMITS-DURABLE-PARTY-MODE-REPAIRS.
+
+Goal: a repair that an update orders in a committed artifact directory is in the update's commit, and one that is left out is named.
+
+What was wrong. `pull.sh deliver` leaves the pipeline's own state files out of the update commit: every name in `core/schemas/pipeline-state-paths.json` that is not in `PL_STATE_EXEMPT`. That list held `ai-dlc-update`, `implementation-artifacts` and `planning-artifacts`. The pull ordered a repair of a derivation in a file under `party-mode`, the repair was made, and `deliver` committed the repairs beside it under `planning-artifacts` and left that file dirty, with no note. `pull.sh record` with that file named hid it too: it printed its usual count, and neither recorded the file nor said that it had not. That second symptom is fixed for files under `party-mode`, `party-mode-transcripts` and `specs` only, which `record` now records; for any other path see the last limit.
+
+Work list:
+
+1. BUILT. `PL_STATE_EXEMPT` gains `party-mode`, `party-mode-transcripts` and `specs`, so `deliver` commits changed files there and `record` records them.
+2. BUILT. `NOTE deliver-state-skipped <n> ...` counts the changed paths that the commit leaves out and that this pull lists as an owed derivation. `deliver.stateskip` in the run directory names each one. A row is this pull's when its range ends in the full sha of `<theirs>` or in a hex prefix of it of at least 7 characters. The NOTE reports a file; it never selects one.
+3. BUILT. The `deliver-pull-writes-moved` refusal prints the full `pull.sh record <dist> <base> <consumer> <theirs> -- '<path>'` command, with every value and every moved path filled in.
+
+Why the list is written by hand: no field of the schema yields it. Of the schema's 61 entries, 22 are `transient: false`. 6 of those are the exempt directories. The other 16 must stay out of the commit: 15 files, and `gate-adjudication`.
+
+`specs` is on the list from a reading of its class: it is a committed directory, something other than a hook writes it, and the derivation scan can order a repair in it. The consumer's record holds no observed case.
+
+Done condition (one): a file under `party-mode`, `party-mode-transcripts` or `specs` that the pull ordered repaired is in the update commit, and a changed path that this pull lists as an owed derivation and the commit leaves out is named.
+
+Result:
+- The candidate's own receipt exits 1 on this release's tree, which reads as fixed in the consumer's ledger, and 0 on the base, 37343a396.
+- `core/fixtures/reconcile-pull-driver/run.sh`: arms `sf-repair`, `sf-near`, `sf-note`, `sf-note-near`, `sf-session` and `sf-session-late`.
+
+Limits:
+- A new untracked file written under an exempt name after finish is committed by `deliver` with no refusal, as one under `implementation-artifacts` already was (arm `st-ctl`).
+- A file under an exempt name that something other than the pull wrote before finish is committed in the update commit. If a recorded path there is edited after finish, `deliver` refuses until `pull.sh record` names it (arms `sf-session`, `sf-session-late`).
+- The NOTE does not see a repair the pull names only in prose, one it lists as UNASSESSABLE, or any repair of a pull whose `<theirs>` was typed as a branch or tag name.
+- `pull.sh record -- <path>` with a path that is neither a recorded write nor a new write of this pull, for example `_bmad-output/gate-log.md`, still prints only its usual count. It does not say that the path was not recorded.
+
+Related: BL-1386, built in the same release.
+
+Step: n/a
+
+Provenance: batch 286, cluster STATEFILTER, owner ai-dlc-b4.
+
+verify: manual
+

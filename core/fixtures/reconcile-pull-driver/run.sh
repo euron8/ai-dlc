@@ -78,6 +78,7 @@
 #           the same under --carried-machinery-slice: neither pair after apply, both pairs after finish.
 #   F2      (world c3 copy) a written file reverted before finish: DECIDE finish-unapplied withheld, never
 #           finish-base-unverified, the stamp kept.
+#           F2-out  (F2 world) two unchanged declared files absent too: the last stderr line counts 2 and names finish.out.
 #   adv     (world c3) the F1-cms finish with an agent-definition check that fires: DECIDE agent-definitions advisory,
 #           exit 0, the stamp written and the marker removed.   adv-text  that row's wording in the run's finish.out.
 #           adv-quiet  (F2's world) a current tree's check runs with --check and prints no row.
@@ -92,11 +93,20 @@
 #           apply proceeds (deliver wrote pull-writes.delivered); its twin is pw-unfinished (no deliver).
 #   rw-stamped  (world a, delivered) finish on a stamped tree with no marker: the restamp-withheld row says so.
 #   st      a tracked pipeline-state file a hook appended to after the snapshot stays out; st-ctl the exempt names are committed;
-#           st-exempt the exempt names are still schema names; st-noschema (world s) no schema: the NOTE and the file committed.
+#           st-exempt the exempt names are still schema names, the party-mode and specs names among them, gate-adjudication not; st-noschema (world s) no schema: the NOTE and the file committed.
+#   sf-*  (world a) sf-repair  tracked party-mode/ and specs/ files edited in the resolution round are committed.   sf-near  a
+#           `transient: true` state file and arm st's ledger stay out of the same commit.   sf-note  the changed paths an OWED row of this theirs
+#           names and the commit leaves out (a filtered state file, a file dirty at the snapshot) are one NOTE deliver-state-skipped and
+#           deliver.stateskip.   sf-note-near  a changed state file named only by an OWED row of another theirs (its full
+#           sha, a short sha that is no prefix of this one, a prefix under 7 characters), only by a SHIFTED row of
+#           this one, only by a REPOINTED row, or by none, is not in it.   sf-session  a party-mode file another session wrote before the finish,
+#           named by no row, is committed.   sf-session-late  (world a-pm) that file, in the record, written again after the finish:
+#           deliver refuses, printing the `pull.sh record` command with the path in it.
 #   pw-dirty-late  (world a-lt) a file dirty before the pull, named by a decisions row after finish, edited again: deliver refuses it
 #           `unrecorded`; its snapshot-blob twin, a state file and a ledger in the same shape are not refused; record demands it by
 #           name; `--whole` commits it; (world a-lr) named in the record, deliver merges it.   br-run  Buckets applied skips a run
 #           before the snapshot's.   pw-absorb  (world a-ab) finish absorbs an edit to a recorded file; the PR body discloses it.
+#           pw-absorb-same  (its run) a missing file restored to its committed content is said not to be in the commit.
 #   pw-dlv-order  (world a-do) a delivered retry whose snapshot write fails keeps the record, marker and snapshot.
 #   nr-fold  thirty derivation-info scopes fold into one PR-body line; report-unverified and reapproval-narrowed survive.
 #   ign-untracked  (world a) an untracked file ignored at the snapshot and un-ignored by the pull stays out, NOTE
@@ -279,6 +289,45 @@ else
   ma_n=21
 fi
 
+# The sf arms key on the widened PL_STATE_EXEMPT and the deliver-state-skipped NOTE: the same rule. sf_q: that engine's deliver refusal
+# prints its record command with the paths filled in and quoted; an earlier one prints the `<path>...` placeholder.
+sf_n=0; sf_q=""
+if { ! grep -q '^PL_STATE_EXEMPT="[^"]*party-mode party-mode-transcripts specs' "$REC/pull.sh" || ! grep -q 'pl_dnote "NOTE deliver-state-skipped ' "$REC/pull.sh"; } && ! fx_dist_layout "$HERE"; then
+  echo "SKIP reconcile-pull-driver sf-repair, sf-near, sf-note, sf-note-near, sf-session, sf-session-late: the installed pull.sh predates the party-mode and specs exemption or the deliver-state-skipped NOTE; they arrive with the pull that carries this fixture"
+else
+  sf_n=6; sf_q="'"
+fi
+
+# F2-out keys on the finish line that counts the missing declared files: the same rule.
+fo_n=0
+if ! grep -q 'declared core file(s) missing; ' "$REC/pull.sh" && ! fx_dist_layout "$HERE"; then
+  echo "SKIP reconcile-pull-driver F2-out: the installed pull.sh predates the finish line that names finish.out; it arrives with the pull that carries this fixture"
+else
+  fo_n=1
+fi
+
+# The pw-absorb-same, whole-ack-says arms key on deliver's sentence for a re-recorded path with no change: the same rule.
+as_n=0
+if ! grep -q 'nothing of it is in this commit, because git shows no change to it' "$REC/pull.sh" && ! fx_dist_layout "$HERE"; then
+  echo "SKIP reconcile-pull-driver pw-absorb-same, whole-ack-says: the installed pull.sh predates the sentence for a re-recorded path with no change; it arrives with the pull that carries this fixture"
+else
+  as_n=2
+fi
+# rr_false <consumer> <notes>: each pull-writes-rerecorded NOTE whose sentence disagrees with the consumer's HEAD commit, judged from
+# the commit's own file list; `none` when there is no such NOTE to judge.
+rr_false() {
+  local p l n=0 out="" fs
+  fs="$(world_git -C "$1" show --name-only --no-renames --format= HEAD)"
+  while IFS= read -r l; do
+    case "$l" in "NOTE pull-writes-rerecorded "*) ;; *) continue ;; esac
+    n=$((n + 1)); p="${l#NOTE pull-writes-rerecorded }"; p="${p%% *}"
+    if grep -qxF -- "$p" <<<"$fs"; then case "$l" in *"nothing of it"*) out="$out $p(in)" ;; esac
+    else case "$l" in *"nothing of it is in this commit"*) ;; *) out="$out $p(out)" ;; esac; fi
+  done <<<"$2"
+  [ "$n" -gt 0 ] || out=none
+  printf '%s' "$out"
+}
+
 # --- worlds, each built once --------------------------------------------------------------------------
 prd_seed_main "$WORK/seed-main" "$ESC_SRC" "$VAL" || { echo "FIXTURE BROKEN: prd_seed_main" >&2; exit 2; }
 prd_seed_stray "$WORK/seed-stray" "$ESC_SRC" "$WORK/validator-old.sh" || { echo "FIXTURE BROKEN: prd_seed_stray" >&2; exit 2; }
@@ -338,6 +387,14 @@ printf '{"row":1}\n' > "$A/c/_bmad-output/spawn-ledger.jsonl"
 printf '{"rec":1}\n' > "$A/c/_bmad-output/subagent-context.jsonl"
 # pw-ledger: a tracked ledger inside an exempt tree (planning-artifacts), clean at the snapshot, that a hook appends to after finish.
 mkdir -p "$A/c/_bmad-output/planning-artifacts" && printf '{"w":1}\n' > "$A/c/_bmad-output/planning-artifacts/.artifact-writes.jsonl"
+# sf: tracked files under two exempt directories (sf-repair) and tracked state files that stay filtered (sf-note, sf-note-near).
+SF_PM=_bmad-output/party-mode/s1/seat-1.md; SF_SP=_bmad-output/specs/s1/SPEC.md; SF_SES=_bmad-output/party-mode/s1/session-note.md
+SF_TR=_bmad-output/handoff-guard-state.txt
+SF_FILT="_bmad-output/gate-log.md _bmad-output/audit-anchors.md _bmad-output/compaction-log.md _bmad-output/validation-cycle-log.md _bmad-output/context-mode-protection-log.md"
+mkdir -p "$A/c/_bmad-output/party-mode/s1" "$A/c/_bmad-output/specs/s1" || { echo "FIXTURE BROKEN: mkdir party-mode or specs" >&2; exit 2; }
+for _f in $SF_PM $SF_SP $SF_FILT; do printf 'before the pull\n' > "$A/c/$_f"; done
+[ "$(jq -r --arg n "${SF_TR##*/}" '.paths[] | select(.name == $n) | .transient' "$SCHEMA_SRC")" = true ] \
+  || { echo "FIXTURE BROKEN: ${SF_TR##*/} is not a transient: true name of the schema" >&2; exit 2; }
 # eol: a `text eol=crlf` file, committed from a CRLF worktree (the blob is LF, repository form); the operator edits line 2
 # before the pull (dirty at the snapshot, whose raw blob is CRLF) and the pull's resolution round edits line 8.
 mkdir -p "$A/c/docs" && printf 'docs/crlf.txt text eol=crlf\n' > "$A/c/.gitattributes" \
@@ -459,6 +516,30 @@ printf '# operator ignores\n' > "$A/c/.gitignore" && mkdir -p "$A/c/_bmad-output
   || { echo "FIXTURE BROKEN: the scratch file did not become untracked when its ignore pattern was dropped" >&2; exit 2; }
 # eol: the resolution round's change to the crlf file, in its worktree (CRLF) form.
 printf 'c1\r\nc2 OPERATOR\r\nc3\r\nc4\r\nc5\r\nc6\r\nc7\r\nc8 PULL\r\n' > "$A/c/docs/crlf.txt"
+# sf: the resolution round repairs the party-mode and the spec file; hooks write the filtered state files; another session writes a party-mode
+# file no row names. The owed-derivations record, in its writer's columns: this theirs's OWED rows name the party-mode file, gate-log.md
+# (twice) and the operator's op-mod.txt (dirty at the snapshot), gate-log.md's ranges ending in this theirs's 8-character sha (the writer
+# copies theirs as the pull was given it), the others in the full one. audit-anchors.md has only another theirs's OWED row; context-mode-protection-log.md
+# one ending in this theirs's 12-character sha with its first character changed and one in its first 6 characters; validation-cycle-log.md
+# only a SHIFTED row of this theirs, compaction-log.md only a REPOINTED row (which has no range column).
+for _f in $SF_PM $SF_SP $SF_FILT; do printf 'written during the pull\n' >> "$A/c/$_f"; done
+printf 'a sprint session wrote this\n' > "$A/c/$SF_SES"
+SF_LOG=reconcile-log-20261101T000000Z.md
+case "$AT" in 0*) SF_OTH="1${AT:1:11}" ;; *) SF_OTH="0${AT:1:11}" ;; esac
+{ while read -r _k _r; do
+    printf 'OWED\t%s\tgrep -c x y\t1\t0\t%s..%s\t%s\n' "$_k" "$AB" "$_r" "$SF_LOG"
+  done <<EOF
+$SF_PM:1 $AT
+_bmad-output/gate-log.md:3 ${AT:0:8}
+_bmad-output/gate-log.md:9 ${AT:0:8}
+notes/op-mod.txt:1 $AT
+_bmad-output/context-mode-protection-log.md:1 $SF_OTH
+_bmad-output/context-mode-protection-log.md:2 ${AT:0:6}
+EOF
+  printf 'OWED\t_bmad-output/audit-anchors.md:1\tgrep -c x y\t1\t0\t%s..%s\t%s\n' "$AB" "$AT0" "$SF_LOG"
+  printf 'SHIFTED\t_bmad-output/validation-cycle-log.md:1\tgrep -n x y\td1\td2\t%s..%s\t%s\n' "$AB" "$AT" "$SF_LOG"
+  printf 'REPOINTED\t_bmad-output/compaction-log.md:1\t_bmad-output/compaction-log.md:2\t$ grep -c x z\n'
+} > "$A/c/_bmad-output/ai-dlc-update/owed-derivations.tsv" || { echo "FIXTURE BROKEN: cannot write the owed-derivations record" >&2; exit 2; }
 # report-keep: the model's prose and a judgment classify block for this pull, written between rounds, outlive the round.
 printf '\n## Worklist resolutions\n\nthis pull'"'"'s model wrote this\n\nFILE: core/keep/this-pull-only.md\n  - id: keep-judgment-1\n    confirmation_kind: judgment\n' >> "$AREP"
 outside_region() { awk '/BEGIN GENERATED: reconcile-mechanical/ { r = 1 } !r { print } /END GENERATED: reconcile-mechanical/ { r = 0 }' "$1"; }
@@ -618,7 +699,8 @@ printf 'refile\t_bmad-output/subagent-context.jsonl\t-\tmodel\tkept\ta hook-writ
 mkdir -p "$A/c/_bmad-output/implementation-artifacts" || { echo "FIXTURE BROKEN: mkdir implementation-artifacts" >&2; exit 2; }
 printf 'a hook wrote this story\n' > "$A/c/_bmad-output/implementation-artifacts/story-1.md"
 printf '# archive\n' > "$A/c/_bmad-output/ai-dlc-update/push-candidate-ledger.archive.md"
-for _v in ov v1 w0 st ns lt ab pp ps nr ma; do copy_world a "a-$_v"; done
+printf 'armed\n' > "$A/c/$SF_TR"   # sf-near: a transient: true state file
+for _v in ov v1 w0 st ns lt ab pp ps nr ma pm; do copy_world a "a-$_v"; done
 # ov: the pull's change also lands on the line the operator edited (HEAD, the snapshot blob and the worktree all differ there).
 sed 's/"k1": "operatorDirtyKey",/"k1": "pullRewroteThis",/' "$WORK/a-ov/c/.claude/settings.json" > "$WORK/a-ov/c/.claude/settings.json.new" \
   && mv -f "$WORK/a-ov/c/.claude/settings.json.new" "$WORK/a-ov/c/.claude/settings.json" || { echo "FIXTURE BROKEN: cannot build world a-ov" >&2; exit 2; }
@@ -746,6 +828,60 @@ if grep -qx 'M	_bmad-output/subagent-context.jsonl' <<<"$dl_ns" && [ "$(world_gi
   ok "st-rec: a state file written after the snapshot and named by a decisions row of this pull is committed with the written line, while the unnamed ledger stays out"
 else
   bad "st-rec: not committed: $(tr '\n\t' '| ' <<<"$dl_ns" | cut -c1-300) HEAD file: $(world_git -C "$A/c" show HEAD:_bmad-output/subagent-context.jsonl | tr '\n' '|')"
+fi
+# sf: world a's one deliver, over the seeds of the resolution round.
+if [ "$sf_n" -gt 0 ]; then
+  if [ "$dl_rc" = 0 ] && grep -qxF "M	$SF_PM" <<<"$dl_ns" && grep -qxF "M	$SF_SP" <<<"$dl_ns" && [ -z "$(dl_st "$SF_PM")$(dl_st "$SF_SP")" ] \
+     && [ "$(world_git -C "$A/c" show "HEAD:$SF_PM")" = "$(cat "$A/c/$SF_PM")" ] && [ "$(world_git -C "$A/c" show "HEAD:$SF_SP")" = "$(cat "$A/c/$SF_SP")" ]; then
+    ok "sf-repair: tracked files under party-mode/ and specs/, repaired in the resolution round, are in the update commit"
+  else
+    bad "sf-repair: rc=$dl_rc status '$(dl_st "$SF_PM")' '$(dl_st "$SF_SP")' commit: $(tr '\n\t' '| ' <<<"$dl_ns" | cut -c1-500)"
+  fi
+  if grep -qxF "M	$SF_PM" <<<"$dl_ns" && ! grep -qF -e "$SF_TR" -e spawn-ledger.jsonl <<<"$dl_ns" \
+     && [ "$(dl_st "$SF_TR")" = "?? $SF_TR" ] && [ "$(dl_st _bmad-output/spawn-ledger.jsonl)" = " M _bmad-output/spawn-ledger.jsonl" ]; then
+    ok "sf-near: a transient: true state file and the hook's ledger, written during the same pull, stay out of the commit that takes the party-mode file"
+  else
+    bad "sf-near: status '$(dl_st "$SF_TR")' '$(dl_st _bmad-output/spawn-ledger.jsonl)' commit: $(grep '_bmad-output' <<<"$dl_ns" | tr '\n\t' '| ' | cut -c1-400)"
+  fi
+  sf_note="$(grep '^NOTE deliver-state-skipped ' "$WORK/a-deliver.out")"
+  sf_list="$(sed -n 's/.*(full list: \(ai-dlc-pull\/run-[^ ]*\/deliver[.]stateskip\) under the git dir)$/\1/p' <<<"$sf_note")"
+  sf_got="$(cat "$A/c/.git/${sf_list:-none}" 2>/dev/null)"
+  if [ "$dl_rc" = 0 ] && [ "$(grep -c . <<<"$sf_note")" = 1 ] && [ "$(cut -d' ' -f1-3 <<<"$sf_note")" = "NOTE deliver-state-skipped 2" ] \
+     && [ "$sf_got" = "$(printf '%s\n' _bmad-output/gate-log.md notes/op-mod.txt)" ] && ! grep -qF gate-log.md <<<"$dl_ns" \
+     && grep -qxF -- "$sf_note" <<<"$(world_git -C "$A/c" log -1 --format=%B)"; then
+    ok "sf-note: the two changed paths this theirs's OWED rows name and the commit leaves out (gate-log.md, named twice by the short sha, and op-mod.txt, dirty at the snapshot, by the full one) are one NOTE deliver-state-skipped 2, in the commit message too, and deliver.stateskip is those two"
+  else
+    bad "sf-note: rc=$dl_rc note '$sf_note' list: $(tr '\n' '|' <<<"$sf_got")"
+  fi
+  sf_bad=""
+  for _f in _bmad-output/audit-anchors.md _bmad-output/context-mode-protection-log.md _bmad-output/validation-cycle-log.md _bmad-output/compaction-log.md _bmad-output/spawn-ledger.jsonl; do
+    [ "$(dl_st "$_f")" = " M $_f" ] && ! grep -qxF -- "$_f" <<<"$sf_got" || sf_bad="$sf_bad $_f"
+  done
+  if [ -z "$sf_bad" ] && grep -qxF _bmad-output/gate-log.md <<<"$sf_got" && ! grep -qxF -- "$SF_PM" <<<"$sf_got"; then
+    ok "sf-note-near: a changed state file named only by another theirs's OWED row (full or short sha) or by a 6-character prefix, only by a SHIFTED or a REPOINTED row, or by no row is not listed, nor is the committed party-mode file an OWED row names"
+  else
+    bad "sf-note-near: listed or not a changed file:[$sf_bad] list: $(tr '\n' '|' <<<"$sf_got")"
+  fi
+  if [ "$dl_rc" = 0 ] && grep -qxF "A	$SF_SES" <<<"$dl_ns" && [ -z "$(dl_st "$SF_SES")" ] && ! grep -qF "$SF_SES" "$ADEC"; then
+    ok "sf-session: a party-mode file another session wrote before the finish, named by no row of this pull, is in the update commit"
+  else
+    bad "sf-session: rc=$dl_rc status '$(dl_st "$SF_SES")' commit: $(grep 'party-mode' <<<"$dl_ns" | tr '\n\t' '| ')"
+  fi
+  # sf-session-late (world a-pm, world a before its deliver): the finish recorded that file; the session writes it again.
+  PM="$WORK/a-pm"
+  grep -qxF "$SF_SES	$(world_git -C "$PM/c" hash-object --no-filters -- "$SF_SES")" "$PM/c/.git/ai-dlc-pull/pull-writes" \
+    || bad "sf-session-late: precondition: the pull-writes record does not hold $SF_SES at its content"
+  printf 'the session wrote again after the finish\n' >> "$PM/c/$SF_SES"
+  deliver_env a-pm || { echo "FIXTURE BROKEN: deliver_env a-pm" >&2; exit 2; }
+  pm_h0="$(world_git -C "$PM/c" rev-parse HEAD)"
+  deliver_run a-pm "$PM/dist" "$AB" "$PM/c" "$AT"; pm_rc=$?
+  if [ "$pm_rc" = 2 ] && grep -qx 'REFUSED deliver-pull-writes-moved rc=2' "$WORK/a-pm-deliver.out" && [ "$(grep -c '^NOTE pull-writes-moved ' "$WORK/a-pm-deliver.out")" = 1 ] \
+     && grep -q "^NOTE pull-writes-moved $SF_SES recorded [0-9a-f]\{40\} now [0-9a-f]\{40\}\$" "$WORK/a-pm-deliver.out" \
+     && grep -qF "run ONE \`pull.sh record '$PM/dist' '$AB' '$PM/c' '$AT' -- '$SF_SES'\`" "$WORK/a-pm-deliver.err" && [ "$(world_git -C "$PM/c" rev-parse HEAD)" = "$pm_h0" ]; then
+    ok "sf-session-late: a recorded party-mode file a session writes after the finish: deliver REFUSED deliver-pull-writes-moved naming it, printing the pull.sh record command with the path in it, nothing committed"
+  else
+    bad "sf-session-late: rc=$pm_rc out: $(tr '\n' '|' < "$WORK/a-pm-deliver.out" | cut -c1-300) err: $(head -c 900 "$WORK/a-pm-deliver.err")"
+  fi
 fi
 # ign-untracked: the file ignored when the pull began and un-ignored by the pull stays out and untracked, one NOTE names it; its
 # twin under `.beatsx/` (an untracked file the snapshot never saw ignored) is committed.
@@ -994,7 +1130,7 @@ if [ "$ov_m_rc" = 2 ] && grep -qx 'REFUSED deliver-pull-writes-moved rc=2' "$WOR
    && [ "$(grep -c '^NOTE pull-writes-moved ' "$WORK/a-ov-moved.out")" = 1 ] \
    && grep -q '^NOTE pull-writes-moved \.claude/settings\.json recorded [0-9a-f]\{40\} now [0-9a-f]\{40\}$' "$WORK/a-ov-moved.out" \
    && [ "$(ov_state "$OV/c")" = "$ov_s0" ] && [ -z "$(world_git --git-dir="$WORK/a-ov-origin.git" rev-parse -q --verify "refs/heads/$ov_br" 2>/dev/null)" ] \
-   && grep -qF "run ONE \`pull.sh record '$OV/dist' '$AB' '$OV/c' '$AT' -- <path>...\` naming every file above" "$WORK/a-ov-deliver.err"; then
+   && grep -qF "run ONE \`pull.sh record '$OV/dist' '$AB' '$OV/c' '$AT' -- ${sf_q:+'.claude/settings.json'}" "$WORK/a-ov-deliver.err"; then
   ok "pw-moved: a file the pull wrote, changed after finish: deliver REFUSED deliver-pull-writes-moved naming it, its remedy naming pull.sh record, HEAD, the file and the status unchanged, nothing pushed"
 else
   bad "pw-moved: rc=$ov_m_rc out: $(tr '\n' '|' < "$WORK/a-ov-moved.out" | cut -c1-300) err: $(head -c 400 "$WORK/a-ov-deliver.err") state unchanged: $([ "$(ov_state "$OV/c")" = "$ov_s0" ] && echo yes || echo no)"
@@ -1020,6 +1156,10 @@ else
 fi
 # pw-record: on this finished pull `pull.sh record -- <path>...` (the deliver refusal's remedy) exits 0, prints its NOTE and takes
 # both edits into the record, and lists both paths for deliver's disclosure.
+# whole-ack-says (below): a tracked file with no change is missing from this record on, and is restored before the last one.
+OV_SM=docs/escalations/pending.md
+[ -f "$OV/c/$OV_SM" ] && [ -n "$(world_git -C "$OV/c" ls-files -- "$OV_SM")" ] && [ -z "$(world_git -C "$OV/c" status --porcelain=v1 -- "$OV_SM")" ] \
+  && rm "$OV/c/$OV_SM" || { echo "FIXTURE BROKEN: a-ov: $OV_SM is not a tracked file with no change" >&2; exit 2; }
 ip_pull record "$OV/dist" "$AB" "$OV/c" "$AT" -- .claude/settings.json "$ov_cp" > "$WORK/a-ov-finish.out" 2> "$WORK/a-ov-finish.err" < /dev/null; ov_f_rc=$?
 ov_sb="$(world_git -C "$OV/c" hash-object --no-filters -- .claude/settings.json)"
 ov_cb="$(world_git -C "$OV/c" hash-object --no-filters -- "$ov_cp")"
@@ -1054,10 +1194,10 @@ if [ "$ov_u_rc" = 2 ] && grep -qx 'REFUSED deliver-pull-writes-moved rc=2' "$WOR
 else
   bad "pw-unrecorded: rc=$ov_u_rc out: $(tr '\n' '|' < "$WORK/a-ov-unrec.out" | cut -c1-300) err: $(head -c 200 "$WORK/a-ov-deliver.err")"
 fi
-# The remedy the refusal printed, taken from deliver's stderr and run exactly as printed (its `<path>` placeholder the one thing filled in).
+# The remedy the refusal printed, taken from deliver's stderr and run exactly as printed (an earlier engine's `<path>...` placeholder filled in).
 ov_ul="$(grep -o 'pull\.sh record [^`]*' "$WORK/a-ov-deliver.err" | head -1)"
 ov_ul="${ov_ul//<path>.../$OV_UF}"
-[ "$ov_ul" = "pull.sh record '$OV/dist' '$AB' '$OV/c' '$AT' -- $OV_UF" ] || bad "pw-unrecorded remedy: deliver printed '$ov_ul', want the four positionals single-quoted and the path"
+[ "$ov_ul" = "pull.sh record '$OV/dist' '$AB' '$OV/c' '$AT' -- $sf_q$OV_UF$sf_q" ] || bad "pw-unrecorded remedy: deliver printed '$ov_ul', want the four positionals single-quoted and the path"
 eval "ip_pull ${ov_ul#pull.sh }" > "$WORK/a-ov-ur.out" 2> "$WORK/a-ov-ur.err" < /dev/null; ov_ur_rc=$?
 if [ "$ov_ur_rc" = 0 ] && grep -q "^NOTE pull-writes-recorded [1-9][0-9]* $AT\$" "$WORK/a-ov-ur.out" \
    && grep -qxF "$OV_UF	$(world_git -C "$OV/c" hash-object --no-filters -- "$OV_UF")" "$OV_PW" && grep -qxF "$OV_UF" "$OV_PW.rerecorded"; then
@@ -1120,7 +1260,8 @@ else
   bad "pw-row: line '$ov_rl' form=$ov_kform rc=$ov_kr_rc out: $(tr '\n' '|' < "$WORK/a-ov-kr.out" | cut -c1-200) err: $(head -c 200 "$WORK/a-ov-kr.err")"
 fi
 cp "$WORK/a-ov-rp0" "$OV/c/$ov_rp"
-ip_pull record "$OV/dist" "$AB" "$OV/c" "$AT" -- "$ov_rp" > /dev/null 2>&1 || { echo "FIXTURE BROKEN: cannot re-record $ov_rp after restoring it" >&2; exit 2; }
+world_git -C "$OV/c" show "HEAD:$OV_SM" > "$OV/c/$OV_SM" || { echo "FIXTURE BROKEN: a-ov: cannot restore $OV_SM" >&2; exit 2; }
+ip_pull record "$OV/dist" "$AB" "$OV/c" "$AT" -- "$ov_rp" "$OV_SM" > /dev/null 2>&1 || { echo "FIXTURE BROKEN: cannot re-record $ov_rp and $OV_SM after restoring them" >&2; exit 2; }
 # dirty-overlap: with that edit in the record the pull's change now lies on the operator's line, so the merge cannot split them:
 # REFUSED deliver-dirty-overlap, nothing mutated.
 ov_s1="$(ov_state "$OV/c")"
@@ -1166,6 +1307,17 @@ if [ "$ov_w_rc" = 0 ] && grep -qx 'DECIDE pr https://example.invalid/pr/1 opened
   ok "whole-ack: deliver --whole commits the overlapping file whole (equal to the worktree) and the re-recorded clean file with its edit, each disclosed in the commit message and the PR body"
 else
   bad "whole-ack: rc=$ov_w_rc out: $(tr '\n' '|' < "$WORK/a-ov-deliver.out" | cut -c1-300) err: $(head -c 200 "$WORK/a-ov-deliver.err") msg: $(tr '\n' '|' <<<"$ov_msg" | cut -c1-500)"
+fi
+# whole-ack-says: each re-recorded path of that commit is said to be in it exactly when its file list holds the path: the files recorded
+# with an edit are, and $OV_SM, recorded once missing and once restored to its committed content, is not.
+if [ "$as_n" != 0 ]; then
+  ov_rf="$(rr_false "$OV/c" "$ov_msg")"
+  if [ "$ov_w_rc" = 0 ] && [ -z "$ov_rf" ] && grep -qxF "$ov_rn2" <<<"$ov_msg" \
+     && grep -qF "NOTE pull-writes-rerecorded $OV_SM re-recorded by pull.sh record; nothing of it is in this commit, because git shows no change to it" <<<"$ov_msg"; then
+    ok "whole-ack-says: every pull-writes-rerecorded NOTE of the commit agrees with its own file list: $ov_cp is said to be in it, and nothing of $OV_SM (restored to its committed content, named to pull.sh record)"
+  else
+    bad "whole-ack-says: rc=$ov_w_rc disagree:[$ov_rf] notes: $(grep 'pull-writes-rerecorded' <<<"$ov_msg" | tr '\n' '|' | cut -c1-900)"
+  fi
 fi
 # pw-ledger (deliver): the whole-ack deliver above commits the ledger too (clean at the snapshot, appended to after finish): the state-tree
 # exemption is for the unrecorded-write check and record's demand only, never for deliver's selection.
@@ -1216,10 +1368,13 @@ for _n in $st_ex; do
   st_n=$((st_n + 1))
   jq -e --arg n "$_n" '[.paths[].name] | index($n) != null' "$SCHEMA_SRC" > /dev/null 2>&1 || st_miss="$st_miss $_n"
 done
-if [ "$st_n" -ge 1 ] && [ -z "$st_miss" ]; then
+st_want=""
+[ "$sf_n" = 0 ] || for _n in party-mode party-mode-transcripts specs; do case " $st_ex " in *" $_n "*) ;; *) st_want="$st_want $_n" ;; esac; done
+case " $st_ex " in *" gate-adjudication "*) st_want="$st_want not:gate-adjudication" ;; esac
+if [ "$st_n" -ge 1 ] && [ -z "$st_miss" ] && [ -z "$st_want" ]; then
   ok "st-exempt: each of the $st_n names pull.sh exempts from the state filter ($st_ex) is a paths[].name in the schema"
 else
-  bad "st-exempt: exempt names [$st_ex] count=$st_n, not in the schema:[$st_miss]"
+  bad "st-exempt: exempt names [$st_ex] count=$st_n, not in the schema:[$st_miss], owed membership:[$st_want]"
 fi
 
 # ================================ pw-dirty-late, br-run: a dirty file the pull keeps after its last step =====
@@ -1301,8 +1456,14 @@ fi
 # World a-ab (world a before deliver, on the update branch): finish re-run unchanged, then again after an edit to a file the record names.
 ABW="$WORK/a-ab"
 grep -q "^$SENT_REL	" "$ABW/c/.git/ai-dlc-pull/pull-writes" || { echo "FIXTURE BROKEN: a-ab: the record does not name $SENT_REL" >&2; exit 2; }
+# pw-absorb-same: $AB_SM, a tracked file with no change, is missing at the first finish and restored to its committed content before the second.
+AB_SM=docs/escalations/pending.md
+[ -f "$ABW/c/$AB_SM" ] && [ -z "$(world_git -C "$ABW/c" status --porcelain=v1 -- "$AB_SM")" ] && [ -n "$(world_git -C "$ABW/c" ls-files -- "$AB_SM")" ] \
+  || { echo "FIXTURE BROKEN: a-ab: $AB_SM is not a tracked file with no change" >&2; exit 2; }
+rm "$ABW/c/$AB_SM"
 ip_pull finish "$ABW/dist" "$AB" "$ABW/c" "$AT" > "$WORK/a-ab0.out" 2> "$WORK/a-ab0.err" < /dev/null; ab0_rc=$?
 printf '# operator edit after the finish\n' >> "$ABW/c/$SENT_REL"
+world_git -C "$ABW/c" show "HEAD:$AB_SM" > "$ABW/c/$AB_SM" || { echo "FIXTURE BROKEN: a-ab: cannot restore $AB_SM" >&2; exit 2; }
 ip_pull finish "$ABW/dist" "$AB" "$ABW/c" "$AT" > "$WORK/a-ab1.out" 2> "$WORK/a-ab1.err" < /dev/null; ab1_rc=$?
 deliver_env a-ab || { echo "FIXTURE BROKEN: deliver_env a-ab" >&2; exit 2; }
 deliver_run a-ab "$ABW/dist" "$AB" "$ABW/c" "$AT"; ab_rc=$?
@@ -1314,6 +1475,16 @@ if [ "$ab1_rc" = "$ab0_rc" ] && ! grep -q '^NOTE pull-writes-absorbed' "$WORK/a-
   ok "pw-absorb: finish re-run after an edit to a recorded file exits as it does without it ($ab1_rc), NOTEs the absorbed file, and deliver's PR body names it absorbed by pull.sh finish"
 else
   bad "pw-absorb: finish rc $ab0_rc/$ab1_rc deliver rc=$ab_rc ab1: $(grep 'pull-writes' "$WORK/a-ab1.out" | tr '\n' '|' | cut -c1-300) pr: $(grep 'pull-writes' "$ab_pr" 2>/dev/null | tr '\n' '|' | cut -c1-300) err: $(head -c 200 "$WORK/a-ab-deliver.err")"
+fi
+if [ "$as_n" != 0 ]; then
+  ab_msg="$(world_git -C "$ABW/c" log -1 --format=%B)"; ab_rf="$(rr_false "$ABW/c" "$ab_msg")"
+  ab_sn="NOTE pull-writes-rerecorded $AB_SM re-recorded by pull.sh finish; nothing of it is in this commit, because git shows no change to it"
+  if [ "$ab_rc" = 0 ] && grep -q "^NOTE pull-writes-absorbed $AB_SM recorded - now [0-9a-f]\{40\} by finish\$" "$WORK/a-ab1.out" \
+     && grep -qF -- "$ab_sn" <<<"$ab_msg" && grep -qF -- "- $ab_sn" "$ab_pr" && grep -qxF -- "$ab_n" <<<"$ab_msg" && [ -z "$ab_rf" ]; then
+    ok "pw-absorb-same: one deliver says nothing of $AB_SM is in the commit (restored to its committed content, absorbed by finish) and that $SENT_REL is, each as the commit's file list has it"
+  else
+    bad "pw-absorb-same: rc=$ab_rc disagree:[$ab_rf] ab1: $(grep "$AB_SM" "$WORK/a-ab1.out" | tr '\n' '|' | cut -c1-300) notes: $(grep 'pull-writes-rerecorded' <<<"$ab_msg" | tr '\n' '|' | cut -c1-700)"
+  fi
 fi
 
 # ================================ pw-dlv-order: a delivered retry whose snapshot write fails keeps its record ======
@@ -1853,6 +2024,8 @@ fi
 # F2: a copy of that state with the pull-written driver file reverted to its base content before finish.
 copy_world s3 s3f2
 printf '#!/usr/bin/env bash\n# driver v1\n' > "$WORK/s3f2/c/$SENT_REL"
+# F2-out: two declared files the range does not change are absent too. The reverted driver is withheld and is not one of them.
+rm "$WORK/s3f2/c/scripts/ai-dlc/validate-synthetic.sh" "$WORK/s3f2/c/tests/fixtures/synthetic-fx/run.sh" || { echo "FIXTURE BROKEN: F2-out seed" >&2; exit 2; }
 s3f2_st0="$(git hash-object "$WORK/s3f2/c/.claude/.ai-dlc-version")"
 # adv-quiet: this world's agent-definition check answers current (exit 0) and records its arguments.
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexit 0\n' "$WORK/s3f2.adcheck" > "$WORK/s3f2/c/scripts/ai-dlc/render-agent-definitions.sh"
@@ -1891,6 +2064,15 @@ if [ "$s3f2_rc" = 3 ] && grep -q "^DECIDE finish-unapplied $SENT_REL withheld\$"
   ok "F2: a pull-written file reverted before finish: DECIDE finish-unapplied withheld (never finish-base-unverified), exit 3, the stamp and marker kept"
 else
   bad "F2: finish rc=$s3f2_rc out: $(tr '\n' '|' < "$WORK/s3f2.out" | cut -c1-400) err: $(head -c 300 "$WORK/s3f2.err")"
+fi
+if [ "$fo_n" = 1 ]; then
+  s3f2_fo="$(sed -n '$s/^pull: 2 declared core file(s) missing; the full text of each withheld row, with its remedy, is in //p' "$WORK/s3f2.err")"
+  if [ -n "$s3f2_fo" ] && [ -f "$s3f2_fo" ] \
+     && [ "$(awk -F'\t' '$1 == "WORKLIST" && $2 == "finish-declared-missing" {print $3}' "$s3f2_fo" | LC_ALL=C sort | tr '\n' ' ')" = "scripts/ai-dlc/validate-synthetic.sh tests/fixtures/synthetic-fx/run.sh " ]; then
+    ok "F2-out: the withheld finish's last stderr line counts the 2 missing declared files, not the reverted one, and names the finish.out that holds their rows"
+  else
+    bad "F2-out: finish.out named: '$s3f2_fo' err: $(tail -1 "$WORK/s3f2.err" | cut -c1-300)"
+  fi
 fi
 # adv-quiet: the check ran (its marker holds --check) and a current answer prints no row and no DECIDE line.
 if grep -q -- '--check' "$WORK/s3f2.adcheck" 2>/dev/null \
@@ -2717,4 +2899,4 @@ else
 fi
 
 hook_twins
-report_end reconcile-pull-driver "$((163 + rw_n + oov_n + lg_n + ma_n))"
+report_end reconcile-pull-driver "$((163 + rw_n + oov_n + lg_n + ma_n + sf_n + fo_n + as_n))"

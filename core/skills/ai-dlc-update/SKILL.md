@@ -204,7 +204,7 @@ and work only what it hands back. Its header is the contract; the subcommands ar
 
 **Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir> key=<12> renders=<n>`; `PULL seed: reused <n> detector call(s)` (a refused round's store answered the next round); `NOTE store-not-kept <why>`, `NOTE seed-rejected <why>`, `NOTE store-not-saved <why>` and `TIMING <path>` (reports that need no action: detectors run fresh where a store would have answered, and `<path>` gets one row per detector and phase as each ends); `REFUSED <what> rc=<n>`;
 `ASK <kind> <path> <digest> <question>`; `DECIDE <kind> <path> <verdict>`; `WORK classify <path>`;
-`NOTE pull-writes-recorded <n> <theirs>` (`record`, exit 0); `NOTE pull-writes-absorbed <path> recorded <blob|none> now <blob> by <apply|finish|merge>` (that step re-records a file changed since the pull's last driver step as the pull's own; never a refusal, and deliver discloses it); `NOTE pull-writes-rerecorded <path>`, `NOTE deliver-dirty-whole <path>` and `NOTE deliver-ignored-untracked <n> ... <paths>` (deliver's disclosures; the last names untracked paths that were ignored when the pull began, left out of the commit); `HARD <row>`; `NEXT pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>`
+`NOTE pull-writes-recorded <n> <theirs>` (`record`, exit 0); `NOTE pull-writes-absorbed <path> recorded <blob|none> now <blob> by <apply|finish|merge>` (that step re-records a file changed since the pull's last driver step as the pull's own; never a refusal, and deliver discloses it); `NOTE pull-writes-rerecorded <path>`, `NOTE deliver-dirty-whole <path>`, `NOTE deliver-state-skipped <n> ...` and `NOTE deliver-ignored-untracked <n> ... <paths>` (deliver's disclosures; `deliver-state-skipped` counts the changed paths listed as an owed derivation of this pull and left out of the commit, one per line in the run directory's `deliver.stateskip`; the last names untracked paths that were ignored when the pull began, left out of the commit); `HARD <row>`; `NEXT pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>`
 (apply's last line when nothing it ran is outstanding: the next step, not a decision). **Exit** 0
 done, 1 `merge-approval` answering not pre-approved, 2 refused or usage, 3 pending (an ASK row awaits an answer, a HARD row must be resolved
 before anything is written, `finish` withheld the stamp (an `advisory` row does not), or `merge` relayed a pointer-stub
@@ -1060,7 +1060,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    **Two refusals stop `pull.sh apply` before its first write (exit 2).** `REFUSED
    apply-pull-writes-moved`, on a retry of the same `<theirs>` off an `ai-dlc-update/*` branch after
    an `apply.sh` ran since the snapshot, follows one `NOTE pull-writes-moved <path> recorded <blob> now <blob>` per file the pull wrote
-   whose content changed since its last driver step: copy each named file out (pipeline-state files are never named, and are never reverted), undo the edit until
+   whose content changed since its last driver step: copy each named file out (pipeline-state files outside `PL_STATE_EXEMPT` are never named, and are never reverted), undo the edit until
    `git hash-object --no-filters <path>` prints the NOTE's `recorded` blob (`git checkout -- <path>` for
    a `recorded none` row), then re-run `pull.sh apply`. Redo an edit the pull made and run `pull.sh finish` after that apply's
    `NEXT` line; re-apply your own edit after the PR merges.
@@ -1243,7 +1243,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    then checks the tree and does the stamp and the marker clear; it writes no core file. A `DECIDE
    <kind> <path> withheld` row (exit 3) is a check `--finish` failed: dispose of it and run `finish`
    again, except a `finish-base-unverified` row that says there is nothing left to verify: that
-   one is delivered, not re-finished (the stamp-already-written passage below). A `DECIDE <kind> <path> advisory` row (hook registration, transient ignore, agent
+   one is delivered, not re-finished (the stamp-already-written passage below), and one that says the
+   tree is not whole is delivered only after the `finish-declared-*` rows below it are done: restore each
+   missing file, name it with `pull.sh record -- <path>`, then deliver. A `DECIDE <kind> <path> advisory` row (hook registration, transient ignore, agent
    definitions, taught schema) is printed after the stamp and never holds it or the marker: do its
    work before deliver. For the agent-definitions row that work is `bash scripts/ai-dlc/render-agent-definitions.sh`,
    and where the project's `.githooks/pre-push` is enabled a push with the definitions still not
@@ -1276,10 +1278,15 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      `SELF-UPDATE-DEFER` or `SELF-UPDATE-UNDECIDED` when that apply handed back nothing), the
      stamp reads `<theirs>` and the marker is gone, so the finish withholds once with
      `finish-base-unverified`. When the stamp's `commit:` is `<theirs>`, the marker is absent and
-     the command names a `<base>` whose `core/` tree differs from the stamp's, the row says there is nothing left to verify: deliver, and do not re-run `pull.sh finish`
+     the command names a `<base>` whose `core/` tree differs from the stamp's, and no declared core file is missing, the row says there is nothing left to verify: deliver, and do not re-run `pull.sh finish`
      with that commit as `<base>` (a base typed as theirs verifies nothing). Record the pull in
      the reconcile log as an unchecked finish. Any other stamp: re-run `pull.sh finish` with the
-     stamp's own `commit:` as `<base>`, as that row says.
+     stamp's own `commit:` as `<base>`, as that row says. When the row says instead that this tree
+     is not whole, a file the core manifest declares is missing, or the declared files could not be
+     listed: do what each `finish-declared-missing` or `finish-declared-unverified` row says before you
+     deliver. For a missing file, restore it as its row says (the row is in
+     `finish.out` in the run directory; `pull.sh finish` prints that path on stderr, after the number of
+     declared files missing), run `pull.sh record -- <path>`, then deliver.
 
    - **YOU write `_bmad-output/ai-dlc-update/reconcile-log-<ts>.md`, and `apply.sh` does NOT.** When the apply drew a `NOTE reconcile-log-name` row, `<ts>` is the stamp in that row's path: write the log at exactly that path, because the owed-derivations record's field 7 names it.
      Write it LAST, after the post-apply re-runs, because it records them. It carries the gates
@@ -1321,12 +1328,13 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
    apply`, `finish` or `merge`): your own edit since then, or a step-7 merge made after the last
    driver run. A tracked file the record never named, clean when the pull began and edited since
    (a file a WORKLIST row sent you to, such as `.gitignore` or `.claude/settings.json`), reads
-   `recorded none`; move your own edits out of each named file first (stash them, or commit them on the working branch, and re-apply after the PR merges); pipeline-state files are never named, and are never reverted; then run ONE `pull.sh record <dist> <base> <consumer> <theirs> -- <path>...` naming every file the pull wrote (a file a row sent you to edit, or a step-7 merge) so the record takes them; then re-run deliver. `record` rewrites that record and nothing
+   `recorded none`; move your own edits out of each named file first (stash them, or commit them on the working branch, and re-apply after the PR merges); pipeline-state files outside `PL_STATE_EXEMPT` are never named, and are never reverted; then run ONE `pull.sh record <dist> <base> <consumer> <theirs> -- <path>...` naming every file the pull wrote (a file a row sent you to edit, or a step-7 merge) so the record takes them; then re-run deliver. `record` rewrites that record and nothing
    else, and prints `NOTE pull-writes-recorded <n> <theirs>`; deliver discloses each re-recorded
    path as `NOTE pull-writes-rerecorded <path>` in the commit message and the PR body, naming the
    step that re-recorded it: `record`, or the `apply`, `finish` or `merge` that absorbed it (its
    `NOTE pull-writes-absorbed`), and saying the file "changed between driver steps (a WORKLIST or
-   step-7 edit, or yours); now in this commit". A hard-remedies record the pull read as invalid is disclosed per recorded path as `NOTE hard-remedies-dropped <path> <reason>`, the reason one of `non-machinery-diff`, `not-descendant`, `empty-head`, `unknown-header` or `classifier-unavailable`, in the commit message and the PR body. It refuses
+   step-7 edit, or yours); now in this commit", or that "nothing of it is in this commit" when the commit takes no change
+   of it, as for a missing file restored to its committed content. A hard-remedies record the pull read as invalid is disclosed per recorded path as `NOTE hard-remedies-dropped <path> <reason>`, the reason one of `non-machinery-diff`, `not-descendant`, `empty-head`, `unknown-header` or `classifier-unavailable`, in the commit message and the PR body. It refuses
    `REFUSED record-path-unnamed rc=2` (one `NOTE pull-writes-moved` per path first) while a recorded
    path whose content moved is not named after `--`, or while a file deliver would refuse as
    `unrecorded` (below) is not named, `REFUSED record-pull-unfinished
@@ -1351,7 +1359,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
    is a push-drain row for step 8's drain. `DECIDE push-red <log>` (exit 3) is yours: diagnose the
    red push from that log, fix the cause on this branch, record the diagnosis as a decisions row,
    and run `deliver` again. A fix that edits a file the pull wrote makes that run refuse
-   `deliver-pull-writes-moved`; move your own edits to the files it names aside (pipeline-state files are never named, and are never reverted), run ONE `pull.sh record <dist> <base> <consumer> <theirs> -- <path>...` naming every such file, then run `deliver`
+   `deliver-pull-writes-moved`; move your own edits to the files it names aside (pipeline-state files outside `PL_STATE_EXEMPT` are never named, and are never reverted), run ONE `pull.sh record <dist> <base> <consumer> <theirs> -- <path>...` naming every such file, then run `deliver`
    again; a `deliver-dirty-overlap` refusal on an `unrecorded` file is cleared the same way (`pull.sh record ... -- <path>`, then `deliver`), or by `--whole <path>`. `DECIDE pr-failed <file>` (exit 3) is the same class: the branch is pushed; fix gh from that file and run `deliver` again, which edits the open PR if the failed step was an edit and creates the PR if the failed step was the create. `ASK base-confirm` (exit 3) is step 8's no-reflog-line case. The driver
    NEVER merges: on `DECIDE pr <url> opened` or `DECIDE pr <url> updated`, the merge and the RETURN PROCEDURE are yours, exactly
    as step 8 states them.
@@ -1479,7 +1487,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      `push-candidate-ledger.archive.md`, `operator-answers-history.md`), the
      layer-adjudication register (`layer-adjudication-register.jsonl`), whole, the paths that were clean when
      the first apply ran except the pipeline's own state files
-     (`.claude/schemas/pipeline-state-paths.json`) that no record of this pull names, and, for a file
+     (the names in `.claude/schemas/pipeline-state-paths.json` outside `PL_STATE_EXEMPT` in `reconcile/pull.sh`) that no record of this pull names, and, for a file
      already dirty then that the pull also changed, only the pull's change to it; the
      pull's artifacts (the report, the reconcile log, the decisions file, the gate and push
      records), the paths this pull's own records name, and any path staged explicitly. The
@@ -1498,6 +1506,12 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      like `chore(ai-dlc-update): reconcile distribution <base-ver> → <theirs-ver>`
      and a body summarizing buckets applied + conflicts adjudicated + the log path + every
      `NOTE` row of this pull's apply runs, as step 7's `NOTE` bullet says.
+     `NOTE deliver-state-skipped <n> ...` counts the changed paths listed as an owed derivation of this pull that the commit leaves
+     out; such a listing does not select the file: review each path in `deliver.stateskip` and commit what belongs in the update.
+     A row counts when its range ends in this `<theirs>`'s sha, whole or its first 7 or more characters; a row recorded by a pull
+     run with a branch or tag name as `<theirs>` is not counted.
+     Any edit, tracked or untracked, to a recorded path under a `PL_STATE_EXEMPT` name after the last driver step makes deliver
+     refuse until `pull.sh record -- <path>` names it.
    - **Push** the reconcile branch to the consumer's remote (`origin`). If there
      is no remote or push fails (a local-only consumer), STOP here and hand the
      operator the local branch + diff to merge manually — do not silently drop
