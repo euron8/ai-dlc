@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1439.0] - 2026-12-25
+
+### The backlog and plan rules in Go: receipts, re-verify, rotate, size, plan shape, plan rotate; nothing calls them yet (BL-1441)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it. These rules judge this distribution's own backlog, plans and efficiency reports; every verb answers exit 2 in an installed tree, having read nothing.
+- For the lead of this repository: ten verbs of `ai-dlc-release`. `backlog reverify` prints one row per entry and writes nothing. `backlog rotate` reports, and `backlog rotate-apply` makes, the move of closed and released entries to the archive. `backlog size`, `backlog receipts`, `backlog closes`, `plan shape` and `plan coverage` are the push rules over the ledger, the closes a push adds to the archive, the plans and the efficiency reports. `plan rotate` reports, and `plan rotate-apply` makes, the split of a plan over its byte ceiling. The push check and the release steps still run the shell; the units that call these verbs come later.
+- Rotation moves an entry only when its close line names a verified sha or a version that is out, and refuses, changing nothing, with the reason in `Result.Values["outcome"]`: a close with no evidence (`receipt`, `sha`, `changelog`, `no-outcome`), a ledger it cannot split safely (`fence`, `conservation`, `marker`) or an archive path that names the ledger. The apply writes the archive, then the ledger, each in one write and under a lock; a run after a stop between the two finishes the move and appends nothing twice.
+- In `backlog receipts` a shell receipt is run by `bash` in a fresh checkout of the pushed commit, made under the temporary directory in a directory kept for this repository, with nothing on standard input and the caller's git variables dropped; the caller's checkout, its commit and the repository's configuration are compared before and after, and a change drops every reading of the run. A `backlog receipts` run started from inside a receipt of the same ledger runs no receipt again.
+- The access-time rule runs each open shell receipt once to see which files it reads, and again with each of those files removed; a receipt that still answers as a measurement is refused. Before it judges it proves that access times record reads where the checkouts are made, and it answers exit 2 where they do not.
+- One reading of an entry for every backlog verb: an entry whose close line names no sha and a release that is not out reads PENDING in `backlog reverify`.
+- Exits are 0, 1 and 2 only: a finding about the repository is 1; a bad argument, an unreadable file, a failed git, and a rule that could not judge are 2, after the findings are printed. No plan found is exit 1. Nothing to move, no report and no close added are SKIP `empty`.
+
 ## [0.1438.0] - 2026-12-25
 
 ### The Go seal admits a sealed file's marker only when the row the comparison finds for it matches; nothing calls it yet (BL-1448)

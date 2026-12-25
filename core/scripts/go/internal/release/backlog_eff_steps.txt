@@ -1,0 +1,9 @@
+# The step vocabulary of the efficiency rules: one row a line, a word, a tab, a value.
+# step: a step file's path matches this; its first group is the step's name. The names are the files on disk.
+# not-step: a step file of this name is no step. A name that starts with "_" is none either.
+# bucket: a token that stands for a whole bucket of steps.
+step	skills/ai-dlc(?:-update)?/steps/([A-Za-z0-9_.-]+)\.md
+not-step	_gate-procedures
+not-step	_dispatch-protocol
+bucket	pipeline
+bucket	ai-dlc-update
