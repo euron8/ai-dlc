@@ -263,15 +263,14 @@ err() { echo "apply: $*" >&2; exit 1; }
 reapply_remedy="re-render the report with \`emit-report.sh ${DIST} ${BASE} ${CONSUMER} ${THEIRS}\` from the tree as it now stands, then re-run apply with the same four arguments; it prints the re-approval question and option label when one is owed. Ask exactly that question with AskUserQuestion, offering exactly that label, and wait for the answer; once the operator has answered, so that the record quotes that question and label, re-approve it, then re-run apply with the same four arguments. The finish mode does not redo this step -- it re-checks it and withholds the stamp while it is still undone."
 
 # ra_recorded <answers-history> <digest> <label> -> 0 when ONE record is a re-approval of THIS
-# region; the union gate's exit-3 branch below is its only caller. All three conjuncts sit in one
-# record, read as a state machine over its lines: a header ending `-- AskUserQuestion` (the
-# answer-capture hook's; a USER_PAUSE or typed-request record is not an answer), a `- Question`
-# line carrying the full digest, and the first line of that record's fenced answer body beginning
-# with the label. A file-wide test of each conjunct separately is NOT this check: it passes a
-# digest quoted in one record beside a label answered in another. A digest that is not 64 hex
-# characters (UNAVAILABLE) never matches. The label `*` is the pull driver's ROW form (BL-1190 D-2):
-# the record's Question line quotes one ask row's digest and its answer body's first line is any
-# non-empty answer. No existing label is `*`, so the union gate's call reads as it always did.
+# region. All three conjuncts sit in one record, read as a state machine over its lines: a header ending
+# `-- AskUserQuestion` (the answer-capture hook's; a USER_PAUSE or typed-request record is not an answer), a
+# `- Question` line carrying the full digest, and a first answer-body line equal to the label. A body is
+# skipped by the byte count of its record's `- Bytes:` line, never by its closing fence: the hook writes the
+# answer verbatim, so a body can hold a fence, a header and a label of its own, and none of them is read as a
+# record. A record with no `- Bytes:` line answers nothing, and the question is asked again. A digest that is
+# not 64 hex characters (UNAVAILABLE) never matches. The label `*` is the pull driver's ROW form (BL-1190 D-2):
+# the first body line is any non-empty answer.
 #
 # THE TIMED FORM: ra_recorded <answers-history> <digest> <label> [family] [path]. When no such record exists, the
 # newest entry of the consumer's docs/escalations/pending.md that quotes the digest, names a timed decision on its
@@ -289,7 +288,7 @@ ra_recorded() {
   # quoting `ab<digest>cd` (a longer hex string that merely contains it) does not match. The
   # answer's first body line must EQUAL the label, or the label with its ` (Recommended)` badge (the
   # ask badges it), so `<label> -- no wait` does not re-approve.
-  [ -f "$1" ] && ( awk -v dg="$2" -v lb="$3" '
+  [ -f "$1" ] && ( LC_ALL=C awk -v dg="$2" -v lb="$3" '
     function alone(s, d,   i, a, b) {
       i = index(s, d)
       while (i > 0) {
@@ -300,10 +299,11 @@ ra_recorded() {
       }
       return 0
     }
-    /^## / { inrec = ($0 ~ /^## [^ ]+ -- AskUserQuestion$/); q = 0; fence = 0; next }
+    left > 0 { left -= length($0) + 1; if (fence == 1) { if ($0 == lb || $0 == lb " (Recommended)" || (lb == "*" && $0 != "")) found = 1; fence = 2 } next }
+    /^## / { n = 0; inrec = ($0 ~ /^## [^ ]+ -- AskUserQuestion$/); q = 0; fence = 0; next }
+    n == 0 && /^- Bytes: [0-9]+$/ { n = substr($0, 10) + 1; next }
+    n > 0 && $0 == "```text" { left = n; n = -1; if (inrec && q && fence == 0) fence = 1; next }
     inrec && index($0, "- Question") == 1 { if (alone($0, dg)) q = 1; next }
-    inrec && q && fence == 0 && $0 == "```text" { fence = 1; next }
-    inrec && q && fence == 1 { if ($0 == lb || $0 == lb " (Recommended)" || (lb == "*" && $0 != "")) found = 1; fence = 2; next }
     END { exit !found }' "$1" ) && return 0
   local root="${1%/_bmad-output/*}" hit dp irr verb out rc p
   [ -f "$root/docs/escalations/pending.md" ] && [ -f "$root/scripts/ai-dlc/timed-decision.sh" ] || return 1
@@ -333,22 +333,21 @@ ra_recorded() {
   else return 1; fi
   [ "$verb" = Delete ] && [ "$irr" != irr ] || return 0
   p="${5:-}"
-  if [ -n "$p" ] && ! git -C "$root" cat-file -e "HEAD:$p" 2>/dev/null && command -v map_consumer >/dev/null 2>&1; then p="$(map_consumer "core/${p#core/}")"; fi
-  [ -n "$p" ] && git -C "$root" cat-file -e "HEAD:$p" 2>/dev/null \
-    && { [ ! -e "$root/$p" ] || git -C "$root" diff --quiet HEAD -- ":(literal)$p" 2>/dev/null; } && return 0
+  if [ -n "$p" ] && ! ( git -C "$root" cat-file -e "HEAD:$p" ) 2>/dev/null && command -v map_consumer >/dev/null 2>&1; then p="$(map_consumer "core/${p#core/}")"; fi
+  [ -n "$p" ] && ( git -C "$root" cat-file -e "HEAD:$p" ) 2>/dev/null \
+    && { [ ! -e "$root/$p" ] || ( git -C "$root" diff --quiet HEAD -- ":(literal)$p" ) 2>/dev/null; } && return 0
   # Deleted and committed since: HEAD no longer holds the path, and its history does.
   [ -n "$p" ] && [ ! -e "$root/$p" ] && [ -n "$(git -C "$root" rev-list -1 HEAD -- ":(literal)$p" 2>/dev/null)" ] && return 0
   RA_BY=""; return 1
 }
-# ra_short_cited <answers-history> <digest> -> 0 when ONE record of ra_recorded's row shape (a header
-# ending `-- AskUserQuestion`, a non-empty first answer-body line) has a `- Question` line citing a
-# PREFIX of the digest 8 to 63 hex characters long, standing alone (a maximal hex run). A diagnostic
-# only: it accepts nothing, and every caller still re-asks; it says why the answer did not count.
+# ra_short_cited <answers-history> <digest> -> 0 when ONE record of ra_recorded's row shape, its body skipped by the same
+# byte count, has a `- Question` line citing a PREFIX of the digest 8 to 63 hex characters long, standing alone (a maximal
+# hex run). A diagnostic only: it accepts nothing, and every caller still re-asks; it says why the answer did not count.
 ra_short_cited() {
   [ "${#2}" -eq 64 ] || return 1
   case "$2" in *[!0-9a-f]*) return 1 ;; esac
   [ -f "$1" ] || return 1
-  awk -v dg="$2" '
+  ( LC_ALL=C awk -v dg="$2" '
     function short(s,   r) {
       while (match(s, /[0-9a-fA-F]+/)) {
         r = substr(s, RSTART, RLENGTH)
@@ -357,11 +356,12 @@ ra_short_cited() {
       }
       return 0
     }
-    /^## / { inrec = ($0 ~ /^## [^ ]+ -- AskUserQuestion$/); q = 0; fence = 0; next }
+    left > 0 { left -= length($0) + 1; if (fence == 1) { if ($0 != "") found = 1; fence = 2 } next }
+    /^## / { n = 0; inrec = ($0 ~ /^## [^ ]+ -- AskUserQuestion$/); q = 0; fence = 0; next }
+    n == 0 && /^- Bytes: [0-9]+$/ { n = substr($0, 10) + 1; next }
+    n > 0 && $0 == "```text" { left = n; n = -1; if (inrec && q && fence == 0) fence = 1; next }
     inrec && index($0, "- Question") == 1 { if (short($0)) q = 1; next }
-    inrec && q && fence == 0 && $0 == "```text" { fence = 1; next }
-    inrec && q && fence == 1 { if ($0 != "") found = 1; fence = 2; next }
-    END { exit !found }' "$1"
+    END { exit !found }' "$1" )
 }
 
 # --- MECHANICAL UNION GATE, CONDITION (1), DRIVEN HERE RATHER THAN NARRATED ----
@@ -430,16 +430,16 @@ pr_answered() {
 pr_pristine_delete() {
   local _p="$1" _c="$2" _b="$3" _h _bb _tb
   [ -n "$_c" ] && [ -f "$CONSUMER/$_c" ] && [ ! -L "$CONSUMER/$_c" ] || return 1
-  _bb="$(git -C "$DIST" rev-parse -q --verify "${BASE}:${_p}" 2>/dev/null)" || _bb=""
-  _tb="$(git -C "$DIST" rev-parse -q --verify "${THEIRS}:${_p}" 2>/dev/null)" || _tb=""
-  _h="$(git hash-object --no-filters -- "$CONSUMER/$_c" 2>/dev/null)" || return 1
+  _bb="$( ( git -C "$DIST" rev-parse -q --verify "${BASE}:${_p}" ) 2>/dev/null )" || _bb=""
+  _tb="$( ( git -C "$DIST" rev-parse -q --verify "${THEIRS}:${_p}" ) 2>/dev/null )" || _tb=""
+  _h="$( ( git hash-object --no-filters -- "$CONSUMER/$_c" ) 2>/dev/null )" || return 1
   [ -n "$_h" ] || return 1
   case "$_b" in
     UPSTREAM-DELETED) [ -n "$_bb" ] && [ "$_h" = "$_bb" ] || return 1 ;;
     ORPHANED-RELOCATED|"ORPHANED-RELOCATED -> "*) { [ -n "$_bb" ] && [ "$_h" = "$_bb" ]; } || { [ -n "$_tb" ] && [ "$_h" = "$_tb" ]; } || return 1 ;;
     *) return 1 ;;
   esac
-  git -C "$CONSUMER" rm -q -- "$_c" >/dev/null 2>&1 || return 1
+  ( git -C "$CONSUMER" rm -q -- "$_c" ) >/dev/null 2>&1 || return 1
   pr_decide pristine-delete "$_c" "$_h" script deleted "${_b%% *}: working-tree blob equals the blob this pull proves it wrote"
   return 0
 }
@@ -456,7 +456,7 @@ pr_unseen_ask_count() {
   [ -r "$PR_ASKS" ] || { echo UNDECIDED; return 0; }
   # A staged file with its write status read, never a here-string: a failed staging must not read
   # as "no unseen row", which would proceed with no question.
-  _f="$(mktemp "${TMPDIR:-/tmp}/apply-pr-unseen.XXXXXX" 2>/dev/null)" || { echo UNDECIDED; return 0; }
+  _f="$( ( mktemp "${TMPDIR:-/tmp}/apply-pr-unseen.XXXXXX" ) 2>/dev/null )" || { echo UNDECIDED; return 0; }
   printf '%s\n' "$1" | sed -n 's/^[[:space:]]*unseen: //p' > "$_f" || { rm -f "$_f"; echo UNDECIDED; return 0; }
   while IFS= read -r _r; do
     [ -n "$_r" ] || continue
@@ -497,13 +497,13 @@ pr_conflict_guard() {
   local _gd _rec _hist _out="" _f _p _d _s _row _cur _tab _stg _ok
   _tab="$(printf '\t')"
   _hist="$CONSUMER/_bmad-output/operator-answers-history.md"
-  _gd="$(git -C "$CONSUMER" rev-parse --absolute-git-dir 2>/dev/null)" || _gd=""
+  _gd="$( ( git -C "$CONSUMER" rev-parse --absolute-git-dir ) 2>/dev/null )" || _gd=""
   [ -n "$_gd" ] || err "ASK-UNANSWERED cannot be decided: the consumer's git-dir did not resolve, so the pull's ask ledger and approved-region record cannot be read. NOTHING HAS BEEN WRITTEN."
-  _stg="$(mktemp -d "${TMPDIR:-/tmp}/apply-pr-guard.XXXXXX" 2>/dev/null)" || err "ASK-UNANSWERED cannot be decided: no staging directory. NOTHING HAS BEEN WRITTEN."
+  _stg="$( ( mktemp -d "${TMPDIR:-/tmp}/apply-pr-guard.XXXXXX" ) 2>/dev/null )" || err "ASK-UNANSWERED cannot be decided: no staging directory. NOTHING HAS BEEN WRITTEN."
   _rec="$_gd/ai-dlc-approved-region"
   if [ -f "$_rec" ] && [ "$(sed -n 1p "$_rec" 2>/dev/null)" = "ai-dlc-approved-region 1" ]; then
     _ok=1
-    sed -n '3,$p' "$_rec" > "$_stg/rec" 2>/dev/null || _ok=0
+    ( sed -n '3,$p' "$_rec" ) > "$_stg/rec" 2>/dev/null || _ok=0
     [ "$_ok" = 1 ] && pk_region_asks "$_stg/rec" "$PR_ASKS" "$DIST" "$THEIRS" "$CONSUMER" > "$_stg/rec-asks" || _ok=0
     [ "$_ok" = 1 ] && pk_region_asks "$PR_RUN/region" "$PR_ASKS" "$DIST" "$THEIRS" "$CONSUMER" > "$_stg/cur-asks" || _ok=0
     [ "$_ok" = 1 ] || { rm -rf "$_stg"; err "ASK-UNANSWERED cannot be decided: the approved-region record, the driver's region or reconcile/ask-families.tsv could not be read. NOTHING HAS BEEN WRITTEN."; }
@@ -560,10 +560,10 @@ if [ "$FINISH" = 0 ] && [ "$CLASSIFY_CHECK" = 0 ]; then
     # spliced into the report after that verify is compared, not trusted. emit-report.sh's header owns
     # the record's contract; this gate reads one line of it, `approved-region: first=<digest|NONE>`.
     if [ "$PR_REUSE_OK" = 1 ]; then
-      _ug_verr="$(bash "$SELF/emit-report.sh" --for-apply --verify --reuse "$PR_RUN/raw" "$UNION_REPORT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1 >/dev/null)"
+      _ug_verr="$(exec bash "$SELF/emit-report.sh" --for-apply --verify --reuse "$PR_RUN/raw" "$UNION_REPORT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1 >/dev/null)"
       _ug_rc=$?
     else
-    _ug_verr="$(bash "$SELF/emit-report.sh" --for-apply --verify "$UNION_REPORT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1 >/dev/null)"
+    _ug_verr="$(exec bash "$SELF/emit-report.sh" --for-apply --verify "$UNION_REPORT" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" 2>&1 >/dev/null)"
     _ug_rc=$?
     fi
     # THE `approved-region:` LINE IS PARSED ANCHORED AND MUST APPEAR EXACTLY ONCE. Absent, doubled or
@@ -880,13 +880,13 @@ overwrite_from_theirs() { # <core-rel>
   tmp="$cons.incoming.$$"
   # Recorded BEFORE the write, because after the rename the old inode no longer has this name.
   [ -e "$cons" ] && [ "$cons" -ef "$SELF_FILE" ] && self_replaced=1
-  if ! git -C "$DIST" show "${THEIRS}:core/${cp}" > "$tmp" 2>/dev/null; then
+  if ! ( git -C "$DIST" show "${THEIRS}:core/${cp}" ) > "$tmp" 2>/dev/null; then
     rm -f "$tmp"; return 1
   fi
   # chmod the TEMP, so the mode swaps atomically with the content rather than existing as a
   # window where the file is in place with the wrong bit. Same derivation, same function.
   sync_mode_from_theirs "$cp" "$tmp"
-  mv "$tmp" "$cons" || { rm -f "$tmp"; return 1; }
+  ( mv "$tmp" "$cons" ) || { rm -f "$tmp"; return 1; }
 }
 
 # A file that SHOULD have been applied mechanically but could not be. NOT the same as the
@@ -901,7 +901,7 @@ mech_fail=0
 # refile's `diff` reads theirs from a staged file, never a `<( )` process substitution: under
 # concurrent bash 3.2 workers that exits 2 with `/dev/fd/63: Bad file descriptor` (3-8 in 2000 at
 # batch 160, 0 staged). Empty when `mktemp -d` failed, and the site then refuses instead of diffing.
-AP_TMP="$(mktemp -d "${TMPDIR:-/tmp}/apply-diff.XXXXXX" 2>/dev/null)" || AP_TMP=""
+AP_TMP="$( ( mktemp -d "${TMPDIR:-/tmp}/apply-diff.XXXXXX" ) 2>/dev/null )" || AP_TMP=""
 trap '[ -n "$AP_TMP" ] && rm -rf "$AP_TMP"; :' EXIT
 # ap_pdiff <staged-file> <other> — the staged file PIPED into `diff -`, never passed as a path:
 # Apple diff hunks two regular files differently from a pipe and a file. Returns diff's own
@@ -931,7 +931,7 @@ ap_pdiff() {
 # otherwise. Line 1 alone is not the reason when a write failed: bash prints its own
 # `printf: write error: ...` for every lost row BEFORE the detector can name the refusal.
 DT_DIR=""
-if [ -n "$AP_TMP" ] && mkdir -p "$AP_TMP/detectors" 2>/dev/null; then DT_DIR="$AP_TMP/detectors"; fi
+if [ -n "$AP_TMP" ] && ( mkdir -p "$AP_TMP/detectors" ) 2>/dev/null; then DT_DIR="$AP_TMP/detectors"; fi
 detector_run() {
   local _k="$1" _s="$2" _t0="$SECONDS" _r=0
   shift 2
@@ -1047,7 +1047,7 @@ ap_stage() {
 # `say` IS NOT CALLED HERE. The caller owns the row, so every fallback is the one existing spelling.
 # ssm_ok -- the last setup-site-drift.sh run printed an OK verdict row. Read beside its exit 0, so
 # an exit 0 with no verdict row (a run that compared nothing) is not a pass.
-ssm_ok() { awk -F'\t' '$1 == "SETUP-SITE-OK" {f=1} END {exit f ? 0 : 1}' "$DT_DIR/ssm.out" 2>/dev/null; }
+ssm_ok() { ( awk -F'\t' '$1 == "SETUP-SITE-OK" {f=1} END {exit f ? 0 : 1}' "$DT_DIR/ssm.out" ) 2>/dev/null; }
 # setup_site_check <core-path> <core-stripped rel> <consumer-rel column> -> 0 every acceptance
 # condition below holds, 1 otherwise. CHECK ONLY: it writes nothing in the consumer. It sets
 # SSC_ACTION to `none` (one of the two already-merged acceptances: the caller only syncs the mode)
@@ -1067,12 +1067,12 @@ setup_site_check() {
   [ -n "$_c" ] && [ "$_cons" = "$CONSUMER/$_c" ] || return 1
   [ -f "$_cons" ] && [ ! -L "$_cons" ] || return 1
   _d="$AP_TMP/ssm"
-  mkdir -p "$_d" 2>/dev/null || return 1
+  ( mkdir -p "$_d" ) 2>/dev/null || return 1
   # Already merged: no content write. Merging theirs into ours must change NOTHING, as well as ours
   # reading OK against theirs outside the spans -- that check alone cannot see a theirs change INSIDE
   # a span, so it would resolve a first run without merging theirs' edit to a value line or a block.
-  git -C "$DIST" show "${BASE}:${_p}" > "$_d/b0" 2>/dev/null && git -C "$DIST" show "${THEIRS}:${_p}" > "$_d/t0" 2>/dev/null || return 1
-  if git merge-file -p "$_cons" "$_d/b0" "$_d/t0" > "$_d/m0" 2>/dev/null && cmp -s "$_d/m0" "$_cons" \
+  ( git -C "$DIST" show "${BASE}:${_p}" ) > "$_d/b0" 2>/dev/null && ( git -C "$DIST" show "${THEIRS}:${_p}" ) > "$_d/t0" 2>/dev/null || return 1
+  if ( git merge-file -p "$_cons" "$_d/b0" "$_d/t0" ) > "$_d/m0" 2>/dev/null && ( cmp -s "$_d/m0" "$_cons" ) \
      && detector_run ssm setup-site-drift.sh --file "$_p" "$DIST" "$CONSUMER" "$THEIRS" \
      && ssm_ok; then
     SSC_ACTION=none; SSC_CONS="$_cons"; SSC_D="$_d"
@@ -1096,13 +1096,13 @@ setup_site_check() {
   # (a)
   detector_run ssm setup-site-drift.sh --file "$_p" "$DIST" "$CONSUMER" "$BASE" || return 1
   ssm_ok || return 1
-  git -C "$DIST" show "${BASE}:${_p}" > "$_d/base" 2>/dev/null || return 1
-  git -C "$DIST" show "${THEIRS}:${_p}" > "$_d/theirs" 2>/dev/null || return 1
+  ( git -C "$DIST" show "${BASE}:${_p}" ) > "$_d/base" 2>/dev/null || return 1
+  ( git -C "$DIST" show "${THEIRS}:${_p}" ) > "$_d/theirs" 2>/dev/null || return 1
   # (d)
-  _rc=0; diff "$_d/base" "$_d/theirs" > "$_d/bt" 2>/dev/null || _rc=$?
+  _rc=0; ( diff "$_d/base" "$_d/theirs" ) > "$_d/bt" 2>/dev/null || _rc=$?
   [ "$_rc" -le 1 ] || return 1
   _rc=0
-  awk '
+  ( awk '
     FNR == NR {
       if ($0 !~ /^[0-9]/) next
       h = $0; op = h; gsub(/[0-9,]/, "", op)
@@ -1121,10 +1121,10 @@ setup_site_check() {
       if ((FNR in add) && out ~ /(^|[^$])[{][A-Za-z0-9_]+[}]/) bad = 1
     }
     END { exit bad ? 1 : 0 }
-  ' "$_d/bt" "$_d/theirs" || _rc=$?
+  ' "$_d/bt" "$_d/theirs" ) || _rc=$?
   [ "$_rc" -eq 0 ] || return 1
   # (b)
-  git merge-file -p "$_cons" "$_d/base" "$_d/theirs" > "$_d/merged" 2>/dev/null || return 1
+  ( git merge-file -p "$_cons" "$_d/base" "$_d/theirs" ) > "$_d/merged" 2>/dev/null || return 1
   # (c)
   detector_run ssm setup-site-drift.sh --file "$_p" --ours "$_d/merged" "$DIST" "$CONSUMER" "$THEIRS" || return 1
   ssm_ok || return 1
@@ -1140,10 +1140,10 @@ setup_site_merge() { # <core-path> <core-stripped rel> <consumer-rel column> -> 
     return 0
   fi
   _tmp="$_cons.incoming.$$"
-  cp -p "$_cons" "$_tmp" 2>/dev/null && cat "$_d/merged" > "$_tmp" 2>/dev/null \
+  ( cp -p "$_cons" "$_tmp" ) 2>/dev/null && ( cat "$_d/merged" ) > "$_tmp" 2>/dev/null \
     || { rm -f "$_tmp"; return 1; }
   sync_mode_from_theirs "$_r" "$_tmp"
-  mv "$_tmp" "$_cons" 2>/dev/null || { rm -f "$_tmp"; return 1; }
+  ( mv "$_tmp" "$_cons" ) 2>/dev/null || { rm -f "$_tmp"; return 1; }
   return 0
 }
 # ap_staging_refused <subject> <what could not be staged> <rc> <remedy> -- the one spelling of the
@@ -1252,7 +1252,7 @@ ap_write_marker() {
     return 0
   fi
   if [ -f "$APPLYING" ]; then
-    _old="$(cat "$APPLYING" 2>/dev/null)" || _old=""
+    _old="$( ( cat "$APPLYING" ) 2>/dev/null )" || _old=""
     _ob="$(printf '%s\n' "$_old" | sed -n 's/^base:[[:space:]]*//p' | head -1)"
     _bt="$(git -C "$DIST" rev-parse -q --verify "${BASE}:core" 2>/dev/null)"
     if [ -n "$_ob" ] && [ -n "$_bt" ] \
@@ -1315,7 +1315,7 @@ ap_write_marker() {
     case "${NL_CH}${_sited}${NL_CH}" in *"${NL_CH}${_p}${NL_CH}"*) continue ;; esac
     case "${NL_CH}${_keep}${NL_CH}" in *"${_tab}${_c}${NL_CH}"*) continue ;; esac
     [ -e "$CONSUMER/$_c" ] || continue
-    _h="$(git hash-object "$CONSUMER/$_c" 2>/dev/null)" || _h=""
+    _h="$( ( git hash-object "$CONSUMER/$_c" ) 2>/dev/null )" || _h=""
     _m=644; [ -x "$CONSUMER/$_c" ] && _m=755
     _rows="${_rows}classify: ${_h:--} ${_m}${_tab}${_c}${NL_CH}"
   done
@@ -1356,7 +1356,7 @@ ap_write_marker() {
     fi
     [ "$_tsent" != refused ] || printf 'template-hashes: refused\n'
   } | cat > "$_tmp" 2>/dev/null || _rc=$?
-  [ "$_rc" -eq 0 ] && { mv -f "$_tmp" "$APPLYING" 2>/dev/null || _rc=$?; }
+  [ "$_rc" -eq 0 ] && { ( mv -f "$_tmp" "$APPLYING" ) 2>/dev/null || _rc=$?; }
   if [ "$_rc" -ne 0 ]; then
     rm -f "$_tmp" 2>/dev/null
     say DECISION applying-marker-unwritten "${APPLYING#"$CONSUMER"/}" "the in-flight marker could not be written (exit ${_rc}), so the fixture suite will not block on this mid-pull tree and \`--finish\` has no record of which handed-back merges were still untouched. Check that .claude/ is writable and that no file-size limit is set, then re-run apply with the same four arguments."
@@ -1425,7 +1425,7 @@ tp_remedy_json="Run the settings reconcile, which is the one program that owns t
 # tp_rec_line <consumer-rel> -> the `template: ` line for the file as it stands now ("-" unreadable).
 tp_rec_line() {
   local _h _m=644
-  _h="$(git hash-object "$CONSUMER/$1" 2>/dev/null)" || _h=""
+  _h="$( ( git hash-object "$CONSUMER/$1" ) 2>/dev/null )" || _h=""
   [ -x "$CONSUMER/$1" ] && _m=755
   printf 'template: %s %s\t%s' "${_h:--}" "$_m" "$1"
 }
@@ -1438,20 +1438,20 @@ tp_json_test() {
   local _d _rc=0 _pa="" _l
   TP_JT=refused; TP_JW=""; TP_JR=""
   [ -f "$SELF/settings-merge.sh" ] || { TP_JW="reconcile/settings-merge.sh is not beside this apply.sh (version skew or a partial copy of reconcile/)"; return 0; }
-  [ -n "$AP_TMP" ] && _d="$AP_TMP/tpj" && mkdir -p "$_d" 2>/dev/null || { TP_JW="no staging directory"; return 0; }
-  git -C "$DIST" show "${THEIRS}:$1" > "$_d/template" 2>/dev/null || { TP_JW="\`${THEIRS}:$1\` could not be read"; return 0; }
+  [ -n "$AP_TMP" ] && _d="$AP_TMP/tpj" && ( mkdir -p "$_d" ) 2>/dev/null || { TP_JW="no staging directory"; return 0; }
+  ( git -C "$DIST" show "${THEIRS}:$1" ) > "$_d/template" 2>/dev/null || { TP_JW="\`${THEIRS}:$1\` could not be read"; return 0; }
   if [ "${3:-}" != noprior ]; then
-    if git -C "$DIST" show "${BASE}:$1" > "$_d/prior" 2>/dev/null; then
+    if ( git -C "$DIST" show "${BASE}:$1" ) > "$_d/prior" 2>/dev/null; then
       _pa="$_d/prior"
     else
       # No prior is right only when the path is absent at a base that resolves.
-      git -C "$DIST" rev-parse -q --verify "${BASE}^{commit}" > /dev/null 2>&1 || { TP_JW="the base \`${BASE}\` does not resolve in the distribution, so \`${BASE}:$1\` could not be read"; return 0; }
+      ( git -C "$DIST" rev-parse -q --verify "${BASE}^{commit}" ) > /dev/null 2>&1 || { TP_JW="the base \`${BASE}\` does not resolve in the distribution, so \`${BASE}:$1\` could not be read"; return 0; }
     fi
   fi
   rm -f "$_d/settings.json" 2>/dev/null
-  cp -p "$CONSUMER/$2" "$_d/settings.json" 2>/dev/null || { TP_JW="the consumer's $2 could not be copied"; return 0; }
+  ( cp -p "$CONSUMER/$2" "$_d/settings.json" ) 2>/dev/null || { TP_JW="the consumer's $2 could not be copied"; return 0; }
   # stdin closed: template_scan calls this inside a `read` loop over the staged rows.
-  bash "$SELF/settings-merge.sh" --consumer "$_d/settings.json" --template "$_d/template" ${_pa:+--prior-template "$_pa"} < /dev/null > "$_d/out" 2> "$_d/err" || _rc=$?
+  ( bash "$SELF/settings-merge.sh" --consumer "$_d/settings.json" --template "$_d/template" ${_pa:+--prior-template "$_pa"} ) < /dev/null > "$_d/out" 2> "$_d/err" || _rc=$?
   if [ "$_rc" -ne 0 ]; then
     TP_JW="settings-merge.sh exited ${_rc}: $(sed -n '1p' "$_d/err" 2>/dev/null | tr '\t' ' ')"
     return 0
@@ -1459,7 +1459,7 @@ tp_json_test() {
   while IFS= read -r _l; do
     case "$_l" in "settings-merge: filled "*|"settings-merge: replaced "*) TP_JR="${TP_JR:+${TP_JR} }[${_l}]" ;; esac
   done < "$_d/out"
-  if cmp -s "$_d/settings.json" "$CONSUMER/$2"; then TP_JT=equal; else TP_JT=differs; fi
+  if ( cmp -s "$_d/settings.json" "$CONSUMER/$2" ); then TP_JT=equal; else TP_JT=differs; fi
   return 0
 }
 # template_scan -- ordinary run only. Rows, TP_LINES for ap_write_marker, TP_SCANNED=1 on a scan
@@ -1520,7 +1520,7 @@ tp_settings_scan() {
   case "$TP_JT" in
     equal) return 0 ;;
     differs)
-      _o="$(bash "$SELF/settings-merge.sh" --consumer "$CONSUMER/$_c" --template "$AP_TMP/tpj/template" --check < /dev/null 2> /dev/null)" || _o=""
+      _o="$( ( bash "$SELF/settings-merge.sh" --consumer "$CONSUMER/$_c" --template "$AP_TMP/tpj/template" --check ) < /dev/null 2> /dev/null )" || _o=""
       while IFS= read -r _l; do
         case "$_l" in "enabledPlugins: "*|"settings-merge: filled "*) _what="${_what} [${_l}]" ;; esac
       done <<EOF
@@ -1532,7 +1532,7 @@ EOF
       TP_LINES="${TP_LINES}$(tp_rec_line "$_c")${NL_CH}"
       return 0 ;;
   esac
-  git -C "$DIST" cat-file -e "${THEIRS}:${_tm}" 2> /dev/null || return 0
+  ( git -C "$DIST" cat-file -e "${THEIRS}:${_tm}" ) 2> /dev/null || return 0
   # A file settings-merge.sh refuses (not a JSON object, JSONC, a key of the wrong type) is refused on
   # every pull, and deleting its template: line clears one pull only, so it is silent. settings-merge.sh
   # exits 1 for a refused file and for its own failures alike, so the CONTROL decides: the same merge
@@ -1541,7 +1541,7 @@ EOF
   case "$TP_JW" in
     "settings-merge.sh exited "*)
       printf '{}\n' > "$AP_TMP/tpj/ctl.json" 2> /dev/null \
-        && bash "$SELF/settings-merge.sh" --consumer "$AP_TMP/tpj/ctl.json" --template "$AP_TMP/tpj/template" < /dev/null > /dev/null 2>&1 \
+        && ( bash "$SELF/settings-merge.sh" --consumer "$AP_TMP/tpj/ctl.json" --template "$AP_TMP/tpj/template" ) < /dev/null > /dev/null 2>&1 \
         && return 0
       TP_JW="${TP_JW}; the same merge into an empty {} failed too, so the engine, not this file, refused" ;;
   esac
@@ -1661,7 +1661,7 @@ finish_template_unmerged() {
         continue ;;
     esac
     [ -e "$CONSUMER/$_c" ] || continue
-    _now="$(git hash-object "$CONSUMER/$_c" 2>/dev/null)" || _now=""
+    _now="$( ( git hash-object "$CONSUMER/$_c" ) 2>/dev/null )" || _now=""
     _nm=644; [ -x "$CONSUMER/$_c" ] && _nm=755
     if [ "$_h" = "-" ] || [ -z "$_now" ]; then
       say WORKLIST finish-template-unverified "$_c" "handed back as a template merge, and its blob could not be read $([ "$_h" = "-" ] && printf 'when the apply recorded it' || printf 'now'), so whether the merge was done is UNKNOWN and the stamp is not advanced. Make the file readable, then re-run --finish."
@@ -1747,7 +1747,7 @@ exec_audit() {
 # ap_ks_added <diff> -- the skill names the CONSUMER side carries and theirs does not.
 ap_ks_diff() {
   ap_d=""; ap_drc=staging-failed
-  if [ -n "$AP_TMP" ] && git -C "$DIST" show "${THEIRS}:core/${1}" > "$AP_TMP/theirs" 2>/dev/null; then
+  if [ -n "$AP_TMP" ] && ( git -C "$DIST" show "${THEIRS}:core/${1}" ) > "$AP_TMP/theirs" 2>/dev/null; then
     ap_d="$(ap_pdiff "$AP_TMP/theirs" "$2" 2>/dev/null)"; ap_drc=$?
   fi
   return 0
@@ -1817,8 +1817,8 @@ stray_sweep() {
     d="${f%/*}"; d="${d##*/}"
     case "${f##*/}" in "$d".incoming.*) ;; *) continue ;; esac
     case "${f##*/"$d".incoming.}" in ''|*[!0-9]*) continue ;; esac
-    git -C "$DIST" cat-file -e "${THEIRS}:core/scripts/${d}" 2>/dev/null || continue
-    rm -f "$f" && say RESOLVED stray-removed "${f#"$CONSUMER"/}" "a staging file an older engine left inside the directory; no release ships it"
+    ( git -C "$DIST" cat-file -e "${THEIRS}:core/scripts/${d}" ) 2>/dev/null || continue
+    ( rm -f "$f" ) && say RESOLVED stray-removed "${f#"$CONSUMER"/}" "a staging file an older engine left inside the directory; no release ships it"
   done
 }
 
@@ -1830,11 +1830,11 @@ stray_sweep() {
 manifest_dests() { # -> consumer-relative destinations declared under scripts/ai-dlc/
   local _decls _decl _ls _rc=0 IFS='
 '
-  _decls="$(awk '
+  _decls="$( ( awk '
     /^core_manifest:/ {f=1; next}
     f && /^[ \t]*-[ \t]+/ { v=$0; sub(/^[ \t]*-[ \t]+/,"",v); sub(/[ \t]+$/,"",v); sub(/^core\//,"",v); if (v ~ /^scripts\/ai-dlc\//) print v; next }
     f && /^[^ \t]/ { f=0 }
-  ' "$SELF/setup-sites.md" 2>/dev/null)" || return 4
+  ' "$SELF/setup-sites.md" ) 2>/dev/null )" || return 4
   set -f
   for _decl in $_decls; do
     case "$_decl" in
@@ -1842,7 +1842,7 @@ manifest_dests() { # -> consumer-relative destinations declared under scripts/ai
       scripts/ai-dlc/\*)
         # RECURSIVE: a directory under core/scripts/ is its files. Listed one level deep, the directory itself came
         # back as a member, and the loops below wrote a tree listing into it and then called it missing.
-        _ls="$(git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$THEIRS" -- core/scripts/ 2>/dev/null)" || { _rc=4; continue; }
+        _ls="$( ( git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$THEIRS" -- core/scripts/ ) 2>/dev/null )" || { _rc=4; continue; }
         printf '%s\n' "$_ls" | sed -n 's#^core/scripts/#scripts/ai-dlc/#p' || _rc=4 ;;
       # A literal entry passes through, so a future single-file entry still works.
       *) printf '%s\n' "$_decl" ;;
@@ -1910,7 +1910,7 @@ if [ "$PR_REUSE_OK" = 1 ] && [ -n "$DT_DIR" ] && pk_fetch "$PR_RUN/raw" "$DT_DIR
   ap_timing preclassify.sh "$_ap_t0" reused
   PC="$(cat "$DT_DIR/pc.out")" || PC_RC=125
 else
-PC="$(bash "$SELF/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>/dev/null)"
+PC="$( ( bash "$SELF/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" ) 2>/dev/null )"
 PC_RC=$?
 ap_timing preclassify.sh "$_ap_t0" ran
 fi
@@ -2301,14 +2301,14 @@ vd_join() {
   case "${VD_LISTED:-0}" in ''|*[!0-9]*) VD_LISTED=0 ;; esac
   if { [ -n "${VD_MOVED:-}" ] || [ "${VD_ALL:-0}" = 1 ]; } && [ "$VD_LISTED" -gt 0 ]; then
     _vr="${4%/*}"
-    if ! _vt="$(mktemp -d "${TMPDIR:-/tmp}/vd-join.XXXXXX" 2>/dev/null)"; then
+    if ! _vt="$( ( mktemp -d "${TMPDIR:-/tmp}/vd-join.XXXXXX" ) 2>/dev/null )"; then
       _vt=""; _ve="could not create a scratch directory for the scope classifier"
     else
-      mkdir -p "$_vt/scripts" "$_vt/schemas" 2>/dev/null
+      ( mkdir -p "$_vt/scripts" "$_vt/schemas" ) 2>/dev/null
       _vc="$_vt/scripts/check-owed-derivations.sh"
-      if git -C "$1" show "${3}:core/scripts/check-owed-derivations.sh" > "$_vc" 2>/dev/null \
-         && git -C "$1" show "${3}:core/scripts/sprint-status.sh" > "$_vt/scripts/sprint-status.sh" 2>/dev/null \
-         && git -C "$1" show "${3}:core/schemas/sprint-status.json" > "$_vt/schemas/sprint-status.json" 2>/dev/null; then
+      if ( git -C "$1" show "${3}:core/scripts/check-owed-derivations.sh" ) > "$_vc" 2>/dev/null \
+         && ( git -C "$1" show "${3}:core/scripts/sprint-status.sh" ) > "$_vt/scripts/sprint-status.sh" 2>/dev/null \
+         && ( git -C "$1" show "${3}:core/schemas/sprint-status.json" ) > "$_vt/schemas/sprint-status.json" 2>/dev/null; then
         :
       elif [ -f "$_vr/scripts/ai-dlc/check-owed-derivations.sh" ]; then
         # A distribution that does not carry the classifier at <theirs> cannot be the one that
@@ -2323,18 +2323,18 @@ vd_join() {
         # Every LISTED file, root-relative, one per line: the classifier refuses a blank line, and
         # `find` never emits one, so the input is exactly the listing. find's own status is not read (one
         # unreadable directory sets it); a listing cut short is caught by the count of answers below.
-        find "$4" -type f -name '*.md' > "$_vt/all" 2>/dev/null
-        if ! awk -v r="$_vr/" 'index($0, r) == 1 { print substr($0, length(r) + 1) }' "$_vt/all" > "$_vt/rel" 2>/dev/null; then
+        ( find "$4" -type f -name '*.md' ) > "$_vt/all" 2>/dev/null
+        if ! ( awk -v r="$_vr/" 'index($0, r) == 1 { print substr($0, length(r) + 1) }' "$_vt/all" ) > "$_vt/rel" 2>/dev/null; then
           _ve="could not write the artifact listing for the scope classifier"
         else
-          AI_DLC_PROJECT_ROOT="$_vr" bash "$_vc" --scope-batch \
+          ( AI_DLC_PROJECT_ROOT="$_vr" bash "$_vc" --scope-batch ) \
             < "$_vt/rel" > "$_vt/cls" 2> "$_vt/cls.err"
           _vrc=$?
           if [ "$_vrc" -ne 0 ]; then
             _ve="the scope classifier (check-owed-derivations.sh --scope-batch, from ${3}) exited ${_vrc}: $(head -2 "$_vt/cls.err" | tr '\n' ' ')"
           elif [ "$(awk 'END { print NR + 0 }' "$_vt/cls")" -ne "$VD_LISTED" ]; then
             _ve="the scope classifier answered for $(awk 'END { print NR + 0 }' "$_vt/cls") of ${VD_LISTED} listed artifact file(s)"
-          elif ! awk -F'\t' -v r="$_vr/" '$1 == "CURRENT" || $1 == "LIVING" { print r substr($0, length($1) + 2) }' "$_vt/cls" > "$_vt/kept" 2>/dev/null; then
+          elif ! ( awk -F'\t' -v r="$_vr/" '$1 == "CURRENT" || $1 == "LIVING" { print r substr($0, length($1) + 2) }' "$_vt/cls" ) > "$_vt/kept" 2>/dev/null; then
             _ve="could not write the list of the current sprint's and the living artifact files"
           else
             # Every number the rows print, and VD_FILES, describes only the kept files from here on. VD_LISTED is counted from
@@ -2483,7 +2483,7 @@ fi
         # and the line below then overwrote the schema with theirs: the consumer's skill gone from
         # both places. A refile that did not write the extension now leaves the schema as it is.
         ks_rc=0
-        python3 -c '
+        ( python3 -c '
 import json, os, sys
 path = sys.argv[1]; new = sys.argv[2:]
 cur = []
@@ -2493,7 +2493,7 @@ if os.path.isfile(path):
     except Exception: cur = []
 merged = list(dict.fromkeys([str(x) for x in cur] + new))
 open(path, "w").write(json.dumps({"known_skills": merged}, indent=2) + "\n")
-' "$ext" $added || ks_rc=$?
+' "$ext" $added ) || ks_rc=$?
         if [ "$ks_rc" -ne 0 ]; then
           say DECISION drift "$rel" "the refile could not write extensions/known-skills.json (python3 exited ${ks_rc}), so the schema was NOT reverted and its in-place entries are still the only record of them. Fix what stopped it, then ${reapply_remedy}"
           mech_fail=$((mech_fail+1)); continue
@@ -2986,7 +2986,7 @@ for dest in $(manifest_dests); do
   # a LITERAL entry is passed through unexpanded, and a literal naming a file THEIRS
   # does not ship is a distribution inconsistency. Treating that as a mechanical failure
   # HERE would block a pull over a defect the consumer cannot fix and did not cause.
-  git -C "$DIST" cat-file -e "${THEIRS}:core/scripts/${base}" 2>/dev/null || continue
+  ( git -C "$DIST" cat-file -e "${THEIRS}:core/scripts/${base}" ) 2>/dev/null || continue
 
   # 1. Place it if the changed-files pass did not. Never overwrite: a file already
   #    at the new path was written by that pass from this same THEIRS.
@@ -3062,7 +3062,7 @@ fi
 declared_bad=0
 for dest in $(manifest_dests); do
   base="${dest#scripts/ai-dlc/}"
-  git -C "$DIST" cat-file -e "${THEIRS}:core/scripts/${base}" 2>/dev/null || continue
+  ( git -C "$DIST" cat-file -e "${THEIRS}:core/scripts/${base}" ) 2>/dev/null || continue
   target="$CONSUMER/$dest"
   if [ ! -f "$target" ]; then
     say DECISION declared-missing "$dest" \
@@ -3170,7 +3170,7 @@ scaffold_ignore_check() { # <consumer-relative path> <scaffolded|preserved>
 CW_LC='core/skills/ai-dlc/layer-contract.yaml'
 CW_REL="$(git -C "$DIST" show "${THEIRS}:${CW_LC}" 2>/dev/null \
   | sed -n 's/^consumer_crosswalk_file:[[:space:]]*//p' | head -1 | sed 's/[[:space:]]*$//')"
-if ! git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" 2>/dev/null; then
+if ! ( git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" ) 2>/dev/null; then
   : # THEIRS predates the layer contract; there is no declared crosswalk file to create.
 elif [ -z "$CW_REL" ]; then
   say DECISION crosswalk-undeclared "core/skills/ai-dlc/layer-contract.yaml" \
@@ -3180,7 +3180,7 @@ elif [ ! -f "$CONSUMER/$CW_REL" ]; then
   cw_tpl="core/skills/ai-dlc/templates/$(basename "$CW_REL")"
   cw_tmp="$CONSUMER/$CW_REL.incoming.$$"
   mkdir -p "$(dirname "$CONSUMER/$CW_REL")" 2>/dev/null || true
-  if git -C "$DIST" show "${THEIRS}:${cw_tpl}" > "$cw_tmp" 2>/dev/null && [ -s "$cw_tmp" ]; then
+  if ( git -C "$DIST" show "${THEIRS}:${cw_tpl}" ) > "$cw_tmp" 2>/dev/null && [ -s "$cw_tmp" ]; then
     mv "$cw_tmp" "$CONSUMER/$CW_REL"
     say RESOLVED crosswalk-scaffold "$CW_REL" \
       "created from ${cw_tpl}; the contract declares this path and nothing was there. It is YOURS from here — no pull writes to it again, and the branch above is why: this driver only ever creates it when absent."
@@ -3201,7 +3201,7 @@ fi
 # create-once file scaffolded only by install.sh reaches no consumer that already installed.
 MC_REL="$(git -C "$DIST" show "${THEIRS}:${CW_LC}" 2>/dev/null \
   | sed -n 's/^consumer_machinery_file:[[:space:]]*//p' | head -1 | sed 's/[[:space:]]*$//')"
-if ! git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" 2>/dev/null; then
+if ! ( git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" ) 2>/dev/null; then
   : # THEIRS predates the layer contract; nothing declared, nothing to scaffold.
 elif [ -z "$MC_REL" ]; then
   : # THEIRS predates the machinery declaration specifically. Not a failure -- the key
@@ -3211,7 +3211,7 @@ elif [ ! -f "$CONSUMER/$MC_REL" ]; then
   mc_tpl="core/skills/ai-dlc/templates/$(basename "$MC_REL")"
   mc_tmp="$CONSUMER/$MC_REL.incoming.$$"
   mkdir -p "$(dirname "$CONSUMER/$MC_REL")" 2>/dev/null || true
-  if git -C "$DIST" show "${THEIRS}:${mc_tpl}" > "$mc_tmp" 2>/dev/null && [ -s "$mc_tmp" ]; then
+  if ( git -C "$DIST" show "${THEIRS}:${mc_tpl}" ) > "$mc_tmp" 2>/dev/null && [ -s "$mc_tmp" ]; then
     mv "$mc_tmp" "$CONSUMER/$MC_REL"
     say RESOLVED machinery-scaffold "$MC_REL" \
       "created from ${mc_tpl}; the contract declares this path and nothing was there. It is YOURS from here — no pull writes it again. Declare which of your scripts are ai-dlc machinery, or leave the literal 'none' if this project has none of its own."
@@ -3230,7 +3230,7 @@ fi
 # scoping as the two blocks above.
 PC_REL="$(git -C "$DIST" show "${THEIRS}:${CW_LC}" 2>/dev/null \
   | sed -n 's/^consumer_pr_class_file:[[:space:]]*//p' | head -1 | sed 's/[[:space:]]*$//')"
-if ! git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" 2>/dev/null; then
+if ! ( git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" ) 2>/dev/null; then
   : # THEIRS predates the layer contract; nothing declared, nothing to scaffold.
 elif [ -z "$PC_REL" ]; then
   : # THEIRS predates the PR-class declaration specifically. The audit's own arm is silent
@@ -3239,7 +3239,7 @@ elif [ ! -f "$CONSUMER/$PC_REL" ]; then
   pc_tpl="core/skills/ai-dlc/templates/$(basename "$PC_REL")"
   pc_tmp="$CONSUMER/$PC_REL.incoming.$$"
   mkdir -p "$(dirname "$CONSUMER/$PC_REL")" 2>/dev/null || true
-  if git -C "$DIST" show "${THEIRS}:${pc_tpl}" > "$pc_tmp" 2>/dev/null && [ -s "$pc_tmp" ]; then
+  if ( git -C "$DIST" show "${THEIRS}:${pc_tpl}" ) > "$pc_tmp" 2>/dev/null && [ -s "$pc_tmp" ]; then
     mv "$pc_tmp" "$CONSUMER/$PC_REL"
     say RESOLVED pr-class-scaffold "$PC_REL" \
       "created from ${pc_tpl}; the contract declares this path and nothing was there. It is YOURS from here — no pull writes it again. Declare your trunk's classes and the validators each owes, or leave the literal 'none': until you do, 'validate-cycle-commits.sh --audit-trunk' prints a worklist line and audits nothing."
@@ -3258,7 +3258,7 @@ fi
 # with the same scoping as the three blocks above.
 SF_REL="$(git -C "$DIST" show "${THEIRS}:${CW_LC}" 2>/dev/null \
   | sed -n 's/^consumer_story_fields_file:[[:space:]]*//p' | head -1 | sed 's/[[:space:]]*$//')"
-if ! git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" 2>/dev/null; then
+if ! ( git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" ) 2>/dev/null; then
   : # THEIRS predates the layer contract; nothing declared, nothing to scaffold.
 elif [ -z "$SF_REL" ]; then
   : # THEIRS predates the story-field declaration specifically. The derive's own arm is silent
@@ -3267,7 +3267,7 @@ elif [ ! -f "$CONSUMER/$SF_REL" ]; then
   sf_tpl="core/skills/ai-dlc/templates/$(basename "$SF_REL")"
   sf_tmp="$CONSUMER/$SF_REL.incoming.$$"
   mkdir -p "$(dirname "$CONSUMER/$SF_REL")" 2>/dev/null || true
-  if git -C "$DIST" show "${THEIRS}:${sf_tpl}" > "$sf_tmp" 2>/dev/null && [ -s "$sf_tmp" ]; then
+  if ( git -C "$DIST" show "${THEIRS}:${sf_tpl}" ) > "$sf_tmp" 2>/dev/null && [ -s "$sf_tmp" ]; then
     mv "$sf_tmp" "$CONSUMER/$SF_REL"
     say RESOLVED story-fields-scaffold "$SF_REL" \
       "created from ${sf_tpl}; the contract declares this path and nothing was there. It is YOURS from here — no pull writes it again. List the story-entry fields this project DERIVES from its story files, or leave the literal 'none': until you do, 'sprint-status.sh derive-stories' prints a worklist line and derives only \`status\`, which comes from the schema and is not declarable."
@@ -3286,7 +3286,7 @@ fi
 # with the same scoping as the four blocks above.
 AP_REL="$(git -C "$DIST" show "${THEIRS}:${CW_LC}" 2>/dev/null \
   | sed -n 's/^consumer_artifact_paths_file:[[:space:]]*//p' | head -1 | sed 's/[[:space:]]*$//')"
-if ! git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" 2>/dev/null; then
+if ! ( git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" ) 2>/dev/null; then
   : # THEIRS predates the layer contract; nothing declared, nothing to scaffold.
 elif [ -z "$AP_REL" ]; then
   : # THEIRS predates the artifact-paths declaration specifically. Rule 4 is silent in that
@@ -3295,7 +3295,7 @@ elif [ ! -f "$CONSUMER/$AP_REL" ]; then
   ap_tpl="core/skills/ai-dlc/templates/$(basename "$AP_REL")"
   ap_tmp="$CONSUMER/$AP_REL.incoming.$$"
   mkdir -p "$(dirname "$CONSUMER/$AP_REL")" 2>/dev/null || true
-  if git -C "$DIST" show "${THEIRS}:${ap_tpl}" > "$ap_tmp" 2>/dev/null && [ -s "$ap_tmp" ]; then
+  if ( git -C "$DIST" show "${THEIRS}:${ap_tpl}" ) > "$ap_tmp" 2>/dev/null && [ -s "$ap_tmp" ]; then
     mv "$ap_tmp" "$CONSUMER/$AP_REL"
     say RESOLVED artifact-paths-scaffold "$AP_REL" \
       "created from ${ap_tpl}; the contract declares this path and nothing was there. It is YOURS from here — no pull writes it again. Declare the artifact kinds and any extra area roots this project uses, or leave the literal 'none': until you do, rule 4 of artifact-path-grammar.md (kind comes from a declared closed set) has nothing to check against. The other four rules do not depend on it."
@@ -3314,7 +3314,7 @@ fi
 # same scoping as the five blocks above.
 SS_REL="$(git -C "$DIST" show "${THEIRS}:${CW_LC}" 2>/dev/null \
   | sed -n 's/^consumer_smoke_surface_file:[[:space:]]*//p' | head -1 | sed 's/[[:space:]]*$//')"
-if ! git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" 2>/dev/null; then
+if ! ( git -C "$DIST" cat-file -e "${THEIRS}:${CW_LC}" ) 2>/dev/null; then
   : # THEIRS predates the layer contract; nothing declared, nothing to scaffold.
 elif [ -z "$SS_REL" ]; then
   : # THEIRS predates the smoke-surface declaration specifically. The smoke arms fall back to
@@ -3323,7 +3323,7 @@ elif [ ! -f "$CONSUMER/$SS_REL" ]; then
   ss_tpl="core/skills/ai-dlc/templates/$(basename "$SS_REL")"
   ss_tmp="$CONSUMER/$SS_REL.incoming.$$"
   mkdir -p "$(dirname "$CONSUMER/$SS_REL")" 2>/dev/null || true
-  if git -C "$DIST" show "${THEIRS}:${ss_tpl}" > "$ss_tmp" 2>/dev/null && [ -s "$ss_tmp" ]; then
+  if ( git -C "$DIST" show "${THEIRS}:${ss_tpl}" ) > "$ss_tmp" 2>/dev/null && [ -s "$ss_tmp" ]; then
     mv "$ss_tmp" "$CONSUMER/$SS_REL"
     say RESOLVED smoke-surface-scaffold "$SS_REL" \
       "created from ${ss_tpl}; the contract declares this path and nothing was there. It is YOURS from here — no pull writes it again. It is comments only: until you write the git pathspecs of this project's smoke surface, or a lone 'none', 'validate-handoff-evidence.sh' prints 'SKIP SMOKE-SURFACE (empty ...)' and checks no smoke coverage. Commit it between sprints: a story whose range edits it refuses smoke-surface-edited."
@@ -3432,7 +3432,7 @@ dd_placeholder_ignored() {
   _f="${_k%:*}"
   [ -n "$_f" ] && [ "$_f" != "$_k" ] || return 1
   # check-ignore without --no-index never reports a TRACKED path, so one call is both "ignored" and "untracked".
-  git -C "$CONSUMER" -c core.excludesFile= check-ignore -q -- "$_f" 2>/dev/null
+  ( git -C "$CONSUMER" -c core.excludesFile= check-ignore -q -- "$_f" ) 2>/dev/null
 }
 DD_FOLDED=0
 dd_rc=""; dd_unas=""   # read below by the held moved-path row, whether or not the helper ran
@@ -3450,7 +3450,7 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
       set +f
     fi
     if [ -z "$DD_LOG" ]; then
-      _dts="$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null)" || _dts=""
+      _dts="$( ( date -u +%Y%m%dT%H%M%SZ ) 2>/dev/null )" || _dts=""
       DD_LOG="reconcile-log-${_dts}.md"
     fi
     if ! dd_log_shape "$DD_LOG"; then
@@ -3459,7 +3459,7 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
     else
       say NOTE reconcile-log-name "_bmad-output/ai-dlc-update/${DD_LOG}" "write this pull's reconcile log at exactly this path: the owed-derivations record, when this run appends a row, carries this name in its last field so the reader's OPEN line points at the log you write."
       _ap_t0="$SECONDS"
-      dd_out="$(unset VD_ALL; bash "$DD_HELPER" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" --record-owed "$DD_RECORD" --log-name "$DD_LOG" 2>&1)"
+      dd_out="$(unset VD_ALL; ( bash "$DD_HELPER" "$DIST" "$BASE" "$CONSUMER" "$THEIRS" --record-owed "$DD_RECORD" --log-name "$DD_LOG" ) 2>&1)"
       dd_rc=$?
       ap_timing derivation-differential.sh "$_ap_t0" ran
       # THE DIFFERENTIAL'S INFO, NOTE, UNASSESSABLE AND SUMMARY ROWS REACH THE MANIFEST, on every exit, as NOTE rows:
@@ -3496,7 +3496,7 @@ if [ -d "$VD_ART" ] && [ -f "$VD_VALIDATOR" ]; then
             # decisions, stays the model-adjudicated `derivation-unassessable` NOTE.
             if [ -n "$PR_RUN" ] && dd_placeholder_ignored "$_ddk" "$_ddd"; then
               say NOTE derivation-placeholder-ignored "$_ddk" "$_ddd"
-              _ddh="$(git hash-object --no-filters -- "$CONSUMER/${_ddk%:*}" 2>/dev/null)" || _ddh=""
+              _ddh="$( ( git hash-object --no-filters -- "$CONSUMER/${_ddk%:*}" ) 2>/dev/null )" || _ddh=""
               pr_decide derivation-placeholder-ignored "$_ddk" "${_ddh:--}" script noop "the carrier file is git-ignored and untracked and its fence is the role files' placeholder command, refused by the allowlist on both sides"
             else
               say NOTE derivation-unassessable "$_ddk" "$_ddd"
@@ -3660,8 +3660,8 @@ finish_identity() {
 finish_verify_tree() {
   local _fv_rows _fv_rc _fv_st _fv_path _fv_cons _fv_bucket _fv_sc _fv_bt _fv_st_t _fv_sited _fv_ss_rc _fv_ss_rows
   local _fv_stamp="$CONSUMER/.claude/.ai-dlc-version" _fv_why="" _fv_done=0
-  git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" >/dev/null 2>&1 || return 0
-  if ! git -C "$DIST" rev-parse -q --verify "${BASE}^{commit}" >/dev/null 2>&1; then
+  ( git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" ) >/dev/null 2>&1 || return 0
+  if ! ( git -C "$DIST" rev-parse -q --verify "${BASE}^{commit}" ) >/dev/null 2>&1; then
     _fv_why="\`${BASE}\` is not a commit in ${DIST}"
   elif [ ! -f "$_fv_stamp" ]; then
     _fv_why="there is no version stamp, so nothing records the base this tree was installed at"
@@ -3697,7 +3697,7 @@ finish_verify_tree() {
     return 0
   fi
   _ap_t0="$SECONDS"
-  _fv_rows="$(bash "$SELF/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" 2>/dev/null)"; _fv_rc=$?
+  _fv_rows="$( ( bash "$SELF/preclassify.sh" "$DIST" "$BASE" "$THEIRS" "$CONSUMER" ) 2>/dev/null )"; _fv_rc=$?
   ap_timing preclassify.sh "$_ap_t0" ran
   if [ "$_fv_rc" -ne 0 ]; then
     say WORKLIST finish-unverified-tree "" "preclassify.sh exited ${_fv_rc}, so which files are still at base is UNKNOWN and the stamp is not advanced. Re-run it by hand with the same four arguments and fix what it reports, then re-run --finish."
@@ -3750,7 +3750,7 @@ finish_verify_tree() {
         case "${NL_CH}${_fv_sited}${NL_CH}" in *"${NL_CH}${_fv_path}${NL_CH}"*)
           _fv_ss_rc=0
           detector_run fvssd setup-site-drift.sh --file "$_fv_path" "$DIST" "$CONSUMER" "$THEIRS" || _fv_ss_rc=$?
-          if [ "$_fv_ss_rc" -eq 0 ] && awk -F'\t' '$1 == "SETUP-SITE-OK" {f=1} END {exit f ? 0 : 1}' "$DT_DIR/fvssd.out" 2>/dev/null; then
+          if [ "$_fv_ss_rc" -eq 0 ] && ( awk -F'\t' '$1 == "SETUP-SITE-OK" {f=1} END {exit f ? 0 : 1}' "$DT_DIR/fvssd.out" ) 2>/dev/null; then
             :
           else
             _fv_ss_rows="$(awk -F'\t' '$1 != "SETUP-SITE-SCANNED" {print $1" "$2}' "$DT_DIR/fvssd.out" 2>/dev/null | paste -sd';' -)"
@@ -3786,8 +3786,8 @@ finish_declared_absent() {
   local _dests _globs _tree _donly _sel _rows _l _p _d _g _f _tab _n=0 IFS="$NL_CH"
   _tab="$(printf '\t')"
   _dests="$(manifest_dests)" || return 4
-  _globs="$(awk '/^core_manifest:/ {f=1; next} f && /^[ \t]*-[ \t]+/ {sub(/^[ \t]*-[ \t]+/, ""); sub(/[ \t]+$/, ""); print; next} f && /^[^ \t]/ {f=0}' "$SELF/setup-sites.md")" || return 4
-  _tree="$(git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$THEIRS" -- core/ 2>/dev/null)" || return 4
+  _globs="$( ( awk '/^core_manifest:/ {f=1; next} f && /^[ \t]*-[ \t]+/ {sub(/^[ \t]*-[ \t]+/, ""); sub(/[ \t]+$/, ""); print; next} f && /^[^ \t]/ {f=0}' "$SELF/setup-sites.md" ) )" || return 4
+  _tree="$( ( git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$THEIRS" -- core/ ) 2>/dev/null )" || return 4
   # An empty listing is a failed one: the status alone can be lost, and nothing listed would read as nothing missing.
   [ -n "$_tree" ] || return 4
   # manifest_dests lists the scripts with a git call of its own. No script in that list while the manifest declares the
@@ -3840,7 +3840,7 @@ finish_declared_scan() {
 finish_declared_present() {
   local _rest _l _p _d _x _next _sited="" _cmd _how
   # An unresolvable <theirs> is write_stamp()'s `restamp-unresolvable` refusal, as in finish_verify_tree().
-  git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" >/dev/null 2>&1 || return 0
+  ( git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" ) >/dev/null 2>&1 || return 0
   finish_declared_scan
   if [ "$fd_state" != ok ]; then
     say WORKLIST finish-declared-unverified "reconcile/setup-sites.md" "the files the core manifest declares could not be enumerated at \`${THEIRS}\` -- the listing of \`${THEIRS}:core/\` failed, or its core_manifest block is unreadable or names no file that tree ships -- so whether one is missing here is UNKNOWN and the stamp is not advanced. Restore setup-sites.md beside this apply.sh to the same release as apply.sh, check that <dist> is a clone holding \`${THEIRS}\`, then re-run --finish."
@@ -3860,12 +3860,12 @@ finish_declared_present() {
     _p="${_l%%"$(printf '\t')"*}"; _d="${_l#*"$(printf '\t')"}"
     # finish_verify_tree() OWNS a file in the range: its `finish-unapplied` row already names it.
     case "${NL_CH}${fv_unapplied}${NL_CH}" in *"${NL_CH}${_d}${NL_CH}"*) continue ;; esac
-    _x="$(git -C "$DIST" -c core.quotePath=false ls-tree "$THEIRS" -- "$_p" 2>/dev/null)" || _x=""
+    _x="$( ( git -C "$DIST" -c core.quotePath=false ls-tree "$THEIRS" -- "$_p" ) 2>/dev/null )" || _x=""
     case "$_x" in 100755*) _x=" && chmod +x \"${_d}\"" ;; *) _x="" ;; esac
     _next="then re-run --finish."
     # On a tree an earlier run already stamped, no re-run can clear the base row: the restore is recorded and delivered.
     [ "$fv_done" = 1 ] && _next="then run \`pull.sh record ${rec_cmd_args}-- \"${_d}\"\` and deliver: the stamp already reads \`${THEIRS}\`, so a re-run of --finish would not stamp."
-    _cmd="\`mkdir -p \"$(dirname "$_d")\" && git -C \"${DIST}\" show \"${THEIRS}:${_p}\" > \"${_d}\"${_x}\`"
+    _cmd="\`mkdir -p \"$( ( dirname "$_d" ) )\" && git -C \"${DIST}\" show \"${THEIRS}:${_p}\" > \"${_d}\"${_x}\`"
     _how="restore it: ${_cmd}"
     case "${NL_CH}${_sited}${NL_CH}" in *"${NL_CH}${_p}${NL_CH}"*)
       # The leftover-token gate reads the team-role files and no other setup-sited file.
@@ -3923,12 +3923,12 @@ finish_classify_unmerged() {
     return 0
   }
   _tab="$(printf '\t')"
-  if ! grep -q '^classify-hashes: ' "$APPLYING" 2>/dev/null; then
+  if ! ( grep -q '^classify-hashes: ' "$APPLYING" ) 2>/dev/null; then
     [ "${FCU_LIST:-0}" = 1 ] && return 0
     say NOTE finish-classify-unrecorded "${APPLYING#"$CONSUMER"/}" "this marker records no \`classify-hashes:\` line -- it was written by an apply that predates the record -- so whether a file handed back as a semantic merge was ever merged cannot be checked here. Confirm each \`semantic-merge\` row of that run by hand."
     return 0
   fi
-  _ml="$(awk '/^classify: /' "$APPLYING" 2>/dev/null)" || {
+  _ml="$( ( awk '/^classify: /' "$APPLYING" ) 2>/dev/null )" || {
     [ "${FCU_LIST:-0}" = 1 ] && return 0
     say WORKLIST finish-classify-unverified "${APPLYING#"$CONSUMER"/}" "the marker's semantic-merge record could not be read, so whether a handed-back merge is still undone is UNKNOWN and the stamp is not advanced. Make the file readable, then re-run --finish."
     return 0
@@ -3941,7 +3941,7 @@ finish_classify_unmerged() {
     [ -n "$_c" ] && [ "$_c" != "$_l" ] || continue
     _m=""; case "$_h" in *" "*) _m="${_h#* }"; _h="${_h%% *}" ;; esac
     [ -e "$CONSUMER/$_c" ] || continue
-    _now="$(git hash-object "$CONSUMER/$_c" 2>/dev/null)" || _now=""
+    _now="$( ( git hash-object "$CONSUMER/$_c" ) 2>/dev/null )" || _now=""
     _nm=644; [ -x "$CONSUMER/$_c" ] && _nm=755
     if [ "${FCU_LIST:-0}" = 1 ]; then
       if [ "$_h" = "-" ] || [ -z "$_now" ] \
@@ -3989,7 +3989,7 @@ finish_reapply_owed() {
   local _rel=schemas/provenance-block.json _cons _ext _owed _s _added
   # An unresolvable <theirs> is write_stamp()'s `restamp-unresolvable` refusal, as in
   # finish_verify_tree(); a row here would pre-empt it with a withheld row naming the wrong cause.
-  git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" >/dev/null 2>&1 || return 0
+  ( git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" ) >/dev/null 2>&1 || return 0
   _cons="$(consumer_path "$_rel" 2>/dev/null)" || _cons=""
   if [ -n "$_cons" ] && [ -e "$_cons" ]; then
     ap_ks_diff "$_rel" "$_cons"
@@ -4132,7 +4132,7 @@ elif [ -f "$STAMP" ]; then
   #
   # THE IDENTITY OF <theirs> -- `finish_id_mismatch` / `finish_id_note` -- IS DECIDED ONCE, BY
   # finish_identity() ABOVE, before the withholding guard. Both this arm and the tree check read it.
-  if ! theirs_sha="$(git -C "$DIST" rev-parse --short "$THEIRS" 2>/dev/null)" || [ -z "$theirs_sha" ]; then
+  if ! theirs_sha="$( ( git -C "$DIST" rev-parse --short "$THEIRS" ) 2>/dev/null )" || [ -z "$theirs_sha" ]; then
     say DECISION restamp-unresolvable "$STAMP" "\`${THEIRS}\` does not resolve in ${DIST}, so there is no sha to stamp and nothing was written. The stamp is left at ${BASE} and the in-flight marker is left in place. Check the <dist> path and the <theirs> ref -- if you retyped this from a withheld row, note that it prints <dist> and <consumer> as placeholders and passes <theirs> through verbatim."
   elif [ -n "$finish_id_mismatch" ]; then
     say DECISION restamp-identity-mismatch "$STAMP" "${finish_id_mismatch}. Nothing was written: the stamp is left at ${BASE} and \`${APPLYING##*/}\` is left in place, so the fixture suite keeps blocking rather than this tree being declared finished at a ref it does not carry. The two refs differ in \`core/\`, which is the content this pull writes -- a docs-only difference would not have stopped here. Re-run with the ref the withheld row named, or, if you intend to move this tree to \`${THEIRS}\`, run the ordinary apply against it rather than finishing to it."
@@ -4154,8 +4154,8 @@ elif [ -f "$STAMP" ]; then
     say DECISION restamp-identity-unchecked "$STAMP" "the stamp was advanced to \`${THEIRS}\` WITHOUT confirming it is the ref this tree was written from: ${finish_id_note}. Verify by hand that the tree matches before trusting the next pull's merge base, which is computed from this stamp."
   fi
   ver="$(git -C "$DIST" show "${THEIRS}:VERSION" 2>/dev/null || true)"
-  sed -i.bak -E "s/^(commit:).*/\1 ${theirs_sha}/" "$STAMP" 2>/dev/null || true
-  [ -n "$ver" ] && sed -i.bak -E "s/^(version:).*/\1 ${ver}/" "$STAMP" 2>/dev/null || true
+  ( sed -i.bak -E "s/^(commit:).*/\1 ${theirs_sha}/" "$STAMP" ) 2>/dev/null || true
+  [ -n "$ver" ] && ( sed -i.bak -E "s/^(version:).*/\1 ${ver}/" "$STAMP" ) 2>/dev/null || true
   rm -f "$STAMP.bak"
 
   # THE DEFERRED-SLICE CASE. Only here does this run install machinery, so only here may the
@@ -4174,14 +4174,14 @@ elif [ -f "$STAMP" ]; then
     if [ -z "$ver" ]; then
       say DECISION skill-restamp-withheld "$STAMP" "this run carried the deferred machinery slice, but VERSION could not be read at ${THEIRS}, so \`skill_version\` has no value to take. \`skill_commit\` is left with it — half a machinery stamp is a stamp nothing can trust. Set both by hand to theirs, or re-run against a resolvable ref."
     else
-      if grep -q '^skill_version:' "$STAMP" && grep -q '^skill_commit:' "$STAMP"; then
-        sed -i.bak -E "s/^(skill_version:).*/\1 ${ver}/; s/^(skill_commit:).*/\1 ${theirs_sha}/" "$STAMP" 2>/dev/null || true
+      if ( grep -q '^skill_version:' "$STAMP" ) && ( grep -q '^skill_commit:' "$STAMP" ); then
+        ( sed -i.bak -E "s/^(skill_version:).*/\1 ${ver}/; s/^(skill_commit:).*/\1 ${theirs_sha}/" "$STAMP" ) 2>/dev/null || true
         rm -f "$STAMP.bak"
       else
-        awk -v v="$ver" -v s="$theirs_sha" '
+        ( awk -v v="$ver" -v s="$theirs_sha" '
           $0 !~ /^skill_version:/ && $0 !~ /^skill_commit:/ { print }
           /^commit:/ && !ins { print "skill_version: " v; print "skill_commit: " s; ins=1 }
-        ' "$STAMP" > "$STAMP.incoming.$$" 2>/dev/null && mv -f "$STAMP.incoming.$$" "$STAMP"
+        ' "$STAMP" ) > "$STAMP.incoming.$$" 2>/dev/null && ( mv -f "$STAMP.incoming.$$" "$STAMP" )
         rm -f "$STAMP.incoming.$$"
       fi
       got_sv="$(sed -n 's/^skill_version:[[:space:]]*//p' "$STAMP" | head -1)"
@@ -4399,12 +4399,12 @@ for c in cmds:
   # it -- that is the shipped set I13 binds to the template, and the sourced libraries there are
   # the validator's own exemption, not this row's. UNREADABLE TEMPLATE AT THEIRS -> no partition:
   # without the template there is nothing to say a name is absent from, so today's row stands.
-  hr_tmpl="$(git -C "$DIST" show "${THEIRS}:templates/settings.json.template" 2>/dev/null)"; hr_tmpl_rc=$?
+  hr_tmpl="$( ( git -C "$DIST" show "${THEIRS}:templates/settings.json.template" ) 2>/dev/null )"; hr_tmpl_rc=$?
   hr_orphan=""; hr_merge_names=""
   while IFS= read -r _hn; do
     [ -n "$_hn" ] || continue
     if [ "$hr_tmpl_rc" -eq 0 ] \
-       && ! git -C "$DIST" cat-file -e "${THEIRS}:core/hooks/${_hn}" 2>/dev/null; then
+       && ! ( git -C "$DIST" cat-file -e "${THEIRS}:core/hooks/${_hn}" ) 2>/dev/null; then
       case "$hr_tmpl" in
         *"/hooks/${_hn}"[!A-Za-z0-9._-]*) hr_merge_names="${hr_merge_names}${_hn} " ;;
         *)                                 hr_orphan="${hr_orphan}${_hn} " ;;
@@ -4572,7 +4572,7 @@ if [ -f "$TI_RENDERER" ]; then
   # ignore.sh` vs `git rm --cached`), and neither implies the other. Measured: once a path is
   # tracked, `git add -A` and `git commit -a` both capture it with the rule in place.
   if [ -f "$TI_SCHEMA" ] && command -v jq >/dev/null 2>&1 \
-     && git -C "$CONSUMER" rev-parse --git-dir >/dev/null 2>&1; then
+     && ( git -C "$CONSUMER" rev-parse --git-dir ) >/dev/null 2>&1; then
     ti_tracked=""
     ti_pats="$(jq -r '.paths[] | select(.transient) | .ignore // empty' "$TI_SCHEMA" 2>/dev/null)"
     # BL-685: the declared OUT-OF-ROOT patterns are honoured here too, because the renderer puts them
