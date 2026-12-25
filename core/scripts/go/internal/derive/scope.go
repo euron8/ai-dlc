@@ -21,7 +21,21 @@ func rootOf(w base.World, root string) string {
 	if root == "" {
 		root = w.Root
 	}
-	return base.Abs(w.Cwd, root)
+	return resolved(w, root)
+}
+
+// resolved is a path a caller gave as the system resolves it: no link and no ".." left in it, so what is
+// cut from it or compared with it as text is cut from the path the file is at. One that does not resolve
+// is left as given, against the working directory and not cleaned: every read and every command on it
+// then fails as the system fails on it.
+func resolved(w base.World, p string) string {
+	if got, err := base.PhysicalPath(w.FS, w.Cwd, p); err == nil {
+		return got
+	}
+	if strings.HasPrefix(p, "/") {
+		return p
+	}
+	return w.Cwd + "/" + p
 }
 
 // LiveGate picks the live gate of a tree. No gate directory, or no conforming verdict in it, is no gate,

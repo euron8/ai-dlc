@@ -304,12 +304,16 @@ func TestHandoffPathsAndMarkers(t *testing.T) {
 	for _, opt := range [][]basetest.Option{nil, {basetest.Installed()}} {
 		w, c := basetest.World(t, opt...)
 		out := filepath.Join(w.Root, "_bmad-output")
+		driverDir, err := record.HandoffDriverDir(w)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for got, want := range map[string]string{
 			record.HandoffPauseFlagPath(w):   filepath.Join(out, "pipeline-paused.flag"),
 			record.HandoffEntryMarkerPath(w): filepath.Join(out, ".handoff-in-progress"),
 			record.HandoffStampPath(w):       filepath.Join(out, ".handoff-complete"),
 			record.HandoffLogPath(w):         filepath.Join(out, "pipeline-continuation-log.md"),
-			record.HandoffDriverDir(w):       filepath.Join(out, ".driver"),
+			driverDir:                        filepath.Join(out, ".driver"),
 		} {
 			if got != want {
 				t.Errorf("path %s, want %s", got, want)
@@ -366,11 +370,51 @@ func TestHandoffPathsAndMarkers(t *testing.T) {
 			t.Error("a name that is no signal was written")
 		}
 		// the override moves every reader and writer together
-		elsewhere := filepath.Join(t.TempDir(), "drv")
-		c.SetEnv("AI_DLC_DRIVER_DIR", elsewhere)
-		if record.HandoffDriverDir(w) != elsewhere {
-			t.Errorf("driver dir %s under the override", record.HandoffDriverDir(w))
+		// The directory as the system resolves it: the temporary directory is reached through a link here.
+		tmp, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
 		}
+		elsewhere := filepath.Join(tmp, "drv")
+		c.SetEnv("AI_DLC_DRIVER_DIR", elsewhere)
+		if got, err := record.HandoffDriverDir(w); err != nil || got != elsewhere {
+			t.Errorf("driver dir %s %v under the override", got, err)
+		}
+		// The override through a link and a "..": the directory the system resolves. One that does not
+		// resolve is an error, and no signal is written anywhere.
+		if err := os.MkdirAll(filepath.Join(tmp, "far", "deep"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(tmp, "far", "deep"), filepath.Join(tmp, "lnk")); err != nil {
+			t.Fatal(err)
+		}
+		c.SetEnv("AI_DLC_DRIVER_DIR", tmp+"/lnk/../drv")
+		if got, err := record.HandoffDriverDir(w); err != nil || got != filepath.Join(tmp, "far", "drv") {
+			t.Errorf("driver dir %s %v through a link", got, err)
+		}
+		// Directories that are not there yet are made by the first signal, under where the link leads.
+		c.SetEnv("AI_DLC_DRIVER_DIR", tmp+"/lnk/../new/deeper/drv")
+		if err := record.HandoffDriverSignal(w, record.HandoffDriverHandoff); err != nil {
+			t.Errorf("a signal under directories not there yet: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(tmp, "far", "new", "deeper", "drv", record.HandoffDriverHandoff)); err != nil {
+			t.Errorf("the signal is not where the link leads: %v", err)
+		}
+		c.SetEnv("AI_DLC_DRIVER_DIR", "/")
+		if got, err := record.HandoffDriverDir(w); err != nil || got != "/" {
+			t.Errorf("driver dir %q %v for the root directory", got, err)
+		}
+		c.SetEnv("AI_DLC_DRIVER_DIR", tmp+"/nope/../drv")
+		if got, err := record.HandoffDriverDir(w); err == nil {
+			t.Errorf("driver dir %s for a path that does not resolve", got)
+		}
+		if err := record.HandoffDriverSignal(w, record.HandoffDriverHandoff); err == nil {
+			t.Error("a signal was written under a directory that does not resolve")
+		}
+		if _, err := os.Lstat(elsewhere); err == nil {
+			t.Error("the directory the path is as text was made")
+		}
+		c.SetEnv("AI_DLC_DRIVER_DIR", elsewhere)
 		record.HandoffDriverSignal(w, record.HandoffDriverHandoff)
 		if _, err := os.Stat(filepath.Join(elsewhere, "handoff")); err != nil {
 			t.Errorf("the override was not written to: %v", err)

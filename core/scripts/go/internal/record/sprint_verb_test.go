@@ -104,23 +104,43 @@ func TestSprintTree(t *testing.T) {
 	w := x.w
 	w.Cwd = filepath.Join(nested, "sub")
 	w.FS = base.OSFS(w.Cwd)
-	if got := SprintTree(w, ""); got != w.Root {
+	if got, _ := SprintTree(w, ""); got != w.Root {
 		t.Fatalf("nested worktree with no view: tree %s, want the project root %s", got, w.Root)
 	}
 	other := x.abs("elsewhere")
 	x.put("elsewhere/"+implView, viewText(9, "in_progress"))
 	w.Root = other
-	if got := SprintTree(w, ""); got != other {
+	if got, _ := SprintTree(w, ""); got != other {
 		t.Fatalf("nested worktree with no view: tree %s, want %s", got, other)
 	}
 	// A view of its own wins.
 	x.put("wt/nested/"+planView, viewText(2, "in_progress"))
-	if got := SprintTree(w, ""); got != nested {
+	if got, _ := SprintTree(w, ""); got != nested {
 		t.Fatalf("nested worktree with a view: tree %s, want %s", got, nested)
 	}
 	// --root is taken against where the caller stands.
-	if got := SprintTree(w, "../x"); got != filepath.Join(nested, "x") {
-		t.Fatalf("relative --root: %s", got)
+	if got, err := SprintTree(w, "../x"); err != nil || got != filepath.Join(nested, "x") {
+		t.Fatalf("relative --root: %s %v", got, err)
+	}
+	// --root is the directory the system resolves: a ".." after a link climbs from where the link leads,
+	// and a path that does not resolve is an error, never a tree.
+	x.put("far/deep/keep", "")
+	x.put("far/view/keep", "")
+	if err := os.Symlink(x.abs("far/deep"), filepath.Join(nested, "lnk")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := SprintTree(w, "../lnk/../view"); err != nil || got != x.abs("far/view") {
+		t.Fatalf("--root through a link: %s %v", got, err)
+	}
+	// A tree not there yet is named where the system resolves it, a trailing slash or not: a verb that
+	// makes it makes it there.
+	for _, spelled := range []string{"../lnk/../new/deep", "../lnk/../new/deep/"} {
+		if got, err := SprintTree(w, spelled); err != nil || got != x.abs("far/new/deep") {
+			t.Fatalf("--root %s: %s %v", spelled, got, err)
+		}
+	}
+	if got, err := SprintTree(w, "../absent/../x"); err == nil {
+		t.Fatalf("--root through a directory that does not exist: %s", got)
 	}
 	w.Root = x.w.Root
 	x.w = w

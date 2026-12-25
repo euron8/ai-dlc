@@ -310,6 +310,44 @@ func TestSnapshotRotateNamedPaths(t *testing.T) {
 	if got := f.get(filepath.Join(f.w.Root, "sub", "a.md")); !strings.Contains(got, "body of entry 2") {
 		t.Errorf("a named archive: %q", got)
 	}
+	// A named path with ".." after a link is the file the system resolves: the history where the link
+	// leads is rotated, the one beside the link is not read. A path that does not resolve is refused.
+	far := filepath.Join(f.w.Root, "far")
+	f.put(filepath.Join(far, "h.md"), snapshotRotateEntries(1, 3))
+	if err := os.MkdirAll(filepath.Join(far, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(far, "deep"), filepath.Join(f.w.Root, "sub", "lnk")); err != nil {
+		t.Fatal(err)
+	}
+	f.put(filepath.Join(f.w.Root, "sub", "h.md"), snapshotRotateEntries(1, 3))
+	f.run(0, "sub/lnk/../h.md", "--apply", "--keep-entries", "1", "--archive", "sub/lnk/../a.md")
+	if got := f.get(filepath.Join(far, "a.md")); !strings.Contains(got, "rotated from h.md: 4 lines, 2 entries") {
+		t.Errorf("the archive where the link leads: %q", got)
+	}
+	if got := f.get(filepath.Join(f.w.Root, "sub", "h.md")); got != snapshotRotateEntries(1, 3) {
+		t.Errorf("the history beside the link was rotated: %q", got)
+	}
+	// An archive under directories that are not there yet is made there, under where the link leads.
+	f.put(filepath.Join(far, "h.md"), snapshotRotateEntries(1, 3))
+	f.run(0, "sub/lnk/../h.md", "--apply", "--keep-entries", "1", "--archive", "sub/lnk/../new/deeper/a.md")
+	if got := f.get(filepath.Join(far, "new", "deeper", "a.md")); !strings.Contains(got, "body of entry 2") {
+		t.Errorf("the archive under new directories: %q", got)
+	}
+	f.run(2, "sub/lnk/../h.md", "--apply", "--keep-entries", "1", "--archive", "sub/lnk/../nope/../a2.md")
+	if _, err := os.Lstat(filepath.Join(far, "a2.md")); err == nil {
+		t.Error("an archive named through a missing directory was written as text")
+	}
+	// A file named with a closing slash is named as a directory: refused, as the system refuses to open it.
+	before := f.get(filepath.Join(far, "h.md"))
+	f.run(2, "sub/lnk/../h.md/", "--apply", "--keep-entries", "1")
+	if got := f.get(filepath.Join(far, "h.md")); got != before {
+		t.Errorf("a history named with a closing slash was rotated: %q", got)
+	}
+	f.run(2, "sub/nope/../h.md", "--apply", "--keep-entries", "1")
+	if got := f.get(filepath.Join(f.w.Root, "sub", "h.md")); got != snapshotRotateEntries(1, 3) {
+		t.Errorf("a history that does not resolve was rotated as text: %q", got)
+	}
 }
 
 func TestSnapshotRotateRefusesTheHistory(t *testing.T) {

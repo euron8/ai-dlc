@@ -39,19 +39,29 @@ func HandoffStampPath(w base.World) string { return OutputPath(w, handoffStampNa
 func HandoffLogPath(w base.World) string { return OutputPath(w, handoffLogName) }
 
 // HandoffDriverDir is where the session driver's signals are: AI_DLC_DRIVER_DIR when it is set, otherwise
-// .driver in the state directory. Every reader and writer takes the one answer.
-func HandoffDriverDir(w base.World) string {
+// .driver in the state directory. Every reader and writer takes the one answer. The variable's path is
+// taken as the system resolves it, with directories that are not there yet kept as named (a signal makes
+// them); one that does not resolve is an error, and no signal is read or written.
+func HandoffDriverDir(w base.World) (string, error) {
 	if d := w.Env(handoffDriverDirEnv); d != "" {
-		return base.Abs(w.Cwd, d)
+		dir, err := namedDir(w, d)
+		if err != nil {
+			return "", errors.New(handoffDriverDirEnv + "=" + d + " does not resolve: " + err.Error())
+		}
+		return dir, nil
 	}
-	return OutputPath(w, handoffDriverDirName)
+	return OutputPath(w, handoffDriverDirName), nil
 }
 
 // HandoffDriverPath is one of the three driver signals; name is one of the HandoffDriver constants.
 func HandoffDriverPath(w base.World, name string) (string, error) {
 	switch name {
 	case HandoffDriverHandoff, HandoffDriverTurns, HandoffDriverIdle:
-		return filepath.Join(HandoffDriverDir(w), name), nil
+		dir, err := HandoffDriverDir(w)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(dir, name), nil
 	}
 	return "", errors.New("no driver signal is named " + name)
 }

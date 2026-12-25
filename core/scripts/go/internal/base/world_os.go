@@ -150,13 +150,17 @@ func RealWorld() World {
 		}
 		return true, st.IsDir()
 	}
-	root := ResolveRoot(RootInputs{
-		Override:   os.Getenv("AI_DLC_PROJECT_ROOT"),
-		EntryDir:   os.Getenv("AI_DLC_ENTRY_DIR"),
-		ProjectDir: os.Getenv("CLAUDE_PROJECT_DIR"),
-		Cwd:        cwd,
-		Has:        has,
-	})
+	fsys := OSFS(cwd)
+	override, ok1 := climbed(fsys, cwd, os.Getenv("AI_DLC_PROJECT_ROOT"))
+	entry, ok2 := climbed(fsys, cwd, os.Getenv("AI_DLC_ENTRY_DIR"))
+	project, ok3 := climbed(fsys, cwd, os.Getenv("CLAUDE_PROJECT_DIR"))
+	// A root named with a ".." that does not resolve is no root, and the runner refuses; a name the root
+	// is never taken from decides nothing.
+	in := RootInputs{Override: override, EntryDir: entry, ProjectDir: project, Cwd: cwd, Has: has}
+	root := ""
+	if ok1 && (override != "" || ok2) && (ok3 || !reachesProject(in)) {
+		root = ResolveRoot(in)
+	}
 	e := NewExits()
 	w := World{
 		Root:   root,
@@ -185,7 +189,17 @@ func OSFS(cwd string) FS { return osFS{cwd: cwd} }
 
 type osFS struct{ cwd string }
 
-func (f osFS) abs(p string) string { return Abs(f.cwd, p) }
+// abs is the path the system is given: p itself when absolute, else against cwd. Nothing is cleaned, so the
+// system resolves it: a ".." after a link climbs from where the link leads, as it does for a command, for
+// git and in PhysicalPath, and every method here opens the file they open.
+func (f osFS) abs(p string) string { return against(f.cwd, p) }
+
+func against(cwd, p string) string {
+	if strings.HasPrefix(p, "/") || cwd == "" {
+		return p
+	}
+	return cwd + "/" + p
+}
 
 func (f osFS) ReadFile(p string) ([]byte, error) { return os.ReadFile(f.abs(p)) }
 
@@ -253,28 +267,166 @@ func (f osFS) ReadDir(p string) ([]string, error) {
 	return names, nil
 }
 
-// Glob answers in the caller's spelling: a relative pattern gives relative paths.
+// Glob answers in the caller's spelling: a relative pattern gives relative paths. The matching itself joins
+// names as text, so a pattern that holds a ".." is matched from the directory the system resolves its
+// leading plain names to, and each answer is spelled back with those names as the caller wrote them: the
+// answer opens, through this file system, the file that matched. A ".." after a pattern character names
+// no one directory and is refused. A "." or an empty name is matched through and spelled as the shell does.
 func (f osFS) Glob(pattern string) ([]string, error) {
-	got, err := filepath.Glob(f.abs(pattern))
+	plain, rest := globPlain(pattern)
+	if hasDotDot(rest) {
+		return nil, fmt.Errorf("glob %s: a \"..\" after a pattern character names no one directory", pattern)
+	}
+	if rest == "" { // no pattern character: the one name, when it is there
+		if _, err := f.Lstat(pattern); err != nil {
+			return nil, nil
+		}
+		return []string{pattern}, nil
+	}
+	// The directory the plain names lead to. A "." or an empty name in it never changes which directory is
+	// meant, and the matching cannot step through one, so they are left out; a ".." is the system's to take.
+	rooted := strings.HasPrefix(pattern, "/")
+	base := plain
+	switch {
+	case hasDotDot(plain):
+		phys, err := PhysicalPath(f, f.cwd, plain)
+		if err != nil {
+			return nil, nil // no such directory, or one that cannot be walked: nothing matches under it
+		}
+		base = phys
+	case rooted:
+		base = "/" + plain
+	case f.cwd != "":
+		base = f.cwd + "/" + plain
+	}
+	if base = globSqueeze(base); base != "" {
+		base = strings.TrimRight(base, "/") + "/"
+	}
+	// The names from the first pattern character on: the same two are left out of the matching and put
+	// back in each answer as the shell puts them back (a "." stays, an empty name goes).
+	names := strings.Split(strings.TrimPrefix(rest, "/"), "/")
+	var match []string
+	for _, n := range names {
+		if n != "" && n != "." {
+			match = append(match, n)
+		}
+	}
+	got, err := filepath.Glob(globQuote(base) + strings.Join(match, "/"))
 	if err != nil {
 		return nil, err
 	}
-	if !filepath.IsAbs(pattern) {
-		for i, g := range got {
-			if r, err := filepath.Rel(f.cwd, g); err == nil {
-				got[i] = r
+	head := ""
+	if strings.HasPrefix(rest, "/") {
+		head = plain + "/"
+	}
+	var out []string
+	for _, g := range globDirs(got, pattern) {
+		found := strings.Split(strings.TrimRight(strings.TrimPrefix(g, base), "/"), "/")
+		if len(found) != len(match) {
+			continue
+		}
+		if names[len(names)-1] == "." { // a last "." is a directory's own name: a file has none
+			if st, err := os.Stat(g); err != nil || !st.IsDir() {
+				continue
 			}
 		}
+		var parts []string
+		for _, n := range names {
+			switch {
+			case n == "":
+			case n == ".":
+				parts = append(parts, ".")
+			default:
+				parts, found = append(parts, found[0]), found[1:]
+			}
+		}
+		out = append(out, head+strings.Join(parts, "/")+g[len(strings.TrimRight(g, "/")):])
 	}
-	sort.Strings(got)
-	return got, nil
+	sort.Strings(out)
+	return out, nil
+}
+
+// globSqueeze drops each "." and each empty name from a path, which never changes the file it names.
+func globSqueeze(p string) string {
+	var keep []string
+	for _, n := range strings.Split(p, "/") {
+		if n != "" && n != "." {
+			keep = append(keep, n)
+		}
+	}
+	if strings.HasPrefix(p, "/") {
+		return "/" + strings.Join(keep, "/")
+	}
+	return strings.Join(keep, "/")
+}
+
+// globDirs: a pattern that ends in a slash matches directories only (a link to one is one), and each
+// answer ends in the slash, as the shell's does. Any other pattern's matches are given back as they are.
+func globDirs(matches []string, pattern string) []string {
+	if !strings.HasSuffix(pattern, "/") {
+		return matches
+	}
+	out := matches[:0]
+	for _, g := range matches {
+		if st, err := os.Stat(g); err == nil && st.IsDir() {
+			out = append(out, strings.TrimRight(g, "/")+"/")
+		}
+	}
+	return out
+}
+
+func hasDotDot(p string) bool {
+	for _, part := range strings.Split(p, "/") {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// globQuote is a path as a pattern that matches only itself.
+func globQuote(p string) string {
+	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(p)
+}
+
+// climbed is a path of the environment that names a root, with any ".." in it taken as the system takes
+// it. One with no ".." is left as spelled. One with a ".." that does not resolve names no directory: ok is
+// false, and it is never read as the directory its text would name.
+func climbed(fsys FS, cwd, p string) (got string, ok bool) {
+	if !hasDotDot(p) {
+		return p, true
+	}
+	got, err := PhysicalPath(fsys, cwd, p)
+	return got, err == nil
+}
+
+// globPlain cuts a pattern before its first name that holds a pattern character: the plain names before
+// it, with no trailing slash, and the rest from its slash on ("" when no name holds one). A pattern whose
+// first name holds one has no plain names: the rest is the whole of it, and it holds the "..".
+func globPlain(pattern string) (plain, rest string) {
+	at := strings.IndexAny(pattern, "*?[\\")
+	if at < 0 {
+		return pattern, ""
+	}
+	cut := strings.LastIndex(pattern[:at], "/")
+	if cut < 0 {
+		return "", pattern
+	}
+	return pattern[:cut], pattern[cut:]
 }
 
 // WriteFile writes a temporary file in the same directory and renames it into place, so a reader sees the
 // old bytes or the new ones and never a part.
 func (f osFS) WriteFile(p string, data []byte, mode uint32) error {
 	p = f.abs(p)
-	tmp, err := os.CreateTemp(filepath.Dir(p), "."+filepath.Base(p)+".tmp*")
+	// The directory is taken as written, slash included, never cleaned: the system resolves it, so the
+	// temporary file is in the directory the file itself is in and the rename stays inside it.
+	cut := strings.LastIndex(p, "/") + 1
+	dir, leaf := p[:cut], p[cut:]
+	if dir == "" {
+		dir = "." // a temporary file is never made in the system's own temporary directory
+	}
+	tmp, err := os.CreateTemp(dir, "."+leaf+".tmp*")
 	if err != nil {
 		return err
 	}
@@ -420,7 +572,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		cmd := exec.Command(c.Argv[0], c.Argv[1:]...)
 		cmd.Dir = cwd
 		if c.Dir != "" {
-			cmd.Dir = Abs(cwd, c.Dir)
+			cmd.Dir = against(cwd, c.Dir)
 		}
 		cmd.Env = append(envWithout(environ(), c.Unset), c.Env...)
 		cmd.Stdin = bytes.NewReader(c.Stdin)
@@ -630,6 +782,41 @@ func OSLockExits(pid int, alive func(pid int) (time.Time, bool), e *Exits) func(
 	return osLock(pid, alive, e, e.held, true)
 }
 
+// lockName is the directory a lock is, with no link and no ".." in the path to it: two spellings of one
+// directory are one lock, held once. The path is resolved as far as its directories exist, and the names
+// after that are kept, since the take makes them: the name is the same before the take and after it. A
+// ".." above a directory that is not there names no directory, and is an error: no lock is taken.
+func lockName(dir string) (string, error) {
+	if !filepath.IsAbs(dir) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", fmt.Errorf("lock %s: %w", dir, err)
+		}
+		dir = cwd + "/" + dir
+	}
+	head, tail := strings.TrimRight(dir, "/"), ""
+	for {
+		if head == "" {
+			return "", fmt.Errorf("lock %s: it names no directory to make", dir)
+		}
+		cut := strings.LastIndex(head, "/")
+		name := head[cut+1:]
+		if name == ".." {
+			return "", fmt.Errorf("lock %s: %q is taken from a directory that is not there", dir, name)
+		}
+		if head = head[:cut]; name != "" { // a "." is dropped by the join
+			tail = filepath.Join(name, tail)
+		}
+		at := head
+		if at == "" {
+			at = "/"
+		}
+		if got, err := filepath.EvalSymlinks(at); err == nil && tail != "" {
+			return filepath.Join(got, tail), nil
+		}
+	}
+}
+
 // osLock is the lock maker. e, when not nil, is told of every lock taken; verb says the caller is the verb's
 // side, which a signal stops.
 func osLock(pid int, alive func(pid int) (time.Time, bool), e *Exits, set *lockSet, verb bool) func(l LockSpec) (func(), error) {
@@ -637,7 +824,10 @@ func osLock(pid int, alive func(pid int) (time.Time, bool), e *Exits, set *lockS
 		if verb {
 			e.hold()
 		}
-		dir := filepath.Clean(l.Dir)
+		dir, err := lockName(l.Dir)
+		if err != nil {
+			return nil, err
+		}
 		// The verb's side (and a World with no Exits) asks once per name: a second ask while the first
 		// holds the lock or still waits for it is refused at once. An exit function is refused only a lock
 		// that is held: a name its stopped verb was merely waiting for is free to it.

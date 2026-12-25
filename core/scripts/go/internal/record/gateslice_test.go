@@ -181,6 +181,48 @@ func TestGatesliceLayersAsShell(t *testing.T) {
 	}
 }
 
+// The layers are the ones beside the file the system opens. Through a linked steps directory, and after a
+// ".." in the path, the path cut as text names another directory: its layers are not the gate file's.
+func TestGatesliceLayersBesideTheFileOpened(t *testing.T) {
+	w, _ := basetest.World(t)
+	text := gatesliceSmallGate(gatesliceSmallRows, "1", "2", "7", "9")
+	head := "---\nhooks: steps/gate-validation.md\ngate_types: [planning]\n---\n"
+	far := w.Root + "/far/skill"
+	gateslicePut(t, far+"/steps/gate-validation.md", text)
+	gateslicePut(t, far+"/extensions/z.md", head+gatesliceAnchorLine("Z"))
+	// Beside the link, where the text points: another skill's layer.
+	gateslicePut(t, w.Root+"/lnk/extensions/d.md", head+gatesliceAnchorLine("D"))
+	if err := os.Symlink(far+"/steps", w.Root+"/lnk/steps"); err != nil {
+		t.Fatal(err)
+	}
+	// Under the steps directory, where the text of a path with ".." points.
+	gateslicePut(t, far+"/steps/extensions/d.md", head+gatesliceAnchorLine("D"))
+	if err := os.MkdirAll(far+"/steps/sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{
+		w.Root + "/lnk/steps/gate-validation.md",
+		"lnk/steps/gate-validation.md",
+		far + "/steps/sub/../gate-validation.md",
+		"far/skill/steps/sub/../gate-validation.md",
+	} {
+		r := base.Call(w, record.GatesliceVerb, "--root", w.Root, "--type", "planning", "--file", file)
+		if s := string(r.PrintedErr); r.Exit != 0 || !strings.Contains(s, "extensions/z.md -- checks Z\n") || strings.Contains(s, "d.md") {
+			t.Errorf("--file %s: exit %d\n%s", file, r.Exit, s)
+		}
+	}
+	// The spelling is kept where the text names the directory the system resolves.
+	gateslicePut(t, far+"/overrides/one.md", "shadows: steps/gate-validation.md\n"+gatesliceSmallGate("| universal | 9 |\n| planning | 1 |\n"))
+	r := base.Call(w, record.GatesliceVerb, "--root", w.Root, "--type", "planning", "--file", "./far/skill/steps/gate-validation.md")
+	if s := string(r.PrintedErr); r.Exit != 0 || !strings.Contains(s, "manifest from ./far/skill/overrides/one.md -- ") {
+		t.Errorf("a plain relative path: exit %d\n%s", r.Exit, s)
+	}
+	r = base.Call(w, record.GatesliceVerb, "--root", w.Root, "--type", "planning", "--file", "lnk/steps/gate-validation.md")
+	if s := string(r.PrintedErr); r.Exit != 0 || !strings.Contains(s, "manifest from lnk/steps/../overrides/one.md -- ") {
+		t.Errorf("through the link: exit %d\n%s", r.Exit, s)
+	}
+}
+
 func TestGatesliceRefusalsAsShell(t *testing.T) {
 	repo := gatesliceRepo(t)
 	for name, opts := range gatesliceLayouts() {

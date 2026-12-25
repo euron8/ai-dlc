@@ -63,3 +63,40 @@ func TestInstallRoot(t *testing.T) {
 		t.Errorf("a relative entry: InstallRoot = %q, want %q", got, w.Root)
 	}
 }
+
+// The entry directory with a ".." after a link is the directory the system resolves: the install it is in
+// is found from where the link leads, never from the directory beside the link.
+func TestInstallRootEntryThroughALink(t *testing.T) {
+	w, c := basetest.World(t)
+	tree, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(tree, "install")
+	for _, d := range []string{filepath.Join(root, ".claude"), filepath.Join(root, "bin", "deep"), filepath.Join(tree, "aside")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "bin", "deep"), filepath.Join(tree, "aside", "ln")); err != nil {
+		t.Fatal(err)
+	}
+	c.SetEnv("AI_DLC_ENTRY_DIR", filepath.Join(tree, "aside", "ln")+"/..")
+	if got := base.InstallRoot(w); got != root {
+		t.Errorf("InstallRoot = %q, want %q", got, root)
+	}
+	// A relative one is taken from where the caller stands.
+	rel, err := filepath.Rel(w.Cwd, filepath.Join(tree, "aside", "ln"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetEnv("AI_DLC_ENTRY_DIR", rel+"/..")
+	if got := base.InstallRoot(w); got != root {
+		t.Errorf("InstallRoot from a relative entry directory = %q, want %q", got, root)
+	}
+	// An entry directory with a ".." that does not resolve is in no install, though its text names one.
+	c.SetEnv("AI_DLC_ENTRY_DIR", filepath.Join(tree, "aside", "nope")+"/../../install/bin/deep")
+	if got := base.InstallRoot(w); got != "" {
+		t.Errorf("InstallRoot through a directory that is not there = %q, want none", got)
+	}
+}

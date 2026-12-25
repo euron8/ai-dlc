@@ -180,7 +180,11 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 	}
 	r.snap = SnapshotPath(w)
 	if call.Snapshot != "" {
-		r.snap = base.Abs(w.Cwd, call.Snapshot)
+		snap, err := namedFile(w, call.Snapshot)
+		if err != nil {
+			return r.refuse("--snapshot "+call.Snapshot+" does not resolve: "+err.Error(), "")
+		}
+		r.snap = snap
 	}
 	if st, err := w.FS.Stat(r.snap); (err != nil || st.IsDir) && call.Ops[0].Name != "init" {
 		return r.refuse("no snapshot at "+r.snap+"; pass --snapshot <path> naming the existing snapshot, or make --init the first op to create it", "")

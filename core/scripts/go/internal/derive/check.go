@@ -193,7 +193,7 @@ func targets(w base.World, o Options) ([]target, []Exclusion, string) {
 		}
 		sort.Strings(files)
 		if !o.All {
-			tbase := baseName(base.Abs(w.Cwd, t))
+			tbase := baseName(resolved(w, t))
 			var keep []string
 			x := Exclusion{Target: t}
 			for _, f := range files {

@@ -86,7 +86,11 @@ func SprintEdgesRun(w base.World, args []string) base.Result {
 	if !ok {
 		return base.Usage(w, SprintEdgesVerb)
 	}
-	edges, err := SprintEdges(w, SprintTree(w, vals["--root"]))
+	tree, err := SprintTree(w, vals["--root"])
+	var edges []SprintEdge
+	if err == nil {
+		edges, err = SprintEdges(w, tree)
+	}
 	if err != nil {
 		return sprintResult(w, SprintEdgesVerb, err)
 	}

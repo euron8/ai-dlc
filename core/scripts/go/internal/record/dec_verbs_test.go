@@ -838,6 +838,23 @@ func TestDecOursTranscriptDir(t *testing.T) {
 	if DecOursTranscriptDir(inWT, filepath.Join(other, "-another-project")) {
 		t.Error("a linked worktree took another project's directory")
 	}
+	// The directory is the one the path leads to: this project's under a link of another name, and after
+	// a ".." that climbs from where a link leads. A path that does not resolve is nobody's, whatever name
+	// it ends in.
+	ours := filepath.Join(other, TranscriptSlug(x.w.Root))
+	inside := mk(TranscriptSlug(x.w.Root) + "/inside")
+	if err := os.Symlink(ours, filepath.Join(other, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(inside, filepath.Join(mk("-another-project"), "hop")); err != nil {
+		t.Fatal(err)
+	}
+	if !DecOursTranscriptDir(x.w, filepath.Join(other, "alias")) || !DecOursTranscriptDir(x.w, filepath.Join(other, "-another-project", "hop")+"/..") {
+		t.Error("this project's directory, reached through a link, was refused")
+	}
+	if DecOursTranscriptDir(x.w, filepath.Join(other, "nope")+"/../"+TranscriptSlug(x.w.Root)) {
+		t.Error("a path that does not resolve was taken as this project's")
+	}
 }
 
 func TestDecUsage(t *testing.T) {
@@ -1318,6 +1335,48 @@ func TestDecEntryStatesAndTokens(t *testing.T) {
 		}
 	}
 
+	// A transcript named through a link and a "..": the directory judged is the one the file read is in.
+	// Another project's file reached through a link in ours is another project's; ours reached through a
+	// link in theirs is ours.
+	{
+		x := newDec(t)
+		x.seed([]string{proceeded})
+		x.answer = func(int, []string) base.Result { return decSays(0, decTestMatch) }
+		theirs := filepath.Join(t.TempDir(), "-another-project")
+		for _, d := range []string{filepath.Join(theirs, "deep"), filepath.Join(x.dir, "deep")} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		x.put(filepath.Join(theirs, "s.jsonl"), "{}\n")
+		x.put(filepath.Join(x.dir, "s.jsonl"), "{}\n")
+		if err := os.Symlink(filepath.Join(theirs, "deep"), filepath.Join(x.dir, "ln")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(x.dir, "deep"), filepath.Join(theirs, "ln")); err != nil {
+			t.Fatal(err)
+		}
+		r, out, _ := x.run(DecVerifyVerb, "DP-7-1", "--transcript", x.dir+"/ln/../s.jsonl", "--closed", "--release", "HOLD", "key")
+		if r.Exit != 1 || r.Values["outcome"] != DecUnverifiable {
+			t.Errorf("another project's transcript through our link: exit %d %v\n%s", r.Exit, r.Values, out)
+		}
+		r, out, _ = x.run(DecVerifyVerb, "DP-7-1", "--transcript", theirs+"/ln/../s.jsonl", "--closed", "--release", "HOLD", "key")
+		if r.Values["outcome"] == DecUnverifiable {
+			t.Errorf("our transcript through their link: exit %d %v\n%s", r.Exit, r.Values, out)
+		}
+	}
+	for path, want := range map[string]string{
+		"/a/ln/../" + HistoryRequestsName: "/a/ln/../" + HistoryAnswersName,
+		"/a/ln/../" + HistoryAnswersName:  "/a/ln/../" + HistoryRequestsName,
+		HistoryRequestsName:               "./" + HistoryAnswersName,
+		"/" + HistoryRequestsName:         "/" + HistoryAnswersName,
+		"/a/other.md":                     "",
+	} {
+		if got, _ := decHistBeside(path); got != want {
+			t.Errorf("decHistBeside(%q) = %q, want %q", path, got, want)
+		}
+	}
+
 	// The authorization directory cannot be listed: the one-record rule could not be checked.
 	x = newDec(t)
 	x.seed([]string{proceeded})
@@ -1515,7 +1574,9 @@ func TestDecWriteThroughALink(t *testing.T) {
 	}
 }
 
-// A path with ".." after a link names one file for the reads and must name the same one for the write.
+// A path with ".." after a link names the file the system opens, for the reads and for the write: the
+// ".." climbs from where the link leads. The file beside the link, which the path is once its ".." is
+// taken as text, is neither read nor written.
 func TestDecWriteLandsInTheFileRead(t *testing.T) {
 	x := newDec(t)
 	x.session()
@@ -1527,12 +1588,21 @@ func TestDecWriteLandsInTheFileRead(t *testing.T) {
 	if err := os.Symlink(filepath.Join(far, "deep"), filepath.Join(filepath.Dir(x.pending), "lnk")); err != nil {
 		t.Fatal(err)
 	}
+	real := filepath.Join(far, filepath.Base(x.pending))
+	if err := os.Rename(x.pending, real); err != nil {
+		t.Fatal(err)
+	}
+	const beside = "the file beside the link: no entry here\n"
+	if err := os.WriteFile(x.pending, []byte(beside), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	via := filepath.Dir(x.pending) + "/lnk/../" + filepath.Base(x.pending)
 	r1, out, _ := x.run(DecPreActVerb, "DP-7-1", "--pending", via, "--", "echo x >> ran")
 	r2, _, _ := x.run(DecPreActVerb, "DP-7-1", "--pending", via, "--", "echo x >> ran")
-	_, err := os.Lstat(filepath.Join(far, filepath.Base(x.pending)))
-	if r1.Exit != 0 || r2.Exit != 1 || r2.Values["token"] != "TIMED-SPENT" || x.get("ran") != "x\n" || err == nil ||
-		strings.Count(x.get(x.pending), "**Act check:**") != 1 {
-		t.Errorf("exits %d and %d %v, the act ran %q, a file beside the link's target: %v\n%s", r1.Exit, r2.Exit, r2.Values, x.get("ran"), err == nil, out)
+	written, err := os.ReadFile(real)
+	if r1.Exit != 0 || r2.Exit != 1 || r2.Values["token"] != "TIMED-SPENT" || x.get("ran") != "x\n" || err != nil ||
+		strings.Count(string(written), "**Act check:**") != 1 || x.get(x.pending) != beside {
+		t.Errorf("exits %d and %d %v, the act ran %q, the file the link leads to: %v\n%s\nbeside the link: %q\n%s",
+			r1.Exit, r2.Exit, r2.Values, x.get("ran"), err, written, x.get(x.pending), out)
 	}
 }

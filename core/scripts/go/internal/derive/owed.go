@@ -109,6 +109,18 @@ func OwedCheck(w base.World, o OwedOptions) (rep OwedReport) {
 			rep.Outcome, rep.Refused = OwedRefused, ref.why
 		}
 	}()
+	// A root that does not resolve holds nothing that can be read: that is a refusal, never a clear record.
+	given := o.Root
+	if given == "" {
+		given = w.Root
+	}
+	at, err := base.PhysicalPath(w.FS, w.Cwd, given)
+	if err != nil {
+		r.refuse("the root %s does not resolve, so what it owes is unknown: %v", given, err)
+	}
+	if st, err := w.FS.Stat(at); err != nil || !st.IsDir {
+		r.refuse("the root %s is not a directory, so what it owes is unknown", given)
+	}
 	r.rows()
 	r.sweep()
 	r.rep.Outcome = OwedClear
@@ -126,7 +138,7 @@ func (r *owedRun) rows() {
 		w.Root = r.root
 		rec = record.OwedPath(w)
 	}
-	rel := strings.TrimPrefix(base.Abs(r.w.Cwd, rec), r.root+"/")
+	rel := strings.TrimPrefix(resolved(r.w, rec), r.root+"/")
 	// Absent is the only absence, and it is said: silence is what a clean record produces too. Anything
 	// that exists and cannot be read in full is a refusal.
 	rows, err := record.OwedRead(r.w, rec)
@@ -368,12 +380,18 @@ func Owed(w base.World, args []string) base.Result {
 		fmt.Fprint(w.Stdout, text)
 		return res
 	}
-	if i := strings.LastIndexByte(summary, '/'); i > 0 {
-		if err := w.FS.Mkdir(summary[:i], 0o755); err != nil {
+	// The file as the system resolves it, so the directories made for it are the ones it is written in:
+	// a ".." after a directory that is not there is refused, and no directory is made for it.
+	at, err := base.PhysicalFile(w.FS, w.Cwd, summary)
+	if err != nil {
+		return base.Refuse(w, "%s: the --summary file %s does not resolve: %v", OwedVerb, summary, err)
+	}
+	if i := strings.LastIndexByte(at, '/'); i > 0 {
+		if err := w.FS.Mkdir(at[:i], 0o755); err != nil {
 			return base.Refuse(w, "%s: could not create the directory of the --summary file %s: %v", OwedVerb, summary, err)
 		}
 	}
-	if err := w.FS.WriteFile(summary, []byte(text), 0o644); err != nil {
+	if err := w.FS.WriteFile(at, []byte(text), 0o644); err != nil {
 		return base.Refuse(w, "%s: could not write the --summary file %s: %v", OwedVerb, summary, err)
 	}
 	fmt.Fprintln(w.Stdout, summaryLine(rep.Lines, exit, summary))

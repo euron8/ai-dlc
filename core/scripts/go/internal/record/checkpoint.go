@@ -390,7 +390,12 @@ func checkpointStart(w base.World, verb string, args []string, form checkpointFo
 		return w, a, &r
 	}
 	if a.Root != "" {
-		w.Root = base.Abs(w.Cwd, a.Root)
+		root, err := base.PhysicalNew(w.FS, w.Cwd, a.Root)
+		if err != nil {
+			r := base.Refuse(w, "%s: --root %s does not resolve: %v", verb, a.Root, err)
+			return w, a, &r
+		}
+		w.Root = root
 	}
 	return w, a, nil
 }

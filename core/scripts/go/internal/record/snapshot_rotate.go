@@ -48,15 +48,28 @@ func SnapshotRotate(w base.World, args []string) base.Result {
 		return base.Result{Exit: 2}
 	}
 	r := snapshotRotation{w: w, keep: a.Keep, apply: a.Apply, history: SnapshotHistoryPath(w)}
-	if a.History != "" {
-		r.history = base.Abs(w.Cwd, a.History)
+	// A path the caller names is taken as the system resolves it; one that does not resolve is refused
+	// here, before anything is read or written.
+	named := func(flag, p string, into *string) bool {
+		if p == "" {
+			return true
+		}
+		got, err := namedFile(w, p)
+		if err != nil {
+			fmt.Fprintf(w.Stderr, "%s: %s names a path that does not resolve: '%s' (%v). Nothing written.\n", SnapshotRotateVerb, flag, p, err)
+			return false
+		}
+		*into = got
+		return true
+	}
+	if !named("the history", a.History, &r.history) {
+		return base.Result{Exit: 2}
 	}
 	r.archive = filepath.Join(filepath.Dir(r.history), filepath.FromSlash(SnapshotArchiveRel))
-	if a.Archive != "" {
-		r.archive = base.Abs(w.Cwd, a.Archive)
+	if !named("--archive", a.Archive, &r.archive) || !named("--absorb", a.Absorb, &r.snapshot) {
+		return base.Result{Exit: 2}
 	}
 	if a.Absorb != "" {
-		r.snapshot = base.Abs(w.Cwd, a.Absorb)
 		if st, err := w.FS.Stat(r.snapshot); err != nil || st.IsDir {
 			fmt.Fprintf(w.Stderr, "%s: --absorb names no file: '%s'. Nothing written.\n", SnapshotRotateVerb, a.Absorb)
 			return base.Result{Exit: 2}

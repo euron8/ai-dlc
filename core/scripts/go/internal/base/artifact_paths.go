@@ -85,7 +85,13 @@ func readArtifactFiles(w World, tree, grammar string) (f artifactFiles, err erro
 	}
 	f.Contract = find("layer-contract.yaml")
 	if grammar != "" {
-		f.Grammar = readArtifactFile(w, tree, Abs(w.Cwd, grammar))
+		// The file the system resolves the name to, so the path answered is one a caller may cut as text.
+		// A name that does not resolve is handed on as given, and read as missing.
+		at, err := PhysicalPath(w.FS, w.Cwd, grammar)
+		if err != nil {
+			at = against(w.Cwd, grammar)
+		}
+		f.Grammar = readArtifactFile(w, tree, at)
 	} else {
 		f.Grammar = find("artifact-path-grammar.md")
 	}
@@ -96,7 +102,7 @@ func readArtifactFiles(w World, tree, grammar string) (f artifactFiles, err erro
 }
 
 func readArtifactFile(w World, tree, p string) ArtifactFile {
-	at := Abs(tree, p)
+	at := against(tree, p)
 	st, err := w.FS.Stat(at)
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && st.IsDir) {
 		return artifactFileFrom(p, true, false, nil)
@@ -113,7 +119,10 @@ func PathsArtifact(w World, args []string) Result {
 	}
 	tree := w.Root
 	if a.Root != "" {
-		tree = Abs(w.Cwd, a.Root)
+		var err error
+		if tree, err = PhysicalPath(w.FS, w.Cwd, a.Root); err != nil {
+			return Refuse(w, "%s: --root %s does not resolve: %v", PathsArtifactVerb, a.Root, err)
+		}
 	}
 	var lines []string
 	var one string
