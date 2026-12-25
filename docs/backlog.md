@@ -5175,28 +5175,6 @@ Provenance: batch 286, cluster PULLAPPROVE, owner ai-dlc-b1; id allocated by lea
 
 verify: manual
 
-## BL-1386 — `finish` stamps a pull whose `declared-missing` row is still open
-
-**DEFECT.** Filed 2026-12-24 (batch 286, PORT0B), at the lead's direction. Not built. Owner: `core/skills/ai-dlc-update/reconcile/apply.sh` (the `--finish` checks; the row is emitted by `say DECISION declared-missing`).
-
-`apply.sh` prints `DECISION declared-missing <path>` when a file the core manifest declares is absent after the apply, and withholds the stamp. `pull.sh finish` then stamps the release with that file still absent. The stamp is the next pull's base, so the consumer reads as complete while a shipped file is missing. When the missing file is a script's module, every run of that script fails until a later pull places it.
-
-Seen in two rehearsal cases on scratch clones of the reference consumer, 2026-12-24. In both, the `apply` that printed the row was the one of 0.1389.0:
-- One pull straight to a release with a Python package. The row was false there, because the package was whole. That `apply` had already installed the newer engine, so `finish` ran on the engine that carries directories (BL-1384, unit 0-carry); it exited 0 and stamped. Repeated twice on the later stack, same result.
-- A package file deleted on the consumer and unchanged in the pulled range, with the 0.1389.0 engine put back by hand for both steps. The row was true; `finish` exited 0 and stamped, and `audit-layer-debt.sh` stayed broken. No sequence of completed pulls was found that reaches this state.
-
-In both, the PR body did not carry the `declared-missing` row.
-
-The `apply` that carries directories printed no such row in any of its three rehearsal runs, one of them with a package file missing, which it restored. So the known ways to the open row need the older `apply`; the `finish` that ignores it is in both engines.
-
-Why, by reading: `detector-rows.md`, "What `--finish` checks before it stamps", looks for files that still read as unapplied inside the pulled range. A declared file outside the range is in none of its checks, and the document does not name the row.
-
-Done condition (one): with a file the core manifest declares absent from the consumer, `pull.sh finish` withholds the stamp and names the file, whether or not the pulled range changed it; with the file present it stamps.
-
-Related: BL-1384 (the port, where it was seen).
-
-verify: manual
-
 ## BL-1387 — a shell that held one old child can read a failed command as passed
 
 **PARTIAL (v0.1406.0).** Batch 286, cluster LOSTEXIT. Items 1 to 11 are built and items 12 to 15 are open, so the entry stays open, `verify: manual`.
@@ -5566,5 +5544,36 @@ Related: BL-1378 item 11 (the same repair on the two operator histories).
 Step: n/a
 
 Provenance: batch 286, cluster QUOTEREAD, owner ai-dlc-7d; found by a hand that read the hooks during BL-1378; id allocated by lead ai-dlc-99.
+
+verify: manual
+
+## BL-1396 — a core file restored at finish can be stamped with a setup value still blank
+
+**DEFECT.** Filed 2026-12-24 (batch 286, STATEFILTER). Not built. Owner: `core/skills/ai-dlc-update/reconcile/post-write-gates.sh` (the `--leftover-tokens` check) and the `--finish` checks of `apply.sh` beside it.
+
+Goal: an update does not stamp a project while a restored core file still has a setup value blank.
+
+What is wrong. `pull.sh finish` withholds the stamp when a declared core file is missing, and the file's row gives a command that writes the release's copy. For a file that setup fills in, that copy has its setup `{token}`s unfilled. The row says to fill them, and nothing in the finish checks that it was done.
+
+- The two role files, `team-roles/dev.md` and `team-roles/qa.md`: the row names the existing check, `post-write-gates.sh --leftover-tokens`, which scans `.claude/team-roles/` only. The operator has to run it.
+- The two step files, `steps/deploy-validate.md` and `steps/implementation.md`: no script checks for an unfilled token. A restored copy with a blank value is stamped if the operator does not fill it.
+
+Before the release that built BL-1386, a missing file of either kind that the update had not changed was stamped with no row at all.
+
+Work list:
+
+1. Before building, measure what a leftover-token scan over the setup-sited step files reports wrongly, on a tree built by `scripts/install.sh` and on a `file://` clone of the reference consumer.
+2. Extend the leftover-token check to the setup-sited step files. Take the membership from the code's own set, `setup_sited_paths`.
+3. Have the finish withhold the stamp while a restored setup-sited file holds an unfilled token.
+4. Add a case to the fixture that owns the script, with an offender and near-misses: a filled file stamps, and a `{...}` that is not a setup token is not flagged.
+5. Add a case to the fixture that owns the finish check, `core/fixtures/apply-legacy-script-path`, that forces the listing of the declared files to fail and requires the `finish-declared-unverified` row with the stamp withheld. Today no fixture names that row, and the routes that return it rest on proofs made once by hand.
+
+Done condition (one): with a setup-sited core file restored from the release's copy and one setup token unfilled, `pull.sh finish` withholds the stamp and names the file and the token; with every token filled it stamps.
+
+Related: BL-1386, whose finish row gives the command.
+
+Step: n/a
+
+Provenance: batch 286, cluster STATEFILTER, owner ai-dlc-b4; id allocated by the lead.
 
 verify: manual

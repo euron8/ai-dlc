@@ -111,7 +111,8 @@ apl_main() { set -uo pipefail
 # re-checks the two DECISION remedies only a fresh ordinary run performs -- the known_skills refile
 # and the exec-bit audit -- and withholds while either is still owed. See finish_reapply_owed(). And
 # it withholds while a file the ordinary run handed back as a semantic merge is still byte-identical
-# to the copy that run recorded in the marker. See finish_classify_unmerged().
+# to the copy that run recorded in the marker. See finish_classify_unmerged(). And it withholds while a
+# file the core manifest declares is absent, whether or not the range changed it. See finish_declared_present().
 #
 # `--stamp-at-finish` is the pull driver's (reconcile/pull.sh `apply`): the ordinary run never
 # stamps, so the stamp still reads <base> when `pull.sh finish` runs, and the finish's tree check
@@ -993,6 +994,9 @@ NL_CH='
 '
 ap_stage_dead=0
 fv_unapplied=""
+fv_done=0
+fd_state=""
+fd_absent=""
 ap_stage() {
   local _rc=0
   { [ -n "$AP_TMP" ] && [ "$ap_stage_dead" = 0 ]; } || return 125
@@ -1816,6 +1820,35 @@ stray_sweep() {
     git -C "$DIST" cat-file -e "${THEIRS}:core/scripts/${d}" 2>/dev/null || continue
     rm -f "$f" && say RESOLVED stray-removed "${f#"$CONSUMER"/}" "a staging file an older engine left inside the directory; no release ships it"
   done
+}
+
+# The declared script destinations, for three readers: the relocate and verify loops in the ordinary run (whose section
+# says why the manifest is the declaration), finish_declared_absent below, and `pull.sh` resolve, which lifts this
+# function out of this file by its column-0 `manifest_dests() {` .. `}` range.
+# Called only inside `$( )`: its `set -f` must not reach the caller. A listing that fails prints what the other entries
+# name and returns 4, so a caller that reads the status never takes a short list for the whole one.
+manifest_dests() { # -> consumer-relative destinations declared under scripts/ai-dlc/
+  local _decls _decl _ls _rc=0 IFS='
+'
+  _decls="$(awk '
+    /^core_manifest:/ {f=1; next}
+    f && /^[ \t]*-[ \t]+/ { v=$0; sub(/^[ \t]*-[ \t]+/,"",v); sub(/[ \t]+$/,"",v); sub(/^core\//,"",v); if (v ~ /^scripts\/ai-dlc\//) print v; next }
+    f && /^[^ \t]/ { f=0 }
+  ' "$SELF/setup-sites.md" 2>/dev/null)" || return 4
+  set -f
+  for _decl in $_decls; do
+    case "$_decl" in
+      # A glob entry names the directory; its members come from THEIRS' tree.
+      scripts/ai-dlc/\*)
+        # RECURSIVE: a directory under core/scripts/ is its files. Listed one level deep, the directory itself came
+        # back as a member, and the loops below wrote a tree listing into it and then called it missing.
+        _ls="$(git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$THEIRS" -- core/scripts/ 2>/dev/null)" || { _rc=4; continue; }
+        printf '%s\n' "$_ls" | sed -n 's#^core/scripts/#scripts/ai-dlc/#p' || _rc=4 ;;
+      # A literal entry passes through, so a future single-file entry still works.
+      *) printf '%s\n' "$_decl" ;;
+    esac
+  done
+  return "$_rc"
 }
 
 # =============================================================================================
@@ -2937,25 +2970,7 @@ fi
 # this list. It must map ARBITRARY core paths -- including `core/scripts/PROBE`, which
 # I8 synthesises to test the mapping and which no manifest will ever contain. A lookup
 # table cannot answer for a path that does not exist yet; a prefix rule can.
-manifest_dests() { # -> consumer-relative destinations declared under scripts/ai-dlc/
-  awk '
-    /^core_manifest:/ {f=1; next}
-    f && /^[ \t]*-[ \t]+/ { v=$0; sub(/^[ \t]*-[ \t]+/,"",v); sub(/[ \t]+$/,"",v); print v; next }
-    f && /^[^ \t]/ { f=0 }
-  ' "$SELF/setup-sites.md" 2>/dev/null | sed -e 's#^core/##' -e '/^scripts\/ai-dlc\//!d' \
-  | while IFS= read -r decl; do
-      case "$decl" in
-        # A glob entry names the directory; its members come from THEIRS' tree.
-        scripts/ai-dlc/\*)
-          # RECURSIVE: a directory under core/scripts/ is its files. Listed one level deep, the directory itself came
-          # back as a member, and the loops below wrote a tree listing into it and then called it missing.
-          git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$THEIRS" -- core/scripts/ 2>/dev/null \
-            | sed -n 's#^core/scripts/#scripts/ai-dlc/#p' ;;
-        # A literal entry passes through, so a future single-file entry still works.
-        *) printf '%s\n' "$decl" ;;
-      esac
-    done
-}
+# manifest_dests() itself is defined above the phase guard, because `--finish` reads it too.
 
 legacy_moved=""
 legacy_moved_n=0
@@ -3622,7 +3637,8 @@ finish_identity() {
 # keeps a consumer delta by definition -- cannot wedge the finisher. Comparing each copy against
 # theirs' blob instead was built and refuted: it withholds every merged file forever. Whether a
 # CLASSIFY file was merged AT ALL is finish_classify_unmerged()'s question, answered against the
-# blob the ordinary run recorded, never against theirs.
+# blob the ordinary run recorded, never against theirs. A declared file that is ABSENT is
+# finish_declared_present()'s question, in the range or outside it.
 #
 # EACH ROW IS A WORKLIST, WHICH IS WHAT `--finish` GATES ON, and it clears when the file is
 # written. No new counter: `say` counts it.
@@ -3662,11 +3678,17 @@ finish_verify_tree() {
       _fv_why="the stamp records \`${_fv_sc}\` (\`core/\` tree ${_fv_st_t}), but this command names \`${BASE}\` (\`core/\` tree ${_fv_bt}) as the base"
       # The stamp's own commit is THEIRS and no marker is left: an earlier apply or finish wrote it, so a
       # re-run with that commit as base is a typed-as-theirs base, whose empty ranges verify nothing.
+      # Only the RANGE is settled there: a declared file can still be absent, so the row asks that first.
       if [ "$(git -C "$DIST" rev-parse -q --verify "${_fv_sc}^{commit}" 2>/dev/null || true)" = "$(git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" 2>/dev/null || true)" ] \
-         && [ ! -e "$APPLYING" ] && [ ! -L "$APPLYING" ]; then _fv_done=1; fi
+         && [ ! -e "$APPLYING" ] && [ ! -L "$APPLYING" ]; then _fv_done=1; fv_done=1; fi
     fi
   fi
   if [ -n "$_fv_why" ] && [ "$_fv_done" = 1 ]; then
+    finish_declared_scan
+    if [ "$fd_state" != ok ] || [ -n "$fd_absent" ]; then
+      say WORKLIST finish-base-unverified "${_fv_stamp#"$CONSUMER"/}" "${_fv_why}. The stamp already reads \`${THEIRS}\` and \`${APPLYING##*/}\` is absent, so an earlier apply or finish wrote it, but this tree is not whole: do what each finish-declared-missing or finish-declared-unverified row below says before you deliver. Do not re-run with the stamp's \`commit:\` as \`<base>\`: its range is empty."
+      return 0
+    fi
     say WORKLIST finish-base-unverified "${_fv_stamp#"$CONSUMER"/}" "${_fv_why}. The stamp already reads \`${THEIRS}\` and \`${APPLYING##*/}\` is absent, so an earlier apply or finish wrote it and there is nothing left to verify. Deliver: the stamp is already advanced, and a re-run with the stamp's \`commit:\` as \`<base>\` would verify nothing."
     return 0
   fi
@@ -3741,15 +3763,133 @@ finish_verify_tree() {
   return 0
 }
 
+# --- `--finish`: IS EVERY FILE THE CORE MANIFEST DECLARES PRESENT? --------------------------------
+#
+# finish_verify_tree() reads the pulled range, so a declared file that is absent and unchanged in the
+# range is in none of its rows. This check reads the whole declared set at <theirs> and asks presence only.
+#
+# A DELETED CORE FILE IS REFUSED, EVEN ONE DELETED ON PURPOSE. Everywhere else in this mode a deletion is
+# a disposition; core is overwrite-on-pull, and the stamp would claim a file the tree lacks.
+#
+# finish_declared_absent -- one `<core path><TAB><consumer path>` line per declared file <theirs> ships and
+# the consumer lacks. Called only inside `$( )`: its `set -f` must not reach the caller. Non-zero = the set
+# could not be enumerated: a listing that failed, or no entry at all from the core_manifest block, which is
+# how an unreadable manifest arrives. Fixture entries are not counted there, because they do not come from
+# that block and would hide it.
+#
+# THE POPULATION is setup-sites.md's core_manifest block, plus the shipping fixtures. Those entries are in
+# the skill's fixture-manifest.md, which I74 joins to the directories with no `.dist-only`, so they are read
+# off <theirs>' own tree. map_consumer() is the only mapping. What a consumer rightly lacks is out by one of
+# three routes: ci-templates, the layer READMEs and a `.not-shipped` document are not declared; a fixture
+# `.dist-only` at <theirs> does not ship; and install.sh copies no dotfile at the top of a fixture directory.
+finish_declared_absent() {
+  local _dests _globs _tree _donly _sel _rows _l _p _d _g _f _tab _n=0 IFS="$NL_CH"
+  _tab="$(printf '\t')"
+  _dests="$(manifest_dests)" || return 4
+  _globs="$(awk '/^core_manifest:/ {f=1; next} f && /^[ \t]*-[ \t]+/ {sub(/^[ \t]*-[ \t]+/, ""); sub(/[ \t]+$/, ""); print; next} f && /^[^ \t]/ {f=0}' "$SELF/setup-sites.md")" || return 4
+  _tree="$(git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$THEIRS" -- core/ 2>/dev/null)" || return 4
+  # An empty listing is a failed one: the status alone can be lost, and nothing listed would read as nothing missing.
+  [ -n "$_tree" ] || return 4
+  # manifest_dests lists the scripts with a git call of its own. No script in that list while the manifest declares the
+  # glob and this listing holds script files is that call failing with its status lost. A release that ships no script has
+  # none in the listing either, and passes.
+  if [ -z "$_dests" ]; then
+    case "${NL_CH}${_globs}${NL_CH}" in *"${NL_CH}core/scripts/ai-dlc/*${NL_CH}"*)
+      case "${NL_CH}${_tree}" in *"${NL_CH}core/scripts/"*) return 4 ;; esac ;;
+    esac
+  fi
+  _donly="$(printf '%s\n' "$_tree" | sed -n 's#^core/fixtures/\([^/]*\)/\.dist-only$#\1#p')" || return 4
+  _dests="$(printf '%s\n' "$_dests" | sed 's#^scripts/ai-dlc/#core/scripts/#')" || return 4
+  set -f
+  # Two loops run inside `$( )` and their status is read; only the last loop runs in the shell of this function.
+  # The `(` before each pattern is needed: bash 3.2 ends a `$( )` at an unbalanced `)`.
+  _sel="$(for _p in $_tree; do
+    case "$_p" in
+      (core/scripts/*) continue ;;
+      (core/fixtures/*/*)
+        _f="${_p#core/fixtures/}"
+        case "${_f#*/}" in (.*) continue ;; esac
+        case "${NL_CH}${_donly}${NL_CH}" in (*"${NL_CH}${_f%%/*}${NL_CH}"*) continue ;; esac
+        printf '%s\n' "$_p"; continue ;;
+    esac
+    for _g in $_globs; do
+      case "$_p" in ($_g) printf '%s\n' "$_p"; break ;; esac
+    done
+  done)" || return 4
+  _rows="$(for _p in $_dests $_sel; do printf '%s\t' "$_p"; map_consumer "$_p" || exit 4; done)" || return 4
+  for _l in $_rows; do
+    _p="${_l%%"$_tab"*}"; _d="${_l#*"$_tab"}"
+    case "$_p" in core/fixtures/*) ;; *) _n=$((_n+1)) ;; esac
+    # A literal manifest entry can name a file <theirs> does not ship, which no consumer owes. The listing
+    # above answers that: asked of git per file, a git failure would read as "not shipped" and drop the row.
+    [ -f "$CONSUMER/$_d" ] && continue
+    case "${NL_CH}${_tree}${NL_CH}" in *"${NL_CH}${_p}${NL_CH}"*) ;; *) continue ;; esac
+    printf '%s\t%s\n' "$_p" "$_d"
+  done
+  [ "$_n" -gt 0 ] || return 4
+  return 0
+}
+# finish_declared_scan -- runs that enumeration once and sets `fd_state` (ok | unverified) and `fd_absent`. It emits
+# nothing: finish_verify_tree() reads the answer to word its already-stamped row, finish_declared_present() prints it.
+finish_declared_scan() {
+  [ -z "$fd_state" ] || return 0
+  if fd_absent="$(finish_declared_absent)"; then fd_state=ok; else fd_state=unverified; fd_absent=""; fi
+}
+# Walked by parameter expansion: a loop at the end of a pipe runs in a subshell, where `say`'s count is lost
+# and the stamp advances beside the printed row, and a here-string's temp file can fail to an empty input.
+finish_declared_present() {
+  local _rest _l _p _d _x _next _sited="" _cmd _how
+  # An unresolvable <theirs> is write_stamp()'s `restamp-unresolvable` refusal, as in finish_verify_tree().
+  git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" >/dev/null 2>&1 || return 0
+  finish_declared_scan
+  if [ "$fd_state" != ok ]; then
+    say WORKLIST finish-declared-unverified "reconcile/setup-sites.md" "the files the core manifest declares could not be enumerated at \`${THEIRS}\` -- the listing of \`${THEIRS}:core/\` failed, or its core_manifest block is unreadable or names no file that tree ships -- so whether one is missing here is UNKNOWN and the stamp is not advanced. Restore setup-sites.md beside this apply.sh to the same release as apply.sh, check that <dist> is a clone holding \`${THEIRS}\`, then re-run --finish."
+    return 0
+  fi
+  _rest="$fd_absent"
+  # The setup-sited set, by preclassify's own reader, and only when a file is missing: theirs' raw copy of such a file
+  # has its setup values blank, so its row must not hand over the bare command.
+  if [ -n "$_rest" ]; then
+    command -v setup_sited_paths >/dev/null 2>&1 \
+      || eval "$(awk '/^setup_sited_paths\(\) {/,/^}/' "$SELF/preclassify.sh" 2>/dev/null)" 2>/dev/null
+    command -v setup_sited_paths >/dev/null 2>&1 && _sited="$(setup_sited_paths 2>/dev/null)"
+  fi
+  while [ -n "$_rest" ]; do
+    _l="${_rest%%"$NL_CH"*}"
+    case "$_rest" in *"$NL_CH"*) _rest="${_rest#*"$NL_CH"}" ;; *) _rest="" ;; esac
+    _p="${_l%%"$(printf '\t')"*}"; _d="${_l#*"$(printf '\t')"}"
+    # finish_verify_tree() OWNS a file in the range: its `finish-unapplied` row already names it.
+    case "${NL_CH}${fv_unapplied}${NL_CH}" in *"${NL_CH}${_d}${NL_CH}"*) continue ;; esac
+    _x="$(git -C "$DIST" -c core.quotePath=false ls-tree "$THEIRS" -- "$_p" 2>/dev/null)" || _x=""
+    case "$_x" in 100755*) _x=" && chmod +x \"${_d}\"" ;; *) _x="" ;; esac
+    _next="then re-run --finish."
+    # On a tree an earlier run already stamped, no re-run can clear the base row: the restore is recorded and delivered.
+    [ "$fv_done" = 1 ] && _next="then run \`pull.sh record ${rec_cmd_args}-- \"${_d}\"\` and deliver: the stamp already reads \`${THEIRS}\`, so a re-run of --finish would not stamp."
+    _cmd="\`mkdir -p \"$(dirname "$_d")\" && git -C \"${DIST}\" show \"${THEIRS}:${_p}\" > \"${_d}\"${_x}\`"
+    _how="restore it: ${_cmd}"
+    case "${NL_CH}${_sited}${NL_CH}" in *"${NL_CH}${_p}${NL_CH}"*)
+      # The leftover-token gate reads the team-role files and no other setup-sited file.
+      case "$_d" in
+        .claude/team-roles/*) _how="run \`bash .claude/skills/ai-dlc-update/reconcile/post-write-gates.sh --leftover-tokens .\`, which must print LEFTOVER-TOKENS none" ;;
+        *) _how="read the file for a setup \`{token}\` left on a live line, because no script checks this file for one" ;;
+      esac
+      _how="restore your own copy from git history if you have one, because this file holds values your setup filled in; otherwise write the release's copy with ${_cmd}, fill each setup \`{token}\` with your project's value, and ${_how}" ;;
+    esac
+    say WORKLIST finish-declared-missing "$_d" "the core manifest declares this file and \`${THEIRS}\` ships it, but it is not in this tree, so every reference to it resolves to nothing and the stamp would claim it. Deleting a core file is not a disposition. From the consumer root, ${_how}, ${_next}"
+  done
+  return 0
+}
+
 # --- `--finish`: IS A HANDED-BACK SEMANTIC MERGE STILL UNTOUCHED? (BL-413) ----------------------
 #
 # finish_verify_tree() cannot see this, by design: a `*CLASSIFY*` file never counts there, because a
 # merged copy keeps a consumer delta and would withhold forever. The ordinary run therefore recorded
 # each such file's consumer blob in the marker before it wrote anything (ap_write_marker). A file
 # still byte-identical to that blob is a merge nobody did, and is a WORKLIST row -- what this mode
-# gates on -- that clears the moment the file changes. A file that is now ABSENT is not withheld: a
-# deletion is a disposition. A `-` record, or a blob that cannot be read now, withholds: unknown is
-# not merged.
+# gates on -- that clears the moment the file changes. A file that is now ABSENT is not withheld
+# HERE: a deletion is a disposition of the merge. It is not one for a file the core manifest declares and
+# <theirs> ships, which finish_declared_present() withholds on until the file is back. A `-` record, or a
+# blob that cannot be read now, withholds: unknown is not merged.
 #
 # TOUCHED MEANS THE BLOB OR THE EXEC BIT MOVED. A range that changes only a file's mode is merged by a
 # `chmod`, which leaves the blob alone. A line with no mode field is compared on the blob alone.
@@ -3932,6 +4072,7 @@ if [ "$FINISH" = 1 ]; then
   finish_identity
   [ -z "$finish_id_mismatch" ] && stray_sweep
   [ -z "$finish_id_mismatch" ] && finish_verify_tree
+  [ -z "$finish_id_mismatch" ] && finish_declared_present
   [ -z "$finish_id_mismatch" ] && finish_classify_unmerged
   [ -z "$finish_id_mismatch" ] && finish_template_unmerged
   [ -z "$finish_id_mismatch" ] && finish_reapply_owed

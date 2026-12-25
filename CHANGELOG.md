@@ -19,6 +19,26 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1416.0] - 2026-12-24
+
+### An update commits the repairs it ordered under `party-mode` and `specs`, and names any it leaves out (BL-1393)
+
+For whoever runs an AI/DLC update in a project. This answers the project candidate PC-S327-LEDGER-STATE-FILTER-OMITS-DURABLE-PARTY-MODE-REPAIRS.
+
+- `pull.sh deliver` now commits changed files under `_bmad-output/party-mode`, `_bmad-output/party-mode-transcripts` and `_bmad-output/specs`, as it already did under `planning-artifacts` and `implementation-artifacts`. Before, a repair the update itself had ordered there stayed out of the update commit, and nothing said so.
+- A new line, `NOTE deliver-state-skipped <n> ...`, counts the changed files that the update lists as an owed derivation and that the commit leaves out. The file `deliver.stateskip`, whose place the line gives, names each one. Review them and commit what belongs in the update.
+- The cost: if a recorded file under one of those three directories is edited after the last driver step, `deliver` refuses until `pull.sh record -- <path>` names it; the refusal prints the full command. `deliver` also no longer says that a restored file is in the commit when it equals what is already committed.
+- A file that another session wrote in one of those directories during the update goes into the update commit too.
+- The new line does not see a repair that the update names only in prose or lists as UNASSESSABLE, or any repair when the target release was typed as a branch or tag name.
+
+### The last step of an update refuses to stamp while a core file is missing (BL-1386)
+
+- `pull.sh finish` now checks that every file the core manifest declares is in the project, whether or not this update changed it. Before, a missing file that the update had not changed was passed over, and the project was stamped as complete.
+- For each missing file it prints `DECIDE finish-declared-missing <path> withheld`, exits 3 and leaves the stamp as it was. To clear it, restore the file as the row says and run `pull.sh finish` again; the last line on stderr gives the number of declared files missing and the path of `finish.out`, which holds each row in full. For a file that holds values your setup filled in, the row asks for your own copy from git history first, because the release's copy has them blank. No script checks the two step files that setup fills in for a value left blank; that is filed as BL-1396 and not built. If the project was already stamped by an earlier run, restore the file, run `pull.sh record -- <path>`, then deliver.
+- A core file that was deleted on purpose is now refused as well, at every later finish while the release ships it. Restore it before the finish.
+- If the list of declared files cannot be read, the row is `finish-declared-unverified` and the stamp is withheld too.
+- Tests changed for both parts: `reconcile-pull-driver`, `apply-legacy-script-path`, `apply-restamp-worklist` and `layer-crosswalk-home`.
+
 ## [0.1415.0] - 2026-12-24
 
 ### The implementation step says what the dispatch guard checks on a gated brief, and what it does not (BL-1394)

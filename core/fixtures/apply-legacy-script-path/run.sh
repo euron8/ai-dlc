@@ -343,6 +343,120 @@ else
   fi
 fi
 
+# --- 8b. THE FINISH READS THE DECLARED SET TOO, IN THE RANGE OR OUTSIDE IT --------------------
+# `--finish` skips the phases case 8 drives, and its tree check reads the pulled range alone, so a declared file absent
+# and unchanged in the range was stamped over. The declared set has three parts: a literal script entry, a glob entry,
+# and the shipping fixtures. The world holds one file of each, all present at its base and unchanged at its theirs, plus
+# a `.dist-only` fixture, which does not ship. It is a copy of the dist repo, so no other case sees those files. Two
+# passes over one consumer: (1) the three files are absent; (2) they are back, and validate-edited.sh -- which theirs
+# ships and this manifest does not name -- is absent, so a check that read the directory withholds there. The consumer
+# lacks the `.dist-only` fixture in both.
+F_RUN=1
+if ! grep -q '^finish_declared_present() {' "$APPLY"; then
+  if [ -f "$ROOT/core/skills/ai-dlc-update/reconcile/apply.sh" ]; then
+    printf '  --    (this apply.sh has no declared-set check under --finish; in the distribution case 8b runs anyway and must go red)\n'
+  else
+    F_RUN=0
+    printf '  SKIP  %s\n' "case 8b -- the installed apply.sh predates the declared-set check under --finish; it lands with the pull that carries this fixture"
+  fi
+fi
+if [ "$F_RUN" = 1 ]; then
+  cat > "$RECON/setup-sites.md" <<'SITES'
+```yaml
+core_manifest:
+  - core/scripts/ai-dlc/validate-untouched.sh
+  - core/team-roles/*.md
+```
+
+```yaml
+sites:
+  - id: x-ownership-paths
+    file: core/team-roles/x.md
+    shape: heading-block
+    heading: '## Ownership'
+    next_heading: '## Responsibilities'
+```
+SITES
+  FD="$WORK/f-dist"; FC="$WORK/f-consumer"; FS="$FC/.claude/.ai-dlc-version"
+  f_git() { git -C "$FD" -c user.email=f@f -c user.name=fixture "$@"; }
+  f_seed() {
+    cp -Rp "$DIST" "$FD" && f_git checkout -q --detach "$BASE" || return 1
+    mkdir -p "$FD/core/team-roles" "$FD/core/fixtures/fx" "$FD/core/fixtures/fx-dist" || return 1
+    printf '# role x\n\n## Ownership\n\n- {x_paths}\n\n## Responsibilities\n' > "$FD/core/team-roles/x.md" || return 1
+    printf '#!/usr/bin/env bash\necho fx\n' > "$FD/core/fixtures/fx/run.sh" || return 1
+    printf '#!/usr/bin/env bash\necho fx-dist\n' > "$FD/core/fixtures/fx-dist/run.sh" || return 1
+    printf 'its subject is not on a consumer\n' > "$FD/core/fixtures/fx-dist/.dist-only" || return 1
+    chmod +x "$FD/core/fixtures/fx/run.sh" "$FD/core/fixtures/fx-dist/run.sh" || return 1
+    f_git add -A && f_git commit -q -m f-base && F_BASE="$(f_git rev-parse HEAD)" || return 1
+    printf '2.0.0\n' > "$FD/VERSION" || return 1
+    f_git add -A && f_git commit -q -m f-theirs && F_THEIRS="$(f_git rev-parse HEAD)" || return 1
+    mkdir -p "$FC/.claude/team-roles" "$FC/scripts/ai-dlc" "$FC/tests/fixtures/fx"
+  }
+  # The three declared files, at the destinations map_consumer() gives them.
+  f_put3() {
+    cp -p "$FD/core/scripts/validate-untouched.sh" "$FC/scripts/ai-dlc/validate-untouched.sh" \
+      && cp -p "$FD/core/team-roles/x.md" "$FC/.claude/team-roles/x.md" \
+      && cp -p "$FD/core/fixtures/fx/run.sh" "$FC/tests/fixtures/fx/run.sh"
+  }
+  f_seed && f_put3 && cp -p "$FD/core/scripts/validate-edited.sh" "$FC/scripts/ai-dlc/validate-edited.sh" \
+    && rm "$FC/scripts/ai-dlc/validate-untouched.sh" "$FC/.claude/team-roles/x.md" "$FC/tests/fixtures/fx/run.sh" \
+    || { echo "FIXTURE BROKEN: case 8b seed" >&2; exit 2; }
+  printf 'version: 1.0.0\ncommit: %s\n' "$F_BASE" > "$FS"
+  printf 'base: %s\ntheirs: %s\n' "$F_BASE" "$F_THEIRS" > "$FC/.claude/.ai-dlc-applying"
+  f_rows() { awk -F'\t' '$1 == "WORKLIST" && $2 ~ /^finish-/ {print $2 " " $3}' <<<"$1"; }
+  FB="$(cat "$FS")"
+  FO1="$(apl "$APPLY" --finish "$FD" "$F_BASE" "$FC" "$F_THEIRS" 2>&1)"
+  FR1="$(f_rows "$FO1")"
+  f_named() { # f_named <consumer path> <which part of the declared set it stands for>
+    if grep -qxF "finish-declared-missing $1" <<<"$FR1"; then
+      ok "case 8b: --finish names the absent $1, $2, which the range did not change"
+    else
+      bad "case 8b: --finish over a tree lacking $1 ($2) printed no finish-declared-missing row naming it (rows: '$FR1')"
+    fi
+  }
+  f_named scripts/ai-dlc/validate-untouched.sh "a literal script entry"
+  f_named .claude/team-roles/x.md "a file under a glob entry"
+  f_named tests/fixtures/fx/run.sh "a shipping fixture's file"
+  if [ "$(grep -c '^finish-declared-missing ' <<<"$FR1")" = 3 ] && [ "$(grep -c . <<<"$FR1")" = 3 ] \
+     && ! grep -q 'fx-dist' <<<"$FR1"; then
+    ok "case 8b:   and those three rows are all: the .dist-only fixture the consumer lacks draws none"
+  else
+    bad "case 8b:   want exactly three finish-declared-missing rows and none for the .dist-only fixture, got '$FR1'"
+  fi
+  # The role file is setup-sited in this manifest and the script is not: only its row may ask for the tokens.
+  f_row() { awk -F'\t' -v p="$1" '$1 == "WORKLIST" && $2 == "finish-declared-missing" && $3 == p' <<<"$FO1"; }
+  if grep -qF 'fill each setup `{token}`' <<<"$(f_row .claude/team-roles/x.md)" \
+     && grep -qF 'post-write-gates.sh --leftover-tokens .`' <<<"$(f_row .claude/team-roles/x.md)" \
+     && grep -qF 'restore it: `mkdir -p' <<<"$(f_row scripts/ai-dlc/validate-untouched.sh)" \
+     && ! grep -qF '{token}' <<<"$(f_row scripts/ai-dlc/validate-untouched.sh)"; then
+    ok "case 8b:   the setup-sited file's row says to fill each token and names the leftover-token check; the script's row gives the bare command"
+  else
+    bad "case 8b:   setup-sited row: '$(f_row .claude/team-roles/x.md)' script row: '$(f_row scripts/ai-dlc/validate-untouched.sh)'"
+  fi
+  # The stamp's bytes are their own cell: a count lost to a subshell prints the row and stamps all the same.
+  if grep -q '^DECISION	restamp-withheld' <<<"$FO1" && [ "$(cat "$FS")" = "$FB" ] && [ -f "$FC/.claude/.ai-dlc-applying" ]; then
+    ok "case 8b:   and the stamp is withheld: its bytes are unchanged and the in-flight marker stands"
+  else
+    bad "case 8b:   the stamp advanced, or the marker went, over a tree lacking a declared file (stamp: $(tr '\n' ' ' < "$FS"))"
+  fi
+  f_put3 || { echo "FIXTURE BROKEN: case 8b restore" >&2; exit 2; }
+  rm -f "$FC/scripts/ai-dlc/validate-edited.sh"
+  FO2="$(apl "$APPLY" --finish "$FD" "$F_BASE" "$FC" "$F_THEIRS" 2>&1)"
+  if grep -q '^version: 2\.0\.0$' "$FS" && [ -z "$(f_rows "$FO2")" ] && [ ! -e "$FC/.claude/.ai-dlc-applying" ]; then
+    ok "case 8b: with the three files back --finish stamps, and an absent file the manifest does not declare holds nothing"
+  else
+    bad "case 8b: --finish did not stamp a tree whose declared files are present (rows: '$(f_rows "$FO2")', stamp: $(tr '\n' ' ' < "$FS"))"
+  fi
+  # Case 9 reads the manifest case 8 wrote.
+  cat > "$RECON/setup-sites.md" <<'SITES'
+```yaml
+core_manifest:
+  - core/scripts/ai-dlc/validate-untouched.sh
+  - core/scripts/ai-dlc/validate-edited.sh
+```
+SITES
+fi
+
 # --- 9. IDEMPOTENT: THE STEADY STATE IS SILENT AND UNCHANGED -------------------
 # This runs on EVERY /ai-dlc-update, not once at a migration. So the second run over
 # an already-migrated tree must do nothing and say nothing about relocation: no

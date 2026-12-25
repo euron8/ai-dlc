@@ -1679,7 +1679,8 @@ if sg ts; then
 #   W1 two stale regions, a team-role file FIRST and the extension second -> WORKLIST taught-schema
 #      naming both, printed after the stamp: stamped, marker removed (the row is advisory)
 #   W2 the region rendered by the consumer's own sync -> no taught-schema row, RESOLVED consistent
-#   W3 script and schema absent -> no row, stamps (the consumer's pre-push skips the check too)
+#   W3 script and schema absent -> no row, stamps (the consumer's pre-push skips the check too). Finished against the
+#      shared pull's own refs, which ship no schema: over TT the absent schema is a declared file that is missing.
 #   W7 schema present, script absent -> DECISION taught-schema-unchecked, stamps (W3's twin)
 #   W4 a hand-written example only -> WORKLIST taught-schema-region (the sync cannot clear it), stamps
 #   W5 a schema that does not parse -> DECISION taught-schema-unparsed, stamps
@@ -1758,6 +1759,8 @@ else
     W1="$(ts_world w1)" && ts_stale "$W1/$TS_ROLE" && ts_stale "$W1/$TS_EXT" || TS_OK=0
     W2="$(ts_world w2)" && printf '# a taught file\n\n%s\n%s\n' "$TS_BEGIN" "$TS_END" > "$W2/$TS_EXT" || TS_OK=0
     W3="$(ts_world w3)" && rm -f "$W3/scripts/ai-dlc/sync-taught-schema.sh" "$W3/.claude/schemas/provenance-block.json" \
+       && printf 'version: 1.0.0\ncommit: %s\n' "$BASE" > "$W3/.claude/.ai-dlc-version" \
+       && printf 'base: %s\ntheirs: %s\n' "$BASE" "$THEIRS" > "$W3/.claude/.ai-dlc-applying" \
        && ts_stale "$W3/$TS_EXT" || TS_OK=0
     W7="$(ts_world w7)" && rm -f "$W7/scripts/ai-dlc/sync-taught-schema.sh" && ts_stale "$W7/$TS_EXT" || TS_OK=0
     W4="$(ts_world w4)" && printf '# a taught file\n\n```\nSKILL_INVOCATION_PROVENANCE v1\nfoo: bar\n```\n' > "$W4/$TS_EXT" || TS_OK=0
@@ -1775,7 +1778,8 @@ else
       else
         bad "TS-S1 setup: W2's render rc=$TS_R2 (file moved: $(cmp -s "$W2/$TS_EXT" "$WORK/ts-w2-empty.md" && echo no || echo yes)), W8 hash='$TS_H' — W2 would not be a current region"
       fi
-      O1="$(ts_finish "$W1")"; O2="$(ts_finish "$W2")"; O3="$(ts_finish "$W3")"; O7="$(ts_finish "$W7")"
+      O1="$(ts_finish "$W1")"; O2="$(ts_finish "$W2")"; O7="$(ts_finish "$W7")"
+      O3="$(apl "$APPLY" --finish "$TD" "$BASE" "$W3" "$THEIRS" 2>/dev/null)"
       O4="$(ts_finish "$W4")"; O5="$(ts_finish "$W5")"; O8="$(ts_finish "$W8")"
       OO="$(apl "$APPLY" "$TD" "$TB" "$WO" "$TT" 2>/dev/null)"
       if [ "$(ts_any "$O1")" = 0 ] && [ "$(ts_any "$O7")" = 0 ] && [ "$IS_DIST" = 0 ]; then
@@ -2726,7 +2730,7 @@ elif ! grep -qF 'say WORKLIST hook-unshipped' "$APPLY"; then
 fi
 if [ "$HU_RUN" = 1 ]; then
 HU_D="$WORK/hu-dist"
-mkdir -p "$HU_D/core/hooks" "$HU_D/core/session-driver" "$HU_D/templates" || exit 2
+mkdir -p "$HU_D/core/hooks" "$HU_D/core/session-driver" "$HU_D/core/scripts" "$HU_D/templates" || exit 2
 hu_g() { git -C "$HU_D" -c user.email=f@f -c user.name=fixture "$@"; }
 hu_hook() { printf '#!/usr/bin/env bash\n# hu: a synthetic hook seeded by apply-restamp-worklist\nexit 0\n' > "$1" && chmod +x "$1"; }
 hu_reg() { # hu_reg <file> <names...> -- in the template's own command spelling
@@ -2739,6 +2743,8 @@ hu_reg() { # hu_reg <file> <names...> -- in the template's own command spelling
 hu_hook "$HU_D/core/hooks/ai-dlc-kept.sh"; hu_hook "$HU_D/core/hooks/ai-dlc-shipped.sh"
 hu_reg "$HU_D/templates/settings.json.template" ai-dlc-kept.sh ai-dlc-tmplonly.sh
 printf '#!/usr/bin/env bash\n# hu s v1\n' > "$HU_D/core/session-driver/hu.sh"
+# One core/scripts file, as every release ships: --finish reads the declared set, scripts included, at <theirs>.
+printf '#!/usr/bin/env bash\necho v\n' > "$HU_D/core/scripts/validate-synthetic.sh"
 printf '1.0.0\n' > "$HU_D/VERSION"
 git -C "$HU_D" init -q 2>/dev/null && hu_g add -A && hu_g commit -qm base || { echo "FIXTURE BROKEN — HU base" >&2; exit 2; }
 HU_B="$(git -C "$HU_D" rev-parse HEAD)"
@@ -2751,6 +2757,7 @@ hu_world() {
   c="$(mktemp -d "$WORK/hu.XXXXXX")" || return 1
   mkdir -p "$c/.claude/hooks" "$c/.claude/session-driver" "$c/scripts/ai-dlc" "$c/.claude/skills/ai-dlc-update/reconcile" || return 1
   git -C "$HU_D" show "${HU_T}:core/session-driver/hu.sh" > "$c/.claude/session-driver/hu.sh" || return 1
+  cp "$HU_D/core/scripts/validate-synthetic.sh" "$c/scripts/ai-dlc/validate-synthetic.sh" || return 1
   cp "$HR_VAL_SRC" "$c/scripts/ai-dlc/validate-hook-registration.sh" && chmod +x "$c/scripts/ai-dlc/validate-hook-registration.sh" || return 1
   cp "$REC/settings-merge.sh" "$c/.claude/skills/ai-dlc-update/reconcile/" || return 1
   hu_hook "$c/.claude/hooks/ai-dlc-kept.sh"; hu_hook "$c/.claude/hooks/ai-dlc-shipped.sh"; hu_hook "$c/.claude/hooks/ai-dlc-tmplonly.sh"

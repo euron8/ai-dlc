@@ -1178,13 +1178,14 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
      1. **`<theirs>` is the ref this tree was written from.** It compares the `core/` tree
         of the `theirs:` recorded in `.claude/.ai-dlc-applying` against the `<theirs>` you
         typed. On a mismatch it prints `DECISION restamp-identity-mismatch`, writes nothing,
-        and skips the two checks below — an unapplied set computed against the wrong ref
+        and skips every check below — an unapplied set computed against the wrong ref
         names content this tree was never approved for.
      2. **`<base>` is the base the tree started from.** It must resolve to a commit, and its
         `core/` tree must equal that of the stamp's own `commit:`. Otherwise
         `WORKLIST finish-base-unverified`: re-run with the stamp's own `commit:` as `<base>`, except
         when that commit is `<theirs>` and no marker is left, where the row says there is nothing
-        left to verify and to deliver.
+        left to verify and to deliver — or, when a file the core manifest declares is absent or the
+        declared set could not be read, to do the check 7 rows first.
         The `DECISION restamp-withheld` row beside it echoes the `<base>` you typed, so do
         not copy its command on this row.
         A `<base>` typed as `<theirs>` makes every range empty, so this is not optional.
@@ -1209,7 +1210,8 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
         recorded file whose blob and mode both still match is `WORKLIST finish-classify-unmerged`:
         the merge was never done. Do it and re-run `--finish`. A file you merged by hand differs
         from the record in its bytes or its mode (a merge that is only `chmod +x` counts), so it
-        does not hold the finisher up; one you deleted does not either. A marker that exists and
+        does not hold the finisher up; one you deleted does not either, unless the core manifest
+        declares it, which check 7 refuses. A marker that exists and
         could not be read, an unreadable record, or an unreadable file is
         `WORKLIST finish-classify-unverified`.
 
@@ -1276,6 +1278,18 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
         the consumer added in place and never refiled is `WORKLIST finish-refile-owed`; a refile
         check that could not run is `WORKLIST finish-refile-unverified`; a shipped file whose
         exec bit disagrees with upstream is `WORKLIST finish-exec-owed`.
+     7. **Every file the core manifest declares is present.** It lists the files `<theirs>` ships
+        under the `core_manifest:` globs and the shipping fixtures, and each one absent from the
+        consumer is `WORKLIST finish-declared-missing` naming it, whether or not the pulled range
+        changed it. A file check 3 already named gets no second row. Restore it as the row says
+        and re-run `--finish`; the row is in `finish.out` in the run directory, whose path
+        `pull.sh finish` prints on stderr. For a setup-sited file the row asks for your own copy
+        from git history first, because the release's copy has the setup values blank. **A deletion is not a disposition here**: a core file you
+        deleted on purpose withholds the stamp until it is back. On a tree an earlier run already
+        stamped, the row's remedy is instead to restore the file, run `pull.sh record` naming it,
+        and deliver. If the declared set could not be enumerated, or is empty, that is
+        `WORKLIST finish-declared-unverified`, never a pass. `ci-templates`, a `.dist-only`
+        fixture and a dotfile at the top of a fixture directory are never owed.
 
      A changed setup-sited file never byte-matches base or theirs, so it usually buckets
      CLASSIFY; `--finish` checks it with `setup-site-drift.sh --file` and, when that does not
@@ -1284,7 +1298,8 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
      Every `NOTE` row `--finish` prints is read, worked and relayed as step 7's `NOTE` bullet says.
      Nothing here checks that a merge is
      CORRECT — only that no file the ordinary run would have overwritten from theirs is still
-     waiting for it, and that no handed-back file is still the copy the apply found.
+     waiting for it, that no handed-back file is still the copy the apply found, and that no
+     file the core manifest declares is absent.
 
      It does not gate on a `DECISION` row:
      those you have already adjudicated, or they are the tool saying it could not look,
@@ -1321,7 +1336,8 @@ family is in `reconcile/ask-families.tsv`. "Step N" means SKILL.md step N.
      `finish-classify-unverified`, `finish-template-unmerged`, `finish-template-json-unmerged`,
      `finish-template-unverified`, `finish-template-unscanned`, `finish-refile-owed`,
      `finish-refile-unverified`,
-     `finish-exec-owed`, `staging-refused`. The advisory rows printed after the stamp never
+     `finish-exec-owed`, `finish-declared-missing`, `finish-declared-unverified`,
+     `staging-refused`. The advisory rows printed after the stamp never
      withhold: `hook-unshipped`, `settings-merge`, `settings-local-dangling`, `transient-ignore`,
      `transient-ignore-tracked`, `agent-definitions`, `taught-schema`, `taught-schema-region` (and
      a `staging-refused` from their own staging). Three `DECISION` rows stop it without stamping, because they write
