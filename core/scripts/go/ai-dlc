@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Entry file: runs the program ai-dlc through launch, which builds it when it is missing or stale.
+exec "$(dirname "${BASH_SOURCE[0]}")/launch" ai-dlc "$@"

@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1421.0] - 2026-12-25
+
+### The first Go source ships; nothing runs it yet (BL-1402)
+
+- For a project with AI/DLC installed: an update now delivers a directory `scripts/ai-dlc/go/` holding Go source. No step, role, hook or setting names it and no script calls it, so nothing changes in how the pipeline runs, and Go does not have to be installed. It is the first part of a rewrite of the pipeline's shell scripts as five Go programs; the shell stays what runs until one later release switches over.
+- What is in it: the Go module and its five programs (`ai-dlc`, `ai-dlc-hook`, `ai-dlc-push`, `ai-dlc-update`, `ai-dlc-release`), of which only `ai-dlc` answers anything so far; the package every later part stands on, through which all file, command, clock and lock access goes; and five small entry files that build a program the first time it is called and again whenever its source changed.
+- The verbs `ai-dlc` has so far: `version`; `paths root` and `paths layout` (where the project is and whether it is this repository or an installed project); `paths core`, `paths core-list`, `paths core-audit` and `paths map` (whether a path belongs to AI/DLC, the audit of a commit range for in-place edits of such paths, and where a file of this repository lands in a project); `paths artifact` (what the artifact-path grammar and the project's own file declare); `paths mtime` (a file's modification time). They do the work of `core-paths.sh`, `artifact-path-config.sh` and `file-mtime.sh`, which stay in place and stay what the pipeline calls.
+- In this repository only: the Go tests cover every refusal both ways, the lock with twenty processes at once, and the entry files run for real (a first build, no second build, a rebuild after an edit, a deletion and a rename, a source that does not compile, a machine without Go).
+- In this repository only: every push now runs the Go tests. One new step in the push hook runs `go vet`, the tests of every package, and the tests that start the built programs, when the Go module is in the tree. A red test refuses the push, and so does a tree that has the module on a machine with no Go. A tree without the module is judged as before, and the step starts no process there.
+- In this repository only: a new test installs into an empty project and checks that the Go source arrives whole, with nothing built among it; that `ai-dlc version` builds and answers there, in a fresh clone and in a second worktree; and that uninstalling takes the scripts directory away and leaves a neighbouring file alone. It adds about ten seconds to every push.
+
 ## [0.1420.0] - 2026-12-24
 
 ### A failed test can no longer be stored as a pass by the test runner itself (BL-1399)
