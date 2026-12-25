@@ -3,11 +3,16 @@ package base
 import "strings"
 
 // pickVerb returns the registered name that the leading words of args spell, and how many words it took.
-// The longest name wins, so "round wait" is found before a verb named "round". n is 0 for no verb.
+// A verb is matched by its exact name: no registered name is the first words of another (Register refuses
+// that), so at most one name can match. A list in which two names match is not a registry's, and no verb
+// is picked from it. n is 0 for no verb.
 func pickVerb(names []string, args []string) (name string, n int) {
 	for _, cand := range names {
 		words := strings.Fields(cand)
-		if len(words) > len(args) || len(words) <= n {
+		if cand == GroupWord {
+			continue // the runner's word, listed by `verbs` beside the names: no verb
+		}
+		if len(words) == 0 || len(words) > len(args) {
 			continue
 		}
 		ok := true
@@ -17,11 +22,42 @@ func pickVerb(names []string, args []string) (name string, n int) {
 				break
 			}
 		}
-		if ok {
-			name, n = cand, len(words)
+		if !ok {
+			continue
 		}
+		if n != 0 && cand != name {
+			return "", 0
+		}
+		name, n = cand, len(words)
 	}
 	return name, n
+}
+
+// wordPrefixOf returns the first of names that clashes with name: one is the other's first words, whole
+// words, and the two are not the same name. "" for none.
+func wordPrefixOf(name string, names []string) string {
+	a := strings.Fields(name)
+	for _, other := range names {
+		b := strings.Fields(other)
+		short, long := a, b
+		if len(short) > len(long) {
+			short, long = long, short
+		}
+		if len(short) == 0 || len(short) == len(long) {
+			continue
+		}
+		same := true
+		for i := range short {
+			if short[i] != long[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			return other
+		}
+	}
+	return ""
 }
 
 // StartsWithVerb says whether the words begin with one of the names: what the "a file names a verb" join
@@ -29,6 +65,14 @@ func pickVerb(names []string, args []string) (name string, n int) {
 func StartsWithVerb(names []string, words []string) bool {
 	if len(words) == 1 && words[0] == VerbsWord {
 		return true
+	}
+	if len(words) == 1 && words[0] == GroupWord {
+		for _, n := range names {
+			if n == GroupWord {
+				return true // the program has verbs in the group: the word alone runs them
+			}
+		}
+		return false
 	}
 	_, n := pickVerb(names, words)
 	return n > 0
@@ -62,6 +106,56 @@ func envWithout(env, names []string) []string {
 		if !drop[name] {
 			out = append(out, kv)
 		}
+	}
+	return out
+}
+
+// holderFromFiles reads what a lock's two files say. pidText is the pid file (the pid alone on one line; an
+// older two-line file is read by its first line), startText the start file ("" when there is none: the
+// holder is then judged on its pid alone). pid is 0 when no pid can be read.
+func holderFromFiles(pidText, startText string) (pid int, started int64) {
+	first, _, _ := strings.Cut(strings.TrimSpace(pidText), "\n")
+	for _, r := range strings.TrimSpace(first) {
+		if r < '0' || r > '9' {
+			return 0, 0
+		}
+		pid = pid*10 + int(r-'0')
+		if pid > 1<<30 {
+			return 0, 0
+		}
+	}
+	if pid <= 0 {
+		return 0, 0
+	}
+	for _, r := range strings.TrimSpace(startText) {
+		if r < '0' || r > '9' {
+			return pid, 0
+		}
+		started = started*10 + int64(r-'0')
+		if started > 1<<50 {
+			return pid, 0
+		}
+	}
+	return pid, started
+}
+
+// verbsLines is what `<program> verbs` prints: every registered name, and the runner's word `check` among
+// them, in order, when the program has a verb in the group that word runs. names is sorted.
+func verbsLines(names []string, group bool) []string {
+	if !group {
+		return names
+	}
+	out := make([]string, 0, len(names)+1)
+	placed := false
+	for _, n := range names {
+		if !placed && n > GroupWord {
+			out = append(out, GroupWord)
+			placed = true
+		}
+		out = append(out, n)
+	}
+	if !placed {
+		out = append(out, GroupWord)
 	}
 	return out
 }

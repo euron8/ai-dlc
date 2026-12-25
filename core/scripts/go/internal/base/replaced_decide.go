@@ -63,8 +63,9 @@ func matchOld(olds []string, name string) (old string, ok bool) {
 
 // PickReplacement is what a reader does with the rows of one old file when it must RUN the value. args is
 // the old argument text after the script's name, as written. A row whose Form is that whole text wins and
-// its Verb is run exactly as written (whole is true). Otherwise the row whose Form is the first word of
-// args when that word is a flag or mode, else the row with Form "", and no argument of the old line is
+// its Verb is run exactly as written (whole is true). Otherwise the row whose Form is the old line's flag
+// or mode word (modeWord: the first word, after any leading options that are no row's Form, with the
+// value each takes), else the row with Form "", and no argument of the old line is
 // passed on. ok is false for no row, a row with an empty Verb, or more than one candidate.
 func PickReplacement(rows []Replacement, args string) (r Replacement, whole, ok bool) {
 	args = strings.TrimSpace(args)
@@ -82,10 +83,11 @@ func PickReplacement(rows []Replacement, args string) (r Replacement, whole, ok 
 			return Replacement{}, false, false
 		}
 	}
-	first := ""
-	if f := strings.Fields(args); len(f) > 0 {
-		first = f[0]
+	forms := map[string]bool{}
+	for _, row := range rows {
+		forms[row.Form] = true
 	}
+	first := modeWord(strings.Fields(args), forms)
 	if first != "" {
 		for _, row := range rows {
 			if row.Form == first {
@@ -104,4 +106,25 @@ func PickReplacement(rows []Replacement, args string) (r Replacement, whole, ok 
 		return Replacement{}, false, false
 	}
 	return cands[0], false, true
+}
+
+// modeWord finds the word of an old argument line that says which use it is: the first word that is some
+// row's Form. Options in front of it that are no row's Form are passed over, each with the one word after
+// it when that word is not a Form either (the option's value). The search ends at the first word that is
+// neither: an argument, after which nothing is a mode. "" for none.
+func modeWord(words []string, forms map[string]bool) string {
+	afterOption := false
+	for _, w := range words {
+		switch {
+		case w != "" && forms[w]:
+			return w
+		case strings.HasPrefix(w, "-"):
+			afterOption = !strings.Contains(w, "=") // --name=value carries its value itself
+		case afterOption:
+			afterOption = false // the option's value
+		default:
+			return ""
+		}
+	}
+	return ""
 }

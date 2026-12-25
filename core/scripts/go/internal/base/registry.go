@@ -11,13 +11,21 @@ import (
 // VerbsWord is the runner's own word: `<program> verbs` prints every registered name. No verb may take it.
 const VerbsWord = "verbs"
 
+// GroupWord is the runner's other word: `<program> check`, with no more words, runs every registered verb
+// whose Group is GroupReleasePush. No verb may be named it; a verb's name may start with it.
+const (
+	GroupWord        = "check"
+	GroupReleasePush = "release-push"
+)
+
 var (
 	regMu    sync.Mutex
 	verbs    = map[string]Verb{}
 	mainFunc = map[string]func(w World, args []string) int{}
 )
 
-// Register adds a verb. Called from init(); it panics on a duplicate Name, an empty one, or the runner's word.
+// Register adds a verb. Called from init(); it panics on a duplicate Name, an empty one, the runner's word, or a
+// Name that is the first words of another verb's (or has another's as its first words).
 func Register(v Verb) {
 	regMu.Lock()
 	defer regMu.Unlock()
@@ -28,11 +36,20 @@ func Register(v Verb) {
 	if name == VerbsWord || strings.HasPrefix(name, VerbsWord+" ") {
 		panic(fmt.Sprintf("base.Register: %q is the runner's own word", VerbsWord))
 	}
+	if name == GroupWord {
+		panic(fmt.Sprintf("base.Register: %q alone is the runner's own word", GroupWord))
+	}
+	if v.Group != "" && v.Group != GroupReleasePush {
+		panic(fmt.Sprintf("base.Register: verb %q: no group named %q", v.Name, v.Group))
+	}
 	if v.Run == nil {
 		panic(fmt.Sprintf("base.Register: verb %q has no Run", v.Name))
 	}
 	if _, dup := verbs[name]; dup {
 		panic(fmt.Sprintf("base.Register: verb %q registered twice", v.Name))
+	}
+	if other := prefixClash(name); other != "" {
+		panic(fmt.Sprintf("base.Register: verb %q and verb %q: one name is the first words of the other", v.Name, other))
 	}
 	verbs[name] = v
 }
@@ -71,6 +88,17 @@ func Verbs() []Verb {
 	return out
 }
 
+// prefixClash returns a registered name that is the first words of name, or that name is the first words
+// of; "" for none. The caller holds regMu.
+func prefixClash(name string) string {
+	all := make([]string, 0, len(verbs))
+	for n := range verbs {
+		all = append(all, n)
+	}
+	sort.Strings(all)
+	return wordPrefixOf(name, all)
+}
+
 func lookup(name string) (Verb, bool) {
 	regMu.Lock()
 	defer regMu.Unlock()
@@ -90,6 +118,9 @@ func lookupMain(program string) (func(w World, args []string) int, bool) {
 func Swap(v Verb) (restore func()) {
 	regMu.Lock()
 	defer regMu.Unlock()
+	if other := prefixClash(v.Name); other != "" {
+		panic(fmt.Sprintf("base.Swap: verb %q and verb %q: one name is the first words of the other", v.Name, other))
+	}
 	old, had := verbs[v.Name]
 	verbs[v.Name] = v
 	return func() {
@@ -111,12 +142,18 @@ func Call(w World, name string, args ...string) (res Result) {
 	if !ok {
 		return Result{Exit: 2, PrintedErr: []byte(name + ": not built\n")}
 	}
+	// A World that came with no Exits (one built by hand) gets one for this call: what the verb adds runs
+	// when it returns. Otherwise what it adds runs when the top verb ends.
 	var out, errb bytes.Buffer
 	w.Stdout, w.Stderr = &out, &errb
+	w, own := ensureExits(w)
 	defer func() {
 		if p := recover(); p != nil {
 			fmt.Fprintf(&errb, "%s: panic: %v\n", name, p)
 			res = Result{Exit: 2}
+		}
+		if own && !atExit(w, name) {
+			res.Exit, res.Status, res.Reason = 2, "", "" // what the verb found still comes back
 		}
 		res.Printed, res.PrintedErr = out.Bytes(), errb.Bytes()
 	}()

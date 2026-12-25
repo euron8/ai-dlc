@@ -19,10 +19,15 @@ type Option func(*config)
 type config struct {
 	installed bool
 	subdir    string
+	ppid      int
 }
 
 // Installed makes the Installed layout; without it, Distribution.
 func Installed() Option { return func(c *config) { c.installed = true } }
+
+// Ppid gives the World a parent process; without it Ppid is 0, a parent that cannot be read. The parent is
+// not in the process table until the test puts it there with SetAlive.
+func Ppid(pid int) Option { return func(c *config) { c.ppid = pid } }
 
 // In makes the caller stand in a subdirectory of the root (created); without it, in the root.
 func In(subdir string) Option { return func(c *config) { c.subdir = subdir } }
@@ -91,10 +96,11 @@ func (c *Control) Stderr() string { return c.stderr.String() }
 // Start is the time every test World's clock begins at.
 var Start = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
-// World makes a World on a real temporary directory holding a real git repo. Root, Layout, Cwd and Pid are
-// fixed here. Sleep advances the clock and returns at once. Run starts real commands, with Timeout judged
+// World makes a World on a real temporary directory holding a real git repo. Root, Layout, Cwd, Pid and Ppid
+// are fixed here. Sleep advances the clock and returns at once. Run starts real commands, with Timeout judged
 // on the real clock. Alive answers from the table, which starts with this process alone. Env answers from
-// the test's own table, which starts empty.
+// the test's own table, which starts empty. What a verb gives AtExit runs when the runner is used
+// (base.RunProgram), and otherwise when the test ends; a lock still held is released then too.
 func World(t *testing.T, opts ...Option) (base.World, *Control) {
 	t.Helper()
 	var cfg config
@@ -140,14 +146,21 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 		s, ok := c.alive[p]
 		return s, ok
 	}
+	exits := base.NewExits()
+	t.Cleanup(func() {
+		for _, p := range exits.Run() {
+			t.Errorf("panic at exit: %s", p)
+		}
+	})
 	w := base.World{
 		Root:   root,
 		Layout: layout,
 		Cwd:    cwd,
 		Pid:    pid,
+		Ppid:   cfg.ppid,
 		FS:     base.OSFS(cwd),
-		Run:    base.OSRunEnv(cwd, CleanEnv),
-		Lock:   base.OSLock(pid, alive),
+		Run:    base.OSRunExits(cwd, CleanEnv, exits),
+		Lock:   base.OSLockExits(pid, alive, exits),
 		Env: func(name string) string {
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -164,7 +177,7 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 		Stdout: c.stdout,
 		Stderr: c.stderr,
 	}
-	return w, c
+	return w.WithExits(exits), c
 }
 
 type stdinReader struct{ c *Control }

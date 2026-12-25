@@ -19,6 +19,20 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1425.0] - 2026-12-25
+
+### The Go base package gains what the later parts of the rewrite need; nothing runs it yet (BL-1431)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. Still nothing names or calls it, so nothing changes in how the pipeline runs.
+- A program of ours that is interrupted (INT, TERM, or its terminal going away) now ends in order: it asks every command its verb started to stop and waits for them, killing one that will not and whatever a command that was still running left behind; then it undoes what the verb asked to have undone, last asked first; then it releases every lock the verb still held; then it exits with 128 plus the signal's number. The same undoing runs when a verb returns or crashes. An interrupt or a hang-up that was ignored when the program started stays ignored (a program started under `nohup`); TERM is always taken.
+- From the moment the signal comes the verb is stopped: it starts no further command, gets no answer from one that was running, takes no lock, ends no sleep, and its own release of a lock it holds does nothing (the lock stays until the undoing is over). The undoing has a World of its own (`AtExit(func(w World))`), in which commands, locks and sleeps work as usual; an undoing that uses the verb's World instead is refused with a panic the runner reports, so a test of the verb fails. Not stopped: a file the verb writes directly, between two commands, at the moment the signal comes; a verb whose undoing puts a file back must not be able to write that file again after a signal. A verb ends every goroutine it started before it returns: one that still uses the verb's World while the undoing runs ends the program with a crash. No undoing runs when the program is ended by a signal other than those three.
+- A lock's files changed so that a lock can be shared with a shell script: the file `pid` in the lock directory holds the process id alone on one line, and the holder's start time sits in a file `start` beside it. A lock with no `start` file is judged on the process id alone. A dead holder's lock is taken away by a rename, so of several that try (a shell among them) one succeeds, and a lock that a newcomer took in the meantime is put back. A finished take, release or break leaves no file beside the lock directory.
+- A verb is found by its exact name. Registering a verb whose name is the first words of another's (`round` beside `round wait`) is refused when the program starts, so a command line can never mean two verbs.
+- `<program> check`, with no more words, runs every verb registered for the release push, in name order, each reading the same standard input from its start and each undone before the next starts, and exits with the highest exit among them. `<program> verbs` lists the word when the program has such a verb. No verb is in that set yet, so today the word is answered like any word that starts no verb.
+- Looking up what replaced an old script's command line passes over options written before the mode word (`--nonce 41 record ...` finds the row for `record`).
+- Which kind of tree a root is: a project with AI/DLC installed when `.claude/skills/ai-dlc/SKILL.md` is there, this repository when only `core/skills/ai-dlc` is, and an installed project when neither is. A project that also carries a `core/` directory of its own is now read as a project, where 0.1421.0 read it as this repository.
+- For the units built on the package: the parent's process id; a command's output sent to a writer as it is written instead of kept until the command ends; whether two names lead to one file; and a test in the package that links every other package, which reads every "this script was replaced by this verb" row against every registered verb, so a unit keeps its rows in its own package.
+
 ## [0.1424.0] - 2026-12-25
 
 ### The sprint status file in Go: read, query, update; nothing calls it yet (BL-1404)

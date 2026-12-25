@@ -54,8 +54,14 @@ func walkUp(d string, has func(p string) (exists, isDir bool)) string {
 	return ""
 }
 
-// LayoutOf is Distribution when core/skills/ai-dlc exists under the root, otherwise Installed.
+// LayoutOf is Installed when .claude/skills/ai-dlc/SKILL.md exists under the root; otherwise Distribution
+// when core/skills/ai-dlc exists; otherwise Installed (an install's target before the skill file is copied,
+// an uninstall's after it is removed). The installed form is looked for first, so a project that also
+// carries a core/ tree is read as a project with AI/DLC installed.
 func LayoutOf(root string, has func(p string) (exists, isDir bool)) Layout {
+	if e, dir := has(root + "/.claude/skills/ai-dlc/SKILL.md"); e && !dir {
+		return Installed
+	}
 	if _, dir := has(root + "/core/skills/ai-dlc"); dir {
 		return Distribution
 	}
