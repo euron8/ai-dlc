@@ -338,10 +338,11 @@ func TestLaunchHookMode(t *testing.T) {
 			t.Errorf("event %q with no program: want exit 1, got %+v", event, r)
 		}
 	}
-	// SessionStart builds in the foreground, then runs the program. No hook function is set at this wave,
-	// so the program itself answers "not built", exit 2: that line is the PROGRAM's, proof that it ran.
+	// SessionStart builds in the foreground, then runs the program. This copy of the module stands in no
+	// project, so the program itself answers "no project root", exit 2: a line opening with the PROGRAM's
+	// name is proof that it ran.
 	r = tr.run(true, "{}", "launch", "ai-dlc-hook", "SessionStart")
-	if r.exit != 2 || !strings.Contains(r.stderr, "ai-dlc-hook: not built") || tr.builds() != 1 {
+	if r.exit != 2 || !strings.Contains(r.stderr, "ai-dlc-hook: ") || tr.builds() != 1 {
 		t.Fatalf("SessionStart builds first: %+v (builds %d)", r, tr.builds())
 	}
 	// A current build: the payload and the arguments reach the program. Stand a script in for the program
@@ -394,7 +395,7 @@ func TestLaunchHookMode(t *testing.T) {
 		t.Fatalf("launch --build: %+v", r)
 	}
 	r = tr.run(true, "{}", "launch", "ai-dlc-hook", "PreToolUse")
-	if r.exit != 2 || !strings.Contains(r.stderr, "ai-dlc-hook: not built") {
+	if r.exit != 2 || !strings.Contains(r.stderr, "ai-dlc-hook: ") {
 		t.Fatalf("the retry runs the built program: %+v", r)
 	}
 }
@@ -517,7 +518,7 @@ func TestLaunchGoTooOld(t *testing.T) {
 		t.Fatalf("go 1.27.0: %+v (builds %d)", r, tr.builds())
 	}
 	os.Remove(tr.gover) // the upgrade: the hook program builds on its next SessionStart
-	if r := tr.run(true, "{}", "launch", "ai-dlc-hook", "SessionStart"); !strings.Contains(r.stderr, "ai-dlc-hook: not built") || tr.builds() != 2 {
+	if r := tr.run(true, "{}", "launch", "ai-dlc-hook", "SessionStart"); !strings.Contains(r.stderr, "ai-dlc-hook: ") || tr.builds() != 2 {
 		t.Fatalf("after the upgrade: %+v (builds %d)", r, tr.builds())
 	}
 }

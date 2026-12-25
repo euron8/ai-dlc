@@ -5700,3 +5700,30 @@ Step: n/a
 Provenance: batch 286, Go unit B1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1407 — the Go hook program's frame: one payload in, the table's rows run, one answer out
+
+**PARTIAL (v0.1422.0).** Batch 286, Go unit H0. Items 1 to 7 are built. Item 8, the follow-up, is open, so the entry stays open, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/hooks/` (`table.go`, `frame_*.go`, `testdata/`), `core/scripts/go/internal/base/frame_events.go`, `core/scripts/go/cutover/`, `core/scripts/go/internal/jointest/frame_join_test.go`.
+
+Goal, one done condition: the hook program `ai-dlc-hook` answers every harness event the settings template registers with one answer built from the rows of one table, the checks of the later hook units attach to those rows without editing the frame, and the two files that register it are prepared for the switch.
+
+Work list:
+
+1. BUILT. What the harness does, observed in headless sessions and written at the head of `table.go`: exit 2 against another non-zero exit on each event, a hook past its limit, a missing command file, a background process a hook leaves, the `onFailure` field, the cap on context, and what each compaction event does with standard output.
+2. BUILT. The table: 36 rows, the 33 hooks the settings template registers today in its order and a second-phase row for the three checks that may hold or rewrite a call; a test holds the table to the template row for row. A time limit per event from the rows' own bounds (the waits the hook units stated: the advisor gate 315 s, the recover gate 300 s, precompact 60 s, rules-floor 70 s, the in-flight rows 45 s, the ListAgents poll 10 s) and a floor per event; a tool call's limit is 355 s, and a test holds every event's limit to what its rows may wait.
+3. BUILT. The frame: the payload read once and its event taken from it; every matching first-phase row runs, each on its own, and a deny from any of them refuses the call with every reason; second-phase rows then run one at a time on the call as rewritten so far, and the checks among them that hold a call share one wait, the largest of theirs; what a row writes on standard error goes out unchanged; a row that panics, or has not answered five seconds before the event's limit, counts as a deny where the row can deny and as a message elsewhere; a stop that was already held once is let through when the stop check cannot run, and only then; one JSON object per event in the form that event takes, plain text on the two compaction events; a failure of the frame itself exits 2 on a tool call or an unknown event and 1 on every other event.
+4. BUILT. The capture switch (`AI_DLC_HOOK_CAPTURE`, a directory: every payload written as received) and 17 payloads recorded with it from real sessions, scrubbed, plus 6 built from the harness documentation for events and matchers no headless session reaches, kept apart and named so.
+5. BUILT. `base`'s list of the events the frame is registered on, the command text of a registration, and the pattern the kept settings merge owns a command by.
+6. BUILT. Prepared for the switch, under `core/scripts/go/cutover/`: the hook entry file, which passes the event and the payload to `launch` and refuses a tool call when it cannot; and the registrations, one command per event with the table's limit, the tool-call one with `"onFailure": "block"` (item 7). Tests hold both to what the kept settings merge and the kept registration check read.
+7. BUILT. The PreToolUse registration carries `"onFailure": "block"`, and no other event's does (the operator's decision, 2026-12-25: yes, for tool calls only). Once the registrations are installed, a tool call is refused when the hook program is cut off at its limit of 355 s, is missing, or exits 1; without the field each of the three lets the call run. Guards that are slow do not reach the cut-off: the frame itself refuses the call at 350 s (item 3), with or without the field. The field is documented from harness 2.1.295; harness 2.1.294 was observed to ignore it without a message. A test fails when the tool-call registration lacks the field or gives it another value, and when any other event carries it.
+8. OPEN, the follow-up release after this one lands: the one shared shell-command reader in `hooks` that the hook units call; whether the harness records a hook's standard error when the hook exits 0 and prints JSON; and one function for the hold sentence if package `steer` exports none.
+
+Limits: nothing registers or runs the program before the switch, and no row has a check attached, so today it answers "nothing to say" to every payload. The frame's clock starts when the program starts, after any build `launch` does first (2 s here on a machine that had never built Go code). A tool call never waits for a build: an earlier build answers it, and with none `launch` exits 2, which refuses the call. When the program is started with no project around it, package `base` answers exit 2 before the frame runs, whatever the event. On PreCompact a row's message goes to standard error, where the operator does not see it: standard output there is the compaction's instructions. The advisor gate's matcher is matched whole, like every row's; the harness reads that one matcher as an unanchored pattern today, so the row runs for fewer tool names than the hook does. Notification was not reached in a headless session: its exit behaviour is the documentation's, and its payloads are built. The kept settings merge and the kept registration check were not run on the two prepared files; that is the switch's rehearsal.
+
+Step: n/a
+
+Provenance: batch 286, Go unit H0, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual

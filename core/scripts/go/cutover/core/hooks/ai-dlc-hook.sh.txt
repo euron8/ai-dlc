@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# The one hook entry file. The settings register it once per harness event, with the event's name as its
+# one argument. It reads nothing: the payload on standard input goes to the hook program untouched.
+# It finds `launch` in the Go tree under the project directory the harness names and runs
+#   launch ai-dlc-hook <Event>
+# When it cannot, it says what is missing on standard error and exits 2 on PreToolUse, which refuses the
+# tool call, and 1 on any other event, which stops nothing. Started with no event it exits 2.
+set -u
+shopt -s execfail                     # an exec that fails returns here, so the exit stays this file's to choose
+event="${1:-}"
+if [ -z "$event" ]; then
+  echo "ai-dlc-hook: started with no event name; nothing can be answered" >&2
+  exit 2
+fi
+fail() {
+  echo "ai-dlc-hook: $1" >&2
+  [ "$event" != "PreToolUse" ] || exit 2
+  exit 1
+}
+project="${CLAUDE_PROJECT_DIR:-}"
+[ -n "$project" ] || fail "CLAUDE_PROJECT_DIR is not set, so the Go tree cannot be found"
+name="ai-dlc"
+for tree in "$project/core/scripts/go" "$project/scripts/$name/go"; do
+  if [ -f "$tree/launch" ]; then
+    exec "$tree/launch" ai-dlc-hook "$@"
+    fail "$tree/launch cannot be started"
+  fi
+done
+fail "no launch file in the Go tree under $project (looked in core/scripts/go and in the installed scripts directory)"

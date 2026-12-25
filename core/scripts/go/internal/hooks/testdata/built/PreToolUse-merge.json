@@ -1,0 +1,12 @@
+{
+ "session_id": "00000000-0000-4000-8000-000000000000",
+ "transcript_path": "/home/user/.claude/projects/-work-project/00000000-0000-4000-8000-000000000000.jsonl",
+ "cwd": "/work/project",
+ "permission_mode": "default",
+ "hook_event_name": "PreToolUse",
+ "tool_name": "mcp__github__merge_pull_request",
+ "tool_input": {
+  "pullNumber": 1
+ },
+ "tool_use_id": "toolu_0000000000000000000000"
+}

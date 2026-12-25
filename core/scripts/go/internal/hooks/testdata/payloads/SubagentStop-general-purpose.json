@@ -1,0 +1,30 @@
+{
+ "session_id": "00000000-0000-4000-8000-000000000000",
+ "transcript_path": "/home/user/.claude/projects/-work-project/00000000-0000-4000-8000-000000000000.jsonl",
+ "cwd": "/work/project",
+ "prompt_id": "00000000-0000-4000-8000-000000000000",
+ "permission_mode": "default",
+ "agent_id": "a0000000000000000",
+ "agent_type": "general-purpose",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "claude-sonnet-5-6",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "SubagentStop",
+ "stop_hook_active": false,
+ "agent_transcript_path": "/home/user/.claude/projects/-work-project/00000000-0000-4000-8000-000000000000/subagents/agent-a0000000000000000.jsonl",
+ "last_assistant_message": "OK",
+ "background_tasks": [
+  {
+   "id": "a0000000000000000",
+   "type": "subagent",
+   "status": "running",
+   "description": "Reply with OK",
+   "agent_type": "general-purpose"
+  }
+ ],
+ "session_crons": []
+}
