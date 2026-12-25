@@ -334,9 +334,17 @@ sub-check has exited 0. The plan lists the shards, the route and the brief input
 lines and the handoff output). A refusal exits 1, prints its remedies, and writes no
 plan: correct the named input and re-run the same command, which is idempotent and
 calls no `open` at gates 1 and 2. Every gated brief below carries
-`gate-plan: <plan path relative to the project root>`; the dispatch guard denies a
-code-reviewer, code-reviewer-escalated, qa or implementation gate-3 gate-adjudicator brief whose plan is
-absent or does not match the story and the frozen sha. A gate-adjudicator brief with no
+`gate-plan: <plan path relative to the project root>`. The dispatch guard judges
+against its plan a code-reviewer, code-reviewer-escalated or qa brief that carries exactly
+one valid `shard:` line (`<i>/<N> <key>`, `cross/<N> <key>` or `none (<n>)`), and a
+gate-adjudicator brief that carries a `story:` line and either an implementation gate
+nonce or `shard: <i>/<N> implementation`. It denies one whose plan is absent or
+carries a `gate:` its role may not cite; a reviewer or QA brief whose shard line does
+not match its plan's story or map; a plan whose sha differs from the partition manifest
+it names (a `manifest: none` plan gets no sha check); and an adjudicator brief whose
+plan's nonce is not the open gate's. It does not compare the adjudicator's `story:` line
+with the plan. A reviewer or QA brief whose `shard:` line is missing, malformed or
+repeated is not judged against a plan. A gate-adjudicator brief with no
 `story:` line is not judged against a plan. The decisions stay with the
 lead, and the paragraphs below state what each outcome means.
 

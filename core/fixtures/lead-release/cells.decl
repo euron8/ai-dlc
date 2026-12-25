@@ -1,0 +1,6 @@
+# Starts of the subjects (BL-879 grammar). Every other run of lead-release.sh is in process: run.sh's drive, checks and
+# rendered source it and call its functions, each marked as the parent of what it starts.
+cli scripts/lead-release.sh cli-fail
+cli scripts/lead-release.sh cli-pass
+nested scripts/lead-release.sh scripts/validate-release-version.sh why=a stamp and a restack end by running the release validator over the commit they made, and its exit is the refusal
+nested scripts/lead-release.sh scripts/backlog-rotate.sh why=a versioned stamp reports with the rotator, and applies it when a member closes an entry

@@ -1,0 +1,11 @@
+# The spans of the push hook that hold the lines push.log is made of; run.sh reads each line's printf format, never runs one.
+# The tree line of a passed pre-check.
+.githooks/pre-push PREGATE_GATE
+# The live-gate marker's line.
+.githooks/pre-push GATE_HELD
+# The run line and the two verdict-store lines. No narrower span holds them.
+.githooks/pre-push FIXTURE_POOL
+# The whole-suite line.
+.githooks/pre-push SUITE_STEP
+# The closing line of a push that ran no fixture. The other closing line stands right below this span and in none.
+.githooks/pre-push SUITE_BANNER
