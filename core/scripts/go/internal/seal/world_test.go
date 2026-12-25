@@ -914,6 +914,15 @@ func TestAdmitMarker(t *testing.T) {
 		if a := tAdmit(t, w, f); a.Admitted {
 			t.Errorf("role text with the new instruction: %+v", a)
 		}
+		// The same file spelled with a ".." in it is the same file, placed and judged the same way.
+		if err := os.MkdirAll(filepath.Join(filepath.Dir(f), "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, spelled := range []string{filepath.Dir(f) + "/sub/../a.md", tState(w) + "/" + tPlan + "/../" + tPath(w, f)[len(record.OutputName)+1:]} {
+			if a := tAdmit(t, w, spelled); a.Admitted {
+				t.Errorf("the new instruction, the file spelled %s: %+v", spelled, a)
+			}
+		}
 		tPut(t, f, "text\n"+seatMarker+"step-3 Not/A-Role\n")
 		if a := tAdmit(t, w, f); a.Admitted {
 			t.Errorf("a seat that is no role name: %+v", a)
@@ -1064,30 +1073,36 @@ func TestTwentyAppends(t *testing.T) {
 	}
 }
 
-// A name with ".." in it is the file World.FS opens for that name: the ".." drops the name before it and is
-// never followed through a link. A changed shard named that way from a linked directory is a mismatch.
+// A name with ".." in it is the file the system opens for that name: a ".." after a link climbs from where
+// the link leads. The tree the link leads into is the one judged; the tree beside the link, which holds
+// the path the name is once its ".." is taken as text, is never read.
 func TestCheckDotDotThroughLink(t *testing.T) {
 	w, _ := basetest.World(t)
-	state := tState(w)
-	a := tPut(t, tShard(w, "a.md"), "a\n")
-	tRow(t, w, tAgentRow(w, a, "a\n"))
+	// Beside the link: a shard its row matches. The name taken as text is this one.
+	beside := tPut(t, tShard(w, "a.md"), "a\n")
+	tRow(t, w, tAgentRow(w, beside, "a\n"))
+	// Where the link leads: the same path in another tree, changed since its row.
+	far := w
+	far.Root = filepath.Join(w.Root, "store", "deep")
+	a := tPut(t, tShard(far, "a.md"), "a\n")
+	tRow(t, far, tAgentRow(far, a, "a\n"))
 	tPut(t, a, "changed\n")
-	deep := filepath.Join(w.Root, "store", "deep", "notes")
-	if err := os.MkdirAll(deep, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(far.Root, "notes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(deep, filepath.Join(w.Root, "notes")); err != nil {
+	if err := os.Symlink(filepath.Join(far.Root, "notes"), filepath.Join(w.Root, "notes")); err != nil {
 		t.Fatal(err)
 	}
-	in := w
+	in := far
 	in.Cwd = filepath.Join(w.Root, "notes")
 	in.FS = base.OSFS(in.Cwd)
-	rel := "../" + tPath(w, a)
+	state := "../" + record.OutputName
+	rel := "../" + tPath(far, a)
 	if data, err := in.FS.ReadFile(rel); err != nil || string(data) != "changed\n" {
 		t.Fatalf("the World reads %q %v for the name: the case is not the one meant", data, err)
 	}
-	for _, name := range []string{rel, filepath.Join(w.Root, "notes") + "/../" + tPath(w, a)} {
-		got, err := Check(in, "../"+record.OutputName, []string{name})
+	for _, name := range []string{rel, filepath.Join(w.Root, "notes") + "/../" + tPath(far, a)} {
+		got, err := Check(in, state, []string{name})
 		if err != nil || got[0].Status != StatusMismatch {
 			t.Errorf("Check(%s): %v %+v", name, err, got)
 		}
@@ -1100,6 +1115,50 @@ func TestCheckDotDotThroughLink(t *testing.T) {
 	}
 	if got, _ := Check(in, state, []string{rel}); got[0].Status != StatusMatch {
 		t.Errorf("after the program's row: %+v", got[0])
+	}
+	if lines := tLedgerLines(t, w); len(lines) != 1 {
+		t.Errorf("the tree beside the link was written: %d rows", len(lines))
+	}
+	if lines := tLedgerLines(t, far); len(lines) != 2 || !strings.Contains(lines[1], `"root":"`+far.Root+`"`) {
+		t.Errorf("the tree the link leads into: %q", lines)
+	}
+	// A ".." after a directory that does not exist climbs out of nothing: the file cannot be placed, and
+	// it is never judged as the file the name would be with the ".." taken as text.
+	_, err := Check(w, tState(w), []string{tState(w) + "/gone/../" + tPath(w, beside)[len(record.OutputName)+1:]})
+	tFault(t, "a .. after a missing directory", err, CauseEnvironment)
+	// A "." there is the missing directory itself: a sealed file whose directory was removed is still
+	// found by its row, and reported gone, as by its plain name.
+	goneDir := filepath.Join(filepath.Dir(filepath.Dir(beside)), "gone-p1")
+	lost := tPut(t, filepath.Join(goneDir, "x.md"), "x\n")
+	tRow(t, w, tAgentRow(w, lost, "x\n"))
+	if err := os.RemoveAll(goneDir); err != nil {
+		t.Fatal(err)
+	}
+	plain, err1 := Check(w, tState(w), []string{lost})
+	dotted, err2 := Check(w, tState(w), []string{goneDir + "/./x.md"})
+	if err1 != nil || err2 != nil || plain[0].Status != StatusMismatch || dotted[0].Status != plain[0].Status {
+		t.Errorf("a . after a missing directory: %v %+v, and the plain name: %v %+v", err2, dotted, err1, plain)
+	}
+	// A state directory named by a step out of one of its own directories, or by its own ".", is the
+	// directory the system resolves.
+	if err := os.MkdirAll(filepath.Join(tState(w), "zz"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{tState(w) + "/zz/..", tState(w) + "/.", record.OutputName + "/zz/.."} {
+		got, err := Check(w, state, []string{beside})
+		if err != nil || got[0].Status != StatusMatch {
+			t.Errorf("Check with the state directory named %s: %v %+v", state, err, got)
+		}
+		// The tool's path absolute, and relative to the project the state directory resolves into.
+		for _, path := range []string{beside, tPath(w, beside)} {
+			rec, err := RecordTool(w, state, ToolWrite{Tool: "Write", FilePath: path, AgentID: tAgent})
+			if err != nil || rec.Status != RecordAppended {
+				t.Errorf("RecordTool(%s) with the state directory named %s: %+v %v", path, state, rec, err)
+			}
+		}
+	}
+	if _, err := Check(w, tState(w)+"/zz/../..", []string{beside}); err == nil {
+		t.Errorf("a state directory that resolves to another name was taken")
 	}
 }
 
@@ -1206,29 +1265,279 @@ func TestRecordToolPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := filepath.Join(link, record.OutputName)
-	// A link elsewhere, for a path spelled through it and back with "..": the root is still the project's.
-	if err := os.MkdirAll(filepath.Join(w.Root, "far", "deep"), 0o755); err != nil {
+	// A link elsewhere, for a path spelled through it and back with "..": the system climbs from where the
+	// link leads, into another tree, whose own file is the one written. That file's bytes, that tree as
+	// the root and that file's path are the row: one file decides all three.
+	far := filepath.Join(w.Root, "far")
+	if err := os.MkdirAll(filepath.Join(far, "deep"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(w.Root, "far", "deep"), filepath.Join(real, "notes")); err != nil {
+	if err := os.Symlink(filepath.Join(far, "deep"), filepath.Join(real, "notes")); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{relPath, filepath.Join(state, tPlan, "s3", "shards", "arch-p1", "a.md"),
-		"notes/../" + relPath, real + "/notes/../" + relPath} {
-		rec, err := RecordTool(w, state, ToolWrite{Tool: "Write", FilePath: path, AgentID: tAgent})
+	tPut(t, filepath.Join(far, relPath), "the far tree's file\n")
+	for _, c := range []struct{ path, root, text string }{
+		{relPath, real, "a\n"},
+		{filepath.Join(state, tPlan, "s3", "shards", "arch-p1", "a.md"), real, "a\n"},
+		{"notes/../" + relPath, far, "the far tree's file\n"},
+		{real + "/notes/../" + relPath, far, "the far tree's file\n"},
+		{link + "/notes/../" + relPath, far, "the far tree's file\n"},
+	} {
+		rec, err := RecordTool(w, state, ToolWrite{Tool: "Write", FilePath: c.path, AgentID: tAgent})
 		if err != nil || rec.Status != RecordAppended {
-			t.Fatalf("RecordTool(%s): %+v %v", path, rec, err)
+			t.Fatalf("RecordTool(%s): %+v %v", c.path, rec, err)
 		}
 		data, err := os.ReadFile(filepath.Join(real, record.OutputName, tPlan, ".artifact-writes.jsonl"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-		if last := lines[len(lines)-1]; !strings.Contains(last, `"path":"`+relPath+`"`) || !strings.Contains(last, `"root":"`+real+`"`) || !strings.Contains(last, Sha([]byte("a\n"))) {
-			t.Errorf("the row for %s: %s", path, last)
+		if last := lines[len(lines)-1]; !strings.Contains(last, `"path":"`+relPath+`"`) || !strings.Contains(last, `"root":"`+c.root+`"`) || !strings.Contains(last, Sha([]byte(c.text))) {
+			t.Errorf("the row for %s: %s", c.path, last)
 		}
 	}
 	if got, err := Check(w, state, []string{a}); err != nil || got[0].Status != StatusMatch {
 		t.Errorf("read back through the link: %v %+v", err, got)
+	}
+	// A file named with a closing slash is named as a directory, and a file that cannot be placed says so.
+	for _, c := range []struct{ path, reason string }{
+		{relPath + "/", "names a directory"},
+		{record.OutputName + "/" + tPlan + "/s3/shards/gone/../arch-p1/a.md", "cannot be placed"},
+	} {
+		rec, err := RecordTool(w, state, ToolWrite{Tool: "Write", FilePath: c.path, AgentID: tAgent})
+		if err != nil || rec.Status != RecordNotRecorded || !strings.Contains(rec.Reason, c.reason) {
+			t.Errorf("RecordTool(%s): %+v %v, want %q", c.path, rec, err, c.reason)
+		}
+	}
+}
+
+// A state directory that is itself a link: the row's root is the directory the link is in, the root Record
+// gives and Check looks under, so the row a tool's write left is the row its check finds.
+func TestRecordToolStateIsALink(t *testing.T) {
+	// The directory the link leads to has the state directory's name, or another.
+	for _, name := range []string{record.OutputName, "store"} {
+		w, _ := basetest.World(t)
+		real := filepath.Join(w.Root, "elsewhere", name)
+		a := tPut(t, filepath.Join(real, tPlan, "s3", "shards", "arch-p1", "a.md"), "a\n")
+		if err := os.Symlink(real, tState(w)); err != nil {
+			t.Fatal(err)
+		}
+		row := `"path":"` + record.OutputName + "/" + tPlan + `/s3/shards/arch-p1/a.md"`
+		for _, path := range []string{record.OutputName + "/" + tPlan + "/s3/shards/arch-p1/a.md", tShard(w, "a.md"), a} {
+			rec, err := RecordTool(w, tState(w), ToolWrite{Tool: "Write", FilePath: path, AgentID: tAgent})
+			if err != nil || rec.Status != RecordAppended {
+				t.Fatalf("%s: RecordTool(%s): %+v %v", name, path, rec, err)
+			}
+			lines := tLedgerLines(t, w)
+			if last := lines[len(lines)-1]; !strings.Contains(last, `"root":"`+w.Root+`"`) || !strings.Contains(last, row) {
+				t.Errorf("%s: the row for %s: %s", name, path, last)
+			}
+			if got, err := Check(w, tState(w), []string{path}); err != nil || got[0].Status != StatusMatch {
+				t.Errorf("%s: the check of %s: %v %+v", name, path, err, got)
+			}
+		}
+	}
+}
+
+// A marker is judged against the state directory the path is spelled under, links or not: a state
+// directory, a planning directory or a shard directory that is a link never moves a sealed file out of the
+// sealed set, and a spelling with a ".." in it is judged as the plain spelling of the same file is.
+func TestAdmitThroughLinks(t *testing.T) {
+	bare := seatMarker + "step-3 adversary shard=a"
+	closed := func(t *testing.T, w base.World) {
+		tPut(t, filepath.Join(w.Root, "core", "team-roles", "adversary.md"), "Run "+oldMarkText+"<shard> when done.\n")
+	}
+	link := func(t *testing.T, to, at string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refusedClosed := func(t *testing.T, w base.World, file string) {
+		t.Helper()
+		if a := tAdmit(t, w, file); a.Admitted || !strings.Contains(a.Text, "legacy window is closed") {
+			t.Errorf("%s: %+v", file, a)
+		}
+	}
+	rel := filepath.Join(tPlan, "s3", "shards", "arch-p1", "a.md")
+
+	t.Run("the state directory is a link", func(t *testing.T) {
+		w, _ := basetest.World(t)
+		closed(t, w)
+		real := filepath.Join(w.Root, "data", record.OutputName)
+		tPut(t, filepath.Join(real, rel), "text\n"+bare+"\n")
+		tPut(t, filepath.Join(real, tPlan, "s3", "shards", "arch-p1", "sub", "keep"), "")
+		link(t, real, tState(w))
+		refusedClosed(t, w, tShard(w, "a.md"))
+		refusedClosed(t, w, filepath.Dir(tShard(w, "a.md"))+"/sub/../a.md")
+		// The state directory named by climbing out of one of its own: the same state directory.
+		tPut(t, filepath.Join(real, "zz", "keep"), "")
+		refusedClosed(t, w, tState(w)+"/zz/../"+rel)
+		refusedClosed(t, w, tState(w)+"/zz/./../"+rel)
+
+		// A sealed file changed after its seal, its marker carrying the hash of the new body.
+		f := tShard(w, "b.md")
+		tPut(t, filepath.Join(real, tPlan, "s3", "shards", "arch-p1", "b.md"), "old\n")
+		if rec, err := RecordTool(w, tState(w), ToolWrite{Tool: "Write", FilePath: f, AgentID: tAgent}); err != nil || rec.Status != RecordAppended {
+			t.Fatalf("RecordTool: %+v %v", rec, err)
+		}
+		body := "new\n"
+		tPut(t, filepath.Join(real, tPlan, "s3", "shards", "arch-p1", "b.md"), body+bare+" sha="+Sha([]byte(body))+"\n")
+		for _, spelled := range []string{f, filepath.Dir(f) + "/sub/../b.md", tState(w) + "/zz/../" + filepath.Join(tPlan, "s3", "shards", "arch-p1", "b.md")} {
+			if got, err := Check(w, tState(w), []string{spelled}); err != nil || got[0].Status != StatusMismatch {
+				t.Fatalf("Check(%s): %v %+v", spelled, err, got)
+			}
+			if a := tAdmit(t, w, spelled); a.Admitted {
+				t.Errorf("a file that no longer holds its seal, spelled %s: %+v", spelled, a)
+			}
+		}
+	})
+	t.Run("the state directory is reached through a second link", func(t *testing.T) {
+		w, _ := basetest.World(t)
+		closed(t, w)
+		tPut(t, filepath.Join(tState(w), "zz", "keep"), "")
+		link(t, filepath.Join(tState(w), "zz"), filepath.Join(w.Root, "a", "ln"))
+		through := func(name string) string {
+			return filepath.Join(w.Root, "a", "ln") + "/../" + filepath.Join(tPlan, "s3", "shards", "arch-p1", name)
+		}
+		// The text names a/planning-artifacts/..., the system opens the file in the state directory: a
+		// sealed file is not admitted by a name that reads as another place, whatever its marker.
+		twoFiles := func(file string) {
+			t.Helper()
+			if a := tAdmit(t, w, file); a.Admitted || !strings.Contains(a.Text, "follows a link") {
+				t.Errorf("%s: %+v", file, a)
+			}
+		}
+		tPut(t, tShard(w, "a.md"), "text\n"+bare+"\n")
+		refusedClosed(t, w, tShard(w, "a.md")+"/") // a closing slash on a file's name: judged as the file
+		twoFiles(through("a.md"))
+		// The text names no planning directory at all, and the system opens the sealed file.
+		link(t, filepath.Join(tState(w), tPlan, "s3"), filepath.Join(w.Root, "a", "lp"))
+		twoFiles(filepath.Join(w.Root, "a", "lp") + "/../s3/shards/arch-p1/a.md")
+		// A ".." out of a directory this process may not enter: the file cannot be placed, which is a
+		// fault, never an admission and never "no such directory".
+		if os.Geteuid() != 0 {
+			shut := filepath.Join(filepath.Dir(tShard(w, "a.md")), "shut")
+			tPut(t, filepath.Join(shut, "keep"), "")
+			if err := os.Chmod(shut, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(shut, 0o755) })
+			_, err := AdmitMarker(w, []string{shut + "/../a.md"})
+			tFault(t, "a .. out of a closed directory", err, CauseEnvironment)
+		}
+		// A ".." out of a directory that is not there: no such directory, as for a plain name.
+		if a := tAdmit(t, w, filepath.Dir(tShard(w, "a.md"))+"/nope/../a.md"); a.Admitted || !strings.Contains(a.Text, "its directory does not exist") {
+			t.Errorf("a climb out of a missing directory: %+v", a)
+		}
+		// The other way round: the text names the sealed file and the system opens one outside the set.
+		tPut(t, filepath.Join(w.Root, "out", "deep", "keep"), "")
+		tPut(t, filepath.Join(w.Root, "out", "a.md"), "text\n"+bare+"\n")
+		link(t, filepath.Join(w.Root, "out", "deep"), filepath.Join(filepath.Dir(tShard(w, "a.md")), "away"))
+		twoFiles(filepath.Dir(tShard(w, "a.md")) + "/away/../a.md")
+		// Neither reading is in the sealed set: admitted, as any file outside it is.
+		link(t, filepath.Join(w.Root, "out", "deep"), filepath.Join(w.Root, "a", "lo"))
+		if a := tAdmit(t, w, filepath.Join(w.Root, "a", "lo")+"/../a.md"); !a.Admitted {
+			t.Errorf("a file outside the sealed set, named through a link: %+v", a)
+		}
+		// The same where the path as it reads names a directory that is not there: no such directory.
+		tPut(t, filepath.Join(w.Root, "out", "deep", "a.md"), "text\n")
+		if a := tAdmit(t, w, filepath.Join(w.Root, "a", "lo")+"/../deep/a.md"); a.Admitted || !strings.Contains(a.Text, "its directory does not exist") {
+			t.Errorf("a file outside the sealed set whose path reads into a missing directory: %+v", a)
+		}
+		// A ".." through plain directories only, climbing out of the planning directory and back: the
+		// state directory is still the one before the planning directory of the path as it reads.
+		tPut(t, filepath.Join(w.Root, tPlan, "keep"), "")
+		refusedClosed(t, w, filepath.Join(w.Root, tPlan)+"/../"+filepath.Join(record.OutputName, tPlan, "s3", "shards", "arch-p1", "a.md"))
+
+		tPut(t, tShard(w, "b.md"), "old\n")
+		if rec, err := RecordTool(w, tState(w), ToolWrite{Tool: "Write", FilePath: tShard(w, "b.md"), AgentID: tAgent}); err != nil || rec.Status != RecordAppended {
+			t.Fatalf("RecordTool: %+v %v", rec, err)
+		}
+		body := "new\n"
+		tPut(t, tShard(w, "b.md"), body+bare+" sha="+Sha([]byte(body))+"\n")
+		if a := tAdmit(t, w, through("b.md")); a.Admitted {
+			t.Errorf("a file that no longer holds its seal, named through a second link: %+v", a)
+		}
+		if a := tAdmit(t, w, filepath.Join(w.Root, tPlan)+"/../"+filepath.Join(record.OutputName, tPlan, "s3", "shards", "arch-p1", "b.md")); a.Admitted {
+			t.Errorf("a file that no longer holds its seal, named by climbing out of a planning directory: %+v", a)
+		}
+	})
+	t.Run("a name after a file, and a directory that cannot be entered", func(t *testing.T) {
+		w, _ := basetest.World(t)
+		x := tPut(t, filepath.Join(w.Root, "notes", "x.md"), "text\n"+bare+"\n")
+		if a := tAdmit(t, w, x); !a.Admitted {
+			t.Fatalf("a file outside the sealed set, by its plain name: %+v", a)
+		}
+		for _, file := range []string{x + "/.", x + "/../", x + "/./"} {
+			if a := tAdmit(t, w, file); a.Admitted || !strings.Contains(a.Text, "its directory does not exist") {
+				t.Errorf("%s: %+v", file, a)
+			}
+		}
+		if os.Geteuid() != 0 {
+			shut := filepath.Join(w.Root, "shut")
+			in := tPut(t, filepath.Join(shut, "x.md"), "text\n"+bare+"\n")
+			if err := os.Chmod(shut, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(shut, 0o755) })
+			if a := tAdmit(t, w, in); a.Admitted || !strings.Contains(a.Text, "its directory does not exist") {
+				t.Errorf("a file in a directory that cannot be entered: %+v", a)
+			}
+		}
+	})
+	t.Run("a state directory of another name", func(t *testing.T) {
+		w, _ := basetest.World(t)
+		other := filepath.Join(w.Root, "other-output")
+		body := "new\n"
+		f := tPut(t, filepath.Join(other, rel), body+bare+" sha="+Sha([]byte(body))+"\n")
+		// No ledger there: no row can exist for the file, and its marker is admitted.
+		if a := tAdmit(t, w, f); !a.Admitted {
+			t.Fatalf("with no ledger under that name: %+v", a)
+		}
+		// A ledger there, whole or damaged, cannot be compared under that name: refused, never admitted.
+		ledger := filepath.Join(other, tPlan, filepath.Base(record.ArtifactLedgerPath(w)))
+		for _, text := range []string{"", "{}\n", "not a row\n"} {
+			tPut(t, ledger, text)
+			if a := tAdmit(t, w, f); a.Admitted || !strings.Contains(a.Text, "holds a write ledger") {
+				t.Errorf("with a ledger holding %q under that name: %+v", text, a)
+			}
+		}
+		// So is a ledger that is a link leading nowhere: the name is there.
+		if err := os.Remove(ledger); err != nil {
+			t.Fatal(err)
+		}
+		link(t, filepath.Join(other, "nowhere"), ledger)
+		if a := tAdmit(t, w, f); a.Admitted || !strings.Contains(a.Text, "holds a write ledger") {
+			t.Errorf("with a ledger that is a dangling link under that name: %+v", a)
+		}
+		// A marker whose hash is not the body's is refused for that, ledger or not.
+		tPut(t, f, "edited\n"+bare+" sha="+Sha([]byte(body))+"\n")
+		if a := tAdmit(t, w, f); a.Admitted || strings.Contains(a.Text, "holds a write ledger") {
+			t.Errorf("a body that is not the marker's: %+v", a)
+		}
+	})
+	for _, c := range []struct{ name, linked string }{
+		{"the planning directory is a link", tPlan},
+		{"the shard directory is a link", filepath.Join(tPlan, "s3", "shards", "arch-p1")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, _ := basetest.World(t)
+			closed(t, w)
+			away := filepath.Join(t.TempDir(), "away")
+			tPut(t, filepath.Join(away, strings.TrimPrefix(rel, c.linked+"/")), "text\n"+bare+"\n")
+			tPut(t, filepath.Join(away, "sub", "keep"), "")
+			link(t, away, filepath.Join(tState(w), c.linked))
+			refusedClosed(t, w, tShard(w, "a.md"))
+			// With a ".." the spelling cannot be judged as text: a file spelled under the state directory
+			// that is not in it is refused.
+			spelled := filepath.Join(tState(w), c.linked) + "/sub/../" + strings.TrimPrefix(rel, c.linked+"/")
+			if a := tAdmit(t, w, spelled); a.Admitted {
+				t.Errorf("%s: %+v", spelled, a)
+			}
+		})
 	}
 }

@@ -2,6 +2,7 @@ package seal
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -75,6 +76,23 @@ func markerState(logical string) (state, rel string, ok bool) {
 		return "", "", false
 	}
 	return logical[:i], planningName + "/" + logical[i+len(cut):], true
+}
+
+// plainSpelling is a path as its text reads: no "." name, no doubled slash, each ".." taken with the name
+// before it. climbs says the path held a "..": only then can the text and the system name two files.
+func plainSpelling(p string) (clean string, climbs bool) {
+	for _, part := range strings.Split(p, "/") {
+		if part == ".." {
+			climbs = true
+		}
+	}
+	return path.Clean(p), climbs
+}
+
+// readsSealed says whether a path, as it reads, is a file of the sealed set.
+func readsSealed(p string) bool {
+	_, rel, ok := markerState(p)
+	return ok && Sealed(rel)
 }
 
 // instructsMark says whether role text tells a seat to run the mark, in the old words or the new.

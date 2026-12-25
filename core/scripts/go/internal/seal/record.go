@@ -104,32 +104,35 @@ func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err erro
 	if err != nil {
 		return Recorded{}, err
 	}
-	stateAbs := strings.TrimRight(absolute(w, state), "/")
-	project, _ := splitPath(stateAbs)
-	hashPath := t.FilePath
-	if !strings.HasPrefix(hashPath, "/") {
-		hashPath = project + "/" + hashPath
+	file := t.FilePath
+	if strings.HasSuffix(file, "/") {
+		return notRecorded("%s names a directory, and no tool writes one", t.FilePath), nil
 	}
-	if phys, perr := physicalFile(w, hashPath); perr == nil && looksReview(phys) {
-		return recordToolReview(w, p, hashPath, t)
+	if !strings.HasPrefix(file, "/") {
+		file = strings.TrimRight(p.root, "/") + "/" + file // the project the state directory resolves into
 	}
-	rel, rawRoot, ok := normPath(t.FilePath, p.name, stateAbs)
+	// One path decides everything: the file with no link in its directory, which is the file the tool's
+	// write reached and the path `seal check` looks a row up by. Its bytes are hashed, the sealed set is
+	// judged on it and the row carries it. A path spelled through a link is recorded as the file it is.
+	phys, perr := physicalFile(w, file)
+	if perr != nil {
+		return notRecorded("%s cannot be placed: %v", t.FilePath, perr), nil
+	}
+	if looksReview(phys) {
+		return recordToolReview(w, p, phys, t)
+	}
+	rel, root, ok := normPath(phys, p.name, p.phys)
 	if !ok || !Sealed(rel[len(p.name)+1:]) {
 		return notRecorded("%s is not under seal", t.FilePath), nil
 	}
-	_, have, _ := hashFile(w, hashPath)
+	_, have, _ := hashFile(w, phys)
 	if have == "" {
-		return notRecorded("%s cannot be read", hashPath), nil
+		return notRecorded("%s cannot be read", phys), nil
 	}
-	// The root is resolved as the bytes above were read: a relative one against the project, and from the
-	// cleaned name, so a ".." in the tool's path is dropped with the name before it and never followed
-	// through a link. Otherwise the row would carry a root no reader looks under.
-	rawRoot = toolRoot(rawRoot, project)
-	root, rerr := base.PhysicalPath(w.FS, w.Cwd, absolute(w, rawRoot))
-	if rerr != nil {
-		root = rawRoot
+	if _, own := under(phys, p.phys); own {
+		root = p.root // the session's own state directory: the root Record gives and Check looks under
 	}
-	return appendRow(p, toolSeal(rel, root, t, have, ""))
+	return appendRow(p, toolSeal(rel, toolRoot(root), t, have, ""))
 }
 
 func recordToolReview(w base.World, p place, file string, t ToolWrite) (Recorded, error) {

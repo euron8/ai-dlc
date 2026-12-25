@@ -37,7 +37,7 @@ euro=$'\342\202\254'
 const wordsScript = localeTest + `if [ "${#euro}" -eq 1 ]; then printf 'U\0'; else export LC_ALL=C; printf 'C\0'; fi
 root="$1"; shift
 for s in "$@"; do
-  ( cd "$root" && set -- && eval "set -- $s" && printf 'S\0%s\0' "$#" && { [ "$#" -eq 0 ] || printf '%s\0' "$@"; } ) 2>/dev/null || printf 'F\0'
+  ( cd -P "$root" && set -- && eval "set -- $s" && printf 'S\0%s\0' "$#" && { [ "$#" -eq 0 ] || printf '%s\0' "$@"; } ) 2>/dev/null || printf 'F\0'
 done
 printf 'E\0'
 `
@@ -53,7 +53,7 @@ printf 'E\0'
 // told never to discover a bare repository: a committed one carries its config, and so its diff.external.
 const runScript = localeTest + `[ "${#euro}" -eq 1 ] || export LC_ALL=C
 exec 3<&0 0</dev/null
-( cd "$1" && unset GREP_OPTIONS RIPGREP_CONFIG_PATH GIT_EXTERNAL_DIFF GIT_PAGER \
+( cd -P "$1" && unset GREP_OPTIONS RIPGREP_CONFIG_PATH GIT_EXTERNAL_DIFF GIT_PAGER \
     && export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=explicit \
     && export COLUMNS=80 && { eval "$2" <&3 3<&- 4>&-; printf 'status %s\n' "$?" >&4; } ) 4>&2 2>/dev/null
 back=""
@@ -78,7 +78,7 @@ func newStarter(w base.World, root string, deadline time.Time) *starter {
 	if root == "" {
 		root = w.Root
 	}
-	return &starter{w: w, root: base.Abs(w.Cwd, root), deadline: deadline}
+	return &starter{w: w, root: resolved(w, root), deadline: deadline}
 }
 
 const lateWhy = "the deadline passed before it returned"

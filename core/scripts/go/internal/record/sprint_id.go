@@ -64,7 +64,11 @@ func SprintID(w base.World, args []string) base.Result {
 	if !ok {
 		return base.Usage(w, SprintIDVerb)
 	}
-	n, err := SprintNext(w, SprintTree(w, vals["--root"]))
+	tree, err := SprintTree(w, vals["--root"])
+	n := 0
+	if err == nil {
+		n, err = SprintNext(w, tree)
+	}
 	if err != nil {
 		return sprintResult(w, SprintIDVerb, err)
 	}

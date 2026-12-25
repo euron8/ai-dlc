@@ -165,6 +165,23 @@ func TestCheckpointRootOption(t *testing.T) {
 	// A relative root is taken where the caller stands.
 	checkpointMust(t, w, "", "open", "--nonce", checkpointM, "--root", "..")
 	checkpointMust(t, w, checkpointM+"\n", "current")
+	// A root with ".." after a link is the directory the system resolves, where the link leads; the one
+	// beside the link is not touched. A root that does not resolve is refused, and nothing is opened.
+	far, _ := basetest.World(t)
+	if err := os.MkdirAll(far.Root+"/deep", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(far.Root+"/deep", w.Root+"/lnk"); err != nil {
+		t.Fatal(err)
+	}
+	checkpointMust(t, w, "", "open", "--nonce", checkpointN, "--root", "../lnk/..")
+	checkpointMust(t, far, checkpointN+"\n", "current")
+	checkpointMust(t, w, checkpointM+"\n", "current")
+	checkpointRefused(t, w, "does not resolve", "open", "--nonce", checkpointN, "--root", "../nope/../x")
+	// A root not there yet is made, where the system resolves it, a trailing slash or not.
+	checkpointMust(t, w, "", "open", "--nonce", checkpointN, "--root", "../lnk/../fresh/deeper/")
+	checkpointMust(t, w, checkpointN+"\n", "current", "--root", far.Root+"/fresh/deeper")
+	checkpointMust(t, w, checkpointM+"\n", "current")
 }
 
 func checkpointLock(t *testing.T, path string) {

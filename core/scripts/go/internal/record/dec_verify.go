@@ -284,10 +284,10 @@ func (r *decRun) loadHists() error {
 // root's real path, or the main checkout the root is a linked worktree of. A session of another project
 // releases nothing here.
 func DecOursTranscriptDir(w base.World, dir string) bool {
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(w.Cwd, dir)
+	slug := decTranscriptName(w, dir)
+	if slug == "" {
+		return false
 	}
-	slug := filepath.Base(filepath.Clean(dir))
 	dirs := []string{strings.TrimRight(w.Root, "/")}
 	if real, err := base.PhysicalPath(w.FS, w.Cwd, w.Root); err == nil {
 		dirs = append(dirs, real)
@@ -303,6 +303,16 @@ func DecOursTranscriptDir(w base.World, dir string) bool {
 		}
 	}
 	return false
+}
+
+// decTranscriptName is the name of the directory a transcript directory's path leads to: the last name of
+// the path with no link and no ".." in it. "" for a path that does not resolve.
+func decTranscriptName(w base.World, dir string) string {
+	phys, err := base.PhysicalPath(w.FS, w.Cwd, dir)
+	if err != nil {
+		return ""
+	}
+	return phys[strings.LastIndex(phys, "/")+1:]
 }
 
 // corpus picks what the steering check reads: the corpus the caller named, or this session's transcript
@@ -321,7 +331,7 @@ func (r *decRun) corpus(want string) (flag, val string, err error) {
 	}
 	dir := r.cval
 	if r.cflag != "--dir" {
-		dir = filepath.Dir(r.cval)
+		dir = dirAsNamed(r.cval)
 	}
 	unreadable := fmt.Errorf("the transcript %s is not readable", r.cval)
 	if st, err := w.FS.Stat(dir); err != nil || !st.IsDir {
@@ -335,11 +345,11 @@ func (r *decRun) corpus(want string) (flag, val string, err error) {
 		return "", "", unreadable
 	}
 	if !DecOursTranscriptDir(w, dir) {
-		abs := dir
-		if !filepath.IsAbs(abs) {
-			abs = filepath.Join(w.Cwd, abs)
+		name := decTranscriptName(w, dir)
+		if name == "" {
+			name = dir
 		}
-		return "", "", fmt.Errorf("the transcript directory %s is another project's, not %s's", filepath.Base(filepath.Clean(abs)), w.Root)
+		return "", "", fmt.Errorf("the transcript directory %s is another project's, not %s's", name, w.Root)
 	}
 	return r.cflag, r.cval, nil
 }
@@ -585,9 +595,8 @@ func DecEntryWrite(w base.World, file, id string, decided []byte, may func(e Dec
 		}
 		if bytes.Equal(now, on) {
 			// The write is a rename: made at the path the file really is, so a linked file stays a link. The
-			// path is taken as the reads take it (".." removed as text) before any link is followed, so the
-			// file written is the file that was read.
-			target, err := base.PhysicalPath(w.FS, w.Cwd, base.Abs(w.Cwd, file))
+			// path is resolved as the reads resolve it, by the system, so the file written is the file read.
+			target, err := base.PhysicalPath(w.FS, w.Cwd, file)
 			if err != nil {
 				return nil, err
 			}

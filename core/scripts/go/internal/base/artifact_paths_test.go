@@ -180,3 +180,34 @@ func TestPathsArtifactOtherTree(t *testing.T) {
 	artifactWant(t, w, 0, "y\nz\n", "areas", "--root", other, "--grammar", "g.md")
 	artifactWant(t, w, 0, g+"\n", "grammar-file", "--root", other, "--grammar", "g.md")
 }
+
+// --root and --grammar are the paths the system resolves: a ".." after a link climbs from where the link
+// leads, into the tree whose declarations are then the ones read. A root that does not resolve is refused,
+// never read as the tree its text names.
+func TestPathsArtifactThroughALink(t *testing.T) {
+	for _, l := range artifactLayouts {
+		w, _ := basetest.World(t, l.opts...)
+		far := filepath.Join(w.Root, "far")
+		artifactTree(t, w.Root, l.skill) // beside the link: scan-roots src and out
+		artifactTree(t, far, l.skill)
+		grammar := artifactPut(t, far, l.skill+"/artifact-path-grammar.md", "```scan-roots\nfarroot\n```\nareas:\n  far/a\n")
+		if err := os.MkdirAll(filepath.Join(far, "deep"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(far, "deep"), filepath.Join(w.Root, "ln")); err != nil {
+			t.Fatal(err)
+		}
+		artifactWant(t, w, 0, "src\nout\n", "scan-roots")
+		artifactWant(t, w, 0, "farroot\n", "scan-roots", "--root", "ln/..")
+		artifactWant(t, w, 0, "farroot\n", "scan-roots", "--root", w.Root+"/ln/..")
+		artifactWant(t, w, 0, "farroot\n", "scan-roots", "--grammar", "ln/../"+l.skill+"/artifact-path-grammar.md")
+		artifactWant(t, w, 0, grammar+"\n", "grammar-file", "--grammar", "ln/../"+l.skill+"/artifact-path-grammar.md")
+		artifactWant(t, w, 2, "", "scan-roots", "--root", "nope/../far")
+		// The consumer's file, named in the contract, is read as the system resolves it under the tree.
+		artifactPut(t, w.Root, l.skill+"/layer-contract.yaml", "x: y\nconsumer_artifact_paths_file: ln/../declared/paths.txt\n")
+		artifactPut(t, far, "declared/paths.txt", "areas:\n  far/only\n")
+		if got, r := artifactRun(w, "areas"); r.Exit != 0 || !strings.Contains(got, "far/only\n") || strings.Contains(got, "out/c\n") {
+			t.Errorf("the consumer's file through the link: exit %d %q", r.Exit, got)
+		}
+	}
+}

@@ -213,6 +213,26 @@ func TestSprintLeadCheckoutErrorIsNotAbsentFromBoth(t *testing.T) {
 	if r, _, _ := lead.run(SprintCheckVerb, "--root", "wt", "--story", "story-3-2", "--lead-root", ""); r.Exit != 2 {
 		t.Fatalf("an empty --lead-root: exit %d", r.Exit)
 	}
+	// The lead checkout is the directory the system resolves: through a link and a ".." it answers as it
+	// does named plainly, and one that does not resolve is an error naming it, never "absent from both".
+	lead.put("far/deep/keep", "")
+	if err := os.Symlink(lead.abs("far/deep"), lead.abs("lnk")); err != nil {
+		t.Fatal(err)
+	}
+	plain, plainOut, _ := lead.run(SprintCheckVerb, "--root", "wt", "--story", "story-3-2", "--lead-root", ".")
+	via, viaOut, _ := lead.run(SprintCheckVerb, "--root", "wt", "--story", "story-3-2", "--lead-root", "lnk/../..")
+	if via.Exit != plain.Exit || viaOut != plainOut || strings.Contains(viaOut, "absent from both") {
+		t.Fatalf("the lead checkout through a link: exit %d %q, named plainly exit %d %q", via.Exit, viaOut, plain.Exit, plainOut)
+	}
+	if r, out, errOut := lead.run(SprintCheckVerb, "--root", "wt", "--story", "story-3-2", "--lead-root", "nope/../."); r.Exit != 2 ||
+		strings.Contains(out, "absent from both") || !strings.Contains(errOut, "does not resolve") {
+		t.Fatalf("a lead checkout that does not resolve: exit %d\n%s%s", r.Exit, out, errOut)
+	}
+	// A lead checkout that is not there is not one to be made: it does not resolve either.
+	if r, out, errOut := lead.run(SprintCheckVerb, "--root", "wt", "--story", "story-3-2", "--lead-root", "gone/deeper"); r.Exit != 2 ||
+		strings.Contains(out, "absent from both") || !strings.Contains(errOut, "does not resolve") {
+		t.Fatalf("a lead checkout under a missing directory: exit %d\n%s%s", r.Exit, out, errOut)
+	}
 	if os.Geteuid() == 0 {
 		return
 	}

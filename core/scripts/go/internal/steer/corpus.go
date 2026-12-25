@@ -40,7 +40,7 @@ func HoldsTranscript(w base.World, dir string) bool {
 		if !strings.HasSuffix(n, transcriptSuffix) {
 			continue
 		}
-		p := filepath.Join(dir, n)
+		p := under(dir, n)
 		if st, err := w.FS.Stat(p); err != nil || st.IsDir {
 			continue
 		}
@@ -81,11 +81,31 @@ func (c Corpus) check() error {
 	return nil
 }
 
+// absolute is the path as the caller named it, from the working directory when it is relative. Nothing in
+// it is cleaned: a ".." after a link means what the system says it means, and only the system is asked.
 func absolute(w base.World, p string) string {
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(w.Cwd, p)
+	if strings.HasPrefix(p, "/") {
+		return p
 	}
-	return filepath.Clean(p)
+	return w.Cwd + "/" + p
+}
+
+// under is a name in a directory, the directory as the caller named it. filepath.Join would drop a ".."
+// from it as text and name a file in another directory.
+func under(dir, name string) string {
+	return strings.TrimRight(dir, "/") + "/" + name
+}
+
+// besideOf is the directory a named file stands in, as the caller named it: the path up to its last name.
+func besideOf(file string) string {
+	cut := strings.LastIndex(file, "/")
+	switch {
+	case cut < 0:
+		return "."
+	case strings.TrimRight(file[:cut], "/") == "":
+		return "/"
+	}
+	return file[:cut]
 }
 
 // open lists the corpus's members. With a lower bound over a directory, a member last written before it is
@@ -99,7 +119,7 @@ func (c Corpus) open(w base.World, since bound) (opened, error) {
 		if err != nil || st.IsDir {
 			return opened{}, fmt.Errorf("the transcript %s cannot be read", c.Transcript)
 		}
-		return opened{id: absolute(w, c.Transcript), beside: filepath.Dir(c.Transcript), single: true,
+		return opened{id: absolute(w, c.Transcript), beside: besideOf(c.Transcript), single: true,
 			files: []string{c.Transcript}, mtimes: map[string]int64{c.Transcript: st.ModTime.UnixMilli()}}, nil
 	}
 	if st, err := w.FS.Stat(c.Dir); err != nil || !st.IsDir {
@@ -115,7 +135,7 @@ func (c Corpus) open(w base.World, since bound) (opened, error) {
 		if !strings.HasSuffix(n, transcriptSuffix) {
 			continue
 		}
-		p := filepath.Join(c.Dir, n)
+		p := under(c.Dir, n)
 		st, err := w.FS.Stat(p)
 		if err == nil && st.IsDir {
 			continue
@@ -135,7 +155,7 @@ func (c Corpus) open(w base.World, since bound) (opened, error) {
 // onDisk: the session's transcript stands beside the corpus.
 func (o opened) onDisk(w base.World) func(session string) bool {
 	return func(session string) bool {
-		_, err := w.FS.Stat(filepath.Join(o.beside, session+transcriptSuffix))
+		_, err := w.FS.Stat(under(o.beside, session+transcriptSuffix))
 		return err == nil
 	}
 }

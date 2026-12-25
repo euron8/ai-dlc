@@ -102,8 +102,12 @@ func snapshotLockWait(env string) time.Duration {
 // archive holds it around its read, decision and write.
 func SnapshotLock(w base.World) base.LockSpec { return SnapshotLockAt(w, SnapshotPath(w)) }
 
-// SnapshotLockAt is the lock of a snapshot named by path: the lock directory beside that file.
+// SnapshotLockAt is the lock of a snapshot named by path: the lock directory beside that file. The path is
+// one already resolved (base.PhysicalPath), or the project's own.
 func SnapshotLockAt(w base.World, snapshotPath string) base.LockSpec {
-	dir := filepath.Dir(base.Abs(w.Cwd, snapshotPath))
+	if !filepath.IsAbs(snapshotPath) {
+		snapshotPath = w.Cwd + "/" + snapshotPath
+	}
+	dir := filepath.Dir(snapshotPath)
 	return base.LockSpec{Dir: filepath.Join(dir, snapshotLockName), Wait: snapshotLockWait(w.Env(SnapshotLockTenthsEnv))}
 }

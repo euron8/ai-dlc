@@ -291,15 +291,12 @@ func TestWriterAndRemedy(t *testing.T) {
 }
 
 func TestToolRoot(t *testing.T) {
-	for _, c := range [][3]string{
-		{"", "/p", "/"}, // the state directory stands under the file system's root: never the project
-		{"/other/tree", "/p", "/other/tree"},
-		{"sub", "/p", "/p/sub"},
-		{"notes/..", "/p", "/p/notes/.."},
-		{".", "/p", "/p/."},
+	for _, c := range [][2]string{
+		{"", "/"}, // the state directory stands under the file system's root
+		{"/other/tree", "/other/tree"},
 	} {
-		if got := toolRoot(c[0], c[1]); got != c[2] {
-			t.Errorf("toolRoot(%q, %q) = %q", c[0], c[1], got)
+		if got := toolRoot(c[0]); got != c[1] {
+			t.Errorf("toolRoot(%q) = %q", c[0], got)
 		}
 	}
 	if _, raw, ok := normPath("/"+record.OutputName+"/"+tPlan+"/s3/shards/a/b.md", record.OutputName, "/p/"+record.OutputName); !ok || raw != "" {
@@ -316,7 +313,7 @@ func TestNormPath(t *testing.T) {
 		{"/proj/out/" + tPlan + "/s1/shards/a/b.md", "out/" + tPlan + "/s1/shards/a/b.md", "/proj", true},
 		{"/proj/out/x/out/y.md", "out/x/out/y.md", "/proj", true}, // a directory below that shares the name does not move the cut
 		{"/wt/out/specs/s1/a/SPEC.md", "out/specs/s1/a/SPEC.md", "/wt", true},
-		{"out/specs/s1/a/SPEC.md", "out/specs/s1/a/SPEC.md", "/proj", true},
+		{"out/specs/s1/a/SPEC.md", "", "", false}, // a file is placed by its whole path, never by a relative one
 		{"/proj/src/a.md", "", "", false},
 		{"/proj/output/a.md", "", "", false},
 		{"specs/s1/a/SPEC.md", "", "", false},

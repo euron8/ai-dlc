@@ -38,7 +38,10 @@ func SprintClose(w base.World, args []string) base.Result {
 	if err != nil {
 		return sprintResult(w, SprintCloseVerb, err)
 	}
-	tree := SprintTree(w, vals["--root"])
+	tree, err := SprintTree(w, vals["--root"])
+	if err != nil {
+		return sprintResult(w, SprintCloseVerb, err)
+	}
 	var views []sprintCloseView
 	var seen []sprintSeen
 	for _, name := range SprintViews {

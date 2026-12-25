@@ -14,9 +14,9 @@ import (
 func decHistBeside(path string) (other string, listedIsAnswers bool) {
 	switch filepath.Base(path) {
 	case HistoryRequestsName:
-		return filepath.Join(filepath.Dir(path), HistoryAnswersName), false
+		return besideAsNamed(path, HistoryAnswersName), false
 	case HistoryAnswersName:
-		return filepath.Join(filepath.Dir(path), HistoryRequestsName), true
+		return besideAsNamed(path, HistoryRequestsName), true
 	}
 	return "", false
 }

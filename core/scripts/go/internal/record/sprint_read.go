@@ -68,10 +68,15 @@ func SprintLoadSchema(w base.World) (*SprintSchema, error) {
 
 // SprintTree is the tree a sprint verb reads: rootFlag when given (a relative one against where the caller
 // stands); otherwise the nearest directory at or above the caller that holds a view, the walk ending at the
-// first one that holds .git; otherwise the project root.
-func SprintTree(w base.World, rootFlag string) string {
+// first one that holds .git; otherwise the project root. rootFlag is taken as the system resolves it; one
+// that does not resolve is an error.
+func SprintTree(w base.World, rootFlag string) (string, error) {
 	if rootFlag != "" {
-		return base.Abs(w.Cwd, rootFlag)
+		tree, err := base.PhysicalNew(w.FS, w.Cwd, rootFlag)
+		if err != nil {
+			return "", sprintBroken("--root %s does not resolve: %v", rootFlag, err)
+		}
+		return tree, nil
 	}
 	var steps []sprintWalkStep
 	for d := path.Clean(w.Cwd); d != "" && d != "." && d != "/"; d = path.Dir(d) {
@@ -86,7 +91,7 @@ func SprintTree(w base.World, rootFlag string) string {
 			break
 		}
 	}
-	return sprintPickTree(steps, w.Root)
+	return sprintPickTree(steps, w.Root), nil
 }
 
 // sprintIsFile reports whether a path, links followed, is something other than a directory.

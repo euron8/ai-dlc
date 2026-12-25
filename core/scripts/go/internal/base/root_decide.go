@@ -36,6 +36,12 @@ func ResolveRoot(in RootInputs) string {
 	return ""
 }
 
+// reachesProject says whether ResolveRoot gets as far as the project directory: no override, and no root
+// above the entry directory.
+func reachesProject(in RootInputs) bool {
+	return in.Override == "" && (in.EntryDir == "" || walkUp(cleanAbs(in.EntryDir, in.Cwd), in.Has) == "")
+}
+
 // walkUp returns the nearest directory at or above d that holds .git (any kind: a second worktree's is a
 // file), a .claude directory, or core/skills/ai-dlc. The filesystem root is never an answer.
 func walkUp(d string, has func(p string) (exists, isDir bool)) string {
@@ -82,6 +88,3 @@ func cleanAbs(p, cwd string) string {
 	}
 	return path.Clean(p)
 }
-
-// Abs is the path as the World reads it: itself when absolute, else against cwd.
-func Abs(cwd, p string) string { return cleanAbs(p, cwd) }

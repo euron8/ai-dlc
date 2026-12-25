@@ -98,7 +98,10 @@ func SprintRoll(w base.World, args []string) base.Result {
 	if err != nil {
 		return sprintResult(w, SprintRollVerb, err)
 	}
-	tree := SprintTree(w, vals["--root"])
+	tree, err := SprintTree(w, vals["--root"])
+	if err != nil {
+		return sprintResult(w, SprintRollVerb, err)
+	}
 	envelope := []byte(sprintEnvelope(target, vals["--name"], vals["--variant"], vals["--intensity"]))
 
 	views, seen, err := sprintRollLook(w, s, tree)

@@ -9,6 +9,10 @@ func InstallRoot(w World) string {
 	if dir == "" {
 		return ""
 	}
+	dir, ok := climbed(w.FS, w.Cwd, dir)
+	if !ok {
+		return "" // a ".." that does not resolve names no directory
+	}
 	return walkUp(cleanAbs(dir, w.Cwd), func(p string) (bool, bool) {
 		st, err := w.FS.Stat(p)
 		if err != nil {

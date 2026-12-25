@@ -341,6 +341,39 @@ func TestSnapshotUpdateRules(t *testing.T) {
 			t.Errorf("exit %d, asked %s", res.Exit, v)
 		}
 	})
+	t.Run("a named snapshot is the file the system resolves", func(t *testing.T) {
+		f := snapshotUpdateWorld(t)
+		tmp := t.TempDir()
+		real, beside := filepath.Join(tmp, "far", "s.md"), filepath.Join(tmp, "s.md")
+		f.put(real, snapshotTestDoc)
+		f.put(beside, snapshotTestDoc)
+		if err := os.MkdirAll(filepath.Join(tmp, "far", "deep"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(tmp, "far", "deep"), filepath.Join(tmp, "lnk")); err != nil {
+			t.Fatal(err)
+		}
+		res := SnapshotUpdate(f.w, []string{"--snapshot", tmp + "/lnk/../s.md", "--close-item", "alpha"})
+		if res.Exit != 0 || f.get(real) == snapshotTestDoc || f.get(beside) != snapshotTestDoc {
+			t.Errorf("through the link: exit %d; the file the link leads to changed: %v; the one beside it changed: %v",
+				res.Exit, f.get(real) != snapshotTestDoc, f.get(beside) != snapshotTestDoc)
+		}
+		// A snapshot that is itself a link is replaced by the new file, as the shell's move over it
+		// does; what the link led to is left as it was.
+		target := filepath.Join(tmp, "far", "target.md")
+		f.put(target, snapshotTestDoc)
+		if err := os.Symlink(target, filepath.Join(tmp, "far", "sl.md")); err != nil {
+			t.Fatal(err)
+		}
+		res = SnapshotUpdate(f.w, []string{"--snapshot", tmp + "/lnk/../sl.md", "--close-item", "alpha"})
+		if st, err := os.Lstat(filepath.Join(tmp, "far", "sl.md")); res.Exit != 0 || err != nil || st.Mode()&os.ModeSymlink != 0 || f.get(target) != snapshotTestDoc {
+			t.Errorf("a snapshot that is a link: exit %d, %v; what it led to changed: %v", res.Exit, err, f.get(target) != snapshotTestDoc)
+		}
+		res = SnapshotUpdate(f.w, []string{"--snapshot", tmp + "/nope/../s.md", "--close-item", "beta"})
+		if res.Exit == 0 || f.get(beside) != snapshotTestDoc {
+			t.Errorf("a path that does not resolve: exit %d; the file it is as text changed: %v", res.Exit, f.get(beside) != snapshotTestDoc)
+		}
+	})
 	t.Run("measure", func(t *testing.T) {
 		f := snapshotUpdateWorld(t)
 		f.put(f.snap, snapshotTestDoc)

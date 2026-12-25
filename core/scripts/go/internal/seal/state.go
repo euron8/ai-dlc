@@ -41,10 +41,15 @@ type place struct {
 	world  base.World // the caller's, with Root set so that record finds this directory's ledger
 }
 
-// absolute is a path as World.FS reads it: taken against the working directory and cleaned, so a ".." is
-// dropped with the name before it and never followed through a link. The comparison judges the file a
-// caller's own read of the same name opens.
-func absolute(w base.World, p string) string { return base.Abs(w.Cwd, p) }
+// absolute is a path as World.FS is given it: taken against the working directory and nothing else, so the
+// system resolves it and a ".." after a link climbs from where the link leads. The comparison judges the
+// file a caller's own read of the same name opens.
+func absolute(w base.World, p string) string {
+	if strings.HasPrefix(p, "/") {
+		return p
+	}
+	return w.Cwd + "/" + p
+}
 
 // splitPath cuts a path into its directory and its last name, as dirname and basename do.
 func splitPath(p string) (dir, name string) {
@@ -70,6 +75,14 @@ func stateOf(w base.World, state string) (place, error) {
 	}
 	abs := absolute(w, state)
 	parent, name := splitPath(abs)
+	if name == "." || name == ".." { // named by a step out of a directory: the directory the system resolves
+		at, err := base.PhysicalPath(w.FS, w.Cwd, abs)
+		if err != nil {
+			return place{}, fault(CauseEnvironment, "the state directory %s does not resolve: %v", state, err)
+		}
+		abs = at
+		parent, name = splitPath(abs)
+	}
 	if name != record.OutputName {
 		return place{}, fault(CauseUsage, "the state directory %s is not named %s, so its write ledger cannot be found", state, record.OutputName)
 	}
@@ -89,7 +102,7 @@ func stateOf(w base.World, state string) (place, error) {
 		if p.exists {
 			return place{}, fault(CauseEnvironment, "the directory holding %s does not resolve: %v", state, err)
 		}
-		root = base.Abs(w.Cwd, parent)
+		root = parent
 	}
 	p.root = root
 	p.world.Root = root
@@ -122,7 +135,9 @@ func ledger(p place) ([]record.ArtifactRow, error) {
 // that is itself a link is read through it, as the recorder hashed it. Directories that do not exist are
 // kept as named under the deepest one that does, so a recorded file whose directory was removed is still
 // placed, and compared as a file that is gone. Any other failure (a directory that cannot be searched, a
-// link loop, a file where a directory is named) is an error: the file could not be placed.
+// link loop, a file where a directory is named) is an error: the file could not be placed. So is a ".."
+// among the directories after one that does not exist: the system climbs out of no such directory, and a
+// path kept as named with a ".." in it would be judged under a directory it is not in.
 func physicalFile(w base.World, file string) (string, error) {
 	dir, rest := splitPath(absolute(w, file))
 	for {
@@ -135,7 +150,12 @@ func physicalFile(w base.World, file string) (string, error) {
 		}
 		var name string
 		dir, name = splitPath(dir)
-		rest = name + "/" + rest
+		if name == ".." {
+			return "", fmt.Errorf("%q after a directory that does not exist: %w", name, err)
+		}
+		if name != "." { // a "." names the directory it stands in, there or not
+			rest = name + "/" + rest
+		}
 	}
 }
 

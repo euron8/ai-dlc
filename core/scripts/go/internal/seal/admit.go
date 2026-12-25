@@ -3,6 +3,7 @@ package seal
 import (
 	"errors"
 	"io/fs"
+	"strings"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
@@ -12,7 +13,8 @@ import (
 // sealed set, or one whose last line is no marker, is admitted. A marker with sha= is admitted when that
 // is the hash of the body above it and the file matches its newest seal row. A bare marker (no sha=) is a
 // line any writer can append: it is admitted only while its seat's role file is still in the legacy state,
-// and a role file that cannot be found or read refuses. The path is taken as spelled, as the mark takes it.
+// and a role file that cannot be found or read refuses. The path is taken as spelled, as the mark takes it:
+// the state directory is the one the spelling names.
 // The error is a Fault: no file was named (a caller that meant to pass some must not read "all admitted"),
 // or a comparison could not run, which admits nothing.
 func AdmitMarker(w base.World, files []string) ([]Admission, error) {
@@ -35,9 +37,32 @@ func AdmitMarker(w base.World, files []string) ([]Admission, error) {
 
 func admitOne(w base.World, file string) (Admission, error) {
 	admitted := Admission{File: file, Admitted: true}
-	logical := base.Abs(w.Cwd, file)
-	if dir, _ := splitPath(logical); !isDir(w, dir) {
-		return Admission{File: file, Text: file + ": its directory does not exist, so no marker on it can be admitted"}, nil
+	noDir := Admission{File: file, Text: file + ": its directory does not exist, so no marker on it can be admitted"}
+	// The file is judged where its spelling puts it, as the shell judges it: the names read as text, the
+	// state directory the one before the first planning directory. A spelling with a ".." in it is read
+	// so only where the system opens the same file for it; where a link before the ".." makes the two
+	// differ, the text names one file and the bytes come from another, and nothing sealed is admitted so.
+	logical, climbs := plainSpelling(absolute(w, file))
+	if climbs {
+		opened, err := physicalFile(w, file)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return Admission{}, fault(CauseEnvironment, "%s cannot be placed, so its marker cannot be judged: %v", file, err)
+		}
+		if err != nil {
+			return noDir, nil
+		}
+		if named, nerr := physicalFile(w, logical); nerr != nil || named != opened {
+			if readsSealed(logical) || readsSealed(opened) {
+				return Admission{File: file, Text: file + ": its \"..\" follows a link, so the path names one file and the system opens another; no marker on it can be admitted. Name the file without the \"..\"."}, nil
+			}
+			// Neither is of the sealed set: judged below as any file outside it, by the path as it reads.
+		}
+	}
+	// The directory is entered as the path reads and as it was given: a name after a file, or a directory
+	// that cannot be entered, holds no file to judge.
+	given, _ := splitPath(absolute(w, file))
+	if dir, _ := splitPath(logical); !isDir(w, dir) || !isDir(w, given+"/.") {
+		return noDir, nil
 	}
 	state, rel, ok := markerState(logical)
 	if !ok || !Sealed(rel) {
@@ -82,7 +107,13 @@ func admitSealed(w base.World, file, logical, state string, data []byte, m marke
 		return Admission{File: file, Text: bodyDiffersText(file, m, have)}, nil
 	}
 	if _, name := splitPath(state); name != record.OutputName {
-		return Admission{File: file, Admitted: true}, nil // rows are written under that name only: none can exist here
+		// A state directory of another name: its ledger is not one this package reads. With no ledger
+		// there the file has no row and is admitted; with one, the file cannot be compared and is refused.
+		at := state + strings.TrimPrefix(record.ArtifactLedgerPath(base.World{Root: "/"}), "/"+record.OutputName)
+		if _, err := w.FS.Lstat(at); errors.Is(err, fs.ErrNotExist) {
+			return Admission{File: file, Admitted: true}, nil
+		}
+		return Admission{File: file, Text: file + ": its state directory " + state + " is not named " + record.OutputName + " and holds a write ledger (" + at + "), which cannot be compared under that name; its marker is not admitted. Name the file under " + record.OutputName + "."}, nil
 	}
 	got, err := Check(w, state, []string{logical})
 	if err != nil {

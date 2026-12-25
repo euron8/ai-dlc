@@ -86,7 +86,7 @@ func gatesliceOpen(w base.World, req GatesliceRequest) (file, text string, err e
 
 // gatesliceBuild reads the layers beside the gate file, wherever it is, and makes the plan.
 func gatesliceBuild(w base.World, file, text string, req GatesliceRequest) (GateslicePlanResult, error) {
-	skill := gatesliceDirname(gatesliceDirname(file))
+	skill := gatesliceSkill(w, file)
 	extensions, err := gatesliceLayers(w, skill, "extensions")
 	if err != nil {
 		return GateslicePlanResult{}, err
@@ -96,6 +96,18 @@ func gatesliceBuild(w base.World, file, text string, req GatesliceRequest) (Gate
 		return GateslicePlanResult{}, err
 	}
 	return gateslicePlan(file, text, req.Type, req.Done, extensions, overrides)
+}
+
+// gatesliceSkill is the directory the layers are under: the one above the gate file's own directory, as the
+// system resolves it. It is spelled as the path was given, cut as text, when that names that directory;
+// through a link, or after a "..", the text names another one, and then it is the file's directory
+// followed by "..", which the system resolves.
+func gatesliceSkill(w base.World, file string) string {
+	spelled, up := gatesliceDirname(gatesliceDirname(file)), gatesliceJoin(gatesliceDirname(file), "..")
+	if same, err := w.FS.SameFile(spelled, up); err != nil || !same {
+		return up
+	}
+	return spelled
 }
 
 // gatesliceLayers reads every *.md file but README.md under one layer directory, in path order. A link to a
