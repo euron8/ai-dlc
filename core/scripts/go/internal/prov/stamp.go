@@ -1,0 +1,238 @@
+package prov
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"strings"
+
+	"ai-dlc/internal/base"
+)
+
+func init() {
+	base.Register(base.Verb{
+		Name:  StampVerb,
+		Usage: "(--terminal <pass-file> | --series <prefix>) [--profile <name>] [--tool-use-id <id>] [--check] <story>...",
+		Run:   Stamp,
+	})
+}
+
+// subject reads one file a stamp is about. exit is 0 with the text; 1 when the file is not there; 2 when
+// it is there and cannot be read as text.
+func subject(w base.World, what, p string) (raw []byte, text string, mode uint32, exit int, why string) {
+	st, err := w.FS.Stat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, "", 0, 1, what + " not found: " + p
+	}
+	if err != nil {
+		return nil, "", 0, 2, fmt.Sprintf("%s %s: %v", what, p, err)
+	}
+	if st.IsDir {
+		return nil, "", 0, 2, fmt.Sprintf("%s %s is a directory", what, p)
+	}
+	raw, err = w.FS.ReadFile(p)
+	if err != nil {
+		return nil, "", 0, 2, fmt.Sprintf("%s %s cannot be read: %v", what, p, err)
+	}
+	text, ok := Text(raw)
+	if !ok {
+		return nil, "", 0, 2, fmt.Sprintf("%s %s is not UTF-8 text", what, p)
+	}
+	return raw, text, st.Mode, 0, ""
+}
+
+// seriesPass resolves --series: the highest pass among the files in the prefix's directory whose names
+// open with the prefix's last part. No character of the prefix is read as a pattern.
+func seriesPass(w base.World, prefix string) (pass string, exit int, why string) {
+	dir, stem := path.Split(prefix)
+	listed := dir
+	if listed == "" {
+		listed = "."
+	}
+	names, err := w.FS.ReadDir(listed)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", 2, fmt.Sprintf("--series '%s': %s cannot be listed: %v", prefix, listed, err)
+	}
+	var files []string
+	for _, n := range names {
+		if strings.HasPrefix(n, stem) && !(stem == "" && strings.HasPrefix(n, ".")) && isFile(w, dir+n) {
+			files = append(files, n)
+		}
+	}
+	name, ok := pickSeries(stem, files)
+	if !ok {
+		return "", 1, fmt.Sprintf("--series '%s' matched no <prefix>*p<N>.md pass file (repair and resolution files are not passes)", prefix)
+	}
+	return dir + name, 0, ""
+}
+
+// names reports whether a path written in a block names the same file as p: taken as written when
+// absolute, else against where the caller stands and then against the project root.
+func names(w base.World, ref, p string) bool {
+	if ref == "" {
+		return false
+	}
+	cands := []string{ref}
+	if !strings.HasPrefix(ref, "/") {
+		cands = []string{w.Cwd + "/" + ref, w.Root + "/" + ref}
+	}
+	for _, c := range cands {
+		if same, err := w.FS.SameFile(c, p); err == nil && same {
+			return true
+		}
+	}
+	return false
+}
+
+// artifactName is what a story's block names the story by: its path from the project root, links
+// resolved; a story outside the root keeps the path the caller gave.
+func artifactName(w base.World, story string) string {
+	phys, err := base.PhysicalPath(w.FS, w.Cwd, story)
+	if err != nil {
+		return story
+	}
+	root, err := base.PhysicalPath(w.FS, w.Cwd, w.Root)
+	if err != nil {
+		return story
+	}
+	if rel, ok := strings.CutPrefix(phys, strings.TrimRight(root, "/")+"/"); ok {
+		return rel
+	}
+	return story
+}
+
+// writeWhole replaces a file's content through its physical path, so a link stays a link, keeping its mode.
+func writeWhole(w base.World, p string, data []byte, mode uint32) error {
+	phys, err := base.PhysicalPath(w.FS, w.Cwd, p)
+	if err != nil {
+		return err
+	}
+	return w.FS.WriteFile(phys, data, mode)
+}
+
+// Stamp is the verb `provenance stamp`: write the terminal pass's block onto each story, or with --check
+// say whether each story carries exactly that block, writing nothing. Everything is read and decided
+// before the first write, so a refusal leaves the pass and every story as they were. Exit 0 wrote or
+// current; 1 a pass that cannot be stamped from, a story it does not bind, drift, or a pass or story that
+// is not there; 2 usage, no schema or a broken one, a pass or story that cannot be read, a write that
+// failed.
+func Stamp(w base.World, args []string) base.Result {
+	a, bad := parseStampArgs(args)
+	if bad == "usage" {
+		return base.Usage(w, StampVerb)
+	}
+	if bad != "" {
+		return refuse(w, StampVerb, "%s", bad)
+	}
+	s, err := LoadSchema(w)
+	if err != nil {
+		return refuse(w, StampVerb, "%v", err)
+	}
+	fail := func(exit int, rule, p, why string) base.Result {
+		if exit == 2 {
+			return refuse(w, StampVerb, "%s", why)
+		}
+		return base.Result{Exit: 1, Findings: []base.Finding{{Rule: rule, Path: p, Text: why}}}
+	}
+	pass := a.Terminal
+	if pass == "" {
+		var exit int
+		var why string
+		if pass, exit, why = seriesPass(w, a.Series); exit != 0 {
+			return fail(exit, RuleStamp, a.Series, why)
+		}
+	}
+	passRaw, passText, passMode, exit, why := subject(w, "terminal pass file", pass)
+	if exit != 0 {
+		return fail(exit, RuleAbsent, pass, why)
+	}
+	plan, exit, why := decidePass(s, a.Profile, pass, passText, a.ToolUseID)
+	if exit != 0 {
+		return fail(exit, RuleStamp, pass, why)
+	}
+
+	type story struct {
+		path string
+		mode uint32
+		ans  storyAnswer
+	}
+	var stories []story
+	var unbound []string
+	for _, sp := range a.Stories {
+		_, text, mode, exit, why := subject(w, "story file", sp)
+		if exit != 0 {
+			return fail(exit, RuleAbsent, sp, why)
+		}
+		if plan.OneShot && !names(w, plan.Pass.Get("artifact"), sp) {
+			unbound = append(unbound, sp)
+			continue
+		}
+		artifact := storyArtifact(s, text)
+		if !names(w, artifact, sp) {
+			artifact = artifactName(w, sp)
+		}
+		stories = append(stories, story{sp, mode, decideStory(s, plan, text, artifact)})
+	}
+	if len(unbound) > 0 {
+		doing := "stamped"
+		if a.Check {
+			doing = "checked"
+		}
+		return fail(1, RuleStamp, pass, fmt.Sprintf("the one-shot reviewed '%s', which is not the story being %s: %s. A one-shot binds only the story its artifact field names", plan.Pass.Get("artifact"), doing, strings.Join(unbound, ", ")))
+	}
+
+	if a.Check {
+		var drift []base.Finding
+		for _, st := range stories {
+			if !st.ans.Current && !st.ans.Legacy {
+				drift = append(drift, base.Finding{Rule: RuleDrift, Path: st.path, Text: st.ans.Why})
+			}
+		}
+		if len(drift) > 0 {
+			return base.Result{Exit: 1, Findings: drift}
+		}
+		fmt.Fprintf(w.Stdout, "%s --check: OK (%d story file(s) current)\n", StampVerb, len(stories))
+		return base.Result{}
+	}
+
+	var wrote []string
+	failed := func(p string, err error) base.Result {
+		done := "nothing was written"
+		if len(wrote) > 0 {
+			done = "already written: " + strings.Join(wrote, ", ")
+		}
+		return refuse(w, StampVerb, "writing %s failed: %v; %s", p, err, done)
+	}
+	if plan.Backfill {
+		if data, changed := backfill(passRaw, passText, plan.Block, plan.ToolUseID); changed {
+			if err := writeWhole(w, pass, data, passMode); err != nil {
+				return failed(pass, err)
+			}
+			wrote = append(wrote, pass)
+			fmt.Fprintf(w.Stdout, "  backfilled tool_use_id in the terminal pass: %s\n", pass)
+		}
+	}
+	stamped := 0
+	for _, st := range stories {
+		if st.ans.Current {
+			continue
+		}
+		if err := writeWhole(w, st.path, []byte(st.ans.New), st.mode); err != nil {
+			return failed(st.path, err)
+		}
+		wrote = append(wrote, st.path)
+		stamped++
+	}
+	verdict := "one-shot, no verdict"
+	if plan.Verdict != "" {
+		verdict = "verdict " + plan.Verdict
+	}
+	fmt.Fprintf(w.Stdout, "%s: stamped %d of %d story file(s) from %s (%s); %d already current.\n", StampVerb, stamped, len(stories), pass, verdict, len(stories)-stamped)
+	for _, st := range stories {
+		if !st.ans.Current {
+			fmt.Fprintf(w.Stdout, "  wrote %s\n", st.path)
+		}
+	}
+	return base.Result{}
+}
