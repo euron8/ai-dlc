@@ -45,16 +45,16 @@
 # here (`.gitignore`, `.git/info/exclude`, `core.excludesFile`) are not expected to.
 scaffold_ignore_state() { # <root> <rel>
   local root="$1" rel="$2" rc v prov pat
-  if ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+  if ! ( git -C "$root" rev-parse --git-dir ) >/dev/null 2>&1; then
     printf 'untracked-ok\t\n'; return 0
   fi
-  rc=0; git -C "$root" check-ignore -q -- "$rel" 2>/dev/null || rc=$?
+  rc=0; ( git -C "$root" check-ignore -q -- "$rel" ) 2>/dev/null || rc=$?
   case "$rc" in
     0) : ;;
     1) printf 'untracked-ok\t\n'; return 0 ;;
     *) printf 'unchecked:%s\t\n' "$rc"; return 0 ;;
   esac
-  v="$(git -C "$root" check-ignore -v -- "$rel" 2>/dev/null)" || v=""
+  v="$( ( git -C "$root" check-ignore -v -- "$rel" ) 2>/dev/null )" || v=""
   prov="${v%%$'\t'*}"
   pat="${prov#*:}"; pat="${pat#*:}"
   if [ -n "$prov" ] && { [ "$pat" = "$rel" ] || [ "$pat" = "/$rel" ]; }; then

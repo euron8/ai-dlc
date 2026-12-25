@@ -491,7 +491,7 @@ if [ "$U_RUN" = 1 ]; then
   # ZERO rows -- byte-identical to "nothing to untangle". U7 runs the same world with the dist
   # replaced by a bare clone and demands the rows the checkout yields. Gated like U1-U6: a consumer
   # whose installed preclassify.sh predates the fix SKIPs, the distribution runs and must go red.
-  U7_FIX='ls-files --with-tree="$THEIRS" -- "$glob" || pc_fail'
+  U7_FIX='ls-files --with-tree="$THEIRS" -- "$glob"'
   U7_RUN=1
   if ! grep -qF "$U7_FIX" "$RECON/preclassify.sh"; then
     if [ "$U_DIST" = 0 ]; then

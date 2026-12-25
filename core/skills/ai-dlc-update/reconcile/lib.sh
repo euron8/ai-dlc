@@ -79,7 +79,7 @@ nrm_awk() {
 # -- a Latin-1 `é` in a consumer file -- and the section read as absent. nrm() maps every byte
 # outside [a-z0-9] to a space in either locale, so valid UTF-8 resolves identically.
 span_of() { # span_of <heading-text>  < stream   ->  "<start> <end>" 1-indexed inclusive, or nothing
-  LC_ALL=C awk -v want="$1" "$(nrm_awk)"'
+  ( LC_ALL=C awk -v want="$1" "$(nrm_awk)"'
     BEGIN { w = nrm(want) }
     /^#{2,6}[ \t]/ {
       match($0, /^#+/); lvl = RLENGTH
@@ -90,7 +90,7 @@ span_of() { # span_of <heading-text>  < stream   ->  "<start> <end>" 1-indexed i
       }
     }
     END { if (inside && !done) print start, NR }
-  '
+  ' )
 }
 
 # Its status is the first failed step's. It used to be `rm`'s, so a `span_of` that died -- awk
@@ -99,10 +99,10 @@ span_of() { # span_of <heading-text>  < stream   ->  "<start> <end>" 1-indexed i
 # absent is still status 0 with no output.
 section_of() { # section_of <heading-text>  < stream
   local _t _s="" _rc=0
-  _t="$(mktemp)" || return 1
-  cat > "$_t" || _rc=$?
+  _t="$( ( mktemp ) )" || return 1
+  ( cat ) > "$_t" || _rc=$?
   if [ "$_rc" -eq 0 ]; then _s="$(span_of "$1" < "$_t")" || _rc=$?; fi
-  if [ "$_rc" -eq 0 ] && [ -n "$_s" ]; then LC_ALL=C sed -n "${_s%% *},${_s##* }p" "$_t" || _rc=$?; fi
+  if [ "$_rc" -eq 0 ] && [ -n "$_s" ]; then ( LC_ALL=C sed -n "${_s%% *},${_s##* }p" "$_t" ) || _rc=$?; fi
   rm -f "$_t"
   return "$_rc"
 }
@@ -183,26 +183,26 @@ _norm_fold_probe() { # -> tr | awk | c
 # open is a refusal (125), never an empty normalised stream.
 norm_lines() {
   local _nt _rc=0 _nf=c _no=0
-  _nt="$(mktemp "${TMPDIR:-/tmp}/norm-lines.XXXXXX" 2>/dev/null)" || return 125
+  _nt="$( ( mktemp "${TMPDIR:-/tmp}/norm-lines.XXXXXX" ) 2>/dev/null )" || return 125
   [ -n "$_nt" ] || return 125
   {
   _no=1; rm -f "$_nt"
-  LC_ALL=C sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//
+  ( LC_ALL=C sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//
           s/^[-*+][[:space:]]+//
           s/^[0-9]+[.)][[:space:]]+//
           s/[`*_]//g
           s/[[:space:]]+/ /g
-          s/[.[:space:]]+$//' >&3 || _rc=$?
+          s/[.[:space:]]+$//' ) >&3 || _rc=$?
   if [ "$_rc" -eq 0 ]; then
-    if iconv -f UTF-8 -t UTF-8 <&4 > /dev/null 2>&1; then _nf="$(_norm_fold_probe)"; fi
+    if ( iconv -f UTF-8 -t UTF-8 ) <&4 > /dev/null 2>&1; then _nf="$(_norm_fold_probe)"; fi
     # Only the probe's three answers select a fold. Anything else -- above all an EMPTY `_nf`, which
     # is what `$(_norm_fold_probe)` returns when it cannot fork (measured: `ulimit -n 7` with fds 3-5
     # held here) -- is a refusal. A default arm used to take the C fold there and return 0 with a
     # multibyte capital left unfolded, a silent wrong normalisation.
     case "$_nf" in
-      tr)  tr '[:upper:]' '[:lower:]' <&5 || _rc=$? ;;
-      awk) awk '{ print tolower($0) }' <&5 || _rc=$? ;;
-      c)   LC_ALL=C tr '[:upper:]' '[:lower:]' <&5 || _rc=$? ;;
+      tr)  ( tr '[:upper:]' '[:lower:]' ) <&5 || _rc=$? ;;
+      awk) ( awk '{ print tolower($0) }' ) <&5 || _rc=$? ;;
+      c)   ( LC_ALL=C tr '[:upper:]' '[:lower:]' ) <&5 || _rc=$? ;;
       *)   _rc=125 ;;
     esac
   fi
@@ -310,7 +310,7 @@ shadow_parts() { # shadow_parts <shadows-value>  -> one `<file>\t<anchor>` line 
 # Reads stdin; prints one `rule-N.md` per pointer sentence. rc 0 found, 1 none, 3 the read failed.
 rule_body_pointers() { # rule_body_pointers  < text
   local _rbp _rbp_rc=0
-  _rbp="$(grep -o 'READ AND FOLLOW `rule-bodies/rule-[0-9][0-9]*\.md`')" || _rbp_rc=$?
+  _rbp="$( ( grep -o 'READ AND FOLLOW `rule-bodies/rule-[0-9][0-9]*\.md`' ) )" || _rbp_rc=$?
   [ "$_rbp_rc" -le 1 ] || return 3
   [ -n "$_rbp" ] || return 1
   printf '%s\n' "$_rbp" | sed 's/^.*`rule-bodies\///; s/`$//' || return 3
@@ -926,7 +926,7 @@ ai_dlc_memo_dir() { # 0 = $AI_DLC_MEMO_DIR holds a directory; 1 = uncacheable, g
   # the main shell may still build one.
   [ "${BASH_SUBSHELL:-0}" -gt 0 ] && return 1
   AI_DLC_MEMO_STATE=unavailable
-  AI_DLC_MEMO_DIR="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX" 2>/dev/null)" || return 1
+  AI_DLC_MEMO_DIR="$( ( mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX" ) 2>/dev/null )" || return 1
   [ -n "$AI_DLC_MEMO_DIR" ] && [ -d "$AI_DLC_MEMO_DIR" ] || return 1
   AI_DLC_MEMO_OWNED="$AI_DLC_MEMO_DIR"
   AI_DLC_MEMO_STATE=ok
@@ -1043,7 +1043,7 @@ if [ "${BASH_SUBSHELL:-0}" -eq 0 ]; then
     AI_DLC_MEMO_DIR="$AI_DLC_RECONCILE_MEMO"
     AI_DLC_MEMO_STATE=ok
   else
-    _ai_dlc_m="$(mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX" 2>/dev/null)" || _ai_dlc_m=""
+    _ai_dlc_m="$( ( mktemp -d "${TMPDIR:-/tmp}/reconcile-memo.XXXXXX" ) 2>/dev/null )" || _ai_dlc_m=""
     if [ -n "$_ai_dlc_m" ] && [ -d "$_ai_dlc_m" ]; then
       AI_DLC_MEMO_DIR="$_ai_dlc_m"
       AI_DLC_MEMO_OWNED="$_ai_dlc_m"
@@ -1160,7 +1160,7 @@ _ai_dlc_memo_absent() { # <dist> <ref> <path> -> 0 only when the path is CONFIRM
   # One `ls-tree` entry at most: a pathspec naming one path lists that entry or nothing. `$( )`
   # drops the NUL `-z` ends it with; a newer bash warns on its own stderr, hence the group redirect.
   local _e _lr=0
-  { _e="$(git -C "$1" --literal-pathspecs ls-tree -z --full-tree "$2" -- "$3" 2>/dev/null)"; } 2>/dev/null || _lr=$?
+  { _e="$( ( git -C "$1" --literal-pathspecs ls-tree -z --full-tree "$2" -- "$3" ) 2>/dev/null )"; } 2>/dev/null || _lr=$?
   if [ "$_lr" -eq 0 ]; then
     [ -n "$_e" ] || return 0
     [ "${_e#*$'\t'}" = "$3" ] && return 1
@@ -1173,9 +1173,9 @@ _ai_dlc_memo_absent() { # <dist> <ref> <path> -> 0 only when the path is CONFIRM
 _ai_dlc_memo_commit() { # <file-stem> <tmp> <status> -> cache the fill; always serves it
   # 0 when the fill reached stdout, 125 when it did not (both branches) -- the caller then returns
   # this in place of git's status. The uncached branch used to return 0 whatever its `cat` did.
-  mv -f "$2" "$1.c" 2>/dev/null || { _ai_dlc_memo_serve "$2"; return $?; }
+  ( mv -f "$2" "$1.c" ) 2>/dev/null || { _ai_dlc_memo_serve "$2"; return $?; }
   { printf '%s' "$3" > "$1.s"; } 2>/dev/null
-  cat "$1.c" || return 125
+  ( cat "$1.c" ) || return 125
 }
 
 # --- A MEMO FILE THAT CANNOT BE CREATED MUST NOT CHANGE THE ANSWER ---------------------------
@@ -1227,7 +1227,7 @@ _ai_dlc_memo_status() {
 }
 _ai_dlc_memo_serve() { # <tmp> -> serve an uncacheable fill and discard it; 125 when the serve failed
   local _sv=0
-  cat "$1" || _sv=125
+  ( cat "$1" ) || _sv=125
   rm -f "$1"
   return "$_sv"
 }
@@ -1260,7 +1260,7 @@ memo_show() {
   # reports a byte-identical consumer file as DRIFTED. One fork per hit is the price of
   # serving bytes; the git call this replaces costs far more. A failed serve is 125, not the
   # cached status (see the memo header above).
-  cat "$_f.c" || return 125
+  ( cat "$_f.c" ) || return 125
   _ai_dlc_memo_status "$_f.s"
 }
 
@@ -1318,10 +1318,10 @@ _ai_dlc_rev_absent() { # <dist> <spec> -> 0 when a `rev-parse -q --verify` 1 on 
 memo_rev_parse() {
   local _dist="$1" _spec="$2" _k _f _st _t
   _k="r $_dist $_spec"; _k="${_k//%/%25}"; _k="${_k//\//%2F}"
-  _ai_dlc_memo_open "$_k" || { git -C "$_dist" rev-parse -q --verify "$_spec" 2>/dev/null; _st=$?
+  _ai_dlc_memo_open "$_k" || { ( git -C "$_dist" rev-parse -q --verify "$_spec" ) 2>/dev/null; _st=$?
     [ "$_st" -ne 1 ] || _ai_dlc_rev_absent "$_dist" "$_spec" || return 125; return "$_st"; }
   if [ -n "$_t" ]; then
-    git -C "$_dist" rev-parse -q --verify "$_spec" > "$_t" 2>/dev/null
+    ( git -C "$_dist" rev-parse -q --verify "$_spec" ) > "$_t" 2>/dev/null
     _st=$?
     # 0 resolved, 1 does not resolve -- `-q --verify`'s two answers, the second cached only when
     # the discriminator confirms it. Anything else is a failure.
@@ -1337,7 +1337,7 @@ memo_rev_parse() {
   # newline count. A failed rev-parse writes an EMPTY file, which the printf form served as
   # a bare newline rather than as nothing. A failed serve is 125, never cat's own 1: here 1 is
   # `-q --verify`'s ABSENT, and a present path must not read as missing.
-  cat "$_f.c" || return 125
+  ( cat "$_f.c" ) || return 125
   _ai_dlc_memo_status "$_f.s"
 }
 
@@ -1361,15 +1361,15 @@ memo_rev_parse() {
 memo_ls_tree() {
   local _dist="$1" _ref="$2" _k _f _st _t
   _k="t $_dist $_ref"; _k="${_k//%/%25}"; _k="${_k//\//%2F}"
-  _ai_dlc_memo_open "$_k" || { git -C "$_dist" -c core.quotePath=false ls-tree -r --name-only "$_ref" 2>/dev/null; return $?; }
+  _ai_dlc_memo_open "$_k" || { ( git -C "$_dist" -c core.quotePath=false ls-tree -r --name-only "$_ref" ) 2>/dev/null; return $?; }
   if [ -n "$_t" ]; then
-    git -C "$_dist" -c core.quotePath=false ls-tree -r --name-only "$_ref" > "$_t" 2>/dev/null
+    ( git -C "$_dist" -c core.quotePath=false ls-tree -r --name-only "$_ref" ) > "$_t" 2>/dev/null
     _st=$?
     if [ "$_st" -eq 0 ]; then _ai_dlc_memo_commit "$_f" "$_t" "$_st" || return 125
     else _ai_dlc_memo_serve "$_t" || return 125; fi
     return "$_st"
   fi
-  cat "$_f.c" || return 125
+  ( cat "$_f.c" ) || return 125
   _ai_dlc_memo_status "$_f.s"
 }
 
@@ -1383,15 +1383,15 @@ memo_ls_tree() {
 memo_diff_name_status() {
   local _dist="$1" _base="$2" _theirs="$3" _k _f _st _t; shift 3
   _k="d $_dist $_base $_theirs $*"; _k="${_k//%/%25}"; _k="${_k//\//%2F}"; _k="${_k// /%20}"
-  _ai_dlc_memo_open "$_k" || { git -C "$_dist" -c core.quotePath=false diff --no-renames --name-status "$_base" "$_theirs" -- "$@" 2>/dev/null; return $?; }
+  _ai_dlc_memo_open "$_k" || { ( git -C "$_dist" -c core.quotePath=false diff --no-renames --name-status "$_base" "$_theirs" -- "$@" ) 2>/dev/null; return $?; }
   if [ -n "$_t" ]; then
-    git -C "$_dist" -c core.quotePath=false diff --no-renames --name-status "$_base" "$_theirs" -- "$@" > "$_t" 2>/dev/null
+    ( git -C "$_dist" -c core.quotePath=false diff --no-renames --name-status "$_base" "$_theirs" -- "$@" ) > "$_t" 2>/dev/null
     _st=$?
     if [ "$_st" -eq 0 ]; then _ai_dlc_memo_commit "$_f" "$_t" "$_st" || return 125
     else _ai_dlc_memo_serve "$_t" || return 125; fi
     return "$_st"
   fi
-  cat "$_f.c" || return 125
+  ( cat "$_f.c" ) || return 125
   _ai_dlc_memo_status "$_f.s"
 }
 

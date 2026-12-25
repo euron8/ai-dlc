@@ -19,6 +19,20 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1419.0] - 2026-12-24
+
+### An update pull is less likely to read a failed step as passed (BL-1397)
+
+- On macOS a shell can read a failed command as passed, or read a file before it is written, when an old process number comes round again (BL-1387). 178 such lines in the update engine now run the command in a form that keeps its result: in `ledger-reverify.sh`, `preclassify.sh`, `lib.sh`, `apply.sh`, `scaffold-ignore.sh` and `pull-key.sh`. Nothing changes on a run where every command works.
+- Twelve of the lines were forced by hand and gave a wrong answer before: among them a report that failed its check read as verified, a refused settings merge read as "nothing to merge", a Delete of a file git never held released, and a failed listing answered as "upstream ships none of these". The other lines were changed by form and not forced.
+- On the pull that delivers this release the self-update step still runs your installed copy. If that pull defers its self-update, each report and apply runs the old lines too until an apply has written the new files, and the change applies from `finish` and from the next pull.
+- Not changed, and listed in BL-1397: two lines of `lib.sh` that an invariant holds equal to a copy elsewhere, the pipelines, and most of `pull-key.sh`.
+
+### A re-approval cannot be forged from inside an answer (BL-1397)
+
+- `apply` and the pull driver decide that the operator re-approved a changed report by finding the recorded answer. They read any line starting `## ` as the start of a record, so an answer whose own text held a record header, the question's digest and the option label was accepted as a re-approval. They now skip each answer by its recorded length and read only its first line.
+- A record with no `- Bytes:` line is no longer accepted, and the question is asked again. The answer hook has always written that line, so this affects only a record made by hand.
+
 ## [0.1418.0] - 2026-12-24
 
 ### An update says when no push check guards stale agent definitions (BL-1372)

@@ -202,8 +202,8 @@ pk_store() {
   canon="$(pk_canon "$@")" || return 1
   key="$(printf '%s\n' "$canon" | git hash-object --stdin 2>/dev/null)" || return 1
   d="$raw/det/$key"
-  mkdir -p "$d" 2>/dev/null || return 1
-  printf '%s\n' "$canon" > "$d/argv" && cp "$o" "$d/out" && cp "$e" "$d/err" && printf '%s\n' "$rc" > "$d/rc"
+  ( mkdir -p "$d" ) 2>/dev/null || return 1
+  printf '%s\n' "$canon" > "$d/argv" && ( cp "$o" "$d/out" ) && ( cp "$e" "$d/err" ) && printf '%s\n' "$rc" > "$d/rc"
 }
 
 # pk_fetch <raw-dir> <out> <err> <args...> -- 0 and PK_RC set when <raw-dir> holds a call whose
@@ -222,7 +222,7 @@ pk_fetch() {
   [ "$(cat "$d/argv")" = "$canon" ] || return 1
   rc="$(cat "$d/rc")"
   case "$rc" in ''|*[!0-9]*) return 1 ;; esac
-  cp "$d/out" "$o" 2>/dev/null && cp "$d/err" "$e" 2>/dev/null || return 1
+  ( cp "$d/out" "$o" ) 2>/dev/null && ( cp "$d/err" "$e" ) 2>/dev/null || return 1
   [ -n "${PK_HITLOG:-}" ] && printf 'HIT %s\n' "$key" >> "$PK_HITLOG" 2>/dev/null
   PK_RC="$rc"
   return 0

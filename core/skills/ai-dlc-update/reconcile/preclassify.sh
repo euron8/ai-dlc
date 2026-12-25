@@ -130,7 +130,7 @@ CONS="$(cr_run "$CONS" pwd 2>/dev/null)" || { echo "preclassify: consumer-root n
 # pc_refuse(). The file keeps the loop in THIS shell, exactly as `done < <(…)` did; a pipe would
 # not. One directory per run, made here in the main shell, removed on EXIT (lib.sh's `trap()`
 # composes this handler with its own cleanup rather than replacing it).
-PC_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/preclassify-stage.XXXXXX" 2>/dev/null)" || PC_STAGE=""
+PC_STAGE="$( ( mktemp -d "${TMPDIR:-/tmp}/preclassify-stage.XXXXXX" ) 2>/dev/null )" || PC_STAGE=""
 [ -n "$PC_STAGE" ] && [ -d "$PC_STAGE" ] || { echo "preclassify: refusing to classify: a staging directory could not be created, so no enumeration below could be status-checked" >&2; exit 2; }
 trap '[ -n "${PC_STAGE:-}" ] && rm -rf "$PC_STAGE"; :' EXIT
 
@@ -219,7 +219,7 @@ opted_out() { # opted_out <consumer-path> -> 0 if this file must be skipped
 setup_sited_paths() { # -> one core-relative setup-sited path per line; 4 = the manifest could not be read
   _ssp_mm="$(dirname "${BASH_SOURCE[0]:-$0}")/setup-sites.md"
   [ -f "$_ssp_mm" ] || return 4
-  _ssp_out="$(awk '/^[ \t]*file:[ \t]*core\//{sub(/^[ \t]*file:[ \t]*/,""); print}' "$_ssp_mm")" || return 4
+  _ssp_out="$( ( awk '/^[ \t]*file:[ \t]*core\//{sub(/^[ \t]*file:[ \t]*/,""); print}' "$_ssp_mm" ) )" || return 4
   [ -n "$_ssp_out" ] || return 0
   printf '%s\n' "$_ssp_out" | sort -u || return 4
   return 0
@@ -354,7 +354,7 @@ if pc_ctest -f .claude/.ai-dlc-version; then
   # fail transiently where the first answered, and the guard would then clear the ref silently.
   _pc_su_rc=0
   if [ -z "$SELF_UPDATE_REF" ]; then :; else
-    git -C "$DIST" rev-parse --verify --quiet "${SELF_UPDATE_REF}^{commit}" >/dev/null 2>&1
+    ( git -C "$DIST" rev-parse --verify --quiet "${SELF_UPDATE_REF}^{commit}" ) >/dev/null 2>&1
     _pc_su_rc=$?
     [ "$_pc_su_rc" -le 1 ] || pc_fail "rev-parse --verify --quiet ${SELF_UPDATE_REF}^{commit} exited $_pc_su_rc"
   fi
@@ -434,7 +434,7 @@ self_update_hash() { # <core-rel-path> -> blob sha at the consumer's own skill_c
 machinery_paths() { # -> one core-relative machinery path per line, resolved at BASE and THEIRS; 4 = a producer failed
   _mm="$(dirname "$0")/setup-sites.md"
   [ -f "$_mm" ] || return 4
-  _mgs="$(awk '/^machinery:/{f=1;next} f&&/^  - /{sub(/^  - /,"");print;next} f{exit}' "$_mm")" || return 4
+  _mgs="$( ( awk '/^machinery:/{f=1;next} f&&/^  - /{sub(/^  - /,"");print;next} f{exit}' "$_mm" ) )" || return 4
   # THE SPLIT RUNS IN `_mp_lists`, A FUNCTION WHOSE BODY IS A SUBSHELL, so its `set -f` cannot
   # leak into the caller and nothing has to restore it (a save-and-`set +f` restore could leave
   # globbing on in the caller). Its lines keep the pre-0.888 spelling: `set -f` alone at
@@ -453,8 +453,8 @@ machinery_paths() { # -> one core-relative machinery path per line, resolved at 
     _mgnorm="$_mgnorm $_mg"
   done
   [ -n "$_mgnorm" ] || exit 0
-  _mb="$(git -C "$DIST" -c core.quotePath=false ls-files --with-tree="$BASE" -- $_mgnorm 2>/dev/null)" || _mrc=4
-  _mt="$(git -C "$DIST" -c core.quotePath=false ls-files --with-tree="$THEIRS" -- $_mgnorm 2>/dev/null)" || _mrc=4
+  _mb="$( ( git -C "$DIST" -c core.quotePath=false ls-files --with-tree="$BASE" -- $_mgnorm ) 2>/dev/null )" || _mrc=4
+  _mt="$( ( git -C "$DIST" -c core.quotePath=false ls-files --with-tree="$THEIRS" -- $_mgnorm ) 2>/dev/null )" || _mrc=4
   printf '%s\n%s\n' "$_mb" "$_mt"
   exit "$_mrc"
   )
@@ -528,7 +528,7 @@ mode_at_theirs() { # <core-rel-path> <consumer-rel-path> -> 0 if the consumer co
   # quoting touches only the path after the tab, so this reader cannot lose a row to it (measured:
   # a mode-only change to a non-ASCII path buckets identically with and without the flag). The flag
   # is here so the line a later reader extends already lists the raw path.
-  entry="$(git -C "$DIST" -c core.quotePath=false ls-tree "$THEIRS" -- "$1" 2>/dev/null)" || pc_fail "ls-tree $THEIRS -- $1 exited $?"
+  entry="$( ( git -C "$DIST" -c core.quotePath=false ls-tree "$THEIRS" -- "$1" ) 2>/dev/null )" || pc_fail "ls-tree $THEIRS -- $1 exited $?"
   case "${entry%% *}" in
     100755) pc_ctest -x "$2" ;;
     100644) ! pc_ctest -x "$2" ;;
@@ -601,7 +601,7 @@ if [ "$MODE" = "--untangle" ]; then
   # dist has an empty index, so a plain `ls-files` listed NOTHING and untangle reported no rows.
   awk 'FNR==1{f=0; d=0} d{next} /^core_manifest:/{f=1; next} f && /^  - /{sub(/^  - /,""); print; next} f{f=0; d=1}' "$MANIFEST" ${FIXMAN:+"$FIXMAN"} |
   while IFS= read -r glob; do
-    git -C "$DIST" -c core.quotePath=false ls-files --with-tree="$THEIRS" -- "$glob" || pc_fail_listing "$glob" "$?"
+    ( git -C "$DIST" -c core.quotePath=false ls-files --with-tree="$THEIRS" -- "$glob" ) || pc_fail_listing "$glob" "$?"
   done | while IFS= read -r path; do
     cons="$(map_consumer "$path")"
     base_h="$(blob_hash "$BASE" "$path")"
@@ -700,7 +700,7 @@ dist_only() { # core/fixtures/<name>/... -> is it marked dist-only at THEIRS?
 # STAGED, WITH THE ENUMERATION'S STATUS READ HERE. A failed ls-tree used to feed the loop nothing
 # and the pass reported no relocation for a consumer that holds every validator at the old path.
 # `core.quotePath=false`: a non-ASCII name is otherwise C-quoted and matches no consumer path.
-git -C "$DIST" -c core.quotePath=false ls-tree --name-only "$THEIRS" core/scripts/ > "$PC_STAGE/relocation-ls-tree" 2>/dev/null \
+( git -C "$DIST" -c core.quotePath=false ls-tree --name-only "$THEIRS" core/scripts/ ) > "$PC_STAGE/relocation-ls-tree" 2>/dev/null \
   || pc_fail "ls-tree --name-only $THEIRS core/scripts/ exited $?"
 while IFS= read -r core_path; do
   [ -n "$core_path" ] || continue
@@ -924,7 +924,7 @@ for _pc_reloc in '.claude/fixtures|fixtures' '.claude/ci-templates|ci-templates'
   # Root-relative names (`<old_prefix>/...`); sorted alone, they keep the order the absolute walk had.
   cr_walk "$CONS" "$old_prefix" -type f > "$PC_STAGE/orphan-walk" 2>/dev/null \
     || pc_refuse "the orphan walk of $CONS/$old_prefix did not complete (find exited $?), so an orphan there would read as absent"
-  sort "$PC_STAGE/orphan-walk" > "$PC_STAGE/orphan-sorted" \
+  ( sort "$PC_STAGE/orphan-walk" ) > "$PC_STAGE/orphan-sorted" \
     || pc_refuse "the orphan walk of $CONS/$old_prefix could not be sorted (sort exited $?)"
   while IFS= read -r f; do
     [ -n "$f" ] || continue

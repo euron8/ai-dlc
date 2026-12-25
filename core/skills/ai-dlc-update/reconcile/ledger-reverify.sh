@@ -466,8 +466,8 @@ release_containing() {
   # question directly, it names the FIRST PARENT explicitly so a merge is judged against the
   # branch it advanced, and it leaves no `<commit>:VERSION` read in this file at all -- which is
   # the token the filing anchors on, because reading VERSION AT a commit is the defect itself.
-  if ! git -C "$DIST" rev-parse -q --verify "${_c}^" >/dev/null 2>&1 \
-     || ! git -C "$DIST" diff --quiet --no-textconv "${_c}^" "$_c" -- VERSION 2>/dev/null; then
+  if ! ( git -C "$DIST" rev-parse -q --verify "${_c}^" ) >/dev/null 2>&1 \
+     || ! ( git -C "$DIST" diff --quiet --no-textconv "${_c}^" "$_c" -- VERSION ) 2>/dev/null; then
     _rc="$_c"
   else
     _rc="$(git -C "$DIST" log --reverse --format=%H "${_c}..${THEIRS}" -- VERSION 2>/dev/null)"
@@ -920,8 +920,8 @@ named_subject() {
   [ -n "$2" ] || return 0
   # The entry's raw receipt paths, one per line. An empty path is kept as an empty line, which the
   # loop below scores unresolvable; `\001` marks the record so an empty path is still a record.
-  LR_L="$_label" LC_ALL=C awk -F'\t' '$1 == ENVIRON["LR_L"] { printf "\001%s\n", $2 }' \
-    "$LR_STAGE/subjects" > "$LR_STAGE/ns-raw" 2>/dev/null || return 0
+  ( LR_L="$_label" LC_ALL=C awk -F'\t' '$1 == ENVIRON["LR_L"] { printf "\001%s\n", $2 }' \
+    "$LR_STAGE/subjects" ) > "$LR_STAGE/ns-raw" 2>/dev/null || return 0
   [ -s "$LR_STAGE/ns-raw" ] || return 0
   while IFS= read -r _raw; do
     _p="${_raw#?}"
@@ -962,22 +962,22 @@ $_d
   NS_STATE=off
   while IFS= read -r _c; do
     [ -n "$_c" ] || continue
-    git -C "$DIST" -c core.quotePath=false log --no-walk -m --no-renames --name-only --format= "$_c" \
+    ( git -C "$DIST" -c core.quotePath=false log --no-walk -m --no-renames --name-only --format= "$_c" ) \
       > "$LR_STAGE/ns-files" 2>/dev/null || { NS_STATE=old; return 0; }
-    _st=0; grep -qxF 'VERSION' "$LR_STAGE/ns-files" 2>/dev/null || _st=$?
+    _st=0; ( grep -qxF 'VERSION' "$LR_STAGE/ns-files" ) 2>/dev/null || _st=$?
     [ "$_st" -le 1 ] || { NS_STATE=old; return 0; }
     if [ "$_st" -eq 0 ]; then
       # A RELEASE: replace its own listing with its span. A parentless release is its own span.
-      _par="$(git -C "$DIST" rev-list --parents -n 1 "$_c" 2>/dev/null)" || { NS_STATE=old; return 0; }
+      _par="$( ( git -C "$DIST" rev-list --parents -n 1 "$_c" ) 2>/dev/null )" || { NS_STATE=old; return 0; }
       case "$_par" in
         *' '*)
-          _prev="$(git -C "$DIST" log -1 --format=%H "${_c}^" -- VERSION 2>/dev/null)" || { NS_STATE=old; return 0; }
+          _prev="$( ( git -C "$DIST" log -1 --format=%H "${_c}^" -- VERSION ) 2>/dev/null )" || { NS_STATE=old; return 0; }
           # An EMPTY prev is never written as a range: `..c` is `HEAD..c`.
           if [ -n "$_prev" ]; then
-            git -C "$DIST" -c core.quotePath=false log -m --no-renames --name-only --format= "${_prev}..${_c}" \
+            ( git -C "$DIST" -c core.quotePath=false log -m --no-renames --name-only --format= "${_prev}..${_c}" ) \
               > "$LR_STAGE/ns-files" 2>/dev/null || { NS_STATE=old; return 0; }
           else
-            git -C "$DIST" -c core.quotePath=false log -m --no-renames --name-only --format= "$_c" \
+            ( git -C "$DIST" -c core.quotePath=false log -m --no-renames --name-only --format= "$_c" ) \
               > "$LR_STAGE/ns-files" 2>/dev/null || { NS_STATE=old; return 0; }
           fi ;;
       esac
@@ -986,7 +986,7 @@ $_d
     # file so a path carrying a regex byte matches only itself. grep exits 1 on no match and 2 or
     # more on a read failure, and only the latter is a failure.
     printf '%s\n' "$_resolved" > "$LR_STAGE/ns-subj" 2>/dev/null || { NS_STATE=old; return 0; }
-    _st=0; grep -qxF -f "$LR_STAGE/ns-subj" "$LR_STAGE/ns-files" 2>/dev/null || _st=$?
+    _st=0; ( grep -qxF -f "$LR_STAGE/ns-subj" "$LR_STAGE/ns-files" ) 2>/dev/null || _st=$?
     case "$_st" in
       0) NS_STATE=touched; return 0 ;;
       1) : ;;
@@ -1087,7 +1087,7 @@ named_sibling() {
   # the sibling set, so both stay on one spelling.
   _label="$(label_entry_id "$_label")" || _label="$1"
   # X's own receipts, from the SAME staged entries the verdict loop reads.
-  LR_L="$_label" LC_ALL=C awk -F'\t' '$1 == ENVIRON["LR_L"] { print }' "$LR_STAGE/xrcpt" \
+  ( LR_L="$_label" LC_ALL=C awk -F'\t' '$1 == ENVIRON["LR_L"] { print }' "$LR_STAGE/xrcpt" ) \
     > "$LR_STAGE/nsb-x" 2>/dev/null || return 0
   : > "$LR_STAGE/nsb-xneedles" 2>/dev/null || return 0
   : > "$LR_STAGE/nsb-xpaths" 2>/dev/null || return 0
@@ -1110,11 +1110,11 @@ named_sibling() {
   printf '%s\n' "$2" | tr ',' '\n' > "$LR_STAGE/nsb-shas" 2>/dev/null || return 0
   while IFS= read -r _c; do
     [ -n "$_c" ] || continue
-    _msg="$(git -C "$DIST" log -1 --format=%B "$_c" 2>/dev/null)" || return 0
+    _msg="$( ( git -C "$DIST" log -1 --format=%B "$_c" ) 2>/dev/null )" || return 0
     # The siblings c names in full: every receipt row of every other entry whose slug occurs in the
     # message with a non-slug byte (or nothing) after it. EVERY occurrence is tried, so a slug that
     # is a prefix of a longer named slug is named only where it stands alone.
-    LR_M="$_msg" LR_X="$_label" LC_ALL=C awk -F'\t' '
+    ( LR_M="$_msg" LR_X="$_label" LC_ALL=C awk -F'\t' '
       # THE NEXT BYTE IS TESTED AGAINST THE SHARED ID CLASS, with the same full-stop carve-out as
       # the prefix ERE in named_absorbed: a dot followed by a non-id byte or the end is punctuation.
       function named(m, n,   i, r, c, d) {
@@ -1128,10 +1128,10 @@ named_sibling() {
         }
         return 0
       }
-      ($1 != ENVIRON["LR_X"]) && named(ENVIRON["LR_M"], $1) { print }' "$LR_STAGE/xrcpt" \
+      ($1 != ENVIRON["LR_X"]) && named(ENVIRON["LR_M"], $1) { print }' "$LR_STAGE/xrcpt" ) \
       > "$LR_STAGE/nsb-y" 2>/dev/null || return 0
-    cp "$LR_STAGE/nsb-xneedles" "$LR_STAGE/nsb-needles" 2>/dev/null || return 0
-    cp "$LR_STAGE/nsb-xpaths" "$LR_STAGE/nsb-paths" 2>/dev/null || return 0
+    ( cp "$LR_STAGE/nsb-xneedles" "$LR_STAGE/nsb-needles" ) 2>/dev/null || return 0
+    ( cp "$LR_STAGE/nsb-xpaths" "$LR_STAGE/nsb-paths" ) 2>/dev/null || return 0
     while IFS="$(printf '\t')" read -r _yl _yr; do
       _yp="$(lr_sib_resolve "${_yr%% *}")" || continue
       _yq="$(lr_sib_split "$_yr")" || return 0
@@ -1144,34 +1144,34 @@ named_sibling() {
       printf '%s\n' "$_yp" >> "$LR_STAGE/nsb-paths" || return 0
     done < "$LR_STAGE/nsb-y"
     # The span, exactly as `named_subject` takes it.
-    git -C "$DIST" -c core.quotePath=false diff-tree -m -r --no-renames --root --name-only "$_c" \
+    ( git -C "$DIST" -c core.quotePath=false diff-tree -m -r --no-renames --root --name-only "$_c" ) \
       > "$LR_STAGE/nsb-files" 2>/dev/null || return 0
-    _sb_rel=0; grep -qxF 'VERSION' "$LR_STAGE/nsb-files" 2>/dev/null || _sb_rel=$?
+    _sb_rel=0; ( grep -qxF 'VERSION' "$LR_STAGE/nsb-files" ) 2>/dev/null || _sb_rel=$?
     case "$_sb_rel" in 0) _sb_rel=1 ;; 1) _sb_rel=0 ;; *) return 0 ;; esac
     # THE FULL ID, because `diff-tree --stdin` reads only full object names: handed the abbreviated
     # sha `named_absorbed` reports, it echoes the line and prints NO diff, so every block count is 0.
     # Measured: every non-release naming commit read `touched` that way, while a release (whose span
     # comes from `rev-list`, which prints full ids) worked.
-    git -C "$DIST" rev-parse --verify -q "${_c}^{commit}" > "$LR_STAGE/nsb-span" 2>/dev/null || return 0
+    ( git -C "$DIST" rev-parse --verify -q "${_c}^{commit}" ) > "$LR_STAGE/nsb-span" 2>/dev/null || return 0
     if [ "$_sb_rel" = 1 ]; then
-      _par="$(git -C "$DIST" rev-list --parents -n 1 "$_c" 2>/dev/null)" || return 0
+      _par="$( ( git -C "$DIST" rev-list --parents -n 1 "$_c" ) 2>/dev/null )" || return 0
       case "$_par" in
         *' '*)
-          _prev="$(git -C "$DIST" log -1 --format=%H "${_c}^" -- VERSION 2>/dev/null)" || return 0
+          _prev="$( ( git -C "$DIST" log -1 --format=%H "${_c}^" -- VERSION ) 2>/dev/null )" || return 0
           if [ -n "$_prev" ]; then
-            git -C "$DIST" rev-list "${_prev}..${_c}" > "$LR_STAGE/nsb-span" 2>/dev/null || return 0
+            ( git -C "$DIST" rev-list "${_prev}..${_c}" ) > "$LR_STAGE/nsb-span" 2>/dev/null || return 0
           else
-            git -C "$DIST" rev-list "$_c" > "$LR_STAGE/nsb-span" 2>/dev/null || return 0
+            ( git -C "$DIST" rev-list "$_c" ) > "$LR_STAGE/nsb-span" 2>/dev/null || return 0
           fi ;;
       esac
     fi
     # One diff for the whole span, restricted LITERALLY to X's paths and the named siblings' paths.
     # `-m` gives one block per parent; `-U0` leaves only changed lines inside the hunks.
-    sort -u "$LR_STAGE/nsb-paths" > "$LR_STAGE/nsb-pathset" 2>/dev/null || return 0
+    ( sort -u "$LR_STAGE/nsb-paths" ) > "$LR_STAGE/nsb-pathset" 2>/dev/null || return 0
     _ps=()
     while IFS= read -r _pq; do _ps[${#_ps[@]}]="$_pq"; done < "$LR_STAGE/nsb-pathset"
     [ "${#_ps[@]}" -gt 0 ] || return 0
-    git -C "$DIST" -c core.quotePath=false --literal-pathspecs diff-tree --stdin -m -r -p -U0 --no-renames --root --no-color --no-ext-diff --no-textconv --text -- "${_ps[@]}" \
+    ( git -C "$DIST" -c core.quotePath=false --literal-pathspecs diff-tree --stdin -m -r -p -U0 --no-renames --root --no-color --no-ext-diff --no-textconv --text -- "${_ps[@]}" ) \
       < "$LR_STAGE/nsb-span" > "$LR_STAGE/nsb-diff" 2>/dev/null || return 0
     # Per parent block: bx = an X substring is on a changed line of it, by = a Y substring whose
     # receipt resolves to the SAME path is. A unit is one parent of one commit (diff-tree prints
@@ -1212,7 +1212,7 @@ named_sibling() {
       END { if (fail) exit 2; shut(); printf "%d %d\n", blk, bad; for (h in hit) print h }' "$LR_STAGE/nsb-diff")" || return 0
     printf '%s\n' "$_out" > "$LR_STAGE/nsb-out" 2>/dev/null || return 0
     _yq="$(head -n 1 "$LR_STAGE/nsb-out")" || return 0
-    sed 1d "$LR_STAGE/nsb-out" > "$LR_STAGE/nsb-out-tail" 2>/dev/null || return 0
+    ( sed 1d "$LR_STAGE/nsb-out" ) > "$LR_STAGE/nsb-out-tail" 2>/dev/null || return 0
     _n1="${_yq%% *}"; _n2="${_yq#* }"
     while IFS= read -r _yl; do
       [ -n "$_yl" ] || continue
@@ -1266,7 +1266,7 @@ named_ambiguous() { # <label> -> "<n-commits> <sha>,<sha>,... <n-entries> <code|
   # entries in this ledger carry it" (ledger-rotate's fixture parses that phrase). Open live
   # entries are invariant under the annotate-then-rotate step and blind to the archive by
   # construction, so neither moves the row or its bytes.
-  _n="$(LR_P="$_pfx-" LC_ALL=C awk -F'\t' 'index($1, ENVIRON["LR_P"]) == 1 && !s[$1]++ { n++ } END { print n + 0 }' "$LR_STAGE/entries" 2>/dev/null)" || return 0
+  _n="$( ( LR_P="$_pfx-" LC_ALL=C awk -F'\t' 'index($1, ENVIRON["LR_P"]) == 1 && !s[$1]++ { n++ } END { print n + 0 }' "$LR_STAGE/entries" ) 2>/dev/null )" || return 0
   case "$_n" in ''|*[!0-9]*) return 0 ;; esac
   # READ INTO A VARIABLE, THEN TEST. `| grep -q .` leaves at its first match while git log is
   # still writing, so under `pipefail` the pipeline answers with the WRITER's EPIPE and this
@@ -1858,7 +1858,7 @@ LR_STAGE_OWNED=""
 lr_stage_ready() { # 0 = $LR_STAGE is a directory this run made; 1 = it could not be made
   [ -n "$LR_STAGE" ] && return 0
   local _d
-  _d="$(mktemp -d "${TMPDIR:-/tmp}/ledger-reverify-stage.XXXXXX" 2>/dev/null)" || return 1
+  _d="$( ( mktemp -d "${TMPDIR:-/tmp}/ledger-reverify-stage.XXXXXX" ) 2>/dev/null )" || return 1
   [ -n "$_d" ] && [ -d "$_d" ] || return 1
   LR_STAGE="$_d"; LR_STAGE_OWNED="$_d"
   return 0
@@ -1949,7 +1949,7 @@ theirs_tree() { # 0 = $THEIRS_TREE holds a tree at THEIRS; 1 = UNAVAILABLE, noth
   # MEASURED: the fixture's laziness arm, written that way, went red once in three runs on a
   # busy host, and under a twelve-wide pool that is a guaranteed intermittent. The prefix makes
   # the question answerable by name.
-  _d="$(mktemp -d "${TMPDIR:-/tmp}/ledger-reverify-theirs.XXXXXX" 2>/dev/null)" || return 1
+  _d="$( ( mktemp -d "${TMPDIR:-/tmp}/ledger-reverify-theirs.XXXXXX" ) 2>/dev/null )" || return 1
   [ -n "$_d" ] && [ -d "$_d" ] || return 1
   # BOTH SET HERE AND NOWHERE ELSE: `_OWNED` is what the EXIT handler removes, so it records the
   # directory this process CREATED rather than whatever `$THEIRS_TREE` is currently bound to.
@@ -1961,10 +1961,10 @@ theirs_tree() { # 0 = $THEIRS_TREE holds a tree at THEIRS; 1 = UNAVAILABLE, noth
   # status, so an archive that failed mid-stream reads as a successful extraction of nothing.
   THEIRS_TREE_WHY="'git archive ${THEIRS}' failed in '$DIST' (a bad ref, or a repository that does not resolve it)"
   _tar="$_d/.theirs.tar"
-  git -C "$DIST" archive --format=tar "${THEIRS}" > "$_tar" 2>/dev/null || return 1
+  ( git -C "$DIST" archive --format=tar "${THEIRS}" ) > "$_tar" 2>/dev/null || return 1
   [ -s "$_tar" ] || return 1
   THEIRS_TREE_WHY="the archive of ${THEIRS} could not be extracted"
-  tar -xf "$_tar" -C "$_d" 2>/dev/null || return 1
+  ( tar -xf "$_tar" -C "$_d" ) 2>/dev/null || return 1
   rm -f "$_tar"
   # AN EMPTY TREE IS A FAILURE, NOT A MAPPING WITH NOTHING IN IT. A real distribution ref always
   # carries `core/`, so an extraction that produced nothing is a bad ref or a broken tar, and
@@ -2001,7 +2001,7 @@ core_map() { # 0 = $CORE_MAP holds the table; 1 = UNDECIDABLE, nothing was built
   CORE_MAP_WHY="a staging directory for the theirs listing could not be created"
   lr_stage_ready || return 1
   CORE_MAP_WHY="'git ls-tree -r ${THEIRS} -- core/' failed in '$DIST', so the derived consumer→core table would be partial or empty"
-  git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "${THEIRS}" -- core/ > "$LR_STAGE/core-map-ls-tree" 2>/dev/null || return 1
+  ( git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "${THEIRS}" -- core/ ) > "$LR_STAGE/core-map-ls-tree" 2>/dev/null || return 1
   while IFS= read -r _cp; do
     [ -n "$_cp" ] || continue
     printf '%s\t%s\n' "$(map_consumer "$_cp")" "$_cp"
@@ -2122,7 +2122,7 @@ ledger_top_dir() { # <path> -> its top-level dir relative to the consumer root, 
   [ -n "$_root" ] || return 0
   _root="$(cr_run "$_root" pwd -P 2>/dev/null)" || return 0
   case "$_p" in /*) _abs="$_p" ;; *) _abs="$CONSUMER/$_p" ;; esac
-  _abs="$(cd "$(dirname "$_abs")" 2>/dev/null && pwd -P)/$(basename "$_abs")" || return 0
+  _abs="$(cd "$(dirname "$_abs")" 2>/dev/null && pwd -P)/$( ( basename "$_abs" ) )" || return 0
   case "$_abs" in
     "$_root"/*) _abs="${_abs#"$_root"/}"; printf '%s' "${_abs%%/*}" ;;
     *)          : ;;
@@ -2298,7 +2298,7 @@ lr_main_version() {
 _tv_s=0; TV="$(theirs_show VERSION)" || _tv_s=$?
 if [ "$_tv_s" -ne 0 ]; then
   _tv_h=0; theirs_has_path VERSION || _tv_h=$?
-  if [ "$_tv_h" -ne 128 ] && git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" >/dev/null 2>&1; then
+  if [ "$_tv_h" -ne 128 ] && ( git -C "$DIST" rev-parse -q --verify "${THEIRS}^{commit}" ) >/dev/null 2>&1; then
     lr_refuse "VERSION at theirs ($THEIRS) is unreadable (git show exited $_tv_s, and it is not confirmed absent), so the version every close row names could not be read"
   fi
   TV=""
@@ -2587,7 +2587,7 @@ printf '%s\n' "$ENTRIES" > "$LR_STAGE/entries" \
 # `<ID> (filed <date>, <context>)` is never in a message that names `<ID>`. A label the rule refuses
 # (prose) keeps its full text as the key, as before. `named_sibling` looks X up by the same key.
 LR_SUBJ_OK=0
-if LR_XR="$LR_STAGE/xrcpt" LC_ALL=C awk -F'\t' "$(ledger_entry_awk)$(ledger_entry_id_awk)$(label_entry_id_awk)"'
+if ( LR_XR="$LR_STAGE/xrcpt" LC_ALL=C awk -F'\t' "$(ledger_entry_awk)$(ledger_entry_id_awk)$(label_entry_id_awk)"'
   BEGIN { x = ENVIRON["LR_XR"]; printf "" > x }
   $2 == "0/0" { next }
   { d = $0; sub(/^[^\t]*\t[^\t]*\t/, "", d); v = d; sub(/ .*/, "", v); r = substr(d, length(v) + 1); sub(/^ /, "", r)
@@ -2596,7 +2596,7 @@ if LR_XR="$LR_STAGE/xrcpt" LC_ALL=C awk -F'\t' "$(ledger_entry_awk)$(ledger_entr
     k = label_entry_id($1); if (k == "") k = $1
     printf "%s\t%s\n", k, r > x
     p = r; sub(/ .*/, "", p); printf "%s\t%s\n", $1, p }
-  END { if (close(x) != 0) exit 2 }' "$LR_STAGE/entries" > "$LR_STAGE/subjects" 2>/dev/null; then
+  END { if (close(x) != 0) exit 2 }' "$LR_STAGE/entries" ) > "$LR_STAGE/subjects" 2>/dev/null; then
   LR_SUBJ_OK=1
 else
   echo "ledger-reverify: the receipt subject set could not be staged, so no row is classified NAMED-UPSTREAM-OFF-SUBJECT or NAMED-UPSTREAM-SIBLING-ATTRIBUTED this run; every naming row keeps its prior kind" >&2
@@ -2747,8 +2747,8 @@ while IFS="$(printf '\t')" read -r label ord directive; do
         # THE ROW IS ONE PER PREFIX, EMITTED FROM THE FIRST ENTRY WHOSE SLUG SEARCH CAME BACK EMPTY, so it
         # states the search for that entry only. The search ran only for labels label_entry_id accepts: the
         # row also names each refused label, since no search ran for it.
-        nam_unsrch="$(LR_P="$nam_p-" LC_ALL=C awk -F'\t' "$(ledger_entry_awk)$(ledger_entry_id_awk)$(label_entry_id_awk)"'
-          index($1, ENVIRON["LR_P"]) == 1 && !s[$1]++ && label_entry_id($1) == "" { printf "%s%s", sep, $1; sep = "; " }' "$LR_STAGE/entries" 2>/dev/null)" || nam_unsrch=""
+        nam_unsrch="$( ( LR_P="$nam_p-" LC_ALL=C awk -F'\t' "$(ledger_entry_awk)$(ledger_entry_id_awk)$(label_entry_id_awk)"'
+          index($1, ENVIRON["LR_P"]) == 1 && !s[$1]++ && label_entry_id($1) == "" { printf "%s%s", sep, $1; sep = "; " }' "$LR_STAGE/entries" ) 2>/dev/null )" || nam_unsrch=""
         if [ -n "$nam_unsrch" ]; then
           nam_slugnote="The full-slug search was run for $label and found nothing, which is normal -- upstream cites the short id, not the slug. It was NOT run for an open entry carrying this prefix whose label is not a bare id (label_entry_id refused it): $nam_unsrch. That entry may be named upstream by its full slug; search for it by hand."
         else
