@@ -85,3 +85,57 @@ func TestPhysicalPath(t *testing.T) {
 		}
 	}
 }
+
+// A ".." or "." is taken only through a directory the system lets this process search: the system refuses
+// a path that climbs back out of a file, or out of a directory it may not enter, and so does PhysicalPath,
+// in a link's own target as in the caller's path.
+func TestPhysicalPathClimbsOnlyThroughADirectory(t *testing.T) {
+	w, _ := basetest.World(t)
+	r := w.Root
+	for _, d := range []string{"sub/deep", "sub/dir", "open", "noperm"} {
+		if err := os.MkdirAll(filepath.Join(r, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(r, "sub/doc.md"), nil, 0o644)
+	os.Symlink("noperm/../sub", filepath.Join(r, "lnvia"))
+	os.Symlink("open/../sub", filepath.Join(r, "lnopen"))
+	os.Symlink("sub/doc.md/../deep", filepath.Join(r, "lnfile"))
+	os.Symlink("sub/dir/../deep", filepath.Join(r, "lndir"))
+	os.Symlink("sub/doc.md/.", filepath.Join(r, "lndot"))
+	if err := os.Chmod(filepath.Join(r, "noperm"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(filepath.Join(r, "noperm"), 0o755) })
+	_, err := os.Lstat(filepath.Join(r, "noperm/x"))
+	closed := errors.Is(err, fs.ErrPermission) // false for a user the system refuses nothing
+	cases := []struct {
+		label, in, want string
+		bad, needClosed bool
+	}{
+		{"a link whose target climbs out of a closed directory", r + "/lnvia/x", "", true, true},
+		{"the caller's path climbing out of a closed directory", r + "/noperm/../sub/x", "", true, true},
+		{"a link whose target climbs out of an open directory", r + "/lnopen/x", r + "/sub/x", false, false},
+		{"a link whose target climbs out of a file", r + "/lnfile", "", true, false},
+		{"the caller's path climbing out of a file", r + "/sub/doc.md/../deep", "", true, false},
+		{"a link whose target climbs out of a directory", r + "/lndir", r + "/sub/deep", false, false},
+		{"a link whose target takes a file as a directory", r + "/lndot", "", true, false},
+		{"the caller's path taking a file as a directory", r + "/sub/doc.md/.", "", true, false},
+		{"a dot after a directory", r + "/sub/dir/./../deep/.", r + "/sub/deep", false, false},
+		{"a climb above the root stays at the root", "/../..", "/", false, false},
+	}
+	ran := 0
+	for _, c := range cases {
+		if c.needClosed && !closed {
+			continue
+		}
+		ran++
+		got, err := base.PhysicalPath(w.FS, w.Cwd, c.in)
+		if (err != nil) != c.bad || got != c.want {
+			t.Errorf("%s: got %q, %v; want %q, an error: %v", c.label, got, err, c.want, c.bad)
+		}
+	}
+	if !closed {
+		t.Skipf("this user may search a directory of mode 0, so the closed-directory cases cannot be shown; %d other cases ran", ran)
+	}
+}

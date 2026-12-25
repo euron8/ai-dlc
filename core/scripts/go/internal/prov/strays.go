@@ -84,7 +84,9 @@ func Strays(w base.World, args []string, opts ...Option) base.Result {
 			sw.unread = append(sw.unread, name)
 			continue
 		}
-		if st.IsLink || (st.IsDir && (whole[name] || sw.exclude[name])) {
+		// A top-level entry that is neither a directory nor a plain file (a pipe, a socket, a device) is no part
+		// of the walk: a root holding nothing else has nothing to walk.
+		if st.IsLink || (!st.IsDir && !st.IsRegular) || (st.IsDir && (whole[name] || sw.exclude[name])) {
 			continue
 		}
 		walked++
@@ -136,9 +138,9 @@ func (sw *strayWalk) visit(rel string, st base.Info) {
 		}
 		return
 	}
-	// The World says a path's size and permissions, not what kind of file it is. A pipe or a device has no
-	// size, and an empty file cannot hold the marker, so neither is opened.
-	if st.Size == 0 {
+	// Only a plain file is opened: reading a pipe, a socket or a device can wait for ever, whatever size it
+	// reports. An empty plain file is read like any other and holds no marker.
+	if !st.IsRegular {
 		return
 	}
 	data, err := sw.w.FS.ReadFile(full)

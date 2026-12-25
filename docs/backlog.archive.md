@@ -56829,3 +56829,26 @@ Provenance: batch 286, Go unit B1, built on the design the operator signed 2026-
 
 verify: manual
 
+## BL-1445 — the Go path resolver climbed out of a file or a closed directory
+
+**LANDED (v0.1431.0).** Batch 286, a defect in Go unit B1's `base.PhysicalPath`, found by the reader of the unit that splits documents. Items 1 to 3 are built, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). DEFECT. Owner: `core/scripts/go/internal/base/physical.go`.
+
+Goal, one done condition: `base.PhysicalPath` refuses every path the system refuses because a `..` or a `.` is taken from something that is not a directory this process may enter, in a link's own target as in the path it is given.
+
+What was wrong: a `..` was taken as text. A link `lnvia -> noperm/../sub`, used as `lnvia/x`, resolved to `sub/x` although the system cannot pass through `noperm`; a link `lnfile -> sub/doc.md/../deep` resolved to `sub/deep` although `doc.md` is a file. The same two shapes given directly as the path (`noperm/../sub/x`, `sub/doc.md/../deep`) were accepted too, and so was `sub/doc.md/.`. A caller that asks "is this path inside the project" could be told yes about a path the system does not open.
+
+Work list:
+
+1. BUILT. Before a `.` or a `..` is taken, the system is asked whether a name can be looked up in what was reached so far; it refuses in a file and in a directory this process may not enter, and `PhysicalPath` returns that error. One more `Lstat` per `.` or `..` in a path or a link target.
+2. BUILT. A test with ten cases: the two link shapes, the same two given directly, a file taken as a directory by a link and directly, and the nearest accepted neighbours (a link climbing out of an open directory, a link climbing out of a directory, a dot after a directory, a climb above the root). Six of the ten fail on the release before this one. A user the system refuses nothing (root) cannot show the two closed-directory cases; the test says so and runs the other eight.
+3. BUILT. Callers read: `prov` (3 calls), `record` (7) and `seal` (7) call it; `hooks` and `shard` do not. Each now gets an error, where it got a path, for a path or a link target that takes `.` or `..` from a file or a closed directory (and in the one case under Limits); every caller already handles an error from this call. The tests of all seven packages with tests pass.
+
+Limits: nothing calls the Go yet. A path, or a link's target, that ends in a slash after a file (`sub/doc.md/`) is still accepted as the file; the system refuses it. The question put to the system is a lookup of a fifteen-byte name, so a `.` or `..` taken from a directory whose path is within fifteen bytes of the system's path limit is refused although the system accepts it.
+
+Step: n/a
+
+Provenance: batch 286, found by the reading of Go unit S1; id allocated by lead ai-dlc-manager.
+
+verify: manual
