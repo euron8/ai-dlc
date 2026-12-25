@@ -30,7 +30,7 @@ func CiteShow(w base.World, in CiteShowInput) (CiteShowResult, error) {
 	var lines []string
 	if in.FindingsPath != "" {
 		info, err := w.FS.Stat(in.FindingsPath)
-		if err != nil || info.IsDir {
+		if err != nil || !info.IsRegular {
 			return CiteShowResult{}, fmt.Errorf("show-cites: cannot read findings file: %s", in.FindingsPath)
 		}
 		data, err := w.FS.ReadFile(in.FindingsPath)
@@ -142,6 +142,8 @@ func (s *citeShower) lines(file string) ([]string, error) {
 // and dot components removed, and only when every component is a name its directory lists: on a disk that
 // ignores letter case a cite in another case is not that file. A path closed with `/` names no file. An
 // exact path the system refuses to look at is "cannot tell", never absent. The walk takes the cite as written.
+// Only a regular file is a file here: a fifo, a socket or a device, cited exactly or through a link, is absent
+// and is never opened.
 func (s *citeShower) file(cited string) (file, why string) {
 	clean, dirOnly := citeClean(cited)
 	exact := citeJoin(s.root, clean)
@@ -155,7 +157,7 @@ func (s *citeShower) file(cited string) (file, why string) {
 		return "", fmt.Sprintf("cannot tell (%s cannot be read)", exact)
 	case dirOnly:
 		return "", "absent"
-	case listed && err == nil && !info.IsDir:
+	case listed && err == nil && info.IsRegular:
 		return exact, ""
 	}
 	rel, why := citePick(s.tree(s.root), cited)

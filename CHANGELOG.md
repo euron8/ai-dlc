@@ -19,6 +19,20 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1430.0] - 2026-12-25
+
+### Cited passages in Go: a FIFO, a socket or a device is never listed or opened (BL-1413)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. Still nothing names or calls it, so nothing changes in how the pipeline runs.
+- What changed: only a regular file is a file to a cite. When the lines a finding cites are looked up, the search of the tree no longer lists a FIFO, a socket or a device, and an exact cite of one (plain or through a link) is absent, where 0.1428.0 would have opened it and, on a FIFO nobody writes to, waited without end. A quote's stem file cannot be one either. A FIFO handed over as the findings file, or as a subject file of `cite resolve`, is refused. This is what the shell scripts do with their `-f` tests and `find -type f`.
+- Unchanged: `cite resolve` counts a cited path that is a FIFO as present on disk, as the shell's test does. It looks at the path and does not open it.
+- The limit 0.1428.0 stated (a cite that resolves to a FIFO would wait on it) is closed.
+
+### A push of this repository now runs the Go tests; the entry for the Go base package and module is closed (BL-1402)
+
+- For a project with AI/DLC installed: nothing changes. This release changes two record files of this repository and no code.
+- What is recorded: the push check of this repository has a step that runs `go vet`, every Go package's tests and the join tests uncached. The release that added it could not show it running, because a release's pre-check does not run that step. The pushes that landed 0.1425.0 to 0.1429.0 each ran it and passed, so the last open condition of the entry for the Go base package and module is met and the entry moves to the archive.
+
 ## [0.1429.0] - 2026-12-25
 
 ### The content seal in Go: record what a tool or program wrote, and tell whether a file still holds it; nothing calls it yet (BL-1408)

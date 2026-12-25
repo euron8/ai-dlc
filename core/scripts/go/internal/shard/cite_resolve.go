@@ -26,7 +26,7 @@ func CiteResolve(w base.World, args []string) base.Result {
 	texts := make([][]byte, 0, len(args))
 	for _, f := range args {
 		info, err := w.FS.Stat(f)
-		if err != nil || info.IsDir {
+		if err != nil || !info.IsRegular {
 			return base.Refuse(w, "%s: cannot read subject file: %s", CiteResolveVerb, f)
 		}
 		data, err := w.FS.ReadFile(f)

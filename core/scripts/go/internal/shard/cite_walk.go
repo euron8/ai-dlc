@@ -17,9 +17,9 @@ func citeJoin(dir, rel string) string {
 	return strings.TrimRight(dir, "/") + "/" + rel
 }
 
-// citeWalk lists every file under root: directories named .git or node_modules are not entered, a link is
-// neither followed nor listed, and a directory or entry that cannot be read is named in Unread, never passed
-// over. A directory is "." for the root itself, else its path from the root.
+// citeWalk lists every regular file under root: directories named .git or node_modules are not entered, a
+// link is neither followed nor listed, a fifo, a socket or a device is not listed (reading one can wait for
+// ever), and a directory or entry that cannot be read is named in Unread, never passed over. A directory is "." for the root itself, else its path from the root.
 func citeWalk(w base.World, root string) citeTree {
 	var t citeTree
 	pending := []string{""}
@@ -51,7 +51,7 @@ func citeWalk(w base.World, root string) citeTree {
 			case info.IsLink:
 			case info.IsDir:
 				pending = append(pending, p)
-			default:
+			case info.IsRegular:
 				t.Files = append(t.Files, p)
 			}
 		}
