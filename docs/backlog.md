@@ -5894,3 +5894,31 @@ Step: n/a
 Provenance: batch 286, rulings of lead ai-dlc-manager of 2026-12-25 (type changes 9 and 10; the path-mapping ruling on the release cards; the file-kind field asked for by the wave 2 units); id allocated by the lead.
 
 verify: manual
+
+## BL-1410 — the derivation check and the owed-derivations reader in Go
+
+**PARTIAL (v0.1432.0).** Batch 286, Go unit L3. Items 1 to 7 are built; item 9 is open. The entry stays open until every caller of `validate-artifact-derivations.sh` and `check-owed-derivations.sh` (the derivation capture hook, the gate, the update engine, the bookkeeping check, the release checks) runs the Go, the update engine's two-tree run agrees with it on one real pull, and the two scripts have no caller left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/derive/` and `core/scripts/go/internal/record/owed_*.go`.
+
+Goal, one done condition: every derived block is re-run and compared, and every owed derivation is judged, through package `derive`, and the two shell scripts have no caller.
+
+Work list:
+
+1. BUILT. The block reader, `derive.Blocks`: one grammar of a derived block (the opener alone on its line, the opener's indent shed from each line, a `$ ` line a command only inside a block, the first fence line the closer) for the check, the list, the supersession pass and the capture hook.
+2. BUILT. The admission of a command's text, `derive.Admit`: a byte scan in Go that refuses every chain, redirection, substitution and expansion bash could act on; one bash start that builds the words; a walk of those words against the option tables (1,119 option rows, 21 end-of-options rows and 53 never rows, the validator's own, as Go constants); sed scripts and awk programs read for writing and running verbs; `git -C` only into this repository. Run on 2,566 command lines beside the shell validator: 332 admitted and 2,234 refused by both, no difference.
+3. BUILT. The run, `derive.RunCommand` and `derive.Run`: one bash start per command at the root, a sentinel line on standard input (a command that reads it derives from nothing), the width pinned at 80 columns, five variables that change how the tools read their arguments unset, nothing taken from the caller's shell setup (both bash starts read no startup file and take no exported function or exported shell option), git told never to enter a bare repository, a deadline the caller gives. A command that did not return, returned 137 or 143, or met the deadline has no verdict.
+4. BUILT. The comparison and its three exceptions: trailing white space (what the run's character set calls white space, as the shell reads it) and empty lines dropped on both sides; in a frozen record only the last copy of a command runs; a `grep -n` or line-range derivation stale by line numbers alone is accepted only on a row of the record that witnesses the move: the pull's own SHIFTED row or, for a plain `grep -n` only, an OWED row holding the same recorded output. `derive.ShiftText` measures the digests that row holds.
+5. BUILT. Two verbs of `ai-dlc`: `derivation check [--all] <file-or-dir>...` (exit 0 reproduce, 1 with a finding for each stale, refused or stdin-reading derivation and each block that cannot be read, 2 with no finding when any derivation did not run or a target cannot be read; `Result.Values` `outcome`, `checked`, `failed`) and `derivation owed [--summary <file>] [<record>]` (exit 0 nothing open, 1 with an `OPEN` line each, 2 refused; `outcome`, `open`, `unmeasured`).
+6. BUILT. The owed reader: the record's rows read by `record.OwedRead` (three row kinds, one malformed line refuses the record; only a regular file is opened, here and for every document); each OWED row scoped (`derive.Scope`: history, current, past, living), followed through its re-points, placed by content and re-run where it is now; then the sweep of living documents for a broken derivation that reads an upstream-owned file. `derive.LiveGate` picks the live gate once for every caller; `derive.Operands` gives a command's words, the operands of a segment under a carried `cd` as they read from the root.
+7. BUILT. The rows of what replaces each form of the two scripts, in the package's own `replaced_l3.go`, with a test that each row names a verb the package registers.
+8. NOT BUILT, other units: the callers. The capture hook, the gate, the update engine (the only program that writes the record; re-point rows are appended by hand), the bookkeeping check and the release checks still run the shell.
+9. OPEN. Two tests are still owed; the lead holds them.
+
+Limits: nothing calls the Go yet, so each verb is judged by its own tests, by the admission run of item 2 and by two hand runs beside the shell on seeded trees: the check on eleven targets (ten agree on exit, counts and summary line, the eleventh is the first difference below) and the owed reader on eleven cases (all agree on exit and on the lines printed, sorted; the four refusals name the same cause). Differences from the shell, each on purpose: with a derivation that did not run, only its UNRUN line and the refusal are printed, no finding; a target that cannot be read refuses the run, where the shell read an unreadable file as holding no derivation; an opener ending in a carriage return is a finding, where the shell passed over the block; a command holding a newline is refused as a chain; the two sides are compared in the process, with no `diff` started, and bytes that are no character are compared as bytes; a later copy inside a block that is never closed supersedes nothing; a directory is walked in byte order of its paths and the sweep's lines come in that order; the line-shift reader ignores a damaged line of the record and keeps the rows around it; the OK line no longer says "at HEAD". The verb gives no time limit of its own; a caller in Go passes a deadline. Two readings stay as the shell has them: a word with no slash is not asked against the core list, and the line-range witness needs the record's row.
+
+Step: n/a
+
+Provenance: batch 286, Go unit L3, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
