@@ -329,7 +329,7 @@ A_EOF
     grep -oE '\{[A-Za-z][A-Za-z0-9_]*\}' "$A_TMP/c$_i.val" 2>/dev/null | sort -u \
       | while IFS= read -r _ref; do
           _rn="${_ref#\{}"; _rn="${_rn%\}}"
-          grep -qE "^${_rn} " "$A_TMP/c$_i.cap" 2>/dev/null \
+          ( grep -qE "^${_rn} " "$A_TMP/c$_i.cap" ) 2>/dev/null \
             || echo "$_rn"
         done > "$A_TMP/c$_i.unbound"
     while IFS= read -r _rn; do
@@ -339,7 +339,7 @@ A_EOF
     while IFS= read -r _cl; do
       [ -n "$_cl" ] || continue
       _cn="${_cl%% *}"
-      grep -qF "{$_cn}" "$A_TMP/c$_i.val" 2>/dev/null \
+      ( grep -qF "{$_cn}" "$A_TMP/c$_i.val" ) 2>/dev/null \
         || decl_err "class '$_nm' declares 'capture: $_cn' and no validator: names {$_cn}. The capture is evaluated against every commit of this class and its value is then discarded, so it can only cost findings -- an ambiguous or unmatched capture would fail commits over a value nothing was going to use."
     done < "$A_TMP/c$_i.cap"
     _i=$((_i+1))
@@ -359,9 +359,9 @@ A_EOF
     A_GENESIS="$(head -1 "$A_WM" | tr -d '[:space:]')"
   fi
   [ -n "$A_GENESIS" ] || audit_die "no genesis commit. Pass one as an argument, or record one in _bmad-output/.audit-watermark. This mode never defaults to the whole of history: an audit whose range nobody chose re-runs every validator against every tree that ever existed here, and the first old commit that predates a validator reads as a finding."
-  git rev-parse --verify -q "${A_GENESIS}^{commit}" >/dev/null 2>&1 \
+  ( git rev-parse --verify -q "${A_GENESIS}^{commit}" ) >/dev/null 2>&1 \
     || audit_die "genesis '$A_GENESIS' does not resolve to a commit in this repository."
-  git rev-parse --verify -q "${TRUNK}^{commit}" >/dev/null 2>&1 \
+  ( git rev-parse --verify -q "${TRUNK}^{commit}" ) >/dev/null 2>&1 \
     || audit_die "trunk '$TRUNK' does not resolve to a commit here. Set AI_DLC_TRUNK if this project's trunk is not '$TRUNK'."
 
   # EVERY first-parent commit in range, oldest first. Not "the merges": a direct
@@ -389,11 +389,11 @@ A_EOF
     while [ "$i" -le "$A_N" ]; do
       while IFS= read -r re; do
         [ -n "$re" ] || continue
-        if grep -qE "$re" "$1" 2>/dev/null; then printf '%s\n' "$i"; return 0; fi
+        if ( grep -qE "$re" "$1" ) 2>/dev/null; then printf '%s\n' "$i"; return 0; fi
       done < "$A_TMP/c$i.paths"
       while IFS= read -r re; do
         [ -n "$re" ] || continue
-        if grep -qE "$re" "$2" 2>/dev/null; then printf '%s\n' "$i"; return 0; fi
+        if ( grep -qE "$re" "$2" ) 2>/dev/null; then printf '%s\n' "$i"; return 0; fi
       done < "$A_TMP/c$i.added"
       i=$((i+1))
     done
@@ -503,7 +503,7 @@ A_EOF
         # validator line, none of them runs, and the class reports CLEAN with the watermark
         # advancing past a commit a later validator rejects. The redirect sits on the eval,
         # inside `$( … )`: placed outside it, the subshell still inherits the list.
-        if ! _out="$( cd "$_wt" && eval "$_cmd" </dev/null 2>&1 )"; then
+        if ! _out="$( cd "$_wt" && ( : ) && eval "$_cmd" </dev/null 2>&1 )"; then
           _verdict="FAIL"
           _first="${_out%%$'\n'*}"
           [ -n "$_first" ] || _first="(it printed nothing)"

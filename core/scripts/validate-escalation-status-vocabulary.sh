@@ -367,7 +367,7 @@ ESV_NL="
 # Read once: a command substitution in a loop's own IFS assignment forks once per record.
 ESV_TAB="$(printf '\t')"
 esv_in() {
-  case "$1" in ''|*[!A-Za-z_\(\)]*) grep -qx "$1" <<<"$2"; return ;; esac
+  case "$1" in ''|*[!A-Za-z_\(\)]*) ( grep -qx "$1" ) <<<"$2"; return ;; esac
   case "$ESV_NL$2$ESV_NL" in *"$ESV_NL$1$ESV_NL"*) return 0 ;; esac
   return 1
 }

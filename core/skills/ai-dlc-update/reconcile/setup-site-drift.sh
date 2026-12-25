@@ -303,7 +303,7 @@ for core_path in $(cut -f1 "$TMP/sites" | sort -u); do
   # --- the comparison -----------------------------------------------------------
   # NORMAL diff format, parsed, because `--old-line-format` and friends are GNU-only and this
   # ships to whatever the consumer has. Left side is THEIRS, right side is OURS.
-  diff "$TMP/theirs" "$ours" > "$TMP/d" 2>/dev/null
+  ( diff "$TMP/theirs" "$ours" ) > "$TMP/d" 2>/dev/null
   dstat=$?
   if [ "$dstat" -eq 0 ]; then
     say SETUP-SITE-OK "$cons_rel" "byte-identical to theirs (no setup value is filled in on this consumer, which is legal)"

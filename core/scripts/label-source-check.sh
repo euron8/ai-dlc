@@ -185,7 +185,7 @@ while IFS="$(printf '\t')" read -r id ol st; do
     case "$loc" in
       DP-*) w="$(cat "$EDIR"/*.md 2>/dev/null | grep -F '**Veto window:**' | grep -F "closed — $loc — " | head -1 | grep -oE 'operator-(requests|answers)-history\.md:[0-9]+' | head -1 || true)"
             if [ -n "$w" ] && [ -f "$HDIR/${w%%:*}" ] && [ -n "$(hist_text "$HDIR/${w%%:*}" "${w##*:}" | tr -d ' ')" ]; then ok=1; fi ;;
-      *" SHA256 "*) h="${loc##* }"; grep -qxF -- "- SHA256: $h" "$HDIR/$f" && ok=1 ;;
+      *" SHA256 "*) h="${loc##* }"; ( grep -qxF -- "- SHA256: $h" "$HDIR/$f" ) && ok=1 ;;
       *) n="${loc##*:}"; txt="$(hist_text "$HDIR/$f" "$n")"
          while IFS= read -r q; do
            q="${q# }"; q="${q% }"

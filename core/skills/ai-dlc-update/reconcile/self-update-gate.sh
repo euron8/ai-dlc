@@ -252,7 +252,7 @@ if [ "${1:-}" = "--safe-stop" ]; then
     [ "$ss_mrc" -eq 0 ] && [ -n "$ss_mset" ] || continue
     ss_diff="$(git -C "$SS_DIST" -c core.quotePath=false diff --no-renames --name-only "${SS_BASE}..${ss_c}" 2>/dev/null)" || continue
     [ -n "$ss_diff" ] || continue
-    grep -qxF -f <(printf '%s\n' "$ss_mset") <<<"$ss_diff" || continue   # the slice lands machinery
+    ( : ); grep -qxF -f <(printf '%s\n' "$ss_mset") <<<"$ss_diff" || continue   # the slice lands machinery
     ss_out="$(bash "$SELF_SRC" "$SS_DIST" "$SS_BASE" "$ss_c" "$SS_CONSUMER" 2>/dev/null)"
     case "$ss_out" in
       *SELF-UPDATE-DEFER*|*SELF-UPDATE-UNDECIDED*) continue ;;
@@ -513,8 +513,8 @@ gate_landed() {
   _hd="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:scripts/ai-dlc/$1" 2>/dev/null)" || _hd=""
   [ "$pl_sk" != "-" ] && [ -n "$_th" ] && [ "$pl_sk" != "$_th" ] \
     && [ -n "$_skb" ] && [ "$_skb" = "$2" ] \
-    && git -C "$DIST" merge-base --is-ancestor "$BASE" "$pl_sk" 2>/dev/null \
-    && git -C "$DIST" merge-base --is-ancestor "$pl_sk" "$_th" 2>/dev/null \
+    && ( git -C "$DIST" merge-base --is-ancestor "$BASE" "$pl_sk" ) 2>/dev/null \
+    && ( git -C "$DIST" merge-base --is-ancestor "$pl_sk" "$_th" ) 2>/dev/null \
     && [ ! -e "$CONSUMER/.claude/.ai-dlc-applying" ] \
     && [ -n "$_hd" ] && [ "$_hd" = "$2" ]
 }
@@ -1142,7 +1142,7 @@ machinery_at_or_past() {
   _sk="$(sed -n 's/^skill_commit:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$_st" | head -1)"
   [ -n "$_sk" ] || return 1
   # `--is-ancestor` is true for equality too, which is the "at" in "at or past".
-  git -C "$DIST" merge-base --is-ancestor "$1" "$_sk" 2>/dev/null
+  ( git -C "$DIST" merge-base --is-ancestor "$1" "$_sk" 2>/dev/null )
 }
 
 # INITIALIZED TO `cold` AND NOT TO `clean`, WHICH IS THE WHOLE DIFFERENCE. `set -u` is on and the
@@ -1605,7 +1605,7 @@ fi
 # so the record still identifies every byte this verdict read.
 HOOK_CUR="$HOOK"
 hp_rc=0
-git -C "$DIST" diff --quiet --no-textconv "${BASE}..${THEIRS}" -- core/git-hooks/pre-push >/dev/null 2>&1 || hp_rc=$?
+( git -C "$DIST" diff --quiet --no-textconv "${BASE}..${THEIRS}" -- core/git-hooks/pre-push >/dev/null 2>&1 ) || hp_rc=$?
 if [ "$hp_rc" -gt 1 ]; then
   emit SELF-UPDATE-UNDECIDED "pre-push" "whether ${BASE}..${THEIRS} changes core/git-hooks/pre-push could not be computed (git diff exited ${hp_rc}), so which hook the push will run is unknown; treat as defer."
   exit 0
@@ -1866,7 +1866,7 @@ gate_sg_cover() { # gate_sg_cover <routes-file> <path> -> SG_COV = SYNTAX, X or 
     set +f
   done < "$1"
 }
-gate_sg_bashn() { bash -n "$1" < /dev/null > /dev/null 2>&1; }
+gate_sg_bashn() { ( bash -n "$1" ) < /dev/null > /dev/null 2>&1; }
 SG_DEFERRED=0
 sg_why=""
 SG_R_NEW="$(gate_sg_routes "$HOOK")" || sg_why="the route scan of the hook the push will run failed (awk)"
@@ -2199,7 +2199,7 @@ gate_run_side() {
   # shellcheck disable=SC2086 -- the span is a list of words, split as the hook's shell splits it
   set -- $_a
   set +f
-  ( cd "$CONSUMER" && AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$_s" "$@" < "$TMP/refline" > /dev/null 2>&1 )
+  ( cd "$CONSUMER" && ( AI_DLC_PROJECT_ROOT="$CONSUMER" bash "$_s" "$@" < "$TMP/refline" > /dev/null 2>&1 ) )
 }
 
 while IFS= read -r name; do

@@ -341,7 +341,7 @@ er_bash() {
   fi
   [ -z "$ER_KEEP_STAGE" ] || pk_store "$ER_KEEP_STAGE" "$_o" "$_e" "$_rc" "$@" || : > "$ER_KEEP_STAGE/store-failed"
   cat "$_o"; cat "$_e" >&2
-  rm -f "$_o" "$_e"
+  ( rm -f "$_o" "$_e" )
   er_timing "$1" "$_t0" "$_how"
   return "$_rc"
 }
@@ -816,7 +816,7 @@ render() {
   local hrv hro
   er_tmpf hrv hookreg-validator
   _er_t0="$SECONDS"
-  if git -C "$DIST" show "$THEIRS:core/scripts/validate-hook-registration.sh" > "$hrv" 2>/dev/null && [ -s "$hrv" ]; then
+  if ( git -C "$DIST" show "$THEIRS:core/scripts/validate-hook-registration.sh" > "$hrv" 2>/dev/null ) && [ -s "$hrv" ]; then
     hro="$(bash "$hrv" --root "$CONSUMER" 2>&1)"
     er_timing validate-hook-registration.sh "$_er_t0" ran
     # A rewrite that FAILED keeps the validator's own text: an unstable path line fails

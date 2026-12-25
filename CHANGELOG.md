@@ -19,6 +19,35 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1414.0] - 2026-12-24
+
+### Many more checks keep a failed command's result on a busy Mac (BL-1387)
+
+- For anyone who runs AI/DLC on a Mac that is busy with other work. The bash that ships with macOS can take a failed command as passed when an old process number comes round again. 0.1406.0, 0.1408.0 and 0.1409.0 fixed the places then known. This release fixes 215 more lines in 49 scripts, found by reading the project scripts and the update's scripts. Some of them made a check refuse good work or name the wrong cause; those are fixed too.
+- For a project's checks: a red test suite could be reported as green, and a failing validator as passed. A sprint step that cannot be undone could fail and be recorded as done. The check that the architecture covers every capability in the spec could switch itself off. A commit that its own validator rejects could read as clean.
+- For opening and closing a retro: an unstaged change under the state folder could be thrown away, a refused commit or push could be reported as made, and an unrelated edit could be committed as the audit anchor.
+- For an update: the step that merges your version of a file with the new one could report a clean merge as a conflict or a conflict as clean, and with a slow `git` it could report success and hand back an empty file. A failing check after the files are written, or a new validator that fails, could read as passed.
+- Two new facts about the fault. The shell also does not wait for the command's output, so a command that succeeds can have its result read before it is complete. And the usual repair, putting the command in parentheses, does not hold after a background job that has ended and was never waited for by its number. The rule for authors in `.claude/rules/tool-hazards.md` now says so. The runs behind it are `w7/bg.sh` and `w7/bg.out`, and `r10/rerun.sh` and `r10/rerun.out`, in `/Users/n8/.cache/ai-dlc/handoffs/batch-286/HARNESS-forcing/`.
+- Still exposed: three lines of the sandboxed test runner, where a red test could be stored as a pass, and 14 lines that run after a background job, 12 in the guard on gate repairs and one in each push hook. They need a release that edits the push hooks. One line in the update's ledger check ships in a release of its own. The reading went by flagged places and not through whole files, so it is not finished; the backlog lists what is left.
+- How it was tested: the repeated number was forced by hand on a bash built from Apple's published source, with the old line and with the new one. For three of the 215 lines no wrong answer could be shown with the old line; they are repaired in the same way. No test was added, because the forcing needs that special bash. How often this happens in real use was not measured.
+
+### A test is no longer skipped because its trace missed a file the checkout has (BL-1351)
+
+- For any project whose push skips tests by what they read. A test is traced in a copy of the project, and the copy lacks some files the checkout has. A test that takes another path when such a file exists was recorded on the wrong path, and a later change could then skip it. 0.1393.0 closed this for files git ignores in the project itself.
+- The trace is now also discarded when the test looked up an ignored file inside a submodule, an empty directory, or a file inside a repository nested in the project that git does not track.
+- A discarded trace costs one more run of that test, never a wrong result.
+- Cost, once: the script that traces has changed, so every local trace is void and is taken again after your next pushes.
+- Not covered: a test traced in a worktree that lacks an ignored file which the main checkout has. All worktrees share one record, so the main checkout can still skip that test; the fix needs a push-hook edit. Also not covered: a test that only lists a folder holding an ignored file, and a record that a project committed before 0.1393.0 on the wrong path. The last is repaired when the project records its map again.
+
+### The old layer-debt test is removed (BL-1384)
+
+- `layer-debt-due-and-discharge` tested a report that has run in Python since 0.1407.0, and the Python unit tests now cover its rules. The one thing they could not see, that the command passes on its arguments, its exit code and its two output streams, is now tested in `validator-path-resolution`, in both layouts.
+- An installed copy stays where it is until your next update, which reports it as `RETIRED-FIXTURE-ORPHAN`. `uninstall.sh` still removes it.
+
+### Corrected record: which test runs have a time limit (BL-819)
+
+- The backlog said that no test run has a limit. The push hook has stopped a test that writes nothing for 600 polls, about ten minutes or more, since 0.832.0. Tests started outside a push have none. No limit was added there: none has hung on that path, and a limit that depends on how busy the machine is would make results depend on it too.
+
 ## [0.1413.0] - 2026-12-24
 
 ### Text you quote from the record no longer counts as your own words (BL-1378, PARTIAL)

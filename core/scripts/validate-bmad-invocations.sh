@@ -221,7 +221,7 @@ cap_probe() {  # <skill dir> <name> -> 0 capable (or not probed); 1 with a FAIL 
       echo "FAIL: the pipeline invokes '/$2' with the readiness intent, and $1/references/readiness-gate.md is absent: this BMAD install has no readiness gate. $FLOOR" >&2
       return 1 ;;
     bmad-review)
-      [ -f "$1/customize.toml" ] && grep -qE '^[[:space:]]*code[[:space:]]*=[[:space:]]*"adversarial"[[:space:]]*$' "$1/customize.toml" && return 0
+      [ -f "$1/customize.toml" ] && ( grep -qE '^[[:space:]]*code[[:space:]]*=[[:space:]]*"adversarial"[[:space:]]*$' "$1/customize.toml" ) && return 0
       echo "FAIL: the pipeline invokes '/$2' with lenses=adversarial, and $1/customize.toml declares no code = \"adversarial\" lens: this BMAD install has no adversarial lens. $FLOOR" >&2
       return 1 ;;
   esac

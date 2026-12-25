@@ -401,7 +401,7 @@ if [ -n "$BLOCKERS" ]; then
     # The report references a blocker by its path (as the tool emits it, possibly with a
     # `.claude/` prefix the substring match tolerates). A path absent from the report is a
     # blocker the operator never saw.
-    if ! grep -qF -- "$path" "$REPORT"; then
+    if ! ( grep -qF -- "$path" "$REPORT" ); then
       echo "FAIL: reconcile report OMITS a HARD blocker the detectors emit: ${st}  ${path}" >&2
       missing=1
     fi

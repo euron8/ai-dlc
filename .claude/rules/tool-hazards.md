@@ -119,7 +119,7 @@ absent is exit 2, a refusal and not a finding).
 ## Environment floor
 
 - `bash` is 3.2; an empty array under `set -u` is an error. `mapfile`, `readarray`, `declare -A` and `setsid`
-  are unavailable, and the portability validator fails the push on all four in a tracked file.
+  are unavailable; the portability validator stops them in tracked files.
 - SIP blocks `dtruss` but not `fs_usage`.
 - Interactive `grep` is a `ugrep` shim honouring `.gitignore`; a scripted one scans a different set.
 - `find` is interactively a shell function wrapping `bfs -S dfs` and orders differently from `/usr/bin/find`; a
@@ -129,4 +129,4 @@ absent is exit 2, a refusal and not a finding).
 - A process-table liveness probe (`ps ax | grep -c`, `pgrep -f`) scores a subject never started as running,
   because the wrapper's argv holds the script text, and two concurrent watchers match each other. Block on the
   CONDITION: `wait`, a pid file, or a sentinel the subject writes on exit.
-- bash 3.2 can read a failure as 0. Always safe: `( cmd )`, `$(exec cmd)`; not `( fn )`, `( cd x && cmd )`.
+- bash 3.2 can read a failure as 0. Safe with no `&` unwaited by pid: `( cmd )`, `$(exec cmd)`; not `( fn )`, `( cd x && cmd )`.

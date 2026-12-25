@@ -1078,7 +1078,7 @@ adj_stage_trimmed() { # $1 source file, $2 destination -> the source with every 
   LC_ALL=C tr '\t' ' ' < "$1" | LC_ALL=C sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' > "$2"
 }
 adj_line_in() { # $1 trimmed needle, $2 trimmed haystack file -> 0 when the needle is a WHOLE line of it
-  LC_ALL=C grep -Fxq -e "$1" "$2" 2>/dev/null
+  ( LC_ALL=C grep -Fxq -e "$1" "$2" ) 2>/dev/null
 }
 
 # THE CLAUSE'S CORE-SIDE TEXT, keyed on the firing STATUS, which every caller already holds and
@@ -1898,7 +1898,7 @@ asserts_shadow_survives() { # asserts_shadow_survives <body-text>  -> 0 if it ma
 
 same_section() { # same_section <textA> <textB>
   [ -n "$1" ] && [ -n "$2" ] || return 1
-  awk -v A="$1" -v B="$2" '
+  ( awk -v A="$1" -v B="$2" '
     BEGIN {
       split("the a an of and for to in on this its only gate gates", s, " ")
       for (i in s) stop[s[i]] = 1
@@ -1926,7 +1926,7 @@ same_section() { # same_section <textA> <textB>
       # EXTENSION-RETIRE-CANDIDATE, which proposes DELETION, and a loose title match is
       # worse than no title match (see above).
       exit (inter / u >= 0.6 || (smaller >= 2 && inter / smaller >= 0.75)) ? 0 : 1
-    }'
+    }' )
 }
 
 # Extract the section named by <id> from a markdown stream on stdin.
@@ -2222,7 +2222,7 @@ while IFS= read -r f; do
       continue
     fi
     a_changed=no
-    git -C "$DIST" diff --quiet --no-textconv "$base_sha" "$THEIRS" -- "$a_cp" 2>/dev/null || a_changed=yes
+    ( git -C "$DIST" diff --quiet --no-textconv "$base_sha" "$THEIRS" -- "$a_cp" ) 2>/dev/null || a_changed=yes
 
     # Record the (file, anchor) key for the cross-entry duplicate check below. Normalised on
     # both halves, because `#4a. Close-Out Sweep` and `#4a Close-Out sweep` are one anchor to
@@ -2848,7 +2848,7 @@ while IFS= read -r f; do
     done < "$LD_T/ext-parts"
   fi
 
-  if git -C "$DIST" diff --quiet --no-textconv "$BASE" "$THEIRS" -- "$cp" 2>/dev/null; then
+  if ( git -C "$DIST" diff --quiet --no-textconv "$BASE" "$THEIRS" -- "$cp" ) 2>/dev/null; then
     emit EXTENSION-OK "$entry" "$hooks" "hooked core file unchanged"
   elif [ -n "$ext_ancs" ]; then
     ext_missing=""; ext_moved=""; ext_all=""

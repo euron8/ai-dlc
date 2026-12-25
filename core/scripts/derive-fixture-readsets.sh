@@ -391,7 +391,7 @@ readset_reconcile_list() {
     # A fixture with an inputs.decl is keyed on its declaration and has no trace to make: not unmapped.
     [ -f "${d}inputs.decl" ] && continue
     d="${d%/}"; b="${d##*/}"
-    if ! grep -qxF "$b" "$s/mapped"; then printf '%s\tunmapped\n' "$b"
+    if ! ( grep -qxF "$b" "$s/mapped" ); then printf '%s\tunmapped\n' "$b"
     elif grep -qxF "$b" "$s/stale"; then printf '%s\tstale\n' "$b"
     elif grep -qxF "$b" "$s/changed"; then printf '%s\tchanged\n' "$b"
     fi
@@ -516,7 +516,7 @@ readset_merge_map() {
 # THIS block and drives it, and the logic under test is the shipped logic rather than a
 # restatement of it.
 readset_discrimination_control() {
-  awk -F'\t' '
+  ( awk -F'\t' '
     /^#/ { next }
     NF >= 2 {
       if ((($1 SUBSEP $2) in seen) == 0) { seen[$1 SUBSEP $2] = 1; own[$1]++ }
@@ -532,7 +532,7 @@ readset_discrimination_control() {
       printf "  FAIL  CONTROL: every read-set covers the whole %d-path universe -- this map selects everything on every change and skips nothing\n", universe
       exit 1
     }
-  ' "$1"
+  ' "$1" )
 }
 # READSET_CONTROL_END
 
@@ -632,7 +632,7 @@ readset_untraced_lost() {
 #   * A GITLINK LANDS AS AN EMPTY DIRECTORY. `--no-recursion` archives the listed directory entry
 #     and nothing under it; the submodule's objects are in `.git/modules/`, copied with `.git/`.
 #     readset_populate fills it afterwards. An untracked nested repository lands empty too, and
-#     nothing fills that one.
+#     nothing fills that one; readset_ignored_list names it, so a look-up inside it discards the trace.
 #   * A LISTED PATH ABSENT ON DISK (deleted, not yet staged) is skipped and NAMED, never allowed
 #     to abort the copy: the index still lists it, and the working tree is what a fixture sees.
 #     A dangling tracked symlink is present (`-L`) and is copied as the symlink it is.
@@ -808,7 +808,7 @@ for root, dirs, files in os.walk(os.path.join(out, "modules")):
 # way (composed or decomposed accents, letter case), and a string comparison then refuses the whole copy.
 readset_populate() {
   ( unset $(git rev-parse --local-env-vars); export GIT_OPTIONAL_LOCKS=0
-    python3 -I -c '
+    ( python3 -I -c '
 import ctypes, os, shutil, subprocess, sys
 try:
     libc = ctypes.CDLL("libc.dylib", use_errno=True)
@@ -891,7 +891,7 @@ def populate(s, d):
 src, dst = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
 roots = [(os.path.realpath(git(src, "rev-parse", "--absolute-git-dir").rstrip("\n")), os.path.join(dst, ".git")), (src, dst)]
 populate(src, dst)
-' "$1" "$2" ) || { echo "readset_populate: could not fill the submodules of $2 from $1" >&2; return 1; }
+' "$1" "$2" ) ) || { echo "readset_populate: could not fill the submodules of $2 from $1" >&2; return 1; }
 }
 # READSET_COPY_END
 
@@ -1138,11 +1138,60 @@ readset_drop_pseudo() { # reads repo-relative paths on stdin, writes all but the
 #   <prefix>.files  the same without --directory: every ignored file and symlink, and an ignored nested repository
 #                   as one `<name>/` entry, whose contents git does not list
 #   <prefix>.index  `ls-files -s`, for the gitlinks and symlinks git check-ignore refuses to look beyond
+# Three more things the checkout has and the copy lacks are listed beside the ignored files:
+#   * in every POPULATED submodule (one with a `.git`, as readset_populate decides it), nested ones too, the same
+#     entries under the submodule's path, asked with git's local environment variables unset;
+#   * an untracked nested repository, as one `<name>/` entry of <prefix>.files: the copy carries its name, empty;
+#   * every empty directory outside a `.git` and a nested repository, in <prefix>.dirs. One the copy carries, such as
+#     an unpopulated submodule's, is subtracted by the join. The scan reads a live tree, so a directory removed under
+#     it makes find exit non-zero: the partial list is kept and a note printed. That is not a failed listing.
 # readset_ignored_kept <tree> <prefix> -- <prefix>.kept, the directories the copy carries, listed once BEFORE any
 # fixture runs. Either returns non-zero when it could not list.
 readset_ignored_list() {
-  ( cd "$1" && git ls-files -z -o -i --exclude-standard --directory > "$2.dirs" \
-      && git ls-files -z -o -i --exclude-standard > "$2.files" && git ls-files -s -z > "$2.index" )
+  ( pfx="$2"
+    cd "$1" && git ls-files -z -o -i --exclude-standard --directory > "$pfx.dirs" \
+      && git ls-files -z -o -i --exclude-standard > "$pfx.files" && git ls-files -s -z > "$pfx.index" \
+      && git ls-files -z -o --exclude-standard > "$pfx.one" || exit 1
+    readset_ignored_recs nested "" < "$pfx.one" >> "$pfx.files" || exit 1
+    readset_ignored_recs gitlink "" < "$pfx.index" > "$pfx.subs" || exit 1
+    unset $(git rev-parse --local-env-vars)
+    # The loop appends the nested submodules it finds to the file it reads.
+    while IFS= read -r -d '' s; do
+      [ -e "$s.git" ] || [ -L "$s.git" ] || continue
+      git -C "./$s" ls-files -z -o -i --exclude-standard --directory > "$pfx.one" \
+        && readset_ignored_recs all "$s" < "$pfx.one" >> "$pfx.dirs" \
+        && git -C "./$s" ls-files -z -o -i --exclude-standard > "$pfx.one" \
+        && readset_ignored_recs all "$s" < "$pfx.one" >> "$pfx.files" \
+        && git -C "./$s" ls-files -z -o --exclude-standard > "$pfx.one" \
+        && readset_ignored_recs nested "$s" < "$pfx.one" >> "$pfx.files" \
+        && git -C "./$s" ls-files -s -z > "$pfx.one" \
+        && readset_ignored_recs gitlink "$s" < "$pfx.one" >> "$pfx.subs" || exit 1
+    done < "$pfx.subs"
+    # A nested repository is listed whole, so the scan does not enter one: `-path` takes a pattern, hence the escapes.
+    set --
+    while IFS= read -r -d '' s; do
+      case "$s" in */) ;; *) continue ;; esac
+      s="${s%/}"; s="${s//\\/\\\\}"; s="${s//\*/\\*}"; s="${s//\?/\\?}"; s="${s//\[/\\[}"
+      set -- "$@" -o -path "./$s"
+    done < "$pfx.files"
+    find . \( -name .git "$@" \) -prune -o -type d -empty -print0 > "$pfx.one" 2>/dev/null \
+      || echo "note: the scan of $PWD for empty directories was cut short; the ones it found are listed"
+    while IFS= read -r -d '' s; do printf '%s/\0' "${s#./}"; done < "$pfx.one" >> "$pfx.dirs" || exit 1
+    exit 0 )
+}
+# readset_ignored_recs <all|nested|gitlink> <path prefix> -- NUL records on stdin, written with the prefix: every one,
+# only those ending in `/`, or the path of each gitlink of an `ls-files -s` list, with a `/`.
+readset_ignored_recs() {
+  local r
+  while IFS= read -r -d '' r; do
+    case "$1:$r" in
+      all:*|nested:*/) ;;
+      gitlink:160000\ *) r="${r#*$'\t'}/" ;;
+      *) continue ;;
+    esac
+    printf '%s%s\0' "$2" "$r" || return 1
+  done
+  return 0
 }
 readset_ignored_kept() {
   ( cd "$1" && find . -name .git -prune -o -type d -print0 > "$2.kept" )
@@ -1922,7 +1971,7 @@ readset_both_verdict() {
   [ -r "$results" ] || { echo "REFUSED: EXAMINED NOTHING -- the results file $results is unreadable"; return 2; }
   : > "$scratch/both.listed" || { echo "REFUSED: cannot write $scratch/both.listed"; return 2; }
   for f in $list; do printf '%s\n' "$f" >> "$scratch/both.listed"; done
-  awk -F'\t' -v missed="$missed" '
+  ( awk -F'\t' -v missed="$missed" '
     FILENAME == ARGV[1] { if ($0 != "") listed[++n] = $0; next }
     { st[$1] = $2; sb[$1] = $3; why[$1] = $5 }
     END {
@@ -1942,7 +1991,7 @@ readset_both_verdict() {
       if (N > 0) { printf "SANDBOX-MISSES %d path(s) across %d fixture(s) -- each listed as <fixture>TAB<path> in %s\n", N, M, missed; exit 1 }
       printf "SANDBOX-MISSES-NOTHING -- %d of %d listed fixture(s) compared; no path outside .git/** and the ignored set was seen by fs_usage and not by the sandbox\n", c, n
       exit 0
-    }' "$scratch/both.listed" "$results"
+    }' "$scratch/both.listed" "$results" )
 }
 # READSET_BOTH_END
 
@@ -2038,7 +2087,7 @@ if [ "${FIXTURE_HAS_PLAN_SHAPE:-yes}" = yes ] && ! grep -q '^plan-shape	' "$WORK
   FIXTURE_HAS_PLAN_SHAPE=no
 fi
 if [ "${FIXTURE_HAS_PLAN_SHAPE:-yes}" = yes ]; then
-  if grep -qxF "plan-shape	scripts/validate-plan-shape.sh" "$WORK/map"; then
+  if ( grep -qxF "plan-shape	scripts/validate-plan-shape.sh" "$WORK/map" ); then
     echo "  PASS  plan-shape's read-set names its own subject (the v0.293.0 regression case)"
   else
     echo "  FAIL  plan-shape's read-set does NOT name scripts/validate-plan-shape.sh"; FAIL=1
@@ -2078,7 +2127,7 @@ fi
 if cut -f1 "$WORK/map" | sort -u > "$WORK/map-fixtures"; then
   while IFS= read -r cfx; do
     [ -n "$cfx" ] || continue
-    if ! grep -qxF "$cfx	$FIXTURE_ROOT/$cfx/run.sh" "$WORK/map"; then
+    if ! ( grep -qxF "$cfx	$FIXTURE_ROOT/$cfx/run.sh" "$WORK/map" ); then
       echo "  FAIL  $cfx's read-set does not name its own driver $FIXTURE_ROOT/$cfx/run.sh"; FAIL=1
     fi
   done < "$WORK/map-fixtures"
@@ -2549,7 +2598,7 @@ rs_fx_judge() {
   if [ -n "$LOCAL_MAP" ]; then
     trip="$(grep -c "FXTAG=$fx;TRIP" "$WORK/$fx.win" 2>/dev/null)" || trip=0
     [ "$trip" -eq 0 ] || why="${why:+$why; }TRIP: $trip exec(s) of a refused binary (setuid/setgid, log, sandbox-exec)"
-    driver=1; grep -qxF "$FIXTURE_ROOT/$fx/run.sh" "$WORK/$fx.set" || { driver=0; why="${why:+$why; }the set does not name its own $FIXTURE_ROOT/$fx/run.sh"; }
+    driver=1; ( grep -qxF "$FIXTURE_ROOT/$fx/run.sh" "$WORK/$fx.set" ) || { driver=0; why="${why:+$why; }the set does not name its own $FIXTURE_ROOT/$fx/run.sh"; }
     # `--in-pool` HAS NO NORMAL RUN TO COMPARE: the traced run IS the push's run, unless `trip` is there, and then
     # the worker re-runs the fixture untraced and takes THAT run's verdict. A TRIP writes it. The one rs_fx_run
     # wrote is removed only here, and only when the join found no hit-present on a window that lost nothing.

@@ -95,11 +95,11 @@ node "$GEN" --doc "$DOC" --out "$INDEX" || die "gen-architecture-index.js failed
 echo "architecture-close: index regenerated at $INDEX"
 
 [ "$COMMIT" -eq 1 ] || exit 0
-git add -- "$CHLOG" "$INDEX" "$DOC" || die "git add failed"
-if git diff --cached --quiet -- "$CHLOG" "$INDEX" "$DOC"; then
+( git add -- "$CHLOG" "$INDEX" "$DOC" ) || die "git add failed"
+if ( git diff --cached --quiet -- "$CHLOG" "$INDEX" "$DOC" ); then
   echo "architecture-close: nothing to commit"; exit 0
 fi
-git commit -q -m "chore(s$SPRINT): architecture validation cycle closed -- changelog records, index" -- "$CHLOG" "$INDEX" "$DOC" \
+( git commit -q -m "chore(s$SPRINT): architecture validation cycle closed -- changelog records, index" -- "$CHLOG" "$INDEX" "$DOC" ) \
   || die "git commit failed"
 echo "architecture-close: committed $(git rev-parse --short HEAD)"
 exit 0

@@ -463,7 +463,7 @@ while IFS="$US" read -r op a b c; do
     render_skeleton "$a" "$b" > "$CAND.next" && mv "$CAND.next" "$CAND"
     continue
   fi
-  SU_OP="$op" SU_A="$a" SU_B="${b:-}" SU_C="${c:-}" SU_HP="$HISTP" SU_NOW="$NOW_UTC" \
+  ( SU_OP="$op" SU_A="$a" SU_B="${b:-}" SU_C="${c:-}" SU_HP="$HISTP" SU_NOW="$NOW_UTC" \
     SU_SKEL="$SU_SKEL" SU_SCX="$SU_SETCREATE_EXTRA" SU_XS="${AI_DLC_SNAPSHOT_EXTRA_SECTIONS:-}" LC_ALL=C awk '
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     function cells(line, arr,   r) { r = line; sub(/^[ \t]*\|/, "", r); sub(/\|[ \t]*$/, "", r); return split(r, arr, "|") }
@@ -850,7 +850,7 @@ while IFS="$US" read -r op a b c; do
         if (!(i in D)) print L[i]
         if (i in INS) print INS[i]
       }
-    }' "$CAND" > "$CAND.next"
+    }' "$CAND" ) > "$CAND.next"
   rc=$?
   case "$rc" in
     0) mv "$CAND.next" "$CAND" ;;
@@ -894,8 +894,8 @@ if [ -f "$CSV" ] && [ -s "$SNAP" ]; then
             { t = trim($0); if (t in c) next; u = t; sub(/^[-*+][ \t]*/, "", u); sub(/^\*+/, "", u)
               for (key in k) if (substr(u, 1, length(key)) == key && substr(u, length(key) + 1) ~ /^\**:/) { print t; break } }
           ' "$OPS" "$CAND" "$SNAP"; } > "$CSEX"
-        CSOUT="$(AI_DLC_PROJECT_ROOT="$SU_ROOT" bash "$CSV" --root "$SU_ROOT" --snapshot "$CSREL" \
-          --candidate "$CAND" --extra "$CSEX" --quiet 2>&1)"
+        CSOUT="$( ( AI_DLC_PROJECT_ROOT="$SU_ROOT" bash "$CSV" --root "$SU_ROOT" --snapshot "$CSREL" \
+          --candidate "$CAND" --extra "$CSEX" --quiet ) 2>&1)"
         CSRC=$?; rm -f "$CSEX"
         if [ "$CSRC" -eq 1 ]; then
           printf '%s\n' "$CSOUT" >&2
@@ -912,7 +912,7 @@ fi
 # through the candidate too and leave the payload empty.
 LC_ALL=C awk -v old="$OLD" 'FILENAME == old { c[$0]++; next } { if (c[$0] > 0) c[$0]--; else if ($0 != "") print }' "$OLD" "$CAND" > "$PAY"
 
-VOUT="$(AI_DLC_PROJECT_ROOT="$SU_ROOT" bash "$VALIDATOR" --stamps-only "$CAND" --payload "$PAY" 2>&1)"
+VOUT="$( ( AI_DLC_PROJECT_ROOT="$SU_ROOT" bash "$VALIDATOR" --stamps-only "$CAND" --payload "$PAY" ) 2>&1)"
 VRC=$?
 if [ "$VRC" -eq 1 ]; then
   printf '%s\n' "$VOUT" >&2

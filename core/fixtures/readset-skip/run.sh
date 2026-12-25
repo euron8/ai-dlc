@@ -4256,12 +4256,13 @@ STUB
     # "<rc>|<rows lines>|<rows carry src/a.sh's sha256>|<rc file>|<log>|<discard>|<trip>|<discard text>"
     # and mp_run prints "<rc>|<fxl path rows>|<deriver row>|<fxl discards n>|<zz rows>|<other rows>".
     IPP="$WORK/ippool"
-    ip_run() { # <deriver copy> <stream list> [env...]
+    ip_run() { # <deriver copy> <stream list> [env...]; IP_NORC=1 puts a directory at <dir>/rc, so the deriver dies writing it
       local dv="$1" sl="$2" d="$IPP/fxl" r rows sh rcf lg ds tp dt
       shift 2
       cp "$dv" "$STUB_DERIVER"; rm -rf "$IPP" "$SL_TR"; mkdir -p "$d.logs-seed" || broken "mkdir failed"
       rm -rf "$d.logs-seed"; mkdir -p "$d"
       mkdir -p "$d/local.logs" && printf '  ok    one\n  ok    two\n' > "$d/local.logs/fxl" || broken "could not seed the in-pool normal-run log"
+      [ -z "${IP_NORC:-}" ] || mkdir "$d/rc" || broken "could not seed the rc directory"
       ( cd "$BR" && rs_drive -u VAS_INNER_POOL_WIDTH -u EMS_POOL_WIDTH PATH="$SL:$PATH" STUB_FEED="$SL/feed" STUB_SB="$sl" "$@" \
           AI_DLC_READSET_TRACE_ROOT="$SL_TR" -- core/scripts/derive-fixture-readsets.sh --list fxl --tracer sandbox --in-pool "$d" ) > "$WORK/ip.out" 2>&1 </dev/null
       r=$?
@@ -4337,6 +4338,7 @@ STUB
     # it; and a name with a backslash. conf/forced.cfg and forced\slash.tmpx match the same rules and are TRACKED.
     IR="$WORK/ignrepo"; cp -Rp "$BR" "$IR" || broken "could not copy the repo for the ignored-file join"
     [ -z "$(cd "$BR" && git ls-files -o -i --exclude-standard)" ] || broken "the shared stub repo holds an ignored file, so the IN-POOL arms above no longer say what a tree without one does"
+    [ -z "$(find "$BR" -name .git -prune -o -type d -empty -print)" ] || broken "the shared stub repo holds an empty directory, which the listing names, so the IN-POOL arms above no longer say what a tree without one does"
     mkdir -p "$IR/conf" "$IR/nm/pkg" "$IR/gen" || broken "mkdir failed"
     printf 'conf/*.cfg\n*.tmpx\nnm/\nabsdir/\n' >> "$IR/.gitignore"
     for _p in conf/keep.txt conf/local.cfg conf/forced.cfg nm/pkg/x.js gen/out.tmpx 'back\slash.tmpx' 'forced\slash.tmpx'; do
@@ -4357,18 +4359,38 @@ STUB
     ig_fx igunder 'E nm/pkg/x.js'
     ig_fx ignone 'E conf/nothere.txt'
     ig_fx igabsent 'E conf/never.cfg' 'E absdir'
-    ig_fx igkept 'E conf'
+    # igkept's lookups are all carried: conf/, the submodule lib/sub with its tracked files, one of which its rules
+    # match, the submodule nested in it, and the names of an unpopulated submodule and of an untracked repository.
+    ig_fx igkept 'E conf' 'E lib/sub' 'E lib/sub/f' 'E lib/sub/forced.o' 'E lib/sub/deep' 'E unpop' 'E nested'
     ig_fx igparent 'E gen'
     ig_fx igslash 'E back\134slash.tmpx'
     ig_fx igcase 'E CONF/Local.CFG'
+    # What else the checkout has and the copy lacks: ignored files in the submodule lib/sub and in deep/ nested in it,
+    # an empty directory inside the ignored nm/, an empty untracked one, and the contents of an untracked repository.
+    # One fixture looks them all up; every finding is printed by its path.
+    ig_fx igmore 'E lib/sub/in.o' 'E lib/sub/deep/in.o' 'E nm/pkg/empty' 'E emptydir' 'E nested/nf'
+    ig_repo() { # <dir>: its files, committed in a repository of its own; ignored names only by -f
+      ( cd "$1" && { [ -d .git ] || git init -q .; } && git add -A && { [ ! -f forced.o ] || git add -f forced.o; } && git -c user.email=f@f -c user.name=f commit -qm s ) >/dev/null 2>&1
+    }
+    mkdir -p "$IR/lib/sub/deep" "$IR/unpop" "$IR/nm/pkg/empty" "$IR/emptydir" || broken "mkdir failed"
+    printf '*.o\n' > "$IR/lib/sub/.gitignore"; printf '*.o\n' > "$IR/lib/sub/deep/.gitignore"
+    for _p in f in.o forced.o deep/f deep/in.o; do printf 'x\n' > "$IR/lib/sub/$_p" || broken "could not seed lib/sub/$_p"; done
+    ig_repo "$IR/lib/sub/deep" && ig_repo "$IR/lib/sub" || broken "could not commit the submodules"
     printf '%s\n' core/fixtures/fxl/run.sh src/a.sh 'E conf/local.cfg' 'E nm' 'E nm/pkg/x.js' > "$SL/ign.hit"
     printf '%s\n' core/fixtures/fxl/run.sh src/a.sh 'E conf/forced.cfg' 'E conf/nothere.txt' 'E conf/never.cfg' > "$SL/ign.clean"
-    ( cd "$IR" && git add -A && git add -f conf/forced.cfg 'forced\slash.tmpx' && git -c user.email=f@f -c user.name=f commit -qm ign ) >/dev/null 2>&1 || broken "could not commit the ignored-file repo"
+    ( cd "$IR" && git add -A && git add -f conf/forced.cfg 'forced\slash.tmpx' && git -c user.email=f@f -c user.name=f commit -qm ign \
+      && git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),unpop" && git -c user.email=f@f -c user.name=f commit -qm unpop ) >/dev/null 2>&1 || broken "could not commit the ignored-file repo"
+    # The untracked repository comes after the commit, which would have recorded it as a submodule.
+    mkdir "$IR/nested" && printf 'x\n' > "$IR/nested/nf" && ig_repo "$IR/nested" || broken "could not seed the untracked repository"
+    _p="$(cd "$IR" && git ls-files -s | awk '$1 == "160000" { print $4 }' | tr '\n' ' ')$(cd "$IR/lib/sub" && git ls-files -s | awk '$1 == "160000" { print $4 }')"
+    [ "$_p" = 'lib/sub unpop deep' ] || broken "the submodules of the ignored-file repo are '$_p'"
     _p="$(cd "$IR" && git ls-files -z -o -i --exclude-standard | tr '\0' ' ')"
     [ "$_p" = 'back\slash.tmpx conf/local.cfg gen/out.tmpx nm/pkg/x.js ' ] || broken "the ignored files on disk are '$_p'"
-    # The listing alone fails; every other git call is the real one.
+    # The listing alone fails; every other git call is the real one. The stand-in is a bash start per call, so it
+    # removes itself when it fails the listing and later calls find the real git; ig_nolist puts it back for a run.
     mkdir -p "$SL/nolist" || broken "mkdir failed"
-    printf '#!/bin/bash\ncase " $* " in *" ls-files "*" --directory "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$SL/nolist/git" && chmod +x "$SL/nolist/git" || broken "could not write the failing git"
+    printf '#!/bin/bash\ncase " $* " in *" ls-files "*" --directory "*) rm -f "$0"; exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$SL/nolist.git" && chmod +x "$SL/nolist.git" || broken "could not write the failing git"
+    ig_nolist() { cp -p "$SL/nolist.git" "$SL/nolist/git" || broken "could not place the failing git"; }
     # Both runs below are called inside $( ), so the names they point at $IR stay there.
     ig_here() { BR="$IR"; STUB_DERIVER="$IR/core/scripts/derive-fixture-readsets.sh"; LMF="$IR/.git/ai-dlc-fixture-readsets.local"; IPP="$WORK/igpool"; }
     # ig_local <out prefix> <fixtures> [env...]: ONE --local-map run over them all; prints its rc, leaves <prefix>.{out,map}
@@ -4421,8 +4443,21 @@ STUB
       "IGNORED: an ignored name holding a backslash is a hit as the stream writes it, \\134"
     ig_arm "IGNORED case variant" "$(ig_of "$IGL" igcase)" "0|1|hit-present CONF/Local.CFG;|$IGW CONF/Local.CFG*" \
       "IGNORED: a lookup in another case than the listed file's is a hit"
+    IGM="$(ig_of "$IGL" igmore)"
+    ig_arm "IGNORED in a submodule" "$IGM" "0|1|*hit-present lib/sub/in.o;*|$IGW *" \
+      "IGNORED: an ignored file inside a populated submodule is a hit"
+    ig_arm "IGNORED in a nested submodule" "$IGM" "0|1|*hit-present lib/sub/deep/in.o;*|$IGW *" \
+      "  and so is one inside a submodule of that submodule"
+    ig_arm "IGNORED empty directory" "$IGM" "0|1|*hit-present nm/pkg/empty;*|$IGW *" \
+      "IGNORED: an empty directory inside an ignored directory is a hit"
+    ig_arm "IGNORED empty untracked directory" "$IGM" "0|1|*hit-present emptydir;*|$IGW *" \
+      "  and so is an empty directory no rule matches, which git does not list and the copy lacks"
+    ig_arm "IGNORED untracked repository" "$IGM" "0|1|*hit-present nested/nf;*|$IGW *" \
+      "IGNORED: a file inside an untracked nested repository is a hit"
+    ig_arm "IGNORED carried twins" "$(ig_of "$IGL" igkept)" "2|-||" \
+      "  while a submodule, its tracked files, one of them matching its rules, an unpopulated submodule's empty directory and the nested repository's own name are no finding"
     # A FAILED LISTING, over the two fixtures the run above recorded.
-    IGN="$WORK/ig.n"; IGN_RC="$(ig_local "$IGN" "igplain ignone" PATH="$SL/nolist:$SL:$PATH")"
+    ig_nolist; IGN="$WORK/ig.n"; IGN_RC="$(ig_local "$IGN" "igplain ignone" PATH="$SL/nolist:$SL:$PATH")"
     ig_arm "IGNORED listing failed" "$IGN_RC|$(ig_of "$IGN" igplain)|$(ig_of "$IGN" ignone)|$(grep -c 'could not list the ignored files of' "$IGN.out")" \
       "0|0|1||$IGW unknown, the ignored-file listing or its join failed*|0|1||$IGW unknown, the ignored-file listing or its join failed*|1" \
       "IGNORED: when the ignored files cannot be listed, every fixture of the run is discarded and the run says why"
@@ -4434,6 +4469,11 @@ STUB
       "IN-POOL: in the same tree a window whose lookups hit no ignored file writes rows and leaves no trip, a hit-absent name included"
     ig_arm "IN-POOL ignored drop" "$(ig_pool "$SL/whole.list" STUB_DROP=1)" "0|0|no|0|yes|yes|yes|fxl||the stream dropped reports*" \
       "IN-POOL: a drop notice in a tree that HOLDS an ignored file leaves <dir>/trip too, since the lost report may be the lookup"
+    ig_nolist
+    ig_arm "IN-POOL listing failed" "$(ig_pool "$SL/ign.clean" PATH="$SL/nolist:$SL:$PATH")" "0|0|no|0|yes|yes|yes|fxl||$IGW unknown, the ignored-file listing or its join failed*" \
+      "IN-POOL: when the ignored files cannot be listed, a window that is recorded when they can writes a discard and leaves <dir>/trip"
+    ig_arm "IN-POOL no rc" "$(IP_NORC=1; ig_pool "$SL/ign.clean")" "1|0|no|-|yes|no|yes|-||" \
+      "IN-POOL: a deriver that dies between trip and rc leaves <dir>/trip and no rc, never an rc without its trip"
 
     # THE MAP IS WRITTEN AFTER EACH ACCEPTED FIXTURE, SO AN INTERRUPTED RUN KEEPS WHAT IT TRACED.
     # Three fixtures with OLD committed rows; a `--list "fxw1 fxw2 fxw3"` run is SIGKILLed while

@@ -137,9 +137,9 @@ cmd_record_merge() {
   local rec="$STATE/implementation-artifacts/s$1/sprint-pr-merge.txt" row r_n r_h r_m
   row="$2 $3 $4"; r_n="$2"; r_h="$3"; r_m="$4"
   git fetch -q origin main
-  if ! grep -qxE '[0-9]+ [0-9a-f]{40} [0-9a-f]{40}' <<<"$row"; then
+  if ! ( grep -qxE '[0-9]+ [0-9a-f]{40} [0-9a-f]{40}' <<<"$row" ); then
     echo "RECORD: HARD_BLOCK malformed — want one line: PR number, 40-hex PR head, 40-hex squash commit"; exit 1
-  elif ! git merge-base --is-ancestor "$r_m" origin/main 2>/dev/null; then
+  elif ! ( git merge-base --is-ancestor "$r_m" origin/main ) 2>/dev/null; then
     echo "RECORD: HARD_BLOCK squash — $r_m is not on origin/main"; exit 1
   elif ! git cat-file -e "${r_h}^{commit}" 2>/dev/null; then
     echo "RECORD: HARD_BLOCK head — PR head $r_h is not a local commit"; exit 1
@@ -158,7 +158,7 @@ cmd_record_merge() {
   if [ "$(git show "HEAD:$rec" 2>/dev/null)" = "$row" ]; then
     echo "RECORD: PR #$r_n head $r_h squash $r_m already committed at $rec"
   elif mkdir -p "$(dirname "$rec")" && printf '%s\n' "$row" > "$rec" && git add -f -- "$rec" \
-      && git commit -q -m "deploy-validate: sprint-merge record, PR #$r_n squash $r_m" -- "$rec"; then
+      && ( git commit -q -m "deploy-validate: sprint-merge record, PR #$r_n squash $r_m" -- "$rec" ); then
     echo "RECORD: PR #$r_n head $r_h squash $r_m committed at $rec"
   else
     echo "RECORD: HARD_BLOCK write — $rec was not committed"; exit 1
@@ -167,7 +167,7 @@ cmd_record_merge() {
 
 cmd_enter() { snap_set current_step_file deploy-validate.md; }
 
-dvr_timed() { AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$SELF_DIR/timed-decision.sh" "$@" 2>&1; }
+dvr_timed() { ( AI_DLC_PROJECT_ROOT="$AI_DLC_ROOT" bash "$SELF_DIR/timed-decision.sh" "$@" ) 2>&1; }
 
 # dvr_route_entry <retro|next> <N> -> RE_FILE, RE_DP, RE_REPLY, RE_AT (its filing time) of the newest open entry quoting `ROUTE <to> S<N>`; 1 when none.
 dvr_route_entry() {
@@ -340,7 +340,7 @@ cmd_smoke() {
   while IFS= read -r id; do
     [ -n "$id" ] || continue
     if { [ "$noact" = 1 ] && [ -n "$retry" ] && ! grep -qxF -- "$id" <<<"$rf"; } \
-       || { [ -n "$irr" ] && grep -qxF -- "$id" <<<"$irids"; }; then
+       || { [ -n "$irr" ] && ( grep -qxF -- "$id" ) <<<"$irids"; }; then
       transient="$transient$id
 "
     else
@@ -390,7 +390,7 @@ cmd_literals() {
   echo "deployed_sha: $sha"
   for lit in "$@"; do
     # The state dir and docs/reviews quote every predicate literal; a match there is not the deployed code carrying it.
-    git grep -qF -e "$lit" "$sha" -- . ":(exclude)$STATE" ":(exclude)docs/reviews" 2>/dev/null; g=$?
+    ( git grep -qF -e "$lit" "$sha" -- . ":(exclude)$STATE" ":(exclude)docs/reviews" ) 2>/dev/null; g=$?
     case "$g" in
       0) echo "PASS literal: $lit" ;;
       1) echo "FAIL literal: $lit (correct the predicate old -> new, or re-defer)"; rc=1 ;;
@@ -454,7 +454,7 @@ cmd_cluster() {
   num "${1:-}"; local sq cnt
   sq="$(merge_squash "$1")" || exit 2
   git fetch -q origin main 2>/dev/null
-  git cat-file -e "${sq}^{commit}" 2>/dev/null || die "squash $sq is not a local commit"
+  ( git cat-file -e "${sq}^{commit}" 2>/dev/null ) || die "squash $sq is not a local commit"
   echo "Cluster members (commit subjects after $sq on origin/main, merges excluded):"
   git log --no-merges --format='- %h %s' "$sq..origin/main"
   cnt="$(git log --no-merges --format='%h' "$sq..origin/main" | grep -c .)" || cnt=0

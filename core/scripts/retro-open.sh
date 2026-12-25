@@ -41,7 +41,7 @@ TRUNK_HOLD="$( cd "$TOP" || exit
              git diff -z --cached --name-only --no-renames --ignore-submodules HEAD; } | tr '\0' '\n' )"
   git diff -z --name-only --no-renames HEAD origin/main | sort -zu |
   while IFS= read -r -d '' p; do
-    if ! git cat-file -e "HEAD:$p" 2>/dev/null && { [ -e "$p" ] || [ -L "$p" ]; }; then echo "ON-DISK $p"
+    if ! ( git cat-file -e "HEAD:$p" ) 2>/dev/null && { [ -e "$p" ] || [ -L "$p" ]; }; then echo "ON-DISK $p"
     elif { [ -z "$SDX" ] || [ "${p#"$SDX"}" = "$p" ]; } && grep -qxF -- "$p" <<<"$DIRT"; then echo "DIRTY $p"
     fi
   done )"
@@ -63,9 +63,9 @@ if [ -n "$SD_DIRT" ]; then
   BK_PRE="$(git rev-parse HEAD)"
   if ! ( cd "$TOP" || exit
          while IFS= read -r p; do
-           if git diff --quiet HEAD -- "$p" 2>/dev/null; then git checkout -q -- "$p" || exit; fi
+           if ( git diff --quiet HEAD -- "$p" 2>/dev/null ); then git checkout -q -- "$p" || exit; fi
          done <<<"$SD_DIRT"
-         git add -u -- "$SD/" && git commit -q -m "chore(s${SPRINT_N}): bookkeeping before retro carry" -- "$SD/" ); then
+         ( git add -u -- "$SD/" ) && ( git commit -q -m "chore(s${SPRINT_N}): bookkeeping before retro carry" -- "$SD/" ) ); then
     echo "CARRY: HARD_BLOCK landing — the bookkeeping commit of the tracked changes under $SD/ on $HEAD_WAS failed; no retro branch was cut and no pick ran"
     exit 2
   fi
@@ -73,7 +73,7 @@ if [ -n "$SD_DIRT" ]; then
   echo "BOOKKEEPING $BK $(git diff --name-only "$BK^" "$BK" | grep -c '') path(s)"
 fi
 SPRINT_TIP="$(git rev-parse --verify -q "${SPRINT_BRANCH}^{commit}")"
-if ! git checkout -b "ai-dlc/retro/sprint-${SPRINT_N}" origin/main; then
+if ! ( git checkout -b "ai-dlc/retro/sprint-${SPRINT_N}" origin/main ); then
   BK_NOTE=""; [ -n "${BK:-}" ] && BK_NOTE="; the bookkeeping commit $BK stays on $HEAD_WAS"
   echo "CARRY: HARD_BLOCK landing — git checkout -b ai-dlc/retro/sprint-${SPRINT_N} origin/main failed; HEAD is still $(git symbolic-ref -q --short HEAD || git rev-parse HEAD)${BK_NOTE}"
   exit 2
@@ -81,15 +81,15 @@ fi
 if [ -z "$SPRINT_TIP" ]; then
   CL="CARRY: HARD_BLOCK unresolved — the sprint branch does not resolve, so its post-squash commits cannot be located"
   OPEN_RC=3
-elif git merge-base --is-ancestor "$SPRINT_TIP" origin/main; then
+elif ( git merge-base --is-ancestor "$SPRINT_TIP" origin/main ); then
   CL="CARRY: none — the sprint tip is already on origin/main"
 else
   SPRINT_CHAIN="$(git rev-list --first-parent "$SPRINT_TIP")"
-  FORK="$(while read -r c; do if git merge-base --is-ancestor "$c" origin/main; then echo "$c"; break; fi; done <<<"$SPRINT_CHAIN")"
+  FORK="$(while read -r c; do if ( git merge-base --is-ancestor "$c" origin/main ); then echo "$c"; break; fi; done <<<"$SPRINT_CHAIN")"
   PR_HEAD=""; REC_SRC=""; REC_WHY=""; REC=""
   # A sprint already on origin/main before the bookkeeping commit (landed by fast-forward): the
   # carry's PR head is that pre-commit tip, so exactly the bookkeeping commit is carried.
-  if [ -n "$BK_PRE" ] && git merge-base --is-ancestor "$BK_PRE" origin/main; then
+  if [ -n "$BK_PRE" ] && ( git merge-base --is-ancestor "$BK_PRE" origin/main ); then
     PR_HEAD="$BK_PRE"; REC_SRC=" (the sprint tip before the bookkeeping commit, already on origin/main)"
   else
     REC="$(git show "${SPRINT_TIP}:_bmad-output/implementation-artifacts/s${SPRINT_N}/sprint-pr-merge.txt" 2>/dev/null)"
@@ -105,12 +105,12 @@ else
       REC_WHY="the record is not one line: PR number, head sha, squash sha"
     else
       read -r R_N R_H R_M <<<"$REC"
-      if ! git merge-base --is-ancestor "$R_M" origin/main 2>/dev/null; then
+      if ! ( git merge-base --is-ancestor "$R_M" origin/main ) 2>/dev/null; then
         REC_WHY="squash $R_M of #$R_N is not on origin/main"
       elif ! git cat-file -e "${R_H}^{commit}" 2>/dev/null \
-          && ! { git fetch -q origin "pull/$R_N/head" 2>/dev/null && git cat-file -e "${R_H}^{commit}" 2>/dev/null; }; then
+          && ! { git fetch -q origin "pull/$R_N/head" 2>/dev/null && ( git cat-file -e "${R_H}^{commit}" 2>/dev/null ); }; then
         REC_WHY="PR head $R_H of #$R_N not local and not fetchable"
-      elif git merge-base --is-ancestor "$R_H" "$SPRINT_TIP" 2>/dev/null || [ "$R_M" = "$FORK" ]; then
+      elif ( git merge-base --is-ancestor "$R_H" "$SPRINT_TIP" ) 2>/dev/null || [ "$R_M" = "$FORK" ]; then
         PR_HEAD="$R_H"; REC_SRC=" (merged PR #$R_N, from the sprint-merge record)"
       else
         REC_WHY="PR head $R_H of #$R_N is not an ancestor of the sprint tip and squash $R_M is not its fork point"
@@ -132,7 +132,7 @@ else
       GH_WHY="gh pr list exited non-zero"
     elif [ -z "$GH_ROWS" ]; then
       GH_WHY="gh lists no merged PR from $SPRINT_BRANCH"
-    elif grep -vqE '^[0-9]+ [0-9a-f]{40} [0-9a-f]{40}$' <<<"$GH_ROWS"; then
+    elif ( grep -vqE '^[0-9]+ [0-9a-f]{40} [0-9a-f]{40}$' <<<"$GH_ROWS" ); then
       GH_WHY="gh printed a row that is not: PR number, head sha, merge sha"
     elif [ "$(awk -v f="$FORK" '$3 == f {n++} END {print n+0}' <<<"$GH_ROWS")" != 1 ]; then
       GH_WHY="not exactly one merged PR from $SPRINT_BRANCH has merge commit $FORK"
@@ -146,7 +146,7 @@ else
       if [ -n "$GH_NEWER" ]; then
         GH_WHY="merged PR(s)$GH_NEWER from $SPRINT_BRANCH descend from #$GH_N or cannot be compared with it"
       elif ! git cat-file -e "${GH_H}^{commit}" 2>/dev/null \
-          && ! { git fetch -q origin "pull/$GH_N/head" 2>/dev/null && git cat-file -e "${GH_H}^{commit}" 2>/dev/null; }; then
+          && ! { git fetch -q origin "pull/$GH_N/head" 2>/dev/null && ( git cat-file -e "${GH_H}^{commit}" 2>/dev/null ); }; then
         GH_WHY="PR head $GH_H of #$GH_N not local and not fetchable"
       elif [ "$(git rev-parse "${GH_H}^{tree}")" != "$(git rev-parse "${GH_M}^{tree}")" ]; then
         GH_WHY="the tree of PR head $GH_H differs from the tree of merge commit $GH_M of #$GH_N"

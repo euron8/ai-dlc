@@ -232,8 +232,8 @@ fi
 # a worse failure than the one this arm started with -- the lead reads the title and believes
 # it holds the rule. Either path alone is also satisfiable by prose that instructs nothing.
 PROTO_TEXT="$(sed -n "${START_LINE},${PROTO_END}p" "$SKILL_MD")"
-if ! grep -q '\.claude/skills/ai-dlc/SKILL\.md' <<<"$PROTO_TEXT" \
-   || ! grep -q '\.claude/skills/ai-dlc/postcompact-digest\.md' <<<"$PROTO_TEXT"; then
+if ! ( grep -q '\.claude/skills/ai-dlc/SKILL\.md' ) <<<"$PROTO_TEXT" \
+   || ! ( grep -q '\.claude/skills/ai-dlc/postcompact-digest\.md' ) <<<"$PROTO_TEXT"; then
   echo "FAIL: the POST-COMPACT RECOVERY PROTOCOL does not tell the lead how to recover" >&2
   echo "      its rulebook. Expected both '.claude/skills/ai-dlc/postcompact-digest.md'" >&2
   echo "      (the mandated recovery Read) and '.claude/skills/ai-dlc/SKILL.md' (where a" >&2
@@ -289,7 +289,7 @@ strip_html_comments() {
   }'
 }
 PROTO_LIVE="$(strip_html_comments <<<"$PROTO_TEXT")"
-if ! grep -q '\.claude/skills/ai-dlc/steps/route\.md' <<<"$PROTO_LIVE"; then
+if ! ( grep -q '\.claude/skills/ai-dlc/steps/route\.md' ) <<<"$PROTO_LIVE"; then
   echo "FAIL: the POST-COMPACT RECOVERY PROTOCOL does not send an un-routed session to the" >&2
   echo "      router. Expected '.claude/skills/ai-dlc/steps/route.md' inside lines" >&2
   echo "      ${START_LINE}..${PROTO_END}, outside any HTML comment; found $(grep -c '\.claude/skills/ai-dlc/steps/route\.md' <<<"$PROTO_LIVE")." >&2

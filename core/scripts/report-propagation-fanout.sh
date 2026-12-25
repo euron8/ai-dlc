@@ -219,12 +219,12 @@ git rev-parse --git-dir >/dev/null 2>&1 || {
   echo "  from a diff and has nothing to derive it from here." >&2
   exit 2
 }
-git rev-parse --verify --quiet "${BASE}^{commit}" >/dev/null || {
+( git rev-parse --verify --quiet "${BASE}^{commit}" ) >/dev/null || {
   echo "ERROR: base ref '${BASE}' does not resolve to a commit." >&2
   exit 2
 }
 if [ -n "$HEAD_REF" ]; then
-  git rev-parse --verify --quiet "${HEAD_REF}^{commit}" >/dev/null || {
+  ( git rev-parse --verify --quiet "${HEAD_REF}^{commit}" ) >/dev/null || {
     echo "ERROR: head ref '${HEAD_REF}' does not resolve to a commit." >&2
     exit 2
   }
@@ -331,7 +331,7 @@ export FANOUT_DIFF_FILE="$FANOUT_TMP/diff" \
        FANOUT_FROZEN_GLOBS="$FROZEN_NAME_GLOBS" \
        FANOUT_FROZEN_SPRINTS="$FROZEN_SPRINT_DIRS_OTHER_THAN_CURRENT"
 
-python3 - <<'PYEOF'
+( python3 - ) <<'PYEOF'
 import os, re, sys, fnmatch
 
 def payload(var):

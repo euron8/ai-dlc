@@ -809,7 +809,7 @@ su_stage fx-dirs "$su_fx_dirs" "the self-update commit's fixture directories"
 while IFS= read -r d; do
   [ -n "$d" ] || continue
   # A directory the commit REMOVED is not one it wrote: only a directory HEAD still holds is asked.
-  git -C "$CONSUMER" cat-file -e "HEAD:${FX_ROOT}/${d}" 2>/dev/null || continue
+  ( git -C "$CONSUMER" cat-file -e "HEAD:${FX_ROOT}/${d}" ) 2>/dev/null || continue
   _do_rc=0
   memo_has_path "$DIST" "$THEIRS" "core/fixtures/${d}/.dist-only" || _do_rc=$?
   if [ "$_do_rc" -eq 0 ]; then
@@ -818,7 +818,7 @@ while IFS= read -r d; do
   elif [ "$_do_rc" -ne 128 ]; then
     su_slice_bad="$su_slice_bad
   $d — UNCONFIRMED: its .dist-only marker at ${THEIRS} could not be confirmed present or absent (exit $_do_rc)"
-  elif ! git -C "$CONSUMER" cat-file -e "HEAD:${FX_ROOT}/${d}/run.sh" 2>/dev/null; then
+  elif ! ( git -C "$CONSUMER" cat-file -e "HEAD:${FX_ROOT}/${d}/run.sh" ) 2>/dev/null; then
     _rs_rc=0
     memo_has_path "$DIST" "$THEIRS" "core/fixtures/${d}/run.sh" || _rs_rc=$?
     if [ "$_rs_rc" -eq 0 ]; then

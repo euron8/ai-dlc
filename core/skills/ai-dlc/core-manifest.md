@@ -263,7 +263,6 @@ core_manifest:
   - fixtures/snapshot-edit-deny/**
   - fixtures/layer-anchor-declaration/**
   - fixtures/layer-catalog-collision/**
-  - fixtures/layer-debt-due-and-discharge/**
   - fixtures/layer-readopt-gate/**
   - fixtures/layer-readopt-gate-c/**
   - fixtures/ledger-reverify/**

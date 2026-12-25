@@ -98,7 +98,7 @@ cmd_precheck() {
   while IFS= read -r line; do
     id="$(printf '%s\n' "$line" | sed -n "s/^- \(LR-S$n-[0-9][0-9]*\)[^0-9].*/\1/p; s/^- \(LR-S$n-[0-9][0-9]*\)\$/\1/p" | head -1)"
     [ -n "$id" ] || continue
-    if ! grep -qxF -- "$line" "$PRD"; then
+    if ! ( grep -qxF -- "$line" "$PRD" ); then
       if grep -qE "^- $id([^0-9]|\$)" "$PRD"; then emit MIRROR "${PRD#"$ROOT"/}" 1 "$id differs from the slot's bullet"
       else emit MIRROR "${PRD#"$ROOT"/}" 1 "$id is absent from the PRD block"; fi
     fi
@@ -260,7 +260,7 @@ rederive_one() { # file -> 0 validates after, 1 still stale
     cat "$new" > "$f"; rm -f "$new" "$out"
     echo "REDERIVED $f:$ln"
   done
-  if [ -n "$(stale_lines "$f")" ]; then cat "$bak" > "$f"; rm -f "$bak"; return 1; fi
+  if [ -n "$(stale_lines "$f")" ]; then cat "$bak" > "$f"; ( rm -f "$bak" ); return 1; fi
   rm -f "$bak"; return 0
 }
 
@@ -291,7 +291,7 @@ cmd_mirror() {
     }' "$PRD" > "$new" 2> "${new}.msg"
   rc=$?
   if [ "$rc" -ne 0 ]; then cat "${new}.msg" >&2; rm -f "$new" "${new}.msg"; exit 1; fi
-  if cmp -s "$new" "$PRD"; then echo UNCHANGED; else cat "$new" > "$PRD"; cat "${new}.msg"; fi
+  if ( cmp -s "$new" "$PRD" ); then echo UNCHANGED; else cat "$new" > "$PRD"; cat "${new}.msg"; fi
   rm -f "$new" "${new}.msg"
 }
 

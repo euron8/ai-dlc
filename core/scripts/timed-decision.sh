@@ -212,7 +212,7 @@ td_bind() {
         key="${1#\#\# }"; key="${key#\#\#\# }"
         while IFS= read -r a; do
           [ -f "$a" ] || continue
-          if LC_ALL=C grep -qxF -e "## $key" -e "### $key" -- "$a"; then TD_BIND="$kind $key"; return 0; fi
+          if ( LC_ALL=C grep -qxF -e "## $key" -e "### $key" -- "$a" ); then TD_BIND="$kind $key"; return 0; fi
         done <<<"$TD_PEND"
         td_out "TIMED-UNBOUND no entry is headed \"$key\"; $kind takes the whole header line"; return 1 ;;
     esac
@@ -815,7 +815,7 @@ td_main() {
   esac
   td_preact ${rel+"${rel[@]}"} || exit $?
   [ -n "$TD_CMD" ] || exit 0
-  bash -c "$TD_CMD"; rc=$?
+  ( bash -c "$TD_CMD" ); rc=$?
   td_now
   td_write "**Act result:** $TD_NOW rc=$rc" || echo "timed-decision: **Act result:** rc=$rc could not be written to $E_FILE" >&2
   echo "TIMED-ACT rc=$rc"

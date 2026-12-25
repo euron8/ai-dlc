@@ -447,7 +447,7 @@ skill_commit_ok() { # <stamp text> -> 0 when its machinery is no newer than <bas
   [ -n "$v" ] || return 1
   o="$(git -C "$DIST" rev-parse --verify -q "${v}^{commit}" 2>/dev/null)" || return 1
   [ "$o" = "$BASE_OBJ" ] && return 0
-  git -C "$DIST" merge-base --is-ancestor "$o" "$BASE_OBJ" 2>/dev/null
+  ( git -C "$DIST" merge-base --is-ancestor "$o" "$BASE_OBJ" ) 2>/dev/null
 }
 
 # ---- the base root ------------------------------------------------------------------------

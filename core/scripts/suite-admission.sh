@@ -52,7 +52,7 @@ while [ $# -gt 0 ]; do _args_left=$#
   esac; [ "$#" -lt "$_args_left" ] || { echo "suite-admission: $1 needs a value" >&2; exit 2; }
 done
 
-run_probe() { bash -c "$PROBE" >/dev/null 2>&1; }
+run_probe() { ( bash -c "$PROBE" ) >/dev/null 2>&1; }
 
 if [ "$probe_only" = 1 ]; then
   [ -n "$PROBE" ] || { echo "SUITE-ADMISSION: NO-PROBE (no probe declared)"; exit 0; }
@@ -67,10 +67,10 @@ fi
 [ $# -gt 0 ] || { echo "suite-admission.sh: no suite command after --" >&2; exit 2; }
 
 run_suite() {
-  if [ -z "$capture" ]; then "$@"; return $?; fi
+  if [ -z "$capture" ]; then ( "$@" ); return $?; fi
   mkdir -p "$LOG_DIR" || return 2
   local log="$LOG_DIR/suite-$(date -u +%Y%m%dT%H%M%SZ)-$$.log" rc cmd line counts
-  "$@" >"$log" 2>&1; rc=$?
+  ( "$@" ) >"$log" 2>&1; rc=$?
   cmd="$(printf '%q ' "$@")"
   counts="$(grep -E '[0-9]+ (passed|failed)|[0-9]+ tests? ' "$log" | tail -1)"
   [ -n "$counts" ] || counts="exit=$rc lines=$(wc -l <"$log" | tr -d ' ')"
@@ -81,7 +81,7 @@ run_suite() {
     tail -40 "$log"
     printf 'full log: %s\n' "$log"
   } >"$capture"
-  cat "$capture"
+  ( cat "$capture" )
   return "$rc"
 }
 
@@ -130,13 +130,13 @@ trap 'release' EXIT
 trap 'release; exit 143' INT TERM
 
 take_lock() {
-  if mkdir "$LOCK" 2>/dev/null; then echo $$ >"$LOCK/pid"; held=1; return 0; fi
+  if ( mkdir "$LOCK" 2>/dev/null ); then echo $$ >"$LOCK/pid"; held=1; return 0; fi
   local p; p="$(cat "$LOCK/pid" 2>/dev/null)"
   if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then
     # Stale: its recorded pid is dead. The rename lets exactly one reclaimer win.
     if mv "$LOCK" "$LOCK.stale.$$" 2>/dev/null; then
       rm -rf "$LOCK.stale.$$"
-      if mkdir "$LOCK" 2>/dev/null; then echo $$ >"$LOCK/pid"; held=1; return 0; fi
+      if ( mkdir "$LOCK" ) 2>/dev/null; then echo $$ >"$LOCK/pid"; held=1; return 0; fi
     fi
   fi
   return 1

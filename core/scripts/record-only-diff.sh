@@ -232,7 +232,7 @@
 # such as `see dev report`, `nonexistent`).
 ro_label() {
     [ $# -eq 2 ] && [ -n "$2" ] || { echo "usage: $ME label <label> < <document>" >&2; exit 64; }
-    RO_L="$2" awk '
+    ( RO_L="$2" awk '
       function islabel(t) { return t ~ /^[A-Za-z][A-Za-z0-9 _-]*:([ \t]|$)/ || t ~ /^\*\*[A-Za-z][A-Za-z0-9 _-]*(:\*\*|\*\*:)/ }
       BEGIN { L = ENVIRON["RO_L"] }
       { sub(/\r$/, "") }
@@ -250,7 +250,7 @@ ro_label() {
       substr(s, 1, length(L)) == L { v = substr(s, length(L) + 1); sub(/^[ \t]+/, "", v); hit = 1
         if (v != "") { print v; done = 1; exit }
         cont = 1; next }
-      END { if (hit && !done) print ((post || inf) ? fb : ""); exit !hit }'
+      END { if (hit && !done) print ((post || inf) ? fb : ""); exit !hit }' )
     exit $?
 }
 # rf_span <text> [<conventions file>] -> the invocation span RUN-FILTER reads (header: RUN-FILTER), the one definition:
@@ -817,7 +817,7 @@ ro_story_base() {
       REPO="$2"; shift 2
     fi
     { [ $# -eq 2 ] || [ $# -eq 3 ]; } || { echo "usage: $ME story-base [-C <repo>] <story-file> <base> [<frozen>]" >&2; exit 2; }
-    git -C "$REPO" rev-parse --verify --quiet "$2^{commit}" >/dev/null 2>&1 \
+    ( git -C "$REPO" rev-parse --verify --quiet "$2^{commit}" ) >/dev/null 2>&1 \
       || { echo "$ME: UNEVALUABLE — base does not resolve: $2" >&2; exit 2; }
     sb_rel="$(ro_story_rel "$REPO" "$1")" || exit 2
     if [ $# -eq 3 ]; then
@@ -831,7 +831,7 @@ ro_story_base() {
         *) echo "$ME: UNEVALUABLE — story is not a file at $2: $1" >&2; exit 2 ;;
       esac
     else
-      git -C "$REPO" cat-file -e "$2:$sb_rel" 2>/dev/null || { ro_story_never "$2"; exit 0; }
+      ( git -C "$REPO" cat-file -e "$2:$sb_rel" ) 2>/dev/null || { ro_story_never "$2"; exit 0; }
     fi
     sb_t="$(git -C "$REPO" show "$2:$sb_rel" 2>/dev/null)"
     if (ro_label label 'Full-collection run:') <<<"$sb_t" >/dev/null; then
@@ -920,10 +920,10 @@ ro_shape() {
       rw_wrap "$RF_SPAN_S" "$3"
       case "$RW" in ok|ok$'\n'*) exit 0 ;; esac
     fi
-    grep -qE "(^|[[:space:]/\`])($rs_rn)([[:space:]\`]|\$)" <<<"$rs_sp" && exit 0
-    grep -qE "(^|[[:space:]])\\$ ([^[:space:]]*/)?($rs_rn|python[0-9.]* -m pytest)([[:space:]]|\$)" <<<"$2" && exit 0
-    grep -qE "^([^[:space:]]*/)?($rs_rn|python[0-9.]* -m pytest)([[:space:]]|\$)" <<<"$rs_v" && exit 0
-    grep -qE '[0-9]+[[:space:]]+(passed|failed)([^A-Za-z]|$)' <<<"$2"
+    ( grep -qE "(^|[[:space:]/\`])($rs_rn)([[:space:]\`]|\$)" ) <<<"$rs_sp" && exit 0
+    ( grep -qE "(^|[[:space:]])\\$ ([^[:space:]]*/)?($rs_rn|python[0-9.]* -m pytest)([[:space:]]|\$)" ) <<<"$2" && exit 0
+    ( grep -qE "^([^[:space:]]*/)?($rs_rn|python[0-9.]* -m pytest)([[:space:]]|\$)" ) <<<"$rs_v" && exit 0
+    ( grep -qE '[0-9]+[[:space:]]+(passed|failed)([^A-Za-z]|$)' ) <<<"$2"
     exit $?
 }
 ro_none_reason() {

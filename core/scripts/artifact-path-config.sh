@@ -486,7 +486,7 @@ if [ "$MODE" = "--consumer-syntax" ]; then
   [ -f "$CONSUMER_AREAS_REL" ] || exit 0
   _areas="$(areas_of "$CONSUMER_AREAS_REL" 2>/dev/null)" || syntax_unread "$CONSUMER_AREAS_REL"
   if [ -z "$_areas" ] \
-     && grep -qE '^area:[[:space:]]*[^[:space:]]' "$CONSUMER_AREAS_REL"; then
+     && ( grep -qE '^area:[[:space:]]*[^[:space:]]' "$CONSUMER_AREAS_REL" ); then
     printf '%s\n' "UNREADABLE DECLARATION: ${CONSUMER_AREAS_REL} carries $(grep -cE '^area:[[:space:]]*[^[:space:]]' "$CONSUMER_AREAS_REL") 'area:' line(s) and no readable 'areas:' block, so NONE of them is being read. The one reader takes an 'areas:' header at column 0 with each area indented exactly two spaces beneath it. Rewrite the block in that shape; the areas below are inferred only because the declaration could not be parsed."
   fi
   # THE not-sprint-ids: BLOCK, read by the same extractor. A column-0 header line that is not
