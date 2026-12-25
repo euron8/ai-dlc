@@ -56,6 +56,12 @@ import (
 //     did with "allow" beside it. So a Rewrite needs no Allow.
 //   - A row that never answers on UserPromptSubmit (limit 30 s): the frame answers at 25.0 s, the harness
 //     reads the answer as a success, and the prompt goes on. The clock runs from the program's start.
+//   - A hook that exits 0, prints one JSON object on standard output and writes a line on standard error
+//     (PreToolUse, PostToolUse, Stop; a throwaway hook): the session's transcript gets one record of type
+//     "attachment" whose attachment has type "hook_success" and the fields hookName, hookEvent, toolUseID,
+//     stdout, stderr, exitCode, command and durationMs. The standard-error line is in its stderr field, whole;
+//     whether the model is shown it was not established. So what a row writes on standard error can be read
+//     back from the transcript, and durationMs there is the whole hook process's.
 //   - The first SessionStart on a machine with an empty Go build cache built the program and answered in
 //     2 s (go 1.27.5, darwin/arm64); the build runs before the program and so before the frame's clock.
 
@@ -64,7 +70,7 @@ type Row struct {
 	Check, Event string        // "core-guard", "PreToolUse"
 	Match        string        // the template's matcher text, unchanged; "" and "*" match all
 	Phase        int           // 1: runs with the other phase-1 rows, on the call as sent. 2: one at a time, on the call as rewritten so far
-	Order        int           // the check's place among its event's commands in the template
+	Order        int           // the check's place among its event's first-phase rows: the template's order, but for the one pair stated at the rows
 	CanDeny      bool          // a failure to run counts as a deny
 	Wait         time.Duration // the longest this row may take, from its check's own bound; 0 for a check with none
 }
@@ -124,7 +130,7 @@ const (
 	matchCompact = "auto|manual"
 )
 
-// frameTable is every row, written from the settings template in its order. A check registered on two
+// frameTable is every row, written from the settings template in its order (but for content-seal, below). A check registered on two
 // events has two rows; a check that both judges the call as sent and may hold or rewrite it has a phase-1
 // row and a phase-2 row. Wait is set only where the check's own unit stated a bound: the two gates that hold
 // a call (the advisor gate 315 s, which leaves the gate's own wait of 300 s time to end and answer for
@@ -152,8 +158,10 @@ var frameTable = []Row{
 	{Check: "inflight-row", Event: evPost, Match: "Agent|Task", Phase: 1, Order: 1, Wait: 45 * time.Second},
 	{Check: "escalation-delivery", Event: evPost, Match: "SendMessage", Phase: 1, Order: 2},
 	{Check: "answer-capture", Event: evPost, Match: "AskUserQuestion", Phase: 1, Order: 3},
-	{Check: "derivation-capture", Event: evPost, Match: "Write|Edit|MultiEdit", Phase: 1, Order: 4},
-	{Check: "content-seal", Event: evPost, Match: "Write|Edit|MultiEdit", Phase: 1, Order: 5},
+	// The one place the table leaves the template's order: the seal row runs before the derivation row. The
+	// rows of one event run one after another on one clock, so a long derivation must not leave a write unsealed.
+	{Check: "content-seal", Event: evPost, Match: "Write|Edit|MultiEdit", Phase: 1, Order: 4},
+	{Check: "derivation-capture", Event: evPost, Match: "Write|Edit|MultiEdit", Phase: 1, Order: 5},
 	{Check: "handoff-entry", Event: evPost, Match: "Read", Phase: 1, Order: 6},
 	{Check: "artifact-path-guard", Event: evPost, Match: "Bash", Phase: 1, Order: 7},
 

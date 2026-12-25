@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"ai-dlc/internal/base"
 )
@@ -34,6 +35,41 @@ const (
 const snapshotHistoryHead = "# Pipeline Snapshot -- History (write-only; never whole-read)\n\n"
 
 const snapshotAttempts = 3
+
+// snapshotEnd is what a call and its exit function share. The exit function removes the files the call
+// keeps beside the snapshot; a signal runs it while the call may still be working, and a call's own file
+// writes are not stopped by a signal. So each write of the call and the exit function exclude each other,
+// and once the exit function has run the call writes nothing more: no file comes back after it was
+// removed, and the snapshot and its history are not written after the lock was given up.
+type snapshotEnd struct {
+	mu    sync.Mutex
+	ended bool
+}
+
+// errSnapshotEnded is what a write of the call answers once the exit function has run.
+var errSnapshotEnded = errors.New("the call was ended by a signal and writes nothing more")
+
+// write runs one file write of the call, unless the exit function has run.
+func (e *snapshotEnd) write(do func() error) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.ended {
+		return errSnapshotEnded
+	}
+	return do()
+}
+
+// atExit is the call's exit function: it removes the files named, through the World it is handed.
+func (e *snapshotEnd) atExit(files []string) func(x base.World) {
+	return func(x base.World) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.ended = true
+		for _, f := range files {
+			x.FS.Remove(f)
+		}
+	}
+}
 
 // snapshotRun is one call of the writer.
 type snapshotRun struct {
@@ -168,6 +204,17 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		return r.refuse("cannot enter "+dir, "")
 	}
 
+	pid := strconv.Itoa(w.Pid)
+	cand := filepath.Join(dir, snapshotCandidateStem+pid)
+	pay := filepath.Join(dir, snapshotPayloadStem+pid)
+	exempt := filepath.Join(dir, snapshotExemptStem+pid)
+	// A call ended by a signal never reaches the deferred removal below: its exit function does it. It is
+	// given BEFORE the lock is asked for: a signal that came once the lock was held and before the function
+	// was given would release the lock and run nothing, and the call would then write unlocked. The names
+	// carry this process's id, so removing them needs no lock.
+	end := &snapshotEnd{}
+	w.AtExit(end.atExit([]string{cand, pay, exempt}))
+
 	unlock, err := w.Lock(SnapshotLockAt(w, r.snap))
 	if err != nil {
 		r.errf("%sLOCK TIMEOUT: %v. Nothing read or written.\n", snapshotSay, err)
@@ -183,10 +230,6 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 	}
 	defer release()
 
-	pid := strconv.Itoa(w.Pid)
-	cand := filepath.Join(dir, snapshotCandidateStem+pid)
-	pay := filepath.Join(dir, snapshotPayloadStem+pid)
-	exempt := filepath.Join(dir, snapshotExemptStem+pid)
 	defer func() {
 		for _, f := range []string{cand, pay, exempt} {
 			w.FS.Remove(f)
@@ -231,14 +274,14 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 			}
 		}
 		final = snapshotText(lines)
-		if err := w.FS.WriteFile(cand, final, 0o644); err != nil {
+		if err := end.write(func() error { return w.FS.WriteFile(cand, final, 0o644) }); err != nil {
 			return r.refuse("cannot write a candidate beside "+r.snap+": "+err.Error(), "")
 		}
 
 		// The conservation rule, asked only when the candidate lacks a substantive line of the old file.
 		if rel, under := snapshotRootRel(w, r.snap); existed && len(old) > 0 && under && snapshotLostLines(oldLines, lines) > 0 {
 			keep := snapshotSurvivors(staged, oldLines, lines, snapshotSetKeys(call.Ops))
-			if err := w.FS.WriteFile(exempt, keep, 0o644); err != nil {
+			if err := end.write(func() error { return w.FS.WriteFile(exempt, keep, 0o644) }); err != nil {
 				return r.refuse("cannot write beside "+r.snap+": "+err.Error(), "")
 			}
 			res := base.Call(w, snapshotConservationVerb, "--snapshot", rel, "--candidate", cand, "--extra", exempt)
@@ -253,7 +296,7 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		// The stamp rule judges what the candidate added.
 		payload := snapshotPayload(oldLines, lines)
 		added = len(payload)
-		if err := w.FS.WriteFile(pay, snapshotText(payload), 0o644); err != nil {
+		if err := end.write(func() error { return w.FS.WriteFile(pay, snapshotText(payload), 0o644) }); err != nil {
 			return r.refuse("cannot write beside "+r.snap+": "+err.Error(), "")
 		}
 		res := base.Call(w, snapshotBudgetVerb, "--stamps", cand, "--payload", pay)
@@ -324,11 +367,11 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		case len(have) > 0 && have[len(have)-1] != '\n':
 			data = "\n" + staged // another writer left the last line without a newline
 		}
-		if err := w.FS.Append(hist, []byte(data), 0o644); err != nil {
+		if err := end.write(func() error { return w.FS.Append(hist, []byte(data), 0o644) }); err != nil {
 			return r.refuse("cannot append to "+hist+": "+err.Error(), "")
 		}
 	}
-	if err := w.FS.WriteFile(r.snap, final, mode); err != nil {
+	if err := end.write(func() error { return w.FS.WriteFile(r.snap, final, mode) }); err != nil {
 		if staged == "" {
 			return r.refuse("cannot write "+r.snap+": "+err.Error(), "")
 		}

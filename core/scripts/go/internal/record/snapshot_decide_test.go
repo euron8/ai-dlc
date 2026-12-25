@@ -354,6 +354,62 @@ func TestSnapshotReaders(t *testing.T) {
 			t.Errorf("position, %s: %+v", k.label, got)
 		}
 	}
+	// The step file alone, as the resume preflight counts it: only a bullet naming the step file key.
+	for _, k := range []struct {
+		label, text, want string
+		bullets           int
+		names             []string
+		ambiguous         bool
+	}{
+		{"a phase bullet beside the step file bullet is not a second name", head + "- current_phase: implementation\n- current_step_file: steps/dev-loop.md\n", "dev-loop.md", 1, []string{"dev-loop.md"}, false},
+		{"a step bullet that is not the step file key is not counted", head + "- current_step: 4\n- current_step_file: a.md\n", "a.md", 1, []string{"a.md"}, false},
+		{"the key in words, bold and quoted", head + "- **Current Step File**: `steps/a.md` — in wave 2\n", "a.md", 1, []string{"a.md"}, false},
+		{"two bullets, one file", head + "- current_step_file: a.md\n- current-step-file: steps/a.md.\n", "a.md", 2, []string{"a.md"}, false},
+		{"two bullets, two files", head + "- current_step_file: a.md\n- current_step_file: b.md\n", "", 2, []string{"a.md", "b.md"}, true},
+		{"a labelled bullet is not counted", head + "- current_step_file: a.md\n- prior current_step_file: b.md\n", "a.md", 1, []string{"a.md"}, false},
+		{"a bullet in another section is not counted", head + "- x: 1\n## Recent Activity\n- current_step_file: b.md\n", "", 0, nil, false},
+		{"a star bullet is not counted", head + "* current_step_file: a.md\n", "", 0, nil, false},
+		{"the key after the colon is not counted", head + "- note: current_step_file a.md\n", "", 0, nil, false},
+		{"two characters between the words is another key", head + "- current__step_file: a.md\n", "", 0, nil, false},
+		{"a bullet that names no file", head + "- current_step_file:\n", "", 1, nil, false},
+		{"only a phase bullet", head + "- current_phase: implementation\n", "", 0, nil, false},
+	} {
+		got := SnapshotStepFile(SnapshotParse([]byte(k.text)))
+		if got.Name != k.want || got.Bullets != k.bullets || !reflect.DeepEqual(got.Names, k.names) || got.Ambiguous != k.ambiguous {
+			t.Errorf("step file, %s: %+v", k.label, got)
+		}
+	}
+	// The same pair read by the wider reader gives two names: that is the difference the narrow one is for.
+	if got := pos(head + "- current_phase: implementation\n- current_step_file: steps/dev-loop.md\n"); !got.Ambiguous || len(got.Names) != 2 {
+		t.Errorf("the wider reader on a phase bullet beside a step file bullet: %+v", got)
+	}
+	for text, want := range map[string]string{
+		head + "- branch: topic/x\n":                                                         "topic/x",
+		head + "  - **Current_Branch**: `topic/x` (pushed)\n":                                "topic/x",
+		head + "- finalized_branch : main, then gone\n":                                      "main,",
+		head + "- x: 1\n## Recent Activity\n- git_branch: late\n":                            "late",
+		"## Recent Activity\n- branch: late\n" + head + "- branch: early\n":                  "early",
+		head + "- branch:\n- branch: second\n":                                               "",
+		head + "- the branch: main\n## Open Items\n- branch: elsewhere\n":                    "",
+		"- branch: before any section\n" + head + "- x: 1\n":                                 "",
+		head + "- x: 1\n## Recent Activity\n- 2026-01-02T03:04Z gate passed\n- BRANCH: Up\n": "Up",
+	} {
+		if got, ok := SnapshotBranch(SnapshotParse([]byte(text))); got != want || ok != (want != "") {
+			t.Errorf("recorded branch of %q: %q %v", text, got, ok)
+		}
+	}
+	for line, want := range map[string]string{
+		"- branch: main":          "main",
+		"- branch:main":           "main",
+		"* `git_branch`: `a/b` x": "a/b",
+		"- branch: **":            "",
+		"- branches: main":        "",
+		"- note: branch: main":    "",
+	} {
+		if got := SnapshotBranchValue(line); got != want {
+			t.Errorf("branch value of %q: %q", line, got)
+		}
+	}
 	for text, want := range map[string]string{
 		"- sprint_id: 12\n":                   "12",
 		"- **sprint_id:** 12 (b)\n":           "12",

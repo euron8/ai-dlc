@@ -5701,64 +5701,9 @@ Provenance: batch 286, Go unit B1, built on the design the operator signed 2026-
 
 verify: manual
 
-## BL-1407 — the Go hook program's frame: one payload in, the table's rows run, one answer out
-
-**PARTIAL (v0.1422.0).** Batch 286, Go unit H0. Items 1 to 7 are built. Item 8, the follow-up, is open, so the entry stays open, `verify: manual`.
-
-Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/hooks/` (`table.go`, `frame_*.go`, `testdata/`), `core/scripts/go/internal/base/frame_events.go`, `core/scripts/go/cutover/`, `core/scripts/go/internal/jointest/frame_join_test.go`.
-
-Goal, one done condition: the hook program `ai-dlc-hook` answers every harness event the settings template registers with one answer built from the rows of one table, the checks of the later hook units attach to those rows without editing the frame, and the two files that register it are prepared for the switch.
-
-Work list:
-
-1. BUILT. What the harness does, observed in headless sessions and written at the head of `table.go`: exit 2 against another non-zero exit on each event, a hook past its limit, a missing command file, a background process a hook leaves, the `onFailure` field, the cap on context, and what each compaction event does with standard output.
-2. BUILT. The table: 36 rows, the 33 hooks the settings template registers today in its order and a second-phase row for the three checks that may hold or rewrite a call; a test holds the table to the template row for row. A time limit per event from the rows' own bounds (the waits the hook units stated: the advisor gate 315 s, the recover gate 300 s, precompact 60 s, rules-floor 70 s, the in-flight rows 45 s, the ListAgents poll 10 s) and a floor per event; a tool call's limit is 355 s, and a test holds every event's limit to what its rows may wait.
-3. BUILT. The frame: the payload read once and its event taken from it; every matching first-phase row runs, each on its own, and a deny from any of them refuses the call with every reason; second-phase rows then run one at a time on the call as rewritten so far, and the checks among them that hold a call share one wait, the largest of theirs; what a row writes on standard error goes out unchanged; a row that panics, or has not answered five seconds before the event's limit, counts as a deny where the row can deny and as a message elsewhere; a stop that was already held once is let through when the stop check cannot run, and only then; one JSON object per event in the form that event takes, plain text on the two compaction events; a failure of the frame itself exits 2 on a tool call or an unknown event and 1 on every other event.
-4. BUILT. The capture switch (`AI_DLC_HOOK_CAPTURE`, a directory: every payload written as received) and 17 payloads recorded with it from real sessions, scrubbed, plus 6 built from the harness documentation for events and matchers no headless session reaches, kept apart and named so.
-5. BUILT. `base`'s list of the events the frame is registered on, the command text of a registration, and the pattern the kept settings merge owns a command by.
-6. BUILT. Prepared for the switch, under `core/scripts/go/cutover/`: the hook entry file, which passes the event and the payload to `launch` and refuses a tool call when it cannot; and the registrations, one command per event with the table's limit, the tool-call one with `"onFailure": "block"` (item 7). Tests hold both to what the kept settings merge and the kept registration check read.
-7. BUILT. The PreToolUse registration carries `"onFailure": "block"`, and no other event's does (the operator's decision, 2026-12-25: yes, for tool calls only). Once the registrations are installed, a tool call is refused when the hook program is cut off at its limit of 355 s, is missing, or exits 1; without the field each of the three lets the call run. Guards that are slow do not reach the cut-off: the frame itself refuses the call at 350 s (item 3), with or without the field. The field is documented from harness 2.1.295; harness 2.1.294 was observed to ignore it without a message. A test fails when the tool-call registration lacks the field or gives it another value, and when any other event carries it.
-8. OPEN, the follow-up release after this one lands: the one shared shell-command reader in `hooks` that the hook units call; whether the harness records a hook's standard error when the hook exits 0 and prints JSON; and one function for the hold sentence if package `steer` exports none.
-
-Limits: nothing registers or runs the program before the switch, and no row has a check attached, so today it answers "nothing to say" to every payload. The frame's clock starts when the program starts, after any build `launch` does first (2 s here on a machine that had never built Go code). A tool call never waits for a build: an earlier build answers it, and with none `launch` exits 2, which refuses the call. When the program is started with no project around it, package `base` answers exit 2 before the frame runs, whatever the event. On PreCompact a row's message goes to standard error, where the operator does not see it: standard output there is the compaction's instructions. The advisor gate's matcher is matched whole, like every row's; the harness reads that one matcher as an unanchored pattern today, so the row runs for fewer tool names than the hook does. Notification was not reached in a headless session: its exit behaviour is the documentation's, and its payloads are built. The kept settings merge and the kept registration check were not run on the two prepared files; that is the switch's rehearsal.
-
-Step: n/a
-
-Provenance: batch 286, Go unit H0, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
-
-verify: manual
-
-## BL-1403 — the Go package for the pipeline's shared state files
-
-**PARTIAL (v0.1423.0).** Batch 286, Go unit R4. Items 1 to 9 are built. Open: a gate marker left by a hook that a signal ends is not removed, because the World has no exit hook yet (BL-1431); the entry closes when that function is in `record` and its test passes, `verify: manual`.
-
-Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/record/`.
-
-Goal, one done condition: every state file that two or more parts of the pipeline read or write has one Go reader and one Go writer in package `record`, each with its tests, so that no later unit of the rewrite parses such a file itself.
-
-Work list:
-
-1. BUILT. The verb `ai-dlc record gate-slice`: which line ranges of the gate file a gate of one type has to read. For every plan and every refusal tested its output and exit are those of `gate-slice.sh`, compared on the real gate file for all five gate types in both formats.
-2. BUILT. The verbs `ai-dlc record checkpoint open`, `put`, `done`, `list`, `close` and `current`, and the functions the hooks will call (is a gate open or left, leave a gate, record the step, mark a left gate as told). The ledger of one gate and the three markers are each changed under a lock; twenty processes writing at once leave twenty rows.
-3. BUILT. Is a handoff pending, with the key that armed it; the completion stamp; the pause flag, the entry marker and the driver signals; the pipeline flow log with its legend. Asked of the same 33 states, it answers as `ai-dlc-handoff-pending.sh` does.
-4. BUILT. The In-Flight Teammates table read from the snapshot's bytes, with each row's position, and which dispatched teammates are still live.
-5. BUILT. The session transcript: finding it from a session id (exactly one file, and only this project's), its lines, dispatches, usage tokens, the advisor's state and the subagent files.
-6. BUILT. The ledgers: dispatches, stopped teammates, artifact writes and seals, verdict writes, gate metrics; the gate log; the two operator histories' paths and their first creation with a header.
-7. BUILT. The state the hook libraries held: the protected set, the push refusal record, the context window, the context nonce and its marker, the wait lease, the gate-pending markers.
-8. BUILT. The reader of `pipeline-state-paths.json`, the installed version stamp, the update-in-progress marker, the context sensor's state and the compaction log.
-9. BUILT. The table rows that say what replaced `gate-slice.sh`, `gate-checkpoint.sh`, `wfd-start-of.sh` and the eight hook libraries, with a test that every row naming a command names a verb of this package.
-
-Limits: nothing calls the Go yet, so each function is judged by its own tests and by comparison with the shell where the shell is in the tree. The Go differs from the shell on purpose where the shell read a file it could not read as empty or absent: those are now errors or the stricter answer. A malformed consumer `protected-paths.json` protects every path. A live two-field wait lease is read as live.
-
-Step: n/a
-
-Provenance: batch 286, Go unit R4, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
-
-verify: manual
-
 ## BL-1405 — the pipeline snapshot's writer and archive rotation in Go
 
-**PARTIAL (v0.1423.0).** Batch 286, Go unit R2. Items 1 to 5 are built. The entry stays open until the four rules the writer asks exist in Go and one write passes through them end to end, which the unit that builds the last of them shows, `verify: manual`.
+**PARTIAL (v0.1427.0).** Batch 286, Go unit R2. Items 1 to 5 landed in 0.1423.0; items 7 to 9 are built here. The entry stays open until the four rules the writer asks exist in Go and one write passes through them end to end, which the unit that builds the last of them shows, `verify: manual`.
 
 Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/record/` (`snapshot_*.go`, `replaced_r2.go`).
 
@@ -5772,8 +5717,11 @@ Work list:
 4. BUILT. The rows that say what replaces the two scripts, with a test that each names a registered verb.
 5. BUILT. Tests: functions on written text, the verbs on a real temporary repository with the four rules as stand-ins, and the lock with the test binary started as twenty processes.
 6. OPEN. One write through the four rules once they are built in Go.
+7. BUILT. A writer ended by INT, TERM or HUP cleans up as the shell did: its exit function removes the candidate, payload and exempt files, the runner then releases the lock, and from the moment the exit function has run the call writes no file, so nothing it removed comes back and neither the history nor the snapshot is written after the lock is gone.
+8. BUILT. `SnapshotStepFile`: the step file read only from the bullets of Pipeline Position that name the step file key, as `resume-preflight.sh` check 4 counts them. `SnapshotPosition` also counts a bullet naming the step or the phase, so a snapshot that holds a phase bullet beside its step file bullet reads there as two names; the narrow reader gives one.
+9. BUILT. `SnapshotBranch` and `SnapshotBranchValue`: the recorded branch's value, from the first line of Pipeline Position and then of Recent Activity that reads as the recorded branch, as `resume-preflight.sh` check 5 reads it.
 
-Limits: nothing calls the Go yet. The four rules are asked by name and none is built, so a real write ends in exit 2. Rows of the In-Flight table are located by the table reader of this package, so an unpiped line whose cell count differs from the header's is not a row here where the shell counted it. A table row written as free text is compared, like the row operations, with the table's rows only: a line above the header or a line the table reader does not take for a row can carry the same agent id. The lock waits on the real clock. A writer stopped by a signal leaves its lock and its candidate and payload files behind where the shell cleaned up: the next writer breaks the dead lock, and nothing removes the two files (the World has no signal hook). The rotation tells its three files apart by resolved path with letter case folded, so two files that are one under a hard link are not seen as the same file; its re-read before each cut refuses where the file changed under it. A history whose only headings are the seven section names is refused by the rotation, a fresh-start absorb beside it included, where the shell cut at those headings.
+Limits: nothing calls the Go yet. The four rules are asked by name and none is built, so a real write ends in exit 2. Rows of the In-Flight table are located by the table reader of this package, so an unpiped line whose cell count differs from the header's is not a row here where the shell counted it. A table row written as free text is compared, like the row operations, with the table's rows only: a line above the header or a line the table reader does not take for a row can carry the same agent id. The lock waits on the real clock. A writer ended by a signal other than INT, TERM and HUP leaves its lock and its candidate and payload files behind: the next writer breaks the dead lock, and nothing removes the files. A call that moved lines to the history and is ended before it writes the snapshot leaves them in both files, a duplicate and never a loss. The step file and branch readings match the shell preflight on text without these: a carriage return at a line's end (the shell keeps it in the name, the Go drops it), a colon standing between two words of the step file key (the shell counts that bullet, the Go does not), and a blank that is not ASCII (the shell's classes take it as a blank, the Go as part of a word). The rotation has no exit function and its writes are not held back after a signal: one ended between its steps leaves what the shell documents for that step, and a re-run is safe. The rotation tells its three files apart by resolved path with letter case folded, so two files that are one under a hard link are not seen as the same file; its re-read before each cut refuses where the file changed under it. A history whose only headings are the seven section names is refused by the rotation, a fresh-start absorb beside it included, where the shell cut at those headings.
 
 Step: n/a
 

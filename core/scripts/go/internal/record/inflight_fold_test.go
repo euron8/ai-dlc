@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
@@ -89,51 +90,137 @@ func TestInflightParseAdjacentSections(t *testing.T) {
 	}
 }
 
-// inflightCountFS counts the writes to one path.
-type inflightCountFS struct {
-	base.FS
-	path            string
-	writes, appends *int
-}
-
-func (f inflightCountFS) WriteFile(p string, data []byte, mode uint32) error {
-	if p == f.path {
-		*f.writes++
-	}
-	return f.FS.WriteFile(p, data, mode)
-}
-
-func (f inflightCountFS) Append(p string, data []byte, mode uint32) error {
-	if p == f.path {
-		*f.appends++
-	}
-	return f.FS.Append(p, data, mode)
-}
-
-// Raising the pause flag is one empty append and never a write that replaces: a line the stop guard put in
-// the flag, at any moment, stays.
-func TestHandoffPauseRaiseNeverReplaces(t *testing.T) {
+// Raising the pause flag keeps what it holds and gives it the time of now, as the old touch did: the
+// reader of the flag's time sees every raise, and the line the stop guard put in the flag stays.
+func TestHandoffPauseRaiseKeepsTextAndMovesTime(t *testing.T) {
 	w, _ := basetest.World(t)
 	p := HandoffPauseFlagPath(w)
-	writes, appends := 0, 0
-	w.FS = inflightCountFS{FS: w.FS, path: p, writes: &writes, appends: &appends}
-	if err := HandoffPauseRaise(w); err != nil {
+	old := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	for _, text := range []string{"", "kept line\n"} {
+		if err := HandoffPauseClear(w); err != nil {
+			t.Fatal(err)
+		}
+		if err := HandoffPauseRaise(w); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(p); err != nil || len(b) != 0 {
+			t.Fatalf("a first raise: %q %v", b, err)
+		}
+		if text != "" {
+			if err := HandoffPauseRaiseWith(w, text); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+		if err := HandoffPauseRaise(w); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(p); string(b) != text {
+			t.Errorf("flag holding %q: after a raise it holds %q", text, b)
+		}
+		st, err := os.Stat(p)
+		if err != nil || !st.ModTime().After(old.Add(24*time.Hour)) {
+			t.Errorf("flag holding %q: its time after a raise is %v, the old one was %v (%v)", text, st.ModTime(), old, err)
+		}
+	}
+	if names, _ := os.ReadDir(filepath.Dir(p)); len(names) != 1 {
+		t.Errorf("beside the flag: %v, want the flag alone", names)
+	}
+}
+
+// Every writer of the pause flag works under the flag's lock: while another holds it none of them writes.
+func TestHandoffPauseWritersShareOneLock(t *testing.T) {
+	w, _ := basetest.World(t)
+	p := HandoffPauseFlagPath(w)
+	if err := HandoffPauseRaiseWith(w, "kept line\n"); err != nil {
 		t.Fatal(err)
 	}
-	if up, err := HandoffPaused(w); !up || err != nil {
-		t.Fatalf("not up: %v", err)
-	}
-	if err := os.WriteFile(p, []byte("kept line\n"), 0o644); err != nil {
+	old := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	if err := os.Chtimes(p, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := HandoffPauseRaise(w); err != nil {
+	unlock, err := w.Lock(base.LockSpec{Dir: headerLockDir(p)})
+	if err != nil {
 		t.Fatal(err)
 	}
+	for name, write := range map[string]func() error{
+		"raise":      func() error { return HandoffPauseRaise(w) },
+		"raise with": func() error { return HandoffPauseRaiseWith(w, "other\n") },
+		"clear":      func() error { return HandoffPauseClear(w) },
+	} {
+		if err := write(); err == nil {
+			t.Errorf("%s: no error while the lock is held", name)
+		}
+		st, serr := os.Stat(p)
+		if b, _ := os.ReadFile(p); string(b) != "kept line\n" || serr != nil || !st.ModTime().Equal(old) {
+			t.Errorf("%s under a held lock: the flag holds %q, time %v (%v)", name, b, st.ModTime(), serr)
+		}
+	}
+	unlock()
+	if err := HandoffPauseClear(w); err != nil {
+		t.Fatal(err)
+	}
+	if up, err := HandoffPaused(w); up || err != nil {
+		t.Errorf("after a clear: up %v %v", up, err)
+	}
+	// A flag already down is cleared without the lock.
+	unlock, err = w.Lock(base.LockSpec{Dir: headerLockDir(p)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := HandoffPauseClear(w); err != nil {
+		t.Errorf("clearing a flag that is down, while the lock is held: %v", err)
+	}
+	unlock()
+}
+
+// Clearing a flag where no state directory is makes nothing.
+func TestHandoffPauseClearMakesNothing(t *testing.T) {
+	w, _ := basetest.World(t)
+	if err := HandoffPauseClear(w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(OutputDir(w)); err == nil {
+		t.Error("the state directory was made")
+	}
+}
+
+// A flag that is there and cannot be read is an error and stays as it is.
+func TestHandoffPauseRaiseUnreadableFlag(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	w, _ := basetest.World(t)
+	p := HandoffPauseFlagPath(w)
+	if err := HandoffPauseRaiseWith(w, "kept line\n"); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	if err := os.Chtimes(p, old, old); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(p, 0)
+	if err := HandoffPauseRaise(w); err == nil {
+		t.Error("a raise over a flag that cannot be read gave no error")
+	}
+	os.Chmod(p, 0o644)
 	if b, _ := os.ReadFile(p); string(b) != "kept line\n" {
 		t.Errorf("the flag holds %q", b)
 	}
-	if writes != 0 || appends != 2 {
-		t.Errorf("%d replacing writes and %d appends, want 0 and 2", writes, appends)
+	if st, err := os.Stat(p); err != nil || !st.ModTime().Equal(old) {
+		t.Errorf("the flag's time moved to %v (%v)", st.ModTime(), err)
+	}
+	// A flag that cannot be looked at is not "already down": the clear says so.
+	os.Chmod(filepath.Dir(p), 0)
+	err := HandoffPauseClear(w)
+	os.Chmod(filepath.Dir(p), 0o755)
+	if err == nil {
+		t.Error("a clear in a state directory that cannot be searched gave no error")
+	}
+	if up, _ := HandoffPaused(w); !up {
+		t.Error("the flag is gone")
 	}
 }
 
