@@ -297,8 +297,9 @@ names, a plain `FAIL` fires both, and a row that is not failing fires nothing. A
 gate that does not load the check writes no row, so such a FAIL persists until
 another operator turn, or until a gate that loads the check records it not
 failing. The expired entry stays in `pending.md`: the terminal-entry
-archival rule below moves only `RESOLVED` and `OVERRIDDEN` entries, so no step
-moves a `SUPPRESSED` one, and moving it by hand is off-protocol. It also buys
+archival rule below covers only `RESOLVED` and `OVERRIDDEN` entries.
+`retro-close.sh archive-escalations` moves every entry it is given, whatever its
+status, so the lead gives it no `SUPPRESSED` one. Moving one buys
 nothing, even when it was the last entry and `pending.md` is left absent or empty
 beside the archive: when a check's latest row is `FAIL_WAIVED` under a `SUPPRESSED` entry
 found only in `pending-archive.md`, Check 2t judges that entry as it judges a live
@@ -306,6 +307,15 @@ waiver. A waiver of another target fails; one stood down by an in-force
 re-suppression in `pending.md` prints the same `WARN: superseded:` line; any
 other that is not in force fails. An archived `OVERRIDDEN` waiver is still
 acquitted with a `NOTE`.
+
+**A removed suppression still fails.** When a check's latest row is a plain `FAIL`
+that Check 26 adopted under a `SUPPRESSED` entry, `pending.md` must still hold a
+`SUPPRESSED` entry for that `[<catalog>] <check-id>`. With none there, because the
+entry was deleted, archived or rewritten under another status, Check 2t fails and
+names the check, and the archive when it holds the entry. The lead restores the
+entry or moves it back. That clears the FAIL only while the entry is within its
+lifetime; past it, the lead files a NEW entry on fresh authorization, for a
+repaired check too.
 
 **An escalated check is covered the same way.** The `adjudication: llm` checks
 are adopted only through Check 26, whose validator asks the same script

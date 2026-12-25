@@ -24,6 +24,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 | `3` | 3. Write Retro Document | open the retro document written so far in `offset`/`limit` chunks of at most 16 KB and finish its missing sections |
 | `4` | 4. Apply Process Improvements | read Open Items for the improvements applied so far and apply the rest |
 | `4a` | 4a. Close-Out Sweep | read the sweep rows written so far and continue at the first unswept item |
+| `4b` | 4b. Operator-steerability audit, then flow-log rotation (Rule 29 / Rule 25(c)) | read the audit results the retro document carries and run the parts not recorded there, then the rotations not done yet; then go on to section 5b, and append the audit anchor when `_bmad-output/audit-anchors.md` has no entry for this sprint |
 | `5c` | 5c. Pre-Commit Validation Gate | re-run the pre-commit validators named in that section before any commit |
 | `6` | 6. Commit, Push, and PR | check `git status` and `git log` for the commit and push, then resume at the first part not done |
 | `7` | 7. Merge and Next-Sprint Handoff | check the PR state with `gh pr view` before merging |

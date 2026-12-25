@@ -2030,13 +2030,23 @@ opt_take() { # $1 option token  $2 its value -- a sed `-e` value is a script the
 # read as gawk's lexer may read them; the trailing class (not
 # `\b`, which POSIX ERE lacks and arm S12 of validate-shell-portability.sh refuses) keeps
 # `@includes` a near-miss.
+# `system` AS A WORD IS REFUSED WITH OR WITHOUT A PARENTHESIS: BWK awk runs `$0` for a bare one. A DIGIT BEFORE IT DOES
+# NOT MAKE IT PART OF A NAME: awk ends a number at the first letter, so `1system` is a number and then the bare word.
 vad_awk_re() {
-AWK_SYS_RE='system[[:space:]]*\('
+AWK_SYS_RE='system[[:space:]]*\(|(^|[^A-Za-z_])system([^A-Za-z0-9_]|$)'
 AWK_AT_RE='@[[:space:]]*[A-Za-z_][A-Za-z_0-9]*(::[A-Za-z_][A-Za-z_0-9]*)?[[:space:]]*\('
 AWK_DIR_RE='@[[:space:]]*(include|load|namespace)([^A-Za-z0-9_]|$)'
 }
+# EACH PATTERN IS ASKED IN THE RUN'S LOCALE AND AGAIN AS BYTES, and a hit in either refuses: `=~` fails on text the
+# locale cannot decode, which reads as "pattern absent". bash puts the caller's locale back when the function returns.
 awk_prog_refusal() { # $1 an awk program -> AWK_WHY (empty = admitted)
   AWK_WHY=""
+  awk_prog_match "$1"
+  [ -z "$AWK_WHY" ] || return 0
+  local LC_ALL=C
+  awk_prog_match "$1"
+}
+awk_prog_match() { # $1 an awk program -> AWK_WHY set on a hit, left alone otherwise
   if [[ "$1" =~ $AWK_SYS_RE ]]; then AWK_WHY="awk system()"
   elif [[ "$1" =~ $AWK_AT_RE ]]; then AWK_WHY="awk @name() indirect call"
   elif [[ "$1" =~ $AWK_DIR_RE ]]; then AWK_WHY="awk @include/@load/@namespace directive"
@@ -2283,7 +2293,8 @@ seg_check() { # $1 one pipeline segment -> 0 allowed | 1 refused (SEG_KIND, SEG_
   # `--explain-cmd` rather than this predicate alone.
   if [ "$first" = "sed" ]; then
     if [ "$NSCR" -eq 0 ] && [ "$SEDOP_SET" -eq 1 ]; then SCR[0]="$SEDOP"; NSCR=1; fi
-    sed_why="$(sed_scripts_verdict)"
+    # No output means "no writing verb" only from a helper that finished; one that failed did not look.
+    sed_why="$(sed_scripts_verdict)" || sed_why="its script could not be read"
     if [ -n "$sed_why" ]; then
       seg_refuse BADOPT "sed -- $sed_why" || return 1
     fi
@@ -2305,22 +2316,43 @@ seg_check() { # $1 one pipeline segment -> 0 allowed | 1 refused (SEG_KIND, SEG_
 # row, or with changed, dropped or added matches, the fence is STALE as before. shift_form says which commands
 # are eligible, shift_strip what is removed. One older row is evidence too: an `OWED` row for a plain `grep -n`
 # whose recorded output is this fence's own proves the fence once reproduced, so its text is compared directly.
+#
+# A LINE RANGE, `sed -n '<N>p' <file>` OR `sed -n '<N>,<M>p' <file>`, PRINTS NO NUMBER: after a shift it prints OTHER text.
+# So the witness is the recorded text itself. At the pull its lines, whole and in order, are in the file exactly once in
+# the old tree and exactly once in the new one, and `diff` of the two files carries every cited line over, with nothing put
+# between them: a line deleted there and added elsewhere is another line. The validator then accepts the fence while they
+# are in the file exactly once. In none or in two places, it is STALE. Both digests of its row are of the recorded output. An OWED row never
+# acquits one, because it does not say the text was in the file once. Lines are compared as every output here is
+# (norm): blank lines and trailing blanks do not count.
 # AI_DLC_VD_SHIFT_RECORD names the record and AI_DLC_VD_SHIFT_ROOT the tree its file names are relative to; the
 # differential sets both, because its base-side run reads the consumer's artifacts and record from another root.
 #
 # `--shift-text -` reads `<id><TAB><command>` lines on stdin and prints one line each: `<id><TAB><digest of the
-# whole output><TAB><digest of the matched text>`, or `<id><TAB>NOT-ELIGIBLE`. It compares nothing, exit 0.
+# whole output><TAB><digest of the matched text>`, or `<id><TAB>NOT-ELIGIBLE`. It compares nothing, exit 0. A line
+# range is run in the tree AI_DLC_VD_SHIFT_BASE names (this one when unset) and its lines are followed into this one.
 #
 # shift_form: is the command cmd_is_safe JUST passed one whose output is line numbers plus matched text? It reads
 # the segments and option tokens the walker recorded, so a `-n` that is a value, or a word after `--`, is
 # not the option. SHIFT_FORM is `plain`, `context` (-A/-B/-C) or `cut` (`| cut -d: -f1`), and SHIFT_SEG the
-# segment whose output is the uncut text. Refused:
+# segment whose output is the uncut text. The line range above is form `lines`: one segment of exactly the four words
+# `sed -n <range> <file>`, with SHIFT_FILE the file, SHIFT_FROM the first line and SHIFT_WANT the number of lines asked
+# for. A glob character anywhere in it is refused: the pattern can name another file in the other tree. Refused:
 #   - options that change what a line carries or how lines are separated (the list below), and a colour option,
 #     whose escapes hide the number and would leave a number inside the TEXT as the one removed;
 #   - under context, the no-filename options: without file names two files read as one.
 shift_form() { # -> 0 eligible
   local o w
-  SHIFT_FORM=""; SHIFT_SEG=""
+  SHIFT_FORM=""; SHIFT_SEG=""; SHIFT_FILE=""; SHIFT_FROM=0; SHIFT_WANT=0
+  if [ "$CS_N" = 1 ] && [ "${CS_CMD[0]}" = 'sed|' ]; then   # one segment, so SA still holds its words
+    [ "${#SA[@]}" = 4 ] && [ "${SA[1]}" = -n ] || return 1
+    case "${SA[3]}" in ''|-*) return 1 ;; esac
+    case "${CS_SEG[0]}" in *'*'*|*'?'*|*'['*) return 1 ;; esac
+    [[ "${SA[2]}" =~ ^([0-9]{1,9})(,([0-9]{1,9}))?p$ ]] || return 1
+    SHIFT_FROM=$((10#${BASH_REMATCH[1]}))
+    SHIFT_WANT=$((10#${BASH_REMATCH[3]:-${BASH_REMATCH[1]}} - SHIFT_FROM + 1))
+    SHIFT_FILE="${SA[3]}"; SHIFT_FORM=lines
+    return 0
+  fi
   case "$CS_N" in 1|2) ;; *) return 1 ;; esac
   case "${CS_CMD[0]}" in 'grep|'|'git|grep') ;; *) return 1 ;; esac
   o="${CS_OPTS[0]}"
@@ -2348,7 +2380,7 @@ shift_form() { # -> 0 eligible
 # Context output keeps the `:`/`-` marker and the `--` separators, and a line opening with anything but a number
 # (a file name, so several files) is refused.
 shift_strip() {
-  LC_ALL=C awk -v form="$1" '
+  ( LC_ALL=C awk -v form="$1" '
     form == "context" {
       if ($0 == "--") { print; next }
       if (match($0, /^[0-9]+[:-]/)) { print substr($0, RLENGTH); next }
@@ -2357,9 +2389,9 @@ shift_strip() {
     match($0, /^[0-9]+:/) { print substr($0, RLENGTH + 1); next }
     match($0, /:[0-9]+:/) { print substr($0, 1, RSTART) substr($0, RSTART + RLENGTH); next }
     { bad = 1; exit }
-    END { exit (bad || NR == 0) ? 1 : 0 }'
+    END { exit (bad || NR == 0) ? 1 : 0 }' )
 }
-shift_hash() { git -C "$AI_DLC_ROOT" hash-object --stdin 2>/dev/null; }
+shift_hash() { ( git -C "$AI_DLC_ROOT" hash-object --stdin ) 2>/dev/null; }
 shift_digest() { # <form> <normalised output file> -> SH_DIG; 1 = strict
   SH_DIG=""
   shift_strip "$1" < "$2" > "$TMP_EV.strip" || return 1
@@ -2373,6 +2405,20 @@ shift_run() { # <command> -> its normalised output in $TMP_EV.uncut; 1 = strict,
   case "$VX_RC" in ''|*[!0-9]*|137|143) return 2 ;; esac
   [ "$back" = "$STDIN_SENTINEL" ] || return 1
   norm < "$TMP_OUT" > "$TMP_EV.uncut" || return 2
+}
+# shift_once <normalised text file>: 0 when its lines stand together, whole and in order, exactly once in SHIFT_FILE.
+shift_once() {
+  ( cd "$AI_DLC_ROOT" && norm < "$SHIFT_FILE" ) > "$TMP_EV.strip" 2>/dev/null || return 1
+  LC_ALL=C awk -v tf="$1" '
+    FILENAME == tf { T[++k] = $0; next }
+    { F[++n] = $0 }
+    END {
+      for (i = 1; k && i + k - 1 <= n; i++) {
+        for (j = 1; j <= k && (F[i + j - 1] "") == (T[j] ""); j++) ;
+        if (j > k) hits++
+      }
+      exit hits == 1 ? 0 : 1
+    }' "$1" "$TMP_EV.strip"
 }
 # shift_accepts <file> <command>: a STALE pair, its two normalised sides in TMP_NEXP and TMP_NOUT. 0 = a recorded
 # pure line shift; 1 = STALE; 2 = the uncut text could not be measured. Leaves TMP_NEXP and TMP_NOUT as they are.
@@ -2390,7 +2436,8 @@ shift_accepts() {
   # The writer turns a tab in a command or an output into a space, so both are compared that way. An OWED row holds the
   # output joined and cut at 160 COLUMNS, which are characters or bytes by the writer's locale, so the whole joined text
   # goes in and a cut row is one of at least 160 bytes that opens it.
-  rr="$(LC_ALL=C tr '\n\t' '/ ' < "$TMP_NEXP")"; rr="${rr%/}"
+  rr=""
+  [ "$SHIFT_FORM" = lines ] || { rr="$(LC_ALL=C tr '\n\t' '/ ' < "$TMP_NEXP")"; rr="${rr%/}"; }
   hit="$(VS_F="$f" VS_C="${c//$'\t'/ }" VS_D="$rd" VS_R="$rr" LC_ALL=C awk -F'\t' '
     BEGIN { F = ENVIRON["VS_F"]; C = ENVIRON["VS_C"]; D = ENVIRON["VS_D"]; R = ENVIRON["VS_R"] }
     NF == 7 && ($1 == "SHIFTED" || $1 == "OWED") && ($3 "") == (C "") {
@@ -2399,6 +2446,10 @@ shift_accepts() {
     }
     END { print s "|" o + 0 }' "$rec" 2>/dev/null)" || return 1
   [ "$hit" != "|0" ] || return 1
+  if [ "$SHIFT_FORM" = lines ]; then
+    [ "${hit%|*}" = "$rd" ] && shift_once "$TMP_NEXP"
+    return
+  fi
   if [ "$SHIFT_FORM" = cut ]; then
     shift_run "$SHIFT_SEG" || return "$?"
     uncut="$TMP_EV.uncut"
@@ -2409,10 +2460,37 @@ shift_accepts() {
   [ "${hit##*|}" = 1 ] && [ "$SHIFT_FORM" = plain ] || return 1
   shift_digest plain "$TMP_NEXP" && [ "$SH_DIG" = "$got" ]
 }
+# shift_base_run <command>: shift_run in the tree the recorded output came from, refused unless it printed every line asked for.
+shift_base_run() {
+  local AI_DLC_ROOT="${AI_DLC_VD_SHIFT_BASE:-$AI_DLC_ROOT}"
+  shift_run "$1" && [ "$(grep -c '' "$TMP_OUT")" = "$SHIFT_WANT" ]
+}
+# shift_carried: 0 when the cited lines of the base tree's SHIFT_FILE are in no deleted or changed hunk of its `diff` against
+# this tree's, and no hunk adds a line between two of them. The base tree against itself has nothing to follow.
+shift_carried() {
+  local b="${AI_DLC_VD_SHIFT_BASE:-$AI_DLC_ROOT}" rc=0
+  [ ! "$b" -ef "$AI_DLC_ROOT" ] || return 0
+  ( LC_ALL=C diff "$b/$SHIFT_FILE" "$AI_DLC_ROOT/$SHIFT_FILE" ) > "$TMP_EV.strip" 2>/dev/null || rc=$?
+  [ "$rc" = 1 ] || return 1
+  LC_ALL=C awk -v n="$SHIFT_FROM" -v m="$((SHIFT_FROM + SHIFT_WANT - 1))" '
+    /^[0-9]+(,[0-9]+)?[acd][0-9]+(,[0-9]+)?$/ {
+      hunks++; op = $0; gsub(/[0-9,]/, "", op)
+      split(substr($0, 1, index($0, op) - 1), r, ","); lo = r[1] + 0; hi = (r[2] == "" ? r[1] : r[2]) + 0
+      if (op == "a" ? (lo >= n + 0 && lo < m + 0) : (lo <= m + 0 && hi >= n + 0)) lost = 1
+    }
+    END { exit hunks && !lost ? 0 : 1 }' "$TMP_EV.strip"
+}
 # shift_one <id> <command>: one line of --shift-text (the contract above).
 shift_one() {
-  local whole=""
-  if cmd_is_safe "$2" && shift_form && shift_run "$2" && whole="$(shift_hash < "$TMP_EV.uncut")" && [ -n "$whole" ] \
+  local whole="" elig=1
+  cmd_is_safe "$2" && shift_form || elig=0
+  if [ "$elig" = 1 ] && [ "$SHIFT_FORM" = lines ]; then
+    if shift_base_run "$2" && whole="$(shift_hash < "$TMP_EV.uncut")" && [ -n "$whole" ] && shift_once "$TMP_EV.uncut" && shift_carried; then
+      printf '%s\t%s\t%s\n' "$1" "$whole" "$whole"
+    else
+      printf '%s\tNOT-ELIGIBLE\n' "$1"
+    fi
+  elif [ "$elig" = 1 ] && shift_run "$2" && whole="$(shift_hash < "$TMP_EV.uncut")" && [ -n "$whole" ] \
      && { [ "$SHIFT_FORM" != cut ] || shift_run "$SHIFT_SEG"; } && shift_digest "$SHIFT_FORM" "$TMP_EV.uncut"; then
     printf '%s\t%s\t%s\n' "$1" "$whole" "$SH_DIG"
   else
@@ -2536,7 +2614,8 @@ sed_scripts_verdict() { # SCR[0..NSCR) -> the first refusal reason on stdout, or
   local k=0 a=()
   [ "$NSCR" -gt 0 ] || return 0
   while [ "$k" -lt "$NSCR" ]; do a[k]="AI_DLC_SEDSCR_$k=${SCR[k]}"; k=$((k + 1)); done
-  env "${a[@]}" AI_DLC_SEDSCR_N="$NSCR" awk "$SED_AWK"'
+  # The grammar's own characters are all ASCII, so the script is read as bytes: awk stops on a character it cannot convert.
+  env "${a[@]}" LC_ALL=C AI_DLC_SEDSCR_N="$NSCR" awk "$SED_AWK"'
     BEGIN { SQ = sprintf("%c", 39); DQ = sprintf("%c", 34); BS = sprintf("%c", 92); NL = sprintf("%c", 10)
       for (k = 0; k < ENVIRON["AI_DLC_SEDSCR_N"] + 0; k++) {
         v = script_verb(ENVIRON["AI_DLC_SEDSCR_" k])
@@ -2906,7 +2985,7 @@ run_pair() { # $1 file  $2 line  $3 command  $4 the later line that supersedes i
     cmp_why="normalising the actual output failed"
   else
     if [ -n "${AI_DLC_VD_FULL_OUT_DIR:-}" ]; then vd_full_out "$f" "$ln"; fi
-    diff -q "$TMP_NEXP" "$TMP_NOUT" >/dev/null 2>&1 || drc=$?
+    ( diff -q "$TMP_NEXP" "$TMP_NOUT" ) >/dev/null 2>&1 || drc=$?
     case "$drc" in
       0|1) ;;
       *) cmp_why="diff exited ${drc}, which is neither equal nor different" ;;
@@ -2922,7 +3001,9 @@ run_pair() { # $1 file  $2 line  $3 command  $4 the later line that supersedes i
     local src=0
     shift_accepts "$f" "$c" || src=$?
     if [ "$src" -eq 0 ]; then
-      printf 'LINE-SHIFT: %s:%s only the line numbers moved, and the matched text is the text recorded for it:\n      $ %s\n' "$f" "$ln" "$c" >&2
+      local sw='the matched text is the text recorded for it'
+      [ "$SHIFT_FORM" != lines ] || sw='the lines recorded for it are in the file once, at another number'
+      printf 'LINE-SHIFT: %s:%s only the line numbers moved, and %s:\n      $ %s\n' "$f" "$ln" "$sw" "$c" >&2
       return
     elif [ "$src" -eq 2 ]; then
       printf 'UNRUN: %s:%s ran, but the text its line numbers point at could not be read, so it has no verdict:\n      $ %s\n' "$f" "$ln" "$c" >&2
@@ -2958,7 +3039,8 @@ vad_exec() {
 run_one() {
   local c="$1" sent_back=""
   if ! cmd_is_safe "$c"; then
-    printf 'REFUSED %s\n' "$(printf '%s\n' "$REFUSED" | sed '/^[[:space:]]*$/d' | head -1 | sed 's/^[[:space:]]*//')"
+    # Read as bytes: a reason can quote half a character, on which sed stops and prints nothing.
+    printf 'REFUSED %s\n' "$(printf '%s\n' "$REFUSED" | LC_ALL=C sed '/^[[:space:]]*$/d' | head -1 | LC_ALL=C sed 's/^[[:space:]]*//')"
     exit 1
   fi
   vad_exec "$c"

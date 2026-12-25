@@ -5,8 +5,8 @@
 # somewhere Check 35 cannot see them.
 #
 # THE ACCEPTANCE TEST IS THE LAST ONE: the conservation corpus must still contain every
-# substantive line the history held before the rotation. Check 35's corpus is
-# `git ls-files -- '*.md' | xargs cat`, so "wrote the bytes" and "conserved the bytes" are
+# substantive line the history held before the rotation. Check 35's corpus is every line of every tracked
+# `*.md` file (THE READER in validate-snapshot-conservation.sh), so "wrote the bytes" and "conserved the bytes" are
 # different claims and only the second one matters. Measured on the reference consumer: if the
 # history file's content leaves the corpus, destroyed lines go 17 -> 79 against a floor of 40.
 #
@@ -172,10 +172,11 @@ cli_eqv() {
   fi
 }
 
-# The conservation corpus, built exactly the way validate-snapshot-conservation.sh builds it.
-corpus() { ( cd "$PROJ" && git ls-files -z -- '*.md' | xargs -0 cat 2>/dev/null ) \
-             | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sort -u; }
-subst()  { sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$@" | awk 'length($0) >= 20' | sort -u; }
+# The conservation corpus, read, trimmed and sorted the way validate-snapshot-conservation.sh does it. That check compares
+# bytes in every locale, so the corpus, the list it is compared with and the `comm` between them are all under LC_ALL=C.
+corpus() { ( cd "$PROJ" && git ls-files -z -- '*.md' | LC_ALL=C xargs -0 grep -ah -e '' -- 2>/dev/null ) \
+             | LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | LC_ALL=C sort -u; }
+subst()  { LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$@" | awk 'length($0) >= 20' | LC_ALL=C sort -u; }
 
 echo "${NAME}:"
 
@@ -248,8 +249,8 @@ fi
 
 # --- Assertion 4: THE ACCEPTANCE TEST — nothing left the conservation corpus ---------------
 corpus > "$WORK/corpus.after"
-missing="$(comm -23 "$WORK/before.substantive" "$WORK/corpus.after" | wc -l | tr -d ' ')"
-control="$(comm -23 "$WORK/before.substantive" /dev/null | wc -l | tr -d ' ')"
+missing="$(LC_ALL=C comm -23 "$WORK/before.substantive" "$WORK/corpus.after" | wc -l | tr -d ' ')"
+control="$(LC_ALL=C comm -23 "$WORK/before.substantive" /dev/null | wc -l | tr -d ' ')"
 if [ "$missing" -eq 0 ] && [ "$control" -eq "$BEFORE_SUBST" ] && [ "$BEFORE_SUBST" -gt 0 ]; then
   ok "conservation: 0 of ${BEFORE_SUBST} substantive lines absent from the corpus (control against /dev/null: ${control})"
 else
@@ -628,9 +629,9 @@ arm_rew() {
   out="$(IP_ULIM="$ULIM_KIB" bash "$R_" "$w/$HIST_REL" --absorb "$w/$SNAP_REL" --apply 2>&1 >/dev/null)"; rc=$?
   hid=no; cmp -s "$hpre" "$w/$HIST_REL" && hid=yes
   sid=no; cmp -s "$pre" "$w/$SNAP_REL" && sid=yes
-  sort -u "$hpre" > "$w.want"
-  cat "$w/$HIST_REL" "$w/$ARCH_REL" 2>/dev/null | sort -u > "$w.have"
-  lost="$(comm -23 "$w.want" "$w.have" | wc -l | tr -d ' ')"
+  LC_ALL=C sort -u "$hpre" > "$w.want"
+  LC_ALL=C grep -ah -e '' -- "$w/$HIST_REL" "$w/$ARCH_REL" 2>/dev/null | LC_ALL=C sort -u > "$w.have"
+  lost="$(LC_ALL=C comm -23 "$w.want" "$w.have" | wc -l | tr -d ' ')"
   nt="$(tmpcount "$w")"
   MSG="control: history ${hb} (preamble ${pb} + tail ${tb}) archive ${ab}, limit ${lim}; under the limit: rc=${rc} names-rewrite=$(grep -c 'writing the new history failed' <<<"$out") history-identical=${hid} snapshot-identical=${sid} archive=$([ -e "$w/$ARCH_REL" ] && echo yes || echo no) pre-run lines in neither file=${lost} of $(wc -l < "$w.want" | tr -d ' ') temp files left=${nt}"
   [ "$rc" -eq 1 ] && grep -q 'writing the new history failed' <<<"$out" && [ "$hid" = yes ] && [ "$sid" = yes ] \
@@ -1036,8 +1037,8 @@ sweep_one() {  # <N> <L> <dir>: one kill point at limit L; writes <dir>/r.<N>.<L
   # TMPDIR inside the world, as run 1 has: an interrupt reaps this re-run by SIGKILL, which runs no
   # EXIT trap, and its mktemp directory must then be under $WORK, not in the caller's TMPDIR.
   ( cd "$w" && TMPDIR="$w.tmp" bash "$R_" "$HIST_REL" --absorb "$SNAP_REL" --apply ) >/dev/null 2>&1; rc2=$?
-  ( cd "$w" && git ls-files -z -- '*.md' | xargs -0 cat 2>/dev/null ) | sort -u > "$w.corpus"
-  miss="$(comm -23 "$d/want" "$w.corpus" | wc -l | tr -d ' ')"
+  ( cd "$w" && git ls-files -z -- '*.md' | LC_ALL=C xargs -0 grep -ah -e '' -- 2>/dev/null ) | LC_ALL=C sort -u > "$w.corpus"
+  miss="$(LC_ALL=C comm -23 "$d/want" "$w.corpus" | wc -l | tr -d ' ')"
   heq=no; cmp -s "$w/$HIST_REL" "$EXPECT" && heq=yes
   # The trap wrote each point's command text into its counter file.
   at="$(tr -s ' \t' '__' < "$c/$N" 2>/dev/null | cut -c1-60)"
@@ -1088,7 +1089,7 @@ arm_sweep() {
   fi
   d="$(mktemp -d "$WORK/sweep.XXXXXX")" || { MSG="sweep dir failed"; return 1; }
   # The pre-run lines: the template's history and snapshot, the same for every kill point.
-  sort -u "$TMPL/above/$HIST_REL" "$TMPL/above/$SNAP_REL" > "$d/want" && [ -s "$d/want" ] \
+  LC_ALL=C sort -u "$TMPL/above/$HIST_REL" "$TMPL/above/$SNAP_REL" > "$d/want" && [ -s "$d/want" ] \
     || { MSG="cannot list the pre-run lines"; return 1; }
   # The counted unkilled run (N = 0 never matches a point and never kills): rc 0, a clean rotation,
   # and T traced points, which must be the dense numbers 1..T (the counter's own proof).
@@ -1175,9 +1176,9 @@ arm_staged() {
   o2="$(bash "$R_" "$w/$HIST_REL" --apply 2>&1)"; rc2=$?
   trk1=no; tracked "$w" "$ARCH_REL" && trk1=yes
   heq=no; cmp -s "$w/$HIST_REL" "$EXPECT" && heq=yes
-  sort -u "$hpre" > "$w.want"
-  ( cd "$w" && git ls-files -z -- '*.md' | xargs -0 cat 2>/dev/null ) | sort -u > "$w.corpus"
-  miss="$(comm -23 "$w.want" "$w.corpus" | wc -l | tr -d ' ')"
+  LC_ALL=C sort -u "$hpre" > "$w.want"
+  ( cd "$w" && git ls-files -z -- '*.md' | LC_ALL=C xargs -0 grep -ah -e '' -- 2>/dev/null ) | LC_ALL=C sort -u > "$w.corpus"
+  miss="$(LC_ALL=C comm -23 "$w.want" "$w.corpus" | wc -l | tr -d ' ')"
   # (2) an already-cut history with an untracked archive.
   local w2 o3 rc3 trk2 trk3 heq2
   # The state of that run is expect_above's world: copy it instead of rotating a second fresh world.

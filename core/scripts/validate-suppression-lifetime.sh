@@ -122,11 +122,34 @@
 #     Resolution reads a table of every entry in this file AND in `pending-archive.md` beside
 #     it, built BEFORE the entry loop, so an entry's waiver may sit above or below it, or be
 #     archived. Every other FAIL_WAIVED row is FAIL to that arm.
+# A REMOVED SUPPRESSION
+# The expiry arm reads SUPPRESSED entries, so an entry deleted, or rewritten RESOLVED with its fields
+# gone, leaves it nothing to read while the check stays red. The metrics row still tells: gate_run.py
+# writes `"verdict":"FAIL"` with `"evidence":"verdict.json"` only after Check 26 adopted that FAIL, and
+# Check 26 adopts a plain FAIL only under an in-force SUPPRESSED entry for the same (catalog, check). A
+# failure nobody suppressed closes no gate and writes no row. So when the LATEST row of a (catalog, check)
+# is such a FAIL, this file must hold a SUPPRESSED entry for that target; with one, the arms on that entry
+# judge it (its shape, its lifetime, its supersession), and with none section 6c fails the row.
+#   - Its lifetime left with the entry, so removal fails within the lifetime too, as an unresolvable
+#     waiver_id does. Restoring the entry clears the FAIL only while the entry is within its lifetime: past
+#     it the expiry arm fires instead, and a NEW entry on fresh authorization is owed, for a repaired check
+#     too, until a gate records it not failing.
+#   - An entry in the archive does not count, because --in-force never reads the archive. retro-close.sh
+#     archive-escalations moves whatever entry it is given, whatever its status, so one can be there: the
+#     FAIL then names the archive, and the lead moves the entry back.
+#   - An entry edited IN PLACE is not seen: an expiry raised after it ran out, or an authorization moved later,
+#     reads as an entry that always said so. No row records what the entry said when it covered the gate.
+#   - A check the catalog no longer carries is named in a NOTE and not failed: no gate will write it a newer
+#     row, and a SUPPRESSED entry naming it is itself refused, so a FAIL here could never be cleared.
+#   - A FAIL row carrying any other evidence was not written by that path and proves no suppression. It
+#     is not judged here. The match is the whole evidence value, never a suffix of a path.
+#   - An absent or blank pending.md with no archive beside it does not exit through EXAMINED NOTHING while
+#     a latest row is FAIL_WAIVED or such a FAIL: removing the LAST entry must buy nothing either.
 # TWO KEYS, AND WHICH ONE JOINS. `short` (the header cut to 92 characters) remains the key of
 # every MESSAGE and every `--baseline` line, unchanged, so no baseline on disk moves. The waiver
 # join uses `wkey`, the FULL header stripped as above, because a 92-character prefix is not the
 # spelling the producer copies and two entries sharing a prefix would be one waiver. The join is
-# on BYTES after jstr() decodes the row's JSON escapes (section 4): a producer writing `\u2014`
+# on BYTES after jstr() decodes the row's JSON escapes (section 2b): a producer writing `\u2014`
 # for an em dash, or `\"` inside the id, yields the header's own bytes and resolves. An id holding
 # a control-character escape or a lone surrogate stays undecoded, matches nothing and fails closed
 # as unresolvable.
@@ -175,7 +198,7 @@
 # target, then supersession, then in force). That holds when E was the LAST entry too: in the gate
 # mode a pending.md left ABSENT or BLANK beside an existing pending-archive.md is read as holding no
 # entry and section 6c still runs; only with no archive beside it does such a file exit 0 with
-# EXAMINED NOTHING. An archive path that exists and is not a readable regular file is REFUSED (exit
+# EXAMINED NOTHING, and then only when no latest row needs an entry (A REMOVED SUPPRESSION above). An archive path that exists and is not a readable regular file is REFUSED (exit
 # 2) in the gate mode, as validate-escalation-resolution.sh refuses it. No hook guards that write
 # (remediators are denied edits to pending.md by ai-dlc-gate-remediation-guard.sh; the lead is not),
 # and the off-protocol rule itself still has no enforcer of its own; what it no longer has is a
@@ -238,7 +261,7 @@
 #
 # EXIT
 #   0  no suppression is past its expiry on a still-failing check, and no terminal entry
-#      closes a still-failing check; or there is nothing in scope; or (--in-force) the
+#      closes a still-failing check, and no adopted FAIL has lost its suppression; or there is nothing in scope; or (--in-force) the
 #      escalations file was read and the in-force rows, possibly none, were printed
 #   1  a violation above, a malformed SUPPRESSED entry, suppression fields on an
 #      entry that does not classify as SUPPRESSED, or an inline entry whose span carries
@@ -397,19 +420,126 @@ if [ "$IN_FORCE" -ne 1 ]; then
   fi
   [ -f "$ARCHIVE" ] && SL_ARCH_GATE=1
 fi
+# SITED ABOVE THE EARLY EXITS: a suppression removed as the LAST entry leaves the file absent or
+# blank, and only the metrics still say it was there (header, "A REMOVED SUPPRESSION").
+
+# ---- 2. Locate gate-metrics (optional; the shape arm runs without it) -------
+# Every candidate is anchored on the RESOLVED ROOT and none on the process cwd. A
+# cwd-relative candidate ahead of the root one counted a suppression's lifetime against
+# whichever project the caller was STANDING IN: the reference consumer's pre-push runs the
+# fixture suite from its own root, where a real 348-line timeline exists, so the seeded
+# 2-gate file under AI_DLC_PROJECT_ROOT was ignored, the seeded entry read expired, and
+# gate-remediation-deny failed 18 assertions there while passing from a root carrying no
+# metrics file. Same shape as validate-snapshot-conservation.sh's loop.
+if [ -z "$GATE_METRICS" ]; then
+  for cand in \
+      "$AI_DLC_ROOT/_bmad-output/implementation-artifacts/gate-metrics.jsonl" \
+      "$AI_DLC_ROOT/docs/_bmad-output/implementation-artifacts/gate-metrics.jsonl" \
+      "$AI_DLC_ROOT/_bmad-output/gate-metrics.jsonl"; do
+    [ -f "$cand" ] && { GATE_METRICS="$cand"; break; }
+  done
+fi
+
+# ---- 2b. Reading a metrics row ---------------------------------------------
+# BOTH JSON SPACINGS, BECAUSE THE REAL FILE CARRIES BOTH. Measured on the reference
+# consumer's gate-metrics.jsonl: 337 of 723 rows are written `"check":"1"` and 386 are
+# written `"check": "1"`. The emitter is a lead writing a line per check per gate, and the
+# two spellings track which session wrote them. A per-field regex anchored to one spacing
+# reads 47% of the corpus and reports clean over the rest — the fail-open direction, and
+# the same grammar-variance class that made an earlier check report "no routing record"
+# against a live snapshot. Every field is read through jstr(), which tolerates whitespace
+# on both sides of the colon; no offset arithmetic on RSTART, because the prefix length
+# is exactly what varies.
+#
+# jstr() DECODES the value's JSON escapes, because the producer writes JSON: gate_run.py's json.dumps
+# keeps ensure_ascii, so an em dash in a waiver id is on disk as `\u2014`. `\"` `\\` `\/` become their
+# character and `\uXXXX` (a surrogate pair joined) becomes its UTF-8 bytes. A control character
+# (below U+0020, `\n` `\t` and the rest) and a lone surrogate stay as their escape text: no `## `
+# header can hold either, and the reader's own records are tab- and newline-delimited, so such an id
+# names no entry and fails closed with the unresolvable-waiver FAIL, which prints it. Every awk that
+# loads JSTR_AWK runs under LC_ALL=C, where `%c` of 0..255 is that one byte in every awk. The two
+# awk joins on the waiver key (sl_lookup, sl_superseder) run under LC_ALL=C too: in a UTF-8 locale
+# macOS awk compares strings by collation, which reads an em dash and U+2500 as EQUAL.
+JSTR_AWK='
+  function jhex(h,   i, n) {
+    n = 0
+    for (i = 1; i <= 4; i++) n = n * 16 + index("0123456789abcdef", tolower(substr(h, i, 1))) - 1
+    return n
+  }
+  function jutf8(n) {
+    if (n < 128) return sprintf("%c", n)
+    if (n < 2048) return sprintf("%c%c", 192 + int(n / 64), 128 + n % 64)
+    if (n < 65536) return sprintf("%c%c%c", 224 + int(n / 4096), 128 + int(n / 64) % 64, 128 + n % 64)
+    return sprintf("%c%c%c%c", 240 + int(n / 262144), 128 + int(n / 4096) % 64, 128 + int(n / 64) % 64, 128 + n % 64)
+  }
+  function junesc(s,   o, i, n, c, e, h, lo) {
+    o = ""; n = length(s); i = 1
+    while (i <= n) {
+      c = substr(s, i, 1)
+      if (c != "\\" || i == n) { o = o c; i++; continue }
+      e = substr(s, i + 1, 1)
+      if (e == "\"" || e == "\\" || e == "/") { o = o e; i += 2; continue }
+      h = substr(s, i + 2, 4)
+      if (e != "u" || h !~ /^[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/) { o = o c e; i += 2; continue }
+      c = jhex(h)
+      if (c >= 55296 && c < 56320 && substr(s, i + 6, 2) == "\\u" && substr(s, i + 8, 4) ~ /^[dD][c-fC-F][0-9A-Fa-f][0-9A-Fa-f]$/) {
+        lo = jhex(substr(s, i + 8, 4))
+        o = o jutf8(65536 + (c - 55296) * 1024 + (lo - 56320)); i += 12; continue
+      }
+      if (c < 32 || (c >= 55296 && c < 57344)) { o = o substr(s, i, 6); i += 6; continue }
+      o = o jutf8(c); i += 6
+    }
+    return o
+  }
+  function jstr(line, key,   re, s) {
+    re = "\"" key "\"[[:space:]]*:[[:space:]]*\"([^\"\\\\]|\\\\.)*\""
+    if (!match(line, re)) return ""
+    s = substr(line, RSTART, RLENGTH)
+    sub(/^"[^"]*"[[:space:]]*:[[:space:]]*"/, "", s)
+    sub(/"$/, "", s)
+    return junesc(s)
+  }
+'
+
+# waived_latest -> one line per (catalog, check) whose LATEST row is FAIL_WAIVED, or a FAIL Check 26
+# adopted under a suppression (evidence exactly `verdict.json`; header, "A REMOVED SUPPRESSION"):
+#   <catalog>\t<check>\t<ts>\t<verdict>\t<waiver_id>
+# The waiver_id is LAST because it can be empty. The population of section 6c. Latest-per-key by the rule latest_verdict
+# applies, so the two can never disagree about which row a check's verdict is.
+waived_latest() {
+  [ -n "$GATE_METRICS" ] && [ -f "$GATE_METRICS" ] || return 0
+  LC_ALL=C awk "$JSTR_AWK"'
+    {
+      c = jstr($0, "check"); if (c == "") next
+      g = jstr($0, "catalog"); if (g == "") g = "core"
+      k = g "\t" c
+      t = jstr($0, "ts")
+      if (!(k in bt) || t >= bt[k]) { bt[k] = t; bv[k] = jstr($0, "verdict"); bw[k] = jstr($0, "waiver_id"); be[k] = jstr($0, "evidence") }
+    }
+    END { for (k in bt) if (bv[k] == "FAIL_WAIVED" || (bv[k] == "FAIL" && be[k] == "verdict.json")) print k "\t" bt[k] "\t" bv[k] "\t" bw[k] }
+  ' "$GATE_METRICS" | sort
+}
+
+# The gate mode's section 6c rows, read here because the two early exits below ask whether there are any.
+# The query modes never judge them.
+WAIVED_ROWS=""
+[ "$IN_FORCE" -eq 1 ] || WAIVED_ROWS="$(waived_latest)"
+SL_JUDGE_EMPTY=0; SL_EMPTY_WHY=""
+[ -n "$WAIVED_ROWS" ] && { SL_JUDGE_EMPTY=1; SL_EMPTY_WHY="$GATE_METRICS records a check let through under an entry; that is still judged"; }
+[ "$SL_ARCH_GATE" -eq 1 ] && { SL_JUDGE_EMPTY=1; SL_EMPTY_WHY="the archive $ARCHIVE exists; its FAIL_WAIVED waivers are still judged"; }
 # No escalations file is a legitimate clean state — nothing to adjudicate — unless the gate mode found
-# an archive beside it, in which case pending.md is read as /dev/null and section 6c still runs.
+# an archive beside it or a latest row that needs an entry, in which case pending.md is read as /dev/null and section 6c still runs.
 SL_MAIN="$ESCALATIONS"
 if [ ! -f "$ESCALATIONS" ]; then
   if [ "$IN_FORCE" -eq 1 ]; then
     echo "IN-FORCE: entries_scanned=0 suppressed=0 in_force=0 -- no escalations file ($ESCALATIONS)." >&2
     exit 0
   fi
-  if [ "$SL_ARCH_GATE" -ne 1 ]; then
+  if [ "$SL_JUDGE_EMPTY" -ne 1 ]; then
     echo "OK: EXAMINED NOTHING — entries_scanned=0 suppressed=0 terminal_naming_check=0 malformed_attempt=0 -- no escalations file ($ESCALATIONS)."
     exit 0
   fi
-  echo "NOTE: no escalations file ($ESCALATIONS), but the archive $ARCHIVE exists; its FAIL_WAIVED waivers are still judged." >&2
+  echo "NOTE: no escalations file ($ESCALATIONS), but $SL_EMPTY_WHY." >&2
   SL_MAIN=/dev/null
 fi
 # A file holding no non-whitespace byte is the absent state and says so -- in the gate mode
@@ -423,16 +553,16 @@ fi
 # read of it would fail and be swallowed. Unreadable is the mode bit AND the status
 # together, so a caller that CAN read a mode-000 file is not refused on the bit alone.
 #
-# BESIDE AN ARCHIVE the gate mode does not exit here: a blank pending.md is read as holding no entry
-# and section 6c judges the archive's waivers, as it does for an absent one above.
-grep -q '[^[:space:]]' "$SL_MAIN" 2>/dev/null
+# BESIDE AN ARCHIVE, or with a latest row that needs an entry, the gate mode does not exit here: a blank
+# pending.md is read as holding no entry and section 6c runs, as it does for an absent one above.
+( grep -q '[^[:space:]]' "$SL_MAIN" ) 2>/dev/null
 SL_BLANK_RC=$?
 if [ "$IN_FORCE" -ne 1 ] && [ "$SL_BLANK_RC" -eq 1 ]; then
-  if [ "$SL_ARCH_GATE" -ne 1 ]; then
+  if [ "$SL_JUDGE_EMPTY" -ne 1 ]; then
     echo "OK: EXAMINED NOTHING — entries_scanned=0 suppressed=0 terminal_naming_check=0 malformed_attempt=0 -- escalations file present but empty ($ESCALATIONS)."
     exit 0
   fi
-  [ "$SL_MAIN" = /dev/null ] || echo "NOTE: escalations file present but empty ($ESCALATIONS), but the archive $ARCHIVE exists; its FAIL_WAIVED waivers are still judged." >&2
+  [ "$SL_MAIN" = /dev/null ] || echo "NOTE: escalations file present but empty ($ESCALATIONS), but $SL_EMPTY_WHY." >&2
 fi
 if [ "$SL_BLANK_RC" -gt 1 ]; then
   if [ ! -r "$ESCALATIONS" ]; then
@@ -475,23 +605,6 @@ if [ "$CATALOG_N" -lt 2 ]; then
   echo "      That is a parse failure, not a small catalog. Refusing to validate against" >&2
   echo "      a catalog this script did not read." >&2
   exit 2
-fi
-
-# ---- 2. Locate gate-metrics (optional; the shape arm runs without it) -------
-# Every candidate is anchored on the RESOLVED ROOT and none on the process cwd. A
-# cwd-relative candidate ahead of the root one counted a suppression's lifetime against
-# whichever project the caller was STANDING IN: the reference consumer's pre-push runs the
-# fixture suite from its own root, where a real 348-line timeline exists, so the seeded
-# 2-gate file under AI_DLC_PROJECT_ROOT was ignored, the seeded entry read expired, and
-# gate-remediation-deny failed 18 assertions there while passing from a root carrying no
-# metrics file. Same shape as validate-snapshot-conservation.sh's loop.
-if [ -z "$GATE_METRICS" ]; then
-  for cand in \
-      "$AI_DLC_ROOT/_bmad-output/implementation-artifacts/gate-metrics.jsonl" \
-      "$AI_DLC_ROOT/docs/_bmad-output/implementation-artifacts/gate-metrics.jsonl" \
-      "$AI_DLC_ROOT/_bmad-output/gate-metrics.jsonl"; do
-    [ -f "$cand" ] && { GATE_METRICS="$cand"; break; }
-  done
 fi
 
 # ---- 3. Extract one record per entry ---------------------------------------
@@ -681,66 +794,6 @@ case "$SL_TABLE" in *"$US@DP-"*)
 esac
 
 # ---- 4. Gate timeline from the metrics -------------------------------------
-# BOTH JSON SPACINGS, BECAUSE THE REAL FILE CARRIES BOTH. Measured on the reference
-# consumer's gate-metrics.jsonl: 337 of 723 rows are written `"check":"1"` and 386 are
-# written `"check": "1"`. The emitter is a lead writing a line per check per gate, and the
-# two spellings track which session wrote them. A per-field regex anchored to one spacing
-# reads 47% of the corpus and reports clean over the rest — the fail-open direction, and
-# the same grammar-variance class that made an earlier check report "no routing record"
-# against a live snapshot. Every field is read through jstr(), which tolerates whitespace
-# on both sides of the colon; no offset arithmetic on RSTART, because the prefix length
-# is exactly what varies.
-#
-# jstr() DECODES the value's JSON escapes, because the producer writes JSON: gate_run.py's json.dumps
-# keeps ensure_ascii, so an em dash in a waiver id is on disk as `\u2014`. `\"` `\\` `\/` become their
-# character and `\uXXXX` (a surrogate pair joined) becomes its UTF-8 bytes. A control character
-# (below U+0020, `\n` `\t` and the rest) and a lone surrogate stay as their escape text: no `## `
-# header can hold either, and the reader's own records are tab- and newline-delimited, so such an id
-# names no entry and fails closed with the unresolvable-waiver FAIL, which prints it. Every awk that
-# loads JSTR_AWK runs under LC_ALL=C, where `%c` of 0..255 is that one byte in every awk. The two
-# awk joins on the waiver key (sl_lookup, sl_superseder) run under LC_ALL=C too: in a UTF-8 locale
-# macOS awk compares strings by collation, which reads an em dash and U+2500 as EQUAL.
-JSTR_AWK='
-  function jhex(h,   i, n) {
-    n = 0
-    for (i = 1; i <= 4; i++) n = n * 16 + index("0123456789abcdef", tolower(substr(h, i, 1))) - 1
-    return n
-  }
-  function jutf8(n) {
-    if (n < 128) return sprintf("%c", n)
-    if (n < 2048) return sprintf("%c%c", 192 + int(n / 64), 128 + n % 64)
-    if (n < 65536) return sprintf("%c%c%c", 224 + int(n / 4096), 128 + int(n / 64) % 64, 128 + n % 64)
-    return sprintf("%c%c%c%c", 240 + int(n / 262144), 128 + int(n / 4096) % 64, 128 + int(n / 64) % 64, 128 + n % 64)
-  }
-  function junesc(s,   o, i, n, c, e, h, lo) {
-    o = ""; n = length(s); i = 1
-    while (i <= n) {
-      c = substr(s, i, 1)
-      if (c != "\\" || i == n) { o = o c; i++; continue }
-      e = substr(s, i + 1, 1)
-      if (e == "\"" || e == "\\" || e == "/") { o = o e; i += 2; continue }
-      h = substr(s, i + 2, 4)
-      if (e != "u" || h !~ /^[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/) { o = o c e; i += 2; continue }
-      c = jhex(h)
-      if (c >= 55296 && c < 56320 && substr(s, i + 6, 2) == "\\u" && substr(s, i + 8, 4) ~ /^[dD][c-fC-F][0-9A-Fa-f][0-9A-Fa-f]$/) {
-        lo = jhex(substr(s, i + 8, 4))
-        o = o jutf8(65536 + (c - 55296) * 1024 + (lo - 56320)); i += 12; continue
-      }
-      if (c < 32 || (c >= 55296 && c < 57344)) { o = o substr(s, i, 6); i += 6; continue }
-      o = o jutf8(c); i += 6
-    }
-    return o
-  }
-  function jstr(line, key,   re, s) {
-    re = "\"" key "\"[[:space:]]*:[[:space:]]*\"([^\"\\\\]|\\\\.)*\""
-    if (!match(line, re)) return ""
-    s = substr(line, RSTART, RLENGTH)
-    sub(/^"[^"]*"[[:space:]]*:[[:space:]]*"/, "", s)
-    sub(/"$/, "", s)
-    return junesc(s)
-  }
-'
-
 # Distinct gate events, ascending. One gate emits many per-check rows sharing a `ts`.
 GATE_TS=""
 if [ -n "$GATE_METRICS" ] && [ -f "$GATE_METRICS" ]; then
@@ -810,24 +863,6 @@ latest_verdict() {
     }
     END { print bestv "\t" bestt "\t" bestw }
   ' "$GATE_METRICS"
-}
-
-# waived_latest -> one line per (catalog, check) whose LATEST row is FAIL_WAIVED:
-#   <catalog>\t<check>\t<ts>\t<waiver_id>
-# The population of the waiver arm in section 6c. Latest-per-key by the rule latest_verdict
-# applies, so the two can never disagree about which row a check's verdict is.
-waived_latest() {
-  [ -n "$GATE_METRICS" ] && [ -f "$GATE_METRICS" ] || return 0
-  LC_ALL=C awk "$JSTR_AWK"'
-    {
-      c = jstr($0, "check"); if (c == "") next
-      g = jstr($0, "catalog"); if (g == "") g = "core"
-      k = g "\t" c
-      t = jstr($0, "ts")
-      if (!(k in bt) || t >= bt[k]) { bt[k] = t; bv[k] = jstr($0, "verdict"); bw[k] = jstr($0, "waiver_id") }
-    }
-    END { for (k in bt) if (bv[k] == "FAIL_WAIVED") print k "\t" bt[k] "\t" bw[k] }
-  ' "$GATE_METRICS" | sort
 }
 
 # sl_lookup <waiver-id> -> 0 and LK_STATUS LK_SUPPCAT LK_SUPP LK_SRC (P or A) LK_EXPIRES LK_AUTHTS
@@ -946,7 +981,7 @@ if [ -n "$BASELINE" ]; then
   fi
   BASELINE_KEYS="$(grep -v '^[[:space:]]*#' "$BASELINE" | grep -v '^[[:space:]]*$' || true)"
 fi
-baselined() { [ -n "$BASELINE_KEYS" ] && grep -qxF "$1" <<<"$BASELINE_KEYS"; }
+baselined() { [ -n "$BASELINE_KEYS" ] && ( grep -qxF "$1" ) <<<"$BASELINE_KEYS"; }
 
 # ---- 6. Adjudicate ---------------------------------------------------------
 bad=0
@@ -966,6 +1001,7 @@ matched_baseline=""
 in_force_n=0
 unresolved_n=0
 waivers_n=0
+SL_TARGETS="|"   # every `<catalog>/<check>` a SUPPRESSED entry of this file names; section 6c reads it
 while IFS="$US" read -r header status supp expires authts named suppcat authline wkey _src iline imal; do
   [ -n "${header:-}" ] || continue
 
@@ -1016,6 +1052,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
   case "${status:-}" in
     SUPPRESSED)
       suppressed_n=$((suppressed_n + 1))
+      SL_TARGETS="$SL_TARGETS${suppcat:-core}/$supp|"
       # --- shape ---
       malformed=""
       [ -n "$supp" ]    || malformed="$malformed **Suppresses:**"
@@ -1050,7 +1087,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
         echo "      supersedes nothing. Write the timestamp of the operator turn that authorized it." >&2
         continue
       fi
-      if ! grep -qxF "$supp" <<<"$CATALOG"; then
+      if ! ( grep -qxF "$supp" ) <<<"$CATALOG"; then
         unknown_n=$((unknown_n + 1))
         bad=$((bad + 1))
         echo "FAIL: **Suppresses:** names '$supp', which is not a check in the catalog." >&2
@@ -1151,7 +1188,7 @@ while IFS="$US" read -r header status supp expires authts named suppcat authline
       IFS=',' read -ra ids <<<"$named"
       for id in "${ids[@]:-}"; do
         [ -n "${id:-}" ] || continue
-        grep -qxF "$id" <<<"$CATALOG" || continue
+        ( grep -qxF "$id" ) <<<"$CATALOG" || continue
         # `core` is not a default here, it is the only answer this arm can mean. The id
         # reached this line by surviving the CATALOG membership test on the line above,
         # and CATALOG is derived from THIS distribution's enforcement-map -- so a prose
@@ -1234,15 +1271,44 @@ if [ "$IN_FORCE" -eq 1 ]; then
   exit 0
 fi
 
-# ---- 6c. Every FAIL_WAIVED latest row names a waiver that resolves ----------
+# ---- 6c. Every FAIL_WAIVED latest row names a waiver that resolves, and every adopted FAIL keeps its suppression
 # Header, "THE WAIVED VERDICT". The population is the latest row per (catalog, check); the
 # join is rules.waiver_id's exact equality against every entry's `wkey`, read from the pre-pass
 # table. An id resolving only in the sibling `pending-archive.md` is named in a NOTE, never
 # silently; an archived OVERRIDDEN waiver is acquitted there, an archived SUPPRESSED one judged.
 waived_n=0
-WAIVED_ROWS="$(waived_latest)"
-while IFS="$(printf '\t')" read -r wcat wcheck wts wid; do
+adopted_n=0
+while IFS="$(printf '\t')" read -r wcat wcheck wts wv wid; do
   [ -n "${wcheck:-}" ] || continue
+  # An adopted FAIL (header, "A REMOVED SUPPRESSION"): any SUPPRESSED entry here for its target is judged by
+  # the entry loop, so the one question left is whether there is one.
+  if [ "$wv" = FAIL ]; then
+    adopted_n=$((adopted_n + 1))
+    case "$SL_TARGETS" in *"|$wcat/$wcheck|"*) continue ;; esac
+    if ! ( grep -qxF "$wcheck" ) <<<"$CATALOG"; then
+      echo "NOTE: check '$wcheck' [$wcat] is recorded FAIL at ts $wts under a suppression that is gone, and the" >&2
+      echo "      catalog $ENFORCEMENT_MAP no longer carries that check. Not adjudicated." >&2
+      continue
+    fi
+    # In the archive? The table's archive rows, by the target test the archived waiver takes below.
+    warch="$(C="$wcheck" G="$wcat" LC_ALL=C awk -F "$US" '
+      $10 "" == "A" && $2 "" == "SUPPRESSED" && $3 "" == ENVIRON["C"] "" && ($7 == "" ? "core" : $7 "") == ENVIRON["G"] "" { h = $9 }
+      END { print h }' <<<"$SL_TABLE")"
+    bad=$((bad + 1))
+    echo "FAIL: check '$wcheck' [$wcat] is recorded FAIL at ts $wts and let through under a suppression that is gone." >&2
+    echo "      VIOLATION check '$wcheck' [$wcat]: no SUPPRESSED entry in $ESCALATIONS names it." >&2
+    echo "      Check 26 adopts a plain FAIL only under an in-force SUPPRESSED entry for the check, so one" >&2
+    echo "      stood at that gate and was since deleted, moved or rewritten under another status. That does" >&2
+    echo "      not close a failing check. Source: $GATE_METRICS" >&2
+    if [ -n "$warch" ]; then
+      # Opens with VIOLATION, as the line above: the gate's REMEDY carries only lines that open with such a token.
+      echo "      VIOLATION the archive holds its entry, the lead moves it back: $ARCHIVE, '$(printf '%s' "$warch" | cut -c1-92)'" >&2
+    fi
+    echo "      The lead restores the entry; that clears this FAIL only while the entry is within its lifetime. Past" >&2
+    echo "      it, the lead files a NEW SUPPRESSED entry for [$wcat] $wcheck on fresh operator authorization, also when" >&2
+    echo "      the check is already repaired: the FAIL stands until a gate records the check not failing." >&2
+    continue
+  fi
   waived_n=$((waived_n + 1))
   wid="${wid%"${wid##*[![:space:]]}"}"
   if [ -z "$wid" ]; then
@@ -1331,7 +1397,7 @@ EOF
 if [ -n "$BASELINE_KEYS" ]; then
   while IFS= read -r key; do
     [ -n "${key:-}" ] || continue
-    if ! grep -qxF "$key" <<<"$matched_baseline"; then
+    if ! ( grep -qxF "$key" ) <<<"$matched_baseline"; then
       bad=$((bad + 1))
       echo "FAIL: baselined key no longer reproduces: $key" >&2
       echo "      A baseline that outlives its cause silently suppresses a check that has" >&2
@@ -1342,7 +1408,7 @@ $BASELINE_KEYS
 EOF
 fi
 
-SUMMARY="entries_scanned=$ENTRIES_N suppressed=$suppressed_n terminal_naming_check=$terminal_naming_n malformed_attempt=$malformed_attempt_n waived_rows=$waived_n gates_recorded=$GATES_N catalog=$CATALOG_N superseded=$superseded_n $SL_CLOCK_SHOW"
+SUMMARY="entries_scanned=$ENTRIES_N suppressed=$suppressed_n terminal_naming_check=$terminal_naming_n malformed_attempt=$malformed_attempt_n waived_rows=$waived_n adopted_fail_rows=$adopted_n gates_recorded=$GATES_N catalog=$CATALOG_N superseded=$superseded_n $SL_CLOCK_SHOW"
 if [ "$bad" -gt 0 ]; then
   echo "FAIL: $bad suppression-lifetime violation(s). $SUMMARY" >&2
   exit 1

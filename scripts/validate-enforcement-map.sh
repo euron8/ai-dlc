@@ -4634,6 +4634,29 @@ else
   fi
 fi
 
+# --- I139: the evidence value that marks an adopted FAIL row is one literal in its writer and its reader ---
+#
+# gate_run.py writes a judged check's metrics row with a fixed evidence value; validate-suppression-lifetime.sh
+# section 6c takes a plain FAIL row carrying exactly that value as proof a suppression stood behind it. Move either
+# spelling alone and the reader matches nothing and exits 0. Each side is read at the line that EMITS or COMPARES the
+# value, never from a comment, and each must yield exactly one non-empty value: two empty sides are equal and prove nothing.
+i139_w="$REPO_ROOT/core/scripts/gate_run.py"; i139_r="$REPO_ROOT/core/scripts/validate-suppression-lifetime.sh"
+if [ ! -f "$i139_w" ] || [ ! -f "$i139_r" ]; then
+  err "I139 cannot find core/scripts/gate_run.py and/or core/scripts/validate-suppression-lifetime.sh, so the evidence value the one writes and the other reads is not compared."
+else
+  i139_l="$(I139_W="$i139_w" awk '
+    /^[[:space:]]*#/ { next }
+    FILENAME == ENVIRON["I139_W"] { if (match($0, /^[[:space:]]*results\[c\] = \(fin, "-", "[^"]*"/)) { s = substr($0, RSTART, RLENGTH); sub(/"$/, "", s); sub(/^.*"/, "", s); nw++; w = s }; next }
+    match($0, /be\[k\] == "[^"]*"/) { s = substr($0, RSTART, RLENGTH); sub(/"$/, "", s); sub(/^.*"/, "", s); nr++; r = s }
+    END { print (nw == 1 && nr == 1 && w != "" && r != "") ? (w "" == r "" ? "OK" : "DIFF") : "NONE"; print "writer [" w "] at " nw + 0 " site(s), reader [" r "] at " nr + 0 " site(s)" }
+  ' "$i139_w" "$i139_r")" || tool_fail $? "I139 could not read the evidence value of gate_run.py and validate-suppression-lifetime.sh"
+  case "$i139_l" in
+    OK$'\n'*) ;;
+    DIFF$'\n'*) err "I139 gate_run.py and validate-suppression-lifetime.sh spell the adopted-FAIL evidence value differently: ${i139_l#*$'\n'}. The reader then takes no FAIL row as adopted, and a deleted suppression clears a failing check in silence." ;;
+    *) err "I139 did not read exactly one non-empty evidence value on each side: ${i139_l#*$'\n'}. A respelled line leaves nothing to compare, so this fails closed. Point the pattern at the line that writes or compares the value." ;;
+  esac
+fi
+
 # --- I109: every citation query passes the citation's own timestamp ---
 # WHAT IT BINDS. `validate-steering-budget.sh --cite` answers "did the operator say these
 # words"; `--authorized-at` is what turns that into "did the operator say these words WHEN this

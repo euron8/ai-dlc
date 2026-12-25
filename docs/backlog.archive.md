@@ -56593,3 +56593,116 @@ Provenance: batch 286, cluster STATEFILTER, owner ai-dlc-b4.
 
 verify: manual
 
+## BL-1374 — a pull that only moves line numbers leaves `grep -n` derivations owed although nothing they cite changed
+
+**PARTIAL (v0.1397.0).** Batch 286, cluster LINESHIFT. Items 1 to 5 are built; item 6 is open, so the entry stays open, `verify: manual`.
+
+**LANDED (v0.1417.0).** Batch 286, cluster GATERECS, owner ai-dlc-7f. Items 1 to 6 are built, and every clause of the done condition is met by one set of runs on a clone of the consumer, recorded under "Result, the closing runs" below. BL-868: no load-dependent test is added.
+
+**DEFECT.** Filed 2026-12-23 (batch 286). Owner: `core/scripts/validate-artifact-derivations.sh`, `core/scripts/check-owed-derivations.sh`, `derivation-differential.sh` and `apply.sh` under `core/skills/ai-dlc-update/reconcile/`.
+
+Goal: a consumer pull that only adds or removes lines above a cited line leaves no `grep -n` derivation and no `sed -n` line-range derivation (`'<N>p'` or `'<N>,<M>p'`) owed, while a changed text, a changed number of matches and any command of another form are judged exactly as strictly as before.
+
+What it cost, read on a clone of a consumer at its commit 6e5a6b0bd: 23 open owed rows, of which 15 were a changed line number and nothing else. Its reconcile logs hold 175 owed rows; 105 could be derived again, and 104 of those were pure line shifts and 1 a real change. That is a floor: 23 older logs state 130 newly failing derivations and recorded no row.
+
+Work list:
+
+1. BUILT. The validator accepts a stale fence when the owed-derivations record holds a row for the same file and command with the digest of the fence's own recorded output, and the matched text without its line numbers still has the digest that row recorded. It says so on stderr as `LINE-SHIFT`. Three `grep` forms are eligible (item 6 adds the `sed -n` line range): plain `grep -n` or `git grep -n`, over one file or several, the same piped to `cut -d: -f1`, and a single-file `grep -n` with `-A`, `-B` or `-C`.
+2. BUILT. The derivation differential measures the matched text at both ends of a pull. Where only the numbers moved it reports `LINE-SHIFTED`, writes a `SHIFTED` row and exits 0. It does this only when the installed validator and the installed reader both know the row.
+3. BUILT. Both of its validator runs read the consumer's own record, so a fence accepted at an earlier pull is not read as stale on both sides at the next one.
+4. BUILT. The reader of the record accepts `SHIFTED` rows and never counts one as open. An `OWED` row recorded before this release for a plain `grep -n` fence closes when the text the fence shows is still the text in the file. Such a row holds its output cut at 160 columns, and it is recognised whichever locale cut it.
+5. BUILT. `apply.sh` prints one NOTE with the number of shifted fences for the whole pull, so the pull request body does not grow with them; the `SHIFTED` rows name each fence. It prints a NOTE and no longer withholds the stamp when every derivation naming a moved path was measured and none broke. A derivation it could not measure that names a moved path keeps the worklist row and is named in it.
+6. BUILT. A `sed -n '<N>p' <file>` or `sed -n '<N>,<M>p' <file>` fence is witnessed as line-shifted when the pull neither deleted nor changed the cited lines where they were cited, read from a diff of the old and the new file, and the recorded lines are in the file exactly once on both sides. The differential then writes the `SHIFTED` row, and the validator accepts the fence while those lines are in the file exactly once. The need: the consumer's sprint 327 has six such fences on lines 154-155 of `validate-artifact-derivations.sh`. Eight fences there cite those two lines: the six with a relative path, and two with an absolute path, which stay strict. This release leaves lines 154-155 with the same text at the same numbers.
+
+What this accepts, and what it does not:
+
+- The record is a new input that can turn a stale fence into a passing one. A forged row must carry both digests, of the recorded output and of the text.
+- A fence can keep its original line numbers for good and pass while the text matches. The number it shows may be old.
+- A renamed file whose path itself holds `:<digits>:` is accepted, because the strip takes that for the line number. So is a changed distance between two matches, and an identical line that moved past another match.
+- In a plain `grep -n` over several files whose names are only digits, such as `grep -n hit 12 13`, the strip takes the file name for the number. A match that went from one of those files to another at the same line, with the same text, is accepted.
+- `| head -1 | cut -d: -f1` and context output over several files stay strict. A cut-form row recorded as `OWED` before this release stays owed, because it holds no text.
+- A line number written in prose is neither checked nor updated.
+- A cut-form fence whose cited text changed while its number stayed the same passes, as it did before.
+- A witnessed `sed -n` fence keeps its original `<N>` for good, and its command prints other text while the fence passes.
+- Once a `sed -n` fence has its `SHIFTED` row, a later deletion of the lines and their re-adding elsewhere is not caught, because later runs see one tree.
+- Where two pieces of text swap places, the diff decides which of them counts as carried over.
+- Blank lines or trailing blanks changed inside a cited range are ignored after the witness, and refused at the pull.
+- A forged row for a `sed -n` fence passes with the right digest while the text is in the file once.
+
+Consumer cost, read from the code: a pull starts no more shell programs when no fence is newly failing or none of the newly failing commands could be a `grep` with `-n` or a `sed -n` line range, and otherwise 2 more validator starts in all, one per tree, plus, for each eligible `grep` fence in each tree, 6 small processes (8 in the `cut` form) and its own command again; every later validator run spends 5 more processes on each shifted `grep` fence (7 and its `grep` again in the `cut` form) until the fence is re-recorded. A stale eligible `grep` fence with no row costs 3 in each run once the record exists. The scope check before an owed row is written starts once per file, no longer once per row. A `sed -n` line range: with no stale `sed` fence nothing is added. For each pull, an eligible fence adds 9 small processes on the base side and 11 on the consumer side, plus its own command once per side, and the two validator starts are the same two. Each later run spends 5 processes on a shifted fence and 2 on a stale eligible fence with no row.
+
+Earlier result, measured with the v0.1397.0 build on a scratch clone of the consumer pinned to its reconcile commit and that commit's parent, with the built scripts laid over it by copy: the stock engine recorded 6 newly failing derivations, the six motivating rows and no others. The built engine recorded 0 newly failing, classified 6 of 6 as line-shifted with one `SHIFTED` row each, and wrote no owed row for that pull.
+
+Still strict, in the same clone and on that build: a changed word on two of the matched lines left those two newly failing and owed while the other four stayed shifted. A dropped match was newly failing. An awk command that prints line numbers, moved by the same pull, stayed newly failing. Eleven `sed -n` single-line fences moved by one inserted line stayed newly failing on that build, which was before item 6.
+
+Earlier result for item 6, a toy run: copies of the consumer's eight artifacts that cite lines 154-155, beside a toy distribution that inserts 3 lines above them. The base engine left 6 newly failing and 0 shifted. The built engine left 0 newly failing and 6 of 6 `SHIFTED`. With the text of line 155 also changed, 4 newly fail and 2 shift. The near-miss, a line deleted where it was cited and added elsewhere, in both files once, is OWED and STALE.
+
+Still strict for `sed`: a fence with an absolute path, because both sides then read the live file; a fence already OWED from an older engine, which has to be recorded again or re-pointed; the `-e`, `'<N>p;<M>p'` and piped forms; and any command containing `*`, `?` or `[`.
+
+Rows already owed, measured on the consumer's record exactly as it was committed, with the six rows owed and no `SHIFTED` row: the built validator reads all six as line-shifted, and the built check of owed rows no longer lists them as open, with the record file unchanged. So the six close on delivery without a repair pass. The same check also stops listing nine older lines from earlier pulls whose matched text is unchanged; the open count in that clone went from 23 to 8.
+
+Result, the closing runs, on a `file://` clone of the consumer (996M), detached at 6e5a6b0bd, with the base side 6e5a6b0bd^ (e64403607, chosen by the script's own history walk). The shipping `derivation-differential.sh` was driven with `apply.sh`'s arguments (`--record-owed --log-name`), and the owed record was put back to the parent's version before each run. The built validator and differential were laid over the installed scripts by copy; built and base differ by `cmp` for both programs, and `check-owed-derivations.sh` is identical.
+
+| Run | Exit | Newly failing | Line-shifted |
+|---|---|---|---|
+| the consumer's installed engine, no seeds | 1 | 6, the six motivating rows, OWED | 0 |
+| built, seeds present, nothing mutated | 0 | 0 | 13 |
+| base engine, same world | 1 | 4, the `sed` seeds | 9 |
+| built, seeds mutated | 1 | 5 | 8 |
+| base engine, seeds mutated | 1 | 7 | 6 |
+
+In the built run with the seeds mutated:
+
+- All six motivating rows are LINE-SHIFTED and none is OWED.
+- A changed text on a cited line, a dropped match, and a changed text in the cut form, where the line also moved, are each NEWLY-FAILING and OWED. Each was SHIFTED in the run without mutations.
+- A `sed -n '147p'` fence and a `'146,148p'` fence, on files where the pull only inserted lines above, are SHIFTED. The base engine left both newly failing.
+- A `sed` fence whose cited line changed is NEWLY-FAILING and OWED. So is one whose cited line was deleted where it was cited and added again at the end, once in both files.
+
+Each seed was its own artifact, so none masks another. The motivating fences' own lines were not edited; the earlier run changed two of them.
+
+Limits of the closing runs:
+
+- They were made on the build before the lost-exit-status parentheses were added to `validate-artifact-derivations.sh`. The differential is unchanged since, and the shipped tree differs in those two programs only by those parentheses. Each was forced, and `owed-derivations` and `artifact-derivations` pass on it.
+- The `sed` clause rests on seeded fences, because none of the consumer's own fences exercised it on that pull. The 398 files the differential runs hold 202 single unpiped `sed -n N[,M]p <file>` commands: 190 relative (179 with no row, 11 STALE-BOTH) and 12 absolute (no row). None was SHIFTED and none was owed.
+- `apply.sh` from end to end and `install.sh` on the clone were available and were not run. The fixtures cover how `apply.sh` handles `SHIFTED` rows.
+
+Read on the same clone, not from a run of this build: of the 23 open rows, 8 stay open and are the consumer's to clear, 3 `grep -c` counts that really changed and 5 piped `grep -r` commands without `-n`.
+
+One done condition: on a clone of that consumer, with the sides pinned to 6e5a6b0bd^ and 6e5a6b0bd, the differential leaves none of the six motivating rows owed, and a changed text, a dropped match and a changed text in the cut form, seeded into the same run, are still newly failing; and a pull that only inserts lines above a line cited with `sed -n 'Np'` leaves that derivation not owed, while a change to the cited line itself stays newly failing.
+
+Step: n/a
+
+Provenance: batch 286, cluster LINESHIFT, owner ai-dlc-c4; id allocated by lead ai-dlc-99.
+
+Related: BL-706 (the owed-derivations record and its reader). BL-868: zero tests depend on load.
+
+The receipt below was held here while item 6 was open and became the `verify:` line when the entry closed; it checks both halves, the `grep -n` fence of item 1 and the `sed -n` line range of item 6.
+
+verify: sh v="$PWD/core/scripts/validate-artifact-derivations.sh"; grep -q '^vad_cli()' "$v" || exit 9; t="$(mktemp -d)" || exit 9; trap 'rm -rf "$t"' EXIT; cd "$t" && git init -q . || exit 9; r=_bmad-output/ai-dlc-update; mkdir -p "$r"; h(){ printf '%s\n' "$1" | git hash-object --stdin; }; run(){ AI_DLC_PROJECT_ROOT="$t" bash "$v" "$t/_bmad-output/s.md" </dev/null >/dev/null 2>&1; echo $?; }; printf '```derived\n$ grep -n hit f\n1:a hit\n```\n' > _bmad-output/s.md; echo 'a hit' > f; [ "$(run)" = 0 ] || exit 9; printf 'pad\na hit\n' > f; [ "$(run)" = 1 ] || exit 9; printf 'SHIFTED\t_bmad-output/s.md:2\tgrep -n hit f\t%s\t%s\ta..b\tlog\n' "$(h '1:a hit')" "$(h 'a hit')" > "$r/owed-derivations.tsv"; [ "$(run)" = 0 ] || exit 1; printf 'pad\na hit!\n' > f; [ "$(run)" = 1 ] || exit 1; printf '```derived\n$ sed -n 2p g\nb cited\n```\n' > _bmad-output/s.md; printf 'a\nb cited\n' > g; [ "$(run)" = 0 ] || exit 9; printf 'pad\na\nb cited\n' > g; [ "$(run)" = 1 ] || exit 9; d="$(h 'b cited')"; printf 'SHIFTED\t_bmad-output/s.md:2\tsed -n 2p g\t%s\t%s\ta..b\tlog\n' "$d" "$d" > "$r/owed-derivations.tsv"; [ "$(run)" = 0 ] || exit 1; printf 'pad\na\nb cited!\n' > g; [ "$(run)" = 1 ]
+## BL-1400 — the derivations validator lets through an awk or sed command that runs or writes something
+
+**LANDED (v0.1417.0).** Batch 286; filed and closed in one release. All three items are built.
+
+**DEFECT.** Filed 2026-12-24 (batch 286). Owner: `awk_prog_refusal`, `vad_awk_re`, `sed_scripts_verdict` and `seg_check` in `core/scripts/validate-artifact-derivations.sh`.
+
+Goal: a command found in a markdown file is refused when its awk program can call a shell or its sed script can write a file, whatever bytes stand before the call.
+
+1. BUILT. An undecodable byte before an awk call. Under a UTF-8 locale, a byte that starts no character made all three awk patterns fail to match, and the validator read that as "no such call". `awk 'BEGIN{x="\351"; system("echo RAN")}' f`, with `\351` as the raw byte, was accepted and run. `@include`, `@load`, `@namespace` and an indirect call `@f()` got through the same way. Each pattern is now asked in the run's locale and again as bytes, and a hit in either refuses.
+2. BUILT. A sed write behind a non-ASCII character. The awk that reads a sed script stopped on a character it could not convert and printed nothing, and the validator took no output as "no writing verb". `sed -e ':a;é' -e 'w C' f` was accepted under UTF-8 and wrote the file `C`. The script is now read as bytes, and a reader that fails is a refusal: "its script could not be read".
+3. BUILT. The bare word `system` in an awk program, in every locale. macOS awk runs `$0` as a shell command for `system` with no parenthesis, so `awk '{system}' g` ran the lines of `g`. The word is now refused with or without a parenthesis, also directly after a number (`1system` is a number and then the bare word).
+
+What it costs:
+- An awk program that holds `system` as a whole word is refused, also inside a pattern or a string: `awk '/system/{print}' f`. `subsystem` and `system_x` are accepted as before; a name that ends in a digit and then `system` (`x1system`) is refused.
+- Under UTF-8, a sed script that uses a non-ASCII character as its delimiter (`s§a§b§`) is refused, as it already was under C. With a `w` flag behind that delimiter the old validator accepted it.
+
+Also changed: `--run-cmd` printed an empty reason under UTF-8 when the refusal text held half a character. It prints the text now; the exit status is the same.
+
+Result: the `v-by-*` rows of `core/fixtures/artifact-derivations/run.sh` ask the validator under a UTF-8 locale, each refused command beside an accepted twin, and two rows are asked again under C. Against the validator before this change, six of them fail. By hand, `--run-cmd` ran each of the three commands above before the change and runs none after it, in both locales.
+
+Limit: no row covers a sed reader that fails for another reason than the text it reads. That half of item 2 was shown by hand, with an awk that exits 2.
+
+Step: n/a
+
+Provenance: batch 286, owner ai-dlc-3d.
+
+verify: sh bash core/scripts/pool-run.sh artifact-derivations >/dev/null 2>&1

@@ -2,11 +2,11 @@
 # BL-878: the reader and the validator are asked in process. The reader's 98 in-process calls are passes; what is left of it is 10 cli
 # cells, 17 starts by the writer unit (W 6, J 2, P 9) and 8 --summary re-runs of itself (5 in process, 3 under the cli cells). The validator's own
 # starts are 2 cli cells and B8a's stub; every other start of it is a child. Its 3 passes are B0a, B0b and B0c (B6c reads B0c's run).
-443 *
-35 core/scripts/check-owed-derivations.sh
+448 *
+37 core/scripts/check-owed-derivations.sh
 33 core/scripts/core-paths.sh
-255 core/scripts/validate-artifact-derivations.sh
+256 core/scripts/validate-artifact-derivations.sh
 1 core/skills/ai-dlc-update/reconcile/derivation-differential.sh
 98 inproc:core/scripts/check-owed-derivations.sh
 3 inproc:core/scripts/validate-artifact-derivations.sh
-14 inproc:core/skills/ai-dlc-update/reconcile/derivation-differential.sh
+15 inproc:core/skills/ai-dlc-update/reconcile/derivation-differential.sh

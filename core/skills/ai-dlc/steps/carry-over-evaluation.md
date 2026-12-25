@@ -12,6 +12,36 @@ handle deferrals, then feed valid items into the full planning pipeline
 (requirements → architecture → stories). Carry-over
 items get the same planning rigor as new features.
 
+**Sections 3 onward stay inline in the lead** — section 3 is party mode
+(Rule 20, never offloaded) and sections 4–6 mutate escalations and the
+backlog. If `planning_offload: off`, run all sections inline. Per
+SKILL.md Rule 24.
+
+Every new item filed MUST include `**Status:** OPEN` at minimum.
+Item IDs MUST use `CO-S<sprint>-<descriptor>` format.
+
+A deferred item MAY carry one optional `Falsifier:` line after its Status line,
+spelled as `retro.md` 4a "Falsifier line (optional)" states.
+
+## Resume
+
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step carry-over-evaluation.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+
+| sub_step | Section | Next action |
+|---|---|---|
+| `0` | 0. Exploration dispatch (Rule 24) | with `planning_offload: on`, re-arm the section's join on the analyst's draft `s<N>/carry-over-evaluation.md`, dispatching an `analyst` only when that file is absent and no teammate row lists one, then go on to section 3; with `planning_offload: off`, go on to section 1 |
+| `1` | 1. Context Loading | inline only with `planning_offload: off`: read the files the section lists, then go on to section 1a |
+| `1a` | 1a. Read Audit Anchor | inline only with `planning_offload: off`: read the prior sprint's entry, file the HARD_BLOCK when there is none and `docs/escalations/pending.md` does not carry it yet, then go on to section 1b |
+| `1b` | 1b. Post-Merge Trunk Audit | inline only with `planning_offload: off`: re-run the audit and file the HARD_BLOCK for each reported SHA that `docs/escalations/pending.md` does not carry yet, then run the backlog health check and go on to section 2 |
+| `2` | 2. Item Evaluation | inline only with `planning_offload: off`: read `s<N>/carry-over-evaluation.md` as written so far in `offset`/`limit` chunks of at most 16 KB and continue at the first in-scope item it does not evaluate |
+| `3` | 3. Party Mode Evaluation | read section 0's "Join the analyst on its COMPLETION" paragraph too; decide each seat from its seat file's `seat-complete:` line and the teammate rows before any dispatch, and re-arm the join on the live ones; file each operator decision the draft raises that `docs/escalations/pending.md` does not carry yet; when every seat is complete, go on to section 3a |
+| `3a` | 3a. Validation cycle (Rule 8) | when no pass file exists yet, continue at the first of these not done, in this order: the party repair, sections 4, 5 and 6, the elicitation round, pass 1; otherwise read the newest `s<N>/coe-adversarial-p<M>.md` in `offset`/`limit` chunks of at most 16 KB and continue at its repair when `s<N>/coe-repair-p<M>.md` is owed and missing, at the next pass when it is written, or at section 7 when the cycle has converged |
+| `4` | 4. Deferral Handling | read `docs/escalations/pending.md` for the deferral entries filed so far and file the rest, then go on to section 4a |
+| `4a` | 4a. Recurrence-Promotes-Priority | cross-check the OPEN items that carry no recurrence evidence yet, then go on to section 5 |
+| `5` | 5. Close Invalid Items | write the closure reason onto each item agreed to close that has none, then go on to section 6 |
+| `6` | 6. Update Backlog | set the status of each item not marked yet, then go back to section 3a, or on to section 7 when the cycle has converged |
+| `7` | 7. Proceed to Full Planning Pipeline | run the escalation vocabulary check, repairing what it names, then the `Seam B` auto-handoff evaluation; on CONTINUE run gate validation [planning], then read `requirements.md` |
+
 ## EXECUTION SEQUENCE
 
 Before anything else in this step, run `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file carry-over-evaluation.md 'Pipeline Position'`.
@@ -36,11 +66,6 @@ seat writes early and is finished only at its `seat-complete:` line (appended by
 The analyst evaluates ONLY the items in the operator-confirmed scope (`scope_confirmed` and
 `scope_confirmed_cite` in the snapshot). Every other OPEN item stays in `carry-over-backlog.md` untouched; the
 evaluation states their count in one line and carries no per-item text for them.
-
-**Sections 3 onward stay inline in the lead** — section 3 is party mode
-(Rule 20, never offloaded) and sections 4–6 mutate escalations and the
-backlog. If `planning_offload: off`, run all sections inline. Per
-SKILL.md Rule 24.
 
 ### 1. Context Loading
 
@@ -363,12 +388,6 @@ The architecture step will:
 The stories-test-strategy step will:
 - Create stories from the updated planning artifacts
 - Run the full validation cycle on stories
-
-Every new item filed MUST include `**Status:** OPEN` at minimum.
-Item IDs MUST use `CO-S<sprint>-<descriptor>` format.
-
-A deferred item MAY carry one optional `Falsifier:` line after its Status line,
-spelled as `retro.md` 4a "Falsifier line (optional)" states.
 
 **Escalation vocabulary check, the step's last action before the gate.** Run `bash scripts/ai-dlc/verdict.sh
 validate-escalation-status-vocabulary docs/escalations/pending.md`; the required result is a `PASS` line and

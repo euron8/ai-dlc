@@ -214,7 +214,8 @@ GITROOT=""
 # REFUSAL 3: the destination must be able to enter Check 35's corpus.
 #
 # This is the refusal the measurement bought, and it is the reason this script is not three lines
-# of `cat`. The corpus is `git ls-files -z -- '*.md' | xargs -0 cat`: a path that git ignores is
+# of `cat`. The corpus is every line of every `*.md` file `git ls-files` lists, read as
+# `validate-snapshot-conservation.sh` reads it (THE READER, there): a path that git ignores is
 # never listed, so its bytes are not in the corpus no matter what is on disk. Truncating the live
 # file into an ignored archive is not a move, it is a deletion with extra steps -- and it scores
 # on the reference consumer as 62 additional destroyed lines against a floor of 40.
@@ -230,7 +231,7 @@ resolve_git() {
   [ "$IN_GIT" -eq 1 ] && return 0
   for d in "$(dirname "$HISTORY")" "$ARCHIVE_DIR" ${ABSORB:+"$(dirname "$ABSORB")"}; do
     [ -d "$d" ] || continue
-    if git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if ( git -C "$d" rev-parse --is-inside-work-tree ) >/dev/null 2>&1; then
       IN_GIT=1
       GITROOT="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)"
       break
@@ -240,7 +241,7 @@ resolve_git() {
 }
 refuse_if_archive_ignored() {
   resolve_git
-  if [ "$IN_GIT" -eq 1 ] && [ -n "$GITROOT" ] && git -C "$GITROOT" check-ignore -q "$ARCHIVE" 2>/dev/null; then
+  if [ "$IN_GIT" -eq 1 ] && [ -n "$GITROOT" ] && ( git -C "$GITROOT" check-ignore -q "$ARCHIVE" ) 2>/dev/null; then
     echo "${SELF_NAME}: REFUSED -- the archive path is git-ignored: ${ARCHIVE}" >&2
     echo "  Check 35 (validate-snapshot-conservation.sh) builds its corpus from 'git ls-files -- *.md'," >&2
     echo "  so an ignored destination holds bytes that the conservation check cannot see. Moving the" >&2

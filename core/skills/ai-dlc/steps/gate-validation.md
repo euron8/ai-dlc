@@ -393,9 +393,10 @@ Two arms, either satisfies (dual-arm OR):
   escalation exists to be unresolved. An unreadable or non-regular `pending.md` is a
   REFUSAL: both scripts exit 2 with `REFUSED:` on stderr, and that is never a pass.
 - **For the suppression-lifetime script, that PASS holds only when no sibling
-  `pending-archive.md` exists.** Beside an absent or empty `pending.md` it still
-  reads the archive, judges every `FAIL_WAIVED` row's archived waiver as above, and
-  exits 1 on one that fails. An archive that exists and is not a readable regular
+  `pending-archive.md` exists and no check's latest row is `FAIL_WAIVED` or a `FAIL`
+  that Check 26 adopted under a suppression.** Beside an absent or empty `pending.md` it
+  still judges every such row, a `FAIL_WAIVED` row by its waiver, read from the archive as
+  above, and exits 1 on one that fails. An archive that exists and is not a readable regular
   file is a REFUSAL (exit 2, `REFUSED: escalation archive ...`), never a pass.
 - **The blocking clause is SCOPED BY SPRINT, and the entry header carries the scope.**
   If an entry has status `HARD_BLOCK`, is not RESOLVED, and its header names THIS
@@ -542,6 +543,10 @@ Clear a FAIL by the cure its cause calls for, then re-run the arms:
 3. **A malformed entry.** Correct the entry the `REMEDY` line names: its status, its `**Suppresses:**` target, its
    `**Expires after:**` count of 1 to 3, or its authorization line and timestamp. A `RESOLVED` or `OVERRIDDEN`
    entry that names a failing check becomes a `SUPPRESSED` entry carrying those fields.
+4. **A removed suppression.** The `REMEDY` line names a check whose last recorded `FAIL` passed under a `SUPPRESSED`
+   entry that `pending.md` no longer holds. The lead restores that entry, moving it back when the FAIL names the
+   archive. This clears the FAIL only while the entry is within its lifetime; past it, the lead files the NEW entry of
+   cure 1, on the fresh authorization cure 1 requires, for a repaired check too.
 
 ### 3. Requirement anchor integrity?
 <!-- CHECK_LOADED: 3 -->
@@ -3616,7 +3621,7 @@ The deny text states, in this order:
      command and write the output it prints now.
 
      A `SHIFTED` row in that file is not an open row and prints nothing here. The validator reads it to
-     accept a `grep -n` fence of which only the line numbers moved.
+     accept a `grep -n` or `sed -n` line-range fence of which only the line numbers moved.
 
    - **A 6th column of `living-sweep`** is a fence in a LIVING document under `_bmad-output/` that
      reads an ai-dlc core file and no longer reproduces. No record row exists for it and no reconcile
