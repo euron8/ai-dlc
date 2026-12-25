@@ -5780,3 +5780,28 @@ Step: n/a
 Provenance: batch 286, Go unit R2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1404 — the sprint status file in Go: read, query, update
+
+**PARTIAL (v0.1424.0).** Batch 286, Go unit R1. Items 1 to 5 are built. The entry stays open until the units that call these verbs and functions are on main and `sprint-status.sh` has no caller left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/record/` (the `sprint_*` files and `replaced_r1.go`).
+
+Goal, one done condition: every reader and writer of the two views of `sprint-status.yaml` goes through package `record`, and `sprint-status.sh` has no caller.
+
+Work list:
+
+1. BUILT. The file's grammar, loaded from `core/schemas/sprint-status.json` of the running engine and from nowhere else: the top-level keys, the close blocks, the story entries with their line numbers, `deferred_acs`, the two grammars of a story file's status. A pattern Go would read differently from the schema's meaning is refused by name; a missing or unparsable schema is exit 2.
+2. BUILT. Six verbs of `ai-dlc`: `sprint id`, `sprint roll`, `sprint close`, `sprint check`, `sprint derive`, `sprint edges`. Exits 0, 1, 2 and SKIP only; the shell's 3, 4 and 5 are exit 1 with their own text, or exit 0 with SKIP and the reason `story-absent`, and `Result.Values["outcome"]` names which.
+3. BUILT. The writes: roll, close and derive decide every refusal before any write, look again at every file they read (the views, the freeze slots, each story file, the field declaration) before the first write and write nothing if one changed, look at each file once more just before writing it (exit 2, the file named), write each file as a temporary file and a rename, and read it back. On close and derive a view keeps its line endings and its last-newline state. No lock.
+4. BUILT. The readers with no verb, for the later units: the tree a caller stands in, a view and a freeze, the validation intensity of a sprint, the next sprint and the sprint on disk, the entry list, the edges, and at a commit the view, the entry list, one story's status with its entry's, and what the view's commits added or removed. Git at a commit runs with replace objects and grafts off.
+5. BUILT. The rows of what replaces each form of `sprint-status.sh`, in the package's own `replaced_r1.go`, with a test that each row names a verb the package registers.
+6. NOT BUILT, other units: the callers. Gate, story-transition, retro-close, the hooks and the checks still run the shell. `sprint check` asks the AC-falsifiability rule which ACs defer; that rule is not built, so until it is the verb prints a REPORT line for each `done` entry with a readable `deferred_acs` and its exit does not move.
+
+Limits: nothing calls the Go yet, so each verb is judged by its own tests and not by the pipeline. Between a verb's last look at a file and the rename that replaces it, an edit made by hand is still lost; the window is one read and one rename wide, and no lock closes it because the other writer is the Edit tool. Links: roll, close and derive refuse before any write (exit 1, both paths named) when a symbolic link makes two of the paths they work on one file on disk, such as a planning view linked to the implementation view or a freeze slot linked to a view; the shell wrote such a file twice. A view linked to a file that is none of those paths is written through the link; the readers and `sprint derive --check` answer on a linked tree, and a roll or close with nothing left to write stays a no-op there. Roll writes every view's freeze before it writes any view, so a freeze that fails is completed by a re-run. A path is "a file" when it is not a directory: the World cannot tell a FIFO or a device from a regular file, so roll's "not a file" refusal covers a directory and a link that leads nowhere only. `sprint roll` writes a new sprint's `name:` with a backslash and a double quote escaped, where the shell wrote them raw.
+
+Step: n/a
+
+Provenance: batch 286, Go unit R1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
