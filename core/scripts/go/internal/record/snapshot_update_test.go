@@ -452,6 +452,84 @@ func TestSnapshotUpdateLock(t *testing.T) {
 	}
 }
 
+// A signal that comes while a rule is being asked: the call's exit function removes the files the call
+// keeps beside the snapshot, the lock goes after it, and the call, which is not stopped by the signal,
+// writes nothing more.
+func TestSnapshotUpdateEndedBySignal(t *testing.T) {
+	args := []string{"--activity", "mine", "--move-to-history", "Open Items", "alpha"}
+	// The third call moves nothing to the history, so the write it is kept from is the snapshot's own.
+	for _, k := range []struct {
+		at   string
+		args []string
+	}{{snapshotConservationVerb, args}, {snapshotBudgetVerb, args}, {snapshotBudgetVerb, args[:2]}} {
+		at, args := k.at, k.args
+		f := snapshotUpdateWorld(t)
+		f.put(f.snap, snapshotTestDoc)
+		asked := 0
+		end := func(base.World, []string) base.Result {
+			asked++
+			held := f.names(f.dir)
+			if !strings.Contains(held, ".candidate.") || !strings.Contains(held, ".lock") {
+				t.Errorf("%s: before the signal the directory holds %s", at, held)
+			}
+			if at == snapshotConservationVerb && !strings.Contains(held, ".exempt.") || at == snapshotBudgetVerb && !strings.Contains(held, ".payload.") {
+				t.Errorf("%s: before the signal the directory holds %s", at, held)
+			}
+			if exit := base.EndOnSignal(f.w, "test", 15); exit != 143 {
+				t.Errorf("%s: the signal's exit is %d", at, exit)
+			}
+			if left := f.names(f.dir); left != SnapshotName {
+				t.Errorf("%s: after the exit function the directory holds %s", at, left)
+			}
+			return base.Result{}
+		}
+		if at == snapshotConservationVerb {
+			f.conservation = end
+		} else {
+			f.stamps = end
+		}
+		_, stdout, stderr := f.run(2, args...)
+		// No file of the call is written again: after the conservation rule the next one is never asked.
+		if got := f.calledVerbs(); at == snapshotConservationVerb && got != at+" --snapshot" {
+			t.Errorf("%s: rules asked: %s", at, got)
+		}
+		if asked != 1 || stdout != "" || !strings.Contains(stderr, errSnapshotEnded.Error()) || !strings.Contains(stderr, "nothing written") {
+			t.Errorf("%s: asked %d times, stdout %q stderr %q", at, asked, stdout, stderr)
+		}
+		if f.get(f.snap) != snapshotTestDoc || f.get(f.hist) != "<absent>" {
+			t.Errorf("%s: written after the signal: snapshot %q history %q", at, f.get(f.snap), f.get(f.hist))
+		}
+	}
+	// A signal that comes the moment the lock is held, before any file of the call exists: the lock goes, and
+	// the call still writes nothing, because its exit function was given before the lock was asked for.
+	g := snapshotUpdateWorld(t)
+	g.put(g.snap, snapshotTestDoc)
+	lock := g.w.Lock
+	g.w.Lock = func(l base.LockSpec) (func(), error) {
+		unlock, err := lock(l)
+		if exit := base.EndOnSignal(g.w, "test", 15); err != nil || exit != 143 {
+			t.Errorf("the lock: %v; the signal's exit: %d", err, exit)
+		}
+		if left := g.names(g.dir); left != SnapshotName {
+			t.Errorf("after a signal at the lock the directory holds %s", left)
+		}
+		return unlock, err
+	}
+	if _, _, stderr := g.run(2, args...); !strings.Contains(stderr, errSnapshotEnded.Error()) || g.calledVerbs() != "" {
+		t.Errorf("a signal at the lock: stderr %q", stderr)
+	}
+	if g.get(g.snap) != snapshotTestDoc || g.get(g.hist) != "<absent>" {
+		t.Errorf("written after a signal at the lock: snapshot %q history %q", g.get(g.snap), g.get(g.hist))
+	}
+	// The same call with no signal writes both files and leaves nothing beside them.
+	f := snapshotUpdateWorld(t)
+	f.put(f.snap, snapshotTestDoc)
+	f.run(0, args...)
+	if !strings.Contains(f.get(f.snap), "## Recent Activity\n- mine\n") || !strings.Contains(f.get(f.hist), "- fix the alpha widget\n") {
+		t.Errorf("with no signal: snapshot %q history %q", f.get(f.snap), f.get(f.hist))
+	}
+}
+
 func TestSnapshotUpdateUnlockedWriter(t *testing.T) {
 	f := snapshotUpdateWorld(t)
 	f.put(f.snap, snapshotTestDoc)

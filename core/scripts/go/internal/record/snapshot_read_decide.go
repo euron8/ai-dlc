@@ -179,14 +179,18 @@ func snapshotReadsAsPos(line string) bool {
 
 // snapshotCountedPos says whether a line is a position bullet the readers count: a dash bullet naming the key
 // before its first colon, with no label word before that colon.
-func snapshotCountedPos(line string) bool {
+func snapshotCountedPos(line string) bool { return snapshotCountedBy(line, snapshotNamesPos) }
+
+// snapshotCountedBy says whether a line is a dash bullet whose text before its first colon names a key (as
+// names judges it, on lower-cased text) and carries no label word.
+func snapshotCountedBy(line string, names func(lower string) bool) bool {
 	t := strings.ToLower(line)
 	i := strings.Index(t, ":")
 	if i < 0 {
 		return false
 	}
 	pre := t[:i]
-	if !strings.HasPrefix(strings.TrimLeft(pre, " \t\v\f\r"), "-") || !snapshotNamesPos(pre) {
+	if !strings.HasPrefix(strings.TrimLeft(pre, " \t\v\f\r"), "-") || !names(pre) {
 		return false
 	}
 	for _, l := range snapshotPosLabels {
@@ -250,35 +254,13 @@ func snapshotPosBase(value string) string {
 func SnapshotPosition(d SnapshotDoc) SnapshotPositionReading {
 	var r SnapshotPositionReading
 	var bullets []string
-	in := false
-	for _, l := range d.Lines {
-		if strings.HasPrefix(l, "## "+SnapshotSectionPosition) {
-			in = true
-			continue
-		}
-		if snapshotIsHeading(l) {
-			in = false
-		}
-		if in && snapshotCountedPos(l) {
+	for _, l := range snapshotSectionLines(d, SnapshotSectionPosition) {
+		if snapshotCountedPos(l) {
 			bullets = append(bullets, l)
 		}
 	}
 	r.Bullets = len(bullets)
-	for _, b := range bullets {
-		name := snapshotPosBase(snapshotPosValue(b))
-		if name == "" {
-			continue
-		}
-		seen := false
-		for _, have := range r.Names {
-			if have == name {
-				seen = true
-			}
-		}
-		if !seen {
-			r.Names = append(r.Names, name)
-		}
-	}
+	r.Names = snapshotPosNames(bullets)
 	switch {
 	case len(bullets) >= 2 && len(r.Names) >= 2:
 		r.Ambiguous = true
@@ -296,6 +278,104 @@ func SnapshotPosition(d SnapshotDoc) SnapshotPositionReading {
 			r.StepFile, r.Loose = strings.Trim(s, "-* "), true
 			break
 		}
+	}
+	return r
+}
+
+// snapshotSectionLines is the lines under every heading that opens with a section's name, the headings
+// themselves left out, in file order.
+func snapshotSectionLines(d SnapshotDoc, section string) []string {
+	var out []string
+	in := false
+	for _, l := range d.Lines {
+		if strings.HasPrefix(l, "## "+section) {
+			in = true
+			continue
+		}
+		if snapshotIsHeading(l) {
+			in = false
+		}
+		if in {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// snapshotPosNames is the distinct file names a list of counted bullets gives, in order; a bullet that
+// gives none adds none.
+func snapshotPosNames(bullets []string) []string {
+	var names []string
+	for _, b := range bullets {
+		name := snapshotPosBase(snapshotPosValue(b))
+		if name == "" {
+			continue
+		}
+		seen := false
+		for _, have := range names {
+			if have == name {
+				seen = true
+			}
+		}
+		if !seen {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// snapshotNamesStepFile says whether lower-cased text names the step file key and no shorter one: the
+// three words of the key in order, with any one character between each two. The text given ends before the
+// line's first colon, so a colon is never that character (the shell's reader takes one there).
+func snapshotNamesStepFile(lower string) bool {
+	words := [][]rune{[]rune("current"), []rune("step"), []rune("file")}
+	r := []rune(lower)
+	for at := 0; at < len(r); at++ {
+		i, hit := at, true
+		for n, w := range words {
+			if n > 0 {
+				i++ // the one character between two words
+			}
+			if i+len(w) > len(r) || string(r[i:i+len(w)]) != string(w) {
+				hit = false
+				break
+			}
+			i += len(w)
+		}
+		if hit {
+			return true
+		}
+	}
+	return false
+}
+
+// SnapshotStepFileReading is the step file as the resume preflight reads it.
+type SnapshotStepFileReading struct {
+	Name      string   // the one file name the counted bullets give; "" with none, and with two or more
+	Bullets   int      // how many step file bullets of Pipeline Position count (labelled ones do not)
+	Names     []string // every distinct file name they give, in order
+	Ambiguous bool     // two or more different names
+}
+
+// SnapshotStepFile reads the step file from the bullets of Pipeline Position that name the step file key
+// itself. It is narrower than SnapshotPosition, which also counts a bullet naming the step or the phase: a
+// snapshot that holds a phase bullet beside its step file bullet reads here as one name, and there as two.
+func SnapshotStepFile(d SnapshotDoc) SnapshotStepFileReading {
+	var r SnapshotStepFileReading
+	var bullets []string
+	for _, l := range snapshotSectionLines(d, SnapshotSectionPosition) {
+		if snapshotCountedBy(l, snapshotNamesStepFile) {
+			bullets = append(bullets, l)
+		}
+	}
+	r.Bullets = len(bullets)
+	r.Names = snapshotPosNames(bullets)
+	switch len(r.Names) {
+	case 0:
+	case 1:
+		r.Name = r.Names[0]
+	default:
+		r.Ambiguous = true
 	}
 	return r
 }
@@ -318,6 +398,38 @@ var snapshotBranchLineRE = regexp.MustCompile("^[[:space:]]*[-*]*[[:space:]]*[*`
 // SnapshotBranchLine says whether a line reads as the recorded branch, in any letter case.
 func SnapshotBranchLine(line string) bool {
 	return snapshotBranchLineRE.MatchString(strings.ToLower(line))
+}
+
+// snapshotBranchCut is the characters that open and end a recorded branch's value.
+const snapshotBranchCut = " \t\n\v\f\r*`"
+
+// SnapshotBranchValue is the branch a line records: the text after the line's first colon, less the blanks,
+// stars and ticks before it, up to the next one of those. "" for a line that does not read as the recorded
+// branch, and for one that records nothing.
+func SnapshotBranchValue(line string) string {
+	if !SnapshotBranchLine(line) {
+		return ""
+	}
+	s := strings.TrimLeft(line[strings.Index(line, ":")+1:], snapshotBranchCut)
+	if i := strings.IndexAny(s, snapshotBranchCut); i >= 0 {
+		s = s[:i]
+	}
+	return s
+}
+
+// SnapshotBranch is the branch the snapshot records, as the resume preflight reads it: the value of the
+// first line that reads as the recorded branch, looking through Pipeline Position and then through Recent
+// Activity. ok is false when no line there reads as one, and when that first line records nothing.
+func SnapshotBranch(d SnapshotDoc) (branch string, ok bool) {
+	for _, section := range []string{SnapshotSectionPosition, SnapshotSectionActivity} {
+		for _, l := range snapshotSectionLines(d, section) {
+			if SnapshotBranchLine(l) {
+				branch = SnapshotBranchValue(l)
+				return branch, branch != ""
+			}
+		}
+	}
+	return "", false
 }
 
 // snapshotGateLines are the two lines the gate op writes for one passed gate: the field under Pipeline

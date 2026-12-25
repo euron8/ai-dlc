@@ -109,7 +109,8 @@ func frameRegistrations(t *testing.T, file string, events []string) (regs []fram
 }
 
 // The table holds every hook the settings template registers today: the same check on the same event with
-// the same matcher, in the template's order; and beside those only the three second-phase rows.
+// the same matcher, in the template's order but for one stated pair; and beside those only the three
+// second-phase rows.
 //
 // This test reads the template of the distribution and goes when the cutover replaces that template's
 // registrations with the prepared ones.
@@ -144,6 +145,20 @@ func TestFrameTableAgainstTemplate(t *testing.T) {
 		name := path.Base(strings.Fields(r.Command)[0])
 		check := strings.TrimSuffix(strings.TrimPrefix(name, "ai-dlc-"), frameShell)
 		want = append(want, r.Event+" "+check+" ["+r.Matcher+"]")
+	}
+	// The stated exception: on PostToolUse the table runs content-seal before derivation-capture, which the
+	// template registers the other way round (TestFrameSealBeforeDerivation). The two are swapped here, and
+	// must stand next to each other in the template for that to be the whole difference.
+	swapped := false
+	for i := 0; i+1 < len(want); i++ {
+		if want[i] == evPost+" derivation-capture [Write|Edit|MultiEdit]" && want[i+1] == evPost+" content-seal [Write|Edit|MultiEdit]" {
+			want[i], want[i+1] = want[i+1], want[i]
+			swapped = true
+			break
+		}
+	}
+	if !swapped {
+		t.Errorf("the template no longer registers derivation-capture right before content-seal on %s: the stated exception has no subject", evPost)
 	}
 	var got, second []string
 	for _, ev := range base.FrameEvents {
@@ -410,5 +425,28 @@ func TestFrameRecordingsAreScrubbed(t *testing.T) {
 	}
 	if f := faults(`{"session_id":"00000000-0000-4000-8000-000000000000","cwd":"/home/user/.claude","tool_use_id":"toolu_0000"}`); len(f) != 0 {
 		t.Errorf("the placeholders are reported: %v", f)
+	}
+}
+
+// On PostToolUse the seal of a write is taken before the derivation check runs: the rows of one event run
+// one after another on one clock, and the derivation check may run long.
+func TestFrameSealBeforeDerivation(t *testing.T) {
+	seal, derivation := 0, 0
+	for _, r := range frameTable {
+		if r.Event != evPost || r.Phase != 1 {
+			continue
+		}
+		switch r.Check {
+		case "content-seal":
+			seal = r.Order
+		case "derivation-capture":
+			derivation = r.Order
+		}
+	}
+	if seal == 0 || derivation == 0 {
+		t.Fatalf("content-seal (Order %d) or derivation-capture (Order %d) has no first-phase row on %s", seal, derivation, evPost)
+	}
+	if seal >= derivation {
+		t.Errorf("content-seal has Order %d and derivation-capture %d on %s: the seal row must run first", seal, derivation, evPost)
 	}
 }

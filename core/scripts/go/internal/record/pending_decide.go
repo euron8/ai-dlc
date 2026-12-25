@@ -14,6 +14,7 @@ const pendingLife = 305
 type PendingHold struct {
 	Gate, Session, ToolUse string
 	File                   string
+	guard                  *pendingGuard // set by PendingMark: the one removal of File
 }
 
 var pendingWord = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)

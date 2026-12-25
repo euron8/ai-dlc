@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"time"
 
 	"ai-dlc/internal/base"
 )
@@ -80,15 +81,40 @@ func handoffTouch(w base.World, p string) error {
 // HandoffPaused says whether the pause flag is up.
 func HandoffPaused(w base.World) (bool, error) { return handoffExists(w, HandoffPauseFlagPath(w)) }
 
-// HandoffPauseRaise puts the pause flag up. A flag that is already up is left as it is: the stop guard
-// writes a line into it that a later check reads, and raising the flag again must not empty it. One empty
-// append makes the file or leaves its bytes alone, with no look before it for a writer to slip into.
-func HandoffPauseRaise(w base.World) error {
+// handoffPauseWait is how long a writer of the pause flag waits for another one.
+const handoffPauseWait = 10 * time.Second
+
+// handoffPauseLocked runs step on the pause flag's path under the flag's lock, a hidden directory beside
+// the flag that is there only while one writer works. Every writer of the flag in this package goes
+// through it, so a look at the flag and the write that follows are one step among them. Two things are
+// outside it: a shell script, which takes no such lock, and a writer whose process a signal is ending,
+// whose lock is released while its last write may still follow.
+func handoffPauseLocked(w base.World, step func(p string) error) error {
 	p := HandoffPauseFlagPath(w)
 	if err := w.FS.Mkdir(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	return w.FS.Append(p, nil, 0o644)
+	unlock, err := w.Lock(base.LockSpec{Dir: headerLockDir(p), Wait: handoffPauseWait})
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return step(p)
+}
+
+// HandoffPauseRaise puts the pause flag up, with the time of now: what the old `touch` did, and what the
+// reader of the flag's time relies on. A flag that is already up keeps its bytes (the stop guard writes a
+// line into it that a later check reads) and gets the new time: its text is read and written back whole
+// under the flag's lock. A flag that is there and
+// cannot be read is an error, and stays as it is.
+func HandoffPauseRaise(w base.World) error {
+	return handoffPauseLocked(w, func(p string) error {
+		data, err := w.FS.ReadFile(p)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return w.FS.WriteFile(p, data, 0o644)
+	})
 }
 
 // HandoffPauseText is the pause flag's text: "" for a flag with none; up is false when the flag is down.
@@ -105,15 +131,17 @@ func HandoffPauseText(w base.World) (text string, up bool, err error) {
 
 // HandoffPauseRaiseWith puts the pause flag up holding text, replacing what it held.
 func HandoffPauseRaiseWith(w base.World, text string) error {
-	p := HandoffPauseFlagPath(w)
-	if err := w.FS.Mkdir(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	return w.FS.WriteFile(p, []byte(text), 0o644)
+	return handoffPauseLocked(w, func(p string) error { return w.FS.WriteFile(p, []byte(text), 0o644) })
 }
 
-// HandoffPauseClear takes the pause flag down; a flag already down is no error.
-func HandoffPauseClear(w base.World) error { return w.FS.Remove(HandoffPauseFlagPath(w)) }
+// HandoffPauseClear takes the pause flag down. A flag already down is no error, takes no lock and makes
+// nothing.
+func HandoffPauseClear(w base.World) error {
+	if _, err := w.FS.Lstat(HandoffPauseFlagPath(w)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return handoffPauseLocked(w, func(p string) error { return w.FS.Remove(p) })
+}
 
 // HandoffEntered says whether the entry marker is there.
 func HandoffEntered(w base.World) (bool, error) { return handoffExists(w, HandoffEntryMarkerPath(w)) }
