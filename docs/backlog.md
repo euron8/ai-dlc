@@ -5837,3 +5837,29 @@ Step: n/a
 Provenance: batch 286, rulings of lead ai-dlc-manager of 2026-12-25 on the wave 3 to 5 cards (type changes 5 to 8, the shared suite lock, the row placement); id allocated by the lead.
 
 verify: manual
+
+## BL-1406 — timed decisions and standing rulings in Go: record, verify, release
+
+**PARTIAL (v0.1426.0).** Batch 286, Go unit R3. Items 1 to 6 are built. The entry stays open until the steering check the verbs ask is built in Go, one decision passes from its block in a transcript to a release through both, and `timed-decision.sh` and `standing-rulings.sh` have no caller left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/record/` (the `dec_*` files and `replaced_r3.go`) and `core/scripts/go/internal/jointest/dec_hist_join_test.go`.
+
+Goal, one done condition: every timed decision is recorded, verified and released, and every standing ruling looked up, through package `record`, and the two shell scripts have no caller.
+
+Work list:
+
+1. BUILT. The reader of the two operator histories: entries with their heading, field lines and body; a body ends at its byte count and nowhere else; an earlier entry quoted back, byte for byte, is marked quoted and is not the operator's words; a malformed or cut-off entry is listed as malformed. `DecHistFormat` writes an entry in the capture hooks' bytes. A join test runs the kept shell reader and this one on the same files.
+2. BUILT. The reader of the escalation file: entries at `## ` and `### ` headers, the timed-decision fields, open, due, the route lookup, and the insert of a line into a decision's own entry with no other byte changed.
+3. BUILT. Four verbs of `ai-dlc`: `decision proceed`, `decision verify`, `decision pre-act`, `decision arm`, with the release forms and refusal tokens of `timed-decision.sh`. Exits 0, 1 and 2, unless a signal ends the verb; `Result.Values["outcome"]` is `released`, `refused`, `answered`, `unverifiable` or `act-failed`.
+4. BUILT. The writes: no lock; the file read again just before each write, written only when its bytes are the ones decided on, decided again on a crossing edit (settled another way: refused; its act, performer, time, status or shipping value changed: exit 2), three attempts, then exit 2 with nothing written. The line goes only into the entry the reader takes for the decision, and the write is made where a linked file leads. Both histories are read again after the steering check answers. The act of `decision pre-act` runs only after its check line is on disk; a result line that cannot be written leaves the act's own outcome, a finding and `result_recorded` `no`.
+5. BUILT. Two verbs for standing rulings, `ruling lookup` and `ruling check`, on the grammar loaded from `core/schemas/operator-standing-rulings.json`.
+6. BUILT. The rows of what replaces each form of the two scripts, in the package's own `replaced_r3.go`, with a test that each row names a verb the package registers.
+7. NOT BUILT, other units: the steering check (`steering timed`), which the verbs ask by name; until it is built a real `verify`, `proceed`, `pre-act` or `arm` ends unverifiable. The callers: the pause, continue and answer-capture hooks, deploy validation, the gate, retro close and the update engine still run the shell.
+
+Limits: nothing calls the Go yet, so each verb is judged by its own tests and not by the pipeline. Between a verb's last look at the escalation file and the rename that replaces it, an edit made by hand is still lost; the window is one read and one rename wide, and no lock closes it because the other writers are the Edit tool and agents. The act's output is returned when the act ends, not streamed, and the act has no time limit; INT, TERM or HUP sent to the verb stops the act too, wherever it had got to (TERM to its process group, KILL two seconds later); the verb exits 128 plus the signal's number, the entry keeps a check line with no result line, and the decision is spent. After a crossing edit only the decision's own entry is decided again, not the other entries or files the release was checked against. A result line is read as the result of the check line above it, so a merge that failed, ran again and left no second result may not run a third time; the shell read the old result. A whole earlier entry standing where an entry would stand in a history is dropped from the entry list (the shell reader printed its lines as quoted lines under no entry); the line form `DecHistLines` keeps them and is what the join test compares. The route lookup splits entries at `### ` as well as `## ` and tests every occurrence of the route on a line. Stricter than the shell: an authorization file or snapshot that cannot be read, or an authorization directory that cannot be listed, makes a release unverifiable; a history or rulings file that is not a readable file is exit 2; a rulings schema missing a key is exit 2. `ruling lookup` compares a heading exactly and gives `Values["row"]` without a final newline.
+
+Step: n/a
+
+Provenance: batch 286, Go unit R3, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual

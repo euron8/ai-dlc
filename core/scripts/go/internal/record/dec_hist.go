@@ -1,0 +1,54 @@
+package record
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+
+	"ai-dlc/internal/base"
+)
+
+// decHistBeside is the second history that stands beside one of the two, by the file's name; "" for any
+// other file.
+func decHistBeside(path string) (other string, listedIsAnswers bool) {
+	switch filepath.Base(path) {
+	case HistoryRequestsName:
+		return filepath.Join(filepath.Dir(path), HistoryAnswersName), false
+	case HistoryAnswersName:
+		return filepath.Join(filepath.Dir(path), HistoryRequestsName), true
+	}
+	return "", false
+}
+
+// decHistOptional reads a file that may be absent: nil for no file, an error for one that cannot be read.
+func decHistOptional(w base.World, path string) ([]byte, error) {
+	b, err := w.FS.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s cannot be read: %w", path, err)
+	}
+	if b == nil {
+		b = []byte{}
+	}
+	return b, nil
+}
+
+// DecHistRead reads an operator history as its entries. The file must be there and readable, and so must
+// the second history where it exists; otherwise the list is not whole and the error says which file.
+func DecHistRead(w base.World, path string) (DecHistList, error) {
+	listed, err := w.FS.ReadFile(path)
+	if err != nil {
+		return DecHistList{}, fmt.Errorf("%s cannot be read: %w", path, err)
+	}
+	var other []byte
+	beside, isAnswers := decHistBeside(path)
+	if beside != "" {
+		if other, err = decHistOptional(w, beside); err != nil {
+			return DecHistList{}, err
+		}
+	}
+	return DecHistParse(listed, other, isAnswers), nil
+}
