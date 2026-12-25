@@ -19,6 +19,20 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1431.0] - 2026-12-25
+
+### The Go stray scan for provenance blocks opens only plain files; nothing calls it yet (BL-1409)
+
+- For a project with AI/DLC installed: nothing changes in what runs. `validate-provenance-block.sh` is still what the gate and the push hook run; the Go beside it is called by nothing.
+- What changed in the Go: `ai-dlc provenance strays` asks what kind of file each path is and opens a plain file only. A pipe, a socket or a device in the tree is passed over, whatever size it reports, and is not counted as a file that could not be read. Before, the walk had only "size 0" to go by, which kept a pipe out on this system and would not have on one that reports a size for it. A pipe at the top of the project is also no longer counted as something walked, so a project holding nothing else to walk gets no verdict (exit 2) where the Go said pass.
+- An empty plain file is now read like any other. The answer is the same as before and the same as the shell's (it holds no block), with one case moving to the shell's answer: an empty file that cannot be read is counted as unread, so a tree where no file holds the marker gets no verdict (exit 2) where the Go said pass.
+
+### The Go path resolver no longer climbs out of a file or a closed directory; nothing calls it yet (BL-1445)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/` (the resolver and its test). No step, role, hook or setting names it and no script calls it, so nothing changes in what the pipeline does.
+- What was wrong: `base.PhysicalPath`, which gives the path of a file with every link resolved, took a `..` as text. A link whose target climbs back out of a directory this process may not enter (`noperm/../sub`), or out of a file (`sub/doc.md/../deep`), resolved to a path although the system refuses it; the same shapes given directly were accepted too, and so was a file taken as a directory (`sub/doc.md/.`).
+- What it does now: before a `.` or `..` is taken, the system is asked whether a name can be looked up in what was reached so far, and its refusal is returned. The Go packages that call it (`prov`, `record`, `seal`) get an error for such a path where they got a path; their tests pass unchanged.
+
 ## [0.1430.0] - 2026-12-25
 
 ### Cited passages in Go: a FIFO, a socket or a device is never listed or opened (BL-1413)
