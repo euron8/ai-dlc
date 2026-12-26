@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/round"
 	"ai-dlc/internal/steer"
 )
 
@@ -128,7 +129,7 @@ func shcmdPushOf(segs []FrameShellSeg) shcmdPush {
 // it is piped or closes a group behind one and is no quick call.
 func shcmdBackgrounded(scan *shcmdScan, segs []FrameShellSeg) bool {
 	for _, s := range segs {
-		if _, ok := shcmdVerb(s, shcmdRoundWait); ok && s.Bg {
+		if _, ok := shcmdVerb(s, round.WaitVerb); ok && s.Bg {
 			return true
 		}
 		if args, ok := shcmdOld(s, shcmdOldWait); ok && (s.After == "&" || s.Bg && (s.After == "|" || s.After == ")") &&
@@ -149,12 +150,12 @@ func shcmdBackgrounded(scan *shcmdScan, segs []FrameShellSeg) bool {
 // script's status).
 func shcmdRepairBeat(scan *shcmdScan, segs []FrameShellSeg) bool {
 	for _, s := range segs {
-		args, verb := shcmdVerb(s, shcmdRoundWait)
+		args, verb := shcmdVerb(s, round.WaitVerb)
 		old := false
 		if !verb {
 			args, old = shcmdOld(s, shcmdOldWait)
 		}
-		if (verb || old) && shcmdHas(args, shcmdFlagCompleteRepair) && !shcmdHas(args, "--help") && !shcmdHas(args, "-h") &&
+		if (verb || old) && shcmdHas(args, round.WaitCompleteRepairFlag) && !shcmdHas(args, "--help") && !shcmdHas(args, "-h") &&
 			!(old && shcmdHas(args, shcmdOldFlagStatus)) {
 			return true
 		}
@@ -359,7 +360,7 @@ func (s *shcmdScan) roundWait(i int) int {
 	if end == 0 {
 		return 0
 	}
-	for _, w := range base.FieldsBlank(shcmdRoundWait) {
+	for _, w := range base.FieldsBlank(round.WaitVerb) {
 		if !s.in(end, " \t") || s.word(s.blank[end], w) == 0 {
 			return 0
 		}
@@ -442,12 +443,12 @@ func (s *shcmdScan) repair(ends []int, quick ...string) bool {
 	var flags []int // where the repair flag stands, behind a blank
 	for i := 0; i < len(s.src); {
 		s.steps++
-		k := strings.Index(s.src[i:], shcmdFlagCompleteRepair)
+		k := strings.Index(s.src[i:], round.WaitCompleteRepairFlag)
 		if k < 0 {
 			break
 		}
 		i += k
-		end := i + len(shcmdFlagCompleteRepair)
+		end := i + len(round.WaitCompleteRepairFlag)
 		if s.in(i-1, " \t") && (end == len(s.src) || s.in(end, " \t\n;&|()\"'")) {
 			flags = append(flags, i)
 		}

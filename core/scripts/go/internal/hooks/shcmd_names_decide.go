@@ -2,29 +2,17 @@ package hooks
 
 // The command words the three shell-command checks recognise in a command line and print in a reason.
 //
-// The words in the first block belong to units that are not built yet (the round's wait, the gate
-// runner). They are written here once, as those units' cards fix them, and nowhere else in
-// this package; shcmd_names_test.go fails as soon as one of those packages exports a constant with the same
-// text, which is the day the word here is replaced by that export.
+// The words in the first block belong to a unit that is not built yet (the gate runner). They are
+// written here once, as that unit's card fixes them, and nowhere else in this package; shcmd_names_test.go
+// fails as soon as that package exports a constant with the same text, which is the day the word here is
+// replaced by that export.
 const (
-	shcmdRoundWait           = "round wait"
-	shcmdRoundWaitStatus     = "round wait-status"
-	shcmdRoundWaitDispatchTS = "round wait-dispatch-ts"
-	shcmdFlagComplete        = "--complete"
-	shcmdFlagCompleteRepair  = "--complete-repair"
-	shcmdFlagOwnJob          = "--own-job"
-	shcmdFlagProgressPath    = "--progress-path"
-	shcmdFlagSince           = "--since"
-	shcmdFlagDispatch        = "--dispatch"
-
 	shcmdGateArms  = "gate arms"
 	shcmdGateClose = "gate close"
 )
 
 // shcmdBorrowed lists the words above with the package that will own each, for the test.
 var shcmdBorrowed = map[string][]string{
-	"round": {shcmdRoundWait, shcmdRoundWaitStatus, shcmdRoundWaitDispatchTS, shcmdFlagComplete,
-		shcmdFlagCompleteRepair, shcmdFlagOwnJob, shcmdFlagProgressPath, shcmdFlagSince, shcmdFlagDispatch},
 	"gate": {shcmdGateArms, shcmdGateClose},
 }
 

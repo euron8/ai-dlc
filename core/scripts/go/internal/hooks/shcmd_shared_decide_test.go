@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/round"
 )
 
 func TestShcmdCFlag(t *testing.T) {
@@ -94,7 +96,7 @@ func TestShcmdVerbAndOldName(t *testing.T) {
 		entry + " --flag round wait x":             false,
 		"env A=1 nohup " + entry + " round wait x": true,
 	} {
-		if _, got := shcmdVerb(seg(command), shcmdRoundWait); got != want {
+		if _, got := shcmdVerb(seg(command), round.WaitVerb); got != want {
 			t.Errorf("%q: %v, want %v", command, got, want)
 		}
 	}
@@ -109,8 +111,8 @@ func TestShcmdVerbAndOldName(t *testing.T) {
 			t.Errorf("%q: %v, want %v", command, got, want)
 		}
 	}
-	args, ok := shcmdVerb(seg(entry+" round wait a --complete-repair b"), shcmdRoundWait)
-	if !ok || len(args) != 3 || !shcmdHas(args, shcmdFlagCompleteRepair) || shcmdHas(args, shcmdFlagComplete) {
+	args, ok := shcmdVerb(seg(entry+" round wait a --complete-repair b"), round.WaitVerb)
+	if !ok || len(args) != 3 || !shcmdHas(args, round.WaitCompleteRepairFlag) || shcmdHas(args, round.WaitCompleteFlag) {
 		t.Errorf("the words after the verb: %v %v", args, ok)
 	}
 }
