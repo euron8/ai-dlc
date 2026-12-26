@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1443.0] - 2026-12-25
+
+### Three checks on agents are built in Go: a repeated roster call, the record of a teammate that ended, a message that did not arrive; nothing calls them yet (BL-1435)
+
+- For a project with AI/DLC installed: nothing changes in what runs. The hook scripts stay registered; no setting names the Go program.
+- A `ListAgents` call that directly follows another, with nothing arrived between them, is refused. A teammate is judged on its own transcript, a call that a hook refused in between does not count as something that happened, and only a call that would be refused waits (one second by default) for its own transcript line.
+- When a teammate ends, one line on its run goes into the stopped-teammate ledger: its turns, largest context, compactions, model, effort and duration, read from its own transcript and never from the lead's, and its role, read from the dispatch ledger first and else from its dispatch prompt. Its last message is kept in a file of its own. The check never answers, so it cannot hold a teammate's stop.
+- A `SendMessage` whose response says `success: false` is recorded in the pipeline's flow log with its target and the harness's own words, on one line each.
+- A session's copy of the agent definitions is written and read by one Go file, for the check that starts a session and the check on a dispatch.
+- Not built: the check on a dispatch and the In-Flight row, which wait for five other units; and the hook cutover.
+
 ## [0.1442.0] - 2026-12-25
 
 ### The Go path resolver returns every existing name as its directory holds it; nothing calls it yet (BL-1450)
