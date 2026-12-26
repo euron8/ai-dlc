@@ -261,6 +261,16 @@ func TestSyncPathsCannotRun(t *testing.T) {
 	if r := SyncArtifactPaths(x.w, []string{"--grammar", "none.md"}); r.Exit != 2 {
 		t.Errorf("no such grammar: %+v", r)
 	}
+	second := x.w
+	second.Run = func(c base.Cmd) base.Out {
+		if strings.HasSuffix(strings.Join(c.Argv, " "), "ls-files -z") {
+			return base.Out{Exit: 128}
+		}
+		return x.w.Run(c)
+	}
+	if r := SyncArtifactPaths(second, []string{"--apply"}); r.Exit != 2 || r.Status != "" {
+		t.Errorf("the listing of the whole index failing: %+v", r)
+	}
 	x.clean("nothing could run")
 
 	x.put("untracked.txt", "u\n")
@@ -356,6 +366,43 @@ func TestSyncPathsDestinationTaken(t *testing.T) {
 				t.Errorf("staged:\n%s", got)
 			}
 		})
+	}
+}
+
+// An area may lie outside every scan root; what the index holds there, which the scan does not read, is still seen.
+func TestSyncPathsAreaOutsideRoots(t *testing.T) {
+	for label, seed := range map[string]func(x syncPathsTree){
+		"a submodule above the destination":  func(x syncPathsTree) { x.submodule("notes/s1") },
+		"the destination, not on disk":       func(x syncPathsTree) { x.offDisk("notes/s1", "notes/s1/in/a.md") },
+		"below the destination, not on disk": func(x syncPathsTree) { x.offDisk("notes/s1", "notes/s1/in/a.md/x") },
+	} {
+		t.Run(label, func(t *testing.T) {
+			x := syncPathsNew(t, map[string]string{"notes/in/s1-a.md": "a\n", "notes/in/s2-b.md": "b\n"})
+			x.put("g.md", "areas:\n  notes\n```scan-roots\nnotes/in\n```\n")
+			seed(x)
+			x.commit()
+			held := x.git("ls-files", "-s", "notes/s1")
+			x.want(SyncArtifactPaths(x.w, []string{"--grammar", "g.md"}), 0, "planned")
+			r := SyncArtifactPaths(x.w, []string{"--grammar", "g.md", "--apply"})
+			x.want(r, 0, "applied")
+			if got := syncPathsRulesOf(r); got != "dest-exists notes/in/s1-a.md" {
+				t.Errorf("refused:\n%s", got)
+			}
+			if got := x.git("ls-files", "-s", "notes/s1"); held == "" || got != held {
+				t.Errorf("the index held %q and holds %q", held, got)
+			}
+		})
+	}
+}
+
+// offDisk puts a file into the index alone, as a sparse checkout leaves it; dir is removed from the disk.
+func (x syncPathsTree) offDisk(dir, at string) {
+	x.t.Helper()
+	x.put(at, "other\n")
+	x.git("add", "--", at)
+	x.git("update-index", "--skip-worktree", at)
+	if err := os.RemoveAll(filepath.Join(x.w.Root, dir)); err != nil {
+		x.t.Fatal(err)
 	}
 }
 

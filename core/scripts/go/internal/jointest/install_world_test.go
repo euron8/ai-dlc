@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 // installFact is what the install join compares about one file: its bytes and whether it may be executed.
@@ -98,7 +99,7 @@ func installEnv(t *testing.T, home, cache string) []string {
 		"TMPDIR="+t.TempDir(),
 		"AI_DLC_GO_CACHE="+cache,
 		"GOCACHE="+strings.TrimSpace(string(gocache)),
-		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_GLOBAL="+basetest.GitConfig(),
 		"GIT_CONFIG_SYSTEM=/dev/null",
 	)
 }

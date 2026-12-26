@@ -1,0 +1,271 @@
+package state
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
+)
+
+func anchorEntry(n, sha string) string {
+	return "- sprint: " + n + "\n  sha: " + sha + "\n  closed_at: 2026-01-01T00:00:00Z\n"
+}
+
+func anchorNew(t *testing.T, entries ...string) (k *retroKit, rel, archive, header string) {
+	t.Helper()
+	k = retroNew(t, basetest.In("deep"))
+	k.schema("audit-anchors.json")
+	schema, err := record.CloseAnchorsLoadSchema(k.w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header = record.CloseAnchorsRender(schema.Label)
+	rel = retroAnchorsRel()
+	if len(entries) > 0 {
+		k.put(rel, header+"\n## Entries\n\n```yaml\n"+strings.Join(entries, "")+"```\n")
+	}
+	return k, rel, record.CloseAnchorsArchiveName(rel), header
+}
+
+const anchorSha = "0123456789abcdef0123456789abcdef01234567"
+
+func TestRetroAnchor(t *testing.T) {
+	basetest.Beside(t)
+	k, rel, archive, header := anchorNew(t)
+	pending := "- sprint: 9\n  sha: PENDING\n  closed_at: PENDING\n"
+	k.want("no file", 0, "done", RetroAnchor, []string{"9"}, "ANCHOR: sprint 9 entry appended\n", "PASS: 1 entry checked")
+	first := k.get(rel)
+	if first != header+"\n## Entries\n\n```yaml\n"+pending+"```\n" {
+		t.Errorf("%s", first)
+	}
+	was, err := os.Stat(k.w.Root + "/" + rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.want("again", 0, "done", RetroAnchor, []string{"9"}, "ANCHOR: sprint 9 already has an entry\n")
+	is, err := os.Stat(k.w.Root + "/" + rel)
+	if err != nil || !os.SameFile(was, is) || k.get(rel) != first || k.there(archive) {
+		t.Error("the second run wrote")
+	}
+	k.put(rel, "# Mine\n\n```yaml\n"+anchorEntry("6", anchorSha)+anchorEntry("7", anchorSha)+"```\nwords\n```yaml\n"+anchorEntry("8", anchorSha)+"```\nend\n")
+	k.want("a file with no header, and one entry too many", 0, "done", RetroAnchor, []string{"9"}, "appended", "ANCHOR: pruned 1 of 4 entr(ies) to "+archive)
+	if got := k.get(rel); got != header+"\n# Mine\n\n```yaml\n"+anchorEntry("7", anchorSha)+"```\nwords\n```yaml\n"+anchorEntry("8", anchorSha)+pending+"```\nend\n" {
+		t.Errorf("%s", got)
+	}
+	if got := k.get(archive); got != "# Audit Anchors — Archive\n"+anchorEntry("6", anchorSha) {
+		t.Errorf("%s", got)
+	}
+	k.want("a sprint of the archive", 0, "done", RetroAnchor, []string{"6"}, "ANCHOR: sprint 6 already has an entry\n")
+	k.want("two digits and one", 0, "done", RetroAnchor, []string{"99"}, "ANCHOR: sprint 99 entry appended\n", "pruned 1 of 4")
+	if got := k.get(archive); !strings.HasSuffix(got, anchorEntry("6", anchorSha)+anchorEntry("7", anchorSha)+"```\nwords\n```yaml\n") {
+		t.Errorf("%s", got)
+	}
+	for _, args := range [][]string{nil, {"03"}, {"x"}, {"3", "4"}} {
+		k.want("arguments", 2, "", RetroAnchor, args)
+	}
+}
+
+// The header's place is the only thing that is written again.
+func TestRetroAnchorHeader(t *testing.T) {
+	basetest.Beside(t)
+	k, rel, _, header := anchorNew(t, anchorEntry("2", anchorSha))
+	whole := k.get(rel)
+	schema, err := record.CloseAnchorsLoadSchema(k.w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"a line of it changed":  strings.Replace(whole, "\n", "\nmore\n", 1),
+		"as rendered before it": record.CloseAnchorsRenderBefore(schema) + strings.TrimPrefix(whole, header),
+	} {
+		k.put(rel, "before\n"+text)
+		k.want(name, 0, "done", RetroAnchor, []string{"2"})
+		if got := k.get(rel); got != "before\n"+whole {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	// An entry below the last fence is still older than a new one; a file with no fence gets one.
+	for name, text := range map[string]string{"an entry below the fence": header + "```yaml\n```\n" + anchorEntry("2", anchorSha), "no fence": header + strings.TrimSuffix(anchorEntry("2", anchorSha), "\n")} {
+		k.put(rel, text)
+		k.want(name, 0, "done", RetroAnchor, []string{"3"}, "PASS: 2 entries")
+		if got := k.get(rel); got != strings.TrimSuffix(text, "\n")+"\n```yaml\n- sprint: 3\n  sha: PENDING\n  closed_at: PENDING\n```\n" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+func TestRetroAnchorRefused(t *testing.T) {
+	basetest.Beside(t)
+	k, rel, archive, header := anchorNew(t, anchorEntry("1", anchorSha), anchorEntry("2", anchorSha), anchorEntry("3", anchorSha))
+	whole := k.get(rel)
+	schema, err := record.CloseAnchorsLoadSchema(k.w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := strings.Index(header, "\n")
+	for name, text := range map[string]string{
+		"a carriage return after the marker line": strings.Replace(whole, "\n", "\r\n", 1),
+		"a header that is not closed":             header[:open+1] + "```yaml\n```\n",
+		"a changed marker line":                   strings.Replace(whole, " -->", " mine -->", 1),
+		"two headers":                             header + whole,
+		"two headers, one of them older":          record.CloseAnchorsRenderBefore(schema) + whole,
+		"a line end inside a line":                strings.Replace(whole, "- sprint: 2", "x\u2028- sprint: 2", 1),
+	} {
+		k.put(rel, text)
+		k.want(name, 1, "refused", RetroAnchor, []string{"4"}, "ANCHOR: HARD_BLOCK "+rel, "nothing was written")
+		if k.get(rel) != text || k.there(archive) {
+			t.Errorf("%s: a refused call wrote", name)
+		}
+	}
+	k.put(rel, whole+"\xff")
+	k.want("no text", 2, "", RetroAnchor, []string{"4"})
+	k.put(rel, whole)
+	k.put(archive, "# Old\n"+anchorEntry("1", "other"))
+	k.want("another entry of that sprint in the archive", 1, "refused", RetroAnchor, []string{"4"}, "ANCHOR: HARD_BLOCK "+archive+": the entry of sprint 1 stands there with other text")
+	if k.get(rel) != whole {
+		t.Error("a refused call wrote")
+	}
+	// A call that ended after its first write left the entry in both files.
+	k.put(archive, "# Old\n"+anchorEntry("1", anchorSha))
+	k.want("run again after half of it", 0, "done", RetroAnchor, []string{"4"}, "pruned 1 of 4")
+	if k.get(archive) != "# Old\n"+anchorEntry("1", anchorSha) || strings.Contains(k.get(rel), "- sprint: 1\n") {
+		t.Errorf("%s\n%s", k.get(archive), k.get(rel))
+	}
+	k.put(rel, strings.Replace(whole, "- sprint: 3\n  sha: ", "- sprint: 3\n  shape: ", 1))
+	k.want("an entry the rule refuses", 1, "refused", RetroAnchor, []string{"4"}, "refused "+rel)
+}
+
+func TestRetroBackfill(t *testing.T) {
+	basetest.Beside(t)
+	k, at := finishNew(t)
+	three := []string{"3", "7"}
+	merged := k.git("rev-parse", "HEAD")
+	whole := k.get(at["anchors"])
+	text := strings.Replace(whole, "```\n", "```\nmine\n", 1)
+	k.put(at["anchors"], text)
+	k.want("another change of the file", 2, "", RetroFinish, three, "holds a change that is not this sprint's backfill")
+	if k.get(at["anchors"]) != text {
+		t.Error("a refused backfill wrote")
+	}
+	// A call that ended before its commit left the entry filled.
+	k.put(at["anchors"], strings.NewReplacer("\n  sha: PENDING", "\n  sha: "+anchorSha, "at: PENDING", "at: 2026-01-01T00:00:00Z").Replace(whole))
+	k.want("filled and not committed", 0, "closed", RetroFinish, three, "audit-anchor backfilled with "+anchorSha)
+	if k.git("show", "HEAD:"+at["anchors"]) != strings.TrimSpace(k.get(at["anchors"])) || strings.Contains(k.get(at["anchors"]), merged) {
+		t.Errorf("%s", k.get(at["anchors"]))
+	}
+	k, at = finishNew(t)
+	k.want("no entry of the sprint", 0, "closed", RetroFinish, []string{"33", "7"}, "FINISH: no audit-anchors entry for sprint 33 — the anchor step did not run")
+	if k.get(at["anchors"]) != whole {
+		t.Error("another sprint's entry was filled")
+	}
+	k, at = finishNew(t)
+	k.put(at["anchors"], strings.Replace(whole, "\n  sha: PENDING", "\n  sha: <PENDING-S3>", 1))
+	k.commitStaged("no change")
+	k.git("commit", "-q", "-m", "a placeholder of another form", "--", at["anchors"])
+	k.want("a sha of another form", 0, "closed", RetroFinish, three, `holds sha "<PENDING-S3>", which is neither PENDING nor a commit name: left as it is`, "audit-anchor closing time written")
+	k, at = finishNew(t)
+	k.git("rm", "-q", "--cached", "--", at["anchors"])
+	k.commitStaged("the anchors out of git")
+	k.want("a file git does not hold", 2, "", RetroFinish, three, "is not in HEAD, so its backfill cannot be a commit of its own")
+	k.put(".gitignore", at["anchors"]+"\n")
+	k.want("a file git ignores", 0, "closed", RetroFinish, three, "is ignored by git: left out of the commit")
+	if !strings.Contains(k.get(at["anchors"]), "\n  sha: "+merged+"\n") {
+		t.Errorf("the ignored file was not filled: %s", k.get(at["anchors"]))
+	}
+	k, at = finishNew(t)
+	text = strings.Replace(whole, "\n  sha: PENDING", "\n  note: a\r  sha: PENDING", 1)
+	k.put(at["anchors"], text)
+	k.git("commit", "-q", "-m", "a line end the fill does not cut at", "--", at["anchors"])
+	k.want("a sha its reader sees and the fill does not", 2, "", RetroFinish, three, "gives no commit after the backfill")
+	if k.get(at["anchors"]) != text {
+		t.Error("a refused backfill wrote")
+	}
+	text = strings.Replace(whole, "\n  sha: PENDING", "\n  # words\n  sha: PENDING", 1)
+	k.put(at["anchors"], text)
+	k.git("commit", "-q", "-m", "a line that is no field", "--", at["anchors"])
+	pushed := k.gitIn(k.bare, "rev-parse", "main")
+	if out := k.want("an entry that its reader ends early", 2, "", RetroFinish, three, "gives no commit after the backfill"); strings.Contains(out, "closed and pushed") {
+		t.Error(out)
+	}
+	if k.get(at["anchors"]) != text || k.gitIn(k.bare, "rev-parse", "main") != pushed {
+		t.Error("a refused backfill wrote or pushed")
+	}
+	k.put(at["anchors"], strings.Replace(k.get(at["anchors"]), "\n  # words", "", 1))
+	k.git("commit", "-q", "-m", "the line taken out", "--", at["anchors"])
+	k.want("what the refusal asks for", 0, "closed", RetroFinish, three, "audit-anchor backfilled with "+pushed)
+	if strings.Contains(k.get(at["anchors"]), "\n  sha: PENDING") {
+		t.Error(k.get(at["anchors"]))
+	}
+}
+
+func TestRetroAnchorsFill(t *testing.T) {
+	basetest.Beside(t)
+	const label = "x"
+	for _, c := range []struct{ name, text, want string }{
+		{"this sprint's alone", "- sprint: 2\n  sha: PENDING\n- sprint: 3\n  sha: PENDING-S3\n  closed_at: PENDING # later\n- sprint: 30\n  sha: PENDING\n", "- sprint: 2\n  sha: PENDING\n- sprint: 3\n  sha: S\n  closed_at: T\n- sprint: 30\n  sha: PENDING\n"},
+		{"what is filled stays", "- sprint: 3\n  sha: abc\n  closed_at: PENDING", "- sprint: 3\n  sha: abc\n  closed_at: T"},
+		{"text below the entry", "- sprint: 3\n  sha: PENDING\n```\nwords\n  sha: PENDING\n", "- sprint: 3\n  sha: S\n```\nwords\n  sha: PENDING\n"},
+		{"a line that is no field", "- sprint: 3\n  # x\n  sha: PENDING\n- x\n  closed_at: PENDING\n", "- sprint: 3\n  # x\n  sha: S\n- x\n  closed_at: T\n"},
+		{"the commit first", "- sha: PENDING\n  sprint: 3\n", "- sha: S\n  sprint: 3\n"},
+	} {
+		got, held, err := record.RetroAnchorsFill(c.text, label, "3", "S", "T")
+		if err != nil || got != c.want || !held.Found {
+			t.Errorf("%s: %q %v %v", c.name, got, held, err)
+		}
+	}
+}
+
+// A file that another writer changed since it was read is left as that writer left it.
+func TestRetroAnchorWrite(t *testing.T) {
+	basetest.Beside(t)
+	k := retroNew(t)
+	k.put("a", "theirs\n")
+	if err := retroAnchorWrite(retroWorld(k.w), "a", []byte("mine\n"), true, "new\n"); err == nil || k.get("a") != "theirs\n" {
+		t.Errorf("%v %q", err, k.get("a"))
+	}
+}
+
+// A path that could write a line of its own is quoted in every error of these verbs.
+func TestRetroShownPaths(t *testing.T) {
+	basetest.Beside(t)
+	k := retroNew(t)
+	w := retroWorld(k.w)
+	name := "x\u2028y"
+	k.put(name, "\x00")
+	_, _, err := retroReadText(w, retroAt(w, name))
+	if err == nil || strings.Contains(err.Error(), "\u2028") || !strings.Contains(err.Error(), `x\u2028y`) {
+		t.Errorf("%v", err)
+	}
+	for _, c := range []struct {
+		run  func(base.World, []string) base.Result
+		args []string
+	}{
+		{DeploySmoke, []string{"3", "no\u2028report"}}, {RetroArchiveBacklog, []string{"no\u2028ids"}}, {ArchIndex, []string{"--doc", "no\u2028doc"}},
+		{ArchPrenonce, []string{"--sprint", "3", "--root", "no\u2028root"}}, {ArchPrenonce, []string{"--sprint", "3", "--pending", "no\u2028file"}},
+	} {
+		if _, out := k.run(c.run, c.args...); strings.Contains(out, "\u2028") || !strings.Contains(out, `no\u2028`) {
+			t.Errorf("%q prints %q", c.args, out)
+		}
+	}
+}
+
+// So is one that an error of the file system holds.
+func TestRetroShownError(t *testing.T) {
+	basetest.Beside(t)
+	k := retroNew(t)
+	name := "no\u2028read"
+	k.put(name, "x")
+	syncTestChmod(t, k.w, name, 0)
+	_, out := k.run(ArchPrenonce, "--sprint", "3", "--pending", name)
+	syncTestChmod(t, k.w, name, 0o644)
+	if strings.Contains(out, "\u2028") || !strings.Contains(out, "E1 PENDING") || !strings.Contains(out, `no\u2028read`) {
+		t.Errorf("%q", out)
+	}
+	if said := retroSaid(errors.New("a\nb")); said != `"a\nb"` {
+		t.Errorf("%s", said)
+	}
+}

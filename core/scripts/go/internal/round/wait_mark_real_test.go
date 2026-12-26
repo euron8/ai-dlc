@@ -665,33 +665,319 @@ func TestWaitMarkRowOnlyItsReadersFind(t *testing.T) {
 			t.Errorf("written again and marked: %s", why)
 		}
 	}
+}
 
-	// the file is a second worktree's, and the session that wrote it keeps its rows in the main checkout's ledger
-	f := newMergeReviewMainFx(t, "code-review", 2, mergeReviewMainInstall(), nil)
-	file = f.tree + "/" + tWaitPlanning("s7/x-repair.md")
-	mergeRecordPut(t, file, text)
-	row := record.ArtifactSealEncode(record.ArtifactSeal{TS: "2026-01-01T00:00:00Z", Path: tWaitPlanning("s7/x-repair.md"),
-		Root: f.tree, Actor: seal.ActorAgent, SHA256: seal.Sha([]byte(text))})
-	ledger := record.ArtifactLedgerPath(f.w)
-	old, _ := os.ReadFile(ledger)
-	mergeRecordPut(t, ledger, string(old)+string(row))
-	tWaitRealMark(t, "a second worktree", f.w, f.c, WaitRepairToken, []string{WaitMarkRepairFlag, file, "1"}, want)
+// tWaitMain is a file of a second worktree, with the Worlds and the ledgers of the main checkout and of that worktree.
+type tWaitMain struct {
+	w    base.World
+	c    *basetest.Control
+	tree string
+	in   base.World // a session that works in the second worktree
+	rel  string
+	file string
+	main string // the main checkout's ledger
+	own  string // the second worktree's
+}
 
-	// the same, by a session that works in the second worktree: only the main checkout's readers find that row
-	in := f.w
-	in.Root, in.Cwd, in.FS = f.tree, f.tree, base.OSFS(f.tree)
-	tWaitRealMark(t, "in the second worktree", in, f.c, WaitRepairToken, []string{WaitMarkRepairFlag, file, "1"}, want)
-	tWaitRealMark(t, "in the second worktree, by a relative path", in, f.c, WaitRepairToken, []string{WaitMarkRepairFlag, tWaitPlanning("s7/x-repair.md"), "1"}, want)
-
-	// with a row in its own ledger too, the main checkout's still refuses the marked bytes, whoever marks
-	tWaitRow(t, in, file)
-	own := tWaitRead(t, record.ArtifactLedgerPath(in))
-	for name, w := range map[string]base.World{"both, from the main checkout": f.w, "both, from the worktree": in} {
-		tWaitRealMark(t, name, w, f.c, WaitRepairToken, []string{WaitMarkRepairFlag, file, "1"}, want)
+func newTWaitMain(t *testing.T, rel string) *tWaitMain {
+	t.Helper()
+	w, c := basetest.World(t, basetest.Installed())
+	for p, text := range mergeReviewMainInstall() {
+		mergeRecordPut(t, w.Root+"/"+p, text)
 	}
-	if got := tWaitRead(t, file); got != text || tWaitRead(t, record.ArtifactLedgerPath(in)) != own || tWaitRead(t, ledger) != string(old)+string(row) {
-		t.Errorf("a refused mark changed the file or a ledger:\n%s", got)
+	mergeRecordGit(t, w, w.Root, "add", "-A")
+	mergeRecordGit(t, w, w.Root, "commit", "-q", "-m", "one")
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
+	f := &tWaitMain{w: w, c: c, tree: tmp + "/dev", in: w}
+	mergeRecordGit(t, w, w.Root, "worktree", "add", "-q", "--detach", f.tree)
+	f.in.Root, f.in.Cwd, f.in.FS = f.tree, f.tree, base.OSFS(f.tree)
+	f.main, f.own = record.ArtifactLedgerPath(f.w), record.ArtifactLedgerPath(f.in)
+	f.name(rel)
+	return f
+}
+
+// name makes the fixture's file the one at rel below the planning directory.
+func (f *tWaitMain) name(rel string) {
+	f.rel = tWaitPlanning(rel)
+	f.file = f.tree + "/" + f.rel
+}
+
+// put writes the file and gives it an agent's row of the bytes sealed in each ledger named, and no other row.
+func (f *tWaitMain) put(t *testing.T, text, sealed string, ledgers ...string) {
+	t.Helper()
+	mergeRecordPut(t, f.file, text)
+	for _, l := range []string{f.main, f.own} {
+		mergeRecordPut(t, l, "")
+	}
+	for _, l := range ledgers {
+		mergeRecordPut(t, l, f.row(f.rel, sealed))
+	}
+}
+
+func (f *tWaitMain) row(rel, sealed string) string {
+	return string(record.ArtifactSealEncode(record.ArtifactSeal{TS: "2026-01-01T00:00:00Z", Path: rel,
+		Root: f.tree, Actor: seal.ActorAgent, SHA256: seal.Sha([]byte(sealed))}))
+}
+
+// tWaitRows counts a ledger's rows, and of those the mark's own that record the bytes of file.
+func tWaitRows(t *testing.T, ledger, file string) (rows, marks int) {
+	t.Helper()
+	for _, l := range strings.Split(tWaitRead(t, ledger), "\n") {
+		if l == "" {
+			continue
+		}
+		rows++
+		if strings.Contains(l, seal.ProgramActor+seal.ProgramWait) && strings.Contains(l, seal.Sha([]byte(tWaitRead(t, file)))) {
+			marks++
+		}
+	}
+	return rows, marks
+}
+
+// A file of a second worktree is held to the main checkout's row of it as to its own: the same bytes are marked, with
+// a row in each ledger that held one, and other bytes are refused with nothing written.
+func TestWaitMarkRowInTheMainCheckout(t *testing.T) {
+	const text, altered = "### F-1\ntext\n", "### F-1\ntext\naltered\n"
+	f := newTWaitMain(t, "s7/x-repair.md")
+	main, own := []string{f.main}, []string{f.own}
+	both := []string{f.main, f.own}
+	for _, tc := range []struct {
+		name, sealed string
+		ledgers      []string
+		says         string // "" for a mark
+	}{
+		{"main's row", text, main, ""},
+		{"own row", text, own, ""},
+		{"both rows", text, both, ""},
+		{"altered, main's row", altered, main, "a session that works in " + f.w.Root + " restores the file with Edit, then mark"},
+		{"altered, own row", altered, own, "a session that works in " + f.tree + " restores the file with Edit, then mark"},
+		{"altered, both rows", altered, both, "a session that works in " + f.tree + " restores the file with Edit, then mark"},
+	} {
+		for _, from := range []struct {
+			name string
+			w    base.World
+			file string
+		}{{"from main", f.w, f.file}, {"from the worktree", f.in, f.file}, {"from the worktree, relative", f.in, f.rel}} {
+			name := tc.name + ", " + from.name
+			f.put(t, text, tc.sealed, tc.ledgers...)
+			was := tWaitRead(t, f.main) + "|" + tWaitRead(t, f.own)
+			want := tWaitRealWant{}
+			if tc.says != "" {
+				want = tWaitRealWant{exit: 1, cause: waitMarkCauseSeal, says: tc.says}
+			}
+			tWaitRealMark(t, name, from.w, f.c, WaitRepairToken, []string{WaitMarkRepairFlag, from.file, "1"}, want)
+			if tc.says != "" {
+				if tWaitRead(t, f.file) != text || tWaitRead(t, f.main)+"|"+tWaitRead(t, f.own) != was {
+					t.Errorf("%s: a refused mark changed the file or a ledger", name)
+				}
+				continue
+			}
+			for _, l := range both {
+				held := 0
+				for _, h := range tc.ledgers {
+					if h == l {
+						held = 1
+					}
+				}
+				if rows, marks := tWaitRows(t, l, f.file); rows != 2*held || marks != held {
+					t.Errorf("%s: %s holds %d rows, %d of them the mark's; want %d and %d", name, l, rows, marks, 2*held, held)
+				}
+			}
+			for _, r := range []base.World{f.w, f.in} {
+				if why := waitDeliverMarkerRefusal(r, f.file); why != "" {
+					t.Errorf("%s: a wait in %s refuses it: %s", name, r.Root, why)
+				}
+			}
+		}
+	}
+
+	// its own row records its bytes, and main's is of an older write: only a write that main's ledger records clears it
+	const older = "### F-1\nolder\n"
+	args := []string{WaitMarkRepairFlag, f.file, "1"}
+	f.put(t, text, text, f.own)
+	mergeRecordPut(t, f.main, f.row(f.rel, older))
+	was := tWaitRead(t, f.main) + "|" + tWaitRead(t, f.own)
+	for name, w := range map[string]base.World{"main's row is older, from main": f.w, "main's row is older, from the worktree": f.in} {
+		tWaitRealMark(t, name, w, f.c, WaitRepairToken, args, tWaitRealWant{exit: 1, cause: waitMarkCauseSeal,
+			says: "a session that works in " + f.w.Root + " writes the file again with the bytes of sha256 " + seal.Sha([]byte(text)) + ", which it has now"})
+	}
+	if tWaitRead(t, f.file) != text || tWaitRead(t, f.main)+"|"+tWaitRead(t, f.own) != was {
+		t.Error("main's row is older: a refused mark changed the file or a ledger")
+	}
+	mergeRecordPut(t, f.main, tWaitRead(t, f.main)+f.row(f.rel, text)) // what the message asks for
+	tWaitRealMark(t, "written again by a session of main", f.in, f.c, WaitRepairToken, args, tWaitRealWant{})
+
+	// and the other way about: main's row records its bytes, and its own is of an older write
+	f.put(t, text, text, f.main)
+	mergeRecordPut(t, f.own, f.row(f.rel, older))
+	for name, w := range map[string]base.World{"own row is older, from main": f.w, "own row is older, from the worktree": f.in} {
+		tWaitRealMark(t, name, w, f.c, WaitRepairToken, args, tWaitRealWant{exit: 1, cause: waitMarkCauseSeal,
+			says: "a session that works in " + f.tree + " writes the file again with the bytes of sha256 " + seal.Sha([]byte(text)) + ", which it has now"})
+	}
+	mergeRecordPut(t, f.own, tWaitRead(t, f.own)+f.row(f.rel, text))
+	tWaitRealMark(t, "written again by a session of the worktree", f.w, f.c, WaitRepairToken, args, tWaitRealWant{})
+
+	// the bytes are compared as they stand: each pair is one text to a reader that drops, folds or decodes a byte
+	for name, pair := range map[string][2]string{
+		"a NUL":                {"ab\n", "a\x00b\n"},
+		"not UTF-8":            {"a\ufffdb\n", "a\xffb\n"},
+		"a no-break space":     {"a\u00a0b\n", "a b\n"},
+		"a letter in two ways": {"\u00e9\n", "e\u0301\n"},
+		"a tab":                {"a\tb\n", "a b\n"},
+		"a carriage return":    {"a\r\n", "a\n"},
+		"a last line end":      {"a\n\n", "a\n"},
+	} {
+		have, other := "### F-1\n"+pair[0], "### F-1\n"+pair[1]
+		f.put(t, have, other, f.main)
+		tWaitRealMark(t, name+", sealed otherwise", f.in, f.c, WaitRepairToken, args, tWaitRealWant{exit: 1, cause: waitMarkCauseSeal, says: "in the main checkout "})
+		f.put(t, have, have, f.main)
+		tWaitRealMark(t, name, f.in, f.c, WaitRepairToken, args, tWaitRealWant{})
+	}
+
+	// marked again, and marked after bytes were added below the mark
+	f.put(t, text, text, f.main)
+	again := []string{WaitMarkRepairFlag, f.file, "1"}
+	tWaitRealMark(t, "first", f.in, f.c, WaitRepairToken, again, tWaitRealWant{})
+	tWaitRealMark(t, "again", f.in, f.c, WaitRepairToken, again, tWaitRealWant{})
+	mergeRecordPut(t, f.file, tWaitRead(t, f.file)+"more\n")
+	tWaitRealMark(t, "altered after a mark", f.in, f.c, WaitRepairToken, again, tWaitRealWant{exit: 1, cause: waitMarkCauseSeal, says: "in the main checkout "})
+
+	// main's ledger cannot be read as rows
+	f.put(t, text, text, f.main)
+	mergeRecordPut(t, f.main, tWaitRead(t, f.main)+"no row\n")
+	tWaitRealMark(t, "a torn ledger", f.in, f.c, WaitRepairToken, again, tWaitRealWant{exit: 2, cause: waitMarkCauseEnv, says: "its seal row in the main checkout "})
+
+	// main's row spells the name by another letter case: the mark's row would not take its place
+	other := tWaitPlanning("s7/X-repair.md")
+	if _, err := os.Stat(f.tree + "/" + other); err == nil {
+		f.put(t, text, text)
+		mergeRecordPut(t, f.main, f.row(other, text))
+		tWaitRealMark(t, "another case", f.in, f.c, WaitRepairToken, again, tWaitRealWant{exit: 2, cause: waitMarkCauseSeal, says: "once it is marked: "})
+	}
+}
+
+// tWaitFailFS fails every append to one ledger.
+type tWaitFailFS struct {
+	base.FS
+	ledger string
+}
+
+func (f tWaitFailFS) Append(path string, data []byte, mode uint32) error {
+	if path == f.ledger {
+		return errors.New("no room")
+	}
+	return f.FS.Append(path, data, mode)
+}
+
+// Where one of the two rows cannot be written, the answer is a failure that says which ledger has a row and which has none.
+func TestWaitMarkOneLedgerTakesNoRow(t *testing.T) {
+	const text = "### F-1\ntext\n"
+	f := newTWaitMain(t, "s7/x-repair.md")
+	state := func(root string) string { return root + "/" + record.OutputName }
+	for _, tc := range []struct {
+		name, fails string
+		ledgers     []string
+		says        string
+		main, own   int // the mark's rows
+		way         string
+	}{
+		{"the second", f.main, []string{f.main, f.own}, "was recorded in " + state(f.in.Root) + ", but none was recorded in " + state(f.w.Root) + " (", 0, 1, "a session that works in " + f.w.Root + " writes the file again with the bytes of sha256 "},
+		{"the first", f.own, []string{f.main, f.own}, "but no seal row was recorded for it (", 0, 0, "a session that works in " + f.in.Root + " restores the file with Edit, then mark."},
+		{"main's alone", f.main, []string{f.main}, "but no seal row was recorded for it (", 0, 0, "a session that works in " + f.w.Root + " restores the file with Edit, then mark."},
+	} {
+		f.put(t, text, text, tc.ledgers...)
+		w := f.in
+		w.FS = tWaitFailFS{FS: f.in.FS, ledger: tc.fails}
+		said := len(f.c.Stderr())
+		r := tWaitMarkCall(w, []string{WaitMarkRepairFlag, f.file, "1"})
+		if r.Exit != 2 || r.Values[WaitValueRefused] != waitMarkCauseNoRow || !strings.Contains(f.c.Stderr()[said:], tc.says) {
+			t.Errorf("%s: exit %d, %q, said %s", tc.name, r.Exit, r.Values[WaitValueRefused], f.c.Stderr()[said:])
+		}
+		_, inMain := tWaitRows(t, f.main, f.file)
+		_, inOwn := tWaitRows(t, f.own, f.file)
+		if inMain != tc.main || inOwn != tc.own {
+			t.Errorf("%s: the mark's rows: main %d, own %d", tc.name, inMain, inOwn)
+		}
+		if !strings.Contains(f.c.Stderr()[said:], "To go on: "+tc.way) {
+			t.Errorf("%s: the line does not say %q", tc.name, tc.way)
+		}
+		if tc.own == 0 {
+			continue
+		}
+		// what the message asks for, and then the bytes from before the mark put back in the worktree
+		marked, main, own := tWaitRead(t, f.file), tWaitRead(t, f.main), tWaitRead(t, f.own)
+		mergeRecordPut(t, f.main, main+f.row(f.rel, marked))
+		tWaitRealMark(t, "written again unchanged in main", f.in, f.c, WaitRepairToken, []string{WaitMarkRepairFlag, f.file, "1"}, tWaitRealWant{})
+		mergeRecordPut(t, f.file, text)
+		mergeRecordPut(t, f.main, main)
+		mergeRecordPut(t, f.own, own+f.row(f.rel, text))
+		tWaitRealMark(t, "put back in the worktree", f.in, f.c, WaitRepairToken, []string{WaitMarkRepairFlag, f.file, "1"}, tWaitRealWant{})
+	}
+}
+
+// A file that changes between the two rows holds bytes no ledger records: nobody is told to write those again.
+func TestWaitMarkChangedBetweenItsRows(t *testing.T) {
+	const text = "### F-1\ntext\n"
+	f := newTWaitMain(t, "s7/x-repair.md")
+	f.put(t, text, text, f.main, f.own)
+	w := f.in
+	w.FS = tWaitRealLateFS{FS: f.in.FS, ledger: f.own, then: func(func([]byte) error) error { mergeRecordPut(t, f.file, "### F-1\naltered\n"); return nil }}
+	r := tWaitMarkCall(w, []string{WaitMarkRepairFlag, f.file, "1"})
+	said := f.c.Stderr()
+	if r.Exit != 2 || !strings.Contains(said, "its bytes changed again before its seal row was written") ||
+		!strings.Contains(said, "To go on: a session that works in "+f.w.Root+" restores the file with Edit, then mark.") {
+		t.Errorf("exit %d, %s", r.Exit, said)
+	}
+}
+
+// Another writer's row in the main checkout's ledger, after the mark's own, is not called marked.
+func TestWaitMarkAsksTheMainCheckoutAfterItsRow(t *testing.T) {
+	const text = "### F-1\ntext\n"
+	f := newTWaitMain(t, "s7/x-repair.md")
+	f.put(t, text, text, f.main)
+	w := f.in
+	w.FS = tWaitRealLateFS{FS: f.in.FS, ledger: f.main, then: func(append func([]byte) error) error { return append([]byte(f.row(f.rel, "other"))) }}
+	r := tWaitMarkCall(w, []string{WaitMarkRepairFlag, f.file, "1"})
+	if r.Exit != 2 || r.Values[WaitValueRefused] != waitMarkCauseNoRow || !strings.Contains(f.c.Stderr(), "but a wait would not take it: ") {
+		t.Errorf("exit %d, %q, %s", r.Exit, r.Values[WaitValueRefused], f.c.Stderr())
+	}
+}
+
+// The seat's form of the mark: a remediator's part is held to the main checkout's row too, and a file outside the
+// sealed set has none to be held to.
+func TestWaitMarkSeatFileInTheMainCheckout(t *testing.T) {
+	const part = "### F-1 MAJOR the heading\n- disposition: skipped\n- edit: n/a\n- derivation: none\n\n- advisor: called\n- derivations: replayed 1\n"
+	f := newTWaitMain(t, "s7/shards/stories-repair-p1/05.md")
+	args := []string{f.file, "stories", "remediator", "05", "findings=1"}
+	f.put(t, part, part, f.main)
+	tWaitRealMark(t, "a part", f.in, f.c, WaitSeatToken, args, tWaitRealWant{})
+	if rows, marks := tWaitRows(t, f.main, f.file); rows != 2 || marks != 1 {
+		t.Errorf("a part: %d rows, %d the mark's", rows, marks)
+	}
+	f.put(t, part, part+"altered\n", f.main)
+	tWaitRealMark(t, "an altered part", f.in, f.c, WaitSeatToken, args, tWaitRealWant{exit: 1, cause: waitMarkCauseSeal, says: "in the main checkout "})
+
+	// an adversary's shard is written by an adversary, in the checkout whose ledger is behind
+	f.name("s7/shards/stories-p2/2.md")
+	shard := []string{f.file, "stories", "adversary", "2", "findings=1"}
+	for _, tc := range []struct{ name, main, own, says string }{
+		{"altered", "x", "", "re-dispatch the adversary for that shard by a session that works in " + f.w.Root + ", then merge"},
+		{"main's row is older", "x", part, "have an adversary dispatched by a session that works in " + f.w.Root + " write the shard again with the bytes of sha256 " + seal.Sha([]byte(part)) + ", which it has now and another ledger records, then mark, and merge with a re-run of it"},
+		{"own row is older", part, "x", "have an adversary dispatched by a session that works in " + f.tree + " write the shard again with the bytes of sha256 " + seal.Sha([]byte(part)) + ", which it has now and another ledger records, then mark, and merge with a re-run of it"},
+	} {
+		f.put(t, part, tc.main, f.main)
+		if tc.own != "" {
+			mergeRecordPut(t, f.own, f.row(f.rel, tc.own))
+		}
+		tWaitRealMark(t, "a shard, "+tc.name, f.in, f.c, WaitSeatToken, shard, tWaitRealWant{exit: 1, cause: waitMarkCauseSeal, says: tc.says})
+	}
+
+	f.name("s7/architecture-chain.md")
+	f.put(t, "# Chain\ntext\n", "")
+	tWaitRealMark(t, "a chain record", f.in, f.c, WaitSeatToken, []string{f.file, "architecture", "architect", "none", "findings=0"}, tWaitRealWant{})
 }
 
 // The main checkout's row of its own file at the same place says nothing about the second worktree's file.
@@ -945,7 +1231,8 @@ func TestWaitMarkMainCheckoutOfAProjectBelowTheTop(t *testing.T) {
 		rows            bool // the row is in the lead's ledger
 		want            tWaitRealWant
 	}{
-		{"below the top, the lead's row", f.w.Root + "/sub", f.tree + "/sub", true, tWaitRealWant{exit: 2, cause: waitMarkCauseSeal, says: "from the main checkout " + f.w.Root + "/sub"}},
+		{"below the top, the lead's row", f.w.Root + "/sub", f.tree + "/sub", true, tWaitRealWant{}},
+		{"below the top, the lead's altered row", f.w.Root + "/sub", f.tree + "/sub", true, tWaitRealWant{exit: 1, cause: waitMarkCauseSeal, says: "in the main checkout " + f.w.Root + "/sub "}},
 		{"below the top, no state directory in main", f.w.Root + "/sub2", f.tree + "/sub2", false, tWaitRealWant{warns: 1, says: "there is no state directory " + f.w.Root + "/sub2/"}},
 		{"a bare repository", bare + "/lead", bare + "/dev", true, tWaitRealWant{warns: 1, says: "its main checkout could not be found"}},
 		{"a bare repository named by a .git file", dot + "/lead", dot + "/dev", true, tWaitRealWant{warns: 1, says: "there is no state directory " + dot + "/"}},
@@ -958,7 +1245,11 @@ func TestWaitMarkMainCheckoutOfAProjectBelowTheTop(t *testing.T) {
 		if tc.rows {
 			holder = tc.lead
 		}
-		row := record.ArtifactSealEncode(record.ArtifactSeal{TS: "2026-01-01T00:00:00Z", Path: rel, Root: tc.own, Actor: seal.ActorAgent, SHA256: seal.Sha([]byte(text))})
+		sealed := text
+		if strings.Contains(tc.name, "altered") {
+			sealed += "more\n"
+		}
+		row := record.ArtifactSealEncode(record.ArtifactSeal{TS: "2026-01-01T00:00:00Z", Path: rel, Root: tc.own, Actor: seal.ActorAgent, SHA256: seal.Sha([]byte(sealed))})
 		mergeRecordPut(t, record.ArtifactLedgerPath(at(holder)), string(row))
 		w := at(tc.own)
 		tWaitRealMark(t, tc.name, w, f.c, WaitRepairToken, []string{WaitMarkRepairFlag, file, "1"}, tc.want)

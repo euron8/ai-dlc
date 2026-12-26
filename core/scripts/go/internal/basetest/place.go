@@ -9,22 +9,37 @@ import (
 	"syscall"
 )
 
+// processTemp is the temporary directory this process began with. A test may set TMPDIR to one that goes with the test.
+var processTemp string
+
 // The path resolver of package base reads a whole directory to learn the name an entry is stored by when it is asked
 // for the entry in other letters. The system's temporary directory holds what every program has left there, thousands
 // of names, and a test that spells its own directory in other letters would cost what stands beside it. So each test
 // process makes its test directories in a directory of its own. A copy of the program that a test starts keeps the
-// temporary directory the test gave it.
+// temporary directory the test gave it, while that test's process runs.
 func init() {
+	defer func() { processTemp = os.TempDir() }()
+	running := func(pid int) bool { return syscall.Kill(pid, 0) != syscall.ESRCH }
 	dir, err := quietDir("/private/tmp")
-	if err == nil && strings.HasPrefix(os.Getenv("TMPDIR"), dir+"/") {
+	if err == nil && ownedBelow(dir, os.Getenv("TMPDIR"), running) {
 		return
 	}
 	if err == nil {
-		dir, err = processDir(dir, os.Getpid(), func(pid int) bool { return syscall.Kill(pid, 0) != syscall.ESRCH })
+		dir, err = processDir(dir, os.Getpid(), running)
 	}
 	if err == nil {
 		os.Setenv("TMPDIR", dir)
 	}
+}
+
+// ownedBelow says whether tmp is in dir, in the directory of a process that runs. The directory of one that has ended
+// is removed by the next test process, and nothing may be made in it. A path
+// spelled another way is not taken for one below dir: the process then has a directory of its own.
+func ownedBelow(dir, tmp string, running func(pid int) bool) bool {
+	rest, in := strings.CutPrefix(tmp, dir+"/")
+	owner, _, _ := strings.Cut(rest, "/")
+	pid, err := strconv.Atoi(owner)
+	return in && err == nil && pid > 0 && running(pid)
 }
 
 // quietDir makes, or finds, this user's directory under parent that holds one directory for each test process. Any
