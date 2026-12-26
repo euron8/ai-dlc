@@ -61,7 +61,11 @@ func PartDir(w base.World, artifact, pass, sprint string, existing bool) (string
 	}
 	dir := s.dir(a.pass)
 	if existing {
-		if !partDocIsDir(w, dir) {
+		is, err := partDocIsDir(w, dir)
+		if err != nil {
+			return "", partDocCannot("cannot tell whether %s is there", s.as(dir))
+		}
+		if !is {
 			return "", partDocState("pass %d has no shard dir at %s; --existing resumes a dispatched pass and creates nothing", a.pass, s.as(dir))
 		}
 	} else {
@@ -84,7 +88,14 @@ func PartDir(w base.World, artifact, pass, sprint string, existing bool) (string
 // above it that is there resolves, and can be listed. dir is absolute.
 func partDirResolves(w base.World, dir string) bool {
 	up := strings.TrimRight(dir, "/")
-	for up != "" && !partDocIsDir(w, up) {
+	for up != "" {
+		is, err := partDocIsDir(w, up)
+		if err != nil {
+			return false
+		}
+		if is {
+			break
+		}
 		up, _ = partDocDirBase(up)
 		up = strings.TrimRight(up, "/")
 	}
@@ -150,7 +161,15 @@ func partDirState(w base.World, a partDirAsk) (string, *PartDocRefusal) {
 		parent, _ := partDocDirBase(a.state)
 		// The parent is taken as the repository's only when it was asked for by its stored names: one
 		// asked for by other names stays as given, and is no checkout's own.
-		if p, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, parent); err == nil && held && partDocIsDir(w, p) {
+		p, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, parent)
+		is := false
+		if err == nil {
+			is, err = partDocIsDir(w, p)
+		}
+		if err != nil && !base.NothingThere(err) {
+			return "", partDocCannot("cannot resolve %s", parent)
+		}
+		if is && held {
 			parent = p
 		}
 		return a.state, a.owned(parent, top)
@@ -177,7 +196,7 @@ func partDirTop(w base.World, near string) (string, *PartDocRefusal) {
 			common = near + "/" + got
 		}
 	}
-	p, err := partDocPhysicalDir(w, common)
+	_, err := partDocPhysicalDir(w, common)
 	if base.NothingThere(err) {
 		return "", nil
 	}
@@ -186,22 +205,29 @@ func partDirTop(w base.World, near string) (string, *PartDocRefusal) {
 	}
 	// git may answer by another name than the stored one (the text of a .git file): the directory is then
 	// known by the names it was asked for, so that it is no state directory's parent by its stored name.
-	if _, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, common); err == nil {
-		p = asked
+	_, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, common)
+	if err != nil {
+		return "", partDocCannot("cannot resolve %s", common)
 	}
-	top, _ := partDocDirBase(p)
+	top, _ := partDocDirBase(asked)
 	return top, nil
 }
 
 // partDirTwin refuses an artifact in a linked worktree that is not the main checkout's copy byte for byte:
 // the merge reads that one.
 func partDirTwin(w base.World, a partDirAsk, near, top string) *PartDocRefusal {
-	path, err := partDocAbs(w, a.path)
-	if err != nil || !partDocIsFile(w, path) {
+	path, is, err := partDocFileAt(w, a.path)
+	if err != nil {
+		return partDocCannot("cannot look at %s", a.path)
+	}
+	if !is {
 		return nil
 	}
 	tree, ok := partDocGitLine(w, near, "rev-parse", "--show-toplevel")
-	if !ok || tree == "" || tree == top {
+	if !ok || tree == "" { // git has named the repository, so this is a failure and not "no work tree"
+		return partDocCannot("git cannot name the work tree that holds %s", a.path)
+	}
+	if tree == top {
 		return nil
 	}
 	// path holds the stored names, and git may name the tree by others.
@@ -216,6 +242,11 @@ func partDirTwin(w base.World, a partDirAsk, near, top string) *PartDocRefusal {
 	twin := top + "/" + rel
 	mine, e1 := w.FS.ReadFile(path)
 	theirs, e2 := w.FS.ReadFile(twin)
+	for _, e := range []error{e1, e2} {
+		if e != nil && !base.NothingThere(e) {
+			return partDocCannot("cannot compare %s with the lead checkout's copy %s: %v", path, twin, e)
+		}
+	}
 	if e1 != nil || e2 != nil || !bytes.Equal(mine, theirs) {
 		return partDocState("'%s' is in the linked worktree %s and differs from, or has no counterpart at, the lead checkout's copy %s; pass the lead checkout's copy so the document partitioned and the document merged are one file", path, tree, twin)
 	}
@@ -228,11 +259,20 @@ func partDirOpen(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
 	if bad != nil {
 		return bad
 	}
-	facts := partDirLook(w, s, paths, a.pass)
+	facts, bad := partDirLook(w, s, paths, a.pass)
+	if bad != nil {
+		return bad
+	}
 	if s.spent(a.pass, facts) != "" {
 		next := a.pass + 1
-		for next <= partDirLast && s.spent(next, partDirLook(w, s, paths, next)) != "" {
-			next++
+		for ; next <= partDirLast; next++ {
+			later, bad := partDirLook(w, s, paths, next)
+			if bad != nil {
+				return bad
+			}
+			if s.spent(next, later) == "" {
+				break
+			}
 		}
 		return s.refuse(a.pass, facts, next)
 	}
@@ -241,11 +281,15 @@ func partDirOpen(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
 			return bad
 		}
 	}
+	opens, bad := partDirOpensCycle(w, s, a.pass)
+	if bad != nil {
+		return bad
+	}
 	dir := s.dir(a.pass)
 	if err := w.FS.Mkdir(dir, 0o755); err != nil {
 		return partDocCannot("cannot create %s", s.as(dir))
 	}
-	if partDirOpensCycle(w, s, a.pass) {
+	if opens {
 		if err := w.FS.WriteFile(dir+"/.era", partDirEra(base.EraToken, base.EraRestart, a.pass), 0o644); err != nil {
 			return partDocCannot("cannot write the era token into %s", s.as(dir))
 		}
@@ -270,7 +314,7 @@ func partDirLedger(w base.World, s partDirSeries) (paths []string, bad *PartDocR
 		return nil, nil
 	}
 	if err != nil {
-		return nil, partDocState("cannot read the write ledger %s (%v)", s.as(file), err)
+		return nil, partDocCannot("cannot read the write ledger %s (%v)", s.as(file), err)
 	}
 	rows, skipped, answer := record.ArtifactParse(data)
 	if answer != record.ArtifactOK {
@@ -282,23 +326,38 @@ func partDirLedger(w base.World, s partDirSeries) (paths []string, bad *PartDocR
 	return paths, nil
 }
 
-// partDirLook gathers what is on record of a pass. A directory that cannot be listed counts as holding
-// something.
-func partDirLook(w base.World, s partDirSeries, paths []string, pass int) (f partDirFacts) {
+// partDirLook gathers what is on record of a pass. A record that cannot be looked at, or a directory that cannot
+// be listed, is refused: the pass may have been used.
+func partDirLook(w base.World, s partDirSeries, paths []string, pass int) (f partDirFacts, bad *PartDocRefusal) {
 	f.written = s.written(paths, pass)
-	f.merged = partDocExists(w, s.file("adversarial", pass))
-	if dir := s.dir(pass); partDocIsDir(w, dir) {
-		names, err := w.FS.ReadDir(dir)
-		f.holds = err != nil || partDirHolds(names)
+	file, dir := s.file("adversarial", pass), s.dir(pass)
+	var err error
+	if f.merged, err = partDocThere(w, file); err != nil {
+		return f, partDocCannot("cannot tell whether pass %d of %s was used: %s cannot be looked at", pass, s.name, s.as(file))
 	}
-	return f
+	is, err := partDocIsDir(w, dir)
+	if err != nil {
+		return f, partDocCannot("cannot tell whether pass %d of %s was used: %s cannot be looked at", pass, s.name, s.as(dir))
+	}
+	if is {
+		names, err := w.FS.ReadDir(dir)
+		if err != nil {
+			return f, partDocCannot("cannot tell whether pass %d of %s was used: %s cannot be listed", pass, s.name, s.as(dir))
+		}
+		f.holds = partDirHolds(names)
+	}
+	return f, nil
 }
 
 // partDirRound refuses a pass while the repair the pass before it accepted is not committed. Only a series
 // opened under the present rules owes the commit.
 func partDirRound(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
 	prev := s.file("repair", a.pass-1)
-	if !partDocIsFile(w, prev) {
+	is, err := partDocIsFile(w, prev)
+	if err != nil {
+		return partDocCannot("cannot tell whether pass %d of %s left a repair: %s cannot be looked at", a.pass-1, s.name, s.as(prev))
+	}
+	if !is {
 		return nil
 	}
 	_, owed, err := base.EraOpenRead(w, s.sprintDir(), s.name, strconv.Itoa(a.pass-1))
@@ -367,15 +426,19 @@ func partDirUnderGit(w base.World, dir string) bool {
 
 // partDirOpensCycle: pass 1, or a pass below which no record of an earlier one stands in the sprint
 // directory, as a restarted cycle leaves it.
-func partDirOpensCycle(w base.World, s partDirSeries, pass int) bool {
+func partDirOpensCycle(w base.World, s partDirSeries, pass int) (bool, *PartDocRefusal) {
 	for k := 1; k < pass; k++ {
 		for _, kind := range []string{"adversarial", "repair", "serial-repair"} {
-			if partDocExists(w, s.file(kind, k)) {
-				return false
+			there, err := partDocThere(w, s.file(kind, k))
+			if err != nil {
+				return false, partDocCannot("cannot tell whether pass %d of %s opens a cycle: %s cannot be looked at", pass, s.name, s.as(s.file(kind, k)))
+			}
+			if there {
+				return false, nil
 			}
 		}
 	}
-	return true
+	return true, nil
 }
 
 // partDirMap makes the map record of the artifact as it is now. What cannot be read or mapped is recorded as

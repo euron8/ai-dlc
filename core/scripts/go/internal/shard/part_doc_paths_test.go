@@ -268,7 +268,7 @@ func TestPartDirOtherCase(t *testing.T) {
 	root := w.Root + "/r"
 	partDocWrite(t, root+"/"+record.OutputName+"/planning-artifacts/s3/architecture.md", partDocThree)
 	partDocRepo(t, w, "init", "-q", root)
-	if !partDocIsDir(w, w.Root+"/R") {
+	if is, err := partDocIsDir(w, w.Root+"/R"); !is || err != nil {
 		t.Skip("this disk tells upper case from lower case")
 	}
 	artifact := func(root string) string {

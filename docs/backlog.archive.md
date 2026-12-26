@@ -57021,3 +57021,60 @@ Provenance: batch 286; id allocated by lead ai-dlc-manager.
 
 verify: manual
 
+## BL-1454 — the Go seal reads a marker line or a ledger row that holds unusual bytes
+
+**LANDED (v0.1447.0).** Batch 286, Go fix release. Items 1 to 5 are built, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). DEFECT. Owner: `core/scripts/go/internal/seal/`.
+
+Goal, one done condition: over the byte comparison with the shell seal, under C and UTF-8, the Go seal admits or passes no file that the shell seal refuses, and hides no last write of the top-level session that the shell seal gives, but for the case ruled below.
+
+Work list:
+
+1. A ledger row whose path holds a control character, U+FFFD or bytes that are not UTF-8 is an error (exit 2) that names the ledger, the line and the path. It was passed over, so the file it was meant for read as one with no row. No such row is written, and a file with such a name is refused as an argument.
+2. A row of this tree whose path differs from the file's only in characters outside ASCII refuses the file when its bytes are not the row's. It never clears the file. The newest row of each such path is read, so a later row under a second one, or under the file's own, hides nothing. A row like that of another tree says nothing about the file, as in the shell seal. `LastToolRow` gives such a row when the top-level session wrote it. A second name of the file itself (a hard link, or a link that leads to it) is no other file. A file asked for by a link's name is judged by the newest row under that name too, in ASCII letters as well: a later row under the name it leads to hid it. A later row under the link's own name that spells the tree another way does not hide it either.
+3. A completion marker is refused when the file holds a NUL, or when the marker line holds bytes that are not UTF-8. It was admitted.
+4. A row is written on a line of its own: a ledger whose last line has no line end gets one first. A ledger that cannot be read gets no row, and that is an error.
+5. The scene unit D4 reported (one sealed file, one agent row of other bytes, a NUL after the row's path) is a row of `TestOddRowPath`: the check and the admission are both an error.
+
+Result: against the shell seal, 260 of the cells review shards, the Go was softer in 32 of 1,710 cells before. Now it is softer in 14 of 2,562 (those cells, 36 more, 496 with rows under near paths and 320 for a file with two names, one a link), each of them the ruled case. The last tool row was added to the comparison with those: the shell gives the session's in 200 cells, and the Go does not in 12 of them, each the ruled case. No cell went from refused to accepted.
+
+Softer than the shell, ruled by the lead: a file beside another plain file that is there and has a row of its own, where the two names differ only by characters the shell's compare gives no weight: a CJK letter, a no-break space, a zero-width space and many more. Under UTF-8 the shell seal takes the other file's row for this one's when that row's path is the first of the two in the ledger, so it refuses this file, or names the other's writer as this one's. The Go answers by the file's own rows alone: "match", or "none" where it has none. A row like that counts whenever no other plain file stands at the row's own path: nothing there, a directory, a hard link of this file, or a link that leads to it.
+
+Limits: nothing calls the Go yet. A row near a file's path is told by dropping every character outside ASCII, so an accented letter counts too when no other plain file stands at the row's path, and there the Go is stricter than the shell. `é.md` written and removed, then `è.md` written: `è.md` is refused, and writing it again with other bytes than the row records, which adds a newer row of its own that matches, does not clear it. The message names the other path and the ways out: the other file back at its path, this one under a path that differs in ASCII characters too, or the bytes the row records. A file asked for through a link from elsewhere, or in other letter case, is judged by the rows of the file it opens, where the shell finds none and passes it. Unchanged by this release: a path with `..` after a link to a directory is followed as the system follows it (0.1436.0). The shell seal drops the `..` as text and judges the file that text names, so it can refuse, or name a last writer, where the Go finds no row. This disk stores no file name that is not UTF-8, so no cell has one.
+
+Step: n/a
+
+Provenance: batch 286, found by BL-1450's byte comparison and by unit D4; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1455 — the Go seal and the Go document splitter report a failed read or a failed git as an error
+
+**LANDED (v0.1447.0).** Batch 286, Go fix release. Items 1 to 7 are built, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). DEFECT. Owner: `core/scripts/go/internal/seal/` and `core/scripts/go/internal/shard/`.
+
+Goal, one done condition: with any one question to the file system or to git failing, no verb or function of the two packages gives an answer that says something about the file.
+
+Work list:
+
+1. Seal: a file that cannot be read is an error from `Check`, `NewestRow`, `ProgramRow`, `Record`, `RecordReview`, `RecordTool` and `ReviewShard`. They answered "mismatch", "none", "moved" or "refused".
+2. Seal: `AdmitMarker` returns an error when the shard, its directory or the role file cannot be looked at or read. It answered "not admitted", or read the second role file in place of the first.
+3. Seal: a review shard's place is an error when git, the climb to its worktree or the state directory fails. The tree a ledger row names, when it cannot be looked at, is an error and no longer "another tree".
+4. Shard: whether a commit holds a file is asked of the commit's tree when git does not give the object, and only a listing that ran and is empty means "not there". The document scope, the subject map, the record-only checks, gate 1's re-run and the gate-3 route use it.
+5. Shard: a second read that fails is an error and not "moved", in the split, the digests, the subject split and the assembly. A copy, a name or the `.before` file that cannot be looked at stops the assembly; it was left out.
+6. Shard: a pass directory is refused with exit 2 when the record of an earlier use, the repair before it, the pass directory's listing or the write ledger cannot be read. The subject map is refused when the manifest, the specs directory or a spec cannot be looked at; an unreadable manifest read as the sprint's first map. The walk up from the manifest to the subject's root (reported by unit D1) stops at a directory it cannot ask for the first file. It passed over one below the root and answered; at the root it said that no directory holds the file.
+7. Shard: a cited path that cannot be looked at, for any reason, is "cannot tell". Only a refused permission was.
+
+Found by the sweep beyond the reported lines: items 2 (the role file), 3, the gate-1 and gate-3 answers of 4, the assembly in 5, all of 6 and 7, and a name with a `*` or `?` that `git show` read as a pattern of paths.
+
+Result: questions to the file system and to git were made to fail in 82 scenes. Seal, from every asking on: 43 scenes, 8,731 runs, 0 answers that were no error now; 64 different ones before, over the first 31 of the scenes. Shard, from the first and from the last asking of each question on: 1,826 runs; each answer that is no error was read, and each is a refusal, or is right (git's tree, or a second question, had answered), or is the map record, which records an artifact it cannot read as unreadable.
+
+Limits: nothing calls the Go yet. The scenes of the cited-path verbs are test rows only, not part of the sweep.
+
+Step: n/a
+
+Provenance: batch 286, found by unit D1's sweep; id allocated by lead ai-dlc-manager.
+
+verify: manual

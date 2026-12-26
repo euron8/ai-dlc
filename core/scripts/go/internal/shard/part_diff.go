@@ -138,7 +138,10 @@ func partDiffNarrowFrom(w base.World, wt, from, sha, prior string, files []partD
 	if top.Err == nil && top.Exit == 0 {
 		_, topDir, err = base.PhysicalPathAsked(w.FS, w.Cwd, partDiffText(top.Stdout))
 	}
-	if topDir == "" || err != nil {
+	if err != nil || top.Err != nil || topDir == "" && partDirUnderGit(w, dir) {
+		return stop(2, "git cannot name the work tree that holds --narrow-from %s", abs)
+	}
+	if topDir == "" {
 		return stop(1, "--narrow-from file %s is not inside a git work tree, so the manifest cannot record it repo-relative", abs)
 	}
 	rel = strings.TrimPrefix(abs, topDir+"/")
@@ -204,7 +207,7 @@ func partDiffReal(w base.World, p string, toMake bool) (at string, ok bool) {
 			continue
 		case "..":
 			// A directory that may not be searched has no ".." to take, as for the system.
-			if _, err := w.FS.Lstat(at + "/.search"); errors.Is(err, fs.ErrPermission) {
+			if _, err := w.FS.Lstat(at + "/.search"); err != nil && !base.NothingThere(err) {
 				return "", false
 			}
 			at = at[:max(strings.LastIndexByte(at, '/'), 0)]
@@ -219,8 +222,8 @@ func partDiffReal(w base.World, p string, toMake bool) (at string, ok bool) {
 			}
 			at, isDir = strings.TrimSuffix(at, "/"), st.IsDir
 		case toMake && errors.Is(err, fs.ErrNotExist):
-			if _, there := w.FS.Lstat(next); there == nil {
-				return "", false // a link that leads nowhere: the name is taken, and nothing can be made through it
+			if _, gone := w.FS.Lstat(next); !base.NothingThere(gone) {
+				return "", false // a link that leads nowhere, or a name that cannot be looked at: nothing can be made there
 			}
 			at = next
 		default:

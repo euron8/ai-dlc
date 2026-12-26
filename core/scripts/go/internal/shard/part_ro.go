@@ -25,13 +25,19 @@ func partRoCommit(w base.World, repo, ref string) bool {
 	return ok
 }
 
-// partRoKind is the type of the object at a path of a ref, "" when there is none.
-func partRoKind(w base.World, repo, ref, path string) string {
-	kind, ok := partRoGit(w, repo, "cat-file", "-t", ref+":"+path)
-	if !ok {
-		return ""
+// partRoKind is the type of the object at a path of a ref, "" when there is none. git answers a missing path and
+// a failure alike when it is asked for the object, so the tree is asked: only a listing that ran and is empty
+// says that there is none. With ok false git gave no answer.
+func partRoKind(w base.World, repo, ref, path string) (kind string, ok bool) {
+	if kind, ok = partRoGit(w, repo, "cat-file", "-t", ref+":"+path); ok {
+		return kind, kind != ""
 	}
-	return kind
+	listed, ok := partRoGit(w, repo, "--literal-pathspecs", "ls-tree", "--full-tree", "-z", ref, "--", path)
+	return "", ok && listed == ""
+}
+
+func partRoNoKind(path, ref, repo string) PartRo {
+	return partRoCannot("git cannot say whether " + ref + " holds " + path + " in " + repo)
 }
 
 // PartStoryRel is a story path relative to the repository's top (Text, with PartRoYes). A relative path is only
@@ -125,15 +131,18 @@ func PartStoryBase(w base.World, repo, story, from, frozen string) PartRo {
 	}
 	path := rel.Text
 	pathspec := ":(top,literal)" + path
-	present := true
-	if frozen == "" {
-		_, present = partRoGit(w, repo, "cat-file", "-e", from+":"+path)
-	} else if kind := partRoKind(w, repo, from, path); kind == "" {
-		if partRoKind(w, repo, frozen, path) != "blob" {
+	kind, ok := partRoKind(w, repo, from, path)
+	if !ok {
+		return partRoNoKind(path, from, repo)
+	}
+	present := kind != ""
+	switch {
+	case frozen == "" || kind == "blob":
+	case kind == "":
+		if later, ok := partRoKind(w, repo, frozen, path); !ok || later != "blob" {
 			return partRoCannot("story is not a file at " + from + " or " + frozen + ": " + story)
 		}
-		present = false
-	} else if kind != "blob" {
+	default:
 		return partRoCannot("story is not a file at " + from + ": " + story)
 	}
 	if !present {
@@ -155,7 +164,10 @@ func PartStoryBase(w base.World, repo, story, from, frozen string) PartRo {
 		}
 		return PartRo{Answer: PartRoYes}
 	}
-	text, _ := partRoGit(w, repo, "show", from+":"+path)
+	text, ok := partRoGit(w, repo, "show", from+":"+path)
+	if !ok {
+		return partRoCannot("git show of " + path + " at " + from + " failed in " + repo)
+	}
 	if refusal, ok := partRoBaseText(text, from); !ok {
 		return PartRo{PartRoNo, refusal}
 	}
@@ -185,7 +197,11 @@ func PartWaiver(w base.World, repo, story, ref, value string) PartRo {
 	if !partRoCommit(w, repo, ref) {
 		return partRoCannot("ref does not resolve: " + ref)
 	}
-	switch kind := partRoKind(w, repo, ref, rel.Text); kind {
+	kind, ok := partRoKind(w, repo, ref, rel.Text)
+	if !ok {
+		return partRoNoKind(rel.Text, ref, repo)
+	}
+	switch kind {
 	case "blob":
 	case "":
 		return PartRo{PartRoNo, "NOT-WAIVED: story absent at " + ref}

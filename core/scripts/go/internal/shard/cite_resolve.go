@@ -1,9 +1,7 @@
 package shard
 
 import (
-	"errors"
 	"io"
-	"io/fs"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -52,7 +50,7 @@ func CiteResolve(w base.World, args []string) base.Result {
 	for _, c := range cited {
 		info, err := w.FS.Stat(citeJoin(w.Root, c))
 		switch {
-		case errors.Is(err, fs.ErrPermission):
+		case err != nil && !base.NothingThere(err):
 			blind[c] = true
 		case err == nil && (info.IsDir || !strings.HasSuffix(c, "/")):
 			onDisk[c] = true
@@ -62,7 +60,7 @@ func CiteResolve(w base.World, args []string) base.Result {
 	for _, row := range rows {
 		// a path that is not tracked as cited and that the system would not let us look at: ABSENT would be a guess
 		if row.Kind != citeWordFound && blind[row.Cited] {
-			return base.Refuse(w, "%s: cannot tell whether a cited path is there: %s (a directory above it cannot be read)", CiteResolveVerb, row.Cited)
+			return base.Refuse(w, "%s: cannot tell whether a cited path is there: %s (the system does not let us look at it)", CiteResolveVerb, row.Cited)
 		}
 	}
 	text := citeResolveText(len(args), rows)

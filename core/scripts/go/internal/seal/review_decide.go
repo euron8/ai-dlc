@@ -45,7 +45,8 @@ func reviewJudge(f reviewFacts) (status, text string) {
 		return ReviewRefused, fmt.Sprintf("%s carries no content-seal row in %s (path %s, root %s). Either the shard was not written with Write or Edit by its seat: re-dispatch the reviewer for that shard. Or the content-seal recorder is not registered, or produced no row: check the PostToolUse registration for Write, Edit and MultiEdit, then re-dispatch the reviewer", f.File, f.Ledger, f.Rel, f.Top)
 	}
 	match := f.Have != "" && f.Have == f.Newest.SHA256
-	if !match && f.Legacy && f.Newest.BodySHA != "" && strings.HasPrefix(LastLine(f.Data), seatMarker) {
+	// A file that holds a NUL has no one last line (readMarker), so none of it is dropped.
+	if !match && f.Legacy && f.Newest.BodySHA != "" && !holdsNUL(f.Data) && strings.HasPrefix(LastLine(f.Data), seatMarker) {
 		match = BodyHash(f.Data, false) == f.Newest.BodySHA
 	}
 	if !match {

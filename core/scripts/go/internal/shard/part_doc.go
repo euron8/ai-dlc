@@ -91,27 +91,75 @@ func partDocGitLine(w base.World, dir string, args ...string) (string, bool) {
 	return strings.TrimRight(string(out.Stdout), "\n"), out.Err == nil && out.Exit == 0
 }
 
-// partDocIsFile and partDocIsDir follow links; what cannot be looked at is neither.
-func partDocIsFile(w base.World, p string) bool {
-	st, err := w.FS.Stat(p)
-	return err == nil && !st.IsDir
+// partDocLook is what a path leads to, links followed; there is false when nothing is there. The error is a path
+// that could not be looked at, which is not "nothing there".
+func partDocLook(w base.World, p string) (st base.Info, there bool, err error) {
+	st, err = w.FS.Stat(p)
+	if err != nil && base.NothingThere(err) {
+		return st, false, nil
+	}
+	return st, err == nil, err
 }
 
-func partDocIsDir(w base.World, p string) bool {
-	st, err := w.FS.Stat(p)
-	return err == nil && st.IsDir
+func partDocIsFile(w base.World, p string) (bool, error) {
+	st, there, err := partDocLook(w, p)
+	return there && !st.IsDir, err
 }
 
-func partDocExists(w base.World, p string) bool {
-	_, err := w.FS.Stat(p)
-	return err == nil
+func partDocIsDir(w base.World, p string) (bool, error) {
+	st, there, err := partDocLook(w, p)
+	return there && st.IsDir, err
+}
+
+func partDocThere(w base.World, p string) (bool, error) {
+	_, there, err := partDocLook(w, p)
+	return there, err
+}
+
+// partDocFileAt is a file's path as partDocAbs gives it. ok is false when no file is there; the error is a path
+// that could not be looked at.
+func partDocFileAt(w base.World, p string) (at string, ok bool, err error) {
+	if at, err = partDocAbs(w, p); err == nil {
+		ok, err = partDocIsFile(w, at)
+	}
+	if err != nil && base.NothingThere(err) {
+		err = nil
+	}
+	return at, ok, err
+}
+
+// partDocAgain reads a file a second time. moved says that it is gone or holds other bytes than before; the
+// error is a read that failed, which says neither.
+func partDocAgain(w base.World, p string, before []byte) (moved bool, err error) {
+	now, err := w.FS.ReadFile(p)
+	if err != nil {
+		if base.NothingThere(err) {
+			return true, nil
+		}
+		return false, err
+	}
+	return !bytes.Equal(now, before), nil
+}
+
+// partDocHeld says whether a commit holds a path, which is taken from dir. git answers a missing path and a
+// failure alike when it is asked for the object, so the tree is asked: a listing that ran and is empty is "no",
+// and an entry whose object cannot be had, or a listing that failed, is no answer (ok false).
+func partDocHeld(w base.World, dir, commit, path string) (held, ok bool) {
+	if _, there := partDocGitLine(w, dir, "cat-file", "-e", commit+":./"+path); there {
+		return true, true
+	}
+	out := partDocGit(w, dir, "--literal-pathspecs", "ls-tree", "-z", commit, "--", "./"+path)
+	return false, out.Err == nil && out.Exit == 0 && len(out.Stdout) == 0
 }
 
 // partDocLoad reads the document a verb is asked about. at is the path every later file call on it uses: the
 // World's file calls take ".." out of a path as text, while the system takes it from where a link leads.
 func partDocLoad(w base.World, doc string) (at string, data []byte, bad *PartDocRefusal) {
-	at, err := partDocAbs(w, doc)
-	if err != nil || !partDocIsFile(w, at) {
+	at, file, err := partDocFileAt(w, doc)
+	if err != nil {
+		return "", nil, partDocCannot("no document at %s can be reached: %v", doc, err)
+	}
+	if !file {
 		return "", nil, partDocCannot("no document at %s", doc)
 	}
 	if data, err = w.FS.ReadFile(at); err != nil {
@@ -135,7 +183,11 @@ func partDocAbs(w base.World, p string) (string, error) {
 // ".." only out of a directory that may be searched, as the system does.
 func partDocPhysicalDir(w base.World, dir string) (string, error) {
 	p, err := base.PhysicalPath(w.FS, w.Cwd, dir)
-	if err == nil && !partDocIsDir(w, p) {
+	if err != nil {
+		return p, err
+	}
+	is, err := partDocIsDir(w, p)
+	if err == nil && !is {
 		err = fmt.Errorf("%s: %w", dir, fs.ErrNotExist)
 	}
 	return p, err
@@ -149,6 +201,9 @@ func partDocPlace(w base.World, dir string) (string, error) {
 	if err == nil || dir == "." || dir == "/" {
 		return p, err
 	}
+	if !base.NothingThere(err) {
+		return "", err // it may be there, and lead elsewhere
+	}
 	up, name := partDocDirBase(strings.TrimRight(dir, "/"))
 	at, uperr := partDocPlace(w, up)
 	if uperr != nil {
@@ -157,11 +212,12 @@ func partDocPlace(w base.World, dir string) (string, error) {
 	at = strings.TrimSuffix(at, "/")
 	if name == "." || name == ".." {
 		// The dots may have climbed back to a directory that exists: from there on links count again.
-		if p, perr := partDocPhysicalDir(w, at+"/"+name); perr == nil {
-			return p, nil
+		p, perr := partDocPhysicalDir(w, at+"/"+name)
+		if perr == nil || !base.NothingThere(perr) {
+			return p, perr
 		}
-		if _, there := w.FS.Lstat(at); there == nil {
-			return "", err // a file, or a link that leads nowhere
+		if _, gone := w.FS.Lstat(at); !base.NothingThere(gone) {
+			return "", fmt.Errorf("%s: %w", at, fs.ErrInvalid) // a file, a link that leads nowhere, or what cannot be looked at
 		}
 		// Nothing is there yet, so no link can be: the dots are taken as text, as making the path would.
 		if name == ".." {
@@ -222,7 +278,11 @@ func partDocReadScope(w base.World, doc, at string, data []byte, ref string) (sc
 		return nil, "", partDocCannot("cannot locate %s inside %s", doc, top)
 	}
 	blob := commit + ":./" + name
-	if _, ok := partDocGitLine(w, dir, "cat-file", "-e", blob); !ok {
+	held, ok := partDocHeld(w, dir, commit, name)
+	if !ok {
+		return nil, "", partDocCannot("git cannot say whether %s holds %s", commit, prefix+name)
+	}
+	if !held {
 		return partDocEvery(partDocCount(data)), commit, nil
 	}
 	old := partDocGit(w, dir, "cat-file", "blob", blob)
@@ -253,7 +313,11 @@ func partDocDiff(w base.World, doc, at string, old []byte) (base.Out, error) {
 	if err != nil {
 		return base.Out{}, err
 	}
-	tmp := &partDocTemp{path: partDocTempName(w, dir, at, old)}
+	name, err := partDocTempName(w, dir, at, old)
+	if err != nil {
+		return base.Out{}, err
+	}
+	tmp := &partDocTemp{path: name}
 	if w.AtExit != nil {
 		w.AtExit(func(x base.World) { tmp.end(x.FS) })
 		w.Sleep(0) // does not return when a signal came before the function was added
@@ -271,12 +335,15 @@ var partDocTemps atomic.Int64
 
 // partDocTempName is a name nothing in dir has. This process's id and the count tell it from every other
 // running call's, the hash from one with the same id on another system.
-func partDocTempName(w base.World, dir, at string, old []byte) string {
+func partDocTempName(w base.World, dir, at string, old []byte) (string, error) {
 	sum := partDocSHA(append([]byte(at+"\x00"), old...))[:16]
 	for {
 		p := fmt.Sprintf("%s/partition-document-scope.%s.%d.%d.base", dir, sum, w.Pid, partDocTemps.Add(1))
 		if _, err := w.FS.Lstat(p); err != nil {
-			return p
+			if !base.NothingThere(err) {
+				return "", err
+			}
+			return p, nil
 		}
 	}
 }
@@ -333,8 +400,14 @@ func PartSplit(w base.World, doc, dir, expectSHA, scopeRef string) (PartDocSplit
 	}
 	sections := dir + "/sections"
 	place, noPlace := partDocPlace(w, dir)
-	if noPlace == nil && partDocExists(w, place+"/sections") {
-		return PartDocSplit{}, partDocState("%s already exists; a split never overwrites", sections)
+	if noPlace == nil {
+		taken, err := partDocThere(w, place+"/sections")
+		if err != nil {
+			return PartDocSplit{}, partDocCannot("cannot tell whether %s already exists", sections)
+		}
+		if taken {
+			return PartDocSplit{}, partDocState("%s already exists; a split never overwrites", sections)
+		}
 	}
 	m, commit, bad := partDocMapBytes(w, doc, abs, data, scopeRef)
 	switch {
@@ -383,8 +456,11 @@ func partDocWriteSplit(w base.World, abs, sec string, data []byte, mode uint32, 
 		}
 		whole = append(whole, part...)
 	}
-	now, err := w.FS.ReadFile(abs)
-	if err != nil || !bytes.Equal(whole, data) || !bytes.Equal(now, data) {
+	moved, err := partDocAgain(w, abs, data)
+	if err != nil {
+		return partDocCannot("cannot read %s again to check the split; nothing kept", abs)
+	}
+	if moved || !bytes.Equal(whole, data) {
 		return partDocState("the sections of %s do not concatenate to its bytes (sha256 %s); the document moved during the split or the slicer is wrong -- nothing kept", abs, man.SHA256)
 	}
 	if err := w.FS.WriteFile(sec+"/.manifest", record.PartSectionManifestEncode(man), 0o644); err != nil {
@@ -425,7 +501,11 @@ func PartDigests(w base.World, doc, expectSHA string) (PartDocDigests, error) {
 	for _, r := range m.Runs {
 		d.Runs = append(d.Runs, partDocRunLine(r))
 	}
-	if now, err := w.FS.ReadFile(at); err != nil || !bytes.Equal(now, data) {
+	moved, err := partDocAgain(w, at, data)
+	if err != nil {
+		return PartDocDigests{}, partDocCannot("cannot read %s again after its parts were hashed", doc)
+	}
+	if moved {
 		return PartDocDigests{}, partDocState("%s moved while its parts were hashed", doc)
 	}
 	return d, nil
@@ -452,8 +532,8 @@ func PartDigestRows(w base.World, root string, rows []record.PartSubjectRow, sco
 		p := under(r.File)
 		data, done := read[r.File]
 		if !done {
-			at, err := partDocAbs(w, p)
-			if err != nil || !partDocIsFile(w, at) {
+			at, file, err := partDocFileAt(w, p)
+			if err != nil || !file {
 				return d, partDocCannot("row %s: no file at %s", r.Ordinal, p)
 			}
 			got, err := w.FS.ReadFile(at)

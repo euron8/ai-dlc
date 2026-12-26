@@ -96,13 +96,20 @@ func partSubjMap(w base.World, ask PartSubjectAsk) (m PartSubjectMapped, bad *Pa
 	}
 	m.Base = full
 	if ask.Base != "" {
-		if got, _ := partDocGitLine(w, m.Root, "rev-parse", "--verify", "--quiet", ask.Base+"^{commit}"); got != full {
+		out := partDocGit(w, m.Root, "rev-parse", "--verify", "--quiet", ask.Base+"^{commit}")
+		if out.Err != nil || out.Exit != 0 && out.Exit != 1 { // 1 is git's answer for a name that names nothing
+			return m, partSubjCannot("git cannot resolve --base %s in %s", ask.Base, m.Root)
+		}
+		if out.Exit != 0 || strings.TrimRight(string(out.Stdout), "\n") != full {
 			return m, partSubjState("--base %s is not the subject's base %s (the manifest's, or the first map's merge-base); the base is read, never re-chosen", ask.Base, full)
 		}
 	}
 	for _, f := range m.Files {
-		at, ok := partSubjAt(w, m.Root, f.Path)
-		data, err := w.FS.ReadFile(at)
+		at, ok, err := partSubjAt(w, m.Root, f.Path)
+		var data []byte
+		if ok && err == nil {
+			data, err = w.FS.ReadFile(at)
+		}
 		if !ok || err != nil {
 			return m, partSubjCannot("cannot read the subject file %s", f.Path)
 		}
@@ -129,17 +136,21 @@ func partSubjMap(w base.World, ask PartSubjectAsk) (m PartSubjectMapped, bad *Pa
 }
 
 // partSubjAt is the path every file call on a subject file uses: the file the system opens for the words a
-// manifest holds, never those words cleaned as text. ok is false when it is no file.
-func partSubjAt(w base.World, root, rel string) (at string, ok bool) {
-	at, err := partDocAbs(w, root+"/"+rel)
-	return at, err == nil && partDocIsFile(w, at)
+// manifest holds, never those words cleaned as text. ok is false when no file is there; the error is a path that
+// could not be looked at.
+func partSubjAt(w base.World, root, rel string) (at string, ok bool, err error) {
+	return partDocFileAt(w, root+"/"+rel)
 }
 
 // partSubjFile is one file's rows; none when it is what the base holds.
 func partSubjFile(w base.World, m PartSubjectMapped, f record.PartSubjectFile) ([]record.PartSubjectRow, *PartDocRefusal) {
 	data := m.bytes[f.Stem]
 	blob := m.Base + ":./" + f.Path
-	if _, ok := partDocGitLine(w, m.Root, "cat-file", "-e", blob); ok {
+	held, ok := partDocHeld(w, m.Root, m.Base, f.Path)
+	if !ok {
+		return nil, partSubjCannot("git cannot say whether %s holds %s", m.Base, f.Path)
+	}
+	if held {
 		old := partDocGit(w, m.Root, "cat-file", "blob", blob)
 		if old.Err != nil || old.Exit != 0 {
 			return nil, partSubjCannot("cannot read %s at %s", f.Path, m.Base)
@@ -178,7 +189,11 @@ func partSubjOld(w base.World, manifest string) {
 // partSubjListed checks that every file a manifest names is there.
 func partSubjListed(w base.World, m *PartSubjectMapped) *PartDocRefusal {
 	for _, f := range m.Files {
-		if _, ok := partSubjAt(w, m.Root, f.Path); !ok {
+		_, ok, err := partSubjAt(w, m.Root, f.Path)
+		if err != nil {
+			return partSubjCannot("cannot look at %s, which %s names, under %s", f.Path, m.Manifest, m.Root)
+		}
+		if !ok {
 			return partSubjCannot("%s names %s, which is not a file under %s", m.Manifest, f.Path, m.Root)
 		}
 	}
@@ -195,8 +210,8 @@ func partSubjBase(m *PartSubjectMapped, base string) *PartDocRefusal {
 // partSubjFromManifest takes the subject from a manifest alone. The root is the nearest directory above it
 // that holds the first file it names.
 func partSubjFromManifest(w base.World, file string, m *PartSubjectMapped) *PartDocRefusal {
-	abs, err := partDocAbs(w, file)
-	if err != nil || !partDocIsFile(w, abs) {
+	abs, is, err := partDocFileAt(w, file)
+	if err != nil || !is {
 		return partSubjCannot("no subject manifest at %s", file)
 	}
 	m.Manifest = abs
@@ -213,7 +228,11 @@ func partSubjFromManifest(w base.World, file string, m *PartSubjectMapped) *Part
 	}
 	first := man.Files[0].Path
 	for d, _ := partDocDirBase(abs); d != "/"; d, _ = partDocDirBase(d) {
-		if _, ok := partSubjAt(w, d, first); ok {
+		_, ok, err := partSubjAt(w, d, first)
+		if err != nil { // the root may be this one, so none above it is taken
+			return partSubjCannot("cannot tell whether %s holds %s", d, first)
+		}
+		if ok {
 			m.Root = d
 			break
 		}
@@ -242,10 +261,21 @@ func partSubjFromTree(w base.World, readOnly bool, m *PartSubjectMapped) (first 
 	}
 	m.Root = root
 	specs := record.OutputName + "/specs/s" + m.sprint
-	names, _ := w.FS.ReadDir(root + "/" + specs) // no such directory: no spec
+	names, err := w.FS.ReadDir(root + "/" + specs)
+	if err != nil && !base.NothingThere(err) { // no such directory: no spec
+		return false, partSubjCannot("cannot list %s under %s", specs, root)
+	}
 	var found []string
 	for _, n := range names {
-		if p := specs + "/" + n + "/SPEC.md"; !strings.HasPrefix(n, ".") && partDocIsFile(w, root+"/"+p) {
+		p := specs + "/" + n + "/SPEC.md"
+		if strings.HasPrefix(n, ".") {
+			continue
+		}
+		is, err := partDocIsFile(w, root+"/"+p)
+		if err != nil {
+			return false, partSubjCannot("cannot look at %s under %s", p, root)
+		}
+		if is {
 			found = append(found, p)
 		}
 	}
@@ -255,12 +285,20 @@ func partSubjFromTree(w base.World, readOnly bool, m *PartSubjectMapped) (first 
 	plan := record.OutputName + "/planning-artifacts"
 	m.Files = []record.PartSubjectFile{{Stem: partSubjSpec, Path: found[0]}, {Stem: "prd", Path: plan + "/prd.md"}}
 	for _, f := range m.Files {
-		if !partDocIsFile(w, root+"/"+f.Path) {
+		is, err := partDocIsFile(w, root+"/"+f.Path)
+		if err != nil {
+			return false, partSubjCannot("cannot look at the subject file %s (%s)", f.Path, f.Stem)
+		}
+		if !is {
 			return false, partSubjCannot("the subject file %s (%s) does not exist", f.Path, f.Stem)
 		}
 	}
 	m.Manifest = root + "/" + plan + "/s" + m.sprint + "/" + partSubjManifestName
-	if !partDocIsFile(w, m.Manifest) {
+	made, err := partDocIsFile(w, m.Manifest)
+	if err != nil { // never taken for the sprint's first map, which chooses the base and writes the manifest
+		return false, partSubjCannot("cannot tell whether %s is there", m.Manifest)
+	}
+	if !made {
 		return true, partSubjFirstBase(w, readOnly, m)
 	}
 	raw, err := w.FS.ReadFile(m.Manifest)
@@ -318,8 +356,14 @@ func PartSubjectSplit(w base.World, sprint, dir, baseRef, expect string) (PartSu
 		return none, partSubjState("the subject maps to one part; a one-part subject is repaired by one remediator, never split")
 	}
 	place, noPlace := partDocPlace(w, dir)
-	if noPlace == nil && partDocExists(w, place+"/.subject") {
-		return none, partSubjState("%s/.subject already exists; a split never overwrites", dir)
+	if noPlace == nil {
+		taken, err := partDocThere(w, place+"/.subject")
+		if err != nil {
+			return none, partSubjCannot("cannot tell whether %s/.subject already exists", dir)
+		}
+		if taken {
+			return none, partSubjState("%s/.subject already exists; a split never overwrites", dir)
+		}
 	}
 	if file, at := strings.CutPrefix(expect, "@"); at {
 		path, err := partDocAbs(w, file)
@@ -358,7 +402,11 @@ func PartSubjectSplit(w base.World, sprint, dir, baseRef, expect string) (PartSu
 	}
 	stems := partSubjOf(m.Rows, false)
 	for _, stem := range stems {
-		if partDocExists(w, real+"/"+stem+"/sections") {
+		taken, err := partDocThere(w, real+"/"+stem+"/sections")
+		if err != nil {
+			return none, partSubjCannot("cannot tell whether %s/%s/sections already exists", dir, stem)
+		}
+		if taken {
 			return none, partSubjState("%s/%s/sections already exists; a split never overwrites", dir, stem)
 		}
 	}
@@ -465,8 +513,11 @@ func partSubjWrite(w base.World, m PartSubjectMapped, real, rel string, stems []
 		}
 	}
 	for _, stem := range partSubjOf(m.Rows, true) {
-		file, _ := partSubjAt(w, m.Root, path[stem])
-		st, err := w.FS.Stat(file)
+		file, _, err := partSubjAt(w, m.Root, path[stem])
+		var st base.Info
+		if err == nil {
+			st, err = w.FS.Stat(file)
+		}
 		var back func()
 		if err == nil {
 			back, err = partSubjMake(w, real+"/.before")
@@ -482,8 +533,15 @@ func partSubjWrite(w base.World, m PartSubjectMapped, real, rel string, stems []
 		}
 	}
 	for _, f := range m.Files { // the hashes recorded are of the bytes mapped: they must still be the files'
-		at, _ := partSubjAt(w, m.Root, f.Path)
-		if now, err := w.FS.ReadFile(at); err != nil || !bytes.Equal(now, m.bytes[f.Stem]) {
+		at, there, err := partSubjAt(w, m.Root, f.Path)
+		moved := !there
+		if err == nil && there {
+			moved, err = partDocAgain(w, at, m.bytes[f.Stem])
+		}
+		if err != nil {
+			return cut, undo, partSubjCannot("cannot read %s again after the split", f.Path)
+		}
+		if moved {
 			return cut, undo, partSubjState("%s moved during the split", f.Path)
 		}
 	}
@@ -507,8 +565,8 @@ func (a PartSubjectAssembled) Line() string { return a.Stem + " " + a.PartDocAss
 // refusal comes with the files assembled before it.
 func PartSubjectAssemble(w base.World, dir string) (done []PartSubjectAssembled, err error) {
 	file := dir + "/.subject"
-	at, err := partDocAbs(w, file)
-	if err != nil || !partDocIsFile(w, at) {
+	at, is, err := partDocFileAt(w, file)
+	if err != nil || !is {
 		return nil, partSubjCannot("no subject split record at %s; run --split first", file)
 	}
 	raw, err := w.FS.ReadFile(at)

@@ -117,7 +117,8 @@ func stateOf(w base.World, state string) (place, error) {
 }
 
 // ledger reads the seal rows of a state directory's write ledger. No ledger is no rows. A ledger that
-// cannot be read, or that holds a line that is not a row, is a Fault: it is never read as "nothing recorded".
+// cannot be read, or that holds a line that is not a row, is a Fault: it is never read as "nothing recorded". So
+// is one with a seal row whose path is no path a file can be told by (oddPath).
 func ledger(p place) ([]record.ArtifactRow, error) {
 	got := record.ArtifactWrites(p.world)
 	path := record.ArtifactLedgerPath(p.world)
@@ -125,7 +126,13 @@ func ledger(p place) ([]record.ArtifactRow, error) {
 	case record.ArtifactAbsent:
 		return nil, nil
 	case record.ArtifactOK:
-		return sealRows(got.Rows), nil
+		rows := sealRows(got.Rows)
+		for _, r := range rows {
+			if odd := oddPath(r.Seal.Path); odd != "" {
+				return nil, fault(CauseLedger, "line %d of the write ledger %s is a seal row whose path %q holds %s, so the file it seals cannot be told; take the line out, then write or mark that file again", r.Line, path, r.Seal.Path, odd)
+			}
+		}
+		return rows, nil
 	case record.ArtifactUnparseable:
 		return nil, fault(CauseLedger, "the write ledger %s holds %d line(s) that are not a JSON object, so its rows cannot be trusted", path, got.Skipped)
 	}
@@ -180,11 +187,18 @@ func under(phys, dir string) (rel string, ok bool) {
 	return rel, ok && rel != ""
 }
 
-// hashFile reads a file once. have is "" when it cannot be read; missing says there is no such file.
-func hashFile(w base.World, path string) (data []byte, have string, missing bool) {
-	data, err := w.FS.ReadFile(path)
-	if err != nil {
-		return nil, "", errors.Is(err, fs.ErrNotExist)
+// hashFile reads a file once. have is "" for a file that is not there, which missing says, and for a directory.
+// Any other file that cannot be read is a Fault, never a file whose bytes have changed.
+func hashFile(w base.World, path string) (data []byte, have string, missing bool, err error) {
+	data, err = w.FS.ReadFile(path)
+	if err == nil {
+		return data, Sha(data), false, nil
 	}
-	return data, Sha(data), false
+	if base.NothingThere(err) {
+		return nil, "", true, nil
+	}
+	if dir, derr := isDir(w, path); derr == nil && dir {
+		return nil, "", false, nil
+	}
+	return nil, "", false, fault(CauseEnvironment, "%s cannot be read: %v", path, err)
 }

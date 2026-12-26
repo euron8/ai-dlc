@@ -1,7 +1,6 @@
 package shard
 
 import (
-	"bytes"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -24,7 +23,11 @@ func partDocOpenSplit(w base.World, dir string) (o partDocOut, bad *PartDocRefus
 	o.sections = dir + "/sections"
 	o.file = o.sections + "/.manifest"
 	at, err := partDocPhysicalDir(w, o.sections)
-	if o.at = at; err != nil || !partDocIsFile(w, at+"/.manifest") {
+	is := false
+	if err == nil {
+		is, err = partDocIsFile(w, at+"/.manifest")
+	}
+	if o.at = at; err != nil || !is {
 		return o, partDocCannot("no manifest at %s", o.file)
 	}
 	raw, err := w.FS.ReadFile(at + "/.manifest")
@@ -43,7 +46,10 @@ func partDocOpenSplit(w base.World, dir string) (o partDocOut, bad *PartDocRefus
 		return o, partDocCannot("%s names a relative document path (%s)", o.file, doc)
 	}
 	// The manifest's words are opened as the system opens them, never as text.
-	if o.doc, err = partDocAbs(w, doc); err != nil || !partDocIsFile(w, o.doc) {
+	if o.doc, is, err = partDocFileAt(w, doc); err != nil {
+		return o, partDocCannot("cannot read %s: %v", doc, err)
+	}
+	if !is {
 		return o, partDocCannot("the document %s is gone", doc)
 	}
 	st, err := w.FS.Stat(o.doc)
@@ -59,14 +65,24 @@ func partDocOpenSplit(w base.World, dir string) (o partDocOut, bad *PartDocRefus
 		return o, partDocCannot("cannot read %s", o.sections)
 	}
 	for _, n := range names {
-		if !strings.HasPrefix(n, ".") && partDocExists(w, at+"/"+n) {
+		if strings.HasPrefix(n, ".") {
+			continue
+		}
+		there, err := partDocThere(w, at+"/"+n)
+		if err != nil {
+			return o, partDocCannot("cannot look at %s/%s; nothing written or deleted", o.sections, n)
+		}
+		if there {
 			o.disk.names = append(o.disk.names, n)
 		}
 	}
 	if o.disk.copies, bad = partDocCopies(w, o); bad != nil {
 		return o, bad
 	}
-	if partDocIsFile(w, at+"/.before") {
+	if is, err = partDocIsFile(w, at+"/.before"); err != nil {
+		return o, partDocCannot("cannot read %s/.before", o.sections)
+	}
+	if is {
 		if o.disk.before, err = w.FS.ReadFile(at + "/.before"); err != nil {
 			return o, partDocCannot("cannot read %s/.before", o.sections)
 		}
@@ -80,10 +96,14 @@ func partDocCopies(w base.World, o partDocOut) (map[string][]byte, *PartDocRefus
 	copies := map[string][]byte{}
 	for _, p := range o.man.Parts() {
 		name := "/" + p.Ordinal + ".md"
-		if !partDocIsFile(w, o.at+name) {
+		is, err := partDocIsFile(w, o.at+name)
+		if err == nil && !is {
 			continue
 		}
-		c, err := w.FS.ReadFile(o.at + name)
+		var c []byte
+		if err == nil {
+			c, err = w.FS.ReadFile(o.at + name)
+		}
 		if err != nil {
 			return nil, partDocCannot("cannot read the section copy %s; nothing written or deleted", o.sections+name)
 		}
@@ -94,8 +114,11 @@ func partDocCopies(w base.World, o partDocOut) (map[string][]byte, *PartDocRefus
 
 // partDocPut writes the document, unless it moved since it was read. Its mode stays.
 func partDocPut(w base.World, o partDocOut, data []byte, doing string) *PartDocRefusal {
-	now, err := w.FS.ReadFile(o.doc)
-	if err != nil || !bytes.Equal(now, o.disk.document) {
+	moved, err := partDocAgain(w, o.doc, o.disk.document)
+	if err != nil {
+		return partDocCannot("cannot read %s again before it is written; nothing written", o.man.Document)
+	}
+	if moved {
 		return partDocState("%s moved while it was being %s; nothing written", o.man.Document, doing)
 	}
 	if err := w.FS.WriteFile(o.doc, data, o.mode); err != nil {

@@ -844,7 +844,20 @@ func TestOtherNameReview(t *testing.T) {
 // A shard's name, and the path of its row, with bytes that a separator or a letter could be taken for. Each
 // is sealed, then changed; the name beside it that differs in that byte alone has no row.
 func TestOddByteNames(t *testing.T) {
-	for _, name := range []string{"plain.md", "a\tb.md", "a\nb.md", "a\u00a0b.md", "a\u00e9b.md"} {
+	for _, name := range []string{"a\tb.md", "a\nb.md"} { // no row can be told to be such a file's, and none is taken from it
+		w, _ := basetest.World(t)
+		f := tPut(t, tShard(w, name), rSealed)
+		if got := rCheck(w, f); got != "exit 2 usage" {
+			t.Errorf("%q with no row: %s", name, got)
+		}
+		tRow(t, w, tAgentRow(w, f, rSealed))
+		for _, asked := range []string{f, tPut(t, tShard(w, "a b.md"), rEdited)} {
+			if got := rCheck(w, asked); got != "exit 2 ledger" {
+				t.Errorf("%q with a row of the path %q: %s", asked, name, got)
+			}
+		}
+	}
+	for _, name := range []string{"plain.md", "a\u00a0b.md", "a\u00e9b.md"} {
 		w, _ := basetest.World(t)
 		f := tPut(t, tShard(w, name), rSealed)
 		tRow(t, w, tAgentRow(w, f, rSealed))
@@ -1067,7 +1080,7 @@ func TestUnresolvedName(t *testing.T) {
 			rClose(t, inner(w))
 			return rTool(w, tState(sub), tPut(t, tShard(w, "a.md"), rSealed))
 		}},
-		{"admit, the path as it reads is in such a directory, a file of the sealed set", "refused", func(t *testing.T, w base.World) string {
+		{"admit, the path as it reads is in such a directory, a file of the sealed set", "refused -> fault environment", func(t *testing.T, w base.World) string {
 			return rUnresolvedAdmit(t, w, "a.md")
 		}},
 		{"admit, the path as it reads is in such a directory, a file outside the sealed set", "admitted -> fault environment", func(t *testing.T, w base.World) string {

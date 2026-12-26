@@ -1,6 +1,7 @@
 package seal
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1242,9 +1243,8 @@ func TestAdmitUnreadable(t *testing.T) {
 			if err := os.Chmod(inst, 0); err != nil {
 				t.Fatal(err)
 			}
-			if a := tAdmit(t, w, f); a.Admitted || !strings.Contains(a.Text, "no readable role file") {
-				t.Errorf("an unreadable role file (a second one present: %v): %+v", second, a)
-			}
+			_, err := AdmitMarker(w, []string{f})
+			tFault(t, fmt.Sprintf("an unreadable role file (a second one present: %v)", second), err, CauseEnvironment)
 			os.Chmod(inst, 0o644)
 		}
 		if err := os.Chmod(f, 0); err != nil {
@@ -1489,9 +1489,8 @@ func TestAdmitThroughLinks(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { os.Chmod(shut, 0o755) })
-			if a := tAdmit(t, w, in); a.Admitted || !strings.Contains(a.Text, "its directory does not exist") {
-				t.Errorf("a file in a directory that cannot be entered: %+v", a)
-			}
+			_, err := AdmitMarker(w, []string{in})
+			tFault(t, "a file in a directory that cannot be entered", err, CauseEnvironment)
 		}
 	})
 	t.Run("a state directory of another name", func(t *testing.T) {
