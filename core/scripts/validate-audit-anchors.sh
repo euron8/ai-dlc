@@ -254,9 +254,9 @@ if mode == "trunk-push":
 
     judged, findings, notes = 0, [], []
     for parts in refs:
-        if len(parts) < 4:
+        if len(parts) < 3:
             continue
-        _local_ref, local_sha, remote_ref, remote_sha = parts[0], parts[1], parts[2], parts[3]
+        local_sha, remote_ref, remote_sha = parts[-3:]  # from the end: the local ref is as typed and may hold blanks
         if remote_ref != trunk_ref:
             continue
         if local_sha == ZERO:

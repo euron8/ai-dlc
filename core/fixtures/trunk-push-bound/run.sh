@@ -186,6 +186,27 @@ else
   bad "AI_DLC_TRUNK was ignored and 'main' was judged regardless (rc=$RC)"
 fi
 
+# --- Assertion 9: a local ref typed with blanks does not hide the trunk (BL-1464) ------------------
+# git writes the local ref as it was typed, and a message search holds blanks. Read from the front, the remote ref is a
+# word of the search, the push "does not target" the trunk, and the commit arm 2 rejects lands unjudged.
+OUT="$(printf 'HEAD^{/tip of it} %s refs/heads/main %s\n' "$C_BARE" "$C_OK" \
+      | AI_DLC_AUDIT_ANCHORS_SCHEMA="$S" inproc_run "$V" vaa_main --trunk-push 2>&1)"; RC=$?
+if [ "$RC" -ne 0 ] && grep -q "under a subject Step 5b does not license" <<<"$OUT"; then
+  ok "a push to the trunk by a ref typed with blanks is judged like any other (the commit arm 2 rejects is REJECTED)"
+else
+  bad "a ref typed with blanks hid a push to the trunk (rc=$RC): $OUT"
+fi
+
+# --- Assertion 10: nor does a local ref that ENDS in a line end (BL-1464) ---------------------------
+# git writes such a ref over two lines, and the last holds only the sha, the remote ref and the remote sha.
+OUT="$(printf ':/tip\n %s refs/heads/main %s\n' "$C_BARE" "$C_OK" \
+      | AI_DLC_AUDIT_ANCHORS_SCHEMA="$S" inproc_run "$V" vaa_main --trunk-push 2>&1)"; RC=$?
+if [ "$RC" -ne 0 ] && grep -q "under a subject Step 5b does not license" <<<"$OUT"; then
+  ok "a push to the trunk by a ref that ends in a line end is judged on its last line (the same commit is REJECTED)"
+else
+  bad "a ref that ends in a line end hid a push to the trunk (rc=$RC): $OUT"
+fi
+
 # --- the cli cells (cells.decl): the validator run as a PROGRAM once per distinct CLI outcome ---------------------
 # The outcomes this fixture reaches are exit 0 (the licensed commit) and a rejection (an unlicensed subject). One
 # `FXCELL=<id> bash "$V"` start per outcome, each compared with the in-process call on the same ref line on stdin:

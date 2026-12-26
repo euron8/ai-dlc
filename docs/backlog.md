@@ -6126,29 +6126,6 @@ Provenance: batch 286, Go unit H2, built on the design the operator signed 2026-
 
 verify: manual
 
-## BL-1461 — the push hook runs every Go package's tests once, uncached
-
-**PARTIAL (batch 286, HOOKFLAG).** Items 1 to 3 are built; item 4 is read from the push that delivers them, and the close line waits for a release with a version, `verify: manual`.
-
-**NOTE.** Filed 2026-12-25 (batch 286). Owner: `.githooks/pre-push`, the function `go_tests`.
-
-Goal, one done condition: the push hook's Go step runs each package's tests once with `-count=1`, and the step's elapsed time in the log of the push that delivered it is written here beside the earlier ones.
-
-Work list:
-
-1. BUILT. The whole-module line of `go_tests` runs `go test -count=1 ./...`. Reported by the lead and not measured again by the builder, one run each way: with the flag the run took 488 s and `go` exited the second it finished; without it one package printed ok at 139 s and `go` was still using CPU minutes later.
-2. BUILT. The second run of the join tests (`internal/jointest`) is removed: the whole-module line runs that package too, now uncached. In the log of the push of 0.1443.0 the second run took 75 s.
-3. BUILT. The step's comment and its label say what the lines now do.
-4. OPEN. The Go step's `step elapsed` in the log of the delivering push. The nine pushes from 0.1439.0 to 0.1443.0, oldest first: 73, 73, 83, 85, 85, 353, 262, 1324 and 1097 s.
-
-Limits: `go` itself was not traced, so why it keeps running without the flag is not established, and with those pushes between 73 s and 1324 s one reading does not settle it. The flag gives up what the cache could save: each of those nine pushes read none of the 11 packages that have tests from it, and the push of 0.1438.0 read 8 of its packages. The consumer's hook, `core/git-hooks/pre-push`, runs no Go and is unchanged.
-
-Step: n/a
-
-Provenance: batch 286, hook edit allowed by the operator, items 2 and 3 added by the lead; id allocated by lead ai-dlc-manager.
-
-verify: manual
-
 ## BL-1434 — the write checks of the Go hook program: guard what a tool may write, and record what it wrote
 
 **PARTIAL (v0.1444.0).** Batch 286, Go unit H1. Items 1 to 9 are built. The entry stays open until items 10 to 12 are built and the hook program is what a project's settings register, so that the six old hook files have no caller left, `verify: manual`.
@@ -6212,5 +6189,24 @@ Limits: nothing calls the Go yet, so each verb is judged by its own tests and no
 Step: n/a
 
 Provenance: batch 286, Go unit T2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1465 — the search for a stacked release's base reads only the old subject form
+
+**DEFECT.** Filed 2026-12-25 (batch 286), found by the reader of BL-1464. Owner: `stacked_base` in `scripts/validate-release-version.sh`.
+
+A release stacked on another release that is already pushed takes the pushed one as its range base. The search for it (the `cands=` grep) accepts only commit subjects written `X.Y.Z — `. Release subjects are written `X.Y.Z: ` today, and the newest one with the dash is 0.1199.0 (2026-11-21). The search therefore finds nothing, and a truly stacked release is refused as two releases in one range. It fails closed: nothing passes that should not.
+
+Goal, one done condition: a release stacked on a pushed release with a `X.Y.Z: ` subject is judged on its own range, and a branch's own earlier push still never serves as its base.
+
+Work list:
+
+1. OPEN. The grep in `stacked_base` accepts the subject form that releases use.
+2. OPEN. Rows S1 to S6 of `core/fixtures/release-version-triple` use subjects of that form.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
 
 verify: manual

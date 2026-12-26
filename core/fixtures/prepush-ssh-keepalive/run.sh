@@ -24,7 +24,7 @@
 # config are switched off so an operator's core.sshCommand cannot answer for a seed.
 #
 # THE OTHER TOP-OF-HOOK SPANS. Arms S1-S2 hold the SIGPIPE span (BL-999) in both hooks and core/scripts/hermetic-run.sh,
-# and D1-D4 the PUSH_DELETE span (BL-1010) in both hooks: D3 asks each REAL hook's pph_main for a delete-only push,
+# D5 pregate_gate (BL-1464), and D1-D4 the PUSH_DELETE span (BL-1010) in both hooks: D3 asks each REAL hook's pph_main for a delete-only push,
 # D4 cuts each hook at its gate and requires an update and a mixed push to pass it.
 #
 # IN PROCESS (BL-878). Every ask goes through lib/inproc.sh's inproc_run, which sources the file it is given inside its
@@ -263,9 +263,11 @@ if [ "$n_def" -eq 1 ] && cmp -s "$WORK/pd.d" "$WORK/pd.c"; then
 else
   bad "D1 PUSH_DELETE span: definitions=$n_def, hooks equal=$(cmp -s "$WORK/pd.d" "$WORK/pd.c" && echo y || echo n)"
 fi
-# D2. The predicate on the five shapes git can hand a hook: a delete (sha1 and sha256 widths) is a delete; a new branch
+# D2. The predicate on nine inputs: a delete (sha1 and sha256 widths) is a delete; a new branch
 # (all-zero REMOTE sha, the near-miss carrying zeros in the wrong field), a delete beside an update, and an empty
-# stdin are not. One ask reads all five; the answer is a string, so a predicate that answers one way for every input
+# stdin are not. Nor are four lines whose zeros are not the local sha (BL-1464): a local ref typed with a blank and a 0, one
+# typed with a blank and 40 zeros, a lone word of 40 zeros, and a local sha of one 0. One ask reads all nine; the answer is
+# a string, so a predicate that answers one way for every input
 # cannot produce it. The asking function is written into the sourced file: inproc_run removes this file's own functions.
 Z40=0000000000000000000000000000000000000000
 Z64=0000000000000000000000000000000000000000000000000000000000000000
@@ -277,13 +279,17 @@ H40=1111111111111111111111111111111111111111
   printf 'push_delete_only "refs/heads/x %s refs/heads/x %s" && v="${v}T" || v="${v}F"\n' "$H40" "$Z40"
   printf 'push_delete_only "(delete) %s refs/heads/x %s\nrefs/heads/y %s refs/heads/y %s" && v="${v}T" || v="${v}F"\n' "$Z40" "$H40" "$H40" "$H40"
   printf 'push_delete_only "" && v="${v}T" || v="${v}F"\n'
+  printf 'push_delete_only "HEAD^{/fix 0 things} %s refs/heads/x %s" && v="${v}T" || v="${v}F"\n' "$H40" "$Z40"
+  printf 'push_delete_only "HEAD^{/fix %s things} %s refs/heads/x %s" && v="${v}T" || v="${v}F"\n' "$Z40" "$H40" "$Z40"
+  printf 'push_delete_only "%s" && v="${v}T" || v="${v}F"\n' "$Z40"
+  printf 'push_delete_only "(delete) 0 refs/heads/x %s" && v="${v}T" || v="${v}F"\n' "$H40"
   printf 'echo "$v"\n}\n'; } > "$WORK/pd.cells.sh"
 ask "$HOOK" "$WORK/pd.cells.sh" "$WORK" /dev/null "$WORK/pd.got" -- pd_cells
 pd_got="$(cat "$WORK/pd.got")"
-if [ "$pd_got" = TTFFF ]; then
-  ok "D2 push_delete_only: delete40 T, delete64 T, new branch F, delete+update F, empty F"
+if [ "$pd_got" = TTFFFFFFF ]; then
+  ok "D2 push_delete_only: delete40 T, delete64 T, new branch F, delete+update F, empty F, blank-and-0 ref F, blank-and-40-zeros ref F, lone zeros F, one-0 sha F"
 else
-  bad "D2 push_delete_only answered [$pd_got] for delete40/delete64/new-branch/mixed/empty, want TTFFF"
+  bad "D2 push_delete_only answered [$pd_got] for delete40/delete64/new-branch/mixed/empty/blank-0/blank-zeros/lone/one-0, want TTFFFFFFF"
 fi
 # D3. The REAL hooks, handed a delete-only push the way git hands it (two arguments, the ref line on stdin), from a
 # scratch repository: exit 0, exactly the one line saying no step runs, and nothing on stderr. A hook that lost the early
@@ -338,6 +344,24 @@ for hk in "$HOOK" "$CHOOK"; do
   if [ "$d4" = PPD ]; then ok "D4 $tag cut at its gate: an update and a mixed push pass it, a delete stops at it"
   else bad "D4 $tag cut at its gate answered [$d4] for update/mixed/delete, want PPD"; fi
 done
+# D5. The distribution hook's OTHER reader of the ref lines, pregate_gate, asked for three pushes. The repository has no
+# commit, so every line that delivers something is refused, and the refusal names the ref and the sha the gate read: a
+# ref typed with a blank and a 0 must be named whole beside its own sha (read from the front it is a delete, and passes).
+# A line that cannot be read is refused in its own words. The delete is the ALLOW twin: status 0 and no output.
+span PREGATE_GATE "$HOOK" | sed '/^}$/q' > "$WORK/pg.fn"
+grep -q '^pregate_gate() ' "$WORK/pg.fn" || broken "D5: no pregate_gate in the PREGATE_GATE span of $HOOK"
+{ cat "$WORK/pd.d" "$WORK/pg.fn"
+  printf 'pg_cells() {\n'
+  printf 'pregate_gate "HEAD^{/fix 0 things} %s refs/heads/x %s"; echo "blank=$?"\n' "$H40" "$Z40"
+  printf 'pregate_gate "0 things} %s"; echo "unreadable=$?"\n' "$H40"
+  printf 'pregate_gate "(delete) %s refs/heads/x %s"; echo "delete=$?"\n}\n' "$Z40" "$H40"; } > "$WORK/pg.cells.sh"
+ask "$HOOK" "$WORK/pg.cells.sh" "$REPO_DEL" /dev/null "$WORK/pg.got" -- pg_cells
+pg_got="$(sed -n -e 's/^pre-push: REFUSED\. \(.*\) delivers a tree that is not .*/tree:\1/p' -e 's/^pre-push: REFUSED\. This ref line does not end in .*: \(.*\)$/line:\1/p' -e '/^[a-z]*=[0-9]*$/p' "$WORK/pg.got" | tr '\n' '|')"
+if [ "$pg_got" = "tree:HEAD^{/fix 0 things} ($H40)|blank=1|line:0 things} $H40|unreadable=1|delete=0|" ]; then
+  ok "D5 pregate_gate refuses a blank-and-0 ref by its own sha and a line it cannot read, and passes a delete"
+else
+  bad "D5 pregate_gate answered [$pg_got] for blank-0/unreadable/delete"
+fi
 # cli-delete. The consumer hook STARTED on that delete-only push, against D3's in-process answer for it: stdout, stderr
 # and exit status compared separately. The same outcome of .githooks/pre-push is prepush-worktree-env-scrub's cli-pass.
 del_side "$CHOOK" c "$WORK/del.cli" FXCELL=cli-delete

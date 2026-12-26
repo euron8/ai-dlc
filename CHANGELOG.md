@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1446.0] - 2026-12-26
+
+### A push whose ref is typed with blanks can no longer pass the push hook as a delete (BL-1464)
+
+- For a project with AI/DLC installed: the push hook reads a pushed ref's commit from the end of the line git gives it. Before, a push such as `git push origin 'HEAD^{/fix 0 things}:refs/heads/x'` was taken for the delete of a branch, and every check after the trunk check was skipped. A real delete still runs no later step.
+- In this repository's own push hook the same reading is used by the check for a green pre-check, which skipped such a ref even beside an ordinary one, and by the record of skipped tests. A line that check cannot read is refused.
+- `scripts/validate-release-version.sh` finds the pushed branch's name from the end of the line too. Before, in a push of two refs, a branch whose release subjects have the older `X.Y.Z — ` form could pass a second release above its own earlier one.
+- `validate-audit-anchors.sh --trunk-push` judges a push to the trunk by a ref typed with blanks or ending in a line end. Before, it said that such a push does not target the trunk and judged nothing.
+
 ## [0.1445.0] - 2026-12-26
 
 ### The session verbs in Go: handoff commit, finish and blocked, clear-pause, resume preflight, resume ranges, suite admission; nothing calls them yet (BL-1426)

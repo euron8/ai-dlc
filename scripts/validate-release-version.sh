@@ -426,7 +426,7 @@ semver_of() { printf '%s' "$1" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
 # git hands a pre-push hook. Nothing when the push remote is not origin or no branch is named.
 push_excluded() {
   [ "$PUSH_REMOTE" = origin ] || return 0
-  awk '$3 ~ /^refs\/heads\/./ { print "refs/remotes/origin/" substr($3, 12) }' <<<"$PUSH_REFS"
+  awk 'NF >= 3 && $(NF-1) ~ /^refs\/heads\/./ { print "refs/remotes/origin/" substr($(NF-1), 12) }' <<<"$PUSH_REFS"
 }
 
 # stacked_base -> "<sha> <remote ref>" for the nearest first-parent ancestor of HEAD^, absent

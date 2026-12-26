@@ -56972,3 +56972,52 @@ Step: n/a
 Provenance: batch 286, Go unit BASECASE, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+## BL-1461 — the push hook runs every Go package's tests once, uncached
+
+**LANDED (v0.1446.0).** Batch 286, HOOKFLAG. Items 1 to 3 landed without a version; item 4 is read, `verify: manual`.
+
+**NOTE.** Filed 2026-12-25 (batch 286). Owner: `.githooks/pre-push`, the function `go_tests`.
+
+Goal, one done condition: the push hook's Go step runs each package's tests once with `-count=1`, and the step's elapsed time in the log of the push that delivered it is written here beside the earlier ones.
+
+Work list:
+
+1. BUILT. The whole-module line of `go_tests` runs `go test -count=1 ./...`. Reported by the lead and not measured again by the builder, one run each way: with the flag the run took 488 s and `go` exited the second it finished; without it one package printed ok at 139 s and `go` was still using CPU minutes later.
+2. BUILT. The second run of the join tests (`internal/jointest`) is removed: the whole-module line runs that package too, now uncached. In the log of the push of 0.1443.0 the second run took 75 s.
+3. BUILT. The step's comment and its label say what the lines now do.
+4. READ. The Go step of the delivering push took 84 s by its `step elapsed`, with 11 ok lines and none from the cache; reported by the lead from that push's log. The nine pushes from 0.1439.0 to 0.1443.0, oldest first: 73, 73, 83, 85, 85, 353, 262, 1324 and 1097 s.
+
+Limits: `go` itself was not traced, so why it keeps running without the flag is not established, and with those pushes between 73 s and 1324 s, and a quieter machine at the delivering push, its one reading does not settle it. The flag gives up what the cache could save: each of those nine pushes read none of the 11 packages that have tests from it, and the push of 0.1438.0 read 8 of its packages. The consumer's hook, `core/git-hooks/pre-push`, runs no Go and is unchanged.
+
+Step: n/a
+
+Provenance: batch 286, hook edit allowed by the operator, items 2 and 3 added by the lead; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1464 — a pushed ref typed with blanks is read as something else by the push checks
+
+**LANDED (v0.1446.0).** Batch 286, HOOKREF. Items 1 to 5 are built, `verify: manual`.
+
+**DEFECT.** Filed 2026-12-25 (batch 286), found by a reader of the Go release unit. Owner: the `PUSH_DELETE` span of `.githooks/pre-push` and `core/git-hooks/pre-push`.
+
+git gives a pre-push hook one line per ref, `<local ref> <local sha> <remote ref> <remote sha>`, and writes the local ref as it was typed. `HEAD^{/fix 0 things}` is a legal way to name a commit and holds blanks, so a reader that counts fields from the front takes a word of the ref for the sha.
+
+Goal, one done condition: every reader of those lines in this repository takes the sha and the remote ref from the end of the line.
+
+Work list:
+
+1. BUILT. `push_delete_only`, both hooks: a line is a delete only when it ends in `<sha> <ref> <sha>` and its local sha is 40 or 64 zeros. Before, a blank and a `0` in the ref made the push a delete, and no later step ran.
+2. BUILT. `pregate_gate`, distribution hook: reads the line the same way and refuses one it cannot read. Before, it skipped such a ref as a delete, also beside an ordinary ref in the same push.
+3. BUILT. `push_excluded` in `scripts/validate-release-version.sh`: before, in a push of two refs, the branch's own earlier push could serve as the base of its second release. The search for a base reads only subjects written `X.Y.Z — `, so with the `X.Y.Z: ` subjects of today both the old and the new reading refuse that push.
+4. BUILT. The skip record in the distribution hook: it wrote a word of the ref where the sha belongs.
+5. BUILT. `core/scripts/validate-audit-anchors.sh`, `--trunk-push`: before, a push to `main` by `HEAD^{/tip of it}` printed `PASS — this push does not target 'main'` and judged nothing. A ref that ends in a line end was skipped too, because its last line has three words and the check asked for four. The code is Python; the operator allowed these two lines.
+
+Limits: a ref typed with a line end in it gives two lines. The last one always carries the real sha and is judged, so such a push is never taken for a delete; the distribution hook refuses it when the first line cannot be read.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
