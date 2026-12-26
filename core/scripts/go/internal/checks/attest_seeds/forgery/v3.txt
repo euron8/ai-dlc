@@ -1,0 +1,26 @@
+# Sprint 903 Retrospective
+
+@OPEN@
+skill: bmad-party-mode
+invoked_at: 2030-01-02T03:04:05Z
+tool_use_id: toolu_01ABCDEFGHIJKLMNOPQRSTUV
+mode: subagent
+lead_role: retro.md
+transcript_path: @TRANSCRIPT@@deadbee
+findings_critical: 0
+findings_major: 2
+findings_minor: 4
+@CLOSE@
+
+@OPEN@
+skill: @SKILL@
+invoked_at: 2030-01-02T03:04:05Z
+tool_use_id: toolu_01ABCDEFGHIJKLMNOPQRSTUV
+mode: subagent
+lead_role: retro.md
+findings_critical: 0
+findings_major: 2
+findings_minor: 4
+@CLOSE@
+
+The second block names the skill under test.

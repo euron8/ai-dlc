@@ -1,0 +1,42 @@
+{
+  "waivers": [
+    {"status": "OVERRIDDEN", "key": "S4 over"},
+    {"status": "SUPPRESSED", "catalog": "", "check": "5", "key": "S4 five"},
+    {"status": "SUPPRESSED", "catalog": "ext", "check": "5", "key": "S4 ext five"},
+    {"status": "SUPPRESSED", "catalog": "core", "check": "6", "key": "S4 twice"},
+    {"status": "OVERRIDDEN", "key": "S4 twice"},
+    {"status": "OVERRIDDEN", "key": "S401 later"},
+    {"status": "OVERRIDDEN", "key": ""}
+  ],
+  "waived": [
+    {"name": "an overridden entry lifts its check", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": ["5"]},
+    {"name": "trailing blanks of the id are not compared", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over \u00a0"}], "want": ["5"]},
+    {"name": "a leading blank is", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": " S4 over"}], "want": []},
+    {"name": "a suppression of this check, no catalog being core", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 five"}], "want": ["5"]},
+    {"name": "a suppression of another check", "verdicts": [{"check_id": "6", "verdict": "FAIL_WAIVED", "waiver_id": "S4 five"}], "want": []},
+    {"name": "a suppression in another catalog", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 ext five"}], "want": []},
+    {"name": "the verdict's catalog is that one", "catalog": "ext", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 ext five"}], "want": ["5"]},
+    {"name": "a verdict with no catalog matches no suppression", "catalog": null, "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 five"}], "want": []},
+    {"name": "the first waiver of one key counts", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 twice"}], "want": []},
+    {"name": "an entry of sprint 401 is not of sprint 4", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S401 later"}], "want": []},
+    {"name": "a series with no sprint", "series": "planning-20300102T030000Z", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": []},
+    {"name": "a series id that is no text", "series": 4, "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": []},
+    {"name": "a waiver id nobody filed", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 gone"}], "want": []},
+    {"name": "no waiver id", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED"}], "want": []},
+    {"name": "a waiver id that is no text", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": ["S4 over"]}], "want": []},
+    {"name": "a plain failure is never lifted", "verdicts": [{"check_id": "5", "verdict": "FAIL", "waiver_id": "S4 over"}], "want": []},
+    {"name": "a pass is not listed", "verdicts": [{"check_id": "5", "verdict": "PASS"}], "want": []},
+    {"name": "every waived row of an id resolves", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}, {"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 five"}], "want": ["5"]},
+    {"name": "one of them does not", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}, {"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 gone"}], "want": []},
+    {"name": "nor does the first", "verdicts": [{"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 gone"}, {"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": []},
+    {"name": "another id is not held back by it", "verdicts": [{"check_id": "6", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}, {"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 gone"}], "want": ["6"]},
+    {"name": "two ids in the verdict's order", "verdicts": [{"check_id": "6", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}, {"check_id": "5", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": ["6", "5"]},
+    {"name": "an empty check id", "verdicts": [{"check_id": "", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": []},
+    {"name": "a check id with a blank", "verdicts": [{"check_id": "5 6", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": []},
+    {"name": "a check id with a line end", "verdicts": [{"check_id": "5\n", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": []},
+    {"name": "a check id with a control byte", "verdicts": [{"check_id": "5\u0001", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": []},
+    {"name": "a check id that is a number", "verdicts": [{"check_id": 5, "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": []},
+    {"name": "a check id outside ASCII is a word", "verdicts": [{"check_id": "\u00e9", "verdict": "FAIL_WAIVED", "waiver_id": "S4 over"}], "want": ["\u00e9"]},
+    {"name": "a row that is no object", "verdicts": ["5"], "want": []}
+  ]
+}

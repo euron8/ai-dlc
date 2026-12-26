@@ -1,0 +1,15 @@
+# Sprint 904 Retrospective
+
+@OPEN@
+skill: bmad-party-mode
+invoked_at: 2030-01-02T03:04:05Z
+tool_use_id: toolu_01ABCDEFGHIJKLMNOPQRSTUV
+mode: subagent
+lead_role: retro.md
+transcript_path: @TRANSCRIPT@
+findings_critical: 0
+findings_major: 2
+findings_minor: 4
+@CLOSE@
+
+A citation by path alone: the transcript could be rewritten later and would still match.

@@ -1,0 +1,14 @@
+# Sprint 902 Retrospective
+
+@OPEN@
+skill: bmad-party-mode
+invoked_at: 2030-01-02T03:04:05Z
+mode: subagent
+lead_role: retro.md
+transcript_path: @TRANSCRIPT@@deadbee
+findings_critical: 0
+findings_major: 2
+findings_minor: 4
+@CLOSE@
+
+The tool_use_id is absent: nothing ties this block to a real tool response.

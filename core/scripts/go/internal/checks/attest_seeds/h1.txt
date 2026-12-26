@@ -1,0 +1,6 @@
+Item (1), the H1 recursion guard. Judged by the lead; no program judges it.
+  Set the guard:    export H1_DEPTH=1
+  Then invoke H1 with the seeded state file as its input.
+  EXPECTED: H1 answers PASS immediately. It does not enumerate the seeded cases again and does not invoke H2.
+  An H1 that goes on to enumerate with H1_DEPTH=1 set has no recursion guard, and H1 -> H2 -> H1 -> H2 does
+  not end. That is a FAIL of this item, however green the gate looks.

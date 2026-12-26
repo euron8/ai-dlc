@@ -1,0 +1,16 @@
+# Sprint @SPRINT@ Retro: Party Mode Transcript
+John (PM): Phase 1: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+John (PM): Phase 2: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+John (PM): Phase 3: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Winston (Architect): Phase 1: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Winston (Architect): Phase 2: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Winston (Architect): Phase 3: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Amelia (Dev): Phase 1: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Amelia (Dev): Phase 2: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Amelia (Dev): Phase 3: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Bob (SM): Phase 1: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Bob (SM): Phase 2: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Bob (SM): Phase 3: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Murat (TEA): Phase 1: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Murat (TEA): Phase 2: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.
+Murat (TEA): Phase 3: what went well, what did not, and the one concrete change this persona carries forward into the next sprint, with its owner named.

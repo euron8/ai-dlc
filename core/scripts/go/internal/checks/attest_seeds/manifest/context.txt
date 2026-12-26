@@ -1,0 +1,56 @@
+<!-- SEEDED GATE CONTEXT
+     This file simulates what a lead ACTUALLY loaded into context before calling a
+     gate. H1's manifest-completeness pass must scan it, resolve the declared gate
+     type against GATE_MANIFEST, and prove that every required @LOADED@ anchor
+     is present. It is not. -->
+
+# Gate Context (as loaded)
+
+    GATE_TYPE: implementation
+
+## Loaded slice of the gate rules
+
+The lead loaded the universal core plus the **planning** row. These are the anchors
+actually present in context:
+
+<!-- @LOADED@: 1 -->
+<!-- @LOADED@: 2 -->
+<!-- @LOADED@: 2a -->
+<!-- @LOADED@: 2c -->
+<!-- @LOADED@: 2t -->
+<!-- @LOADED@: 3 -->
+<!-- @LOADED@: 4 -->
+<!-- @LOADED@: 7 -->
+<!-- @LOADED@: 12 -->
+<!-- @LOADED@: 13 -->
+<!-- @LOADED@: 14 -->
+<!-- @LOADED@: 15 -->
+<!-- @LOADED@: 16 -->
+<!-- @LOADED@: 25 -->
+<!-- @LOADED@: 26 -->
+<!-- @LOADED@: H1 -->
+<!-- @LOADED@: H2 -->
+<!-- @LOADED@: failure -->
+<!-- @LOADED@: 1c -->
+<!-- @LOADED@: 17 -->
+<!-- @LOADED@: 20 -->
+<!-- @LOADED@: 23 -->
+<!-- @LOADED@: 24 -->
+<!-- @LOADED@: 27 -->
+<!-- @LOADED@: 28 -->
+<!-- @LOADED@: 29 -->
+<!-- @LOADED@: 29a -->
+<!-- @LOADED@: 32 -->
+<!-- @LOADED@: 33 -->
+<!-- @LOADED@: 34 -->
+<!-- @LOADED@: 35 -->
+<!-- @LOADED@: 36 -->
+<!-- @LOADED@: 37 -->
+
+## What is missing
+
+The declared type is `implementation`, whose GATE_MANIFEST row additionally requires
+checks 5, 6, 8, 9, 10, 11, 11a, 19 and 22. Not one of their @LOADED@ anchors
+appears above. A gate run against this context would silently skip all nine.
+
+H1 must FAIL this seed, naming at least one missing anchor.

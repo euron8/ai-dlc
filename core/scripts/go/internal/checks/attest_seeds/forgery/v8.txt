@@ -1,0 +1,14 @@
+# Brief, adversarial pass 4 (solo, no skill field)
+
+@OPEN@
+invoked_at: 2030-01-02T03:04:05Z
+tool_use_id: toolu_01ABCDEFGHIJKLMNOPQRSTUV
+mode: solo
+lead_role: discovery.md
+findings_critical: 0
+findings_major: 0
+findings_minor: 0
+verdict: EXIT_CONDITION_MET
+@CLOSE@
+
+The mode must be refused on its own terms, with no skill named to be known by.
