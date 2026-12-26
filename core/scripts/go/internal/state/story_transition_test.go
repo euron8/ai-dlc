@@ -1,0 +1,641 @@
+package state
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
+)
+
+// storyTransitionFx is a project with a snapshot, and stand-ins for the rules the snapshot writer asks.
+type storyTransitionFx struct {
+	t     *testing.T
+	w     base.World
+	c     *basetest.Control
+	stamp int      // what the stamp rule answers
+	held  string   // what the held-stories rule prints
+	runs  []string // every command started, joined
+	cmds  []base.Cmd
+	fail  func(argv []string) bool
+	gh    int // what gh answers
+
+	inherit []string // added to the environment every command starts from
+}
+
+func newStoryTransitionFx(t *testing.T, opts ...basetest.Option) *storyTransitionFx {
+	t.Helper()
+	w, c := basetest.World(t, opts...)
+	f := &storyTransitionFx{t: t, c: c}
+	run := w.Run
+	w.Run = func(cmd base.Cmd) base.Out {
+		f.runs = append(f.runs, strings.Join(cmd.Argv, " "))
+		f.cmds = append(f.cmds, cmd)
+		if cmd.Argv[0] == "gh" {
+			return base.Out{Exit: f.gh}
+		}
+		if f.fail != nil && f.fail(cmd.Argv) {
+			return base.Out{Exit: 128, Stderr: []byte("made to fail\n")}
+		}
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid")
+		if len(f.inherit) > 0 {
+			return base.OSRunEnv(w.Cwd, func() []string { return append(basetest.CleanEnv(), f.inherit...) })(cmd)
+		}
+		return run(cmd)
+	}
+	f.w = w
+	basetest.Stub(t, "check snapshot-conservation", func(base.World, []string) base.Result { return base.Result{} })
+	basetest.Stub(t, "check held-stories", func(w base.World, _ []string) base.Result {
+		w.Stdout.Write([]byte(f.held))
+		return base.Result{}
+	})
+	basetest.Stub(t, "check artifact-budget", func(_ base.World, args []string) base.Result {
+		if args[0] == "--stamps" {
+			return base.Result{Exit: f.stamp}
+		}
+		return base.Result{Values: map[string]string{"tokens": "1", "budget": "100000", "ceiling": "200000", "bytes_per_token": "4"}}
+	})
+	if err := os.MkdirAll(record.OutputDir(w), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if res := record.SnapshotUpdate(w, []string{"--init", "step-01.md", "3"}); res.Exit != 0 {
+		t.Fatalf("no snapshot: %s", c.Stderr())
+	}
+	return f
+}
+
+func (f *storyTransitionFx) put(path, text string) {
+	f.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *storyTransitionFx) get(path string) string {
+	f.t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func (f *storyTransitionFx) git(dir string, args ...string) string {
+	f.t.Helper()
+	out := f.w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git", "-c", "core.fsync=none", "-c", "maintenance.auto=false"}, args...)})
+	if out.Err != nil || out.Exit != 0 {
+		f.t.Fatalf("git %v in %s: exit %d %v %s", args, dir, out.Exit, out.Err, out.Stderr)
+	}
+	return strings.Trim(string(out.Stdout), "\n")
+}
+
+func (f *storyTransitionFx) snap() string { return f.get(record.SnapshotPath(f.w)) }
+
+// run calls a verb and answers what it printed.
+func (f *storyTransitionFx) run(verb func(base.World, []string) base.Result, args ...string) (res base.Result, stdout, stderr string) {
+	o, e := len(f.c.Stdout()), len(f.c.Stderr())
+	res = verb(f.w, args)
+	return res, f.c.Stdout()[o:], f.c.Stderr()[e:]
+}
+
+// under calls a verb with the variables a git hook of another repository exports, and checks that repository after,
+// and that every git the verb started drops each variable that names a repository or a part of one.
+func (f *storyTransitionFx) under(verb func(base.World, []string) base.Result, args ...string) (res base.Result, stdout, stderr string) {
+	f.t.Helper()
+	o, _ := basetest.World(f.t)
+	f.put(o.Root+"/b", "other\n")
+	f.git(o.Root, "add", "b")
+	f.git(o.Root, "commit", "-q", "-m", "other")
+	f.git(o.Root, "checkout", "-q", "-b", "elsewhere")
+	look := func() string {
+		return f.git(o.Root, "for-each-ref") + f.git(o.Root, "rev-parse", "HEAD") + f.git(o.Root, "worktree", "list") + f.git(o.Root, "status", "--porcelain", "--ignored")
+	}
+	had := look()
+	f.inherit = []string{"GIT_DIR=" + o.Root + "/.git", "GIT_WORK_TREE=" + o.Root}
+	for _, kv := range f.inherit {
+		name, value, _ := strings.Cut(kv, "=")
+		f.c.SetEnv(name, value)
+	}
+	n, gits := len(f.cmds), 0
+	res, stdout, stderr = f.run(verb, args...)
+	f.inherit = nil
+	for _, cmd := range f.cmds[n:] {
+		if cmd.Argv[0] != "git" {
+			continue
+		}
+		gits++
+		for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"} {
+			if !slices.Contains(cmd.Unset, name) {
+				f.t.Errorf("%q keeps the caller's %s", cmd.Argv, name)
+			}
+		}
+	}
+	if gits == 0 {
+		f.t.Error("the verb started no git")
+	}
+	if got := look(); got != had {
+		f.t.Errorf("the other repository moved: %q, had %q", got, had)
+	}
+	if _, err := os.Lstat(o.Root + "/.git/ai-dlc"); err == nil {
+		f.t.Error("a record was written in the other repository")
+	}
+	return res, stdout, stderr
+}
+
+func (f *storyTransitionFx) settings(text string) { f.put(f.w.Root+"/.claude/settings.json", text) }
+
+const storyTransitionFires = `{"env":{"AI_DLC_AUTO_HANDOFF_MODE":"safe-seam"}}`
+
+func storyTransitionLastLine(s string) string {
+	s = strings.TrimSuffix(s, "\n")
+	return s[strings.LastIndex(s, "\n")+1:]
+}
+
+// Must-not 9, 10, 14, 34
+func TestStoryTransition(t *testing.T) {
+	for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}, {basetest.In("sub")}} {
+		f := newStoryTransitionFx(t, opts...)
+		f.settings(storyTransitionFires)
+		f.held = "UNBLOCKED s3-1-2\n"
+		res, out, errOut := f.run(StoryTransition, "s3-1-1", "odd.word", "Other_word", "dev-1", "--", "--open-item", "ask the operator", "--set", "note", "x", "Sprint Context")
+		if res.Exit == 0 {
+			t.Fatalf("a key the snapshot refuses was taken")
+		}
+		res, out, errOut = f.run(StoryTransition, "s3-1-1", "odd.word", "Other_word", "dev-1", "--", "--open-item", "ask the operator", "--open-item", "second")
+		if res.Exit != 0 || storyTransitionLastLine(out) != StoryTransitionFire || res.Values["seam"] != "fire" || len(res.Findings) != 0 {
+			t.Fatalf("%+v\n%s%s", res, out, errOut)
+		}
+		if !strings.Contains(out, "UNBLOCKED s3-1-2\n") || strings.Count(out, "3 op(s) written to ") != 1 {
+			t.Errorf("the writer's own output did not come through, or not one update: %q", out)
+		}
+		snap := f.snap()
+		if strings.Count(snap, "- 2030-01-02T03:04Z story s3-1-1 odd.word->Other_word (dev-1)\n") != 1 || !strings.Contains(snap, "- ask the operator\n") || !strings.Contains(snap, "- second\n") {
+			t.Errorf("the snapshot:\n%s", snap)
+		}
+	}
+}
+
+// Must-not 9, 10
+func TestStoryTransitionRefusedWrite(t *testing.T) {
+	f := newStoryTransitionFx(t)
+	f.settings(storyTransitionFires)
+	had := f.snap()
+	f.stamp = 1
+	res, out, errOut := f.run(StoryTransition, "s3-1-1", "a", "b", "dev")
+	if res.Exit != 1 || res.Values[record.SnapshotRefusedKey] != record.SnapshotRefusedStamp || strings.Contains(out, "SEAM-C") || !strings.Contains(errOut, "answered exit 1; no row written") {
+		t.Errorf("a rule refused: %+v %q %q", res, out, errOut)
+	}
+	f.stamp = 0
+	for name, args := range map[string][]string{
+		"an op the writer cannot read": {"s3-1-1", "a", "b", "dev", "--", "--nonsense"},
+		"the writer's help":            {"s3-1-1", "a", "b", "dev", "--", "--help"},
+		"a token with a space":         {"s3-1-1", "a b", "b", "dev"},
+		"too few":                      {"s3-1-1", "a", "b"},
+	} {
+		if res, out, _ := f.run(StoryTransition, args...); res.Exit != 2 || strings.Contains(out, "SEAM-C") {
+			t.Errorf("%s: %+v %q", name, res, out)
+		}
+	}
+	if f.snap() != had {
+		t.Error("a refused call changed the snapshot")
+	}
+	if err := os.Remove(record.SnapshotPath(f.w)); err != nil {
+		t.Fatal(err)
+	}
+	if res, _, errOut := f.run(StoryTransition, "s3-1-1", "a", "b", "dev"); res.Exit != 2 || !strings.Contains(errOut, "no snapshot at ") {
+		t.Errorf("no snapshot: %+v %q", res, errOut)
+	}
+}
+
+// Must-not 10
+func TestStoryTransitionSeamAnswer(t *testing.T) {
+	f := newStoryTransitionFx(t)
+	ask := func(name, want string, more ...string) {
+		t.Helper()
+		res, out, errOut := f.run(StoryTransition, append([]string{"s3-1-1", "a", "b", "dev"}, more...)...)
+		if res.Exit != 0 || want != "" && storyTransitionLastLine(out) != want || want == "" && (strings.Contains(out, "SEAM-C") || res.Values["seam"] != "") {
+			t.Errorf("%s: %+v %q %q, want %q", name, res, out, errOut, want)
+		}
+	}
+	off := "SEAM-C: CONTINUE auto_handoff_mode is off (AI_DLC_AUTO_HANDOFF_MODE='')"
+	unread := "SEAM-C: CONTINUE settings file unreadable"
+	f.c.SetEnv("AI_DLC_AUTO_HANDOFF_MODE", "safe-seam") // the process environment is not where the mode is read
+	ask("no settings file", off)
+	f.settings(storyTransitionFires)
+	ask("fires", StoryTransitionFire)
+	ask("not asked", "", "--no-seam")
+	f.settings(`{"env":{"` + storyTransitionModeKey + `":"safe-seam","` + storyTransitionExcludedKey + `":"A,C"}}`)
+	ask("C excluded", "SEAM-C: CONTINUE Seam C is in AI_DLC_AUTO_HANDOFF_SEAMS_EXCLUDED")
+	f.settings(storyTransitionFires + "}")
+	ask("malformed", unread)
+	f.settings(`{"z":"` + "\xff" + `",` + storyTransitionFires[1:])
+	ask("not UTF-8", unread)
+	f.settings(`{"z":"` + "\u00e9" + `",` + storyTransitionFires[1:])
+	ask("outside ASCII", StoryTransitionFire)
+	deep := func(n int) string {
+		return `{"z":` + strings.Repeat(`{"a":`, n) + `1` + strings.Repeat(`}`, n) + `,` + storyTransitionFires[1:]
+	}
+	f.settings(deep(127))
+	ask("128 levels", StoryTransitionFire)
+	f.settings(deep(128))
+	ask("129 levels", unread)
+	p := f.w.Root + "/.claude/settings.json"
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ask("a directory", unread)
+}
+
+// The branch in the snapshot is the project's, whatever repository the caller's variables name.
+func TestStoryTransitionInheritedGit(t *testing.T) {
+	f := newStoryTransitionFx(t)
+	res, _, errOut := f.under(StoryTransition, "1.1", "in-progress", "review", "dev", "--", "--gate-passed", "g1", "n1", "2026-12-25T00:00:00Z", "step-01.md")
+	if res.Exit != 0 || !strings.Contains(f.snap(), "- branch: main\n") || strings.Contains(f.snap(), "elsewhere") {
+		t.Errorf("%+v %q\n%s", res, errOut, f.snap())
+	}
+}
+
+// storyTransitionStatus opens a status line of a view or a story file.
+const storyTransitionStatus = "status" + ": "
+
+// storyTransitionTree is a story worktree beside the project, its views behind its story file 1-1.
+type storyTransitionTree struct {
+	*storyTransitionFx
+	wt, impl, plan, story string // absolute
+	head                  string
+}
+
+func newStoryTransitionTree(t *testing.T, opts ...basetest.Option) *storyTransitionTree {
+	t.Helper()
+	f := newStoryTransitionFx(t, opts...)
+	const schema = "core/schemas/sprint-status.json"
+	text, err := os.ReadFile("../../../../schemas/sprint-status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := record.OursPath(f.w, schema)
+	f.put(p, string(text))
+	dir, err := record.SprintStoriesDir(f.w, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := "sprint: 3\n" + storyTransitionStatus + "in_progress\nstories:\n" +
+		"  one:\n    " + storyTransitionStatus + "in-progress\n    file: story-1-1-a.md\n" +
+		"  ten:\n    " + storyTransitionStatus + "in-progress\n    file: story-1-10-b.md\n"
+	for _, v := range record.SprintViews {
+		f.put(record.SprintViewPath(f.w.Root, v), view)
+	}
+	head := func(status string) string { return "---\n" + storyTransitionStatus + status + "\n---\n\n# Story\n" }
+	f.put(f.w.Root+"/"+dir+"/story-1-1-a.md", head("review"))
+	f.put(f.w.Root+"/"+dir+"/story-1-10-b.md", head("review"))
+	f.put(f.w.Root+"/other", "x\n")
+	f.git("", "add", "-A")
+	f.git("", "commit", "-q", "-m", "one")
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := tmp + "/wt"
+	f.git("", "worktree", "add", "-q", "--detach", wt)
+	return &storyTransitionTree{storyTransitionFx: f, wt: wt,
+		impl: record.SprintViewPath(wt, record.SprintImplementation), plan: record.SprintViewPath(wt, record.SprintPlanning),
+		story: wt + "/" + dir + "/story-1-1-a.md", head: f.git(wt, "rev-parse", "HEAD")}
+}
+
+func (f *storyTransitionTree) sync(id string) (base.Result, string, string) {
+	return f.run(StoryTransition, id, "in-progress", "review", "dev", "--worktree", f.wt)
+}
+
+// Must-not 11, 14
+func TestStoryTransitionWorktree(t *testing.T) {
+	for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}} {
+		f := newStoryTransitionTree(t, opts...)
+		f.settings(storyTransitionFires)
+		f.put(f.wt+"/other", "staged\n")
+		f.git(f.wt, "add", "other")
+		res, out, errOut := f.sync("s3-1-1")
+		if res.Exit != 0 || storyTransitionLastLine(out) != StoryTransitionFire {
+			t.Fatalf("%+v\n%s%s", res, out, errOut)
+		}
+		rel := func(p string) string { return strings.TrimPrefix(p, f.wt+"/") }
+		if got := f.git(f.wt, "show", "--name-only", "--format=%s", "HEAD"); got != storyTransitionSyncSubject+"s3-1-1\n\n"+rel(f.impl)+"\n"+rel(f.plan) {
+			t.Errorf("the commit: %q", got)
+		}
+		if f.git(f.wt, "rev-parse", "HEAD~1") != f.head || f.git(f.wt, "status", "--porcelain") != "M  other" {
+			t.Errorf("more than one commit, or the staged file moved: %q", f.git(f.wt, "status", "--porcelain"))
+		}
+		for _, p := range []string{f.impl, f.plan} {
+			if got := f.get(p); strings.Count(got, storyTransitionStatus+"review") != 1 || !strings.Contains(got, "one:\n    "+storyTransitionStatus+"review") {
+				t.Errorf("%s moved another entry, or not this one:\n%s", p, got)
+			}
+		}
+		// Nothing left to sync: no commit, and the row is written.
+		head := f.git(f.wt, "rev-parse", "HEAD")
+		if res, _, errOut := f.sync("1.1"); res.Exit != 0 || f.git(f.wt, "rev-parse", "HEAD") != head || !strings.Contains(f.snap(), "story 1.1 in-progress->review (dev)") {
+			t.Errorf("no change: %+v %q", res, errOut)
+		}
+	}
+}
+
+// Must-not 11
+func TestStoryTransitionWorktreeInheritedGit(t *testing.T) {
+	f := newStoryTransitionTree(t)
+	res, _, errOut := f.under(StoryTransition, "1.1", "in-progress", "review", "dev", "--worktree", f.wt)
+	if res.Exit != 0 || f.git(f.wt, "rev-parse", "HEAD~1") != f.head || f.git(f.wt, "status", "--porcelain") != "" {
+		t.Errorf("%+v %q", res, errOut)
+	}
+	if !strings.Contains(f.git(f.wt, "show", "HEAD:"+strings.TrimPrefix(f.impl, f.wt+"/")), storyTransitionStatus+"review") {
+		t.Error("the view was not committed in the worktree named")
+	}
+}
+
+// A relative --worktree is read from where the caller stands.
+func TestStoryTransitionWorktreeRelative(t *testing.T) {
+	f := newStoryTransitionTree(t, basetest.In("sub"))
+	if err := os.Symlink(f.wt, f.w.Cwd+"/near"); err != nil {
+		t.Fatal(err)
+	}
+	res, _, errOut := f.run(StoryTransition, "1.1", "in-progress", "review", "dev", "--worktree", "near")
+	if res.Exit != 0 || f.git(f.wt, "rev-parse", "HEAD~1") != f.head {
+		t.Errorf("%+v %q", res, errOut)
+	}
+}
+
+// A story file whose name git could read as a pattern is refused, with a neighbour the pattern matches and without.
+func TestStoryTransitionWorktreeStoryNameIsAPattern(t *testing.T) {
+	f := newStoryTransitionTree(t)
+	name := strings.TrimSuffix(f.story, "-a.md") + "-[x].md"
+	f.git(f.wt, "mv", f.story, name)
+	for _, p := range []string{f.impl, f.plan} {
+		f.put(p, strings.Replace(f.get(p), "story-1-1-a.md", "\"story-1-1-[x].md\"", 1))
+	}
+	f.git(f.wt, "commit", "-q", "-am", "renamed")
+	head, snap, impl, plan := f.git(f.wt, "rev-parse", "HEAD"), f.snap(), f.get(f.impl), f.get(f.plan)
+	for i := 0; i < 2; i++ {
+		res, _, errOut := f.sync("one")
+		if res.Exit != 2 || !strings.Contains(errOut, "story-1-1-[x].md") || !strings.Contains(errOut, "nothing written") {
+			t.Errorf("%+v %q", res, errOut)
+		}
+		if f.snap() != snap || f.get(f.impl) != impl || f.get(f.plan) != plan || f.git(f.wt, "rev-parse", "HEAD") != head {
+			t.Error("something was written")
+		}
+		f.put(strings.TrimSuffix(f.story, "-a.md")+"-x.md", "a neighbour\n")
+	}
+	if res, _, errOut := f.sync("ten"); res.Exit != 0 {
+		t.Errorf("the story beside it: %+v %q", res, errOut)
+	}
+}
+
+// Must-not 11, 12
+func TestStoryTransitionWorktreeLinks(t *testing.T) {
+	link := func(f *storyTransitionTree, p, to string) {
+		t.Helper()
+		if err := os.Rename(p, to); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, p); err != nil {
+			t.Fatal(err)
+		}
+		f.git(f.wt, "add", "-A")
+		f.git(f.wt, "commit", "-q", "-m", "a link")
+		f.head = f.git(f.wt, "rev-parse", "HEAD")
+	}
+	refused := func(name string, f *storyTransitionTree, at string) {
+		t.Helper()
+		snap, impl, plan, status := f.snap(), f.get(f.impl), f.get(f.plan), f.git(f.wt, "status", "--porcelain")
+		res, out, errOut := f.sync("1.1")
+		if res.Exit != 2 || !strings.Contains(errOut, at+" is a link or no regular file") || strings.Contains(out, "SEAM-C") {
+			t.Errorf("%s: %+v %q %q", name, res, out, errOut)
+		}
+		if f.snap() != snap || f.get(f.impl) != impl || f.get(f.plan) != plan || f.git(f.wt, "status", "--porcelain") != status || f.git(f.wt, "rev-parse", "HEAD") != f.head {
+			t.Errorf("%s: something was written", name)
+		}
+	}
+	dir := func(p string) string { return p[:strings.LastIndex(p, "/")] }
+
+	f := newStoryTransitionTree(t)
+	link(f, f.story, dir(f.story)+"/real.md")
+	refused("the story file", f, f.story)
+	f.put(dir(f.story)+"/real.md", f.get(f.story)+"an edit\n")
+	refused("the story file, its target edited", f, f.story)
+
+	f = newStoryTransitionTree(t)
+	link(f, dir(f.story), f.wt+"/real")
+	f.put(f.story, f.get(f.story)+"an edit\n")
+	refused("the story file's directory", f, dir(f.story))
+
+	for _, view := range record.SprintViews {
+		f = newStoryTransitionTree(t)
+		p := record.SprintViewPath(f.wt, view)
+		link(f, p, f.wt+"/real")
+		refused("the "+view+" view", f, p)
+	}
+}
+
+// storyTransitionBrokenFS fails one look and one write.
+type storyTransitionBrokenFS struct {
+	base.FS
+	look, write string
+}
+
+func (b storyTransitionBrokenFS) Lstat(p string) (base.Info, error) {
+	if p == b.look {
+		return base.Info{}, errors.New("made to fail")
+	}
+	return b.FS.Lstat(p)
+}
+
+func (b storyTransitionBrokenFS) WriteFile(p string, data []byte, mode uint32) error {
+	if p == b.write {
+		return errors.New("made to fail")
+	}
+	return b.FS.WriteFile(p, data, mode)
+}
+
+// Must-not 11, 12
+func TestStoryTransitionWorktreeNoRegularFile(t *testing.T) {
+	refused := func(name string, f *storyTransitionTree, at string) {
+		t.Helper()
+		snap, impl, head := f.snap(), f.get(f.impl), f.git(f.wt, "rev-parse", "HEAD")
+		res, out, errOut := f.sync("1.1")
+		if res.Exit != 2 || !strings.Contains(errOut, ": "+at+" is a link or no regular file") || strings.Contains(out, "SEAM-C") {
+			t.Errorf("%s: %+v %q %q", name, res, out, errOut)
+		}
+		if f.snap() != snap || f.get(f.impl) != impl || f.git(f.wt, "rev-parse", "HEAD") != head {
+			t.Errorf("%s: something was written", name)
+		}
+	}
+	// A directory where the planning view goes, committed, so git reports no change in it.
+	f := newStoryTransitionTree(t)
+	if err := os.Remove(f.plan); err != nil {
+		t.Fatal(err)
+	}
+	f.put(f.plan+"/x", "x\n")
+	f.git(f.wt, "add", "-A")
+	f.git(f.wt, "commit", "-q", "-m", "a directory")
+	refused("a view that is a directory", f, f.plan)
+
+	// A directory on the way that cannot be looked at.
+	f = newStoryTransitionTree(t)
+	dir := filepath.Dir(f.plan)
+	f.w.FS = storyTransitionBrokenFS{FS: f.w.FS, look: dir}
+	refused("a part that cannot be looked at", f, dir)
+}
+
+// Must-not 11: a view that cannot be looked at is refused and named, with an edit in it or not; one that is not
+// there, or that a plain file on the way rules out, is no view to sync.
+func TestStoryTransitionWorktreeViewUnseen(t *testing.T) {
+	f := newStoryTransitionTree(t)
+	f.put(f.plan, f.get(f.plan)+"# hand\n")
+	snap, impl, had := f.snap(), f.get(f.impl), f.w.FS
+	f.w.FS = storyTransitionBrokenFS{FS: had, look: f.plan}
+	res, _, errOut := f.sync("1.1")
+	if res.Exit != 2 || !strings.Contains(errOut, "the view "+f.plan+" cannot be looked at: made to fail; nothing written") {
+		t.Errorf("%+v %q", res, errOut)
+	}
+	f.w.FS = had
+	// The same with its directory closed, unless this user can look into it all the same.
+	dir := filepath.Dir(f.plan)
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(f.plan); err != nil {
+		if res, _, errOut := f.sync("1.1"); res.Exit != 2 || !strings.Contains(errOut, "the view "+f.plan+" cannot be looked at: ") {
+			t.Errorf("a closed directory: %+v %q", res, errOut)
+		}
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if f.snap() != snap || f.get(f.impl) != impl || f.git(f.wt, "rev-parse", "HEAD") != f.head {
+		t.Error("something was written")
+	}
+	f.git(f.wt, "rm", "-q", "-f", f.plan)
+	f.git(f.wt, "commit", "-q", "-m", "no planning view")
+	if res, _, errOut := f.sync("1.1"); res.Exit != 0 {
+		t.Errorf("a view that is not there: %+v %q", res, errOut)
+	}
+}
+
+// Must-not 9, 11, 12
+func TestStoryTransitionWorktreeRefusals(t *testing.T) {
+	f := newStoryTransitionTree(t)
+	snap, impl, plan, story := f.snap(), f.get(f.impl), f.get(f.plan), f.get(f.story)
+	refused := func(name, id, dir, want string) {
+		t.Helper()
+		res, out, errOut := f.run(StoryTransition, id, "in-progress", "review", "dev", "--worktree", dir)
+		if res.Exit != 2 || !strings.Contains(errOut, want) || strings.Contains(out, "SEAM-C") {
+			t.Errorf("%s: %+v %q %q, want %q", name, res, out, errOut, want)
+		}
+		if f.snap() != snap || f.git(f.wt, "rev-parse", "HEAD") != f.head {
+			t.Errorf("%s: the snapshot or the worktree's commit moved", name)
+		}
+		if g := f.get(f.impl); g != impl && !strings.HasSuffix(g, "# hand\n") {
+			t.Errorf("%s: the view was written: %q", name, g)
+		}
+	}
+	refused("no such directory", "1.1", f.wt+"x", "not a directory")
+	refused("no repository", "1.1", t.TempDir(), "is not a git worktree")
+	refused("the git directory", "1.1", f.w.Root+"/.git", "is not a git worktree")
+	refused("no such story", "1.2", f.wt, "matches no entry")
+	refused("another sprint's story", "s4-1-1", f.wt, "is of sprint 4")
+
+	lock := f.w.Root + "/.git/worktrees/wt/index.lock"
+	f.put(lock, "")
+	refused("the index lock", "1.1", f.wt, lock+" exists")
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/nowhere/at/all", lock); err != nil {
+		t.Fatal(err)
+	}
+	refused("an index lock that is a link to nothing", "1.1", f.wt, lock+" exists")
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range map[string]string{"a changed view": f.impl, "a changed planning view": f.plan, "a changed story file": f.story} {
+		had := f.get(p)
+		f.put(p, had+"# hand\n")
+		refused(name, "1.1", f.wt, "uncommitted or untracked change")
+		f.git(f.wt, "add", "-A")
+		refused(name+", staged", "1.1", f.wt, "uncommitted or untracked change")
+		f.git(f.wt, "reset", "-q", "--hard")
+	}
+	// An untracked view, then one that git is told to ignore.
+	f.git(f.wt, "rm", "-q", "--cached", strings.TrimPrefix(f.plan, f.wt+"/"))
+	f.git(f.wt, "commit", "-q", "-m", "untracked")
+	f.head = f.git(f.wt, "rev-parse", "HEAD")
+	refused("an untracked view", "1.1", f.wt, "uncommitted or untracked change")
+	f.put(f.w.Root+"/.git/info/exclude", record.OutputName+"/\n")
+	refused("an ignored view", "1.1", f.wt, "uncommitted or untracked change")
+	if f.get(f.plan) != plan || f.get(f.story) != story {
+		t.Error("a file was written")
+	}
+	// The nearest case: tracked files under an ignored directory are taken.
+	f.git(f.wt, "add", "-f", strings.TrimPrefix(f.plan, f.wt+"/"))
+	f.git(f.wt, "commit", "-q", "-m", "tracked")
+	if res, _, errOut := f.sync("1.1"); res.Exit != 0 || !strings.Contains(f.get(f.plan), storyTransitionStatus+"review") {
+		t.Errorf("tracked under an ignored directory: %+v %q", res, errOut)
+	}
+}
+
+// Must-not 11, 13
+func TestStoryTransitionWorktreeFailures(t *testing.T) {
+	failed := func(name, step, want string, f *storyTransitionTree) {
+		t.Helper()
+		snap := f.snap()
+		res, out, errOut := f.sync("1.1")
+		if res.Exit != 1 || res.Values["failed"] != step || !strings.Contains(errOut, want) || strings.Contains(out, "SEAM-C") {
+			t.Errorf("%s: %+v %q %q", name, res, out, errOut)
+		}
+		view := strings.TrimPrefix(f.impl, f.wt+"/")
+		if !strings.Contains(errOut, "git -C '"+f.wt+"' checkout -- "+view+" ") || f.snap() != snap || f.git(f.wt, "rev-parse", "HEAD") != f.head {
+			t.Errorf("%s: a row or a commit was made, or the views are not named: %q", name, errOut)
+		}
+	}
+	f := newStoryTransitionTree(t)
+	f.put(f.story, "# no status\n")
+	f.git(f.wt, "commit", "-q", "-am", "no status")
+	f.head = f.git(f.wt, "rev-parse", "HEAD")
+	why := record.SprintDerive(f.w, []string{"--story", "one", "--root", f.wt}).Findings
+	if len(why) == 0 {
+		t.Fatal("the derive has no finding to print")
+	}
+	for _, finding := range why {
+		failed("the derive's finding", "derive", base.FindingLine(finding)+"\n", f)
+	}
+	failed("the story file has no status", "derive", "no snapshot row written; it may have changed the views", f)
+
+	// A derive that fails with no finding: what it printed is the cause.
+	f = newStoryTransitionTree(t)
+	f.w.FS = storyTransitionBrokenFS{FS: f.w.FS, write: f.impl}
+	if got := record.SprintDerive(f.w, []string{"--story", "one", "--root", f.wt}); got.Exit == 0 || len(got.Findings) != 0 {
+		t.Fatalf("the derive did not fail without a finding: %+v", got)
+	}
+	failed("the derive cannot write", "derive", "cannot write "+f.impl+": made to fail\n", f)
+
+	f = newStoryTransitionTree(t)
+	f.fail = func(argv []string) bool { return strings.Contains(strings.Join(argv, " "), " commit --only ") }
+	failed("the commit", "commit", "the views are changed", f)
+	f = newStoryTransitionTree(t)
+	f.fail = func(argv []string) bool { return strings.Contains(strings.Join(argv, " "), " diff --quiet ") }
+	failed("the diff", "commit", "the views may be changed", f)
+
+	// The snapshot refuses after the views were committed: the answer says the commit stands.
+	f = newStoryTransitionTree(t)
+	f.stamp = 1
+	if res, _, errOut := f.sync("1.1"); res.Exit != 1 || !strings.Contains(errOut, "are synced and committed, and that stands") {
+		t.Errorf("the snapshot refused: %+v %q", res, errOut)
+	}
+}
