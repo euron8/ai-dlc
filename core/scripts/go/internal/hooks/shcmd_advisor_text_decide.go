@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/state"
 )
 
 // Every sentence the advisor gate says.
@@ -32,10 +33,10 @@ func shcmdAdvSkipText() string {
 	return shcmdAdvName + ": DENIED -- this git push skips the pre-push hook (--no-verify). A pipeline push runs the hook, always: " +
 		"no judgement that a change is artifact-only, and no advisor call, licenses skipping it. Run the prescribed push without the flag " +
 		"(steps/handoff.md step 3: git push -u origin HEAD, the whole command). If that push exits non-zero (pre-push: BLOCKED. included), " +
-		"follow handoff.md step 3: run " + shcmdEntry + " " + shcmdSessionHandoffBlocked + ", which reads the pre-push hook's own refusal record " +
+		"follow handoff.md step 3: run " + shcmdEntry + " " + state.SessionHandoffBlockedVerb + ", which reads the pre-push hook's own refusal record " +
 		"and either pauses the pipeline (report the failing gate to the operator in ONE line and stop there; the operator decides whether the " +
 		"hook is fixed or bypassed), or, for the artifact-path gate alone, applies that gate's own printed remedy and names " +
-		shcmdEntry + " " + shcmdSessionHandoffCommit + " and one more push, or refuses and names the remedy."
+		shcmdEntry + " " + state.SessionHandoffCommitVerb + " and one more push, or refuses and names the remedy."
 }
 
 func shcmdAdvTranscriptText(projects string) string {

@@ -116,8 +116,8 @@ func TestShcmdBorrowedWordsHaveNoOwnerYet(t *testing.T) {
 	for _, ws := range shcmdBorrowed {
 		total += len(ws)
 	}
-	if total != 13 {
-		t.Fatalf("%d borrowed words listed, want the 13 written in shcmd_names_decide.go", total)
+	if total != 11 {
+		t.Fatalf("%d borrowed words listed, want the 11 written in shcmd_names_decide.go", total)
 	}
 	faults, err := shcmdBorrowedFaults(shcmdBorrowed, shcmdOwnerDir)
 	if err != nil {
@@ -232,8 +232,8 @@ func TestShcmdBorrowedVerbsAreWrittenByNoOwnerYet(t *testing.T) {
 			}
 		}
 	}
-	if verbs != 7 {
-		t.Errorf("%d borrowed verbs compared, want 7", verbs)
+	if verbs != 5 {
+		t.Errorf("%d borrowed verbs compared, want 5", verbs)
 	}
 	// The reader does find a verb a package writes: package record's own.
 	texts, _, err := shcmdWrittenTexts(filepath.Join("..", "record"))
