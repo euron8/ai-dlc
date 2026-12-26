@@ -1,8 +1,11 @@
 package record
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -72,7 +75,8 @@ type decHistRec struct {
 // so a heading, a fence or a made-up entry typed inside a message is body. A run of lines equal, heading
 // through closing fence, to a well-formed entry already read is a quoted entry.
 type decHistScan struct {
-	a     []string         // the lines, from index 1
+	a     []string         // the lines the entries' shape is read from, from index 1
+	raw   []string         // the same lines whole: what is handed on
 	known map[string][]int // a heading line -> where each well-formed entry with it starts
 	last  map[int]int      // an entry's start -> its closing fence
 	part  byte             // 'q' the requests history, 'a' the answers history, 'm' the history listed
@@ -84,9 +88,10 @@ type decHistScan struct {
 	fit   bool
 }
 
-func (s *decHistScan) emit(kind byte, text string) {
+// emit hands on line i less its first skip bytes.
+func (s *decHistScan) emit(kind byte, i, skip int) {
 	if s.show {
-		s.out = append(s.out, decHistRec{Kind: kind, Text: text})
+		s.out = append(s.out, decHistRec{Kind: kind, Text: s.raw[i][skip:]})
 	}
 }
 
@@ -165,7 +170,7 @@ func (s *decHistScan) quoted(i, e, lim int, top bool) int {
 	}
 	for ; i <= e; i++ {
 		if s.show {
-			s.out = append(s.out, decHistRec{'Q', s.a[i], top})
+			s.out = append(s.out, decHistRec{'Q', s.raw[i], top})
 		}
 	}
 	return e
@@ -179,7 +184,7 @@ func (s *decHistScan) text(i, lim int) {
 				continue
 			}
 		}
-		s.emit('B', s.a[i])
+		s.emit('B', i, 0)
 	}
 }
 
@@ -205,7 +210,7 @@ func (s *decHistScan) shut() {
 	if s.fit {
 		s.store(s.hs, s.he)
 	} else if s.hs != 0 && !s.body {
-		s.emit('X', s.a[s.hs][3:])
+		s.emit('X', s.hs, 3)
 		s.body = true
 	}
 	s.fit = false
@@ -225,7 +230,7 @@ func (s *decHistScan) scan(i, lim int) {
 				continue
 			}
 			s.hs, need, s.body = i, 0, false
-			s.emit('H', l[3:])
+			s.emit('H', i, 3)
 			continue
 		}
 		// A fence line that opens no body: before any entry, or with the entry's count still to come.
@@ -236,7 +241,7 @@ func (s *decHistScan) scan(i, lim int) {
 				}
 			}
 			if !decHistBlank(l) {
-				s.emit('F', l)
+				s.emit('F', i, 0)
 			}
 			continue
 		}
@@ -249,7 +254,7 @@ func (s *decHistScan) scan(i, lim int) {
 		s.fit = !s.body && need != 0 && got == need && e <= lim && s.a[e] == decHistFenceClose
 		s.he = e
 		if !s.fit {
-			s.emit('X', s.a[s.hs][3:])
+			s.emit('X', s.hs, 3)
 			e = s.roughEnd(i+1, lim)
 		}
 		s.text(i+1, e-1)
@@ -266,11 +271,18 @@ func (s *decHistScan) scan(i, lim int) {
 // decHistRecords reads up to three texts: the requests history and the answers history for their entries
 // only, and one of a history to list or a message to split. nil is a text that is not there.
 func decHistRecords(requests, answers, listed, message []byte) []decHistRec {
-	s := &decHistScan{a: []string{""}, known: map[string][]int{}, last: map[int]int{}}
+	return decHistRecordsBy(func(l string) string { return l }, requests, answers, listed, message)
+}
+
+// decHistRecordsBy is decHistRecords with the entries' shape read from what seen gives of each line.
+func decHistRecordsBy(seen func(string) string, requests, answers, listed, message []byte) []decHistRec {
+	s := &decHistScan{a: []string{""}, raw: []string{""}, known: map[string][]int{}, last: map[int]int{}}
 	type span struct{ lo, hi int }
 	add := func(b []byte) span {
 		lo := len(s.a)
-		s.a = append(s.a, splitLines(b)...)
+		for _, l := range splitLines(b) {
+			s.a, s.raw = append(s.a, seen(l)), append(s.raw, l)
+		}
 		return span{lo, len(s.a) - 1}
 	}
 	q, a, m, o := add(requests), add(answers), add(listed), add(message)
@@ -347,6 +359,26 @@ func DecHistParse(listed, other []byte, listedIsAnswers bool) DecHistList {
 		recs = decHistRecords(nil, other, listed, nil)
 	}
 	return DecHistList{Entries: decHistEntries(recs), Whole: true}
+}
+
+// decHistAnswers is the entries a decision looks for its answer in. A line of a history that holds a NUL can be
+// read whole, or as the shell reads it, and the two can place an entry's ends differently: an entry that either
+// finds is there, and one whose own words the two mark differently is there twice.
+func decHistAnswers(listed, other []byte, listedIsAnswers bool) []DecHistEntry {
+	out := DecHistParse(listed, other, listedIsAnswers).Entries
+	if bytes.IndexByte(listed, 0) < 0 && bytes.IndexByte(other, 0) < 0 {
+		return out
+	}
+	requests, answers := []byte(nil), other
+	if listedIsAnswers {
+		requests, answers = other, nil
+	}
+	for _, e := range decHistEntries(decHistRecordsBy(decSeen, requests, answers, listed, nil)) {
+		if !slices.ContainsFunc(out, func(o DecHistEntry) bool { return reflect.DeepEqual(o, e) }) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // DecOwnWords splits a message not yet recorded into the operator's own lines and the lines of entries of

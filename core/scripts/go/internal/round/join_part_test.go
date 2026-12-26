@@ -40,6 +40,7 @@ func joinPartTestHas(lines []string, head string) bool {
 }
 
 func TestJoinCheckPart(t *testing.T) {
+	basetest.Beside(t)
 	const rel = "planning-artifacts/s7/shards/stories-repair-p1/1.md"
 	t.Run("a good part whose cited file a dispatched agent wrote", func(t *testing.T) {
 		w, _ := basetest.World(t)

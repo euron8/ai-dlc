@@ -28,7 +28,7 @@ func decHistOptional(w base.World, path string) ([]byte, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s cannot be read: %w", path, err)
+		return nil, fmt.Errorf("%s cannot be read: %w", base.ShownName(path), err)
 	}
 	if b == nil {
 		b = []byte{}
@@ -41,7 +41,7 @@ func decHistOptional(w base.World, path string) ([]byte, error) {
 func DecHistRead(w base.World, path string) (DecHistList, error) {
 	listed, err := w.FS.ReadFile(path)
 	if err != nil {
-		return DecHistList{}, fmt.Errorf("%s cannot be read: %w", path, err)
+		return DecHistList{}, fmt.Errorf("%s cannot be read: %w", base.ShownName(path), err)
 	}
 	var other []byte
 	beside, isAnswers := decHistBeside(path)

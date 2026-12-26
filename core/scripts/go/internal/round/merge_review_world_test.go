@@ -50,6 +50,7 @@ func (r mergeReviewTestTree) commit(files map[string]string) mergeReviewFrozen {
 
 // Must-not 19, 27: what the marker writer at the frozen sha says, and the Go tree.
 func TestMergeReviewEngineAt(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	r := mergeReviewTestTree{t, w}
 	installed := mergeReviewPlaces(mergeReviewWaitFile)[0]
@@ -85,6 +86,7 @@ func TestMergeReviewEngineAt(t *testing.T) {
 
 // Must-not 21, 27: the qa role file at the frozen sha decides the count-only rule.
 func TestMergeReviewSeverityAt(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	r := mergeReviewTestTree{t, w}
 	installed, dist := mergeReviewPlaces(mergeReviewRoleDir + "qa.md")[0], mergeReviewRoleDir+"qa.md"
@@ -105,6 +107,7 @@ func TestMergeReviewSeverityAt(t *testing.T) {
 
 // Must-not 27, 41: the advisor line's era, tracked, on disk and unreadable; a replaced blob is not followed.
 func TestMergeReviewAdvisorAt(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	r := mergeReviewTestTree{t, w}
 	role := mergeReviewPlaces(mergeReviewRoleDir + "qa.md")[0]
@@ -141,6 +144,7 @@ func TestMergeReviewAdvisorAt(t *testing.T) {
 
 // Must-not 28, 41: a named file is tracked at the frozen sha or changed by the range.
 func TestMergeReviewTracked(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	r := mergeReviewTestTree{t, w}
 	first := r.commit(map[string]string{"a/gone.go": "1", "a/kept.go": "1"})

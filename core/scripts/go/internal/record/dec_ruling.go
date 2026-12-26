@@ -97,7 +97,7 @@ func decRulingRefuse(w base.World, verb, what string, err error) base.Result {
 
 // DecRulingLookup is the verb: exit 0 and the row for exactly this header that is active, sourced and not
 // past its last sprint; exit 1 for none; exit 2 with the findings when any row of the record is malformed,
-// and when a row matched but the current sprint cannot be read.
+// and when a row matched but the current sprint, or the row's last one, cannot be read.
 func DecRulingLookup(w base.World, args []string) base.Result {
 	if len(args) != 1 {
 		return base.Usage(w, DecRulingLookupVerb)
@@ -121,7 +121,10 @@ func DecRulingLookup(w base.World, args []string) base.Result {
 	if err != nil {
 		return decRulingRefuse(w, DecRulingLookupVerb, "cannot resolve the current sprint, so a row's expires: cannot be judged: ", err)
 	}
-	r := decRulingLive(rows, sprint)
+	r, err := decRulingLive(rows, sprint)
+	if err != nil {
+		return decRulingRefuse(w, DecRulingLookupVerb, "", err)
+	}
 	if r == nil {
 		return base.Result{Exit: 1}
 	}

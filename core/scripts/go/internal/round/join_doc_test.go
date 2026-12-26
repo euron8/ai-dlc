@@ -241,6 +241,7 @@ func joinDocTestValues(rec, path, lanes, fanin, worklist string) map[string]stri
 }
 
 func TestJoinDocAssembles(t *testing.T) {
+	basetest.Beside(t)
 	for _, opt := range [][]basetest.Option{nil, {basetest.In("sub/dir")}, {basetest.Installed()}} {
 		s := joinDocTestNew(t, opt...)
 		parts, now := s.repaired()
@@ -276,6 +277,7 @@ func TestJoinDocAssembles(t *testing.T) {
 
 // The document may be named from the project root.
 func TestJoinDocFromTheRoot(t *testing.T) {
+	basetest.Beside(t)
 	s := joinDocTestNew(t, basetest.In("sub/dir"))
 	_, now := s.repaired()
 	s.doc = s.slotRel + "/prd.md"
@@ -305,6 +307,7 @@ func (s *joinDocTestScene) keep() (now string) {
 }
 
 func TestJoinDocLaneRound(t *testing.T) {
+	basetest.Beside(t)
 	const old, text = "who may call the program", "who must call the program"
 	fence := func(s *joinDocTestScene, count string) string {
 		return "\n```derived\n$ grep -c 'must call' " + s.slotRel + "/prd.md\n" + count + "\n```\n"
@@ -440,6 +443,7 @@ func TestJoinDocRouteFile(t *testing.T) {
 }
 
 func TestJoinDocWorklist(t *testing.T) {
+	basetest.Beside(t)
 	const text = `HIT "The limit is forty requests for each client and hour." at `
 	head := func(s *joinDocTestScene) string {
 		return "JOINED: " + s.record() + " (2 parts, 2 writers)\nESCALATED-COUNT: 0\nLANE-ARTIFACT: prd-serial --pass 1\nLANE-ARTIFACT-PATH: "
@@ -502,6 +506,7 @@ func TestJoinDocWorklist(t *testing.T) {
 }
 
 func TestJoinDocRefuses(t *testing.T) {
+	basetest.Beside(t)
 	window := func(s *joinDocTestScene) []string { return []string{"--since", s.one[0], "--until", s.one[1]} }
 	for _, c := range []struct {
 		name string

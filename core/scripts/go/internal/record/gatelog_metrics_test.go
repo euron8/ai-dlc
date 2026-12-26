@@ -37,6 +37,7 @@ func TestGatelogMetricsLastTS(t *testing.T) {
 		{"spaces round the colon, no final newline", gatelogRowA + "\n" + `{"ts" : "T2"`, "T2"},
 		{"another key that ends in ts", `{"starts":"x","ts":"T3"}` + "\n", "T3"},
 		{"a time that is not a string", `{"ts":5}` + "\n", ""},
+		{"a NUL before the time", gatelogRowA + "\n{\"gate\":\"x\x00\",\"ts\":\"2031-01-01T00:00:00Z\"}\n", "2030-01-02T03:04:05Z"},
 	} {
 		if got := record.GatelogMetricsLastTS([]byte(c.data)); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.label, got, c.want)

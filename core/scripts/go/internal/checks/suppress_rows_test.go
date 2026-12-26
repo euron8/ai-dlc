@@ -88,6 +88,7 @@ func TestSuppressRowColumns(t *testing.T) {
 // Must-not 43, 44: no target, no lifetime, no authorization, a lifetime outside 1..3, a target the catalog does
 // not have, a future authorization: none is in force. The nearest entry that is right is.
 func TestSuppressRowsRefuseShape(t *testing.T) {
+	basetest.Beside(t)
 	const at = "2029-01-01T00:00:00Z"
 	good := suppressEntry("e", "5", "1", at)
 	for _, c := range []struct {
@@ -227,6 +228,7 @@ func TestSuppressRowsNoArchive(t *testing.T) {
 // An entry whose heading ends in a wide blank is refused by both lists, with its line: whether a waiver names it
 // cannot be told. One that holds the blank inside is an entry like any other, and one that is closed is not read.
 func TestSuppressRowsWideBlank(t *testing.T) {
+	basetest.Beside(t)
 	opts := SuppressOptions{Escalations: suppressEsc}
 	fresh := suppressEntry("x", "5", "3", "2030-01-01T00:00:00Z")
 	try := func(text string) (in, wv error) {

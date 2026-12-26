@@ -88,6 +88,7 @@ func (s *joinSeatScene) want(label string, skips, refusals []string, line string
 // Must-not 15, 46: before a round is judged the rulebook must carry the sentence and its install be datable, and
 // no skip stands beside the positive line.
 func TestJoinSeatRoundSkips(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSeatTestScene(t)
 	none := []string{joinSeatSkipNone("p", s.seats)}
 	s.want("no directory", none, nil, "")
@@ -112,6 +113,7 @@ func TestJoinSeatRoundSkips(t *testing.T) {
 
 // Must-not 15: how a round with no row at or after the install is dated.
 func TestJoinSeatRoundEra(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSeatTestScene(t)
 	ledger := record.SpawnLedgerPath(s.w)
 	miss := func(shard string) []string {
@@ -156,6 +158,7 @@ func TestJoinSeatRoundEra(t *testing.T) {
 
 // A state directory is taken from the project root, its ledger with it.
 func TestJoinSeatRoundStateDir(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSeatTestScene(t)
 	s.rulebook()
 	s.commit(1000)
@@ -178,6 +181,7 @@ func TestJoinSeatRoundStateDir(t *testing.T) {
 
 // A file that is there and cannot be read is a fault, never a pass and never a refusal.
 func TestJoinSeatUnreadable(t *testing.T) {
+	basetest.Beside(t)
 	if os.Geteuid() == 0 {
 		t.Skip("every file can be read")
 	}
@@ -214,6 +218,7 @@ func TestJoinSeatUnreadable(t *testing.T) {
 
 // Must-not 15, 36: the whole check, for a round's records and for one part.
 func TestJoinSeatCheck(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSeatTestScene(t)
 	recs := []joinFile{{Name: "r", Data: []byte("- source: p-tea-1.md#1\n- source: q-tea-1.md#1\n")}}
 	s.seat("p-tea-1.md", "x")

@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 // Must-not 4, 13: a shard that holds a zero byte is refused by the merge, whether it ends in a marker or not
 // and whichever bytes the marker was made from, and by both checks its adversary runs.
 func TestMergeAdversarialZeroByte(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct{ name, old, text string }{
 		{"in the header", "mode: sharded", "mode: sha\x00rded"},
 		{"in a finding", "body of the finding", "body \x00of the finding"},

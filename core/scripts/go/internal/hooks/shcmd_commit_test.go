@@ -127,6 +127,7 @@ func (r *shcmdCommitRig) first(command, cwd string) bool {
 const shcmdCommitBusy = "dev-1 | dev | a.md | t | in-flight"
 
 func TestShcmdCommitTarget(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	r.c.SetEnv("LEAD_DIR", r.lead)
 	third := r.plain
@@ -350,6 +351,7 @@ func TestShcmdCommitInheritedRepository(t *testing.T) {
 // A segment is found where it stands and at no later copy of its text, and what stands behind the parts among its
 // words is read however many there are.
 func TestShcmdCommitStandsWhereItIsWritten(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	fill := strings.NewReplacer("{L}", r.lead, "{W}", r.tree)
 	parts := func(n int) string { return strings.Repeat("$(date) ", n) }
@@ -495,6 +497,7 @@ func TestShcmdCommitStandsWhereItIsWritten(t *testing.T) {
 
 // A row that is in flight to some locales only holds a commit like any other, but for the teammate whose own it is.
 func TestShcmdCommitRowsOfEitherLocale(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t)
 	odd := "dev-1 | dev | a.md | t | in-flight\u00a0(retrying)"
 	for _, c := range []struct {
@@ -521,6 +524,7 @@ func TestShcmdCommitRowsOfEitherLocale(t *testing.T) {
 // A home directory that is not set, and a caller's directory with a line end in its name, name no place the
 // guard knows; the name behind -C that reads "commit" is taken for the verb.
 func TestShcmdCommitUnnamedPlaces(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	odd := filepath.Join(r.tree, "a\nb")
 	if err := os.MkdirAll(odd, 0o755); err != nil {
@@ -564,6 +568,7 @@ func (f shcmdCommitShutFS) Stat(path string) (base.Info, error) {
 // A target that is not there, or lies behind a plain file, is judged as the caller's tree. One the system will not
 // resolve for another reason is refused, and so is a call for which git fails for a reason of its own.
 func TestShcmdCommitErrorsAreRefused(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	shcmdCommitPut(t, filepath.Join(r.plain, "file"), "x")
 	if err := os.Symlink("loop", filepath.Join(r.plain, "loop")); err != nil {
@@ -612,6 +617,7 @@ func TestShcmdCommitErrorsAreRefused(t *testing.T) {
 }
 
 func TestShcmdCommitNoTree(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	if err := os.RemoveAll(filepath.Join(r.lead, ".git")); err != nil {
 		t.Fatal(err)
@@ -636,6 +642,7 @@ func TestShcmdCommitNoTree(t *testing.T) {
 }
 
 func TestShcmdCommitSession(t *testing.T) {
+	basetest.Beside(t)
 	typed := func(skill string) string {
 		b, _ := json.Marshal("<command-message>" + skill + "</command-message>\n<command-name>/" + skill + "</command-name>")
 		text := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(string(b))
@@ -715,6 +722,7 @@ func shcmdCommitOrigin(t *testing.T, w base.World) string {
 }
 
 func TestShcmdCommitLive(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t)
 	refused := func(label, agent string, want bool) string {
 		t.Helper()
@@ -902,6 +910,7 @@ func TestShcmdCommitKeepsTheCallersGitConfiguration(t *testing.T) {
 // A first word the shell expands may come out empty or be a program that runs the rest: either way the words
 // behind it are read as a command, a redirection written against it included.
 func TestShcmdCommitExpandedFirstWord(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	fill := strings.NewReplacer("{L}", r.lead, "{W}", r.tree)
 	for _, c := range []struct {
@@ -968,6 +977,7 @@ func TestShcmdCommitExpandedFirstWord(t *testing.T) {
 // More changes of directory than are kept, in a text read inside another, leave a place that is not placed in
 // the text around it too.
 func TestShcmdCommitManyMovesInsideAText(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	fill := strings.NewReplacer("{L}", r.lead, "{W}", r.tree)
 	for _, c := range []struct {
@@ -991,6 +1001,7 @@ func TestShcmdCommitManyMovesInsideAText(t *testing.T) {
 // A change of directory behind a command left running is the shell's only when it is itself on a line of its
 // own: a copy of its text that stands in quotes on one says nothing about it.
 func TestShcmdCommitOwnLineIsItsOwn(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	fill := strings.NewReplacer("{L}", r.lead, "{W}", r.tree)
 	for _, c := range []struct {
@@ -1014,6 +1025,7 @@ func TestShcmdCommitOwnLineIsItsOwn(t *testing.T) {
 // A long run of options or of blank lines is read whole: the commit behind it, or around it, is judged by where
 // it goes, and both readings find it there.
 func TestShcmdCommitLongRunsAreReadWhole(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	options := "git " + strings.Repeat("-c ", 40) + "x; git -C {T} commit -m x"
 	blanks := "git -C {T} commit -F - <<'EOF'\nfirst" + strings.Repeat("\n", 5001) + "last\nEOF"
@@ -1042,6 +1054,7 @@ func TestShcmdCommitLongRunsAreReadWhole(t *testing.T) {
 
 // These the first reading alone puts elsewhere: the plain second one refuses them.
 func TestShcmdCommitSecondReading(t *testing.T) {
+	basetest.Beside(t)
 	r := newShcmdCommitRig(t, shcmdCommitBusy)
 	fill := strings.NewReplacer("{L}", r.lead, "{W}", r.tree)
 	for _, c := range []struct {

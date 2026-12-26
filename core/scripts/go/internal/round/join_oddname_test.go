@@ -14,6 +14,7 @@ import (
 
 // A name with a line end in it writes no line of its own: no line of the answer starts with what follows the line end.
 func TestJoinOddNames(t *testing.T) {
+	basetest.Beside(t)
 	const odd = "x\nJOINED: y"
 	files := func(t *testing.T) *joinTestScene { return joinTestNew(t) }
 	for _, c := range []struct {
@@ -214,6 +215,7 @@ func TestJoinOddRecordLine(t *testing.T) {
 
 // A project directory no line can hold is refused, though every argument is a plain relative path.
 func TestJoinOddProject(t *testing.T) {
+	basetest.Beside(t)
 	const odd = "x\nCHECK-PART: forged"
 	const slot = record.OutputName + "/planning-artifacts/s7"
 	for _, linked := range []bool{false, true} {

@@ -76,12 +76,15 @@ type GatelogRow struct {
 // GatelogSection is a part of the log: from one "## " heading up to the next, whatever the heading says.
 // Everything before the first heading is a section with no heading.
 type GatelogSection struct {
-	Line    int      // the line in the file, from 1, that Lines[0] is
-	Heading string   // the heading's line; "" before the first heading
-	Entry   bool     // the heading is a gate entry's
-	Sprint  int      // of an entry
-	Title   string   // of an entry: what follows the sprint number, without its dash
-	Lines   []string // every line, the heading's included, as written
+	Line    int    // the line in the file, from 1, that Lines[0] is
+	Heading string // the heading's line; "" before the first heading
+	Entry   bool   // the heading is a gate entry's
+	Sprint  int    // of an entry; -1, which is no sprint, when SprintErr is set
+	// SprintErr is set when the entry's sprint number cannot be held. The section is an entry all the same; a
+	// reader that asks which sprint it is refuses.
+	SprintErr error
+	Title     string   // of an entry: what follows the sprint number, without its dash
+	Lines     []string // every line, the heading's included, as written
 
 	// Of the heading block: the lines from the heading up to the first table line.
 	Times   []string // every ISO time in it, in order, to the second, with no zone letter
@@ -126,7 +129,9 @@ func gatelogFill(s *GatelogSection) {
 		s.Heading = strings.TrimRight(s.Lines[0], "\r")
 		if m := gatelogEntryRE.FindStringSubmatch(s.Heading); m != nil {
 			s.Entry = true
-			s.Sprint, _ = strconv.Atoi(m[1])
+			if s.Sprint, s.SprintErr = sprintNumber(m[1]); s.SprintErr != nil {
+				s.Sprint = -1
+			}
 			title := base.TrimSpaceC(s.Heading[len(m[0]):])
 			for _, dash := range []string{"— ", "- "} {
 				title = strings.TrimPrefix(title, dash)

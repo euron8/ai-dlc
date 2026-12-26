@@ -16,6 +16,7 @@ func tBriefDispatchArgs(out string) []string {
 }
 
 func TestBriefDispatchWritesTheLinesItsReadersRead(t *testing.T) {
+	basetest.Beside(t)
 	tBriefWorlds(t, func(t *testing.T, w base.World, c *basetest.Control) {
 		out := tBriefRounds("d")
 		if r := BriefDispatch(w, tBriefDispatchArgs(out)); r.Exit != 0 || r.Values[BriefValueBriefs] != "1" {
@@ -38,6 +39,7 @@ func TestBriefDispatchWritesTheLinesItsReadersRead(t *testing.T) {
 }
 
 func TestBriefDispatchClosesEachKindOfDeliverableItsOwnWay(t *testing.T) {
+	basetest.Beside(t)
 	w, c := basetest.World(t)
 	out := tBriefRounds("d")
 	run := func(args ...string) string {
@@ -81,6 +83,7 @@ func TestBriefDispatchClosesEachKindOfDeliverableItsOwnWay(t *testing.T) {
 }
 
 func TestBriefDispatchRefusesBeforeItWrites(t *testing.T) {
+	basetest.Beside(t)
 	w, c := basetest.World(t)
 	out := tBriefRounds("d")
 	args := tBriefDispatchArgs(out)

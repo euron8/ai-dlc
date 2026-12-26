@@ -181,6 +181,7 @@ func TestMergeAdvDeriveSeries(t *testing.T) {
 
 // Must-not 7, 14, on real files: the era and the confirming pass, and what the caller reads.
 func TestMergeAdvDerivedSet(t *testing.T) {
+	basetest.Beside(t)
 	for _, layout := range []struct {
 		name string
 		opts []basetest.Option

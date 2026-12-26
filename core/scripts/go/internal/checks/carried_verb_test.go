@@ -87,6 +87,7 @@ func (b carriedBed) want(name string, exit int, reason, say string, args ...stri
 }
 
 func TestCarriedCannotRun(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t)
 	b.commit(carriedGoPaths[1], "module x\n")
 	b.write(b.w.Root, carriedP1, carriedOne, carriedP2, carriedYes, "reviews/nul.md", carriedOne+"\x00", "reviews/shut.md", carriedOne)
@@ -124,6 +125,7 @@ func TestCarriedCannotRun(t *testing.T) {
 func carriedHas(m map[string]string, k string) bool { _, ok := m[k]; return ok }
 
 func TestCarriedRowsAlone(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t)
 	b.write(b.w.Root, carriedP1, carriedMark+"## Findings\n### Critical\nA lead-in.\n#### B  b.\nClass: CODE\nFiles: b.go\n#### H\nhandover: AC-1\n### Important\n#### A\n",
 		"reviews/bad.md", carriedMark+"## Findings\n#### A\nClass: EVIDENCE\n### Critical\n- foo\n")
@@ -148,6 +150,7 @@ func TestCarriedRowsAlone(t *testing.T) {
 
 // The first line on Stderr is the failure, and the refusal, whatever notes there are.
 func TestCarriedFailureFirst(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t)
 	b.write(b.w.Root, carriedP1, carriedMark+"## Findings\n### Critical\nA lead-in.\n#### One\n", carriedP2, "x\n", "reviews/open.md", "carried: One \u2014 open\n")
 	res := b.want("a failure", 1, "", "FAIL: prior Critical finding", carriedP1, carriedP2)
@@ -171,6 +174,7 @@ func TestCarriedFailureFirst(t *testing.T) {
 
 // The rule binds from the commit that added it, whichever of the four files that commit added.
 func TestCarriedEpoch(t *testing.T) {
+	basetest.Beside(t)
 	for _, rule := range append(append([]string{}, carriedOldPaths...), carriedGoPaths...) {
 		b := carriedSeed(t)
 		b.commit(carriedP1, carriedOne, carriedP2, "x\n")
@@ -185,6 +189,7 @@ func TestCarriedEpoch(t *testing.T) {
 }
 
 func TestCarriedEpochIsTheEarliest(t *testing.T) {
+	basetest.Beside(t)
 	// The rule taken out and brought back: what lies between is bound.
 	b := carriedSeed(t)
 	b.commit(carriedGoPaths[0], "x\n")
@@ -229,6 +234,7 @@ func TestCarriedEpochIsTheEarliest(t *testing.T) {
 
 // The rule in the checkout and in no commit has no epoch, and binds.
 func TestCarriedEpochUncommitted(t *testing.T) {
+	basetest.Beside(t)
 	for _, rule := range append(append([]string{}, carriedOldPaths...), carriedGoPaths...) {
 		b := carriedSeed(t)
 		b.commit(carriedP1, carriedOne, carriedP2, "x\n")
@@ -265,6 +271,7 @@ func TestCarriedNoHistoryBinds(t *testing.T) {
 }
 
 func TestCarriedShallow(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t)
 	b.commit(carriedGoPaths[1], "x\n")
 	b.commit(carriedP1, carriedOne, carriedP2, carriedYes)
@@ -290,6 +297,7 @@ func TestCarriedShallow(t *testing.T) {
 
 // The review's own repository decides, not the one the caller stands in.
 func TestCarriedSecondWorktree(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t)
 	root := b.commit()
 	b.commit(carriedGoPaths[1], "x\n")
@@ -302,6 +310,7 @@ func TestCarriedSecondWorktree(t *testing.T) {
 }
 
 func TestCarriedInheritedGitDir(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t)
 	b.commit(carriedGoPaths[1], "x\n")
 	b.write(b.w.Root, carriedP1, carriedOne, carriedP2, "x\n")
@@ -319,6 +328,7 @@ func TestCarriedInheritedGitDir(t *testing.T) {
 }
 
 func TestCarriedStandingBelow(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t, basetest.In("reviews"))
 	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
 	b.commit(carriedGoPaths[1], "x\n")
@@ -331,6 +341,7 @@ func TestCarriedStandingBelow(t *testing.T) {
 
 // A prior is held to the heading form when it carries a reviewed sha and is not from before the rule.
 func TestCarriedHeldPrior(t *testing.T) {
+	basetest.Beside(t)
 	const bullet = "## Findings\n### Critical\n- foo\n"
 	b := carriedSeed(t)
 	b.commit("reviews/early.md", carriedMark+bullet)
@@ -352,6 +363,7 @@ func TestCarriedHeldPrior(t *testing.T) {
 }
 
 func TestCarriedGate2(t *testing.T) {
+	basetest.Beside(t)
 	const with, without = "# QA\n## Carried Findings\n", "# QA\n"
 	for _, role := range carriedRolePaths {
 		b := carriedSeed(t)
@@ -403,6 +415,7 @@ func TestCarriedGate2(t *testing.T) {
 
 // The routing question of a re-review, asked through the real verb.
 func TestCarriedRoutesThePriorReview(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t)
 	reviewed := b.commit(carriedGoPaths[1], "module x\n", "src/a.go", "package a\n",
 		"core/skills/ai-dlc/artifact-path-grammar.md", "# g\n\n```scan-roots\nreviews\n```\n\nareas:\n  reviews\n",
@@ -459,6 +472,7 @@ func (o carriedOpens) ReadTail(p string, most int64) ([]byte, error) {
 
 // A fifo named as a review is refused, and its bytes are never asked for: with no writer that would wait for ever.
 func TestCarriedFifo(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t)
 	b.write(b.w.Root, carriedP1, carriedOne)
 	if err := syscall.Mkfifo(filepath.Join(b.w.Root, "reviews/fifo.md"), 0o644); err != nil {

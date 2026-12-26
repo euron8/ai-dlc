@@ -350,8 +350,7 @@ func attestFresh(w base.World) (base.World, *bytes.Buffer, *bytes.Buffer) {
 // attestNoGit stands in for the case's git where a test's subject is not what git does.
 func attestNoGit(base.Cmd) base.Out { return base.Out{Stdout: []byte("0123456789ab\n")} }
 
-// With the retro-evidence check not there, and with any answer from it that is not the floor holding, there
-// is no line.
+// With any answer from the retro-evidence check that is not the floor holding, there is no line.
 func TestAttestNoLineUnlessTheRetroFloorHolds(t *testing.T) {
 	refuse := func(texts ...string) base.Result {
 		r := base.Result{Exit: 1}
@@ -378,7 +377,6 @@ func TestAttestNoLineUnlessTheRetroFloorHolds(t *testing.T) {
 		says  string
 	}{
 		{"holds", answer(refuse("commit "+attestFakeSha+" is not there"), base.Result{}), 0, ""},
-		{"not landed", AttestRetroEvidence, 2, "unit C4 has not landed"},
 		{"the forgery passes", answer(base.Result{}, base.Result{}), 1, "did not hold"},
 		{"the forgery passes with a finding", answer(base.Result{Findings: refuse(attestFakeSha).Findings}, base.Result{}), 1, "did not hold"},
 		{"refused for something else", answer(refuse("too short"), base.Result{}), 1, "did not hold"},

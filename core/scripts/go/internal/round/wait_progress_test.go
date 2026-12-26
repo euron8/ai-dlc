@@ -12,6 +12,7 @@ import (
 )
 
 func TestWaitProgressRefusal(t *testing.T) {
+	basetest.Beside(t)
 	for _, state := range []string{"", "elsewhere/state"} {
 		w, c := basetest.World(t)
 		c.SetEnv(waitStateName(), state)

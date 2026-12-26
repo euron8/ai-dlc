@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 // joinCoeTestNew is a repair round of the chain-of-evidence review: one part whose entry names source.
@@ -36,6 +37,7 @@ const (
 )
 
 func TestJoinCoeShards(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct {
 		label, source, says string
 	}{
@@ -60,6 +62,7 @@ func TestJoinCoeShards(t *testing.T) {
 }
 
 func TestJoinCoeSerial(t *testing.T) {
+	basetest.Beside(t)
 	const name = "coe-adversarial-p1.md"
 	for _, c := range []struct {
 		label, source, pass, says string
@@ -97,6 +100,7 @@ func TestJoinCoeSerial(t *testing.T) {
 }
 
 func TestJoinCoeEra(t *testing.T) {
+	basetest.Beside(t)
 	const skip = "COE-SOURCES: SKIP pre-era coe\n"
 	const bad = "1.md#F-9"
 	s := joinCoeTestNew(t, "1", bad)

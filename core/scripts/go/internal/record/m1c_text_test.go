@@ -106,8 +106,11 @@ func TestM1cRotateAsTheShell(t *testing.T) {
 
 func TestM1cWindowText(t *testing.T) {
 	for _, w := range m1cSpaces {
-		space := w.s != "\u0085" // a space in one of the locales is enough: the number is read
-		for _, raw := range []string{"400" + w.s + "k", w.s + "400k" + w.s, "400" + w.s + "000"} {
+		space := w.s != "\u0085"                                         // a space in one of the locales is enough: the number is read
+		if n, ok := WindowParse("400" + w.s + "k"); !ok || n != 400000 { // the number at the head counts before a k
+			t.Errorf("%q before the k: %d %v", w.s, n, ok)
+		}
+		for _, raw := range []string{w.s + "400k" + w.s, "400" + w.s + "000"} {
 			if n, ok := WindowParse(raw); ok != space || ok && n != 400000 {
 				t.Errorf("%q: %d %v", raw, n, ok)
 			}
@@ -152,7 +155,8 @@ func TestM1cWindowAsTheShell(t *testing.T) {
 				t.Errorf("%s: %q: %s, the shell function %s", locale, raw, got, sh)
 			}
 		}
-		for _, raw := range []string{"400", "0400", "0400k", "0100", "01000", "0050000", "0200000", "0900000", "01001", "077", "099", "08", "0", "00", "1001", "50000", "400\u212a"} {
+		for _, raw := range []string{"400", "0400", "0400k", "0100", "01000", "0050000", "0200000", "0900000", "01001", "077", "099", "08", "0", "00", "1001", "50000", "400kk", "1e3k", "0x190k", "-5k", "xm",
+			"99999999999999999999", "99999999999999999999k", "400\u212a"} {
 			if locale == "C" && raw[len(raw)-1] >= 0x80 {
 				continue // as for the wide spaces
 			}
@@ -315,7 +319,7 @@ func TestWindowDeclaredWithAWideSpace(t *testing.T) {
 	if a := WindowModelWindow(w, "opus"); a.Window != 400000 || !a.Declared {
 		t.Errorf("%+v", a)
 	}
-	c.SetEnv("AI_DLC_MODEL_OPUS_WINDOW", "400\u0085k") // no space in either locale
+	c.SetEnv("AI_DLC_MODEL_OPUS_WINDOW", "400\u0085000") // no space in either locale
 	if a := WindowModelWindow(w, "opus"); a.Declared || !strings.Contains(a.Source, "rejected") {
 		t.Errorf("%+v", a)
 	}

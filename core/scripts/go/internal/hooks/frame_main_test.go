@@ -36,6 +36,7 @@ func frameWorld(t *testing.T) (w base.World, c *basetest.Control, expire func())
 // check. Only the first call in a test empties: frameSet and frameWorld both call it, in either order.
 func frameNoneAttached(t *testing.T) {
 	t.Helper()
+	basetest.Alone(t)
 	frameMu.Lock()
 	defer frameMu.Unlock()
 	if frameEmptied[t.Name()] {

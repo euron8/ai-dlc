@@ -38,6 +38,7 @@ const waitGapClosed = "1\n" + WaitRepairToken + "1 \nmore\n" // it holds a repai
 
 // The first path is never delivered; the second is watched all the same.
 func TestWaitBeatLooksAtEveryPath(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.during = func(n int) {
 		switch n {
@@ -87,6 +88,7 @@ func (b *waitBeatTest) counts(what string, want ...string) {
 
 // A beat that ends early costs no path of the call, and an agent's end takes a path's charge back once.
 func TestWaitBeatEarlyEndGivesEveryPathBack(t *testing.T) {
+	basetest.Beside(t)
 	b, args := waitGapFinished(t)
 	open := func(at int, path string) {
 		b.during = func(n int) {
@@ -125,6 +127,7 @@ func TestWaitBeatEarlyEndGivesEveryPathBack(t *testing.T) {
 
 // A path that was not charged gets nothing back.
 func TestWaitBeatEarlyEndLeavesAnUnchargedPath(t *testing.T) {
+	basetest.Beside(t)
 	b, args := waitGapFinished(t)
 	b.during = func(n int) {
 		if n == 2 { // another wait starts x.md again
@@ -146,6 +149,7 @@ func TestWaitBeatEarlyEndLeavesAnUnchargedPath(t *testing.T) {
 
 // Where an early end cannot be recorded for every path, or a charge cannot be taken back, the beat runs its length.
 func TestWaitBeatEarlyEndAllOrNothing(t *testing.T) {
+	basetest.Beside(t)
 	for _, what := range []string{"a record", "a count"} {
 		b, args := waitGapFinished(t)
 		opened := false
@@ -177,6 +181,7 @@ func TestWaitBeatEarlyEndAllOrNothing(t *testing.T) {
 
 // A refused call leaves no file and no directory.
 func TestWaitBeatRefusedMakesNothing(t *testing.T) {
+	basetest.Beside(t)
 	for _, state := range []string{"", "deep/er", "/"} {
 		b := waitBeatNew(t)
 		if state == "/" {
@@ -227,6 +232,7 @@ func TestWaitBeatRefusedMakesNothing(t *testing.T) {
 
 // A call refused because one path's count cannot be written has changed no other path's join.
 func TestWaitBeatPrepareAllOrNothing(t *testing.T) {
+	basetest.Beside(t)
 	for _, args := range [][]string{{"a.md", "b.md", WaitResetFlag}, {"a.md", "b.md"}} {
 		b := waitBeatNew(t)
 		mark := b.path("a.md", waitProgressMarkTail)
@@ -336,6 +342,7 @@ func TestWaitBeatPutBackFails(t *testing.T) {
 // The mark of work moves with every look at a path that is still out, so that work seen once extends no later
 // beat. A wait chained to another in its shell call leaves it.
 func TestWaitBeatMarkMovesWithEveryLook(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range []struct {
 		name   string
 		exit   int
@@ -380,6 +387,7 @@ func TestWaitBeatMarkMovesWithEveryLook(t *testing.T) {
 
 // An extension that cannot be recorded in both its records is not given, and is not said.
 func TestWaitBeatExtensionNotRecorded(t *testing.T) {
+	basetest.Beside(t)
 	for _, had := range []string{"<none>", "2"} {
 		b := waitBeatNew(t)
 		b.spend("a.md", 6)
@@ -406,6 +414,7 @@ func TestWaitBeatExtensionNotRecorded(t *testing.T) {
 
 // At the bound a file that is there is never called absent, whatever its state and its agent's reading.
 func TestWaitBeatBoundWithAFile(t *testing.T) {
+	basetest.Beside(t)
 	path := tWaitPlanning("s1/coe-repair-p1.md")
 	const nothing = "NON-DELIVERY "
 	type reading struct {
@@ -523,6 +532,7 @@ func TestWaitBeatBoundWithAFile(t *testing.T) {
 }
 
 func TestWaitBeatEndsUnsettled(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.c.SetEnv(waitDeliverSettleEnv, "700")
 	b.during = func(n int) {
@@ -538,6 +548,7 @@ func TestWaitBeatEndsUnsettled(t *testing.T) {
 
 // The lease is the root's wherever the counters are kept, and goes to another wait that is running.
 func TestWaitBeatLeaseAndAnotherWait(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.c.SetEnv(waitStateName(), "elsewhere")
 	b.c.SetAlive(waitLeaseTestPid, b.w.Now().Add(-time.Minute))
@@ -589,6 +600,7 @@ func TestWaitBeatLeaseAndAnotherWait(t *testing.T) {
 }
 
 func TestWaitBeatReadsTheLedgerUnderItsLease(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.agent("a1", 5, b.turn(1))
 	reads := 0
@@ -646,6 +658,7 @@ func waitGapSecond(t *testing.T, w base.World) base.World {
 
 // The two looks answer from the worktree and in the layout they are asked in, and change nothing.
 func TestWaitLooksByPlaceAndLedger(t *testing.T) {
+	basetest.Beside(t)
 	for _, installed := range []bool{false, true} {
 		for _, second := range []bool{false, true} {
 			var opts []basetest.Option
@@ -710,6 +723,7 @@ func TestWaitLooksByPlaceAndLedger(t *testing.T) {
 
 // The status and one look of the beat give the same class on the same files.
 func TestWaitStatusAgreesWithTheBeat(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t, basetest.Ppid(waitChainTestShell))
 	b.c.SetAlive(waitChainTestShell, b.w.Now().Add(-time.Hour))
 	b.run("z.md") // the next wait of this shell looks once and does not sleep
@@ -741,6 +755,7 @@ func TestWaitStatusAgreesWithTheBeat(t *testing.T) {
 
 // A state directory of its own is no place to watch for work, nor is what holds it or lies in it.
 func TestWaitBeatProgressInAStateDirectory(t *testing.T) {
+	basetest.Beside(t)
 	for _, state := range []string{"elsewhere/state", "/"} {
 		b := waitBeatNew(t)
 		if state == "/" {
@@ -794,6 +809,7 @@ func TestWaitRepairTokenIsTheSealsMarker(t *testing.T) {
 
 // A wait whose shell cannot be read sleeps, and each one is counted.
 func TestWaitBeatShellThatCannotBeRead(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range []struct {
 		name string
 		opts []basetest.Option
@@ -814,6 +830,7 @@ func TestWaitBeatShellThatCannotBeRead(t *testing.T) {
 // A beat that cannot be counted is refused, each time it is run, and counts nothing: let go on, it would never end.
 // Its joins stay armed from the instant they have, and an extension that was given stays given.
 func TestWaitBeatThatCannotBeCounted(t *testing.T) {
+	basetest.Beside(t)
 	const bad = "the count of a.md cannot be written ("
 	no := []string{"refused=state", "delivered=", "unfinished=", "unsettled=", "spent="}
 	setup := func(opts ...basetest.Option) *waitBeatTest {

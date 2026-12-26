@@ -83,6 +83,7 @@ func waitDeliverTestSince(ago int64) string { return strconv.FormatInt(waitDeliv
 
 // Every shape of a closing line, on a file that is on time and whose content has been still for long.
 func TestWaitDeliverMarkerShapes(t *testing.T) {
+	basetest.Beside(t)
 	bare := WaitSeatToken + "stories adversary 1 findings=0"
 	const repair = WaitRepairToken + "p1"
 	for _, c := range []struct {

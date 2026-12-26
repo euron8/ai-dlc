@@ -314,6 +314,7 @@ func (f *mergeReviewMainFx) cases(cases []mergeReviewMainCase) {
 
 // Must-not 17, 19, 21, 22, 23, 28: every rule of one shard, once broken and once met beside it.
 func TestMergeReviewShardRules(t *testing.T) {
+	basetest.Beside(t)
 	fd, nr := mergeReviewMainFinding, "NEEDS_REWORK"
 	put, edit, all, mark := mergeReviewMainPut, mergeReviewMainEdit, mergeReviewMainAll, mergeReviewMainMark
 	hand := func(line string) func(*mergeReviewMainFx) { return put("1", nr, fd("Critical", "1", line+"\n")) }
@@ -418,6 +419,7 @@ func TestMergeReviewForcedVerdict(t *testing.T) {
 
 // Must-not 19, 20, 26: the merged file, its bytes, and what is at its path already.
 func TestMergeReviewWritten(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeReviewMainFx(t, "code-review", 2, mergeReviewMainInstall(), nil)
 	hand, run := mergeReviewMainFinding("Critical", "1", "handover: AC-1\n"), mergeReviewMainFinding("Critical", "1", "handover-run: 1 AC-1 NO-BASELINE\n")
 	f.files["1.md"], f.files["cross.md"] = f.text("1", "NEEDS_REWORK", hand), f.text("cross", "NEEDS_REWORK", run)
@@ -463,6 +465,7 @@ func TestMergeReviewWritten(t *testing.T) {
 
 // Must-not 17, 19, 20: which files make a set.
 func TestMergeReviewSetShape(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeReviewMainFx(t, "code-review", 3, mergeReviewMainInstall(), nil)
 	gone := func(keys ...string) func(*mergeReviewMainFx) {
 		return func(f *mergeReviewMainFx) {
@@ -504,6 +507,7 @@ func TestMergeReviewSetShape(t *testing.T) {
 
 // Must-not 19, 32: the manifest is held to its own inputs, and names nothing twice.
 func TestMergeReviewManifest(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeReviewMainFx(t, "code-review", 2, mergeReviewMainInstall(), nil)
 	f.put()
 	path := record.PartDiffManifestPath(f.dir)
@@ -540,6 +544,7 @@ func TestMergeReviewManifest(t *testing.T) {
 
 // Must-not 20, 26: the directory's name, the review file's name and their passes agree.
 func TestMergeReviewPlaced(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeReviewMainFx(t, "code-review", 2, mergeReviewMainInstall(), nil)
 	at, dir := filepath.Dir(f.out)+"/", f.dir
 	for _, c := range []struct{ name, out, want string }{
@@ -591,6 +596,7 @@ func TestMergeReviewPlaced(t *testing.T) {
 // Must-not 19, 32, 41: both gates over a second worktree, whatever repository a hook names and whatever a replaced
 // object holds; a QA partition is the one the lead recorded, in its own place.
 func TestMergeReviewTree(t *testing.T) {
+	basetest.Beside(t)
 	for _, gate := range []string{"code-review", "qa"} {
 		f := newMergeReviewMainFx(t, gate, 2, mergeReviewMainInstall(), nil)
 		path := filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s1-1-1")
@@ -677,6 +683,7 @@ func TestMergeReviewTree(t *testing.T) {
 
 // Must-not 27: what the frozen sha's own files ask for decides; a line they do not ask for may be missing, and a word says so.
 func TestMergeReviewEras(t *testing.T) {
+	basetest.Beside(t)
 	place := func(p string) string { return mergeReviewPlaces(p)[0] }
 	role, wait := place(mergeReviewRoleDir+"code-reviewer.md"), place(mergeReviewWaitFile)
 	without := func(path, text string) map[string]string {
@@ -722,6 +729,7 @@ func TestMergeReviewEras(t *testing.T) {
 
 // Must-not 28, 29: one shard, beside the others and before it is written.
 func TestMergeCheckShard(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeReviewMainFx(t, "code-review", 3, mergeReviewMainInstall(), nil)
 	fd := mergeReviewMainFinding
 	pair := fd("Critical", "2,3", "")
@@ -771,6 +779,7 @@ func TestMergeCheckShard(t *testing.T) {
 
 // Must-not 20: the words of the three verbs.
 func TestMergeReviewArgs(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeReviewMainFx(t, "code-review", 2, mergeReviewMainInstall(), nil)
 	f.put()
 	for _, args := range [][]string{
@@ -811,6 +820,7 @@ func (f *mergeReviewMainFx) role() string {
 
 // Must-not 27: a file of ours the frozen sha holds as a directory tells nothing, and refuses the merge.
 func TestMergeReviewIrregular(t *testing.T) {
+	basetest.Beside(t)
 	const says = "is a directory, not a regular file"
 	for _, gate := range []string{"code-review", "qa"} {
 		g, _ := mergeReviewGateOf(gate)

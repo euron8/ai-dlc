@@ -122,8 +122,8 @@ func (c *adjudCase) corpus(transcript, dir string) (corpus steer.Corpus, ok bool
 	return steer.Corpus{Transcript: transcript}, err == nil, err
 }
 
-// holds says whether a directory holds a transcript that can be read. A directory that cannot be listed, and one
-// whose transcripts cannot be read, are errors.
+// holds says whether a directory counts as a corpus (steer.HoldsTranscript). A directory that cannot be listed, and one
+// that does not count and has a transcript that cannot be read, are errors.
 func (c *adjudCase) holds(dir string) (bool, error) {
 	if steer.HoldsTranscript(c.w, dir) {
 		return true, nil

@@ -80,6 +80,7 @@ const joinSpecTestCite = "- edit: specs/s7/k/SPEC.md\n"
 
 // The memlog's last commit is the floor: what it holds is never judged, and its author time bounds the writes.
 func TestJoinSpecCheckFloor(t *testing.T) {
+	basetest.Beside(t)
 	r := joinSpecTestNew(t)
 	const a = "- (decision) a\n"
 	r.memlog(joinSpecTestFM + a + joinSpecTestRender)
@@ -105,6 +106,7 @@ func TestJoinSpecCheckFloor(t *testing.T) {
 
 // A stale SPEC refuses only a record that repaired the SPEC; an unwritten render refuses any of the sprint's.
 func TestJoinSpecCheckRecords(t *testing.T) {
+	basetest.Beside(t)
 	r := joinSpecTestNew(t)
 	stale := joinSpecTestRender + "- (decision) b\n"
 	r.memlog(stale)
@@ -118,6 +120,7 @@ func TestJoinSpecCheckRecords(t *testing.T) {
 }
 
 func TestJoinSpecCheckSkips(t *testing.T) {
+	basetest.Beside(t)
 	r := joinSpecTestNew(t)
 	r.want("no memlog", r.records(joinSpecTestCite), "skip", 0, "SPEC-RENDER: SKIP -- no R/"+record.OutputName+"/specs/s7/*/"+record.JoinMemlogName)
 	r.want("no memlog, a join", r.subject(), "skip", 0, "SPEC-RENDER: SKIP -- R/"+joinSpecTestOwn+" does not exist")
@@ -143,6 +146,7 @@ func TestJoinSpecCheckSkips(t *testing.T) {
 
 // The floor is read only from a repository whose top is the project root.
 func TestJoinSpecCheckRepository(t *testing.T) {
+	basetest.Beside(t)
 	r := joinSpecTestNew(t, basetest.Installed(), basetest.In("sub"))
 	r.memlog(joinSpecTestRender)
 	r.ledger("")
@@ -185,6 +189,7 @@ func TestJoinSpecCheckUnreadable(t *testing.T) {
 
 // Every git the check starts reads the repository its directory is in, whatever repository was inherited.
 func TestJoinSpecCheckInheritedRepository(t *testing.T) {
+	basetest.Beside(t)
 	r := joinSpecTestNew(t)
 	r.memlog(joinSpecTestRender)
 	r.commitMemlog(joinSpecTestDay)

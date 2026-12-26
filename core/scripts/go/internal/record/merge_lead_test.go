@@ -299,3 +299,36 @@ func TestMergeLeadLineBreak(t *testing.T) {
 		}
 	}
 }
+
+// Every refusal made here names its path or its name on one line, and still wraps its reason.
+func TestMergeLeadShownPath(t *testing.T) {
+	w, _ := basetest.World(t)
+	out := t.TempDir() // in no repository
+	if err := os.Mkdir(filepath.Join(out, "a\nb"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"f\ng", "zero\nbyte"} {
+		if err := os.WriteFile(filepath.Join(out, name), []byte("k: \x00\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := func(repo, name string) error { _, err := record.MergeLeadPath(w, repo, name); return err }
+	_, zero := record.MergeLeadRead(w, filepath.Join(out, "zero\nbyte"))
+	for _, c := range []struct {
+		err   error
+		says  string
+		wraps error
+	}{
+		{path(".", "s1-a\nb"), `'"s1-a\nb"' is not s<N>`, record.ErrMergeLeadName},
+		{path(filepath.Join(out, "f\ng"), "s1-1"), `f\ng" is not a directory`, nil},
+		{path(filepath.Join(out, "a\nb"), "s1-1"), `a\nb" is not in a git repository`, nil},
+		{zero, `zero\nbyte" holds a zero byte`, record.ErrMergeLeadZero},
+	} {
+		if c.err == nil || strings.Contains(c.err.Error(), "\n") || !strings.Contains(c.err.Error(), c.says) || c.wraps != nil && !errors.Is(c.err, c.wraps) {
+			t.Errorf("%s: %v", c.says, c.err)
+		}
+	}
+	if err := path(out, "s1-1"); err == nil || err.Error() != out+" is not in a git repository" {
+		t.Errorf("a plain path: %v", err)
+	}
+}

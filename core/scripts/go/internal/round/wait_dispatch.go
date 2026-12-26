@@ -21,15 +21,21 @@ type WaitDispatch struct {
 	// Fault: the question could not be asked (the ledger or a transcript cannot be read). Never with Found.
 	// Without Found and without Fault the id names no single dispatch.
 	Fault  bool
+	Cause  string // not Found: one of the WaitDispatchCause words
 	Why    string // not Found: what failed, one line
 	Remedy string // not Found: what the caller does about it
+	// Note, with Found or without: one line for the caller to print, that names a directory that could not be looked
+	// into and was passed over; "" when there is none.
+	Note string
 }
 
 // WaitDispatchTime reads the instant one dispatch was made from the spawn ledger: the row of an agent id, of a
 // `<name>@<team>`, or of a tool-use id. ledger names the ledger file; "" is the root's own. It takes no lock,
 // never sleeps and writes nothing, so a caller may ask it while holding a lock of its own. A teammate bound to no
 // role has no row: its time is the one the lead's transcript gives its tool use. Only an agent id and a dispatch
-// without a row need this session's transcript, whose locator asks git where the main checkout is.
+// without a row need this session's transcript, whose locator asks git where the main checkout is. It finds a
+// teammate where a wait does not look: in the directory AI_DLC_TEAMMATE_DIR names, with the lead's transcript gone,
+// under another project's name, and by an agent id in other letters where the disk takes them.
 func WaitDispatchTime(w base.World, id, ledger string) WaitDispatch {
 	d, _ := waitDispatchAsk(w, id, ledger)
 	return d
@@ -37,11 +43,12 @@ func WaitDispatchTime(w base.World, id, ledger string) WaitDispatch {
 
 // waitDispatchAsk is WaitDispatchTime with the one word for what failed; "" when Found.
 func waitDispatchAsk(w base.World, id, ledger string) (WaitDispatch, string) {
-	row, stop := (&waitDispatchReader{w: w, ledgerPath: ledger}).time(id)
+	r := &waitDispatchReader{w: w, ledgerPath: ledger}
+	ts, epoch, stop := r.ask(id)
 	if stop != nil {
-		return WaitDispatch{ID: id, Fault: stop.Fault, Why: stop.Why, Remedy: stop.Remedy}, stop.Cause
+		return WaitDispatch{ID: id, Fault: stop.Fault, Cause: stop.Cause, Why: stop.Why, Remedy: stop.Remedy, Note: r.passed}, stop.Cause
 	}
-	return WaitDispatch{ID: id, TS: row.TS, Epoch: row.Epoch, Found: true}, ""
+	return WaitDispatch{ID: id, TS: ts, Epoch: epoch, Found: true, Note: r.passed}, ""
 }
 
 // waitDispatchRow is one dispatch a wait was told to follow, resolved against the ledger.
@@ -106,6 +113,8 @@ type waitDispatchReader struct {
 	namesDone bool
 	metas     map[string][]string // tool-use id -> the agent ids whose meta files name it
 	metaErr   error               // the directory, or a meta file in it, cannot be read: metas may lack an agent
+
+	passed string // one line on the directories places passed over; "" when there is none
 }
 
 // waitDispatchRead is the whole of a plain file that holds no NUL byte: such a file is no text to read lines from.
@@ -122,10 +131,13 @@ func waitDispatchRead(w base.World, path string) ([]byte, error) {
 		return nil, err
 	}
 	if bytes.IndexByte(data, 0) >= 0 {
-		return nil, errors.New(base.ShownName(path) + " holds a NUL byte")
+		return nil, fmt.Errorf("%s holds %w", base.ShownName(path), errWaitDispatchNUL)
 	}
 	return data, nil
 }
+
+// errWaitDispatchNUL is in the error for a file that is no text.
+var errWaitDispatchNUL = errors.New("a NUL byte")
 
 func (r *waitDispatchReader) readLedger() *waitDispatchStop {
 	if r.ledgerDone {
@@ -182,6 +194,12 @@ const (
 	waitDispatchMetaTail = ".meta.json"
 )
 
+// waitDispatchIsMeta says whether a name is that of a teammate's meta file.
+func waitDispatchIsMeta(name string) bool {
+	return waitHasPrefix(name, waitDispatchMetaHead) && waitHasSuffix(name, waitDispatchMetaTail) &&
+		len(name) > len(waitDispatchMetaHead)+len(waitDispatchMetaTail)
+}
+
 // agentsOf is the agent ids of the session whose meta files name the dispatch. It leaves in metaErr what could
 // not be read; one name is then not known to be the only one. A meta file that is gone names none.
 func (r *waitDispatchReader) agentsOf(toolUse string) []string {
@@ -195,8 +213,7 @@ func (r *waitDispatchReader) agentsOf(toolUse string) []string {
 			}
 		} else {
 			for _, name := range r.order {
-				if !waitHasPrefix(name, waitDispatchMetaHead) || !waitHasSuffix(name, waitDispatchMetaTail) ||
-					len(name) <= len(waitDispatchMetaHead)+len(waitDispatchMetaTail) {
+				if !waitDispatchIsMeta(name) {
 					continue
 				}
 				agent := name[len(waitDispatchMetaHead) : len(name)-len(waitDispatchMetaTail)]
@@ -274,8 +291,7 @@ func (r *waitDispatchReader) toolUseOf(agent string) (string, *waitDispatchStop)
 			"Ask from the session that made the dispatch, or pass the tool-use id.")
 	}
 	if !r.names[waitDispatchMetaHead+agent+waitDispatchMetaTail] {
-		return "", waitDispatchStopAt(WaitDispatchCauseNoAgent, false, "this session started no such teammate",
-			"Pass the agent id from this session's own Agent result.")
+		return "", waitDispatchNoAgent()
 	}
 	data, err := waitDispatchRead(r.w, record.TranscriptSubagentMetaPath(r.lead, agent))
 	if err != nil {
@@ -284,8 +300,7 @@ func (r *waitDispatchReader) toolUseOf(agent string) (string, *waitDispatchStop)
 	}
 	use := waitDispatchMetaToolUse(data)
 	if use == "" {
-		return "", waitDispatchStopAt(WaitDispatchCauseNoToolUse, false, "its meta file names no dispatch",
-			"A named teammate is asked for as <name>@<team>.")
+		return "", waitDispatchNoUse(data)
 	}
 	return use, nil
 }
@@ -352,6 +367,9 @@ func waitDispatchTsRun(w base.World, args []string) base.Result {
 		return usage("no id is given")
 	}
 	d, cause := waitDispatchAsk(w, id, ledger)
+	if d.Note != "" {
+		fmt.Fprintf(w.Stderr, "%s: %s\n", WaitDispatchTsVerb, d.Note)
+	}
 	if !d.Found {
 		return refuse(cause, base.Refuse(w, "%s: %q: %s. %s", WaitDispatchTsVerb, id, d.Why, d.Remedy))
 	}

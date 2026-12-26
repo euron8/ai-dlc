@@ -99,6 +99,7 @@ func (f *mergeRecordFx) refused(name string, exit int, want string, verb func(ba
 
 // Must-not 30, 32
 func TestMergeRecordDispatch(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	path := filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s1-1-1")
 	res, out := f.run(MergeRecordDispatch, "s1-1-1", "HEAD")
@@ -132,6 +133,7 @@ func TestMergeRecordDispatch(t *testing.T) {
 
 // Must-not 33
 func TestMergeSprintDispatched(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	ask := func(name, sprint, want string) {
 		t.Helper()
@@ -176,6 +178,7 @@ const mergeRecordHeldRole = "- " + mergeEraCanonSentinel + "\n- " + MergeRunSent
 
 // Must-not 19, 27, 32
 func TestMergeRecordPartition(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct{ name, role, disk, qa, run string }{
 		{"the role file at the base prescribes both", mergeRecordHeldRole, mergeRecordOldRole, "held", "held"},
 		{"it prescribes the canonical run alone", mergeEraCanonSentinel, mergeRecordHeldRole, "held", "legacy"},
@@ -208,6 +211,7 @@ func TestMergeRecordPartition(t *testing.T) {
 
 // Must-not 19, 25, 32, 41
 func TestMergeRecordPartitionRefuses(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	good := f.manifest()
 	dir := f.shards(good)
@@ -281,6 +285,7 @@ func TestMergeRecordPartitionRefuses(t *testing.T) {
 
 // Must-not 25, 32
 func TestMergePathOneSprint(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	if err := os.Symlink("s1", filepath.Join(f.tree, mergePathReviews+"s2")); err != nil {
@@ -303,6 +308,7 @@ func (f *mergeRecordFx) script(name, body string) {
 
 // Must-not 34
 func TestMergeRecordRun(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	key := "run." + filepath.Base(dir)
@@ -344,6 +350,7 @@ func TestMergeRecordRun(t *testing.T) {
 
 // Must-not 32, 34
 func TestMergeRecordRunRefuses(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	ran := filepath.Join(f.tree, "ran")
@@ -398,6 +405,7 @@ func TestMergeRecordRunRefuses(t *testing.T) {
 
 // Must-not 27, 29, 41
 func TestMergeEraReads(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, mergeRecordHeldRole)
 	mergeRecordPut(t, filepath.Join(f.tree, mergeRecordRole), mergeRecordOldRole)
 	if got, _ := mergeEraAt(f.w, f.tree, f.sha, mergeEraCanonSentinel); got != mergeEraHeld {
@@ -425,6 +433,7 @@ func TestMergeEraReads(t *testing.T) {
 
 // An argument that would put a line break into the record is refused before anything is written. Must-not 31, 34
 func TestMergeRecordLineBreak(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	f.script("pytest", "echo ran >> ran\necho 1 passed\n")
@@ -455,6 +464,7 @@ func TestMergeRecordLineBreak(t *testing.T) {
 
 // HEAD moved during the run: nothing is recorded. Must-not 34
 func TestMergeRecordRunHeadMoved(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	f.script("pytest", "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\necho 1 passed\n")
@@ -468,6 +478,7 @@ func TestMergeRecordRunHeadMoved(t *testing.T) {
 
 // A pass suffix must be digits. Must-not 32
 func TestMergeRecordPass(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	f.script("pytest", "echo 1 passed\n")
@@ -495,6 +506,7 @@ func TestMergeRecordPass(t *testing.T) {
 // A line feed in the command's own argument reaches the command as it is and is recorded as a blank, so text after
 // it shaped like a record line adds none. Must-not 31, 34
 func TestMergeRecordRunArgumentLineFeed(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	f.script("pytest", "printf '%s' \"$1\" > got\necho 1 passed\n")
@@ -533,6 +545,7 @@ func TestMergeRecordRunArgumentLineFeed(t *testing.T) {
 // The capture is one stream in the order written, whichever output each line went to, and the summary is that
 // stream's. Must-not 34
 func TestMergeRecordRunOneStream(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	for _, c := range []struct{ name, body, capture, summary string }{

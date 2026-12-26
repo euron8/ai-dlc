@@ -320,7 +320,8 @@ func sprintReadPath(w base.World, s *SprintSchema, p string) (SprintFile, bool, 
 	if got.Kind != sprintIsAFile {
 		return SprintFile{}, false, nil
 	}
-	return sprintParseFile(s, got.Data), true, nil
+	f, err := sprintParsed(s, got.Data, got.Path)
+	return f, err == nil, err
 }
 
 // sprintViewsOf reads every view of a tree that is there, in view order.

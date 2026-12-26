@@ -100,6 +100,24 @@ func sprintIn(keys []string, key string) bool {
 	return false
 }
 
+// sprintUnreadDecide ends a story verb, exit 2, on the first view with a number that cannot be read: such a
+// view is neither the asked sprint's nor another's.
+func sprintUnreadDecide(verb string, views []sprintStoryView, v *sprintVerdict) bool {
+	for _, vw := range views {
+		if vw.File.NumberErr != nil {
+			v.unread(verb, vw.Path, vw.File.NumberErr)
+			return true
+		}
+	}
+	return false
+}
+
+// unread makes the verdict a refusal: what was said and found before it stands for nothing.
+func (v *sprintVerdict) unread(verb, at string, err error) {
+	*v = sprintVerdict{Exit: 2}
+	v.say("%s: %s: %v. Nothing was judged and nothing was written.", verb, base.ShownName(at), err)
+}
+
 // sprintCheckDecide compares every story entry of the sprint with the story file it names. A pass means at
 // least one comparison was made; comparing nothing is its own answer, never a pass.
 func sprintCheckDecide(s *SprintSchema, views []sprintStoryView, ask sprintStoryAsk, io sprintStoryIO) sprintVerdict {
@@ -107,6 +125,9 @@ func sprintCheckDecide(s *SprintSchema, views []sprintStoryView, ask sprintStory
 	var v sprintVerdict
 	find := func(p string, line int, format string, a ...any) {
 		v.Findings = append(v.Findings, base.Finding{Rule: SprintCheckRule, Path: p, Line: line, Text: fmt.Sprintf(format, a...)})
+	}
+	if sprintUnreadDecide(verb, views, &v) {
+		return v
 	}
 	v.say("%s", sprintHeader(verb, ask, ""))
 	if ask.Story != "" && len(ask.Selected) == 0 && sprintAbsentDecide(verb, ask, io, &v) {
@@ -242,7 +263,12 @@ func sprintCheckDecide(s *SprintSchema, views []sprintStoryView, ask sprintStory
 				}
 			}
 			if ystatus == "done" && dstate == sprintDeferAbsent {
-				if n, ok := sprintLayeredOwed(text); ok && n > 0 {
+				n, ok, err := sprintLayeredOwed(text)
+				if err != nil {
+					v.unread(verb, name, err)
+					return v
+				}
+				if ok && n > 0 {
 					forgot[key] = report{n: n, name: name}
 				}
 			}

@@ -1,12 +1,16 @@
 package record
 
 import (
+	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"ai-dlc/internal/base"
 )
 
 // The four states of a file's stories block.
@@ -29,7 +33,7 @@ type SprintEntry struct {
 
 // SprintHousekeeping is one close block.
 type SprintHousekeeping struct {
-	Sprint int
+	Sprint int               // of no meaning in a file whose NumberErr is set
 	Line   int               // the key's line, from 1
 	Fields map[string]string // envelope_status, closure_evidence, closed_at, retro_doc: unquoted
 }
@@ -38,8 +42,9 @@ type SprintHousekeeping struct {
 type SprintFile struct {
 	Raw          []byte // the bytes on disk
 	Text         string // the same with every line ending folded to a line feed, for reading only
-	HasSprint    bool
-	Sprint       int
+	HasSprint    bool   // the key is there, its number read or not
+	Sprint       int    // of no meaning when NumberErr is set
+	NumberErr    error  // a sprint number of the file that cannot be held: the file answers nothing
 	HasStatus    bool
 	Status       string
 	Top          map[string]string // every column-0 `key: value` scalar, first occurrence, unquoted
@@ -176,12 +181,24 @@ func sprintQuote(v string) string {
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(v, `\`, `\\`), `"`, `\"`) + `"`
 }
 
+// sprintNumber reads digits as a sprint number or a count. One that does not fit, or that has no next number,
+// is an error: read as the largest number it would stand for another.
+func sprintNumber(digits string) (int, error) {
+	n, err := strconv.Atoi(digits)
+	if err != nil || n == math.MaxInt {
+		return 0, fmt.Errorf("the number %s is too large to read", digits)
+	}
+	return n, nil
+}
+
 // sprintTop reads the sprint number and the status from the top-level keys. A housekeeping key and an
-// indented status never match: the schema's patterns are anchored at column 0.
-func sprintTop(s *SprintSchema, text string) (sprint int, hasSprint bool, status string, hasStatus bool) {
+// indented status never match: the schema's patterns are anchored at column 0. A sprint key whose number
+// cannot be read is there all the same, and is an error.
+func sprintTop(s *SprintSchema, text string) (sprint int, hasSprint bool, status string, hasStatus bool, err error) {
 	if m := s.SprintRE.FindStringSubmatch(text); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
-			sprint, hasSprint = n, true
+		hasSprint = true
+		if sprint, err = sprintNumber(m[1]); err != nil {
+			err = fmt.Errorf("`sprint:`: %w", err)
 		}
 	}
 	if m := s.StatusRE.FindStringSubmatch(text); m != nil {
@@ -195,16 +212,29 @@ var (
 	sprintHouseField  = regexp.MustCompile(`^[ \t]+([A-Za-z_][A-Za-z0-9_]*):[ \t]*(.*?)[ \t]*$`)
 )
 
-// sprintParseFile reads one status file's bytes.
+// sprintParsed reads one status file's bytes for a reader that answers from them: a number in it that cannot
+// be read is a refusal naming the file.
+func sprintParsed(s *SprintSchema, raw []byte, at string) (SprintFile, error) {
+	f := sprintParseFile(s, raw)
+	if f.NumberErr != nil {
+		return SprintFile{}, sprintBroken("%s: %v", base.ShownName(at), f.NumberErr)
+	}
+	return f, nil
+}
+
+// sprintParseFile reads one status file's bytes. The caller looks at NumberErr before anything else.
 func sprintParseFile(s *SprintSchema, raw []byte) SprintFile {
 	f := SprintFile{Raw: raw, Text: sprintFold(string(raw)), Top: map[string]string{}}
-	f.Sprint, f.HasSprint, f.Status, f.HasStatus = sprintTop(s, f.Text)
+	f.Sprint, f.HasSprint, f.Status, f.HasStatus, f.NumberErr = sprintTop(s, f.Text)
 	lines := strings.Split(f.Text, "\n")
 	for i := 0; i < len(lines); i++ {
 		ln := lines[i]
 		if m := s.HouseRE.FindStringSubmatch(ln); m != nil {
 			h := SprintHousekeeping{Line: i + 1, Fields: map[string]string{}}
-			h.Sprint, _ = strconv.Atoi(m[1])
+			var err error
+			if h.Sprint, err = sprintNumber(m[1]); err != nil && f.NumberErr == nil {
+				f.NumberErr = fmt.Errorf("line %d, a housekeeping block: %w", i+1, err)
+			}
 			// The block is the key line and every blank or indented line under it.
 			for i+1 < len(lines) && (lines[i+1] == "" || lines[i+1][0] == ' ' || lines[i+1][0] == '\t') {
 				i++
@@ -418,11 +448,12 @@ var (
 )
 
 // sprintLayeredOwed is live_ops plus manual_operator from a story file's layered_ac_count, block or inline.
-// ok is false when the file carries no such count: this feeds a report and must not invent a number.
-func sprintLayeredOwed(text string) (n int, ok bool) {
+// ok is false when the file carries no such count: this feeds a report and must not invent a number. A count of
+// the two that cannot be read, or a sum that does not fit, is an error.
+func sprintLayeredOwed(text string) (n int, ok bool, err error) {
 	fm, st := sprintFrontmatter(text)
 	if st != "ok" {
-		return 0, false
+		return 0, false, nil
 	}
 	lines := strings.Split(fm, "\n")
 	for i, ln := range lines {
@@ -430,10 +461,10 @@ func sprintLayeredOwed(text string) (n int, ok bool) {
 		if m == nil {
 			continue
 		}
-		found := map[string]int{}
+		found := map[string]string{}
 		if strings.HasPrefix(m[1], "{") {
 			for _, kv := range sprintLayeredFlowRE.FindAllStringSubmatch(m[1], -1) {
-				found[kv[1]], _ = strconv.Atoi(kv[2])
+				found[kv[1]] = kv[2]
 			}
 		} else {
 			for _, sub := range lines[i+1:] {
@@ -444,18 +475,27 @@ func sprintLayeredOwed(text string) (n int, ok bool) {
 					break
 				}
 				if sm := sprintLayeredSubRE.FindStringSubmatch(sub); sm != nil {
-					found[sm[1]], _ = strconv.Atoi(sm[2])
+					found[sm[1]] = sm[2]
 				}
 			}
 		}
-		_, a := found["live_ops"]
-		_, b := found["manual_operator"]
-		if !a && !b {
-			return 0, false
+		for _, key := range []string{"live_ops", "manual_operator"} {
+			digits, there := found[key]
+			if !there {
+				continue
+			}
+			count, err := sprintNumber(digits)
+			if err != nil {
+				return 0, false, fmt.Errorf("layered_ac_count, %s: %w", key, err)
+			}
+			if count > math.MaxInt-n {
+				return 0, false, errors.New("layered_ac_count: the sum of live_ops and manual_operator is too large to read")
+			}
+			n, ok = n+count, true
 		}
-		return found["live_ops"] + found["manual_operator"], true
+		return n, ok, nil
 	}
-	return 0, false
+	return 0, false, nil
 }
 
 var (

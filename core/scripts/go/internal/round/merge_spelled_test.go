@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -41,6 +42,7 @@ func mergeSpelledTestExit(t *testing.T, name string, res base.Result, out string
 }
 
 func TestMergeSpelledSerial(t *testing.T) {
+	basetest.Beside(t)
 	f, _, _ := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
 	ask := func(name, file string, exit int) {
 		res, out := f.run(MergeCheckSerial, file, "--gate", "qa", "--lead-range", "-", f.sha)
@@ -56,6 +58,7 @@ func TestMergeSpelledSerial(t *testing.T) {
 }
 
 func TestMergeSpelledRecord(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	mergeRecordPut(t, f.tree+"/pytest", "#!/bin/"+"sh\necho '4 passed'\n")
 	serial := f.tree + "/" + mergePathReviews + "s1/1-1-qa-validation.md"
@@ -78,6 +81,7 @@ func TestMergeSpelledRecord(t *testing.T) {
 }
 
 func TestMergeSpelledReview(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeReviewMainFx(t, "code-review", 2, mergeReviewMainInstall(), nil)
 	f.put()
 	upper := f.dir[:len(f.dir)-12] + mergeASCIIUpperTest(f.sha[:12])
@@ -123,6 +127,7 @@ func mergeSpelledTestMerge(t *testing.T, name string, s *mergeAdvMainTestScene, 
 }
 
 func TestMergeSpelledJoinTree(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct {
 		name   string
 		stored bool
@@ -147,6 +152,7 @@ func TestMergeSpelledJoinTree(t *testing.T) {
 }
 
 func TestMergeSpelledAdv(t *testing.T) {
+	basetest.Beside(t)
 	s := mergeSpelledTestScene(t, mergeAdvDeriveSubject, func(s *mergeAdvMainTestScene) {
 		s.edit("artifact: "+mergeAdvMainTestSubject, "artifact: "+strings.Replace(mergeAdvMainTestSubject, "planning-", "Planning-", 1))
 	})
@@ -188,6 +194,7 @@ func TestMergeSpelledStalePlan(t *testing.T) {
 }
 
 func TestMergeSpelledFileInClimb(t *testing.T) {
+	basetest.Beside(t)
 	s := mergeSpelledTestScene(t, mergeAdvDeriveSubject, func(s *mergeAdvMainTestScene) {
 		s.Files[mergeAdvMainTestSprint+"/d"] = "a note\n"
 	})

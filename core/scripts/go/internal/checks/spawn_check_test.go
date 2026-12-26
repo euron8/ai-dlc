@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -38,6 +39,7 @@ func spawnWant(t *testing.T, label string, got base.Result, exit int, outcome st
 
 // Must-not 33: a ledger that cannot be read whole is no answer, and one with no row of the sprint is no pass.
 func TestSpawnLedgerStates(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := spawnWorld(t, spawnGood)
 	spawnWant(t, "control", Spawn(w, spawnTestArgs), 0, SpawnOutcomePass, "checked", "1", "insprint", "1")
 	pre := func(label string, args []string) {
@@ -98,6 +100,7 @@ func TestSpawnLedgerStates(t *testing.T) {
 
 // Must-not 34 and 35: every role arm, each beside the row that passes it.
 func TestSpawnRoleArms(t *testing.T) {
+	basetest.Beside(t)
 	const effort = `{"name":"d1","role":"dev","tool_use_id":"A","role_contract_cited":true,"tier_pinned":"opus","definition_bound":true,"effort_bound":"high"}`
 	ran := func(model, effort, version string) string {
 		return `{"v":3,"tool_use_id":"A","agent_id":"a1","model":"` + model + `","effort":"` + effort + `","transcript_version":"` + version + `"}`

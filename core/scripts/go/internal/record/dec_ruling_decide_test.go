@@ -185,22 +185,25 @@ func TestDecRulingLive(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		expires []string
-		want    int // index; -1 for none
+		want    int // index; -1 for none, -2 for one that cannot be read
 	}{
 		{[]string{"S7"}, 0},
 		{[]string{"S6"}, -1},
 		{[]string{"S6", "S8", "S9"}, 1},
 		{[]string{"S010"}, 0},
-		{[]string{"S99999999999999999999"}, -1},
+		{[]string{"S99999999999999999999"}, -2},
+		{[]string{"S99999999999999999999", "S9"}, -2},
+		{[]string{"S6", "S99999999999999999999"}, -2},
+		{[]string{"S7", "S99999999999999999999"}, 0},
 		{[]string{""}, -1},
 	} {
 		var rec decRulingRecord
 		for _, e := range tc.expires {
 			rec.Rows = append(rec.Rows, row(e, e))
 		}
-		got := decRulingLive(decRulingCandidates(rec, "H"), 7)
-		if (got == nil) != (tc.want < 0) || got != nil && got != rec.Rows[tc.want] {
-			t.Errorf("%v: %+v, want index %d", tc.expires, got, tc.want)
+		got, err := decRulingLive(decRulingCandidates(rec, "H"), 7)
+		if (err != nil) != (tc.want == -2) || (got == nil) != (tc.want < 0) || got != nil && got != rec.Rows[tc.want] {
+			t.Errorf("%v: %+v, %v, want index %d", tc.expires, got, err, tc.want)
 		}
 	}
 }

@@ -193,6 +193,7 @@ func TestOtherNameReported(t *testing.T) {
 // cells are root stored with path (stored, directory by another name, last name by another name), then
 // root by another name with the same three.
 func TestOtherNameCheckRows(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct{ root, file, before string }{
 		{"stored", "as root", "100100"},
 		{"stored", "root stored", "100100"},
@@ -264,6 +265,7 @@ func TestOtherNameCheckRows(t *testing.T) {
 
 // The other reads and writes of the state directory's ledger.
 func TestOtherNameState(t *testing.T) {
+	basetest.Beside(t)
 	type world struct {
 		w, at base.World // at is w asked for by another name
 		f     string     // the shard, by its stored name
@@ -680,6 +682,7 @@ func TestOtherNameState(t *testing.T) {
 // A review shard in a second worktree: the file, its worktree, the row and the main checkout, each by
 // another name.
 func TestOtherNameReview(t *testing.T) {
+	basetest.Beside(t)
 	type world struct {
 		w, at base.World
 		wt    string
@@ -882,6 +885,7 @@ func TestOddByteNames(t *testing.T) {
 
 // Whether a marked file's marker is admitted.
 func TestOtherNameAdmit(t *testing.T) {
+	basetest.Beside(t)
 	text := "text\n" + seatMarker + "step-3 adversary sha=" + Sha([]byte("text\n")) + "\n"
 	for _, c := range []struct {
 		name, before string
@@ -984,6 +988,7 @@ func rBareAdmit(t *testing.T, w base.World, role string, plan bool) string {
 // A directory that may be entered and not listed: the stored name of what it holds cannot be resolved.
 // These rows ask for no other name.
 func TestUnresolvedName(t *testing.T) {
+	basetest.Beside(t)
 	inner := func(w base.World) string { return filepath.Join(w.Root, "Kestrel") }
 	for _, c := range []struct {
 		name, before string

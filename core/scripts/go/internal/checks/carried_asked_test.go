@@ -3,10 +3,13 @@ package checks
 import (
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 // A review named in another case is not the one a commit from before the rule added, so the rule binds it.
 func TestCarriedReviewCase(t *testing.T) {
+	basetest.Beside(t)
 	b := carriedSeed(t)
 	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
 	b.commit(carriedOldPaths[0], "x\n")

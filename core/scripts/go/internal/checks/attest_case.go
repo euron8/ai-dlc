@@ -11,19 +11,13 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// attestRetroVerb is the check that resolves a retro's cited commit. Unit C4 builds it.
+// attestRetroVerb is the check that resolves a retro's cited commit.
 const attestRetroVerb = "check retro-evidence"
 
 // AttestRetroEvidence asks the retro-evidence check about one retro branch and sprint, in the project the
-// World stands in. While unit C4 has not landed the verb is not there, and the answer is exit 2: no verdict,
-// so no attestation.
+// World stands in.
 var AttestRetroEvidence = func(w base.World, branch, sprint string) base.Result {
-	for _, name := range base.Names() {
-		if name == attestRetroVerb {
-			return base.Call(w, attestRetroVerb, branch, sprint)
-		}
-	}
-	return base.Result{Exit: 2, PrintedErr: []byte("unit C4 has not landed: there is no verb `" + attestRetroVerb + "`\n")}
+	return base.Call(w, attestRetroVerb, branch, sprint)
 }
 
 // attestFakeSha is the commit the forged citation names. No repository of the case holds it.

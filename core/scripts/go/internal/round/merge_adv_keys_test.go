@@ -21,6 +21,7 @@ func mergeAdvKeysTestPut(t *testing.T, w base.World, path, text string) {
 
 // Must-not 4, 13: a sound pass, a keyless and a repeated finding, a merged pass and one of an older series.
 func TestMergeCheckKeys(t *testing.T) {
+	basetest.Beside(t)
 	sound := mergeAdvHdrTestShard(t)
 	keyless := mergeAdvHdrTestShard(t, "### F-1 — MAJOR", "### MAJOR")
 	repeated := mergeAdvHdrTestShard(t, "\n## Notes", "\n### F-1 — NIT\n## Notes")

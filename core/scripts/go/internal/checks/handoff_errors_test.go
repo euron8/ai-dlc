@@ -5,12 +5,14 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
 // A capture cited by a path from the root is followed on the disk: a directory on the way that is not there is part
 // of the name, and one that cannot be looked at stops the verb.
 func TestHandoffErrorsPlace(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t)
 	cite := b.w.Root + "/ev/deep/a.txt"
 	away := t.TempDir()
@@ -39,6 +41,7 @@ func TestHandoffErrorsPlace(t *testing.T) {
 
 // Whether a story owes the block is read from the history. A git that fails there lets no story off.
 func TestHandoffErrorsBlockDue(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t)
 	story := handoffStatus + "see ev/a.txt\n" + handoffDone
 	at := b.grow(handoffStep{from: b.base, files: []string{handoffOldPaths[0], "--render-dar\n"}},
@@ -62,6 +65,7 @@ func TestHandoffErrorsBlockDue(t *testing.T) {
 
 // A question that only a warning rests on is named when git does not answer it, and changes no exit.
 func TestHandoffErrorsWarned(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t, ".gitignore", "*.log\n")
 	text := "RED: none\nev/a.txt\nev/b.log\n" + handoffRows + "| S | c | test | `" + b.w.Root + "/t/lost.py` |\n"
 	good := b.hand(handoffHanded{b.base, text, []string{"ev/a.txt", "$ x\nhead: " + b.base + "\n"}})[0]
@@ -91,6 +95,7 @@ func TestHandoffErrorsWarned(t *testing.T) {
 
 // The story's status is held to its entry's at the commit: a git that fails on the way to the entry never passes.
 func TestHandoffErrorsStatus(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t)
 	view := strings.TrimPrefix(record.SprintViewPath(b.w.Root, record.SprintImplementation), b.w.Root+"/")
 	entry := func(status string) string {

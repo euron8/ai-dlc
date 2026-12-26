@@ -285,6 +285,7 @@ func mergeUnreadTestWaived(t *testing.T) (f *mergeReviewMainFx, more []string) {
 
 // The range of a waived run, and a directory git names that is not there.
 func TestMergeUnreadGit(t *testing.T) {
+	basetest.Beside(t)
 	f, _, _ := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
 	a := mergeReviewCanonAsk{File: "r.md", Owner: mergeReviewSerialOwner, Repo: f.w.Root, Base: f.base, Frozen: f.sha, Story: "docs" + "/x.md"}
 	w := f.w
@@ -316,6 +317,7 @@ func TestMergeUnreadGit(t *testing.T) {
 
 // A path a commit does not hold, and a commit there is none of, are no failure; a git that does not answer is.
 func TestMergeUnreadEntry(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	tree := mergeFreezeTreeAt(f.w, f.w.Cwd, f.tree)
 	none, run := strings.Repeat("0", 40), f.w.Run
@@ -363,6 +365,7 @@ func TestMergeUnreadNeighbour(t *testing.T) {
 
 // The subject's files are those of the first directory above the manifest that holds one, or the map is not made.
 func TestMergeUnreadSubjectRoot(t *testing.T) {
+	basetest.Beside(t)
 	s := mergeAdvMainTestNew(t, mergeAdvDeriveSubject, "1", 0)
 	s.save()
 	for _, name := range []string{"d/SPEC.md", "d/prd.md"} {

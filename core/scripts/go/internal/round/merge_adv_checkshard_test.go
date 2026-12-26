@@ -59,6 +59,7 @@ func mergeAdvCSTestRun(t *testing.T, common []string, cases []mergeAdvCSTest) {
 
 // Must-not 13: a shard over stories.
 func TestMergeAdvCheckShardFiles(t *testing.T) {
+	basetest.Beside(t)
 	sha := seal.Sha([]byte("two"))
 	sound := func(edits ...string) string {
 		return mergeAdvHdrTestShard(t, append([]string{"artifact: ART", "artifact: stories", "SHA", sha}, edits...)...)
@@ -99,6 +100,7 @@ func TestMergeAdvCheckShardFiles(t *testing.T) {
 
 // Must-not 13: a shard over the requirements subject, and an elicitation shard over it.
 func TestMergeAdvCheckShardSubject(t *testing.T) {
+	basetest.Beside(t)
 	name := "requirements-subject" + ".md"
 	manifest := []string{mergeAdvCSTestSprint + "/" + name, "<!-- REQUIREMENTS_SUBJECT v1\nfile: spec d/s.md\nfile: prd d/p.md\nREQUIREMENTS_SUBJECT_END -->\n"}
 	files := []string{"d/s.md", "S", "d/p.md", "P"}
@@ -121,6 +123,7 @@ func TestMergeAdvCheckShardSubject(t *testing.T) {
 
 // Must-not 13: a shard over one document, and a directory nothing is reviewed in.
 func TestMergeAdvCheckShardDocument(t *testing.T) {
+	basetest.Beside(t)
 	doc := "# D\n"
 	for i := 0; i < 5; i++ {
 		doc += fmt.Sprintf("\n## H%d\n\n%s", i, strings.Repeat("some words here\n", 30))
@@ -152,6 +155,7 @@ func TestMergeAdvCheckShardDocument(t *testing.T) {
 
 // Must-not 13: what holds no adversary shard is skipped at once, whatever its bytes.
 func TestMergeAdvCheckShardPlace(t *testing.T) {
+	basetest.Beside(t)
 	alone := mergeAdvHdrTestShard(t, "bmad-review", "bmad-advanced-elicitation", "verdict: EXIT_CONDITION_MET\n", "")
 	mergeAdvCSTestRun(t, nil, []mergeAdvCSTest{
 		{name: "draft", shard: "arch-p1/1.md.draft", want: "SKIP: 1.md.draft is a draft; only a shard is checked\n"},

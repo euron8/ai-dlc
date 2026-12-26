@@ -60,6 +60,7 @@ func tablesWant(t *testing.T, name string, res base.Result, exit int, reason, sa
 }
 
 func TestTablesCannotRun(t *testing.T) {
+	basetest.Beside(t)
 	b := tablesSeed(t, "x\n")
 	bad := b.commit(tablesStory, "[TODO]\n")
 	b.write(b.w.Root, "ok.plan", "sha: "+b.head+"\nbase: "+b.base+"\nstory-file: "+tablesStory+"\n", "torn.plan", "sha: "+b.head+"\nbase: "+b.base+"\nstory-file: "+tablesStory, "empty.plan", "", "sub/x", "", "r.md", "x\n", "shut", "x")
@@ -136,6 +137,7 @@ func TestTablesCannotRun(t *testing.T) {
 }
 
 func TestTablesPlaceholders(t *testing.T) {
+	basetest.Beside(t)
 	const rec = "## Dev Agent Record\n"
 	for _, c := range []struct {
 		name, text string
@@ -189,6 +191,7 @@ func TestTablesPlaceholders(t *testing.T) {
 
 // What is judged is the commit, whatever the working tree, the caller's environment or its place say.
 func TestTablesFrozen(t *testing.T) {
+	basetest.Beside(t)
 	b := tablesSeed(t, "[TODO]\n")
 	bad := b.head
 	b.next(tablesStory, "fine\n")
@@ -249,6 +252,7 @@ func (b *tablesBed) seven(more ...string) base.Result {
 }
 
 func TestTablesArtifacts(t *testing.T) {
+	basetest.Beside(t)
 	const (
 		front = "---\ndeferred_acs: [AC2]\n---\n"
 		here  = "a.yaml"
@@ -353,6 +357,7 @@ func TestTablesArtifactsAround(t *testing.T) {
 }
 
 func TestTablesReads(t *testing.T) {
+	basetest.Beside(t)
 	p := tablesPlanning + "/"
 	b := tablesSeed(t, "see "+p+"a.md. and `"+p+"s3/b.yaml`\n```\n"+p+"fenced.md\n```\n"+p+"dir "+p+"\u00e9.md\n")
 	b.next(tablesStory, p+"later.md\n", p+"ARCHITECTURE-SPINE.md", "", p+"s1/architecture-x.md", "", p+"\u00e9/architecture.md", "", p+"n\nl/architecture.md", "", p+"my-architecture.md", "")
@@ -389,6 +394,7 @@ func TestTablesReads(t *testing.T) {
 }
 
 func TestTablesDelta(t *testing.T) {
+	basetest.Beside(t)
 	const smoke = "first_run_failures transient_failures_cleared_on_retry\npersistent_failures per_action_attribution\n"
 	for _, c := range []struct {
 		name, table string

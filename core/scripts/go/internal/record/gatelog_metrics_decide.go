@@ -48,11 +48,11 @@ var gatelogTSRE = regexp.MustCompile(`"ts" *: *"([^"]*)"`)
 
 // GatelogMetricsLastTS is the time the previous gate wrote: the "ts" of the LAST line in file order that
 // carries one, never the greatest. "" when no line carries one. A line is read as text, so a row that is
-// otherwise damaged still answers.
+// otherwise damaged still answers. It ends at a NUL, as awk ends it: a later time would hide a decision.
 func GatelogMetricsLastTS(data []byte) string {
 	last := ""
 	for _, l := range splitLines(data) {
-		if m := gatelogTSRE.FindStringSubmatch(l); m != nil {
+		if m := gatelogTSRE.FindStringSubmatch(decSeen(l)); m != nil {
 			last = m[1]
 		}
 	}

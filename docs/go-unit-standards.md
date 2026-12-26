@@ -154,6 +154,8 @@ block and the backlog entry, the result of the whole-module run, the reviewer's 
 statement for each hand that it touched nothing outside the tree, and one line for each of sections 1 to 8 saying
 that it was checked and naming any exception.
 
+Before READY, run `bash scripts/validate-enforcement-map.sh` on the unit's tree until it exits 0.
+
 The builder of a unit whose commit changes only files under `core/scripts/go/`, `docs/` and `.claude/rules/`,
 `CHANGELOG.md` and `VERSION` runs no `scripts/pregate-self-check.sh`: READY comes after the reader's verdict on the
 final tip, and the lead stamps at READY. The builder of a unit that changes any other file sends READY first, and

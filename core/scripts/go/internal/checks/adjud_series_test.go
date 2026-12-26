@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -30,6 +31,7 @@ func (a adjudTree) passes(passes ...adjudSeriesPass) {
 }
 
 func (a adjudTree) stubRepairFields(there func(label string, text []byte) bool) {
+	basetest.Alone(a.t)
 	was := AdjudRepairField
 	AdjudRepairField = func(label string, text []byte) (bool, bool) { return there(label, text), true }
 	a.t.Cleanup(func() { AdjudRepairField = was })

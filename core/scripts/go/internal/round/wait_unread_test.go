@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -49,6 +50,7 @@ const waitUnreadSays = " cannot be read, so nothing is said or decided from it: 
 
 // A record of the join that is there and cannot be read refuses the call; the same record, read, does not.
 func TestWaitUnreadRecordIsRefused(t *testing.T) {
+	basetest.Beside(t)
 	for _, ext := range []string{"", waitBeatBoundExt, waitJoinedSinceExt, waitJoinedSettleExt, waitJoinedRevisedExt, waitJoinedDeliveredExt,
 		waitBeatGrantsExt, waitBeatArmExt, waitProgressMarkTail, "the bound of every join"} {
 		for _, readable := range []bool{true, false} {
@@ -85,6 +87,7 @@ func TestWaitUnreadRecordIsRefused(t *testing.T) {
 
 // A bound of every join is read only for a join that has none of its own.
 func TestWaitUnreadSharedBoundOfAJoinWithItsOwn(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.spend("a.md", 1)
 	b.put(b.path("a.md", waitBeatBoundExt), "6", 0)
@@ -115,6 +118,7 @@ func TestWaitUnreadRecordRefusesAStatus(t *testing.T) {
 
 // The one agent of a dispatch is told only when every meta file of the session is read.
 func TestWaitUnreadMetaFile(t *testing.T) {
+	basetest.Beside(t)
 	s := waitDispatchNew(t)
 	s.ledger(waitDispatchRowText("toolu_a", "", waitDispatchTS1))
 	s.put(s.lead, waitDispatchLine(waitDispatchUse, "Agent", `{}`, "")+"\n")
@@ -149,6 +153,7 @@ func TestWaitUnreadMetaFile(t *testing.T) {
 // What is only watched and cannot be read is named once, and ends no beat, extends none and calls nobody finished,
 // failed, silent or idle.
 func TestWaitUnreadTranscripts(t *testing.T) {
+	basetest.Beside(t)
 	const verdicts = "DISPATCH |TEAMMATE |LIVE DISPATCH|REVIEW SEAT HUNG| silent "
 	none := func(b *waitBeatTest, what string, r base.Result) {
 		b.t.Helper()
@@ -206,6 +211,7 @@ func TestWaitUnreadTranscripts(t *testing.T) {
 
 // Silence is judged over every transcript of the session, or, with dispatches, over theirs.
 func TestWaitUnreadSilence(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range []struct {
 		name, unread string
 		args         []string
@@ -257,6 +263,7 @@ func TestWaitUnreadSeat(t *testing.T) {
 
 // A repair's record that cannot be read may be closed: its agent is not said to have left it open.
 func TestWaitUnreadTargetOfAFinishedAgent(t *testing.T) {
+	basetest.Beside(t)
 	for _, readable := range []bool{true, false} {
 		b, args := waitGapFinished(t)
 		b.put("x.md", "1\n", 0)
@@ -271,6 +278,7 @@ func TestWaitUnreadTargetOfAFinishedAgent(t *testing.T) {
 }
 
 func TestWaitUnreadSnapshot(t *testing.T) {
+	basetest.Beside(t)
 	for _, readable := range []bool{true, false} {
 		b := waitBeatNew(t)
 		b.agent("a1", 30, b.turn(20))
@@ -302,6 +310,7 @@ func TestWaitUnreadSnapshot(t *testing.T) {
 
 // A place that cannot be read shows no work; the one beside it still does.
 func TestWaitUnreadProgress(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range []struct {
 		name, unread, fresh string
 		exit                int

@@ -5,11 +5,13 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 // Whether the rule sits in the checkout decides whether a pass is from before it, so a place that cannot be looked
 // at is no answer.
 func TestCarriedErrorsLoose(t *testing.T) {
+	basetest.Beside(t)
 	for _, rule := range append(append([]string{}, carriedOldPaths...), carriedGoPaths...) {
 		b := carriedSeed(t)
 		b.commit(carriedP1, carriedOne, carriedP2, "x\n")

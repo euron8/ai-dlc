@@ -69,15 +69,10 @@ func TestAgentRowsAreAttached(t *testing.T) {
 	for _, r := range FrameUnattached() {
 		open[r] = true
 	}
-	for _, r := range []string{"listagents-poll PreToolUse 1", "subagent-probe SubagentStop 1", "escalation-delivery PostToolUse 1"} {
+	for _, r := range []string{"dispatch-guard PreToolUse 1", "dispatch-guard PreToolUse 2", "inflight-row PostToolUse 1", "inflight-row SubagentStop 1",
+		"listagents-poll PreToolUse 1", "subagent-probe SubagentStop 1", "escalation-delivery PostToolUse 1"} {
 		if open[r] {
 			t.Errorf("%s has no function", r)
-		}
-	}
-	// Not built: they stay without a function, so that no dispatch is let through by half a check.
-	for _, r := range []string{"dispatch-guard PreToolUse 1", "dispatch-guard PreToolUse 2", "inflight-row PostToolUse 1", "inflight-row SubagentStop 1"} {
-		if !open[r] {
-			t.Errorf("%s has a function", r)
 		}
 	}
 }

@@ -523,15 +523,19 @@ func decRulingCandidates(rec decRulingRecord, header string) []*decRulingRow {
 	return out
 }
 
-// decRulingLive is the first row whose last sprint is the current one or later; nil for none.
-func decRulingLive(rows []*decRulingRow, sprint int) *decRulingRow {
+// decRulingLive is the first row whose last sprint is the current one or later; nil for none. A row before it
+// whose last sprint cannot be read is an error: it could be the first.
+func decRulingLive(rows []*decRulingRow, sprint int) (*decRulingRow, error) {
 	for _, r := range rows {
-		n, err := strconv.Atoi(strings.TrimPrefix(r.Value[decRulingExpires], "S"))
-		if err == nil && n >= sprint {
-			return r
+		n, err := sprintNumber(strings.TrimPrefix(r.Value[decRulingExpires], "S"))
+		if err != nil {
+			return nil, fmt.Errorf("%s: expires: %w", r.ID, err)
+		}
+		if n >= sprint {
+			return r, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // decRulingText is a row as lookup prints it, less the last newline: a ruling's further lines stand without

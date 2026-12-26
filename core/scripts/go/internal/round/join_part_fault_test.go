@@ -13,6 +13,7 @@ import (
 // A file the check could not read does not take back what the check had already refused: the answer carries the
 // fault and every refusal of the arms that ran, and the verb answers a refusal.
 func TestJoinCheckPartFaultKeepsRefusals(t *testing.T) {
+	basetest.Beside(t)
 	const iso = "2030-01-01T00:00:00Z"
 	// No advisor line and no derivations line: two refusals of the check fields in every row.
 	bare := func(body string) string {

@@ -128,7 +128,9 @@ func PartMapParse(data []byte) (r PartMapRecord, err error) {
 			case (r.Answer == PartMapSerial || r.Answer == PartMapUnread) && len(f) == 2:
 				r.Reason = partMapValue(f[1])
 			case r.Answer == PartMapMapped && len(f) == 2 && PartDigits(f[1]):
-				count, _ = strconv.Atoi(f[1])
+				if count, err = strconv.Atoi(f[1]); err != nil {
+					return r, bad
+				}
 			case r.Answer == PartMapUnmapped && len(f) == 1:
 			default:
 				return r, bad

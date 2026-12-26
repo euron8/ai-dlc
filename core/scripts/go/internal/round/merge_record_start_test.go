@@ -7,12 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
 // A command that is no shell reads the directory it runs in from PWD, spelled as the manifest spells the worktree.
 // Must-not 34
 func TestMergeRecordRunPWD(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	link := filepath.Join(filepath.Dir(f.tree), "by-link")
 	if err := os.Symlink(f.tree, link); err != nil {
@@ -84,6 +86,7 @@ echo '9 failed'; echo '=== 9 failed in 1s ===' >&2; : > done) &
 // A command file with no interpreter line that is no compiled program is not started, nor is one whose interpreter is
 // not there. Must-not 34
 func TestMergeRecordRunInterpreter(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	mergeRecordPut(t, f.tree+"/pytest", "echo ran > ran\necho 3 passed\n")
@@ -105,6 +108,7 @@ func TestMergeRecordRunInterpreter(t *testing.T) {
 // A name that is no path is started from PATH, and not where an entry of PATH finds it below the run's directory.
 // Must-not 34
 func TestMergeRecordRunPlace(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	f.script("echo", ": > ran\necho 9 failed\n")
@@ -125,6 +129,7 @@ func TestMergeRecordRunPlace(t *testing.T) {
 
 // Each line of the output ends at its first zero byte, in every shape a summary has. Must-not 34
 func TestMergeRecordRunZeroByte(t *testing.T) {
+	basetest.Beside(t)
 	for output, want := range map[string]string{
 		"\x003 passed\n": "", "3\x00 passed\n": "", "3 pas\x00sed\n": "", "3 passed\x00\n": "3 passed", "3 passed\x00 9 failed\n": "3 passed",
 		"1 passed\n\x003 failed\n":                  "1 passed",
@@ -155,6 +160,7 @@ func TestMergeRecordRunZeroByte(t *testing.T) {
 
 // A zero byte in a manifest's value names no worktree and no commit. Must-not 32, 34
 func TestMergeRecordManifestZeroByte(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	dir := f.shards(f.manifest())
 	f.script("pytest", "echo ran >> ran\necho 1 passed\n")
@@ -171,6 +177,7 @@ func TestMergeRecordManifestZeroByte(t *testing.T) {
 
 // A stories directory that is a link leading nowhere is an error of the write, and is not made.
 func TestMergeRecordStoriesNowhere(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeRecordFx(t, "")
 	stories := filepath.Join(f.w.Root, ".git", "ai-dlc", "stories")
 	if err := os.Mkdir(filepath.Dir(stories), 0o755); err != nil {

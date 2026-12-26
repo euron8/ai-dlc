@@ -31,6 +31,7 @@ func joinOtherName(t *testing.T, p string) string {
 
 // The round's repair directory and its document are taken by the names they are asked for by.
 func TestJoinDocumentOtherName(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct {
 		label, says string
 		spell       func(s *joinDocTestScene) (doc, dir string)
@@ -136,6 +137,7 @@ func TestJoinPartOtherName(t *testing.T) {
 // The spec's repository and the seats' are the project's by whatever name the project is asked for: what holds the
 // round to more is not lost to a name.
 func TestJoinRepositoryOtherName(t *testing.T) {
+	basetest.Beside(t)
 	s := joinAskTestSeats(t)
 	w := s.w
 	w.Root = joinOtherName(t, s.w.Root+"/"+record.OutputName)
@@ -163,6 +165,7 @@ func TestJoinRepositoryOtherName(t *testing.T) {
 // A lane round and a subject round with the project asked for by another name than the splitter recorded: the record
 // names each file from the project root.
 func TestJoinRootOtherName(t *testing.T) {
+	basetest.Beside(t)
 	s := joinDocTestNew(t)
 	s.keep()
 	s.edit("a3", "2", 500, "who may call the program", "who must call the program")

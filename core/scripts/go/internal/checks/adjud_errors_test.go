@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -152,5 +153,52 @@ func TestAdjudErrorsCorpus(t *testing.T) {
 	}
 	if _, err := record.AdjudVerdictRead(a.w, path); err != nil {
 		t.Error(err)
+	}
+}
+
+// A directory whose only transcripts have names that open with a dot is no corpus, and the next place is asked. Beside a
+// plain transcript they are read as any other, and so is one that --transcript names itself. A directory with a plain
+// transcript name keeps the corpus where it stands.
+func TestAdjudDotTranscripts(t *testing.T) {
+	a := newAdjudTree(t)
+	a.put(suppressLedger, "")
+	a.put(suppressEsc, adjudEntry("S4 five", "SUPPRESSED (operator)", "5", `"`+adjudQuote+`" 2030-01-02T02:00:00Z`))
+	path := a.verdict(adjudNow, adjudVerdictText(adjudNow, adjudSeries4, adjudFailed("5")))
+	dir := a.operator("2030-01-02T02:00:05Z", adjudQuote)
+	said, err := os.ReadFile(dir + "/s.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.put("dot/.x.jsonl", string(said))
+	a.put("both/.x.jsonl", string(said))
+	a.put("both/s.jsonl", "{}\n")
+	a.put("odd/.x.jsonl", "{}\n")
+	a.put("odd/d.jsonl/note.txt", "x\n")
+	a.put("odd2/d.jsonl/note.txt", "x\n")
+	a.put("odd3/.x.jsonl", string(said))
+	a.put("odd3/d.jsonl/note.txt", "x\n")
+	dot, both := a.w.Root+"/dot", a.w.Root+"/both"
+	for _, c := range []struct {
+		name   string
+		args   []string
+		reason string // "" when the entry covers
+	}{
+		{"only a dot name", []string{"--transcript-dir", dot}, adjudNoTranscripts},
+		{"a dot name beside a plain one", []string{"--transcript-dir", both}, ""},
+		{"beside the transcript named", []string{"--transcript", dot + "/none.jsonl"}, adjudNoTranscripts},
+		{"the transcript named is the dot one", []string{"--transcript", dot + "/.x.jsonl"}, ""},
+		{"another place is named too", []string{"--transcript-dir", dot, "--transcript", dir + "/s.jsonl"}, ""},
+		{"a dot name without the words and a directory", []string{"--transcript-dir", a.w.Root + "/odd", "--transcript", dir + "/s.jsonl"}, adjudUnverifiedCite},
+		{"only a directory with the name", []string{"--transcript-dir", a.w.Root + "/odd2", "--transcript", dir + "/s.jsonl"}, adjudUnverifiedCite},
+		{"a dot name with the words and a directory", []string{"--transcript-dir", a.w.Root + "/odd3"}, ""},
+	} {
+		r := a.run("verdict", append([]string{"planning", path}, c.args...)...)
+		want, exit := "pass-suppressed", 0
+		if c.reason != "" {
+			want, exit = "blocked", 1
+		}
+		if r.Exit != exit || r.Values["outcome"] != want || r.Values["blocking_reason"] != c.reason {
+			t.Errorf("%s: %+v\n%s", c.name, r, r.PrintedErr)
+		}
 	}
 }

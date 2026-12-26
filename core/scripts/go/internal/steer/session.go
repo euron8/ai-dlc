@@ -13,7 +13,7 @@ import (
 func SessionKind(w base.World, path string) (SessionFacts, error) {
 	data, err := w.FS.ReadFile(path)
 	if err != nil {
-		return SessionFacts{}, fmt.Errorf("the transcript %s cannot be read: %w", path, err)
+		return SessionFacts{}, fmt.Errorf("the transcript %s cannot be read: %w", base.ShownName(path), err)
 	}
 	return SessionKindOf(data), nil
 }

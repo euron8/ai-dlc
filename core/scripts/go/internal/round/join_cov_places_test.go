@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/seal"
 )
@@ -24,6 +25,7 @@ func joinCovTestLinked(t *testing.T, root string) string {
 // Must-not 26, 48: a project reached through a link is the same project, and a cited file is the ledger's file in
 // every spelling of its place, and in no other.
 func TestJoinCovLinkedRoot(t *testing.T) {
+	basetest.Beside(t)
 	const file = "/planning-artifacts/s7/tree/a.md"
 	for _, c := range []struct {
 		name string
@@ -92,6 +94,7 @@ func TestJoinCovLinkedRootDocument(t *testing.T) {
 
 // Must-not 48: a join run in a second worktree of a repository reads and writes that worktree alone.
 func TestJoinCovSecondWorktree(t *testing.T) {
+	basetest.Beside(t)
 	s := joinTestNew(t)
 	git := &joinSeatScene{t: t, w: s.w}
 	git.git(1000, "commit", "-q", "--allow-empty", "-m", "x")
@@ -133,6 +136,7 @@ func TestJoinCovSecondWorktree(t *testing.T) {
 
 // Must-not 21: a document is the file it is named as; a link to it is another name.
 func TestJoinCovDocumentLink(t *testing.T) {
+	basetest.Beside(t)
 	t.Run("a link to the document that was split", func(t *testing.T) {
 		s := joinDocTestNew(t)
 		s.repaired()

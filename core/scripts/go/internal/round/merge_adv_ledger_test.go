@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 const (
@@ -67,6 +69,7 @@ func (c mergeAdvLedgerTestRow) with(t *testing.T) (*mergeAdvMainTestScene, strin
 
 // Must-not 5: a row about something else stops no merge, whatever it holds.
 func TestMergeAdversarialOtherRows(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range mergeAdvLedgerTestOthers {
 		s, _ := c.with(t)
 		if r, out := s.merge(); r.Exit != 0 || !strings.HasPrefix(out, "MERGED: ") {
@@ -88,6 +91,7 @@ func TestMergeAdversarialOtherRows(t *testing.T) {
 
 // Must-not 2, 5: a row the merge reads is plain text, and a ledger is JSON.
 func TestMergeAdversarialOwnRows(t *testing.T) {
+	basetest.Beside(t)
 	const write, spawn, probe = " that this merge reads, and its path, agent_id, ts, root or transcript_path is not plain text",
 		" whose tool_use_id, role or ts is not plain text", " whose tool_use_id is not plain text"
 	for _, c := range []struct {
@@ -124,6 +128,7 @@ func TestMergeAdversarialOwnRows(t *testing.T) {
 // Must-not 9: a snapshot whose bytes are not those of its name joins nothing: the verb says pending, and the
 // merge takes no MAJOR out of the count that blocks.
 func TestMergeAdversarialAlteredSnapshot(t *testing.T) {
+	basetest.Beside(t)
 	for _, altered := range []bool{false, true} {
 		first := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 3).merged()
 		s := mergeAdvMainTestRepaired(t, first, "2", "once").saved()
@@ -152,6 +157,7 @@ func TestMergeAdversarialAlteredSnapshot(t *testing.T) {
 
 // Must-not 2: a meta file is read as strictly as a ledger.
 func TestMergeAdversarialHalfPairMeta(t *testing.T) {
+	basetest.Beside(t)
 	s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 2)
 	one := s.shard("1")
 	one.Metas[one.Agent] = `{"toolUseId":"` + one.ID + `","description":"\ud800"}`

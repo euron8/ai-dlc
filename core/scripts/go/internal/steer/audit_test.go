@@ -509,14 +509,31 @@ func TestHoldsTranscript(t *testing.T) {
 		t.Fatal("an empty or missing directory holds a transcript")
 	}
 	put(t, filepath.Join(dir, "notes.txt"), []byte("x"))
-	if err := os.Mkdir(filepath.Join(dir, "d.jsonl"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	if HoldsTranscript(w, dir) {
 		t.Fatal("a directory of other files holds a transcript")
+	}
+	// A name that opens with a dot does not make a directory a corpus.
+	for _, n := range []string{".x.jsonl", ".jsonl", "..jsonl"} {
+		put(t, filepath.Join(dir, n), nil)
+	}
+	if HoldsTranscript(w, dir) {
+		t.Fatal("a directory whose only transcripts open with a dot holds one")
 	}
 	put(t, filepath.Join(dir, "s.jsonl"), nil)
 	if !HoldsTranscript(w, dir) || HoldsTranscript(w, filepath.Join(dir, "s.jsonl")) {
 		t.Fatal("a directory with a transcript file")
+	}
+	// A directory with a plain transcript name counts when it can be listed, as the shell asks it; a dot name never does.
+	odd := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(odd, ".d.jsonl"), 0o755); err != nil || HoldsTranscript(w, odd) {
+		t.Fatal("a dot-named directory", err)
+	}
+	in := filepath.Join(odd, "d.jsonl")
+	if err := os.Mkdir(in, 0o755); err != nil || !HoldsTranscript(w, odd) {
+		t.Fatal("a directory with a transcript name", err)
+	}
+	w.FS = corpusShut{w.FS, in}
+	if HoldsTranscript(w, odd) {
+		t.Fatal("a directory with a transcript name that cannot be listed")
 	}
 }

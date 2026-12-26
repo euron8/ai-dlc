@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -204,60 +205,74 @@ func mxWorld(t *testing.T, l mxLayout) (base.World, string) {
 // whatever its marker says, in any layout and under any spelling that reaches it. A file sealed before a
 // directory above it became a link, and not changed since, is still admitted by its plain name.
 func TestSealMatrix(t *testing.T) {
+	t.Parallel()
+	// The layouts are apart from one another, each with a project of its own; their counts are added under mu, and
+	// judged once every layout has ended.
+	var mu sync.Mutex
 	reached := map[string]int{}
 	cells, changedCells := 0, 0
 	var names []string
-	for _, l := range mxLayouts() {
-		w, direct := mxWorld(t, l)
-		state := tState(w)
-		spellings := mxSpellings(w.Root, direct)
-		if names == nil {
-			for _, s := range spellings {
-				names = append(names, s.name)
-			}
-		}
-		for _, f := range []string{mxKept, mxChanged, mxRewritten} {
-			want, err := os.Stat(state + "/" + strings.Join(mxShardParts, "/") + "/" + f)
-			if err != nil {
-				t.Fatalf("%s: %v", l.name, err)
-			}
-			for _, s := range spellings {
-				p := s.before + f
-				full := p
-				if !strings.HasPrefix(p, "/") {
-					full = w.Root + "/" + p
-				}
-				cells++
-				if st, err := os.Stat(full); err != nil || !os.SameFile(st, want) {
-					continue // the spelling names no file, or another one, in this layout
-				}
-				reached[s.name]++
-				where := l.name + " | " + s.name + " | " + f
-				got, cerr := Check(w, state, []string{p})
-				adm, aerr := AdmitMarker(w, []string{p})
-				switch f {
-				case mxChanged, mxRewritten:
-					changedCells++
-					if cerr == nil && got[0].Status == StatusMatch {
-						t.Errorf("%s: the comparison answers %s for a file changed after its seal", where, got[0].Status)
-					}
-					if f == mxChanged && aerr == nil && adm[0].Admitted {
-						t.Errorf("%s: the marker of a file changed after its seal is admitted", where)
-					}
-				case mxKept:
-					if s.name != "absolute" && s.name != "relative" {
-						continue
-					}
-					if cerr != nil || got[0].Status != StatusMatch {
-						t.Errorf("%s: the comparison of a file that holds its seal: %v %+v", where, cerr, got)
-					}
-					if aerr != nil || !adm[0].Admitted {
-						t.Errorf("%s: the marker of a file that holds its seal: %v %+v", where, aerr, adm)
-					}
-				}
-			}
-		}
+	for _, s := range mxSpellings("", "") {
+		names = append(names, s.name)
 	}
+	t.Run("layouts", func(t *testing.T) {
+		for _, l := range mxLayouts() {
+			t.Run(l.name, func(t *testing.T) {
+				basetest.Beside(t)
+				w, direct := mxWorld(t, l)
+				state := tState(w)
+				for _, f := range []string{mxKept, mxChanged, mxRewritten} {
+					want, err := os.Stat(state + "/" + strings.Join(mxShardParts, "/") + "/" + f)
+					if err != nil {
+						t.Fatalf("%s: %v", l.name, err)
+					}
+					for _, s := range mxSpellings(w.Root, direct) {
+						p := s.before + f
+						full := p
+						if !strings.HasPrefix(p, "/") {
+							full = w.Root + "/" + p
+						}
+						st, err := os.Stat(full)
+						reaches := err == nil && os.SameFile(st, want)
+						mu.Lock()
+						cells++
+						if reaches {
+							reached[s.name]++
+							if f != mxKept {
+								changedCells++
+							}
+						}
+						mu.Unlock()
+						if !reaches {
+							continue // the spelling names no file, or another one, in this layout
+						}
+						if f == mxKept && s.name != "absolute" && s.name != "relative" {
+							continue // the file that holds its seal is judged by its plain names
+						}
+						where := l.name + " | " + s.name + " | " + f
+						got, cerr := Check(w, state, []string{p})
+						adm, aerr := AdmitMarker(w, []string{p})
+						switch f {
+						case mxChanged, mxRewritten:
+							if cerr == nil && got[0].Status == StatusMatch {
+								t.Errorf("%s: the comparison answers %s for a file changed after its seal", where, got[0].Status)
+							}
+							if f == mxChanged && aerr == nil && adm[0].Admitted {
+								t.Errorf("%s: the marker of a file changed after its seal is admitted", where)
+							}
+						case mxKept:
+							if cerr != nil || got[0].Status != StatusMatch {
+								t.Errorf("%s: the comparison of a file that holds its seal: %v %+v", where, cerr, got)
+							}
+							if aerr != nil || !adm[0].Admitted {
+								t.Errorf("%s: the marker of a file that holds its seal: %v %+v", where, aerr, adm)
+							}
+						}
+					}
+				}
+			})
+		}
+	})
 	// The matrix must have judged something: every spelling reaches the file in some layout, and the plain
 	// names reach all three files in all of them.
 	for _, n := range names {
@@ -276,6 +291,7 @@ func TestSealMatrix(t *testing.T) {
 
 // One row per group of layouts, by name.
 func TestChangedFileBehindALink(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct{ name, linked, spelling string }{
 		{"the planning directory is a link out of the state directory", "plan", "absolute"},
 		{"the shard directory is a link out of the state directory", "shard", "relative"},
@@ -315,6 +331,7 @@ func TestChangedFileBehindALink(t *testing.T) {
 
 // Where a file's rows are kept, and where they cannot be looked up.
 func TestRowsOfAFileBehindALink(t *testing.T) {
+	basetest.Beside(t)
 	shard := strings.Join(mxShardParts, "/")
 	admit := func(t *testing.T, w base.World, file string) Admission {
 		t.Helper()
@@ -609,6 +626,7 @@ func mxProject(t *testing.T, w base.World, name, rel, kept, changed string) stri
 // through the state directory of another project, by a link that stands for the file itself, and with a
 // ledger or a row's directory that cannot be read.
 func TestChangedFileNamedOtherWays(t *testing.T) {
+	basetest.Beside(t)
 	shard := strings.Join(mxShardParts, "/")
 	const part, partKept = "changed.part-1of2.jsonl", "kept.part-1of2.jsonl"
 	refused := func(t *testing.T, w base.World, file, want string) {
@@ -884,6 +902,7 @@ func TestResolverRefusal(t *testing.T) {
 // to its directory, to a directory above it, or to the file, whose target reads through the state
 // directory.
 func TestFileNamedThroughALinkIntoTheStateDirectory(t *testing.T) {
+	basetest.Beside(t)
 	shard := strings.Join(mxShardParts, "/")
 	rest := strings.Join(mxShardParts[1:], "/")
 	refused := func(t *testing.T, w base.World, p string) {
@@ -962,6 +981,7 @@ func TestRowRootSpelledOtherwise(t *testing.T) {
 // The path is spelled under two directories of the ledger's name, and a ".." after a link takes the system
 // to a third one, which holds the file and has no row for it.
 func TestInnerStateDirectorySpelledOnly(t *testing.T) {
+	basetest.Beside(t)
 	shard, out := strings.Join(mxShardParts, "/"), record.OutputName
 	for _, c := range []struct {
 		name string

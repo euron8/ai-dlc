@@ -32,7 +32,7 @@ const mergeLeadWait = 10 * time.Second
 // name is the fault, and otherwise says git names no such directory there.
 func MergeLeadPath(w base.World, repo, name string) (string, error) {
 	if _, _, ok := MergeLeadNameSplit(name); !ok {
-		return "", fmt.Errorf("'%s' %w", name, ErrMergeLeadName)
+		return "", fmt.Errorf("'%s' %w", base.ShownName(name), ErrMergeLeadName)
 	}
 	_, at, err := base.PhysicalPathAsked(w.FS, w.Cwd, repo)
 	if err != nil {
@@ -43,7 +43,7 @@ func MergeLeadPath(w base.World, repo, name string) (string, error) {
 		return "", err
 	}
 	if !st.IsDir {
-		return "", fmt.Errorf("%s is not a directory", repo)
+		return "", fmt.Errorf("%s is not a directory", base.ShownName(repo))
 	}
 	out := w.Run(base.Cmd{Dir: at, Argv: []string{"git", "rev-parse", "--git-common-dir"}, Unset: mergeLeadGitUnset})
 	if out.Err != nil {
@@ -51,7 +51,7 @@ func MergeLeadPath(w base.World, repo, name string) (string, error) {
 	}
 	common := strings.TrimRight(string(out.Stdout), "\n")
 	if out.Exit != 0 || common == "" {
-		return "", fmt.Errorf("%s is not in a git repository", repo)
+		return "", fmt.Errorf("%s is not in a git repository", base.ShownName(repo))
 	}
 	if !strings.HasPrefix(common, "/") {
 		if _, common, err = base.PhysicalPathAsked(w.FS, at, common); err != nil {
@@ -72,7 +72,7 @@ func MergeLeadLock(path string) base.LockSpec {
 func MergeLeadRead(w base.World, path string) ([]byte, error) {
 	data, err := w.FS.ReadFile(path)
 	if err == nil && bytes.IndexByte(data, 0) >= 0 {
-		return nil, fmt.Errorf("%s %w", path, ErrMergeLeadZero)
+		return nil, fmt.Errorf("%s %w", base.ShownName(path), ErrMergeLeadZero)
 	}
 	return data, err
 }

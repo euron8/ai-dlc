@@ -195,6 +195,7 @@ func (s *mergeAdvMainTestScene) owe(keys ...string) {
 
 // Must-not 1, 5, 6, 7, 9, 10: a pass after others.
 func TestMergeAdversarialSeries(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range mergeAdvMainTestPairs() {
 		s := c.Build(t)
 		if c.Exit != 0 {
@@ -235,6 +236,7 @@ var (
 // Must-not 5, 6: a pass merged before a line was written is not changed by a merge; one that lacks half of
 // what was written together is another file.
 func TestMergeAdversarialOlderPass(t *testing.T) {
+	basetest.Beside(t)
 	for _, keys := range [][]string{nil, mergeAdvMainTestNoRepair, mergeAdvMainTestNoParts, append(append([]string{}, mergeAdvMainTestNoRepair...), mergeAdvMainTestNoParts...)} {
 		s := mergeAdvMainTestOlder(t, keys...)
 		was := s.tree()
@@ -251,6 +253,7 @@ func TestMergeAdversarialOlderPass(t *testing.T) {
 // Must-not 7, 14: the map printed is the one the merge demands, in both layouts; and the part of it a later
 // pass owes.
 func TestMergeMap(t *testing.T) {
+	basetest.Beside(t)
 	for _, mode := range []string{mergeAdvDeriveFiles, mergeAdvDeriveDocument, mergeAdvDeriveSubject} {
 		s := mergeAdvMainTestNew(t, mode, "1", 3)
 		s.save()
@@ -370,6 +373,7 @@ func TestMergeMap(t *testing.T) {
 
 // Must-not 3, 14: what is not the directory, the subject or the document that was named.
 func TestMergeAdversarialPlaces(t *testing.T) {
+	basetest.Beside(t)
 	files := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 2).saved()
 	document := mergeAdvMainTestNew(t, mergeAdvDeriveDocument, "1", 0).saved()
 	subject := mergeAdvMainTestNew(t, mergeAdvDeriveSubject, "1", 0).saved()

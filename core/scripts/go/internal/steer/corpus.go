@@ -23,8 +23,9 @@ type Corpus struct {
 	Dir        string
 }
 
-// HoldsTranscript says whether a directory is a corpus: it holds at least one transcript file that can be
-// read. A directory of other files is as blind as an empty one.
+// HoldsTranscript says whether a directory is a corpus: whether it holds a name ending in .jsonl that can be read
+// and does not open with a dot. A directory of that name counts, though nothing is read from it, so a caller with a
+// second place does not go on to it. A dot-named file is read as a member of a directory that counts by another.
 func HoldsTranscript(w base.World, dir string) bool {
 	if dir == "" {
 		return false
@@ -37,14 +38,20 @@ func HoldsTranscript(w base.World, dir string) bool {
 		return false
 	}
 	for _, n := range names {
-		if !strings.HasSuffix(n, transcriptSuffix) {
+		if strings.HasPrefix(n, ".") || !strings.HasSuffix(n, transcriptSuffix) {
 			continue
 		}
 		p := under(dir, n)
-		if st, err := w.FS.Stat(p); err != nil || st.IsDir {
+		st, err := w.FS.Stat(p)
+		if err != nil {
 			continue
 		}
-		if _, err := w.FS.ReadTail(p, 0); err == nil {
+		if st.IsDir {
+			_, err = w.FS.ReadDir(p)
+		} else {
+			_, err = w.FS.ReadTail(p, 0)
+		}
+		if err == nil {
 			return true
 		}
 	}
@@ -117,17 +124,17 @@ func (c Corpus) open(w base.World, since bound) (opened, error) {
 	if c.Transcript != "" {
 		st, err := w.FS.Stat(c.Transcript)
 		if err != nil || st.IsDir {
-			return opened{}, fmt.Errorf("the transcript %s cannot be read", c.Transcript)
+			return opened{}, fmt.Errorf("the transcript %s cannot be read", base.ShownName(c.Transcript))
 		}
 		return opened{id: absolute(w, c.Transcript), beside: besideOf(c.Transcript), single: true,
 			files: []string{c.Transcript}, mtimes: map[string]int64{c.Transcript: st.ModTime.UnixMilli()}}, nil
 	}
 	if st, err := w.FS.Stat(c.Dir); err != nil || !st.IsDir {
-		return opened{}, fmt.Errorf("the transcript directory %s cannot be read", c.Dir)
+		return opened{}, fmt.Errorf("the transcript directory %s cannot be read", base.ShownName(c.Dir))
 	}
 	names, err := w.FS.ReadDir(c.Dir)
 	if err != nil {
-		return opened{}, fmt.Errorf("the transcript directory %s cannot be read: %w", c.Dir, err)
+		return opened{}, fmt.Errorf("the transcript directory %s cannot be read: %w", base.ShownName(c.Dir), err)
 	}
 	o := opened{id: absolute(w, c.Dir), beside: c.Dir, mtimes: map[string]int64{}}
 	sort.Strings(names)
@@ -195,7 +202,7 @@ func (rd *reader) read(path string) (*member, error) {
 	}
 	data, err := rd.w.FS.ReadFile(path)
 	if err != nil {
-		err = fmt.Errorf("the transcript %s cannot be read: %w", path, err)
+		err = fmt.Errorf("the transcript %s cannot be read: %w", base.ShownName(path), err)
 		rd.failed[path] = err
 		return nil, err
 	}

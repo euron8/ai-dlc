@@ -57238,3 +57238,83 @@ Step: n/a
 Provenance: batch 286, found by ai-dlc-c8 in its own module runs; id allocated by lead ai-dlc-manager.
 
 verify: manual
+## BL-1469 — the Go finds the time of a dispatch wherever the shell does
+
+**LANDED (v0.1460.0).** Batch 286. The Go resolver of a dispatch time gives the time the shell gives, or a refusal whose one word says which kind it is.
+
+Filed 2026-12-26 (batch 286), a DEFECT. Owner: `core/scripts/go/internal/round/` (the `wait_dispatch*` files).
+
+`round.WaitDispatchTime` declined an id for which `wait-for-deliverable.sh --dispatch-ts` prints a time, in words that also stand for a dispatch of another session. A check of the snapshot's in-flight rows that is built on it would have skipped rows the shell judges.
+
+Goal, one done condition: for each input the shell gives a time for, the resolver gives that time or a reason that cannot be read as "a dispatch of another session".
+
+1. BUILT. The time is given for an agent id, or a meta file, in other letters where the disk opens it; for the one ledger row in the writers' own spelling beside a line that names the same id another way; for `<name>@` and `<name>@<a>@<b>`; with the lead's transcript gone and its teammates' directory there; with the session's files under one directory named for another project; and with the teammates in the directory `AI_DLC_TEAMMATE_DIR` names.
+2. BUILT. A refusal carries `Cause`. New words: `no-session`, `named` (a teammate started by name: ask for it as `<name>@<team>`), `meta-file` (a teammate's meta file that is damaged, oddly spelled or no text), `unsure` (a time is there, in a damaged or oddly spelled record), `many-times` (two directories of teammates give two times).
+3. BUILT. Refused on purpose where the shell gives a time (lead ai-dlc-manager's ruling for the ledger rows), each with a word of its own kind. `damaged-row`: the one ledger row for the id is, for example, cut short, has text after it or a byte-order mark before it, or holds a byte that is no text. `time`: that row holds, for example, two times, a day that does not exist, a time before 1970, or text after the time's `Z`. Also refused: a meta file cut short, a NUL byte in any teammate's meta file for a dispatch without a row (but see 6), a lead's line that is cut short, is a side line or holds two timestamps, and one session id under two directories (but see 7).
+4. BUILT. A time that rests on the session's teammates is given only where one directory of them is found and gives that time: a directory named by `AI_DLC_TEAMMATE_DIR` that does not give that time refuses it, and so does a second directory of the session where that variable is not set. A dispatch id with a ledger row of its own rests on none.
+5. BUILT. `round wait --dispatch` goes by its own stricter reading, which is unchanged; each row of the table asks it too.
+6. BUILT (lead's ruling). A dispatch without a row, beside a teammate's meta file that holds a NUL byte, is `no-row` when the lead's transcript can be read and does not name it: this session did not make it. Refused as before: the transcript names it, on a line that is cut short or oddly spelled too, or cannot be read, or the damaged file itself names it. An id that stands in a text the transcript quotes does not count.
+7. BUILT (lead's ruling). With one session id under two directories, an id that every one of them says is absent is answered as absent; a time or a damaged record in one of them refuses it. A link to nothing that stands for the session's `subagents` directory or for its transcript counts as such a directory; for the transcript that is stricter than the shell.
+8. BUILT (lead's ruling). A directory of transcripts that cannot be looked into is passed over beside exactly one place of the session, and the answer names it in `Note`, with a time or without one. Beside none, or two, and where the session's transcript or its own directory is seen in there, it refuses.
+
+Limits: nothing calls the Go yet. An id that holds a byte other than an ASCII letter, a digit, `_`, `@`, `.` or `-` is `bad-id`. Where `AI_DLC_TEAMMATE_DIR` is not set, nothing is looked up for a session id that holds one or opens with a dot. A second session of the same id in a directory that is passed over (8) is not seen; the answer names that directory. The time is compared with the shell's on this system's disk and tools; on a disk that opens a name by its stored letters alone the rows on letters skip.
+
+Step: n/a
+
+Provenance: batch 286, found by the reader of Go unit C5 and measured by ai-dlc-ec; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1467 — a directory whose only transcripts have hidden names counted as a transcript corpus in Go
+
+**LANDED (v0.1460.0).** Batch 286. Whether a directory holds a transcript is asked as the shell asks it: a name that opens with a dot does not count, and a directory with a plain transcript name does.
+
+Filed 2026-12-26 (batch 286), a DEFECT of landed Go. Owner: `core/scripts/go/internal/steer/corpus.go` (`HoldsTranscript`).
+
+The shell asks `"$1"/*.jsonl` whether a directory holds a transcript (`steer_dir_has_transcript`), and that glob passes over a name that opens with a dot. `HoldsTranscript` took every name ending in `.jsonl`. For a directory whose only transcripts have such names the shell answers that no transcript was given; the Go read them. `check adjudication verdict` then let a suppression or a waiver excuse a failed check on words found only there, exit 0 where the shell rule blocks the gate. The glob also gives a directory whose name ends in `.jsonl`, and `[ -r ]` holds for it; `HoldsTranscript` passed over it. The verdict then went on to the directory of the `--transcript` file and could take the words there, where the shell stays with the first place and finds nothing.
+
+The answers now: a directory whose only transcripts have dot names, named with `--transcript-dir` or as the place of the `--transcript` file, is passed over, and the next place is asked, as in the shell. A dot name is still read as a member of a directory that holds another transcript, and when `--transcript` names it itself and no other transcript stands beside it. A directory with a plain transcript name that can be listed makes the directory above it a corpus; nothing is read from it, so alone it covers nothing. Where a directory holds only dot-named transcripts and one cannot be read, the Go still makes `check adjudication verdict` cover nothing, where the shell passes over it.
+
+With it, the errors package `steer` makes with a path in them, and the two of `record/dec_hist.go`, quote a name that holds a control character (BL-1459 item 5(a), for those files).
+
+Another softer answer in landed Go is fixed here: `sprint check` and `sprint derive` (`record/sprint_check.go`) read a `--sprint` number past 64 bits as 9223372036854775807, so a status file with that sprint was taken for the one asked for. Such an argument is now refused, exit 2. A status file whose own number is past 64 bits is still read as one with no sprint key.
+
+Tests: `TestHoldsTranscript`, `TestADotTranscriptIsReadBesideAnother`, `TestAdjudDotTranscripts`, `TestCorpusErrorsAreOneLine`, `TestDecHistRead`, `TestSprintStoryNumberTooLarge`.
+
+Step: n/a
+
+Provenance: batch 286, found by ai-dlc-78 running both programs; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1468 — answers softer than the shell's in the Go of package record: numbers too large to hold, text after a zero byte, a brief's closing slash, the window's spelling
+
+**LANDED (v0.1460.0).** Batch 286. The Go of package record refuses a number it cannot hold; it took such a number for the largest one, or its key for absent. A timed decision is held wherever a line that the shell ends at a zero byte would hold it. A brief named with a slash at its end is read, and a context window is read as the shell reads it, but for the spellings item 10 names.
+
+Filed 2026-12-26 (batch 286). DEFECT. Owner: `core/scripts/go/internal/record`, files `sprint_*.go`, `gatelog_log_decide.go`, `part_map_decide.go`, `dec_*.go`, `gatelog_metrics_decide.go`, `brief_lines.go`, `window_decide.go` and `merge_lead.go`. Found by ai-dlc-14, by reading; items 5 and 10 by ai-dlc-ec and its reader, items 7 and 8 by the reader of ai-dlc-94 and this release's own, item 9 by the reader of ai-dlc-01.
+
+A number of more than 64 bits was converted with its error dropped, so it read as 9223372036854775807. A status file whose own `sprint:` was that large read as a file with no sprint key: `sprint check` and `sprint derive` with `--sprint` then took it for the named sprint, and a freeze that also holds a `development_status:` key was taken for a planner's file. The number after 9223372036854775807 came out negative. `sprint-status.sh` reads such a number exactly and never takes it for another.
+
+Goal, one done condition: no reader of package record answers from a sprint number or a count it could not read, no timed decision is released where `timed-decision.sh` holds it for a zero byte, a brief the dispatch guard reads is read or its path refused with an error, and a window `ai-dlc-window.sh` reads has the same value but for the spellings item 10 names.
+
+1. BUILT. A status file: `sprint:` and the number of a housekeeping block. Each verb refuses such a view that it reads (`sprint edges` reads the implementation view alone), and so does each reader of a view, a freeze or a view at a commit. The refusal is exit 2, names the file and the number, and writes nothing. 9223372036854775807 itself is refused too, because it has no next number; `sprint roll --sprint` takes no such target.
+2. BUILT. A story file's `layered_ac_count`: `live_ops` or `manual_operator` too large, or a sum too large, ends `sprint check` with exit 2 for a done story whose entry has no `deferred_acs`; with that field the counts are not read. A count that is neither of the two is not read.
+3. BUILT. A gate log entry: the section stays an entry, its `Sprint` is -1 and `SprintErr` says why. No verb reads that number yet.
+4. BUILT. A part map: a row count too large is refused at its own line. It was refused before, for a count that differs from the rows.
+5. BUILT. `merge_lead.go`, the part of BL-1459 item 5(a) for a story's lead record: the four errors it makes print the path, or the refused name, through `base.ShownName`. So do the refusals of items 1 and 2.
+6. BUILT. `ruling lookup`: a matching ruling whose `expires:` sprint is too large is exit 2, unless a ruling before it is in force. It was passed over, as `standing-rulings.sh` does, and a later ruling could be given in its place.
+7. BUILT. The entry of a timed decision: every line is read up to its first zero byte, its header and each field. `**Reversible:**` with the undo command after the byte counted as an undo command. `DecEntryInsert` finds the entry by the same reading. `proceed --release RESOLVE <header>` compares the whole header line, as `grep -x` does there. The last gate time of `gate-metrics.jsonl` is read up to the byte too: a later time behind it hid a decision from `decision arm`.
+8. BUILT. The operator's histories: when either holds a zero byte they are read twice, by whole lines and by lines cut at that byte (count, fences, quoted entries, end of a heading), and an entry that either reading finds is an entry. The tag line is cut in both. A body keeps its bytes, so a reply with text after such a byte is not taken for the recommended literal, where the shell takes it.
+9. BUILT. `BriefExpand`: the slashes at the end of the path a prompt's `Brief:` line names are dropped, as `basename` drops them in `ai-dlc-dispatch-guard.sh`. It answered no brief, and the lines inside went unread. A path that holds a zero byte is an error here; the guard drops the byte and reads the file.
+10. BUILT. `WindowParse`: before a last `k` or `m` the number at the head of the text counts, as awk reads it in `ai-dlc-window.sh`: `400kk`, `1e3k`, `0x190k`, and 0 where there is none. A number too large is the largest one, as there, and in no range. It was no window, so a default stood in its place. An awk escape in such a value (`40\060k`) ends the number here and is a digit there, and white space that only a UTF-8 locale knows is dropped here in every locale, where the shell in the C locale keeps it. The Kelvin sign is a k here in every locale, where the shell in the C locale reads no window. Bytes that are not UTF-8 are text here; the shell's `tr` stops at them in a UTF-8 locale.
+
+BL-1467 refused a `--sprint` argument that is too large. That entry's limit, a status file whose own number is past 64 bits is read as one with no sprint key, ends with item 1. Its test gave a status file the number 9223372036854775807, which item 1 refuses; it now gives 9223372036854775806.
+
+`sprint check` and `sprint derive` with `--sprint` and no `--story` print this refusal on standard output, where their verdicts stand.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

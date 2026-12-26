@@ -96,6 +96,7 @@ func tFault(t *testing.T, name string, err error, cause string) {
 var bothLayouts = [][]basetest.Option{nil, {basetest.Installed()}}
 
 func TestCheck(t *testing.T) {
+	basetest.Beside(t)
 	for _, opts := range bothLayouts {
 		w, _ := basetest.World(t, opts...)
 		state := tState(w)
@@ -360,6 +361,7 @@ func tQuiet(t *testing.T, w base.World) base.World {
 }
 
 func TestRecord(t *testing.T) {
+	basetest.Beside(t)
 	for _, opts := range bothLayouts {
 		w, _ := basetest.World(t, opts...)
 		state := tState(w)
@@ -595,6 +597,7 @@ func tReviewShard(wt, name string) string {
 func tReviewRel(name string) string { return tReview + "s3/shards/1-code-review-abc123def456/" + name }
 
 func TestReviewShard(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	wt := tWorktree(t, w)
 	const mark = seatMarker + "review code-reviewer"
@@ -864,6 +867,7 @@ func tAdmit(t *testing.T, w base.World, file string) Admission {
 }
 
 func TestAdmitMarker(t *testing.T) {
+	basetest.Beside(t)
 	for _, opts := range bothLayouts {
 		w, _ := basetest.World(t, opts...)
 		roles := filepath.Join(w.Root, "core", "team-roles")
@@ -1020,6 +1024,7 @@ func TestReplacedRows(t *testing.T) {
 
 // Twenty processes appending at once leave twenty whole rows: each append is one write, and needs no lock.
 func TestTwentyAppends(t *testing.T) {
+	basetest.Beside(t)
 	const stateVar, fileVar, nVar = "SEAL_TEST_STATE", "SEAL_TEST_FILE", "SEAL_TEST_N"
 	if state := os.Getenv(stateVar); state != "" {
 		w, _ := basetest.World(t)
@@ -1221,6 +1226,7 @@ func TestCheckUnplaceable(t *testing.T) {
 
 // A role file or a marked file that exists and cannot be read admits nothing.
 func TestAdmitUnreadable(t *testing.T) {
+	basetest.Beside(t)
 	if os.Geteuid() == 0 {
 		t.Skip("every file is readable to this user")
 	}
@@ -1348,6 +1354,7 @@ func TestRecordToolStateIsALink(t *testing.T) {
 // sealed set, and a spelling with a ".." in it is placed as the plain spelling of the same file is;
 // whether its row is found is not asserted here (TestSealMatrix asserts it).
 func TestAdmitThroughLinks(t *testing.T) {
+	basetest.Beside(t)
 	bare := seatMarker + "step-3 adversary shard=a"
 	closed := func(t *testing.T, w base.World) {
 		tPut(t, filepath.Join(w.Root, "core", "team-roles", "adversary.md"), "Run "+oldMarkText+"<shard> when done.\n")
