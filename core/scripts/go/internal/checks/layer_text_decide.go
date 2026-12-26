@@ -74,17 +74,18 @@ func LayerShadowParts(value string) []LayerPart {
 type LayerArm int
 
 const (
-	LayerArmNone    LayerArm = iota // no heading
+	LayerArmNone    LayerArm = iota // no heading, or one that an anchor with a tab does not name for sure
 	LayerArmForward                 // a heading holds the anchor
 	LayerArmReverse                 // the anchor holds a heading, so it would stand for that whole section
 )
 
 var layerAnyHead = regexp.MustCompile(`^#{2,6}[ \t]+`)
 
-// LayerAnchorArm says how an anchor meets the headings of a text, and for a reverse one which heading.
+// LayerAnchorArm says how an anchor meets the headings of a text, and for a reverse one which heading. An anchor with
+// a tab is never forward: the shell ends an `extends:` at the tab, and what is before it may name nothing.
 func LayerAnchorArm(anchor, text string) (arm LayerArm, heading string) {
 	want := LayerNorm(anchor)
-	if want == "" || strings.Contains(anchor, "\t") { // a tab ends an anchor, and what is before it names nothing for sure
+	if want == "" {
 		return LayerArmNone, ""
 	}
 	for _, l := range strings.Split(text, "\n") {
@@ -94,6 +95,9 @@ func LayerAnchorArm(anchor, text string) (arm LayerArm, heading string) {
 		}
 		h := LayerNorm(l[len(m):])
 		if h != "" && strings.Contains(h, want) {
+			if strings.Contains(anchor, "\t") {
+				return LayerArmNone, ""
+			}
 			return LayerArmForward, ""
 		}
 		// a heading of three letters is in almost any anchor

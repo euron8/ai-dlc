@@ -19,6 +19,45 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1463.0] - 2026-12-26
+
+### No Go test starts Python any more (BL-1482)
+
+- For a project with AI/DLC installed: an update delivers changed Go test files under `scripts/ai-dlc/go/`, with 232 KB of recorded test data. No program, step, role, hook or setting changes.
+- What was wrong: the Go source is to need no Python, and four of its tests still started it through a shipped script: three that compare `record gate-slice` with the script it replaces, and the one that installs into an empty project.
+- What changed: the three compare with the script's recorded answers, byte for byte, on a kept copy of the gate file; the gate file as it is now is still planned in every form. The fourth still runs the real installer, with a stand-in that answers its one question about the Python version and refuses any other call.
+- What is narrower: that the Go and the script print the same is no longer checked again on each edit of the gate file or of the script. Whoever changes what `gate-slice.sh` prints while it is still in use changes the Go and its recorded answers too.
+
+### Three Go commands treat a program's left-running child as the shell does; nothing calls them yet (BL-1485)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; the shell programs stay what runs.
+- What was wrong: when a program ends and leaves a child running, the Go went on reading its output for up to two seconds. `story integrate --suite` therefore passed a suite that shows no passing test, when a child it left running printed a pass line within that time; `sprint-integration-check.sh` refuses the same suite. `session admit --capture` recorded such a line as the suite's result.
+- What changed: in both, the suite writes its log itself, and the log is judged as it stands when the suite ends.
+- `story transition --worktree` shows what the project's commit hooks print, also when the commit is made.
+- BL-1485 holds the limits and the four commands still to change.
+
+### A layer entry's anchor that holds a tab and a whole heading is answered with that heading; nothing calls it yet (BL-1492)
+
+- For a project with AI/DLC installed: an update delivers two changed Go files under `scripts/ai-dlc/go/`. No program, step, role, hook or setting changes, and the shell check stays what a project runs.
+- What changed in the Go: a `shadows:` or `extends:` anchor that holds a tab and contains a whole heading is answered with that heading, as the same anchor with a blank is. `check layer-entries` refuses the same entries as before; its sentence now names the heading. The update engine's layer rows, which are not in this release, take their report of a loose anchor from this answer.
+- Still open in BL-1492: an anchor with a backslash, and one with a Kelvin sign.
+
+### The push program is built in Go: the rules a push runs, the project's own tests and the record of how the push ended; nothing calls it yet (BL-1433)
+
+- For a project with AI/DLC installed: nothing changes in what runs. The push hook stays as it is until the cutover puts the prepared hook file in its place.
+- `ai-dlc-push` runs one written table of rules for each layout, all of them whatever the others answered. In an installed project it then runs the project's own tests and records GREEN, BLOCKED or REFUSED for the commit checked out where the push started. A push that only deletes ends after the first rule and records nothing. A rule that cannot run, that panics, or that skips for a reason its row does not declare stops the push.
+- The project's own tests run twelve at once (`AI_DLC_FIXTURE_JOBS` changes that), each from the project's root with empty input and a temporary directory of its own. A test that writes nothing for ten minutes, on its output or in that directory, is stopped, and when that is all that is wrong the push is REFUSED, which means push once more. The output of each test that failed is kept in the same failure log, the last 4 MiB of each.
+- What changes for a project at the cutover: every one of its tests runs on every push, where today one whose inputs did not change is skipped, so its pushes may take longer, by how much is unknown until a real push is timed; its shell scripts are no longer checked for syntax; a test with an `inputs.decl` runs without a sandbox; the ten minutes are clock time, where today a loaded machine stretches them; a test directory that cannot be read, or a link in its place that leads to itself, stops the push; a test directory carrying a name AI/DLC once shipped is named on every push and not run; and a project with no test of its own passes.
+- A push stops with a BLOCKED line in the record also when the program cannot be built or started, or is ended before it has recorded its answer: the prepared hook file writes that one line. An interrupted push (HUP, INT or TERM) is refused and leaves no line. The program records last of all, so no push leaves two lines.
+- A push that is refused names `ai-dlc session handoff-blocked`, the command a pipeline agent runs next.
+- Not built: the hook cutover. The prepared push hook goes in together with the one hook file and the settings that register it, because the push stops a project that still registers the shell hooks.
+
+### The Go test kit can hold a test to an old script's recorded answers (BL-1486)
+
+- For a project with AI/DLC installed: an update delivers two Go files of the test kit under `scripts/ai-dlc/go/`. No program, step, role, hook or setting changes.
+- Why: the release that deletes the old shell scripts would leave the Go tests that run them failing, or skipping for ever, which reads as a pass. Those tests are moved onto recorded answers one package at a time; this is the one reader they share.
+- What it does: `basetest.Kept` fails a test that asks anything but the recorded questions, in their order, all of them, or whose file holds another number of answers than the test states. No test uses it yet.
+
 ## [0.1462.0] - 2026-12-26
 
 ### A Go verb can refuse a caller whose GIT_DIR is not the project's; nothing calls it yet

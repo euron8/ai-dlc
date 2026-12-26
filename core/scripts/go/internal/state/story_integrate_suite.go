@@ -10,21 +10,6 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// storyIntegrateLog writes a running suite's output to its log as it comes. One log takes both streams, so
-// their order is kept.
-type storyIntegrateLog struct {
-	fsys base.FS
-	path string
-	err  error // the first write that failed
-}
-
-func (l *storyIntegrateLog) Write(p []byte) (int, error) {
-	if l.err == nil {
-		l.err = l.fsys.Append(l.path, p, 0o644)
-	}
-	return len(p), nil // the suite runs to its own end; the failed log is reported after it
-}
-
 // unfinished has an earlier run's summary say that the suite has not finished, when this run ends before it comes
 // to the suite. Nothing is written while the run goes on: the file can be one a merge changes, or adds. It is
 // called before the merges give their own undoing to AtExit, so that it writes after that has put the tree back.
@@ -50,8 +35,10 @@ func (r *storyIntegrateRun) unfinished() error {
 	return nil
 }
 
-// suite runs the suite once, with no time limit, and writes its summary. The full log is kept, outside the
-// tree, only where the summary cannot say what happened.
+// suite runs the suite once, with no time limit, and writes its summary. The suite writes both its streams into
+// the log itself, in their order, and the log is judged as it stands when the suite has ended: what a child it
+// left running prints later is no part of the answer. The full log is kept, outside the tree, only where the
+// summary cannot say what happened.
 func (r *storyIntegrateRun) suite() error {
 	if r.a.Suite == "" {
 		return nil
@@ -75,21 +62,17 @@ func (r *storyIntegrateRun) suite() error {
 		}
 	}
 	defer remove(r.w)
-	r.w.AtExit(func(w base.World) { remove(w) }) // a signal ends the run without the line above
-	log := &storyIntegrateLog{fsys: r.w.FS, path: path}
-	if log.Write(nil); log.err != nil { // the file is there before the suite starts
-		return fmt.Errorf("the suite's log cannot be written: %w", log.err)
+	r.w.AtExit(func(w base.World) { remove(w) })               // a signal ends the run without the line above
+	if err := r.w.FS.WriteFile(path, nil, 0o644); err != nil { // the file is there before the suite starts
+		return fmt.Errorf("the suite's log cannot be written: %w", err)
 	}
-	out := r.w.Run(base.Cmd{Dir: r.top, Argv: []string{"bash", "-c", r.a.Suite}, Stdout: log, Stderr: log})
+	out := r.w.Run(base.Cmd{Dir: r.top, Argv: []string{"bash", "-c", r.a.Suite}, OutputFile: path})
 	if out.Err != nil {
 		return fmt.Errorf("the suite did not run: %w", out.Err)
 	}
-	if log.err != nil {
-		return fmt.Errorf("the suite's log cannot be written: %w", log.err)
-	}
 	text, err := r.w.FS.ReadFile(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("the suite's log cannot be read: %w", err)
 	}
 	s := storyIntegrateReadSuite(out.Exit, string(text))
 	keep.Store(s.keepLog())

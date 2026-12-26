@@ -393,17 +393,22 @@ func TestSessionCaptureTail(t *testing.T) {
 	}
 }
 
-// sessionTestFull is a file system on which nothing more can be appended.
-type sessionTestFull struct{ base.FS }
+// sessionTestNoLog is a file system that cannot read a suite's log.
+type sessionTestNoLog struct{ base.FS }
 
-func (sessionTestFull) Append(string, []byte, uint32) error { return errors.New("no space left") }
+func (s sessionTestNoLog) ReadFile(p string) ([]byte, error) {
+	if strings.Contains(p, "/logs/suite-") {
+		return nil, errors.New("input/output error")
+	}
+	return s.FS.ReadFile(p)
+}
 
-// A log that lost lines is no evidence: the suite's exit is said and no capture is written.
-func TestSessionAdmitLogFull(t *testing.T) {
+// A log that cannot be read is no evidence: the suite's exit is said and no capture is written.
+func TestSessionAdmitLogUnread(t *testing.T) {
 	w, c, _, _ := sessionTestAdmit(t)
-	w.FS = sessionTestFull{w.FS}
+	w.FS = sessionTestNoLog{w.FS}
 	r := SessionAdmit(w, []string{"--capture", "run.txt", "--", "echo", "x"})
-	if r.Exit != 2 || !strings.Contains(c.Stdout(), "SUITE-EXIT 0") || !strings.Contains(c.Stderr(), "no space left") {
+	if r.Exit != 2 || !strings.Contains(c.Stdout(), "SUITE-EXIT 0") || !strings.Contains(c.Stderr(), "input/output error") {
 		t.Errorf("%+v %q %q", r, c.Stdout(), c.Stderr())
 	}
 	if syncTestExists(w, "run.txt") {

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# The push hook of a project with AI/DLC installed. git starts it before it sends anything; a non-zero exit
+# stops the push. It runs the push program of the tree being PUSHED, wherever this file itself lies, and
+# hands it git's two arguments and git's ref lines untouched. Every rule is the program's.
+# The program answers 0 or 1 and records the answer itself, last of all. Any other exit means that it was not
+# built, not found, killed, or did not get as far as recording an answer: then this file records one BLOCKED line for the commit
+# checked out, in the record the program would have written, and refuses the push. An interrupted push (HUP,
+# INT or TERM) is refused and leaves no line.
+pph_main() {
+  local top rc name entry record head
+  # bash 3.2 keeps text that a closed output refused and writes it into the next output it opens, a $( ) too. A
+  # hook that sources this file may have left some on its output: that goes nowhere.
+  echo > /dev/null 2>&1
+  top="$(git rev-parse --show-toplevel)" && [ -n "$top" ] || {
+    echo "pre-push: git names no working tree here, so nothing can be judged; the push is refused" >&2
+    exit 1
+  }
+  name="ai-dlc"
+  entry="$top/scripts/$name/go/$name-push"
+  rc=0
+  if [ -t 0 ]; then
+    ( cd "$top" || exit 2; AI_DLC_PROJECT_ROOT="$top" exec "$entry" "$@" ) < /dev/null || rc=$?
+  else
+    ( cd "$top" || exit 2; AI_DLC_PROJECT_ROOT="$top" exec "$entry" "$@" ) || rc=$?
+  fi
+  [ "$rc" -ne 0 ] || return 0
+  case "$rc" in
+    1|129|130|143) ;;
+    *)
+      # The record comes first: text a closed output refused would else be written into the record by bash 3.2.
+      head="$(git -C "$top" rev-parse --verify -q HEAD)" \
+        && record="$(git -C "$top" rev-parse --path-format=absolute --git-common-dir)" \
+        && printf '%s BLOCKED %s\n' "$(date +%s)" "$head" >> "$record/ai-dlc-prepush-refusals" \
+        || echo "pre-push: refusal record not written" >&2
+      printf '\npre-push: BLOCKED. The push program gave no answer (exit %s); the lines above say why.\n\n' "$rc"
+      ;;
+  esac
+  exit "$rc"
+}
+# Sourced, this file only defines pph_main; started as a program, it runs it.
+# A shim itself named pre-push that sources this file still gets the gate: a red push ends the shim, a green one returns to it.
+[ "${BASH_SOURCE[0]}" = "$0" ] || [ "${0##*/}" != pre-push ] || { pph_main "$@"; return; }
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+pph_main "$@"

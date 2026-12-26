@@ -317,29 +317,15 @@ func (s *sessionAdmission) escalate() base.Result {
 	return s.answer(1, "escalate")
 }
 
-// sessionLog writes a running command's output to a file as it comes, so that a call that is cut off leaves
-// what the suite had said.
-type sessionLog struct {
-	fs   base.FS
-	path string
-	err  error
-}
-
-func (l *sessionLog) Write(p []byte) (int, error) {
-	if l.err == nil {
-		l.err = l.fs.Append(l.path, p, 0o644)
-	}
-	return len(p), nil // the suite is not stopped because its log cannot be written
-}
-
-// suite runs the suite where the caller stands and says how it ended.
+// suite runs the suite where the caller stands and says how it ended. With --capture the suite writes both its
+// streams into its log itself, so that a call that is cut off leaves what the suite had said, and the capture is
+// made from the log as it stands when the suite has ended: not from what a child it left running prints later.
 func (s *sessionAdmission) suite() base.Result {
 	w := s.w
 	// bash runs the words as the command they are; a file with no interpreter line and a command that is
 	// not there answer as they would in the caller's own shell.
 	cmd := base.Cmd{Dir: w.Cwd, Argv: append([]string{"bash", "-c", `"$@"`, "bash"}, s.a.Command...), Stdout: w.Stdout, Stderr: w.Stderr}
-	var log *sessionLog
-	command, head, dirty := "", "unknown", false
+	command, head, dirty, log := "", "unknown", false, ""
 	if s.a.Capture != "" {
 		quoted, err := sessionQuote(w, s.a.Command)
 		if err != nil {
@@ -352,20 +338,20 @@ func (s *sessionAdmission) suite() base.Result {
 		if at.Err == nil && at.Exit == 0 && st.Err == nil && st.Exit == 0 {
 			head, dirty = strings.TrimRight(string(at.Stdout), "\n"), len(st.Stdout) > 0
 		}
-		log = &sessionLog{fs: w.FS, path: s.logs + "/suite-" + w.Now().UTC().Format("20060102T150405Z") + "-" + strconv.Itoa(w.Pid) + ".log"}
-		if err := w.FS.WriteFile(log.path, nil, 0o644); err != nil {
+		log = s.logs + "/suite-" + w.Now().UTC().Format("20060102T150405Z") + "-" + strconv.Itoa(w.Pid) + ".log"
+		if err := w.FS.WriteFile(log, nil, 0o644); err != nil {
 			return s.refuse("the suite's log cannot be written: %v; the suite was not run", err)
 		}
-		cmd.Stdout, cmd.Stderr = log, log
+		cmd.Stdout, cmd.Stderr, cmd.OutputFile = nil, nil, log
 	}
 	out := w.Run(cmd)
 	if out.Err != nil {
 		return s.refuse("the suite could not be run: %v", out.Err)
 	}
-	if log != nil {
+	if log != "" {
 		if err := s.capture(command, head, dirty, out.Exit, log); err != nil {
 			s.line("SUITE-EXIT %d", out.Exit)
-			return s.refuse("the suite ran and its capture was not written: %v (full log: %s)", err, log.path)
+			return s.refuse("the suite ran and its capture was not written: %v (full log: %s)", err, log)
 		}
 	}
 	s.line("SUITE-EXIT %d", out.Exit)
@@ -377,15 +363,12 @@ func (s *sessionAdmission) suite() base.Result {
 	return res
 }
 
-func (s *sessionAdmission) capture(command, head string, dirty bool, exit int, log *sessionLog) error {
-	if log.err != nil {
-		return log.err
-	}
-	data, err := s.w.FS.ReadFile(log.path)
+func (s *sessionAdmission) capture(command, head string, dirty bool, exit int, log string) error {
+	data, err := s.w.FS.ReadFile(log)
 	if err != nil {
 		return err
 	}
-	text := sessionCaptureText(command, head, dirty, exit, data, log.path)
+	text := sessionCaptureText(command, head, dirty, exit, data, log)
 	if err := s.w.FS.WriteFile(s.a.Capture, []byte(text), 0o644); err != nil {
 		return err
 	}
