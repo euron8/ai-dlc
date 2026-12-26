@@ -1,0 +1,39 @@
+{
+ "session_id": "00000000-0000-4000-8000-000000000000",
+ "transcript_path": "/home/user/.claude/projects/-work-project/00000000-0000-4000-8000-000000000000.jsonl",
+ "cwd": "/work/project",
+ "permission_mode": "default",
+ "hook_event_name": "PostToolUse",
+ "tool_name": "AskUserQuestion",
+ "tool_input": {
+  "questions": [
+   {
+    "question": "Which one?",
+    "header": "Choice",
+    "options": [
+     { "label": "Second (Recommended)", "description": "text" },
+     { "label": "First", "description": "text" }
+    ],
+    "multiSelect": false
+   },
+   {
+    "question": "And then?",
+    "header": "Next",
+    "options": [
+     { "label": "Go on (Recommended)", "description": "text" },
+     { "label": "Stop", "description": "text" }
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ "tool_response": {
+  "questions": [],
+  "answers": {
+   "Which one?": "Second (Recommended)",
+   "And then?": "Go on (Recommended)"
+  },
+  "annotations": {}
+ },
+ "tool_use_id": "toolu_0000000000000000000000"
+}

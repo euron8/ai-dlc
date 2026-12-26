@@ -55,37 +55,19 @@ func TestHistoryPathsAndAppend(t *testing.T) {
 	}
 }
 
-// historyOldHeader is the header an old hook writes: the first here-document of the file that opens with want.
-func historyOldHeader(t *testing.T, hook, title string) string {
-	t.Helper()
-	data, err := os.ReadFile(inflightOldHook(t, hook))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(data)
-	i := strings.Index(s, "<<'EOF'\n"+title+"\n")
-	if i < 0 {
-		t.Fatalf("%s: the header was not found", hook)
-	}
-	rest := s[i+len("<<'EOF'\n"):]
-	j := strings.Index(rest, "\nEOF\n")
-	if j < 0 {
-		t.Fatalf("%s: the header does not end", hook)
-	}
-	return rest[:j+1]
-}
-
 // Each header is the old hook's, line for line, except the lines that named a hook file as the writer:
-// those name the hook program. The line that says how to verify an entry is unchanged.
+// those name the hook program. The line that says how to verify an entry is unchanged. A kept answer is the
+// header the old hook wrote.
 func TestHistoryHeadersAsTheOldHooks(t *testing.T) {
+	calls := basetest.Kept(t, 2).Calls(t, "{OUT}", record.OutputName)
 	for _, c := range []struct {
 		hook, title, got string
 		changed          int
 	}{
-		{"ai-dlc-pause" + ".sh", "# Operator Requests", record.HistoryRequestsHeader, 1},
-		{"ai-dlc-answer-capture" + ".sh", "# Operator Answers", record.HistoryAnswersHeader, 2},
+		{"ai-dlc-pause", "# Operator Requests", record.HistoryRequestsHeader, 1},
+		{"ai-dlc-answer-capture", "# Operator Answers", record.HistoryAnswersHeader, 2},
 	} {
-		old := strings.Split(historyOldHeader(t, c.hook, c.title), "\n")
+		old := strings.Split(calls.Answer(c.hook, c.title).Out, "\n")
 		got := strings.Split(c.got, "\n")
 		if len(old) != len(got) {
 			t.Errorf("%s: %d lines, the old header has %d", c.title, len(got), len(old))
@@ -117,7 +99,7 @@ func TestHistoryHeadersAsTheOldHooks(t *testing.T) {
 }
 
 func TestHistoryLogHeaderAsTheOldHook(t *testing.T) {
-	if old := historyOldHeader(t, "ai-dlc-pause"+".sh", "# Pipeline Flow Log"); old != record.HandoffLogHeader {
+	if old := basetest.Kept(t, 1).Calls(t, "{OUT}", record.OutputName).Answer("ai-dlc-pause", "# Pipeline Flow Log").Out; old != record.HandoffLogHeader {
 		t.Errorf("the legend differs from the old hook's (%d bytes here, %d there)", len(record.HandoffLogHeader), len(old))
 	}
 }

@@ -50,7 +50,7 @@ func (s *sessionAdmission) line(format string, a ...any) {
 }
 
 func (s *sessionAdmission) refuse(format string, a ...any) base.Result {
-	return base.Refuse(s.w, sessionAdmitTag+format, a...)
+	return sessionCannot(s.w, sessionAdmitTag+format, a...)
 }
 
 func (s *sessionAdmission) answer(exit int, outcome string) base.Result {
@@ -69,7 +69,7 @@ func (s *sessionAdmission) answer(exit int, outcome string) base.Result {
 func SessionAdmit(w base.World, args []string) base.Result {
 	a, why := sessionAdmitParse(args)
 	if why != "" {
-		fmt.Fprintf(w.Stderr, "%s: %s\n", SessionAdmitVerb, why)
+		fmt.Fprintf(w.Stderr, "%s: %s\n", SessionAdmitVerb, base.ShownName(why))
 		return base.Usage(w, SessionAdmitVerb)
 	}
 	s := &sessionAdmission{w: w, a: a, probe: w.Env("AI_DLC_SUITE_ADMISSION_PROBE")}
@@ -222,7 +222,7 @@ func (s *sessionAdmission) queue(slice, poll time.Duration) base.Result {
 	reason := "refused"
 	if last == sessionLookBusy {
 		reason = "busy"
-		fmt.Fprintf(w.Stderr, "%sthe last look: %v\n", sessionAdmitTag, held)
+		fmt.Fprintf(w.Stderr, "%sthe last look: %s\n", sessionAdmitTag, base.ShownName(held.Error()))
 	}
 	if spent := sessionSpent(last, n); spent != n {
 		n = spent
@@ -368,7 +368,7 @@ func (s *sessionAdmission) capture(command, head string, dirty bool, exit int, l
 	if err != nil {
 		return err
 	}
-	text := sessionCaptureText(command, head, dirty, exit, data, log)
+	text := sessionCaptureText(command, head, dirty, exit, data, base.ShownName(log))
 	if err := s.w.FS.WriteFile(s.a.Capture, []byte(text), 0o644); err != nil {
 		return err
 	}

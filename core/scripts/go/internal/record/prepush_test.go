@@ -30,15 +30,8 @@ func prepushCommit(t *testing.T, w base.World) string {
 	return prepushGit(t, w, "rev-parse", "HEAD")
 }
 
-// prepushShell asks the shell library the same question.
-func prepushShell(t *testing.T, w base.World, dir, head string) string {
-	t.Helper()
-	return protectedBash(t, w, "ai-dlc-prepush-refusal", `
-ai_dlc_prepush_refused "$1" "$2"; rc=$?
-printf '%s|%s|%s|%s|%s' "$rc" "$AI_DLC_PREPUSH_STATE" "$AI_DLC_PREPUSH_RECORD" "$AI_DLC_PREPUSH_HEAD" "$AI_DLC_PREPUSH_LINE"`, nil, dir, head)
-}
-
-func prepushSame(t *testing.T, w base.World, label, dir, head string) record.PrepushAnswer {
+// prepushSame holds the Go's answer to the shell library's kept one, asked with the record file as it now stands.
+func prepushSame(t *testing.T, w base.World, calls *basetest.KeptCalls, label, dir, head string) record.PrepushAnswer {
 	t.Helper()
 	a := record.PrepushStateFor(w, dir, head)
 	rc := 1
@@ -48,7 +41,8 @@ func prepushSame(t *testing.T, w base.World, label, dir, head string) record.Pre
 		rc = 2
 	}
 	got := fmt.Sprintf("%d|%s|%s|%s|%s", rc, a.State, a.Record, a.Head, a.Line)
-	if shell := prepushShell(t, w, dir, head); shell != got {
+	text, _ := os.ReadFile(filepath.Join(w.Root, ".git", "ai-dlc-prepush-refusals")) // none, or a directory: the label says
+	if shell := calls.Answer(label, dir, head, string(text)).Out; shell != got {
 		t.Errorf("%s: the shell answers %q, Go %q", label, shell, got)
 	}
 	return a
@@ -57,20 +51,22 @@ func prepushSame(t *testing.T, w base.World, label, dir, head string) record.Pre
 func TestPrepushStateAgainstTheShell(t *testing.T) {
 	w, _ := basetest.World(t)
 	file := filepath.Join(w.Root, ".git", "ai-dlc-prepush-refusals")
-
-	if a := prepushSame(t, w, "no commit", w.Root, ""); a.State != record.PrepushUnreadable || a.Record != file || a.Head != "" {
-		t.Errorf("no commit: %+v", a)
-	}
 	outside, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := prepushSame(t, w, "no repository", outside, "x"); a.State != record.PrepushUnreadable || a.Record != "" {
+	calls := basetest.Kept(t, 14).Calls(t, "{ROOT}", w.Root, "{OUTSIDE}", outside)
+
+	if a := prepushSame(t, w, calls, "no commit", w.Root, ""); a.State != record.PrepushUnreadable || a.Record != file || a.Head != "" {
+		t.Errorf("no commit: %+v", a)
+	}
+	if a := prepushSame(t, w, calls, "no repository", outside, "x"); a.State != record.PrepushUnreadable || a.Record != "" {
 		t.Errorf("no repository: %+v", a)
 	}
 
 	head := prepushCommit(t, w)
-	if a := prepushSame(t, w, "no record", w.Root, ""); a.State != record.PrepushNone || a.Record != file || a.Head != head || a.Line != "" {
+	calls.Token("{HEAD}", head)
+	if a := prepushSame(t, w, calls, "no record", w.Root, ""); a.State != record.PrepushNone || a.Record != file || a.Head != head || a.Line != "" {
 		t.Errorf("no record: %+v", a)
 	}
 	other := strings.Repeat("b", 40)
@@ -89,17 +85,17 @@ func TestPrepushStateAgainstTheShell(t *testing.T) {
 		{"more fields", "1\tBLOCKED  " + head + " tail \n", record.PrepushBlocked},
 	} {
 		protectedPut(t, file, c.text)
-		if a := prepushSame(t, w, c.label, w.Root, ""); a.State != c.want || a.Record != file || a.Head != head {
+		if a := prepushSame(t, w, calls, c.label, w.Root, ""); a.State != c.want || a.Record != file || a.Head != head {
 			t.Errorf("%s: %+v", c.label, a)
 		}
 	}
-	if a := prepushSame(t, w, "a commit that is named", w.Root, other); a.State != record.PrepushNone || a.Head != other {
+	if a := prepushSame(t, w, calls, "a commit that is named", w.Root, other); a.State != record.PrepushNone || a.Head != other {
 		t.Errorf("a commit that is named: %+v", a)
 	}
 
 	os.Remove(file)
 	os.Mkdir(file, 0o755)
-	if a := prepushSame(t, w, "a directory", w.Root, ""); a.State != record.PrepushUnreadable || a.Record != file || a.Head != head {
+	if a := prepushSame(t, w, calls, "a directory", w.Root, ""); a.State != record.PrepushUnreadable || a.Record != file || a.Head != head {
 		t.Errorf("a directory: %+v", a)
 	}
 	if err := record.PrepushAppend(w, w.Root, record.PrepushKindGreen, ""); err == nil {
@@ -123,7 +119,8 @@ func TestPrepushLinkedWorktree(t *testing.T) {
 			t.Errorf("from %q: %+v", dir, a)
 		}
 	}
-	prepushSame(t, w, "from the linked worktree", linked, "")
+	calls := basetest.Kept(t, 1).Calls(t, "{ROOT}", w.Root, "{HEAD}", head)
+	prepushSame(t, w, calls, "from the linked worktree", linked, "")
 	for _, bad := range []struct{ kind, head string }{{"DONE", head}, {"GREEN", "HEAD"}} {
 		if record.PrepushAppend(w, "", record.PrepushKind(bad.kind), bad.head) == nil {
 			t.Errorf("%v was recorded", bad)

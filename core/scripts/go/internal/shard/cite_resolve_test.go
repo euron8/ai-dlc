@@ -158,42 +158,13 @@ func TestCiteResolveSecondWorktree(t *testing.T) {
 	}
 }
 
-// citeOldScript is what the comparison with the old shell file does when it does not find the file: in an
-// installed project there is nothing to compare with (skip); in the distribution (a VERSION file beside
-// core/) not finding it means the lookup is broken (fail).
-func citeOldScript(t *testing.T, stem string) string {
-	t.Helper()
-	d, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := stem + "." + "sh"
-	for ; ; d = filepath.Dir(d) {
-		p := filepath.Join(d, "core", "scripts", name)
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-		_, e1 := os.Stat(filepath.Join(d, "VERSION"))
-		st, e2 := os.Stat(filepath.Join(d, "core"))
-		if e1 == nil && e2 == nil && st.IsDir() {
-			t.Fatalf("%s was not found in the distribution at %s: the comparison did not run", name, d)
-		}
-		if filepath.Dir(d) == d {
-			break
-		}
-	}
-	t.Skip(name + " is not in this tree; nothing to compare with")
-	return ""
-}
-
-// The verb and the shell it replaces give the same bytes and exit for a subject that holds every strip and
-// drop of the span rule, run from the project root. The one input left out is the shell's defect: a
+// The verb gives the bytes and exit the shell program gave (recorded in testdata/answers, without what it printed as
+// errors) for a subject that holds every strip and drop of the span rule, run from the project root. The one input left out is the shell's defect: a
 // backticked word with no dot that ends in the letters of an extension (the shell calls `fetch` a path).
 func TestCiteResolveAgreesWithTheShell(t *testing.T) {
-	script := citeOldScript(t, "resolve-cited-paths")
 	w, _ := basetest.World(t)
 	citeProject(t, w)
-	citePut(t, w.Root, "work/wide.md", strings.Join([]string{
+	wide := strings.Join([]string{
 		"`core/scripts/look.py:3` `core/scripts/look.py:3-9` `core/scripts/look.py::test_x` `./core/scripts/look.py`",
 		"`scripts/look.py).` `util.py,` `lib/util.py;` `hooks/util.py:` `core/gone.py` `gone/dir/` `core/hooks`",
 		"`main..HEAD` `HEAD:core/x.py` `https://example.com/a.md` `core/*.py` `<root>/a.py` `$HOME/a.py`",
@@ -202,24 +173,28 @@ func TestCiteResolveAgreesWithTheShell(t *testing.T) {
 		"bare core/scripts/look.py:4 is no cite here; `core/scripts/look.py` again",
 		"`local/ignored.py/` `core/scripts/look.py/` `local/` `core/hooks/` `look.py/`",
 		"`core/a?.py` `core/[ab].py` `a/^b.py` `a/b=c.py` `a/\"b\".py` `a/b|c.py` `core/]b.py`",
-	}, "\n")+"\n")
-	citePut(t, w.Root, "work/second.md", "`core/gone.py` first here, `util.py` again, `core/scripts/lib` new, `lib` too\n")
+	}, "\n") + "\n"
+	second := "`core/gone.py` first here, `util.py` again, `core/scripts/lib` new, `lib` too\n"
+	citePut(t, w.Root, "work/wide.md", wide)
+	citePut(t, w.Root, "work/second.md", second)
+	calls := basetest.Kept(t, 4).Calls(t, "{ROOT}", w.Root)
+	ask := func(args ...string) basetest.KeptAnswer {
+		t.Helper()
+		return calls.Answer(append(args, wide, second)...)
+	}
 	for _, args := range [][]string{
 		{"work/wide.md"},
 		{"work/second.md", "work/wide.md"},
 		{"work/none.md"},
 		{},
 	} {
-		sh := w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"bash", script}, args...)})
-		if sh.Err != nil {
-			t.Fatalf("the shell did not run: %v", sh.Err)
-		}
+		sh := ask(args...)
 		r := base.Call(w, shard.CiteResolveVerb, args...)
-		if r.Exit != sh.Exit || string(r.Printed) != string(sh.Stdout) {
-			t.Errorf("%q differs\n-- go, exit %d\n%s%s\n-- shell, exit %d\n%s%s", args,
-				r.Exit, r.Printed, r.PrintedErr, sh.Exit, sh.Stdout, sh.Stderr)
+		if r.Exit != sh.Exit || string(r.Printed) != sh.Out {
+			t.Errorf("%q differs\n-- go, exit %d\n%s%s\n-- shell, exit %d\n%s", args,
+				r.Exit, r.Printed, r.PrintedErr, sh.Exit, sh.Out)
 		}
-		if sh.Exit == 0 && len(sh.Stdout) == 0 {
+		if sh.Exit == 0 && len(sh.Out) == 0 {
 			t.Errorf("%q: the shell printed nothing: the comparison compared nothing", args)
 		}
 	}

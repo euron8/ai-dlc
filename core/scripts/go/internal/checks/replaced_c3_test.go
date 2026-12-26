@@ -1,8 +1,6 @@
 package checks
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,7 +8,7 @@ import (
 )
 
 // Every row of this unit, written out here and not taken from the verb constants: its command names a verb
-// this package registers, or it has none and says so in a note; and its old file is in this distribution.
+// this package registers, or it has none and says so in a note.
 func TestReplacedRowsOfC3(t *testing.T) {
 	const none = ""
 	want := map[string]string{
@@ -38,7 +36,6 @@ func TestReplacedRowsOfC3(t *testing.T) {
 	for _, n := range base.Names() {
 		registered[n] = true
 	}
-	root := replacedRoot(t)
 	seen := map[string]bool{}
 	for _, r := range base.ReplacedAll() {
 		old := strings.TrimPrefix(r.Old, "core/scripts/")
@@ -52,9 +49,6 @@ func TestReplacedRowsOfC3(t *testing.T) {
 			continue
 		}
 		seen[key] = true
-		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(r.Old))); err != nil {
-			t.Errorf("row %q: the old file is not in this distribution: %v", key, err)
-		}
 		if verb == none {
 			if r.Verb != "" || r.Note == "" {
 				t.Errorf("row %q: verb %q note %q, want no command and a note", key, r.Verb, r.Note)

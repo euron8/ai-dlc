@@ -1,0 +1,1 @@
+TestProvenanceStore	"ai_dlc_provenance_wrap guard Stop" "\nline one\n  line two\n\n" "2030-01-02T03:04:05Z {FIRST}\n2030-01-02T03:04:05Z {SECOND}\n"	0	"[AI-DLC-HOOK-PROVENANCE hook=guard event=Stop nonce={SECOND} verify={OUT}/.ai-dlc-context-nonce]\n\nline one\n  line two\n\n"	""

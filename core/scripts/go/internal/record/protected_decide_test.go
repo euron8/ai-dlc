@@ -1,55 +1,20 @@
 package record
 
 import (
-	"os"
-	"path/filepath"
+	"ai-dlc/internal/basetest"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-// protectedShellText reads one of the shell libraries these functions stand in for. It fails when the file is
-// not found: a comparison with nothing is not a pass.
-func protectedShellText(t *testing.T, name string) string {
-	t.Helper()
-	d, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for ; ; d = filepath.Dir(d) {
-		if b, err := os.ReadFile(filepath.Join(d, "core", "hooks", name+".sh")); err == nil {
-			return string(b)
-		}
-		if filepath.Dir(d) == d {
-			t.Fatalf("no core/hooks/%s above the test's directory", name)
-		}
-	}
-}
-
-// protectedShellArray reads the quoted entries of an array in the shell library.
-func protectedShellArray(t *testing.T, text, name string) []string {
-	t.Helper()
-	_, body, ok := strings.Cut(text, "\n"+name+"=(\n")
-	if !ok {
-		t.Fatalf("no array %s in the library", name)
-	}
-	body, _, _ = strings.Cut(body, "\n)\n")
-	var out []string
-	for _, line := range strings.Split(body, "\n") {
-		if line = strings.TrimSpace(line); strings.HasPrefix(line, `"`) {
-			out = append(out, strings.Trim(line, `"`))
-		}
-	}
-	return out
-}
-
+// The two lists are the shell library's, whose kept entries stand one on a line.
 func TestProtectedCoreListIsTheShells(t *testing.T) {
-	text := protectedShellText(t, "ai-dlc-protected-set")
+	calls := basetest.Kept(t, 2).Calls(t, "{OUT}", OutputName)
 	s := protectedCore("/r")
-	if got := protectedShellArray(t, text, "PROTECTED_PATTERNS"); len(got) != 15 || !reflect.DeepEqual(got, s.Patterns) {
+	if got := strings.Split(calls.Answer("PROTECTED_PATTERNS").Out, "\n"); len(got) != 15 || !reflect.DeepEqual(got, s.Patterns) {
 		t.Errorf("the library has %d patterns %q\nGo has %q", len(got), got, s.Patterns)
 	}
-	if got := protectedShellArray(t, text, "EXCLUDED_PATTERNS"); len(got) != 6 || !reflect.DeepEqual(got, s.Excludes) {
+	if got := strings.Split(calls.Answer("EXCLUDED_PATTERNS").Out, "\n"); len(got) != 6 || !reflect.DeepEqual(got, s.Excludes) {
 		t.Errorf("the library excludes %q\nGo excludes %q", got, s.Excludes)
 	}
 }

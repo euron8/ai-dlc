@@ -17,9 +17,10 @@ import (
 // stopped in between is undone by the next one, from those two files alone.
 type sessionRemedy struct {
 	w           base.World
-	head        string // the sha the push record names
-	prefix      string // the project's place in its repository, "" at the top
-	marker, log string // paths
+	head        string         // the sha the push record names
+	prefix      string         // the project's place in its repository, "" at the top
+	marker, log string         // paths
+	adopted     *sessionRemedy // this work tree's own, when the marker was another's
 	text        strings.Builder
 	legs        []string // one line for each leg, for the reader
 	restored    string   // what a recovery put back, "" when it had nothing to
@@ -30,14 +31,58 @@ type sessionRemedy struct {
 	failed      string   // the leg that failed
 }
 
-func sessionRemedyFor(w base.World, a record.PrepushAnswer) (*sessionRemedy, error) {
+// sessionRemedies is the remedy of this work tree and, for each marker of another one, the remedy that marker names.
+func sessionRemedies(w base.World, a record.PrepushAnswer) (mine *sessionRemedy, others []*sessionRemedy, err error) {
 	prefix, err := sessionGit(w, "rev-parse", "--show-prefix")
+	if err != nil {
+		return nil, nil, err
+	}
+	own, err := sessionGit(w, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return nil, nil, err
+	}
+	shared := filepath.Dir(a.Record)
+	in := func(tree string) *sessionRemedy {
+		marker, log := sessionRemedyNames(tree)
+		return &sessionRemedy{w: w, head: a.Head, prefix: prefix, marker: shared + "/" + marker, log: shared + "/" + log}
+	}
+	tree := filepath.Base(own)
+	if same, err := w.FS.SameFile(own, shared); err != nil {
+		return nil, nil, err
+	} else if same {
+		tree = ""
+	}
+	names, err := w.FS.ReadDir(shared)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, t := range sessionRemedyMarkers(names) {
+		if t != tree {
+			others = append(others, in(t))
+		}
+	}
+	return in(tree), others, nil
+}
+
+// sessionRemedyFor is the remedy a run of this work tree recovers or makes: its own, or else one that stands for
+// what this tree stands on, whichever work tree it is of: the shell has one marker for all of them.
+func sessionRemedyFor(w base.World, a record.PrepushAnswer) (*sessionRemedy, error) {
+	mine, others, err := sessionRemedies(w, a)
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Dir(a.Record)
-	return &sessionRemedy{w: w, head: a.Head, prefix: prefix,
-		marker: filepath.Join(dir, sessionRemedyMarkerName), log: filepath.Join(dir, sessionRemedyLogName)}, nil
+	if _, mode, err := mine.standing(); err != nil || mode != sessionMarkerStale {
+		return mine, nil // the caller meets an error again
+	}
+	for _, r := range others {
+		_, mode, err := r.standing()
+		if err != nil || mode != sessionMarkerSame && mode != sessionMarkerCommit && mode != sessionMarkerLanded {
+			continue
+		}
+		r.adopted = mine
+		return r, nil
+	}
+	return mine, nil
 }
 
 // status is every path that differs from HEAD, untracked files one by one, ignored ones left out.
@@ -235,7 +280,7 @@ func (r *sessionRemedy) say(format string, a ...any) {
 func (r *sessionRemedy) keep(format string, a ...any) error {
 	r.kept = true
 	r.say("the remedy marker %s stays and nothing was restored: %s\nPut that right by hand, or put the tree in order and remove the marker, then run %s again.",
-		r.marker, fmt.Sprintf(format, a...), sessionProgram+SessionHandoffBlockedVerb)
+		r.marker, sessionLinesText(fmt.Sprintf(format, storyShown(a)...)), sessionProgram+SessionHandoffBlockedVerb)
 	return nil
 }
 
@@ -293,26 +338,47 @@ func (r *sessionRemedy) standing() (string, sessionMarkerMode, error) {
 				return sha, sessionMarkerPassed, nil
 			}
 		}
+		// A commit that a remote has is no longer the remedy's to take back.
+		landed, err := sessionGit(r.w, "for-each-ref", "--count=1", "--contains", "HEAD", "refs/remotes")
+		if err != nil {
+			return "", sessionMarkerStale, err
+		}
+		if landed != "" {
+			return sha, sessionMarkerLanded, nil
+		}
 	}
 	return sha, mode, nil
 }
 
-// sessionRefusedBelow is the push hook's answer for the commit a remedy's marker names, when HEAD is the
-// remedy's own commit on top of it: the hook's record has no line for that one, and the refusal of the commit
-// below it stands. ok is false when there is no such commit. hook is the answer for HEAD.
-func sessionRefusedBelow(w base.World, hook record.PrepushAnswer) (below record.PrepushAnswer, ok bool, err error) {
-	r, err := sessionRemedyFor(w, hook)
+// sessionRefusedBelow is the push hook's answer for the commit a remedy's marker names, when HEAD is a handoff
+// commit of the state directory alone on top of it: whatever the record says of that one, the refusal of the commit
+// below it stands, and whichever work tree the marker is of. marker is "" when there is no such commit. hook is the
+// answer for HEAD.
+func sessionRefusedBelow(w base.World, hook record.PrepushAnswer) (below record.PrepushAnswer, marker string, err error) {
+	mine, others, err := sessionRemedies(w, hook)
 	if err != nil {
-		return below, false, err
+		return below, "", err
 	}
-	sha, mode, err := r.standing()
-	if err != nil || mode != sessionMarkerCommit {
-		return below, false, err
+	for _, r := range append([]*sessionRemedy{mine}, others...) {
+		sha, mode, err := r.standing()
+		if err != nil {
+			return below, "", err
+		}
+		if mode != sessionMarkerCommit && mode != sessionMarkerLanded {
+			continue
+		}
+		if below = record.PrepushStateFor(w, w.Root, sha); below.Unreadable() {
+			return below, "", errors.New("the pre-push refusal record has no answer for " + sha)
+		}
+		return below, r.marker, nil
 	}
-	if below = record.PrepushStateFor(w, w.Root, sha); below.Unreadable() {
-		return below, false, errors.New("the pre-push refusal record has no answer for " + sha)
-	}
-	return below, true, nil
+	return below, "", nil
+}
+
+// sessionBelowText says why the refusal of sha is HEAD's too, and what ends it.
+func sessionBelowText(sha, marker string) string {
+	return fmt.Sprintf("HEAD is a handoff commit on top of %s, which the pre-push hook refused and the marker %s names, so that refusal stands. A push that lands or a new commit on top of HEAD ends it",
+		sha, base.ShownName(marker))
 }
 
 // back moves HEAD to sha, the commit below the remedy's own, and nothing else: no file and nothing staged
@@ -344,7 +410,7 @@ func (r *sessionRemedy) recover() error {
 		return r.w.FS.Remove(r.marker)
 	}
 	log, pairs, logErr := r.logged(sha)
-	// A marker that stays does not keep the remedy's own commit: the hook's record does not know it.
+	// A marker that stays does not keep the remedy's own commit: the refusal is of the commit below it.
 	keep := func(format string, a ...any) error {
 		r.keep(format, a...)
 		if mode == sessionMarkerCommit {
@@ -356,6 +422,10 @@ func (r *sessionRemedy) recover() error {
 	if err != nil {
 		return err
 	}
+	if len(dirty) == 0 && mode == sessionMarkerLanded {
+		r.kept = true
+		return nil
+	}
 	if len(dirty) == 0 && mode == sessionMarkerSame {
 		return r.w.FS.Remove(r.marker)
 	}
@@ -363,7 +433,7 @@ func (r *sessionRemedy) recover() error {
 		return keep("%s, which lists its moves, cannot be read (%v)", r.log, logErr)
 	}
 	if others := sessionOthers(dirty, pairs); len(others) > 0 {
-		return keep("it names %s, over a tree dirty outside the moves listed in %s. Paths:\n%s", sha, r.log, strings.Join(others, "\n"))
+		return keep("it names %s, over a tree dirty outside the moves listed in %s. Paths:\n%s", sha, r.log, sessionShownLines(others))
 	}
 	if len(pairs) == 0 && !sessionNoMoves(log, sha) {
 		return keep("it names %s, and %s does not say which files were moved", sha, r.log)
@@ -376,8 +446,15 @@ func (r *sessionRemedy) recover() error {
 		return err
 	}
 	var did []string
+	if mode == sessionMarkerLanded {
+		did = append(did, "HEAD stays, because a remote has it")
+	}
 	if len(pairs) > 0 {
-		did = append(did, "the moves its dry run listed were restored to HEAD")
+		moves := "the moves its dry run listed were restored to HEAD"
+		if r.adopted != nil {
+			moves += " in this work tree alone (the one that began them may still hold moved files)"
+		}
+		did = append(did, moves)
 	}
 	if mode == sessionMarkerCommit {
 		r.touched = true
@@ -387,7 +464,9 @@ func (r *sessionRemedy) recover() error {
 		r.rewound = true
 		did = append(did, "HEAD is back at "+sha+", the sha the refusal record names, with the pipeline root's changes unstaged")
 	}
-	if err := r.w.FS.Remove(r.marker); err != nil {
+	if mode == sessionMarkerLanded {
+		r.kept = true // while HEAD stands on it, the refusal of the commit below stands
+	} else if err := r.w.FS.Remove(r.marker); err != nil {
 		return err
 	}
 	if r.restored = strings.Join(did, ", then "); r.restored != "" {
@@ -430,7 +509,7 @@ const (
 )
 
 func (r *sessionRemedy) skip(format string, a ...any) sessionRemedyEnd {
-	fmt.Fprintf(r.w.Stderr, SessionHandoffBlockedVerb+": the artifact-path remedy was not tried: "+format+"\n", a...)
+	fmt.Fprintf(r.w.Stderr, SessionHandoffBlockedVerb+": the artifact-path remedy was not tried: "+format+"\n", storyShown(a)...)
 	return sessionRemedyNone
 }
 
@@ -440,6 +519,9 @@ func (r *sessionRemedy) skip(format string, a ...any) sessionRemedyEnd {
 func (r *sessionRemedy) run() sessionRemedyEnd {
 	if r.w.Layout != base.Installed || r.kept {
 		return sessionRemedyNone
+	}
+	if r.adopted != nil {
+		r.marker, r.log = r.adopted.marker, r.adopted.log
 	}
 	dirty, err := r.status()
 	if err != nil {
@@ -452,7 +534,7 @@ func (r *sessionRemedy) run() sessionRemedyEnd {
 	const check = "check artifact-paths"
 	first, said := r.leg(check, sessionArtifactPaths)
 	if first.Exit == 2 {
-		return r.skip("%s", said)
+		return r.skip("%s", sessionLinesText(said))
 	}
 	if first.Exit != 1 {
 		return sessionRemedyNone
@@ -531,7 +613,7 @@ func (r *sessionRemedy) apply(check base.Result) (end sessionRemedyEnd, why stri
 	done, _ := r.leg(r.failed, func(w base.World) base.Result { return SyncArtifactPaths(w, []string{"--apply"}) })
 	if done.Exit == 0 && done.Values[sessionOutcome] == "applied" {
 		r.failed = "check artifact-paths after the apply"
-		if after, _ := r.leg(r.failed, sessionArtifactPaths); after.Exit == 0 {
+		if after, _ := r.leg(r.failed, sessionArtifactPaths); after.Exit == 0 && after.Status == "" {
 			if err := r.finish(); err != nil {
 				return sessionRemedyStuck, ""
 			}

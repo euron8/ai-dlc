@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"ai-dlc/internal/base"
 )
 
 const (
@@ -148,7 +150,7 @@ func sessionEscalation(sprint, ticket, probe, command string, now time.Time) str
 	return "## [SUITE-ADMISSION] [S" + sprint + "] [" + ticket + "] - " + now.UTC().Format("2006-01-02T15:04Z") + "\n" +
 		"**Status:** HARD_BLOCK\n**Blocker type:** missing requirement\n" +
 		"**Context:** Running the suite through " + sessionProgram + SessionAdmitVerb + "; the consumer-declared admission probe refused " + n + " consecutive slices.\n" +
-		"**Evidence observed:** probe `" + probe + "` refused " + n + " slices for ticket " + ticket + "; command: " + command + "\n" +
+		"**Evidence observed:** probe `" + base.ShownName(probe) + "` refused " + n + " slices for ticket " + ticket + "; command: " + command + "\n" +
 		"**Assertion (beyond evidence):** none -- assertion equals evidence.\n" +
 		"**Decision/Question:** Wait longer, free capacity, or run the suite without admission? (premise: the probe refusals above; cite this entry by " + sessionPending + ":<line> when asking)\n" +
 		"**Options:** free capacity then re-invoke (Recommended); wait; run without admission.\n" +

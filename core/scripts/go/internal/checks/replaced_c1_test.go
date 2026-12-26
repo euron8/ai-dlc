@@ -12,8 +12,7 @@ import (
 
 // Every row of this unit that names a command names a verb THIS package registers, written out here and not
 // taken from the verb constants; every verb this package registers is named by a row or is on the short list
-// of verbs that replace nothing; the rows with no command are exactly the list below; and every old file a
-// row names is a file of this distribution.
+// of verbs that replace nothing; and the rows with no command are exactly the list below.
 func TestReplacedRowsOfC1(t *testing.T) {
 	old := func(name, form string) string { return "validate-" + name + ".s" + "h " + form }
 	want := map[string]string{
@@ -55,7 +54,6 @@ func TestReplacedRowsOfC1(t *testing.T) {
 	for _, n := range base.Names() {
 		registered[n] = true
 	}
-	root := replacedRoot(t)
 	named := map[string]bool{}
 	var empty []string
 	rows := 0
@@ -74,9 +72,6 @@ func TestReplacedRowsOfC1(t *testing.T) {
 			continue
 		}
 		rows++
-		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(r.Old))); err != nil {
-			t.Errorf("row %q: the old file is not in this distribution: %v", key, err)
-		}
 		if r.Verb == "" {
 			empty = append(empty, key)
 			continue

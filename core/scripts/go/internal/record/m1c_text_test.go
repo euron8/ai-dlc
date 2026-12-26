@@ -57,27 +57,21 @@ func TestM1cRotateSpaces(t *testing.T) {
 	}
 }
 
-// The rotation program and the Go on the same histories, read with the spaces of either locale.
+// The rotation program's recorded answers and the Go on the same histories, read with the spaces of either locale.
 func TestM1cRotateAsTheShell(t *testing.T) {
-	w, _ := basetest.World(t)
-	script := transcriptShell(t, w, "scripts", "rotate-snapshot-archive")
-	locales, both := m1cLocales(w)
-	history := filepath.Join(w.Root, "h.md")
+	calls := basetest.Kept(t, 36).Calls(t, "{ROOT}", "/r")
 	refuses, section := map[string]bool{}, map[string]bool{}
 	run := func(locale, text, keep string) (string, int) {
 		t.Helper()
-		if err := os.WriteFile(history, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
+		out := calls.Answer(locale, text, keep)
+		if out.Exit > 1 {
+			t.Fatalf("%s: %q: exit %d: %s", locale, text, out.Exit, out.Err)
 		}
-		out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"bash", script, history, "--keep-entries", keep}, Env: []string{"LC_ALL=" + locale}})
-		if out.Err != nil || out.Exit > 1 {
-			t.Fatalf("%s: %q: exit %d, %v: %s", locale, text, out.Exit, out.Err, out.Stderr)
-		}
-		return string(out.Stdout), out.Exit
+		return out.Out, out.Exit
 	}
 	marker := func(s string) string { return "## a\n" + s + "[MOVED x\n" }
 	pasted := func(s string) string { return "## one\n\n## Recent Activity" + s + "\n\nx\n" }
-	for _, locale := range locales {
+	for _, locale := range []string{"C", m1cUTF8} {
 		for _, sp := range append(m1cSpaces, struct {
 			s string
 			c bool
@@ -90,7 +84,6 @@ func TestM1cRotateAsTheShell(t *testing.T) {
 			}
 		}
 	}
-	m1cSkipUnlessBoth(t, both)
 	if refuses["x"] || section["x"] || !refuses[" "] || !section[" "] {
 		t.Fatalf("the shell program does not tell the controls apart: %v %v", refuses, section)
 	}
@@ -135,13 +128,10 @@ func TestM1cWindowText(t *testing.T) {
 	}
 }
 
-// The hooks' library, its functions called by name.
+// The hooks' library: the recorded answers of its functions, by name.
 func TestM1cWindowAsTheShell(t *testing.T) {
-	w, _ := basetest.World(t)
-	lib := transcriptShell(t, w, "hooks", "ai-dlc-window")
-	locales, both := m1cLocales(w)
-	for _, locale := range locales {
-		env := []string{"LC_ALL=" + locale}
+	calls := basetest.Kept(t, 85).Calls(t)
+	for _, locale := range []string{"C", m1cUTF8} {
 		for _, sp := range m1cSpaces {
 			if locale == "C" && sp.s[0] >= 0x80 && sp.s != "\u0085" {
 				continue // C reads no number there and passes the declared window over; the Go reads it, as UTF-8 does
@@ -151,7 +141,7 @@ func TestM1cWindowAsTheShell(t *testing.T) {
 			if n, ok := WindowParse(raw); ok {
 				got = strconv.FormatInt(n, 10)
 			}
-			if sh := transcriptBash(t, w, `. "$1"; ai_dlc_parse_window "$2" || printf none`, env, lib, raw); got != sh {
+			if sh := calls.Answer(locale, "ai_dlc_parse_window", raw).Out; got != sh {
 				t.Errorf("%s: %q: %s, the shell function %s", locale, raw, got, sh)
 			}
 		}
@@ -164,7 +154,7 @@ func TestM1cWindowAsTheShell(t *testing.T) {
 			if n, ok := WindowParse(raw); ok {
 				got = strconv.FormatInt(n, 10)
 			}
-			if sh := transcriptBash(t, w, `. "$1"; n="$(ai_dlc_parse_window "$2" 2>/dev/null)" && printf %s "$n" || printf none`, env, lib, raw); got != sh {
+			if sh := calls.Answer(locale, "ai_dlc_parse_window", raw).Out; got != sh {
 				t.Errorf("%s: %q: %s, the shell function %s", locale, raw, got, sh)
 			}
 		}
@@ -173,16 +163,15 @@ func TestM1cWindowAsTheShell(t *testing.T) {
 			ids = append(ids, "hai\u212au", "ha\u0130ku")
 		}
 		for _, id := range ids {
-			if sh := transcriptBash(t, w, `. "$1"; ai_dlc_model_family "$2"`, env, lib, id); WindowFamily(id) != sh {
+			if sh := calls.Answer(locale, "ai_dlc_model_family", id).Out; WindowFamily(id) != sh {
 				t.Errorf("%s: %q: %s, the shell function %s", locale, id, WindowFamily(id), sh)
 			}
 			_, why := WindowAliasDefault(id)
-			if sh := transcriptBash(t, w, `. "$1"; ai_dlc_alias_default "$2"`, env, lib, id); !strings.HasSuffix(sh, "|"+why) {
+			if sh := calls.Answer(locale, "ai_dlc_alias_default", id).Out; !strings.HasSuffix(sh, "|"+why) {
 				t.Errorf("%s: %q: %s, the shell function %s", locale, id, why, sh)
 			}
 		}
 	}
-	m1cSkipUnlessBoth(t, both)
 }
 
 // Read beside its counterpart, not run: the hook reads these lines in its body, not in a function.

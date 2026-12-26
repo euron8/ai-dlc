@@ -18,7 +18,7 @@ func SessionHandoffBlocked(w base.World, args []string) base.Result {
 		return base.Usage(w, verb)
 	}
 	untouched := func(format string, a ...any) base.Result {
-		res := base.Refuse(w, verb+": REFUSED: "+format, a...)
+		res := sessionCannot(w, verb+": REFUSED: "+format, a...)
 		res.Values = map[string]string{sessionOutcome: sessionUntouched}
 		return res
 	}
@@ -36,7 +36,7 @@ func SessionHandoffBlocked(w base.World, args []string) base.Result {
 	}
 	// Once a recovery has begun to change the tree, no answer says that nothing was touched.
 	halfway := func(format string, a ...any) base.Result {
-		res := base.Refuse(w, verb+": REFUSED: "+format, a...)
+		res := sessionCannot(w, verb+": REFUSED: "+format, a...)
 		res.Values = map[string]string{sessionOutcome: sessionRecoveryFailed}
 		return res
 	}
@@ -55,6 +55,16 @@ func SessionHandoffBlocked(w base.World, args []string) base.Result {
 			return halfway("the pre-push refusal record or HEAD is unreadable after the recovery above; nothing more was touched")
 		}
 		r.head = hook.Head
+	}
+	if !hook.Refused() {
+		below, marker, err := sessionRefusedBelow(w, hook)
+		if err != nil {
+			sessionSay(w, verb, "whether HEAD stands on a commit the pre-push hook refused is unknown, and until it is known the push cannot be waived: %v", err)
+		}
+		if marker != "" && below.Refused() {
+			sessionSay(w, verb, "%s.", sessionBelowText(below.Head, marker))
+			hook, r.kept = below, true
+		}
 	}
 	if !hook.Refused() {
 		if hook.State == record.PrepushRefusedOnce {
@@ -92,7 +102,7 @@ func SessionHandoffBlocked(w base.World, args []string) base.Result {
 		sessionSay(w, verb, "the artifact-path gate's remedy failed at %s, and so did the way back; the marker %s stays for the next run to look at. Full output in %s.", r.failed, r.marker, r.log)
 	}
 	if err := record.HandoffPauseRaise(w); err != nil {
-		return base.Refuse(w, "%s: the pause flag could not be set: %v", verb, err)
+		return sessionCannot(w, "%s: the pause flag could not be set: %v", verb, err)
 	}
 	sessionSay(w, verb, "pause flag set; the entry marker stays and the driver's signal is untouched, so steps 4 and 5 stay undone for the next session.")
 	fmt.Fprintln(w.Stdout, `REPORT to the operator in ONE line, then stop: "Handoff push refused by the pre-push hook at <failing gate slot>; work is committed locally, not pushed; steps 4 and 5 are left undone."`)

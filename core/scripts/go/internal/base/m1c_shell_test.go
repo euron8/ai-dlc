@@ -128,46 +128,50 @@ func TestM1cPathsCoreOfEitherLocale(t *testing.T) {
 	}
 }
 
+// m1cKept is what the shell program answered (testdata/answers) to a flag under a locale, where the file that decides
+// the answer holds text. What it printed as errors is not kept.
+func m1cKept(calls *basetest.KeptCalls, locale, text, flag string) (string, int) {
+	a := calls.Answer(locale, flag, text)
+	return a.Out, a.Exit
+}
+
 func TestM1cPathsArtifactAsTheShell(t *testing.T) {
-	script := m1cScript(t, "artifact-path-config")
 	w, _ := basetest.World(t, basetest.Installed())
 	const dir = ".claude/skills/ai-dlc/"
 	contract := func(text string) { artifactPut(t, w.Root, dir+"layer-contract.yaml", text) }
 	artifactPut(t, w.Root, dir+"artifact-path-grammar.md", artifactGrammarText)
-	locales, both := m1cLocales(t, w)
-	for _, locale := range locales {
+	calls := basetest.Kept(t, 20).Calls(t, "{ROOT}", w.Root)
+	for _, locale := range []string{"C", m1cUTF8} {
 		for _, s := range m1cWide {
 			if !m1cASCII(s) {
 				continue
 			}
-			contract("consumer_artifact_paths_file:" + s + "declared/paths.txt" + s + "\n")
-			sh, _ := m1cRun(t, w, locale, script, "--consumer-file", "--root", w.Root)
+			text := "consumer_artifact_paths_file:" + s + "declared/paths.txt" + s + "\n"
+			contract(text)
+			sh, _ := m1cKept(calls, locale, text, "--consumer-file")
 			if got, err := base.ArtifactConsumerFile(w, w.Root); err != nil || got+"\n" != sh {
 				t.Errorf("%s: %q around the path: %q %v, the shell program %q", locale, s, got, err, sh)
 			}
 
 			contract(artifactContractText)
-			artifactPut(t, w.Root, "declared/paths.txt", "not-sprint-ids:\n  s9-1\n"+s+"\n\ts9-2\n")
-			sh, _ = m1cRun(t, w, locale, script, "--consumer-syntax", "--root", w.Root)
+			text = "not-sprint-ids:\n  s9-1\n" + s + "\n\ts9-2\n"
+			artifactPut(t, w.Root, "declared/paths.txt", text)
+			sh, _ = m1cKept(calls, locale, text, "--consumer-syntax")
 			got, err := base.ArtifactConsumerSyntax(w, w.Root, "")
 			if err != nil || len(got) != strings.Count(sh, "\n") {
 				t.Errorf("%s: %q alone on a line: %q %v, the shell program %q", locale, s, got, err, sh)
 			}
 		}
 	}
-	if !both {
-		t.Skip("the box has no " + m1cUTF8 + ": compared under C alone")
-	}
 }
 
 // The comparison is one way: what the shell program refuses under either locale, the Go refuses.
 func TestM1cPathsArtifactOfEitherLocale(t *testing.T) {
-	script := m1cScript(t, "artifact-path-config")
 	w, _ := basetest.World(t, basetest.Installed())
 	const dir = ".claude/skills/ai-dlc/"
 	contract := func(text string) { artifactPut(t, w.Root, dir+"layer-contract.yaml", text) }
 	artifactPut(t, w.Root, dir+"artifact-path-grammar.md", artifactGrammarText)
-	locales, both := m1cLocales(t, w)
+	calls := basetest.Kept(t, 32).Calls(t, "{ROOT}", w.Root)
 	refused := map[string]bool{} // ids some locale refuses
 	ids := []string{"a-s9", "a"}
 	for _, s := range append([]string{"\u00ad", "\u0131", "\u017f"}, m1cWide...) {
@@ -177,33 +181,33 @@ func TestM1cPathsArtifactOfEitherLocale(t *testing.T) {
 		if m1cASCII(s) {
 			continue
 		}
-		contract("consumer_artifact_paths_file:" + s + "declared/paths.txt" + s + "\n")
-		sh, _ := m1cRun(t, w, "C", script, "--consumer-file", "--root", w.Root)
+		text := "consumer_artifact_paths_file:" + s + "declared/paths.txt" + s + "\n"
+		contract(text)
+		sh, _ := m1cKept(calls, "C", text, "--consumer-file")
 		if got, err := base.ArtifactConsumerFile(w, w.Root); err != nil || got+"\n" != sh {
 			t.Errorf("%q around the path: %q %v, the shell program %q", s, got, err, sh)
 		}
 
 		contract(artifactContractText)
-		artifactPut(t, w.Root, "declared/paths.txt", "not-sprint-ids:\n  s9-1\n"+s+"\n\ts9-2\n")
-		sh, _ = m1cRun(t, w, "C", script, "--consumer-syntax", "--root", w.Root)
+		text = "not-sprint-ids:\n  s9-1\n" + s + "\n\ts9-2\n"
+		artifactPut(t, w.Root, "declared/paths.txt", text)
+		sh, _ = m1cKept(calls, "C", text, "--consumer-syntax")
 		got, err := base.ArtifactConsumerSyntax(w, w.Root, "")
 		if err != nil || len(got) != strings.Count(sh, "\n") {
 			t.Errorf("%q alone on a line: %q %v, the shell program %q", s, got, err, sh)
 		}
 	}
 	contract(artifactContractText)
-	for _, locale := range locales {
+	for _, locale := range []string{"C", m1cUTF8} {
 		for _, id := range ids {
-			artifactPut(t, w.Root, "declared/paths.txt", "not-sprint-ids:\n  "+id+"\n")
-			if sh, exit := m1cRun(t, w, locale, script, "--not-sprint-ids", "--root", w.Root); exit != 0 {
+			text := "not-sprint-ids:\n  " + id + "\n"
+			artifactPut(t, w.Root, "declared/paths.txt", text)
+			if sh, exit := m1cKept(calls, locale, text, "--not-sprint-ids"); exit != 0 {
 				t.Fatalf("%s: %q: exit %d", locale, id, exit)
 			} else if sh == "" {
 				refused[id] = true
 			}
 		}
-	}
-	if !both {
-		t.Skip("the box has no " + m1cUTF8 + ": compared under C alone")
 	}
 	for _, id := range ids {
 		artifactPut(t, w.Root, "declared/paths.txt", "not-sprint-ids:\n  "+id+"\n")
