@@ -75,6 +75,12 @@ type Cmd struct {
 	// Stdout, Stderr: nil keeps the command's output in Out; set, the output goes there as it is written and
 	// Out holds none of it.
 	Stdout, Stderr io.Writer
+	// OutputFile "": none. Set, the file of that name is made, or emptied, and the command writes both its
+	// streams straight into it, in the order written; its input is empty and Out holds no output. Run returns
+	// when the command itself has ended: a child it left may still write to the file. The name is taken as it
+	// is given, a relative one against World.Cwd. A file that cannot be opened is Out.Err, and so is
+	// OutputFile together with Stdin, Idle, Stdout or Stderr; the command is not started then.
+	OutputFile string
 }
 
 // Out is what a command left. Err: it could not be started, ErrTimeout or ErrIdle.

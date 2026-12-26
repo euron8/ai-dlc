@@ -719,10 +719,28 @@ func OSRunExits(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 	return osRun(cwd, environ, e)
 }
 
+// errOutputFile is Out.Err for a Cmd whose OutputFile stands beside a field it leaves no place for.
+var errOutputFile = errors.New("a command with an OutputFile takes no Stdin, Idle, Stdout or Stderr")
+
+// startInto starts cmd with an open file as both its streams and no input. The command holds the file itself,
+// so nothing here copies its output and its Wait waits for no one but the command.
+func startInto(cmd *exec.Cmd, path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close() // this process's own; the command has its copy
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, f, f
+	return cmd.Start()
+}
+
 func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 	return func(c Cmd) Out {
 		if len(c.Argv) == 0 {
 			return Out{Exit: -1, Err: errors.New("no command")}
+		}
+		if c.OutputFile != "" && (len(c.Stdin) > 0 || c.Idle > 0 || c.Stdout != nil || c.Stderr != nil) {
+			return Out{Exit: -1, Err: errOutputFile}
 		}
 		cmd := exec.Command(c.Argv[0], c.Argv[1:]...)
 		cmd.Dir = cwd
@@ -754,7 +772,11 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		cmd.WaitDelay = termGrace()
 		pgid := 0
 		begin := func() (int, error) {
-			if err := cmd.Start(); err != nil {
+			start := cmd.Start
+			if c.OutputFile != "" { // opened here, so that a signal that came first leaves the file as it was
+				start = func() error { return startInto(cmd, against(cwd, c.OutputFile)) }
+			}
+			if err := start(); err != nil {
 				return 0, err
 			}
 			pgid = cmd.Process.Pid
