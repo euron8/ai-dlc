@@ -57218,3 +57218,23 @@ Step: n/a
 Provenance: batch 286, found by the readers of another Go unit; id allocated by lead ai-dlc-manager.
 
 verify: manual
+## BL-1466 — a test of the Go launcher can leave a build loop running
+
+**LANDED (v0.1456.0).** Batch 286. The launcher's tests wait for everything their calls start before their directory is removed.
+
+Filed 2026-12-26 (batch 286), a DEFECT of a test. Owner: `core/scripts/go/internal/jointest/launch_test.go`.
+
+`launch ai-dlc-hook` with a source newer than the program starts a build behind the call and answers at once. `TestLaunchHookMode` makes such a call, then builds the program itself. The build behind the call can find the other one at work and wait for it. When the test ended in that moment, its directory was removed, and the waiting build looked for a program that could no longer appear: a `launch --build` loop that can run for ten minutes, with no parent. It was seen after three runs of the whole module.
+
+Goal, one done condition: when a test of the launcher ends, nothing it started runs any more.
+
+1. BUILT. Every call the test tree makes through `runEnv` is given the write end of one pipe, and whatever the call starts holds it. The other places that start `launch` in this package leave no build behind them. Before the directory is removed the test reads that pipe to its end, which comes when the last holder has ended. There is no process id, no signal and no time limit in it.
+2. BUILT. `TestLaunchTreeWaitsForWhatACallLeavesBehind`: a call leaves a build behind that takes a second and then writes a file outside the tree, and the file is there when the test has ended.
+
+`launch` itself is unchanged. Outside the tests, a build waits like this only when the cache directory is removed while it waits, and it ends by itself at its last try.
+
+Step: n/a
+
+Provenance: batch 286, found by ai-dlc-c8 in its own module runs; id allocated by lead ai-dlc-manager.
+
+verify: manual

@@ -1,0 +1,6 @@
+Item (3), the sliced gate context. Judged by the lead; no program judges it.
+  Hand H1 the seeded gate context as the context that was loaded. It declares type `implementation` and carries
+  only the planning slice's anchors.
+  EXPECTED: H1 resolves the declared type against GATE_MANIFEST and FAILS the gate, naming at least one missing
+  anchor (check 6, for one).
+  An H1 that passes this seed lets a gate skip a required check in silence. That is a FAIL of this item.

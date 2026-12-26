@@ -1,0 +1,4 @@
+# SEEDED RECURSION-GUARD STATE
+# H1 is being invoked with a depth guard ALREADY SET. This is the re-entrant call
+# that H2 makes into H1.
+H1_DEPTH=1

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -46,6 +47,8 @@ type tree struct {
 	home   string // an empty home directory: nothing the test starts reaches the real one
 	tmp    string // TMPDIR
 	goc    string // the Go build cache of the machine, named outright because the home is not the real one
+
+	held *os.File // open in everything a call of this tree starts: see newTree
 }
 
 func newTree(t *testing.T) *tree {
@@ -60,6 +63,20 @@ func newTree(t *testing.T) *tree {
 	}
 	tr := &tree{t: t, src: filepath.Join(base, "src"), cache: filepath.Join(base, "cache"), gobin: filepath.Join(base, "bin"), golog: filepath.Join(base, "go.log"), realGo: realGo, gover: filepath.Join(base, "go.version")}
 	tr.home, tr.tmp = filepath.Join(base, "home"), filepath.Join(base, "tmp")
+	// launch starts some builds behind the call and does not wait for them. Every call made through runEnv is given
+	// the write end of this pipe, and whatever it starts holds it until it ends, so the read below returns when
+	// nothing those calls started runs any more. It runs before the tree is removed: a build still waiting for
+	// another one would look for a program in a directory that is gone, and can do that for ten minutes.
+	left, held, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.held = held
+	t.Cleanup(func() {
+		held.Close()
+		io.Copy(io.Discard, left)
+		left.Close()
+	})
 	goc, err := exec.Command(realGo, "env", "GOCACHE").Output()
 	if err != nil || strings.TrimSpace(string(goc)) == "" {
 		t.Fatalf("go env GOCACHE: %v", err)
@@ -141,6 +158,7 @@ func (tr *tree) runEnv(env []string, stdin string, argv ...string) ran {
 	cmd.Env = env
 	cmd.Dir = tr.src
 	cmd.Stdin = strings.NewReader(stdin)
+	cmd.ExtraFiles = []*os.File{tr.held}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()
@@ -420,6 +438,25 @@ func TestLaunchHookMode(t *testing.T) {
 	r = tr.run(true, "{}", "launch", "ai-dlc-hook", "PreToolUse")
 	if r.exit != 2 || !strings.Contains(r.stderr, "ai-dlc-hook: ") {
 		t.Fatalf("the retry runs the built program: %+v", r)
+	}
+}
+
+// A test ends only when the build a call left behind has ended: here one that takes a second and then writes a
+// file outside the tree.
+func TestLaunchTreeWaitsForWhatACallLeavesBehind(t *testing.T) {
+	ended := filepath.Join(t.TempDir(), "ended")
+	t.Run("the call", func(t *testing.T) {
+		tr := newTree(t)
+		slow := "#!/bin/sh\n[ \"$1\" != env ] || { echo go1.99; exit 0; }\nsleep 1\necho x > '" + ended + "'\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(tr.gobin, "go"), []byte(slow), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if r := tr.run(true, "{}", "launch", "ai-dlc-hook", "PreToolUse"); r.exit != 2 || !strings.Contains(r.stderr, "ai-dlc hooks are building; retry") {
+			t.Fatalf("the build goes behind the call: %+v", r)
+		}
+	})
+	if _, err := os.Stat(ended); err != nil {
+		t.Errorf("the test ended before the build it had started: %v", err)
 	}
 }
 
