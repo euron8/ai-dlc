@@ -8,7 +8,7 @@ import (
 )
 
 // The classes of a tracked path. Only ArtpathNonconforming refuses: a sprint number is out of its place, and
-// the artifact-path migration moves the file or names why it cannot. The others that do not conform are ones it has nowhere to put, so they are named and refuse nothing.
+// the artifact-path migration moves the file or names why it cannot. The others that do not conform it may have nowhere to put, so they are named and refuse nothing.
 const (
 	ArtpathConforming    = "CONFORMING"
 	ArtpathNonconforming = "NONCONFORMING"
@@ -46,7 +46,7 @@ func artpathJudge(in ArtpathInput, given string) ArtpathRow {
 		row.Class, row.Detail = class, detail
 		return row
 	}
-	legacy := artpathLegacyStory(given)
+	legacy := ArtpathLegacyStory(given)
 	read := given
 	if legacy {
 		read = artpathStoryNamed(given)
@@ -133,9 +133,9 @@ var (
 	artpathStoryNumbers = regexp.MustCompile(`^story-[0-9]+-[0-9]+`)
 )
 
-// artpathLegacyStory: a file below a stories/ directory that has no sprint directory above it. It is out of
+// ArtpathLegacyStory: a file below a stories/ directory that has no sprint directory above it. It is out of
 // place whatever it is called.
-func artpathLegacyStory(p string) bool {
+func ArtpathLegacyStory(p string) bool {
 	head, _, under := strings.Cut(p, "/stories/")
 	if !under && !strings.HasPrefix(p, "stories/") {
 		return false

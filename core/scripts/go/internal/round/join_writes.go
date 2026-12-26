@@ -16,7 +16,8 @@ func init() {
 const joinWritesNotCovered = "not covered: Bash writes, and writes outside planning-artifacts/, specs/s<N>/, gate-adjudication part files and sections-split documents"
 
 // JoinWrites prints every path the write ledger records for one agent, each once, in byte order, then the
-// line saying what the ledger cannot see. With no ledger it prints that line alone. A ledger that cannot be
+// line saying what the ledger cannot see. An id that no write row carries is said on a line of its own: the
+// ledger cannot tell an agent that wrote nothing from an id that is no agent's. A ledger that cannot be
 // read, or that holds a line which is no JSON object, is Exit 2: it is never read as "no writes".
 // Values["paths"] is how many paths were printed.
 func JoinWrites(w base.World, args []string) base.Result {
@@ -39,9 +40,13 @@ func JoinWrites(w base.World, args []string) base.Result {
 	default:
 		return joinRefuse(w, "REFUSED: the write ledger %s is not readable", record.ArtifactLedgerPath(w))
 	}
-	paths := joinWritesOf(joinWritesRows(led.Rows), id, since)
+	rows := joinWritesRows(led.Rows)
+	paths := joinWritesOf(rows, id, since)
 	for _, p := range paths {
 		fmt.Fprintln(w.Stdout, base.ShownName(p))
+	}
+	if !joinWritesKnown(rows, id) {
+		fmt.Fprintf(w.Stdout, "no write row for agent %s: it made no write these rows cover, or this is not the id its Agent result returned\n", id)
 	}
 	fmt.Fprintln(w.Stdout, joinWritesNotCovered)
 	return base.Result{Values: map[string]string{"paths": fmt.Sprint(len(paths))}}
@@ -87,6 +92,16 @@ func joinWritesOf(rows []joinWritesRow, id, since string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// joinWritesKnown: some write row carries the id, whatever its path and time.
+func joinWritesKnown(rows []joinWritesRow, id string) bool {
+	for _, r := range rows {
+		if agent, isText := joinJSONText(r.Agent); isText && agent == id {
+			return true
+		}
+	}
+	return false
 }
 
 // joinWritesAtOrAfter: the row's time, as JSON, is not before since. A time that is text is compared as

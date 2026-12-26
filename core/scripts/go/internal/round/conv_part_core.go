@@ -1,0 +1,54 @@
+package round
+
+import "ai-dlc/internal/steer"
+
+// convCore is what the arms every verb runs, the records and the cap have learned about the series.
+type convCore struct {
+	ScopeGrew int // passes that found CRITICALs in scope the pass before them had not reviewed
+
+	// The stall is the series' longest run of passes that held the blocking MAJOR count above the ceiling, not
+	// the run the last pass stands in.
+	StallPeak int    // how many passes that run counts beside its first
+	StallFrom string // the first pass counted in it
+	StallAt   string // the last pass counted in it
+	StallLive bool   // the run reached ConvStallThreshold and the last pass did not close the series
+
+	Diverged     []bool   // per pass: its prior-scope CRITICALs rose and it does not stamp the hard block
+	DivergedText []string // per pass: the finding for that, "" when Diverged is false
+	DivergedLive bool     // one of them is not resolved on the record
+
+	HardUnresolved bool // a pass ran after a stamped hard block without a valid record
+	Resolved       bool // a valid record resolves the last pass
+
+	ReopenLive bool // a pass ran on other bytes after the series closed, without a valid record
+
+	Releases    int  // records of this series that release it, one whose only fault is its after-state included
+	ReleaseTop  int  // the pass the latest of them resolves; -1 when there is none
+	ReleaseLast int  // the highest pass any of them resolves; -1 when there is none
+	CeilingLive bool // more releases than the ceiling, the latest of a kind no bytes can check
+
+	CapAny        bool    // a pass numbered 3 or more did not close the series and is not provisional
+	Era           ConvEra // the cap's era for this series; State "" when it was not asked, because CapAny is false
+	CapLive       bool    // the last pass is such a pass, in a series the era binds
+	CapUnresolved bool    // a pass ran after such a pass without a valid record
+
+	AfterWalked   string // the first after-state failure of a record a pass followed; "" for none
+	AfterTerminal string // the first after-state failure of a record that resolves the last pass; "" for none
+
+	Unbounded    int      // times a record's citation was verified with no time of its own to bound it
+	Unverifiable []string // lines `<record>\t<why>`: citations and timers nothing could check, each once
+	Late         []string // lines `<record>\t<time>`: operator records after a timed decision proceeded, each once
+
+	after   []convAfterMiss
+	noted   map[string]bool
+	files   map[string]convRecordFile
+	records map[convRecordKey]convRecordAnswer
+	cites   map[convCiteKey]steer.CiteAnswer
+}
+
+// convAfterMiss is an after-state failure of a record a pass followed: the part a finding about it holds, the
+// whole of it, and the record.
+type convAfterMiss struct{ Short, Why, Record string }
+
+// convLast is the index of the series' last pass.
+func (r *convRun) convLast() int { return len(r.passes) - 1 }

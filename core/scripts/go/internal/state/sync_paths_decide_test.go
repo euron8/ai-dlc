@@ -54,6 +54,11 @@ func TestSyncPathsDecidePath(t *testing.T) {
 		{"a tab in a file that would move", "docs/reviews/s12-a\tb.md", syncPathsUnsafeName},
 		{"a newline in a file that would be refused", "docs/reviews/s12-s13-a\nb.md", syncPathsUnsafeName},
 		{"a tab in a conforming file", "docs/reviews/s12/a\tb.md", ""},
+		{"a new token where one was taken out", "docs/reviews/sprint--7-s8.md", syncPathsRefused},
+		{"near miss: no number there", "docs/reviews/sprint--x-s8.md", "docs/reviews/s8/sprint-x.md"},
+		{"a story whose slug opens with a digit", syncPathsHome + "/stories/story-1-1-2fa-login.md", syncPathsRefused},
+		{"near miss: a slug of letters", syncPathsHome + "/stories/story-1-1-login.md", syncPathsHome + "/stories/s1/story-1-login.md"},
+		{"a token before a story's two numbers", syncPathsHome + "/stories/story-s8-8-1.md", syncPathsRefused},
 	} {
 		a := syncPathsDecide(syncPathsTestRules(), c.src, syncPathsHeader{})
 		if got := a.Rule + a.Dest; got != c.want {
@@ -189,20 +194,23 @@ func TestSyncPathsCollide(t *testing.T) {
 	}
 }
 
-func TestSyncPathsLeftover(t *testing.T) {
+// What is declared can leave a file no place the check takes: it is named, whether it would move or stay.
+func TestSyncPathsStillRefused(t *testing.T) {
+	home := syncPathsRules{Roots: []string{syncPathsHome}, Areas: []string{syncPathsHome}}
+	token := syncPathsRules{Roots: []string{"docs/s7-root", "docs/root"}, Areas: []string{"docs/retro"}}
 	for _, c := range []struct {
-		dest, area string
-		ids        []string
-		want       bool
+		r         syncPathsRules
+		src, want string
 	}{
-		{"docs/retro/s3/x.md", "docs/retro", nil, false},
-		{"docs/retro/s3/x-s3.md", "docs/retro", nil, true},
-		{"docs/retro/s3/s3/x.md", "docs/retro", nil, true},
-		{"docs/sprint-5-x/s3/y.md", "docs/sprint-5-x", nil, true},
-		{"docs/retro/s3/adr-s162.md", "docs/retro", []string{"adr-s162"}, false},
+		{home, syncPathsHome + "/s4-x.md", syncPathsRefused},
+		{home, syncPathsHome + "/x.md", ""},
+		{token, "docs/s7-root/s7/a.md", syncPathsRefused},
+		{token, "docs/s7-root/s7-a.md", syncPathsRefused},
+		{token, "docs/root/s7/a.md", ""},
+		{token, "docs/root/s7-a.md", "docs/root/s7/a.md"},
 	} {
-		if got := syncPathsLeftover(c.ids, syncPathsMove{Dest: c.dest, Area: c.area}); got != c.want {
-			t.Errorf("%s: %v", c.dest, got)
+		if a := syncPathsDecide(c.r, c.src, syncPathsHeader{}); a.Rule+a.Dest != c.want || (a.Rule == "") != (a.Text == "") {
+			t.Errorf("%s: %+v, want %q", c.src, a, c.want)
 		}
 	}
 }

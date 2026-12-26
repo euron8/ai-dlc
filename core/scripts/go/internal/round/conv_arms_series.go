@@ -1,0 +1,345 @@
+package round
+
+import (
+	"fmt"
+	"strings"
+
+	"ai-dlc/internal/base"
+)
+
+// The arms that read the series as a whole, and the records that resolve it: F a stamped hard block, C a rise
+// nobody stamped, E the stall, I the releases counted, J a re-open, M the cap.
+
+func (r *convRun) convVerbName() string {
+	switch r.mode {
+	case convModeState:
+		return ConvergeStateVerb
+	case convModeKinds:
+		return ConvergeKindsVerb
+	}
+	return ConvergeVerb
+}
+
+// convJudgeSeries judges what every verb judges and fills r.core. It answers a final result when the rule could
+// not run, or when nothing can be said about the series and the verb is not the gate; else nil.
+func (r *convRun) convJudgeSeries() *base.Result {
+	if err := r.convJudgeAll(); err != nil {
+		res := convCouldNotRun(r.w, r.mode, "%s: %v", r.convVerbName(), err)
+		return &res
+	}
+	if r.unadjudicable && !r.full() {
+		if r.mode == convModeState && r.held != "" {
+			res := r.convHeldAnswer()
+			return &res
+		}
+		res := r.convUnadjudicable()
+		return &res
+	}
+	return nil
+}
+
+func (r *convRun) convJudgeAll() error {
+	c := &r.core
+	c.ReleaseTop = -1
+	c.ReleaseLast = -1
+	arms := convArmsJudge(r.passes)
+	for _, f := range arms.Findings {
+		r.fail(f.Arm, f.File, f.Text)
+	}
+	r.unadjudicable = r.unadjudicable || arms.Unadjudicable
+	r.held = arms.Held
+	for _, s := range arms.Unattested {
+		r.unjudge("B", convWhyUnattested, s)
+	}
+	c.ScopeGrew, c.StallPeak, c.StallFrom, c.StallAt = arms.ScopeGrew, arms.StallPeak, arms.StallFrom, arms.StallAt
+	c.Diverged, c.DivergedText = arms.Diverged, arms.DivergedText
+	for _, judge := range []func() error{r.convHardBlocks, r.convRises, r.convStall, r.convReleases, r.convReopened, r.convCap} {
+		if err := judge(); err != nil {
+			return err
+		}
+	}
+	if r.full() {
+		// An after-state failure no finding above names is said here, once.
+		for _, m := range c.after {
+			if !strings.Contains(r.failText, m.Short) {
+				r.fail("F", m.Record, m.Why)
+			}
+		}
+	}
+	return nil
+}
+
+// convTerminal looks for a record that resolves the last pass. What is wrong with one that would is said once
+// when the lead can lift it: its after-state, its timed decision, or what a looser reading takes. A record unusable
+// by its path is a finding of the arm that asks.
+func (r *convRun) convTerminal(arm string) error {
+	c, last := &r.core, r.convLast()
+	recs, err := r.convSiblings(r.passes[last].File)
+	if err != nil {
+		return err
+	}
+	for _, rec := range recs {
+		if convRecordUnusable(rec) != "" {
+			r.convUnusable(arm, rec, last)
+			continue
+		}
+		a, err := r.convRecordValid(rec, last)
+		if err != nil {
+			return err
+		}
+		if a.OK {
+			c.Resolved = true
+			return nil
+		}
+		if a.After && c.AfterTerminal == "" {
+			c.AfterTerminal = a.Why
+		}
+		if (a.After || a.Timed || a.Odd) && !c.noted[a.Why] {
+			r.convNote(a.Why)
+			r.say("NOTE (RESOLUTION): %s", a.Why)
+		}
+	}
+	return nil
+}
+
+// convUnusable reports, once a run, a record that is unusable by its path when it is one of this series: it names
+// the pass at idx, or any pass when idx is -1. One that cannot be read may name any, so it is reported.
+func (r *convRun) convUnusable(arm, rec string, idx int) {
+	if file, err := r.convRecordRead(rec); err == nil {
+		at := convPassNamed(r.passes, convRecordField(file.Data, "resolves"))
+		if at < 0 || (idx >= 0 && at != idx) {
+			return
+		}
+	}
+	why := rec + ": " + convRecordUnusable(rec)
+	if !r.core.noted[why] {
+		r.convNote(why)
+		r.fail(arm, rec, why)
+	}
+}
+
+func (r *convRun) convNote(why string) {
+	if r.core.noted == nil {
+		r.core.noted = map[string]bool{}
+	}
+	r.core.noted[why] = true
+}
+
+// convWalked judges the record the pass after idx declares. declared is false when it declares none; why is ""
+// when the record resolves the pass at idx.
+func (r *convRun) convWalked(idx int) (declared bool, why string, err error) {
+	next := r.passes[idx+1]
+	if next.Resolves == "" {
+		return false, "", nil
+	}
+	// The rule for where a record is takes a name it cannot look at for one that is not there.
+	if _, _, err := mergeStat(r.w, next.Resolves); err != nil {
+		return true, "", fmt.Errorf("the record %s that %s declares cannot be looked at: %w", base.ShownName(next.Resolves), base.ShownName(next.File), err)
+	}
+	rec := base.ResolveRecord(r.w, next.Resolves, next.File)
+	if err := convParentStep(r.w, rec); err != nil {
+		r.two = true
+		if r.reading == convReadOne {
+			return true, "", err
+		}
+	}
+	a, err := r.convRecordValid(rec, idx)
+	return true, a.Why, err
+}
+
+func (r *convRun) convClaims(idx int, why string) string {
+	return fmt.Sprintf("the pass claims to resolve %s and does not: %s", convBase(r.passes[idx].File), why)
+}
+
+// convWriteRecord is the fix for a pass that followed a stop and declares no record.
+func (r *convRun) convWriteRecord(idx int) string {
+	p := r.passes[idx]
+	return fmt.Sprintf("Fix: write the resolution record the adjudication authorized in %s, its name ending `-resolution-p%s.md`, with `resolves: %s` and one of %s, and declare it in this pass's `resolves_divergence:`.",
+		convDir(r.passes[idx+1].File), convOr(p.Num, "0"), convBase(p.File), strings.Join(convKinds, " "))
+}
+
+func (r *convRun) convHardBlocks() error {
+	c := &r.core
+	for i, p := range r.passes {
+		if p.Verdict != convVerdictDivergent {
+			continue
+		}
+		if i == r.convLast() {
+			if err := r.convTerminal("F"); err != nil {
+				return err
+			}
+			continue
+		}
+		next := r.passes[i+1].File
+		declared, why, err := r.convWalked(i)
+		switch {
+		case err != nil:
+			return err
+		case !declared:
+			r.fail("F", next, fmt.Sprintf("%s stamps %s and this pass ran after it without declaring `resolves_divergence:`; after a hard block only a verification pass on a resolved artifact may run. %s", convBase(p.File), convVerdictDivergent, r.convWriteRecord(i)))
+			c.HardUnresolved = true
+		case why != "":
+			r.fail("F", next, r.convClaims(i, why))
+			c.HardUnresolved = true
+		}
+	}
+	return nil
+}
+
+func (r *convRun) convRises() error {
+	c := &r.core
+	for i, p := range r.passes {
+		if !c.Diverged[i] {
+			continue
+		}
+		if i < r.convLast() {
+			declared, why, err := r.convWalked(i)
+			if err != nil {
+				return err
+			}
+			if declared && why == "" {
+				continue
+			}
+			if declared {
+				r.fail("F", r.passes[i+1].File, r.convClaims(i, why))
+			}
+		}
+		r.fail("C", p.File, c.DivergedText[i])
+		c.DivergedLive = true
+		if i == r.convLast() {
+			if err := r.convTerminal("C"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *convRun) convStall() error {
+	c, last := &r.core, r.passes[r.convLast()]
+	if last.Verdict == convVerdictMet || c.StallPeak < ConvStallThreshold {
+		return nil
+	}
+	c.StallLive = true
+	if !c.Resolved {
+		if err := r.convTerminal("E"); err != nil {
+			return err
+		}
+	}
+	if !c.Resolved {
+		r.fail("E", c.StallAt, fmt.Sprintf("the series held a blocking MAJOR count above %d at %d CRITICAL across %d consecutive passes, from %s through %s; it neither converges nor diverges, and another pass is not the remedy. Fix: check the disputed claim mechanically, cut it, or put it to the operator, then resolve the stall on the record and run one verification pass.",
+			ConvMajorExitCeiling, ConvCriticalExitCeiling, c.StallPeak+1, c.StallFrom, c.StallAt))
+	}
+	return nil
+}
+
+func (r *convRun) convReleases() error {
+	c := &r.core
+	recs, err := r.convSiblings(r.passes[0].File)
+	if err != nil {
+		return err
+	}
+	kind, latest := "", ""
+	for _, rec := range recs {
+		if convRecordUnusable(rec) != "" {
+			r.convUnusable("I", rec, -1)
+		}
+	}
+	for _, rec := range convReleaseList(recs) {
+		file, err := r.convRecordRead(rec)
+		if err != nil {
+			return err
+		}
+		at := convPassNamed(r.passes, convRecordField(file.Data, "resolves"))
+		if at < 0 {
+			continue
+		}
+		a, err := r.convRecordValid(rec, at)
+		if err != nil {
+			return err
+		}
+		if !a.OK && !a.After && !a.Odd {
+			continue
+		}
+		c.Releases++
+		if at > c.ReleaseLast {
+			c.ReleaseLast = at
+		}
+		// A record refused though a looser reading takes it is never the one that shows a release bytes can check.
+		if at > c.ReleaseTop && (!a.Odd || convUnchecked(a.Kind)) {
+			c.ReleaseTop, kind, latest = at, a.Kind, rec
+		}
+	}
+	if ceiling, ok := convReleaseCeiling(r.w); ok && convCeilingHit(c.Releases, ceiling, kind, r.passes[r.convLast()].Verdict) {
+		c.CeilingLive = true
+		r.fail("I", latest, fmt.Sprintf("this series was released %d times, over the ceiling of %s, and the latest release, for %s, declares %s, which no bytes can check. Fix: resolve it again as CUT_SCOPE, where the bytes fall or `scope_delta:` quotes %d or more removed bytes, or as REVERT_REPAIR, back to bytes an earlier pass reviewed.",
+			c.Releases, ceiling, convBase(r.passes[c.ReleaseTop].File), kind, convCutSpanFloor))
+	}
+	return nil
+}
+
+func (r *convRun) convReopened() error {
+	for _, i := range convReopens(r.passes) {
+		closed, next := r.passes[i], r.passes[i+1]
+		declared, why, err := r.convWalked(i)
+		if err != nil {
+			return err
+		}
+		if declared && why == "" {
+			continue
+		}
+		r.core.ReopenLive = true
+		if declared {
+			r.fail("J", next.File, fmt.Sprintf("the pass re-opens %s, which closed the series, on a record that does not stand: %s", convBase(closed.File), why))
+			continue
+		}
+		r.fail("J", next.File, fmt.Sprintf("%s closed the series on %s and this pass ran after it on other bytes, %s, reporting %s CRITICAL and %s MAJOR; an artifact that moves after its series closed is a re-open. Fix: write a record with `resolution: REOPEN_AFTER_MET` and `resolves: %s` naming what moved, and declare it in this pass's `resolves_divergence:`.",
+			convBase(closed.File), closed.Sha, next.Sha, convOr(next.Crit, "0"), convOr(next.Major, "0"), convBase(closed.File)))
+	}
+	return nil
+}
+
+func (r *convRun) convCap() error {
+	c, last := &r.core, r.convLast()
+	for _, p := range r.passes {
+		c.CapAny = c.CapAny || convCapped(p)
+	}
+	if !c.CapAny {
+		return nil
+	}
+	era, err := r.convEraAsk()
+	if err != nil && !convBlind(r.w) {
+		return err
+	}
+	c.Era = era
+	if c.Era.State == ConvEraLegacy {
+		r.unjudge("M", convWhyLegacy, fmt.Sprintf("the series opened (%s) before the installed rulebook's cap was committed (%s), or that commit cannot be dated; no pass of it is capped", convOr(r.passes[0].At, "<none>"), convOr(c.Era.Stamp, "<none>")))
+	}
+	if c.Era.State != ConvEraBound {
+		return nil
+	}
+	for i := 0; i < last; i++ {
+		p, next := r.passes[i], r.passes[i+1].File
+		if !convCapped(p) || p.Verdict == convVerdictDivergent || c.Diverged[i] {
+			continue
+		}
+		declared, why, err := r.convWalked(i)
+		switch {
+		case err != nil:
+			return err
+		case !declared:
+			r.fail("M", next, fmt.Sprintf("%s is pass %s and stamps %s, which caps the series, and this pass ran after it without declaring `resolves_divergence:`. %s", convBase(p.File), p.Num, convOr(p.Verdict, "<none>"), r.convWriteRecord(i)))
+			c.CapUnresolved = true
+		case why != "":
+			r.fail("M", next, r.convClaims(i, why))
+			c.CapUnresolved = true
+		}
+	}
+	if convCapped(r.passes[last]) && r.passes[last].Verdict != convVerdictDivergent {
+		c.CapLive = true
+		if !c.Resolved {
+			return r.convTerminal("M")
+		}
+	}
+	return nil
+}

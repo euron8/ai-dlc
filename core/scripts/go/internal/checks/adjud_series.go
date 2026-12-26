@@ -10,11 +10,8 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 )
-
-// AdjudRepairField says whether a repair record's text has a field, by the one reader of those fields. built is
-// false while that reader is not here, and the question then has no answer.
-var AdjudRepairField = func(label string, text []byte) (there, built bool) { return false, false }
 
 // AdjudSeries judges the passes of a gate as series: a check that keeps failing, a new series id that hides it,
 // and a repair nobody recorded.
@@ -79,12 +76,9 @@ func AdjudSeries(w base.World, args []string) base.Result {
 		return adjudSeriesAnswer(nil, []adjudSeriesDefect{*bad})
 	}
 	for _, r := range found.repairs {
-		d, built, err := adjudRepaired(w, r, spelled[r.pass.path])
+		d, err := adjudRepaired(w, r, spelled[r.pass.path])
 		if err != nil {
 			return cannot("%v", err)
-		}
-		if !built {
-			return cannot("the reader of a repair record's fields is not here (unit D2: round.ConvRepairField), so the repair of %s cannot be judged", r.pass.path)
 		}
 		if d != nil {
 			found.defects = append(found.defects, *d)
@@ -218,31 +212,42 @@ func adjudAbove(path string) string {
 
 // adjudRepaired looks for the record of a repair: in a sprint's directory of the tree the verdict is in, named
 // for a gate and the pass, with a disposition, an edit and a derivation. nil: there is one. The tree is the one the
-// verdict was named in, two names up from the file; where that is not the one it is in, the answer is an error.
-func adjudRepaired(w base.World, r adjudRepairAsk, spelled string) (d *adjudSeriesDefect, built bool, err error) {
+// verdict was named in, two names up from the file; where that is not the one it is in, the answer is an error, and
+// so it is where that path holds a `*`, a `?` or a `[`: the program this replaces reads the path as a pattern, and may look
+// in another directory or in none.
+func adjudRepaired(w base.World, r adjudRepairAsk, spelled string) (*adjudSeriesDefect, error) {
 	const planning = "planning-artifacts"
 	dir := r.pass.path[:strings.LastIndexByte(r.pass.path, '/')]
 	state := dir[:strings.LastIndexByte(dir, '/')+1]
-	named, err := base.PhysicalPath(w.FS, w.Cwd, adjudAbove(adjudAbove(spelled))+"/.")
+	above := adjudAbove(adjudAbove(spelled))
+	if adjudMagic(above) {
+		return nil, checksErrorf("the path %q of a verdict has a `*`, a `?` or a `[` in the part that leads to its tree, and no repair record is looked for there: name its directory by a path without one", spelled)
+	}
+	named, err := base.PhysicalPath(w.FS, w.Cwd, above+"/.")
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	if same, err := w.FS.SameFile(named, state); err != nil || !same {
-		return nil, true, checksErrorf("the tree of %s cannot be told from the path %q: name its directory by its whole path, with no link into another tree", r.pass.path, spelled)
+		return nil, checksErrorf("the tree of %s cannot be told from the path %q: name its directory by its whole path, with no link into another tree", r.pass.path, spelled)
 	}
 	sprints, err := w.FS.ReadDir(state + planning)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, true, err
+		return nil, err
 	}
 	var own, others []string
 	for _, sp := range sprints {
 		at := state + planning + "/" + sp
-		if st, err := w.FS.Stat(at); strings.HasPrefix(sp, ".") || err != nil || !st.IsDir {
+		if strings.HasPrefix(sp, ".") {
+			continue
+		}
+		if st, err := w.FS.Stat(at); err != nil && !base.NothingThere(err) {
+			return nil, err
+		} else if err != nil || !st.IsDir {
 			continue
 		}
 		names, err := w.FS.ReadDir(at)
 		if err != nil {
-			return nil, true, err
+			return nil, err
 		}
 		for _, n := range names {
 			mine, match := adjudRepairNames(n, r.pass.gate, r.number)
@@ -256,31 +261,29 @@ func adjudRepaired(w base.World, r adjudRepairAsk, spelled string) (d *adjudSeri
 	}
 	unstructured := ""
 	for _, f := range append(own, others...) {
-		if st, err := w.FS.Stat(f); err != nil || !st.IsRegular || st.Size == 0 {
+		if st, err := w.FS.Stat(f); err != nil && !base.NothingThere(err) {
+			return nil, err
+		} else if err != nil || !st.IsRegular || st.Size == 0 {
 			continue
 		}
 		text, err := w.FS.ReadFile(f)
 		if err != nil {
-			return nil, true, err
+			return nil, err
 		}
 		whole := true
 		for _, label := range []string{"disposition", "edit", "derivation"} {
-			there, built := AdjudRepairField(label, text)
-			if !built {
-				return nil, false, nil
-			}
-			whole = whole && there
+			whole = whole && round.ConvRepairField(label, text)
 		}
 		if whole {
-			return nil, true, nil
+			return nil, nil
 		}
 		unstructured = f
 	}
 	fell := fmt.Sprintf("the series %q had %d failed checks at pass %d and %d at the next", r.pass.series, r.from, r.number, r.to)
 	if unstructured != "" {
 		return &adjudSeriesDefect{r.pass.path, "UNSTRUCTURED REPAIR RECORD: " + fell + ", and " + unstructured +
-			" lacks one of the lines `disposition:`, `edit:` and `derivation:`"}, true, nil
+			" lacks one of the lines `disposition:`, `edit:` and `derivation:`"}, nil
 	}
 	return &adjudSeriesDefect{r.pass.path, fmt.Sprintf("MISSING REPAIR RECORD: %s, and no sprint directory under %s holds gate-%s-repair-p%d.md, nor gate-%s-resolution-p%d.md for a failure the lead closed by a resolution",
-		fell, state+planning, r.pass.gate, r.number, r.pass.gate, r.number)}, true, nil
+		fell, state+planning, r.pass.gate, r.number, r.pass.gate, r.number)}, nil
 }

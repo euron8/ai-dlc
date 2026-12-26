@@ -86,10 +86,10 @@ func TestJoinPartFields(t *testing.T) {
 	}
 }
 
-func TestJoinPartFieldsEachLabelIsOwed(t *testing.T) {
+func TestJoinPartFieldsWithTheConvergenceReading(t *testing.T) {
 	const part = "s/planning-artifacts/s7/shards/stories-repair-p1/1.md"
 	full := []byte("### F-1\n- disposition: repaired\n- edit: a.md\n- derivation: none\n- advisor: none\n- derivations: none\n")
-	for _, r := range joinPartFields("1.md", part, full, true, joinTestField) {
+	for _, r := range joinPartFields("1.md", part, full, true, ConvRepairField) {
 		if joinHasPrefix(r, "1.md has no '") {
 			t.Errorf("a part carrying all three labels is refused for one: %q", r)
 		}
@@ -101,7 +101,7 @@ func TestJoinPartFieldsEachLabelIsOwed(t *testing.T) {
 				kept = append(kept, l+"\n"...)
 			}
 		}
-		got := joinPartFields("1.md", part, kept, true, joinTestField)
+		got := joinPartFields("1.md", part, kept, true, ConvRepairField)
 		found := false
 		for _, r := range got {
 			if joinHasPrefix(r, "1.md has no '"+drop+":' field") {

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
-	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -28,13 +27,6 @@ func (a adjudTree) passes(passes ...adjudSeriesPass) {
 	for _, p := range passes {
 		a.verdict(adjudHour(p.hour), adjudVerdictText(adjudHour(p.hour), p.series, adjudFailed(strings.FieldsFunc(p.fails, adjudBlank)...)))
 	}
-}
-
-func (a adjudTree) stubRepairFields(there func(label string, text []byte) bool) {
-	basetest.Alone(a.t)
-	was := AdjudRepairField
-	AdjudRepairField = func(label string, text []byte) (bool, bool) { return there(label, text), true }
-	a.t.Cleanup(func() { AdjudRepairField = was })
 }
 
 func TestAdjudSeriesStall(t *testing.T) {
@@ -169,11 +161,46 @@ func TestAdjudSeriesRepairs(t *testing.T) {
 	want := planning + "s4/gate-planning-repair-p1.md"
 	a.want(a.run("series", dir), 1, "MISSING REPAIR RECORD")
 	a.putAbs(want, "disposition: x\nedit: y\nderivation: z\n")
-	a.want(a.run("series", dir), 2, "unit D2")
-	a.stubRepairFields(func(label string, text []byte) bool { return strings.Contains(string(text), label+":") })
 	a.want(a.run("series", dir), 0, "PASS")
-	a.putAbs(want, "disposition: x\nedit: y\n")
-	a.want(a.run("series", dir), 1, "UNSTRUCTURED REPAIR RECORD")
+	for _, k := range []struct {
+		name, text string
+		exit       int
+	}{
+		{"dashes and marks", "- **disposition:** x\n  `edit`: y\n_derivation:_ z\n", 0},
+		{"no line end, a line that is not UTF-8 and one with a NUL beside the three", "\xff\n\x00\ndisposition: x\nedit: y\nderivation: z", 0},
+		{"three marks on a side", "***disposition:*** x\nedit: y\nderivation: z\n", 1},
+		{"a word before the label", "the disposition: x\nedit: y\nderivation: z\n", 1},
+		{"a capital letter", "Disposition: x\nedit: y\nderivation: z\n", 1},
+		{"a blank before the colon", "disposition: x\nedit : y\nderivation: z\n", 1},
+		{"a no-break space before the label", "disposition: x\n\u00a0edit: y\nderivation: z\n", 1},
+		{"a heading", "disposition: x\nedit: y\n### Derivation 1\n", 1},
+		{"a byte that is not UTF-8 right after the colon", "disposition: x\nedit:\xff y\nderivation: z\n", 1},
+		{"a letter outside ASCII right after the colon", "disposition: x\nedit:\u00e9 y\nderivation: z\n", 0},
+		{"a label inside another line", "disposition: x edit: y derivation: z\n", 1},
+	} {
+		a.putAbs(want, k.text)
+		says := map[int]string{0: "PASS", 1: "UNSTRUCTURED REPAIR RECORD"}[k.exit]
+		a.want(a.run("series", dir), k.exit, says)
+		if t.Failed() {
+			t.Fatalf("at: %s", k.name)
+		}
+	}
+	for _, left := range []string{"edit: y\nderivation: z\n", "disposition: x\nderivation: z\n", "disposition: x\nedit: y\n"} {
+		a.putAbs(want, left)
+		a.want(a.run("series", dir), 1, "UNSTRUCTURED REPAIR RECORD")
+	}
+	// A record that lacks a field does not hide a whole one.
+	other := planning + "s4/gate-planning-resolution-p1.md"
+	a.putAbs(other, "disposition: x\nedit: y\nderivation: z\n")
+	a.want(a.run("series", dir), 0, "PASS")
+	a.drop(other)
+	if err := os.Chmod(want, 0); err != nil {
+		t.Fatal(err)
+	}
+	a.want(a.run("series", dir), 2, "permission denied")
+	if err := os.Chmod(want, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	a.putAbs(want, "")
 	a.want(a.run("series", dir), 1, "MISSING REPAIR RECORD")
 	a.putAbs(want, "disposition: x\nedit: y\nderivation: z\n")
@@ -218,5 +245,57 @@ func TestAdjudSeriesRepairs(t *testing.T) {
 	a.verdict(adjudHour(2), adjudVerdictText("planning-x", id, nil))
 	if r := a.run("series", dir); r.Exit != 1 || len(r.Findings) != 1 || strings.Contains(r.Findings[0].Text, "REPAIR") {
 		t.Errorf("a series that lost a pass: %+v", r)
+	}
+}
+
+// Each repair owes its own record, and what cannot be looked at is never a missing record.
+func TestAdjudSeriesRepairsOwed(t *testing.T) {
+	a := newAdjudTree(t)
+	dir := record.AdjudDir(a.w)
+	id := "planning-s4-A"
+	a.passes(adjudSeriesPass{1, id, "5 6 7"}, adjudSeriesPass{2, id, "5 6"}, adjudSeriesPass{3, id, "7"})
+	planning := record.OutputDir(a.w) + "/planning-artifacts"
+	s4 := planning + "/s4"
+	whole := "disposition: x\nedit: y\nderivation: z\n"
+	a.putAbs(s4+"/gate-planning-repair-p1.md", whole)
+	r := a.run("series", dir)
+	a.want(r, 1, "MISSING REPAIR RECORD")
+	if len(r.Findings) != 1 || !strings.Contains(r.Findings[0].Text, "gate-planning-repair-p2.md") {
+		t.Errorf("the second record is missing: %+v", r.Findings)
+	}
+	a.putAbs(s4+"/gate-planning-repair-p2.md", "disposition: x\nedit: y\n")
+	a.want(a.run("series", dir), 1, "UNSTRUCTURED REPAIR RECORD")
+	a.putAbs(s4+"/gate-planning-repair-p2.md", whole)
+	a.want(a.run("series", dir), 0, "PASS")
+	a.drop(s4 + "/gate-planning-repair-p1.md")
+	a.putAbs(s4+"/gate-planning-resolution-p1.md", whole)
+	none := a.w.Root + "/none"
+	if err := errors.Join(os.Symlink(none, s4+"/gate-planning-repair-p1.md"), os.Symlink(none, planning+"/s5")); err != nil {
+		t.Fatal(err)
+	}
+	a.want(a.run("series", dir), 0, "PASS") // a link to nothing is no record and no sprint
+
+	// The names of a directory that may be listed but not entered are there, and nothing behind them can be looked at.
+	for _, shut := range []string{s4, planning} {
+		if err := os.Chmod(shut, 0o444); err != nil {
+			t.Fatal(err)
+		}
+		r := a.run("series", dir)
+		if err := os.Chmod(shut, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a.want(r, 2, "permission denied")
+	}
+
+	// The part of the path that leads to the tree is a pattern to the program this replaces.
+	for _, k := range []struct {
+		name string
+		exit int
+	}{{"p1", 0}, {"p[1]", 2}, {"p*q", 2}, {"p?q", 2}, {"p]1", 0}} {
+		if err := os.Symlink(a.w.Root, a.w.Root+"/"+k.name); err != nil {
+			t.Fatal(err)
+		}
+		says := map[int]string{0: "PASS", 2: "in the part that leads to its tree"}[k.exit]
+		a.want(a.run("series", k.name+strings.TrimPrefix(dir, a.w.Root)), k.exit, says)
 	}
 }
