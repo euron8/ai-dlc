@@ -19,6 +19,15 @@ These rules fail a test. The push hook's Go step runs `go vet ./...` and `go tes
   `base.PhysicalNew`, or give `World.FS` the path as the caller wrote it. `TestNoUnitCleansAPath` holds those four
   calls; the `Clean` calls it allows are listed with their counts in `cleanSurvivors`. It does not see a path
   cleaned by `Join` or `Dir`.
+- **Letters and separators are matched by package base's helpers.** In a non-test file under `internal/` or `cmd/`,
+  outside package base: no `EqualFold`, `ToLower`, `ToUpper`, `ToTitle`, `Title`, `Fields` or `TrimSpace` of
+  `strings` or `bytes`, no `unicode.Is*`, `unicode.To*` or `unicode.SimpleFold`, no dot import of those, and no
+  string holding a pattern flag group that names `i`. `TestNoUnitMatchesWide` holds it; the calls it allows are
+  listed by file with their counts in `wideSurvivors`, and a count that moves fails. It does not see a set of bytes
+  written by hand in a `Trim` or `Index` call, `\s`, `\w`, `\d`, `\b` or a named set inside a pattern, a function
+  handed to `strings.Map`, `FieldsFunc` or `TrimFunc`, a count of characters where the shell counts bytes, a wide
+  call not named here (`FieldsSeq`, `unicode.In`), or a flag group joined from pieces. Section 2 of the standards
+  says which helper goes where.
 - **Only the World touches anything outside the process.** `TestOnlyWorldTouchesOutside` fails on an import of `os`,
   `os/exec`, `os/signal`, `io/ioutil`, `net` or `syscall`, on `time.Now`, `Sleep`, `After` and `Since`, and on
   `filepath.Walk`, `WalkDir`, `Glob`, `Abs` and `EvalSymlinks`, in every non-test file but `world_os.go` and the
