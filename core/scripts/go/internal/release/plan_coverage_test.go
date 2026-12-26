@@ -126,6 +126,16 @@ func TestPlanCoverageVerb(t *testing.T) {
 			os.Remove(w.Root + "/" + planStepsDir + "/b.md")
 			commit(w)
 		}, 1, "", 1},
+		{"a step file missing, and a replace ref to a commit without that step", func(w base.World) {
+			put(w, planReportText("a.md", planUpdateStep))
+			commit(w)
+			bad := strings.TrimSpace(git(t, w, "rev-parse", "HEAD"))
+			planGit(t, w, "rm", "-q", "--cached", planStepsDir+"/b.md")
+			planGit(t, w, "commit", "-q", "--amend", "-m", "y")
+			good := strings.TrimSpace(git(t, w, "rev-parse", "HEAD"))
+			planGit(t, w, "reset", "-q", bad)
+			planGit(t, w, "replace", bad, good)
+		}, 1, "", 1},
 		{"no step file", func(w base.World) { planPut(t, w, planReportName, planReportText(both...)) }, 2, "", 0},
 		{"no step file at the report's commit", func(w base.World) {
 			planPut(t, w, planReportName, planReportText(both...))

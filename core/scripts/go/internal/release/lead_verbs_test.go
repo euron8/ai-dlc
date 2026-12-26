@@ -414,6 +414,26 @@ func TestLeadRestack(t *testing.T) {
 	l.want(LeadRestack, 1, "R1", "--branch", "w")
 }
 
+// A restack does not move a stamp over a change of main's that a merge by an attribute or a setting drops.
+func TestLeadRestackKeepsWhatMainChanged(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, attribute, config, row string }{
+		{"by an attribute", "tool.txt merge=union\n", "text", "S3"},
+		{"by a setting", "# none\n", "union", "S2"},
+	} {
+		l := newLeadLab(t)
+		l.git("config", "merge.default", c.config)
+		l.base = l.commit(l.base, "attributes\n", map[string]string{"." + "gitattributes": c.attribute})
+		l.moveMain(l.base)
+		l.git("checkout", "-q", "--detach", l.base)
+		l.want(LeadStamp, 0, "", "--branch", "r", l.commit(l.base, "one\n", map[string]string{"tool.txt": "A\nb\nc\nd\ne\n"}))
+		l.moveMain(l.commit(l.base, "main removes a line\n", map[string]string{"tool.txt": "b\nc\nd\ne\n"}))
+		if r := LeadRestack(l.w, []string{"--release", "r", "--branch", "s"}); r.Exit != 1 || r.Values["outcome"] != c.row {
+			t.Errorf("%s: exit %d %q moved %q, want 1 %s", c.name, r.Exit, r.Values["outcome"], r.Values["moved"], c.row)
+		}
+	}
+}
+
 // The steps answer from the paths they are given, whatever git variables the caller's shell holds.
 func TestLeadIgnoresTheCallersGit(t *testing.T) {
 	t.Parallel()

@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1450.0] - 2026-12-26
+
+### The Go release steps read git's objects as they are, see a merge attribute that is taken away later, and print each name on one line; nothing calls them yet (BL-1440)
+
+- For a project with AI/DLC installed: nothing changes in what runs. No step, role, hook or setting names the Go source under `scripts/ai-dlc/go/`, and no script calls it.
+- Replaced objects: every git that package `release` starts itself reads an object as it is, never as what `git replace` or a grafts file puts in its place. `check release-version` judges the version file, the changelog and the ledgers of the commit a push sends, and `plan coverage` the steps of the commit that added a report. A git that a receipt's own shell text starts is not covered.
+- Merge attributes: `release stamp` reads, before it picks a member, the merge attribute of each path that pick can merge: the paths the member changes, and the new names other members gave to files. That is what git merges by. The pick follows renames and does not renormalize, whatever git's settings say. A path that two sides change is refused (S3) when a member was picked with a merge attribute other than the plain one, also when a later commit takes the attribute away. An attribute that comes only with the last member that changes the path no longer refuses anything: git did not merge by it. Not covered: a merge driver of the user's own that is configured under the name `text`, `set` or `unspecified`.
+- Restack: `release restack` moves a stamp only when the stamp holds each path that changed on origin/main as origin/main has it. Otherwise it stamps the members again, so a merge attribute or setting can no longer drop a change of origin/main.
+- Names: every message of package `release` that can hold a file's name, a refusal of the plan verbs included, is printed on one line through `base.ShownName`, quoted whole when it holds a control character, a line end or a byte that is no UTF-8. The push line is printed as it is, to be run, so a release home whose path holds such a character is refused, exit 2.
+
 ## [0.1449.0] - 2026-12-26
 
 ### Six defects in the Go source: failed reads, lost readers, file names with line ends, reminder tags, wide spaces, due decisions; nothing calls it yet (BL-1457, BL-1458, BL-1459, BL-1460, BL-1462, BL-1463)

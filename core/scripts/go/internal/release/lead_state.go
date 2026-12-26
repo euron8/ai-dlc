@@ -41,7 +41,8 @@ type leadRelease struct {
 	Dir                          string
 	Tree                         leadRepo // its worktree
 	Branch, Base, Version, Stamp string
-	Object                       string // the stamp's tree
+	Object                       string            // the stamp's tree
+	Ways                         map[string]string // while it is built: a path members change, and the merge attribute, not the plain one, it had when a member was picked
 }
 
 // leadOpen finds them. The main checkout is the first worktree git lists, whichever one the caller stands
@@ -78,6 +79,9 @@ func leadOpen(w base.World, verb string) (*leadDesk, error) {
 	if d.Home[0] != '/' {
 		return nil, fmt.Errorf("the release home '%s' is not an absolute path", d.Home)
 	}
+	if base.ShownName(d.Home) != d.Home { // it stands in the push line, which is printed to be run
+		return nil, fmt.Errorf("the release home %s holds a character that is not printed as it is", d.Home)
+	}
 	if err := w.FS.Mkdir(d.Home, 0o755); err != nil {
 		return nil, fmt.Errorf("the release home cannot be made: %v", err)
 	}
@@ -85,7 +89,7 @@ func leadOpen(w base.World, verb string) (*leadDesk, error) {
 }
 
 func (d *leadDesk) say(format string, a ...any) {
-	fmt.Fprintf(d.W.Stdout, "%s: %s\n", d.Verb, leadShown(fmt.Sprintf(format, a...)))
+	fmt.Fprintf(d.W.Stdout, "%s: %s\n", d.Verb, base.ShownName(fmt.Sprintf(format, a...)))
 }
 func (d *leadDesk) note(text string) { d.say("read: %s", text) }
 
@@ -112,14 +116,14 @@ func leadStep(w base.World, verb string, run func(d *leadDesk) (map[string]strin
 		return claimCannot(w, verb, "", "cannot run: %v", err)
 	}
 	for _, l := range no.Detail {
-		fmt.Fprintf(w.Stderr, "  | %s\n", leadShown(l))
+		fmt.Fprintf(w.Stderr, "  | %s\n", base.ShownName(l))
 	}
-	fmt.Fprintf(w.Stderr, "%s: REFUSED %s: %s\n", verb, no.Row, leadShown(no.What))
+	fmt.Fprintf(w.Stderr, "%s: REFUSED %s: %s\n", verb, no.Row, base.ShownName(no.What))
 	if no.Read != "" {
-		fmt.Fprintf(w.Stderr, "%s:   read: %s\n", verb, leadShown(no.Read))
+		fmt.Fprintf(w.Stderr, "%s:   read: %s\n", verb, base.ShownName(no.Read))
 	}
 	if no.Fix != "" {
-		fmt.Fprintf(w.Stderr, "%s:   remedy: %s\n", verb, leadShown(no.Fix))
+		fmt.Fprintf(w.Stderr, "%s:   remedy: %s\n", verb, base.ShownName(no.Fix))
 	}
 	if values == nil {
 		values = map[string]string{}

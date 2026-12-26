@@ -67,11 +67,11 @@ func PlanRotate(w base.World, args []string) base.Result {
 	if r.apply {
 		dir, err := planLockDir(w)
 		if err != nil {
-			return base.Refuse(w, "%s: %v", r.verb, err)
+			return backlogCannot(w, r.verb, "%v", err)
 		}
 		unlock, err := w.Lock(base.LockSpec{Dir: dir, Wait: planRotateWait})
 		if err != nil {
-			return base.Refuse(w, "%s: %v", r.verb, err)
+			return backlogCannot(w, r.verb, "%v", err)
 		}
 		defer unlock()
 	}
@@ -80,7 +80,7 @@ func PlanRotate(w base.World, args []string) base.Result {
 
 // planLockDir is the one lock of every worktree's plan rotation.
 func planLockDir(w base.World) (string, error) {
-	out := base.Git(w, w.Root, "rev-parse", "--git-common-dir")
+	out := backlogGit(w, w.Root, "rev-parse", "--git-common-dir")
 	if out.Err != nil {
 		return "", out.Err
 	}
@@ -102,7 +102,7 @@ type planRotation struct {
 	ceiling int64
 }
 
-func (r planRotation) fail(err error) base.Result { return base.Refuse(r.w, "%s: %v", r.verb, err) }
+func (r planRotation) fail(err error) base.Result { return backlogCannot(r.w, r.verb, "%v", err) }
 
 func (r planRotation) refused(ref *planRefusal) base.Result {
 	fmt.Fprintf(r.w.Stderr, "%s: %s: refused (%s): %s; nothing was written\n", r.verb, base.ShownName(r.arg), ref.outcome, base.ShownName(ref.text))

@@ -188,7 +188,7 @@ func (d *leadDesk) putBack(x base.World, stamp, was string) {
 		err = b.remove(b.Home, leadWindowFile)
 	}
 	if err != nil {
-		fmt.Fprintf(x.Stderr, "%s: the main checkout may not be back at %s, and %s stays: %v\n", d.Verb, was, leadShown(b.windowPath()), leadShown(err.Error()))
+		fmt.Fprintf(x.Stderr, "%s: the main checkout may not be back at %s, and %s stays: %v\n", d.Verb, was, base.ShownName(b.windowPath()), base.ShownName(err.Error()))
 	}
 }
 
@@ -352,6 +352,21 @@ func (d *leadDesk) restack(r *leadRelease, branch, version string) (map[string]s
 	}
 	if out.Exit == 1 || strings.TrimSuffix(string(out.Stdout), "\n") != r.Object {
 		return d.stampAgain(r, branch, version, main, held)
+	}
+	// That tree was judged on the old base. A move keeps what main changed since only when the stamp holds each such
+	// path as main has it; a merge by an attribute or a setting can give the stamp's tree and drop main's change.
+	theirs, err := d.Main.raw(r.Base, main)
+	if err != nil {
+		return nil, err
+	}
+	ours, err := d.Main.raw(r.Base, r.Stamp)
+	if err != nil {
+		return nil, err
+	}
+	for p, c := range theirs {
+		if ours[p].New != c.New {
+			return d.stampAgain(r, branch, version, main, held)
+		}
 	}
 	if version != "" {
 		return nil, leadRefuse("R1", "the tree does not change on origin/main, so the stamp only moves, and a move cannot change the version", "the recorded version is "+r.Version+", --version gives "+version, "leave --version out")

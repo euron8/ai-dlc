@@ -28,7 +28,7 @@ func init() {
 
 // claimCannot answers exit 2 with a reason.
 func claimCannot(w base.World, verb, outcome, format string, a ...any) base.Result {
-	r := backlogCannot(w, verb, "%s", leadShown(fmt.Sprintf(format, a...)))
+	r := backlogCannot(w, verb, "%s", fmt.Sprintf(format, a...))
 	if outcome != "" {
 		r.Values = map[string]string{"outcome": outcome}
 	}
@@ -437,7 +437,7 @@ func claimArmG(r leadRepo, commits []claimCommit) (string, []base.Finding, error
 				say("%s", t)
 			}
 			for _, t := range notes {
-				fmt.Fprintf(r.W.Stdout, "%s: note: %s: %s\n", ClaimVerb, c.Short, t)
+				fmt.Fprintf(r.W.Stdout, "%s: note: %s: %s\n", ClaimVerb, c.Short, base.ShownName(t))
 			}
 			fmt.Fprintf(r.W.Stdout, "%s: %s: %d member(s); sections compared: %d with one member, %d with several, %d with the base, %d release block; %d filed by the release\n",
 				ClaimVerb, c.Short, len(b.Members), n.Member, n.Multi, n.Base, n.Block, n.Filed)

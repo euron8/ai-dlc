@@ -19,7 +19,7 @@ func planCoverage(w base.World, args []string) base.Result {
 	}
 	names, err := w.FS.ReadDir(w.Root + "/" + planReportDir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return base.Refuse(w, "%s: %v", planVerbCoverage, err)
+		return backlogCannot(w, planVerbCoverage, "%v", err)
 	}
 	var res base.Result
 	add := func(path, text string) {
@@ -33,7 +33,7 @@ func planCoverage(w base.World, args []string) base.Result {
 		path := planReportDir + "/" + n
 		st, err := w.FS.Lstat(w.Root + "/" + path)
 		if err != nil {
-			return base.Refuse(w, "%s: %v", planVerbCoverage, err)
+			return backlogCannot(w, planVerbCoverage, "%v", err)
 		}
 		if st.IsDir {
 			continue
@@ -48,7 +48,7 @@ func planCoverage(w base.World, args []string) base.Result {
 		}
 		doc, err := w.FS.ReadFile(w.Root + "/" + path)
 		if err != nil {
-			return base.Refuse(w, "%s: %v", planVerbCoverage, err)
+			return backlogCannot(w, planVerbCoverage, "%v", err)
 		}
 		if !planDeclares(doc) {
 			add(path, "does not link the efficiency runbook in its first 5 lines")
@@ -57,7 +57,7 @@ func planCoverage(w base.World, args []string) base.Result {
 		declaring++
 		steps, where, err := planStepsAt(w, path)
 		if err != nil {
-			return base.Refuse(w, "%s: %s: %v", planVerbCoverage, base.ShownName(path), err)
+			return backlogCannot(w, planVerbCoverage, "%s: %v", path, err)
 		}
 		if len(steps) == 0 {
 			return base.Refuse(w, "%s: %s: no step file is in %s as of %s", planVerbCoverage, base.ShownName(path), planStepsDir, where)
@@ -82,7 +82,7 @@ func planCoverage(w base.World, args []string) base.Result {
 // working tree's when no commit has it.
 func planStepsAt(w base.World, report string) (steps []string, where string, err error) {
 	git := func(args ...string) (string, int, error) {
-		out := base.Git(w, w.Root, append([]string{"--literal-pathspecs"}, args...)...)
+		out := backlogGit(w, w.Root, append([]string{"--literal-pathspecs"}, args...)...)
 		if out.Err != nil {
 			return "", 0, out.Err
 		}

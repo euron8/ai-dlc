@@ -7,31 +7,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"ai-dlc/internal/record"
 )
 
 // What the release steps decide from what they read. Nothing here reads or writes.
-
-// leadShown is a text as it is printed: a control character, or a byte that is no UTF-8, is written as an
-// escape, so that no name of a file or a commit writes a line of its own.
-func leadShown(s string) string {
-	out := ""
-	for i := 0; i < len(s); {
-		c, n := utf8.DecodeRuneInString(s[i:])
-		switch {
-		case c == utf8.RuneError && n == 1 || c < 0x20 || c == 0x7f:
-			out += fmt.Sprintf("\\x%02x", s[i])
-		case c >= 0x80 && c < 0xa0 || c == 0x2028 || c == 0x2029:
-			out += fmt.Sprintf("\\u%04x", c)
-		default:
-			out += s[i : i+n]
-		}
-		i += n
-	}
-	return out
-}
 
 // leadAbsentBranch is a branch origin never has: a remote that answers for it answers for anything, and
 // its silence about another branch says nothing.
