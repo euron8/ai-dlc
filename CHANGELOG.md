@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1441.0] - 2026-12-25
+
+### The three guards on shell commands are built in Go: the foreground budget, the commit while a teammate works, the advisor before an irreversible act; nothing calls them yet (BL-1439)
+
+- For a project with AI/DLC installed: nothing changes in what runs. The three hook scripts stay registered; no setting names the Go program.
+- The foreground budget refuses a backgrounded waiter, a foreground repair beat, a shell write of the pipeline snapshot, a lead's foreground call declared above the steering budget and a teammate's foreground poll above it. The prescribed push, issued as the whole command, passes, and the test for it is the steering audit's own function: one command, one answer from both.
+- The commit guard refuses a `git commit` into the lead's working tree while a teammate other than the caller is live, by an In-Flight row or by an open dispatch. The target is read through `cd`, `-C`, wrappers, variables and the quoted text behind an option cluster ending in `c`, and the trees are compared as files. A commit in a text it did not read whole is judged as one into the lead tree.
+- The advisor guard has one classifier for the incoming call and for every recorded call. A push that skips the pre-push hook and a write onto a harness transcript are refused outright. An owed push, merge, gate close, gate entry, write-once file, closing write or mark is refused once its own transcript line is on disk; when the line is not there yet the call is held until it lands or the safety net runs out, and a call the net released writes the sentence the steering audit reads, with the seconds actually waited.
+- No check returns an explicit allow, so the operator's own permission flow still decides a call that is not refused. The commit guard and the foreground budget bound their work on a long command, each held by a test that counts it.
+- A Bash call whose payload holds half of a surrogate pair with no partner is refused: the command read from such a payload is not the text that would run.
+- Not built: the hook cutover; and seven verbs and six flags of three later units are written in one file here until their owners export them, with a test that fails when they do.
+
 ## [0.1440.0] - 2026-12-25
 
 ### The landed Go reads letters and word separators as the programs it replaces do; nothing calls it yet (BL-1447)
