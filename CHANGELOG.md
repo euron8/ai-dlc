@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1454.0] - 2026-12-26
+
+### Joining the fixers' work back into one repair record, and the serial worklist, in Go; nothing calls it yet (BL-1416)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `join-remediator-shards.sh` and `serial-remediation-worklist.sh` stay in place and stay what the pipeline runs. Nothing changes in how a split repair is joined, checked or recorded.
+- What is in it: six verbs of `ai-dlc`. `round join` joins the parts of a split repair (over files, over a split document, or over a requirements subject) into the one repair record, and files the plan of the serial work it printed. `round join-sources` and `round join-escalations` check a repair record no join wrote and print its open escalations. `round join-part` is the check a remediator runs on its own part before it finishes. `round join-writes` lists the files one agent wrote. `round join-worklist` lists the replaced text that still stands elsewhere and the cites that moved. Beside them, with no verb: the part check over bytes and the source and field readings the mark will call, the seat-round check and the plan reader the brief writer will call, the spawn-prompt seat parser and the kept-copies question the hooks will call.
+- A join writes its record only when every refusal has cleared, writes it once, and refuses when a record is already there; that check is made again immediately before the write and no lock is taken, so two joins of one round started together can both pass it. The record's header lines and its seal actor keep today's text, so a record either program wrote reads the same to the convergence check.
+- Where the Go and the replaced scripts could answer differently the Go takes the stricter answer. A document or a repair directory spelled otherwise than the split recorded it is refused, and so is a record, part or repair directory given by another name than its directory holds. In a join, a part check and a record check, a part, record, document, seat file, spec memory log, `--artifact-path` or state directory whose path no line can hold is refused.
+- Not built: the reading of a repair field that belongs to the convergence check. Until that check is in Go, `round join` and `round join-part` pass no part and end at exit 2 naming what is missing.
+- Exits are 0, 1 and 2 only. A refusal about the round's input is exit 1; a bad argument, a path that cannot be looked at, a file that cannot be read or parsed, a git that fails, a lower package that could not run or a failed write is exit 2. A worklist that could not assess every file prints every line and is exit 1, with the count in `Result.Values`. The printed lines keep their words (`JOINED:`, `REFUSED:`, `ESCALATED:`, `LANE-ITEM:`, `FANIN:`, `PLAN-FILE:`, `CHECK-PART:`).
+
 ## [0.1453.0] - 2026-12-26
 
 ### Which lines of a findings file stand in a code fence, answered once in Go; nothing calls it yet (BL-1449)
