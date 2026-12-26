@@ -19,6 +19,19 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1449.0] - 2026-12-26
+
+### Six defects in the Go source: failed reads, lost readers, file names with line ends, reminder tags, wide spaces, due decisions; nothing calls it yet (BL-1457, BL-1458, BL-1459, BL-1460, BL-1462, BL-1463)
+
+- For a project with AI/DLC installed: nothing changes in what runs. No step, role, hook or setting names the Go source under `scripts/ai-dlc/go/`, and no script calls it.
+- Story files (BL-1457): a look, a listing or a read that fails is an error, exit 2, in `sprint edges`, `sprint check`, `sprint derive` and the walk to the project's tree. It is never "no such file". A row added to a ledger whose last line has no line end starts on a new line, and a ledger that cannot be read gets no row. `HandoffPending` returns an error beside its answer when an input cannot be read. A process is not taken for dead because `ps` could not run.
+- Lost reader (BL-1458): a program whose standard output or standard error is read by nobody any more stops its commands, runs its exit functions, releases its locks and exits 141 at its first write.
+- File names (BL-1459): a name that holds a line end or a control character is printed quoted, on one line, by the new `base.ShownName`; a finding is always one line. Errors inside a refusal are still printed as they come, so the entry stays open.
+- Reminder tags (BL-1460): the steering audit keeps the words the operator typed between a reminder tag they name inside a line and a real reminder block. The citation accepts nothing it refused before.
+- Wide spaces (BL-1462): the window file is found through a HOME that steps back out of a link, and a declared window with a no-break or other wide space in it is read as its number. A step bullet of the snapshot with such a space beside its file name is one file, not two. The position reading says when a snapshot is not UTF-8 text or holds a NUL (`NotText`). The Kelvin sign in a declared window is a `k`, a NUL in a setting is dropped, and a plain window number outside 100 to 1000 that opens with a zero is read as octal, as the shell reads it.
+- Due decisions (BL-1463): a timed decision is due when any of its proceed times is, and open when any of its window lines is, also where its lines stand under several `### ` headers of one entry; a part that says a later time, another status or another source itself is not due by a closed neighbour's; `DecEntry.OpenID` is the open line's id. Only a regular file at the pause flag's path is a pause.
+- One exported function changes its signature: `HandoffPending` returns an error as its third result. The test kit gives every command a test starts a home and a temporary directory of the test's own.
+
 ## [0.1448.0] - 2026-12-26
 
 ### The release steps, the check that a release's subject, version and changelog agree, and the prepared push hook, in Go; nothing calls it yet (BL-1440)

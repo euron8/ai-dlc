@@ -27,7 +27,7 @@ func RunProgram(w World, program string, args []string) (exit int) {
 	}
 	if group := groupVerbs(args); len(group) > 0 {
 		if w.Root == "" {
-			fmt.Fprintf(w.Stderr, "%s: no project root: not from AI_DLC_PROJECT_ROOT, the entry file's directory, CLAUDE_PROJECT_DIR or %s\n", program, w.Cwd)
+			fmt.Fprintf(w.Stderr, "%s: no project root: not from AI_DLC_PROJECT_ROOT, the entry file's directory, CLAUDE_PROJECT_DIR or %s\n", program, ShownName(w.Cwd))
 			return 2
 		}
 		return runGroup(w, program, group)
@@ -38,7 +38,7 @@ func RunProgram(w World, program string, args []string) (exit int) {
 		return 2
 	}
 	if w.Root == "" {
-		fmt.Fprintf(w.Stderr, "%s: no project root: not from AI_DLC_PROJECT_ROOT, the entry file's directory, CLAUDE_PROJECT_DIR or %s\n", program, w.Cwd)
+		fmt.Fprintf(w.Stderr, "%s: no project root: not from AI_DLC_PROJECT_ROOT, the entry file's directory, CLAUDE_PROJECT_DIR or %s\n", program, ShownName(w.Cwd))
 		return 2
 	}
 	v, _ := lookup(name)
@@ -76,7 +76,7 @@ func runGroup(w World, program string, group []Verb) (exit int) {
 	if w.Stdin != nil {
 		b, err := io.ReadAll(w.Stdin)
 		if err != nil {
-			fmt.Fprintf(w.Stderr, "%s: reading standard input: %v\n", program, err)
+			fmt.Fprintf(w.Stderr, "%s: reading standard input: %s\n", program, ShownName(err.Error()))
 			return 2
 		}
 		in = b
@@ -141,9 +141,10 @@ func RunFunc(w World, program string, args []string) (exit int) {
 	return exit
 }
 
-// FindingLine is how a finding is printed.
+// FindingLine is how a finding is printed: on one line, whatever its path and its text hold. The path goes
+// through ShownName; a line end in the text is written as its escape.
 func FindingLine(f Finding) string {
-	return fmt.Sprintf("%s: %s:%d: %s", f.Rule, f.Path, f.Line, f.Text)
+	return fmt.Sprintf("%s: %s:%d: %s", f.Rule, ShownName(f.Path), f.Line, oneLine(f.Text))
 }
 
 // Usage answers exit 2 with the verb's usage line on Stderr: what a verb returns for arguments it cannot take.

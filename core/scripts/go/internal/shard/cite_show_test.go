@@ -213,6 +213,11 @@ func TestCiteShowFinding(t *testing.T) {
 	if len(r.Items) != 1 || r.Items[0].Kind != shard.CiteKindFinding {
 		t.Errorf("F-2 items: %+v", r.Items)
 	}
+	citePut(t, w.Root, "work/g\nCITE forged.md", "### F-1 one\n")
+	_, text = citeShow(t, w, shard.CiteShowInput{FindingsPath: "work/g\nCITE forged.md", Finding: "F-2"})
+	if strings.Contains(text, "\nCITE") || !strings.Contains(text, `work/g\nCITE forged.md`) {
+		t.Errorf("a findings file with a line end in its name:\n%s", text)
+	}
 }
 
 // Must-not 16: what no answer can be made for is an error, never an answer.

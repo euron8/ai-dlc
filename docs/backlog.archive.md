@@ -57078,3 +57078,143 @@ Step: n/a
 Provenance: batch 286, found by unit D1's sweep; id allocated by lead ai-dlc-manager.
 
 verify: manual
+## BL-1457 — a look that fails is no answer, and a ledger with an unfinished last line, in the Go
+
+**LANDED (v0.1449.0).** Batch 286, unit LANDEDFIX. Items 1 to 6 are built, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). DEFECT. Owner: `core/scripts/go/internal/record/` (`sprint_read.go`, `sprint_edges.go`, `sprint_check.go`, `sprint_ref.go`, `spawn_ledger.go`, `handoff_pending.go`) and `core/scripts/go/internal/base/world_os.go`.
+
+Goal, one done condition: no look, listing or read that fails is answered as "nothing there" by the story readers and the pending-handoff question of package `record` or by the look for a process, and a row added to one of its ledgers stands on a line of its own.
+
+Work list:
+
+1. BUILT. The story readers. A look, a listing or a read that fails for any reason but that nothing is there (`base.NothingThere`) is an error, exit 2, in `SprintStories`, `SprintEdges`, `SprintCheck` and `SprintDerive`, the project's contract and its list of declared fields included. `sprint check` and `sprint derive` print no verdict and write nothing then.
+2. BUILT. The walk to the tree, `SprintTree`: a view or a `.git` that cannot be looked at ends the walk with an error. It is not passed for the directory above, so every verb that finds its tree this way refuses.
+3. BUILT. The readers at a commit, `SprintStoriesAt` and `SprintStoryStatusAt`: a listing git fails at is an error, not an empty directory.
+4. BUILT. The six appends (`SpawnAppend`, `SpawnStoppedAppend`, `ArtifactSealAppend`, `ArtifactWriteAppend`, `GatelogMetricsAppend`, `StatefileVerdictAppend`) read the ledger first. A last line with no line end gets one, in the same single write as the row. A ledger that cannot be read gets no row and the append returns the error.
+5. BUILT. `HandoffPending` returns a third result, an error that names the first input it could not read. Such an input never arms the answer, as in the shell; the caller can now tell "not pending" from "not known".
+6. BUILT. `OSAlive` answers "not alive" only when the system says that no such process is there. Where `ps` cannot run or fails, the process is alive with a start that is not known, which the lock, the pending marker and the scratch sweep already read as alive.
+
+Result: every question the story readers ask of the file system and of git is failed in turn, from each of its askings on, for four verbs and three functions; each answer is the error or the answer given with nothing failed. Every question of `HandoffPending` is failed in turn, and each error names its input.
+
+Limits: nothing calls the Go yet. The appends take no lock, as before: two writers that both see an unfinished line leave one blank line, which the readers pass over. A write the system cuts short is still an error that leaves its part in the file; the next append ends that line. An entry whose name fits several story files gives no edge, as before. A declared `file:` that the system cannot look up at all, one too long say, is now an error for the whole verb.
+
+Step: n/a
+
+Provenance: batch 286, found by a reader of another Go unit; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1458 — a Go program whose output has lost its reader ends as it does on a signal
+
+**LANDED (v0.1449.0).** Batch 286, unit LANDEDFIX. Items 1 to 3 are built, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). DEFECT. Owner: `core/scripts/go/internal/base/` (`world_os.go`, `exits.go`) and the test kit `core/scripts/go/internal/basetest/`.
+
+Goal, one done condition: a program of the module whose standard output or standard error has lost its reader stops the commands it started, runs its exit functions, releases its locks and exits 141, and no test of the module starts a program in the caller's home or temporary directory through the test kit.
+
+Work list:
+
+1. BUILT. The first write that finds the reader gone stops the verb's side at once, as SIGTERM does, and the process ends with exit 141 once its commands are stopped, its exit functions have run and its locks are released. The write itself returns its error. It holds for a verb's own write, for the findings the runner prints, and for a write an exit function makes.
+2. BUILT. What does not end the program: a command that leaves its input unread. A command starts with SIGPIPE at its default, so one that writes into a pipe nobody reads still ends by it, and a command given the program's own stream writes to the stream itself.
+3. BUILT. The test kit. `basetest.World` gives each test World a HOME and a TMPDIR of its own, for `git init` and for every command it runs. The three tests that build and start the module's own programs do the same, with the Go build cache named outright.
+
+Result: rows with the reader of standard output gone, of standard error, of both and of neither, each with a command running, an exit function and a lock held.
+
+Limits: the end needs a write. A program that prints nothing after its reader has gone runs on to its own end. A program killed with KILL still leaves what it made.
+
+Step: n/a
+
+Provenance: batch 286, found by the reviewer of another Go unit; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1460 — the operator's words between a reminder tag they name and a reminder block
+
+**LANDED (v0.1449.0).** Batch 286, unit LANDEDFIX. Items 1 and 2 are built, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). DEFECT. Owner: `core/scripts/go/internal/steer/text_decide.go`.
+
+Goal, one done condition: the steering audit and `OperatorPrompt` keep the words the operator typed before a reminder block, a tag named inside a line included, and the citation accepts no words it refused before.
+
+Work list:
+
+1. BUILT. The cut. A block ends at a closing tag. It starts at the first opening tag, since the block before, that has its line to itself from start to end, as the harness writes one; with none, at the last opening tag. A tag with no partner is text and stays. The audit (`OperatorTyped`) and `OperatorPrompt` use it.
+2. BUILT. The citation (`cite`, `timed`, `OperatorCitable`) keeps the cut it had, from an opening tag to the next closing one. Words that only the new cut keeps are no quote the operator can be cited for.
+
+Limits: a block written on one line that names the opening tag in its own text is cut from that inner tag on; what stands before it in the block is read as typed. The harness writes its blocks with the tag on a line of its own. The same holds for a block that opens in the middle of a line. Where the operator types the opening tag alone on a line and a block follows, the words between the two are cut, as they were before. Where tags are piled up in one prompt, the words now kept can hold a teammate tag, and the audit then passes the whole prompt over.
+
+Step: n/a
+
+Provenance: batch 286, found by the reviewer of another Go unit; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1462 — the context window's file, its declared numbers and the step bullet, in the Go of package record
+
+**LANDED (v0.1449.0).** Batch 286, unit LANDEDFIX. Items 1 to 6 are built, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). DEFECT. Owner: `core/scripts/go/internal/record/` (`window.go`, `window_decide.go`, `snapshot_read_decide.go`).
+
+Goal, one done condition: `WindowFile` names the file the system opens for the HOME it is given, and a declared window with a white space of any locale in it is read as its number, one step bullet is read as one file, and the reading of a snapshot that is not text says so.
+
+Work list:
+
+1. BUILT. `WindowFile` joins HOME and the file's name as text. With a HOME that steps back out of a link (`<link>/..`) the file beside the link's target is read.
+2. BUILT. `WindowParse` drops the white space of a UTF-8 locale as well as that of the C locale, at the ends and in the middle: `400`, a no-break space, `k` is 400000. Under a UTF-8 locale the shell reads the same number. Under the C locale the shell reads no number there and goes on to a default; the Go differs from it there and takes the declared window, the smaller of the two wherever a project declares less than the default. U+0085 is a space in neither locale and makes the value no number.
+3. BUILT. `SnapshotPosition` reads one bullet with a no-break or other wide space beside its file name, or before its dash, as that one file; it answered "two files" for the first shape and took the second for a line outside the section. The recover hook reads the file so under a UTF-8 locale. Two bullets that name two files under either locale stay ambiguous.
+
+4. BUILT. `SnapshotPosition` has a new field, `NotText`: the snapshot is not UTF-8 text or holds a NUL. The step file is given as its bytes read. The shell reads such a bullet under one locale or under none, so each caller takes the side that refuses: one that holds until a step file is read keeps the file, one that passes on a step file does not pass on this one.
+5. BUILT. `WindowParse` reads a plain number that opens with a zero as the shell's `printf` does, as octal: `0050000` is 20480 and `0900000` is no number. `0400` stays 400000, in the range where a number means thousands.
+6. BUILT. The Kelvin sign is a `k` in a declared window, as under a UTF-8 locale. A setting's text loses its NULs and the line ends at its end, as in the shell, so `4`, a NUL, `00k` is 400000 and a setting of a NUL alone sets nothing.
+
+Differs from the shell, ruled by the lead (provisional): a declared window that is not a number, or not a whole number where no `k` or `m` follows, is no number in the Go. The shell reads one in more shapes:
+
+- Other text before a `k` or an `m`: it takes the number the text begins with and passes over the rest. `400kk`, `+400k` and `400`, a byte that is not UTF-8, `k` are 400000 there, `1e3k` is 1000000. With nothing to begin with (`k`, `xk`) it is 0, and `infk` is 9223372036854775807.
+- In the environment, a byte that is not UTF-8, at the end or before more text: a UTF-8 locale reads the value up to that byte, so `251`, such a byte, `999` is 251000 and `400k`, such a byte, is 400000. The C locale reads no number unless a `k` or an `m` ends the value. In a settings file `jq` puts U+FFFD in its place, and the value is one with other text in it.
+- A number too large for 64 bits, with or without a `k` or an `m`: the shell gives 9223372036854775807. A plain one that opens with a zero is read as octal: its value where that fits, 9223372036854775807 where it does not, no number with an 8 or a 9 in it.
+
+A settings file that is not one JSON text (a byte order mark before it, or other text, a second object or a NUL after it) is passed over whole by the Go, by `WindowResolve` and `WindowFamilyWindow`; the shell takes the window from its first object. This release does not change that.
+
+Where the shell reads a window below the default in one of these, the Go goes by the next setting, or by the larger default.
+
+Limits: under the C locale the shell reads no number with the Kelvin sign either; the Go takes the declared window, as for the wide spaces. `SnapshotStepFile`, the resume preflight's reading, still refuses a step file with a wide space beside its name; under the C locale the shell's preflight finds no such file either.
+
+Step: n/a
+
+Provenance: batch 286, found by the reader of another Go unit; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1463 — a second window line or proceed time, and what stands at the pause flag's path, in the Go of package record
+
+**LANDED (v0.1449.0).** Batch 286, unit LANDEDFIX. Items 1, 2 and 4 are built, item 3 was checked and left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). DEFECT. Owner: `core/scripts/go/internal/record/` (`dec_entry_decide.go`, `handoff_paths.go`).
+
+Goal, one done condition: an entry whose own lines make it due is due in the Go as it is in the stop hook, and only a regular file at the pause flag's path is a pause.
+
+Work list:
+
+1. BUILT. `DecEntryDue` is true when any `**Proceeds at:**` line of an open entry is due, and an entry is open when any of its window lines is. The new field `DecEntry.OpenID` is the id on the last open window line, the one the stop hook names. `DecEntry.ID` stays the id on the first window line, by which `verify` and `pre-act` find a decision, as `timed-decision.sh` does. Fields with no heading above them stay unread. The hook cuts at `## ` alone: where the lines of one decision stand under several `### ` headers of an entry, the part with its last open window line is read with the lines of the others, as the hook reads them, but for the difference below.
+2. BUILT. `HandoffPaused` answers false and an error for a directory, or anything else that is no regular file, at the flag's path. `HandoffPending` looks at the flag, the entry marker and the stamp the same way.
+3. CHECKED AND LEFT. `FrameContextCap` stays 10,000. `core/scripts/go/internal/hooks/table.go:44` records that a context of 10,000 characters arrives whole and one of 10,001 as a preview, observed on harness 2.1.358 (`table.go:8`); the comment in `ai-dlc-recover.sh:10` puts the limit one character lower.
+
+4. BUILT. A window line that changes while a decision is checked is a change of the entry, whichever of its window lines it is: the verb writes nothing and is run again.
+
+Result: 58 entry shapes are given to the stop hook's own text and to the Go. In 54, what the hook holds the Go holds, under the same id. The other 4 are the difference below.
+
+Differs from the shell, ruled by the lead (provisional): an open decision is not due before its own time, whatever a closed neighbour part under the same `## ` header says. A closed neighbour is a part with a `**Veto window:**` line whose every such line begins with a word other than `open`. Any other part is read as the hook reads it, and one with no such line belongs to the decision: a `**Proceeded:**`, `**Act check:**` or `**Not taken:**` line there closes the decision. A label with no value, or with the hook's own word after other blanks or in other case, is not another status or source, and a source is read only where the line opens with it. The stop hook holds these four and the Go does not call them due:
+
+- the open part's own `**Proceeds at:**` is later, the neighbour's has passed;
+- the open part's own `**Status:**` is another word, the neighbour's is `DECIDED_AUTONOMOUSLY`;
+- the same with the label and the word in lower case;
+- the open part's own `**Decision/Question:**` has another source, the neighbour's is a recommendation.
+
+Limits: of an entry with a due time and a later one after it, the hook takes the last and the Go calls it due. An open part with a `**Reversed:**` line of its own is not open in the Go; the hook does not read that line, and neither does the Go in another part. A time that follows its label after a tab, two blanks or none is read in the Go and not by the hook. Of two open parts that are both due the Go names both and the hook the last. A `**Proceeded:**`, `**Act check:**` or `**Not taken:**` line in a part with a window line of its own does not close an open part that is due by its own lines, though the hook then holds nothing. A line is read up to a NUL, as the hook's awk reads it.
+
+Step: n/a
+
+Provenance: batch 286, found by the readers of another Go unit; id allocated by lead ai-dlc-manager.
+
+verify: manual

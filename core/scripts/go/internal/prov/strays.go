@@ -105,11 +105,11 @@ func Strays(w base.World, args []string, opts ...Option) base.Result {
 				plain = append(plain, h)
 			}
 		}
-		fmt.Fprintf(w.Stderr, "%s: FAIL (%d out-of-place party-mode block(s)). A file with no pipeline-validation purpose is not a home for one; the homes are: %s.\n", StraysVerb, len(sw.found), strings.Join(plain, ", "))
+		fmt.Fprintf(w.Stderr, "%s: FAIL (%d out-of-place party-mode block(s)). A file with no pipeline-validation purpose is not a home for one; the homes are: %s.\n", StraysVerb, len(sw.found), base.ShownName(strings.Join(plain, ", ")))
 		return base.Result{Exit: 1, Findings: sw.found}
 	}
 	if len(sw.unread) > 0 {
-		fmt.Fprintf(w.Stderr, "%s: %d path(s) could not be read and were not judged (first: %s)\n", StraysVerb, len(sw.unread), sw.unread[0])
+		fmt.Fprintf(w.Stderr, "%s: %d path(s) could not be read and were not judged (first: %s)\n", StraysVerb, len(sw.unread), base.ShownName(sw.unread[0]))
 	}
 	fmt.Fprintf(w.Stdout, "%s: PASS (no out-of-place party-mode blocks; %d file(s) carried the envelope)\n", StraysVerb, sw.carriers)
 	return base.Result{}

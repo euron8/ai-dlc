@@ -64,7 +64,7 @@ func frameMain(w base.World, args []string) (exit int) {
 	frameCapture(w, p.Event, raw)
 	ev, ok, why, eventNote := frameEvent(p.Event, parseErr, arg, base.FrameIsEvent)
 	if !ok {
-		fmt.Fprintf(w.Stderr, "%s: %s\n", frameProgram, why)
+		fmt.Fprintf(w.Stderr, "%s: %s\n", frameProgram, base.ShownName(why))
 		return frameFailExit(arg, base.FrameIsEvent)
 	}
 	event = ev
@@ -115,8 +115,9 @@ func frameMain(w base.World, args []string) (exit int) {
 	}
 	if len(stdout) > 0 {
 		if _, err := w.Stdout.Write(stdout); err != nil {
-			// An answer that did not go out must not read as "nothing to say" with exit 0.
-			fmt.Fprintf(w.Stderr, "%s: the answer could not be written: %v\n", frameProgram, err)
+			// An answer that did not go out must not read as "nothing to say" with exit 0. When the reader is
+			// gone the process is already ending with 141; this exit is for any other failure of the write.
+			fmt.Fprintf(w.Stderr, "%s: the answer could not be written: %s\n", frameProgram, base.ShownName(err.Error()))
 			return frameFailExit(event, base.FrameIsEvent)
 		}
 	}

@@ -221,7 +221,7 @@ func CiteVerb(w base.World, args []string) base.Result {
 	}
 	a := Cite(w, CiteQuery{Corpus: c, Quote: rest[0], Since: since, AuthorizedAt: at, AcceptCaptured: accept})
 	for _, n := range a.Notes {
-		fmt.Fprintln(w.Stderr, n)
+		fmt.Fprintln(w.Stderr, base.ShownName(n))
 	}
 	if a.Answer != "" {
 		fmt.Fprintln(w.Stdout, a.Answer)

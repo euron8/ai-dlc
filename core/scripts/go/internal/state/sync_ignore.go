@@ -136,7 +136,7 @@ func syncIgnoreTracked(w base.World, patterns []string) base.Result {
 		}
 	}
 	if len(still) > 0 {
-		fmt.Fprintf(w.Stdout, "  NOTE: these transient paths are still TRACKED, and the ignore rule does not untrack them:\n    %s\n", strings.Join(still, " "))
+		fmt.Fprintf(w.Stdout, "  NOTE: these transient paths are still TRACKED, and the ignore rule does not untrack them:\n    %s\n", base.ShownName(strings.Join(still, " ")))
 		fmt.Fprintf(w.Stdout, "    Untrack with: git rm -r --cached <path>   (then commit). Not done here: rewriting\n    your index is the operator's call.\n")
 	}
 	return base.Result{}

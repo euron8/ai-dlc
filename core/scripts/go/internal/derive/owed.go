@@ -374,7 +374,7 @@ func Owed(w base.World, args []string) base.Result {
 		text += l + "\n"
 	}
 	if rep.Refused != "" {
-		fmt.Fprintf(w.Stderr, "REFUSED: %s\n", rep.Refused)
+		fmt.Fprintf(w.Stderr, "REFUSED: %s\n", base.ShownName(rep.Refused))
 	}
 	if summary == "" {
 		fmt.Fprint(w.Stdout, text)
@@ -384,15 +384,15 @@ func Owed(w base.World, args []string) base.Result {
 	// a ".." after a directory that is not there is refused, and no directory is made for it.
 	at, err := base.PhysicalFile(w.FS, w.Cwd, summary)
 	if err != nil {
-		return base.Refuse(w, "%s: the --summary file %s does not resolve: %v", OwedVerb, summary, err)
+		return base.Refuse(w, "%s: the --summary file %s does not resolve: %v", OwedVerb, base.ShownName(summary), err)
 	}
 	if i := strings.LastIndexByte(at, '/'); i > 0 {
 		if err := w.FS.Mkdir(at[:i], 0o755); err != nil {
-			return base.Refuse(w, "%s: could not create the directory of the --summary file %s: %v", OwedVerb, summary, err)
+			return base.Refuse(w, "%s: could not create the directory of the --summary file %s: %v", OwedVerb, base.ShownName(summary), err)
 		}
 	}
 	if err := w.FS.WriteFile(at, []byte(text), 0o644); err != nil {
-		return base.Refuse(w, "%s: could not write the --summary file %s: %v", OwedVerb, summary, err)
+		return base.Refuse(w, "%s: could not write the --summary file %s: %v", OwedVerb, base.ShownName(summary), err)
 	}
 	fmt.Fprintln(w.Stdout, summaryLine(rep.Lines, exit, summary))
 	for _, l := range rep.Lines {

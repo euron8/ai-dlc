@@ -3,6 +3,7 @@ package hooks
 import (
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/state"
 )
@@ -84,24 +85,24 @@ func shcmdAdvLine(text string) string { return shcmdAdvName + ": " + text + "\n"
 
 // shcmdAdvExpiryText is the wait's end with the call's line never seen.
 func shcmdAdvExpiryText(seconds int, overlap bool, judged string) string {
-	return FrameHoldSentence(seconds, overlap) + " (" + judged + "); its message may still hold an advisor attempt, so the gate is silent"
+	return FrameHoldSentence(seconds, overlap) + " (" + base.ShownName(judged) + "); its message may still hold an advisor attempt, so the gate is silent"
 }
 
 const shcmdAdvNoPathText = "no transcript_path in the hook input; gate skipped"
 
 func shcmdAdvNoFileText(judged string) string {
-	return "no readable transcript for this agent (" + judged + "); gate skipped"
+	return "no readable transcript for this agent (" + base.ShownName(judged) + "); gate skipped"
 }
 
 func shcmdAdvNoIDText(judged string) string {
-	return "the hook input carries no tool_use_id, so the incoming call's own transcript line can never be seen (" + judged +
+	return "the hook input carries no tool_use_id, so the incoming call's own transcript line can never be seen (" + base.ShownName(judged) +
 		"); its message may still hold an advisor attempt, so the gate is silent"
 }
 
 func shcmdAdvUnheldText(judged string) string {
-	return "this agent holds neither the built-in advisor nor " + record.AdvisorConsultTool + " (" + judged + "), so no call of its could clear a refusal; gate skipped"
+	return "this agent holds neither the built-in advisor nor " + record.AdvisorConsultTool + " (" + base.ShownName(judged) + "), so no call of its could clear a refusal; gate skipped"
 }
 
 func shcmdAdvGitText(what, dir string) string {
-	return "git could not say " + what + " in " + dir + "; the push is judged as any other"
+	return "git could not say " + what + " in " + base.ShownName(dir) + "; the push is judged as any other"
 }

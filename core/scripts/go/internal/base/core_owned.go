@@ -47,10 +47,10 @@ func PathsCore(w World, args []string) Result {
 	path := strings.TrimPrefix(args[0], "./")
 	glob, ok := IsCore(globs, path)
 	if !ok {
-		fmt.Fprintf(w.Stdout, "not core: %s (nothing in %s matches it)\n", path, used)
+		fmt.Fprintf(w.Stdout, "not core: %s (nothing in %s matches it)\n", ShownName(path), used)
 		return Result{Exit: 1}
 	}
-	fmt.Fprintf(w.Stdout, "core: %s (matches %s in %s)\n", path, glob, used)
+	fmt.Fprintf(w.Stdout, "core: %s (matches %s in %s)\n", ShownName(path), glob, used)
 	return Result{}
 }
 

@@ -29,19 +29,19 @@ func CiteShow(w base.World, in CiteShowInput) (CiteShowResult, error) {
 	if in.FindingsPath != "" {
 		info, err := w.FS.Stat(in.FindingsPath)
 		if err != nil || !info.IsRegular {
-			return CiteShowResult{}, fmt.Errorf("show-cites: cannot read findings file: %s", in.FindingsPath)
+			return CiteShowResult{}, fmt.Errorf("show-cites: cannot read findings file: %s", base.ShownName(in.FindingsPath))
 		}
 		data, err := w.FS.ReadFile(in.FindingsPath)
 		if err != nil {
-			return CiteShowResult{}, fmt.Errorf("show-cites: cannot read findings file: %s", in.FindingsPath)
+			return CiteShowResult{}, fmt.Errorf("show-cites: cannot read findings file: %s", base.ShownName(in.FindingsPath))
 		}
 		lines = citeLines(data)
 	}
 	if info, err := w.FS.Stat(root); err != nil || !info.IsDir {
-		return CiteShowResult{}, fmt.Errorf("show-cites: the root is not a directory: %s", root)
+		return CiteShowResult{}, fmt.Errorf("show-cites: the root is not a directory: %s", base.ShownName(root))
 	}
 	if info, err := w.FS.Stat(subject); err != nil || !info.IsDir {
-		return CiteShowResult{}, fmt.Errorf("show-cites: the subject directory is not a directory: %s", subject)
+		return CiteShowResult{}, fmt.Errorf("show-cites: the subject directory is not a directory: %s", base.ShownName(subject))
 	}
 	if in.Finding != "" {
 		if lines = citeSlice(lines, in.Finding); len(lines) == 0 {

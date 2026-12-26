@@ -279,12 +279,12 @@ func partDiffWorktree(w base.World, p string) (wt, fault string) {
 func partDiffMapRun(w base.World, args []string) base.Result {
 	o, fault := partDiffArgs(args)
 	if fault != "" {
-		return base.Refuse(w, "%s%s", partDiffRefusedPrefix, fault)
+		return base.Refuse(w, "%s%s", partDiffRefusedPrefix, base.ShownName(fault))
 	}
 	a := PartDiffMap(w, o)
 	switch {
 	case a.Refused != "":
-		fmt.Fprintf(w.Stderr, "%s%s\n", partDiffRefusedPrefix, a.Refused)
+		fmt.Fprintf(w.Stderr, "%s%s\n", partDiffRefusedPrefix, base.ShownName(a.Refused))
 		return base.Result{Exit: a.Exit}
 	case a.Serial != "":
 		fmt.Fprintf(w.Stdout, "SERIAL: %s\n", a.Serial)

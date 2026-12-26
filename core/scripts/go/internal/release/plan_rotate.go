@@ -105,7 +105,7 @@ type planRotation struct {
 func (r planRotation) fail(err error) base.Result { return base.Refuse(r.w, "%s: %v", r.verb, err) }
 
 func (r planRotation) refused(ref *planRefusal) base.Result {
-	fmt.Fprintf(r.w.Stderr, "%s: %s: refused (%s): %s; nothing was written\n", r.verb, r.arg, ref.outcome, ref.text)
+	fmt.Fprintf(r.w.Stderr, "%s: %s: refused (%s): %s; nothing was written\n", r.verb, base.ShownName(r.arg), ref.outcome, base.ShownName(ref.text))
 	return base.Result{Exit: 1, Values: map[string]string{"outcome": ref.outcome}}
 }
 
@@ -183,7 +183,7 @@ func (r planRotation) run(archiveArg string) base.Result {
 	}
 
 	fmt.Fprintf(r.w.Stdout, "%s: %s: %d bytes over a ceiling of %d; %d span(s) move to %s and leave %d bytes\n",
-		r.verb, rel(plan), len(doc), r.ceiling, len(cut.spans), rel(archive), len(cut.plan))
+		r.verb, base.ShownName(rel(plan)), len(doc), r.ceiling, len(cut.spans), base.ShownName(rel(archive)), len(cut.plan))
 	for _, s := range cut.spans {
 		what := "spent sections or paragraphs"
 		if s.record {
@@ -192,7 +192,7 @@ func (r planRotation) run(archiveArg string) base.Result {
 		fmt.Fprintf(r.w.Stdout, "  lines %d..%d  %d bytes  %s\n", s.first, s.last, s.size, what)
 	}
 	if !write {
-		fmt.Fprintf(r.w.Stdout, "  %s already ends with them: an earlier run stopped before it wrote the plan\n", rel(archive))
+		fmt.Fprintf(r.w.Stdout, "  %s already ends with them: an earlier run stopped before it wrote the plan\n", base.ShownName(rel(archive)))
 	}
 	res := base.Result{Values: map[string]string{
 		"ranges": cut.ranges, "spans": strconv.Itoa(len(cut.spans)), "bytes": strconv.Itoa(len(cut.plan)),

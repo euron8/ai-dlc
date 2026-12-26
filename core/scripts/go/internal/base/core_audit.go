@@ -38,7 +38,7 @@ func PathsCoreAudit(w World, args []string) Result {
 		refs[1] = args[1]
 	}
 	cannot := func(format string, a ...any) Result {
-		return Refuse(w, PathsCoreAuditVerb+": cannot audit: "+format, a...)
+		return Refuse(w, "%s: cannot audit: %s", PathsCoreAuditVerb, ShownName(fmt.Sprintf(format, a...)))
 	}
 
 	top, err := auditGit(w, w.Root, "rev-parse", "--show-toplevel")
@@ -255,19 +255,19 @@ func auditHold(w World, commits, want []string, only ...string) map[string]audit
 
 func auditPrintPaths(to io.Writer, paths []string) {
 	for _, p := range paths {
-		fmt.Fprintf(to, "  %s\n", p)
+		fmt.Fprintf(to, "  %s\n", ShownName(p))
 	}
 }
 
 func auditPrintOffenders(to io.Writer, offenders []auditOffender) {
 	for _, o := range offenders {
-		fmt.Fprintf(to, "  %s %s :: %s\n", o.Commit, o.Path, o.Subject)
+		fmt.Fprintf(to, "  %s %s :: %s\n", o.Commit, ShownName(o.Path), o.Subject)
 	}
 }
 
 func auditPrintAcquitted(to io.Writer, acquitted []auditAcquit) {
 	for _, a := range acquitted {
-		fmt.Fprintf(to, "  %s %s == reconcile %s\n", a.Offender.Commit, a.Offender.Path, a.Reconcile)
+		fmt.Fprintf(to, "  %s %s == reconcile %s\n", a.Offender.Commit, ShownName(a.Offender.Path), a.Reconcile)
 	}
 }
 

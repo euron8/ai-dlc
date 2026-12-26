@@ -9,9 +9,9 @@ import (
 // with a tab between.
 func mtimeLine(path string, t time.Time, found bool) string {
 	if !found {
-		return path + "\tMISSING"
+		return ShownName(path) + "\tMISSING"
 	}
-	return fmt.Sprintf("%s\t%d\t%s", path, t.Unix(), t.UTC().Format("2006-01-02T15:04:05Z"))
+	return fmt.Sprintf("%s\t%d\t%s", ShownName(path), t.Unix(), t.UTC().Format("2006-01-02T15:04:05Z"))
 }
 
 // mtimeExit is 1 when any path had no time to state.

@@ -36,7 +36,7 @@ func sprintResult(w base.World, verb string, err error) base.Result {
 	if !errors.As(err, &se) {
 		se = &SprintError{Exit: 2, Msg: err.Error()}
 	}
-	fmt.Fprintf(w.Stderr, "%s: %s\n", verb, se.Msg)
+	fmt.Fprintf(w.Stderr, "%s: %s\n", verb, base.ShownName(se.Msg))
 	res := base.Result{Exit: se.Exit}
 	if se.Outcome != "" {
 		res.Values = map[string]string{"outcome": se.Outcome}
@@ -69,7 +69,8 @@ func SprintLoadSchema(w base.World) (*SprintSchema, error) {
 // SprintTree is the tree a sprint verb reads: rootFlag when given (a relative one against where the caller
 // stands); otherwise the nearest directory at or above the caller that holds a view, the walk ending at the
 // first one that holds .git; otherwise the project root. rootFlag is taken as the system resolves it; one
-// that does not resolve is an error.
+// that does not resolve is an error, and so is a look on the way up that fails for any reason but that nothing
+// is there: the walk never goes past a directory it could not judge.
 func SprintTree(w base.World, rootFlag string) (string, error) {
 	if rootFlag != "" {
 		tree, err := base.PhysicalNew(w.FS, w.Cwd, rootFlag)
@@ -82,10 +83,17 @@ func SprintTree(w base.World, rootFlag string) (string, error) {
 	for d := path.Clean(w.Cwd); d != "" && d != "." && d != "/"; d = path.Dir(d) {
 		st := sprintWalkStep{Dir: d}
 		for _, v := range SprintViews {
-			st.HasView = st.HasView || sprintIsFile(w, SprintViewPath(d, v))
+			there, err := sprintIsFile(w, SprintViewPath(d, v))
+			if err != nil {
+				return "", err
+			}
+			st.HasView = st.HasView || there
 		}
-		_, err := w.FS.Lstat(d + "/.git")
-		st.HasGit = err == nil
+		if _, err := w.FS.Lstat(d + "/.git"); err == nil {
+			st.HasGit = true
+		} else if !base.NothingThere(err) {
+			return "", sprintBroken("cannot look at %s: %v", d+"/.git", err)
+		}
 		steps = append(steps, st)
 		if st.HasView || st.HasGit {
 			break
@@ -94,10 +102,17 @@ func SprintTree(w base.World, rootFlag string) (string, error) {
 	return sprintPickTree(steps, w.Root), nil
 }
 
-// sprintIsFile reports whether a path, links followed, is something other than a directory.
-func sprintIsFile(w base.World, p string) bool {
+// sprintIsFile reports whether a path, links followed, is something other than a directory. Nothing there is
+// no; a look that fails for any other reason is an error.
+func sprintIsFile(w base.World, p string) (bool, error) {
 	st, err := w.FS.Stat(p)
-	return err == nil && !st.IsDir
+	if err != nil {
+		if base.NothingThere(err) {
+			return false, nil
+		}
+		return false, sprintBroken("cannot look at %s: %v", p, err)
+	}
+	return !st.IsDir, nil
 }
 
 // The three things a path can be, for roll and for the check made before a write.
@@ -385,27 +400,39 @@ func SprintStoryFileStatus(w base.World, text string) (status, how string, ok bo
 }
 
 // sprintResolveOn resolves an entry's story file in the working tree. one is the file's path from the root of
-// the tree (absolute for an absolute declaration); many holds every candidate when the name is ambiguous.
-func sprintResolveOn(w base.World, s *SprintSchema, tree, view string, e SprintEntry, sprint int) (one string, many []string) {
+// the tree (absolute for an absolute declaration); many holds every candidate when the name is ambiguous. A
+// look or a listing that fails, for any reason but that nothing is there, is an error whatever else was found:
+// the file it hid might have been the one.
+func sprintResolveOn(w base.World, s *SprintSchema, tree, view string, e SprintEntry, sprint int) (one string, many []string, err error) {
 	c := sprintCandidates(s, tree, sprintViewRel(view), e.Key, e.Fields["file"], sprint)
-	return sprintResolve(c,
-		func(p string) bool { return sprintIsFile(w, sprintUnder(tree, p)) },
+	one, many = sprintResolve(c,
+		func(p string) bool {
+			there, lerr := sprintIsFile(w, sprintUnder(tree, p))
+			if err == nil {
+				err = lerr
+			}
+			return there
+		},
 		func(dir string) []string {
-			names, err := w.FS.ReadDir(sprintUnder(tree, dir))
-			if err != nil {
-				return nil
+			names, lerr := w.FS.ReadDir(sprintUnder(tree, dir))
+			if lerr != nil && !base.NothingThere(lerr) && err == nil {
+				err = sprintBroken("the story files in %s cannot be listed: %v", sprintUnder(tree, dir), lerr)
 			}
 			return names
 		})
+	if err != nil {
+		return "", nil, err
+	}
+	return one, many, nil
 }
 
-// sprintReadText reads a file as text, for the story files: an unreadable one is ok false.
-func sprintReadText(w base.World, p string) (string, bool) {
+// sprintReadText reads as text a story file that was found; one that cannot be read is an error.
+func sprintReadText(w base.World, p string) (string, error) {
 	data, err := w.FS.ReadFile(p)
 	if err != nil {
-		return "", false
+		return "", sprintBroken("cannot read %s: %v", p, err)
 	}
-	return string(data), true
+	return string(data), nil
 }
 
 // sprintSelected resolves --story against a tree's views.
@@ -418,7 +445,10 @@ func sprintSelected(w base.World, s *SprintSchema, tree, arg string, sprint int)
 	for _, v := range views {
 		for _, e := range v.File.Entries {
 			en := sprintEntryNames{Key: e.Key}
-			one, many := sprintResolveOn(w, s, tree, v.View, e, sprint)
+			one, many, err := sprintResolveOn(w, s, tree, v.View, e, sprint)
+			if err != nil {
+				return nil, err
+			}
 			switch {
 			case one != "":
 				en.Names = []string{path.Base(one)}

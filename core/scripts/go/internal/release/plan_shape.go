@@ -207,7 +207,7 @@ func planShape(w base.World, args []string) base.Result {
 		found, warns := planJudge(s, facts, ceiling)
 		res.Findings = append(res.Findings, found...)
 		for _, l := range warns {
-			fmt.Fprintln(w.Stderr, "warning: "+l)
+			fmt.Fprintln(w.Stderr, "warning: "+base.ShownName(l))
 		}
 		warned += len(warns)
 		if planArchived(s) {

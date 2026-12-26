@@ -32,8 +32,14 @@ func MainFunc(program string) { os.Exit(runProcess(program, os.Args[1:], RunFunc
 
 // runProcess is a runner with the process's World and signals around it. It returns the exit; when a signal
 // came while the verb was returning it does not return, and the signal's side ends the process.
+// A write to a standard stream whose reader has gone ends the process the same way, with SIGPIPE's number.
 func runProcess(program string, args []string, run func(w World, program string, args []string) int) int {
 	w := RealWorld()
+	w.exits.onReaderGone(func(groups []int) { os.Exit(endStopped(w, program, int(syscall.SIGPIPE), groups)) })
+	// Taken, so that such a write answers with an error and does not end the process on the spot. Never ignored:
+	// a command started here would inherit that. The channel is never read: a write into a command's pipe sends the
+	// signal too, and is no reason to end.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	watchSignals(w, program)
 	exit := run(w, program, args)
 	w.exits.hold()
@@ -81,6 +87,12 @@ func EndOnSignal(w World, program string, signum int) int {
 	if !first {
 		select {} // the first signal's side ends the process
 	}
+	return endStopped(w, program, signum, groups)
+}
+
+// endStopped is EndOnSignal once the World is stopped; groups are the commands that ran then.
+func endStopped(w World, program string, signum int, groups []int) int {
+	e := w.exits
 	for _, g := range groups {
 		syscall.Kill(-g, syscall.SIGTERM)
 	}
@@ -175,13 +187,38 @@ func RealWorld() World {
 		Sleep:  time.Sleep,
 		Alive:  OSAlive,
 		Stdin:  os.Stdin,
-		Stdout: os.Stdout,
-		Stderr: os.Stderr,
+		Stdout: outStream{os.Stdout, e},
+		Stderr: outStream{os.Stderr, e},
 	}
 	if root != "" {
 		w.Layout = LayoutOf(root, has)
 	}
 	return w.WithExits(e) // last: what an exit function is handed is fixed from w as it stands here
+}
+
+// outStream is a standard stream of the process. When its reader has gone, the first write that fails stops the
+// verb's World at once and has the runner end the process: nobody hears the answer, so the verb's commands must
+// not run on, nor what it made stay behind. The write itself returns its error.
+type outStream struct {
+	file *os.File
+	e    *Exits
+}
+
+func (o outStream) Write(p []byte) (int, error) {
+	n, err := o.file.Write(p)
+	if errors.Is(err, syscall.EPIPE) {
+		o.e.readerGone()
+	}
+	return n, err
+}
+
+// commandStream is where a command writes that is given out: the process's own stream itself, not a copy through
+// this process, when out is one.
+func commandStream(out io.Writer) io.Writer {
+	if o, ok := out.(outStream); ok {
+		return o.file
+	}
+	return out
 }
 
 // OSFS is the real file system, with relative paths taken against cwd.
@@ -682,6 +719,8 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			seen = &idleSeen{}
 			cmd.Stdout = idleWriter{cmd.Stdout, seen}
 			cmd.Stderr = idleWriter{cmd.Stderr, seen}
+		} else {
+			cmd.Stdout, cmd.Stderr = commandStream(cmd.Stdout), commandStream(cmd.Stderr)
 		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		// A child that outlives the command and still holds its pipes must not hold Run: once the command
@@ -817,19 +856,21 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 }
 
 // OSAlive says whether a process exists and when it started. The start time is what tells a live holder
-// from a later process that was given the same pid.
+// from a later process that was given the same pid. Only the system's own word that no such process is there
+// answers false: where `ps` cannot run or fails, the process is alive with the zero time, a start not known.
 func OSAlive(pid int) (time.Time, bool) {
 	if pid <= 0 {
 		return time.Time{}, false
 	}
-	if err := syscall.Kill(pid, 0); err != nil && !errors.Is(err, syscall.EPERM) {
+	there := func() bool { return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
+	if !there() {
 		return time.Time{}, false
 	}
 	cmd := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
 	out, err := cmd.Output()
 	if err != nil {
-		return time.Time{}, false // gone between the two looks
+		return time.Time{}, there() // gone between the two looks, or ps did not answer
 	}
 	started, perr := time.Parse("Mon Jan _2 15:04:05 2006", TrimSpaceC(string(out)))
 	if perr != nil {

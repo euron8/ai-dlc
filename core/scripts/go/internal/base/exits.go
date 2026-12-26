@@ -32,7 +32,8 @@ type Exits struct {
 	side      World         // what an exit function is handed
 	sideRun   func(c Cmd) Out
 	sideLock  func(l LockSpec) (func(), error)
-	held      *lockSet // the lock directories this process holds, through either World
+	held      *lockSet           // the lock directories this process holds, through either World
+	gone      func(groups []int) // ends the process when a standard stream's reader has gone; nil: nothing does
 
 	runMu sync.Mutex   // held for the whole of Run: a second caller returns only when the first is done
 	crit  sync.RWMutex // read-held across a step that must not be split from its noting (a lock's mkdir)
@@ -200,6 +201,29 @@ func (e *Exits) stop() (groups []int, first bool) {
 		groups = append(groups, g)
 	}
 	return groups, true
+}
+
+// onReaderGone gives what ends the process when a standard stream's reader has gone.
+func (e *Exits) onReaderGone(end func(groups []int)) {
+	e.mu.Lock()
+	e.gone = end
+	e.mu.Unlock()
+}
+
+// readerGone stops the verb's World, as a signal does, before the write that found the reader gone returns: the
+// verb cannot start a command after it, nor its return be the process's exit. The end itself is another
+// goroutine's work, so that an exit function or a command's copier may be the one that wrote. After a signal, or a
+// second time, it does nothing.
+func (e *Exits) readerGone() {
+	e.mu.Lock()
+	end := e.gone
+	e.mu.Unlock()
+	if end == nil {
+		return
+	}
+	if groups, first := e.stop(); first {
+		go end(groups)
+	}
 }
 
 // waiting returns the groups of the verb's commands not yet waited for, and a channel closed when there is

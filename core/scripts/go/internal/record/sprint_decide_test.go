@@ -388,7 +388,7 @@ func TestSprintEdgesDecide(t *testing.T) {
 		if needs != "" {
 			text += "needs_tip: " + needs + "\n"
 		}
-		return sprintEdgeEntry{Key: key, Declared: file, Resolved: dir + "/" + file, Text: text + "---\n", Readable: true}
+		return sprintEdgeEntry{Key: key, Declared: file, Resolved: dir + "/" + file, Text: text + "---\n"}
 	}
 	// The branch comes from the predecessor's FILE, never from its key.
 	edges, refusal := sprintEdgesDecide([]sprintEdgeEntry{e("alpha", "story-7-1-a.md", ""), e("beta", "story-7-2-b.md", "[alpha, 7.1]")})

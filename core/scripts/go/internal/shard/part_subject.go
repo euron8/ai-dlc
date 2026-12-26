@@ -59,7 +59,7 @@ func partSubjSplitRun(w base.World, args []string) base.Result {
 		cut += " " + stem
 	}
 	fmt.Fprintf(w.Stdout, "SPLIT: %d parts of the sprint %s subject into %s (%d sectioned stem(s):%s)\n",
-		len(s.Record.Parts), s.Record.Sprint, s.Dir, len(s.Sectioned), cut)
+		len(s.Record.Parts), s.Record.Sprint, base.ShownName(s.Dir), len(s.Sectioned), cut)
 	return base.Result{}
 }
 
@@ -183,7 +183,7 @@ func partSubjTrunk(w base.World) string {
 
 // partSubjOld says on standard error that a manifest's four files are served as they were recorded.
 func partSubjOld(w base.World, manifest string) {
-	fmt.Fprintf(w.Stderr, "SUBJECT: SKIP pre-era %s\n", manifest)
+	fmt.Fprintf(w.Stderr, "SUBJECT: SKIP pre-era %s\n", base.ShownName(manifest))
 }
 
 // partSubjListed checks that every file a manifest names is there.

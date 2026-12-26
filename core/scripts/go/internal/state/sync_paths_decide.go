@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -418,7 +417,7 @@ func syncPathsCollide(moves []syncPathsMove, folds bool) (kept []syncPathsMove, 
 	for _, m := range moves {
 		k := key(m.Dest)
 		if with := append(append([]string(nil), at[k]...), crossed[k]...); len(with) > 1 {
-			refused = append(refused, base.Finding{Rule: syncPathsCollision, Path: syncPathsShown(m.Src),
+			refused = append(refused, base.Finding{Rule: syncPathsCollision, Path: base.ShownName(m.Src),
 				Text: fmt.Sprintf("its destination %s is wanted by more than one file: %s; decide which is the artifact and run again", m.Dest, strings.Join(with, " "))})
 			continue
 		}
@@ -473,14 +472,6 @@ func syncPathsSpelled(names []string, component string) (string, bool) {
 		}
 	}
 	return found, found != ""
-}
-
-// syncPathsShown is a path as a report names it: quoted when a control character would break the line.
-func syncPathsShown(p string) string {
-	if strings.ContainsFunc(p, func(r rune) bool { return r < ' ' || r == 0x7f }) {
-		return strconv.Quote(p)
-	}
-	return p
 }
 
 func syncPathsRecords(out []byte) []string {

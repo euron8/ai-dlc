@@ -86,7 +86,7 @@ func (r *snapshotRun) result(exit int) base.Result { return base.Result{Exit: ex
 // refuse is a call that was wrong: the reason, the usage of the operation that failed to read (if any), and
 // nothing written. Exit 2.
 func (r *snapshotRun) refuse(msg string, usageOf string) base.Result {
-	r.errf("%sREFUSED: %s\n", snapshotSay, msg)
+	r.errf("%sREFUSED: %s\n", snapshotSay, base.ShownName(msg))
 	if u := snapshotUsage(usageOf); usageOf != "" && u != nil {
 		r.errf("%susage of %s:\n%s\n", snapshotSay, usageOf, strings.Join(u, "\n"))
 	}
@@ -96,7 +96,7 @@ func (r *snapshotRun) refuse(msg string, usageOf string) base.Result {
 
 // refuseRule is a write a rule refused: exit 1, with the one word a caller decides on.
 func (r *snapshotRun) refuseRule(word, format string, a ...any) base.Result {
-	r.errf(snapshotSay+format+"\n", a...)
+	r.errf("%s%s\n", snapshotSay, base.ShownName(fmt.Sprintf(format, a...)))
 	r.values = map[string]string{SnapshotRefusedKey: word}
 	return r.result(1)
 }
@@ -104,7 +104,7 @@ func (r *snapshotRun) refuseRule(word, format string, a ...any) base.Result {
 // refuseOp is an operation the engine did not apply.
 func (r *snapshotRun) refuseOp(op snapshotOp, ref *snapshotRefusal) base.Result {
 	if ref.Detail != "" {
-		r.errf("%s%s\n", snapshotSay, ref.Detail)
+		r.errf("%s%s\n", snapshotSay, base.ShownName(ref.Detail))
 	}
 	if ref.Word != "" {
 		r.values = map[string]string{SnapshotRefusedKey: ref.Word}
@@ -228,7 +228,7 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 
 	unlock, err := w.Lock(SnapshotLockAt(w, r.snap))
 	if err != nil {
-		r.errf("%sLOCK TIMEOUT: %v. Nothing read or written.\n", snapshotSay, err)
+		r.errf("%sLOCK TIMEOUT: %s. Nothing read or written.\n", snapshotSay, base.ShownName(err.Error()))
 		r.values = map[string]string{SnapshotRefusedKey: SnapshotRefusedLock}
 		return r.result(2)
 	}
@@ -391,13 +391,13 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		if staged == "" {
 			return r.refuse("cannot write "+r.snap+": "+err.Error(), "")
 		}
-		r.errf("%sREFUSED: cannot write %s: %v\n", snapshotSay, r.snap, err)
+		r.errf("%sREFUSED: cannot write %s: %s\n", snapshotSay, base.ShownName(r.snap), base.ShownName(err.Error()))
 		r.errf("%sthe snapshot is unchanged, and the history beside it already holds the lines this call moved. Fix the cause and re-run the whole call: it appends them to the history again, a duplicate and never a loss.\n", snapshotSay)
 		return r.result(2)
 	}
 	if csExit != 0 {
 		r.errf("%s", csOut)
-		r.errf("%sNOT JUDGED by the conservation check (exit %d); %s was written without it.\n", snapshotSay, csExit, r.snap)
+		r.errf("%sNOT JUDGED by the conservation check (exit %d); %s was written without it.\n", snapshotSay, csExit, base.ShownName(r.snap))
 	}
 	for _, l := range notes {
 		r.errf("%s\n", l)
@@ -408,7 +408,7 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 	if moved > 0 {
 		r.outf("%s%d entr(ies) moved to history by the budget\n", snapshotSay, moved)
 	}
-	r.outf("%s%d op(s) written to %s (stamp check passed on %d added line(s))\n", snapshotSay, len(call.Ops), r.snap, added)
+	r.outf("%s%d op(s) written to %s (stamp check passed on %d added line(s))\n", snapshotSay, len(call.Ops), base.ShownName(r.snap), added)
 	if !call.HasActivity {
 		return r.result(0)
 	}

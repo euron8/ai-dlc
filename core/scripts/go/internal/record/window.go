@@ -16,7 +16,7 @@ func WindowFile(w base.World) string {
 	if home == "" {
 		return ""
 	}
-	return filepath.Join(home, ".ai-dlc", "window.json")
+	return home + "/.ai-dlc/window.json" // joined as text: the system follows a link before a ".." in it
 }
 
 // WindowResolve is the window the session compacts at: from the runtime file, else the environment, else the

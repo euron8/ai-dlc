@@ -25,25 +25,25 @@ func CiteResolve(w base.World, args []string) base.Result {
 	for _, f := range args {
 		info, err := w.FS.Stat(f)
 		if err != nil || !info.IsRegular {
-			return base.Refuse(w, "%s: cannot read subject file: %s", CiteResolveVerb, f)
+			return base.Refuse(w, "%s: cannot read subject file: %s", CiteResolveVerb, base.ShownName(f))
 		}
 		data, err := w.FS.ReadFile(f)
 		if err != nil {
-			return base.Refuse(w, "%s: cannot read subject file: %s", CiteResolveVerb, f)
+			return base.Refuse(w, "%s: cannot read subject file: %s", CiteResolveVerb, base.ShownName(f))
 		}
 		texts = append(texts, data)
 	}
 	in := base.Git(w, w.Root, "rev-parse", "--is-inside-work-tree")
 	if in.Err != nil || in.Exit != 0 || base.TrimSpaceC(string(in.Stdout)) != "true" {
-		return base.Refuse(w, "%s: not inside a git work tree: %s", CiteResolveVerb, w.Root)
+		return base.Refuse(w, "%s: not inside a git work tree: %s", CiteResolveVerb, base.ShownName(w.Root))
 	}
 	ls := base.Git(w, w.Root, "ls-files", "-z")
 	if ls.Err != nil || ls.Exit != 0 {
-		return base.Refuse(w, "%s: the tracked files could not be listed in %s", CiteResolveVerb, w.Root)
+		return base.Refuse(w, "%s: the tracked files could not be listed in %s", CiteResolveVerb, base.ShownName(w.Root))
 	}
 	tracked := citeResolveTracked(ls.Stdout)
 	if len(tracked) == 0 {
-		return base.Refuse(w, "%s: no tracked file in %s: nothing to resolve against", CiteResolveVerb, w.Root)
+		return base.Refuse(w, "%s: no tracked file in %s: nothing to resolve against", CiteResolveVerb, base.ShownName(w.Root))
 	}
 	cited := citeResolvePaths(texts)
 	onDisk, blind := map[string]bool{}, map[string]bool{}
@@ -60,7 +60,7 @@ func CiteResolve(w base.World, args []string) base.Result {
 	for _, row := range rows {
 		// a path that is not tracked as cited and that the system would not let us look at: ABSENT would be a guess
 		if row.Kind != citeWordFound && blind[row.Cited] {
-			return base.Refuse(w, "%s: cannot tell whether a cited path is there: %s (the system does not let us look at it)", CiteResolveVerb, row.Cited)
+			return base.Refuse(w, "%s: cannot tell whether a cited path is there: %s (the system does not let us look at it)", CiteResolveVerb, base.ShownName(row.Cited))
 		}
 	}
 	text := citeResolveText(len(args), rows)

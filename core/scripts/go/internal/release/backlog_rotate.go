@@ -20,9 +20,9 @@ const backlogRotateWait = 2 * time.Minute
 
 // backlogRefuse prints a refusal and returns Exit 1 with its outcome word.
 func backlogRefuse(w base.World, outcome, head string, lines []string) base.Result {
-	fmt.Fprintf(w.Stderr, "backlog rotate: REFUSED (%s): %s\n", outcome, head)
+	fmt.Fprintf(w.Stderr, "backlog rotate: REFUSED (%s): %s\n", outcome, base.ShownName(head))
 	for _, l := range lines {
-		fmt.Fprintf(w.Stderr, "  %s\n", l)
+		fmt.Fprintf(w.Stderr, "  %s\n", base.ShownName(l))
 	}
 	fmt.Fprintln(w.Stderr, "  Nothing was moved and nothing was written.")
 	return base.Result{Exit: 1, Values: map[string]string{"outcome": outcome}}
@@ -30,7 +30,7 @@ func backlogRefuse(w base.World, outcome, head string, lines []string) base.Resu
 
 // backlogCannot prints why the verb could not run and returns Exit 2.
 func backlogCannot(w base.World, verb string, format string, a ...any) base.Result {
-	fmt.Fprintf(w.Stderr, verb+": "+format+"\n", a...)
+	fmt.Fprintf(w.Stderr, "%s: %s\n", verb, base.ShownName(fmt.Sprintf(format, a...)))
 	return base.Result{Exit: 2}
 }
 
@@ -155,7 +155,7 @@ func BacklogRotate(w base.World, args []string) base.Result {
 			return backlogRefuse(w, "conservation", "an entry to move is already in the archive, and the archive does not end with the whole set to move, so an earlier move cannot be finished as it stands and a move would write the entry twice; take the entry's copy out of the archive, or out of the ledger", twice)
 		}
 	}
-	fmt.Fprintf(w.Stdout, "backlog rotate: %d closed entr(y|ies) to move to %s\n", len(split.Entries), archive)
+	fmt.Fprintf(w.Stdout, "backlog rotate: %d closed entr(y|ies) to move to %s\n", len(split.Entries), base.ShownName(archive))
 	for _, e := range split.Entries {
 		fmt.Fprintf(w.Stdout, "  %s\n", l.Doc.Lines[e.Start])
 	}
@@ -271,9 +271,9 @@ func BacklogRotate(w base.World, args []string) base.Result {
 	}
 	if done {
 		values["outcome"] = "completed"
-		fmt.Fprintf(w.Stdout, "  applied: the archive already ended with these %d entr(y|ies); they are now out of %s\n", len(split.Entries), l.Path)
+		fmt.Fprintf(w.Stdout, "  applied: the archive already ended with these %d entr(y|ies); they are now out of %s\n", len(split.Entries), base.ShownName(l.Path))
 	} else {
-		fmt.Fprintf(w.Stdout, "  applied: %d entr(y|ies) added to %s and taken out of %s\n", len(split.Entries), archive, l.Path)
+		fmt.Fprintf(w.Stdout, "  applied: %d entr(y|ies) added to %s and taken out of %s\n", len(split.Entries), base.ShownName(archive), base.ShownName(l.Path))
 	}
 	return base.Result{Values: values}
 }

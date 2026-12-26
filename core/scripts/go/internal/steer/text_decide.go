@@ -36,13 +36,68 @@ func OriginOf(o record.StatefileOrigin) (Origin, error) {
 	return Origin{}, errors.New("the harness-origin declaration names no teammate tag")
 }
 
+// The harness's reminder blocks, as the citation cuts them: from an opening tag to the next closing one. It is the
+// cut of the program the citation replaces, and stays so: words this cut drops and reminderCut keeps are no
+// quote the operator can be cited for.
 var reminderRe = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
+
+const (
+	reminderOpen  = "<system-reminder>"
+	reminderClose = "</system-reminder>"
+)
+
+// reminderCut drops the harness's reminder blocks and keeps what a person wrote about one. A block ends at a
+// closing tag. It starts at the first opening tag since the block before that has its line to itself, as the
+// harness writes one, else at the last opening tag: an opening tag named in the operator's words is text, and the
+// words after it are kept. A tag with no partner is text.
+func reminderCut(raw string) string {
+	var b strings.Builder
+	for {
+		end := strings.Index(raw, reminderClose)
+		if end < 0 {
+			return b.String() + raw
+		}
+		next := end + len(reminderClose)
+		at := reminderLine(raw[:end])
+		if at < 0 {
+			at = strings.LastIndex(raw[:end], reminderOpen)
+		}
+		if at < 0 {
+			at = next // no block: the closing tag is text
+		}
+		b.WriteString(raw[:at])
+		raw = raw[next:]
+	}
+}
+
+// reminderLine is where the first opening tag stands that has its line to itself, from the start of the text or
+// of a line to the line's end; -1 for none.
+func reminderLine(text string) int {
+	for from := 0; ; {
+		i := strings.Index(text[from:], reminderOpen+"\n")
+		if i < 0 {
+			return -1
+		}
+		if at := from + i; at == 0 || text[at-1] == '\n' {
+			return at
+		}
+		from += i + len(reminderOpen)
+	}
+}
 
 // OperatorPrompt is the text of a prompt when a person typed it, and "" when the harness or a teammate
 // raised it: reminder blocks are cut, the ends trimmed, and a prompt that opens with a declared prefix,
 // holds the teammate tag, or opens as the compaction prompt is refused.
-func OperatorPrompt(o Origin, raw string) string {
-	txt := trimSpace(reminderRe.ReplaceAllString(raw, ""))
+func OperatorPrompt(o Origin, raw string) string { return promptOf(o, reminderCut(raw)) }
+
+// citedPrompt is OperatorPrompt for the citation: the same text less what only reminderCut keeps.
+func citedPrompt(o Origin, raw string) string {
+	return promptOf(o, reminderRe.ReplaceAllString(raw, ""))
+}
+
+// promptOf is the prompt left when the reminder blocks are cut.
+func promptOf(o Origin, cut string) string {
+	txt := trimSpace(cut)
 	if txt == "" {
 		return ""
 	}
@@ -60,14 +115,18 @@ func OperatorPrompt(o Origin, raw string) string {
 	return txt
 }
 
-// typed is the text a person freely typed in this record, "" for any other record: one the harness marked
-// as its own, one that carries a tool result, a harness or teammate prompt.
-func (r rec) typed(o Origin) string {
+// free is the text of a user record that could be a person's, "" for any other: one the harness marked as its
+// own, one that carries a tool result. A harness or a teammate prompt is still in it: promptOf refuses those.
+func (r rec) free() string {
 	if r.kind != "user" || r.meta || r.hasResult() {
 		return ""
 	}
-	return OperatorPrompt(o, r.typedText())
+	return r.typedText()
 }
+
+// typed is the operator's words in this record, "" for none; cited is the same as the citation reads them.
+func (r rec) typed(o Origin) string { return OperatorPrompt(o, r.free()) }
+func (r rec) cited(o Origin) string { return citedPrompt(o, r.free()) }
 
 // queued is a message the operator typed while the lead was mid-turn: a queued-command attachment whose
 // origin kind is exactly "human". Any other kind, and no origin at all, is another session or the harness.
@@ -85,7 +144,7 @@ func (r rec) queued(o Origin) string {
 	if !ok {
 		return ""
 	}
-	return OperatorPrompt(o, prompt)
+	return citedPrompt(o, prompt)
 }
 
 const commandOpen = "<command-"
@@ -150,7 +209,7 @@ func OperatorCitable(o Origin, l record.TranscriptLine, asked map[string]bool, z
 		return ""
 	}
 	r := newRec(l, zone)
-	if t := r.typed(o); t != "" {
+	if t := r.cited(o); t != "" {
 		return t
 	}
 	var answers []string

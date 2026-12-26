@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"ai-dlc/internal/base"
 )
 
 // DecEntry is one entry of an escalation file as a timed decision reads it. A text field is "" when the
@@ -13,12 +15,14 @@ type DecEntry struct {
 	Key  string // the header line less its "## " or "### " and closing blanks
 	Line int    // the header's line in the file, from 1
 
-	ID     string // the decision this entry IS: the DP id on its Veto window line; "" when it is none
+	ID     string // the decision this entry IS: the DP id on its first Veto window line that holds one; "" when it is none
+	OpenID string // the id on its last Veto window line that is open; "" when none is. What a due entry is named by
 	Names  string // the decision this entry was RELEASED by: the DP id on its Timed decision line
 	Status string // the first run of capitals on the Status line; "" for none
 
 	FiledStep  string
-	ProceedsAt string
+	ProceedsAt string   // the first Proceeds at line
+	DueLines   []string // every Proceeds at line, in order
 	Reversed   string
 	Proceeded  string
 	Act        string // the act that cannot be undone, as the line states it
@@ -35,12 +39,19 @@ type DecEntry struct {
 	Catalog     string   // of the Suppresses line; "core" when it names none
 	Check       string   // of the Suppresses line
 
-	WindowOpen  bool // the Veto window line is exactly "open", a dash and the id
+	WindowOpen  bool // a Veto window line, any of them, is exactly "open", a dash and an id
 	Decided     bool // the Status line is exactly DECIDED_AUTONOMOUSLY
 	Recommended bool // the Decision/Question line opens "source: recommendation"
 	NotTakenSet bool // a Not taken line is there, with or without text
 
 	Text []string // every line of the entry, the header first
+
+	// blockOpen is set on the entry that holds the last open window line under one "## " header, when that header's
+	// "### " entries together are an open decision with a readable time. What the entry says itself is not
+	// overruled by a closed neighbour: see decBlockRead. blockDue is the times it takes from the others.
+	// blockDone: a part of the decision with no window line of its own closed it.
+	blockOpen, blockDone bool
+	blockDue             []string
 }
 
 var (
@@ -51,6 +62,10 @@ var (
 	decCatalogRe  = regexp.MustCompile(`^\[[^\]]*\]`)
 	decDashTailRe = regexp.MustCompile(`[ \t]*(\x{2014}|\x{2013}|-)[ \t].*$`)
 	decDueRe      = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?Z$`)
+	decWindowRe   = regexp.MustCompile(`^\*\*Veto window:\*\*[^A-Za-z]*([A-Za-z_]*)`)
+	decDueLineRe  = regexp.MustCompile(`^\*\*Proceeds at:\*\* [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?Z[ \t\r]*$`)
+	decStatusRe   = regexp.MustCompile(`^\*\*[Ss]tatus:\*\*[^A-Za-z]*([A-Za-z_]+)`)
+	decSourceRe   = regexp.MustCompile(`^\*\*Decision/Question:\*\*[^A-Za-z]*source:[^A-Za-z]*([A-Za-z_]+)`)
 	decHeadTimeRe = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}[0-9:.]*Z`)
 )
 
@@ -90,6 +105,109 @@ func decKeep(field *string, v string) {
 // DecEntriesParse reads an escalation file as entries. An entry opens at a line starting "## " or "### ";
 // lines before the first are no entry.
 func DecEntriesParse(file string, text []byte) []DecEntry {
+	out := decEntriesCut(file, text)
+	for from := 0; from < len(out); {
+		to := from + 1
+		for to < len(out) && strings.HasPrefix(out[to].Text[0], "### ") {
+			to++
+		}
+		decBlockRead(out[from:to])
+		from = to
+	}
+	return out
+}
+
+// decBlockRead reads the entries under one "## " header together, as the stop hook does, which cuts at that header
+// alone. Only what a closed neighbour says is left out, and only where the entry with the window says another
+// thing itself.
+func decBlockRead(block []DecEntry) {
+	last, over := -1, false
+	for i, e := range block {
+		if e.Proceeded != "" || e.ActCheck != "" || e.NotTakenSet {
+			over = true
+			if !decHasLine(e, decWindowRe) {
+				for j := range block {
+					block[j].blockDone = true
+				}
+			}
+		}
+		if e.WindowOpen {
+			last = i
+		}
+	}
+	if over || last < 0 || block[last].Reversed != "" {
+		return
+	}
+	e := &block[last]
+	status, source := decSaysOther(e.Text, decStatusRe, "DECIDED_AUTONOMOUSLY"), decSaysOther(e.Text, decSourceRe, "recommendation")
+	own := decReadable(e.DueLines)
+	hookReads := decHasLine(*e, decDueLineRe) // the hook reads a time after one space alone
+	var decided, recommended bool
+	var at []string
+	for _, n := range block {
+		closed := decAllClosed(n)
+		decided = decided || n.Decided && !(closed && status)
+		recommended = recommended || n.Recommended && !(closed && source)
+		if !closed && !n.WindowOpen || closed && len(own) == 0 || n.WindowOpen && !hookReads {
+			at = append(at, decReadable(n.DueLines)...)
+		}
+	}
+	if e.blockOpen = decided && recommended && len(own)+len(at) > 0; e.blockOpen {
+		e.blockDue = at
+	}
+}
+
+// decAllClosed: the entry has a window line, and each says a word other than open.
+func decAllClosed(e DecEntry) bool {
+	some := false
+	for _, l := range e.Text {
+		if m := decWindowRe.FindStringSubmatch(decSeen(l)); m != nil {
+			if some = true; m[1] == "" || base.EqualFoldASCII(m[1], "open") {
+				return false
+			}
+		}
+	}
+	return some
+}
+
+// decSaysOther: a line that re matches holds a word where re has its group, and the word is not the one named.
+func decSaysOther(lines []string, re *regexp.Regexp, word string) bool {
+	for _, l := range lines {
+		if m := re.FindStringSubmatch(decSeen(l)); m != nil && !base.EqualFoldASCII(m[1], word) {
+			return true
+		}
+	}
+	return false
+}
+
+// decReadable is the values that are a UTC time.
+func decReadable(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		if decDueRe.MatchString(l) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// decHasLine: re matches a line of the entry.
+func decHasLine(e DecEntry, re *regexp.Regexp) bool {
+	for _, l := range e.Text {
+		if re.MatchString(decSeen(l)) {
+			return true
+		}
+	}
+	return false
+}
+
+// decSeen is what the hook reads of a line: it ends at a NUL.
+func decSeen(l string) string {
+	seen, _, _ := strings.Cut(l, "\x00")
+	return seen
+}
+
+func decEntriesCut(file string, text []byte) []DecEntry {
 	var out []DecEntry
 	var e *DecEntry
 	for i, l := range splitLines(text) {
@@ -102,7 +220,7 @@ func DecEntriesParse(file string, text []byte) []DecEntry {
 			continue
 		}
 		e.Text = append(e.Text, l)
-		trimmed := strings.TrimRight(l, " \t\r")
+		trimmed := strings.TrimRight(decSeen(l), " \t\r")
 		if trimmed == decDecidedLine {
 			e.Decided = true
 		}
@@ -118,7 +236,9 @@ func DecEntriesParse(file string, text []byte) []DecEntry {
 		case label("Veto window"):
 			if e.ID == "" {
 				e.ID = decIDRe.FindString(l)
-				e.WindowOpen = e.ID != "" && trimmed == decWindowOpen+e.ID
+			}
+			if id, ok := strings.CutPrefix(trimmed, decWindowOpen); ok && decIDWholeRe.MatchString(id) {
+				e.OpenID, e.WindowOpen = id, true
 			}
 		case label("Timed decision"):
 			if e.Names == "" {
@@ -128,6 +248,7 @@ func DecEntriesParse(file string, text []byte) []DecEntry {
 			decKeep(&e.FiledStep, decVal(l))
 		case label("Proceeds at"):
 			decKeep(&e.ProceedsAt, decVal(l))
+			e.DueLines = append(e.DueLines, decVal(trimmed))
 		case label("Reversed"):
 			decKeep(&e.Reversed, decVal(l))
 		case label("Proceeded"):
@@ -194,32 +315,46 @@ func DecEntryCannotUndo(e DecEntry) bool {
 	return strings.Contains(e.FiledStep, "deploy-validate") && e.Reversible == ""
 }
 
-// DecEntryOpen: the entry is a timed decision still waiting. Its window line reads open, it was decided on
+// DecEntryOpen: the entry is a timed decision still waiting. One of its window lines reads open, it was decided on
 // the recommendation, and nothing closed it: not proceeded, not checked for its act, not reversed, not
-// marked not taken.
+// marked not taken. It is open too when lines it lacks stand in other entries under its "## " header. It is not
+// open when a part with no window line under that header holds a Proceeded, Act check or Not taken line.
 func DecEntryOpen(e DecEntry) bool {
-	return e.WindowOpen && e.Decided && e.Recommended &&
-		e.Proceeded == "" && e.ActCheck == "" && e.Reversed == "" && !e.NotTakenSet
+	return !e.blockDone && (e.blockOpen || e.WindowOpen && e.Decided && e.Recommended &&
+		e.Proceeded == "" && e.ActCheck == "" && e.Reversed == "" && !e.NotTakenSet)
 }
 
-// DecEntryDueAt is the time an entry proceeds at, when the line holds a UTC time written with a closing Z.
-func DecEntryDueAt(e DecEntry) (time.Time, bool) {
-	if !decDueRe.MatchString(e.ProceedsAt) {
-		return time.Time{}, false
-	}
-	sec, ok := decEpoch(e.ProceedsAt)
-	if !ok {
-		return time.Time{}, false
-	}
-	return time.Unix(sec, 0).UTC(), true
+// decDueTimes is every time an entry may be due at: its own lines and those it takes from its block.
+func decDueTimes(e DecEntry) []string {
+	return append(append([]string(nil), e.DueLines...), e.blockDue...)
 }
 
-// DecEntryDue: the entry is open and its time, to the minute, is not after now.
+// DecEntryDueAt is the time an entry proceeds at: the earliest of its Proceeds at lines that hold a UTC time
+// written with a closing Z.
+func DecEntryDueAt(e DecEntry) (at time.Time, ok bool) {
+	for _, l := range decDueTimes(e) {
+		if !decDueRe.MatchString(l) {
+			continue
+		}
+		if sec, good := decEpoch(l); good && (!ok || sec < at.Unix()) {
+			at, ok = time.Unix(sec, 0).UTC(), true
+		}
+	}
+	return at, ok
+}
+
+// DecEntryDue: the entry is open and the time of one of its Proceeds at lines, to the minute, is not after
+// now.
 func DecEntryDue(e DecEntry, now time.Time) bool {
-	if !DecEntryOpen(e) || !decDueRe.MatchString(e.ProceedsAt) {
+	if !DecEntryOpen(e) {
 		return false
 	}
-	return e.ProceedsAt[:16] <= now.UTC().Format("2006-01-02T15:04")
+	for _, l := range decDueTimes(e) {
+		if decDueRe.MatchString(l) && l[:16] <= now.UTC().Format("2006-01-02T15:04") {
+			return true
+		}
+	}
+	return false
 }
 
 // DecEntryRoute picks, from entries in file order, the newest that quotes the route literal for a sprint

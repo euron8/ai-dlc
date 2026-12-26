@@ -60,7 +60,7 @@ func backlogReverifyVerb(w base.World, args []string) base.Result {
 		return base.Result{Status: "SKIP", Reason: "empty"}
 	}
 	for _, r := range rows {
-		fmt.Fprintf(w.Stdout, "%s\t%s\t%s\n", r.Class, r.Label, r.Detail)
+		fmt.Fprintf(w.Stdout, "%s\t%s\t%s\n", r.Class, r.Label, base.ShownName(r.Detail))
 	}
 	return base.Result{Values: map[string]string{"rows": strconv.Itoa(len(rows))}}
 }

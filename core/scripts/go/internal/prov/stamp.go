@@ -241,7 +241,7 @@ func Stamp(w base.World, args []string) base.Result {
 				return failed(pass, err)
 			}
 			wrote = append(wrote, pass)
-			fmt.Fprintf(w.Stdout, "  backfilled tool_use_id in the terminal pass: %s\n", pass)
+			fmt.Fprintf(w.Stdout, "  backfilled tool_use_id in the terminal pass: %s\n", base.ShownName(pass))
 		}
 	}
 	stamped := 0
@@ -259,10 +259,10 @@ func Stamp(w base.World, args []string) base.Result {
 	if plan.Verdict != "" {
 		verdict = "verdict " + plan.Verdict
 	}
-	fmt.Fprintf(w.Stdout, "%s: stamped %d of %d story file(s) from %s (%s); %d already current.\n", StampVerb, stamped, len(stories), pass, verdict, len(stories)-stamped)
+	fmt.Fprintf(w.Stdout, "%s: stamped %d of %d story file(s) from %s (%s); %d already current.\n", StampVerb, stamped, len(stories), base.ShownName(pass), verdict, len(stories)-stamped)
 	for _, st := range stories {
 		if !st.ans.Current {
-			fmt.Fprintf(w.Stdout, "  wrote %s\n", st.path)
+			fmt.Fprintf(w.Stdout, "  wrote %s\n", base.ShownName(st.path))
 		}
 	}
 	return base.Result{}

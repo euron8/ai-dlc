@@ -150,6 +150,7 @@ func decRefuse(line string, more ...string) decAnswer {
 // unver: the question could not be asked. Read closed, that refuses; read open, the caller may hold its
 // work pending.
 func (r *decRun) unver(reason string) decAnswer {
+	reason = base.ShownName(reason)
 	if r.closed {
 		return decAnswer{Outcome: DecUnverifiable, Exit: 1,
 			Line: "TIMED-UNVERIFIABLE " + reason + " (closed: only the operator's own words release this)"}
@@ -161,7 +162,7 @@ func (r *decRun) unver(reason string) decAnswer {
 func (r *decRun) load() (decAnswer, bool) {
 	e, n := decOne(r.entries, r.id)
 	if n != 1 {
-		return decRefuse(fmt.Sprintf("TIMED-NO-ENTRY %d entries of the escalation files under %s carry a **Veto window:** line naming %s; exactly one must", n, r.w.Root, r.id)), false
+		return decRefuse(fmt.Sprintf("TIMED-NO-ENTRY %d entries of the escalation files under %s carry a **Veto window:** line naming %s; exactly one must", n, base.ShownName(r.w.Root), r.id)), false
 	}
 	e.Act = strings.ReplaceAll(e.Act, "`", "")
 	r.e = e
@@ -219,7 +220,7 @@ func (r *decRun) oneRecord() (decAnswer, bool) {
 		for _, l := range splitLines(b) {
 			if m := decAuthRe.FindStringSubmatch(l); m != nil && m[1] == r.id {
 				n++
-				where += "; " + filepath.Base(f)
+				where += "; " + base.ShownName(filepath.Base(f))
 				break
 			}
 		}
@@ -558,7 +559,7 @@ func decMoved(was, now DecEntry) error {
 		{"Irreversible act", was.Act, now.Act}, {"Act performer", was.Performer, now.Performer},
 		{"Proceeds at", was.ProceedsAt, now.ProceedsAt}, {"Filed at step", was.FiledStep, now.FiledStep},
 		{"Reversible", was.Reversible, now.Reversible}, {"Ships value", was.Ships, now.Ships},
-		{"its header", was.Key, now.Key},
+		{"its header", was.Key, now.Key}, {"Veto window", decWindowLines(was), decWindowLines(now)},
 	} {
 		if f.a != f.b {
 			return fmt.Errorf("%s of the entry changed while the decision was being checked; run it again", f.name)
@@ -568,6 +569,17 @@ func decMoved(was, now DecEntry) error {
 		return errors.New("the entry changed while the decision was being checked; run it again")
 	}
 	return nil
+}
+
+// decWindowLines is every Veto window line of an entry.
+func decWindowLines(e DecEntry) string {
+	var out []string
+	for _, l := range e.Text {
+		if strings.HasPrefix(l, decWindowLine) {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // asRead is the decision's entry as the bytes decided on have it.

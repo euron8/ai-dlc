@@ -114,7 +114,7 @@ func SprintRoll(w base.World, args []string) base.Result {
 	if len(views) == 0 {
 		// Creation writes too: it does not seed one file under both views' names.
 		if linked != "" {
-			fmt.Fprintf(w.Stderr, "sprint roll: refused: %s\n", linked)
+			fmt.Fprintf(w.Stderr, "sprint roll: refused: %s\n", base.ShownName(linked))
 			return base.Result{Exit: 1}
 		}
 		primary := SprintViewPath(tree, SprintImplementation)
@@ -124,20 +124,20 @@ func SprintRoll(w base.World, args []string) base.Result {
 		if err := sprintWrite(w, primary, envelope, "create"); err != nil {
 			return sprintResult(w, SprintRollVerb, err)
 		}
-		fmt.Fprintf(w.Stdout, "sprint roll: created %s at sprint %d\n", primary, target)
+		fmt.Fprintf(w.Stdout, "sprint roll: created %s at sprint %d\n", base.ShownName(primary), target)
 		return base.Result{}
 	}
 	steps, refusals := sprintRollPlan(target, views)
 	// A link between two of the paths just looked at: what was read through it is not what a plan can be made
 	// from, so with anything to write or to refuse the link is the refusal. A tree already rolled stays a no-op.
 	if linked != "" && (refusals != nil || len(steps) > 0) {
-		fmt.Fprintf(w.Stderr, "sprint roll: refused: %s\n", linked)
+		fmt.Fprintf(w.Stderr, "sprint roll: refused: %s\n", base.ShownName(linked))
 		return base.Result{Exit: 1}
 	}
 	if refusals != nil {
 		fmt.Fprintf(w.Stderr, "sprint roll: refused, NOTHING was written (%d refusal%s):\n", len(refusals), sprintPlural(len(refusals), "", "s"))
 		for _, r := range refusals {
-			fmt.Fprintf(w.Stderr, "  - %s\n", r)
+			fmt.Fprintf(w.Stderr, "  - %s\n", base.ShownName(r))
 		}
 		return base.Result{Exit: 1}
 	}
@@ -152,7 +152,7 @@ func SprintRoll(w base.World, args []string) base.Result {
 	failed := func(err error) base.Result {
 		res := sprintResult(w, SprintRollVerb, err)
 		if len(moved) > 0 {
-			fmt.Fprintf(w.Stderr, "sprint roll: the earlier writes are in place (%s); re-run to complete the roll.\n", strings.Join(moved, "; "))
+			fmt.Fprintf(w.Stderr, "sprint roll: the earlier writes are in place (%s); re-run to complete the roll.\n", base.ShownName(strings.Join(moved, "; ")))
 		}
 		return res
 	}
@@ -212,7 +212,7 @@ func SprintRoll(w base.World, args []string) base.Result {
 	}
 	fmt.Fprintf(w.Stdout, "sprint roll: rolled forward to sprint %d\n", target)
 	for _, m := range moved {
-		fmt.Fprintf(w.Stdout, "  %s\n", m)
+		fmt.Fprintf(w.Stdout, "  %s\n", base.ShownName(m))
 	}
 	return base.Result{}
 }

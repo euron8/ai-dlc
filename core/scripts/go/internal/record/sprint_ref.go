@@ -17,6 +17,7 @@ type sprintRef struct {
 	full   string          // the commit
 	known  map[string]bool // "<commit>:<path>" is a file there
 	listed map[string][]string
+	unread error // the first listing git failed at
 }
 
 var (
@@ -97,7 +98,8 @@ func (r *sprintRef) learn(commit string, paths []string) error {
 	return nil
 }
 
-// names lists the files directly inside a directory at the commit.
+// names lists the files directly inside a directory at the commit. A listing git failed at is noted in unread:
+// resolveAll answers with it.
 func (r *sprintRef) names(dir string) []string {
 	dir = path.Clean(dir)
 	if !sprintRefPathOK(dir) {
@@ -106,7 +108,13 @@ func (r *sprintRef) names(dir string) []string {
 	if got, done := r.listed[dir]; done {
 		return got
 	}
-	out, _ := r.git(nil, "ls-tree", "-z", r.full, "--", dir+"/")
+	out, ok := r.git(nil, "ls-tree", "-z", r.full, "--", dir+"/")
+	if !ok {
+		if r.unread == nil {
+			r.unread = sprintBroken("git ls-tree of %s failed in %s", dir, r.tree)
+		}
+		return nil
+	}
 	r.listed[dir] = sprintTreeNames(out, dir)
 	return r.listed[dir]
 }
@@ -129,6 +137,9 @@ func (r *sprintRef) resolveAll(commit string, entries []SprintEntry, sprint int,
 	out := make([]string, len(entries))
 	for i := range entries {
 		out[i], _ = sprintResolve(cands[i], func(p string) bool { return r.known[commit+":"+p] }, names)
+	}
+	if r.unread != nil {
+		return nil, r.unread
 	}
 	return out, nil
 }

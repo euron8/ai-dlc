@@ -43,6 +43,9 @@ type tree struct {
 	golog  string
 	realGo string
 	gover  string // when this file exists, the stand-in go reports its text as GOVERSION
+	home   string // an empty home directory: nothing the test starts reaches the real one
+	tmp    string // TMPDIR
+	goc    string // the Go build cache of the machine, named outright because the home is not the real one
 }
 
 func newTree(t *testing.T) *tree {
@@ -56,6 +59,26 @@ func newTree(t *testing.T) *tree {
 		t.Fatal(err)
 	}
 	tr := &tree{t: t, src: filepath.Join(base, "src"), cache: filepath.Join(base, "cache"), gobin: filepath.Join(base, "bin"), golog: filepath.Join(base, "go.log"), realGo: realGo, gover: filepath.Join(base, "go.version")}
+	tr.home, tr.tmp = filepath.Join(base, "home"), filepath.Join(base, "tmp")
+	goc, err := exec.Command(realGo, "env", "GOCACHE").Output()
+	if err != nil || strings.TrimSpace(string(goc)) == "" {
+		t.Fatalf("go env GOCACHE: %v", err)
+	}
+	tr.goc = strings.TrimSpace(string(goc))
+	if err := os.MkdirAll(tr.tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A build in a new home would start Go's telemetry child there, still writing when the directory is
+	// removed: its mode file says off, in the place each system keeps it.
+	for _, d := range []string{filepath.Join(tr.home, "Library", "Application Support"), filepath.Join(tr.home, ".config")} {
+		tel := filepath.Join(d, "go", "telemetry")
+		if err := os.MkdirAll(tel, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tel, "mode"), []byte("off\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	from := moduleRoot(t)
 	err = filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -93,8 +116,8 @@ func (tr *tree) env(withGo bool) []string {
 	if withGo {
 		path = tr.gobin + ":" + filepath.Dir(tr.realGo) + ":" + path
 	}
-	env := []string{"PATH=" + path, "AI_DLC_GO_CACHE=" + tr.cache}
-	for _, k := range []string{"HOME", "TMPDIR", "GOCACHE", "GOPATH", "GOROOT", "GOMODCACHE"} {
+	env := []string{"PATH=" + path, "AI_DLC_GO_CACHE=" + tr.cache, "HOME=" + tr.home, "TMPDIR=" + tr.tmp, "GOCACHE=" + tr.goc}
+	for _, k := range []string{"GOPATH", "GOROOT", "GOMODCACHE"} {
 		if v := os.Getenv(k); v != "" {
 			env = append(env, k+"="+v)
 		}

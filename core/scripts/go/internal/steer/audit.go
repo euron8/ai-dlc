@@ -149,7 +149,7 @@ func AuditVerb(w base.World, args []string) base.Result {
 	if c.Transcript == "" && c.Dir == "" {
 		var err error
 		if c, err = DeriveCorpus(w, since != ""); err != nil {
-			fmt.Fprintf(w.Stderr, "%s: no corpus named and this session's transcript was not found: %v\n", VerbAudit, err)
+			fmt.Fprintf(w.Stderr, "%s: no corpus named and this session's transcript was not found: %s\n", VerbAudit, base.ShownName(err.Error()))
 			return base.Result{Status: "SKIP", Reason: SkipEmpty}
 		}
 	}
@@ -177,10 +177,14 @@ func AuditVerb(w base.World, args []string) base.Result {
 	}
 	read := "(none)"
 	if len(rep.Read) > 0 {
-		read = strings.Join(rep.Read, "\n                      ")
+		shown := make([]string, len(rep.Read))
+		for i, p := range rep.Read {
+			shown[i] = base.ShownName(p)
+		}
+		read = strings.Join(shown, "\n                      ")
 	}
 	fmt.Fprintf(w.Stdout, "transcripts scanned : %s\n", scanned)
-	fmt.Fprintf(w.Stdout, "corpus              : %s\n", rep.Corpus)
+	fmt.Fprintf(w.Stdout, "corpus              : %s\n", base.ShownName(rep.Corpus))
 	fmt.Fprintf(w.Stdout, "transcripts read    : %s\n", read)
 	fmt.Fprintf(w.Stdout, "exempt from check A : the question to the operator; a call sharing its message is charged only after the answer; the advisor; the idle wait; the bare git push; a call whose message a hook held on its own safety net is charged only after the longest hold (%d call(s) discounted, %.1fs held)\n",
 		rep.HeldCalls, float64(rep.HeldMs)/1000)

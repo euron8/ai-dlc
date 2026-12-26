@@ -225,8 +225,9 @@ type SnapshotPositionReading struct {
 	Bullets    int      // how many position bullets of Pipeline Position count (labelled ones do not)
 	Names      []string // every distinct file name the counted bullets give, in order
 	Ambiguous  bool     // two or more counted bullets naming different files
-	FromBullet bool     // StepFile came from a counted bullet of Pipeline Position
-	Loose      bool     // StepFile came from the first line anywhere naming the key (no bullet counted)
+	FromBullet bool     // StepFile came from a bullet of Pipeline Position, by the spaces of either locale
+	Loose      bool     // StepFile came from the first line anywhere naming the key (no such bullet)
+	NotText    bool     // the snapshot is not UTF-8 text or holds a NUL byte: the shell may read another file, or none
 }
 
 var (
@@ -276,12 +277,14 @@ func snapshotPosBase(value string) string {
 	return s
 }
 
-// SnapshotPosition reads the position as the stop and recover guards do: the counted bullets of the
-// Pipeline Position section; two that name different files are ambiguous, and so is a second file named by
-// a bullet that only the spaces of either locale make one; with none counted, the first line
-// anywhere that names the key.
+// SnapshotPosition reads the position as the stop guard does: the counted bullets of the
+// Pipeline Position section. Two that name different files, read with the spaces of the C locale or with
+// those of either locale, are ambiguous; one bullet is one file, by the spaces of either. With none
+// counted, a bullet that only the spaces of either locale make one is read, and then the first line anywhere
+// that names the key. NotText is set for a snapshot the shell may read otherwise; the caller takes the
+// side that refuses.
 func SnapshotPosition(d SnapshotDoc) SnapshotPositionReading {
-	var r SnapshotPositionReading
+	r := SnapshotPositionReading{NotText: !snapshotIsText(d)}
 	var bullets []string
 	for _, l := range snapshotSectionLines(d, SnapshotSectionPosition) {
 		if snapshotCountedPos(l, base.SpacesC) {
@@ -297,12 +300,14 @@ func SnapshotPosition(d SnapshotDoc) SnapshotPositionReading {
 		}
 	}
 	all := snapshotNamesUnion(r.Names, snapshotPosNames(either, snapshotPosValue))
-	two := len(snapshotNamesUnion(all, snapshotPosNames(either, snapshotPosValueEither))) >= 2
+	two := len(all) >= 2 || len(snapshotPosNames(either, snapshotPosValueEither)) >= 2
 	switch {
 	case two:
 		r.Ambiguous = true
 	case len(bullets) >= 1:
-		r.StepFile, r.FromBullet = snapshotPosValue(bullets[0]), true
+		r.StepFile, r.FromBullet = snapshotPosValueEither(bullets[0]), true
+	case len(either) >= 1:
+		r.StepFile, r.FromBullet = snapshotPosValueEither(either[0]), true
 	default:
 		for _, l := range d.Lines {
 			if !snapshotNamesPos(base.LowerASCII(l)) {

@@ -33,7 +33,7 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 	in := base.Git(w, w.Root, "rev-parse", "--is-inside-work-tree", "--show-prefix")
 	prefix, ok := syncPathsPrefix(in.Stdout)
 	if in.Err != nil || in.Exit != 0 || !ok {
-		return base.Refuse(w, "%s: %s is not a git work tree; without git a bad run could not be undone", SyncArtifactPathsVerb, w.Root)
+		return base.Refuse(w, "%s: %s is not a git work tree; without git a bad run could not be undone", SyncArtifactPathsVerb, base.ShownName(w.Root))
 	}
 	r, grammar, err := syncPathsDeclared(w, a.Grammar)
 	if err != nil {
@@ -84,7 +84,7 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 	for _, m := range p.moves {
 		if syncPathsLeftover(r.NotSprint, m) {
 			left++
-			fmt.Fprintf(w.Stderr, "%s: the planned destination %s still carries a sprint outside its sprint directory\n", SyncArtifactPathsVerb, m.Dest)
+			fmt.Fprintf(w.Stderr, "%s: the planned destination %s still carries a sprint outside its sprint directory\n", SyncArtifactPathsVerb, base.ShownName(m.Dest))
 		}
 	}
 	if left > 0 {
@@ -103,7 +103,7 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 		return res
 	}
 	if err != nil {
-		fmt.Fprintf(w.Stderr, "%s: %v\n", SyncArtifactPathsVerb, err)
+		fmt.Fprintf(w.Stderr, "%s: %s\n", SyncArtifactPathsVerb, base.ShownName(err.Error()))
 		return end(1, "failed", "stopped after %d of %d planned move(s), which are staged: %v", moved, len(p.moves), err)
 	}
 	return end(0, "applied", "%d of %d planned move(s) applied, each verified, %d file(s) refused. Nothing was deleted and no content changed; review with git status, then commit.",
@@ -159,7 +159,7 @@ func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPa
 		}
 		a := syncPathsDecide(r, src, h)
 		if a.Rule != "" {
-			p.refused = append(p.refused, base.Finding{Rule: a.Rule, Path: syncPathsShown(src), Text: a.Text})
+			p.refused = append(p.refused, base.Finding{Rule: a.Rule, Path: base.ShownName(src), Text: a.Text})
 			continue
 		}
 		if a.Dest == "" {
@@ -167,7 +167,7 @@ func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPa
 		}
 		p.moves = append(p.moves, syncPathsMove{Src: src, Dest: a.Dest, Area: a.Area})
 		if a.Channel != "" {
-			p.recovered = append(p.recovered, fmt.Sprintf("s%-6s %-11s %s", a.Sprint, a.Channel, src))
+			p.recovered = append(p.recovered, fmt.Sprintf("s%-6s %-11s %s", a.Sprint, a.Channel, base.ShownName(src)))
 		}
 		if a.Inferred {
 			p.inferred[a.Area]++
@@ -178,7 +178,7 @@ func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPa
 	p.moves = nil
 	for _, m := range moves {
 		if _, err := syncPathsFree(w, m, p.tracked); err != nil {
-			p.refused = append(p.refused, base.Finding{Rule: syncPathsDestExists, Path: syncPathsShown(m.Src), Text: err.Error()})
+			p.refused = append(p.refused, base.Finding{Rule: syncPathsDestExists, Path: base.ShownName(m.Src), Text: err.Error()})
 			continue
 		}
 		p.moves = append(p.moves, m)
@@ -274,8 +274,8 @@ func syncPathsOnDisk(w base.World, p string) string {
 
 func syncPathsPrintPlan(w base.World, r syncPathsRules, grammar string, a syncPathsArgs, p syncPathsPlan) {
 	say := func(format string, v ...any) { fmt.Fprintf(w.Stdout, format+"\n", v...) }
-	say("%s: root %s", SyncArtifactPathsVerb, w.Root)
-	say("  grammar:               %s", grammar)
+	say("%s: root %s", SyncArtifactPathsVerb, base.ShownName(w.Root))
+	say("  grammar:               %s", base.ShownName(grammar))
 	say("  scan roots:            %s", strings.Join(r.Roots, " "))
 	say("  tracked files read:    %d", p.scanned)
 	say("  moves planned:         %d", len(p.moves))
@@ -298,10 +298,10 @@ func syncPathsPrintPlan(w base.World, r syncPathsRules, grammar string, a syncPa
 		}
 		sort.Strings(areas)
 		for _, d := range areas {
-			say("  %5d %s", p.inferred[d], d)
+			say("  %5d %s", p.inferred[d], base.ShownName(d))
 		}
 		if file, err := base.ArtifactConsumerFile(w, w.Root); err == nil {
-			say("  Declare them under `areas:` in the project's own file, %s.", file)
+			say("  Declare them under `areas:` in the project's own file, %s.", base.ShownName(file))
 		}
 		if lines, err := base.ArtifactConsumerSyntax(w, w.Root, a.Grammar); err == nil {
 			for _, l := range lines {
@@ -312,7 +312,7 @@ func syncPathsPrintPlan(w base.World, r syncPathsRules, grammar string, a syncPa
 	if !a.Apply && len(p.moves) > 0 {
 		say("\nPlanned moves:")
 		for _, m := range p.moves {
-			say("    %s\n      -> %s", m.Src, m.Dest)
+			say("    %s\n      -> %s", base.ShownName(m.Src), base.ShownName(m.Dest))
 		}
 	}
 	say("")
@@ -519,7 +519,7 @@ func (a *syncPathsApply) undo(w base.World, exiting bool) (kept int) {
 				why = syncPathsPutBack(w, m)
 			}
 			if why != nil {
-				fmt.Fprintf(w.Stderr, "%s: %s was not moved back to %s, and is not known to be staged: %v\n", SyncArtifactPathsVerb, m.Dest, m.Src, why)
+				fmt.Fprintf(w.Stderr, "%s: %s was not moved back to %s, and is not known to be staged: %v\n", SyncArtifactPathsVerb, base.ShownName(m.Dest), base.ShownName(m.Src), base.ShownName(why.Error()))
 				return nil
 			}
 			back++
@@ -580,7 +580,7 @@ func (a *syncPathsApply) restore(w base.World, exiting bool) {
 		for _, m := range owed {
 			done[m.Src] = true
 			if at, held := after[m.Src]; up.Err != nil || up.Exit != 0 || err != nil || !held || at != m.Entry {
-				fmt.Fprintf(w.Stderr, "%s: %s was moved back, and the index does not hold it again; restore its entry with git reset, naming that path\n", SyncArtifactPathsVerb, syncPathsShown(m.Src))
+				fmt.Fprintf(w.Stderr, "%s: %s was moved back, and the index does not hold it again; restore its entry with git reset, naming that path\n", SyncArtifactPathsVerb, base.ShownName(m.Src))
 			}
 		}
 		var left []syncPathsMoved

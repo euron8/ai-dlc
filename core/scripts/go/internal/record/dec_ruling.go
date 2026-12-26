@@ -148,7 +148,7 @@ func DecRulingCheck(w base.World, args []string) base.Result {
 	if len(findings) > 0 {
 		return base.Result{Exit: 1, Findings: findings}
 	}
-	fmt.Fprintf(w.Stdout, "%s: ok (%d row(s)) in %s\n", DecRulingCheckVerb, len(rec.Rows), decRulingPath(w, g.Record))
+	fmt.Fprintf(w.Stdout, "%s: ok (%d row(s)) in %s\n", DecRulingCheckVerb, len(rec.Rows), base.ShownName(decRulingPath(w, g.Record)))
 	return base.Result{}
 }
 

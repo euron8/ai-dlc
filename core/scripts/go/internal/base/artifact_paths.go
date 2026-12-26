@@ -124,7 +124,7 @@ func PathsArtifact(w World, args []string) Result {
 	if a.Root != "" {
 		var err error
 		if tree, err = PhysicalPath(w.FS, w.Cwd, a.Root); err != nil {
-			return Refuse(w, "%s: --root %s does not resolve: %v", PathsArtifactVerb, a.Root, err)
+			return Refuse(w, "%s: --root %s does not resolve: %v", PathsArtifactVerb, ShownName(a.Root), err)
 		}
 	}
 	var lines []string
@@ -147,7 +147,7 @@ func PathsArtifact(w World, args []string) Result {
 		lines, err = ArtifactNotSprintIDs(w, tree)
 	}
 	if err != nil {
-		return Refuse(w, "%s %s: %v (tree %s)", PathsArtifactVerb, a.What, err, tree)
+		return Refuse(w, "%s %s: %v (tree %s)", PathsArtifactVerb, a.What, err, ShownName(tree))
 	}
 	for _, l := range lines {
 		fmt.Fprintln(w.Stdout, l)

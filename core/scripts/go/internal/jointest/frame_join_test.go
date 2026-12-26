@@ -41,7 +41,6 @@ type frameProject struct {
 	dir  string
 	hook string
 	home string // an empty home directory: nothing the program starts reaches the real one
-	goc  string // the Go build cache of the machine, named outright because the home is not the real one
 }
 
 func newFrameProject(t *testing.T, installed, bare bool) *frameProject {
@@ -77,23 +76,7 @@ func newFrameProject(t *testing.T, installed, bare bool) *frameProject {
 		}
 		tr.src = goTree
 	}
-	goc, err := exec.Command(tr.realGo, "env", "GOCACHE").Output()
-	if err != nil || strings.TrimSpace(string(goc)) == "" {
-		t.Fatalf("go env GOCACHE: %v", err)
-	}
-	home := t.TempDir()
-	// A build in a new home would start Go's telemetry child there, still writing when the directory is
-	// removed: its mode file says off, in the place each system keeps it.
-	for _, d := range []string{filepath.Join(home, "Library", "Application Support"), filepath.Join(home, ".config")} {
-		tel := filepath.Join(d, "go", "telemetry")
-		if err := os.MkdirAll(tel, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(tel, "mode"), []byte("off\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return &frameProject{t: t, tr: tr, dir: dir, hook: hook, home: home, goc: strings.TrimSpace(string(goc))}
+	return &frameProject{t: t, tr: tr, dir: dir, hook: hook, home: tr.home}
 }
 
 // hookRun starts the entry file the way the harness does: the project as the working directory and in
@@ -101,13 +84,7 @@ func newFrameProject(t *testing.T, installed, bare bool) *frameProject {
 func (fp *frameProject) hookRun(stdin []byte, extraEnv []string, args ...string) ran {
 	fp.t.Helper()
 	cmd := exec.Command(fp.hook, args...)
-	var env []string
-	for _, kv := range fp.tr.env(true) {
-		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "GOCACHE=") {
-			env = append(env, kv)
-		}
-	}
-	cmd.Env = append(append(env, "HOME="+fp.home, "GOCACHE="+fp.goc, "CLAUDE_PROJECT_DIR="+fp.dir), extraEnv...)
+	cmd.Env = append(append(fp.tr.env(true), "CLAUDE_PROJECT_DIR="+fp.dir), extraEnv...)
 	cmd.Dir = fp.dir
 	cmd.Stdin = bytes.NewReader(stdin)
 	var out, errb bytes.Buffer

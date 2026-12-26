@@ -88,13 +88,14 @@ func installEnv(t *testing.T, home, cache string) []string {
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "AI_DLC_") || strings.HasPrefix(name, "CLAUDE_") ||
-			name == "HOME" || name == "GOCACHE" || name == "GOFLAGS" || name == "PREPUSH_POOL_DEPTH" {
+			name == "HOME" || name == "TMPDIR" || name == "GOCACHE" || name == "GOFLAGS" || name == "PREPUSH_POOL_DEPTH" {
 			continue
 		}
 		env = append(env, kv)
 	}
 	return append(env,
 		"HOME="+home,
+		"TMPDIR="+t.TempDir(),
 		"AI_DLC_GO_CACHE="+cache,
 		"GOCACHE="+strings.TrimSpace(string(gocache)),
 		"GIT_CONFIG_GLOBAL=/dev/null",
