@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/checks"
 )
 
 // ReviewVerdictsVerb is the verb's name.
@@ -16,11 +17,11 @@ func init() {
 	base.Register(base.Verb{Name: ReviewVerdictsVerb, Usage: "[--gate 1|2|both] <review-file>...", Run: ReviewVerdicts})
 }
 
-// reviewVerdictsCarried asks whether a review pass carries every finding of the pass before it. Exit 0: it does; 1:
-// it does not, the first line printed saying why; 2: that could not be judged. The check is unit C1's; until C1 has
-// landed the answer is 2.
+// reviewVerdictsCarried asks whether a review pass carries every finding of the pass before it. Exit 0: it does, or
+// it is not held to them (a pass from before that rule, or a gate-2 pass whose role file does not ask for it); 1: it
+// does not, the first line printed saying why; 2: that could not be judged.
 var reviewVerdictsCarried = func(w base.World, prev, cur string) base.Result {
-	return storyRefuse(w, "the carried-findings check of %s against %s is unit C1's, which has not landed", base.ShownName(cur), base.ShownName(prev))
+	return checks.CarriedPair(w, []string{prev, cur})
 }
 
 // reviewVerdictsSubject is one file named in the call, and what is read for it.
@@ -106,6 +107,9 @@ func reviewVerdictsLoad(w base.World, file string) (reviewVerdictsSubject, error
 	}
 	if !reviewVerdictsListed(file, names) {
 		return s, errors.New("its directory lists no file of exactly that name")
+	}
+	if reviewVerdictsUnclear(file) {
+		return s, errors.New("its name does not say clearly which pass it is: a pass is named -p<number>, with no leading zero")
 	}
 	for _, other := range reviewVerdictsUnlisted(file, names) {
 		if _, err := w.FS.Lstat(other); err == nil {

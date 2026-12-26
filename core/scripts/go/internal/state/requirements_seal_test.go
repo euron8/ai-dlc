@@ -130,7 +130,8 @@ func TestRequirementsSealAnswer(t *testing.T) {
 		{seal.Recorded{Status: seal.RecordAppended}, nil, "SEALED f ", 0},
 		{seal.Recorded{Status: seal.RecordAppended}, errors.New("no"), "NOT-SEALED f ", 2},
 		{seal.Recorded{}, errors.New("a\x1bb: no"), `NOT-SEALED f "a\x1bb: no"`, 2},
-		{seal.Recorded{Status: seal.RecordMoved}, nil, "MOVED f ", 1},
+		{seal.Recorded{Status: seal.RecordMoved}, nil, "MOVED f was s when it was read and is no longer a file there; no row", 1},
+		{seal.Recorded{Status: seal.RecordMoved, Have: "h"}, nil, "MOVED f was s when it was read and is h on disk; no row", 1},
 		{seal.Recorded{Status: seal.RecordNotRecorded, Reason: "r"}, nil, "NOT-SEALED f r", 2},
 		{seal.Recorded{}, nil, "NOT-SEALED f ", 2},
 	} {

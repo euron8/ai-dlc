@@ -139,6 +139,19 @@ func TestReviewVerdictsPickTooLarge(t *testing.T) {
 }
 
 // Must-not 25: the name is asked for byte for byte.
+func TestReviewVerdictsUnclear(t *testing.T) {
+	for path, want := range map[string]bool{
+		"d/s-p010.md": true, "s-p08.md": true, "s-p00.md": true, "s-p01": true, "d-p01/s.md": false, "s-p01-p2.md": false,
+		"s-p0.md": false, "s-p10.md": false, "s-p100.md": false, "s.md": false, "s-p01x.md": false, ".md": false,
+		"s-p2-p.md": true, "s-p0-p.md": true, "s-p9x-p": true, "s-p2-p-p.md": true,
+		"s-p.md": false, "s-p-p.md": false, "-p.md": false, "s-px-p.md": false, "d-p2/s-p.md": false, "s-p2-px.md": false,
+	} {
+		if got := reviewVerdictsUnclear(path); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+}
+
 func TestReviewVerdictsListed(t *testing.T) {
 	names := []string{"a-p2.md", "a.md", "caf\u00e9.md"}
 	for path, want := range map[string]bool{
