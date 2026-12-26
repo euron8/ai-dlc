@@ -2,9 +2,9 @@
 # `*`: run.sh itself, the seeded `ssh` wrapper twice (A4, A5), S2's subject probe and its control, and the cli-delete
 # start of the consumer hook. S2's two stay processes because bash cannot reset a signal ignored when it started, and a
 # push runs this fixture with SIGPIPE ignored; they start scratch files, no declared subject, so no cells.decl row.
-# inproc:.githooks/pre-push: 12 KEEPALIVE asks, D2, D3 and D4's three. inproc:core/git-hooks/pre-push: D3 and D4's three.
+# inproc:.githooks/pre-push: 12 KEEPALIVE asks, D2, D3, D4's three and D5. inproc:core/git-hooks/pre-push: D3 and D4's three.
 6 *
 0 .githooks/pre-push
 1 core/git-hooks/pre-push
-17 inproc:.githooks/pre-push
+18 inproc:.githooks/pre-push
 4 inproc:core/git-hooks/pre-push

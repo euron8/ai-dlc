@@ -55,7 +55,7 @@ printf 'HERMETIC-CONSUMED core/fixtures/lib/mutant.sh\n'
 # PASS. Every assertion below reaches the validator through `$( )`, so the same
 # shape is available here. A failed assertion is loud; one that never executed is
 # not, and this is what tells them apart.
-EXPECTED_ASSERTIONS=45
+EXPECTED_ASSERTIONS=46
 
 cd "$WORK" || exit 2
 git init -q . 2>/dev/null || { echo "FIXTURE ERROR: git init failed" >&2; exit 2; }
@@ -560,7 +560,7 @@ else
 fi
 
 
-# --- S1-S5. A RELEASE STACKED ON A PUSHED, UNLANDED RELEASE (BL-1047) -----------
+# --- S1-S6. A RELEASE STACKED ON A PUSHED, UNLANDED RELEASE (BL-1047) -----------
 # The default range once ran from origin/main only, so a release stacked on another release that
 # was pushed for its own gate and had not landed read as a two-release branch and failed its push.
 # The base is now the nearest pushed release ancestor, searched only when the caller passes the
@@ -586,10 +586,10 @@ printf '%s\n' '#!/bin/sh' 'printf %s "$1" > .git/ai-dlc-push-remote' 'cat > .git
   > "$WORK/capture-hooks/pre-push"
 chmod +x "$WORK/capture-hooks/pre-push"
 real_push() { git -c core.hooksPath=/dev/null push -q origin "HEAD:refs/heads/$1" >/dev/null 2>&1 || { echo "FIXTURE ERROR: setup push of $1 failed" >&2; exit 2; }; }
-# capture <branch> -- a refused push of HEAD to <branch>, leaving the hook's two inputs in .git/.
+# capture <branch> [<refspec>] -- a refused push of HEAD to <branch>, and of <refspec> beside it, leaving the hook's two inputs in .git/.
 capture() {
   rm -f .git/ai-dlc-push-remote .git/ai-dlc-push-lines
-  git -c core.hooksPath="$WORK/capture-hooks" push -q origin "HEAD:refs/heads/$1" >/dev/null 2>&1
+  git -c core.hooksPath="$WORK/capture-hooks" push -q origin "HEAD:refs/heads/$1" ${2:+"$2"} >/dev/null 2>&1
   [ -s .git/ai-dlc-push-lines ] && grep -q " refs/heads/$1 " .git/ai-dlc-push-lines \
     || { echo "FIXTURE ERROR: the capture hook recorded no ref line for $1" >&2; exit 2; }
 }
@@ -670,6 +670,20 @@ if [ "$status" = "1" ] && grep -q 'adds 2 release headings to CHANGELOG.md: 0.2.
 else
   bad "S4: the branch's own earlier push served as its range base -- exit $status"; sed 's/^/        /' "$WORK/out.txt"
 fi
+
+# S6. S4's push with a second ref beside it, and samebr's own commit typed as a message search that holds blanks
+# (BL-1464). Read from the front, that line's remote ref is a word of the search, so samebr is not excluded while the
+# other ref keeps the search on, and origin/samebr serves as the base of its own second release.
+capture other 'HEAD^{/second release on the}:refs/heads/samebr'
+drive_push "$VALIDATOR" "$WORK/out.txt"; status=$?
+if [ "$status" = "1" ] && grep -q 'adds 2 release headings to CHANGELOG.md: 0.2.0 0.3.0' "$WORK/out.txt" \
+   && ! grep -q 'range base is the pushed release' "$WORK/out.txt" \
+   && grep -qF 'HEAD^{/second release on the} ' .git/ai-dlc-push-lines; then
+  ok "S6: the same branch pushed by a ref typed with blanks, beside a second ref, is still not its own range base"
+else
+  bad "S6: a ref typed with blanks let the branch's own earlier push serve as its range base -- exit $status"; sed 's/^/        /' "$WORK/out.txt"
+fi
+
 
 cd "$WORK" || exit 2
 # --- 25-26. ARM G: A BUNDLE'S LEDGER SECTIONS ARE ITS MEMBERS' BYTES ---------------------------------
