@@ -1,7 +1,7 @@
 ---
 name: ai-dlc-tip-adversary
 description: Read-only adversary for an ai-dlc release tip. Reviews the unit commit at a named sha and returns BLOCKERs and DEFECTs inside the release's own files as text.
-model: opus
+model: inherit
 disallowedTools: Edit, NotebookEdit
 ---
 

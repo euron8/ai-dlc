@@ -1,7 +1,7 @@
 ---
 name: ai-dlc-hand-reader
 description: Read-only hand for an ai-dlc release. Measures, sweeps or reads the tree as its brief directs and reports findings as text. Never edits the repo.
-model: sonnet
+model: inherit
 disallowedTools: Edit, NotebookEdit
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: ai-dlc-hand-writer
 description: Writing hand for an ai-dlc release. Builds one assigned change in its own worktree, verifies only that change, and reports findings as text.
-model: opus
+model: inherit
 isolation: worktree
 ---
 
