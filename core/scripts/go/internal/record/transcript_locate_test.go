@@ -122,3 +122,70 @@ func TestTranscriptLocateWorktreeAndLink(t *testing.T) {
 		t.Fatalf("a root given through a link: %q %v", got, err)
 	}
 }
+
+// A project directory that cannot be listed may hold a second transcript with the id: the lookup is refused,
+// and is not answered by the one transcript it can see.
+func TestTranscriptLocateUnlistedProject(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("the superuser lists every directory: nothing to check")
+	}
+	const id = "un-1"
+	w, c := basetest.World(t)
+	home := t.TempDir()
+	c.SetEnv("HOME", home)
+	own := transcriptPut(t, home, record.TranscriptSlug(w.Root), id)
+	shut := filepath.Dir(transcriptPut(t, home, "-some-other-project", "another"))
+	os.WriteFile(filepath.Join(home, ".claude", "projects", "notes.txt"), []byte("x"), 0o644) // a file beside them holds none
+	if got, err := record.TranscriptLocate(w, id); err != nil || got != own {
+		t.Fatalf("while every project can be listed: %q %v", got, err)
+	}
+	t.Cleanup(func() { os.Chmod(shut, 0o755) })
+	for _, mode := range []os.FileMode{0o111, 0} {
+		os.Chmod(shut, mode)
+		if got, err := record.TranscriptLocate(w, id); err == nil {
+			t.Errorf("a project that cannot be listed (mode %o): %q", mode, got)
+		}
+	}
+}
+
+// A root whose real path cannot be resolved does not vouch for a transcript named for that path: the
+// session is another project's, for the lookup and for the timed decisions alike.
+func TestTranscriptRootUnresolved(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("the superuser lists every directory: nothing to check")
+	}
+	const id = "ur-1"
+	w, c := basetest.World(t)
+	home := t.TempDir()
+	c.SetEnv("HOME", home)
+	above, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(above, "Shut", "Proj")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(above, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	own := transcriptPut(t, home, record.TranscriptSlug(real), id)
+	at := w
+	at.Root, at.Cwd, at.FS = link, link, base.OSFS(link) // told of no project: every closed listing refuses
+	if got, err := record.TranscriptLocate(at, id); err != nil || got != own {
+		t.Fatalf("while the root resolves: %q %v", got, err)
+	}
+	if !record.DecOursTranscriptDir(at, filepath.Dir(own)) {
+		t.Fatal("while the root resolves, the directory is this project's")
+	}
+	shut := filepath.Dir(real)
+	t.Cleanup(func() { os.Chmod(shut, 0o755) })
+	os.Chmod(shut, 0o111)
+	if got, err := record.TranscriptLocate(at, id); err == nil {
+		t.Errorf("the root's real path cannot be resolved: %q", got)
+	}
+	if record.DecOursTranscriptDir(at, filepath.Dir(own)) {
+		t.Error("the root's real path cannot be resolved, and the directory was taken for this project's")
+	}
+}

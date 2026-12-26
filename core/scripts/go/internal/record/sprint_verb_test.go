@@ -581,6 +581,21 @@ func TestSprintStoryAbsent(t *testing.T) {
 	if r, _, _ := lead.run(SprintCheckVerb, "--lead-root", "."); r.Exit != 2 {
 		t.Fatalf("--lead-root with no --story: exit %d", r.Exit)
 	}
+	// Story files that cannot be listed: whether the story is there is not known, so it is not absent.
+	if os.Getuid() == 0 {
+		t.Skip("the superuser lists every directory")
+	}
+	dir := filepath.Dir(lead.abs(wt + "/" + lead.storyRel(3, "story-3-1-alpha.md")))
+	if err := os.Chmod(dir, 0o111); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	for _, verb := range []string{SprintCheckVerb, SprintDeriveVerb} {
+		r, out, _ := lead.run(verb, "--root", wt, "--story", "story-3-2-beta.md", "--lead-root", ".")
+		if r.Exit != 2 || r.Status != "" {
+			t.Errorf("%s, story files that cannot be listed: exit %d status %q\n%s", verb, r.Exit, r.Status, out)
+		}
+	}
 }
 
 const fieldsDecl = "# Story fields\n\n```\nfield: title\nfield: points\n```\n"

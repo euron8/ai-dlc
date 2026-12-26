@@ -40,10 +40,11 @@ func (s *starter) stripDigest(form string, lines []string) string {
 	return s.digest(text)
 }
 
-// physDir is a directory's physical path, "" when it is none.
+// physDir is a directory's physical path, "" when it is none, and when it was asked for by another name than
+// the stored one: no recorded shift is read for a file by a name it was not asked for by.
 func (s *starter) physDir(p string) string {
-	d, err := base.PhysicalPath(s.w.FS, s.w.Cwd, p)
-	if err != nil || !s.isDir(d) {
+	d, held, err := base.PhysicalPathHeld(s.w.FS, s.w.Cwd, p)
+	if err != nil || !held || !s.isDir(d) {
 		return ""
 	}
 	return d

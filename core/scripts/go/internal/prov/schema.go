@@ -123,6 +123,9 @@ func extension(w base.World, o options) (data []byte, path string, found bool, e
 	}
 	// One file: the one the path leads to with its links followed, the file the system opens under it.
 	phys, perr := base.PhysicalPath(w.FS, w.Cwd, path)
+	if perr != nil && !base.NothingThere(perr) {
+		return nil, path, false, perr // a name that cannot be resolved does not say there is no file
+	}
 	if perr != nil || !isFile(w, phys) {
 		return nil, "", false, nil
 	}

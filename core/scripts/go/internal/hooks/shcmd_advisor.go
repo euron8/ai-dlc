@@ -217,9 +217,10 @@ func shcmdAdvUpdater(w base.World, transcript string) bool {
 	return err == nil && facts.Marker == steer.MarkerUpdater
 }
 
-// shcmdAdvWritesTranscript compares each target as it is written and as the system resolves it. A transcript's
-// name the system will not resolve, for another reason than that nothing is there, counts as one. Any other name
-// can only lead to a transcript when it is a link itself.
+// shcmdAdvWritesTranscript compares each target as it is written and as the system resolves it, its last name as
+// its directory holds it and as it was asked for. A transcript's name the system will not resolve, for another
+// reason than that nothing is there, counts as one. Any other name can only lead to a transcript when it is a
+// link itself; one that cannot be resolved counts as one too, unless its links only lead round.
 func shcmdAdvWritesTranscript(w base.World, p Payload, targets []string, projects string) bool {
 	real := ""
 	for _, t := range targets {
@@ -245,9 +246,21 @@ func shcmdAdvWritesTranscript(w base.World, p Payload, targets []string, project
 				return shcmdNotAbsent(err) != nil // no such directory: no file of it can be written
 			}
 		}
-		for _, resolve := range []func(base.FS, string, string) (string, error){base.PhysicalFile, base.PhysicalPath} {
-			got, err := resolve(w.FS, shcmdAdvDir(w, p.Cwd), t)
-			if named && shcmdNotAbsent(err) != nil || err == nil && shcmdAdvUnder(got, real) {
+		dir := shcmdAdvDir(w, p.Cwd)
+		file, ferr := base.PhysicalFile(w.FS, dir, t)
+		to, asked, terr := base.PhysicalPathAsked(w.FS, dir, t)
+		for _, at := range []struct {
+			got, asked string
+			err        error
+		}{{file, t, ferr}, {to, asked, terr}} {
+			if at.err != nil {
+				if shcmdNotAbsent(at.err) != nil && (named || !strings.HasSuffix(at.err.Error(), "too many levels of symbolic links")) {
+					return true
+				}
+				continue
+			}
+			last := at.got[:strings.LastIndex(at.got, "/")+1] + at.asked[strings.LastIndex(at.asked, "/")+1:]
+			if shcmdAdvUnder(at.got, real) || shcmdAdvUnder(last, real) {
 				return true
 			}
 		}

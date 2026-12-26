@@ -95,6 +95,16 @@ func programNewest(rows []record.ArtifactRow, program string) map[string]record.
 	return out
 }
 
+// programLast is the last row one program left under either of two paths, at any root.
+func programLast(rows []record.ArtifactRow, program, one, other string) (last record.ArtifactSeal) {
+	for _, r := range rows {
+		if r.Seal.Actor == ProgramActor+program && (r.Seal.Path == one || r.Seal.Path == other) {
+			last = r.Seal
+		}
+	}
+	return last
+}
+
 // attest compares a file's hash with its program row. have is "" for bytes that could not be read.
 func attest(row record.ArtifactSeal, hasRow bool, have string) string {
 	switch {

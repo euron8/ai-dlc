@@ -80,11 +80,13 @@ func seriesPass(w base.World, prefix string) (pass string, exit int, why string)
 }
 
 // names reports whether a path written in a block names the same file as p: taken as written when
-// absolute, else against where the caller stands and then against the project root.
-func names(w base.World, ref, p string) bool {
+// absolute, else against where the caller stands and then against the project root. An error means neither
+// is known to be p and one of them cannot be resolved; a path that is not there names another file.
+func names(w base.World, ref, p string) (bool, error) {
 	if ref == "" {
-		return false
+		return false, nil
 	}
+	var unresolved error
 	cands := []string{ref}
 	if !strings.HasPrefix(ref, "/") {
 		cands = []string{w.Cwd + "/" + ref, w.Root + "/" + ref}
@@ -93,26 +95,38 @@ func names(w base.World, ref, p string) bool {
 		// Each candidate is resolved the way the story was, so the two are compared as the system sees them.
 		phys, err := base.PhysicalPath(w.FS, w.Cwd, c)
 		if err != nil {
+			if !base.NothingThere(err) {
+				unresolved = err
+			}
 			continue
 		}
 		if same, err := w.FS.SameFile(phys, p); err == nil && same {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, unresolved
 }
 
 // artifactName is what a story's block names the story by: its path from the project root, links
-// resolved; a story outside the root keeps the path the caller gave. phys is the story's resolved path.
-func artifactName(w base.World, phys, story string) string {
-	root, err := base.PhysicalPath(w.FS, w.Cwd, w.Root)
+// resolved; a story outside the root keeps the path the caller gave. phys is the story's resolved path. A
+// root that cannot be resolved is an error: it does not say whether the story is outside.
+func artifactName(w base.World, phys, story string) (string, error) {
+	return artifactNameBy(w, phys, story, storedPath(w))
+}
+
+// artifactNameBy is artifactName with the way the root is resolved, which is the way phys was.
+func artifactNameBy(w base.World, phys, story string, by resolve) (string, error) {
+	root, err := by(w.Cwd, w.Root)
+	if err != nil && !base.NothingThere(err) {
+		return "", fmt.Errorf("the project root %s cannot be resolved: %v", w.Root, err)
+	}
 	if err != nil {
-		return story
+		return story, nil
 	}
 	if rel, ok := strings.CutPrefix(phys, strings.TrimRight(root, "/")+"/"); ok {
-		return rel
+		return rel, nil
 	}
-	return story
+	return story, nil
 }
 
 // Stamp is the verb `provenance stamp`: write the terminal pass's block onto each story, or with --check
@@ -169,13 +183,25 @@ func Stamp(w base.World, args []string) base.Result {
 		if exit != 0 {
 			return fail(exit, RuleAbsent, sp, why)
 		}
-		if plan.OneShot && !names(w, plan.Pass.Get("artifact"), phys) {
-			unbound = append(unbound, sp)
-			continue
+		if plan.OneShot {
+			bound, err := names(w, plan.Pass.Get("artifact"), phys)
+			if err != nil {
+				return refuse(w, StampVerb, "the story the one-shot %s names cannot be resolved: %v", pass, err)
+			}
+			if !bound {
+				unbound = append(unbound, sp)
+				continue
+			}
 		}
 		artifact := storyArtifact(s, text)
-		if !names(w, artifact, phys) {
-			artifact = artifactName(w, phys, sp)
+		named, err := names(w, artifact, phys)
+		if err != nil {
+			return refuse(w, StampVerb, "the artifact the block of %s names cannot be resolved: %v", sp, err)
+		}
+		if !named {
+			if artifact, err = artifactName(w, phys, sp); err != nil {
+				return refuse(w, StampVerb, "%s: %v", sp, err)
+			}
 		}
 		stories = append(stories, story{sp, phys, mode, decideStory(s, plan, text, artifact)})
 	}

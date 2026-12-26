@@ -290,7 +290,7 @@ func DecOursTranscriptDir(w base.World, dir string) bool {
 		return false
 	}
 	dirs := []string{strings.TrimRight(w.Root, "/")}
-	if real, err := base.PhysicalPath(w.FS, w.Cwd, w.Root); err == nil {
+	if real, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, w.Root); err == nil && held {
 		dirs = append(dirs, real)
 	}
 	if common, err := GitCommonDir(w, w.Root); err == nil {
@@ -307,13 +307,18 @@ func DecOursTranscriptDir(w base.World, dir string) bool {
 }
 
 // decTranscriptName is the name of the directory a transcript directory's path leads to: the last name of
-// the path with no link and no ".." in it. "" for a path that does not resolve.
+// the path with no link and no ".." in it. "" for a path that does not resolve, and for one that asks for that
+// name by another than the stored one.
 func decTranscriptName(w base.World, dir string) string {
-	phys, err := base.PhysicalPath(w.FS, w.Cwd, dir)
+	phys, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, dir)
 	if err != nil {
 		return ""
 	}
-	return phys[strings.LastIndex(phys, "/")+1:]
+	name := phys[strings.LastIndex(phys, "/")+1:]
+	if asked[strings.LastIndex(asked, "/")+1:] != name {
+		return ""
+	}
+	return name
 }
 
 // corpus picks what the steering check reads: the corpus the caller named, or this session's transcript

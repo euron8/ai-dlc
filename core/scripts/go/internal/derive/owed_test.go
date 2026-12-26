@@ -329,8 +329,8 @@ func TestScopeAndLiveGate(t *testing.T) {
 	if err := os.Mkdir(x.abs(gate+"dir-20300109T000000Z.verdict.json"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	g := LiveGate(x.w, "")
-	if g.Stem != "story-20300105T000000Z" || g.Verdict != x.abs(gate+"story-20300105T000000Z.verdict.json") || !reflect.DeepEqual(g.Stems, []string{"story-20300101T000000Z", "story-20300105T000000Z"}) {
+	g, err := LiveGate(x.w, "")
+	if err != nil || g.Stem != "story-20300105T000000Z" || g.Verdict != x.abs(gate+"story-20300105T000000Z.verdict.json") || !reflect.DeepEqual(g.Stems, []string{"story-20300101T000000Z", "story-20300105T000000Z"}) {
 		t.Errorf("LiveGate: %+v", g)
 	}
 	got, err := Scope(x.w, "", []string{plan + "prd.md", plan + "s7/a.md", plan + "s6/a.md", plan + "archive/a.md", gate + "story-20300105T000000Z.review.md", gate + "story-20300101T000000Z.verdict.json"})
@@ -356,7 +356,18 @@ func TestScopeAndLiveGate(t *testing.T) {
 	}
 	// A tree with no gate directory has no live gate, and that is no error.
 	y := newWorld(t)
-	if g := LiveGate(y.w, ""); g.Stem != "" || g.Verdict != "" || g.Stems != nil {
+	if g, err := LiveGate(y.w, ""); err != nil || g.Stem != "" || g.Verdict != "" || g.Stems != nil {
 		t.Errorf("no gate directory: %+v", g)
+	}
+	// A gate directory that cannot be listed is not "no gate": its files would be taken for history.
+	z := owedWorld(t)
+	z.put(gate+"story-20300105T000000Z.verdict.json", "{}")
+	live := []string{gate + "story-20300105T000000Z.review.md"}
+	if got, err := Scope(z.w, "", live); err != nil || !reflect.DeepEqual(got, []string{ScopeCurrent}) {
+		t.Errorf("a gate directory that can be listed: %v %v", got, err)
+	}
+	closeListing(t, z.abs(gate))
+	if got, err := Scope(z.w, "", live); err == nil || got != nil {
+		t.Errorf("a gate directory that cannot be listed: %v %v", got, err)
 	}
 }

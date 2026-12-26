@@ -310,6 +310,29 @@ func TestShcmdAdvTranscriptWrites(t *testing.T) {
 			}
 		}
 	}
+	// A link by another name, in a directory that may be entered and not listed: what it leads to cannot be said.
+	for _, dir := range []string{"entered", "listed"} {
+		in := filepath.Join(x.w.Root, dir, "in")
+		x.put(filepath.Join(in, "file"), "x")
+		for name, to := range map[string]string{"out.log": x.tr, "plain.log": "file"} {
+			if err := os.Symlink(to, filepath.Join(in, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	entered := filepath.Join(x.w.Root, "entered")
+	if err := os.Chmod(entered, 0o111); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(entered, 0o755) })
+	for command, deny := range map[string]bool{
+		"echo x > entered/in/out.log": true, "echo x > entered/in/plain.log": true,
+		"echo x > listed/in/out.log": true, "echo x > listed/in/plain.log": false,
+	} {
+		if first, _ := x.both(x.bash(command)); strings.Contains(first.Deny, "writes a harness transcript") != deny {
+			t.Errorf("%s: %q, want refused %v", command, first.Deny, deny)
+		}
+	}
 	odd := x.bash("rm " + x.tr)
 	odd.TranscriptPath += "\n\n" // a line end behind the session's own name is no part of it
 	if first, _ := x.both(odd); !strings.Contains(first.Deny, "writes a harness transcript") {
@@ -326,6 +349,55 @@ func TestShcmdAdvTranscriptWrites(t *testing.T) {
 	}
 	if x.slept != 0 {
 		t.Errorf("slept %s", x.slept)
+	}
+}
+
+// A transcript asked for by another name than its directory holds it by. A row whose name opens nothing on this
+// disk is skipped.
+func TestShcmdAdvTranscriptAnotherName(t *testing.T) {
+	x := tAdvNew(t, tAdvGrant, tAdvTurn("a", tAdvAsked))
+	dir := filepath.Dir(x.tr)
+	ln := func(to, at string) {
+		if err := os.Symlink(to, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ln(dir, filepath.Join(x.w.Root, "link"))
+	for _, name := range []string{"two.jsonl", "two.md", "long.j\u017fonl"} { // the last holds a long s, no ASCII letter
+		x.put(filepath.Join(dir, name), "x")
+	}
+	for _, name := range []string{"two.jsonl", "two.md"} {
+		if err := os.Link(filepath.Join(dir, name), filepath.Join(dir, "second-"+name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x.put(filepath.Join(x.w.Root, "file"), "x")
+	ln(filepath.Join(x.w.Root, "file"), filepath.Join(dir, "out.j\u017fonl"))
+	ln(filepath.Join(dir, "Two.jsonl"), filepath.Join(x.w.Root, "two.log"))
+	ln(filepath.Join(dir, "two.md"), filepath.Join(x.w.Root, "notes.log"))
+	ln(filepath.Join(dir, "long.jsonl"), filepath.Join(x.w.Root, "long.log"))
+	x.put(filepath.Join(dir, "held.jsonl"), "x")
+	ln(filepath.Join(dir, "held.j\u017fonl"), filepath.Join(x.w.Root, "held.log"))
+	for _, c := range []struct {
+		name, command, opens string
+		deny                 bool
+	}{
+		{"a file of two names, asked for by neither, through a link", "echo x > two.log", "Two.jsonl", true},
+		{"near miss: a file of two names, asked for by one, that is no transcript", "echo x > notes.log", "two.md", false},
+		{"the name asked for is a transcript's, the stored one is not", "rm link/long.jsonl", "long.jsonl", true},
+		{"the same through a link", "echo x > long.log", "long.jsonl", true},
+		{"the same, itself a link out of the directory", "rm link/out.jsonl", "out.jsonl", true},
+		{"the stored name is a transcript's, the one asked for is not, through a link", "echo x > held.log", "held.j\u017fonl", true},
+		{"near miss: neither name is a transcript's", "rm link/two.md", "two.md", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := os.Lstat(filepath.Join(dir, c.opens)); err != nil {
+				t.Skipf("on this disk %s opens nothing", c.opens)
+			}
+			if first, _ := x.both(x.bash(c.command)); strings.Contains(first.Deny, "writes a harness transcript") != c.deny {
+				t.Errorf("%s: %q, want refused %v", c.command, first.Deny, c.deny)
+			}
+		})
 	}
 }
 

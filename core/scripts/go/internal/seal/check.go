@@ -52,12 +52,36 @@ func loaded(rows []record.ArtifactRow) ledgerRows {
 
 // seat is where sealedPath put a file.
 type seat struct {
-	phys   string               // the file the system opens, with no link in its directory
+	phys   string  // the file the system opens, with no link in its directory
+	path   string  // the path its rows carry; "" for a file outside the state directory
+	views  [2]view // it as it was asked for, and as it is stored
+	sealed bool    // it is a file of the sealed set
+	placed bool    // where its rows are kept is established; false with sealed: no row can be looked up
+}
+
+// The two ways the names of one path are read.
+const (
+	asAsked  = 0 // each name as it was asked for
+	asStored = 1 // each name as its directory holds it
+)
+
+// led is where a path leads, asAsked and asStored; "" where it leads nowhere.
+type led [2]string
+
+// view is one file, its state directory and its rows with every name read in one of the two ways. Each view
+// is judged whole and apart from the other, and the stricter answer stands: a row found under one reading
+// never clears a file that the other refuses.
+type view struct {
+	how    int
+	dir    string               // the state directory
+	root   string               // its root
+	at     []string             // the file, and the one it leads to when its own name is a link
 	path   string               // the path its rows carry; "" for a file outside the state directory
 	own    []record.ArtifactRow // with sealed and placed: the rows that are this file's, in ledger order
 	named  []record.ArtifactRow // of those, the rows of this tree under its path, for a file found by name
-	sealed bool                 // it is a file of the sealed set
-	placed bool                 // where its rows are kept is established; false with sealed: no row can be looked up
+	text   []record.ArtifactRow // asAsked: of those, the rows whose path and tree read as the file was asked for
+	sealed bool
+	placed bool
 }
 
 // sealedPath places a file under the state directory: the path its rows carry, whether it is under seal
@@ -75,38 +99,58 @@ type seat struct {
 // Every answer needs the ledger: a row can make a file one of the sealed set wherever it stands. A ledger
 // that cannot be read is the ledger's Fault. A file that cannot be placed (a directory above it that
 // cannot be searched) is a Fault, never "outside the sealed set"; a file whose directory is gone is placed
-// by its name and compared as a missing file.
+// by its name and compared as a missing file. All of it is asked twice, once for each view; the file is
+// sealed when either says so, and placed when no view that says so lacks its rows.
 func sealedPath(w base.World, p place, load ledgerRows, file string) (seat, error) {
-	phys, err := physicalFile(w, file)
+	phys, name, err := physicalNamed(w, file)
 	if err != nil {
 		return seat{}, fault(CauseEnvironment, "%s cannot be placed: %v", file, err)
 	}
 	s := seat{phys: phys}
-	at := []string{phys}
-	led, err := base.PhysicalPath(w.FS, w.Cwd, phys)
+	s.views[asAsked] = view{how: asAsked, dir: p.named, root: p.rootAs, at: []string{name}}
+	s.views[asStored] = view{how: asStored, dir: p.phys, root: p.root, at: []string{phys}}
+	stored, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, name)
 	switch {
 	case err == nil:
-		if strings.TrimRight(led, "/") != phys {
-			at = append(at, strings.TrimRight(led, "/"))
+		for how, to := range (led{asAsked: asked, asStored: stored}) {
+			if v := &s.views[how]; strings.TrimRight(to, "/") != v.at[0] {
+				v.at = append(v.at, strings.TrimRight(to, "/"))
+			}
 		}
-	case notThere(w, phys, err):
+	case notThere(w, name, err):
 	default:
 		return seat{}, fault(CauseEnvironment, "%s cannot be followed to the file it opens: %v", file, err)
-	}
-	var paths []string
-	for _, f := range at {
-		if rel, ok := under(f, p.phys); ok && Sealed(rel) {
-			paths = append(paths, p.name+"/"+rel)
-		}
 	}
 	rows, err := load()
 	if err != nil {
 		return seat{}, err
 	}
-	var newest string
-	var lost bool
-	if s.own, s.named, newest, lost, err = fileRows(w, p, rows, at, paths); err != nil {
-		return seat{}, err
+	for how := range s.views {
+		if err := s.views[how].place(w, p, rows, file); err != nil {
+			return seat{}, err
+		}
+	}
+	s.path, s.placed = s.views[asStored].path, s.views[asStored].placed
+	for _, v := range s.views { // the stored view last: its path stands where both have one
+		if v.sealed {
+			s.placed = v.placed && (s.placed || !s.sealed)
+			s.path, s.sealed = v.path, true
+		}
+	}
+	return s, nil
+}
+
+// place finds the file's path and its rows in one view.
+func (v *view) place(w base.World, p place, rows []record.ArtifactRow, file string) error {
+	var paths []string
+	for _, f := range v.at {
+		if rel, ok := under(f, v.dir); ok && Sealed(rel) {
+			paths = append(paths, p.name+"/"+rel)
+		}
+	}
+	newest, lost, err := v.fileRows(w, p, rows, paths)
+	if err != nil {
+		return err
 	}
 	spelled, _ := plainSpelling(absolute(w, file))
 	asked, _ := plainSpelling(p.asked)
@@ -114,20 +158,20 @@ func sealedPath(w base.World, p place, load ledgerRows, file string) (seat, erro
 	switch {
 	case len(paths) > 0:
 		// With no row of its own and a row under its path whose tree is gone, its rows cannot be told.
-		s.path, s.sealed, s.placed = paths[0], true, len(s.own) > 0 || !lost
-	case len(s.own) > 0:
-		s.path, s.sealed, s.placed = newest, true, true
+		v.path, v.sealed, v.placed = paths[0], true, len(v.own) > 0 || !lost
+	case len(v.own) > 0:
+		v.path, v.sealed, v.placed = newest, true, true
 	case spelledUnder && Sealed(reads):
-		s.path, s.sealed, s.placed = p.name+"/"+reads, true, false
+		v.path, v.sealed, v.placed = p.name+"/"+reads, true, false
 	default:
-		if rel, ok := under(phys, p.phys); ok {
-			s.path, s.placed = p.name+"/"+rel, true
+		if rel, ok := under(v.at[0], v.dir); ok {
+			v.path, v.placed = p.name+"/"+rel, true
 		}
 	}
-	return s, nil
+	return nil
 }
 
-// fileRows is the rows of the ledger that are one file's: the rows of this tree under one of its paths,
+// fileRows finds the rows of the ledger that are the view's file's: the rows of this tree under one of its paths,
 // and every sealed row whose own tree and path open the same file, whatever the path and the tree are
 // called (the state directory reached through a link, a directory below it that is one, a name that is a
 // link). A row is looked up by the file it opens, never by its name alone; named is the rows under the
@@ -135,7 +179,7 @@ func sealedPath(w base.World, p place, load ledgerRows, file string) (seat, erro
 // a row under one of the file's paths names a tree that is not there. A row whose directory does not exist opens
 // no file and is passed over; one whose directory cannot be searched is a Fault, since it cannot be told
 // whose row it is. Each row path is resolved once for a state directory.
-func fileRows(w base.World, p place, rows []record.ArtifactRow, at, paths []string) (own, named []record.ArtifactRow, newest string, lost bool, err error) {
+func (v *view) fileRows(w base.World, p place, rows []record.ArtifactRow, paths []string) (newest string, lost bool, err error) {
 	for _, r := range rows {
 		rel, ok := strings.CutPrefix(r.Seal.Path, p.name+"/")
 		if !ok || !Sealed(rel) {
@@ -146,7 +190,7 @@ func fileRows(w base.World, p place, rows []record.ArtifactRow, at, paths []stri
 			if r.Seal.Path != path {
 				continue
 			}
-			if thisTree(r, p.root) {
+			if thisTree(r, v.root) {
 				byPath = true
 				continue
 			}
@@ -171,32 +215,35 @@ func fileRows(w base.World, p place, rows []record.ArtifactRow, at, paths []stri
 		if !byPath {
 			root := r.Seal.Root
 			if root == "" {
-				if !thisTree(r, p.root) {
+				if !thisTree(r, v.root) {
 					continue
 				}
-				root = p.root
+				root = v.root
 			}
 			if !strings.HasPrefix(root, "/") {
 				continue
 			}
 			opens, err := rowOpens(w, p, strings.TrimRight(root, "/")+"/"+r.Seal.Path)
 			if err != nil {
-				return nil, nil, "", false, err
+				return "", false, err
 			}
 			same := false
-			for _, f := range at {
-				same = same || (opens[0] != "" && f == opens[0]) || (opens[1] != "" && f == opens[1])
+			for _, f := range v.at {
+				same = same || (opens[0][v.how] != "" && f == opens[0][v.how]) || (opens[1][v.how] != "" && f == opens[1][v.how])
 			}
 			if !same {
 				continue
 			}
 		}
-		own, newest = append(own, r), r.Seal.Path
+		v.own, newest = append(v.own, r), r.Seal.Path
 		if byPath {
-			named = append(named, r)
+			v.named = append(v.named, r)
+			if v.how == asAsked && thisTree(r, v.root) {
+				v.text = append(v.text, r)
+			}
 		}
 	}
-	return own, named, newest, lost, nil
+	return newest, lost, nil
 }
 
 // notThere says an error means the path names nothing: it does not exist, or a name on the way to it is
@@ -217,38 +264,39 @@ func notThere(w base.World, path string, err error) bool {
 }
 
 // rowOpens is the file a row's tree and path open: with no link in its directory, and the file a link in
-// its last name leads to. Both are "" where the directory does not exist.
-func rowOpens(w base.World, p place, full string) ([2]string, error) {
+// its last name leads to, each in both readings. Both are "" where the directory does not exist.
+func rowOpens(w base.World, p place, full string) (opens [2]led, err error) {
 	dir, name := splitPath(full)
 	at, seen := p.dirs[dir]
 	if !seen {
-		d, err := base.PhysicalPath(w.FS, w.Cwd, dir)
+		stored, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, dir)
 		switch {
 		case err == nil:
-			at = strings.TrimRight(d, "/")
+			at = led{asAsked: strings.TrimRight(asked, "/"), asStored: strings.TrimRight(stored, "/")}
 		case notThere(w, dir, err):
 		default:
-			return [2]string{}, fault(CauseEnvironment, "the directory %s of a ledger row cannot be searched, so the file it seals cannot be told: %v", dir, err)
+			return opens, fault(CauseEnvironment, "the directory %s of a ledger row cannot be searched, so the file it seals cannot be told: %v", dir, err)
 		}
 		p.dirs[dir] = at
 	}
-	if at == "" {
-		return [2]string{}, nil
+	if at[asStored] == "" {
+		return opens, nil
 	}
 	key := "\x00" + full
-	led, seen := p.dirs[key]
+	to, seen := p.dirs[key]
 	if !seen {
-		d, err := base.PhysicalPath(w.FS, w.Cwd, at+"/"+name)
+		file := at[asAsked] + "/" + name
+		stored, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, file)
 		switch {
 		case err == nil:
-			led = strings.TrimRight(d, "/")
-		case notThere(w, at+"/"+name, err):
+			to = led{asAsked: strings.TrimRight(asked, "/"), asStored: strings.TrimRight(stored, "/")}
+		case notThere(w, file, err):
 		default:
-			return [2]string{}, fault(CauseEnvironment, "the file %s of a ledger row cannot be followed, so the file it seals cannot be told: %v", at+"/"+name, err)
+			return opens, fault(CauseEnvironment, "the file %s of a ledger row cannot be followed, so the file it seals cannot be told: %v", file, err)
 		}
-		p.dirs[key] = led
+		p.dirs[key] = to
 	}
-	return [2]string{at + "/" + name, led}, nil
+	return [2]led{{at[asAsked] + "/" + name, at[asStored] + "/" + name}, to}, nil
 }
 
 // Check compares each file under seal with its newest row in the state directory's ledger. A file outside
@@ -279,35 +327,59 @@ func Check(w base.World, state string, files []string) ([]FileSeal, error) {
 	return out, nil
 }
 
-// checkOne is the comparison of one file. placed is false for a file of the sealed set whose rows cannot
-// be looked up: its StatusNone says no row was found, never that none exists.
-func checkOne(w base.World, p place, load ledgerRows, file string) (fs FileSeal, placed bool, err error) {
-	s, err := sealedPath(w, p, load, file)
+// checkOne is the comparison of one file, and where the file was put. A file of the sealed set that is not
+// placed has rows that cannot be looked up: its StatusNone says no row was found, never that none exists.
+func checkOne(w base.World, p place, load ledgerRows, file string) (fs FileSeal, s seat, err error) {
+	s, err = sealedPath(w, p, load, file)
 	if err != nil {
-		return FileSeal{}, false, err
+		return FileSeal{}, seat{}, err
 	}
 	fs = FileSeal{File: file, Status: StatusUnsealed, Path: s.path}
 	if !s.sealed {
-		return fs, s.placed, nil
+		return fs, s, nil
 	}
-	fs.Row, fs.HasRow = newestOf(s.own)
-	if fs.HasRow {
-		_, fs.Have, _ = hashFile(w, s.phys)
-	}
-	// The newest row under the file's own path decides before a newer row that only opens the same file:
-	// a row found by file can refuse a file, and never clears one its own path's row refuses.
-	if row, ok := newestOf(s.named); ok && compare(row, true, fs.Have) == StatusMismatch {
-		fs.Row = row
-	}
+	fs.Row, fs.HasRow, fs.Have = decidingRow(w, s)
 	fs.Status = compare(fs.Row, fs.HasRow, fs.Have)
 	if fs.Status == StatusMismatch {
 		fs.Text = mismatchText(fs.Row, fs.Have, s.path[len(p.name)+1:])
 	}
-	return fs, s.placed, nil
+	return fs, s, nil
 }
 
-// NewestRow is the newest seal row for a file under seal, whoever wrote it; ok is false for a file with no
-// row, a file outside the sealed set, and a state directory or ledger that does not exist.
+// decidingRow is the row one file is compared with, and the hash on disk; ok is false for a file with no row.
+// A row found only by the file's stored names can refuse the file and never answers for it: with no row as it
+// was asked for, a file has none that fits. In each view the newest row under
+// the file's own path decides before a newer row that only opens the same file, and the newest one whose path
+// and tree read as the file was asked for before a newer one that names the tree otherwise: a row found by file can
+// refuse a file, and never clears one that either of them refuses. Of the two views' rows, one that refuses
+// the file decides, the one as it was asked for first.
+func decidingRow(w base.World, s seat) (row record.ArtifactSeal, ok bool, have string) {
+	for _, v := range s.views {
+		r, has := newestOf(v.own)
+		if !has {
+			continue
+		}
+		if have == "" {
+			_, have, _ = hashFile(w, s.phys)
+		}
+		for _, rows := range [][]record.ArtifactRow{v.text, v.named, v.own} {
+			if n, has := newestOf(rows); has && compare(n, true, have) == StatusMismatch {
+				return n, true, have
+			}
+		}
+		if v.how == asAsked {
+			row, ok = r, true
+		}
+	}
+	if !ok {
+		return row, false, ""
+	}
+	return row, true, have
+}
+
+// NewestRow is the row a file under seal is compared with, whoever wrote it: its newest, or an older one that
+// refuses the file as Check says. ok is false for a file with no row, a file outside the sealed set, and a
+// state directory or ledger that does not exist.
 func NewestRow(w base.World, state, file string) (row record.ArtifactSeal, ok bool, err error) {
 	p, rows, err := open(w, state)
 	if err != nil || !p.exists {
@@ -317,13 +389,15 @@ func NewestRow(w base.World, state, file string) (row record.ArtifactSeal, ok bo
 	if err != nil {
 		return row, false, err
 	}
-	row, ok = newestOf(s.own)
+	row, ok, _ = decidingRow(w, s)
 	return row, ok, nil
 }
 
 // LastToolRow is, per file, the last row an agent's or the session's tool left. A program's row is passed
 // over, so a mark's row cannot hide a session's edit before it. A caller that refuses a file last written
-// by the top-level session reads Row.Actor == ActorSession.
+// by the top-level session reads Row.Actor == ActorSession, so the session's row is given where it is the last
+// one in either view, or the last whose path and tree read as the file was asked for. Any other row is given
+// only as the file was asked for.
 func LastToolRow(w base.World, state string, files []string) ([]ToolRow, error) {
 	p, rows, err := open(w, state)
 	if err != nil {
@@ -339,7 +413,13 @@ func LastToolRow(w base.World, state string, files []string) ([]ToolRow, error) 
 		if err != nil {
 			return nil, err
 		}
-		out[i].Row, out[i].Has = lastToolOf(s.own)
+		for _, v := range s.views {
+			for _, rows := range [][]record.ArtifactRow{v.own, v.text} {
+				if row, ok := lastToolOf(rows); ok && (v.how == asAsked && !out[i].Has || row.Actor == ActorSession) {
+					out[i].Row, out[i].Has = row, true
+				}
+			}
+		}
 	}
 	return out, nil
 }
@@ -351,14 +431,42 @@ func FirstToolTime(w base.World, state string) (ts string, ok bool, err error) {
 	if err != nil || !p.exists {
 		return "", false, err
 	}
+	if rows, err = ownRoots(w, p, rows); err != nil {
+		return "", false, err
+	}
 	ts, ok = firstToolTime(rows, p.root)
 	return ts, ok, nil
+}
+
+// ownRoots gives the rows with the root of each one that names this tree by another name set to this tree's
+// root: which tree a root names is the file system's to say. A tree that is not there is another one.
+func ownRoots(w base.World, p place, rows []record.ArtifactRow) ([]record.ArtifactRow, error) {
+	own := map[string]bool{}
+	out := append([]record.ArtifactRow(nil), rows...)
+	for i, r := range out {
+		root := r.Seal.Root
+		if root == p.root || !strings.HasPrefix(root, "/") {
+			continue
+		}
+		same, asked := own[root]
+		if !asked {
+			var err error
+			if same, err = w.FS.SameFile(root, p.root); err != nil && !notThere(w, root, err) {
+				return nil, fault(CauseEnvironment, "the tree %s of a ledger row cannot be told from this one: %v", root, err)
+			}
+			own[root] = same
+		}
+		if same {
+			out[i].Seal.Root = p.root
+		}
+	}
+	return out, nil
 }
 
 // ProgramRow says, per file, whether the newest row the named program left for its path, at any root,
 // records the bytes on disk. It does not ask whether the file is in the sealed set: a program's row on its
 // own output is that output's attestation. A file that is missing, or not under the state directory, is
-// AttestNone.
+// AttestNone; both are read by the names they were asked for, as an attestation lets the file through.
 func ProgramRow(w base.World, state, program string, files []string) ([]Attest, error) {
 	p, rows, err := open(w, state)
 	if err != nil {
@@ -371,11 +479,11 @@ func ProgramRow(w base.World, state, program string, files []string) ([]Attest, 
 		if !p.exists {
 			continue
 		}
-		phys, err := physicalFile(w, f)
+		phys, named, err := physicalNamed(w, f)
 		if err != nil {
 			return nil, fault(CauseEnvironment, "%s cannot be placed: %v", f, err)
 		}
-		rel, ok := under(phys, p.phys)
+		rel, ok := under(named, p.named)
 		if !ok {
 			continue
 		}
@@ -389,6 +497,13 @@ func ProgramRow(w base.World, state, program string, files []string) ([]Attest, 
 			}
 		}
 		out[i].Row, out[i].HasRow = newest[p.name+"/"+rel]
+		if stored, ok := under(phys, p.phys); ok && out[i].HasRow {
+			// A newer row of the program's under the stored path takes back what the older one attests.
+			last := programLast(rows, program, p.name+"/"+rel, p.name+"/"+stored)
+			if attest(last, true, have) != AttestAttested {
+				out[i].Row = last
+			}
+		}
 		out[i].Status = attest(out[i].Row, out[i].HasRow, have)
 	}
 	return out, nil
@@ -465,8 +580,11 @@ func runCheck(w base.World, args []string) base.Result {
 // checkReview answers for a file that is a review shard, compared the review way and never as legacy.
 // review is false for any other file, which the state directory's comparison then answers.
 func checkReview(w base.World, file string) (fs FileSeal, review bool, err error) {
-	phys, perr := physicalFile(w, file)
-	if perr != nil || !looksReview(phys) {
+	phys, named, perr := physicalNamed(w, file)
+	if perr != nil && !base.NothingThere(perr) {
+		return fs, false, fault(CauseEnvironment, "%s cannot be placed: %v", file, perr)
+	}
+	if perr != nil || !looksReview(phys) && !looksReview(named) {
 		return fs, false, nil
 	}
 	loc, err := ReviewLocate(w, file)
@@ -479,6 +597,9 @@ func checkReview(w base.World, file string) (fs FileSeal, review bool, err error
 	ans, err := reviewAt(w, file, loc, false)
 	if err != nil {
 		return fs, false, err
+	}
+	if loc.storedOnly && ans.Status == ReviewSound {
+		return fs, false, nil
 	}
 	fs = FileSeal{File: file, Path: loc.Rel, Row: ans.Row, HasRow: ans.HasRow, Have: ans.Have}
 	switch {

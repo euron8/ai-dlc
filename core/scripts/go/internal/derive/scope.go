@@ -21,37 +21,93 @@ func rootOf(w base.World, root string) string {
 	if root == "" {
 		root = w.Root
 	}
-	return resolved(w, root)
+	got, _ := rootPath(w, root)
+	return got
 }
 
-// resolved is a path a caller gave as the system resolves it: no link and no ".." left in it, so what is
-// cut from it or compared with it as text is cut from the path the file is at. One that does not resolve
-// is left as given, against the working directory and not cleaned: every read and every command on it
-// then fails as the system fails on it.
-func resolved(w base.World, p string) string {
-	if got, err := base.PhysicalPath(w.FS, w.Cwd, p); err == nil {
-		return got
+// rootPath is a root a caller gave as the system resolves it, with no link and no ".." left in it. One that
+// is not there is left as given, against the working directory and not cleaned: every read and every command
+// on it then fails as the system fails on it. So is one asked for by another name than the stored one: a
+// path is under it by the name it was given. An error means it is there, or may be, and cannot be resolved,
+// or that it was asked for by another name and through a link or a dot, so that no one text is its path.
+func rootPath(w base.World, p string) (string, error) {
+	got, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, p)
+	if err == nil && held {
+		return got, nil
 	}
+	if err != nil && !base.NothingThere(err) {
+		return against(w, p), fmt.Errorf("the root %s cannot be resolved: %v", p, err)
+	}
+	at := against(w, p)
+	if err == nil {
+		if at = strings.TrimRight(at, "/"); !straight(w, at) {
+			return at, fmt.Errorf("the root %s cannot be resolved: it is given by another name than the stored one, through a link or a dot; give %s", p, got)
+		}
+	}
+	return at, nil
+}
+
+// straight says whether an absolute path passes no link, no "." or ".." and no empty name.
+func straight(w base.World, p string) bool {
+	at := ""
+	for _, name := range strings.Split(strings.TrimPrefix(p, "/"), "/") {
+		if name == "" || name == "." || name == ".." {
+			return false
+		}
+		at += "/" + name
+		if st, err := w.FS.Lstat(at); err == nil && st.IsLink {
+			return false
+		}
+	}
+	return true
+}
+
+// against is a path as given, a relative one against the working directory.
+func against(w base.World, p string) string {
 	if strings.HasPrefix(p, "/") {
 		return p
 	}
 	return w.Cwd + "/" + p
 }
 
+// resolved is a target or a record a caller gave as the system resolves it, so a name cut from it is the
+// name of what is there; one that does not resolve is left as given. A directory whose name cannot be
+// resolved, or was asked for by another name than the stored one, ends in "/.": no name is cut from it, so
+// it is taken for no sprint directory and nothing in it is left out of a check.
+func resolved(w base.World, p string) string {
+	got, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, p)
+	if err != nil {
+		got = against(w, p)
+	} else if held {
+		return got
+	}
+	if st, err := w.FS.Stat(got); err == nil && st.IsDir {
+		got += "/."
+	}
+	return got
+}
+
 // LiveGate picks the live gate of a tree. No gate directory, or no conforming verdict in it, is no gate,
-// not an error.
-func LiveGate(w base.World, root string) Gate {
+// not an error; a gate directory or a verdict in it that cannot be read is one.
+func LiveGate(w base.World, root string) (Gate, error) {
 	dir := rootOf(w, root) + "/" + out + "/" + gateDirName
 	names, err := w.FS.ReadDir(dir)
+	if base.NothingThere(err) {
+		return Gate{}, nil
+	}
 	if err != nil {
-		return Gate{}
+		return Gate{}, err
 	}
 	var files []string
 	for _, n := range names {
 		if !strings.HasSuffix(n, verdictSuffix) {
 			continue
 		}
-		if st, err := w.FS.Stat(dir + "/" + n); err == nil && !st.IsDir {
+		st, err := w.FS.Stat(dir + "/" + n)
+		if err != nil && !base.NothingThere(err) {
+			return Gate{}, err
+		}
+		if err == nil && !st.IsDir {
 			files = append(files, n)
 		}
 	}
@@ -60,7 +116,7 @@ func LiveGate(w base.World, root string) Gate {
 	if live != "" {
 		g.Verdict = dir + "/" + live + verdictSuffix
 	}
-	return g
+	return g, nil
 }
 
 // A scoper classifies paths of one tree; the sprint and the live gate are resolved once, on first use.
@@ -72,17 +128,24 @@ type scoper struct {
 	stem    string
 }
 
-// resolve reads the current sprint and the live gate. An unresolved sprint is an error: a scope is never
-// guessed and never defaulted to past.
+// resolve reads the current sprint and the live gate. An unresolved root or sprint is an error: a scope is
+// never guessed and never defaulted to past.
 func (sc *scoper) resolve() error {
 	if sc.ready {
 		return nil
+	}
+	if _, err := rootPath(sc.w, sc.root); err != nil {
+		return fmt.Errorf("%v. A scope is never guessed.", err)
 	}
 	n, err := record.SprintNext(sc.w, sc.root)
 	if err != nil {
 		return fmt.Errorf("the current sprint cannot be resolved (%v). A scope is never guessed.", err)
 	}
-	sc.current, sc.stem, sc.ready = n, LiveGate(sc.w, sc.root).Stem, true
+	gate, err := LiveGate(sc.w, sc.root)
+	if err != nil {
+		return fmt.Errorf("the live gate cannot be read (%v). A scope is never guessed.", err)
+	}
+	sc.current, sc.stem, sc.ready = n, gate.Stem, true
 	return nil
 }
 

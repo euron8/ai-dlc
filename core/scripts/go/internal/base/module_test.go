@@ -67,7 +67,7 @@ var outsideCalls = map[string]map[string]bool{
 	"filepath": {"Walk": true, "WalkDir": true, "Glob": true, "Abs": true, "EvalSymlinks": true},
 }
 
-// outsideOffences returns what one file does that only world_os.go may do.
+// outsideOffences returns what one file does that only world_os.go and world_names_darwin.go may do.
 func outsideOffences(fset *token.FileSet, f *ast.File) []string {
 	var out []string
 	local := map[string]string{} // the name a file uses for a package -> which watched package it is
@@ -113,12 +113,13 @@ func outsideOffences(fset *token.FileSet, f *ast.File) []string {
 	return out
 }
 
-// TestOnlyWorldTouchesOutside: no file outside internal/base/world_os.go reaches the operating system or the
-// real clock directly. Tests and the test kit are the only other exceptions.
+// TestOnlyWorldTouchesOutside: no file outside internal/base/world_os.go and world_names_darwin.go (the one
+// question of World.FS that only this system answers) reaches the operating system or the real clock
+// directly. Tests and the test kit are the only other exceptions.
 func TestOnlyWorldTouchesOutside(t *testing.T) {
 	root := moduleRoot(t)
 	files := goFiles(t, root, func(rel string) bool {
-		return rel != "internal/base/world_os.go" &&
+		return rel != "internal/base/world_os.go" && rel != "internal/base/world_names_darwin.go" &&
 			!strings.HasSuffix(rel, "_test.go") &&
 			!strings.HasPrefix(rel, "internal/basetest/")
 	})
@@ -134,7 +135,7 @@ func TestOnlyWorldTouchesOutside(t *testing.T) {
 			continue
 		}
 		for _, o := range outsideOffences(fset, f) {
-			t.Errorf("only world_os.go may do this: %s", o)
+			t.Errorf("only world_os.go and world_names_darwin.go may do this: %s", o)
 		}
 	}
 	if !sawOwn {

@@ -13,7 +13,21 @@ type ReviewPlace struct {
 	File  string // the file, with no link in its directory
 	Top   string // the physical root of the worktree that holds it: the row's root
 	Rel   string // its path from that root: the row's path
-	State string // the MAIN checkout's state directory, whose ledger holds the row
+	State string // the MAIN checkout's state directory, whose ledger holds the row, by the name git gave
+	// The root and the path by the names they were asked for, where the file is a review shard by those too
+	// and they are not the ones above: the shard is then judged under both. "" where it is not.
+	namedTop, namedRel string
+	// It is a review shard by its stored names alone: by those it was asked for it is none, so nothing is
+	// recorded for it and no comparison of it answers "sound".
+	storedOnly bool
+}
+
+// asked is the path and the root a row of the shard carries: by the names the shard was asked for.
+func (l ReviewPlace) asked() (rel, top string) {
+	if l.namedRel != "" {
+		return l.namedRel, l.namedTop
+	}
+	return l.Rel, l.Top
 }
 
 // ReviewAnswer is what the comparison of one review shard says.
@@ -50,9 +64,16 @@ func isDir(w base.World, path string) bool {
 // error is a Fault with CauseEnvironment: git cannot place the file. This is the only function of the
 // package besides ReviewShard, RecordTool and the verbs that starts a command.
 func ReviewLocate(w base.World, file string) (ReviewPlace, error) {
-	phys, err := physicalFile(w, file)
+	loc, _, err := reviewLocate(w, file)
+	return loc, err
+}
+
+// reviewLocate is ReviewLocate; unresolved says the error is a path that is there, or may be, and cannot be
+// resolved, not a file git knows no worktree for.
+func reviewLocate(w base.World, file string) (_ ReviewPlace, unresolved bool, _ error) {
+	phys, named, err := physicalNamed(w, file)
 	if err != nil {
-		return ReviewPlace{}, fault(CauseEnvironment, "%s cannot be placed in a git worktree: %v", file, err)
+		return ReviewPlace{}, !base.NothingThere(err), fault(CauseEnvironment, "%s cannot be placed in a git worktree: %v", file, err)
 	}
 	// git is asked in the deepest directory above the file that exists, so a shard whose own directory was
 	// removed is still placed in its worktree, and compared as a file that is gone.
@@ -63,29 +84,42 @@ func ReviewLocate(w base.World, file string) (ReviewPlace, error) {
 	loc := ReviewPlace{File: phys}
 	top, ok := gitAsk(w, d, "rev-parse", "--show-toplevel")
 	if !ok {
-		return ReviewPlace{}, fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name the worktree holding it", file)
+		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name the worktree holding it", file)
 	}
-	if loc.Top, err = base.PhysicalPath(w.FS, w.Cwd, top); err != nil || !isDir(w, loc.Top) {
-		return ReviewPlace{}, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its worktree root %s does not resolve", file, top)
+	var topNamed string
+	if loc.Top, topNamed, err = base.PhysicalPathAsked(w.FS, w.Cwd, top); err != nil || !isDir(w, loc.Top) {
+		return ReviewPlace{}, err != nil, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its worktree root %s does not resolve", file, top)
 	}
-	if loc.Rel, ok = under(loc.File, loc.Top); !ok {
-		return ReviewPlace{}, fault(CauseEnvironment, "%s cannot be placed in a git worktree: it is not under its worktree root %s", file, loc.Top)
+	// Under it by the names it was asked for as well: a shard named by others above its root is not placed.
+	loc.Rel, ok = under(loc.File, loc.Top)
+	relNamed, asked := under(named, topNamed)
+	if !ok || !asked {
+		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: it is not under its worktree root %s", file, topNamed)
+	}
+	switch {
+	case !SealedReview(relNamed):
+		loc.storedOnly = SealedReview(loc.Rel)
+	case !SealedReview(loc.Rel): // a review shard by the names it was asked for alone: judged by those
+		loc.Top, loc.Rel = topNamed, relNamed
+	case loc.Rel != relNamed || loc.Top != topNamed:
+		loc.namedTop, loc.namedRel = topNamed, relNamed
 	}
 	// Where directories were missing, the worktree git named may be an outer one: the file's own worktree,
 	// nested in it, is gone. Only a path that is still a review shard under the root git named is placed.
 	if at, _ := splitPath(phys); d != at && !SealedReview(loc.Rel) {
-		return ReviewPlace{}, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its directory does not exist, and under %s it is no review shard", file, loc.Top)
+		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its directory does not exist, and under %s it is no review shard", file, loc.Top)
 	}
 	common, ok := gitAsk(w, loc.Top, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if !ok || !strings.HasPrefix(common, "/") {
-		return ReviewPlace{}, fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name its common git directory", file)
+		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name its common git directory", file)
 	}
-	if common, err = base.PhysicalPath(w.FS, w.Cwd, common); err != nil || !isDir(w, common) {
-		return ReviewPlace{}, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its common git directory does not resolve", file)
+	_, common, err = base.PhysicalPathAsked(w.FS, w.Cwd, common)
+	if err != nil || !isDir(w, common) {
+		return ReviewPlace{}, err != nil, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its common git directory does not resolve", file)
 	}
 	main, _ := splitPath(common)
 	loc.State = strings.TrimRight(main, "/") + "/" + record.OutputName
-	return loc, nil
+	return loc, false, nil
 }
 
 // ReviewShard compares a review shard with its newest row. Sound, refused (the reviewer is dispatched
@@ -99,7 +133,7 @@ func ReviewShard(w base.World, file string, legacy bool) (ReviewAnswer, error) {
 	if err != nil {
 		return ReviewAnswer{}, err
 	}
-	if !SealedReview(loc.Rel) {
+	if !SealedReview(loc.Rel) || loc.storedOnly {
 		return ReviewAnswer{}, fault(CauseUsage, "%s is %s under its worktree root, which is no review shard", file, loc.Rel)
 	}
 	return reviewAt(w, file, loc, legacy)
@@ -108,7 +142,8 @@ func ReviewShard(w base.World, file string, legacy bool) (ReviewAnswer, error) {
 // reviewRemedyPath is a path the remedy for a review shard is chosen by.
 const reviewRemedyPath = "docs" + "/reviews/s0/shards/x/x.md"
 
-// reviewAt compares a shard that git has placed.
+// reviewAt compares a shard that git has placed. One that was asked for by other names than the stored ones
+// is judged by its rows under each, and the stricter answer stands.
 func reviewAt(w base.World, file string, loc ReviewPlace, legacy bool) (ReviewAnswer, error) {
 	p, err := stateOf(w, loc.State)
 	if err != nil {
@@ -120,12 +155,22 @@ func reviewAt(w base.World, file string, loc ReviewPlace, legacy bool) (ReviewAn
 			return ReviewAnswer{}, err
 		}
 	}
-	f := reviewFacts{File: file, Rel: loc.Rel, Top: loc.Top, Ledger: record.ArtifactLedgerPath(p.world), Legacy: legacy}
-	f.Newest, f.Tool, f.Has, f.HasTool = reviewPick(rows, loc.Rel, loc.Top)
-	if f.Has {
-		f.Data, f.Have, _ = hashFile(w, loc.File)
+	judge := func(rel, top string) ReviewAnswer {
+		f := reviewFacts{File: file, Rel: rel, Top: top, Ledger: record.ArtifactLedgerPath(p.world), Legacy: legacy}
+		f.Newest, f.Tool, f.Has, f.HasTool = reviewPick(rows, rel, top)
+		if f.Has {
+			f.Data, f.Have, _ = hashFile(w, loc.File)
+		}
+		ans := ReviewAnswer{Place: loc, Row: f.Newest, HasRow: f.Has, Have: f.Have}
+		ans.Status, ans.Text = reviewJudge(f)
+		return ans
 	}
-	ans := ReviewAnswer{Place: loc, Row: f.Newest, HasRow: f.Has, Have: f.Have}
-	ans.Status, ans.Text = reviewJudge(f)
+	ans := judge(loc.Rel, loc.Top)
+	if loc.namedRel != "" {
+		rank := map[string]int{ReviewSound: 1, ReviewNoRow: 2, ReviewRefused: 3}
+		if as := judge(loc.namedRel, loc.namedTop); rank[as.Status] > rank[ans.Status] {
+			ans = as
+		}
+	}
 	return ans, nil
 }

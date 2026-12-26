@@ -49,13 +49,16 @@ func PartStoryRel(w base.World, repo, story string) PartRo {
 		return partRoCannot("story path has no file name: " + story)
 	}
 	top, _ := partRoGit(w, repo, "rev-parse", "--show-toplevel")
-	top, ok := partRoDirectory(w, top)
+	top, topHeld, ok := partRoDirectory(w, top)
 	if !ok {
 		return partRoCannot("repository top does not resolve: " + partRoRepo(repo))
 	}
-	dir, ok := partRoDirectory(w, strings.TrimSuffix(path, name))
+	dir, held, ok := partRoDirectory(w, strings.TrimSuffix(path, name))
 	if !ok {
 		return partRoCannot("story directory does not resolve: " + story)
+	}
+	if !topHeld || !held { // git knows a path by its stored names alone: under another name it is no path of the repository
+		return partRoCannot("story path is outside the repository: " + story)
 	}
 	if dir == top {
 		return PartRo{PartRoYes, name}
@@ -73,17 +76,18 @@ func partRoRepo(repo string) string {
 	return repo
 }
 
-// partRoDirectory is an existing directory's path with no link in it.
-func partRoDirectory(w base.World, dir string) (string, bool) {
+// partRoDirectory is an existing directory's path with no link in it. held says that every name of it was asked
+// for by its stored name.
+func partRoDirectory(w base.World, dir string) (physical string, held, ok bool) {
 	if dir == "" {
-		return "", false
+		return "", false, false
 	}
-	physical, err := base.PhysicalPath(w.FS, w.Cwd, dir)
+	physical, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, dir)
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
 	st, err := w.FS.Stat(physical)
-	return physical, err == nil && st.IsDir
+	return physical, held, err == nil && st.IsDir
 }
 
 // PartRecordPaths says whether every path that differs between two commits is a record path.

@@ -210,11 +210,11 @@ func (s *backlogScorer) place(dir, p string) (file, why string) {
 	if err != nil || !info.IsRegular {
 		return "", p + " is a file only after the receipt has run"
 	}
-	file, err = base.PhysicalPath(s.r.W.FS, dir, dir+"/"+p)
+	file, asked, err := base.PhysicalPathAsked(s.r.W.FS, dir, dir+"/"+p)
 	if err != nil {
 		return "", p + " cannot be resolved: " + err.Error()
 	}
-	if !strings.HasPrefix(file, dir+"/") || file == dir+"/.git" {
+	if !strings.HasPrefix(file, dir+"/") || !strings.HasPrefix(asked, dir+"/") || file == dir+"/.git" || asked == dir+"/.git" {
 		return "", p + " leads out of the checkout"
 	}
 	return file, ""
