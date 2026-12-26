@@ -99,6 +99,7 @@ func attestDigestOf(t *testing.T, w base.World) string {
 // attestRetro sets the retro-evidence check to a stand-in until the test ends.
 func attestRetro(t *testing.T, f func(w base.World, branch, sprint string) base.Result) {
 	t.Helper()
+	basetest.Alone(t)
 	was := AttestRetroEvidence
 	AttestRetroEvidence = f
 	t.Cleanup(func() { AttestRetroEvidence = was })
@@ -192,6 +193,7 @@ func TestAttestSeedFiles(t *testing.T) {
 
 // Without any one seed, or without the version, no verb gives a digest, a line, a pass or a seed.
 func TestAttestMissingSeed(t *testing.T) {
+	basetest.Alone(t)
 	attestRetro(t, attestRetroHolds)
 	real := attestSeeds
 	t.Cleanup(func() { attestSeeds = real })

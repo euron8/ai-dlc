@@ -211,7 +211,7 @@ func writeCoreHomesOf(manifests ...string) writeCoreHomes {
 			for _, line := range strings.Split(text, "\n") {
 				if v, ok := strings.CutPrefix(line, name+":"); ok {
 					if v = strings.TrimRight(strings.Trim(v, " \t\r"), "/"); v != "" {
-						return v + "/"
+						return base.ShownName(v + "/")
 					}
 					break
 				}
@@ -229,39 +229,46 @@ func writeCoreHomesOf(manifests ...string) writeCoreHomes {
 // context beside it.
 func writeCoreRoute(rel string, homes writeCoreHomes) (reason, ctx string) {
 	const guard = "AI/DLC core-layer guard: "
+	shown := base.ShownName(rel)
 	const clobber = "Do NOT edit it in place; the next /ai-dlc-update overwrites core and clobbers the change. "
 	switch {
 	case strings.HasPrefix(rel, ".claude/hooks/"):
-		return rel + " is an upstream-owned CORE hook (Rule 27 core-manifest). Hooks are machinery, not rulebook — there is NO consumer layer for them: no overrides/ shadow and no extensions/ entry applies to a hook. " + clobber +
+		return shown + " is an upstream-owned CORE hook (Rule 27 core-manifest). Hooks are machinery, not rulebook — there is NO consumer layer for them: no overrides/ shadow and no extensions/ entry applies to a hook. " + clobber +
 				"To change hook behavior, take the change upstream and pull it with /ai-dlc-update (which writes core through the reconcile engine, not the editor). If the behavior you need has no setting, that is a gap to raise upstream, not a reason to edit the file.",
 			guard + "the core hooks under .claude/hooks/ are upstream-owned machinery with no consumer layer. Reconciled by /ai-dlc-update, never hand-edited. If a hook must behave differently, contribute the change upstream; there is no overrides/ or extensions/ entry for a hook."
 	case strings.HasPrefix(rel, writeCoreScripts):
-		return rel + " is an upstream-owned CORE validator (Rule 27 core-manifest). Scripts are machinery, not rulebook — there is NO consumer layer for them: no overrides/ shadow and no extensions/ entry applies to a validator. " + clobber +
+		return shown + " is an upstream-owned CORE validator (Rule 27 core-manifest). Scripts are machinery, not rulebook — there is NO consumer layer for them: no overrides/ shadow and no extensions/ entry applies to a validator. " + clobber +
 				"An edited validator is also a weakened gate: every check that cites it is only as good as the copy on disk. To change its behavior, take the change upstream and pull it with /ai-dlc-update; if a setting you need does not exist, say so upstream and it gets added. If this is YOUR script rather than ours, it is in the wrong directory — " +
 				writeCoreScripts + " is core-owned in its entirety, so this deny stands whether or not the distribution ships a file by that name; consumer-authored pipeline tooling goes in " + homes.Scripts + ", which core never reads, never writes and never overwrites.",
 			guard + "everything under " + writeCoreScripts + " is upstream-owned with no consumer layer. Reconciled by /ai-dlc-update, never hand-edited — an edited enforcer silently changes what every gate citing it actually checks. Contribute the change upstream. Consumer-authored ai-dlc tooling belongs in " + homes.Scripts + "."
 	case strings.HasPrefix(rel, writeCoreTemplates+"/"):
-		return rel + " is an upstream-owned CORE template (Rule 27 core-manifest, glob `templates/*.md`). A template is an artifact SHAPE, not rulebook and not machinery — there is NO consumer layer for one: no overrides/ entry shadows a template and no extensions/ entry adds one. " + clobber +
+		return shown + " is an upstream-owned CORE template (Rule 27 core-manifest, glob `templates/*.md`). A template is an artifact SHAPE, not rulebook and not machinery — there is NO consumer layer for one: no overrides/ entry shadows a template and no extensions/ entry adds one. " + clobber +
 				"If the SHAPE is wrong, that is an upstream change — take it upstream and pull it with /ai-dlc-update. If this is YOUR template rather than ours, it is in the wrong directory: `templates/*.md` is core-owned as a glob, so this deny stands whether or not the distribution ships a file by that name — and a consumer-authored file here is worse than clobbered, because the rule-file audit will report it as a [core] finding whose only sanctioned disposition is a push candidate against a file upstream does not have. Consumer-authored templates go in `" +
 				homes.Templates + "` (`templates_local_home:` in core-manifest.md), which core never reads, never writes and never overwrites.",
 			guard + writeCoreTemplates + "/*.md is core-owned as a GLOB, so the deny stands whether or not upstream ships this name. A template has no overrides/ or extensions/ grain — it is an artifact shape, so the generic layer-routing advice does not apply. Consumer templates belong in " + homes.Templates + "."
 	case strings.HasPrefix(rel, "tests/fixtures/"):
-		return rel + " is an upstream-owned CORE fixture (Rule 27 core-manifest). A fixture is TEST DATA — not rulebook, not machinery — and NO consumer layer applies: there is no overrides/ shadow for a seed and no extensions/ entry for an assertion. " + clobber +
+		return shown + " is an upstream-owned CORE fixture (Rule 27 core-manifest). A fixture is TEST DATA — not rulebook, not machinery — and NO consumer layer applies: there is no overrides/ shadow for a seed and no extensions/ entry for an assertion. " + clobber +
 				"Worse, a fixture's CONTENT is the input its own assertions read — the stub markers, the anchor counts, the malformed stanzas are the payload, not untidiness — so an edit that looks like a cleanup can VACATE the fixture, leaving it passing while it proves nothing, and nothing downstream can tell a vacated fixture from a working one. If the fixture is wrong, or its assertion is too strict, that is an UPSTREAM defect: take it upstream and pull it with /ai-dlc-update. If this is YOUR test rather than ours, it is in the wrong directory — this fixture directory is core-owned; a consumer's own fixtures go in tests/fixtures/<your-own-name>/, which core never reads, never writes and never overwrites, and which the pre-push suite drives exactly the same way.",
 			guard + "tests/fixtures/<core-name>/ is upstream test data with no consumer layer — no overrides/ and no extensions/, so the generic layer-routing advice does not apply. Reconciled by /ai-dlc-update, never hand-edited: a fixture's markers and counts ARE its assertion's input, so editing one can leave it green while it tests nothing. A consumer's own fixtures live in tests/fixtures/<their-own-name>/ and the pre-push suite drives those too. If the core fixture itself is wrong, fix it upstream."
 	}
-	return rel + " is an upstream-owned CORE file (Rule 27 core-manifest); a layered consumer MUST NOT edit it in place — an in-place edit is exactly what makes the next /ai-dlc-update clobber your change or raise a false BOTH-CHANGED conflict. Route it to the layer instead: a change to an EXISTING core rule/check -> an overrides/ entry that shadows it (see .claude/skills/ai-dlc/rule-authoring.md); a NET-NEW consumer rule/check/step -> an additive extensions/ entry (see .claude/skills/ai-dlc/extensions/README.md). To pull an UPSTREAM core change, run /ai-dlc-update — it writes core through the reconcile engine, not the editor, so core stays byte-reconcilable with upstream.",
+	return shown + " is an upstream-owned CORE file (Rule 27 core-manifest); a layered consumer MUST NOT edit it in place — an in-place edit is exactly what makes the next /ai-dlc-update clobber your change or raise a false BOTH-CHANGED conflict. Route it to the layer instead: a change to an EXISTING core rule/check -> an overrides/ entry that shadows it (see .claude/skills/ai-dlc/rule-authoring.md); a NET-NEW consumer rule/check/step -> an additive extensions/ entry (see .claude/skills/ai-dlc/extensions/README.md). To pull an UPSTREAM core change, run /ai-dlc-update — it writes core through the reconcile engine, not the editor, so core stays byte-reconcilable with upstream.",
 		guard + "core files are upstream-owned and reconciled by /ai-dlc-update, never hand-edited. Put the change in overrides/ (shadow a core rule) or extensions/ (additive). The retro-gate core-layer-immutability check is the backstop; this hook is the primary. Editing a declared /ai-dlc-setup config region (the ## Ownership block of the dev and qa roles, a deploy/smoke command) is allowed — this deny means the edit fell outside every such region."
 }
 
 // writeCoreUntold is the refusal for a project whose core manifest is there and does not say what is core
 // (why): the file may be core, and it cannot be told that it is not.
 func writeCoreUntold(rel, why string) (reason, ctx string) {
-	return "AI/DLC core-layer guard: it cannot be told whether " + rel + " is an upstream-owned CORE file, because the core manifest of this project does not read (" + why + "). " +
+	return "AI/DLC core-layer guard: it cannot be told whether " + base.ShownName(rel) + " is an upstream-owned CORE file, because the core manifest of this project does not read (" + writeWhy(why) + "). " +
 			"No Edit, Write or MultiEdit of a file of this project is let through while that is so: an in-place edit of a core file is what makes the next /ai-dlc-update clobber the change. " +
 			"Run /ai-dlc-update to put the manifest back (it writes core through the reconcile engine, not the editor), then repeat this edit.",
 		"AI/DLC core-layer guard: the core manifest of this project is there and does not say which files are core, so this guard refuses every Edit, Write and MultiEdit inside the project until it does. " +
 			"The manifest is itself a core file, reconciled by /ai-dlc-update and never hand-edited."
+}
+
+// writeCoreBadSite tells the operator of a setup site whose pattern is not taken, for the core file rel.
+func writeCoreBadSite(v writeCoreVerdict, rel string) string {
+	return "AI/DLC core guard: the pattern of setup site " + base.ShownName(v.BadSite) + " in " + writeCoreSetup +
+		" is not taken (" + writeWhy(v.Why) + "), so that site declares no line of " + base.ShownName(rel) + "."
 }
 
 // writeCoreLists is every file the core set can rest on when it was read from the manifest used: that one, the
@@ -282,7 +289,7 @@ func writeCorePlain(text string) bool {
 // writeCoreUnread is the refusal for a call the guard could not judge, because something the answer rests on
 // could not be read (why).
 func writeCoreUnread(target, why string) (reason, ctx string) {
-	return "AI/DLC core-layer guard: it cannot be told whether this edit of " + target + " changes an upstream-owned CORE file (" + why + "). " +
+	return "AI/DLC core-layer guard: it cannot be told whether this edit of " + base.ShownName(target) + " changes an upstream-owned CORE file (" + writeWhy(why) + "). " +
 			"An edit that cannot be judged is refused. Make what is named there readable, then repeat this edit.",
 		"AI/DLC core-layer guard: something this guard reads before it answers could not be read, so it refused the call without judging the file. " +
 			"That says nothing about whether the file is core."

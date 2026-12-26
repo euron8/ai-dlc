@@ -111,8 +111,7 @@ func writeCoreJudged(w base.World, p Payload, names []string, asked map[string]b
 			v = writeCoreJudge(WriteCoreSites(sites), rel, text, readable, writeCoreOld(p))
 		}
 		if v.BadSite != "" {
-			message = "AI/DLC core guard: the pattern of setup site " + v.BadSite + " in " + writeCoreSetup +
-				" is not taken (" + v.Why + "), so that site declares no line of " + rel + "."
+			message = writeCoreBadSite(v, rel)
 		}
 		if v.Deny {
 			manifest, _, _ := writeCoreRead(w, writeCoreManifest)

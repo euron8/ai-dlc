@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
+
+var agentJoinRow = regexp.MustCompile(`^\| a3 toolu_D3 \| dev \| out/x\.md \| 20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z \| in-flight \|\n$`)
 
 const agentJoinEra = "rows are written by the ai-dlc-" + "inflight-row hook"
 
@@ -137,15 +140,16 @@ func TestAgentJoinBuiltProgram(t *testing.T) {
 		t.Errorf("the ledger after two dispatches that run: %q", got)
 	}
 
-	// The In-Flight row: its writer refuses while no package registers the budget check it asks, and the lead is told.
+	// The In-Flight row: its writer asks the budget check, and exactly one row goes in. The lead is told nothing.
 	before := read(record.InflightSnapshotPath(w))
 	launched := call("toolu_D3", "dev", "", "sonnet")
 	launched["tool_response"] = map[string]any{"status": "async_launched", "agentId": "a3"}
-	if out := ask("PostToolUse", launched); !strings.Contains(out, "do NOT re-dispatch it") || !strings.Contains(out, "a3 toolu_D3 | dev | out/x.md | ") || !strings.Contains(out, "check artifact-budget") {
+	if out := ask("PostToolUse", launched); out != "{}\n" {
 		t.Errorf("a dispatch in the background: %q", out)
 	}
-	if got := read(record.InflightSnapshotPath(w)); got != before {
-		t.Errorf("the snapshot after a refused row: %q", got)
+	got := read(record.InflightSnapshotPath(w))
+	if added, kept := strings.CutPrefix(got, before); !kept || !agentJoinRow.MatchString(added) {
+		t.Errorf("the snapshot after its row: %q", got)
 	}
 	if out := ask("PostToolUse", map[string]any{"tool_name": "Agent", "tool_use_id": "toolu_D3", "tool_input": map[string]any{"prompt": "x"},
 		"tool_response": map[string]any{"status": "error"}}); out != "{}\n" {

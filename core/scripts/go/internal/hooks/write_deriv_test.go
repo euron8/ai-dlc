@@ -11,6 +11,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/round"
 )
 
 // writeDerivBench is a project AI/DLC is installed into, with a temporary directory of its own.
@@ -390,40 +391,81 @@ func TestWriteDerivDoomed(t *testing.T) {
 	writeDerivSays(t, "a manifest that cannot be read", broken.write(dir+"/2.md", writeDerivFenced("$ grep -c . "+dir+"/sections/1.md", "1")), "removed when the document")
 }
 
-// The three answers of the lane test: none yet, a lane, no lane.
+// A part with no manifest beside it: a lane's, by round's own test, when round one's copies are kept; else a part as any.
 func TestWriteDerivLane(t *testing.T) {
 	b := writeDerivNew(t)
 	kept := b.path(b.split("assembled\tx\n") + "/sections")
-	part := writeDerivShards + "doc-later-repair-p1/2.md"
+	part := writeDerivShards + "doc-serial-repair-p1/2.md"
+	other := writeDerivShards + "doc-later-repair-p1/2.md"
 	reads := writeDerivFenced("$ grep -c . plan/doc.md", "9")
 	names := writeDerivFenced("$ grep -c plan/doc.md other.md", "9")
 	copies := writeDerivFenced("$ grep -c . "+writeDerivShards+"doc-repair-p1/sections/1.md", "1")
 	sound := writeDerivFenced("$ grep -c . other.md", "2")
 
-	for label, text := range map[string]string{"reads": reads, "copies": copies, "sound": sound} {
-		writeDerivSays(t, "no lane test: "+label, b.write(part, text), "NOT checked", "unit D3", part)
-	}
-	writeDerivQuiet(t, "no lane test, nothing touched", b.write(part, "prose\n"))
-	b.put(part, sound+"prose\n")
-	writeDerivQuiet(t, "no lane test, a pair not touched", b.check(writeDerivPayload(t, "Edit", map[string]any{"file_path": b.path(part), "new_string": "prose"})))
-
-	basetest.Alone(t)
-	old := writeDerivLane
-	t.Cleanup(func() { writeDerivLane = old })
-	asked, lane := "", kept
-	writeDerivLane = func(_ base.World, dir string) (string, bool) { asked = dir; return lane, true }
 	writeDerivQuiet(t, "a lane: reads the document", b.write(part, reads))
-	if want := filepath.Dir(b.path(part)); asked != want {
-		t.Errorf("asked about %q, want %q", asked, want)
-	}
-	writeDerivSays(t, "a lane: only names the document", b.write(part, names), "derivation-stale")
+	writeDerivSays(t, "a lane: only names the document", b.write(part, names), "derivation-stale: "+part+":2:")
 	writeDerivSays(t, "a lane: the kept copies", b.write(part, copies), "removed when the document", "deferred to the join")
 	writeDerivQuiet(t, "a lane: another file", b.write(part, sound))
+	writeDerivSays(t, "a lane: another file, stale", b.write(part, writeDerivFenced("$ grep -c . other.md", "3")), "derivation-stale")
 
-	lane = ""
-	writeDerivSays(t, "no lane: reads the document", b.write(part, reads), "derivation-stale")
-	writeDerivQuiet(t, "no lane: a file beside it", b.write(part, sound))
-	writeDerivQuiet(t, "no lane: another part's copies", b.write(part, copies))
+	writeDerivSays(t, "no lane: reads the document", b.write(other, reads), "derivation-stale")
+	writeDerivQuiet(t, "no lane: a file beside it", b.write(other, sound))
+	writeDerivQuiet(t, "no lane: another part's copies", b.write(other, copies))
+
+	// What is a lane is round's answer, whatever the directory is called.
+	lanes := 0
+	for _, name := range []string{"doc-serial-repair-p1", "doc-serial-repair-p2", "doc-later-repair-p1", "doc-serial-repair-p01", "new-serial-repair-p1"} {
+		at, err := round.JoinLaneCopiesAt(b.w, b.path(writeDerivShards+name))
+		if err != nil || at != "" && at != kept {
+			t.Fatalf("%s: %q %v", name, at, err)
+		}
+		if a := b.write(writeDerivShards+name+"/2.md", copies); (a.Feedback != "") != (at != "") {
+			t.Errorf("%s: round says %q, the check %q", name, at, a.Feedback)
+		}
+		if at != "" {
+			lanes++
+		}
+	}
+	if lanes != 1 {
+		t.Errorf("%d lanes among the names, want 1", lanes)
+	}
+
+	// A lane's name whose pass is no number, or with nothing before it, is never "no lane".
+	for _, name := range []string{"doc-serial-repair-p1b", "doc-serial-repair-p", "doc-serial-repair-px", "doc-serial-repair-p1-2",
+		"doc-serial-repair-p+1", "doc-serial-repair-p\u0661", "-serial-repair-p1", "doc-serial-repair-p1-serial-repair-p1b"} {
+		twin := strings.Replace(name, "-serial-repair-p", "-repair-p", 1)
+		b.put(writeDerivShards+twin+"/sections/.manifest", "document\t"+b.w.Root+"/plan/doc.md\npart\t1\t1\t1\ta\n")
+		b.put(writeDerivShards+twin+"/sections/1.md", "a\n")
+		pair := writeDerivFenced("$ grep -c . "+writeDerivShards+twin+"/sections/1.md", "1")
+		writeDerivSays(t, name, b.write(writeDerivShards+name+"/2.md", pair), "NOT checked", "cannot be read")
+	}
+	writeDerivQuiet(t, "a number with no copies kept", b.write(writeDerivShards+"new-serial-repair-p10/2.md", sound))
+	writeDerivQuiet(t, "the last pass in the name is the one read", b.write(writeDerivShards+"doc-serial-repair-px-serial-repair-p2/2.md", sound))
+
+	// A manifest of its own is asked before the lane test.
+	b.put(writeDerivShards+"doc-serial-repair-p1/sections/.manifest", "document\t"+b.w.Root+"/other.md\npart\t2\t1\t1\ta\n")
+	writeDerivSays(t, "its own manifest: reads the lane's document", b.write(part, reads), "derivation-stale")
+	writeDerivQuiet(t, "its own manifest: names its document", b.write(part, writeDerivFenced("$ grep -c . other.md", "9")))
+}
+
+// Round one's directory is there and cannot be looked at: no answer about a lane, so no verdict on the pairs.
+func TestWriteDerivLaneUnread(t *testing.T) {
+	for label, mode := range map[string]os.FileMode{"not entered": 0o000, "not listed": 0o300} {
+		b := writeDerivNew(t)
+		sections := b.path(b.split("") + "/sections")
+		if err := os.Chmod(sections, mode); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(sections, 0o755) })
+		if _, err := os.ReadDir(sections); err == nil {
+			t.Skip("this user reads every directory")
+		}
+		part := writeDerivShards + "doc-serial-repair-p1/2.md"
+		for _, command := range []string{"grep -c . other.md", "grep -c . " + writeDerivShards + "doc-repair-p1/sections/1.md"} {
+			writeDerivSays(t, label+": "+command, b.write(part, writeDerivFenced("$ "+command, "2")), "NOT checked", part, sections)
+		}
+		writeDerivQuiet(t, label+": nothing touched", b.write(part, "prose\n"))
+	}
 }
 
 // A project asked for in other letters than the disk holds exempts no pair by a name from it: the pair is judged.

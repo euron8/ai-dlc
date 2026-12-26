@@ -487,10 +487,19 @@ func writeProtectLabel(raw json.RawMessage) string {
 	return writeProtectOneLine(s)
 }
 
-// writeProtectOneLine puts a space for every byte below the space.
+// writeProtectShown is a list of paths as the texts and the log give them, each on one line.
+func writeProtectShown(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = base.ShownName(p)
+	}
+	return out
+}
+
+// writeProtectOneLine puts a space for every byte below the space and for every other character that ends a line.
 func writeProtectOneLine(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < ' ' {
+		if r < ' ' || r == 0x85 || r == 0x2028 || r == 0x2029 {
 			return ' '
 		}
 		return r
@@ -499,7 +508,7 @@ func writeProtectOneLine(s string) string {
 
 // names are the hits as the texts give them, the reader last.
 func (c writeProtectCall) names() []string {
-	out := slices.Clone(c.Hits)
+	out := writeProtectShown(c.Hits)
 	if c.Look {
 		out = append(out, writeProtectReader)
 	}
@@ -532,7 +541,7 @@ func (c writeProtectCall) offenders() string {
 // writeProtectWords are the reason of a refusal and its context, before the context's own first line.
 func writeProtectWords(c writeProtectCall, badFile string) (reason, context string) {
 	if badFile != "" {
-		return "extensions/protected-paths.json is malformed, so the protected-path set cannot be resolved: " + badFile +
+		return "extensions/protected-paths.json is malformed, so the protected-path set cannot be resolved: " + base.ShownName(badFile) +
 				`. Failing closed. Fix the file (shape: {"protected_paths":["..."],"excluded_paths":["..."]}, both ` +
 				"optional, string arrays) or remove it to fall back to the core set.",
 			"A broken layer file must never silently degrade to the core-only protected set: that would read as " +
@@ -576,7 +585,7 @@ func writeProtectDenied(at, tool, session string, c writeProtectCall, badFile st
 	fmt.Fprintf(&b, "## %s -- %s -- PROTECTED\n- Session: %s\n- Decision: deny\n",
 		at, writeProtectOneLine(tool), writeProtectOneLine(session))
 	if badFile != "" {
-		fmt.Fprintf(&b, "- Cause: malformed layer file `%s` (fail-closed)\n", badFile)
+		fmt.Fprintf(&b, "- Cause: malformed layer file `%s` (fail-closed)\n", base.ShownName(badFile))
 	}
 	b.WriteString("- Protected paths detected:\n")
 	for _, n := range c.names() {
@@ -591,5 +600,5 @@ func writeProtectDenied(at, tool, session string, c writeProtectCall, badFile st
 
 func writeProtectAllowed(at, tool, session string, c writeProtectCall) string {
 	return fmt.Sprintf("## %s -- %s -- allowed\n- Session: %s\n- Paths: %s\n\n",
-		at, writeProtectOneLine(tool), writeProtectOneLine(session), strings.Join(c.Paths, ", "))
+		at, writeProtectOneLine(tool), writeProtectOneLine(session), strings.Join(writeProtectShown(c.Paths), ", "))
 }

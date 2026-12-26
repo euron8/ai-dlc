@@ -102,7 +102,7 @@ func writeSealShape(w base.World, at string) (state, review bool) {
 
 // writeSealUnrecorded is the feedback for a write that could not be recorded, and why.
 func writeSealUnrecorded(file, why string) string {
-	return "AI/DLC content seal: this write of " + file + " was NOT recorded (" + strings.TrimRight(why, ".\n") + "). " +
+	return "AI/DLC content seal: this write of " + base.ShownName(file) + " was NOT recorded (" + writeWhy(why) + "). " +
 		"A later check of a file under seal finds no row for the bytes that are on disk now. " +
 		"The write itself stands. Report this to the lead; do not add a row by hand.\n"
 }
