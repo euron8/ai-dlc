@@ -26,13 +26,24 @@ or a reviewer names both files and tells the hand to Read them whole first.
 
 ## 2. Letters, separators, bytes
 
-1. Letters and separators are matched by the base package's helpers, never by the standard library's Unicode-wide
-   ones: outside package base, no `EqualFold`, `ToLower`, `ToUpper`, `ToTitle`, `Title`, `Fields` or `TrimSpace`
-   of `strings` or `bytes`, no `unicode.Is*`, `unicode.To*` or `unicode.SimpleFold`, and no pattern flag group
-   that names `i`. Where base has no helper for a case, the unit writes the byte-level form in its own file and
-   names it at READY.
+1. Letters and separators are matched by package base's helpers, in `internal/base/text_decide.go`, never by the
+   standard library's Unicode-wide ones (the calls that fail are in `.claude/rules/go-units.md`):
+   - letter case: `LowerASCII`, `UpperASCII`, `EqualFoldASCII`;
+   - a pattern that ignores case: `FoldASCII`, which rewrites the pattern; an error from it is a refusal;
+   - one byte's class: `IsBlank`, `IsSpaceC`, `IsUpperC`, `IsLowerC`, `IsAlphaC`, `IsDigitC`, `IsAlnumC`,
+     `IsXDigitC`, `IsCntrlC`, `IsPrintC`, `IsGraphC`, `IsPunctC`;
+   - trims: `TrimBlank` (the set `Blanks`: space and tab), and `TrimSpaceC`, `TrimLeftSpaceC` and
+     `TrimRightSpaceC` (the set `SpacesC`: the six space bytes of the C locale);
+   - fields: `FieldsAwk` cuts at runs of space, tab and newline, `FieldsBlank` at runs of space and tab.
+
+   Where base has no helper for a case, the unit writes the byte-level form in its own file and names it at READY.
 2. Match what the replaced program matches under both the C locale and UTF-8. Where the two differ, take the
-   answer that refuses.
+   answer that refuses:
+   - `IsSpaceEither`, and `SpaceEitherClass` inside a pattern, take a character that is a space in either locale.
+     They go where a match makes the Go refuse, hold or block.
+   - `FoldEither` lowers the letters of a word that is read in either locale.
+   - `RangeEither` reads a range in a shell pattern's set: a pattern that protects goes by its `some`, one that
+     releases by its `all`. `RangeLoose` says whether the range runs between anything but two digits or two letters.
 3. Text that is not valid UTF-8, or that holds a NUL, is decided on purpose, with a test row. It is never read
    as if it were ordinary text.
 
@@ -59,7 +70,8 @@ or a reviewer names both files and tells the hand to Read them whole first.
 
 1. Each choice has a test that holds the refusing case beside its nearest passing neighbour.
 2. A new row is red on the code before the change. Each guard is proved once by a mutant run by hand
-   (`CLAUDE.md`, "Build process", builder step 4); the commit message gives the count.
+   (`CLAUDE.md`, "Build process", builder step 4); the commit message gives the count. A mutant skipped under 8.8
+   is named there as not run.
 3. The comparison with the replaced program is a matrix, run under C and UTF-8. For every reader and compare in
    the changed files it has these cells: bytes that are not valid UTF-8, a NUL, a non-ASCII space and a
    non-ASCII letter where a separator or a letter is expected, a tab, and a line end inside a value. The same
@@ -93,12 +105,28 @@ comments, test names and test rows) says plainly what the Go answers.
    checkout.
 3. A hand's script that runs git or writes a file stops unless its working directory is the hand's own worktree or
    under the session's scratchpad, and stops when a library it loads is missing.
-4. A session runs at most three hands at once. While building, tests run as `go test -p 4` on the changed
-   packages; the whole module runs once, before READY.
+4. A session runs at most three hands at once. Tests run as `go test -p 2`: on the changed packages while building,
+   and on the whole module once, before READY. A session and its hands together run one `go test` command, mutant
+   or comparison program at a time.
 5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run.
 6. Name a base as `origin/main` or a sha, never as a local branch called `main`. A builder never pushes, and
    moves its commit only when the lead says so.
 7. Clock times: `.claude/rules/operator-rulings.md`, "Reaching the operator".
+8. Every mutant, generated-input or comparison program that a session, hand or reviewer starts runs under a memory
+   watch. The program is started in a process group of its own, with the watch outside that group.
+   - Once a second the watch adds up the resident memory (`ps`, `rss`) of the whole group. Above 8388608 KiB, or at
+     the time limit, it sends TERM to the group, and KILL 5 seconds later.
+   - A command started through package base's `World` is in a process group of its own, and so is each command that
+     one starts the same way. At each reading the watch finds every descendant of the program by parent pid, at any
+     depth, and records its group; it drops a recorded group that has no process left. It counts the memory of the
+     recorded groups with the program's, and sends each of them the same TERM and KILL.
+   - The time limit is 120 seconds for one mutant. For a generated-input or comparison program, and for a run of a
+     whole package or of the whole module, the session sets the limit and writes it down before the run. Each is
+     stopped at its limit.
+   - A mutant that removes a loop's advance, a bound, a termination test or a size cap runs last and alone, or is
+     skipped and named as not run.
+   - Both stops, memory and time, are proved once on a harmless program before the first real run.
+   - This rule goes into every hand's and every reviewer's brief.
 
 ## 9. READY
 

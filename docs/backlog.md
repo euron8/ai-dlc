@@ -6079,7 +6079,7 @@ verify: manual
 
 ## BL-1452 — the standards for Go units are in the repository
 
-**PARTIAL (batch 286, GOSTD).** Items 1 to 3 are built; items 4 and 5 are open, `verify: manual`.
+**PARTIAL (batch 286, GOSTD and GOSTD2).** Items 1 to 4 and 6 are built; item 5 is open, `verify: manual`.
 
 **NOTE.** Filed 2026-12-25 (batch 286). Owner: `docs/go-unit-standards.md` and `.claude/rules/go-units.md`.
 
@@ -6090,8 +6090,9 @@ Work list:
 1. BUILT. `docs/go-unit-standards.md`: the standing rules for answers and exits, letters and separators, paths and files, structure, tests, the text a unit ships, review, hands and the READY message.
 2. BUILT. `.claude/rules/go-units.md`: a rule file scoped to `core/scripts/go/**` that points to the standards and gives the rules a test holds, each beside the test's name.
 3. BUILT. The three hand definitions that work on or review Go units (`ai-dlc-hand-writer`, `ai-dlc-hand-reader`, `ai-dlc-tip-adversary`) tell the hand to read the standards first.
-4. OPEN. When BL-1447 is on main: section 2 of the standards names package base's letter and separator helpers, and the rule file names the module test that comes with them.
+4. BUILT. Section 2 of the standards names package base's letter and separator helpers, each with where it goes, and the rule file names the module test that came with them (BL-1447), `TestNoUnitMatchesWide`, with the calls it fails on and what it does not see.
 5. OPEN. When BL-1450 is on main: section 3 of the standards names the base function that gives a path as it was asked for.
+6. BUILT. Section 8 of the standards: every mutant, generated-input or comparison program runs under a watch on the memory and the time of its whole process group and of the groups of the commands it starts; tests run as `go test -p 2`; a session and its hands together run one `go test` command, mutant or comparison program at a time.
 
 Limits: neither file ships to a project; both are for work in this repository.
 
