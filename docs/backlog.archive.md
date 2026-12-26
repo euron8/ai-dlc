@@ -57340,3 +57340,30 @@ Step: n/a
 Provenance: batch 286, found by the owner of Go unit C6 while comparing the two verbs; item 4 found by ai-dlc-db; id allocated by lead ai-dlc-manager.
 
 verify: manual
+## BL-1482 — no Go test starts Python
+
+**LANDED (v0.1463.0).** Batch 286. The four Go tests that reached `python3` through a shipped script no longer do, and every check they made stands, but that the Go is no longer compared with the script on later edits (item 3).
+
+Filed 2026-12-26 (batch 286), a DEFECT. Owner: `core/scripts/go/internal/record/gateslice_test.go`, `core/scripts/go/internal/record/gateslice_answers_test.go`, `core/scripts/go/internal/record/testdata/gateslice/` and `TestInstallJoin` in `core/scripts/go/internal/jointest/install_test.go`.
+
+No Go unit starts `python3` (`docs/go-unit-standards.md`, 3.3), and three landed tests of `record gate-slice` did, through `core/scripts/gate-slice.sh`. A fourth, `TestInstallJoin`, did through `scripts/install.sh`.
+
+Goal, one done condition: no Go test reaches `python3`, by the list of item 1, and no assertion of the four tests is gone.
+
+1. BUILT. The list. The whole module was run once on bc05f8832 with a `python3` that logs each call and fails first on `PATH`: 14 packages with tests, 119 calls. `TestGatesliceRealFileAsShell` made 80, `TestGatesliceLayersAsShell` 14, `TestGatesliceRefusalsAsShell` 24, `TestInstallJoin` 1. The tests that give a program a `PATH` of their own were read: none starts a program that names Python.
+2. BUILT. The three `gate-slice` tests compare the verb with kept answers of the script, 132 of them: what it printed, what it printed as errors, and its exit, byte for byte, with the test's root put in where the script had printed it. The calls of a test must be the kept ones, all of them and in their order.
+3. BUILT. The gate file the answers were taken on is kept beside them, packed (94 KB), with its SHA-256 on the first line of the answers; another gate file or another digest fails `TestGatesliceKeptPair`. `TestGatesliceRealFileNow` plans the gate file as it is now, with every other assertion the test made on it. What is narrower than before: that the verb and the script print the same is held on the kept gate file and on the script as it was recorded, and no longer on each later edit of the gate file or of `gate-slice.sh`: an edit of the script that changes its answers turns no Go test red.
+4. BUILT. `TestInstallJoin` still runs `install.sh` as shipped. A `python3` the test writes stands first on its `PATH`, answers the installer's version check and refuses anything else, and the test fails unless each install made that one call and no other.
+
+How the answers were recorded: from one run of the whole module on bc05f8832 with the three tests as they were, where each answer was also written to a file after the test had it, and every comparison passed. The script had SHA-256 `cfb1fda4f88748c3d938fe4f56bb8954ea921ab5574cabf8c092f6608e383096`, the gate file `3f6ad18d96232cf899d7575f6155a4e90b43261589a9c71ad44bac45ad338370`; bash 3.2, Python 3.15.2, `LANG=en_US.UTF-8`.
+
+Result, on bc05f8832: 119 calls of `python3` before; after, none from the four tests under the same logging `python3`, which logged a deliberate call in the same run. The other tests are unchanged and made none.
+
+Limits: an edit of `gate-slice.sh` that changes its answers turns no Go test red, so whoever makes one changes the Go and the kept answers too; the answers cannot be taken again once the script is gone, and nobody can take them without Python; a change of the verb that means to answer differently from the script changes its kept row by hand.
+
+Step: n/a
+
+Provenance: batch 286, found by ai-dlc-be; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

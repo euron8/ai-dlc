@@ -71,6 +71,20 @@ func TestInstallJoin(t *testing.T) {
 	}
 	gitIn(tmp, "init", "-q", proj)
 
+	// The installer asks python3 for its version and starts no other Python. No Go test starts Python: a stand-in
+	// first on PATH keeps a line of each call, gives that one answer and refuses anything else.
+	const pythonCallsPerInstall, installs = 1, 1
+	const askVersion = `import sys; print("%d.%d.%d" % sys.version_info[:3]); sys.exit(sys.version_info[:2] < (3, 9))`
+	standIn, asked := filepath.Join(tmp, "stand-in"), filepath.Join(tmp, "python-calls")
+	if err := os.Mkdir(standIn, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(standIn, "python3"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+asked+"'\n"+
+		"[ $# = 3 ] && [ \"$1 $2\" = '-I -c' ] && [ \"$3\" = '"+askVersion+"' ] && echo 3.9.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env = append(env, "PATH="+standIn+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	installMust(t, env, dist, "bash", filepath.Join(dist, "scripts/install.sh"), proj)
 
 	// What arrived is what the distribution tracks: every file, its bytes, its executable bit, nothing more.
@@ -162,5 +176,12 @@ func TestInstallJoin(t *testing.T) {
 		if len(left) != 0 {
 			t.Errorf("uninstall left %v", left)
 		}
+	}
+	calls, err := os.ReadFile(asked)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if want := strings.Repeat("-I -c "+askVersion+"\n", pythonCallsPerInstall*installs); string(calls) != want {
+		t.Errorf("python3 was called\n%swant\n%s", calls, want)
 	}
 }

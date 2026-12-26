@@ -676,6 +676,43 @@ func TestLayerEntriesTree(t *testing.T) {
 	}
 }
 
+// An anchor with a tab that holds a heading stands for that whole section, as one with a blank does; one that a heading
+// holds is no heading's name. Either way the entry is refused.
+func TestLayerAnchorTab(t *testing.T) {
+	t.Parallel()
+	const core = "# One\n## Part two\n"
+	for _, c := range []struct {
+		anchor, text, heading string
+		arm                   LayerArm
+	}{
+		{"Part two and more", core, "Part two", LayerArmReverse},
+		{"Part two\tand more", core, "Part two", LayerArmReverse},
+		{"Part\ttwo and more", core, "Part two", LayerArmReverse},
+		{"Part two \t and more", core, "Part two", LayerArmReverse},
+		{"Part two and more", core + "## Part two and more\n", "", LayerArmForward},
+		{"Part two\tand more", core + "## Part two and more\n", "", LayerArmNone},
+		{"Part two", core, "", LayerArmForward},
+		{"Part\ttwo", core, "", LayerArmNone},
+		{"--\tPart two", core, "", LayerArmNone},
+		{"\t", core, "", LayerArmNone},
+	} {
+		if arm, heading := LayerAnchorArm(c.anchor, c.text); arm != c.arm || heading != c.heading {
+			t.Errorf("%q in %q: %v, %q; want %v, %q", c.anchor, c.text, arm, heading, c.arm, c.heading)
+		}
+	}
+	for anchor, refused := range map[string]bool{"Part two": false, "Part\ttwo": true, "--\tPart two": true, "Part two\tand more": true, "zz\tPart two": true} {
+		text := map[string]layerMaybe{"a.md": {There: true, Text: core}}
+		var shadows, extends layerAnswer
+		shadows.override(layerInput{Targets: text}, layerDoc{Path: "o.md", Text: "---\nshadows: a.md#" + anchor + "\nbase_sha: abcdef1\nreason: r\n---\n"})
+		extends.placement(layerDoc{Path: "e.md", Text: "---\nextends: \"#" + anchor + "\"\n---\n"}, "check", "a.md", core)
+		for rule, a := range map[string]layerAnswer{"E7": shadows, "E11": extends} {
+			if refused != (len(a.Errors) > 0) || len(a.Errors) > 1 || refused && a.Errors[0].Rule != rule {
+				t.Errorf("%s, %q: %v, want refused %v", rule, anchor, a.Errors, refused)
+			}
+		}
+	}
+}
+
 func TestLayerGrammars(t *testing.T) {
 	t.Parallel()
 	for id, want := range map[string]string{"5": "905", "0b": "900b", "5c-table": "905c-table", "899": "9899", "AP": "XAP", "H1": "XH1",

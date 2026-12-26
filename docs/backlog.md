@@ -6783,3 +6783,113 @@ Step: n/a
 Provenance: batch 286, Go unit D2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1485 — Go commands that start a program treat its left-running child as the shell they replace does
+
+**PARTIAL (v0.1463.0).** Batch 286. Items 1, 2 and 4 are built. The entry stays open until items 3, 5, 6 and 7 are.
+
+Filed 2026-12-26 (batch 286). Owner: the callers of `World.Run` under `core/scripts/go/internal/` named below.
+
+Goal, one done condition: where a landed Go command starts a program that ends and leaves a child running, what that child prints later counts, is lost or is shown exactly as in the shell program the Go replaces.
+
+The cause: given a writer or nothing for a command's output, `World.Run` reads a pipe for up to two seconds after the command has ended, then closes it. A shell that sends output to a file or to its own streams does not wait at all; a shell that captures it with `$( )` waits until every holder of the pipe is gone. Item 4 had a cause of its own as well: what the commit printed on standard error was shown only when the commit failed. The census of 2026-12-26, on `bc05f8832`, read 69 places outside the tests that call `World.Run` and the 5 starts of package `derive`. Seven differ from the shell and are the work list. An eighth can differ and stays as it is, on the lead's ruling: the mutation check (`checks/mutate.go`) reads the summary of a test run from the two streams apart, where the shell read one file, so a late summary line within two seconds would count.
+
+Work list:
+
+1. BUILT. `story integrate --suite`: the suite writes its log itself. Before, a pass line that a left-running child printed within two seconds made RESULT PASS, exit 0, of a suite the shell answers SUITE-VACUOUS, exit 1; and a failing line printed that way was counted.
+2. BUILT. `session admit --capture`: the suite writes its log itself, and the capture is made from the log as it stands when the suite ends. Before, such a line stood in the capture as the suite's result.
+3. NOT BUILT: `decision pre-act` must give the act the caller's own streams, as the shell does. Today the Go shows the act's output all at once when the act has ended, and loses what a left-running child prints more than two seconds later. It waits for BL-1493: `World.Run` starts a command outside the terminal's foreground, so with the change tried on 2026-12-26 an act that starts a pager on a terminal (`less <file>`) was stopped and the call did not end, where the shell and the present Go end.
+4. BUILT. `story transition --worktree`: the commit writes to the caller's own standard error, so what the project's commit hooks print is shown for a commit that is made as well as for one that fails.
+5. NOT BUILT: the close rule on mandatory rules (`checks/close_mand.go`) must wait for every holder of the output, as `$( )` does. It needs the field of package `base` that does so, which is not on main.
+6. NOT BUILT: the close rule on trunk commits (`checks/close_trunk_commits.go`), the same.
+7. NOT BUILT: the persisting of a gate 3 merge (`round/merge_gate3_persist.go`), the same, on the one call.
+
+Limits:
+
+- Items 1 and 2: the suite writes the log, so a write that fails while it runs, on a full disk for example, is not seen by the Go, as the shell never saw it. The answer rests on what reached the log and on the suite's exit. A log that cannot be made or read is still exit 2.
+- A line that a child prints before the suite has ended is in the log and counts, as in the shell.
+- By hand, the shell and the Go before and after the change were run on the case of each built item, under C and UTF-8. For item 4 the shell's `sprint-status.sh` was a stand-in.
+
+Step: n/a
+
+Provenance: batch 286, found by the census the lead ai-dlc-manager ordered; id allocated by the lead.
+
+verify: manual
+
+## BL-1492 — the Go reads an anchor of a layer entry differently from the shell where it holds a tab, a backslash or a Kelvin sign
+
+**PARTIAL (v0.1463.0).** Batch 286. Item 1 is built. The entry stays open for items 2 and 3, `verify: manual`.
+
+Filed 2026-12-26 (batch 286). DEFECT. Owner: in `core/scripts/go/internal/checks/`, `LayerAnchorArm` and `LayerNorm` of `layer_text_decide.go` and their tests in `layer_test.go`.
+
+Goal, one done condition: for every anchor given to `LayerAnchorArm`, taken whole as the shell's `anchor_arm` takes it, the Go never says that a heading holds the anchor where the shell does not, and it names the heading an anchor holds wherever the shell names one, in the C locale and in UTF-8.
+
+Work list:
+
+1. BUILT. A tab. An anchor with a tab that holds a heading is answered as holding it, with the heading, where before the answer was that it meets no heading. One that a heading holds still meets none: the shell ends an `extends:` at the tab, and what is before it may name nothing. `check layer-entries` refuses the same entries as before (E7 for `shadows:`, E11 for `extends:`); for a tab anchor that holds a heading the sentence now names that heading. The update engine's layer rows, not on main yet, take their report of a loose anchor from this answer.
+2. NOT BUILT. A backslash. The shell decodes the escapes of an anchor (`\t`, `\040`), the Go reads the backslash as a separator. `check layer-entries` accepts an override whose anchor is `1. Read\the plan` where the file it names has the heading `1. Read the plan`; the shell gives E7.
+3. NOT BUILT. The Kelvin sign (U+212A) in an anchor that holds a heading: the shell names the heading, the Go answers that there is none. `check layer-entries` refuses the entry either way.
+
+Limits: `check layer-entries` stays stricter than the shell for a tab in a `shadows:` anchor that a heading holds (E7), and for a tab in an `extends:` anchor whose text before the tab names a heading (E11). For an `extends:` anchor with a tab the Go judges the whole anchor and the shell the text before the tab: where both refuse, the Go may name a heading where the shell names none or another.
+
+Step: n/a
+
+Provenance: batch 286, found by the comparison of the update engine's layer rows with `layer-drift.sh`; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1433 — the push program (the rules a push runs, the project's own tests, the record of how the push ended), in Go
+
+**PARTIAL (v0.1463.0).** Batch 286, Go unit P1. Items 1 to 12 are built. The entry stays open until item 13 is done, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/push/`, `core/scripts/go/internal/base/shipped_tests.go` with its data file, `core/scripts/go/cutover/core/git-hooks/pre-push.txt` and `core/scripts/go/internal/jointest/push_hook_test.go`.
+
+Goal, one done condition: a push of a project with AI/DLC installed is judged by `ai-dlc-push`, started by the prepared hook file, and no line of today's `core/git-hooks/pre-push` runs.
+
+Work list:
+
+1. BUILT. The table of rules by layout (`push.Rows`): eleven rows in an installed project, six in the distribution, each with its arguments and the reasons for which its SKIP passes. Git's ref lines go to the backfill rule alone. They are read from the end of the line, as the shell hook reads them; a line that cannot be read is no delete, and every rule runs. A push that only deletes ends after that rule, with its answer and no record.
+2. BUILT. The rules run one after another over buffers, each inside a recover; a red one stops no other, nor the tests, nor the record. Each prints its title, its text and findings, and PASS, SKIP or FAIL, in the two line shapes the update engine reads.
+3. BUILT. The mid-pull guard: while `.claude/.ai-dlc-applying` is there, or it cannot be told, the rules over the tree run and the test step fails. Its text names `ai-dlc-update pull finish`, a verb unit U7 owns; the words are fixed text here.
+4. BUILT. The project's own tests: width, the depth guard for a push started by a test, the stop for a test that makes no progress (no output and no change under its temporary directory), one verdict asked of every test listed, the failure log with 20 dated copies, and the environment a test is given. Leftovers are named and not run, and their drivability findings are left out (`base.ShippedTestNames`, 256 names derived from history; the data file says how).
+5. BUILT. The record: one line through `record.PrepushAppend`, in an installed project only; the kind is read from what happened and never from an exit number. It is written after the last line is printed and the push's temporary directory is removed, so a program ended while it prints has recorded nothing and the hook file's line is the only one. The program answers 0 or 1.
+6. BUILT. The prepared hook file, and join tests that push for real to a bare remote: refused by a failing test, from a linked worktree, with no program, and with source that does not compile, each leaving one BLOCKED line the record's reader takes for the commit; the file started by a stand-in that answers 0, 1, 2, 126, 129, 130, 137, 141 and 143, and with its own output closed; and the file sourced by a project's own hook, red, green, and with the output closed after that hook has printed something.
+7. BUILT. `check audit-backfill` is unit C4's function (`checks.CloseAuditBackfill`).
+8. BUILT. `check compact-window` and `check reattach-budget` are unit C5's (`checks.Window`, `checks.Reattach`).
+9. BUILT. `check layer-entries`, `rule-files`, `artifact-paths`, `write-format`, `hook-registration` and `drivability` are unit C6's functions of package `checks`.
+10. BUILT. The BLOCKED line names `ai-dlc session handoff-blocked`, unit T2's verb, by the constant that registers it.
+11. BUILT. The join test's green arm: a project the installer made, with the cutover's hook file and settings in place, is pushed for real, passes every rule and its own test, and has one GREEN line; the delete of that branch goes through and records nothing. The rows' arguments and skip reasons are those the functions take and give.
+12. DONE in package base, BL-1458: a program whose output nobody reads any more (`git push 2>&1 | head`) is ended by the broken-pipe signal, exit 141. The push is refused and the hook file records BLOCKED, whatever the program would have answered; the program first stops the test then running with its child and removes the push's temporary directory. The hook file keeps 141 among the exits it records.
+13. NOT BUILT, other units: the cutover that puts the prepared file at `core/git-hooks/pre-push` with its executable bit, together with the one hook file and the settings that register it: `check hook-registration` stops every push of a project that still registers the shell hooks; U7's verb under the name the mid-pull text gives; and the time a real push takes with every test run and the rules one after another, unknown until the first rehearsal.
+
+Limits: nothing calls the program yet. A test that is stopped takes its process group with it; a process it had put in a group of its own is not stopped, where today's hook looks for those too. A test that wrote a file in its temporary directory and then hangs is stopped after two waits, not one. The wait is ten minutes of clock time; today's hook counts its looks, so a loaded machine stretches it. A test's output beyond its last 4 MiB is not kept, and nothing of a last line longer than that. Not carried over from today's hook, by the lead's rulings on the unit: the skip of a test whose inputs did not change, the verdict store, the box-wide slot pool, the longest-first order and the durations record, the sandboxed run of a test with an `inputs.decl`, and the syntax check of a project's scripts.
+
+Step: n/a
+
+Provenance: batch 286, Go unit P1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1486 — the Go tests that need an old script are ready for the cutover
+
+**PARTIAL (v0.1463.0).** Batch 286. Item 1 is built: the reader of recorded answers. The entry stays open for items 2 to 5.
+
+Filed 2026-12-26 (batch 286), a DEFECT. Owner: `core/scripts/go/internal/basetest/kept.go`, the files under `testdata/answers/` of `core/scripts/go/internal/`, and the tests that read them.
+
+The cutover deletes the old shell scripts. A Go test that runs or reads one then fails, or skips for ever, and a skip reads as a pass. A run of the whole module without the files the cutover deletes named 55 such tests that compare answers (package record 50, base 2, shard 2, seal 1) and three of package checks that only require the old file to be there.
+
+Goal, one done condition: with the files the cutover deletes gone, every one of these tests either passes on recorded answers, or is on the cutover's list of deleted tests with the name of the fixed-value test that holds its answer.
+
+1. BUILT. The reader. `basetest.Kept` reads what an old script answered, one file for each top-level test (`testdata/answers/<test>.tsv`): the inputs, the exit, what was printed and what was printed as errors. A value that changes from run to run, such as the test's root or a commit id, stands there as a token. A test fails when it asks a question that is not recorded, asks in another order or with other inputs, leaves a recorded one unasked, or does not state the number of answers in its file. It starts no program and writes nothing: how the answers were recorded is said by the entry of each test's release.
+2. OPEN. Packages base, shard and seal, and the three tests of package checks (ai-dlc-84).
+3. OPEN. Package record, first half of its 50 tests, by whole test files (ai-dlc-bb).
+4. OPEN. Package record, second half (ai-dlc-ec).
+5. OPEN. The proof: the whole module once more in a scratch copy without the files the cutover deletes, where every recorded test passes.
+
+Limits: the reader cannot tell whether a test compares an answer it asked for. A run of one subtest alone fails where the test has answers for others. A file of answers whose test is deleted is noticed by nothing, so it goes in the same commit as its test.
+
+Step: n/a
+
+Provenance: batch 286, found by ai-dlc-db's run of the module without the deleted files; id allocated by lead ai-dlc-manager.
+
+verify: manual

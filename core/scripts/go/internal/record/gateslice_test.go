@@ -44,22 +44,6 @@ func gateslicePut(t *testing.T, path, text string) {
 	}
 }
 
-// gatesliceSame runs the verb and the shell it replaces with the same arguments and holds them to the same
-// bytes and exit. It returns the verb's result.
-func gatesliceSame(t *testing.T, w base.World, repo string, args ...string) base.Result {
-	t.Helper()
-	sh := w.Run(base.Cmd{Argv: append([]string{"bash", filepath.Join(repo, "core/scripts", "gate-slice"+".sh")}, args...)})
-	if sh.Err != nil {
-		t.Fatalf("the shell did not run: %v", sh.Err)
-	}
-	r := base.Call(w, record.GatesliceVerb, args...)
-	if r.Exit != sh.Exit || string(r.Printed) != string(sh.Stdout) || string(r.PrintedErr) != string(sh.Stderr) {
-		t.Errorf("%q differs\n-- go, exit %d\n%s%s\n-- shell, exit %d\n%s%s", args,
-			r.Exit, r.Printed, r.PrintedErr, sh.Exit, sh.Stdout, sh.Stderr)
-	}
-	return r
-}
-
 func gatesliceLayouts() map[string][]basetest.Option {
 	return map[string][]basetest.Option{"distribution": nil, "installed": {basetest.Installed()}}
 }
@@ -73,10 +57,55 @@ func gatesliceSkill(t *testing.T, w base.World) string {
 	return filepath.Dir(p)
 }
 
-// The real gate file, every gate type, both forms, both layouts.
+// gatesliceCells plans one gate type of the world's gate file in both forms, with nothing done, some done and
+// all done, each by a call of same.
+func gatesliceCells(t *testing.T, w base.World, gateType string, same func(args ...string) base.Result) {
+	t.Helper()
+	p, err := record.GateslicePlan(w, record.GatesliceRequest{Type: gateType})
+	if err != nil || len(p.Required) < 4 || p.Reads[0].Offset != 1 {
+		t.Fatalf("plan %+v, %v", p, err)
+	}
+	some := strings.Join([]string{p.Required[1], "no-such-id", p.Required[3]}, ",")
+	for _, done := range [][]string{nil, {"--done", some}, {"--done", ""}, {"--done", strings.Join(p.Required, ",")}} {
+		for _, format := range []string{"plan", "json"} {
+			args := append([]string{"--type", gateType, "--root", w.Root, "--format", format}, done...)
+			if r := same(args...); r.Exit != 0 || len(r.Printed) == 0 {
+				t.Errorf("%q: exit %d, %d bytes", args, r.Exit, len(r.Printed))
+			}
+		}
+	}
+}
+
+// The gate file the shell's answers were taken on, every gate type, both forms, both layouts.
 func TestGatesliceRealFileAsShell(t *testing.T) {
-	repo := gatesliceRepo(t)
-	real, err := os.ReadFile(filepath.Join(repo, gatesliceGateFile))
+	digest, answers := gatesliceKept(t)
+	packed, err := os.ReadFile(gatesliceCopyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := gatesliceUnpack(packed, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for name, opts := range gatesliceLayouts() {
+		w, _ := basetest.World(t, opts...)
+		gateslicePut(t, gatesliceSkill(t, w)+"/steps/gate-validation.md", text)
+		for _, gateType := range gatesliceGateTypes {
+			names = append(names, name+"/"+gateType)
+			t.Run(name+"/"+gateType, func(t *testing.T) {
+				t.Parallel()
+				gatesliceCells(t, w, gateType, gatesliceShell(t, w, answers))
+			})
+		}
+	}
+	gatesliceAllKept(t, answers, names)
+}
+
+// The gate file as it is now, the same cells: every plan is made and printed. No answer of the shell is kept
+// for it, because the file changes.
+func TestGatesliceRealFileNow(t *testing.T) {
+	real, err := os.ReadFile(filepath.Join(gatesliceRepo(t), gatesliceGateFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,19 +115,9 @@ func TestGatesliceRealFileAsShell(t *testing.T) {
 		for _, gateType := range gatesliceGateTypes {
 			t.Run(name+"/"+gateType, func(t *testing.T) {
 				t.Parallel()
-				p, err := record.GateslicePlan(w, record.GatesliceRequest{Type: gateType})
-				if err != nil || len(p.Required) < 4 || p.Reads[0].Offset != 1 {
-					t.Fatalf("plan %+v, %v", p, err)
-				}
-				some := strings.Join([]string{p.Required[1], "no-such-id", p.Required[3]}, ",")
-				for _, done := range [][]string{nil, {"--done", some}, {"--done", ""}, {"--done", strings.Join(p.Required, ",")}} {
-					for _, format := range []string{"plan", "json"} {
-						args := append([]string{"--type", gateType, "--root", w.Root, "--format", format}, done...)
-						if r := gatesliceSame(t, w, repo, args...); r.Exit != 0 || len(r.Printed) == 0 {
-							t.Errorf("%q: exit %d, %d bytes", args, r.Exit, len(r.Printed))
-						}
-					}
-				}
+				gatesliceCells(t, w, gateType, func(args ...string) base.Result {
+					return base.Call(w, record.GatesliceVerb, args...)
+				})
 			})
 		}
 	}
@@ -119,10 +138,12 @@ const gatesliceSmallRows = "| universal | 1, 2 |\n| planning | 7 |\n| story | 9 
 // Layers of every shape, and the gate file given by --file away from the root: the layers beside the file
 // count and the root's do not.
 func TestGatesliceLayersAsShell(t *testing.T) {
-	repo := gatesliceRepo(t)
+	_, answers := gatesliceKept(t)
+	gatesliceAllKept(t, answers, []string{"distribution", "installed"})
 	for name, opts := range gatesliceLayouts() {
 		t.Run(name, func(t *testing.T) {
 			w, _ := basetest.World(t, opts...)
+			same := gatesliceShell(t, w, answers)
 			skill := gatesliceSkill(t, w)
 			text := gatesliceSmallGate(gatesliceSmallRows, "1", "2", "7", "9")
 			gateslicePut(t, skill+"/steps/gate-validation.md", text)
@@ -146,7 +167,7 @@ func TestGatesliceLayersAsShell(t *testing.T) {
 
 			for _, gateType := range []string{"planning", "story"} {
 				for _, format := range []string{"plan", "json"} {
-					gatesliceSame(t, w, repo, "--root", w.Root, "--type", gateType, "--format", format, "--done", "G,2")
+					same("--root", w.Root, "--type", gateType, "--format", format, "--done", "G,2")
 				}
 			}
 			p, err := record.GateslicePlan(w, record.GatesliceRequest{Type: "planning", Done: []string{"G"}})
@@ -163,18 +184,18 @@ func TestGatesliceLayersAsShell(t *testing.T) {
 				t.Errorf("extension checks %v, want %v", got, want)
 			}
 
-			r := gatesliceSame(t, w, repo, "--root", w.Root, "--type", "planning", "--file", away+"/steps/gate-validation.md")
+			r := same("--root", w.Root, "--type", "planning", "--file", away+"/steps/gate-validation.md")
 			if s := string(r.PrintedErr); !strings.Contains(s, "extensions/z.md -- checks Z\n") || strings.Contains(s, "a.md") {
 				t.Errorf("layers of a file given by --file:\n%s", s)
 			}
 			// As written: relative, and with a "./" that is kept in the paths printed.
 			gateslicePut(t, away+"/overrides/one.md", "shadows: steps/gate-validation.md\n"+gatesliceSmallGate("| universal | 9 |\n| planning | 1 |\n"))
-			r = gatesliceSame(t, w, repo, "--root", w.Root, "--type", "planning", "--file", "./away/skill/steps/gate-validation.md")
+			r = same("--root", w.Root, "--type", "planning", "--file", "./away/skill/steps/gate-validation.md")
 			if !strings.Contains(string(r.PrintedErr), "manifest from ./away/skill/overrides/one.md -- 2 required") {
 				t.Errorf("one override with a table:\n%s", r.PrintedErr)
 			}
 			gateslicePut(t, away+"/overrides/two.md", "shadows: steps/gate-validation.md\n"+gatesliceSmallGate("| universal | 9 |\n"))
-			if r = gatesliceSame(t, w, repo, "--root", w.Root, "--type", "planning", "--file", away+"/steps/gate-validation.md"); r.Exit != 2 {
+			if r = same("--root", w.Root, "--type", "planning", "--file", away+"/steps/gate-validation.md"); r.Exit != 2 {
 				t.Errorf("two overrides with a table: exit %d", r.Exit)
 			}
 		})
@@ -224,10 +245,12 @@ func TestGatesliceLayersBesideTheFileOpened(t *testing.T) {
 }
 
 func TestGatesliceRefusalsAsShell(t *testing.T) {
-	repo := gatesliceRepo(t)
+	_, answers := gatesliceKept(t)
+	gatesliceAllKept(t, answers, []string{"distribution", "installed"})
 	for name, opts := range gatesliceLayouts() {
 		t.Run(name, func(t *testing.T) {
 			w, _ := basetest.World(t, opts...)
+			same := gatesliceShell(t, w, answers)
 			put := func(f, text string) string {
 				gateslicePut(t, w.Root+"/x/steps/"+f, text)
 				return w.Root + "/x/steps/" + f
@@ -250,16 +273,16 @@ func TestGatesliceRefusalsAsShell(t *testing.T) {
 				{"--file", put("rows.md", gatesliceSmallGate("", "1")), "--type", "planning"},
 				{"--file", put("universal.md", gatesliceSmallGate("| planning | 1 |\n", "1")), "--type", "planning"},
 			} {
-				if r := gatesliceSame(t, w, repo, append([]string{"--root", w.Root}, args...)...); r.Exit != 2 || len(r.Printed) != 0 {
+				if r := same(append([]string{"--root", w.Root}, args...)...); r.Exit != 2 || len(r.Printed) != 0 {
 					t.Errorf("%q: exit %d, printed %q", args, r.Exit, r.Printed)
 				}
 			}
 			for _, args := range [][]string{{"--type"}, {"--type=planning"}, {"planning"}} {
-				if r := gatesliceSame(t, w, repo, args...); r.Exit != 2 {
+				if r := same(args...); r.Exit != 2 {
 					t.Errorf("%q: exit %d", args, r.Exit)
 				}
 			}
-			if r := gatesliceSame(t, w, repo, "--root", w.Root, "--file", good, "--type", "planning"); r.Exit != 0 {
+			if r := same("--root", w.Root, "--file", good, "--type", "planning"); r.Exit != 0 {
 				t.Errorf("the good file: exit %d", r.Exit)
 			}
 			// Not the shell's answers: help is the usage line; a plan with an unreadable layer is a refusal.

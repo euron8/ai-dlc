@@ -473,7 +473,7 @@ func TestStoryIntegrateSuite(t *testing.T) {
 	if got := f.get(sum); got != "suite_exit: 0\npass_lines: 1\nfail_lines: 0\n" || len(f.logs()) != 0 {
 		t.Errorf("%q %v", got, f.logs())
 	}
-	if suite.Dir != f.w.Root || suite.Timeout != 0 || suite.Idle != 0 || suite.Stdout == nil || suite.Stdout != suite.Stderr {
+	if suite.Dir != f.w.Root || suite.Timeout != 0 || suite.Idle != 0 || !strings.HasPrefix(suite.OutputFile, f.path(".git/ai-dlc/integrate-suite-")) {
 		t.Errorf("the suite was started as %+v", suite)
 	}
 	// A failed one that says what failed.
@@ -536,21 +536,29 @@ func TestStoryIntegrateSuite(t *testing.T) {
 	}
 }
 
-// storyIntegrateFullFS takes the first bytes of a log and no more.
-type storyIntegrateFullFS struct {
+// storyIntegrateNoLogFS cannot make a suite's log, or cannot read it.
+type storyIntegrateNoLogFS struct {
 	base.FS
-	wrote bool
+	write bool
 }
 
-func (s *storyIntegrateFullFS) Append(p string, data []byte, mode uint32) error {
-	if s.wrote {
+func (s storyIntegrateNoLogFS) is(p string) bool { return strings.Contains(p, "/integrate-suite-") }
+
+func (s storyIntegrateNoLogFS) WriteFile(p string, data []byte, mode uint32) error {
+	if s.write && s.is(p) {
 		return errors.New("no space left")
 	}
-	s.wrote = len(data) > 0
-	return s.FS.Append(p, data, mode)
+	return s.FS.WriteFile(p, data, mode)
 }
 
-// Must-not 18: a suite that did not start, and one whose log was cut short, are not judged: the summary
+func (s storyIntegrateNoLogFS) ReadFile(p string) ([]byte, error) {
+	if !s.write && s.is(p) {
+		return nil, errors.New("input/output error")
+	}
+	return s.FS.ReadFile(p)
+}
+
+// Must-not 18: a suite that did not start, and one whose log cannot be made or read, are not judged: the summary
 // says that the suite has not finished, and there is no RESULT.
 func TestStoryIntegrateSuiteNotJudged(t *testing.T) {
 	storySideBySide(t)
@@ -559,7 +567,9 @@ func TestStoryIntegrateSuiteNotJudged(t *testing.T) {
 	run := f.w.Run
 	f.w.Run = func(k base.Cmd) base.Out {
 		if k.Argv[0] == "bash" {
-			k.Stdout.Write([]byte("ok 1\n"))
+			if err := os.WriteFile(k.OutputFile, []byte("ok 1\n"), 0o644); err != nil {
+				t.Error(err)
+			}
 			return base.Out{Err: errors.New("no such program")}
 		}
 		return run(k)
@@ -567,19 +577,14 @@ func TestStoryIntegrateSuiteNotJudged(t *testing.T) {
 	if out, stderr := f.run(2, args...); out != "" || !strings.Contains(stderr, "the suite did not run: no such program") || f.get("sum") != storyIntegrateSuiteOpen {
 		t.Errorf("%q %q %q", out, stderr, f.get("sum"))
 	}
-	f = storyIntegrateWorld(t)
-	run = f.w.Run
-	f.w.FS = &storyIntegrateFullFS{FS: f.w.FS}
-	f.w.Run = func(k base.Cmd) base.Out {
-		if k.Argv[0] == "bash" { // two writes, whatever a real suite's output is cut into
-			k.Stdout.Write([]byte("ok 1\n"))
-			k.Stdout.Write([]byte("FAIL a\n"))
-			return base.Out{}
+	f.w.Run = run
+	real := f.w.FS
+	for write, why := range map[bool]string{true: "log cannot be written: no space left", false: "log cannot be read: input/output error"} {
+		f.put("sum", "an earlier answer\n")
+		f.w.FS = storyIntegrateNoLogFS{real, write}
+		if out, stderr := f.run(2, args...); out != "" || !strings.Contains(stderr, why) || f.get("sum") != storyIntegrateSuiteOpen {
+			t.Errorf("%q %q %q", out, stderr, f.get("sum"))
 		}
-		return run(k)
-	}
-	if out, stderr := f.run(2, args...); out != "" || !strings.Contains(stderr, "log cannot be written: no space left") || f.get("sum") != storyIntegrateSuiteOpen {
-		t.Errorf("%q %q %q", out, stderr, f.get("sum"))
 	}
 }
 

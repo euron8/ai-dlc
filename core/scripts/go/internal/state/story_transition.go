@@ -27,7 +27,11 @@ var storyTransitionGitUnset = []string{
 }
 
 func storyTransitionGit(w base.World, dir string, args ...string) base.Out {
-	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Unset: storyTransitionGitUnset})
+	return w.Run(storyTransitionGitCmd(dir, args...))
+}
+
+func storyTransitionGitCmd(dir string, args ...string) base.Cmd {
+	return base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Unset: storyTransitionGitUnset}
 }
 
 // storyTransitionGitWorld is the World with storyTransitionGitUnset dropped from every command it starts, for the
@@ -234,9 +238,9 @@ func storyTransitionSync(w base.World, call storyTransitionCall) (res base.Resul
 	if len(changed) == 0 {
 		return res, true
 	}
-	out = storyTransitionGit(w, wt, append([]string{"commit", "--only", "-q", "-m", storyTransitionSyncSubject + call.Story, "--"}, changed...)...)
-	if out.Err != nil || out.Exit != 0 {
-		w.Stderr.Write(out.Stderr)
+	commit := storyTransitionGitCmd(wt, append([]string{"commit", "--only", "-q", "-m", storyTransitionSyncSubject + call.Story, "--"}, changed...)...)
+	commit.Stderr = w.Stderr // what the project's commit hooks print goes to the caller as it comes
+	if out := w.Run(commit); out.Err != nil || out.Exit != 0 {
 		return storyTransitionFailed(w, StoryTransitionFailedCommit, "committing the view files in %s failed; no snapshot row written; the views are changed: %s", wt, undo), false
 	}
 	return res, true
