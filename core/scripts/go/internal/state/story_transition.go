@@ -1,0 +1,248 @@
+package state
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strings"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
+)
+
+// StoryTransitionVerb records one transition of a story and says whether the session hands off now.
+const StoryTransitionVerb = "story transition"
+
+func init() {
+	base.Register(base.Verb{Name: StoryTransitionVerb, Usage: storyTransitionUsage, Run: StoryTransition})
+}
+
+// storyTransitionGitUnset is dropped from the environment of every git the story verbs start: a git hook exports
+// these, and an inherited one would answer about another repository than the directory asked.
+var storyTransitionGitUnset = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR",
+	"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+}
+
+func storyTransitionGit(w base.World, dir string, args ...string) base.Out {
+	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Unset: storyTransitionGitUnset})
+}
+
+// storyTransitionGitWorld is the World with storyTransitionGitUnset dropped from every command it starts, for the
+// snapshot writer, whose git is asked about the project.
+func storyTransitionGitWorld(w base.World) base.World {
+	run := w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		c.Unset = append(slices.Clone(c.Unset), storyTransitionGitUnset...)
+		return run(c)
+	}
+	return w
+}
+
+// storyTransitionSaid is what a command that failed said, on one line.
+func storyTransitionSaid(out base.Out) string {
+	if out.Err != nil {
+		return "did not start: " + out.Err.Error()
+	}
+	said := strings.ReplaceAll(strings.Trim(string(out.Stderr), "\n"), "\n", "; ")
+	return strings.TrimSuffix(fmt.Sprintf("exit %d: %s", out.Exit, said), ": ")
+}
+
+func storyTransitionRefuse(w base.World, format string, a ...any) base.Result {
+	return storyRefuse(w, "%s: %s", StoryTransitionVerb, fmt.Sprintf(format, storyShown(a)...))
+}
+
+func storyTransitionFailed(w base.World, step, format string, a ...any) base.Result {
+	res := storyTransitionRefuse(w, format, a...)
+	res.Exit, res.Values = 1, map[string]string{StoryTransitionFailedKey: step}
+	return res
+}
+
+// StoryTransition is the verb. The order is fixed: the views of the story's worktree (with --worktree), then the
+// one snapshot update holding the row and every op, then the seam answer. A step that fails ends the call.
+func StoryTransition(w base.World, args []string) base.Result {
+	call, usage, bad := storyTransitionParse(args)
+	if usage {
+		return base.Usage(w, StoryTransitionVerb)
+	}
+	if bad != "" {
+		return storyTransitionRefuse(w, "%s", bad)
+	}
+	snap := record.SnapshotPath(w)
+	if st, err := w.FS.Stat(snap); err != nil || !st.IsRegular {
+		return storyTransitionRefuse(w, "no snapshot at %s", base.ShownName(snap))
+	}
+	if call.Worktree != "" {
+		if res, ok := storyTransitionSync(w, call); !ok {
+			return res
+		}
+	}
+	row := w.Now().UTC().Format("2006-01-02T15:04Z") + " " + storyTransitionRow(call.Story, call.From, call.To, call.Teammate)
+	res := record.SnapshotUpdate(storyTransitionGitWorld(w), append([]string{"--activity", row}, call.Ops...))
+	if res.Exit != 0 {
+		fmt.Fprintf(w.Stderr, "%s: the snapshot update answered exit %d; no row written, Seam C not evaluated\n", StoryTransitionVerb, res.Exit)
+		if call.Worktree != "" {
+			fmt.Fprintf(w.Stderr, "%s: the sprint-status views of %s are synced and committed, and that stands; re-run the whole call\n", StoryTransitionVerb, base.ShownName(call.Worktree))
+		}
+		return base.Result{Exit: res.Exit, Values: res.Values}
+	}
+	if call.NoSeam {
+		return base.Result{Values: map[string]string{StoryTransitionSeamKey: ""}}
+	}
+	line, seam := storyTransitionSeam(storyTransitionReadSettings(w))
+	fmt.Fprintln(w.Stdout, line)
+	return base.Result{Values: map[string]string{StoryTransitionSeamKey: seam}}
+}
+
+// storyTransitionReadSettings reads the two settings. A project with no settings file has neither.
+func storyTransitionReadSettings(w base.World) (mode, excluded string, ok bool) {
+	p := w.Root + "/.claude/settings.json"
+	st, err := w.FS.Stat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", "", true
+	}
+	if err != nil || !st.IsRegular {
+		return "", "", false
+	}
+	text, err := w.FS.ReadFile(p)
+	if err != nil {
+		return "", "", false
+	}
+	return storyTransitionSettings(text)
+}
+
+// storyTransitionLinked is the first part of a path that keeps git from answering for the file itself: a link on the
+// way to it, or a last part that is no regular file. "" when there is none. A path that is not absolute is read from
+// the worktree wt, whose own path holds no link.
+func storyTransitionLinked(w base.World, wt, file string) string {
+	at := ""
+	if rel, under := strings.CutPrefix(file, wt+"/"); under || !strings.HasPrefix(file, "/") {
+		at, file = wt, rel
+	}
+	parts := strings.Split(strings.TrimPrefix(file, "/"), "/")
+	for i, part := range parts {
+		at += "/" + part
+		st, err := w.FS.Lstat(at)
+		if err != nil || st.IsLink || i == len(parts)-1 && !st.IsRegular {
+			return at
+		}
+	}
+	return ""
+}
+
+// storyTransitionSync brings the two sprint-status views of the story's worktree up to date for the one story and
+// commits them, and nothing else. ok is false when it refused (exit 2, nothing touched) or failed (exit 1).
+func storyTransitionSync(w base.World, call storyTransitionCall) (res base.Result, ok bool) {
+	refuse := func(format string, a ...any) (base.Result, bool) {
+		return storyTransitionRefuse(w, format, a...), false
+	}
+	wt, err := base.PhysicalPath(w.FS, w.Cwd, call.Worktree)
+	if err != nil {
+		return refuse("--worktree %s does not resolve: %v", base.ShownName(call.Worktree), err)
+	}
+	// What a failed sync prints holds this path in a command to run as it stands.
+	if shown := base.ShownName(wt); shown != wt {
+		return refuse("the path of --worktree %s holds a character that cannot be printed as it is; nothing written", shown)
+	}
+	if st, err := w.FS.Stat(wt); err != nil || !st.IsDir {
+		return refuse("--worktree %s is not a directory", wt)
+	}
+	if out := storyTransitionGit(w, wt, "rev-parse", "--is-inside-work-tree"); out.Err != nil || out.Exit != 0 || string(out.Stdout) != "true\n" {
+		return refuse("--worktree %s is not a git worktree", wt)
+	}
+	out := storyTransitionGit(w, wt, "rev-parse", "--git-path", "index.lock")
+	lock := strings.TrimSuffix(string(out.Stdout), "\n")
+	if out.Err != nil || out.Exit != 0 || lock == "" {
+		return refuse("git names no index lock for %s (%s)", wt, storyTransitionSaid(out))
+	}
+	if !strings.HasPrefix(lock, "/") {
+		lock = wt + "/" + lock
+	}
+	if _, err := w.FS.Lstat(lock); !errors.Is(err, fs.ErrNotExist) {
+		return refuse("%s exists; a git process is running in %s (not retried)", base.ShownName(lock), wt)
+	}
+
+	var views, present []string // from the worktree
+	for _, v := range record.SprintViews {
+		p := record.SprintViewPath(wt, v)
+		rel := strings.TrimPrefix(p, wt+"/")
+		views = append(views, rel)
+		if _, err := w.FS.Lstat(p); err == nil {
+			present = append(present, rel)
+		} else if !base.NothingThere(err) {
+			return refuse("the view %s cannot be looked at: %v; nothing written", p, err)
+		}
+	}
+
+	stories, err := record.SprintStories(w, wt, true)
+	if err != nil {
+		return refuse("the stories of %s cannot be listed, so the story file of '%s' cannot be located: %v", wt, call.Story, err)
+	}
+	view, _, err := record.SprintRead(w, wt, record.SprintImplementation)
+	if err != nil {
+		return refuse("the implementation view of %s cannot be read: %v", wt, err)
+	}
+	var entries []storyTransitionEntry
+	for _, s := range stories {
+		entries = append(entries, storyTransitionEntry{Key: s.Key, File: s.Resolved})
+	}
+	story, bad := storyTransitionPick(call.Story, view.Sprint, entries)
+	if bad != "" {
+		return refuse("%s (%s)", bad, wt)
+	}
+	if storyTransitionPattern(wt, story.File) {
+		return refuse("the path of the story file %s holds one of * ? [ ] \\ or opens with a colon, which git can read as a pattern; nothing written", base.ShownName(story.File))
+	}
+
+	for _, file := range append([]string{story.File}, present...) {
+		if at := storyTransitionLinked(w, wt, file); at != "" {
+			return refuse("%s is a link or no regular file, so git cannot answer for %s; nothing written", base.ShownName(at), base.ShownName(file))
+		}
+	}
+	// A file git ignores is listed too: it is untracked, and no commit could carry it.
+	out = storyTransitionGit(w, wt, append([]string{"--no-optional-locks", "--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--ignored", "--", story.File}, views...)...)
+	if out.Err != nil || out.Exit != 0 {
+		return refuse("git status failed in %s (%s)", wt, storyTransitionSaid(out))
+	}
+	if len(out.Stdout) > 0 {
+		return refuse("uncommitted or untracked change in %s, nothing written: %s", wt, strings.ReplaceAll(string(out.Stdout), "\n", ";"))
+	}
+
+	undo := storyTransitionUndo(wt, present)
+	var said bytes.Buffer
+	quiet := w
+	quiet.Stdout, quiet.Stderr = &said, &said
+	if d := record.SprintDerive(quiet, []string{"--story", story.Key, "--root", wt}); d.Exit != 0 {
+		w.Stderr.Write(said.Bytes())
+		for _, f := range d.Findings {
+			fmt.Fprintln(w.Stderr, base.FindingLine(f))
+		}
+		return storyTransitionFailed(w, StoryTransitionFailedDerive, "the derive answered exit %d in %s; no snapshot row written; it may have changed the views: %s", d.Exit, wt, undo), false
+	}
+	var changed []string
+	for _, rel := range present {
+		out := storyTransitionGit(w, wt, "diff", "--quiet", "--", rel)
+		if out.Err != nil || out.Exit > 1 || out.Exit < 0 {
+			return storyTransitionFailed(w, StoryTransitionFailedCommit, "git diff failed in %s (%s); no snapshot row written; the views may be changed: %s", wt, storyTransitionSaid(out), undo), false
+		}
+		if out.Exit == 1 {
+			changed = append(changed, rel)
+		}
+	}
+	if len(changed) == 0 {
+		return res, true
+	}
+	out = storyTransitionGit(w, wt, append([]string{"commit", "--only", "-q", "-m", storyTransitionSyncSubject + call.Story, "--"}, changed...)...)
+	if out.Err != nil || out.Exit != 0 {
+		w.Stderr.Write(out.Stderr)
+		return storyTransitionFailed(w, StoryTransitionFailedCommit, "committing the view files in %s failed; no snapshot row written; the views are changed: %s", wt, undo), false
+	}
+	return res, true
+}
+
+// storyRefuse prints why a verb of this unit gives no answer, on one line, and is exit 2.
+func storyRefuse(w base.World, format string, a ...any) base.Result {
+	return base.Refuse(w, format, storyShown(a)...)
+}
