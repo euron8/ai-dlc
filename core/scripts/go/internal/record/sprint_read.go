@@ -205,6 +205,9 @@ func sprintAliased(w base.World, paths []string) string {
 	at := map[string]string{}
 	for _, p := range paths {
 		t := sprintPhys(w, p)
+		if stored, err := namedFile(w, t); err == nil {
+			t = stored // a link may ask for a file by another name than its stored one
+		}
 		if q, ok := at[t]; ok {
 			return fmt.Sprintf("%s and %s are one file on disk (a link between them). This verb writes each as a file of its own and does not write through such a link; NOTHING was written. Remedy: replace the link with a file or a directory of its own, then re-run.", q, p)
 		}
@@ -430,7 +433,10 @@ func sprintSelected(w base.World, s *SprintSchema, tree, arg string, sprint int)
 		}
 	}
 	dir := s.StoriesDir(sprint)
-	names, _ := w.FS.ReadDir(tree + "/" + dir)
+	names, err := w.FS.ReadDir(tree + "/" + dir)
+	if err != nil && !base.NothingThere(err) {
+		return nil, sprintBroken("the story files of sprint %d cannot be listed: %v", sprint, err)
+	}
 	keys, usage := sprintSelect(arg, sprint, entries, names, dir)
 	if usage != "" {
 		return nil, sprintBroken("%s", usage)

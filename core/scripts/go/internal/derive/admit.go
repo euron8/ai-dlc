@@ -69,6 +69,7 @@ var bareExplicit = []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.bareRep
 type starter struct {
 	w        base.World
 	root     string
+	bad      string    // why the root cannot be resolved: nothing is started in it, and nothing is a verdict
 	deadline time.Time // zero: none
 	late     bool      // the deadline passed, or a start ran into it: nothing after it is a verdict
 	chars    bool      // the last word-building start read UTF-8; the run that follows it does too
@@ -78,7 +79,12 @@ func newStarter(w base.World, root string, deadline time.Time) *starter {
 	if root == "" {
 		root = w.Root
 	}
-	return &starter{w: w, root: resolved(w, root), deadline: deadline}
+	s := &starter{w: w, deadline: deadline}
+	var err error
+	if s.root, err = rootPath(w, root); err != nil {
+		s.bad = err.Error()
+	}
+	return s
 }
 
 const lateWhy = "the deadline passed before it returned"
@@ -114,6 +120,9 @@ type segWords struct {
 // words asks bash for the words of each segment. why is set when no answer came that can be trusted: the
 // start failed, or the list does not match its own counts. chars: the run reads UTF-8.
 func (s *starter) words(segs []string) (words []segWords, chars bool, why string) {
+	if s.bad != "" {
+		return nil, false, s.bad
+	}
 	argv := append([]string{"bash", "-p", "-c", wordsScript, "bash", s.root}, segs...)
 	out, ok := s.start(base.Cmd{Argv: argv})
 	if !ok {
@@ -176,6 +185,9 @@ type ran struct {
 // run runs one command that has been admitted. why is set when it did not run to completion: no verdict
 // may be read from it.
 func (s *starter) run(command string) (r ran, why string) {
+	if s.bad != "" {
+		return r, s.bad
+	}
 	out, ok := s.start(base.Cmd{Argv: []string{"bash", "-p", "-c", runScript, "bash", s.root, command}, Stdin: []byte(sentinel + "\n")})
 	if !ok {
 		return r, lateWhy
@@ -223,7 +235,8 @@ func (s *starter) commonDir(dir string) string {
 }
 
 // sameRepo says whether a `git -C <dir>` directory is this repository's own. A relative one must resolve,
-// links followed before any `..` as chdir does, to the physical root or below it. An absolute one need
+// links followed before any `..` as chdir does, to the physical root or below it, and by stored names
+// alone: one asked for by another name is not taken to be under the root. An absolute one need
 // not sit under the root: a fence recorded in a linked worktree spells that worktree's path. Either way
 // git there must report the root's own common directory, which excludes a nested repository, a foreign
 // one, a submodule and a bare one.
@@ -236,8 +249,9 @@ func (s *starter) sameRepo(gdir string) bool {
 	if strings.HasPrefix(gdir, "/") {
 		gres, err = base.PhysicalPath(s.w.FS, s.w.Cwd, gdir)
 	} else {
-		gres, err = base.PhysicalPath(s.w.FS, s.w.Cwd, s.root+"/"+gdir)
-		if err == nil && gres != groot && !strings.HasPrefix(gres, groot+"/") {
+		var held bool
+		gres, held, err = base.PhysicalPathHeld(s.w.FS, s.w.Cwd, s.root+"/"+gdir)
+		if err == nil && (!held || gres != groot && !strings.HasPrefix(gres, groot+"/")) {
 			return false
 		}
 	}

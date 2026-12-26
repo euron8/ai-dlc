@@ -341,6 +341,10 @@ func PartSubjectSplit(w base.World, sprint, dir, baseRef, expect string) (PartSu
 			return none, bad
 		}
 	}
+	if noPlace == nil && !partDirResolves(w, place) {
+		// A split that could not be resolved once made is refused before anything is made.
+		return none, partSubjCannot("cannot resolve %s", dir)
+	}
 	if noPlace != nil || w.FS.Mkdir(place, 0o755) != nil {
 		return none, partSubjCannot("cannot create %s", dir)
 	}
@@ -349,7 +353,7 @@ func PartSubjectSplit(w base.World, sprint, dir, baseRef, expect string) (PartSu
 		return none, partSubjCannot("cannot resolve %s", dir)
 	}
 	rel, in := strings.CutPrefix(real, m.Root+"/")
-	if !in {
+	if !in || !partSubjInside(w, dir, place) {
 		return none, partSubjCannot("%s is not under the project root %s", dir, m.Root)
 	}
 	stems := partSubjOf(m.Rows, false)
@@ -366,6 +370,29 @@ func PartSubjectSplit(w base.World, sprint, dir, baseRef, expect string) (PartSu
 		return none, bad
 	}
 	return PartSubjectSplitDone{Dir: real, Sectioned: stems, Record: partSubjRecord(m, rel, shas, partSubjParts(cut))}, nil
+}
+
+// partSubjInside says whether a directory made at place is under the project root by the names both were asked
+// for: one asked for by another name than the root's is not.
+func partSubjInside(w base.World, dir, place string) bool {
+	stored, root, err := base.PhysicalPathAsked(w.FS, w.Cwd, w.Root)
+	if err != nil {
+		return false
+	}
+	if _, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, dir); err == nil {
+		return strings.HasPrefix(asked, root+"/")
+	}
+	// Dots after a directory that is not there: no name on the way may be another than the stored one.
+	for at := dir; ; at, _ = partDocDirBase(at) {
+		if _, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, at); err == nil && !held {
+			return false
+		}
+		if at == "." || at == "/" {
+			break
+		}
+	}
+	_, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, place)
+	return err == nil && held && root == stored
 }
 
 func partSubjParts(cut map[string]PartDocSplit) map[string][]record.PartSectionRow {

@@ -24,7 +24,25 @@ func init() {
 // link it first becomes the place the link leads to, as the system would take it. So the name still names
 // the file the path leads to, with only the links a `..` crossed followed. "" comes back when a step cannot
 // be looked at, and the file's real name alone decides. A path outside the root comes back absolute.
-func asTyped(w base.World, p string) string {
+func asTyped(w base.World, p string) string { return asTypedBy(w, p, storedPath(w)) }
+
+// resolve is how a path is resolved: storedPath gives every name as its directory holds it, askedPath as
+// it was asked for.
+type resolve func(cwd, p string) (string, error)
+
+func storedPath(w base.World) resolve {
+	return func(cwd, p string) (string, error) { return base.PhysicalPath(w.FS, cwd, p) }
+}
+
+func askedPath(w base.World) resolve {
+	return func(cwd, p string) (string, error) {
+		_, asked, err := base.PhysicalPathAsked(w.FS, cwd, p)
+		return asked, err
+	}
+}
+
+// asTypedBy is asTyped with the way a link a `..` crossed is resolved.
+func asTypedBy(w base.World, p string, by resolve) string {
 	if !strings.HasPrefix(p, "/") {
 		p = strings.TrimRight(w.Cwd, "/") + "/" + p
 	}
@@ -43,7 +61,7 @@ func asTyped(w base.World, p string) string {
 			}
 			if st.IsLink {
 				// Stepping back out of a link leaves from where the link leads.
-				if before, err = base.PhysicalPath(w.FS, "/", before); err != nil {
+				if before, err = by("/", before); err != nil {
 					return ""
 				}
 				steps = strings.Split(strings.Trim(before, "/"), "/")
@@ -58,6 +76,16 @@ func asTyped(w base.World, p string) string {
 		return rel
 	}
 	return p
+}
+
+// namesRetro says whether an artifact is a retro by its name: as the caller gave it, or as phys, the path it
+// leads to, reads from the root, each resolved by the way given.
+func namesRetro(w base.World, phys, artifact string, by resolve) (bool, error) {
+	if IsRetroPath(asTypedBy(w, artifact, by)) {
+		return true, nil
+	}
+	name, err := artifactNameBy(w, phys, artifact, by)
+	return IsRetroPath(name), err
 }
 
 // Check is the verb `provenance check`: every block of one artifact is well-formed, and a required one is
@@ -106,7 +134,7 @@ func Check(w base.World, args []string, opts ...Option) base.Result {
 	// The artifact's path is resolved once, links followed as the system follows them, and that one path is
 	// the file read and judged: a path that steps back out of a linked directory names the file beside the
 	// link's target, which is the one the caller's other tools open.
-	phys, err := base.PhysicalPath(w.FS, w.Cwd, artifact)
+	phys, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, artifact)
 	var st base.Info
 	if err == nil {
 		st, err = w.FS.Stat(phys)
@@ -129,11 +157,20 @@ func Check(w base.World, args []string, opts ...Option) base.Result {
 		return refuse(w, CheckVerb, "%s is not UTF-8 text", artifact)
 	}
 
+	// A retro or a fold residue is known by its name, as the caller gave it or as the file is really
+	// called: reaching one through a link does not take it out of its rule.
+	retro, err := namesRetro(w, phys, artifact, storedPath(w))
+	if err == nil && !retro {
+		// A retro by the names the path, or a link on its way, was asked for by is held to the rule too, also
+		// where the file it ends at was asked for by its stored one.
+		retro, err = namesRetro(w, asked, artifact, askedPath(w))
+	}
+	if err != nil {
+		return refuse(w, CheckVerb, "%s: %v", artifact, err)
+	}
 	ans := decideCheck(checkInput{
 		Schema: s, Path: artifact, Text: text,
-		// A retro or a fold residue is known by its name, as the caller gave it or as the file is really
-		// called: reaching one through a link does not take it out of its rule.
-		Retro:        IsRetroPath(asTyped(w, artifact)) || IsRetroPath(artifactName(w, phys, artifact)),
+		Retro:        retro,
 		Residue:      isResidueName(path.Base(artifact)) || isResidueName(path.Base(phys)),
 		RequireSkill: require, AllowMissing: allow,
 	})

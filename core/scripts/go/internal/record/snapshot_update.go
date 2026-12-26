@@ -127,25 +127,32 @@ func snapshotCombined(res base.Result) string {
 	return string(res.Printed) + string(res.PrintedErr)
 }
 
-// snapshotRootRel is a snapshot's path from the project root, for the conservation rule: by its spelling
-// when that starts with the root, else by its physical path. ok is false for a snapshot outside the root.
-func snapshotRootRel(w base.World, snap string) (rel string, ok bool) {
+// snapshotRootRel is a snapshot's path from the project root, for the conservation rule: by the path as given
+// when that starts with the root, else by its physical path. ok is false for a snapshot outside the root, and
+// for a directory that is not there; any other path that cannot be resolved is an error, not an answer.
+func snapshotRootRel(w base.World, snap string) (rel string, ok bool, err error) {
 	if strings.HasPrefix(snap, w.Root+"/") {
-		return snap[len(w.Root)+1:], true
+		return snap[len(w.Root)+1:], true, nil
 	}
 	dir, err := base.PhysicalPath(w.FS, w.Cwd, filepath.Dir(snap))
+	if base.NothingThere(err) {
+		return "", false, nil
+	}
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	root, err := base.PhysicalPath(w.FS, w.Cwd, w.Root)
+	if base.NothingThere(err) {
+		return "", false, nil
+	}
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	abs := dir + "/" + filepath.Base(snap)
 	if strings.HasPrefix(abs, root+"/") {
-		return abs[len(root)+1:], true
+		return abs[len(root)+1:], true, nil
 	}
-	return "", false
+	return "", false, nil
 }
 
 // readSnapshot reads the snapshot's bytes; exists is false when there is no file.
@@ -283,7 +290,12 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		}
 
 		// The conservation rule, asked only when the candidate lacks a substantive line of the old file.
-		if rel, under := snapshotRootRel(w, r.snap); existed && len(old) > 0 && under && snapshotLostLines(oldLines, lines) > 0 {
+		lost := existed && len(old) > 0 && snapshotLostLines(oldLines, lines) > 0
+		rel, under, err := snapshotRootRel(w, r.snap)
+		if lost && err != nil {
+			return r.refuse(r.snap+": its path from the project root cannot be resolved: "+err.Error(), "")
+		}
+		if lost && under {
 			keep := snapshotSurvivors(staged, oldLines, lines, snapshotSetKeys(call.Ops))
 			if err := end.write(func() error { return w.FS.WriteFile(exempt, keep, 0o644) }); err != nil {
 				return r.refuse("cannot write beside "+r.snap+": "+err.Error(), "")

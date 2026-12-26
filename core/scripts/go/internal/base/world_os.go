@@ -150,7 +150,7 @@ func RealWorld() World {
 		}
 		return true, st.IsDir()
 	}
-	fsys := OSFS(cwd)
+	fsys := osFS{cwd: cwd, seeking: true}
 	override, ok1 := climbed(fsys, cwd, os.Getenv("AI_DLC_PROJECT_ROOT"))
 	entry, ok2 := climbed(fsys, cwd, os.Getenv("AI_DLC_ENTRY_DIR"))
 	project, ok3 := climbed(fsys, cwd, os.Getenv("CLAUDE_PROJECT_DIR"))
@@ -167,7 +167,7 @@ func RealWorld() World {
 		Cwd:    cwd,
 		Pid:    os.Getpid(),
 		Ppid:   os.Getppid(),
-		FS:     OSFS(cwd),
+		FS:     osFS{cwd: cwd, root: root},
 		Run:    OSRunExits(cwd, os.Environ, e),
 		Lock:   OSLockExits(os.Getpid(), OSAlive, e),
 		Env:    os.Getenv,
@@ -187,7 +187,14 @@ func RealWorld() World {
 // OSFS is the real file system, with relative paths taken against cwd.
 func OSFS(cwd string) FS { return osFS{cwd: cwd} }
 
-type osFS struct{ cwd string }
+type osFS struct {
+	cwd     string
+	root    string // the project this file system was made for; "" when it was told of none
+	seeking bool   // made to look for a project root with: no directory is inside a project yet
+}
+
+// project is what PhysicalPath asks about a directory it may not list.
+func (f osFS) project() (root string, seeking bool) { return f.root, f.seeking }
 
 // abs is the path the system is given: p itself when absolute, else against cwd. Nothing is cleaned, so the
 // system resolves it: a ".." after a link climbs from where the link leads, as it does for a command, for
@@ -255,16 +262,29 @@ func (f osFS) Lstat(p string) (Info, error) {
 func (f osFS) Readlink(p string) (string, error) { return os.Readlink(f.abs(p)) }
 
 func (f osFS) ReadDir(p string) ([]string, error) {
-	ents, err := os.ReadDir(f.abs(p))
+	dir, err := os.Open(f.abs(p))
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(ents))
-	for _, e := range ents {
-		names = append(names, e.Name())
+	defer dir.Close()
+	names, err := dir.Readdirnames(-1) // the names alone: no caller is given more
+	if err != nil {
+		return nil, err
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+func (f osFS) namesUntil(p, name string) ([]string, bool, error) {
+	if storedAs(f.abs(p), name) {
+		return nil, true, nil
+	}
+	dir, err := os.Open(f.abs(p))
+	if err != nil {
+		return nil, false, err
+	}
+	defer dir.Close()
+	return readUntil(dir.Readdirnames, name)
 }
 
 // Glob answers in the caller's spelling: a relative pattern gives relative paths. The matching itself joins
@@ -272,14 +292,19 @@ func (f osFS) ReadDir(p string) ([]string, error) {
 // leading plain names to, and each answer is spelled back with those names as the caller wrote them: the
 // answer opens, through this file system, the file that matched. A ".." after a pattern character names
 // no one directory and is refused. A "." or an empty name is matched through and spelled as the shell does.
+// "No match" means that every directory the pattern leads to was listed: one that cannot be is an error.
 func (f osFS) Glob(pattern string) ([]string, error) {
 	plain, rest := globPlain(pattern)
 	if hasDotDot(rest) {
 		return nil, fmt.Errorf("glob %s: a \"..\" after a pattern character names no one directory", pattern)
 	}
 	if rest == "" { // no pattern character: the one name, when it is there
-		if _, err := f.Lstat(pattern); err != nil {
+		_, err := f.Lstat(pattern)
+		if globNothing(err) {
 			return nil, nil
+		}
+		if err != nil {
+			return nil, err
 		}
 		return []string{pattern}, nil
 	}
@@ -290,8 +315,11 @@ func (f osFS) Glob(pattern string) ([]string, error) {
 	switch {
 	case hasDotDot(plain):
 		phys, err := PhysicalPath(f, f.cwd, plain)
+		if globNothing(err) {
+			return nil, nil // no such directory, or a link that leads round to itself: nothing matches under it
+		}
 		if err != nil {
-			return nil, nil // no such directory, or one that cannot be walked: nothing matches under it
+			return nil, err // a directory that may be there and cannot be resolved: not "no match"
 		}
 		base = phys
 	case rooted:
@@ -311,8 +339,11 @@ func (f osFS) Glob(pattern string) ([]string, error) {
 			match = append(match, n)
 		}
 	}
-	got, err := filepath.Glob(globQuote(base) + strings.Join(match, "/"))
+	got, err := globWalk(base, match)
 	if err != nil {
+		return nil, err
+	}
+	if got, err = globDirs(got, pattern); err != nil {
 		return nil, err
 	}
 	head := ""
@@ -320,13 +351,17 @@ func (f osFS) Glob(pattern string) ([]string, error) {
 		head = plain + "/"
 	}
 	var out []string
-	for _, g := range globDirs(got, pattern) {
+	for _, g := range got {
 		found := strings.Split(strings.TrimRight(strings.TrimPrefix(g, base), "/"), "/")
 		if len(found) != len(match) {
 			continue
 		}
 		if names[len(names)-1] == "." { // a last "." is a directory's own name: a file has none
-			if st, err := os.Stat(g); err != nil || !st.IsDir() {
+			dir, err := globIsDir(g)
+			if err != nil {
+				return nil, err
+			}
+			if !dir {
 				continue
 			}
 		}
@@ -346,6 +381,64 @@ func (f osFS) Glob(pattern string) ([]string, error) {
 	return out, nil
 }
 
+// globNothing: nothing is at the path, or a link there leads round to itself, which no pattern matches through.
+func globNothing(err error) bool { return NothingThere(err) || errors.Is(err, linkLoop) }
+
+// globWalk lists each directory a pattern leads to and matches its names, one name of the pattern at a time.
+// base is a path taken as it is, "" or ending in a slash. A directory that is there and cannot be listed is
+// an error, as it may hold a match; filepath.Glob passes over it.
+func globWalk(base string, match []string) ([]string, error) {
+	if _, err := filepath.Match(strings.Join(match, "/"), ""); err != nil {
+		return nil, err
+	}
+	at := []string{base}
+	for i, m := range match {
+		var next []string
+		for _, dir := range at {
+			open := dir
+			if open == "" {
+				open = "."
+			}
+			st, err := os.Stat(open)
+			if err != nil && !globNothing(err) {
+				return nil, err
+			}
+			if err != nil || !st.IsDir() {
+				continue
+			}
+			ents, err := os.ReadDir(open)
+			if err != nil && !globNothing(err) {
+				return nil, err
+			}
+			for _, e := range ents {
+				ok, err := filepath.Match(m, e.Name())
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					continue
+				}
+				name := dir + e.Name()
+				if i < len(match)-1 {
+					name += "/"
+				}
+				next = append(next, name)
+			}
+		}
+		at = next
+	}
+	return at, nil
+}
+
+// globIsDir says whether a match is a directory, through a link too.
+func globIsDir(p string) (bool, error) {
+	st, err := os.Stat(p)
+	if err != nil && !globNothing(err) {
+		return false, err
+	}
+	return err == nil && st.IsDir(), nil
+}
+
 // globSqueeze drops each "." and each empty name from a path, which never changes the file it names.
 func globSqueeze(p string) string {
 	var keep []string
@@ -362,17 +455,21 @@ func globSqueeze(p string) string {
 
 // globDirs: a pattern that ends in a slash matches directories only (a link to one is one), and each
 // answer ends in the slash, as the shell's does. Any other pattern's matches are given back as they are.
-func globDirs(matches []string, pattern string) []string {
+func globDirs(matches []string, pattern string) ([]string, error) {
 	if !strings.HasSuffix(pattern, "/") {
-		return matches
+		return matches, nil
 	}
 	out := matches[:0]
 	for _, g := range matches {
-		if st, err := os.Stat(g); err == nil && st.IsDir() {
+		dir, err := globIsDir(g)
+		if err != nil {
+			return nil, err
+		}
+		if dir {
 			out = append(out, strings.TrimRight(g, "/")+"/")
 		}
 	}
-	return out
+	return out, nil
 }
 
 func hasDotDot(p string) bool {
@@ -384,11 +481,6 @@ func hasDotDot(p string) bool {
 	return false
 }
 
-// globQuote is a path as a pattern that matches only itself.
-func globQuote(p string) string {
-	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(p)
-}
-
 // climbed is a path of the environment that names a root, with any ".." in it taken as the system takes
 // it. One with no ".." is left as spelled. One with a ".." that does not resolve names no directory: ok is
 // false, and it is never read as the directory its text would name.
@@ -396,7 +488,7 @@ func climbed(fsys FS, cwd, p string) (got string, ok bool) {
 	if !hasDotDot(p) {
 		return p, true
 	}
-	got, err := PhysicalPath(fsys, cwd, p)
+	_, got, err := PhysicalPathAsked(fsys, cwd, p)
 	return got, err == nil
 }
 
@@ -1088,4 +1180,14 @@ func (f osFS) ReadTail(p string, max int64) ([]byte, error) {
 		return nil, err
 	}
 	return tailFromWholeLine(buf[:n]), nil
+}
+
+// The system's own words for a file where a directory was asked for, and for a link that leads round to itself.
+var notADirectory, linkLoop error = syscall.ENOTDIR, syscall.ELOOP
+
+// NothingThere says whether an error of the resolver, or of the file system, means that nothing is at the
+// path: a name on the way is not there, or a file stands where a directory was asked for. Every other error,
+// a link loop included, leaves open what is there, and a caller refuses on it.
+func NothingThere(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, notADirectory)
 }

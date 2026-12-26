@@ -136,7 +136,7 @@ func partDiffNarrowFrom(w base.World, wt, from, sha, prior string, files []partD
 	top := partDiffGit(w, dir, "rev-parse", "--show-toplevel")
 	topDir, err := "", error(nil)
 	if top.Err == nil && top.Exit == 0 {
-		topDir, err = base.PhysicalPath(w.FS, w.Cwd, partDiffText(top.Stdout))
+		_, topDir, err = base.PhysicalPathAsked(w.FS, w.Cwd, partDiffText(top.Stdout))
 	}
 	if topDir == "" || err != nil {
 		return stop(1, "--narrow-from file %s is not inside a git work tree, so the manifest cannot record it repo-relative", abs)
@@ -185,7 +185,8 @@ func partDiffAncestor(w base.World, wt, a, b string) int {
 // partDiffReal is the physical path a caller's words lead to, as the system opens them: a ".." after a link is
 // taken from where the link leads. The World's own calls take it as text and open another file, so every path a
 // caller names goes through here once. ok is false when no program could open it. With toMake the path is a
-// directory to be made, and a missing part of it is taken as made.
+// directory to be made, and a missing part of it is taken as made. Every name in it is as it was asked for: a
+// partition asked for by another name than the stored one is another partition.
 func partDiffReal(w base.World, p string, toMake bool) (at string, ok bool) {
 	if p == "" {
 		return "", false
@@ -213,7 +214,7 @@ func partDiffReal(w base.World, p string, toMake bool) (at string, ok bool) {
 		st, err := w.FS.Stat(next)
 		switch {
 		case err == nil:
-			if at, err = base.PhysicalPath(w.FS, w.Cwd, next); err != nil {
+			if _, at, err = base.PhysicalPathAsked(w.FS, w.Cwd, next); err != nil {
 				return "", false
 			}
 			at, isDir = strings.TrimSuffix(at, "/"), st.IsDir

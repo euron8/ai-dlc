@@ -35,12 +35,14 @@ func CauseOf(err error) string {
 // place is a state directory as the reads and the appends see it.
 type place struct {
 	exists bool
-	phys   string            // the directory with no link in it
-	name   string            // its last name as spelled: what a row's path starts with
-	root   string            // the physical form of its spelled parent: a row's root
-	world  base.World        // the caller's, with Root set so that record finds this directory's ledger
-	asked  string            // the directory as it was named, made absolute: what a file spelled under it starts with
-	dirs   map[string]string // a row directory and where it leads, "" for one that does not resolve; read once each
+	phys   string         // the directory with no link in it, each name as its directory holds it
+	named  string         // the same directory with each name as it was asked for
+	name   string         // its last name as spelled: what a row's path starts with
+	root   string         // the physical form of its spelled parent: a row's root
+	rootAs string         // the same root with each name as it was asked for
+	world  base.World     // the caller's, with Root set so that record finds this directory's ledger
+	asked  string         // the directory as it was named, made absolute: what a file spelled under it starts with
+	dirs   map[string]led // a row's directory, or file, and where it leads; read once each
 }
 
 // absolute is a path as World.FS is given it: taken against the working directory and nothing else, so the
@@ -78,7 +80,7 @@ func stateOf(w base.World, state string) (place, error) {
 	abs := absolute(w, state)
 	parent, name := splitPath(abs)
 	if name == "." || name == ".." { // named by a step out of a directory: the directory the system resolves
-		at, err := base.PhysicalPath(w.FS, w.Cwd, abs)
+		_, at, err := base.PhysicalPathAsked(w.FS, w.Cwd, abs) // its last name is judged below as it was asked for
 		if err != nil {
 			return place{}, fault(CauseEnvironment, "the state directory %s does not resolve: %v", state, err)
 		}
@@ -88,7 +90,7 @@ func stateOf(w base.World, state string) (place, error) {
 	if name != record.OutputName {
 		return place{}, fault(CauseUsage, "the state directory %s is not named %s, so its write ledger cannot be found", state, record.OutputName)
 	}
-	p := place{name: name, world: w, asked: abs, dirs: map[string]string{}}
+	p := place{name: name, world: w, asked: abs, dirs: map[string]led{}}
 	info, err := w.FS.Stat(abs)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -99,15 +101,15 @@ func stateOf(w base.World, state string) (place, error) {
 	default:
 		p.exists = true
 	}
-	root, err := base.PhysicalPath(w.FS, w.Cwd, parent)
+	root, rootNamed, err := base.PhysicalPathAsked(w.FS, w.Cwd, parent)
 	if err != nil {
 		return place{}, fault(CauseEnvironment, "the directory holding %s does not resolve: %v", state, err)
 	}
-	p.root = root
+	p.root, p.rootAs = root, rootNamed
 	p.world.Root = root
-	p.phys = strings.TrimRight(root, "/") + "/" + name
+	p.phys, p.named = strings.TrimRight(root, "/")+"/"+name, strings.TrimRight(rootNamed, "/")+"/"+name
 	if p.exists {
-		if p.phys, err = base.PhysicalPath(w.FS, w.Cwd, abs); err != nil {
+		if p.phys, p.named, err = base.PhysicalPathAsked(w.FS, w.Cwd, abs); err != nil {
 			return place{}, fault(CauseEnvironment, "the state directory %s does not resolve: %v", state, err)
 		}
 	}
@@ -138,26 +140,33 @@ func ledger(p place) ([]record.ArtifactRow, error) {
 // among the directories after one that does not exist: the system climbs out of no such directory, and a
 // path kept as named with a ".." in it would be judged under a directory it is not in.
 func physicalFile(w base.World, file string) (string, error) {
+	phys, _, err := physicalNamed(w, file)
+	return phys, err
+}
+
+// physicalNamed is physicalFile, and gives beside it the same path with each name as it was asked for. A
+// comparison that lets a file through when two paths are equal reads named; one that refuses reads phys.
+func physicalNamed(w base.World, file string) (phys, named string, err error) {
 	dir, rest := splitPath(absolute(w, file))
 	for {
-		d, err := base.PhysicalPath(w.FS, w.Cwd, dir)
+		d, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, dir)
 		if err == nil {
-			at := strings.TrimRight(d, "/") + "/" + rest
+			at, named := strings.TrimRight(d, "/")+"/"+rest, strings.TrimRight(asked, "/")+"/"+rest
 			if rest != "" && rest != "." && rest != ".." && !strings.Contains(rest, "/") {
 				// Its directory exists: the last name is base's to give, as it gives every other one.
-				if named, err := base.PhysicalFile(w.FS, w.Cwd, at); err == nil {
-					return named, nil
+				if at, err = base.PhysicalFile(w.FS, w.Cwd, at); err != nil {
+					return "", "", err
 				}
 			}
-			return at, nil
+			return at, named, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) || dir == "/" || dir == "." {
-			return "", err
+			return "", "", err
 		}
 		var name string
 		dir, name = splitPath(dir)
 		if name == ".." {
-			return "", fmt.Errorf("%q after a directory that does not exist: %w", name, err)
+			return "", "", fmt.Errorf("%q after a directory that does not exist: %w", name, err)
 		}
 		if name != "." { // a "." names the directory it stands in, there or not
 			rest = name + "/" + rest

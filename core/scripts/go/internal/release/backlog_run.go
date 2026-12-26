@@ -104,11 +104,11 @@ func backlogWorkRoot(w base.World, common string) (string, error) {
 	if tmp == "" {
 		tmp = "/tmp"
 	}
-	p, err := base.PhysicalPath(w.FS, w.Cwd, tmp)
+	p, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, tmp)
 	if err != nil {
 		return "", fmt.Errorf("the temporary directory %s cannot be resolved: %v", tmp, err)
 	}
-	for _, part := range strings.Split(p, "/") {
+	for _, part := range strings.Split(p+"/"+asked, "/") {
 		if part == ".git" {
 			return "", fmt.Errorf("the temporary directory %s is inside a git directory; no receipt is run there", p)
 		}

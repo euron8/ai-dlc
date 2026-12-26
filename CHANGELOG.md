@@ -19,6 +19,18 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1442.0] - 2026-12-25
+
+### The Go path resolver returns every existing name as its directory holds it; nothing calls it yet (BL-1450)
+
+- For a project with AI/DLC installed: nothing changes in what runs. No step, role, hook or setting names the Go source under `scripts/ai-dlc/go/`, and no script calls it.
+- What changed: `base.PhysicalPath`, `base.PhysicalNew` and `base.PhysicalFile` return every existing name as its directory holds it; a name that is not there is kept as given. What cannot be resolved is refused: two entries of one directory that are one file, asked for by neither stored name; a directory of the project that may be entered and not listed. A directory above or outside the project that cannot be listed is kept as given.
+- Callers in `base`, `prov`, `record`, `shard`, `derive`, `seal` and `hooks` now refuse when a name cannot be resolved, where they read it as absent, as not theirs, or as the path given. A pattern through a directory that cannot be listed is an error, not "no match", and a pass directory is refused when git cannot say whether the round before is committed.
+- Added names in `base`: `PhysicalPathAsked` and `PhysicalPathHeld` give a caller the path as it was asked for, `NothingThere` says whether an error means that nothing is at a path, and `EraOpenRead` is `EraOpen` with the error it met. `derive.LiveGate` returns an error as well as the gate. Every landed caller that compares a resolved path with another was checked; none accepts what it refused before, and some refuse what they accepted (listed in the entry).
+- The Go seal judges a file once by its names as asked for and once by its names as stored, and the stricter answer stands. It also refuses a file that the newest row, read as the file was asked for, does not fit, whatever a newer row under another name of the same tree says, as the shell seal does.
+- The Go advisor guard refuses a write through a link that cannot be resolved, whatever the link is called, unless its links only lead round, and judges the last name of a file as it is stored and as it was asked for.
+- Cost: the stored name of every existing name of a path is looked up. On macOS the system is asked for it and the directory is read only when that does not settle it. The tests of package `seal` took 37 s in the last whole run and 61 s in an earlier one, 10 s before; part of that is added rows.
+
 ## [0.1441.0] - 2026-12-25
 
 ### The three guards on shell commands are built in Go: the foreground budget, the commit while a teammate works, the advisor before an irreversible act; nothing calls them yet (BL-1439)

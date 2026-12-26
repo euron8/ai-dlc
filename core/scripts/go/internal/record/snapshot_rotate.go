@@ -75,16 +75,35 @@ func SnapshotRotate(w base.World, args []string) base.Result {
 			return base.Result{Exit: 2}
 		}
 	}
-	absorb := ""
-	if r.snapshot != "" {
-		absorb = r.physical(r.snapshot)
+	// Which files the paths lead to decides what may be written, so a path that cannot be resolved is refused.
+	var stuck error
+	physical := func(p string) (got, asked string) {
+		got, asked, err := r.physical(p)
+		if err != nil && stuck == nil {
+			stuck = err
+		}
+		return got, asked
 	}
-	if one, other := snapshotRotateSameFile(r.physical(r.history), r.physical(r.archive), absorb); one != "" {
+	dir := filepath.Dir(r.history)
+	history, _ := physical(r.history)
+	archive, _ := physical(r.archive)
+	// The two directories are compared by the names they were asked for: a directory asked for by another name
+	// than the history's is not taken as the same one.
+	_, inDir := physical(snapshotRotateDirAsked(a.History, r.history))
+	absorb, absorbDir := "", inDir
+	if r.snapshot != "" {
+		absorb, _ = physical(r.snapshot)
+		_, absorbDir = physical(snapshotRotateDirAsked(a.Absorb, r.snapshot))
+	}
+	if stuck != nil {
+		fmt.Fprintf(w.Stderr, "%s: a file named cannot be resolved: %v. Nothing written.\n", SnapshotRotateVerb, stuck)
+		return base.Result{Exit: 2}
+	}
+	if one, other := snapshotRotateSameFile(history, archive, absorb); one != "" {
 		fmt.Fprintf(w.Stderr, "%s: %s names the same file as %s (history %s, archive %s). Nothing written.\n", SnapshotRotateVerb, one, other, r.history, r.archive)
 		return base.Result{Exit: 2}
 	}
-	dir := filepath.Dir(r.history)
-	if r.snapshot != "" && r.physical(filepath.Dir(r.snapshot)) != r.physical(dir) {
+	if absorbDir != inDir {
 		return r.refuse("--absorb names a file outside the history's directory: %s is not in %s, so the lock beside the history would not cover it. "+
 			"Nothing written. Name the snapshot beside the history and re-run.", r.snapshot, dir)
 	}
@@ -111,12 +130,22 @@ func SnapshotRotate(w base.World, args []string) base.Result {
 	return r.write(p)
 }
 
-// physical is a path with every link resolved; a path whose directory does not exist yet is its own.
-func (r snapshotRotation) physical(p string) string {
-	if got, err := base.PhysicalPath(r.w.FS, r.w.Cwd, p); err == nil {
-		return got
+// snapshotRotateDirAsked is the directory of a file as the caller asked for it, or of the default when none was.
+func snapshotRotateDirAsked(asked, file string) string {
+	if asked == "" {
+		return filepath.Dir(file)
 	}
-	return p
+	return dirAsNamed(asked)
+}
+
+// physical is a path with every link resolved, and beside it the same with every name as it was asked for; a
+// path whose directory does not exist yet is its own. Any other path that cannot be resolved is an error.
+func (r snapshotRotation) physical(p string) (got, asked string, err error) {
+	got, asked, err = base.PhysicalPathAsked(r.w.FS, r.w.Cwd, p)
+	if base.NothingThere(err) {
+		return p, p, nil
+	}
+	return got, asked, err
 }
 
 func (r snapshotRotation) isDir(p string) bool {
@@ -269,7 +298,10 @@ func (r snapshotRotation) write(p snapshotRotatePlan) base.Result {
 	if len(p.snapshot) > 0 {
 		err := r.same(r.snapshot, p.snapshot)
 		if err == nil { // through a link to the file itself, so the link stays one
-			err = r.w.FS.WriteFile(r.physical(r.snapshot), nil, p.snapshotMode)
+			var file string
+			if file, _, err = r.physical(r.snapshot); err == nil {
+				err = r.w.FS.WriteFile(file, nil, p.snapshotMode)
+			}
 		}
 		if err != nil {
 			return r.refuse("%s was appended to the archive %s but is NOT emptied: %v. It still holds all of its content; do not write over it as if it were empty. "+

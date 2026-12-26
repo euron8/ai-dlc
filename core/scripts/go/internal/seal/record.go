@@ -50,18 +50,20 @@ func Record(w base.World, state, program, sha, file string) (Recorded, error) {
 	if err != nil || rec.Status != "" {
 		return rec, err
 	}
-	phys, err := physicalFile(w, file)
+	phys, named, err := physicalNamed(w, file)
 	if err != nil {
 		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed: %v", file, err)
 	}
-	rel, ok := under(phys, p.phys)
+	// The row carries the names the file was asked for: under the stored ones it would replace a row that
+	// refuses the file.
+	rel, ok := under(named, p.named)
 	if !ok {
 		return notRecorded("%s is not under the state directory %s", file, state), nil
 	}
 	if _, have, _ := hashFile(w, phys); have != sha {
 		return Recorded{Status: RecordMoved, Have: have}, nil
 	}
-	return appendRow(p, programSeal(p.name+"/"+rel, p.root, program, sha, ""))
+	return appendRow(p, programSeal(p.name+"/"+rel, p.rootAs, program, sha, ""))
 }
 
 // RecordReview appends one program row for a review shard that ReviewLocate has placed, under the same rule
@@ -75,17 +77,18 @@ func RecordReview(w base.World, state, program, sha string, loc ReviewPlace) (Re
 	if err != nil || rec.Status != "" {
 		return rec, err
 	}
-	if !SealedReview(loc.Rel) {
+	if !SealedReview(loc.Rel) || loc.storedOnly {
 		return notRecorded("%s is %s under its worktree root, which is no review shard", loc.File, loc.Rel), nil
 	}
-	if main, err := base.PhysicalPath(w.FS, w.Cwd, loc.State); err != nil || main != p.phys {
+	if _, main, err := base.PhysicalPathAsked(w.FS, w.Cwd, loc.State); err != nil || main != p.named {
 		return Recorded{}, fault(CauseUsage, "%s is a review shard whose ledger is under %s, not under %s; no row was recorded", loc.File, loc.State, state)
 	}
 	data, have, _ := hashFile(w, loc.File)
 	if have != sha {
 		return Recorded{Status: RecordMoved, Have: have}, nil
 	}
-	return appendRow(p, programSeal(loc.Rel, loc.Top, program, sha, reviewBodyHash(data)))
+	rel, top := loc.asked()
+	return appendRow(p, programSeal(rel, top, program, sha, reviewBodyHash(data)))
 }
 
 // RecordTool appends the row for a write an agent's or the session's tool made, when the file is in one of
@@ -112,22 +115,24 @@ func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err erro
 		return notRecorded("%s names a directory, and no tool writes one", t.FilePath), nil
 	}
 	if !strings.HasPrefix(file, "/") {
-		file = strings.TrimRight(p.root, "/") + "/" + file // the project the state directory resolves into
+		file = strings.TrimRight(p.rootAs, "/") + "/" + file // the project the state directory resolves into
 	}
 	// One path decides everything: the file with no link in its directory, which is the file the tool's
 	// write reached and the path `seal check` looks a row up by. Its bytes are hashed, the sealed set is
-	// judged on it and the row carries it. A path spelled through a link is recorded as the file it is.
-	phys, perr := physicalFile(w, file)
+	// judged on it and the row carries it. A path spelled through a link is recorded as the file it is. Every
+	// name is taken as it was asked for: a row under the stored names of a file asked for by others would
+	// replace one that refuses it.
+	phys, named, perr := physicalNamed(w, file)
 	if perr != nil {
 		if errors.Is(perr, fs.ErrNotExist) {
 			return notRecorded("%s cannot be placed: %v", t.FilePath, perr), nil
 		}
 		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed, so no seal row was taken: %v", t.FilePath, perr)
 	}
-	if looksReview(phys) {
-		return recordToolReview(w, p, phys, t)
+	if looksReview(phys) || looksReview(named) {
+		return recordToolReview(w, p, file, t)
 	}
-	rel, root, ok := normPath(phys, p.name, p.phys)
+	rel, root, ok := normPath(named, p.name, p.named)
 	if !ok || !Sealed(rel[len(p.name)+1:]) {
 		return notRecorded("%s is not under seal", t.FilePath), nil
 	}
@@ -135,25 +140,29 @@ func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err erro
 	if have == "" {
 		return notRecorded("%s cannot be read", phys), nil
 	}
-	if _, own := under(phys, p.phys); own {
-		root = p.root // the session's own state directory: the root Record gives and Check looks under
+	if _, own := under(named, p.named); own {
+		root = p.rootAs // the session's own state directory: the root Record gives and Check looks under
 	}
 	return appendRow(p, toolSeal(rel, toolRoot(root), t, have, ""))
 }
 
 func recordToolReview(w base.World, p place, file string, t ToolWrite) (Recorded, error) {
-	loc, err := ReviewLocate(w, file)
+	loc, unresolved, err := reviewLocate(w, file)
+	if unresolved {
+		return Recorded{}, err
+	}
 	if err != nil {
 		return notRecorded("%v", err), nil
 	}
-	if !SealedReview(loc.Rel) {
+	if !SealedReview(loc.Rel) || loc.storedOnly {
 		return notRecorded("%s is not under seal", t.FilePath), nil
 	}
 	data, have, _ := hashFile(w, loc.File)
 	if have == "" {
 		return notRecorded("%s cannot be read", file), nil
 	}
-	return appendRow(p, toolSeal(loc.Rel, loc.Top, t, have, reviewBodyHash(data)))
+	rel, top := loc.asked()
+	return appendRow(p, toolSeal(rel, top, t, have, reviewBodyHash(data)))
 }
 
 // runRecord is `seal record <program> <sha256> <file>`: exit 0 one row appended, 1 the bytes on disk are
@@ -168,7 +177,7 @@ func runRecord(w base.World, args []string) base.Result {
 	state := record.OutputDir(w)
 	rec, err := Record(w, state, program, sha, file)
 	if err == nil && rec.Status == RecordNotRecorded {
-		if phys, perr := physicalFile(w, file); perr == nil && looksReview(phys) {
+		if phys, named, perr := physicalNamed(w, file); perr == nil && (looksReview(phys) || looksReview(named)) {
 			var loc ReviewPlace
 			if loc, err = ReviewLocate(w, file); err == nil {
 				rec, err = RecordReview(w, state, program, sha, loc)

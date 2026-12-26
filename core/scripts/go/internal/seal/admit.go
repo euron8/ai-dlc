@@ -47,15 +47,15 @@ func admitOne(w base.World, b books, file string) (Admission, error) {
 	// comparison says is of the sealed set.
 	logical, climbs := plainSpelling(absolute(w, file))
 	if climbs {
-		opened, err := physicalFile(w, file)
+		phys, opened, err := physicalNamed(w, file)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return Admission{}, fault(CauseEnvironment, "%s cannot be placed, so its marker cannot be judged: %v", file, err)
 		}
 		if err != nil {
 			return noDir, nil
 		}
-		if named, nerr := physicalFile(w, logical); nerr != nil || named != opened {
-			sealed := readsSealed(logical) || readsSealed(opened)
+		if _, named, nerr := physicalNamed(w, logical); nerr != nil || named != opened {
+			sealed := readsSealed(logical) || readsSealed(opened) || readsSealed(phys)
 			if !sealed {
 				// The file the system opens is asked, as it was named: the text names another.
 				j, err := b.judge(w, file, file)
@@ -125,7 +125,7 @@ func admitOne(w base.World, b books, file string) (Admission, error) {
 type judged struct {
 	spelled  string // the state directory the path is spelled under, when it reads as a sealed file there
 	named    bool   // that directory carries the name the ledger is found by
-	state    string // the first state directory that says the file is of the sealed set
+	state    string // the first state directory that says the file, as it was asked for, is of the sealed set
 	status   string // the worst answer: StatusMismatch, StatusMatch, StatusNone; StatusUnsealed when none says sealed
 	text     string // with StatusMismatch: the comparison's sentence
 	unplaced bool   // a state directory says the file is of its sealed set and cannot look its rows up
@@ -186,10 +186,14 @@ func (b books) judge(w base.World, logical, given string) (judged, error) {
 		_, name := splitPath(state)
 		j.spelled, j.named = state, name == record.OutputName
 	}
-	crossed, readings := statesCrossed(w, given)
+	crossed, readings, err := statesCrossed(w, given)
+	if err != nil {
+		return j, fault(CauseEnvironment, "%s cannot be followed to the file it opens: %v", given, err)
+	}
 	states := append(append(statesSpelled(logical), record.OutputDir(w)), crossed...)
 	seen := map[string]bool{}
 	rank := map[string]int{StatusUnsealed: 0, StatusNone: 1, StatusMatch: 2, StatusMismatch: 3}
+	stored := "" // the first one that says so by the file's stored names alone
 	ask := func(state, file string) error {
 		k := b.open(w, state)
 		if k.err != nil {
@@ -199,14 +203,17 @@ func (b books) judge(w base.World, logical, given string) (judged, error) {
 			return nil
 		}
 		seen[k.p.asked+"\x00"+file] = true
-		seal, placed, err := checkOne(w, k.p, k.load, file)
+		seal, s, err := checkOne(w, k.p, k.load, file)
 		if err != nil || seal.Status == StatusUnsealed {
 			return err
 		}
-		if j.state == "" {
+		if j.state == "" && s.views[asAsked].sealed {
 			j.state = state
 		}
-		if !placed {
+		if stored == "" {
+			stored = state
+		}
+		if !s.placed {
 			j.unplaced = true
 		}
 		if rank[seal.Status] > rank[j.status] {
@@ -225,6 +232,9 @@ func (b books) judge(w base.World, logical, given string) (judged, error) {
 				return j, err
 			}
 		}
+	}
+	if j.state == "" {
+		j.state = stored
 	}
 	if j.state == "" {
 		j.state = states[0]
@@ -251,10 +261,17 @@ func statesSpelled(logical string) []string {
 // in a target included. A name the path climbs out of again is one of them, and so is every such
 // directory above the file the system opens. Each name is taken as base gives it for what is there.
 // readings is the path as it reads each time a link on the way is replaced by the link's target: the same
-// file, spelled as the link spells it.
-func statesCrossed(w base.World, p string) (out, readings []string) {
-	var walk func(p, rest string, depth int)
-	walk = func(p, rest string, depth int) {
+// file, spelled as the link spells it. The walk ends where nothing is there; a name that cannot be read for
+// any other reason is an error, as a state directory may stand behind it.
+func statesCrossed(w base.World, p string) (out, readings []string, err error) {
+	quiet := func(err error) error {
+		if base.NothingThere(err) {
+			return nil
+		}
+		return err
+	}
+	var walk func(p, rest string, depth int) error
+	walk = func(p, rest string, depth int) error {
 		cur := ""
 		parts := strings.Split(p, "/")
 		for i, part := range parts {
@@ -264,15 +281,19 @@ func statesCrossed(w base.World, p string) (out, readings []string) {
 			next := cur + "/" + part
 			st, err := w.FS.Lstat(next)
 			if err != nil {
-				return
+				return quiet(err)
 			}
-			at := next
-			if named, err := base.PhysicalFile(w.FS, w.Cwd, next); err == nil {
-				at = strings.TrimRight(named, "/")
+			at, err := base.PhysicalFile(w.FS, w.Cwd, next)
+			if err != nil {
+				return quiet(err)
 			}
-			if _, name := splitPath(at); name == record.OutputName {
-				if info, err := w.FS.Stat(at); err == nil && info.IsDir {
-					out = append(out, at)
+			if _, name := splitPath(at); name == record.OutputName || part == record.OutputName {
+				state := at
+				if name != record.OutputName {
+					state = next // the ledger is found by the name it was asked for
+				}
+				if info, err := w.FS.Stat(state); err == nil && info.IsDir {
+					out = append(out, state)
 				}
 			}
 			if !st.IsLink {
@@ -280,24 +301,30 @@ func statesCrossed(w base.World, p string) (out, readings []string) {
 				continue
 			}
 			to, err := w.FS.Readlink(next)
-			if err != nil || depth >= 40 {
-				return
+			if err != nil {
+				return quiet(err)
+			}
+			if depth >= 40 {
+				return errors.New("it passes through more than 40 links")
 			}
 			if !strings.HasPrefix(to, "/") {
 				to = cur + "/" + to
 			}
 			tail := strings.Join(append(parts[i+1:len(parts):len(parts)], rest), "/")
 			readings = append(readings, strings.TrimRight(to+"/"+tail, "/"))
-			walk(to, tail, depth+1)
+			if err := walk(to, tail, depth+1); err != nil {
+				return err
+			}
 			d, err := base.PhysicalPath(w.FS, w.Cwd, next)
 			if err != nil {
-				return
+				return quiet(err)
 			}
 			cur = strings.TrimRight(d, "/")
 		}
+		return nil
 	}
-	walk(absolute(w, p), "", 0)
-	return out, readings
+	err = walk(absolute(w, p), "", 0)
+	return out, readings, err
 }
 
 // admitSealed judges a marker that carries sha=: the body above it, then the file against its seal row.

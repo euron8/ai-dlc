@@ -5,7 +5,8 @@
 // base; record; seal, prov, steer, shard; derive; round; checks; state; gate; hooks; push, update, release.
 //
 // Two tests in this package hold the module to its shape. TestOnlyWorldTouchesOutside fails when a file
-// other than world_os.go (tests and the test kit aside) reaches the operating system directly.
+// other than world_os.go and world_names_darwin.go (tests and the test kit aside) reaches the operating
+// system directly.
 // TestDecideTakesNoWorld fails when a *_decide.go file names the World or the file system type: a decision
 // function takes data and returns data.
 package base

@@ -41,7 +41,8 @@ func TranscriptLocate(w base.World, sessionID string) (string, error) {
 		readable = append(readable, m)
 	}
 	dirs := []string{w.Root}
-	if real, err := base.PhysicalPath(w.FS, w.Cwd, w.Root); err == nil {
+	// Asked for by another name, the root does not vouch for the stored name: its real path is then no candidate.
+	if real, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, w.Root); err == nil && held {
 		dirs = append(dirs, real)
 	}
 	if common, err := GitCommonDir(w, w.Root); err == nil {

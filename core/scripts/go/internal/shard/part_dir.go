@@ -64,14 +64,38 @@ func PartDir(w base.World, artifact, pass, sprint string, existing bool) (string
 		if !partDocIsDir(w, dir) {
 			return "", partDocState("pass %d has no shard dir at %s; --existing resumes a dispatched pass and creates nothing", a.pass, s.as(dir))
 		}
-	} else if bad := partDirOpen(w, a, s); bad != nil {
-		return "", bad
+	} else {
+		// A pass that could not be resolved once made is refused before anything is made.
+		if !partDirResolves(w, dir) {
+			return "", partDocCannot("cannot resolve %s", s.as(dir))
+		}
+		if bad := partDirOpen(w, a, s); bad != nil {
+			return "", bad
+		}
 	}
 	got, err := partDocPhysicalDir(w, dir)
 	if err != nil {
 		return "", partDocCannot("cannot resolve %s", s.as(dir))
 	}
 	return got, nil
+}
+
+// partDirResolves says whether a directory made at dir could be resolved afterwards: the deepest directory
+// above it that is there resolves, and can be listed. dir is absolute.
+func partDirResolves(w base.World, dir string) bool {
+	up := strings.TrimRight(dir, "/")
+	for up != "" && !partDocIsDir(w, up) {
+		up, _ = partDocDirBase(up)
+		up = strings.TrimRight(up, "/")
+	}
+	if up == "" {
+		return true
+	}
+	if _, err := base.PhysicalPath(w.FS, w.Cwd, up); err != nil {
+		return false
+	}
+	_, err := w.FS.ReadDir(up)
+	return err == nil
 }
 
 // partDirPlace is an absolute path with no link above its last name, which stays as it is spelled. A last
@@ -95,20 +119,38 @@ func partDirPlace(w base.World, p string) (string, *PartDocRefusal) {
 // own, or the one beside the repository's common git directory, where the write ledger is kept.
 func partDirState(w base.World, a partDirAsk) (string, *PartDocRefusal) {
 	near, _ := partDocDirBase(a.path)
+	held := "" // the deepest directory that cannot be resolved, for a reason other than not being there
 	for {
-		if p, err := partDocPhysicalDir(w, near); err == nil || near == "/" {
+		p, err := partDocPhysicalDir(w, near)
+		if err == nil || near == "/" {
 			near = p
 			break
 		}
+		if base.NothingThere(err) {
+			held = "" // nothing is there, or a file: no directory lies below it
+		} else if held == "" {
+			held = near
+		}
 		near, _ = partDocDirBase(near)
 	}
-	top := partDirTop(w, near)
+	if held != "" {
+		return "", partDocCannot("cannot resolve %s", held)
+	}
+	top, bad := partDirTop(w, near)
+	if bad != nil {
+		return "", bad
+	}
+	if top == "" && partDirUnderGit(w, near) {
+		return "", partDocCannot("git cannot name the repository that holds %s", near)
+	}
 	if a.state != "" {
 		if top == "" {
 			return a.state, nil
 		}
 		parent, _ := partDocDirBase(a.state)
-		if p, err := partDocPhysicalDir(w, parent); err == nil {
+		// The parent is taken as the repository's only when it was asked for by its stored names: one
+		// asked for by other names stays as given, and is no checkout's own.
+		if p, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, parent); err == nil && held && partDocIsDir(w, p) {
 			parent = p
 		}
 		return a.state, a.owned(parent, top)
@@ -123,24 +165,32 @@ func partDirState(w base.World, a partDirAsk) (string, *PartDocRefusal) {
 }
 
 // partDirTop is the directory that holds the repository's common git directory: the main checkout, also for a
-// linked worktree. "" when there is no repository.
-func partDirTop(w base.World, near string) string {
+// linked worktree. "" when there is no repository; one whose directory cannot be resolved is refused.
+func partDirTop(w base.World, near string) (string, *PartDocRefusal) {
 	common, _ := partDocGitLine(w, near, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if !strings.HasPrefix(common, "/") { // a git too old for the option answers from near
 		got, ok := partDocGitLine(w, near, "rev-parse", "--git-common-dir")
 		if !ok || got == "" {
-			return ""
+			return "", nil
 		}
 		if common = got; !strings.HasPrefix(got, "/") {
 			common = near + "/" + got
 		}
 	}
 	p, err := partDocPhysicalDir(w, common)
+	if base.NothingThere(err) {
+		return "", nil
+	}
 	if err != nil {
-		return ""
+		return "", partDocCannot("cannot resolve %s", common)
+	}
+	// git may answer by another name than the stored one (the text of a .git file): the directory is then
+	// known by the names it was asked for, so that it is no state directory's parent by its stored name.
+	if _, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, common); err == nil {
+		p = asked
 	}
 	top, _ := partDocDirBase(p)
-	return top
+	return top, nil
 }
 
 // partDirTwin refuses an artifact in a linked worktree that is not the main checkout's copy byte for byte:
@@ -154,7 +204,12 @@ func partDirTwin(w base.World, a partDirAsk, near, top string) *PartDocRefusal {
 	if !ok || tree == "" || tree == top {
 		return nil
 	}
-	rel, in := strings.CutPrefix(path, tree+"/")
+	// path holds the stored names, and git may name the tree by others.
+	at, err := partDocPhysicalDir(w, tree)
+	if err != nil {
+		return partDocCannot("cannot resolve %s", tree)
+	}
+	rel, in := strings.CutPrefix(path, strings.TrimSuffix(at, "/")+"/")
 	if !in {
 		return nil
 	}
@@ -246,16 +301,68 @@ func partDirRound(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
 	if !partDocIsFile(w, prev) {
 		return nil
 	}
-	if _, owed := base.EraOpen(w, s.sprintDir(), s.name, strconv.Itoa(a.pass-1)); !owed {
+	_, owed, err := base.EraOpenRead(w, s.sprintDir(), s.name, strconv.Itoa(a.pass-1))
+	if err != nil {
+		return partDocCannot("cannot tell whether pass %d of %s owes its commit: %v", a.pass-1, s.name, err)
+	}
+	if !owed {
 		fmt.Fprintf(w.Stderr, "%s: ROUND-COMMIT: SKIP pre-era %s\n", partDocProgram, s.name)
 		return nil
 	}
-	dirty, _ := partDocGitLine(w, s.sprintDir(), "status", "--porcelain", "--untracked-files=all", "--", prev, a.at)
+	dirty, bad := partDirDirty(w, s, prev, a.at)
+	if bad != nil {
+		return bad
+	}
 	if dirty == "" {
 		return nil
 	}
 	return partDocState("pass %d of %s in s%s cannot open: pass %d's accepted repair is uncommitted (%s); commit the round (one commit per round) first",
 		a.pass, s.name, s.sprint, a.pass-1, strings.ReplaceAll(dirty, "\n", "; "))
+}
+
+// partDirDirty is what git says of the two paths, "" when both are committed. When git cannot answer for them
+// together (one lies outside the other's checkout) each is asked for from its own directory. A tree with no
+// repository is not judged; a repository that cannot answer is refused, as that is not "committed".
+func partDirDirty(w base.World, s partDirSeries, paths ...string) (string, *PartDocRefusal) {
+	ask := []string{"status", "--porcelain", "--untracked-files=all", "--"}
+	if got, ok := partDocGitLine(w, s.sprintDir(), append(ask, paths...)...); ok {
+		return got, nil
+	}
+	var dirty []string
+	for _, p := range paths {
+		dir, _ := partDocDirBase(p)
+		got, ok := partDocGitLine(w, dir, append(ask, p)...)
+		if ok {
+			if got != "" {
+				dirty = append(dirty, got)
+			}
+			continue
+		}
+		top, bad := partDirTop(w, dir)
+		if bad != nil {
+			return "", bad
+		}
+		if top != "" || partDirUnderGit(w, dir) {
+			return "", partDocCannot("git cannot say whether %s is committed", s.as(p))
+		}
+	}
+	return strings.Join(dirty, "\n"), nil
+}
+
+// partDirUnderGit says whether a .git stands in a directory or above it, or cannot be looked for: git that
+// answers nothing there has not said that there is no repository.
+func partDirUnderGit(w base.World, dir string) bool {
+	at, err := partDocPhysicalDir(w, dir)
+	for err == nil {
+		if _, err := w.FS.Lstat(strings.TrimSuffix(at, "/") + "/.git"); !base.NothingThere(err) {
+			return true
+		}
+		if at == "/" {
+			return false
+		}
+		at, _ = partDocDirBase(at)
+	}
+	return !base.NothingThere(err)
 }
 
 // partDirOpensCycle: pass 1, or a pass below which no record of an earlier one stands in the sprint

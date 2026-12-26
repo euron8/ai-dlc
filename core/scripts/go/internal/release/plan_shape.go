@@ -12,13 +12,13 @@ import (
 // planTree reads the root's files for the plan rules, each once.
 type planTree struct {
 	w    base.World
-	real string // the root with no link in it
+	real string // the root with no link in it, each name as it was asked for
 	top  map[string]bool
 	seen map[string]planFact
 }
 
 func newPlanTree(w base.World) (*planTree, error) {
-	real, err := base.PhysicalPath(w.FS, w.Cwd, w.Root)
+	_, real, err := base.PhysicalPathAsked(w.FS, w.Cwd, w.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -35,9 +35,10 @@ func newPlanTree(w base.World) (*planTree, error) {
 
 func (t *planTree) at(rel string) string { return t.w.Root + "/" + rel }
 
-// rel is a path's real place from the root, "" outside it.
+// rel is a path's real place from the root, "" outside it, each name as it was asked for: a plan is passed over
+// by its place, and is not by a name it was not asked for.
 func (t *planTree) rel(path string) string {
-	p, err := base.PhysicalPath(t.w.FS, t.w.Cwd, path)
+	_, p, err := base.PhysicalPathAsked(t.w.FS, t.w.Cwd, path)
 	if err != nil || !strings.HasPrefix(p, t.real+"/") {
 		return ""
 	}

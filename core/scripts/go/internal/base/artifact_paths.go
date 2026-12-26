@@ -86,10 +86,13 @@ func readArtifactFiles(w World, tree, grammar string) (f artifactFiles, err erro
 	f.Contract = find("layer-contract.yaml")
 	if grammar != "" {
 		// The file the system resolves the name to, so the path answered is one a caller may cut as text.
-		// A name that does not resolve is handed on as given, and read as missing.
+		// A name with a directory that is not there is handed on as given, and read as missing; one that
+		// cannot be resolved for any other reason is refused.
 		at, err := PhysicalPath(w.FS, w.Cwd, grammar)
-		if err != nil {
+		if NothingThere(err) {
 			at = against(w.Cwd, grammar)
+		} else if err != nil {
+			return f, fmt.Errorf("the grammar file %s does not resolve: %v", grammar, err)
 		}
 		f.Grammar = readArtifactFile(w, tree, at)
 	} else {

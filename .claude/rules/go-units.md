@@ -30,8 +30,8 @@ These rules fail a test. The push hook's Go step runs `go vet ./...` and `go tes
   says which helper goes where.
 - **Only the World touches anything outside the process.** `TestOnlyWorldTouchesOutside` fails on an import of `os`,
   `os/exec`, `os/signal`, `io/ioutil`, `net` or `syscall`, on `time.Now`, `Sleep`, `After` and `Since`, and on
-  `filepath.Walk`, `WalkDir`, `Glob`, `Abs` and `EvalSymlinks`, in every non-test file but `world_os.go` and the
-  test kit. The rule covers every other way out of the process too.
+  `filepath.Walk`, `WalkDir`, `Glob`, `Abs` and `EvalSymlinks`, in every non-test file but `world_os.go`,
+  `world_names_darwin.go` and the test kit. The rule covers every other way out of the process too.
 - **A decision function takes no World.** A `_decide.go` file writes neither the type name `World` nor `FS`, bare or
   qualified by package base (`TestDecideTakesNoWorld`). It does not see a World whose type the file does not write
   (a field of another type, a function's result, an alias declared in another file), or a type name written inside
