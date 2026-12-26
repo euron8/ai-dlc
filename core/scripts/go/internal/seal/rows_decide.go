@@ -63,6 +63,21 @@ func lastToolOf(own []record.ArtifactRow) (row record.ArtifactSeal, ok bool) {
 	return row, ok
 }
 
+// eachPath parts rows by the path they carry, each part in ledger order. The newest row speaks for its own path
+// alone: a later one under another path does not take its place.
+func eachPath(rows []record.ArtifactRow) (parts [][]record.ArtifactRow) {
+	at := map[string]int{}
+	for _, r := range rows {
+		i, seen := at[r.Seal.Path]
+		if !seen {
+			i = len(parts)
+			at[r.Seal.Path], parts = i, append(parts, nil)
+		}
+		parts[i] = append(parts[i], r)
+	}
+	return parts
+}
+
 // firstToolTime is the earliest time a tool row of this tree carries: when the recorder first ran here.
 // Program rows, review-shard rows (the ones that carry a body hash) and another tree's rows do not count.
 func firstToolTime(rows []record.ArtifactRow, root string) (ts string, ok bool) {
@@ -186,6 +201,15 @@ func changedText(row record.ArtifactSeal, have string) string {
 // mismatchText is what a state-directory comparison says about a file that differs.
 func mismatchText(row record.ArtifactSeal, have, rel string) string {
 	return changedText(row, have) + ", or a Write/Edit whose seal has not landed yet; re-run; " + remedy(row.Actor, rel)
+}
+
+// nearText is what the comparison says about a file that a row under a near path refuses. Writing the file again
+// with other bytes than the row's does not clear it: that row stays the newest under its path.
+func nearText(row record.ArtifactSeal, have string) string {
+	return fmt.Sprintf("refused by the content seal %s wrote at %s for %q, a path that differs from this file's only in characters outside ASCII and where no other file stands, "+
+		"so the row may be this file's: it records sha256 %s and the file is %s on disk; writing this file again does not clear it, unless with the bytes the row records: "+
+		"have its writer write it under a path that differs in ASCII characters too, or put the other file back at its own path",
+		writer(row.Actor, row.AgentID, row.Tool), orWord(row.TS, "<no ts>"), row.Path, orWord(row.SHA256, "<none>"), orWord(have, "<unreadable>"))
 }
 
 // worst is the answer for several files at once: a mismatch before a file with no row, before a match.

@@ -552,7 +552,7 @@ func TestPartDirLedger(t *testing.T) {
 		t.Errorf("resuming beside a torn line: %d %s", exit, says)
 	}
 	partDocUnreadable(t, ledger)
-	if exit, says := run(prd, "2"); exit != 1 || partDocExists(w, plan+"/s3/shards/prd-p2") {
+	if exit, says := run(prd, "2"); exit != 2 || partDocExists(w, plan+"/s3/shards/prd-p2") {
 		t.Errorf("an unreadable ledger: %d %s", exit, says)
 	}
 }

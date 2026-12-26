@@ -281,21 +281,31 @@ func partRouteMoved(w base.World, wt, from, to string, c partRouteChange) (n int
 	}
 	lang := partRouteLang(c.Path)
 	if c.Status != "A" {
-		n += partRouteTouched(old, partRouteCodeLines(lang, partRouteBlob(w, wt, from, c.Path)))
+		data, there, ok := partRouteBlob(w, wt, from, c.Path)
+		if !there || !ok { // the diff has just listed it there
+			return 0, false
+		}
+		n += partRouteTouched(old, partRouteCodeLines(lang, data))
 	}
 	if c.Status != "D" {
-		n += partRouteTouched(now, partRouteCodeLines(lang, partRouteBlob(w, wt, to, c.Path)))
+		data, there, ok := partRouteBlob(w, wt, to, c.Path)
+		if !there || !ok {
+			return 0, false
+		}
+		n += partRouteTouched(now, partRouteCodeLines(lang, data))
 	}
 	return n, true
 }
 
-// partRouteBlob is a file's bytes at a commit; none when it is not there.
-func partRouteBlob(w base.World, wt, at, p string) []byte {
-	out := partDiffGit(w, wt, "-c", partRouteNameAsIs, "show", at+":"+p)
-	if out.Err != nil || out.Exit != 0 {
-		return nil
+// partRouteBlob is a file's bytes at a commit; there is false when the commit does not hold it, and ok when git
+// could not say or could not read it.
+func partRouteBlob(w base.World, wt, at, p string) (data []byte, there, ok bool) {
+	out := partDiffGit(w, wt, "-c", partRouteNameAsIs, "show", at+":"+p, "--") // never a pattern of paths
+	if out.Err == nil && out.Exit == 0 {
+		return out.Stdout, true, true
 	}
-	return out.Stdout
+	ls := partDiffGit(w, wt, "-c", partRouteNameAsIs, "--literal-pathspecs", "ls-tree", "--full-tree", "-z", at, "--", p)
+	return nil, false, ls.Err == nil && ls.Exit == 0 && len(ls.Stdout) == 0
 }
 
 // PartRouteG3 says whether gate 2 stands after a gate-3 rework: the rework from the sha QA passed, through the
@@ -341,7 +351,15 @@ func PartRouteG3(w base.World, worktree, goSha, g3Sha, sha, story, captures stri
 		return partRouteFull("the delta %.12s..%.12s changes %d code path(s), first %s; a rework that edits code or tests is re-validated in full",
 			passed, to, len(code), code[0].Path)
 	}
-	if partRouteStoryMoved(partRouteBlob(w, wt, passed, story), partRouteBlob(w, wt, to, story)) {
+	was, _, ok := partRouteBlob(w, wt, passed, story)
+	if !ok {
+		return partRouteFull("git cannot read the story file %s at %s in %s", story, passed, wt)
+	}
+	is, _, ok := partRouteBlob(w, wt, to, story)
+	if !ok {
+		return partRouteFull("git cannot read the story file %s at %s in %s", story, to, wt)
+	}
+	if partRouteStoryMoved(was, is) {
 		return partRouteFull("the story file %s changes outside its Dev Agent Record between %.12s and %.12s; the rework moved the acceptance text", story, passed, to)
 	}
 	return PartRouteAnswer{PartRouteRoute, fmt.Sprintf("ROUTE: the gate-3 rework %.12s..%.12s (%d path(s)) carries no code path and no story change outside the Dev Agent Record",

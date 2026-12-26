@@ -19,6 +19,22 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1447.0] - 2026-12-26
+
+### The Go seal and the Go document splitter report a failed read or a failed git as an error, and the seal reads odd bytes as strictly as the shell; nothing calls them yet (BL-1454, BL-1455)
+
+- For a project with AI/DLC installed: nothing changes in what runs. No step, role, hook or setting names the Go source under `scripts/ai-dlc/go/`, and no script calls it.
+- Package `seal`, failed reads: a file, a directory, a role file or a git that cannot be read or asked is an error (exit 2). It answered "mismatch", "none", "moved", "refused" or "its directory does not exist".
+- Package `seal`, odd bytes: a ledger row whose path holds a control character, U+FFFD or bytes that are not UTF-8 is an error; it was passed over. A completion marker with a NUL or with bytes that are not UTF-8 is refused; it was admitted. A row of the same tree that differs from a file's path only outside ASCII refuses that file when its bytes are not the row's. A row is written on a line of its own when the ledger's last line has no line end.
+- Package `shard`, failed git: "the commit does not hold this file" is said only when git listed the commit's tree and found nothing. The document scope, the subject map, the record-only checks, the re-run of gate 1 and the gate-3 route stop, or ask for the full review, when git gives no answer.
+- Package `shard`, failed reads: a second read that fails is an error and not "moved". The assembly stops at a copy it cannot look at; it left the copy out. A pass directory is refused when an earlier record or its write ledger cannot be read. A cited path that cannot be looked at is "cannot tell".
+- Package `seal`, who wrote a file last: a row of the top-level session under a path that differs from the file's only outside ASCII is given as the file's last tool row. It was passed over.
+- Package `seal`, a file asked for by the name of a link: the newest row under that name refuses the file, and is its last tool row when the session wrote it. A later row under the name the link leads to hid it.
+- Softer than the shell seal, by a ruling: under UTF-8 the shell takes the row of another existing file for this file's row when the two names differ only by characters its compare gives no weight (a CJK letter, a no-break space, a zero-width space and many more). The Go does not, with or without a row of the file's own.
+- Unchanged by this release: a path with `..` after a link to a directory is followed as the system follows it (0.1436.0). The shell seal drops the `..` as text and judges the file that text names, so it can refuse, or name a last writer, where the Go finds no row.
+- Stricter than the shell seal: a file that was removed, or is a link to this one, leaves its row, and a file whose name differs from it only outside ASCII is refused until another file stands there, it gets another name, or it holds the bytes the row records. The message says so. And a file asked for through a link from elsewhere, or in other letter case, is judged by the rows of the file it opens; the shell finds none and passes it.
+- Measured against the shell seal: softer in 32 of 1,710 cells before; now in 14 of 2,562, each of them the ruled case. None accepts what was refused before.
+
 ## [0.1446.0] - 2026-12-26
 
 ### A push whose ref is typed with blanks can no longer pass the push hook as a delete (BL-1464)

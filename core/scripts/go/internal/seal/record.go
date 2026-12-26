@@ -23,13 +23,32 @@ func recordPlace(w base.World, state string) (place, Recorded, error) {
 	if !p.exists {
 		return p, notRecorded("the state directory %s does not exist", state), nil
 	}
-	if !isDir(w, p.phys+"/"+planningName) {
+	dir, err := isDir(w, p.phys+"/"+planningName)
+	if err != nil {
+		return p, Recorded{}, fault(CauseEnvironment, "the %s directory of %s cannot be looked at: %v", planningName, state, err)
+	}
+	if !dir {
 		return p, notRecorded("%s holds no %s directory, so it is not a pipeline state directory", state, planningName), nil
 	}
 	return p, Recorded{}, nil
 }
 
+// appendRow adds the row. A ledger whose last line has no line end gets one first: the row would otherwise be
+// written onto that line, and neither could be read.
 func appendRow(p place, row record.ArtifactSeal) (Recorded, error) {
+	if odd := oddPath(row.Path); odd != "" {
+		return Recorded{}, oddName(row.Path, odd)
+	}
+	path := record.ArtifactLedgerPath(p.world)
+	was, err := p.world.FS.ReadFile(path)
+	if err != nil && !base.NothingThere(err) {
+		return Recorded{}, fault(CauseLedger, "the write ledger %s cannot be read, so no row was appended: %v", path, err)
+	}
+	if len(was) > 0 && was[len(was)-1] != '\n' {
+		if err := p.world.FS.Append(path, []byte("\n"), 0o644); err != nil {
+			return Recorded{}, fault(CauseLedger, "the last line of %s has no line end and none could be written: %v", path, err)
+		}
+	}
 	if err := record.ArtifactSealAppend(p.world, row); err != nil {
 		return Recorded{}, fault(CauseLedger, "the row could not be appended to %s: %v", record.ArtifactLedgerPath(p.world), err)
 	}
@@ -60,7 +79,11 @@ func Record(w base.World, state, program, sha, file string) (Recorded, error) {
 	if !ok {
 		return notRecorded("%s is not under the state directory %s", file, state), nil
 	}
-	if _, have, _ := hashFile(w, phys); have != sha {
+	_, have, _, err := hashFile(w, phys)
+	if err != nil {
+		return Recorded{}, err
+	}
+	if have != sha {
 		return Recorded{Status: RecordMoved, Have: have}, nil
 	}
 	return appendRow(p, programSeal(p.name+"/"+rel, p.rootAs, program, sha, ""))
@@ -80,10 +103,17 @@ func RecordReview(w base.World, state, program, sha string, loc ReviewPlace) (Re
 	if !SealedReview(loc.Rel) || loc.storedOnly {
 		return notRecorded("%s is %s under its worktree root, which is no review shard", loc.File, loc.Rel), nil
 	}
-	if _, main, err := base.PhysicalPathAsked(w.FS, w.Cwd, loc.State); err != nil || main != p.named {
+	_, main, err := base.PhysicalPathAsked(w.FS, w.Cwd, loc.State)
+	if err != nil && !base.NothingThere(err) {
+		return Recorded{}, fault(CauseEnvironment, "the state directory %s of %s does not resolve: %v", loc.State, loc.File, err)
+	}
+	if err != nil || main != p.named {
 		return Recorded{}, fault(CauseUsage, "%s is a review shard whose ledger is under %s, not under %s; no row was recorded", loc.File, loc.State, state)
 	}
-	data, have, _ := hashFile(w, loc.File)
+	data, have, _, err := hashFile(w, loc.File)
+	if err != nil {
+		return Recorded{}, err
+	}
 	if have != sha {
 		return Recorded{Status: RecordMoved, Have: have}, nil
 	}
@@ -136,9 +166,12 @@ func RecordTool(w base.World, state string, t ToolWrite) (rec Recorded, err erro
 	if !ok || !Sealed(rel[len(p.name)+1:]) {
 		return notRecorded("%s is not under seal", t.FilePath), nil
 	}
-	_, have, _ := hashFile(w, phys)
+	_, have, _, err := hashFile(w, phys)
+	if err != nil {
+		return Recorded{}, err
+	}
 	if have == "" {
-		return notRecorded("%s cannot be read", phys), nil
+		return notRecorded("%s is not a file that is there", phys), nil
 	}
 	if _, own := under(named, p.named); own {
 		root = p.rootAs // the session's own state directory: the root Record gives and Check looks under
@@ -157,9 +190,12 @@ func recordToolReview(w base.World, p place, file string, t ToolWrite) (Recorded
 	if !SealedReview(loc.Rel) || loc.storedOnly {
 		return notRecorded("%s is not under seal", t.FilePath), nil
 	}
-	data, have, _ := hashFile(w, loc.File)
+	data, have, _, err := hashFile(w, loc.File)
+	if err != nil {
+		return Recorded{}, err
+	}
 	if have == "" {
-		return notRecorded("%s cannot be read", file), nil
+		return notRecorded("%s is not a file that is there", file), nil
 	}
 	rel, top := loc.asked()
 	return appendRow(p, toolSeal(rel, top, t, have, reviewBodyHash(data)))

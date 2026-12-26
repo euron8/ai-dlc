@@ -47,15 +47,38 @@ const gitTimeout = 20 * time.Second
 // question at another repository (a git hook exports all three).
 var gitUnset = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}
 
-func gitAsk(w base.World, dir string, args ...string) (string, bool) {
+// gitAsk is git's one-line answer. ok is false when it gave none; failed then says that git did not run to its
+// end, which is no answer about the directory.
+func gitAsk(w base.World, dir string, args ...string) (answer string, ok, failed bool) {
 	out := w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Unset: gitUnset, Timeout: gitTimeout})
-	answer := strings.TrimRight(string(out.Stdout), "\n")
-	return answer, out.Err == nil && out.Exit == 0 && answer != ""
+	answer = strings.TrimRight(string(out.Stdout), "\n")
+	return answer, out.Err == nil && out.Exit == 0 && answer != "", out.Err != nil
 }
 
-func isDir(w base.World, path string) bool {
+// isDir says whether a directory is at a path. The error is a path that could not be looked at: that is neither.
+func isDir(w base.World, path string) (bool, error) {
 	info, err := w.FS.Stat(path)
-	return err == nil && info.IsDir
+	if err != nil {
+		if base.NothingThere(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return info.IsDir, nil
+}
+
+// inRepository says whether a .git stands in a directory or above it, or cannot be looked for: a git that names
+// no worktree there has failed, and has not said that there is none.
+func inRepository(w base.World, dir string) bool {
+	for {
+		if _, err := w.FS.Lstat(strings.TrimRight(dir, "/") + "/.git"); !base.NothingThere(err) {
+			return true
+		}
+		if dir == "/" || dir == "." {
+			return false
+		}
+		dir, _ = splitPath(dir)
+	}
 }
 
 // ReviewLocate asks git which worktree holds a file and where the main checkout is. The row of a shard a
@@ -78,16 +101,26 @@ func reviewLocate(w base.World, file string) (_ ReviewPlace, unresolved bool, _ 
 	// git is asked in the deepest directory above the file that exists, so a shard whose own directory was
 	// removed is still placed in its worktree, and compared as a file that is gone.
 	d, _ := splitPath(phys)
-	for !isDir(w, d) && d != "/" {
+	for d != "/" {
+		dir, err := isDir(w, d)
+		if err != nil {
+			return ReviewPlace{}, true, fault(CauseEnvironment, "%s cannot be placed in a git worktree: %v", file, err)
+		}
+		if dir {
+			break
+		}
 		d, _ = splitPath(d)
 	}
 	loc := ReviewPlace{File: phys}
-	top, ok := gitAsk(w, d, "rev-parse", "--show-toplevel")
+	top, ok, failed := gitAsk(w, d, "rev-parse", "--show-toplevel")
 	if !ok {
-		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name the worktree holding it", file)
+		return ReviewPlace{}, failed || inRepository(w, d), fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name the worktree holding it", file)
 	}
 	var topNamed string
-	if loc.Top, topNamed, err = base.PhysicalPathAsked(w.FS, w.Cwd, top); err != nil || !isDir(w, loc.Top) {
+	if loc.Top, topNamed, err = base.PhysicalPathAsked(w.FS, w.Cwd, top); err == nil {
+		ok, err = isDir(w, loc.Top)
+	}
+	if err != nil || !ok {
 		return ReviewPlace{}, err != nil, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its worktree root %s does not resolve", file, top)
 	}
 	// Under it by the names it was asked for as well: a shard named by others above its root is not placed.
@@ -109,12 +142,14 @@ func reviewLocate(w base.World, file string) (_ ReviewPlace, unresolved bool, _ 
 	if at, _ := splitPath(phys); d != at && !SealedReview(loc.Rel) {
 		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its directory does not exist, and under %s it is no review shard", file, loc.Top)
 	}
-	common, ok := gitAsk(w, loc.Top, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if !ok || !strings.HasPrefix(common, "/") {
-		return ReviewPlace{}, false, fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name its common git directory", file)
+	common, ok, _ := gitAsk(w, loc.Top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if !ok || !strings.HasPrefix(common, "/") { // git has just named the worktree, so this is a failure
+		return ReviewPlace{}, true, fault(CauseEnvironment, "%s cannot be placed in a git worktree: git cannot name its common git directory", file)
 	}
-	_, common, err = base.PhysicalPathAsked(w.FS, w.Cwd, common)
-	if err != nil || !isDir(w, common) {
+	if _, common, err = base.PhysicalPathAsked(w.FS, w.Cwd, common); err == nil {
+		ok, err = isDir(w, common)
+	}
+	if err != nil || !ok {
 		return ReviewPlace{}, err != nil, fault(CauseEnvironment, "%s cannot be placed in a git worktree: its common git directory does not resolve", file)
 	}
 	main, _ := splitPath(common)
@@ -126,7 +161,11 @@ func reviewLocate(w base.World, file string) (_ ReviewPlace, unresolved bool, _ 
 // again), and under legacy "no row" are answers; an error is a Fault and none of them: git cannot place
 // the file or the ledger cannot be read (the lead repairs the checkout), or the file is no review shard.
 func ReviewShard(w base.World, file string, legacy bool) (ReviewAnswer, error) {
-	if info, err := w.FS.Stat(file); err != nil || info.IsDir {
+	info, err := w.FS.Stat(file)
+	if err != nil && !base.NothingThere(err) {
+		return ReviewAnswer{}, fault(CauseEnvironment, "%s cannot be looked at: %v", file, err)
+	}
+	if err != nil || info.IsDir {
 		return ReviewAnswer{Status: ReviewRefused, Text: file + " is not a file; " + remedy("", reviewRemedyPath)}, nil
 	}
 	loc, err := ReviewLocate(w, file)
@@ -145,6 +184,11 @@ const reviewRemedyPath = "docs" + "/reviews/s0/shards/x/x.md"
 // reviewAt compares a shard that git has placed. One that was asked for by other names than the stored ones
 // is judged by its rows under each, and the stricter answer stands.
 func reviewAt(w base.World, file string, loc ReviewPlace, legacy bool) (ReviewAnswer, error) {
+	for _, rel := range []string{loc.Rel, loc.namedRel} {
+		if odd := oddPath(rel); odd != "" {
+			return ReviewAnswer{}, oddName(rel, odd)
+		}
+	}
 	p, err := stateOf(w, loc.State)
 	if err != nil {
 		return ReviewAnswer{}, err
@@ -155,20 +199,30 @@ func reviewAt(w base.World, file string, loc ReviewPlace, legacy bool) (ReviewAn
 			return ReviewAnswer{}, err
 		}
 	}
-	judge := func(rel, top string) ReviewAnswer {
+	judge := func(rel, top string) (ReviewAnswer, error) {
 		f := reviewFacts{File: file, Rel: rel, Top: top, Ledger: record.ArtifactLedgerPath(p.world), Legacy: legacy}
 		f.Newest, f.Tool, f.Has, f.HasTool = reviewPick(rows, rel, top)
 		if f.Has {
-			f.Data, f.Have, _ = hashFile(w, loc.File)
+			var err error
+			if f.Data, f.Have, _, err = hashFile(w, loc.File); err != nil {
+				return ReviewAnswer{}, err
+			}
 		}
 		ans := ReviewAnswer{Place: loc, Row: f.Newest, HasRow: f.Has, Have: f.Have}
 		ans.Status, ans.Text = reviewJudge(f)
-		return ans
+		return ans, nil
 	}
-	ans := judge(loc.Rel, loc.Top)
+	ans, err := judge(loc.Rel, loc.Top)
+	if err != nil {
+		return ReviewAnswer{}, err
+	}
 	if loc.namedRel != "" {
 		rank := map[string]int{ReviewSound: 1, ReviewNoRow: 2, ReviewRefused: 3}
-		if as := judge(loc.namedRel, loc.namedTop); rank[as.Status] > rank[ans.Status] {
+		as, err := judge(loc.namedRel, loc.namedTop)
+		if err != nil {
+			return ReviewAnswer{}, err
+		}
+		if rank[as.Status] > rank[ans.Status] {
 			ans = as
 		}
 	}

@@ -1,9 +1,7 @@
 package shard
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -106,10 +104,11 @@ func (s *citeShower) listed(clean string) (listed bool, blind string) {
 		if !ok {
 			list, err := s.w.FS.ReadDir(dir)
 			switch {
-			case errors.Is(err, fs.ErrPermission):
-				return false, dir
-			case err != nil:
+			case err == nil:
+			case base.NothingThere(err):
 				return false, ""
+			default:
+				return false, dir
 			}
 			names = make(map[string]bool, len(list))
 			for _, n := range list {
@@ -153,7 +152,7 @@ func (s *citeShower) file(cited string) (file, why string) {
 	}
 	info, err := s.w.FS.Stat(exact)
 	switch {
-	case errors.Is(err, fs.ErrPermission):
+	case err != nil && !base.NothingThere(err):
 		return "", fmt.Sprintf("cannot tell (%s cannot be read)", exact)
 	case dirOnly:
 		return "", "absent"
