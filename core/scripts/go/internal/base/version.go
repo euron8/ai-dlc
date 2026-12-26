@@ -22,7 +22,7 @@ func ReadVersion(w World) (string, error) {
 	}
 	v, ok := versionFrom(w.Layout, string(b))
 	if !ok {
-		return "", fmt.Errorf("%s holds no version", p)
+		return "", fmt.Errorf("%s holds no version", ShownName(p))
 	}
 	return v, nil
 }

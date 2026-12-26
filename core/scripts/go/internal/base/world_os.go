@@ -245,7 +245,23 @@ func against(cwd, p string) string {
 	return cwd + "/" + p
 }
 
-func (f osFS) ReadFile(p string) ([]byte, error) { return os.ReadFile(f.abs(p)) }
+// shownPath is an error of the system with each path in it as a program prints one (ShownName): the text of the
+// error may end up inside a printed line. Its type, its reason and what errors.Is says of it stay. Any other
+// error comes back as it is.
+func shownPath(err error) error {
+	switch e := err.(type) {
+	case *fs.PathError:
+		return &fs.PathError{Op: e.Op, Path: ShownName(e.Path), Err: e.Err}
+	case *os.LinkError:
+		return &os.LinkError{Op: e.Op, Old: ShownName(e.Old), New: ShownName(e.New), Err: e.Err}
+	}
+	return err
+}
+
+func (f osFS) ReadFile(p string) ([]byte, error) {
+	b, err := os.ReadFile(f.abs(p))
+	return b, shownPath(err)
+}
 
 func info(st os.FileInfo) Info {
 	return Info{
@@ -283,7 +299,7 @@ func accessTime(sys any) time.Time {
 func (f osFS) Stat(p string) (Info, error) {
 	st, err := os.Stat(f.abs(p))
 	if err != nil {
-		return Info{}, err
+		return Info{}, shownPath(err)
 	}
 	return info(st), nil
 }
@@ -291,20 +307,24 @@ func (f osFS) Stat(p string) (Info, error) {
 func (f osFS) Lstat(p string) (Info, error) {
 	st, err := os.Lstat(f.abs(p))
 	if err != nil {
-		return Info{}, err
+		return Info{}, shownPath(err)
 	}
 	return info(st), nil
 }
 
-func (f osFS) Readlink(p string) (string, error) { return os.Readlink(f.abs(p)) }
+func (f osFS) Readlink(p string) (string, error) {
+	to, err := os.Readlink(f.abs(p))
+	return to, shownPath(err)
+}
 
-func (f osFS) ReadDir(p string) ([]string, error) {
+func (f osFS) ReadDir(p string) (names []string, err error) {
+	defer func() { err = shownPath(err) }()
 	dir, err := os.Open(f.abs(p))
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
-	names, err := dir.Readdirnames(-1) // the names alone: no caller is given more
+	names, err = dir.Readdirnames(-1) // the names alone: no caller is given more
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +332,8 @@ func (f osFS) ReadDir(p string) ([]string, error) {
 	return names, nil
 }
 
-func (f osFS) namesUntil(p, name string) ([]string, bool, error) {
+func (f osFS) namesUntil(p, name string) (names []string, found bool, err error) {
+	defer func() { err = shownPath(err) }()
 	if storedAs(f.abs(p), name) {
 		return nil, true, nil
 	}
@@ -330,10 +351,11 @@ func (f osFS) namesUntil(p, name string) ([]string, bool, error) {
 // answer opens, through this file system, the file that matched. A ".." after a pattern character names
 // no one directory and is refused. A "." or an empty name is matched through and spelled as the shell does.
 // "No match" means that every directory the pattern leads to was listed: one that cannot be is an error.
-func (f osFS) Glob(pattern string) ([]string, error) {
+func (f osFS) Glob(pattern string) (out []string, err error) {
+	defer func() { err = shownPath(err) }()
 	plain, rest := globPlain(pattern)
 	if hasDotDot(rest) {
-		return nil, fmt.Errorf("glob %s: a \"..\" after a pattern character names no one directory", pattern)
+		return nil, fmt.Errorf("glob %s: a \"..\" after a pattern character names no one directory", ShownName(pattern))
 	}
 	if rest == "" { // no pattern character: the one name, when it is there
 		_, err := f.Lstat(pattern)
@@ -387,7 +409,6 @@ func (f osFS) Glob(pattern string) ([]string, error) {
 	if strings.HasPrefix(rest, "/") {
 		head = plain + "/"
 	}
-	var out []string
 	for _, g := range got {
 		found := strings.Split(strings.TrimRight(strings.TrimPrefix(g, base), "/"), "/")
 		if len(found) != len(match) {
@@ -546,7 +567,8 @@ func globPlain(pattern string) (plain, rest string) {
 
 // WriteFile writes a temporary file in the same directory and renames it into place, so a reader sees the
 // old bytes or the new ones and never a part.
-func (f osFS) WriteFile(p string, data []byte, mode uint32) error {
+func (f osFS) WriteFile(p string, data []byte, mode uint32) (err error) {
+	defer func() { err = shownPath(err) }()
 	p = f.abs(p)
 	// The directory is taken as written, slash included, never cleaned: the system resolves it, so the
 	// temporary file is in the directory the file itself is in and the rename stays inside it.
@@ -578,14 +600,15 @@ func (f osFS) WriteFile(p string, data []byte, mode uint32) error {
 }
 
 // Append makes one write call on a file opened for append, so rows from several processes never interleave.
-func (f osFS) Append(p string, data []byte, mode uint32) error {
+func (f osFS) Append(p string, data []byte, mode uint32) (err error) {
+	defer func() { err = shownPath(err) }()
 	fh, err := os.OpenFile(f.abs(p), os.O_WRONLY|os.O_APPEND|os.O_CREATE, os.FileMode(mode))
 	if err != nil {
 		return err
 	}
 	n, werr := fh.Write(data)
 	if werr == nil && n != len(data) {
-		werr = fmt.Errorf("append %s: wrote %d of %d bytes", p, n, len(data))
+		werr = fmt.Errorf("append %s: wrote %d of %d bytes", ShownName(p), n, len(data))
 	}
 	if cerr := fh.Close(); werr == nil {
 		werr = cerr
@@ -598,15 +621,18 @@ func (f osFS) Remove(p string) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return err
+	return shownPath(err)
 }
 
-func (f osFS) Mkdir(p string, mode uint32) error { return os.MkdirAll(f.abs(p), os.FileMode(mode)) }
+func (f osFS) Mkdir(p string, mode uint32) error {
+	return shownPath(os.MkdirAll(f.abs(p), os.FileMode(mode)))
+}
 
-func (f osFS) Rename(from, to string) error { return os.Rename(f.abs(from), f.abs(to)) }
+func (f osFS) Rename(from, to string) error { return shownPath(os.Rename(f.abs(from), f.abs(to))) }
 
 // SameFile says whether two names lead to one file, links followed. A name that leads nowhere is an error.
-func (f osFS) SameFile(a, b string) (bool, error) {
+func (f osFS) SameFile(a, b string) (same bool, err error) {
+	defer func() { err = shownPath(err) }()
 	sa, err := os.Stat(f.abs(a))
 	if err != nil {
 		return false, err
@@ -741,7 +767,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			_, err = begin()
 		}
 		if err != nil {
-			return Out{Exit: -1, Err: err}
+			return Out{Exit: -1, Err: shownPath(err)}
 		}
 		var timeout, idle <-chan time.Time
 		if c.Timeout > 0 {
@@ -849,7 +875,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 				}
 			}
 		default:
-			res.Exit, res.Err = -1, werr
+			res.Exit, res.Err = -1, shownPath(werr)
 		}
 		return res
 	}
@@ -923,7 +949,7 @@ func lockName(dir string) (string, error) {
 	if !filepath.IsAbs(dir) {
 		cwd, err := os.Getwd()
 		if err != nil {
-			return "", fmt.Errorf("lock %s: %w", dir, err)
+			return "", fmt.Errorf("lock %s: %w", ShownName(dir), err)
 		}
 		dir = cwd + "/" + dir
 	}
@@ -935,7 +961,7 @@ func lockName(dir string) (string, error) {
 		cut := strings.LastIndex(head, "/")
 		name := head[cut+1:]
 		if name == ".." {
-			return "", fmt.Errorf("lock %s: %q is taken from a directory that is not there", dir, name)
+			return "", fmt.Errorf("lock %s: %q is taken from a directory that is not there", ShownName(dir), name)
 		}
 		if head = head[:cut]; name != "" { // a "." is dropped by the join
 			tail = filepath.Join(name, tail)
@@ -968,7 +994,7 @@ func osLock(pid int, alive func(pid int) (time.Time, bool), e *Exits, set *lockS
 		set.mu.Lock()
 		if set.held[dir] || (claims && set.waiting[dir]) {
 			set.mu.Unlock()
-			return nil, fmt.Errorf("lock %s: this process already holds it", dir)
+			return nil, fmt.Errorf("lock %s: this process already holds it", ShownName(dir))
 		}
 		if claims {
 			set.waiting[dir] = true
@@ -996,7 +1022,7 @@ func osLock(pid int, alive func(pid int) (time.Time, bool), e *Exits, set *lockS
 			if verb {
 				e.hold()
 			}
-			return nil, err
+			return nil, shownPath(err)
 		}
 		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 			return fail(err)
@@ -1076,7 +1102,7 @@ func osLock(pid int, alive func(pid int) (time.Time, bool), e *Exits, set *lockS
 				continue // the dead holder's lock is gone: try the mkdir again at once
 			}
 			if !time.Now().Before(deadline) {
-				return fail(fmt.Errorf("lock %s: held by pid %d after waiting %s", dir, h.pid, l.Wait))
+				return fail(fmt.Errorf("lock %s: held by pid %d after waiting %s", ShownName(dir), h.pid, l.Wait))
 			}
 			time.Sleep(lockPoll)
 		}
@@ -1198,7 +1224,8 @@ var lockTookPause = func() {}
 
 // ReadTail returns the last max bytes of a file, starting at the first whole line: when the cut falls
 // inside a line, that partial line is dropped. A file no longer than max comes back whole.
-func (f osFS) ReadTail(p string, max int64) ([]byte, error) {
+func (f osFS) ReadTail(p string, max int64) (tail []byte, err error) {
+	defer func() { err = shownPath(err) }()
 	fh, err := os.Open(f.abs(p))
 	if err != nil {
 		return nil, err
