@@ -2,8 +2,8 @@ package hooks
 
 // The command words the three shell-command checks recognise in a command line and print in a reason.
 //
-// The words in the first block belong to units that are not built yet (the round's wait, the gate runner,
-// the session's handoff). They are written here once, as those units' cards fix them, and nowhere else in
+// The words in the first block belong to units that are not built yet (the round's wait, the gate
+// runner). They are written here once, as those units' cards fix them, and nowhere else in
 // this package; shcmd_names_test.go fails as soon as one of those packages exports a constant with the same
 // text, which is the day the word here is replaced by that export.
 const (
@@ -19,17 +19,13 @@ const (
 
 	shcmdGateArms  = "gate arms"
 	shcmdGateClose = "gate close"
-
-	shcmdSessionHandoffBlocked = "session handoff-blocked"
-	shcmdSessionHandoffCommit  = "session handoff-commit"
 )
 
 // shcmdBorrowed lists the words above with the package that will own each, for the test.
 var shcmdBorrowed = map[string][]string{
 	"round": {shcmdRoundWait, shcmdRoundWaitStatus, shcmdRoundWaitDispatchTS, shcmdFlagComplete,
 		shcmdFlagCompleteRepair, shcmdFlagOwnJob, shcmdFlagProgressPath, shcmdFlagSince, shcmdFlagDispatch},
-	"gate":  {shcmdGateArms, shcmdGateClose},
-	"state": {shcmdSessionHandoffBlocked, shcmdSessionHandoffCommit},
+	"gate": {shcmdGateArms, shcmdGateClose},
 }
 
 // shcmdEntry is the file name of the program every verb is run through, in whatever directory it stands.

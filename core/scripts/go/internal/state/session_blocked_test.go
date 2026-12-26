@@ -1,0 +1,1058 @@
+package state
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
+)
+
+func TestSessionPairs(t *testing.T) {
+	pairs := []sessionPair{{"a b", "c/d e"}, {"x", "y/z"}}
+	text := sessionPairsText("abc", pairs)
+	same := func(got []sessionPair, want ...sessionPair) bool {
+		if len(got) != len(want) {
+			return false
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				return false
+			}
+		}
+		return true
+	}
+	for name, c := range map[string]struct {
+		log, sha string
+		want     []sessionPair
+	}{
+		"whole":               {"== leg\n" + text + "== more\n", "abc", pairs},
+		"another sha":         {text, "abd", nil},
+		"a longer sha":        {text, "ab", nil},
+		"cut off":             {text[:len(text)-3-len(sessionPairsClose)], "abc", nil},
+		"a wrong count":       {strings.Replace(text, sessionPairsClose+"2", sessionPairsClose+"3", 1), "abc", nil},
+		"a line gone":         {strings.Replace(text, "      -> y/z\n", "", 1), "abc", nil},
+		"climbs out":          {strings.Replace(text, "-> y/z", "-> y/../../z", 1), "abc", nil},
+		"from the top":        {strings.Replace(text, "    x\n", "    /x\n", 1), "abc", nil},
+		"the shell's own log": {"== migrate (dry run)\n    x\n      -> y/z\n", "abc", nil},
+		"empty":               {"", "abc", nil},
+	} {
+		if got := sessionPairsRead(c.log, c.sha); !same(got, c.want...) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+
+	good := map[string]string{sessionOutcome: "planned", "planned": "2", "sources": "a\nb", "destinations": "c\nd"}
+	with := func(k, v string) map[string]string {
+		m := map[string]string{}
+		for a, b := range good {
+			m[a] = b
+		}
+		m[k] = v
+		return m
+	}
+	for name, c := range map[string]struct {
+		exit     int
+		status   string
+		values   map[string]string
+		blocking string
+		want     bool
+	}{
+		"equal":                     {0, "", good, "2", true},
+		"more block":                {0, "", good, "3", false},
+		"more block, three named":   {0, "", map[string]string{sessionOutcome: "planned", "planned": "2", "sources": "a\nb\ne", "destinations": "c\nd\nf"}, "3", false},
+		"no count":                  {0, "", good, "", false},
+		"a count with a letter":     {0, "", good, "2x", false},
+		"nothing planned":           {0, "", with("planned", "0"), "0", false},
+		"a skip":                    {0, "SKIP", good, "2", false},
+		"refused":                   {1, "", good, "2", false},
+		"another outcome":           {0, "", with(sessionOutcome, "self-check"), "2", false},
+		"a source with a line feed": {0, "", with("sources", "a\nb\nb2"), "2", false},
+		"a destination gone":        {0, "", with("destinations", "c"), "2", false},
+		"a source outside":          {0, "", with("sources", "a\n../b"), "2", false},
+	} {
+		if got, ok := sessionPlannedPairs(c.exit, c.status, c.values, c.blocking); ok != c.want || ok && !same(got, sessionPair{"a", "c"}, sessionPair{"b", "d"}) {
+			t.Errorf("%s: %v %v", name, got, ok)
+		}
+	}
+}
+
+func TestSessionMarkerJudge(t *testing.T) {
+	for name, c := range map[string]struct {
+		marker, head string
+		parents      []string
+		subject      string
+		want         sessionMarkerMode
+	}{
+		"HEAD":              {"a", "a", nil, "", sessionMarkerSame},
+		"its one parent":    {"a", "b", []string{"a"}, SessionHandoffSubject, sessionMarkerCommit},
+		"another subject":   {"a", "b", []string{"a"}, SessionHandoffSubject + " x", sessionMarkerStale},
+		"a merge":           {"a", "b", []string{"a", "c"}, SessionHandoffSubject, sessionMarkerStale},
+		"another commit":    {"a", "b", []string{"c"}, SessionHandoffSubject, sessionMarkerStale},
+		"no sha":            {"", "b", nil, SessionHandoffSubject, sessionMarkerStale},
+		"the first commit":  {"a", "b", nil, SessionHandoffSubject, sessionMarkerStale},
+		"no commit is read": {"", "", nil, "", sessionMarkerStale},
+	} {
+		if got := sessionMarkerJudge(c.marker, c.head, c.parents, c.subject); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+func TestSessionStatusPaths(t *testing.T) {
+	got, ok := sessionStatusPaths([]byte("?? app/a b\x00 M app/x\nhead\x00D  top\x00"), "app/")
+	if !ok || strings.Join(got, "|") != "a b|x\nhead|:/top" {
+		t.Errorf("%q %v", got, ok)
+	}
+	if _, ok := sessionStatusPaths([]byte("xx"), ""); ok {
+		t.Error("an entry of another shape was read")
+	}
+	pairs := []sessionPair{{"a", "b/c"}}
+	others := sessionOthers([]string{"a", "b/c", "b/d", record.OutputName, record.OutputName + "/x", record.OutputName + "x"}, pairs)
+	if strings.Join(others, "|") != "b/d|"+record.OutputName+"x" {
+		t.Errorf("others %q", others)
+	}
+	if up := sessionParents([]sessionPair{{"a", "p/q/r"}, {"b", "p/s"}, {"c", "d"}}); strings.Join(up, "|") != "p/q|p" {
+		t.Errorf("parents %q", up)
+	}
+}
+
+// The remedy's world: an installed project with the real artifact grammar and two files whose paths carry a
+// sprint outside its directory. The path rule is a stand-in that counts them.
+const (
+	sessionTestOld1 = "_bmad" + "-output/implementation-artifacts/sprint-7-one report.md"
+	sessionTestOld2 = "_bmad" + "-output/implementation-artifacts/sprint-7-two.md"
+)
+
+func sessionTestRemedyWorld(t *testing.T) (base.World, *basetest.Control, *int) {
+	t.Helper()
+	w, c := sessionTestWorld(t, basetest.Installed())
+	syncPathsTree{t, w, c}.declare("")
+	syncTestPut(t, w, sessionTestOld1, "one\n")
+	syncTestPut(t, w, sessionTestOld2, "two\n")
+	sessionTestGit(t, w, "add", "-A", "-f")
+	sessionTestGit(t, w, "commit", "-q", "-m", "misplaced")
+	extra := 0
+	kept := sessionArtifactPaths
+	sessionArtifactPaths = func(w base.World) base.Result {
+		n := extra
+		for _, f := range []string{sessionTestOld1, sessionTestOld2} {
+			if _, err := w.FS.Lstat(w.Root + "/" + f); err == nil {
+				n++
+			}
+		}
+		if n == 0 {
+			return base.Result{}
+		}
+		return base.Result{Exit: 1, Values: map[string]string{"blocking": strconv.Itoa(n)}}
+	}
+	t.Cleanup(func() { sessionArtifactPaths = kept })
+	return w, c, &extra
+}
+
+func sessionTestRecord(t *testing.T, w base.World, kinds ...record.PrepushKind) {
+	t.Helper()
+	for _, k := range kinds {
+		if err := record.PrepushAppend(w, w.Root, k, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func sessionTestMarker(w base.World) string { return w.Root + "/.git/" + sessionRemedyMarkerName }
+
+func sessionTestTree(t *testing.T, w base.World) string {
+	t.Helper()
+	return sessionTestGit(t, w, "rev-parse", "HEAD") + "\n" + sessionTestGit(t, w, "ls-files", "-s") + "\n" +
+		sessionTestGit(t, w, "status", "--porcelain", "--ignored") + "\n" + syncTestTree(t, w, ".")
+}
+
+func TestSessionBlockedStates(t *testing.T) {
+	const b, r, g = record.PrepushKindBlocked, record.PrepushKindRefused, record.PrepushKindGreen
+	for name, c := range map[string]struct {
+		kinds   []record.PrepushKind
+		exit    int
+		outcome string
+	}{
+		"blocked":            {[]record.PrepushKind{b}, 0, sessionPausedOutcome},
+		"refused twice":      {[]record.PrepushKind{r, r}, 0, sessionPausedOutcome},
+		"refused once":       {[]record.PrepushKind{r}, 1, sessionPushAgain},
+		"green":              {[]record.PrepushKind{b, g}, 1, sessionNotRefused},
+		"no line":            {nil, 1, sessionNotRefused},
+		"blocked after a go": {[]record.PrepushKind{g, b}, 0, sessionPausedOutcome},
+	} {
+		w, out := sessionTestWorld(t)
+		if err := record.HandoffEnter(w); err != nil {
+			t.Fatal(err)
+		}
+		sessionTestRecord(t, w, c.kinds...)
+		before := sessionTestTree(t, w)
+		sessionTestWant(t, name, SessionHandoffBlocked(w, nil), c.exit, c.outcome)
+		paused, _ := record.HandoffPaused(w)
+		if paused != (c.exit == 0) {
+			t.Errorf("%s: paused %v", name, paused)
+		}
+		if in, _ := record.HandoffEntered(w); !in {
+			t.Errorf("%s: the entry marker is gone", name)
+		}
+		if c.exit == 0 {
+			sessionTestHas(t, name, out.Stdout(), "REPORT to the operator in ONE line")
+			if err := os.Remove(record.HandoffPauseFlagPath(w)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+	}
+	w, _ := sessionTestWorld(t)
+	if err := os.Mkdir(w.Root+"/.git/ai-dlc-prepush-refusals", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sessionTestWant(t, "a record that cannot be read", SessionHandoffBlocked(w, nil), 2, sessionUntouched)
+	if paused, _ := record.HandoffPaused(w); paused {
+		t.Error("it paused on a record it could not read")
+	}
+	if r := SessionHandoffBlocked(w, []string{"x"}); r.Exit != 2 || len(r.Values) != 0 {
+		t.Errorf("an argument: %+v", r)
+	}
+}
+
+func TestSessionRemedyApplied(t *testing.T) {
+	for _, dirtyRoot := range []bool{false, true} {
+		w, c, _ := sessionTestRemedyWorld(t)
+		sessionTestRecord(t, w, record.PrepushKindBlocked)
+		if dirtyRoot {
+			syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		}
+		sessionTestWant(t, "remedied", SessionHandoffBlocked(w, nil), 1, sessionRemedied)
+		if syncTestExists(w, sessionTestOld1) || syncTestExists(w, sessionTestOld2) {
+			t.Error("a file was not moved")
+		}
+		if got := sessionTestGit(t, w, "diff", "--cached", "--name-status", "-M"); strings.Count(got, "R100") != 2 {
+			t.Errorf("staged:\n%s", got)
+		}
+		if paused, _ := record.HandoffPaused(w); paused {
+			t.Error("a remedy that went through set the pause flag")
+		}
+		if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
+			t.Error("the marker stands")
+		}
+		sessionTestHas(t, "stderr", c.Stderr(), sessionProgram+SessionHandoffCommitVerb)
+		sessionTestWant(t, "the commit after it", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+	}
+}
+
+// What makes the remedy not apply: everything stays as it was but the pause flag.
+func TestSessionRemedyNotEligible(t *testing.T) {
+	const b, r = record.PrepushKindBlocked, record.PrepushKindRefused
+	for name, c := range map[string]struct {
+		kinds   []record.PrepushKind
+		set     func(w *base.World, extra *int)
+		untried bool
+	}{
+		"refused twice":        {[]record.PrepushKind{r, r}, func(w *base.World, _ *int) {}, true},
+		"the distribution":     {[]record.PrepushKind{b}, func(w *base.World, _ *int) { w.Layout = base.Distribution }, true},
+		"work outside":         {[]record.PrepushKind{b}, func(w *base.World, _ *int) { syncTestPut(t, *w, "work.txt", "mine\n") }, true},
+		"an untracked file":    {[]record.PrepushKind{b}, func(w *base.World, _ *int) { syncTestPut(t, *w, "mine.txt", "mine\n") }, true},
+		"more block than move": {[]record.PrepushKind{b}, func(w *base.World, n *int) { *n = 1 }, false},
+		"the same, root dirty": {[]record.PrepushKind{b}, func(w *base.World, n *int) {
+			*n = 1
+			syncTestPut(t, *w, record.OutputName+"/log.md", "x\n")
+		}, false},
+		"a refusing commit hook": {[]record.PrepushKind{b}, func(w *base.World, _ *int) {
+			syncTestPut(t, *w, record.OutputName+"/log.md", "x\n")
+			sessionTestHooks(t, *w, "pre-commit", "exit 1\n")
+		}, false},
+		"the rule passes": {[]record.PrepushKind{b}, func(*base.World, *int) {
+			sessionArtifactPaths = func(base.World) base.Result { return base.Result{} }
+		}, false},
+		"the rule cannot judge": {[]record.PrepushKind{b}, func(*base.World, *int) {
+			sessionArtifactPaths = func(w base.World) base.Result { return base.Refuse(w, "cannot") }
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, out, extra := sessionTestRemedyWorld(t)
+			sessionTestRecord(t, w, c.kinds...)
+			c.set(&w, extra)
+			before := sessionTestTree(t, w)
+			r := SessionHandoffBlocked(w, nil)
+			sessionTestWant(t, name, r, 0, sessionPausedOutcome)
+			// Where it cannot apply it is not begun: no commit is made to be taken back.
+			if c.untried && strings.Contains(out.Stderr(), "remedy") {
+				t.Errorf("it was begun: %s", out.Stderr())
+			}
+			if r.Values["remedy"] != "none" {
+				t.Errorf("remedy %q", r.Values["remedy"])
+			}
+			if err := os.Remove(record.HandoffPauseFlagPath(w)); err != nil {
+				t.Fatal(err)
+			}
+			sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+			if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
+				t.Error("the marker stands")
+			}
+		})
+	}
+}
+
+// A leg that fails after the moves: the tree is put back, the pipeline root's commit is taken back, and a
+// file another session wrote meanwhile stays.
+func TestSessionRemedyRestored(t *testing.T) {
+	for _, dirtyRoot := range []bool{false, true} {
+		w, _, _ := sessionTestRemedyWorld(t)
+		sessionTestRecord(t, w, record.PrepushKindBlocked)
+		if dirtyRoot {
+			syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		}
+		before := sessionTestTree(t, w)
+		count := sessionArtifactPaths
+		sessionArtifactPaths = func(w base.World) base.Result {
+			r := count(w)
+			if r.Exit == 0 {
+				r = base.Result{Exit: 1, Values: map[string]string{"blocking": "1"}}
+			}
+			return r
+		}
+		r := SessionHandoffBlocked(w, nil)
+		sessionTestWant(t, "restored", r, 0, sessionPausedOutcome)
+		if r.Values["remedy"] != "failed-restored" {
+			t.Errorf("remedy %q", r.Values["remedy"])
+		}
+		if err := os.Remove(record.HandoffPauseFlagPath(w)); err != nil {
+			t.Fatal(err)
+		}
+		sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+		if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
+			t.Error("the marker stands")
+		}
+	}
+
+	w, _, _ := sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindBlocked)
+	calls := 0
+	count := sessionArtifactPaths
+	sessionArtifactPaths = func(w base.World) base.Result {
+		if calls++; calls == 1 {
+			return count(w)
+		}
+		syncTestPut(t, w, "teammate.txt", "theirs\n")
+		return base.Result{Exit: 1}
+	}
+	r := SessionHandoffBlocked(w, nil)
+	sessionTestWant(t, "a file written meanwhile", r, 2, sessionPausedNotRestored)
+	if got := syncTestMust(t, w, "teammate.txt"); got != "theirs\n" {
+		t.Error("the restore destroyed another session's file")
+	}
+	if !syncTestExists(w, sessionTestOld1) {
+		t.Error("the listed moves were not put back")
+	}
+	if _, err := os.Lstat(sessionTestMarker(w)); err != nil {
+		t.Error("the marker is gone while the tree is not at HEAD")
+	}
+	if paused, _ := record.HandoffPaused(w); !paused {
+		t.Error("not paused")
+	}
+}
+
+// sessionTestStop leaves the tree as a run stopped after its moves leaves it.
+func sessionTestStop(t *testing.T, w base.World, commit bool) (before string) {
+	t.Helper()
+	before = sessionTestTree(t, w)
+	head := sessionTestGit(t, w, "rev-parse", "HEAD")
+	if commit {
+		sessionTestGit(t, w, "add", "-A", "--", record.OutputName)
+		sessionTestGit(t, w, "commit", "-q", "-m", SessionHandoffSubject)
+	}
+	plan := SyncArtifactPaths(w, nil)
+	pairs, ok := sessionPlannedPairs(plan.Exit, plan.Status, plan.Values, "2")
+	if !ok {
+		t.Fatalf("no plan: %+v", plan)
+	}
+	for at, text := range map[string]string{sessionRemedyMarkerName: head + "\n", sessionRemedyLogName: sessionPairsText(head, pairs)} {
+		if err := os.WriteFile(filepath.Join(w.Root, ".git", at), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := SyncArtifactPaths(w, []string{"--apply"}); r.Exit != 0 {
+		t.Fatalf("apply: %+v", r)
+	}
+	return before
+}
+
+func TestSessionRemedyRecovery(t *testing.T) {
+	for _, commit := range []bool{false, true} {
+		w, c, _ := sessionTestRemedyWorld(t)
+		sessionTestRecord(t, w, record.PrepushKindRefused) // so that nothing follows the recovery
+		if commit {
+			syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		}
+		before := sessionTestStop(t, w, commit)
+		sessionTestWant(t, "recovery", SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
+		sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+		if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
+			t.Error("the marker stands")
+		}
+		sessionTestHas(t, "stderr", c.Stderr(), "beyond the remedy marker's recovery")
+	}
+}
+
+// What a recovery must leave alone: each case changes nothing.
+func TestSessionRemedyRecoveryKept(t *testing.T) {
+	for name, set := range map[string]func(w base.World){
+		"work beside the moves": func(w base.World) { syncTestPut(t, w, "work.txt", "mine\n") },
+		"another commit on top": func(w base.World) {
+			sessionTestGit(t, w, "commit", "-q", "-m", "mine")
+			sessionTestRecord(t, w, record.PrepushKindRefused)
+		},
+		"a marker that cannot be read": func(w base.World) {
+			if err := os.Remove(sessionTestMarker(w)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(sessionTestMarker(w), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		w, _, _ := sessionTestRemedyWorld(t)
+		sessionTestRecord(t, w, record.PrepushKindRefused)
+		sessionTestStop(t, w, false)
+		set(w)
+		before := sessionTestTree(t, w)
+		sessionTestWant(t, name, SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
+		sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+		if _, err := os.Lstat(sessionTestMarker(w)); err != nil {
+			t.Errorf("%s: the marker is gone", name)
+		}
+	}
+}
+
+// A log that lists a source HEAD does not hold cannot be put back, and the file at its destination stays.
+func TestSessionRemedySourceNotHeld(t *testing.T) {
+	w, c, _ := sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindRefused)
+	head := sessionTestGit(t, w, "rev-parse", "HEAD")
+	for at, text := range map[string]string{sessionRemedyMarkerName: head + "\n", sessionRemedyLogName: sessionPairsText(head, []sessionPair{{"never/held.md", "late/file.md"}})} {
+		if err := os.WriteFile(filepath.Join(w.Root, ".git", at), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syncTestPut(t, w, "late/file.md", "mine\n")
+	before := sessionTestTree(t, w)
+	SessionHandoffBlocked(w, nil)
+	if err := os.Remove(record.HandoffPauseFlagPath(w)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+	if !strings.Contains(c.Stdout(), "HEAD does not hold never/held.md") {
+		t.Errorf("it said %q", c.Stdout())
+	}
+	if _, err := os.Lstat(sessionTestMarker(w)); err != nil {
+		t.Error("the marker is gone")
+	}
+}
+
+// A marker left over a remedy that went through and was committed is no recovery: the commit stays.
+func TestSessionRemedyMarkerLeft(t *testing.T) {
+	w, _, _ := sessionTestRemedyWorld(t)
+	sessionTestStop(t, w, false)
+	sessionTestWant(t, "the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+	sessionTestRecord(t, w, record.PrepushKindRefused)
+	before := sessionTestTree(t, w)
+	sessionTestWant(t, "a marker left over", SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
+	sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+	if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
+		t.Error("the marker stands")
+	}
+}
+
+// sessionTestLeft writes a marker and a log as a stopped remedy leaves them.
+func sessionTestLeft(t *testing.T, w base.World, marker, log string) {
+	t.Helper()
+	for at, text := range map[string]string{sessionRemedyMarkerName: marker + "\n", sessionRemedyLogName: log} {
+		if err := os.WriteFile(filepath.Join(w.Root, ".git", at), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Moves no log of this package lists, a log that cannot be read, work written at an end of a move, and a
+// link above a destination: the marker stays, nothing is changed, and the reason is said.
+func TestSessionRemedyNothingPutBack(t *testing.T) {
+	log := func(w base.World) string { return w.Root + "/.git/" + sessionRemedyLogName }
+	const old3, new3 = record.OutputName + "/alone/a.md", record.OutputName + "/new.md"
+	dest := func(w base.World) string {
+		data, err := os.ReadFile(log(w))
+		pairs := sessionPairsRead(string(data), sessionTestGit(t, w, "rev-parse", "HEAD"))
+		if err != nil || len(pairs) != 2 {
+			t.Fatalf("%v %v", pairs, err)
+		}
+		return pairs[0].Dest
+	}
+	for name, c := range map[string]struct {
+		set  func(w base.World)
+		says string
+	}{
+		"a log in another form": {func(w base.World) {
+			if err := os.WriteFile(log(w), []byte("Planned moves, in full:\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, "does not say which files were moved"},
+		"no log": {func(w base.World) {
+			if err := os.Remove(log(w)); err != nil {
+				t.Fatal(err)
+			}
+		}, "does not say which files were moved"},
+		"a log that is a directory": {func(w base.World) {
+			if err := os.Remove(log(w)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(log(w), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, "cannot be read"},
+		"an edit at a destination": {func(w base.World) { syncTestPut(t, w, dest(w), "edited since\n") }, "work was written at "},
+		"a new file at a source":   {func(w base.World) { syncTestPut(t, w, sessionTestOld1, "edited since\n") }, "work was written at "},
+		"a directory at a source":  {func(w base.World) { syncTestPut(t, w, sessionTestOld1+"/x", "edited since\n") }, "work was written at "},
+		"a link above a destination": {func(w base.World) {
+			dir := filepath.Dir(w.Root + "/" + dest(w))
+			away := filepath.Join(t.TempDir(), "away")
+			if err := os.Rename(dir, away); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(away, dir); err != nil {
+				t.Fatal(err)
+			}
+		}, "is no directory now"},
+		"a file above a source": {func(w base.World) {
+			dir := filepath.Dir(w.Root + "/" + old3)
+			if err := os.Remove(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dir, []byte("mine\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, "is no directory now"},
+		"a link above a source": {func(w base.World) {
+			dir := filepath.Dir(w.Root + "/" + old3)
+			if err := os.Remove(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(t.TempDir(), dir); err != nil {
+				t.Fatal(err)
+			}
+		}, "is no directory now"},
+	} {
+		w, out, _ := sessionTestRemedyWorld(t)
+		if strings.HasSuffix(name, "above a source") {
+			// One move whose source was alone in its directory.
+			syncTestPut(t, w, old3, "three\n")
+			sessionTestGit(t, w, "add", "-A", "-f")
+			sessionTestGit(t, w, "commit", "-q", "-m", "x")
+			head := sessionTestGit(t, w, "rev-parse", "HEAD")
+			sessionTestGit(t, w, "mv", old3, new3)
+			os.Remove(filepath.Dir(w.Root + "/" + old3))
+			if err := os.Mkdir(filepath.Dir(w.Root+"/"+old3), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			sessionTestLeft(t, w, head, sessionPairsText(head, []sessionPair{{old3, new3}}))
+			sessionTestRecord(t, w, record.PrepushKindRefused)
+		} else {
+			sessionTestRecord(t, w, record.PrepushKindRefused)
+			sessionTestStop(t, w, false)
+		}
+		c.set(w)
+		before := sessionTestTree(t, w)
+		sessionTestWant(t, name, SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
+		sessionTestSame(t, name, before, sessionTestTree(t, w))
+		sessionTestHas(t, name, out.Stdout(), c.says, "stays and nothing was restored")
+		if _, err := os.Lstat(sessionTestMarker(w)); err != nil {
+			t.Errorf("%s: the marker is gone", name)
+		}
+	}
+}
+
+// Stopped before any move was planned, over a dirty state directory: nothing is owed and the marker goes.
+func TestSessionRemedyStoppedFirst(t *testing.T) {
+	w, _, _ := sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindRefused)
+	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+	head := sessionTestGit(t, w, "rev-parse", "HEAD")
+	sessionTestLeft(t, w, head, sessionLogOpen+head+"\n== check\n")
+	before := sessionTestTree(t, w)
+	sessionTestWant(t, "stopped first", SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
+	sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+	if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
+		t.Error("the marker stands")
+	}
+}
+
+// A handoff commit of real work on top of the marker's commit is not the remedy's, and stays.
+func TestSessionRemedyWorkOnTop(t *testing.T) {
+	w, _, _ := sessionTestRemedyWorld(t)
+	head := sessionTestGit(t, w, "rev-parse", "HEAD")
+	sessionTestLeft(t, w, head, sessionLogOpen+head+"\n")
+	syncTestPut(t, w, "feature.txt", "x\n")
+	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+	sessionTestWant(t, "the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+	sessionTestRecord(t, w, record.PrepushKindRefused)
+	before := sessionTestTree(t, w)
+	sessionTestWant(t, "work on top", SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
+	sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+}
+
+func TestSessionStateOnly(t *testing.T) {
+	for list, want := range map[string]bool{
+		"":                                  false,
+		"p/" + record.OutputName + "/a\x00": true,
+		"p/" + record.OutputName + "/a\x00p/x\x00": false,
+		record.OutputName + "/a\x00":               false,
+		"p/" + record.OutputName + "x/a\x00":       false,
+	} {
+		if got := sessionStateOnly([]byte(list), "p/"); got != want {
+			t.Errorf("%q: %v", list, got)
+		}
+	}
+}
+
+// A recovery git stops halfway does not answer that nothing was touched.
+func TestSessionRemedyRecoveryHalfway(t *testing.T) {
+	for _, verb := range []string{"checkout", "--mixed"} {
+		w, _, _ := sessionTestRemedyWorld(t)
+		sessionTestRecord(t, w, record.PrepushKindRefused)
+		if verb == "--mixed" {
+			syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		}
+		sessionTestStop(t, w, verb == "--mixed")
+		run := w.Run
+		w.Run = func(c base.Cmd) base.Out {
+			for _, a := range c.Argv {
+				if a == verb {
+					return base.Out{Exit: 1, Stderr: []byte("stopped\n")}
+				}
+			}
+			return run(c)
+		}
+		sessionTestWant(t, verb, SessionHandoffBlocked(w, nil), 2, sessionRecoveryFailed)
+		if _, err := os.Lstat(sessionTestMarker(w)); err != nil {
+			t.Errorf("%s: the marker is gone", verb)
+		}
+	}
+}
+
+// sessionTestWaiver asks for the waiver of a push that a hook refused.
+func sessionTestWaiver(t *testing.T, label string, w base.World) {
+	t.Helper()
+	sessionTestWant(t, label+": the waiver", SessionHandoffFinish(w, []string{"--unpublished", "offline"}), 1, sessionHookRefused)
+}
+
+// A recovery that puts nothing back still takes HEAD off the remedy's own commit, touching no file and
+// nothing staged; the refusal is seen again, so the handoff pauses and the push cannot be waived.
+func TestSessionRemedyKeptGoesBack(t *testing.T) {
+	log := func(w base.World) string { return w.Root + "/.git/" + sessionRemedyLogName }
+	for name, set := range map[string]func(w base.World){
+		"an edit at an end": func(w base.World) { syncTestPut(t, w, sessionTestOld1, "edited since\n") },
+		"work beside the moves": func(w base.World) {
+			syncTestPut(t, w, "work.txt", "staged\n")
+			sessionTestGit(t, w, "add", "work.txt")
+			syncTestPut(t, w, "work.txt", "later\n")
+		},
+		"a log in another form": func(w base.World) {
+			if err := os.WriteFile(log(w), []byte("other\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a log that is a directory": func(w base.World) {
+			if err := os.Remove(log(w)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(log(w), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		w, out, _ := sessionTestRemedyWorld(t)
+		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+		sessionTestRecord(t, w, record.PrepushKindBlocked)
+		head := sessionTestGit(t, w, "rev-parse", "HEAD")
+		syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		sessionTestStop(t, w, true)
+		set(w)
+		index, files := sessionTestGit(t, w, "ls-files", "-s"), syncTestTree(t, w, ".")
+		if name != "work beside the moves" { // finish refuses that one as dirty
+			sessionTestWaiver(t, name+", before", w)
+		}
+		sessionTestWant(t, name, SessionHandoffBlocked(w, nil), 0, sessionPausedOutcome)
+		if sessionTestGit(t, w, "rev-parse", "HEAD") != head {
+			t.Errorf("%s: HEAD is not back", name)
+		}
+		if err := os.Remove(record.HandoffPauseFlagPath(w)); err != nil {
+			t.Fatal(err)
+		}
+		sessionTestSame(t, name+": the index", index, sessionTestGit(t, w, "ls-files", "-s"))
+		sessionTestSame(t, name+": the files", files, syncTestTree(t, w, "."))
+		sessionTestHas(t, name, out.Stdout(), "HEAD is back at "+head)
+		if _, err := os.Lstat(sessionTestMarker(w)); err != nil {
+			t.Errorf("%s: the marker is gone", name)
+		}
+		if name != "work beside the moves" {
+			sessionTestWaiver(t, name, w)
+		}
+	}
+}
+
+// The waiver over a marker that says nothing of a refusal: a commit of the state directory alone on a commit
+// the hook let through, and one with no marker. A marker that cannot be read is no answer.
+func TestSessionWaiverOverAMarker(t *testing.T) {
+	for name, c := range map[string]struct {
+		kind   record.PrepushKind
+		marker bool
+		exit   int
+	}{
+		"refused below":            {record.PrepushKindBlocked, true, 1},
+		"let through below":        {record.PrepushKindGreen, true, 0},
+		"refused below, no marker": {record.PrepushKindBlocked, false, 0},
+		"work on top":              {record.PrepushKindBlocked, true, 0},
+	} {
+		w, _ := sessionTestWorld(t)
+		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+		sessionTestRecord(t, w, c.kind)
+		head := sessionTestGit(t, w, "rev-parse", "HEAD")
+		syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		if name == "work on top" { // not the remedy's commit: the hook has not judged it
+			syncTestPut(t, w, "feature.txt", "x\n")
+		}
+		sessionTestWant(t, "the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+		if c.marker {
+			sessionTestLeft(t, w, head, sessionLogOpen+head+"\n")
+		}
+		if r := SessionHandoffFinish(w, []string{"--unpublished", "offline"}); r.Exit != c.exit {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	w, _ := sessionTestWorld(t)
+	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	if err := os.Mkdir(sessionTestMarker(w), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := SessionHandoffFinish(w, []string{"--unpublished", "offline"}); r.Exit != 2 {
+		t.Errorf("a marker that cannot be read: %+v", r)
+	}
+}
+
+// A file that reads as HEAD's text under the attributes of either end of its move was not edited.
+func TestSessionRemedyAttributes(t *testing.T) {
+	w, _, _ := sessionTestRemedyWorld(t)
+	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	syncTestPut(t, w, filepath.Dir(sessionTestOld2)+"/.gitattributes", "/sprint-7-two.md text eol=crlf\n")
+	syncTestPut(t, w, sessionTestOld2, "two\r\n")
+	sessionTestGit(t, w, "add", "-A", "-f")
+	sessionTestGit(t, w, "commit", "-q", "-m", "crlf")
+	sessionTestRecord(t, w, record.PrepushKindBlocked)
+	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+	before := sessionTestTree(t, w)
+	count := sessionArtifactPaths
+	sessionArtifactPaths = func(w base.World) base.Result {
+		r := count(w)
+		if r.Exit == 0 {
+			r = base.Result{Exit: 1}
+		}
+		return r
+	}
+	r := SessionHandoffBlocked(w, nil)
+	if sessionTestWant(t, "attributes", r, 0, sessionPausedOutcome); r.Values["remedy"] != "failed-restored" {
+		t.Errorf("%+v", r)
+	}
+	if err := os.Remove(record.HandoffPauseFlagPath(w)); err != nil {
+		t.Fatal(err)
+	}
+	sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+	sessionTestWaiver(t, "attributes", w)
+}
+
+// A caller's own commit of the state directory that lacks a listed source is not the remedy's: it stays, its
+// own line in the hook's record decides, and with no line the push can be waived. One that the log cannot tell
+// from the remedy's is taken back whatever the hook said of it, and made again it stands.
+func TestSessionRemedyCallersCommit(t *testing.T) {
+	const b, g = record.PrepushKindBlocked, record.PrepushKindGreen
+	for name, c := range map[string]struct {
+		kind  []record.PrepushKind
+		log   string // "" is the one that lists the moves
+		waive bool
+		back  bool // HEAD is taken back
+		gone  bool // the marker is removed
+	}{
+		"let through":              {[]record.PrepushKind{g}, "", true, false, true},
+		"no line":                  {nil, "", true, false, true},
+		"blocked":                  {[]record.PrepushKind{b}, "", false, false, true},
+		"let through, another log": {[]record.PrepushKind{g}, "other", false, true, false},
+		"blocked, another log":     {[]record.PrepushKind{b}, "other", false, true, false},
+		"no line, another log":     {nil, "other", false, true, false},
+		"let through, no moves":    {[]record.PrepushKind{g}, "none", false, true, true},
+		"no line, no moves":        {nil, "none", false, true, true},
+	} {
+		w, _, _ := sessionTestRemedyWorld(t)
+		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+		sessionTestRecord(t, w, b)
+		sessionTestStop(t, w, false)
+		if c.log != "" {
+			if c.log == "none" {
+				c.log = sessionLogOpen + sessionTestGit(t, w, "rev-parse", "HEAD")
+			}
+			if err := os.WriteFile(w.Root+"/.git/"+sessionRemedyLogName, []byte(c.log+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		syncTestPut(t, w, sessionTestOld1, "new text\n")
+		sessionTestWant(t, name+": the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+		sessionTestRecord(t, w, c.kind...)
+		head := sessionTestGit(t, w, "rev-parse", "HEAD")
+		blocked := sessionArtifactPaths
+		sessionArtifactPaths = func(base.World) base.Result { return base.Result{} } // no new remedy
+		SessionHandoffBlocked(w, nil)
+		sessionArtifactPaths = blocked
+		if back := sessionTestGit(t, w, "rev-parse", "HEAD") != head; back != c.back {
+			t.Errorf("%s: HEAD taken back %v", name, back)
+		}
+		if _, err := os.Lstat(sessionTestMarker(w)); os.IsNotExist(err) != c.gone {
+			t.Errorf("%s: the marker: %v", name, err)
+		}
+		if r := SessionHandoffFinish(w, []string{"--unpublished", "offline"}); (r.Exit == 0) != c.waive {
+			t.Errorf("%s: the waiver: %+v", name, r)
+		}
+		if c.back { // the way on
+			if !c.gone {
+				if err := os.Remove(sessionTestMarker(w)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sessionTestWant(t, name+": the commit again", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+			sessionTestRecord(t, w, g)
+			sessionTestWant(t, name+": the waiver in the end", SessionHandoffFinish(w, []string{"--unpublished", "offline"}), 0, sessionFinished)
+		}
+	}
+	// Asked before the recovery, too.
+	for _, other := range []bool{false, true} {
+		w, _, _ := sessionTestRemedyWorld(t)
+		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+		sessionTestRecord(t, w, b)
+		sessionTestStop(t, w, false)
+		syncTestPut(t, w, sessionTestOld1, "new text\n")
+		sessionTestWant(t, "the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+		if other {
+			if err := os.WriteFile(w.Root+"/.git/"+sessionRemedyLogName, []byte("other\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sessionTestWaiver(t, "no line, another log", w)
+			sessionTestRecord(t, w, g)
+			sessionTestWaiver(t, "let through, another log", w)
+			continue
+		}
+		sessionTestWant(t, "the waiver at once", SessionHandoffFinish(w, []string{"--unpublished", "offline"}), 0, sessionFinished)
+	}
+}
+
+// The remedy's own commit is taken back whatever line the hook wrote for it, and until then the refusal below
+// it holds the push: a push of it that was killed, or let through with the moves in the tree, settles nothing.
+func TestSessionRemedyOwnCommitLines(t *testing.T) {
+	const b, g, once = record.PrepushKindBlocked, record.PrepushKindGreen, record.PrepushKindRefused
+	for name, kinds := range map[string][]record.PrepushKind{
+		"none": nil, "killed once": {once}, "let through": {g}, "let through, then killed": {g, once},
+		"blocked, then killed": {b, once}, "blocked": {b}, "killed twice": {once, once},
+	} {
+		w, _, _ := sessionTestRemedyWorld(t)
+		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+		sessionTestRecord(t, w, b)
+		head := sessionTestGit(t, w, "rev-parse", "HEAD")
+		syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		sessionTestStop(t, w, true)
+		sessionTestRecord(t, w, kinds...)
+		sessionTestWaiver(t, name+", before", w)
+		rule := sessionArtifactPaths
+		sessionArtifactPaths = func(base.World) base.Result { return base.Result{} } // no new remedy
+		sessionTestWant(t, name, SessionHandoffBlocked(w, nil), 0, sessionPausedOutcome)
+		sessionArtifactPaths = rule
+		if sessionTestGit(t, w, "rev-parse", "HEAD") != head {
+			t.Errorf("%s: HEAD is not back", name)
+		}
+		sessionTestWaiver(t, name+", after", w)
+	}
+}
+
+// Nothing was moved and the commit stands on top: git that cannot take it back, and a record that cannot be
+// read once it is, are recoveries that failed.
+func TestSessionRemedyBackFails(t *testing.T) {
+	for _, git := range []bool{true, false} {
+		w, _, _ := sessionTestRemedyWorld(t)
+		sessionTestRecord(t, w, record.PrepushKindBlocked)
+		head := sessionTestGit(t, w, "rev-parse", "HEAD")
+		syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		sessionTestWant(t, "the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+		sessionTestLeft(t, w, head, sessionLogOpen+head+"\n")
+		run := w.Run
+		w.Run = func(c base.Cmd) base.Out {
+			mixed := strings.Contains(strings.Join(c.Argv, " "), "--mixed")
+			if mixed && git {
+				return base.Out{Exit: 1, Stderr: []byte("stopped\n")}
+			}
+			out := run(c)
+			if at := w.Root + "/.git/ai-dlc-prepush-refusals"; mixed {
+				if os.Remove(at) != nil || os.Mkdir(at, 0o755) != nil {
+					t.Error("the record is as it was")
+				}
+			}
+			return out
+		}
+		sessionTestWant(t, "going back", SessionHandoffBlocked(w, nil), 2, sessionRecoveryFailed)
+	}
+}
+
+// During a run: work that appears before the apply stops it with nothing moved; a file written at a
+// destination meanwhile is not removed; and a rule that cannot judge after the moves is no pass.
+func TestSessionRemedyMeanwhile(t *testing.T) {
+	w, _, _ := sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindBlocked)
+	fs := w.FS
+	w.FS = sessionTestMarked{fs, sessionTestMarker(w), func() { syncTestPut(t, w, "teammate.txt", "theirs\n") }}
+	r := SessionHandoffBlocked(w, nil)
+	w.FS = fs
+	if sessionTestWant(t, "work before the apply", r, 0, sessionPausedOutcome); r.Values["remedy"] != "none" || !syncTestExists(w, sessionTestOld1) || !syncTestExists(w, "teammate.txt") {
+		t.Errorf("%+v", r)
+	}
+
+	w, _, _ = sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindBlocked)
+	plan := SyncArtifactPaths(w, nil)
+	pairs, ok := sessionPlannedPairs(plan.Exit, plan.Status, plan.Values, "2")
+	if !ok {
+		t.Fatalf("no plan: %+v", plan)
+	}
+	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+	head := sessionTestGit(t, w, "rev-parse", "HEAD")
+	fs, run := w.FS, w.Run
+	marked, w0 := false, w
+	w.FS = sessionTestMarked{fs, sessionTestMarker(w), func() { marked = true }}
+	w.Run = func(c base.Cmd) base.Out {
+		out := run(c)
+		if marked && len(c.Argv) > 1 && c.Argv[1] == "status" && sessionTestGit(t, w0, "rev-parse", "HEAD") != head { // the last look before the apply
+			marked = false
+			syncTestPut(t, w, pairs[1].Dest, "theirs\n")
+		}
+		return out
+	}
+	r = SessionHandoffBlocked(w, nil)
+	w.FS, w.Run = fs, run
+	sessionTestWant(t, "a file at a destination", r, 2, sessionPausedNotRestored)
+	if syncTestMust(t, w, pairs[1].Dest) != "theirs\n" {
+		t.Error("another session's file was destroyed")
+	}
+	if sessionTestGit(t, w, "rev-parse", "HEAD") != head {
+		t.Error("HEAD is not back at the refused commit")
+	}
+	sessionTestWaiver(t, "a file at a destination", w)
+
+	w, _, _ = sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindBlocked)
+	count := sessionArtifactPaths
+	sessionArtifactPaths = func(w base.World) base.Result {
+		r := count(w)
+		if r.Exit == 0 {
+			r = base.Result{Exit: 2}
+		}
+		return r
+	}
+	r = SessionHandoffBlocked(w, nil)
+	if sessionTestWant(t, "no judgement after the moves", r, 0, sessionPausedOutcome); r.Values["remedy"] != "failed-restored" || !syncTestExists(w, sessionTestOld1) {
+		t.Errorf("%+v", r)
+	}
+}
+
+// sessionTestMarked calls then once the marker has been written.
+type sessionTestMarked struct {
+	base.FS
+	marker string
+	then   func()
+}
+
+func (f sessionTestMarked) WriteFile(p string, data []byte, mode uint32) error {
+	err := f.FS.WriteFile(p, data, mode)
+	if p == f.marker {
+		f.then()
+	}
+	return err
+}
+
+// The log of an earlier remedy beside a new marker lists nothing for it.
+func TestSessionRemedyOldLog(t *testing.T) {
+	w, _, _ := sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindRefused)
+	syncTestPut(t, w, "notes.md", "mine\n")
+	sessionTestGit(t, w, "add", "-A")
+	sessionTestGit(t, w, "commit", "-q", "-m", "x")
+	sessionTestRecord(t, w, record.PrepushKindRefused)
+	head := sessionTestGit(t, w, "rev-parse", "HEAD")
+	old := sessionPairsText(strings.Repeat("0", len(head)), []sessionPair{{"work.txt", "late/file.md"}})
+	for at, text := range map[string]string{sessionRemedyMarkerName: head + "\n", sessionRemedyLogName: old} {
+		if err := os.WriteFile(filepath.Join(w.Root, ".git", at), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syncTestPut(t, w, "late/file.md", "mine too\n")
+	sessionTestWant(t, "an old log", SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
+	if syncTestMust(t, w, "late/file.md") != "mine too\n" {
+		t.Error("a file an old log lists was removed")
+	}
+}
+
+// A signal once the moves are staged, and one between two moves: the verb goes no further, and the next run
+// puts everything back.
+func TestSessionRemedySignal(t *testing.T) {
+	for _, staged := range []bool{true, false} {
+		w, _, _ := sessionTestRemedyWorld(t)
+		sessionTestRecord(t, w, record.PrepushKindBlocked)
+		before := sessionTestTree(t, w)
+		e := base.NewExits()
+		sw := w
+		sw.Run = base.OSRunExits(w.Cwd, basetest.CleanEnv, e)
+		ended := make(chan int)
+		end := func() { ended <- base.EndOnSignal(sw, "t", 15) }
+		calls := 0
+		count := sessionArtifactPaths
+		if staged {
+			sessionArtifactPaths = func(w base.World) base.Result {
+				if calls++; calls == 2 {
+					end()
+				}
+				return count(w)
+			}
+		} else {
+			sw.FS = syncPathsHook{FS: w.FS, read: func(p string) {
+				// The first planned file has been moved; the second is about to be.
+				if strings.HasSuffix(p, sessionTestOld2) && !syncTestExists(w, sessionTestOld1) {
+					if calls++; calls == 1 {
+						end()
+					}
+				}
+			}}
+		}
+		sw = sw.WithExits(e)
+		go SessionHandoffBlocked(sw, nil)
+		if exit := <-ended; exit != 143 {
+			t.Fatalf("exit %d", exit)
+		}
+		sessionArtifactPaths = count
+		if _, err := os.Lstat(sessionTestMarker(w)); err != nil {
+			t.Fatal("no marker stands after the signal")
+		}
+		if syncTestExists(w, sessionTestOld1) == staged {
+			t.Errorf("staged %v: the first file is not where the signal should have left it", staged)
+		}
+		// Refused once now, so that the next run recovers and does no more.
+		sessionTestRecord(t, w, record.PrepushKindGreen, record.PrepushKindRefused)
+		sessionTestWant(t, "the next run", SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
+		sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+	}
+}

@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1445.0] - 2026-12-26
+
+### The session verbs in Go: handoff commit, finish and blocked, clear-pause, resume preflight, resume ranges, suite admission; nothing calls them yet (BL-1426)
+
+- For a project with AI/DLC installed: nothing changes in what runs. No step, role, hook or setting names the Go source under `scripts/ai-dlc/go/`, and no script calls it.
+- What is there: seven verbs of package `state` that will stand in for `handoff-run.sh`, `resume-preflight.sh`, `step-resume-ranges.sh` and `suite-admission.sh`, and `state.SessionProbe`, which the test runner will ask.
+- `session handoff-blocked` lists the moves of the artifact-path remedy beside its marker before it makes them. A remedy that fails, or that is cut off and found by the next run, is undone for the listed files alone; when text was written at one of them since, no file is touched and the marker stays. In both cases the remedy's own commit is taken back, so that HEAD is the commit the push hook refused. Until the artifact-path rule is in Go the remedy is not tried and the pipeline pauses. `session preflight` refuses at its first check until the artifact-budget rule is in Go.
+- `session admit --capture` marks the head line `(+dirty)` when the suite ran on uncommitted work, and takes the commit before the run, not after it.
+- The shell-command guards name two of these verbs by the constants of package `state` and no longer hold their own copy of the words.
+
 ## [0.1444.0] - 2026-12-26
 
 ### The six write checks of the Go hook program: guard what a tool may write, and record what it wrote; nothing calls it yet (BL-1434)

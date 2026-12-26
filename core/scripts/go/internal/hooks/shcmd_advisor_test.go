@@ -15,6 +15,7 @@ import (
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/seal"
+	"ai-dlc/internal/state"
 	"ai-dlc/internal/steer"
 )
 
@@ -252,8 +253,25 @@ func TestShcmdAdvPushWithoutTheHook(t *testing.T) {
 	x.stamp()
 	p := x.bash("git push --no-verify")
 	p.TranscriptPath += ".gone.jsonl"
-	if first, _ := x.both(p); !strings.Contains(first.Deny, shcmdEntry+" "+shcmdSessionHandoffBlocked) {
+	if first, _ := x.both(p); !strings.Contains(first.Deny, shcmdEntry+" "+state.SessionHandoffBlockedVerb) {
 		t.Errorf("with no transcript to read: %q", first.Deny)
+	} else {
+		// Every command it tells the caller to type is a registered verb.
+		known := map[string]bool{}
+		for _, v := range base.Verbs() {
+			known[v.Name] = true
+		}
+		named := map[string]bool{}
+		for _, after := range strings.Split(first.Deny, shcmdEntry+" ")[1:] {
+			w := base.FieldsBlank(after)
+			if len(w) < 2 || !known[strings.Trim(w[0]+" "+w[1], "`,;.")] {
+				t.Fatalf("no such command: %.60q", after)
+			}
+			named[strings.Trim(w[0]+" "+w[1], "`,;.")] = true
+		}
+		if !named[state.SessionHandoffBlockedVerb] || !named[state.SessionHandoffCommitVerb] {
+			t.Errorf("it names %v", named)
+		}
 	}
 }
 
