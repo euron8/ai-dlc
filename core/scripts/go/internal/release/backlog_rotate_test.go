@@ -27,6 +27,7 @@ func rotWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Cont
 func git(t *testing.T, w base.World, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", w.Root}, args...)...)
+	cmd.Dir = w.Root
 	cmd.Env = basetest.CleanEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil {

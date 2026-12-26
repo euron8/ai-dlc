@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# The pre-push hook of the AI/DLC repository. git starts it with the remote's name and url as arguments and one
+# line a ref on standard input: <local ref> <local sha> <remote ref> <remote sha>.
+#
+# A push that only deletes refs delivers no tree and runs nothing. Any other push runs three stages, each given
+# those lines, and is refused at the first that does not exit 0: the Go tests, ai-dlc-push, ai-dlc-release check.
+# A stage that is missing or cannot start is a refusal. A run by hand, with no arguments, runs the same stages on
+# no line.
+set -uo pipefail
+top="$(git rev-parse --show-toplevel)" && cd "$top" || { echo "pre-push: not inside a work tree" >&2; exit 1; }
+export AI_DLC_PROJECT_ROOT="$top"
+trap '' PIPE # as git leaves it: a writer whose reader left is told so, and does not vanish
+
+refuse() { printf 'pre-push: REFUSED: %s\n' "$1" >&2; exit 1; }
+
+only_deletes() { # every line's local sha is all zeros, and there is a line
+  local line sha name n=0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case "$line" in *" "*" "*" "*) ;; *) return 1 ;; esac
+    sha="${line% * *}" # counted from the end: the local ref is the name as it was typed, and may hold spaces
+    sha="${sha##* }"
+    for name in "$sha" "${line##* }"; do
+      case "${#name}" in 40 | 64) ;; *) return 1 ;; esac
+      case "$name" in *[!0-9a-f]*) return 1 ;; esac
+    done
+    case "$sha" in *[!0]*) return 1 ;; esac
+    n=$((n + 1))
+  done <<LINES
+$lines
+LINES
+  [ "$n" -gt 0 ]
+}
+
+lines=""
+if [ "$#" -ge 2 ] && [ ! -t 0 ]; then
+  lines="$(cat)" || refuse "the refs git gave could not be read"
+  if only_deletes; then
+    echo "pre-push: every ref in this push is a delete: no tree is delivered, so nothing runs"
+    exit 0
+  fi
+fi
+
+# The marker of a push gate that runs: `release window open` and `close` wait for its end before they move the
+# main checkout. It names this process and the second it started, in UTC. A marker whose process is gone is removed.
+if [ -n "$lines" ]; then
+  common="$(git rev-parse --path-format=absolute --git-common-dir)" || refuse "the common git directory could not be read"
+  for held in "$common"/ai-dlc-gate-held.*; do
+    [ -f "$held" ] && ! kill -0 "${held##*.}" 2>/dev/null && rm -f -- "$held"
+  done
+  held="$common/ai-dlc-gate-held.$$"
+  trap 'rm -f -- "$held"' EXIT
+  printf '%s %s\n' "$$" "$(LC_ALL=C TZ=UTC ps -o lstart= -p "$$")" > "$held" || refuse "the marker $held could not be written"
+fi
+
+go_tests() {
+  local cache rc
+  [ -f core/scripts/go/go.mod ] || { echo "   NOTHING TO RUN -- core/scripts/go/go.mod is absent: this tree has no Go. Not a pass of any Go test."; return 0; }
+  command -v go > /dev/null 2>&1 || { echo "   core/scripts/go/go.mod is present and no go is on PATH: the Go tests did not run"; return 1; }
+  cache="$(mktemp -d "${TMPDIR:-/tmp}/go-tests.XXXXXX")" || { echo "   no temporary directory for the programs the tests build: the Go tests did not run"; return 1; }
+  # With -count=1 no result comes from the cache: what the join tests read lies outside the module, where Go sees no
+  # change.
+  (GOPROXY=off GOTOOLCHAIN=local AI_DLC_GO_CACHE="$cache" go -C core/scripts/go vet ./... < /dev/null) \
+    && (GOPROXY=off GOTOOLCHAIN=local AI_DLC_GO_CACHE="$cache" go -C core/scripts/go test -count=1 ./... < /dev/null)
+  rc=$?
+  rm -rf -- "$cache"
+  return "$rc"
+}
+
+program() { # <entry file> <argument>...: started with the push's lines
+  local file="core/scripts/go/$1"
+  shift
+  [ -f "$file" ] && [ -x "$file" ] || { echo "   $file is not there or cannot be started"; return 1; }
+  if [ -z "$lines" ]; then
+    "$file" "$@" < /dev/null
+  else
+    "$file" "$@" <<LINES
+$lines
+LINES
+  fi
+}
+
+stage() { # <name> <command>...
+  local name="$1"
+  shift
+  echo "pre-push: $name"
+  "$@" || refuse "$name did not pass"
+}
+
+stage "Go tests" go_tests
+stage "ai-dlc-push" program ai-dlc-push "$@"
+stage "ai-dlc-release check" program ai-dlc-release check
+echo "pre-push: passed"

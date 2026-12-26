@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1448.0] - 2026-12-26
+
+### The release steps, the check that a release's subject, version and changelog agree, and the prepared push hook, in Go; nothing calls it yet (BL-1440)
+
+- For a project with AI/DLC installed: nothing changes in what runs. No step, role, hook or setting names the Go source under `scripts/ai-dlc/go/`, and no script calls it. Every verb added here answers exit 2 in an installed project and writes nothing.
+- Added, for the lead of this repository: `ai-dlc-release release stamp`, `precheck`, `push`, `verify-push`, `merge`, `landed`, `restack`, `void`, `status` and `window open`, `window close`, `window status`. A refusal is exit 1 and names its rule in `Values["outcome"]`; a step that cannot run is exit 2. State stamped by `scripts/lead-release.sh` is read as it is.
+- `release push` prints the push line and pushes nothing; it does not ask for a recorded pre-check, because the push runs the same hook. A release is stamped on `origin/main` only: stamping on another release's stamp is not built.
+- Added, for every push of this repository once the new hook is in place: `check release-version` (subject, version file and changelog name one version; one release in a push; no released heading lost; no commits of a local main; no committed conflict; the exact form of a not-discharged citation; a bundle's ledgers are its members'; the subject's length) and `check pushed-tree` (the commit pushed has the tree the checks read, and the work tree is clean). `ai-dlc-release check` runs both with the backlog and plan rules.
+- Added: this repository's next push hook, as a text file under `core/scripts/go/cutover/`. It runs the Go tests, `ai-dlc-push` and `ai-dlc-release check`, each given git's lines, and stops at the first that fails. It is not in place.
+- Compared with the shell programs on real history: 55 stamps made again from 40 past landings, 16 of them with options changed on purpose, gave the same exit, rule, tree and message bytes (27 were made, 28 refused), and the release check gave the same verdict on 87 past commits and 98 damaged ones. Of 102 copies of two past releases with something put into one place, in 90 of them odd bytes or a line end, the same ones were refused; where the changelog, the version file or a bundle's ledger holds a NUL byte or is not UTF-8, the Go names it and answers exit 2. Of 31 made-up members, 27 of them holding tabs, carriage returns, no-break spaces, NUL or other odd bytes, 28 gave the same result; the other 3 hold bytes that are not UTF-8, and the Go refuses those by name (S10).
+
 ## [0.1447.0] - 2026-12-26
 
 ### The Go seal and the Go document splitter report a failed read or a failed git as an error, and the seal reads odd bytes as strictly as the shell; nothing calls them yet (BL-1454, BL-1455)

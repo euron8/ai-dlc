@@ -1,0 +1,473 @@
+package release
+
+import (
+	"fmt"
+	"strings"
+	"sync/atomic"
+
+	"ai-dlc/internal/base"
+)
+
+// The names of the window's steps and of the restack.
+const (
+	LeadWindowOpenVerb   = "release window open"
+	LeadWindowCloseVerb  = "release window close"
+	LeadWindowStatusVerb = "release window status"
+	LeadRestackVerb      = "release restack"
+)
+
+// liveGates is the push gates that run now, by pid, and the count of markers whose process ended.
+func (d *leadDesk) liveGates() (live []string, dead int, err error) {
+	names, err := d.W.FS.ReadDir(d.Common)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s cannot be listed: %v", d.Common, err)
+	}
+	for _, n := range names {
+		pid, ok := strings.CutPrefix(n, leadGateMarker)
+		if !ok {
+			continue
+		}
+		f, err := d.read(d.Common + "/" + n)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !f.Has {
+			continue // its push ended between the two looks
+		}
+		text := f.Data
+		if len(text) == 0 {
+			text = []byte(pid) // its hook has made it and not written it yet
+		}
+		if leadGateLive(text, d.W.Now().Location(), d.W.Alive) {
+			live = append(live, pid)
+		} else {
+			dead++
+		}
+	}
+	return live, dead, nil
+}
+
+// mayMove refuses to move a main checkout that is not clean, or while a push gate runs.
+func (d *leadDesk) mayMove() error {
+	if why, err := d.Main.unclean(); err != nil {
+		return err
+	} else if why != "" {
+		return leadRefuse("W2", "the main checkout is not clean", why, "clean it")
+	}
+	live, dead, err := d.liveGates()
+	if err != nil {
+		return err
+	}
+	if len(live) > 0 {
+		return leadRefuse("W3", "a push gate is live (pid "+strings.Join(live, " ")+"); it must end before the main checkout moves", fmt.Sprintf("%d dead marker(s) beside it", dead), "wait for that push to end")
+	}
+	if dead > 0 {
+		d.note(fmt.Sprintf("%d push-gate marker(s) of ended processes", dead))
+	}
+	return nil
+}
+
+// LeadWindowOpen moves the main checkout to the stamp, so that a push runs the stamp's own hook, and
+// records what to go back to. The record is written before the checkout moves; a step that fails or is
+// stopped after that puts the checkout back and takes the record away.
+//
+// Exit 0: open (Values "restore"). Exit 1, Values "outcome": W1 a window is held; W2 the main checkout is
+// not clean; W3 a push gate is live; W4 no session is named; W5 a push would still not run the stamp's hook.
+// Exit 2: it could not run.
+func LeadWindowOpen(w base.World, args []string) base.Result {
+	return leadStep(w, LeadWindowOpenVerb, func(d *leadDesk) (map[string]string, error) {
+		want, rest, err := leadWords(args)
+		if err != nil {
+			return nil, err
+		}
+		var names []string
+		if len(rest) > 0 {
+			if rest[0] != "--confirmed" {
+				return nil, fmt.Errorf("unknown argument %s", rest[0])
+			}
+			names = rest[1:]
+		}
+		for _, n := range names {
+			if n == "" || n[0] == '-' || strings.Contains(n, "\n") {
+				return nil, fmt.Errorf("'%s' is no session's name", n)
+			}
+		}
+		r, err := d.choose(want)
+		if err != nil {
+			return nil, err
+		}
+		taken := func(now *leadWindow) error {
+			return leadRefuse("W1", now.Branch+" holds the window", "opened "+now.Opened+", restores "+now.Restore, LeadWindowCloseVerb)
+		}
+		if now, err := d.window(); err != nil {
+			return nil, err
+		} else if now != nil {
+			return nil, taken(now)
+		}
+		if len(names) == 0 {
+			return nil, leadRefuse("W4", "no --confirmed name is given", "0 names", "ask each session, then give the names that answered")
+		}
+		if why, err := d.astray(r); err != nil {
+			return nil, err
+		} else if why != "" {
+			return nil, fmt.Errorf("%s", why)
+		}
+		if err := d.mayMove(); err != nil {
+			// Another opening records the window and then moves the checkout: what was seen may be its move.
+			if now, werr := d.window(); werr == nil && now != nil {
+				return nil, taken(now)
+			}
+			return nil, err
+		}
+		was, ok, err := d.Main.commit("HEAD")
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("HEAD of the main checkout cannot be read")
+		}
+		if err := d.underWindowLock(func() error {
+			now, err := d.window()
+			if err != nil {
+				return err
+			}
+			if now != nil {
+				return taken(now)
+			}
+			return d.write(d.windowPath(), leadWindow{r.Branch, r.Stamp, was, d.time(), strings.Join(names, " ")}.text())
+		}); err != nil {
+			return nil, err
+		}
+		var open atomic.Bool
+		d.W.AtExit(func(x base.World) {
+			if !open.Load() {
+				d.putBack(x, r.Stamp, was)
+			}
+		})
+		if _, err := d.Main.want("checkout", "-q", "--detach", r.Stamp); err != nil {
+			return nil, fmt.Errorf("the main checkout cannot be detached at the stamp: %v", err)
+		}
+		path, why, err := d.hookOf(r)
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			return nil, leadRefuse("W5", "a push would not run the stamp's hook; the main checkout goes back to "+leadShort(was)+" and the window is not held", path+" "+why, "see core.hooksPath")
+		}
+		own, _, err := d.Main.at(r.Stamp, leadHook)
+		if err != nil {
+			return nil, err
+		}
+		before, _, err := d.Main.at(r.Base, leadHook)
+		if err != nil {
+			return nil, err
+		}
+		if string(own) == string(before) {
+			d.note("the stamp's hook is its base's: this release needs no window")
+		} else {
+			d.note("a push would run the stamp's hook, which differs from its base's")
+		}
+		open.Store(true)
+		d.say("window open: the main checkout is at %s; close restores %s", r.Stamp, was)
+		return map[string]string{"restore": was}, nil
+	})
+}
+
+// putBack undoes an opening that did not end: the checkout first, then the record. A record that is not
+// this opening's, and one whose checkout could not go back, stays.
+func (d *leadDesk) putBack(x base.World, stamp, was string) {
+	b := &leadDesk{W: x, Verb: d.Verb, Main: leadRepo{x, d.Main.Dir}, Common: d.Common, Home: d.Home}
+	now, err := b.window()
+	if err == nil && (now == nil || now.Stamp != stamp || now.Restore != was) {
+		return
+	}
+	if err == nil {
+		_, err = b.Main.want("checkout", "-q", "--detach", was)
+	}
+	if err == nil {
+		err = b.remove(b.Home, leadWindowFile)
+	}
+	if err != nil {
+		fmt.Fprintf(x.Stderr, "%s: the main checkout may not be back at %s, and %s stays: %v\n", d.Verb, was, leadShown(b.windowPath()), leadShown(err.Error()))
+	}
+}
+
+// LeadWindowClose moves the main checkout back to where it was when the window opened, or with --abandon to
+// origin's main, and takes the record away.
+//
+// Exit 0: closed (Values "main"). Exit 1, Values "outcome": W2, W3 as for an opening; the window stays
+// held. Exit 2: it could not run, or no window is held.
+func LeadWindowClose(w base.World, args []string) base.Result {
+	return leadStep(w, LeadWindowCloseVerb, func(d *leadDesk) (map[string]string, error) {
+		want, rest, err := leadWords(args)
+		if err != nil {
+			return nil, err
+		}
+		abandon := len(rest) > 0 && rest[0] == "--abandon"
+		if abandon {
+			rest = rest[1:]
+		}
+		if len(rest) > 0 {
+			return nil, fmt.Errorf("unknown argument %s", rest[0])
+		}
+		now, err := d.window()
+		if err != nil {
+			return nil, err
+		}
+		if now == nil {
+			return nil, fmt.Errorf("no window is held")
+		}
+		if want != "" && now.Branch != want {
+			return nil, fmt.Errorf("%s holds the window, not %s", now.Branch, want)
+		}
+		if err := d.mayMove(); err != nil {
+			return nil, err
+		}
+		to := now.Restore
+		if abandon {
+			origin, err := d.remote(now.Branch)
+			if err != nil {
+				return nil, err
+			}
+			to = origin.Main
+			if err := d.fetchMain(to); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := d.Main.want("checkout", "-q", "--detach", to); err != nil {
+			return nil, fmt.Errorf("the main checkout cannot be detached at %s, and the window stays held: %v", to, err)
+		}
+		if err := d.letGo(now.Stamp); err != nil {
+			return nil, err
+		}
+		d.say("window closed: the main checkout is at %s", to)
+		return map[string]string{"main": to}, nil
+	})
+}
+
+// LeadWindowStatus says who holds the window. Values "held": the branch, or "".
+func LeadWindowStatus(w base.World, args []string) base.Result {
+	return leadStep(w, LeadWindowStatusVerb, func(d *leadDesk) (map[string]string, error) {
+		if len(args) > 0 {
+			return nil, fmt.Errorf("unknown argument %s", args[0])
+		}
+		now, err := d.window()
+		if err != nil {
+			return nil, err
+		}
+		if now == nil {
+			d.say("no window is held")
+			return map[string]string{"held": ""}, nil
+		}
+		d.say("window held:")
+		for _, l := range strings.Split(strings.TrimSuffix(now.text(), "\n"), "\n") {
+			d.say("  %s", l)
+		}
+		return map[string]string{"held": now.Branch}, nil
+	})
+}
+
+// LeadRestack puts a stamp on origin's main as it is now, under a new branch name. When the stamp's tree
+// stays what it is there, the commit moves and its pre-check still speaks for it; when it changes, the
+// recorded members are stamped again and the old stamp is made void.
+//
+// Exit 0: Values "stamp", "moved" ("yes", or "no" for a new stamp). Exit 1, Values "outcome": R1 it cannot
+// be put there under these arguments; R2 the release holds the window and its tree changes; S12 the new
+// name holds a stamp; any row of a stamp. Exit 2: it could not run.
+func LeadRestack(w base.World, args []string) base.Result {
+	return leadStep(w, LeadRestackVerb, func(d *leadDesk) (map[string]string, error) {
+		want, rest, err := leadWords(args)
+		if err != nil {
+			return nil, err
+		}
+		ask, _, err := leadStampWords(append(append([]string{}, rest...), "HEAD"))
+		if err != nil || len(ask.Members) != 1 || len(ask.Candidates) > 0 {
+			if err == nil {
+				err = fmt.Errorf("it takes --branch and --version only")
+			}
+			return nil, err
+		}
+		for i := 0; i < len(rest); i += 2 {
+			if rest[i] == "--subject-file" {
+				return nil, fmt.Errorf("unknown argument %s", rest[i])
+			}
+		}
+		if err := d.branchName(ask.Branch); err != nil {
+			return nil, err
+		}
+		r, err := d.choose(want)
+		if err != nil {
+			return nil, err
+		}
+		return d.restack(r, ask.Branch, ask.Version)
+	})
+}
+
+func (d *leadDesk) restack(r *leadRelease, branch, version string) (map[string]string, error) {
+	all, err := d.held()
+	if err != nil {
+		return nil, err
+	}
+	own := "" // its own name is no other release's, but only as it is written
+	if branch == r.Branch || d.Home+"/"+branch == r.Dir {
+		own = r.Dir
+	}
+	if h, err := d.taken(all, branch, own); err != nil {
+		return nil, err
+	} else if h != nil {
+		return nil, leadRefuse("S12", branch+" already holds a stamp", "stamp "+h.Stamp+" in "+d.Home+"/"+h.Name, "choose another name")
+	}
+	origin, err := d.remote(branch)
+	if err != nil {
+		return nil, err
+	}
+	main := origin.Main
+	if err := d.fetchMain(main); err != nil {
+		return nil, err
+	}
+	as, err := d.landedAs(r, main)
+	if err != nil {
+		return nil, err
+	}
+	if as != "" {
+		return nil, leadRefuse("R1", "the tree of "+r.Branch+" is on origin/main already, so there is nothing to restack", as+" on origin/main has the stamp's tree "+r.Object, LeadLandedVerb+" --release "+r.Branch+" --handoff-dir <dir>")
+	}
+	if version != "" && r.Version == "" {
+		return nil, leadRefuse("R1", r.Branch+" has no version, and a restack stamps the same release again, so it takes no --version", "--version gives "+version, "leave --version out, or void it and stamp with --version")
+	}
+	if why, err := d.astray(r); err != nil {
+		return nil, err
+	} else if why != "" {
+		return nil, leadRefuse("R1", why, "stamp "+r.Stamp, "put the worktree back")
+	}
+	win, err := d.window()
+	if err != nil {
+		return nil, err
+	}
+	held := win != nil && win.Stamp == r.Stamp
+	// The tree a move would give, made with no worktree touched. A conflict gives none.
+	out := d.Main.git("merge-tree", "--write-tree", "--merge-base="+r.Base, main, r.Stamp)
+	if out.Err != nil || out.Exit > 1 {
+		return nil, fmt.Errorf("git merge-tree: %s", leadWhy(out))
+	}
+	if out.Exit == 1 || strings.TrimSuffix(string(out.Stdout), "\n") != r.Object {
+		return d.stampAgain(r, branch, version, main, held)
+	}
+	if version != "" {
+		return nil, leadRefuse("R1", "the tree does not change on origin/main, so the stamp only moves, and a move cannot change the version", "the recorded version is "+r.Version+", --version gives "+version, "leave --version out")
+	}
+	return d.move(r, branch, main, held)
+}
+
+// move puts the stamp's commit on origin's main; its tree stays the same.
+func (d *leadDesk) move(r *leadRelease, branch, main string, held bool) (map[string]string, error) {
+	old := r.Stamp
+	back := func(err error) error {
+		if _, berr := r.Tree.want("reset", "-q", "--hard", old); berr != nil {
+			return fmt.Errorf("%v; and %s cannot be put back at %s: %v", err, r.Tree.Dir, old, berr)
+		}
+		return err
+	}
+	out := r.Tree.git("-c", "rerere.enabled=false", "-c", "rebase.backend=merge", "rebase", "-q", "--onto", main, r.Base)
+	if out.Err != nil || out.Exit != 0 {
+		r.Tree.git("rebase", "--abort")
+		return nil, back(leadRefuse("R1", "the stamp does not rebase onto origin/main", leadWhy(out), "run restack again; a repeat goes to the owner of this program"))
+	}
+	stamp, ok, err := r.Tree.commit("HEAD")
+	if err != nil {
+		return nil, back(err)
+	}
+	if !ok {
+		return nil, back(fmt.Errorf("the moved commit cannot be read"))
+	}
+	object, err := r.Tree.line("rev-parse", "--verify", stamp+"^{tree}")
+	if err != nil {
+		return nil, back(err)
+	}
+	ps, err := d.Main.parents(stamp)
+	if err != nil {
+		return nil, back(err)
+	}
+	was, err := d.Main.want("log", "-1", "--no-color", "--format=%B", old)
+	if err != nil {
+		return nil, back(err)
+	}
+	is, err := d.Main.want("log", "-1", "--no-color", "--format=%B", stamp)
+	if err != nil {
+		return nil, back(err)
+	}
+	if object != r.Object || len(ps) != 1 || ps[0] != main || string(was) != string(is) {
+		return nil, back(leadRefuse("R1", "the moved commit is not the stamp on origin/main", "tree "+object+", parents "+strings.Join(ps, " "), "run restack again; a repeat goes to the owner of this program"))
+	}
+	if err := d.judgeClaim(r, "R1", main+".."+stamp, 0); err != nil {
+		return nil, back(err)
+	}
+	if err := d.remove(r.Dir, leadPushLog, leadPushRC, "accept-absent", "on"); err != nil {
+		return nil, back(err)
+	}
+	// The stamp is written last: until then the state names a stamp its worktree is not at, and every step
+	// refuses it.
+	for _, f := range []struct{ name, text string }{{"base", main}, {"branch", branch}, {leadStampFile, stamp}} {
+		if err := d.write(r.Dir+"/"+f.name, f.text+"\n"); err != nil {
+			return nil, err
+		}
+	}
+	if held {
+		if err := d.underWindowLock(func() error {
+			now, err := d.window()
+			if err != nil || now == nil || now.Stamp != old {
+				return err
+			}
+			now.Branch, now.Stamp = branch, stamp
+			return d.write(d.windowPath(), now.text())
+		}); err != nil {
+			return nil, err
+		}
+		d.note(branch + " holds the window now")
+	}
+	d.say("restacked: %s on origin/main %s, tree unchanged, branch %s (was %s on %s)", stamp, main, branch, leadShort(old), r.Branch)
+	return map[string]string{"stamp": stamp, "moved": "yes"}, nil
+}
+
+// stampAgain stamps the recorded members on origin's main, then makes the old stamp void. The old one
+// stands until the new one is recorded.
+func (d *leadDesk) stampAgain(r *leadRelease, branch, version, main string, held bool) (map[string]string, error) {
+	if held {
+		return nil, leadRefuse("R2", r.Branch+" holds the window and its tree changes on origin/main", "the main checkout stands at "+r.Stamp+"; origin/main "+main,
+			LeadWindowCloseVerb+" --release "+r.Branch+", restack, then "+LeadWindowOpenVerb+" for "+branch)
+	}
+	if branch == r.Branch || d.Home+"/"+branch == r.Dir {
+		return nil, leadRefuse("R1", "the tree changes on origin/main, so the members are stamped again, and that needs a name "+r.Branch+" does not hold", "origin/main "+main+", base "+r.Base, "restack --branch <a new name>")
+	}
+	ask := leadStampAsk{Version: version, Branch: branch, Again: r.Branch}
+	if version == "" {
+		ask.Version = r.Version
+	}
+	f, err := d.read(r.Dir + "/members")
+	if err != nil {
+		return nil, err
+	}
+	ask.Members = leadMemberNames(f)
+	subject, err := d.first(r.Dir + "/subject")
+	if err != nil {
+		return nil, err
+	}
+	if len(ask.Members) == 0 || subject == "" {
+		return nil, fmt.Errorf("%s does not name the members and the subject", r.Dir)
+	}
+	ask.Subject = leadPlainSubject(subject, r.Version)
+	if f, err = d.read(r.Dir + "/candidates"); err != nil {
+		return nil, err
+	}
+	ask.Candidates = leadMemberNames(f)
+	d.note("the tree changes on origin/main " + main + ": the members are stamped again as " + branch + ", and " + r.Branch + " stands until that stamp is recorded")
+	n, err := d.stamp(ask)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := d.void(r); err != nil {
+		return nil, err
+	}
+	d.say("restacked: %s is stamped again as %s; it needs its own pre-check", r.Branch, branch)
+	return map[string]string{"stamp": n.Stamp, "moved": "no"}, nil
+}
