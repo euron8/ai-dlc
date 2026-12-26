@@ -98,18 +98,6 @@ func TestReviewVerdictsCarried(t *testing.T) {
 	}
 }
 
-// Must-not 26: with the check not landed, a later pass is not judged; a first pass does not need it.
-func TestReviewVerdictsCarriedNotLanded(t *testing.T) {
-	w, c := basetest.World(t)
-	reviewSeatsWrite(t, w, map[string]string{"s.md": "Verdict: APPROVED\n", "s-p2.md": "Verdict: APPROVED\n", "o.md": "Verdict: APPROVED\n"})
-	if res := ReviewVerdicts(w, []string{"o.md", "s-p2.md"}); res.Exit != 2 || c.Stdout() != "" || !strings.Contains(c.Stderr(), "unit C1's, which has not landed") {
-		t.Errorf("%+v %q %q", res, c.Stdout(), c.Stderr())
-	}
-	if res := ReviewVerdicts(w, []string{"o.md"}); res.Exit != 0 {
-		t.Errorf("%+v", res)
-	}
-}
-
 // Must-not 27, 34: a file that cannot be read ends the call before any line is printed.
 func TestReviewVerdictsCannotRun(t *testing.T) {
 	w, c := basetest.World(t)

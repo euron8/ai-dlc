@@ -195,6 +195,22 @@ func reviewVerdictsNumber(stem string) (n *big.Int, at int, ok bool) {
 	return n, at, ok
 }
 
+// reviewVerdictsUnclear says whether a path's name can be read as two passes: its number has a leading zero, or it ends
+// in a "-p" with no number after an earlier "-p<digit>".
+func reviewVerdictsUnclear(path string) bool {
+	_, name := reviewVerdictsSplit(path)
+	stem := strings.TrimSuffix(name, ".md")
+	_, at, ok := reviewVerdictsNumber(stem)
+	if before, bare := strings.CutSuffix(stem, "-p"); bare {
+		for i := 0; i+2 < len(before); i++ {
+			if before[i:i+2] == "-p" && before[i+2] >= '0' && before[i+2] <= '9' {
+				return true
+			}
+		}
+	}
+	return ok && len(stem) > at+len("-p0") && stem[at+len("-p")] == '0'
+}
+
 // reviewVerdictsListed says whether the names a directory holds have the last name of a path, byte for byte.
 func reviewVerdictsListed(path string, names []string) bool {
 	_, name := reviewVerdictsSplit(path)

@@ -22,11 +22,11 @@ func requirementsSealAnswer(file, sha string, rec seal.Recorded, err error) (lin
 	case rec.Status == seal.RecordAppended:
 		return fmt.Sprintf("%s %s %s", RequirementsSealDone, file, sha), 0
 	case rec.Status == seal.RecordMoved:
-		have := rec.Have
-		if have == "" {
-			have = "unreadable"
+		now := rec.Have + " on disk"
+		if rec.Have == "" {
+			now = "no longer a file there"
 		}
-		return fmt.Sprintf("%s %s was %s when it was read and is %s on disk; no row was recorded", RequirementsSealMoved, file, sha, have), 1
+		return fmt.Sprintf("%s %s was %s when it was read and is %s; no row was recorded", RequirementsSealMoved, file, sha, now), 1
 	}
 	return fmt.Sprintf("%s %s %s", RequirementsSealNot, file, base.ShownName(rec.Reason)), 2
 }

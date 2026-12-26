@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1458.0] - 2026-12-26
+
+### A review at pass 2 or later is judged by the Go `review verdicts`; nothing calls it yet (BL-1427)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `check-sprint-review-verdicts.sh` and `requirements-bookkeeping.sh` stay what the pipeline runs. Nothing changes in how a review is read or a requirements file is sealed.
+- What changed: `review verdicts` asks the carried-findings check about a review at pass 2 or later when its verdict passes and the pass before it is there; it exited 2 for such a review until now. A Critical or Important finding of the pass before that the later pass does not answer, or leaves open under an approval, fails the file, and the line gives the check's reason. When the check cannot judge the pair, the call exits 2 and prints no verdict line. A pass committed before the carried-findings rule came is not held to it, and neither is a gate-2 pass whose role file asks for no `carried:` lines. A review whose name does not say clearly which pass it is, a number with a leading zero (`-p010`) or a bare `-p` after an earlier number (`-p2-p`), is refused with exit 2.
+- `requirements seal` says that a file is no longer there when it was removed, or replaced by a directory, while it was being sealed; it called such a file unreadable. The exit is 1 and no row is recorded, as before.
+- Not yet: `story transition` in the built program still exits 2 and writes no row until the three checks the snapshot update asks are registered (BL-1427 item 11).
+
 ## [0.1457.0] - 2026-12-26
 
 ### Waiting for a round's files and marking them finished, in Go; nothing calls it yet (BL-1417)
