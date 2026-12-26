@@ -1,0 +1,172 @@
+package record
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+)
+
+func TestBriefDeliverableReadsTheFirstLineOnly(t *testing.T) {
+	rows := []struct {
+		name, text, want string
+		ok               bool
+	}{
+		{"a path", "x\nDeliverable: a/b.md\n", "a/b.md", true},
+		{"no blank after the key", "Deliverable:a/b.md", "a/b.md", true},
+		{"backticks and closing punctuation", "Deliverable: write `out/r.md`.\n", "out/r.md", true},
+		{"an opening bracket", "Deliverable: (see a/b.md)\n", "a/b.md", true},
+		{"a dotted name with no slash", "Deliverable: report.json\n", "report.json", true},
+		{"a word with a pipe is passed over", "Deliverable: a|b/c d/e.md\n", "d/e.md", true},
+		{"the first line decides", "Deliverable: none here\nDeliverable: a/b.md\n", "", false},
+		{"a tab between the words", "Deliverable:\tnotes\ta/b.md\n", "a/b.md", true},
+		{"cut at a NUL byte", "Deliverable: x\x00 a/b.md\n", "", false},
+		{"the key is at the line's start", " Deliverable: a/b.md\n", "", false},
+		{"the key's case is its own", "deliverable: a/b.md\n", "", false},
+		{"a dot and no extension", "Deliverable: name.\n", "", false},
+		{"no line", "nothing\n", "", false},
+	}
+	for _, r := range rows {
+		got, ok := BriefDeliverable([]byte(r.text))
+		if got != r.want || ok != r.ok {
+			t.Errorf("%s: got %q %v, want %q %v", r.name, got, ok, r.want, r.ok)
+		}
+	}
+}
+
+func TestBriefPromptPathIsTheFirstBriefLine(t *testing.T) {
+	rows := []struct {
+		prompt, want string
+		ok           bool
+	}{
+		{"role: x\nBrief: a/b.brief\nBrief: c\n", "a/b.brief", true},
+		{"Brief:\t`a/b.brief` \n", "a/b.brief", true},
+		{"Brief:   \nBrief: later\n", "", false},
+		{" Brief: a\n", "", false},
+		{"brief: a\n", "", false},
+	}
+	for _, r := range rows {
+		got, ok := BriefPromptPath(r.prompt)
+		if got != r.want || ok != r.ok {
+			t.Errorf("%q: got %q %v, want %q %v", r.prompt, got, ok, r.want, r.ok)
+		}
+	}
+}
+
+func TestBriefExpandReadsOnlyAPlainFileInTheArea(t *testing.T) {
+	w, _ := basetest.World(t)
+	put := func(rel, text string) string {
+		p := filepath.Join(w.Root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	area := BriefArea + "s1/rounds/r/"
+	in := put(area+"a.brief", "Deliverable: x/y.md\n")
+	put("elsewhere/a.brief", "Deliverable: x/y.md\n")
+	put(area+"big.brief", strings.Repeat("x", BriefLimit+1))
+	put(area+"full.brief", strings.Repeat("x", BriefLimit))
+	if err := os.Symlink(in, filepath.Join(w.Root, area, "link.brief")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(w.Root, "elsewhere"), filepath.Join(w.Root, area, "out")); err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct {
+		name, prompt string
+		ok           bool
+	}{
+		{"a brief in the area, from the root", "Brief: " + area + "a.brief\n", true},
+		{"the same by its whole path", "Brief: " + in + "\n", true},
+		{"at the limit", "Brief: " + area + "full.brief\n", true},
+		{"over the limit", "Brief: " + area + "big.brief\n", false},
+		{"outside the area", "Brief: elsewhere/a.brief\n", false},
+		{"a link to a brief", "Brief: " + area + "link.brief\n", false},
+		{"a directory link that leaves the area", "Brief: " + area + "out/a.brief\n", false},
+		{"dots that leave the area", "Brief: " + area + "../../../../elsewhere/a.brief\n", false},
+		{"a directory", "Brief: " + area + "\n", false},
+		{"no such file", "Brief: " + area + "none.brief\n", false},
+		{"no such directory", "Brief: " + area + "none/a.brief\n", false},
+		{"no brief line", "role: x\n", false},
+	}
+	for _, r := range rows {
+		text, ok, err := BriefExpand(w, r.prompt)
+		if err != nil {
+			t.Errorf("%s: %v", r.name, err)
+		}
+		if ok != r.ok {
+			t.Errorf("%s: read %v, want %v", r.name, ok, r.ok)
+		}
+		if !ok && text != nil {
+			t.Errorf("%s: bytes of a brief that is not read", r.name)
+		}
+	}
+}
+
+// A brief is read only where the prompt names the area by the area's own names.
+func TestBriefExpandJudgesTheNamesThePromptAskedFor(t *testing.T) {
+	w, _ := basetest.World(t)
+	area := BriefArea + "s1/rounds/r/"
+	if err := os.MkdirAll(filepath.Join(w.Root, area), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Root, area, "a.brief"), []byte("Deliverable: x/y.md\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	top, rest, _ := strings.Cut(area, "/")
+	other := base.UpperASCII(top) + "/" + rest
+	if _, err := os.Stat(filepath.Join(w.Root, other)); err != nil {
+		t.Skip("a name opens by its stored name alone on this disk")
+	}
+	if _, ok, _ := BriefExpand(w, "Brief: "+area+"a.brief\n"); !ok {
+		t.Errorf("a brief named by the area's own names is not read")
+	}
+	if _, ok, _ := BriefExpand(w, "Brief: "+other+"a.brief\n"); ok {
+		t.Errorf("a brief named by other names than the area's is read")
+	}
+}
+
+// A brief that is there and cannot be looked at or read is an error, not a prompt that names none.
+func TestBriefExpandTellsAFailedReadFromNoBrief(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	w, _ := basetest.World(t)
+	area := BriefArea + "s1/rounds/r/"
+	dir := filepath.Join(w.Root, area)
+	if err := os.MkdirAll(filepath.Join(dir, "shut/in"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"a.brief", "shut/a.brief", "shut/in/a.brief"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mode := func(p string, m os.FileMode) {
+		if err := os.Chmod(filepath.Join(dir, p), m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range []struct{ name, shut, prompt string }{
+		{"a file that may not be read", "a.brief", "Brief: " + area + "a.brief\n"},
+		{"a directory that may not be searched", "shut", "Brief: " + area + "shut/a.brief\n"},
+		{"a directory below one that may not be searched", "shut", "Brief: " + area + "shut/in/a.brief\n"},
+	} {
+		if _, ok, err := BriefExpand(w, r.prompt); !ok || err != nil {
+			t.Errorf("%s, before: read %v, %v", r.name, ok, err)
+		}
+		mode(r.shut, 0)
+		text, ok, err := BriefExpand(w, r.prompt)
+		mode(r.shut, 0o755)
+		if text != nil || ok || err == nil {
+			t.Errorf("%s: read %v, error %v, want an error", r.name, ok, err)
+		}
+	}
+}
