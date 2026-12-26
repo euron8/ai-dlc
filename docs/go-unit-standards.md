@@ -49,11 +49,26 @@ or a reviewer names both files and tells the hand to Read them whole first.
 
 ## 3. Paths and files
 
-1. A path compared as text: a compare that accepts on equal judges the path as it was asked for; a compare
-   that refuses on equal judges the path as the directory holds it.
+1. A path compared as text: a compare that accepts on equal judges the path as it was asked for. A compare that
+   refuses on equal judges the path both as the directory holds it and as it was asked for, and refuses when either
+   is equal. Package base gives both (`internal/base/physical.go`):
+   - `PhysicalPath`: the path with no link in it and every existing name as its directory holds it. Kept as given are
+     a last name that is missing and a name in a directory outside the project that may not be listed. A name that is
+     there in a directory of the project that may not be listed is an error.
+   - `PhysicalPathAsked`: that path and, beside it, the same path with every name as it was asked for.
+   - `PhysicalPathHeld`: that path and whether every name passed that is no link was asked for by its stored name. A
+     name in a directory outside the project that may not be listed does not make it false: its stored name is not
+     known. A compare that must not take a path asked for by another name refuses when it is false.
 2. Whether two names are one file is asked of the file system, never of the text.
 3. No Go unit starts `python3`. A unit starts a shell only on a command it was given, to split it into words or to
    run it. Any other start of a shell is ruled by the lead and stated at READY.
+4. An answer that could not be read is never taken for "nothing there" (1.3). `NothingThere` says whether an error of
+   the resolver or of the file system means it: a name on the way is not there, or a file stands where a directory
+   was asked for. On any other error the caller refuses; a link loop is one, but where 1.3 allows it. The resolver
+   gives no error for a last name that is missing: the caller asks the file system.
+5. `EraOpen` counts what it cannot read as not there, so it can answer that a review series is not judged, or name
+   another opening pass than the true one. A caller whose answer rests on either calls `EraOpenRead`, which returns
+   the error, and refuses on it.
 
 ## 4. Files and structure
 
@@ -71,7 +86,7 @@ or a reviewer names both files and tells the hand to Read them whole first.
 1. Each choice has a test that holds the refusing case beside its nearest passing neighbour.
 2. A new row is red on the code before the change. Each guard is proved once by a mutant run by hand
    (`CLAUDE.md`, "Build process", builder step 4); the commit message gives the count. A mutant skipped under 8.8
-   is named there as not run.
+   is named there as not run. No mutant battery is committed.
 3. The comparison with the replaced program is a matrix, run under C and UTF-8. For every reader and compare in
    the changed files it has these cells: bytes that are not valid UTF-8, a NUL, a non-ASCII space and a
    non-ASCII letter where a separator or a letter is expected, a tab, and a line end inside a value. The same
@@ -82,17 +97,20 @@ or a reviewer names both files and tells the hand to Read them whole first.
 5. No test and no hand writes a project marker (`.git`, `.claude`, `core/skills/ai-dlc`) directly under `/tmp`
    or `/private/tmp`, and no mutant redirects a path to a fixed place there.
 6. A test's verdict never depends on load (`.claude/rules/operator-rulings.md`, "Zero tests depend on load").
+7. Each place that compares a resolved path as text has a test row in which the path is asked for by a name other
+   than the stored one. On a disk where a name opens by its stored name alone, the row skips and says so.
 
 ## 6. Tests and text that ship
 
 A unit's tests ship with it in the repository. Its text (the commit body, the CHANGELOG block, the backlog entry,
-comments, test names and test rows) says plainly what the Go answers.
+comments, test names and test rows) says plainly what the Go answers. It describes the unit's own answers and
+tests, and is no catalogue of what a script still in use lets through.
 
 ## 7. Review
 
 1. The first tip adversary reads the changed files whole, not only the diff, and runs its own matrix (5.3).
 2. A fold gets a reading of that fold, through the final tip. This is never waived.
-3. A reviewer runs on the session's model.
+3. Every hand and every reviewer runs on the session's model.
 4. Findings are tiered as `.claude/rules/operator-rulings.md` states ("Tier findings on consequence"). BLOCKERs
    and DEFECTs inside the unit's own files are folded; a finding in another unit's file goes to the lead.
 
@@ -110,7 +128,8 @@ comments, test names and test rows) says plainly what the Go answers.
    or comparison program at a time.
 5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run.
 6. Name a base as `origin/main` or a sha, never as a local branch called `main`. A builder never pushes, and
-   moves its commit only when the lead says so.
+   moves its commit only when the lead says so, and never while a pre-check, matrix or reader of its own runs on it.
+   After a move the unit's own tests run again.
 7. Clock times: `.claude/rules/operator-rulings.md`, "Reaching the operator".
 8. Every mutant, generated-input or comparison program that a session, hand or reviewer starts runs under a memory
    watch. The program is started in a process group of its own, with the watch outside that group.
@@ -133,4 +152,10 @@ comments, test names and test rows) says plainly what the Go answers.
 A unit is one commit on its base. The READY message carries the sha, the text of the commit body, the CHANGELOG
 block and the backlog entry, the result of the whole-module run, the reviewer's verdict on the final tip, a
 statement for each hand that it touched nothing outside the tree, and one line for each of sections 1 to 8 saying
-that it was checked and naming any exception. The pre-check starts only after the lead has answered on the text.
+that it was checked and naming any exception.
+
+The builder of a unit whose commit changes only files under `core/scripts/go/`, `docs/` and `.claude/rules/`,
+`CHANGELOG.md` and `VERSION` runs no `scripts/pregate-self-check.sh`: READY comes after the reader's verdict on the
+final tip, and the lead stamps at READY. The builder of a unit that changes any other file sends READY first, and
+starts the pre-check only after the lead has answered on the text. No pre-check is started on a commit that is known
+to be replaced, and one already running on it is stopped.
