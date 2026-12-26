@@ -8,9 +8,10 @@ import (
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/checks"
 )
 
-// The six reasons a file is named and not moved.
+// The reasons a file is named and not moved. The last is found only while the moves are made.
 const (
 	syncPathsAmbiguous  = "sync-paths-ambiguous"
 	syncPathsNoArea     = "sync-paths-no-area"
@@ -18,6 +19,9 @@ const (
 	syncPathsCollision  = "sync-paths-collision"
 	syncPathsDestExists = "sync-paths-dest-exists"
 	syncPathsUnsafeName = "sync-paths-unsafe-name"
+	syncPathsRefused    = "sync-paths-still-refused"
+	syncPathsNoFile     = "sync-paths-no-file"
+	syncPathsNotMoved   = "sync-paths-not-moved"
 )
 
 // syncPathsHome is the scan root that holds live singletons and areas, and is no area itself: a file of a
@@ -52,6 +56,7 @@ func syncPathsParseArgs(args []string) (a syncPathsArgs, ok bool) {
 // syncPathsRules is what the grammar and the project declare.
 type syncPathsRules struct {
 	Roots, Areas, NotSprint []string
+	Asked                   []string // what git lists: each scan root line as it is written, and its words
 }
 
 // syncPathsWords splits declared scan roots at spaces and tabs, so that a stray blank at a line's end does
@@ -184,20 +189,6 @@ var syncPathsBareExt = regexp.MustCompile(`^(\.[A-Za-z0-9]*)?$`)
 // syncPathsNameless: nothing but an extension is left of a component, so the component was the sprint.
 func syncPathsNameless(stripped string) bool { return syncPathsBareExt.MatchString(stripped) }
 
-// syncPathsLegacyStory: the file sits under a stories directory with no sprint directory above it.
-func syncPathsLegacyStory(p string) bool {
-	at := strings.LastIndex(p, "/stories/")
-	if at < 0 {
-		return false
-	}
-	for _, c := range strings.Split(p[:at], "/") {
-		if base.SprintSlot(c) {
-			return false
-		}
-	}
-	return true
-}
-
 var (
 	syncPathsStoryNumbers = regexp.MustCompile(`^story-([0-9]+)-[0-9]+`)
 	syncPathsTypedSubject = regexp.MustCompile(`^(?:story|bug|hotfix|spike|chore|task)-([0-9]+)-`)
@@ -214,10 +205,9 @@ func syncPathsSubject(name string) string {
 	return ""
 }
 
-// syncPathsMove is one planned move, both paths from the root. Area is the destination's part above the
-// sprint directory.
+// syncPathsMove is one planned move, both paths from the root.
 type syncPathsMove struct {
-	Src, Dest, Area string
+	Src, Dest string
 }
 
 // syncPathsAnswer is what becomes of one tracked file: Rule set, it is refused; Dest set, it moves; neither,
@@ -243,7 +233,29 @@ func syncPathsDecide(r syncPathsRules, src string, h syncPathsHeader) syncPathsA
 				Text: "with its sprint taken out, a name in the path is empty, `.` or `..`, and a destination is never one the system would resolve to another place; rename it and run again"}
 		}
 	}
+	if a.Rule != "" {
+		return a
+	}
+	if a.Dest == "" {
+		if why := syncPathsStillRefused(r, src); why != "" {
+			return syncPathsAnswer{Rule: syncPathsRefused, Text: "there is no other place to move it to, and " + why + "; rename it, or the scan root or area above it, and run again"}
+		}
+	} else if why := syncPathsStillRefused(r, a.Dest); why != "" {
+		return syncPathsAnswer{Rule: syncPathsRefused, Text: "with its sprint taken out it would be " + base.ShownName(a.Dest) + ", where " + why +
+			"; rename the file so that what is left of its name reads as no sprint, or declare the area it belongs in, and run again"}
+	}
 	return a
+}
+
+// syncPathsStillRefused is why the artifact-path check would not leave a file at p, "" where it would. It
+// leaves one it calls a story with no sprint: the check looks for a sprint directory above stories/, and the
+// migration may make it below.
+func syncPathsStillRefused(r syncPathsRules, p string) string {
+	row := checks.ArtpathClassify(checks.ArtpathInput{Paths: []string{p}, Areas: r.Areas, ScanRoots: r.Roots, NotSprintIDs: r.NotSprint})[0]
+	if row.Class == checks.ArtpathConforming || row.Class == checks.ArtpathStoryNoSprint {
+		return ""
+	}
+	return "`" + checks.ArtpathVerb + "` answers " + row.Class + ": " + base.ShownName(row.Detail)
 }
 
 func syncPathsDecidePath(r syncPathsRules, src string, h syncPathsHeader) (a syncPathsAnswer) {
@@ -261,7 +273,7 @@ func syncPathsDecidePath(r syncPathsRules, src string, h syncPathsHeader) (a syn
 		return a, false
 	}
 	dir, name := src[:strings.LastIndex(src, "/")+1], src[strings.LastIndex(src, "/")+1:]
-	legacy := syncPathsLegacyStory(src)
+	legacy := checks.ArtpathLegacyStory(src)
 	scan := src
 	if m := syncPathsStoryNumbers.FindStringSubmatch(name); legacy && m != nil {
 		// `story-<A>-<B>`: A is the sprint only where the file's own header names no other.
@@ -378,17 +390,6 @@ func syncPathsRebuild(ids []string, holder, rel string) string {
 		out = strings.TrimSuffix(out, holder+"/")
 	}
 	return out + s
-}
-
-// syncPathsLeftover: a destination still carries a token outside its one sprint directory.
-func syncPathsLeftover(ids []string, m syncPathsMove) bool {
-	slot := strings.Count(m.Area, "/") + 1
-	for i, c := range strings.Split(m.Dest, "/") {
-		if masked, _ := base.ArtifactMask(ids, c); i != slot && base.SprintToken(masked) {
-			return true
-		}
-	}
-	return false
 }
 
 // syncPathsCollide takes out every move whose destination another move needs too: the same path, or a path

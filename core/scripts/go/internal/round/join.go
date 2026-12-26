@@ -146,13 +146,9 @@ func Join(w base.World, args []string) base.Result {
 	deferOK := r.mode != joinWrFiles
 	in := joinWrIn{Mode: r.mode, Sprint: a.Sprint, Path: r.apath, Repair: joinBase(r.shardDir), RepairDir: r.shardDir,
 		Since: a.Since, Until: a.Until, Reruns: a.Rerun, Parts: r.parts, Edits: map[string][]string{}}
-	has, err := joinRepairField()
-	if err != nil {
-		return *r.fault("%v", err)
-	}
 	var fields []string
 	for _, p := range r.parts {
-		fields = append(fields, joinPartFields(p.Name, p.Path, p.Data, deferOK, has)...)
+		fields = append(fields, joinPartFields(p.Name, p.Path, p.Data, deferOK, ConvRepairField)...)
 		in.Edits[p.Name] = JoinChecksField(p.Data, false, deferOK).Edits
 	}
 	for _, c := range joinCiteParts(r.parts, joinCitePlace{}) {

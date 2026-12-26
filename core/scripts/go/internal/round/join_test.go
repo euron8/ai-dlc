@@ -80,7 +80,11 @@ func TestJoinFilesRound(t *testing.T) {
 		if err != nil || !strings.HasPrefix(out, string(plan)) || strings.Contains(string(plan), "PLAN-FILE:") || !strings.HasPrefix(string(plan), "JOINED: ") {
 			t.Errorf("the plan file (%v):\n%s", err, plan)
 		}
-
+		// The record is read by the reader of repair records as one joined record of one part.
+		read := record.ConvRepairParse(body)
+		if len(read.Shards) != 1 || read.Shards[0].Name != "1.md" || len(read.Entries) != 1 {
+			t.Errorf("the reader of repair records read %+v", read)
+		}
 		// A second join never overwrites the record, and names the plan file.
 		s2 := Join(s.w, s.args)
 		if s2.Exit != 1 || !strings.Contains(s.c.Stderr(), "already exists; a join never overwrites a repair record. Its serial plan") {

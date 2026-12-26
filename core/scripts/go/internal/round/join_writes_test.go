@@ -81,16 +81,17 @@ func TestJoinWritesArgsAndID(t *testing.T) {
 func TestJoinWritesVerb(t *testing.T) {
 	basetest.Beside(t)
 	const not = joinWritesNotCovered + "\n"
+	const noRow = "no write row for agent a1: it made no write these rows cover, or this is not the id its Agent result returned\n"
 	write := func(t *testing.T, w base.World, agent, path, ts string) {
 		t.Helper()
 		if err := record.ArtifactWriteAppend(w, record.ArtifactWrite{TS: ts, Path: path, AgentID: agent, Tool: "Write"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Run("no ledger: the line alone", func(t *testing.T) {
+	t.Run("no ledger: no row for the id", func(t *testing.T) {
 		w, c := basetest.World(t)
 		res := JoinWrites(w, []string{"a1"})
-		if res.Exit != 0 || c.Stdout() != not || res.Values["paths"] != "0" {
+		if res.Exit != 0 || c.Stdout() != noRow+not || res.Values["paths"] != "0" {
 			t.Errorf("exit %d, values %v, out %q", res.Exit, res.Values, c.Stdout())
 		}
 	})
@@ -109,6 +110,31 @@ func TestJoinWritesVerb(t *testing.T) {
 		res = JoinWrites(w, []string{"a1", "--since", "2026-01-02T03:04:06Z"})
 		if res.Exit != 0 || c.Stdout() != "out/a.md\n"+not {
 			t.Errorf("--since: exit %d, out %q", res.Exit, c.Stdout())
+		}
+	})
+	t.Run("an id no row carries is said, a known id with nothing since is not", func(t *testing.T) {
+		for _, c := range []struct {
+			label, agent, want string
+			args               []string
+		}{
+			{"another agent's rows only", "a2", noRow + not, []string{"a1"}},
+			{"a longer id", "a1-0f", noRow + not, []string{"a1"}},
+			{"another id, with --since", "a2", noRow + not, []string{"a1", "--since", "2026-01-02T03:04:06Z"}},
+			{"its row is before --since", "a1", not, []string{"a1", "--since", "2026-01-02T03:04:06Z"}},
+		} {
+			w, out := basetest.World(t)
+			write(t, w, c.agent, "out/b.md", "2026-01-02T03:04:05Z")
+			res := JoinWrites(w, c.args)
+			if res.Exit != 0 || out.Stdout() != c.want || res.Values["paths"] != "0" {
+				t.Errorf("%s: exit %d, values %v, out %q", c.label, res.Exit, res.Values, out.Stdout())
+			}
+		}
+	})
+	t.Run("a row of another kind is no write row", func(t *testing.T) {
+		w, c := basetest.World(t)
+		joinPartTestPut(t, w, record.ArtifactLedgerPath(w), `{"kind":"content-seal","agent_id":"a1","path":"out/b.md","ts":"2026-01-02T03:04:05Z"}`+"\n")
+		if res := JoinWrites(w, []string{"a1"}); res.Exit != 0 || c.Stdout() != noRow+not || res.Values["paths"] != "0" {
+			t.Errorf("exit %d, values %v, out %q", res.Exit, res.Values, c.Stdout())
 		}
 	})
 	t.Run("a line that is no JSON object: could not run, nothing listed", func(t *testing.T) {

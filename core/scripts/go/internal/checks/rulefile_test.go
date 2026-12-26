@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -177,7 +178,7 @@ func TestRulefilePointers(t *testing.T) {
 		"see `docs/a.md`, see `a/rule-authoring.md`":          "",
 	} {
 		var got []string
-		for _, h := range rulefilePointers(rulefileOne(text)) {
+		for _, h := range rulefilePointers(rulefileOne(text), rulefileLoaded) {
 			got = append(got, h.Text)
 		}
 		if strings.Join(got, " ") != want {
@@ -240,11 +241,11 @@ func TestRulefileCorpus(t *testing.T) {
 		want := []string{"CLAUDE.md", "docs/" + "coding-conventions.md", ".claude/rules/a.md", ".claude/rules/b/a.md", "core/rules/a.md", d.skill + "/SKILL.md",
 			d.skill + "/escalations.md", d.skill + "/core-manifest.md", d.skill + "/steps/a.md", d.skill + "/rule-bodies/a.md", d.skill + "/templates/a.md", d.roles + "/dev.md",
 			d.skill + "/extensions/a.md", d.skill + "/overrides/a.md", d.skills + "/ai-dlc-setup/SKILL.md", d.skills + "/ai-dlc-update/SKILL.md",
-			d.skills + "/ai-dlc-update/reconcile/a.md", d.patterns + "/a.md"}
+			d.skills + "/ai-dlc-update/beside.md", d.skills + "/ai-dlc-update/reconcile/a.md", d.patterns + "/a.md"}
 		if w.Layout == base.Distribution {
 			want = append(want, "templates/CLAUDE.md.template", "templates/coding-conventions.md.template")
 		}
-		for _, p := range append(want, d.skill+"/other.md", d.skill+"/steps/a.txt", "templates/CLAUDE.md.template") {
+		for _, p := range append(want, d.skill+"/other.md", d.skills+"/ai-dlc-setup/other.md", d.skills+"/ai-dlc-update/a.txt", d.skill+"/steps/a.txt", "templates/CLAUDE.md.template") {
 			if _, err := w.FS.Stat(w.Root + "/" + p); err != nil {
 				artpathPut(t, w.Root, p, "x\n")
 			}
@@ -252,6 +253,13 @@ func TestRulefileCorpus(t *testing.T) {
 		got, err := RulefileCorpus(w)
 		if err != nil || !slices.Equal(got, want) {
 			t.Errorf("layout %v: %v\n%v\n%v", w.Layout, err, got, want)
+		}
+		update := filepath.Join(w.Root, d.skills, "ai-dlc-update")
+		if err := errors.Join(os.Rename(update+"/reconcile", w.Root+"/elsewhere"), os.Symlink(w.Root+"/elsewhere", update+"/reconcile")); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := RulefileCorpus(w); err != nil || !slices.Equal(got, want) {
+			t.Errorf("layout %v, reconcile a link: %v\n%v", w.Layout, err, got)
 		}
 	}
 	w, _ := basetest.World(t)
@@ -327,6 +335,37 @@ func TestRuleFilesVerb(t *testing.T) {
 	}
 }
 
+// The update skill's files point at one another, by a name alone or below reconcile/, and at the skill's.
+func TestRuleFilesUpdateSkill(t *testing.T) {
+	basetest.Beside(t)
+	for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}} {
+		w, d := rulefileTreeOf(t, opts...)
+		update := d.skills + "/ai-dlc-update/"
+		artpathPut(t, w.Root, update+"beside.md", "see `none.md`, see `SKILL.md`, see `below.md`, see `team-roles/none.md`\nsince v1.2.3\nsince 2026-01-02\n")
+		artpathPut(t, w.Root, update+"SKILL.md", "see `beside.md`, see `reconcile/none.md`, see `reconcile/below.md`, see `docs/none.md`, see `team-roles/dev.md`\nsee `CLAUDE.md`, see `steps/own.md`, see `steps/none.md`\n")
+		artpathPut(t, w.Root, "CLAUDE.md", "x\n")
+		artpathPut(t, w.Root, update+"steps/own.md", "x\n")
+		artpathPut(t, w.Root, update+"reconcile/below.md", "see `below.md`, see `beside.md`, see `gone.md`\n")
+		artpathPut(t, w.Root, d.skill+"/steps/a.md", "see `none.md`, see `reconcile/none.md`\n")
+		var got []string
+		for _, f := range base.Call(w, RulefileVerb, "--fail-on", "deterministic").Findings {
+			_, to, _ := strings.Cut(f.Text, "-> ")
+			got = append(got, fmt.Sprintf("%s %s:%d %s", f.Rule, strings.TrimPrefix(f.Path, update), f.Line, to))
+		}
+		slices.Sort(got)
+		want := []string{"DANGLING_POINTER SKILL.md:1 reconcile/none.md", "DANGLING_POINTER SKILL.md:2 steps/none.md", "DANGLING_POINTER beside.md:1 none.md", "DANGLING_POINTER beside.md:1 below.md",
+			"DANGLING_POINTER beside.md:1 team-roles/none.md", "DANGLING_POINTER reconcile/below.md:1 gone.md", "EMBEDDED_DATE beside.md:3 ", "ORIGIN_TAG beside.md:2 "}
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("layout %v:\n%s", w.Layout, strings.Join(got, "\n"))
+		}
+		artpathPut(t, w.Root, update+"beside.md", "see `no\x00ne.md`\n")
+		if r := base.Call(w, RulefileVerb); r.Exit != 2 {
+			t.Errorf("a pointer that holds a NUL: exit %d", r.Exit)
+		}
+	}
+}
+
 // In the distribution the skills' own text is held to naming no model and no argument token.
 func TestRuleFilesOwnText(t *testing.T) {
 	w, d := rulefileTreeOf(t)
@@ -334,12 +373,13 @@ func TestRuleFilesOwnText(t *testing.T) {
 	artpathPut(t, w.Root, d.skills+"/ai-dlc-setup/SKILL.md", "opus: print $0\n")
 	artpathPut(t, w.Root, d.skills+"/ai-dlc-update/reconcile/template-sites.md", "opus\n")
 	artpathPut(t, w.Root, d.skills+"/ai-dlc-update/reconcile/notes.txt", "opus\n")
+	artpathPut(t, w.Root, d.skills+"/ai-dlc-update/beside.md", "opus\n")
 	artpathPut(t, w.Root, d.skills+"/.old/SKILL.md", "print $0\n")
 	var got []string
 	for _, f := range base.Call(w, RulefileVerb).Findings {
 		got = append(got, f.Rule+" "+f.Path)
 	}
-	if want := []string{"ROLE_MODEL_NAMING " + d.roles + "/dev.md", "SKILL_ARG_SUBSTITUTION " + d.skills + "/ai-dlc-setup/SKILL.md"}; !slices.Equal(got, want) {
+	if want := []string{"ROLE_MODEL_NAMING " + d.roles + "/dev.md", "ROLE_MODEL_NAMING " + d.skills + "/ai-dlc-update/beside.md", "SKILL_ARG_SUBSTITUTION " + d.skills + "/ai-dlc-setup/SKILL.md"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 	artpathPut(t, w.Root, d.skills+"/more/SKILL.md", "x\n")

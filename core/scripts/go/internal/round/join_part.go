@@ -155,11 +155,7 @@ func JoinCheckPart(w base.World, path string, data []byte) JoinPartAnswer {
 			deferOK = true
 		}
 	}
-	if has, err := joinRepairField(); err != nil {
-		a.fault(err.Error())
-	} else {
-		a.Refusals = append(a.Refusals, joinPartFields(name, path, data, deferOK, has)...)
-	}
+	a.Refusals = append(a.Refusals, joinPartFields(name, path, data, deferOK, ConvRepairField)...)
 
 	seats := false
 	if place.Party {

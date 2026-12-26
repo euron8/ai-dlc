@@ -270,7 +270,11 @@ func TestJoinDocAssembles(t *testing.T) {
 			"\n- artifact_sha_after: " + after + "\n\n<!-- shard: 1.md -->\n" + parts[0] + "\n<!-- shard: 2.md -->\n" + parts[1] + "\n"; body != want {
 			t.Errorf("the record:\n%s\nwant\n%s", body, want)
 		}
-
+		read := record.ConvRepairParse([]byte(body))
+		if read.Header != 1 || len(read.Shards) != 2 || read.Shards[0].Name != "1.md" || read.Shards[1].Name != "2.md" || len(read.Entries) != 2 ||
+			read.Triples[0].Artifact != docRel || read.Triples[0].Before != before || read.Triples[0].After != after || read.Assembled != after {
+			t.Errorf("the reader of repair records read %+v", read)
+		}
 		s.refused(1, s.record()+" already exists; a join never overwrites a repair record. Its serial plan", func() (base.Result, string, string) { return s.join() })
 	}
 }
@@ -395,7 +399,7 @@ func TestJoinDocLaneRound(t *testing.T) {
 		s.done(s.lane, "JOINED: "+s.laneRecord()+" (1 parts, 0 writers)\nESCALATED-COUNT: 0\n", values(s, "0"), res, out, errs)
 		got := s.read(s.laneRecord())
 		if sha := seal.Sha([]byte(was)); !strings.HasSuffix(got, ": REASSEMBLED: "+s.docReal+" sha256="+sha+" from="+sha+"\n\n<!-- shard: 1.md -->\n"+part+"\n") ||
-			strings.Contains(got, "\n- artifact") || s.read(s.doc) != was {
+			len(record.ConvRepairParse([]byte(got)).Triples) != 0 || s.read(s.doc) != was {
 			t.Errorf("the record:\n%s", got)
 		}
 	})

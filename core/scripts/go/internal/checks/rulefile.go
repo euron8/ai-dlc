@@ -59,8 +59,8 @@ func RulefileCorpus(w base.World) ([]string, error) {
 		file(d.skill + "/" + n)
 	}
 	tree(d.skill+"/steps", d.skill+"/rule-bodies", d.skill+"/templates", d.roles, d.skill+"/extensions", d.skill+"/overrides")
-	file(d.skills+"/ai-dlc-setup/SKILL.md", d.skills+"/ai-dlc-update/SKILL.md")
-	tree(d.skills+"/ai-dlc-update/reconcile", d.patterns)
+	file(d.skills + "/ai-dlc-setup/SKILL.md")
+	tree(d.skills+"/ai-dlc-update", d.skills+"/ai-dlc-update/reconcile", d.patterns) // reconcile by name: it may be a link
 	if w.Layout == base.Distribution {
 		file("templates/CLAUDE.md.template", "templates/coding-conventions.md.template")
 	}
@@ -224,7 +224,7 @@ func rulefileOwn(w base.World) (roles, skills []string, err error) {
 	slices.Sort(below)
 	// template-sites.md quotes a model id that a program reads
 	flows := slices.DeleteFunc(flat(update+"/reconcile"), func(p string) bool { return strings.HasSuffix(p, "/template-sites.md") })
-	roles = slices.Concat(flat("core/team-roles"), flat("core/team-roles/appendix"), below, []string{update + "/SKILL.md"}, flows)
+	roles = slices.Concat(flat("core/team-roles"), flat("core/team-roles/appendix"), below, flat(update), flows)
 	dirs, e := w.FS.ReadDir(w.Root + "/core/skills")
 	err = errors.Join(err, e)
 	for _, d := range dirs {
@@ -243,14 +243,27 @@ func rulefileOwn(w base.World) (roles, skills []string, err error) {
 	return slices.DeleteFunc(roles, gone), slices.DeleteFunc(skills, gone), err
 }
 
-// rulefileDangling is tier 1: a pointer in the skill's text to a file that is not there.
+// rulefileDangling is tier 1: a pointer in the text of the skill, or of the update skill, to a file that is not there.
 func rulefileDangling(w base.World, files []rulefileFile) (rulefileClass, error) {
 	d := rulefileWhere(w.Layout)
 	c := rulefileClass{Label: "DANGLING_POINTER", Tier: 1}
-	mine := slices.DeleteFunc(slices.Clone(files), func(f rulefileFile) bool { return !strings.HasPrefix(f.Path, d.skill+"/") })
-	for _, h := range rulefilePointers(mine) {
+	update := d.skills + "/ai-dlc-update/"
+	var skill, updating []rulefileFile
+	for _, f := range files {
+		if strings.HasPrefix(f.Path, d.skill+"/") {
+			skill = append(skill, f)
+		} else if strings.HasPrefix(f.Path, update) {
+			updating = append(updating, f)
+		}
+	}
+	for _, h := range slices.Concat(rulefilePointers(skill, rulefileLoaded), rulefilePointers(updating, rulefileUpdateLoaded)) {
 		at := []string{d.skill + "/" + h.Text, h.Text}
-		if rest, ok := strings.CutPrefix(h.Text, "team-roles/"); ok {
+		if strings.HasPrefix(h.Path, update) {
+			at = append(at, update+h.Text)
+		}
+		if !rulefileLoaded.MatchString(h.Text) {
+			at = []string{h.Text, update + h.Text, h.Path[:strings.LastIndexByte(h.Path, '/')+1] + h.Text}
+		} else if rest, ok := strings.CutPrefix(h.Text, "team-roles/"); ok {
 			at = []string{d.roles + "/" + rest}
 		} else if rest, ok := strings.CutPrefix(h.Text, "schemas/"); ok {
 			at = []string{d.schemas + "/" + rest, d.skill + "/" + h.Text}

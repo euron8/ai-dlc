@@ -249,11 +249,13 @@ func rulefileWeak(path string, para []rulefileLine) (hits []rulefileHit) {
 var (
 	rulefilePointer = regexp.MustCompile("(?:read and follow|lives in|defined in|canonical(?:\\s+\\w+){0,3}\\s+in|schema in|see)\\s+`([^`]+)`")
 	rulefileLoaded  = regexp.MustCompile(`^(steps/|schemas/|team-roles/|templates/|rule-bodies/|(rule-authoring\.md|escalations\.md|core-manifest\.md|enforcement-map\.yaml)$)`)
-	rulefileKinds   = []string{".md", ".json", ".yaml", "." + "sh"}
+	// the update skill's text also points at its own files: beside it by name, or below reconcile/
+	rulefileUpdateLoaded = regexp.MustCompile(rulefileLoaded.String() + `|^(reconcile/.+|[^/]+\.md)$`)
+	rulefileKinds        = []string{".md", ".json", ".yaml", "." + "sh"}
 )
 
-// rulefilePointers is every pointer in the files to text a session loads; Text is the target as written.
-func rulefilePointers(files []rulefileFile) (out []rulefileHit) {
+// rulefilePointers is every pointer in the files whose target loaded matches; Text is the target as written.
+func rulefilePointers(files []rulefileFile, loaded *regexp.Regexp) (out []rulefileHit) {
 	for _, f := range files {
 		for _, l := range rulefileProse(f) {
 			for _, at := range rulefilePointer.FindAllStringSubmatchIndex(l.Low, -1) {
@@ -265,7 +267,7 @@ func rulefilePointers(files []rulefileFile) (out []rulefileHit) {
 				to = from + len(strings.TrimRight(l.Text[from:to], rulefileBlank))
 				target := l.Text[from:to]
 				ends := func(kind string) bool { return strings.HasSuffix(target, kind) }
-				if !strings.Contains(target, " ") && slices.ContainsFunc(rulefileKinds, ends) && rulefileLoaded.MatchString(target) {
+				if !strings.Contains(target, " ") && slices.ContainsFunc(rulefileKinds, ends) && loaded.MatchString(target) {
 					out = append(out, rulefileHit{f.Path, l.N, l.raw([]int{from, to})})
 				}
 			}

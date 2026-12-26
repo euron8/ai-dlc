@@ -320,6 +320,15 @@ func TestSyncPathsDestinationTaken(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "dest-exists docs/reviews/s1-a.md"},
+		{"a submodule above it", nil, func(x syncPathsTree) { x.submodule("docs/reviews/s1") }, "dest-exists docs/reviews/s1-a.md"},
+		{"a submodule in another letter case", nil, func(x syncPathsTree) { x.submodule("docs/reviews/S1") },
+			"dest-exists docs/reviews/S1\ndest-exists docs/reviews/s1-a.md"},
+		{"a tracked file, not on disk, above it", map[string]string{"docs/reviews/s1": "file\n"}, func(x syncPathsTree) {
+			x.git("update-index", "--skip-worktree", "docs/reviews/s1")
+			if err := os.Remove(filepath.Join(x.w.Root, "docs/reviews/s1")); err != nil {
+				t.Fatal(err)
+			}
+		}, "dest-exists docs/reviews/s1-a.md"},
 	} {
 		t.Run(c.label, func(t *testing.T) {
 			files := map[string]string{"docs/reviews/s1-a.md": "a\n", "docs/reviews/s2-b.md": "b\n"}
@@ -348,6 +357,15 @@ func TestSyncPathsDestinationTaken(t *testing.T) {
 			}
 		})
 	}
+}
+
+// submodule puts an entry of a submodule that is not checked out into the index, with its empty directory.
+func (x syncPathsTree) submodule(at string) {
+	x.t.Helper()
+	if err := os.MkdirAll(filepath.Join(x.w.Root, at), 0o755); err != nil {
+		x.t.Fatal(err)
+	}
+	x.git("update-index", "--add", "--cacheinfo", "160000,"+strings.TrimSuffix(x.git("rev-parse", "HEAD"), "\n")+","+at)
 }
 
 func (x syncPathsTree) link(to, at string) {
@@ -546,7 +564,49 @@ func TestSyncPathsSecondBatchFails(t *testing.T) {
 	}
 }
 
-func TestSyncPathsSelfCheck(t *testing.T) {
+// A file with no place to go is named, and stops no other.
+func TestSyncPathsNamesAndGoesOn(t *testing.T) {
+	x := syncPathsNew(t, map[string]string{"docs/reviews/sprint--7-s8.md": "a\n", "docs/reviews/s3-x.md": "b\n", "docs/my reviews/s4-x.md": "c\n"})
+	for name, to := range map[string]string{"s5-link.md": "s3-x.md", "s6-gone.md": "none.md"} {
+		if err := os.Symlink(to, filepath.Join(x.w.Root, "docs/reviews", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x.put("core/skills/ai-dlc/artifact-path-grammar.md", strings.Replace(x.text("core/skills/ai-dlc/artifact-path-grammar.md"), "scan-roots\n", "scan-roots\ndocs/my reviews\n", 1))
+	x.commit()
+	r := SyncArtifactPaths(x.w, []string{"--apply"})
+	x.want(r, 0, "applied")
+	if got := syncPathsRulesOf(r); got != "no-area docs/my reviews/s4-x.md\nno-file docs/reviews/s5-link.md\nno-file docs/reviews/s6-gone.md\nstill-refused docs/reviews/sprint--7-s8.md" {
+		t.Errorf("named:\n%s", got)
+	}
+	if !x.has("docs/reviews/s3/x.md") || !x.has("docs/reviews/sprint--7-s8.md") || r.Values["moved"] != "1" {
+		t.Errorf("%v\n%s", r.Values, x.git("ls-files"))
+	}
+}
+
+// A move that cannot be made leaves its file and the tree as they were, is named, and stops no other.
+func TestSyncPathsNotMoved(t *testing.T) {
+	x := syncPathsNew(t, map[string]string{"docs/reviews/shut/s3-x.md": "a\n", "docs/reviews/s4-x.md": "b\n", "docs/reviews/s5-\u00c9.md": "c\n", "docs/reviews/sprint-5-\u00e9.md": "d\n"})
+	x.folds()
+	shut := filepath.Join(x.w.Root, "docs/reviews/shut")
+	if err := os.Chmod(shut, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(shut, 0o755) })
+	r := SyncArtifactPaths(x.w, []string{"--apply"})
+	x.want(r, 1, "failed")
+	if got := syncPathsRulesOf(r); got != "not-moved docs/reviews/shut/s3-x.md\nnot-moved docs/reviews/sprint-5-\u00e9.md" || r.Values["moved"] != "2" {
+		t.Errorf("%v, named:\n%s", r.Values, got)
+	}
+	if x.text("docs/reviews/s4/x.md") != "b\n" || x.text("docs/reviews/s5/\u00c9.md") != "c\n" || x.text("docs/reviews/sprint-5-\u00e9.md") != "d\n" || x.has("docs/reviews/s3") {
+		t.Errorf("not where they belong:\n%s", x.git("status", "--porcelain"))
+	}
+	if rest := x.git("diff", "--name-status") + x.git("ls-files", "-o"); rest != "" {
+		t.Errorf("moved and not staged:\n%s", rest)
+	}
+}
+
+func TestSyncPathsAreaWithASprint(t *testing.T) {
 	x := syncPathsNew(t, map[string]string{"docs/reviews/sprint-5-pool/s6-a.md": "a\n"})
 	x.declare("areas:\n  docs/reviews/sprint-5-pool\n")
 	x.commit()
@@ -555,8 +615,11 @@ func TestSyncPathsSelfCheck(t *testing.T) {
 	x.commit()
 	for _, args := range [][]string{nil, {"--apply"}} {
 		r := SyncArtifactPaths(x.w, args)
-		x.want(r, 1, "self-check")
-		x.clean("self-check")
+		x.want(r, 1, "refused")
+		x.clean("refused")
+		if len(r.Findings) != 2 {
+			t.Errorf("%v", r.Findings)
+		}
 	}
 	x.declare("not-sprint-ids:\n  sprint-5-pool\nareas:\n  docs/reviews/sprint-5-pool\n")
 	x.commit()

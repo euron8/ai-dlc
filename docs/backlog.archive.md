@@ -57318,3 +57318,25 @@ Provenance: batch 286; id allocated by lead ai-dlc-manager.
 
 verify: manual
 
+## BL-1480 — the artifact-path migration left files the artifact-path check refuses, and said nothing about them
+
+**LANDED (v0.1462.0).** Batch 286. In Go, the migration moves every file the check refuses or names it with the reason, and the rule-file check reads the whole update skill.
+
+Filed 2026-12-26 (batch 286), a DEFECT. Owner: `core/scripts/go/internal/state/` (the `sync_paths*` files) and `core/scripts/go/internal/checks/` (the `artpath*` and `rulefile*` files).
+
+`ai-dlc check artifact-paths` refused a story in a second `stories` directory below a sprint's own, and `ai-dlc sync artifact-paths` called the same file conforming: the check read a path at its first `/stories/`, the migration at its last. The same held where a scan root is called `stories`. The check's closing line says the migration moves such a file or names why it cannot.
+
+Goal, one done condition: each file the check refuses is moved by the migration or named with a reason, no file is moved to a place the check refuses, and every `.md` file of the update skill is in the set `ai-dlc check rule-files` judges.
+
+1. BUILT. Both verbs call one function, `checks.ArtpathLegacyStory`, which reads at the first `/stories/` and counts a path that opens with `stories/`. A story in a second `stories` directory below a sprint's own now loses the sprint number from its name, or is named: `_bmad-output/stories/s8/stories/story-8-1-x.md` becomes `_bmad-output/stories/s8/stories/story-1-x.md`.
+2. BUILT. The migration asks the check's own rule about the place each file would go to, and about each file it would leave. Where the check would refuse that place, the file is named with the reason (`sync-paths-still-refused`) and the others move on: `_bmad-output/stories/story-1-1-2fa-login.md` is one, because `story-1-2fa-login.md` reads as a sprint and a story again. One such name no longer stops the whole run, so the outcome `self-check` is gone. A link or a submodule is named (`sync-paths-no-file`) while the plan is made; before, it stopped the run that applies the plan. A file whose destination lies below a path that is itself in the index, such as a submodule at `docs/reviews/s3` with `docs/reviews/s3-x.md` beside it, is named (`sync-paths-dest-exists`), because git would drop the entry of that path to make room. A file whose move cannot be made, because its directory may not be written or its new name is taken, is named (`sync-paths-not-moved`) and left as it was, the others are moved, and the run answers exit 1. A scan root written with a blank in it is looked for as written and by its words, as the check does. So some files that were moved before are now named, and some go to another place.
+3. BUILT. One test asks both rules about every path of a generated set, with and without declared ids that are no sprint, and another runs both verbs on one repository. The two texts that promise this are true now and stay as they were.
+4. BUILT (asked for by the Go plan's cutover, which puts more files beside the update skill's entry file). `ai-dlc check rule-files` reads every `.md` file in and below `skills/ai-dlc-update/`; it read the entry file and `reconcile/` alone. Pointers in those files are judged too: a bare name stands beside the file that names it, beside the entry file or at the root, and `reconcile/<name>` below the entry file's directory. In this repository the scan for a named model takes the files beside the entry file as well.
+
+Limits: nothing calls the Go yet. Two names that a disk takes as one because of a letter outside A to Z are both in the plan; applying it moves the first and names the second. A pointer is judged only after the words the rule knows, such as "see" or "lives in".
+
+Step: n/a
+
+Provenance: batch 286, found by the owner of Go unit C6 while comparing the two verbs; item 4 found by ai-dlc-db; id allocated by lead ai-dlc-manager.
+
+verify: manual

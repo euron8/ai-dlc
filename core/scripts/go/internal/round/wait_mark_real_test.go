@@ -151,37 +151,28 @@ func TestWaitMarkRealPart(t *testing.T) {
 		tWaitRealMark(t, tc.name, w, c, WaitSeatToken, args(tc.spelled), tWaitRealWant{exit: 1, cause: waitMarkCauseCheck, says: tc.says})
 	}
 
-	// the check cannot finish: a part it would pass is not marked, and one it refuses for another reason stays refused
-	was := joinRepairField
-	t.Cleanup(func() { joinRepairField = was })
-	joinRepairField = joinRepairFieldNone
-	bad := strings.Replace(joinPartTestGood, "tree/a.md\n- derivation:", "tree/b.md\n- derivation:", 1)
+	// a seat file the part cites cannot be read: a part the check would pass is not marked, and one it refuses for
+	// another reason stays refused
+	sound := strings.Replace(joinPartTestGood, "- derivation: none\n", "- derivation: none\n- source: p-tea.md#F-1\n", 1)
 	for _, tc := range []struct {
 		name, text string
 		want       tWaitRealWant
 	}{
-		{"a fault", joinPartTestGood, tWaitRealWant{exit: 2, cause: waitMarkCauseEnv, says: "gave no verdict"}},
-		{"a fault beside a refusal", bad, tWaitRealWant{exit: 1, cause: waitMarkCauseCheck, says: "did not finish: "}},
+		{"an unread seat file", sound, tWaitRealWant{exit: 2, cause: waitMarkCauseEnv, says: "p-tea.md cannot be read"}},
+		{"an unread seat file beside a refusal", strings.Replace(sound, "tree/a.md\n- derivation:", "tree/b.md\n- derivation:", 1),
+			tWaitRealWant{exit: 1, cause: waitMarkCauseCheck, says: "did not finish: "}},
 	} {
 		w, c := basetest.World(t)
-		file := tWaitPut(t, w, tWaitPlanning(dir+"/05.md"), tc.text)
+		file := tWaitPut(t, w, tWaitPlanning("s7/shards/stories-party-repair-p1/05.md"), tc.text)
 		joinPartTestWrote(t, w, "a1", wrote+"a.md")
+		seat := tWaitPut(t, w, record.OutputName+"/party-mode/s7/p-tea.md", "## F-1 a finding\n")
+		n, real := 0, w.FS
+		w.FS = tWaitRealFaultFS{FS: real, path: seat, at: 1, n: &n}
 		tWaitRealMark(t, tc.name, w, c, WaitSeatToken, args(file), tc.want)
-	}
-
-	// a seat file the part cites cannot be read
-	joinRepairField = was
-	w, c = basetest.World(t)
-	file = tWaitPut(t, w, tWaitPlanning("s7/shards/stories-party-repair-p1/05.md"),
-		strings.Replace(joinPartTestGood, "- derivation: none\n", "- derivation: none\n- source: p-tea.md#F-1\n", 1))
-	joinPartTestWrote(t, w, "a1", wrote+"a.md")
-	seat := tWaitPut(t, w, record.OutputName+"/party-mode/s7/p-tea.md", "## F-1 a finding\n")
-	n, real := 0, w.FS
-	w.FS = tWaitRealFaultFS{FS: real, path: seat, at: 1, n: &n}
-	tWaitRealMark(t, "an unread seat file", w, c, WaitSeatToken, args(file), tWaitRealWant{exit: 2, cause: waitMarkCauseEnv, says: "p-tea.md cannot be read"})
-	w.FS = real
-	if r := tWaitMarkCall(w, args(file)); r.Exit != 0 {
-		t.Errorf("the same part, its seat file read: exit %d, %s", r.Exit, c.Stderr())
+		w.FS = real
+		if r := tWaitMarkCall(w, args(file)); r.Exit != 0 && tc.want.exit == 2 {
+			t.Errorf("%s, the file read: exit %d, %s", tc.name, r.Exit, c.Stderr())
+		}
 	}
 }
 
