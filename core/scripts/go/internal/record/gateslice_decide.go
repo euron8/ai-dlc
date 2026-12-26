@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"ai-dlc/internal/base"
 )
 
 // GatesliceRequest is what a read plan is asked for.
@@ -551,15 +553,15 @@ func gatesliceNotes(p GateslicePlanResult) string {
 		pct = 100 * float64(p.PlannedSize) / float64(p.FileSize)
 	}
 	fmt.Fprintf(&b, "gate-slice: %s gate, manifest from %s -- %d required, %d planned in %d Read call(s), %d of %d bytes (%.0f%%)\n",
-		p.GateType, p.ManifestSource, len(p.Required), len(p.Planned), len(p.Reads), p.PlannedSize, p.FileSize, pct)
+		p.GateType, base.ShownName(p.ManifestSource), len(p.Required), len(p.Planned), len(p.Reads), p.PlannedSize, p.FileSize, pct)
 	if len(p.Omitted) > 0 {
 		fmt.Fprintf(&b, "gate-slice: omitted as already verdicted at this nonce: %s\n", strings.Join(p.Omitted, ", "))
 	}
 	for _, warning := range p.Warnings {
-		fmt.Fprintf(&b, "gate-slice: WARNING -- %s\n", warning)
+		fmt.Fprintf(&b, "gate-slice: WARNING -- %s\n", base.ShownName(warning))
 	}
 	for _, e := range p.ExtensionLoads {
-		fmt.Fprintf(&b, "gate-slice: ALSO LOAD (extension, separate file): %s -- checks %s\n", e.Entry, strings.Join(e.Checks, ","))
+		fmt.Fprintf(&b, "gate-slice: ALSO LOAD (extension, separate file): %s -- checks %s\n", base.ShownName(e.Entry), base.ShownName(strings.Join(e.Checks, ",")))
 	}
 	return b.String()
 }

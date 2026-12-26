@@ -301,12 +301,12 @@ func CiteShowText(r CiteShowResult) []byte {
 	for _, it := range r.Items {
 		switch it.State {
 		case CiteShown:
-			fmt.Fprintf(&b, "CITE %s\n", it.Label)
+			fmt.Fprintf(&b, "CITE %s\n", base.ShownName(it.Label))
 			for _, l := range it.Lines {
 				fmt.Fprintf(&b, "%d: %s\n", l.N, l.Text)
 			}
 		case CiteUnresolved:
-			fmt.Fprintf(&b, "UNRESOLVED %s %s\n", it.Cite, it.Reason)
+			fmt.Fprintf(&b, "UNRESOLVED %s %s\n", base.ShownName(it.Cite), base.ShownName(it.Reason))
 		}
 	}
 	fmt.Fprintf(&b, "show-cites: %d examined, %d printed, %d unresolved, %d no-span not shown\n",

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
 
@@ -87,23 +88,23 @@ func livingReason(kind string) string {
 }
 
 func unmeasuredAbsent(rel string) string {
-	return "UNMEASURED: no owed-derivations record at " + rel + "; no reconcile has recorded what it owes, so no OPEN line is not a measurement of nothing owed."
+	return "UNMEASURED: no owed-derivations record at " + base.ShownName(rel) + "; no reconcile has recorded what it owes, so no OPEN line is not a measurement of nothing owed."
 }
 
 func unmeasuredEmpty(rel string) string {
-	return "UNMEASURED: owed-derivations record at " + rel + " is present with 0 OWED rows; nothing was recorded as owed, so no OPEN line is not a measurement that a derivation was re-run and reproduced."
+	return "UNMEASURED: owed-derivations record at " + base.ShownName(rel) + " is present with 0 OWED rows; nothing was recorded as owed, so no OPEN line is not a measurement that a derivation was re-run and reproduced."
 }
 
 func infoLine(scope string, r record.OwedRow) string {
 	tail := fmt.Sprintf(" ($ %s; %s; %s)", r.Command, r.Range, r.Log)
 	if scope == ScopeHistory {
-		return "INFO\thistory\t" + r.Key + " is in a history file (an archive, or an ai-dlc rotation output): unrepaired debt that is no longer enforced, NOT closed" + tail
+		return "INFO\thistory\t" + base.ShownName(r.Key) + " is in a history file (an archive, or an ai-dlc rotation output): unrepaired debt that is no longer enforced, NOT closed" + tail
 	}
-	return "INFO\tpast-sprint\t" + r.Key + " recorded in a sprint that has since finished: unrepaired debt that is no longer enforced, NOT closed" + tail
+	return "INFO\tpast-sprint\t" + base.ShownName(r.Key) + " recorded in a sprint that has since finished: unrepaired debt that is no longer enforced, NOT closed" + tail
 }
 
 func openLine(key, reason, command, rng, log string) string {
-	return strings.Join([]string{"OPEN", key, reason, "$ " + command, rng, log}, "\t")
+	return strings.Join([]string{"OPEN", base.ShownName(key), reason, "$ " + command, rng, log}, "\t")
 }
 
 // summaryLine is the one count line of a summary.
@@ -121,5 +122,5 @@ func summaryLine(lines []string, exit int, file string) string {
 			um = 1
 		}
 	}
-	return fmt.Sprintf("owed-derivations: OPEN %d, INFO past-sprint %d, INFO history %d, UNMEASURED %d, exit %d, full output %s", open, past, hist, um, exit, file)
+	return fmt.Sprintf("owed-derivations: OPEN %d, INFO past-sprint %d, INFO history %d, UNMEASURED %d, exit %d, full output %s", open, past, hist, um, exit, base.ShownName(file))
 }

@@ -707,6 +707,19 @@ func TestPartSubjectVerbs(t *testing.T) {
 	if err == nil || len(done) != 0 || !strings.HasPrefix(err.Error(), "partition-document: REFUSED — section 1 is missing") || !strings.Contains(err.Error(), "\npartition-subject: REFUSED — the sections of prd did not assemble") {
 		t.Errorf("%v %v", done, err)
 	}
+	// The refusal below it and its own are printed each on a line, and a path in either begins none.
+	var said bytes.Buffer
+	pw := w
+	pw.Stderr = &said
+	if r := partDocEnd(pw, err); r.Exit != err.(*PartDocRefusal).Exit || said.String() != err.Error()+"\n" || strings.Count(said.String(), "\n") != 2 {
+		t.Errorf("printed: %d\n%s", r.Exit, said.String())
+	}
+	said.Reset()
+	odd := partSubjState("the sections of %s", "a\nforged 1")
+	odd.Cause = partDocCannot("%s is missing", "b\nforged 2")
+	if partDocEnd(pw, odd); strings.Count(said.String(), "\n") != 2 || strings.Contains(said.String(), "\nforged") {
+		t.Errorf("printed:\n%s", said.String())
+	}
 	if _, err := PartSubjectAssemble(w, w.Root); err == nil || !strings.Contains(err.Error(), "no subject split record at") {
 		t.Error(err)
 	}

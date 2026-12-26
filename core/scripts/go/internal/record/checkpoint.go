@@ -385,14 +385,14 @@ func checkpointRemove(w base.World, name string) error {
 func checkpointStart(w base.World, verb string, args []string, form checkpointForm) (base.World, checkpointArgs, *base.Result) {
 	a, refusal := checkpointParseArgs(args, form)
 	if refusal != "" {
-		fmt.Fprintf(w.Stderr, "%s: %s\n", verb, refusal)
+		fmt.Fprintf(w.Stderr, "%s: %s\n", verb, base.ShownName(refusal))
 		r := base.Usage(w, verb)
 		return w, a, &r
 	}
 	if a.Root != "" {
 		root, err := base.PhysicalNew(w.FS, w.Cwd, a.Root)
 		if err != nil {
-			r := base.Refuse(w, "%s: --root %s does not resolve: %v", verb, a.Root, err)
+			r := base.Refuse(w, "%s: --root %s does not resolve: %v", verb, base.ShownName(a.Root), err)
 			return w, a, &r
 		}
 		w.Root = root
@@ -437,7 +437,7 @@ func CheckpointPut(w base.World, args []string) base.Result {
 	}
 	recorded, reopened, err := CheckpointRecord(w, a.Nonce, id, verdict, note)
 	if recorded {
-		fmt.Fprintf(w.Stderr, "%s: %s recorded %s in %s\n", CheckpointPutVerb, id, verdict, CheckpointLedgerPath(w, a.Nonce))
+		fmt.Fprintf(w.Stderr, "%s: %s recorded %s in %s\n", CheckpointPutVerb, id, verdict, base.ShownName(CheckpointLedgerPath(w, a.Nonce)))
 	}
 	checkpointSayReopened(w, CheckpointPutVerb, a.Nonce, reopened)
 	if err != nil {
@@ -505,7 +505,7 @@ func CheckpointCurrent(w base.World, args []string) base.Result {
 	case open.Nonce != "":
 		fmt.Fprintln(w.Stdout, open.Nonce)
 	case open.Present:
-		fmt.Fprintf(w.Stderr, "%s: %s is there and names no gate\n", CheckpointCurrentVerb, checkpointMarker(w, "OPEN"))
+		fmt.Fprintf(w.Stderr, "%s: %s is there and names no gate\n", CheckpointCurrentVerb, base.ShownName(checkpointMarker(w, "OPEN")))
 	}
 	return base.Result{}
 }

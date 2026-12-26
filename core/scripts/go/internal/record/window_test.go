@@ -2,6 +2,7 @@ package record_test
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -49,6 +50,10 @@ func TestWindowResolveAgainstTheShell(t *testing.T) {
 		{"null, false and empty do not set it", "s", "", nil, `{"autoCompactWindow":null}`, `{"autoCompactWindow":false}`, `{"autoCompactWindow":""}`, "|unset (model default)|"},
 		{"a broken file is passed over", "s", "", nil, `{"autoCompactWindow":`, `{"autoCompactWindow":400000}`, "", "400000|settings.json|"},
 		{"a number in another form wins", "s", "", nil, "", `{"autoCompactWindow":4e5}`, `{"autoCompactWindow":500}`, "|settings.json|"},
+		{"a NUL in a setting", "s", "", nil, `{"autoCompactWindow":"4\u000000k\u0000"}`, `{"autoCompactWindow":500}`, "", "400000|settings.local.json|"},
+		{"a setting of a NUL alone does not set it", "s", "", nil, `{"autoCompactWindow":"\u0000"}`, `{"autoCompactWindow":500}`, "", "500000|settings.json|"},
+		{"nor one of line ends and a NUL", "s", "", nil, `{"autoCompactWindow":"\n\u0000\n"}`, `{"autoCompactWindow":500}`, "", "500000|settings.json|"},
+		{"a setting of a space alone does", "s", "", nil, `{"autoCompactWindow":" "}`, `{"autoCompactWindow":500}`, "", "|settings.local.json|"},
 		{"the order of the files", "s", "", nil, "", `{"autoCompactWindow":300}`, `{"autoCompactWindow":600}`, "300000|settings.json|"},
 	} {
 		t.Run(c.label, func(t *testing.T) {
@@ -150,5 +155,31 @@ for id; do ai_dlc_model_window "$id" "$l" "" "$p"; echo; done`, env, append([]st
 	}
 	if n, source, ok := record.WindowFamilyWindow(w, "UNKNOWN"); ok || n != 0 || source != "" {
 		t.Errorf("a family nothing declares: %d %q %v", n, source, ok)
+	}
+}
+
+// The home directory is taken as the system resolves it: a ".." after a link leaves the link's target, not the
+// link. The file beside the link is the one a text reading would open.
+func TestWindowFileThroughALink(t *testing.T) {
+	w, c := basetest.World(t)
+	const row = `{"session_id":"s","ts":1893553445,"target":%d}`
+	if err := os.MkdirAll(filepath.Join(w.Root, "real", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(w.Root, "real", "sub"), filepath.Join(w.Root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	protectedPut(t, filepath.Join(w.Root, "real", ".ai-dlc", "window.json"), fmt.Sprintf(row, 300000))
+	protectedPut(t, filepath.Join(w.Root, ".ai-dlc", "window.json"), fmt.Sprintf(row, 900000))
+	for home, want := range map[string]int64{w.Root + "/link/..": 300000, w.Root + "/real": 300000, w.Root: 900000} {
+		c.SetEnv("HOME", home)
+		if a := record.WindowResolve(w, "s", record.WindowSettings{}); a.Window != want {
+			t.Errorf("HOME=%s: %+v, want %d", home, a, want)
+		}
+		shell := protectedBash(t, w, "ai-dlc-window", `date() { echo 1893553445; }; ai_dlc_resolve_window "$@"`,
+			[]string{"HOME=" + home}, "s", "/none", "/none", "/none")
+		if !strings.HasPrefix(shell, strconv.FormatInt(want, 10)+"|") {
+			t.Errorf("HOME=%s: the shell answers %q, want %d", home, shell, want)
+		}
 	}
 }

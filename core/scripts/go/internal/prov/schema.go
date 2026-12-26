@@ -136,7 +136,8 @@ func extension(w base.World, o options) (data []byte, path string, found bool, e
 	return data, path, err == nil, err
 }
 
-// refuse answers exit 2 with one line on Stderr, the verb's name first.
+// refuse answers exit 2 with one line on Stderr, the verb's name first. A message that holds a line end, from a file's
+// name or from the system's own words about it, is quoted whole.
 func refuse(w base.World, verb, format string, a ...any) base.Result {
-	return base.Refuse(w, verb+": "+format, a...)
+	return base.Refuse(w, "%s", base.ShownName(fmt.Sprintf(verb+": "+format, a...)))
 }

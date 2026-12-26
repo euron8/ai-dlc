@@ -432,7 +432,7 @@ func TestM1aHandoffLetters(t *testing.T) {
 			{"do a handoff and ac\u212anowledge handoff", true},
 		} {
 			transcriptWrite(t, HandoffLogPath(w), "## 2030-01-02T03:00:01Z -- USER_PAUSE\n- Session: s1\n- Prompt (first 120 chars): "+c.words+"\n")
-			got, _ := HandoffPending(w, "s1")
+			got, _, _ := HandoffPending(w, "s1")
 			said := m1aBash(t, w, env, `. "$1"; if ai_dlc_handoff_pending "$2" s1 "$3"; then echo true; else echo false; fi`, lib, OutputDir(w), schema)
 			if got != c.want || said != fmt.Sprintln(c.want) {
 				t.Errorf("%q: pending %v, the old library %s, want %v", c.words, got, said, c.want)
@@ -641,7 +641,7 @@ func TestM1aHandoffSpacesOfEitherLocale(t *testing.T) {
 		transcriptWrite(t, HandoffPauseFlagPath(w), "")
 		for s, must := range words {
 			transcriptWrite(t, HandoffLogPath(w), "## 2030-01-02T03:00:01Z -- USER_PAUSE\n- Session: s1\n- Prompt (first 120 chars): "+s+"\n")
-			got, _ := HandoffPending(w, "s1")
+			got, _, _ := HandoffPending(w, "s1")
 			said := m1aBash(t, w, env, `. "$1"; if ai_dlc_handoff_pending "$2" s1 "$3"; then echo true; else echo false; fi`, lib, OutputDir(w), schema) == "true\n"
 			if said {
 				asked++

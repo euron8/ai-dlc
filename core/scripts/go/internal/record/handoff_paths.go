@@ -2,6 +2,7 @@ package record
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"time"
@@ -88,8 +89,27 @@ func handoffTouch(w base.World, p string) error {
 	return w.FS.WriteFile(p, nil, 0o644)
 }
 
-// HandoffPaused says whether the pause flag is up.
-func HandoffPaused(w base.World) (bool, error) { return handoffExists(w, HandoffPauseFlagPath(w)) }
+// handoffFile looks at a path that is there only as a regular file, links followed. Nothing at the path is
+// false and no error. Anything else that stands there, a directory say, is false and an error.
+func handoffFile(w base.World, p string) (st base.Info, there bool, err error) {
+	st, err = w.FS.Stat(p)
+	switch {
+	case base.NothingThere(err):
+		return base.Info{}, false, nil
+	case err != nil:
+		return base.Info{}, false, err
+	case !st.IsRegular:
+		return base.Info{}, false, fmt.Errorf("%s is no regular file", base.ShownName(p))
+	}
+	return st, true, nil
+}
+
+// HandoffPaused says whether the pause flag is up: a regular file at its path. Something else there is no
+// pause, and an error says so.
+func HandoffPaused(w base.World) (bool, error) {
+	_, up, err := handoffFile(w, HandoffPauseFlagPath(w))
+	return up, err
+}
 
 // handoffPauseWait is how long a writer of the pause flag waits for another one.
 const handoffPauseWait = 10 * time.Second

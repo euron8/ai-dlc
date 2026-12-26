@@ -70,7 +70,7 @@ func shcmdCommitRow(w base.World, p Payload) Answer {
 	}
 	reason := shcmdCommitReason(live)
 	if reason == "" && note != "" {
-		fmt.Fprintf(w.Stderr, "%s: %s; judged from the In-Flight table and the dispatches that were read\n", shcmdCommitName, note)
+		fmt.Fprintf(w.Stderr, "%s: %s; judged from the In-Flight table and the dispatches that were read\n", shcmdCommitName, base.ShownName(note))
 	}
 	return Answer{Deny: reason}
 }

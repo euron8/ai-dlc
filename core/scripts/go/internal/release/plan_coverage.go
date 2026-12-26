@@ -57,10 +57,10 @@ func planCoverage(w base.World, args []string) base.Result {
 		declaring++
 		steps, where, err := planStepsAt(w, path)
 		if err != nil {
-			return base.Refuse(w, "%s: %s: %v", planVerbCoverage, path, err)
+			return base.Refuse(w, "%s: %s: %v", planVerbCoverage, base.ShownName(path), err)
 		}
 		if len(steps) == 0 {
-			return base.Refuse(w, "%s: %s: no step file is in %s as of %s", planVerbCoverage, path, planStepsDir, where)
+			return base.Refuse(w, "%s: %s: no step file is in %s as of %s", planVerbCoverage, base.ShownName(path), planStepsDir, where)
 		}
 		covered, bad := planStepsNamed(path, doc)
 		res.Findings = append(append(res.Findings, bad...), planUncovered(path, where, steps, covered)...)

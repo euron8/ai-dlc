@@ -126,7 +126,7 @@ type tuple struct {
 
 // tupleOf is the record's tuple; ok is false for a record with no citable text of any kind.
 func tupleOf(r rec, o Origin) (tuple, bool) {
-	t := tuple{stamp: r.stamp, ms: r.ms, timed: r.timed, typed: r.typed(o)}
+	t := tuple{stamp: r.stamp, ms: r.ms, timed: r.timed, typed: r.cited(o)}
 	args := r.commandArgs()
 	t.rest, t.fromArgs = args, args != ""
 	if args == "" {

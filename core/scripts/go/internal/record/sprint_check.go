@@ -50,7 +50,8 @@ type sprintStorySetup struct {
 	Seen  *[]sprintSeen // every file read for the decision: the views, each story file, the declaration
 	Ask   sprintStoryAsk
 	IO    sprintStoryIO
-	None  bool // no view carries a sprint key and none was named
+	None  bool   // no view carries a sprint key and none was named
+	Fault *error // the first look or read that failed while the decision asked: with one there is no verdict
 }
 
 func sprintStorySetupOf(w base.World, vals map[string]string) (sprintStorySetup, error) {
@@ -63,6 +64,7 @@ func sprintStorySetupOf(w base.World, vals map[string]string) (sprintStorySetup,
 		return st, err
 	}
 	st.Seen = &[]sprintSeen{}
+	st.Fault = new(error)
 	seen := st.Seen
 	for _, name := range SprintViews {
 		got, err := sprintLook(w, SprintViewPath(st.Tree, name))
@@ -111,13 +113,16 @@ func sprintStorySetupOf(w base.World, vals map[string]string) (sprintStorySetup,
 			}
 		}
 	}
-	s, tree := st.S, st.Tree
+	s, tree, fault := st.S, st.Tree, st.Fault
 	st.IO = sprintStoryIO{
 		Resolve: func(view string, e SprintEntry, n int) (string, []string) {
-			return sprintResolveOn(w, s, tree, view, e, n)
+			one, many, err := sprintResolveOn(w, s, tree, view, e, n)
+			sprintNote(fault, err)
+			return one, many
 		},
 		Read: func(rel string) (string, bool) {
-			text, ok := sprintReadSeen(w, seen, sprintUnder(tree, rel))
+			text, ok, err := sprintReadSeen(w, seen, sprintUnder(tree, rel))
+			sprintNote(fault, err)
 			return sprintFold(text), ok
 		},
 		Defers:   func(rel string) ([]string, string) { return sprintDefers(w, sprintUnder(tree, rel)) },
@@ -127,14 +132,21 @@ func sprintStorySetupOf(w base.World, vals map[string]string) (sprintStorySetup,
 }
 
 // sprintReadSeen reads a file as text and records what it held, so the look made before a write covers it.
-// ok is false for a file that is not there or cannot be read.
-func sprintReadSeen(w base.World, seen *[]sprintSeen, p string) (string, bool) {
+// ok is false when no file is there; one that cannot be read is an error.
+func sprintReadSeen(w base.World, seen *[]sprintSeen, p string) (text string, ok bool, err error) {
 	got, err := sprintLook(w, p)
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	*seen = append(*seen, got)
-	return string(got.Data), got.Kind == sprintIsAFile
+	return string(got.Data), got.Kind == sprintIsAFile, nil
+}
+
+// sprintNote keeps the first error.
+func sprintNote(first *error, err error) {
+	if *first == nil {
+		*first = err
+	}
 }
 
 // sprintStoryArgs reads the arguments the two story verbs share.
@@ -158,7 +170,7 @@ func sprintStoryArgs(args []string, own string) (map[string]string, bool) {
 // sprintAnswer prints a verdict and turns it into the verb's result.
 func sprintAnswer(w base.World, v sprintVerdict) base.Result {
 	for _, ln := range v.Lines {
-		fmt.Fprintln(w.Stdout, ln)
+		fmt.Fprintln(w.Stdout, base.ShownName(ln))
 	}
 	res := base.Result{Findings: v.Findings, Exit: v.Exit, Values: map[string]string{"outcome": v.Outcome}}
 	if v.Skip {
@@ -190,19 +202,26 @@ func SprintCheck(w base.World, args []string) base.Result {
 	if st.None {
 		return sprintAnswer(w, sprintNoSprintVerdict(SprintCheckVerb, SprintCheckRule, st.Tree))
 	}
-	return sprintAnswer(w, sprintCheckDecide(st.S, st.Views, st.Ask, st.IO))
+	v := sprintCheckDecide(st.S, st.Views, st.Ask, st.IO)
+	if *st.Fault != nil {
+		return sprintResult(w, SprintCheckVerb, *st.Fault)
+	}
+	return sprintAnswer(w, v)
 }
 
 const sprintContractName = "layer-contract.yaml"
 
 // sprintDeclOf reads the project's declared story fields from the tree being read: the contract of the
 // installed spelling first, then the distribution's. A contract that is not there, or names no file, or
-// names one that is not there, is no declaration.
-func sprintDeclOf(w base.World, tree string, seen *[]sprintSeen) sprintDecl {
+// names one that is not there, is no declaration; one that cannot be read is an error.
+func sprintDeclOf(w base.World, tree string, seen *[]sprintSeen) (sprintDecl, error) {
 	d := sprintDecl{State: sprintDeclNone}
 	for _, dir := range []string{".claude/skills/ai-dlc", "core/skills/ai-dlc"} {
 		p := tree + "/" + dir + "/" + sprintContractName
-		contract, ok := sprintReadSeen(w, seen, p)
+		contract, ok, err := sprintReadSeen(w, seen, p)
+		if err != nil {
+			return d, err
+		}
 		if !ok {
 			continue
 		}
@@ -210,14 +229,17 @@ func sprintDeclOf(w base.World, tree string, seen *[]sprintSeen) sprintDecl {
 		break
 	}
 	if d.Rel == "" {
-		return d
+		return d, nil
 	}
-	text, ok := sprintReadSeen(w, seen, tree+"/"+d.Rel)
+	text, ok, err := sprintReadSeen(w, seen, tree+"/"+d.Rel)
+	if err != nil {
+		return d, err
+	}
 	if !ok {
-		return d
+		return d, nil
 	}
 	d.State, d.Names, d.Bad = sprintDeclaredFields(sprintFold(text))
-	return d
+	return d, nil
 }
 
 // SprintDerive is the verb. With --check it writes nothing. Otherwise every view's new bytes are decided
@@ -236,10 +258,17 @@ func SprintDerive(w base.World, args []string) base.Result {
 		v.Outcome = SprintOutcomeNoStoryFiles
 		return sprintAnswer(w, v)
 	}
-	v, writes := sprintDeriveDecide(st.S, st.Views, st.Ask, st.IO, sprintDeclOf(w, st.Tree, st.Seen), vals["--check"] != "")
+	decl, err := sprintDeclOf(w, st.Tree, st.Seen)
+	if err != nil {
+		return sprintResult(w, SprintDeriveVerb, err)
+	}
+	v, writes := sprintDeriveDecide(st.S, st.Views, st.Ask, st.IO, decl, vals["--check"] != "")
+	if *st.Fault != nil {
+		return sprintResult(w, SprintDeriveVerb, *st.Fault)
+	}
 	if len(writes) > 0 {
 		if linked := sprintAliased(w, []string{SprintViewPath(st.Tree, SprintImplementation), SprintViewPath(st.Tree, SprintPlanning)}); linked != "" {
-			fmt.Fprintf(w.Stderr, "sprint derive: %s\n", linked)
+			fmt.Fprintf(w.Stderr, "sprint derive: %s\n", base.ShownName(linked))
 			return base.Result{Exit: 1}
 		}
 		if err := sprintUnchanged(w, *st.Seen); err != nil {
@@ -254,7 +283,7 @@ func SprintDerive(w base.World, args []string) base.Result {
 			if err != nil {
 				res := sprintResult(w, SprintDeriveVerb, err)
 				if len(written) > 0 {
-					fmt.Fprintf(w.Stderr, "sprint derive: the earlier writes are in place (%s); re-run to complete.\n", strings.Join(written, "; "))
+					fmt.Fprintf(w.Stderr, "sprint derive: the earlier writes are in place (%s); re-run to complete.\n", base.ShownName(strings.Join(written, "; ")))
 				}
 				return res
 			}

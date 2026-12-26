@@ -204,12 +204,12 @@ func SyncAgents(w base.World, args []string) base.Result {
 		target := w.Root + "/" + rel
 		is, err := syncRegular(w, target)
 		if err != nil {
-			return base.Refuse(w, "%s: %s: %v", SyncAgentsVerb, rel, err)
+			return base.Refuse(w, "%s: %s: %v", SyncAgentsVerb, base.ShownName(rel), err)
 		}
 		var have []byte
 		if is {
 			if have, err = w.FS.ReadFile(target); err != nil {
-				return base.Refuse(w, "%s: %s: %v", SyncAgentsVerb, rel, err)
+				return base.Refuse(w, "%s: %s: %v", SyncAgentsVerb, base.ShownName(rel), err)
 			}
 		}
 		if !check {
@@ -217,7 +217,7 @@ func SyncAgents(w base.World, args []string) base.Result {
 				// Something that is no plain file stands at the name: nothing is written over or into it,
 				// and no other definition is written first.
 				if st, serr := w.FS.Stat(target); serr == nil && !st.IsRegular {
-					return base.Refuse(w, "%s: %s is there and is not a plain file; nothing is written", SyncAgentsVerb, rel)
+					return base.Refuse(w, "%s: %s is there and is not a plain file; nothing is written", SyncAgentsVerb, base.ShownName(rel))
 				}
 			}
 			switch {
@@ -231,7 +231,7 @@ func SyncAgents(w base.World, args []string) base.Result {
 				if _, lerr := w.FS.Lstat(target); lerr == nil {
 					// Resolved before anything is written: a link that leads nowhere a file can be made stops the run here.
 					if to, err = base.PhysicalPath(w.FS, w.Cwd, target); err != nil {
-						return base.Refuse(w, "%s: %s cannot be written where it leads (%v); nothing is written", SyncAgentsVerb, rel, err)
+						return base.Refuse(w, "%s: %s cannot be written where it leads (%v); nothing is written", SyncAgentsVerb, base.ShownName(rel), err)
 					}
 				}
 				writes = append(writes, write{target, one.want, to})
@@ -297,14 +297,14 @@ func SyncAgents(w base.World, args []string) base.Result {
 			rel := syncAgentsDir + "/" + n
 			is, err := syncRegular(w, w.Root+"/"+rel)
 			if err != nil {
-				return base.Refuse(w, "%s: %s: %v", SyncAgentsVerb, rel, err)
+				return base.Refuse(w, "%s: %s: %v", SyncAgentsVerb, base.ShownName(rel), err)
 			}
 			if !is {
 				continue
 			}
 			have, err := w.FS.ReadFile(w.Root + "/" + rel)
 			if err != nil {
-				return base.Refuse(w, "%s: %s: %v", SyncAgentsVerb, rel, err)
+				return base.Refuse(w, "%s: %s: %v", SyncAgentsVerb, base.ShownName(rel), err)
 			}
 			if !syncAgentsGenerated(have) {
 				continue
@@ -331,11 +331,11 @@ func SyncAgents(w base.World, args []string) base.Result {
 	}
 
 	for _, n := range notes {
-		fmt.Fprintln(w.Stderr, n)
+		fmt.Fprintln(w.Stderr, base.ShownName(n))
 	}
 	say := func(what string, list []string) {
 		if len(list) > 0 {
-			fmt.Fprintf(w.Stderr, "%s: %s: %s\n", SyncAgentsVerb, what, strings.Join(list, " "))
+			fmt.Fprintf(w.Stderr, "%s: %s: %s\n", SyncAgentsVerb, what, base.ShownName(strings.Join(list, " ")))
 		}
 	}
 	if !hasOnly {
@@ -373,18 +373,18 @@ func SyncAgents(w base.World, args []string) base.Result {
 	}
 	for _, wr := range writes {
 		if err := w.FS.WriteFile(wr.to, wr.data, 0o644); err != nil {
-			return base.Refuse(w, "%s: cannot write %s: %v", SyncAgentsVerb, strings.TrimPrefix(wr.path, w.Root+"/"), err)
+			return base.Refuse(w, "%s: cannot write %s: %v", SyncAgentsVerb, base.ShownName(strings.TrimPrefix(wr.path, w.Root+"/")), err)
 		}
 	}
 	for _, p := range remove {
 		if err := w.FS.Remove(p); err != nil {
-			return base.Refuse(w, "%s: cannot remove %s: %v", SyncAgentsVerb, strings.TrimPrefix(p, w.Root+"/"), err)
+			return base.Refuse(w, "%s: cannot remove %s: %v", SyncAgentsVerb, base.ShownName(strings.TrimPrefix(p, w.Root+"/")), err)
 		}
 	}
 	fmt.Fprintf(w.Stdout, "%s: %d definition(s) written, %d already current, %d role(s) with no model left undefined\n", SyncAgentsVerb, len(writes), current, noModel)
 	tell := func(what string, list []string) {
 		if len(list) > 0 {
-			fmt.Fprintf(w.Stdout, "  %s: %s\n", what, strings.Join(list, " "))
+			fmt.Fprintf(w.Stdout, "  %s: %s\n", what, base.ShownName(strings.Join(list, " ")))
 		}
 	}
 	tell("overwrote file(s) at a pinned role's name that were not generated definitions", overwrote)

@@ -67,7 +67,7 @@ func TestHandoffHoldsOnLookAlikeLetters(t *testing.T) {
 		{"carry on", false},
 	} {
 		transcriptWrite(t, HandoffLogPath(w), "## 2030-01-02T03:00:01Z -- USER_PAUSE\n- Session: s1\n- Prompt (first 120 chars): "+c.words+"\n")
-		if got, _ := HandoffPending(w, "s1"); got != c.want {
+		if got, _, _ := HandoffPending(w, "s1"); got != c.want {
 			t.Errorf("%q: pending %v, want %v", c.words, got, c.want)
 		}
 	}

@@ -23,13 +23,16 @@ type PartDocRefusal struct {
 	Cause   *PartDocRefusal
 }
 
-// Error is the refusal as it is printed on standard error, with no newline at the end.
-func (r *PartDocRefusal) Error() string {
-	s := r.Program + ": " + r.Word + " — " + r.Reason
+// Error is the refusal's lines, with no newline at the end.
+func (r *PartDocRefusal) Error() string { return strings.Join(r.lines(), "\n") }
+
+// lines is each refusal of the chain as a text of its own, the lowest first.
+func (r *PartDocRefusal) lines() []string {
+	var out []string
 	if r.Cause != nil {
-		s = r.Cause.Error() + "\n" + s
+		out = r.Cause.lines()
 	}
-	return s
+	return append(out, r.Program+": "+r.Word+" — "+r.Reason)
 }
 
 // partDocState refuses for the project's state, partDocCannot for what could not be used, partDocUsage for

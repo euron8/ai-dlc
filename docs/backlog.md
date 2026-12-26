@@ -6240,3 +6240,27 @@ Step: n/a
 Provenance: batch 286, Go unit RL1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1459 — a file's name is printed on one line by the Go programs
+
+**PARTIAL (v0.1449.0).** Batch 286, unit LANDEDFIX. Items 1 to 4 are built; item 5 is open, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). DEFECT. Owner: `core/scripts/go/internal/base/shown_decide.go` and every package of the module that prints a path.
+
+Goal, one done condition: no line a program of the module prints can be begun by a file's name.
+
+Work list:
+
+1. BUILT. `base.ShownName`: a name as it is, or quoted whole as Go quotes a string when it holds a control character, U+2028 or U+2029, or is not UTF-8. A name quoted once is not quoted again. It replaces the copy package `state` had.
+2. BUILT. `base.FindingLine` puts the path through it, and writes a character that ends a line as its escape in the text, so a finding is one line.
+3. BUILT. The direct prints of a path, a list of paths or a message made here that names one, in `base`, `derive`, `hooks`, `prov`, `record`, `release`, `seal`, `shard` and `state`, `steer`. The module held 257 `Fprint` calls outside its tests; each was read, and then the messages those calls print were followed back to where they are built. A message or a list is quoted whole, but text whose tabs or line ends are part of its form is quoted field by field: the rows of the access-time rule (R13), the refusals of a chain in `shard`, and the list of receipts the access-time rule refuses. Text of several lines that git wrote is quoted whole. So are the hook frame's refusal of an event, the usage refusals of the timed decisions, the notes of `gate-slice` and of the push checks, the verdict lines of `sprint check` and `sprint derive`, the answers of the timed decisions that name a file, the refusal of an argument of `snapshot rotate`, and the refusals of `snapshot update`, `sync taught-schema`, `paths core-audit` and the backlog verbs, each where the line is printed. The last readings found more, quoted too: the advisor guard's text for a call with no `tool_use_id`, the two passing answers of `provenance check`, the record and the document keys of the owed-derivations report, and the reasons and errors of `CiteShow`.
+4. BUILT. A path that a refusal (`base.Refuse`) prints as a value of its own.
+5. NOT BUILT, and why. (a) The text of an error inside a refusal of `base.Refuse`, which many of its callers end with. It keeps its line ends because some callers pass text of several lines, and the text of such an error is the system's, git's or a decoder's. (b) Output that is a path and nothing else, for a program to use: `paths root`, `paths artifact`, the pass directory of `shard`. Quoting would change the path. (c) The rows of a diff map, which are read back by the program that prints them. (d) The prints of the units that landed after the count of item 3: the write checks of package `hooks` (BL-1434) and the handoff, resume and admission verbs of package `state` (BL-1426) and the release steps of package `release` (BL-1440). They were not swept. The way left for (a) is to quote the path where the error is made.
+
+Result: one row for each kind of print: a path, a list of paths, an error that names one.
+
+Step: n/a
+
+Provenance: batch 286, found by the reviewer of another Go unit; id allocated by lead ai-dlc-manager.
+
+verify: manual

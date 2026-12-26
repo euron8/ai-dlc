@@ -44,7 +44,7 @@ type snapshotRotatePlan struct {
 func SnapshotRotate(w base.World, args []string) base.Result {
 	a, bad := snapshotRotateParse(args)
 	if bad != "" {
-		fmt.Fprintf(w.Stderr, "%s: %s\nusage: %s %s\n", SnapshotRotateVerb, bad, SnapshotRotateVerb, snapshotRotateUsage)
+		fmt.Fprintf(w.Stderr, "%s: %s\nusage: %s %s\n", SnapshotRotateVerb, base.ShownName(bad), SnapshotRotateVerb, snapshotRotateUsage)
 		return base.Result{Exit: 2}
 	}
 	r := snapshotRotation{w: w, keep: a.Keep, apply: a.Apply, history: SnapshotHistoryPath(w)}
@@ -56,7 +56,7 @@ func SnapshotRotate(w base.World, args []string) base.Result {
 		}
 		got, err := namedFile(w, p)
 		if err != nil {
-			fmt.Fprintf(w.Stderr, "%s: %s names a path that does not resolve: '%s' (%v). Nothing written.\n", SnapshotRotateVerb, flag, p, err)
+			fmt.Fprintf(w.Stderr, "%s: %s names a path that does not resolve: '%s' (%s). Nothing written.\n", SnapshotRotateVerb, flag, base.ShownName(p), base.ShownName(err.Error()))
 			return false
 		}
 		*into = got
@@ -71,7 +71,7 @@ func SnapshotRotate(w base.World, args []string) base.Result {
 	}
 	if a.Absorb != "" {
 		if st, err := w.FS.Stat(r.snapshot); err != nil || st.IsDir {
-			fmt.Fprintf(w.Stderr, "%s: --absorb names no file: '%s'. Nothing written.\n", SnapshotRotateVerb, a.Absorb)
+			fmt.Fprintf(w.Stderr, "%s: --absorb names no file: '%s'. Nothing written.\n", SnapshotRotateVerb, base.ShownName(a.Absorb))
 			return base.Result{Exit: 2}
 		}
 	}
@@ -96,11 +96,11 @@ func SnapshotRotate(w base.World, args []string) base.Result {
 		_, absorbDir = physical(snapshotRotateDirAsked(a.Absorb, r.snapshot))
 	}
 	if stuck != nil {
-		fmt.Fprintf(w.Stderr, "%s: a file named cannot be resolved: %v. Nothing written.\n", SnapshotRotateVerb, stuck)
+		fmt.Fprintf(w.Stderr, "%s: a file named cannot be resolved: %s. Nothing written.\n", SnapshotRotateVerb, base.ShownName(stuck.Error()))
 		return base.Result{Exit: 2}
 	}
 	if one, other := snapshotRotateSameFile(history, archive, absorb); one != "" {
-		fmt.Fprintf(w.Stderr, "%s: %s names the same file as %s (history %s, archive %s). Nothing written.\n", SnapshotRotateVerb, one, other, r.history, r.archive)
+		fmt.Fprintf(w.Stderr, "%s: %s names the same file as %s (history %s, archive %s). Nothing written.\n", SnapshotRotateVerb, one, other, base.ShownName(r.history), base.ShownName(r.archive))
 		return base.Result{Exit: 2}
 	}
 	if absorbDir != inDir {
@@ -155,7 +155,7 @@ func (r snapshotRotation) isDir(p string) bool {
 
 // refuse prints why nothing more is done and answers exit 1.
 func (r snapshotRotation) refuse(format string, args ...any) base.Result {
-	fmt.Fprintf(r.w.Stderr, "%s: REFUSED -- %s\n", SnapshotRotateVerb, fmt.Sprintf(format, args...))
+	fmt.Fprintf(r.w.Stderr, "%s: REFUSED -- %s\n", SnapshotRotateVerb, base.ShownName(fmt.Sprintf(format, args...)))
 	return base.Result{Exit: 1}
 }
 
@@ -241,7 +241,7 @@ func (r snapshotRotation) say(p snapshotRotatePlan, would, tail string) {
 	c := p.cut
 	switch {
 	case p.noHistory:
-		line = fmt.Sprintf("no history at '%s' -- nothing to rotate;", r.history)
+		line = fmt.Sprintf("no history at '%s' -- nothing to rotate;", base.ShownName(r.history))
 	case len(c.Moved) == 0:
 		line = fmt.Sprintf("%d entr(ies) present, keeping %d -- nothing to rotate (%d lines stay);", c.Entries, r.keep, snapshotRotateLines(p.old))
 	default:
@@ -251,11 +251,11 @@ func (r snapshotRotation) say(p snapshotRotatePlan, would, tail string) {
 	switch {
 	case r.snapshot == "":
 	case len(p.snapshot) == 0:
-		line += fmt.Sprintf(" %s is already empty, nothing to absorb;", r.snapshot)
+		line += fmt.Sprintf(" %s is already empty, nothing to absorb;", base.ShownName(r.snapshot))
 	default:
-		line += fmt.Sprintf(" %s (%d lines) %sabsorbed and emptied, never removed;", r.snapshot, snapshotRotateLines(p.snapshot), would)
+		line += fmt.Sprintf(" %s (%d lines) %sabsorbed and emptied, never removed;", base.ShownName(r.snapshot), snapshotRotateLines(p.snapshot), would)
 	}
-	fmt.Fprintf(r.w.Stdout, "%s: %s archive: %s.%s\n", SnapshotRotateVerb, line, r.archive, tail)
+	fmt.Fprintf(r.w.Stdout, "%s: %s archive: %s.%s\n", SnapshotRotateVerb, line, base.ShownName(r.archive), tail)
 }
 
 // write appends to the archive, stages it, and only then shrinks the history and empties the snapshot.

@@ -471,8 +471,8 @@ func backlogTraceRule(r *backlogRun) backlogVerdict {
 		}
 	}
 	if len(refused) > 0 {
-		return fail(fmt.Errorf("R13: %d receipt(s) could not be traced, or name more than %d files they read (never cut short); nothing was judged and no record was written:\n  %s",
-			len(refused), backlogTraceMaxRemovals, strings.Join(refused, "\n  ")))
+		return fail(backlogListErr{fmt.Sprintf("R13: %d receipt(s) could not be traced, or name more than %d files they read (never cut short); nothing was judged and no record was written:",
+			len(refused), backlogTraceMaxRemovals), refused})
 	}
 	var rows []backlogTraceRow
 	var pop [3]int

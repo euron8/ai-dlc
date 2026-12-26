@@ -56,7 +56,7 @@ func SprintClose(w base.World, args []string) base.Result {
 	}
 	writes, refusal := sprintClosePlan(s, views, want, hasWant, vals["--evidence"], vals["--closed-at"], vals["--retro-doc"])
 	if refusal != "" {
-		fmt.Fprintf(w.Stderr, "sprint close: %s\n", refusal)
+		fmt.Fprintf(w.Stderr, "sprint close: %s\n", base.ShownName(refusal))
 		return base.Result{Exit: 1}
 	}
 	changes := false
@@ -64,7 +64,7 @@ func SprintClose(w base.World, args []string) base.Result {
 		changes = changes || wr.Changed
 	}
 	if linked := sprintAliased(w, sprintSeenPaths(seen)); linked != "" && changes {
-		fmt.Fprintf(w.Stderr, "sprint close: %s\n", linked)
+		fmt.Fprintf(w.Stderr, "sprint close: %s\n", base.ShownName(linked))
 		return base.Result{Exit: 1}
 	}
 	if err := sprintUnchanged(w, seen); err != nil {
@@ -82,7 +82,7 @@ func SprintClose(w base.World, args []string) base.Result {
 		if err != nil {
 			res := sprintResult(w, SprintCloseVerb, err)
 			if len(written) > 0 {
-				fmt.Fprintf(w.Stderr, "sprint close: the earlier writes are in place (%s); re-run to complete the close.\n", strings.Join(written, "; "))
+				fmt.Fprintf(w.Stderr, "sprint close: the earlier writes are in place (%s); re-run to complete the close.\n", base.ShownName(strings.Join(written, "; ")))
 			}
 			return res
 		}
@@ -94,7 +94,7 @@ func SprintClose(w base.World, args []string) base.Result {
 	}
 	fmt.Fprintln(w.Stdout, "sprint close: closed the sprint (status done and the close block)")
 	for _, p := range written {
-		fmt.Fprintf(w.Stdout, "  %s\n", p)
+		fmt.Fprintf(w.Stdout, "  %s\n", base.ShownName(p))
 	}
 	return base.Result{}
 }

@@ -1,6 +1,7 @@
 package release
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -81,19 +82,57 @@ func backlogReceiptsArgs(args []string) (baseRef string, lim backlogLimits, err 
 	return baseRef, lim, nil
 }
 
+// backlogListErr is an error that is a head line and one line for each thing it names.
+type backlogListErr struct {
+	head string
+	rows []string
+}
+
+func (e backlogListErr) Error() string { return e.head + "\n  " + strings.Join(e.rows, "\n  ") }
+
+// backlogErrLines is an error as it is printed: one line for each error joined in it, and a line opening with two
+// blanks for each row of a list. No text in it begins a line of its own.
+func backlogErrLines(err error) []string {
+	if all, ok := err.(interface{ Unwrap() []error }); ok {
+		var out []string
+		for _, one := range all.Unwrap() {
+			out = append(out, backlogErrLines(one)...)
+		}
+		return out
+	}
+	list, ok := err.(backlogListErr)
+	if !ok {
+		return []string{base.TrimSpaceC(base.ShownName(err.Error()))}
+	}
+	out := []string{base.ShownName(list.head)}
+	for _, r := range list.rows {
+		out = append(out, "  "+base.ShownName(r))
+	}
+	return out
+}
+
+// backlogNoteShown is a note as it is printed: its fields, which a tab parts, each on the one line.
+func backlogNoteShown(n string) string {
+	f := strings.Split(n, "\t")
+	for i := range f {
+		f[i] = base.ShownName(f[i])
+	}
+	return strings.Join(f, "\t")
+}
+
 // backlogJudge runs groups of rules in order, prints what each judged, and answers for all of them: Exit 2
 // when any could not run, else Exit 1 when any refused.
 func backlogJudge(w base.World, verb string, groups ...func() backlogVerdict) base.Result {
 	var res base.Result
-	var errs []string
+	var errs []error
 	for _, g := range groups {
 		v := g()
 		for _, n := range v.Notes {
-			fmt.Fprintln(w.Stdout, n)
+			fmt.Fprintln(w.Stdout, backlogNoteShown(n))
 		}
 		res.Findings = append(res.Findings, v.Findings...)
 		if v.Err != nil {
-			errs = append(errs, v.Err.Error())
+			errs = append(errs, v.Err)
 		}
 	}
 	rules := map[string]bool{}
@@ -107,8 +146,11 @@ func backlogJudge(w base.World, verb string, groups ...func() backlogVerdict) ba
 	res.Values = map[string]string{"findings": strconv.Itoa(len(res.Findings)), "rules": strings.Join(names, " ")}
 	switch {
 	case len(errs) > 0:
-		for _, e := range errs {
-			fmt.Fprintf(w.Stderr, "%s: could not judge: %s\n", verb, e)
+		for _, l := range backlogErrLines(errors.Join(errs...)) {
+			if !strings.HasPrefix(l, " ") {
+				l = verb + ": could not judge: " + l
+			}
+			fmt.Fprintln(w.Stderr, l)
 		}
 		res.Exit = 2
 	case len(res.Findings) > 0:

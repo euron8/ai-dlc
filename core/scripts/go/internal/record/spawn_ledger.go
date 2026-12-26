@@ -30,12 +30,26 @@ type SpawnStoppedLedger struct {
 	DamagedIDs []string // tool use ids named on the skipped lines
 }
 
-// spawnAppend adds one whole row with one write call, which needs no lock. The directory is made when missing.
-func spawnAppend(w base.World, path string, row []byte) error {
+// spawnAppend adds one whole row to a ledger of rows, its directory made when missing; see ledgerAppend.
+func spawnAppend(w base.World, path string, row []byte) error { return ledgerAppend(w, path, row) }
+
+// ledgerAppend adds whole rows to a ledger of one row a line, with one write call, which needs no lock. The
+// directory is made when missing. A last line with no line end gets one first, in the same write: the row
+// would otherwise be written onto that line, and neither could be read. Two writers that both see such a line
+// leave a blank line, which every reader of these ledgers passes over. A ledger that cannot be read gets no
+// row.
+func ledgerAppend(w base.World, path string, rows []byte) error {
 	if err := w.FS.Mkdir(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return w.FS.Append(path, row, 0o644)
+	have, _, err := spawnReadFile(w, path)
+	if err != nil {
+		return err
+	}
+	if n := len(have); n > 0 && have[n-1] != '\n' {
+		rows = append([]byte{'\n'}, rows...)
+	}
+	return w.FS.Append(path, rows, 0o644)
 }
 
 // spawnNow is the clock as every ledger row spells it.

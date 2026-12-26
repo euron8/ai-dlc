@@ -98,7 +98,8 @@ var Start = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
 // World makes a World on a real temporary directory holding a real git repo. Root, Layout, Cwd, Pid and Ppid
 // are fixed here. Sleep advances the clock and returns at once. Run starts real commands, with Timeout judged
-// on the real clock. Alive answers from the table, which starts with this process alone. Env answers from
+// on the real clock, in CleanEnv with a HOME and a TMPDIR of the test's own. Alive answers from the table, which
+// starts with this process alone. Env answers from
 // the test's own table, which starts empty. What a verb gives AtExit runs when the runner is used
 // (base.RunProgram), and otherwise when the test ends; a lock still held is released then too.
 func World(t *testing.T, opts ...Option) (base.World, *Control) {
@@ -111,8 +112,18 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 	if err != nil {
 		t.Fatalf("basetest: %v", err)
 	}
+	own := t.TempDir() // beside the root, never in it
+	var ownDirs []string
+	for name, dir := range map[string]string{"HOME": "home", "TMPDIR": "tmp"} {
+		dir = filepath.Join(own, dir)
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatalf("basetest: %v", err)
+		}
+		ownDirs = append(ownDirs, name+"="+dir)
+	}
+	environ := func() []string { return append(CleanEnv(), ownDirs...) }
 	git := exec.Command("git", "-c", "init.defaultBranch=main", "init", "-q", root)
-	git.Env = CleanEnv()
+	git.Dir, git.Env = root, environ()
 	if out, err := git.CombinedOutput(); err != nil {
 		t.Fatalf("basetest: git init: %v: %s", err, out)
 	}
@@ -159,7 +170,7 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 		Pid:    pid,
 		Ppid:   cfg.ppid,
 		FS:     base.OSFS(cwd),
-		Run:    base.OSRunExits(cwd, CleanEnv, exits),
+		Run:    base.OSRunExits(cwd, environ, exits),
 		Lock:   base.OSLockExits(pid, alive, exits),
 		Env: func(name string) string {
 			c.mu.Lock()

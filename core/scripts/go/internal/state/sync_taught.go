@@ -71,7 +71,7 @@ func SyncTaughtSchema(w base.World, args []string) base.Result {
 		return base.Usage(w, SyncTaughtSchemaVerb)
 	}
 	refuse := func(format string, a ...any) base.Result {
-		return base.Refuse(w, SyncTaughtSchemaVerb+": "+format, a...)
+		return base.Refuse(w, "%s: %s", SyncTaughtSchemaVerb, base.ShownName(fmt.Sprintf(format, a...)))
 	}
 
 	schema, err := prov.LoadSchema(w)
@@ -106,7 +106,7 @@ func SyncTaughtSchema(w base.World, args []string) base.Result {
 		}
 	}
 	if len(dirs) == 0 {
-		fmt.Fprintf(w.Stderr, "%s: no agent-read directories under %s; nothing to render\n", SyncTaughtSchemaVerb, top)
+		fmt.Fprintf(w.Stderr, "%s: no agent-read directories under %s; nothing to render\n", SyncTaughtSchemaVerb, base.ShownName(top))
 		return base.Result{Status: "SKIP", Reason: "empty"}
 	}
 

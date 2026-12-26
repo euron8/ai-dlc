@@ -27,7 +27,6 @@ type sprintEdgeEntry struct {
 	Declared string // the entry's file field
 	Resolved string // the story file's path, "" when it resolves to none or several
 	Text     string // the story file's text
-	Readable bool
 }
 
 var (
@@ -66,7 +65,7 @@ func sprintEdgesDecide(entries []sprintEdgeEntry) (edges []SprintEdge, refusal s
 	type pair struct{ a, b int }
 	var pairs []pair
 	for ix, e := range entries {
-		if e.Resolved == "" || !e.Readable {
+		if e.Resolved == "" {
 			continue
 		}
 		state, names, why := sprintNeedsTip(e.Text, path.Base(e.Resolved))

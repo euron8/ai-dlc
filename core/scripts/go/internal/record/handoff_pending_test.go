@@ -159,7 +159,7 @@ func TestHandoffPending(t *testing.T) {
 		w, _ := handoffWorld(t, opt...)
 		for _, c := range handoffCases() {
 			handoffSeed(t, w, c)
-			pending, key := record.HandoffPending(w, c.sess)
+			pending, key, _ := record.HandoffPending(w, c.sess)
 			if key != c.want || pending != (c.want != "") {
 				t.Errorf("%s: pending %v key %q, want key %q", c.name, pending, key, c.want)
 			}
@@ -206,15 +206,15 @@ func TestHandoffPendingUnreadable(t *testing.T) {
 	base0 := handoffCase{snap: "## " + hp + "\n", log: handoffRow("2030-01-02T03:00:01Z", handoffSess, "Prompt", "handoff"), sess: handoffSess}
 
 	handoffSeed(t, w, base0)
-	if _, key := record.HandoffPending(w, handoffSess); key != record.HandoffKeySnapshot {
+	if _, key, _ := record.HandoffPending(w, handoffSess); key != record.HandoffKeySnapshot {
 		t.Fatalf("control: key %q", key)
 	}
 	os.Chmod(record.InflightSnapshotPath(w), 0)
-	if _, key := record.HandoffPending(w, handoffSess); key != record.HandoffKeyLogRequest {
+	if _, key, _ := record.HandoffPending(w, handoffSess); key != record.HandoffKeyLogRequest {
 		t.Errorf("snapshot unreadable: key %q, want the log's request to be found still", key)
 	}
 	os.Chmod(record.HandoffLogPath(w), 0)
-	if pending, key := record.HandoffPending(w, handoffSess); pending {
+	if pending, key, _ := record.HandoffPending(w, handoffSess); pending {
 		t.Errorf("snapshot and log unreadable: pending by %q", key)
 	}
 	os.Chmod(record.HandoffLogPath(w), 0o644)
@@ -224,16 +224,16 @@ func TestHandoffPendingUnreadable(t *testing.T) {
 	good, _ := os.ReadFile(schema)
 	for _, bad := range []string{"{", `{"handoff_intent_pattern":"handoff","handoff_mention_exclusion_pattern":""}`, `{"handoff_intent_pattern":"(","handoff_mention_exclusion_pattern":"x"}`} {
 		os.WriteFile(schema, []byte(bad), 0o644)
-		if pending, key := record.HandoffPending(w, handoffSess); pending {
+		if pending, key, _ := record.HandoffPending(w, handoffSess); pending {
 			t.Errorf("declaration %q: pending by %q", bad, key)
 		}
 	}
 	os.Remove(schema)
-	if pending, key := record.HandoffPending(w, handoffSess); pending {
+	if pending, key, _ := record.HandoffPending(w, handoffSess); pending {
 		t.Errorf("no declaration: pending by %q", key)
 	}
 	os.WriteFile(schema, good, 0o644)
-	if _, key := record.HandoffPending(w, handoffSess); key != record.HandoffKeyLogRequest {
+	if _, key, _ := record.HandoffPending(w, handoffSess); key != record.HandoffKeyLogRequest {
 		t.Errorf("declaration back: key %q", key)
 	}
 }
@@ -243,12 +243,12 @@ func TestHandoffPendingUnreadable(t *testing.T) {
 func TestHandoffRealPatternsCompile(t *testing.T) {
 	w, _ := handoffWorld(t)
 	handoffSeed(t, w, handoffCase{log: handoffRow("2030-01-02T03:00:01Z", handoffSess, "Prompt", "let's do a hand-off"), sess: handoffSess})
-	if _, key := record.HandoffPending(w, handoffSess); key != record.HandoffKeyLogRequest {
+	if _, key, _ := record.HandoffPending(w, handoffSess); key != record.HandoffKeyLogRequest {
 		t.Fatalf("the real declaration did not match a plain request: key %q", key)
 	}
 	// and the exclusion vetoes the same request when the row discusses the mechanism
 	handoffSeed(t, w, handoffCase{log: handoffRow("2030-01-02T03:00:01Z", handoffSess, "Prompt", "let's do a hand-off, see the resume prompt"), sess: handoffSess})
-	if pending, key := record.HandoffPending(w, handoffSess); pending {
+	if pending, key, _ := record.HandoffPending(w, handoffSess); pending {
 		t.Fatalf("the real exclusion did not veto: key %q", key)
 	}
 }
@@ -279,7 +279,7 @@ func TestHandoffStamp(t *testing.T) {
 		}
 		// the stamp just written discharges the records it carries
 		handoffPut(t, record.HandoffPauseFlagPath(w), "")
-		if pending, key := record.HandoffPending(w, handoffSess); pending {
+		if pending, key, _ := record.HandoffPending(w, handoffSess); pending {
 			t.Errorf("after the stamp: pending by %q", key)
 		}
 		// nothing is left beside the stamp

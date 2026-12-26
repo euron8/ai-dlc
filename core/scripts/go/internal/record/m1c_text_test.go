@@ -106,13 +106,14 @@ func TestM1cRotateAsTheShell(t *testing.T) {
 
 func TestM1cWindowText(t *testing.T) {
 	for _, w := range m1cSpaces {
+		space := w.s != "\u0085" // a space in one of the locales is enough: the number is read
 		for _, raw := range []string{"400" + w.s + "k", w.s + "400k" + w.s, "400" + w.s + "000"} {
-			if n, ok := WindowParse(raw); ok != w.c || ok && n != 400000 {
+			if n, ok := WindowParse(raw); ok != space || ok && n != 400000 {
 				t.Errorf("%q: %d %v", raw, n, ok)
 			}
 		}
 	}
-	for raw, want := range map[string]bool{"400K": true, "1M": true, "400\u212a": false, "400\u017f": false} {
+	for raw, want := range map[string]bool{"400K": true, "1M": true, "400\u212a": true, "400\u017f": false} {
 		if _, ok := WindowParse(raw); ok != want {
 			t.Errorf("%q: %v", raw, ok)
 		}
@@ -139,8 +140,8 @@ func TestM1cWindowAsTheShell(t *testing.T) {
 	for _, locale := range locales {
 		env := []string{"LC_ALL=" + locale}
 		for _, sp := range m1cSpaces {
-			if locale != "C" && sp.s[0] >= 0x80 {
-				continue // compared where the separator is one in every locale
+			if locale == "C" && sp.s[0] >= 0x80 && sp.s != "\u0085" {
+				continue // C reads no number there and passes the declared window over; the Go reads it, as UTF-8 does
 			}
 			raw := "400" + sp.s + "000"
 			got := "none"
@@ -148,6 +149,18 @@ func TestM1cWindowAsTheShell(t *testing.T) {
 				got = strconv.FormatInt(n, 10)
 			}
 			if sh := transcriptBash(t, w, `. "$1"; ai_dlc_parse_window "$2" || printf none`, env, lib, raw); got != sh {
+				t.Errorf("%s: %q: %s, the shell function %s", locale, raw, got, sh)
+			}
+		}
+		for _, raw := range []string{"400", "0400", "0400k", "0100", "01000", "0050000", "0200000", "0900000", "01001", "077", "099", "08", "0", "00", "1001", "50000", "400\u212a"} {
+			if locale == "C" && raw[len(raw)-1] >= 0x80 {
+				continue // as for the wide spaces
+			}
+			got := "none"
+			if n, ok := WindowParse(raw); ok {
+				got = strconv.FormatInt(n, 10)
+			}
+			if sh := transcriptBash(t, w, `. "$1"; n="$(ai_dlc_parse_window "$2" 2>/dev/null)" && printf %s "$n" || printf none`, env, lib, raw); got != sh {
 				t.Errorf("%s: %q: %s, the shell function %s", locale, raw, got, sh)
 			}
 		}
@@ -292,5 +305,18 @@ func TestM1cCompactionValues(t *testing.T) {
 		if len(got) != 1 || got[0].Branch != want || got[0].At != "t"+strings.TrimPrefix(want, "b") {
 			t.Errorf("%q after a value: %+v", sp.s, got)
 		}
+	}
+}
+
+// A family's declared window with a no-break space in it is used, and is not passed over for a larger default.
+func TestWindowDeclaredWithAWideSpace(t *testing.T) {
+	w, c := basetest.World(t)
+	c.SetEnv("AI_DLC_MODEL_OPUS_WINDOW", "400\u00a0k")
+	if a := WindowModelWindow(w, "opus"); a.Window != 400000 || !a.Declared {
+		t.Errorf("%+v", a)
+	}
+	c.SetEnv("AI_DLC_MODEL_OPUS_WINDOW", "400\u0085k") // no space in either locale
+	if a := WindowModelWindow(w, "opus"); a.Declared || !strings.Contains(a.Source, "rejected") {
+		t.Errorf("%+v", a)
 	}
 }

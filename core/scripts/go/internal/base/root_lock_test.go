@@ -160,6 +160,32 @@ func TestOSAlive(t *testing.T) {
 	if _, ok := OSAlive(0); ok {
 		t.Error("pid 0")
 	}
+	// With no ps to run, a live process is alive with a start not known, and a dead one is still dead.
+	t.Setenv("PATH", t.TempDir())
+	if started, ok := OSAlive(os.Getpid()); !ok || !started.IsZero() {
+		t.Errorf("this process, with no ps: started %v ok %v", started, ok)
+	}
+	if _, ok := OSAlive(cmd.Process.Pid); ok {
+		t.Error("a process that ended reads as alive with no ps")
+	}
+	// A ps that fails because the process ended between the two looks: it is gone.
+	victim := exec.Command("/bin/sleep", "300")
+	if err := victim.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reaped := make(chan struct{})
+	go func() { victim.Wait(); close(reaped) }()
+	dir := t.TempDir()
+	ps := "#!/bin/sh\nkill -9 \"$4\"\nwhile kill -0 \"$4\" 2>/dev/null; do /bin/sleep 0.02; done\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "ps"), []byte(ps), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if _, ok := OSAlive(victim.Process.Pid); ok {
+		t.Error("a process that ended while ps ran reads as alive")
+	}
+	victim.Process.Kill()
+	<-reaped
 }
 
 // ---- the lock ---------------------------------------------------------------------------------------

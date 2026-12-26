@@ -167,7 +167,7 @@ func TimedVerb(w base.World, args []string) base.Result {
 	a := Timed(w, TimedQuery{Corpus: c, ID: rest[0], Since: since, Binds: binds, BindsBadged: badged,
 		ActedPath: acted, ActedAt: at, Pending: pending})
 	for _, n := range a.Notes {
-		fmt.Fprintln(w.Stderr, n)
+		fmt.Fprintln(w.Stderr, base.ShownName(n))
 	}
 	if a.Answer != "" {
 		fmt.Fprintln(w.Stdout, a.Answer)

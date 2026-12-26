@@ -14,16 +14,23 @@ const handoffRoutingDist = "core/schemas/pause-routing.json"
 // HandoffStampRead reads the completion stamp. ok is false when there is none, it cannot be read, or its
 // first line does not parse.
 func HandoffStampRead(w base.World) (s HandoffStamp, ok bool) {
-	p := HandoffStampPath(w)
-	st, err := w.FS.Stat(p)
-	if err != nil || st.IsDir {
-		return HandoffStamp{}, false
-	}
-	data, err := w.FS.ReadFile(p)
-	if err != nil {
+	data, there, err := handoffRead(w, HandoffStampPath(w))
+	if err != nil || !there {
 		return HandoffStamp{}, false
 	}
 	return HandoffStampParse(data)
+}
+
+// handoffRead reads a file that handoffFile finds. there is false, with no error, when nothing is at the path.
+func handoffRead(w base.World, p string) (data []byte, there bool, err error) {
+	if _, there, err = handoffFile(w, p); err != nil || !there {
+		return nil, false, err
+	}
+	data, err = w.FS.ReadFile(p)
+	if base.NothingThere(err) {
+		return nil, false, nil
+	}
+	return data, err == nil, err
 }
 
 // HandoffStampWrite writes the completion stamp: completedAt (the UTC time the caller's check began, never a
@@ -48,40 +55,48 @@ func HandoffStampWrite(w base.World, completedAt, session string) error {
 }
 
 // HandoffPending answers whether a handoff is pending for this session, and which key armed it: one of the
-// HandoffKey constants, "" when none is pending. Every input that cannot be read counts as absent, so the
-// answer for a state that cannot be read is "not pending".
-func HandoffPending(w base.World, session string) (pending bool, key string) {
+// HandoffKey constants, "" when none is pending. An input that cannot be read never arms the answer, and err
+// then names the first such input: "not pending" beside an error is an answer that is not known. Nothing at an
+// input's path is no error.
+func HandoffPending(w base.World, session string) (pending bool, key string, err error) {
 	var f handoffFacts
 	f.Session = session
-	file := func(p string) bool {
-		st, err := w.FS.Stat(p)
-		return err == nil && !st.IsDir
+	seen := func(e error) {
+		if err == nil {
+			err = e
+		}
 	}
-	f.Paused = file(HandoffPauseFlagPath(w))
-	if !f.Paused {
-		return false, ""
+	var e error
+	if _, f.Paused, e = handoffFile(w, HandoffPauseFlagPath(w)); !f.Paused {
+		return false, "", e
 	}
-	f.Entered = file(HandoffEntryMarkerPath(w))
+	_, f.Entered, e = handoffFile(w, HandoffEntryMarkerPath(w))
+	seen(e)
 	snap := InflightSnapshotPath(w)
-	if data, err := w.FS.ReadFile(snap); err == nil {
-		f.Snapshot, f.SnapshotRead = data, true
-		if st, err := w.FS.Stat(snap); err == nil {
-			f.SnapshotTime = st.ModTime
+	f.Snapshot, f.SnapshotRead, e = handoffRead(w, snap)
+	seen(e)
+	if f.SnapshotRead {
+		st, _, e := handoffFile(w, snap)
+		seen(e)
+		f.SnapshotTime = st.ModTime
+	}
+	st, there, e := handoffFile(w, HandoffStampPath(w))
+	seen(e)
+	if f.StampThere, f.StampTime = there, st.ModTime; there {
+		data, read, e := handoffRead(w, HandoffStampPath(w))
+		seen(e)
+		if read {
+			f.Stamp, f.StampOK = HandoffStampParse(data)
 		}
 	}
-	if st, err := w.FS.Stat(HandoffStampPath(w)); err == nil && !st.IsDir {
-		f.StampThere, f.StampTime = true, st.ModTime
-	}
-	f.Stamp, f.StampOK = HandoffStampRead(w)
-	if data, err := w.FS.ReadFile(HandoffLogPath(w)); err == nil {
-		f.Log, f.LogRead = data, true
-	}
+	f.Log, f.LogRead, e = handoffRead(w, HandoffLogPath(w))
+	seen(e)
 	if p, ok := OursPath(w, handoffRoutingDist); ok {
-		if data, err := w.FS.ReadFile(p); err == nil {
-			f.Schema, f.SchemaRead = data, true
-		}
+		f.Schema, f.SchemaRead, e = handoffRead(w, p)
+		seen(e)
 	}
-	return handoffPendingDecide(f)
+	pending, key = handoffPendingDecide(f)
+	return pending, key, err
 }
 
 // HandoffLogAppend adds one entry to the flow log, in one write. The entry is the caller's text and ends

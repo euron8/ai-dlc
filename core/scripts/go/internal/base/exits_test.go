@@ -681,6 +681,9 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv("AI_DLC_SIGNAL_CHILD"); dir != "" {
 		signalChild(dir)
 	}
+	if dir := os.Getenv("AI_DLC_READER_CHILD"); dir != "" {
+		readerChild(dir)
+	}
 	os.Exit(m.Run())
 }
 

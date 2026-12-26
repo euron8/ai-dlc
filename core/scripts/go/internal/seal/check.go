@@ -597,7 +597,7 @@ func open(w base.World, state string) (place, []record.ArtifactRow, error) {
 }
 
 func refused(w base.World, err error) base.Result {
-	fmt.Fprintf(w.Stderr, "seal: %v\n", err)
+	fmt.Fprintf(w.Stderr, "seal: %s\n", base.ShownName(err.Error()))
 	return base.Result{Exit: 2, Values: map[string]string{"cause": CauseOf(err)}}
 }
 
@@ -641,7 +641,7 @@ func runCheck(w base.World, args []string) base.Result {
 	res := base.Result{Values: map[string]string{}}
 	var statuses []string
 	for _, a := range answers {
-		fmt.Fprintf(w.Stdout, "%s\t%s\n", a.File, a.Status)
+		fmt.Fprintf(w.Stdout, "%s\t%s\n", base.ShownName(a.File), a.Status)
 		statuses = append(statuses, a.Status)
 		if a.Text != "" {
 			res.Findings = append(res.Findings, base.Finding{Rule: "seal", Path: a.File, Text: a.Text})

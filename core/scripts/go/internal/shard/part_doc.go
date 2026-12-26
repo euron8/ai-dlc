@@ -24,13 +24,16 @@ func init() {
 	base.Register(base.Verb{Name: PartSplitVerb, Usage: "<doc> <dir> [--expect-sha <sha256>] [--scope-ref <sha>]", Run: partDocSplitRun})
 }
 
-// partDocEnd prints a refusal and gives the verb's exit.
+// partDocEnd prints a refusal, each of its chain on one line, and gives the verb's exit.
 func partDocEnd(w base.World, err error) base.Result {
-	fmt.Fprintln(w.Stderr, err)
 	var r *PartDocRefusal
 	if errors.As(err, &r) {
+		for _, l := range r.lines() {
+			fmt.Fprintln(w.Stderr, base.ShownName(l))
+		}
 		return base.Result{Exit: r.Exit}
 	}
+	fmt.Fprintln(w.Stderr, base.ShownName(err.Error()))
 	return base.Result{Exit: 2}
 }
 
@@ -74,7 +77,7 @@ func partDocSplitRun(w base.World, args []string) base.Result {
 	if s.Serial != "" {
 		return partDocSerial(w, s.Serial)
 	}
-	fmt.Fprintf(w.Stdout, "SPLIT: %d parts of %s into %s\n", len(s.Manifest.Parts()), s.Manifest.Document, s.Sections)
+	fmt.Fprintf(w.Stdout, "SPLIT: %d parts of %s into %s\n", len(s.Manifest.Parts()), base.ShownName(s.Manifest.Document), base.ShownName(s.Sections))
 	return base.Result{}
 }
 

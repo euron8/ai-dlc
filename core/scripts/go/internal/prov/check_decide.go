@@ -92,7 +92,7 @@ func decideCheck(in checkInput) checkAnswer {
 		case in.RequireSkill != "":
 			return checkAnswer{Exit: 1, Findings: []base.Finding{find(RuleAbsent, 0, "no %s block, and --require-skill %s was given", s.Marker, in.RequireSkill)}}
 		case in.AllowMissing:
-			return checkAnswer{Note: fmt.Sprintf("OK: %s carries no provenance block, and --allow-missing declared that acceptable", in.Path)}
+			return checkAnswer{Note: fmt.Sprintf("OK: %s carries no provenance block, and --allow-missing declared that acceptable", base.ShownName(in.Path))}
 		}
 		return checkAnswer{Exit: 1, Findings: []base.Finding{find(RuleAbsent, 0,
 			"no %s block, and no requirement was stated for it. Pass --require-skill <skill> if this artifact must cite an invocation, or --allow-missing if this call site has decided it may carry none", s.Marker)}}
@@ -190,7 +190,7 @@ func decideCheck(in checkInput) checkAnswer {
 		return checkAnswer{Exit: 1, Findings: out, Blocks: len(blocks), PartyBlock: party}
 	}
 	return checkAnswer{Blocks: len(blocks), PartyBlock: party,
-		Note: fmt.Sprintf("PASS (%s, %d block(s), %d party-mode)", in.Path, len(blocks), party)}
+		Note: fmt.Sprintf("PASS (%s, %d block(s), %d party-mode)", base.ShownName(in.Path), len(blocks), party)}
 }
 
 // valueTrouble holds one non-empty value to its field's enum, pattern and forbidden values. "" is no

@@ -102,7 +102,7 @@ func decParse(verb string, args []string) (a decArgs, bad string) {
 }
 
 func decUsage(w base.World, verb, msg string) base.Result {
-	fmt.Fprintln(w.Stderr, verb+": "+msg)
+	fmt.Fprintln(w.Stderr, verb+": "+base.ShownName(msg))
 	return base.Usage(w, verb)
 }
 
@@ -137,7 +137,7 @@ func decWriteFailed(r *decRun, err error, what, tail string) decAnswer {
 		return decRefuse(settled.line)
 	}
 	return decAnswer{Outcome: DecUnverifiable, Exit: 2,
-		Line: "TIMED-INCOMPLETE " + what + " could not be written to " + r.e.File + tail + ": " + err.Error()}
+		Line: "TIMED-INCOMPLETE " + what + " could not be written to " + base.ShownName(r.e.File) + tail + ": " + base.ShownName(err.Error())}
 }
 
 func (r *decRun) spentLine(e DecEntry) string {
@@ -344,7 +344,7 @@ func DecPreAct(w base.World, args []string) base.Result {
 	w.Stderr.Write(out.Stderr)
 	rc := out.Exit
 	if out.Err != nil {
-		fmt.Fprintln(w.Stderr, DecPreActVerb+": the act could not be started: "+out.Err.Error())
+		fmt.Fprintln(w.Stderr, DecPreActVerb+": the act could not be started: "+base.ShownName(out.Err.Error()))
 		rc = 127
 	}
 	result := base.Result{Values: values}

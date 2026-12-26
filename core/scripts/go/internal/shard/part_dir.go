@@ -365,7 +365,7 @@ func partDirRound(w base.World, a partDirAsk, s partDirSeries) *PartDocRefusal {
 		return partDocCannot("cannot tell whether pass %d of %s owes its commit: %v", a.pass-1, s.name, err)
 	}
 	if !owed {
-		fmt.Fprintf(w.Stderr, "%s: ROUND-COMMIT: SKIP pre-era %s\n", partDocProgram, s.name)
+		fmt.Fprintf(w.Stderr, "%s: ROUND-COMMIT: SKIP pre-era %s\n", partDocProgram, base.ShownName(s.name))
 		return nil
 	}
 	dirty, bad := partDirDirty(w, s, prev, a.at)

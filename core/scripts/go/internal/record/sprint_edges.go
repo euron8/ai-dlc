@@ -27,7 +27,8 @@ func sprintPrimary(w base.World, s *SprintSchema, tree string) (SprintFile, erro
 }
 
 // SprintStories lists the implementation view's entries in file order. With resolved, each entry's story
-// file is resolved in the working tree; that needs the view's sprint number.
+// file is resolved in the working tree; that needs the view's sprint number. A story file or directory that
+// cannot be looked at or listed is an error, never an entry with no file.
 func SprintStories(w base.World, tree string, resolved bool) ([]SprintStory, error) {
 	s, err := SprintLoadSchema(w)
 	if err != nil {
@@ -44,14 +45,17 @@ func SprintStories(w base.World, tree string, resolved bool) ([]SprintStory, err
 	for _, e := range f.Entries {
 		st := SprintStory{Key: e.Key, Status: e.Fields["status"], File: e.Fields["file"], Line: e.Line}
 		if resolved {
-			st.Resolved, _ = sprintResolveOn(w, s, tree, SprintImplementation, e, f.Sprint)
+			if st.Resolved, _, err = sprintResolveOn(w, s, tree, SprintImplementation, e, f.Sprint); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, st)
 	}
 	return out, nil
 }
 
-// SprintEdges reads the declared edges of the implementation view; see sprintEdgesDecide.
+// SprintEdges reads the declared edges of the implementation view; see sprintEdgesDecide. A story file that
+// cannot be looked for or read is an error: its edges are not known, which is not "none".
 func SprintEdges(w base.World, tree string) ([]SprintEdge, error) {
 	s, err := SprintLoadSchema(w)
 	if err != nil {
@@ -65,11 +69,16 @@ func SprintEdges(w base.World, tree string) ([]SprintEdge, error) {
 	for _, e := range f.Entries {
 		ee := sprintEdgeEntry{Key: e.Key, Declared: e.Fields["file"]}
 		if f.HasSprint {
-			ee.Resolved, _ = sprintResolveOn(w, s, tree, SprintImplementation, e, f.Sprint)
+			if ee.Resolved, _, err = sprintResolveOn(w, s, tree, SprintImplementation, e, f.Sprint); err != nil {
+				return nil, err
+			}
 		}
 		if ee.Resolved != "" {
-			text, readable := sprintReadText(w, sprintUnder(tree, ee.Resolved))
-			ee.Text, ee.Readable = sprintFold(text), readable
+			text, err := sprintReadText(w, sprintUnder(tree, ee.Resolved))
+			if err != nil {
+				return nil, err
+			}
+			ee.Text = sprintFold(text)
 		}
 		entries = append(entries, ee)
 	}

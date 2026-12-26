@@ -443,21 +443,21 @@ func Check(w base.World, args []string) base.Result {
 	rep := Run(w, o)
 	values := map[string]string{"outcome": rep.Outcome, "checked": strconv.Itoa(rep.Checked), "failed": strconv.Itoa(rep.Failed)}
 	if rep.Refused != "" {
-		fmt.Fprintf(w.Stderr, "REFUSED: %s\n", rep.Refused)
+		fmt.Fprintf(w.Stderr, "REFUSED: %s\n", base.ShownName(rep.Refused))
 		return base.Result{Exit: 2, Values: values}
 	}
 	for _, x := range rep.Excluded {
 		fmt.Fprintf(w.Stdout, "EXCLUDED: %d frozen file(s) under %s not walked (%d under shards/, %d review/repair record(s)); pass --all to walk them.\n",
-			x.Shards+x.Records, x.Target, x.Shards, x.Records)
+			x.Shards+x.Records, base.ShownName(x.Target), x.Shards, x.Records)
 	}
 	for _, d := range rep.Derivations {
 		switch d.Kind {
 		case KindSuperseded:
-			fmt.Fprintf(w.Stderr, "SUPERSEDED: %s:%d by %s:%d\n", d.Path, d.Line, d.Path, d.By)
+			fmt.Fprintf(w.Stderr, "SUPERSEDED: %s:%d by %s:%d\n", base.ShownName(d.Path), d.Line, base.ShownName(d.Path), d.By)
 		case KindLineShift:
-			fmt.Fprintf(w.Stderr, "LINE-SHIFT: %s:%d only the line numbers moved, and the pull recorded that shift: $ %s\n", d.Path, d.Line, d.Command)
+			fmt.Fprintf(w.Stderr, "LINE-SHIFT: %s:%d only the line numbers moved, and the pull recorded that shift: $ %s\n", base.ShownName(d.Path), d.Line, d.Command)
 		case KindUnrun:
-			fmt.Fprintf(w.Stderr, "UNRUN: %s:%d did not run to completion (%s), so it has no verdict: $ %s\n", d.Path, d.Line, d.Why, d.Command)
+			fmt.Fprintf(w.Stderr, "UNRUN: %s:%d did not run to completion (%s), so it has no verdict: $ %s\n", base.ShownName(d.Path), d.Line, d.Why, d.Command)
 		}
 	}
 	// Unrun outranks every verdict: a run in which any derivation did not execute has not measured the

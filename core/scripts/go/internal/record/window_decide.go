@@ -45,10 +45,16 @@ var windowNumber = regexp.MustCompile(`^([0-9]+\.?[0-9]*|\.[0-9]+)$`)
 
 // WindowParse reads a window as the harness spells it: "400k", "1m", or a plain number, where 100 to 1000
 // means thousands. "auto", nothing, and anything else are no window.
+// White space anywhere is dropped, that of a UTF-8 locale as well as the C locale's: a declared window passed over
+// for a no-break space in it would give way to a larger default.
+// A plain number outside 100 to 1000 that opens with a zero is octal, as the shell's printf reads it.
 func WindowParse(raw string) (int64, bool) {
 	s := base.LowerASCII(strings.Map(func(r rune) rune {
-		if strings.ContainsRune(base.SpacesC, r) {
+		switch {
+		case base.IsSpaceEither(r):
 			return -1
+		case r == 0x212A: // the Kelvin sign: a k in lower case, by a UTF-8 locale
+			return 0x6B
 		}
 		return r
 	}, raw))
@@ -65,10 +71,16 @@ func WindowParse(raw string) (int64, bool) {
 		}
 	}
 	n, ok := leaseDigits(s)
-	if ok && n >= 100 && n <= 1000 {
-		n *= 1000
+	switch {
+	case !ok:
+		return 0, false
+	case n >= 100 && n <= 1000:
+		return n * 1000, true
+	case s[0] == '0':
+		n, err := strconv.ParseInt(s, 8, 64)
+		return n, err == nil
 	}
-	return n, ok
+	return n, true
 }
 
 // WindowInRange says whether a number can be a model's window.
@@ -132,7 +144,8 @@ func windowTokens(v any) int64 {
 	return int64(f)
 }
 
-// windowText is a setting's value as text. Null, false and "" do not set it.
+// windowText is a setting's value as text, less what the shell's command substitution drops: every NUL and the line
+// ends at its end. Null, false and "" do not set it.
 func windowText(v any) string {
 	switch x := v.(type) {
 	case nil:
@@ -143,7 +156,7 @@ func windowText(v any) string {
 		}
 		return ""
 	case string:
-		return x
+		return strings.TrimRight(strings.ReplaceAll(x, "\x00", ""), "\n")
 	case json.Number:
 		return x.String()
 	}

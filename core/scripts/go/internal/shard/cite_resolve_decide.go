@@ -3,6 +3,8 @@ package shard
 import (
 	"fmt"
 	"strings"
+
+	"ai-dlc/internal/base"
 )
 
 // The words role prose acts on. A cited path with no line resolves as cited.
@@ -107,7 +109,7 @@ func citeResolveText(subjects int, rows []citeResolveRow) string {
 	for _, r := range rows {
 		switch r.Kind {
 		case citeWordSuffix:
-			fmt.Fprintf(&b, "%s %s %s\n", r.Kind, r.Cited, r.Target)
+			fmt.Fprintf(&b, "%s %s %s\n", r.Kind, r.Cited, base.ShownName(r.Target))
 		case citeWordAmbiguous:
 			fmt.Fprintf(&b, "%s %s %d\n", r.Kind, r.Cited, r.Count)
 		case citeWordAbsent:
