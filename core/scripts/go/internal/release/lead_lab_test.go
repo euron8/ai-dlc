@@ -1,0 +1,246 @@
+package release
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+)
+
+// leadLab is a test's own release desk: a main checkout, a bare origin, a release home, and a stand-in for
+// the GitHub client that does its squash on the origin. Nothing outside the test's directories is reached.
+type leadLab struct {
+	t            *testing.T
+	w            base.World
+	c            *basetest.Control
+	origin, home string
+	base         string // origin's main at the start
+	pulls        []leadLabPull
+	ghFails      string // the gh word that does its work and then answers 1
+	ghCalls      []string
+}
+
+type leadLabPull struct{ number, branch, state, head, title, merge string }
+
+const (
+	leadLabLog  = "# Changes\n\n## [1.5.0] - 2029-01-01\n\n### Old\n\n- old\n\n## [1.4.0] - 2028-01-01\n\n### Older\n\n- older\n"
+	leadLabLive = "# Backlog\n\npreamble\n\n## BL-1 \u2014 one\n\none text\nverify: manual\n\n## BL-2 \u2014 two\n\ntwo text\nverify: manual\n"
+	leadLabArch = "# Archive\n\n## BL-0 \u2014 nought\n\n**LANDED (v1.4.0).** done\nverify: manual\n"
+	// leadLabHook keeps what it was started with and exits as the file hook.exit of the common directory says.
+	leadLabHook = testSh + "d=$(git rev-parse --path-format=absolute --git-common-dir)\ncat > \"$d/hook.lines\"\nprintf '%s|' \"$@\" > \"$d/hook.args\"\npwd -P > \"$d/hook.pwd\"\n" +
+		"echo \"root=$AI_DLC_PROJECT_ROOT dir=$GIT_DIR\"\necho words >&2\n[ ! -f \"$d/hook.exit\" ] || exit \"$(cat \"$d/hook.exit\")\"\n"
+)
+
+func newLeadLab(t *testing.T) *leadLab {
+	t.Helper()
+	w, c := basetest.World(t)
+	l := &leadLab{t: t, w: w, c: c}
+	put(t, w, leadVersionPath, "1.5.0\n")
+	put(t, w, leadChangelogPath, leadLabLog)
+	put(t, w, leadBacklogPath, leadLabLive)
+	put(t, w, leadArchivePath, leadLabArch)
+	put(t, w, "tool.txt", "a\nb\nc\nd\ne\n")
+	put(t, w, leadHook, leadLabHook)
+	if err := os.Chmod(filepath.Join(w.Root, leadHook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.origin, l.home = dir+"/origin.git", dir+"/home of releases"
+	c.SetEnv(leadHomeEnv, l.home)
+	c.SetEnv("TMPDIR", t.TempDir())
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@example.invalid"}, {"core.hooksPath", w.Root + "/." + "githooks"}, {"gc.auto", "0"}, {"maintenance.auto", "false"}} {
+		git(t, w, "config", kv[0], kv[1])
+	}
+	git(t, w, "add", "-A")
+	git(t, w, "commit", "-q", "-m", "1.5.0: base")
+	git(t, w, "init", "-q", "--bare", "-b", "main", l.origin)
+	git(t, w, "remote", "add", "origin", l.origin)
+	git(t, w, "push", "-q", "--no-verify", "origin", "main")
+	git(t, w, "checkout", "-q", "--detach")
+	git(t, w, "branch", "-q", "-D", "main")
+	l.base = l.rev("HEAD")
+	run := w.Run
+	l.w.Run = func(cmd base.Cmd) base.Out {
+		if cmd.Argv[0] == "gh" {
+			return l.gh(cmd.Argv[1:])
+		}
+		return run(cmd)
+	}
+	return l
+}
+
+func (l *leadLab) git(args ...string) string {
+	l.t.Helper()
+	return strings.TrimSuffix(git(l.t, l.w, args...), "\n")
+}
+func (l *leadLab) rev(name string) string { l.t.Helper(); return l.git("rev-parse", "--verify", name) }
+
+// commit makes a commit on a parent without touching a work tree. A text of leadLabGone takes a file out.
+func (l *leadLab) commit(parent, message string, files map[string]string) string {
+	l.t.Helper()
+	index := filepath.Join(l.t.TempDir(), "index")
+	do := func(stdin string, args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", l.w.Root}, args...)...)
+		cmd.Dir = l.w.Root
+		cmd.Env = append(basetest.CleanEnv(), "GIT_INDEX_FILE="+index)
+		cmd.Stdin = strings.NewReader(stdin)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			l.t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSuffix(string(out), "\n")
+	}
+	do("", "read-tree", parent)
+	for path, text := range files {
+		if text == leadLabGone {
+			do("", "update-index", "--force-remove", "--", path)
+			continue
+		}
+		mode := "100644"
+		if path == leadHook {
+			mode = "100755"
+		}
+		do("", "update-index", "--add", "--cacheinfo", mode+","+do(text, "hash-object", "-w", "--stdin")+","+path)
+	}
+	return do(message, "commit-tree", "-p", parent, do("", "write-tree"))
+}
+
+const leadLabGone = "\x00gone"
+
+// file is a file of a commit.
+func (l *leadLab) file(rev, path string) string {
+	l.t.Helper()
+	return git(l.t, l.w, "show", rev+":"+path)
+}
+
+// member is a unit's commit on origin's first main: release text, a line under an entry, and code.
+func (l *leadLab) member(name, entryLine, line string, files map[string]string) string {
+	l.t.Helper()
+	all := map[string]string{leadChangelogPath: string(claimSwap([]byte(leadLabLog), "# Changes\n\n", "# Changes\n\n## ["+leadPH+"]\n\n### "+name+"\n\n- "+name+" text\n\n"))}
+	if line != "" {
+		all[leadBacklogPath] = string(claimSwap([]byte(leadLabLive), entryLine+"\n", entryLine+"\n"+line+"\n"))
+	}
+	for p, text := range files {
+		all[p] = text
+	}
+	return l.commit(l.base, leadPH+": "+name+"\n\n"+name+" body\n\nCo-Authored-By: T <t@example.invalid>\n", all)
+}
+
+// moveMain puts a commit on origin's main.
+func (l *leadLab) moveMain(sha string) {
+	l.t.Helper()
+	l.git("push", "-q", "--no-verify", "origin", sha+":refs/heads/main")
+}
+
+// want runs a verb and checks its exit and its outcome.
+func (l *leadLab) want(run func(base.World, []string) base.Result, exit int, outcome string, args ...string) base.Result {
+	l.t.Helper()
+	before := len(l.c.Stderr())
+	r := run(l.w, args)
+	if r.Exit != exit || r.Values["outcome"] != outcome {
+		l.t.Fatalf("%v: exit %d outcome %q, want %d %q\n%s", args, r.Exit, r.Values["outcome"], exit, outcome, l.c.Stderr()[before:])
+	}
+	return r
+}
+
+func (l *leadLab) state(rel string) string {
+	b, err := os.ReadFile(l.home + "/" + rel)
+	if err != nil {
+		return "no file"
+	}
+	return string(b)
+}
+
+func (l *leadLab) there(path string) bool { _, err := os.Lstat(path); return err == nil }
+
+// shell runs a line as the lead's shell would.
+func (l *leadLab) shell(line string) {
+	l.t.Helper()
+	cmd := exec.Command("bash", "-c", line)
+	cmd.Dir, cmd.Env = l.t.TempDir(), basetest.CleanEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		l.t.Fatalf("%s: %v: %s", line, err, out)
+	}
+}
+
+func (l *leadLab) gh(args []string) base.Out {
+	l.ghCalls = append(l.ghCalls, strings.Join(args, " "))
+	opt := func(name string) string {
+		for i, a := range args {
+			if a == name && i+1 < len(args) {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+	if len(args) < 3 || args[0] != "pr" {
+		l.t.Errorf("gh %v: no stand-in answers this", args)
+		return base.Out{Exit: 99}
+	}
+	find := func(number string) *leadLabPull {
+		for i := range l.pulls {
+			if l.pulls[i].number == number {
+				return &l.pulls[i]
+			}
+		}
+		l.t.Errorf("gh %v: no pull request %s", args, number)
+		return &leadLabPull{}
+	}
+	out := ""
+	switch args[1] {
+	case "list":
+		for _, p := range l.pulls {
+			if p.branch == opt("--head") {
+				out += p.number + " " + p.state + " " + p.head + "\n"
+			}
+		}
+	case "create":
+		l.pulls = append(l.pulls, leadLabPull{number: itoa(41 + len(l.pulls)), branch: opt("--head"), state: "OPEN", title: opt("--title"),
+			head: l.git("-C", l.origin, "rev-parse", "refs/heads/"+opt("--head"))})
+	case "merge":
+		p := find(args[2])
+		body, err := os.ReadFile(opt("--body-file"))
+		if err != nil {
+			l.t.Error(err)
+		}
+		p.merge = l.git("-C", l.origin, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit-tree", "-p", "refs/heads/main", "-m", opt("--subject"), "-m", string(body), p.head+"^{tree}")
+		l.git("-C", l.origin, "update-ref", "refs/heads/main", p.merge)
+		p.state = "MERGED"
+	case "view":
+		out = find(args[2]).merge + "\n"
+	default:
+		l.t.Errorf("gh %v: no stand-in answers this", args)
+		return base.Out{Exit: 99}
+	}
+	if l.ghFails == args[1] {
+		return base.Out{Exit: 1, Stderr: []byte("gh failed\n")}
+	}
+	return base.Out{Stdout: []byte(out)}
+}
+
+// callersGit makes every command a step starts inherit the git variables of a caller that stands in another
+// repository, less those the step takes away.
+func callersGit(l *leadLab) {
+	run := l.w.Run
+	l.w.Run = func(c base.Cmd) base.Out {
+		drop := map[string]bool{}
+		for _, n := range c.Unset {
+			drop[n] = true
+		}
+		env := []string{}
+		for _, n := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"} {
+			if !drop[n] {
+				env = append(env, n+"=/nowhere")
+			}
+		}
+		c.Env = append(env, c.Env...)
+		return run(c)
+	}
+}

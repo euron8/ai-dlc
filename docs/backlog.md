@@ -6210,3 +6210,33 @@ Step: n/a
 Provenance: batch 286; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1440 — the release steps, the release-version check and this repository's next push hook, in Go
+
+**PARTIAL (v0.1448.0).** Batch 286, Go unit RL1. Items 1 to 8 are built. The entry stays open until the lead runs these verbs, the prepared hook is this repository's push hook and the shell files they replace have no caller left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/release/` (the `lead_*` and `claim_*` files and `replaced_rl1.go`), `core/scripts/go/internal/record/claim_cite.go` and `core/scripts/go/cutover/.githooks/pre-push.txt`.
+
+Goal, one done condition: a release of this repository is stamped, pre-checked, pushed, merged and landed through `ai-dlc-release`, every push of it is judged by `ai-dlc-release check`, and `lead-release.sh`, `validate-release-version.sh` and `gate-wait.sh` have no caller.
+
+Work list:
+
+1. BUILT. `release stamp`: one commit on `origin/main` from the members' commits. Code is cherry-picked; the changelog, the backlog and its archive are rebuilt section by section and entry by entry from each member's own changes, the version is set, and the backlog rotation of this program runs in the release's worktree. The commit is then read back from git and judged against its members. Refusals: S1 (a member is a merge, is given twice, changes the version file, or stands on no base), S2 (a member does not apply), S3 (a path no member changed, a member's change missing, a conflict marker, a shell file that does not parse or a merge attribute where members meet, or no change at all), S4 (a changelog section is not its text), S5 (the version is not above the base's, is in the changelog already, or is not set everywhere), S6 (release text without a version, or the reverse), S7 and S8 (the backlog and the archive), S9 (two members change one line of one entry or section), S10 (a ledger that does not join back to its bytes), S11 (`check release-version` refuses the commit, or its bundle rule compared no member), S12 (the name holds a stamp, in this letter case or another), S13 (an id in added text that the message does not name).
+2. BUILT. `release precheck` runs the push hook of the release's own worktree with the arguments and the line git would give it (P1 worktree, P2 `origin/main` moved, P4 the hook did not exit 0, its exit in `Values["hook_exit"]`). Its log and exit files are for reading; no step decides on them.
+3. BUILT. `release push` prints the push line (U1 the worktree is not the stamp or not clean, U2 the branch is on origin, U3 `origin/main` moved, U4 the hook that push would run is not the stamp's). `release verify-push`: V1 the push's exit is not 0, V2 origin does not hold the stamp.
+4. BUILT. `release merge` opens the pull request, or takes the one of this stamp, and squash-merges it (M1). `release landed` proves the landing from origin (D1), moves the main checkout (D2) and writes the record, the list of moved files and the one LANDED line, once (D3: what was written does not read back as git gives it).
+5. BUILT. `release window open`, `close` and `status`: the main checkout stands at a release that changes the hook (W1 held, W2 not clean, W3 a push gate is live, W4 nobody confirmed, W5 the hook would still not be the stamp's; the checkout is put back when an opening fails or is stopped). `release restack` moves the stamp when its tree does not change and stamps the members again under the new name when it does (R1, R2). `release void` (X1). `release status`.
+6. BUILT. Two push rules. `check release-version`, arms A to H; the line printed and `Values` say which arms ran. A version file or changelog of a commit it judges, a changelog at either end of the range, or a ledger of a bundle, that holds a NUL byte or is not UTF-8 is exit 2. A merge commit is not judged. `check pushed-tree`: each pushed commit has HEAD's tree and the work tree is clean; outcomes `pushed-tree` and `dirty-tree`; with no line or deletions only it is SKIP.
+7. BUILT. The next `.githooks/pre-push` of this repository, as a text file, tested under its real name with real pushes: the Go tests, `ai-dlc-push`, `ai-dlc-release check`, stopping at the first that fails; a missing program refuses; a push that only deletes runs nothing; the push-gate marker is there while a stage runs and gone after any exit.
+8. BUILT. The grammar of a candidate id and of the not-discharged citation, once, in package `record`, for the update engine to use; the rows of what replaces each form of the three shell files; the join test's rows for the bare word `check`.
+9. NOT BUILT, other units: putting the hook in place, the process text that names the shell files, and the update engine's use of item 8. Until then nothing compares the citation grammar here with the one in the engine's script.
+
+Not built, each with its reason: `stamp --on` and what followed from it (a stacked stamp cannot be pre-checked or pushed); the checks that read the old hook's log (V3 and the second half of V2, with the option that accepted an absent fixture); the refusal for want of a recorded pre-check; the wait for a push gate (its two callers go with the old suite).
+
+Limits: nothing calls the Go yet. Stamps are not locked against each other: one lead runs them. A stamp runs the recorded check of every entry it closes, so it takes as long as those do. `check` and `check pushed-tree` read git's lines from standard input to its end, so typed by hand at a terminal they wait for it. `gh` is judged by a stand-in in the tests. Message texts are read as UTF-8: a member whose message holds a NUL byte or is not UTF-8 cannot be stamped.
+
+Step: n/a
+
+Provenance: batch 286, Go unit RL1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual

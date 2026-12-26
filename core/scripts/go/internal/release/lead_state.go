@@ -1,0 +1,510 @@
+package release
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"ai-dlc/internal/base"
+)
+
+// The release steps' own state: a directory for each release under the release home, one value a file, and
+// the record of the window. Nothing of it is in a project.
+
+// The files of a release's directory.
+const (
+	leadStampFile   = "stamp"
+	leadPushRC      = "push.rc"
+	leadPushLog     = "push.log"
+	leadHomeEnv     = "AI_DLC_RELEASE_HOME"
+	leadWindowFile  = ".window"
+	leadRetries     = 5
+	leadRetryPause  = 2 * time.Second
+	leadGateMarker  = "ai-dlc-gate-held."
+	leadTimeForm    = "2006-01-02 15:04:05 MST"
+	leadUpdatesFile = "handoff-line34-updates"
+)
+
+// leadDesk is where a step works: the main checkout, the common git directory and the release home.
+type leadDesk struct {
+	W      base.World
+	Verb   string
+	Main   leadRepo
+	Common string
+	Home   string
+}
+
+// leadRelease is one stamped release.
+type leadRelease struct {
+	Dir                          string
+	Tree                         leadRepo // its worktree
+	Branch, Base, Version, Stamp string
+	Object                       string // the stamp's tree
+}
+
+// leadOpen finds them. The main checkout is the first worktree git lists, whichever one the caller stands
+// in.
+func leadOpen(w base.World, verb string) (*leadDesk, error) {
+	out, err := leadRepo{w, w.Root}.want("worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	first := strings.SplitN(string(out), "\x00\x00", 2)[0]
+	var main string
+	for _, f := range strings.Split(first, "\x00") {
+		if p, ok := strings.CutPrefix(f, "worktree "); ok {
+			main = p
+		}
+		if f == "bare" {
+			return nil, fmt.Errorf("the first worktree of %s is a bare repository, so there is no main checkout", w.Root)
+		}
+	}
+	if st, err := w.FS.Stat(main); main == "" || err != nil || !st.IsDir {
+		return nil, fmt.Errorf("the main checkout cannot be found from %s", w.Root)
+	}
+	d := &leadDesk{W: w, Verb: verb, Main: leadRepo{w, main}}
+	if d.Common, err = d.Main.line("rev-parse", "--path-format=absolute", "--git-common-dir"); err != nil {
+		return nil, err
+	}
+	if d.Home = w.Env(leadHomeEnv); d.Home == "" {
+		h := w.Env("HOME")
+		if h == "" {
+			return nil, fmt.Errorf("neither %s nor HOME is set, so there is no release home", leadHomeEnv)
+		}
+		d.Home = h + "/.cache/ai-dlc/releases"
+	}
+	if d.Home[0] != '/' {
+		return nil, fmt.Errorf("the release home '%s' is not an absolute path", d.Home)
+	}
+	if err := w.FS.Mkdir(d.Home, 0o755); err != nil {
+		return nil, fmt.Errorf("the release home cannot be made: %v", err)
+	}
+	return d, nil
+}
+
+func (d *leadDesk) say(format string, a ...any) {
+	fmt.Fprintf(d.W.Stdout, "%s: %s\n", d.Verb, leadShown(fmt.Sprintf(format, a...)))
+}
+func (d *leadDesk) note(text string) { d.say("read: %s", text) }
+
+// leadStep runs a step: it opens the desk, and turns a refusal into exit 1 with its row and any other
+// error into exit 2.
+func leadStep(w base.World, verb string, run func(d *leadDesk) (map[string]string, error)) base.Result {
+	if w.Layout != base.Distribution {
+		return claimCannot(w, verb, claimOutside, "the release steps run in the AI/DLC repository only; nothing was written")
+	}
+	d, err := leadOpen(w, verb)
+	var values map[string]string
+	if err == nil {
+		values, err = run(d)
+	}
+	if err == nil {
+		if values == nil {
+			values = map[string]string{}
+		}
+		values["outcome"] = ""
+		return base.Result{Values: values}
+	}
+	var no *leadRefusal
+	if !errors.As(err, &no) {
+		return claimCannot(w, verb, "", "cannot run: %v", err)
+	}
+	for _, l := range no.Detail {
+		fmt.Fprintf(w.Stderr, "  | %s\n", leadShown(l))
+	}
+	fmt.Fprintf(w.Stderr, "%s: REFUSED %s: %s\n", verb, no.Row, leadShown(no.What))
+	if no.Read != "" {
+		fmt.Fprintf(w.Stderr, "%s:   read: %s\n", verb, leadShown(no.Read))
+	}
+	if no.Fix != "" {
+		fmt.Fprintf(w.Stderr, "%s:   remedy: %s\n", verb, leadShown(no.Fix))
+	}
+	if values == nil {
+		values = map[string]string{}
+	}
+	values["outcome"] = no.Row
+	return base.Result{Exit: 1, Values: values}
+}
+
+// read reads a file that may not be there; anything else that keeps it from being read is an error.
+func (d *leadDesk) read(path string) (leadFile, error) {
+	b, err := d.W.FS.ReadFile(path)
+	if err != nil {
+		if base.NothingThere(err) {
+			return leadFile{}, nil
+		}
+		return leadFile{}, fmt.Errorf("%s cannot be read: %v", path, err)
+	}
+	return leadFile{b, true}, nil
+}
+
+// first is a file's first line, "" when the file is not there.
+func (d *leadDesk) first(path string) (string, error) {
+	f, err := d.read(path)
+	line, _, _ := strings.Cut(string(f.Data), "\n")
+	return line, err
+}
+
+func (d *leadDesk) write(path, text string) error {
+	if err := d.W.FS.WriteFile(path, []byte(text), 0o644); err != nil {
+		return fmt.Errorf("%s cannot be written: %v", path, err)
+	}
+	return nil
+}
+
+func (d *leadDesk) remove(dir string, names ...string) error {
+	for _, n := range names {
+		if err := d.W.FS.Remove(dir + "/" + n); err != nil {
+			return fmt.Errorf("%s/%s cannot be removed: %v", dir, n, err)
+		}
+	}
+	return nil
+}
+
+func (d *leadDesk) there(path string) (bool, error) {
+	_, err := d.W.FS.Lstat(path)
+	if err != nil && base.NothingThere(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%s cannot be read: %v", path, err)
+	}
+	return true, nil
+}
+
+// leadHeld is one directory of the release home that holds a stamp.
+type leadHeld struct {
+	Name, Branch, Stamp string
+	Void                bool
+	Object              bool // this repository holds the stamp
+	Tree                bool // its worktree is there
+}
+
+// held lists them, in name order.
+func (d *leadDesk) held() ([]leadHeld, error) {
+	names, err := d.W.FS.ReadDir(d.Home)
+	if err != nil {
+		return nil, fmt.Errorf("the release home cannot be listed: %v", err)
+	}
+	sort.Strings(names)
+	var out []leadHeld
+	for _, n := range names {
+		if n[0] == '.' {
+			continue
+		}
+		dir := d.Home + "/" + n
+		f, err := d.read(dir + "/" + leadStampFile)
+		if err != nil {
+			return nil, err
+		}
+		if !f.Has {
+			continue
+		}
+		h := leadHeld{Name: n, Void: strings.Contains(n, leadVoidMark)}
+		h.Stamp, _, _ = strings.Cut(string(f.Data), "\n")
+		if h.Branch, err = d.first(dir + "/branch"); err != nil {
+			return nil, err
+		}
+		if claimObjectNameRe.MatchString(h.Stamp) {
+			if _, h.Object, err = d.Main.commit(h.Stamp); err != nil {
+				return nil, err
+			}
+		}
+		if h.Tree, err = d.there(dir + "/tree"); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, nil
+}
+
+// taken is the stamped release that holds a name, nil when none does; the release in the directory own is
+// passed over. Two names that differ in the case of letters a to z alone are one name: a branch and a directory are files,
+// and a disk may hold them as one. Beside that the disk is asked.
+func (d *leadDesk) taken(all []leadHeld, name, own string) (*leadHeld, error) {
+	at, err := d.there(d.Home + "/" + name)
+	if err != nil {
+		return nil, err
+	}
+	for i, h := range all {
+		dir := d.Home + "/" + h.Name
+		if h.Void || dir == own {
+			continue
+		}
+		same := base.LowerASCII(h.Name) == base.LowerASCII(name) || base.LowerASCII(h.Branch) == base.LowerASCII(name)
+		if !same && at {
+			if same, err = d.W.FS.SameFile(dir, d.Home+"/"+name); err != nil {
+				return nil, err
+			}
+		}
+		if same {
+			return &all[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// leadPick chooses the release a step works on: the one named, else the only one that holds a worktree.
+func leadPick(all []leadHeld, want string) (leadHeld, error) {
+	var hit []leadHeld
+	var names []string
+	for _, h := range all {
+		if h.Void {
+			continue
+		}
+		if h.Object {
+			names = append(names, h.Branch)
+		}
+		if want != "" && (h.Name == want || h.Branch == want) || want == "" && h.Object && h.Tree {
+			hit = append(hit, h)
+		}
+	}
+	if len(hit) == 1 {
+		return hit[0], nil
+	}
+	list := "none"
+	if len(names) > 0 {
+		list = strings.Join(names, " ")
+	}
+	if want != "" {
+		return leadHeld{}, fmt.Errorf("%d releases answer to --release %s; stamped: %s", len(hit), want, list)
+	}
+	return leadHeld{}, fmt.Errorf("%d releases hold a worktree, so --release <branch> is needed; stamped: %s", len(hit), list)
+}
+
+// release reads one release's state.
+func (d *leadDesk) release(name string) (*leadRelease, error) {
+	r := &leadRelease{Dir: d.Home + "/" + name}
+	r.Tree = leadRepo{d.W, r.Dir + "/tree"}
+	for _, f := range []struct {
+		to   *string
+		name string
+	}{{&r.Branch, "branch"}, {&r.Base, "base"}, {&r.Version, "version"}, {&r.Stamp, leadStampFile}} {
+		v, err := d.first(r.Dir + "/" + f.name)
+		if err != nil {
+			return nil, err
+		}
+		*f.to = v
+	}
+	if !claimObjectNameRe.MatchString(r.Base) || !claimObjectNameRe.MatchString(r.Stamp) || leadBranchWrong(r.Branch) != "" {
+		return nil, fmt.Errorf("the state in %s does not name a branch, a base and a stamp", r.Dir)
+	}
+	if _, ok, err := d.Main.commit(r.Stamp); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, fmt.Errorf("the state in %s names the stamp %s, which this repository does not hold", r.Dir, r.Stamp)
+	}
+	var err error
+	r.Object, err = d.Main.line("rev-parse", "--verify", r.Stamp+"^{tree}")
+	return r, err
+}
+
+func (d *leadDesk) choose(want string) (*leadRelease, error) {
+	all, err := d.held()
+	if err != nil {
+		return nil, err
+	}
+	h, err := leadPick(all, want)
+	if err != nil {
+		return nil, err
+	}
+	return d.release(h.Name)
+}
+
+// remote reads what origin holds now.
+func (d *leadDesk) remote(branch string) (leadRemote, error) {
+	b, err := d.Main.want("ls-remote", "origin", claimLocalMain, "refs/heads/"+branch, "refs/heads/"+leadAbsentBranch)
+	if err != nil {
+		return leadRemote{}, fmt.Errorf("origin cannot be read: %v", err)
+	}
+	return leadRemoteRefs(b, branch)
+}
+
+// fetchMain brings origin's main here, and sees that it brought the commit named.
+func (d *leadDesk) fetchMain(sha string) error {
+	for n := 1; ; n++ {
+		out := d.Main.git("fetch", "-q", "origin", "main")
+		if out.Err == nil && out.Exit == 0 {
+			if _, ok, err := d.Main.commit(sha); err != nil {
+				return err
+			} else if ok {
+				return nil
+			}
+		}
+		d.note(fmt.Sprintf("fetch %d of %d did not bring %s", n, leadRetries, sha))
+		if n == leadRetries {
+			return fmt.Errorf("origin/main (%s) cannot be fetched; run the same command again", sha)
+		}
+		d.W.Sleep(leadRetryPause)
+	}
+}
+
+// unclean says what keeps a work tree from being clean, "" when nothing does.
+func (r leadRepo) unclean() (string, error) {
+	paths, err := r.changes()
+	if err != nil || len(paths) == 0 {
+		return "", err
+	}
+	return r.Dir + " is not clean: " + paths[0], nil
+}
+
+func (r leadRepo) changes() ([]string, error) {
+	return r.lines("--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")
+}
+
+// astray says why a release's worktree is not its stamp, "" when it is.
+func (d *leadDesk) astray(r *leadRelease) (string, error) {
+	if ok, err := d.isWorktree(r.Tree.Dir); err != nil {
+		return "", err
+	} else if !ok {
+		return "the release's worktree " + r.Tree.Dir + " is gone or is no worktree of this repository", nil
+	}
+	h, ok, err := r.Tree.commit("HEAD")
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("HEAD of %s cannot be read", r.Tree.Dir)
+	}
+	if h != r.Stamp {
+		return fmt.Sprintf("HEAD of %s is %s, not the stamp %s", r.Tree.Dir, h, r.Stamp), nil
+	}
+	return r.Tree.unclean()
+}
+
+// isWorktree says whether a directory is the top of a linked worktree of this repository, and no link to
+// one. One that is there and is not is an answer of no, so nothing is ever cleaned or removed in it.
+func (d *leadDesk) isWorktree(dir string) (bool, error) {
+	for _, p := range []string{dir, dir + "/.git"} {
+		st, err := d.W.FS.Lstat(p)
+		if err != nil {
+			if base.NothingThere(err) {
+				return false, nil
+			}
+			return false, fmt.Errorf("%s cannot be read: %v", dir, err)
+		}
+		if st.IsLink || p == dir && !st.IsDir || p != dir && !st.IsRegular {
+			return false, nil
+		}
+	}
+	r := leadRepo{d.W, dir}
+	common, err := r.line("rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return false, err
+	}
+	if same, err := d.W.FS.SameFile(common, d.Common); err != nil || !same {
+		return false, err
+	}
+	return true, r.top()
+}
+
+// dropUnfinished removes the worktree of a stamp that was never finished: it holds only what this program
+// built. A directory with a stamp, or one that is no worktree, is left alone.
+func (d *leadDesk) dropUnfinished(dir string) error {
+	tree := dir + "/tree"
+	if ok, err := d.there(dir + "/" + leadStampFile); err != nil {
+		return err
+	} else if ok {
+		return fmt.Errorf("%s belongs to a stamp", dir)
+	}
+	if st, err := d.W.FS.Lstat(dir); err != nil {
+		return err
+	} else if st.IsLink {
+		return fmt.Errorf("%s is a link; nothing is written or cleaned behind it", dir)
+	}
+	if ok, err := d.there(tree); err != nil || !ok {
+		return err
+	}
+	if ok, err := d.isWorktree(tree); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%s is not a worktree of this repository; it is left as it is", tree)
+	}
+	r := leadRepo{d.W, tree}
+	for _, args := range [][]string{{"reset", "-q", "--hard"}, {"clean", "-fdq"}} {
+		if _, err := r.want(args...); err != nil {
+			return fmt.Errorf("the unfinished worktree %s cannot be cleaned: %v", tree, err)
+		}
+	}
+	if _, err := d.Main.want("worktree", "remove", tree); err != nil {
+		return fmt.Errorf("the unfinished worktree %s cannot be removed: %v", tree, err)
+	}
+	return nil
+}
+
+// window reads the record of the window; nil when none is held.
+func (d *leadDesk) window() (*leadWindow, error) {
+	f, err := d.read(d.windowPath())
+	if err != nil || !f.Has {
+		return nil, err
+	}
+	w, err := leadWindowOf(f.Data)
+	if err != nil {
+		return nil, fmt.Errorf("the window's record %s cannot be used: %v", d.windowPath(), err)
+	}
+	return &w, nil
+}
+
+func (d *leadDesk) windowPath() string { return d.Home + "/" + leadWindowFile }
+
+// underWindowLock runs a read and a write of that record as one step.
+func (d *leadDesk) underWindowLock(f func() error) error {
+	unlock, err := d.W.Lock(base.LockSpec{Dir: d.windowPath() + ".lock"})
+	if err != nil {
+		return leadRefuse("W1", "another step is at the window's record", err.Error(), "run the same command again")
+	}
+	defer unlock()
+	return f()
+}
+
+// letGo takes the record away when it is still the stamp's.
+func (d *leadDesk) letGo(stamp string) error {
+	return d.underWindowLock(func() error {
+		now, err := d.window()
+		if err != nil || now == nil {
+			return err
+		}
+		if now.Stamp != stamp {
+			return fmt.Errorf("%s holds the window now, not the stamp %s", now.Branch, stamp)
+		}
+		return d.remove(d.Home, leadWindowFile)
+	})
+}
+
+// leadWords takes the option that names a release, and its value, out of a step's words, wherever it stands.
+func leadWords(args []string) (want string, rest []string, err error) {
+	for i := 0; i < len(args); i++ {
+		if args[i] != "--release" {
+			rest = append(rest, args[i])
+			continue
+		}
+		if i++; i >= len(args) || args[i] == "" || args[i][0] == '-' {
+			return "", nil, fmt.Errorf("--release needs a value")
+		}
+		if want != "" {
+			return "", nil, fmt.Errorf("--release is given twice")
+		}
+		want = args[i]
+	}
+	return want, rest, nil
+}
+
+// leadChosen is leadStep for a step that works on one release and takes no other word.
+func leadChosen(w base.World, verb string, args []string, run func(d *leadDesk, r *leadRelease) (map[string]string, error)) base.Result {
+	return leadStep(w, verb, func(d *leadDesk) (map[string]string, error) {
+		want, rest, err := leadWords(args)
+		if err != nil {
+			return nil, err
+		}
+		if len(rest) > 0 {
+			return nil, fmt.Errorf("unknown argument %s", rest[0])
+		}
+		r, err := d.choose(want)
+		if err != nil {
+			return nil, err
+		}
+		return run(d, r)
+	})
+}
