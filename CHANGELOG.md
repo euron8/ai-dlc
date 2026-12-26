@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1453.0] - 2026-12-26
+
+### Which lines of a findings file stand in a code fence, answered once in Go; nothing calls it yet (BL-1449)
+
+- For a project with AI/DLC installed: nothing changes in what runs. An update delivers one more Go source file and its test under `scripts/ai-dlc/go/`; no step, role, hook or setting names it and no script calls it.
+- Package `round` gains two functions, `MergeAdvFenceLines` for the text of an adversarial shard or pass file and `MergeReviewFenceLines` for the text of a review shard. Each says of every line whether it is a fence line or inside a fence, as the merge sees it when it reads the findings of such a file, and which line opened a fence that is never closed. The check of a review's tables will ask them instead of holding its own copy of the rule.
+- No other answer changes: both functions follow the fence rule by which the two merges already read findings.
+
 ## [0.1452.0] - 2026-12-26
 
 ### Merging the reviewers' findings files into one, in Go; nothing calls it yet (BL-1414)
