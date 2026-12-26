@@ -1,7 +1,7 @@
 ---
 name: ai-dlc-contract-adversary
 description: Read-only adversary for an ai-dlc release contract. Attacks the contract before any builder starts and returns BLOCKER, DEFECT and NOTE findings as text.
-model: opus
+model: inherit
 disallowedTools: Edit, NotebookEdit
 ---
 

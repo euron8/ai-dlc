@@ -6047,7 +6047,7 @@ verify: manual
 
 ## BL-1452 — the standards for Go units are in the repository
 
-**PARTIAL (batch 286, GOSTD, GOSTD2 and GOSTD3).** Items 1 to 7 are built; the close line waits for a release with a version, `verify: manual`.
+**PARTIAL (batch 286, GOSTD, GOSTD2, GOSTD3 and GOSTD4).** Items 1 to 8 are built; the close line waits for a release with a version, `verify: manual`.
 
 **NOTE.** Filed 2026-12-25 (batch 286). Owner: `docs/go-unit-standards.md` and `.claude/rules/go-units.md`.
 
@@ -6062,6 +6062,7 @@ Work list:
 5. BUILT. Section 3 of the standards names the base functions that came with BL-1450: `PhysicalPathAsked` gives a path as it was asked for beside the path as its directory holds it, `PhysicalPathHeld` says whether every name passed that is no link was asked for by its stored name, `NothingThere` tells "nothing there" from an answer that could not be read, and `EraOpenRead` returns the error that `EraOpen` passes over.
 6. BUILT. Section 8 of the standards: every mutant, generated-input or comparison program runs under a watch on the memory and the time of its whole process group and of the groups of the commands it starts; tests run as `go test -p 2`; a session and its hands together run one `go test` command, mutant or comparison program at a time.
 7. BUILT. The standing rules of the batch's own convention file (`GO-CONVENTIONS.md`, lines 1 to 121) and of its updates file (lines 340 to 388), both kept outside the repository, were compared with the two files, and the seven that were missing are added to sections 5 to 9 of the standards. Section 9 also says which units run no `scripts/pregate-self-check.sh`.
+8. BUILT. The four hand definitions in `.claude/agents/` say `model: inherit` in place of a fixed model, so a hand started from one with no model set runs on the session's model, as section 7 rule 3 of the standards says. Where `CLAUDE_CODE_SUBAGENT_MODEL` is set, a definition with no model line would not do it: such a hand takes the default it names. Builder step 5 of `CLAUDE.md` points to section 9 of the standards for the Go units whose builder leaves the pre-check to the lead; a sentence on `scripts/census-hermetic-coverage.sh` that the script's own header states was cut from the same file.
 
 Limits: neither file ships to a project; both are for work in this repository. The first half of the done condition, every standing rule, is met for the two sources item 7 names and for no other: the batch's cards, its rulings and the older lines of the updates file were not compared.
 

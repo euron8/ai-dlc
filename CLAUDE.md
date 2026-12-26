@@ -68,8 +68,7 @@ consolidate them here.
   `.ai-dlc-fixture-readsets.tsv`, which the hook never writes. `AI_DLC_READSET_LIVE_TRACE=0` disables the
   detached trace the hook starts after a green suite.
 - `scripts/census-hermetic-coverage.sh` is a one-time census, not a gate: it compares each fixture's sandboxed
-  run with a plain one. It needs a clean root, never writes the
-  durations record, and writes the real verdict store only on a consumer root.
+  run with a plain one.
 - Derive the fixture count, never quote one: `ls core/fixtures/*/run.sh | wc -l`. The suite is WIDTH-BOUND:
   wall clock is summed unit cost / width, at least the longest; see `.git/ai-dlc-fixture-durations`. A cost
   recorded there is a LOADED cost; never compare it with a solo run.
@@ -162,6 +161,7 @@ Builder:
    hand, once; the output goes in the sha message, never into a fixture); run edited .undeclarable
    fixtures: `bash core/scripts/pool-run.sh <fx>`. Fold tip-adv BLOCKERs and every DEFECT inside the release's own files.
 5. Run `bash scripts/pregate-self-check.sh` on the exact tree (`--member` when it edits `.githooks/pre-push`).
+   `docs/go-unit-standards.md` section 9 says which Go units leave this run to the lead's `precheck`.
 6. Send the lead the sha; remove worktree and scratch copies.
 
 Lead:
