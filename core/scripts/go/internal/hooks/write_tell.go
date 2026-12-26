@@ -15,6 +15,9 @@ func writeUnless(err error) error {
 	return err
 }
 
+// writeWhy is a reason as an answer prints it: on one line, for it may hold a file's name or what git wrote.
+func writeWhy(why string) string { return base.ShownName(strings.TrimRight(why, ".\n")) }
+
 // writeFileNamed is the file a path names, with no link in its directory: as the directories hold its names, and as
 // they were asked for, in the path and in the text of each link on the way. Names below a directory that is not
 // there are kept as given. A compare that refuses when two paths are equal reads both.

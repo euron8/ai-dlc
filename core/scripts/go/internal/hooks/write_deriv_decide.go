@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	writeDerivHead  = "AI/DLC derivation capture: "
-	writeDerivFence = "```"
-	writeDerivEdges = " \t\"'`<>()|;&=:,"
+	writeDerivHead     = "AI/DLC derivation capture: "
+	writeDerivFence    = "```"
+	writeDerivLaneMark = "-serial-repair-p"
+	writeDerivEdges    = " \t\"'`<>()|;&=:,"
 )
 
 // writeDerivClean drops the NUL bytes of a value and every newline at its end: a path is acted on as it is
@@ -209,6 +210,32 @@ func writeDerivPlaceOf(path string) (pl writeDerivPlace, ok bool) {
 		pl.Dir = "/" + pl.Dir
 	}
 	return pl, true
+}
+
+// writeDerivLaneUntold says whether a part directory's name has the form of a section lane's with no artifact before it
+// or with anything but a number as its pass. round's lane test takes no such name for a lane, and this check does not
+// take that for "no lane".
+func writeDerivLaneUntold(dir string) bool {
+	_, name := writeDerivName(dir)
+	i := strings.LastIndex(name, writeDerivLaneMark)
+	if i < 0 {
+		return false
+	}
+	pass := name[i+len(writeDerivLaneMark):]
+	for j := range len(pass) {
+		if !base.IsDigitC(pass[j]) {
+			return true
+		}
+	}
+	return i == 0 || pass == ""
+}
+
+// writeDerivCommand is a command as an answer prints it: quoted when it holds a character that ends a line.
+func writeDerivCommand(command string) string {
+	if strings.ContainsAny(command, "\n\r\v\f\u0085\u2028\u2029") {
+		return base.ShownName(command)
+	}
+	return command
 }
 
 // writeDerivRows counts a manifest's rows of one key, a row with no value included.
@@ -535,14 +562,14 @@ type writeDerivHit struct {
 func writeDerivDoomed(rel, sections, doc string, lane bool, hits []writeDerivHit) string {
 	var b strings.Builder
 	b.WriteString(writeDerivHead + "a " + writeDerivFence + "derived block this edit wrote in a section repair part\n" +
-		"reads the section copies under " + sections + "/. They are removed when the document is put\n" +
+		"reads the section copies under " + base.ShownName(sections+"/") + ". They are removed when the document is put\n" +
 		"together again, so the gate would re-run the command against a file that no longer exists.\n\n")
 	for _, h := range hits {
-		fmt.Fprintf(&b, "  %s:%d  $ %s\n", rel, h.Line, h.Command)
+		fmt.Fprintf(&b, "  %s:%d  $ %s\n", base.ShownName(rel), h.Line, writeDerivCommand(h.Command))
 	}
 	b.WriteString("\nName the DOCUMENT by its project-relative path")
 	if doc != "" {
-		b.WriteString(", " + doc + ",")
+		b.WriteString(", " + base.ShownName(doc) + ",")
 	}
 	b.WriteString(" in the command instead.\n")
 	if lane {
@@ -556,24 +583,19 @@ func writeDerivDoomed(rel, sections, doc string, lane bool, hits []writeDerivHit
 	return b.String()
 }
 
-// writeDerivUnlanded is the feedback for a part whose kind only a unit that is not there yet can tell.
-func writeDerivUnlanded(rel string) string {
-	return writeDerivHead + "the " + writeDerivFence + "derived pairs this edit wrote in " + rel + "\n" +
-		"were NOT checked: whether this part belongs to a section lane is told by round's lane test (unit D3),\n" +
-		"which this program does not call yet. Run each command yourself and compare its output with the block.\n"
-}
-
 // writeDerivUnchecked is the feedback for an edit whose pairs were not checked, and why.
 func writeDerivUnchecked(rel, why string) string {
-	return writeDerivHead + "the " + writeDerivFence + "derived pairs this edit wrote in " + rel + "\n" +
-		"were NOT checked (" + strings.TrimRight(why, ".\n") + ").\n" +
+	return writeDerivHead + "the " + writeDerivFence + "derived pairs this edit wrote in " + base.ShownName(rel) + "\n" +
+		"were NOT checked (" + writeWhy(why) + ").\n" +
 		"There is no verdict on any of them. Run each command yourself and compare its output with the block.\n"
 }
 
 // writeDerivAnswer turns the check's report on the mask into the row's feedback. rel names the real file, mask
 // the masked copy.
 func writeDerivAnswer(rep derive.Report, mask, rel string) string {
-	real := func(s string) string { return strings.ReplaceAll(s, mask, rel) }
+	shown := base.ShownName(rel)
+	real := strings.NewReplacer(base.ShownName(mask), shown, mask, shown).Replace
+	path := func(p string) string { return strings.ReplaceAll(p, mask, rel) }
 	if rep.Refused != "" {
 		return writeDerivUnchecked(rel, "the check refused to run: "+real(rep.Refused))
 	}
@@ -586,7 +608,7 @@ func writeDerivAnswer(rep derive.Report, mask, rel string) string {
 			"completion, so there is no verdict on any block this edit touched. What was reached follows.\n\n")
 		for _, d := range rep.Derivations {
 			if d.Kind == derive.KindUnrun {
-				fmt.Fprintf(&b, "UNRUN: %s:%d did not run to completion (%s), so it has no verdict: $ %s\n", d.Path, d.Line, d.Why, d.Command)
+				fmt.Fprintf(&b, "UNRUN: %s:%d did not run to completion (%s), so it has no verdict: $ %s\n", base.ShownName(path(d.Path)), d.Line, base.ShownName(real(d.Why)), writeDerivCommand(real(d.Command)))
 			}
 		}
 	} else {
@@ -594,11 +616,12 @@ func writeDerivAnswer(rep derive.Report, mask, rel string) string {
 			"its own command. The check's verdict follows.\n\n")
 	}
 	for _, f := range rep.Findings() {
-		b.WriteString(strings.TrimRight(base.FindingLine(f), "\n") + "\n")
+		f.Path, f.Text = path(f.Path), real(f.Text)
+		b.WriteString(base.FindingLine(f) + "\n")
 	}
 	b.WriteString("\nOnly the block(s) this edit touched were re-run; the rest of the file was masked out.\n" +
 		"Run the command yourself, record its output verbatim, and rewrite the sentence it\n" +
 		"supports if the real number is not the one you expected. Do NOT adjust the output to\n" +
 		"match the prose -- the block is the evidence, the prose is the claim.\n")
-	return real(b.String())
+	return b.String()
 }

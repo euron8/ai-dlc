@@ -255,6 +255,9 @@ func writeArtpathQuote(s string) string { return "'" + strings.ReplaceAll(s, "'"
 
 // writeArtpathLine reports one misnamed file: where it is, where it belongs, and the command that moves it.
 func writeArtpathLine(p, suggest string) string {
+	if from, to := base.ShownName(p), base.ShownName(suggest); from != p || to != suggest {
+		return "- " + from + " -> " + to + "    remedy: move it by hand; the path is shown quoted, for it holds a character that does not print on one line\n"
+	}
 	return "- " + p + " -> " + suggest + "    remedy: mkdir -p " + writeArtpathQuote(suggest[:strings.LastIndexByte(suggest, '/')]) +
 		" && mv " + writeArtpathQuote(p) + " " + writeArtpathQuote(suggest) + "\n"
 }
@@ -262,8 +265,8 @@ func writeArtpathLine(p, suggest string) string {
 const writeArtpathRule = "rule 2 of `artifact-path-grammar.md`"
 
 func writeArtpathDeny(rel, suggest string) string {
-	return rel + " puts the sprint in the BASENAME, and " + writeArtpathRule + " reserves the `s<N>/` DIRECTORY as the only " +
-		"sprint slot. Write it to `" + suggest + "` instead. It is refused now because the project's pre-push path check " +
+	return base.ShownName(rel) + " puts the sprint in the BASENAME, and " + writeArtpathRule + " reserves the `s<N>/` DIRECTORY as the only " +
+		"sprint slot. Write it to `" + base.ShownName(suggest) + "` instead. It is refused now because the project's pre-push path check " +
 		"would see it only once it was committed and cited, when the remedy is a rename PLUS an edit to everything that " +
 		"quoted it. A basename carrying the sprint also makes every later reader search for the file. If this path is " +
 		"genuinely not a sprint artifact, it does not belong under a declared scan root; if it names TWO sprints, this " +
@@ -283,19 +286,19 @@ func writeArtpathFeedback(lines string) string {
 		"If YOUR call created a file listed here, move it now with the remedy beside it, run from the project root (plain " +
 		"`mv`: the file is untracked; never `git mv`), and cite the new path wherever you cite it. If another agent created " +
 		"it, leave it alone and report it to the lead. The call already ran; nothing was undone. Each path is reported " +
-		"once; the project's pre-push path check refuses any that is committed under its blamed name."
+		"once; the project's pre-push path check names any that is committed under its blamed name."
 }
 
 // writeArtpathUnread is the refusal of a Write the guard could not judge (why).
 func writeArtpathUnread(target, why string) string {
-	return "it cannot be told whether " + target + ", whose name carries a sprint, is under a declared scan root (" + why + "), and " +
+	return "it cannot be told whether " + base.ShownName(target) + ", whose name carries a sprint, is under a declared scan root (" + writeWhy(why) + "), and " +
 		writeArtpathRule + " reserves the `s<N>/` DIRECTORY as the only sprint slot. A Write that cannot be judged is refused. " +
 		"Make what is named there readable, or write the file under a name that carries no sprint."
 }
 
 // writeArtpathUnchecked is the feedback for a call whose files were not checked, or not all of them (why).
 func writeArtpathUnchecked(why string) string {
-	return "AI/DLC artifact-path guard: the files this Bash call wrote were NOT checked against " + writeArtpathRule + " (" + why + "). " +
+	return "AI/DLC artifact-path guard: the files this Bash call wrote were NOT checked against " + writeArtpathRule + " (" + writeWhy(why) + "). " +
 		"The call names a file whose name carries a sprint; any such file not listed above has no verdict. Look at the files it " +
 		"made yourself: under a declared scan root a sprint goes in the `s<N>/` DIRECTORY, never in the BASENAME."
 }

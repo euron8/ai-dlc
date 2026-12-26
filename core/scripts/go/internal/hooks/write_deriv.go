@@ -12,16 +12,12 @@ import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/derive"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 )
 
 // writeDerivSpare is what is left of the row's time when the check stops: an overrun is then said by this
 // row, with what it reached, and not by the frame as a row that could not run.
 const writeDerivSpare = 10 * time.Second
-
-// writeDerivLane is round's lane test (unit D3), which is not wired here yet: whether a part directory belongs to a
-// lane whose first round's section copies are kept, and where those copies are ("" for no). Until landed is
-// true no pair of such a part is judged, and the row says so.
-var writeDerivLane = func(w base.World, dir string) (sections string, landed bool) { return "", false }
 
 // writeDeriv re-runs the derivations a file tool has just written: the commands of the pairs whose command
 // line or output the call's own text holds, and no other. It never refuses a call. When it could not check a
@@ -60,12 +56,9 @@ func writeDeriv(w base.World, p Payload) Answer {
 	if len(blocks) == 0 {
 		return Answer{}
 	}
-	split, landed, err := writeDerivSplitOf(w, file)
+	split, err := writeDerivSplitOf(w, file)
 	if err != nil {
 		return unchecked(err.Error())
-	}
-	if !landed {
-		return Answer{Feedback: writeDerivUnlanded(rel)}
 	}
 	var limit time.Time
 	if !p.Deadline.IsZero() {
@@ -113,13 +106,14 @@ type writeDerivRepair struct {
 
 // writeDerivSplitOf reads the split a file belongs to, by its path as given and as the system resolves it, to the
 // names the disk holds and to those asked for.
-// Only the path as given can exempt a pair; each can refuse one. landed is false when only the lane test
-// could answer and it is not there. err is what could not be read: the split is then not known.
-func writeDerivSplitOf(w base.World, file string) (s writeDerivRepair, landed bool, err error) {
+// Only the path as given can exempt a pair; each can refuse one. Whether a part with no manifest beside it is a
+// lane's, and where round one's copies are, is round's to say. err is what could not be read: the split is then not
+// known.
+func writeDerivSplitOf(w base.World, file string) (s writeDerivRepair, err error) {
 	paths := []string{file}
 	stored, asked, err := base.PhysicalPathAsked(w.FS, w.Cwd, file)
 	if err != nil {
-		return s, true, err
+		return s, err
 	}
 	for _, p := range []string{stored, asked} {
 		if !slices.Contains(paths, p) {
@@ -134,7 +128,7 @@ func writeDerivSplitOf(w base.World, file string) (s writeDerivRepair, landed bo
 		given, sections := i == 0, pl.Dir+"/sections"
 		doc, listed, there, assembled, err := writeDerivManifest(w, sections, pl.Ordinal)
 		if err != nil {
-			return s, true, err
+			return s, err
 		}
 		switch {
 		case pl.Copy:
@@ -145,16 +139,19 @@ func writeDerivSplitOf(w base.World, file string) (s writeDerivRepair, landed bo
 		case there && assembled:
 			continue
 		case !there:
-			lane, known := writeDerivLane(w, pl.Dir)
-			if !known {
-				return s, false, nil
+			lane, err := round.JoinLaneCopiesAt(w, pl.Dir)
+			if err != nil {
+				return s, err
+			}
+			if lane == "" && writeDerivLaneUntold(pl.Dir) {
+				return s, errors.New("the name of " + base.ShownName(pl.Dir) + " is a section lane's and its artifact or its pass number cannot be read, so where round one's section copies are cannot be told")
 			}
 			if lane == "" {
 				continue
 			}
 			sections, s.Lane, listed = lane, true, true
 			if doc, _, _, _, err = writeDerivManifest(w, lane, ""); err != nil {
-				return s, true, err
+				return s, err
 			}
 		}
 		s.Sections = append(s.Sections, sections)
@@ -165,7 +162,7 @@ func writeDerivSplitOf(w base.World, file string) (s writeDerivRepair, landed bo
 			s.Exempts = true
 		}
 	}
-	return s, true, nil
+	return s, nil
 }
 
 // writeDerivManifest reads the manifest beside a split's section copies: the document, when the file is

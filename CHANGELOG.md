@@ -19,6 +19,33 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1461.0] - 2026-12-26
+
+### A test that replaces the attestation's retro rule or its seeds can no longer run beside others by mistake (BL-1422)
+
+- For a project with AI/DLC installed: an update delivers one changed Go test file under `scripts/ai-dlc/go/`. No program, step, role, hook or setting changes.
+- What changed: the test helper that puts a stand-in for the retro-evidence rule, and the test that takes the attestation's seeds away, now call `basetest.Alone(t)` first. A test that reaches either and is also marked to run beside others stops at once instead of sharing the stand-in with them. No test was wrong before.
+- For whoever cuts the time of the Go tests next: BL-1422's limits name the test files of the rules at close that start git most often.
+
+### The write checks of the Go hook program know a section lane's part, and print a file's name on one line; nothing calls them yet (BL-1434, BL-1459)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No settings file names `ai-dlc-hook`, and the six write hooks stay what a project runs. Nothing changes in what a tool may write.
+- What the derivation check decides once the program is registered. A repair part of a section lane is told by the lane join's own test, where before every pair in such a part was reported as not checked. A pair that reads the document the lanes are repairing waits for the lane join, one that reads a section copy is refused, and every other pair is run. When the first round's directory cannot be looked at, or the part's directory has a lane's name whose artifact or pass number cannot be read, the check says that the pairs were not checked, and why.
+- What the write checks print. A file's name that holds a line end or a control character, or is not UTF-8, is printed quoted, so that no line of a refusal, a feedback, a message or the protect log begins with text from a name; so is a reason that holds such text. For a misnamed file with such a path the report says to move it by hand and gives no command.
+- A test holds the Write check on artifact paths to the check the push makes. On the 756 paths it makes, a path that a Write is refused for is one the push's path check stops on too, but for two forms that check only names; the test holds both.
+
+### The rules on budgets and held state are built in Go: artifact sizes and stamps, held stories, snapshot conservation, the re-attach budget, the compact window; nothing calls them yet (BL-1423)
+
+- For a project with AI/DLC installed: nothing changes in what runs. The five validator scripts stay in place and no step, hook or setting names the Go commands.
+- Six commands: `check artifact-budget`, `check held-stories`, `check held-population`, `check snapshot-conservation`, `check reattach-budget`, `check compact-window`. The check of the gate log's evidence cell is a function the gate will call, not a command.
+- What a rule needs and cannot read is exit 2 with the reason. A run that found nothing to measure answers SKIP.
+- An In-Flight row whose dispatch time is not known: a snapshot write that adds one is refused, with the reason. The sweep passes over a row nothing tells the time of, as one that names a teammate of an earlier session by agent id, and says so; it stops where a damaged ledger, transcript or meta file is what would tell the time.
+- A compact window that is a number and cannot be read as a count of tokens stops the rule: one that has a leading zero and an 8 or a 9 (one from 100 to 1000, such as `0800` or `0180`, is in thousands, as in the shell), or that is a JSON number not written as plain digits. The shell took the model's default.
+- A timed decision that cannot be verified leaves its own story in the gate's population and names the reason; the other holds are still answered.
+- Conservation reads every tracked markdown file of the working tree. One that is there and cannot be read stops the rule, because a corpus cut short looks like destroyed lines.
+- The three rules the snapshot's writer asks are registered, and `story transition` and `story dispatch` are tested through them. A file name with a line end in it is printed quoted.
+- Not built: the callers.
+
 ## [0.1460.0] - 2026-12-26
 
 ### The rules on escalations in Go: operator citations at the gate, and the closed set of status words; nothing calls them yet (BL-1420)
