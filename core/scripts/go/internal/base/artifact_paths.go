@@ -74,7 +74,7 @@ func ArtifactNotSprintIDs(w World, tree string) ([]string, error) {
 
 func readArtifactFiles(w World, tree, grammar string) (f artifactFiles, err error) {
 	if st, err := w.FS.Stat(tree); err != nil || !st.IsDir {
-		return f, fmt.Errorf("not a directory: %s", tree)
+		return f, fmt.Errorf("not a directory: %s", ShownName(tree))
 	}
 	find := func(name string) ArtifactFile {
 		var got []ArtifactFile
@@ -92,7 +92,7 @@ func readArtifactFiles(w World, tree, grammar string) (f artifactFiles, err erro
 		if NothingThere(err) {
 			at = against(w.Cwd, grammar)
 		} else if err != nil {
-			return f, fmt.Errorf("the grammar file %s does not resolve: %v", grammar, err)
+			return f, fmt.Errorf("the grammar file %s does not resolve: %v", ShownName(grammar), err)
 		}
 		f.Grammar = readArtifactFile(w, tree, at)
 	} else {

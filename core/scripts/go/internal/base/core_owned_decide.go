@@ -129,7 +129,7 @@ func coreSet(manifests []string, files map[string]coreFile) (globs []string, use
 		}
 		for _, e := range entries {
 			if strings.Contains(e, "[:") || strings.Contains(e, "[.") || strings.Contains(e, "[=") {
-				return nil, "", m + " has an entry with a named character class, which is not supported: " + e
+				return nil, "", m + " has an entry with a named character class, which is not supported: " + ShownName(e)
 			}
 			globs = append(globs, coreGlob(e))
 		}

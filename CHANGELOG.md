@@ -19,6 +19,15 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1451.0] - 2026-12-26
+
+### An error of the Go base package prints the file name in it on one line; nothing calls it yet (BL-1459)
+
+- For a project with AI/DLC installed: nothing changes in what runs. No step, role, hook or setting names the Go source under `scripts/ai-dlc/go/`, and no script calls it.
+- An error made in package `base` that names a file (a read, write, listing or rename that failed, a command that could not be started or whose output could not be written, a lock, a path that does not resolve, a version file or an artifact-path file that cannot be used, a pattern of the core manifest that is not supported) prints a name with a line end or a control character in it quoted, so the name cannot begin a line of a refusal. A plain name prints as before, and the kind and the reason of each error are the same.
+- `paths artifact consumer-syntax` quotes such a name of the project's own artifact-path file in its `UNREADABLE DECLARATION` lines too.
+- No exported function changes its signature, and no other answer changes. Errors that other packages make themselves are still printed as they come, so the entry stays open.
+
 ## [0.1450.0] - 2026-12-26
 
 ### The Go release steps read git's objects as they are, see a merge attribute that is taken away later, and print each name on one line; nothing calls them yet (BL-1440)

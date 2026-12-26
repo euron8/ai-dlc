@@ -106,7 +106,7 @@ const artifactUnread = "could not be read in full (its permissions, or a byte th
 func decideArtifactGrammarFile(f artifactFiles) (string, error) {
 	if f.Grammar.State == ArtifactFileAbsent {
 		if f.Grammar.Path != "" {
-			return "", fmt.Errorf("no grammar file at %s", f.Grammar.Path)
+			return "", fmt.Errorf("no grammar file at %s", ShownName(f.Grammar.Path))
 		}
 		return "", fmt.Errorf("no artifact-path-grammar.md in the tree, so its scan roots and areas are unknown")
 	}
@@ -118,7 +118,7 @@ func artifactGrammarText(f artifactFiles) (string, error) {
 		return "", err
 	}
 	if f.Grammar.State == ArtifactFileUnread {
-		return "", fmt.Errorf("%s %s, so what it declares is unknown", f.Grammar.Path, artifactUnread)
+		return "", fmt.Errorf("%s %s, so what it declares is unknown", ShownName(f.Grammar.Path), artifactUnread)
 	}
 	return f.Grammar.Text, nil
 }
@@ -137,7 +137,7 @@ func artifactDeclaration(f artifactFiles) (string, error) {
 		return "", err
 	}
 	if f.Consumer.State == ArtifactFileUnread {
-		return "", fmt.Errorf("%s %s, so what it declares is unknown", f.Consumer.Path, artifactUnread)
+		return "", fmt.Errorf("%s %s, so what it declares is unknown", ShownName(f.Consumer.Path), artifactUnread)
 	}
 	return f.Consumer.Text, nil
 }
@@ -149,7 +149,7 @@ func decideArtifactScanRoots(f artifactFiles) ([]string, error) {
 	}
 	roots := artifactScanRootsOf(text)
 	if len(roots) == 0 {
-		return nil, fmt.Errorf("%s declares no scan roots; an empty set would make every tree conforming", f.Grammar.Path)
+		return nil, fmt.Errorf("%s declares no scan roots; an empty set would make every tree conforming", ShownName(f.Grammar.Path))
 	}
 	return roots, nil
 }
@@ -166,7 +166,7 @@ func decideArtifactAreas(f artifactFiles) ([]string, error) {
 	}
 	areas := artifactBlock(text, "areas")
 	if len(areas) == 0 {
-		return nil, fmt.Errorf("%s declares no areas; without them every area is inferred", f.Grammar.Path)
+		return nil, fmt.Errorf("%s declares no areas; without them every area is inferred", ShownName(f.Grammar.Path))
 	}
 	areas = append(areas, artifactBlock(declared, "areas")...)
 	sort.Strings(areas)
@@ -218,7 +218,7 @@ func decideArtifactConsumerSyntax(f artifactFiles) ([]string, error) {
 	const lead = "UNREADABLE DECLARATION: "
 	for _, d := range []ArtifactFile{f.Contract, f.Consumer} {
 		if d.State == ArtifactFileUnread {
-			return []string{lead + d.Path + " " + artifactUnread + ", so what the project declares is unknown."}, nil
+			return []string{lead + ShownName(d.Path) + " " + artifactUnread + ", so what the project declares is unknown."}, nil
 		}
 	}
 	if _, err := decideArtifactGrammarFile(f); err != nil {
@@ -226,7 +226,7 @@ func decideArtifactConsumerSyntax(f artifactFiles) ([]string, error) {
 	}
 	var out []string
 	say := func(format string, a ...any) {
-		out = append(out, lead+f.Consumer.Path+" "+fmt.Sprintf(format, a...))
+		out = append(out, lead+ShownName(f.Consumer.Path)+" "+fmt.Sprintf(format, a...))
 	}
 	lines := artifactLines(f.Consumer.Text)
 

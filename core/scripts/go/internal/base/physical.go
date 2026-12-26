@@ -60,7 +60,7 @@ func physicalAsked(fsys FS, cwd, p string) (got, asked string, held bool, err er
 	if strings.HasSuffix(p, "/") { // named as a directory: what is there must be one
 		switch st, err := fsys.Stat(got); {
 		case err == nil && !st.IsDir:
-			return "", "", false, fmt.Errorf("%s: %w", p, notADirectory)
+			return "", "", false, fmt.Errorf("%s: %w", ShownName(p), notADirectory)
 		case err != nil && !errors.Is(err, fs.ErrNotExist): // it cannot be told what is there
 			return "", "", false, err
 		}
@@ -112,7 +112,7 @@ func physicalWalk(fsys FS, p string) (got, asked string, links, held bool, err e
 			continue
 		}
 		if hops++; hops > 255 { // a loop ends here; the system's own limit is asked for by PhysicalPath
-			return "", "", false, false, fmt.Errorf("%s: %w", p, linkLoop)
+			return "", "", false, false, fmt.Errorf("%s: %w", ShownName(p), linkLoop)
 		}
 		to, err := fsys.Readlink(next)
 		if err != nil {
@@ -196,7 +196,7 @@ func PhysicalFile(fsys FS, cwd, p string) (string, error) {
 			return "", err
 		}
 		if err != nil || !st.IsDir {
-			return "", fmt.Errorf("%s: %w", p, notADirectory)
+			return "", fmt.Errorf("%s: %w", ShownName(p), notADirectory)
 		}
 	}
 	return file, nil
@@ -224,7 +224,7 @@ func storedName(fsys FS, dir, name string, link bool) (string, error) {
 		if errors.Is(err, fs.ErrPermission) && outsideProject(fsys, dir) {
 			return name, nil // a directory the project does not hold, and may not list: as given
 		}
-		return "", noStoredName{fmt.Sprintf("%s: its directory cannot be listed, so its stored name is not known: %v", dir+"/"+name, err)}
+		return "", noStoredName{fmt.Sprintf("%s: its directory cannot be listed, so its stored name is not known: %v", ShownName(dir+"/"+name), err)}
 	}
 	if listed {
 		return name, nil
@@ -233,7 +233,7 @@ func storedName(fsys FS, dir, name string, link bool) (string, error) {
 	text := ""
 	if link {
 		if text, err = fsys.Readlink(asked); err != nil {
-			return "", fmt.Errorf("%s: %v", asked, err)
+			return "", fmt.Errorf("%s: %v", ShownName(asked), err)
 		}
 	}
 	var fit []string
@@ -259,9 +259,12 @@ func storedName(fsys FS, dir, name string, link bool) (string, error) {
 	case 1:
 		return fit[0], nil
 	case 0:
-		return "", noStoredName{fmt.Sprintf("%s: its directory lists no name for it", asked)}
+		return "", noStoredName{fmt.Sprintf("%s: its directory lists no name for it", ShownName(asked))}
 	}
-	return "", noStoredName{fmt.Sprintf("%s: its directory holds it under more than one name (%s), and it was asked for by none of them", asked, strings.Join(fit, ", "))}
+	for i, n := range fit {
+		fit[i] = ShownName(n)
+	}
+	return "", noStoredName{fmt.Sprintf("%s: its directory holds it under more than one name (%s), and it was asked for by none of them", ShownName(asked), strings.Join(fit, ", "))}
 }
 
 // lookingFS is a file system that stops reading a directory at the name it is asked for.
