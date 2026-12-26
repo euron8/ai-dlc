@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1459.0] - 2026-12-26
+
+### Writing the briefs that start a round and the brief of any dispatch, in Go; nothing calls it yet (BL-1418)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `gen-round-briefs.sh` and `render-brief.sh` stay in place and stay what the pipeline runs. Nothing changes in how a round's briefs or a dispatch brief are written.
+- What is in it: six verbs of `ai-dlc`. `round brief adversary` writes the briefs of a review or elicitation round, one for each part and one cross brief; `round brief repair` writes one for each part that has findings and routes the round's cross findings; `round brief cross` writes the note the lane and fan-in briefs carry after the parallel join; `round brief single` writes the brief of a repair one remediator makes alone; `round brief party` writes a cross member and a member for each part, for each seat; `round brief dispatch` writes the brief of any one dispatch. The adversary, repair and party verbs also write the command that waits on the round; those three and the single verb print a dispatch prompt for each brief. Package `record` gains the one reading of a brief's `Deliverable:` line, of a prompt's `Brief:` line, of the brief area and of the 16384-byte limit; a brief that is there and could not be read is an error, never a prompt that names none.
+- What the Go decides once the pipeline calls it. Every refusal is judged before the first write, so a refused run leaves the tree as it was. A brief is held to the area the dispatch guard reads, on the path as it was asked for and with every link resolved. A map is read by one rule in every verb, and a findings file that no part of the map names is refused on every axis. A record or a findings file that cannot be looked at stops the run and is never read as absent. A party round's repair whose seat records could not be checked is not written. An argument that holds a line end is refused, and a message prints an odd file name in quotes. A review or elicitation brief carries the finding grammar the merge reads, in the brief itself. A path argument is taken from the caller's directory and a relative path is written into a brief from the project root, and an absolute one as it was given. A dispatch brief's field cannot write a `Deliverable:`, `shard:` or `gate-plan:` line.
+- Exits are 0, 1 and 2 only. A refusal that names something to fix is exit 1 with one word in `Result.Values["refused"]`; arguments that cannot be taken, an input that cannot be read and a failed write are exit 2. Commands inside a brief and inside a printed line are the new verb forms.
+- With the finding grammar in it, a review brief built from this tree's own role file leaves at most 3963 bytes under the 16384-byte limit for the round's own text (its paths, focus, prior records and gated text); an elicitation brief leaves at most 5332.
+
 ## [0.1458.0] - 2026-12-26
 
 ### A review at pass 2 or later is judged by the Go `review verdicts`; nothing calls it yet (BL-1427)
