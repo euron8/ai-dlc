@@ -1,0 +1,78 @@
+package round
+
+import (
+	"fmt"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/shard"
+)
+
+// mergeReviewCanonConventions reads a repository's conventions file; path is "" when none is there, or a directory
+// is. The error: one that is there could not be read.
+func mergeReviewCanonConventions(w base.World, repo string) (conv shard.PartRoConventions, path string, err error) {
+	path = repo + "/" + mergeReviewCanonConv
+	st, there, err := mergeStat(w, path)
+	if err == nil && there && !st.IsDir {
+		conv.Text, err = w.FS.ReadFile(path)
+		conv.Readable = err == nil
+	}
+	if err != nil {
+		return conv, "", fmt.Errorf("the conventions file %s cannot be read: %v", path, err)
+	}
+	if !conv.Readable {
+		path = ""
+	}
+	return conv, path, nil
+}
+
+// mergeReviewCanonGate holds a passing QA review to its canonical run. Any other verdict passes. A claim that no run
+// was owed is accepted only by a waiver at a base the lead wrote, or over a range that changes record paths only;
+// the story it is decided over is bound to the review's own index. A run is bound to the lead's record of it.
+func mergeReviewCanonGate(w base.World, say *mergeReviewShardSay, a mergeReviewCanonAsk) *mergeReviewRefusal {
+	if a.Verdict != "PASS" {
+		return nil
+	}
+	run, claim, bad := mergeReviewCanonClaim(a)
+	if bad != nil {
+		return bad
+	}
+	if claim || a.Story != "" && a.Frozen != "" {
+		b, bad := mergeReviewBindStory(w, a)
+		if bad != nil {
+			return bad
+		}
+		a.Story, b.ask.Story = b.Story, b.Story
+		if claim {
+			return mergeReviewCanonExempt(w, a, b, run)
+		}
+	}
+	result, bad := mergeReviewCanonResult(a, run)
+	if bad != nil {
+		return bad
+	}
+	return mergeReviewBindRecord(w, say, a, run, result)
+}
+
+// mergeReviewCanonExempt decides a claim that no canonical run was owed.
+func mergeReviewCanonExempt(w base.World, a mergeReviewCanonAsk, b *mergeReviewBind, run string) *mergeReviewRefusal {
+	if a.serial() {
+		is, _, err := mergeGitPast(w, a.Repo, a.Base, a.Frozen)
+		if err != nil {
+			return mergeReviewCannot(a.Owner, err.Error())
+		}
+		if bad := mergeReviewCanonOrder(a, is); bad != nil {
+			return bad
+		}
+		if bad := mergeReviewCanonGateOne(a, shard.PartStoryBase(w, a.Repo, a.Story, a.Base, a.Frozen)); bad != nil {
+			return bad
+		}
+	}
+	if bad := mergeReviewBindRange(w, b); bad != nil {
+		return bad
+	}
+	waived, bad := mergeReviewCanonWaived(a, run, shard.PartWaiver(w, a.Repo, a.Story, a.Base, run))
+	if waived || bad != nil {
+		return bad
+	}
+	return mergeReviewCanonRecordOnly(a, run, shard.PartRecordPaths(w, a.Repo, a.Story, a.Base, a.Frozen))
+}
