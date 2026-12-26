@@ -5,6 +5,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 	"ai-dlc/internal/steer"
 )
 
@@ -40,14 +41,14 @@ func shcmdUsage(verb string) string {
 func shcmdShapeReason(v shcmdVerdict) string {
 	switch v {
 	case shcmdWaiter:
-		return "AI/DLC: this Bash call backgrounds `" + shcmdRoundWait + "` with a shell `&`. The waiter's completion notification then never " +
+		return "AI/DLC: this Bash call backgrounds `" + round.WaitVerb + "` with a shell `&`. The waiter's completion notification then never " +
 			"reaches you: the call returns at once and the beat is orphaned. Re-issue the same command WITHOUT the `&` and with " +
 			shcmdBackground + ", one waiter per call, and act on its completion notification."
 	case shcmdRepair:
-		return "AI/DLC: this FOREGROUND Bash call runs `" + shcmdRoundWait + " " + shcmdFlagCompleteRepair + "`. That beat keeps polling past its " +
+		return "AI/DLC: this FOREGROUND Bash call runs `" + round.WaitVerb + " " + round.WaitCompleteRepairFlag + "`. That beat keeps polling past its " +
 			"quantum while the dispatched agent's transcript advances, so it outlives any foreground timeout; the harness then moves it to " +
 			"the background and the caller loses the verdict (rule-29). Re-issue the same command with " + shcmdBackground + ", one waiter " +
-			"per call, and act on its completion notification. `" + shcmdRoundWaitStatus + "` and a --help call may stay in the foreground."
+			"per call, and act on its completion notification. `" + round.WaitStatusVerb + "` and a --help call may stay in the foreground."
 	case shcmdSnapshot:
 		return "AI/DLC: this Bash call writes " + shcmdSnapName + " by shell (sed -i, perl -i, a > or >> redirect, tee, cp/mv/install/ln onto it, " +
 			"git checkout/restore of it, or an interpreter open/write_text on it). A shell write skips the stamp judge. Make the change with `" +
@@ -55,7 +56,7 @@ func shcmdShapeReason(v shcmdVerdict) string {
 			"after it, operations applied in order. Its form is `" + shcmdUsage(record.SnapshotUpdateVerb) + "`; `" + shcmdProgram + " " +
 			record.SnapshotUpdateVerb + " --help` lists every operation. Reading the snapshot by shell is not refused."
 	case shcmdUnread:
-		return "AI/DLC: this Bash call nests commands too deep to be read whole, and it names `" + shcmdRoundWait + "` or " + shcmdSnapName +
+		return "AI/DLC: this Bash call nests commands too deep to be read whole, and it names `" + round.WaitVerb + "` or " + shcmdSnapName +
 			", so it cannot be told from a backgrounded waiter or a shell write of the snapshot. Re-issue it as separate Bash calls with no " +
 			"shell inside a shell."
 	}
@@ -84,16 +85,16 @@ func shcmdBudgetReason(c shcmdCall, push shcmdPush, poll bool, budget int, set b
 			"after it, at the same timeout and in the foreground. Read the push's exit code from the tool result; a `; echo $?`, a " +
 			"`| tail` or a redirect-then-read is not needed, and a pipe replaces the push's exit code with the last command's."
 	case poll:
-		beat := "`" + shcmdWaitBeatEnv + "=540 " + shcmdProgram + " " + shcmdRoundWait + " "
+		beat := "`" + shcmdWaitBeatEnv + "=540 " + shcmdProgram + " " + round.WaitVerb + " "
 		return "AI/DLC steering budget: this subagent's FOREGROUND Bash call is a poll (a loop that sleeps, or a sleep of " +
 			strconv.Itoa(shcmdLongSleep) + " s or more) declaring timeout " + over + ". A foreground poll holds the agent idle, and the lead's " +
 			"steering-budget count never sees a subagent's call. Run the job whose result you need ITSELF in the foreground with Bash `" +
 			shcmdLongCall + "`; never `run_in_background` and never a poll loop. Only a job that can exceed 600 s is started in the background as " +
 			"`<cmd> > <log> 2>&1; echo \"rc=$?\" > <sentinel>` (`<epoch>` the `date +%s` you read just before starting it) and waited on with " +
-			beat + shcmdFlagOwnJob + " " + shcmdFlagSince + " <epoch> " + shcmdFlagProgressPath + " <log> <sentinel>` at `" + shcmdLongCall +
+			beat + round.WaitOwnJobFlag + " " + round.WaitSinceFlag + " <epoch> " + round.WaitProgressPathFlag + " <log> <sentinel>` at `" + shcmdLongCall +
 			"`, re-called until the sentinel is DELIVERED. A job that changes an environment (a deploy, a migration) is never stopped: if that " +
 			"wait exits 1, read the tail of its log, SendMessage BLOCKED with that tail to main, and end the turn. To wait on ANOTHER agent's " +
-			"deliverable paths, run " + beat + shcmdFlagComplete + " " + shcmdFlagSince + " <epoch> <paths>` in the foreground at `" +
+			"deliverable paths, run " + beat + round.WaitCompleteFlag + " " + round.WaitSinceFlag + " <epoch> <paths>` in the foreground at `" +
 			shcmdLongCall + "`, re-called until each is DELIVERED."
 	}
 	return "AI/DLC steering budget: this FOREGROUND Bash call declares timeout " + over + ". A foreground call blocks the operator from steering " +

@@ -4,12 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/round"
 	"ai-dlc/internal/steer"
 )
 
 const (
 	shcmdTestOld  = "scripts/x/" + shcmdOldWait
-	shcmdTestWait = shcmdProgram + " " + shcmdRoundWait
+	shcmdTestWait = shcmdProgram + " " + round.WaitVerb
 )
 
 func shcmdJudged(command string) shcmdVerdict {
@@ -57,14 +58,14 @@ func TestShcmdBudgetWaiterBehindAmpersand(t *testing.T) {
 		"'" + shcmdProgram + "' round  wait x &", shcmdEntry + " round wait x &", `"` + shcmdProgram + `" "round" wait x &`,
 		"(" + shcmdTestWait + " x; ) &", "while :; do " + shcmdTestWait + " x; done &", shcmdTestWait + " x && echo y &", "V=$(" + shcmdTestWait + " x) &",
 	}, []string{
-		"T=$(" + shcmdProgram + " " + shcmdRoundWaitDispatchTS + " a) && sleep 1 &", shcmdProgram + " " + shcmdRoundWaitStatus + " x &",
+		"T=$(" + shcmdProgram + " " + round.WaitDispatchTsVerb + " a) && sleep 1 &", shcmdProgram + " " + round.WaitStatusVerb + " x &",
 		"T=$(" + shcmdTestOld + " " + shcmdOldFlagDispatch + " a) && sleep 1 &", "T=$(" + shcmdTestOld + " " + shcmdOldFlagDispatch + " a | tail -1) && sleep 1 &",
 		"grep -n " + shcmdOldWait + " f &", "x/not-" + shcmdEntry + " round wait x &", shcmdProgram + " round waiter &",
 	})
 }
 
 func TestShcmdBudgetRepairBeatInTheForeground(t *testing.T) {
-	f := " " + shcmdFlagCompleteRepair
+	f := " " + round.WaitCompleteRepairFlag
 	for _, w := range []string{shcmdTestOld, shcmdTestWait} {
 		shcmdTable(t, shcmdRepair, []string{
 			"bash " + w + f + " --dispatch a0 x.md", w + f + " x.md", w + f, w + " x" + f,
@@ -81,7 +82,7 @@ func TestShcmdBudgetRepairBeatInTheForeground(t *testing.T) {
 		}
 	}
 	shcmdTable(t, shcmdRepair, nil, []string{
-		shcmdTestOld + f + " --status x", shcmdProgram + " " + shcmdRoundWaitStatus + f + " x",
+		shcmdTestOld + f + " --status x", shcmdProgram + " " + round.WaitStatusVerb + f + " x",
 	})
 }
 

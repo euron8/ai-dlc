@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 	"ai-dlc/internal/seal"
 )
 
@@ -290,7 +291,7 @@ func TestShcmdAdvMarks(t *testing.T) {
 		{"flock f -c \"" + mark + prd + "\"", lost, nil},
 		{mark + prd + "; " + mark + "$F", []string{prd, ""}, nil},
 		{"echo " + shcmdEntry + " " + seal.MarkInstruction + prd, nil, nil},
-		{tAdvEntry + shcmdRoundWaitStatus + " " + prd, nil, nil},
+		{tAdvEntry + round.WaitStatusVerb + " " + prd, nil, nil},
 		{old + prd + " step seat", []string{prd}, []string{prd}},
 		{old + other, nil, nil},
 		{old + "f", lost, nil},

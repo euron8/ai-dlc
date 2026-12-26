@@ -8,6 +8,7 @@ import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 	"ai-dlc/internal/steer"
 )
 
@@ -87,7 +88,7 @@ func TestShcmdBudgetTimeouts(t *testing.T) {
 func TestShcmdBudgetUnreadable(t *testing.T) {
 	w, c := basetest.World(t)
 	shapes := map[string]string{
-		"waiter": shcmdTestWait + " x &", "repair beat": shcmdTestWait + " " + shcmdFlagCompleteRepair + " x", "snapshot write": "echo x > " + shcmdTestSnap,
+		"waiter": shcmdTestWait + " x &", "repair beat": shcmdTestWait + " " + round.WaitCompleteRepairFlag + " x", "snapshot write": "echo x > " + shcmdTestSnap,
 	}
 	for _, bad := range []string{"2m", "-1", " 120", "99999999999999999999"} {
 		c.SetEnv(steer.BudgetEnv, bad)
@@ -135,7 +136,7 @@ func TestShcmdBudgetShapesInEveryScope(t *testing.T) {
 			}
 		}
 	}
-	repair := shcmdTestWait + " " + shcmdFlagCompleteRepair + " x"
+	repair := shcmdTestWait + " " + round.WaitCompleteRepairFlag + " x"
 	for _, who := range []string{"", "a1"} {
 		if shcmdAsk(t, w, map[string]any{"command": repair}, "agent_id", who).Deny == "" {
 			t.Errorf("caller %q: a foreground repair beat goes through", who)
@@ -155,7 +156,7 @@ func TestShcmdBudgetLoneSurrogate(t *testing.T) {
 		command, reason string
 	}{
 		{shcmdTestWait + " x & ", "backgrounds"}, {"echo x > " + shcmdTestSnap + " ", "writes"},
-		{shcmdTestWait + " " + shcmdFlagCompleteRepair + " ", "FOREGROUND"}, {"sleep 9 ", "steering budget"}, {"", "steering budget"},
+		{shcmdTestWait + " " + round.WaitCompleteRepairFlag + " ", "FOREGROUND"}, {"sleep 9 ", "steering budget"}, {"", "steering budget"},
 	} {
 		for _, esc := range []string{`\ud800`, `\uD800`, `\udc00`} {
 			raw := `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"` + k.command + esc + `","timeout":600000}}`
@@ -180,7 +181,7 @@ func TestShcmdBudgetReasons(t *testing.T) {
 	shcmdWants(t, "general", general, "600000 ms", "120s", "the default", steer.VerbAudit, shcmdBackground, "at most 120000 ms")
 	shcmdWants(t, "push", first, "starts with a git push", "`"+shcmdBarePushText+"`", "exit code")
 	shcmdWants(t, "push behind a cd", moved, "`cd <path> && "+shcmdBarePushText+"`")
-	shcmdWants(t, "poll", poll, "ITSELF in the foreground", shcmdRoundWait+" "+shcmdFlagOwnJob, shcmdRoundWait+" "+shcmdFlagComplete, "SendMessage BLOCKED")
+	shcmdWants(t, "poll", poll, "ITSELF in the foreground", round.WaitVerb+" "+round.WaitOwnJobFlag, round.WaitVerb+" "+round.WaitCompleteFlag, "SendMessage BLOCKED")
 	for name, r := range map[string]string{"push": first, "push behind a cd": moved, "a subagent's chained push that polls": ask(shcmdBarePushText+"; sleep 90", "a1")} {
 		if strings.Contains(r, "run_in_background") || strings.Contains(r, "at most") || r == "" {
 			t.Errorf("%s: a remedy that breaks the push: %s", name, r)
@@ -189,8 +190,8 @@ func TestShcmdBudgetReasons(t *testing.T) {
 	if strings.Contains(poll, "at most") || strings.Contains(general, "ITSELF") {
 		t.Error("the lead's remedy and the subagent's are exchanged")
 	}
-	shcmdWants(t, "waiter", ask(shcmdTestWait+" &", ""), shcmdRoundWait, "WITHOUT the `&`", shcmdBackground)
-	shcmdWants(t, "repair", ask(shcmdTestWait+" "+shcmdFlagCompleteRepair, ""), shcmdFlagCompleteRepair, shcmdBackground, shcmdRoundWaitStatus)
+	shcmdWants(t, "waiter", ask(shcmdTestWait+" &", ""), round.WaitVerb, "WITHOUT the `&`", shcmdBackground)
+	shcmdWants(t, "repair", ask(shcmdTestWait+" "+round.WaitCompleteRepairFlag, ""), round.WaitCompleteRepairFlag, shcmdBackground, round.WaitStatusVerb)
 	shcmdWants(t, "snapshot", ask("echo > "+shcmdTestSnap, ""), shcmdProgram+" "+record.SnapshotUpdateVerb, "Reading the snapshot by shell is not refused")
 	c.SetEnv(steer.BudgetEnv, "60")
 	shcmdWants(t, "a set budget", ask("make", ""), "60s", "("+steer.BudgetEnv+")", "at most 60000 ms")

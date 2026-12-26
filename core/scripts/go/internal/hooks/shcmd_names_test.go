@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 )
 
 // shcmdLiteral is the text of an expression made only of string literals joined by +; ok is false for
@@ -116,8 +117,8 @@ func TestShcmdBorrowedWordsHaveNoOwnerYet(t *testing.T) {
 	for _, ws := range shcmdBorrowed {
 		total += len(ws)
 	}
-	if total != 11 {
-		t.Fatalf("%d borrowed words listed, want the 11 written in shcmd_names_decide.go", total)
+	if total != 2 {
+		t.Fatalf("%d borrowed words listed, want the 2 written in shcmd_names_decide.go", total)
 	}
 	faults, err := shcmdBorrowedFaults(shcmdBorrowed, shcmdOwnerDir)
 	if err != nil {
@@ -146,7 +147,7 @@ func TestShcmdBorrowedFaultsFire(t *testing.T) {
 		}
 	}
 	read := func(string) (map[string]string, int, error) { return shcmdExportedTexts(dir) }
-	borrowed := map[string][]string{"round": {shcmdRoundWait, shcmdFlagSince}}
+	borrowed := map[string][]string{"round": {round.WaitVerb, round.WaitSinceFlag}}
 	for name, c := range map[string]struct {
 		src  string
 		want int
@@ -232,8 +233,8 @@ func TestShcmdBorrowedVerbsAreWrittenByNoOwnerYet(t *testing.T) {
 			}
 		}
 	}
-	if verbs != 5 {
-		t.Errorf("%d borrowed verbs compared, want 5", verbs)
+	if verbs != 2 {
+		t.Errorf("%d borrowed verbs compared, want 2", verbs)
 	}
 	// The reader does find a verb a package writes: package record's own.
 	texts, _, err := shcmdWrittenTexts(filepath.Join("..", "record"))
@@ -253,7 +254,7 @@ func TestShcmdBorrowedVerbsAreWrittenByNoOwnerYet(t *testing.T) {
 	if err != nil || files != 1 {
 		t.Fatalf("%d files, %v", files, err)
 	}
-	if !texts[shcmdRoundWaitStatus] || texts[shcmdRoundWait] {
+	if !texts[round.WaitStatusVerb] || texts[round.WaitVerb] {
 		t.Errorf("read %v", texts)
 	}
 }
@@ -262,7 +263,7 @@ func TestShcmdBorrowedVerbsAreWrittenByNoOwnerYet(t *testing.T) {
 func TestShcmdBorrowedFaultsOnAnEmptyOwner(t *testing.T) {
 	dir := t.TempDir()
 	read := func(string) (map[string]string, int, error) { return shcmdExportedTexts(dir) }
-	faults, err := shcmdBorrowedFaults(map[string][]string{"round": {shcmdRoundWait}}, read)
+	faults, err := shcmdBorrowedFaults(map[string][]string{"round": {round.WaitVerb}}, read)
 	if err != nil || len(faults) != 1 {
 		t.Errorf("an owner with no file: %v, %v", faults, err)
 	}
