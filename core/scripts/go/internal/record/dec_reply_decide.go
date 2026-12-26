@@ -79,7 +79,7 @@ func decOwn(e DecHistEntry) []string {
 func decAnswers(e DecHistEntry, id string, isAnswer bool) bool {
 	for _, f := range e.Fields {
 		if !isAnswer && strings.HasPrefix(f, "- Pending decision: ") {
-			if w := base.FieldsAwk(f); len(w) >= 4 && w[3] == id {
+			if w := base.FieldsAwk(decSeen(f)); len(w) >= 4 && w[3] == id {
 				return true
 			}
 		}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -115,6 +116,7 @@ func TestAdjudMapRealCatalog(t *testing.T) {
 }
 
 func TestAdjudSeriesRefuses(t *testing.T) {
+	basetest.Beside(t)
 	const s1, s2, s3 = "planning-s4-A", "planning-s4-B", "planning-s4-C"
 	noID := `"gate_series_id":"` + s1 + `",`
 	arabic := strings.Replace(adjudHour(1), "T010000Z", "T01000\u0660Z", 1)
@@ -204,6 +206,7 @@ func (a adjudTree) adds(path, line string) {
 }
 
 func TestAdjudCarryLedgerRows(t *testing.T) {
+	basetest.Beside(t)
 	carries := "ADJUDICATE 3 CARRY-REFUSED-CHECK\nCARRY 5 " + adjudPrior + "\nCARRY 6 " + adjudPrior + "\nADJUDICATE 7 NOT-DECLARED\nUNCARRIED-COUNT 2\n"
 	spawn := func(ts, role string) func(a adjudTree) {
 		return func(a adjudTree) {
@@ -265,6 +268,7 @@ func TestAdjudCarryLedgerRows(t *testing.T) {
 }
 
 func TestAdjudMergeLedgerRows(t *testing.T) {
+	basetest.Beside(t)
 	const other = "affffffffffffffff"
 	for _, k := range []struct {
 		name, self string // self: the adjudicator the part's lines name, as JSON holds it

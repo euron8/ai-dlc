@@ -3,11 +3,14 @@ package checks
 import (
 	"os"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 // A reference is missing from a commit only when the commit's whole tree was read: with a directory of it lost,
 // nothing says what the story may leave out.
 func TestTablesErrorsLostTree(t *testing.T) {
+	basetest.Beside(t)
 	s3 := tablesPlanning + "/s3/"
 	b := &tablesBed{carriedBed: carriedSeed(t)}
 	story := "---\ndeferred_acs: [AC2]\n---\n" + s3 + "a.yaml\n" + s3 + "was.md (AC2)\n"

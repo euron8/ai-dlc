@@ -126,6 +126,7 @@ func (s *tWaitJoinStub) SourceRows(_ string, data []byte) ([]waitSourceRow, erro
 
 func tWaitJoinSet(t *testing.T, s waitJoinCalls) {
 	t.Helper()
+	basetest.Alone(t)
 	old := waitJoin
 	waitJoin = s
 	t.Cleanup(func() { waitJoin = old })
@@ -172,6 +173,7 @@ func TestWaitMarkClosesAFileWithOneSealedLine(t *testing.T) {
 }
 
 func TestWaitMarkRepairClosesARecordAndLeavesASeatLineInPlace(t *testing.T) {
+	basetest.Beside(t)
 	w, c := basetest.World(t)
 	file := tWaitPut(t, w, "notes/rec.md", "entry\nseat-complete: coe remediator 1 sha=0 findings=1\n")
 	r := tWaitMarkCall(w, []string{WaitMarkRepairFlag, file, "2"})
@@ -189,6 +191,7 @@ func TestWaitMarkRepairClosesARecordAndLeavesASeatLineInPlace(t *testing.T) {
 }
 
 func TestWaitMarkRefusesWordsThatAreNoMark(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -500,6 +503,7 @@ func TestWaitMarkHoldsAPartyRecordToTheSourceGrammar(t *testing.T) {
 }
 
 func TestWaitMarkHoldsAReviewShardToItsKey(t *testing.T) {
+	basetest.Beside(t)
 	dir := "docs" + "/reviews/s1/shards/3-code-review-0123456789ab/"
 	for _, tc := range []struct {
 		name, file string

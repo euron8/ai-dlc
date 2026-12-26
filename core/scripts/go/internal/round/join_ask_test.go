@@ -33,6 +33,7 @@ func (s *joinSeatScene) faults(label string) {
 
 // A path the system will not look at is a fault, never a path with nothing at it.
 func TestJoinSeatUnlooked(t *testing.T) {
+	basetest.Beside(t)
 	if os.Geteuid() == 0 {
 		t.Skip("every directory can be searched")
 	}
@@ -79,6 +80,7 @@ func TestJoinStat(t *testing.T) {
 
 // Every git the round's date rests on must answer: one that starts and fails is a fault.
 func TestJoinSeatGitFails(t *testing.T) {
+	basetest.Beside(t)
 	s := joinAskTestSeats(t)
 	run := s.w.Run
 	for _, word := range []string{"HEAD", "-S" + joinSeatRowToken, "--is-shallow-repository", "status", "--diff-filter=A"} {
@@ -102,6 +104,7 @@ func TestJoinSeatGitFails(t *testing.T) {
 // Git's own two answers that there is no history are a round that cannot be dated; a history git cannot read is
 // a fault.
 func TestJoinSeatGitHistory(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSeatTestScene(t)
 	s.seat("p-tea-1.md", "x")
 	s.rulebook()
@@ -142,6 +145,7 @@ func joinTestIsDir(w base.World, p string) bool {
 
 // Nothing stands below a plain file; any other error is one. A name that is a link to itself is looked at as a name.
 func TestJoinNotThere(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	joinPartTestPut(t, w, w.Root+"/f", "x")
 	loop := w.Root + "/loop"
@@ -169,6 +173,7 @@ func TestJoinNotThere(t *testing.T) {
 
 // Rows and lines that cannot be read, and a git answer that says no, each beside the neighbour that is no fault.
 func TestJoinDamaged(t *testing.T) {
+	basetest.Beside(t)
 	seats := joinAskTestSeats(t)
 	if err := seats.w.FS.Append(record.SpawnLedgerPath(seats.w), []byte("{\"role\":\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -210,6 +215,7 @@ func TestJoinDamaged(t *testing.T) {
 // A commit that holds no memlog, after one that did, is no failure of git's; a tree in no repository has no floor
 // and no round to commit.
 func TestJoinGitAnswersNo(t *testing.T) {
+	basetest.Beside(t)
 	r := joinSpecTestNew(t)
 	r.memlog(joinSpecTestRender)
 	r.commitMemlog(joinSpecTestDay)
@@ -253,6 +259,7 @@ func TestJoinNumbersPastHolding(t *testing.T) {
 
 // A second round whose state directory is a link into another repository: git is asked about the record there.
 func TestJoinRoundCommitOtherRepository(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct {
 		label  string
 		commit bool
@@ -285,6 +292,7 @@ func TestJoinRoundCommitOtherRepository(t *testing.T) {
 // Seat files outside the project's repository have no date there; a git that fails over them for another reason is a
 // fault.
 func TestJoinSeatOutside(t *testing.T) {
+	basetest.Beside(t)
 	s := joinAskTestSeats(t)
 	inside := JoinSeatRound(s.w, "p", 7, record.OutputDir(s.w))
 	if inside.Fault != "" || !reflect.DeepEqual(inside.Skips, []string{joinSeatSkipLegacy("p")}) {
@@ -374,6 +382,7 @@ func TestJoinSeatOutside(t *testing.T) {
 
 // A place that cannot be looked at is an error, and neither kept nor none.
 func TestJoinLaneCopiesAt(t *testing.T) {
+	basetest.Beside(t)
 	s := joinDocTestNew(t)
 	s.keep()
 	at, err := JoinLaneCopiesAt(s.w, s.lane)

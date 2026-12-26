@@ -200,6 +200,7 @@ func TestAdjudCarryUnused(t *testing.T) {
 }
 
 func TestAdjudCarryPlanRefuses(t *testing.T) {
+	basetest.Beside(t)
 	wrote := func(a adjudTree, ts, path, agent string) {
 		if err := record.ArtifactWriteAppend(a.w, record.ArtifactWrite{TS: ts, Path: path, AgentID: agent, Tool: "Edit", Root: a.w.Root}); err != nil {
 			a.t.Fatal(err)
@@ -483,6 +484,7 @@ func TestAdjudCarryFailed(t *testing.T) {
 
 // A plan that is attested is still held to what may be carried.
 func TestAdjudCarryPlanHeld(t *testing.T) {
+	basetest.Beside(t)
 	for _, k := range []struct {
 		name, ids, sha, says string
 	}{
@@ -593,6 +595,7 @@ func TestAdjudCarryMovedMeanwhile(t *testing.T) {
 // The whole way of two passes, in both layouts, from the root and from a directory below it, with each path
 // given as the caller stands.
 func TestAdjudWholeWay(t *testing.T) {
+	basetest.Beside(t)
 	for name, opts := range map[string][]basetest.Option{
 		"distribution": nil, "installed": {basetest.Installed()},
 		"distribution, below": {basetest.In("sub/dir")}, "installed, below": {basetest.Installed(), basetest.In("sub/dir")},

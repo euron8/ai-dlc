@@ -52,6 +52,7 @@ func manifestGM4(found []base.Finding) string {
 }
 
 func TestManifestCarryDeclarations(t *testing.T) {
+	basetest.Beside(t)
 	gate := manifestGate(manifestCarryRows, "1", "2", "5", "6", "7")
 	row := func(id, keys string) string { return "checks:\n  - id: \"" + id + "\"\n    adjudication: llm\n" + keys }
 	carry := "    carry_by_gate: [story]\n"

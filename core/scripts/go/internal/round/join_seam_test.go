@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -17,6 +18,7 @@ func joinTestField(label string, text []byte) bool {
 
 func TestJoinRepairFieldNotBuilt(t *testing.T) {
 	set := func(f func() (joinHasField, error)) {
+		basetest.Alone(t)
 		was := joinRepairField
 		joinRepairField = f
 		t.Cleanup(func() { joinRepairField = was })

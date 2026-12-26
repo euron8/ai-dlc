@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/seal"
 )
@@ -11,6 +12,7 @@ import (
 // Must-not 1, 5, 6, 11, 16: a sound set of each kind is merged once, merges again unchanged, and is refused
 // over bytes that differ; a dry run leaves nothing.
 func TestMergeAdversarialSound(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct {
 		name, mode, pass string
 		line             string
@@ -64,6 +66,7 @@ func TestMergeAdversarialSound(t *testing.T) {
 
 // Must-not 2, 5: a ledger that is absent or empty names no writer; one that is not rows stops the merge.
 func TestMergeAdversarialLedgers(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct {
 		name, file, text string
 		exit             int
@@ -87,6 +90,7 @@ func TestMergeAdversarialLedgers(t *testing.T) {
 
 // Must-not 3: which files a shard directory may hold.
 func TestMergeAdversarialSet(t *testing.T) {
+	basetest.Beside(t)
 	mergeAdvMainTestAll(t, mergeAdvMainTestSets)
 	s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 3)
 	s.drop("2")
@@ -100,6 +104,7 @@ func TestMergeAdversarialSet(t *testing.T) {
 
 // Must-not 2, 4, 13: what a shard is refused for once the set is whole.
 func TestMergeAdversarialShards(t *testing.T) {
+	basetest.Beside(t)
 	mergeAdvMainTestAll(t, mergeAdvMainTestShards)
 }
 
@@ -112,6 +117,7 @@ func TestMergeAdversarialBounds(t *testing.T) { mergeAdvMainTestAll(t, mergeAdvM
 
 // Must-not 1, 10: the verdict from the sums, over both ceilings.
 func TestMergeAdversarialVerdicts(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range mergeAdvMainTestVerdicts {
 		r, out := c.scene(t).merge()
 		if r.Exit != 0 || !strings.Contains(out, c.Note) {

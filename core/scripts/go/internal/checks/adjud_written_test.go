@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -170,6 +171,7 @@ func TestAdjudPlaceWorkingDirectory(t *testing.T) {
 
 // What stands behind a blank of another kind in a derivation is a file it may read.
 func TestAdjudCarryOperandBlank(t *testing.T) {
+	basetest.Beside(t)
 	carries := "ADJUDICATE 3 CARRY-REFUSED-CHECK\nCARRY 5 " + adjudPrior + "\nCARRY 6 " + adjudPrior + "\nADJUDICATE 7 NOT-DECLARED\nUNCARRIED-COUNT 2\n"
 	for _, blank := range []string{" ", "\u00a0", "\u2003", "\v", "\f", "\x1c"} {
 		for _, moved := range []bool{false, true} {
@@ -258,6 +260,7 @@ func TestAdjudNamedUnread(t *testing.T) {
 
 // An origin with a check that is not named by text carries nothing.
 func TestAdjudCarryOriginRow(t *testing.T) {
+	basetest.Beside(t)
 	carries := "ADJUDICATE 3 CARRY-REFUSED-CHECK\nCARRY 5 " + adjudPrior + "\nCARRY 6 " + adjudPrior + "\nADJUDICATE 7 NOT-DECLARED\nUNCARRIED-COUNT 2\n"
 	for _, k := range []struct{ name, row, want string }{
 		{"the rows it was merged with", "", carries},

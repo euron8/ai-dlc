@@ -195,6 +195,7 @@ func TestSuppressRemoved(t *testing.T) {
 
 // Must-not 45: a waived failure must name an entry that is there and that waives this check.
 func TestSuppressWaivedRows(t *testing.T) {
+	basetest.Beside(t)
 	by := func(id string) string { return suppressLine(suppressG1, "core", "5", "FAIL_WAIVED", suppressBy(id)) }
 	over := suppressClosed("o — é", "OVERRIDDEN", "")
 	e := suppressEntry("e", "5", "1", suppressAt)
@@ -337,6 +338,7 @@ func TestSuppressCannotRun(t *testing.T) {
 
 // A metrics row that can be read two ways is exit 2; the row beside it that reads one way is judged.
 func TestSuppressMetricsDoubt(t *testing.T) {
+	basetest.Beside(t)
 	head := `{"v":1,"ts":"` + suppressG1 + `","catalog":"core","check":"5","verdict":"PASS"`
 	for _, c := range []struct {
 		name, metrics string

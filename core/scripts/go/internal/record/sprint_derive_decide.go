@@ -35,6 +35,9 @@ func sprintDeriveDecide(s *SprintSchema, views []sprintStoryView, ask sprintStor
 	find := func(p string, line int, format string, a ...any) {
 		v.Findings = append(v.Findings, base.Finding{Rule: SprintDeriveRule, Path: p, Line: line, Text: fmt.Sprintf(format, a...)})
 	}
+	if sprintUnreadDecide(verb, views, &v) {
+		return v, nil
+	}
 	rel := decl.Rel
 	if rel == "" {
 		rel = "<undeclared>"

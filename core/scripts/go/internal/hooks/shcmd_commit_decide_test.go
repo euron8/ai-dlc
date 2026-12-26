@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/steer"
 )
@@ -173,6 +174,7 @@ func TestShcmdCommitPlaces(t *testing.T) {
 }
 
 func TestShcmdCommitUnread(t *testing.T) {
+	basetest.Beside(t)
 	deep := func(inner string) string {
 		for i := 0; i < 12; i++ {
 			inner = "bash -c " + shcmdCommitQuoted(inner)
@@ -299,6 +301,7 @@ func TestShcmdCommitDeclaresNoSecondReading(t *testing.T) {
 // said to be not read whole, and a commit in it is then one the guard could not place. A text that closes
 // what it opens, as deep, is read whole.
 func TestShcmdCommitScanIsBounded(t *testing.T) {
+	basetest.Beside(t)
 	env := func(string) string { return "" }
 	open := strings.Repeat(`"$(`, 2000)
 	sc := newShcmdCommitScan(open)

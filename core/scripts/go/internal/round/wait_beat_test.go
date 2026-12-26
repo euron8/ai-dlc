@@ -183,6 +183,7 @@ func (b *waitBeatTest) spend(target string, count int) {
 
 // One path was written before the join armed, one is written during the beat, one never.
 func TestWaitBeatWave(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.put("early.md", "x", 50)
 	since := strconv.FormatInt(b.now()-60, 10)
@@ -229,6 +230,7 @@ func TestWaitBeatAllDelivered(t *testing.T) {
 }
 
 func TestWaitBeatOldAndEmptyFiles(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.put("old.md", "x", 120)
 	b.put("empty.md", "", 0)
@@ -241,6 +243,7 @@ func TestWaitBeatOldAndEmptyFiles(t *testing.T) {
 
 // Nothing is armed, and nothing sleeps, when the call is refused.
 func TestWaitBeatRefused(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	state := record.OutputDir(b.w)
 	if err := os.MkdirAll(b.w.Root+"/wt", 0o755); err != nil {
@@ -278,6 +281,7 @@ func TestWaitBeatRefused(t *testing.T) {
 
 // A setting no beat can run under is refused, and the refusal names it.
 func TestWaitBeatRefusedSetting(t *testing.T) {
+	basetest.Beside(t)
 	for _, r := range []struct {
 		name, value string
 		sleeps      int // 0: refused
@@ -313,6 +317,7 @@ func TestWaitBeatRefusedSetting(t *testing.T) {
 
 // A directory that takes no writes would let the wait run for ever: it is refused.
 func TestWaitBeatNoCounts(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.files = func(f base.FS) base.FS { return waitBeatTestFS{f, waitBeatBoundExt} }
 	b.want("no bound", b.run("a.md"), 2, 0, "refused="+waitBeatRefusedState)
@@ -370,6 +375,7 @@ func (f waitBeatTestFS) WriteFile(path string, data []byte, mode uint32) error {
 
 // A beat goes on from the records an earlier beat left, and writes them byte for byte as it found their form.
 func TestWaitBeatRecordsOnDisk(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	since := b.now() - 90
 	put := func(ext, text string) { waitLeaseTestPut(t, b.path("a.md", ext), text) }
@@ -407,6 +413,7 @@ func TestWaitBeatRecordsOnDisk(t *testing.T) {
 
 // A second wait of one shell looks once: it neither sleeps, nor is counted, nor moves the mark of work.
 func TestWaitBeatChained(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t, basetest.Ppid(waitChainTestShell))
 	b.c.SetAlive(waitChainTestShell, b.w.Now().Add(-time.Hour))
 	if err := os.MkdirAll(b.w.Root+"/wt", 0o755); err != nil {
@@ -436,6 +443,7 @@ func TestWaitBeatChained(t *testing.T) {
 
 // One piece of work extends a wait once, however many waits of one shell look at it.
 func TestWaitBeatChainedGrantsOnce(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t, basetest.Ppid(waitChainTestShell))
 	start := b.w.Now().Add(-time.Hour)
 	shell := func(n int) { b.c.SetAlive(waitChainTestShell, start.Add(time.Duration(n)*time.Minute)) }
@@ -461,6 +469,7 @@ func TestWaitBeatChainedGrantsOnce(t *testing.T) {
 
 // Work extends a spent wait one beat at a time, and the extensions end too.
 func TestWaitBeatGrants(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.c.SetEnv(steer.MaxBeatsEnv, "2")
 	if err := os.MkdirAll(b.w.Root+"/wt", 0o755); err != nil {
@@ -516,6 +525,7 @@ func TestWaitBeatAgainSpentOnly(t *testing.T) {
 
 // Under a closing line each target's own writes are its evidence, and extend no other target's wait.
 func TestWaitBeatGrowingTarget(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.spend("a.md", 5)
 	b.spend("b.md", 5)
@@ -535,6 +545,7 @@ func TestWaitBeatGrowingTarget(t *testing.T) {
 
 // The turns of the one agent of a serial repair extend the call, each counted, and stop at the bound.
 func TestWaitBeatLiveExtension(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range []struct {
 		name   string
 		flag   string
@@ -589,6 +600,7 @@ func TestWaitBeatLiveExtension(t *testing.T) {
 
 // At the bound: the agent's turn extends a repair wait and no other; the exit is 1 for every other reading.
 func TestWaitBeatBoundAndAgent(t *testing.T) {
+	basetest.Beside(t)
 	const quantum = 600
 	for _, tc := range []struct {
 		name  string
@@ -641,6 +653,7 @@ func TestWaitBeatBoundAndAgent(t *testing.T) {
 
 // An agent that died ends the beat once for each of its paths, and that beat costs nothing.
 func TestWaitBeatEarlyEnd(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.agent("a1", 30, b.turn(20))
 	b.agent("a2", 30, b.turn(20))
@@ -683,6 +696,7 @@ func TestWaitBeatEarlyEnd(t *testing.T) {
 // of the wait, target and join. With K agents, each dead before the first sleep of a call of its own, the
 // call after the K-th sleeps and is charged.
 func TestWaitBeatEarlyEndsAreBounded(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	agents := []string{"a1", "a2", "a3"}
 	args := []string{"d/x.md"}
@@ -711,6 +725,7 @@ func TestWaitBeatEarlyEndsAreBounded(t *testing.T) {
 
 // Where the early end cannot be recorded the beat runs its length: it would end early for ever.
 func TestWaitBeatEarlyEndNotRecorded(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.agent("a1", 30, b.turn(1300)+waitLiveTestSends(b.now()-1200))
 	b.files = func(f base.FS) base.FS { return waitBeatTestFS{f, "*/" + waitBeatFailedHead} }
@@ -721,6 +736,7 @@ func TestWaitBeatEarlyEndNotRecorded(t *testing.T) {
 
 // An agent that ended without the closing line is named, unless the record holds one or another agent runs.
 func TestWaitBeatFinished(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.agent("a1", 30, b.turn(20))
 	b.put(b.lead, waitLiveTestNotice("a1", "completed", b.now()-10), 0)
@@ -758,6 +774,7 @@ func TestWaitBeatStatusAgents(t *testing.T) {
 
 // Every line that says the wait itself is the wrong act is on the standard output.
 func TestWaitBeatLinesNeverHidden(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.c.SetEnv(waitBeatOpenRequestEnv, "99999")
 	b.agent("a1", 5000, b.turn(4000)+waitLiveTestSends(b.now()-3900, 200, 200, 200, 200, 200))
@@ -786,6 +803,7 @@ func TestWaitBeatLinesNeverHidden(t *testing.T) {
 
 // A serial record joined for a seat's marker, whose writer was briefed to close it with one.
 func TestWaitBeatWrongMark(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	b.agent("a1", 30, b.turn(20))
 	path := record.SpawnLedgerPath(b.w)
@@ -842,6 +860,7 @@ func TestWaitBeatRowOnDelivery(t *testing.T) {
 
 // One relative name from two directories is two joins.
 func TestWaitBeatTwoDirectories(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	from := func(dir string) {
 		if err := os.MkdirAll(b.w.Root+"/"+dir, 0o755); err != nil {
@@ -886,6 +905,7 @@ func TestWaitBeatRowFromASubdirectory(t *testing.T) {
 
 // The lease is written before the ledger is read and at every look, and never after the process was told to end.
 func TestWaitBeatLease(t *testing.T) {
+	basetest.Beside(t)
 	b := waitBeatNew(t)
 	lease := func() string { return waitLeaseTestGet(record.LeasePath(b.w)) }
 	b.during = func(int) {

@@ -248,6 +248,7 @@ func (b handoffBed) hand(stories ...handoffHanded) []string {
 
 // "could not run" is exit 2 with its reason first, for every verb, and never a pass.
 func TestHandoffCannotRun(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t)
 	b.commit(handoffAt, handoffStatus+handoffDone, "stories/empty.md", "", "stories/blank.md", " \n\n")
 	b.write(b.w.Root, "stories/shut.md", handoffStatus)
@@ -312,6 +313,7 @@ func TestHandoffCannotRun(t *testing.T) {
 
 // Must-not 10, 11 and 14 to 16: each capture arm on its offender and on the nearest miss.
 func TestHandoffEvidenceCaptures(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t, handoffGoPaths[1], "module x\n", ".gitignore", "test-results/\n")
 	good := "$ pytest -q\nhead: " + b.base + "\n"
 	cases := []struct {
@@ -376,6 +378,7 @@ func TestHandoffEvidenceCaptures(t *testing.T) {
 
 // Must-not 11 and the strict tier's two sources.
 func TestHandoffStrictTier(t *testing.T) {
+	basetest.Beside(t)
 	bare := "$ run <dir>\n"
 	cases := []struct {
 		name  string
@@ -412,6 +415,7 @@ func TestHandoffStrictTier(t *testing.T) {
 
 // Must-not 12 and 13: the block at the frozen commit, and the commit the rule dates from.
 func TestHandoffBlockEpoch(t *testing.T) {
+	basetest.Beside(t)
 	story := handoffStatus + "see ev/a.txt\n" + handoffDone
 	old := func(text string) handoffStep { return handoffStep{files: []string{handoffOldPaths[0], text}} }
 	render, mod := old("--render-dar"), handoffStep{files: []string{handoffGoPaths[0], "module x\n"}}
@@ -544,6 +548,7 @@ func TestHandoffBlockEpoch(t *testing.T) {
 // Must-not 9 and 20: the commit is read, not the working tree; the repository named, not another; and one story
 // has one answer however it is spelled.
 func TestHandoffWhatIsRead(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t, handoffGoPaths[1], "module x\n")
 	good := "$ x\nhead: " + b.base + "\n"
 	files := []string{"ev/a.txt", good, "t/a.py", "def t():\n"}
@@ -651,6 +656,7 @@ func TestHandoffCapturesList(t *testing.T) {
 
 // Must-not 17.
 func TestHandoffStatusArm(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t)
 	view := strings.TrimPrefix(record.SprintViewPath("", record.SprintImplementation), "/")
 	entry := func(status string) string {
@@ -699,6 +705,7 @@ func TestHandoffStatusArm(t *testing.T) {
 
 // Must-not 9 and 18.
 func TestHandoffSmokeArms(t *testing.T) {
+	basetest.Beside(t)
 	const contract = ".claude/skills/ai-dlc/layer-contract.yaml"
 	section := func(s string) string { return handoffStatus + handoffDone + "## Smoke Test Updates\n" + s + "\n" }
 	cases := []struct {
@@ -778,6 +785,7 @@ func TestHandoffSmokeArms(t *testing.T) {
 
 // Must-not 15 and 19.
 func TestHandoffStrategyVerb(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t)
 	table := func(rows ...string) string {
 		return "# S\n## Strategy Test IDs\n\n| Strategy id | Case | Kind | Resolves to |\n|---|---|---|---|\n" + strings.Join(rows, "\n") + "\n"
@@ -837,6 +845,7 @@ func TestHandoffStrategyVerb(t *testing.T) {
 // Asked from a directory below the top level, a spelling opening with "./" and a glob are refused; from the top level
 // they are read, and a plain path is read from either.
 func TestHandoffSubdirectory(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t, "sub/x", "x")
 	good := "$ x\nhead: " + b.base + "\n"
 	section := "## Smoke Test Updates\n"
@@ -881,6 +890,7 @@ func TestHandoffSubdirectory(t *testing.T) {
 
 // A NUL byte in a story is refused, whatever the text around it says without it.
 func TestHandoffStoryZero(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t)
 	cases := []struct {
 		name, text string
@@ -908,6 +918,7 @@ func TestHandoffStoryZero(t *testing.T) {
 
 // A row citing a file by a path in another worktree is read only where that worktree is at the commit judged.
 func TestHandoffRowWorktree(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t, ".gitignore", "/wt\n")
 	row := func(p string) string { return handoffRows + "| S | c | test | `" + p + "` |\n" }
 	at := b.w.Root + "/wt/one"
@@ -922,6 +933,7 @@ func TestHandoffRowWorktree(t *testing.T) {
 // could not be judged, by its exit when a listing, a text or a diff a refusal hangs on is lost and at least by a
 // warning otherwise, and the second never passes.
 func TestHandoffGitFails(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t, handoffOldPaths[1], "--render-dar\n"+handoffStrictMark+"\n", ".gitignore", "*.log\n", handoffSurfaceUsual, "web/\n",
 		".claude/skills/ai-dlc/layer-contract.yaml", handoffSurfaceKey+" "+handoffSurfaceUsual+"\n")
 	text := "Full-collection run: ev/a.txt\nev/b.log\n" + handoffRows + "| S | c | test | t/a.py::t |\n## Smoke Test Updates\n`t/s.js`\n"

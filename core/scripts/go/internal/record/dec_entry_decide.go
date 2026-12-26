@@ -14,6 +14,7 @@ type DecEntry struct {
 	File string // the file it was read from, as given to the reader
 	Key  string // the header line less its "## " or "### " and closing blanks
 	Line int    // the header's line in the file, from 1
+	Head string // the header line whole, what follows a NUL too: at proceed a header is named whole
 
 	ID     string // the decision this entry IS: the DP id on its first Veto window line that holds one; "" when it is none
 	OpenID string // the id on its last Veto window line that is open; "" when none is. What a due entry is named by
@@ -44,7 +45,7 @@ type DecEntry struct {
 	Recommended bool // the Decision/Question line opens "source: recommendation"
 	NotTakenSet bool // a Not taken line is there, with or without text
 
-	Text []string // every line of the entry, the header first
+	Text []string // every line of the entry, the header first, each up to its first NUL
 
 	// blockOpen is set on the entry that holds the last open window line under one "## " header, when that header's
 	// "### " entries together are an open decision with a readable time. What the entry says itself is not
@@ -161,7 +162,7 @@ func decBlockRead(block []DecEntry) {
 func decAllClosed(e DecEntry) bool {
 	some := false
 	for _, l := range e.Text {
-		if m := decWindowRe.FindStringSubmatch(decSeen(l)); m != nil {
+		if m := decWindowRe.FindStringSubmatch(l); m != nil {
 			if some = true; m[1] == "" || base.EqualFoldASCII(m[1], "open") {
 				return false
 			}
@@ -173,7 +174,7 @@ func decAllClosed(e DecEntry) bool {
 // decSaysOther: a line that re matches holds a word where re has its group, and the word is not the one named.
 func decSaysOther(lines []string, re *regexp.Regexp, word string) bool {
 	for _, l := range lines {
-		if m := re.FindStringSubmatch(decSeen(l)); m != nil && !base.EqualFoldASCII(m[1], word) {
+		if m := re.FindStringSubmatch(l); m != nil && !base.EqualFoldASCII(m[1], word) {
 			return true
 		}
 	}
@@ -194,14 +195,14 @@ func decReadable(lines []string) []string {
 // decHasLine: re matches a line of the entry.
 func decHasLine(e DecEntry, re *regexp.Regexp) bool {
 	for _, l := range e.Text {
-		if re.MatchString(decSeen(l)) {
+		if re.MatchString(l) {
 			return true
 		}
 	}
 	return false
 }
 
-// decSeen is what the hook reads of a line: it ends at a NUL.
+// decSeen is what the shell programs read of a line: the system's awk, and read in bash 3.2, end it at a NUL.
 func decSeen(l string) string {
 	seen, _, _ := strings.Cut(l, "\x00")
 	return seen
@@ -211,8 +212,10 @@ func decEntriesCut(file string, text []byte) []DecEntry {
 	var out []DecEntry
 	var e *DecEntry
 	for i, l := range splitLines(text) {
+		whole := l
+		l = decSeen(l)
 		if decIsHeader(l) {
-			out = append(out, DecEntry{File: file, Key: decHeaderKey(l), Line: i + 1, Text: []string{l}})
+			out = append(out, DecEntry{File: file, Key: decHeaderKey(l), Line: i + 1, Head: whole, Text: []string{l}})
 			e = &out[len(out)-1]
 			continue
 		}
@@ -220,7 +223,7 @@ func decEntriesCut(file string, text []byte) []DecEntry {
 			continue
 		}
 		e.Text = append(e.Text, l)
-		trimmed := strings.TrimRight(decSeen(l), " \t\r")
+		trimmed := strings.TrimRight(l, " \t\r")
 		if trimmed == decDecidedLine {
 			e.Decided = true
 		}
@@ -464,7 +467,7 @@ func DecEntryInsert(text []byte, id string, lines ...string) (out []byte, ok boo
 		if decIsHeader(l) {
 			inEntry, entID, on = true, "", false
 		} else if inEntry && entID == "" && strings.HasPrefix(l, decWindowLine) {
-			if entID = decIDRe.FindString(l); entID == id {
+			if entID = decIDRe.FindString(decSeen(l)); entID == id {
 				hits++
 				on, at = hits == 1, next
 			}

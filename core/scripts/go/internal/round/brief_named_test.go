@@ -29,6 +29,7 @@ func tBriefOtherName(t *testing.T, dir string) string {
 // An out directory is judged by the names it was asked for: one below the root that names the area's own
 // directory otherwise is outside the area, from any directory the caller stands in.
 func TestBriefAreaIsJudgedByTheNamesItWasAskedFor(t *testing.T) {
+	basetest.Beside(t)
 	w, c := basetest.World(t, basetest.In("in"))
 	_, out := tBriefFiles(t, w)
 	tWaitPut(t, w, tBriefRounds("keep"), "")

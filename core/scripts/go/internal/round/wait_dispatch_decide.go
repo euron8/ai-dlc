@@ -18,9 +18,14 @@ const (
 	WaitDispatchCauseNoRow      = "no-row"         // no ledger row answers
 	WaitDispatchCauseManyRows   = "many-rows"      // more than one line of the ledger names it
 	WaitDispatchCauseDamagedRow = "damaged-row"    // one line names it, and that line is not a row as rows are written
-	WaitDispatchCauseTranscript = "transcript"     // this session's transcript or its teammates cannot be read
+	WaitDispatchCauseTranscript = "transcript"     // this session's transcript or its teammates cannot be read, or not told apart
+	WaitDispatchCauseNoSession  = "no-session"     // no session is named, or nothing of it is found
 	WaitDispatchCauseNoAgent    = "no-agent"       // this session started no teammate with that agent id
-	WaitDispatchCauseNoToolUse  = "no-tool-use-id" // the row or the teammate's meta file does not say which dispatch it was
+	WaitDispatchCauseNamed      = "named"          // the agent id of a teammate started by name: ask for it as <name>@<team>
+	WaitDispatchCauseMetaFile   = "meta-file"      // a teammate's meta file is damaged or oddly spelled, or is no text
+	WaitDispatchCauseNoToolUse  = "no-tool-use-id" // the ledger row of a named teammate does not say which dispatch it was
+	WaitDispatchCauseUnsure     = "unsure"         // a time is there, in a record that is damaged or oddly spelled
+	WaitDispatchCauseManyTimes  = "many-times"     // two directories of teammates give it two times
 	WaitDispatchCauseTime       = "time"           // the row's ts is no stamp
 )
 
@@ -246,4 +251,20 @@ func waitDispatchCount(row *record.SpawnRow, n int, what string) *waitDispatchSt
 // waitDispatchOneLine keeps a text on one line: a line end in it, as in a file's name, reads as a question mark.
 func waitDispatchOneLine(s string) string {
 	return strings.NewReplacer("\n", "?", "\r", "?").Replace(s)
+}
+
+// waitDispatchNoAgent is the refusal of an agent id no teammate of the session has.
+func waitDispatchNoAgent() *waitDispatchStop {
+	return waitDispatchStopAt(WaitDispatchCauseNoAgent, false, "this session started no such teammate",
+		"Pass the agent id from this session's own Agent result.")
+}
+
+// waitDispatchNoUse is the refusal of an agent id whose meta file gives no tool-use id. A whole file that never had
+// one is that of a teammate started by name.
+func waitDispatchNoUse(meta []byte) *waitDispatchStop {
+	const remedy = "A named teammate is asked for as <name>@<team>."
+	if waitDispatchMetaNamed(meta) {
+		return waitDispatchStopAt(WaitDispatchCauseNamed, false, "it is a teammate started by name, whose meta file holds no tool-use id", remedy)
+	}
+	return waitDispatchStopAt(WaitDispatchCauseMetaFile, false, "its meta file names no dispatch", remedy)
 }

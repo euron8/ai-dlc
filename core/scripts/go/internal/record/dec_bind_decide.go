@@ -68,7 +68,7 @@ func decBind(kind string, targets []string, literal bool, id string, entries []D
 		case (kind == "RESOLVE" || kind == "WAIVE") && n == 1:
 			key := decStripHeader(targets[0])
 			for _, e := range entries {
-				if e.Text[0] == "## "+key || e.Text[0] == "### "+key {
+				if e.Head == "## "+key || e.Head == "### "+key {
 					return decBound{Lits: []string{kind + " " + key}}
 				}
 			}

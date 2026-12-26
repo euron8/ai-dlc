@@ -51,7 +51,11 @@ func SprintClose(w base.World, args []string) base.Result {
 		}
 		seen = append(seen, got)
 		if got.Kind == sprintIsAFile {
-			views = append(views, sprintCloseView{View: name, Path: got.Path, Raw: string(got.Data), File: sprintParseFile(s, got.Data)})
+			f, err := sprintParsed(s, got.Data, got.Path)
+			if err != nil {
+				return sprintResult(w, SprintCloseVerb, err)
+			}
+			views = append(views, sprintCloseView{View: name, Path: got.Path, Raw: string(got.Data), File: f})
 		}
 	}
 	writes, refusal := sprintClosePlan(s, views, want, hasWant, vals["--evidence"], vals["--closed-at"], vals["--retro-doc"])

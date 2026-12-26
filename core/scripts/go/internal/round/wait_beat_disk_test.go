@@ -66,6 +66,7 @@ func waitBeatDisk(t *testing.T, now int64) *waitBeatTest {
 }
 
 func TestWaitBeatReadsAStateDirectoryLeftOnDisk(t *testing.T) {
+	basetest.Beside(t)
 	t.Run("the count and the instant go on", func(t *testing.T) {
 		b := waitBeatDisk(t, waitBeatDiskNow)
 		since := b.at("d/gone.md", waitJoinedSinceExt)

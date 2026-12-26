@@ -35,6 +35,7 @@ func (f *mergeFreezeFx) head() string { return mergeRecordGit(f.t, f.w, f.tree, 
 
 // Must-not 38, 39: who is owed a gate 3.
 func TestMergeNextGate3(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev tree")
 	want := func(name, out string) {
 		t.Helper()
@@ -88,6 +89,7 @@ func TestMergeNextGate3(t *testing.T) {
 
 // Must-not 39: the lines after a merge, and the path that names no sprint.
 func TestMergeGate3NextLines(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	f.passed()
 	for file, out := range map[string]string{
@@ -268,6 +270,7 @@ func TestMergeGate3PersistRefuses(t *testing.T) {
 
 // Must-not 37: a gate of another story in flight lets the records in, and queues the start.
 func TestMergeGate3OtherGate(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	f.passed()
 	mergeRecordPut(t, record.CheckpointDir(f.w)+"/OPEN", "other\n")
@@ -279,6 +282,7 @@ func TestMergeGate3OtherGate(t *testing.T) {
 
 // Must-not 37: a signal between the add and the end of the commit leaves nothing in the index.
 func TestMergeGate3PersistSignal(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	f.passed()
 	w, run := f.w, f.w.Run

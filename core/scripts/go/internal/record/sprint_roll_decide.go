@@ -48,7 +48,7 @@ var sprintBmadKeyRE = regexp.MustCompile(`(?m)^development_status:(?:[ \t]*$|[ \
 // carries.
 func sprintIsBmadCopy(s *SprintSchema, data []byte) bool {
 	text := sprintFold(string(data))
-	_, has, _, _ := sprintTop(s, text)
+	_, has, _, _, _ := sprintTop(s, text) // a key whose number cannot be read is a key all the same
 	return !has && sprintBmadKeyRE.MatchString(text)
 }
 

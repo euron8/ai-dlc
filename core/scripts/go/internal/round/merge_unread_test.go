@@ -300,7 +300,7 @@ func mergeUnreadTestAll(t *testing.T, cases []mergeUnreadTest) {
 	}
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			t.Parallel()
+			basetest.Beside(t)
 			if _, run := c.Build(t); true {
 				if r := run(); r.Exit != c.Readable {
 					t.Errorf("readable: %+v", r)
@@ -351,6 +351,7 @@ func TestMergeUnreadRoot(t *testing.T) {
 
 // The lead's recorded dispatch, and the finished cross shard beside the one checked.
 func TestMergeUnreadBeside(t *testing.T) {
+	basetest.Beside(t)
 	f, rec, run := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
 	mergeRecordPut(t, rec, run+"dispatch: "+f.base+"\n")
 	args := []string{f.out, "--gate", "qa", "--lead-range", "-", f.sha}
@@ -388,6 +389,7 @@ func TestMergeUnreadBeside(t *testing.T) {
 
 // Gate 3 is not started on a commit git cannot name, and a step list that cannot be made says so.
 func TestMergeUnreadGate3(t *testing.T) {
+	t.Parallel()
 	for after, says := range []string{"PERSIST-REFUSED: git did not answer", "PERSIST-REFUSED: the records are committed after "} {
 		p := newMergeReviewPersistFx(t)
 		p.ready()
@@ -411,25 +413,30 @@ func TestMergeUnreadGate3(t *testing.T) {
 		{"stat", "/dev/" + mergePathReviews + "s1/1-1-code-review.md", ""}, {"", "", " rev-parse HEAD^{commit} "}, {"", "", " status "},
 	}
 	for _, c := range paths {
-		for run := 0; run < 12; run++ {
-			after, once := run%6, run > 5 // it fails from there on, or that one time
+		t.Run(strings.TrimSpace(c.op+c.path+c.git), func(t *testing.T) {
+			basetest.Beside(t)
 			p := newMergeReviewPersistFx(t)
-			p.ready()
-			hit, git := 0, p.w.Run
-			p.w.FS = mergeUnreadTestFS{p.w.FS, c.op, c.path, after, &hit, "", once}
-			p.w.Run = func(cmd base.Cmd) base.Out {
-				if mergeUnreadTestGit(c.git, cmd) {
-					if hit++; hit == after+1 || hit > after && !once {
-						return base.Out{Exit: 128}
+			w := p.w
+			for run := 0; run < 12; run++ {
+				after, once := run%6, run > 5 // it fails from there on, or that one time
+				p.w = w
+				p.ready() // one project for the rows: this puts back all that a row changes
+				hit, git := 0, p.w.Run
+				p.w.FS = mergeUnreadTestFS{p.w.FS, c.op, c.path, after, &hit, "", once}
+				p.w.Run = func(cmd base.Cmd) base.Out {
+					if mergeUnreadTestGit(c.git, cmd) {
+						if hit++; hit == after+1 || hit > after && !once {
+							return base.Out{Exit: 128}
+						}
 					}
+					return git(cmd)
 				}
-				return git(cmd)
+				r, out := p.run(MergeNextGate3, "1", "--transcript-dir", "t")
+				if hit > after && (strings.Contains(out, "PERSISTED") || strings.Contains(out, "GATE3-STARTED")) || hit == 0 {
+					t.Errorf("%+v, after %d, once %v: %d asked, %+v %q", c, after, once, hit, r, out)
+				}
 			}
-			r, out := p.run(MergeNextGate3, "1", "--transcript-dir", "t")
-			if hit > after && (strings.Contains(out, "PERSISTED") || strings.Contains(out, "GATE3-STARTED")) || hit == 0 {
-				t.Errorf("%+v, after %d, once %v: %d asked, %+v %q", c, after, once, hit, r, out)
-			}
-		}
+		})
 	}
 
 	f, rec, run := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
@@ -480,6 +487,7 @@ func mergeUnreadTestCalledBy(name string) bool {
 
 // What the frozen sha, or the worktree's own copy, holds of a role file and cannot be read is a refusal of its reader.
 func TestMergeUnreadEra(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	r := mergeReviewTestTree{t, w}
 	role := mergeReviewPlaces(mergeReviewRoleDir + "qa.md")[0]

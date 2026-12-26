@@ -1278,6 +1278,15 @@ func TestDecHistRead(t *testing.T) {
 	if _, err := DecHistRead(x.w, req); err == nil || !strings.Contains(err.Error(), HistoryAnswersName) {
 		t.Errorf("an unreadable second history: %v", err)
 	}
+	// An error made here names an odd path quoted, on one line.
+	odd := filepath.Dir(req) + "/odd\nname"
+	os.MkdirAll(odd+"/"+HistoryAnswersName, 0o755)
+	x.put(odd+"/"+HistoryRequestsName, x.get(req))
+	for _, p := range []string{odd + "/none", odd + "/" + HistoryRequestsName} {
+		if _, err := DecHistRead(x.w, p); err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), `odd\nname`) {
+			t.Errorf("%q: %q", p, err)
+		}
+	}
 }
 
 func TestDecEntryStatesAndTokens(t *testing.T) {

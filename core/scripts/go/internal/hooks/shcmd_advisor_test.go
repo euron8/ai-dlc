@@ -128,6 +128,7 @@ func TestShcmdAdvRowsAreAttached(t *testing.T) {
 }
 
 func TestShcmdAdvOwedCallIsRefusedAtOnce(t *testing.T) {
+	basetest.Beside(t)
 	x := tAdvNew(t, tAdvGrant, tAdvMine("git push"))
 	first, _ := x.both(x.bash("git push"))
 	for _, want := range []string{"call the advisor in a message of its own", "This git push is", record.AdvisorConsultTool + " does not clear"} {
@@ -146,6 +147,7 @@ func TestShcmdAdvOwedCallIsRefusedAtOnce(t *testing.T) {
 }
 
 func TestShcmdAdvClearedAndUngatedCallsDoNotWait(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct {
 		name, command string
 		lines         []string
@@ -168,6 +170,7 @@ func TestShcmdAdvClearedAndUngatedCallsDoNotWait(t *testing.T) {
 
 // What cannot be read is no objection, with one line over both phases.
 func TestShcmdAdvUnreadableStatesAreSaidOnce(t *testing.T) {
+	basetest.Beside(t)
 	x := tAdvNew(t, tAdvGrant)
 	for name, change := range map[string]func(p *Payload){
 		"no transcript path": func(p *Payload) { p.TranscriptPath = "" },
@@ -212,6 +215,7 @@ func TestShcmdAdvTeammateIsJudgedOnItsOwnFile(t *testing.T) {
 }
 
 func TestShcmdAdvPushWithoutTheHook(t *testing.T) {
+	basetest.Beside(t)
 	typed := func(skill string) string {
 		return `{"type":"user","message":{"role":"user","content":"<command-message>` + skill + `</command-message>\n<command-name>/` + skill + `</command-name>"}}`
 	}
@@ -276,6 +280,7 @@ func TestShcmdAdvPushWithoutTheHook(t *testing.T) {
 }
 
 func TestShcmdAdvTranscriptWrites(t *testing.T) {
+	basetest.Beside(t)
 	x := tAdvNew(t, tAdvGrant, tAdvTurn("a", tAdvAsked))
 	link := filepath.Join(x.w.Root, "link")
 	if err := os.Symlink(filepath.Dir(x.tr), link); err != nil {
@@ -542,6 +547,7 @@ func TestShcmdAdvUpdateBranch(t *testing.T) {
 }
 
 func TestShcmdAdvPushOfTheStateDirectoryAlone(t *testing.T) {
+	basetest.Beside(t)
 	x := tAdvNew(t, tAdvGrant)
 	x.published()
 	root := x.w.Root
@@ -606,6 +612,7 @@ func (x *tAdvWorld) other(toolUse, gate string) {
 }
 
 func TestShcmdAdvWaitForAnUnseenLine(t *testing.T) {
+	basetest.Beside(t)
 	const alone, overlapped = 15 * time.Second, 300 * time.Second
 	for _, c := range []struct {
 		name     string
@@ -652,6 +659,7 @@ func TestShcmdAdvWaitForAnUnseenLine(t *testing.T) {
 }
 
 func TestShcmdAdvLineLandsDuringTheWait(t *testing.T) {
+	basetest.Beside(t)
 	long := strings.Repeat("x", 3<<20)
 	for _, c := range []struct {
 		name  string
@@ -709,6 +717,7 @@ func TestShcmdAdvMarkGoesWhenTheProcessEnds(t *testing.T) {
 }
 
 func TestShcmdAdvUnavailableWarnsOnce(t *testing.T) {
+	basetest.Beside(t)
 	gone := []string{tAdvGrant, tAdvTurn("a", tAdvAsked, tAdvGone), tAdvTurn("p", tAdvRun("p1", "git push"))}
 	gone = append(gone, tAdvTurns("f", 12)...)
 	for _, there := range []bool{true, false} {
@@ -734,6 +743,7 @@ func TestShcmdAdvUnavailableWarnsOnce(t *testing.T) {
 }
 
 func TestShcmdAdvWindowVariable(t *testing.T) {
+	basetest.Beside(t)
 	lines := []string{tAdvGrant, tAdvTurn("a", tAdvAsked, tAdvRun("p1", "git push")), tAdvMine("git push")}
 	for value, deny := range map[string]bool{"": false, "10": false, "2": false, "1": true, "0": true, "no": false} {
 		x := tAdvNew(t, lines...)
@@ -746,6 +756,7 @@ func TestShcmdAdvWindowVariable(t *testing.T) {
 
 // The steering audit reads the gate's whole line, as the harness records it, as a hold.
 func TestShcmdAdvHoldLineIsCountedByTheAudit(t *testing.T) {
+	basetest.Beside(t)
 	x := tAdvNew(t, tAdvGrant)
 	x.both(x.bash("git push"))
 	line := x.c.Stderr()
@@ -856,6 +867,7 @@ func TestShcmdAdvDeclaresNoPatternOfItsOwn(t *testing.T) {
 
 // No git the advisor guard starts takes its configuration from the caller's variables.
 func TestShcmdAdvGitDropsTheCallersConfiguration(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	asked := 0
 	w.Run = func(c base.Cmd) base.Out {

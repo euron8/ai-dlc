@@ -4,11 +4,14 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 // A story named in another case is not the tracked one, and a path from the root in another case is in no part of
 // the repository: neither as the story asked for nor as a capture the story cites.
 func TestHandoffStoryCase(t *testing.T) {
+	basetest.Beside(t)
 	b := handoffSeed(t, handoffGoPaths[1], "module x\n")
 	root := b.w.Root
 	good := "$ x\nhead: " + b.base + "\n"

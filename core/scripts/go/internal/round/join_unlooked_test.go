@@ -263,7 +263,7 @@ func TestJoinUnlooked(t *testing.T) {
 	})
 	for name, scene := range joinUnlookedScenes {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+			basetest.Beside(t)
 			var w *base.World
 			var run func() base.Result
 			var f *joinUnlookedFS

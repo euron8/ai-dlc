@@ -944,3 +944,27 @@ func TestSprintWritesThroughALinkAndRefusesAnUnreadableView(t *testing.T) {
 		}
 	}
 }
+
+// A sprint number too large to hold is refused; read as the largest one it would name another sprint. A view may hold
+// any number that has a next one.
+func TestSprintStoryNumberTooLarge(t *testing.T) {
+	const largest = "9223372036854775806"
+	x := storyTree(t)
+	view := "sprint: " + largest + "\nstatus: in_progress\n"
+	x.put(implView, view)
+	x.put(planView, view)
+	for _, verb := range []string{SprintCheckVerb, SprintDeriveVerb} {
+		if r, out, errOut := x.run(verb, "--sprint", largest); r.Exit == 2 {
+			t.Errorf("%s, the largest number: exit 2, stdout %q stderr %q", verb, out, errOut)
+		}
+		for _, n := range []string{"9223372036854775808", "99999999999999999999"} {
+			r, out, errOut := x.run(verb, "--sprint", n)
+			if r.Exit != 2 || out != "" || !strings.Contains(errOut, "the sprint number "+n+" is too large") {
+				t.Errorf("%s --sprint %s: exit %d, stdout %q stderr %q", verb, n, r.Exit, out, errOut)
+			}
+		}
+	}
+	if x.get(implView) != view {
+		t.Error("the view changed")
+	}
+}

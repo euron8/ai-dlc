@@ -79,6 +79,7 @@ func TestJoinWritesArgsAndID(t *testing.T) {
 }
 
 func TestJoinWritesVerb(t *testing.T) {
+	basetest.Beside(t)
 	const not = joinWritesNotCovered + "\n"
 	write := func(t *testing.T, w base.World, agent, path, ts string) {
 		t.Helper()

@@ -3,11 +3,14 @@ package checks
 import (
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 // Texts that can be read in two ways are refused, in every file the fold rule reads; each stands beside the
 // ordinary text that is still read.
 func TestSpawnFoldTexts(t *testing.T) {
+	basetest.Beside(t)
 	const now, old, id = "bmad-review", "bmad-review-adversarial-general", "toolu_fold_one"
 	mark := "SKILL_INVOCATION" + "_PROVENANCE"
 	stamp := func(skill, id string) string { return spawnFoldBody(skill, id, spawnFoldTale) }
@@ -75,6 +78,7 @@ func TestSpawnFoldTexts(t *testing.T) {
 
 // A variant record or a route that can be read in two ways never makes a fold not owed.
 func TestSpawnFoldVariantTexts(t *testing.T) {
+	basetest.Beside(t)
 	head := "| Variant | Pipeline Sequence |\n|---|---|\n"
 	for _, c := range []struct {
 		label, snapshot, route string
@@ -168,6 +172,7 @@ func TestSpawnFoldSkillBackslash(t *testing.T) {
 
 // Two rows of one id: every one that is compared has to give a time, and the later one-shot row counts.
 func TestSpawnFoldTwoRows(t *testing.T) {
+	basetest.Beside(t)
 	const adversary, architect = `"role":"adversary","tool_use_id":"toolu_fold_one"`, `"role":"architect","tool_use_id":"toolu_fold_arch"`
 	type row struct{ label, line, rule string }
 	rows := []row{

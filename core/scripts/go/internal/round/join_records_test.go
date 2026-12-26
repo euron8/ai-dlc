@@ -183,6 +183,7 @@ func TestJoinRecordEscalationsCrossOpen(t *testing.T) {
 }
 
 func TestJoinRecordSources(t *testing.T) {
+	basetest.Beside(t)
 	const name = "x-party-repair-p1.md"
 	type world struct {
 		w     base.World

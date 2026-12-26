@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -33,7 +32,10 @@ func sprintRollLook(w base.World, s *SprintSchema, tree string) (views []sprintR
 		if got.Kind != sprintIsAFile {
 			continue
 		}
-		f := sprintParseFile(s, got.Data)
+		f, err := sprintParsed(s, got.Data, got.Path)
+		if err != nil {
+			return nil, nil, err
+		}
 		v := sprintRollView{View: name, Path: p, Raw: got.Data, Text: f.Text,
 			HasSprint: f.HasSprint, Sprint: f.Sprint, HasStatus: f.HasStatus, Status: f.Status}
 		if f.HasSprint {
@@ -82,7 +84,7 @@ func sprintRollLook(w base.World, s *SprintSchema, tree string) (views []sprintR
 // a re-run completes them.
 func SprintRoll(w base.World, args []string) base.Result {
 	vals, ok := sprintArgs(args, map[string]bool{"--sprint": true, "--name": true, "--variant": true, "--intensity": true, "--root": true})
-	target, err := strconv.Atoi(vals["--sprint"])
+	target, err := sprintNumber(vals["--sprint"])
 	if !ok || err != nil || target < 0 || !sprintDigits.MatchString(vals["--sprint"]) {
 		return base.Usage(w, SprintRollVerb)
 	}

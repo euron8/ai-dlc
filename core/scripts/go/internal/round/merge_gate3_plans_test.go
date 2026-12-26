@@ -191,6 +191,7 @@ func TestMergeGate3StartLockLinked(t *testing.T) {
 // A worktree spelled through a link and "..", a sprint directory that is a file, and a zero byte in a plan's sha.
 // Must-not 35, 36
 func TestMergeFreezeOddPlaces(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	f.review(mergeGate3TestQA, "reviewed-sha: "+f.pin+"\n")
 	up := filepath.Dir(f.tree)
@@ -223,6 +224,7 @@ func TestMergeFreezeOddPlaces(t *testing.T) {
 
 // A plan with a zero byte, or named for two gates, is refused wherever the freeze would have passed over it.
 func TestMergeFreezePlanOdd(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	f.review(mergeGate3TestQA, "reviewed-sha: "+f.pin+"\n## Verdict\nPASS\n")
 	f.commit() // records only: every plan that names the worktree is asked

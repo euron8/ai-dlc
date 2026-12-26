@@ -367,6 +367,7 @@ func adjudEntry(head, status, target, auth string) string {
 }
 
 func TestAdjudVerdictBlock(t *testing.T) {
+	basetest.Beside(t)
 	said := `"` + adjudQuote + `" 2030-01-02T02:00:00Z`
 	forged := `"words nobody ever wrote here" 2030-01-02T02:00:00Z`
 	waived := func(id, waiver string) map[string]string {
@@ -611,6 +612,7 @@ func TestAdjudMerge(t *testing.T) {
 }
 
 func TestAdjudMergeRefuses(t *testing.T) {
+	basetest.Beside(t)
 	line := adjudPartLine
 	three, five, six, seven := line("3", "PASS"), line("5", "PASS"), line("6", "PASS"), line("7", "PASS")
 	half := six + seven

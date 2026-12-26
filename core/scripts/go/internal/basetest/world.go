@@ -3,7 +3,6 @@ package basetest
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -122,10 +121,8 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 		ownDirs = append(ownDirs, name+"="+dir)
 	}
 	environ := func() []string { return append(CleanEnv(), ownDirs...) }
-	git := exec.Command("git", "-c", "init.defaultBranch=main", "init", "-q", root)
-	git.Dir, git.Env = root, environ()
-	if out, err := git.CombinedOutput(); err != nil {
-		t.Fatalf("basetest: git init: %v: %s", err, out)
+	if err := initRepo(root); err != nil {
+		t.Fatalf("basetest: %v", err)
 	}
 	layout := base.Distribution
 	marker := "core/skills/ai-dlc"
@@ -163,13 +160,14 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 			t.Errorf("panic at exit: %s", p)
 		}
 	})
+	system := base.OSFS(cwd)
 	w := base.World{
 		Root:   root,
 		Layout: layout,
 		Cwd:    cwd,
 		Pid:    pid,
 		Ppid:   cfg.ppid,
-		FS:     base.OSFS(cwd),
+		FS:     base.FSOver(aboveFS{FS: system, test: filepath.Dir(root)}, system),
 		Run:    base.OSRunExits(cwd, environ, exits),
 		Lock:   base.OSLockExits(pid, alive, exits),
 		Env: func(name string) string {
@@ -200,8 +198,10 @@ func (s stdinReader) Read(p []byte) (int, error) {
 }
 
 // Stub registers a stand-in verb under name until the test ends, in place of any verb that holds the name.
+// The registry is the whole process's, so the test runs alone.
 func Stub(t *testing.T, name string, run func(w base.World, args []string) base.Result) {
 	t.Helper()
+	Alone(t)
 	restore := base.Swap(base.Verb{Name: name, Run: run})
 	t.Cleanup(restore)
 }

@@ -86,6 +86,7 @@ func TestShcmdBudgetTimeouts(t *testing.T) {
 
 // A budget that cannot be read drops the budget's own refusals and no other.
 func TestShcmdBudgetUnreadable(t *testing.T) {
+	basetest.Beside(t)
 	w, c := basetest.World(t)
 	shapes := map[string]string{
 		"waiter": shcmdTestWait + " x &", "repair beat": shcmdTestWait + " " + round.WaitCompleteRepairFlag + " x", "snapshot write": "echo x > " + shcmdTestSnap,

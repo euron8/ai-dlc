@@ -273,10 +273,10 @@ func (r *decRun) loadHists() error {
 	}
 	r.hists = decHists{Any: req != nil || ans != nil}
 	if req != nil {
-		r.hists.Requests = DecHistParse(req, ans, false).Entries
+		r.hists.Requests = decHistAnswers(req, ans, false)
 	}
 	if ans != nil {
-		r.hists.Answers = DecHistParse(ans, req, true).Entries
+		r.hists.Answers = decHistAnswers(ans, req, true)
 	}
 	r.histsOK = true
 	return nil

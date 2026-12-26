@@ -11,7 +11,9 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// The roster poll, the ended teammate's record and the undelivered message, through the hook entry file and the
+const agentJoinEra = "rows are written by the ai-dlc-" + "inflight-row hook"
+
+// The dispatch guard, the In-Flight row, the roster poll, the ended teammate's record and the undelivered message, through the hook entry file and the
 // built program with the rows the units attached. The recorded payloads hold no roster call and no failed
 // message, so those two are built here from the fields the checks read.
 func TestAgentJoinBuiltProgram(t *testing.T) {
@@ -105,6 +107,51 @@ func TestAgentJoinBuiltProgram(t *testing.T) {
 			t.Errorf("the flow log after success %v: %q", ok, got)
 		}
 	}
+	// Dispatches: a refused one leaves no row, a corrected one goes out whole with its row, and one with nothing to
+	// correct is not answered.
+	put(filepath.Join(dir, "core", "skills", "ai-"+"dlc", "steps", "_gate-procedures.md"), agentJoinEra)
+	put(filepath.Join(dir, ".claude", ".ai-dlc-version"), "1")
+	put(filepath.Join(dir, ".claude", "settings.json"), `{"aiDlcModels":{"sonnet":"m-sonnet"},"aiDlcRoles":{"dev":{"model":"sonnet"},"adversary":{"model":"sonnet"}}}`)
+	for _, role := range []string{"dev", "adversary"} {
+		put(filepath.Join(dir, ".claude", "team-roles", role+".md"), "# "+role)
+	}
+	put(record.InflightSnapshotPath(w), "- sprint_id: 7", "", "## In-Flight Teammates", "| agent | role | deliverable | dispatched-at | status |", "|---|---|---|---|---|")
+	call := func(id, role, more, model string) map[string]any {
+		return map[string]any{"tool_name": "Agent", "tool_use_id": id, "tool_input": map[string]any{
+			"prompt": "Read ./.claude/team-roles/" + role + ".md first.\nDeliverable: out/x.md" + more, "model": model, "keep": 1.5}}
+	}
+	if out := ask("PreToolUse", call("toolu_D1", "adversary", "\nshard: none (it is small)", "sonnet")); !strings.Contains(out, `"permissionDecision":"deny"`) {
+		t.Errorf("an invented shard exception: %q", out)
+	}
+	if got := read(record.SpawnLedgerPath(w)); got != "" {
+		t.Errorf("the ledger after a refused dispatch: %q", got)
+	}
+	if out := ask("PreToolUse", call("toolu_D2", "dev", "", "opus")); !strings.Contains(out, `"permissionDecision":"allow"`) ||
+		!strings.Contains(out, `"model":"sonnet"`) || !strings.Contains(out, `"keep":1.5`) {
+		t.Errorf("a dispatch on another model: %q", out)
+	}
+	if out := ask("PreToolUse", call("toolu_D3", "dev", "", "sonnet")); out != "{}\n" {
+		t.Errorf("a dispatch with nothing to correct: %q", out)
+	}
+	if got := read(record.SpawnLedgerPath(w)); strings.Count(got, "\n") != 2 || strings.Count(got, `"tool_use_id":"toolu_D2"`) != 1 || strings.Count(got, `"tool_use_id":"toolu_D3"`) != 1 {
+		t.Errorf("the ledger after two dispatches that run: %q", got)
+	}
+
+	// The In-Flight row: its writer refuses while no package registers the budget check it asks, and the lead is told.
+	before := read(record.InflightSnapshotPath(w))
+	launched := call("toolu_D3", "dev", "", "sonnet")
+	launched["tool_response"] = map[string]any{"status": "async_launched", "agentId": "a3"}
+	if out := ask("PostToolUse", launched); !strings.Contains(out, "do NOT re-dispatch it") || !strings.Contains(out, "a3 toolu_D3 | dev | out/x.md | ") || !strings.Contains(out, "check artifact-budget") {
+		t.Errorf("a dispatch in the background: %q", out)
+	}
+	if got := read(record.InflightSnapshotPath(w)); got != before {
+		t.Errorf("the snapshot after a refused row: %q", got)
+	}
+	if out := ask("PostToolUse", map[string]any{"tool_name": "Agent", "tool_use_id": "toolu_D3", "tool_input": map[string]any{"prompt": "x"},
+		"tool_response": map[string]any{"status": "error"}}); out != "{}\n" {
+		t.Errorf("a dispatch that failed: %q", out)
+	}
+
 	if fp.tr.builds() != 1 {
 		t.Errorf("the program was built %d times for one source", fp.tr.builds())
 	}

@@ -80,6 +80,7 @@ func joinCovTestPart(edits []string) string {
 // Must-not 1-8, 19: every round of the writer tables through the whole join. A round that is refused writes
 // nothing; one that is joined names its folds, its aliases and its re-runs.
 func TestJoinCovWriterRounds(t *testing.T) {
+	basetest.Beside(t)
 	for _, table := range []struct {
 		name   string
 		rounds []joinWrTestRound
@@ -206,6 +207,7 @@ func TestJoinCovUntil(t *testing.T) {
 
 // Must-not 17: round 2 over round 1's record.
 func TestJoinCovRoundCommit(t *testing.T) {
+	basetest.Beside(t)
 	const uncommitted = "round 2 cannot join: round 1's accepted repair record stories-repair-p1.md is uncommitted ("
 	scene := func(t *testing.T, era bool) (s *joinTestScene, two string, git *joinSeatScene, join func() (base.Result, string, string)) {
 		s = joinTestNew(t)
@@ -299,6 +301,7 @@ func TestJoinCovPlanNotWritten(t *testing.T) {
 
 // Must-not 10-12, 35, 45: one part, asked of the part check and of the join.
 func TestJoinCovPartAndJoin(t *testing.T) {
+	basetest.Beside(t)
 	drop := func(l string) string { return strings.Replace(joinPartTestGood, l+"\n", "", 1) }
 	swap := func(old, now string) string { return strings.Replace(joinPartTestGood, old, now, 1) }
 	second := func(l string) string { return "### F-2 MAJOR another\n" + l + "\n" + joinPartTestGood }
@@ -453,6 +456,7 @@ func TestJoinCovPartSeal(t *testing.T) {
 
 // Must-not 14, 15: a party round's sources and the seats they name.
 func TestJoinCovParty(t *testing.T) {
+	basetest.Beside(t)
 	from := func(source string) string {
 		return strings.Replace(joinPartTestGood, "- disposition", "- source: "+source+"\n- disposition", 1)
 	}

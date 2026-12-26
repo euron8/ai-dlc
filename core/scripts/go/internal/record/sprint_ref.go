@@ -157,7 +157,8 @@ func (r *sprintRef) view() (f SprintFile, found bool, err error) {
 	if err != nil {
 		return f, false, err
 	}
-	return sprintParseFile(r.s, objs[0].Data), true, nil
+	f, err = sprintParsed(r.s, objs[0].Data, rel+" at "+sprintShort(r.full))
+	return f, err == nil, err
 }
 
 // listable reads the view at the commit for the readers that need its entries: a view that is not tracked,
@@ -211,7 +212,8 @@ func SprintStoriesAt(w base.World, tree, ref string) ([]SprintStory, error) {
 }
 
 // SprintStoryStatusAt reads one story's status and its entry's status from a commit. The story half is
-// answered even when the view half gives no answer; an error is only a ref or a git that failed.
+// answered even when the view half gives no answer; an error is a ref or a git that
+// failed, or a view with a sprint number that cannot be read.
 func SprintStoryStatusAt(w base.World, tree, ref, story string) (SprintStoryAt, error) {
 	var at SprintStoryAt
 	r, err := sprintRefOpen(w, tree, ref)
@@ -298,7 +300,11 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 	for i, o := range objs {
 		reads := "none"
 		if o.Kind == "blob" {
-			if f := sprintParseFile(r.s, o.Data); f.HasSprint {
+			f, err := sprintParsed(r.s, o.Data, viewRel+" at "+labels[i]+sprintShort(strings.SplitN(ends[i], ":", 2)[0]))
+			if err != nil {
+				return h, err
+			}
+			if f.HasSprint {
 				if f.Sprint == sprint {
 					continue
 				}
@@ -398,7 +404,10 @@ func SprintViewHistory(w base.World, tree, ref, baseRef string, sprint int, stor
 		if pv[0].Kind != "blob" {
 			break
 		}
-		pf := sprintParseFile(r.s, pv[0].Data)
+		pf, err := sprintParsed(r.s, pv[0].Data, viewRel+" at the parent of "+sprintShort(h.Since))
+		if err != nil {
+			return h, err
+		}
 		if !pf.HasSprint || pf.Sprint == sprint {
 			break
 		}

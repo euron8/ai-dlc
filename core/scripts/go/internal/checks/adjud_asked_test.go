@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -32,6 +33,7 @@ func checksOtherCase(t *testing.T, w base.World, path, part string) string {
 
 // A write in the window counts by whatever name its row gives the file.
 func TestAdjudCarryWrittenByAnotherName(t *testing.T) {
+	basetest.Beside(t)
 	const at = "notes/plan-4/a.md"
 	for name, row := range map[string]func(a adjudTree) (root, path string){
 		"as listed":        func(a adjudTree) (string, string) { return a.w.Root, at },

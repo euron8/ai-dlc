@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 // mergeReviewSerialText is a sound serial review of the fixture's gate.
@@ -37,6 +39,7 @@ func (f *mergeReviewMainFx) check(name, file, want string, more ...string) {
 
 // Must-not 17, 21, 22, 23, 28: the rules of the file alone, under both gates.
 func TestMergeCheckSerialFile(t *testing.T) {
+	basetest.Beside(t)
 	for _, gate := range []string{"code-review", "qa"} {
 		f, record, run := mergeReviewSerialFx(t, gate, mergeReviewMainInstall(), nil)
 		// With no range the run is looked for at the commit the file's own repository stands on.
@@ -77,6 +80,7 @@ func TestMergeCheckSerialFile(t *testing.T) {
 
 // Must-not 28, 29, 32: the seat's own range and the lead's, with a dispatch record and without.
 func TestMergeCheckSerialRanges(t *testing.T) {
+	basetest.Beside(t)
 	f, record, run := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
 	sound := mergeReviewSerialText(f)
 	seat, lead := []string{"--range", f.base, f.sha}, []string{"--lead-range", "-", f.sha}
@@ -134,6 +138,7 @@ func TestMergeCheckSerialRanges(t *testing.T) {
 // Must-not 27, 41: the installed role file holds a review and never lets it off; under a recorded dispatch the role
 // file at the dispatch sha decides alone, and a replaced one is not followed.
 func TestMergeCheckSerialEras(t *testing.T) {
+	basetest.Beside(t)
 	role := mergeReviewPlaces(mergeReviewRoleDir + mergeEraQA)[0]
 	none := mergeReviewMainInstall()
 	none[role] = strings.Replace(none[role], mergeRecordHeldRole, "", 1)
@@ -187,6 +192,7 @@ func TestMergeCheckSerialEras(t *testing.T) {
 
 // Must-not 25: a claim over the seat's own range is decided from the base the story's first gate used.
 func TestMergeCheckSerialBase(t *testing.T) {
+	basetest.Beside(t)
 	f, _, _ := mergeReviewSerialFx(t, "qa", mergeReviewMainInstall(), nil)
 	a := mergeReviewCanonAsk{File: "r.md", Owner: mergeReviewSerialOwner, Repo: f.w.Root, Base: f.sha, Frozen: f.base, Story: "docs" + "/x.md"}
 	mergeReviewTestRefused(t, "the ends the wrong way round", mergeReviewCanonExempt(f.w, a, &mergeReviewBind{ask: a}, "none, x"), "is not an ancestor of")

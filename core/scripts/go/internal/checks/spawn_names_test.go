@@ -5,11 +5,13 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 // A remedy that names its target by name clears nothing when another violating row's name cannot be told from
 // it, and it names its target in plain ASCII.
 func TestSpawnRemedyNames(t *testing.T) {
+	basetest.Beside(t)
 	bad := func(name, id string) string {
 		return `{"name":"` + name + `","role":"qa","tool_use_id":"` + id + `","shard":"invalid-exception"}`
 	}

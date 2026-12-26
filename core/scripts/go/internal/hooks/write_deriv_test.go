@@ -407,6 +407,7 @@ func TestWriteDerivLane(t *testing.T) {
 	b.put(part, sound+"prose\n")
 	writeDerivQuiet(t, "no lane test, a pair not touched", b.check(writeDerivPayload(t, "Edit", map[string]any{"file_path": b.path(part), "new_string": "prose"})))
 
+	basetest.Alone(t)
 	old := writeDerivLane
 	t.Cleanup(func() { writeDerivLane = old })
 	asked, lane := "", kept

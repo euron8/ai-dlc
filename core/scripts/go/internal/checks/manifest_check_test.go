@@ -56,6 +56,7 @@ func manifestRules(r base.Result) string {
 const manifestStep = "steps/gate-validation.md"
 
 func TestManifestResolves(t *testing.T) {
+	basetest.Beside(t)
 	good := manifestGate(manifestRows, "1", "2", "5")
 	marker := func(types string) string { return "\n<!-- GATE_TYPES:" + types + "-->\n" }
 	// One group per rule: the offender and the nearest text that is none.

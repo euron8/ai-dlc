@@ -80,7 +80,9 @@ func sprintStorySetupOf(w base.World, vals map[string]string) (sprintStorySetup,
 	}
 	st.Ask = sprintStoryAsk{Tree: st.Tree, Story: vals["--story"], RequireDone: vals["--require-done"] != ""}
 	if v, given := vals["--sprint"]; given {
-		st.Ask.Sprint, _ = strconv.Atoi(v)
+		if st.Ask.Sprint, err = strconv.Atoi(v); err != nil {
+			return st, sprintBroken("the sprint number %s is too large", v)
+		}
 	} else {
 		n, has, err := sprintOnDisk(w, st.S, st.Tree)
 		if err != nil {

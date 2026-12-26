@@ -24,6 +24,7 @@ func m1dBash(t *testing.T, w base.World, locale, text string) int {
 
 // Words are split where bash splits them: each text is run by bash, whose exit is the count of words.
 func TestShellWordsBesideBash(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	want := map[string]int{" ": 2, "\t": 2, " \t ": 2}
 	for _, b := range m1dNoBlanks {
@@ -73,6 +74,7 @@ func TestShellRawKeepsTheWord(t *testing.T) {
 // Where a heredoc ends when its lines end in a carriage return: the last command of each text is exit 7, and
 // bash's exit says whether that line was a command or text of the body.
 func TestShellHeredocBesideBash(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	for _, c := range []struct {
 		name, text string

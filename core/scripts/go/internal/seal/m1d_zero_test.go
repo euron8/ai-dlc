@@ -10,6 +10,7 @@ import (
 // Only a space and a tab are blank in a line: every other byte is text. The shell program's own function
 // hashes the same bodies, under both locales.
 func TestBlankIsSpaceAndTab(t *testing.T) {
+	basetest.Beside(t)
 	const marker = seatMarker + "x sha=1"
 	cases := []struct{ name, text, last, body string }{
 		{"control", "a\n" + marker + "\n", marker, "a\n"},

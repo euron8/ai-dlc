@@ -317,6 +317,7 @@ func (s *joinSubjTestScene) plan(lane string) string {
 }
 
 func TestJoinSubjRound(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct {
 		name string
 		opts []basetest.Option
@@ -372,6 +373,7 @@ func TestJoinSubjRound(t *testing.T) {
 }
 
 func TestJoinSubjNamedRounds(t *testing.T) {
+	basetest.Beside(t)
 	seats := record.OutputName + "/party-mode/s7"
 	t.Run("a party round", func(t *testing.T) {
 		s := joinSubjTestNew(t, joinSubjTestSetup{name: "requirements-party-repair", pass: "party"})
@@ -416,6 +418,7 @@ func TestJoinSubjNamedRounds(t *testing.T) {
 }
 
 func TestJoinSubjWrites(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{specSame: true})
 	s.repaired("")
 	s.wrote("a9", record.OutputName+"/specs/s7/other/notes.md") // another agent's file is not the round's
@@ -443,6 +446,7 @@ func TestJoinSubjWrites(t *testing.T) {
 }
 
 func TestJoinSubjSplitRefusals(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{})
 	s.repaired("")
 	at, mf := s.dir()+"/.subject", s.read(joinSubjTestMF)
@@ -483,6 +487,7 @@ func TestJoinSubjSplitRefusals(t *testing.T) {
 
 // A repair directory split from another sprint's subject is not this sprint's.
 func TestJoinSubjOtherSprint(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{})
 	s.put(record.OutputName+"/specs/s8/k/SPEC.md", "# Spec of the next sprint\n")
 	s.put(joinSubjTestPlan+"/s8/x", "")
@@ -495,6 +500,7 @@ func TestJoinSubjOtherSprint(t *testing.T) {
 }
 
 func TestJoinSubjSpec(t *testing.T) {
+	basetest.Beside(t)
 	t.Run("the split gave the spec no part", func(t *testing.T) {
 		s := joinSubjTestNew(t, joinSubjTestSetup{specSame: true})
 		s.repaired("")
@@ -519,6 +525,7 @@ func TestJoinSubjSpec(t *testing.T) {
 }
 
 func TestJoinSubjLanes(t *testing.T) {
+	basetest.Beside(t)
 	t.Run("a cite the repair moved joins two files", func(t *testing.T) {
 		s := joinSubjTestNew(t, joinSubjTestSetup{})
 		at := 0
@@ -564,6 +571,7 @@ func TestJoinSubjLanes(t *testing.T) {
 
 // A file with no pre-repair copy leaves the worklist unassessed: every file is one lane, and the lane is told.
 func TestJoinSubjUnassessed(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{})
 	s.repaired("")
 	if err := s.w.FS.Remove(s.at(s.dir() + "/.before/SPEC")); err != nil {
@@ -578,6 +586,7 @@ func TestJoinSubjUnassessed(t *testing.T) {
 
 // A round whose every entry is escalated has no writer and changes no file, and is joined.
 func TestJoinSubjAllEscalated(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{specSame: true})
 	s.wrote("a9", record.OutputName+"/specs/s7/other/notes.md")
 	for i, c := range s.copies() {
@@ -599,6 +608,7 @@ func TestJoinSubjAllEscalated(t *testing.T) {
 
 // A sectioned file that is no longer the text that was split is not assembled over, and no record is written.
 func TestJoinSubjAssemblyRefused(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{})
 	s.repaired("")
 	s.change(joinSubjTestPRD, "requirement 5.01 says", "requirement 5.01 really says")
@@ -614,6 +624,7 @@ func TestJoinSubjAssemblyRefused(t *testing.T) {
 
 // Two files cut into sections: one assembler line for each, in the split's order.
 func TestJoinSubjTwoSectioned(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{four: true, brief: true, specSame: true})
 	for i, c := range s.copies() {
 		agent, name := fmt.Sprintf("a%d", i+1), fmt.Sprintf("%d.md", i+1)
@@ -642,6 +653,7 @@ func TestJoinSubjTwoSectioned(t *testing.T) {
 
 // No file cut: nothing is assembled, and the record's one assembler line is empty.
 func TestJoinSubjNoneSectioned(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{flat: true})
 	s.edits("a1", joinSubjTestSpec, "said once and said in full here", "said twice")
 	s.part("1.md", joinSubjTestEntry("F-1", "repaired", joinSubjTestSpec, ""))
@@ -659,6 +671,7 @@ func TestJoinSubjNoneSectioned(t *testing.T) {
 
 // A subject file that is gone refuses the join before any other file is assembled.
 func TestJoinSubjFileGone(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{})
 	s.repaired("")
 	if err := s.w.FS.Remove(s.at(joinSubjTestSpec)); err != nil {
@@ -670,6 +683,7 @@ func TestJoinSubjFileGone(t *testing.T) {
 // The state directory may be a link: a section copy is the ledger's file whichever way its path is spelled, so a
 // written copy no part cites refuses the join, and a cited one is joined.
 func TestJoinSubjLinkedState(t *testing.T) {
+	basetest.Beside(t)
 	s := joinSubjTestNew(t, joinSubjTestSetup{linked: true})
 	ledger := func(copy string) string {
 		rest, ok := strings.CutPrefix(copy, joinSubjTestLinked+"/")

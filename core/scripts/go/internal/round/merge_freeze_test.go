@@ -179,6 +179,7 @@ func TestMergeFreezeReadsUnknown(t *testing.T) {
 
 // Must-not 35, 36: what freeze-check refuses before it reads a diff.
 func TestMergeFreezeCheckRefuses(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	want := func(name string, exit int, text string, args ...string) {
 		t.Helper()
@@ -205,6 +206,7 @@ func TestMergeFreezeCheckRefuses(t *testing.T) {
 
 // Must-not 35, 36, 38: a story's own answers.
 func TestMergeFreezeStory(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	want := func(name, freeze string, exit int, texts ...string) base.Result {
 		t.Helper()
@@ -278,6 +280,7 @@ func TestMergeFreezeStory(t *testing.T) {
 
 // Must-not 35: plans and records that cannot be read hold no freeze.
 func TestMergeFreezeClosed(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	f.review("1-1-qa-validation", "reviewed-sha: "+f.pin+"\n")
 	f.commit()
@@ -326,6 +329,7 @@ func (f *mergeFreezeFx) eachPlan(path string, ask func(state string)) {
 
 // Must-not 35, 36: a plan that is there and cannot be read is no plan without values.
 func TestMergeFreezePlanClosed(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeFreezeFx(t, "dev")
 	f.review("1-1-qa-validation", "reviewed-sha: "+f.pin+"\n")
 	f.commit()

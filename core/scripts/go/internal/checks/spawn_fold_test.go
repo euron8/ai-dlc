@@ -90,6 +90,7 @@ func spawnFoldStatus() string {
 
 // Must-not 41, the dispatches: each fold one change away from the one that passes.
 func TestSpawnFoldJudge(t *testing.T) {
+	basetest.Beside(t)
 	full := spawnFoldArgs("--variant", "full")
 	if got, c := spawnFoldRun(t, spawnFoldGood(), full); got.Exit != 0 || got.Values["outcome"] != SpawnOutcomePass || got.Status != "" {
 		t.Fatalf("control: %+v %q", got, c.Stderr())

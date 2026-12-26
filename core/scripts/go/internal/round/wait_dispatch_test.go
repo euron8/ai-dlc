@@ -28,8 +28,14 @@ type waitDispatchScene struct {
 
 func waitDispatchNew(t *testing.T) *waitDispatchScene {
 	t.Helper()
-	s := &waitDispatchScene{t: t, home: t.TempDir()}
-	s.w, s.c = basetest.World(t)
+	w, c := basetest.World(t)
+	return waitDispatchIn(t, w, c)
+}
+
+// waitDispatchIn is a scene in a project that is there, with a home directory of its own.
+func waitDispatchIn(t *testing.T, w base.World, c *basetest.Control) *waitDispatchScene {
+	t.Helper()
+	s := &waitDispatchScene{t: t, w: w, c: c, home: t.TempDir()}
 	s.w.Sleep = func(time.Duration) { t.Error("slept") }
 	s.w.Lock = func(base.LockSpec) (func(), error) {
 		t.Error("asked for a lock")
@@ -117,7 +123,7 @@ func (s *waitDispatchScene) want(what, id, ledger, ts, cause string, fault bool)
 	if got != cause || d.Found != (cause == "") || d.TS != ts || d.Fault != fault || d.ID != id {
 		s.t.Errorf("%s: %+v cause %q, want ts %q cause %q fault %v", what, d, got, ts, cause, fault)
 	}
-	if (d.Why == "" || d.Remedy == "") != d.Found || strings.ContainsAny(d.Why+d.Remedy, "\n\r") || d.Found != (d.Epoch > 0) {
+	if d.Cause != got || (d.Why == "" || d.Remedy == "") != d.Found || strings.ContainsAny(d.Why+d.Remedy, "\n\r") || d.Found != (d.Epoch > 0) {
 		s.t.Errorf("%s: %+v", what, d)
 	}
 }
@@ -196,7 +202,7 @@ func TestWaitDispatchLedgerFile(t *testing.T) {
 func TestWaitDispatchAgentID(t *testing.T) {
 	s := waitDispatchNew(t)
 	s.ledger(waitDispatchRowText("toolu_a", "", waitDispatchTS1))
-	s.want("no transcript of this session", "abc123", "", "", WaitDispatchCauseTranscript, true)
+	s.want("no transcript of this session", "abc123", "", "", WaitDispatchCauseNoSession, true)
 	s.put(s.lead, "{}\n")
 	s.want("a session with no teammate", "abc123", "", "", WaitDispatchCauseNoAgent, false)
 	s.meta("bad", "{")
@@ -205,15 +211,14 @@ func TestWaitDispatchAgentID(t *testing.T) {
 	s.meta("blank", `{"toolUseId": "toolu_a"}`)
 	s.meta("gone", `{"toolUseId":"toolu_gone"}`)
 	s.want("the agent id", "abc123", "", waitDispatchTS1, "", false)
-	s.want("in another case", "ABC123", "", "", WaitDispatchCauseNoAgent, false)
 	s.want("the start of one", "abc12", "", "", WaitDispatchCauseNoAgent, false)
-	s.want("a named teammate's", "named", "", "", WaitDispatchCauseNoToolUse, false)
-	s.want("a key spelled with a blank", "blank", "", "", WaitDispatchCauseNoToolUse, false)
+	s.want("a named teammate's", "named", "", "", WaitDispatchCauseNamed, false)
+	s.want("a key spelled with a blank", "blank", "", "", WaitDispatchCauseMetaFile, false)
 	s.want("a dispatch with no row", "gone", "", "", WaitDispatchCauseNoRow, false)
 	s.meta("nul", "{\"toolUseId\":\"toolu_a\"}\x00")
-	s.want("a meta file that is no text", "nul", "", "", WaitDispatchCauseTranscript, true)
+	s.want("a meta file that is no text", "nul", "", "", WaitDispatchCauseMetaFile, true)
 	s.c.SetEnv(waitDispatchSessionEnv, "")
-	s.want("no session", "abc123", "", "", WaitDispatchCauseTranscript, true)
+	s.want("no session", "abc123", "", "", WaitDispatchCauseNoSession, true)
 	s.want("no session, the tool-use id", "toolu_a", "", waitDispatchTS1, "", false)
 }
 

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // StatefileMalformed is wrapped by the error of a reader whose file is there, could be read, and does not say
@@ -53,8 +55,18 @@ func StatefileSchemaParse(data []byte) (StatefileSchema, error) {
 	bad := func(format string, args ...any) (StatefileSchema, error) {
 		return StatefileSchema{}, fmt.Errorf("%w: %s", StatefileMalformed, fmt.Sprintf(format, args...))
 	}
+	if !utf8.Valid(data) {
+		return bad("it is not UTF-8")
+	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return bad("%v", err)
+	}
+	var whole any
+	if err := json.Unmarshal(data, &whole); err != nil {
+		return bad("%v", err)
+	}
+	if key := statefileMiscased(whole); key != "" {
+		return bad("the key %q is a declared one in other letters", key)
 	}
 	switch {
 	case raw.Root == "" || strings.Contains(raw.Root, "/"):
@@ -106,4 +118,41 @@ func StatefileSchemaParse(data []byte) (StatefileSchema, error) {
 		s.Entries = append(s.Entries, StatefileEntry{Path: o.Pattern, Ignore: o.Pattern, Reason: o.Reason})
 	}
 	return s, nil
+}
+
+var statefileKeys = []string{"root", "block_begin", "block_end", "out_of_root", "pattern", "paths", "name", "transient",
+	"producer", "ignore", "reason", "ledgers"}
+
+// statefileMiscased is a key anywhere in the document that differs from a declared one in letter case alone, or "".
+// The decoder takes such a key for the declared one, and every other reader of the file does not.
+func statefileMiscased(node any) string {
+	switch n := node.(type) {
+	case map[string]any:
+		for k, v := range n {
+			low := strings.Map(func(r rune) rune {
+				switch {
+				case r >= 'A' && r <= 'Z':
+					return r + 'a' - 'A'
+				case r == '\u212a': // the two letters outside ASCII the decoder folds into it
+					return 'k'
+				case r == '\u017f':
+					return 's'
+				}
+				return r
+			}, k)
+			if low != k && slices.Contains(statefileKeys, low) {
+				return k
+			}
+			if in := statefileMiscased(v); in != "" {
+				return in
+			}
+		}
+	case []any:
+		for _, v := range n {
+			if in := statefileMiscased(v); in != "" {
+				return in
+			}
+		}
+	}
+	return ""
 }

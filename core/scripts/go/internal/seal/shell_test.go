@@ -61,6 +61,7 @@ var tTS = regexp.MustCompile(`"ts":"[^"]*"`)
 func tNoTS(line string) string { return tTS.ReplaceAllString(line, `"ts":""`) }
 
 func TestAgainstShell(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	lib := tShell(t, w, "scripts", "content-seal")
 	state := tState(w)

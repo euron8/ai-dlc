@@ -34,6 +34,7 @@ func convTestGit(t *testing.T, w base.World, dir, at string, args ...string) {
 
 // Must-not 7, 41.
 func TestConvEraResolve(t *testing.T) {
+	basetest.Beside(t)
 	const token = ConvEraToken
 	w, _ := basetest.World(t, basetest.Installed())
 	pass := w.Root + "/st/s1/x-adversarial-p1.md"
@@ -106,6 +107,7 @@ func TestConvEraResolve(t *testing.T) {
 
 // Must-not 7: a sentence that arrives by a merge is dated by the merge, not by the commit on the merged branch.
 func TestConvEraResolveMerged(t *testing.T) {
+	basetest.Beside(t)
 	w, _ := basetest.World(t)
 	pass, book := w.Root+"/st/x-adversarial-p1.md", w.Root+"/"+convEraRulebook
 	convTestWrite(t, w, pass, "x\n")

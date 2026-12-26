@@ -55,7 +55,11 @@ func waitLeaseTestText(until int64, pid int) string {
 func waitLeaseTestSibling(t *testing.T, w base.World, c *basetest.Control, pid int) int64 {
 	t.Helper()
 	until := w.Now().Unix() + 25
-	waitLeaseTestPut(t, waitLeaseTestReg(w, pid), strconv.FormatInt(until, 10))
+	path := waitLeaseTestReg(w, pid)
+	waitLeaseTestPut(t, path, strconv.FormatInt(until, 10))
+	if err := os.Chtimes(path, w.Now(), w.Now()); err != nil { // written now by the test's clock, however late it is
+		t.Fatal(err)
+	}
 	c.SetAlive(pid, w.Now().Add(-time.Minute))
 	return until
 }
@@ -128,6 +132,7 @@ func TestWaitLeaseEndsThroughAtExit(t *testing.T) {
 }
 
 func TestWaitLeaseFoundOnStamp(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range []struct {
 		what string
 		pid  string // what follows the second in the lease found; "" for a lease of one field

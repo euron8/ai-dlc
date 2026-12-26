@@ -51,6 +51,7 @@ func TestMergeSpelledDocument(t *testing.T) {
 }
 
 func TestMergeSpelledCheckShard(t *testing.T) {
+	basetest.Beside(t)
 	for _, gate := range []string{"code-review", "qa"} {
 		f := newMergeReviewMainFx(t, gate, 2, mergeReviewMainInstall(), nil)
 		f.sealed = false
@@ -110,6 +111,7 @@ func TestMergeSpelledClosed(t *testing.T) {
 }
 
 func TestMergeSpelledOutInside(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeReviewMainFx(t, "code-review", 2, mergeReviewMainInstall(), nil)
 	f.put()
 	res, out := f.run(MergeReview, f.dir, "--gate", "code-review", "--out", mergeSpelledTestAlt(t, f.dir, "/shards/", "/Shards/")+"/"+filepath.Base(f.out))
@@ -146,6 +148,7 @@ func TestMergeSpelledLetters(t *testing.T) {
 }
 
 func TestMergeSpelledEraUnread(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct {
 		kind   string
 		legacy bool   // the rule was never committed, and the shards are the narrowed set
@@ -249,6 +252,7 @@ func TestMergeSpelledSubjectFile(t *testing.T) {
 
 // The subject's root is one directory however the path above it is spelled.
 func TestMergeSpelledSubjectRoot(t *testing.T) {
+	basetest.Beside(t)
 	s := mergeSpelledTestScene(t, mergeAdvDeriveSubject, nil)
 	alt := mergeSpelledTestAlt(t, s.w.Root, "TestMerge", "testmerge")
 	for _, root := range []string{s.w.Root, alt} {

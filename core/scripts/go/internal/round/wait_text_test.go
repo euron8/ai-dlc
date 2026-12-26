@@ -32,6 +32,7 @@ var waitTextRows = []struct {
 
 // A sealed marker closes a file that is text, and no other; without a completing wait the bytes do not matter.
 func TestWaitTextThatIsNoneIsNotClosed(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range waitTextRows {
 		for _, token := range []string{WaitSeatToken, WaitRepairToken} {
 			w, _ := waitDeliverTestWorld(t)
@@ -59,6 +60,7 @@ func TestWaitTextThatIsNoneIsNotClosed(t *testing.T) {
 }
 
 func TestWaitTextThatIsNoneIsNotMarked(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range waitTextRows {
 		for _, args := range [][]string{{"a.md", "adv", "s1", "1", "findings=0"}, {WaitMarkRepairFlag, "a.md", "1"}} {
 			w, _ := waitDeliverTestWorld(t)
@@ -90,6 +92,7 @@ func TestWaitTextThatIsNoneIsNotMarked(t *testing.T) {
 
 // A record that holds a NUL byte is one that cannot be read, and not a 0.
 func TestWaitTextRecordWithANul(t *testing.T) {
+	basetest.Beside(t)
 	for _, ext := range []string{"", waitBeatBoundExt, waitBeatGrantsExt, waitJoinedSinceExt, "shared"} {
 		for _, text := range []string{"6", "6\x00", "\x006"} {
 			b := waitBeatNew(t)
@@ -128,6 +131,7 @@ func (f waitTextSlowFS) Stat(path string) (base.Info, error) {
 
 // A wait ends however long its looks take: a first look as long as the whole beat is counted all the same.
 func TestWaitBeatOfSlowLooksEnds(t *testing.T) {
+	basetest.Beside(t)
 	for _, slow := range []time.Duration{0, time.Second, time.Minute} {
 		b := waitBeatNew(t)
 		b.c.SetEnv(waitBeatQuantumEnv, "11")
@@ -149,6 +153,7 @@ func TestWaitBeatOfSlowLooksEnds(t *testing.T) {
 
 // One reading of a count or of the extensions that fails, wherever it falls, never makes them less.
 func TestWaitBeatOneFailedReadOfACount(t *testing.T) {
+	basetest.Beside(t)
 	refused, ran := 0, 0
 	for _, ext := range []string{"", waitBeatGrantsExt} {
 		for nth := 1; nth <= 9; nth++ {
@@ -190,6 +195,7 @@ func TestWaitBeatOneFailedReadOfACount(t *testing.T) {
 
 // A wait whose extensions are used up gets no other when their record cannot be read, whichever reading fails.
 func TestWaitBeatOneFailedReadOfTheExtensions(t *testing.T) {
+	basetest.Beside(t)
 	failed := 0
 	for _, had := range []string{"3", "6"} {
 		for nth := 0; nth <= 5; nth++ {
@@ -228,6 +234,7 @@ func TestWaitBeatOneFailedReadOfTheExtensions(t *testing.T) {
 
 // A refused call leaves alone the join of a path that another wait has delivered, or gone on with, meanwhile.
 func TestWaitBeatRefusedLeavesAnothersJoin(t *testing.T) {
+	basetest.Beside(t)
 	for _, at := range []string{"before the beat", "at its charge"} {
 		for _, other := range []string{"none", "delivered", "goes on"} {
 			b := waitBeatNew(t)
@@ -273,6 +280,7 @@ func TestWaitBeatRefusedLeavesAnothersJoin(t *testing.T) {
 
 // Transcripts that cannot be read are named, and are not the same as none.
 func TestWaitTranscriptsThatCannotBeRead(t *testing.T) {
+	basetest.Beside(t)
 	for _, tc := range []struct {
 		name string
 		at   func(b *waitBeatTest) string
@@ -312,6 +320,7 @@ func TestWaitTranscriptsThatCannotBeRead(t *testing.T) {
 
 // A path with a line end in it cannot stand on a line, and is not marked.
 func TestWaitMarkPathWithALineEnd(t *testing.T) {
+	basetest.Beside(t)
 	for dir, exit := range map[string]int{"plain": 0, "plain\n": 2, "pl\nain": 2, "1-code-review-0123456789a\n": 2} {
 		for _, args := range [][]string{{WaitMarkRepairFlag, dir + "/a.md", "1"}, {dir + "/a.md", "adv", "s1", "1", "findings=0"}} {
 			w, _ := waitDeliverTestWorld(t)
@@ -325,6 +334,7 @@ func TestWaitMarkPathWithALineEnd(t *testing.T) {
 
 // Another wait's beat on a path of a refused call is kept, whenever it falls: its count, and the join it armed.
 func TestWaitBeatRefusedKeepsAnothersBeat(t *testing.T) {
+	basetest.Beside(t)
 	for _, kind := range []string{"armed, charged", "new, charged", "armed, joined", "new, joined"} {
 		armed, more := strings.Contains(kind, "armed"), strings.Count(kind, "charged") // a wait that has only joined writes the same bytes
 		for _, at := range []string{"before it prepares", "before its charge", "after its charge"} {
@@ -380,6 +390,7 @@ func TestWaitBeatRefusedKeepsAnothersBeat(t *testing.T) {
 
 // A wait is started again over any record that cannot be read.
 func TestWaitBeatResetOverAnUnreadableRecord(t *testing.T) {
+	basetest.Beside(t)
 	for _, ext := range []string{"", waitBeatBoundExt, waitBeatGrantsExt, waitJoinedSinceExt, waitJoinedSettleExt, waitJoinedDeliveredExt, waitJoinedRevisedExt} {
 		b := waitBeatNew(t)
 		b.spend("a.md", 6)
@@ -516,6 +527,7 @@ func TestWaitBeatRefusedAtACount(t *testing.T) {
 
 // A beat another wait counts while this one starts is kept, whatever becomes of this one.
 func TestWaitBeatStartKeepsAnothersCount(t *testing.T) {
+	basetest.Beside(t)
 	for _, had := range []string{"", "2"} {
 		for _, chained := range []bool{false, true} {
 			b := waitBeatNew(t, basetest.Ppid(waitChainTestShell))

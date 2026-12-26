@@ -2,6 +2,7 @@ package record
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -41,10 +42,13 @@ type WindowModelAnswer struct {
 // WindowSettings are the settings files that may set the window, the first that does winning. "" is none.
 type WindowSettings struct{ Local, Project, User string }
 
-var windowNumber = regexp.MustCompile(`^([0-9]+\.?[0-9]*|\.[0-9]+)$`)
+// windowNumber is the number awk reads at the head of a text: decimal, hexadecimal or inf.
+var windowNumber = regexp.MustCompile(`^[+-]?(?:0x(?:[0-9a-f]+\.?[0-9a-f]*|\.[0-9a-f]+)(?:p[+-]?[0-9]+)?|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?|inf)`)
 
 // WindowParse reads a window as the harness spells it: "400k", "1m", or a plain number, where 100 to 1000
-// means thousands. "auto", nothing, and anything else are no window.
+// means thousands. "auto", nothing, and a text that ends in no k or m and is not all digits are no window.
+// Before a last k or m the number at the head counts, as the shell's awk takes it: "400kk" is 400k, and a text with
+// no number there is 0. A number too large is the largest one, as the shell gives it; it is in no range.
 // White space anywhere is dropped, that of a UTF-8 locale as well as the C locale's: a declared window passed over
 // for a no-break space in it would give way to a larger default.
 // A plain number outside 100 to 1000 that opens with a zero is octal, as the shell's printf reads it.
@@ -60,27 +64,39 @@ func WindowParse(raw string) (int64, bool) {
 	}, raw))
 	for suffix, unit := range map[string]float64{"m": 1000000, "k": 1000} {
 		if n, ok := strings.CutSuffix(s, suffix); ok {
-			if !windowNumber.MatchString(n) {
-				return 0, false
-			}
-			v, err := strconv.ParseFloat(n, 64)
-			if err != nil || v*unit >= math.MaxInt64 {
-				return 0, false
-			}
-			return int64(v * unit), true
+			return windowAwk(n, unit), true
 		}
 	}
-	n, ok := leaseDigits(s)
-	switch {
-	case !ok:
+	if s == "" || strings.Trim(s, "0123456789") != "" {
 		return 0, false
-	case n >= 100 && n <= 1000:
-		return n * 1000, true
-	case s[0] == '0':
-		n, err := strconv.ParseInt(s, 8, 64)
-		return n, err == nil
 	}
-	return n, true
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err == nil && n >= 100 && n <= 1000 {
+		return n * 1000, true
+	}
+	if s[0] == '0' {
+		n, err = strconv.ParseInt(s, 8, 64)
+	}
+	return n, err == nil || errors.Is(err, strconv.ErrRange)
+}
+
+// windowAwk is what awk prints as a whole number for a text times a unit.
+func windowAwk(text string, unit float64) int64 {
+	n := windowNumber.FindString(text)
+	if n == "" {
+		return 0
+	}
+	if strings.Contains(n, "x") && !strings.Contains(n, "p") {
+		n += "p0" // the form Go reads
+	}
+	v, _ := strconv.ParseFloat(n, 64) // the one error is a number too large, and it is then infinite
+	switch v *= unit; {
+	case v >= math.MaxInt64:
+		return math.MaxInt64
+	case v <= math.MinInt64:
+		return math.MinInt64
+	}
+	return int64(v)
 }
 
 // WindowInRange says whether a number can be a model's window.

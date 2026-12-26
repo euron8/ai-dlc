@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/shard"
 )
@@ -226,6 +227,7 @@ func mergeReviewBindTestView(entries ...string) string {
 
 // Must-not 24, 25, 32: a claim that no canonical run was owed, over a real history.
 func TestMergeReviewBindExemption(t *testing.T) {
+	basetest.Beside(t)
 	w := base.World{Root: t.TempDir(), Layout: base.Installed, FS: base.OSFS("/")}
 	schema, _ := base.InLayout(base.Installed, "core/schemas/sprint-status.json")
 	mergeRecordPut(t, w.Root+"/"+schema, mergeReviewBindTestSchema(t))
@@ -311,6 +313,7 @@ func TestMergeReviewBindExemption(t *testing.T) {
 
 // Must-not 24, 26: a passing review and the lead's record of its run.
 func TestMergeReviewBindRecord(t *testing.T) {
+	basetest.Beside(t)
 	f := newMergeReviewMainFx(t, "qa", 2, mergeReviewMainInstall(), nil)
 	f.put()
 	path := filepath.Join(f.w.Root, ".git", "ai-dlc", "stories", "s1-1-1")

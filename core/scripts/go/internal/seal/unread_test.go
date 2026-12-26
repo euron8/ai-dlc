@@ -41,6 +41,7 @@ func uReviewSay(w base.World, file string) string {
 }
 
 func TestUnreadIsAnError(t *testing.T) {
+	basetest.Beside(t)
 	const bare = "text\n" + seatMarker + "step-3 adversary\n"
 	shard := func(text, sealed string) func(t *testing.T) (base.World, string) {
 		return func(t *testing.T) (base.World, string) {
@@ -224,6 +225,7 @@ func TestAbsentIsNoError(t *testing.T) {
 // A path that holds a control character, U+FFFD or bytes that are no UTF-8 is no path a row can be matched by. A
 // ledger with such a row judges no file, and no such row is written.
 func TestOddRowPath(t *testing.T) {
+	basetest.Beside(t)
 	for _, c := range []struct{ name, before, after string }{
 		{"as it is", "", ""}, {"a NUL before", "\x00", ""}, {"a NUL after", "", "\x00"}, {"a line end before", "\n", ""}, {"a line end after", "", "\n"},
 		{"a tab after", "", "\t"}, {"a unit separator after", "", "\x1f"}, {"a delete after", "", "\x7f"}, {"a next-line control after", "", "\u0085"},
@@ -268,6 +270,7 @@ func TestOddRowPath(t *testing.T) {
 // A row whose path differs from a file's in characters outside ASCII alone can refuse the file. It never clears
 // it, and it is no row of the file when it is another file's.
 func TestNearRowPath(t *testing.T) {
+	basetest.Beside(t)
 	for _, odd := range []string{"\u00a0", "\u2003", "\u4e2d"} { // two spaces and a letter
 		w, _ := basetest.World(t)
 		f := tPut(t, tShard(w, "a.md"), rSealed)
