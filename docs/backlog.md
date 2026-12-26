@@ -6047,7 +6047,7 @@ verify: manual
 
 ## BL-1452 — the standards for Go units are in the repository
 
-**PARTIAL (batch 286, GOSTD and GOSTD2).** Items 1 to 4 and 6 are built; item 5 is open, `verify: manual`.
+**PARTIAL (batch 286, GOSTD, GOSTD2 and GOSTD3).** Items 1 to 7 are built; the close line waits for a release with a version, `verify: manual`.
 
 **NOTE.** Filed 2026-12-25 (batch 286). Owner: `docs/go-unit-standards.md` and `.claude/rules/go-units.md`.
 
@@ -6059,10 +6059,11 @@ Work list:
 2. BUILT. `.claude/rules/go-units.md`: a rule file scoped to `core/scripts/go/**` that points to the standards and gives the rules a test holds, each beside the test's name.
 3. BUILT. The three hand definitions that work on or review Go units (`ai-dlc-hand-writer`, `ai-dlc-hand-reader`, `ai-dlc-tip-adversary`) tell the hand to read the standards first.
 4. BUILT. Section 2 of the standards names package base's letter and separator helpers, each with where it goes, and the rule file names the module test that came with them (BL-1447), `TestNoUnitMatchesWide`, with the calls it fails on and what it does not see.
-5. OPEN. When BL-1450 is on main: section 3 of the standards names the base function that gives a path as it was asked for.
+5. BUILT. Section 3 of the standards names the base functions that came with BL-1450: `PhysicalPathAsked` gives a path as it was asked for beside the path as its directory holds it, `PhysicalPathHeld` says whether every name passed that is no link was asked for by its stored name, `NothingThere` tells "nothing there" from an answer that could not be read, and `EraOpenRead` returns the error that `EraOpen` passes over.
 6. BUILT. Section 8 of the standards: every mutant, generated-input or comparison program runs under a watch on the memory and the time of its whole process group and of the groups of the commands it starts; tests run as `go test -p 2`; a session and its hands together run one `go test` command, mutant or comparison program at a time.
+7. BUILT. The standing rules of the batch's own convention file (`GO-CONVENTIONS.md`, lines 1 to 121) and of its updates file (lines 340 to 388), both kept outside the repository, were compared with the two files, and the seven that were missing are added to sections 5 to 9 of the standards. Section 9 also says which units run no `scripts/pregate-self-check.sh`.
 
-Limits: neither file ships to a project; both are for work in this repository.
+Limits: neither file ships to a project; both are for work in this repository. The first half of the done condition, every standing rule, is met for the two sources item 7 names and for no other: the batch's cards, its rulings and the older lines of the updates file were not compared.
 
 Step: n/a
 
