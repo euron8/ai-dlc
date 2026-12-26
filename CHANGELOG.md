@@ -19,6 +19,16 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1444.0] - 2026-12-26
+
+### The six write checks of the Go hook program: guard what a tool may write, and record what it wrote; nothing calls it yet (BL-1434)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No settings file names `ai-dlc-hook`, so the six hook files (`ai-dlc-protect.sh`, `ai-dlc-core-guard.sh`, `ai-dlc-snapshot-edit-deny.sh`, `ai-dlc-artifact-path-guard.sh`, `ai-dlc-content-seal.sh`, `ai-dlc-derivation-capture.sh`) stay in place and stay what a session runs. Nothing changes in what is refused or recorded.
+- What is in it: seven rows of the hook program's table now have their check. Before a call: the protect check (a context-mode call that would consolidate a file that must be loaded verbatim, or that runs or names the look reader), the core guard (an Edit, Write or MultiEdit of an upstream-owned core file, with the layer the change belongs in), the snapshot check (a file tool on the pipeline snapshot), and the artifact-path guard (a Write whose file name carries the sprint under a scan root). After a call: the seal row for a tool's write, the derivation check on the pairs the call wrote, and the artifact-path report on untracked files a Bash call named.
+- What each one answers is in BL-1434, item by item. In short: a core file is refused as the file the system opens and as the path the writing tool folds, links followed in both, relative to the project or to the session's directory, and a setup fill of a declared region passes; a setup site whose pattern is not taken declares no line, and the operator is told which site; a core manifest, or the fixture list used with it, that is there and does not read, holds a NUL byte or a carriage return, or is not valid UTF-8 refuses every edit inside the project, with the reason. A value a call gives is judged without NUL bytes and without the line ends after it. The artifact-path guard judges a file name of ASCII letters, digits, `.`, `_`, `-` and bytes outside ASCII, and judges a Write's target both as the file the system opens and as the path the writing tool folds. The derivation check runs only what the call wrote, removes the copy it runs when it ends, and never names it. What cannot be read is not taken for nothing: the core guard and the artifact-path guard refuse the call and name it, and the checks after a call say each time that what was written was NOT checked, or NOT recorded, and why.
+- The seal row runs before the derivation check on the same call, and is written through package `seal`.
+- Not built, and why the entry is PARTIAL: the lane test of a split repair round belongs to another unit, and until it is wired a touched pair in such a part is reported as NOT checked, never as passed; two tests that need other units (the look verbs, the pre-push path check); and the registration of the hook program in a project's settings.
+
 ## [0.1443.0] - 2026-12-25
 
 ### Three checks on agents are built in Go: a repeated roster call, the record of a teammate that ended, a message that did not arrive; nothing calls them yet (BL-1435)
