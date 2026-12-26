@@ -124,7 +124,7 @@ func planShape(w base.World, args []string) base.Result {
 	}
 	t, err := newPlanTree(w)
 	if err != nil {
-		return base.Refuse(w, "%s: %v", planVerbShape, err)
+		return backlogCannot(w, planVerbShape, "%v", err)
 	}
 
 	var res base.Result
@@ -145,7 +145,7 @@ func planShape(w base.World, args []string) base.Result {
 	} else {
 		names, err := t.names(planDir, false)
 		if err != nil {
-			return base.Refuse(w, "%s: %v", planVerbShape, err)
+			return backlogCannot(w, planVerbShape, "%v", err)
 		}
 		for _, n := range names {
 			plans = append(plans, file{n, t.at(n)})
@@ -156,7 +156,7 @@ func planShape(w base.World, args []string) base.Result {
 		for _, d := range []string{".claude/rules", ".claude/agents"} {
 			names, err := t.names(d, true)
 			if err != nil {
-				return base.Refuse(w, "%s: %v", planVerbShape, err)
+				return backlogCannot(w, planVerbShape, "%v", err)
 			}
 			for _, n := range names {
 				rules = append(rules, file{n, t.at(n)})
@@ -197,12 +197,12 @@ func planShape(w base.World, args []string) base.Result {
 		}
 		doc, err := w.FS.ReadFile(f.open)
 		if err != nil {
-			return base.Refuse(w, "%s: %v", planVerbShape, err)
+			return backlogCannot(w, planVerbShape, "%v", err)
 		}
 		s := planSubject{Arg: f.arg, Rel: t.rel(f.open), Doc: doc}
 		facts, err := t.facts(doc)
 		if err != nil {
-			return base.Refuse(w, "%s: %v", planVerbShape, err)
+			return backlogCannot(w, planVerbShape, "%v", err)
 		}
 		found, warns := planJudge(s, facts, ceiling)
 		res.Findings = append(res.Findings, found...)
@@ -215,7 +215,7 @@ func planShape(w base.World, args []string) base.Result {
 		}
 		res.Findings = append(res.Findings, planJudgeCloud(s)...)
 		if err := roll(s); err != nil {
-			return base.Refuse(w, "%s: %v", planVerbShape, err)
+			return backlogCannot(w, planVerbShape, "%v", err)
 		}
 	}
 	for _, f := range rules {
@@ -226,7 +226,7 @@ func planShape(w base.World, args []string) base.Result {
 		}
 		doc, err := w.FS.ReadFile(f.open)
 		if err != nil {
-			return base.Refuse(w, "%s: %v", planVerbShape, err)
+			return backlogCannot(w, planVerbShape, "%v", err)
 		}
 		s := planSubject{Arg: f.arg, Rel: t.rel(f.open), Doc: doc}
 		if !planIsText(doc) {
@@ -236,7 +236,7 @@ func planShape(w base.World, args []string) base.Result {
 			res.Findings = append(res.Findings, planJudgeCloud(s)...)
 		}
 		if err := roll(s); err != nil {
-			return base.Refuse(w, "%s: %v", planVerbShape, err)
+			return backlogCannot(w, planVerbShape, "%v", err)
 		}
 	}
 	fmt.Fprintf(w.Stdout, "%s: %d plan(s) judged, %d finding(s), %d warning(s)\n", planVerbShape, len(plans), len(res.Findings), warned)

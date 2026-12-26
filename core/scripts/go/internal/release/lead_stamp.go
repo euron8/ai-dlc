@@ -186,7 +186,7 @@ func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
 	if err := d.build(r, ask, members); err != nil {
 		// What a refused stamp built is of no use to anyone; what could not be cleared the next one clears.
 		if cerr := d.dropUnfinished(r.Dir); cerr != nil {
-			fmt.Fprintf(d.W.Stderr, "%s: %s\n", d.Verb, leadShown(cerr.Error()))
+			fmt.Fprintf(d.W.Stderr, "%s: %s\n", d.Verb, base.ShownName(cerr.Error()))
 		}
 		return nil, err
 	}
@@ -333,8 +333,21 @@ func (d *leadDesk) build(r *leadRelease, ask leadStampAsk, members []leadMember)
 			return err
 		}
 	}
+	r.Ways = map[string]string{}
+	var changed []string
 	for _, m := range members {
-		if err := d.pick(r, m, len(members)); err != nil {
+		its, err := d.Main.raw(m.Parent, m.SHA)
+		if err != nil {
+			return err
+		}
+		for p := range its {
+			if !leadIsLedger(p) {
+				changed = append(changed, p)
+			}
+		}
+	}
+	for _, m := range members {
+		if err := d.pick(r, m, len(members), changed); err != nil {
 			return err
 		}
 	}
@@ -424,8 +437,37 @@ func leadNaming(text string) int {
 }
 
 // pick puts one member's change on the worktree, and the files a release builds itself back to the base's.
-func (d *leadDesk) pick(r *leadRelease, m leadMember, all int) error {
-	out := r.Tree.git("-c", "rerere.enabled=false", "-c", "merge.default=text", "cherry-pick", "-n", m.SHA)
+//
+// The merge attribute of each path this pick can merge is read first: git merges by the attributes that are there
+// before the pick, and this member or a later one may take them away. Those are the paths the member changes and,
+// because the pick follows renames, the ones of changed (every member's paths) that its parent does not hold: such a
+// path can be the name another member gave a file this one edits. Following renames is what makes a file that one
+// member renames and another renames or removes a conflict. The pick does not renormalize, which would go by the
+// attributes the member brings.
+func (d *leadDesk) pick(r *leadRelease, m leadMember, all int, changed []string) error {
+	its, err := d.Main.raw(m.Parent, m.SHA)
+	if err != nil {
+		return err
+	}
+	names, err := d.Main.names("ls-tree", "-r", "-z", "--name-only", m.Parent)
+	if err != nil {
+		return err
+	}
+	held := map[string]bool{}
+	for _, n := range names {
+		held[n] = true
+	}
+	var paths []string
+	for _, p := range changed {
+		if _, own := its[p]; own || !held[p] {
+			paths = append(paths, p)
+		}
+	}
+	if err := r.ways(paths); err != nil {
+		return err
+	}
+	out := r.Tree.git("-c", "rerere.enabled=false", "-c", "merge.default=text", "-c", "merge.renames=true", "-c", "merge.directoryRenames=conflict",
+		"-c", "merge.renameLimit=7000", "-c", "merge.renormalize=false", "cherry-pick", "-n", m.SHA)
 	if out.Err != nil {
 		return fmt.Errorf("git cherry-pick of %s: %v", m.Short, out.Err)
 	}
@@ -469,6 +511,32 @@ func (d *leadDesk) pick(r *leadRelease, m leadMember, all int) error {
 		}
 		if err := d.remove(r.Tree.Dir, p); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// ways notes in Ways the paths whose merge attribute, as the worktree has it now, names another way of merging than
+// the plain one. Such a way can join two sides that conflict.
+func (r *leadRelease) ways(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	b, err := r.Tree.wantIn([]byte(strings.Join(paths, "\x00")+"\x00"), "check-attr", "-z", "--stdin", "merge")
+	if err != nil {
+		return err
+	}
+	said := strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+	if len(said) != 3*len(paths) {
+		return fmt.Errorf("git check-attr did not say how each of %d path(s) is merged", len(paths))
+	}
+	for i, p := range paths {
+		f := said[3*i : 3*i+3]
+		if f[0] != p || f[1] != "merge" {
+			return fmt.Errorf("git check-attr did not say how %s is merged", p)
+		}
+		if f[2] != "unspecified" && f[2] != "set" {
+			r.Ways[p] = f[2]
 		}
 	}
 	return nil
@@ -660,15 +728,8 @@ func (d *leadDesk) judgeCode(r *leadRelease, members []leadMember, stamp string)
 	}
 	for _, p := range leadSorted(several) {
 		d.note("several sides: " + p + ": " + several[p])
-		way, err := r.Tree.names("check-attr", "-z", "merge", "--", p)
-		if err != nil {
-			return err
-		}
-		if len(way) != 3 {
-			return fmt.Errorf("git check-attr did not say how %s is merged", p)
-		}
-		if way[2] != "unspecified" && way[2] != "set" { // another way of merging can join two sides that conflict
-			wrong = append(wrong, p+" is merged by the attribute merge="+way[2])
+		if way, ok := r.Ways[p]; ok {
+			wrong = append(wrong, p+" is merged by the attribute merge="+way)
 		}
 		text, has, err := d.Main.at(stamp, p)
 		if err != nil {

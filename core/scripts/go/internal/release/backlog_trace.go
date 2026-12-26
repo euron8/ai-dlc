@@ -278,7 +278,7 @@ func (t *backlogTracer) first(e backlogEntry) (o *backlogTraceOne, traced bool, 
 	if o.manifest, ok = t.manifest(tree, o, named); !ok {
 		return refuse("key-unreadable")
 	}
-	key := t.w.Run(base.Cmd{Dir: t.work, Argv: []string{"git", "hash-object", "--stdin"}, Stdin: []byte(o.manifest), Unset: backlogGitUnset})
+	key := t.w.Run(base.Cmd{Dir: t.work, Argv: []string{"git", "hash-object", "--stdin"}, Stdin: []byte(o.manifest), Unset: backlogGitUnset, Env: backlogGitEnv})
 	o.key = strings.TrimRight(string(key.Stdout), "\n")
 	if key.Err != nil || key.Exit != 0 || o.key == "" {
 		return refuse("key-unhashable")

@@ -157,7 +157,7 @@ func BacklogRotate(w base.World, args []string) base.Result {
 	}
 	fmt.Fprintf(w.Stdout, "backlog rotate: %d closed entr(y|ies) to move to %s\n", len(split.Entries), base.ShownName(archive))
 	for _, e := range split.Entries {
-		fmt.Fprintf(w.Stdout, "  %s\n", l.Doc.Lines[e.Start])
+		fmt.Fprintf(w.Stdout, "  %s\n", base.ShownName(l.Doc.Lines[e.Start]))
 	}
 	if split.LiveEntries == 0 {
 		if census := backlogCensus(movedLines); len(census) > len(split.Entries) {

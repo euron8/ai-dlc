@@ -20,9 +20,13 @@ var backlogGitUnset = []string{
 	"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
 }
 
+// backlogGitEnv is what every git this package starts is given: an object is read as it is, never as what `git
+// replace` or a grafts file puts in its place.
+var backlogGitEnv = []string{"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts"}
+
 // backlogGit runs git in dir with the caller's git variables dropped.
 func backlogGit(w base.World, dir string, args ...string) base.Out {
-	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Unset: backlogGitUnset})
+	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...), Unset: backlogGitUnset, Env: backlogGitEnv})
 }
 
 // backlogLedger is a ledger found and read: where it is, the tree it belongs to, and its parse.

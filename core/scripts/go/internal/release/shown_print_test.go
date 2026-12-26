@@ -15,8 +15,18 @@ func TestBacklogRefusalsAreOnOneLine(t *testing.T) {
 	w := base.World{Stdout: &out, Stderr: &out}
 	backlogCannot(w, "backlog x", "%s is a symbolic link", "a\nforged 1")
 	backlogRefuse(w, "fence", "the ledger a\nforged 2 cannot be cut", []string{"l\nforged 3"})
-	if said := out.String(); strings.Contains(said, "\nforged") || strings.Count(said, `\nforged`) != 3 {
+	planRotation{w: w, verb: planVerbRotate}.fail(errors.New("a\nforged 4 cannot be read"))
+	if said := out.String(); strings.Contains(said, "\nforged") || strings.Count(said, `\nforged`) != 4 {
 		t.Errorf("printed:\n%s", said)
+	}
+}
+
+// The rotation names an entry it would move on one line, whatever its heading holds.
+func TestBacklogRotateNamesAnEntryOnOneLine(t *testing.T) {
+	l := newLeadLab(t)
+	put(t, l.w, leadBacklogPath, "# Backlog\n\n## BL-1 \u2014 docs/x\u2028forged\n\n**LANDED (v1.5.0).** done\nverify: manual\n\n## BL-2 \u2014 two\n\ntwo\nverify: manual\n")
+	if r := BacklogRotate(l.w, []string{"report"}); r.Exit != 0 || !strings.Contains(l.c.Stdout(), `docs/x\u2028forged`) || strings.Contains(l.c.Stdout(), "\u2028") {
+		t.Errorf("exit %d, said: %q", r.Exit, l.c.Stdout())
 	}
 }
 

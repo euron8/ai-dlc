@@ -162,27 +162,38 @@ func TestLeadGateLiveInARepeatedHour(t *testing.T) {
 	}
 }
 
-// Whatever a name holds, a text is printed as one line.
-func TestLeadShown(t *testing.T) {
+// Whatever a name holds, a text that has it is printed on one line, quoted.
+func TestLeadNamesOnOneLine(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]string{
-		"a b/\u00e9\u00a0'x'": "a b/\u00e9\u00a0'x'", "a\nb\tc\r": `a\x0ab\x09c\x0d`, "\x7f\xff\x00": `\x7f\xff\x00`, "\u0085\u2028\u2029": `\u0085\u2028\u2029`, "\ufffd": "\ufffd",
-	} {
-		if got := leadShown(in); got != want {
-			t.Errorf("%q is shown as %s, want %s", in, got, want)
-		}
-	}
 	l := newLeadLab(t)
 	name := "x\nrelease stamp: stamped"
 	l.want(LeadStamp, 2, "", "--branch", "r", "--subject-file", l.home+"/"+name, l.base)
-	if err := l.c.Stderr(); !strings.Contains(err, `/x\x0arelease stamp: stamped is not there`) || strings.Contains(err, "\nrelease stamp: stamped") {
+	if err := l.c.Stderr(); !strings.Contains(err, `/x\nrelease stamp: stamped is not there`) || strings.Contains(err, "\nrelease stamp: stamped") {
 		t.Errorf("the error reads: %s", err)
 	}
 	put(t, l.w, "q", "<<<<"+"<<< a\n>>>>"+">>> b\n")
 	one := l.commit(l.base, "a\n", map[string]string{name: "<<<<" + "<<< a\n"})
 	two := l.commit(one, "b\n", map[string]string{name: "<<<<" + "<<< a\n>>>>" + ">>> b\n"})
 	l.want(LeadStamp, 1, "S3", "--branch", "r", one, two)
-	if err := l.c.Stderr(); !strings.Contains(err, `  | x\x0arelease stamp: stamped holds a conflict marker`) || strings.Contains(err, "\nrelease stamp: stamped") {
+	if err := l.c.Stderr(); !strings.Contains(err, `  | "x\nrelease stamp: stamped holds a conflict marker"`) || strings.Contains(err, "\nrelease stamp: stamped") {
 		t.Errorf("the refusal reads: %s", err)
+	}
+	// An opening that cannot be put back says so on one line, whatever the error holds.
+	was := l.rev("HEAD")
+	put(t, l.w, "tool.txt", "mine\n")
+	d := &leadDesk{W: l.w, Verb: LeadWindowOpenVerb, Main: leadRepo{l.w, l.w.Root + "/no\nrelease stamp: stamped"}, Home: l.home}
+	if err := os.WriteFile(l.home+"/"+leadWindowFile, []byte(leadWindow{"r", one, was, "now", "s"}.text()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := len(l.c.Stderr())
+	d.putBack(l.w, one, was)
+	if err := l.c.Stderr()[before:]; !strings.Contains(err, `\nrelease stamp: stamped`) || strings.Count(err, "\n") != 1 {
+		t.Errorf("the failed return reads: %s", err)
+	}
+	// The push line is printed to be run, so a home that cannot stand in one line is refused.
+	l.c.SetEnv(leadHomeEnv, l.home+"\nx")
+	l.want(LeadStatus, 2, "")
+	if l.there(l.home + "\nx") {
+		t.Error("a refused home was made")
 	}
 }
