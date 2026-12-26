@@ -207,7 +207,8 @@ func Stub(t *testing.T, name string, run func(w base.World, args []string) base.
 }
 
 // CleanEnv is the environment every command of a test World starts from: this process's own, less every
-// GIT_ variable, with git's user and system configuration switched off. A git hook exports GIT_DIR and its
+// GIT_ variable, with git's user configuration replaced by the kit's (quietGit)
+// and its system configuration switched off. A git hook exports GIT_DIR and its
 // like to what it starts; a test that obeyed them would write its commits into the repository being pushed.
 func CleanEnv() []string {
 	var env []string
@@ -216,5 +217,5 @@ func CleanEnv() []string {
 			env = append(env, kv)
 		}
 	}
-	return append(env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	return append(env, "GIT_CONFIG_GLOBAL="+GitConfig(), "GIT_CONFIG_SYSTEM=/dev/null")
 }

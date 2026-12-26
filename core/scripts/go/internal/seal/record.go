@@ -121,6 +121,42 @@ func RecordReview(w base.World, state, program, sha string, loc ReviewPlace) (Re
 	return appendRow(p, programSeal(rel, top, program, sha, reviewBodyHash(data)))
 }
 
+// RecordFor appends one program row for a file that stands outside the state directory and has a row in its
+// ledger: a file of another worktree, written by a session of this checkout. like is that row, as NewestRow gave it, and the
+// new row names the file as like does, so it is the newest of the same file. Like Record it takes only the bytes
+// the hash is of, starts no command, takes no lock and does not sleep. A row that opens another file records nothing.
+func RecordFor(w base.World, state, program, sha, file string, like record.ArtifactSeal) (Recorded, error) {
+	if err := recordArgs(program, sha); err != nil {
+		return Recorded{}, err
+	}
+	p, rec, err := recordPlace(w, state)
+	if err != nil || rec.Status != "" {
+		return rec, err
+	}
+	if !strings.HasPrefix(like.Root, "/") {
+		return notRecorded("the row of %s names no tree by its whole path", file), nil
+	}
+	phys, err := base.PhysicalPath(w.FS, w.Cwd, file)
+	if err != nil {
+		return Recorded{}, fault(CauseEnvironment, "%s cannot be placed: %v", file, err)
+	}
+	opens, err := base.PhysicalPath(w.FS, w.Cwd, strings.TrimRight(like.Root, "/")+"/"+like.Path)
+	if err != nil {
+		return Recorded{}, fault(CauseEnvironment, "the file of the row of %s cannot be placed: %v", file, err)
+	}
+	if opens != phys {
+		return notRecorded("the row given for %s is of another file, %s", file, opens), nil
+	}
+	_, have, _, err := hashFile(w, phys)
+	if err != nil {
+		return Recorded{}, err
+	}
+	if have != sha {
+		return Recorded{Status: RecordMoved, Have: have}, nil
+	}
+	return appendRow(p, programSeal(like.Path, like.Root, program, sha, ""))
+}
+
 // RecordTool appends the row for a write an agent's or the session's tool made, when the file is in one of
 // the two sealed sets; any other write leaves no row. state is the session's own state directory, which
 // need not exist yet. A review shard's row goes into this ledger with the shard's own worktree as its root.

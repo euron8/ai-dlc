@@ -54,7 +54,10 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 		return base.Refuse(w, "%s: git ls-files over the scan roots did not run, so no artifact was listed", SyncArtifactPathsVerb)
 	}
 
-	p := syncPathsMakePlan(w, r, syncPathsRecords(ls.Stdout))
+	p, err := syncPathsMakePlan(w, r, syncPathsRecords(ls.Stdout))
+	if err != nil {
+		return base.Refuse(w, "%s: %v", SyncArtifactPathsVerb, err)
+	}
 	res := base.Result{Findings: p.refused, Values: map[string]string{
 		"planned": strconv.Itoa(len(p.moves)), "refused": strconv.Itoa(len(p.refused))}}
 	if a.Apply {
@@ -132,20 +135,12 @@ type syncPathsPlan struct {
 	refused          []base.Finding // one a file
 	recovered        []string       // printed rows
 	inferred         map[string]int // area -> files
-	tracked          map[string]bool
-	listed           map[string]string // each path git listed, by its name in small letters
 }
 
-func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPathsPlan) {
-	p.inferred, p.tracked, p.listed = map[string]int{}, map[string]bool{}, map[string]string{}
+func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPathsPlan, err error) {
+	p.inferred = map[string]int{}
 	if len(files) >= syncPathsEvery {
 		fmt.Fprintf(w.Stderr, "%s: %d tracked file(s) to read\n", SyncArtifactPathsVerb, len(files))
-	}
-	for _, f := range files {
-		p.listed[base.LowerASCII(f)] = f
-		for ; f != "" && !p.tracked[f]; f = syncPathsParent(f) {
-			p.tracked[f] = true
-		}
 	}
 	for _, src := range files {
 		if p.scanned++; p.scanned%syncPathsEvery == 0 {
@@ -175,9 +170,13 @@ func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPa
 	moves, refused := syncPathsCollide(p.moves, syncPathsFolds(w, p.moves))
 	p.refused = append(p.refused, refused...)
 	p.moves = nil
+	tracked, listed, err := syncPathsListed(w, len(moves) > 0)
+	if err != nil {
+		return p, err
+	}
 	for _, m := range moves {
-		_, err := syncPathsFree(w, m, p.tracked)
-		if up := syncPathsListedAbove(p.listed, m.Dest); up != "" {
+		_, err := syncPathsFree(w, m, tracked)
+		if up := syncPathsListedAbove(listed, m.Dest); up != "" {
 			err = fmt.Errorf("its destination %s is not made: %s is itself in the index (a file, a link or a submodule), and a directory of that name, in any letter case, is not put beside it", m.Dest, up)
 		}
 		if err != nil {
@@ -200,7 +199,28 @@ func syncPathsMakePlan(w base.World, r syncPathsRules, files []string) (p syncPa
 		}
 	}
 	p.refused = once
-	return p
+	return p, nil
+}
+
+// syncPathsListed is what the index holds, inside the scan roots or not, because an area may lie outside them all:
+// tracked is every path and every directory above one, listed is every path by its name in small letters. Git is
+// asked only when a file is to move.
+func syncPathsListed(w base.World, asked bool) (tracked map[string]bool, listed map[string]string, err error) {
+	if !asked {
+		return nil, nil, nil
+	}
+	ls := base.Git(w, w.Root, "ls-files", "-z")
+	if ls.Err != nil || ls.Exit != 0 {
+		return nil, nil, errors.New("git ls-files did not run, so what the index holds where files would go is unknown")
+	}
+	tracked, listed = map[string]bool{}, map[string]string{}
+	for _, f := range syncPathsRecords(ls.Stdout) {
+		listed[base.LowerASCII(f)] = f
+		for ; f != "" && !tracked[f]; f = syncPathsParent(f) {
+			tracked[f] = true
+		}
+	}
+	return tracked, listed, nil
 }
 
 // syncPathsHeaderOf reads a story's own header. Anything but a regular file, a link to one included, is not opened.

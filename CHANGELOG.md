@@ -19,6 +19,40 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1464.0] - 2026-12-26
+
+### The Go tests no longer start git's background maintenance (BL-1470)
+
+- For a project with AI/DLC installed: an update delivers changed Go test files under `scripts/ai-dlc/go/`. No program, step, role, hook or setting changes.
+- What was wrong: after a commit, and on both sides of a push, git tidies the repository in a process of its own. In the Go tests that process outlived the command and changed the test's project while the test copied or listed it, so a test could fail on a busy computer with nothing wrong.
+- What changed: the test kit has its own git configuration file that turns this off, and every git command that gets its environment from the kit uses it. Your own git configuration is neither read nor changed. Over one run of eleven test packages, git started this 2,384 times before and not once now.
+- A test program that inherits its temporary directory from another test program keeps it only while that program runs.
+- Every check is kept. This makes little difference to how long the tests take; the backlog entry says what is left.
+- For whoever writes a Go test in this repository: give `basetest.CleanEnv()` to every git you start yourself. `-c maintenance.auto=false` does not reach the receiving side of a push.
+
+### Go tests hold three rules about paths and the crosswalk that shell checks hold today, and the artifact-path migration no longer takes the place of an index entry outside the scan roots; nothing calls the Go yet (BL-1483)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; the shell scripts stay what the pipeline runs.
+- What was wrong: with a grammar whose area lies outside every scan root, `ai-dlc sync artifact-paths --apply` could move a file to a place where the index held something the disk did not show, such as a submodule above it or a file left out by a sparse checkout; git then gave up that entry, and the run said nothing was deleted. The grammar that ships has no such area. The file is named now (`sync-paths-dest-exists`) and the entry stays.
+- Tests that fail from now on: a crosswalk row in one of the two files core ships for it, which every project would inherit; a second reader of the artifact path grammar's file; the stories directory written in one string or joined with `+`, or its template used with the sprint's slot left in it.
+
+### The Go marks a repair record written in a second worktree, and refuses one whose bytes changed; nothing calls it yet (BL-1481)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `wait-for-deliverable.sh` and `content-seal.sh` stay in place and stay what the pipeline runs.
+- What was wrong: a repair record, a remediator's part or an adversary shard in a second worktree, whose seal row a session of the main checkout had recorded, could never be marked. `round mark` found that row, compared the marked bytes with it, and refused with exit 2.
+- What the Go answers now: the file is first compared with its newest row in the main checkout's ledger. The same bytes are marked, and the mark's own row goes into that ledger, and into the worktree's own where that one holds a row too. Other bytes are refused with exit 1 and nothing is written, as they are for the worktree's own ledger. `wait-for-deliverable.sh --mark` and `--mark-repair` read only the worktree's ledger, so they mark such a file with no comparison.
+- Where the row for the second ledger cannot be written, the answer is exit 2 and names the ledger that has the row and the one that has none.
+- `round wait` and the marker admission are unchanged. BL-1481 holds the limits.
+
+### Opening and closing a retro, an architecture pass and a deploy validation is built in Go; nothing calls it yet (BL-1429)
+
+- For a project with AI/DLC installed: nothing changes in what runs. The steps still run the shell programs; no setting or script names the Go verbs.
+- Retro: `retro open`, `land`, `merge`, `blocked`, `archive-backlog`, `archive-escalations`, `sprint-close`, `label-sources`, `anchor`, `falsifiers`, `gate`, `commit` and `finish`. `retro land` puts back a file it set aside with what a hook added meanwhile, also when a signal it can catch ends it. A write in the instant between the last read of the file and its replacement is lost.
+- Architecture: `architecture close`, `index`, `prenonce` and `fanout`. The index was compared with today's generator over 250 generated documents: the same bytes.
+- Deploy: `deploy enter`, `record-merge`, `freshness`, `smoke`, `quiet`, `literals`, `pre-roll`, `route`, `discharge`, `discharge-checkpoint` and `pvc`.
+- A caller whose `GIT_DIR` is not the project's is refused by the verbs that need git, and `retro blocked` pauses it; some of the shell programs worked on the repository it named.
+- `retro finish` refuses, with nothing done, until the program holds `gate rotate-adjudication`.
+
 ## [0.1463.0] - 2026-12-26
 
 ### No Go test starts Python any more (BL-1482)

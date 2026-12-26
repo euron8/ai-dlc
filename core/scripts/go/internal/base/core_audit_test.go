@@ -27,7 +27,7 @@ func init() {
 			os.Unsetenv(name)
 		}
 	}
-	os.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	os.Setenv("GIT_CONFIG_GLOBAL", basetest.GitConfig())
 	os.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
 }
 

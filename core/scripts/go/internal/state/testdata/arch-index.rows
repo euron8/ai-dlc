@@ -1,0 +1,12 @@
+| Line | Section | Anchor | Summary |
+|---|---|---|---|
+| 3 | Plain  Section | `#plain--section` | first prose line |
+| 6 | Plain  Section | `#plain--section-1` |  |
+| 11 | Sub one | `#sub-one-1` | long aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa… |
+| 23 | Kelvin KİÉ | `#kelvin-ki` | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb�… |
+| 25 | Exactly | `#exactly` | cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc |
+| 27 | Over | `#over` | cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc… |
+| 33 | End | `#end` | text |
+| 36 | Tick info | `#tick-info` | ~~~ a b |
+| 42 | Shown | `#shown` | z |
+| 46 | Last \| pipe \\\| x | `#last--pipe--x` |  |

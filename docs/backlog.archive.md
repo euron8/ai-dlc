@@ -57367,3 +57367,51 @@ Provenance: batch 286, found by ai-dlc-be; id allocated by lead ai-dlc-manager.
 
 verify: manual
 
+## BL-1483 — three rules that shell checks hold today had no check in Go
+
+**LANDED (v0.1464.0).** Batch 286. Each of the three has a Go test that fails on a seeded offender, and the artifact-path migration no longer takes the place of an index entry outside the scan roots.
+
+Filed 2026-12-26 (batch 286), a DEFECT. Owner: `core/scripts/go/internal/base/module_paths_test.go`, `core/scripts/go/internal/checks/layer_shipped_test.go` and the `sync_paths*` files of `core/scripts/go/internal/state/`.
+
+`scripts/validate-enforcement-map.sh` reads shell programs for its rules I68, I83 and I84. What the three protect stays when the Go programs take over, and nothing in Go held it.
+
+Goal, one done condition: each of the three has a Go test that fails on a seeded offender, or a line here that says why it was let go.
+
+1. BUILT (I68). `TestLayerShippedFilesHoldNoRow`: the two files core ships for the crosswalk hold no row, read by the row reader of `ai-dlc check layer-entries`. The second file's name comes from the contract. With one row added to each text the reader has to see exactly that row.
+2. BUILT (I83). `TestDeclaredPathsHaveOneReader`: outside package base no file names `artifact-path-grammar.md` as a path. One place is listed, `checks/rulefile.go`, which reads the file as rule text and none of its blocks. A file that asks package base where the grammar is could read it too, so the three that ask are listed as well: two print the path, one asks whether there is one.
+3. BUILT (I84). The same test: no file writes the stories directory in one string, or joins with `+` a string without a blank that holds `stories/` or ends in `/stories`, and no file takes the template of the stories directory without its slot. Six files are listed with their counts. `record/merge_lead.go` names a directory below git's own. `round/join_lanes_decide.go`, `round/conv_l.go`, `round/conv_l_decide.go`, `checks/tables_story_decide.go` and `checks/tables_verb.go` write the stories directory a second time; their repair is BL-1494, which takes the rows out.
+4. BUILT (left open by BL-1480). When a file is to move, the migration asks git for the whole index, not for the scan roots alone. So a path in the index that stands at the new place, above it or below it is seen in an area outside every scan root too, on disk or not. The file is named `sync-paths-dest-exists`; before, git gave up the entry that stood there. A submodule that itself stands at a sprint's name, such as `docs/reviews/s3`, gets that name as well; any other that would have to move is `sync-paths-no-file`.
+
+Limits: the test of items 2 and 3 does not see a name joined from pieces, or a path joined otherwise than with `+`, and it sees a path written in one string only when that holds `planning-artifacts` before `stories` with no blank between; a pattern or a cut that recognises `/stories/` in a path is no second copy of the place and is left alone. Nothing calls the Go yet.
+
+Step: n/a
+
+Provenance: batch 286, the three rules found by ai-dlc-9f while reading which shell checks outlive the change to Go; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1481 — a repair record written in a second worktree can be marked from Go
+
+**LANDED (v0.1464.0).** Batch 286. The mark compares such a file with the main checkout's row of it and records its own row there.
+
+Filed 2026-12-26 (batch 286), a DEFECT of landed Go. Owner: `core/scripts/go/internal/round/wait_mark.go` and `core/scripts/go/internal/seal/record.go` (`RecordFor`).
+
+A sealed file under `_bmad-output/planning-artifacts/` of a linked worktree can have its seal row in the main checkout's ledger, where the session that wrote it records. `round mark` never compared the file with that row and never added its own there, so its last check, which asks the main checkout's readers, always met a row of the bytes before the mark and refused, exit 2. `wait-for-deliverable.sh --mark-repair` looks only in the worktree's own ledger, finds no row and marks the file with no comparison, so it also marks one that was altered outside Write and Edit.
+
+Goal, one done condition: the seal comparison of such a file passes exactly when its bytes are those of its newest row in the worktree's own ledger and in the main checkout's, for each of the two that holds one; a file that passes it and the mark's other checks is marked, and a wait takes it.
+
+1. BUILT. After the main checkout is found and before anything is written, the file is compared with its newest row there. Other bytes are refused, exit 1. The main checkout's row of its own file at the same place is a row of another file.
+2. BUILT. The mark's row goes into each ledger that held one: the worktree's own first, then the main checkout's, there with the tree and path of the row it follows. The write is rehearsed in memory with both rows, and the readers are asked again after it.
+3. BUILT. Where a row cannot be appended the answer is exit 2. When the first ledger has its row and the second has not, the line names both. A write is recorded only in the ledger of the checkout its session works in, so each refusal names the checkout whose session must write, and says whether the file is written again as it stands (another ledger records those bytes) or put back. An adversary's shard is written by an adversary there, never by the top-level session.
+4. BUILT. A remediator's part is held to the same rule. Run as programs beside the script, with its row in the main checkout's ledger, in its own worktree's or in both, and with either recorder of the row, a part whose `edit:` cites no file: unaltered, it is marked by both, and each wait delivers it; altered, it is refused by the Go, exit 1, with no row added, and the script marks and delivers it where only the main checkout's ledger holds the row.
+
+Stricter than the script, for the change-over: an altered file with its row in the main checkout's ledger is refused, where the script marks it and its wait delivers it. So is a file whose row in its own worktree is newer than the main checkout's and records other bytes.
+
+Limits: nothing calls the Go yet. Not covered: a bare repository, a submodule, and a git directory kept elsewhere, where the main checkout cannot be found; the mark warns and a wait from the lead's checkout still refuses the file. A row that a session of a third worktree keeps is not looked at (BL-1417). The files a remediator's part cites in `edit:` are looked up only in the worktree's own ledger, by the join's check as by the script's: an unaltered part is refused, exit 1, when that ledger exists and holds no row of a cited file, though the main checkout's holds one; with no ledger there the citations are not checked and a NOTE says so. A row that spells the file's name in another letter case refuses the mark as before. The mark was not run by a live agent in a worktree of its own.
+
+Step: n/a
+
+Provenance: batch 286, found by the run of ai-dlc-12 for unit W1; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

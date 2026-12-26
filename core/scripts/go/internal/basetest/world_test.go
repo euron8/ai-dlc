@@ -164,3 +164,88 @@ func TestACopyKeepsTheDirectoryItIsGiven(t *testing.T) {
 		t.Errorf("given %s: %v\n%s", given, err, out)
 	}
 }
+
+func TestOwnedBelow(t *testing.T) {
+	running := func(pid int) bool { return pid == 7 }
+	for tmp, want := range map[string]bool{"/q/7": true, "/q/7/T/001": true, "/q/8/T/001": false, "/q": false, "/q/": false,
+		"/q/x/T": false, "/q/7x/T": false, "/qq/7": false, "/other/7": false, "": false, "/q/-7/T": false,
+		"/q//7": false, "/q/../q/7": false} {
+		if got := ownedBelow("/q", tmp, running); got != want {
+			t.Errorf("%q: %v, want %v", tmp, got, want)
+		}
+	}
+}
+
+// Neither a commit nor either side of a push starts git's own maintenance.
+func TestNoMaintenance(t *testing.T) {
+	w, _ := World(t)
+	trace := filepath.Join(t.TempDir(), "trace")
+	other := filepath.Join(t.TempDir(), "origin.git")
+	for _, args := range [][]string{{"init", "-q", "--bare", other}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}, {"push", "-q", other, "HEAD:main"}} {
+		out := w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"git"}, args...), Env: []string{"GIT_TRACE=" + trace}})
+		if out.Err != nil || out.Exit != 0 {
+			t.Fatalf("git %q: %v %d %s", args, out.Err, out.Exit, out.Stderr)
+		}
+	}
+	text, err := os.ReadFile(trace)
+	if err != nil || !strings.Contains(string(text), "receive-pack") || strings.Contains(string(text), "maintenance run") {
+		t.Errorf("%v\n%s", err, text)
+	}
+}
+
+// What a copy of this program starts with: its temporary directory, and git's configuration file. A copy is given
+// both, and says what it made of them.
+func TestWhatACopyStartsWith(t *testing.T) {
+	const say = "AI_DLC_TEST_SAY_START"
+	if later := os.Getenv(say); later != "" {
+		began := os.Getenv("TMPDIR")
+		os.Setenv("TMPDIR", later) // the first test to ask may have one that goes with it; the file must not
+		text, err := os.ReadFile(GitConfig())
+		fmt.Printf("<%s|%s|%s|%q|%v>\n", began, processTemp, GitConfig(), text, err == nil)
+		return
+	}
+	quiet, err := quietDir("/private/tmp")
+	if err != nil {
+		t.Skipf("no shared directory here: %v", err)
+	}
+	given, later := t.TempDir(), t.TempDir()
+	file := func(name, text string) string {
+		at := filepath.Join(later, name)
+		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	ours, other := file("ours", quietGit), file("other", "[user]\n\tname = leaked\n")
+	for _, c := range []struct {
+		name, tmp, config string
+		keepsTmp          bool
+		keepsConfig       bool
+	}{
+		{"a directory of a running test, the kit's file", given, ours, true, true},
+		{"no file", given, "", true, false},
+		{"a file that is gone", given, later + "/none", true, false},
+		{"a person's file", given, other, true, false},
+		{"a directory no process owns", quiet + "/x/T", "", false, false},
+	} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestWhatACopyStartsWith$")
+		cmd.Env = append(CleanEnv(), "GIT_CONFIG_GLOBAL="+c.config, say+"="+later, "TMPDIR="+c.tmp)
+		out, err := cmd.CombinedOutput()
+		_, line, _ := strings.Cut(string(out), "<")
+		line, _, _ = strings.Cut(line, ">")
+		said := strings.Split(line, "|")
+		if err != nil || len(said) != 5 {
+			t.Errorf("%s: %v\n%s", c.name, err, out)
+			continue
+		}
+		if said[0] != said[1] || (said[0] == c.tmp) != c.keepsTmp {
+			t.Errorf("%s: given %s, it began in %s and keeps %s", c.name, c.tmp, said[0], said[1])
+		}
+		if (said[2] == c.config) != c.keepsConfig || !c.keepsConfig && filepath.Dir(said[2]) != said[1] {
+			t.Errorf("%s: given %s, git's configuration is %s", c.name, c.config, said[2])
+		}
+		if said[3] != fmt.Sprintf("%q", quietGit) || said[4] != "true" {
+			t.Errorf("%s: the file holds %s, read: %s", c.name, said[3], said[4])
+		}
+	}
+}

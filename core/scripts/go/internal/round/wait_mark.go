@@ -15,7 +15,8 @@ import (
 
 // The mark is a writer's own last act on its file, not a wait: it reads no root, creates no state directory,
 // registers no wait and charges nothing. It checks the file, then writes it back closed by one sealed marker
-// line, and records the bytes it wrote as a program's seal row when the file had a row before.
+// line, and records the bytes it wrote as a program's seal row in each ledger that held a row of the file: the one
+// beside it, and the main checkout's when the file stands in another worktree.
 //
 // Everything that can start a command (git, for a file in another worktree; the replay of a record's
 // derivations) happens before the write. The write and the seal row are one section under a mutex that the
@@ -38,15 +39,16 @@ func waitMarkNo(exit int, cause, format string, a ...any) *waitMarkRefusal {
 type waitMarkJob struct {
 	w        base.World
 	words    waitMarkWords
-	verb     string // the verb's text, as a line names it
-	path     string // the file's absolute path as spelled, no link resolved
-	snapshot []byte // the file as first read
-	src      []byte // the bytes the marker goes under: the snapshot, or its replayed copy
-	keep     bool   // the file's last line is not a marker of this call's token, so it stays
-	main     string // the main checkout, when the file is in another worktree of it; "" for none
-	unasked  string // why no other checkout's ledger could be asked about the file; "" when none had to be
-	state    string // the state directory its row is named under; "" for none
-	rowed    bool   // the file had a seal row, so the written bytes get a program row
+	verb     string               // the verb's text, as a line names it
+	path     string               // the file's absolute path as spelled, no link resolved
+	snapshot []byte               // the file as first read
+	src      []byte               // the bytes the marker goes under: the snapshot, or its replayed copy
+	keep     bool                 // the file's last line is not a marker of this call's token, so it stays
+	main     string               // the main checkout, when the file is in another worktree of it; "" for none
+	unasked  string               // why no other checkout's ledger could be asked about the file; "" when none had to be
+	state    string               // the state directory its row is named under; "" for none
+	rowed    bool                 // the file had a seal row, so the written bytes get a program row
+	mainRow  *record.ArtifactSeal // the newest row the main checkout's ledger holds of the file; nil for none
 	review   bool
 	place    seal.ReviewPlace // with review
 	part     bool             // a remediator's part
@@ -99,26 +101,24 @@ func waitMarkRun(w base.World, args []string) base.Result {
 	if err := w.FS.WriteFile(words.File, out, 0o644); err != nil {
 		return j.refused(waitMarkNo(2, waitMarkCauseFile, "cannot replace %s: %v.", base.ShownName(words.File), err))
 	}
-	if j.rowed {
-		rec, err := j.record(w, out)
-		if err != nil || rec.Status != seal.RecordAppended {
-			why := rec.Reason
-			switch {
-			case err != nil:
-				why = err.Error()
-			case rec.Status == seal.RecordMoved:
-				why = "its bytes changed again before its seal row was written"
+	if done, missed, why := j.recordAll(w, out); why != "" {
+		if done != "" {
+			again := "" // the bytes may have changed since the first row was taken: then no ledger records them
+			if now, err := w.FS.ReadFile(words.File); err == nil && bytes.Equal(now, out) {
+				again = seal.Sha(out)
 			}
-			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced, but no seal row was recorded for it (%s), so its readers refuse the file unless another mark has recorded one. Restore it with Edit, then mark again.\n", verb, base.ShownName(words.File), why)
-			return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: waitMarkCauseNoRow}}
+			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced and its seal row was recorded in %s, but none was recorded in %s (%s): only the first holds a row of the marked bytes, and a wait that reads the second refuses the file. To go on: %s\n", verb, base.ShownName(words.File), base.ShownName(done), base.ShownName(missed), why, j.remedy(waitDirName(missed), again))
+		} else {
+			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced, but no seal row was recorded for it (%s), so its readers refuse the file unless another mark has recorded one. To go on: %s\n", verb, base.ShownName(words.File), why, j.remedy(j.placed(), ""))
 		}
+		return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: waitMarkCauseNoRow}}
 	}
-	if j.rowed {
+	if j.rowed || j.mainRow != nil {
 		if why, err := j.asked(w); err != nil || why != "" {
 			if err != nil {
 				why = "whether they take it could not be told: " + waitDeliverOneLine(err.Error())
 			}
-			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced and its seal row was recorded, but a wait would not take it: %s. Restore it with Edit, then mark again.\n", verb, base.ShownName(words.File), why)
+			fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced and its seal row was recorded, but a wait would not take it: %s. To go on: %s\n", verb, base.ShownName(words.File), why, j.remedy(j.placed(), ""))
 			return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: waitMarkCauseNoRow}}
 		}
 	}
@@ -209,13 +209,16 @@ func (j *waitMarkJob) check() *waitMarkRefusal {
 		if no := j.checkReview(gate); no != nil {
 			return no
 		}
-	} else if no := j.checkRow(); no != nil {
+	} else if no := j.checkRow(phys); no != nil {
 		return no
 	}
 	_, marked := waitMarked(j.src, m.Token)
 	j.keep = !marked
 
 	if no := j.checkout(phys); no != nil {
+		return no
+	}
+	if no := j.checkMainRow(); no != nil {
 		return no
 	}
 	if m.Repair || j.part {
@@ -281,7 +284,7 @@ func (j *waitMarkJob) checkReview(gate string) *waitMarkRefusal {
 }
 
 // checkRow reads a part's words from its path and holds a file with a seal row to the bytes that row records.
-func (j *waitMarkJob) checkRow() *waitMarkRefusal {
+func (j *waitMarkJob) checkRow(phys string) *waitMarkRefusal {
 	w, m := j.w, &j.words
 	if step, shard, ok := waitPartWords(j.path); ok {
 		if m.Repair {
@@ -303,14 +306,87 @@ func (j *waitMarkJob) checkRow() *waitMarkRefusal {
 	}
 	j.rowed = true
 	if have := seal.Sha(j.snapshot); row.SHA256 == "" || have != row.SHA256 {
-		restore := "restore the file with Edit, then mark."
-		if waitMarkShardFile(j.path) && waitIndex(waitBaseName(waitDirName(j.path)), "-repair-p") < 0 {
-			restore = "re-dispatch the adversary for that shard, then merge with a re-run of it (--rerun <shard>.md@<ISO>); a lead Edit re-seals the bytes but leaves a shard last written by the top-level session, which the merge refuses."
-		}
-		return waitMarkNo(1, waitMarkCauseSeal, "'%s' is not the bytes its newest seal row records (%s; on disk %s), so it changed outside Write and Edit after it was last written. The mark never seals such bytes: %s", base.ShownName(m.File), row.SHA256, have, restore)
+		return waitMarkNo(1, waitMarkCauseSeal, "'%s' is not the bytes its newest seal row records (%s; on disk %s), so it changed after the last Write or Edit that ledger holds. The mark never seals such bytes: %s", base.ShownName(m.File), row.SHA256, have, j.remedy(j.ownRemedy(phys, have)))
 	}
 	return nil
 }
+
+// remedy is what to do about a file that a ledger does not record as it stands. root is the checkout that keeps that
+// ledger, "" for a file with one ledger: a write is recorded where its session works, and nowhere else. again is
+// the hash of the file's bytes where another ledger records them, so that they are written again and nothing is put
+// back; it is named, for the file may change before the reader acts.
+func (j *waitMarkJob) remedy(root, again string) string {
+	same := " with the bytes of sha256 " + again + ", which it has now and another ledger records"
+	who, from := "", ""
+	if root != "" {
+		who = "a session that works in " + base.ShownName(root)
+		from = " by " + who
+	}
+	switch {
+	case j.review:
+		return "re-dispatch the reviewer for that shard" + from + ", which rewrites it with Write and marks it again; never amend a review shard through Bash or a lead Write/Edit."
+	case !j.part && waitMarkShardFile(j.path):
+		const lead = "a lead Edit re-seals the bytes but leaves a shard last written by the top-level session, which the merge refuses."
+		if again != "" {
+			return "have an adversary dispatched" + from + " write the shard again" + same + ", then mark, and merge with a re-run of it (--rerun <shard>.md@<ISO>); " + lead
+		}
+		return "re-dispatch the adversary for that shard" + from + ", then merge with a re-run of it (--rerun <shard>.md@<ISO>); " + lead
+	case again != "":
+		return who + " writes the file again" + same + ", then mark."
+	case root != "":
+		return who + " restores the file with Edit, then mark."
+	}
+	return "restore the file with Edit, then mark."
+}
+
+// placed is the checkout whose ledger the mark's first row goes to, "" for a file of the main checkout.
+func (j *waitMarkJob) placed() string {
+	if j.main != "" && j.rowed && !j.review {
+		return waitDirName(j.state)
+	}
+	return j.main
+}
+
+// ownRemedy says how to answer a file whose own ledger records other bytes: the checkout to write in, and whether the
+// bytes the file has where the main checkout's newest row records them. What cannot be told is left out; the file is refused
+// whatever this finds.
+func (j *waitMarkJob) ownRemedy(phys, have string) (root, again string) {
+	if no := j.checkout(phys); no != nil || j.main == "" {
+		return "", ""
+	}
+	if row, ok, err := seal.NewestRow(j.w, j.mainState(), j.path); err == nil && ok && row.SHA256 == have {
+		again = have
+	}
+	return waitDirName(j.state), again
+}
+
+// checkMainRow holds a file of another worktree to the newest row the main checkout's ledger has of it, as checkRow
+// does for the ledger beside the file. It stands before any row is written: a mark's row over bytes that were not
+// compared would make altered bytes read as sealed. The row is the file's by the file it opens, so the main
+// checkout's own file at the same place is another file.
+func (j *waitMarkJob) checkMainRow() *waitMarkRefusal {
+	if j.main == "" || j.review { // a review shard's own check has read that ledger
+		return nil
+	}
+	row, ok, err := seal.NewestRow(j.w, j.mainState(), j.path)
+	if err != nil {
+		return waitMarkNo(2, waitMarkCauseEnv, "its seal row in the main checkout %s could not be read: %v", base.ShownName(j.main), err)
+	}
+	if !ok {
+		return nil
+	}
+	if have := seal.Sha(j.snapshot); row.SHA256 == "" || have != row.SHA256 {
+		again := ""
+		if j.rowed {
+			again = have
+		}
+		return waitMarkNo(1, waitMarkCauseSeal, "'%s' is not the bytes its newest seal row in the main checkout %s records (%s; on disk %s), so it changed after the last Write or Edit that checkout knows of. The mark never seals such bytes there: %s", base.ShownName(j.words.File), base.ShownName(j.main), row.SHA256, have, j.remedy(j.main, again))
+	}
+	j.mainRow = &row
+	return nil
+}
+
+func (j *waitMarkJob) mainState() string { return j.main + "/" + record.OutputName }
 
 // replay re-runs the derivations of a remediator's file that states they were not replayed, or claims a
 // replay, in the segment this call closes.
@@ -614,6 +690,38 @@ func (j *waitMarkJob) record(w base.World, out []byte) (seal.Recorded, error) {
 	return seal.Record(w, j.state, seal.ProgramWait, seal.Sha(out), j.words.File)
 }
 
+// recordAll appends that row to each ledger that held one of the file, the one beside the file first. why is "" when
+// every one took it; else missed is the state directory whose ledger did not, and done the one that already had.
+func (j *waitMarkJob) recordAll(w base.World, out []byte) (done, missed, why string) {
+	took := func(rec seal.Recorded, err error) string {
+		switch {
+		case err != nil:
+			return waitDeliverOneLine(err.Error())
+		case rec.Status == seal.RecordMoved:
+			return "its bytes changed again before its seal row was written"
+		case rec.Status != seal.RecordAppended:
+			return rec.Reason
+		}
+		return ""
+	}
+	if j.rowed {
+		at := j.state
+		if j.review {
+			at = j.place.State
+		}
+		if why := took(j.record(w, out)); why != "" {
+			return "", at, why
+		}
+		done = at
+	}
+	if j.mainRow != nil {
+		if why := took(seal.RecordFor(w, j.mainState(), seal.ProgramWait, seal.Sha(out), j.path, *j.mainRow)); why != "" {
+			return done, j.mainState(), why
+		}
+	}
+	return "", "", ""
+}
+
 // rehearse does the write and the row in memory alone and puts the outcome to the readers, so that a mark they would
 // refuse is refused with nothing written.
 func (j *waitMarkJob) rehearse(out []byte) *waitMarkRefusal {
@@ -623,21 +731,14 @@ func (j *waitMarkJob) rehearse(out []byte) *waitMarkRefusal {
 		return waitMarkNo(2, waitMarkCauseFile, "'%s' cannot be placed: %v.", name, err)
 	}
 	w.FS = base.FSOver(waitMarkAhead{FS: j.w.FS, cwd: w.Cwd, data: map[string][]byte{at: out}}, j.w.FS)
-	if j.rowed {
-		rec, err := j.record(w, out)
-		if err != nil || rec.Status != seal.RecordAppended {
-			why := rec.Reason
-			if err != nil {
-				why = err.Error()
-			}
-			return waitMarkNo(2, waitMarkCauseEnv, "no seal row can be recorded for '%s': %s. Repair what that names, then mark again.", name, waitDeliverOneLine(why))
-		}
+	if _, missed, why := j.recordAll(w, out); why != "" {
+		return waitMarkNo(2, waitMarkCauseEnv, "no seal row can be recorded for '%s' in %s: %s. Repair what that names, then mark again.", name, base.ShownName(missed), waitDeliverOneLine(why))
 	}
 	switch why, err := j.asked(w); {
 	case err != nil:
 		return waitMarkNo(2, waitMarkCauseEnv, "whether a wait would take '%s' once it is marked could not be told: %s. Repair what that names, then mark again.", name, waitDeliverOneLine(err.Error()))
 	case why != "":
-		return waitMarkNo(2, waitMarkCauseSeal, "a wait would refuse '%s' once it is marked: %s. A seal row this mark does not replace names the file. Where that row spells the name another way (letter case, or the form of an accented letter), write the file again with Write or Edit under the path it is stored by, then mark that path. Where it is in the ledger of another checkout, the file cannot be marked while that row is its newest there.", name, why)
+		return waitMarkNo(2, waitMarkCauseSeal, "a wait would refuse '%s' once it is marked: %s. A seal row this mark does not replace names the file. Where that row spells the name another way (letter case, or the form of an accented letter), write the file again with Write or Edit under the path it is stored by, in a session of the checkout whose ledger holds that row, then mark that path. Where it is in the ledger of another checkout, the file cannot be marked while that row is its newest there.", name, why)
 	}
 	return nil
 }
