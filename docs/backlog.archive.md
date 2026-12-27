@@ -57850,3 +57850,40 @@ Provenance: batch 286; id allocated by lead ai-dlc-manager.
 
 verify: manual
 
+## BL-1500 — a command of a Go program in the background never got the terminal, and a quit key it survived was not told
+
+**LANDED (v0.1470.0).** Batch 286. Every item is built.
+
+Filed 2026-12-26 (batch 286). DEFECT. Owner: `core/scripts/go/internal/base/world_os.go` and `world_names_darwin.go`.
+
+Goal, one done condition: a command that is given the terminal behaves under a Go program as under the shell script it replaces, also when the program is started in the background and when the quit key is typed; `TestTerminal` holds it, and `TestSignal` the quit that reaches the program itself.
+
+Baseline, each side run. In an interactive bash, `less` is the command of a program started with `&`. As a shell script the job stops, and `fg` brings both back. As a Go program (0.1466.0) `less` was stopped, the job still read as Running, and after `fg` the call never ended. When the quit key is typed and the command catches it and exits 5, `timed-decision.sh pre-act` dies of the key with 131 and records no result; the Go recorded that the act ran and failed, and the gate's check then passed (run by ai-dlc-df). A quit key that reached the Go program itself ended it with 2, with no exit function run and its command left running.
+
+Work list:
+
+1. BUILT. When the terminal stops a command of a program in the background, the program's group stops with it, so the shell shows the job as stopped. Continued in front, the program puts the command in front, stopped or not; continued in the background, a stopped command goes on until it needs the terminal again. A shell such as bash that brings a job in front which still runs only gives it the terminal and sends no signal: while its command is not in front, the program looks every 50 ms whether it is there itself. Run in an interactive bash, with a command that catches the interrupt key and exits 5, then `fg` and the key: the shell script hears 5 and goes on; the Go before this ended with 130; it now hears 5 and goes on.
+2. BUILT. When the quit key is typed while the command has the terminal, the program ends with 131 once the command has ended, its exit functions first, also when the command caught or ignored the key. A hangup that reaches the command's group does the same with 129. The interrupt key is as before: it ends the program only when the command died of it.
+3. BUILT. How the key is known: a small waiting process of the program's own joins the command's process group. It is this program again, which sets what to ignore (the interrupt and stop keys, and TERM) and becomes `/bin/cat`; the quit key and a hangup end it. No key falls between: the command first waits, as this same program, until the waiting process is ready in its group and the group has the terminal, and then becomes the command, the same process. Until then the terminal is the program's own, so a quit key ends the program (item 4). The files the program was started with keep their numbers in the command. Where the program cannot start itself (its file was removed, or replaced by another program, while it runs, or its own arguments make the list too long), or the waiting process does not show that it is ready, the command is not run: `Run` answers with a start error of one line that names the cause and says to run it again. So no command has the terminal unwatched. Two callers do not print that line: `session_handoff.go` and `story_transition.go` say only that the commit failed. Each command that is lent the terminal costs three more program starts (this program twice, and `cat`) and one more process, the waiting one; no shell is started. The shell script holds in that first moment too: with the key typed before the act's own `trap`, `timed-decision.sh pre-act` ended with 131 and recorded no result, for an act that then catches the key, one that then ignores it and one that ignored it from its first line; without the key it recorded the result.
+4. BUILT. A Go program takes QUIT as it takes INT, TERM and HUP: it stops its command, runs its exit functions and ends with 131.
+
+What stays as it was. A program whose own standard output is a pipe or a file gives no command the terminal, and neither does one whose command's output is kept. A command that dies of a quit that something sent to it alone still ends the program with 131, where the shell script records it and goes on.
+
+Limits:
+
+- An argument list that is within the program's own arguments of the system's limit is refused, where the shell script runs the command: the program's name and path need the room.
+- The command is also refused where the shell script would start it when the system has no process or file number left for the gate, the waiting process or their pipes, or when `/dev/fd` cannot be read or `/bin/cat` cannot be started.
+- For up to 50 ms after a running job was brought in front, a key still reaches the program and not its command: the interrupt key then ends the program with 130, also when the command would have survived it; the quit key ends it with 131.
+- A command that sends its own group a deadly signal other than INT, TERM, QUIT and HUP, and survives it, ends the waiting process too: a later quit key it survives is not told.
+- QUIT is taken also where it was ignored when the program started, as TERM is: the Go runtime does not keep that. A shell script started so goes on.
+- A waiting process that does not show within 30 s that it is ready (something stopped it, or another program is in its place) is ended, and the command is not run. A signal ends the program during that time as at any other. The 30 s come on top of the command's own time limit.
+- With two commands at once that both want the terminal, the second gets it once the first has ended; no caller runs two.
+- With `ToOutputEnd` and an output that the program reads, a key typed after the command has ended, while a child it left still has the terminal, reaches that child alone.
+- Where the program itself cannot be stopped (nobody could continue it, or it ignores the stop), a command that needs the terminal in the background stays stopped, as before.
+- The shell script ends at the moment of the quit key and leaves its command running; here the program waits for the command first.
+
+Step: n/a
+
+Provenance: batch 286; found by the reader of BL-1485 (ai-dlc-df) in a run; id allocated by lead ai-dlc-manager.
+
+verify: manual

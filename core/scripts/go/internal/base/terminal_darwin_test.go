@@ -2,10 +2,12 @@ package base
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -41,15 +43,55 @@ func terminalChild(dir string) {
 		cmd := exec.Command(os.Args[0], "-test.run=^$")
 		cmd.Env = append(os.Environ(), "AI_DLC_TERMINAL_PART=program")
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Foreground: os.Getenv("AI_DLC_TERMINAL_ON") != "behind"}
-		if os.Getenv("AI_DLC_TERMINAL_ON") == "piped" {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Foreground: true}
+		switch os.Getenv("AI_DLC_TERMINAL_ON") {
+		case "piped":
 			cmd.Stdout = struct{ io.Writer }{os.Stdout} // no file: the program is given a pipe
+		case "behind":
+			cmd.SysProcAttr.Foreground = false
+		case "behind, brought back":
+			cmd.SysProcAttr.Foreground = false
+		case "behind nobody":
+			before := exec.Command("true")
+			before.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Foreground: true}
+			before.Run()
+			cmd.SysProcAttr.Foreground = false
+		case "more files":
+			f, err := os.OpenFile(filepath.Join(dir, "word"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+			if err != nil {
+				note("exit", err)
+				os.Exit(3)
+			}
+			for n := 3; n < 20; n++ {
+				syscall.CloseOnExec(n) // whatever this process was started with
+			}
+			cmd.ExtraFiles = []*os.File{f, nil, f}
+		case "its file removed", "its file replaced", "its watcher does not answer":
+			cmd.Path = filepath.Join(dir, "program")
+			os.Symlink(os.Args[0], cmd.Path)
+		case "hangups ignored":
+			signal.Ignore(syscall.SIGHUP)
+		case "behind, never stopped":
+			signal.Ignore(syscall.SIGTSTP)
+			cmd.SysProcAttr.Foreground = false
 		}
 		if err := cmd.Start(); err != nil {
 			note("exit", err)
 			os.Exit(3)
 		}
 		pid := cmd.Process.Pid
+		if os.Getenv("AI_DLC_TERMINAL_ON") == "behind, brought back" { // while its command runs and needs no terminal
+			for _, err := os.Stat(filepath.Join(dir, "cmd.pid")); err != nil; _, err = os.Stat(filepath.Join(dir, "cmd.pid")) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			setTerminalGroup(0, pid) // and no signal: bash sends none to a job that runs
+			for limit := time.Now().Add(30 * time.Second); time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {
+				if g, _ := terminalGroup(0); g != pid {
+					break
+				}
+			}
+			note("brought back", "")
+		}
 		for {
 			var st syscall.WaitStatus
 			if _, err := syscall.Wait4(pid, &st, syscall.WUNTRACED, nil); err == syscall.EINTR {
@@ -62,25 +104,42 @@ func terminalChild(dir string) {
 			g, _ := terminalGroup(0)
 			setTerminalGroup(0, syscall.Getpgrp())
 			note("stopped", map[bool]string{true: "the program in front", false: "another in front"}[g == pid])
-			for _, err := os.Stat(filepath.Join(dir, "continue")); err != nil; _, err = os.Stat(filepath.Join(dir, "continue")) {
+			told, err := os.ReadFile(filepath.Join(dir, "continue"))
+			for ; err != nil; told, err = os.ReadFile(filepath.Join(dir, "continue")) {
 				time.Sleep(5 * time.Millisecond)
 			}
-			if b, _ := os.ReadFile(filepath.Join(dir, "continue")); string(b) == "in front" {
+			os.Remove(filepath.Join(dir, "continue"))
+			if string(told) == "in front" {
 				setTerminalGroup(0, pid)
 			}
 			syscall.Kill(-pid, syscall.SIGCONT)
+			note("continued", "")
 		}
 	}
 	note("program.pid", os.Getpid())
 	Register(Verb{Name: "zzterminal run", Run: func(w World, args []string) Result {
 		w.AtExit(func(World) { note("front at exit", front()) })
 		c := Cmd{Argv: []string{"sh", "-c", os.Getenv("AI_DLC_TERMINAL_SCRIPT"), "sh", dir}}
+		var first chan Out
+		if os.Getenv("AI_DLC_TERMINAL_ON") == "its file removed" {
+			os.Remove(filepath.Join(dir, "program"))
+		}
+		if os.Getenv("AI_DLC_TERMINAL_ON") == "its file replaced" {
+			os.Remove(filepath.Join(dir, "program"))
+			os.Symlink("/usr/bin/true", filepath.Join(dir, "program"))
+		}
+		if os.Getenv("AI_DLC_TERMINAL_ON") == "its watcher does not answer" {
+			watcherLimit = time.Hour
+			self, _ := os.Readlink(filepath.Join(dir, "program"))
+			os.Remove(filepath.Join(dir, "program"))
+			os.WriteFile(filepath.Join(dir, "program"), []byte(fmt.Sprintf("#!/bin/bash\n[ $# -gt 0 ] && exec -a '%s' '%s' \"$@\"\n: > '%s/ready'\nexec wc\n", gateName, self, dir)), 0o755)
+		}
 		switch os.Getenv("AI_DLC_TERMINAL_STREAMS") {
 		case "both":
 			c.Stdout, c.Stderr = w.Stdout, w.Stderr
 		case "stderr":
 			c.Stderr = w.Stderr
-		case "pipe":
+		case "pipe", "pipe and terminal":
 			r, p, err := os.Pipe()
 			if err != nil {
 				return Result{Exit: 2}
@@ -88,17 +147,69 @@ func terminalChild(dir string) {
 			defer r.Close()
 			defer p.Close()
 			c.Stdout = p
+			if os.Getenv("AI_DLC_TERMINAL_STREAMS") != "pipe" {
+				c.Stderr = w.Stderr
+			}
 		case "missing":
 			c = Cmd{Argv: []string{dir + "/no such program"}, Stdout: w.Stdout}
+		case "no room":
+			// As many arguments as the command can be started with, found with one that does nothing and is lent no terminal.
+			nothing := strings.Repeat(" ", len(c.Argv[2])-1) + ":"
+			most, over := 0, 4<<20
+			for over-most > 1 {
+				n := (most + over) / 2
+				if o := w.Run(Cmd{Argv: []string{"sh", "-c", nothing, "sh", dir, strings.Repeat("a", n)}}); o.Err == nil && o.Exit == 0 {
+					most = n
+				} else {
+					over = n
+				}
+			}
+			c.Argv = append(c.Argv, strings.Repeat("a", most))
+			c.Stdout = w.Stdout
+		case "zero byte":
+			c.Argv, c.Stdout = append(c.Argv, "a\x00b"), w.Stdout
+		case "no directory":
+			c.Dir, c.Stdout = dir+"/none", w.Stdout
+		case "no directory, a file":
+			c.Dir, c.Stdout = dir+"/program.pid", w.Stdout
 		case "timeout":
 			c.Stdout, c.Timeout = w.Stdout, 300*time.Millisecond
 		case "to-end":
 			c.Stdout, c.ToOutputEnd = w.Stdout, true
+		case "two":
+			c.Stdout = w.Stdout
+			first = make(chan Out, 1)
+			go func() {
+				first <- w.Run(Cmd{Argv: []string{"sh", "-c", os.Getenv("AI_DLC_TERMINAL_FIRST"), "sh", dir}, Stdout: w.Stdout})
+			}()
+			for _, err := os.Stat(filepath.Join(dir, "first")); err != nil; _, err = os.Stat(filepath.Join(dir, "first")) {
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		if os.Getenv("AI_DLC_TERMINAL_STREAMS") == "held" {
+			note("answer", heldAtTheGate(c.Argv))
+			return Result{}
 		}
 		out := w.Run(c)
+		if first != nil {
+			<-first
+		}
 		note("front", front())
 		if out.Err != nil {
-			note("answer", map[bool]string{true: "timed out", false: "not started"}[out.Err == ErrTimeout])
+			named := strings.Contains(out.Err.Error(), "/"+filepath.Base(c.Argv[0])+":")
+			said := fmt.Sprint("not started, the command named: ", named)
+			if errors.Is(out.Err, syscall.ENOTDIR) {
+				said += ", not a directory"
+			}
+			if out.Err == ErrTimeout {
+				said = "timed out"
+			} else if strings.Contains(out.Err.Error(), "this program could not start itself") {
+				said = "refused"
+				if strings.HasSuffix(out.Err.Error(), "; run it again with fewer arguments") {
+					said = "refused, too many arguments"
+				}
+			}
+			note("answer", said)
 		} else {
 			note("answer", fmt.Sprint(out.Exit, " ", strings.TrimSpace(string(out.Stdout))))
 		}
@@ -106,6 +217,50 @@ func terminalChild(dir string) {
 	}})
 	os.Setenv("AI_DLC_PROJECT_ROOT", dir)
 	os.Exit(runProcess("zzterminal", []string{"zzterminal", "run"}, RunProgram))
+}
+
+// heldAtTheGate lends argv the terminal, with a gate that gets no byte: the pipe lend writes it to is full. So lend is
+// seen as it stands before that write. The group gets a quit as soon as it is in front, as from the key: a watcher that is
+// not ready by then does not tell it. Then the command is waited for.
+func heldAtTheGate(argv []string) string {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	l := lendTerminal(cmd)
+	if err := l.start(cmd); err != nil {
+		return err.Error()
+	}
+	r, full, err := os.Pipe()
+	if err != nil {
+		return err.Error()
+	}
+	full.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+	for err == nil {
+		_, err = full.Write(make([]byte, 512))
+	}
+	full.SetWriteDeadline(time.Time{})
+	byteOf := l.gate.open
+	defer byteOf.Close()
+	l.gate.open = full
+	pgid := cmd.Process.Pid
+	lent := make(chan struct{})
+	go func() { l.lend(pgid); close(lent) }()
+	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Microsecond) {
+		if g, _ := terminalGroup(l.fd); g == pgid {
+			break
+		}
+		if time.Now().After(limit) {
+			syscall.Kill(-pgid, syscall.SIGKILL)
+			return "never in front"
+		}
+	}
+	syscall.Kill(-pgid, syscall.SIGQUIT)
+	cmd.Wait()
+	l.takeBack(pgid)
+	go io.Copy(io.Discard, r)
+	<-lent
+	l.unwatch()
+	return fmt.Sprint("the watcher told ", int(l.endedBy(nil)))
 }
 
 // pseudoTerminal opens a new terminal: ours is the side that types and reads the screen.
@@ -136,10 +291,12 @@ func pseudoTerminal(t *testing.T) (ours, theirs *os.File) {
 // at once; the time limit is for what nobody foresaw.
 func TestTerminal(t *testing.T) {
 	const (
-		pid   = `echo $$ > "$1/pid.tmp"; mv "$1/pid.tmp" "$1/cmd.pid"; `
+		pid   = `g=$(ps -o pgid= -p $$); g=$((g)); echo $g > "$1/cmd.group"; echo $$ > "$1/pid.tmp"; mv "$1/pid.tmp" "$1/cmd.pid"; `
 		ready = `: > "$1/ready"; `
-		where = `case $(ps -o tpgid= -p $$) in *[!0-9]$$|$$) echo front;; *) echo behind;; esac > "$1/where"; `
+		where = `case $(ps -o tpgid= -p $$) in *[!0-9]$g|$g) echo front;; *) echo behind;; esac > "$1/where"; `
 		set   = `stty -echo </dev/tty && stty echo </dev/tty; `
+		own   = `exec perl -e 'setpgrp(0, 0); `
+		back  = `until [ -e "$1/brought back" ]; do sleep 0.05; done; `
 		word  = `read x </dev/tty; echo "$x" > "$1/word"; `
 		// A shell that waits for a child may miss the interrupt key: no row that types it has one.
 		forever = `while :; do sleep 0.1; done`
@@ -147,45 +304,85 @@ func TestTerminal(t *testing.T) {
 		// is removed. It says ready when the command was collected, or when the terminal is no longer the command's.
 		leaves    = `set -m; (while `
 		collected = `kill -0 $$ 2>/dev/null`
-		inFront   = `[ $(ps -o tpgid= -p $PPID) -eq $$ ]`
-		holds     = `; do sleep 0.05; done; ` + ready + `while [ -e "$1/ready" ]; do sleep 0.1; done) & exit 0`
+		inFront   = `[ $(ps -o tpgid= -p $PPID) -eq $g ]`
+		// The first of two commands has the terminal. It ends the second when the terminal has stopped that one.
+		first = `: > "$1/first"; until [ -e "$1/cmd.pid" ]; do sleep 0.05; done; p=$(cat "$1/cmd.pid"); ` +
+			`until case $(ps -o state= -p $p) in T*) ;; *) false;; esac; do sleep 0.05; done; kill -KILL $p`
+		holds = `; do sleep 0.05; done; ` + ready + `while [ -e "$1/ready" ]; do sleep 0.1; done) & exit 0`
 	)
 	for _, c := range []struct {
-		name    string
-		on      string // "": the shell starts the program in front; "behind": not in front; "piped": in front, its standard output a pipe; "alone": there is no shell; "pipe": no terminal
-		streams string // what the command's streams are: "both" or "stderr" the program's own, "pipe" a pipe; "": kept
-		script  string
-		types   string // typed once the command is ready
-		sig     syscall.Signal
-		exit    int
-		answer  string // what the verb heard; "": it did not go on
-		front   string // who has the terminal when the verb goes on, or at the exit where it does not
-		where   string // where the command found itself
-		word    string // what the command read from the terminal
-		stops   string // the shell sees the program stop, and continues it "in front" or "behind"; "": it does not stop
+		name       string
+		on         string // "": the shell starts the program in front; "behind": not in front; "behind nobody": nor is any group that is left; "behind, brought back": then in front, with no signal, before its command needs the terminal; "more files": in front, with a file as its 3 and 5 and no 4; "its file removed", "its file replaced": in front, and its own file is then removed, or another program; "its watcher does not answer": in front, and its own file is then a script that is the gate, and as the watcher only reads; "behind, never stopped": it ignores the stop; "hangups ignored": in front, started to ignore them; "piped": in front, its standard output a pipe; "alone": there is no shell; "pipe": no terminal
+		streams    string // what the command's streams are: "both" or "stderr" the program's own, "pipe" a pipe, "pipe and terminal" a pipe and the program's own standard error; "held": both, and the command is never let go from its gate; "no room": its standard output, and as many arguments as it can have; "zero byte": its standard output, and an argument with one; "no directory": its standard output, and a directory that is not there, or is a file; "two": the program's own, with another command in front; "": kept
+		script     string // after pid, or alone where it starts with "@"
+		types      string // typed once the command is ready
+		sig        syscall.Signal
+		exit       int
+		answer     string // what the verb heard; "": it did not go on
+		front      string // who has the terminal when the verb goes on, or at the exit where it does not
+		where      string // where the command found itself
+		word       string // what the command read from the terminal
+		stays      bool   // the terminal stops the command, and nothing continues it
+		stopsFirst bool   // it stops by itself, in front, and no key is typed
+		stops      string // each time the shell sees the program stop it continues it, "in front" or "behind"; "": it does not stop
 	}{
 		{name: "it changes the terminal's settings", streams: "both", script: where + set + "exit 4", answer: "4", front: "the program", where: "front"},
 		{name: "it reads the terminal, with standard error alone", streams: "stderr", script: ready + word + "echo kept", types: "hello\n", answer: "0 kept", front: "the program", word: "hello"},
+		{name: "it changes the settings as its first act", streams: "both", script: "@" + set + "exit 4", answer: "4", front: "the program"},
+		{name: "it reads as its first act, not in front", on: "behind", streams: "both", script: "@" + word, stops: "in front", answer: "0", front: "the program", word: "again"},
 		{name: "it is killed", streams: "both", script: "kill -KILL $$", answer: "137", front: "the program"},
 		{name: "it leaves a child behind", streams: "both", script: "sleep 300 </dev/null >/dev/null 2>&1 & exit 6", answer: "6", front: "the program"},
 		{name: "its time passes", streams: "timeout", script: forever, answer: "timed out", front: "the program"},
-		{name: "it cannot be started", streams: "missing", answer: "not started", front: "the program"},
+		{name: "it cannot be started", streams: "missing", answer: "not started, the command named: true", front: "the program"},
+		{name: "its directory is a file", streams: "no directory, a file", answer: "not started, the command named: true, not a directory", front: "the program"},
+		{name: "one of its arguments holds a zero byte", streams: "zero byte", answer: "not started, the command named: true", front: "the program"},
+		{name: "its directory is not there", streams: "no directory", answer: "not started, the command named: true", front: "the program"},
+		{name: "the program's own file is gone", on: "its file removed", streams: "both", script: "exit 4", answer: "refused", front: "the program"},
+		{name: "another program is in the place of the program's own file", on: "its file replaced", streams: "both", script: "exit 4", answer: "refused", front: "the program"},
+		{name: "TERM to the program, whose watcher does not answer", on: "its watcher does not answer", streams: "both", script: "exit 4", sig: syscall.SIGTERM, exit: 143, front: "the program"},
+		{name: "its arguments leave no room for the program's", streams: "no room", script: "exit 4", answer: "refused, too many arguments", front: "the program"},
+		{name: "it has the files the program was started with, by their numbers, and no other", on: "more files", streams: "both", script: "echo three >&3; echo five >&5; for n in 4 6 7 8 9; do (: >&$n) 2>/dev/null && echo $n >&3; done; exit 4", answer: "4", front: "the program", word: "three\nfive"},
 		{name: "TERM to the program", streams: "both", script: ready + forever, sig: syscall.SIGTERM, exit: 143, front: "the program"},
 		{name: "INT to the program", streams: "both", script: ready + forever, sig: syscall.SIGINT, exit: 130, front: "the program"},
 		{name: "HUP to the program", streams: "both", script: ready + forever, sig: syscall.SIGHUP, exit: 129, front: "the program"},
 		{name: "the interrupt key ends it", streams: "both", script: ready + "exec sleep 300", types: "\x03", exit: 130, front: "the program"},
 		{name: "the quit key ends it", streams: "both", script: "ulimit -c 0; " + ready + forever, types: "\x1c", exit: 131, front: "the program"},
 		{name: "the interrupt key, and it goes on", streams: "both", script: `trap 'exit 5' INT; ` + ready + "while :; do :; done", types: "\x03", answer: "5", front: "the program"},
+		{name: "the quit key, and it ends as it likes", streams: "both", script: `trap 'exit 5' QUIT; ` + ready + "while :; do :; done", types: "\x1c", exit: 131, front: "the program"},
+		{name: "the quit key, and it goes on", streams: "both", script: `trap ': > "$1/went on"' QUIT; ` + ready + `until [ -e "$1/went on" ]; do :; done; echo done > "$1/word"`, types: "\x1c", exit: 131, front: "the program", word: "done"},
+		{name: "the quit key, and it ignores it", streams: "both", script: "trap '' QUIT; " + ready + word, types: "\x1cignored\n", exit: 131, front: "the program", word: "ignored"},
+		{name: "the interrupt key, and it ignores it", streams: "both", script: "trap '' INT; " + ready + word, types: "\x03ignored\n", answer: "0", front: "the program", word: "ignored"},
+		{name: "the interrupt key, then the quit key, and it ignores both", streams: "both", script: "trap '' INT QUIT; " + ready + word, types: "\x03\x1cignored\n", exit: 131, front: "the program", word: "ignored"},
+		{name: "a quit of its group, before it was let go", streams: "held", script: "exit 4", answer: "the watcher told 3", front: ""},
+		{name: "it makes itself a group, and its time passes", streams: "timeout", script: own + `sleep 100'`, answer: "timed out", front: "the program"},
+		{name: "it makes itself a group, and TERM to the program", streams: "both", script: own + `open F, ">", "$ARGV[0]/ready"; close F; sleep 100' "$1"`, sig: syscall.SIGTERM, exit: 143, front: "the program"},
+		{name: "it makes itself a group and stops, then continued", streams: "both", script: own + `kill STOP, $$; exit 4'`, stops: "in front", stopsFirst: true, answer: "4", front: "the program"},
+		{name: "a quit sent to it alone, and it goes on", streams: "both", script: "trap : QUIT; kill -QUIT $$; exit 6", answer: "6", front: "the program"},
+		{name: "a hangup of its group, and it goes on", streams: "both", script: "trap : HUP; kill -HUP 0; exit 6", exit: 129, front: "the program"},
+		{name: "a hangup of its group, which the program was started to ignore", on: "hangups ignored", streams: "both", script: "trap : HUP; kill -HUP 0; exit 6", answer: "6", front: "the program"},
+		{name: "a TERM of its group, then the quit key, and it ignores both", streams: "both", script: "trap '' TERM QUIT; kill -TERM 0; " + ready + word, types: "\x1cignored\n", exit: 131, front: "the program", word: "ignored"},
 		{name: "a hangup ends it", streams: "both", script: "kill -HUP $$", exit: 129, front: "the program"},
 		{name: "TERM to the program, which reads on after the command's end", streams: "to-end", script: leaves + collected + holds, sig: syscall.SIGTERM, exit: 143, front: "the program"},
 		{name: "the interrupt key, when the program reads on after the command's end", streams: "to-end", script: leaves + inFront + holds, types: "\x03", exit: 130, front: "the program"},
 		{name: "the stop key, then continued", streams: "both", script: ready + word + set, types: "\x1a", stops: "in front", answer: "0", front: "the program", word: "again"},
-		{name: "the stop key, then continued in the background", streams: "both", script: ready + `while [ ! -e "$1/continue" ]; do sleep 0.1; done; exit 4`, types: "\x1a", stops: "behind", answer: "4", front: "another"},
+		{name: "the stop key, then continued in the background", streams: "both", script: ready + `while [ ! -e "$1/continued" ]; do sleep 0.1; done; exit 4`, types: "\x1a", stops: "behind", answer: "4", front: "another"},
+		{name: "the stop key, then continued in the background, and it dies of the interrupt", streams: "both", script: ready + `while [ ! -e "$1/continued" ]; do sleep 0.1; done; kill -INT $$`, types: "\x1a", stops: "behind", answer: "130", front: "another"},
 		{name: "the stop key, and nobody could continue the program", on: "alone", streams: "both", script: ready + word, types: "\x1ahello\n", answer: "0", front: "the program", word: "hello"},
 		{name: "the program is not in front", on: "behind", streams: "both", script: where, answer: "0", front: "another", where: "behind"},
+		{name: "the program is not in front, and the command dies of the interrupt", on: "behind", streams: "both", script: "kill -INT $$", answer: "130", front: "another"},
+		{name: "the program is not in front, and nobody is", on: "behind nobody", streams: "both", script: where, answer: "0", front: "another", where: "behind"},
+		{name: "it needs the terminal, then the program is continued in front", on: "behind", streams: "both", script: word + set + "exit 4", stops: "in front", answer: "4", front: "the program", word: "again"},
+		{name: "it needs the terminal, with standard error alone", on: "behind", streams: "stderr", script: word + "echo kept", stops: "in front", answer: "0 kept", front: "the program", word: "again"},
+		{name: "it needs the terminal, then the program is continued in the background and in front", on: "behind", streams: "both", script: set + word, stops: "behind, in front", answer: "0", front: "the program", word: "again"},
+		{name: "the program is brought in front before the command needs the terminal, and the quit key", on: "behind, brought back", streams: "both", script: "trap '' QUIT; " + back + where + ready + word, types: "\x1cignored\n", exit: 131, front: "the program", where: "front", word: "ignored"},
+		{name: "it had the terminal from a continue, and the interrupt key ends it", on: "behind", streams: "both", script: set + ready + "exec sleep 300", stops: "in front", types: "\x03", exit: 130, front: "the program"},
+		{name: "it needs the terminal, and the program cannot be stopped", on: "behind, never stopped", streams: "both", script: `trap 'echo x >> "$1/word"' CONT; ` + word, stays: true, sig: syscall.SIGTERM, exit: 143, front: "another"},
+		{name: "it needs the terminal, and another command has it", streams: "two", script: word, answer: "137", front: "the program"},
 		{name: "the program writes to a pager that has the terminal", on: "piped", streams: "both", script: where, answer: "0", front: "the program", where: "behind"},
+		{name: "the program writes to a pager, and it needs the terminal", on: "piped", streams: "both", script: word, stays: true, sig: syscall.SIGTERM, exit: 143, front: "the program"},
 		{name: "its output is kept", script: where + "echo kept", answer: "0 kept", front: "the program", where: "behind"},
 		{name: "its output is a pipe the verb made", streams: "pipe", script: where + "kill -INT $$", answer: "130", front: "the program", where: "behind"},
+		{name: "one stream is a pipe, the other the terminal", streams: "pipe and terminal", script: where + set, answer: "0", front: "the program", where: "front"},
 		{name: "there is no terminal", on: "pipe", streams: "both", script: where + "exit 4", answer: "4", front: "no terminal", where: "behind"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -195,6 +392,14 @@ func TestTerminal(t *testing.T) {
 				return strings.TrimSpace(string(b))
 			}
 			there := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
+			commandStopped := func() bool {
+				p := read("cmd.pid")
+				if p == "" {
+					return false
+				}
+				st, _ := exec.Command("ps", "-o", "state=", "-p", p).Output()
+				return bytes.HasPrefix(st, []byte("T"))
+			}
 			ours, theirs := pseudoTerminal(t)
 			part := "shell"
 			if c.on == "alone" || c.on == "pipe" {
@@ -202,7 +407,7 @@ func TestTerminal(t *testing.T) {
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^$")
 			cmd.Env = append(os.Environ(), "AI_DLC_TERMINAL_CHILD="+dir, "AI_DLC_TERMINAL_PART="+part, "AI_DLC_TERMINAL_STREAMS="+c.streams,
-				"AI_DLC_TERMINAL_SCRIPT="+pid+c.script, "AI_DLC_TERMINAL_ON="+c.on)
+				"AI_DLC_TERMINAL_SCRIPT="+strings.Replace(pid+c.script, pid+"@", "", 1), "AI_DLC_TERMINAL_ON="+c.on, "AI_DLC_TERMINAL_FIRST="+first)
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = theirs, theirs, theirs
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 			if c.on == "pipe" {
@@ -217,7 +422,7 @@ func TestTerminal(t *testing.T) {
 			ended := make(chan struct{})
 			go func() { cmd.Wait(); close(ended) }()
 			t.Cleanup(func() {
-				for _, name := range []string{"program.pid", "cmd.pid"} {
+				for _, name := range []string{"program.pid", "cmd.group"} {
 					if p, _ := strconv.Atoi(read(name)); p > 0 {
 						syscall.Kill(-p, syscall.SIGKILL)
 					}
@@ -225,20 +430,58 @@ func TestTerminal(t *testing.T) {
 				cmd.Process.Kill()
 				<-ended
 			})
+			stops := []string{}
+			if c.stops != "" {
+				stops = strings.Split(c.stops, ", ")
+			}
 			await := func(what string, seen func() bool) {
 				t.Helper()
 				for limit := time.Now().Add(time.Minute); !seen(); time.Sleep(20 * time.Millisecond) {
 					if time.Now().After(limit) {
 						t.Fatalf("%s: never came", what)
 					}
-					if p := read("cmd.pid"); p != "" && !strings.Contains(c.types, "\x1a") {
-						if st, _ := exec.Command("ps", "-o", "state=", "-p", p).Output(); bytes.HasPrefix(st, []byte("T")) {
-							t.Fatalf("%s: the terminal stopped the command", what)
-						}
+					if len(stops) == 0 && there("stopped") {
+						t.Fatalf("%s: the program stopped", what)
+					}
+					if c.stops == "" && !c.stays && c.streams != "two" && !strings.Contains(c.types, "\x1a") && !c.stopsFirst && commandStopped() {
+						t.Fatalf("%s: the terminal stopped the command", what)
 					}
 				}
 			}
-			if c.types != "" || c.sig != 0 {
+			// The program stops, once for each word of stops, and the shell is told how to continue it.
+			stopped := func(front string) {
+				for len(stops) > 0 {
+					await("the program's stop", func() bool {
+						return there("stopped")
+					})
+					if got := read("stopped"); got != front {
+						t.Errorf("when the program stopped: %s, want %s", got, front)
+					}
+					os.Remove(filepath.Join(dir, "stopped"))
+					next := stops[0]
+					stops = stops[1:]
+					tmp := filepath.Join(dir, "continue.tmp")
+					os.WriteFile(tmp, []byte(next), 0o644)
+					os.Rename(tmp, filepath.Join(dir, "continue"))
+				}
+			}
+			if c.stopsFirst {
+				stopped("the program in front")
+			}
+			if c.on == "behind" && c.stops != "" {
+				stopped("another in front")
+				if c.word != "" {
+					io.WriteString(ours, "again\n")
+				}
+			}
+			if c.stays {
+				await("the command's stop", commandStopped)
+				time.Sleep(time.Second) // long enough to see it continued, in front or to be stopped again
+				if !commandStopped() {
+					t.Error("the command was continued")
+				}
+			}
+			if c.types != "" || c.sig != 0 && !c.stays {
 				await("the command", func() bool { return there("ready") })
 			}
 			if c.sig != 0 {
@@ -246,14 +489,8 @@ func TestTerminal(t *testing.T) {
 				syscall.Kill(p, c.sig)
 			}
 			io.WriteString(ours, c.types)
-			if c.stops != "" {
-				await("the program's stop", func() bool { return there("stopped") })
-				if got := read("stopped"); got != "the program in front" {
-					t.Errorf("when the program stopped: %s", got)
-				}
-				tmp := filepath.Join(dir, "continue.tmp")
-				os.WriteFile(tmp, []byte(c.stops), 0o644)
-				os.Rename(tmp, filepath.Join(dir, "continue"))
+			if len(stops) > 0 {
+				stopped("the program in front")
 				io.WriteString(ours, "again\n")
 			}
 			await("the end", func() bool {
@@ -287,13 +524,90 @@ func TestTerminal(t *testing.T) {
 			if got := read("word"); got != c.word {
 				t.Errorf("the command read %q, want %q", got, c.word)
 			}
-			if there("stopped") != (c.stops != "") {
-				t.Errorf("the program stopped: %v", there("stopped"))
+			if there("stopped") {
+				t.Error("the program stopped again")
 			}
-			if p, _ := strconv.Atoi(read("cmd.pid")); p > 0 && (c.exit != 0 || c.streams == "timeout") && syscall.Kill(-p, 0) == nil {
+			if (c.streams == "held" || c.on == "its watcher does not answer" || strings.HasPrefix(c.answer, "refused")) && there("cmd.pid") {
+				t.Error("the command ran")
+			}
+			if p, _ := strconv.Atoi(read("cmd.group")); p > 0 && (c.exit != 0 || c.streams == "timeout") && syscall.Kill(-p, 0) == nil {
 				t.Errorf("the command's group %d is still there", p)
 			}
 		})
+	}
+}
+
+// A watcher whose whole group was stopped still ends, and tells no signal.
+func TestWatcherStopped(t *testing.T) {
+	cmd := exec.Command("sleep", "300")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pgid := cmd.Process.Pid
+	defer cmd.Wait()
+	defer syscall.Kill(-pgid, syscall.SIGKILL)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &lentTerminal{gate: &startGate{self: self}}
+	if err := l.watch(pgid); err != nil {
+		t.Fatal(err)
+	}
+	syscall.Kill(-pgid, syscall.SIGSTOP)
+	for limit := time.Now().Add(time.Minute); !isStopped(l.watcher.Process.Pid); time.Sleep(time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatal("the watcher was never stopped")
+		}
+	}
+	ended := make(chan struct{})
+	go func() { l.unwatch(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(time.Minute):
+		t.Fatal("the watcher never ended")
+	}
+	if l.got != 0 {
+		t.Errorf("it told %v", l.got)
+	}
+}
+
+// Without a watcher the command does not run: none can be started, or another program is in its place.
+func TestNoWatcherNoCommand(t *testing.T) {
+	// The third writes at once, the fourth not before the end of its input. The last is killed at the limit, and its
+	// child then gives the answer: as when this program was stopped while the watcher answered, until past the limit.
+	late := filepath.Join(t.TempDir(), "late")
+	if err := os.WriteFile(late, []byte(`#!/usr/bin/perl
+$p = $$;
+if (fork) { sleep 60; exit }
+for (1 .. 3000) { last if getppid() != $p; select undef, undef, undef, .01 }
+syswrite STDOUT, "\1";
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer func(d time.Duration) { watcherLimit = d }(watcherLimit)
+	for _, self := range []string{"/no such program", "/usr/bin/true", "/bin/date", "/usr/bin/wc", late} {
+		if self == "/usr/bin/wc" {
+			watcherLimit = 200 * time.Millisecond
+		}
+		ran := filepath.Join(t.TempDir(), "ran")
+		cmd := exec.Command("/bin/sh", "-c", `: > "$1"`, "sh", ran)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		l := &lentTerminal{fd: ^uintptr(0)}
+		if err := l.start(cmd); err != nil {
+			t.Fatal(err)
+		}
+		l.gate.self = self
+		l.lend(cmd.Process.Pid)
+		err := cmd.Wait()
+		l.unwatch()
+		if err = l.gate.ended(err); err == nil || !strings.Contains(err.Error(), "/bin/sh was not started: this program could not start itself") {
+			t.Errorf("%s: %v", self, err)
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Errorf("%s: the command ran", self)
+		}
 	}
 }
 

@@ -10,7 +10,7 @@ import (
 // through World.Lock and still held, and the commands still running under World.Run.
 //
 // The runner runs the functions when the verb returns or panics, the last given first, then releases the
-// locks. On INT, TERM or HUP it first stops the commands the verb started and waits for them, then does the
+// locks. On INT, QUIT, TERM or HUP it first stops the commands the verb started and waits for them, then does the
 // same undoing, and the process ends with 128 plus the signal's number.
 //
 // There are two Worlds. The verb's stops for good once a signal has come: its Run, Lock and Sleep never

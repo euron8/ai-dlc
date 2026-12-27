@@ -45,7 +45,7 @@ var errPendingEnding = errors.New("gate marker: not written, the process is endi
 // PendingMark says that a gate starts to hold a tool call. The state directory is never created here. When no
 // marker could be written the error says why, and the returned hold still answers PendingOverlap.
 //
-// The marker is taken away when the verb returns or panics and when INT, TERM or HUP ends the process
+// The marker is taken away when the verb returns or panics and when INT, QUIT, TERM or HUP ends the process
 // (World.AtExit), so a hook that is ended while it holds a call leaves no marker for the others to wait on.
 // PendingClear is still the caller's to call at the end of its wait.
 func PendingMark(w base.World, gate, session, toolUse string) (PendingHold, error) {

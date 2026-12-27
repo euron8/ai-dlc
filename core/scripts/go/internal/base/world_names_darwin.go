@@ -108,3 +108,11 @@ func isStopped(pid int) bool {
 	_, _, e := syscall.Syscall6(syscall.SYS_WAITID, byPid, uintptr(pid), uintptr(unsafe.Pointer(&info)), noHang|stopped|noWait, 0, 0)
 	return e == 0 && info.code == codeStopped
 }
+
+// isChild says that a process is a child of this one, ended or not, and takes nothing from the wait for its end.
+func isChild(pid int) bool {
+	const byPid, noHang, exited, noWait = 1, 1, 4, 0x20 // P_PID, WNOHANG, WEXITED, WNOWAIT
+	var info [104]byte                                  // siginfo_t
+	_, _, e := syscall.Syscall6(syscall.SYS_WAITID, byPid, uintptr(pid), uintptr(unsafe.Pointer(&info[0])), noHang|exited|noWait, 0, 0)
+	return e == 0
+}

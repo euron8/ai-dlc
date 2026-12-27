@@ -6569,6 +6569,8 @@ verify: manual
 
 **PARTIAL (v0.1469.0).** Batch 286. Item 18 is built in four of its nine groups; the other five are counted and not built. The entry stays open for items 13 and 14, `verify: manual`.
 
+**PARTIAL (v0.1470.0).** Batch 286. Item 18 (c) has a test for files asked for by another name, and its tests have a table that is cut, the one line of the digests the base decides. The entry stays open for items 13 and 14, `verify: manual`.
+
 Filed 2026-12-26 (batch 286). DEFECT. Owner: `core/scripts/go/internal/basetest/` and the tests of packages `round`, `seal`, `hooks` and `checks`.
 
 Goal, one done condition: no package of the Go module comes near the ten minutes `go test` gives it, on a computer as busy as it was when this failed, with every check kept and no longer limit, retry or narrower run.

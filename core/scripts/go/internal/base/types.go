@@ -76,9 +76,10 @@ type Cmd struct {
 	// Stdout, Stderr: nil keeps the command's output in Out; set, the output goes there as it is written and
 	// Out holds none of it. A command given this process's own terminal is in front there while it runs, if this
 	// process is in front and has the terminal as its own standard output: it can read the terminal and change its
-	// settings, and it gets the keys. One that dies of INT, QUIT or HUP then ends the process as that signal does;
-	// one that is stopped stops this process's group too. One with an Idle is never in front: its output passes
-	// through this process.
+	// settings, and it gets the keys. One that dies of INT, QUIT or HUP ends the process as that signal does, and so
+	// does a quit key or a hangup it survives, once it has ended; one that is stopped stops this process's group too,
+	// also when this process is in the background and the command needs the terminal, and gets it when this process is
+	// continued in front. One with an Idle is never in front: its output passes through this process.
 	Stdout, Stderr io.Writer
 	// OutputFile "": none. Set, the file of that name is made, or emptied, and the command writes both its
 	// streams straight into it, in the order written; its input is empty and Out holds no output. Run returns
