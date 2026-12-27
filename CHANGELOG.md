@@ -19,6 +19,14 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1471.0] - 2026-12-26
+
+### `settings unmerge` takes back the keys a merge filled into a project's own role; nothing calls it yet (BL-1504)
+
+- For a project with AI/DLC installed: an update delivers changed Go source and tests under `scripts/ai-dlc/go/`. No step, hook or script calls the verb yet, so nothing it runs behaves differently.
+- What was wrong: a merge fills `omitClaudeMd` and `disallowedTools` into a role the project had already set in `aiDlcRoles`. `ai-dlc-update settings unmerge` judged a role only as a whole, so the filled keys stayed in the project's role.
+- What changed: it takes out each of the two keys that the role lacked in the oldest archived settings file and that still has the template's value. A key the project had itself, or has changed since, stays.
+
 ## [0.1470.0] - 2026-12-26
 
 ### A command of a Go program in the background gets the terminal when the job is brought back, and a quit key ends the program (BL-1500)

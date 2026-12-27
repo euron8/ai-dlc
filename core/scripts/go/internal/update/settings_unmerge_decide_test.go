@@ -50,6 +50,32 @@ func TestSettingsUnmerge(t *testing.T) {
 			t.Errorf("%s: Changed is %v", c.name, u.Changed)
 		}
 	}
+	// A merge fills the template's own keys into a role that was there before the install.
+	const roles = `{"aiDlcRoles":{"dev":{"model":"m","omitClaudeMd":true,"disallowedTools":"Skill"}}}`
+	const filled = `{"aiDlcRoles":{"dev":{"model":"mine","omitClaudeMd":true,"disallowedTools":"Skill"}}}`
+	const agent = `{"aiDlcRoles":{"dev":{"omitClaudeMd":false,"disallowedTools":"Agent"}}}`
+	const own = `{"aiDlcRoles":{"own":{"disallowedTools":"Skill"}}}`
+	for _, c := range []struct{ name, settings, archive, want string }{
+		{"the filled keys go", filled, `{"aiDlcRoles":{"dev":{"model":"mine"}}}`, `{"aiDlcRoles":{"dev":{"model":"mine"}}}`},
+		{"also when the role is the template's", roles, `{"aiDlcRoles":{"dev":{"model":"m"}}}`, `{"aiDlcRoles":{"dev":{"model":"m"}}}`},
+		{"a role that was empty is empty again", `{"aiDlcRoles":{"dev":{"omitClaudeMd":true}}}`, `{"aiDlcRoles":{"dev":{}}}`, `{"aiDlcRoles":{"dev":{}}}`},
+		{"a key the role had stays", filled, `{"aiDlcRoles":{"dev":{"disallowedTools":"Skill"}}}`,
+			`{"aiDlcRoles":{"dev":{"model":"mine","disallowedTools":"Skill"}}}`},
+		{"a key the role held as null stays", filled, `{"aiDlcRoles":{"dev":{"omitClaudeMd":null,"disallowedTools":null}}}`, filled},
+		{"a value that is not the template's stays", agent, `{"aiDlcRoles":{"dev":{}}}`, agent},
+		{"a tuned role the archive lacked stays whole", filled, `{"aiDlcRoles":{"pm":{}}}`, filled},
+		{"an archived role that is a string is left alone", filled, `{"aiDlcRoles":{"dev":"x"}}`, filled},
+		{"an archived role that is null is left alone", filled, `{"aiDlcRoles":{"dev":null}}`, filled},
+		{"a role since taken out stays out", `{"aiDlcRoles":{}}`, `{"aiDlcRoles":{"dev":{}}}`, `{"aiDlcRoles":{}}`},
+		{"a role the template lacks is left alone", own, `{"aiDlcRoles":{"own":{}}}`, own},
+	} {
+		u, err := settingsUnmerge([]byte(c.settings), []byte(roles), settingsFile{Data: []byte(c.archive), Present: true})
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		} else if got := settingsTight(t, u.Data); got != c.want || u.Changed != (c.want != c.settings) {
+			t.Errorf("%s:\n got %s, changed %v\nwant %s", c.name, got, u.Changed, c.want)
+		}
+	}
 	for _, c := range []struct{ settings, template, archive string }{
 		{`[]`, `{}`, `{}`}, {`{}`, `[]`, `{}`}, {`{}`, `{}`, ``}, {`{}`, `{}`, `null`}, {`{}`, `{}`, `{"a":1,"a":1}`},
 		{`{"hooks":"x"}`, `{}`, `{}`}, {`{}`, `{}`, `{"hooks":"x"}`}, {`{"hooks":{"S":[{"hooks":[{"command":1}]}]}}`, `{}`, `{}`},

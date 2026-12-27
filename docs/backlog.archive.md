@@ -57887,3 +57887,29 @@ Step: n/a
 Provenance: batch 286; found by the reader of BL-1485 (ai-dlc-df) in a run; id allocated by lead ai-dlc-manager.
 
 verify: manual
+## BL-1504 — `settings unmerge` leaves a key that the install filled into a project's own role
+
+**LANDED (v0.1471.0).** Batch 286. Both items are built.
+
+Filed 2026-12-26 (batch 286), found by a reader of BL-1479 in a run of install and uninstall with the Go verbs. DEFECT. Owner: `core/scripts/go/internal/update/settings_unmerge_decide.go`.
+
+Goal, one done condition: a role the project had in `aiDlcRoles` before the install is, after `settings merge` and `settings unmerge`, as it was before, but for the cases under Limits.
+
+Work list:
+
+1. BUILT. `settings merge` fills `omitClaudeMd` and `disallowedTools` into a role that lacks them. `settings unmerge` takes each of the two out of a role again when the oldest archived settings file holds that role as an object without the key, and the key still has the template's value. The rest of the role is not touched.
+2. BUILT. Rows in `TestSettingsUnmerge`: the filled keys go, also from a role that otherwise equals the template's and from one that was empty. A key stays when the project had it before, as null too, and when its value is not the template's. A role that is not the template's is left whole when the archive lacks it, or holds it as a string or as null; a role the template lacks is left whole too. A role the project has since taken out stays out.
+
+Baseline: on 0.1469.0, with the release's own template, `{"model":"opus","effort":"low"}` for `dev` came back from merge and unmerge with `"disallowedTools":"Skill"` added.
+
+Result: the same run gives `{"model":"opus","effort":"low"}` back.
+
+Differs from the shell, as read and not run: `uninstall.sh` removes whole roles only, so the filled key stays there.
+
+Limits: a project that wrote the template's own value into such a key after the install loses the key, as with every other value that unmerge compares. A value the project had itself, and that an update replaced because it equalled the template before, stays replaced: nothing is put back from the archive. A filled value stays when a later template changed it and no merge with the prior template replaced it, when a later template no longer has the key, and when the oldest archive already holds it. With no archive, or one that lacks the role or holds it as null, a role that equals the template's once filled is removed whole, and any other keeps its filled keys.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+verify: manual
