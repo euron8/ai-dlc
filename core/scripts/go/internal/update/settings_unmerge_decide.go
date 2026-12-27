@@ -66,11 +66,14 @@ func settingsUnmerge(settings, template []byte, archive settingsFile) (settingsU
 		switch have, _ := done.get(k.text); {
 		case k.text == settingsHooks:
 		case (k.text == settingsModels || k.text == settingsRoles) && have.kind == '{' && t.items[i].kind == '{':
-			// An entry is one decision and is judged whole.
+			// An entry is one decision and is judged whole, but for the keys a merge fills into a role that was there.
 			before, _ := was.get(k.text)
 			rest := have
 			for j, e := range t.items[i].keys {
 				rest = settingsTake(rest, before, e.text, t.items[i].items[j], true)
+				if k.text == settingsRoles {
+					rest = settingsUnfill(rest, before, e.text, t.items[i].items[j])
+				}
 			}
 			done = settingsPut(done, was, k.text, rest)
 		default:
@@ -92,6 +95,24 @@ func settingsUnmerge(settings, template []byte, archive settingsFile) (settingsU
 		}
 	}
 	return out, nil
+}
+
+// settingsUnfill takes out of a role the archive held the keys that a merge fills in: those the archived role lacked
+// and that hold the template's value. A null in the archived role is no lack here: a merge fills only an absent key.
+func settingsUnfill(roles, was settingsValue, name string, template settingsValue) settingsValue {
+	role, _ := roles.get(name)
+	before, _ := was.get(name)
+	if role.kind != '{' || before.kind != '{' {
+		return roles
+	}
+	for _, k := range settingsRoleKeys {
+		have, has := role.get(k)
+		value, _ := template.get(k)
+		if has && have.equal(value) && before.index(k) < 0 {
+			role = role.without(k)
+		}
+	}
+	return roles.with(roles.keys[roles.index(name)], role)
 }
 
 // settingsHooksLeft is the hooks without the blocks that are ours, and without each event that emptied which the
