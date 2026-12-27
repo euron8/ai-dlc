@@ -2,6 +2,7 @@ package round
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -450,6 +451,17 @@ func TestJoinCovPartSeal(t *testing.T) {
 	// No part of a round has a row.
 	s = joinTestNew(t)
 	joinPartTestPut(t, s.w, s.dir+"/1.md", now)
+	// A seal row that cannot be read refuses the join, whatever file it is about, until its line is taken out.
+	ledger := record.ArtifactLedgerPath(s.w)
+	rows, err := os.ReadFile(ledger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joinPartTestPut(t, s.w, ledger, string(rows)+`{"kind":"content-seal","path":7,"agent_id":"C"}`+"\n")
+	line := strconv.Itoa(strings.Count(string(rows), "\n") + 1)
+	res, out, errs = joinCovTestRun(s.w, s.c, s.args...)
+	joinCovTestRefused(t, s.w, s.dir, 2, "line "+line+" of the write ledger "+ledger+" is a seal row that has a path that is no text", res, out, errs)
+	joinPartTestPut(t, s.w, ledger, string(rows))
 	res, out, errs = joinCovTestRun(s.w, s.c, s.args...)
 	joinCovTestJoined(t, s.w, s.dir, res, out, errs)
 }

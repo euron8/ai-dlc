@@ -6133,9 +6133,11 @@ verify: manual
 
 **PARTIAL (v0.1444.0).** Batch 286, Go unit H1. Items 1 to 9 are built.
 
-**PARTIAL (v0.1461.0).** Batch 286, Go unit H1. Items 10 and 12 are built. The entry stays open for item 11, and until the hook program is what a project's settings register (item 13), so that the six old hook files have no caller left, `verify: manual`.
+**PARTIAL (v0.1461.0).** Batch 286, Go unit H1. Items 10 and 12 are built.
 
-Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/hooks/` (every `write_*.go`, `replaced_h1.go`), `core/scripts/go/internal/jointest/write_sites_test.go`, `core/scripts/go/internal/jointest/write_join_test.go`, `core/scripts/go/internal/jointest/write_owed_test.go`.
+**PARTIAL (v0.1466.0).** Batch 286, Go unit T3. Item 11 is built. The entry stays open until the hook program is what a project's settings register (item 13), so that the six old hook files have no caller left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/hooks/` (every `write_*.go`, `replaced_h1.go`), `core/scripts/go/internal/jointest/write_sites_test.go`, `core/scripts/go/internal/jointest/write_join_test.go`, `core/scripts/go/internal/jointest/write_owed_test.go`, `core/scripts/go/internal/jointest/write_look_test.go`.
 
 Goal, one done condition: every refusal and every record that the six write hooks give is given by `ai-dlc-hook`, and the six hook files have no caller.
 
@@ -6151,7 +6153,7 @@ Work list:
 8. BUILT. The rows of what replaces each of the six hook files, in `replaced_h1.go`: each has the note that it is now inside `ai-dlc-hook`, and no verb.
 9. BUILT. Two tests beside the package: every pattern of the distribution's setup sites is taken by the guard, and every pattern and heading is found in the file it names; and the hook program itself, on payloads built in the test, refuses a Write of a core file with its context in the same object, refuses a context-mode call on a protected file under both tool names, and blocks a Write that leaves a stale derivation with the seal row of that write already in the ledger.
 10. BUILT. Whether a repair part with no section manifest beside it belongs to a section lane, and where round one's kept copies are, is `round.JoinLaneCopiesAt`'s to say; the derivation check calls it. In a lane's part a pair that reads the document that was cut is not run, one that only names it is judged, and one that reads a kept section copy is refused, with the words for the lane join. A part directory with a manifest of its own is judged by that one. When round one's directory is there and cannot be looked at, or the part directory's name has a lane's form and its artifact or its pass number cannot be read, the feedback says that the pairs were NOT checked, and why.
-11. NOT BUILT, owed to the release of the unit that brings the look verbs (T3). A test beside the package: the seven `Look*Verb` constants of package `state` are all the registered verbs whose first word is `look`; the hook program refuses a context-mode call that runs any of them and lets one through that runs any other registered verb. The protect check already refuses every call that runs `ai-dlc look` (item 1).
+11. BUILT. A test beside the package: the seven `Look*Verb` constants of package `state` are all the registered verbs whose first word is `look`; the hook program refuses a context-mode call that runs any of them and lets one through that runs any other registered verb.
 12. BUILT, and the claim is narrower than it was filed. A test beside the package, on 756 made paths under the shipped grammar: each path the Write arm refuses is one `checks.ArtpathClassify` refuses, or one whose number it says it cannot read, on which the path check stops as well, but for two forms, which that check names in its report and does not refuse. They are a path in a sprint directory that stands directly under a scan root of one name and is no area, and a story whose `stories/` directory has no sprint directory above it and whose name opens with two numbers and also carries a sprint that is not the first of them. The Write arm refuses both. Not made in the test: a path whose directory's name holds a tab or a line end, which the Write arm refuses and the path check lists as not judged.
 13. NOT BUILT, other units: the registration. No settings file names `ai-dlc-hook`; the six hook files stay what a project runs.
 
@@ -6561,6 +6563,8 @@ verify: manual
 
 **PARTIAL (v0.1464.0).** Batch 286. Items 15 and 16 are built. The entry stays open for items 9 to 14 and 17 to 20, `verify: manual`. The done condition is not met: see "The push of 0.1460.0".
 
+**PARTIAL (v0.1466.0).** Batch 286. Item 21 is built. The entry stays open for its other open items, `verify: manual`.
+
 Filed 2026-12-26 (batch 286). DEFECT. Owner: `core/scripts/go/internal/basetest/` and the tests of packages `round`, `seal`, `hooks` and `checks`.
 
 Goal, one done condition: no package of the Go module comes near the ten minutes `go test` gives it, on a computer as busy as it was when this failed, with every check kept and no longer limit, retry or narrower run.
@@ -6589,6 +6593,7 @@ Work list:
 18. OPEN. Of the repeats of a question about a fixed commit that the test logs hold, item 17 explains about 30%. Most of the others could not be placed inside one run of a command.
 19. OPEN. Most tests of `state` run one after another; those that call `storySideBySide` do not. Its test helpers start `git status` 428 times and `git ls-files` 263 times in one run.
 20. NOT BUILT, builder ai-dlc-ec: the held-story and snapshot-conservation tests of package checks (`held_verb_test.go`, `held_world_test.go`, `conserve_test.go`) build and commit a project per test through helpers of their own. Rows that need the same commits share one project, copied or reset between rows with the kit's helper. Baseline: the tests of the budget and held-state rules, these three files among them, make about 1,100 git starts, counted when they run alone.
+21. BUILT. `TestInstallJoin` (`jointest/install_test.go`) makes and deletes fewer than half the files it did. It took 39 to 69 s on a quiet computer and 381 to 499 s on 2026-12-26 at a load of 30 to 75, and package `jointest` was cut off at 600 s in three runs, each time while the test deleted its own directory. Counted on one installed project of e84e87ca0, before the three files BL-1482 adds, the three builds not counted: 17,042 files made before and 7,900 after, 153 MB and 111 MB. Three causes: git kept each added file as a file of its own, and the clone linked each again (3,532 and 3,528 files under `.git` before, 122 and 118 after); the clone and the second worktree held the installed fixtures, which only the file-name check read there; and after the uninstall the test listed the project's directories again for each of 1,769 names, 35,380 listings before and 20 after. One narrowing: that running the program changes no file name in the clone and in the second worktree is no longer looked at for the fixtures; in the installed project it still is. Left: the installer copied 3,327 files there and still copies every file it ships, since the test runs it as it ships, and the program is still built three times, once for each source tree, since that is what the test checks. Result, two runs each, old and new in turn on a computer at load 44 to 61, counted and timed inside the test: 36.5 and 45.1 s before, 17.6 and 27.6 s after. Waiting for the 12 commands it starts took 28.2 and 31.3 s before, 16.2 and 25.5 s after; the last deletion, of 14,855 files and directories before and about 4,980 after, 3.5 and 7.0 s before, 0.5 and 1.0 s after. With faults seeded, one run of each at a load near 100 took 51.5 s before and 49.4 s after. No run as slow as the ones that were cut off was measured again. Package `jointest` was also cut off once at 600 s when this test had failed after 2 s, so this does not by itself keep the package under the limit.
 
 Result, each a run of whole packages with `go test -p 2` on a computer in use by many sessions (load 30 to 48). Wall seconds, and processor seconds as user + system:
 
@@ -6688,7 +6693,7 @@ verify: manual
 
 ## BL-1424 — the rules on the installed layout in Go: rule files, layer entries, hook registration, artifact paths, drivability, write format
 
-**PARTIAL (v0.1460.0).** Batch 286, Go unit C6. Items 1 to 8 are built. The entry stays open until both push programs, the retro close, the retro and story gates, the handoff run, the update engine and the step and role prose call these verbs and functions and the six shell scripts have no caller left, `verify: manual`.
+**PARTIAL (v0.1460.0).** Batch 286, Go unit C6. Items 1 to 9 are built. The entry stays open until both push programs, the retro close, the retro and story gates, the handoff run, the update engine and the step and role prose call these verbs and functions and the six shell scripts have no caller left, `verify: manual`.
 
 Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/checks/` (the `rulefile*`, `layer*`, `hookreg*`, `artpath*`, `drivable*` and `writefmt*` files and `replaced_c6.go`).
 
@@ -6704,7 +6709,7 @@ Work list:
 6. BUILT. `check drivability`, one finding for a directory, and the marker text as a constant. By hand, 49 directory shapes were judged by both programs in both locales.
 7. BUILT. `check write-format`, with the declarations as a table in the program.
 8. BUILT. The rows of what replaces each form of the six scripts, in `replaced_c6.go`, with a test that each row names a verb the package registers and that the one form with no command is a written list.
-9. NOT BUILT: three declared formats still name shell files, and each row (`writefmtRows`) moves to the Go file that carries the format before the shell file goes. The seat grammar, `gen-round-briefs.sh` to `internal/round/brief_party_decide.go`: the next part of BL-1426. The capability block, `validate-spec-shape.sh`: BL-1421, or the first release after both are on main. The ledger entry shape, the `lib.sh` of the update engine: the units that write that engine in Go.
+9. BUILT. No declared format names a shell file any more. The last three rows (`writefmtRows`) were moved by the release of BL-1472: the seat grammar is read in `internal/round/brief_party_decide.go`, the capability block in `internal/checks/specshape_format.go`, the ledger entry shape in `internal/record/ledger_entry.go`.
 10. NOT BUILT, filed here: `check artifact-paths` judges a story by its path alone. Reading the story's own `**Sprint:**` line would refuse pushes that pass today, so it is the operator's scope.
 11. NOT BUILT, other units: the callers.
 
@@ -6762,7 +6767,7 @@ verify: manual
 
 ## BL-1488 — the Go refuses an inherited GIT_DIR where the shell refused
 
-**PARTIAL (v0.1462.0).** Batch 286. Item 1 is built. The entry stays open until items 2 to 4 are.
+**PARTIAL (v0.1466.0).** Batch 286. Items 1 and 2 are built. The entry stays open until items 3 and 4 are.
 
 Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/base/git_own.go`.
 
@@ -6771,7 +6776,7 @@ Goal, one done condition: no Go verb that judges a project by its git repository
 Work list:
 
 1. BUILT. `base.OwnGitDir(w, root)`: the git directory of the worktree that holds `root`, or an error that names `GIT_DIR` and both paths. The worktree's own directory passes, as a git hook exports it. For a linked worktree the repository's main git directory is another one, and is refused. A relative `GIT_DIR` is read from `root`, as `git -C` reads it. It judges `GIT_DIR` alone: a caller's own git calls drop every name of `base.GitVars` as well, `GIT_WORK_TREE` and `GIT_COMMON_DIR` among them, or they can still reach another tree.
-2. NOT BUILT, unit U1 (BL-1472): `Proj.OwnGit` of package `update` calls it, and that package's git calls drop the names of `base.GitVars`.
+2. BUILT by unit U1 (BL-1472): `Proj.OwnGit` of package `update` calls it, and that package's git calls drop the names of `base.GitVars`.
 3. NOT BUILT, unit G1: `gate transition` and `gate close` call it, and their git calls drop those names.
 4. NOT BUILT: the landed callers that drop `GIT_DIR`, from the census. The lead names the owner when the census is in.
 
@@ -6815,55 +6820,34 @@ verify: manual
 
 ## BL-1485 — Go commands that start a program treat its left-running child as the shell they replace does
 
-**PARTIAL (v0.1463.0).** Batch 286. Items 1, 2 and 4 are built. The entry stays open until items 3, 5, 6 and 7 are.
+**PARTIAL (v0.1466.0).** Batch 286. Items 1, 2 and 4 were built in v0.1463.0, items 5, 6 and 7 here. The entry stays open until item 3 is.
 
 Filed 2026-12-26 (batch 286). Owner: the callers of `World.Run` under `core/scripts/go/internal/` named below.
 
 Goal, one done condition: where a landed Go command starts a program that ends and leaves a child running, what that child prints later counts, is lost or is shown exactly as in the shell program the Go replaces.
 
-The cause: given a writer or nothing for a command's output, `World.Run` reads a pipe for up to two seconds after the command has ended, then closes it. A shell that sends output to a file or to its own streams does not wait at all; a shell that captures it with `$( )` waits until every holder of the pipe is gone. Item 4 had a cause of its own as well: what the commit printed on standard error was shown only when the commit failed. The census of 2026-12-26, on `bc05f8832`, read 69 places outside the tests that call `World.Run` and the 5 starts of package `derive`. Seven differ from the shell and are the work list. An eighth can differ and stays as it is, on the lead's ruling: the mutation check (`checks/mutate.go`) reads the summary of a test run from the two streams apart, where the shell read one file, so a late summary line within two seconds would count.
+The cause: given a writer or nothing for a command's output, `World.Run` by itself reads a pipe for up to two seconds after the command has ended, then closes it. A shell that sends output to a file or to its own streams does not wait at all; a shell that captures it with `$( )` waits until every holder of the pipe is gone. Item 4 had a cause of its own as well: what the commit printed on standard error was shown only when the commit failed. The census of 2026-12-26, on `bc05f8832`, read 69 places outside the tests that call `World.Run` and the 5 starts of package `derive`. Seven differ from the shell and are the work list. An eighth can differ and stays as it is, on the lead's ruling: the mutation check (`checks/mutate.go`) reads the summary of a test run from the two streams apart, where the shell read one file, so a late summary line within two seconds would count.
 
 Work list:
 
 1. BUILT. `story integrate --suite`: the suite writes its log itself. Before, a pass line that a left-running child printed within two seconds made RESULT PASS, exit 0, of a suite the shell answers SUITE-VACUOUS, exit 1; and a failing line printed that way was counted.
 2. BUILT. `session admit --capture`: the suite writes its log itself, and the capture is made from the log as it stands when the suite ends. Before, such a line stood in the capture as the suite's result.
-3. NOT BUILT: `decision pre-act` must give the act the caller's own streams, as the shell does. Today the Go shows the act's output all at once when the act has ended, and loses what a left-running child prints more than two seconds later. It waits for BL-1493: `World.Run` starts a command outside the terminal's foreground, so with the change tried on 2026-12-26 an act that starts a pager on a terminal (`less <file>`) was stopped and the call did not end, where the shell and the present Go end.
+3. NOT BUILT: `decision pre-act` must give the act the caller's own streams, as the shell does. Today the Go shows the act's output all at once when the act has ended, and loses what a left-running child prints more than two seconds later. It needed BL-1493 first: `World.Run` then started a command outside the terminal's foreground, so with the change tried on 2026-12-26 an act that starts a pager on a terminal (`less <file>`) was stopped and the call did not end, where the shell and the present Go end. With BL-1493 built it is a release of its own, with runs on a terminal.
 4. BUILT. `story transition --worktree`: the commit writes to the caller's own standard error, so what the project's commit hooks print is shown for a commit that is made as well as for one that fails.
-5. NOT BUILT: the close rule on mandatory rules (`checks/close_mand.go`) must wait for every holder of the output, as `$( )` does. It needs the field of package `base` that does so, which is not on main.
-6. NOT BUILT: the close rule on trunk commits (`checks/close_trunk_commits.go`), the same.
-7. NOT BUILT: the persisting of a gate 3 merge (`round/merge_gate3_persist.go`), the same, on the one call.
+5. BUILT. `check mandatory-rules`, check 4: the project's own check is read until every holder of its output has closed it, as `$( )` reads, by the new field `ToOutputEnd` of `base.Cmd`. Both its streams are read as one, in the order written; before, what it wrote on standard output stood before what it wrote on standard error.
+6. BUILT. `check trunk-commits`: the same for each line of the project's own that is run in a commit's tree. The line shown is the first written that is not blank.
+7. BUILT. The persisting of a gate 3 merge: the same for the one commit, whose hooks may leave a process that prints why. Git gives a hook's output on one stream, so its order needed no change.
 
 Limits:
 
 - Items 1 and 2: the suite writes the log, so a write that fails while it runs, on a full disk for example, is not seen by the Go, as the shell never saw it. The answer rests on what reached the log and on the suite's exit. A log that cannot be made or read is still exit 2.
 - A line that a child prints before the suite has ended is in the log and counts, as in the shell.
+- `ToOutputEnd`: the command itself is collected when it ends, since a child may wait for just that, and the reading goes on. Only the output is waited for: input the command left unread is given for the grace, and items 5 to 7 give none. With no `Timeout`, as in those, a child that never closes the output holds the Go without end, as it holds the shell. With one, the wait ends at the `Timeout` plus at most twice the grace; a child that has left the command's process group is then left running. While it reads on, `World.Run` looks every 50 ms whether the group still has a member (where a child still holds the input, from the grace after the command's end on), and sends no signal to its number once it has none.
 - By hand, the shell and the Go before and after the change were run on the case of each built item, under C and UTF-8. For item 4 the shell's `sprint-status.sh` was a stand-in.
 
 Step: n/a
 
 Provenance: batch 286, found by the census the lead ai-dlc-manager ordered; id allocated by the lead.
-
-verify: manual
-
-## BL-1492 — the Go reads an anchor of a layer entry differently from the shell where it holds a tab, a backslash or a Kelvin sign
-
-**PARTIAL (v0.1463.0).** Batch 286. Item 1 is built. The entry stays open for items 2 and 3, `verify: manual`.
-
-Filed 2026-12-26 (batch 286). DEFECT. Owner: in `core/scripts/go/internal/checks/`, `LayerAnchorArm` and `LayerNorm` of `layer_text_decide.go` and their tests in `layer_test.go`.
-
-Goal, one done condition: for every anchor given to `LayerAnchorArm`, taken whole as the shell's `anchor_arm` takes it, the Go never says that a heading holds the anchor where the shell does not, and it names the heading an anchor holds wherever the shell names one, in the C locale and in UTF-8.
-
-Work list:
-
-1. BUILT. A tab. An anchor with a tab that holds a heading is answered as holding it, with the heading, where before the answer was that it meets no heading. One that a heading holds still meets none: the shell ends an `extends:` at the tab, and what is before it may name nothing. `check layer-entries` refuses the same entries as before (E7 for `shadows:`, E11 for `extends:`); for a tab anchor that holds a heading the sentence now names that heading. The update engine's layer rows, not on main yet, take their report of a loose anchor from this answer.
-2. NOT BUILT. A backslash. The shell decodes the escapes of an anchor (`\t`, `\040`), the Go reads the backslash as a separator. `check layer-entries` accepts an override whose anchor is `1. Read\the plan` where the file it names has the heading `1. Read the plan`; the shell gives E7.
-3. NOT BUILT. The Kelvin sign (U+212A) in an anchor that holds a heading: the shell names the heading, the Go answers that there is none. `check layer-entries` refuses the entry either way.
-
-Limits: `check layer-entries` stays stricter than the shell for a tab in a `shadows:` anchor that a heading holds (E7), and for a tab in an `extends:` anchor whose text before the tab names a heading (E11). For an `extends:` anchor with a tab the Go judges the whole anchor and the shell the text before the tab: where both refuse, the Go may name a heading where the shell names none or another.
-
-Step: n/a
-
-Provenance: batch 286, found by the comparison of the update engine's layer rows with `layer-drift.sh`; id allocated by lead ai-dlc-manager.
 
 verify: manual
 
@@ -6899,44 +6883,6 @@ Provenance: batch 286, Go unit P1, built on the design the operator signed 2026-
 
 verify: manual
 
-## BL-1486 — the Go tests that need an old script are ready for the cutover
-
-**PARTIAL (v0.1463.0).** Batch 286. Item 1 is built: the reader of recorded answers. The entry stays open for items 2 to 5.
-
-**PARTIAL (v0.1465.0).** Batch 286. Items 2, 3 and 4 are built: packages base, shard and seal, the three tests of package checks, and both halves of package record. The entry stays open for item 5.
-
-Filed 2026-12-26 (batch 286), a DEFECT. Owner: `core/scripts/go/internal/basetest/kept.go`, the files under `testdata/answers/` of `core/scripts/go/internal/`, and the tests that read them.
-
-The cutover deletes the old shell scripts. A Go test that runs or reads one then fails, or skips for ever, and a skip reads as a pass. A run of the whole module without the files the cutover deletes named 55 such tests that compare answers (package record 50, base 2, shard 2, seal 1) and three of package checks that only require the old file to be there.
-
-Goal, one done condition: with the files the cutover deletes gone, every one of these tests either passes on recorded answers, or is on the cutover's list of deleted tests with the name of the fixed-value test that holds its answer.
-
-1. BUILT. The reader. `basetest.Kept` reads what an old script answered, one file for each top-level test (`testdata/answers/<test>.tsv`): the inputs, the exit, what was printed and what was printed as errors. A value that changes from run to run, such as the test's root or a commit id, stands there as a token. A test fails when it asks a question that is not recorded, asks in another order or with other inputs, leaves a recorded one unasked, or does not state the number of answers in its file. It starts no program and writes nothing: how the answers were recorded is said by the entry of each test's release.
-2. BUILT. Packages base, seal and shard, five tests on 104 recorded answers: `TestM1cPathsArtifactAsTheShell` (20) and `TestM1cPathsArtifactOfEitherLocale` (32) in base, `TestAgainstShell` (43) in seal, `TestCiteResolveAgreesWithTheShell` (4) and `TestCiteShowAgreesWithTheShell` (5) in shard. In package checks `TestReplacedRowsOfC1`, `TestReplacedRowsOfC3` and `TestReplacedRowsOfC6` no longer require the old files; every other assertion they made stands.
-3. BUILT. Package record, first half: 21 tests on 892 recorded answers, in `m1a_match_test.go` (6 tests, 670 answers), `checkpoint_test.go` (1, 114), `gatelog_attest_test.go` (1, 38), `window_test.go` (3, 23), `inflight_test.go` (1, 18), `prepush_test.go` (2, 15), `protected_test.go` (2, 5), `history_test.go` (2, 3), `inflight_live_test.go` (1, 3), `protected_decide_test.go` (1, 2) and `provenance_test.go` (1, 1). Two more tests go with the old scripts, because a test with fixed values holds the same answers: `TestHandoffPendingAsTheOldLibrary` (`TestHandoffPending`) and `TestHandoffRecordLinesAsTheOldLibrary` (`TestHandoffRecordLine`).
-4. BUILT. Package record, second half: 16 tests on 2,095 recorded answers, in `m1b_shell_test.go` (14 tests, 1,974 answers) and `m1c_text_test.go` (2, 121). Eight more tests go with the old scripts, because a test with fixed values holds the same answers: `TestAdvisorAgainstShell`, `TestTranscriptUsageAgainstShell`, `TestArtifactEncodeAgainstShell`, `TestSpawnEncodeAgainstShell`, `TestSpawnStoppedAgainstShell`, `TestDecEntryDueByAnyLineAgainstShell`, `TestDecEntryDueAcrossSubheadingsAgainstShell` and `TestPositionOfOneBulletAgainstShell`. The fixed values of the first four are in `TestAdvisorFold`, `TestTranscriptContextTokens`, `TestArtifactEncode` and `TestSpawnEncode`. The last four were cut out of tests that also held fixed values; the fixed values stay under the old names: `TestSpawnStoppedEncode`, `TestDecEntryDueByAnyLine`, `TestDecEntryDueAcrossSubheadings` and `TestPositionOfOneBulletWithAWideSpace`.
-5. OPEN. The proof: the whole module once more in a scratch copy without the files the cutover deletes, where every recorded test passes. The other three of the 50 tests of package record, `TestGatesliceRealFileAsShell`, `TestGatesliceLayersAsShell` and `TestGatesliceRefusalsAsShell`, are BL-1482's and compare with recorded answers since 0.1463.0; the proof covers them too.
-
-How the answers of item 2 were recorded: on e84e87ca0's scripts, by the five tests themselves with the one function that asks replaced by one that runs the script and writes down its answer. The Go was compared with the live script in those same runs, and two of them wrote the same bytes. SHA-256 of the scripts: `core/scripts/artifact-path-config.sh` `5e893e12d3c30ff899ea9a7647302233c940284db946ec5e21784f81a4246c7c`, `core/scripts/resolve-cited-paths.sh` `70bcc494501c03bc1bf89342842abf87f8d7513614bbeb484c998b2d9af944ae`, `core/scripts/show-cites.sh` `56da27480f65bd5ca1582b9dadcc108e2b19d87e717470ff2e74eea94ee8869e`, `core/scripts/content-seal.sh` `51b6eb3af06ca815774d710709523bd2eba264acf914954f3be24d4ed9f65a14`, `core/hooks/ai-dlc-content-seal.sh` `aa79aca8c4ea1378d853d0b1371be37b1369a826780b9198a3a72910b091417f`; bash 3.2, `C` and `en_US.UTF-8`.
-
-What differs in item 2 from the tests before: the comparisons of the shell's two sealed sets with the tables of `TestSealedSets` are gone, because that test holds the Go to the same tables; the Go is now also asked to record a wrong hash, where only the script was; the comparisons run where `jq` or the UTF-8 locale is missing, where they skipped before; and in seal the name of the state directory is filled in from `record.OutputName`, so that a wrong name there no longer shows in `TestAgainstShell` but in `TestStatefileSchemaReal`, which holds it to the schema.
-
-How the answers of item 3 were recorded: on e84e87ca0's scripts, by the tests as they now stand with the one function that asks replaced by one that runs the script on the recorded inputs and writes down its answer; every comparison with the live script was green in that run, a run of the whole package. The answers of `TestProvenanceStore`, `TestM1aHandoffLetters` and `TestM1aHandoffSpacesOfEitherLocale` come from later runs of these tests alone, which differed only in how a path or the declaration is written. SHA-256 of the scripts: `core/scripts/gate-checkpoint.sh` `62ace3f9d1847bdfa50f4a0e0a4b089242419f6323807fc5958c0a0d66d759ae`, `core/scripts/snapshot-update.sh` `f6d4649b708ec98c10184b72ae14c963e64f0885668d7b973fb20bd5708b44ff`, `core/scripts/validate-h2-attestation.sh` `9e9f46178ca6dba69c5f841bae56ee3a35f70b9207852e914ea4922ae22b2513`, `core/hooks/ai-dlc-answer-capture.sh` `1b5d362fc991934dc62854f1a1fbcda7e14b681033367c752233fea67a982a86`, `core/hooks/ai-dlc-context-provenance.sh` `c6293915d4c8893cac2ba3abe73945b39b9cb94c2f394e20c12642358f2bfde6`, `core/hooks/ai-dlc-handoff-pending.sh` `a376f334b4d21a15fc634220a086b18897413de242b423b5adb2a910f12e79c5`, `core/hooks/ai-dlc-inflight-row.sh` `4231c52e41df6a9068f1d1a903155fe2cce101403083d1fc1e4aec4994ab14a1`, `core/hooks/ai-dlc-pause.sh` `9375c0ba9b5eef09ea58dd097484a3435ebdbaef09d3dcf149e3c7724d22e739`, `core/hooks/ai-dlc-prepush-refusal.sh` `2234324e9552c386ffe2d127f1f33d9db77e2a798ae1978f0fe364b4d3566f5b`, `core/hooks/ai-dlc-protected-set.sh` `d32fbd5126a3cc63000328c51dd3c72fc6fa921562a23042a3dd9b5930e9f771`, `core/hooks/ai-dlc-window.sh` `49b492979ec8aee06fd2744cb738f8245fbe86bafd04db0971dec38671c47129`; bash 3.2, `C` and `en_US.UTF-8`.
-
-What differs in item 3 from the tests before: the comparisons run where `jq`, the UTF-8 locale or the old script is missing, where they skipped or failed before; and the name of the state directory is filled in from `record.OutputName`, so that a wrong name there no longer shows in `TestProtectedCoreListIsTheShells` but in `TestHandoffPathsAndMarkers`, which writes it out. `TestM1aHandoffLetters` and `TestM1aHandoffSpacesOfEitherLocale` give the Go the pause-routing declaration the old library was asked with, not the shipped one; `TestHandoffPending` holds the Go to the shipped one. That declaration, `testdata/pause-routing.json.gz`, is a frozen copy of the text the old library was given. It is packed because I94 allows one readable declaration, so I94 does not see it. Its SHA-256 is recorded with the answers and both tests fail when the copy does not match it. Only these two tests read it; nothing that runs loads it. The exit of the attestation reader is recorded and not compared; the tests before asked only that it was 0 or 1.
-
-How the answers of item 4 were recorded: on e84e87ca0, in one run of the whole package with the two test files laid over by copies that also write down each answer; every comparison with the live scripts was green in that run and none was skipped. SHA-256 of the scripts: `core/hooks/ai-dlc-gate-pending.sh` `16fbda267fa2afb92652af9fb9b85250795c561756d75e21cc97477ad22f20d8`, `core/hooks/ai-dlc-context-provenance.sh` `c6293915d4c8893cac2ba3abe73945b39b9cb94c2f394e20c12642358f2bfde6`, `core/hooks/ai-dlc-protected-set.sh` `d32fbd5126a3cc63000328c51dd3c72fc6fa921562a23042a3dd9b5930e9f771`, `core/hooks/ai-dlc-recover.sh` `41290e0a069a7a26015891c4b8c469e48ec7b085d6640b86d0e4ca0d2d1817f4`, `core/hooks/ai-dlc-window.sh` `49b492979ec8aee06fd2744cb738f8245fbe86bafd04db0971dec38671c47129`, `core/scripts/snapshot-update.sh` `f6d4649b708ec98c10184b72ae14c963e64f0885668d7b973fb20bd5708b44ff`, `core/scripts/resume-preflight.sh` `797b4edd432a4da2cc2f0ec7a06588b8e1d2a129a00d948d83f616ccc7815f50`, `core/scripts/rotate-snapshot-archive.sh` `ffe9da029f88c1575af7d9578c2a3b5939d6615760558cc1e158cea20ba58062`; bash 3.2, `C` and `en_US.UTF-8`.
-
-What differs in item 4 from the tests before: the comparisons run where the UTF-8 locale or the old script is missing, where they skipped or failed before; and rows that came out of a Go map are asked in sorted order.
-
-Limits: the reader cannot tell whether a test compares an answer it asked for. A run of one subtest alone fails where the test has answers for others. A file of answers whose test is deleted is noticed by nothing, so it goes in the same commit as its test. An edit of an old script that changes its answers turns none of the tests of items 2, 3 and 4 red, so whoever makes one while the script is in use changes the Go and the recorded answers too; and the answers cannot be taken again once the script is gone. What a script printed as errors is not kept for item 2, as none of its tests compared it; for item 3 it is kept only for the snapshot writer, whose refusal is compared; for item 4 it is kept for `TestM1bArgsAsTheShell`, which compares it, and for `TestM1cRotateAsTheShell`, which does not. The exit recorded for item 4 is the script's own in those two tests; in the other 14 it is always 0, and a refusal stands in what was printed.
-
-Step: n/a
-
-Provenance: batch 286, found by ai-dlc-db's run of the module without the deleted files; id allocated by lead ai-dlc-manager.
-
-verify: manual
-
 ## BL-1429 — opening and closing a retro, an architecture pass and a deploy validation, in Go
 
 **PARTIAL (v0.1464.0).** Batch 286, Go unit T4. Items 1 to 8 are built. The entry stays open until the retro, architecture and deploy steps call these verbs and the nine programs they replace have no caller left, `verify: manual`.
@@ -6960,7 +6906,7 @@ Work list:
 
 What the Go answers where a careful reader might expect otherwise. All verbs: an argument they do not know is exit 2; a caller whose `GIT_DIR` names no repository, or another one than the project's, is refused with exit 2 and nothing done by each verb whose script starts git or a program that does: `retro open`, `land`, `merge`, `gate`, `sprint-close`, `falsifiers`, `anchor`, `commit` and `finish`, `architecture close` when it commits, `prenonce` and `fanout`, `deploy record-merge`, `literals`, `route` and `pvc` (BL-1488; where it names another repository the scripts of `retro open`, `retro land`, `architecture close` and `deploy literals` did their work or gave their answer there). `retro blocked` pauses such a caller and prints the line for the operator, where the script could allow another push on the other repository's record. `architecture prenonce` on a tree in no repository refuses only when the caller's `GIT_DIR` names one. The other verbs do not ask: they start no git, except that `deploy discharge` and `deploy discharge-checkpoint` may ask where the main checkout is, with `GIT_DIR` dropped, as the script does; a git, a read or a listing that fails is exit 2; a sprint number with a leading zero is refused; a file a verdict rests on that holds a NUL or bytes that are not UTF-8 (the gate log, an escalation file, a checkpoint, a story, an ids file, a backlog and its archive, the snapshot, a review record, the architecture changelog) is exit 2 and names the line; a file name that holds a control character or a character that ends a line is printed quoted; a run from a root that is not the top of its work tree is refused where the verb stages or lands. `retro land`: a write a hook makes in the instant between the last read of a file and its replacement is lost; nothing is printed while a file is reset; a file that was never reset is left alone, and what a hook appended is kept even when it equals what was set aside. `retro open`: a sprint-merge record that is anything but a file is refused. `retro land`: a local `main` that holds commits `origin/main` does not is refused. `retro land`: a hook-written file that a hook rewrote whole while it was set aside keeps the hook's version, the saved copy stays in the git directory and its place is printed. `retro finish`: the line that reports a failed push to the operator is printed also when the pause flag cannot be raised; the commit it backfills is `origin/main`'s; each commit holds only its own paths; a routing key that stands twice in the snapshot, or only outside its position section, holds the close, with exit 2 and nothing pushed; a second run does nothing that is already done. `retro anchor`: a file whose generated header is opened and not closed, opened twice or has a changed marker line is refused, and so is one where an entry starts after a line end other than a newline; a sprint that has its entry in the archive gets no second one; an older entry that the archive holds with other text is refused, and one it holds with the same text is not added again. The backfill fills only what still says PENDING, in this sprint's entry alone. It is refused, with nothing written, when the entry still gives no commit after it (a line that is no `name: value` ends the entry for its reader), and while the anchors file differs from the committed one by anything else. `retro falsifiers`: a line with the label and its colon that a blank outside ASCII sets apart is malformed, never passed over; only entries of class open are run, each command for at most 10 minutes, and the report is written once at the end. `retro commit`: a durable path that git ignores is left out and named, and a refusal by the rule-file audit leaves the changes staged. `retro archive-backlog` and `archive-escalations`: an id is a whole line of the ids file, blanks and a carriage return included. `retro label-sources`: each label is judged once as under the C locale and once as under a UTF-8 one, and the worse answer counts; a history line is read up to its first NUL; a decision that was closed more than once has to lead to a message each time; an id is taken as written, a message's time is its own UTC stamp, and a filing time given to the minute counts as the end of that minute. `architecture index`: an output path that is the document itself is refused. Changed from the unit's card: `architecture prenonce` is exit 2 when a rule it calls refuses its input and no arm failed (an escalation file or a rules file whose text cannot be read as entries or statuses, a rules file with fewer than two statuses, a directory in place of the snapshot or the gate metrics, a file of the project that cannot be read while the snapshot's lost lines are looked for). An input that is absent or cannot be opened (no rules file, no git repository or commit, an unreadable snapshot, gate metrics that name no `sha`) is PENDING and fails nothing. Two cases stay with the called rule and are exit 2, where the shell answers 0: a `sha` whose value is no commit name, and a snapshot or gate metrics in one of the other places the rule looks, when those metrics name no commit. The status set is the project's own file: the copy beside the old script and the one `AI_DLC_ESCALATIONS_MD` names are not read. In one case the shell is the stricter: the distribution's own script, run against another project that has no rules file, takes the set from that copy and fails a bad status, where the Go answers PENDING; an installed tree has no such copy. And with that variable set and no file in the project the answer is exit 2. `deploy pvc` refuses without the sprint's merge record. `architecture prenonce --root`: the status set is this project's, also when the tree named has no rules file. `architecture fanout`: a citation of several lines is listed once for each file it fits, by the first of its lines that moved; a file that cannot be read is exit 2, one the index still holds and the disk does not is counted; a scope that cannot be established is exit 2, never an empty list. `deploy route --operator-reply` and `retro merge`: each routing decision, with all its lines, belongs under a `## ` heading of its own; one split by a heading or standing under none is refused. Where an operator's reply is compared with a decision's filing time, a time that is written but cannot be read, or carries a fraction of a second, is refused. A recorded reply names its message byte for byte, blanks and a carriage return included. `deploy freshness`: an epoch past 63 bits is exit 2. `deploy discharge-checkpoint`: a waiver row that names no entry is still a waiver row. `deploy route`: a reply that holds a NUL is malformed, one of blanks alone, wide ones included, releases nothing, and where another entry of either history holds a NUL the message must be the operator's own words with that line read whole and read up to the NUL. `deploy discharge`: a character outside ASCII beside a criterion's id makes it another name; a timed decision that cannot be read is exit 2. `deploy pvc`: nothing is printed until everything was read. `retro gate`: a rule that passed without judging everything says what it left: `unjudged=<n>` rows, `unsafe=<n>` names, `skipped=<numbers>` of its checks.
 
-Limits: Nothing calls the Go yet, so each verb is judged by its own tests and not by a retro or a deploy. `retro finish` was tested against a stand-in for `gate rotate-adjudication`. The fan-out program was read, not run. BL-1489: `deploy route --operator-reply` takes a message as the operator's own words when it only quotes an earlier message with a number written another way (`5.0` as `5.`); the script compares the two as numbers and refuses. The reader is landed code of another unit, and it is to be fixed there.
+Limits: Nothing calls the Go yet, so each verb is judged by its own tests and not by a retro or a deploy. `retro finish` was tested against a stand-in for `gate rotate-adjudication`. The fan-out program was read, not run.
 
 Step: n/a
 
@@ -7083,5 +7029,211 @@ Limits: nothing calls the Go yet, so each check is judged by its own tests and n
 Step: n/a
 
 Provenance: batch 286, Go unit H4, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1472 — what every part of the update engine shares, in Go, and whether a project holds the newest release
+
+**PARTIAL (v0.1466.0).** Batch 286, Go unit U1. Items 1 to 10 are built. The entry stays open until the update engine's verbs call these functions, and `check-version.sh`, `dist-clone.sh`, `pull-key.sh`, `consumer-read.sh` and `lib.sh` have no caller left, `verify: manual`.
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the files `dist*`, `clone*`, `incoming*`, `proj*`, `stamp*`, `key*`, `ovr*`, `sect*`, `grammar*`, `latest*`, `next*` and `replaced_u1.go`) and `core/scripts/go/internal/base/text_fold_decide.go`.
+
+Goal, one done condition: the update engine reads a release, a project, the stamp, its asks, its record of resolved overrides and the ledger's close grammar in one place, package `update`, and the five shell programs above have no caller.
+
+Work list:
+
+1. BUILT. `CloneFetch` and `CloneFind`: the project's private bare clone of the release, at the place the shell engine keeps it, `ai-dlc-dist` in the shared git directory. A first clone is built beside that place and moved there whole. Every fetch brings the clone's main to where upstream's is, so whether a commit is on main is read from the clone's HEAD. A tag or a branch is what upstream has under that name now, never a copy an earlier fetch left. Every stop names its cause and a remedy, and no directory is offered in the clone's place.
+2. BUILT. `Dist`: a release at any ref, its files, their bytes, what changed between two commits and which commit is older. A commit's tree is listed once and a file's text read once.
+3. BUILT. `IncomingBuild`: the Go tree of any release laid down whole at a place of its own and its `ai-dlc-update` built there. A tree is kept while a process that marked it may still be running, and a damaged one is laid down again. `IncomingSafe`, asked before the first Go file is written into a project: the project's Go tree must equal, whole, the one of the release its rulebook is at, of the release its update tool is at, or of the incoming one, every program of the incoming one must build, and its `ai-dlc-update` must give its own version. A build that fails is held against the release only when the smallest program does build here; with no Go, a Go older than the release asks for, or a cache that cannot be written, the answer is an error and no verdict.
+4. BUILT. `Proj`: the project's files, its HEAD and its git directories. A path that could leave the project is refused. `Proj.OwnGit` is for a verb to ask before it judges a project by its git repository or writes there: it refuses a caller whose `GIT_DIR` names another repository or none, and lets the project's own through, which git hooks export.
+5. BUILT. `StampRead` and `StampWrite`: the stamp's six lines and the older one-line form. A write moves the pairs it is given, keeps every other line and reads the result back. When the rulebook's pair moves alone and the stamp has no line for the tool's commit, the tool gets lines that name the commit it is still at.
+6. BUILT. The asks: the one table of ask families, an ask's digest, the asking rows of a report's region, the ledger of asks and the ask of a merge that left a conflict.
+7. BUILT. The record of overrides a pull merged, stamped or retired, which rows still hold, and the merge of three versions of an override, stored or as text with git's marks.
+8. BUILT. The sections and comparable lines of a rule file, and the ledger's close grammar.
+9. BUILT. `ai-dlc-update latest [<root>]`, by default of the directory it is called from: exit 0 when the project holds the newest release or a later one, 1 when it is behind, 2 when that could not be told (no stamp, a stamp that cannot be read, no `curl`, no answer).
+10. BUILT. `NextStep`, the one way a verb of the engine prints the command to run next, and the five rows of what replaces each old program.
+11. NOT BUILT, other units: the callers. No verb but `latest` is registered here.
+
+What the Go decides otherwise than the shell. Stricter, where the shell went on:
+
+- An object the release names and git cannot read is an error; it was an absence. So are a project with no commit, a directory that cannot be listed, a `theirs` that names no commit and an index git cannot be asked for: the shell took them for "no such file", for an empty list, for a digest of the name and for "no entry".
+- A tag or a branch that upstream moved, and that cannot be fetched, stops the pull; so does one upstream deleted. The shell went on with the copy in the clone. A name that is neither a tag nor a branch upstream has now stops it too: `@`, `heads/main`, `tags/v1`, or what `git describe` prints. The shell let git read those in the clone.
+- A stamp that gives one name two values, or a value of more than one word, is refused. The one-line form is read only as `X.Y.Z @ <sha>`; the shell took the last word of any first line. A stamp without tool lines does not let the tool's commit move with the rulebook's.
+- A line of the ask ledger or of the override record that cannot be read is an error naming the file, and such a file is not added to. A row of four fields, as engines before 0.1361.0 wrote, is read, and names no release.
+- A row of the report that asks something and names no path is an error; the shell gave it a digest.
+- A `GIT_DIR` that names another repository stops the clone; the shell put the clone into that repository. One that names none stopped the shell too.
+- A project whose git directory has a colon in its path is refused before anything is fetched: git cannot be kept to a repository there.
+
+Otherwise, and not stricter:
+
+- `latest` ends with 0 for a project that is ahead of upstream; `check-version.sh` ended with 1 for every difference.
+- The questions of two ask families, a file upstream dropped and a file it never shipped, name the labels of their answers, `Keep` and `Delete`. The shell's table does not; the digests are the same.
+- `CloneFetch` uses a lock of its own on the clone. The shell engine's is neither waited for nor removed.
+- In a project below the top of its git repository an override's row is compared with the project's own file in HEAD. The shell looks the path up from the top of the repository, finds nothing, and records `unsure`.
+
+Changed in landed files: `base.sameProcess` is exported as `base.SameProcess`, the name only; three rows of the declared formats in `internal/checks/writefmt_decide.go` name Go files in place of shell files (BL-1424 item 9).
+
+Limits: nothing calls the functions yet, so each is judged by its own tests. `CloneFetch`, the close grammar and its title join, `SectSpan`, `SectLines`, the ask families, the digests of a region and of a conflict, and `OvrRecord` are held to the answers of the shell's own functions too, 182 of them in `testdata/answers`; everything else is not compared with the shell engine. The answers were recorded on 2026-12-26 from the scripts as commit e84e87ca0 has them, twice with equal results, by a program that is not in the repository. A row of the report's bucket list names a file by its place in the release, `core/...`, and its digest looks that place up in the project's HEAD; an installed project has no such path, so the blob part of the digest is `-` there, as it is in the shell. Two digests differ from the shell's, and an answer given to the older engine is asked for again: of a file whose name holds a blank, and of any file in a project that is not the top of its git repository. The last pull's source tree of the incoming release stays in the clone until the next pull. Three Greek capitals with an accent are lowered to the right letters, where the tools of macOS give wrong ones, so two texts that differ only there compare otherwise than in the shell.
+
+Step: n/a
+
+Provenance: batch 286, Go unit U1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1471 — the update's ledger of candidate fixes, in Go: re-verify, rotate, drain
+
+**PARTIAL (v0.1466.0).** Batch 286, Go unit U6. Items 1 to 6 are built. The entry stays open until the update skill and the update's verbs call these and the three shell scripts have no caller left, `verify: manual`.
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the `ledger*.go` files and `replaced_u6.go`).
+
+Goal, one done condition: a project's push-candidate ledger is re-verified, rotated and drained by package `update`, and `ledger-reverify.sh`, `ledger-rotate.sh` and `push-drain.sh` have no caller.
+
+Work list:
+
+1. BUILT. `ledger reverify`: each open entry's receipts are held against the release the project is on and the one it goes to, and the distribution's history is searched for commits that name the entry. One row a finding: status, entry, detail.
+2. BUILT. `ledger rotate` and `ledger rotate-apply`: closed entries move to the archive, under a lock. A move that was stopped between the two files is finished by the next run, entry by entry; a lock whose holder is gone is broken.
+3. BUILT. `ledger drain`: one row for each block of every extension with `push_candidate: true`, refused or candidate, held against the record of refusals at the incoming release.
+4. BUILT. `ledger digest`: the digest of each block of one file, for writing a row of that record.
+5. BUILT. `LedgerReverify`, `LedgerRotate` and `LedgerDrain`, the same work for the other units of the update.
+6. BUILT. The rows of what replaces each form of the three scripts.
+7. NOT BUILT, other units: the callers.
+
+Where the Go is stricter than the shell, each with a test. A release that does not resolve ends the run with exit 2; the shell offered to close entries on it. A receipt that ended on a signal or on git's own failure, or that reads a script which is not at the incoming release, is `NEEDS-REVIEW`, never a close; so is one that exits non-zero and may name a script through a variable, and one that ends in a character only some locales take for a space. A ledger that cannot be read, is not text, starts with a byte-order mark or is a link to nothing is exit 2, where the shell exited 0 and printed no row (unreadable, a link to nothing), lost the first entry (a byte-order mark before it) or read on (not text). A receipt with nothing after `verify:` gets a row. A failed git command ends the run instead of reading as "not found". A closed entry that holds no receipt before a bold note, where the note ends in a colon or takes the entry's only receipt, is refused by a rotation also when the close stands in the title, and so is a rotation after which an entry that stays would read as part of another. A ledger that is a link is not rotated. An inherited `GIT_DIR` that names nothing or another repository, and a project that is no git repository, end `reverify`, `drain` and both rotations with exit 2. Where it names the project's own repository, as a git hook exports it, `reverify` and `drain` answer as they do without it; the shell held the `theirs_*` receipts for review, offered to close a live `sh` receipt and refused the drain. An extension that is a link is read when it leads to a file of the project, and refused otherwise; the shell skipped it without a word. `ledger-rotate.sh` with `--archive` naming the ledger itself loses the closed entries and exits 0; the Go refuses with exit 1 and writes nothing, and the shell is not changed.
+
+Limits: nothing calls these verbs yet. A release that holds a symbolic link cannot be laid down for a receipt that reads `$THEIRS_TREE`; such a receipt is not run and says so. None of the 1486 commits that changed `VERSION` on the main line up to 0.1460.0 holds one. As in the shell, a prose bullet below a closed entry (`- **Evidence.** ...`), with no colon and no receipt under it, or below the entry's own receipt, stays in the ledger when the entry leaves, because it may be a filing of its own. As in the shell, a heading with a no-break or wide space after `##` is not read as an entry. A script that a receipt never names by its path, because it entered the directory first (`cd "$THEIRS_TREE/core/scripts"`), wrote a pattern, built the path from a variable, or a default, that already ends in `core`, or walked base's own list of files, is not checked for its absence, as in the shell.
+
+Step: n/a
+
+Provenance: batch 286, Go unit U6, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1477 — what an update would do to a project, and what stands in its way, answered in Go
+
+**PARTIAL (v0.1466.0).** Batch 286, Go unit U3. Items 1 to 9 and 11 are built. The entry stays open until the update engine's other verbs call these functions and the fourteen shell programs of item 9 have no caller left, `verify: manual`.
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the files `classify*` and `replaced_u3.go`) and `core/scripts/go/internal/checks/layer_export_decide.go`.
+
+Goal, one done condition: every question the update engine asks about a release and a project before it writes (which files change, what the project has edited, which of its layer entries no longer fit, which recorded answers move) is answered in one place, package `update`, and the shell programs of item 9 have no caller.
+
+Work list:
+
+1. BUILT. `ai-dlc-update classify --base <ref> --theirs <ref> [--only <detector>] [--dist <dir>]`: thirteen detectors, their rows, and after each detector's rows one line `DETECTOR <name> <ran|refused|skipped> <n> rows`, so that no row and no answer are told apart. Exit 2 when any detector refused.
+2. BUILT. The buckets of core's files, the files made from templates, and the project's files that no longer belong to core.
+3. BUILT. Core drift: the core files a project has edited without registering it. A file whose only edits are setup's values is named and does not block; when it holds more than those values, its row says at which lines.
+4. BUILT. The setup sites, and the register: `ai-dlc-update drift register` says what an edit of a core file would become as an entry of the project's own. It writes nothing.
+5. BUILT. The layer entries against core: overrides, extensions, the verdicts recorded on them, and the numbers an extension shares with core.
+6. BUILT. What the release retired that a project still names, in four detectors.
+7. BUILT. The rules whose answer changes between the two releases, each asked of both releases' own programs.
+8. BUILT. `ai-dlc-update differential derivation`: which recorded derivations of a project print something else after the pull; exit 0 for none, 1 when one is newly failing, 2 when it could not tell. Ten minutes for the whole comparison. `ai-dlc-update blockers`: what stops a pull, exit 0 for nothing, 1 for blocked, 2 when it could not tell; `--check <report>` says whether a report names every one. `classify --only setup-sites` ends with 1 when a site drifted, as the shell check did.
+9. BUILT. The rows of what replaces `preclassify.sh`, `layer-drift.sh`, `unregistered-drift.sh`, `setup-site-drift.sh`, `register-drift.sh`, `retired-fixtures.sh`, `retired-layer-contract.sh`, `retired-layer-passage.sh`, `retired-layer-token.sh`, `retired-tokens.sh`, `predicate-differential.sh`, `derivation-differential.sh`, `hard-blockers.sh` and `warn-shadowed-local-validators.sh`.
+10. NOT BUILT, other units: the callers, and the write of what `drift register` proposes.
+11. BUILT. The fifteen tests that compared the Go with an old script read the script's recorded answers (`internal/update/testdata/answers/`, 211 of them), so they hold after the scripts are deleted. The program that recorded them lies beside them. The answers for shared numbers are those of `relabel-extension-checks.sh`, whose replacement is named by the unit that writes the new headings (U5, BL-1475).
+
+What the Go decides otherwise than the shell. Softer, each provisional until the cutover:
+
+- A status word core renamed is no longer reported when a layer entry still names it. A path under a variable, such as `$ROOT/.old/channel`, that the release retired is no longer reported in a core file the project has edited: a project's own block that still writes to a retired channel goes unnamed, which is the case `retired-tokens.sh` was written for. A program's path is still reported there, and a deleted rulebook file is still reported in a layer entry.
+- For `check adjudication series` alone the text of a finding is compared too. The other rules compare the names of the rules, as the shell does.
+- When the older release has no Go programs, its rules cannot be asked, and all five are reported as undecidable. The shell asked that release's shell rules and could name the records whose reading changes. Neither blocks a pull.
+- The project's own `GIT_DIR`, which git hooks export, is let through. The shell stopped on it, or in two programs gave a different answer with exit 0.
+- A line of the project's that stands next to setup values, or among repeats of one line nearby, can count as setup's where one of the shell's two comparisons called it drift. In one run over 2500 generated texts while this was built, 11 did so against both of the shell's comparisons and 131 against one of them only. Such a file does not block a pull. Its row says that the update overwrites those lines.
+
+Stricter:
+
+- `drift register` registers a line of the project's own that stands beside a filled-in setup value, except in a setup site such as a role's Ownership list, where every line is setup's. The shell called it part of the value, and its write could lose it.
+- A link or a directory where a release ships a file is never an unchanged file; the shell followed the link. That git could not say whether the clone holds the release the project's update engine is at is a refusal.
+- One setup value no longer excuses a whole edited block. A file with a zero byte or a byte that is not UTF-8 is drift; the shell did not compare it.
+- An override that shadows two parts is judged by both. Headings of the forms `## Check AP` and `**6. ...**` join core's numbers. A linked entry is judged as a layer and for shared numbers; the searches for retired names pass over it, as the shell does. An override whose core file is gone from the release cannot be cleared by a verdict. A `shadows:` that is not UTF-8 is refused.
+- Shared numbers are found in files with CRLF line ends, a byte order mark or a quoted `hooks:`, or with a blank that is no space around a name. A file or directory that cannot be read is refused.
+- A rule the older release does not have cannot be decided; the shell called it stable. A comparison of derivations that runs past its limit records nothing, and neither does one whose records lie behind a link.
+- `drift register` refuses a layer file that exists with other bytes, and a heading that stands before the one containing its words.
+- Every verb refuses a project with no git directory, and a `GIT_DIR` that names nothing or another repository.
+
+Limits: nothing calls the functions yet. A project's line beside filled-in setup values is overwritten by an update that writes the file. If it was committed it stays in the project's history and shows in the pull's PR; if it was only in the working tree, usually nothing but a loose git object holds it. A retired program is looked for only once its old file is gone from the release, and `ai-dlc-update` does not yet know the replacements of the hooks, the push gate and the release programs, so a clean answer of `retired-names` is incomplete until the cutover. Every layer file `drift register` proposes is reported by the layer check until a person fills in `conforms_to` and `push_candidate`; the shell's lack them too. A damaged contract or register, and a pull from a release to itself, were tested in Go only and not compared with the shell.
+
+Step: n/a
+
+Provenance: batch 286, Go unit U3, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1428 — the lead's one look-up command and the two round drivers, in Go
+
+**PARTIAL (v0.1466.0).** Batch 286, Go unit T3. Items 1 to 11 and 13 are built. The entry stays open until item 12 is built and `look.sh` and `round-run.sh` have no caller left, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/state/`, `core/scripts/go/internal/round/look_entries_decide.go`, and in `core/scripts/go/internal/record/` the files `look_gate.go`, `look_gate_decide.go` and `drive_openitems_decide.go`, each with its tests; and `core/scripts/go/internal/jointest/write_look_test.go`.
+
+Goal, one done condition: every question the lead asks of the pipeline's records in one call, and every merge or join followed by its digest, its series' state and its snapshot line, goes through package `state`, and `look.sh` and `round-run.sh` have no caller.
+
+Work list:
+
+1. BUILT. `look story`: the story's entry and status as HEAD holds them, a story file that differs from HEAD's flagged, its reviews, dispatches, lease, pending escalations and gate-log headings. HEAD is the project's own: a caller whose `GIT_DIR` names another repository, or none, is refused (`base.OwnGitDir`, BL-1488), and the look-up's git calls drop every name of `base.GitVars`.
+2. BUILT. `look round`, by step and pass or by directory, with `--from` for the next page; and the same digest as a function for a caller that keeps it only when the directory it asked for was read by a deadline.
+3. BUILT. `look gate`: a story's newest gate-transition plan, or a gate type's newest ledger and worklist, then the newest gate run a background task printed.
+4. BUILT. `look task`, `look rule` and `look script`. The last prints how a verb of `ai-dlc` is called, in place of a script's help.
+5. BUILT. `look cites`, whose lines are withheld for a protected file.
+6. BUILT. `drive merge` and `drive join`: the callee's answer and exit unchanged, then the digest, the state of the series, one activity line, and the round's open item closed when one item of Open Items opens with it and no other line there names it.
+7. BUILT. The words of a gate result, the keys of a transition plan the look-up shows and the worklist file of a gate, in package `record`, for unit G1.
+8. BUILT. Nine verbs of `ai-dlc` and the rows of what replaces each form of the two scripts, in the package's own `replaced_t3.go`.
+9. BUILT. The state of a series after a merge or a join, asked of the convergence rule (`round converge-state`): one row with its exit and its state, or with every line and every finding it gave as its reason when it gives none, and with the arms that could not judge (`unjudged`). `READ:unreadable` there means that the rule could not run as asked (a file, a git, or a release ceiling that is no number) and a stop stands all the same. A stop is followed by every line the rule gave beside it, which say what it could not read or did not believe. A stop is said there and is never the exit of the drive. A series with no pass file is a skipped state, exit 0, where the script gave exit 1 and no text.
+10. BUILT. After a join with routed findings, one row with the command that writes their brief (`round brief cross`, with the plan file); a test holds the `drive join` words that brief prints to this verb.
+11. BUILT. The activity line and the closed item go into the snapshot through `snapshot update` and the real checks it asks (`check artifact-budget`, BL-1423): the tests write a snapshot within its budget, and have one that is over its ceiling refused, with `SNAPSHOT-NOT-WRITTEN`, the snapshot unchanged and exit 0.
+12. NOT BUILT, other units: the callers, and the prose that names the two scripts.
+13. BUILT. BL-1434 item 11 is closed by this unit: a test that the protect check refuses a call of each of the seven look verbs, by the names they are registered under, and of no other verb (`core/scripts/go/internal/jointest/write_look_test.go`).
+
+Exits are 0, 1 and 2 only. A look-up is exit 0 whatever it finds, with the count of rows, of open rows and of rows left out in `Result.Values`; a call it cannot take is exit 2. A drive has its callee's exit, and 0 once the record is written.
+
+What the Go decides, each with a test. A cited line is withheld when the path it was asked for by is protected, or a path that one goes on to by a link, by the name asked for and by the name its directory holds, or the file at the end, or when it cannot be told where the path leads (a directory of the tree asked about that cannot be listed is such a case), from wherever the caller stands, in any letter case, and by the protected set of the caller's own project as well as that of the tree a flag names. A gate type's ledger is found by the type and a time that opens with a digit, so `sprint` is never answered with a ledger of `sprint-review`. Checks are counted once each, by the last row recorded. An item of a join's plan that nobody could assess is an open row, and so is a line whose lane cannot be read; `drive join` then deals no lane and no brief from that plan. A code fence that never closes is an open row. A shard directory whose pass number has a leading zero, is 0 or has more than nine digits is an open row when no pass is asked for, and the newest of the others is shown; the shell took 01, 010 and any number that fits it. A file name that holds a line end or a control character is printed quoted. A record that is there and cannot be read, or is no plain file, is an open row, never an absent or empty one, and a pipe is never opened. A task's output is looked for in the harness's directory that is closed to every other user and that this process can read, which is this user's; one that others can enter is an open row and no place to look. A `GIT_DIR` that names another repository, or none, ends `look story` with exit 2, and so do a repository git cannot open and a git that does not start, while a branch, a commit or a tree in it that git cannot read is an open row; the shell answered with the other repository's HEAD, or said that there is none. The installed skill binds: when it is there and cannot be read, or is a link that leads nowhere, no rule is looked up in the distribution's copy. An id asked for keeps every number in it, so `3-1-2` with no entry of its own is never answered with what is of `3-1`; an entry's records are those of the first two numbers of its file, and a gate's plan is found by the whole word asked for. A story file whose run permission alone differs from HEAD's is flagged, in a repository that keeps it. Several entries that name one story are an open row and none is picked. A fence of tildes is a fence. A story whose id opens a heading is found there. The first row is printed whole even when it alone is past the size bound.
+
+Limits: nothing calls the Go yet, so each verb is judged by its own tests and by hand runs beside the shell. Not compared with the shell: the entry of a story at HEAD and the read plan of a gate, whose scripts start Python, and the two drivers' snapshot line. A file over 64 MiB is not looked through. `look cites` judges paths, so a protected file that also stands under an open name as a hard link has its lines printed, and so has one whose pattern goes through a link when it is asked for by its real path or by another link, or whose pattern is written in another form of an accented letter than the disk holds; the shell compares path text too. The digest for a caller with a deadline leaves out whether each seat is delivered. The comparisons were taken on one machine (bash 3.2, BSD awk and grep).
+
+Step: n/a
+
+Provenance: batch 286, Go unit T3, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1487 — the Go seal passed over a ledger row whose tree, path, writer or time could not be read
+
+**PARTIAL (v0.1466.0).** Batch 286. Item 1 is built; items 2 and 3 are not. A seal row that cannot be read is exit 2 with a reason that names the ledger's line and the field. It was passed over, so an altered file could be marked.
+
+Filed 2026-12-26 (batch 286), a DEFECT of landed Go. Owner: `core/scripts/go/internal/seal` (`rowFault` in `rows_decide.go`, asked by `ledger` in `state.go`, the package's one reader of the write ledger). Found by the reader of BL-1481.
+
+Work list:
+1. BUILT: package `seal` refuses a seal row it cannot read. The rest of this entry describes it.
+2. NOT BUILT: the join's reading of write rows (`joinWrLoad` in `core/scripts/go/internal/round/join_writers_decide.go`). A write row whose `ts` or any key cannot be read becomes a fault. Inside the round's time window a row whose `path` is no text, or whose `agent_id` is not one plain id, already is. Measured on bc05f8832: with such a row for the second of two writers of one file, the join's writers check gives no refusal. A row with no readable time cannot be placed in or out of a window, so the item also settles what an old damaged row does to a later join, and what the refusal tells the lead to do. A row whose `kind` is damaged stays passed over. It is built once the join-writes work of Go unit D3 has landed.
+3. NOT BUILT; to be built in one release with item 2: two more readers of write rows in package `round`. `joinSpecWrites` (`join_spec_decide.go`) does not count a write row whose time or path cannot be read; in a join, which gives a time window, no counted write of the memlog is a pass, where a counted one can defer the question to the check of the finished record (read in the code, not run). `joinWritesOf` (`join_writes.go`) leaves a row whose path or `agent_id` cannot be read out of an agent's list, and compares a damaged time that is text as text. `join_part.go` refuses a citation that only a row it cannot read would cover, so it needs nothing.
+
+Done when all three items are on main.
+
+What was wrong: a raw 0xFF byte in a row's `root` reads as U+FFFD, the root then equals no tree's, and the row was taken for another tree's. A row that recorded other bytes than the file's no longer refused it: `seal check` answered `match` after an older good row, and `round mark --repair` marked the file. The shell passes over the same row and marks the file too, so the Go answer here is stricter than the shell's.
+
+The answers now, for a row whose `kind` says it is a seal row. Each is exit 2, cause `ledger`, for every question the package asks of that ledger:
+
+1. `root` is text that holds a control character, U+FFFD or bytes that are not UTF-8, or is a number, a list, an object or true. A root that is absent, empty, null or false still names no tree. A number, a list, an object and true were read as another tree's.
+2. `path` is absent, empty or no text. Damaged text in it was refused before.
+3. A key of the row holds a control character, U+FFFD or bytes that are not UTF-8. With its `root` key damaged, another tree's row named no tree and could answer for this tree's file.
+4. `actor` is absent, no text, empty, damaged, or none of `agent`, `session` and `program:<name>`. With the session's own row damaged there, the last tool write was given as the agent's before it, and a review shard last written by the session was accepted.
+5. `ts` is absent, no text or damaged. The time the recorder first ran was then given as a later one. An empty `ts` is read as before.
+
+The Go writes no row whose `root` it would refuse (`appendRow` in `record.go`).
+
+What the writers have written, read from 28 versions of the two shell files and six Go files that hold the encoders and choose the values, up to bc05f8832. `actor` has three forms: `agent` and `session` (`ai-dlc-content-seal.sh` since a6e29a7e0, Go since 025f2c05f), and `program:<name>` (`content-seal.sh --record` since a6e29a7e0 and `--record-expect` since b503b232e, Go since 025f2c05f). `ts` has one form, the UTC time to the second (`content-seal.sh` since a6e29a7e0, Go since c0104b88f). Every version writes `path`, `root`, `actor` and `ts` as strings.
+
+Limits:
+- One seal row that cannot be read stops the join, both merges, the marks and the adjudication checks with exit 2. A wait or a status does not stop: it calls a finished file with a marker unfinished and names the ledger line as the reason; the status is exit 0, and a wait ends as for any file that is not finished: exit 0 after its beat, exit 1 when its beats are spent. A wait that is already running when the line is taken out keeps its answer; the next one asks again (the waits read in the code, not run). This holds whatever file the row is about and however old it is, until its line is taken out. The shell passes over such a row; where the file's own newest row has a damaged `actor` or `ts` and the file has changed since, it reports a mismatch instead. Before this entry the Go already answered that way for damaged text in `path`, for an escaped NUL in `root` of a row about a sealed file, and for a line that is no JSON object.
+- A project or worktree under a directory whose own name holds a control character or U+FFFD gets exit 2 from every question about its seals, as a sealed path with such a name already did. A name with a space or with other letters outside ASCII is read and answered.
+- `content-seal.sh` writes a root that holds a line end when a hook payload names a file by a relative path with a directory before the state directory and the `cd` in `seal_norm` finds that directory through an exported `CDPATH`: it then prints the path as well. That row names no directory and is refused. A path that is absolute, or that starts at the state directory, is not affected.
+- A row added by hand, or by a project's own script, is refused when its `root`, `path`, `actor`, `ts` or a key is in one of the forms listed above; any other is read, such as a `ts` that is text but no time. The reason names its line and field.
+- A row whose `kind` is damaged, is no text or is missing cannot be told from another program's row and is still passed over, in the shell as well.
+- Damage that leaves readable text, such as one letter changed in `root`, is not seen.
+- Package `round` reads the ledger itself in `join_writers.go`, `join_spec.go`, `join_writes.go` and `join_part.go`. Item 1 does not cover those readers; items 2 and 3 are about them. None of them reads `root`.
+
+Tests: `TestRowThatCannotBeRead`, `TestReviewRowThatCannotBeRead`, `TestTreesThatAreReadBack`, `TestWriterThatCannotBeRead`, `TestRootKinds`, `TestRowsOfAFileBehindALink`; through the whole join, `TestJoinCovPartSeal`.
+
+Step: n/a
+
+Provenance: batch 286, found by the reader of BL-1481 (ai-dlc-d0) in a run; id allocated by lead ai-dlc-manager.
 
 verify: manual

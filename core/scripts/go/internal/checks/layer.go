@@ -242,7 +242,9 @@ func LayerEntries(w base.World, args []string) base.Result {
 	}
 	for _, f := range in.Overrides {
 		for _, p := range LayerShadowParts(layerField(f.Text, "shadows")) {
-			target(p.File)
+			if p.fileNamed() {
+				target(p.File)
+			}
 		}
 	}
 	for _, f := range in.Extensions {

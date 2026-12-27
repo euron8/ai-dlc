@@ -472,7 +472,7 @@ func TestRowsOfAFileBehindALink(t *testing.T) {
 		if a := admit(t, w, e); a.Admitted || !strings.Contains(a.Text, "cannot be established") {
 			t.Errorf("a file with a row whose tree is no absolute path: %+v", a)
 		}
-		// So does a row whose tree is no text at all.
+		// A row whose tree is no text at all cannot be read, and no file is judged by its ledger.
 		n := tPut(t, tState(w)+"/"+shard+"/o5.md", mxMarked("new\n"))
 		tRow(t, w, programSeal(tPath(w, n), "./o5", ProgramWait, Sha([]byte("old\n")), ""))
 		led, err := os.ReadFile(record.ArtifactLedgerPath(w))
@@ -480,9 +480,9 @@ func TestRowsOfAFileBehindALink(t *testing.T) {
 			t.Fatalf("the row to rewrite: %v", err)
 		}
 		tPut(t, record.ArtifactLedgerPath(w), strings.Replace(string(led), `"root":"./o5"`, `"root":7`, 1))
-		if a := admit(t, w, n); a.Admitted || !strings.Contains(a.Text, "cannot be established") {
-			t.Errorf("a file with a row whose tree is a number: %+v", a)
-		}
+		_, err = AdmitMarker(w, []string{n})
+		tFault(t, "a file with a row whose tree is a number", err, CauseLedger)
+		tPut(t, record.ArtifactLedgerPath(w), string(led)) // the row as it was
 		// A row whose tree is a file names no tree that is there.
 		g := tPut(t, tState(w)+"/"+shard+"/o2.md", mxMarked("new\n"))
 		tPut(t, w.Root+"/afile", "")
@@ -534,11 +534,12 @@ func TestRowsOfAFileBehindALink(t *testing.T) {
 		w, _ := mxWorld(t, mxLayout{name: "plan", linked: "plan"})
 		kept := tState(w) + "/" + shard + "/" + mxKept
 		line := tSeal(programSeal(tPath(w, kept), "/no-tree", ProgramWait, Sha([]byte("other\n")), ""))
-		// A tree that is a number is some other tree's row: it is not this file's.
+		// A tree that is a number cannot be read: no file is judged by its ledger.
+		was := strings.Join(tLedgerLines(t, w), "")
 		mxRawRow(t, w, line, `"root":"/no-tree"`, `"root":5`)
-		if got, err := Check(w, tState(w), []string{kept}); err != nil || got[0].Status != StatusMatch {
-			t.Errorf("after a row whose tree is a number: %v %+v", err, got)
-		}
+		_, err := Check(w, tState(w), []string{kept})
+		tFault(t, "after a row whose tree is a number", err, CauseLedger)
+		tPut(t, record.ArtifactLedgerPath(w), was)
 		// A row that names no tree is this tree's, and it is found by the file it opens.
 		mxRawRow(t, w, line, `"root":"/no-tree"`, `"root":null`)
 		if got, err := Check(w, tState(w), []string{kept}); err != nil || got[0].Status != StatusMismatch {

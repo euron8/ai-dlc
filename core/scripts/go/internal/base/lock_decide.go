@@ -28,11 +28,11 @@ func lockAction(pid int, alive bool, age time.Duration) lockMove {
 	return lockBreak
 }
 
-// sameProcess says whether a running process is the one a lock recorded. running is whether a process
+// SameProcess says whether a running process is the one a lock recorded. running is whether a process
 // with the holder's pid exists; recorded is the second the holder said it started (0: it could not tell);
 // started is when the running process started (the zero time: unknown). A process that started more than
 // a second away from the recorded time is a later one that was given the same pid.
-func sameProcess(running bool, recorded int64, started time.Time) bool {
+func SameProcess(running bool, recorded int64, started time.Time) bool {
 	if !running {
 		return false
 	}

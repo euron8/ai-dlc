@@ -1,6 +1,7 @@
 package record
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,12 +15,31 @@ type decHists struct {
 	Requests []DecHistEntry
 	Answers  []DecHistEntry
 	Any      bool // at least one of the two files is there
+
+	// The same files read by bytes, where more can be the operator's own. They can hold a decision and never release one.
+	RequestsByBytes, AnswersByBytes []DecHistEntry
+}
+
+// decHistsOf reads the two histories; nil is a history that is not there.
+func decHistsOf(requests, answers []byte) decHists {
+	h := decHists{Any: requests != nil || answers != nil}
+	if requests != nil {
+		h.Requests = DecHistParse(requests, answers, false).Entries
+		h.RequestsByBytes = decHistByBytes(requests, answers, false)
+	}
+	if answers != nil {
+		h.Answers = DecHistParse(answers, requests, true).Entries
+		h.AnswersByBytes = decHistByBytes(answers, requests, true)
+	}
+	return h
 }
 
 // decReply is one entry that answers a decision: its heading and the operator's own lines.
 type decReply struct {
 	Heading string
 	Body    []string
+
+	entry string // the heading and the field lines: answers taken in one prompt share a heading
 }
 
 // decFirstWord is the first word as the shell program's field split gives it: words end at a blank or a tab only.
@@ -99,31 +119,48 @@ func decAnswers(e DecHistEntry, id string, isAnswer bool) bool {
 
 // decHistory lists the entries that answer the decision and are dated from `from` up to but not at `to`
 // ("" is no bound), requests first. With newest it keeps one: the latest, the later file winning a tie.
+// An answer that only the reading by bytes finds, or finds with other words, is listed after these with no
+// words: it holds the decision, and nobody can act on it as the operator's reply. Under newest it takes the place of a
+// reply of another entry that is no later.
 func decHistory(h decHists, id, from, to string, newest bool) []decReply {
 	from, to = decCut(from, 19), decCut(to, 19)
-	var out []decReply
-	best := ""
-	scan := func(entries []DecHistEntry, isAnswer bool) {
+	scan := func(out []decReply, entries []DecHistEntry, isAnswer bool) []decReply {
 		for _, e := range entries {
 			if e.Heading == "" || !decAnswers(e, id, isAnswer) {
 				continue
 			}
-			t := decCut(decFirstWord(e.Heading), 19)
-			if t < from || (to != "" && t >= to) {
-				continue
-			}
-			r := decReply{Heading: e.Heading, Body: decOwn(e)}
-			switch {
-			case !newest:
-				out = append(out, r)
-			case t >= best:
-				best, out = t, []decReply{r}
+			if t := decCut(decFirstWord(e.Heading), 19); t >= from && (to == "" || t < to) {
+				out = append(out, decReply{Heading: e.Heading, Body: decOwn(e), entry: e.Heading + "\n" + strings.Join(e.Fields, "\n")})
 			}
 		}
+		return out
 	}
-	scan(h.Requests, false)
-	scan(h.Answers, true)
-	return out
+	out := scan(scan(nil, h.Requests, false), h.Answers, true)
+	has := func(l []decReply, r decReply, words bool) bool {
+		return slices.ContainsFunc(l, func(o decReply) bool { return o.entry == r.entry && (!words || slices.Equal(o.Body, r.Body)) })
+	}
+	var held []decReply
+	for _, r := range scan(scan(nil, h.RequestsByBytes, false), h.AnswersByBytes, true) {
+		if !has(out, r, !newest) && !has(held, r, false) {
+			held = append(held, decReply{Heading: r.Heading, entry: r.entry})
+		}
+	}
+	if !newest {
+		return append(out, held...)
+	}
+	at := func(r decReply) string { return decCut(decFirstWord(r.Heading), 19) }
+	var last []decReply
+	for _, r := range out {
+		if len(last) == 0 || at(r) >= at(last[0]) {
+			last = []decReply{r}
+		}
+	}
+	for _, r := range held {
+		if len(last) == 0 || at(r) >= at(last[0]) {
+			last = []decReply{r}
+		}
+	}
+	return last
 }
 
 // decAgrees: the reply's one non-blank line is a literal the block's (Recommended) line carries.

@@ -217,6 +217,9 @@ func (r *scopeRun) decided() (base.Result, bool) {
 		when = res.Values["shown"]
 	case outcome == record.DecAnswered:
 		confirmation := "Confirm scope S" + sprint
+		if !utf8.Valid(out.Bytes()) {
+			return r.refused("the recorded answer to the scope decision %s holds a byte that is not valid UTF-8, so no line of it is read as '%s'. Put the scope as a new decision.", r.cite, confirmation), false
+		}
 		if !ScopeReplyConfirms(res.Values["reply"], confirmation) {
 			return r.refused("the operator answered the scope decision %s with something other than '%s':\n%sApply that reply to the scope and put the corrected scope as a new decision.", r.cite, confirmation, out.String()), false
 		}

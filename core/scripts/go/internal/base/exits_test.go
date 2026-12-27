@@ -640,10 +640,14 @@ func signalChild(dir string) {
 		switch mode {
 		case "deaf":
 			script = `trap '' TERM; echo $$ > "$1/cmd.pid"; sleep 300 & : > "$1/ready"; wait`
+		case "to-end": // the command has ended, and Run still reads what its child holds open
+			script = `echo $$ > "$1/cmd.pid"; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; : > "$1/ready"; exec sleep 300) &`
+		case "to-end-own": // and the child is in a group of its own, where no signal of Run's reaches it
+			script = `set -m; echo $$ > "$1/cmd.pid"; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; : > "$1/ready"; while [ -d "$1" ]; do sleep 0.1; done) &`
 		case "orphan": // the command stops when asked and leaves a child that does not, and that holds none of its pipes
 			script = `(trap '' TERM; exec sleep 300 </dev/null >/dev/null 2>&1) & trap ': > "$1/cmd.term"; exit 0' TERM; echo $$ > "$1/cmd.pid"; : > "$1/ready"; while :; do sleep 0.1; done`
 		}
-		w.Run(Cmd{Argv: []string{"sh", "-c", script, "sh", dir}})
+		w.Run(Cmd{ToOutputEnd: strings.HasPrefix(mode, "to-end"), Argv: []string{"sh", "-c", script, "sh", dir}})
 		note("verb-continued", "the verb got control back\n")
 		return Result{}
 	}})
@@ -684,6 +688,9 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv("AI_DLC_READER_CHILD"); dir != "" {
 		readerChild(dir)
 	}
+	if dir := os.Getenv("AI_DLC_TERMINAL_CHILD"); dir != "" {
+		terminalChild(dir)
+	}
 	os.Exit(m.Run())
 }
 
@@ -722,6 +729,8 @@ func TestSignal(t *testing.T) {
 		{"TERM ignored when the program started is taken all the same", syscall.SIGTERM, "TERM", "", 143, usual, "yes"},
 		{"a command that ignores TERM is killed", syscall.SIGTERM, "", "deaf", 143, usual, "no"},
 		{"a child the command left is killed with it", syscall.SIGTERM, "", "orphan", 143, usual, "yes"},
+		{"INT while Run reads on after the command's end", syscall.SIGINT, "", "to-end", 130, usual, "no"},
+		{"INT while Run reads on what a child in another group holds", syscall.SIGINT, "", "to-end-own", 130, usual, "no"},
 		{"a verb between two commands starts none after the signal", syscall.SIGTERM, "", "between", 143,
 			"the exit function ended; the lock is there: true\n", ""},
 		{"a signal while an exit function's command runs, the verb having returned", syscall.SIGTERM, "", "exiting", 143,

@@ -89,7 +89,7 @@ func TestDecReplyNUL(t *testing.T) {
 		if c.other != "" {
 			other = []byte(c.other)
 		}
-		list := decHistAnswers([]byte(c.requests), other, c.answers)
+		list := DecHistParse([]byte(c.requests), other, c.answers).Entries
 		h := decHists{Requests: list}
 		if c.answers {
 			h = decHists{Answers: list}
@@ -109,9 +109,12 @@ func TestDecReplyNUL(t *testing.T) {
 			t.Errorf("%s: malformed %v, fields %q", c.name, last.Malformed, last.Fields)
 		}
 	}
-	// An entry both readings find is there once.
-	if n := len(decHistAnswers([]byte(first+swap(reply, tag, tag+"\x00x")), nil, false)); n != 2 {
-		t.Errorf("two entries came back as %d", n)
+	// A reply every reading finds is there once, and one the others find with other words is there again with none.
+	for body, want := range map[string]int{"no": 1, "no\x00x": 1, "a\x00\n" + decTestFence + "\nno": 2} {
+		text := first + entry("02", " -- typed", tag+"\x00x", body)
+		if got := decHistory(decHistsOf([]byte(text), nil), id, "", "", false); len(got) != want || len(got[want-1].Body) == 0 != (want == 2) {
+			t.Errorf("%q: %+v, want %d", body, got, want)
+		}
 	}
 	// A reply with text after a NUL is not the literal alone.
 	if decAgrees([]string{"A\x00 but wait"}, id, []string{"A"}) || !decAgrees([]string{"A"}, id, []string{"A"}) {

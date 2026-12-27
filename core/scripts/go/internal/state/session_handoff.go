@@ -119,7 +119,11 @@ func SessionHandoffCommit(w base.World, args []string) base.Result {
 		sessionSay(w, verb, "nothing to commit")
 	default:
 		// What a commit hook prints goes to the caller as it comes.
+		over := whenCut(w, func(w base.World) {
+			sessionRefuse(w, verb, sessionGitRefused, "ended by a signal during git commit. If the commit was not made, run %s again; never --no-verify", sessionProgram+verb)
+		})
 		c := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "commit", "-q", "-m", SessionHandoffSubject}, Stderr: w.Stderr})
+		over()
 		if c.Err != nil || c.Exit != 0 {
 			return sessionRefuse(w, verb, sessionGitRefused, "git commit failed (a pre-commit hook may have refused it). Fix what it names and run %s again; never --no-verify", sessionProgram+verb)
 		}

@@ -28,6 +28,7 @@ func TestSessionKind(t *testing.T) {
 	callP, callU := skillCall(2, "s1", SkillPipeline), skillCall(2, "s2", SkillUpdater)
 	side := func(line string) string { return strings.Replace(line, `{"type":`, `{"isSidechain":true,"type":`, 1) }
 	cut := func(line string) string { return line[:len(line)-3] }
+	bad := func(b, line string) string { return `{"y":"` + b + `","x":[` + line + "]}" }
 	prose := userText(3, "then run /"+SkillUpdater+" and the "+SkillPipeline+" skill")
 	output := userBlocks(3, toolResult("x1", "<command-message>"+SkillPipeline+"</command-message>\n<command-name>/"+SkillPipeline+"</command-name>"))
 	for name, c := range map[string]struct {
@@ -59,6 +60,28 @@ func TestSessionKind(t *testing.T) {
 		"another skill attached":                         {[]any{skillsLine(SkillPipeline+"-retro", "x"+SkillUpdater)}, SessionFacts{}},
 		"an attachment only in a copied message":         {[]any{blobOpen + skillsLine(SkillPipeline, SkillUpdater) + "}"}, SessionFacts{}},
 		"the updater attached is no marker":              {[]any{skillsLine(SkillUpdater), typedP}, SessionFacts{Marker: MarkerPipeline, AttachUpdater: true}},
+		// Bytes that are not UTF-8. Under a UTF-8 locale the hooks' grep may miss a marker on such a line, behind the
+		// byte or just before it: an updater's marker there counts for nothing, the pipeline's counts.
+		"an updater's marker behind a bad byte":               {[]any{typedP, bad("\xff", callU)}, SessionFacts{Marker: MarkerPipeline}},
+		"an updater's marker typed behind a bad byte":         {[]any{typedP, "\xff" + typedU}, SessionFacts{Marker: MarkerPipeline}},
+		"an updater's marker before a bad byte":               {[]any{typedP, callU + "\xff"}, SessionFacts{Marker: MarkerPipeline}},
+		"a bad byte on the line before":                       {[]any{typedP, bad("\xff", "1"), callU}, SessionFacts{Marker: MarkerUpdater}},
+		"only an updater's marker, behind a bad byte":         {[]any{bad("\xff", callU)}, SessionFacts{}},
+		"a pipeline marker behind a bad byte":                 {[]any{typedU, bad("\xff", callP)}, SessionFacts{Marker: MarkerPipeline}},
+		"both on a line, the bad byte between":                {[]any{`{"x":[` + callP + ",\"\xff\"," + callU + "]}"}, SessionFacts{Marker: MarkerPipeline}},
+		"both on a line, the bad byte first":                  {[]any{bad("\xff", callP+","+callU)}, SessionFacts{Marker: MarkerPipeline}},
+		"two updater's markers, the bad byte between":         {[]any{typedP, callU + "\xff" + callU}, SessionFacts{Marker: MarkerPipeline}},
+		"a character cut off before the marker":               {[]any{typedP, "\xc3" + callU}, SessionFacts{Marker: MarkerPipeline}},
+		"a surrogate before the marker":                       {[]any{typedP, bad("\xed\xa0\x80", callU)}, SessionFacts{Marker: MarkerPipeline}},
+		"an overlong character before the marker":             {[]any{typedP, bad("\xc0\xaf", callU)}, SessionFacts{Marker: MarkerPipeline}},
+		"a character past the last one before the marker":     {[]any{typedP, bad("\xf4\x90\x80\x80", callU)}, SessionFacts{Marker: MarkerPipeline}},
+		"long characters, U+FFFD and a NUL before the marker": {[]any{typedP, bad("\u00e9\U0001f600\ufffd\uffff\x00", callU)}, SessionFacts{Marker: MarkerUpdater}},
+		"a copied message with a bad byte":                    {[]any{typedU, blobOpen + "\"\xff\"," + callP + "}"}, SessionFacts{Marker: MarkerUpdater}},
+		"the updater attached behind a bad byte":              {[]any{bad("\xff", skillsLine(SkillUpdater, SkillPipeline))}, SessionFacts{AttachPipeline: true, AttachUpdater: true}},
+		// The hooks read the updater's attachment with awk, which stops at a NUL.
+		"the updater attached behind a NUL":  {[]any{skillsLine(SkillPipeline), bad("\x00", skillsLine(SkillUpdater))}, SessionFacts{AttachPipeline: true}},
+		"the updater attached before a NUL":  {[]any{skillsLine(SkillPipeline), skillsLine(SkillUpdater) + "\x00"}, SessionFacts{AttachPipeline: true, AttachUpdater: true}},
+		"the pipeline attached behind a NUL": {[]any{bad("\x00", skillsLine(SkillPipeline))}, SessionFacts{AttachPipeline: true}},
 	} {
 		data := jsonl(t, c.lines...)
 		if got := SessionKindOf(data); got != c.want {
@@ -84,6 +107,10 @@ func TestSessionKind(t *testing.T) {
 	}
 	if MarkerNone.String() != "none" || MarkerPipeline.String() != "pipeline" || MarkerUpdater.String() != "updater" {
 		t.Error("the markers' names")
+	}
+	// The steering audit asks for the marker of a line, and its reader goes past a bad byte in every locale.
+	if got := SessionLineMarker([]byte("\xff" + callU)); got != MarkerUpdater {
+		t.Errorf("a line with a bad byte, for the audit: %v", got)
 	}
 	// The marker is read off the bytes as written: the same record written out again, keys in another
 	// order, carries none.

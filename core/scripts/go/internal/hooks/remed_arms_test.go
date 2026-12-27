@@ -49,6 +49,8 @@ func TestRemedProductSessions(t *testing.T) {
 		"continued, the pipeline there":      {remedAttached("x", remedSkill), true},
 		"an updater session, then continued": {remedMarker(remedUpdater) + remedAttached("x", remedSkill), false},
 		"continued, both there":              {remedAttached(remedSkill, remedUpdater), false},
+		"pipeline, updater on a bad line":    {remedMarker(remedSkill) + "\xff" + remedMarker(remedUpdater), true},
+		"continued, updater behind a NUL":    {remedAttached(remedSkill) + "\x00" + remedAttached(remedUpdater), true},
 		"continued, another skill there":     {remedAttached(remedSkill + "-retro"), false},
 	} {
 		b := remedNew(t)

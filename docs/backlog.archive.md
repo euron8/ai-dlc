@@ -57415,3 +57415,285 @@ Provenance: batch 286, found by the run of ai-dlc-12 for unit W1; id allocated b
 
 verify: manual
 
+## BL-1492 — the Go reads an anchor of a layer entry differently from the shell where it holds a tab, a backslash or a Kelvin sign
+
+**LANDED (v0.1466.0).** Batch 286. Items 1 to 4 are built, item 1 in 0.1463.0.
+
+Filed 2026-12-26 (batch 286). DEFECT. Owner: in `core/scripts/go/internal/checks/`, `LayerShadowParts`, `LayerAnchorArm` and what they call in `layer_text_decide.go`, the use of a part's file in `layer.go`, `layer_decide.go` and `layer_refs_decide.go`, and their tests in `layer_test.go`.
+
+Goal, one done condition: for every anchor given to `LayerAnchorArm`, taken whole as the shell's `anchor_arm` takes it, the Go never says that a heading holds the anchor where the shell does not, and it names the heading an anchor holds wherever the shell names one, in the C locale and in UTF-8; an anchor in which an escape of the value makes a line end or a NUL meets no heading.
+
+Work list:
+
+1. BUILT. A tab. An anchor with a tab that holds a heading is answered as holding it, with the heading, where before the answer was that it meets no heading. One that a heading holds still meets none: the shell ends an `extends:` at the tab, and what is before it may name nothing. `check layer-entries` refuses the same entries as before (E7 for `shadows:`, E11 for `extends:`); for a tab anchor that holds a heading the sentence now names that heading. The update engine's layer rows, not on main yet, take their report of a loose anchor from this answer.
+2. BUILT. A backslash. The escapes of a `shadows:` or `extends:` value (`\t`, `\040`) are decoded as the shell decodes them, once in the whole value, before it is cut at its commas and `#`, and once more in the anchor. Before, the Go read the backslash as a separator, and `check layer-entries` accepted an override whose anchor is `1. Read\the plan` where the file it names has the heading `1. Read the plan`; it is E7 now, as in the shell. An anchor with an escaped letter or mark that the heading has too (`snake\_case`) is accepted as before.
+3. BUILT. The Kelvin sign (U+212A) and the dotted capital I (U+0130), in an anchor or a heading. To the shell they are separators in the C locale and the letters k and i in UTF-8. The Go judges an anchor in both readings: one that holds a heading in either is answered with that heading, and one is taken for a heading only where the heading has the same sign. Before, the two signs were taken for each other, so `check layer-entries` accepted an anchor with the one for a heading with the other, where the shell gives E7 in UTF-8.
+4. BUILT. The file's name of a `shadows:` part. With a tab in it, typed or made by an escape, or a line end or a NUL made by an escape, it is E3 and nothing is opened: the shell cuts the name there. Such a part also names no check for W12.
+
+Limits: `check layer-entries` stays stricter than the shell for a tab in a `shadows:` anchor that a heading holds (E7), and for a tab in an `extends:` anchor whose text before the tab names a heading (E11). For an `extends:` anchor with a tab the Go judges the whole anchor and the shell the text before the tab: where both refuse, the Go may name a heading where the shell names none or another. An escape is decoded as the awk of macOS decodes it (`/usr/bin/awk`, version 20200816); another awk may keep the backslash before a character it does not know, or know more escapes. The Go is stricter than the shell for an anchor in which an escape of the value makes a NUL (the shell reads the text before it), a line end (at the end of the last anchor the shell drops it), a byte that is not UTF-8, or a tab (as for a tab typed plainly), and for an anchor with one of the two signs. Where the two locales differ the Go may name a heading where the shell in the other locale takes the anchor for one, so the update engine's report can name an anchor with such a sign that the shell's does not. Where both name a heading and not the same one, the Go names the one of the C locale.
+
+Step: n/a
+
+Provenance: batch 286, found by the comparison of the update engine's layer rows with `layer-drift.sh`; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1486 — the Go tests that need an old script are ready for the cutover
+
+**PARTIAL (v0.1463.0).** Batch 286. Item 1 is built: the reader of recorded answers. The entry stays open for items 2 to 5.
+
+**PARTIAL (v0.1465.0).** Batch 286. Items 2, 3 and 4 are built: packages base, shard and seal, the three tests of package checks, and both halves of package record. The entry stays open for item 5.
+
+**LANDED (v0.1466.0).** Batch 286. With the files the cutover deletes gone, every one of these tests passes (item 5), or is on the list of tests that go with the scripts (items 3 and 4).
+
+Filed 2026-12-26 (batch 286), a DEFECT. Owner: `core/scripts/go/internal/basetest/kept.go`, the files under `testdata/answers/` of `core/scripts/go/internal/`, and the tests that read them.
+
+The cutover deletes the old shell scripts. A Go test that runs or reads one then fails, or skips for ever, and a skip reads as a pass. A run of the whole module without the files the cutover deletes named 55 such tests that compare answers (package record 50, base 2, shard 2, seal 1) and three of package checks that only require the old file to be there.
+
+Goal, one done condition: with the files the cutover deletes gone, every one of these tests either passes on recorded answers, or is on the cutover's list of deleted tests with the name of the fixed-value test that holds its answer.
+
+1. BUILT. The reader. `basetest.Kept` reads what an old script answered, one file for each top-level test (`testdata/answers/<test>.tsv`): the inputs, the exit, what was printed and what was printed as errors. A value that changes from run to run, such as the test's root or a commit id, stands there as a token. A test fails when it asks a question that is not recorded, asks in another order or with other inputs, leaves a recorded one unasked, or does not state the number of answers in its file. It starts no program and writes nothing: how the answers were recorded is said by the entry of each test's release.
+2. BUILT. Packages base, seal and shard, five tests on 104 recorded answers: `TestM1cPathsArtifactAsTheShell` (20) and `TestM1cPathsArtifactOfEitherLocale` (32) in base, `TestAgainstShell` (43) in seal, `TestCiteResolveAgreesWithTheShell` (4) and `TestCiteShowAgreesWithTheShell` (5) in shard. In package checks `TestReplacedRowsOfC1`, `TestReplacedRowsOfC3` and `TestReplacedRowsOfC6` no longer require the old files; every other assertion they made stands. The same holds for a fourth, `TestReplacedC5`, which landed after the run that named the tests above; the five old names it expects are now written out in it.
+3. BUILT. Package record, first half: 21 tests on 892 recorded answers, in `m1a_match_test.go` (6 tests, 670 answers), `checkpoint_test.go` (1, 114), `gatelog_attest_test.go` (1, 38), `window_test.go` (3, 23), `inflight_test.go` (1, 18), `prepush_test.go` (2, 15), `protected_test.go` (2, 5), `history_test.go` (2, 3), `inflight_live_test.go` (1, 3), `protected_decide_test.go` (1, 2) and `provenance_test.go` (1, 1). Two more tests go with the old scripts, because a test with fixed values holds the same answers: `TestHandoffPendingAsTheOldLibrary` (`TestHandoffPending`) and `TestHandoffRecordLinesAsTheOldLibrary` (`TestHandoffRecordLine`).
+4. BUILT. Package record, second half: 16 tests on 2,095 recorded answers, in `m1b_shell_test.go` (14 tests, 1,974 answers) and `m1c_text_test.go` (2, 121). Eight more tests go with the old scripts, because a test with fixed values holds the same answers: `TestAdvisorAgainstShell`, `TestTranscriptUsageAgainstShell`, `TestArtifactEncodeAgainstShell`, `TestSpawnEncodeAgainstShell`, `TestSpawnStoppedAgainstShell`, `TestDecEntryDueByAnyLineAgainstShell`, `TestDecEntryDueAcrossSubheadingsAgainstShell` and `TestPositionOfOneBulletAgainstShell`. The fixed values of the first four are in `TestAdvisorFold`, `TestTranscriptContextTokens`, `TestArtifactEncode` and `TestSpawnEncode`. The last four were cut out of tests that also held fixed values; the fixed values stay under the old names: `TestSpawnStoppedEncode`, `TestDecEntryDueByAnyLine`, `TestDecEntryDueAcrossSubheadings` and `TestPositionOfOneBulletWithAWideSpace`.
+5. BUILT. The proof: the whole module once more, on 2026-12-26, in a scratch copy of 0.1464.0 with items 2, 3 and 4 and without the 441 files and directories the cutover deletes. All 48 tests that must pass there passed: the 42 of items 2, 3 and 4 that compare recorded answers, the three of package checks, and `TestGatesliceRealFileAsShell`, `TestGatesliceLayersAsShell` and `TestGatesliceRefusalsAsShell`, the other three of the 50 tests of package record, which are BL-1482's and compare with recorded answers since 0.1463.0. The ten tests that go with the scripts had been deleted in the copy. No test skipped, and six others failed. `TestReplacedC5` is repaired in item 2 and passes in that copy when run by itself; the whole module was not run there again. `TestInstalledRulesOneFailure`, `TestWriteFormatHere` and `TestWriteFormatInstalled` fail because the Go itself still names two deleted scripts, and `TestInstallJoin` and `TestPushHookWithTheProgram` because `install.sh` needs a script the cutover deletes. Those five compare no recorded answer and belong to the cutover's own commits.
+
+How the answers of item 2 were recorded: on e84e87ca0's scripts, by the five tests themselves with the one function that asks replaced by one that runs the script and writes down its answer. The Go was compared with the live script in those same runs, and two of them wrote the same bytes. SHA-256 of the scripts: `core/scripts/artifact-path-config.sh` `5e893e12d3c30ff899ea9a7647302233c940284db946ec5e21784f81a4246c7c`, `core/scripts/resolve-cited-paths.sh` `70bcc494501c03bc1bf89342842abf87f8d7513614bbeb484c998b2d9af944ae`, `core/scripts/show-cites.sh` `56da27480f65bd5ca1582b9dadcc108e2b19d87e717470ff2e74eea94ee8869e`, `core/scripts/content-seal.sh` `51b6eb3af06ca815774d710709523bd2eba264acf914954f3be24d4ed9f65a14`, `core/hooks/ai-dlc-content-seal.sh` `aa79aca8c4ea1378d853d0b1371be37b1369a826780b9198a3a72910b091417f`; bash 3.2, `C` and `en_US.UTF-8`.
+
+What differs in item 2 from the tests before: the comparisons of the shell's two sealed sets with the tables of `TestSealedSets` are gone, because that test holds the Go to the same tables; the Go is now also asked to record a wrong hash, where only the script was; the comparisons run where `jq` or the UTF-8 locale is missing, where they skipped before; and in seal the name of the state directory is filled in from `record.OutputName`, so that a wrong name there no longer shows in `TestAgainstShell` but in `TestStatefileSchemaReal`, which holds it to the schema.
+
+How the answers of item 3 were recorded: on e84e87ca0's scripts, by the tests as they now stand with the one function that asks replaced by one that runs the script on the recorded inputs and writes down its answer; every comparison with the live script was green in that run, a run of the whole package. The answers of `TestProvenanceStore`, `TestM1aHandoffLetters` and `TestM1aHandoffSpacesOfEitherLocale` come from later runs of these tests alone, which differed only in how a path or the declaration is written. SHA-256 of the scripts: `core/scripts/gate-checkpoint.sh` `62ace3f9d1847bdfa50f4a0e0a4b089242419f6323807fc5958c0a0d66d759ae`, `core/scripts/snapshot-update.sh` `f6d4649b708ec98c10184b72ae14c963e64f0885668d7b973fb20bd5708b44ff`, `core/scripts/validate-h2-attestation.sh` `9e9f46178ca6dba69c5f841bae56ee3a35f70b9207852e914ea4922ae22b2513`, `core/hooks/ai-dlc-answer-capture.sh` `1b5d362fc991934dc62854f1a1fbcda7e14b681033367c752233fea67a982a86`, `core/hooks/ai-dlc-context-provenance.sh` `c6293915d4c8893cac2ba3abe73945b39b9cb94c2f394e20c12642358f2bfde6`, `core/hooks/ai-dlc-handoff-pending.sh` `a376f334b4d21a15fc634220a086b18897413de242b423b5adb2a910f12e79c5`, `core/hooks/ai-dlc-inflight-row.sh` `4231c52e41df6a9068f1d1a903155fe2cce101403083d1fc1e4aec4994ab14a1`, `core/hooks/ai-dlc-pause.sh` `9375c0ba9b5eef09ea58dd097484a3435ebdbaef09d3dcf149e3c7724d22e739`, `core/hooks/ai-dlc-prepush-refusal.sh` `2234324e9552c386ffe2d127f1f33d9db77e2a798ae1978f0fe364b4d3566f5b`, `core/hooks/ai-dlc-protected-set.sh` `d32fbd5126a3cc63000328c51dd3c72fc6fa921562a23042a3dd9b5930e9f771`, `core/hooks/ai-dlc-window.sh` `49b492979ec8aee06fd2744cb738f8245fbe86bafd04db0971dec38671c47129`; bash 3.2, `C` and `en_US.UTF-8`.
+
+What differs in item 3 from the tests before: the comparisons run where `jq`, the UTF-8 locale or the old script is missing, where they skipped or failed before; and the name of the state directory is filled in from `record.OutputName`, so that a wrong name there no longer shows in `TestProtectedCoreListIsTheShells` but in `TestHandoffPathsAndMarkers`, which writes it out. `TestM1aHandoffLetters` and `TestM1aHandoffSpacesOfEitherLocale` give the Go the pause-routing declaration the old library was asked with, not the shipped one; `TestHandoffPending` holds the Go to the shipped one. That declaration, `testdata/pause-routing.json.gz`, is a frozen copy of the text the old library was given. It is packed because I94 allows one readable declaration, so I94 does not see it. Its SHA-256 is recorded with the answers and both tests fail when the copy does not match it. Only these two tests read it; nothing that runs loads it. The exit of the attestation reader is recorded and not compared; the tests before asked only that it was 0 or 1.
+
+How the answers of item 4 were recorded: on e84e87ca0, in one run of the whole package with the two test files laid over by copies that also write down each answer; every comparison with the live scripts was green in that run and none was skipped. SHA-256 of the scripts: `core/hooks/ai-dlc-gate-pending.sh` `16fbda267fa2afb92652af9fb9b85250795c561756d75e21cc97477ad22f20d8`, `core/hooks/ai-dlc-context-provenance.sh` `c6293915d4c8893cac2ba3abe73945b39b9cb94c2f394e20c12642358f2bfde6`, `core/hooks/ai-dlc-protected-set.sh` `d32fbd5126a3cc63000328c51dd3c72fc6fa921562a23042a3dd9b5930e9f771`, `core/hooks/ai-dlc-recover.sh` `41290e0a069a7a26015891c4b8c469e48ec7b085d6640b86d0e4ca0d2d1817f4`, `core/hooks/ai-dlc-window.sh` `49b492979ec8aee06fd2744cb738f8245fbe86bafd04db0971dec38671c47129`, `core/scripts/snapshot-update.sh` `f6d4649b708ec98c10184b72ae14c963e64f0885668d7b973fb20bd5708b44ff`, `core/scripts/resume-preflight.sh` `797b4edd432a4da2cc2f0ec7a06588b8e1d2a129a00d948d83f616ccc7815f50`, `core/scripts/rotate-snapshot-archive.sh` `ffe9da029f88c1575af7d9578c2a3b5939d6615760558cc1e158cea20ba58062`; bash 3.2, `C` and `en_US.UTF-8`.
+
+What differs in item 4 from the tests before: the comparisons run where the UTF-8 locale or the old script is missing, where they skipped or failed before; and rows that came out of a Go map are asked in sorted order.
+
+Limits: the reader cannot tell whether a test compares an answer it asked for. A run of one subtest alone fails where the test has answers for others. A file of answers whose test is deleted is noticed by nothing, so it goes in the same commit as its test. An edit of an old script that changes its answers turns none of the tests of items 2, 3 and 4 red, so whoever makes one while the script is in use changes the Go and the recorded answers too; and the answers cannot be taken again once the script is gone. What a script printed as errors is not kept for item 2, as none of its tests compared it; for item 3 it is kept only for the snapshot writer, whose refusal is compared; for item 4 it is kept for `TestM1bArgsAsTheShell`, which compares it, and for `TestM1cRotateAsTheShell`, which does not. The exit recorded for item 4 is the script's own in those two tests; in the other 14 it is always 0, and a refusal stands in what was printed.
+
+Step: n/a
+
+Provenance: batch 286, found by ai-dlc-db's run of the module without the deleted files; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1493 — a command the Go starts with the real terminal as its output cannot use that terminal
+
+**LANDED (v0.1466.0).** Batch 286. Every item is built.
+
+Filed 2026-12-26 (batch 286). DEFECT. Owner: `core/scripts/go/internal/base/world_os.go` and `world_names_darwin.go`.
+
+Goal, one done condition: a command that the Go starts with the terminal as its output can read that terminal and change its settings, ends when it is done, and leaves the terminal to the program that started it; `TestTerminal` holds it.
+
+Baseline: `World.Run` starts each command in a process group of its own and never put that group in front on the terminal, so the terminal stopped a command that read it or changed its settings, and the program waited for ever. On main's code the first two rows of `TestTerminal` find the command stopped. Found by ai-dlc-df with `less` as the act of `record decision`, once that act gets the caller's own output (BL-1485). Three landed calls already pass on a real stream: `session admit` gives the suite both (`state/session_admit.go`), and `session handoff` and `story transition` give `git commit` standard error (`state/session_handoff.go`, `state/story_transition.go`).
+
+Work list:
+
+1. BUILT. A command whose standard output or standard error is the program's own terminal is put in front there, in its own group as before. Nothing changes when the program is itself not in front, when there is no terminal, when the program's own standard output is not the terminal (a pager it writes to needs the terminal itself), or when both of the command's streams go to a buffer, a file or another writer. There is no new field: a caller gets it by passing the terminal on.
+2. BUILT. The program's group is in front again when the command has ended, was killed, ran out of time or could not be started, and before the program ends by a signal.
+3. BUILT. The keys. In front, the command gets the interrupt, the quit and the stop key, and the program does not. A command that dies of INT, QUIT or HUP while it has the terminal, whoever sent it, ends the program with 128 plus that number, its exit functions run first; so `session admit` then prints no `SUITE-EXIT` line (the shell has none). A command that catches the key and goes on does not. When the command is stopped the program's group stops too, so the shell has its terminal back; continued, the program continues the command, in front only if it is there itself.
+4. BUILT. `story transition` and `session handoff-commit` still say what to do when a signal ends the program during their `git commit`: the command that undoes the view files, and to run the commit again (`state/cut.go`; `TestCommitCut`). The shell scripts print both when their commit dies of a signal that no key sent. For a typed interrupt key, or INT, TERM or HUP sent to the program, the scripts print neither and the Go prints them too. A QUIT that reaches the program itself ends it at once, as before, and prints neither.
+
+What stays as it was. A command whose output is kept, but that opens the terminal itself to ask something, is still stopped there. So is one with an idle limit, whose output passes through the program, and one of a program whose own standard output is a pipe or a file. A command's standard input is still what the caller gives, never the terminal. TERM, INT and HUP sent to the program still end the command's whole group. On a system other than macOS no command is put in front.
+
+Where a shell script that runs the same command differs: its command stays in the script's own group, so a key reaches the script, its caller and the command at once. Here the interrupt key reaches the command alone, the program ends because the command died of it, and a caller in the program's group sees the exit 130 and no signal. If a command starts an interactive shell of its own and that shell is killed while one of its jobs is in front, the terminal stays with that job.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1499 — the one Go test that still started Python after 0.1463.0
+
+**LANDED (v0.1466.0).** Batch 286. Both Go tests that run the installer now run it through one helper that keeps `python3` out of reach.
+
+Filed 2026-12-26 (batch 286), a DEFECT. Owner: `installInto` in `core/scripts/go/internal/jointest/install_world_test.go`, `TestInstallJoin` in `install_test.go` and `TestPushHookWithTheProgram` in `push_hook_test.go` beside it.
+
+0.1463.0 says "No Go test starts Python any more" (BL-1482). That was wrong for one test. `TestPushHookWithTheProgram` landed in the same release (BL-1433), after BL-1482 had listed the callers, and ran `scripts/install.sh` with the caller's `PATH`. The installer asks `python3` for its version, so the test reached the real one, and it failed on a computer without Python. The stand-in BL-1482 had built stood in `TestInstallJoin` alone.
+
+Goal, one done condition: every Go test that runs `scripts/install.sh` runs it through one helper, and that helper fails the test when a `python3` other than the stand-in answers the installer.
+
+1. BUILT. `installInto` puts the stand-in first on `PATH`, runs the installer as it ships, and returns the environment for what the test runs next. When the test ends it fails unless `python3` was asked exactly once, for its version. Both tests call it; the check `TestInstallJoin` had of its own is now this one.
+
+Proof, by hand, once, with a `python3` first on the caller's `PATH` that logs each call and fails: the test as it landed in 0.1463.0 fails at the installer, with one call logged; with the helper both tests pass and none is logged. With one that logs and answers as Python would, and the stand-in left off `PATH`, both tests fail at the new check. A command of the test that calls `python3` once more is reported too. After each run a call made on purpose was logged.
+
+How far this was looked at: by reading, of the 97 Go test files changed from bc05f8832, the commit BL-1482 listed the callers on, to 0.1464.0, no other starts a script that uses `python3`, itself or through another script. No shipped script outside the Go source changed in that time. The whole module was not run again with a `python3` that logs.
+
+Limits: the check sees what the installer and any command run in the environment `installInto` returns ask of `python3`. A `python3` started by its full path, by a command given another `PATH`, or by a test itself and not by a command it runs, is not seen. Nothing holds a new test to the helper: one that runs the installer without it is not caught.
+
+Cost, not cut here: `TestPushHookWithTheProgram` runs a second whole install in package `jointest`. The test took 12.5 of the package's 82.2 s in one run at a load of 29 to 41, install, program build and pushes together; the install was not timed alone. It copies every file the installer ships, 3,327 on e84e87ca0. PROPOSED, NOT BUILT: install once for the package and let the push test work in a copy without the parts it does not read. It would save the installer's run and part of the files, and the two tests would no longer be independent of each other.
+
+Step: n/a
+
+Provenance: batch 286, found by the reader of BL-1470 item 21 for ai-dlc-ab; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1489 — a copy of an earlier entry with a number written another way counted as the operator's own words in Go
+
+**LANDED (v0.1466.0).** Batch 286. The Go reader of the operator histories compares the lines of a repeated entry as the awk of `timed-decision.sh` does.
+
+Filed 2026-12-26 (batch 286), a DEFECT of landed Go. Owner: `core/scripts/go/internal/record/dec_hist_decide.go` (`decHistReading`), `dec_hist_num_decide.go`, `dec_reply_decide.go` (`decHistsOf`, `decHistory`).
+
+An entry of a history repeated whole inside a later message is a quote, and none of it is the operator's own word there. The shell reader (`td_scan`) compares the lines with `a[i + m] == a[s + m]`. Both sides come from input lines, so awk compares two that both read as numbers as numbers, and any others as strings, under `LC_ALL=C`. The Go compared bytes, so a copy with `5.` for `5.0` was the operator's own words.
+
+The answers now:
+
+1. The reading is the shell's. Two lines are the same when their bytes up to the first zero byte are, or when both read as numbers and neither is the greater. The heading of the entry is compared by its bytes.
+2. A number is what this system's awk (20200816) takes for one: a decimal or a hexadecimal, with a sign and an exponent or without; `-inf` and `-infinity`; `nan` and `nan(...)`; letters in either case. Any of the six white-space bytes may stand before it, and only spaces, tabs and carriage returns after it. `inf` and `+inf`, a value too large, a decimal below the smallest normal number and a hexadecimal below it that is not held exactly are text. `nan` is the same as every number, because awk asks only for the sign of the difference.
+3. The answer leans to neither side. "It is a quote" refuses where a check looks for the operator's confirmation and passes where a check looks for what the operator asked, so only the shell's own answer is right for both.
+4. The decision verbs also read the histories by bytes, as before. An answer that only this second reading finds holds the decision and takes the place of an earlier reply, or of one of the same time that is another entry (answers taken in one prompt share a time), and no word of it is given on. This is stricter than the shell, which passes over such an answer.
+5. The citation check and the timed-decision check of package `steer` keep the reading by bytes (`DecHistReadBytes`). Their shell programs read the history without the quote reader, and an entry left out as a quote could be the one that refuses there.
+
+A copy that stands in the requests history itself, outside any message, had a second fault. With a long number written shorter its byte count is too large. Where it was too large by exactly the length of the next entry, main took that entry, the operator's tagged reply, for a part of the copy: `decision verify` answered released, exit 0, where `td_history` finds the reply. Now the copy ends where its own lines end and the reply answers, exit 1. The same copy in the answers history took in the captured answer after it: the decision was held when that answer's question names it, but the copy's text was given on as the operator's words. Now the answer's own words are. By the same change a confirmation that main lost in this way is found again. Every caller of `record.DecVerify` below had this fault through that function; it was run at `decision verify`.
+
+Who reads through it. Each was run on main and on this commit with a copy inside a message, written alike, with the number written another way and with another number:
+
+- `check scope-confirmation`, the timed form (`record.DecVerify`): softer before, exit 0 where `validate-scope-confirmation.sh` exits 1, both when the confirmation stood in the copy and when it stood beside a copy that alone named the decision. Now exit 1.
+- `check escalation-resolution` (`record.DecVerify`): softer before. An option such as `Confirm LR-S50-3` that stood only in the copy resolved an interpretation, exit 0, where `validate-escalation-resolution.sh` exits 1. Now exit 1.
+- `check request-coverage`, and the ids of the request that `check scope-confirmation` cites: stricter before. An id in such a copy counted as asked for, exit 1. Now it does not, exit 0. For the second, `validate-scope-confirmation.sh` was run and exits 0. For the first, the listing `validate-request-coverage.sh` reads (`td_entries`) was run and marks the id as quoted; the script itself was not run, because it starts Python.
+- `check scope-confirmation`, a cited answer: the same before and after. Neither program looks at the body, only at the hash and the time.
+- `check held-population`, `check adjudication verdict` and the ruling cites of `round join` (`record.DecVerify`): the same before and after for a copy inside a message. Each passes on a release alone, so each was softer before in the second fault above.
+- `decision verify`, `decision proceed` and `decision pre-act`: for a copy inside a message the exits are the same before and after, and the words they hand on changed. In the second fault above they were softer before.
+- The citation check and the timed-decision check of package `steer`: the same before and after, by answer 5.
+- `round converge` (`record.DecHistRead`), which looks for an answer tagged to a timed decision after the act: the same before and after, in 10 histories. It refuses whenever such an answer is there. It also reads the tag lines of the file directly, as `validate-adversarial-convergence.sh` does.
+- `deploy route` with an operator's reply (`record.RetroHistReadings`): softer before. A reply that only repeated an earlier message with the number written another way counted as the operator's own words, where the reply reader of `deploy-validate-run.sh` answers that it only quotes. Now it is refused. That reader now asks two readings, by bytes and the shell's, and a reply counts when it is the operator's own in both. The check before `retro merge` asks it too, but not whether a recorded reply holds words of the operator's own. A reply that main read as part of such a copy above it, by its bytes with each line cut at a zero byte, is found now, as the shell finds it. One that the reading by whole lines takes for a part of the entry above it is still refused, also where the shell takes it.
+- `deploy route` with a timed decision, `deploy discharge` and the check before `retro merge` (`record.DecVerify`): by reading, not run. Each passes on a release alone, as `check held-population` does.
+- `DecOwnWords` and `DecHistLines`: only tests call them on main.
+
+Limits:
+
+- Main refused in `check request-coverage` and in the ids of `check scope-confirmation` only by the accident of the comparison by bytes. Passing there is what the scripts' reader gives.
+- `check request-coverage` answers two more shapes in another way. An entry that stands in the requests history as such a copy of the one before is passed over, as in that listing, where main exited 2 if the number was longer or shorter, for the byte count was then wrong (unless it ended at the next entry's fence, the second fault above), and otherwise took it for a request. A request whose whole body is such a copy asks for nothing: pinned to it by `--cite-sha` the check exits 2, where main took it for a request.
+- An answer whose body holds both a zero byte and a line of three backquotes can end at two different lines in the two readings, and then counts as another entry in answer 4: it holds the decision and its words are not given on.
+- The numbers are those of the awk named in answer 2. Another awk may read the ones at the edge of what can be held in another way.
+- BL-1491 is apart: an answer that holds a byte which is not valid UTF-8, under a UTF-8 locale.
+
+Tests: `TestDecHistNumberLines`, `TestDecHistNumberQuotePlaces`, `TestDecHistNumberQuoteAnswers`, `TestDecHistNumberCopyBeforeReply` and `TestDecReplyNUL` in package record, `TestScopeTimedConfirmedInACopy`, `TestCoverageAsksOutsideACopy`, `TestEscOptionInACopy` and `TestHeldPopulationAnsweredInACopy` in checks, `TestDeployReplyNumberCopy` in state, `TestCiteCapturedReadsEveryEntry` and `TestTimedPrunedReadsWholeLines` in steer. The eleven added start no program but git, 40 times when each is run alone, through the test World and the checks. Their expected answers are the ones awk and the scripts gave.
+
+Step: n/a
+
+Provenance: batch 286, found by ai-dlc-be's reader through `deploy route --operator-reply`; id allocated by lead ai-dlc-manager. The second fault was found by ai-dlc-94.
+
+verify: manual
+
+## BL-1496 — the Go citation check took a captured answer that its script refuses
+
+**LANDED (v0.1466.0).** Batch 286. The accepted-capture route of `steer.Cite` takes an answer only when the answers history, read by its counts and read by its headings, each time holds one that it accepts, and both checks of package `steer` find a missing transcript by the headings.
+
+Filed 2026-12-26 (batch 286), a DEFECT of landed Go. Owner: `core/scripts/go/internal/steer/cite.go`, `cite_decide.go` (`headingPieces`, `headingEntry`, `prunedSessions`), `timed.go`.
+
+`validate-steering-budget.sh` cuts an operator history at every line that starts with `## ` and ends a body at the first closing fence. It reads no count. The Go ended a body at the entry's own count. An entry whose count is too large by exactly the length of the next one took that one in, and the next one can be the entry that refuses: an equal answer whose transcript was read and lacks the quote.
+
+The answers now:
+
+1. `steer.Cite` with the accepted-capture route: exit 0 only when both readings accept an answer. The one named is the one the reading by headings accepts, as in the script. Before, the reading by counts was enough. The Go took, where the script exits 2: an answer whose refusing entry, or a later-dated one that breaks the order, was counted into the entry before; and an answer whose own text holds a line that starts with `## `, a line of three backquotes, or a byte that is not valid UTF-8 (its hash being that of the bytes, as the hook writes it).
+2. An answer in the history with a time that is none here, such as `24:00:00` or 30 February, refuses the route. The script reads it as a time on a later day, and such an entry could refuse there where the Go passed over it. The Go refuses beside any such entry, also where the script does not.
+3. A quote that holds U+FFFD is accepted on no captured answer. The script reads bytes that are not valid UTF-8 as that character, and counts them in another way than Go does.
+4. The reading by counts stays, because a message can hold a made-up entry, which the reading by headings alone would take. So the Go also refuses, where the script accepts, an answer whose own count is wrong and one that an earlier entry with a wrong count or no closing fence runs into. The capture hook writes neither.
+5. `steer.Cite` and `steer.Timed` find a session whose transcript is gone by the headings. `steer.Timed` said `NOMATCH-NO-HEADING` when the entry that names the decision was counted into the one before, or had a wrong count of its own. It says `NOMATCH-TRANSCRIPT-PRUNED` now, as the script does. Both refuse. `decision verify` takes the first for a refusal and the second for "could not be judged".
+
+Compared by hand with `validate-steering-budget.sh`, not committed: 38 histories, 31 for the citation and 7 for the timed decision. The Go accepted in none where the script refuses, and refused in two where it accepts, by answers 3 and 4.
+
+Tests: `TestCiteCapturedReadsByHeadings` and `TestTimedPrunedReadsByHeadings` in package steer. They start git once each when run alone, through the test World. Their expected answers are the ones the script gave, but for those two.
+
+Step: n/a
+
+Provenance: batch 286, found by ai-dlc-f4 while building BL-1489; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1491 — the Go scope check confirmed a timed scope on a reply that is not valid UTF-8
+
+**LANDED (v0.1466.0).** Batch 286. `check scope-confirmation` refuses the operator's reply to a timed scope decision when the reply or its heading holds a byte that is not valid UTF-8.
+
+Filed 2026-12-26 (batch 286), a DEFECT of landed Go. Owner: `core/scripts/go/internal/checks/scope.go` (`decided`).
+
+A scope decision that is put up with a time window can be answered by a reply typed inside that window. The reply then decides, not the window. `validate-scope-confirmation.sh` looks for the confirming line with `awk`. Under a UTF-8 locale that program ends with an error at the first byte that is not valid UTF-8, on whatever line it stands, and the script refuses the scope (exit 1). The Go searched the lines as bytes and confirmed it (exit 0).
+
+The answer now: exit 1, outcome `refused`, and a line that says why. The Go gives it under every locale. Under the C locale the script confirms such a reply, and under any locale one whose bad byte stands behind a NUL on its line. There the Go is the stricter one. A reply of valid characters is judged as before, U+FFFD and characters that no font holds included.
+
+Compared by hand with `validate-scope-confirmation.sh`, not committed: the 16 replies of the test, under the C locale and `en_US.UTF-8`, with the answer of `validate-steering-budget.sh` stubbed on both sides. Before, the Go confirmed 7 replies that the script refuses under `en_US.UTF-8`. Now it confirms none of them, and the other 9 are confirmed by both.
+
+Tests: `TestScopeTimedConfirmedInValidText` in package checks.
+
+Step: n/a
+
+Provenance: batch 286, found by ai-dlc-f4 while building BL-1489; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1490 — a file replaced right after its mark is not called marked by the Go
+
+**LANDED (v0.1466.0).** Batch 286. After its last row and after its readers were asked, the mark compares the file with the bytes it wrote.
+
+Filed 2026-12-26 (batch 286), a DEFECT of landed Go that `wait-for-deliverable.sh` has too. Owner: `core/scripts/go/internal/round/wait_mark.go`; the text of item 2 in `core/scripts/go/internal/round/join_part_decide.go`.
+
+A second writer that replaced the file right after the mark's row was recorded left `round mark` printing `MARKED`, exit 0, over a text with no marker; the script does the same. No altered file was delivered: both waits answered `UNFINISHED`.
+
+Goal, one done condition: `round mark` answers `MARKED` only when the file holds the bytes the mark wrote at its last look, and the refusal it gives there names a way that gets the file marked.
+
+1. BUILT. The last step before `MARKED` reads the file again. Other bytes, or a file that cannot be read, are exit 2, not marked, with the cause word `late`, for a file with no seal row too. The line says to mark again; that mark refuses altered bytes as any mark does.
+2. BUILT. The refusal of a remediator's part that cites a file with no write row says what to do where the row is in another checkout's ledger: an agent dispatched by a session that works in the checkout of the ledger that was read writes the file's present bytes again with Write (an Edit would change them, and break the file's seal in the other checkout). The line also says when that write is recorded: only for an agent, and only where that checkout's state directory holds `pipeline-snapshot.md`. The answer is unchanged and is the script's: exit 1 (BL-1481).
+
+Stricter than the script, for the change-over: item 1.
+
+Limits: nothing calls the Go yet. A file can always be replaced after that last look; a wait then judges the file as it stands. In a checkout with no `pipeline-snapshot.md` the way item 2 names does not clear the refusal, because `ai-dlc-gate-remediation-guard.sh` records no write there. The join's own refusal of an unwritten citation keeps its text.
+
+Step: n/a
+
+Provenance: batch 286, found by the reading of BL-1481; item 2 by its reader; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1497 — a close block with a number too large to read hid the current sprint from the Go readers
+
+**LANDED (v0.1466.0).** Batch 286. A `sprint_<N>_housekeeping:` block whose number cannot be held is no sprint's block, and the rest of the status file is read.
+
+Filed 2026-12-26 (batch 286), a DEFECT of landed Go (0.1460.0, BL-1468). Owner: `core/scripts/go/internal/record/sprint_text_decide.go`.
+
+The status file can hold a sound `sprint: 7` beside `sprint_99999999999999999999_housekeeping:`. Go refused the whole file for the block's number, so the declared sprint did not resolve. A caller that lets a call go on when it does not know the sprint was then softer than the script: the dispatch check of Go unit H4 (BL-1437) let a dispatch go past a review series that had stopped, with a row in the flow log and a message to the lead. That was run by H4's reader, with the block and without it.
+
+The answers now:
+
+1. The block is read with the sprint number -1, which no sprint has. `sprint close` writes the block of the sprint it closes and leaves this one as it stands, and the close check (`record.SprintHousekeeping`'s one reader outside this package) looks for its own sprint's block.
+2. A `sprint:` number that cannot be read is still a refusal, exit 2, in every verb and reader.
+
+The script takes the sprint from the `sprint:` line alone (`sprint-status.sh:436-453`), and its close matches the block of the sprint it closes (`:729-740`). Read, not run: the script answers only through python3.
+
+Limit: a `sprint:` number of 19 digits or more that Go cannot hold is one the script can. Such a sprint does not resolve in Go.
+
+Tests: `TestSprintNumberHousekeeping` runs `sprint id`, `roll`, `close`, `check`, `derive`, `derive --check` and `edges` beside such a block and beside another sprint's, and compares the answers, the views and the freezes `roll` writes. It fails on 0.1462.0. `TestSprintNumberVerbs` keeps the refusal of the `sprint:` line.
+
+Step: n/a
+
+Provenance: batch 286, found by the last reader of Go unit H4 on 2026-12-26; built by ai-dlc-95.
+
+verify: manual
+
+## BL-1498 — a marker on a transcript line that is not UTF-8 does not make a session an update's, in Go
+
+**LANDED (v0.1466.0).** Batch 286. An updater's marker on a transcript line that is not UTF-8, and an updater's skills attachment behind a NUL, no longer count in `steer.SessionKind`.
+
+Filed 2026-12-26 (batch 286), a DEFECT and a landing condition of the cutover. Owner: `SessionKindOf` in `core/scripts/go/internal/steer/session_decide.go`.
+
+Seven checks ask whether a transcript is an update session's. The dispatch check, the commit check, the advisor check, the guard on the lead's edits (BL-1436) and the acknowledge check (BL-1437) then let through what they refuse a pipeline session; the in-flight check writes no row and the pause check does not pause. The hooks they replace find the last marker with `grep`. Under a UTF-8 locale `grep` misses a marker that stands behind a byte that is not UTF-8 on its line, or just before one; under C it finds it. The Go found it always, so it allowed calls the shell refuses. The updater's attachment, which only the guard of BL-1436 judges by, the hook finds with `awk`, which stops at a NUL; the Go read past it.
+
+Goal, one done condition: the Go never takes a transcript for an update session's where the hooks' own reads, under C or under a UTF-8 locale, do not.
+
+1. BUILT. An updater's marker counts only on a line that is UTF-8 throughout. A pipeline marker counts on any line. This ends the second limit named in BL-1436.
+2. BUILT. The updater's attachment is looked for up to the line's first NUL. The pipeline's counts on the whole line.
+3. BUILT. Rows for the marker before and behind the bad byte, both markers on one line, a cut character, a surrogate, an overlong character, one past the last, and U+FFFD and a NUL, which change nothing for a marker; and for each attachment with a NUL.
+4. BUILT. A row in each of the seven checks' tests, and a second for the guard's attachment. Each failed before the change.
+
+Result: 600 generated transcripts, the scan line cut from the hook run under C and en_US.UTF-8 (bash 3.2, BSD grep 2.6.0), against the Go's marker. Taken for an update's where one of the two scans did not: 92 before, 0 after.
+
+Limits: in 54 of the 600 the Go does not see an update session where both scans do; all hold a byte that is not UTF-8 on the marker's line. `SessionLineMarker`, which the steering audit reads, is unchanged: the script it replaces reads past such a byte in every locale.
+
+Step: n/a
+
+Provenance: batch 286, found by the last reader of BL-1436 and the reader of this change; id allocated by lead ai-dlc-manager.
+
+verify: manual

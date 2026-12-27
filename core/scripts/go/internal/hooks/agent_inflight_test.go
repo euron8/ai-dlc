@@ -75,6 +75,7 @@ func agentFlightCases() []agentFlightCase {
 		{name: "no snapshot", in: brief, response: async, files: map[string]string{snap: "-"}},
 		{name: "a lead that writes its rows", in: brief, response: async, files: map[string]string{agentStepsDir[1:] + agentProceduresDoc: "x\n"}},
 		{name: "in an update", in: brief, response: async, files: map[string]string{"lead.jsonl": update}},
+		{name: "in a run, an update named behind a bad byte", in: brief, response: async, files: map[string]string{"lead.jsonl": "\xff" + update}, write: add},
 		{name: "a mark's file", in: bare, response: async, files: map[string]string{ledger: row(`,"mark_file":"'out/x.md'"`)}, write: add},
 		{name: "a mark's file with a bar", in: bare, response: async, files: map[string]string{ledger: row(`,"mark_file":"a|b"`)}, tell: "| dev | <deliverable path> |"},
 		{name: "a placeholder", in: map[string]any{"prompt": "Deliverable: <out/x.md>"}, response: async, tell: "carries no `Deliverable: <path>` line"},

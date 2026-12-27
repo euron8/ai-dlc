@@ -250,6 +250,10 @@ var (
 	histHashRe    = regexp.MustCompile(`^- SHA256: ([0-9a-f]{64})$`)
 	histToolRe    = regexp.MustCompile(`^- Tool-use: toolu_[A-Za-z0-9_-]+$`)
 	histAnswerRe  = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z) -- AskUserQuestion$`)
+
+	historyLineRe = regexp.MustCompile(`[\n\r\x{2028}\x{2029}]`)
+	historyHeadRe = regexp.MustCompile(`(?:^|[\n\r\x{2028}\x{2029}])(## )`)
+	historyBodyRe = regexp.MustCompile("(?s)(?:^|[\n\r\\x{2028}\\x{2029}])```text\n(.*?)\n```(?:[\n\r\\x{2028}\\x{2029}]|$)")
 )
 
 // histField is the first capture of re on the first field line it matches, "" for none.
@@ -265,14 +269,39 @@ func histField(e record.DecHistEntry, re *regexp.Regexp) string {
 	return ""
 }
 
-// prunedSessions are the sessions of the history entries that carry what is asked and whose transcript is
-// not on disk beside the corpus, in entry order, each once. A malformed entry carries nothing.
-func prunedSessions(entries []record.DecHistEntry, carries func(e record.DecHistEntry) bool, onDisk func(session string) bool) []string {
+// headingPieces cuts a history at its headings alone: the first piece is what stands before any heading, and each
+// other one runs from behind one "## " that opens a line to the next, inside a body too. No count is read, so an
+// entry whose count is wrong hides none after it. A line ends at a newline, a carriage return, U+2028 or U+2029.
+func headingPieces(text string) []string {
+	var out []string
+	from := 0
+	starts := historyHeadRe.FindAllStringSubmatchIndex(text, -1)
+	for _, at := range starts {
+		out = append(out, text[from:at[2]])
+		from = at[3]
+	}
+	return append(out, text[from:])
+}
+
+// headingEntry is the entry of one piece: its heading ends at a newline alone, and its body at the first closing fence.
+func headingEntry(piece string) record.DecHistEntry {
+	meta, _, _ := strings.Cut(piece, "\n```text\n")
+	heading, _, _ := strings.Cut(piece, "\n")
+	e := record.DecHistEntry{Heading: heading, Fields: historyLineRe.Split(meta, -1)[1:], Malformed: true}
+	if m := historyBodyRe.FindStringSubmatch(piece); m != nil {
+		e.Body, e.Malformed = m[1], false
+	}
+	return e
+}
+
+// prunedSessions are the sessions of the history's pieces that carry what is asked and whose transcript is not on
+// disk beside the corpus, in the history's order, each once.
+func prunedSessions(text string, carries func(piece string) bool, onDisk func(session string) bool) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, e := range entries {
-		sid := histField(e, histSessionRe)
-		if sid == "" || e.Malformed || seen[sid] || !carries(e) || onDisk(sid) {
+	for _, p := range headingPieces(text) {
+		sid := histField(record.DecHistEntry{Fields: historyLineRe.Split(p, -1)}, histSessionRe)
+		if sid == "" || seen[sid] || !carries(p) || onDisk(sid) {
 			continue
 		}
 		seen[sid] = true
@@ -285,7 +314,8 @@ func prunedSessions(entries []record.DecHistEntry, carries func(e record.DecHist
 // itself. It is the record of an answered question with its tool use line; its body, normalised, EQUALS the
 // quote; its time is inside the window around at and not before the entry above it; its hash is its body's;
 // its session has no transcript on disk. An entry that equals the quote inside the window and whose
-// transcript IS on disk refuses the route outright: that transcript was read and lacked the quote.
+// transcript IS on disk refuses the route outright: that transcript was read and lacked the quote. So does an answer
+// whose time is no time here, such as 24:00:00 or 30 February: the shell's program reads those as times on a later day.
 func captured(entries []record.DecHistEntry, needle string, at int64, onDisk func(session string) bool) (stamp, session string, ok bool) {
 	const tol = int64(CiteToleranceSeconds) * 1000
 	var prev int64
@@ -295,7 +325,9 @@ func captured(entries []record.DecHistEntry, needle string, at int64, onDisk fun
 		var ms int64
 		dated := false
 		if m != nil {
-			ms, dated = ParseTime(m[1], nil)
+			if ms, dated = ParseTime(m[1], nil); !dated {
+				return "", "", false
+			}
 		}
 		ordered := dated && (!havePrev || ms >= prev)
 		if dated {

@@ -1,0 +1,417 @@
+package update
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/derive"
+	"ai-dlc/internal/record"
+)
+
+// classifyFence is a document of derived blocks: each pair a command and its recorded output.
+func classifyFence(pairs ...string) string {
+	var b strings.Builder
+	for i := 0; i < len(pairs); i += 2 {
+		b.WriteString("```derived\n$ " + pairs[i] + "\n" + pairs[i+1] + "```\n")
+	}
+	return b.String()
+}
+
+const classifyRulePath = ".claude/rules/x.md"
+
+// classifyPulled is a project that holds the base release in its history and theirs in its files, with one record of
+// each outcome. Nothing of the pull is committed.
+type classifyPulled struct {
+	w     base.World
+	c     *basetest.Control
+	r     ClassifyRefs
+	first string // the project's commit with the base release
+}
+
+func newClassifyPulled(t *testing.T, more classifyFiles) classifyPulled {
+	t.Helper()
+	schema, err := os.ReadFile("../../../../schemas/sprint-status.json")
+	must(t, err)
+	// The shell asks these two of the release for the scope of a record; the real ones start python3.
+	const scope = "#!/bin/bash\n# SHIFTED\nif [ \"$1\" = --scope ]; then echo LIVING; else sed 's/^/LIVING\t/'; fi\n"
+	from := classifyFiles{
+		"core/rules/x.md": "one\nalpha\nalpha two\nbeta\n", "core/rules/y.md": "same\n",
+		"core/scripts/check-owed-derivations.sh": scope, "core/scripts/sprint-status.sh": "exit 1\n", "core/schemas/sprint-status.json": string(schema),
+	}
+	project := classifyFiles{
+		classifyRulePath: from["core/rules/x.md"], ".claude/rules/y.md": "same\n", ".claude/schemas/sprint-status.json": string(schema),
+		"scripts/ai-dlc/check-owed-derivations.sh": scope, ".gitignore": "*.log\n", "data/a.txt": "alpha\n", "mixed/a.txt": "alpha\n",
+		classifyOut + "a.md": classifyFence(
+			"grep -c alpha "+classifyRulePath, "2\n", // broken
+			"grep -n beta "+classifyRulePath, "4:beta\n", // its line moved
+			"grep -c gamma "+classifyRulePath, "1\n", // repaired
+			"grep -c one "+classifyRulePath, "7\n", // stale before and after
+			"grep -c beta "+classifyRulePath, "1\n",
+			"rm "+classifyRulePath, "",
+		),
+		classifyOut + "b.md": classifyFence(
+			"grep -rl alpha data", "data/a.txt\n", // an ignored file adds a line
+			"grep -rc alpha mixed "+classifyRulePath, "mixed/a.txt:1\n"+classifyRulePath+":2\n", // so it does here, and the pull changes another
+			"sed -n 1p .claude/rules/y.md", "same\n",
+		),
+		classifyOut + "none.md": "no block\n",
+	}
+	for name, text := range more {
+		project[name] = text
+	}
+	w, c, r := classifyPair(t, from, classifyFiles{"core/rules/x.md": "gamma\none\nalpha\nnew\nbeta\n"}, project)
+	put(t, w.Root, StampRel, "version: 1.0.0\ncommit: "+r.Base+"\n")
+	git(t, w, w.Root, "add", "-A")
+	classifyCommit(t, w, w.Root, "-qm", "the base release")
+	p := classifyPulled{w, c, r, git(t, w, w.Root, "rev-parse", "HEAD")}
+	put(t, w.Root, classifyRulePath, "gamma\none\nalpha\nnew\nbeta\n")
+	put(t, w.Root, "data/b.log", "alpha\n")
+	put(t, w.Root, "mixed/b.log", "alpha\n")
+	put(t, w.Root, "docs/note.txt", "x")
+	return p
+}
+
+func classifyDiffLines(rep ClassifyDiffReport) (rows []string) {
+	for _, r := range rep.Rows {
+		rows = append(rows, fmt.Sprintf("%s\t%s:%d\tbase=%s consumer=%s", r.Status, r.File, r.Line, r.Before, r.After))
+	}
+	return rows
+}
+
+func classifyNotes(rep ClassifyDiffReport, reason string) (out []string) {
+	for _, n := range rep.Notes {
+		if n.Reason == reason {
+			out = append(out, n.Subject)
+		}
+	}
+	return out
+}
+
+func classifyOwedOf(t *testing.T, w base.World) string {
+	t.Helper()
+	text, err := os.ReadFile(record.OwedPath(w))
+	if errors.Is(err, os.ErrNotExist) {
+		return "absent"
+	}
+	must(t, err)
+	return string(text)
+}
+
+// The shell engine and this one on the same project: the rows, the end and the record.
+func TestClassifyDifferentialAgainstTheShell(t *testing.T) {
+	basetest.Beside(t)
+	p := newClassifyPulled(t, nil)
+	owed := record.OwedPath(p.w)
+	dist, root := p.r.Dist.Dir(), p.w.Root
+	out := classifyRecorded(t, 1).of(t, dist, root).ask(t, "LC_ALL=C", root, "derivation-differential.sh", dist, p.r.Base, root, p.r.Theirs, "--record-owed", owed, "--log-name", "log")
+	var shell []string
+	for _, line := range strings.Split(string(out.Stdout), "\n") {
+		status, _, _ := strings.Cut(line, "\t")
+		if strings.Contains("NEWLY-FAILING LINE-SHIFTED NEWLY-PASSING STALE-BOTH UNASSESSABLE", status) && status != "" {
+			row, _, _ := strings.Cut(line, "  $ ")
+			shell = append(shell, row)
+		}
+	}
+	slices.SortFunc(shell, func(a, b string) int { return strings.Compare(a[strings.Index(a, "\t"):], b[strings.Index(b, "\t"):]) })
+	want := []string{
+		"NEWLY-FAILING\t" + classifyOut + "a.md:2\tbase=PASS consumer=STALE", "LINE-SHIFTED\t" + classifyOut + "a.md:6\tbase=PASS consumer=STALE",
+		"NEWLY-PASSING\t" + classifyOut + "a.md:10\tbase=STALE consumer=PASS", "STALE-BOTH\t" + classifyOut + "a.md:14\tbase=STALE consumer=STALE",
+		"UNASSESSABLE\t" + classifyOut + "a.md:22\tbase=ALLOWLIST consumer=ALLOWLIST", "STALE-BOTH\t" + classifyOut + "b.md:2\tbase=STALE consumer=STALE",
+		"NEWLY-FAILING\t" + classifyOut + "b.md:6\tbase=PASS consumer=STALE",
+	}
+	inOrder := slices.Clone(want)
+	slices.SortFunc(inOrder, func(a, b string) int { return strings.Compare(a[strings.Index(a, "\t"):], b[strings.Index(b, "\t"):]) })
+	if out.Exit != 1 || !slices.Equal(shell, inOrder) {
+		t.Fatalf("the shell: exit %d\n%s\n%s", out.Exit, out.Stdout, out.Stderr)
+	}
+	record1 := string(out.Stderr) // the record it wrote
+
+	rep, err := ClassifyDifferential(p.w, p.r, ClassifyDiffOptions{Record: true, LogName: "log"})
+	must(t, err)
+	if got := classifyDiffLines(rep); rep.Outcome != ClassifyDiffBroken || !slices.Equal(got, want) {
+		t.Errorf("%s\n%s", rep.Outcome, strings.Join(got, "\n"))
+	}
+	if got := classifyOwedOf(t, p.w); got != record1 || strings.Count(got, "\n") != 3 {
+		t.Errorf("the record:\n%s\nthe shell's:\n%s", got, record1)
+	}
+	if got := classifyNotes(rep, "uncommitted"); !slices.Equal(got, []string{"docs/"}) {
+		t.Errorf("uncommitted: %q", got)
+	}
+
+	// The same pull again writes nothing twice, also after a record that lost its last newline.
+	have := strings.TrimSuffix(record1, "\n")
+	have = have[:strings.LastIndex(have, "\n")]
+	for _, id := range []string{p.r.Base, p.r.Theirs} { // the shell wrote a range as it was typed
+		have = strings.ReplaceAll(have, id, id[:9])
+	}
+	want1 := have + record1[strings.LastIndex(strings.TrimSuffix(record1, "\n"), "\n"):]
+	must(t, os.WriteFile(owed, []byte(have), 0o644))
+	rep, err = ClassifyDifferential(p.w, p.r, ClassifyDiffOptions{Record: true, LogName: "log"})
+	must(t, err)
+	if got := classifyNotes(rep, "uncommitted"); !slices.Equal(got, []string{"docs/"}) { // not the record, the one file of a new directory
+		t.Errorf("uncommitted, with a record: %q", got)
+	}
+	if got := classifyOwedOf(t, p.w); got != want1 || len(classifyNotes(rep, "recorded")) != 1 {
+		t.Errorf("written again:\n%s", got)
+	}
+	if left := git(t, p.w, p.w.Root, "worktree", "list", "--porcelain"); strings.Count(left, "worktree ") != 1 {
+		t.Errorf("a worktree is left:\n%s", left)
+	}
+
+	// A pull the record names by a commit git cannot read may be this one, so nothing is written beside it.
+	damaged := strings.Repeat("ab", 20)
+	put(t, dist, ".git/objects/"+damaged[:2]+"/"+damaged[2:], "x")
+	have = strings.Replace(want1, p.r.Theirs, damaged, 1)
+	must(t, os.WriteFile(owed, []byte(have), 0o644))
+	rep, err = ClassifyDifferential(p.w, p.r, ClassifyDiffOptions{Record: true, LogName: "log"})
+	if err == nil || rep.Outcome != ClassifyDiffRefused || !strings.Contains(err.Error(), "could not be told") || have == want1 || classifyOwedOf(t, p.w) != have {
+		t.Errorf("a pull git cannot read: %+v %v", rep, err)
+	}
+}
+
+func TestClassifyDifferentialTrees(t *testing.T) {
+	basetest.Beside(t)
+	p := newClassifyPulled(t, nil)
+	r := p.r
+	owed := record.OwedPath(p.w)
+
+	other := filepath.Join(filepath.Dir(p.w.Root), "before")
+	git(t, p.w, p.w.Root, "worktree", "add", "-q", "--detach", other, p.first)
+	rep, err := ClassifyDifferential(p.w, r, ClassifyDiffOptions{BaseRoot: other})
+	must(t, err)
+	// Only records that name a changed file; and nothing is laid into a tree that was given.
+	if got := strings.Join(classifyDiffLines(rep), "\n"); !strings.Contains(got, "NEWLY-FAILING\t"+classifyOut+"b.md:2\t") || classifyOwedOf(t, p.w) != "absent" {
+		t.Errorf("a given tree:\n%s", got)
+	}
+	if _, err := os.Stat(other + "/data/b.log"); err == nil {
+		t.Error("the given tree was written to")
+	}
+
+	refused := func(name, cause string, r ClassifyRefs, o ClassifyDiffOptions) {
+		t.Helper()
+		rep, err := ClassifyDifferential(p.w, r, o)
+		if err == nil || rep.Outcome != ClassifyDiffRefused || rep.Cause != cause || classifyOwedOf(t, p.w) != "absent" {
+			t.Errorf("%s: %s %q (%v), record %q", name, rep.Outcome, rep.Cause, err, classifyOwedOf(t, p.w))
+		}
+	}
+	stamp := func(text string) { put(t, other, StampRel, text) }
+	stamp("version: 2\ncommit: " + r.Theirs + "\n")
+	refused("a tree of another release", "base-root", r, ClassifyDiffOptions{BaseRoot: other, Record: true})
+	stamp("version: 2\ncommit: " + r.Base + "\nskill_commit: " + r.Theirs + "\n")
+	refused("an update tool past the base", "base-root", r, ClassifyDiffOptions{BaseRoot: other, Record: true})
+	stamp("version: 2\ncommit: " + r.Base + "\nskill_commit:\n")
+	refused("an update tool with no commit", "base-root", r, ClassifyDiffOptions{BaseRoot: other, Record: true})
+	stamp("version: 2\ncommit: " + r.Base + "\n")
+	for _, f := range []string{classifyRulePath, ".claude/rules/y.md", "data/a.txt", "mixed/a.txt"} {
+		put(t, other, f, "another project's\n")
+	}
+	refused("a tree where nothing reproduces", "base-root", r, ClassifyDiffOptions{BaseRoot: other, Record: true})
+	refused("no such tree", "base-root", r, ClassifyDiffOptions{BaseRoot: other + "x", Record: true})
+	refused("the project itself", "control", r, ClassifyDiffOptions{BaseRoot: p.w.Root, Record: true})
+	refused("a log's name", "usage", r, ClassifyDiffOptions{Record: true, LogName: "a/b"})
+	put(t, other, classifyRulePath, "gamma\none\nalpha\nnew\nbeta\n")
+	must(t, os.Chmod(filepath.Join(other, classifyRulePath), 0o755))
+	refused("a tree that differs in a mode alone", "control", r, ClassifyDiffOptions{BaseRoot: other, Record: true})
+	back := r
+	back.Base, back.Theirs = r.Theirs, r.Base
+	refused("a base no commit is stamped with", "base-root", back, ClassifyDiffOptions{Record: true})
+	same := r
+	same.Theirs = r.Base
+	refused("a pull that changes nothing", "join", same, ClassifyDiffOptions{})
+
+	put(t, p.w.Root, classifyOut+"odd.md", classifyFence(`printf '\377'`, "x\n"))
+	refused("a command that ends without a verdict in both trees", "unrun", r, ClassifyDiffOptions{Record: true})
+	must(t, os.Remove(filepath.Join(p.w.Root, classifyOut+"odd.md")))
+	must(t, os.Rename(filepath.Join(p.w.Root, "_bmad-output"), filepath.Join(p.w.Root, "records")))
+	must(t, os.Symlink("records", filepath.Join(p.w.Root, "_bmad-output")))
+	refused("records behind a link", "corpus", r, ClassifyDiffOptions{Record: true})
+	must(t, os.Remove(filepath.Join(p.w.Root, "_bmad-output")))
+	must(t, os.Rename(filepath.Join(p.w.Root, "records"), filepath.Join(p.w.Root, "_bmad-output")))
+	shut := filepath.Join(p.w.Root, classifyOut+"none.md")
+	must(t, os.Chmod(shut, 0))
+	refused("a record that cannot be read", "join", r, ClassifyDiffOptions{Record: true})
+	must(t, os.Chmod(shut, 0o644))
+	const schema = ".claude/schemas/sprint-status.json"
+	kept, err := os.ReadFile(filepath.Join(p.w.Root, schema))
+	must(t, err)
+	put(t, p.w.Root, schema, "x")
+	refused("a sprint that cannot be told", "scope", r, ClassifyDiffOptions{Record: true})
+	put(t, p.w.Root, schema, string(kept))
+
+	run := p.w.Run
+	late := p.w
+	late.Run = func(c base.Cmd) base.Out {
+		if strings.Contains(strings.Join(c.Argv, " ")+string(c.Stdin), "grep -c alpha") {
+			p.c.Advance(classifyDeriveLimit + time.Second)
+		}
+		return run(c)
+	}
+	rep, err = ClassifyDifferential(late, r, ClassifyDiffOptions{Record: true})
+	if err == nil || rep.Cause != "time-limit" || !strings.Contains(rep.Text, "Run it again") || classifyOwedOf(t, p.w) != "absent" {
+		t.Errorf("past the limit: %+v %v", rep, err)
+	}
+
+	// Nothing differs from the base commit but the marker of the pull: no derivation runs, and the record says so.
+	git(t, p.w, p.w.Root, "checkout", "-q", p.first, "--", ".")
+	for _, f := range []string{"data/b.log", "mixed/b.log", "docs/note.txt"} {
+		must(t, os.Remove(filepath.Join(p.w.Root, f)))
+	}
+	put(t, p.w.Root, KeyApplyingRel, "x")
+	rep, err = ClassifyDifferential(p.w, r, ClassifyDiffOptions{Record: true})
+	must(t, err)
+	if rep.Outcome != ClassifyDiffNone || len(classifyNotes(rep, "unmoved")) != 1 || classifyOwedOf(t, p.w) != "" {
+		t.Errorf("unmoved: %+v, record %q", rep, classifyOwedOf(t, p.w))
+	}
+	put(t, p.w.Root, "stray.log", "x")
+	rep, err = ClassifyDifferential(p.w, r, ClassifyDiffOptions{Record: true})
+	must(t, err)
+	if rep.Outcome != ClassifyDiffNone || len(classifyNotes(rep, "unmoved")) != 0 || len(classifyNotes(rep, "control")) != 1 {
+		t.Errorf("an ignored file is a difference: %+v", rep)
+	}
+	must(t, os.Remove(owed))
+}
+
+// A signal while the derivations run: what this run made goes, what another left stays and is named by the next.
+func TestClassifyDifferentialStopped(t *testing.T) {
+	basetest.Beside(t)
+	p := newClassifyPulled(t, nil)
+	theirs := filepath.Join(filepath.Dir(p.w.Root), "ai-dlc-classify.999999.1", "base")
+	git(t, p.w, p.w.Root, "worktree", "add", "-q", "--detach", theirs, p.first)
+	w := p.w
+	var mu sync.Mutex
+	var exits []func(base.World)
+	w.AtExit = func(f func(base.World)) { mu.Lock(); exits = append(exits, f); mu.Unlock() }
+	stopped := false
+	func() {
+		defer func() { _ = recover() }()
+		w.Run = func(c base.Cmd) base.Out {
+			if strings.Contains(strings.Join(c.Argv, " "), "worktree add") {
+				p.w.Run(c)
+				stopped = true
+				panic("a signal")
+			}
+			return p.w.Run(c)
+		}
+		r, err := ClassifyOpen(w, p.r.Dist.Dir(), p.r.Base, p.r.Theirs, p.w.Root)
+		must(t, err)
+		_, _ = ClassifyDifferential(w, r, ClassifyDiffOptions{Record: true})
+	}()
+	left := func() string { return git(t, p.w, p.w.Root, "worktree", "list", "--porcelain") }
+	if !stopped || strings.Count(left(), "worktree ") != 3 {
+		t.Fatalf("the run was not stopped with its worktree there:\n%s", left())
+	}
+	for _, f := range slices.Backward(exits) {
+		f(p.w)
+	}
+	if got := left(); strings.Count(got, "worktree ") != 2 || !strings.Contains(got, theirs) {
+		t.Errorf("left:\n%s", got)
+	}
+	if classifyOwedOf(t, p.w) != "absent" {
+		t.Error("a stopped run left a record")
+	}
+	rep, err := ClassifyDifferential(p.w, p.r, ClassifyDiffOptions{})
+	must(t, err)
+	if got := classifyNotes(rep, "worktree"); len(got) != 1 || !strings.HasSuffix(got[0], "ai-dlc-classify.999999.1/base") {
+		t.Errorf("the other run's worktree is not named: %q", got)
+	}
+}
+
+func TestClassifyOwedNew(t *testing.T) {
+	row := func(kind, key, rng, recorded string) record.OwedRow {
+		return record.OwedRow{Kind: kind, Key: key, Command: "c\td", Recorded: recorded, Actual: "ab", Range: rng, Log: "l"}
+	}
+	a, b := row(record.OwedKindOwed, "f:1", "x..y", "1"), row(record.OwedKindShifted, "f:2", "x..y", "12")
+	all := a.Text() + "\n" + b.Text() + "\n"
+	for _, c := range []struct {
+		name, have string
+		rows       []record.OwedRow
+		want       string
+		already    int
+	}{
+		{"nothing", "", nil, "", 0},
+		{"new", "", []record.OwedRow{a, b}, all, 0},
+		{"again", all, []record.OwedRow{a, b}, "", 2},
+		{"no last newline", a.Text(), []record.OwedRow{a, b}, "\n" + b.Text() + "\n", 1},
+		{"a damaged line", "OWED\tx\n" + a.Text() + "\n", []record.OwedRow{a}, "", 1},
+		{"the range as it was typed", strings.ReplaceAll(all, "x..y", "x_..y"), []record.OwedRow{a, b}, "", 2},
+		{"another pull", all, []record.OwedRow{row(record.OwedKindOwed, "f:1", "y..z", "1")}, row(record.OwedKindOwed, "f:1", "y..z", "1").Text() + "\n", 0},
+		{"owed, now printing something else", all, []record.OwedRow{row(record.OwedKindOwed, "f:1", "x..y", "2")}, "", 1},
+		{"shifted to another text", all, []record.OwedRow{row(record.OwedKindShifted, "f:2", "x..y", "34")}, row(record.OwedKindShifted, "f:2", "x..y", "34").Text() + "\n", 0},
+	} {
+		if text, already := classifyOwedNew(c.have, c.rows, func(r string) string { return strings.Replace(r, "x_..", "x..", 1) }); text != c.want || already != c.already {
+			t.Errorf("%s: %q, %d already", c.name, text, already)
+		}
+	}
+}
+
+func TestClassifyOperandsAndIgnored(t *testing.T) {
+	if got := classifyOperands("grep -c 'a b' \"x/y\" /etc ./z $HOME a*b '' \t| wc"); strings.Join(got, ",") != "grep,a,b,x/y,./z,wc" {
+		t.Errorf("operands: %q", got)
+	}
+	kept := []string{".claude/", "CLAUDE.md"}
+	for _, c := range []struct{ status, want, why string }{
+		{"!! a.log\x00 M b\x00?? c\x00!! .claude/x\x00!! CLAUDE.md\x00!! CLAUDE.md.log\x00!! d/é\x00", "a.log,CLAUDE.md.log,d/é", ""},
+		{"", "", ""},
+		{"!! a.log\x00!! dir/\x00", "", "dir/"},
+		{"!! ../x\x00", "", "../x"},
+		{"!! a/../b\x00", "", "a/../b"},
+	} {
+		got, why := classifyIgnored(c.status, kept)
+		if strings.Join(got, ",") != c.want || (why == "") != (c.why == "") || !strings.Contains(why, c.why) {
+			t.Errorf("%q: %q, %s", c.status, got, why)
+		}
+	}
+	got := classifyKeptPlaces([]string{"core/scripts/a.sh", "core/loose.md", "core/unknown-top/x"}, []string{"core/skills/s/SKILL.md"})
+	for _, want := range []string{".claude/", classifyOut, "CLAUDE.md", "scripts/ai-dlc/", ".claude/skills/"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is not among the places the pull writes: %q", want, got)
+		}
+	}
+}
+
+// A derivation only one side could judge is told apart from one that broke, whichever side it is.
+func TestClassifyDerivedCounts(t *testing.T) {
+	of := func(from, into string) classifyDerived {
+		return classifyDerived{from: derive.Derivation{Kind: from}, into: derive.Derivation{Kind: into}}
+	}
+	ran, broke, none := derive.KindReproduced, derive.KindStale, derive.KindUnrun
+	for _, c := range []struct {
+		from, into string
+		unrun      bool
+	}{{ran, ran, false}, {ran, broke, false}, {none, none, true}, {none, ran, true}, {broke, none, true}} {
+		if _, _, _, unrun := classifyDerivedCounts([]classifyDerived{of(ran, ran), of(c.from, c.into)}); (unrun != nil) != c.unrun {
+			t.Errorf("%s, %s: %v", c.from, c.into, unrun)
+		}
+	}
+	if from, into, gone, _ := classifyDerivedCounts([]classifyDerived{of(ran, broke), of(ran, ran), of(derive.KindSuperseded, derive.KindSuperseded)}); from != 2 || into != 1 || gone != 1 {
+		t.Errorf("%d %d %d", from, into, gone)
+	}
+}
+
+// Where a word of a command leads is what the file system says, not what its text looks like.
+func TestClassifyInside(t *testing.T) {
+	w, _ := basetest.World(t)
+	put(t, w.Root, "data/a.txt", "x")
+	must(t, os.Symlink(filepath.Dir(w.Root), filepath.Join(w.Root, "out")))
+	must(t, os.Symlink("data", filepath.Join(w.Root, "in")))
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	c := &classifyDiffer{w: w, r: ClassifyRefs{Proj: p}}
+	for word, want := range map[string]string{
+		"data/a.txt": "data/a.txt", "./data//a.txt": "data/a.txt", "data/": "data", "data/../data": "data", "in/a.txt": "data/a.txt",
+		".": "", "data/..": "", "..": "", "../x": "", "out": "", "out/x": "", "none/x": "", "data/a.txt/..": "",
+	} {
+		if got := c.inside(word); got != want {
+			t.Errorf("%s: %q, want %q", word, got, want)
+		}
+	}
+}

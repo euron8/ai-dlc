@@ -210,3 +210,34 @@ func installSum(b []byte) string {
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
 }
+
+// installInto runs the installer as it ships, and returns env with a stand-in for python3 first on PATH. A test
+// that installs is to go through it. The installer asks python3 for its version once and starts no other Python: the
+// stand-in keeps a line of each call, gives that one answer and refuses anything else. When the test ends, it fails
+// unless that was the one call made, by the installer or by any command run in the returned env. A python3 started by
+// its full path, or by the test itself and not by a command it runs, is not seen.
+func installInto(t *testing.T, env []string, dist, proj string) []string {
+	t.Helper()
+	const askVersion = `import sys; print("%d.%d.%d" % sys.version_info[:3]); sys.exit(sys.version_info[:2] < (3, 9))`
+	at := t.TempDir()
+	standIn, asked := filepath.Join(at, "stand-in"), filepath.Join(at, "python-calls")
+	if err := os.Mkdir(standIn, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(standIn, "python3"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+asked+"'\n"+
+		"[ $# = 3 ] && [ \"$1 $2\" = '-I -c' ] && [ \"$3\" = '"+askVersion+"' ] && echo 3.9.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		calls, err := os.ReadFile(asked)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if want := "-I -c " + askVersion + "\n"; string(calls) != want {
+			t.Errorf("python3 was called\n%swant\n%s", calls, want)
+		}
+	})
+	env = append(append([]string{}, env...), "PATH="+standIn+string(os.PathListSeparator)+os.Getenv("PATH"))
+	installMust(t, env, dist, "bash", filepath.Join(dist, "scripts/install.sh"), proj)
+	return env
+}

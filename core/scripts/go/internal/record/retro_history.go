@@ -1,15 +1,14 @@
 package record
 
 import (
-	"bytes"
 	"fmt"
 
 	"ai-dlc/internal/base"
 )
 
-// RetroHistReadings reads an operator history as DecHistRead does, once for each way its lines can be read. A
-// line that holds a NUL counts whole in the first list and up to the NUL, as the shell reads it, in the second;
-// the two can place an entry's ends differently, so a caller asks both. Without a NUL there is one list.
+// RetroHistReadings reads an operator history once for each way its lines can be read: whole and by their bytes, and
+// then as the shell and DecHistRead read them, where a line ends at a NUL and a copy with a number written another way
+// is a quote too. The two can place an entry's ends differently, so a caller asks both.
 func RetroHistReadings(w base.World, path string) ([]DecHistList, error) {
 	listed, err := w.FS.ReadFile(path)
 	if err != nil {
@@ -22,18 +21,12 @@ func RetroHistReadings(w base.World, path string) ([]DecHistList, error) {
 			return nil, err
 		}
 	}
-	lists := []DecHistList{DecHistParse(listed, other, isAnswers)}
-	if bytes.IndexByte(listed, 0) < 0 && bytes.IndexByte(other, 0) < 0 {
-		return lists, nil
+	read := func(by decHistReading) DecHistList {
+		entries := decHistEntries(decHistListed(by, listed, other, isAnswers))
+		for i := range entries {
+			entries[i].Heading = by.seen(entries[i].Heading) // what that reading names the message by
+		}
+		return DecHistList{Entries: entries, Whole: true}
 	}
-	requests, answers := []byte(nil), other
-	if isAnswers {
-		requests, answers = other, nil
-	}
-	recs := decHistRecordsBy(decSeen, requests, answers, listed, nil)
-	seen := decHistEntries(recs)
-	for i := range seen {
-		seen[i].Heading = decSeen(seen[i].Heading) // what the shell names the message by
-	}
-	return append(lists, DecHistList{Entries: seen, Whole: true}), nil
+	return []DecHistList{read(decHistAsBytes), read(decHistAsShell)}, nil
 }

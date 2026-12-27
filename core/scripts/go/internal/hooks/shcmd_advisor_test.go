@@ -232,6 +232,7 @@ func TestShcmdAdvPushWithoutTheHook(t *testing.T) {
 		{"an updater session", append(advised, typed(steer.SkillUpdater)), true, "version: 1\ncommit: a\n", false},
 		{"an updater session, then the pipeline", append(advised, typed(steer.SkillUpdater), typed(steer.SkillPipeline)), true, "version: 1\ncommit: a\n", true},
 		{"a marker on a line cut short", append(advised, typed(steer.SkillUpdater), typed(steer.SkillPipeline)+"{"), true, "version: 1\ncommit: a\n", true},
+		{"the pipeline, then an updater's marker behind a bad byte", append(advised, typed(steer.SkillPipeline), "\xff"+typed(steer.SkillUpdater)), true, "version: 1\ncommit: a\n", true},
 		{"no transcript path", advised, false, "version: 1\ncommit: a\n", true},
 		{"a stamp that cannot be read as one", advised, true, "?\n", true},
 		{"no stamp", advised, true, "", false},

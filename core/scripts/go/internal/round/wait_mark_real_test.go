@@ -1255,3 +1255,102 @@ func TestWaitMarkMainCheckoutOfAProjectBelowTheTop(t *testing.T) {
 		tWaitRealMark(t, tc.name, w, f.c, WaitRepairToken, []string{WaitMarkRepairFlag, file, "1"}, tc.want)
 	}
 }
+
+// A file that holds other bytes at the end of the call than the mark wrote is not called marked, whatever its rows say,
+// and the mark that is run again answers it.
+func TestWaitMarkReplacedAfterItsLastRow(t *testing.T) {
+	const text = "### F-1\ntext\n"
+	chain := []string{"architecture", "architect", "none", "findings=0"}
+	for _, tc := range []struct {
+		name, rel string
+		token     string
+		args      []string
+		late      string // the text the file is given, "" to remove it
+		again     int    // the answer of the second mark
+	}{
+		{"a sealed file", "s7/x-repair.md", WaitRepairToken, nil, "### F-1\naltered\n", 1},
+		{"a sealed file, removed", "s7/x-repair.md", WaitRepairToken, nil, "", 2},
+		{"a file with no row", "s7/architecture-chain.md", WaitSeatToken, chain, "# Chain\naltered\n", 0},
+	} {
+		w, c := basetest.World(t)
+		file := tWaitPut(t, w, tWaitPlanning(tc.rel), text)
+		args := append([]string{file}, tc.args...)
+		change := func() {
+			if tc.late == "" {
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			mergeRecordPut(t, file, tc.late)
+		}
+		late := w
+		if tc.token == WaitRepairToken {
+			args = []string{WaitMarkRepairFlag, file, "1"}
+			tWaitRow(t, w, file)
+			// the readers are asked once more after the row, and the change comes after that
+			reads := 0
+			late.FS = tWaitLastReadFS{FS: w.FS, path: file, before: func(marked bool) {
+				if marked {
+					reads++
+				}
+			}}
+			if r := tWaitMarkCall(late, args); r.Exit != 0 || reads < 2 {
+				t.Fatalf("%s, left alone: exit %d after %d reads, %s", tc.name, r.Exit, reads, c.Stderr())
+			}
+			mergeRecordPut(t, file, text)
+			tWaitRow(t, w, file)
+			last := reads
+			reads = 0
+			late.FS = tWaitLastReadFS{FS: w.FS, path: file, before: func(marked bool) {
+				if marked {
+					if reads++; reads == last {
+						change()
+					}
+				}
+			}}
+		} else {
+			late.FS = tWaitAfterFS{FS: w.FS, after: func(string) { change() }}
+		}
+		out, said := len(c.Stdout()), len(c.Stderr())
+		r := tWaitMarkCall(late, args)
+		if r.Exit != 2 || r.Values[WaitValueRefused] != waitMarkCauseLate || len(c.Stdout()) != out || !strings.Contains(c.Stderr()[said:], "so this mark does not stand. To go on: ") {
+			t.Errorf("%s: exit %d, %q, said %s", tc.name, r.Exit, r.Values[WaitValueRefused], c.Stderr()[said:])
+		}
+		if r := tWaitMarkCall(w, args); r.Exit != tc.again {
+			t.Errorf("%s, marked again: exit %d, want %d, %s", tc.name, r.Exit, tc.again, c.Stderr())
+		}
+	}
+}
+
+// tWaitLastReadFS says before each read of one file whether it holds a marker by then.
+type tWaitLastReadFS struct {
+	base.FS
+	path   string
+	before func(marked bool)
+}
+
+func (f tWaitLastReadFS) ReadFile(path string) ([]byte, error) {
+	if path == f.path {
+		have, err := f.FS.ReadFile(path)
+		f.before(err == nil && strings.Contains(string(have), WaitRepairToken))
+	}
+	return f.FS.ReadFile(path)
+}
+
+// A part whose cited file has its row in the main checkout's ledger alone is refused, and doing what the refusal says
+// gets it marked.
+func TestWaitMarkPartCitesAFileOfTheOtherLedger(t *testing.T) {
+	const part = "### F-1 MAJOR the heading\n- disposition: repaired\n- edit: s7/story.md\n- derivation: none\n\n- advisor: called\n- derivations: replayed 1\n"
+	f := newTWaitMain(t, "s7/shards/stories-repair-p1/05.md")
+	args := []string{f.file, "stories", "remediator", "05", "findings=1"}
+	f.put(t, part, part, f.main)
+	joinPartTestWrote(t, f.w, "a1", tWaitPlanning("s7/story.md"))
+	joinPartTestWrote(t, f.in, "a1", tWaitPlanning("s7/other.md"))
+	tWaitRealMark(t, "the row is in main's ledger", f.in, f.c, WaitSeatToken, args,
+		tWaitRealWant{exit: 1, cause: waitMarkCauseCheck, says: "an agent dispatched by a session that works in the checkout of the ledger named above writes the file's present bytes again with Write"})
+	joinPartTestWrote(t, f.in, "", tWaitPlanning("s7/story.md"))
+	tWaitRealMark(t, "written again by the top-level session", f.in, f.c, WaitSeatToken, args, tWaitRealWant{exit: 1, cause: waitMarkCauseCheck, says: "only for an agent, not for a top-level session"})
+	joinPartTestWrote(t, f.in, "a1", tWaitPlanning("s7/story.md"))
+	tWaitRealMark(t, "written again in the worktree", f.in, f.c, WaitSeatToken, args, tWaitRealWant{})
+}

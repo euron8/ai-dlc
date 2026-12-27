@@ -181,6 +181,9 @@ func TestLayerEntriesCodes(t *testing.T) {
 		{"E3 commas", layerO, `^shadows: .*`, "shadows: ,", "E3"},
 		{"E3 a second part inherits", layerO, `^(shadows: .*)`, "$1, #Story status", ""},
 		{"E7 a second part", layerO, `^(shadows: .*)`, "$1, #Nowhere at all", "E7"},
+		{"E3 a file's name with a NUL by an escape", layerO, `gate-validation\.md#`, `gate-validation.md\0#`, "E3"},
+		{"E3 none, an escape in a file's name", layerO, `gate-validation\.md#`, `gate-validation\056md#`, ""},
+		{"E7 a letter an escape takes", layerO, `#Validation Checklist`, `#Validation\Checklist`, "E7"},
 		{"E7 none", layerO, `#Validation Checklist`, "#Zebra crossing", "E7"},
 		{"E7 only marks", layerO, `#Validation Checklist`, "#--", "E7"},
 		{"E7 reverse", layerO, `#Validation Checklist`, "#Validation Checklist and more", "E7"},
@@ -410,6 +413,13 @@ func TestLayerEntriesPairs(t *testing.T) {
 	layerChange(t, w, layerE, "", "###\u00a0909. Decoy thing\n"+own)
 	layerChange(t, w, layerX, "", "| Check 9 | 909 | Zebra crossing |\n")
 	layerWant(t, w, "W12")
+	for shadows, codes := range map[string]string{`steps/a.md#9 more`: "", `steps/a\tb.md#9 more`: "W12", `steps/a\nb.md#9 more`: "W12"} {
+		layerBack(t, w)
+		layerChange(t, w, layerE, "", own)
+		layerChange(t, w, layerE, `^gate_types: planning`, "gate_types: planning\nshadows: "+shadows)
+		layerWant(t, w, codes)
+	}
+
 	layerBack(t, w)
 	layerChange(t, w, layerE, "", own)
 	layerChange(t, w, layerX, "", "| Check 9 | 909 | Giraffe |\n| Check 78 | 978 | Zebra crossing |\n")
@@ -709,6 +719,91 @@ func TestLayerAnchorTab(t *testing.T) {
 			if refused != (len(a.Errors) > 0) || len(a.Errors) > 1 || refused && a.Errors[0].Rule != rule {
 				t.Errorf("%s, %q: %v, want refused %v", rule, anchor, a.Errors, refused)
 			}
+		}
+	}
+}
+
+// The escapes of an anchor are read as the awk of macOS reads them, once for the value and once for the anchor.
+func TestLayerAnchorEscapes(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		`plain`: "plain", `a\az`: "a\az", `a\bz`: "a\bz", `a\fz`: "a\fz", `a\nz`: "a\nz", `a\rz`: "a\rz", `a\tz`: "a\tz", `a\vz`: "a\vz",
+		`a\\z`: `a\z`, `a\\\\tz`: `a\\tz`, `a\"z`: `a"z`, `a\/z`: "a/z", `a\_z`: "a_z", `a\qz`: "aqz", `a\x41z`: "ax41z", `a\u0041z`: "au0041z",
+		`a\7z`: "a\az", `a\40z`: "a z", `a\040z`: "a z", `a\0401z`: "a 1z", `a\8z`: "a\bz", `a\89z`: "aIz", `a\18z`: "a\x10z", `a\999z`: "a\x91z",
+		`a\777z`: "a\xffz", `a\0z`: "a\x00z", `a\400z`: "a\x00z", `a\`: `a\`, `\`: `\`, "a\\\u00e9z": "a\u00e9z",
+	} {
+		if got := layerUnescape(in); got != want {
+			t.Errorf("%q is read as %q, want %q", in, got, want)
+		}
+	}
+	for value, want := range map[string][]LayerPart{
+		`a.md#One two, #Three`:      {{"a.md", "One two"}, {"a.md", "Three"}},
+		`a.md#One\054 #Three`:       {{"a.md", "One"}, {"a.md", "Three"}},
+		`a\056md\043One\ttwo\040\t`: {{"a.md", "One\ttwo"}},
+		`a.md#snake\_case`:          {{"a.md", "snake_case"}},
+		`a.md#One\\ttwo`:            {{"a.md", `One\ttwo`}},
+	} {
+		if got := LayerShadowParts(value); !slices.Equal(got, want) {
+			t.Errorf("%q has the parts %q, want %q", value, got, want)
+		}
+	}
+	const core = "# One\n### Read the plan\n"
+	for _, c := range []struct {
+		anchor, text, heading string
+		arm                   LayerArm
+	}{
+		{`Read the plan`, core, "", LayerArmForward},
+		{`Read\the plan`, core, "", LayerArmNone},
+		{`Read\040the plan`, core, "", LayerArmForward},
+		{`Read\tthe plan`, core, "", LayerArmForward},
+		{`Read\tthe plan with more`, core, "Read the plan", LayerArmReverse},
+		{`Read\nthe plan`, core, "", LayerArmForward},
+		{"Read\nthe plan", core, "", LayerArmNone},
+		{"Read the plan\nwith more", core, "", LayerArmNone},
+		{`Read the plan\0`, core, "", LayerArmNone},
+		{"Read the plan\x00", core, "", LayerArmNone},
+		{`Read\377the plan`, core, "", LayerArmNone},
+		{`Read\377the plan with more`, core, "Read the plan", LayerArmReverse},
+		{`Read\303\251the plan`, core, "", LayerArmForward},
+		{`snake\_case`, "## snake\\_case\n", "", LayerArmForward},
+		{"Read\u212athe plan", core, "", LayerArmNone},
+		{"Read\u212athe plan with more", core, "Read the plan", LayerArmReverse},
+		{"Read\u0130the plan with more", core, "Read the plan", LayerArmReverse},
+		{"Read the plan with more", "## Read\u212athe plan\n", "Read\u212athe plan", LayerArmReverse},
+		{"Read the plan\u212a", core, "Read the plan", LayerArmReverse},
+		{"Read \u212a the plan", "## Read \u0130 the plan\n", "", LayerArmNone},
+		{"Read \u0130 the plan", "## Read \u0130 the plan\n", "", LayerArmForward},
+		{"\u212aelvin and more", "## Kelvin\n", "Kelvin", LayerArmReverse},
+		{"\u0130stanbul and more", "## Istanbul\n", "Istanbul", LayerArmReverse},
+		{"\u212aelvin", "## Kelvin\n", "", LayerArmNone},
+		{"Read the plan", "## plan\n## Read\u212athe plan\n", "plan", LayerArmReverse},
+		{"abc and more", "## \u212aabc\n", "", LayerArmNone},
+		{"abcd and more", "## \u212aabcd\n", "\u212aabcd", LayerArmReverse},
+		{"Read\u212athe plan", core + "## Read\u212athe plan\n", "", LayerArmForward},
+		{"\u212a", core, "", LayerArmNone},
+		{"\u212a", "## \u212a more\n", "", LayerArmNone},
+		{"Read the plan", "## \u212a\n", "", LayerArmNone},
+	} {
+		if arm, heading := LayerAnchorArm(c.anchor, c.text); arm != c.arm || heading != c.heading {
+			t.Errorf("%q in %q: %v, %q; want %v, %q", c.anchor, c.text, arm, heading, c.arm, c.heading)
+		}
+	}
+	for anchor, refused := range map[string]bool{"Read the plan": false, `Read\the plan`: true, `Read\\the plan`: true, `Read\040the plan`: false, "Read the plan\\n": true} {
+		var shadows, extends layerAnswer
+		shadows.override(layerInput{Targets: map[string]layerMaybe{"a.md": {There: true, Text: core}}}, layerDoc{Path: "o.md", Text: "---\nshadows: a.md#" + anchor + "\nbase_sha: abcdef1\nreason: r\n---\n"})
+		extends.placement(layerDoc{Path: "e.md", Text: "---\nextends: \"#" + anchor + "\"\n---\n"}, "check", "a.md", core)
+		for rule, a := range map[string]layerAnswer{"E7": shadows, "E11": extends} {
+			if refused != (len(a.Errors) > 0) || len(a.Errors) > 1 || refused && a.Errors[0].Rule != rule {
+				t.Errorf("%s, %q: %v, want refused %v", rule, anchor, a.Errors, refused)
+			}
+		}
+	}
+	// A file's name is cut in the shell at a tab, a line end and a NUL, so what it would open is another file.
+	for name, held := range map[string]string{`a.md`: "a.md", `a\056md`: "a.md", `a\tb.md`: "a\tb.md", "a\tb.md": "a\tb.md", `a\nb.md`: "a\nb.md", `a.md\0`: "a.md\x00"} {
+		var a layerAnswer
+		a.override(layerInput{Targets: map[string]layerMaybe{held: {There: true, Text: core}}}, layerDoc{Path: "o.md", Text: "---\nshadows: " + name + "#Read the plan\nbase_sha: abcdef1\nreason: r\n---\n"})
+		if refused := held != "a.md"; refused != (len(a.Errors) > 0) || len(a.Errors) > 1 || refused && a.Errors[0].Rule != "E3" {
+			t.Errorf("a file named %q: %v, want refused %v", name, a.Errors, refused)
 		}
 	}
 }

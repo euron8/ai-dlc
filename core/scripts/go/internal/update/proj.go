@@ -1,0 +1,213 @@
+package update
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"ai-dlc/internal/base"
+)
+
+// Proj reads one project by names relative to its root. A name with a ".." part, a leading "/" or no
+// letters is an error, never "absent", and so is anything that could not be read.
+type Proj struct {
+	w    base.World
+	root string
+}
+
+// ProjOpen makes the reader for the project at root, a directory.
+func ProjOpen(w base.World, root string) (Proj, error) {
+	if root == "" {
+		return Proj{}, errors.New("no project was named")
+	}
+	real, err := base.PhysicalPath(w.FS, w.Cwd, root)
+	if err != nil {
+		return Proj{}, err
+	}
+	info, err := w.FS.Stat(real)
+	if err != nil {
+		return Proj{}, err
+	}
+	if !info.IsDir {
+		return Proj{}, fmt.Errorf("%s is not a directory", base.ShownName(root))
+	}
+	return Proj{w: w, root: real}, nil
+}
+
+// Root is the project's directory, with no link in it.
+func (p Proj) Root() string { return p.root }
+
+// Path is where rel is, asking nothing of the disk.
+func (p Proj) Path(rel string) (string, error) {
+	if p.root == "" {
+		return "", errors.New("no project is open")
+	}
+	if err := projGuard(rel); err != nil {
+		return "", err
+	}
+	return p.root + "/" + rel, nil
+}
+
+// look asks the disk about rel.
+func (p Proj) look(rel string, ask func(string) (base.Info, error)) (base.Info, bool, error) {
+	at, err := p.Path(rel)
+	if err != nil {
+		return base.Info{}, false, err
+	}
+	info, err := ask(at)
+	if base.NothingThere(err) {
+		return base.Info{}, false, nil
+	}
+	return info, err == nil, err
+}
+
+// Stat follows a link; a link to nothing is not present.
+func (p Proj) Stat(rel string) (info base.Info, present bool, err error) {
+	return p.look(rel, p.w.FS.Stat)
+}
+
+// Lstat does not follow a link.
+func (p Proj) Lstat(rel string) (info base.Info, present bool, err error) {
+	return p.look(rel, p.w.FS.Lstat)
+}
+
+// Read is the file's bytes. Anything there that is not a plain file is an error.
+func (p Proj) Read(rel string) (data []byte, present bool, err error) {
+	info, present, err := p.Stat(rel)
+	if err != nil || !present {
+		return nil, false, err
+	}
+	if !info.IsRegular {
+		return nil, false, fmt.Errorf("%s is not a plain file", base.ShownName(rel))
+	}
+	data, err = p.w.FS.ReadFile(p.root + "/" + rel)
+	return data, err == nil, err
+}
+
+// Hash is the blob id of the file's raw bytes, no filter applied.
+func (p Proj) Hash(rel string) (id string, present bool, err error) {
+	data, present, err := p.Read(rel)
+	if err != nil || !present {
+		return "", false, err
+	}
+	return projBlobID(data), true, nil
+}
+
+// Walk is every plain file at or below rel, in the order of the names' bytes, named from the root. It follows
+// no link, and a directory that cannot be listed fails it whole.
+func (p Proj) Walk(rel string) (files []string, present bool, err error) {
+	info, present, err := p.Lstat(rel)
+	if err != nil || !present {
+		return nil, false, err
+	}
+	if files, err = p.walk(rel, info, nil); err != nil {
+		return nil, false, err
+	}
+	sort.Strings(files)
+	return files, true, nil
+}
+
+func (p Proj) walk(rel string, info base.Info, files []string) ([]string, error) {
+	if info.IsRegular {
+		return append(files, rel), nil
+	}
+	if !info.IsDir {
+		return files, nil
+	}
+	names, err := p.w.FS.ReadDir(p.root + "/" + rel)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		at := projBelow(rel, name)
+		below, err := p.w.FS.Lstat(p.root + "/" + at)
+		if err != nil {
+			return nil, err
+		}
+		if files, err = p.walk(at, below, files); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// Dirs is the directories directly in rel whose names open with no dot, links to directories included, named
+// from the root. Not present: rel is no directory.
+func (p Proj) Dirs(rel string) (dirs []string, present bool, err error) {
+	info, present, err := p.Stat(rel)
+	if err != nil || !present || !info.IsDir {
+		return nil, false, err
+	}
+	names, err := p.w.FS.ReadDir(p.root + "/" + rel)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, name := range names {
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		at := projBelow(rel, name)
+		below, there, err := p.Stat(at)
+		if err != nil {
+			return nil, false, err
+		}
+		if there && below.IsDir {
+			dirs = append(dirs, at)
+		}
+	}
+	return dirs, true, nil
+}
+
+// Head is the object id the project's HEAD holds at rel, of a file or of a directory. A project with no commit
+// is an error.
+func (p Proj) Head(rel string) (blob string, present bool, err error) {
+	if _, err := p.Path(rel); err != nil {
+		return "", false, err
+	}
+	out := p.Git(nil, "--literal-pathspecs", "ls-tree", "-l", "-z", "HEAD", "--", strings.TrimSuffix(rel, "/"))
+	if out.Err != nil || out.Exit != 0 {
+		return "", false, fmt.Errorf("the project's HEAD could not be asked for %s%s", base.ShownName(rel), distSaid(out))
+	}
+	t, err := distParseTree(out.Stdout)
+	if err != nil {
+		return "", false, err
+	}
+	e, present, err := t.find(rel)
+	return e.id, present, err
+}
+
+// gitPath is one directory git names.
+func (p Proj) gitPath(flag string) (string, error) {
+	out := p.Git(nil, "rev-parse", flag)
+	at := strings.TrimSuffix(string(out.Stdout), "\n")
+	if out.Err != nil || out.Exit != 0 || at == "" {
+		return "", fmt.Errorf("%s has no git directory%s", base.ShownName(p.root), distSaid(out))
+	}
+	return base.PhysicalPath(p.w.FS, p.root, at)
+}
+
+// GitDir is this worktree's own git directory; CommonDir is the one its worktrees share.
+func (p Proj) GitDir() (string, error)    { return p.gitPath("--absolute-git-dir") }
+func (p Proj) CommonDir() (string, error) { return p.gitPath("--git-common-dir") }
+
+// OwnGit is GitDir for a verb that judges or writes the project, asked before anything else: base.OwnGitDir refuses a
+// caller whose GIT_DIR is not the project's. Every other call here drops the variable.
+func (p Proj) OwnGit() (gitDir string, err error) { return base.OwnGitDir(p.w, p.root) }
+
+// Git runs git in the project, the variables of DistGitVars dropped, and leaves its exit to the caller. A call
+// that needs one of them, as an index file of its own, goes through Run.
+func (p Proj) Git(stdin []byte, args ...string) base.Out {
+	return p.Run(base.Cmd{Argv: append([]string{"git"}, args...), Stdin: stdin})
+}
+
+// Run starts a command in the project's root, whatever c.Dir says. The variables of DistGitVars are dropped from
+// what the command inherits; one that c.Env sets reaches it.
+func (p Proj) Run(c base.Cmd) base.Out {
+	if p.root == "" {
+		return base.Out{Exit: 2, Err: errors.New("no project is open")}
+	}
+	c.Dir = p.root
+	c.Unset = append(append([]string(nil), c.Unset...), DistGitVars()...)
+	return p.w.Run(c)
+}

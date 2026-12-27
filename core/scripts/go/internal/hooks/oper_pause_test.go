@@ -210,6 +210,7 @@ func TestOperPauseSession(t *testing.T) {
 	for name, c := range map[string]struct{ transcript, prompt, reason string }{
 		"lead":                        {operPauseLead, "go", ""},
 		"lead, then updater":          {operPauseLead + operPauseUpdater, "go", other + "ai-dlc-update)"},
+		"lead, updater on a bad line": {operPauseLead + "\xff" + operPauseUpdater, "go", ""},
 		"updater, then lead":          {operPauseUpdater + operPauseLead, "go", ""},
 		"plain":                       {operPausePlain, "go", other + "none)"},
 		"an empty transcript":         {"", "go", other + "none)"},

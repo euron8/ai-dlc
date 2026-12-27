@@ -153,7 +153,7 @@ func TestCheck(t *testing.T) {
 			t.Errorf("another tree's row was compared: %s", got[0].Status)
 		}
 		tPut(t, record.ArtifactLedgerPath(w), strings.Join(tLedgerLines(t, w), "")+
-			`{"v":1,"kind":"content-seal","path":"`+tPath(w, a)+`","actor":"session","sha256":"00"}`+"\n")
+			`{"v":1,"kind":"content-seal","ts":"2031-01-01T00:00:00Z","path":"`+tPath(w, a)+`","actor":"session","sha256":"00"}`+"\n")
 		if got, _ = Check(w, state, []string{a}); got[0].Status != StatusMismatch || !strings.Contains(got[0].Text, "top-level session") {
 			t.Errorf("a row with no root: %+v", got[0])
 		}
@@ -621,7 +621,7 @@ func TestReviewShard(t *testing.T) {
 	// A row at another root, and a row with no root, are not this shard's.
 	tRow(t, w, record.ArtifactSeal{Path: tReviewRel("f.md"), Root: w.Root, Actor: ActorAgent, AgentID: tAgent, SHA256: Sha([]byte("finding\n"))})
 	tPut(t, record.ArtifactLedgerPath(w), strings.Join(tLedgerLines(t, w), "")+
-		`{"v":1,"kind":"content-seal","path":"`+tReviewRel("f.md")+`","actor":"agent","sha256":"`+Sha([]byte("finding\n"))+`"}`+"\n")
+		`{"v":1,"kind":"content-seal","ts":"2030-01-01T00:00:00Z","path":"`+tReviewRel("f.md")+`","actor":"agent","sha256":"`+Sha([]byte("finding\n"))+`"}`+"\n")
 	if ans, err = ReviewShard(w, f, false); err != nil || ans.Status != ReviewRefused || ans.HasRow {
 		t.Errorf("rows at other roots: %+v %v", ans, err)
 	}

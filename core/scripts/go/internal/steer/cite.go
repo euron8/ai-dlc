@@ -148,7 +148,7 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 	// The words may have been captured in a session whose transcript is gone. That is a diagnosis and
 	// acquits nothing, except by the accepted-capture route.
 	log := record.HistoryAnswersPath(ci.w)
-	hist, err := record.DecHistRead(ci.w, log)
+	raw, err := ci.w.FS.ReadFile(log)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			ans.Notes = append(ans.Notes, fmt.Sprintf("cite: the check for a pruned transcript was not made: %v", err))
@@ -156,14 +156,29 @@ func (ci *citer) pair(quote, authorizedAt string, acceptCaptured bool) CiteAnswe
 		return ans
 	}
 	onDisk := o.onDisk(ci.w)
-	pruned := prunedSessions(hist.Entries, func(e record.DecHistEntry) bool {
-		return strings.Contains(QuoteNormal(e.Body), needle)
+	text := string(raw)
+	pruned := prunedSessions(text, func(piece string) bool {
+		return strings.Contains(QuoteNormal(headingEntry(piece).Body), needle)
 	}, onDisk)
 	if len(pruned) == 0 {
 		return ans
 	}
-	if acceptCaptured && at.set {
-		if stamp, session, ok := captured(hist.Entries, needle, at.ms, onDisk); ok {
+	// U+FFFD stands for bytes that are not valid UTF-8, and programs differ in how many bytes one stands for: a quote
+	// that holds it is accepted on no captured answer.
+	if acceptCaptured && at.set && !strings.Contains(needle, "\uFFFD") {
+		// The history read by its counts and read by its headings must both accept an entry; the one
+		// named is the one that the reading by headings, the shell's, accepts.
+		hist, err := record.DecHistReadBytes(ci.w, log)
+		if err != nil {
+			ans.Notes = append(ans.Notes, fmt.Sprintf("cite: the captured answer was not accepted: %v", err))
+			return ans
+		}
+		var byHeading []record.DecHistEntry
+		for _, p := range headingPieces(text)[1:] {
+			byHeading = append(byHeading, headingEntry(p))
+		}
+		_, _, counted := captured(hist.Entries, needle, at.ms, onDisk)
+		if stamp, session, ok := captured(byHeading, needle, at.ms, onDisk); ok && counted {
 			note := fmt.Sprintf("cite: accepted as captured: %s holds it at %s in session %s, whose transcript is not on disk in %s", log, stamp, session, o.beside)
 			return CiteAnswer{Answer: CiteMatch + " " + stamp, MatchedAt: stamp, Route: RouteCaptured, Report: report,
 				Notes: []string{report, note}}

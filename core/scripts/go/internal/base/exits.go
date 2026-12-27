@@ -32,8 +32,8 @@ type Exits struct {
 	side      World         // what an exit function is handed
 	sideRun   func(c Cmd) Out
 	sideLock  func(l LockSpec) (func(), error)
-	held      *lockSet           // the lock directories this process holds, through either World
-	gone      func(groups []int) // ends the process when a standard stream's reader has gone; nil: nothing does
+	held      *lockSet                       // the lock directories this process holds, through either World
+	end       func(signum int, groups []int) // ends the process as a signal of that number does; nil: nothing does
 
 	runMu sync.Mutex   // held for the whole of Run: a second caller returns only when the first is done
 	crit  sync.RWMutex // read-held across a step that must not be split from its noting (a lock's mkdir)
@@ -203,26 +203,27 @@ func (e *Exits) stop() (groups []int, first bool) {
 	return groups, true
 }
 
-// onReaderGone gives what ends the process when a standard stream's reader has gone.
-func (e *Exits) onReaderGone(end func(groups []int)) {
+// onEnd gives what ends the process when the verb's side finds that it must end as by a signal.
+func (e *Exits) onEnd(end func(signum int, groups []int)) {
 	e.mu.Lock()
-	e.gone = end
+	e.end = end
 	e.mu.Unlock()
 }
 
-// readerGone stops the verb's World, as a signal does, before the write that found the reader gone returns: the
-// verb cannot start a command after it, nor its return be the process's exit. The end itself is another
-// goroutine's work, so that an exit function or a command's copier may be the one that wrote. After a signal, or a
-// second time, it does nothing.
-func (e *Exits) readerGone() {
+// endAs stops the verb's World, as a signal of that number does, before it returns: the verb cannot start a
+// command after it, nor its return be the process's exit. It is called when a standard stream's reader has gone, by
+// the write that found it so, and when the terminal's own signal ended the command that had the terminal. The end
+// itself is another goroutine's work, so that an exit function or a command's copier may be the one that wrote. After a
+// signal, or a second time, it does nothing.
+func (e *Exits) endAs(signum int) {
 	e.mu.Lock()
-	end := e.gone
+	end := e.end
 	e.mu.Unlock()
 	if end == nil {
 		return
 	}
 	if groups, first := e.stop(); first {
-		go end(groups)
+		go end(signum, groups)
 	}
 }
 

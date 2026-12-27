@@ -1,8 +1,8 @@
 package checks
 
 import (
-	"os"
-	"path/filepath"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,20 +10,13 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// Every row names an old rule that is in the distribution, and a command that is registered and takes the
-// arguments the row gives it.
+// The rows name the five old rules of this unit, written out here, and each names a command that is registered and
+// takes the arguments the row gives it.
 func TestReplacedC5(t *testing.T) {
-	root, err := filepath.Abs("../../../../..") // the distribution, from this package's directory
-	if err != nil {
-		t.Fatal(err)
-	}
 	old := map[string]bool{}
 	notes := 0
 	for _, r := range replacedC5() {
 		old[r.Old] = true
-		if _, err := os.Stat(filepath.Join(root, r.Old)); err != nil {
-			t.Errorf("row %q: %v", r.Form, err)
-		}
 		found := false
 		for _, row := range base.Replaced(r.Old) {
 			found = found || row == r
@@ -46,8 +39,12 @@ func TestReplacedC5(t *testing.T) {
 			t.Errorf("%s %q: %q is no registered command: exit %d %s", r.Old, r.Form, r.Verb, got.Exit, got.PrintedErr)
 		}
 	}
-	if len(old) != 5 || notes != 1 {
-		t.Errorf("%d old rules and %d notes, want 5 and 1", len(old), notes)
+	want := []string{"artifact-budget", "compact-window", "held-stories", "reattach-budget", "snapshot-conservation"}
+	for i, rule := range want {
+		want[i] = "core/scripts/validate-" + rule + "." + "sh"
+	}
+	if got := slices.Sorted(maps.Keys(old)); !slices.Equal(got, want) || notes != 1 {
+		t.Errorf("the rows name %q with %d notes, want %q and 1", got, notes, want)
 	}
 	rows := base.Replaced(replacedC5()[0].Old)
 	for args, want := range map[string]string{

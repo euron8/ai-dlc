@@ -3,6 +3,7 @@ package steer
 import (
 	"bytes"
 	"regexp"
+	"unicode/utf8"
 
 	"ai-dlc/internal/record"
 )
@@ -49,8 +50,13 @@ var (
 )
 
 // SessionLineMarker is the LAST marker on one raw line: MarkerNone for a line with none, and for a line that
-// copies earlier messages (an api-request blob line), whatever it holds.
+// copies earlier messages (an api-request blob line), whatever it holds. Bytes that are not UTF-8 change nothing.
 func SessionLineMarker(line []byte) Marker {
+	return sessionMarkerIn(line, true)
+}
+
+// sessionMarkerIn is the last marker on a line; without updater, the last one of the pipeline's.
+func sessionMarkerIn(line []byte, updater bool) Marker {
 	if bytes.HasPrefix(line, sessionBlobOpen) {
 		return MarkerNone
 	}
@@ -58,7 +64,9 @@ func SessionLineMarker(line []byte) Marker {
 	for _, hit := range sessionMarkerRe.FindAll(line, -1) {
 		switch {
 		case bytes.HasSuffix(hit, markerUpdaterEnd[0]), bytes.HasSuffix(hit, markerUpdaterEnd[1]):
-			m = MarkerUpdater
+			if updater {
+				m = MarkerUpdater
+			}
 		case bytes.HasSuffix(hit, markerPipeEnd[0]), bytes.HasSuffix(hit, markerPipeEnd[1]):
 			m = MarkerPipeline
 		}
@@ -69,26 +77,33 @@ func SessionLineMarker(line []byte) Marker {
 // SessionFacts are the three things a transcript says about its session's kind, kept apart so that each
 // check composes its own answer from them.
 type SessionFacts struct {
-	Marker         Marker // the last marker in the transcript
+	Marker         Marker // the last marker in the transcript, less an updater's on a line that is not UTF-8
 	AttachPipeline bool   // a skills-attachment line names the pipeline skill
-	AttachUpdater  bool   // one names the updater skill
+	AttachUpdater  bool   // one names the updater skill, before any NUL on the line
 }
 
 // SessionKindOf reads the facts from transcript bytes, every raw line, a teammate's and a damaged one
-// included; lines that copy earlier messages are left out.
+// included; lines that copy earlier messages are left out. An updater's marker on a line that is not UTF-8 does
+// not count: the hooks' grep finds it under C and may miss it under a UTF-8 locale, and it frees calls that the
+// pipeline's holds back. The pipeline's counts on any line. The updater's attachment is looked for up to the
+// line's first NUL, where the hooks' awk stops.
 func SessionKindOf(data []byte) SessionFacts {
 	var f SessionFacts
 	record.TranscriptEachLine(data, func(_ int, line []byte) {
 		if bytes.HasPrefix(line, sessionBlobOpen) {
 			return
 		}
-		if m := SessionLineMarker(line); m != MarkerNone {
+		m := SessionLineMarker(line)
+		if m == MarkerUpdater && !utf8.Valid(line) {
+			m = sessionMarkerIn(line, false)
+		}
+		if m != MarkerNone {
 			f.Marker = m
 		}
 		if attachPipelineRe.Match(line) {
 			f.AttachPipeline = true
 		}
-		if attachUpdaterRe.Match(line) {
+		if text, _, _ := bytes.Cut(line, []byte{0}); attachUpdaterRe.Match(text) {
 			f.AttachUpdater = true
 		}
 	})
