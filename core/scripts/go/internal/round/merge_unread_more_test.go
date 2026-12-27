@@ -236,7 +236,6 @@ func TestMergeUnreadMore(t *testing.T) {
 		{Name: "shard check, the place of the shard for its era", Op: "lstat", Path: "/stories-p1", After: 1, Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
 		{Name: "shard check, the sprint again", Op: "list", Path: "/s9", In: "mergeAdvCSHasStories", Build: mergeUnreadTestShard(mergeAdvDeriveFiles, 2)},
 		{Name: "record-partition, whether the manifest is there", Op: "stat", Path: "/.manifest", Build: record1(mergeRecordOldRole, false)},
-		{Name: "record-partition, the run's role file on disk", Op: "read", Path: "/dev/" + mergeRecordRole, After: 1, Build: record1("", true)},
 		{Name: "record-run, HEAD after the run", Git: " HEAD^{commit} ", After: 1, Build: mergeUnreadTestRecord(MergeRecordRun, "--", "./pytest")},
 		{Name: "record-run, the run directory", Op: "stat", Path: "/dev", After: 1, Build: mergeUnreadTestRecord(MergeRecordRun, "--", "./pytest")},
 		{Name: "review merge, whether --out is below the shards", Op: "list", Path: "/docs/reviews", After: 2, Again: []int{2}, Build: mergeUnreadTestReview("code-review", "merge", func(*mergeReviewMainFx) {})},
@@ -251,7 +250,7 @@ func TestMergeUnreadMore(t *testing.T) {
 		{Name: "freeze of a story, no commit answered", Git: " rev-parse ", Build: moved(mergeUnreadTestStory)},
 		{Name: "freeze of a story, the story file's entry", Git: " show | ls-tree ", Build: moved(mergeUnreadTestStory)},
 		{Name: "next-gate3, a plan's worktree", Op: "stat", Path: "/dev", Build: moved(mergeUnreadTestNext)},
-		{Name: "record-partition, the lead record's place", Op: "stat", Path: "/shards/", In: "MergeLeadPath", Build: record1(mergeRecordOldRole, false)},
+		{Name: "record-partition, the lead record's place", Git: " --git-common-dir ", After: 1, Build: record1(mergeRecordOldRole, false)},
 		{Name: "freeze-check, the worktree entered", Op: "stat", Path: "/dev", After: 1, Build: moved(check)},
 		{Name: "the verdict of a file", Op: "stat", Path: "/1-1-qa-validation.md", Build: verdict},
 	})

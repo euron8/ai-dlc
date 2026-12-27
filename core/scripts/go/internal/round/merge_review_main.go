@@ -39,7 +39,8 @@ type mergeReviewMainSet struct {
 	w          base.World
 	say        *mergeReviewShardSay
 	lifts      mergeReviewLifts
-	given, dir string // the directory as given, and its physical path
+	given, dir string         // the directory as given, and its physical path
+	lead       mergeLeadPlace // where dir's lead records lie, once asked
 	man        mergeReviewSetManifest
 	names      mergeReviewSetNames
 	ordinals   []string
@@ -173,7 +174,9 @@ func (s *mergeReviewMainSet) out(given string) (string, *mergeReviewRefusal) {
 // partition reads the lead's record of a QA partition and holds the manifest to it.
 func (s *mergeReviewMainSet) partition() (p mergeReviewSetPartition, runEra string, bad *mergeReviewRefusal) {
 	const what = "the qa merge: the shard directory"
-	if err := mergePathLeadCheckout(s.w, s.dir, what); err != nil {
+	var err error
+	s.lead, err = mergePathLeadCheckout(s.w, s.dir, what)
+	if err != nil {
 		return p, "", mergeReviewMainPath("lead", err)
 	}
 	sprint, err := mergePathShardSlot(s.w, s.given, what)
@@ -182,7 +185,7 @@ func (s *mergeReviewMainSet) partition() (p mergeReviewSetPartition, runEra stri
 	}
 	values := make([]string, 4)
 	if name, ok := record.MergeLeadName(sprint, s.names.Index); ok {
-		path, err := record.MergeLeadPath(s.w, s.dir, name)
+		path, err := s.lead.path(s.w, name)
 		if err != nil {
 			return p, "", mergeReviewCannot("lead", "the lead record "+name+" cannot be found: "+err.Error())
 		}
@@ -391,7 +394,7 @@ func (s *mergeReviewMainSet) validated(first mergeReviewShardFile, o mergeReview
 		Repo: s.man.Worktree, Base: s.man.Base, Frozen: s.man.Sha,
 		Conv: conv, ConvPath: path, Index: s.names.Index, Sprint: sprint, LeadBase: p.Era != "", Story: story,
 		Note: mergeReviewCanonHeldNote(role, s.man),
-		Run: mergeReviewBindRun{Era: runEra, At: runAt, Repo: s.dir, Name: p.Name, Key: mergeRecordRunKey(s.names.Dir),
+		Run: mergeReviewBindRun{Era: runEra, At: runAt, Repo: s.dir, Lead: s.lead, Name: p.Name, Key: mergeRecordRunKey(s.names.Dir),
 			Sha: s.man.Sha, Worktree: s.man.Worktree, Arg: s.given},
 	})
 }

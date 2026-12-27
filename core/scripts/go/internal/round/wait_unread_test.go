@@ -127,14 +127,14 @@ func TestWaitUnreadMetaFile(t *testing.T) {
 	s.meta("other", `{"toolUseId":"toolu_a"}`)
 	other := record.TranscriptSubagentMetaPath(s.lead, "other")
 	dir := record.TranscriptSubagentDir(s.lead)
-	if rows, no := waitDispatchResolve(s.w, []string{"toolu_a"}); rows != nil || !strings.Contains(no, "agent-aaa, agent-other.") {
+	if rows, no := waitDispatchResolve(s.w, []string{"toolu_a"}, new(string)); rows != nil || !strings.Contains(no, "agent-aaa, agent-other.") {
 		t.Errorf("two agents say so: %+v %q", rows, no)
 	}
 	readable := s.w.FS
 	for _, path := range []string{other, dir} {
 		s.w.FS = waitUnreadFS{readable, func(p string) bool { return p == path }}
 		for _, id := range []string{"toolu_a", "aaa"} {
-			if rows, no := waitDispatchResolve(s.w, []string{id}); rows != nil || !strings.Contains(no, "cannot be ") {
+			if rows, no := waitDispatchResolve(s.w, []string{id}, new(string)); rows != nil || !strings.Contains(no, "cannot be ") {
 				t.Errorf("%s, %s: %+v %q", path, id, rows, no)
 			}
 		}
@@ -145,7 +145,7 @@ func TestWaitUnreadMetaFile(t *testing.T) {
 	if err := os.Remove(other); err != nil {
 		t.Fatal(err)
 	}
-	if rows, no := waitDispatchResolve(s.w, []string{"toolu_a"}); no != "" || rows[0].Agent != "aaa" {
+	if rows, no := waitDispatchResolve(s.w, []string{"toolu_a"}, new(string)); no != "" || rows[0].Agent != "aaa" {
 		t.Errorf("one agent says so: %+v %q", rows, no)
 	}
 }

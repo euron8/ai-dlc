@@ -106,22 +106,23 @@ func (r *convRun) convElicStatus(dir, sprint string) (value, from, unread string
 }
 
 // convElicProject is the root of the project a series belongs to, dir being its sprint's directory: this project, or
-// the installed one above the series, whichever has the state directory the series stands in for its own.
-func (r *convRun) convElicProject(dir string) (string, error) {
+// the installed one above the series, whichever has the state directory the series stands in for its own. above
+// finds that installed one.
+func convElicProject(w base.World, dir string, above func() (string, error)) (string, error) {
 	state := convDir(convDir(dir))
 	owns := func(root string) (bool, error) {
-		same, err := r.w.FS.SameFile(state, root+"/"+record.OutputName)
+		same, err := w.FS.SameFile(state, root+"/"+record.OutputName)
 		if mergePathGone(err) {
 			return false, nil
 		}
 		return same, err
 	}
-	if own, err := owns(r.w.Root); own || err != nil {
-		return r.w.Root, err
+	if own, err := owns(w.Root); own || err != nil {
+		return w.Root, err
 	}
-	root := r.convKProject()
-	if r.k.unread != nil {
-		return "", fmt.Errorf("the project above the series cannot be looked for: %w", r.k.unread)
+	root, err := above()
+	if err != nil {
+		return "", fmt.Errorf("the project above the series cannot be looked for: %w", err)
 	}
 	if own, err := owns(root); own || err != nil {
 		return root, err
@@ -156,7 +157,10 @@ func (r *convRun) convArmL() *base.Result {
 	}
 	stories := convElicStoriesAt(dir, place.Dir(sprint))
 	if stories == "" {
-		root, err := r.convElicProject(dir)
+		root, err := convElicProject(r.w, dir, func() (string, error) {
+			at := r.convKProject()
+			return at, r.k.unread
+		})
 		if err != nil {
 			return stop("%v", err)
 		}

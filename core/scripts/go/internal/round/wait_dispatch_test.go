@@ -253,7 +253,7 @@ func TestWaitDispatchRoleless(t *testing.T) {
 
 func TestWaitDispatchResolve(t *testing.T) {
 	s := waitDispatchNew(t)
-	if rows, no := waitDispatchResolve(s.w, nil); rows != nil || no != "" {
+	if rows, no := waitDispatchResolve(s.w, nil, new(string)); rows != nil || no != "" {
 		t.Errorf("no id: %v %q", rows, no)
 	}
 	marked := string(record.SpawnEncode(record.SpawnRow{TS: waitDispatchTS2, Role: "remediator", ToolUseID: "toolu_a",
@@ -265,7 +265,7 @@ func TestWaitDispatchResolve(t *testing.T) {
 	s.meta("two1", `{"toolUseId":"toolu_two"}`)
 	s.meta("two2", `{"toolUseId":"toolu_two"}`)
 	s.meta("broken", `{`)
-	rows, no := waitDispatchResolve(s.w, []string{"toolu_a", "aaa", "dev@team", waitDispatchUse})
+	rows, no := waitDispatchResolve(s.w, []string{"toolu_a", "aaa", "dev@team", waitDispatchUse}, new(string))
 	if no != "" || len(rows) != 4 {
 		t.Fatalf("%d row(s), %q", len(rows), no)
 	}
@@ -294,24 +294,24 @@ func TestWaitDispatchResolve(t *testing.T) {
 
 	// two teammates say the dispatch is theirs
 	for _, id := range []string{"toolu_two", "two1", "two2"} {
-		rows, no := waitDispatchResolve(s.w, []string{"toolu_a", id})
+		rows, no := waitDispatchResolve(s.w, []string{"toolu_a", id}, new(string))
 		if rows != nil || !strings.Contains(no, fmt.Sprintf("%q", id)) || !strings.Contains(no, "toolu_two: agent-two1, agent-two2.") {
 			t.Errorf("%s: %+v %q", id, rows, no)
 		}
 	}
 	for _, bad := range []string{"toolu_gone", "a b", "zzz"} {
-		rows, no := waitDispatchResolve(s.w, []string{"toolu_a", bad, "aaa"})
+		rows, no := waitDispatchResolve(s.w, []string{"toolu_a", bad, "aaa"}, new(string))
 		if rows != nil || !strings.Contains(no, fmt.Sprintf("%q", bad)) || strings.Contains(no, "\n") {
 			t.Errorf("%q: %v %q", bad, rows, no)
 		}
 	}
 
 	s.c.SetEnv(waitDispatchSessionEnv, "")
-	rows, no = waitDispatchResolve(s.w, []string{"toolu_a"})
+	rows, no = waitDispatchResolve(s.w, []string{"toolu_a"}, new(string))
 	if no != "" || len(rows) != 1 || rows[0].Agent != "" || rows[0].Transcript != "" || rows[0].TS != waitDispatchTS2 {
 		t.Errorf("no session: %+v %q", rows, no)
 	}
-	if _, no = waitDispatchResolve(s.w, []string{"aaa"}); no == "" {
+	if _, no = waitDispatchResolve(s.w, []string{"aaa"}, new(string)); no == "" {
 		t.Error("no session: an agent id resolved")
 	}
 }

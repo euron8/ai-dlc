@@ -40,7 +40,8 @@ type PartSubjectMapped struct {
 	Files    []record.PartSubjectFile
 
 	sprint string
-	bytes  map[string][]byte // each file as it was mapped, by stem
+	bytes  map[string][]byte      // each file as it was mapped, by stem
+	bases  map[string]partDocBase // each mapped file as the base holds it, by path
 }
 
 // Text is what the subject map verb prints.

@@ -213,7 +213,7 @@ func TestWaitStatusSettle(t *testing.T) {
 
 func TestWaitStatusDispatch(t *testing.T) {
 	w, _ := waitDeliverTestWorld(t)
-	if _, refusal := waitDispatchResolve(w, []string{"toolu_none"}); strings.Contains(refusal, "not built yet") {
+	if _, refusal := waitDispatchResolve(w, []string{"toolu_none"}, new(string)); strings.Contains(refusal, "not built yet") {
 		s, err := WaitStatusOf(w, WaitStatusOptions{Dispatch: []string{"toolu_none"}}, []string{"a.md"})
 		if err == nil || len(s.Lines) != 0 {
 			t.Errorf("a dispatch that is not answered for: %+v", s)

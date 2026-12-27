@@ -72,7 +72,7 @@ func waitDeliverTestAsk(t *testing.T, w base.World, o waitOptions) waitDeliverAs
 	if len(o.Paths) == 0 {
 		o.Paths = []string{"a.md"}
 	}
-	ask, _, err := waitDeliverAskOf(w, o)
+	ask, _, err := waitDeliverAskOf(w, o, new(string))
 	if err != nil {
 		t.Fatal(err)
 	}

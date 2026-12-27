@@ -94,7 +94,11 @@ func mergeReviewBindRecord(w base.World, say *mergeReviewShardSay, a mergeReview
 	if r.Name == "" || r.Sha == "" || r.Repo == "" {
 		return mergeReviewBindNoRecord(a)
 	}
-	path, err := record.MergeLeadPath(w, r.Repo, r.Name)
+	lead := r.Lead
+	if lead.said == "" {
+		lead.at = r.Repo
+	}
+	path, err := lead.path(w, r.Name)
 	if errors.Is(err, record.ErrMergeLeadName) {
 		return mergeReviewBindNoRecord(a)
 	}

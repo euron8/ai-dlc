@@ -130,13 +130,23 @@ func (r leadRepo) at(rev, path string) (data []byte, ok bool, err error) {
 	return backlogTextAt(&backlogRun{W: r.W, L: backlogLedger{Top: r.Dir}}, rev, path)
 }
 
-// text is at for a file that is judged line by line: one that holds a NUL byte or is not UTF-8 is an error.
+// text is at for a file that is judged line by line.
 func (r leadRepo) text(rev, path string) (data []byte, ok bool, err error) {
-	data, ok, err = r.at(rev, path)
-	if err == nil && !backlogText(data) {
-		return nil, false, fmt.Errorf("%s of commit %s holds a NUL byte or is not UTF-8, so it cannot be judged", path, rev)
+	if data, ok, err = r.at(rev, path); err == nil {
+		err = leadTextJudge(data, rev, path)
 	}
-	return data, ok, err
+	if err != nil {
+		return nil, false, err
+	}
+	return data, ok, nil
+}
+
+// leadTextJudge is the error of a file that holds a NUL byte or is not UTF-8: no line of it can be judged.
+func leadTextJudge(data []byte, rev, path string) error {
+	if !backlogText(data) {
+		return fmt.Errorf("%s of commit %s holds a NUL byte or is not UTF-8, so it cannot be judged", path, rev)
+	}
+	return nil
 }
 
 // mergeBase is the merge base of two commits, "" when they share no history.

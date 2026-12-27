@@ -49,13 +49,14 @@ func mergeReviewSerialPass(file string) *mergeReviewRefusal {
 
 // mergeReviewSerialRange is the range a serial QA review is judged over.
 type mergeReviewSerialRange struct {
-	Repo     string // the review's own repository, "" for none
-	Base     string // the base's commit, "" for none
-	Frozen   string // the frozen end's commit, "" for none
-	Lead     bool   // the lead re-runs the check at the go-signal sha
-	Seat     string // under Lead, the base the seat gave
-	Recorded bool   // Base is the dispatch sha of the lead's record
-	Name     string // under Lead, the record's name
+	Repo     string         // the review's own repository, "" for none
+	Base     string         // the base's commit, "" for none
+	Frozen   string         // the frozen end's commit, "" for none
+	Lead     bool           // the lead re-runs the check at the go-signal sha
+	Seat     string         // under Lead, the base the seat gave
+	Recorded bool           // Base is the dispatch sha of the lead's record
+	Name     string         // under Lead, the record's name
+	At       mergeLeadPlace // under Lead, where the records lie
 }
 
 func mergeReviewSerialNoRepo(file string) *mergeReviewRefusal {

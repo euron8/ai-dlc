@@ -272,54 +272,85 @@ func partDocMapBytes(w base.World, doc, at string, data []byte, scopeRef string)
 	if scopeRef == "" {
 		return partDocPartition(data, nil), "", nil
 	}
-	scope, commit, bad := partDocReadScope(w, doc, at, data, scopeRef)
+	old, bad := partDocBaseOf(w, doc, at, scopeRef)
+	if bad == nil {
+		m, bad = partDocMapBase(w, doc, at, data, old)
+	}
 	if bad != nil {
 		return PartDocMap{}, "", bad
 	}
-	return partDocPartition(data, &scope), commit, nil
+	return m, old.commit, nil
 }
 
-// partDocReadScope asks git which lines of the file on disk differ from the file in the ref's tree: not the
-// index, not another commit. The ref is resolved first, so that one that names nothing is never read as "the
-// file is not there".
-func partDocReadScope(w base.World, doc, at string, data []byte, ref string) (scope partDocScope, commit string, bad *PartDocRefusal) {
+// partDocMapBase is partDocMapBytes against a file of a commit that was read before.
+func partDocMapBase(w base.World, doc, at string, data []byte, old partDocBase) (PartDocMap, *PartDocRefusal) {
+	scope, bad := partDocReadScope(w, doc, at, data, old)
+	if bad != nil {
+		return PartDocMap{}, bad
+	}
+	return partDocPartition(data, &scope), nil
+}
+
+// partDocBase is the file a commit holds in the place of a document: what git says of a commit named in full, which
+// does not change while a command runs. Nothing of the document on disk is in it.
+type partDocBase struct {
+	at     string // the document's path the question was asked for
+	commit string // in full
+	name   string // the document from the top of its work tree
+	held   bool   // the commit holds the file
+	data   []byte // its bytes there
+}
+
+// partDocBaseOf asks git for the file in the ref's tree: not the index, not another commit. The ref is resolved first,
+// so that one that names nothing is never read as "the file is not there".
+func partDocBaseOf(w base.World, doc, at, ref string) (old partDocBase, bad *PartDocRefusal) {
 	dir, name := partDocDirBase(at)
 	out := partDocGit(w, dir, "rev-parse", "--show-toplevel")
 	if out.Err != nil {
-		return nil, "", partDocCannot("--scope-ref needs git on PATH")
+		return old, partDocCannot("--scope-ref needs git on PATH")
 	}
 	top := strings.TrimRight(string(out.Stdout), "\n")
 	if out.Exit != 0 || top == "" {
-		return nil, "", partDocCannot("%s is not inside a git work tree; --scope-ref has nothing to diff against", doc)
+		return old, partDocCannot("%s is not inside a git work tree; --scope-ref has nothing to diff against", doc)
 	}
 	commit, ok := partDocGitLine(w, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 	if !ok {
-		return nil, "", partDocCannot("--scope-ref %s does not name a commit in %s", ref, top)
+		return old, partDocCannot("--scope-ref %s does not name a commit in %s", ref, top)
 	}
 	prefix, ok := partDocGitLine(w, dir, "rev-parse", "--show-prefix")
 	if !ok {
-		return nil, "", partDocCannot("cannot locate %s inside %s", doc, top)
+		return old, partDocCannot("cannot locate %s inside %s", doc, top)
 	}
 	blob := commit + ":./" + name
 	held, ok := partDocHeld(w, dir, commit, name)
 	if !ok {
-		return nil, "", partDocCannot("git cannot say whether %s holds %s", commit, prefix+name)
+		return old, partDocCannot("git cannot say whether %s holds %s", commit, prefix+name)
 	}
+	old = partDocBase{at: at, commit: commit, name: prefix + name, held: held}
 	if !held {
-		return partDocEvery(partDocCount(data)), commit, nil
+		return old, nil
 	}
-	old := partDocGit(w, dir, "cat-file", "blob", blob)
-	if old.Err != nil || old.Exit != 0 {
-		return nil, "", partDocCannot("cannot read %s at %s", prefix+name, commit)
+	out = partDocGit(w, dir, "cat-file", "blob", blob)
+	if out.Err != nil || out.Exit != 0 {
+		return old, partDocCannot("cannot read %s at %s", old.name, commit)
 	}
-	diff, err := partDocDiff(w, doc, at, old.Stdout)
+	old.data = out.Stdout
+	return old, nil
+}
+
+// partDocReadScope asks git which lines of the file on disk differ from the file in a commit's tree.
+func partDocReadScope(w base.World, doc, at string, data []byte, old partDocBase) (partDocScope, *PartDocRefusal) {
+	if !old.held {
+		return partDocEvery(partDocCount(data)), nil
+	}
+	diff, err := partDocDiff(w, doc, at, old.data)
 	if err != nil {
-		return nil, "", partDocCannot("cannot stage the scope list")
+		return nil, partDocCannot("cannot stage the scope list")
 	}
 	if diff.Err != nil || diff.Exit > 1 || diff.Exit < 0 {
-		return nil, "", partDocCannot("git diff of %s against %s failed (rc=%d)", prefix+name, commit, diff.Exit)
+		return nil, partDocCannot("git diff of %s against %s failed (rc=%d)", old.name, old.commit, diff.Exit)
 	}
-	return partDocHunks(diff.Stdout), commit, nil
+	return partDocHunks(diff.Stdout), nil
 }
 
 // partDocDiff is git's diff of some bytes against the document on disk. The bytes go through a file, in the
@@ -534,14 +565,16 @@ func PartDigests(w base.World, doc, expectSHA string) (PartDocDigests, error) {
 	return d, nil
 }
 
-// PartDigestRows hashes the line ranges a subject's map names, a relative file taken under root. With a
-// scopeRef, the subject's base, it also gives the cut tables, asked of each file's own scoped map.
-func PartDigestRows(w base.World, root string, rows []record.PartSubjectRow, scopeRef string) (PartDocDigests, error) {
+// PartDigestRows hashes the line ranges a subject's map names, a relative file taken under its root. With a base it
+// also gives the cut tables, asked of each file's own scoped map. The files are read again here; what git told the map
+// of the base commit is not asked again.
+func PartDigestRows(w base.World, m PartSubjectMapped) (PartDocDigests, error) {
+	root, rows := m.Root, m.Rows
 	var d PartDocDigests
 	if _, err := partDocPhysicalDir(w, root); err != nil {
 		return d, partDocCannot("no directory at %s to take the rows' files under", root)
 	}
-	if scopeRef != "" {
+	if m.Base != "" {
 		if _, err := base.OwnGitDir(w, root); err != nil {
 			return d, partDocCannot("the rows' scoped maps have nothing to diff against: %v", err)
 		}
@@ -569,12 +602,19 @@ func PartDigestRows(w base.World, root string, rows []record.PartSubjectRow, sco
 				return d, partDocCannot("cannot slice lines %d-%d of %s", r.First, r.Last, p)
 			}
 			data, read[r.File] = got, got
-			if scopeRef != "" {
-				m, _, bad := partDocMapBytes(w, p, at, data, scopeRef)
+			if m.Base != "" {
+				old, asked := m.bases[r.File]
+				var bad *PartDocRefusal
+				if !asked || old.at != at || old.commit != m.Base {
+					if old, bad = partDocBaseOf(w, p, at, m.Base); bad != nil {
+						return PartDocDigests{}, bad
+					}
+				}
+				dm, bad := partDocMapBase(w, p, at, data, old)
 				if bad != nil {
 					return PartDocDigests{}, bad
 				}
-				d.Runs = append(d.Runs, partDocJoinRuns(m, r.File, rows)...)
+				d.Runs = append(d.Runs, partDocJoinRuns(dm, r.File, rows)...)
 			}
 		}
 		d.Parts = append(d.Parts, PartDocDigest{r.Ordinal, partDocSHA(partDocSlice(data, r.First, r.Last))})

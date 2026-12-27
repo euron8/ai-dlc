@@ -26,7 +26,7 @@ type mergeAdvMapped struct {
 	From     string   // the pass file the owed set was derived from; "" for none
 	Full     string   // with From: why every row is owed; "" for a narrowed set
 
-	Stories string // files: the artifact's directory
+	Stories string // files: the directory under review
 	Units   []mergeAdvSubjUnit
 	DocSHA  string                  // document
 	Mapped  shard.PartSubjectMapped // subject
@@ -89,7 +89,6 @@ func mergeAdvMapPlace(a mergeAdvMainArgs, at mergeAdvPlaceDir) (m mergeAdvMapped
 		}
 		m.PassN, m.Out = n, at.SprintDir+"/"+m.Artifact+mergeAdvDeriveNeedle+m.Pass+".md"
 	}
-	m.Stories = at.SprintDir + "/" + m.Artifact
 	if a.Mode != mergeAdvDeriveSubject && m.Artifact == "requirements" {
 		return m, at.Base + " is the requirements subject's series; merge it with --subject <N>, never --document or files mode"
 	}

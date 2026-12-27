@@ -43,7 +43,7 @@ func WaitDispatchTime(w base.World, id, ledger string) WaitDispatch {
 
 // waitDispatchAsk is WaitDispatchTime with the one word for what failed; "" when Found.
 func waitDispatchAsk(w base.World, id, ledger string) (WaitDispatch, string) {
-	r := &waitDispatchReader{w: w, ledgerPath: ledger}
+	r := &waitDispatchReader{w: w, ledgerPath: ledger, common: new(string)}
 	ts, epoch, stop := r.ask(id)
 	if stop != nil {
 		return WaitDispatch{ID: id, Fault: stop.Fault, Cause: stop.Cause, Why: stop.Why, Remedy: stop.Remedy, Note: r.passed}, stop.Cause
@@ -71,8 +71,8 @@ type waitDispatchRow struct {
 // sleeps and writes nothing. No id gives no row and no refusal. A row with no
 // Agent is one whose teammate cannot be told: a wait that narrows itself to its dispatches' teammates may not
 // narrow on the others alone.
-func waitDispatchResolve(w base.World, ids []string) (rows []waitDispatchRow, refusal string) {
-	r := &waitDispatchReader{w: w}
+func waitDispatchResolve(w base.World, ids []string, common *string) (rows []waitDispatchRow, refusal string) {
+	r := &waitDispatchReader{w: w, common: common}
 	for _, id := range ids {
 		row, stop := r.time(id)
 		if stop != nil {
@@ -104,7 +104,8 @@ type waitDispatchReader struct {
 	ledger     []byte
 	ledgerDone bool
 
-	lead      string // this session's transcript
+	common    *string // the directory the worktrees share, for the search of the transcript
+	lead      string  // this session's transcript
 	leadErr   error
 	leadDone  bool
 	names     map[string]bool // what the directory of the session's teammates holds
@@ -159,7 +160,7 @@ func (r *waitDispatchReader) readLedger() *waitDispatchStop {
 // locate finds this session's transcript.
 func (r *waitDispatchReader) locate() error {
 	if !r.leadDone {
-		r.lead, r.leadErr = record.TranscriptLocate(r.w, r.w.Env(waitDispatchSessionEnv))
+		r.lead, r.leadErr = record.TranscriptLocateAgain(r.w, r.w.Env(waitDispatchSessionEnv), r.common)
 		r.leadDone = true
 	}
 	return r.leadErr

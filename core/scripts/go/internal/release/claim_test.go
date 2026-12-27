@@ -236,7 +236,7 @@ func TestClaimCitedFile(t *testing.T) {
 	cited := BacklogCiteTokens("Fix sites: `core/tool.txt:2` \"the phrase\"")[0]
 	for text, want := range map[string]bool{"a\nthe phrase\n": true, "the phrase\na\n": false, "a\nthe phrase\n\x00": false, "a\nthe phrase \xff\n": false} {
 		sha := l.commit(l.base, "x\n", map[string]string{"core/tool.txt": text})
-		if ok, err := claimResolver(leadRepo{l.w, l.w.Root}, sha)(cited); ok != want || err != nil {
+		if ok, err := claimResolver(&claimFiles{leadRepo: leadRepo{l.w, l.w.Root}}, sha)(cited); ok != want || err != nil {
 			t.Errorf("%q: %v %v, want %v", text, ok, err, want)
 		}
 	}

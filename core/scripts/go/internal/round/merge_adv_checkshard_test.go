@@ -40,6 +40,9 @@ func mergeAdvCSTestRun(t *testing.T, common []string, cases []mergeAdvCSTest) {
 				mergeAdvKeysTestPut(t, w, files[i], files[i+1])
 			}
 		}
+		if strings.HasPrefix(c.shard, "stories-") {
+			storiesTestSchema(t, w, "")
+		}
 		path := mergeAdvCSTestSprint + "/shards/" + c.shard
 		mergeAdvKeysTestPut(t, w, path, "the bytes on disk are not the ones judged\n")
 		r := MergeAdvCheckShard(w, path, []byte(c.text), c.n)

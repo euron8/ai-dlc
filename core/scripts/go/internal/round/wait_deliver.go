@@ -35,13 +35,13 @@ type waitDeliverAsk struct {
 }
 
 // waitDeliverAskOf judges the options and makes the question of them, with the rows of the dispatches they
-// name. An error is a refusal, a waitStatusRefusal.
-func waitDeliverAskOf(w base.World, o waitOptions) (waitDeliverAsk, []waitDispatchRow, error) {
+// name. An error is a refusal, a waitStatusRefusal. common is what record.TranscriptLocateAgain takes, and so below.
+func waitDeliverAskOf(w base.World, o waitOptions, common *string) (waitDeliverAsk, []waitDispatchRow, error) {
 	ask, err := waitDeliverAskWords(w, o)
 	if err != nil {
 		return waitDeliverAsk{}, nil, err
 	}
-	return waitDeliverAskDispatch(w, o, ask)
+	return waitDeliverAskDispatch(w, o, ask, common)
 }
 
 // waitDeliverAskWords is the part of it that the options alone decide: no ledger and no transcript is read.
@@ -75,14 +75,14 @@ func waitDeliverAskWords(w base.World, o waitOptions) (waitDeliverAsk, error) {
 }
 
 // waitDeliverAskDispatch is the rest: the dispatches are looked up, and the question takes their time.
-func waitDeliverAskDispatch(w base.World, o waitOptions, ask waitDeliverAsk) (waitDeliverAsk, []waitDispatchRow, error) {
+func waitDeliverAskDispatch(w base.World, o waitOptions, ask waitDeliverAsk, common *string) (waitDeliverAsk, []waitDispatchRow, error) {
 	refuse := func(word, text string) (waitDeliverAsk, []waitDispatchRow, error) {
 		return waitDeliverAsk{}, nil, waitStatusRefusal{Word: word, Text: text}
 	}
 	if len(o.Dispatch) == 0 {
 		return ask, nil, nil
 	}
-	rows, refusal := waitDispatchResolve(w, o.Dispatch)
+	rows, refusal := waitDispatchResolve(w, o.Dispatch, common)
 	if refusal == "" && len(rows) != len(o.Dispatch) {
 		refusal = "not every dispatch id was answered for."
 	}

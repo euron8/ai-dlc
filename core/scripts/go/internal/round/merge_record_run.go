@@ -23,7 +23,7 @@ func init() {
 
 // mergeRecordRunPlace is whose run it is: the frozen worktree and sha, and the story's record.
 type mergeRecordRunPlace struct {
-	repo          string // where the record is asked from
+	repo          mergeLeadPlace // where the record is asked from
 	worktree, sha string
 	sprint, index string
 	name          string // what the record's keys carry
@@ -63,9 +63,9 @@ func MergeRecordRun(w base.World, args []string) base.Result {
 	if !ok {
 		return mergeRecordRefuse(w, 1, "%s names no story index the lead record can be keyed on", a.target)
 	}
-	path, err := record.MergeLeadPath(w, p.repo, name)
+	path, err := p.repo.path(w, name)
 	if err != nil {
-		return mergeRecordRefuse(w, 2, "%s: '%s' names no lead record under the git common dir of %s", MergeRecordRunVerb, name, p.repo)
+		return mergeRecordRefuse(w, 2, "%s: '%s' names no lead record under the git common dir of %s", MergeRecordRunVerb, name, p.repo.at)
 	}
 	head, err := mergeGitCommit(w, p.worktree, "HEAD")
 	if err != nil {
@@ -156,7 +156,7 @@ func mergeRecordRunShards(w base.World, a mergeRecordRunArgs) (p mergeRecordRunP
 		return p, mergePathRefuse(1, "%s names '%s', not a full hex object name", d.file, f[1])
 	}
 	idx, err := d.index(f[1])
-	return mergeRecordRunPlace{repo: d.at, worktree: f[0], sha: f[1], sprint: d.sprint, index: idx, name: d.name}, err
+	return mergeRecordRunPlace{repo: d.lead, worktree: f[0], sha: f[1], sprint: d.sprint, index: idx, name: d.name}, err
 }
 
 // mergeRecordRunSerial reads it off a serial validation file's path. The file need not be there yet; its sprint
@@ -173,7 +173,8 @@ func mergeRecordRunSerial(w base.World, a mergeRecordRunArgs) (p mergeRecordRunP
 	if err != nil {
 		return p, mergePathRefuse(mergePathExitOf(err), "%s is not inside a git worktree; %s takes the serial validation file's path in the frozen worktree", a.target, MergeRecordRunVerb)
 	}
-	if err := mergePathLeadCheckout(w, top, MergeRecordRunVerb+": the review's repository"); err != nil {
+	lead, err := mergePathLeadCheckout(w, top, MergeRecordRunVerb+": the review's repository")
+	if err != nil {
 		return p, err
 	}
 	sprint, ok := mergePathReviewSprint(parent)
@@ -189,7 +190,7 @@ func mergeRecordRunSerial(w base.World, a mergeRecordRunArgs) (p mergeRecordRunP
 		return p, mergePathRefuse(1, "%s --frozen '%s' is not a full sha; pass the full sha of the gate-2 go-signal", MergeRecordRunVerb, a.frozen)
 	}
 	name := mergePathBase(a.target)
-	return mergeRecordRunPlace{repo: top, worktree: top, sha: a.frozen, sprint: sprint, index: mergeRecordFileIndex(name), name: name}, nil
+	return mergeRecordRunPlace{repo: lead, worktree: top, sha: a.frozen, sprint: sprint, index: mergeRecordFileIndex(name), name: name}, nil
 }
 
 // mergeRecordRunCaptures counts the capture directories this process made.

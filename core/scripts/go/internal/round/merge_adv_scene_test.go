@@ -76,6 +76,7 @@ func mergeAdvMainTestJSON(t *testing.T, rows ...mergeAdvMainTestObject) string {
 func mergeAdvMainTestNew(t *testing.T, mode, pass string, k int) *mergeAdvMainTestScene {
 	t.Helper()
 	w, ctl := basetest.World(t, basetest.Installed())
+	storiesTestSchema(t, w, "")
 	s := &mergeAdvMainTestScene{t: t, w: w, ctl: ctl, Mode: mode, Files: map[string]string{}, Raw: map[string]string{}}
 	switch mode {
 	case mergeAdvDeriveFiles:

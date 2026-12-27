@@ -444,7 +444,7 @@ func TestMergeUnreadGate3(t *testing.T) {
 	args := []string{f.out, "--gate", "qa", "--lead-range", "-", f.sha}
 	git := f.w.Run
 	f.w.Run = func(cmd base.Cmd) base.Out {
-		if strings.Join(cmd.Argv, " ") == "git rev-parse --git-common-dir" && mergeUnreadTestCalledBy("MergeLeadPath") {
+		if strings.Join(cmd.Argv, " ") == "git rev-parse --git-common-dir" && mergeUnreadTestCalledBy("mergePathLeadCheckout") {
 			return base.Out{Exit: 128}
 		}
 		return git(cmd)
@@ -453,6 +453,12 @@ func TestMergeUnreadGate3(t *testing.T) {
 		t.Errorf("the lead record's place: %+v %q", r, out)
 	}
 	f.w.Run = git
+	placed, hit := f.w.FS, 0
+	f.w.FS = mergeUnreadTestFS{placed, "lstat", "/.git", 0, &hit, "MergeLeadPathFrom", false}
+	if r, out := f.run(MergeCheckSerial, args...); r.Exit != 2 || hit == 0 || !strings.Contains(out, " cannot be found: ") {
+		t.Errorf("the lead record's own path, %d asked: %+v %q", hit, r, out)
+	}
+	f.w.FS = placed
 	inner := f.w.FS
 	f.w.FS = mergeUnreadTestGate{inner}
 	if r, _ := f.run(MergeCheckSerial, args...); r.Exit != 0 || !strings.Contains(f.c.Stderr(), "WARN: the gate-3 steps sprint 1 is owed were not listed: ") {

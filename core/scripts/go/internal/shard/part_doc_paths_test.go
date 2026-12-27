@@ -139,7 +139,7 @@ func TestPartDocDotDotAfterLink(t *testing.T) {
 		t.Errorf("digests: %v %v", d, err)
 	}
 	rows := []record.PartSubjectRow{{Ordinal: "1", File: "doc.md", First: 1, Last: 2}}
-	if d, err := PartDigestRows(w, "ln/..", rows, ""); err != nil || d.Parts[0].SHA256 != partDocSHA([]byte("## A\naaaa\n")) {
+	if d, err := PartDigestRows(w, PartSubjectMapped{Root: "ln/..", Rows: rows, Base: ""}); err != nil || d.Parts[0].SHA256 != partDocSHA([]byte("## A\naaaa\n")) {
 		t.Errorf("digest rows: %v %v", d, err)
 	}
 	if a, err := PartAssemble(w, "ln/../new/x", true); err != nil || a.Word != "ASSEMBLED" {
