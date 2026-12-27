@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -72,9 +70,10 @@ type decHistRec struct {
 }
 
 // decHistScan reads histories and a message held as one run of lines. A body ends at the entry's own count,
-// so a heading, a fence or a made-up entry typed inside a message is body. A run of lines equal, heading
-// through closing fence, to a well-formed entry already read is a quoted entry.
+// so a heading, a fence or a made-up entry typed inside a message is body. A run of lines the same, heading
+// through closing fence, as a well-formed entry already read is a quoted entry.
 type decHistScan struct {
+	by    decHistReading
 	a     []string         // the lines the entries' shape is read from, from index 1
 	raw   []string         // the same lines whole: what is handed on
 	known map[string][]int // a heading line -> where each well-formed entry with it starts
@@ -87,6 +86,20 @@ type decHistScan struct {
 	body  bool
 	fit   bool
 }
+
+// decHistReading is how the lines of a history are read: what is seen of a line when the entries' shape is read, and
+// when two lines below a heading are the same line. Headings are the same when what is seen of them is.
+type decHistReading struct {
+	seen func(string) string
+	same func(a, b string) bool
+}
+
+var (
+	// decHistAsShell is the reading of the shell program: its awk ends a line at a NUL and compares numbers as numbers.
+	decHistAsShell = decHistReading{decSeen, decSameLine}
+	// decHistAsBytes takes a line whole and only equal bytes for the same line.
+	decHistAsBytes = decHistReading{func(l string) string { return l }, func(a, b string) bool { return a == b }}
+)
 
 // emit hands on line i less its first skip bytes.
 func (s *decHistScan) emit(kind byte, i, skip int) {
@@ -154,7 +167,7 @@ func (s *decHistScan) run(i, lim int) int {
 			continue
 		}
 		m := 1
-		for m <= n && s.a[i+m] == s.a[from+m] {
+		for m <= n && s.by.same(s.a[i+m], s.a[from+m]) {
 			m++
 		}
 		if m > n {
@@ -271,17 +284,17 @@ func (s *decHistScan) scan(i, lim int) {
 // decHistRecords reads up to three texts: the requests history and the answers history for their entries
 // only, and one of a history to list or a message to split. nil is a text that is not there.
 func decHistRecords(requests, answers, listed, message []byte) []decHistRec {
-	return decHistRecordsBy(func(l string) string { return l }, requests, answers, listed, message)
+	return decHistRecordsBy(decHistAsShell, requests, answers, listed, message)
 }
 
-// decHistRecordsBy is decHistRecords with the entries' shape read from what seen gives of each line.
-func decHistRecordsBy(seen func(string) string, requests, answers, listed, message []byte) []decHistRec {
-	s := &decHistScan{a: []string{""}, raw: []string{""}, known: map[string][]int{}, last: map[int]int{}}
+// decHistRecordsBy is decHistRecords by another reading. The lines handed on are whole in each.
+func decHistRecordsBy(by decHistReading, requests, answers, listed, message []byte) []decHistRec {
+	s := &decHistScan{by: by, a: []string{""}, raw: []string{""}, known: map[string][]int{}, last: map[int]int{}}
 	type span struct{ lo, hi int }
 	add := func(b []byte) span {
 		lo := len(s.a)
 		for _, l := range splitLines(b) {
-			s.a, s.raw = append(s.a, seen(l)), append(s.raw, l)
+			s.a, s.raw = append(s.a, by.seen(l)), append(s.raw, l)
 		}
 		return span{lo, len(s.a) - 1}
 	}
@@ -348,37 +361,30 @@ func decHistEntries(recs []decHistRec) []DecHistEntry {
 	return out
 }
 
-// DecHistParse reads the history in listed. other is the second history that stands beside it, nil when
-// there is none: an entry of other repeated whole in listed is a quoted entry there. listedIsAnswers says
-// which of the two listed is.
+// DecHistParse reads the history in listed as the shell program does. other is the second history that stands beside
+// it, nil when there is none: an entry of other repeated whole in listed is a quoted entry there. listedIsAnswers
+// says which of the two listed is.
 func DecHistParse(listed, other []byte, listedIsAnswers bool) DecHistList {
-	var recs []decHistRec
-	if listedIsAnswers {
-		recs = decHistRecords(other, nil, listed, nil)
-	} else {
-		recs = decHistRecords(nil, other, listed, nil)
-	}
-	return DecHistList{Entries: decHistEntries(recs), Whole: true}
+	return DecHistList{Entries: decHistEntries(decHistListed(decHistAsShell, listed, other, listedIsAnswers)), Whole: true}
 }
 
-// decHistAnswers is the entries a decision looks for its answer in. A line of a history that holds a NUL can be
-// read whole, or as the shell reads it, and the two can place an entry's ends differently: an entry that either
-// finds is there, and one whose own words the two mark differently is there twice.
-func decHistAnswers(listed, other []byte, listedIsAnswers bool) []DecHistEntry {
-	out := DecHistParse(listed, other, listedIsAnswers).Entries
+// decHistListed is the reader's answer for one history listed beside the other.
+func decHistListed(by decHistReading, listed, other []byte, listedIsAnswers bool) []decHistRec {
+	if listedIsAnswers {
+		return decHistRecordsBy(by, other, nil, listed, nil)
+	}
+	return decHistRecordsBy(by, nil, other, listed, nil)
+}
+
+// decHistByBytes is the entries a comparison by bytes finds, where more is the operator's own: with whole lines and,
+// where a history holds a NUL, also with each line cut there, for an entry can have the right count in one of them only.
+func decHistByBytes(listed, other []byte, listedIsAnswers bool) []DecHistEntry {
+	out := decHistEntries(decHistListed(decHistAsBytes, listed, other, listedIsAnswers))
 	if bytes.IndexByte(listed, 0) < 0 && bytes.IndexByte(other, 0) < 0 {
 		return out
 	}
-	requests, answers := []byte(nil), other
-	if listedIsAnswers {
-		requests, answers = other, nil
-	}
-	for _, e := range decHistEntries(decHistRecordsBy(decSeen, requests, answers, listed, nil)) {
-		if !slices.ContainsFunc(out, func(o DecHistEntry) bool { return reflect.DeepEqual(o, e) }) {
-			out = append(out, e)
-		}
-	}
-	return out
+	cut := decHistReading{decSeen, decHistAsBytes.same}
+	return append(out, decHistEntries(decHistListed(cut, listed, other, listedIsAnswers))...)
 }
 
 // DecOwnWords splits a message not yet recorded into the operator's own lines and the lines of entries of
@@ -397,12 +403,7 @@ func DecOwnWords(message, requests, answers []byte) []DecHistLine {
 // <heading>" marks the entry malformed, and a closing "Z" says the list is whole. It is what the old
 // program's reader printed, kept so the two can be compared on one file.
 func DecHistLines(listed, other []byte, listedIsAnswers bool) []string {
-	var recs []decHistRec
-	if listedIsAnswers {
-		recs = decHistRecords(other, nil, listed, nil)
-	} else {
-		recs = decHistRecords(nil, other, listed, nil)
-	}
+	recs := decHistListed(decHistAsShell, listed, other, listedIsAnswers)
 	out := make([]string, 0, len(recs)+1)
 	for _, r := range recs {
 		out = append(out, string(r.Kind)+" "+r.Text)

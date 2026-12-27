@@ -250,7 +250,7 @@ func (a *layerAnswer) band9(in layerInput, layers []layerDoc, rows []layerRow) {
 	}
 	for _, f := range layers {
 		shadow := ""
-		if p := LayerShadowParts(LayerUnquote(layerField(f.Text, "shadows"))); len(p) > 0 {
+		if p := LayerShadowParts(LayerUnquote(layerField(f.Text, "shadows"))); len(p) > 0 && p[0].fileNamed() {
 			shadow = p[0].Anchor
 		}
 		texts := layerReadings(f.Text)

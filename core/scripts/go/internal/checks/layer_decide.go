@@ -193,6 +193,10 @@ func (a *layerAnswer) override(in layerInput, f layerDoc) {
 			a.err("E3", f.Path, "shadows part '#%s' names no file and no part before it does, so it replaces nothing.", p.Anchor)
 			continue
 		}
+		if !p.fileNamed() {
+			a.err("E3", f.Path, "shadows '%s', a name with a tab, a line end or a NUL in it, so it replaces nothing.", p.File)
+			continue
+		}
 		t := in.Targets[p.File]
 		if t.Lost {
 			continue

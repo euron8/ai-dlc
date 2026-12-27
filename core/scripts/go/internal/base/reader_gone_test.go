@@ -207,7 +207,7 @@ func TestReaderGoneStopsBeforeTheWriteReturns(t *testing.T) {
 	defer f.Close()
 	e := NewExits()
 	ended := make(chan bool, 2)
-	e.onReaderGone(func([]int) { ended <- true })
+	e.onEnd(func(int, []int) { ended <- true })
 	for i := 0; i < 2; i++ {
 		if _, err := (outStream{f, e}).Write([]byte("x")); !errors.Is(err, syscall.EPIPE) {
 			t.Fatalf("write %d: %v", i, err)

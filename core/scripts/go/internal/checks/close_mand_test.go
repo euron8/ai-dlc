@@ -321,6 +321,12 @@ func TestCloseMandatoryRulesInputs(t *testing.T) {
 	if res := p.want("prereq fails", 1, "", "CHECK 4: FAIL"); !strings.Contains(res.Findings[0].Text, "no row") {
 		t.Errorf("the project's own words are lost: %v", res.Findings)
 	}
+	// The shell read both streams as one: what came first stands first, whichever stream it came on.
+	p.setPrereq("#!/bin/sh\necho the reason >&2\n(sleep 3; echo a late row) &\nexit 1\n", 0o755)
+	res := p.want("what it left prints late", 1, "", "CHECK 4: FAIL")
+	if why, late, _ := strings.Cut(res.Findings[0].Text, "the reason"); why == res.Findings[0].Text || !strings.Contains(late, "a late row") {
+		t.Errorf("the late words are lost, or stand first: %v", res.Findings)
+	}
 	p.setPrereq("#!/bin/sh\nexit 0\n", 0o644)
 	p.want("prereq not executable", 1, "", "CHECK 4: FAIL")
 }

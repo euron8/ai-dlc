@@ -20,13 +20,12 @@ const (
 
 var numberUnread = []string{numberLast, numberOver, numberLong}
 
-// Every verb that answers from a status file refuses one whose own number, or whose housekeeping block's
-// number, cannot be read, and writes nothing. The same view with a number that fits is answered.
+// Every verb that answers from a status file refuses one whose own number cannot be read, and writes nothing.
+// The same view with a number that fits is answered.
 func TestSprintNumberVerbs(t *testing.T) {
 	const evidence = "--evidence"
 	views := []struct{ name, text string }{
 		{"sprint", "sprint: %s\nstatus: done\nstories:\n" + entry("story-3-1", "review", "story-3-1-alpha.md")},
-		{"housekeeping", "sprint: 3\nstatus: done\nstories:\n" + entry("story-3-1", "review", "story-3-1-alpha.md") + "sprint_%s_housekeeping:\n  envelope_status: done\n"},
 	}
 	verbs := [][]string{
 		{SprintIDVerb}, {SprintRollVerb, "--sprint", "4"}, {SprintCloseVerb, evidence, "e"}, {SprintCheckVerb}, {SprintCheckVerb, "--sprint", "3"},
@@ -83,6 +82,64 @@ func TestSprintNumberVerbs(t *testing.T) {
 		if r, out, errOut := y.run(SprintIDVerb); r.Exit != 0 || out != next+"\n" {
 			t.Errorf("sprint %s: exit %d %q %q", digits, r.Exit, out, errOut)
 		}
+	}
+}
+
+// A housekeeping block whose number cannot be read is no sprint's block: each verb that answers from a status file answers as
+// it does beside another sprint's block, and the block stays as it was written, in the freeze too.
+func TestSprintNumberHousekeeping(t *testing.T) {
+	text := func(status, digits string) string {
+		return viewText(3, status, entry("story-3-1", "review", "story-3-1-alpha.md")) + "sprint_" + digits + "_housekeeping:\n  envelope_status: open\n"
+	}
+	answer := func(digits string, verb []string) string {
+		x := newWorld(t)
+		x.put(x.storyRel(3, "story-3-1-alpha.md"), storyText("review"))
+		for _, p := range []string{implView, planView} {
+			status := "in_progress"
+			if verb[0] == SprintRollVerb {
+				status = "done" // only a closed sprint is frozen
+			}
+			x.put(p, text(status, digits))
+		}
+		r, out, errOut := x.run(verb[0], verb[1:]...)
+		if r.Exit == 2 {
+			t.Errorf("%v beside a block of %s: exit 2 %s", verb, digits, errOut)
+		}
+		// The words name this world's own directory; a view and a freeze may hold the block's number.
+		said := strings.ReplaceAll(fmt.Sprint(r.Exit, r.Values, out, errOut, x.get(implView), x.get(planView)), x.w.Root, "ROOT")
+		holds := []string{x.get(implView), x.get(planView)}
+		if verb[0] == SprintRollVerb {
+			holds = nil
+			for _, view := range SprintViews {
+				slot := sprintSlotRel(view, 3)
+				if r.Exit != 0 || !x.exists(slot) {
+					t.Fatalf("%v beside a block of %s: exit %d, no freeze at %s", verb, digits, r.Exit, slot)
+				}
+				holds = append(holds, x.get(slot))
+			}
+			said += strings.Join(holds, "")
+		}
+		for _, held := range holds {
+			if !strings.Contains(held, "sprint_"+digits+"_housekeeping:\n  envelope_status: open\n") {
+				t.Errorf("%v: the block of %s is gone", verb, digits)
+			}
+		}
+		return strings.ReplaceAll(said, "_"+digits+"_", "_N_")
+	}
+	for _, verb := range [][]string{
+		{SprintIDVerb}, {SprintRollVerb, "--sprint", "4"}, {SprintCloseVerb, "--evidence", "e"}, {SprintCheckVerb}, {SprintDeriveVerb}, {SprintDeriveVerb, "--check"}, {SprintEdgesVerb},
+	} {
+		beside := answer("2", verb)
+		for _, digits := range numberUnread {
+			if got := answer(digits, verb); got != beside {
+				t.Errorf("%v beside a block of %s:\n%s\nbeside a block of 2:\n%s", verb, digits, got, beside)
+			}
+		}
+	}
+	// It is not taken for the block of a sprint that can be asked for, and the block after it is read.
+	f := sprintParseFile(schemaOf(t), []byte(text("in_progress", numberLong)+"sprint_3_housekeeping:\n  envelope_status: done\n"))
+	if f.NumberErr != nil || len(f.Housekeeping) != 2 || f.Housekeeping[0].Sprint != -1 || f.Housekeeping[1].Sprint != 3 || f.Housekeeping[1].Fields["envelope_status"] != "done" {
+		t.Errorf("the blocks: %v %+v", f.NumberErr, f.Housekeeping)
 	}
 }
 

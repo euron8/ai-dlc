@@ -65,27 +65,16 @@ func TestInstallJoin(t *testing.T) {
 		}
 	}
 	env := installEnv(t, home, cache)
-	git := []string{"git", "-c", "init.defaultBranch=main", "-c", "user.name=join", "-c", "user.email=join@example.invalid", "-c", "commit.gpgsign=false"}
+	// Git's own maintenance stays off, and a file of more than one byte is added to one pack, not as a file of its own:
+	// each file this test makes and then deletes costs more the busier the computer is.
+	git := []string{"git", "-c", "init.defaultBranch=main", "-c", "user.name=join", "-c", "user.email=join@example.invalid", "-c", "commit.gpgsign=false",
+		"-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "core.bigFileThreshold=1"}
 	gitIn := func(dir string, args ...string) string {
 		return installMust(t, env, dir, append(append([]string{}, git...), args...)...)
 	}
 	gitIn(tmp, "init", "-q", proj)
 
-	// The installer asks python3 for its version and starts no other Python. No Go test starts Python: a stand-in
-	// first on PATH keeps a line of each call, gives that one answer and refuses anything else.
-	const pythonCallsPerInstall, installs = 1, 1
-	const askVersion = `import sys; print("%d.%d.%d" % sys.version_info[:3]); sys.exit(sys.version_info[:2] < (3, 9))`
-	standIn, asked := filepath.Join(tmp, "stand-in"), filepath.Join(tmp, "python-calls")
-	if err := os.Mkdir(standIn, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(standIn, "python3"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+asked+"'\n"+
-		"[ $# = 3 ] && [ \"$1 $2\" = '-I -c' ] && [ \"$3\" = '"+askVersion+"' ] && echo 3.9.0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	env = append(env, "PATH="+standIn+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	installMust(t, env, dist, "bash", filepath.Join(dist, "scripts/install.sh"), proj)
+	env = installInto(t, env, dist, proj)
 
 	// What arrived is what the distribution tracks: every file, its bytes, its executable bit, nothing more.
 	want := installTracked(t, env, dist, goDir)
@@ -113,7 +102,13 @@ func TestInstallJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	version := strings.TrimSpace(string(stamped))
-	gitIn(proj, "add", "-A")
+	// The clone and the second worktree hold all that was installed but the fixtures. Only the listing below read them
+	// there: that running the program changes no file name is checked for the fixtures in the project alone.
+	add := []string{"add", "-A", "--", "."}
+	if fixtures, ok := base.MapToInstalled("core/fixtures/"); ok {
+		add = append(add, ":(exclude)"+fixtures)
+	}
+	gitIn(proj, add...)
 	gitIn(proj, "commit", "-q", "-m", "install")
 	clone, second := filepath.Join(tmp, "clone"), filepath.Join(tmp, "second")
 	gitIn(tmp, "clone", "-q", proj, clone)
@@ -171,17 +166,16 @@ func TestInstallJoin(t *testing.T) {
 	if b, err := os.ReadFile(neighbour); err != nil || string(b) != "not ours\n" {
 		t.Errorf("uninstall touched a file that is not ours: %v %q", err, b)
 	}
-	for name := range want {
-		left, _ := filepath.Glob(filepath.Join(proj, "*", "*", "go", name))
-		if len(left) != 0 {
-			t.Errorf("uninstall left %v", left)
-		}
-	}
-	calls, err := os.ReadFile(asked)
-	if err != nil && !os.IsNotExist(err) {
+	// Each directory `go` two levels down is found once, and every name is looked for in it.
+	goDirs, err := filepath.Glob(filepath.Join(proj, "*", "*", "go"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if want := strings.Repeat("-I -c "+askVersion+"\n", pythonCallsPerInstall*installs); string(calls) != want {
-		t.Errorf("python3 was called\n%swant\n%s", calls, want)
+	for _, d := range goDirs {
+		for name := range want {
+			if _, err := os.Lstat(filepath.Join(d, name)); !base.NothingThere(err) {
+				t.Errorf("uninstall left %s (%v)", filepath.Join(d, name), err)
+			}
+		}
 	}
 }

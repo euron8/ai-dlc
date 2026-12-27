@@ -238,9 +238,6 @@ func (v *view) fileRows(w base.World, p place, rows []record.ArtifactRow, paths 
 		if !byPath {
 			root := r.Seal.Root
 			if root == "" {
-				if !thisTree(r, v.root) {
-					continue
-				}
 				root = v.root
 			}
 			if !strings.HasPrefix(root, "/") {

@@ -2,6 +2,7 @@ package base
 
 import (
 	"encoding/binary"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
@@ -70,4 +71,40 @@ func entryName(path string) (string, bool) {
 		return "", false
 	}
 	return string(buf[from : from+size-1]), true
+}
+
+// terminalGroup is the process group in front on a terminal. ok is false for a terminal this
+// process does not belong to and for a file; a pipe answers too, with a group that is none (0).
+func terminalGroup(fd uintptr) (pgid int, ok bool) {
+	var g int32
+	_, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCGPGRP, uintptr(unsafe.Pointer(&g)))
+	return int(g), e == 0
+}
+
+// setTerminalGroup puts a process group in front. A process that is not in front itself is stopped for asking
+// (SIGTTOU), its whole group with it, unless the thread that asks has that signal blocked. It is blocked on this
+// thread alone: os/signal can ignore it only for the whole process, every command started meanwhile would inherit
+// that, and Reset does not undo it for this signal.
+func setTerminalGroup(fd uintptr, pgid int) {
+	const block, set = 1, 3 // SIG_BLOCK, SIG_SETMASK
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	ttou, old := uint32(1)<<(syscall.SIGTTOU-1), uint32(0)
+	if _, _, e := syscall.Syscall(syscall.SYS___PTHREAD_SIGMASK, block, uintptr(unsafe.Pointer(&ttou)), uintptr(unsafe.Pointer(&old))); e != 0 {
+		return // asking now could stop this process
+	}
+	g := int32(pgid)
+	syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCSPGRP, uintptr(unsafe.Pointer(&g)))
+	syscall.Syscall(syscall.SYS___PTHREAD_SIGMASK, set, uintptr(unsafe.Pointer(&old)), 0)
+}
+
+// isStopped says that a child of this process is stopped now. It takes nothing from the wait for its end.
+func isStopped(pid int) bool {
+	const byPid, noHang, stopped, noWait, codeStopped = 1, 1, 8, 0x20, 5 // P_PID, WNOHANG, WSTOPPED, WNOWAIT, CLD_STOPPED
+	var info struct {                                                    // siginfo_t
+		signo, errno, code, pid int32
+		_                       [88]byte
+	}
+	_, _, e := syscall.Syscall6(syscall.SYS_WAITID, byPid, uintptr(pid), uintptr(unsafe.Pointer(&info)), noHang|stopped|noWait, 0, 0)
+	return e == 0 && info.code == codeStopped
 }

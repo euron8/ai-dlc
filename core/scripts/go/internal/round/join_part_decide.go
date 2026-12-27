@@ -121,5 +121,5 @@ func joinPartUnwritten(written, cited []string) []string {
 // joinPartUnwrittenText is the refusal for one such token.
 func joinPartUnwrittenText(name, token, ledger string) string {
 	return name + " cites " + token + " on an edit: line, and no row of the write ledger " + ledger +
-		" names that file, by any agent at any time; the join refuses the same token as UNWRITTEN. Every <name>.md/.json/.jsonl/.yaml/.yml/.txt/.csv token on an edit: line is read as a file this part edited, a note's prose included: cite only files written with Edit, Write or MultiEdit, and move any other file name off the edit: line"
+		" names that file, by any agent at any time; the join refuses the same token as UNWRITTEN. Every <name>.md/.json/.jsonl/.yaml/.yml/.txt/.csv token on an edit: line is read as a file this part edited, a note's prose included: cite only files written with Edit, Write or MultiEdit, and move any other file name off the edit: line. Where a session of another checkout wrote the file, its row is in that checkout's ledger, which is not read here: an agent dispatched by a session that works in the checkout of the ledger named above writes the file's present bytes again with Write, then this check is run again. That write is recorded only for an agent, not for a top-level session, and only where that checkout's state directory holds pipeline-snapshot.md"
 }

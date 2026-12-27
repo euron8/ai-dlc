@@ -271,13 +271,7 @@ func (r *decRun) loadHists() error {
 	if err != nil {
 		return err
 	}
-	r.hists = decHists{Any: req != nil || ans != nil}
-	if req != nil {
-		r.hists.Requests = decHistAnswers(req, ans, false)
-	}
-	if ans != nil {
-		r.hists.Answers = decHistAnswers(ans, req, true)
-	}
+	r.hists = decHistsOf(req, ans)
 	r.histsOK = true
 	return nil
 }

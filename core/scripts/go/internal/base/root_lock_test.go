@@ -362,7 +362,7 @@ func TestSameProcess(t *testing.T) {
 		{"the running process's start is unknown: the pid alone decides", true, at.Unix(), time.Time{}, true},
 	}
 	for _, c := range cases {
-		if got := sameProcess(c.running, c.recorded, c.started); got != c.want {
+		if got := SameProcess(c.running, c.recorded, c.started); got != c.want {
 			t.Errorf("%s: got %v", c.label, got)
 		}
 	}

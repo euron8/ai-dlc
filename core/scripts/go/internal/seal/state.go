@@ -118,7 +118,7 @@ func stateOf(w base.World, state string) (place, error) {
 
 // ledger reads the seal rows of a state directory's write ledger. No ledger is no rows. A ledger that
 // cannot be read, or that holds a line that is not a row, is a Fault: it is never read as "nothing recorded". So
-// is one with a seal row whose path is no path a file can be told by (oddPath).
+// is one with a seal row that cannot be read (rowFault).
 func ledger(p place) ([]record.ArtifactRow, error) {
 	got := record.ArtifactWrites(p.world)
 	path := record.ArtifactLedgerPath(p.world)
@@ -128,8 +128,8 @@ func ledger(p place) ([]record.ArtifactRow, error) {
 	case record.ArtifactOK:
 		rows := sealRows(got.Rows)
 		for _, r := range rows {
-			if odd := oddPath(r.Seal.Path); odd != "" {
-				return nil, fault(CauseLedger, "line %d of the write ledger %s is a seal row whose path %q holds %s, so the file it seals cannot be told; take the line out, then write or mark that file again", r.Line, path, r.Seal.Path, odd)
+			if why := rowFault(r); why != "" {
+				return nil, fault(CauseLedger, "line %d of the write ledger %s is a seal row that %s; take the line out, then write or mark its file again", r.Line, path, why)
 			}
 		}
 		return rows, nil

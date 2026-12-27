@@ -8,7 +8,8 @@ import (
 
 // oddPath says why a path is none that a seal row can be matched by, "" when it is one: it holds a control
 // character, bytes that are no UTF-8, or the character those bytes are replaced by when a row is written. A row
-// with such a path could be some other file's, and a file with such a name could not be told from another.
+// with such a path could be some other file's, and a file with such a name could not be told from another. The
+// other texts a row is judged by, and its keys, are asked the same (rowFault).
 func oddPath(p string) string {
 	for i, r := range p {
 		switch {

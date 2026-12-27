@@ -12,18 +12,17 @@ import (
 // has it; Anchor is a text of that file which cannot outlive the format. One artifact may have several rows.
 type writefmtRow struct{ Name, In, Anchor string }
 
-// writefmtRows is every declared format. A row that names a shell file moves to the Go file that carries the format
-// before that shell file goes.
+// writefmtRows is every declared format. None names a shell file: such a file goes, and its format stays.
 var writefmtRows = []writefmtRow{
 	{"audit-anchors.md", "core/schemas/audit-anchors.json", "audit-anchors-schema"},
 	{"gate-adjudication", "core/schemas/gate-adjudication-verdict.json", "GATE_ADJUDICATION_VERDICT v1"},
 	{"ai-dlc-update", "core/schemas/layer-adjudication-register.json", "subject_digest"},
-	{"ai-dlc-update", "core/skills/ai-dlc-update/reconcile/lib" + ".sh", "function ledger_entry_shape("},
+	{"ai-dlc-update", "core/scripts/go/internal/record/ledger_entry.go", "func LedgerLines("},
 	{"implementation-artifacts", "core/schemas/sprint-status.json", "sprint-status-schema"},
 	{"party-mode-transcripts", "core/schemas/provenance-block.json", "SKILL_INVOCATION_PROVENANCE v1"},
-	{"party-mode", "core/scripts/gen-round-briefs" + ".sh", "form is the seat grammar"},
+	{"party-mode", "core/scripts/go/internal/round/brief_party_decide.go", "form is the seat grammar"},
 	{"party-mode", "core/scripts/go/internal/record/merge_marker_decide.go", "seat-complete: <step> <seat> <shard> [key=<key>] [sha=<hex>] findings=<n>"},
-	{"specs", "core/scripts/validate-spec-shape" + ".sh", "A capability block opens at"},
+	{"specs", "core/scripts/go/internal/checks/specshape_format.go", "A capability block opens at"},
 }
 
 type writefmtState int

@@ -22,19 +22,52 @@ func sealRows(rows []record.ArtifactRow) []record.ArtifactRow {
 	return out
 }
 
-// thisTree is the root filter of the state-directory reads: a row of this tree, or one that names no tree.
-// A row another worktree or clone left in this ledger is not this tree's seal. A row names no tree when it
-// has no root, or an empty, null or false one; a root of any other kind (a number, a list) is some other
-// tree's, not none, although record reads it as "".
+// rowFault says what keeps a seal row from being read, "" when nothing does. A row says which file it is about
+// (path), in which tree (root), who wrote it (actor) and when (ts). Passed over for a field that cannot be read, a
+// row that refuses a file would clear it; so such a row is a Fault for the whole ledger. A root that is absent,
+// empty, null or false names no tree, and can be read. A key that cannot be read may be any of the four. No
+// program that writes seal rows has written one without an actor or a ts, or an actor of another form.
+func rowFault(r record.ArtifactRow) string {
+	bad := ""
+	for key := range r.Fields {
+		if oddPath(key) != "" && (bad == "" || key < bad) {
+			bad = key
+		}
+	}
+	if bad != "" {
+		return fmt.Sprintf("has a key %q that holds %s, so what it says cannot be told", bad, oddPath(bad))
+	}
+	for _, f := range []struct{ key, text, tells string }{
+		{"path", r.Seal.Path, "the file it seals"},
+		{"root", r.Seal.Root, "the tree of the file it seals"},
+		{"actor", r.Seal.Actor, "who wrote the file it seals"},
+		{"ts", r.Seal.TS, "when the file it seals was written"},
+	} {
+		raw := strings.TrimSpace(string(r.Fields[f.key]))
+		if f.key == "root" && (raw == "" || raw == "null" || raw == "false") {
+			continue
+		}
+		why := oddPath(f.text)
+		switch {
+		case raw == "":
+			return fmt.Sprintf("has no %s, so %s cannot be told", f.key, f.tells)
+		case raw[0] != '"':
+			return fmt.Sprintf("has a %s that is no text, so %s cannot be told", f.key, f.tells)
+		case why != "":
+			return fmt.Sprintf("has a %s %q that holds %s, so %s cannot be told", f.key, f.text, why, f.tells)
+		case f.key == "path" && f.text == "":
+			return "has an empty path, so the file it seals cannot be told"
+		case f.key == "actor" && !toolActor(f.text) && (!strings.HasPrefix(f.text, ProgramActor) || f.text == ProgramActor):
+			return fmt.Sprintf("has the actor %q, which is no agent, session or program, so %s cannot be told", f.text, f.tells)
+		}
+	}
+	return ""
+}
+
+// thisTree is the root filter of the state-directory reads: a row of this tree, or one that names no tree
+// (rowFault). A row another worktree or clone left in this ledger is not this tree's seal.
 func thisTree(r record.ArtifactRow, root string) bool {
-	if r.Seal.Root != "" {
-		return r.Seal.Root == root
-	}
-	switch strings.TrimSpace(string(r.Fields["root"])) {
-	case "", `""`, "null", "false":
-		return true
-	}
-	return false
+	return r.Seal.Root == "" || r.Seal.Root == root
 }
 
 func toolActor(actor string) bool { return actor == ActorAgent || actor == ActorSession }
@@ -86,9 +119,6 @@ func firstToolTime(rows []record.ArtifactRow, root string) (ts string, ok bool) 
 			continue
 		}
 		if _, review := r.Fields["body_sha"]; review {
-			continue
-		}
-		if raw := r.Fields["ts"]; len(raw) == 0 || raw[0] != '"' {
 			continue
 		}
 		if !ok || r.Seal.TS < ts {

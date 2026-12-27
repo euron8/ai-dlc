@@ -20,6 +20,7 @@ const (
 	waitMarkCauseMoved    = "moved"       // the file changed while it was being checked
 	waitMarkCauseEnv      = "environment" // a ledger, git or a check could not be asked
 	waitMarkCauseNoRow    = "no-row"      // the file was replaced and its seal row was not recorded
+	waitMarkCauseLate     = "late"        // the file changed again after it was marked
 	waitMarkCauseStopped  = "stopped"     // the program was told to stop before anything was written
 	waitMarkCauseNoAnswer = "no-verdict"  // the replay ran to no verdict, or out of time
 )

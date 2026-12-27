@@ -231,6 +231,8 @@ func TestCloseTrunkCommitsLines(t *testing.T) {
 		{"a captured value", []string{"capture: n ^d/s([0-9]+)/r$", "validator: bash v" + closeShell + " {n}"}, 0, ""},
 		{"no captured value", []string{"capture: n ^q/([0-9]+)$", "validator: bash v" + closeShell + " {n}"}, 1, "capture 'n' took a value from none"},
 		{"none", []string{"validator: none"}, 0, ""},
+		{"what it left prints late", []string{"validator: (sleep 3; echo late) & exit 1"}, 1, "said: late"},
+		{"the first line is the first written", []string{"validator: echo why >&2; (sleep 3; echo late) & exit 1"}, 1, "said: why"},
 		{"silence", []string{"validator: false"}, 1, "(it printed nothing)"},
 		{"it takes its own worktree away", []string{"validator: rm -f .git"}, 0, ""},
 		{"the root's name is not handed on", []string{"validator: test -z \"$AI_DLC_PROJECT_ROOT\""}, 0, ""},

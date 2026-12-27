@@ -240,7 +240,12 @@ func storyTransitionSync(w base.World, call storyTransitionCall) (res base.Resul
 	}
 	commit := storyTransitionGitCmd(wt, append([]string{"commit", "--only", "-q", "-m", storyTransitionSyncSubject + call.Story, "--"}, changed...)...)
 	commit.Stderr = w.Stderr // what the project's commit hooks print goes to the caller as it comes
-	if out := w.Run(commit); out.Err != nil || out.Exit != 0 {
+	over := whenCut(w, func(w base.World) {
+		storyTransitionFailed(w, StoryTransitionFailedCommit, "ended by a signal while committing the view files in %s; no snapshot row written; if that commit was not made, the views are changed: %s", wt, undo)
+	})
+	out = w.Run(commit)
+	over()
+	if out.Err != nil || out.Exit != 0 {
 		return storyTransitionFailed(w, StoryTransitionFailedCommit, "committing the view files in %s failed; no snapshot row written; the views are changed: %s", wt, undo), false
 	}
 	return res, true

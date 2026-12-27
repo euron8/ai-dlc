@@ -73,7 +73,11 @@ type Cmd struct {
 	Idle  time.Duration
 	Alive func() bool
 	// Stdout, Stderr: nil keeps the command's output in Out; set, the output goes there as it is written and
-	// Out holds none of it.
+	// Out holds none of it. A command given this process's own terminal is in front there while it runs, if this
+	// process is in front and has the terminal as its own standard output: it can read the terminal and change its
+	// settings, and it gets the keys. One that dies of INT, QUIT or HUP then ends the process as that signal does;
+	// one that is stopped stops this process's group too. One with an Idle is never in front: its output passes
+	// through this process.
 	Stdout, Stderr io.Writer
 	// OutputFile "": none. Set, the file of that name is made, or emptied, and the command writes both its
 	// streams straight into it, in the order written; its input is empty and Out holds no output. Run returns
@@ -81,6 +85,17 @@ type Cmd struct {
 	// is given, a relative one against World.Cwd. A file that cannot be opened is Out.Err, and so is
 	// OutputFile together with Stdin, Idle, Stdout or Stderr; the command is not started then.
 	OutputFile string
+	// ToOutputEnd false: once the command itself has ended, what a child it left still writes is read for the grace
+	// and no longer. True: Run returns when everything that holds the command's output has closed it, however late,
+	// and Out has all that was written, as with `command | cat`; Exit is still the command's own. Timeout bounds that
+	// wait too, also after the command has ended: the group is stopped, Out.Err is ErrTimeout, and a child that has
+	// left the group and still holds the output is read until twice the grace after the Timeout, then left running.
+	// With no Timeout such a child holds Run without end, as it holds that pipeline; a signal still ends the process.
+	// Only the output is waited for: what is left of Stdin when the command ends is given for the grace, as without
+	// the field. A stream that is this process's own is not read by Run, so nobody's hold on it is waited for, and a
+	// command given the terminal gives it back when nothing is left of its group, or its other output is closed. Not
+	// with OutputFile or Idle.
+	ToOutputEnd bool
 }
 
 // Out is what a command left. Err: it could not be started, ErrTimeout or ErrIdle.

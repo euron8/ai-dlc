@@ -92,15 +92,15 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 			gone := map[string]bool{}
 			var list []string
 			for _, log := range []string{record.HistoryAnswersPath(w), record.HistoryRequestsPath(w)} {
-				hist, err := record.DecHistRead(w, log)
+				raw, err := w.FS.ReadFile(log)
 				if err != nil {
 					if !errors.Is(err, fs.ErrNotExist) {
 						notes = append(notes, fmt.Sprintf("timed: the check for a pruned transcript did not read a history: %v", err))
 					}
 					continue
 				}
-				for _, sid := range prunedSessions(hist.Entries, func(e record.DecHistEntry) bool {
-					return bounded(e.Heading+"\n"+strings.Join(e.Fields, "\n")+"\n"+e.Body, q.ID)
+				for _, sid := range prunedSessions(string(raw), func(piece string) bool {
+					return bounded(piece, q.ID)
 				}, o.onDisk(w)) {
 					if !gone[sid] {
 						gone[sid] = true

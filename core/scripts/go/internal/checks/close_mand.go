@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -144,14 +145,17 @@ func closeMandReadStatus(w base.World) closeMandStatus {
 }
 
 // closeMandReadPrereq starts the project's own check, where there is one: the file itself, one argument, in
-// the root, with nothing on its standard input.
+// the root, with nothing on its standard input. What a process it leaves prints late is its answer too,
+// and both its streams are read as one, in the order written.
 func closeMandReadPrereq(w base.World, sprint string) closeMandCheck {
 	p := w.Root + "/scripts/ai-dlc/" + "validate-retro-prereq" + closeShell
 	file := closeMandLook(w, p)
 	var got closeMandCallee
 	if file.Kind == closeMandFile {
-		out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{p, sprint}, Stdin: []byte{}, Unset: closeGitUnset})
-		got = closeMandCallee{Exit: out.Exit, Out: append(record.CloseTextLines(string(out.Stdout)), record.CloseTextLines(string(out.Stderr))...)}
+		var said bytes.Buffer
+		out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{p, sprint}, Stdin: []byte{}, Unset: closeGitUnset,
+			ToOutputEnd: true, Stdout: &said, Stderr: &said})
+		got = closeMandCallee{Exit: out.Exit, Out: record.CloseTextLines(said.String())}
 		if out.Err != nil {
 			got.Err = out.Err.Error()
 		}

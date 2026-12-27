@@ -245,7 +245,7 @@ var (
 		{Name: "a numeric agent", Parts: joinWrTestTwoParts, Fault: "whose agent_id is not one plain id",
 			Writes: []string{`{"kind":"artifact-write","ts":"` + joinWrTestAt(20) + `","path":"$S/a.md","agent_id":7}`}},
 		{Name: "odd rows about something else", Writers: 2, Parts: joinWrTestTwoParts,
-			Writes: []string{joinWrTestRow("A", "$S/a.md", 10), joinWrTestRow("B", "$S/b.md", 50), joinWrTestRow("A B", "$S0/a.md", 11), joinWrTestRow("A", "$S0/../a.md", 11), `{"kind":"content-seal","path":7,"agent_id":"C"}`}},
+			Writes: []string{joinWrTestRow("A", "$S/a.md", 10), joinWrTestRow("B", "$S/b.md", 50), joinWrTestRow("A B", "$S0/a.md", 11), joinWrTestRow("A", "$S0/../a.md", 11), `{"kind":"content-seal","ts":"2030-01-02T03:11:00Z","path":"$S/a.md","actor":"program:x","agent_id":"C","root":"/another/tree","sha256":"00"}`}},
 	}
 )
 

@@ -122,6 +122,15 @@ func waitMarkRun(w base.World, args []string) base.Result {
 			return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: waitMarkCauseNoRow}}
 		}
 	}
+	// The last look: the readers were asked about a seal row, and this file may have none.
+	if now, err := w.FS.ReadFile(words.File); err != nil || !bytes.Equal(now, out) {
+		why := "it no longer holds the bytes this mark wrote"
+		if err != nil {
+			why = "it cannot be read again: " + waitDeliverOneLine(err.Error())
+		}
+		fmt.Fprintf(w.Stderr, "FAIL: %s: %s was replaced by its marked text, and at the end of this call %s, so this mark does not stand. To go on: once nothing else writes the file, mark it again; that mark says what to do where no ledger records its bytes.\n", verb, base.ShownName(words.File), why)
+		return base.Result{Exit: 2, Values: map[string]string{WaitValueRefused: waitMarkCauseLate}}
+	}
 	j.warnSpelling()
 	if j.unasked != "" {
 		j.warn("'%s' is marked, and no other checkout's ledger was asked about it: %s. A wait from another project whose ledger holds a row of this file refuses it.", base.ShownName(words.File), j.unasked)

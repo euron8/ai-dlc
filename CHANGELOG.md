@@ -19,6 +19,124 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1466.0] - 2026-12-26
+
+### A command the Go starts with the terminal as its output can use that terminal (BL-1493)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names the Go commands yet, so nothing changes in what runs.
+- What changed: a command that a Go program starts with its own terminal as output, for example a pager, is now in front on that terminal while it runs. Before, the terminal stopped such a command when it read the terminal or changed its settings, and the program waited for ever.
+- The interrupt key still ends the program with exit 130, unless the command catches the key and goes on. The stop key stops the program and its command together, and continuing the program continues both.
+- `story transition` and `session handoff-commit` print what to do next also when INT, TERM or HUP ends them during their commit, or the commit dies of a key of the terminal.
+- Unchanged: a command whose output is kept or goes to a file, a program started in the background or writing to a pipe or a file itself, and a program with no terminal. This works on macOS; on another system the commands run as before.
+
+### Three more Go commands wait for a program's left-running child as the shell does; nothing calls them yet (BL-1485)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; the shell programs stay what runs.
+- What was wrong: when a project's own check, or a commit hook, ends and leaves a child running, the shell waits for what that child still prints. The Go stopped reading two seconds after the check had ended, so a reason printed later was missing from its answer.
+- What changed: `check mandatory-rules`, `check trunk-commits` and the commit of a gate 3 merge's records read such output to its end. The first two also show what the check wrote in the order it wrote it, whichever stream it used.
+- For Go code: `base.Cmd` has a field `ToOutputEnd`. A `Timeout` beside it bounds the whole wait.
+- BL-1485 holds the limits and the one command still to change.
+
+### What every part of the update engine shares can be used from Go, and `ai-dlc-update latest` says whether a project holds the newest release; nothing else calls it yet (BL-1472)
+
+- For a project with AI/DLC installed: an update delivers new Go files under `scripts/ai-dlc/go/`. No step, role, hook or setting changes, and an update still runs the shell engine.
+- `scripts/ai-dlc/go/ai-dlc-update latest [<root>]` compares the stamp of the project, by default the directory it is called from, with the version on upstream's main: exit 0 for the newest or a later one, 1 for behind, 2 when it could not tell. `scripts/check-version.sh` stays.
+- Package `update` gains the functions the update engine's other parts are being built on: the project's private clone of the release, a release read at any commit, the incoming release's Go programs built at a place of their own, the check before the first Go file is written into a project, the project's files and stamp, the asks and their digests, the record of resolved overrides, a rule file's sections and the ledger's close grammar.
+- Where the shell engine took something it could not read for something that is not there, these functions answer with an error. The backlog entry lists where they decide otherwise than the shell.
+- One check is changed: `check write-format` finds the ledger entry shape, the party seat grammar and the capability block of a spec in the Go files that carry them, no longer in shell files (BL-1424 item 9).
+
+### The update's ledger of candidate fixes can be re-verified, rotated and drained from Go; nothing calls it yet (BL-1471)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it; `ledger-reverify.sh`, `ledger-rotate.sh` and `push-drain.sh` stay in place and stay what an update runs.
+- What is in it: five verbs of `ai-dlc-update`. `ledger reverify` holds each open entry's receipts against the incoming release; `ledger rotate` reports which closed entries can leave the ledger and `ledger rotate-apply` moves them; `ledger drain` lists the extension blocks to offer upstream; `ledger digest` prints a block's digest.
+- What the Go decides once an update calls it: a release that does not resolve, a ledger that cannot be read and a git command that fails end the run with exit 2, where the shell could offer to close entries or print nothing; a receipt that was stopped by a signal, or that reads a script no longer in the incoming release, asks for a review and closes nothing; a move stopped half-way is finished by the next run.
+
+### What an update would do to a project, and what stands in its way, can be asked from Go; nothing calls it yet (BL-1477)
+
+- For a project with AI/DLC installed: an update delivers new Go files under `scripts/ai-dlc/go/`. No step, role, hook or setting changes, and an update still runs the shell engine.
+- `ai-dlc-update classify` lists what a release changes in the project, which core files the project has edited, which layer entries no longer fit, which retired names it still uses and which rules answer differently. `blockers` lists what stops the update, `drift register` what an edit of a core file would become as an entry of the project's own, and `differential derivation` which recorded derivations print something else afterwards. None of them writes a project's files, except that `differential derivation --record-owed` adds to the record of owed answers.
+- When a core file holds lines of the project's own beside the values setup filled in, `classify` names the lines, because an update that writes the file overwrites them.
+- A part that could not read something says so and exits 2, where several of the shell programs went on. The backlog entry lists where the Go decides otherwise than the shell, softer and stricter.
+
+### The lead's one look-up command and the two round drivers, in Go; nothing calls them yet (BL-1428)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `look.sh` and `round-run.sh` stay in place and stay what the lead runs.
+- What is in it: nine verbs of `ai-dlc`. `look story`, `look round`, `look gate`, `look task`, `look cites`, `look rule` and `look script` each answer one question from the pipeline's records in one call. `drive merge` and `drive join` run a merge or a join and then print the round's digest and the state of its series, and write its line in the snapshot. Beside them, with no verb: the round's digest for a caller with a deadline, and the gate words, plan keys and worklist file the gate runner will use.
+- What the Go decides once the lead calls it. `look cites` withholds the lines of a protected file reached through a link, and those of an open file reached through a protected path; the shell printed the first. A gate type is never answered with the ledger of a longer type. A check recorded twice is counted once. A record that cannot be read, an entry nobody could assess and a code fence that never closes are each said, and counted as open. `look script` takes a verb of the program, not a script's name.
+- `look story` refuses a caller whose `GIT_DIR` names another repository than the project's, or none, and a repository git cannot open; the shell answered with the other repository's story, or said that there is no commit. When the snapshot line cannot be written, a printed row says so with the command to run, and the record stands.
+
+### The Go test of the installer makes and deletes fewer than half the files it did (BL-1470)
+
+- For a project with AI/DLC installed: an update delivers one changed Go test file under `scripts/ai-dlc/go/`. The test runs in the distribution only and skips itself in a project. No program, step, role, hook or setting changes.
+- What changed: `TestInstallJoin` made about 17,000 files and deleted them again, and when deleting was slow on a busy computer it took over eight minutes, and its package was cut off at the limit of ten. It now makes about 7,900. In two runs each at a middling load it took 17.6 and 27.6 s, and 36.5 and 45.1 s before; in one run each at a high load, with faults seeded, the two took about the same. It still runs the installer and the uninstaller as they ship, and still builds and runs the program in the project, in a fresh clone and in a second worktree.
+- One narrowing: the clone and the second worktree no longer hold the installed fixtures, so the check that running the program changes no file name does not cover the fixtures there. In the project itself it does.
+
+### The last Go test that started Python no longer does (BL-1499)
+
+- For a project with AI/DLC installed: an update delivers changed Go test files under `scripts/ai-dlc/go/`. The two tests run in the distribution only and skip themselves in a project. No program, step, role, hook or setting changes.
+- What was wrong: 0.1463.0 says that no Go test starts Python any more. That was not true of one test that landed with it, the one that pushes from an installed project: it ran the installer, which asks `python3` for its version, and failed on a computer without Python.
+- What changed: both tests that run the installer now do so through one helper. A stand-in answers the installer's one question, and the test fails if anything else is asked or if the question went to another `python3`.
+
+### A copy of an earlier entry with a number written another way is a quote in Go too; nothing calls it yet (BL-1489)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it. Nothing changes in how an operator's messages are read.
+- What changed: a message that repeats an earlier entry of an operator history is told from the operator's own words line by line. The reader took a line for the same line only when its bytes were the same. It now also takes two lines for the same when both read as one number, as the awk of `timed-decision.sh` does: `5.` for `5.0`, `+10` for `010`, `1e2` for `100`, ` 7` for `7`. A line is compared up to its first zero byte, as there.
+- What it refuses now: `check scope-confirmation` took such a copy, holding the words `Confirm scope S7`, for the operator's confirmation of a timed scope decision, exit 0, and `check escalation-resolution` took one holding `Confirm LR-S50-3` for the option that resolves an interpretation. They refuse, exit 1. The first refuses too when the confirmation is the operator's own but only such a copy beside it names the decision. `deploy route` took a reply that is only such a copy for the operator's own words; it refuses it now, as `deploy-validate-run.sh` does.
+- What it no longer loses: a reply that stands in the requests history right after such a copy. With a long number written shorter, the copy could take the reply in as its own text, and `decision verify` then answered that nobody had replied, exit 0. The reply answers now, exit 1. A captured answer right after such a copy in the answers history is given on in its own words again.
+- What it passes now, as the scripts' reader has it: an id that stands only in such a copy is not one the operator asked for. `check request-coverage` and `check scope-confirmation` no longer refuse for want of it. A request whose whole body is such a copy asks for nothing: `check request-coverage` cannot be pinned to it, exit 2.
+- A captured answer that names a timed decision only inside such a copy still holds the decision, as before, and takes the place of an earlier reply or of another one of the same time. Nothing of that answer is given on as the operator's words.
+
+### The Go citation check no longer takes a captured answer that its script refuses; nothing calls it yet (BL-1496)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it.
+- What it refuses now: a quote whose session is gone can be accepted on the answer the hook captured. The check read that history by the byte count of each entry, so an entry with a wrong count could hide the one after it, also the one that refuses. It now reads the history by its headings as well, as `validate-steering-budget.sh` does, and accepts only when both readings do. An answer that holds a line starting with `## `, a line of three backquotes or a byte that is not valid UTF-8 is refused too. So is any answer beside an entry whose time is none, such as `24:00:00`, and a quote that holds U+FFFD.
+- What it says now: the check of a timed decision answers that the transcript is gone, not that no block was put up, when a wrong count hid the entry that names the decision.
+
+### The Go scope check no longer confirms a timed scope on a reply that is not valid UTF-8; nothing calls it yet (BL-1491)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it.
+- What it refuses now: a reply to a timed scope decision that holds a byte which is not valid UTF-8, on any line or in its heading. `validate-scope-confirmation.sh` refuses it under a UTF-8 locale. The Go refuses it under every locale, and says why.
+
+### A layer entry's anchor with a backslash or a Kelvin sign is read as the shell reads it, or refused; nothing calls it yet (BL-1492)
+
+- For a project with AI/DLC installed: an update delivers changed Go files of one package under `scripts/ai-dlc/go/`. No program, step, role, hook or setting changes, and the shell check stays what a project runs.
+- An anchor with a backslash: its escapes are decoded as the shell decodes them, on macOS's awk. `check layer-entries` accepted `1. Read\the plan` for the heading `1. Read the plan`; it refuses it now, as the shell does.
+- An anchor with a Kelvin sign or a dotted capital I that holds a whole heading is answered with that heading. The two signs are no longer taken for each other.
+- A `shadows:` part whose file has a tab in its name, typed or made by an escape, or a line end or a NUL made by an escape, is refused (E3) and nothing is opened.
+
+### The Go seal refuses a ledger row it cannot read, where it passed over the row; nothing calls it yet (BL-1487)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `content-seal.sh` stays what every hook, mark and merge runs, and it is unchanged.
+- What it decides once the pipeline calls it: a seal row in the write ledger whose tree (`root`), path, writer (`actor`) or time (`ts`) cannot be read makes every question the seal check asks of that ledger exit 2. The reason names the line and the field, so the row can be found and taken out; until it is, no verb that asks the seal accepts a file, also for other files. Before, such a row was passed over, and a file changed outside a recorded write could be marked as finished.
+- Rows that shipped versions wrote are read as before, with two exceptions. One is a project or worktree under a directory whose own name holds a control character or U+FFFD. The other is a row `content-seal.sh` wrote for a file named by a relative path below a subdirectory that it found through an exported `CDPATH`: its tree holds a line end and names no directory. A name with a space or with other letters outside ASCII is read. A row added by hand is refused when one of those four fields cannot be read.
+- BL-1487 holds the list of forms, what the shell answers, and the limits.
+
+### The Go mark looks at the file once more before it says MARKED; nothing calls it yet (BL-1490)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `wait-for-deliverable.sh` and `join-remediator-shards.sh` stay what the pipeline runs.
+- What was wrong: a file that another writer replaced right after its seal row was recorded was still called marked, exit 0. `wait-for-deliverable.sh` does the same. A wait did not deliver such a file.
+- What the Go answers now: exit 2, not marked, and the line says to mark the file again.
+- The refusal of a remediator's part that cites a file whose write row is in another checkout's ledger now says who has to write that file again. Its exit is unchanged.
+
+### A close block with a number too large to read no longer hides the current sprint in Go; nothing calls it yet (BL-1497)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it, so nothing changes in what runs.
+- What changed: a sprint status file with a sound `sprint:` line and a `sprint_<N>_housekeeping:` block whose number has more digits than the program can hold is read. The block is not the current sprint's, as in the script. Before, the whole file was refused, so no program could tell the current sprint, and a check that lets a call go on when the sprint is not known let it go on.
+- What stays: a `sprint:` number that cannot be read is refused, and the refusal names the file and the number.
+
+### A marker on a transcript line that is not UTF-8 does not make a session an update's, in Go; nothing calls it yet (BL-1498)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No program, step, role, hook or setting changes; the shell hooks stay what runs.
+- What was wrong: an update session may do what a pipeline session may not (commit while a teammate works, push past the push hook, dispatch without a deliverable). The Go took a transcript for an update's also where the update's marker stood on a line with a byte that is not UTF-8. Under a UTF-8 locale the shell hooks can miss such a marker, and refuse. It also took the updater's skills attachment from behind a NUL byte, where the shell hook does not look.
+- What changed: neither counts any more. The pipeline's marker and attachment count on any line, as before. The steering audit is unchanged.
+- What is stricter than the shell: an update's marker on such a line is passed over also where the shell hook would have found it, so the session is what its other markers say, and no update's when it has none.
+
+### The Go tests that needed an old shell script are ready for the release that deletes the scripts (BL-1486)
+
+- For a project with AI/DLC installed: an update delivers one changed Go test file under `scripts/ai-dlc/go/`. No program, step, role, hook or setting changes.
+- What changed: the Go test of the budget and held-story rows no longer requires the old files to be there; the five old names it expects are written out in it.
+- The proof: the whole Go module ran once without the files that release deletes. All 48 tests that must pass there passed. This test failed in that run and passes since the change. Five others failed there too; they need changes that belong to that release and are named in the entry.
+
 ## [0.1465.0] - 2026-12-26
 
 ### The strategy rows in Go: the ids and mapping rows of a sprint's stories, the table in each story, and the strategy self-check; nothing calls it yet (BL-1430)

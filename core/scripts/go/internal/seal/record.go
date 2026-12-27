@@ -39,6 +39,9 @@ func appendRow(p place, row record.ArtifactSeal) (Recorded, error) {
 	if odd := oddPath(row.Path); odd != "" {
 		return Recorded{}, oddName(row.Path, odd)
 	}
+	if odd := oddPath(row.Root); odd != "" {
+		return Recorded{}, fault(CauseUsage, "the tree %q holds %s, so no seal row can be told to be that tree's; no row was recorded", row.Root, odd)
+	}
 	path := record.ArtifactLedgerPath(p.world)
 	was, err := p.world.FS.ReadFile(path)
 	if err != nil && !base.NothingThere(err) {

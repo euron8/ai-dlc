@@ -664,6 +664,8 @@ func TestShcmdCommitSession(t *testing.T) {
 	refused("the updater's session, later", false)
 	r.say(typed(steer.SkillPipeline))
 	refused("the pipeline's session after the updater's", true)
+	r.say("\xff" + typed(steer.SkillUpdater))
+	refused("the updater's marker behind a bad byte", true)
 	r.say(typed(steer.SkillUpdater))
 	r.table()
 	r.dispatch("toolu_1", "a1", "ann")

@@ -258,7 +258,8 @@ func closeTrunkChange(w base.World, sha string) (paths, added []string, err erro
 }
 
 // closeTrunkTheirs runs one of the project's own lines in the commit's tree. Its input is empty: a line that
-// reads its input cannot take the lines after it. An error is a line that could not be run at all.
+// reads its input cannot take the lines after it, and one that leaves a process is read until that has closed its
+// output. Both streams are read as one, so the first line is the first written. An error is a line that could not be run at all.
 func closeTrunkTheirs(w base.World, tree, line string) (why string, err error) {
 	if f := closeTrunkFile(line); f != "" {
 		look := &closeLook{w: w}
@@ -268,13 +269,14 @@ func closeTrunkTheirs(w base.World, tree, line string) (why string, err error) {
 			return closeTrunkAbsent(f), nil
 		}
 	}
-	o := w.Run(base.Cmd{Argv: []string{"bash", "-c", line}, Dir: tree, Stdin: []byte{},
+	var said bytes.Buffer
+	o := w.Run(base.Cmd{Argv: []string{"bash", "-c", line}, Dir: tree, Stdin: []byte{}, ToOutputEnd: true, Stdout: &said, Stderr: &said,
 		Unset: append([]string{closeTrunkRootName}, closeGitUnset...)})
 	if o.Err != nil {
 		return "", fmt.Errorf("%s could not be run: %v", line, o.Err)
 	}
 	if o.Exit != 0 {
-		return closeTrunkFailed(line, closeTrunkFirstLine(string(o.Stdout), string(o.Stderr))), nil
+		return closeTrunkFailed(line, closeTrunkFirstLine(said.String())), nil
 	}
 	return "", nil
 }

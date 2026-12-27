@@ -288,7 +288,7 @@ func TestPushHookWithTheProgram(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(p.dir, "_bmad"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	installMust(t, p.env, dist, "bash", filepath.Join(dist, "scripts", "install"+".sh"), p.dir)
+	p.env = installInto(t, p.env, dist, p.dir)
 	p.write(filepath.Join(p.hooks, "pre-push"), string(pushHookText(t)))
 	// What else the cutover puts in place: the one hook file and the settings that register it.
 	old, err := filepath.Glob(filepath.Join(p.dir, ".claude", "hooks", "ai-"+"dlc-*"))

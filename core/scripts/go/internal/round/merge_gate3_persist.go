@@ -245,7 +245,8 @@ func mergeGate3PersistCommit(w base.World, t mergeFreezeTree, idx string, record
 	add := mergeGate3PersistGit(w, t, with("add")...)
 	out := add
 	if add.Err == nil && add.Exit == 0 {
-		out = mergeGate3PersistGit(w, t, with("commit", "-q", "--only", "-m", "records: story "+idx+" gate 1 and gate 2 review records")...)
+		commit := with("git", "--no-replace-objects", "commit", "-q", "--only", "-m", "records: story "+idx+" gate 1 and gate 2 review records")
+		out = w.Run(base.Cmd{Dir: t.At, Argv: commit, Unset: mergeGitUnset, ToOutputEnd: true}) // a hook may leave a process that prints why
 		if out.Err == nil && out.Exit == 0 {
 			unfinished.Store(false)
 			return "", false

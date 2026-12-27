@@ -5,6 +5,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"ai-dlc/internal/base"
 )
 
 // What an entry may be and which ids it may define. Core's ids are below the floor or do not start with the
@@ -21,23 +24,32 @@ var LayerKinds = []string{"check", "step-domain", "role", "qualifier"}
 // other characters one space, backticks and stars gone. A letter outside ASCII whose small form is inside it is
 // kept apart, so it is never taken for that letter; a text of such alone is empty.
 func LayerNorm(s string) string {
+	s = layerMarks(s)
+	if strings.Trim(s, layerSigns+" ") == "" {
+		return ""
+	}
+	return s
+}
+
+// layerSigns is what LayerNorm keeps the two such letters as: the Kelvin sign, and the dotted capital I.
+const layerSigns = "\x01\x02"
+
+func layerMarks(s string) string {
 	b := make([]byte, 0, len(s))
-	real := false
 	for _, r := range s {
 		switch {
 		case r == '`' || r == '*':
 		case r >= 'A' && r <= 'Z':
-			b, real = append(b, byte(r)+'a'-'A'), true
+			b = append(b, byte(r)+'a'-'A')
 		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
-			b, real = append(b, byte(r)), true
-		case r == '\u212a' || r == '\u0130':
-			b = append(b, 1)
+			b = append(b, byte(r))
+		case r == '\u212a':
+			b = append(b, layerSigns[0])
+		case r == '\u0130':
+			b = append(b, layerSigns[1])
 		case len(b) > 0 && b[len(b)-1] != ' ':
 			b = append(b, ' ')
 		}
-	}
-	if !real {
-		return ""
 	}
 	return strings.Trim(string(b), " ")
 }
@@ -53,12 +65,47 @@ func LayerUnquote(s string) string {
 // LayerPart is one part of a `shadows:` or `extends:` value.
 type LayerPart struct{ File, Anchor string }
 
+// fileNamed is false for a file's name with a tab, a line end or a NUL, at which the shell cuts it: it names no file.
+func (p LayerPart) fileNamed() bool { return !strings.ContainsAny(p.File, "\t\n\x00") }
+
+// layerUnescape is a text as awk takes one from its command line (`-v`), by the awk of macOS: an escape is the byte it
+// stands for, and a backslash before any other character is gone. One digit to three are octal, 8 and 9 counted on.
+// awk ends the text at a NUL; here it stays in, for the caller to refuse.
+func layerUnescape(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i == len(s)-1 {
+			b = append(b, s[i])
+			continue
+		}
+		i++
+		if at := strings.IndexByte("abfnrtv", s[i]); at >= 0 {
+			b = append(b, "\a\b\f\n\r\t\v"[at])
+			continue
+		}
+		if !base.IsDigitC(s[i]) {
+			b = append(b, s[i])
+			continue
+		}
+		n := int(s[i] - '0')
+		for more := 0; more < 2 && i+1 < len(s) && base.IsDigitC(s[i+1]); more++ {
+			i++
+			n = 8*n + int(s[i]-'0')
+		}
+		b = append(b, byte(n))
+	}
+	return string(b)
+}
+
 // LayerShadowParts reads "file#anchor, #anchor, file#anchor": a part that names no file has the last one named
-// before it, and none when there is none.
+// before it, and none when there is none. The value's escapes are read first, as the shell reads them.
 func LayerShadowParts(value string) []LayerPart {
 	var out []LayerPart
 	last := ""
-	for _, part := range strings.Split(value, ",") {
+	for _, part := range strings.Split(layerUnescape(value), ",") {
 		if part = strings.Trim(part, " \t"); part == "" {
 			continue
 		}
@@ -74,17 +121,50 @@ func LayerShadowParts(value string) []LayerPart {
 type LayerArm int
 
 const (
-	LayerArmNone    LayerArm = iota // no heading, or one that an anchor with a tab does not name for sure
+	LayerArmNone    LayerArm = iota // no heading, or one that the anchor does not name for sure
 	LayerArmForward                 // a heading holds the anchor
 	LayerArmReverse                 // the anchor holds a heading, so it would stand for that whole section
 )
 
 var layerAnyHead = regexp.MustCompile(`^#{2,6}[ \t]+`)
 
-// LayerAnchorArm says how an anchor meets the headings of a text, and for a reverse one which heading. An anchor with
-// a tab is never forward: the shell ends an `extends:` at the tab, and what is before it may name nothing.
+// LayerAnchorArm says how an anchor meets the headings of a text, and for a reverse one which heading. The anchor is a
+// LayerPart's; its escapes are read a second time, as the shell reads them.
+//
+// The Kelvin sign and the dotted capital I are separators to the shell in the C locale and the letters k and i in
+// UTF-8: reverse in either reading is reverse, and forward takes the sign itself in the heading too. With a tab an anchor
+// is never forward, for the shell ends an `extends:` at the tab, and what is before it may name nothing; nor where an
+// escape made bytes that are not UTF-8. With a line end or a NUL, which end an anchor in the shell, it meets no heading.
 func LayerAnchorArm(anchor, text string) (arm LayerArm, heading string) {
-	want := LayerNorm(anchor)
+	plain := layerUnescape(anchor)
+	if strings.Contains(anchor, "\n") || strings.Contains(plain, "\x00") {
+		return LayerArmNone, ""
+	}
+	blank, named := layerArmRead(plain, text, layerSignsBlank)
+	letter, other := layerArmRead(plain, text, layerSignsLetter)
+	exact, _ := layerArmRead(plain, text, func(s string) string { return s })
+	switch {
+	case blank == LayerArmReverse:
+		return blank, named
+	case letter == LayerArmReverse:
+		return letter, other
+	case blank == LayerArmForward && exact == LayerArmForward && !strings.Contains(anchor, "\t") && utf8.ValidString(plain):
+		return LayerArmForward, ""
+	}
+	return LayerArmNone, ""
+}
+
+func layerSignsBlank(s string) string {
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || strings.ContainsRune(layerSigns, r) }), " ")
+}
+
+func layerSignsLetter(s string) string {
+	return strings.NewReplacer(layerSigns[:1], "k", layerSigns[1:], "i").Replace(s)
+}
+
+// layerArmRead is the arm the shell gives an anchor in one reading of the two signs.
+func layerArmRead(anchor, text string, read func(string) string) (arm LayerArm, heading string) {
+	want := read(layerMarks(anchor))
 	if want == "" {
 		return LayerArmNone, ""
 	}
@@ -93,11 +173,8 @@ func LayerAnchorArm(anchor, text string) (arm LayerArm, heading string) {
 		if m == "" {
 			continue
 		}
-		h := LayerNorm(l[len(m):])
-		if h != "" && strings.Contains(h, want) {
-			if strings.Contains(anchor, "\t") {
-				return LayerArmNone, ""
-			}
+		h := read(layerMarks(l[len(m):]))
+		if strings.Contains(h, want) {
 			return LayerArmForward, ""
 		}
 		// a heading of three letters is in almost any anchor

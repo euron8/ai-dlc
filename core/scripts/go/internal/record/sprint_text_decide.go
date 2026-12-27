@@ -31,9 +31,10 @@ type SprintEntry struct {
 	DeferredMisindent string
 }
 
-// SprintHousekeeping is one close block.
+// SprintHousekeeping is one close block. A block whose number cannot be read is no sprint's: its Sprint is -1, and
+// the file is read all the same.
 type SprintHousekeeping struct {
-	Sprint int               // of no meaning in a file whose NumberErr is set
+	Sprint int               // -1 when the key's number cannot be read
 	Line   int               // the key's line, from 1
 	Fields map[string]string // envelope_status, closure_evidence, closed_at, retro_doc: unquoted
 }
@@ -44,7 +45,7 @@ type SprintFile struct {
 	Text         string // the same with every line ending folded to a line feed, for reading only
 	HasSprint    bool   // the key is there, its number read or not
 	Sprint       int    // of no meaning when NumberErr is set
-	NumberErr    error  // a sprint number of the file that cannot be held: the file answers nothing
+	NumberErr    error  // the number of the file's `sprint:` that cannot be held: the file answers nothing
 	HasStatus    bool
 	Status       string
 	Top          map[string]string // every column-0 `key: value` scalar, first occurrence, unquoted
@@ -212,8 +213,8 @@ var (
 	sprintHouseField  = regexp.MustCompile(`^[ \t]+([A-Za-z_][A-Za-z0-9_]*):[ \t]*(.*?)[ \t]*$`)
 )
 
-// sprintParsed reads one status file's bytes for a reader that answers from them: a number in it that cannot
-// be read is a refusal naming the file.
+// sprintParsed reads one status file's bytes for a reader that answers from them: a `sprint:` whose
+// number cannot be read is a refusal naming the file.
 func sprintParsed(s *SprintSchema, raw []byte, at string) (SprintFile, error) {
 	f := sprintParseFile(s, raw)
 	if f.NumberErr != nil {
@@ -232,8 +233,8 @@ func sprintParseFile(s *SprintSchema, raw []byte) SprintFile {
 		if m := s.HouseRE.FindStringSubmatch(ln); m != nil {
 			h := SprintHousekeeping{Line: i + 1, Fields: map[string]string{}}
 			var err error
-			if h.Sprint, err = sprintNumber(m[1]); err != nil && f.NumberErr == nil {
-				f.NumberErr = fmt.Errorf("line %d, a housekeeping block: %w", i+1, err)
+			if h.Sprint, err = sprintNumber(m[1]); err != nil {
+				h.Sprint = -1
 			}
 			// The block is the key line and every blank or indented line under it.
 			for i+1 < len(lines) && (lines[i+1] == "" || lines[i+1][0] == ' ' || lines[i+1][0] == '\t') {

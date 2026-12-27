@@ -249,6 +249,8 @@ func TestMergeGate3PersistRefuses(t *testing.T) {
 	hook := filepath.Join(f.w.Root, ".git", "hooks", "pre-commit")
 	mergeRecordPut(t, hook, "#!/bin/bash\necho the hook says no >&2\necho more >&2\nexit 1\n")
 	want("the project's hook refuses", "refused", "none", "PERSIST-REFUSED: commit failed: the hook says no\n"+f.next(""))
+	mergeRecordPut(t, hook, "#!/bin/bash\n(sleep 3; echo the hook says no, late >&2) &\nexit 1\n")
+	want("what the hook left prints late", "refused", "none", "PERSIST-REFUSED: commit failed: the hook says no, late\n"+f.next(""))
 	os.Remove(hook)
 
 	f.plan("1.1-g1-p1", f.pin, "1")

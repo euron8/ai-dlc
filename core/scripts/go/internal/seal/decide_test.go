@@ -223,7 +223,6 @@ func TestRowDecisions(t *testing.T) {
 		seal(ActorAgent, "1", "/other", at("2030-01-01T00:00:02Z")),
 		seal(ActorSession, "1", root, at("2030-01-03T00:00:00Z")),
 		seal(ActorAgent, "1", "", at("2030-01-02T00:00:00Z")),
-		`{"kind":"content-seal","actor":"agent","path":"q","ts":5}`+"\n",
 	)
 	if got, ok := firstToolTime(rows, root); !ok || got != "2030-01-02T00:00:00Z" {
 		t.Errorf("first tool time %q %v", got, ok)
@@ -477,27 +476,31 @@ func TestReviewJudge(t *testing.T) {
 	}
 }
 
-// A root that is no string is some other tree's, not "no tree": it never stands in for this tree's row.
+// A root that is absent, empty, null or false names no tree, so its row is this tree's. One of any other kind but
+// text cannot be read (rowFault), and no question is asked of its row.
 func TestRootKinds(t *testing.T) {
 	const p, root = "st/" + tPlan + "/s3/shards/a-p1/x.md", "/r"
 	here := tSeal(record.ArtifactSeal{TS: "2030-01-02T03:04:05Z", Path: p, Actor: ActorSession, Root: root, Tool: "Edit", SHA256: "aa"})
 	odd := func(rootJSON string) string {
 		return `{"v":1,"kind":"content-seal","ts":"2030-01-01T00:00:00Z","path":"` + p + `","actor":"agent","agent_id":"a0123456789abcdef","tool":"Write"` + rootJSON + `,"sha256":"bb"}` + "\n"
 	}
+	for _, rootJSON := range []string{`,"root":5`, `,"root":0`, `,"root":[]`, `,"root":{}`, `,"root":true`} {
+		if why := rowFault(tRows(t, odd(rootJSON))[0]); !strings.Contains(why, "a root that is no text") {
+			t.Errorf("root %q: %q", rootJSON, why)
+		}
+	}
 	for rootJSON, counts := range map[string]bool{
 		``:              true, // no root at all
 		`,"root":""`:    true,
 		`,"root":null`:  true,
 		`,"root":false`: true,
-		`,"root":5`:     false,
-		`,"root":0`:     false,
-		`,"root":[]`:    false,
-		`,"root":{}`:    false,
-		`,"root":true`:  false,
 		`,"root":"/x"`:  false,
 		`,"root":"/r"`:  true,
 	} {
 		rows := tRows(t, here, odd(rootJSON))
+		if why := rowFault(rows[0]) + rowFault(rows[1]); why != "" {
+			t.Errorf("root %q: %q", rootJSON, why)
+		}
 		want := "aa"
 		if counts {
 			want = "bb"

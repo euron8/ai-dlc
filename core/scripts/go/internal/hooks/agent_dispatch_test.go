@@ -371,6 +371,7 @@ func agentTestCases() []agentTestCase {
 		{name: "in the foreground", in: agentTestWith(agentTestCall("qa", ""), "run_in_background", false), row: `"role":"qa"`},
 		{name: "by a teammate", in: agentTestCall("qa", ""), agent: "a1", row: `"parent_agent_id":"a1"`},
 		{name: "in an update", in: agentTestCall("qa", ""), files: lead(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"ai-dlc-update"}}]}}`), row: `"role":"qa"`},
+		{name: "in a run, an update named behind a bad byte", in: agentTestCall("qa", ""), files: lead("\xff" + `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"ai-dlc-update"}}]}}`), deny: "carries no `Deliverable: <path>` line"},
 		{name: "in a project whose lead writes rows", in: agentTestCall("qa", ""), files: map[string]string{agentStepsDir[1:] + agentProceduresDoc: "x\n"}, row: `"role":"qa"`},
 		{name: "without a run", in: agentTestCall("qa", ""), files: map[string]string{agentTestState + record.SnapshotName: "-"}, row: `"sprint":null`},
 	}

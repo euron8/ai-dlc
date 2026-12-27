@@ -226,6 +226,7 @@ func TestOperAckRouter(t *testing.T) {
 		{"plain", "Write", "", []string{operAckHello}, false},
 		{"updater", "Write", "", []string{operAckTyped, operAckTypedUp}, false},
 		{"updater, then pipeline", "Write", "", []string{operAckTypedUp, operAckTyped}, true},
+		{"updater behind a bad byte", "Write", "", []string{operAckTyped, "\xff" + operAckTypedUp}, true},
 		{"dispatch", "Agent", "", []string{operAckTyped}, false},
 		{"skill", "Skill", "", []string{operAckTyped}, false},
 	} {
