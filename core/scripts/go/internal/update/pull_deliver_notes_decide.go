@@ -1,0 +1,343 @@
+package update
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
+)
+
+// The notes deliver makes for the commit and the pull request, the commit's message, and the rows it adds to the decisions.
+
+const pullNoSnapshotNote = "NOTE deliver-no-snapshot no dirty snapshot is recorded for this theirs (an apply begun under an earlier engine); every changed path is committed"
+
+// pullOwedLeft is the changed files left out of the commit that the project's record of owed derivations lists for this pull.
+func pullOwedLeft(owed []record.OwedRow, now, take []pullStatusRow, theirs string) []string {
+	is := map[string]bool{}
+	for _, r := range owed {
+		if r.Kind == record.OwedKindOwed && pullRangeEnds(r.Range, theirs) {
+			is[r.Key[:strings.LastIndexByte(r.Key, ':')]] = true
+		}
+	}
+	var out []string
+	taken, seen := pullPaths(take), map[string]bool{}
+	for _, r := range now {
+		if is[r.Path] && !taken[r.Path] && !seen[r.Path] {
+			seen[r.Path] = true
+			out = append(out, r.Path)
+		}
+	}
+	return out
+}
+
+// pullRangeEnds: the range ends in this commit, or in seven or more of the first digits of its id.
+func pullRangeEnds(r, theirs string) bool {
+	if i := strings.LastIndex(r, ".."); i >= 0 {
+		r = r[i+2:]
+	}
+	r = base.LowerASCII(r)
+	return len(r) >= 7 && strings.HasPrefix(theirs, r)
+}
+
+func pullOwedLeftNote(files []string, list string) string {
+	return fmt.Sprintf("NOTE deliver-state-skipped %d changed path(s) listed as an owed derivation of this pull are left out of this commit; review each and commit what belongs in the update yourself (full list: %s)", len(files), list)
+}
+
+// pullAgentsLeft is the tracked agent definitions that were changed when the pull began and that the commit leaves out.
+func pullAgentsLeft(snap pullSnapshot, now, take []pullStatusRow) []pullStatusRow {
+	if snap.Version != "2" {
+		return nil
+	}
+	was, taken, seen := map[string]pullStatusRow{}, pullPaths(take), map[string]bool{}
+	for _, r := range snap.Rows {
+		was[r.Path] = r
+	}
+	var out []pullStatusRow
+	for _, r := range now {
+		name, in := strings.CutPrefix(r.Path, ".claude/agents/")
+		if before, there := was[r.Path]; in && there && len(name) > len(".md") && strings.HasSuffix(name, ".md") && !strings.Contains(name, "/") &&
+			r.Index != "-" && !taken[r.Path] && !seen[r.Path] {
+			seen[r.Path] = true
+			out = append(out, before)
+		}
+	}
+	return out
+}
+
+func pullAgentsNote(files []string) string {
+	var shown, quoted []string
+	for _, f := range files {
+		shown, quoted = append(shown, base.ShownName(f)), append(quoted, nextQuote(f))
+	}
+	return "NOTE deliver-agents-uncommitted " + strings.Join(shown, " ") + " already modified when the pull began and changed since, so this commit leaves it out and the push can carry a stale definition; `git add -- " +
+		strings.Join(quoted, " ") + "` and re-run deliver to commit them whole, your own edit included."
+}
+
+// pullSomeNames is the names one line has room for, and how many more there are.
+func pullSomeNames(files []string) string {
+	shown, n := "", 0
+	for _, f := range files {
+		if f = base.ShownName(f); len(shown)+len(f)+2 > pullPathsMax {
+			continue
+		}
+		if n++; shown != "" {
+			shown += ", "
+		}
+		shown += f
+	}
+	if n < len(files) {
+		shown += fmt.Sprintf(" +%d more", len(files)-n)
+	}
+	return shown
+}
+
+func pullIgnoredLeftNote(files []string, list string) string {
+	return fmt.Sprintf("NOTE deliver-ignored-untracked %d untracked path(s) ignored when the pull began and no longer ignored are left out of this commit as yours: %s (full list: %s)", len(files), pullSomeNames(files), list)
+}
+
+// pullAgainstRelease is where the commit tree, made on head, holds something else than the release ships. none: core files it does not hold.
+// other: those it holds otherwise, which may be git's own form of the same file. modes: files that it gives a mode which is not the release's
+// and not what head has; of a new file of the project nobody can tell.
+func pullAgainstRelease(ships map[string]applySide, head, tree map[string]pullEntry) (none, other, modes []string) {
+	for path, want := range ships {
+		if is, there := tree[path]; !there {
+			none = append(none, path)
+		} else if is.Blob != want.Blob || is.Mode != "100"+want.Mode {
+			other = append(other, path)
+		}
+	}
+	for path, is := range tree {
+		was, want := head[path].Mode, head[path].Mode
+		if s, ok := ships[path]; ok {
+			want = "100" + s.Mode
+		}
+		if is.plain() && want != "" && is.Mode != was && is.Mode != want {
+			modes = append(modes, path)
+		}
+	}
+	for _, l := range [][]string{none, other, modes} {
+		sort.Strings(l)
+	}
+	return none, other, modes
+}
+
+func pullLacksNote(files []string, list string) string {
+	return fmt.Sprintf("NOTE deliver-not-in-commit %d file(s) are on disk as the release ships them, and the update's commit does not hold them so, because they were staged, taken out of git's index or ignored: %s (full list: %s). `git add -f -- <path>` and then `git commit -- <path>` on this branch put one in", len(files), pullSomeNames(files), list)
+}
+
+func pullKeepsNote(files []string, list string) string {
+	return fmt.Sprintf("NOTE deliver-not-removed %d file(s) that the release takes away are not on disk, and the update's commit still holds them, because the update did not remove them: %s (full list: %s). `git commit -- <path>` on this branch takes one out", len(files), pullSomeNames(files), list)
+}
+
+func pullModeNote(path string) string {
+	return "NOTE deliver-mode " + base.ShownName(path) + ": the update's commit gives it a mode that no release asked for"
+}
+
+func pullDroppedNote(d pullDropped) string {
+	return "NOTE hard-remedies-dropped " + base.ShownName(d.Path) + " " + d.Why
+}
+
+// pullRetakenIn is what the commit holds, for the notes on the files a step took as the pull's own.
+type pullRetakenIn struct {
+	Same, Take, Now, Changed map[string]bool
+	Apart                    []pullEntry
+}
+
+// pullRetakenNotes: one note for each such file, by what the commit takes of it.
+func pullRetakenNotes(rows []pullRerecorded, in pullRetakenIn) []string {
+	split := map[string]bool{}
+	for _, e := range in.Apart {
+		split[e.Path] = true
+	}
+	var out []string
+	for _, r := range rows {
+		step := "pull " + r.Step
+		if r.Step == "" {
+			step = PullRecordVerb
+		}
+		start := "NOTE pull-writes-rerecorded " + base.ShownName(r.Path) + " "
+		left := in.Same[r.Path] || !in.Take[r.Path] && in.Now[r.Path]
+		switch {
+		case left:
+			out = append(out, start+"re-recorded by "+step+"; nothing of it is in this commit")
+		case !in.Take[r.Path] || !split[r.Path] && !in.Changed[r.Path]:
+			out = append(out, start+"re-recorded by "+step+"; nothing of it is in this commit, because git shows no change to it (an edit made in it is in an earlier commit)")
+		case r.Step == "":
+			out = append(out, start+"re-recorded by "+step+" at the operator's request; your change to it is in this commit")
+		default:
+			out = append(out, start+"absorbed by "+step+", which re-recorded it as the pull's own; changed between driver steps (a WORKLIST or step-7 edit, or yours); now in this commit")
+		}
+	}
+	return out
+}
+
+// pullVersionSaid is a release's VERSION as the subject names it, or the commit when it holds no plain word.
+func pullVersionSaid(text []byte, commit string) string {
+	v := base.TrimSpaceC(string(text))
+	if !pullPlainWord(v) {
+		return commit
+	}
+	return v
+}
+
+func pullDeliverSubject(from, to string) string {
+	return "chore(ai-dlc-update): reconcile distribution " + from + " → " + to
+}
+
+// pullDeliverMessage is the commit's message. Rows are the lines of the pull's runs, notes the NOTE lines of the runs and of deliver.
+func pullDeliverMessage(subject string, rows []string, decisions []byte, before int, notes []string) ([]byte, error) {
+	resolved := map[string]bool{}
+	for _, l := range rows {
+		if strings.HasPrefix(l, ApplyResolved+"\t") {
+			resolved[l] = true
+		}
+	}
+	answered := 0
+	for _, l := range strings.Split(string(decisions), "\n") {
+		if d, ok := ApplyDecisionParse(l); ok && d.Decider == "operator" {
+			answered++
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\nBuckets applied: %d. Conflicts adjudicated (hook-recorded answers): %d.\nOverrides resolved before the first apply: %d.\nLog: %s\n",
+		subject, len(resolved), answered, before, ReportRel)
+	if len(notes) > 0 {
+		b.WriteString("\nNOTE rows:\n")
+		for _, n := range notes {
+			b.WriteString(strings.ReplaceAll(n, "\t", " ") + "\n")
+		}
+	}
+	if strings.IndexByte(b.String(), 0) >= 0 {
+		return nil, fmt.Errorf("the commit's message would hold a NUL byte")
+	}
+	return []byte(b.String()), nil
+}
+
+const (
+	pullAdjudication = "layer-adjudication"
+	pullApproved     = "merge-preapproved"
+)
+
+// pullOwedIDs is the id of the work each line of the register leaves owed, "" for none, a line for each record that
+// classifyLayerRegister gives.
+func pullOwedIDs(register string) []string {
+	var out []string
+	for _, l := range strings.Split(register, "\n") {
+		if base.TrimSpaceC(l) == "" {
+			continue
+		}
+		var m, owed map[string]json.RawMessage
+		id := ""
+		if json.Unmarshal([]byte(l), &m) == nil && json.Unmarshal(m["owed"], &owed) == nil && json.Unmarshal(owed["id"], &id) != nil {
+			id = string(owed["id"]) // a number
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+// pullAdjudications is a decision row for each line of the register that a verdict of this pull rests on.
+func pullAdjudications(open []ClassifySubject, register []classifyLayerRecord, owed []string) []ApplyDecision {
+	of := map[string]bool{}
+	for _, s := range open {
+		of[s.Digest] = s.Digest != ""
+	}
+	clean := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ", "\x00", " ").Replace
+	var out []ApplyDecision
+	for i, r := range register {
+		if !of[r.Digest] {
+			continue
+		}
+		why := "register " + r.Clause + ": " + r.Reason + " [read entry_line: " + r.EntryLine + " | core_line: " + r.CoreLine + "]"
+		if owed[i] != "" {
+			why += " [owed " + owed[i] + "]"
+		}
+		out = append(out, ApplyDecision{Kind: pullAdjudication, Path: clean(r.Entry), Digest: r.Digest, Decider: "model", Verdict: clean(r.Verdict), Evidence: clean(why)})
+	}
+	return out
+}
+
+// pullDeliverDecisions is the decisions file with the rows rendered from the register, and one row of the operator's approval when there is
+// one and none otherwise. A verdict the model wrote itself goes where the register gives that digest. The same
+// facts give the same bytes again.
+func pullDeliverDecisions(text []byte, rendered []ApplyDecision, approval *ApplyDecision) ([]byte, error) {
+	if _, err := pullDecisionPaths(text); err != nil {
+		return nil, err
+	}
+	is, of := map[string]bool{}, map[string]bool{}
+	for _, d := range rendered {
+		l, err := ApplyDecisionLine(d)
+		if err != nil {
+			return nil, err
+		}
+		is[l], of[d.Digest] = true, true
+	}
+	approved := ""
+	if approval != nil {
+		var err error
+		if approved, err = ApplyDecisionLine(*approval); err != nil {
+			return nil, err
+		}
+	}
+	var out strings.Builder
+	found := false
+	for _, l := range strings.SplitAfter(string(text), "\n") {
+		row := strings.TrimSuffix(l, "\n")
+		d, _ := ApplyDecisionParse(row)
+		switch {
+		case d.Kind == pullApproved && (row != approved || found):
+			continue
+		case d.Kind == pullApproved:
+			found = true
+		case d.Kind == pullAdjudication && d.Decider == "model" && of[d.Digest] && !is[row]:
+			continue
+		}
+		out.WriteString(l)
+	}
+	add := rendered
+	if approval != nil {
+		add = append(append([]ApplyDecision(nil), rendered...), *approval)
+	}
+	if len(add) == 0 {
+		return []byte(out.String()), nil
+	}
+	return pullDecisionsAdd([]byte(out.String()), add)
+}
+
+// pullBmad is what deliver does about the project's BMAD manifest.
+type pullBmad struct {
+	Note              string
+	Tell, Stop, Write bool // tell the findings; stop the step; record the manifest as checked
+}
+
+// pullBmadDecide: rec is the manifest of the last check, "" for none, now the one there; exit and said are the check's. The first check has
+// nothing to compare with, so its findings are told and stop nothing.
+func pullBmadDecide(rec, now string, exit int, said string) pullBmad {
+	switch {
+	case rec == now:
+		return pullBmad{Note: "NOTE bmad-probe unchanged"}
+	case exit != 0 && exit != 1:
+		return pullBmad{Note: strings.TrimRight(fmt.Sprintf("NOTE bmad-probe SKIP rc=%d %s", exit, strings.ReplaceAll(said, "\t", " ")), " ")}
+	case rec == "":
+		return pullBmad{Note: fmt.Sprintf("NOTE bmad-probe no-baseline rc=%d", exit), Tell: exit == 1, Write: true}
+	case exit == 1:
+		return pullBmad{Tell: true, Stop: true}
+	}
+	return pullBmad{Note: "NOTE bmad-probe pass", Write: true}
+}
+
+const pullBmadWords = "the BMAD manifest changed and an invocation the rulebook makes no longer resolves (see the lines above). Run npx bmad-method install, or revert the BMAD change, then run deliver again."
+
+func pullBmadParse(text []byte) (string, error) {
+	h, lines, err := pullRecordSplit(text, pullBmadWord)
+	if err != nil {
+		return "", err
+	}
+	if h.Version != "1" || len(h.Rest) != 1 || !pullIsID(h.Rest[0]) || len(lines) != 0 {
+		return "", fmt.Errorf("it is not one %s line", pullBmadWord)
+	}
+	return h.Rest[0], nil
+}

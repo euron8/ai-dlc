@@ -1,0 +1,540 @@
+package update
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"ai-dlc/internal/base"
+)
+
+// The commit of a deliver, what it leaves recorded, and the push and pull request after it.
+
+const pullHookedWhat = "deliver-hook-changed"
+
+func (d *pullDelivery) commitFile() string { return pullCommitAt(d.GitDir, d.pair.theirs) }
+
+// pullCommitAt is a file for each release: the delivery of one does not end the stop of another's commit.
+func pullCommitAt(gitDir, theirs string) string {
+	return pullRunsFile(gitDir, "deliver-commit."+theirs)
+}
+
+// stillHooked stops the step while the branch holds a commit into which a hook of the project put an edit of the operator's.
+func (d *pullDelivery) stillHooked() error {
+	text, there, err := pullReadThere(d.W, d.commitFile())
+	if err != nil {
+		return pullUnknown("deliver-records", err)
+	}
+	if !there {
+		return nil
+	}
+	r, err := pullCommitParse(text)
+	if err != nil {
+		return pullUnknown("deliver-records", fmt.Errorf("%s: %w", d.commitFile(), err))
+	}
+	if r.Theirs != d.pair.theirs {
+		return nil // another pull's: nothing it says is of this one's commit
+	}
+	d.record = r
+	if d.hooked, err = pullHookedNow(d.Proj, r); err != nil {
+		return pullUnknown("deliver-hook-check", fmt.Errorf("what a commit hook of this project added to the update's commit could not be told (%s): %w", d.commitFile(), err))
+	}
+	return d.hookedStop()
+}
+
+// pullHookedNow looks for the commit that was made on the record's, and at what is in it now: it may have been amended, rebased,
+// or squashed into the one below, so the record's commit need not be in the branch.
+func pullHookedNow(p Proj, r pullCommitRecord) (pullHooked, error) {
+	out := p.Git([]byte(r.Head+"\n"), "cat-file", "--batch-check=%(objecttype)")
+	if out.Err != nil || out.Exit != 0 {
+		return pullHooked{}, pullGitFailed("cat-file", out)
+	}
+	if string(out.Stdout) != "commit\n" {
+		return pullHooked{}, nil // the project no longer holds it, so it is not in the branch
+	}
+	out = p.Git(nil, "rev-list", "--first-parent", "--reverse", "--parents", r.Head+"..HEAD")
+	if out.Err != nil || out.Exit != 0 {
+		return pullHooked{}, pullGitFailed("rev-list", out)
+	}
+	wanted, err := pullDiffer(p, r.Head, r.Tree)
+	if err != nil {
+		return pullHooked{}, err
+	}
+	// No commit: none was made, or it was taken back. After a rebase others stand before it.
+	var found pullHooked
+	for _, l := range strings.Split(strings.TrimSuffix(string(out.Stdout), "\n"), "\n") {
+		ids := strings.Split(l, " ")
+		if ids[0] == "" {
+			break
+		}
+		before := r.Head
+		if len(ids) > 1 {
+			before = ids[1]
+		}
+		changed, err := pullDiffer(p, before, ids[0])
+		if err != nil {
+			return pullHooked{}, err
+		}
+		differ, err := pullDiffer(p, r.Tree, ids[0])
+		if err != nil {
+			return pullHooked{}, err
+		}
+		h, whole := pullHookedOf(ids[0], wanted, changed, differ, r.Mine)
+		h.Before = before
+		if whole || len(h.Paths) > 0 {
+			return h, nil
+		}
+		if found.Commit == "" {
+			found = h
+		}
+	}
+	return found, nil
+}
+
+// hookedStop is nil when a hook added nothing of the operator's, or the operator named every such file with --whole.
+func (d *pullDelivery) hookedStop() error {
+	named := pullSet(d.ask.Whole)
+	var left []string
+	for _, p := range d.hooked.Paths {
+		if !named[p] {
+			left = append(left, p)
+		}
+	}
+	if len(left) == 0 {
+		return nil
+	}
+	// What the hook changed on disk too is named after the commit is taken back, a file that was taken apart with it.
+	h := d.hooked
+	for _, r := range d.kept.Writes.Rows {
+		if !slices.Contains(h.Paths, r.Path) {
+			continue
+		}
+		held, err := pullHeld(d.Proj, r.Path)
+		if err != nil {
+			return pullUnknown("deliver-hook-check", err)
+		}
+		if held != r.Blob {
+			h.Others = append(slices.Clip(h.Others), r.Path)
+		}
+	}
+	return &pullRefused{What: pullHookedWhat, Exit: 1, Rows: pullHookedRows(left), Told: pullHookedWords(d.pair, d.ask.Whole, h, left)}
+}
+
+// settle finishes the index after the recorded commit: an earlier run may have ended between the two, and a commit hook may have added files
+// that no run staged. An entry that is no longer the one before the commit was staged by someone since: it is merged or kept, never
+// replaced.
+func (d *pullDelivery) settle() error {
+	fail := func(err error) error { return pullUnknown("deliver-index-reset", err) }
+	if d.hooked.Commit == "" {
+		return nil
+	}
+	head, err := pullHeadCommit(d.Proj)
+	if err != nil {
+		return fail(err)
+	}
+	var s pullStaged
+	if s.old, err = pullTree(d.Proj, d.hooked.Before); err != nil {
+		return fail(err)
+	}
+	if s.paths, err = pullDiffer(d.Proj, d.hooked.Before, d.hooked.Commit); err != nil {
+		return fail(err)
+	}
+	s.apart = pullSet(s.paths)
+	notes, err := pullSettleIndex(d.Proj, s, head)
+	if err != nil {
+		return fail(err)
+	}
+	d.settled = notes
+	return nil
+}
+
+// agentNow: the definition is one the program renders, and it is neither what it was when the pull began nor what the index held then.
+func (d *pullDelivery) agentNow(was pullStatusRow) (bool, error) {
+	id, err := pullHeld(d.Proj, was.Path)
+	if err != nil || !pullIsID(id) || id == was.Work || id == was.Index {
+		return false, err
+	}
+	text, _, err := d.Proj.Read(was.Path)
+	return err == nil && bytes.Contains(text, []byte(pullAgentStart)), err
+}
+
+// commit selects anew, now that the step's own files are written, and commits what belongs to the pull. An error is a *pullRefused.
+func (d *pullDelivery) commit() error {
+	p := d.Proj
+	g, err := d.gather()
+	if err != nil {
+		return err
+	}
+	m, notes, err := d.pick(g)
+	if err != nil {
+		return err
+	}
+	if !g.Begun {
+		fmt.Fprintln(d.W.Stdout, pullNoSnapshotNote)
+	}
+	d.note(notes...)
+	d.note(d.settled...)
+	for _, path := range d.hooked.Paths {
+		d.note(pullWholeNote(path))
+	}
+	if d.kept.DroppedFor == d.pair.theirs {
+		for _, r := range d.kept.Dropped {
+			d.note(pullDroppedNote(r))
+		}
+	}
+	before, err := d.overrideNotes(g, m)
+	if err != nil {
+		return pullUnknown("deliver-overrides", err)
+	}
+	s, err := pullStage(p, d.Dir, g.Selected.Take, m.Entries)
+	if err != nil {
+		return pullUnknown("deliver-stage", err)
+	}
+	if err := errors.Join(d.goneNotes(g, s), d.releaseNotes(s)); err != nil {
+		return pullUnknown("deliver-stage", err)
+	}
+	if d.kept.RetakenFor == d.pair.theirs {
+		d.note(pullRetakenNotes(d.kept.Retaken, pullRetakenIn{Same: m.Same, Take: pullPaths(g.Selected.Take), Now: pullPaths(g.Now), Changed: s.Changed, Apart: m.Entries})...)
+	}
+	message, err := d.message(before)
+	if err != nil {
+		return pullUnknown("deliver-message", err)
+	}
+	if len(s.Changed) > 0 {
+		rec := pullCommitRecord{Theirs: d.pair.theirs, Head: s.Head, Tree: s.Tree, Mine: pullMine(m.Entries, g.Now, g.Selected.Take)}
+		if err := d.W.FS.WriteFile(d.commitFile(), pullCommitFormat(rec), 0o644); err != nil {
+			return pullUnknown("deliver-records", err)
+		}
+	}
+	done, failed := pullCommit(p, s, message)
+	if len(done.Said) > 0 {
+		if err := d.W.FS.WriteFile(d.Dir+"/commit.log", []byte(done.Said), 0o644); err != nil {
+			fmt.Fprintf(d.W.Stderr, "pull: what the commit printed could not be kept: %v\n", err)
+		}
+	}
+	if done.Commit == "" && failed != nil {
+		if err := d.W.FS.Remove(d.commitFile()); err != nil { // a commit the operator makes by hand is not to be taken for this one
+			failed = errors.Join(failed, err)
+		}
+		return pullUnknown("deliver-commit", failed)
+	}
+	d.note(done.Notes...)
+	for _, path := range done.LeftOut {
+		d.note("NOTE deliver-left-out " + base.ShownName(path) + ": a commit hook of this project took it out of the update's commit, or left it there as it was before")
+	}
+	if done.Commit != "" {
+		if err := d.stillHooked(); err != nil {
+			if failed != nil {
+				fmt.Fprintf(d.W.Stderr, "pull: the project's index was not settled after the commit: %v\n", failed)
+			}
+			return err
+		}
+		if failed == nil && len(d.hooked.Paths)+len(d.hooked.Others) > 0 {
+			if err := d.settle(); err != nil {
+				return err
+			}
+			for _, path := range d.hooked.Paths {
+				d.note(pullWholeNote(path))
+			}
+		}
+	}
+	if failed != nil {
+		return pullUnknown("deliver-index-reset", fmt.Errorf("the update is committed, and the project's index could not be settled after it. Run deliver again: %w", failed))
+	}
+	d.delivered()
+	return nil
+}
+
+// goneNotes tells of each removal in the commit s, whatever let it in, but for one that --whole names, or that a step recorded where the
+// steps tell of what they record: not of a state file, nor of an agent definition, nor without a snapshot. A file still on disk is told of in
+// any case: an ignored one that was taken out of the index, as the update itself advises. A rename's old name that is still there is passed
+// over, for on a disk that ignores case the new name answers for it.
+func (d *pullDelivery) goneNotes(g pullGathered, s pullStaged) error {
+	renamed := map[string]bool{}
+	for _, r := range g.Selected.Take {
+		renamed[r.Path] = renamed[r.Path] || strings.HasSuffix(r.Pair, "o")
+	}
+	known := pullSet(d.ask.Whole)
+	if d.kept.Writes.Theirs == d.pair.theirs && g.Begun && g.State != nil {
+		for _, r := range d.kept.Writes.Rows {
+			known[r.Path] = known[r.Path] || r.Blob == "-" && !strings.HasPrefix(r.Path, applyAgentsAt) && !pullUnder(r.Path, g.State)
+		}
+	}
+	for _, path := range s.Gone {
+		info, there, err := d.Proj.Lstat(path)
+		if err != nil {
+			return err
+		}
+		switch {
+		case there && !info.IsDir && !renamed[path]:
+			d.note("NOTE deliver-untracked " + base.ShownName(path) + " was taken out of git's index and is still on disk: the update commits its removal")
+		case there && !info.IsDir || known[path]:
+		default:
+			d.note("NOTE deliver-gone " + base.ShownName(path) + " is gone: the update commits its removal")
+		}
+	}
+	return nil
+}
+
+// releaseNotes holds the commit s against the release: a file that is on disk as the release ships it and not in the commit so, one that the
+// release takes away, that is gone from disk and that the commit holds, and a mode that is not the update's.
+func (d *pullDelivery) releaseNotes(s pullStaged) error {
+	ships, err := pullShips(d.W, d.pair)
+	if err != nil {
+		return err
+	}
+	tree, err := pullTree(d.Proj, s.Tree)
+	if err != nil {
+		return err
+	}
+	none, other, modes := pullAgainstRelease(ships, s.old, tree)
+	// Most files that the commit holds otherwise are the project's own versions: they are not on disk as shipped, and git is not asked.
+	asShipped := func(files []string) (same []string, err error) {
+		for _, path := range files {
+			if is, err := pullAsShipped(d.Proj, ships, path); err != nil {
+				return nil, err
+			} else if is {
+				same = append(same, path)
+			}
+		}
+		return same, nil
+	}
+	if none, err = asShipped(none); err != nil {
+		return err
+	}
+	if other, err = asShipped(other); err != nil {
+		return err
+	}
+	var out []string
+	for _, path := range none {
+		below, err := pullBelowLink(d.Proj, path)
+		if err != nil {
+			return err
+		}
+		if !below { // else git holds the link, and nothing below it
+			out = append(out, path)
+		}
+	}
+	if len(other) > 0 {
+		// Git says which: it may store a file in another form than the disk has, its line ends or its mode.
+		differs, err := pullDiffersFrom(s.git(d.Proj, nil, pullDiffersArgs...))
+		if err != nil {
+			return err
+		}
+		out = append(out, slices.DeleteFunc(other, func(path string) bool { return !differs[path] })...)
+	}
+	if err := d.noteList("deliver.lacks", out, pullLacksNote); err != nil {
+		return err
+	}
+	before, err := pullShips(d.W, pullPair{dist: d.pair.dist, theirs: d.pair.from})
+	if err != nil {
+		return err
+	}
+	out = nil
+	for path := range before {
+		if _, ships := ships[path]; ships || tree[path].Mode == "" {
+			continue
+		}
+		if _, there, err := d.Proj.Lstat(path); err != nil {
+			return err
+		} else if !there {
+			out = append(out, path)
+		}
+	}
+	slices.Sort(out)
+	if err := d.noteList("deliver.keeps", out, pullKeepsNote); err != nil {
+		return err
+	}
+	for _, path := range modes {
+		// Git may give a new file a mode that the disk does not have (core.fileMode): that is not the operator's.
+		is, err := applyProjectSide(d.Proj, path)
+		if err != nil {
+			return err
+		}
+		if tree[path].Mode == "100"+is.Mode {
+			d.note(pullModeNote(path))
+		}
+	}
+	return nil
+}
+
+// noteList makes one note of the files, if there are any, and leaves the whole list in the run.
+func (d *pullDelivery) noteList(name string, files []string, note func([]string, string) string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	for _, path := range files {
+		b.WriteString(pullPathOut(path) + "\n")
+	}
+	if err := d.W.FS.WriteFile(d.Dir+"/"+name, []byte(b.String()), 0o644); err != nil {
+		return err
+	}
+	d.note(note(files, "ai-dlc-pull/"+d.Name+"/"+name+" under the git dir"))
+	return nil
+}
+
+// overrideNotes makes the notes on overrides and on the files the operator was asked about, and gives how many overrides that were
+// resolved before the first apply are in the update.
+func (d *pullDelivery) overrideNotes(g pullGathered, m pullMerged) (int, error) {
+	if !g.Begun {
+		return 0, nil
+	}
+	snap := d.kept.Snapshot
+	said, err := pullOverrideNotes(d.Proj, pullOverrideNotesIn{Base: d.pair.from, Theirs: d.pair.theirs, Snapshot: snap, Overrides: g.Overrides,
+		NewOverrides: g.Selected.NewOverrides, Merged: m.Entries, Now: g.Now, Take: g.Selected.Take})
+	if err != nil {
+		return 0, err
+	}
+	if len(said.Join) > 0 {
+		rows := append(append([]pullOverride(nil), g.Overrides.Side...), said.Join...)
+		path := pullRunsFile(d.GitDir, "dirty-snapshot.overrides")
+		if err := d.W.FS.WriteFile(path, pullOverridesFormat(pullOverridesRecord{Theirs: snap.Theirs, Run: snap.Run, Rows: rows}), 0o644); err != nil {
+			return 0, fmt.Errorf("%s could not be written: %w", path, err)
+		}
+	}
+	d.note(said.Notes...)
+	asks, err := KeyLedgerRead(d.Proj)
+	if err != nil {
+		return 0, err
+	}
+	d.note(pullAskedNotes(asks, m.Same, said.Noted)...)
+	return said.Before, nil
+}
+
+func (d *pullDelivery) message(before int) ([]byte, error) {
+	from, _, err := pullRunsSnapshot(d.W, d.GitDir)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := pullRunLines(d.W, d.GitDir, from.Run)
+	if err != nil {
+		return nil, err
+	}
+	notes, err := pullNoteLines(d.W, d.GitDir)
+	if err != nil {
+		return nil, err
+	}
+	decisions, _, err := d.Proj.Read(KeyDecisionsRel)
+	if err != nil {
+		return nil, err
+	}
+	return pullDeliverMessage(d.subject, rows, decisions, before, append(notes, d.notes...))
+}
+
+// delivered records that the pull's writes are committed. A record that cannot be written stops nothing: the commit stands.
+func (d *pullDelivery) delivered() {
+	w, theirs := d.W, d.pair.theirs
+	tell := func(name, effect string, err error) {
+		if err != nil {
+			fmt.Fprintf(w.Stderr, "pull: %s could not be changed; %s: %v\n", pullRunsFile(d.GitDir, name), effect, err)
+		}
+	}
+	tell("pull-writes.delivered", "the next pull may read this delivered pull as unfinished", w.FS.WriteFile(pullRunsFile(d.GitDir, "pull-writes.delivered"), []byte(theirs+"\n"), 0o644))
+	tell("hard-remedies", "the next pull may judge this one's remedies again", w.FS.Remove(pullRunsFile(d.GitDir, "hard-remedies")))
+	if len(d.hooked.Paths) == 0 {
+		tell("deliver-commit."+theirs, "a later pull asks again what a hook added to this commit", w.FS.Remove(d.commitFile()))
+	}
+	if r := d.kept.Restarted; d.kept.HasRestarted && r.Theirs == theirs && !r.Delivered {
+		r.Delivered = true
+		text, err := pullRestartedFormat(r)
+		if err == nil {
+			err = w.FS.WriteFile(pullRunsFile(d.GitDir, "report-restarted"), text, 0o644)
+		}
+		tell("report-restarted", "a later pull to the same theirs may tell of its reports again", err)
+	}
+}
+
+// pullBodyLimit is the most bytes a pull request's body may have.
+const pullBodyLimit = 60000
+
+// publish renders the body, pushes, and edits or opens the pull request. The commit is made: every stop here says so, and
+// deliver run again comes back to this point.
+func (d *pullDelivery) publish() base.Result {
+	w := d.W
+	again := pullDeliverAgain(d.pair, d.ask.Whole)
+	body, err := d.calls.Body(w, d.notes...)
+	var full *pullBodyFull
+	if errors.As(err, &full) {
+		return d.stop(pullNo("deliver-pr-body-oversize", "%v The commit is made, and %s goes on from it.", full, again), "committed")
+	}
+	bodyFile := d.Dir + "/pr-body.md"
+	if err == nil {
+		err = w.FS.WriteFile(bodyFile, body, 0o644)
+	}
+	if err != nil {
+		return d.stop(pullUnknown("deliver-pr-body", fmt.Errorf("the update is committed and not pushed. Run deliver again: %w", err)), "")
+	}
+	if len(body) > pullBodyLimit {
+		return d.stop(pullNo("deliver-pr-body-oversize", "the body of the pull request is %d bytes after bounding, over %d; nothing was pushed. The commit is made, and a deliver run again passes over it: shorten the long rows of %s (or the report's region) and run %s",
+			len(body), pullBodyLimit, KeyDecisionsRel, again), "committed")
+	}
+	if !d.remote {
+		return d.stop(pullNo("deliver-no-remote", "the update is committed, and the project has no remote named origin to push it to. Add it and run %s", again), "committed")
+	}
+
+	// The project's own pre-push hook runs, however long it takes.
+	log := d.Dir + "/push.log"
+	ref := "refs/heads/" + d.branch
+	push := d.Proj.Run(base.Cmd{Argv: []string{"git", "push", "-u", "origin", ref + ":" + ref}, OutputFile: log})
+	switch {
+	case push.Err != nil:
+		return d.stop(pullUnknown("deliver-push", fmt.Errorf("the update is committed, and the push did not run. Run deliver again: %w", push.Err)), "")
+	case push.Exit != 0:
+		return d.pending("DECIDE push-red "+log, "push-red")
+	}
+
+	if d.open.Number != "" {
+		if _, ok := d.ghSays("pr", "edit", d.open.Number, "--body-file", bodyFile); !ok {
+			return d.pending("DECIDE pr-failed "+d.Dir+"/pr.err", "pr-failed")
+		}
+		return d.done(d.open.URL, "updated")
+	}
+	if d.cut == "" {
+		return d.pending(fmt.Sprintf("ASK base-confirm %s - No reflog line names the branch this one was cut from: which branch should the pull request merge into? Then: gh pr create --base <that branch> --head %s --title %s --body-file %s (premise: %s/logs/HEAD:1)",
+			base.ShownName(d.branch), nextQuote(d.branch), nextQuote(d.subject), nextQuote(bodyFile), d.GitDir), "base-confirm")
+	}
+	url, ok := d.ghSays("pr", "create", "--base", d.cut, "--head", d.branch, "--title", d.subject, "--body-file", bodyFile)
+	if !ok {
+		return d.pending("DECIDE pr-failed "+d.Dir+"/pr.err", "pr-failed")
+	}
+	if at := strings.LastIndexByte(url, '\n'); at >= 0 {
+		url = url[at+1:]
+	}
+	if !pullPlainWord(url) {
+		fmt.Fprintf(w.Stderr, "pull: gh opened a pull request and printed no address: %q\n", url)
+		return d.pending("DECIDE pr-failed "+d.Dir+"/pr.err", "pr-failed")
+	}
+	return d.done(url, "opened")
+}
+
+// ghSays runs gh and keeps what it wrote on its error stream in the run's pr.err.
+func (d *pullDelivery) ghSays(args ...string) (said string, ok bool) {
+	out := d.gh(args...)
+	told := out.Stderr
+	if out.Err != nil {
+		told = append(told, (out.Err.Error() + "\n")...)
+	}
+	if err := d.W.FS.WriteFile(d.Dir+"/pr.err", told, 0o644); err != nil {
+		fmt.Fprintf(d.W.Stderr, "pull: what gh printed could not be kept (%v): %s\n", err, told)
+	}
+	return strings.TrimRight(string(out.Stdout), "\r\n"), out.Err == nil && out.Exit == 0
+}
+
+// pending ends a step whose commit is made and that waits for the session or the operator.
+func (d *pullDelivery) pending(line, outcome string) base.Result {
+	fmt.Fprintln(d.W.Stdout, line)
+	return pullPending(d.W, "deliver", outcome)
+}
+
+func (d *pullDelivery) done(url, how string) base.Result {
+	if len(d.hooked.Paths) > 0 { // its edits are in the pull request now, as the operator asked
+		if err := d.W.FS.Remove(d.commitFile()); err != nil {
+			fmt.Fprintf(d.W.Stderr, "pull: %s could not be removed; a later pull may stop on it: %v\n", d.commitFile(), err)
+		}
+	}
+	fmt.Fprintf(d.W.Stdout, "DECIDE pr %s %s\n", url, how)
+	return base.Result{Values: map[string]string{"outcome": "delivered"}}
+}

@@ -19,6 +19,17 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1472.0] - 2026-12-27
+
+### The steps of an update can be run from Go; nothing calls them yet (BL-1476)
+
+- For a project with AI/DLC installed: an update delivers new Go files under `scripts/ai-dlc/go/`. No step, role, hook or setting names them, and an update still runs `pull.sh`. Apart from those files, nothing changes in what an update writes.
+- New verbs of `ai-dlc-update`, one for each form of `pull.sh`, for the session that runs an update: `pull resolve`, `gate`, `dry-run`, `apply`, `finish`, `merge`, `register-drift`, `record`, `deliver`, `pr-body`, `cut-from` and `merge-approval`. They work on the project they are started in and find the release themselves, so neither path is given any more.
+- Every exit is 0, 1 or 2. Exit 1 names something to settle: a line `REFUSED <what> rc=1`, or a last line `PENDING <form> <outcome>`. Exit 2 means that something could not be read, written or run, and names it. The next command is always printed whole.
+- `pull apply` does not start while a question to the operator is open, or while a push of the update's own program is unfinished. `pull deliver` commits what the update wrote and leaves your own edits in your working tree, also those in a file the update changed. A file of yours that was there before the update is taken only when you name it with `--whole`. A file you made, deleted, edited or staged after the update's last step stops it, by name. Until `pull apply` has begun to write, what you change between a question and its answer stays yours. A new file you make after that, between two of its steps, is taken as the update's, and the next step prints its name.
+- A step that is stopped, by a signal too, leaves a true record of what it wrote, and the same command then goes on from there.
+- A record an update left behind that cannot be read is exit 2 with its name, never taken for "not there". The backlog entry lists where these decide otherwise than `pull.sh`.
+
 ## [0.1471.0] - 2026-12-26
 
 ### `settings unmerge` takes back the keys a merge filled into a project's own role; nothing calls it yet (BL-1504)
