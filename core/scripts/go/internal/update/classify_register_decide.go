@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
-	"ai-dlc/internal/checks"
 )
 
 // The outcomes of ClassifyRegister. A dry run says ClassifyWouldRegister where a write says ClassifyRegisterDone.
@@ -230,11 +229,11 @@ func classifyRegisterAnchors(target string, changed []string, core []byte) (anch
 		words, _, _ := strings.Cut(h, ",")
 		anchors = append(anchors, words)
 	}
-	parts := checks.LayerShadowParts(classifyRegisterShadows(target, anchors))
+	parts := classifyLayerParts(classifyRegisterShadows(target, anchors))
 	for i, h := range changed {
 		if len(parts) != len(changed) || parts[i].File != target || strings.Contains(anchors[i], "\t") ||
-			classifySpanOf(core, parts[i].Anchor) != classifySpanOf(core, h) {
-			return anchors, fmt.Sprintf("the heading %q cannot be written as an anchor: a comma or a tab ends an anchor, and the words before it do not lead to this section. Give the section a plain heading, or take the edit upstream.", h)
+			classifySpanOf(core, classifyLayerSought(parts[i].Anchor)) != classifySpanOf(core, h) {
+			return anchors, fmt.Sprintf("the heading %q cannot be written as an anchor: a comma or a tab ends an anchor, a backslash takes the character after it along, and the words before it do not lead to this section. Give the section a plain heading, or take the edit upstream.", h)
 		}
 	}
 	return anchors, ""

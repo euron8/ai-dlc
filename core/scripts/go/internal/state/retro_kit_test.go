@@ -28,37 +28,12 @@ func retroNew(t *testing.T, opts ...basetest.Option) *retroKit {
 	t.Helper()
 	w, c := basetest.World(t, opts...)
 	home := t.TempDir() // no program a test starts sees the home or the temporary directory of whoever runs it
-	// Git's own maintenance goes on after the command that started it, and takes its lock file away while a test
-	// reads the repository. A -c argument would not reach the remote a push writes to.
-	config := filepath.Join(home, "gitconfig")
-	if err := os.WriteFile(config, []byte("[maintenance]\n\tauto = false\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	run := w.Run
 	w.Run = func(cmd base.Cmd) base.Out {
-		cmd.Env = append(append([]string{"HOME=" + home, "TMPDIR=" + home, "GIT_CONFIG_GLOBAL=" + config}, retroKitWho...), cmd.Env...)
+		cmd.Env = append(append([]string{"HOME=" + home, "TMPDIR=" + home}, retroKitWho...), cmd.Env...)
 		return run(cmd)
 	}
 	return &retroKit{t: t, w: w, c: c}
-}
-
-// No git of a test leaves maintenance running, in the project or in the remote a push writes to.
-func TestRetroKitStartsNoMaintenance(t *testing.T) {
-	k := landNew(t)
-	trace := filepath.Join(t.TempDir(), "trace")
-	for _, args := range [][]string{{"commit", "-q", "--allow-empty", "-m", "two"}, {"push", "-q", "origin", "HEAD:two"}} {
-		out := k.w.Run(base.Cmd{Dir: k.w.Root, Argv: append([]string{"git"}, args...), Env: []string{"GIT_TRACE=" + trace}})
-		if out.Err != nil || out.Exit != 0 {
-			t.Fatalf("git %v: exit %d %v\n%s", args, out.Exit, out.Err, out.Stderr)
-		}
-	}
-	data, err := os.ReadFile(trace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := string(data); !strings.Contains(s, "receive-pack") || strings.Contains(s, "maintenance run") {
-		t.Errorf("the trace of a commit and a push shows no push received, or maintenance started:\n%s", s)
-	}
 }
 
 // schema puts a shipped schema where the World's layout has it, and shipped any file of the core.

@@ -675,22 +675,49 @@ func (d *leadDesk) void(r *leadRelease) (string, error) {
 	return kept, nil
 }
 
-// landedAs is the commit of origin's main, as fetched, that holds the stamp's tree, "" when none does.
-func (d *leadDesk) landedAs(r *leadRelease, main string) (string, error) {
-	log, err := d.Main.lines("-c", "log.showSignature=false", "log", "--first-parent", "--no-color", "--format=%T %H", r.Base+".."+main)
-	if err != nil {
-		return "", err
+// leadMain is what this repository holds of a commit origin answered with as its main.
+type leadMain struct {
+	SHA  string
+	Here bool
+	Top  []string // "<tree> <commit>" of the commit itself
+	From string   // the base the commits of Log are counted from
+	Log  []string // the same line of each commit of main since From
+}
+
+// main reads it for a release's base. was is what is known already: what this answered for the release before, while
+// origin's main is the same commit. That a commit is not here is asked again.
+func (d *leadDesk) main(sha, from string, was leadMain) (m leadMain, err error) {
+	read := func(args ...string) ([]string, error) {
+		return d.Main.lines(append([]string{"-c", "log.showSignature=false", "log", "--no-color", "--format=%T %H"}, args...)...)
 	}
-	top, err := d.Main.lines("-c", "log.showSignature=false", "log", "-1", "--no-color", "--format=%T %H", main)
-	if err != nil {
-		return "", err
-	}
-	for _, l := range append(top, log...) {
-		if tree, sha, ok := strings.Cut(l, " "); ok && tree == r.Object {
-			return sha, nil
+	if m = was; !was.Here || was.SHA != sha {
+		m = leadMain{SHA: sha}
+		if _, m.Here, err = d.Main.commit(sha); err != nil || !m.Here {
+			return m, err
 		}
 	}
-	return "", nil
+	if m.From != from {
+		if m.Log, err = read("--first-parent", from+".."+sha); err != nil {
+			return m, err
+		}
+		m.From = from
+	}
+	if m.Top == nil {
+		m.Top, err = read("-1", sha)
+	}
+	return m, err
+}
+
+// landedAs is the commit of main that holds the stamp's tree, "" when none does.
+func (m leadMain) landedAs(r *leadRelease) string {
+	for _, lines := range [][]string{m.Top, m.Log} {
+		for _, l := range lines {
+			if tree, sha, ok := strings.Cut(l, " "); ok && tree == r.Object {
+				return sha
+			}
+		}
+	}
+	return ""
 }
 
 // LeadStatus says where each release stands. It changes nothing.
@@ -708,6 +735,7 @@ func LeadStatus(w base.World, args []string) base.Result {
 			return nil, err
 		}
 		n := 0
+		var main leadMain
 		for _, h := range all {
 			if want != "" && h.Branch != want && h.Name != want {
 				continue
@@ -719,11 +747,11 @@ func LeadStatus(w base.World, args []string) base.Result {
 			case !h.Object:
 				d.say("%s: its stamp's commit is not here", h.Branch)
 			default:
-				r, err := d.release(h.Name)
+				r, err := d.release(h)
 				if err != nil {
 					return nil, err
 				}
-				if err := d.stands(r); err != nil {
+				if main, err = d.stands(r, main); err != nil {
 					return nil, err
 				}
 			}
@@ -744,7 +772,8 @@ func LeadStatus(w base.World, args []string) base.Result {
 	})
 }
 
-func (d *leadDesk) stands(r *leadRelease) error {
+// stands says where one release stands. was and main are what main answered for the release before and for this one.
+func (d *leadDesk) stands(r *leadRelease, was leadMain) (main leadMain, err error) {
 	version := r.Version
 	if version == "" {
 		version = "none"
@@ -752,20 +781,15 @@ func (d *leadDesk) stands(r *leadRelease) error {
 	d.say("%s: stamp %s, tree %s, version %s", r.Branch, r.Stamp, r.Object, version)
 	origin, err := d.remote(r.Branch)
 	if err != nil {
-		return err
+		return main, err
 	}
-	_, here, err := d.Main.commit(origin.Main)
-	if err != nil {
-		return err
+	if main, err = d.main(origin.Main, r.Base, was); err != nil {
+		return main, err
 	}
-	if here {
-		as, err := d.landedAs(r, origin.Main)
-		if err != nil {
-			return err
-		}
-		if as != "" {
+	if main.Here {
+		if as := main.landedAs(r); as != "" {
 			d.say("  landed: %s holds the stamp's tree on origin/main", as)
-			return nil
+			return main, nil
 		}
 	} else {
 		d.note("origin/main " + origin.Main + " is not fetched here, so a landing cannot be read")
@@ -777,7 +801,7 @@ func (d *leadDesk) stands(r *leadRelease) error {
 	}
 	why, err := d.astray(r)
 	if err != nil {
-		return err
+		return main, err
 	}
 	if why == "" {
 		why = "clean at the stamp"
@@ -802,12 +826,12 @@ func (d *leadDesk) stands(r *leadRelease) error {
 	}
 	is, _, err := running("precheck.log", "precheck.rc", "not run")
 	if err != nil {
-		return err
+		return main, err
 	}
 	d.say("  pre-check: %s", is)
 	is, ok, err := running(leadPushLog, leadPushRC, "not made")
 	if err != nil {
-		return err
+		return main, err
 	}
 	switch {
 	case ok && origin.Branch == r.Stamp:
@@ -818,7 +842,7 @@ func (d *leadDesk) stands(r *leadRelease) error {
 		is += ", and the branch is not on origin"
 	}
 	d.say("  push: %s", is)
-	return nil
+	return main, nil
 }
 
 // leadMemberNames reads a file of a stamp that holds one name a line.

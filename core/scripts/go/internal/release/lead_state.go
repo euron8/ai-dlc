@@ -278,9 +278,9 @@ func leadPick(all []leadHeld, want string) (leadHeld, error) {
 	return leadHeld{}, fmt.Errorf("%d releases hold a worktree, so --release <branch> is needed; stamped: %s", len(hit), list)
 }
 
-// release reads one release's state.
-func (d *leadDesk) release(name string) (*leadRelease, error) {
-	r := &leadRelease{Dir: d.Home + "/" + name}
+// release reads the state of one release that held lists.
+func (d *leadDesk) release(h leadHeld) (*leadRelease, error) {
+	r := &leadRelease{Dir: d.Home + "/" + h.Name}
 	r.Tree = leadRepo{d.W, r.Dir + "/tree"}
 	for _, f := range []struct {
 		to   *string
@@ -295,12 +295,16 @@ func (d *leadDesk) release(name string) (*leadRelease, error) {
 	if !claimObjectNameRe.MatchString(r.Base) || !claimObjectNameRe.MatchString(r.Stamp) || leadBranchWrong(r.Branch) != "" {
 		return nil, fmt.Errorf("the state in %s does not name a branch, a base and a stamp", r.Dir)
 	}
-	if _, ok, err := d.Main.commit(r.Stamp); err != nil {
-		return nil, err
-	} else if !ok {
+	here := h.Object && h.Stamp == r.Stamp // held asked git about this very stamp
+	var err error
+	if !here {
+		if _, here, err = d.Main.commit(r.Stamp); err != nil {
+			return nil, err
+		}
+	}
+	if !here {
 		return nil, fmt.Errorf("the state in %s names the stamp %s, which this repository does not hold", r.Dir, r.Stamp)
 	}
-	var err error
 	r.Object, err = d.Main.line("rev-parse", "--verify", r.Stamp+"^{tree}")
 	return r, err
 }
@@ -314,7 +318,7 @@ func (d *leadDesk) choose(want string) (*leadRelease, error) {
 	if err != nil {
 		return nil, err
 	}
-	return d.release(h.Name)
+	return d.release(h)
 }
 
 // remote reads what origin holds now.

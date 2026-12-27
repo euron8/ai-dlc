@@ -38,13 +38,10 @@ func TestJoinWritesOf(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
-	// A row whose time is no text: dropped under --since when it is absent, null or a number.
-	for ts, keep := range map[string]bool{``: false, `null`: false, `12`: false, `true`: false, `[1]`: true, `{"a":1}`: true} {
-		got := joinWritesOf([]joinWritesRow{row(`"a1"`, `"p"`, ts)}, "a1", "2026-01-02T03:04:05Z")
-		if (len(got) == 1) != keep {
-			t.Errorf("time %q under --since: kept %v, want %v", ts, len(got) == 1, keep)
-		}
-		if got := joinWritesOf([]joinWritesRow{row(`"a1"`, `"p"`, ts)}, "a1", ""); len(got) != 1 {
+	// Without --since a time is not asked for.
+	for _, ts := range []string{``, `null`, `12`, `true`, `[1]`, `{"a":1}`} {
+		got := joinWritesOf([]joinWritesRow{row(`"a1"`, `"p"`, ts)}, "a1", "")
+		if len(got) != 1 {
 			t.Errorf("time %q with no --since: the row is listed", ts)
 		}
 	}

@@ -109,7 +109,11 @@ type joinWrRow struct {
 	Path, Agent, TS             string
 	Session, ToolID, Transcript string
 	OwnTranscript               string // whether the agent's own transcript was there, as written; "-" when the row does not say
-	badPath, badAgent, badTS    bool
+	Line                        int
+	NoTime                      string // why its time cannot be read; TS is "" then
+	Old                         bool   // with NoTime: it is from before the round
+	badPath, badAgent           bool
+	oddPath                     bool // the path holds a character that no path is recorded with
 }
 
 // joinWrField is a value of a row: a text with its control characters and backslashes escaped, anything else
@@ -142,25 +146,27 @@ func joinWrPlainID(s string) bool {
 	})
 }
 
-// joinWrLoad is the dispatched agents' writes of a ledger, in file order.
-func joinWrLoad(rows []record.ArtifactRow) []joinWrRow {
+// joinWrLoad is the dispatched agents' writes of a ledger, in file order. since is the start of the round. A row
+// whose agent_id may stand under a key that cannot be read is taken for an agent's.
+func joinWrLoad(rows []record.ArtifactRow, since string) []joinWrRow {
 	var out []joinWrRow
+	untimed := joinRowTimes(rows, since)
 	for _, r := range rows {
 		agent := r.Fields["agent_id"]
-		if r.Kind != record.ArtifactKindWrite || len(agent) == 0 || string(agent) == "null" || string(agent) == `""` {
+		if r.Kind != record.ArtifactKindWrite || len(agent) == 0 && !joinRowLost(r, "agent_id") || string(agent) == "null" || string(agent) == `""` {
 			continue
 		}
 		one := joinWrRow{Path: joinWrEscape(r.Path()), Agent: r.AgentID(), TS: r.TS(), Session: joinWrField(r.Fields["session"]),
 			ToolID: joinWrField(r.Fields["tool_use_id"]), Transcript: joinWrField(r.Fields["transcript_path"]), OwnTranscript: "-",
-			badPath: !joinWrIsText(r.Fields["path"]), badTS: !joinWrIsText(r.Fields["ts"])}
+			Line: r.Line, badPath: r.Path() == "" || strings.ContainsRune(r.Path(), '\uFFFD'), oddPath: joinRowOdd(r.Path())}
+		if t, ok := untimed[r.Line]; ok {
+			one.TS, one.NoTime, one.Old = "", t.Why, t.Old
+		}
 		if raw, ok := r.Fields["agent_transcript"]; ok {
 			one.OwnTranscript = string(raw)
 		}
 		if !joinWrIsText(agent) || !joinWrPlainID(one.Agent) {
 			one.Agent, one.badAgent = string(agent), true
-		}
-		if strings.ContainsRune(one.Path, '\uFFFD') {
-			one.badPath = true
 		}
 		out = append(out, one)
 	}
@@ -199,11 +205,16 @@ func (s joinWrScope) Record(p string) (part string, ok bool) {
 	return part, ok && strings.HasSuffix(part, ".md") && !strings.Contains(part, "/")
 }
 
-// In: the row's time is inside the window, both ends included.
-func (s joinWrScope) In(r joinWrRow) bool { return !r.badTS && r.TS >= s.Since && r.TS <= s.Until }
+// In: the row's time is inside the window, both ends included. A time that cannot be read is "", so never.
+func (s joinWrScope) In(r joinWrRow) bool {
+	return r.TS >= s.Since && r.TS <= s.Until
+}
 
 // joinWrReadable says why a row this round reads names no one file or no one agent, "" when it names both.
 func joinWrReadable(r joinWrRow) string {
+	if r.NoTime != "" {
+		r.TS = "a time that cannot be read"
+	}
 	if r.badPath {
 		return fmt.Sprintf(" holds a write by agent %s at %s whose path is not readable text", r.Agent, r.TS)
 	}
@@ -212,6 +223,9 @@ func joinWrReadable(r joinWrRow) string {
 			return fmt.Sprintf(" holds a write to %s by agent %s at %s whose path climbs or stands still (a \".\" or \"..\" in it), so the file it names cannot be told", r.Path, r.Agent, r.TS)
 		}
 	}
+	if r.badAgent && r.Agent == "" {
+		return fmt.Sprintf(" holds a write to %s at %s that has no agent_id and has a key that cannot be read", r.Path, r.TS)
+	}
 	if r.badAgent {
 		return fmt.Sprintf(" holds a write to %s at %s whose agent_id is not one plain id (%s)", r.Path, r.TS, r.Agent)
 	}
@@ -219,9 +233,13 @@ func joinWrReadable(r joinWrRow) string {
 }
 
 // joinWrPick is the rows of the window that keep accepts. why is not "" when one of them, or a row whose path
-// nobody can read, stops the join.
+// nobody can read, stops the join. So does a row that may be of the window, its time being unreadable.
 func joinWrPick(all []joinWrRow, s joinWrScope, keep func(p string) bool) (rows []joinWrRow, why string) {
 	for _, r := range all {
+		r.badPath = r.badPath || r.oddPath && !keep(r.Path) // it may be a damaged spelling of a file that is kept
+		if r.NoTime != "" && !r.Old && (r.badPath || keep(r.Path)) {
+			return nil, joinWrUntimed(r)
+		}
 		if !s.In(r) || !r.badPath && !keep(r.Path) {
 			continue
 		}
@@ -231,6 +249,45 @@ func joinWrPick(all []joinWrRow, s joinWrScope, keep func(p string) bool) (rows 
 		rows = append(rows, r)
 	}
 	return rows, ""
+}
+
+// joinWrUntimed says that a row's time cannot be read, and what to do about it.
+func joinWrUntimed(r joinWrRow) string {
+	what := "to " + r.Path
+	if r.badPath {
+		what = "to a path that is not readable text"
+	}
+	if r.badAgent {
+		what += " by an agent whose id cannot be read"
+	} else {
+		what += " by agent " + r.Agent
+	}
+	return fmt.Sprintf(" holds at line %d a write %s that %s, so whether it was made in this round cannot be told; find in that agent's transcript what it wrote and when, and correct the line (where no time can be found, give this round's --until: the write then counts); take the line out only when the write was made outside this round; then run the join again", r.Line, what, r.NoTime)
+}
+
+// joinWrUntimedNote names the rows whose time cannot be read and that are no write of this round to a file it holds: "" for none.
+func joinWrUntimedNote(all []joinWrRow) string {
+	var old, other []string
+	for _, r := range all {
+		switch line := fmt.Sprint(r.Line); {
+		case r.NoTime == "":
+		case r.Old:
+			old = append(old, line)
+		default:
+			other = append(other, line)
+		}
+	}
+	var out []string
+	if len(old) > 0 {
+		out = append(out, "written before this round: "+strings.Join(old, ", "))
+	}
+	if len(other) > 0 {
+		out = append(out, "on no file this round holds: "+strings.Join(other, ", "))
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "WRITE-LEDGER: agents' rows whose time cannot be read, by line -- " + strings.Join(out, "; ")
 }
 
 // joinWrOwn is one agent that wrote one file.
@@ -397,7 +454,7 @@ func joinWrRemedy(all []joinWrRow, s joinWrScope, token string, rerun bool) stri
 	const lost = "the file was written through Bash or another tool that reaches no Edit matcher, or it was never written; re-dispatch that shard writing through Edit, Write or MultiEdit"
 	var rows []joinWrRow
 	for _, r := range all {
-		if !r.badPath && !r.badTS && s.Holds(r.Path) {
+		if !r.badPath && r.NoTime == "" && s.Holds(r.Path) {
 			rows = append(rows, r)
 		}
 	}

@@ -121,6 +121,14 @@ func TestClassifyRegisterAgainstTheShell(t *testing.T) {
 			strings.Replace(sub("## Review\n", "## Review, last\n"), "check it", "check it twice", 1), no, "registers"},
 		{"an at sign in a heading", strings.Replace(registerCore, "## Voice", "## Ask @lead", 1),
 			strings.Replace(sub("## Voice", "## Ask @lead"), "be kind", "be brief", 1), done, "writes the heading as two anchors"},
+		{"a Kelvin sign in a heading", strings.Replace(registerCore, "## Voice", "## Calm\u212avoice", 1),
+			strings.Replace(sub("## Voice", "## Calm\u212avoice"), "be kind", "be brief", 1), done, ""},
+		{"a dotted capital in a heading", strings.Replace(registerCore, "## Voice", "## Calm\u0130voice", 1),
+			strings.Replace(sub("## Voice", "## Calm\u0130voice"), "be kind", "be brief", 1), done, ""},
+		{"a Kelvin sign in a heading below its plain spelling", strings.Replace(registerCore, "## Last\n", "## Calm zebra\none\n\n## Calm\u212azebra\ntwo\n\n## Last\n", 1),
+			sub("## Last\n", "## Calm zebra\none\n\n## Calm\u212azebra\nTWO\n\n## Last\n"), no, ""},
+		{"a dotted capital in a heading below its plain spelling", strings.Replace(registerCore, "## Last\n", "## Calm zebra\none\n\n## Calm\u0130zebra\ntwo\n\n## Last\n", 1),
+			sub("## Last\n", "## Calm zebra\nONE\n\n## Calm\u0130zebra\nTWO\n\n## Last\n"), no, ""},
 		{"a heading put before the one that holds it", "", sub("## Escalation Protocol", "## Escalation\nmine\n\n## Escalation Protocol"), no, "registers"},
 	}
 	from := classifyFiles{}
@@ -436,11 +444,26 @@ func TestClassifyRegisterIsReadBack(t *testing.T) {
 		}
 		changed := []string{"Voice", "Depth"}
 		shadows, _, _ := strings.Cut(strings.SplitN(string(classifyRegisterOverride(p, "abc", changed, changed, []byte(registerCore))), "shadows: ", 2)[1], "\n")
-		parts := checks.LayerShadowParts(shadows)
+		parts := classifyLayerParts(shadows)
 		for i, h := range changed {
 			if len(parts) != 2 || parts[i].File != c.target || classifySpanOf([]byte(registerCore), parts[i].Anchor) != classifySpanOf([]byte(registerCore), h) {
 				t.Errorf("%s: %q reads back as %+v", c.core, shadows, parts)
 			}
+		}
+	}
+}
+
+// A heading with a backslash is written as it stands, and its escapes are read twice when it is looked for: once from the
+// value, once from the anchor. It is refused where that leads elsewhere.
+func TestClassifyRegisterAnchorsWithABackslash(t *testing.T) {
+	basetest.Beside(t)
+	for heading, kept := range map[string]bool{
+		`Voice`: true, `Voice\of ours`: false, `Voice\new`: false, `Voice\ steps/a.md`: true, `Voice \062`: false, `Voice \\062`: false, `Voice\\nine`: false, `Voice\tone`: false,
+	} {
+		core := "## Other\nx\n## " + heading + "\nbe kind\n"
+		_, lost := classifyRegisterAnchors("SKILL.md", []string{heading}, []byte(core))
+		if (lost == "") != kept {
+			t.Errorf("%q: %q", heading, lost)
 		}
 	}
 }

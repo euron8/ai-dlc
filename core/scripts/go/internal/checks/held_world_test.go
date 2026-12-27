@@ -79,6 +79,30 @@ func (x *heldWorld) git(dir string, args ...string) string {
 	return strings.TrimSuffix(string(out.Stdout), "\n")
 }
 
+// testTip is the commit a branch of a test's project stands at, read from the file git keeps it in rather than asked
+// of git, which would be one more start of git for every commit a test makes. No branch named means the one checked
+// out.
+func testTip(t *testing.T, root, branch string) string {
+	t.Helper()
+	ref := "refs/heads/" + branch
+	if branch == "" {
+		head, err := os.ReadFile(filepath.Join(root, ".git", "HEAD"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref = strings.TrimSpace(strings.TrimPrefix(string(head), "ref: "))
+	}
+	id, err := os.ReadFile(filepath.Join(root, ".git", ref))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip := strings.TrimSpace(string(id))
+	if len(tip) != 40 || strings.Trim(tip, "0123456789abcdef") != "" {
+		t.Fatalf("%s holds no commit id: %q", ref, tip)
+	}
+	return tip
+}
+
 // heldTestStory is one entry of a test sprint: its file is s<sprint>/stories/story-<index>-x.md unless file is set.
 type heldTestStory struct {
 	key, status, index, file, tip string

@@ -57697,3 +57697,66 @@ Step: n/a
 Provenance: batch 286, found by the last reader of BL-1436 and the reader of this change; id allocated by lead ai-dlc-manager.
 
 verify: manual
+## BL-1487 — the Go seal passed over a ledger row whose tree, path, writer or time could not be read
+
+**LANDED (v0.1467.0).** Batch 286. All three items are built. A seal row that cannot be read is exit 2 with a reason that names the ledger's line and the field; it was passed over, so an altered file could be marked. A write row whose time cannot be read stops the join of a round that may have made it; it was passed over, so a second writer of one file went unseen.
+
+Filed 2026-12-26 (batch 286), a DEFECT of landed Go. Owner: `core/scripts/go/internal/seal` (`rowFault` in `rows_decide.go`, asked by `ledger` in `state.go`, the package's one reader of the write ledger). Found by the reader of BL-1481.
+
+Work list:
+1. BUILT (0.1466.0): package `seal` refuses a seal row it cannot read ("What was wrong" to "Limits" below).
+2. BUILT: the join's reading of write rows (`joinWrLoad` and `joinWrPick` in `core/scripts/go/internal/round/join_writers_decide.go`). See "Write rows" below.
+3. BUILT: `round join-writes` says which rows it could not read (`joinWritesUnread` in `join_writes.go`). The spec question (`joinSpecWrites` in `join_spec_decide.go`) needed no change: a join asks it only when the memlog is one of the round's files, and a memlog row whose time cannot be read then stops the join before the question is asked. `join_part.go` refuses a citation that only a row it cannot read would cover, so it needed none either.
+
+Done when all three items are on main.
+
+What was wrong: a raw 0xFF byte in a row's `root` reads as U+FFFD, the root then equals no tree's, and the row was taken for another tree's. A row that recorded other bytes than the file's no longer refused it: `seal check` answered `match` after an older good row, and `round mark --repair` marked the file. The shell passes over the same row and marks the file too, so the Go answer here is stricter than the shell's.
+
+The answers now, for a row whose `kind` says it is a seal row. Each is exit 2, cause `ledger`, for every question the package asks of that ledger:
+
+1. `root` is text that holds a control character, U+FFFD or bytes that are not UTF-8, or is a number, a list, an object or true. A root that is absent, empty, null or false still names no tree. A number, a list, an object and true were read as another tree's.
+2. `path` is absent, empty or no text. Damaged text in it was refused before.
+3. A key of the row holds a control character, U+FFFD or bytes that are not UTF-8. With its `root` key damaged, another tree's row named no tree and could answer for this tree's file.
+4. `actor` is absent, no text, empty, damaged, or none of `agent`, `session` and `program:<name>`. With the session's own row damaged there, the last tool write was given as the agent's before it, and a review shard last written by the session was accepted.
+5. `ts` is absent, no text or damaged. The time the recorder first ran was then given as a later one. An empty `ts` is read as before.
+
+The Go writes no row whose `root` it would refuse (`appendRow` in `record.go`).
+
+What the writers have written, read from 28 versions of the two shell files and six Go files that hold the encoders and choose the values, up to bc05f8832. `actor` has three forms: `agent` and `session` (`ai-dlc-content-seal.sh` since a6e29a7e0, Go since 025f2c05f), and `program:<name>` (`content-seal.sh --record` since a6e29a7e0 and `--record-expect` since b503b232e, Go since 025f2c05f). `ts` has one form, the UTC time to the second (`content-seal.sh` since a6e29a7e0, Go since c0104b88f). Every version writes `path`, `root`, `actor` and `ts` as strings.
+
+Limits:
+- One seal row that cannot be read stops the join, both merges, the marks and the adjudication checks with exit 2. A wait or a status does not stop: it calls a finished file with a marker unfinished and names the ledger line as the reason; the status is exit 0, and a wait ends as for any file that is not finished: exit 0 after its beat, exit 1 when its beats are spent. A wait that is already running when the line is taken out keeps its answer; the next one asks again (the waits read in the code, not run). This holds whatever file the row is about and however old it is, until its line is taken out. The shell passes over such a row; where the file's own newest row has a damaged `actor` or `ts` and the file has changed since, it reports a mismatch instead. Before this entry the Go already answered that way for damaged text in `path`, for an escaped NUL in `root` of a row about a sealed file, and for a line that is no JSON object.
+- A project or worktree under a directory whose own name holds a control character or U+FFFD gets exit 2 from every question about its seals, as a sealed path with such a name already did. A name with a space or with other letters outside ASCII is read and answered.
+- `content-seal.sh` writes a root that holds a line end when a hook payload names a file by a relative path with a directory before the state directory and the `cd` in `seal_norm` finds that directory through an exported `CDPATH`: it then prints the path as well. That row names no directory and is refused. A path that is absolute, or that starts at the state directory, is not affected.
+- A row added by hand, or by a project's own script, is refused when its `root`, `path`, `actor`, `ts` or a key is in one of the forms listed above; any other is read, such as a `ts` that is text but no time. The reason names its line and field.
+- A row whose `kind` is damaged, is no text or is missing cannot be told from another program's row and is still passed over, in the shell as well.
+- Damage that leaves readable text, such as one letter changed in `root`, is not seen.
+- Package `round` reads the ledger itself in `join_writers.go`, `join_spec.go`, `join_writes.go` and `join_part.go`. Item 1 does not cover those readers; none of them reads `root`.
+
+Write rows (items 2 and 3). A time can be read when it is `YYYY-MM-DDTHH:MM:SSZ`. That is the one form every writer of the ledger gives: `ai-dlc-gate-remediation-guard.sh` and `content-seal.sh` in all their versions, and the Go (`spawnNow` in package `record`, `StatefileStampTime` for the write hook). `ts` is empty when the hook's `date` failed.
+
+What was wrong, run on both programs under C and en_US.UTF-8, the shell unedited: a second agent's row for a file of the round, with `ts` empty, absent, null, a number, a list, damaged in three ways or under a damaged key. The round was joined as one writer's in all nine; with a readable time both programs refuse it. In a requirements round, the memlog's only row with such a time and no part citing it gave "0 write(s) of the memlog" and a pass, where the readable row is refused.
+
+The answers now:
+1. One function, `joinRowTimes` (`join_row_time_decide.go`), says which rows have no time that can be read and which of them are old. A row is old when a row below it is from before the round's start and no row above it is from the start on: every writer appends.
+2. Such a row that is not old, on a file the round holds or with a path that cannot be read (absent, empty, no text, or with a control character or U+FFFD in it), is exit 2 and nothing is written. The reason names the line, the file, the agent and what is wrong, and says how to correct the line. A time that cannot be found is given as the round's `--until`, which counts in a re-run too. Inside the window a row with such a path is exit 2 whatever file it is about; that held before for a path that is absent, no text or with U+FFFD. One exception stays: a path with a control character that is spelled as a file of the round is judged as that file, as before. It is refused by name (exit 1), except that a tab, a line end or a carriage return is written escaped, and such a row can join when a part cites the file by its last name; with `--rerun` each of them is exit 2. A re-run asks the same of the parts' own records.
+3. Any other such row does not stop the join, and one line on standard output (`WRITE-LEDGER:`) names the ledger's lines. The record is the same with and without that line. In a round where no lane wrote, a part's own record needs a row at any time, so a row with no time still answers there, as before; and an old row of a lane's agent on a file the round holds still refuses such a round.
+4. A row with no `agent_id` and a damaged key is taken for an agent's, not the lead's.
+5. `round join-writes` stays exit 0. It says, by ledger line, each row that may be the agent's and has a time, a path or an `agent_id` that cannot be read. An empty path is said there and no longer listed as a blank line. With `--since` it lists the path of a row whose time cannot be read unless the row is old; the shell leaves most of those out.
+
+Limits of items 2 and 3:
+- A row added by hand with a time in any other form (an offset, fractions of a second), on a file the round holds, is exit 2.
+- In a ledger where a merge was resolved by hand, older rows can stand below newer ones. A damaged row there that has no readable row of the round above it and an older row below it reads as old.
+- A damaged row that lies below a row from after `--until` is after the round, and still stops the join when it is on a file the round holds.
+- `joinSpecWrites` still compares the time of a `SPEC.md` write as text, so one damaged into a text that sorts later counts as a write.
+- A row whose `kind` is damaged is still passed over.
+- Where a lead gives `--until` for the re-run writer's own row and that write was in truth made before the re-run's start, the join passes; the true time would be refused.
+
+Tests: `TestRowThatCannotBeRead`, `TestReviewRowThatCannotBeRead`, `TestTreesThatAreReadBack`, `TestWriterThatCannotBeRead`, `TestRootKinds`, `TestRowsOfAFileBehindALink`; through the whole join, `TestJoinCovPartSeal`. Items 2 and 3: `TestJoinRowTimes`, `TestJoinRowWithNoTime`, `TestJoinRowWithNoTimeRemedy`, `TestJoinSubjRowWithNoTime`, `TestJoinWritesUnread`.
+
+Step: n/a
+
+Provenance: batch 286, found by the reader of BL-1481 (ai-dlc-d0) in a run; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

@@ -54,6 +54,8 @@ type joinWrOut struct {
 
 	Owns  []joinWrOwn       // who wrote each file, after folds, re-runs and aliases
 	Cites []joinWrPartCites // the citations in the ledger's spelling, in the order of the parts
+
+	Untimed string // the line on rows whose time cannot be read and that did not stop the join; "" for none
 }
 
 // Tail is what the joined line says after the count of writers.
@@ -122,7 +124,8 @@ func joinWrJudge(w base.World, in joinWrIn) joinWrOut {
 		out.Cites = append(out.Cites, one)
 	}
 
-	all := joinWrLoad(led.Rows)
+	all := joinWrLoad(led.Rows, in.Since)
+	out.Untimed = joinWrUntimedNote(all)
 	scope := joinWrScopeOf(in.Mode, spell.Name, in.Sprint, in.Repair, in.Path, in.Since, in.Until)
 	holds := scope.Holds
 	var subject *joinWrSubjectSet

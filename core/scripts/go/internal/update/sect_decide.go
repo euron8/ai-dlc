@@ -32,14 +32,20 @@ func sectHeading(line string) (level int, words string) {
 	if n < 2 || n > 6 || n == len(line) || !base.IsBlank(line[n]) {
 		return 0, ""
 	}
-	return n, checks.LayerNorm(line[n:])
+	return n, sectNorm(line[n:])
 }
+
+// sectNorm is words made comparable as the shell's section reader makes them. It reads bytes, so the Kelvin sign and the
+// dotted capital I, which LayerNorm keeps apart from every other letter, are separators to it.
+func sectNorm(s string) string { return checks.LayerNorm(sectSigns.Replace(s)) }
+
+var sectSigns = strings.NewReplacer("\u212a", " ", "\u0130", " ")
 
 // SectSpan is the first and last line, counted from 1, of the section under heading; not ok: no such heading. A
 // heading matches when its words hold the asked ones, or are held by them and are more than three characters
 // long. The section ends before the next heading of its own level or a higher one.
 func SectSpan(text []byte, heading string) (first, last int, ok bool) {
-	want := checks.LayerNorm(sectSeen(heading))
+	want := sectNorm(sectSeen(heading))
 	if want == "" {
 		return 0, 0, false
 	}
