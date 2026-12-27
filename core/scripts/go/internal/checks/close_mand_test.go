@@ -583,7 +583,7 @@ func TestCloseMandatoryRulesPrereqStart(t *testing.T) {
 		t.Fatalf("%d starts", len(seen))
 	}
 	c := seen[0]
-	if !reflect.DeepEqual(c.Unset, base.GitVars()) || c.Dir != p.w.Root || !reflect.DeepEqual(c.Argv[1:], []string{"7"}) || len(c.Stdin) != 0 {
+	if !reflect.DeepEqual(c.Unset, base.GitVars()) || c.Dir != p.w.Root || !reflect.DeepEqual(c.Argv[1:], []string{"7"}) || len(c.Stdin) != 0 || c.Group != base.GroupSharedINT {
 		t.Errorf("it is started with %+v", c)
 	}
 }

@@ -665,6 +665,15 @@ func TestStoryTransitionWorktreeFailures(t *testing.T) {
 	f.fail = func(argv []string) bool { return strings.Contains(strings.Join(argv, " "), " commit --only ") }
 	failed("the commit", "commit", "the views are changed", f)
 	f = newStoryTransitionTree(t)
+	run := f.w.Run
+	f.w.Run = func(c base.Cmd) base.Out {
+		if strings.Contains(strings.Join(c.Argv, " "), " commit --only ") {
+			return base.Out{Exit: -1, Err: errors.New("git was not started: no room")}
+		}
+		return run(c)
+	}
+	failed("the commit was not started", "commit", " was not run: git was not started: no room; no snapshot row written; the views are changed", f)
+	f = newStoryTransitionTree(t)
 	f.fail = func(argv []string) bool { return strings.Contains(strings.Join(argv, " "), " diff --quiet ") }
 	failed("the diff", "commit", "the views may be changed", f)
 

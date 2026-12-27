@@ -644,7 +644,7 @@ func (p *selfupPush) send() base.Result {
 		defer p.w.FS.Remove(at)
 		argv = []string{"git", "hook", "run", "--to-stdin=" + at, "pre-push", "--", p.remote, p.url}
 	}
-	call := base.Cmd{Argv: argv, ToOutputEnd: true, Stdin: line, Stdout: both, Stderr: both}
+	call := base.Cmd{Argv: argv, ToOutputEnd: true, Stdin: line, Stdout: both, Stderr: both, Group: base.GroupShared}
 	if out = run(call); base.NoProgram(out.Err) {
 		call.Argv = append([]string{"/bin/sh"}, call.Argv...) // as git does with a hook that has no "#!" line
 		out = run(call)

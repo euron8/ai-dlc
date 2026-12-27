@@ -46,6 +46,27 @@ func sessionTestDirs(t *testing.T, dir string) string {
 	return strings.Join(out, " ")
 }
 
+// An interrupt of the suite's group ends the call also when the suite survives it, but only one that holds the lock.
+func TestSessionAdmitGroup(t *testing.T) {
+	w, _, _, probe := sessionTestAdmit(t)
+	run, got := w.Run, base.GroupSignals(-1)
+	w.Run = func(c base.Cmd) base.Out {
+		if len(c.Argv) > 2 && c.Argv[2] == `"$@"` {
+			got = c.Group
+		}
+		return run(c)
+	}
+	SessionAdmit(w, []string{"--", "true"})
+	if got != base.GroupShared {
+		t.Errorf("with no probe: %d", got)
+	}
+	probe(0)
+	SessionAdmit(w, []string{"--ticket", "a", "--", "true"})
+	if got != base.GroupSharedINT {
+		t.Errorf("with a probe: %d", got)
+	}
+}
+
 func TestSessionAdmitArguments(t *testing.T) {
 	w, _, state, probe := sessionTestAdmit(t)
 	probe(0)

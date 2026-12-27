@@ -274,7 +274,7 @@ func closeTrunkTheirs(w base.World, tree, line string) (why string, err error) {
 		}
 	}
 	var said bytes.Buffer
-	o := w.Run(base.Cmd{Argv: []string{"bash", "-c", line}, Dir: tree, Stdin: []byte{}, ToOutputEnd: true, Stdout: &said, Stderr: &said,
+	o := w.Run(base.Cmd{Argv: []string{"bash", "-c", line}, Dir: tree, Stdin: []byte{}, ToOutputEnd: true, Stdout: &said, Stderr: &said, Group: base.GroupSharedINT,
 		Unset: append([]string{closeTrunkRootName}, closeGitUnset...)})
 	if o.Err != nil {
 		return "", fmt.Errorf("%s could not be run: %v", line, o.Err)

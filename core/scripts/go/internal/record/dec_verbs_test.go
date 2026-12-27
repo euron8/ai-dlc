@@ -946,18 +946,50 @@ func TestDecEntriesReadAndWrite(t *testing.T) {
 }
 
 // stubActs makes every `bash -c` the World starts a stand-in that records the command and answers rc; git
-// and the rest run as before.
+// and the rest run as before. The act must have both streams to write to; what it says is not handed back.
 func (x *dw) stubActs(rc int) *[]string {
 	ran := &[]string{}
 	real := x.w.Run
 	x.w.Run = func(c base.Cmd) base.Out {
 		if len(c.Argv) == 3 && c.Argv[0] == "bash" && c.Argv[1] == "-c" {
 			*ran = append(*ran, c.Argv[2])
-			return base.Out{Exit: rc, Stdout: []byte("act output\n")}
+			if c.Group != base.GroupShared {
+				x.t.Errorf("the act shares its group's signals as %d", c.Group)
+			}
+			if c.Stdout == nil || c.Stderr == nil {
+				x.t.Errorf("the act has no stream to write to: %+v", c)
+				return base.Out{Exit: rc}
+			}
+			c.Stdout.Write([]byte("act output\n"))
+			return base.Out{Exit: rc}
 		}
 		return real(c)
 	}
 	return ran
+}
+
+// The act writes to the streams of the caller themselves, not to a copy handed on at its end: what a process it
+// leaves running prints later is not cut off, and the call does not wait for that process.
+func TestDecPreActStreams(t *testing.T) {
+	const act = "echo said; echo wrong >&2; exit 3"
+	x := newDec(t)
+	x.session()
+	x.seed(decAct(act))
+	var ran []base.Cmd
+	real := x.w.Run
+	x.w.Run = func(c base.Cmd) base.Out {
+		if c.Argv[0] == "bash" {
+			ran = append(ran, c)
+		}
+		return real(c)
+	}
+	r := DecPreAct(x.w, []string{"DP-7-1", "--", act})
+	if len(ran) != 1 || ran[0].Stdout != x.w.Stdout || ran[0].Stderr != x.w.Stderr {
+		t.Fatalf("the act was not started once on the caller's own streams: %+v", ran)
+	}
+	if r.Exit != 1 || r.Values["act_rc"] != "3" || !strings.HasSuffix(x.c.Stdout(), "\nsaid\nTIMED-ACT rc=3\n") || x.c.Stderr() != "wrong\n" {
+		t.Errorf("exit %d %v, printed %q and %q", r.Exit, r.Values, x.c.Stdout(), x.c.Stderr())
+	}
 }
 
 func TestDecPreActRerun(t *testing.T) {

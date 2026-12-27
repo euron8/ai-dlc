@@ -148,7 +148,7 @@ func TestToOutputEndNumber(t *testing.T) {
 			t.Fatalf("the command's number: %q, %v", b, err)
 		}
 		e.mu.Lock()
-		e.running[pid] = true // the other command
+		e.note(pid) // the other command
 		e.mu.Unlock()
 		outputEndGo(t, dir)
 		if out := <-done; out.Err != nil || string(out.Stdout) != "late\n" || listed() != 1 {

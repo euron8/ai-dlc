@@ -109,6 +109,23 @@ func isStopped(pid int) bool {
 	return e == 0 && info.code == codeStopped
 }
 
+// killedBy waits for the end of a child of this process and gives the signal it died of, else 0. The child is still to be waited for.
+func killedBy(pid int) int {
+	const byPid, exited, noWait, codeKilled, codeDumped = 1, 4, 0x20, 2, 3 // P_PID, WEXITED, WNOWAIT, CLD_KILLED, CLD_DUMPED
+	var info struct {                                                      // siginfo_t
+		signo, errno, code, pid, uid, status int32
+		_                                    [80]byte
+	}
+	e := syscall.EINTR
+	for e == syscall.EINTR {
+		_, _, e = syscall.Syscall6(syscall.SYS_WAITID, byPid, uintptr(pid), uintptr(unsafe.Pointer(&info)), exited|noWait, 0, 0)
+	}
+	if e != 0 || info.code != codeKilled && info.code != codeDumped {
+		return 0
+	}
+	return int(info.status)
+}
+
 // isChild says that a process is a child of this one, ended or not, and takes nothing from the wait for its end.
 func isChild(pid int) bool {
 	const byPid, noHang, exited, noWait = 1, 1, 4, 0x20 // P_PID, WNOHANG, WEXITED, WNOWAIT

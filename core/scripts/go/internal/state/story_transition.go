@@ -245,7 +245,10 @@ func storyTransitionSync(w base.World, call storyTransitionCall) (res base.Resul
 	})
 	out = w.Run(commit)
 	over()
-	if out.Err != nil || out.Exit != 0 {
+	if out.Err != nil {
+		return storyTransitionFailed(w, StoryTransitionFailedCommit, "the commit of the view files in %s was not run%s; no snapshot row written; the views are changed: %s", wt, base.ShownName(base.GitSaid(out)), undo), false
+	}
+	if out.Exit != 0 {
 		return storyTransitionFailed(w, StoryTransitionFailedCommit, "committing the view files in %s failed; no snapshot row written; the views are changed: %s", wt, undo), false
 	}
 	return res, true

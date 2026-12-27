@@ -25,7 +25,8 @@ func mergeRecordRunStart(w base.World, dir, capture string, argv []string) (outp
 	}
 	why := mergeRecordRunCannot(w, pwd, argv[0])
 	if why == nil {
-		out := w.Run(base.Cmd{Dir: dir, Argv: argv, OutputFile: capture, Unset: mergeGitUnset, Env: []string{"LC_ALL=C", "PWD=" + pwd}})
+		out := w.Run(base.Cmd{Dir: dir, Argv: argv, OutputFile: capture, Unset: mergeGitUnset, Env: []string{"LC_ALL=C", "PWD=" + pwd},
+			Group: base.GroupShared})
 		if why = out.Err; why == nil {
 			if output, err = w.FS.ReadFile(capture); err != nil {
 				return nil, out.Exit, true, err

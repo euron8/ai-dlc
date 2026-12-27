@@ -2,6 +2,7 @@ package base
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 )
@@ -25,7 +26,7 @@ type Exits struct {
 	mu        sync.Mutex
 	fns       []func(w World)
 	locks     []func()
-	running   map[int]bool  // the process group of every command the verb started and has not waited for
+	running   []int         // the process group of every command the verb started and has not waited for
 	signalled bool          // a signal came
 	undoing   bool          // Run is inside an exit function
 	idle      chan struct{} // closed when running becomes empty; nil while nobody waits
@@ -52,7 +53,7 @@ type lockSet struct {
 func newLockSet() *lockSet { return &lockSet{held: map[string]bool{}, waiting: map[string]bool{}} }
 
 // NewExits makes an empty Exits.
-func NewExits() *Exits { return &Exits{running: map[int]bool{}, held: newLockSet()} }
+func NewExits() *Exits { return &Exits{held: newLockSet()} }
 
 // AtExit adds a function. It is what World.AtExit is set to.
 func (e *Exits) AtExit(f func(w World)) {
@@ -145,23 +146,32 @@ func (e *Exits) start(begin func() (pgid int, err error)) error {
 	defer e.mu.Unlock()
 	pgid, err := begin()
 	if err == nil {
-		e.running[pgid] = true
+		e.note(pgid)
 	}
 	return err
 }
 
-// finish is called when a command of the verb's has been waited for. With no signal it takes the group out
-// and returns false. After a signal it returns true and leaves the group listed: the caller removes what is
-// left of the group, then calls ended. The look and the taking out are one step, so for a command that was
+// note lists a group, once. A signal goes to the groups in the order they were listed. The caller holds mu.
+func (e *Exits) note(group int) {
+	if !slices.Contains(e.running, group) {
+		e.running = append(e.running, group)
+	}
+}
+
+// finish is called when a command of the verb's has been waited for. With no signal it takes its groups out
+// and returns false. After a signal it returns true and leaves the groups listed: the caller removes what is
+// left of each, then calls ended. The look and the taking out are one step, so for a command that was
 // still running when the signal came the signal's side never finds the list empty while something of it is
 // alive. (What a command that ended before the signal left behind is not looked for.)
-func (e *Exits) finish(pgid int) (signalled bool) {
+func (e *Exits) finish(groups ...int) (signalled bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.signalled {
 		return true
 	}
-	e.drop(pgid)
+	for _, g := range groups {
+		e.drop(g)
+	}
 	return false
 }
 
@@ -174,7 +184,7 @@ func (e *Exits) ended(pgid int) {
 
 // drop takes a group out of the list. The caller holds mu.
 func (e *Exits) drop(pgid int) {
-	delete(e.running, pgid)
+	e.running = slices.DeleteFunc(e.running, func(g int) bool { return g == pgid })
 	if len(e.running) == 0 && e.idle != nil {
 		close(e.idle)
 		e.idle = nil
@@ -197,10 +207,7 @@ func (e *Exits) stop() (groups []int, first bool) {
 		return nil, false
 	}
 	e.signalled = true
-	for g := range e.running {
-		groups = append(groups, g)
-	}
-	return groups, true
+	return slices.Clone(e.running), true
 }
 
 // onEnd gives what ends the process when the verb's side finds that it must end as by a signal.
@@ -235,9 +242,7 @@ func (e *Exits) waiting() (groups []int, idle <-chan struct{}) {
 	if len(e.running) == 0 {
 		return nil, nil
 	}
-	for g := range e.running {
-		groups = append(groups, g)
-	}
+	groups = slices.Clone(e.running)
 	if e.idle == nil {
 		e.idle = make(chan struct{})
 	}

@@ -98,7 +98,29 @@ type Cmd struct {
 	// command given the terminal gives it back when nothing is left of its group, or its other output is closed. Not
 	// with OutputFile or Idle.
 	ToOutputEnd bool
+	// Group says what a signal that the command, or something it started, sends to the command's whole group does to
+	// this process, which is not in that group. Not with Idle.
+	// Apart from it, and with every value: a command that has the terminal and dies of INT, QUIT or HUP ends this process by
+	// that signal, also when it was sent to the command alone.
+	Group GroupSignals
 }
+
+// GroupSignals is Cmd.Group. A shell script is in the group of the commands it runs, so a command that signals its group
+// ends the script too, before that has said how the command ended.
+type GroupSignals int
+
+const (
+	// GroupApart: this process hears nothing of it, and Out says how the command ended.
+	GroupApart GroupSignals = iota
+	// GroupShared: such a signal ends this process as it ends a shell script that waits for the command, once the
+	// command has ended: every signal that ends a process by default, INT only when the command died of it. Until
+	// then is until the command itself has ended, and with ToOutputEnd until its output has. A signal sent to the command
+	// alone, to a group it made for itself (timeout does), and the TERM and KILL of a Timeout, are none.
+	GroupShared
+	// GroupSharedINT: as GroupShared, and INT also when the command survives it. So does
+	// a script that waits for the command's output, or that has a trap for INT which ends it.
+	GroupSharedINT
+)
 
 // Out is what a command left. Err: it could not be started, ErrTimeout or ErrIdle.
 type Out struct {

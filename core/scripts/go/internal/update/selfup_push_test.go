@@ -412,6 +412,9 @@ func TestSelfupPushAfterAKill(t *testing.T) {
 	}
 	whole := x.w
 	x.w.Run = func(c base.Cmd) base.Out {
+		if filepath.Base(c.Argv[0]) == "pre-push" && c.Group != base.GroupShared {
+			t.Errorf("the pre-push file shares its group's signals as %d", c.Group)
+		}
 		out := whole.Run(c)
 		if c.Dir == x.w.Root && (c.Argv[0] != "git" || !strings.Contains(selfupReads, " "+c.Argv[1]+" ")) {
 			count(filepath.Base(c.Argv[0]) + " " + c.Argv[1])

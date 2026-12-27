@@ -330,7 +330,11 @@ func (s *sessionAdmission) suite() base.Result {
 	w := s.w
 	// bash runs the words as the command they are; a file with no interpreter line and a command that is
 	// not there answer as they would in the caller's own shell.
-	cmd := base.Cmd{Dir: w.Cwd, Argv: append([]string{"bash", "-c", `"$@"`, "bash"}, s.a.Command...), Stdout: w.Stdout, Stderr: w.Stderr}
+	cmd := base.Cmd{Dir: w.Cwd, Argv: append([]string{"bash", "-c", `"$@"`, "bash"}, s.a.Command...), Stdout: w.Stdout, Stderr: w.Stderr,
+		Group: base.GroupShared}
+	if s.probe != "" {
+		cmd.Group = base.GroupSharedINT // a run that holds the box's lock ends at an interrupt, whatever the suite makes of it
+	}
 	command, head, dirty, log := "", "unknown", false, ""
 	if s.a.Capture != "" {
 		quoted, err := sessionQuote(w, s.a.Command)
