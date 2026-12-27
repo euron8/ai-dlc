@@ -46,14 +46,14 @@ func runProcess(program string, args []string, run func(w World, program string,
 	return exit
 }
 
-// watchSignals makes INT, TERM and HUP end the process the runner's way: TERM to the group of every command
+// watchSignals makes INT, QUIT, TERM and HUP end the process the runner's way: TERM to the group of every command
 // the verb still runs, a wait for them (KILL after termGrace), then the exit functions, then exit with 128
 // plus the signal's number. A HUP or an INT that was ignored when the program started stays ignored: a
-// program started under nohup is not ended by HUP. TERM is taken even then: the Go runtime keeps an
+// program started under nohup is not ended by HUP. TERM and QUIT are taken even then: the Go runtime keeps an
 // inherited ignore for those two only. It returns the signals it took.
 func watchSignals(w World, program string) []os.Signal {
 	var sigs []os.Signal
-	for _, s := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+	for _, s := range []os.Signal{syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP} {
 		if !signal.Ignored(s) {
 			sigs = append(sigs, s)
 		}
@@ -741,7 +741,7 @@ type outputEnd struct {
 
 // start starts cmd with a pipe for each of its streams that is not a file, and one for both where they go to the
 // same place, so that they stay in the order written.
-func (o *outputEnd) start(cmd *exec.Cmd) error {
+func (o *outputEnd) start(cmd *exec.Cmd, start func(*exec.Cmd) error) error {
 	outs, to := []*io.Writer{&cmd.Stdout, &cmd.Stderr}, []io.Writer{cmd.Stdout, cmd.Stderr}
 	var given []*os.File
 	var places []io.Writer
@@ -766,7 +766,7 @@ func (o *outputEnd) start(cmd *exec.Cmd) error {
 		o.from, given, places = append(o.from, r), append(given, w), append(places, place)
 		*outs[i] = w
 	}
-	if err := cmd.Start(); err != nil {
+	if err := start(cmd); err != nil {
 		o.cut()
 		return err
 	}
@@ -787,12 +787,12 @@ func (o *outputEnd) start(cmd *exec.Cmd) error {
 	return nil
 }
 
-// wait is cmd's Wait, answered once its output has ended or was cut. From the command's own end, or the grace after it
-// where a child still holds its input, it looks for the end of the command's group. No process is given a number that
-// is still a group's, so the number is the command's until that end, and from the look that finds it no signal is sent
-// to it.
-func (o *outputEnd) wait(cmd *exec.Cmd) error {
-	err := cmd.Wait()
+// wait is the command's own wait, answered once its output has ended or was cut. From the command's own end, or the
+// grace after it where a child still holds its input, it looks for the end of the command's group. No process is given
+// a number that is still a group's, so the number is the command's until that end, and from the look that finds it no
+// signal is sent to it.
+func (o *outputEnd) wait(own func() error) error {
+	err := own()
 	read := make(chan struct{})
 	go func() {
 		o.copied.Wait()
@@ -847,22 +847,35 @@ func startInto(cmd *exec.Cmd, path string) error {
 	return cmd.Start()
 }
 
-// lentTerminal is the terminal while a command that writes to it is in front there. A command is in a process group
-// of its own, and the terminal stops a group that is not in front when it reads the terminal or changes its
-// settings: a pager would never end. In front, the command also gets what the terminal sends (INT and QUIT from the
-// keyboard, HUP, a stop), and this process does not; follow and terminalSignal pass on what this process has to know.
+// lentTerminal is the terminal of a command that writes to it, which has it while it is in front there. A command is
+// in a process group of its own, and the terminal stops a group that is not in front when it reads the terminal or
+// changes its settings: a pager would never end. In front, the command also gets what the terminal sends (INT and QUIT
+// from the keyboard, HUP, a stop), and this process does not; follow and endedBy pass on what it has to know.
 type lentTerminal struct {
 	fd   uintptr
 	seen chan os.Signal // a child of this process stopped, went on or ended
+	cont chan os.Signal // this process was continued
+	// front says the command was put in front and did not stop there since. Until then the terminal is not this
+	// process's to take back.
+	front atomic.Bool
+	// asked: this process asked for its own stop, and was not continued since. Of the main loop alone.
+	asked bool
+	// In front, the terminal's keys reach the command's group and not this process. watcher is a process of ours in
+	// that group (runWatcher): it dies of a quit key or a hangup, and else ends when its input, hold, does. got is the
+	// signal it died of. It is ready before the group is in front.
+	watcher *exec.Cmd
+	hold    io.Closer
+	got     syscall.Signal
+	gate    *startGate // where the command waits until all that is done
 }
 
-// lendTerminal has cmd, not started yet, put its group in front on the terminal one of its streams is. It returns
-// nil, and changes nothing, when neither is this process's own terminal, when this process is not in front there
-// itself (started in the background, or with another of its commands in front), or when its own standard output is
-// not the terminal: a pager it writes to is then in its group, and would lose the terminal with it.
+// lendTerminal says whether cmd, not started yet, is lent the terminal one of its streams is. When this process is not in
+// front there itself (started in the background, or with another of its commands in front), the command is not either:
+// follow sees to it once it needs the terminal, and brought once this process is in front. It returns nil, and changes
+// nothing, when neither stream is this process's own terminal, or when its own standard output is not the terminal: a
+// pager it writes to is then in its group, and would lose the terminal with it.
 func lendTerminal(cmd *exec.Cmd) *lentTerminal {
-	own := syscall.Getpgrp()
-	if g, ok := terminalGroup(os.Stdout.Fd()); !ok || g != own {
+	if g, ok := terminalGroup(os.Stdout.Fd()); !ok || g == 0 {
 		return nil
 	}
 	for _, s := range []io.Writer{cmd.Stdout, cmd.Stderr} {
@@ -870,35 +883,335 @@ func lendTerminal(cmd *exec.Cmd) *lentTerminal {
 		if !ok || f == nil {
 			continue
 		}
-		if g, ok := terminalGroup(f.Fd()); ok && g == own {
-			l := &lentTerminal{fd: f.Fd(), seen: make(chan os.Signal, 1)}
+		if g, ok := terminalGroup(f.Fd()); ok && g != 0 {
+			l := &lentTerminal{fd: f.Fd(), seen: make(chan os.Signal, 1), cont: make(chan os.Signal, 1)}
 			signal.Notify(l.seen, syscall.SIGCHLD)
-			cmd.SysProcAttr.Foreground, cmd.SysProcAttr.Ctty = true, int(l.fd)
+			signal.Notify(l.cont, syscall.SIGCONT)
 			return l
 		}
 	}
 	return nil
 }
 
-// changed is nil, which is never ready, when no terminal is lent.
-func (l *lentTerminal) changed() <-chan os.Signal {
+// changed gives seen and cont, or nil, which is never ready, when no terminal is lent.
+func (l *lentTerminal) changed() (seen, cont <-chan os.Signal) {
 	if l == nil {
+		return nil, nil
+	}
+	return l.seen, l.cont
+}
+
+// look is how often a process that is not in front looks whether it is there now.
+const look = 50 * time.Millisecond
+
+// behind is ready after a while when the command is not in front. A shell that brings a running job in front only gives
+// it the terminal, and no signal tells the job.
+func (l *lentTerminal) behind() <-chan time.Time {
+	if l == nil || l.front.Load() {
 		return nil
 	}
-	return l.seen
+	return time.After(look)
+}
+
+// brought puts the command in front when this process is there now.
+func (l *lentTerminal) brought(pgid int) {
+	if g, ok := terminalGroup(l.fd); ok && g == syscall.Getpgrp() {
+		l.resume(pgid)
+	}
 }
 
 func (l *lentTerminal) done() {
 	if l != nil {
 		signal.Stop(l.seen)
+		signal.Stop(l.cont)
 	}
+}
+
+// start starts cmd at a gate, where it waits for lend. When the gate cannot be started, cmd is not: under a shell no
+// command has the terminal without the shell noticing the quit key, and this process could not notice it.
+func (l *lentTerminal) start(cmd *exec.Cmd) error {
+	if l == nil || cmd.Err != nil {
+		return cmd.Start()
+	}
+	path, dir := cmd.Path, cmd.Dir
+	l.gate = gated(cmd)
+	err := cmd.Start()
+	if err == nil {
+		return nil
+	}
+	l.gate.none()
+	// Its directory and a zero byte in an argument are the command's own faults, and are told as without a gate.
+	if e := noDirectory(dir); e != nil {
+		return &os.PathError{Op: "fork/exec", Path: path, Err: e}
+	}
+	if errors.Is(err, syscall.EINVAL) {
+		return &os.PathError{Op: "fork/exec", Path: path, Err: syscall.EINVAL}
+	}
+	return l.gate.refused(err)
+}
+
+// noDirectory says why no program can be started in dir; "" is this process's own.
+func noDirectory(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
+		return syscall.ENOTDIR
+	}
+	return syscall.Access(dir, 1) // 1: it may be entered
+}
+
+// startGate holds a command between its start and its first instruction. The command has to be in its group before the
+// watcher can join that, the watcher before a key can reach the group, and the group in front before the command
+// touches the terminal. So this program is started in the command's place (runGate); it becomes the command, the same
+// process, when it reads a byte from open. fail gets a "+" right before that, and then the error number of a command that
+// could not be started.
+type startGate struct {
+	self             string // this program's file
+	path             string
+	open, fail       *os.File   // this process's ends
+	openRead, failTo *os.File   // the gate's
+	kept             []*os.File // copies of the files the command inherits
+	why              error      // why lend did not let the command go
+}
+
+// The names, in place of its own as the first argument, that this program is started with as the gate and the watcher.
+const (
+	gateName    = "ai-dlc: a command waits for its terminal"
+	watcherName = "ai-dlc: waits for the quit key"
+)
+
+// gated puts the gate in the place of cmd, not started yet. The gate's own files come after the last one the command
+// inherits, each of which keeps its number.
+func gated(cmd *exec.Cmd) *startGate {
+	g := &startGate{path: cmd.Path}
+	self, err := os.Executable()
+	if err == nil {
+		g.openRead, g.open, err = os.Pipe()
+	}
+	if err == nil {
+		g.fail, g.failTo, err = os.Pipe()
+	}
+	if err == nil {
+		g.kept, err = inherited()
+	}
+	g.self, cmd.Err = self, err // Start answers with the error
+	cmd.Path, cmd.Args = self, append([]string{gateName, strconv.Itoa(3 + len(g.kept)), cmd.Path}, cmd.Args...)
+	cmd.ExtraFiles = append(g.kept[:len(g.kept):len(g.kept)], g.openRead, g.failTo)
+	return g
+}
+
+// inherited gives copies of the files, from number 3 on, that a program started here gets because this process was started
+// with them, each in its number's place; nil is one it does not get. A file another goroutine is just making looks like
+// one of them until it is marked, which is done under the lock taken here.
+func inherited() (files []*os.File, err error) {
+	syscall.ForkLock.Lock()
+	defer syscall.ForkLock.Unlock()
+	d, err := os.Open("/dev/fd")
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	open, err := d.Readdirnames(-1) // the names alone: the system does not say of each of them what it is
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range open {
+		n, err := strconv.Atoi(name)
+		if err != nil || n < 3 {
+			continue
+		}
+		flags, _, e := syscall.Syscall(syscall.SYS_FCNTL, uintptr(n), syscall.F_GETFD, 0)
+		if e != 0 || flags&syscall.FD_CLOEXEC != 0 {
+			continue
+		}
+		c, _, e := syscall.Syscall(syscall.SYS_FCNTL, uintptr(n), syscall.F_DUPFD_CLOEXEC, 3)
+		if e != 0 {
+			return files, e
+		}
+		for len(files) <= n-3 {
+			files = append(files, nil)
+		}
+		files[n-3] = os.NewFile(c, name)
+	}
+	return files, nil
+}
+
+// started closes the gate's own ends here, once it has them or was not started.
+func (g *startGate) started() {
+	g.openRead.Close()
+	g.failTo.Close()
+	for _, f := range g.kept {
+		f.Close() // nil too
+	}
+}
+
+// none closes all of a gate that was not started.
+func (g *startGate) none() {
+	g.started()
+	g.open.Close()
+	g.fail.Close()
+}
+
+// refused is the error of a command that was not started because this program could not start itself. It is not the
+// system's own error: that would say something of the command's file.
+func (g *startGate) refused(why error) error {
+	next := "run it again"
+	if errors.Is(why, syscall.E2BIG) {
+		next = "run it again with fewer arguments"
+	}
+	if e := (*os.PathError)(nil); errors.As(why, &e) {
+		why = e.Err
+	}
+	return fmt.Errorf("%s was not started: this program could not start itself to watch the terminal for it (%v); %s", ShownName(g.path), why, next)
+}
+
+// errEnded is why the gate or the watcher is not there though it was started.
+var errEnded = errors.New("it ended or did not answer, or another program is in its place")
+
+// ended is called when the command was waited for: err, or what kept the command from being started.
+func (g *startGate) ended(err error) error {
+	g.open.Close()
+	b, _ := io.ReadAll(g.fail)
+	g.fail.Close()
+	number, gone := strings.CutPrefix(string(b), "+")
+	if n, e := strconv.Atoi(number); e == nil {
+		return &os.PathError{Op: "fork/exec", Path: g.path, Err: syscall.Errno(n)}
+	}
+	if gone {
+		return err
+	}
+	if g.why == nil {
+		g.why = errEnded
+	}
+	return g.refused(g.why)
+}
+
+func init() {
+	if len(os.Args) > 3 && os.Args[0] == gateName {
+		runGate(os.Args[1], os.Args[2], os.Args[3:])
+	}
+	if len(os.Args) == 1 && os.Args[0] == watcherName {
+		runWatcher()
+	}
+}
+
+// runGate is the gate: it waits, then becomes the command. first is the number of its file open, and fail is the next.
+// With no byte, whoever started it is gone or does not let the command run.
+func runGate(first, path string, args []string) {
+	n, err := strconv.Atoi(first)
+	if err != nil {
+		os.Exit(127)
+	}
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGQUIT)
+	go func() { // the watcher tells it; without this the Go runtime writes all its stacks to the terminal
+		<-quit
+		os.Exit(128 + int(syscall.SIGQUIT))
+	}()
+	open, fail := os.NewFile(uintptr(n), "open"), os.NewFile(uintptr(n+1), "fail")
+	syscall.CloseOnExec(n)
+	syscall.CloseOnExec(n + 1)
+	if n, _ := open.Read(make([]byte, 1)); n == 1 {
+		fail.WriteString("+")
+		if n, ok := syscall.Exec(path, args, os.Environ()).(syscall.Errno); ok {
+			fmt.Fprint(fail, int(n))
+		}
+	}
+	os.Exit(127)
+}
+
+// runWatcher becomes the watcher: a program that reads its input to the end, dies of a quit or a hangup, and ignores the
+// other signals a terminal or a stop of its group sends. It dies of the signal itself, and does not take it and tell: a
+// signal sent before its input ends is then never overtaken by that end. What it ignored before, a hangup under nohup, it
+// ignores still. It gives back what it reads, and so shows that all this holds.
+func runWatcher() {
+	signal.Ignore(syscall.SIGINT, syscall.SIGTERM, syscall.SIGTSTP, syscall.SIGTTIN, syscall.SIGTTOU)
+	syscall.Setrlimit(syscall.RLIMIT_CORE, &syscall.Rlimit{})
+	syscall.Exec("/bin/cat", []string{"cat"}, nil)
+	os.Exit(127)
+}
+
+// lend has the watcher join the group pgid, which the started command leads; then it puts the group in front if this
+// process is there still, and lets the command go on from its gate. Until the group is in front a key reaches this process.
+// Without a watcher it does not let the command go (ended).
+func (l *lentTerminal) lend(pgid int) {
+	if l == nil {
+		return
+	}
+	l.gate.started()
+	if l.gate.why = l.watch(pgid); l.gate.why != nil {
+		l.gate.open.Close()
+		return
+	}
+	if g, ok := terminalGroup(l.fd); ok && g == syscall.Getpgrp() {
+		l.front.Store(true)
+		setTerminalGroup(l.fd, pgid)
+	}
+	l.gate.open.Write([]byte{1})
+}
+
+// watcherLimit is how long a watcher has to show that it is ready; then it is killed, and the command does not run.
+var watcherLimit = 30 * time.Second
+
+// watch starts the watcher in the group pgid and waits until it is ready, which it shows by giving back the byte it is
+// given. The command waits at its gate and the group is not in front, so the terminal does not stop the watcher before that.
+func (l *lentTerminal) watch(pgid int) error {
+	w := exec.Command(l.gate.self)
+	w.Args = []string{watcherName}
+	w.Dir, w.Env = "/", []string{}
+	w.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: pgid}
+	hold, err := w.StdinPipe()
+	if err != nil {
+		return err
+	}
+	back, err := w.StdoutPipe()
+	if err != nil {
+		hold.Close()
+		return err
+	}
+	if err := w.Start(); err != nil { // which closes the pipes
+		return err
+	}
+	l.watcher, l.hold = w, hold
+	limit := time.AfterFunc(watcherLimit, func() { w.Process.Kill() })
+	hold.Write([]byte{1})
+	b := []byte{0}
+	back.Read(b)
+	// Another program may write something too. Past the limit the watcher is killed, also one that has just answered.
+	if !limit.Stop() || b[0] != 1 {
+		return errEnded
+	}
+	return nil
+}
+
+// unwatch ends the watcher, once the command itself has ended. It is not killed: a signal it was sent before is the one
+// it dies of.
+func (l *lentTerminal) unwatch() {
+	if l == nil || l.watcher == nil {
+		return
+	}
+	l.hold.Close()
+	l.watcher.Process.Signal(syscall.SIGCONT) // with its group stopped by a SIGSTOP, it would not see its input end
+	l.watcher.Wait()
+	l.got = terminalSignal(l.watcher.ProcessState)
+}
+
+// endedBy is the signal this process ends with after its command, else 0: one the command died of in front, or a quit
+// or a hangup its group got, whatever the command did with it. A shell script waiting for a command dies of those two
+// itself, but of the interrupt only when the command did.
+func (l *lentTerminal) endedBy(st *os.ProcessState) syscall.Signal {
+	if sig := terminalSignal(st); sig != 0 && l.front.Load() {
+		return sig
+	}
+	return l.got
 }
 
 // takeBack puts this process's group in front again when the command's group pgid still is, or a group with
 // nothing left in it. Any other group there was put there by someone else, a shell that took its terminal
 // back, and stays.
 func (l *lentTerminal) takeBack(pgid int) {
-	if l == nil {
+	if l == nil || !l.front.Load() {
 		return
 	}
 	own := syscall.Getpgrp()
@@ -911,27 +1224,48 @@ func (l *lentTerminal) takeBack(pgid int) {
 // follow is called when a child of this process changed. When it is the command that stopped, and this process is
 // not in front, this process's group stops as well, as it would had the terminal stopped them both: the shell
 // that started it has its terminal back and can continue it. Continued, or in front all along, it puts the
-// command in front if it is there itself, and lets it go on.
+// command in front if it is there itself, and lets it go on (resume). A command that stopped because this process is
+// in the background so gets the terminal once this process does.
 func (l *lentTerminal) follow(pgid int) {
-	if !isStopped(pgid) {
-		return
+	if !isStopped(pgid) || l.asked {
+		return // asked: word of the same stop, or of another child, and the continue is still to come
 	}
 	own := syscall.Getpgrp()
 	if g, _ := terminalGroup(l.fd); g != own {
-		l.takeBack(pgid)
-		on := make(chan os.Signal, 1)
-		signal.Notify(on, syscall.SIGCONT)
-		syscall.Kill(0, syscall.SIGTSTP)
-		select {
-		case <-on:
-		case <-time.After(notStopped): // the system stops no group that nobody could continue, nor one that ignores it
+		if g != pgid && isChild(g) {
+			return // another command of this process has the terminal, and is not to lose it
 		}
-		signal.Stop(on)
+		l.takeBack(pgid)
+		l.front.Store(false)
+		l.asked = true
+		syscall.Kill(0, syscall.SIGTSTP)
+		if g, _ := terminalGroup(l.fd); g != own {
+			return // in the background: a continue, or the look that finds this process in front, makes it worth another try
+		}
+		// The system stops no group that nobody could continue, nor one that ignores it.
+		select {
+		case <-l.cont:
+		case <-time.After(notStopped):
+		}
 	}
-	if g, ok := terminalGroup(l.fd); ok && g == own {
+	l.resume(pgid)
+}
+
+// resume is called when this process was continued, by follow, and by brought. It puts the command in front if this process is there,
+// stopped or not: the shell that brought the job back meant both. In the background a stopped command goes on, and is
+// stopped again once it needs the terminal.
+func (l *lentTerminal) resume(pgid int) {
+	l.asked = false
+	if !isChild(pgid) {
+		return // it was collected: its group may be gone
+	}
+	if g, ok := terminalGroup(l.fd); ok && g == syscall.Getpgrp() {
+		l.front.Store(true)
 		setTerminalGroup(l.fd, pgid)
+		syscall.Kill(-pgid, syscall.SIGCONT)
+	} else if isStopped(pgid) {
+		syscall.Kill(-pgid, syscall.SIGCONT)
 	}
-	syscall.Kill(-pgid, syscall.SIGCONT)
 }
 
 // notStopped is how long this process, having asked for its own stop, runs on before it takes the stop as refused.
@@ -994,26 +1328,36 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		pgid := 0
 		var lent *lentTerminal
 		var toEnd *outputEnd
-		wait := cmd.Wait
+		wait := func() error {
+			err := cmd.Wait()
+			if toEnd == nil || len(toEnd.from) == 0 {
+				lent.takeBack(pgid) // first, so that a quit key reaches the watcher or this process
+			}
+			lent.unwatch()
+			if lent != nil {
+				err = lent.gate.ended(err)
+			}
+			return err
+		}
 		if c.ToOutputEnd {
 			toEnd = &outputEnd{e: e}
-			wait = func() error { return toEnd.wait(cmd) }
+			own := wait
+			wait = func() error { return toEnd.wait(own) }
 		}
 		begin := func() (int, error) {
-			start := cmd.Start
+			lent = lendTerminal(cmd)
+			start := func() error { return lent.start(cmd) }
 			if toEnd != nil {
-				start = func() error { return toEnd.start(cmd) }
+				start = func() error { return toEnd.start(cmd, lent.start) }
 			}
 			if c.OutputFile != "" { // opened here, so that a signal that came first leaves the file as it was
 				start = func() error { return startInto(cmd, against(cwd, c.OutputFile)) }
 			}
-			lent = lendTerminal(cmd)
 			if toEnd != nil {
 				// A group with nothing left in it does not keep the terminal while its output is read on.
 				toEnd.freed = func() { lent.takeBack(pgid) }
 			}
 			if err := start(); err != nil {
-				lent.takeBack(0) // the terminal is handed over before the command's own program is found
 				lent.done()
 				return 0, err
 			}
@@ -1029,6 +1373,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		if err != nil {
 			return Out{Exit: -1, Err: shownPath(err)}
 		}
+		lent.lend(pgid) // after that step: a signal finds the group and ends it, whatever this waits for
 		var timeout, idle <-chan time.Time
 		if c.Timeout > 0 {
 			timeout = time.After(c.Timeout)
@@ -1067,14 +1412,19 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			return yes
 		}
 		var werr, stopped error
+		stoppedChild, continued := lent.changed()
 		for ended := false; !ended && stopped == nil; {
 			select {
 			case werr = <-done:
 				ended = true
 			case <-timeout:
 				stopped = ErrTimeout
-			case <-lent.changed():
+			case <-stoppedChild:
 				lent.follow(pgid)
+			case <-continued:
+				lent.resume(pgid)
+			case <-lent.behind():
+				lent.brought(pgid)
 			case <-idle:
 				if left := c.Idle - seen.since(idleNow()); left > 0 {
 					idle = idleAfter(left) // it wrote since the time was set: the rest of its time, from that byte
@@ -1122,7 +1472,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			// already, its freed did this first.
 			lent.takeBack(pgid)
 			lent.done()
-			if sig := terminalSignal(cmd.ProcessState); e != nil && sig != 0 {
+			if sig := lent.endedBy(cmd.ProcessState); e != nil && sig != 0 {
 				e.endAs(int(sig))
 			}
 		}

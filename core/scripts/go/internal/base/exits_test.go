@@ -656,11 +656,11 @@ func signalChild(dir string) {
 	os.Exit(runProcess("zzsignal", []string{"zzsignal", "run"}, RunProgram))
 }
 
-// signalSet makes INT, TERM and HUP what a case of TestSignal asks for, whatever this process inherited (a
+// signalSet makes INT, QUIT, TERM and HUP what a case of TestSignal asks for, whatever this process inherited (a
 // caller started with & hands down an ignored INT), then becomes the program. A signal this process catches
 // goes back to its default when the program is started over; one it ignores stays ignored.
 func signalSet(ignore string) {
-	signal.Notify(make(chan os.Signal, 1), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
 	switch ignore {
 	case "HUP":
 		signal.Ignore(syscall.SIGHUP)
@@ -668,6 +668,8 @@ func signalSet(ignore string) {
 		signal.Ignore(syscall.SIGINT)
 	case "TERM":
 		signal.Ignore(syscall.SIGTERM)
+	case "QUIT":
+		signal.Ignore(syscall.SIGQUIT)
 	}
 	os.Unsetenv("AI_DLC_SIGNAL_SET")
 	self, err := os.Executable()
@@ -709,7 +711,7 @@ func waitForFile(t *testing.T, path string) {
 
 // Nothing here is judged on how fast it happened: every wait is for a file or for the program's end, and
 // what is asserted afterwards was fixed, in a correct program, before the program ended. Nor on how the
-// test itself was started: the program's three signals are set for each case.
+// test itself was started: the program's four signals are set for each case.
 func TestSignal(t *testing.T) {
 	usual := "second: the command is stopped, its group gone\nsecond: its own command said from-exit\nfirst; the lock is there: true\n"
 	for _, c := range []struct {
@@ -724,9 +726,11 @@ func TestSignal(t *testing.T) {
 		{"INT", syscall.SIGINT, "", "", 130, usual, "yes"},
 		{"TERM", syscall.SIGTERM, "", "", 143, usual, "yes"},
 		{"HUP", syscall.SIGHUP, "", "", 129, usual, "yes"},
+		{"QUIT", syscall.SIGQUIT, "", "", 131, usual, "yes"},
 		{"HUP ignored when the program started, then TERM", syscall.SIGTERM, "HUP", "", 143, usual, "yes"},
 		{"INT ignored when the program started, then TERM", syscall.SIGTERM, "INT", "", 143, usual, "yes"},
 		{"TERM ignored when the program started is taken all the same", syscall.SIGTERM, "TERM", "", 143, usual, "yes"},
+		{"QUIT ignored when the program started is taken all the same", syscall.SIGQUIT, "QUIT", "", 131, usual, "yes"},
 		{"a command that ignores TERM is killed", syscall.SIGTERM, "", "deaf", 143, usual, "no"},
 		{"a child the command left is killed with it", syscall.SIGTERM, "", "orphan", 143, usual, "yes"},
 		{"INT while Run reads on after the command's end", syscall.SIGINT, "", "to-end", 130, usual, "no"},

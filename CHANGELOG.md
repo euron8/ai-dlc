@@ -19,6 +19,22 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1470.0] - 2026-12-26
+
+### A command of a Go program in the background gets the terminal when the job is brought back, and a quit key ends the program (BL-1500)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names the Go commands yet, so nothing changes in what runs.
+- What changed: when a Go program was started in the background and its command needs the terminal, for example a pager, both now stop, and bringing the job to the front continues both. Before, the command stayed stopped and the program waited for ever.
+- When the quit key is typed while a command has the terminal, the program ends with exit 131 after the command, also when the command caught or ignored the key; a hangup does the same with exit 129. Before, only a command that died of the key ended the program.
+- A quit that reaches the Go program itself now stops its command, undoes what the program has to undo and ends it with exit 131. Before, it ended with exit 2 and undid nothing.
+- When the program cannot start itself to watch for these keys (its file was removed, or replaced by another program, while it runs, or the argument list leaves no room), the command is not run, and its start error names the cause in one line; the hand-off and the story transition say only that their commit failed.
+- Unchanged: the interrupt key, a command whose output is kept, and a program whose own output is a pipe or a file. A command gets the terminal on macOS only; on another system it runs as before.
+
+### Tests of the digests of a requirements subject: its files asked for by another name, and a long table cut into parts (BL-1470)
+
+- For a project with AI/DLC installed: an update delivers one changed Go test under `scripts/ai-dlc/go/`. No program changes.
+- What the subject's map was told of the base commit is still used, with the same digests, when its files are asked for through a link or in another letter case of a directory above them. A file whose own name is in another letter case is asked about once more, and git does not find it in the base: its parts have the same digests, and its cut table is not listed. The test that git is asked once now also has a table that is cut, the one line of the answer the base decides.
+
 ## [0.1469.0] - 2026-12-26
 
 ### The merge of adversarial shards takes the stories directory from where it is declared; nothing calls it yet (BL-1494)

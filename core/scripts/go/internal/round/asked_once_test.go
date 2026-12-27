@@ -1,12 +1,16 @@
 package round
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
 	"ai-dlc/internal/shard"
 )
 
@@ -69,10 +73,42 @@ func TestPartitionReadsTheRoleFileOnce(t *testing.T) {
 	}
 }
 
+// askedTableScene is the brief's subject with a table in its requirements file that is too long for one part and differs
+// from the base in its first half: which parts a cut table makes is what the base decides in the digests.
+func askedTableScene(t *testing.T) (b *tBriefSubject, write func(mark string)) {
+	t.Helper()
+	b = tBriefSubjectScene(t)
+	write = func(mark string) {
+		text := "# P\n\n## One\n\ntext one\n\n## Two\n\n| a | b |\n|---|---|\n"
+		for i := range 900 {
+			if i == 450 {
+				mark = "x"
+			}
+			text += fmt.Sprintf("| row %d | %s |\n", i, strings.Repeat(mark, 60))
+		}
+		tWaitPut(t, b.w, "specs/prd.md", text)
+	}
+	git := func(args ...string) string {
+		o := b.w.Run(base.Cmd{Dir: b.w.Root, Argv: append([]string{"git"}, args...)})
+		if o.Err != nil || o.Exit != 0 {
+			t.Fatalf("git %q: %v %s", args, o.Err, o.Stderr)
+		}
+		return strings.TrimSuffix(string(o.Stdout), "\n")
+	}
+	write("x")
+	git("add", "specs/prd.md")
+	git("commit", "-q", "-m", "table")
+	man := record.PartSubjectManifest{Sprint: tBriefSprint, Trunk: "main", Base: git("rev-parse", "HEAD"),
+		Files: []record.PartSubjectFile{{Stem: "SPEC", Path: "specs/SPEC.md"}, {Stem: "prd", Path: "specs/prd.md"}}}
+	tWaitPut(t, b.w, b.manifest, string(record.PartSubjectManifestEncode(man)))
+	write("y")
+	return b, write
+}
+
 // A map of the subject and the digests of its parts ask git once what the base commit holds. The files themselves are
 // read again: one that changed in between has its new bytes and its new scope in the digests.
 func TestSubjectBaseIsAskedOnce(t *testing.T) {
-	b := tBriefSubjectScene(t)
+	b, write := askedTableScene(t)
 	w := b.w
 	read, top := askedCount(&w, "cat-file", "blob"), askedCount(&w, "rev-parse", "--show-prefix")
 	m, err := shard.PartSubjectMap(w, shard.PartSubjectAsk{Sprint: tBriefSprint, Manifest: b.manifest})
@@ -83,17 +119,17 @@ func TestSubjectBaseIsAskedOnce(t *testing.T) {
 		t.Fatalf("the map read %d files of the base and asked for %d places", *read, *top)
 	}
 	d, err := shard.PartDigestRows(w, m)
-	if err != nil || len(d.Parts) != len(m.Rows) || *read != 2 || *top != 2 { // the spec is mapped with no scope, so its place is asked for here first
-		t.Errorf("%v: %d digests, %d reads, %d places", err, len(d.Parts), *read, *top)
+	if err != nil || len(d.Parts) != len(m.Rows) || len(d.Runs) != 1 || *read != 2 || *top != 2 { // the spec is mapped with no scope, so its place is asked for here first
+		t.Errorf("%v: %d digests, %d cut tables, %d reads, %d places", err, len(d.Parts), len(d.Runs), *read, *top)
 	}
 	// The same answers as from a map that carries nothing.
 	bare, err := shard.PartDigestRows(w, shard.PartSubjectMapped{Root: m.Root, Rows: m.Rows, Base: m.Base})
 	if err != nil || bare.Text() != d.Text() || *read != 3 {
 		t.Errorf("%v: %d reads\n%s\nwant\n%s", err, *read, bare.Text(), d.Text())
 	}
-	tWaitPut(t, b.w, "specs/prd.md", "# P\n\n## One\n\nmoved on\n\n## Two\n\ntext two\n")
-	if moved, err := shard.PartDigestRows(w, m); err != nil || moved.Text() == d.Text() {
-		t.Errorf("a file that changed after the map: %v", err)
+	write("x") // as the base holds it: the bytes are new and no part is in scope
+	if moved, err := shard.PartDigestRows(w, m); err != nil || slices.Equal(moved.Parts, d.Parts) || len(moved.Runs) != 0 {
+		t.Errorf("a file that changed after the map: %v, %d cut tables", err, len(moved.Runs))
 	}
 }
 
@@ -127,6 +163,58 @@ func TestSubjectBaseIsHeldForItsOwnFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	asks("the files of another checkout", other, 2)
+}
+
+// The files a map holds its base for, asked for through a link or by another letter case of a directory above them, are
+// still those files: git is asked nothing more and the digests are the same. A file whose own name is asked for in
+// another letter case is asked about once more, and git, which holds names by their letter case, does not find it in the
+// base: its parts have the same digests, and its cut table is not listed.
+func TestSubjectBaseAskedByAnotherName(t *testing.T) {
+	b, _ := askedTableScene(t)
+	w := b.w
+	place := askedCount(&w, "rev-parse", "--show-prefix")
+	m, err := shard.PartSubjectMap(w, shard.PartSubjectAsk{Sprint: tBriefSprint, Manifest: b.manifest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digests := func(m shard.PartSubjectMapped) (shard.PartDocDigests, int) {
+		t.Helper()
+		*place = 0
+		d, err := shard.PartDigestRows(w, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, *place
+	}
+	want, _ := digests(m)
+	if len(want.Runs) != 1 {
+		t.Fatalf("the table is not cut: %q", want.Runs)
+	}
+	link := filepath.Join(t.TempDir(), "way")
+	if err := os.Symlink(m.Root, link); err != nil {
+		t.Fatal(err)
+	}
+	asked := m
+	asked.Root = link
+	if got, n := digests(asked); got.Text() != want.Text() || n != 1 {
+		t.Errorf("through a link: %d places asked for\n%s\nwant\n%s", n, got.Text(), want.Text())
+	}
+	asked = m
+	asked.Rows = slices.Clone(m.Rows)
+	for i, r := range asked.Rows {
+		if r.File == "specs/prd.md" {
+			asked.Rows[i].File = "specs/PRD.md"
+		}
+	}
+	above := filepath.Dir(m.Root)
+	other := m
+	other.Root = tBriefOtherName(t, above) + "/" + filepath.Base(m.Root)
+	if got, n := digests(other); got.Text() != want.Text() || n != 1 {
+		t.Errorf("%s: %d places asked for\n%s\nwant\n%s", other.Root, n, got.Text(), want.Text())
+	}
+	if got, n := digests(asked); !slices.Equal(got.Parts, want.Parts) || len(got.Runs) != 0 || n != 2 {
+		t.Errorf("the file's own name: %d places asked for\n%s\nwant\n%s", n, got.Text(), want.Text())
+	}
 }
 
 // A beat finds the session's transcript for its dispatches and for its own look with one question to git, and goes on
