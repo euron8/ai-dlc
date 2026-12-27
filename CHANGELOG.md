@@ -19,6 +19,25 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1473.0] - 2026-12-27
+
+### A command that signals its own process group ends the Go program that ran it (BL-1502)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names the Go commands yet, so nothing changes in what runs.
+- What changed: when an operator's act, a test suite, a trunk check's line, a ledger receipt, the self-update's pre-push file, the retro's prerequisite check or the command of a merge record signals its whole process group (for example `trap 'kill 0' EXIT`), the Go program that ran it ends by that signal and records no result, as the shell script does. Before, it went on and recorded one, so a gate could go on after a cut act, and a merge could start twice.
+- `timeout -s QUIT` or `-s HUP`, as a command on a terminal, no longer ends the Go program at its limit: the command's exit, 124, is recorded.
+- The hand-off and the story transition now say why their commit was not run, where git could not be started.
+- Not in it: a gate check that signals its group (BL-1503).
+- Unchanged: a command that ends by a signal sent to it alone is recorded as before, and so is a command that `timeout` ends. The exception is a command that has the terminal and dies of an interrupt, a quit or a hangup: that ends the program.
+
+### `decision pre-act` in Go gives the act the caller's own output, as the shell does; nothing calls it yet (BL-1485)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; the shell programs stay what runs.
+- What was wrong: the Go kept an act's output and printed it when the act had ended, standard output first. What a program left running by the act printed more than two seconds later was lost, and a pager started by the act did not page.
+- What changed: the act writes straight to the caller's output, as in `timed-decision.sh`. On a terminal, `less` and `git log` page and end on their key, and an act that catches the interrupt key goes on and has its result recorded.
+- A quit key typed while the act runs leaves no result, as in the shell, so a merge does not run a second time after it.
+- BL-1485 is closed; it holds the limits.
+
 ## [0.1472.0] - 2026-12-27
 
 ### The steps of an update can be run from Go; nothing calls them yet (BL-1476)

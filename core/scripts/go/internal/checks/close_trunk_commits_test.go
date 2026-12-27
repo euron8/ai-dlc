@@ -216,6 +216,13 @@ func TestCloseTrunkCommitsNothingAudited(t *testing.T) {
 func TestCloseTrunkCommitsLines(t *testing.T) {
 	r, seed := closeTrunkNewRepo(t)
 	c1 := r.commit("d/s7/r", "+x\n", "v"+closeShell, "test \"$1\" = 7\n")
+	run := r.w.Run
+	r.w.Run = func(c base.Cmd) base.Out {
+		if c.Argv[0] == "bash" && c.Group != base.GroupSharedINT {
+			t.Errorf("%q shares its group's signals as %d", c.Argv, c.Group)
+		}
+		return run(c)
+	}
 	for _, c := range []struct {
 		label   string
 		classes []string

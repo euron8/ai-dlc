@@ -9,6 +9,8 @@ import (
 
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
+
+	"ai-dlc/internal/base"
 )
 
 // A command that is no shell reads the directory it runs in from PWD, spelled as the manifest spells the worktree.
@@ -60,7 +62,17 @@ echo '9 failed'; echo '=== 9 failed in 1s ===' >&2; : > done) &
 		f := newMergeRecordFx(t, "")
 		dir := f.shards(f.manifest())
 		f.script("pytest", child+c.own)
+		run, group := f.w.Run, base.GroupApart
+		f.w.Run = func(k base.Cmd) base.Out {
+			if k.Argv[0] == "./pytest" {
+				group = k.Group
+			}
+			return run(k)
+		}
 		res, out := f.run(MergeRecordRun, dir, "--", "./pytest")
+		if group != base.GroupShared {
+			t.Errorf("%s: the command shares its group's signals as %d", c.name, group)
+		}
 		mergeRecordPut(t, f.tree+"/go", "")
 		for end := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
 			if _, err := os.Stat(f.tree + "/done"); err == nil {

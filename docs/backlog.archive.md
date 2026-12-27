@@ -57913,3 +57913,93 @@ Step: n/a
 Provenance: batch 286; id allocated by lead ai-dlc-manager.
 
 verify: manual
+## BL-1485 — Go commands that start a program treat its left-running child as the shell they replace does
+
+**LANDED (v0.1473.0).** Batch 286. Every item is built.
+
+Filed 2026-12-26 (batch 286). Owner: the callers of `World.Run` under `core/scripts/go/internal/` named below.
+
+Goal, one done condition: where a landed Go command starts a program that ends and leaves a child running, what that child prints later counts, is lost or is shown exactly as in the shell program the Go replaces.
+
+The cause: given a writer or nothing for a command's output, `World.Run` by itself reads a pipe for up to two seconds after the command has ended, then closes it. A shell that sends output to a file or to its own streams does not wait at all; a shell that captures it with `$( )` waits until every holder of the pipe is gone. Item 4 had a cause of its own as well: what the commit printed on standard error was shown only when the commit failed. The census of 2026-12-26, on `bc05f8832`, read 69 places outside the tests that call `World.Run` and the 5 starts of package `derive`. Seven differ from the shell and are the work list. An eighth can differ and stays as it is, on the lead's ruling: the mutation check (`checks/mutate.go`) reads the summary of a test run from the two streams apart, where the shell read one file, so a late summary line within two seconds would count.
+
+Work list:
+
+1. BUILT. `story integrate --suite`: the suite writes its log itself. Before, a pass line that a left-running child printed within two seconds made RESULT PASS, exit 0, of a suite the shell answers SUITE-VACUOUS, exit 1; and a failing line printed that way was counted.
+2. BUILT. `session admit --capture`: the suite writes its log itself, and the capture is made from the log as it stands when the suite ends. Before, such a line stood in the capture as the suite's result.
+3. BUILT. `decision pre-act`: the act has the caller's own output streams, as in the shell. Its output is shown as it is written, in the order written, a child it leaves running can still print after the call has returned, and on a terminal the act has the terminal while it runs (BL-1493). Before, the output was shown all at once when the act had ended, standard output first, and what such a child printed more than two seconds later was lost. A quit key or a hangup leaves the check and no result, whatever the act does with it (BL-1500).
+4. BUILT. `story transition --worktree`: the commit writes to the caller's own standard error, so what the project's commit hooks print is shown for a commit that is made as well as for one that fails.
+5. BUILT. `check mandatory-rules`, check 4: the project's own check is read until every holder of its output has closed it, as `$( )` reads, by the new field `ToOutputEnd` of `base.Cmd`. Both its streams are read as one, in the order written; before, what it wrote on standard output stood before what it wrote on standard error.
+6. BUILT. `check trunk-commits`: the same for each line of the project's own that is run in a commit's tree. The line shown is the first written that is not blank.
+7. BUILT. The persisting of a gate 3 merge: the same for the one commit, whose hooks may leave a process that prints why. Git gives a hook's output on one stream, so its order needed no change.
+
+Limits:
+
+- Items 1 and 2: the suite writes the log, so a write that fails while it runs, on a full disk for example, is not seen by the Go, as the shell never saw it. The answer rests on what reached the log and on the suite's exit. A log that cannot be made or read is still exit 2.
+- A line that a child prints before the suite has ended is in the log and counts, as in the shell.
+- `ToOutputEnd`: the command itself is collected when it ends, since a child may wait for just that, and the reading goes on. Only the output is waited for: input the command left unread is given for the grace, and items 5 to 7 give none. With no `Timeout`, as in those, a child that never closes the output holds the Go without end, as it holds the shell. With one, the wait ends at the `Timeout` plus at most twice the grace; a child that has left the command's process group is then left running. While it reads on, `World.Run` looks every 50 ms whether the group still has a member (where a child still holds the input, from the grace after the command's end on), and sends no signal to its number once it has none.
+- Item 3: the act's input is empty, as before; in the shell it is the caller's.
+- Item 3, on a terminal: an act that dies of INT, QUIT or HUP that no key sent leaves a check and no result, and the call ends with 128 plus the number; the shell records the result and answers exit 1, and a merge may then run again. In the Go it is spent. Elsewhere the Go records it as the shell does.
+- Item 3, on a terminal: after a quit key the shell script ends at once and leaves the act running; the Go ends when the act has, and passes the key on to an act that has a group of its own (BL-1502). Where QUIT was ignored when the program started, the shell script goes on and records the result; the Go ends with 131 and records none.
+- Item 3, where the program's standard output is not the terminal: the act does not get the terminal. An interrupt or a quit key then reaches the program, which stops the act and records no result. In the shell the act gets the key itself: one that catches or ignores it runs to its end, and after the interrupt key its result is recorded. And an act that reads the terminal itself (`/dev/tty`) is stopped there and the call does not end until a key ends it (BL-1505); in the shell it reads its answer. Both were so before item 3. New with item 3: where standard error is still the terminal, an act that changes the terminal's settings through it (`stty -echo <&2`), or reads it (`read x <&2`), is stopped in the same way (BL-1505). The shell's act does both; before, standard error was a pipe, so the setting and the read failed and the act went on.
+- Item 3, where the program cannot start itself, for example because its file was removed, or its waiting process does not show that it is ready (BL-1500): the act is not started, its result is recorded with rc=127 and the call ends with 1. A merge may then run again; any other act is spent. The shell script needs no such start; where it cannot start the act's `bash` it records rc=126 and goes on in the same way.
+- Item 3: an act that signals its own process group, for example by `trap 'kill 0' EXIT`, ends the call with no result, as it ends the shell script (BL-1502), and what it printed before is shown. An INT counts only when the act dies of it, as in the shell. A gate check that does so is BL-1503, still open.
+- `ToOutputEnd` on a command that also has the terminal, which no command has today: where the command dies of the interrupt key and a child in a group of its own still holds its other output, the Go ends when that output is closed or at a second key.
+- By hand, the shell and the Go before and after the change were run on the case of each built item, under C and UTF-8. For item 4 the shell's `sprint-status.sh` was a stand-in. For item 3 the transcript's answer was a stand-in, in the shell and in the Go.
+
+Step: n/a
+
+Provenance: batch 286, found by the census the lead ai-dlc-manager ordered; id allocated by the lead.
+
+verify: manual
+
+## BL-1502 — a command that signals its own process group did not end the Go program that ran it
+
+**LANDED (v0.1473.0).** Batch 286. Every item is built.
+
+Filed 2026-12-26 (batch 286). DEFECT. Owner: `core/scripts/go/internal/base/world_os.go`, and the callers named below.
+
+Goal, one done condition: a command that signals the process group it runs in ends the Go program where it ends the shell script that program replaces, with no result recorded, for each of the eight callers below; which signals do is decided by a run of the script, and `TestGroupSignals` holds the rule.
+
+Baseline, each side run. A shell script is in the group of the command it runs, so `trap 'kill 0' EXIT; exit 3` ends the script too, before it has said how the command ended. A Go program gives each command a group of its own: it went on and recorded a failed act, a merge could then start twice, and a suite or a receipt was judged that the script never judges.
+
+Work list:
+
+1. BUILT. `Cmd.Group` says what a signal to the command's own group does to the program. A small waiting process (BL-1500's, now also without a terminal) leads the group and the command joins it, as a script leads the group of its commands. It dies of the signal, and the program then ends as by that signal, its exit functions first. Every signal that ends a process counts, and INT when the command died of it; an INT is noted, and a later signal still counts. A signal sent to the command alone does not count, nor does one to a group that the command made for itself, nor do the signals of the program's own Timeout. One exception, older than this entry: a command that has the terminal and dies of INT, QUIT or HUP ends the program, whoever sent it (for `decision pre-act`, BL-1485 item 3). So `timeout 600 …`, which makes a group unless it leads one, is recorded with 124 at its limit; on main a `timeout -s QUIT` or `-s HUP` on a terminal ended the program. Asked for by five callers, each after a run of the script it replaces, with TERM, HUP, USR1, KILL and INT to the group (QUIT for `decision pre-act` alone):
+   - `decision pre-act` (`timed-decision.sh`), the integration's suite (`sprint-integration-check.sh`) and the ledger's receipts (`ledger-reverify.sh`): the script ends with 143, 129, 158, 137 and 130, and records nothing (131 for QUIT).
+   - `session admit` (`suite-admission.sh`): the same. With an admission probe declared, INT ends it also when the suite survives it.
+   - the trunk check's project lines (`validate-cycle-commits.sh`): the same, INT also when the line survives it, and a signal that a child sends after the line has ended while it still holds the line's output.
+2. BUILT. `session handoff` and the story transition print why their commit was not run, and name no hook then.
+3. BUILT. The waiting command at its gate goes on only when its word that it does was written, and a zero byte in a command's environment is told as that command's own fault.
+4. BUILT. Three more callers ask for item 1, each after a run of its script with TERM, HUP, USR1 and INT to the group:
+   - the self-update's pre-push file (`self-update-push.sh`): the script ends with no result at each, and at a signal that a child sends later while it still holds the output. An INT that the file survives is recorded.
+   - the retro's prerequisite check (`validate-mandatory-rules.sh`): the same, and INT also when the check survives it.
+   - the merge record's command (`merge-review-shards.sh --record-run`): the script ends at each; an INT that the command survives, and a child's later signal, are recorded.
+   The ninth place that starts a program of the project, a gate's GATE_ARM scripts, is BL-1503.
+
+Cost: three more program starts (the program twice, and `bash`) and one more process for each command of items 1 and 4 that has no terminal; nothing for any other command.
+
+Limits:
+
+- `session admit` with a probe ends with 130 at an INT, the script with 143; neither writes a capture.
+- On a terminal, with the program's output piped, a command that reads `/dev/tty` is stopped for good: BL-1505.
+- A stop (`kill -STOP 0`) stops the command alone, where it stops the script too: the program waits until the command goes on.
+- When the program cannot start itself, a command that asks is not run, also without a terminal: each caller answers as for a command that could not be started.
+- Where git's settings name the pre-push file, git runs it (`git hook run`) and dies of an INT to the group that the file survives: the program ends with 130, where the script, which runs the file itself, records it.
+- A merge record's command that signals its group leaves its capture directory, and nobody is told the path; the script leaves its own too.
+- A self-update's pre-push file that signals its group, where git's settings name that file, leaves `self-update.go.line` in the project's git directory: one line, which no other program reads and the next run writes anew.
+- Not one of the eight: the update's deliver step runs `git commit` and `git push`, and git runs the project's own hooks. When such a hook signals its group the program does not end by the signal: it stops and answers `deliver-commit` (read) or `DECIDE push-red` (run), and nothing that needs the commit or the push is done.
+- A change from main: on a terminal the interrupt key no longer reaches a command under `timeout`, for example `session admit -- timeout 600 <suite>`, and such a command cannot read the terminal, since the group that `timeout` makes is not in front. So it is under the script, run twice: with the key typed after 1.5 s it went on and recorded 124 at the limit of 4 s, and with a read of `/dev/tty` 1 was recorded at once: the terminal stops the reading command, and the `timeout` of macOS ends when its command stops. The quit key ends both at once with 131, and the stop key stops the program, not the command: the program passes the quit, and any other signal that ends it, on to a command that has left the group.
+- An INT or a HUP that the program was started to ignore is ignored by the waiting process too. Any other signal is not: the program ends where the script goes on.
+- Found by reading, and no caller today does it: a command that ignores the stop key and only later makes a group of its own stops the program at that later moment; and a stop key typed in the instant between the end of a command and the end of its waiting process, where only one of its two streams is the terminal, leaves the program waiting.
+- Run on macOS alone, with bash 3.2. Whether the waiting process, a `bash`, does the same under bash 4 or 5 is not known.
+- After a signal to the group the program also ends a child that survived it; the script leaves that child running.
+- A signal sent just before the program's own Timeout stops the command can be taken for the Timeout's: none of the eight callers has a Timeout.
+- The shell script ends at the moment of the signal; the program waits for the command first.
+
+Step: n/a
+
+Provenance: batch 286; found by ai-dlc-df with BL-1485; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

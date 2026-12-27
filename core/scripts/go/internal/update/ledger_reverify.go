@@ -624,7 +624,7 @@ func (r *ledgerRun) sh(entry, text string, named ledgerNaming) error {
 // run runs a receipt in the project with theirs bound to a commit. Its output goes nowhere, so a process it
 // leaves behind has none to hold the run with.
 func (r *ledgerRun) run(program, theirs string) (int, error) {
-	out := r.p.Run(base.Cmd{Argv: []string{"bash", "-c", program}, OutputFile: "/dev/null", Env: []string{
+	out := r.p.Run(base.Cmd{Argv: []string{"bash", "-c", program}, OutputFile: "/dev/null", Group: base.GroupShared, Env: []string{
 		"DIST=" + r.dist, "BASE=" + r.h.base, "THEIRS=" + theirs, "CONSUMER=" + r.p.Root(), "THEIRS_TREE=" + r.theirsTree}})
 	if out.Err != nil {
 		return 0, fmt.Errorf("a receipt could not be run: %w", out.Err)

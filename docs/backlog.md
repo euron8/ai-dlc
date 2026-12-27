@@ -6808,39 +6808,6 @@ Provenance: batch 286, Go unit D2, built on the design the operator signed 2026-
 
 verify: manual
 
-## BL-1485 — Go commands that start a program treat its left-running child as the shell they replace does
-
-**PARTIAL (v0.1466.0).** Batch 286. Items 1, 2 and 4 were built in v0.1463.0, items 5, 6 and 7 here. The entry stays open until item 3 is.
-
-Filed 2026-12-26 (batch 286). Owner: the callers of `World.Run` under `core/scripts/go/internal/` named below.
-
-Goal, one done condition: where a landed Go command starts a program that ends and leaves a child running, what that child prints later counts, is lost or is shown exactly as in the shell program the Go replaces.
-
-The cause: given a writer or nothing for a command's output, `World.Run` by itself reads a pipe for up to two seconds after the command has ended, then closes it. A shell that sends output to a file or to its own streams does not wait at all; a shell that captures it with `$( )` waits until every holder of the pipe is gone. Item 4 had a cause of its own as well: what the commit printed on standard error was shown only when the commit failed. The census of 2026-12-26, on `bc05f8832`, read 69 places outside the tests that call `World.Run` and the 5 starts of package `derive`. Seven differ from the shell and are the work list. An eighth can differ and stays as it is, on the lead's ruling: the mutation check (`checks/mutate.go`) reads the summary of a test run from the two streams apart, where the shell read one file, so a late summary line within two seconds would count.
-
-Work list:
-
-1. BUILT. `story integrate --suite`: the suite writes its log itself. Before, a pass line that a left-running child printed within two seconds made RESULT PASS, exit 0, of a suite the shell answers SUITE-VACUOUS, exit 1; and a failing line printed that way was counted.
-2. BUILT. `session admit --capture`: the suite writes its log itself, and the capture is made from the log as it stands when the suite ends. Before, such a line stood in the capture as the suite's result.
-3. NOT BUILT: `decision pre-act` must give the act the caller's own streams, as the shell does. Today the Go shows the act's output all at once when the act has ended, and loses what a left-running child prints more than two seconds later. It needed BL-1493 first: `World.Run` then started a command outside the terminal's foreground, so with the change tried on 2026-12-26 an act that starts a pager on a terminal (`less <file>`) was stopped and the call did not end, where the shell and the present Go end. With BL-1493 built it is a release of its own, with runs on a terminal.
-4. BUILT. `story transition --worktree`: the commit writes to the caller's own standard error, so what the project's commit hooks print is shown for a commit that is made as well as for one that fails.
-5. BUILT. `check mandatory-rules`, check 4: the project's own check is read until every holder of its output has closed it, as `$( )` reads, by the new field `ToOutputEnd` of `base.Cmd`. Both its streams are read as one, in the order written; before, what it wrote on standard output stood before what it wrote on standard error.
-6. BUILT. `check trunk-commits`: the same for each line of the project's own that is run in a commit's tree. The line shown is the first written that is not blank.
-7. BUILT. The persisting of a gate 3 merge: the same for the one commit, whose hooks may leave a process that prints why. Git gives a hook's output on one stream, so its order needed no change.
-
-Limits:
-
-- Items 1 and 2: the suite writes the log, so a write that fails while it runs, on a full disk for example, is not seen by the Go, as the shell never saw it. The answer rests on what reached the log and on the suite's exit. A log that cannot be made or read is still exit 2.
-- A line that a child prints before the suite has ended is in the log and counts, as in the shell.
-- `ToOutputEnd`: the command itself is collected when it ends, since a child may wait for just that, and the reading goes on. Only the output is waited for: input the command left unread is given for the grace, and items 5 to 7 give none. With no `Timeout`, as in those, a child that never closes the output holds the Go without end, as it holds the shell. With one, the wait ends at the `Timeout` plus at most twice the grace; a child that has left the command's process group is then left running. While it reads on, `World.Run` looks every 50 ms whether the group still has a member (where a child still holds the input, from the grace after the command's end on), and sends no signal to its number once it has none.
-- By hand, the shell and the Go before and after the change were run on the case of each built item, under C and UTF-8. For item 4 the shell's `sprint-status.sh` was a stand-in.
-
-Step: n/a
-
-Provenance: batch 286, found by the census the lead ai-dlc-manager ordered; id allocated by the lead.
-
-verify: manual
-
 ## BL-1433 — the push program (the rules a push runs, the project's own tests, the record of how the push ended), in Go
 
 **PARTIAL (v0.1463.0).** Batch 286, Go unit P1. Items 1 to 12 are built. The entry stays open until item 13 is done, `verify: manual`.
@@ -7467,5 +7434,49 @@ Limits: nothing calls these verbs yet. The Go and the shell use two locks, so a 
 Step: n/a
 
 Provenance: batch 286, Go unit U7, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1503 — a gate check that signals its own process group does not end the Go gate
+
+Filed 2026-12-26 (batch 286). DEFECT, OPEN, nothing built. Owner: `core/scripts/go/internal/gate/arms.go`.
+
+Goal, one done condition: a GATE_ARM script that signals the process group it runs in ends `gate arms` where it ends the gate program it replaces, with no GATE-RESULT line printed; which signals do is decided by a run of `gate_run.py`.
+
+What the Go gate does today, run on two arms: an arm that dies of the signal is a FAIL row (`arm-error rc=143`, 130, 129 or 137), the next arm runs, and the gate exits 1. An arm that said PASS and then signals its group from an EXIT trap, that ignores or catches the signal, or whose child signals later, is a PASS row, and the gate exits 0.
+
+What the Python gate does, read and NOT run: `gate_run.py:579` starts the arm through `run()` in the process group of the gate itself and catches no signal, so TERM, HUP, USR1 and INT to the group should end it, INT also when the arm ignores it. Every GATE-RESULT line is printed after the last arm, so none would be. A gate could then open under the Go where the Python gate was ended.
+
+Work list:
+
+1. OPEN. Run `gate-run.sh arms` in a scratch project with arms that send those signals, that survive them, and that leave a child to send one.
+2. OPEN. Where the run ends with no result, the call at `gate/arms.go` asks for `Cmd.Group` (BL-1502), with a row that fails without it. This call has a time limit, which BL-1502's callers have not: a signal of the group sent just before the limit must not be taken for the limit's own.
+
+Step: n/a
+
+Provenance: batch 286; found with BL-1502; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1505 — a command that asks on /dev/tty hangs when the Go program's output is piped
+
+Filed 2026-12-26 (batch 286). DEFECT, OPEN, nothing built. Owner: `core/scripts/go/internal/base/world_os.go` (`lendTerminal`, `follow`).
+
+Goal, one done condition: a command that asks its question on `/dev/tty`, or reads or sets the terminal through its standard error, gets the answer typed there under the Go program where it gets it under the shell script, whatever the program's own output is, and what reads that output keeps its keyboard.
+
+Baseline, run with `decision pre-act` piped into `cat` on a terminal, the act reading one line from `/dev/tty`: under `timed-decision.sh` the act got the answer, its exit was recorded and the call ended with 1. Under the Go program the act was stopped (state T), nothing was recorded, and the call had not ended after 12 s. Since BL-1485 item 3 the same holds for an act that sets the terminal through standard error (`stty -echo <&2`) or reads it there (`read x <&2`): under the script the act did it and its exit 5 was recorded, under the Go program it was stopped and the call had not ended after 12 s.
+
+Cause, read in the code: each command has a process group of its own, and the terminal stops a group that reads it and is not in front. The program puts a command in front at its start, and only when its own output is the terminal (BL-1500). With piped output it does not, because what reads the pipe may be a pager in the program's own group, which would lose its keyboard. So lending at the start is no way out. What is left is to lend the terminal once the command has stopped for want of it, to take it back at the command's end, and to let a pager that was stopped meanwhile go on.
+
+Reach: every command whose output the program captures or pipes, not the callers of BL-1502 alone. A `git push` or `git fetch` that asks for a passphrase is one, so a self-update push would hang where the shell script asks.
+
+Work list:
+
+1. OPEN. Decide which commands are lent the terminal late, with the program starts each choice adds.
+2. OPEN. Build it, with a row for each case on a terminal the test opens itself, and the shell's run beside it.
+
+Step: n/a
+
+Provenance: batch 286; found by ai-dlc-df with BL-1502; id allocated by lead ai-dlc-manager.
 
 verify: manual

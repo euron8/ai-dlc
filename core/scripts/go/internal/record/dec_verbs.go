@@ -298,7 +298,10 @@ func (r *decRun) actSpentLine(e DecEntry) string {
 
 // DecPreAct is the check immediately before an act that cannot be undone. With the act given after "--",
 // equal to the act the entry names, it checks, records the check, runs the act with bash and records its
-// result. The act has no time limit; its output is printed when it ends.
+// result. The act has no time limit. It writes to the caller's own streams as it goes, and has the terminal while it
+// runs when standard output is one. Then an act that dies of INT, QUIT or HUP, and a quit key or a hangup whatever the
+// act does with it, ends this verb with 128 plus the number once the act has ended: the entry has its check and no result.
+// So does, on a terminal or not, a signal the act sends to its own process group; INT only when the act dies of it.
 func DecPreAct(w base.World, args []string) base.Result {
 	r, a, res, done := decStart(w, DecPreActVerb, args)
 	if done {
@@ -339,9 +342,8 @@ func DecPreAct(w base.World, args []string) base.Result {
 	if a.cmd == "" {
 		return base.Result{Values: values}
 	}
-	out := w.Run(base.Cmd{Argv: []string{"bash", "-c", a.cmd}})
-	w.Stdout.Write(out.Stdout)
-	w.Stderr.Write(out.Stderr)
+	// The streams themselves, not a copy: a process the act leaves running keeps them, and the call does not wait for it.
+	out := w.Run(base.Cmd{Argv: []string{"bash", "-c", a.cmd}, Stdout: w.Stdout, Stderr: w.Stderr, Group: base.GroupShared})
 	rc := out.Exit
 	if out.Err != nil {
 		fmt.Fprintln(w.Stderr, DecPreActVerb+": the act could not be started: "+base.ShownName(out.Err.Error()))

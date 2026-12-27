@@ -120,6 +120,8 @@ func terminalChild(dir string) {
 	Register(Verb{Name: "zzterminal run", Run: func(w World, args []string) Result {
 		w.AtExit(func(World) { note("front at exit", front()) })
 		c := Cmd{Argv: []string{"sh", "-c", os.Getenv("AI_DLC_TERMINAL_SCRIPT"), "sh", dir}}
+		n, _ := strconv.Atoi(os.Getenv("AI_DLC_TERMINAL_GROUP"))
+		c.Group = GroupSignals(n)
 		var first chan Out
 		if os.Getenv("AI_DLC_TERMINAL_ON") == "its file removed" {
 			os.Remove(filepath.Join(dir, "program"))
@@ -132,7 +134,7 @@ func terminalChild(dir string) {
 			watcherLimit = time.Hour
 			self, _ := os.Readlink(filepath.Join(dir, "program"))
 			os.Remove(filepath.Join(dir, "program"))
-			os.WriteFile(filepath.Join(dir, "program"), []byte(fmt.Sprintf("#!/bin/bash\n[ $# -gt 0 ] && exec -a '%s' '%s' \"$@\"\n: > '%s/ready'\nexec wc\n", gateName, self, dir)), 0o755)
+			os.WriteFile(filepath.Join(dir, "program"), []byte(fmt.Sprintf("#!/bin/bash\n[ $# -gt 1 ] && exec -a '%s' '%s' \"$@\"\n: > '%s/ready'\nexec wc\n", gateName, self, dir)), 0o755)
 		}
 		switch os.Getenv("AI_DLC_TERMINAL_STREAMS") {
 		case "both":
@@ -242,7 +244,7 @@ func heldAtTheGate(argv []string) string {
 	byteOf := l.gate.open
 	defer byteOf.Close()
 	l.gate.open = full
-	pgid := cmd.Process.Pid
+	pgid := l.watcher.Process.Pid
 	lent := make(chan struct{})
 	go func() { l.lend(pgid); close(lent) }()
 	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Microsecond) {
@@ -256,11 +258,12 @@ func heldAtTheGate(argv []string) string {
 	}
 	syscall.Kill(-pgid, syscall.SIGQUIT)
 	cmd.Wait()
+	l.collect()
 	l.takeBack(pgid)
 	go io.Copy(io.Discard, r)
 	<-lent
 	l.unwatch()
-	return fmt.Sprint("the watcher told ", int(l.endedBy(nil)))
+	return fmt.Sprint("the watcher told ", int(l.endedBy(nil, false)))
 }
 
 // pseudoTerminal opens a new terminal: ours is the side that types and reads the screen.
@@ -304,7 +307,9 @@ func TestTerminal(t *testing.T) {
 		// is removed. It says ready when the command was collected, or when the terminal is no longer the command's.
 		leaves    = `set -m; (while `
 		collected = `kill -0 $$ 2>/dev/null`
-		inFront   = `[ $(ps -o tpgid= -p $PPID) -eq $g ]`
+		// timeout has made itself a group.
+		left    = `until [ $(ps -o pgid= -p $$) -eq $$ ]`
+		inFront = `[ $(ps -o tpgid= -p $PPID) -eq $g ]`
 		// The first of two commands has the terminal. It ends the second when the terminal has stopped that one.
 		first = `: > "$1/first"; until [ -e "$1/cmd.pid" ]; do sleep 0.05; done; p=$(cat "$1/cmd.pid"); ` +
 			`until case $(ps -o state= -p $p) in T*) ;; *) false;; esac; do sleep 0.05; done; kill -KILL $p`
@@ -317,6 +322,7 @@ func TestTerminal(t *testing.T) {
 		script     string // after pid, or alone where it starts with "@"
 		types      string // typed once the command is ready
 		sig        syscall.Signal
+		group      GroupSignals
 		exit       int
 		answer     string // what the verb heard; "": it did not go on
 		front      string // who has the terminal when the verb goes on, or at the exit where it does not
@@ -352,17 +358,29 @@ func TestTerminal(t *testing.T) {
 		{name: "the quit key, and it goes on", streams: "both", script: `trap ': > "$1/went on"' QUIT; ` + ready + `until [ -e "$1/went on" ]; do :; done; echo done > "$1/word"`, types: "\x1c", exit: 131, front: "the program", word: "done"},
 		{name: "the quit key, and it ignores it", streams: "both", script: "trap '' QUIT; " + ready + word, types: "\x1cignored\n", exit: 131, front: "the program", word: "ignored"},
 		{name: "the interrupt key, and it ignores it", streams: "both", script: "trap '' INT; " + ready + word, types: "\x03ignored\n", answer: "0", front: "the program", word: "ignored"},
+		{name: "its group gets a TERM, and it ignores it", streams: "both", script: "trap '' TERM; kill 0; exit 5", answer: "5", front: "the program"},
+		{name: "its group gets a TERM, which it shares, and it ignores it", group: GroupShared, streams: "both", script: "trap '' TERM; kill 0; exit 5", exit: 143, front: "the program"},
+		{name: "the interrupt key, which it shares, and it ignores it", group: GroupShared, streams: "both", script: "trap '' INT; " + ready + word, types: "\x03ignored\n", answer: "0", front: "the program", word: "ignored"},
+		{name: "the interrupt key, which ends the program too, and it ignores it", group: GroupSharedINT, streams: "both", script: "trap '' INT; " + ready + word, types: "\x03ignored\n", exit: 130, front: "the program", word: "ignored"},
+		{name: "an interrupt of its group, which it shares, and the program is not in front", group: GroupShared, on: "behind", streams: "both", script: "kill -INT 0", exit: 130, front: "another"},
+		{name: "timeout sends a quit past its limit", streams: "both", script: "ulimit -c 0; exec timeout -s QUIT 1 sleep 60", answer: "124", front: "the program"},
+		{name: "timeout sends a hangup past its limit", streams: "both", script: "exec timeout -s HUP 1 sleep 60", answer: "124", front: "the program"},
 		{name: "the interrupt key, then the quit key, and it ignores both", streams: "both", script: "trap '' INT QUIT; " + ready + word, types: "\x03\x1cignored\n", exit: 131, front: "the program", word: "ignored"},
 		{name: "a quit of its group, before it was let go", streams: "held", script: "exit 4", answer: "the watcher told 3", front: ""},
 		{name: "it makes itself a group, and its time passes", streams: "timeout", script: own + `sleep 100'`, answer: "timed out", front: "the program"},
 		{name: "it makes itself a group, and TERM to the program", streams: "both", script: own + `open F, ">", "$ARGV[0]/ready"; close F; sleep 100' "$1"`, sig: syscall.SIGTERM, exit: 143, front: "the program"},
 		{name: "it makes itself a group and stops, then continued", streams: "both", script: own + `kill STOP, $$; exit 4'`, stops: "in front", stopsFirst: true, answer: "4", front: "the program"},
+		{name: "it puts a group of its own in front and stops, then continued", streams: "both", script: `exec perl -MPOSIX -e 'setpgrp(0, 0); $SIG{TTOU} = "IGNORE"; open T, "+<", "/dev/tty"; tcsetpgrp(fileno(T), $$); kill STOP, $$; open F, ">", "$ARGV[0]/word"; print F tcgetpgrp(fileno(T)) == $$ ? "in front" : "behind"; close F; _exit(4)' "$1"`, stops: "in front", stopsFirst: true, answer: "4", front: "the program", word: "in front"},
 		{name: "a quit sent to it alone, and it goes on", streams: "both", script: "trap : QUIT; kill -QUIT $$; exit 6", answer: "6", front: "the program"},
 		{name: "a hangup of its group, and it goes on", streams: "both", script: "trap : HUP; kill -HUP 0; exit 6", exit: 129, front: "the program"},
 		{name: "a hangup of its group, which the program was started to ignore", on: "hangups ignored", streams: "both", script: "trap : HUP; kill -HUP 0; exit 6", answer: "6", front: "the program"},
 		{name: "a TERM of its group, then the quit key, and it ignores both", streams: "both", script: "trap '' TERM QUIT; kill -TERM 0; " + ready + word, types: "\x1cignored\n", exit: 131, front: "the program", word: "ignored"},
+		{name: "the quit key, when it has left the group", streams: "both", script: `(` + left + `; do sleep 0.05; done; ` + ready + `) & exec timeout 300 sleep 300`, types: "\x1c", exit: 131, front: "the program"},
+		{name: "the quit key, when it has left the group and the program was brought in front", on: "behind, brought back", streams: "both", script: `(` + left + `; do sleep 0.05; done; ` + back + ready + `) & exec timeout 300 sh -c 'trap "exit 4" QUIT; while :; do sleep 0.1; done'`, types: "\x1c", exit: 131, front: "the program"},
+		{name: "the stop key, when it has left the group, then continued", streams: "both", script: `(` + left + `; do sleep 0.05; done; ` + ready + `) & exec timeout 300 sh -c 'until [ -e "$1/continued" ]; do sleep 0.1; done; exit 4' sh "$1"`, types: "\x1a", stops: "in front", answer: "4", front: "the program"},
 		{name: "a hangup ends it", streams: "both", script: "kill -HUP $$", exit: 129, front: "the program"},
 		{name: "TERM to the program, which reads on after the command's end", streams: "to-end", script: leaves + collected + holds, sig: syscall.SIGTERM, exit: 143, front: "the program"},
+		{name: "a child it left in its group reads the terminal, when the program reads on after the command's end", streams: "to-end", script: "(while " + collected + "; do sleep 0.05; done; " + ready + word + ") & exit 0", types: "late\n", answer: "0", front: "the program", word: "late"},
 		{name: "the interrupt key, when the program reads on after the command's end", streams: "to-end", script: leaves + inFront + holds, types: "\x03", exit: 130, front: "the program"},
 		{name: "the stop key, then continued", streams: "both", script: ready + word + set, types: "\x1a", stops: "in front", answer: "0", front: "the program", word: "again"},
 		{name: "the stop key, then continued in the background", streams: "both", script: ready + `while [ ! -e "$1/continued" ]; do sleep 0.1; done; exit 4`, types: "\x1a", stops: "behind", answer: "4", front: "another"},
@@ -407,7 +425,8 @@ func TestTerminal(t *testing.T) {
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^$")
 			cmd.Env = append(os.Environ(), "AI_DLC_TERMINAL_CHILD="+dir, "AI_DLC_TERMINAL_PART="+part, "AI_DLC_TERMINAL_STREAMS="+c.streams,
-				"AI_DLC_TERMINAL_SCRIPT="+strings.Replace(pid+c.script, pid+"@", "", 1), "AI_DLC_TERMINAL_ON="+c.on, "AI_DLC_TERMINAL_FIRST="+first)
+				"AI_DLC_TERMINAL_SCRIPT="+strings.Replace(pid+c.script, pid+"@", "", 1), "AI_DLC_TERMINAL_ON="+c.on, "AI_DLC_TERMINAL_FIRST="+first,
+				"AI_DLC_TERMINAL_GROUP="+strconv.Itoa(int(c.group)))
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = theirs, theirs, theirs
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 			if c.on == "pipe" {
@@ -539,25 +558,19 @@ func TestTerminal(t *testing.T) {
 
 // A watcher whose whole group was stopped still ends, and tells no signal.
 func TestWatcherStopped(t *testing.T) {
-	cmd := exec.Command("sleep", "300")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	l := &lentTerminal{}
+	if err := l.watch(); err != nil {
 		t.Fatal(err)
 	}
-	pgid := cmd.Process.Pid
-	defer cmd.Wait()
-	defer syscall.Kill(-pgid, syscall.SIGKILL)
-	self, err := os.Executable()
-	if err != nil {
+	pgid := l.watcher.Process.Pid
+	if err := l.ready(); err != nil {
 		t.Fatal(err)
 	}
-	l := &lentTerminal{gate: &startGate{self: self}}
-	if err := l.watch(pgid); err != nil {
-		t.Fatal(err)
-	}
+	l.collect()
 	syscall.Kill(-pgid, syscall.SIGSTOP)
 	for limit := time.Now().Add(time.Minute); !isStopped(l.watcher.Process.Pid); time.Sleep(time.Millisecond) {
 		if time.Now().After(limit) {
+			syscall.Kill(-pgid, syscall.SIGKILL)
 			t.Fatal("the watcher was never stopped")
 		}
 	}
@@ -566,6 +579,7 @@ func TestWatcherStopped(t *testing.T) {
 	select {
 	case <-ended:
 	case <-time.After(time.Minute):
+		syscall.Kill(-pgid, syscall.SIGKILL)
 		t.Fatal("the watcher never ended")
 	}
 	if l.got != 0 {
@@ -595,14 +609,17 @@ syswrite STDOUT, "\1";
 		cmd := exec.Command("/bin/sh", "-c", `: > "$1"`, "sh", ran)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		l := &lentTerminal{fd: ^uintptr(0)}
-		if err := l.start(cmd); err != nil {
-			t.Fatal(err)
+		watcherFile = func() (string, error) { return self, nil }
+		err := l.start(cmd)
+		watcherFile = os.Executable
+		if err == nil {
+			l.lend(l.watcher.Process.Pid)
+			err = cmd.Wait()
+			l.collect()
+			l.unwatch()
+			err = l.gate.ended(err)
 		}
-		l.gate.self = self
-		l.lend(cmd.Process.Pid)
-		err := cmd.Wait()
-		l.unwatch()
-		if err = l.gate.ended(err); err == nil || !strings.Contains(err.Error(), "/bin/sh was not started: this program could not start itself") {
+		if err == nil || !strings.Contains(err.Error(), "/bin/sh was not started: this program could not start itself") {
 			t.Errorf("%s: %v", self, err)
 		}
 		if _, err := os.Stat(ran); err == nil {
@@ -661,5 +678,49 @@ func TestIsStopped(t *testing.T) {
 	}
 	if isStopped(pid) {
 		t.Error("a child that is gone is stopped")
+	}
+}
+
+// What the watcher died of goes to a group that is the command's own still, and to no other that has its number by now; and for a
+// command that shares nothing only a quit or a hangup.
+func TestPassOn(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		listed bool
+		group  GroupSignals
+		died   syscall.Signal
+		want   syscall.Signal // what the other process dies of; 0: it lives on
+	}{
+		{"its own", true, GroupShared, syscall.SIGTERM, syscall.SIGTERM},
+		{"its own, stopped", true, GroupShared, syscall.SIGTERM, syscall.SIGTERM},
+		{"another's by now", false, GroupShared, syscall.SIGTERM, 0},
+		{"no signal", true, GroupShared, 0, 0},
+		{"apart, a hangup", true, GroupApart, syscall.SIGHUP, syscall.SIGHUP},
+		{"apart, a TERM", true, GroupApart, syscall.SIGTERM, 0},
+	} {
+		cmd := exec.Command("sleep", "300")
+		if c.name == "its own, stopped" { // one that handles the signal does so only when it is continued
+			cmd = exec.Command("sh", "-c", `trap "trap - TERM; kill -TERM $$" TERM; kill -STOP $$; while :; do sleep 0.1; done`)
+		}
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		l := &lentTerminal{pid: cmd.Process.Pid, group: c.group, died: c.died, groups: &commandGroups{}}
+		if c.listed {
+			l.groups.live = []int{l.pid}
+		}
+		for c.name == "its own, stopped" && !isStopped(l.pid) {
+			time.Sleep(time.Millisecond)
+		}
+		l.passOn()
+		if c.want == 0 {
+			cmd.Process.Kill() // which is what it then dies of
+			c.want = syscall.SIGKILL
+		}
+		cmd.Wait()
+		if got := diedOf(cmd.ProcessState); got != c.want {
+			t.Errorf("%s: it died of %v, want %v", c.name, got, c.want)
+		}
 	}
 }

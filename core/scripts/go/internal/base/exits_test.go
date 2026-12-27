@@ -690,6 +690,9 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv("AI_DLC_READER_CHILD"); dir != "" {
 		readerChild(dir)
 	}
+	if dir := os.Getenv("AI_DLC_GROUP_CHILD"); dir != "" {
+		groupChild(dir)
+	}
 	if dir := os.Getenv("AI_DLC_TERMINAL_CHILD"); dir != "" {
 		terminalChild(dir)
 	}

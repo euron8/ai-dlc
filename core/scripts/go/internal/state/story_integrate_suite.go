@@ -66,7 +66,7 @@ func (r *storyIntegrateRun) suite() error {
 	if err := r.w.FS.WriteFile(path, nil, 0o644); err != nil { // the file is there before the suite starts
 		return fmt.Errorf("the suite's log cannot be written: %w", err)
 	}
-	out := r.w.Run(base.Cmd{Dir: r.top, Argv: []string{"bash", "-c", r.a.Suite}, OutputFile: path})
+	out := r.w.Run(base.Cmd{Dir: r.top, Argv: []string{"bash", "-c", r.a.Suite}, OutputFile: path, Group: base.GroupShared})
 	if out.Err != nil {
 		return fmt.Errorf("the suite did not run: %w", out.Err)
 	}

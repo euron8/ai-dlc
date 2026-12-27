@@ -470,6 +470,9 @@ func TestStoryIntegrateSuite(t *testing.T) {
 	if out != "SUITE-SUMMARY out/sum.txt\nRESULT PASS examined branches=0 story-files=1 logs=0 test-files=0 suites=1\n" {
 		t.Error(out)
 	}
+	if suite.Group != base.GroupShared {
+		t.Errorf("the suite shares its group's signals as %d", suite.Group)
+	}
 	if got := f.get(sum); got != "suite_exit: 0\npass_lines: 1\nfail_lines: 0\n" || len(f.logs()) != 0 {
 		t.Errorf("%q %v", got, f.logs())
 	}
@@ -1192,7 +1195,7 @@ func storyIntegrateSignalInSuite(t *testing.T, old string) {
 		}
 		return run(k)
 	}
-	go StoryIntegrate(w, []string{"--story-file", "story.md", "--suite", `echo part; sleep 300 & echo $$ >"$PIPE"; wait`, "--suite-summary", "sum"})
+	go StoryIntegrate(w, []string{"--story-file", "story.md", "--suite", `echo part; sleep 300 & echo $(ps -o pgid= -p $$) >"$PIPE"; wait`, "--suite-summary", "sum"})
 	line, err := os.ReadFile(pipe) // answers when the suite has written its number
 	if err != nil {
 		t.Fatal(err)

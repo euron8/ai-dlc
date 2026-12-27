@@ -140,6 +140,13 @@ func ledgerTestRows(t *testing.T, w base.World, refs LedgerRefs, ledger string) 
 func TestLedgerReverifyReceipts(t *testing.T) {
 	basetest.Beside(t)
 	w, _, refs := ledgerTestWorld(t)
+	run := w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		if c.Argv[0] == "bash" && c.Argv[1] == "-c" && c.Group != base.GroupShared {
+			t.Errorf("%q shares its group's signals as %d", c.Argv, c.Group)
+		}
+		return run(c)
+	}
 	const at = `git -C "$DIST" show "$THEIRS:` + `core/scripts/a.sh" | grep -q `
 	const copyOf = "scripts/ai-" + "dlc/a.sh"
 	cases := []struct{ name, receipt, want, detail string }{

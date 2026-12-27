@@ -129,7 +129,10 @@ func SessionHandoffCommit(w base.World, args []string) base.Result {
 		})
 		c := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "commit", "-q", "-m", SessionHandoffSubject}, Stderr: w.Stderr})
 		over()
-		if c.Err != nil || c.Exit != 0 {
+		if c.Err != nil {
+			return sessionRefuse(w, verb, sessionGitRefused, "git commit was not run%s. Run %s again; never --no-verify", base.ShownName(base.GitSaid(c)), sessionProgram+verb)
+		}
+		if c.Exit != 0 {
 			return sessionRefuse(w, verb, sessionGitRefused, "git commit failed (a pre-commit hook may have refused it). Fix what it names and run %s again; never --no-verify", sessionProgram+verb)
 		}
 		short, err := sessionGit(w, "rev-parse", "--short", "HEAD")

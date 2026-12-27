@@ -1,6 +1,7 @@
 package state
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -228,6 +229,21 @@ func TestSessionHandoffCommit(t *testing.T) {
 	if head() != at {
 		t.Error("the hook was skipped")
 	}
+
+	// A commit that was not started: the reason is printed, and no hook is blamed.
+	run := w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		if len(c.Argv) > 1 && c.Argv[1] == "commit" {
+			return base.Out{Exit: -1, Err: errors.New("git was not started: no room")}
+		}
+		return run(c)
+	}
+	before := len(c.Stderr())
+	sessionTestWant(t, "a commit that was not started", SessionHandoffCommit(w, nil), 1, sessionGitRefused)
+	if said := c.Stderr()[before:]; !strings.Contains(said, "git commit was not run: git was not started: no room. Run ") || strings.Contains(said, "hook may") {
+		t.Errorf("a commit that was not started: %q", said)
+	}
+	w.Run = run
 
 	// A hook that dirties the tree after the commit: the path is named.
 	sessionTestHooks(t, w, "pre-commit", "exit 0\n")

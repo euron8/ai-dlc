@@ -154,7 +154,7 @@ func closeMandReadPrereq(w base.World, sprint string) closeMandCheck {
 	if file.Kind == closeMandFile {
 		var said bytes.Buffer
 		out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{p, sprint}, Stdin: []byte{}, Unset: closeGitUnset,
-			ToOutputEnd: true, Stdout: &said, Stderr: &said})
+			ToOutputEnd: true, Stdout: &said, Stderr: &said, Group: base.GroupSharedINT})
 		got = closeMandCallee{Exit: out.Exit, Out: record.CloseTextLines(said.String())}
 		if out.Err != nil {
 			got.Err = out.Err.Error()
