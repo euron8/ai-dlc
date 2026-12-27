@@ -41,6 +41,31 @@ func classifyLayerTarget(shadows string) string {
 	return strings.ReplaceAll(file, " ", "")
 }
 
+// classifyLayerParts is the parts of a shadows: or extends: value as layer-drift.sh reads them. The awk of macOS cuts
+// the text at a line end as at a comma, so an escaped line end opens another part. Each part is then a file, a tab and
+// an anchor on one line, read back up to its first tab: a tab in the file's name ends the name there. The text ends at
+// a NUL.
+func classifyLayerParts(value string) (out []checks.LayerPart) {
+	read, _, _ := strings.Cut(checks.LayerUnescape(value), "\x00")
+	text := strings.NewReplacer("\n", ",", `\`, `\\`).Replace(read) // LayerShadowParts reads escapes too
+	for _, p := range checks.LayerShadowParts(text) {
+		file, words, _ := strings.Cut(p.File+"\t"+p.Anchor, "\t")
+		out = append(out, checks.LayerPart{File: file, Anchor: words})
+	}
+	return out
+}
+
+// classifyLayerSpelled is false for an entry whose shadows: or extends: is no UTF-8, as it stands or with its escapes read.
+func classifyLayerSpelled(text string) bool {
+	return utf8.ValidString(checks.LayerUnescape(checks.LayerField(text, "shadows"))) && utf8.ValidString(checks.LayerUnescape(checks.LayerField(text, "extends")))
+}
+
+// classifyLayerSought is the words an anchor is looked for by: its escapes are read once more, as the shell reads them
+// there, and a line end among them is a blank.
+func classifyLayerSought(anchor string) string {
+	return strings.ReplaceAll(checks.LayerUnescape(anchor), "\n", " ")
+}
+
 // classifyLayerHook is the file an extension's hooks: names, or "". A blank before it is no part of the name in one
 // locale and is in the other; it is taken off, so that the entry is judged and not passed over.
 func classifyLayerHook(text string) string {
@@ -59,7 +84,7 @@ func classifyLayerDigest(entry, core string) string {
 // classifyLayerSection is the section under a heading, without the blank lines it ends in: a section that
 // follows it is no change of it.
 func classifyLayerSection(text, heading string) (string, bool) {
-	s, ok := SectText([]byte(text), heading)
+	s, ok := SectText([]byte(text), classifyLayerSought(heading))
 	return strings.TrimRight(string(s), "\n"), ok
 }
 
@@ -110,7 +135,7 @@ func classifyLayerHeads(text string) []classifyLayerHead {
 		} else {
 			continue
 		}
-		h.Title = checks.LayerNorm(classifyLayerLabel.ReplaceAllString(rest, ""))
+		h.Title = sectNorm(classifyLayerLabel.ReplaceAllString(rest, ""))
 		out = append(out, h)
 	}
 	return out
@@ -159,7 +184,7 @@ func classifyLayerTitleOf(line string) (t classifyLayerTitle, bare string, ok bo
 		return t, "", false
 	}
 	words := classifyLayerAnchor.ReplaceAllString(classifyLayerLabel.ReplaceAllString(m[2], ""), "")
-	t = classifyLayerTitle{len(m[1]), checks.LayerNorm(words)}
+	t = classifyLayerTitle{len(m[1]), sectNorm(words)}
 	return t, m[2], t.Title != ""
 }
 
@@ -246,7 +271,7 @@ func classifyLayerUnclaimed(body string, parts []checks.LayerPart) []string {
 	type span struct{ first, last int }
 	var spans []span
 	for _, p := range parts {
-		if first, last, ok := SectSpan([]byte(body), p.Anchor); ok && p.Anchor != "" {
+		if first, last, ok := SectSpan([]byte(body), classifyLayerSought(p.Anchor)); ok && p.Anchor != "" {
 			spans = append(spans, span{first, last})
 		}
 	}

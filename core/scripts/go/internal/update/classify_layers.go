@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/checks"
@@ -202,8 +201,8 @@ func (l *classifyLooker) layer(dir string, readme bool) (out []classifyLayerEntr
 			err = errors.New(base.ShownName(path) + " went away while it was read")
 		case err == nil && slices.Contains(data, 0):
 			err = errors.New(base.ShownName(path) + " is not text: it has a zero byte")
-		case err == nil && !utf8.ValidString(checks.LayerField(string(data), "shadows")): // one locale of the shell stops here
-			err = errors.New(base.ShownName(path) + " names what it shadows in bytes that are no UTF-8")
+		case err == nil && !classifyLayerSpelled(string(data)): // one locale of the shell stops here
+			err = errors.New(base.ShownName(path) + " names what it shadows or extends in bytes that are no UTF-8")
 		}
 		if err != nil {
 			l.refuse("entry-unreadable", "%v", err)
@@ -282,7 +281,7 @@ func (l *classifyLayerLoader) override(e classifyLayerEntry) bool {
 		return ok
 	}
 	ok = l.both(from.Release, target)
-	for _, p := range checks.LayerShadowParts(shadows) {
+	for _, p := range classifyLayerParts(shadows) {
 		ok = l.both(from.Release, p.File) && ok
 	}
 	return ok

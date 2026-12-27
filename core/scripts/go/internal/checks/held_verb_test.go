@@ -34,7 +34,7 @@ func heldTreeIn(h *heldWorld) *heldTree {
 	x.sprint(heldTestStory{key: "one", status: heldReady, index: "1-1"}, heldTestStory{key: "two", status: heldReady, index: "1-2"})
 	x.git("", "add", "-A")
 	x.git("", "commit", "-q", "-m", "base")
-	x.dispatch = x.git("", "rev-parse", "HEAD")
+	x.dispatch = testTip(x.t, x.w.Root, "")
 	x.tree = x.predecessor(x.branch, "s7-1-1")
 	x.record = ".git/ai-dlc/stories/s7-1-1"
 	x.hold(heldBranch11)
@@ -239,7 +239,7 @@ func TestHeldStoriesMet(t *testing.T) {
 	x.git("", "worktree", "remove", "--force", x.tree)
 	x.unblocked(heldBranch11)
 	// The branch is gone: only a report merged into the project's own checkout counts.
-	tip := x.git("", "rev-parse", heldBranch11)
+	tip := testTip(t, x.w.Root, heldBranch11)
 	x.git("", "branch", "-q", "-D", heldBranch11)
 	x.want(1, "HOLD-UNEVALUABLE two (1.2) "+heldBranch11+" the branch is gone and "+heldReport+" is not in the lead checkout HEAD", heldPendingEdges)
 	x.git("", "merge", "-q", "--ff-only", tip)
@@ -265,7 +265,7 @@ func TestHeldStoriesReportIsAFile(t *testing.T) {
 	x.commit(x.tree, heldReport+"/inner", "x")
 	x.want(1, "HOLD-UNEVALUABLE two (1.2) "+heldBranch11+" "+heldReport+" is no file at the branch tip, so it is no report", heldPendingEdges)
 	// Nor is one in the project's own checkout, once the branch is gone.
-	tip := x.git("", "rev-parse", heldBranch11)
+	tip := testTip(t, x.w.Root, heldBranch11)
 	x.git("", "worktree", "remove", "--force", x.tree)
 	x.git("", "branch", "-q", "-D", heldBranch11)
 	x.git("", "merge", "-q", "--ff-only", tip)

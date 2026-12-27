@@ -133,6 +133,30 @@ func (d *leadDesk) branchName(b string) error {
 // leadMember is one member of a stamp.
 type leadMember struct {
 	SHA, Short, Parent, Subject, Body string
+	Version, Was                      leadFile                  // the version file in the member and in its parent
+	Its                               map[string]leadSideChange // the paths it changes
+	Held                              map[string]bool           // the paths its parent holds
+}
+
+// leadNamed is the member that is that commit, -1 when none is.
+func leadNamed(members []leadMember, sha string) int {
+	for i, m := range members {
+		if m.SHA == sha {
+			return i
+		}
+	}
+	return -1
+}
+
+// leadBeside is the first of the members whose parent is that commit, -1 when there is none. What was read of a
+// parent is handed on from there: it is a commit, so its files are what they were.
+func leadBeside(members []leadMember, parent string) int {
+	for i, m := range members {
+		if m.Parent == parent {
+			return i
+		}
+	}
+	return -1
 }
 
 func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
@@ -155,12 +179,16 @@ func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
 		return nil, err
 	}
 	r.Base = origin.Main
+	var version leadFile
+	if version.Data, version.Has, err = d.Main.at(r.Base, leadVersionPath); err != nil {
+		return nil, err
+	}
 	if ask.Version != "" {
-		if err := d.versionAbove(r.Base, ask); err != nil {
+		if err := d.versionAbove(r.Base, version, ask); err != nil {
 			return nil, err
 		}
 	}
-	members, err := d.members(r.Base, ask.Members)
+	members, err := d.members(r.Base, version, ask.Members)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +211,7 @@ func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
 	if err := d.write(r.Dir+"/candidates", lines); err != nil {
 		return nil, err
 	}
-	if err := d.build(r, ask, members); err != nil {
+	if err := d.build(r, ask, version, members); err != nil {
 		// What a refused stamp built is of no use to anyone; what could not be cleared the next one clears.
 		if cerr := d.dropUnfinished(r.Dir); cerr != nil {
 			fmt.Fprintf(d.W.Stderr, "%s: %s\n", d.Verb, base.ShownName(cerr.Error()))
@@ -201,24 +229,20 @@ func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
 	if err := d.write(r.Dir+"/"+leadStampFile, r.Stamp+"\n"); err != nil {
 		return nil, err
 	}
-	version := r.Version
-	if version == "" {
-		version = "none"
+	named := r.Version
+	if named == "" {
+		named = "none"
 	}
 	d.say("stamped %s: %s", r.Branch, r.Stamp)
-	d.say("  tree %s parent %s version %s", r.Object, r.Base, version)
+	d.say("  tree %s parent %s version %s", r.Object, r.Base, named)
 	d.say("  worktree %s", r.Tree.Dir)
 	return r, nil
 }
 
-// versionAbove refuses a version that is not above the base's.
-func (d *leadDesk) versionAbove(from string, ask leadStampAsk) error {
-	b, has, err := d.Main.at(from, leadVersionPath)
-	if err != nil {
-		return err
-	}
-	now, _, _ := strings.Cut(string(b), "\n")
-	if !has || !leadVersionRe.MatchString(now) {
+// versionAbove refuses a version that is not above the base's, which held is the file of.
+func (d *leadDesk) versionAbove(from string, held leadFile, ask leadStampAsk) error {
+	now, _, _ := strings.Cut(string(held.Data), "\n")
+	if !held.Has || !leadVersionRe.MatchString(now) {
 		return fmt.Errorf("the version file of the base %s reads %q, which is no version", from, backlogFirst(now, 40))
 	}
 	if !backlogVersionAbove(ask.Version, now) {
@@ -232,8 +256,8 @@ func (d *leadDesk) versionAbove(from string, ask leadStampAsk) error {
 }
 
 // members reads the members and refuses one that is no single change on the base, on one of its ancestors
-// or on a member given before it.
-func (d *leadDesk) members(from string, names []string) ([]leadMember, error) {
+// or on a member given before it. version is the base's version file.
+func (d *leadDesk) members(from string, version leadFile, names []string) ([]leadMember, error) {
 	var out []leadMember
 	seen := map[string]bool{}
 	for _, name := range names {
@@ -255,7 +279,8 @@ func (d *leadDesk) members(from string, names []string) ([]leadMember, error) {
 			return nil, leadRefuse("S1", "member "+name+" is given twice", "it is "+sha, "")
 		}
 		p := ps[0]
-		if p != from && !seen[p] {
+		beside := leadBeside(out, p)
+		if p != from && !seen[p] && beside < 0 {
 			mb, err := d.Main.mergeBase(p, from)
 			if err != nil {
 				return nil, err
@@ -265,19 +290,26 @@ func (d *leadDesk) members(from string, names []string) ([]leadMember, error) {
 					"git rebase --onto "+from+" "+p+"   (run by the owner of "+name+"; when "+p+" is itself a member, give it first)")
 			}
 		}
-		is, has, err := d.Main.at(sha, leadVersionPath)
-		if err != nil {
+		m := leadMember{SHA: sha, Short: leadShort(sha), Parent: p}
+		if m.Version.Data, m.Version.Has, err = d.Main.at(sha, leadVersionPath); err != nil {
 			return nil, err
 		}
-		was, had, err := d.Main.at(p, leadVersionPath)
-		if err != nil {
-			return nil, err
+		switch {
+		case p == from:
+			m.Was = version
+		case beside >= 0:
+			m.Was = out[beside].Was
+		case seen[p]:
+			m.Was = out[leadNamed(out, p)].Version
+		default:
+			if m.Was.Data, m.Was.Has, err = d.Main.at(p, leadVersionPath); err != nil {
+				return nil, err
+			}
 		}
-		if has != had || !bytes.Equal(is, was) {
-			return nil, leadRefuse("S1", "member "+name+" changes "+leadVersionPath, "it reads "+strconv.Quote(backlogFirst(string(was), 40))+" in its parent and "+strconv.Quote(backlogFirst(string(is), 40))+" in the member",
+		if !leadSame(m.Version, m.Was) {
+			return nil, leadRefuse("S1", "member "+name+" changes "+leadVersionPath, "it reads "+strconv.Quote(backlogFirst(string(m.Was.Data), 40))+" in its parent and "+strconv.Quote(backlogFirst(string(m.Version.Data), 40))+" in the member",
 				"its owner takes "+leadVersionPath+" out of the commit")
 		}
-		m := leadMember{SHA: sha, Short: leadShort(sha), Parent: p}
 		if m.Subject, m.Body, err = d.words(sha); err != nil {
 			return nil, err
 		}
@@ -314,8 +346,8 @@ func (d *leadDesk) ledgers(rev string) (l leadLedgers, err error) {
 }
 
 // build makes the release's commit in its worktree and judges it; the release's Stamp and Object are set
-// only when every check passed.
-func (d *leadDesk) build(r *leadRelease, ask leadStampAsk, members []leadMember) error {
+// only when every check passed. version is the base's version file.
+func (d *leadDesk) build(r *leadRelease, ask leadStampAsk, version leadFile, members []leadMember) error {
 	if _, err := d.Main.want("worktree", "add", "-q", "--detach", r.Tree.Dir, r.Base); err != nil {
 		return fmt.Errorf("the release's worktree cannot be made: %v", err)
 	}
@@ -329,25 +361,49 @@ func (d *leadDesk) build(r *leadRelease, ask leadStampAsk, members []leadMember)
 		if texts[i].Its, err = d.ledgers(m.SHA); err != nil {
 			return err
 		}
-		if texts[i].Was, err = d.ledgers(m.Parent); err != nil {
-			return err
+		beside, on := leadBeside(members[:i], m.Parent), leadNamed(members[:i], m.Parent)
+		switch {
+		case m.Parent == r.Base:
+			texts[i].Was = from
+		case beside >= 0:
+			texts[i].Was = texts[beside].Was
+		case on >= 0:
+			texts[i].Was = texts[on].Its
+		default:
+			if texts[i].Was, err = d.ledgers(m.Parent); err != nil {
+				return err
+			}
 		}
 	}
 	r.Ways = map[string]string{}
 	var changed []string
-	for _, m := range members {
-		its, err := d.Main.raw(m.Parent, m.SHA)
-		if err != nil {
+	for i := range members {
+		m := &members[i]
+		if m.Its, err = d.Main.raw(m.Parent, m.SHA); err != nil {
 			return err
 		}
-		for p := range its {
+		for p := range m.Its {
 			if !leadIsLedger(p) {
 				changed = append(changed, p)
 			}
 		}
 	}
-	for _, m := range members {
-		if err := d.pick(r, m, len(members), changed); err != nil {
+	keeps := map[string]bool{leadChangelogPath: from.Changelog.Has, leadBacklogPath: from.Backlog.Has, leadArchivePath: from.Archive.Has, leadVersionPath: version.Has}
+	for i := range members {
+		m := &members[i]
+		if beside := leadBeside(members[:i], m.Parent); beside >= 0 {
+			m.Held = members[beside].Held
+		} else {
+			names, err := d.Main.names("ls-tree", "-r", "-z", "--name-only", m.Parent)
+			if err != nil {
+				return err
+			}
+			m.Held = map[string]bool{}
+			for _, n := range names {
+				m.Held[n] = true
+			}
+		}
+		if err := d.pick(r, *m, len(members), changed, keeps); err != nil {
 			return err
 		}
 	}
@@ -443,23 +499,11 @@ func leadNaming(text string) int {
 // because the pick follows renames, the ones of changed (every member's paths) that its parent does not hold: such a
 // path can be the name another member gave a file this one edits. Following renames is what makes a file that one
 // member renames and another renames or removes a conflict. The pick does not renormalize, which would go by the
-// attributes the member brings.
-func (d *leadDesk) pick(r *leadRelease, m leadMember, all int, changed []string) error {
-	its, err := d.Main.raw(m.Parent, m.SHA)
-	if err != nil {
-		return err
-	}
-	names, err := d.Main.names("ls-tree", "-r", "-z", "--name-only", m.Parent)
-	if err != nil {
-		return err
-	}
-	held := map[string]bool{}
-	for _, n := range names {
-		held[n] = true
-	}
+// attributes the member brings. keeps says of each file a release builds itself whether the base has it.
+func (d *leadDesk) pick(r *leadRelease, m leadMember, all int, changed []string, keeps map[string]bool) error {
 	var paths []string
 	for _, p := range changed {
-		if _, own := its[p]; own || !held[p] {
+		if _, own := m.Its[p]; own || !m.Held[p] {
 			paths = append(paths, p)
 		}
 	}
@@ -496,11 +540,7 @@ func (d *leadDesk) pick(r *leadRelease, m leadMember, all int, changed []string)
 			strings.Split(strings.TrimSuffix(string(out.Stderr), "\n"), "\n")...)
 	}
 	for _, p := range []string{leadChangelogPath, leadBacklogPath, leadArchivePath, leadVersionPath} {
-		_, has, err := r.Tree.at(r.Base, p)
-		if err != nil {
-			return err
-		}
-		if has {
+		if keeps[p] {
 			if _, err := r.Tree.want("checkout", "-q", r.Base, "--", p); err != nil {
 				return err
 			}
@@ -713,11 +753,10 @@ func (d *leadDesk) judgeCode(r *leadRelease, members []leadMember, stamp string)
 	}
 	sides := make([]leadMemberPaths, len(members))
 	for i, m := range members {
-		sides[i].Short = m.Short
-		if sides[i].Its, err = d.Main.raw(m.Parent, m.SHA); err != nil {
-			return err
-		}
-		if sides[i].Behind, err = d.Main.raw(m.Parent, r.Base); err != nil {
+		sides[i].Short, sides[i].Its = m.Short, m.Its
+		if beside := leadBeside(members[:i], m.Parent); beside >= 0 {
+			sides[i].Behind = sides[beside].Behind
+		} else if sides[i].Behind, err = d.Main.raw(m.Parent, r.Base); err != nil {
 			return err
 		}
 	}

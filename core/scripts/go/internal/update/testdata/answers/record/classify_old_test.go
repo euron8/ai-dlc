@@ -63,6 +63,8 @@ func (o classifyOld) ask(t *testing.T, locale, about, script string, args ...str
 			must(t, os.WriteFile(dir+"/"+strconv.Itoa(i/2)+[]string{".a", ".b"}[i%2], []byte(text), 0o644))
 		}
 		out = classifyOldStart(t, locale, dir, "-c", classifyTokenShell, "x", classifyReconcile(t), dir, strconv.Itoa(len(args)/2))
+	case "lib.sh span_of": // pairs of a heading and an anchor: a line of answers for each
+		out = classifyOldStart(t, locale, t.TempDir(), append([]string{"-c", classifySpanShell, "x", classifyReconcile(t)}, args...)...)
 	default:
 		out = classifyOldRun(t, locale, about, script, args...)
 		if script == "layer-drift.sh" && len(args) == 4 { // its details are long, and the test compares their keys
@@ -130,6 +132,17 @@ func classifyOldKeep(t *testing.T, tokens, inputs []string, out base.Out) {
 	must(t, err)
 	must(t, f.Close())
 }
+
+const classifySpanShell = `
+eval "$(awk '/^nrm_awk\(\)/,/^}/; /^span_of\(\)/,/^}/' "$1/lib.sh")"
+shift
+while [ $# -gt 1 ]; do
+  printf '## Zero\nz\n## %s\nx\n## Last\ny\n' "$1" > doc
+  at="$(span_of "$2" < doc)" || exit 3
+  printf '%s\n' "$at"
+  shift 2
+done
+`
 
 // classifyTokenShell runs register-drift.sh's own rule on pairs of texts, core's first: once as the script runs it,
 // one side through a pipe, and once on two files, as its last check does.

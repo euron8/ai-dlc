@@ -732,7 +732,7 @@ func TestLayerAnchorEscapes(t *testing.T) {
 		`a\7z`: "a\az", `a\40z`: "a z", `a\040z`: "a z", `a\0401z`: "a 1z", `a\8z`: "a\bz", `a\89z`: "aIz", `a\18z`: "a\x10z", `a\999z`: "a\x91z",
 		`a\777z`: "a\xffz", `a\0z`: "a\x00z", `a\400z`: "a\x00z", `a\`: `a\`, `\`: `\`, "a\\\u00e9z": "a\u00e9z",
 	} {
-		if got := layerUnescape(in); got != want {
+		if got := LayerUnescape(in); got != want {
 			t.Errorf("%q is read as %q, want %q", in, got, want)
 		}
 	}

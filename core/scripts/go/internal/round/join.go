@@ -164,6 +164,9 @@ func Join(w base.World, args []string) base.Result {
 	if wr.Fault != "" {
 		return *r.fault("%s", wr.Fault)
 	}
+	if wr.Untimed != "" {
+		r.outLines = append(r.outLines, wr.Untimed)
+	}
 	for _, l := range joinOddLines(wr) {
 		r.refuse("the write ledger or a transcript gives the record text no line can hold: " + l)
 	}

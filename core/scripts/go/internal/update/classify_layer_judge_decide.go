@@ -188,7 +188,7 @@ func (j *classifyLayerJudge) about(status string, e classifyLayerEntry, target s
 	in := j.in
 	var out []string
 	sections := func(value string, refs ...string) {
-		for _, p := range checks.LayerShadowParts(value) {
+		for _, p := range classifyLayerParts(value) {
 			if p.Anchor == "" || p.File != "" && p.File != target {
 				continue
 			}

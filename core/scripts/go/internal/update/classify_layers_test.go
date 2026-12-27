@@ -257,6 +257,137 @@ func TestClassifyLayersAgainstTheShell(t *testing.T) {
 	})
 }
 
+// classifyLayerEscapes are entries whose shadows: or extends: holds a backslash. The shell reads its escapes, cuts the
+// text into lines and takes each line for a part, and reads the escapes of an anchor once more when it looks for it.
+var classifyLayerEscapes = map[string]string{
+	"next-part":     `steps/core.md#1. First gate\nsteps/core.md\t2. Second gate`,
+	"next-words":    `steps/core.md#1. First gate\n and more`,
+	"next-row":      `steps/core.md#x\nHARD-FAKE  y`,
+	"next-same":     `steps/core.md#1. First gate\nsteps/core.md\t3. Third gate`,
+	"next-empty":    `steps/core.md#1. First gate\n\n`,
+	"next-loose":    `steps/core.md#1. First gate\nsteps/core.md\t3. Third gate and more words`,
+	"next-retire":   `steps/core.md#1. First gate\nsteps/gate-validation.md\t14. Update pipeline snapshot.`,
+	"next-no-file":  `steps/core.md#1. First gate\n\t2. Second gate`,
+	"next-whole":    `steps/core.md#1. First gate\nsteps/core.md\t`,
+	"next-of-list":  `steps/core.md#1. First gate\nsteps/core.md\t2. Second gate, #3. Third gate`,
+	"next-in-file":  `steps/\ncore.md#1. First gate`,
+	"tab":           `steps/core.md#2. Second\tgate`,
+	"tab-in-file":   `steps/core.md\t2. Second gate`,
+	"zero":          `steps/core.md#2. Second gate\000 x`,
+	"octal":         `steps/core.md#\062. Second gate`,
+	"twice-next":    `steps/core.md#2. Second\\ngate`,
+	"twice-octal":   `steps/core.md#\\062. Second gate`,
+	"twice-moved":   `steps/core.md#2. Second gate\\nof ours`,
+	"return":        `steps/core.md#2. Second\rgate`,
+	"tab-words":     `steps/core.md#2. Second\tzebra`,
+	"letter":        `steps/core.md#2. Second gate\303\251`,
+	"twice-byte":    `steps/core.md#2. Second gate\\351`,
+	"zero-part":     `steps/core.md#2. Second gate\000, #3. Third gate`,
+	"zero-more":     `steps/core.md#1. First gate\000, #2. Second gate`,
+	"zero-file":     `steps/core.md\000x#2. Second gate`,
+	"kelvin":        "steps/core.md#2. Second\u212agate",
+	"kelvin-escape": `steps/core.md#Alpha\342\204\252section`,
+	"dotted":        "steps/core.md#3. Third\u0130gate",
+	"dotted-escape": `steps/core.md#1. First\304\260gate`,
+	"super-kelvin":  `steps/gate-validation.md#14. Update\342\204\252pipeline snapshot.`,
+	"super-dotted":  "steps/gate-validation.md#14. Update\u0130pipeline snapshot.",
+	"plain":         `steps/core.md#2. Second gate`,
+}
+
+func TestClassifyLayerEscapesAgainstTheShell(t *testing.T) {
+	from, theirs := classifyLayerRelease(t)
+	answers := classifyRecorded(t, 2)
+	classifyBoth(t, func(t *testing.T, env []string) {
+		w, _, r := classifyPair(t, from, theirs, nil)
+		for name, value := range classifyLayerEscapes {
+			put(t, w.Root, classifyLayerOverrides+"/"+name+".md", "---\nid: "+name+"\nshadows: "+value+"\nbase_sha: "+r.Base+"\n---\n## 2. Second gate\nmine\n### deeper\nx\n## Else here\n"+classifyLayerMine+"\n")
+			put(t, w.Root, classifyLayerExtensions+"/"+name+".md", "---\nid: "+name+"\nkind: check\nhooks: steps/core.md\nextends: '"+value+"'\n---\n## Zulu of ours\n"+classifyLayerMine+"\n")
+		}
+		for name, sign := range map[string]string{"brand-kelvin": "\u212a", "brand-dotted": "\u0130"} { // one of core's titles that this pull brings
+			put(t, w.Root, classifyLayerExtensions+"/"+name+".md", "---\nid: "+name+"\nkind: check\nhooks: steps/core.md\n---\n## 9. Brand"+sign+"new thing\n"+classifyLayerMine+"\n")
+			put(t, w.Root, classifyLayerExtensions+"/"+strings.Replace(name, "brand", "prose", 1)+".md", "---\nid: prose\nkind: check\nhooks: steps/core.md\n---\n## Alpha"+sign+"section\n"+classifyLayerMine+"\n")
+		}
+		var lines string // a line of a section behind an escaped line end clears what is drifted there; one of another file, or of a part after a NUL, clears nothing
+		rows := ClassifyLayers(w, r).Rows
+		for _, v := range []struct{ entry, clause, core string }{
+			{classifyLayerExtensions + "/next-part.md", "LC-E14", classifyLayerCores},
+			{classifyLayerOverrides + "/next-retire.md", "LC-O15", "The snapshot has a set of sections."},
+			{classifyLayerExtensions + "/zero-part.md", "LC-E14", "The third gate keeps every one of its words."},
+		} {
+			for _, l := range rows {
+				if l.Entry == v.entry && l.Status == ClassifyVerdictMissing {
+					lines += fmt.Sprintf(`{"entry":%q,"clause":%q,"subject_digest":%q,"verdict":%q,"reason":"r","recorded_utc":"2030-01-01T00:00:00Z","read":{"entry_line":%q,"core_line":%q}}`+"\n",
+						v.entry, v.clause, l.Digest, ClassifyKeepVerdict, classifyLayerMine, v.core)
+				}
+			}
+		}
+		put(t, w.Root, KeyRegisterRel, lines)
+		a := ClassifyLayers(w, r)
+		if err := a.Err(); err != nil {
+			t.Fatal(err)
+		}
+		want := classifyLayerShell(t, answers.of(t, r.Dist.Dir(), w.Root), r, env[0])
+		if len(want) < 2*len(classifyLayerEscapes) {
+			t.Fatalf("only %d rows from the shell", len(want))
+		}
+		shell, mine := classifyLayerDiff(want, classifyLayerGo(a.Rows))
+		for _, s := range shell {
+			t.Errorf("only the shell: %q", s)
+		}
+		for _, s := range mine {
+			if env[0] != "LC_ALL=C" && strings.Contains(s, "/prose-") { // the shell matches such a title in the C locale alone
+				continue
+			}
+			t.Errorf("only the go: %q", s)
+		}
+		for name, hard := range map[string]string{"next-part": classifyLayerSectionDrift, "next-words": "", "next-row": "", "twice-next": classifyLayerSectionDrift} {
+			for _, l := range a.Rows {
+				if l.Entry == classifyLayerOverrides+"/"+name+".md" && (l.Status == classifyLayerOverrideOK || l.Hard != (l.Status == hard)) {
+					t.Errorf("%s: %+v", name, l)
+				}
+			}
+		}
+		if n := strings.Count(lines, "\n"); n != 3 || classifyLayerCount(a.Rows, ClassifyVerdictMissing) != classifyLayerCount(rows, ClassifyVerdictMissing)-1 {
+			t.Errorf("%d verdicts written, and they do not clear one row", n)
+		}
+	})
+}
+
+// The Kelvin sign and the dotted capital I are separators to the shell's section reader, in a heading and in an anchor.
+func TestClassifySectionSignsAgainstTheShell(t *testing.T) {
+	words := []string{"Second gate", "Second"}
+	for _, k := range []string{"\u212a", "\u0130"} {
+		words = append(words, "Second"+k+"gate", k+"Second gate", "Second gate"+k, "Second "+k+" gate", k, "abc"+k, "abcd"+k, "abc"+k+"d")
+	}
+	anchors := append(slices.Clone(words), "abc and more", "abcd and more", "a second gate of ours")
+	answers := classifyRecorded(t, 2)
+	classifyBoth(t, func(t *testing.T, env []string) {
+		var asked, mine []string
+		found := 0
+		for _, heading := range words {
+			for _, anchor := range anchors {
+				asked = append(asked, heading, anchor)
+				first, last, ok := SectSpan([]byte("## Zero\nz\n## "+heading+"\nx\n## Last\ny\n"), anchor)
+				if !ok {
+					mine = append(mine, "")
+					continue
+				}
+				found++
+				mine = append(mine, fmt.Sprint(first, last))
+			}
+		}
+		shell := strings.Split(strings.TrimSuffix(string(answers.of(t, "{NONE}", "{NONE2}").ask(t, env[0], "", "lib.sh span_of", asked...).Stdout), "\n"), "\n")
+		if len(shell) != len(mine) || found < 40 || found > len(mine)-40 {
+			t.Fatalf("%d answers of the shell, %d of the Go, %d found", len(shell), len(mine), found)
+		}
+		for i := range mine {
+			if mine[i] != shell[i] {
+				t.Errorf("heading %q, anchor %q: %q, the shell says %q", asked[2*i], asked[2*i+1], mine[i], shell[i])
+			}
+		}
+	})
+}
+
 // Every subject a verdict can be recorded on, as the shell lists them.
 func TestClassifyAdjudicableAgainstTheShell(t *testing.T) {
 	from, theirs := classifyLayerRelease(t)
@@ -545,6 +676,8 @@ func TestClassifyLayersRefuse(t *testing.T) {
 		"entry shut":              {"entry-unreadable", shut(classifyLayerExtensions + "/one.md")},
 		"entry zero byte":         {"entry-unreadable", write(classifyLayerExtensions+"/two.md", "---\nhooks: steps/core.md\n---\n\x00\n", "-")},
 		"shadows no UTF-8":        {"entry-unreadable", write(classifyLayerOverrides+"/two.md", "---\nshadows: steps/co\xffre.md\n---\n", "-")},
+		"shadows byte escape":     {"entry-unreadable", write(classifyLayerOverrides+"/two.md", "---\nshadows: steps/core.md#2. Second gate\\351\n---\n", "-")},
+		"extends byte escape":     {"entry-unreadable", write(classifyLayerExtensions+"/two.md", "---\nhooks: steps/core.md\nextends: '#2. Second gate\\351'\n---\n", "-")},
 		"layer shut":              {"layer-unreadable", shut(classifyLayerExtensions)},
 		"layer link to nothing":   {"layer-unreadable", link("nowhere", classifyLayerOverrides)},
 		"entry link to nothing":   {"layer-unreadable", link("nowhere", classifyLayerExtensions+"/lost.md")},

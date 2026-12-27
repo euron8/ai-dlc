@@ -325,11 +325,11 @@ func (d *leadDesk) restack(r *leadRelease, branch, version string) (map[string]s
 	if err := d.fetchMain(main); err != nil {
 		return nil, err
 	}
-	as, err := d.landedAs(r, main)
+	now, err := d.main(main, r.Base, leadMain{SHA: main, Here: true})
 	if err != nil {
 		return nil, err
 	}
-	if as != "" {
+	if as := now.landedAs(r); as != "" {
 		return nil, leadRefuse("R1", "the tree of "+r.Branch+" is on origin/main already, so there is nothing to restack", as+" on origin/main has the stamp's tree "+r.Object, LeadLandedVerb+" --release "+r.Branch+" --handoff-dir <dir>")
 	}
 	if version != "" && r.Version == "" {

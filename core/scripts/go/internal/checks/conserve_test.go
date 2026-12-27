@@ -58,7 +58,8 @@ func (f *conserveFx) snap(recs []string) {
 	conservePut(f.t, record.SnapshotPath(f.w), "# Snapshot\n"+strings.Join(recs, "\n")+"\n")
 }
 
-func conserveWorld(t *testing.T, n int) *conserveFx {
+// files are tracked, but in no commit yet, and empty.
+func conserveWorld(t *testing.T, n int, files ...string) *conserveFx {
 	t.Helper()
 	w, c := basetest.World(t)
 	f := &conserveFx{t: t, w: w, c: c}
@@ -69,7 +70,13 @@ func conserveWorld(t *testing.T, n int) *conserveFx {
 	conservePut(t, record.SnapshotHistoryPath(w), "# History\n")
 	f.git("add", "-A")
 	f.git("commit", "-qm", "gate")
-	f.sha = f.git("rev-parse", "HEAD")
+	for _, rel := range files {
+		conservePut(t, f.path(rel), "")
+	}
+	if len(files) > 0 {
+		f.git("add", "-A")
+	}
+	f.sha = testTip(f.t, f.w.Root, "")
 	f.metrics(f.sha)
 	return f
 }
@@ -105,71 +112,67 @@ func TestConserveFloor(t *testing.T) {
 	f.want("floor no number", 2, "whole number")
 }
 
+// The rows share one project and one gate commit. Each changes files on disk only, and what it changed is put back
+// after it.
 func TestConserveKept(t *testing.T) {
+	basetest.Beside(t)
+	tracked := []string{"dir.md", "notes.txt", "gone.md", "d.md", "shut.md", "pipe.md"}
+	f := conserveWorld(t, 60, tracked...)
 	for _, r := range []struct {
 		label string
 		exit  int
-		do    func(f *conserveFx)
+		do    func(t *testing.T)
 	}{
-		{"moved to the history", 0, func(f *conserveFx) {
+		{"moved to the history", 0, func(t *testing.T) {
 			conservePut(t, record.SnapshotHistoryPath(f.w), strings.Join(f.recs[:50], "\n")) // no last line end
 		}},
-		{"moved, indented again, CRLF", 0, func(f *conserveFx) {
+		{"moved, indented again, CRLF", 0, func(t *testing.T) {
 			conservePut(t, record.SnapshotHistoryPath(f.w), "\t  "+strings.Join(f.recs[:50], "  \r\n \t")+"\r\n")
 		}},
-		{"moved inside the snapshot", 0, func(f *conserveFx) {
+		{"moved inside the snapshot", 0, func(t *testing.T) {
 			var back []string
 			for i := range f.recs {
 				back = append(back, f.recs[len(f.recs)-1-i])
 			}
 			f.snap(back)
 		}},
-		{"a tracked link to a directory", 0, func(f *conserveFx) {
+		{"a tracked link to a directory", 0, func(t *testing.T) {
+			os.Remove(f.path("dir.md"))
 			if err := os.Symlink(record.OutputName, f.path("dir.md")); err != nil {
 				t.Fatal(err)
 			}
-			f.git("add", "dir.md")
 			conservePut(t, record.SnapshotHistoryPath(f.w), strings.Join(f.recs[:50], "\n"))
 		}},
-		{"no tracked markdown holds a line", 2, func(f *conserveFx) {
+		{"no tracked markdown holds a line", 2, func(t *testing.T) {
 			conservePut(t, record.SnapshotPath(f.w), "")
 			conservePut(t, record.SnapshotHistoryPath(f.w), "")
 		}},
-		{"moved behind a no-break space", 1, func(f *conserveFx) {
+		{"moved behind a no-break space", 1, func(t *testing.T) {
 			conservePut(t, record.SnapshotHistoryPath(f.w), "\u00a0"+strings.Join(f.recs[:50], "\n\u00a0")+"\n")
 		}},
-		{"moved to a file git does not track", 1, func(f *conserveFx) {
+		{"moved to a file git does not track", 1, func(t *testing.T) {
 			conservePut(t, f.path("notes.md"), strings.Join(f.recs[:50], "\n"))
 		}},
-		{"moved to a tracked file that is no markdown", 1, func(f *conserveFx) {
+		{"moved to a tracked file that is no markdown", 1, func(t *testing.T) {
 			conservePut(t, f.path("notes.txt"), strings.Join(f.recs[:50], "\n"))
-			f.git("add", "notes.txt")
 		}},
-		{"one letter changed", 1, func(f *conserveFx) {
+		{"one letter changed", 1, func(t *testing.T) {
 			conservePut(t, record.SnapshotHistoryPath(f.w), strings.ToUpper(strings.Join(f.recs[:50], "\n")))
 		}},
-		{"a tracked file gone from disk", 0, func(f *conserveFx) {
-			conservePut(t, f.path("gone.md"), "x\n")
-			f.git("add", "gone.md")
+		{"a tracked file gone from disk", 0, func(t *testing.T) {
 			conservePut(t, record.SnapshotHistoryPath(f.w), strings.Join(f.recs[:50], "\n"))
 			os.Remove(f.path("gone.md"))
 		}},
-		{"a tracked file that is a directory now", 0, func(f *conserveFx) {
-			conservePut(t, f.path("d.md"), "x\n")
-			f.git("add", "d.md")
+		{"a tracked file that is a directory now", 0, func(t *testing.T) {
 			os.Remove(f.path("d.md"))
 			os.Mkdir(f.path("d.md"), 0o755)
 			conservePut(t, record.SnapshotHistoryPath(f.w), strings.Join(f.recs[:50], "\n"))
 		}},
-		{"a tracked file that cannot be read", 2, func(f *conserveFx) {
-			conservePut(t, f.path("shut.md"), "x\n")
-			f.git("add", "shut.md")
+		{"a tracked file that cannot be read", 2, func(t *testing.T) {
 			os.Chmod(f.path("shut.md"), 0)
 			conservePut(t, record.SnapshotHistoryPath(f.w), strings.Join(f.recs[:50], "\n"))
 		}},
-		{"a tracked file that is a pipe now", 2, func(f *conserveFx) {
-			conservePut(t, f.path("pipe.md"), "x\n")
-			f.git("add", "pipe.md")
+		{"a tracked file that is a pipe now", 2, func(t *testing.T) {
 			os.Remove(f.path("pipe.md"))
 			if err := exec.Command("mkfifo", f.path("pipe.md")).Run(); err != nil {
 				t.Fatal(err)
@@ -177,12 +180,21 @@ func TestConserveKept(t *testing.T) {
 		}},
 	} {
 		t.Run(r.label, func(t *testing.T) {
-			basetest.Beside(t)
-			f := conserveWorld(t, 60)
+			f.t = t
 			f.snap(f.recs[50:])
-			r.do(f)
+			r.do(t)
 			f.want(r.label, r.exit, "")
 		})
+		f.t = t
+		conservePut(t, record.SnapshotHistoryPath(f.w), "# History\n")
+		for _, rel := range append([]string{"notes.md"}, tracked...) {
+			if err := os.RemoveAll(f.path(rel)); err != nil {
+				t.Fatal(err)
+			}
+			if rel != "notes.md" {
+				conservePut(t, f.path(rel), "")
+			}
+		}
 	}
 }
 
@@ -196,7 +208,7 @@ func TestConserveBytes(t *testing.T) {
 	conservePut(t, f.path(".gitattributes"), "*.md diff=blank\n")
 	f.git("add", "-A")
 	f.git("commit", "-qm", "gate 2")
-	f.metrics(f.git("rev-parse", "HEAD"))
+	f.metrics(testTip(f.t, f.w.Root, ""))
 	f.git("config", "--local", "diff.blank.textconv", "true")
 	f.git("config", "--local", "color.diff", "always")
 	f.c.SetEnv("AI_DLC_SNAPSHOT_CONSERVATION_FLOOR", "6")
@@ -227,7 +239,7 @@ func TestConserveBase(t *testing.T) {
 	f := conserveWorld(t, 60)
 	f.snap(f.recs[50:])
 	f.git("commit", "-qam", "gate 2")
-	second := f.git("rev-parse", "HEAD")
+	second := testTip(f.t, f.w.Root, "")
 	orphan := f.git("commit-tree", "-m", "elsewhere", "HEAD^{tree}")
 	absent := strings.Repeat("ab", 20)
 
@@ -285,7 +297,7 @@ func TestConserveUnderDocs(t *testing.T) {
 	f.git("commit", "-qm", "move")
 	os.RemoveAll(record.OutputDir(f.w))
 	under := "docs/" + record.OutputName + "/"
-	conservePut(t, f.path(under+record.GatelogMetricsRel), `{"sha":"`+f.git("rev-parse", "HEAD")+`"}`+"\n")
+	conservePut(t, f.path(under+record.GatelogMetricsRel), `{"sha":"`+testTip(f.t, f.w.Root, "")+`"}`+"\n")
 	conservePut(t, f.path(under+record.SnapshotName), "# Snapshot\n")
 	f.want("under docs", 1, "FAIL: 60 line(s)")
 }
@@ -408,7 +420,7 @@ func TestConserveSnapshotBecameALink(t *testing.T) {
 	conservePut(t, f.path("other.txt"), "x\n")
 	f.git("add", "-A")
 	f.git("commit", "-qm", "gate 2")
-	f.metrics(f.git("rev-parse", "HEAD"))
+	f.metrics(testTip(f.t, f.w.Root, ""))
 	if err := os.Remove(record.SnapshotPath(f.w)); err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +481,7 @@ func TestConserveFromTheWriter(t *testing.T) {
 	body := func(n int) string { return "## " + section + "\n" + strings.Join(f.recs[:n], "\n") + "\n" }
 	conservePut(t, record.SnapshotPath(f.w), body(60))
 	f.git("commit", "-qam", "gate 2")
-	f.metrics(f.git("rev-parse", "HEAD"))
+	f.metrics(testTip(f.t, f.w.Root, ""))
 	f.c.SetEnv("AI_DLC_SNAPSHOT_CONSERVATION_FLOOR", "2")
 
 	update := func(rec int, exit int) {

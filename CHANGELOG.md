@@ -19,6 +19,42 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1467.0] - 2026-12-26
+
+### An override whose anchor holds an escaped line end is judged by every section it names (BL-1477)
+
+- For a project with AI/DLC installed: nothing changes in what runs; the shell programs still decide a pull.
+- In an entry's `shadows:` and `extends:` the shell reads `\n`, `\t` and the other escapes, and an escaped line end opens another part of the list. The Go classifier looked only for the words before it. An override of a section the release had changed could therefore read as fine where the shell blocks the pull. It now takes the parts the shell takes, in the rows, in the lines a verdict must quote, and in the names `drift register` writes: a heading with a backslash that would lead to another section is refused.
+- The Kelvin sign and the dotted capital I are separators, as in the shell, when a section is looked for, when two entries name one place, and when a heading's title is compared with core's. The Go missed all of these, and with them rows that block a pull.
+- An entry whose escapes make bytes that are not UTF-8 is refused; the shell stops on `\351` there in one locale only.
+- Thirty-two values, each as an override and as an extension, are compared with the shell's recorded rows in two locales.
+
+### The report an update shows the operator, and its check before the apply, can be made from Go; nothing calls it yet (BL-1473)
+
+- For a project with AI/DLC installed: an update delivers new Go files under `scripts/ai-dlc/go/`. No step, role, hook or setting names them, and `emit-report.sh` stays what an update runs. Nothing changes in the report you read or in what an apply accepts.
+- `ai-dlc-update report render <base> <theirs>` prints the region of the reconcile report that no session may write by hand, one section for each thing the update looks for. `ai-dlc-update report verify <report.md> <base> <theirs>` renders it again, holds the report against it, and keeps the first approved region of a pull, so that a later run can say what changed since the operator approved it.
+- A detector that could not finish is named in its section, beside the rows it did find. Its section never says `none`, and `report render` exits 2. The blocking list is never blank: it holds its rows, its clean line or a refusal.
+- A record of an approval that cannot be read stops a verification, exit 2, in every mode; it is never read as "no approval yet". So does a `GIT_DIR` in the environment that is not the project's own.
+- Read differently from today's report: the section on local validators that repeat a core one is gone; retired status words and retired names are one section; every command it prints is whole; what a detector could not look at or judge is said in a `NOTE` row of its section, and so is a clashing check number for which no label can be written.
+
+### The Go join stops at a write row whose time it cannot read, where it passed over the row; nothing calls it yet (BL-1487)
+
+- `round join` is exit 2 when a dispatched agent's row in the write ledger has no time that can be read and may be a write of this round to a file the round holds. The reason names the line, the file and the agent, and says how to correct the line. Before, such a round was joined as if the write had not been made, so two writers of one file went unseen. The shell join passes over the row as well.
+- Such a row from before the round, or about another file, does not stop the join: one `WRITE-LEDGER:` line names it, and the record is the same.
+- `round join-writes` says which ledger rows may be the agent's and could not be read. With `--since` it lists the path of a row with no readable time unless the ledger's order shows it is older.
+
+### The Go release steps ask git fewer questions twice; nothing calls them yet (BL-1470)
+
+- For a project with AI/DLC installed: nothing changes in what runs.
+- `release stamp` and `release restack` read each file of the base, of a member and of a member's parent once and hand it on. The check of the release's claim still reads for itself. A stamp of three members starts git 172 times, 230 before. `release status` looks each stamp up once, and origin's main once while it stays the same commit.
+- The answers are the same in the 18 situations compared. One outside them is new, for a stamp without a version: where the base's `VERSION` cannot be read, the stamp now stops there with exit 2, before it looks at a member or makes the release's directory. A wrong member was exit 1 before, and the message could name the member and not the base.
+- The tests of the retro verbs no longer carry their own copy of the test kit's git setting.
+
+### The Go tests of held stories and of the snapshot's lines start git less often (BL-1470)
+
+- For a project with AI/DLC installed: an update delivers three changed Go test files under `scripts/ai-dlc/go/`. No program, step, role, hook or setting changes.
+- What changed: the tests of these two rules start git 798 times, 869 before. Thirteen cases share one project, and a commit's id is read from git's own file. Every case is still checked.
+
 ## [0.1466.0] - 2026-12-26
 
 ### A command the Go starts with the terminal as its output can use that terminal (BL-1493)

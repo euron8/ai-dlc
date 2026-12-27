@@ -68,10 +68,10 @@ type LayerPart struct{ File, Anchor string }
 // fileNamed is false for a file's name with a tab, a line end or a NUL, at which the shell cuts it: it names no file.
 func (p LayerPart) fileNamed() bool { return !strings.ContainsAny(p.File, "\t\n\x00") }
 
-// layerUnescape is a text as awk takes one from its command line (`-v`), by the awk of macOS: an escape is the byte it
+// LayerUnescape is a text as awk takes one from its command line (`-v`), by the awk of macOS: an escape is the byte it
 // stands for, and a backslash before any other character is gone. One digit to three are octal, 8 and 9 counted on.
 // awk ends the text at a NUL; here it stays in, for the caller to refuse.
-func layerUnescape(s string) string {
+func LayerUnescape(s string) string {
 	if !strings.Contains(s, `\`) {
 		return s
 	}
@@ -105,7 +105,7 @@ func layerUnescape(s string) string {
 func LayerShadowParts(value string) []LayerPart {
 	var out []LayerPart
 	last := ""
-	for _, part := range strings.Split(layerUnescape(value), ",") {
+	for _, part := range strings.Split(LayerUnescape(value), ",") {
 		if part = strings.Trim(part, " \t"); part == "" {
 			continue
 		}
@@ -136,7 +136,7 @@ var layerAnyHead = regexp.MustCompile(`^#{2,6}[ \t]+`)
 // is never forward, for the shell ends an `extends:` at the tab, and what is before it may name nothing; nor where an
 // escape made bytes that are not UTF-8. With a line end or a NUL, which end an anchor in the shell, it meets no heading.
 func LayerAnchorArm(anchor, text string) (arm LayerArm, heading string) {
-	plain := layerUnescape(anchor)
+	plain := LayerUnescape(anchor)
 	if strings.Contains(anchor, "\n") || strings.Contains(plain, "\x00") {
 		return LayerArmNone, ""
 	}

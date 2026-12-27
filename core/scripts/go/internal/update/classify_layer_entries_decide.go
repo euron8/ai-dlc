@@ -23,7 +23,7 @@ func classifyLayerPart(p checks.LayerPart) string { return p.File + "#" + p.Anch
 
 // classifyLayerKey is what two spellings of one shadowed place have in common.
 func classifyLayerKey(p checks.LayerPart) string {
-	return checks.LayerNorm(p.File) + "#" + checks.LayerNorm(p.Anchor)
+	return checks.LayerNorm(p.File) + "#" + sectNorm(p.Anchor)
 }
 
 // override judges one override against the core text it replaces, from its own base_sha.
@@ -57,7 +57,7 @@ func (j *classifyLayerJudge) override(e classifyLayerEntry) {
 		say(classifyLayerBaseUnresolved, "%s", text)
 		return
 	}
-	parts := checks.LayerShadowParts(shadows)
+	parts := classifyLayerParts(shadows)
 	j.superseded(e, target, from.Release, parts)
 	if !in.at(in.Theirs, target).There {
 		say(classifyLayerUnresolved, "%s is not in the release at theirs", base.ShownName(target))
@@ -159,7 +159,7 @@ func (j *classifyLayerJudge) override(e classifyLayerEntry) {
 func (j *classifyLayerJudge) superseded(e classifyLayerEntry, target, from string, parts []checks.LayerPart) {
 	in := j.in
 	for _, s := range in.Known.Supers {
-		for _, d := range checks.LayerShadowParts(s.Shadows) {
+		for _, d := range classifyLayerParts(s.Shadows) {
 			i := slices.IndexFunc(parts, func(p checks.LayerPart) bool { return classifyLayerKey(p) == classifyLayerKey(d) })
 			if i < 0 {
 				continue
@@ -217,7 +217,7 @@ func (j *classifyLayerJudge) double() {
 		if target == "" || j.in.Bases[checks.LayerField(e.Text, "base_sha")].Release == "" || !j.in.at(j.in.Theirs, target).There {
 			continue
 		}
-		for _, p := range checks.LayerShadowParts(shadows) {
+		for _, p := range classifyLayerParts(shadows) {
 			if !j.in.at(j.in.Theirs, p.File).There {
 				continue
 			}
@@ -315,11 +315,12 @@ func (j *classifyLayerJudge) extension(e classifyLayerEntry) {
 // names one that is not there to compare: then the whole file is its subject.
 func classifyLayerExtends(text, hook string) []string {
 	var out []string
-	for _, p := range checks.LayerShadowParts(checks.LayerUnquote(checks.LayerField(text, "extends"))) {
-		if p.File != "" && p.File != hook || p.Anchor == "" {
+	for _, p := range classifyLayerParts(checks.LayerUnquote(checks.LayerField(text, "extends"))) {
+		words, _, _ := strings.Cut(p.Anchor, "\t") // the shell takes the second field
+		if p.File != "" && p.File != hook || words == "" {
 			return nil
 		}
-		out = append(out, p.Anchor)
+		out = append(out, words)
 	}
 	return out
 }
