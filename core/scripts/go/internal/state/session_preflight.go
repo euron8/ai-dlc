@@ -32,7 +32,7 @@ func SessionPreflight(w base.World, args []string) base.Result {
 			return base.Usage(w, verb)
 		}
 	}
-	refuse := func(format string, a ...any) base.Result { return base.Refuse(w, verb+": "+format, a...) }
+	refuse := func(format string, a ...any) base.Result { return sessionCannot(w, verb+": "+format, a...) }
 
 	at := w // the World whose project is looked at
 	if root != "" {
@@ -64,21 +64,25 @@ func SessionPreflight(w base.World, args []string) base.Result {
 	doc := record.SnapshotParse(text)
 
 	fail := func(check, name, replies, format string, a ...any) base.Result {
-		fmt.Fprintf(w.Stdout, "PREFLIGHT FAIL check %s %s: %s | replies: %s\n", check, name, fmt.Sprintf(format, a...), replies)
+		fmt.Fprintf(w.Stdout, "PREFLIGHT FAIL check %s %s: %s | replies: %s\n", check, name, fmt.Sprintf(format, storyShown(a)...), replies)
 		return base.Result{Exit: 1, Values: map[string]string{sessionCheck: check}}
 	}
-	info := func(format string, a ...any) { fmt.Fprintf(w.Stdout, "PREFLIGHT INFO "+format+"\n", a...) }
+	info := func(format string, a ...any) { fmt.Fprintf(w.Stdout, "PREFLIGHT INFO "+format+"\n", storyShown(a)...) }
 
 	// 1: the snapshot is within its budget.
-	var said bytes.Buffer
+	var said, refused bytes.Buffer
 	bw := at
-	bw.Stdout, bw.Stderr = &said, &said
+	bw.Stdout, bw.Stderr = &said, &refused
 	switch res := sessionArtifactBudget(bw, record.SnapshotName); {
 	case res.Exit == 1:
 		return fail("1", "snapshot-budget", "apply the trim remedy the verdict names yourself and run this again; if it still fails: archive, abort, or name what to move",
-			"the artifact budget rule refuses: %s", sessionBudgetLines(res.Findings, said.String()))
-	case res.Exit != 0:
-		return refuse("check 1 could not run: %s", base.TrimSpaceC(said.String()))
+			"the artifact budget rule refuses: %s", sessionBudgetLines(res.Findings, refused.String()))
+	case res.Exit != 0 || res.Status != "": // a SKIP measured nothing: the snapshot went away
+		return refuse("check 1 could not run: %s", sessionLinesText(base.TrimSpaceC(refused.String())))
+	default:
+		for _, l := range sessionUnjudged(res.Values["unjudged"], refused.String()+said.String()) {
+			info("check 1 snapshot-budget: %s", l)
+		}
 	}
 
 	// 3: the sections are there.
@@ -133,7 +137,7 @@ func SessionPreflight(w base.World, args []string) base.Result {
 		}
 		if current != branch {
 			return fail("5", "branch", fmt.Sprintf("switch (git checkout %s and resume), continue-here (resume here and record it with %s --set branch %s '%s'), abort",
-				branch, sessionProgram+record.SnapshotUpdateVerb, onto, record.SnapshotSectionPosition),
+				base.ShownName(branch), sessionProgram+record.SnapshotUpdateVerb, onto, record.SnapshotSectionPosition),
 				"snapshot was finalized on branch %s but the current branch is %s", branch, shown)
 		}
 	} else {

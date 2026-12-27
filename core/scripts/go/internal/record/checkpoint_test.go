@@ -1,9 +1,11 @@
 package record_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -482,28 +484,10 @@ func TestCheckpointSecondWorktree(t *testing.T) {
 
 var checkpointStampRE = regexp.MustCompile(`\t[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\t`)
 
-// checkpointShell finds the shell script by walking up from the test's directory.
-func checkpointShell(t *testing.T) string {
-	t.Helper()
-	d, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for ; d != filepath.Dir(d); d = filepath.Dir(d) {
-		p := filepath.Join(d, "gate-checkpoint"+".sh")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	replacedOldGone(t, "the shell checkpoint")
-	return ""
-}
-
-// One sequence run by both, each on its own World: after every step the exit, the printed answer and every
-// file of the directory are the same, the time column aside.
+// One sequence run by Go and held to the shell's kept answers: after every step the exit, the printed answer and
+// every file of the directory are the same, the time column aside.
 func TestCheckpointAgreesWithShell(t *testing.T) {
-	script := checkpointShell(t)
-	shellW, _ := basetest.World(t)
+	calls := basetest.Kept(t, 114).Calls(t)
 	goW, _ := basetest.World(t)
 	files := []string{checkpointN + ".tsv", checkpointM + ".tsv", "OPEN", "LEFT", "STEP"}
 	steps := []struct {
@@ -534,20 +518,18 @@ func TestCheckpointAgreesWithShell(t *testing.T) {
 	stampless := func(s string) string { return checkpointStampRE.ReplaceAllString(s, "\t<utc>\t") }
 	rows := 0
 	for i, s := range steps {
-		for name, text := range s.plant {
-			checkpointPlant(t, shellW, name, text)
-			checkpointPlant(t, goW, name, text)
+		var asked []string
+		for _, name := range slices.Sorted(maps.Keys(s.plant)) {
+			checkpointPlant(t, goW, name, s.plant[name])
+			asked = append(asked, name+"="+s.plant[name])
 		}
-		sh := shellW.Run(base.Cmd{Argv: append([]string{"bash", script, "--root", shellW.Root}, s.shell...)})
-		if sh.Err != nil {
-			t.Fatal(sh.Err)
-		}
+		sh := calls.Answer(append(asked, s.shell...)...)
 		out, _, exit := checkpointRun(goW, s.goes...)
-		if exit != sh.Exit || stampless(out) != stampless(string(sh.Stdout)) {
-			t.Errorf("step %d %v:\nshell exit %d %q\n   go exit %d %q", i, s.goes, sh.Exit, sh.Stdout, exit, out)
+		if exit != sh.Exit || stampless(out) != sh.Out {
+			t.Errorf("step %d %v:\nshell exit %d %q\n   go exit %d %q", i, s.goes, sh.Exit, sh.Out, exit, out)
 		}
 		for _, f := range files {
-			a, b := stampless(checkpointGot(t, shellW, f)), stampless(checkpointGot(t, goW, f))
+			a, b := calls.Answer("the file "+f).Out, stampless(checkpointGot(t, goW, f))
 			if a != b {
 				t.Errorf("step %d %v: %s\nshell %q\n   go %q", i, s.goes, f, a, b)
 			}

@@ -9,13 +9,18 @@ import (
 )
 
 func sessionSay(w base.World, verb, format string, a ...any) {
-	fmt.Fprintf(w.Stdout, verb+": "+format+"\n", a...)
+	fmt.Fprintf(w.Stdout, verb+": "+format+"\n", storyShown(a)...)
 }
 
 // sessionRefuse is an exit 1 with its outcome: the reason is on standard error.
 func sessionRefuse(w base.World, verb, outcome, format string, a ...any) base.Result {
-	fmt.Fprintf(w.Stderr, verb+": REFUSED: "+format+"\n", a...)
+	fmt.Fprintf(w.Stderr, verb+": REFUSED: "+format+"\n", storyShown(a)...)
 	return base.Result{Exit: 1, Values: map[string]string{sessionOutcome: outcome}}
+}
+
+// sessionCannot is exit 2 with the reason.
+func sessionCannot(w base.World, format string, a ...any) base.Result {
+	return base.Refuse(w, format, storyShown(a)...)
 }
 
 // sessionGit is a git call whose failure to run, or whose exit other than 0, is an error with git's words.
@@ -88,7 +93,7 @@ func SessionHandoffCommit(w base.World, args []string) base.Result {
 		return base.Usage(w, verb)
 	}
 	if err := sessionGitReady(w); err != nil {
-		return base.Refuse(w, "%s: %v; nothing was done", verb, err)
+		return sessionCannot(w, "%s: %v; nothing was done", verb, err)
 	}
 	ignored := make([]bool, len(sessionNotWork))
 	for i, p := range sessionNotWork {
@@ -96,7 +101,7 @@ func SessionHandoffCommit(w base.World, args []string) base.Result {
 		case out.Err == nil && out.Exit == 0:
 			ignored[i] = true
 		case out.Err != nil || out.Exit != 1:
-			return base.Refuse(w, "%s: git check-ignore did not answer for %s; nothing was committed: %s", verb, p, base.TrimSpaceC(string(out.Stderr)))
+			return sessionCannot(w, "%s: git check-ignore did not answer for %s; nothing was committed: %s", verb, p, base.TrimSpaceC(string(out.Stderr)))
 		}
 	}
 	again := "nothing was committed. Fix the cause and run " + sessionProgram + verb + " again"
@@ -109,7 +114,7 @@ func SessionHandoffCommit(w base.World, args []string) base.Result {
 	outcome := sessionNothingToCommit
 	switch out := base.Git(w, w.Root, "diff", "--cached", "--quiet"); {
 	case out.Err != nil || out.Exit > 1:
-		return base.Refuse(w, "%s: git diff did not say what is staged; nothing was committed: %s", verb, base.TrimSpaceC(string(out.Stderr)))
+		return sessionCannot(w, "%s: git diff did not say what is staged; nothing was committed: %s", verb, base.TrimSpaceC(string(out.Stderr)))
 	case out.Exit == 0:
 		sessionSay(w, verb, "nothing to commit")
 	default:
@@ -120,17 +125,17 @@ func SessionHandoffCommit(w base.World, args []string) base.Result {
 		}
 		short, err := sessionGit(w, "rev-parse", "--short", "HEAD")
 		if err != nil {
-			return base.Refuse(w, "%s: the commit was made and cannot be read back: %v", verb, err)
+			return sessionCannot(w, "%s: the commit was made and cannot be read back: %v", verb, err)
 		}
 		sessionSay(w, verb, "%s %s", short, SessionHandoffSubject)
 		outcome = sessionCommitted
 	}
 	dirty, readable := SessionCommitArm(w)
 	if !readable {
-		return base.Refuse(w, "%s: git status is unreadable in %s, so whether all work is committed is unknown", verb, w.Root)
+		return sessionCannot(w, "%s: git status is unreadable in %s, so whether all work is committed is unknown", verb, w.Root)
 	}
 	if len(dirty) > 0 {
-		return sessionRefuse(w, verb, sessionDirty, "the tree is still dirty outside the pipeline root after the commit; the Stop guard blocks on these paths:\n%s", strings.Join(dirty, "\n"))
+		return sessionRefuse(w, verb, sessionDirty, "the tree is still dirty outside the pipeline root after the commit; the Stop guard blocks on these paths:\n%s", sessionShownLines(dirty))
 	}
 	fmt.Fprintf(w.Stdout, "NEXT: %s, nothing chained\n", sessionPushCommand)
 	return base.Result{Values: map[string]string{sessionOutcome: outcome}}
@@ -148,27 +153,30 @@ func SessionHandoffFinish(w base.World, args []string) base.Result {
 		return base.Usage(w, verb)
 	}
 	if err := sessionGitReady(w); err != nil {
-		return base.Refuse(w, "%s: %v; nothing was touched", verb, err)
+		return sessionCannot(w, "%s: %v; nothing was touched", verb, err)
 	}
 	dirty, readable := SessionCommitArm(w)
 	if !readable {
-		return base.Refuse(w, "%s: git status is unreadable in %s, so whether all work is committed is unknown. Nothing was touched", verb, w.Root)
+		return sessionCannot(w, "%s: git status is unreadable in %s, so whether all work is committed is unknown. Nothing was touched", verb, w.Root)
 	}
 	if len(dirty) > 0 {
 		return sessionRefuse(w, verb, sessionDirty, "the tree is dirty outside the pipeline root, and the Stop guard blocks on these paths. Run %s (then the push) first. Nothing was touched. Paths:\n%s",
-			sessionProgram+SessionHandoffCommitVerb, strings.Join(dirty, "\n"))
+			sessionProgram+SessionHandoffCommitVerb, sessionShownLines(dirty))
 	}
 	push := sessionPushRead(w)
 	var hook record.PrepushAnswer
 	if !push.Met && reason != "" {
 		hook = record.PrepushStateFor(w, w.Root, "")
 		if !hook.Refused() && !hook.Unreadable() {
-			below, ok, err := sessionRefusedBelow(w, hook)
+			below, marker, err := sessionRefusedBelow(w, hook)
 			if err != nil {
-				return base.Refuse(w, "%s: whether HEAD stands on a commit the pre-push hook refused is unknown: %v. Nothing was touched", verb, err)
+				return sessionCannot(w, "%s: whether HEAD stands on a commit the pre-push hook refused is unknown: %v. Nothing was touched", verb, err)
 			}
-			if ok {
+			if marker != "" {
 				hook = below
+				if below.Refused() {
+					sessionSay(w, verb, "%s.", sessionBelowText(below.Head, marker))
+				}
 			}
 		}
 	}
@@ -184,7 +192,7 @@ func SessionHandoffFinish(w base.World, args []string) base.Result {
 			push.Why, sessionPushCommand, sessionProgram+verb, sessionProgram+verb, sessionProgram+SessionHandoffBlockedVerb)
 	}
 	if push.Met && push.Why != "" {
-		fmt.Fprintf(w.Stderr, "%s: the push was not checked: %s\n", verb, push.Why)
+		fmt.Fprintf(w.Stderr, "%s: the push was not checked: %s\n", verb, base.ShownName(push.Why))
 	}
 	for _, step := range []struct {
 		what string
@@ -195,7 +203,7 @@ func SessionHandoffFinish(w base.World, args []string) base.Result {
 		{"the driver's signal and the pause flag are set, and the entry marker could not be removed", func() error { return record.HandoffEntryClear(w) }},
 	} {
 		if err := step.do(); err != nil {
-			return base.Refuse(w, "%s: %s: %v. The handoff is not finished", verb, step.what, err)
+			return sessionCannot(w, "%s: %s: %v. The handoff is not finished", verb, step.what, err)
 		}
 	}
 	sessionSay(w, verb, "driver signal touched, pause flag set, entry marker cleared.")
@@ -223,7 +231,7 @@ func SessionClearPause(w base.World, args []string) base.Result {
 	case err == nil:
 		return sessionRefuse(w, verb, "present", "the pause flag is still present: %s%s. Fix that and run %s again", flag, why, sessionProgram+verb)
 	case !base.NothingThere(err):
-		return base.Refuse(w, "%s: whether the pause flag is gone cannot be read: %v", verb, err)
+		return sessionCannot(w, "%s: whether the pause flag is gone cannot be read: %v", verb, err)
 	}
 	sessionSay(w, verb, "the pause flag is absent: %s", flag)
 	return base.Result{}

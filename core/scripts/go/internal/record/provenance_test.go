@@ -43,9 +43,13 @@ func TestProvenanceStore(t *testing.T) {
 		t.Errorf("a mint must keep the earlier nonces: %q", b)
 	}
 
-	// The shell library reads the same nonce from this store and writes the same marker.
-	shell := protectedBash(t, w, "ai-dlc-context-provenance", `ai_dlc_provenance_wrap guard Stop "$1"`,
-		[]string{"CLAUDE_PROJECT_DIR=" + w.Root}, body)
+	// The shell library read the same nonce from this store and wrote the same marker.
+	store, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := basetest.Kept(t, 1).Calls(t, "{FIRST}", first, "{SECOND}", second, "{OUT}", record.OutputName)
+	shell := calls.Answer("ai_dlc_provenance_wrap guard Stop", body, string(store)).Out
 	if text, _ := record.ProvenanceWrap(w, "guard", "Stop", body); shell != text {
 		t.Errorf("the shell writes %q, Go %q", shell, text)
 	}

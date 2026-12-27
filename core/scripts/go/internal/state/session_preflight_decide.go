@@ -98,20 +98,55 @@ func sessionDate(s string) (time.Time, bool) {
 	return time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC), true
 }
 
-// sessionBudgetLines is the first four lines of what a rule said, its findings first, on one line. A line
-// that only says something was skipped does not count.
+// sessionBudgetLines is what a refusal of the budget rule says, on one line: its findings and what it prints from its
+// first FAIL on with the rows below, four at most, and the remedy of that first FAIL, a paragraph it sets six blanks
+// in. Of the remedies for an artifact over its budget the one for the snapshot begins with trim. A misfiled row begins a
+// warning, whose remedy is not the refusal's.
 func sessionBudgetLines(findings []base.Finding, printed string) string {
-	var lines []string
+	var lines, remedy []string
 	for _, f := range findings {
 		lines = append(lines, base.FindingLine(f))
 	}
+	if at := strings.Index("\n"+printed, "\nFAIL"); at >= 0 {
+		printed = printed[at:]
+	}
+	fails, reading := 0, false
 	for _, l := range strings.Split(printed, "\n") {
-		if base.TrimSpaceC(l) != "" && !strings.Contains(l, "SKIP") {
+		text := base.TrimSpaceC(l)
+		switch {
+		case text == "":
+			reading = false
+		case strings.HasPrefix(l, "SKIP"):
+		case strings.HasPrefix(l, "      misfiled  "):
+			fails, reading = 2, false
+		case !strings.HasPrefix(l, "      "):
+			reading = false
+			if strings.HasPrefix(l, "FAIL") {
+				fails++
+			}
+			lines = append(lines, text)
+		case reading || fails < 2 && len(remedy) == 0 && (strings.HasPrefix(text, "Remedy") || strings.HasPrefix(text, "trim ")):
+			reading = true
+			remedy = append(remedy, text)
+		}
+	}
+	return strings.Join(append(lines[:min(len(lines), 4)], remedy...), " ")
+}
+
+// sessionUnjudged is what the budget rule printed of the in-flight rows it could not judge, count of them, when it
+// passed; none when it judged every row.
+func sessionUnjudged(count, printed string) []string {
+	if count == "" || count == "0" {
+		return nil
+	}
+	var lines []string
+	for _, l := range strings.Split(printed, "\n") {
+		if strings.HasPrefix(l, "SKIP") || strings.HasPrefix(l, "UNJUDGED") {
 			lines = append(lines, l)
 		}
 	}
-	if len(lines) > 4 {
-		lines = lines[:4]
+	if len(lines) == 0 {
+		lines = []string{count + " in-flight row(s) were not judged"}
 	}
-	return strings.Join(lines, " ")
+	return lines
 }

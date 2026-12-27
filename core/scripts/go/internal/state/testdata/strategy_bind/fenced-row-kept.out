@@ -1,0 +1,26 @@
+---
+id: S9-1.1
+title: a story
+---
+
+## Strategy Test IDs
+
+```
+| x | - | test | y |
+
+ai-dlc-era: e4-forward-1
+## Not a heading
+```
+ai-dlc-era: e4-forward-1
+
+| Strategy id | Case | Kind | Resolves to |
+|---|---|---|---|
+| ST9-1.1-AC1 | - |  |  |
+| ST9-1.1-AC2 | a |  |  |
+| ST9-1.1-AC2 | b |  |  |
+
+## Acceptance Criteria
+
+- **AC1** one thing
+- **AC2** two: (a) first, (b) second
+

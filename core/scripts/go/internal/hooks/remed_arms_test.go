@@ -1,0 +1,413 @@
+package hooks
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
+)
+
+func remedMarker(skill string) string {
+	return `{"type":"user","message":{"role":"user","content":"<command-message>` + skill + `</command-message>\n<command-name>/` + skill + `</command-name>"}}` + "\n"
+}
+
+func remedAttached(skills ...string) string {
+	var parts []string
+	for _, s := range skills {
+		parts = append(parts, `{"name":"`+s+`","path":"/w/`+s+`"}`)
+	}
+	return `{"type":"attachment","attachment":{"type":"invoked_skills","skills":[` + strings.Join(parts, ",") + `]}}` + "\n"
+}
+
+const (
+	remedSkill   = "ai-" + "dlc"
+	remedUpdater = remedSkill + "-update"
+)
+
+// In a pipeline session the lead writes no product code; in any other, and where it cannot be told, it may.
+func TestRemedProductSessions(t *testing.T) {
+	basetest.Beside(t)
+	for name, c := range map[string]struct {
+		lines string
+		deny  bool
+	}{
+		"a pipeline session":                 {remedMarker(remedSkill), true},
+		"no marker":                          {remedUser(remedAt, "hello"), false},
+		"an updater session":                 {remedMarker(remedUpdater), false},
+		"updater, then pipeline":             {remedMarker(remedUpdater) + remedMarker(remedSkill), true},
+		"pipeline, then updater":             {remedMarker(remedSkill) + remedMarker(remedUpdater), false},
+		"continued, the pipeline there":      {remedAttached("x", remedSkill), true},
+		"an updater session, then continued": {remedMarker(remedUpdater) + remedAttached("x", remedSkill), false},
+		"continued, both there":              {remedAttached(remedSkill, remedUpdater), false},
+		"continued, another skill there":     {remedAttached(remedSkill + "-retro"), false},
+	} {
+		b := remedNew(t)
+		b.put(b.transcript, c.lines)
+		if got := b.call("src/a.py").Deny != ""; got != c.deny {
+			t.Errorf("%s: refused %v, want %v", name, got, c.deny)
+		}
+	}
+	b := remedNew(t)
+	b.put(b.transcript, remedMarker(remedSkill))
+	b.deny("the text", "src/a.py", []string{"THE LEAD DOES NOT EDIT PRODUCT CODE", "`src/a.py` in the tree at `" + b.w.Root + "`"})
+	b.allow("a teammate", "src/a.py", remedAgentCallOf("a1"))
+	b.allow("too little time to read the transcript", "src/a.py", remedLeft(b, remedReadTime-1))
+	if !strings.Contains(b.flow(), "-- LEAD_PRODUCT_EDIT_UNCHECKED\n") || !strings.Contains(b.flow(), "was NOT checked: the time for this call ran out") {
+		t.Errorf("the flow log does not say the check did not run: %s", b.flow())
+	}
+	b.deny("just enough", "src/a.py", nil, remedLeft(b, remedReadTime))
+	b.allow("no transcript", "src/a.py", func(p *Payload) { p.TranscriptPath = "/nowhere/x.jsonl" })
+}
+
+// Which paths are product code.
+func TestRemedProductPaths(t *testing.T) {
+	remedBoth(t, func(t *testing.T, opts ...basetest.Option) {
+		b := remedNew(t, opts...)
+		b.put(b.transcript, remedMarker(remedSkill))
+		b.put("src/clash.py", "a\n<<<<<<< HEAD\nb\n")
+		b.put("src/near.py", "a\n<<<<<<<HEAD\n <<<<<<< x\n")
+		b.put("src/odd.py", "<<<<<<< \xff\n")
+		b.put("src/late.py", "<<<<<<< caf\xe9\n")
+		b.put("src/bare.py", "x\n<<<<<<< \n")
+		b.put("src/both.py", "<<<<<<< \xff\n<<<<<<< x\n")
+		outside := t.TempDir()
+		for f, deny := range map[string]bool{
+			"src/a.py": true, "a.py": true, b.path("src/deep/new/a.py"): true, "sub/.env": true, "sub/CLAUDE.md": true,
+			remedDocs + "nx/../../src/app.py": true, "docsx/a": true, "src/near.py": true, ".claude/../src/a.py": true,
+			".gitignore": false, "CLAUDE.md": false, "CLAUDE.local.md": false, "AGENTS.md": false, ".claude/x/y.py": false,
+			remedDocs + "a.py": false, remedState + "x.py": false, "src/clash.py": false, outside + "/a.py": false,
+			"../outside.py": false, "src/odd.py": true, "src/late.py": false, "src/bare.py": false, "src/both.py": false,
+		} {
+			if got := b.call(f).Deny != ""; got != deny {
+				t.Errorf("%s: refused %v, want %v", f, got, deny)
+			}
+		}
+		// A directory asked for under another spelling is not the one an exemption names.
+		if _, err := os.Stat(b.path("SRC")); err == nil {
+			b.put(remedDocs+"a.py", "x")
+			for _, f := range []string{"SRC/a.py", "DOCS/a.py", ".CLAUDE/x.py", "Claude.md"} {
+				b.deny("another spelling", f, nil)
+			}
+		} else {
+			t.Log("not run: this disk opens a name by its stored spelling alone")
+		}
+		// The path test falls through: a guarded path is still judged against the gate.
+		b.verdict(remedPass1, remedFail("core", "3a"), true)
+		b.deny("a guarded path in a pipeline session", remedArch, []string{"GATE REMEDIATION IS DELEGATED"})
+		b.put(b.transcript, remedUser(remedAt, "x"))
+		b.deny("and in a session of no kind", remedArch, []string{"GATE REMEDIATION IS DELEGATED"})
+	})
+}
+
+func remedGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	c := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+	c.Env = basetest.CleanEnv()
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+}
+
+// The trees seen by a reader of git's list that stops at a line that is not UTF-8 text: one that names a tree does not
+// stop it.
+func TestRemedWorktreesSeen(t *testing.T) {
+	for _, c := range []struct {
+		first, branch string
+		seen          int
+	}{{"/p", "main", 3}, {"/p\xff", "main", 3}, {"/p", "x\xff", 1}, {"/p\xff", "x\xff", 1}} {
+		dirs, seen := remedWorktrees("worktree " + c.first + "\nHEAD 1\nbranch refs/heads/" + c.branch + "\n\nworktree /q\nHEAD 1\ndetached\n\nworktree /r\nHEAD 1\ndetached\n\n")
+		if !slices.Equal(dirs, []string{c.first, "/q", "/r"}) || seen != c.seen {
+			t.Errorf("%q on %q: %q, the first %d seen, want %d", c.first, c.branch, dirs, seen, c.seen)
+		}
+	}
+}
+
+// A worktree is a tree of its own, also one inside the project; with git failing the project still is one.
+func TestRemedProductWorktrees(t *testing.T) {
+	basetest.Beside(t)
+	b := remedNew(t)
+	b.put(b.transcript, remedMarker(remedSkill))
+	remedGit(t, b.w.Root, "commit", "-q", "--allow-empty", "-m", "x")
+	side := filepath.Join(t.TempDir(), "side")
+	remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", side)
+	remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", b.path(".claude/worktrees/in"))
+	real, err := filepath.EvalSymlinks(side)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.deny("a second worktree", side+"/src/a.py", []string{"`src/a.py` in the tree at `" + real + "`"})
+	b.allow("its documents", side+"/docs/x.py")
+	b.deny("a worktree inside the project", ".claude/worktrees/in/src/a.py", []string{"`src/a.py` in the tree at"})
+	b.allow("the directory beside it", ".claude/worktrees/x.py")
+	// Some readers of git's list stop at a branch name that is not UTF-8 text: a path is judged with and without the
+	// trees after it.
+	remedGit(t, b.w.Root, "worktree", "add", "-q", "--detach", b.path("src/w1"))
+	b.allow("the documents of a worktree under src", "src/w1/docs/a.py")
+	run := b.w.Run
+	b.w.Run = func(c base.Cmd) base.Out {
+		out := run(c)
+		// The odd name on the project's own branch, and the worktree under src the first one after it.
+		main, rest, _ := bytes.Cut(out.Stdout, []byte("\n\n"))
+		odd := bytes.Replace(main, []byte("\nbranch refs/heads/"), []byte("\nbranch refs/heads/\xff"), 1)
+		if len(odd) != len(main)+1 {
+			t.Errorf("no branch in %q", main)
+		}
+		out.Stdout = slices.Concat(odd, []byte("\n\nworktree "+b.w.Root+"/src/w1\n\n"), rest)
+		return out
+	}
+	b.deny("the same after an odd branch name", "src/w1/docs/a.py", []string{"`src/w1/docs/a.py` in the tree at `" + b.w.Root + "`"})
+	b.deny("product code of a worktree after one", side+"/src/a.py", []string{"`src/a.py` in the tree at `" + real + "`"})
+	b.allow("documents outside the project after one", side+"/docs/x.py")
+	b.w.Run = func(c base.Cmd) base.Out { return base.Out{Exit: 128, Err: errors.New("no git")} }
+	b.deny("git failing", "src/a.py", []string{"in the tree at `" + b.w.Root + "`"})
+	b.allow("git failing, another tree", side+"/src/a.py")
+	b.w.Run = run
+}
+
+// A remediator does not write the escalation record, under any name; anyone else, and one whose definition cannot
+// be read, does.
+func TestRemedEscalationRecord(t *testing.T) {
+	basetest.Beside(t)
+	b := remedNew(t)
+	b.put(remedPending, "x\n")
+	meta := func(id, text string) { b.put(record.TranscriptSubagentMetaPath(b.transcript, id), text) }
+	meta("r1", `{"customAgentType":"remediator","agentType":"x"}`)
+	meta("r2", `{"agentType":"remediator"}`)
+	meta("d1", `{"customAgentType":"dev","agentType":"remediator"}`)
+	meta("b1", `{`)
+	if err := os.Symlink(b.path(remedPending), b.path("alias"+".md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(b.path(remedPending), b.path("hard"+".md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{remedPending, b.path(remedPending), "./docs/x/.././escalations/pending" + ".md", "alias" + ".md", "hard" + ".md"} {
+		b.deny("a remediator", f, []string{"A REMEDIATOR DOES NOT EDIT THE ESCALATION RECORD", "`" + f + "`"}, remedAgentCallOf("r1"))
+	}
+	if _, err := os.Stat(b.path("docs/escalations/PENDING" + ".md")); err == nil {
+		b.deny("another spelling", "docs/escalations/PENDING"+".md", nil, remedAgentCallOf("r1"))
+	} else {
+		t.Log("not run: this disk opens a name by its stored spelling alone")
+	}
+	b.deny("named by its type", remedPending, nil, remedAgentCallOf("r2"))
+	if !strings.Contains(b.flow(), "-- REMEDIATOR_ESCALATION_EDIT_DENIED\n") {
+		t.Errorf("the flow log: %s", b.flow())
+	}
+	for _, id := range []string{"d1", "b1", "gone"} {
+		b.allow("another agent", remedPending, remedAgentCallOf(id))
+	}
+	b.allow("another file", remedEsc+"pending-archive"+".md", remedAgentCallOf("r1"))
+	b.allow("no transcript", remedPending, remedAgentCallOf("r1"), func(p *Payload) { p.TranscriptPath = "" })
+	b.allow("a tool that edits nothing", remedPending, remedAgentCallOf("r1"), func(p *Payload) { p.ToolName = "Read" })
+}
+
+// The rows a write leaves: whose, of which file, and in which ledger.
+func TestRemedRows(t *testing.T) {
+	basetest.Beside(t)
+	b := remedNew(t)
+	own := record.TranscriptSubagentPath(b.transcript, "a1")
+	b.put(own, "")
+	verdicts, artifacts := remedState+remedGateDir+".verdict-writes.jsonl", remedState+remedPlanning+".artifact-writes.jsonl"
+	doc := remedDocs + "whole" + ".md"
+	b.put(doc, "x")
+	b.put(remedState+remedPlanning+"s7/shards/whole-p1/sections/.manifest", "document\t"+b.path(doc)+"\nsha256\tx\npart\tbroken\n")
+	b.put(remedDocs+"x/y", "")
+	if err := os.Symlink("docs", b.path("ld")); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(other, remedState), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	physOther, _ := filepath.EvalSymlinks(other)
+	tail := func(agent string, at string) string {
+		return `","agent_id":"` + agent + `","session":"s-1","tool":"Edit","tool_use_id":"toolu_1","transcript_path":"` + b.transcript + `","agent_transcript":` + at
+	}
+	artifact := func(path, agent, at, root string) string {
+		return `{"v":1,"kind":"artifact-write","ts":"2030-01-02T03:04:05Z","path":"` + path + tail(agent, at) + `,"root":"` + root + `"}` + "\n"
+	}
+	plan := remedState + remedPlanning
+	pass := remedState + remedGateDir + remedPass1
+	for name, c := range map[string]struct{ file, agent, verdict, row string }{
+		"a verdict":                     {b.path(pass + remedVerdictSuffix), "a1", `{"v":1,"ts":"2030-01-02T03:04:05Z","stem":"` + remedPass1 + tail("a1", "true") + "}\n", ""},
+		"a file that is no pass's":      {remedState + remedGateDir + "notes" + remedVerdictSuffix, "a1", "", ""},
+		"an artifact":                   {b.path(plan + "s7/prd" + ".md"), "a1", "", artifact(plan+"s7/prd"+".md", "a1", "true", b.w.Root)},
+		"an artifact, relative":         {plan + "s7/prd" + ".md", "a2", "", artifact(plan+"s7/prd"+".md", "a2", "false", b.w.Root)},
+		"a shard":                       {plan + "s7/shards/x-p1/a" + ".md", "a1", "", artifact(plan+"s7/shards/x-p1/a"+".md", "a1", "true", b.w.Root)},
+		"a spec":                        {remedState + "specs/s7/x" + ".md", "a1", "", artifact(remedState+"specs/s7/x"+".md", "a1", "true", b.w.Root)},
+		"a spec of no sprint":           {remedState + "specs/x/x" + ".md", "a1", "", ""},
+		"a part":                        {pass + ".part-1of2.jsonl", "a1", "", artifact(pass+".part-1of2.jsonl", "a1", "true", b.w.Root)},
+		"another tree's":                {other + "/" + plan + "s7/x" + ".md", "a1", "", artifact(plan+"s7/x"+".md", "a1", "true", physOther)},
+		"a document that was split":     {doc, "a1", "", artifact(doc, "a1", "true", b.w.Root)},
+		"that document through a link":  {"ld/whole" + ".md", "a1", "", artifact(doc, "a1", "true", b.w.Root)},
+		"that document by \"..\"":       {remedDocs + "x/../whole" + ".md", "a1", "", artifact(doc, "a1", "true", b.w.Root)},
+		"one that was not":              {remedArch, "a1", "", ""},
+		"the lead's artifact":           {plan + "s7/prd" + ".md", "", "", artifact(plan+"s7/prd"+".md", "", "false", b.w.Root)},
+		"the lead's shard":              {plan + "s7/shards/x-p1/a" + ".md", "", "", ""},
+		"the lead's repair record":      {plan + "s7/gate-x-repair-p1" + ".md", "", "", ""},
+		"the lead's edit of the ledger": {artifacts, "", "", ""},
+		"the lead's verdict":            {pass + remedVerdictSuffix, "", "", ""},
+		"the lead's part":               {pass + ".part-1of2.jsonl", "", "", ""},
+		"the lead's split document":     {doc, "", "", ""},
+	} {
+		os.Remove(b.path(verdicts))
+		os.Remove(b.path(artifacts))
+		b.allow(name, c.file, remedAgentCallOf(c.agent))
+		if got := b.read(verdicts); got != c.verdict {
+			t.Errorf("%s: verdict row\n%s want\n%s", name, got, c.verdict)
+		}
+		if got := b.read(artifacts); got != c.row {
+			t.Errorf("%s: artifact row\n%s want\n%s", name, got, c.row)
+		}
+		if t.Failed() {
+			return
+		}
+	}
+	os.Remove(b.path(artifacts))
+	b.allow("a tool that edits nothing", plan+"x"+".md", remedAgentCallOf("a1"), func(p *Payload) { p.ToolName = "Read" })
+	b.allow("the lead, with such a tool", plan+"x"+".md", func(p *Payload) { p.ToolName = "Read" })
+	if got := b.read(artifacts); got != "" {
+		t.Errorf("a read left a row: %s", got)
+	}
+	if _, err := os.Stat(b.path("DOCS")); err == nil {
+		b.allow("that document, its directory spelled another way", "DOCS/whole"+".md", remedAgentCallOf("a1"))
+		if got := b.read(artifacts); got != "" { // as the shell hook has it: a row only for the name the split gives
+			t.Errorf("another spelling: artifact row %s", got)
+		}
+	} else {
+		t.Log("not run: this disk opens a name by its stored spelling alone")
+	}
+	// The lead's row is there though the write is then refused.
+	b.verdict(remedPass1, remedFail("core", "3a"), true)
+	b.deny("a held artifact", plan+"s7/prd"+".md", nil)
+	if got := b.read(artifacts); got != artifact(plan+"s7/prd"+".md", "", "false", b.w.Root) {
+		t.Errorf("the refused write left: %s", got)
+	}
+}
+
+// Nothing that fails to be written changes an answer, and a flow log that is not there is created only with the time
+// to wait for another that creates it.
+func TestRemedWritesChangeNoAnswer(t *testing.T) {
+	basetest.Beside(t)
+	b := remedNew(t)
+	b.verdict(remedPass1, remedFail("core", "3a"), true)
+	b.deny("no log, too little time", remedArch, nil, remedLeft(b, remedLogTime-1))
+	if b.flow() != "" {
+		t.Errorf("the log was created: %s", b.flow())
+	}
+	b.deny("no log, time enough", remedArch, nil, remedLeft(b, remedLogTime))
+	if strings.Count(b.flow(), "-- GATE_REMEDIATION_DENIED\n") != 1 {
+		t.Errorf("the log: %s", b.flow())
+	}
+	b.deny("a log, no time", remedArch, nil, remedLeft(b, 0))
+	if strings.Count(b.flow(), "-- GATE_REMEDIATION_DENIED\n") != 2 {
+		t.Errorf("the log: %s", b.flow())
+	}
+	b.w.FS = remedReadOnly{b.w.FS}
+	b.deny("a disk that takes nothing", remedArch, nil)
+	b.allow("a teammate, on that disk", remedState+remedPlanning+"s7/x"+".md", remedAgentCallOf("a1"))
+}
+
+type remedReadOnly struct{ base.FS }
+
+func (remedReadOnly) Append(string, []byte, uint32) error    { return errors.New("read-only") }
+func (remedReadOnly) WriteFile(string, []byte, uint32) error { return errors.New("read-only") }
+func (remedReadOnly) Mkdir(string, uint32) error             { return errors.New("read-only") }
+
+// The snapshot's words reach nothing: only that it is there counts.
+func TestRemedSnapshotIsNotRead(t *testing.T) {
+	basetest.Beside(t)
+	b := remedNew(t)
+	b.verdict(remedPass1, remedFail("core", "3a"), true)
+	b.put(remedState+record.SnapshotName, "DECIDED_AUTONOMOUSLY "+remedPass1+" operator_authorization: "+remedQuoted(remedAt, remedSaid))
+	b.deny("a disposition in the snapshot", remedArch, nil)
+}
+
+// Every payload on record, and every broken one, gets an answer and no panic; and every file being a directory or
+// a link to nothing refuses nothing that a readable one would not.
+func TestRemedAnyPayload(t *testing.T) {
+	basetest.Beside(t)
+	files, _ := filepath.Glob("testdata/*/*.json")
+	if len(files) < 20 {
+		t.Fatalf("%d payloads", len(files))
+	}
+	b := remedNew(t)
+	b.verdict(remedPass1, remedFail("core", "3a"), true)
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := frameParse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		remedCheck(b.w, p)
+	}
+	for _, in := range []string{"", "null", "1", "{}", `{"file_path":null}`, `{"file_path":7}`, `{"file_path":{}}`, `{"file_path":"/"}`, `{"file_path":".."}`, `{"file_path":"\n"}`} {
+		for _, tool := range []string{"", "Edit", "Write", "MultiEdit"} {
+			for _, agent := range []string{"", "a1"} {
+				remedCheck(b.w, Payload{ToolName: tool, AgentID: agent, ToolInput: json.RawMessage(in)})
+			}
+		}
+	}
+	c := remedNew(t)
+	for _, d := range []string{remedPass1 + remedVerdictSuffix, ".verdict-writes.jsonl"} {
+		if err := os.MkdirAll(c.path(remedState+remedGateDir+d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/nowhere", c.path(remedState+remedGateDir+remedPass2+remedVerdictSuffix)); err != nil {
+		t.Fatal(err)
+	}
+	// A pipe under a verdict name: opening it to read would never end.
+	if err := syscall.Mkfifo(c.path(remedState+remedGateDir+"p-20300102T025959Z"+remedVerdictSuffix), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.allow("no file that is a verdict", remedArch)
+	if c.flow() != "" {
+		t.Errorf("a directory or a dead link counted as a pass: %s", c.flow())
+	}
+	c.put(remedState+remedGateDir+"."+remedPass2+remedVerdictSuffix, "{")
+	c.put(remedState+remedGateDir+"x"+remedPass1+remedVerdictSuffix, remedFail("core", "3a"))
+	c.deny("a hidden file is no pass", remedArch, []string{"Gate pass `x" + remedPass1 + "`"})
+}
+
+// The table has this check on its one row.
+func TestRemedAttached(t *testing.T) {
+	basetest.Beside(t)
+	if frameFuncOf(Row{Check: "gate-remediation-guard", Event: evPre, Phase: 1}) == nil {
+		t.Error("the row has no function")
+	}
+}
+
+// The unit's one replaced file is of this distribution and has no command.
+func TestReplacedRowsOfH3(t *testing.T) {
+	basetest.Beside(t)
+	old := "core/hooks/" + "ai-dlc-" + "gate-remediation-guard" + ".sh"
+	n := 0
+	for _, r := range base.ReplacedAll() {
+		if r.Old == old {
+			n++
+			if r.Verb != "" || r.Note == "" || r.Form != "" {
+				t.Errorf("the row: %+v", r)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d rows, want 1", n)
+	}
+	if _, err := os.Stat(filepath.Join("..", "..", "..", "..", "..", filepath.FromSlash(old))); err != nil {
+		t.Errorf("the old file: %v", err)
+	}
+}

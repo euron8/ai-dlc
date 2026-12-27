@@ -70,7 +70,7 @@ func TestSessionPairs(t *testing.T) {
 		"nothing planned":           {0, "", with("planned", "0"), "0", false},
 		"a skip":                    {0, "SKIP", good, "2", false},
 		"refused":                   {1, "", good, "2", false},
-		"another outcome":           {0, "", with(sessionOutcome, "self-check"), "2", false},
+		"another outcome":           {0, "", with(sessionOutcome, "applied"), "2", false},
 		"a source with a line feed": {0, "", with("sources", "a\nb\nb2"), "2", false},
 		"a destination gone":        {0, "", with("destinations", "c"), "2", false},
 		"a source outside":          {0, "", with("sources", "a\n../b"), "2", false},
@@ -130,6 +130,7 @@ const (
 
 func sessionTestRemedyWorld(t *testing.T) (base.World, *basetest.Control, *int) {
 	t.Helper()
+	basetest.Alone(t)
 	w, c := sessionTestWorld(t, basetest.Installed())
 	syncPathsTree{t, w, c}.declare("")
 	syncTestPut(t, w, sessionTestOld1, "one\n")
@@ -383,19 +384,31 @@ func sessionTestStop(t *testing.T, w base.World, commit bool) (before string) {
 }
 
 func TestSessionRemedyRecovery(t *testing.T) {
-	for _, commit := range []bool{false, true} {
-		w, c, _ := sessionTestRemedyWorld(t)
-		sessionTestRecord(t, w, record.PrepushKindRefused) // so that nothing follows the recovery
+	w, c, _ := sessionTestRemedyWorld(t)
+	sessionTestRecord(t, w, record.PrepushKindRefused) // so that nothing follows the recovery
+	for _, name := range []string{"every move made", "one move made", "a commit below the moves"} {
+		commit, errs := name == "a commit below the moves", len(c.Stderr())
 		if commit {
 			syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
 		}
 		before := sessionTestStop(t, w, commit)
-		sessionTestWant(t, "recovery", SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
-		sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
-		if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
-			t.Error("the marker stands")
+		if name == "one move made" { // as an apply leaves it that could not move every file
+			data, err := os.ReadFile(w.Root + "/.git/" + sessionRemedyLogName)
+			pairs := sessionPairsRead(string(data), sessionTestGit(t, w, "rev-parse", "HEAD"))
+			if err != nil || len(pairs) != 2 {
+				t.Fatalf("%v %v", pairs, err)
+			}
+			sessionTestGit(t, w, "mv", pairs[1].Dest, pairs[1].Src)
+			if syncTestExists(w, pairs[0].Src) || !syncTestExists(w, pairs[1].Src) {
+				t.Fatal("not one moved and one in its place")
+			}
 		}
-		sessionTestHas(t, "stderr", c.Stderr(), "beyond the remedy marker's recovery")
+		sessionTestWant(t, name, SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
+		sessionTestSame(t, name, before, sessionTestTree(t, w))
+		if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
+			t.Errorf("%s: the marker stands", name)
+		}
+		sessionTestHas(t, name, c.Stderr()[errs:], "beyond the remedy marker's recovery")
 	}
 }
 

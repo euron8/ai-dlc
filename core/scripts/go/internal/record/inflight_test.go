@@ -1,14 +1,15 @@
 package record_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
@@ -60,21 +61,14 @@ var inflightShapes = map[string]string{
 	"header in capitals":      inflightSnap("Agent | Role | Deliverable | Dispatched-At | STATUS", "a1 | dev | x | t | in-flight"),
 }
 
-// The table reader against today's stop-guard reader, on every row shape: the same verdict, the same count of
-// data rows and the same in-flight rows. One shape differs on purpose and is pinned here: a header that names
-// dispatched-at with the status NOT last is a header for us and a data row for the old reader.
+// The table reader against the old stop-guard reader's kept answers, on every row shape: the same verdict, the
+// same count of data rows and the same in-flight rows. One shape differs on purpose and is pinned here: a header
+// that names dispatched-at with the status NOT last is a header for us and a data row for the old reader.
 func TestInflightParseAsTheOldReader(t *testing.T) {
-	lib := inflightOldHook(t, "ai-dlc-handoff-pending"+".sh")
-	w, _ := basetest.World(t)
-	for name, snap := range inflightShapes {
-		p := filepath.Join(w.Root, "snap.md")
-		if err := os.WriteFile(p, []byte(snap), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		out := w.Run(base.Cmd{Argv: []string{"bash", "-c", `. "$1"; ai_dlc_inflight_table "$2" list`, "x", lib, p}})
-		if out.Err != nil || out.Exit != 0 {
-			t.Fatalf("%s: the old reader: %+v", name, out)
-		}
+	calls := basetest.Kept(t, 18).Calls(t)
+	for _, name := range slices.Sorted(maps.Keys(inflightShapes)) {
+		snap := inflightShapes[name]
+		old := calls.Answer("ai_dlc_inflight_table list", snap).Out
 		tab := record.InflightParse([]byte(snap))
 		verdict := "1"
 		if tab.AnyInFlight() {
@@ -87,7 +81,7 @@ func TestInflightParseAsTheOldReader(t *testing.T) {
 			n := len(r.Cells) - 1
 			got = append(got, "R\t"+strings.Join(r.Cells[:n], "\t"))
 		}
-		want := strings.Split(strings.TrimSuffix(string(out.Stdout), "\n"), "\n")
+		want := strings.Split(strings.TrimSuffix(old, "\n"), "\n")
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %q, the old reader %q", name, got, want)
 		}

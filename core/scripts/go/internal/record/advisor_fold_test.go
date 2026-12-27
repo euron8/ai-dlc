@@ -21,8 +21,8 @@ func advisorLine(kind, model string, blocks ...string) string {
 	return `{"type":"` + kind + `","message":{"model":"` + model + `","content":[` + strings.Join(blocks, ",") + `]}}`
 }
 
-// One case per rule and its nearest opposite. want is "grant attempt result consult roster held", as the jq
-// program in advisorProgram prints it.
+// One case per rule and its nearest opposite. want is "grant attempt result consult roster held", as advisorSpell
+// spells them.
 var advisorCases = []struct {
 	label string
 	lines []string

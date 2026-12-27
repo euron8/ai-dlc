@@ -103,17 +103,6 @@ func TestSessionNames(t *testing.T) {
 	}
 }
 
-// Until their units are here the two seams refuse, and each names its unit.
-func TestSessionSeams(t *testing.T) {
-	w, c := basetest.World(t)
-	if r := sessionArtifactBudget(w, "x"); r.Exit != 2 || !strings.Contains(c.Stderr(), "C5") {
-		t.Errorf("budget: %+v %q", r, c.Stderr())
-	}
-	if r := sessionArtifactPaths(w); r.Exit != 2 || !strings.Contains(c.Stderr(), "C6") {
-		t.Errorf("paths: %+v %q", r, c.Stderr())
-	}
-}
-
 const sessionTestStep = "# Step\n\nintro\n\n## Resume\n\n| Value | Section |\n|---|---|\n| `one` | x |\n| `two` | y |\n\n## Body\n\n### one. First\na\n\n#### deeper\nb\n\n### note\nc\n\n### two. Second\nd\n"
 
 func TestSessionResumeRanges(t *testing.T) {

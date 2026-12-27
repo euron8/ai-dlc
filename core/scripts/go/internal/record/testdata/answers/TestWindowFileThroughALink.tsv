@@ -1,0 +1,3 @@
+TestWindowFileThroughALink	"ai_dlc_resolve_window" "{ROOT}/link/.." "real: {\"session_id\":\"s\",\"ts\":1893553445,\"target\":300000}" "root: {\"session_id\":\"s\",\"ts\":1893553445,\"target\":900000}"	0	"300000|window.json (runtime)|"	""
+TestWindowFileThroughALink	"ai_dlc_resolve_window" "{ROOT}/real" "real: {\"session_id\":\"s\",\"ts\":1893553445,\"target\":300000}" "root: {\"session_id\":\"s\",\"ts\":1893553445,\"target\":900000}"	0	"300000|window.json (runtime)|"	""
+TestWindowFileThroughALink	"ai_dlc_resolve_window" "{ROOT}" "real: {\"session_id\":\"s\",\"ts\":1893553445,\"target\":300000}" "root: {\"session_id\":\"s\",\"ts\":1893553445,\"target\":900000}"	0	"900000|window.json (runtime)|"	""

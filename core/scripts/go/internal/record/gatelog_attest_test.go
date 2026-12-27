@@ -2,11 +2,9 @@ package record_test
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
@@ -81,28 +79,13 @@ func TestGatelogAttest(t *testing.T) {
 	}
 }
 
-// The same logs through today's reader, where it is still in the tree: the same answer, line, reason and span.
+// The same logs through the old reader's kept answers: the same answer, line, reason and span.
 func TestGatelogAttestAsTheOldReader(t *testing.T) {
-	name := "validate-h2-attestation" + gatelogSh
-	old := statefileUp(t, "core/scripts/"+name, "scripts/ai-dlc/"+name)
-	if old == "" {
-		replacedOldGone(t, "the old attestation reader")
-	}
-	w, _ := basetest.World(t)
-	root := filepath.Dir(filepath.Dir(filepath.Dir(old)))
-	run := func(args ...string) string {
-		out := w.Run(base.Cmd{Dir: root, Argv: append([]string{"bash", old}, args...)})
-		if out.Err != nil || out.Exit > 1 || len(out.Stderr) > 0 {
-			t.Fatalf("the old reader: %+v %s", out, out.Stderr)
-		}
-		return string(out.Stdout)
-	}
-	digest := strings.TrimSpace(run("--digest"))
-	log := filepath.Join(w.Root, "log.md")
+	calls := basetest.Kept(t, 38).Calls(t)
+	digest := strings.TrimSpace(calls.Answer("--digest").Out)
 	for _, c := range gatelogAttestLogs {
 		text := gatelogAttestLog(c.log, digest)
-		statefilePut(t, log, text)
-		said := run("--verify", "--sprint", "7", "--gate-log", log)
+		said := calls.Answer("--verify --sprint 7", text).Out
 		got := record.GatelogAttest([]byte(text), 7, digest)
 		want := map[record.GatelogAttestState]string{
 			record.GatelogAttested:      "\n" + got.Span + "\n",

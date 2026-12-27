@@ -391,17 +391,16 @@ func TestCiteShowUnreadableFile(t *testing.T) {
 	}
 }
 
-// The show function and the shell it replaces print the same lines for cites that carry a span and for
-// quotes, whole file, one finding, and with context. Left out, because the answer changed on purpose: a
+// The show function prints the lines the shell program printed (recorded in testdata/answers, without what it printed
+// as errors) for cites that carry a span and for quotes, whole file, one finding, and with context. Left out, because the answer changed on purpose: a
 // path with no span, a word with no dot that ends in the letters of an extension, a stem holding a pattern
 // character, a span written with a leading zero (the shell reads `010` as eight and stops on `08`) or too
 // large for a number (the shell prints a CITE with no lines), a quote that overlaps itself (the shell counts
 // one). The Go last line carries a fourth count the shell's has not; it is 0 here and cut off.
 func TestCiteShowAgreesWithTheShell(t *testing.T) {
-	script := citeOldScript(t, "show-cites")
 	w, _ := basetest.World(t)
 	citeTree(t, w)
-	citePut(t, w.Root, "work/findings.md", strings.Join([]string{
+	findings := strings.Join([]string{
 		"### F-10 the later one first",
 		"Evidence: `a.py:7-8`.",
 		"### F-1 first",
@@ -417,7 +416,13 @@ func TestCiteShowAgreesWithTheShell(t *testing.T) {
 		"quote: just a span",
 		"## the next section",
 		"`a.py:12`",
-	}, "\n")+"\n")
+	}, "\n") + "\n"
+	citePut(t, w.Root, "work/findings.md", findings)
+	calls := basetest.Kept(t, 5).Calls(t, "{ROOT}", w.Root)
+	ask := func(args ...string) basetest.KeptAnswer {
+		t.Helper()
+		return calls.Answer(append(args, findings)...)
+	}
 	for _, c := range []struct {
 		args []string
 		in   shard.CiteShowInput
@@ -428,11 +433,7 @@ func TestCiteShowAgreesWithTheShell(t *testing.T) {
 		{[]string{"--finding", "F-7"}, shard.CiteShowInput{Finding: "F-7"}},
 		{[]string{"--context", "30", "--subject-dir", "notes"}, shard.CiteShowInput{Context: 30, SubjectDir: "notes"}},
 	} {
-		argv := append([]string{"bash", script, "work/findings.md", "--root", "."}, c.args...)
-		sh := w.Run(base.Cmd{Dir: w.Root, Argv: argv})
-		if sh.Err != nil {
-			t.Fatalf("the shell did not run: %v", sh.Err)
-		}
+		sh := ask(append([]string{"work/findings.md", "--root", "."}, c.args...)...)
 		c.in.FindingsPath = "work/findings.md"
 		c.in.Root = "."
 		r, err := shard.CiteShow(w, c.in)
@@ -445,10 +446,10 @@ func TestCiteShowAgreesWithTheShell(t *testing.T) {
 			t.Fatalf("%q: the last line has no fourth count of 0:\n%s", c.args, got)
 		}
 		got = strings.TrimSuffix(got, tail) + "\n"
-		if sh.Exit != 0 || got != string(sh.Stdout) {
-			t.Errorf("%q differs\n-- go\n%s\n-- shell, exit %d\n%s%s", c.args, got, sh.Exit, sh.Stdout, sh.Stderr)
+		if sh.Exit != 0 || got != sh.Out {
+			t.Errorf("%q differs\n-- go\n%s\n-- shell, exit %d\n%s", c.args, got, sh.Exit, sh.Out)
 		}
-		if !strings.Contains(string(sh.Stdout), "show-cites: ") {
+		if !strings.Contains(sh.Out, "show-cites: ") {
 			t.Errorf("%q: the shell printed no last line: the comparison compared nothing", c.args)
 		}
 	}

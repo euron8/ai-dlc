@@ -1,8 +1,10 @@
 package record
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,8 +13,9 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// The comparison tests of this file run the shell programs' own text, or a named part of it, on the same input
-// as the Go, once under the C locale and once under a UTF-8 one.
+// The tests of this file hold the Go to what the shell programs' own text, or a named part of it, answered on the
+// same input, once under the C locale and once under a UTF-8 one. Those that call m1bKept or basetest.Kept compare
+// with recorded answers; the others run a shell program that is still there.
 
 const m1bUTF8 = "en_US.UTF-8"
 
@@ -90,17 +93,29 @@ func m1bBoth(t *testing.T, script string, args []string, check func(t *testing.T
 	}
 }
 
+// m1bKept gives the recorded answer of the shell to each row, one line for a row, under both locales. count is
+// the number of recorded answers; tokens are as for Calls.
+func m1bKept(t *testing.T, count int, rows []string, check func(t *testing.T, i int, got string), tokens ...string) {
+	t.Helper()
+	kept := basetest.Kept(t, count)
+	for _, locale := range []string{"C", m1bUTF8} {
+		t.Run(locale, func(t *testing.T) {
+			calls := kept.Calls(t, tokens...)
+			for i, row := range rows {
+				check(t, i, calls.Answer(locale, row).Out)
+			}
+		})
+	}
+}
+
 func TestM1bPendingAsTheShell(t *testing.T) {
-	lib := m1bShellPath(t, "hooks", "ai-dlc-gate-pending")
 	pid := strconv.Itoa(os.Getpid())
 	var rows []string
 	for _, c := range m1bWide {
 		rows = append(rows, pid+c+"1000", pid+" 1000"+c, pid+" 1000"+c+"7", c+pid+" 1000")
 	}
-	script := `. "` + lib + `"; d="$(mktemp -d)"; GP_ON=1; GP_DIR="$d"; GP_SID=s; GP_TUID=a; GP_T0=1000
-for m; do GP_S0=$SECONDS; printf '%s\n' "$m" > "$d/s.b.g"; if pending_overlap; then echo live; else echo none; fi; done; rm -f "$d/s.b.g"; rmdir "$d"`
 	live := 0
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 72, rows, func(t *testing.T, i int, got string) {
 		_, epoch, ok := pendingParse([]byte(rows[i] + "\n"))
 		if (ok && epoch == 1000) != (got == "live") {
 			t.Errorf("%q: the shell says %s, the Go %v %d", rows[i], got, ok, epoch)
@@ -108,59 +123,45 @@ for m; do GP_S0=$SECONDS; printf '%s\n' "$m" > "$d/s.b.g"; if pending_overlap; t
 		if ok {
 			live++
 		}
-	})
+	}, "{PID}", pid)
 	if live == 0 {
 		t.Error("no row was live")
 	}
 }
 
+// The script was asked each row after a first line "t 77".
 func TestM1bProvenanceAsTheShell(t *testing.T) {
-	lib := m1bShellPath(t, "hooks", "ai-dlc-context-provenance")
 	var rows []string
 	for _, c := range m1bWide {
 		rows = append(rows, "t ab12"+c, "t"+c+"ab12", "t ab"+c+"12", c+"ab12")
 	}
-	script := `. "` + lib + `"; export CLAUDE_PROJECT_DIR="$(mktemp -d)"; o="$CLAUDE_PROJECT_DIR/` + OutputName + `"; mkdir "$o"
-f="$(ai_dlc_provenance_nonce_file)"
-for l; do printf 't 77\n%s\n' "$l" > "$f"; ai_dlc_provenance_nonce Stop; echo; done; rm -f "$f"; rmdir "$o" "$CLAUDE_PROJECT_DIR"`
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 72, rows, func(t *testing.T, i int, got string) {
 		if have := provenanceNewest([]byte("t 77\n" + rows[i] + "\n")); have != got {
 			t.Errorf("%q: the shell reads %q, the Go %q", rows[i], got, have)
 		}
 	})
 }
 
-// The set library is sourced and its two match functions are asked, one pattern and one path at a time. Where the two
+// The set library's two match functions were asked, one pattern and one path at a time. Where the two
 // locales disagree, the Go gives the answer that protects.
 func TestM1bProtectedAsTheShell(t *testing.T) {
-	lib := m1bShellPath(t, "hooks", "ai-dlc-protected-set")
 	patterns := []string{"a?.md", "a??.md", "a[!x].md", "a[0-9].md", "a[é].md", "a*.md", "aé.md", `a\é.md`, "*?.md"}
-	for name := range protectedClasses {
+	for _, name := range slices.Sorted(maps.Keys(protectedClasses)) {
 		patterns = append(patterns, "a[[:"+name+":]].md")
 	}
 	var rows [][2]string
-	var args []string
 	for _, p := range patterns {
 		for _, c := range append([]string{"é", "É", "_", "G", "-", "\x01", "\x7f", "\xff", "\u2028"}, m1bWide...) {
 			rows = append(rows, [2]string{p, "a" + c + ".md"})
-			args = append(args, p, "a"+c+".md")
 		}
 	}
-	script := `cd / && unset CLAUDE_PROJECT_DIR; . "` + lib + `"
-while [ $# -gt 0 ]; do
-EXCLUDED_PATTERNS=("$1"); if is_excluded "$2"; then e=1; else e=0; fi
-EXCLUDED_PATTERNS=(//); PROTECTED_PATTERNS=("$1"); if is_protected_norm "$2"; then p=1; else p=0; fi
-echo "$e$p"; shift 2; done`
 	any, all := make([]bool, len(rows)), make([]bool, len(rows))
-	w, _ := basetest.World(t)
+	calls := basetest.Kept(t, 828).Calls(t)
 	for n, locale := range []string{"C", m1bUTF8} {
-		got := m1bRun(t, w, locale, script, args...)
-		if len(got) != len(rows) {
-			t.Fatalf("%s: %d answers to %d rows", locale, len(got), len(rows))
-		}
-		for i, g := range got {
+		for i, r := range rows {
+			g := calls.Answer(locale, r[0], r[1]).Out
 			if g != "11" && g != "00" {
-				t.Fatalf("%q: %s", rows[i], g)
+				t.Fatalf("%q: %s", r, g)
 			}
 			hit := g == "11"
 			any[i], all[i] = any[i] || hit, hit && (n == 0 || all[i])
@@ -190,22 +191,19 @@ echo "$e$p"; shift 2; done`
 }
 
 func TestM1bWholeReadAsTheShell(t *testing.T) {
-	lib := m1bShellPath(t, "hooks", "ai-dlc-protected-set")
 	var rows []string
 	for _, e := range []string{"gif", "GIF", "gİf", "gıf", "ipynb", "İpynb", "Png", "pdf", "pdſ", "md"} {
 		rows = append(rows, ".claude/rules/x."+e)
 	}
-	script := `cd / && unset CLAUDE_PROJECT_DIR; . "` + lib + `"; for p; do if is_whole_read_norm "$p" "$p"; then echo true; else echo false; fi; done`
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 20, rows, func(t *testing.T, i int, got string) {
 		if have := strconv.FormatBool(protectedCore("").WholeRead(rows[i])); have != got {
 			t.Errorf("%q: the shell says %s, the Go %s", rows[i], got, have)
 		}
 	})
 }
 
-// The whole program is run; an unknown last argument ends every call before it touches a file.
+// The whole program was run; an unknown last argument ended every call before it touched a file.
 func TestM1bArgsAsTheShell(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "snapshot-update")
 	spaces := append([]string{"é", "\u200b", "\u1680", "\u2000", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\xff", "\xa0"}, m1bWide...)
 	var calls [][]string
 	for _, c := range spaces {
@@ -221,15 +219,14 @@ func TestM1bArgsAsTheShell(t *testing.T) {
 		return strings.Contains(s, "carries whitespace") || strings.Contains(s, "begins with '#'")
 	}
 	shell := make([]bool, len(calls))
-	w, _ := basetest.World(t)
+	asked := basetest.Kept(t, 96).Calls(t)
 	for _, locale := range []string{"C", m1bUTF8} {
-		m1bRun(t, w, locale, "echo")
 		for i, call := range calls {
-			out := w.Run(base.Cmd{Argv: append([]string{"bash", prog}, call...), Env: []string{"LC_ALL=" + locale, "AI_DLC_PROJECT_ROOT=" + w.Root}})
-			if out.Err != nil || out.Exit == 0 || !refused(string(out.Stderr)) && !strings.Contains(string(out.Stderr), "unknown argument '--zz'") {
-				t.Fatalf("%s %q: %v exit %d %s", locale, call, out.Err, out.Exit, out.Stderr)
+			out := asked.Answer(append([]string{locale}, call...)...)
+			if out.Exit == 0 || !refused(out.Err) && !strings.Contains(out.Err, "unknown argument '--zz'") {
+				t.Fatalf("%s %q: exit %d %s", locale, call, out.Exit, out.Err)
 			}
-			shell[i] = shell[i] || refused(string(out.Stderr))
+			shell[i] = shell[i] || refused(out.Err)
 		}
 	}
 	for i, call := range calls {
@@ -253,16 +250,10 @@ var m1bPositionLines = func() []string {
 	return rows
 }()
 
-// The functions the update's own awk program asks about a line, taken from it by name; it runs them under C.
+// The functions the update's own awk program asked about a line; it ran them under C.
 func TestM1bPositionLinesAsTheUpdate(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "snapshot-update")
-	fns := ""
-	for _, f := range []string{"hasbullet", "hasdash", "haskey", "isbranch"} {
-		fns += m1bPart(t, prog, "function "+f+"(", "}")
-	}
-	script := `export LC_ALL=C; for l; do printf '%s\n' "$l" | awk '` + fns + ` { print hasbullet($0)+0 hasdash($0)+0 haskey($0)+0 isbranch($0)+0 }'; done`
 	bit := map[bool]string{true: "1", false: "0"}
-	m1bBoth(t, script, m1bPositionLines, func(t *testing.T, i int, got string) {
+	m1bKept(t, 100, m1bPositionLines, func(t *testing.T, i int, got string) {
 		l := m1bPositionLines[i]
 		have := bit[snapshotReadsAsPos(l)] + bit[snapshotCountedPos(l, base.Blanks)] + bit[snapshotNamesPos(base.LowerASCII(l))] + bit[SnapshotBranchLine(l)]
 		if have != got {
@@ -271,15 +262,10 @@ func TestM1bPositionLinesAsTheUpdate(t *testing.T) {
 	})
 }
 
-// The recover hook's grammar and its two reading functions, taken from it by name: whether it counts a line, and
-// the file name it reads.
+// The recover hook's grammar and its two reading functions: whether it counted a line, and the file name it read.
 func TestM1bPositionAsTheHook(t *testing.T) {
-	prog := m1bShellPath(t, "hooks", "ai-dlc-recover")
-	parts := m1bPart(t, prog, "AI_DLC_POS_BULLET_RE=", "'") + m1bPart(t, prog, "AI_DLC_POS_LABEL_RE=", "'") + m1bPart(t, prog, "AI_DLC_POS_BASE_SED=", "'") +
-		m1bPart(t, prog, "pos_value()", "}") + m1bPart(t, prog, "pos_base()", "}")
 	rows := m1bLedPlain()
-	script := parts + `for l; do if printf '%s\n' "$l" | grep -iE "$AI_DLC_POS_BULLET_RE" | grep -ivE "$AI_DLC_POS_LABEL_RE" >/dev/null; then pos_base "$(pos_value "$l")"; else echo; fi; done`
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 92, rows, func(t *testing.T, i int, got string) {
 		r := SnapshotPosition(SnapshotParse([]byte("## Pipeline Position\n" + rows[i] + "\n")))
 		if have := strings.Join(r.Names, " "); have != got {
 			t.Errorf("%q: the shell reads %q, the Go %q", rows[i], got, have)
@@ -297,15 +283,10 @@ func m1bLedPlain() []string {
 	return rows
 }
 
-// The preflight's two readings of a line, its step file and its branch, by the lines that take them.
+// The preflight's two readings of a line, its step file and its branch.
 func TestM1bPreflightAsTheShell(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "resume-preflight")
-	step := m1bPart(t, prog, `bullets="$(printf`, `')"`) + m1bPart(t, prog, `bb="$(printf`, `')"`)
-	branch := m1bPart(t, prog, `rec="$(printf '%s\n' "$rec"`, `')"`)
 	rows := append(m1bLedPlain(), "- current_step_file: a.md\r", "- current_step_file: `a.md`\r", "- current_step_file: a.md \r", "- branch: x\r")
-	script := `for l; do pos="$l"; ` + step + `rec="$l"; ` + branch + `printf '%s|%s\n' "$bb" "$rec"; done`
-	script = strings.Replace(script, `bb="$(`, `bl="$bullets"; bb="$(`, 1)
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 100, rows, func(t *testing.T, i int, got string) {
 		r := SnapshotStepFile(SnapshotParse([]byte("## Pipeline Position\n" + rows[i] + "\n")))
 		if have := r.Name + "|" + SnapshotBranchValue(rows[i]); have != got {
 			t.Errorf("%q: the shell reads %q, the Go %q", rows[i], got, have)
@@ -313,17 +294,14 @@ func TestM1bPreflightAsTheShell(t *testing.T) {
 	})
 }
 
-// The count of lost lines, by the command that takes it.
+// The count of lost lines, by the update's own command.
 func TestM1bLostLinesAsTheShell(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "snapshot-update")
-	part := m1bPart(t, prog, `CSLOST="$(`, `"$SNAP")"`)
 	long := strings.Repeat("k", SnapshotConservationMinBytes)
 	var rows []string
 	for _, c := range m1bWide {
 		rows = append(rows, long+c, c+long)
 	}
-	script := `CAND="$(mktemp)"; SNAP="$(mktemp)"; printf '%s\n' ` + long + ` > "$SNAP"; for l; do printf '%s\n' "$l" > "$CAND"; ` + part + `echo "$CSLOST"; done; rm -f "$CAND" "$SNAP"`
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 36, rows, func(t *testing.T, i int, got string) {
 		if have := strconv.Itoa(snapshotLostLines([]string{long}, []string{rows[i]})); have != got {
 			t.Errorf("%q: the shell counts %s, the Go %s", rows[i], got, have)
 		}
@@ -332,17 +310,11 @@ func TestM1bLostLinesAsTheShell(t *testing.T) {
 
 // The agent word of a row, by the update's own trim and split statements.
 func TestM1bAgentWordAsTheUpdate(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "snapshot-update")
-	_, split, ok := strings.Cut(m1bPart(t, prog, "cells(L[i], c); f = trim(c[1]); split(", ")"), "c); ")
-	if !ok {
-		t.Fatal("the statement has another form")
-	}
 	var rows []string
 	for _, c := range m1bWide {
 		rows = append(rows, "a1"+c+"dev")
 	}
-	script := `export LC_ALL=C; for l; do printf '%s\n' "$l" | awk '` + m1bPart(t, prog, "function trim(s)", "}") + ` { c[1] = $0; ` + split + ` print (w[1] == "a1") }'; done`
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 18, rows, func(t *testing.T, i int, got string) {
 		lines := []string{"## In-Flight Teammates", InflightHeader, rows[i] + " | dev | o | t | in-flight"}
 		res, bad := snapshotApply(lines, snapshotOp{Name: "row-delete", A: "a1"}, "2030-01-02T03:04:05Z", nil)
 		if hit := bad == nil && len(res.Lines) == 2; hit != (got == "1") {
@@ -402,8 +374,6 @@ func TestM1bManifestAsTheShell(t *testing.T) {
 // The table operations, by the update's whole edit command on the same lines: the same lines come out, or both
 // refuse with the same code.
 func TestM1bTableAsTheUpdate(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "snapshot-update")
-	part := m1bPart(t, prog, `( SU_OP="$op"`, `> "$CAND.next"`)
 	const head, row, other = "| agent | role | deliverable | dispatched-at | status |", "| a1 | dev | o | t | in-flight |", "| a2 | dev | p | t | stopped |"
 	type call struct {
 		text string
@@ -438,21 +408,11 @@ func TestM1bTableAsTheUpdate(t *testing.T) {
 			call{doc("## In-Flight Teammates", h, row), snapshotOp{Name: "row-status", A: "a1", B: "stopped"}},
 			call{doc("## In-Flight Teammates", h), snapshotOp{Name: "line-add", A: "In-Flight Teammates", B: "| a3 | dev | r | t | gone |", C: "0"}})
 	}
-	script := `CAND="$(mktemp)"; HISTP=; NOW_UTC=n; SU_SKEL=; SU_SETCREATE_EXTRA=
-while [ $# -gt 0 ]; do printf '%s' "$1" > "$CAND"; op="$2"; a="$3"; b="$4"; c="$5"; shift 5
-` + part + `rc=$?; if [ "$rc" = 0 ]; then printf '0 '; tr '\n' '~' < "$CAND.next"; echo; else echo "$rc"; fi; done; rm -f "$CAND" "$CAND.next"`
-	var args []string
-	for _, c := range calls {
-		args = append(args, c.text, c.op.Name, c.op.A, c.op.B, c.op.C)
-	}
-	w, _ := basetest.World(t)
+	asked := basetest.Kept(t, 182).Calls(t)
 	for _, locale := range []string{"C", m1bUTF8} {
-		got := m1bRun(t, w, locale, script, args...)
-		if len(got) != len(calls) {
-			t.Fatalf("%s: %d answers to %d calls", locale, len(got), len(calls))
-		}
 		done := 0
-		for i, c := range calls {
+		for _, c := range calls {
+			got := asked.Answer(locale, c.text, c.op.Name, c.op.A, c.op.B, c.op.C).Out
 			res, bad := snapshotApply(splitLines([]byte(c.text)), c.op, "n", nil)
 			have := "0 " + strings.Join(res.Lines, "~") + "~"
 			if bad != nil {
@@ -460,8 +420,8 @@ while [ $# -gt 0 ]; do printf '%s' "$1" > "$CAND"; op="$2"; a="$3"; b="$4"; c="$
 			} else {
 				done++
 			}
-			if have != got[i] {
-				t.Errorf("%s: %q %q:\nthe shell %q\nthe Go    %q", locale, c.text, c.op, got[i], have)
+			if have != got {
+				t.Errorf("%s: %q %q:\nthe shell %q\nthe Go    %q", locale, c.text, c.op, got, have)
 			}
 		}
 		if done < 20 || done == len(calls) {
@@ -472,9 +432,6 @@ while [ $# -gt 0 ]; do printf '%s' "$1" > "$CAND"; op="$2"; a="$3"; b="$4"; c="$
 
 // Two step files and a recorded branch are read with the spaces and letters of either locale.
 func TestM1bPreflightOfEitherLocale(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "resume-preflight")
-	step := m1bPart(t, prog, `bullets="$(printf`, `return 1 ;;`)
-	branch := m1bPart(t, prog, `rec="$(printf '%s\n' "$rec"`, `')"`)
 	const first = "- current_step_file: route.md\n"
 	steps := map[string]int{ // 1 must be two files, -1 must be one
 		first + "- current_step_file: plan.md":       1,
@@ -492,17 +449,15 @@ func TestM1bPreflightOfEitherLocale(t *testing.T) {
 		}
 	}
 	var rows []string
-	for s := range steps {
+	for _, s := range slices.Sorted(maps.Keys(steps)) {
 		rows = append(rows, s)
 	}
 	nsteps := len(rows)
-	for b := range branches {
+	for _, b := range slices.Sorted(maps.Keys(branches)) {
 		rows = append(rows, b)
 	}
-	script := `chk() { local pos="$1" bullets; ` + step + ` esac; echo one; }
-for l; do printf '%s|' "$(chk "$l" | cut -c1-24)"; rec="$l"; ` + branch + `printf '%s\n' "$rec"; done`
 	two, recorded := 0, 0
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 226, rows, func(t *testing.T, i int, got string) {
 		said, rec, _ := strings.Cut(got, "|")
 		d := SnapshotParse([]byte("## Pipeline Position\n" + rows[i] + "\n"))
 		if i < nsteps {
@@ -532,17 +487,13 @@ for l; do printf '%s|' "$(chk "$l" | cut -c1-24)"; rec="$l"; ` + branch + `print
 
 // Two position bullets that name different files are read with the spaces and letters of either locale.
 func TestM1bPositionOfEitherLocale(t *testing.T) {
-	prog := m1bShellPath(t, "hooks", "ai-dlc-recover")
-	parts := m1bPart(t, prog, "AI_DLC_POS_BULLET_RE=", "'") + m1bPart(t, prog, "AI_DLC_POS_LABEL_RE=", "'") + m1bPart(t, prog, "AI_DLC_POS_BASE_SED=", "'") +
-		m1bPart(t, prog, "pos_value()", "}") + m1bPart(t, prog, "pos_base()", "}")
 	const first = "- current_step_file: route.md\n"
 	rows := []string{"- current_step_file: plan.md", "- current_step_file: route.md", "- prior current_step_file: plan.md", "- note: plan.md"}
 	for _, c := range append([]string{"\u2013", "\u00e9"}, m1bWide...) {
 		rows = append(rows, c+"- current_step_file: plan.md", "- current_step_file:"+c+"plan.md", "-"+c+"current_step_file: plan.md", "- current_step:"+c+"plan.md", c+"- current_phase: plan.md")
 	}
-	script := parts + `for l; do if printf '%s\n' "$l" | grep -iE "$AI_DLC_POS_BULLET_RE" | grep -ivE "$AI_DLC_POS_LABEL_RE" >/dev/null; then pos_base "$(pos_value "$l")"; else echo; fi; done`
 	two := 0
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 118, rows, func(t *testing.T, i int, got string) {
 		r := SnapshotPosition(SnapshotParse([]byte("## Pipeline Position\n" + first + rows[i] + "\n")))
 		shell := got != "" && got != "route.md"
 		if shell {
@@ -560,8 +511,6 @@ func TestM1bPositionOfEitherLocale(t *testing.T) {
 // A snapshot the preflight, which sets no locale, reads no step file from under C or under a UTF-8 locale
 // gives the Go no step file name.
 func TestM1bStepFileNotText(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "resume-preflight")
-	step := m1bPart(t, prog, `pos="$(awk`, `return 1 ;;`)
 	const head = "## Pipeline Position\n"
 	rows := []string{
 		head + "- current_step_file: plan.md\n",
@@ -572,10 +521,8 @@ func TestM1bStepFileNotText(t *testing.T) {
 		"prose \xff\n" + head + "- current_step_file: plan.md\n",
 		head + "- current_step_file: plan.md\n## Next\nprose \xff\n",
 	}
-	script := `chk() { local SNAP="$1" pos bullets bl bb distinct=""; ` + step + ` esac; printf '%s' "${distinct# }"; }
-f="$(mktemp)"; for l; do printf '%s' "$l" > "$f"; printf 'name=%s\n' "$(chk "$f" 2>/dev/null | cut -c1-40)"; done; rm -f "$f"`
 	none := 0
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
+	m1bKept(t, 14, rows, func(t *testing.T, i int, got string) {
 		r := SnapshotStepFile(SnapshotParse([]byte(rows[i])))
 		if got == "name=" {
 			none++

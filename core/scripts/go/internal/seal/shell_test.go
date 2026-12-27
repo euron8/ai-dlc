@@ -60,43 +60,56 @@ var tTS = regexp.MustCompile(`"ts":"[^"]*"`)
 
 func tNoTS(line string) string { return tTS.ReplaceAllString(line, `"ts":""`) }
 
+// The Go answers as the shell program did for the same files, ledger and hook payloads. The program's answers are
+// recorded (testdata/answers); what it printed as errors is not kept. The rows it wrote stand in its answer, with
+// no time, and not in the ledger of this test. Its two sealed sets are held by the tables of TestSealedSets.
 func TestAgainstShell(t *testing.T) {
 	basetest.Beside(t)
 	w, _ := basetest.World(t)
-	lib := tShell(t, w, "scripts", "content-seal")
 	state := tState(w)
 	wt := tWorktree(t, w)
+	stray, err := filepath.EvalSymlinks(t.TempDir()) // no repository holds it
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	// The pure functions: the two sealed sets, the body hash, the agent id pattern.
-	const each = `. "$1"; fn=$2; shift 2; for p; do if "$fn" "$p"; then echo y; else echo n; fi; done`
-	for fn, cases := range map[string][]tSetCase{"seal_sealed": tSealedCases, "seal_sealed_review": tReviewCases} {
-		args := []string{"-c", each, "bash", lib, fn}
-		for _, c := range cases {
-			args = append(args, c.rel)
-		}
-		out, _ := tBash(t, w, nil, "", args...)
-		got := tLines(out)
-		if len(got) != len(cases) {
-			t.Fatalf("%s answered %d of %d paths", fn, len(got), len(cases))
-		}
-		for i, c := range cases {
-			if (got[i] == "y") != c.want {
-				t.Errorf("the shell's %s(%q) = %s, the table says %v", fn, c.rel, got[i], c.want)
+	calls := basetest.Kept(t, 43).Calls(t, "{ROOT}", w.Root, "{WT}", wt, "{STRAY}", stray, "{OUT}", record.OutputName)
+	// ask gives the program's answer to its arguments; about is what it read: files, and the ledger's rows for them.
+	ask := func(about string, args ...string) (string, int) {
+		t.Helper()
+		a := calls.Answer(append(args, about)...)
+		return a.Out, a.Exit
+	}
+	about := func(files ...string) string {
+		var b strings.Builder
+		for _, f := range files {
+			text, err := os.ReadFile(f)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			b.Write(text)
+			for _, l := range tLedgerLines(t, w) {
+				if strings.Contains(l, `"path":"`+tPath(w, f)+`"`) {
+					b.WriteString(tNoTS(l))
+				}
 			}
 		}
+		return b.String()
 	}
+
+	// The body hash and the agent id pattern.
 	for i, c := range tBodyCases {
 		f := tPut(t, filepath.Join(w.Root, "bodies", string(rune('a'+i))), c.text)
-		out, _ := tBash(t, w, nil, "", "-c", `. "$1"; seal_body_sha "$2" 0; seal_body_sha "$2" 1; seal_sha "$2"`, "bash", lib, f)
+		out, _ := ask(c.text, "the three hashes", f)
 		if got := tLines(out); len(got) != 3 || got[0] != BodyHash([]byte(c.text), false) || got[1] != BodyHash([]byte(c.text), true) || got[2] != Sha([]byte(c.text)) {
 			t.Errorf("%s: the shell hashes %v", c.name, got)
 		}
 	}
-	if out, _ := tBash(t, w, nil, "", lib, "--agent-ere"); strings.TrimSpace(out) != AgentIDPattern {
+	if out, _ := ask("", "--agent-ere"); strings.TrimSpace(out) != AgentIDPattern {
 		t.Errorf("the shell's agent id pattern is %q", out)
 	}
 
-	// One ledger, read by both.
+	// One ledger: the program was asked about the same rows, and the inputs of its answers hold them.
 	text := func(name string) string { return "text of " + name + "\n" }
 	put := func(path string) string { return tPut(t, path, text(filepath.Base(path))) }
 	a, b, c, d := put(tShard(w, "a.md")), put(tShard(w, "b.md")), put(tShard(w, "c.md")), put(tShard(w, "d.md"))
@@ -138,7 +151,7 @@ func TestAgainstShell(t *testing.T) {
 	files := []string{a, b, c, d, e, g, out, pass, pass2, pass3, gone}
 
 	// The comparison: the same files differ, and the exit says so.
-	shOut, shExit := tBash(t, w, nil, "", append([]string{lib, "--check", state}, files...)...)
+	shOut, shExit := ask(about(files...), append([]string{"--check", state}, files...)...)
 	var shBad []string
 	for _, l := range tLines(shOut) {
 		f, _, ok := strings.Cut(l, " changed after its last sealed write")
@@ -162,7 +175,7 @@ func TestAgainstShell(t *testing.T) {
 	}
 
 	// The newest row per file.
-	shOut, _ = tBash(t, w, nil, "", append([]string{lib, "--row", state}, files...)...)
+	shOut, _ = ask(about(files...), append([]string{"--row", state}, files...)...)
 	rows := tLines(shOut)
 	if len(rows) != len(files) {
 		t.Fatalf("the shell gave %d rows for %d files", len(rows), len(files))
@@ -184,7 +197,7 @@ func TestAgainstShell(t *testing.T) {
 	}
 
 	// The last tool row per file.
-	shOut, _ = tBash(t, w, nil, "", append([]string{lib, "--last-tool-row", state}, files...)...)
+	shOut, _ = ask(about(files...), append([]string{"--last-tool-row", state}, files...)...)
 	tool, err := LastToolRow(w, state, files)
 	if err != nil {
 		t.Fatal(err)
@@ -200,14 +213,14 @@ func TestAgainstShell(t *testing.T) {
 	}
 
 	// The recorder's first run.
-	shOut, _ = tBash(t, w, nil, "", lib, "--first-tool-ts", state)
+	shOut, _ = ask(strings.Join(tLedgerLines(t, w), ""), "--first-tool-ts", state)
 	if ts, ok, err := FirstToolTime(w, state); err != nil || !ok || ts != strings.TrimSpace(shOut) || ts != "2029-12-31T00:00:00Z" {
 		t.Errorf("the first tool time: Go %q %v %v, the shell %q", ts, ok, err, shOut)
 	}
 
 	// Attestation by a program's own row.
 	for _, program := range []string{"merge", "join", "nobody"} {
-		shOut, _ = tBash(t, w, nil, "", append([]string{lib, "--program-row", state, program}, files...)...)
+		shOut, _ = ask(about(files...), append([]string{"--program-row", state, program}, files...)...)
 		att, err := ProgramRow(w, state, program, files)
 		if err != nil {
 			t.Fatal(err)
@@ -221,29 +234,23 @@ func TestAgainstShell(t *testing.T) {
 		}
 	}
 
-	// A program's row: the same line but for its time. The shell's first, then ours, on the same file.
+	// A program's row: the same line but for its time.
 	sha := Sha([]byte(text("arch-adversarial-p3.md")))
-	if _, exit := tBash(t, w, nil, "", lib, "--record-expect", state, ProgramActor+"merge", sha, pass3); exit != 0 {
-		t.Fatalf("the shell's record: exit %d", exit)
+	shOut, exit := ask(about(pass3), "--record-expect", state, ProgramActor+"merge", sha, pass3)
+	if rec, err := Record(w, state, "merge", sha, pass3); err != nil || rec.Status != RecordAppended || exit != 0 {
+		t.Fatalf("%+v %v, the shell exit %d", rec, err, exit)
 	}
-	if rec, err := Record(w, state, "merge", sha, pass3); err != nil || rec.Status != RecordAppended {
-		t.Fatalf("%+v %v", rec, err)
+	if l := tLedgerLines(t, w); tNoTS(l[len(l)-1]) != shOut {
+		t.Errorf("a program row:\nGo        %sthe shell %s", l[len(l)-1], shOut)
 	}
-	if l := tLedgerLines(t, w); tNoTS(l[len(l)-1]) != tNoTS(l[len(l)-2]) {
-		t.Errorf("a program row:\nGo        %sthe shell %s", l[len(l)-1], l[len(l)-2])
-	}
-	if _, exit := tBash(t, w, nil, "", lib, "--record-expect", state, ProgramActor+"merge", Sha([]byte("x")), pass3); exit != 1 {
-		t.Errorf("the shell's record of a wrong hash: exit %d", exit)
+	n = len(tLedgerLines(t, w))
+	shOut, exit = ask(about(pass3), "--record-expect", state, ProgramActor+"merge", Sha([]byte("x")), pass3)
+	rec, err := Record(w, state, "merge", Sha([]byte("x")), pass3)
+	if err != nil || rec.Status != RecordMoved || len(tLedgerLines(t, w)) != n || shOut != "" || exit != 1 {
+		t.Errorf("a record of a wrong hash: Go %+v %v, the shell exit %d and %q", rec, err, exit, shOut)
 	}
 
 	// The recorder: the hook's row and ours, for a shard, a review shard and a file outside the set.
-	hook := tShell(t, w, "hooks", "ai-dlc-content-seal")
-	installed := filepath.Join(w.Root, "scripts", "ai-dlc", filepath.Base(lib))
-	data, err := os.ReadFile(lib)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tPut(t, installed, string(data))
 	rv := tPut(t, tReviewShard(wt, "f.md"), "finding\n")
 	for _, tw := range []ToolWrite{
 		{Tool: "Write", FilePath: a, AgentID: tAgent, Session: "s1", ToolUseID: "toolu_1", TranscriptPath: "/t.jsonl"},
@@ -258,32 +265,46 @@ func TestAgainstShell(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := len(tLedgerLines(t, w))
-		if out, exit := tBash(t, w, []string{"CLAUDE_PROJECT_DIR=" + w.Root}, string(payload), hook); exit != 0 || out != "" {
-			t.Fatalf("the hook: exit %d, %q", exit, out)
+		shOut, exit := ask(string(payload), "the hook")
+		if exit != 0 {
+			t.Fatalf("the hook: exit %d", exit)
 		}
-		shell := tLedgerLines(t, w)[before:]
+		shell := tLines(shOut)
 		rec, err := RecordTool(w, state, tw)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ours := tLedgerLines(t, w)[before+len(shell):]
+		ours := tLedgerLines(t, w)[before:]
 		if len(shell) != len(ours) || (len(ours) == 1) != (rec.Status == RecordAppended) {
 			t.Errorf("%s: the hook left %d rows, we left %d (%+v)", tw.FilePath, len(shell), len(ours), rec)
 			continue
 		}
-		if len(ours) == 1 && tNoTS(ours[0]) != tNoTS(shell[0]) {
+		if len(ours) == 1 && tNoTS(ours[0]) != shell[0]+"\n" {
 			t.Errorf("a tool row:\nGo        %sthe shell %s", ours[0], shell[0])
 		}
 	}
 
 	// A review shard, through each state the callers tell apart.
+	// A review shard's rows name it from its worktree's root.
+	reviewed := func(file string) string {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range tLedgerLines(t, w) {
+			if strings.Contains(l, `"path":"`+tReviewRel(filepath.Base(file))+`"`) {
+				b = append(b, tNoTS(l)...)
+			}
+		}
+		return string(b)
+	}
 	review := func(name string, legacy bool, want string) {
 		t.Helper()
-		args := []string{lib, "--review-shard", rv}
+		args := []string{"--review-shard", rv}
 		if legacy {
 			args = append(args, "--legacy")
 		}
-		_, exit := tBash(t, w, nil, "", args...)
+		_, exit := ask(reviewed(rv), args...)
 		ans, err := ReviewShard(w, rv, legacy)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -301,12 +322,8 @@ func TestAgainstShell(t *testing.T) {
 	rv = tPut(t, tReviewShard(wt, "unrecorded.md"), "x\n")
 	review("no row", false, ReviewRefused)
 	review("no row, legacy", true, ReviewNoRow)
-	stray, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	lost := tPut(t, tReviewShard(stray, "f.md"), "x\n")
-	if _, exit := tBash(t, w, nil, "", lib, "--review-shard", lost); exit != 4 {
+	if _, exit := ask("x\n", "--review-shard", lost); exit != 4 {
 		t.Errorf("the shell on a file git cannot place: exit %d", exit)
 	}
 	if _, err := ReviewShard(w, lost, false); CauseOf(err) != CauseEnvironment || err == nil {
@@ -348,7 +365,7 @@ func TestAgainstShell(t *testing.T) {
 	row(tShard(w, "rewrote.md"), ProgramActor+ProgramWait, "what was marked\n", w.Root)
 	refusals := 0
 	for _, f := range admitFiles {
-		_, exit := tBash(t, w, nil, "", lib, "--admit-marker", f)
+		_, exit := ask(about(f), "--admit-marker", f)
 		got, err := AdmitMarker(w, []string{f})
 		if err != nil || exit > 1 {
 			t.Fatalf("%s: %v, the shell exit %d", filepath.Base(f), err, exit)

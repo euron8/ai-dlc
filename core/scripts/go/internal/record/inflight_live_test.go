@@ -2,6 +2,7 @@ package record
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -137,17 +138,28 @@ func TestInflightLiveUnreadable(t *testing.T) {
 	}
 }
 
-// TestInflightLiveAgainstShell compares with the shell library on whole files. A damaged line is where the two
-// differ on purpose, and the transcript here has none.
+// TestInflightLiveAgainstShell compares with the kept answers of the shell library on whole files. A damaged line
+// is where the two differ on purpose, and the transcript here has none.
 func TestInflightLiveAgainstShell(t *testing.T) {
+	calls := basetest.Kept(t, 3).Calls(t)
 	w, _ := basetest.World(t)
-	lib := transcriptShell(t, w, "hooks", "ai-dlc-handoff-pending")
 	tr := inflightLiveFiles(t, w)
-	whole, err := os.ReadFile(tr)
+	read := func(p string) string {
+		b, err := os.ReadFile(p)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	transcriptWrite(t, tr, strings.Replace(read(tr), "{torn\n", "", 1))
+	files := []string{read(tr), read(SpawnLedgerPath(w))}
+	metas, err := os.ReadDir(TranscriptSubagentDir(tr))
 	if err != nil {
 		t.Fatal(err)
 	}
-	transcriptWrite(t, tr, strings.Replace(string(whole), "{torn\n", "", 1))
+	for _, m := range metas {
+		files = append(files, m.Name()+" "+read(filepath.Join(TranscriptSubagentDir(tr), m.Name())))
+	}
 	for _, stop := range []string{"", "d2", "m1"} {
 		if stop != "" {
 			inflightLiveStop(t, w, `{"tool_use_id":"`+stop+`"}`)
@@ -156,7 +168,7 @@ func TestInflightLiveAgainstShell(t *testing.T) {
 		if err != nil || len(got.IDs) == 0 {
 			t.Fatalf("%+v, %v", got, err)
 		}
-		shell := transcriptBash(t, w, `. "$1"; ai_dlc_live_dispatches "$2" "$3"; printf %s "$OPEN_IDS"`, nil, lib, tr, OutputDir(w))
+		shell := calls.Answer(append([]string{"ai_dlc_live_dispatches", read(SpawnStoppedPath(w))}, files...)...).Out
 		if shell != strings.Join(got.IDs, "\n") {
 			t.Errorf("after %q ended: the shell answers %q, Go %q", stop, shell, got.IDs)
 		}

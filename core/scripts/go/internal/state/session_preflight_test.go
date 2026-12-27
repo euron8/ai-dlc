@@ -23,6 +23,7 @@ const (
 
 func sessionTestPreflight(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
+	basetest.Alone(t)
 	w, c := sessionTestWorld(t, opts...)
 	kept := sessionArtifactBudget
 	sessionArtifactBudget = func(base.World, string) base.Result { return base.Result{} }
@@ -120,6 +121,8 @@ func TestSessionPreflight(t *testing.T) {
 
 // Check 7 needs both halves: the last step, and a sprint that is closed.
 func TestSessionPreflightStranded(t *testing.T) {
+	w, out := sessionTestPreflight(t)
+	at := record.OutputName + "/implementation-artifacts/sprint-status.yaml"
 	for name, c := range map[string]struct {
 		step, state string
 		exit        int
@@ -144,11 +147,21 @@ func TestSessionPreflightStranded(t *testing.T) {
 		"a NUL":                  {sessionStranded, "\x00done", 2},
 		"not UTF-8":              {sessionStranded, "open\nx: \xff", 2},
 		"a NUL, another step":    {"implementation.md", "\x00done", 0},
+		"the largest number":     {sessionStranded, "done", 1},
+		"a number too large":     {sessionStranded, "open", 2},
 	} {
-		w, out := sessionTestPreflight(t)
 		syncTestPut(t, w, record.OutputName+"/"+record.SnapshotName, sessionTestSnapshot("- current_step"+"_file: "+c.step+"\n"+sessionTestGateLine, ""))
+		number := "7"
+		switch name {
+		case "the largest number":
+			number = "9223372036854775806"
+		case "a number too large":
+			number = "9223372036854775807"
+		}
 		if c.state != "" {
-			syncTestPut(t, w, record.OutputName+"/implementation-artifacts/sprint-status.yaml", "sprint: 7\n"+"status"+": "+c.state+"\n")
+			syncTestPut(t, w, at, "sprint: "+number+"\n"+"status"+": "+c.state+"\n")
+		} else if err := os.RemoveAll(w.Root + "/" + at); err != nil {
+			t.Fatal(err)
 		}
 		want := ""
 		if c.exit == 1 {
@@ -170,7 +183,7 @@ func TestSessionPreflightBudget(t *testing.T) {
 		if only != record.SnapshotName {
 			t.Errorf("asked for %q", only)
 		}
-		w.Stdout.Write([]byte("SKIP other\ntrim it so\n\nb\nc\nd\n"))
+		w.Stderr.Write([]byte("SKIP other\ntrim it so\n\nb\nc\nd\n"))
 		return base.Result{Exit: 1, Findings: []base.Finding{{Rule: "budget", Path: "p", Line: 1, Text: "too long"}}}
 	}
 	r := SessionPreflight(w, nil)

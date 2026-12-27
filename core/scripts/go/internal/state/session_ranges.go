@@ -16,25 +16,25 @@ func SessionResumeRangesRun(w base.World, args []string) base.Result {
 	value, file := args[0], args[1]
 	name, _, ok := sessionValue(value)
 	if !ok {
-		return base.Refuse(w, "%s: '%s' is not <file>.md#<value>", SessionResumeRangesVerb, value)
+		return sessionCannot(w, "%s: '%s' is not <file>.md#<value>", SessionResumeRangesVerb, value)
 	}
 	if last := file[strings.LastIndex(file, "/")+1:]; name != last {
-		return base.Refuse(w, "%s: '%s' does not name %s", SessionResumeRangesVerb, value, last)
+		return sessionCannot(w, "%s: '%s' does not name %s", SessionResumeRangesVerb, value, last)
 	}
 	st, err := w.FS.Stat(file)
 	if err != nil {
-		return base.Refuse(w, "%s: cannot read %s: %v", SessionResumeRangesVerb, file, err)
+		return sessionCannot(w, "%s: cannot read %s: %v", SessionResumeRangesVerb, file, err)
 	}
 	if !st.IsRegular {
-		return base.Refuse(w, "%s: %s is not a plain file", SessionResumeRangesVerb, file)
+		return sessionCannot(w, "%s: %s is not a plain file", SessionResumeRangesVerb, file)
 	}
 	data, err := w.FS.ReadFile(file)
 	if err != nil {
-		return base.Refuse(w, "%s: cannot read %s: %v", SessionResumeRangesVerb, file, err)
+		return sessionCannot(w, "%s: cannot read %s: %v", SessionResumeRangesVerb, file, err)
 	}
 	out, err := SessionResumeRanges(value, data, len(args) == 3)
 	if err != nil {
-		return base.Refuse(w, "%s: %s: %v", SessionResumeRangesVerb, file, err)
+		return sessionCannot(w, "%s: %s: %v", SessionResumeRangesVerb, file, err)
 	}
 	fmt.Fprint(w.Stdout, out)
 	return base.Result{}

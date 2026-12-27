@@ -8,11 +8,38 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// The two files of the artifact-path remedy, in the directory every worktree of the repository shares.
+// The two files of the artifact-path remedy, beside the push record, which every work tree of the repository
+// shares. The main work tree has these names, as the shell does; another one has its own. A marker is one line, the
+// sha.
 const (
 	sessionRemedyMarkerName = "ai-dlc-handoff-remedy"
 	sessionRemedyLogName    = "ai-dlc-handoff-remedy.log"
+	sessionRemedyMarkerTree = "ai-dlc-handoff-remedy-tree."
+	sessionRemedyLogTree    = "ai-dlc-handoff-remedy-log."
 )
+
+// sessionRemedyNames is the marker and the log of a work tree: tree is the last name of its git directory, "" for
+// the main one.
+func sessionRemedyNames(tree string) (marker, log string) {
+	if tree == "" {
+		return sessionRemedyMarkerName, sessionRemedyLogName
+	}
+	return sessionRemedyMarkerTree + tree, sessionRemedyLogTree + tree
+}
+
+// sessionRemedyMarkers is the work tree of each marker among names.
+func sessionRemedyMarkers(names []string) []string {
+	var trees []string
+	for _, n := range names {
+		if tree, ok := strings.CutPrefix(n, sessionRemedyMarkerTree); ok || n == sessionRemedyMarkerName {
+			if !ok {
+				tree = ""
+			}
+			trees = append(trees, tree)
+		}
+	}
+	return trees
+}
 
 // sessionPair is one planned move, both paths relative to the project.
 type sessionPair struct{ Src, Dest string }
@@ -140,6 +167,7 @@ const (
 	sessionMarkerSame                            // HEAD is that commit
 	sessionMarkerCommit                          // HEAD is the one commit of the state directory made on top of it
 	sessionMarkerPassed                          // HEAD is such a commit and somebody else's: it lacks a file the remedy was to move
+	sessionMarkerLanded                          // HEAD is such a commit and a remote has it: it and the marker stay, and the files alone are restored
 )
 
 func sessionMarkerJudge(marker, head string, parents []string, subject string) sessionMarkerMode {

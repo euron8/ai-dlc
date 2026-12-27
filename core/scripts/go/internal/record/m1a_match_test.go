@@ -1,12 +1,16 @@
 package record
 
 import (
+	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,7 +21,8 @@ import (
 
 // Text the program did not write is matched as the shell programs match it: each test puts a byte the Go
 // library calls a blank, or a letter it folds to an ASCII one, where the answer is decided, with the plain
-// text beside it. Where the shell program is in the tree and runs, it is asked the same question.
+// text beside it. The old programs were asked the same questions: the TestM1aDec tests still run one, the others
+// hold the Go to its recorded answers.
 
 const m1aSh = "." + "sh"
 
@@ -61,11 +66,6 @@ func m1aScript(t *testing.T, name string) string {
 	return m1aOld(t, "core/scripts/"+name+m1aSh, "scripts/ai-dlc/"+name+m1aSh)
 }
 
-func m1aHook(t *testing.T, name string) string {
-	t.Helper()
-	return m1aOld(t, "core/hooks/"+name+m1aSh, ".claude/hooks/"+name+m1aSh)
-}
-
 // m1aLocales runs f once under each locale; the UTF-8 one is skipped, with the reason, where the box has none.
 func m1aLocales(t *testing.T, f func(t *testing.T, utf8 bool, env []string)) {
 	for _, name := range []string{"C", "en_US.UTF-8"} {
@@ -80,6 +80,37 @@ func m1aLocales(t *testing.T, f func(t *testing.T, utf8 bool, env []string)) {
 			f(t, name != "C", []string{"LC_ALL=" + name, "LANG=" + name})
 		})
 	}
+}
+
+// m1aBoth runs f once under the name of each locale the old programs were asked in; their answers are kept.
+func m1aBoth(t *testing.T, f func(t *testing.T)) {
+	for _, name := range []string{"C", "en_US.UTF-8"} {
+		t.Run(name, f)
+	}
+}
+
+// m1aRouting is the pause-routing declaration the old library was asked with, kept beside the answers because the
+// shipped one goes on changing; packed, because I94 allows one readable declaration. digest is the recorded SHA-256
+// of its text.
+func m1aRouting(t *testing.T, digest string) string {
+	t.Helper()
+	f, err := os.Open("testdata/pause-routing.json.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := io.ReadAll(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256(text)); got != digest {
+		t.Fatalf("the kept declaration is %s and the answers were taken on %s", got, digest)
+	}
+	return string(text)
 }
 
 // m1aBash runs a few lines of shell; $1 and on are args.
@@ -274,26 +305,17 @@ func TestM1aDecRecordsCounted(t *testing.T) {
 	})
 }
 
-// The attestation reader against the program's: a result column, a word that voids and a word of failure in
-// either case.
+// The attestation reader against the program's kept answers: a result column, a word that voids and a word of
+// failure in either case.
 func TestM1aGatelogAttestLetters(t *testing.T) {
-	old := m1aScript(t, "validate-h2-attestation")
-	root := filepath.Dir(filepath.Dir(filepath.Dir(old)))
+	kept := basetest.Kept(t, 14)
 	table := func(head, cell string) string {
 		return "| Check | " + head + " | E |\n|---|---|---|\n| H2 | " + cell + " | @S |\n"
 	}
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
-		w, _ := basetest.World(t)
-		run := func(args ...string) string {
-			out := w.Run(base.Cmd{Dir: root, Argv: append([]string{"bash", old}, args...), Env: env, Unset: []string{"LC_ALL", "LC_CTYPE", "LANG"}})
-			if out.Err != nil || out.Exit > 1 || len(out.Stderr) > 0 {
-				t.Fatalf("the old reader: %+v %s", out, out.Stderr)
-			}
-			return string(out.Stdout)
-		}
-		digest := strings.TrimSpace(run("--digest"))
+	m1aBoth(t, func(t *testing.T) {
+		calls := kept.Calls(t)
+		digest := strings.TrimSpace(calls.Answer("--digest").Out)
 		span := "H2_ATTESTED v1 sprint=7 digest=" + digest
-		log := filepath.Join(w.Root, "log.md")
 		for _, c := range []struct {
 			log   string
 			state GatelogAttestState
@@ -311,8 +333,7 @@ func TestM1aGatelogAttestLetters(t *testing.T) {
 			if got.State != c.state || got.Line != c.line {
 				t.Errorf("%q: %+v, want %s at %d", c.log, got, c.state, c.line)
 			}
-			transcriptWrite(t, log, text)
-			said := run("--verify", "--sprint", "7", "--gate-log", log)
+			said := calls.Answer("--verify --sprint 7", text).Out
 			want := map[GatelogAttestState]string{
 				GatelogAttested:      "\n" + span + "\n",
 				GatelogAttestRevoked: fmt.Sprintf(":%d REVOKES ", c.line),
@@ -404,21 +425,20 @@ func TestM1aGatesliceBlanks(t *testing.T) {
 	}
 }
 
-// A request for a handoff and a row that only talks of one, against the old library: letters match in either
-// case, and a request holds in either reading.
+// A request for a handoff and a row that only talks of one, against the old library's kept answers: letters match
+// in either case, and a request holds in either reading. The first kept row of each locale is the digest of the
+// pause-routing declaration the library was given.
 func TestM1aHandoffLetters(t *testing.T) {
-	lib := m1aHook(t, "ai-dlc-handoff-pending")
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("the old library needs jq")
-	}
+	kept := basetest.Kept(t, 14)
 	real, err := os.ReadFile(m1aOld(t, "core/schemas/pause-routing.json", ".claude/schemas/pause-routing.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
+	m1aBoth(t, func(t *testing.T) {
+		calls := kept.Calls(t)
 		w, _ := basetest.World(t)
 		schema, _ := OursPath(w, "core/schemas/pause-routing.json")
-		transcriptWrite(t, schema, string(real))
+		transcriptWrite(t, schema, m1aRouting(t, calls.Answer("the sha256 of pause-routing.json").Out))
 		transcriptWrite(t, HandoffPauseFlagPath(w), "")
 		for _, c := range []struct {
 			words string
@@ -431,9 +451,10 @@ func TestM1aHandoffLetters(t *testing.T) {
 			{"do a handoff and ACKNOWLEDGE handoff", false},
 			{"do a handoff and ac\u212anowledge handoff", true},
 		} {
-			transcriptWrite(t, HandoffLogPath(w), "## 2030-01-02T03:00:01Z -- USER_PAUSE\n- Session: s1\n- Prompt (first 120 chars): "+c.words+"\n")
+			log := "## 2030-01-02T03:00:01Z -- USER_PAUSE\n- Session: s1\n- Prompt (first 120 chars): " + c.words + "\n"
+			transcriptWrite(t, HandoffLogPath(w), log)
 			got, _, _ := HandoffPending(w, "s1")
-			said := m1aBash(t, w, env, `. "$1"; if ai_dlc_handoff_pending "$2" s1 "$3"; then echo true; else echo false; fi`, lib, OutputDir(w), schema)
+			said := calls.Answer("ai_dlc_handoff_pending s1", log).Out
 			if got != c.want || said != fmt.Sprintln(c.want) {
 				t.Errorf("%q: pending %v, the old library %s, want %v", c.words, got, said, c.want)
 			}
@@ -465,9 +486,9 @@ func TestM1aHandoffRecordLetters(t *testing.T) {
 	}
 }
 
-// One agent's row, against the dispatch hook's own reader, whose function is taken from the hook by name.
+// One agent's row, against the kept answers of the dispatch hook's own reader.
 func TestM1aInflightRowOf(t *testing.T) {
-	hook := m1aHook(t, "ai-dlc-inflight-row")
+	kept := basetest.Kept(t, 58)
 	const title = "## In-Flight Teammates"
 	const row = "| a1 dev | dev | out/a | t | in-flight |"
 	cases := map[string]string{
@@ -488,13 +509,12 @@ func TestM1aInflightRowOf(t *testing.T) {
 		cases["before the bar, "+strconv.Quote(b)] = title + "\n" + InflightHeader + "\n" + b + row + "\n"
 		cases["after the bar, "+strconv.Quote(b)] = title + "\n| " + InflightHeader + " |" + b + "\n" + row + b + "\n"
 	}
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
-		w, _ := basetest.World(t)
-		p := filepath.Join(w.Root, "snap")
+	m1aBoth(t, func(t *testing.T) {
+		calls := kept.Calls(t)
 		found := 0
-		for name, text := range cases {
-			transcriptWrite(t, p, text)
-			said := m1aBash(t, w, env, `eval "$(sed -n '/^row_of() {/,/^}/p' "$1")"; SNAP="$2"; row_of a1`, hook, p)
+		for _, name := range slices.Sorted(maps.Keys(cases)) {
+			text := cases[name]
+			said := calls.Answer("row_of a1", text).Out
 			got := ""
 			if _, status, deliverable, ok := InflightParse([]byte(text)).RowOf("a1"); ok {
 				got = status + "\t" + deliverable + "\n"
@@ -513,28 +533,24 @@ func TestM1aInflightRowOf(t *testing.T) {
 // The status cell the snapshot's writer keys on is the one named status exactly, while the table reader takes a
 // last cell that is status in any letter case as the header, as the stop guard does.
 func TestM1aInflightStatusCell(t *testing.T) {
-	old := m1aScript(t, "snapshot-update")
-	lib := m1aHook(t, "ai-dlc-handoff-pending")
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
+	kept := basetest.Kept(t, 12)
+	m1aBoth(t, func(t *testing.T) {
+		calls := kept.Calls(t)
 		for _, name := range []string{"status", "Status", "STATUS"} {
-			w, _ := basetest.World(t)
-			p := SnapshotPath(w)
 			text := "## In-Flight Teammates\nagent | role | deliverable | dispatched-at | " + name + "\na1 | r | d | t | in-flight\n"
-			transcriptWrite(t, p, text)
 			tab := InflightParse([]byte(text))
 			if tab.HeaderLine != 1 || len(tab.Rows) != 1 {
 				t.Errorf("%s: the header is line %d, %d rows", name, tab.HeaderLine, len(tab.Rows))
 			}
-			if said := m1aBash(t, w, env, `. "$1"; ai_dlc_inflight_table "$2"`, lib, p); said != "0\n1\n" {
+			if said := calls.Answer("ai_dlc_inflight_table", text).Out; said != "0\n1\n" {
 				t.Errorf("%s: the stop guard reads %q", name, said)
 			}
 			if got := tab.StatusColumn >= 0; got != (name == "status") {
 				t.Errorf("%s: a status column %v", name, got)
 			}
-			out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"bash", old, "--snapshot", p, "--row-status", "a1", "stopped"},
-				Env: append([]string{"AI_DLC_PROJECT_ROOT=" + w.Root}, env...), Unset: []string{"LC_ALL", "LC_CTYPE", "LANG"}})
-			if refused := strings.Contains(string(out.Stderr), "the header names no column status"); refused != (name != "status") || (out.Exit != 0) != refused {
-				t.Errorf("%s: the writer: exit %d %s", name, out.Exit, out.Stderr)
+			out := calls.Answer("--row-status a1 stopped", text)
+			if refused := strings.Contains(out.Err, "the header names no column status"); refused != (name != "status") || (out.Exit != 0) != refused {
+				t.Errorf("%s: the writer: exit %d %s", name, out.Exit, out.Err)
 			}
 		}
 	})
@@ -543,7 +559,7 @@ func TestM1aInflightStatusCell(t *testing.T) {
 // The table is read with the spaces and letters of either locale: work in flight in either reading is
 // reported, and no more rows are counted than either counts.
 func TestM1aInflightToken(t *testing.T) {
-	lib := m1aHook(t, "ai-dlc-handoff-pending")
+	kept := basetest.Kept(t, 398)
 	const head, section = "## In-Flight Teammates", "## In-Flight Teammates\n" + InflightHeader + "\n"
 	texts := map[string]bool{ // the text, and whether the Go must find work in flight whatever the reader says
 		section + "a1 | r | d | t | in-flight\n":          true,
@@ -573,12 +589,10 @@ func TestM1aInflightToken(t *testing.T) {
 		}
 	}
 	flying := map[string]bool{}
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
-		w, _ := basetest.World(t)
-		p := filepath.Join(w.Root, "snap")
-		for text := range texts {
-			transcriptWrite(t, p, text)
-			said := strings.Split(m1aBash(t, w, env, `. "$1"; ai_dlc_inflight_table "$2"`, lib, p), "\n")
+	m1aBoth(t, func(t *testing.T) {
+		calls := kept.Calls(t)
+		for _, text := range slices.Sorted(maps.Keys(texts)) {
+			said := strings.Split(calls.Answer("ai_dlc_inflight_table", text).Out, "\n")
 			if len(said) < 2 {
 				t.Fatalf("%q: the stop guard said %q", text, said)
 			}
@@ -586,11 +600,11 @@ func TestM1aInflightToken(t *testing.T) {
 			if said[0] == "0" {
 				flying[text] = true
 				if !tab.AnyInFlight() {
-					t.Errorf("%v %q: the stop guard finds work in flight, the Go none", env, text)
+					t.Errorf("%q: the stop guard finds work in flight, the Go none", text)
 				}
 			}
 			if n, err := strconv.Atoi(said[1]); err != nil || tab.DataRows() > n {
-				t.Errorf("%v %q: %d rows, the stop guard counts %q", env, text, tab.DataRows(), said[1])
+				t.Errorf("%q: %d rows, the stop guard counts %q", text, tab.DataRows(), said[1])
 			}
 		}
 	})
@@ -612,16 +626,10 @@ func TestM1aInflightToken(t *testing.T) {
 	}
 }
 
-// A request and a record line are read with the spaces and letters of either locale.
+// A request and a record line are read with the spaces and letters of either locale. The first kept row of each
+// locale is the digest of the pause-routing declaration the old library was given.
 func TestM1aHandoffSpacesOfEitherLocale(t *testing.T) {
-	lib := m1aHook(t, "ai-dlc-handoff-pending")
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("the old library needs jq")
-	}
-	real, err := os.ReadFile(m1aOld(t, "core/schemas/pause-routing.json", ".claude/schemas/pause-routing.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kept := basetest.Kept(t, 174)
 	words := map[string]int{"handoff": 1, "Handoff.": 1, "carry on": -1, "the handoffs went well": -1} // 1 must be a request, -1 must not
 	point := "HANDOFF " + "POINT"
 	lines := map[string]int{"## " + point: 1, "- **" + point + "** x": 1, point: 1, "see the " + point + " below": -1, "x ## " + point: -1}
@@ -634,32 +642,35 @@ func TestM1aHandoffSpacesOfEitherLocale(t *testing.T) {
 		}
 	}
 	asked, found := 0, 0
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
+	m1aBoth(t, func(t *testing.T) {
+		calls := kept.Calls(t)
 		w, _ := basetest.World(t)
 		schema, _ := OursPath(w, "core/schemas/pause-routing.json")
-		transcriptWrite(t, schema, string(real))
+		transcriptWrite(t, schema, m1aRouting(t, calls.Answer("the sha256 of pause-routing.json").Out))
 		transcriptWrite(t, HandoffPauseFlagPath(w), "")
-		for s, must := range words {
-			transcriptWrite(t, HandoffLogPath(w), "## 2030-01-02T03:00:01Z -- USER_PAUSE\n- Session: s1\n- Prompt (first 120 chars): "+s+"\n")
+		for _, s := range slices.Sorted(maps.Keys(words)) {
+			must := words[s]
+			log := "## 2030-01-02T03:00:01Z -- USER_PAUSE\n- Session: s1\n- Prompt (first 120 chars): " + s + "\n"
+			transcriptWrite(t, HandoffLogPath(w), log)
 			got, _, _ := HandoffPending(w, "s1")
-			said := m1aBash(t, w, env, `. "$1"; if ai_dlc_handoff_pending "$2" s1 "$3"; then echo true; else echo false; fi`, lib, OutputDir(w), schema) == "true\n"
+			said := calls.Answer("ai_dlc_handoff_pending s1", log).Out == "true\n"
 			if said {
 				asked++
 			}
 			if (said && !got) || (must == 1 && !(got && said)) || (must == -1 && (got || said)) {
-				t.Errorf("%v %q: pending %v, the old library %v", env, s, got, said)
+				t.Errorf("%q: pending %v, the old library %v", s, got, said)
 			}
 		}
-		p := filepath.Join(w.Root, "snap")
-		for s, must := range lines {
-			transcriptWrite(t, p, "# x\n"+s+"\nprose\n")
-			got := len(HandoffRecordLines([]byte("# x\n"+s+"\nprose\n"))) == 1
-			said := m1aBash(t, w, env, `. "$1"; ai_dlc_handoff_records "$2" || true`, lib, p) != ""
+		for _, s := range slices.Sorted(maps.Keys(lines)) {
+			must := lines[s]
+			text := "# x\n" + s + "\nprose\n"
+			got := len(HandoffRecordLines([]byte(text))) == 1
+			said := calls.Answer("ai_dlc_handoff_records", text).Out != ""
 			if said {
 				found++
 			}
 			if (said && !got) || (must == 1 && !(got && said)) || (must == -1 && (got || said)) {
-				t.Errorf("%v %q: a record line %v, the old library %v", env, s, got, said)
+				t.Errorf("%q: a record line %v, the old library %v", s, got, said)
 			}
 		}
 	})

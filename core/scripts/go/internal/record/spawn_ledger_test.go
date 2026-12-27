@@ -106,23 +106,29 @@ func spawnStoppedFull() SpawnStoppedRow {
 		TranscriptVersion: "2.1"}
 }
 
+const (
+	spawnStoppedPinnedEmpty = `{"v":3,"ts":"2030-01-02T03:04:05Z","sprint":null,"agent_id":"a1","model":null,"role":null,"turns":0,"peak_tokens":0,"compactions":0,"duration_s":null,"effort":null,"definition":null,"tool_use_id":null,"transcript_version":null}` + "\n"
+	spawnStoppedPinnedFull  = `{"v":3,"ts":"2030-01-02T03:04:05Z","sprint":12,"agent_id":"a1","model":"claude-x","role":"dev","turns":4,"peak_tokens":1234,"compactions":1,"duration_s":60,"effort":"high","definition":"d","tool_use_id":"toolu_1","transcript_version":"2.1"}` + "\n"
+)
+
 func TestSpawnStoppedEncode(t *testing.T) {
-	const empty = `{"v":3,"ts":"2030-01-02T03:04:05Z","sprint":null,"agent_id":"a1","model":null,"role":null,"turns":0,"peak_tokens":0,"compactions":0,"duration_s":null,"effort":null,"definition":null,"tool_use_id":null,"transcript_version":null}` + "\n"
-	const full = `{"v":3,"ts":"2030-01-02T03:04:05Z","sprint":12,"agent_id":"a1","model":"claude-x","role":"dev","turns":4,"peak_tokens":1234,"compactions":1,"duration_s":60,"effort":"high","definition":"d","tool_use_id":"toolu_1","transcript_version":"2.1"}` + "\n"
-	if got := string(SpawnStoppedEncode(SpawnStoppedRow{TS: spawnTS, AgentID: "a1"})); got != empty {
+	if got := string(SpawnStoppedEncode(SpawnStoppedRow{TS: spawnTS, AgentID: "a1"})); got != spawnStoppedPinnedEmpty {
 		t.Errorf("the empty row:\n%s", got)
 	}
-	if got := string(SpawnStoppedEncode(spawnStoppedFull())); got != full {
+	if got := string(SpawnStoppedEncode(spawnStoppedFull())); got != spawnStoppedPinnedFull {
 		t.Errorf("the full row:\n%s", got)
 	}
+}
+
+func TestSpawnStoppedAgainstShell(t *testing.T) {
 	w, _ := basetest.World(t)
 	probe := transcriptShell(t, w, "hooks", "ai-dlc-subagent-probe")
 	block := spawnShellBlock(t, probe, `jq -nc --arg ts "$(date`, "\\\n  >> \"$OUT\"", "peak_tokens:$peak")
-	if got := transcriptBash(t, w, block, []string{"AGENT_ID=a1"}); got != empty {
+	if got := transcriptBash(t, w, block, []string{"AGENT_ID=a1"}); got != spawnStoppedPinnedEmpty {
 		t.Errorf("the shell's empty row:\n%s", got)
 	}
 	if got := transcriptBash(t, w, block, []string{"SPRINT=12", "AGENT_ID=a1", "MODEL=claude-x", "ROLE=dev", "TURNS=4", "PEAK=1234",
-		"COMPACTIONS=1", "DURATION=60", "EFFORT=high", "DEFINITION=d", "TOOL_USE_ID=toolu_1", "TVERSION=2.1"}); got != full {
+		"COMPACTIONS=1", "DURATION=60", "EFFORT=high", "DEFINITION=d", "TOOL_USE_ID=toolu_1", "TVERSION=2.1"}); got != spawnStoppedPinnedFull {
 		t.Errorf("the shell's full row:\n%s", got)
 	}
 }

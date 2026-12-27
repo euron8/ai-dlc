@@ -29,6 +29,7 @@ func TestWindowResolveAgainstTheShell(t *testing.T) {
 		now     = 1893553445 // the test clock's start
 		runtime = `{"session_id":"s","ts":%d,"target":262144,"window":300000}`
 	)
+	kept := basetest.Kept(t, 19)
 	fresh, stale := fmt.Sprintf(runtime, now-60), fmt.Sprintf(runtime, now-61)
 	for _, c := range []struct {
 		label, session, runtime string
@@ -78,9 +79,8 @@ func TestWindowResolveAgainstTheShell(t *testing.T) {
 			if got != c.want {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
-			// The shell's clock is the test's.
-			shell := protectedBash(t, w, "ai-dlc-window", fmt.Sprintf(`date() { echo %d; }; ai_dlc_resolve_window "$@"`, now),
-				shellEnv, c.session, files[0], files[1], files[2])
+			// The shell's clock was the test's.
+			shell := kept.Calls(t).Answer(append([]string{"ai_dlc_resolve_window", strconv.Itoa(now), c.session, c.runtime, c.local, c.project, c.user}, shellEnv...)...).Out
 			if shell != got {
 				t.Errorf("the shell answers %q, Go %q", shell, got)
 			}
@@ -110,8 +110,10 @@ func TestWindowFile(t *testing.T) {
 func TestWindowModelAgainstTheShell(t *testing.T) {
 	w, c := basetest.World(t)
 	local, project := filepath.Join(w.Root, "local.json"), filepath.Join(w.Root, "project.json")
-	protectedPut(t, local, `{"env":{"AI_DLC_MODEL_SONNET_WINDOW":"300k","AI_DLC_MODEL_HAIKU_WINDOW":"lots"}}`)
-	protectedPut(t, project, `{"env":{"AI_DLC_MODEL_HAIKU_WINDOW":250000,"AI_DLC_MODEL_SONNET_WINDOW":"400k"}}`)
+	const localText = `{"env":{"AI_DLC_MODEL_SONNET_WINDOW":"300k","AI_DLC_MODEL_HAIKU_WINDOW":"lots"}}`
+	const projectText = `{"env":{"AI_DLC_MODEL_HAIKU_WINDOW":250000,"AI_DLC_MODEL_SONNET_WINDOW":"400k"}}`
+	protectedPut(t, local, localText)
+	protectedPut(t, project, projectText)
 	env := []string{"AI_DLC_MODEL_OPUS_WINDOW=600k", "AI_DLC_MODEL_FABLE_WINDOW=3"}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
@@ -128,6 +130,7 @@ func TestWindowModelAgainstTheShell(t *testing.T) {
 		{"something[1M]", "1000000|1|[1m] suffix"},
 		{"", "200000|0|not a bare alias: 200000 default"},
 	}
+	calls := basetest.Kept(t, 1).Calls(t)
 	var ids []string
 	var got strings.Builder
 	for _, m := range cases {
@@ -143,8 +146,7 @@ func TestWindowModelAgainstTheShell(t *testing.T) {
 		ids = append(ids, m.id)
 		got.WriteString(line + "\n")
 	}
-	shell := protectedBash(t, w, "ai-dlc-window", `l="$1"; p="$2"; shift 2
-for id; do ai_dlc_model_window "$id" "$l" "" "$p"; echo; done`, env, append([]string{local, project}, ids...)...)
+	shell := calls.Answer(append([]string{"ai_dlc_model_window", localText, projectText, strings.Join(env, " ")}, ids...)...).Out
 	if shell != got.String() {
 		t.Errorf("the shell answers\n%s\nGo\n%s", shell, got.String())
 	}
@@ -161,7 +163,7 @@ for id; do ai_dlc_model_window "$id" "$l" "" "$p"; echo; done`, env, append([]st
 // The home directory is taken as the system resolves it: a ".." after a link leaves the link's target, not the
 // link. The file beside the link is the one a text reading would open.
 func TestWindowFileThroughALink(t *testing.T) {
-	w, c := basetest.World(t)
+	w, ctl := basetest.World(t)
 	const row = `{"session_id":"s","ts":1893553445,"target":%d}`
 	if err := os.MkdirAll(filepath.Join(w.Root, "real", "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -171,15 +173,18 @@ func TestWindowFileThroughALink(t *testing.T) {
 	}
 	protectedPut(t, filepath.Join(w.Root, "real", ".ai-dlc", "window.json"), fmt.Sprintf(row, 300000))
 	protectedPut(t, filepath.Join(w.Root, ".ai-dlc", "window.json"), fmt.Sprintf(row, 900000))
-	for home, want := range map[string]int64{w.Root + "/link/..": 300000, w.Root + "/real": 300000, w.Root: 900000} {
-		c.SetEnv("HOME", home)
-		if a := record.WindowResolve(w, "s", record.WindowSettings{}); a.Window != want {
-			t.Errorf("HOME=%s: %+v, want %d", home, a, want)
+	calls := basetest.Kept(t, 3).Calls(t, "{ROOT}", w.Root)
+	for _, c := range []struct {
+		home string
+		want int64
+	}{{w.Root + "/link/..", 300000}, {w.Root + "/real", 300000}, {w.Root, 900000}} {
+		ctl.SetEnv("HOME", c.home)
+		if a := record.WindowResolve(w, "s", record.WindowSettings{}); a.Window != c.want {
+			t.Errorf("HOME=%s: %+v, want %d", c.home, a, c.want)
 		}
-		shell := protectedBash(t, w, "ai-dlc-window", `date() { echo 1893553445; }; ai_dlc_resolve_window "$@"`,
-			[]string{"HOME=" + home}, "s", "/none", "/none", "/none")
-		if !strings.HasPrefix(shell, strconv.FormatInt(want, 10)+"|") {
-			t.Errorf("HOME=%s: the shell answers %q, want %d", home, shell, want)
+		shell := calls.Answer("ai_dlc_resolve_window", c.home, "real: "+fmt.Sprintf(row, 300000), "root: "+fmt.Sprintf(row, 900000)).Out
+		if !strings.HasPrefix(shell, strconv.FormatInt(c.want, 10)+"|") {
+			t.Errorf("HOME=%s: the shell answers %q, want %d", c.home, shell, c.want)
 		}
 	}
 }
