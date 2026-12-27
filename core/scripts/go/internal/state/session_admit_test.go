@@ -49,21 +49,21 @@ func sessionTestDirs(t *testing.T, dir string) string {
 // An interrupt of the suite's group ends the call also when the suite survives it, but only one that holds the lock.
 func TestSessionAdmitGroup(t *testing.T) {
 	w, _, _, probe := sessionTestAdmit(t)
-	run, got := w.Run, base.GroupSignals(-1)
+	run, got, outlast := w.Run, base.GroupSignals(-1), false
 	w.Run = func(c base.Cmd) base.Out {
 		if len(c.Argv) > 2 && c.Argv[2] == `"$@"` {
-			got = c.Group
+			got, outlast = c.Group, c.Outlast
 		}
 		return run(c)
 	}
 	SessionAdmit(w, []string{"--", "true"})
-	if got != base.GroupShared {
-		t.Errorf("with no probe: %d", got)
+	if got != base.GroupShared || outlast {
+		t.Errorf("with no probe: %d, %v", got, outlast)
 	}
 	probe(0)
 	SessionAdmit(w, []string{"--ticket", "a", "--", "true"})
-	if got != base.GroupSharedINT {
-		t.Errorf("with a probe: %d", got)
+	if got != base.GroupSharedINT || !outlast {
+		t.Errorf("with a probe: %d, %v", got, outlast)
 	}
 }
 
@@ -261,19 +261,23 @@ func TestSessionAdmitSignal(t *testing.T) {
 	alive := func(int) (time.Time, bool) { return time.Time{}, true }
 	w.Lock = base.OSLockExits(w.Pid, alive, e)
 	w = w.WithExits(e)
-	started, saw := state+"/started", state+"/saw"
-	go SessionAdmit(w, []string{"--", "sh", "-c", `trap 'ls "$1" > "$3"; exit 0' TERM; : > "$2"; while :; do sleep 0.05; done`, "x", state + "/lock", started, saw})
+	started, saw, end := state+"/started", state+"/saw", state+"/end"
+	go SessionAdmit(w, []string{"--", "sh", "-c", `trap 'ls "$1" > "$3"; exit 0' EXIT; trap 'exit 0' TERM; : > "$2"; until [ -e "$4" ]; do sleep 0.05; done`, "x", state + "/lock", started, saw, end})
 	for i := 0; ; i++ {
 		if _, err := os.Lstat(started); err == nil {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	if tty, err := os.Open("/dev/tty"); err == nil { // then the suite is not stopped: the call waits for its own end
+		tty.Close()
+		time.AfterFunc(100*time.Millisecond, func() { os.WriteFile(end, nil, 0o644) })
+	}
 	if exit := base.EndOnSignal(w, "t", 15); exit != 143 {
 		t.Errorf("exit %d", exit)
 	}
 	if data, err := os.ReadFile(saw); err != nil || !strings.Contains(string(data), "pid") {
-		t.Errorf("when the suite was stopped the lock held %q (%v)", data, err)
+		t.Errorf("when the suite ended the lock held %q (%v)", data, err)
 	}
 	if _, err := os.Lstat(state + "/lock"); !os.IsNotExist(err) {
 		t.Error("the lock outlives the call")

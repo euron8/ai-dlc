@@ -42,7 +42,7 @@ func planText(t *testing.T, p applyPlan) string {
 func TestApplyPlan(t *testing.T) {
 	basetest.Beside(t)
 	blob := func(c string) applySide { return applySide{Blob: strings.Repeat(c, 40), Mode: "644"} }
-	refs := applyForms{"B", "T"}
+	refs := applyForms{Base: "B", Theirs: "T"}
 	file := func(core, bucket string, change ...func(*applyFile)) applyFile {
 		f := applyFile{Core: core, Project: "in/" + core, Bucket: bucket, Ours: blob("1"), Base: blob("1"), Theirs: blob("2")}
 		for _, c := range change {

@@ -1,0 +1,1153 @@
+package update
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
+)
+
+func TestPullNotNewer(t *testing.T) {
+	const resolve, main = "ai-dlc-update pull resolve,", "ai-dlc-update pull apply --x s m."
+	for _, c := range []struct {
+		name string
+		f    pullNewerFacts
+		says string // "" for a pull that is let through
+	}{
+		{"newer", pullNewerFacts{Newer: true, StampOnMain: true, TheirsOnMain: true}, ""},
+		{"newer, both off main", pullNewerFacts{Newer: true}, ""},
+		{"the other side of a merge on main", pullNewerFacts{StampOnMain: true, TheirsOnMain: true}, resolve},
+		{"off main to main", pullNewerFacts{TheirsOnMain: true}, ""},
+		{"older", pullNewerFacts{Older: true, StampOnMain: true, TheirsOnMain: true}, resolve},
+		{"older, the stamp off main", pullNewerFacts{Older: true, TheirsOnMain: true}, main},
+		{"older, the stamp ahead of main", pullNewerFacts{Older: true, TheirsOnMain: true, MainOlder: true}, "nothing to pull"},
+		{"a side branch", pullNewerFacts{StampOnMain: true}, resolve},
+		{"another side branch", pullNewerFacts{}, main},
+	} {
+		c.f.Stamp, c.f.Theirs, c.f.Main = "s", "t", "m"
+		got := pullNotNewer(c.f, "--x")
+		if (got == "") != (c.says == "") || !strings.Contains(got, c.says) {
+			t.Errorf("%s: %q", c.name, got)
+		}
+		if c.says == resolve && strings.Contains(got, "pull apply") {
+			t.Errorf("%s: it names an apply: %q", c.name, got)
+		}
+	}
+}
+
+// newerKit is the pull kit with a third release, drops, that only takes a script away, and a branch side cut at base.
+type newerKit struct {
+	pullKit
+	b, th, drops, side string
+	one                string
+}
+
+func newNewerKit(t *testing.T) *newerKit {
+	t.Helper()
+	k := &newerKit{pullKit: newPullKit(t)}
+	k.b, k.th, k.one = k.r.Base, k.r.Theirs, filepath.Join(k.w.Root, pullScripts+"one.sh")
+	dir := k.r.Dist.dir
+	branch := git(t, k.w, dir, "branch", "--show-current")
+	git(t, k.w, dir, "rm", "-q", "core/scripts/one.sh")
+	git(t, k.w, dir, "commit", "-qm", "drops")
+	k.drops = git(t, k.w, dir, "rev-parse", "HEAD")
+	git(t, k.w, dir, "checkout", "-q", "-b", "side", k.b)
+	put(t, dir, "core/scripts/one.sh", "one side\n")
+	git(t, k.w, dir, "commit", "-qam", "side")
+	k.side = git(t, k.w, dir, "rev-parse", "HEAD")
+	git(t, k.w, dir, "checkout", "-q", branch)
+	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dir, Refs: []string{k.side}})
+	must(t, err)
+	return k
+}
+
+// at lays the project out as release files with its stamp at commit.
+func (k *newerKit) at(files classifyFiles, commit string) {
+	k.t.Helper()
+	k.lay(k.t, files)
+	put(k.t, k.w.Root, StampRel, "version: 1.0.0\ncommit: "+commit+"\nupstream: "+k.r.Dist.dir+"\nskill_version: 1.0.0\nskill_commit: "+commit+"\n")
+	k.commit()
+}
+
+func (k *newerKit) commit() {
+	k.t.Helper()
+	git(k.t, k.w, k.w.Root, "add", "-A")
+	git(k.t, k.w, k.w.Root, "commit", "-q", "--allow-empty", "-m", "project")
+}
+
+// step runs a form and holds its exit, what it says, and whether the stamp and the tree stood still.
+func (k *newerKit) step(name string, form func(base.World, []string, pullArtifacts) base.Result, exit int, still bool, args, says, not []string) string {
+	k.t.Helper()
+	stamp := k.read(filepath.Join(k.w.Root, StampRel))
+	before := git(k.t, k.w, k.w.Root, "status", "--porcelain", "-uall")
+	r, out, errOut := k.run(func(w base.World) base.Result { return form(w, args, SelfupArtifacts) })
+	all := out + errOut
+	if r.Exit != exit {
+		k.t.Errorf("%s: exit %d, want %d\n%s", name, r.Exit, exit, all)
+	}
+	for _, s := range says {
+		if !strings.Contains(all, s) {
+			k.t.Errorf("%s: %q is not said:\n%s", name, s, all)
+		}
+	}
+	for _, s := range not {
+		if strings.Contains(all, s) {
+			k.t.Errorf("%s: %q is said:\n%s", name, s, all)
+		}
+	}
+	if after := git(k.t, k.w, k.w.Root, "status", "--porcelain", "-uall"); still && (after != before || k.read(filepath.Join(k.w.Root, StampRel)) != stamp) {
+		k.t.Errorf("%s: something was written: %q, then %q", name, before, after)
+	}
+	return all
+}
+
+func pullResolveStep(w base.World, args []string, _ pullArtifacts) base.Result {
+	return PullResolve(w, args)
+}
+
+// A finish stamps no release whose apply is not recorded, and says the way on; each way on is run to its end.
+func TestFinishNeedsAnApply(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	const held = "DECIDE finish-not-applied " + StampRel + " withheld"
+	next := func(verb string, args ...string) string { return NextStep(verb, args...) }
+
+	k.at(k.now, k.th)
+	k.step("a script is dropped", pullFinish, 1, true, []string{k.th, k.drops}, []string{held, next(PullApplyVerb, k.th, k.drops) + ", then " + next(PullFinishVerb, k.th, k.drops)}, nil)
+	k.step("its apply", pullApply, 0, false, []string{k.th, k.drops}, []string{"DECIDE pristine-delete "}, nil)
+	k.step("its finish", pullFinish, 0, false, []string{k.th, k.drops}, nil, []string{held})
+	if k.read(k.one) != "" {
+		t.Error("the dropped script stands")
+	}
+
+	k.at(k.now, k.th)
+	k.step("another base, carried", pullFinish, 1, true, []string{pullCarriedFlag, k.b, k.drops}, []string{held, next(PullApplyVerb, pullCarriedFlag, k.th, k.drops)}, []string{"finish-base-unverified"})
+	k.step("an older release", pullFinish, 1, true, []string{k.th, k.b}, []string{"DECIDE finish-theirs-not-newer ", next(PullResolveVerb) + ","}, []string{"pull apply", held})
+	k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.drops, k.b })
+	k.step("an older release, by a mark from another base", pullFinish, 1, true, []string{k.drops, k.b}, []string{"DECIDE finish-theirs-not-newer ", NextStep(PullResolveVerb) + ","}, []string{"pull apply", "restamp-base-mismatch"})
+	must(t, os.Remove(filepath.Join(k.w.Root, applyMarkerRel)))
+	k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.b, k.drops })
+	k.step("an older release than the mark's", pullFinish, 1, true, []string{k.th, k.b}, []string{"DECIDE restamp-identity-mismatch ", "which names the next step"}, []string{"pull apply"})
+	must(t, os.Remove(filepath.Join(k.w.Root, applyMarkerRel)))
+	k.step("the way on", pullResolveStep, 0, true, nil, []string{"RESOLVE base=" + k.th + " theirs=" + k.drops}, nil)
+
+	// The tree is the release already: the way on asks nothing and leaves every file as it is.
+	k.at(k.now, k.b)
+	must(t, os.Remove(k.one))
+	k.commit()
+	k.step("the release already", pullFinish, 1, true, []string{k.b, k.drops}, []string{held}, nil)
+	k.step("its apply", pullApply, 0, false, []string{k.b, k.drops}, nil, []string{"ASK ", "WORK "})
+	if got := git(t, k.w, k.w.Root, "status", "--porcelain", "-uall"); got != "?? "+applyMarkerRel+"\n?? "+ReportRel {
+		t.Errorf("an apply over the release itself wrote %q", got)
+	}
+	k.step("its finish", pullFinish, 0, false, []string{k.b, k.drops}, nil, nil)
+
+	// A stamp at the release is not moved, so it is not held.
+	k.at(k.now, k.drops)
+	k.step("stamped already", pullFinish, 1, false, []string{k.b, k.drops}, []string{"finish-base-unverified"}, []string{held})
+}
+
+// The mark is gone after a merge by hand: the new apply takes the merged file for the one it found.
+func TestFinishAfterAMergeByHand(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	k.at(k.from, k.b)
+	put(t, k.w.Root, pullScripts+"one.sh", "one mine\n")
+	k.commit()
+	pair := []string{k.b, k.th}
+	k.step("apply", pullApply, 0, false, pair, []string{"WORK classify "}, nil)
+	put(t, k.w.Root, pullScripts+"one.sh", "one 2 and mine\n")
+	must(t, os.Remove(filepath.Join(k.w.Root, applyMarkerRel)))
+	k.step("no mark", pullFinish, 1, false, pair, []string{"finish-not-applied", "named as not merged"}, nil)
+	k.step("apply again", pullApply, 0, false, pair, nil, nil)
+	k.step("held for the merge", pullFinish, 1, false, pair, []string{"finish-classify-unmerged"}, nil)
+	mark, count := k.read(filepath.Join(k.w.Root, applyMarkerRel)), 0
+	var kept []string
+	for _, l := range strings.Split(mark, "\n") {
+		if strings.HasPrefix(l, "classify: ") {
+			count++
+			continue
+		}
+		kept = append(kept, l)
+	}
+	mark = strings.Replace(strings.Join(kept, "\n"), "classify-hashes: 1", "classify-hashes: 0", 1)
+	if count != 1 || !strings.Contains(mark, "classify-hashes: 0") {
+		t.Fatalf("the mark: %d, %q", count, mark)
+	}
+	put(t, k.w.Root, applyMarkerRel, mark)
+	k.step("as the row says", pullFinish, 0, false, pair, nil, nil)
+	if k.read(k.one) != "one 2 and mine\n" {
+		t.Errorf("the merge is lost: %q", k.read(k.one))
+	}
+}
+
+func TestApplyGoesNoReleaseBack(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	resolve := NextStep(PullResolveVerb) + ","
+	k.at(k.now, k.th)
+	for _, base := range []string{k.drops, k.th} {
+		k.step("older", pullApply, 1, true, []string{base, k.b}, []string{"REFUSED apply-theirs-not-newer rc=1", "is older", resolve}, []string{"pull apply"})
+	}
+	k.step("a side branch", pullApply, 1, true, []string{k.th, k.side}, []string{"REFUSED apply-theirs-not-newer rc=1", resolve}, []string{"pull apply"})
+	k.step("a dry run", func(w base.World, args []string, _ pullArtifacts) base.Result { return PullDryRun(w, args) }, 1, true, []string{k.th, k.b}, []string{"REFUSED dry-run-theirs-not-newer rc=1"}, nil)
+	k.step("the nearest that passes", pullApply, 1, true, []string{k.b, k.drops}, []string{"REFUSED apply-base-stale rc=1", NextStep(PullApplyVerb, k.th, k.drops)}, nil)
+
+	// A pull back that an older engine began goes on to its end; one of another pair does not.
+	put(t, k.w.Root, applyMarkerRel, "nothing\n")
+	k.step("a mark that cannot be read", pullApply, 2, true, []string{k.th, k.b}, nil, []string{"not-newer"})
+	k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.th, k.side })
+	k.step("another pair's mark", pullApply, 1, false, []string{k.th, k.b}, []string{"REFUSED apply-theirs-not-newer rc=1"}, nil)
+	k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.th, k.b })
+	k.step("begun", pullApply, 0, false, []string{k.th, k.b}, []string{"NEXT " + NextStep(PullFinishVerb, k.th, k.b)}, nil)
+	k.step("and finished", pullFinish, 0, false, []string{k.th, k.b}, nil, nil)
+}
+
+// A project stamped off main is brought to main by the command that is printed.
+func TestApplyFromASideBranch(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	k.at(k.from, k.side)
+	put(t, k.w.Root, pullScripts+"one.sh", "one side\n")
+	k.commit()
+	on := NextStep(PullApplyVerb, k.side, k.drops)
+	k.step("older than the branch", pullApply, 1, true, []string{k.side, k.b}, []string{"REFUSED apply-theirs-not-newer rc=1", on}, nil)
+	k.step("the command", pullApply, 0, false, []string{k.side, k.drops}, nil, nil)
+	k.step("its finish", pullFinish, 0, false, []string{k.side, k.drops}, nil, nil)
+}
+
+// The operator said the file goes. An apply hands it back, and the finish holds until it is gone or is to stay.
+func TestFinishHoldsForADeletion(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	for _, end := range []string{"rm", "keep", "kept later"} {
+		must(t, os.RemoveAll(filepath.Join(k.gitDir, "ai-dlc-pull")))
+		must(t, os.RemoveAll(record.HistoryAnswersPath(k.w)))
+		git(t, k.w, k.w.Root, "checkout", "-q", "-f", "-B", strings.ReplaceAll(end, " ", "-"))
+		k.at(k.now, k.th)
+		put(t, k.w.Root, pullScripts+"one.sh", "one mine "+end+"\n")
+		k.commit()
+		pair := []string{k.th, k.drops}
+		out := k.step("asked", pullApply, 1, false, pair, []string{"ASK delete-consumer-modified "}, nil)
+		_, ask, _ := strings.Cut(out, "ASK delete-consumer-modified ")
+		digest := pullTestDigest.FindString(ask)
+		k.answer(digest, "Delete it")
+		k.step("answered", pullApply, 0, false, pair, nil, nil)
+		k.step("still there", pullFinish, 1, false, pair, []string{"finish-deletion-owed"}, nil)
+		switch end {
+		case "rm":
+			must(t, os.Remove(k.one))
+		case "keep":
+			k.answer(digest, "Keep it")
+		default: // asked once more, after the write
+			later := strings.Repeat("d", 64)
+			_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: "scripts/one.sh", Digest: later, State: "-", Theirs: k.drops})
+			must(t, err)
+			k.answer(later, "Keep it")
+		}
+		k.step(end, pullFinish, 0, false, pair, nil, []string{"finish-deletion-owed"})
+	}
+}
+
+func TestReportMarkSaysWhy(t *testing.T) {
+	w, _ := basetest.World(t, basetest.Installed())
+	w.Run = func(base.Cmd) base.Out { return base.Out{Exit: -1, Err: os.ErrPermission} }
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	if _, err := reportMark(p, ReportRecord{}, nil); err == nil || !strings.Contains(err.Error(), os.ErrPermission.Error()) {
+		t.Errorf("the reason: %v", err)
+	}
+}
+
+// The question is of the old copy of a file that the release moved. The copy the release ships is never named.
+func TestFinishHoldsForAnOldCopy(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	dir := k.r.Dist.dir
+	add := func(name string) string {
+		t.Helper()
+		put(t, dir, name, "fx\n")
+		git(t, k.w, dir, "add", "-A")
+		git(t, k.w, dir, "commit", "-qm", name)
+		return git(t, k.w, dir, "rev-parse", "HEAD")
+	}
+	pair := []string{add("core/fixtures/fx/run.sh"), add("core/scripts/two.sh")}
+	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dir})
+	must(t, err)
+	const old, ships = ".claude/fixtures/fx/run.sh", "tests/fixtures/fx/run.sh"
+	k.at(k.now, pair[0])
+	must(t, os.Remove(k.one))
+	put(t, k.w.Root, ships, "fx\n")
+	put(t, k.w.Root, old, "fx mine\n")
+	k.commit()
+	out := k.step("asked", pullApply, 1, false, pair, []string{"ASK delete-consumer-modified "}, nil)
+	_, ask, _ := strings.Cut(out, "ASK delete-consumer-modified ")
+	k.answer(pullTestDigest.FindString(ask), "Delete it")
+	k.step("answered", pullApply, 0, false, pair, nil, nil)
+	k.step("the old copy stands", pullFinish, 1, false, pair, []string{"finish-deletion-owed " + old + " "}, []string{ships})
+	must(t, os.Remove(filepath.Join(k.w.Root, old)))
+	// A question of the pull's ledger that names the file by its place in core alone.
+	later := strings.Repeat("d", 64)
+	_, err = KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: "fixtures/fx/run.sh", Digest: later, State: "-", Theirs: pair[1]})
+	must(t, err)
+	k.answer(later, "Delete it")
+	k.step("it is gone", pullFinish, 0, false, pair, nil, nil)
+	if k.read(filepath.Join(k.w.Root, ships)) != "fx\n" {
+		t.Error("the release's own file is gone")
+	}
+}
+
+// With no apply recorded nothing shows that the update tool's files came.
+func TestFinishMovesNoToolWithoutAnApply(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	k.at(k.now, k.drops)
+	must(t, os.Remove(k.one))
+	at := filepath.Join(k.w.Root, StampRel)
+	put(t, k.w.Root, StampRel, strings.Replace(k.read(at), "skill_commit: "+k.drops, "skill_commit: "+k.b, 1))
+	k.commit()
+	k.step("carried", pullFinish, 0, false, []string{pullCarriedFlag, k.drops, k.drops}, []string{"pull: the update tool's own version was not moved: "}, nil)
+	if got := k.read(at); !strings.Contains(got, "skill_version: 1.0.0\n") || !strings.Contains(got, "skill_commit: "+k.b+"\n") {
+		t.Errorf("the tool's stamp moved: %q", got)
+	}
+}
+
+// answer records an answer to a question.
+func (k *newerKit) answer(digest, word string) {
+	k.t.Helper()
+	file := record.HistoryAnswersPath(k.w)
+	must(k.t, os.MkdirAll(filepath.Dir(file), 0o755))
+	put(k.t, "/", file, k.read(file)+answersEntry(answersWhen+applyAnswerHead, "- Question 1: "+digest, word))
+}
+
+// Not the release's repository's own file at the place where core's was installed: that one reaches no project.
+func TestFinishHoldsForADroppedHook(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	dir := k.r.Dist.dir
+	commit := func() string {
+		git(t, k.w, dir, "add", "-A")
+		git(t, k.w, dir, "commit", "-qm", "c")
+		return git(t, k.w, dir, "rev-parse", "HEAD")
+	}
+	put(t, dir, "core/git-hooks/zz", "hook\n")
+	put(t, dir, ".githooks/zz", "the repository's own\n")
+	pair := []string{commit(), ""}
+	must(t, os.Remove(filepath.Join(dir, "core/git-hooks/zz")))
+	pair[1] = commit()
+	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dir})
+	must(t, err)
+	k.at(k.now, pair[0])
+	must(t, os.Remove(k.one))
+	k.asked(pair, ".githooks/zz", "ASK delete-consumer-modified ", nil)
+	k.step("it stands", pullFinish, 1, false, pair, []string{"finish-deletion-owed .githooks/zz "}, nil)
+}
+
+func TestFinishHoldsForAFileNoReleaseShipped(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	k.at(k.now, k.th)
+	const old = ".claude/fixtures/zz/run.sh"
+	pair := []string{k.th, k.drops}
+	digest := k.asked(pair, old, "ASK orphaned-unknown ", nil)
+	k.step("it stands", pullFinish, 1, false, pair, []string{"finish-deletion-owed " + old + " "}, []string{"tests/fixtures"})
+	k.answer(digest, "Keep it")
+	k.step("it is kept after all", pullFinish, 0, false, pair, nil, nil)
+	if k.read(filepath.Join(k.w.Root, old)) == "" {
+		t.Error("the kept file is gone")
+	}
+}
+
+// The command that a withheld finish prints keeps the flag, so the update tool's version moves with the project's.
+func TestFinishPrintsTheCarriedFlag(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	k.at(k.now, k.th)
+	pair := []string{k.th, k.drops}
+	k.asked(pair, pullScripts+"one.sh", "ASK delete-consumer-modified ", []string{pullCarriedFlag})
+	with := append([]string{pullCarriedFlag}, pair...)
+	out := k.step("held", pullFinish, 1, false, with, nil, nil)
+	_, at, _ := strings.Cut(out, "with its remedy, is in ")
+	at, _, _ = strings.Cut(at, "\n")
+	if row := k.read(at); !strings.Contains(row, "Then run `"+NextStep(PullFinishVerb, with...)+"`") {
+		t.Errorf("the row: %q", row)
+	}
+	must(t, os.Remove(k.one))
+	k.step("as it is printed", pullFinish, 0, false, with, nil, nil)
+	if got := k.read(filepath.Join(k.w.Root, StampRel)); !strings.Contains(got, "skill_commit: "+k.drops[:7]) {
+		t.Errorf("the tool's stamp: %q", got)
+	}
+	k.step("once more", pullFinish, 0, false, []string{pullCarriedFlag, k.drops, k.drops}, nil, []string{"was not moved"})
+}
+
+// asked is a pull whose question of the project's own copy at rel is answered with Delete, and applied.
+func (k *newerKit) asked(pair []string, rel, ask string, flags []string) string {
+	k.t.Helper()
+	put(k.t, k.w.Root, rel, "mine\n")
+	k.commit()
+	args := append(flags, pair...)
+	out := k.step("asked", pullApply, 1, false, args, []string{ask}, nil)
+	_, rest, _ := strings.Cut(out, ask)
+	digest := pullTestDigest.FindString(rest)
+	k.answer(digest, "Delete it")
+	k.step("answered", pullApply, 0, false, args, nil, nil)
+	return digest
+}
+
+// An apply with nothing to write leaves its mark all the same, so the finish of an empty update stamps.
+func TestFinishAfterAnEmptyApply(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	dir := k.r.Dist.dir
+	put(t, dir, "docs/only.md", "outside core\n")
+	git(t, k.w, dir, "add", "-A")
+	git(t, k.w, dir, "commit", "-qm", "outside core")
+	outside := git(t, k.w, dir, "rev-parse", "HEAD")
+	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dir})
+	must(t, err)
+	for _, c := range []struct{ name, from, to string }{
+		{"no core file changes", k.drops, outside},
+		{"the files are the release's already", k.th, k.drops},
+	} {
+		k.at(k.now, c.from)
+		must(t, os.Remove(k.one))
+		k.commit()
+		pair := []string{c.from, c.to}
+		k.step(c.name+": no apply", pullFinish, 1, true, pair, []string{"DECIDE finish-not-applied "}, nil)
+		k.step(c.name+": the apply", pullApply, 0, false, pair, []string{"NEXT "}, []string{"ASK "})
+		if got := git(t, k.w, k.w.Root, "status", "--porcelain", "-uall"); got != "?? "+applyMarkerRel+"\n?? "+ReportRel {
+			t.Errorf("%s: the apply wrote %q", c.name, got)
+		}
+		k.step(c.name+": the finish", pullFinish, 0, false, pair, nil, nil)
+		if got := k.read(filepath.Join(k.w.Root, StampRel)); !strings.Contains(got, "\ncommit: "+c.to[:7]) {
+			t.Errorf("%s: the stamp: %q", c.name, got)
+		}
+		git(t, k.w, k.w.Root, "checkout", "-q", "-f", "-B", "next-"+c.from[:7]) // off the branch the update made
+	}
+}
+
+// What the operator wrote, or put there, after the answer is in no commit: no command that deletes it is printed.
+func TestFinishDeletesNoNewWork(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	k.at(k.now, k.th)
+	pair := []string{k.th, k.drops}
+	digest := k.asked(pair, pullScripts+"one.sh", "ASK delete-consumer-modified ", nil)
+	row := func(name string, deletes bool) {
+		t.Helper()
+		out := k.step(name, pullFinish, 1, false, pair, []string{"finish-deletion-owed "}, nil)
+		if text := k.rows(out); strings.Contains(text, "`rm -- ") != deletes || strings.Contains(text, "move it out of the project") == deletes {
+			t.Errorf("%s: %q", name, text)
+		}
+	}
+	row("as it was answered", true)
+	put(t, k.w.Root, pullScripts+"one.sh", "mine\nnew work\n")
+	row("new work", false)
+	must(t, os.Remove(k.one))
+	put(t, k.w.Root, "same", git(t, k.w, k.w.Root, "show", "HEAD:"+pullScripts+"one.sh")+"\n")
+	must(t, os.Symlink("../../same", k.one))
+	row("a link", false)
+	must(t, os.Remove(k.one))
+	put(t, k.w.Root, pullScripts+"one.sh/in.txt", "x\n")
+	row("a directory", false)
+	must(t, os.RemoveAll(k.one))
+	put(t, k.w.Root, pullScripts+"one.sh", "mine\nnew work\n")
+	aside := filepath.Join(t.TempDir(), "one.sh")
+	must(t, os.Rename(k.one, aside))
+	stamp := k.read(filepath.Join(k.w.Root, StampRel))
+	mark := k.read(filepath.Join(k.w.Root, applyMarkerRel))
+	k.step("moved out", pullFinish, 0, false, pair, nil, nil)
+	// The other way on, from the same state.
+	put(t, k.w.Root, StampRel, stamp)
+	put(t, k.w.Root, applyMarkerRel, mark)
+	must(t, os.Rename(aside, k.one))
+	k.answer(digest, "Keep it")
+	k.step("kept", pullFinish, 0, false, pair, nil, nil)
+	if got := k.read(k.one); got != "mine\nnew work\n" {
+		t.Errorf("the new work: %q", got)
+	}
+}
+
+// The commands that the row of unmerged settings prints are run as they stand, one after the other.
+func TestApplySettingsRowIsFollowed(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	dir := k.r.Dist.dir
+	commit := func(text string) string {
+		put(t, dir, settingsTemplatePath, text)
+		git(t, k.w, dir, "add", "-A")
+		git(t, k.w, dir, "commit", "-qm", "settings")
+		return git(t, k.w, dir, "rev-parse", "HEAD")
+	}
+	const was = `{"aiDlcModels": {"A": "1"}}` + "\n"
+	pair := []string{commit(was), commit(`{"aiDlcModels": {"A": "1", "B": "2"}}` + "\n")}
+	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dir})
+	must(t, err)
+	k.at(k.now, pair[0])
+	must(t, os.Remove(k.one))
+	put(t, k.w.Root, settingsPath, was)
+	k.commit()
+	r, out, errOut := k.run(func(w base.World) base.Result { return pullApply(w, pair, SelfupArtifacts) })
+	text := k.rows(out + errOut)
+	_, row, ok := strings.Cut(text, "template-json-merge")
+	row, _, _ = strings.Cut(row, "\n")
+	if !ok {
+		t.Fatalf("no row: exit %d\n%s%s\n%s", r.Exit, out, errOut, text)
+	}
+	ran := 0
+	for i, quoted := range strings.Split(row, "`") {
+		if i%2 == 0 {
+			continue
+		}
+		words := strings.Fields(quoted)
+		r, out, errOut := k.run(func(w base.World) base.Result {
+			if words[1]+" "+words[2] == PullFinishVerb {
+				return pullFinish(w, words[3:], SelfupArtifacts)
+			}
+			return base.Call(w, words[1]+" "+words[2], words[3:]...)
+		})
+		if ran++; r.Exit != 0 {
+			t.Fatalf("%s: exit %d\n%s%s", quoted, r.Exit, out, errOut)
+		}
+	}
+	if got := k.read(filepath.Join(k.w.Root, settingsPath)); ran != 2 || !strings.Contains(got, `"B"`) {
+		t.Errorf("%d commands, settings %q", ran, got)
+	}
+	want := settingsPath + "\t" + git(t, k.w, k.w.Root, "hash-object", settingsPath)
+	if got := k.read(filepath.Join(k.gitDir, "ai-dlc-pull", "pull-writes")); !strings.Contains(got, want) {
+		t.Errorf("the merged settings are not recorded as the pull's: %q", got)
+	}
+}
+
+// rows is the newest file of rows that a step kept, whose name what it printed gives, or that stands in its run directory.
+func (k *newerKit) rows(out string) string {
+	k.t.Helper()
+	if _, at, ok := strings.Cut(out, "with its remedy, is in "); ok {
+		at, _, _ = strings.Cut(at, "\n")
+		return k.read(at)
+	}
+	_, run, _ := strings.Cut(out, "PULL run=")
+	run, _, _ = strings.Cut(run, "\n")
+	return k.read(run + "/apply.out")
+}
+
+// When what the apply wrote could not be recorded, the way on it prints is one that its own mark lets through.
+func TestApplyUnrecordedGoesOn(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	k.at(k.now, k.th)
+	must(t, os.Remove(k.one))
+	k.commit()
+	pair := []string{k.th, k.drops}
+	var atExit bytes.Buffer
+	k.w.Stderr = &atExit // where the work at the exit writes
+	r, out, errOut := k.run(func(w base.World) base.Result {
+		return pullApply(w, pair, func(w base.World, gitDir, theirs string) ([]string, error) {
+			if _, err := os.Stat(filepath.Join(k.w.Root, applyMarkerRel)); err == nil { // the apply has begun to write
+				return nil, errors.New("not read")
+			}
+			return SelfupArtifacts(w, gitDir, theirs)
+		})
+	})
+	_, next, ok := strings.Cut(atExit.String(), "has not finished, "+NextStep(PullFinishVerb))
+	if r.Exit != 0 || !ok {
+		t.Fatalf("exit %d\n%s%s", r.Exit, out, errOut+atExit.String())
+	}
+	k.step("as printed", pullFinish, 0, false, strings.Fields(next)[:2], nil, nil)
+}
+
+var pullTyped = regexp.MustCompile(`ai-dlc-update ([a-z-]+ [a-z-]+)((?: (?:--[a-z-]*|[0-9a-f]{40}|[^ ` + "`" + `]*/[^ ` + "`" + `]*))*)`)
+
+// printed is every command of the program that a text holds, in its order.
+func (k *newerKit) printed(text string) (commands [][]string) {
+	for _, m := range pullTyped.FindAllStringSubmatch(text, -1) {
+		commands = append(commands, append([]string{m[1]}, strings.Fields(m[2])...))
+	}
+	return commands
+}
+
+// types runs one printed command as it stands.
+func (k *newerKit) types(name string, command []string, exit int) string {
+	k.t.Helper()
+	verbs := base.Verbs()
+	i := slices.IndexFunc(verbs, func(v base.Verb) bool { return v.Name == command[0] })
+	if i < 0 {
+		k.t.Fatalf("%s: no verb %q", name, command[0])
+	}
+	r, out, errOut := k.run(func(w base.World) base.Result { return verbs[i].Run(w, command[1:]) })
+	if r.Exit != exit {
+		k.t.Fatalf("%s: %q: exit %d, want %d\n%s%s", name, command, r.Exit, exit, out, errOut)
+	}
+	return out + errOut
+}
+
+// delivers says that the update goes on to its commit: the project has no remote to push it to.
+func (k *newerKit) delivers(name string, pair []string) {
+	k.t.Helper()
+	if all := k.types(name, append([]string{PullDeliverVerb}, pair...), 1); !strings.Contains(all, "REFUSED deliver-no-remote rc=1") {
+		k.t.Errorf("%s: the delivery: %s", name, all)
+	}
+}
+
+// github gives the project a remote, and a gh that opens a pull request.
+func (k *newerKit) github() (remote string) {
+	k.t.Helper()
+	remote = filepath.Join(k.t.TempDir(), "remote.git")
+	git(k.t, k.w, k.w.Root, "init", "-q", "--bare", remote)
+	git(k.t, k.w, k.w.Root, "remote", "add", "origin", remote)
+	run := k.w.Run
+	k.w.Run = func(c base.Cmd) base.Out {
+		if c.Argv[0] != "gh" {
+			return run(c)
+		}
+		if slices.Contains(c.Argv, "create") {
+			return base.Out{Stdout: []byte("https://example.invalid/pull/7\n")}
+		}
+		return base.Out{}
+	}
+	return remote
+}
+
+// Each command that a refusal of these verbs prints is typed as it stands, and then the verb that refused is run again.
+func TestRefusalsAreFollowed(t *testing.T) {
+	basetest.Beside(t)
+	var k *newerKit // each row has its own
+	at := func(files classifyFiles, commit string) { k.at(files, commit) }
+	on := func(name, text string, want ...string) [][]string {
+		k.t.Helper()
+		all := k.printed(text)
+		var verbs []string
+		for _, c := range all {
+			verbs = append(verbs, c[0])
+		}
+		if !slices.Equal(verbs, want) {
+			k.t.Fatalf("%s: prints %q, want %q\n%s", name, verbs, want, text)
+		}
+		return all
+	}
+	last := func(text, from string) string {
+		k.t.Helper()
+		i := strings.Index(text, from)
+		if i < 0 {
+			k.t.Fatalf("no %q in %s", from, text)
+		}
+		return text[i:]
+	}
+	row := func(name string, run func(t *testing.T)) {
+		t.Run(name, func(t *testing.T) {
+			k = newNewerKit(t)
+			run(t)
+		})
+	}
+
+	row("no apply, another base", func(t *testing.T) {
+		at(k.now, k.th)
+		c := on("held", k.types("held", []string{PullFinishVerb, pullCarriedFlag, k.b, k.drops}, 1), PullApplyVerb, PullFinishVerb)
+		k.types("the apply", c[0], 0)
+		k.types("the finish", c[1], 0)
+		k.delivers("then", []string{k.th, k.drops})
+	})
+	row("a mark of another release", func(t *testing.T) {
+		at(k.from, k.b)
+		k.types("one pull", []string{PullApplyVerb, k.b, k.th}, 0)
+		c := on("held", k.types("held", []string{PullFinishVerb, k.b, k.drops}, 1), PullFinishVerb, PullFinishVerb)
+		k.types("that pull", c[0], 0)
+		k.delivers("that pull", c[0][1:])
+		c = on("the next step", k.types("the next step", c[1], 1), PullApplyVerb, PullFinishVerb)
+		k.types("its apply", c[0], 0)
+		k.types("its finish", c[1], 0)
+	})
+	for _, v := range []string{PullFinishVerb, PullApplyVerb, PullDryRunVerb} {
+		row("an older release, "+v, func(t *testing.T) {
+			at(k.now, k.th)
+			out := k.types("refused", []string{v, k.th, k.b}, 1)
+			c := on("refused", out, PullResolveVerb)
+			out = k.types("resolve", c[0], 0)
+			if !strings.Contains(out, "RESOLVE base="+k.th+" theirs="+k.drops) {
+				t.Fatal(out)
+			}
+			k.types("its apply", []string{PullApplyVerb, k.th, k.drops}, 0)
+			k.types("its finish", []string{PullFinishVerb, k.th, k.drops}, 0)
+		})
+	}
+	row("a stale base", func(t *testing.T) {
+		at(k.now, k.th)
+		c := on("refused", last(k.types("refused", []string{PullApplyVerb, k.b, k.drops}, 1), "is the stamp's commit"), PullApplyVerb)
+		k.types("the apply", c[0], 0)
+		k.types("the finish", []string{PullFinishVerb, k.th, k.drops}, 0)
+	})
+	row("a mark that still stands", func(t *testing.T) {
+		at(k.now, k.drops)
+		must(t, os.Remove(k.one))
+		k.commit()
+		k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.th, k.drops })
+		c := on("arrived", k.types("arrived", []string{PullApplyVerb, k.th, k.drops}, 1), PullFinishVerb)
+		k.types("the finish", c[0], 0)
+		if k.read(filepath.Join(k.w.Root, applyMarkerRel)) != "" {
+			t.Error("the mark stands after it")
+		}
+	})
+	row("another pull in flight", func(t *testing.T) {
+		at(k.from, k.b)
+		k.types("one pull", []string{PullApplyVerb, k.b, k.th}, 0)
+		c := on("refused", last(k.types("refused", []string{PullApplyVerb, k.b, k.drops}, 1), "Finish that pull first"), PullApplyVerb, PullFinishVerb)
+		k.types("its apply", c[0], 0)
+		k.types("its finish", c[1], 0)
+		k.delivers("that pull", []string{k.b, k.th})
+		c = on("again", last(k.types("again", []string{PullApplyVerb, k.b, k.drops}, 1), "is the stamp's commit"), PullApplyVerb)
+		k.types("the one it names", c[0], 0)
+	})
+	row("deliver and record before the finish", func(t *testing.T) {
+		at(k.now, k.th)
+		k.types("the apply", []string{PullApplyVerb, k.th, k.drops}, 0)
+		c := on("deliver", k.types("deliver", []string{PullDeliverVerb, k.th, k.drops}, 1), PullFinishVerb)
+		d := on("record", k.types("record", []string{PullRecordVerb, k.th, k.drops}, 1), PullFinishVerb)
+		if !slices.Equal(c[0], d[0]) {
+			t.Errorf("%q and %q", c, d)
+		}
+		k.types("the finish", c[0], 0)
+		k.types("record", []string{PullRecordVerb, k.th, k.drops}, 0)
+		k.delivers("deliver", []string{k.th, k.drops})
+	})
+	row("what the finish wrote is not recorded", func(t *testing.T) {
+		at(k.now, k.th)
+		pair := []string{k.th, k.drops}
+		k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
+		var atExit bytes.Buffer
+		was := k.w.Stderr
+		k.w.Stderr = &atExit
+		r, out, errOut := k.run(func(w base.World) base.Result {
+			return pullFinish(w, pair, func(w base.World, gitDir, theirs string) ([]string, error) {
+				if _, err := os.Stat(filepath.Join(k.w.Root, applyMarkerRel)); err != nil { // the finish is over
+					return nil, errors.New("not read")
+				}
+				return SelfupArtifacts(w, gitDir, theirs)
+			})
+		})
+		k.w.Stderr = was
+		if r.Exit != 0 {
+			t.Fatal(out, errOut)
+		}
+		c := on("the message", atExit.String(), PullFinishVerb, PullRecordVerb)
+		k.types("the record", c[1], 0)
+		k.delivers("then", pair)
+	})
+
+	// The operator's own copy of a dropped file: as committed, edited, staged, and in no commit.
+	const rel = pullScripts + "one.sh"
+	states := []struct {
+		name    string
+		deletes bool
+		lay     func()
+	}{
+		{"as committed", true, func() {}},
+		{"edited", false, func() { put(t, k.w.Root, rel, "new work\n") }},
+		{"staged", false, func() { put(t, k.w.Root, rel, "new work\n"); git(t, k.w, k.w.Root, "add", "--", rel) }},
+		{"staged, and put back on disk", true, func() {
+			put(t, k.w.Root, rel, "new work\n")
+			git(t, k.w, k.w.Root, "add", "--", rel)
+			put(t, k.w.Root, rel, "mine\n")
+		}},
+		{"out of the index", true, func() { git(t, k.w, k.w.Root, "rm", "-q", "--cached", "--", rel) }},
+	}
+	for _, s := range states {
+		for _, way := range []string{"goes", "stays"} {
+			if way == "stays" && s.deletes {
+				continue
+			}
+			row("a deletion owed, "+s.name+", "+way, func(t *testing.T) {
+				at(k.now, k.th)
+				pair := []string{k.th, k.drops}
+				digest := k.asked(pair, rel, "ASK delete-consumer-modified ", nil)
+				s.lay()
+				text := last(k.rows(k.types("held", append([]string{PullFinishVerb}, pair...), 1)), "finish-deletion-owed")
+				if strings.Contains(text, "`rm -- "+rel+"`") != s.deletes {
+					t.Fatal(text)
+				}
+				disk := k.read(k.one)
+				if way == "stays" {
+					k.answer(digest, "Keep it")
+				} else {
+					must(t, os.Remove(k.one)) // moved out or deleted: gone from the project
+				}
+				k.types("again", on("held", text, PullFinishVerb)[0], 0)
+				if way == "stays" && k.read(k.one) != disk {
+					t.Error("the kept file changed")
+				}
+				k.delivers("then", pair)
+			})
+		}
+	}
+
+	row("a deletion whose file had a version staged", func(t *testing.T) {
+		at(k.now, k.th)
+		pair := []string{k.th, k.drops}
+		k.asked(pair, rel, "ASK delete-consumer-modified ", nil)
+		states[3].lay()
+		must(t, os.Remove(k.one))
+		k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
+		k.github()
+		out := k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 0)
+		_, id, _ := strings.Cut(last(out, "NOTE deliver-staged-replaced "+rel), "`git show ")
+		id, _, _ = strings.Cut(id, "`")
+		if got := git(t, k.w, k.w.Root, "show", id); got != "new work" {
+			t.Errorf("the staged version: %q", got)
+		}
+	})
+	for _, verb := range []string{PullApplyVerb, PullDryRunVerb} {
+		row("committed and not pushed, "+verb, func(t *testing.T) {
+			at(k.now, k.th)
+			pair := []string{k.th, k.drops}
+			remote := k.github()
+			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
+			k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
+			hook := filepath.Join(k.gitDir, "hooks/pre-push")
+			must(t, os.MkdirAll(filepath.Dir(hook), 0o755))
+			must(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755))
+			k.types("the push is refused", append([]string{PullDeliverVerb}, pair...), 1)
+			branches := func() string { return git(t, k.w, remote, "for-each-ref", "--format=%(refname)") }
+			if got := branches(); got != "" {
+				t.Fatalf("pushed: %q", got)
+			}
+			must(t, os.Remove(hook))
+			c := on("told", k.types("again", append([]string{verb}, pair...), 1), PullDeliverVerb)
+			k.types("the delivery", c[0], 0)
+			if got := branches(); !strings.HasPrefix(got, "refs/heads/"+pullBranchPrefix) {
+				t.Errorf("not pushed: %q", got)
+			}
+		})
+	}
+	row("committed and not pushed, applied again from main", func(t *testing.T) {
+		at(k.now, k.th)
+		pair := []string{k.th, k.drops}
+		remote := k.github()
+		k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
+		k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
+		hook := filepath.Join(k.gitDir, "hooks/pre-push")
+		must(t, os.MkdirAll(filepath.Dir(hook), 0o755))
+		must(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755))
+		k.types("the push is refused", append([]string{PullDeliverVerb}, pair...), 1)
+		must(t, os.Remove(hook))
+		branch, commit := git(t, k.w, k.w.Root, "rev-parse", "--abbrev-ref", "HEAD"), git(t, k.w, k.w.Root, "rev-parse", "HEAD")
+		git(t, k.w, k.w.Root, "checkout", "-q", "main")
+		out := k.types("again", append([]string{PullApplyVerb}, pair...), 0)
+		for _, says := range []string{"is committed already", "`git stash push -u`", "check that branch out", "`pull deliver` there"} {
+			if !strings.Contains(last(out, "NOTE pull-delivered-retry "), says) {
+				t.Errorf("not said: %q in %s", says, out)
+			}
+		}
+		git(t, k.w, k.w.Root, "stash", "push", "-q", "-u") // as printed, to the end
+		git(t, k.w, k.w.Root, "checkout", "-q", branch)
+		k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 0)
+		if got := git(t, k.w, remote, "for-each-ref", "--format=%(refname) %(objectname)"); got != "refs/heads/"+branch+" "+commit {
+			t.Errorf("the remote holds %q", got)
+		}
+	})
+	row("the gates again, then the finish", func(t *testing.T) {
+		at(k.now, k.th)
+		k.types("the apply", []string{PullApplyVerb, k.th, k.drops}, 0)
+		c := on("then", applyAfterPull{Base: k.th, Theirs: k.drops, InFlight: true}.then(), ApplyGatesVerb, PullFinishVerb)
+		// This project has none of what four of them read, so they cannot tell; the command is taken and each one runs.
+		if all := k.types("the gates", c[0], 2); !strings.Contains(all, "POST-WRITE-GATES UNDECIDED gates=5/5 pass=1 fail=0 undecided=4") {
+			t.Error(all)
+		}
+		k.types("the finish", c[1], 0)
+	})
+
+	for _, staged := range []bool{false, true} {
+		row(fmt.Sprintf("an edit after the apply, on another branch, staged %v", staged), func(t *testing.T) {
+			at(k.from, k.b)
+			k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+			git(t, k.w, k.w.Root, "checkout", "-q", "-b", "elsewhere")
+			wrote := k.read(k.one)
+			put(t, k.w.Root, rel, wrote+"mine\n")
+			if staged {
+				git(t, k.w, k.w.Root, "add", "--", rel)
+			}
+			out := k.types("refused", []string{PullApplyVerb, k.b, k.th}, 1)
+			c := on("refused", last(out, "Then run"), PullApplyVerb, PullFinishVerb)
+			put(t, k.w.Root, rel, wrote) // as told: the edit is undone by hand
+			if id := git(t, k.w, k.w.Root, "hash-object", "--no-filters", rel); !strings.Contains(out, rel+" recorded "+id+" now ") {
+				t.Fatalf("%s: %s", id, out)
+			}
+			k.types("the apply again", c[0], 0)
+			k.types("the finish", c[1], 0)
+		})
+	}
+
+	for _, s := range []string{"committed", "staged", "in no commit"} {
+		row("settings to merge, "+s, func(t *testing.T) {
+			dir := k.r.Dist.dir
+			commit := func(text string) string {
+				put(t, dir, settingsTemplatePath, text)
+				git(t, k.w, dir, "add", "-A")
+				git(t, k.w, dir, "commit", "-q", "--allow-empty", "-m", "settings")
+				return git(t, k.w, dir, "rev-parse", "HEAD")
+			}
+			const was = `{"aiDlcModels": {"A": "1"}}` + "\n"
+			pair := []string{commit(was), commit(`{"aiDlcModels": {"A": "1", "B": "2"}}` + "\n")}
+			_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dir})
+			must(t, err)
+			at(k.now, pair[0])
+			must(t, os.Remove(k.one))
+			k.commit()
+			put(t, k.w.Root, settingsPath, was)
+			switch s {
+			case "committed":
+				k.commit()
+			case "staged":
+				git(t, k.w, k.w.Root, "add", "--", settingsPath)
+			}
+			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
+			// The finish that comes too early prints the same two commands.
+			c := on("held", last(k.rows(k.types("too early", append([]string{PullFinishVerb}, pair...), 1)), "finish-template-json-unmerged"), SettingsMergeVerb, PullFinishVerb)
+			k.types("the merge", c[0], 0)
+			k.types("the finish", c[1], 0)
+			if !strings.Contains(k.read(filepath.Join(k.w.Root, settingsPath)), `"B"`) {
+				t.Error("not merged")
+			}
+			if s == "committed" {
+				k.delivers("then", pair)
+				return
+			}
+			// The operator's own settings were in no commit: the delivery asks for them by name.
+			d := on("the delivery", k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 1), PullDeliverVerb)
+			if all := k.types("with them", d[0], 1); !strings.Contains(all, "REFUSED deliver-no-remote rc=1") {
+				t.Error(all)
+			}
+		})
+	}
+}
+
+// A `Delete` that the operator typed to a timed question goes the way of one given at once, also when the question stands in the
+// pull's own list alone, which leaves the leading core/ out of the file's name.
+func TestTimedDeleteOfTheListIsFollowed(t *testing.T) {
+	basetest.Stub(t, record.DecVerifyVerb, func(base.World, []string) base.Result {
+		return base.Result{Exit: 1, Values: map[string]string{"outcome": record.DecAnswered, "reply": "Delete", "line": "x"}}
+	})
+	const rel = pullScripts + "one.sh"
+	for _, way := range []string{"deleted", "kept"} {
+		k := newNewerKit(t)
+		k.at(k.now, k.th)
+		git(t, k.w, k.w.Root, "rm", "-q", "--cached", "--", rel)
+		git(t, k.w, k.w.Root, "commit", "-qm", "in no commit")
+		pair := []string{k.th, k.drops}
+		finish := append([]string{PullFinishVerb}, pair...)
+		k.types("the apply", append([]string{PullApplyVerb}, pair...), 1)
+		git(t, k.w, k.w.Root, "add", "--", rel)
+		git(t, k.w, k.w.Root, "commit", "-qm", "committed", "--", rel)
+		_, ask, _ := strings.Cut(k.types("it asks", finish, 1), "ASK delete-consumer-modified ")
+		pending := record.DecPendingPaths(k.w)[0]
+		must(t, os.MkdirAll(filepath.Dir(pending), 0o755))
+		put(t, "/", pending, answersOne+"ask PULL Keep "+pullTestDigest.FindString(ask)+" end\n")
+		text := k.rows(k.types("answered", finish, 1))
+		if strings.Count(text, "`rm -- "+rel+"`") != 2 || !strings.Contains(text, "\tfinish-deletion-owed\t") {
+			t.Fatalf("%s: %s", way, text)
+		}
+		if way == "deleted" {
+			must(t, os.Remove(k.one))
+		} else {
+			for _, digest := range slices.Compact(pullTestDigest.FindAllString(text, -1)) {
+				k.answer(digest, "Keep it")
+			}
+		}
+		k.types("again", k.printed(text)[0], 0)
+		k.delivers("then", pair)
+	}
+}
+
+// A timed `Delete` about a file at an old place is judged by the file there, not by core's place of today.
+func TestTimedDeleteAtAnOldPlaceIsFollowed(t *testing.T) {
+	outcome := ""
+	basetest.Stub(t, record.DecVerifyVerb, func(base.World, []string) base.Result {
+		if outcome == record.DecReleased {
+			return base.Result{Values: map[string]string{"outcome": outcome, "line": "x"}}
+		}
+		return base.Result{Exit: 1, Values: map[string]string{"outcome": outcome, "reply": "Delete", "line": "x"}}
+	})
+	timed := func(k *newerKit, ask string) {
+		pending := record.DecPendingPaths(k.w)[0]
+		must(t, os.MkdirAll(filepath.Dir(pending), 0o755))
+		digest := pullTestDigest.FindString(ask)
+		put(t, "/", pending, k.read(pending)+strings.Replace(answersOne, "## one", "## "+digest[:8], 1)+"ask PULL Delete "+digest+" end\n\n")
+	}
+	for _, outcome = range []string{record.DecAnswered, record.DecReleased} {
+		k := newNewerKit(t)
+		k.at(k.now, k.th)
+		const old = ".claude/fixtures/zz/run.sh"
+		at := filepath.Join(k.w.Root, old)
+		put(t, k.w.Root, old, "mine\n")
+		must(t, os.Remove(k.one))
+		k.commit()
+		pair := []string{k.th, k.drops}
+		apply := append([]string{PullApplyVerb}, pair...)
+		_, ask, _ := strings.Cut(k.types("it asks", apply, 1), "ASK orphaned-unknown ")
+		timed(k, ask)
+		put(t, k.w.Root, old, "mine\nnew work\n")
+		if all := k.types("edited since", apply, 1); !strings.Contains(all, "ASK orphaned-unknown ") {
+			t.Errorf("%s: %s", outcome, all)
+		}
+		put(t, k.w.Root, old, "mine\n")
+		k.types("answered", apply, 0)
+		text := k.rows(k.types("it stands", append([]string{PullFinishVerb}, pair...), 1))
+		if !strings.Contains(text, "\tfinish-deletion-owed\t"+old+"\t") || !strings.Contains(text, "`rm -- "+old+"`") {
+			t.Fatalf("%s: %s", outcome, text)
+		}
+		must(t, os.Remove(at))
+		k.types("again", k.printed(text)[0], 0)
+		k.delivers("then", pair)
+	}
+
+	for _, outcome = range []string{record.DecAnswered, record.DecReleased} {
+		// The pull's own list alone, which names an old copy by its place in the project.
+		k := newNewerKit(t)
+		k.at(k.now, k.drops)
+		const old = ".claude/fixtures/zz/run.sh"
+		must(t, os.Remove(k.one))
+		put(t, k.w.Root, old, "mine\n")
+		k.commit()
+		digest := strings.Repeat("e", 64)
+		_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: old, Digest: digest, State: git(t, k.w, k.w.Root, "rev-parse", "HEAD:"+old), Theirs: k.drops})
+		must(t, err)
+		finish := []string{PullFinishVerb, k.drops, k.drops}
+		if all := k.types("the list asks", finish, 1); !strings.Contains(all, "ASK delete-consumer-modified "+old+" "+digest) {
+			t.Errorf("%s: %s", outcome, all)
+		}
+		timed(k, digest)
+		if text := k.rows(k.types("the list is answered", finish, 1)); !strings.Contains(text, "`rm -- "+old+"`") {
+			t.Errorf("%s: %s", outcome, text)
+		}
+		must(t, os.Remove(filepath.Join(k.w.Root, old)))
+		k.types("and it is gone", finish, 0)
+
+		// The report's question, whose row is gone from it because the file is.
+		k = newNewerKit(t)
+		k.at(k.now, k.th)
+		must(t, os.Remove(k.one))
+		put(t, k.w.Root, old, "mine\n")
+		k.commit()
+		apply := []string{PullApplyVerb, k.th, k.drops}
+		_, ask, _ := strings.Cut(k.types("the report asks", apply, 1), "ASK orphaned-unknown ")
+		timed(k, ask)
+		must(t, os.Remove(filepath.Join(k.w.Root, old)))
+		k.types("deleted before the apply", apply, 0)
+	}
+
+	// A list that pull.sh began names the old copy by its place in core: a timed Delete is asked again, and an answer given at
+	// once ends it. The file stays, and the user deletes it.
+	for _, outcome = range []string{record.DecAnswered, record.DecReleased} {
+		k := newNewerKit(t)
+		k.at(k.now, k.drops)
+		must(t, os.Remove(k.one))
+		put(t, k.w.Root, ".claude/fixtures/zz/run.sh", "mine\n")
+		k.commit()
+		digest := strings.Repeat("f", 64)
+		_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: "fixtures/zz/run.sh", Digest: digest, State: "MISSING", Theirs: k.drops})
+		must(t, err)
+		timed(k, digest)
+		finish := []string{PullFinishVerb, k.drops, k.drops}
+		if all := k.types("the shell's list", finish, 1); !strings.Contains(all, "ASK delete-consumer-modified fixtures/zz/run.sh "+digest) {
+			t.Errorf("%s: %s", outcome, all)
+		}
+		k.answer(digest, "Delete it")
+		k.types("answered at once", finish, 0)
+		if k.read(filepath.Join(k.w.Root, ".claude/fixtures/zz/run.sh")) != "mine\n" {
+			t.Errorf("%s: the file was touched", outcome)
+		}
+	}
+
+	// Of a file that the release moved, the old copy holds the work that a deletion would lose.
+	k := newNewerKit(t)
+	dir := k.r.Dist.dir
+	add := func(name string) string {
+		put(t, dir, name, "fx\n")
+		git(t, k.w, dir, "add", "-A")
+		git(t, k.w, dir, "commit", "-qm", name)
+		return git(t, k.w, dir, "rev-parse", "HEAD")
+	}
+	pair := []string{add("core/fixtures/fx/run.sh"), add("core/scripts/two.sh")}
+	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dir})
+	must(t, err)
+	k.at(k.now, pair[0])
+	const old = ".claude/fixtures/fx/run.sh"
+	must(t, os.Remove(k.one))
+	put(t, k.w.Root, "tests/fixtures/fx/run.sh", "fx\n")
+	put(t, k.w.Root, old, "fx mine\n")
+	k.commit()
+	apply := append([]string{PullApplyVerb}, pair...)
+	_, ask, _ := strings.Cut(k.types("it asks", apply, 1), "ASK delete-consumer-modified ")
+	timed(k, ask)
+	put(t, k.w.Root, old, "fx mine\nnew work\n")
+	if all := k.types("the old copy is edited", apply, 1); !strings.Contains(all, "ASK delete-consumer-modified ") {
+		t.Error(all)
+	}
+	// It ends in that state: by a Delete given at once, after which the work is moved out, and by Keep.
+	digest := pullTestDigest.FindString(ask)
+	finish := append([]string{PullFinishVerb}, pair...)
+	k.answer(digest, "Delete it")
+	k.types("deleted at once", apply, 0)
+	text := k.rows(k.types("it holds work", finish, 1))
+	if !strings.Contains(text, "\tfinish-deletion-owed\t"+old+"\t") || strings.Contains(text, "`rm ") {
+		t.Error(text)
+	}
+	aside := filepath.Join(t.TempDir(), "aside")
+	must(t, os.Rename(filepath.Join(k.w.Root, old), aside))
+	k.types("moved out", k.printed(text)[0], 0)
+	must(t, os.Rename(aside, filepath.Join(k.w.Root, old)))
+	k.answer(digest, "Keep it")
+	k.types("kept", []string{PullFinishVerb, pair[1], pair[1]}, 0)
+	if k.read(filepath.Join(k.w.Root, old)) != "fx mine\nnew work\n" {
+		t.Error("the work is gone")
+	}
+}
+
+// A list that pull.sh began names a file by its place in core of today. An answer there is about the file at that place and names
+// no other for deletion, also when the project has a file at the place of an older layout.
+func TestAListOfTheShellNamesNoOtherFile(t *testing.T) {
+	basetest.Beside(t)
+	const now, old = "tests/fixtures/zz/run.sh", ".claude/fixtures/zz/run.sh"
+	digest := strings.Repeat("e", 64)
+	for _, state := range []string{"committed", "on disk alone", "not there"} {
+		k := newNewerKit(t)
+		k.at(k.now, k.drops)
+		must(t, os.Remove(k.one))
+		put(t, k.w.Root, old, "another\n")
+		if state == "committed" {
+			put(t, k.w.Root, now, "mine\n")
+		}
+		k.commit()
+		blob := "MISSING"
+		switch state {
+		case "committed":
+			blob = git(t, k.w, k.w.Root, "rev-parse", "HEAD:"+now)
+		case "on disk alone":
+			put(t, k.w.Root, now, "mine\n")
+		}
+		_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: "fixtures/zz/run.sh", Digest: digest, State: blob, Theirs: k.drops})
+		must(t, err)
+		finish := []string{PullFinishVerb, k.drops, k.drops}
+		k.types(state+": it asks", finish, 1)
+		k.answer(digest, "Delete it")
+		if state != "not there" {
+			text := k.rows(k.types(state+": it stands", finish, 1))
+			if !strings.Contains(text, "\tfinish-deletion-owed\t"+now+"\t") || strings.Contains(text, old) {
+				t.Errorf("%s: %s", state, text)
+			}
+			must(t, os.Remove(filepath.Join(k.w.Root, now)))
+			k.commit()
+		}
+		k.types(state+": it is gone", finish, 0)
+		if k.read(filepath.Join(k.w.Root, old)) != "another\n" {
+			t.Errorf("%s: the other file changed", state)
+		}
+	}
+}

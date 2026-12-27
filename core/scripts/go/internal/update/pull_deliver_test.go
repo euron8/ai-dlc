@@ -334,9 +334,21 @@ func TestPullDeliver(t *testing.T) {
 		delivered(t)
 	})
 
+	row("git is ended after it made the commit", func(t *testing.T) {
+		g.hook("post-commit", "kill -TERM $PPID; sleep 1")
+		out, errOut := g.ends("ended", 2, "REFUSED ")
+		if g.commits() != "1" || !strings.Contains(errOut, "git made the commit and then failed") || strings.Contains(errOut, "git did not commit") {
+			t.Errorf("%s commits, %q %q", g.commits(), out, errOut)
+		}
+		must(t, os.Remove(filepath.Join(g.w.Root, ".git/hooks/post-commit")))
+	})
+
 	row("a push the hook refuses", func(t *testing.T) {
 		g.hook("pre-push", "echo not today; exit 1")
-		out, _ := g.ends("refused", 1, "PENDING deliver push-red")
+		out, errOut := g.ends("refused", 1, "PENDING deliver push-red")
+		if !strings.Contains(errOut, "pull: git push ended with 1; ") {
+			t.Errorf("how git ended is not told: %q", errOut)
+		}
 		at := regexp.MustCompile(`DECIDE push-red (\S+)\n`).FindStringSubmatch(out)
 		if at == nil {
 			t.Fatal(out)
@@ -515,6 +527,136 @@ func TestPullDeliver(t *testing.T) {
 		g.git("commit", "-q", "-m", "mine", "--", "mine.md", "pulled.md")
 		g.ends("again", 0, opened)
 	})
+
+	row("whether git committed cannot be read", func(t *testing.T) {
+		g.hook("post-commit", "mv .git/HEAD .git/HEAD.away")
+		_, errOut := g.ends("not known", 2, "REFUSED deliver-commit rc=2")
+		must(t, os.Rename(filepath.Join(g.w.Root, ".git/HEAD.away"), filepath.Join(g.w.Root, ".git/HEAD")))
+		must(t, os.Remove(filepath.Join(g.w.Root, ".git/hooks/post-commit")))
+		if n := g.commits(); n != "1" {
+			t.Fatalf("%s commits: %s", n, errOut)
+		}
+		g.ends("again", 0, opened)
+	})
+
+	row("no commit was made and that is not known, then one by hand", func(t *testing.T) {
+		g.hook("pre-commit", "mv .git/HEAD .git/HEAD.away; exit 1")
+		g.ends("not known", 2, "REFUSED deliver-commit rc=2")
+		must(t, os.Rename(filepath.Join(g.w.Root, ".git/HEAD.away"), filepath.Join(g.w.Root, ".git/HEAD")))
+		must(t, os.Remove(filepath.Join(g.w.Root, ".git/hooks/pre-commit")))
+		if n := g.commits(); n != "0" {
+			t.Fatalf("%s commits", n)
+		}
+		g.git("commit", "-q", "-m", "by hand", "--", "mine.md", "pulled.md")
+		_, errOut := g.ends("with an edit of the operator's", 1, "REFUSED deliver-hook-changed rc=1")
+		take := "git reset --soft " + g.head() + "^"
+		if !strings.Contains(errOut, "or you made that commit yourself") || !strings.Contains(errOut, "`"+take+"`") {
+			t.Error(errOut)
+		}
+		g.git(strings.Fields(take)[1:]...)
+		// The edit is staged now, and the refusal says how to take it out of the index.
+		if _, errOut = g.ends("taken back", 1, "REFUSED deliver-pull-writes-moved rc=1"); !strings.Contains(errOut, "`git restore --staged -- <path>`") {
+			t.Error(errOut)
+		}
+		g.git("restore", "--staged", "--", "mine.md")
+		g.ends("unstaged", 0, opened)
+	})
+
+	row("every file committed by hand, and the words of each stop followed", func(t *testing.T) {
+		g.hook("pre-commit", "mv .git/HEAD .git/HEAD.away; exit 1")
+		g.ends("not known", 2, "REFUSED deliver-commit rc=2")
+		must(t, os.Rename(filepath.Join(g.w.Root, ".git/HEAD.away"), filepath.Join(g.w.Root, ".git/HEAD")))
+		must(t, os.Remove(filepath.Join(g.w.Root, ".git/hooks/pre-commit")))
+		put(t, g.w.Root, "later.md", "made since\n")
+		g.git("add", "-A")
+		g.git("commit", "-q", "-m", "by hand")
+		g.ends("committed", 1, "REFUSED deliver-hook-changed rc=1")
+		g.git("reset", "--soft", g.head()+"^")
+		named := func(out string) (paths []string) {
+			for _, l := range strings.Split(out, "\n") {
+				if l, ok := strings.CutPrefix(l, "NOTE pull-writes-moved "); ok {
+					path, _, _ := strings.Cut(l, " recorded ")
+					paths = append(paths, path)
+				}
+			}
+			return paths
+		}
+		out, _ := g.ends("staged", 1, "REFUSED deliver-pull-writes-moved rc=1")
+		staged := named(out)
+		if !slices.Contains(staged, "later.md") || !slices.Contains(staged, "new.md") || !slices.Contains(staged, "mine.md") {
+			t.Fatalf("named %q", staged)
+		}
+		g.git(append([]string{"restore", "--staged", "--"}, staged...)...)
+		// Only what was made since the last step is still named, and that is moved out.
+		out, errOut := g.ends("unstaged", 1, "REFUSED deliver-pull-writes-moved rc=1")
+		if left := named(out); !slices.Equal(left, []string{"later.md"}) || !strings.Contains(errOut, "staged out of git's index, a new one too") {
+			t.Fatalf("still named %q: %s", left, errOut)
+		}
+		must(t, os.Rename(filepath.Join(g.w.Root, "later.md"), filepath.Join(t.TempDir(), "later.md")))
+		g.ends("moved out", 0, opened)
+		for _, p := range staged {
+			if _, err := os.Lstat(filepath.Join(g.w.Root, p)); p != "later.md" && err != nil {
+				t.Error(err)
+			}
+		}
+	})
+
+	// The line of each file says which way out is its own, and each is followed, staged or not.
+	for _, s := range []struct {
+		file, recorded, way string
+		staged              bool
+	}{
+		{"fresh.md", "none", "stash", false}, {"fresh.md", "none", "out", true},
+		{"theirs.md", "none", "stash", true}, {"theirs.md", "none", "gone", false},
+		{"pulled.md", "", "undo", true}, {"added.md", "", "undo", false}, {"mixed.md", "", "undo", false},
+		{"dropped.md", "-", "out", false},
+	} {
+		row(fmt.Sprintf("an edit since the last step, %s, %s, staged %v", s.file, s.way, s.staged), func(t *testing.T) {
+			put(t, g.w.Root, "theirs.md", "theirs\n")
+			put(t, g.w.Root, "dropped.md", "dropped\n")
+			g.git("add", "theirs.md", "dropped.md")
+			g.git("commit", "-qm", "more", "--", "theirs.md", "dropped.md")
+			at := filepath.Join(g.w.Root, s.file)
+			must(t, os.Remove(filepath.Join(g.w.Root, "dropped.md")))
+			g.records("mixed.md", "pulled.md", "added.md", pullDeliverLeft, "dropped.md")
+			was, err := os.ReadFile(at)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			put(t, g.w.Root, s.file, string(was)+"mine\n")
+			if s.way == "gone" {
+				must(t, os.Remove(at))
+			}
+			if s.staged {
+				g.git("add", "--", s.file)
+			}
+			out, errOut := g.ends("named", 1, "REFUSED deliver-pull-writes-moved rc=1")
+			want := s.recorded
+			if want == "" {
+				want = g.blob(string(was))
+			}
+			if !strings.Contains(out, "NOTE pull-writes-moved "+s.file+" recorded "+want+" now ") || !strings.Contains(errOut, "the pull wrote the file, and a stash or a commit would take") ||
+				!strings.Contains(errOut, "did not write it: stash it, `git stash push -u -- <path>`, or, if it is a new file that no commit holds, move it out") {
+				t.Fatalf("%s%s", out, errOut)
+			}
+			if s.staged {
+				g.git("restore", "--staged", "--", s.file)
+				g.ends("unstaged", 1, "REFUSED deliver-pull-writes-moved rc=1")
+			}
+			switch s.way {
+			case "stash", "gone":
+				g.git("stash", "push", "-u", "--", s.file)
+			case "undo":
+				put(t, g.w.Root, s.file, string(was))
+			default:
+				must(t, os.Rename(at, filepath.Join(t.TempDir(), "aside")))
+			}
+			g.ends("then", 0, opened)
+			if text := strings.ReplaceAll(string(was), pullText("OP"), pullText("P")); s.way == "undo" && g.git("show", "HEAD:"+s.file)+"\n" != text {
+				t.Error("the pull's own change is not in the update")
+			}
+		})
+	}
 
 	row("a file that was there and in no commit", func(t *testing.T) {
 		at := filepath.Join(g.w.Root, ".git/ai-dlc-pull/run-1-1/apply.out")

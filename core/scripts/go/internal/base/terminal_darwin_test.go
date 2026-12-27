@@ -396,10 +396,10 @@ func TestTerminal(t *testing.T) {
 		{name: "it had the terminal from a continue, and the interrupt key ends it", on: "behind", streams: "both", script: set + ready + "exec sleep 300", stops: "in front", types: "\x03", exit: 130, front: "the program"},
 		{name: "it needs the terminal, and the program cannot be stopped", on: "behind, never stopped", streams: "both", script: `trap 'echo x >> "$1/word"' CONT; ` + word, stays: true, sig: syscall.SIGTERM, exit: 143, front: "another"},
 		{name: "it needs the terminal, and another command has it", streams: "two", script: word, answer: "137", front: "the program"},
-		{name: "the program writes to a pager that has the terminal", on: "piped", streams: "both", script: where, answer: "0", front: "the program", where: "behind"},
-		{name: "the program writes to a pager, and it needs the terminal", on: "piped", streams: "both", script: word, stays: true, sig: syscall.SIGTERM, exit: 143, front: "the program"},
-		{name: "its output is kept", script: where + "echo kept", answer: "0 kept", front: "the program", where: "behind"},
-		{name: "its output is a pipe the verb made", streams: "pipe", script: where + "kill -INT $$", answer: "130", front: "the program", where: "behind"},
+		{name: "the program writes to a pager that has the terminal", on: "piped", streams: "both", script: where, answer: "0", front: "the program", where: "front"},
+		{name: "the program writes to a pager, and it needs the terminal", on: "piped", streams: "both", script: ready + word, types: "hello\n", answer: "0", front: "the program", word: "hello"},
+		{name: "its output is kept", script: where + "echo kept", answer: "0 kept", front: "the program", where: "front"},
+		{name: "its output is a pipe the verb made", streams: "pipe", script: where + "kill -INT $$", answer: "130", front: "the program", where: "front"},
 		{name: "one stream is a pipe, the other the terminal", streams: "pipe and terminal", script: where + set, answer: "0", front: "the program", where: "front"},
 		{name: "there is no terminal", on: "pipe", streams: "both", script: where + "exit 4", answer: "4", front: "no terminal", where: "behind"},
 	} {
@@ -722,5 +722,134 @@ func TestPassOn(t *testing.T) {
 		if got := diedOf(cmd.ProcessState); got != c.want {
 			t.Errorf("%s: it died of %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// A command that is lent no terminal, since the program's output goes elsewhere, is in the program's own group, as under a shell script:
+// it can ask on the terminal, and what is sent to the group ends the program as it ends the script. Each script was run under the
+// shell scripts the callers replace, and answered as here. One with a limit cannot ask, and is told so at once.
+func TestTerminalNotLent(t *testing.T) {
+	const (
+		ask   = `: > "$1/ready"; read -r a < /dev/tty; echo "got $a"; exit 5`
+		wait  = `: > "$1/ready"; exec sleep 60`
+		noted = `trap ': > "$1/told"' TERM; : > "$1/ready"; sleep 1; : > "$1/finished"; exit 3`
+		left  = `(trap '' INT; while kill -0 $$; do sleep .01; done; : > "$1/ready"; while kill -0 $PPID; do sleep .05; done) 2> /dev/null & exit 0`
+		keeps = `(trap '' INT; : > "$1/ready"; while kill -0 $PPID; do sleep .05; done) 2> /dev/null & exec sleep 60`
+		none  = `(: < /dev/tty) 2> /dev/null || echo none; exit 5`
+	)
+	for _, row := range []struct {
+		name   string
+		group  GroupSignals
+		how    string // as in TestGroupSignals
+		script string
+		typed  string         // once the command is ready
+		again  bool           // typed until the program ends, for a key before it has seen the command's end is the command's
+		sig    syscall.Signal // to the program alone, once the command is ready
+		exit   int
+		heard  string // "": the verb heard nothing
+		left   string // the files there at the end, of told and finished
+	}{
+		{name: "asks", script: ask, typed: "answer\n", heard: `5 "got answer\n"`},
+		{name: "asks, shared", group: GroupShared, script: ask, typed: "answer\n", heard: `5 "got answer\n"`},
+		{name: "asks, output file", how: "output file", script: ask, typed: "answer\n", heard: `5 "got answer\n"`},
+		{name: "asks, to its output's end", how: "to its output's end", script: ask, typed: "answer\n", heard: `5 "got answer\n"`},
+		{name: "asks unseen", script: "stty -echo < /dev/tty && " + ask, typed: "answer\n", heard: `5 "got answer\n"`},
+		{name: "no question", group: GroupShared, script: "echo said; exit 3", heard: `3 "said\n"`},
+
+		{name: "interrupt key", group: GroupShared, script: ask, typed: "\x03", exit: 130},
+		{name: "interrupt key, caught", group: GroupShared, script: "trap 'exit 7' INT; " + ask, typed: "\x03", heard: `7 ""`},
+		{name: "interrupt key, caught, and told too", group: GroupSharedINT, script: "trap 'exit 7' INT; " + ask, typed: "\x03", exit: 130},
+		{name: "interrupt key, caught, apart", script: "trap 'exit 7' INT; " + ask, typed: "\x03", exit: 130},
+		{name: "interrupt key, a child keeps the output", group: GroupShared, how: "to its output's end", script: keeps, typed: "\x03", exit: 130},
+		{name: "interrupt key, a child has the output", group: GroupShared, how: "to its output's end", script: left, typed: "\x03", again: true, exit: 130},
+		{name: "interrupt key, a child has the output, for the grace", group: GroupShared, script: left, typed: "\x03", again: true, exit: 130},
+		{name: "quit key", group: GroupShared, script: "ulimit -c 0; " + ask, typed: "\x1c", exit: 131},
+
+		{name: "TERM", group: GroupShared, script: "trap '' TERM; kill 0; exit 3", exit: 143},
+		{name: "TERM, apart", script: "trap '' TERM; kill 0; exit 3", exit: 143},
+		{name: "HUP", group: GroupShared, script: "trap '' HUP; kill -HUP 0; exit 3", exit: 129},
+		{name: "USR1", group: GroupShared, script: "trap '' USR1; kill -USR1 0; exit 3", exit: 128 + int(syscall.SIGUSR1)},
+		{name: "ABRT", group: GroupShared, script: "trap '' ABRT; kill -ABRT 0; exit 3", exit: 134},
+		{name: "ABRT, apart", script: "trap '' ABRT; kill -ABRT 0; exit 3", exit: 134}, // of which the watcher alone tells
+		{name: "INT", group: GroupShared, script: "kill -INT 0; exit 3", exit: 130},
+		{name: "INT, ignored", group: GroupShared, script: "trap '' INT; kill -INT 0; exit 3", heard: `3 ""`},
+		{name: "INT, as an exit of its own", group: GroupShared, script: "trap '' INT; kill -INT 0; exit 130", exit: 130},
+		{name: "INT, ignored, then TERM", group: GroupShared, script: "trap '' INT TERM; kill -INT 0; kill 0; exit 3", exit: 143},
+		{name: "itself alone, TERM", group: GroupShared, script: "kill $$; exit 3", heard: `143 ""`},
+		{name: "a child, to its output's end", group: GroupShared, how: "to its output's end",
+			script: `(while kill -0 $$ 2>/dev/null; do sleep .01; done; kill -ABRT 0) & exit 3`, exit: 134},
+
+		{name: "TERM to the program", group: GroupShared, script: wait, sig: syscall.SIGTERM, exit: 143},
+		{name: "HUP to the program", script: wait, sig: syscall.SIGHUP, exit: 129},
+		{name: "TERM to the program, told", group: GroupShared, script: noted, sig: syscall.SIGTERM, exit: 143, left: "told finished"},
+		{name: "TERM to the program, outlasted", group: GroupSharedINT, how: "outlast", script: noted, sig: syscall.SIGTERM, exit: 143, left: "finished"},
+		{name: "INT to the program, outlasted", group: GroupSharedINT, how: "outlast", script: noted, sig: syscall.SIGINT, exit: 130, left: "finished"},
+		{name: "HUP to the program, not outlasted", group: GroupSharedINT, how: "outlast", script: noted, sig: syscall.SIGHUP, exit: 129, left: "told finished"},
+
+		{name: "a limit", how: "a limit far off", script: none, heard: `5 "none\n"`},
+		{name: "a limit, shared", group: GroupShared, how: "a limit far off", script: none, heard: `5 "none\n"`},
+		{name: "own group", group: GroupShared, how: "own group", script: none, heard: `5 "none\n"`},
+		{name: "own group, TERM", group: GroupShared, how: "own group", script: "trap '' TERM; kill 0; exit 3", exit: 143},
+		{name: "own group, TERM to the program", group: GroupShared, how: "own group", sig: syscall.SIGTERM, exit: 143, left: "told", // by its child
+			script: `(trap ': > "$1/told"; exit' TERM; : > "$1/ready"; while :; do sleep .01; done) & wait`},
+		{name: "exit function", how: "exit function", script: none, heard: `5 "none\n"`},
+		{name: "a stopped watcher", group: GroupShared, heard: `3 ""`,
+			script: `for p in $(ps -axo pid=,ppid= | awk -v of=$PPID -v me=$$ '$2 == of && $1 != me { print $1 }'); do kill -STOP $p; done; exit 3`},
+		{name: "a watcher that does not answer", group: GroupShared, how: "no answer", script: "exit 3", heard: "refused"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			program := filepath.Join(dir, "program")
+			if err := os.Symlink(os.Args[0], program); err != nil {
+				t.Fatal(err)
+			}
+			ours, theirs := pseudoTerminal(t)
+			cmd := exec.Command(program)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "AI_DLC_PROJECT_ROOT="+dir, "AI_DLC_GROUP_CHILD="+dir, "AI_DLC_GROUP_SCRIPT="+row.script, "AI_DLC_GROUP_HOW="+row.how,
+				"AI_DLC_GROUP_SIGNALS="+strconv.Itoa(int(row.group)))
+			var said strings.Builder
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = theirs, &said, &said
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			theirs.Close()
+			go io.Copy(io.Discard, ours)
+			defer time.AfterFunc(time.Minute, func() { cmd.Process.Kill() }).Stop()
+			ended := make(chan error, 1)
+			go func() { ended <- cmd.Wait() }()
+			there := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
+			for sent := row.sig == 0 && row.typed == ""; !sent && len(ended) == 0; time.Sleep(5 * time.Millisecond) {
+				if sent = there("ready"); sent && row.sig != 0 {
+					cmd.Process.Signal(row.sig)
+				} else if sent {
+					io.WriteString(ours, row.typed)
+					sent = !row.again
+				}
+			}
+			<-ended
+			b, _ := os.ReadFile(filepath.Join(dir, "heard"))
+			heard := string(b)
+			if row.heard == "refused" && strings.Contains(heard, "sh was not started: this program could not start itself to watch over it") {
+				heard = "refused"
+			}
+			if got := cmd.ProcessState.ExitCode(); got != row.exit || heard != row.heard {
+				t.Errorf("exit %d, heard %q; want %d, %q (%s)", got, heard, row.exit, row.heard, said.String())
+			}
+			if !there("undone") {
+				t.Error("the exit functions did not run")
+			}
+			var left []string
+			for _, name := range []string{"told", "finished"} {
+				if there(name) {
+					left = append(left, name)
+				}
+			}
+			if got := strings.Join(left, " "); got != row.left {
+				t.Errorf("left %q, want %q", got, row.left)
+			}
+		})
 	}
 }

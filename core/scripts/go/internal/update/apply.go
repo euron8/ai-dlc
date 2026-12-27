@@ -38,8 +38,9 @@ const (
 	ApplyClear          = "clear"             // the classify check was made; Checks holds its answers
 )
 
-// ApplyAsk is one question the operator owes an answer to.
-type ApplyAsk struct{ Family, Path, Digest string }
+// ApplyAsk is one question the operator owes an answer to. old is where the file stands when a layout moved core's files since;
+// Path then names the place in core of today.
+type ApplyAsk struct{ Family, Path, Digest, old string }
 
 // ApplyReport is what a stage of the pull did.
 type ApplyReport struct {

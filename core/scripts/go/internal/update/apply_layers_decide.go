@@ -13,7 +13,6 @@ const (
 	applyNextApply  = "pull apply"
 	applyNextFinish = "pull finish"
 	applyNextMerge  = "pull merge"
-	applyNextRecord = "pull record"
 )
 
 // The layer statuses that give work. Every other one is in the report alone.
@@ -27,11 +26,21 @@ const (
 const applyLayersRel = ".claude/skills/ai-dlc/"
 
 // applyForms is the two commits as the caller named them, for the commands that rows print.
-type applyForms struct{ Base, Theirs string }
+type applyForms struct {
+	Base, Theirs string
+	Carried      bool // this pull carries the machinery slice, which its apply and its finish are told by a flag
+}
+
+// applyCarriedHint follows the finish or the apply of a pull where nothing says whether that pull was carried.
+const applyCarriedHint = " (with " + pullCarriedFlag + ", if the pull was applied with it)"
 
 // next is a form of the pull, whole.
 func (r applyForms) next(form string, more ...string) string {
-	return "`" + NextStep(form, append([]string{r.Base, r.Theirs}, more...)...) + "`"
+	args := append([]string{r.Base, r.Theirs}, more...)
+	if r.Carried && (form == applyNextApply || form == applyNextFinish) {
+		args = append([]string{pullCarriedFlag}, args...)
+	}
+	return "`" + NextStep(form, args...) + "`"
 }
 
 // applyLayerRows is the work that the project's overrides and extensions owe.

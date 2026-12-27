@@ -88,7 +88,7 @@ func (a *applyPull) bring() (ApplyReport, error) {
 	if err != nil {
 		return a.fail(err)
 	}
-	rows, decisions, err := applyDeriveRun(a.w, a.refs, in, joined)
+	rows, decisions, err := applyDeriveRun(a.w, a.refs, in, joined, a.req.Carried)
 	a.rep.Rows, a.rep.Decisions = append(a.rep.Rows, rows...), append(a.rep.Decisions, decisions...)
 	if err != nil {
 		return a.fail(err)

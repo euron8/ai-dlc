@@ -215,8 +215,10 @@ func (d *pullDelivery) commit() error {
 		}
 	}
 	if done.Commit == "" && failed != nil {
-		if err := d.W.FS.Remove(d.commitFile()); err != nil { // a commit the operator makes by hand is not to be taken for this one
-			failed = errors.Join(failed, err)
+		if !done.Unsure { // a commit the operator makes by hand is not to be taken for this one
+			if err := d.W.FS.Remove(d.commitFile()); err != nil {
+				failed = errors.Join(failed, err)
+			}
 		}
 		return pullUnknown("deliver-commit", failed)
 	}
@@ -227,7 +229,7 @@ func (d *pullDelivery) commit() error {
 	if done.Commit != "" {
 		if err := d.stillHooked(); err != nil {
 			if failed != nil {
-				fmt.Fprintf(d.W.Stderr, "pull: the project's index was not settled after the commit: %v\n", failed)
+				fmt.Fprintf(d.W.Stderr, "pull: not all that follows the commit was done: %v\n", failed)
 			}
 			return err
 		}
@@ -241,7 +243,7 @@ func (d *pullDelivery) commit() error {
 		}
 	}
 	if failed != nil {
-		return pullUnknown("deliver-index-reset", fmt.Errorf("the update is committed, and the project's index could not be settled after it. Run deliver again: %w", failed))
+		return pullUnknown("deliver-index-reset", fmt.Errorf("the update is committed, and not all that follows the commit was done. Run deliver again: %w", failed))
 	}
 	d.delivered()
 	return nil
@@ -483,6 +485,7 @@ func (d *pullDelivery) publish() base.Result {
 	case push.Err != nil:
 		return d.stop(pullUnknown("deliver-push", fmt.Errorf("the update is committed, and the push did not run. Run deliver again: %w", push.Err)), "")
 	case push.Exit != 0:
+		fmt.Fprintf(d.W.Stderr, "pull: git push ended with %d; what it and the hook said is in %s\n", push.Exit, log)
 		return d.pending("DECIDE push-red "+log, "push-red")
 	}
 

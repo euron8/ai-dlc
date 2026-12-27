@@ -12,7 +12,7 @@ import (
 // applyDeriveRun has the incoming release compare the project's recorded derivations before and after the pull, and
 // turns its answer into rows and decisions. It is called once every core file is written. A project without a state
 // directory has none and gets no row. An error leaves the project unread; a comparison that failed is a row.
-func applyDeriveRun(w base.World, r ClassifyRefs, in Incoming, joined ClassifyJoined) (rows []ApplyRow, decisions []ApplyDecision, err error) {
+func applyDeriveRun(w base.World, r ClassifyRefs, in Incoming, joined ClassifyJoined, carried bool) (rows []ApplyRow, decisions []ApplyDecision, err error) {
 	info, present, err := r.Proj.Stat(record.OutputName)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s cannot be looked at: %w", record.OutputName, err)
@@ -20,7 +20,7 @@ func applyDeriveRun(w base.World, r ClassifyRefs, in Incoming, joined ClassifyJo
 	if !present || !info.IsDir {
 		return nil, nil, nil
 	}
-	ask := applyDeriveAsk{Root: r.Proj.Root(), Base: r.Base, Theirs: r.Theirs}
+	ask := applyDeriveAsk{Root: r.Proj.Root(), Base: r.Base, Theirs: r.Theirs, Carried: carried}
 	if ask.Dist, err = base.PhysicalPath(w.FS, w.Cwd, r.Dist.Dir()); err != nil {
 		return nil, nil, fmt.Errorf("the releases' directory cannot be named: %w", err)
 	}

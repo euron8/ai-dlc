@@ -122,7 +122,7 @@ func (d *pullDelivery) ready() (err error) {
 		return pullUnknown("deliver-marker", err)
 	}
 	if unfinished {
-		return pullNo("deliver-pull-unfinished", "this pull has not finished: %s comes first. Nothing was written.", NextStep(PullFinishVerb, d.pair.from, d.pair.theirs))
+		return pullNo("deliver-pull-unfinished", "this pull has not finished: %s comes first. Nothing was written.", NextStep(PullFinishVerb, d.pair.from, d.pair.theirs)+applyCarriedHint)
 	}
 	if d.kept, err = pullKeptRead(w, d.GitDir); err != nil {
 		return pullUnknown("deliver-records", err)

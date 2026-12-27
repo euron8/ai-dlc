@@ -205,6 +205,9 @@ func applyTimedReply(reply string) (verb string, ok bool) {
 // applyDropFamily is the question whether a file the release dropped goes.
 const applyDropFamily = "delete-consumer-modified"
 
+// applyUnknownFamily is the question whether a file goes that stands where a layout before kept core's and that no release shipped.
+const applyUnknownFamily = "orphaned-unknown"
+
 // applyDropCore is the core file that an install puts at rel. Any other place, one of an older layout too, is its own
 // name: two copies of one core file are two questions.
 func applyDropCore(rel string, cores []string) string {

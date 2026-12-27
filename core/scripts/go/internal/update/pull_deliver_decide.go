@@ -265,6 +265,6 @@ func pullHookedWords(pair pullPair, whole []string, r pullHooked, left []string)
 		}
 		others = "run " + NextStep(PullRecordVerb, append([]string{pair.from, pair.theirs, "--"}, r.Others...)...) + " , which takes these files as they are on disk now, what the hook made or changed and any edit you made since (" + strings.Join(names, ", ") + "; look at each first), and then "
 	}
-	return "a commit hook of this project put your own edit to each file above into the update's commit " + r.Commit + ". Nothing was pushed, and nothing will be while that commit is in the branch. " +
-		"To keep the edits out: stop the hook from adding those files, take the commit back with `git reset --soft " + r.Commit + "^` (the files and what you had staged of them stay as they are), and " + others + "run " + pullDeliverAgain(pair, whole) + " . To let the edits into the update, run " + pullDeliverAgain(pair, whole, left...) + " ."
+	return "the commit " + r.Commit + " holds this update and your own edit to each file above: a commit hook of this project put it there, or you made that commit yourself. Nothing was pushed, and nothing will be while that commit is in the branch. " +
+		"To keep the edits out: stop the hook, if one did it, from adding those files, take the commit back with `git reset --soft " + r.Commit + "^` (the files and what you had staged of them stay as they are), and " + others + "run " + pullDeliverAgain(pair, whole) + " . To let the edits into the update, run " + pullDeliverAgain(pair, whole, left...) + " ."
 }

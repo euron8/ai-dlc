@@ -73,7 +73,7 @@ func applyUnapplied(files []applyFile, refs applyForms, restore func(applyFile) 
 
 // applyOpenLeft is a row for each thing the apply left open. wait is the ask of each dropped file that still
 // stands and that no answer keeps.
-func applyOpenLeft(open []applyMarkerOpen, wait map[string]string, refs applyForms) (rows []ApplyRow) {
+func applyOpenLeft(open []applyMarkerOpen, wait map[string]applyWait, refs applyForms) (rows []ApplyRow) {
 	apply, finish := refs.next(applyNextApply), refs.next(applyNextFinish)
 	drop := func(line string) string {
 		return fmt.Sprintf("take the line `%s%s` out of %s", applyMarkerOpens, line, applyMarkerRel)
@@ -85,9 +85,9 @@ func applyOpenLeft(open []applyMarkerOpen, wait map[string]string, refs applyFor
 		case o.Word == applyOpenDerive:
 			rows = append(rows, applyRowOf(ApplyWorklist, "finish-derivations-unmeasured", applyMarkerRel, "whether this pull broke a recorded derivation was not measured. Put right what the apply named and run %s again, which measures them; where that cannot be done, judge them by hand and %s. Then run %s",
 				apply, drop(o.Word), finish))
-		case wait[o.Path] != "":
-			rows = append(rows, applyRowOf(ApplyWorklist, "finish-deletion-open", o.Path, "the release dropped this file and the pull left it, for it is not the engine's own copy or git would not remove it. Delete it: `rm -- %s`; or, to keep it as the project's own, record an answer that opens with `Keep` to a question that holds %s (one given before the file was last committed held another), or %s. Then run %s",
-				nextQuote(o.Path), wait[o.Path], drop(o.Word+"<TAB>"+o.Path), finish))
+		case wait[o.Path].Digest != "":
+			rows = append(rows, applyRowOf(ApplyWorklist, "finish-deletion-open", o.Path, "the release dropped this file and the pull left it, for it is not the engine's own copy or git would not remove it. %s; or, to keep it as the project's own, record an answer that opens with `Keep` to a question that holds %s (one given before the file was last committed held another), or %s. Then run %s",
+				applyAway(o.Path, wait[o.Path].Unsaved), wait[o.Path].Digest, drop(o.Word+"<TAB>"+o.Path), finish))
 		}
 	}
 	return rows
@@ -105,4 +105,19 @@ func applyLabelsLeft(hits []ClassifyHit, label string) (rows []ApplyRow) {
 		rows = append(rows, r)
 	}
 	return rows
+}
+
+// applyWait is a file that stands and holds the stamp: the question its answer goes to, and whether it is another than
+// the last commit's.
+type applyWait struct {
+	Digest  string
+	Unsaved bool
+}
+
+// applyAway is how the operator takes a file away. No command that deletes is printed for what no commit holds.
+func applyAway(rel string, unsaved bool) string {
+	if unsaved {
+		return "What stands there now is not the last commit's copy of it, so deleting it could lose work: to give the file up, move it out of the project"
+	}
+	return "Delete it: `rm -- " + nextQuote(rel) + "`"
 }

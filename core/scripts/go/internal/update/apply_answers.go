@@ -56,11 +56,7 @@ func applyAnsweredBy(w base.World, a ApplyAsk, label string) (string, error) {
 		return "", fmt.Errorf("the timed decision %s could not be checked, so whether it released this ask cannot be told: %s", t.ID, base.ShownName(said))
 	}
 	if verb == applyPullDelete && !t.NoUndo {
-		at, placed := base.MapToInstalled(a.Path) // a question may name the file as core does
-		if !placed {
-			return "", nil
-		}
-		if back, err := applyGivenBack(w, at); err != nil || !back {
+		if back, err := applyGivenBack(w, a.place()); err != nil || !back {
 			return "", err
 		}
 	}

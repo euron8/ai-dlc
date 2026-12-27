@@ -33,7 +33,7 @@ func pullRecord(w base.World, args []string, artifacts pullArtifacts) base.Resul
 		return pullRefuse(w, "record marker", 2, err)
 	}
 	if unfinished {
-		return pullRefuse(w, "record-pull-unfinished", 1, errors.New("this pull has not finished: "+NextStep(PullFinishVerb, pair.from, pair.theirs)+" comes first. Nothing was written."))
+		return pullRefuse(w, "record-pull-unfinished", 1, errors.New("this pull has not finished: "+NextStep(PullFinishVerb, pair.from, pair.theirs)+applyCarriedHint+" comes first. Nothing was written."))
 	}
 	kept, err := pullKeptRead(w, r.GitDir)
 	if err != nil {

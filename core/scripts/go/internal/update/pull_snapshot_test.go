@@ -161,7 +161,7 @@ func TestPullSnapshotTake(t *testing.T) {
 		t.Errorf("unfinished: %+v %v", stop, err)
 	}
 	pullTestFiles(t, w, w.Root, map[string]string{".git/" + reportRecordName: reportRecordText(ReportRecord{BaseCommit: t1, TheirsCommit: t2, Region: "r"})})
-	if _, err = take(t3, ""); !errors.As(err, &stop) || !strings.Contains(stop.Told, NextStep(PullFinishVerb, t1, t2)+", then "+NextStep(PullDeliverVerb, t1, t2)) {
+	if _, err = take(t3, ""); !errors.As(err, &stop) || !strings.Contains(stop.Told, NextStep(PullFinishVerb, t1, t2)+applyCarriedHint+", then "+NextStep(PullDeliverVerb, t1, t2)) {
 		t.Errorf("unfinished, its base known: %v", err)
 	}
 	pullTestFiles(t, w, w.Root, map[string]string{".git/" + reportRecordName: reportRecordText(ReportRecord{BaseCommit: t1, TheirsCommit: t1, Region: "r"})})

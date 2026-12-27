@@ -257,7 +257,7 @@ func TestPullApplyAgain(t *testing.T) {
 		apply(0)
 		p, _, err := pullProject(k.w)
 		must(t, err)
-		finish, deliver := NextStep(PullFinishVerb, k.r.Base, k.r.Theirs), NextStep(PullDeliverVerb, k.r.Base, k.r.Theirs)
+		finish, deliver := NextStep(PullFinishVerb, k.r.Base, k.r.Theirs)+applyCarriedHint, NextStep(PullDeliverVerb, k.r.Base, k.r.Theirs)
 		if got := pullFinishThat(p, k.r.Theirs); got != finish+", then "+deliver {
 			t.Error("applied:", got)
 		}

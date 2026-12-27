@@ -408,3 +408,74 @@ func TestCloneRefusesAColon(t *testing.T) {
 		t.Errorf("an upstream beside the project: %+v %v", got, err)
 	}
 }
+
+// A command that cannot be started is told as that, whichever it is: nothing is said of the clone, no other command is
+// run after it, and the clone stays as it was. A time limit is another matter: that command did run.
+func TestCloneCommandNotStarted(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t, basetest.Installed())
+	u := newUpstream(t, w)
+	git(t, w, w.Root, "config", "core.sshCommand", "my-ssh")
+	why := errors.New("resource temporarily unavailable")
+	at := cloneIn(w.Root)
+	for _, row := range []struct {
+		name   string
+		theirs string
+		first  bool // no clone yet
+		calls  int  // at least
+	}{
+		{"main", "", false, 10}, {"a tag", "v1", false, 12}, {"a branch", "side", false, 12}, {"an id to fetch", u.loose, false, 12},
+		{"the start of an id", u.main[:9], false, 10}, {"a commit before main", "main~1", false, 11}, {"the first clone", "", true, 9},
+	} {
+		for i := 1; ; i++ {
+			must(t, os.RemoveAll(at))
+			spec := CloneSpec{Project: w.Root, Upstream: u.url}
+			if !row.first {
+				_, err := CloneFetch(w, spec)
+				must(t, err)
+			}
+			spec.Theirs = row.theirs
+			n, after, hit := 0, 0, ""
+			x := w
+			x.Run = func(c base.Cmd) base.Out {
+				if hit != "" && c.Argv[0] != "rm" {
+					after++
+				}
+				if n++; n == i {
+					hit = c.Argv[0]
+					return base.Out{Exit: -1, Err: why}
+				}
+				return w.Run(c)
+			}
+			got, err := CloneFetch(x, spec)
+			if hit == "" {
+				if err != nil || i <= row.calls {
+					t.Errorf("%s: with every command started, %d calls: %v", row.name, i-1, err)
+				}
+				break
+			}
+			var stop *CloneStop
+			if !errors.As(err, &stop) || !strings.HasPrefix(stop.Cause, hit+" could not be started") || !strings.Contains(stop.Cause, why.Error()) || stop.Remedy != "run this again" || got.Dir != "" || after != 0 {
+				t.Errorf("%s, call %d: %+v, %v; %d commands after it", row.name, i, got, err, after)
+			}
+			if _, err := os.Lstat(at); !row.first && err != nil {
+				t.Errorf("%s, call %d: the clone is gone: %v", row.name, i, err)
+			}
+		}
+	}
+	slow := w
+	slow.Run = func(c base.Cmd) base.Out {
+		if c.Timeout > 0 {
+			return base.Out{Exit: -1, Err: base.ErrTimeout}
+		}
+		return w.Run(c)
+	}
+	if _, err := CloneFetch(slow, CloneSpec{Project: w.Root, Upstream: u.url}); err == nil || !strings.Contains(err.Error(), "can be reached") {
+		t.Errorf("a time limit: %v", err)
+	}
+	none := w
+	none.Run = func(base.Cmd) base.Out { return base.Out{Exit: -1, Err: why} }
+	if dir, present, err := CloneFind(none, w.Root); err == nil || !strings.Contains(err.Error(), "git could not be started") || present || dir != "" {
+		t.Errorf("CloneFind: %q %v %v", dir, present, err)
+	}
+}

@@ -118,7 +118,7 @@ func (p applyAfterPull) record() string {
 func (p applyAfterPull) then() string {
 	gates := applyRun(ApplyGatesVerb, p.refs()...)
 	if p.InFlight {
-		return "then run " + gates + " again, then " + applyRun("pull finish", p.Base, p.Theirs) + " (with --carried-machinery-slice, if the pull was applied with it)"
+		return "then run " + gates + " again, then " + applyRun("pull finish", p.Base, p.Theirs) + applyCarriedHint
 	}
 	return "then run " + gates + " again; this pull is stamped already, so no stamp is owed"
 }

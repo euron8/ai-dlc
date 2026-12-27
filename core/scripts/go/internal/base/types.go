@@ -80,6 +80,13 @@ type Cmd struct {
 	// does a quit key or a hangup it survives, once it has ended; one that is stopped stops this process's group too,
 	// also when this process is in the background and the command needs the terminal, and gets it when this process is
 	// continued in front. One with an Idle is never in front: its output passes through this process.
+	//
+	// A command that is given no terminal so, while this process has one, runs in this process's own group, as under a shell script: it
+	// can ask on /dev/tty and through a stream that is the terminal, and it shares the keyboard with a pager that reads
+	// this process's output. A signal to that group, the keys' too, ends this process once the command has ended, but an INT with
+	// GroupShared only as said there, while the command itself runs. With a Timeout, an Idle or OwnGroup, or started by an exit function, it is kept from the
+	// terminal instead: opening /dev/tty fails. Do not give such a command the terminal as a stream: it could still read it and
+	// change its settings, and the limit would leave them so.
 	Stdout, Stderr io.Writer
 	// OutputFile "": none. Set, the file of that name is made, or emptied, and the command writes both its
 	// streams straight into it, in the order written; its input is empty and Out holds no output. Run returns
@@ -99,10 +106,16 @@ type Cmd struct {
 	// with OutputFile or Idle.
 	ToOutputEnd bool
 	// Group says what a signal that the command, or something it started, sends to the command's whole group does to
-	// this process, which is not in that group. Not with Idle.
+	// this process. Not with Idle.
 	// Apart from it, and with every value: a command that has the terminal and dies of INT, QUIT or HUP ends this process by
 	// that signal, also when it was sent to the command alone.
 	Group GroupSignals
+	// Outlast true: where the command is in this process's own group, a TERM or an INT to this process does not stop it. The process
+	// waits for the command's own end, however late, before its exit functions run and it ends as that signal does.
+	Outlast bool
+	// OwnGroup true: with a terminal it is not lent, the command is started as one with a limit is, in a group of its own and kept from
+	// the terminal, so that a signal to this process ends everything in that group, and a question fails at once.
+	OwnGroup bool
 }
 
 // GroupSignals is Cmd.Group. A shell script is in the group of the commands it runs, so a command that signals its group
@@ -114,8 +127,9 @@ const (
 	GroupApart GroupSignals = iota
 	// GroupShared: such a signal ends this process as it ends a shell script that waits for the command, once the
 	// command has ended: every signal that ends a process by default, INT only when the command died of it. Until
-	// then is until the command itself has ended, and with ToOutputEnd until its output has. A signal sent to the command
-	// alone, to a group it made for itself (timeout does), and the TERM and KILL of a Timeout, are none.
+	// then is until the command itself has ended, and with ToOutputEnd until its output has. INT, for a command in this
+	// process's own group, is judged when the command itself ends: a later one ends this process at once. A signal
+	// sent to the command alone, to a group it made for itself (timeout does), and the TERM and KILL of a Timeout, are none.
 	GroupShared
 	// GroupSharedINT: as GroupShared, and INT also when the command survives it. So does
 	// a script that waits for the command's output, or that has a trap for INT which ends it.
