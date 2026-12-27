@@ -280,7 +280,7 @@ func TestPullBmadDecide(t *testing.T) {
 }
 
 func TestPullMovedWords(t *testing.T) {
-	record, finish := NextStep(PullRecordVerb, "b", "t", "--", "a b", "c"), NextStep(PullFinishVerb, "b", "t")
+	record, finish := NextStep(PullRecordVerb, "b", "t", "--", "a b", "c"), NextStep(PullFinishVerb, "b", "t")+applyCarriedHint
 	d, a := pullMovedWords("deliver", "b", "t", "AGAIN", []string{"a b", "c"}), pullMovedWords("apply", "b", "t", "AGAIN", []string{"a b", "c"})
 	if !strings.Contains(d, record+" . Then run AGAIN.") || strings.Contains(d, finish) || !strings.HasPrefix(d, "2 file(s) ") {
 		t.Error(d)

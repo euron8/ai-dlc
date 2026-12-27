@@ -104,6 +104,30 @@ func (c *cloneRepo) place(u string) (string, error) {
 	return strings.TrimSuffix(u, ".git"), nil
 }
 
+// cloneStarted hands on w with its commands watched, for one question to the clone, and the end of that question. After a
+// command that could not be started no other is run but the removal of what this program made, and the end is that
+// command and its reason, whatever the callers in between made of it. A time limit is a command that did start.
+func cloneStarted(w base.World) (base.World, func(error) error) {
+	var stop *CloneStop
+	run := w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		if stop != nil && c.Argv[0] != "rm" {
+			return base.Out{Exit: -1, Err: stop}
+		}
+		out := run(c)
+		if out.Err != nil && stop == nil && !errors.Is(out.Err, base.ErrTimeout) && !errors.Is(out.Err, base.ErrIdle) {
+			stop = &CloneStop{c.Argv[0] + " could not be started, so nothing was found out about the clone: " + out.Err.Error(), "run this again"}
+		}
+		return out
+	}
+	return w, func(err error) error {
+		if stop != nil {
+			return stop
+		}
+		return err
+	}
+}
+
 // cloneAt finds where the project keeps its clone.
 func cloneAt(w base.World, project string) (*cloneRepo, error) {
 	p, err := ProjOpen(w, project)
@@ -331,7 +355,13 @@ func (c *cloneRepo) pin(id string) error {
 // CloneFetch makes the project's private clone of upstream, or brings its main to where upstream's is, and resolves the
 // refs. The clone's HEAD is its main, so a commit is on upstream's main when it is HEAD or older. Upstream is always asked;
 // CloneFind is for a form that must not ask it.
-func CloneFetch(w base.World, s CloneSpec) (CloneRelease, error) {
+func CloneFetch(w base.World, s CloneSpec) (rel CloneRelease, err error) {
+	w, end := cloneStarted(w)
+	defer func() {
+		if err = end(err); err != nil {
+			rel = CloneRelease{}
+		}
+	}()
 	if s.Upstream == "" || strings.HasPrefix(s.Upstream, "-") || strings.ContainsAny(s.Upstream, "\n\x00") {
 		return CloneRelease{}, &CloneStop{"the stamp's upstream names no repository", "say which address or directory the release is cloned from"}
 	}
@@ -397,6 +427,12 @@ func (c *cloneRepo) release(s CloneSpec) (CloneRelease, error) {
 // CloneFind is the project's private clone as it stands: nothing is fetched and nothing is made. Not
 // present: the project has none yet.
 func CloneFind(w base.World, project string) (dir string, present bool, err error) {
+	w, end := cloneStarted(w)
+	defer func() {
+		if err = end(err); err != nil {
+			dir, present = "", false
+		}
+	}()
 	c, err := cloneAt(w, project)
 	if err != nil {
 		return "", false, err

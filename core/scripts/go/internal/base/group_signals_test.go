@@ -43,10 +43,18 @@ func groupChild(dir string) {
 		c.Env = []string{"A=b\x00c"}
 	case "timeout":
 		c.Timeout = 100 * time.Millisecond
+	case "outlast":
+		c.Outlast = true
+	case "own group":
+		c.OwnGroup = true
 	}
+	limited := os.Getenv("AI_DLC_GROUP_HOW") == "a limit far off"
 	termGraceNanos.Store(int64(time.Hour)) // no verdict hangs on something being done in time
 	if c.Timeout > 0 || os.Getenv("AI_DLC_GROUP_HOW") == "short grace" {
 		termGraceNanos.Store(int64(100 * time.Millisecond)) // both what ends within it and what does not is a timeout
+	}
+	if limited {
+		c.Timeout = time.Hour
 	}
 	read := &readAloud{file: at("read")}
 	if os.Getenv("AI_DLC_GROUP_HOW") == "short grace" {
@@ -59,6 +67,13 @@ func groupChild(dir string) {
 			self, _ := os.Readlink(at("program"))
 			os.Remove(at("program"))
 			os.WriteFile(at("program"), []byte(fmt.Sprintf("#!/bin/bash\n[ $# -gt 1 ] && exec -a '%s' '%s' \"$@\"\nexec wc\n", gateName, self)), 0o755)
+		}
+		if os.Getenv("AI_DLC_GROUP_HOW") == "exit function" {
+			w.AtExit(func(w World) {
+				out := w.Run(c)
+				os.WriteFile(at("heard"), []byte(fmt.Sprintf("%d %q", out.Exit, out.Stdout)), 0o644)
+			})
+			return Result{}
 		}
 		out := w.Run(c)
 		said := string(out.Stdout) + read.got.String()

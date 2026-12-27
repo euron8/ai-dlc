@@ -1,6 +1,8 @@
 package update
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -141,23 +143,144 @@ func (a *applyPull) dropped(open []applyMarkerOpen) (out []ApplyDropped, err err
 
 // dropDigest is KeyDigest, and in a project with no commit yet that of a file that is not committed.
 func (a *applyPull) dropDigest(rel, row string) (string, error) {
-	head := applyGit(a.w, "rev-parse", "-q", "--verify", "HEAD^{commit}")
-	if head.Err == nil && head.Exit == 1 {
+	if a.noCommit() {
 		return keyRowDigest(row, a.refs.Theirs, "-"), nil
 	}
 	return KeyDigest(a.refs.Dist, a.refs.Theirs, a.refs.Proj, rel, row)
 }
 
+// noCommit says that the project has no commit yet; a git that fails does not say it.
+func (a *applyPull) noCommit() bool {
+	head := applyGit(a.w, "rev-parse", "-q", "--verify", "HEAD^{commit}")
+	return head.Err == nil && head.Exit == 1
+}
+
+// unsaved says whether what stands at rel is another than the last commit's plain file there, byte for byte.
+func (a *applyPull) unsaved(rel string) (bool, error) {
+	info, _, err := a.refs.Proj.Lstat(rel)
+	if err != nil || !info.IsRegular || a.noCommit() {
+		return true, err
+	}
+	was, _, err := a.refs.Proj.Head(rel)
+	if err != nil {
+		return true, err
+	}
+	now, _, err := a.refs.Proj.Hash(rel)
+	return now != was, err
+}
+
 // keeps says whether the operator answered the ask, and that the file stays.
-func (a *applyAnswers) keeps(ask ApplyAsk) (bool, error) {
+func (a *applyAnswers) keeps(ask ApplyAsk) (bool, error) { return a.says(ask, applyPullKeep) }
+
+// says says whether the operator answered the ask with that word.
+func (a *applyAnswers) says(ask ApplyAsk, word string) (bool, error) {
 	if err := a.history(); err != nil {
 		return false, err
 	}
 	if a.has {
 		if verb, ok, err := applyAnswerVerb(a.hist, ask.Digest); err != nil || ok {
-			return verb == applyPullKeep, err
+			return verb == word, err
 		}
 	}
 	by, err := applyAnsweredBy(a.w, ask, ApplyAnyAnswer)
-	return strings.HasSuffix(by, ": "+applyPullKeep), err
+	return strings.HasSuffix(by, ": "+word), err
+}
+
+// ask is the question of a report's row. A row of an old place names the file by its place in core of today.
+func (r KeyAsk) ask() ApplyAsk {
+	ask := ApplyAsk{Family: r.Family, Path: r.Path, Digest: r.Digest}
+	if strings.HasPrefix(r.Row, "ORPHANED-") {
+		ask.old = applyOldPlace(r.Path)
+	}
+	return ask
+}
+
+// applyOldPlace is where an older layout had the core file; "" when no layout moved it.
+func applyOldPlace(core string) string {
+	for _, place := range classifyOldPlaces {
+		if rest, ok := strings.CutPrefix(core, place[1]+"/"); ok {
+			return place[0] + "/" + rest
+		}
+	}
+	return ""
+}
+
+// place is where the file of a question stands in the project. A question of a dropped file names it as core does, and the
+// pull's own list of questions leaves out the leading core/; any other question may name the installed file.
+func (a ApplyAsk) place() string {
+	if a.old != "" {
+		return a.old
+	}
+	core := a.Path
+	if a.Family == applyDropFamily || a.Family == applyUnknownFamily {
+		core = "core/" + strings.TrimPrefix(a.Path, "core/")
+	}
+	if at, ok := base.MapToInstalled(core); ok {
+		return at
+	}
+	return a.Path
+}
+
+// undeleted is each file the operator answered this pull should delete and that still stands, by its place in the
+// project. The questions are those the pull put: in its report's region before the write, and in its ledger after it.
+// A file that the release ships, which files names, is never one of them.
+func (a *applyPull) undeleted(files map[string]DistFile) (out []ApplyDropped, err error) {
+	report, _, err := a.refs.Proj.Read(ReportRel)
+	if err != nil {
+		return nil, err
+	}
+	var asks []ApplyAsk
+	if region, ok := ReportRegionOf(report); ok {
+		rows, err := KeyRegionAsks(a.refs.Dist, a.refs.Theirs, a.refs.Proj, []byte(region))
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			asks = append(asks, r.ask())
+		}
+	}
+	ledger, err := KeyLedgerRead(a.refs.Proj)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range ledger {
+		if r.Theirs == a.refs.Theirs {
+			asks = append(asks, ApplyAsk{Family: r.Family, Path: r.Path, Digest: r.Digest})
+		}
+	}
+	ships := map[string]bool{}
+	for core := range files { // those outside core are the release's repository's own
+		if at, ok := base.MapToInstalled(core); ok && strings.HasPrefix(core, "core/") {
+			ships[at] = true
+		}
+	}
+	last := map[string]ApplyDropped{}
+	for _, ask := range asks {
+		if ask.Family != applyDropFamily && ask.Family != applyUnknownFamily {
+			continue
+		}
+		at := ask.place()
+		if ships[at] {
+			continue
+		}
+		if goes, err := a.answers.says(ask, applyPullDelete); err != nil {
+			return nil, err
+		} else if goes {
+			last[at] = ApplyDropped{Path: at, Ask: ask}
+			continue
+		}
+		if stays, err := a.answers.keeps(ask); err != nil {
+			return nil, err
+		} else if stays {
+			delete(last, at)
+		}
+	}
+	for _, at := range slices.Sorted(maps.Keys(last)) {
+		if _, there, err := a.refs.Proj.Lstat(at); err != nil {
+			return nil, err
+		} else if there {
+			out = append(out, last[at])
+		}
+	}
+	return out, nil
 }

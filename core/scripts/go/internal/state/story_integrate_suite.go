@@ -37,8 +37,9 @@ func (r *storyIntegrateRun) unfinished() error {
 
 // suite runs the suite once, with no time limit, and writes its summary. The suite writes both its streams into
 // the log itself, in their order, and the log is judged as it stands when the suite has ended: what a child it
-// left running prints later is no part of the answer. The full log is kept, outside the tree, only where the
-// summary cannot say what happened.
+// left running prints later is no part of the answer. It has a group of its own on a terminal too, so that a signal
+// to this process leaves nothing of that group running; a question it asks there fails at once. The full log is
+// kept, outside the tree, only where the summary cannot say what happened.
 func (r *storyIntegrateRun) suite() error {
 	if r.a.Suite == "" {
 		return nil
@@ -66,7 +67,7 @@ func (r *storyIntegrateRun) suite() error {
 	if err := r.w.FS.WriteFile(path, nil, 0o644); err != nil { // the file is there before the suite starts
 		return fmt.Errorf("the suite's log cannot be written: %w", err)
 	}
-	out := r.w.Run(base.Cmd{Dir: r.top, Argv: []string{"bash", "-c", r.a.Suite}, OutputFile: path, Group: base.GroupShared})
+	out := r.w.Run(base.Cmd{Dir: r.top, Argv: []string{"bash", "-c", r.a.Suite}, OutputFile: path, Group: base.GroupShared, OwnGroup: true})
 	if out.Err != nil {
 		return fmt.Errorf("the suite did not run: %w", out.Err)
 	}

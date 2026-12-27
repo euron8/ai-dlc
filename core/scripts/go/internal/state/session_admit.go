@@ -334,6 +334,7 @@ func (s *sessionAdmission) suite() base.Result {
 		Group: base.GroupShared}
 	if s.probe != "" {
 		cmd.Group = base.GroupSharedINT // a run that holds the box's lock ends at an interrupt, whatever the suite makes of it
+		cmd.Outlast = true              // and holds it until the suite has ended, also when only this program is told to end
 	}
 	command, head, dirty, log := "", "unknown", false, ""
 	if s.a.Capture != "" {

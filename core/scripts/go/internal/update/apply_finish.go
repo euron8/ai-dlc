@@ -34,6 +34,14 @@ func (a *applyPull) finish() (ApplyReport, error) {
 	if err != nil {
 		return a.fail(err)
 	}
+	if !flying {
+		if row, err := a.notApplied(stamp); err != nil {
+			return a.fail(err)
+		} else if row != nil {
+			a.rep.Rows = append(a.rep.Rows, *row)
+			return a.stop(ApplyMismatch)
+		}
+	}
 	theirs, err := a.coreTree(a.refs.Theirs)
 	if err != nil {
 		return a.fail(err)
@@ -49,8 +57,8 @@ func (a *applyPull) finish() (ApplyReport, error) {
 		}
 		if wrote != named {
 			a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyDecide, "restamp-identity-mismatch", StampRel,
-				"the project was written from %s, and this command names %s, whose files are others. Nothing was written. Finish that pull with %s, then run %s to bring the project to %s",
-				base.ShownName(marker.Theirs), base.ShownName(a.req.Theirs), applyForms{marker.Base, marker.Theirs}.next(applyNextFinish), a.shown().next(applyNextApply), base.ShownName(a.req.Theirs)))
+				"the project was written from %s, and this command names %s, whose files are others. Nothing was written. Finish that pull with %s, then run %s, which names the next step",
+				base.ShownName(marker.Theirs), base.ShownName(a.req.Theirs), applyForms{Base: marker.Base, Theirs: marker.Theirs}.next(applyNextFinish)+applyCarriedHint, a.shown().next(applyNextFinish)))
 			return a.stop(ApplyMismatch)
 		}
 		at, err := a.stamped(stamp)
@@ -63,9 +71,15 @@ func (a *applyPull) finish() (ApplyReport, error) {
 		}
 		// A marker from another base than the stamp's recorded other merges. One that cannot be read is told by the apply.
 		if from, err := a.trees(marker.Base); held != wrote && (err != nil || from != held) {
+			if row, err := a.notNewer(at); err != nil {
+				return a.fail(err)
+			} else if row != nil {
+				a.rep.Rows = append(a.rep.Rows, *row)
+				return a.stop(ApplyMismatch)
+			}
 			a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyDecide, "restamp-base-mismatch", StampRel,
 				"the project was written by a pull from %s, and it is stamped with %s, so the merges between the two were not told. Nothing was written. Run %s first",
-				base.ShownName(marker.Base), base.ShownName(stamp.Commit.Value), applyForms{stamp.Commit.Value, a.req.Theirs}.next(applyNextApply)))
+				base.ShownName(marker.Base), base.ShownName(stamp.Commit.Value), applyForms{stamp.Commit.Value, a.req.Theirs, a.req.Carried}.next(applyNextApply)))
 			return a.stop(ApplyMismatch)
 		}
 	}
@@ -82,11 +96,59 @@ func (a *applyPull) finish() (ApplyReport, error) {
 	if applyOutstanding(a.rep.Rows, ApplyWorklist) {
 		return a.stop(ApplyWithheld)
 	}
-	return a.stampNow(flying)
+	return a.stampNow(stamp, flying)
+}
+
+// notApplied is the row that holds the stamp when no apply of the release is recorded: a file the release takes away or a
+// template it changes is known to an apply alone. A stamp that names the release already is not moved by a finish.
+func (a *applyPull) notApplied(stamp Stamp) (*ApplyRow, error) {
+	at, err := a.stamped(stamp)
+	if err != nil || at == a.refs.Theirs {
+		return nil, err
+	}
+	if row, err := a.notNewer(at); err != nil || row != nil {
+		return row, err
+	}
+	flags := a.flags()
+	row := applyRowOf(ApplyDecide, "finish-not-applied", StampRel,
+		"there is no %s, so no apply of %s is recorded here, and what it takes away or changes in a template would be lost. Nothing was written. Run %s, then %s. A file that was merged by hand before is then named as not merged: do what its row says to keep it as it is",
+		applyMarkerRel, base.ShownName(a.req.Theirs), NextStep(PullApplyVerb, append(flags, at, a.refs.Theirs)...), NextStep(PullFinishVerb, append(flags, at, a.refs.Theirs)...))
+	return &row, nil
+}
+
+// applyToolUnmoved is the row of a finish that was told the pull carried the update tool, and did not stamp it.
+const applyToolUnmoved = "restamp-machinery-unmoved"
+
+// notNewer is the row for a release that is not after the one the stamp names, whose apply would be refused.
+func (a *applyPull) notNewer(at string) (*ApplyRow, error) {
+	way, err := pullNewerRead(a.refs.Dist, at, a.refs.Theirs)
+	if err != nil {
+		return nil, err
+	}
+	told := pullNotNewer(way, a.flags()...)
+	if told == "" {
+		return nil, nil
+	}
+	row := applyRowOf(ApplyDecide, "finish-theirs-not-newer", StampRel, "%s Nothing was written", told)
+	return &row, nil
+}
+
+// toolAt is the release the stamp gives the update tool; known is false where it gives none that the clone holds.
+func (a *applyPull) toolAt(stamp Stamp) (at string, known bool) {
+	at, err := a.refs.Dist.Commit(stamp.SkillCommit.Value)
+	return at, err == nil
+}
+
+// flags are those the printed commands of this pull need.
+func (a *applyPull) flags() []string {
+	if a.req.Carried {
+		return []string{pullCarriedFlag}
+	}
+	return nil
 }
 
 // shown is the pull as its caller named it, for the commands of rows.
-func (a *applyPull) shown() applyForms { return applyForms{a.req.Base, a.req.Theirs} }
+func (a *applyPull) shown() applyForms { return applyForms{a.req.Base, a.req.Theirs, a.req.Carried} }
 
 func (a *applyPull) coreTree(ref string) (string, error) {
 	id, there, err := a.refs.Dist.Blob(ref, "core")
@@ -157,7 +219,7 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 		say(applyRowOf(ApplyWorklist, "finish-base-unverified", StampRel, "the stamp names %s already and no pull is in flight, so an earlier finish did this and nothing is left to do here: deliver", base.ShownName(a.req.Theirs)))
 	default:
 		say(applyRowOf(ApplyWorklist, "finish-base-unverified", StampRel, "the stamp names %s and this command names %s as the base, whose core files are others, so what the pull has not written cannot be told. Run %s",
-			base.ShownName(stamp.Commit.Value), base.ShownName(a.req.Base), applyForms{stamp.Commit.Value, a.req.Theirs}.next(applyNextFinish)))
+			base.ShownName(stamp.Commit.Value), base.ShownName(a.req.Base), applyForms{stamp.Commit.Value, a.req.Theirs, a.req.Carried}.next(applyNextFinish)))
 	}
 
 	for _, f := range missing {
@@ -165,19 +227,34 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 			say(applyRowOf(ApplyWorklist, "finish-declared-missing", f.Project, "the release has this core file and the project does not; to delete one is not a way to settle it. %s. %s", a.restore(f), again))
 		}
 	}
+	stand, err := a.undeleted(files)
+	if err != nil {
+		return fmt.Errorf("whether a file the operator gave up is gone was not told: %w", err)
+	}
+	for _, d := range stand {
+		unsaved, err := a.unsaved(d.Path)
+		if err != nil {
+			return err
+		}
+		say(applyRowOf(ApplyWorklist, "finish-deletion-owed", d.Path, "the operator answered that this file goes, and it still stands. %s; or, to keep it after all, record an answer that opens with `Keep` to the question %s. %s", applyAway(d.Path, unsaved), d.Ask.Digest, again))
+	}
 	if flying {
 		dropped, err := a.dropped(marker.Open)
 		if err != nil {
 			return err
 		}
-		wait := map[string]string{}
+		wait := map[string]applyWait{}
 		for _, d := range dropped {
 			keep, err := a.answers.keeps(d.Ask)
 			if err != nil {
 				return fmt.Errorf("whether %s is to stay was not told: %w", base.ShownName(d.Path), err)
 			}
 			if !keep {
-				wait[d.Path] = d.Ask.Digest
+				unsaved, err := a.unsaved(d.Path)
+				if err != nil {
+					return err
+				}
+				wait[d.Path] = applyWait{d.Ask.Digest, unsaved}
 			}
 		}
 		say(applyOpenLeft(marker.Open, wait, refs)...)
@@ -322,7 +399,7 @@ func (a *applyPull) finishRefile(changed []applyFile) error {
 }
 
 // stampNow moves the stamp and then takes the marker away.
-func (a *applyPull) stampNow(flying bool) (ApplyReport, error) {
+func (a *applyPull) stampNow(stamp Stamp, flying bool) (ApplyReport, error) {
 	d, p := a.refs.Dist, a.refs.Proj
 	short, err := applyShortID(d, a.refs.Theirs)
 	if err != nil {
@@ -346,7 +423,7 @@ func (a *applyPull) stampNow(flying bool) (ApplyReport, error) {
 	}
 	pair := StampPair{Version: version, Commit: short}
 	var tool *StampPair
-	if a.req.Carried {
+	if a.req.Carried && flying { // the tool's files are known to have come by an apply alone
 		tool = &pair
 	}
 	a.rep.Wrote = true
@@ -357,6 +434,10 @@ func (a *applyPull) stampNow(flying bool) (ApplyReport, error) {
 	a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyResolved, "restamp", moved, ""))
 	if tool != nil {
 		a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyResolved, "restamp-machinery", moved, "the pull brought the update tool too, so the tool's version and commit moved to %s with the rulebook's", version))
+	}
+	if at, known := a.toolAt(stamp); a.req.Carried && tool == nil && (!known || at != a.refs.Theirs) {
+		a.rep.Rows = append(a.rep.Rows, ApplyRow{Kind: ApplyDecide, Code: applyToolUnmoved, Subject: StampRel, Advisory: true,
+			Detail: applyOneLine("the update tool's own version was not moved: there was no " + applyMarkerRel + ", so no apply is recorded that brought its files")})
 	}
 	if flying {
 		if err := a.w.FS.Remove(record.StatefileApplyingPath(a.w)); err != nil {

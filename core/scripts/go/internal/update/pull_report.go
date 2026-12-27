@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // pullStampGate stops a pull whose stamp is not at its base, before any write.
@@ -22,17 +23,51 @@ func pullStampGate(w base.World, p Proj, gitDir string, d *Dist, pair pullPair, 
 		if err != nil {
 			return err
 		}
-		told := "run " + NextStep(PullDeliverVerb, pair.from, pair.theirs) + " with this pull's base, which that pull's `pull resolve` printed"
+		deliver := "run " + NextStep(PullDeliverVerb, pair.from, pair.theirs) + " with this pull's base, which that pull's `pull resolve` printed"
+		told := deliver
+		flying, err := record.StatefileApplying(w)
+		if err != nil {
+			return err
+		}
 		if kept.Delivered == pair.theirs {
-			told = "it was delivered, so there is nothing to do here; a new pull needs a newer theirs"
+			// The record is made at the commit, before the push.
+			told = "the update is committed. If its pull request is neither open nor merged, " + deliver + ": it goes on from the commit. If it is, there is nothing to do here; a new pull needs a newer theirs"
+		} else if flying {
+			told = applyMarkerRel + " still stands, so " + NextStep(PullFinishVerb, at, pair.theirs) + applyCarriedHint + " comes before the delivery"
 		}
 		return &pullRefused{What: form + "-already-applied", Exit: 1, Told: fmt.Sprintf("the stamp names %s, which is this theirs: the project carries the pull; %s. Nothing was written.", at, told)}
+	}
+	way, err := pullNewerRead(d, at, pair.theirs)
+	if err != nil {
+		return err
+	}
+	if told := pullNotNewer(way, flags...); told != "" {
+		// A pull begun by an engine that did not ask this goes on to its end.
+		if begun, err := pullBegunSame(w, d, pair); err != nil {
+			return err
+		} else if !begun {
+			return &pullRefused{What: form + "-theirs-not-newer", Exit: 1, Told: told + " Nothing was written."}
+		}
 	}
 	if at != pair.from {
 		return &pullRefused{What: form + "-base-stale", Exit: 1, Told: fmt.Sprintf(
 			"the stamp names %s and this command names %s as <base>. <base> is the stamp's commit: run %s. Nothing was written.", at, pair.from, NextStep("pull "+form, append(flags, at, pair.theirs)...))}
 	}
 	return nil
+}
+
+// pullBegunSame: the mark of an apply that stands is of this pair.
+func pullBegunSame(w base.World, d *Dist, pair pullPair) (bool, error) {
+	m, there, err := applyMarkerRead(w)
+	if err != nil || !there {
+		return false, err
+	}
+	from, err := d.Commit(m.Base)
+	if err != nil {
+		return false, err
+	}
+	to, err := d.Commit(m.Theirs)
+	return err == nil && from == pair.from && to == pair.theirs, err
 }
 
 // pullPhase times a phase of a run. A row that cannot be written changes nothing.

@@ -85,7 +85,7 @@ func reportMark(p Proj, r ReportRecord, text []byte) (string, error) {
 	out := p.Git(text, "hash-object", "--stdin")
 	id := strings.TrimSuffix(string(out.Stdout), "\n")
 	if out.Err != nil || out.Exit != 0 || !reportCommit(id) {
-		return "", fmt.Errorf("git gave no id for the record of the approved region (exit %d)", out.Exit)
+		return "", fmt.Errorf("git gave no id for the record of the approved region%s", distSaid(out))
 	}
 	return "apply " + r.BaseCommit + " " + r.TheirsCommit + " " + id + "\n", nil
 }

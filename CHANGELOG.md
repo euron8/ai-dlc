@@ -19,6 +19,29 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1474.0] - 2026-12-27
+
+### A command that asks on the terminal gets its answer under Go when the output is piped (BL-1505)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names the Go commands yet, so nothing changes in what runs.
+- What changed: when the output of a Go program goes into a pipe, a file or a pager, a command it runs can still ask on the terminal (a passphrase, a yes or no, a question with the echo off) and gets what is typed, as under the shell script. Before, the command was stopped and the program never ended.
+- A command that runs under a time limit, or while the program is ending, cannot ask: its question fails at once instead of hanging until the limit. Neither can the suite that `story integrate` runs, which the script lets ask: a signal to the program ends that suite with all it started.
+- `session admit` with a probe, told to end by TERM or an interrupt, now waits for its suite and holds the box's lock until then, on a terminal, when its output is piped or it runs with `--capture`.
+- On a terminal, any command that signals its whole process group now ends the program, as it ends the script.
+- Unchanged: a program without a terminal, and a command whose output is the terminal itself.
+
+### An update's refusals name the true reason and a safe way on; nothing calls them yet (BL-1507)
+
+- For a project with AI/DLC installed: an update delivers changed Go source and tests under `scripts/ai-dlc/go/`. An update still runs `pull.sh`, so nothing it does changes yet.
+- When a command such as git cannot be started while the release is fetched, the update says so and to run it again. Before, it could tell you to move a good clone aside or to correct a good name.
+- `pull finish` no longer stamps a release whose `pull apply` never ran here, and prints the two commands to run. Before, a script the release drops stayed for good and changed settings were not merged. It also waits while a file you said should go is still there, and tells you to delete it only when your last commit holds the same content.
+- After an apply that leaves settings to merge, the update prints two commands that work. Before, the second of three was always refused. The message about files a step could not record named that refused command too.
+- `pull apply` and `pull dry-run` refuse a release that is not after the one the project has. Before, the refusal printed a command that took the project back.
+- A refused push now says how git ended, and a commit that git made before it failed is no longer reported as not made. When git cannot be asked whether it made the commit, the next `pull deliver` goes on from it instead of refusing each time.
+- When files changed since the update's last step, the refusal now says what to do with each kind: stash your own, or move it out if it is new, and undo by hand an edit in a file the update wrote. Before, it told you to stash or commit those too, which was refused again and took the update's own change along.
+- When the push of an update was refused, `pull apply` and `pull dry-run` now say that the update is committed and how to deliver it. Before, they said that nothing was left to do, and the update was never pushed. `pull apply` from another branch no longer calls such an update delivered.
+- `Delete` as the answer to a timed question now counts when git can give the file back, in an update that the Go program ran from its start. Before, for some files the update asked again without end, also after the file was gone. A file changed since its last commit is still asked about again. In an update that `pull.sh` began, `Delete` for a file in an old directory such as `.claude/fixtures` may still be asked again: answer it directly, which ends the question and touches no file, and delete the file yourself.
+
 ## [0.1473.0] - 2026-12-27
 
 ### A command that signals its own process group ends the Go program that ran it (BL-1502)

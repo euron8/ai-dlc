@@ -58003,3 +58003,85 @@ Provenance: batch 286; found by ai-dlc-df with BL-1485; id allocated by lead ai-
 
 verify: manual
 
+## BL-1505 — a command that asks on /dev/tty hangs when the Go program's output is piped
+
+**LANDED (v0.1474.0).** Batch 286. Both items are built.
+
+Filed 2026-12-26 (batch 286). DEFECT. Owner: `core/scripts/go/internal/base/world_os.go` (`runShared`, `groupWatcher`).
+
+Goal, one done condition: a command that asks its question on `/dev/tty`, or reads or sets the terminal through its standard error, gets the answer typed there under the Go program where it gets it under the shell script, whatever the program's own output is, and what reads that output keeps its keyboard.
+
+Baseline, run with `decision pre-act` piped into `cat` on a terminal, the act reading one line from `/dev/tty`: under `timed-decision.sh` the act got the answer, its exit was recorded and the call ended with 1. Under the Go program the act was stopped (state T), nothing was recorded, and the call had not ended after 12 s. Since BL-1485 item 3 the same holds for an act that sets the terminal through standard error (`stty -echo <&2`) or reads it there (`read x <&2`): under the script the act did it and its exit 5 was recorded, under the Go program it was stopped and the call had not ended after 12 s.
+
+Cause: each command had a process group of its own, and the terminal stops a group that reads it and is not in front. The program puts a command in front only when its own output is the terminal (BL-1500): with piped output, what reads the pipe may be a pager in the program's own group, which would lose its keyboard.
+
+Reach: every command whose output the program captures or pipes, not the callers of BL-1502 alone.
+
+Work list:
+
+1. DECIDED. The terminal is lent to nobody late: tried first, it made `stty -echo` fail, so that a typed secret showed, and it ended a pager at its prompt. Instead, a command without a time limit that is lent no terminal, while the program has one, runs in the program's own process group, as under a script. A command with a limit, one that an exit function starts, and the suite of the story integration get no terminal: a question fails at once, and the command's own exit is the answer. Without a terminal, and for a command that is lent it, nothing changes. Cost: one small waiting process for each run of the program that starts such a command on a terminal (two program starts), and none for a command that gets no terminal.
+2. BUILT. The waiting process is in the program's group and is asked after each such command what the group got, so the program ends by a signal that the command sent to the group, before the command's end is recorded (BL-1502). `session admit` with a probe waits for the end of its suite at a TERM or an INT to itself, and then frees the lock, as the script does. Rows: `TestTerminalNotLent`, each on a terminal it opens itself; 15 of its 40 fail on the code before.
+
+Run beside the script, `decision pre-act` on a terminal, 22 cases: output piped, to a file, to the terminal, captured, into `less`; in the background and brought back; stopped with the stop key and continued; two questions; a question with the echo off; an `ssh-keygen` passphrase; the interrupt and quit keys; TERM to the program alone; no terminal. Each gives the script's answer, exit and record, but for TERM to the program alone, where the program ends the act and the script leaves it running. So the limits that name this entry in BL-1485 (item 3) and BL-1502 are closed: an act that catches the interrupt key has its result recorded, and one that sets or reads the terminal through its standard error does it.
+
+Limits:
+
+- A command with a limit fails its question at once, also where the script sets no limit and would be answered: the fetch of the trunk before a close (2 minutes). Read in the code and not run with a question: the self-update's signed commit (2 minutes), the admission probe (480 s), the derivation's check commands and the push test drivers. The gate's checks are BL-1503's.
+- An ABRT, TRAP or SYS sent to the program alone, once it has run such a command, does nothing; it ends the script.
+- KILL to the whole group ends the program with no exit function run, and a STOP to it stops the program. So it is under the script.
+- A child that signals the group within 2 s after its act has ended, while it holds the act's output, ends the program before the record; the script has recorded by then.
+- A command of any caller, not of the eight in BL-1502 alone, that signals its group on a terminal now ends the program, as it ends the script. The update's deliver step is such a caller: on a terminal, a hook of the project that signals its group under deliver's `git commit` or `git push` ends deliver by that signal. BL-1502 says that deliver stops and answers there; that holds without a terminal.
+- After a signal to the program alone, the command itself is ended, and what it started lives on, as under the script.
+- The suite of `story integrate` is kept in a group of its own, so that a signal to the program ends all of it. Run beside the script on a terminal, output piped, for the cutover list: where the suite asks on `/dev/tty`, under `sprint-integration-check.sh` it read the typed answer and under the Go program the question failed at once; both reported the suite's own exit 5. At a TERM to the program alone, the script left the suite and its child running, and the Go program ended both.
+- A `git push` over ssh that asks was not run; `ssh-keygen` asks the same way. Run on macOS alone.
+
+Step: n/a
+
+Provenance: batch 286; found by ai-dlc-df with BL-1502; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1507 — three places where an update verb gave a false reason or a way out that harms the project
+
+**LANDED (v0.1474.0).** Batch 286. Every item is built.
+
+Filed 2026-12-27 (batch 286). DEFECT. Owner: `core/scripts/go/internal/update/clone.go`, `apply_finish.go`, `apply_asks.go`, `pull_report.go`, `pull_newer.go`, `pull_newer_decide.go`, `pull_commit.go`, `pull_deliver_commit.go`, `report_record.go`, `pull_finish.go`, `apply_layers_decide.go`, `apply_answers_decide.go`, `apply_derive.go`, `apply_derive_decide.go`, `apply_facts.go`, `apply_flight.go`, `apply_run.go`, `apply_after_decide.go`, `pull_deliver.go`, `pull_record.go`, `pull_moved_decide.go`, `pull_snapshot.go`, `apply_plan_decide.go`, `apply_finish_decide.go`, `pull_exit.go`, `pull_deliver_decide.go`, `apply_answers.go`, `apply.go`, `pull_apply.go`, `pull_classify.go`, `apply_region_decide.go`.
+
+Goal, one done condition: a refusal of the clone, of `pull finish`, `pull apply` or `pull dry-run` in the states below names the true reason and prints a way on that ends at exit 0; `TestCloneCommandNotStarted`, `TestFinishNeedsAnApply`, `TestFinishAfterAMergeByHand`, `TestFinishHoldsForADeletion`, `TestFinishHoldsForAnOldCopy`, `TestFinishHoldsForADroppedHook`, `TestFinishHoldsForAFileNoReleaseShipped`, `TestFinishPrintsTheCarriedFlag`, `TestFinishAfterAnEmptyApply`, `TestApplyGoesNoReleaseBack`, `TestApplyFromASideBranch`, `TestFinishDeletesNoNewWork`, `TestApplySettingsRowIsFollowed`, `TestApplyUnrecordedGoesOn`, `TestRefusalsAreFollowed` (it runs the update commands that these refusals print, by their verb and arguments, does by hand what else they say, and runs the refused verb again), `TestTimedDeleteOfTheListIsFollowed`, `TestTimedDeleteAtAnOldPlaceIsFollowed`, `TestAListOfTheShellNamesNoOtherFile` and, of `TestPullDeliver`, the rows "whether git committed cannot be read", "no commit was made and that is not known, then one by hand", "every file committed by hand, and the words of each stop followed" and "an edit since the last step" hold it.
+
+Baseline, each run on the code before. A clone fetch in which one git command could not be started said that a good clone is no bare repository and is to be moved aside, that it holds no main, or that a good ref is a typing error; or it went on with another ssh command than the user's. `pull finish <base> X` with no apply of X stamped the project with X while a script X drops still stood, and while the settings X changes were not merged. `pull apply` to an older release printed the command that takes the project back, and that command ended at exit 0. `pull.sh`, run unedited in the same states with a `python3` that fails, gave the same two answers for the dropped script and for the older release; it started no `python3`. Found later, by reading the code and then by runs: the apply's row on unmerged settings told to run `pull record` while the apply's own mark stood, and `pull record` refused at exit 1; and when git could not be asked after a commit whether it was made, `pull deliver` threw its record of that commit away, and each later deliver refused, `deliver-dirty-overlap`, as did the one after the `pull record` it printed. Found by following the printed words: a file that the pull wrote and the operator edited since was to be stashed or committed, and `pull deliver` refused again after either, the stash having taken the pull's own change along; `pull apply` to the release the stamp names printed `pull deliver` while the apply's mark stood, and deliver refused; after a refused push it said that the update was delivered and nothing was left to do, while the remote held no branch; and a `Delete` typed to a timed question that stood in the pull's own list alone was not taken, so each finish asked again, also with the file gone. One about a file at an old place that no release shipped was asked again without end, and of a moved file the release's own copy was looked at in place of the old one.
+
+Work list:
+
+1. BUILT. The first command of a clone fetch or find that cannot be started ends it: `<command> could not be started`, the system's reason, `run this again`, exit 2. No other command is run after it but the removal of a half-made clone. A command stopped at its time limit or by a signal did start and is told as before.
+2. BUILT. `pull finish` withholds the stamp, exit 1, `DECIDE finish-not-applied`, when no apply of the release is recorded (`.claude/.ai-dlc-applying`) and the stamp does not name the release already. It prints the apply and the finish to run, with the flag the finish was given. With no apply recorded the finish does not move the update tool's own version either, and says so when the flag asked for it. Every `pull apply` and `pull finish` that those two verbs print for their own pull keeps that flag; where a command names a pull whose flag is not known, it says to add the flag if that pull was applied with it.
+3. BUILT. `pull apply` and `pull dry-run` refuse a release that is not after the one the stamp names, exit 1, `apply-theirs-not-newer` or `dry-run-theirs-not-newer`, whatever `<base>` is given, and print no such apply but `pull resolve`. `pull finish` with no apply recorded says the same, `finish-theirs-not-newer`. A project stamped with a commit that is not on upstream's main may be brought to main, and that command is printed.
+4. BUILT. `pull finish` withholds the stamp, `finish-deletion-owed`, while a file stands that the operator answered this pull is to delete. That holds for a file the release dropped and for one no release shipped. Of a file the release moved it is the old copy; the release's own file is never named. The row prints an `rm` only for a file that is byte for byte the last commit's; of any other content, a link or a directory it says that deleting could lose work and to move it out of the project, or to answer `Keep`. The row on a dropped file with no answer, `finish-deletion-open`, does the same. `apply` hands a file of the first two kinds back and records nothing of it, as `apply.sh` does (read there, not run).
+5. BUILT. A refused push says how git ended. A commit that git made before it failed is no longer told as not made. When git cannot be asked whether it made the commit, the record of that commit stays, and the next deliver goes on from it. A commit the operator then makes by hand of the update's files is taken for the update's; one that also holds an edit of the operator's is refused as before, and the refusal says that a hook or the operator put it there. The refusal on files that moved since the last step, `deliver-pull-writes-moved`, says to unstage the operator's own files first, a new one too, and then tells apart by its line what is still named: a file the pull did not write is stashed, or moved out when no commit holds it, and in one the pull wrote the edit is undone by hand. Before, a new file that was staged was to be moved out, and was named again for ever. The record of the approved region gives git's own reason.
+6. BUILT. The apply's row on unmerged settings prints two commands, the settings merge and `pull finish`, which records what the merge changed; `pull.sh` prints the same order (read there). When what a step wrote could not be recorded, the message names `pull finish` for a pull that has not finished, and `pull record` for after it.
+7. BUILT. A `Delete` typed to a timed question, or released by its timer, is judged, in a pull that this program ran from its start, by the file the question is about: one that stands in the pull's own list alone, which leaves out `core/`, and one about a file at an old place, `.claude/fixtures`, `.claude/ci-templates` or `.claude/git-hooks`. It is taken when git can give that file back; with work in the file that no commit holds, it is asked again. `pull apply` to the release the stamp names prints `pull finish` while the apply's mark stands, and `pull deliver` after it, also once the update is committed: the record of a delivery is made at the commit, before the push. `pull dry-run` says the same. An apply of that release from another branch no longer says that it was delivered: it says how to go on from the commit.
+
+Stricter than `pull.sh`: items 2, 3 and 4.
+
+A project that such a finish stamped before this is not repaired: BL-1508.
+
+Limits:
+
+- A project whose files are the release's already, with no apply recorded, is held as well. One `apply` there asks nothing, makes the update branch and writes `.claude/.ai-dlc-applying` and the report, and the finish then ends at exit 0.
+- When that mark was lost after a merge by hand, the new apply takes the merged file for the one it found, and the finish holds until the file's line is taken out of the mark, as its row says.
+- A pull to an older release whose own mark stands goes on to its end.
+- When the report was deleted, a deletion that was asked before the write is not known to the finish. A question that was put only after the write is another one once a changed version of that file is committed, so an answer `Delete` to it no longer counts; one that stands in the report still does.
+- New work that was committed after an answer `Delete` still gets the `rm`: the last commit holds it. So does a file with another version staged: `pull deliver` names that version and the `git show` that prints it.
+- In a pull that `pull.sh` began and this program finishes, a question that stands in the pull's list alone names an old copy by its place in core of today, `fixtures/…` for `.claude/fixtures/…`. `Delete` for it is not carried out, and a timed one is asked again. An answer given at once ends it, no file is touched, and the user deletes the old copy. The list does not say which of two files is meant, so none is named for deletion.
+- When the release's own file stands beside the old copy of a file it moved, such a question from the list ends without a word on the old copy, which stays.
+- A file with a line end in its name that the operator answered to delete is not named, and the finish stamps while it stands.
+- Not changed here: when the update cannot put the new Go tree in place and then cannot put the old one back, `applyGoSwap` (`apply_gotree.go`) says that no Go tree is in place and that the old one is in `go.outgoing`, without looking. Both are false when someone put the old tree back meanwhile.
+
+At the cutover these texts still describe the old answers: `detector-rows.md` on a removed mark and on the rows that withhold, `SKILL.md` on `*-base-stale`, and `core/fixtures/apply-restamp-worklist`.
+
+Step: n/a
+
+Provenance: batch 286; found by readers of BL-1476 and BL-1500; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

@@ -208,8 +208,8 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 	}
 	if f.Settings != nil {
 		merge := "`" + NextStep(SettingsMergeVerb, "--base", f.Refs.Base, "--theirs", f.Refs.Theirs) + "`"
-		row(ApplyWorklist, "template-json-merge", f.Settings.Path, "the release's settings are not all in it: run %s, then %s, then %s",
-			merge, f.Refs.next(applyNextRecord, "--", f.Settings.Path), f.Refs.next(applyNextFinish))
+		row(ApplyWorklist, "template-json-merge", f.Settings.Path, "the release's settings are not all in it: run %s, then %s, which records what the merge changed",
+			merge, f.Refs.next(applyNextFinish))
 	}
 	p.Rows = append(p.Rows, applyLayerRows(f.Layers, f.Refs)...)
 	p.Rows = append(p.Rows, applyPassageRows(f.Passages)...)

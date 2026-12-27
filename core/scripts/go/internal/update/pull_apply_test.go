@@ -210,14 +210,14 @@ func TestPullApplyStep(t *testing.T) {
 		}
 	}
 
-	// A pull that was delivered has no next command.
+	// A pull that was committed is told so, and how its delivery goes on.
 	reset()
 	commit(StampRel, strings.ReplaceAll(k.read(at(StampRel)), "\ncommit: "+b, "\ncommit: "+th))
 	for _, delivered := range []bool{false, true} {
 		if delivered {
 			put(t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", th+"\n")
 		}
-		if _, _, errOut := apply(b, th); strings.Contains(errOut, "it was delivered") != delivered || strings.Contains(errOut, PullDeliverVerb) == delivered {
+		if _, _, errOut := apply(b, th); strings.Contains(errOut, "the update is committed. If its pull request is neither open nor merged, run ") != delivered || !strings.Contains(errOut, NextStep(PullDeliverVerb, b, th)) {
 			t.Errorf("delivered %v: %q", delivered, errOut)
 		}
 	}

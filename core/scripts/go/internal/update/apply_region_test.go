@@ -63,14 +63,14 @@ func TestApplyRegion(t *testing.T) {
 	}
 
 	a, b := KeyAsk{Family: "f", Path: "p", Digest: "1"}, KeyAsk{Family: "f", Path: "p", Digest: "2"}
-	if got := applyRegionGone([]KeyAsk{a, b}, []KeyAsk{b}); len(got) != 1 || got[0] != (ApplyAsk{"f", "p", "1"}) {
+	if got := applyRegionGone([]KeyAsk{a, b}, []KeyAsk{b}); len(got) != 1 || got[0] != (ApplyAsk{Family: "f", Path: "p", Digest: "1"}) {
 		t.Errorf("the asks that went: %+v", got)
 	}
 }
 
 func TestApplyLayerRows(t *testing.T) {
 	basetest.Beside(t)
-	refs := applyForms{"B", "T"}
+	refs := applyForms{Base: "B", Theirs: "T"}
 	rows := func(layers ...ClassifyLayer) string {
 		var out []string
 		for _, r := range applyLayerRows(layers, refs) {

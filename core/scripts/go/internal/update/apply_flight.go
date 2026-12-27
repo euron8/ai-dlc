@@ -38,7 +38,7 @@ func (a *applyPull) flight() (f applyFlight, err error) {
 	if at == a.refs.Theirs {
 		f.arrived = fmt.Sprintf("the project is stamped with %s, the release this pull goes to, so there is nothing to apply. Nothing was written.\n", base.ShownName(stamp.Commit.Value))
 		if present {
-			f.arrived += fmt.Sprintf("%s still stands: run %s\n", applyMarkerRel, applyForms{stamp.Commit.Value, m.Theirs}.next(applyNextFinish))
+			f.arrived += fmt.Sprintf("%s still stands: run %s\n", applyMarkerRel, applyForms{Base: stamp.Commit.Value, Theirs: m.Theirs}.next(applyNextFinish)+applyCarriedHint)
 		}
 		return f, nil
 	}
@@ -55,7 +55,7 @@ func (a *applyPull) flight() (f applyFlight, err error) {
 		return f, err
 	}
 	if is != held {
-		return f, fmt.Errorf("this pull starts at %s, and the project is stamped with %s. Nothing was written. Run %s", base.ShownName(a.req.Base), base.ShownName(stamp.Commit.Value), applyForms{stamp.Commit.Value, a.req.Theirs}.next(applyNextApply))
+		return f, fmt.Errorf("this pull starts at %s, and the project is stamped with %s. Nothing was written. Run %s", base.ShownName(a.req.Base), base.ShownName(stamp.Commit.Value), applyForms{stamp.Commit.Value, a.req.Theirs, a.req.Carried}.next(applyNextApply))
 	}
 	if !present {
 		return f, nil
@@ -74,9 +74,9 @@ func (a *applyPull) flight() (f applyFlight, err error) {
 		f.same = err == nil && from == is
 		return f, nil
 	}
-	that := applyForms{stamp.Commit.Value, m.Theirs}
+	that := applyForms{Base: stamp.Commit.Value, Theirs: m.Theirs}
 	return f, fmt.Errorf("the pull to %s is not finished: %s stands, and the project is stamped with %s. Nothing was written. Finish that pull first: run %s, do what it hands back, run %s, then run this again. %s",
-		base.ShownName(m.Theirs), applyMarkerRel, base.ShownName(stamp.Commit.Value), that.next(applyNextApply), that.next(applyNextFinish), giveUp)
+		base.ShownName(m.Theirs), applyMarkerRel, base.ShownName(stamp.Commit.Value), that.next(applyNextApply)+applyCarriedHint, that.next(applyNextFinish)+applyCarriedHint, giveUp)
 }
 
 // trees names everything of a release that a pull writes or hands back: its core files and its templates.

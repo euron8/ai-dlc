@@ -115,7 +115,7 @@ func pullSnapshotTake(r *pullRun, k pullKept, theirs string, marked bool, always
 		return t, nil
 	}
 	if t.Step == pullSnapAgain {
-		t.Rows = append(t.Rows, "NOTE pull-delivered-retry this theirs was already delivered; its record of the pull's writes is dropped and a fresh snapshot is taken")
+		t.Rows = append(t.Rows, "NOTE pull-delivered-retry an update to this theirs is committed already; its record of the pull's writes is dropped and a fresh snapshot is taken. If a branch "+pullBranchPrefix+"… still holds that commit and its pull request is not merged, do not go on here: `git stash push -u` puts what this run wrote aside, with your own uncommitted changes; then check that branch out and run `pull deliver` there, with the base and theirs of this apply")
 	}
 	rows, err := pullStatusNow(r.Proj, true)
 	if err != nil {
@@ -250,7 +250,9 @@ func pullFinishThat(p Proj, theirs string) string {
 		return to + strings.Join(verbs, " and then ") + ", with its base and its theirs; this project holds no record of its base"
 	}
 	for i, verb := range verbs {
-		verbs[i] = NextStep(verb, rec.BaseCommit, theirs)
+		if verbs[i] = NextStep(verb, rec.BaseCommit, theirs); verb == PullFinishVerb {
+			verbs[i] += applyCarriedHint
+		}
 	}
 	return to + strings.Join(verbs, ", then ")
 }

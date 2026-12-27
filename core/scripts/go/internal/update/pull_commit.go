@@ -110,6 +110,7 @@ type pullCommitted struct {
 	LeftOut []string // files that a commit hook of the project took out of the commit, or left in it as they were before
 	Notes   []string // staged versions that were kept
 	Said    string   // all that git and its hooks wrote
+	Unsure  bool     // git was asked to commit, and whether HEAD moved could not be read
 }
 
 // pullCommit makes the commit, then puts the selected paths of the project's index at the new HEAD. A file that was
@@ -132,6 +133,10 @@ func pullCommit(p Proj, s pullStaged, message []byte) (pullCommitted, error) {
 		}
 		now, err := pullHeadCommit(p)
 		if err != nil {
+			done.Unsure = true
+			if failed != nil {
+				failed = fmt.Errorf("git failed at the commit, and whether it was made is not known%s", distSaid(out))
+			}
 			return done, errors.Join(failed, err)
 		}
 		if now == s.Head {
@@ -142,6 +147,9 @@ func pullCommit(p Proj, s pullStaged, message []byte) (pullCommitted, error) {
 		}
 		// Git can fail after HEAD has moved: the index is settled all the same.
 		done.Commit = now
+		if failed != nil {
+			failed = fmt.Errorf("git made the commit and then failed%s", distSaid(out))
+		}
 		if done.LeftOut, err = pullLeftOut(p, s, now); err != nil {
 			failed = errors.Join(failed, err)
 		}

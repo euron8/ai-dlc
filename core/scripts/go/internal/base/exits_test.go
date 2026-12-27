@@ -696,6 +696,7 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv("AI_DLC_TERMINAL_CHILD"); dir != "" {
 		terminalChild(dir)
 	}
+	leaveTerminal() // no verdict hangs on where the tests are run; a row about a terminal opens its own
 	os.Exit(m.Run())
 }
 

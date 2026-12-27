@@ -7458,25 +7458,47 @@ Provenance: batch 286; found with BL-1502; id allocated by lead ai-dlc-manager.
 
 verify: manual
 
-## BL-1505 — a command that asks on /dev/tty hangs when the Go program's output is piped
+## BL-1508 — a project already stamped at a release, with a script that release dropped still there, is told by nothing
 
-Filed 2026-12-26 (batch 286). DEFECT, OPEN, nothing built. Owner: `core/scripts/go/internal/base/world_os.go` (`lendTerminal`, `follow`).
+OPEN, not built. Filed 2026-12-27 (batch 286). DEFECT. Owner: unassigned; the update package, `core/scripts/go/internal/update/`.
 
-Goal, one done condition: a command that asks its question on `/dev/tty`, or reads or sets the terminal through its standard error, gets the answer typed there under the Go program where it gets it under the shell script, whatever the program's own output is, and what reads that output keeps its keyboard.
+Goal, one done condition: in a project whose stamp names release X and which still holds a file that X, or a release before it, dropped from core, a verb of the update names that file and prints a way on that ends at exit 0; a file the operator chose to keep, and a file of the project's own, are not named as such a leftover.
 
-Baseline, run with `decision pre-act` piped into `cat` on a terminal, the act reading one line from `/dev/tty`: under `timed-decision.sh` the act got the answer, its exit was recorded and the call ended with 1. Under the Go program the act was stopped (state T), nothing was recorded, and the call had not ended after 12 s. Since BL-1485 item 3 the same holds for an act that sets the terminal through standard error (`stty -echo <&2`) or reads it there (`read x <&2`): under the script the act did it and its exit 5 was recorded, under the Go program it was stopped and the call had not ended after 12 s.
+How a project gets there: `pull finish <base> X` with no apply of X stamped it, in `pull.sh` and in the Go before BL-1507; or an apply ran, and the finish stamped while a file the operator answered to delete still stood. BL-1507 stops new cases but for those in its Limits, and repairs none.
 
-Cause, read in the code: each command has a process group of its own, and the terminal stops a group that reads it and is not in front. The program puts a command in front at its start, and only when its own output is the terminal (BL-1500). With piped output it does not, because what reads the pipe may be a pager in the program's own group, which would lose its keyboard. So lending at the start is no way out. What is left is to lend the terminal once the command has stopped for want of it, to take it back at the command's end, and to let a pager that was stopped meanwhile go on.
+Baseline, run on the Go code before BL-1507 in a scratch project stamped with X, the dropped script still in place: `pull apply` to X answers that X is applied and writes nothing; `pull resolve` ends at exit 0 with EMPTY-RANGE and names no file. `pull.sh`, run unedited, gives the same answer to the apply, at exit 2 where the Go has 1.
 
-Reach: every command whose output the program captures or pipes, not the callers of BL-1502 alone. A `git push` or `git fetch` that asks for a passphrase is one, so a self-update push would hang where the shell script asks.
+What makes it more than a listing: the dropped script, one the operator answered to keep, and a script of the project's own look the same on disk. Telling them apart needs the releases' history (which paths core shipped) and the answers on record.
 
 Work list:
 
-1. OPEN. Decide which commands are lent the terminal late, with the program starts each choice adds.
-2. OPEN. Build it, with a row for each case on a terminal the test opens itself, and the shell's run beside it.
+1. Decide which verb tells it, and read the dropped paths from the history of the releases.
+2. Name each leftover once with its way on; pass over a file with a `Keep` answer on record.
+3. Rows for the three kinds of file above and for one with a `Delete` answer on record, each run to its end.
 
 Step: n/a
 
-Provenance: batch 286; found by ai-dlc-df with BL-1502; id allocated by lead ai-dlc-manager.
+Provenance: batch 286; found while BL-1507 was built; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1511 — a wrong program path or a lost argument in a command that the update verbs print is noticed by no test of the printed words
+
+OPEN, not built. Filed 2026-12-27 (batch 286). DEFECT. Owner: unassigned; `core/scripts/go/internal/update/pull_newer_test.go`, `TestRefusalsAreFollowed`.
+
+What is wrong. The test runs the update commands that the refusals of BL-1507 print, by their verb and arguments, and then the refused verb again. It passes when the program's path is wrong in every printed command (run by a reader of BL-1507). No shell runs the words, so their quoting is not tested, and an argument that is no flag, no full commit id and holds no `/` is dropped without a word (read). It does the shell steps `rm`, `git restore` and `git stash` itself. About twenty printed commands have no row in it.
+
+Done when each command that the update verbs print is typed as printed, the program's path included, by this test or by one that this entry names, and the verb is run again, or the row says why not; and a wrong path or a lost argument makes a test fail.
+
+Work list. The places are those of the release of BL-1507, found by a search for `NextStep(` and `refs.next(` in the non-test files of the update package, with the commands that the test does type among the hits; a command printed as plain text is not found that way.
+
+1. See which other tests follow these already, and name them here: `pull_deliver_decide.go:58`, `:152`, `:266` (`pull cut-from`; `pull record` after an unrecorded file or a hook's change); `pull_deliver.go:196`, `:202` (deliver with no apply, or for another update); `pull_gate.go:48`, `:56` (`pull resolve`); `pull_newer_decide.go:31` (the apply that brings a project to main); `pull_override_decide.go:207-226` (`pull merge`, `apply readopt-stamp`); `apply_finish.go:184`, `:295`, `:397` (Go tree, relabel, schema); `apply_finish_decide.go:37`, `:42`, `:66` (mark, unapplied files); `apply_merge.go:56`; `apply_layers_decide.go:58`, `:118` (overrides); `apply_run.go:217`; `apply_relabel_verb.go:81`; `selfup_push.go:84`; `classify_blockers_decide.go:107`.
+2. A row for each that no test follows, or the reason why it has none.
+3. Type the words as a shell takes them, through the installed program's path, and fail on an argument that is not passed on.
+4. Type the printed `rm`, `git restore` and `git stash` as well. The gates command runs in a project in which each gate can tell.
+
+Step: n/a
+
+Provenance: batch 286; found by a reader of BL-1507; id allocated by lead ai-dlc-manager.
 
 verify: manual

@@ -103,6 +103,16 @@ func TestApplyOpenDeletion(t *testing.T) {
 		t.Fatalf("the apply: %q %v %v", rep.Outcome, applyRowCodes(rep.Rows), err)
 	}
 	k.finish("a dropped file still there", k.next, "finish-deletion-open")
+	deletes := func(when string, want bool) {
+		t.Helper()
+		rep, err := ApplyFinish(k.w, k.next)
+		must(t, err)
+		i := slices.IndexFunc(rep.Rows, func(r ApplyRow) bool { return r.Code == "finish-deletion-open" })
+		if i < 0 || strings.Contains(rep.Rows[i].Detail, "`rm -- ") != want {
+			t.Errorf("%s: %v", when, rep.Rows)
+		}
+	}
+	deletes("in no commit", false)
 	whole := k.held(t)
 	k.unmark("open: deletion\t" + applyOpenGone)
 	k.finish("and kept", k.next)
@@ -113,6 +123,12 @@ func TestApplyOpenDeletion(t *testing.T) {
 	put(t, k.w.Root, StampRel, whole[StampRel])
 	must(t, os.Remove(k.at(applyOpenGone)))
 	k.finish("and deleted", k.next)
+	put(t, k.w.Root, applyMarkerRel, whole[applyMarkerRel])
+	put(t, k.w.Root, StampRel, whole[StampRel])
+	put(t, k.w.Root, applyOpenGone, whole[applyOpenGone])
+	git(t, k.w, k.w.Root, "add", "-f", "--", applyOpenGone)
+	git(t, k.w, k.w.Root, "commit", "-q", "-m", "the dropped file", "--", applyOpenGone)
+	deletes("as committed", true)
 }
 
 // The stamp waits for a comparison that did not measure.
@@ -289,7 +305,7 @@ func TestApplyOpenKept(t *testing.T) {
 	const path = "skills/ai-dlc/steps/plain.md"
 	want, err := KeyDigest(k.r.Dist, k.next.Theirs, k.r.Proj, applyOpenGone, "delete-consumer-modified\t"+path)
 	must(t, err)
-	if len(asks) != 1 || asks[0] != (ApplyDropped{applyOpenGone, ApplyAsk{"delete-consumer-modified", path, want}}) {
+	if len(asks) != 1 || asks[0] != (ApplyDropped{applyOpenGone, ApplyAsk{Family: "delete-consumer-modified", Path: path, Digest: want}}) {
 		t.Fatalf("asked: %+v, want the digest %s", asks, want)
 	}
 	stamp := k.held(t)

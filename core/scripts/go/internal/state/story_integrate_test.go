@@ -473,6 +473,9 @@ func TestStoryIntegrateSuite(t *testing.T) {
 	if suite.Group != base.GroupShared {
 		t.Errorf("the suite shares its group's signals as %d", suite.Group)
 	}
+	if !suite.OwnGroup {
+		t.Error("on a terminal the suite is in the program's own group: a signal would leave what it started")
+	}
 	if got := f.get(sum); got != "suite_exit: 0\npass_lines: 1\nfail_lines: 0\n" || len(f.logs()) != 0 {
 		t.Errorf("%q %v", got, f.logs())
 	}

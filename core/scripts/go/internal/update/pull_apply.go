@@ -249,7 +249,7 @@ func pullLedgerEpoch(p Proj, theirs string) error {
 	cut := false
 	for _, row := range rows {
 		if row.Theirs != theirs {
-			by, err := answers.by(ApplyAsk{row.Family, row.Path, row.Digest}, ApplyAnyAnswer)
+			by, err := answers.by(ApplyAsk{Family: row.Family, Path: row.Path, Digest: row.Digest}, ApplyAnyAnswer)
 			if err != nil {
 				return err
 			}
@@ -282,7 +282,7 @@ func pullApplyAsks(r *pullRun, d *Dist, theirs string, region ReportRegion) (app
 	}
 	var asks []ApplyAsk
 	for _, a := range rows {
-		asks = append(asks, ApplyAsk{a.Family, a.Path, a.Digest})
+		asks = append(asks, a.ask())
 	}
 	more, err := applyLedgerAsks(r.Proj)
 	if err != nil {

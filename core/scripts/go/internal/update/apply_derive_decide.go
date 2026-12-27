@@ -26,7 +26,10 @@ const (
 )
 
 // applyDeriveAsk is what the comparison was asked. Dist is an absolute path, Root the project's.
-type applyDeriveAsk struct{ Dist, Root, Base, Theirs, Log string }
+type applyDeriveAsk struct {
+	Dist, Root, Base, Theirs, Log string
+	Carried                       bool // as of applyForms
+}
 
 // applyDeriveSaid is what the comparison left. Failed is why it did not start or was stopped, "" when it ended.
 type applyDeriveSaid struct {
@@ -166,7 +169,7 @@ func applyDeriveJudge(ask applyDeriveAsk, joined ClassifyJoined, said applyDeriv
 // applyDeriveJoined prints what stopped the search for derivations that name a changed path. held is the text of the
 // row those derivations owe, "" when they owe none: it waits for the comparison's answer.
 func applyDeriveJoined(say func(kind, code, subject, format string, args ...any), ask applyDeriveAsk, joined ClassifyJoined, again string) (held string) {
-	apply := applyForms{ask.Base, ask.Theirs}.next(applyNextApply)
+	apply := applyForms{ask.Base, ask.Theirs, ask.Carried}.next(applyNextApply)
 	switch {
 	case joined.Unscoped != "":
 		say(ApplyDecide, "artifact-derivations-unscoped", applyDeriveSubject,

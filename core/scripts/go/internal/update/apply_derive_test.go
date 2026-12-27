@@ -182,7 +182,7 @@ cat "${0%/*}/says"
 	in := Incoming{Launch: at + "/launch"}
 	run := func(w base.World, in Incoming) string {
 		t.Helper()
-		rows, decisions, err := applyDeriveRun(w, r, in, ClassifyJoined{})
+		rows, decisions, err := applyDeriveRun(w, r, in, ClassifyJoined{}, false)
 		must(t, err)
 		return applyDeriveShort(t, rows, decisions)
 	}
@@ -230,12 +230,12 @@ cat "${0%/*}/says"
 		t.Errorf("a second run:\n%s", got)
 	}
 	must(t, os.Remove(w.Root+"/"+applyDeriveRecord()))
-	rows, _, err := applyDeriveRun(w, r, Incoming{Launch: at + "/none"}, ClassifyJoined{})
+	rows, _, err := applyDeriveRun(w, r, Incoming{Launch: at + "/none"}, ClassifyJoined{}, false)
 	if err != nil || len(rows) != 2 || rows[1].Code != applyDeriveDiffers || !strings.Contains(rows[1].Detail, "did not run to its end") {
 		t.Errorf("a program that is not there: %v %v", rows, err)
 	}
 	must(t, os.Mkdir(w.Root+"/"+applyDeriveRecord(), 0o755))
-	if rows, _, err := applyDeriveRun(w, r, in, ClassifyJoined{}); err == nil || rows != nil {
+	if rows, _, err := applyDeriveRun(w, r, in, ClassifyJoined{}, false); err == nil || rows != nil {
 		t.Errorf("a record that cannot be read: %v %v", rows, err)
 	}
 	must(t, os.RemoveAll(w.Root+"/"+record.OutputName))

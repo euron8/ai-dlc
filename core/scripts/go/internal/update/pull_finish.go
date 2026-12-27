@@ -77,6 +77,11 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 		return pullRefuse(w, "decisions-write", 2, err)
 	}
 	if outcome == ApplyFinished {
+		for _, row := range rep.Rows {
+			if row.Code == applyToolUnmoved { // what the flag asked for was not done
+				fmt.Fprintln(w.Stderr, "pull: "+row.Detail)
+			}
+		}
 		return base.Result{Values: map[string]string{"outcome": outcome}}
 	}
 	count := ""

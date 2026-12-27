@@ -35,7 +35,7 @@ func pullClassifyLedger(p Proj, d *Dist, theirs string) ([]ApplyDecision, error)
 		if err != nil {
 			return nil, err
 		}
-		if err := pullAskKeep(p, ApplyAsk{b.Kind, at, digest}, at, theirs); err != nil {
+		if err := pullAskKeep(p, ApplyAsk{Family: b.Kind, Path: at, Digest: digest}, at, theirs); err != nil {
 			return nil, err
 		}
 	}

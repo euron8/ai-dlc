@@ -11,8 +11,9 @@ import (
 // through World.Lock and still held, and the commands still running under World.Run.
 //
 // The runner runs the functions when the verb returns or panics, the last given first, then releases the
-// locks. On INT, QUIT, TERM or HUP it first stops the commands the verb started and waits for them, then does the
-// same undoing, and the process ends with 128 plus the signal's number.
+// locks. On INT, QUIT, TERM or HUP it first stops the commands the verb started and waits for them (one with
+// Cmd.Outlast it only waits for, and what one in this process's own group started lives on), then does the same
+// undoing, and the process ends with 128 plus the signal's number.
 //
 // There are two Worlds. The verb's stops for good once a signal has come: its Run, Lock and Sleep never
 // return from then on, and what the verb returns is not the process's exit. An exit function is handed the
@@ -26,11 +27,16 @@ type Exits struct {
 	mu        sync.Mutex
 	fns       []func(w World)
 	locks     []func()
-	running   []int         // the process group of every command the verb started and has not waited for
-	signalled bool          // a signal came
-	undoing   bool          // Run is inside an exit function
-	idle      chan struct{} // closed when running becomes empty; nil while nobody waits
-	side      World         // what an exit function is handed
+	running   []int                 // the process group of every command the verb started and has not waited for; for one in alone, minus its number
+	alone     map[int]func(sig int) // signals one command that is in this process's own group, and nothing once it was waited for
+	outlast   []int                 // those of running that a TERM or an INT does not stop (Cmd.Outlast)
+	holdINT   int                   // the commands that have not ended and whose end decides what an INT to this process does
+	ints      int                   // the INTs that came while one did
+	watcher   groupWatcher          // of this process's own group
+	signalled bool                  // a signal came
+	undoing   bool                  // Run is inside an exit function
+	idle      chan struct{}         // closed when running becomes empty; nil while nobody waits
+	side      World                 // what an exit function is handed
 	sideRun   func(c Cmd) Out
 	sideLock  func(l LockSpec) (func(), error)
 	held      *lockSet                       // the lock directories this process holds, through either World
@@ -39,6 +45,9 @@ type Exits struct {
 	runMu sync.Mutex   // held for the whole of Run: a second caller returns only when the first is done
 	crit  sync.RWMutex // read-held across a step that must not be split from its noting (a lock's mkdir)
 }
+
+// The numbers of the two signals that awaited is about; only world_os.go may name them as the system does.
+const signumINT, signumTERM = 2, 15
 
 // errVerbWorld is what an exit function panics with when it uses the verb's World.
 const errVerbWorld = "an exit function used the verb's World: it must use the World it is handed"
@@ -185,10 +194,66 @@ func (e *Exits) ended(pgid int) {
 // drop takes a group out of the list. The caller holds mu.
 func (e *Exits) drop(pgid int) {
 	e.running = slices.DeleteFunc(e.running, func(g int) bool { return g == pgid })
+	delete(e.alone, pgid)
+	e.outlast = slices.DeleteFunc(e.outlast, func(g int) bool { return g == pgid })
 	if len(e.running) == 0 && e.idle != nil {
 		close(e.idle)
 		e.idle = nil
 	}
+}
+
+// signal sends a listed command a signal: its group, or it alone where it is in this process's own group.
+func (e *Exits) signal(listed, sig int) {
+	e.mu.Lock()
+	alone := e.alone[listed]
+	e.mu.Unlock()
+	if alone != nil {
+		alone(sig)
+	} else if listed > 0 { // one below was waited for: it is nobody's number now
+		signalGroup(listed, sig)
+	}
+}
+
+// keepINT is called for an INT to this process. True: a command decides what comes of it, and it is counted.
+func (e *Exits) keepINT() bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.holdINT > 0 {
+		e.ints++
+	}
+	return e.holdINT > 0
+}
+
+// freeINT ends what holdINT counted for one command. True: an INT was kept after seen of them were, which nobody has judged.
+func (e *Exits) freeINT(seen int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.holdINT--
+	return e.ints > seen
+}
+
+// keptINTs is the number of INTs kept so far.
+func (e *Exits) keptINTs() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.ints
+}
+
+// awaited is the running commands whose own end a signal of that number waits for, instead of stopping them.
+func (e *Exits) awaited(signum int) (numbers []int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if signum == signumINT || signum == signumTERM {
+		for _, n := range e.outlast {
+			if slices.Contains(e.running, n) {
+				numbers = append(numbers, n)
+			}
+		}
+	}
+	return numbers
 }
 
 // stopped says whether a signal has come.

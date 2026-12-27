@@ -135,8 +135,8 @@ tests, and is no catalogue of what a script still in use lets through.
    watch. The program is started in a process group of its own, with the watch outside that group.
    - Once a second the watch adds up the resident memory (`ps`, `rss`) of the whole group. Above 8388608 KiB, or at
      the time limit, it sends TERM to the group, and KILL 5 seconds later.
-   - A command started through package base's `World` is in a process group of its own, and so is each command that
-     one starts the same way. At each reading the watch finds every descendant of the program by parent pid, at any
+   - A command started through package base's `World` is in a process group of its own, except on a terminal it is not lent, where
+     it may be in the program's own (`runShared`); so is each command that one starts the same way. At each reading the watch finds every descendant of the program by parent pid, at any
      depth, and records its group; it drops a recorded group that has no process left. It counts the memory of the
      recorded groups with the program's, and sends each of them the same TERM and KILL.
    - The time limit is 120 seconds for one mutant. For a generated-input or comparison program, and for a run of a

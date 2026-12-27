@@ -28,7 +28,7 @@ func applyRegionGone(approved, now []KeyAsk) (gone []ApplyAsk) {
 	}
 	for _, a := range approved {
 		if !here[a.Digest] {
-			gone = append(gone, ApplyAsk{Family: a.Family, Path: a.Path, Digest: a.Digest})
+			gone = append(gone, a.ask())
 		}
 	}
 	return gone

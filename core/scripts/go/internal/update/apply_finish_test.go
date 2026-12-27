@@ -158,7 +158,7 @@ func TestApplyFinish(t *testing.T) {
 	}{
 		{name: "all written", outcome: ApplyFinished, codes: done},
 		{name: "the tool came too", request: func(r *ApplyRequest) { r.Carried = true }, outcome: ApplyFinished, codes: append([]string{"restamp-machinery"}, done...)},
-		{name: "no marker", change: func(t *testing.T) { must(t, os.Remove(filepath.Join(k.w.Root, applyMarkerRel))) }, outcome: ApplyFinished, codes: append([]string{"restamp-identity-unchecked"}, done...)},
+		{name: "no marker", change: func(t *testing.T) { must(t, os.Remove(filepath.Join(k.w.Root, applyMarkerRel))) }, outcome: ApplyMismatch, codes: []string{"finish-not-applied"}, says: "pull apply " + k.r.Base + " " + k.r.Theirs},
 		{name: "no stamp", change: func(t *testing.T) { must(t, os.Remove(filepath.Join(k.w.Root, StampRel))) }, outcome: "error"},
 		{name: "a marker that cannot be read", change: func(t *testing.T) { put(t, k.w.Root, applyMarkerRel, "nothing\n") }, outcome: "error"},
 		{name: "the marker of another release", change: func(t *testing.T) { k.mark(t, func(m *applyMarker) { m.Theirs = k.r.Base }) }, outcome: ApplyMismatch, codes: []string{"restamp-identity-mismatch"}, says: "pull finish " + k.r.Base + " " + k.r.Base},
