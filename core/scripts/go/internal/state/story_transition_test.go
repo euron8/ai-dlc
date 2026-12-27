@@ -124,23 +124,10 @@ func (f *storyTransitionFx) under(verb func(base.World, []string) base.Result, a
 		name, value, _ := strings.Cut(kv, "=")
 		f.c.SetEnv(name, value)
 	}
-	n, gits := len(f.cmds), 0
+	n := len(f.cmds)
 	res, stdout, stderr = f.run(verb, args...)
 	f.inherit = nil
-	for _, cmd := range f.cmds[n:] {
-		if cmd.Argv[0] != "git" {
-			continue
-		}
-		gits++
-		for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"} {
-			if !slices.Contains(cmd.Unset, name) {
-				f.t.Errorf("%q keeps the caller's %s", cmd.Argv, name)
-			}
-		}
-	}
-	if gits == 0 {
-		f.t.Error("the verb started no git")
-	}
+	f.dropped(f.cmds[n:])
 	if got := look(); got != had {
 		f.t.Errorf("the other repository moved: %q, had %q", got, had)
 	}
@@ -257,6 +244,31 @@ func TestStoryTransitionSeamAnswer(t *testing.T) {
 	ask("a directory", unread)
 }
 
+// dropped holds every git among cmds to dropping each name of base.GitVars. One whose arguments hold a word of others
+// is a helper's of another package, with a list of its own: it must drop GIT_DIR.
+func (f *storyTransitionFx) dropped(cmds []base.Cmd, others ...string) {
+	f.t.Helper()
+	gits := 0
+	for _, cmd := range cmds {
+		if cmd.Argv[0] != "git" || slices.Contains(cmd.Argv, "--absolute-git-dir") { // base.OwnGitDir asks what GIT_DIR names
+			continue
+		}
+		gits++
+		names := base.GitVars()
+		if slices.ContainsFunc(others, func(word string) bool { return slices.Contains(cmd.Argv, word) }) {
+			names = []string{"GIT_DIR"}
+		}
+		for _, name := range names {
+			if !slices.Contains(cmd.Unset, name) {
+				f.t.Errorf("%q keeps the caller's %s", cmd.Argv, name)
+			}
+		}
+	}
+	if gits == 0 {
+		f.t.Error("the verb started no git")
+	}
+}
+
 // The branch in the snapshot is the project's, whatever repository the caller's variables name.
 func TestStoryTransitionInheritedGit(t *testing.T) {
 	f := newStoryTransitionFx(t)
@@ -348,12 +360,36 @@ func TestStoryTransitionWorktree(t *testing.T) {
 	}
 }
 
-// Must-not 11
+// A caller whose GIT_DIR names another repository, or none, is refused with nothing written: no view, commit or
+// snapshot row. The git directory of the worktree named, as a hook run in it exports it, changes nothing. Must-not 11
 func TestStoryTransitionWorktreeInheritedGit(t *testing.T) {
 	f := newStoryTransitionTree(t)
+	snap := f.snap()
+	untouched := func(name, want string, res base.Result, errOut string) {
+		t.Helper()
+		if res.Exit != 2 || !strings.Contains(errOut, want) || !strings.Contains(errOut, "nothing written") {
+			t.Errorf("%s: %+v %q", name, res, errOut)
+		}
+		if f.git(f.wt, "rev-parse", "HEAD") != f.head || f.git(f.wt, "status", "--porcelain") != "" || f.snap() != snap {
+			t.Errorf("%s: something was written", name)
+		}
+	}
 	res, _, errOut := f.under(StoryTransition, "1.1", "in-progress", "review", "dev", "--worktree", f.wt)
+	untouched("another repository", "GIT_DIR names", res, errOut)
+	f.inherit = []string{"GIT_DIR=" + f.w.Root + "/nowhere"}
+	res, _, errOut = f.sync("1.1")
+	f.inherit = nil
+	untouched("no repository", "names no git repository", res, errOut)
+
+	// With its own, no ref is read from elsewhere.
+	stray := f.git(f.wt, "commit-tree", "-m", "stray", "HEAD^{tree}")
+	f.inherit = []string{"GIT_DIR=" + f.git(f.wt, "rev-parse", "--absolute-git-dir"), "GIT_REFERENCE_BACKEND=" + basetest.Refs(t, f.w, f.w.Root+"/.git", stray)}
+	n := len(f.cmds)
+	res, _, errOut = f.sync("1.1")
+	f.inherit = nil
+	f.dropped(f.cmds[n:])
 	if res.Exit != 0 || f.git(f.wt, "rev-parse", "HEAD~1") != f.head || f.git(f.wt, "status", "--porcelain") != "" {
-		t.Errorf("%+v %q", res, errOut)
+		t.Errorf("its own: %+v %q", res, errOut)
 	}
 	if !strings.Contains(f.git(f.wt, "show", "HEAD:"+strings.TrimPrefix(f.impl, f.wt+"/")), storyTransitionStatus+"review") {
 		t.Error("the view was not committed in the worktree named")

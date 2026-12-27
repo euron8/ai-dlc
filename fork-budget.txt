@@ -111,4 +111,10 @@
 # I69, the only row of `by-arm` that differs: it starts one awk for each file outside the fixtures that names
 # `consumer_crosswalk_file`, and three new Go files of package release name it (12 files -> 15). The budget is
 # the tip reading plus HEADROOM_MARGIN 2.
-FORK_BUDGET=1914
+#
+# Raised 1914 -> 1915 for BL-1475, the write of a release into a project in Go. Measured with
+# `scripts/fork-profile.sh --section all`, each run from inside its own worktree: base origin/main 1f8d0c116
+# read 1912, EXIT 0; the release tree read 1913, EXIT 0. The rise of 1 is I69 (18 -> 19), the only row of
+# `by-arm` that differs: one new Go file, core/scripts/go/internal/update/apply_plan_decide.go, names
+# `consumer_crosswalk_file` in what it tells the operator. The budget is the tip reading plus HEADROOM_MARGIN 2.
+FORK_BUDGET=1915

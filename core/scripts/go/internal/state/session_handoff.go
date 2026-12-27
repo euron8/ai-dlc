@@ -52,6 +52,7 @@ func sessionGitReady(w base.World) error {
 // .claude/worktrees. readable is false when git did not answer. The stop guard and the handoff ask this one
 // function; what an unreadable answer means is each caller's to say.
 func SessionCommitArm(w base.World) (dirty []string, readable bool) {
+	w = base.GitWorld(w)
 	out := base.Git(w, w.Root, append([]string{"status", "--porcelain", "--untracked-files=normal", "--"}, sessionWorkSpec()...)...)
 	if out.Err != nil || out.Exit != 0 {
 		return nil, false
@@ -63,7 +64,7 @@ func SessionCommitArm(w base.World) (dirty []string, readable bool) {
 // HEAD is not ahead of. why is the reason it is not. An answer git did not give is no finding: met is true
 // and why says what could not be read.
 func SessionPushArm(w base.World) (met bool, why string) {
-	p := sessionPushRead(w)
+	p := sessionPushRead(base.GitWorld(w))
 	return p.Met, p.Why
 }
 
@@ -91,6 +92,10 @@ func SessionHandoffCommit(w base.World, args []string) base.Result {
 	const verb = SessionHandoffCommitVerb
 	if len(args) != 0 {
 		return base.Usage(w, verb)
+	}
+	w, err := base.OwnGitWorld(w, w.Root)
+	if err != nil {
+		return base.Refuse(w, "%s: %v; nothing was done", verb, err)
 	}
 	if err := sessionGitReady(w); err != nil {
 		return sessionCannot(w, "%s: %v; nothing was done", verb, err)
@@ -155,6 +160,10 @@ func SessionHandoffFinish(w base.World, args []string) base.Result {
 	if !ok {
 		fmt.Fprintln(w.Stderr, "--unpublished takes no-remote, offline or protected, the three environmental causes; a branch that cannot be published for another reason is not one")
 		return base.Usage(w, verb)
+	}
+	w, err := base.OwnGitWorld(w, w.Root)
+	if err != nil {
+		return base.Refuse(w, "%s: %v; nothing was touched", verb, err)
 	}
 	if err := sessionGitReady(w); err != nil {
 		return sessionCannot(w, "%s: %v; nothing was touched", verb, err)

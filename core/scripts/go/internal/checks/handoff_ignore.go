@@ -72,7 +72,7 @@ func (r *handoffRun) tidy() {
 func (r *handoffRun) ignoreGit(dir string, args ...string) base.Out {
 	return r.w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git", "-c", "core.excludesFile=/dev/null"}, args...),
 		Env:   []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"},
-		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}})
+		Unset: base.GitVars()})
 }
 
 // ignored says whether a .gitignore tracked at the commit ignores the path. A set that cannot be read is warned of

@@ -73,7 +73,7 @@ func prepushHead(w base.World, dir, head string) (string, error) {
 	if head != "" {
 		return head, nil
 	}
-	out := base.Git(w, dir, "rev-parse", "--verify", "-q", "HEAD")
+	out := base.Git(base.GitWorld(w), dir, "rev-parse", "--verify", "-q", "HEAD")
 	got := base.TrimSpaceC(string(out.Stdout))
 	if out.Err != nil {
 		return "", out.Err

@@ -10,6 +10,8 @@ import (
 	"ai-dlc/internal/round"
 )
 
+var heldTestPlace = record.StoriesPlace{Template: "out/s{n}/stories", Slot: "{n}"}
+
 func heldTime() time.Time { return time.Unix(heldNow, 0) }
 
 func TestHeldParse(t *testing.T) {
@@ -85,10 +87,10 @@ func TestHeldNames(t *testing.T) {
 func heldTestStories() []heldStory {
 	dir := "x/s7/stories/"
 	return []heldStory{
-		heldStoryOf(record.SprintStory{Key: "Login", Status: heldReady, File: dir + "story-1-3-login" + ".md"}),
-		heldStoryOf(record.SprintStory{Key: "login-2", Status: heldReady, File: dir + "story-1-30-b" + ".md"}),
-		heldStoryOf(record.SprintStory{Key: "third", Status: "done", File: "story-2-1" + ".md"}),
-		heldStoryOf(record.SprintStory{Key: "fourth", Status: "draft", File: ""}),
+		heldStoryOf(record.SprintStory{Key: "Login", Status: heldReady, File: dir + "story-1-3-login" + ".md"}, heldTestPlace),
+		heldStoryOf(record.SprintStory{Key: "login-2", Status: heldReady, File: dir + "story-1-30-b" + ".md"}, heldTestPlace),
+		heldStoryOf(record.SprintStory{Key: "third", Status: "done", File: "story-2-1" + ".md"}, heldTestPlace),
+		heldStoryOf(record.SprintStory{Key: "fourth", Status: "draft", File: ""}, heldTestPlace),
 	}
 }
 
@@ -103,7 +105,7 @@ func TestHeldResolve(t *testing.T) {
 			t.Errorf("%q names story %d, want %d", id, got, want)
 		}
 	}
-	if got := heldResolve(append(st, heldStoryOf(record.SprintStory{Key: "again", File: "x/s7/stories/story-1-3-z" + ".md"})), "1.3"); got != -1 {
+	if got := heldResolve(append(st, heldStoryOf(record.SprintStory{Key: "again", File: "x/s7/stories/story-1-3-z" + ".md"}, heldTestPlace)), "1.3"); got != -1 {
 		t.Errorf("an id two stories answer to names story %d", got)
 	}
 	if st[0].record() != "s7-1-3" || st[2].record() != "" || st[3].record() != "" || st[0].label() != "Login (1.3)" || st[3].label() != "fourth (-)" {

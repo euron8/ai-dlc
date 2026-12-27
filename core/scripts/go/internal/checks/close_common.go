@@ -10,9 +10,9 @@ import (
 // closeShell ends the name of each program this unit replaces.
 const closeShell = "." + "sh"
 
-// closeGitUnset are the names every git this unit starts drops from its environment: a git hook exports
-// them, and a git that obeyed them would answer about the repository being pushed.
-var closeGitUnset = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
+// closeGitUnset are the names every git this unit starts, and the project's own programs, are started without: a git
+// hook exports them, and a git that obeyed them would answer about the repository being pushed.
+var closeGitUnset = base.GitVars()
 
 // closeGit runs git in dir; an empty dir is where the caller stands.
 func closeGit(w base.World, dir string, args ...string) base.Out {

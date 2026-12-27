@@ -1,20 +1,13 @@
 package hooks
 
-// The command words the three shell-command checks recognise in a command line and print in a reason.
-//
-// The words in the first block belong to a unit that is not built yet (the gate runner). They are
-// written here once, as that unit's card fixes them, and nowhere else in this package; shcmd_names_test.go
-// fails as soon as that package exports a constant with the same text, which is the day the word here is
-// replaced by that export.
-const (
-	shcmdGateArms  = "gate arms"
-	shcmdGateClose = "gate close"
-)
+import "ai-dlc/internal/gate"
 
-// shcmdBorrowed lists the words above with the package that will own each, for the test.
-var shcmdBorrowed = map[string][]string{
-	"gate": {shcmdGateArms, shcmdGateClose},
-}
+// The command words the three shell-command checks recognise in a command line and print in a reason: the gate
+// runner's own.
+const (
+	shcmdGateArms  = gate.ArmsVerb
+	shcmdGateClose = gate.CloseVerb
+)
 
 // shcmdEntry is the file name of the program every verb is run through, in whatever directory it stands.
 const shcmdEntry = "ai-" + "dlc"

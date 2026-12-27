@@ -198,8 +198,7 @@ func TestShcmdBudgetReasons(t *testing.T) {
 	shcmdWants(t, "a set budget", ask("make", ""), "60s", "("+steer.BudgetEnv+")", "at most 60000 ms")
 }
 
-// Every command a reason tells the caller to type is a verb the program has, with its registered form, or one
-// of the words borrowed from a unit that is not built.
+// Every command a reason tells the caller to type is a verb the program has, with its registered form.
 func TestShcmdBudgetReasonsNameLiveCommands(t *testing.T) {
 	known := map[string]bool{}
 	for _, v := range base.Verbs() {
@@ -210,11 +209,6 @@ func TestShcmdBudgetReasonsNameLiveCommands(t *testing.T) {
 	}
 	if !known[steer.VerbAudit] || !known[record.SnapshotUpdateVerb] {
 		t.Fatal("a verb the reasons name is not registered")
-	}
-	for _, words := range shcmdBorrowed {
-		for _, v := range words {
-			known[v] = true
-		}
 	}
 	call := shcmdCall{Timeout: 600000, HasTimeout: true}
 	all := []string{shcmdBudgetReason(call, shcmdNoPush, false, 120, false), shcmdBudgetReason(call, shcmdNoPush, true, 120, false),

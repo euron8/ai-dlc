@@ -105,6 +105,30 @@ func (r *convRun) convElicStatus(dir, sprint string) (value, from, unread string
 	return "", "", unread, nil
 }
 
+// convElicProject is the root of the project a series belongs to, dir being its sprint's directory: this project, or
+// the installed one above the series, whichever has the state directory the series stands in for its own.
+func (r *convRun) convElicProject(dir string) (string, error) {
+	state := convDir(convDir(dir))
+	owns := func(root string) (bool, error) {
+		same, err := r.w.FS.SameFile(state, root+"/"+record.OutputName)
+		if mergePathGone(err) {
+			return false, nil
+		}
+		return same, err
+	}
+	if own, err := owns(r.w.Root); own || err != nil {
+		return r.w.Root, err
+	}
+	root := r.convKProject()
+	if r.k.unread != nil {
+		return "", fmt.Errorf("the project above the series cannot be looked for: %w", r.k.unread)
+	}
+	if own, err := owns(root); own || err != nil {
+		return root, err
+	}
+	return "", fmt.Errorf("no project is known to hold %s, so its stories cannot be looked for", state)
+}
+
 // convArmL judges the stories elicitation of the sprint a stories series stands in, and the intensity the
 // current sprint is at. The answer is non-nil only when the arm could not run.
 func (r *convRun) convArmL() *base.Result {
@@ -126,11 +150,23 @@ func (r *convRun) convArmL() *base.Result {
 		return nil
 	}
 	sprint, _ := convElicSprint(convBase(dir))
-	entries, _, err := r.convElicRead(dir+"/stories", false)
+	place, err := record.StoriesDeclared(r.w)
+	if err != nil {
+		return stop("the declared stories directory: %v", err)
+	}
+	stories := convElicStoriesAt(dir, place.Dir(sprint))
+	if stories == "" {
+		root, err := r.convElicProject(dir)
+		if err != nil {
+			return stop("%v", err)
+		}
+		stories = root + "/" + place.Dir(sprint)
+	}
+	entries, _, err := r.convElicRead(stories, false)
 	if err != nil {
 		return stop("%v", err)
 	}
-	in := convElicIn{Sprint: sprint}
+	in := convElicIn{Sprint: sprint, Place: place.Tail(sprint)}
 	for _, f := range entries {
 		if s, ok := strings.CutSuffix(f.Name, ".md"); ok {
 			in.Stories = append(in.Stories, s)
@@ -150,7 +186,7 @@ func (r *convRun) convArmL() *base.Result {
 	}
 	in.Intensity = plan.Intensity
 	if plan.Current && plan.Intensity == convElicSingle {
-		for _, text := range convElicRevision(sprint, k, dir+"/stories", plan.Variant) {
+		for _, text := range convElicRevision(sprint, k, stories, plan.Variant) {
 			r.fail("L-INTENSITY", plan.From, text)
 		}
 	}
@@ -192,7 +228,7 @@ func (r *convRun) convArmL() *base.Result {
 		}
 	}
 	if in.Intensity == convElicFull && k >= 2 && in.HasDir {
-		units, refusal, err := mergeAdvSubjFilesMap(r.w, dir+"/stories")
+		units, refusal, err := mergeAdvSubjFilesMap(r.w, stories)
 		if err != nil {
 			return stop("%v", err)
 		}

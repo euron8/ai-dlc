@@ -100,6 +100,9 @@ func SyncIgnore(w base.World, args []string) base.Result {
 		return base.Result{}
 	}
 
+	if w, err = base.OwnGitWorld(w, w.Root); err != nil {
+		return base.Refuse(w, "%s: %v; %s is not touched", SyncIgnoreVerb, err, syncIgnoreFile)
+	}
 	switch state {
 	case syncIgnoreOpen:
 		return base.Refuse(w, "%s: an AI/DLC transient-state block begins in %s and no line closes it; nothing is cut on a guess and the file is not touched: close or remove the block by hand, then run this again", SyncIgnoreVerb, syncIgnoreFile)

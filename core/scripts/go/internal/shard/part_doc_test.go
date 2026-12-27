@@ -139,7 +139,8 @@ func TestPartDocMapVerb(t *testing.T) {
 	}
 }
 
-// No repository above the document, and a repository a hook named that is not the document's.
+// No repository above the document, and a repository a hook named that is not the document's: a scoped map refuses, and
+// the pass directory and the subject's map, whose scripts drop the variable, answer.
 func TestPartDocWhichRepository(t *testing.T) {
 	w, _ := basetest.World(t)
 	outside, err := filepath.EvalSymlinks(t.TempDir())
@@ -147,7 +148,7 @@ func TestPartDocWhichRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	partDocWrite(t, outside+"/doc.txt", partDocThree)
-	if r, _, errb := partDocVerb(w, PartMapVerb, outside+"/doc.txt", "--scope-ref", "HEAD"); r.Exit != 2 || !strings.Contains(errb, "is not inside a git work tree") {
+	if r, _, errb := partDocVerb(w, PartMapVerb, outside+"/doc.txt", "--scope-ref", "HEAD"); r.Exit != 2 || !strings.Contains(errb, "git finds no repository at "+outside) {
 		t.Errorf("%d %s", r.Exit, errb)
 	}
 	partDocWrite(t, w.Root+"/doc.txt", partDocThree)
@@ -158,7 +159,7 @@ func TestPartDocWhichRepository(t *testing.T) {
 	hooked.Run = base.OSRunEnv(w.Cwd, func() []string {
 		return append(basetest.CleanEnv(), "GIT_DIR="+other.Root+"/.git", "GIT_WORK_TREE="+other.Root, "GIT_INDEX_FILE="+other.Root+"/.git/index")
 	})
-	if r, out, errb := partDocVerb(hooked, PartMapVerb, "doc.txt", "--scope-ref", "HEAD"); out != "1\t3\t4\t## B\n" {
+	if r, out, errb := partDocVerb(hooked, PartMapVerb, "doc.txt", "--scope-ref", "HEAD"); r.Exit != 2 || out != "" || !strings.Contains(errb, "GIT_DIR names "+other.Root) {
 		t.Errorf("map: %d %q %s", r.Exit, out, errb)
 	}
 	prd := record.OutputName + "/planning-artifacts/prd.md"

@@ -30,7 +30,7 @@ func gitAway(t *testing.T, w *base.World, other string) {
 	t.Helper()
 	w.Run = base.OSRunExits(w.Cwd, func() []string {
 		d := other + "/.git"
-		return append(basetest.CleanEnv(), "GIT_DIR="+d, "GIT_WORK_TREE="+other, "GIT_COMMON_DIR="+d, "GIT_INDEX_FILE="+d+"/index")
+		return append(basetest.CleanEnv(), "GIT_DIR="+d, "GIT_WORK_TREE="+other, "GIT_COMMON_DIR="+d, "GIT_INDEX_FILE="+d+"/index", "GIT_REFERENCE_BACKEND=files://"+d)
 	}, base.NewExits())
 	if out := base.Git(*w, w.Root, "rev-parse", "--show-toplevel"); strings.TrimSuffix(string(out.Stdout), "\n") != other {
 		t.Fatalf("the environment does not lead git away: %s%s", out.Stdout, out.Stderr)

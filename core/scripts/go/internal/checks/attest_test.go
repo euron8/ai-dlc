@@ -283,7 +283,7 @@ func TestAttestThenVerify(t *testing.T) {
 		run, commands := w.Run, 0
 		w.Run = func(c base.Cmd) base.Out {
 			commands++
-			for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"} {
+			for _, name := range base.GitVars() {
 				if !strings.Contains(" "+strings.Join(c.Unset, " ")+" ", " "+name+" ") {
 					t.Errorf("%q keeps %s", c.Argv, name)
 				}

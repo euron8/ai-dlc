@@ -107,6 +107,10 @@ func SnapshotRotate(w base.World, args []string) base.Result {
 		return r.refuse("--absorb names a file outside the history's directory: %s is not in %s, so the lock beside the history would not cover it. "+
 			"Nothing written. Name the snapshot beside the history and re-run.", r.snapshot, dir)
 	}
+	if err := r.ownGit(); err != nil {
+		fmt.Fprintf(w.Stderr, "%s: REFUSED -- %v. Nothing written.\n", SnapshotRotateVerb, err)
+		return base.Result{Exit: 2}
+	}
 	if err := r.askGit(); err != nil {
 		return r.refuse("git could not answer about the archive %s: %v. Nothing written. Fix the cause and re-run.", r.archive, err)
 	}
@@ -157,6 +161,31 @@ func (r snapshotRotation) isDir(p string) bool {
 func (r snapshotRotation) refuse(format string, args ...any) base.Result {
 	fmt.Fprintf(r.w.Stderr, "%s: REFUSED -- %s\n", SnapshotRotateVerb, base.ShownName(fmt.Sprintf(format, args...)))
 	return base.Result{Exit: 1}
+}
+
+// ownGit makes every git of the run answer for the directory it is started in. A caller's GIT_DIR has to be that of
+// the work tree askGit will find; where the files are in none, it has to name none.
+func (r *snapshotRotation) ownGit() error {
+	at, own := "", base.GitWorld(r.w)
+	for _, d := range []string{filepath.Dir(r.history), filepath.Dir(r.archive)} {
+		if !r.w.EnvSet("GIT_DIR") || !r.isDir(d) {
+			continue
+		}
+		if out := base.Git(own, d, "rev-parse", "--show-toplevel"); out.Err == nil && out.Exit == 0 {
+			at = d
+			break
+		}
+		if at == "" {
+			at = d
+		}
+	}
+	if at != "" {
+		if _, err := base.OwnGitWorld(r.w, at); err != nil {
+			return err
+		}
+	}
+	r.w = own
+	return nil
 }
 
 // askGit finds the work tree, from the history's directory or else the archive's, and whether it ignores the

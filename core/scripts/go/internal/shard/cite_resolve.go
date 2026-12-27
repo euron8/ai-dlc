@@ -33,6 +33,10 @@ func CiteResolve(w base.World, args []string) base.Result {
 		}
 		texts = append(texts, data)
 	}
+	w, err := base.OwnGitWorld(w, w.Root)
+	if err != nil {
+		return base.Refuse(w, "%s: %v", CiteResolveVerb, err)
+	}
 	in := base.Git(w, w.Root, "rev-parse", "--is-inside-work-tree")
 	if in.Err != nil || in.Exit != 0 || base.TrimSpaceC(string(in.Stdout)) != "true" {
 		return base.Refuse(w, "%s: not inside a git work tree: %s", CiteResolveVerb, base.ShownName(w.Root))

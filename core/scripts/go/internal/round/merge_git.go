@@ -9,10 +9,7 @@ import (
 
 // mergeGitUnset is dropped from the environment of every git the merges start. A git hook exports these to
 // what it starts, and an inherited value would point a question about one worktree at another repository.
-var mergeGitUnset = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR",
-	"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-}
+var mergeGitUnset = base.GitVars()
 
 // mergeNoGraftEnv switches off replace refs and the graft file for one git, whatever its own options say.
 var mergeNoGraftEnv = []string{"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts"}

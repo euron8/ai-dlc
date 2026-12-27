@@ -293,7 +293,7 @@ func TestConvElicNamed(t *testing.T) {
 		{"1.txt||s9/stories/a.md", "", ""},
 	} {
 		dir := convElicTestDir(c.entry)
-		if named, own := list(convElicNamed(dir, "9")), list(convElicOwn(dir, "9")); named != c.named || own != c.own {
+		if named, own := list(convElicNamed(dir, "s9/stories")), list(convElicOwn(dir, "s9/stories")); named != c.named || own != c.own {
 			t.Errorf("%q: named %q own %q", c.entry, named, own)
 		}
 	}
@@ -315,7 +315,7 @@ func convElicTestShards(k string, stories ...string) (out []string) {
 // delta completes an incomplete elicitation.
 func TestConvElicJudge(t *testing.T) {
 	full := func(stories ...string) convElicIn {
-		return convElicIn{Sprint: "9", Intensity: convElicFull, Stories: stories}
+		return convElicIn{Sprint: "9", Place: "s9/stories", Intensity: convElicFull, Stories: stories}
 	}
 	dir := func(in convElicIn, entries ...string) convElicIn {
 		in.HasDir, in.Dir = true, convElicTestDir(entries...)
@@ -381,7 +381,7 @@ func TestConvElicJudge(t *testing.T) {
 }
 
 func TestConvElicDelta(t *testing.T) {
-	in := convElicIn{Sprint: "9", Stories: []string{"a", "b", "c"}}
+	in := convElicIn{Sprint: "9", Place: "s9/stories", Stories: []string{"a", "b", "c"}}
 	owed := convElicOwed{K: 2, Stories: []string{"c", "cross-x"}, Cross: []string{"cross-2", "cross-3"}}
 	owed.Stories = owed.Stories[:1]
 	for _, c := range []struct{ entries, want string }{
@@ -832,9 +832,12 @@ func TestConvArmLStatusOrder(t *testing.T) {
 	if err := s.w.FS.Remove(s.w.Root + "/" + schema); err != nil {
 		t.Fatal(err)
 	}
-	s.want("no schema, no record", nil, "", "", "L\tno-record")
-	s.status("full")
-	s.want("no schema", nil, "converge-l", "no stories-elicitation record", "")
+	for _, name := range []string{"no schema, no record", "no schema"} { // where the stories lie is not known
+		if r, res := s.run(nil); res == nil || res.Exit != 2 || len(r.findings)+len(r.unjudged) != 0 {
+			t.Errorf("%s: %+v %+v", name, res, r.findings)
+		}
+		s.status("full")
+	}
 }
 
 // A status file that names no sprint is not sprint 0's.

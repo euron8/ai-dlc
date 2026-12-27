@@ -461,6 +461,12 @@ func TestJoinSubjSplitRefusals(t *testing.T) {
 	other := joinTrimEnd(string(base.Git(s.w, s.w.Root, "rev-parse", "HEAD").Stdout))
 	s.refuses(1, "REFUSED: --base HEAD is not the subject manifest's base "+s.head+"\n", "--base", "HEAD")
 	s.refuses(1, "REFUSED: --base nope is not the subject manifest's base "+s.head+"\n", "--base", "nope")
+	own := s.w
+	s.w = basetest.Inherit(own, "GIT_DIR", basetest.Twin(t, own)) // it holds the base too
+	if res, _, errs := s.join("--base", s.head[:12]); res.Exit != 2 || !strings.Contains(errs, "cannot be read: the environment's GIT_DIR names ") {
+		t.Errorf("--base in another repository: exit %d: %s", res.Exit, errs)
+	}
+	s.w = own
 
 	s.put(joinSubjTestMF, strings.Replace(mf, s.head, other, 1))
 	s.refuses(1, "REFUSED: R/"+at+" was split under a base other than the manifest's ("+other+"); the base is read, never re-chosen\n")

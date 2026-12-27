@@ -183,6 +183,7 @@ func RealWorld() World {
 		Run:    OSRunExits(cwd, os.Environ, e),
 		Lock:   OSLockExits(os.Getpid(), OSAlive, e),
 		Env:    os.Getenv,
+		HasEnv: func(name string) bool { _, ok := os.LookupEnv(name); return ok },
 		Now:    time.Now,
 		Sleep:  time.Sleep,
 		Alive:  OSAlive,
@@ -1541,3 +1542,7 @@ var notADirectory, linkLoop error = syscall.ENOTDIR, syscall.ELOOP
 func NothingThere(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, notADirectory)
 }
+
+// NoProgram says whether a command was not started because its file is no program and names none on a "#!" line. A
+// shell, and git for a hook, runs such a file with sh.
+func NoProgram(err error) bool { return errors.Is(err, syscall.ENOEXEC) }

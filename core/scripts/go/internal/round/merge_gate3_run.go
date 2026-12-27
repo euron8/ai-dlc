@@ -33,8 +33,8 @@ func mergeGate3Run(w base.World, row mergeGate3Row, transcriptDir string) (gate3
 	if state != record.CheckpointIdle {
 		return queued("gate %s in flight, %s", mergePathOr(nonce, "unknown"), state)
 	}
-	at := w
-	at.Cwd = w.Root // a relative path of a plan starts at the root
+	at := base.GitWorld(w) // the caller's GIT_DIR may rightly be the project's, and the transition asks about the frozen worktree
+	at.Cwd = w.Root        // a relative path of a plan starts at the root
 	res := base.Call(at, MergeGateTransitionVerb, row.Args(transcriptDir)...)
 	gate3 = mergeGate3Started
 	if res.Exit == 0 {

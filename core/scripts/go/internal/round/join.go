@@ -29,6 +29,7 @@ type joinRound struct {
 	shardDir      string // the repair directory
 	out           string // the record
 	shardRel      string // the sprint's shards directory as the write ledger spells it
+	stories       string // the sprint's declared stories directory from the project root; see placeStories
 	roundsRel     string // the rounds directory beside it
 	apath         string // the round's file set as the write ledger spells it
 	serial        bool   // a lane round: the artifact ends in -serial
@@ -252,6 +253,10 @@ func Join(w base.World, args []string) base.Result {
 		for _, f := range faults {
 			r.refuse(f.Text)
 		}
+	}
+
+	if res := r.placeStories(); res != nil {
+		return *res
 	}
 
 	if r.refused > 0 {

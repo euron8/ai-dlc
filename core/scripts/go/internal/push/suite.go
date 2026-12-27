@@ -245,11 +245,10 @@ func (r testRun) one(i int, name string) (end testEnd) {
 	out := r.w.Run(base.Cmd{
 		Dir: r.w.Root,
 		// git ignores the signal of a broken pipe for what it starts, this program's runtime does not.
-		Argv: []string{"bash", "-c", `trap "" PIPE; exec bash "$1" < /dev/null`, "ai-dlc-push", testsDir + "/" + name + "/" + driverName},
-		Env:  []string{"TMPDIR=" + tmp, "PREPUSH_POOL_DEPTH=" + strconv.Itoa(r.depth+1)},
-		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-			"AI_DLC_PROJECT_ROOT", "AI_DLC_ENTRY_DIR"},
-		Idle: r.stall,
+		Argv:  []string{"bash", "-c", `trap "" PIPE; exec bash "$1" < /dev/null`, "ai-dlc-push", testsDir + "/" + name + "/" + driverName},
+		Env:   []string{"TMPDIR=" + tmp, "PREPUSH_POOL_DEPTH=" + strconv.Itoa(r.depth+1)},
+		Unset: append(base.GitVars(), "AI_DLC_PROJECT_ROOT", "AI_DLC_ENTRY_DIR"),
+		Idle:  r.stall,
 		Alive: func() bool {
 			now := progressIn(r.w.FS, tmp)
 			moved := now != last

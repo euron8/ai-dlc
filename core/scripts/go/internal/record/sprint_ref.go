@@ -20,15 +20,12 @@ type sprintRef struct {
 	unread error // the first listing git failed at
 }
 
-var (
-	sprintGitEnv   = []string{"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts"}
-	sprintGitUnset = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
-)
+var sprintGitEnv = []string{"GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts"}
 
 // git runs one git command in the tree; ok is false when it could not run or failed.
 func (r *sprintRef) git(stdin []byte, args ...string) ([]byte, bool) {
 	argv := append([]string{"git", "-c", "core.quotePath=off"}, args...)
-	out := r.w.Run(base.Cmd{Dir: r.tree, Argv: argv, Stdin: stdin, Env: sprintGitEnv, Unset: sprintGitUnset})
+	out := r.w.Run(base.Cmd{Dir: r.tree, Argv: argv, Stdin: stdin, Env: sprintGitEnv, Unset: base.GitVars()})
 	return out.Stdout, out.Err == nil && out.Exit == 0
 }
 

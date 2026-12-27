@@ -21,14 +21,14 @@ import (
 // the cited time or by a timed decision they let pass, and no hard block was relabelled as the lead's own).
 const EscResolutionVerb = base.EscalationResolutionVerb
 
-const escResolutionUsage = "accepted | releases CORE-EDIT <path> | sprint <N> [--transcript <file>] [--dir <directory>]"
+const escResolutionUsage = "accepted | releases CORE-EDIT <path> | sprint <N> [--escalations <file>] [--transcript <file>] [--dir <directory>]"
 
 func init() {
 	base.Register(base.Verb{Name: EscResolutionVerb, Usage: escResolutionUsage, Run: EscResolution})
 }
 
 // The git variables a hook exports: a git this rule starts must read the repository the file is in.
-var escGitUnset = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
+var escGitUnset = base.GitVars()
 
 const escGitTimeout = 120 * time.Second
 
@@ -255,30 +255,36 @@ func EscAuditPast(w base.World, selected []byte, pending []string, sha string) E
 	return ans
 }
 
+// escSprintAsk is the gate form's arguments. Pending "" is the escalation file of the work tree the caller
+// stands in.
+type escSprintAsk struct{ Sprint, Pending, Transcript, Dir string }
+
 // escSprintArgs reads the gate form's arguments; why is what is wrong with them.
-func escSprintArgs(args []string) (sprint, transcript, dir, why string) {
+func escSprintArgs(args []string) (ask escSprintAsk, why string) {
 	if len(args) == 0 {
-		return "", "", "", "sprint needs a number"
+		return ask, "sprint needs a number"
 	}
-	if sprint = escSprintNumber(args[0]); sprint == "" {
-		return "", "", "", fmt.Sprintf("the sprint must hold a number (got %q)", args[0])
+	if ask.Sprint = escSprintNumber(args[0]); ask.Sprint == "" {
+		return ask, fmt.Sprintf("the sprint must hold a number (got %q)", args[0])
 	}
-	into := map[string]*string{"--transcript": &transcript, "--dir": &dir}
+	into := map[string]*string{"--escalations": &ask.Pending, "--transcript": &ask.Transcript, "--dir": &ask.Dir}
 	given := map[string]bool{}
 	for i := 1; i < len(args); i += 2 {
 		p, ok := into[args[i]]
 		switch {
 		case !ok:
-			return "", "", "", fmt.Sprintf("unknown argument %q", args[i])
+			return ask, fmt.Sprintf("unknown argument %q", args[i])
 		case i+1 == len(args):
-			return "", "", "", args[i] + " needs a value"
+			return ask, args[i] + " needs a value"
 		case given[args[i]]:
-			return "", "", "", args[i] + " is given twice"
+			return ask, args[i] + " is given twice"
+		case p == &ask.Pending && args[i+1] == "":
+			return ask, args[i] + " names no file"
 		}
 		given[args[i]] = true
 		*p = args[i+1]
 	}
-	return sprint, transcript, dir, ""
+	return ask, ""
 }
 
 // escCorpus is the corpus a citation is checked over: the directory when it holds a transcript, else the
@@ -426,14 +432,17 @@ func escSprint(w base.World, args []string) base.Result {
 	refuse := func(why any) base.Result {
 		return base.Refuse(w, "%s: %v; nothing was judged", EscResolutionVerb, why)
 	}
-	sprint, transcript, dir, why := escSprintArgs(args)
+	given, why := escSprintArgs(args)
 	if why != "" {
 		fmt.Fprintf(w.Stderr, "%s: %s\n", EscResolutionVerb, why)
 		return base.Usage(w, EscResolutionVerb)
 	}
-	pending, err := escPendingPath(w)
-	if err != nil {
-		return base.Refuse(w, "%s: %v; nothing was judged", EscResolutionVerb, err)
+	sprint, transcript, dir, pending := given.Sprint, given.Transcript, given.Dir, given.Pending
+	var err error
+	if pending == "" {
+		if pending, err = escPendingPath(w); err != nil {
+			return refuse(err)
+		}
 	}
 	archive := escArchiveBeside(pending)
 	text, there, err := escRead(w, pending)

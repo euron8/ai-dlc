@@ -127,6 +127,8 @@ func TestConvJoinedLinkedStore(t *testing.T) {
 		s := convSceneNew(t, basetest.Installed())
 		proj, store := s.w.Root+"/proj", s.w.Root+"/store"
 		s.project(proj, "0.960.0", convKDay3)
+		schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+		s.put(s.w.Root+"/"+schema, mergeReviewBindTestSchema(t))
 		s.put(store+"/planning-artifacts/s7/stories/a.md", "a\n")
 		s.put(store+"/planning-artifacts/s7/stories/b.md", "b\n")
 		s.put(store+"/planning-artifacts/s7/stories-adversarial-p1.md", convJoinedPass(convVerdictMet, "0", convKDay5))

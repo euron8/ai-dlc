@@ -184,14 +184,14 @@ func tablesDeferred(data []byte) (acs map[string]bool, lines []string) {
 }
 
 // tablesProduced is those of refs that a deferred acceptance criterion is to produce: under the sprint's planning
-// directory, outside its stories, and named by its whole path on the bullet of a deferred criterion or right
-// before a "(...)" naming one. Where one of them runs on into a byte outside ASCII its name has no sure end, and
+// directory, outside its stories directory, and named by its whole path on the bullet of a deferred criterion or
+// right before a "(...)" naming one. Where one of them runs on into a byte outside ASCII its name has no sure end, and
 // none is produced.
-func tablesProduced(data []byte, sprint string, refs []string) (made []string) {
+func tablesProduced(data []byte, sprint, stories string, refs []string) (made []string) {
 	acs, lines := tablesDeferred(data)
 	under := tablesPlanning + "/s" + sprint + "/"
 	for _, r := range refs {
-		if !strings.HasPrefix(r, under) || strings.HasPrefix(r, under+"stories/") {
+		if !strings.HasPrefix(r, under) || strings.HasPrefix(r, stories+"/") {
 			continue
 		}
 		if slices.ContainsFunc(lines, func(l string) bool { return tablesRunsOn(l, r) }) {
@@ -248,10 +248,17 @@ func tablesWithout(a, b []string) (rest []string) {
 	return rest
 }
 
-// tablesStoryPlace says whether a path is a story file by its place: below a directory `stories`.
-func tablesStoryPlace(p string) bool {
-	_, below, ok := strings.Cut(p, "/stories/")
-	return ok && strings.HasSuffix(below, ".md")
+// tablesStoryPlace says whether a path is a story file by its place: below a directory, anywhere, with the last name
+// of the declared stories directory, whose slot stands for any sprint. A directory declared as one step stands at the
+// root itself.
+func tablesStoryPlace(declared, slot, p string) bool {
+	leaf := regexp.QuoteMeta(declared[strings.LastIndex(declared, "/")+1:])
+	leaf = strings.ReplaceAll(leaf, regexp.QuoteMeta(slot), `[0-9]+`)
+	from := `/`
+	if !strings.Contains(declared, "/") {
+		from = `(?:^|/)`
+	}
+	return regexp.MustCompile(`(?s)` + from + leaf + `/.*\.md$`).MatchString(p)
 }
 
 // Tables 8 and 10.

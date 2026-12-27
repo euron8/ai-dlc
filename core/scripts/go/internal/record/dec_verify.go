@@ -319,7 +319,10 @@ func decTranscriptName(w base.World, dir string) string {
 // corpus picks what the steering check reads: the corpus the caller named, or this session's transcript
 // (the file, or its directory).
 func (r *decRun) corpus(want string) (flag, val string, err error) {
-	w := r.w
+	w, err := base.OwnGitWorld(r.w, r.w.Root)
+	if err != nil {
+		return "", "", err
+	}
 	if r.cflag == "" {
 		file, err := TranscriptLocate(w, w.Env(decSessionEnv))
 		if err != nil {

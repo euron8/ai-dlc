@@ -123,7 +123,7 @@ func tablesGit(w base.World, dir string, stdin []byte, args ...string) base.Out 
 		Dir:   dir,
 		Argv:  append([]string{"git", "--no-replace-objects", "--literal-pathspecs", "-c", "log.showSignature=false"}, args...),
 		Stdin: stdin,
-		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"},
+		Unset: base.GitVars(),
 	})
 }
 
@@ -204,6 +204,9 @@ func tablesOpen(w base.World, a tablesAsk) (c tablesCommits, refused string) {
 	c.top = strings.TrimSuffix(string(out.Stdout), "\n")
 	if !carriedRan(out) || c.top == "" {
 		return c, dir + " is in no git worktree"
+	}
+	if _, err := base.OwnGitDir(w, dir); err != nil {
+		return c, err.Error()
 	}
 	if a.Root != "" {
 		if same, err := w.FS.SameFile(c.top, dir); err != nil || !same {
@@ -358,9 +361,8 @@ func (c tablesCommits) there(dir, commit string, paths []string) (held, absent [
 	return held, absent, true
 }
 
-// siblings is the story files of the sprint in the lead checkout, as paths from its top.
-func (c tablesCommits) siblings(lead string) (files []string, refused string) {
-	dir := tablesPlanning + "/s" + c.ask.SprintNo + "/stories"
+// siblings is the story files in dir, the sprint's stories directory, of the lead checkout, as paths from its top.
+func (c tablesCommits) siblings(lead, dir string) (files []string, refused string) {
 	names, err := c.w.FS.ReadDir(lead + "/" + dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Sprintf("the story files of the sprint cannot be listed: %v", err)

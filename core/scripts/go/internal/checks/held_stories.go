@@ -68,8 +68,12 @@ func heldLoad(w base.World, path string) (snap heldSnapshot, stories []heldStory
 	if err != nil {
 		return snap, nil, fmt.Errorf("the stories of the sprint cannot be listed: %w", err)
 	}
+	place, err := record.StoriesDeclared(w)
+	if err != nil {
+		return snap, nil, fmt.Errorf("where the stories lie cannot be told: %w", err)
+	}
 	for _, s := range list {
-		stories = append(stories, heldStoryOf(s))
+		stories = append(stories, heldStoryOf(s, place))
 	}
 	lines, err := heldLines(data)
 	if err != nil {

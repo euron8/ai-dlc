@@ -41,6 +41,10 @@ func StoryIntegrate(w base.World, args []string) base.Result {
 	if why != "" {
 		return storyRefuse(w, "%s: %s", StoryIntegrateVerb, why)
 	}
+	w, err := base.OwnGitWorld(w, w.Cwd)
+	if err != nil {
+		return storyRefuse(w, "%s: %v; nothing was merged", StoryIntegrateVerb, err)
+	}
 	r := &storyIntegrateRun{w: w, a: a}
 	for _, step := range []func() error{r.ready, r.strategy, r.unfinished, r.merges, r.logs, r.records, r.registry, r.suite} {
 		if err := step(); err != nil {

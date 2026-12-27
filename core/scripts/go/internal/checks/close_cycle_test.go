@@ -523,7 +523,7 @@ func TestCloseCycleCommitsInputs(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(x.w.Root, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	x.want(2, "", "find a repository")
+	x.want(2, "", "git finds no repository")
 }
 
 // A git that fails for a reason that is not a missing name could not run: never "no commits".

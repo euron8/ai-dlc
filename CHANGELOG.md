@@ -19,6 +19,73 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1468.0] - 2026-12-26
+
+### The Go verbs that judge or change a project through git refuse a caller whose GIT_DIR is not the project's; no step or hook calls them yet (BL-1488)
+
+- For a project with AI/DLC installed: an update delivers changed Go source and tests under `scripts/ai-dlc/go/`. No step, hook or setting names these commands, so nothing it runs behaves differently.
+- A caller whose `GIT_DIR` names another repository, or none, gets exit 2 with both paths named, and nothing is written: the checks at close on anchors, trunk, retro evidence and cycle commits; the stub audit of a range, the artifact path, layer entry, gate 3 table, handoff and snapshot conservation checks; `part map` and `part split` against a base, and the subject merges where they hash a base's parts; `story dispatch`, and `story transition` in a worktree. Before, they answered for the project and did not say so. The project's own `GIT_DIR`, as a git hook exports it, changes no answer.
+- Stricter than the shell programs: those went on in the other repository.
+- `gate transition` and `gate close` refuse such a caller too; they come with the gate runner above.
+
+### Go verbs that commit, move files or check a project no longer work in another repository; nothing calls them yet
+
+- For a project with AI/DLC installed: an update delivers changed Go source and tests under `scripts/ai-dlc/go/`. Nothing it runs behaves differently.
+- When `GIT_DIR` names another repository or none, these stop with exit 2 before they write (BL-1488): the three handoff verbs, `session preflight`,
+  `session admit --capture`, `cite resolve`, the questions of the story splitter and of a story's record, `sync artifact-paths`, `sync ignore`
+  when it writes, `story integrate`, `snapshot rotate`, `snapshot update --gate-passed`, `paths core-audit`, the derivation check, the seat rows of a round's
+  joins and briefs, the reassembly of a lane round's document, `decision verify`, and the search for a session's transcript (`steering audit` then answers SKIP). They had committed
+  there, or passed on what that repository holds. A wait under such a `GIT_DIR` says that it cannot read the session's transcript.
+- The Go hook program does not stop: under such a `GIT_DIR` its checks answer for the project they stand in.
+- A check of a story's worktree, asked from the project under the project's own `GIT_DIR`, still gets its answer: in `round merge freeze-check`, `round mark`,
+  the start of gate 3, and the merge and the derived map of a subject that lies there.
+- Every landed git call that ignored `GIT_DIR` also ignores the other variables that lead git elsewhere, such as `GIT_REFERENCE_BACKEND`.
+
+### Five Go verbs take the stories directory from where it is declared; nothing calls them yet (BL-1494)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it; nothing changes in what runs.
+- What was wrong: the place of a sprint's stories is declared once, in the sprint status schema. `check gate3-tables 7`, `round join`, `round converge`, `check held-stories` and `sprint edges` each built it themselves. Had the declared place moved, table 7 would have passed a story whose missing file lies among the stories, the join would have sent an escalation about a story to the last serial step, the convergence check would have failed a complete stories elicitation, the held-stories check would have reported a dispatched story as unaccounted, and every declared edge between stories would have been refused.
+- What changed: all five read the declared place. A schema that cannot be read is a refusal, and so is a declared place with an empty, `.` or `..` step.
+- With the place declared today four answers change. The join of a first files round with an escalated entry that names a file is refused, with nothing written, when the schema cannot be read; so is the convergence check of a stories series, and `strategy self-check`, which runs that check, then names `convergence` beside `check-stories` as a check that could not run. A document or subject round is no longer put into one lane because an escalation names an absolute path under `/stories/` or `/epics/` that the disk cannot look up.
+
+### The gate runner in Go: running a gate, closing it, a story's gate transition, rotating verdicts; nothing calls it yet (BL-1432)
+
+- For a project with AI/DLC installed: an update delivers more Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it and no script calls it; `gate-run.sh`, `gate-transition.sh`, `rotate-gate-adjudication.sh` and `verdict.sh` stay in place and stay what every gate runs. Nothing changes in how a gate is opened, judged or closed.
+- What is in it: six verbs of `ai-dlc`. `gate arms` runs a gate's rows and opens the gate; `gate close` adopts the adjudicator's verdict and writes the gate's records; `gate transition` runs one story's checks at gate 1, 2, 3 or close and writes its plan; `gate rotate-adjudication` moves a closed sprint's verdicts to its archive; `gate verdict` prints one rule's decisive line; `gate check-table` holds the gate table to the project's own gate file and the enforcement map. The rows of the six gates are one Go table, and the run record and the gate plan each have one writer and one reader in package `record`.
+- What the Go decides once the pipeline calls it. Exits are 0, 1 and 2 only: a failing row or a refusal is 1; a bad argument, an unreadable input or a failed git is 2 and never a pass. Every failing row is reported in one run, and a run with a failing row leaves no nonce, no open gate, no ledger, no worklist and no run record. A row passes only when its rule passed, and not when that rule counts what it looked at and the count is 0; a skip counts only under a word the row declares. A row whose rule passed without judging everything names what was not judged. A project's own check that is missing, hangs, answers nothing or names another check fails its own row and no other. A gate that is open or whose record cannot be read stops another gate from opening. A close judges every refusal before its first write and writes each record once for a nonce. A gate transition that is refused leaves no plan; a command line that does not say which plan is meant touches none. A close, a gate transition and, in a git repository, the first half of a gate and a rotation about to move files refuse a caller whose GIT_DIR names another repository than theirs, or none (BL-1488): the first half runs no row, the close records nothing, the transition leaves no plan, the rotation moves no file; a gate transition takes the story's worktree for its own, so the main checkout's directory is refused too. Three more things stop a gate. At gates 1 and 2 a check of the story's handoff record that could not run is exit 2 and leaves no plan. Close refuses when the newest gate 3 of the story was armed again and left no plan, and asks for gate 3 to be run again. A gate 3 whose check 22 finds violations that escalation entries all name reads every gate-3 and close plan of the sprint, so a damaged plan of any story stops it, and it names the file. A judged check that failed and is waived stands as PASS in the gate's ledger, with the waiver in its note, and as FAIL_WAIVED in the log and the metrics. A rotation that fails part of the way, or is stopped by a signal, puts every file back.
+- For a project with its own gate check that is not a `.sh` file: the Go starts that file itself, so it must be executable and name its interpreter in its first line; one that is not executable fails its row and says so.
+- `retro finish` now runs the Go rotation of the verdicts; before, it refused for want of it.
+- Two rules of package `checks` answer more. `check escalation-resolution sprint` takes `--escalations <file>`, and the gates name the project's own file, so a project that is a directory inside a repository has its own escalations judged. `check scope-confirmation` looks the deferred items of a scope up in the carry-over backlog and its archive; before, a scope that listed any was exit 2.
+- BL-1432 lists what is left and the limits.
+
+### Session life is built in Go: the stop, compaction, recovery and handoff checks; nothing calls them yet (BL-1438)
+
+- For a project with AI/DLC installed: nothing changes in what runs. The nine hook scripts stay registered; no setting names the Go program.
+- The Stop check holds a lead's turn that would end with work owed and nothing running to wake it, up to a bound, and lets a pause, a live wait and running work through. A handoff the operator asked for is held at the first step it still owes, up to three times; a push the pre-push hook refused ends it there, also when the refused commit is the one under the handoff's own, the pipeline is paused, and the transcript shows that the handoff verb ran after the newest recorded push and said so. A transcript that is there and cannot be read holds a handoff that was already seen, under the same bound, and the block names the file. A pause the lead raised itself and did not explain is held once, also when the log that would show a later pause of the operator's cannot be read. It decides first and logs after. One exception to "every answer is logged": with no flow log yet and under 12 seconds left, the row is skipped and the answer stands.
+- After a compaction the lead gets one block that orders its two reads. The block and the provenance contract fit together in what the harness delivers whole, and no instruction is cut to make them fit.
+- The recover gate refuses other calls until those reads are made, and each refusal names a read that will be credited. It stands down when a read it orders cannot be made.
+- A session start gives one provenance contract, and says when the harness is too old to read rule files. The plugin check runs in a home of its own, with a time limit.
+- What cannot be read is said and is never taken for "nothing there".
+- Before a compaction the newest review round and the open escalations are saved beside the snapshot. The seats' delivery status, which the hook script adds, is left out: reading it has no time limit.
+- The hook scripts read the repository that a caller's `GIT_DIR` names. These checks read the project's own: the hook program starts every git without that variable (BL-1488).
+- Not built: the hook cutover.
+
+### The part of an update that writes a release into a project can be used from Go; nothing calls it yet (BL-1475)
+
+- For a project with AI/DLC installed: an update delivers new Go files under `scripts/ai-dlc/go/`. No step, role, hook or setting names them, and an update still runs `apply.sh` and the scripts beside it. Apart from those files, nothing changes in what an update writes.
+- Package `update` gains the write itself: `ApplyRun` brings a release's files in, `ApplyFinish` checks the tree and moves the stamp, and `ApplyClassifyCheck` says which merges need nobody. Everything that can stop an update is read before the first write, but for the repair of an earlier run that was stopped. A file the project changed is not written over. The stamp waits for every merge and file mode the update left open, for a dropped file it could not remove, and for a comparison of derivations that could not be made.
+- New verbs of `ai-dlc-update`, for the session that runs an update: `apply gates` and `apply after-write` (the checks once the files are in), `apply leftover-tokens`, `apply readopt`, `readopt-check` and `readopt-stamp` (an override whose core text changed), `apply adopt-checks` and `apply relabel` (extension checks), `settings check`, `settings merge`, `settings unmerge`, and `ignore check`.
+- What could not be read is exit 2 with its cause, where the scripts often took it for "nothing there". Every row that asks for something prints a command, or the edit to make. The backlog entry lists where these decide otherwise than the scripts.
+- An update puts the new Go programs in place whole, by two renames. A stop between the two leaves no `scripts/ai-dlc/go`; `git checkout HEAD -- scripts/ai-dlc/go` brings the old programs back, and the update is then run again.
+
+### A project's machinery can be updated first, on a branch of its own, from Go: decide, commit and push; nothing calls it yet (BL-1474)
+
+- For a project with AI/DLC installed: an update delivers new Go files under `scripts/ai-dlc/go/`. No step, role, hook or setting changes, and an update still runs the shell engine.
+- `ai-dlc-update self-update gate` says whether the machinery of a newer release can go in before the rest of the pull, and records the answer; `self-update safe-stop` names the newest release in between that can; `self-update push` makes the branch and the commit, runs the project's own pre-push file once, and pushes. They stand for `self-update-gate.sh`, `self-update-push.sh` and `self-update-fixtures.sh`, which stay until the update skill calls the Go.
+- The commit is made from git's own objects and the project's files move with one checkout, so a stop in between leaves the project as it was or a state the next call finishes; if the program itself can then not be built, the git commands printed before the checkout make its files whole. Where an apply has written in the project after such a stop, the next call puts nothing back and asks for that pull to be committed first. The project's own pre-commit hook does not run on that commit, and the output says so; signing is kept.
+- A refused push is undone by the verb itself. A machinery file the project edited is carried and named, and an edited pre-push file no longer holds back the rest.
+- Package `base`: `NoProgram` says whether a command was not started because its file is no program and names none, the case in which git runs a hook with `sh`.
+
 ## [0.1467.0] - 2026-12-26
 
 ### An override whose anchor holds an escaped line end is judged by every section it names (BL-1477)

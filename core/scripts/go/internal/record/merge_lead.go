@@ -17,13 +17,6 @@ var ErrMergeLeadZero = errors.New("holds a zero byte")
 // ErrMergeLeadName: a name that is not s<sprint>-<index>.
 var ErrMergeLeadName = errors.New("is not s<N>-<story-index>")
 
-// mergeLeadGitUnset is dropped from the environment of the git that says where the record is: a git hook
-// exports these, and an inherited one would name another repository's directory.
-var mergeLeadGitUnset = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR",
-	"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-}
-
 // mergeLeadWait bounds the wait for a record's lock. Every holder only reads and writes the one file.
 const mergeLeadWait = 10 * time.Second
 
@@ -45,7 +38,7 @@ func MergeLeadPath(w base.World, repo, name string) (string, error) {
 	if !st.IsDir {
 		return "", fmt.Errorf("%s is not a directory", base.ShownName(repo))
 	}
-	out := w.Run(base.Cmd{Dir: at, Argv: []string{"git", "rev-parse", "--git-common-dir"}, Unset: mergeLeadGitUnset})
+	out := w.Run(base.Cmd{Dir: at, Argv: []string{"git", "rev-parse", "--git-common-dir"}, Unset: base.GitVars()})
 	if out.Err != nil {
 		return "", out.Err
 	}

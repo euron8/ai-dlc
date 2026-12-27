@@ -70,7 +70,10 @@ func TestHandoffErrorsWarned(t *testing.T) {
 	text := "RED: none\nev/a.txt\nev/b.log\n" + handoffRows + "| S | c | test | `" + b.w.Root + "/t/lost.py` |\n"
 	good := b.hand(handoffHanded{b.base, text, []string{"ev/a.txt", "$ x\nhead: " + b.base + "\n"}})[0]
 	w := b.w
-	b.evidence("git answers", 0, []string{"lost.py is not tracked", "!range-base", "!head-unresolved", "!gitignore-unreadable", "!ev/b.log"}, good)
+	for _, x := range []base.World{w, basetest.Inherit(w, "GIT_REFERENCE_BACKEND", "none://nowhere")} { // one git cannot open
+		b.w = x
+		b.evidence("git answers", 0, []string{"lost.py is not tracked", "!range-base", "!head-unresolved", "!gitignore-unreadable", "!ev/b.log"}, good)
+	}
 	for words, want := range map[string][]string{
 		"--is-ancestor " + b.base + " " + good: {"WARN range-base: git does not say", "!is not an ancestor"},
 		"worktree list":                        {"git does not list the repository's worktrees", "!lost.py is not tracked"},

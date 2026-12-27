@@ -12,10 +12,7 @@ import (
 
 // writeArtpathGitUnset is dropped from the environment of every git started here: an inherited value would
 // point the question at another repository, or change what a pathspec means.
-var writeArtpathGitUnset = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
-	"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
-}
+var writeArtpathGitUnset = base.GitVars()
 
 func writeArtpathGit(w base.World, args ...string) base.Out {
 	return w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"git"}, args...), Unset: writeArtpathGitUnset})

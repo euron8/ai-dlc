@@ -35,12 +35,6 @@ var pathsSurvivors = map[string]struct {
 	"asks for the grammar's path internal/checks/artpath.go":       {1, "it is printed"},
 	"asks for the grammar's path internal/state/sync_paths.go":     {1, "it is printed"},
 	"writes stories/ internal/record/merge_lead.go":                {1, "a directory below git's own, not the project's stories"},
-	// Five files with a copy of the place itself. They go when each is given the declared directory.
-	"writes stories/ internal/round/join_lanes_decide.go":    {1, "the stories below a sprint's slot"},
-	"writes stories/ internal/round/conv_l.go":               {3, "the stories below a series' sprint directory"},
-	"writes stories/ internal/round/conv_l_decide.go":        {3, "two are compared with the artifact a shard names, one is printed"},
-	"writes stories/ internal/checks/tables_story_decide.go": {1, "the stories below a sprint's planning directory"},
-	"writes stories/ internal/checks/tables_verb.go":         {1, "the stories below a sprint's planning directory"},
 }
 
 // pathsOffences is what one file does of these: it names the grammar's file, or asks package base where it is; it

@@ -45,7 +45,7 @@ func tAdvNew(t *testing.T, lines ...string) *tAdvWorld {
 	sleep, run := w.Sleep, w.Run
 	// What the check starts inherits variables that point git at another repository.
 	dirty := base.OSRunEnv(w.Root, func() []string {
-		return append(basetest.CleanEnv(), "GIT_DIR=/nowhere/x", "GIT_WORK_TREE=/nowhere", "GIT_INDEX_FILE=/nowhere/i")
+		return append(basetest.CleanEnv(), "GIT_DIR=/nowhere/x", "GIT_WORK_TREE=/nowhere", "GIT_INDEX_FILE=/nowhere/i", "GIT_REFERENCE_BACKEND=files:///nowhere")
 	})
 	w.Sleep = func(d time.Duration) {
 		sleep(d)

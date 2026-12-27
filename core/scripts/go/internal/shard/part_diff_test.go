@@ -142,26 +142,6 @@ func TestPartDiffNoRepository(t *testing.T) {
 	}
 }
 
-// An inherited GIT_DIR is obeyed, as it is by the git the callers run beside this one.
-func TestPartDiffInheritedGitDir(t *testing.T) {
-	r := partDiffSeed(t)
-	with := func(dir string) base.World {
-		w := r.w
-		w.Run = func(x base.Cmd) base.Out {
-			x.Env = append(x.Env, "GIT_DIR="+dir)
-			return r.w.Run(x)
-		}
-		return w
-	}
-	want := r.partDiffRun(r.w, "c0", "big")
-	if got := r.partDiffRun(with(r.w.Root+"/.git"), "c0", "big"); got.Exit != 0 || string(got.Printed) != string(want.Printed) {
-		t.Errorf("its own repository: exit %d, %s", got.Exit, got.PrintedErr)
-	}
-	if got := r.partDiffRun(with(r.w.Root+"/other.git"), "c0", "big"); got.Exit != 2 || !strings.Contains(string(got.PrintedErr), "names no commit") {
-		t.Errorf("another repository: exit %d, %s", got.Exit, got.PrintedErr)
-	}
-}
-
 // An empty threshold in the environment is an unset one.
 func TestPartDiffEmptyEnvironment(t *testing.T) {
 	r := partDiffSeed(t)

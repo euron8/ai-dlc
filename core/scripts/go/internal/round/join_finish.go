@@ -3,6 +3,7 @@ package round
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -117,7 +118,11 @@ func (r *joinRound) setup() *base.Result {
 			return r.stop("%s was split under a base other than the manifest's (%s); the base is read, never re-chosen", at, was)
 		}
 		if a.SubjBase != "" {
-			got := base.Git(w, w.Root, "rev-parse", "--verify", "--quiet", a.SubjBase+"^{commit}")
+			own, err := base.OwnGitWorld(w, w.Root)
+			if err != nil {
+				return r.fault("--base %s cannot be read: %v", a.SubjBase, err)
+			}
+			got := base.Git(own, w.Root, "rev-parse", "--verify", "--quiet", a.SubjBase+"^{commit}")
 			if got.Err != nil {
 				return r.fault("git could not be started to read --base %s: %v", a.SubjBase, got.Err)
 			}
@@ -331,6 +336,10 @@ func (r *joinRound) finish(wr joinWrOut, rep joinContractReport, spec joinSpecOu
 		rec.AssemblerLine, rec.ShaAfter, rec.ArtifactPath = done.Line(), seal.Sha(data), docRel
 	case joinWrSections:
 		rec.Mode = record.JoinRecordSectionLane
+		// The replay below asks git and refuses such a caller: it is asked before the document is written.
+		if _, err := base.OwnGitWorld(w, w.Root); err != nil {
+			return *r.fault("%v; the document was not reassembled", err)
+		}
 		done, err := shard.PartReassemble(w, r.laneDir)
 		if err != nil {
 			return *r.assembled(err, "the section copies under "+r.apath+" did not reassemble")
@@ -434,11 +443,58 @@ func (r *joinRound) replay(docRel string) *base.Result {
 	return r.stop("%s is reassembled, and these parts of %s carry a derivation that does not hold over it (each finding above names the part, the line and the command):%s. No repair record was written. In each named part correct the fence against %s as it now is, state 'derivations: replayed <n>' and mark it again; edit neither %s nor any other part; then run this same join again", docRel, shown, named, docRel, docRel)
 }
 
+// laneMode is the kind of round the lanes are cut for.
+func (r *joinRound) laneMode() joinLaneMode {
+	switch r.mode {
+	case joinWrSubject:
+		return joinLaneSubject
+	case joinWrDocument:
+		return joinLaneDocument
+	}
+	return joinLaneFiles
+}
+
+// escalations is the parts' escalated entries, each once, with the files they name in the ledger's spelling.
+func (r *joinRound) escalations() (out []joinLaneEscalation) {
+	at := map[string]int{}
+	for _, p := range r.parts {
+		for _, e := range joinCiteEscalated(p.Name, p.Data) {
+			i, ok := at[e.Key]
+			if !ok {
+				i = len(out)
+				at[e.Key] = i
+				out = append(out, joinLaneEscalation{Entry: e.Key})
+			}
+			if e.Token != "-" {
+				tok := joinLaneSpell(e.Token, []string{r.tree.Parent, r.tree.ParentPhysical}, r.laneMode(), r.stateRel, r.tree.Name)
+				out[i].Tokens = append(out[i].Tokens, tok)
+			}
+		}
+	}
+	return out
+}
+
+// placeStories reads where the sprint's stories are declared to lie. It is asked before anything is written, and
+// only where the lanes rest on it: in a files round that is no lane round, with an escalated entry that names a
+// file.
+func (r *joinRound) placeStories() *base.Result {
+	names := func(e joinLaneEscalation) bool { return len(e.Tokens) > 0 }
+	if r.serial || r.laneMode() != joinLaneFiles || !slices.ContainsFunc(r.escalations(), names) {
+		return nil
+	}
+	p, err := record.StoriesDeclared(r.w)
+	if err != nil {
+		return r.fault("the declared stories directory cannot be read: %v", err)
+	}
+	r.stories = p.Dir(r.a.Sprint)
+	return nil
+}
+
 // lanes cuts the serial work that follows the join into lanes.
 func (r *joinRound) lanes(wr joinWrOut, rep joinContractReport, routed bool, route []record.JoinPartitionRow, docRel string) joinLaneOut {
 	w, a := r.w, r.a
-	in := joinLaneIn{Mode: joinLaneFiles, KeepCopies: a.DocMode && a.KeepSec, StateName: r.tree.Name, Routed: routed, Route: route,
-		DocumentRel: docRel, CopiesPath: r.apath}
+	in := joinLaneIn{Mode: r.laneMode(), KeepCopies: a.DocMode && a.KeepSec, StateName: r.tree.Name, Routed: routed, Route: route,
+		DocumentRel: docRel, CopiesPath: r.apath, Escalations: r.escalations()}
 	if artifact, pass, ok := JoinLaneName(joinBase(r.out)); ok {
 		in.Artifact, in.Pass = artifact, pass
 	}
@@ -446,34 +502,18 @@ func (r *joinRound) lanes(wr joinWrOut, rep joinContractReport, routed bool, rou
 	for _, o := range wr.Owns {
 		written = append(written, o.Path)
 	}
-	switch r.mode {
-	case joinWrSubject:
-		in.Mode = joinLaneSubject
+	switch in.Mode {
+	case joinLaneSubject:
 		in.Nodes = joinLaneSubjectNodes(r.split.Parts, r.stateRel, r.tree.Name)
-	case joinWrDocument:
-		in.Mode, in.DocumentPath = joinLaneDocument, r.ledgerRel(r.docAbs)
+	case joinLaneDocument:
+		in.DocumentPath = r.ledgerRel(r.docAbs)
 		in.Nodes = joinLaneNodes(in.Mode, in.KeepCopies, written, docRel)
 	default:
-		in.Slot = r.shardRel[:len(r.shardRel)-len("/shards")]
+		in.Slot, in.Stories = r.shardRel[:len(r.shardRel)-len("/shards")], r.stories
 		in.Nodes = joinLaneNodes(in.Mode, false, written, "")
 	}
 	for _, c := range wr.Cites {
 		in.Parts = append(in.Parts, joinLanePart{Part: c.Part, Tokens: c.Tokens})
-	}
-	at := map[string]int{}
-	for _, p := range r.parts {
-		for _, e := range joinCiteEscalated(p.Name, p.Data) {
-			i, ok := at[e.Key]
-			if !ok {
-				i = len(in.Escalations)
-				at[e.Key] = i
-				in.Escalations = append(in.Escalations, joinLaneEscalation{Entry: e.Key})
-			}
-			if e.Token != "-" {
-				tok := joinLaneSpell(e.Token, []string{r.tree.Parent, r.tree.ParentPhysical}, in.Mode, r.stateRel, r.tree.Name)
-				in.Escalations[i].Tokens = append(in.Escalations[i].Tokens, tok)
-			}
-		}
 	}
 	for _, l := range rep.Escalated {
 		if joinHasPrefix(l, "ESCALATED: ") {
@@ -486,13 +526,15 @@ func (r *joinRound) lanes(wr joinWrOut, rep joinContractReport, routed bool, rou
 		in.Work = joinLaneWork{Fault: fmt.Sprintf("ERROR: %s cannot be read for the serial lanes: %v", p, err)}
 		return joinLaneReport(in)
 	}
-	in.OnDisk = map[string]bool{}
-	for _, tok := range joinLaneDiskAsk(in.Slot, in.Escalations) {
-		is, err := joinIsFile(w, r.tree.Parent+tok)
-		if err != nil {
-			return unread(r.tree.Parent+tok, err)
+	if in.Mode == joinLaneFiles {
+		in.OnDisk = map[string]bool{}
+		for _, tok := range joinLaneDiskAsk(in.Slot, in.Stories, in.Escalations) {
+			is, err := joinIsFile(w, r.tree.Parent+tok)
+			if err != nil {
+				return unread(r.tree.Parent+tok, err)
+			}
+			in.OnDisk[tok] = is
 		}
-		in.OnDisk[tok] = is
 	}
 	if r.mode != joinWrFiles {
 		res, err := JoinWorklist(w, r.shardDir, r.out, true)

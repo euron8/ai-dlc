@@ -520,7 +520,7 @@ func TestHeldGitEnvironmentAndFailure(t *testing.T) {
 	other, _ := basetest.World(t)
 	exits := base.NewExits()
 	run := base.OSRunExits(x.w.Cwd, func() []string {
-		return append(basetest.CleanEnv(), "GIT_DIR="+other.Root+"/.git", "GIT_WORK_TREE="+other.Root, "GIT_INDEX_FILE="+other.Root+"/none", "GIT_COMMON_DIR="+other.Root+"/.git")
+		return append(basetest.CleanEnv(), "GIT_DIR="+other.Root+"/.git", "GIT_WORK_TREE="+other.Root, "GIT_INDEX_FILE="+other.Root+"/none", "GIT_COMMON_DIR="+other.Root+"/.git", "GIT_REFERENCE_BACKEND=files://"+other.Root+"/.git")
 	}, exits)
 	var asked []string
 	fail := ""

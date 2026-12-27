@@ -13,7 +13,7 @@ import (
 // partRoGit runs git with the history read as committed: a replace ref or a graft would rewrite what a base holds.
 // ok is false when git could not run or answered non-zero. The output loses its final line breaks and any NUL.
 func partRoGit(w base.World, repo string, args ...string) (out string, ok bool) {
-	o := w.Run(base.Cmd{
+	o := base.GitWorld(w).Run(base.Cmd{
 		Argv: append([]string{"git", "-C", repo}, args...),
 		Env:  []string{"LC_ALL=C", "GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE=/dev/null/ai-dlc-no-grafts"},
 	})
@@ -41,8 +41,12 @@ func partRoNoKind(path, ref, repo string) PartRo {
 }
 
 // PartStoryRel is a story path relative to the repository's top (Text, with PartRoYes). A relative path is only
-// normalised; an absolute one is resolved through every link and must lie inside the repository.
+// normalised; an absolute one is resolved through every link and must lie inside the repository. Each question of this
+// file asks this one, so here a caller's GIT_DIR of another repository is no answer.
 func PartStoryRel(w base.World, repo, story string) PartRo {
+	if _, err := base.OwnGitWorld(w, repo); err != nil {
+		return partRoCannot(err.Error())
+	}
 	path, plain := partRoPlainPath(story)
 	if !strings.HasPrefix(path, "/") {
 		if !plain {

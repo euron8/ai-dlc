@@ -32,19 +32,12 @@ func (e errRetroFinish) Error() string { return e.outcome }
 // RetroFinish does what is left after the merge, each part in a commit of its own, and pushes once. Every part
 // is done once: run again, it goes on where it stopped.
 func RetroFinish(w base.World, args []string) base.Result {
-	return retroFinish(w, args, base.Names())
-}
-
-func retroFinish(w base.World, args, names []string) base.Result {
 	if (len(args) != 2 && (len(args) != 4 || args[2] != "--commentary-file" || args[3] == "")) || !retroSprintOK(args[0]) || !retroDigits(args[1]) {
 		return base.Usage(w, RetroFinishVerb)
 	}
 	w, no := retroOwn(w, RetroFinishVerb)
 	if no != nil {
 		return *no
-	}
-	if why := retroFinishLacks(names); why != "" {
-		return base.Refuse(w, "%s: %s", RetroFinishVerb, why)
 	}
 	f := &retroFinishing{w: w, n: args[0], pr: args[1]}
 	if len(args) == 4 {
@@ -70,14 +63,6 @@ func retroFinish(w base.World, args, names []string) base.Result {
 	}
 	fmt.Fprintf(w.Stdout, "FINISH: sprint %s closed and pushed\n", f.n)
 	return retroAnswer(0, "closed")
-}
-
-// retroFinishLacks says which verb of a higher package finish needs is not among the names.
-func retroFinishLacks(names []string) string {
-	if retroHas(names, retroRotateVerb) {
-		return ""
-	}
-	return retroRotateVerb + " (unit G1) is not built; nothing was done"
 }
 
 type retroFinishing struct {

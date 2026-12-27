@@ -465,36 +465,10 @@ func TestRetroFinishRefused(t *testing.T) {
 	k.want("behind", 1, "not-on-main", RetroFinish, []string{"3", "7"}, "main lacks origin/main")
 }
 
-func TestRetroFinishLacks(t *testing.T) {
-	basetest.Beside(t)
-	if why := retroFinishLacks([]string{"gate", RetroFinishVerb}); !strings.Contains(why, retroRotateVerb+" (unit G1) is not built") {
-		t.Errorf("%q", why)
-	}
-	if why := retroFinishLacks([]string{RetroFinishVerb, retroRotateVerb}); why != "" {
-		t.Errorf("%q", why)
-	}
-}
-
 // Without the rules file no status set is known, and no entry of the escalation file can be judged.
 func TestRetroFalsifiersNoRules(t *testing.T) {
 	basetest.Beside(t)
 	k := retroNew(t)
 	k.put("docs/escalations/pending"+".md", "## [2026-01-02T00:00Z] b\n**Status:** HARD_BLOCK\nFalsifier: `cat f.txt`\n")
 	k.want("no rules", 2, "", RetroFalsifiers, []string{"3"}, "could not be read: ask `ai-dlc ")
-}
-
-// A build without the gate's verb changes nothing and names the unit that owes it.
-func TestRetroFinishSeam(t *testing.T) {
-	basetest.Beside(t)
-	k := retroNew(t)
-	k.put("a", "1")
-	k.commit("base")
-	k.remote()
-	k.put("a", "2")
-	head, status := k.git("rev-parse", "HEAD"), k.git("status", "--porcelain")
-	without := func(w base.World, args []string) base.Result { return retroFinish(w, args, []string{RetroFinishVerb}) }
-	out := k.want("no rotation", 2, "", without, []string{"3", "7"}, retroRotateVerb+" (unit G1) is not built; nothing was done")
-	if strings.Contains(out, "FINISH:") || k.git("rev-parse", "HEAD") != head || k.git("status", "--porcelain") != status {
-		t.Errorf("something was done: %s", out)
-	}
 }

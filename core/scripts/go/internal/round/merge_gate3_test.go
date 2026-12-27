@@ -148,6 +148,9 @@ func TestMergeGate3Start(t *testing.T) {
 						if w.Cwd != f.w.Root {
 							t.Errorf("it stands in %s", w.Cwd)
 						}
+						if _, err := base.OwnGitDir(w, f.tree); err != nil {
+							t.Errorf("a check of the frozen worktree there: %v", err)
+						}
 						return c.stub(w, args)
 					})
 				}
@@ -176,8 +179,13 @@ func TestMergeGate3Start(t *testing.T) {
 				if c.stub == nil {
 					return
 				}
-				// The records are in: a second start commits nothing and starts again.
-				if persist, gate3, _ = f.start("x/s3/1-1-qa-validation.md"); persist != "none" || gate3 != c.gate3 || f.head() != head {
+				// The records are in: a second start commits nothing and starts again, also from a git hook of the project, which
+				// exports the project's own GIT_DIR and not the frozen worktree's.
+				plain := f.w
+				f.w = basetest.Inherit(plain, "GIT_DIR", plain.Root+"/.git")
+				persist, gate3, _ = f.start("x/s3/1-1-qa-validation.md")
+				f.w = plain
+				if persist != "none" || gate3 != c.gate3 || f.head() != head {
 					t.Errorf("%s again: %s %s", c.name, persist, gate3)
 				}
 			})

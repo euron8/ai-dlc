@@ -1,0 +1,395 @@
+package update
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+)
+
+const selfupTool = "core/skills/ai-dlc-update/reconcile/tool.txt"
+
+// selfupWorld is a release repository and a project at its first release.
+type selfupWorld struct {
+	*selfupRepo             // the project
+	dist        *selfupRepo // the releases
+	ask         selfupAsk
+	safe        map[string]IncomingVerdict // by release; IncomingOK for one not named
+	v           []string                   // the releases' commits
+}
+
+func selfupAnchorText(ids ...string) string {
+	text := "# gates\n"
+	for _, id := range ids {
+		text += "<!-- CHECK_LOADED: " + id + " -->\n"
+	}
+	return text
+}
+
+// selfupWorldMake lays down release 1.0.0 with one tool file at "one", in both.
+func selfupWorldMake(t *testing.T) *selfupWorld {
+	t.Helper()
+	files := map[string]string{selfupHookFile: "#!/bin/sh\n", selfupMapFile: "map\n", selfupGateFile: selfupAnchorText("a"), selfupTool: "one\n"}
+	dist := map[string]string{"VERSION": "1.0.0\n"}
+	project := map[string]string{}
+	for core, body := range files {
+		dist[core] = body
+		place, err := selfupPlace(core)
+		if err != nil {
+			t.Fatal(err)
+		}
+		project[place] = body
+	}
+	releases := selfupRepoMake(t, dist)
+	project[StampRel] = "version: 1.0.0\ncommit: " + releases.head + "\ninstalled_at: 2026-01-01T00:00:00Z\nupstream: here\n"
+	return selfupWorldOn(selfupRepoMake(t, project), releases, []string{releases.head})
+}
+
+func selfupWorldOn(project, releases *selfupRepo, v []string) *selfupWorld {
+	x := &selfupWorld{selfupRepo: project, dist: releases, safe: map[string]IncomingVerdict{}, v: v}
+	x.ask = selfupAsk{
+		clone:     func(base.World, string) (string, bool, error) { return x.dist.w.Root, true, nil },
+		machinery: func(*Dist, string, string) ([]string, error) { return []string{selfupHookFile, selfupTool}, nil },
+		buckets:   selfupPlainBuckets,
+		safe: func(_ base.World, _ *Dist, _ Proj, _ Stamp, theirs string) (IncomingVerdict, error) {
+			if v, ok := x.safe[theirs]; ok {
+				return v, nil
+			}
+			return IncomingVerdict{Outcome: IncomingOK}, nil
+		},
+	}
+	return x
+}
+
+// selfupPlainBuckets is a small classifier: a changed file is the release's to write, or both sides changed it.
+func selfupPlainBuckets(_ base.World, r ClassifyRefs) ClassifyAnswer[ClassifyFile] {
+	a := ClassifyAnswer[ClassifyFile]{State: ClassifyRan}
+	changed, err := r.Dist.Changes(r.Base, r.Theirs, "core")
+	if err != nil {
+		return ClassifyAnswer[ClassifyFile]{}
+	}
+	for _, c := range changed {
+		place, _ := selfupPlace(c.Path)
+		mine, _, _ := r.Proj.Hash(place)
+		was, _, _ := r.Dist.Blob(r.Base, c.Path)
+		now, _, _ := r.Dist.Blob(r.Theirs, c.Path)
+		f := ClassifyFile{Core: c.Path, Project: place, Bucket: ClassifyBothChanged}
+		switch mine {
+		case now:
+			f.Bucket = ClassifyAtTheirs
+		case was:
+			f.Bucket = ClassifyUpstreamOnly
+		}
+		a.Rows = append(a.Rows, f)
+	}
+	return a
+}
+
+// release commits the next version with these files and answers its commit.
+func (x *selfupWorld) release(version string, files map[string]string) string {
+	x.t.Helper()
+	x.dist.put("VERSION", version+"\n")
+	for p, body := range files {
+		x.dist.put(p, body)
+	}
+	x.dist.git("add", "-A")
+	x.dist.git("commit", "-q", "-m", version)
+	x.v = append(x.v, x.dist.git("rev-parse", "HEAD"))
+	return x.v[len(x.v)-1]
+}
+
+func (x *selfupWorld) gate() SelfupAnswer {
+	x.t.Helper()
+	a, err := selfupGate(x.w, x.ask, SelfupRange{Base: x.v[0], Theirs: x.v[len(x.v)-1], Consumer: x.w.Root})
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	return a
+}
+
+func selfupShown(a SelfupAnswer) string {
+	var b strings.Builder
+	for _, r := range a.Rows {
+		b.WriteString(selfupRowLine(r) + "\n")
+	}
+	return b.String()
+}
+
+func (x *selfupWorld) place(core string) string {
+	x.t.Helper()
+	p, err := selfupPlace(core)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	return p
+}
+
+func TestSelfupGateClean(t *testing.T) {
+	basetest.Beside(t)
+	x := selfupWorldMake(t)
+	theirs := x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	a := x.gate()
+	if a.Outcome != SelfupOK || len(a.Rows) != 1 || a.SafeStop != "" || a.Carried != nil {
+		t.Fatalf("%+v", a)
+	}
+	rec, err := selfupRecordParse([]byte(x.read(a.Record)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, in := range rec.Inputs {
+		got[in.Core] = in.Digest
+	}
+	if len(got) != 5 || got[selfupNoCore] != selfupAbsent || got[selfupTool] != x.git("rev-parse", "HEAD:"+x.place(selfupTool)) || got[selfupHookFile] == "" || got[selfupMapFile] == "" || got[selfupGateFile] == "" {
+		t.Errorf("inputs: %v", got)
+	}
+	if rec.BaseSha != x.v[0] || rec.TheirsSha != theirs || rec.SkillCommit != x.v[0] {
+		t.Errorf("range: %+v", rec)
+	}
+	gitDir := filepath.Join(x.w.Root, ".git")
+	if list, err := SelfupArtifacts(x.w, gitDir, theirs); err != nil || len(list) != 1 || list[0] != a.Record {
+		t.Errorf("artifacts: %q, %v", list, err)
+	}
+	if got := x.git("status", "--porcelain", "-uall"); got != "?? "+a.Record {
+		t.Errorf("the gate changed more than its record:\n%s", got)
+	}
+	// The same second again: a record is never written over.
+	first := x.read(a.Record)
+	if b := x.gate(); b.Record == a.Record || x.read(a.Record) != first || b.Outcome != SelfupOK {
+		t.Errorf("the second record: %s", b.Record)
+	}
+}
+
+func TestSelfupGateCarries(t *testing.T) {
+	basetest.Beside(t)
+	x := selfupWorldMake(t)
+	x.put(x.place(selfupTool), "mine\n")
+	x.release("1.1.0", map[string]string{selfupTool: "two\n", selfupHookFile: "#!/bin/sh\n:\n"})
+	a := x.gate()
+	if a.Outcome != SelfupOK || len(a.Carried) != 1 || a.Carried[0] != selfupTool || !strings.HasPrefix(selfupShown(a), selfupRowCarry+"\t"+selfupTool+"\t") {
+		t.Errorf("%+v", a)
+	}
+	if x.read(x.place(selfupTool)) != "mine\n" {
+		t.Error("the project's edit is gone")
+	}
+}
+
+// Each thing that cannot be read is UNDECIDED with a row about it, and never OK.
+func TestSelfupGateUndecided(t *testing.T) {
+	basetest.Beside(t)
+	bad := errors.New("broken")
+	x := selfupWorldMake(t)
+	x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	again := x.keep(x.w.Root)
+	for name, k := range map[string]struct {
+		spoil func(*selfupWorld)
+		says  string
+		none  bool // no record can be written
+	}{
+		"the clone": {func(x *selfupWorld) {
+			x.ask.clone = func(base.World, string) (string, bool, error) { return "", false, bad }
+		}, "broken", false},
+		"no clone": {func(x *selfupWorld) {
+			x.ask.clone = func(base.World, string) (string, bool, error) { return "", false, nil }
+		}, "pull resolve", false},
+		"both refs": {func(x *selfupWorld) { x.v[0], x.v[1] = "nobase", "notheirs" }, "nobase", false},
+		"the stamp": {func(x *selfupWorld) { os.Remove(filepath.Join(x.w.Root, StampRel)) }, "no stamp", false},
+		"the machinery": {func(x *selfupWorld) {
+			x.ask.machinery = func(*Dist, string, string) ([]string, error) { return nil, bad }
+		}, "broken", false},
+		"empty machinery": {func(x *selfupWorld) {
+			x.ask.machinery = func(*Dist, string, string) ([]string, error) { return nil, nil }
+		}, "is empty", false},
+		"the classifier": {func(x *selfupWorld) {
+			x.ask.buckets = func(base.World, ClassifyRefs) ClassifyAnswer[ClassifyFile] { return ClassifyAnswer[ClassifyFile]{} }
+		}, "classified", false},
+		"no rows": {func(x *selfupWorld) {
+			x.ask.buckets = func(base.World, ClassifyRefs) ClassifyAnswer[ClassifyFile] {
+				return ClassifyAnswer[ClassifyFile]{State: ClassifyRan}
+			}
+		}, "named no file", false},
+		"a new bucket": {func(x *selfupWorld) {
+			x.ask.buckets = func(base.World, ClassifyRefs) ClassifyAnswer[ClassifyFile] {
+				return ClassifyAnswer[ClassifyFile]{State: ClassifyRan, Rows: []ClassifyFile{{Core: selfupTool, Bucket: "NEW"}}}
+			}
+		}, "does not know", false},
+		"the hook": {func(x *selfupWorld) {
+			p := filepath.Join(x.w.Root, x.place(selfupHookFile))
+			os.Remove(p)
+			os.Mkdir(p, 0o755)
+		}, "not a plain file", false},
+		"the gate file": {func(x *selfupWorld) { os.Remove(filepath.Join(x.w.Root, x.place(selfupGateFile))) }, "the project has no", false},
+		"the Go tree":   {func(x *selfupWorld) { x.safe[x.v[1]] = IncomingVerdict{Outcome: "unheard-of"} }, "unheard-of", false},
+		"the record":    {func(x *selfupWorld) { x.put("_bmad-"+"output", "a file") }, "could not be recorded", true},
+	} {
+		again()
+		k.spoil(x)
+		a := x.gate()
+		if a.Outcome != SelfupUndecided || !strings.Contains(selfupShown(a), k.says) || (a.Record == "") != k.none {
+			t.Errorf("%s: %s, record %q\n%s", name, a.Outcome, a.Record, selfupShown(a))
+		}
+		if name == "both refs" && !strings.Contains(selfupShown(a), "notheirs") {
+			t.Errorf("only one of two faults was said:\n%s", selfupShown(a))
+		}
+	}
+}
+
+func TestSelfupGateLayout(t *testing.T) {
+	basetest.Beside(t)
+	x := selfupWorldMake(t)
+	x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	x.put("inner/file", "x")
+	a, err := selfupGate(x.w, x.ask, SelfupRange{Base: x.v[0], Theirs: x.v[1], Consumer: filepath.Join(x.w.Root, "inner")})
+	if err != nil || a.Outcome != SelfupUndecided || !strings.Contains(selfupShown(a), "UNSUPPORTED LAYOUT") {
+		t.Errorf("%v\n%s", err, selfupShown(a))
+	}
+}
+
+func TestSelfupGateDefers(t *testing.T) {
+	basetest.Beside(t)
+	x := selfupWorldMake(t)
+	clean := x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	x.release("1.2.0", map[string]string{selfupGateFile: selfupAnchorText("a", "b")})
+	x.release("1.3.0", nil)
+	x.safe[x.v[3]] = IncomingVerdict{Outcome: IncomingEdited, Paths: []string{"scripts/ai-dlc/go/x.go"}, Detail: "put it back"}
+	a := x.gate()
+	shown := selfupShown(a)
+	if a.Outcome != SelfupDefer || a.SafeStop != clean || !strings.Contains(shown, "check(s) [b]") || !strings.Contains(shown, "x.go put it back") || !strings.Contains(shown, "pull to 1.1.0 FIRST") {
+		t.Fatalf("%+v\n%s", a, shown)
+	}
+	if a.Record == "" {
+		t.Error("a DEFER left no record")
+	}
+	x.safe[x.v[3]] = IncomingVerdict{Outcome: IncomingAbsent}
+	if a = x.gate(); a.Outcome != SelfupDefer || a.SafeStop != clean {
+		t.Errorf("a release with no Go tree: %+v\n%s", a, selfupShown(a))
+	}
+	// The machinery of that stop is here already: going there first buys nothing, unless an apply was cut short.
+	x.put(StampRel, "version: 1.0.0\ncommit: "+x.v[0]+"\nskill_version: 1.1.0\nskill_commit: "+clean+"\ninstalled_at: 2026-01-01T00:00:00Z\nupstream: here\n")
+	if a = x.gate(); a.SafeStop != "" || !strings.Contains(selfupShown(a), "SPLIT BUYS NOTHING") {
+		t.Errorf("landed already:\n%s", selfupShown(a))
+	}
+	x.put(KeyApplyingRel, "")
+	if a = x.gate(); a.SafeStop != clean || !strings.Contains(selfupShown(a), "left unfinished") {
+		t.Errorf("an unfinished apply:\n%s", selfupShown(a))
+	}
+	os.Remove(filepath.Join(x.w.Root, KeyApplyingRel))
+	x.put(x.place(selfupTool), "mine\n")
+	if a = x.gate(); strings.Contains(selfupShown(a), "SPLIT BUYS NOTHING") {
+		t.Errorf("the machinery is the project's own and was said to have landed:\n%s", selfupShown(a))
+	}
+}
+
+func TestSelfupSafeStopVerb(t *testing.T) {
+	basetest.Beside(t)
+	x := selfupWorldMake(t)
+	run := func() base.Result {
+		return selfupSafeStopWith(x.w, x.ask, []string{"--dist", x.dist.w.Root, x.v[0], x.v[len(x.v)-1], x.w.Root})
+	}
+	x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	if r := run(); r.Exit != 0 || r.Values["outcome"] != "none" {
+		t.Errorf("no release between: %+v", r)
+	}
+	x.release("1.2.0", map[string]string{"docs.md": "no machinery since 1.1.0, but since the base\n"})
+	x.release("1.3.0", nil)
+	x.release("1.4.0", nil)
+	x.safe[x.v[3]] = IncomingVerdict{Outcome: IncomingBuildFailed}
+	built := 0
+	safe := x.ask.safe
+	x.ask.safe = func(w base.World, d *Dist, p Proj, s Stamp, theirs string) (IncomingVerdict, error) {
+		built++
+		return safe(w, d, p, s, theirs)
+	}
+	if r := run(); r.Exit != 1 || r.Values["ref"] != x.v[2] || built != 2 {
+		t.Errorf("the newest that passes: %+v after %d builds", r, built)
+	}
+	machinery := x.ask.machinery
+	x.ask.machinery = func(*Dist, string, string) ([]string, error) { return []string{selfupHookFile}, nil }
+	if r := run(); r.Exit != 0 || r.Values["outcome"] != "none" {
+		t.Errorf("releases that bring no machinery: %+v", r)
+	}
+	x.ask.machinery = func(d *Dist, from, theirs string) ([]string, error) {
+		if theirs == x.v[3] {
+			return nil, errors.New("broken")
+		}
+		return machinery(d, from, theirs)
+	}
+	if r := run(); r.Exit != 1 || r.Values["ref"] != x.v[2] {
+		t.Errorf("a release that cannot be read hides a clean one: %+v", r)
+	}
+	x.ask.machinery = func(*Dist, string, string) ([]string, error) { return nil, errors.New("broken") }
+	if r := run(); r.Exit != 2 || r.Values["outcome"] != SelfupUndecided {
+		t.Errorf("nothing could be read: %+v", r)
+	}
+	x.ask.machinery = machinery
+	if err := os.Remove(filepath.Join(x.w.Root, x.place(selfupGateFile))); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(); r.Exit != 2 || r.Values["outcome"] != SelfupUndecided {
+		t.Errorf("no release could be judged: %+v", r)
+	}
+	x.v[0] = "nobase"
+	if r := run(); r.Exit != 2 || r.Values["outcome"] != SelfupUndecided {
+		t.Errorf("a base that does not resolve: %+v", r)
+	}
+	if !strings.Contains(x.c.Stderr(), "nobase") {
+		t.Error("the base is not named")
+	}
+}
+
+func TestSelfupGateVerbExits(t *testing.T) {
+	basetest.Beside(t)
+	x := selfupWorldMake(t)
+	x.release("1.1.0", map[string]string{selfupTool: "two\n"})
+	args := []string{x.v[0], x.v[1], x.w.Root}
+	r := selfupGateWith(x.w, x.ask, args)
+	if r.Exit != 0 || r.Values["outcome"] != SelfupOK || r.Values["record"] == "" || !strings.HasPrefix(x.c.Stdout(), selfupRowOK+"\t-\t") {
+		t.Errorf("%+v\n%s", r, x.c.Stdout())
+	}
+	x.safe[x.v[1]] = IncomingVerdict{Outcome: IncomingRunFailed}
+	if r := selfupGateWith(x.w, x.ask, args); r.Exit != 1 {
+		t.Errorf("DEFER: %+v", r)
+	}
+	if r := selfupGateWith(x.w, x.ask, []string{x.v[0], "nothing", x.w.Root}); r.Exit != 2 || r.Values["outcome"] != SelfupUndecided {
+		t.Errorf("UNDECIDED: %+v", r)
+	}
+	for _, bad := range [][]string{nil, args[:2], append(args[:3:3], "x"), {"--dist", "", "a", "b", "c"}, {"--all", "b", "c"}, {"a", "", "c"}, {"--dist", "x"}} {
+		if r := selfupGateWith(x.w, x.ask, bad); r.Exit != 2 || r.Values != nil {
+			t.Errorf("%q: %+v", bad, r)
+		}
+	}
+}
+
+// keep copies the directories and says how to have them, and what the world answers, as they are now: a copy costs a
+// table's row less than a world of its own.
+func (x *selfupWorld) keep(dirs ...string) (again func()) {
+	x.t.Helper()
+	kept := x.t.TempDir()
+	copyTo := func(to, from string) { x.t.Helper(); selfupCopy(x.t, to, from) }
+	for i, d := range dirs {
+		copyTo(filepath.Join(kept, strconv.Itoa(i)), d)
+	}
+	ask, v := x.ask, slices.Clone(x.v)
+	return func() {
+		for i, d := range dirs {
+			copyTo(d, filepath.Join(kept, strconv.Itoa(i)))
+		}
+		x.ask, x.v, x.safe = ask, slices.Clone(v), map[string]IncomingVerdict{}
+	}
+}
+
+func selfupCopy(t *testing.T, to, from string) {
+	t.Helper()
+	if err := os.RemoveAll(to); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+		t.Fatal(err)
+	}
+}

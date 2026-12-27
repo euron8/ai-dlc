@@ -6772,27 +6772,6 @@ Provenance: batch 286, Go unit C5, built on the design the operator signed 2026-
 
 verify: manual
 
-## BL-1488 — the Go refuses an inherited GIT_DIR where the shell refused
-
-**PARTIAL (v0.1466.0).** Batch 286. Items 1 and 2 are built. The entry stays open until items 3 and 4 are.
-
-Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/base/git_own.go`.
-
-Goal, one done condition: no Go verb that judges a project by its git repository, or writes there, goes on when the `GIT_DIR` its caller hands down names another repository or none. The Go drops the variable from its git calls and so answered for the project, where the shell program stopped, or worked in the other repository.
-
-Work list:
-
-1. BUILT. `base.OwnGitDir(w, root)`: the git directory of the worktree that holds `root`, or an error that names `GIT_DIR` and both paths. The worktree's own directory passes, as a git hook exports it. For a linked worktree the repository's main git directory is another one, and is refused. A relative `GIT_DIR` is read from `root`, as `git -C` reads it. It judges `GIT_DIR` alone: a caller's own git calls drop every name of `base.GitVars` as well, `GIT_WORK_TREE` and `GIT_COMMON_DIR` among them, or they can still reach another tree.
-2. BUILT by unit U1 (BL-1472): `Proj.OwnGit` of package `update` calls it, and that package's git calls drop the names of `base.GitVars`.
-3. NOT BUILT, unit G1: `gate transition` and `gate close` call it, and their git calls drop those names.
-4. NOT BUILT: the landed callers that drop `GIT_DIR`, from the census. The lead names the owner when the census is in.
-
-Step: n/a
-
-Provenance: batch 286; unit G1 found it in `gate transition`, and unit U7 wrote the rule first.
-
-verify: manual
-
 ## BL-1415 — deciding whether a series of review rounds has converged, in Go
 
 **PARTIAL (v0.1462.0).** Batch 286, Go unit D2. Items 1 to 8 are built. The entry stays open until the gate's check 24, the two hooks that ask before a dispatch and at a stop, the round runner and the strategy self-check call these functions and `validate-adversarial-convergence.sh` has no caller left, `verify: manual`.
@@ -7243,5 +7222,221 @@ Otherwise, and not stricter:
 Step: n/a
 
 Provenance: batch 286, Go unit U4, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1494 — landed Go decisions carry their own copy of where a sprint's stories lie
+
+**PARTIAL (v0.1468.0).** Batch 286, Go fix release. Items 1 to 9 are built. The entry stays open until item 10 is done, `verify: manual`.
+
+Filed 2026-12-26 (batch 286), found by ai-dlc-19 by a text search. DEFECT. Owner: `core/scripts/go/internal/record/` (`stories_place.go`, `stories_place_decide.go`, `sprint_edges*.go`), `core/scripts/go/internal/checks/` (the `tables_*` files, `held_stories.go`, `held_story_decide.go`) and `core/scripts/go/internal/round/` (`join.go`, `join_finish.go`, `join_lanes_decide.go`, `conv_l.go`, `conv_l_decide.go`).
+
+Goal, one done condition: `check gate3-tables 7`, `round join`, `round converge`, `check held-stories` and `sprint edges`, and with item 10 the merge of adversarial shards, take the sprint's stories directory from `stories_dir` of `core/schemas/sprint-status.json`, and none of them holds a copy of where it lies.
+
+Work list:
+
+1. Table 7, what a story may still produce: a missing file in the stories directory is not let off as one a deferred criterion is to produce. The declared directory is handed to the decision.
+2. Table 7, the sprint's story files: the files listed in the lead checkout are those of the declared directory.
+3. Table 7, a story that is none of the sprint's: a story below any directory with the declared directory's last name is refused unless it is one of the sprint's.
+4. `round join`: an escalation that names a story no part edited gives that story a lane where it lies in the declared directory.
+5. `round converge`, arm L: the stories are counted and ordered in the declared directory, and a shard's `artifact` names a story by that directory's spelling. What is declared below the sprint's directory or the state directory is looked for beside the series, so a state directory that is a link is followed as before.
+6. `check held-stories`: the sprint of a story, which names its lead record, is read from the declared directory.
+7. `sprint edges`: a predecessor's branch, and the name `s<N>-<e>-<i>`, take the sprint from the declared directory.
+8. A schema that cannot be read is exit 2 in each. `round join` asks for it only in a files round that is no lane round, with an escalated entry that names a file, before anything is written; arm L only for a stories series in an `s<N>` directory. A declared directory with an empty, `.` or `..` step (`.../stories/`, `./...`) is exit 2 in each: no path from git is spelled under it. `strategy self-check` runs the convergence check: without a readable schema it now names `convergence` beside `check-stories` as a check that could not run, and stays exit 1.
+9. The sprint's number goes into the declared directory as it was given: `--sprint 03` is asked of `s03`, as before.
+10. OPEN. The merge of adversarial shards and its shard check build the directory from the series' name, `stories` (`round/merge_adv_map_decide.go`, `round/merge_adv_checkshard.go`). With a moved directory the shard check answers SKIP for a stories shard that reviewed other bytes, where it has to refuse. The answers for the other series do not move.
+
+Baseline: on 0.1462.0, with the directory declared as `s{sprint}/tales`: table 7 passed a story whose missing file in `tales/` a deferred criterion names, passed a sprint with a story file no entry names, and answered exit 1 instead of the refusal for a story of another sprint. The join gave an escalated story to the fan-in, and gave a file in `stories/`, which was no story any more, a lane of its own. Arm L counted the one file of the old directory, failed a complete elicitation of three stories, and said nothing of an intensity that ends past two. Held-stories reported a dispatched story as unaccounted, and let one in the old directory pass. Sprint edges refused every edge.
+
+Result: with the directory moved, each answers as it does for the default. With the default directory these answers change, and test rows hold them. Stricter than the shell: item 8's refusals by `round join` and by arm L, where the shell asks for no schema. As the shell: a document or subject round whose escalation names an absolute path under `/stories/` or `/epics/` that the disk cannot look up no longer makes every file one lane.
+
+Left on purpose: `checks/close_mand.go` and `checks/artpath_decide.go` look for a directory named `stories` in no sprint's directory. That is the flat layout from before a sprint had a directory of its own; its name is history and does not move with the declaration, and the shell, the path grammar and the migration (`state/sync_paths_decide.go`) use the same name. A test row holds each under a moved directory. Stories declared directly below a directory named `stories` in no sprint's directory (`planning-artifacts/stories/{sprint}`) would be reported by `checks/artpath_decide.go` as having no sprint. `record/merge_lead.go` names another directory, the lead records. `record/protected_decide.go` protects story files wherever they sit, in any `stories` directory at any depth, as the shell's list does; a moved directory is not in it, and it is not repaired here.
+
+Limits: nothing calls the Go yet. Table 7 reads a story's references only under `planning-artifacts/`, so with the stories declared elsewhere it says nothing of a story file that is named and missing. In a files round `round join` does not say so when it cannot look an escalated file up on disk; that file and those after it are not looked up, and their escalations go to the fan-in. With a moved directory, stories in a flat directory of the NEW name are not counted by the close check 6, which then skips. A declared directory whose last step names the sprint (`tales/s{sprint}`) is told in a path by that step alone, so `check held-stories`, `sprint edges` and arm L take a file in any `s<N>/` for a story of that sprint. Arm L reads the schema of the project it runs in, also for a series of another project; stories declared outside the state directory are looked for in this project or in the installed one above the series, whichever has the state directory the series stands in; when neither has, the arm is exit 2. Item 10 is open: with a moved directory the shard check of the adversarial merge skips where it has to refuse. No schema declares where epics lie, so the join still looks for them in `epics/` of the sprint's planning directory. The planning directory itself (`planning-artifacts/s<N>`) is not declared either, and table 7, the join and arm L still build it.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1432 — the gate runner in Go: a gate's rows, its close, a story's gate transition, the verdict rotation
+
+**PARTIAL (v0.1468.0).** Batch 286, Go unit G1. Items 1 to 15 are built. The entry stays open until the hooks and the step and role prose call these verbs, and the scripts they replace are deleted (item 16), `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/gate/` and the `gaterun*` and `gateplan*` files of `core/scripts/go/internal/record/`.
+
+Goal, one done condition: every gate of the pipeline is run, closed and moved on by `ai-dlc gate …`, in one process, and `gate-run.sh`, `gate_run.py`, the six row files of the gates, `gate-transition.sh`, `rotate-gate-adjudication.sh` and `verdict.sh` are gone.
+
+Work list:
+
+1. BUILT. The gate table: the rows of the six gates, each with its kind, the rule it calls, that rule's arguments and the SKIP words it admits. Tests hold it to the enforcement map in both directions, and to the rules the packages register.
+2. BUILT. `gate arms`: runs every row and reports every failing row in one run, each with its remedy. A rule that panics, returns nothing, counts nothing or skips with a word its row does not declare fails its own row. A command that a rule starts without a time limit of its own is ended after 1,800 seconds, so under a gate a child that holds the output open does not hold the gate without end. A project's own check runs from the project's machinery directory and answers through its GATE-ARM line; whatever goes wrong with it is that row's FAIL. It gets no variable that points git at another repository, so its git answers for the project. Both its streams are read as one, in the order written, until everything that holds them has closed them: a FAIL line of a child it left running counts, and one still open after 1800 s fails the row. A SKIP is taken only when its reason, up to the next space, is a word the row declares. An arm whose only story, stories or series placeholder has a quote or a backslash inside it, or that holds a stories placeholder in another form than `{STORIES}` or `{STORIES:--flag}`, or a bracket or a backslash in a directory pattern, fails its row without being run. Only when no row fails is a nonce minted and the worklist, the ledger rows, the run record and the open marker written, the marker last; a write that fails takes the others back. In a git repository, a caller whose GIT_DIR names another repository than the project's, or none, is refused with exit 2 before a row runs.
+3. BUILT. The run record in package `record` (`GateRun`), read by the close and by the adjudication rules.
+4. BUILT. `gate close`: every refusal is judged before the first write. It adopts the adjudicator's verdict only as the adjudication rule passed it, then writes the snapshot, the metrics rows, the gate-log entry, the ledger rows and the close of the checkpoint, each once for a nonce, so a close that was cut short is run again with the same words. A caller whose GIT_DIR names another repository than the project's, or none, is refused with exit 2 and nothing is recorded.
+5. BUILT. `gate transition <story-index> 1|2|3|close`: a story's checks at that gate in order, then the plan. The plan of an earlier run is taken away or set aside first, so a refusal leaves no plan; a command line that does not say which plan is meant (an unknown flag, a flag without its value, a pass or a sprint given twice) touches none. A caller whose GIT_DIR names another git directory than that of the story's worktree, the main checkout's included, is exit 2 and leaves no plan (`base.OwnGitDir`, BL-1488 item 3). Three more things stop a gate. At gates 1 and 2 a check of the story's handoff record that could not run is exit 2 and leaves no plan. Close refuses when the newest gate 3 of the story was armed again and left no plan, and asks for gate 3 to be run again. A gate 3 whose check 22 finds violations that escalation entries all name reads every gate-3 and close plan of the sprint, so a damaged plan of any story stops it, and it names the file.
+6. BUILT. The gate plan in package `record` (`GatePlan`): its writer and its reader, asides included.
+7. BUILT. `gate rotate-adjudication`: moves a closed sprint's verdicts, then the records beside them, to that sprint's archive; a dry run unless `--apply` is given. It refuses a move that leaves a failing verdict no later rotation could move, and prints the commands that settle it. A move that fails, or a signal, puts every file back. In a git repository, `--apply` with files to move refuses a caller whose GIT_DIR names another repository, or none, with exit 2, and no file moves; a dry run asks git nothing.
+8. BUILT. `gate verdict <rule>`: runs one rule and prints its decisive line, with the rule's own exit.
+9. BUILT. `gate check-table`: holds the gate table to the project's own gate file, extensions and overrides read in, and to the enforcement map.
+10. BUILT. The escalation rules (rows 2a and 2c) are the ones of package `checks`; both rows name the project's own escalations file, and `check escalation-resolution sprint` takes it as `--escalations <file>`.
+11. BUILT. The rules on requirements, spec and stories (rows 23, 28, 29a, 30, 31, 33, 34, 3b), the same. The scope rule (row 34) looks deferred items up in the carry-over backlog and its archive.
+12. BUILT. The retro-evidence, trunk, bmad-invocation and audit-entry rules (rows 17 at retro, 18, 32, 36), the same.
+13. BUILT. The snapshot-conservation rule (row 35) and the evidence and size checks of the close, the same.
+14. BUILT. The convergence rule (row 24) is the one of package `round`, run once per series. A pass that did not judge everything names what was not judged in the row's message, for each series.
+15. BUILT. The retro gate's five shared rows are read from one run of `retro gate`, and `retro finish` runs this rotation; a test runs the two together.
+16. NOT BUILT, other units: the callers and the deletions. Gate 3 and close are switched in one release, and no story stands between its gate 3 and its close when that release is taken back: a gate 3 that recorded violations is told by the word RECORDED in its plan.
+Limits: nothing calls the Go yet, so each verb is judged by its own tests and not by a session. A close takes no lock against a second close of the same gate. `gate transition` does not ask whether the worktree `-C` names belongs to the project's own repository (BL-1501). The words of the steps that name these commands are not changed here. The citation check compares the Kelvin sign (U+212A) as a plain k; row 24 refuses a record whose quote holds it. The citation check was run on that beside the script it replaces, 12 cases in the C and UTF-8 locales, with the same answer in each; the three rules around it (row 2a, the citation check of the close, row 24) were read for it, not run.
+Step: n/a
+
+Provenance: batch 286, Go unit G1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1501 — `gate transition` accepts a worktree of another repository
+
+**DEFECT.** Filed 2026-12-26 (batch 286), found by a reader of BL-1488. Not built. Owner: `core/scripts/go/internal/gate/transition.go`.
+
+`gate transition` takes the story's worktree from `-C` and does not ask whether it belongs to the project's repository. With `-C` on a worktree of another repository, here a clone of the project, gate 1 passed and wrote the project's plan with the other repository's commit in its `sha:` line, with and without that repository's `GIT_DIR`. `gate-transition.sh`, run beside it on the same project with the same arguments, gave the same answer. In that run the story's own worktree passed in both, and a directory in no repository was exit 2 in both. Gates 2, 3 and close were not run; both programs take `-C` at one place for all four gates.
+
+Goal, one done condition: at every gate, `gate transition` with `-C` on a worktree whose repository is not the project's is exit 2 and leaves no plan, and every worktree of the project's own repository passes as before.
+
+Work list:
+
+1. OPEN. After `-C` is resolved, compare the git common directory of the worktree with the project's, as files and not as text, and refuse where they differ. A row for a worktree of a clone, beside one for a linked worktree and one for the main checkout.
+
+Step: n/a
+
+Provenance: batch 286, unit G1, by ai-dlc-7b in a run; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1438 — session life: stop, compaction, recovery and handoff, in Go
+
+**PARTIAL (v0.1468.0).** Batch 286, Go unit H5. Items 1 to 10 are built. The entry stays open until the hook cutover registers `ai-dlc-hook` in place of the nine hook scripts, and item 11 is done, `verify: manual`.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/hooks/` (the `life_*` files and `replaced_h5.go`), `core/scripts/go/internal/record/life_notices_decide.go`, `core/scripts/go/internal/state/life_refused_below.go` and `core/scripts/go/internal/jointest/life_join_test.go`.
+
+Goal, one done condition: the end of a turn, a compaction, the start of a session and every Read are judged by the nine checks inside `ai-dlc-hook`, and `ai-dlc-continue.sh`, `ai-dlc-driver-signal.sh`, `ai-dlc-context-sensor.sh`, `ai-dlc-precompact.sh`, `ai-dlc-postcompact.sh`, `ai-dlc-recover.sh`, `ai-dlc-recover-gate.sh`, `ai-dlc-rules-floor.sh` and `ai-dlc-handoff-entry.sh` are registered nowhere.
+
+Work list:
+
+1. BUILT. The Stop check (`continue`). A lead's turn in an active pipeline is held for a review series that has stopped or waits to be filled, for a timed decision that is due, for a step the operator's handoff still owes, for a pause the lead raised itself and did not explain (held too when the log cannot say whether the operator paused since), for a question left in prose, and otherwise with the default text, up to a bound of blocks in a row; then it is let go and says so. It is let go under a pause, during a live wait, while work that ends by itself is running, in a session that is not a pipeline lead, and with no snapshot. Work running is read from the transcript: a dispatch, a background command that ends by itself, a push. The series is judged by the one caller of the convergence rule that the acknowledge check has; one that cannot be judged gets one log row, and an operator message unless the sprint has no pass yet. The handoff guard asks whether the teammates table, the commit, the push, the resume block, the driver's signal and the entry marker are done, holds at the first that is not, three times at most, gives way to a live wait and to a push still running, ends at a refused push (also at one refused for the commit below a remedy's own, under a pause and once the transcript shows that the verb said so after the newest recorded push of HEAD, `state.LifeRefusedBelow`), and writes the completion stamp only when nothing is owed and everything could be read. A transcript that is there and cannot be read holds a handoff that was already seen, under the same bound; it ends when the file is readable and the resume block is printed again. A decision with a Reversed line of its own is closed: `record.DecEntryOpen` says so. A dispatch bound to a role in the spawn ledger is live only if `record.InflightLive` says so. A wait or a job more than an hour old or ahead is not live. A pause flag or a snapshot that cannot be read holds once and then lets go. The answer is decided first and its flow-log row is written after; with no flow log yet and under 12 seconds left the row is skipped and the answer stands.
+2. BUILT. The driver's `idle` signal (`driver-signal`), written at the end of a turn under a pause. The `turns` count is not written: nothing reads it.
+3. BUILT. The context sensor (`context-sensor`, at the end of a turn and after a batch of tool calls): the newest real usage of the lead, the window, and one warning for each band entered, given again after the usage fell. The band defaults are the ones package `checks` holds for the context window rule; each setting is read by itself, as the hook script does.
+4. BUILT. The sidecar and the summary instructions before a compaction (`precompact`), plain text; an update session and a teammate get nothing. The look at the review round is item 10; like the shell, the list of open escalations is written only when that look has answered.
+5. BUILT. The log of a finished compaction (`postcompact`), with whether the recovery ran whole; a marker that cannot be read or has a missing size is logged as not whole.
+6. BUILT. The recovery after the lead's own compaction (`recover`): the block that orders the two reads, names the step file, resumes or leaves an open gate, lists the timed decisions and gives the position, with the marker the gate arms on. It fits the harness's 10000 characters beside the contract of item 8: the excerpt gives way first and no instruction does. Two different step files in the snapshot are named as a defect and nothing is armed. A teammate gets nothing.
+7. BUILT. The recover gate (`recover-gate`), first phase: until the snapshot and the step file have been read whole, by ranges of at most 16 KB whose file did not change, every other call of the lead is refused with the next read that will be credited; then a dispatch, a write or a gate command is refused until the advisor was called. It stands down when a read it orders cannot be made, and after three refused messages of the advisor stage. Second phase: a bare Read of a protected file gets `offset: 1`, with no permission decision; and an advisor-stage call whose own transcript line is not on disk is held, 15 seconds alone and up to 285 beside another held call.
+8. BUILT. The rules floor (`rules-floor`): one provenance contract at every session start, a warning when the harness is too old to read rule files or its version is not known, the agent definitions copied at startup and resume, and one bounded check of each build of the context-mode plugin in a home of its own.
+9. BUILT. The entry to a handoff and a step (`handoff-entry`, after a Read): the lead's step is recorded, a gate it left is closed with a note, a step the snapshot was not moved to is logged, a read of the handoff step the recovery did not order marks a handoff under way, and a protected file read in part gets the lines still missing. It never refuses. With it: the rows of what replaces the nine scripts (`replaced_h5.go`), tests that run one check's record through the check that reads it, and the built program run through the hook entry file for a start, a compaction, the reads after it and two stops.
+10. BUILT. The look at the newest review round of the sprint, in the sidecar before a compaction (`state.LookRoundDir`). A look still reading its files after 30 seconds, or less when the hook has less, is dropped. So is a round whose own directory, or whose `shards` directory, is a link: its merged record would be looked for in the wrong place. Standard error says so. The seats' delivery status, which the shell prints there, is not in it: reading it has no time limit.
+11. NOT BUILT: the hook cutover.
+
+Limits: nothing calls the Go yet, so each check is judged by its own tests and not by a session. A command run through the update's entry file counts as work that ends by itself whatever its verb, for at most an hour. A process the plugin check starts and leaves behind after ending in time is not stopped. A Read is credited before the harness runs it, so a credit is a record of the call and not of its result. That a rewritten Read reaches the check after it with its new offset is taken from the harness's documents and was not observed.
+
+Step: n/a
+
+Provenance: batch 286, Go unit H5, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1475 — the part of the update engine that writes a release into a project, in Go
+
+**PARTIAL (v0.1468.0).** Batch 286, Go unit U5. Items 1 to 9 are built. The entry stays open until the update's verbs and steps, the installer and the uninstaller call these, and `apply.sh`, `post-write-gates.sh`, `settings-merge.sh`, `readopt-override.sh`, `adopt-extension-checks.sh`, `relabel-extension-checks.sh`, `scaffold-ignore.sh` and `install-scaffold-ignore.sh` have no caller left, `verify: manual`.
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the `apply*`, `settings*` and `ignore*` files and `replaced_u5.go`).
+
+Goal, one done condition: a release is written into a project, checked and stamped through package `update`, and the eight shell programs above have no caller.
+
+Work list:
+
+1. BUILT. `ApplyRun`: the ask ledger, the approved report, the project's Go tree, every classification and every target are read first; then the marker, the files, the Go tree, the settings row, the derivation comparison and the after-write checks. Only the repair of an earlier run that was stopped, and the removal of a staging file an older engine left in a directory of programs, come before that reading. An open question, an owed re-approval or an edited Go tree ends it with exit 1 and nothing of the release written.
+2. BUILT. `ApplyFinish`: it writes no core file. Identity, the files the release declares, the Go tree, the merges on record, what the apply left open, the labels and the modes are checked, the incoming release is built, and only then the stamp moves and the marker goes.
+3. BUILT. `ApplyClassifyCheck`: which files both sides changed can be merged without a reader. It writes nothing.
+4. BUILT. `apply gates`, `apply after-write`, `apply leftover-tokens`. The write starts the second one from the incoming release's own build and refuses an answer whose last line, `AFTER-WRITE rows=<n>`, is missing or does not count its rows.
+5. BUILT. `apply readopt`, `readopt-check`, `readopt-stamp`, and `ApplyReadoptMerge` for the apply. Its three-way merge ran beside the shell's on 16 bodies in both locales.
+6. BUILT. `apply adopt-checks` and `apply relabel`.
+7. BUILT. `settings check`, `settings merge`, `settings unmerge`.
+8. BUILT. `ignore check`.
+9. BUILT. The marker, the answers to asks and the refile of `known_skills`, in the shell's formats: a pull the shell began can be finished here. The marker may end in `open:` lines, which the shell's readers pass over. The rows of what replaces each form of the eight scripts, in `replaced_u5.go`.
+10. NOT BUILT, other units: `pull apply` and `pull finish`, which call items 1 to 3 (BL-1476); the installer and uninstaller (BL-1479); the step files.
+
+What the Go decides otherwise than the shell. Stricter, where the shell went on:
+
+- `ApplyFinish` with a commit the clone does not hold is exit 2. `git rev-parse --short` answers 0 for any 40 digits, so the shell could stamp a release that does not exist.
+- A project with no stamp, a report that is not there, an ask ledger, marker or approval record that cannot be read, a drift scan that was refused, and a release without a `VERSION`: exit 2 before the first write, or before the stamp moves. The shell went on, some with a NOTE.
+- A release without a Go tree is refused before the first write, and so is one whose programs do not build here.
+- The marker's count of open merges must match its lines. To keep a file as it is, delete its line and lower the number; the finish row says both.
+- Nothing is written through a link that leads out of the project, nor over a file that changed after it was read. A label is not written through any link.
+- `ApplyFinish` holds the stamp, and the shell did not, while the apply has not written all it was to write, while a dropped file that it was to remove is still there, and while the derivations were not measured. Each row says how to settle it; a dropped file is kept by an answer that opens with `Keep` to the ask that `ApplyDroppedAsks` names, or by taking its `open:` line out of the marker, which is also how derivations judged by hand are settled. An answer to delete it does not move the stamp while the file stands; the shell took any answer.
+- An apply of the release the stamp already names writes nothing and answers `already-applied` with exit 1, where the shell refuses with exit 2; where the marker still stands it names the finish to run.
+- A pull that starts at another release than the stamp names is refused, as in the shell, and so is a pull over the unfinished one of another release: both before any question and with nothing written (exit 2), the second whether that pull's writes were committed or not; the text says how to finish that pull and how to give it up. The shell's `pull.sh apply` refused only while they were uncommitted. After that it took what the first pull wrote for the project's own change, and counted a merge made for the first release as one of the second. Another release is one with other core files or other templates; the finish compares both too, and holds the stamp when the marker records a pull from another base than the stamp's. The shell compares the commits, the Go the files they hold. A marker whose release the stamp already names holds nothing.
+- A staging file of an older engine is removed only when it holds git's listing of its directory, not by its name alone, and a dropped file is named to git literally.
+- The refile takes only names the project added to the schema's list, read as JSON. When anything else in that file changed, the file is handed back.
+- `apply gates`: a check that could not tell is UNDECIDED and exit 2, where the shell printed FAIL and ended with 1. A refused blocker list is UNDECIDED too.
+- `apply after-write`: a declaration of state paths that cannot be read, and git failing to list tracked files, are rows. An unreadable marker stops the advice on taught schemas.
+- `apply readopt-stamp` takes only a plain `.md` file under the overrides directory; an unknown release stops every outcome, retire included; a stamp that was not recorded for the pull is exit 2 and says the file was changed. An override with no heading in `shadows:` (one with a `#` that nothing follows included: the shell skips that heading and stamps), or with headings of two files, is refused with the cause and both remedies. One whose `shadows:` holds a backslash is exit 2 for every outcome; the shell read it three ways in one run. A merge over the marks of an earlier one is refused, and so is a placeholder given as the reason of a reaffirm.
+- `settings merge`, `check` and `unmerge`: a settings file that is there and cannot be read, or repeats a key, is exit 2 and untouched; the shell took an unreadable one for an absent one. One that changed while the verb was at work is exit 2 and left as it is.
+- A timed decision releases a question only when its newest entry stands: an older one does not come back when the newer was reversed. An act that cannot be undone counts in any part of the entry, and a verb no question offers releases nothing.
+- `ignore check`: a contract with a damaged value is exit 2, a link to nothing is judged, a name git would read as a pattern is `unchecked`.
+- A `GIT_DIR` that names another repository or none is exit 2 for every verb here that asks git about the project. `ignore check` in a project that has no repository is exit 0 and says SKIPPED. In the shell a stamp made under one that names nothing left an empty `base_sha:` and said STAMPED. The project's own, as a git hook exports it, is let through and changes nothing; in the shell the release was then looked up in the project's repository, so a check of an override found no heading and a relabel missed the numbers only the release has.
+- The derivation comparison is believed only when it closes with a verdict that its exit and its rows bear out. A comparison that did not measure is a DECISION and holds the stamp.
+
+Otherwise, and not stricter:
+
+- A withheld finish does not run the after-write checks.
+- Left out of the after-write rows: the sentence on the pre-push hook in the row on agents, and the split of dangling hooks in `settings.local.json`.
+- A shadowed section inside another shadowed one: the shell wrote the inner one twice; the outer one is merged here. A body without a line end at its end keeps that.
+- `settings unmerge` where `aiDlcRoles` or `aiDlcModels` is no object: our hooks go, the block stays and is printed as `kept=`.
+- `settings unmerge` compares with the oldest archive that holds a settings file; the shell looked in the oldest archive alone.
+- `settings merge` asks about model windows whenever no `AI_DLC_MODEL_<FAMILY>_WINDOW` key is declared, as the signed design has it; the shell asked only when the template wires the context sensor.
+- A dropped file that the project had changed is handed back once and does not hold the finish, for to keep it is the usual answer; and a heading without a label is a NOTE of the finish, for a project must be able to take a release before it relabels its entries (LC-N4). Both as in the shell.
+- An override whose body still holds the conflict marks of a merge is not stamped by `reaffirm` either; the shell stamped it. A stamp that names a commit the clone lacks is refused, and the refusal says to fetch it.
+- A hook block of the settings that holds a command of the engine and one of the project is replaced whole, as in the shell, so the project's command in it is lost.
+- A core file the project changed in place, and the release did not, is a DECISION of the apply and does not hold the finish, as in the shell.
+- `--stub` of `post-write-gates.sh` has no counterpart.
+
+Limits: nothing calls `ApplyRun` or `ApplyFinish` yet; they were run on projects made for the tests, not on an installed one. The commands `pull apply` and `pull finish` that rows name come with BL-1476. A settings file is written where its path leads, a link out of the project included. An edit made between the last look at a file and its write, two calls apart, is not seen. The Go tree is replaced by two renames. A kill between them leaves no `scripts/ai-dlc/go`; the same command run from the incoming build repairs it, or by hand `git checkout HEAD -- scripts/ai-dlc/go`. Nothing locks two applies against each other, and nothing is flushed to the disk before the stamp moves. The row `hook-shipped` will ask of every hook the release has dropped, so it needs the cutover release to have dropped the shell hooks.
+
+Step: n/a
+
+Provenance: batch 286, Go unit U5, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1474 — the update engine updates its own machinery first, in Go: decide, commit and push
+
+**PARTIAL (v0.1468.0).** Batch 286, Go unit U2. Items 1 to 8 are built. The entry stays open until the update skill and the pull call these verbs and the three shell scripts have no caller left, `verify: manual`.
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the `selfup_*` files and `replaced_u2.go`) and `NoProgram` in `core/scripts/go/internal/base/`.
+
+Goal, one done condition: step 2 of a pull decides, commits and pushes the machinery with `ai-dlc-update self-update`, and `self-update-gate.sh`, `self-update-push.sh` and `self-update-fixtures.sh` have no caller.
+
+Work list:
+
+1. BUILT. `self-update gate [--dist <repo>] <base> <theirs> <consumer>`: rows, a verdict (OK 0, DEFER 1, UNDECIDED 2) and a gate record on every verdict, never written over another. A machinery file the project edited is a CARRY row. The Go files are judged whole: edited ones, or a release whose programs do not build, are DEFER. A check of the incoming map whose anchor the project lacks is DEFER.
+2. BUILT. `self-update safe-stop` with the same arguments: the newest release in between that self-updates cleanly and brings machinery (1 with the commit), none (0), or not known (2). The search goes from the newest back and builds only a release that passes the cheap questions.
+3. BUILT. `self-update push [--dist <repo>] <base> <theirs> <consumer> <remote>`: asks the gate record and the project again, makes the commit from git's own objects through an index of its own, moves the project with one checkout, runs the pre-push file git would run, once, with git's line, and pushes that commit to one address. A push that is refused is undone. A call after a kill puts back what git left half written, and nothing else, then finishes the work or says why not; where an apply has worked in the project since the kill, it puts nothing back and asks for that pull to be finished and committed first; when that was part of the Go files the program is built from, it asks for one more call. Before the checkout it prints the git commands that make the Go files whole, for the case that a kill leaves files no program can be built from.
+4. BUILT. The gate record is read by one reader, which works out the inputs it must hold by itself and never takes them from the record.
+5. BUILT. The list of files a pull must commit (`pull-artifacts`), in the shell's format, for the pull unit. A list the shell headed with a ref it could not resolve is another release's list, and replaced.
+6. BUILT. The rows of what replaces each form of the three scripts, with a test that each names a verb the package registers. `self-update-fixtures.sh` has no verb: it is inside `push`.
+7. BUILT. The call that runs the pre-push file sets `base.Cmd.ToOutputEnd` (BL-1485), so its output is read until everything that holds it has closed it. `base.NoProgram`: a pre-push file that is no program and has no `#!` line is started with `/bin/sh`, as git does.
+8. BUILT. `SelfupPushUnfinished`: whether a push was stopped here before its end, and the command that puts it right, read-only, for `pull apply` to ask before it starts (BL-1476). Once an apply has worked there it answers no, because the push then waits for that pull.
+9. NOT BUILT, other units: the callers. The update skill's step 2 (BL-1478's release) and the pull's forms (BL-1476).
+
+Not carried over, for want of a subject once the old tests are gone: the arms on rulebook-coupled and deletion-coupled fixtures, the syntax and library routes, the comparison of each script the hook names, `NOT-REQUIRED`, `--no-safe-stop-advice`.
+
+Where the answer differs from the shell's. Allowed by the lead: the project's own pre-commit hook does not run on the commit, and the output says so; a program the pre-push file starts gets the usual pipe signal, not the ignored one git gives; an edited pre-push file is carried and the rest goes on. In wording only, with the same exit: a NUL, a byte that is not UTF-8, a no-break or wide space, a tab or a carriage return in the pre-push file's last line is shown as it is or as a blank, where the shell drops the line or prints another. Stricter: a project with no `gate-validation.md` is UNDECIDED; more kinds of project edit are carried; a machinery file that holds the release's content but is not committed stops the push; a push on another self-update's branch is DEFER; a pre-push hook named in git's settings is run too and can refuse, where the shell passes it by; a project that changed branch or commit during the push, or is in a merge, cherry-pick or revert, an apply that began meanwhile, a push address the pre-push file changed, an edit hidden from `git status`, and git's own `index.lock` stop the push; a release with no Go files is DEFER; a GIT_DIR that is not the project's own stops all three verbs with nothing written, where the shell could write its list into the other repository.
+
+LIMIT: with a hook in git's settings, git runs the hooks, and what a child of theirs prints after they ended is not shown.
+
+LIMIT: a child the pre-push file left behind that has its own process group and keeps the output open holds the verb, as it holds the shell. Ctrl-C then ends the verb at once (exit 130), the child lives on, and nothing is pushed.
+
+LIMIT: an apply that leaves its marker as it was when the push began (the same pull applied again) is not seen by the push. Only `pull apply`, which is to ask `SelfupPushUnfinished` first, will stop it (BL-1476).
+
+BL-1474 PARTIAL: the verbs are built and tested; nothing calls them.
+
+Provenance: batch 286, ai-dlc-71, unit U2 of the signed Go design.
 
 verify: manual

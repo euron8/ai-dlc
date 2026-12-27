@@ -417,7 +417,8 @@ func (j *waitMarkJob) replay() *waitMarkRefusal {
 	if j.state != "" {
 		o.Root = waitDirName(j.state)
 	}
-	rep := derive.Run(w, o)
+	// The part may lie in a second worktree, and the caller's GIT_DIR may rightly be its own checkout's.
+	rep := derive.Run(base.GitWorld(w), o)
 	check := waitProgram + " " + derive.CheckVerb + " " + waitBeatWord(m.File)
 	said := "replayed"
 	if len(seg.NotReplayed) > 0 {

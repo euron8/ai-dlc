@@ -26,8 +26,8 @@ func CloseCycleCommits(w base.World, args []string) base.Result {
 	if !found {
 		return closeCycleEnd(w, closeCycleNoLog(logPath))
 	}
-	if o := closeGit(w, w.Root, "rev-parse", "--git-dir"); o.Err != nil || o.Exit != 0 {
-		return closeCycleGitBroken(w, "find a repository at "+base.ShownName(w.Root), o)
+	if _, err := base.OwnGitDir(w, w.Root); err != nil {
+		return base.Refuse(w, "%s: %v", CloseCycleCommitsVerb, err)
 	}
 	if branch == "" {
 		// A branch with no commit yet still answers with its name for HEAD, and a non-zero exit.

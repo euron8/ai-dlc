@@ -47,7 +47,12 @@ func (c tablesCommits) artifacts() (v tablesVerdict, refused string) {
 	if !ok { // no answer lets nothing off
 		atLead, open3 = nil, never
 	}
-	made := tablesProduced(c.text, c.ask.SprintNo, open3)
+	declared, err := record.StoriesDeclared(c.w)
+	if err != nil {
+		return v, "table 7: the declared stories directory: " + err.Error()
+	}
+	stories := declared.Dir(c.ask.SprintNo)
+	made := tablesProduced(c.text, c.ask.SprintNo, stories, open3)
 	missing := append(slices.Clone(gone), tablesWithout(open3, made)...)
 	slices.Sort(missing)
 
@@ -80,11 +85,11 @@ func (c tablesCommits) artifacts() (v tablesVerdict, refused string) {
 	if !slices.Contains(files, c.story) {
 		why = append(why, "story-not-in-sprint-status")
 	}
-	siblings, no := c.siblings(lead)
+	siblings, no := c.siblings(lead, stories)
 	if no != "" {
 		return v, no
 	}
-	if tablesStoryPlace(c.story) && !slices.Contains(siblings, c.story) {
+	if tablesStoryPlace(declared.Template, declared.Slot, c.story) && !slices.Contains(siblings, c.story) {
 		return v, fmt.Sprintf("%s is not among the story files of sprint %s under %s", c.story, c.ask.SprintNo, lead)
 	}
 	if loose := tablesWithout(siblings, files); len(loose) > 0 {

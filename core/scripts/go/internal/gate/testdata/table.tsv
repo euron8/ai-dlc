@@ -1,0 +1,63 @@
+planning	2a	check escalation-resolution		sprint {SPRINT} --escalations {PENDING} --dir {TRANSCRIPT_DIR}	empty
+planning	2c	check escalation-status		{PENDING}	empty
+planning	2t	check suppressions		--escalations {PENDING}	empty
+planning	25	steering audit		--transcript {TRANSCRIPT} --count	empty
+planning	26				
+planning	H2	check attestation verify		--sprint {SPRINT}	
+planning	17	provenance strays			
+planning	23	check draft-stamps			
+planning	24	round converge		--series {SERIES} --transcript {TRANSCRIPT} --transcript-dir {TRANSCRIPT_DIR}	
+planning	28	check spec-adoption verdict		{SPRINT}	pre-adoption
+planning	29a	check spec-shape sprint		{SPRINT} {STEP}	pre-adoption,not-yet-authored
+planning	32	check bmad-invocations			
+planning	33	check request-coverage		--requests {OUT}/operator-requests-history.md --brief {OUT}/planning-artifacts/s{SPRINT}/locked-requirements.md --sprint {SPRINT} --gate-step {STEP} --snapshot {OUT}/pipeline-snapshot.md	empty,not-yet-authored
+planning	34	check scope-confirmation		--snapshot {OUT}/pipeline-snapshot.md --answers {OUT}/operator-answers-history.md --backlog {OUT}/planning-artifacts/carry-over-backlog.md	
+planning	35	check snapshot-conservation			empty
+planning	36	check trunk-audit		--sprint {SPRINT}	empty,not-judged
+planning	37	derivation owed			
+story	2a	check escalation-resolution		sprint {SPRINT} --escalations {PENDING} --dir {TRANSCRIPT_DIR}	empty
+story	2c	check escalation-status		{PENDING}	empty
+story	2t	check suppressions		--escalations {PENDING}	empty
+story	25	steering audit		--transcript {TRANSCRIPT} --count	empty
+story	26				
+story	H2	check attestation verify		--sprint {SPRINT}	
+story	3b	check locked-anchor		{STORY}	no-stories
+story	17	provenance strays			
+story	24	round converge		--series {SERIES} --transcript {TRANSCRIPT} --transcript-dir {TRANSCRIPT_DIR}	
+story	30	check spec-join		--spec {OUT}/specs/s{SPRINT}/* --prd {OUT}/planning-artifacts/prd.md {STORIES:--story} --spine {OUT}/planning-artifacts/s{SPRINT}/architecture-spine/ARCHITECTURE-SPINE.md --spine-lint {OUT}/planning-artifacts/s{SPRINT}/architecture-spine-lint.json --locked-requirements {OUT}/planning-artifacts/s{SPRINT}/locked-requirements.md	no-stories,pre-adoption
+story	31	check ac-falsifiability		{STORIES}	no-stories,pre-adoption
+sprint-review	2a	check escalation-resolution		sprint {SPRINT} --escalations {PENDING} --dir {TRANSCRIPT_DIR}	empty
+sprint-review	2c	check escalation-status		{PENDING}	empty
+sprint-review	2t	check suppressions		--escalations {PENDING}	empty
+sprint-review	25	steering audit		--transcript {TRANSCRIPT} --count	empty
+sprint-review	26				
+sprint-review	H2	check attestation verify		--sprint {SPRINT}	
+sprint-review	18	check audit-entries		{OUT}/audit-anchors.md	
+retro	2a	check escalation-resolution		sprint {SPRINT} --escalations {PENDING} --dir {TRANSCRIPT_DIR}	empty
+retro	2c	check escalation-status		{PENDING}	empty
+retro	2t	check suppressions		--escalations {PENDING}	empty
+retro	25	steering audit		--transcript {TRANSCRIPT} --count	empty
+retro	26				
+retro	H2	check attestation verify		--sprint {SPRINT}	
+retro	17	check retro-evidence		ai-dlc/retro/sprint-{SPRINT} {SPRINT}	
+retro	retro-2	retro gate		--sprint {SPRINT}	empty
+retro	retro-3		retro-2		empty
+retro	retro-4		retro-2		empty
+retro	retro-5		retro-2		empty
+retro	retro-artifact-paths		retro-2		empty
+implementation-g3	2a	check escalation-resolution		sprint {SPRINT} --escalations {PENDING} --dir {TRANSCRIPT_DIR}	empty
+implementation-g3	2c	check escalation-status		{PENDING}	empty
+implementation-g3	4	check gate3-tables		4 {STORIES:--story-file} --base {BASE} --sha {SHA} --root {WORKTREE}	
+implementation-g3	5	sprint check		--root {WORKTREE} --sprint {SPRINT} --story {STORY} --lead-root {ROOT}	story-absent
+implementation-g3	7	check gate3-tables		7 {STORIES:--story-file} --base {BASE} --sha {SHA} --root {WORKTREE} --sprint {SPRINT} --lead-root {ROOT}	
+implementation-g3	16	check stub-audit		--root {WORKTREE} --changed-from {BASE} {SHA}	empty
+implementation-g3	19m	check gate3-tables		19m --review {REVIEW}	no-review-file,no-map-heading,multi-index,map-not-applicable
+implementation-g3	25	steering audit		--count	empty
+implementation-g3	26				
+implementation-g3	H2	check attestation verify		--sprint {SPRINT}	
+bug-investigation	2a	check escalation-resolution		sprint {SPRINT} --escalations {PENDING} --dir {TRANSCRIPT_DIR}	empty
+bug-investigation	2c	check escalation-status		{PENDING}	empty
+bug-investigation	2t	check suppressions		--escalations {PENDING}	empty
+bug-investigation	25	steering audit		--transcript {TRANSCRIPT} --count	empty
+bug-investigation	26				
+bug-investigation	H2	check attestation verify		--sprint {SPRINT}	

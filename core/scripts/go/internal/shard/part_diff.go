@@ -161,9 +161,9 @@ func partDiffNarrowFrom(w base.World, wt, from, sha, prior string, files []partD
 
 var partDiffRootsProgram = "artifact-path-config" + ".sh"
 
-// partDiffGit runs git in a worktree. An inherited GIT_DIR is obeyed, as by every other git the callers run.
+// partDiffGit runs git in a worktree, for the repository the worktree is in.
 func partDiffGit(w base.World, wt string, args ...string) base.Out {
-	return w.Run(base.Cmd{Argv: append([]string{"git", "-C", wt}, args...), Env: []string{"LC_ALL=C"}})
+	return base.GitWorld(w).Run(base.Cmd{Argv: append([]string{"git", "-C", wt}, args...), Env: []string{"LC_ALL=C"}})
 }
 
 // partDiffText is a command's answer without its last newlines.
@@ -261,7 +261,8 @@ func partDiffNamed(w base.World, p string) (dir, abs string, ok bool) {
 	return dir, strings.TrimSuffix(dir, "/") + "/" + name, true
 }
 
-// partDiffWorktree is the physical path of a directory git can work in.
+// partDiffWorktree is the physical path of a directory git can work in. A caller's GIT_DIR of another repository is a
+// fault.
 func partDiffWorktree(w base.World, p string) (wt, fault string) {
 	wt, ok := partDiffReal(w, p, false)
 	if !ok {
@@ -269,6 +270,9 @@ func partDiffWorktree(w base.World, p string) (wt, fault string) {
 	}
 	if st, err := w.FS.Stat(wt); err != nil || !st.IsDir {
 		return "", "no worktree directory at " + p
+	}
+	if _, err := base.OwnGitWorld(w, wt); err != nil {
+		return "", err.Error()
 	}
 	if out := partDiffGit(w, wt, "rev-parse", "--git-dir"); out.Err != nil || out.Exit != 0 {
 		return "", wt + " is not inside a git repository"

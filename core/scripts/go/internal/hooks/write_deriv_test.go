@@ -271,6 +271,9 @@ func TestWriteDerivCheckout(t *testing.T) {
 			"a repository named by the environment": func() []string {
 				return append(basetest.CleanEnv(), "GIT_DIR="+strings.TrimSuffix(b.w.Root, sub)+"/.git")
 			},
+			"a reference backend git cannot open": func() []string {
+				return append(basetest.CleanEnv(), "GIT_REFERENCE_BACKEND=none://"+second)
+			},
 		}
 		for label, env := range envs {
 			label += " " + sub

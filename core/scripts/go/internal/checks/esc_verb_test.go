@@ -123,7 +123,8 @@ func TestEscAcceptedVerb(t *testing.T) {
 	}
 	for _, args := range [][]string{nil, {"accepted", "x"}, {"releases"}, {"releases", "CORE-EDIT"}, {"releases", "AUDIT-PAST", "x"},
 		{"releases", "CORE-EDIT", ""}, {"releases", "CORE-EDIT", "a", "b"}, {"sprint"}, {"sprint", "x"}, {"sprint", "50", "--dir"},
-		{"sprint", "50", "--dir", "a", "--dir", "b"}, {"sprint", "50", "--other", "a"}, {"other"}} {
+		{"sprint", "50", "--dir", "a", "--dir", "b"}, {"sprint", "50", "--escalations"},
+		{"sprint", "50", "--escalations", ""}, {"sprint", "50", "--escalations", "a", "--escalations", "b"}, {"sprint", "50", "--other", "a"}, {"other"}} {
 		if res := EscResolution(w, args); res.Exit != 2 {
 			t.Errorf("arguments %q: exit %d, want 2", args, res.Exit)
 		}
@@ -250,6 +251,58 @@ func TestEscSprintVerb(t *testing.T) {
 	}
 }
 
+// TestEscSprintNamedFile: a named escalation file is the one judged, also in a project below the top of its
+// repository; with none named it is the one of the work tree.
+func TestEscSprintNamedFile(t *testing.T) {
+	const rel = "docs/" + "escalations/pending" + ".md"
+	nested := func() (w base.World, ctl *basetest.Control, dir, top string) {
+		w, ctl, dir = escTestWorld(t, basetest.In("below"))
+		top, w.Root = w.Root, w.Cwd
+		if err := os.Rename(top+"/core", w.Root+"/core"); err != nil {
+			t.Fatal(err)
+		}
+		return w, ctl, dir, top
+	}
+	bad, good := escTestEntry("## S50 a", "RESOLVED"), escTestEntry("## S50 a", "RESOLVED", escTestCite)
+	for _, r := range []struct {
+		name       string
+		top, below string // the two files; "" is none
+		file       string // "" names none
+		exit       int
+		status     string
+	}{
+		{"named, unauthorized, and none at the top", "", bad, rel, 1, ""},
+		{"named, unauthorized, and a good one at the top", good, bad, rel, 1, ""},
+		{"named, authorized, and a bad one at the top", bad, good, rel, 0, ""},
+		{"named and not there, and a bad one at the top", bad, "", rel, 0, "SKIP"},
+		{"none named, and a bad one at the top", bad, good, "", 1, ""},
+		{"none named, and none at the top", "", bad, "", 0, "SKIP"},
+		{"a directory", "", bad, "docs", 2, ""},
+	} {
+		w, ctl, dir, top := nested()
+		for at, text := range map[string]string{top: r.top, w.Root: r.below} {
+			if text != "" {
+				escTestPut(t, escTestPending(at), text)
+			}
+		}
+		args := []string{"sprint", "50", "--dir", dir}
+		if r.file != "" {
+			args = append(args, "--escalations", r.file)
+		}
+		if res := EscResolution(w, args); res.Exit != r.exit || res.Status != r.status {
+			t.Errorf("%s: %+v\n%s%s", r.name, res, ctl.Stdout(), ctl.Stderr())
+		}
+	}
+	// The history asked for a relabel is the named file's.
+	w, ctl, dir, _ := nested()
+	escTestPut(t, escTestPending(w.Root), escTestEntry("## S50 a", "HARD_BLOCK"))
+	gitCommit(t, w.Root, "2030-01-01T00:00:00Z")
+	escTestPut(t, escTestPending(w.Root), escTestEntry("## S50 a", "DECIDED_AUTONOMOUSLY"))
+	if res := EscResolution(w, []string{"sprint", "50", "--escalations", rel, "--dir", dir}); res.Exit != 1 || escTestRuleNames(res) != escRuleRelabel {
+		t.Errorf("a relabel in the named file: %+v\n%s%s", res, ctl.Stdout(), ctl.Stderr())
+	}
+}
+
 func TestEscSprintVerbValues(t *testing.T) {
 	w, ctl, dir := escTestWorld(t)
 	untimed := "**Operator authorization:** \"" + escTestSaid + "\""
@@ -352,7 +405,7 @@ func TestEscSprintRelabel(t *testing.T) {
 		t.Fatalf("git init: %v %s", out.Err, out.Stderr)
 	}
 	hooked := func() []string {
-		return append(basetest.CleanEnv(), "GIT_DIR="+filepath.Join(elsewhere, ".git"), "GIT_WORK_TREE="+elsewhere)
+		return append(basetest.CleanEnv(), "GIT_DIR="+filepath.Join(elsewhere, ".git"), "GIT_WORK_TREE="+elsewhere, "GIT_REFERENCE_BACKEND=files://"+filepath.Join(elsewhere, ".git"))
 	}
 	plain := w.Run
 	w.Run = base.OSRunEnv(w.Cwd, hooked)

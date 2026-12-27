@@ -3,6 +3,8 @@ package release
 import (
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/basetest"
 )
 
 func TestBacklogCantMeasure(t *testing.T) {
@@ -104,8 +106,10 @@ func TestBacklogReceiptRead(t *testing.T) {
 }
 
 func TestBacklogReverify(t *testing.T) {
-	w, _, _ := rotWorld(t)
+	w, _, first := rotWorld(t)
 	put(t, w, "core/x.txt", "alpha\nbeta gamma\n")
+	git(t, w, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "next")
+	head := strings.TrimSpace(git(t, w, "rev-parse", "HEAD"))
 	body := map[string]string{
 		"1":  "verify: manual",
 		"2":  "verify: sh true",
@@ -129,6 +133,7 @@ func TestBacklogReverify(t *testing.T) {
 		"20": "verify: sh false\n**LANDED (v1.6.0).**",
 		"21": "no receipt here",
 		"22": "verify: sh echo out; echo err >&2; exit 4",
+		"23": "verify: sh test \"$(git rev-parse HEAD)\" = " + head,
 	}
 	want := map[string]string{
 		"1": BacklogHandReview, "2": BacklogCloseCandidate, "3": BacklogStillLive, "4": BacklogNeedsReview,
@@ -136,7 +141,7 @@ func TestBacklogReverify(t *testing.T) {
 		"9": BacklogNeedsReview, "10": BacklogStillLive, "11": BacklogCloseCandidate, "12": BacklogStillLive,
 		"13": BacklogCloseCandidate, "14": BacklogStillLive, "15": BacklogNeedsReview, "16": BacklogCloseCandidate,
 		"17": BacklogCloseCandidate, "18": BacklogCloseCandidate, "19": BacklogAlreadyClosed, "20": BacklogPending,
-		"21": BacklogNeedsReview, "22": BacklogStillLive,
+		"21": BacklogNeedsReview, "22": BacklogStillLive, "23": BacklogCloseCandidate,
 	}
 	var doc strings.Builder
 	doc.WriteString(pre)
@@ -145,8 +150,9 @@ func TestBacklogReverify(t *testing.T) {
 		doc.WriteString(entry(n, body[n]))
 	}
 	put(t, w, ledgerRel, doc.String())
-	c := w
-	c.Cwd = w.Root + "/core" // the receipts run in the ledger's tree wherever the caller stands
+	// The receipts run in the ledger's tree wherever the caller stands, and read its refs whatever the caller's name.
+	c := basetest.Inherit(w, "GIT_REFERENCE_BACKEND", basetest.Refs(t, w, w.Root+"/.git", first))
+	c.Cwd = w.Root + "/core"
 	rows, err := BacklogReverify(c, w.Root+"/"+ledgerRel, false)
 	if err != nil {
 		t.Fatal(err)

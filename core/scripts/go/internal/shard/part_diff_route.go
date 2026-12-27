@@ -270,7 +270,7 @@ func partRouteMoved(w base.World, wt, from, to string, c partRouteChange) (n int
 	out := w.Run(base.Cmd{
 		Argv:  []string{"git", "-C", wt, "-c", partRouteNameAsIs, "diff", "-U0", "--no-color", "--no-relative", "--no-renames", "--no-textconv", "--no-ext-diff", from + ".." + to, "--", ":(top,literal)" + c.Path},
 		Env:   []string{"LC_ALL=C"},
-		Unset: []string{"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"},
+		Unset: base.GitVars(),
 	})
 	if out.Err != nil || out.Exit != 0 {
 		return 0, false

@@ -13,22 +13,18 @@ type heldStory struct {
 	Key, Status string
 	Dotted      string // `<e>.<i>`, "" when the file is not story-<e>-<i>...
 	Stem        string // `story-<e>-<i>`
-	Sprint      string // <N> of the file's s<N>/stories/ directory, "" when it has none
+	Sprint      string // <N> of the stories directory the file is in, "" when it is in none
 }
 
 var (
-	heldStemRE   = regexp.MustCompile(`^story-([0-9]+)-([0-9]+)`)
-	heldSprintRE = regexp.MustCompile(`(?:^|/)s([0-9]+)/stories/`)
-	heldNameRE   = regexp.MustCompile(`^s([0-9]+)-([0-9]+-[0-9]+)$`)
+	heldStemRE = regexp.MustCompile(`^story-([0-9]+)-([0-9]+)`)
+	heldNameRE = regexp.MustCompile(`^s([0-9]+)-([0-9]+-[0-9]+)$`)
 )
 
-func heldStoryOf(s record.SprintStory) heldStory {
-	out := heldStory{Key: s.Key, Status: s.Status}
+func heldStoryOf(s record.SprintStory, place record.StoriesPlace) heldStory {
+	out := heldStory{Key: s.Key, Status: s.Status, Sprint: place.SprintOf(s.File)}
 	if m := heldStemRE.FindStringSubmatch(s.File[strings.LastIndexByte(s.File, '/')+1:]); m != nil {
 		out.Stem, out.Dotted = m[0], m[1]+"."+m[2]
-	}
-	if m := heldSprintRE.FindStringSubmatch(s.File); m != nil {
-		out.Sprint = m[1]
 	}
 	return out
 }

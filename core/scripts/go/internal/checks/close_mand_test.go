@@ -583,8 +583,7 @@ func TestCloseMandatoryRulesPrereqStart(t *testing.T) {
 		t.Fatalf("%d starts", len(seen))
 	}
 	c := seen[0]
-	names := []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
-	if !reflect.DeepEqual(c.Unset, names) || c.Dir != p.w.Root || !reflect.DeepEqual(c.Argv[1:], []string{"7"}) || len(c.Stdin) != 0 {
+	if !reflect.DeepEqual(c.Unset, base.GitVars()) || c.Dir != p.w.Root || !reflect.DeepEqual(c.Argv[1:], []string{"7"}) || len(c.Stdin) != 0 {
 		t.Errorf("it is started with %+v", c)
 	}
 }

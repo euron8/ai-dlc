@@ -19,7 +19,7 @@ func joinLaneTestStory(n string) string { return joinLaneTestSlot + "/stories/" 
 
 // joinLaneTestRound is a files round: each part `<n>.md` edited the stories given for it.
 func joinLaneTestRound(parts ...[]string) joinLaneIn {
-	in := joinLaneIn{Mode: joinLaneFiles, Artifact: "stories-serial", Pass: "1", Slot: joinLaneTestSlot}
+	in := joinLaneIn{Mode: joinLaneFiles, Artifact: "stories-serial", Pass: "1", Slot: joinLaneTestSlot, Stories: joinLaneTestSlot + "/stories"}
 	var written []string
 	for i, p := range parts {
 		q := joinLanePart{Part: string(rune('1'+i)) + ".md"}
@@ -247,7 +247,7 @@ func TestJoinLaneSpellings(t *testing.T) {
 		t.Error(got)
 	}
 	a := joinLaneTestStory("a")
-	if got := joinLaneDiskAsk(joinLaneTestSlot, []joinLaneEscalation{{"x", []string{a, "st/other.md", a}}, {"y", []string{joinLaneTestSlot + "/epics/e.md"}}}); !slices.Equal(got, []string{a, joinLaneTestSlot + "/epics/e.md"}) {
+	if got := joinLaneDiskAsk(joinLaneTestSlot, joinLaneTestSlot+"/stories", []joinLaneEscalation{{"x", []string{a, "st/other.md", a}}, {"y", []string{joinLaneTestSlot + "/epics/e.md"}}}); !slices.Equal(got, []string{a, joinLaneTestSlot + "/epics/e.md"}) {
 		t.Error(got)
 	}
 }

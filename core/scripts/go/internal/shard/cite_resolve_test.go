@@ -231,3 +231,21 @@ func TestCiteResolveSlashAndUnreadable(t *testing.T) {
 		t.Errorf("an untracked path under an unreadable directory: exit %d\n%s%s", r.Exit, r.Printed, r.PrintedErr)
 	}
 }
+
+// The names are resolved against the project's own tracked files: another repository's GIT_DIR is refused, and its
+// index is not read.
+func TestCiteResolveInheritedGitDir(t *testing.T) {
+	w, _ := basetest.World(t)
+	citeProject(t, w)
+	twin := basetest.Twin(t, w)
+	for _, c := range []struct {
+		name, value string
+		exit        int
+	}{{"GIT_DIR", w.Root + "/.git", 0}, {"GIT_INDEX_FILE", filepath.Join(t.TempDir(), "none"), 0}, {"GIT_DIR", twin, 2}, {"GIT_DIR", twin + "/nowhere", 2}} {
+		got := base.Call(basetest.Inherit(w, c.name, c.value), shard.CiteResolveVerb, "work/subject.md")
+		if got.Exit != c.exit || c.exit == 0 && string(got.Printed) != citeProjectBlock ||
+			c.exit == 2 && (len(got.Printed) != 0 || !strings.Contains(string(got.PrintedErr), "environment's GIT_DIR")) {
+			t.Errorf("%s=%s: exit %d %s%s", c.name, c.value, got.Exit, got.Printed, got.PrintedErr)
+		}
+	}
+}

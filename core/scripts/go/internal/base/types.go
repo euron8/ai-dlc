@@ -28,6 +28,7 @@ type World struct {
 	Run    func(c Cmd) Out // start a command that is not ours and wait for it
 	Lock   func(l LockSpec) (unlock func(), err error)
 	Env    func(name string) string
+	HasEnv func(name string) bool // the variable is there, be it empty; nil: ask EnvSet, which then goes by Env
 	Now    func() time.Time
 	Sleep  func(d time.Duration)
 	// AtExit adds a function the runner runs when the verb returns or panics, and when the process gets INT,

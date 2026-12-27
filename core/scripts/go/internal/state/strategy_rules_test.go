@@ -118,19 +118,25 @@ func TestStrategySelfCheckRealRules(t *testing.T) {
 	}
 }
 
-// A rule that cannot read what it needs could not run, and its check fails.
+// A rule that cannot read what it needs could not run, and its check fails. The convergence rule reads the
+// sprint schema for where the stories lie.
 func TestStrategySelfCheckRealRulesCannotRun(t *testing.T) {
-	for file, want := range map[string]string{
-		"core/schemas/sprint-" + "status.json":              "check-stories",
-		"core/skills/ai-dlc/steps/stories-test-strategy.md": "ac-falsifiability",
+	for file, failed := range map[string][]string{
+		"core/schemas/sprint-" + "status.json":              {"check-stories", "convergence"},
+		"core/skills/ai-dlc/steps/stories-test-strategy.md": {"ac-falsifiability"},
 	} {
 		w, args := strategyReal(t, [3]string{})
 		if err := os.Remove(filepath.Join(w.Root, file)); err != nil {
 			t.Fatal(err)
 		}
 		exit, out, _ := strategyProgram(w, append(strings.Fields(StrategySelfCheckVerb), args...)...)
-		if exit != 1 || strategyLast(out) != "STRATEGY-SELF-CHECK: FAIL -- "+want || !strings.Contains(out, "  FAILED  "+want+" (could not run)\n") {
+		if exit != 1 || strategyLast(out) != "STRATEGY-SELF-CHECK: FAIL -- "+strings.Join(failed, " ") {
 			t.Errorf("%s: exit %d\n%s", file, exit, out)
+		}
+		for _, check := range failed {
+			if !strings.Contains(out, "  FAILED  "+check+" (could not run)\n") {
+				t.Errorf("%s: %s is not named as one that could not run\n%s", file, check, out)
+			}
 		}
 	}
 }

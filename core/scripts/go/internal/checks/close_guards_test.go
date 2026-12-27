@@ -3,6 +3,7 @@ package checks
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -183,7 +184,13 @@ func TestCloseGuardsCycle(t *testing.T) {
 	x.log(closeCycleSec("3", "Brief", 3, ""))
 	x.want(0, "", "RESULT: PASS")
 	w := x.w
-	x.w = closeFail(w, "Lstat", filepath.Base(w.Root))
+	// The root goes dark once git has named the branch, which is after the repository was judged.
+	asked := false
+	x.w.FS = closeFailFS{w.FS, "Lstat", func(p string) bool { return asked && strings.HasSuffix(p, filepath.Base(w.Root)) }}
+	x.w.Run = func(c base.Cmd) base.Out {
+		asked = asked || slices.Contains(c.Argv, "--abbrev-ref")
+		return w.Run(c)
+	}
 	x.want(2, "", "cannot tell which sprint")
 	x.w = closeFail(w, "Stat", record.CloseCycleLogPath(w))
 	x.want(2, "", errCloseDark.Error())
