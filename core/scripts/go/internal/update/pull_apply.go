@@ -1,0 +1,410 @@
+package update
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"ai-dlc/internal/base"
+)
+
+// PullApply is `pull apply [--carried-machinery-slice] <base> <theirs>`: the release is brought into the project on a branch of
+// its own, once no question about it is open. It never stamps.
+func PullApply(w base.World, args []string) base.Result { return pullApply(w, args, SelfupArtifacts) }
+
+func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result {
+	args, carried := pullCarried(args)
+	if len(args) != 2 {
+		return pullUsage(w, PullApplyVerb, "["+pullCarriedFlag+"] <base> <theirs>")
+	}
+	pair, word, err := pullCommits(w, args[0], args[1])
+	if word != "" {
+		return pullRefuse(w, "apply "+word, 2, err)
+	}
+	var flags []string
+	if carried {
+		flags = []string{pullCarriedFlag}
+	}
+	command := func(verb string) string { return NextStep(verb, append(flags, pair.from, pair.theirs)...) }
+	fmt.Fprintf(w.Stdout, "APPLY-STARTED pid=%d\n", w.Pid)
+	p, gitDir, err := pullProject(w)
+	if err != nil {
+		return pullRefuse(w, "consumer-git-dir", 2, err)
+	}
+	// What a stopped push left would pass for the project's own edits.
+	if again, stopped, err := SelfupPushUnfinished(w, p.Root()); err != nil {
+		return pullRefuse(w, "apply self-update-push", 2, err)
+	} else if stopped {
+		return pullStop(w, "apply", pullNo("apply-self-update-unfinished", "a push of the update's own program was stopped before its end. Run %s and then %s . Nothing was written.", again, command(PullApplyVerb)))
+	}
+	d := DistOpen(w, pair.dist)
+	if err := pullStampGate(w, p, gitDir, d, pair, "apply", flags...); err != nil {
+		return pullStop(w, "apply stamp", err)
+	}
+	r, err := pullBegin(w, true)
+	if err != nil {
+		return pullStop(w, "apply begin", err)
+	}
+	marked, err := pullOtherInFlight(w, d, pair)
+	if err != nil {
+		return pullStop(w, "apply begin", err)
+	}
+	// Ahead of the first write of any kind: what is the operator's, and whose the open questions and decisions are.
+	always, err := pullApplySnapshot(r, pair, marked, artifacts, command(PullApplyVerb))
+	if err != nil {
+		return pullStop(w, "dirty-snapshot", err)
+	}
+	fmt.Fprintln(w.Stdout, "TIMING "+r.Dir+"/timing.tsv")
+	region, err := pullReport(r, d, pair, true)
+	if err != nil {
+		return pullStop(w, "report", err)
+	}
+	made, err := pullClassifyLedger(r.Proj, d, pair.theirs)
+	if err != nil {
+		return pullRefuse(w, "classify-blocks", 2, err)
+	}
+	pullJudged(w, made)
+	asked, err := pullApplyAsks(r, d, pair.theirs, region)
+	if err == nil {
+		err = pullAskPrint(w, r.Proj, asked.Open, asked.Short)
+	}
+	if err != nil {
+		return pullRefuse(w, "asks", 2, err)
+	}
+	hard := pullHardPrint(w, region)
+	if len(hard) > 0 {
+		pullApplyRemedies(r, pair.theirs, always, hard)
+	}
+	switch {
+	case len(asked.Open) > 0:
+		return pullPending(w, "apply", "asked")
+	case len(hard) > 0:
+		return pullPending(w, "apply", "hard")
+	}
+
+	if err := pullApplyBranch(r.Proj, d, pair.theirs, w); err != nil {
+		return pullRefuse(w, "branch", 2, err)
+	}
+	if err := pullArm(r, pair, "apply", artifacts); err != nil {
+		return pullRefuse(w, "apply records", 2, err)
+	}
+	// From here an apply has run: the next one holds the pull's files against what this one leaves.
+	if err := w.FS.WriteFile(r.Dir+"/"+pullApplyOut, nil, 0o644); err != nil {
+		return pullRefuse(w, "apply records", 2, err)
+	}
+	done := pullPhase(r, "apply", "apply")
+	ask := ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, Carried: carried}
+	rep, err := ApplyRun(w, ask)
+	done()
+	_, keptErr := pullRowsKeep(r, pullApplyOut, rep.Rows)
+	if err = errors.Join(err, keptErr); err == nil && rep.Outcome != ApplyApplied && rep.Outcome != ApplyWithheld {
+		return pullApplyStopped(r, rep, made)
+	}
+	made = append(made, rep.Decisions...)
+	if err != nil {
+		// What was decided about files already written is not decided again by the next run.
+		if rep.Wrote {
+			err = errors.Join(err, pullDecide(r, made))
+		}
+		return pullRefuse(w, "apply", 2, pullSaidWrote(err, rep.Wrote))
+	}
+	left, err := pullApplyRows(r, ask, rep)
+	// What was decided is kept whatever became of the rows: no later run decides it again.
+	if err = errors.Join(err, pullDecide(r, made)); err != nil {
+		return pullRefuse(w, "apply-rows", 2, pullSaidWrote(err, true))
+	}
+	fmt.Fprintln(w.Stdout, "NEXT "+command(PullFinishVerb))
+	if left > 0 {
+		return pullPending(w, "apply", "asked-after-write")
+	}
+	return base.Result{Values: map[string]string{"outcome": rep.Outcome}}
+}
+
+// pullOtherInFlight stops an apply while the pull of another release stands unfinished, or anything else does that the write would
+// stop on: the questions, the branch and the records are still that pull's. marked: an apply of this release has begun. A mark that a
+// finished pull left says nothing of this one.
+func pullOtherInFlight(w base.World, d *Dist, pair pullPair) (marked bool, err error) {
+	a, err := applyOpen(w, ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs})
+	if err != nil {
+		return false, err
+	}
+	_, stop := a.flight()
+	marked, there, err := a.marked()
+	if stop != nil && err == nil && there && !marked {
+		return false, &pullRefused{What: "apply-pull-unfinished", Exit: 1, Told: stop.Error()}
+	}
+	return marked, errors.Join(stop, err)
+}
+
+// marked: the mark of an apply that stands is of this release.
+func (a *applyPull) marked() (marked, there bool, err error) {
+	m, there, err := applyMarkerRead(a.w)
+	if err != nil || !there {
+		return false, there, err
+	}
+	wrote, err := a.trees(m.Theirs)
+	if err != nil {
+		return false, true, err
+	}
+	theirs, err := a.trees(a.refs.Theirs)
+	return err == nil && wrote == theirs, true, err
+}
+
+// pullBegun: an apply of this release has begun to write here. Until one has, what changed in the project is the operator's.
+func pullBegun(r *pullRun, pair pullPair, snap pullSnapshot) (bool, error) {
+	if snap.Theirs == pair.theirs {
+		return pullApplyRan(r.W, r.GitDir, snap.Run)
+	}
+	// An earlier engine may have begun it and left no snapshot.
+	if _, there, err := applyMarkerRead(r.W); err != nil || !there {
+		return false, err
+	}
+	a, err := applyOpen(r.W, ApplyRequest{Dist: DistOpen(r.W, pair.dist), Base: pair.from, Theirs: pair.theirs})
+	if err != nil {
+		return false, err
+	}
+	marked, _, err := a.marked()
+	return marked, err
+}
+
+// pullApplySnapshot records the project's own changes, and drops what an earlier pull left in the questions and the decisions.
+// A second apply of one pull takes no snapshot, and stops when a file the first one wrote was edited since.
+func pullApplySnapshot(r *pullRun, pair pullPair, marked bool, artifacts pullArtifacts, again string) (always []string, err error) {
+	w := r.W
+	kept, err := pullKeptRead(w, r.GitDir)
+	if err != nil {
+		return nil, err
+	}
+	added, err := artifacts(w, r.GitDir, pair.theirs)
+	if err != nil {
+		return nil, err
+	}
+	always = pullAlwaysOf(added)
+	took, err := pullSnapshotTake(r, kept, pair.theirs, marked, always, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
+		rows, side, err := pullOwn(r.Proj, rows)
+		return rows, pullOverridesFormat(pullOverridesRecord{Theirs: pair.theirs, Run: r.Name, Rows: side}), err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range took.Rows {
+		fmt.Fprintln(w.Stdout, l)
+	}
+	for _, l := range took.Told {
+		fmt.Fprintln(w.Stderr, "pull: "+l)
+	}
+	if took.Step == pullSnapRetry {
+		ran, err := pullApplyRan(w, r.GitDir, kept.Snapshot.Run)
+		if err != nil {
+			return nil, err
+		}
+		if ran {
+			g, err := pullGather(w, r.Proj, r.GitDir, kept.Snapshot, pair, always)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := pullWritesCheck(r.Proj, g, kept, pair, "apply", again); err != nil { // the note is for pullArm
+				return nil, err
+			}
+		}
+	}
+	return always, pullEpoch(r, kept, pair.theirs, took)
+}
+
+// pullEpoch starts the questions and the decisions of a new theirs. Those of an undelivered pull go on where that pull is what
+// this one continues: on its branch, or with its remedies carried over.
+func pullEpoch(r *pullRun, kept pullKept, theirs string, took pullSnapTaken) error {
+	if took.Carried || kept.DecidedFor == theirs {
+		return nil
+	}
+	goesOn := took.OnBranch && kept.DecidedFor != "" && kept.DecidedFor != kept.Delivered
+	if !goesOn {
+		if err := pullLedgerEpoch(r.Proj, theirs); err != nil {
+			return err
+		}
+		if _, there, err := r.Proj.Read(KeyDecisionsRel); err != nil {
+			return err
+		} else if there {
+			if err := pullPut(r.Proj, KeyDecisionsRel, []byte(ApplyDecisionHead+"\n")); err != nil {
+				return err
+			}
+		}
+	}
+	return r.W.FS.WriteFile(pullRunsFile(r.GitDir, "decisions-theirs"), []byte(theirs+"\n"), 0o644)
+}
+
+// pullLedgerEpoch drops the questions of an earlier theirs that the operator answered. One without an answer stays.
+func pullLedgerEpoch(p Proj, theirs string) error {
+	unlock, err := keyHold(p, "asks")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	rows, err := KeyLedgerRead(p)
+	if err != nil {
+		return err
+	}
+	answers := applyAnswers{w: p.w}
+	var text strings.Builder
+	cut := false
+	for _, row := range rows {
+		if row.Theirs != theirs {
+			by, err := answers.by(ApplyAsk{row.Family, row.Path, row.Digest}, ApplyAnyAnswer)
+			if err != nil {
+				return err
+			}
+			if by != "" {
+				cut = true
+				continue
+			}
+		}
+		line, err := keyLine(row.Family, row.Path, row.Digest, row.State, row.Theirs)
+		if err != nil {
+			return err
+		}
+		text.WriteString(line)
+	}
+	if !cut {
+		return nil
+	}
+	dir, err := keyDir(p)
+	if err != nil {
+		return err
+	}
+	return p.w.FS.WriteFile(dir+"/"+keyLedger, []byte(text.String()), 0o644)
+}
+
+// pullApplyAsks is every question that stands before the first write: those of the report's rows and those of the ledger.
+func pullApplyAsks(r *pullRun, d *Dist, theirs string, region ReportRegion) (applyAsks, error) {
+	rows, err := KeyRegionAsks(d, theirs, r.Proj, []byte(region.Text))
+	if err != nil {
+		return applyAsks{}, err
+	}
+	var asks []ApplyAsk
+	for _, a := range rows {
+		asks = append(asks, ApplyAsk{a.Family, a.Path, a.Digest})
+	}
+	more, err := applyLedgerAsks(r.Proj)
+	if err != nil {
+		return applyAsks{}, err
+	}
+	answers := applyAnswers{w: r.W}
+	return answers.all(append(asks, more...))
+}
+
+// pullApplyRemedies records the files that the remedies of the HARD rows write: they are the pull's.
+func pullApplyRemedies(r *pullRun, theirs string, always []string, hard []ReportRow) {
+	const lost = "pull: a remedy made before a theirs change may be left out of deliver's commit"
+	var paths []string
+	for _, row := range hard {
+		if row.Path == "" {
+			continue
+		}
+		paths = append(paths, row.Path)
+		if at, ok := base.MapToInstalled("core/" + strings.TrimPrefix(row.Path, "core/")); ok {
+			paths = append(paths, at)
+		}
+	}
+	kept, err := pullKeptRead(r.W, r.GitDir)
+	if err == nil {
+		err = pullHardAdd(r.W, r.Proj, r.GitDir, kept, theirs, always, paths)
+	}
+	if err != nil {
+		pullHardLost(r.W, err, lost)
+	}
+}
+
+// pullApplyBranch puts the project on a branch for the pull. One that is on such a branch stays there.
+func pullApplyBranch(p Proj, d *Dist, theirs string, w base.World) error {
+	on, err := pullBranch(p)
+	if err != nil || strings.HasPrefix(on, pullBranchPrefix) {
+		return err
+	}
+	text, _, err := d.Show(theirs, "VERSION")
+	if err != nil {
+		return err
+	}
+	name := strings.Join(base.FieldsAwk(string(text)), "")
+	if name == "" {
+		name = theirs[:12]
+	}
+	out := p.Git(nil, "checkout", "-q", "-b", pullBranchPrefix+name+"-reconcile-"+w.Now().UTC().Format("20060102T150405Z"))
+	if out.Err != nil || out.Exit != 0 {
+		return fmt.Errorf("the pull's branch could not be made%s", distSaid(out))
+	}
+	return nil
+}
+
+// pullApplyStopped is an apply that a question or a conflict stopped, and why.
+func pullApplyStopped(r *pullRun, rep ApplyReport, made []ApplyDecision) base.Result {
+	w := r.W
+	if rep.Wrote {
+		if err := pullDecide(r, append(made, rep.Decisions...)); err != nil {
+			return pullRefuse(w, "apply", 2, pullSaidWrote(err, true))
+		}
+	}
+	if rep.Cause != "" {
+		fmt.Fprintln(w.Stderr, strings.TrimRight(rep.Cause, "\n"))
+	}
+	for _, row := range rep.Rows {
+		if line, err := ApplyRowLine(row); err == nil {
+			fmt.Fprintln(w.Stdout, line)
+		}
+	}
+	switch rep.Outcome {
+	case ApplyAskOpen:
+		if err := pullAskPrint(w, r.Proj, rep.Asks, rep.Short); err != nil {
+			return pullRefuse(w, "apply-asks", 2, err)
+		}
+		return pullPending(w, "apply", "asked")
+	case ApplyReapprovalOwed:
+		fmt.Fprintf(w.Stderr, "Ask the operator, word for word: %s\nThe label of the answer that approves: %s\n", rep.Question, rep.Label)
+	case ApplyReportMismatch, ApplyAlreadyApplied, ApplyGoTreeConflict:
+	default:
+		return pullRefuse(w, "apply", 2, pullSaidWrote(fmt.Errorf("the apply answered %q", rep.Outcome), rep.Wrote))
+	}
+	said := "nothing of the release was written"
+	if rep.Wrote {
+		said = "files of the release were written before this stop, and the pull is not finished: settle the rows above, then run the same command again"
+	}
+	return pullRefuse(w, "apply-"+rep.Outcome, 1, errors.New(said))
+}
+
+// pullApplyRows prints what the session owes, and asks about each file that the release dropped and this project changed. left
+// is how many of those have no answer.
+func pullApplyRows(r *pullRun, req ApplyRequest, rep ApplyReport) (left int, err error) {
+	w := r.W
+	for _, row := range rep.Rows {
+		if row.Kind == ApplyWorklist && row.Code == "semantic-merge" {
+			fmt.Fprintln(w.Stdout, "WORK classify "+pullCoreShort(row.Subject))
+		}
+	}
+	dropped, err := ApplyDroppedAsks(w, req)
+	if err != nil {
+		return 0, err
+	}
+	var asks []ApplyAsk
+	for _, f := range dropped {
+		if err := pullAskKeep(r.Proj, f.Ask, f.Path, req.Theirs); err != nil {
+			return 0, err
+		}
+		asks = append(asks, f.Ask)
+	}
+	answers := applyAnswers{w: w}
+	found, err := answers.all(asks)
+	if err == nil {
+		err = pullAskPrint(w, r.Proj, found.Open, found.Short)
+	}
+	if err != nil {
+		return 0, err
+	}
+	for _, row := range rep.Rows {
+		if (row.Kind == ApplyWorklist || row.Kind == ApplyDecide) && row.Code != "semantic-merge" && row.Code != "deletion" {
+			fmt.Fprintln(w.Stdout, pullDecideLine(row.Code, row.Subject, "pending"))
+		}
+	}
+	for _, m := range rep.Decisions {
+		fmt.Fprintln(w.Stdout, pullDecideLine(m.Kind, m.Path, m.Verdict))
+	}
+	return len(found.Open), nil
+}

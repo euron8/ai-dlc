@@ -1,0 +1,427 @@
+package update
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
+)
+
+var pullTestDigest = regexp.MustCompile(`[0-9a-f]{64}`)
+
+func TestPullApplyStep(t *testing.T) {
+	basetest.Beside(t)
+	k := newPullKit(t)
+	const (
+		fresh = ".claude/skills/ai-dlc/steps/new.md"
+		one   = pullScripts + "one.sh"
+		both  = ".claude/skills/ai-dlc/steps/both.md"
+		mine  = "a mine\nb\nc\nd\ne\nf\ng\n"
+	)
+	// A second release drops a file.
+	git(t, k.w, k.r.Dist.dir, "rm", "-q", "core/scripts/one.sh")
+	git(t, k.w, k.r.Dist.dir, "commit", "-qm", "drops")
+	drops := git(t, k.w, k.r.Dist.dir, "rev-parse", "HEAD")
+	if _, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: k.r.Dist.dir}); err != nil {
+		t.Fatal(err)
+	}
+	at := func(rel string) string { return filepath.Join(k.w.Root, rel) }
+	state := func(name string) string { return filepath.Join(k.gitDir, "ai-dlc-pull", name) }
+	k.lay(t, k.from)
+	put(t, k.w.Root, KeyDecisionsRel, ApplyDecisionHead+"\nold\told\t-\tscript\told\told\n")
+	git(t, k.w, k.w.Root, "add", "-A")
+	git(t, k.w, k.w.Root, "commit", "-qm", "project")
+	start := git(t, k.w, k.w.Root, "rev-parse", "HEAD")
+	reset := func() {
+		t.Helper()
+		git(t, k.w, k.w.Root, "checkout", "-q", "-f", "-B", "main", start)
+		git(t, k.w, k.w.Root, "clean", "-qfdx")
+		for _, on := range strings.Fields(git(t, k.w, k.w.Root, "for-each-ref", "--format=%(refname:short)", "refs/heads/ai-dlc-update")) {
+			git(t, k.w, k.w.Root, "branch", "-qD", on)
+		}
+		dir, err := os.ReadDir(state(""))
+		must(t, err)
+		for _, e := range dir {
+			must(t, os.RemoveAll(state(e.Name())))
+		}
+		must(t, os.RemoveAll(filepath.Join(k.gitDir, reportRecordName)))
+	}
+	apply := func(args ...string) (base.Result, string, string) {
+		t.Helper()
+		return k.run(func(w base.World) base.Result { return pullApply(w, args, SelfupArtifacts) })
+	}
+	commit := func(rel, text string) {
+		t.Helper()
+		put(t, k.w.Root, rel, text)
+		git(t, k.w, k.w.Root, "add", "-A")
+		git(t, k.w, k.w.Root, "commit", "-qm", "changed")
+	}
+	// answer records an answer to every question printed.
+	answer := func(out string) {
+		t.Helper()
+		var text strings.Builder
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "ASK ") {
+				text.WriteString(answersEntry(answersWhen+applyAnswerHead, "- Question 1: "+pullTestDigest.FindString(l), "Delete it"))
+			}
+		}
+		file := record.HistoryAnswersPath(k.w)
+		must(t, os.MkdirAll(filepath.Dir(file), 0o755))
+		must(t, os.WriteFile(file, []byte(k.read(file)+text.String()), 0o644))
+	}
+	check := func(name string, r base.Result, out, errOut string, exit int, last string, says ...string) {
+		t.Helper()
+		if r.Exit != exit || !strings.HasSuffix(out, last) {
+			t.Errorf("%s: exit %d, %q\n%s", name, r.Exit, out, errOut)
+		}
+		for _, s := range says {
+			if !strings.Contains(out, s) {
+				t.Errorf("%s: %q is not in %q", name, s, out)
+			}
+		}
+	}
+	untouched := func(name string) {
+		t.Helper()
+		if on := git(t, k.w, k.w.Root, "branch", "--show-current"); on != "main" || k.read(at(fresh)) != "" {
+			t.Errorf("%s: on %s, written", name, on)
+		}
+	}
+	b, th := k.r.Base, k.r.Theirs
+	pair := []string{b, th}
+	next := "NEXT " + NextStep(PullFinishVerb, b, th) + "\n"
+
+	// The whole way, with the operator's own change beside it.
+	put(t, k.w.Root, "notes.md", "op\n")
+	r, out, errOut := apply(b, th)
+	check("nothing asked", r, out, errOut, 0, next, "APPLY-STARTED pid=", "TIMING ", "PULL run=")
+	if on := git(t, k.w, k.w.Root, "branch", "--show-current"); !strings.HasPrefix(on, "ai-dlc-update/1.1.0-reconcile-") || k.read(at(pullScripts+"one.sh")) != "one 2\n" {
+		t.Errorf("on %s, one.sh %q", on, k.read(at(pullScripts+"one.sh")))
+	}
+	if got := k.read(at(KeyDecisionsRel)); got != ApplyDecisionHead+"\n" || k.read(state("decisions-theirs")) != th+"\n" {
+		t.Errorf("the decisions of an earlier pull: %q", got)
+	}
+	if w := k.read(state("pull-writes")); !strings.Contains(w, "\n"+pullScripts+"one.sh\t") || strings.Contains(w, "notes.md") || !strings.Contains(k.read(state("dirty-snapshot")), "\tnotes.md") {
+		t.Errorf("the record %q and the snapshot %q", w, k.read(state("dirty-snapshot")))
+	}
+	// A finish that names another release leaves the record to the pull it is of.
+	r, out, errOut = k.run(func(w base.World) base.Result { return pullFinish(w, []string{b, drops}, SelfupArtifacts) })
+	check("the finish of another release", r, out, errOut, 1, "PENDING finish withheld\n", "restamp-identity-mismatch")
+	if w := k.read(state("pull-writes")); !strings.HasPrefix(w, "ai-dlc-pull-writes 1 "+th+"\n") {
+		t.Errorf("the record of the pull in flight: %q", w)
+	}
+	// Another release while that one is not finished: on its branch, and with its writes committed there. Nothing of the first is touched.
+	records := func() string {
+		var all strings.Builder
+		dir, err := os.ReadDir(state(""))
+		must(t, err)
+		for _, e := range dir {
+			if !e.IsDir() {
+				all.WriteString(e.Name() + "\n" + k.read(state(e.Name())))
+			}
+		}
+		return all.String() + k.read(at(ReportRel)) + k.read(at(KeyDecisionsRel)) + git(t, k.w, k.w.Root, "for-each-ref") + git(t, k.w, k.w.Root, "status", "--porcelain")
+	}
+	over := func(name string) {
+		t.Helper()
+		was := records()
+		r, out, errOut := apply(b, drops)
+		check(name, r, out, errOut, 1, "REFUSED apply-pull-unfinished rc=1\n")
+		if strings.Contains(out, "ASK ") || strings.Contains(out, "HARD ") || !strings.Contains(errOut, NextStep(PullFinishVerb, b, th)) {
+			t.Errorf("%s: %s%s", name, out, errOut)
+		}
+		if now := records(); now != was {
+			t.Errorf("%s: a record changed\n%s\n%s", name, was, now)
+		}
+	}
+	over("on the branch of an unfinished pull")
+	branch := git(t, k.w, k.w.Root, "branch", "--show-current")
+	git(t, k.w, k.w.Root, "add", "-A", "--", ".", ":(exclude)"+applyMarkerRel)
+	git(t, k.w, k.w.Root, "commit", "-qm", "by hand")
+	git(t, k.w, k.w.Root, "checkout", "-q", "main")
+	over("its writes committed, on another branch")
+	git(t, k.w, k.w.Root, "checkout", "-q", branch)
+	git(t, k.w, k.w.Root, "reset", "-q", "HEAD^")
+	// The session's decision is added to those of this pull, which stay.
+	const was = "judgment\tx\t-\tmodel\tdecided\tearlier\n"
+	put(t, k.w.Root, KeyDecisionsRel, ApplyDecisionHead+"\n"+was)
+	block := func() {
+		put(t, k.w.Root, ReportRel, k.read(at(ReportRel))+"\nFILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    confirmation_kind: judgment\n")
+	}
+	const judged = "judgment\t.claude/skills/ai-dlc/steps/plain.md\t-\tmodel\tdecided\tclassify block b1 (confirmation_kind: judgment)\n"
+	block()
+	// Again, off the branch: what the first one wrote was edited since.
+	git(t, k.w, k.w.Root, "checkout", "-q", "main")
+	put(t, k.w.Root, pullScripts+"one.sh", "one the session's words\n")
+	r, out, errOut = apply(b, th)
+	check("an edit after the apply", r, out, errOut, 1, "REFUSED apply-pull-writes-moved rc=1\n", pullScripts+"one.sh")
+	put(t, k.w.Root, pullScripts+"one.sh", "one 2\n")
+	r, out, errOut = apply(pullCarriedFlag, b, th)
+	check("again", r, out, errOut, 0, "NEXT "+NextStep(PullFinishVerb, pullCarriedFlag, b, th)+"\n")
+	if got := k.read(at(KeyDecisionsRel)); pullUnseenOnly(got, ApplyDecisionHead+"\n"+was+judged) != "" {
+		t.Errorf("the decisions of this pull: %q", got)
+	}
+	// Another theirs while that one is not delivered.
+	git(t, k.w, k.w.Root, "checkout", "-q", "main")
+	over("over an unfinished pull")
+	r, out, errOut = apply(pullCarriedFlag, th, drops)
+	check("a stale base, with the flag", r, out, errOut, 1, "REFUSED apply-base-stale rc=1\n")
+	if !strings.Contains(errOut, "run "+NextStep(PullApplyVerb, pullCarriedFlag, b, drops)+".") {
+		t.Errorf("the way on: %s", errOut)
+	}
+
+	for _, c := range []struct {
+		name, base, theirs string
+		change             func()
+		exit               int
+		last               string
+		says               []string
+		tree               bool // written
+	}{
+		{name: "both changed a file", change: func() { commit(one, "one mine\n") }, last: next, says: []string{"WORK classify scripts/one.sh\n"}, tree: true},
+		{name: "a core file is gone", change: func() { must(t, os.Remove(at(".claude/hooks/ai-dlc-h.sh"))); commit("notes.md", "op\n") }, last: next, says: []string{"DECIDE declared-missing .claude/hooks/ai-dlc-h.sh pending\n"}, tree: true},
+		{name: "a base that is not the stamp's", base: th, theirs: drops, exit: 1, last: "REFUSED apply-base-stale rc=1\n"},
+		{name: "the stamp is at theirs", change: func() {
+			commit(StampRel, strings.ReplaceAll(k.read(at(StampRel)), "\ncommit: "+b, "\ncommit: "+th))
+		}, exit: 1, last: "REFUSED apply-already-applied rc=1\n"},
+		{name: "a Go file changed here", change: func() { commit("scripts/ai-dlc/go/a.go", "package mine\n") }, exit: 1, last: "REFUSED apply-go-tree-conflict rc=1\n", says: []string{"go-tree-conflict"}},
+		{name: "a branch for theirs", theirs: "main", exit: 2, last: "REFUSED apply theirs-not-full-id rc=2\n"},
+		{name: "a damaged record", change: func() { put(t, k.gitDir, "ai-dlc-pull/hard-remedies", "junk\n") }, exit: 2, last: "REFUSED dirty-snapshot rc=2\n"},
+	} {
+		reset()
+		if c.change != nil {
+			c.change()
+		}
+		if c.base == "" {
+			c.base = b
+		}
+		if c.theirs == "" {
+			c.theirs = th
+		}
+		r, out, errOut := apply(c.base, c.theirs)
+		check(c.name, r, out, errOut, c.exit, c.last, c.says...)
+		if wrote := k.read(at(fresh)) != ""; wrote != c.tree {
+			t.Errorf("%s: written %v\n%s", c.name, wrote, errOut)
+		}
+	}
+
+	// A pull that was delivered has no next command.
+	reset()
+	commit(StampRel, strings.ReplaceAll(k.read(at(StampRel)), "\ncommit: "+b, "\ncommit: "+th))
+	for _, delivered := range []bool{false, true} {
+		if delivered {
+			put(t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", th+"\n")
+		}
+		if _, _, errOut := apply(b, th); strings.Contains(errOut, "it was delivered") != delivered || strings.Contains(errOut, PullDeliverVerb) == delivered {
+			t.Errorf("delivered %v: %q", delivered, errOut)
+		}
+	}
+
+	// A question holds the pull before its branch, and its answer lets it go on.
+	reset()
+	commit(one, "one mine\n")
+	put(t, k.gitDir, "ai-dlc-pull/asks.tsv", "blend\told\t"+answersDigest+"\tMISSING\t"+b+"\nblend\topen\t"+strings.Repeat("b2", 32)+"\tMISSING\t"+b+"\nblend\tkept\t"+strings.Repeat("c3", 32)+"\tMISSING\t"+drops+"\n")
+	answer("ASK blend old " + answersDigest)
+	answer("ASK blend kept " + strings.Repeat("c3", 32))
+	r, out, errOut = apply(b, drops)
+	check("asked", r, out, errOut, 1, "PENDING apply asked\n", "ASK delete-consumer-modified core/scripts/one.sh ", "ASK blend open ")
+	untouched("asked")
+	if got := k.read(state("asks.tsv")); strings.Contains(got, answersDigest) || !strings.Contains(got, "\topen\t") || !strings.Contains(got, "\tkept\t") {
+		t.Errorf("the questions of an earlier theirs: %q", got)
+	}
+	answer(out)
+	// The engine's own bytes again, which git does not remove over the committed edit.
+	put(t, k.w.Root, one, "one 1\n")
+	r, out, errOut = apply(b, drops)
+	check("a deletion asked after the write", r, out, errOut, 1, "PENDING apply asked-after-write\n", "ASK delete-consumer-modified scripts/one.sh ", "NEXT ")
+	if k.read(at(fresh)) == "" || k.read(at(one)) != "one 1\n" || !strings.Contains(k.read(state("asks.tsv")), "delete-consumer-modified\tscripts/one.sh\t") {
+		t.Errorf("after the write: %q", k.read(state("asks.tsv")))
+	}
+	answer(out)
+	r, out, errOut = apply(b, drops)
+	check("and answered", r, out, errOut, 0, "\n", "NEXT ")
+	if on := strings.Fields(git(t, k.w, k.w.Root, "for-each-ref", "--format=%(refname:short)", "refs/heads/ai-dlc-update")); len(on) != 1 {
+		t.Errorf("a second try on the branch of the pull cut another: %q", on)
+	}
+
+	// A HARD row holds it too, and the files that its remedy writes are the pull's.
+	reset()
+	commit(both, mine)
+	r, out, errOut = apply(b, th)
+	check("a HARD row", r, out, errOut, 1, "PENDING apply hard\n", "HARD HARD-UNREGISTERED-CORE-DRIFT skills/ai-dlc/steps/both.md\n")
+	untouched("a HARD row")
+	if got := k.read(state("hard-remedies")); !strings.Contains(got, "\n"+both+"\n") {
+		t.Errorf("the files of the remedies: %q", got)
+	}
+
+	// A write that fails leaves the record, and the same command goes on.
+	reset()
+	r, out, errOut = k.run(func(w base.World) base.Result { return PullDryRun(w, pair) })
+	check("the report ahead of it", r, out, errOut, 0, "\n", "PULL run=")
+	block()
+	w := k.w
+	k.w.FS = applyFailFS{w.FS, both}
+	r, out, errOut = apply(b, th)
+	k.w = w
+	check("a write that fails", r, out, errOut, 2, "REFUSED apply rc=2\n")
+	if got := k.read(at(KeyDecisionsRel)); pullUnseenOnly(got, ApplyDecisionHead+"\n"+judged) != "" {
+		t.Errorf("the decisions of a write that fails: %q", got)
+	}
+	if !strings.Contains(errOut, "Files of the project were changed") || !strings.Contains(k.read(state("pull-writes")), "\n"+pullScripts+"one.sh\t") {
+		t.Errorf("a write that fails: %q %q", errOut, k.read(state("pull-writes")))
+	}
+	r, out, errOut = apply(b, th)
+	check("the next try", r, out, errOut, 0, next)
+
+	// Another step holds the lock. None waits.
+	unlock, err := k.w.Lock(base.LockSpec{Dir: state("driver.go.lock")})
+	must(t, err)
+	other := k.w.Pid
+	k.w.Pid++
+	forms := map[string]func(base.World) base.Result{}
+	forms["apply"] = func(w base.World) base.Result { return pullApply(w, pair, SelfupArtifacts) }
+	forms["finish"] = func(w base.World) base.Result { return pullFinish(w, pair, SelfupArtifacts) }
+	forms["record"] = func(w base.World) base.Result { return PullRecord(w, pair) }
+	forms["merge"] = func(w base.World) base.Result {
+		return pullMergeStep(w, append(slices.Clone(pair), applyMergeAt), SelfupArtifacts)
+	}
+	for name, form := range forms {
+		_, out, errOut := k.run(form)
+		if !strings.Contains(out, "REFUSED apply-running pid=") || !strings.HasSuffix(out, "/driver.go.lock rc=1\n") {
+			t.Errorf("%s while the lock is held: %q %q", name, out, errOut)
+		}
+	}
+	k.w.Pid = other
+	unlock()
+}
+
+func TestPullDryRunStep(t *testing.T) {
+	basetest.Beside(t)
+	k := newPullKit(t)
+	k.lay(t, k.from)
+	put(t, k.w.Root, ".claude/skills/ai-dlc/steps/both.md", "a mine\nb\nc\nd\ne\nf\ng\n")
+	git(t, k.w, k.w.Root, "add", "-A")
+	git(t, k.w, k.w.Root, "commit", "-qm", "project")
+	dry := func(from, theirs string) (base.Result, string, string) {
+		return k.run(func(w base.World) base.Result { return PullDryRun(w, []string{from, theirs}) })
+	}
+	was := k.held(t)
+	r, out, errOut := dry(k.r.Base, k.r.Theirs)
+	if r.Exit != 0 || !strings.HasSuffix(out, "WORK classify skills/ai-dlc/steps/both.md\n") || !strings.Contains(out, "HARD ") {
+		t.Errorf("%+v %q %q", r, out, errOut)
+	}
+	now := k.held(t)
+	report := now[ReportRel]
+	delete(now, ReportRel)
+	if len(now) != len(was) {
+		t.Errorf("it wrote more than the report: %d files, %d before", len(now), len(was))
+	}
+	if got := k.read(filepath.Join(k.gitDir, reportMarkName)); got != "" {
+		t.Errorf("the region is marked as one a pull recorded: %q", got)
+	}
+	// The session's words stay in the report of the same pull, and are set aside with another's.
+	put(t, k.w.Root, ReportRel, report+"\nthe session's words\n")
+	if r, out, _ := dry(k.r.Base, k.r.Theirs); r.Exit != 0 || !strings.HasSuffix(k.read(filepath.Join(k.w.Root, ReportRel)), "\nthe session's words\n") || strings.Contains(out, "report-restarted") {
+		t.Errorf("the same pull: %+v %q", r, out)
+	}
+	old, err := pullRestartedFormat(pullRestarted{Theirs: k.r.Base, Rows: []ApplyRow{{Kind: ApplyNote, Code: pullRestartedCode, Subject: "ai-dlc-pull/run-0/report.previous.md", Detail: "old"}}})
+	must(t, err)
+	put(t, k.gitDir, "ai-dlc-pull/report-restarted", string(old))
+	put(t, k.w.Root, ReportRel, strings.Replace(report, "_theirs_ `"+k.r.Theirs, "_theirs_ `"+k.r.Base, 1)+"\nthe session's words\n")
+	r, out, _ = dry(k.r.Base, k.r.Theirs)
+	if r.Exit != 0 || strings.Contains(k.read(filepath.Join(k.w.Root, ReportRel)), "the session's words") || !strings.Contains(out, "NOTE report-restarted "+k.r.Base[:12]+".."+k.r.Base[:12]+" -> "+k.r.Base[:12]+".."+k.r.Theirs[:12]) {
+		t.Errorf("another pull's: %+v %q", r, out)
+	}
+	if got := k.read(filepath.Join(k.gitDir, "ai-dlc-pull/report-restarted")); strings.Count(got, "\nNOTE\treport-restarted\tai-dlc-pull/run-") != 1 {
+		t.Errorf("the record of it: %q", got)
+	}
+}
+
+func TestPullChecked(t *testing.T) {
+	got := pullChecked([]ApplyCheck{{Core: "core/a", Clean: true}, {Core: "core/b"}, {Core: "core/c", Clean: true}, {Core: "core/d"}})
+	if want := []string{"WORK classify b", "WORK classify d", "DECIDE setup-site-merge a script", "DECIDE setup-site-merge c script"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestPullOwnState(t *testing.T) {
+	row := OvrRow{Path: "p", Ours: "o", Resolved: "x", Head: "h", State: OvrMerged, Index: "i"}
+	snap := pullStatusRow{XY: " M", Work: "w", Path: "p"}
+	for _, c := range []struct {
+		name        string
+		change      func(*pullOwnFacts)
+		state, work string
+	}{
+		{"it is not in the file", func(f *pullOwnFacts) { f.How, f.Without = pullMergeClean, "w" }, "", ""},
+		{"it comes out", func(f *pullOwnFacts) { f.How, f.Without = pullMergeClean, "v" }, pullTaken, "v"},
+		{"a merge that cannot be taken out", func(f *pullOwnFacts) { f.How = pullMergeConflict }, pullTaken, "o"},
+		{"and was undone", func(f *pullOwnFacts) { f.How, f.Restored = pullMergeConflict, true }, pullLeft, ""},
+		{"a stamp that cannot be taken out", func(f *pullOwnFacts) { f.How, f.Row.State = pullMergeConflict, OvrStamped }, pullLeft, ""},
+		{"a blob is gone", func(f *pullOwnFacts) { f.How = pullMergeNone }, pullLeft, ""},
+		{"not in git", func(f *pullOwnFacts) { f.Snap.XY = "??" }, pullLeft, ""},
+		{"retired and gone", func(f *pullOwnFacts) { f.Row.State, f.Row.Resolved, f.Snap.Work = OvrRetired, "-", "-" }, pullTaken, ""},
+		{"retired and there again", func(f *pullOwnFacts) { f.Row.State, f.Row.Resolved = OvrRetired, "-" }, pullLeft, ""},
+	} {
+		f := pullOwnFacts{Row: row, Snap: snap}
+		c.change(&f)
+		if state, work := pullOwnState(f); state != c.state || work != c.work {
+			t.Errorf("%s: %q %q", c.name, state, work)
+		}
+	}
+}
+
+// pullUnseenOnly says what is wrong in the decisions after the ones a test names: only rows of a report not seen may
+// follow, and none twice.
+func pullUnseenOnly(got, named string) string {
+	rest, ok := strings.CutPrefix(got, named)
+	if !ok {
+		return "it does not begin with the rows named"
+	}
+	seen := map[string]bool{}
+	for _, l := range strings.SplitAfter(rest, "\n") {
+		if l != "" && !strings.HasPrefix(l, "unseen-row\t") || seen[l] {
+			return "this row stands there: " + l
+		}
+		seen[l] = l != ""
+	}
+	return ""
+}
+
+// An apply that a changed Go file stops after its first write says so, and keeps what was decided.
+func TestPullApplyStoppedAfterAWrite(t *testing.T) {
+	basetest.Beside(t)
+	w, c := basetest.World(t, basetest.Installed())
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	r := &pullRun{W: w, Proj: p}
+	for _, wrote := range []bool{false, true} {
+		rep := ApplyReport{Outcome: ApplyGoTreeConflict, Wrote: wrote, Decisions: []ApplyDecision{{"k", "p", "-", "script", "done", "e"}}}
+		got, out, errOut := pullRan(c, func() base.Result { return pullApplyStopped(r, rep, nil) })
+		text, _, err := p.Read(KeyDecisionsRel)
+		must(t, err)
+		if got.Exit != 1 || out != "REFUSED apply-go-tree-conflict rc=1\n" || strings.Contains(errOut, "nothing of the release was written") == wrote || strings.Contains(string(text), "k\tp\t-\tscript\tdone\te\n") != wrote {
+			t.Errorf("wrote %v: %+v %q %q %q", wrote, got, out, errOut, text)
+		}
+	}
+}
+
+// A judgment that cannot be a line of the decisions is found before any question of the report is kept.
+func TestPullClassifyRefusesAJudgment(t *testing.T) {
+	basetest.Beside(t)
+	_, p := openProj(t)
+	put(t, p.Root(), ReportRel, "FILE: core/a\n- id: a1\nbucket: conflict\nFILE: core/b\n- id: b1\tx\nconfirmation_kind: judgment\n")
+	made, err := pullClassifyLedger(p, nil, strings.Repeat("a", 40))
+	rows, lerr := KeyLedgerRead(p)
+	if err == nil || made != nil || lerr != nil || len(rows) != 0 || !strings.Contains(err.Error(), ReportRel+": the block ") {
+		t.Errorf("%v %v %v %v", made, err, rows, lerr)
+	}
+	blocks, err := pullBlocks([]byte("FILE: core/b\r\n- id: b1\r\nconfirmation_kind: judgment\r\n"))
+	if err != nil || len(blocks) != 1 || blocks[0] != (pullBlock{pullJudgment, "core/b", "b1"}) {
+		t.Errorf("line ends of another system: %q %v", blocks, err)
+	}
+}

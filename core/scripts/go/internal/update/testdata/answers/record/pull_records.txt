@@ -1,0 +1,20 @@
+# How ../TestPullRecordsTheShellLeft.tsv was taken: pull.sh of 0.1461.0 was read into bash and its own functions were called.
+# The fourth column of a row holds the file that the function left under <project>/.git/ai-dlc-pull. Its last `*) usage ;;` had
+# `__load) return 0 ;;` before it, so that reading it runs no form. Nothing runs this file.
+#
+#   bash pull_records.txt <pull.sh> <release repository> <project>
+#
+# The project had uncommitted: `a b`, `é`, `"q"`, `"open`, `:x`, a link `ln` to `"y"`, a renamed file; and `t<TAB>b` for the row that says so.
+. "$1"; pl_main __load
+DIST="$2"; CONSUMER="$3"; THEIRS="$(git -C "$DIST" rev-parse HEAD)"; BASE="$THEIRS"
+GD="$CONSUMER/.git"; RUN="$GD/ai-dlc-pull/run-20261226T000000Z-1"; mkdir -p "$RUN"; TAB="$(printf '\t')"
+LEDGER="$GD/ai-dlc-pull/asks.tsv"
+pl_dirty_snapshot                                   # dirty-snapshot
+printf '%s\n' '"q"' 'a b' > "$RUN/add"
+pl_hr_add "$RUN/add"                                # hard-remedies
+pl_rerecorded_add "$RUN/add"                        # pull-writes.rerecorded
+git -C "$CONSUMER" rm -q --cached ln; ln -sf '"y"' "$CONSUMER/ln"
+( pl_writes_record )                                # pull-writes
+#
+# "quotes in names" is a run of pl_writes_record with a snapshot that holds its first line alone, so every change counts as the pull's.
+# The project then had `"open`, `"q"`, `a b`, `plain` and `é` modified, `ln` linked to `"y"`, and `:x` and `t<TAB>b` new.
