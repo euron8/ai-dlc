@@ -62,7 +62,8 @@ func (r waitStatusRefusal) Error() string { return r.Text }
 func WaitStatusOf(w base.World, o WaitStatusOptions, paths []string) (WaitStatus, error) {
 	all := waitOptions{Paths: paths, Since: o.Since, Dispatch: o.Dispatch, Complete: o.Complete,
 		CompleteRepair: o.CompleteRepair, ShardHeader: o.ShardHeader}
-	ask, rows, err := waitDeliverAskOf(w, all)
+	common := new(string)
+	ask, rows, err := waitDeliverAskOf(w, all, common)
 	if err != nil {
 		return WaitStatus{}, err
 	}
@@ -86,7 +87,7 @@ func WaitStatusOf(w base.World, o WaitStatusOptions, paths []string) (WaitStatus
 	}
 	if len(out) > 0 {
 		all.Paths = out
-		s.Lines = append(s.Lines, waitStatusDispatchLines(w, all, rows)...)
+		s.Lines = append(s.Lines, waitStatusDispatchLines(w, all, rows, common)...)
 	}
 	s.Lines = append(s.Lines, fmt.Sprintf("%s -- %d delivered, %d not. Nothing slept, nothing was written, no beat was charged.",
 		WaitWordStatus, len(paths)-len(out), len(out)))
@@ -97,11 +98,11 @@ func WaitStatusOf(w base.World, o WaitStatusOptions, paths []string) (WaitStatus
 // those paths alone, and there is at least one. It names the dispatches that finished with their record still
 // open, then the ones that failed, and, with o.Complete, how long the agent of each review shard has been silent, or
 // that this cannot be read: outside a session, or with no transcripts of the session's agents.
-func waitStatusDispatchLines(w base.World, o waitOptions, rows []waitDispatchRow) []string {
+func waitStatusDispatchLines(w base.World, o waitOptions, rows []waitDispatchRow, common *string) []string {
 	if len(rows) == 0 && !o.Complete {
 		return nil
 	}
-	e := waitBeatEyesOf(w, o, rows)
+	e := waitBeatEyesOf(w, o, rows, common)
 	now := w.Now().Unix()
 	lines := e.agentLines(e.look(now, true), o.Paths, nil)
 	if o.Complete {

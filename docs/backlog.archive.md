@@ -57815,3 +57815,38 @@ Provenance: batch 286; unit G1 found it in `gate transition`, and unit U7 wrote 
 
 verify: manual
 
+## BL-1494 — landed Go decisions carry their own copy of where a sprint's stories lie
+
+**LANDED (v0.1469.0).** Batch 286. All ten items are built, items 1 to 9 in 0.1468.0: five Go verbs, the merge of adversarial shards and its shard check take a sprint's stories directory from the sprint status schema.
+
+Filed 2026-12-26 (batch 286), found by ai-dlc-19 by a text search. DEFECT. Owner: `core/scripts/go/internal/record/` (`stories_place.go`, `stories_place_decide.go`, `sprint_edges*.go`), `core/scripts/go/internal/checks/` (the `tables_*` files, `held_stories.go`, `held_story_decide.go`) and `core/scripts/go/internal/round/` (`join.go`, `join_finish.go`, `join_lanes_decide.go`, `conv_l.go`, `conv_l_decide.go`, `merge_adv_stories.go`, `merge_adv_map.go`, `merge_adv_map_decide.go`, `merge_adv_checkshard.go`, `merge_adv_checkshard_decide.go`).
+
+Goal, one done condition: `check gate3-tables 7`, `round join`, `round converge`, `check held-stories` and `sprint edges`, and the merge of adversarial shards with its map and its shard check, take the sprint's stories directory from `stories_dir` of `core/schemas/sprint-status.json`, and none of them holds a copy of where it lies.
+
+Work list:
+
+1. Table 7, what a story may still produce: a missing file in the stories directory is not let off as one a deferred criterion is to produce. The declared directory is handed to the decision.
+2. Table 7, the sprint's story files: the files listed in the lead checkout are those of the declared directory.
+3. Table 7, a story that is none of the sprint's: a story below any directory with the declared directory's last name is refused unless it is one of the sprint's.
+4. `round join`: an escalation that names a story no part edited gives that story a lane where it lies in the declared directory.
+5. `round converge`, arm L: the stories are counted and ordered in the declared directory, and a shard's `artifact` names a story by that directory's spelling. What is declared below the sprint's directory or the state directory is looked for beside the series, so a state directory that is a link is followed as before.
+6. `check held-stories`: the sprint of a story, which names its lead record, is read from the declared directory.
+7. `sprint edges`: a predecessor's branch, and the name `s<N>-<e>-<i>`, take the sprint from the declared directory.
+8. A schema that cannot be read is exit 2 in each. `round join` asks for it only in a files round that is no lane round, with an escalated entry that names a file, before anything is written; arm L only for a stories series in an `s<N>` directory. A declared directory with an empty, `.` or `..` step (`.../stories/`, `./...`) is exit 2 in each: no path from git is spelled under it. `strategy self-check` runs the convergence check: without a readable schema it now names `convergence` beside `check-stories` as a check that could not run, and stays exit 1.
+9. The sprint's number goes into the declared directory as it was given: `--sprint 03` is asked of `s03`, as before.
+10. The merge of adversarial shards, its map and its shard check take the directory under review of a series named `stories` from the declaration, as arm L does. A schema that cannot be read is exit 2 there: the shard check asks for it for a `stories-p<M>` shard alone, the merge and the map for that series in files mode alone. For any other series the directory is the one of the artifact's name in the sprint's directory, as before, and no schema is asked for.
+
+Baseline: on 0.1462.0, with the directory declared as `s{sprint}/tales`: table 7 passed a story whose missing file in `tales/` a deferred criterion names, passed a sprint with a story file no entry names, and answered exit 1 instead of the refusal for a story of another sprint. The join gave an escalated story to the fan-in, and gave a file in `stories/`, which was no story any more, a lane of its own. Arm L counted the one file of the old directory, failed a complete elicitation of three stories, and said nothing of an intensity that ends past two. Held-stories reported a dispatched story as unaccounted, and let one in the old directory pass. Sprint edges refused every edge. On 0.1467.0 the shard check of a stories shard answered SKIP for other bytes once the old directory was gone, and passed the bytes of a file still lying in it; the merge refused the round, or merged what lay in the old directory.
+
+Result: with the directory moved, each answers as it does for the default. With the default directory these answers change, and test rows hold them. Stricter than the shell: item 8's refusals by `round join` and by arm L, and item 10's, where the shell asks for no schema. `round mark` of an adversary's `stories-p<M>` shard runs that shard check, so without a readable schema it leaves the shard unmarked, exit 2. As the shell: a document or subject round whose escalation names an absolute path under `/stories/` or `/epics/` that the disk cannot look up no longer makes every file one lane.
+
+Left on purpose: `checks/close_mand.go` and `checks/artpath_decide.go` look for a directory named `stories` in no sprint's directory. That is the flat layout from before a sprint had a directory of its own; its name is history and does not move with the declaration, and the shell, the path grammar and the migration (`state/sync_paths_decide.go`) use the same name. A test row holds each under a moved directory. Stories declared directly below a directory named `stories` in no sprint's directory (`planning-artifacts/stories/{sprint}`) would be reported by `checks/artpath_decide.go` as having no sprint. `record/merge_lead.go` names another directory, the lead records. `record/protected_decide.go` protects story files wherever they sit, in any `stories` directory at any depth, as the shell's list does; a moved directory is not in it, and it is not repaired here.
+
+Limits: nothing calls the Go yet. Table 7 reads a story's references only under `planning-artifacts/`, so with the stories declared elsewhere it says nothing of a story file that is named and missing. In a files round `round join` does not say so when it cannot look an escalated file up on disk; that file and those after it are not looked up, and their escalations go to the fan-in. With a moved directory, stories in a flat directory of the NEW name are not counted by the close check 6, which then skips. A declared directory whose last step names the sprint (`tales/s{sprint}`) is told in a path by that step alone, so `check held-stories`, `sprint edges` and arm L take a file in any `s<N>/` for a story of that sprint. Arm L reads the schema of the project it runs in, also for a series of another project; stories declared outside the state directory are looked for in this project or in the installed one above the series, whichever has the state directory the series stands in; when neither has, the arm is exit 2. The merge, its map and its shard check do the same. No schema declares where epics lie, so the join still looks for them in `epics/` of the sprint's planning directory. The planning directory itself (`planning-artifacts/s<N>`) is not declared either, and table 7, the join and arm L still build it; the merge takes it from the shard directory it is given.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

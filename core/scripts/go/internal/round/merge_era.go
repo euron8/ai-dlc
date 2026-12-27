@@ -51,18 +51,24 @@ func mergeEraDisk(w base.World, under, role string) (text []byte, at string, dir
 // A role file not tracked there is read on disk in the worktree; none when there is neither. Each caller decides
 // what none means. The error: git did not answer, or a role file that is there could not be read.
 func mergeEraAt(w base.World, worktree, commit string, sentinels ...string) (string, error) {
+	eras, err := mergeErasAt(w, worktree, commit, sentinels)
+	return eras[0], err
+}
+
+// mergeErasAt is mergeEraAt for several sets of sentinels, one answer for each, from one reading of the role file.
+func mergeErasAt(w base.World, worktree, commit string, sets ...[]string) ([]string, error) {
+	eras := make([]string, len(sets))
 	text, path, err := mergeEraTracked(w, worktree, commit, mergeEraQA)
-	if err != nil || path != "" {
-		return mergeEraOf(text, sentinels...), err
+	if err == nil && path == "" {
+		text, path, _, err = mergeEraDisk(w, worktree, mergeEraQA) // a directory there holds no text
 	}
-	text, at, dir, err := mergeEraDisk(w, worktree, mergeEraQA)
-	switch {
-	case err != nil || at == "":
-		return mergeEraNone, err
-	case dir:
-		return mergeEraLegacy, nil // there, and holds no text
+	for i, sentinels := range sets {
+		eras[i] = mergeEraNone
+		if err == nil && path != "" {
+			eras[i] = mergeEraOf(text, sentinels...)
+		}
 	}
-	return mergeEraOf(text, sentinels...), nil
+	return eras, err
 }
 
 // mergeEraQAAt reads a review repository's role file at a commit, else on disk there. commit "" reads the disk

@@ -163,7 +163,11 @@ func TestMergeLeadFile(t *testing.T) {
 // Must-not 33
 func TestMergeLeadList(t *testing.T) {
 	w, _ := basetest.World(t)
-	if got, err := record.MergeLeadList(w, ".", "1"); len(got) != 0 || err != nil {
+	beside, err := record.MergeLeadPath(w, ".", "s9-9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := record.MergeLeadList(w, beside, "1"); len(got) != 0 || err != nil {
 		t.Errorf("no directory: %v %v", got, err)
 	}
 	dir := filepath.Join(w.Root, ".git", "ai-dlc", "stories")
@@ -175,12 +179,12 @@ func TestMergeLeadList(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := record.MergeLeadList(w, ".", "1")
+	got, err := record.MergeLeadList(w, beside, "1")
 	if err != nil || strings.Join(got, " ") != dir+"/s1-1 "+dir+"/s1-2" {
 		t.Errorf("%v %v", got, err)
 	}
 	for _, sprint := range []string{"", "x", "1-1"} {
-		if _, err := record.MergeLeadList(w, ".", sprint); sprint != "1-1" && err == nil {
+		if _, err := record.MergeLeadList(w, beside, sprint); sprint != "1-1" && err == nil {
 			t.Errorf("sprint %q was listed", sprint)
 		}
 	}

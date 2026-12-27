@@ -267,6 +267,7 @@ func TestMergeMap(t *testing.T) {
 		}
 	}
 	w, ctl := basetest.World(t)
+	storiesTestSchema(t, w, "")
 	for _, name := range []string{"b.md", "a.md"} {
 		mergeAdvKeysTestPut(t, w, mergeAdvMainTestSprint+"/stories/"+name, name)
 	}

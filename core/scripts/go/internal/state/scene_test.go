@@ -193,6 +193,8 @@ func sceneJSON(t *testing.T, rows []map[string]any) (out string) {
 func mergeReady(t *testing.T, opts ...basetest.Option) (s *scene, dir string) {
 	t.Helper()
 	s = sceneNew(t, append([]basetest.Option{basetest.Installed()}, opts...)...)
+	schema, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
+	s.put(schema, sceneSchema(t))
 	const wrote = "2030-01-02T03:05:00Z"
 	dir = scenePlanning + "/s9/shards/stories-p1"
 	open, end := "SKILL_INVOCATION_"+"PROVENANCE v1", "SKILL_INVOCATION_"+"PROVENANCE_END"

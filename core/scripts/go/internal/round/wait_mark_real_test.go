@@ -382,6 +382,7 @@ func TestWaitMarkRealAdversaryShard(t *testing.T) {
 	sound := mergeAdvHdrTestShard(t, "artifact: ART", "artifact: stories", "SHA", seal.Sha([]byte("two")))
 	world := func(opts ...basetest.Option) (base.World, *basetest.Control) {
 		w, c := basetest.World(t, opts...)
+		storiesTestSchema(t, w, "")
 		tWaitPut(t, w, tWaitPlanning("s9/stories/a.md"), "one")
 		tWaitPut(t, w, tWaitPlanning("s9/stories/b.md"), "two")
 		return w, c
@@ -431,6 +432,13 @@ func TestWaitMarkRealAdversaryShard(t *testing.T) {
 	if n == 0 {
 		t.Error("the story was not read")
 	}
+
+	// where the stories lie cannot be read
+	w, c = world()
+	file = tWaitPut(t, w, dir+"/2.md", sound)
+	schema, _ := base.InLayout(w.Layout, "core/schemas/sprint-status.json")
+	tWaitPut(t, w, schema, "{\n")
+	tWaitRealMark(t, "an unread schema", w, c, WaitSeatToken, args(file, "2", "1"), tWaitRealWant{exit: 2, cause: waitMarkCauseEnv, says: "gave no verdict (the declared stories directory"})
 }
 
 // tWaitRealLostFS says of no path whether a link stands there.

@@ -174,7 +174,9 @@ func (c *mergeReviewSerial) dispatched(r *mergeReviewSerialRange) *mergeReviewRe
 	if r.Repo == "" {
 		return mergeReviewSerialNoRepo(c.file)
 	}
-	if err := mergePathLeadCheckout(c.w, r.Repo, "--lead-range: the review's repository"); err != nil {
+	var err error
+	r.At, err = mergePathLeadCheckout(c.w, r.Repo, "--lead-range: the review's repository")
+	if err != nil {
 		return mergeReviewMainPath("lead", err)
 	}
 	if r.Frozen == "" {
@@ -199,7 +201,7 @@ func (c *mergeReviewSerial) dispatched(r *mergeReviewSerialRange) *mergeReviewRe
 		return mergeReviewSerialNoName(c.file, sprint, idx)
 	}
 	r.Name = name
-	path, err := record.MergeLeadPath(c.w, r.Repo, name)
+	path, err := r.At.path(c.w, name)
 	if errors.Is(err, record.ErrMergeLeadName) {
 		return mergeReviewSerialNoName(c.file, sprint, idx)
 	}
@@ -244,7 +246,7 @@ func (c *mergeReviewSerial) canonical(r mergeReviewSerialRange, era mergeReviewS
 		}
 	}
 	a.Sprint, _ = mergePathReviewSprint(c.spelled())
-	a.Run = mergeReviewBindRun{Era: era.Run, At: era.RunAt, Repo: r.Repo, Key: mergeRecordRunKey(mergePathBase(c.file)),
+	a.Run = mergeReviewBindRun{Era: era.Run, At: era.RunAt, Repo: r.Repo, Lead: r.At, Key: mergeRecordRunKey(mergePathBase(c.file)),
 		Sha: r.Frozen, Worktree: r.Repo, Arg: c.file, Frozen: mergePathOr(r.Frozen, "<the full go-signal sha>")}
 	if a.Run.Sha == "" {
 		var bad *mergeReviewRefusal

@@ -86,6 +86,9 @@ func mergeAdvMapBuild(w base.World, a mergeAdvMainArgs) (m mergeAdvMapped, stop 
 	case mergeAdvDeriveDocument:
 		stop = mergeAdvMapDocument(w, &m)
 	default:
+		if m.Stories, err = mergeAdvStoriesDir(w, at.SprintDir, m.Artifact); err != nil {
+			return m, mergeAdvMainCannot("%v", err)
+		}
 		is, err := mergeAdvPlaceIsDir(w, m.Stories)
 		if err != nil {
 			return m, mergeAdvMainCannot("the artifact under review %s cannot be read: %v", m.Stories, err)
@@ -289,7 +292,7 @@ func mergeAdvMapHash(w base.World, m *mergeAdvMapped) *mergeAdvMainStop {
 		if own, err := base.OwnGitWorld(w, w.Root); err == nil {
 			w = own
 		}
-		d, err = shard.PartDigestRows(w, m.Mapped.Root, m.Mapped.Rows, m.Mapped.Base)
+		d, err = shard.PartDigestRows(w, m.Mapped)
 	}
 	if err != nil {
 		return mergeAdvMapShard("hashing the parts of the map", err)

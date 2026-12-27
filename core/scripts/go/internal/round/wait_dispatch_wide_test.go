@@ -380,7 +380,7 @@ func TestWaitDispatchWide(t *testing.T) {
 				t.Error("the reading wrote something")
 			}
 			// what a wait goes by is no wider than it was
-			if rows, no := waitDispatchResolve(s.w, []string{c.id}); (no == "") != c.waits || (len(rows) == 1) != c.waits {
+			if rows, no := waitDispatchResolve(s.w, []string{c.id}, new(string)); (no == "") != c.waits || (len(rows) == 1) != c.waits {
 				t.Errorf("a wait: %+v %q", rows, no)
 			}
 		})

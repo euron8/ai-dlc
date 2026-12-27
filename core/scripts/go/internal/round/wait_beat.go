@@ -96,13 +96,14 @@ func waitRun(w base.World, args []string) base.Result {
 			_ = w.FS.Remove(dir) // one that holds something is another wait's by now, and stays
 		}
 	}
-	ask, rows, err := waitDeliverAskDispatch(w, o, b.ask)
+	common := new(string) // handed to both readers of this wait
+	ask, rows, err := waitDeliverAskDispatch(w, o, b.ask, common)
 	if err != nil {
 		leave()
 		return refuseAs(err)
 	}
 	b.ask = ask
-	b.eyes = waitBeatEyesOf(w, b.o, rows)
+	b.eyes = waitBeatEyesOf(w, b.o, rows, common)
 	why = b.unread()
 	if why == "" {
 		why = b.prepare()

@@ -25,7 +25,8 @@ type waitBeatEyes struct {
 	roots  []string // the project root as it is named and as the system places it
 	prefix string   // what stands before a relative target
 
-	lead    string // this session's transcript; "" while it has not been found
+	lead    string  // this session's transcript; "" while it has not been found
+	common  *string // the directory the worktrees share, for that search
 	scan    waitLiveScan
 	at      int64
 	scanned bool
@@ -65,13 +66,13 @@ func waitBeatLimitsRead(w base.World) (waitBeatLimits, string) {
 	return waitBeatLimitsOf(w.Env(waitBeatQuantumEnv), w.Env(waitBeatPollEnv), w.Env(waitBeatMarginEnv), w.Env(steer.MaxBeatsEnv))
 }
 
-func waitBeatEyesOf(w base.World, o waitOptions, rows []waitDispatchRow) *waitBeatEyes {
+func waitBeatEyesOf(w base.World, o waitOptions, rows []waitDispatchRow, common *string) *waitBeatEyes {
 	l, _ := waitBeatLimitsRead(w)
 	b := waitLiveDefaults(l.Quantum)
 	b.Idle = waitLiveBoundOr(w.Env(waitBeatIdleEnv), b.Idle)
 	b.OpenRequest = waitLiveBoundOr(w.Env(waitBeatOpenRequestEnv), b.OpenRequest)
 	b.HungTool = waitLiveBoundOr(w.Env(waitBeatHungToolEnv), b.HungTool)
-	e := &waitBeatEyes{w: w, rows: rows, bounds: b, poll: l.Poll, roots: []string{w.Root},
+	e := &waitBeatEyes{w: w, rows: rows, common: common, bounds: b, poll: l.Poll, roots: []string{w.Root},
 		join: waitLiveJoin{Whole: len(rows) > 0, Repair: o.CompleteRepair, Paths: len(o.Paths)}}
 	real, err := base.PhysicalPath(w.FS, w.Cwd, w.Root)
 	if err != nil {
@@ -134,7 +135,7 @@ func waitTranscriptUnread(w base.World) (u waitUnread, ok bool) {
 // transcript is this session's transcript, looked for until it is found.
 func (e *waitBeatEyes) transcript() string {
 	if e.lead == "" {
-		if path, err := record.TranscriptLocate(e.w, e.w.Env(waitDispatchSessionEnv)); err == nil {
+		if path, err := record.TranscriptLocateAgain(e.w, e.w.Env(waitDispatchSessionEnv), e.common); err == nil {
 			e.lead = path
 		} else if u, ok := waitTranscriptUnread(e.w); ok {
 			e.miss(u)

@@ -355,12 +355,13 @@ func (b *mergeReviewBind) sameSprint(file string) bool {
 
 // mergeReviewBindRun is where a passing review's recorded run is looked up.
 type mergeReviewBindRun struct {
-	Era  string // legacy asks for no record
-	At   string // what said so, as the line names it
-	Repo string // where the lead record is asked from
-	Name string // the record's name, "" for none
-	Key  string // this pass's own run
-	Sha  string // the frozen sha
+	Era  string         // legacy asks for no record
+	At   string         // what said so, as the line names it
+	Repo string         // where the lead record is asked from
+	Lead mergeLeadPlace // the same place when git was asked there already, else empty
+	Name string         // the record's name, "" for none
+	Key  string         // this pass's own run
+	Sha  string         // the frozen sha
 	// Worktree is the repository the frozen sha is read in; Arg is what the recording verb is given; Frozen is the
 	// serial form's own sha argument, "" for a shard directory.
 	Worktree, Arg, Frozen string

@@ -15,10 +15,11 @@ func MergeSprintDispatched(w base.World, sprint string) base.Result {
 		return mergeRecordRefuse(w, 2, "%s: '%s' is not digits", mode, sprint)
 	}
 	// Told apart from a directory that cannot be listed: only this one means there is no repository here.
-	if _, err := record.MergeLeadPath(w, w.Cwd, "s"+sprint+"-x"); err != nil {
+	beside, err := record.MergeLeadPath(w, w.Cwd, "s"+sprint+"-x")
+	if err != nil {
 		return mergeRecordRefuse(w, 2, "%s: %s is not in a git repository", mode, w.Cwd)
 	}
-	paths, err := record.MergeLeadList(w, w.Cwd, sprint)
+	paths, err := record.MergeLeadList(w, beside, sprint)
 	if err != nil {
 		return mergeRecordRefuse(w, 2, "%s: the lead records cannot be listed (%v)", mode, err)
 	}

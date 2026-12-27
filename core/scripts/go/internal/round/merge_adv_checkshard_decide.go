@@ -198,8 +198,8 @@ func mergeAdvCSNoBlockText(file, dir string) string {
 	return file + " carries no provenance block and " + dir + " resolves no subject (no files, subject or document mode); it is no adversary shard"
 }
 
-func mergeAdvCSNoSubjectText(sprintDir, artifact string) string {
-	return "no subject resolvable: " + sprintDir + " holds no entry spelled exactly " + artifact +
+func mergeAdvCSNoSubjectText(in, name string) string {
+	return "no subject resolvable: " + in + " holds no entry spelled exactly " + name +
 		" with two or more story files, and the shard's artifact names no file partition-document" + ".sh splits"
 }
 

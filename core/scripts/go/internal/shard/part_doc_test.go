@@ -234,12 +234,12 @@ func TestPartDigests(t *testing.T) {
 	}
 	partDocWrite(t, doc, partDocThree)
 	rows := []record.PartSubjectRow{{Ordinal: "1", File: "doc.txt", First: 3, Last: 4}, {Ordinal: "2", File: doc, First: 1, Last: 6}}
-	d, err := PartDigestRows(w, w.Root, rows, "")
+	d, err := PartDigestRows(w, PartSubjectMapped{Root: w.Root, Rows: rows, Base: ""})
 	if want := "1=" + partDocSHA([]byte("## B\nbbbb\n")) + "\n2=" + partDocSHA([]byte(partDocThree)) + "\n"; err != nil || d.Text() != want {
 		t.Errorf("%v\n%s", err, d.Text())
 	}
 	for _, bad := range [][]record.PartSubjectRow{nil, {{Ordinal: "x", File: "doc.txt", First: 1, Last: 1}}, {{Ordinal: "1", File: "nodoc", First: 1, Last: 1}}} {
-		if d, err := PartDigestRows(w, w.Root, bad, ""); err == nil {
+		if d, err := PartDigestRows(w, PartSubjectMapped{Root: w.Root, Rows: bad, Base: ""}); err == nil {
 			t.Errorf("%v: %v", bad, d)
 		}
 	}
@@ -256,7 +256,7 @@ func TestPartDigests(t *testing.T) {
 	for i, r := range m.Rows {
 		rows = append(rows, record.PartSubjectRow{Ordinal: fmt.Sprint(i + 2), File: "doc.txt", First: r.First, Last: r.Last})
 	}
-	d, err = PartDigestRows(w, w.Root, rows, "HEAD")
+	d, err = PartDigestRows(w, PartSubjectMapped{Root: w.Root, Rows: rows, Base: "HEAD"})
 	if err != nil || fmt.Sprint(d.Runs) != "[run:2,3,4,5,6,7,8,9]" || len(d.Parts) != 9 {
 		t.Errorf("%v %v", err, d)
 	}

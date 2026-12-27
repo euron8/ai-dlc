@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/record"
 )
 
 // mergePhysical is a path with no link in it and every name as it was asked for, in the path given and in the
@@ -103,34 +104,52 @@ var errMergePathNoGit = errors.New("git names none there")
 // mergePathAsk asks git, in a physical directory, for one directory, and gives its physical path. The error is
 // errMergePathNoGit when git ran and named none that can be entered.
 func mergePathAsk(w base.World, at, question string) (string, error) {
+	dir, _, err := mergePathAskSaid(w, at, question)
+	return dir, err
+}
+
+// mergePathAskSaid is mergePathAsk with what git printed beside it.
+func mergePathAskSaid(w base.World, at, question string) (dir, said string, err error) {
 	out := mergeGitPlain(w, at, "rev-parse", question)
 	if out.Err != nil {
-		return "", out.Err
+		return "", "", out.Err
 	}
 	got := strings.TrimRight(string(out.Stdout), "\n")
 	if out.Exit != 0 && convEraHasGit(w, at) {
-		return "", mergeGitFailed(at, out)
+		return "", "", mergeGitFailed(at, out)
 	}
 	if out.Exit != 0 || got == "" {
-		return "", errMergePathNoGit
+		return "", "", errMergePathNoGit
 	}
 	if !strings.HasPrefix(got, "/") {
 		got = at + "/" + got
 	}
-	dir, err := mergePathDir(w, got)
+	dir, err = mergePathDir(w, got)
 	if mergePathExitOf(err) == 1 && err != nil {
-		return "", errMergePathNoGit
+		return "", "", errMergePathNoGit
 	}
-	return dir, err
+	return dir, string(out.Stdout), err
+}
+
+// mergeLeadPlace is a directory of a repository, by its physical path, with what git printed there for the directory
+// every worktree shares. A verb that has it does not ask git again where a lead record lies.
+type mergeLeadPlace struct{ at, said string }
+
+// path is record.MergeLeadPath of that directory. With nothing said, git is asked.
+func (p mergeLeadPlace) path(w base.World, name string) (string, error) {
+	if p.said == "" {
+		return record.MergeLeadPath(w, p.at, name)
+	}
+	return record.MergeLeadPathFrom(w, p.at, p.said, name)
 }
 
 // mergePathCommonDir is the physical path of the directory every worktree of the repository at dir shares.
-func mergePathCommonDir(w base.World, dir string) (string, error) {
-	at, err := mergePathDir(w, dir)
-	if err != nil {
-		return "", err
+func mergePathCommonDir(w base.World, dir string) (common string, place mergeLeadPlace, err error) {
+	if place.at, err = mergePathDir(w, dir); err != nil {
+		return "", place, err
 	}
-	return mergePathAsk(w, at, "--git-common-dir")
+	common, place.said, err = mergePathAskSaid(w, place.at, "--git-common-dir")
+	return common, place, err
 }
 
 // mergePathTop is the physical path of the top of the worktree dir is in.
@@ -143,18 +162,19 @@ func mergePathTop(w base.World, dir string) (string, error) {
 }
 
 // mergePathLeadCheckout refuses a path whose repository is not the one the caller stands in. The lead record lies
-// under the lead checkout's shared git directory, so from anywhere else no record would be found.
-func mergePathLeadCheckout(w base.World, path, what string) error {
-	ours, oerr := mergePathCommonDir(w, w.Cwd)
-	theirs, terr := mergePathCommonDir(w, path)
+// under the lead checkout's shared git directory, so from anywhere else no record would be found. place is where path's
+// records lie.
+func mergePathLeadCheckout(w base.World, path, what string) (place mergeLeadPlace, err error) {
+	ours, _, oerr := mergePathCommonDir(w, w.Cwd)
+	theirs, place, terr := mergePathCommonDir(w, path)
 	if ours != "" && ours == theirs {
-		return nil
+		return place, nil
 	}
 	exit := 1
 	for _, err := range []error{oerr, terr} {
 		exit = max(exit, mergePathExitOf(err))
 	}
-	return mergePathRefuse(exit, "%s", mergePathCheckoutText(what, path, theirs, w.Cwd, ours))
+	return place, mergePathRefuse(exit, "%s", mergePathCheckoutText(what, path, theirs, w.Cwd, ours))
 }
 
 // mergePathSlotRel is a directory's path below its worktree's top. same is false when the path as given does not

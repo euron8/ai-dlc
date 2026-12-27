@@ -65,13 +65,13 @@ func TestPartDocInheritedGitDir(t *testing.T) {
 		if _, err := os.Lstat(dir + "/sections"); (err == nil) != good {
 			t.Errorf("GIT_DIR=%q: the split's sections: %v", env, err)
 		}
-		if d, err := PartDigestRows(x, w.Root, rows, "HEAD"); (err == nil) != good || good && len(d.Parts) != 2 || !good && !strings.Contains(err.Error(), "GIT_DIR") {
+		if d, err := PartDigestRows(x, PartSubjectMapped{Root: w.Root, Rows: rows, Base: "HEAD"}); (err == nil) != good || good && len(d.Parts) != 2 || !good && !strings.Contains(err.Error(), "GIT_DIR") {
 			t.Errorf("the rows with GIT_DIR=%q: %v %v", env, d, err)
 		}
 		if r, out, errb := partDocVerb(x, PartMapVerb, "doc.txt"); r.Exit != 0 || partDocNewlines(out) != 3 {
 			t.Errorf("no scope, GIT_DIR=%q: %d %q %s", env, r.Exit, out, errb)
 		}
-		if d, err := PartDigestRows(x, w.Root, rows, ""); err != nil || len(d.Parts) != 2 {
+		if d, err := PartDigestRows(x, PartSubjectMapped{Root: w.Root, Rows: rows, Base: ""}); err != nil || len(d.Parts) != 2 {
 			t.Errorf("no scope, the rows with GIT_DIR=%q: %v %v", env, d, err)
 		}
 	}

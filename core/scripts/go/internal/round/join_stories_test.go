@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
@@ -13,20 +12,7 @@ import (
 // where it lies today.
 func joinTestSchema(s *joinTestScene, declared string) {
 	s.t.Helper()
-	rel, _ := base.InLayout(s.w.Layout, "core/schemas/sprint-status.json")
-	text := mergeReviewBindTestSchema(s.t)
-	joinPartTestPut(s.t, s.w, s.w.Root+"/"+rel, text)
-	if declared == "" {
-		return
-	}
-	was, err := record.SprintLoadSchema(s.w)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	joinPartTestPut(s.t, s.w, s.w.Root+"/"+rel, strings.Replace(text, `"`+was.StoriesDirT+`"`, `"`+declared+`"`, 1))
-	if now, err := record.SprintLoadSchema(s.w); err != nil || now.StoriesDirT != declared {
-		s.t.Fatalf("the schema was not moved to %s (%v)", declared, err)
-	}
+	storiesTestSchema(s.t, s.w, declared)
 }
 
 // A files round's escalation that names a story no part edited is a lane of its own where the story lies in the

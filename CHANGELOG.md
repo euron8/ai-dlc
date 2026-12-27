@@ -19,6 +19,21 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1469.0] - 2026-12-26
+
+### The merge of adversarial shards takes the stories directory from where it is declared; nothing calls it yet (BL-1494)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. No step, role, hook or setting names it; nothing changes in what runs.
+- What was wrong: `round merge adversarial`, `round merge map` and the check of one shard built the directory of the reviewed stories from the series' name. Had the declared place moved, a stories shard that reviewed other bytes would have been skipped where it has to be refused, or passed when the old directory still held those bytes.
+- What changed: for a series named `stories` all three read the declared place. For every other series nothing changes.
+- With the place declared today one answer changes: when the sprint status schema cannot be read, the merge of story files and its map, and the check of one of its `stories-p<M>` shards, are exit 2, and `round mark` then leaves such a shard unmarked.
+
+### Some Go commands ask git a question once where they asked it two or three times; no step or hook calls them yet (BL-1470)
+
+- For a project with AI/DLC installed: an update delivers changed Go source and tests under `scripts/ai-dlc/go/`. No step, hook or setting names these commands, so nothing it runs behaves differently.
+- The release claim keeps what it read of a commit for its later rules; a commit outside the range that two of its bundles share can be read again for the second. `round wait` and `round wait-status` ask once where the project's worktrees share their git directory, and still find a transcript that appears later. `round merge record-partition`, `round merge record-run`, the QA merge, `round merge check-serial` over the lead's range and the question whether a sprint was dispatched ask once where the lead's story records lie; the seal still asks once for each shard of a merge. The digests of a requirements subject use what its map was told of the base commit, and read the files on disk again. `round merge record-partition` reads the QA role file once.
+- No answer, message or exit is meant to change. In one run of their tests the commands of package `release` start git 10,054 times, 10,672 before, and those of package `round` 5,400 times, 5,873 before. How much time that saves is not measured.
+
 ## [0.1468.0] - 2026-12-26
 
 ### The Go verbs that judge or change a project through git refuse a caller whose GIT_DIR is not the project's; no step or hook calls them yet (BL-1488)

@@ -67,7 +67,6 @@ func mergeAdvCSJudge(w base.World, path string, data []byte, findings int) (refu
 		}
 		return nil, mergeAdvCSAloneText(at.Base) + mergeAdvCSRan("check_header (elicitation axis)"), nil
 	}
-	stories := at.SprintDir + "/" + series.Artifact
 	sibs, refusal, err := mergeAdvCSBeside(w, at.ShardDir, name)
 	if err != nil {
 		return nil, "", err
@@ -75,7 +74,12 @@ func mergeAdvCSJudge(w base.World, path string, data []byte, findings int) (refu
 	if refusal != "" {
 		return []string{refusal}, "", nil
 	}
-	several, err := mergeAdvCSHasStories(w, at.SprintDir, series.Artifact)
+	stories, err := mergeAdvStoriesDir(w, at.SprintDir, series.Artifact)
+	if err != nil {
+		return nil, "", err
+	}
+	in, last := mergeAdvPlaceSplit(stories)
+	several, err := mergeAdvCSHasStories(w, in, last)
 	if err != nil {
 		return nil, "", err
 	}
@@ -157,7 +161,7 @@ func mergeAdvCSJudge(w base.World, path string, data []byte, findings int) (refu
 			return nil, skip + ran, nil
 		}
 	case !document:
-		return nil, mergeAdvCSNoSubjectText(at.SprintDir, series.Artifact) + ran, nil
+		return nil, mergeAdvCSNoSubjectText(in, last) + ran, nil
 	default:
 		return nil, "", nil // which document it is, is the merge's to say
 	}
@@ -171,23 +175,23 @@ func mergeAdvCSJudge(w base.World, path string, data []byte, findings int) (refu
 	return nil, "", nil
 }
 
-// mergeAdvCSHasStories: the sprint directory lists a directory of exactly the artifact's name, letter case
+// mergeAdvCSHasStories: the directory above the one under review lists it by exactly its name, letter case
 // included, with two or more stories in it. Asking for the path alone would answer for another case's name
 // on a file system that ignores case.
-func mergeAdvCSHasStories(w base.World, sprintDir, artifact string) (bool, error) {
-	names, err := mergeAdvPlaceNames(w, sprintDir)
+func mergeAdvCSHasStories(w base.World, in, name string) (bool, error) {
+	names, err := mergeAdvPlaceNames(w, in)
 	if err != nil {
 		return false, err
 	}
 	for _, n := range names {
-		if n != artifact {
+		if n != name {
 			continue
 		}
-		is, err := mergeAdvPlaceIsDir(w, sprintDir+"/"+n)
+		is, err := mergeAdvPlaceIsDir(w, in+"/"+n)
 		if err != nil || !is {
 			return false, err
 		}
-		files, err := mergeAdvPlaceNames(w, sprintDir+"/"+n)
+		files, err := mergeAdvPlaceNames(w, in+"/"+n)
 		if err != nil {
 			return false, err
 		}
@@ -196,7 +200,7 @@ func mergeAdvCSHasStories(w base.World, sprintDir, artifact string) (bool, error
 			if !strings.HasSuffix(f, ".md") {
 				continue
 			}
-			is, err := mergeAdvPlaceIsFile(w, sprintDir+"/"+n+"/"+f)
+			is, err := mergeAdvPlaceIsFile(w, in+"/"+n+"/"+f)
 			if err != nil {
 				return false, err
 			}

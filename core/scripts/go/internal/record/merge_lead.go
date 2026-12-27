@@ -42,11 +42,25 @@ func MergeLeadPath(w base.World, repo, name string) (string, error) {
 	if out.Err != nil {
 		return "", out.Err
 	}
-	common := strings.TrimRight(string(out.Stdout), "\n")
-	if out.Exit != 0 || common == "" {
+	if out.Exit != 0 || strings.TrimRight(string(out.Stdout), "\n") == "" {
 		return "", fmt.Errorf("%s is not in a git repository", base.ShownName(repo))
 	}
+	return MergeLeadPathFrom(w, at, string(out.Stdout), name)
+}
+
+// MergeLeadPathFrom is MergeLeadPath for a caller that has asked git already: said is what
+// `git rev-parse --git-common-dir`, with none of base.GitVars, printed in the directory at. at is as MergeLeadPath
+// takes it: no link in it, and every name as it was asked for.
+func MergeLeadPathFrom(w base.World, at, said, name string) (string, error) {
+	if _, _, ok := MergeLeadNameSplit(name); !ok {
+		return "", fmt.Errorf("'%s' %w", base.ShownName(name), ErrMergeLeadName)
+	}
+	common := strings.TrimRight(said, "\n")
+	if common == "" {
+		return "", fmt.Errorf("%s is not in a git repository", base.ShownName(at))
+	}
 	if !strings.HasPrefix(common, "/") {
+		var err error
 		if _, common, err = base.PhysicalPathAsked(w.FS, at, common); err != nil {
 			return "", err
 		}
@@ -150,13 +164,14 @@ func mergeLeadChange(w base.World, path string, change func(data []byte) ([]byte
 	return nil
 }
 
-// MergeLeadList is the path of every record of a sprint, sorted, asked from repo. No record is an empty list.
-func MergeLeadList(w base.World, repo, sprint string) ([]string, error) {
-	any, err := MergeLeadPath(w, repo, "s"+sprint+"-x")
-	if err != nil {
-		return nil, err
+// MergeLeadList is the path of every record of a sprint, sorted. path is that of any record of the repository, as
+// MergeLeadPath gives it; the records lie beside it. No record is an empty list.
+func MergeLeadList(w base.World, path, sprint string) ([]string, error) {
+	any := "s" + sprint + "-x"
+	if _, _, ok := MergeLeadNameSplit(any); !ok {
+		return nil, fmt.Errorf("'%s' %w", base.ShownName(any), ErrMergeLeadName)
 	}
-	dir := strings.TrimSuffix(any, "/s"+sprint+"-x")
+	dir := strings.TrimSuffix(path[:strings.LastIndex(path, "/")+1], "/")
 	names, err := w.FS.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

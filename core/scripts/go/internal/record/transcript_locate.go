@@ -23,6 +23,13 @@ func TranscriptProjectsDir(w base.World) string {
 // project's session, two files with one id, and an id that is not letters, digits and hyphens are all an
 // error that says which. So is a GIT_DIR in the caller's environment that is not the root's.
 func TranscriptLocate(w base.World, sessionID string) (string, error) {
+	return TranscriptLocateAgain(w, sessionID, new(string))
+}
+
+// TranscriptLocateAgain is TranscriptLocate for a caller that looks until the transcript is there. common holds the
+// directory the project's worktrees share, "" until git has named it: that is asked once, for it does not change
+// while a command runs. All else is looked at each time.
+func TranscriptLocateAgain(w base.World, sessionID string, common *string) (string, error) {
 	if !transcriptSessionOK(sessionID) {
 		return "", errors.New("no session id, so this session's transcript cannot be found")
 	}
@@ -49,10 +56,13 @@ func TranscriptLocate(w base.World, sessionID string) (string, error) {
 	if real, held, err := base.PhysicalPathHeld(w.FS, w.Cwd, w.Root); err == nil && held {
 		dirs = append(dirs, real)
 	}
-	if common, err := GitCommonDir(w, w.Root); err == nil {
-		if main := strings.TrimSuffix(common, "/.git"); main != common {
-			dirs = append(dirs, main)
+	if *common == "" {
+		if *common, err = GitCommonDir(w, w.Root); err != nil {
+			*common = "" // asked again at the next look
 		}
+	}
+	if main := strings.TrimSuffix(*common, "/.git"); main != *common {
+		dirs = append(dirs, main)
 	}
 	file, why := transcriptPick(readable, dirs)
 	if why != "" {

@@ -14,7 +14,8 @@ func init() {
 
 // mergeRecordShardDir is a QA shard directory as the record verbs read it.
 type mergeRecordShardDir struct {
-	at, name string // its physical path, and that path's last name
+	at, name string         // its physical path, and that path's last name
+	lead     mergeLeadPlace // where its records lie
 	sprint   string
 	manifest record.PartDiffManifestText
 	file     string // the manifest's path
@@ -28,7 +29,7 @@ func mergeRecordOpen(w base.World, arg, verb, noManifest string) (d mergeRecordS
 		return d, mergePathRefuse(mergePathExitOf(err), "shard directory %s is not enterable", arg)
 	}
 	what := verb + ": the shard directory"
-	if err = mergePathLeadCheckout(w, d.at, what); err != nil {
+	if d.lead, err = mergePathLeadCheckout(w, d.at, what); err != nil {
 		return d, err
 	}
 	if d.sprint, err = mergePathShardSlot(w, given, what); err != nil {
@@ -120,17 +121,17 @@ func MergeRecordPartition(w base.World, args []string) base.Result {
 	if !ok {
 		return mergeRecordRefuse(w, 1, "shard directory %s names no story index", d.name)
 	}
-	eras := [2]string{}
-	for i, sentinels := range [][]string{{mergeEraCanonSentinel}, mergeEraRunSentinels} {
-		if eras[i], err = mergeEraAt(w, worktree, from, sentinels...); err != nil {
-			return mergeRecordRefuse(w, 2, "the QA role file at %s in %s cannot be read: %v; nothing was recorded", from, worktree, err)
-		}
+	eras, err := mergeErasAt(w, worktree, from, []string{mergeEraCanonSentinel}, mergeEraRunSentinels)
+	if err != nil {
+		return mergeRecordRefuse(w, 2, "the QA role file at %s in %s cannot be read: %v; nothing was recorded", from, worktree, err)
+	}
+	for i := range eras {
 		if eras[i] == mergeEraNone { // no role file holds the review
 			eras[i] = mergeEraHeld
 		}
 	}
 	qa, run := eras[0], eras[1]
-	path, err := record.MergeLeadPath(w, d.at, name)
+	path, err := d.lead.path(w, name)
 	if err == nil {
 		err = record.MergeLeadPutMany(w, path, []record.MergeLeadLine{
 			{Key: "partition-base." + d.name, Value: from},
