@@ -1,0 +1,108 @@
+package update
+
+import (
+	"fmt"
+
+	"ai-dlc/internal/base"
+)
+
+// applyNow is a recorded file as it stands at the finish.
+type applyNow struct {
+	Gone  bool
+	Fault string // why it could not be read
+	Side  applySide
+}
+
+// applyOwed says whether a file handed back for a merge is still as the pull found it. A file that is gone was dealt
+// with here; whether the release needs it is another check's to say.
+func applyOwed(f applyMarkerFile, now applyNow) (untouched, unknown bool) {
+	switch {
+	case now.Gone:
+		return false, false
+	case now.Fault != "" || f.Blob == "-" || now.Side.Blob == "-":
+		return false, true
+	}
+	return now.Side.Blob == f.Blob && (f.Mode == "" || f.Mode == now.Side.Mode), false
+}
+
+// applyMergesLeft is a row for each merge the pull handed back and nobody made. word is the marker's word for the
+// record. A record an older engine never made is a note; one whose scan was refused is work.
+func applyMergesLeft(word string, set applyMarkerSet, now map[string]applyNow, refs applyForms) (rows []ApplyRow) {
+	code := "finish-" + word
+	switch set.State {
+	case applyMarkerUnrecorded:
+		return []ApplyRow{applyRowOf(ApplyNote, code+"-unrecorded", applyMarkerRel, "the marker has no `%s-hashes:` line, for an older engine wrote it: whether each file it handed back was merged is not checked here. Look at each by hand", word)}
+	case applyMarkerRefused:
+		return []ApplyRow{applyRowOf(ApplyWorklist, code+"-unscanned", applyMarkerRel, "the pull could not find out which files owe a merge (`%s-hashes: %s`): run %s again, which finds out, then %s",
+			word, applyMarkerNoScan, refs.next(applyNextApply), refs.next(applyNextFinish))}
+	}
+	for _, f := range set.Files {
+		at := now[f.Path]
+		untouched, unknown := applyOwed(f, at)
+		keep := fmt.Sprintf("To keep the file as it is, take its `%s:` line out of %s and lower the number on the `%s-hashes:` line by one. Then run %s", word, applyMarkerRel, word, refs.next(applyNextFinish))
+		switch {
+		case unknown:
+			why := at.Fault
+			if why == "" {
+				why = "it was no readable plain file when the pull recorded it, or is none now"
+			}
+			rows = append(rows, applyRowOf(ApplyWorklist, code+"-unverified", f.Path, "whether its merge was made is not known: %s. Make it readable. %s", base.ShownName(why), keep))
+		case untouched && word == applyMarkerTemplate && f.Path == settingsPath: // the settings are judged by a merge
+		case untouched && word == applyMarkerTemplate:
+			rows = append(rows, applyRowOf(ApplyWorklist, code+"-unmerged", f.Path, "the pull handed it back for the change in its template, and it is still as the pull found it (%s): merge that change in, as %s says. %s", f.Blob, applyMaskRel, keep))
+		case untouched:
+			rows = append(rows, applyRowOf(ApplyWorklist, code+"-unmerged", f.Path, "the pull handed it back for a merge, and it is still as the pull found it (%s): merge the release's change into it, its mode too. %s", f.Blob, keep))
+		}
+	}
+	return rows
+}
+
+// applyUnapplied is a row for each file of the pull that a finish can still see undone, by the classifier's words.
+func applyUnapplied(files []applyFile, refs applyForms, restore func(applyFile) string) (rows []ApplyRow) {
+	for _, f := range files {
+		switch applyActOf(f.Core, f.Bucket) {
+		case applyActWrite, applyActTokens:
+			rows = append(rows, applyRowOf(ApplyWorklist, "finish-unapplied", f.Project, "it is missing, still as it was before the pull, or not in the release's mode (%s). %s, or run %s again. Then run %s",
+				f.Bucket, restore(f), refs.next(applyNextApply), refs.next(applyNextFinish)))
+		case applyActUnplaced, applyActUnknown:
+			rows = append(rows, applyRowOf(ApplyNote, "finish-unverified", f.Core, "the pull could not say what to do with this file (%s), and the finish cannot tell what became of it", base.ShownName(f.Bucket)))
+		}
+	}
+	return rows
+}
+
+// applyOpenLeft is a row for each thing the apply left open. wait is the ask of each dropped file that still
+// stands and that no answer keeps.
+func applyOpenLeft(open []applyMarkerOpen, wait map[string]string, refs applyForms) (rows []ApplyRow) {
+	apply, finish := refs.next(applyNextApply), refs.next(applyNextFinish)
+	drop := func(line string) string {
+		return fmt.Sprintf("take the line `%s%s` out of %s", applyMarkerOpens, line, applyMarkerRel)
+	}
+	for _, o := range open {
+		switch {
+		case o.Word == applyOpenApply:
+			rows = append(rows, applyRowOf(ApplyWorklist, "finish-apply-stopped", applyMarkerRel, "the apply that wrote this project did not reach its end, so some of its work is not done. Run %s again, which goes on from there. Then run %s", apply, finish))
+		case o.Word == applyOpenDerive:
+			rows = append(rows, applyRowOf(ApplyWorklist, "finish-derivations-unmeasured", applyMarkerRel, "whether this pull broke a recorded derivation was not measured. Put right what the apply named and run %s again, which measures them; where that cannot be done, judge them by hand and %s. Then run %s",
+				apply, drop(o.Word), finish))
+		case wait[o.Path] != "":
+			rows = append(rows, applyRowOf(ApplyWorklist, "finish-deletion-open", o.Path, "the release dropped this file and the pull left it, for it is not the engine's own copy or git would not remove it. Delete it: `rm -- %s`; or, to keep it as the project's own, record an answer that opens with `Keep` to a question that holds %s (one given before the file was last committed held another), or %s. Then run %s",
+				nextQuote(o.Path), wait[o.Path], drop(o.Word+"<TAB>"+o.Path), finish))
+		}
+	}
+	return rows
+}
+
+// applyLabelsLeft is a note for each extension heading that shares a number with the release and has no label yet. It
+// holds nothing: a project must be able to take a release before it relabels its own entries (LC-N4).
+func applyLabelsLeft(hits []ClassifyHit, label string) (rows []ApplyRow) {
+	edits, byHand := applyRelabelEdits(applyNewHits(hits))
+	for _, e := range edits {
+		rows = append(rows, applyRowOf(ApplyNote, "finish-label-owed", fmt.Sprintf("%s:%d", e.Entry, e.Line), "this heading has a number of core's and no label: run `%s`", label))
+	}
+	for _, r := range byHand {
+		r.Code, r.Kind, r.Advisory = "finish-label-owed", ApplyNote, false
+		rows = append(rows, r)
+	}
+	return rows
+}

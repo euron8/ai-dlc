@@ -345,6 +345,22 @@ func TestJoinDocLaneRound(t *testing.T) {
 			t.Error("a section copy is still there")
 		}
 	})
+	t.Run("another repository's GIT_DIR, then the project's own", func(t *testing.T) {
+		s := joinDocTestNew(t)
+		was := s.keep()
+		s.edit("a3", "2", 500, old, text)
+		s.part(s.lane, "1", "2", fence(s, "1"))
+		plain, twin := s.w, basetest.Twin(t, s.w)
+		s.w = basetest.Inherit(plain, "GIT_DIR", twin)
+		res, _, errs := s.laneJoin(s.sectionsRel())
+		if res.Exit != 2 || !strings.Contains(errs, "GIT_DIR names") || s.read(s.doc) != was || s.there(s.laneRecord()) || !s.there(s.copyAt("2")) {
+			t.Errorf("exit %d, the document changed %v: %s", res.Exit, s.read(s.doc) != was, errs)
+		}
+		s.w = basetest.Inherit(plain, "GIT_DIR", s.w.Root+"/.git")
+		if res, _, errs := s.laneJoin(s.sectionsRel()); res.Exit != 0 || s.read(s.doc) == was {
+			t.Errorf("the project's own: exit %d: %s", res.Exit, errs)
+		}
+	})
 	t.Run("a derivation that does not hold over the reassembled document, then its correction", func(t *testing.T) {
 		s := joinDocTestNew(t)
 		was := s.keep()

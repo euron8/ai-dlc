@@ -538,13 +538,16 @@ func TestWaitMarkRealInASecondWorktree(t *testing.T) {
 	// a part: its citations, its derivations' root and its row are all the second worktree's
 	mergeRecordPut(t, tree+"/data.txt", tWaitRealData)
 	part := tree + "/" + tWaitPlanning("s7/shards/stories-repair-p1/05.md")
-	mergeRecordPut(t, part, tWaitRealEntry("F-1", "not replayed", tWaitRealBlock("alpha", "2")))
 	joinPartTestWrote(t, there, "a1", record.OutputName+"/planning-artifacts/s7/tree/a.md")
-	tWaitRow(t, there, part)
 	before := read(mainLedger)
-	text := tWaitRealMark(t, "a part", w, c, WaitSeatToken, []string{part, "stories", "remediator", "05", "findings=1"}, tWaitRealWant{})
-	if row, ok, err := seal.NewestRow(there, tree+"/"+record.OutputName, part); err != nil || !ok || row.SHA256 != seal.Sha([]byte(text)) {
-		t.Errorf("the part's row in its own ledger: %+v, %v, %v", row, ok, err)
+	// The mark's own checkout is the project, so a git hook hands it that GIT_DIR and not the part's.
+	for name, from := range map[string]base.World{"a part": w, "a part, under the project's own GIT_DIR": basetest.Inherit(w, "GIT_DIR", w.Root+"/.git")} {
+		mergeRecordPut(t, part, tWaitRealEntry("F-1", "not replayed", tWaitRealBlock("alpha", "2")))
+		tWaitRow(t, there, part)
+		text := tWaitRealMark(t, name, from, c, WaitSeatToken, []string{part, "stories", "remediator", "05", "findings=1"}, tWaitRealWant{})
+		if row, ok, err := seal.NewestRow(there, tree+"/"+record.OutputName, part); err != nil || !ok || row.SHA256 != seal.Sha([]byte(text)) {
+			t.Errorf("%s: its row in its own ledger: %+v, %v, %v", name, row, ok, err)
+		}
 	}
 	if got := read(mainLedger); got != before {
 		t.Errorf("the first worktree's ledger changed:\n%s", got)
@@ -556,7 +559,7 @@ func TestWaitMarkRealInASecondWorktree(t *testing.T) {
 	mergeRecordPut(t, shard, f.text("1", f.best(), ""))
 	f.seal(shard)
 	before = read(treeLedger)
-	text = tWaitRealMark(t, "a review shard", w, c, WaitSeatToken, []string{shard, "s1", "code-reviewer", "1", "findings=0"}, tWaitRealWant{})
+	text := tWaitRealMark(t, "a review shard", w, c, WaitSeatToken, []string{shard, "s1", "code-reviewer", "1", "findings=0"}, tWaitRealWant{})
 	ans, err := seal.ReviewShard(w, shard, false)
 	if err != nil || ans.Status != seal.ReviewSound || ans.Row.SHA256 != seal.Sha([]byte(text)) || ans.Place.Top != tree || !strings.Contains(read(mainLedger), seal.Sha([]byte(text))) {
 		t.Errorf("the shard's row: %+v, %v", ans, err)

@@ -284,6 +284,11 @@ func mergeAdvMapHash(w base.World, m *mergeAdvMapped) *mergeAdvMainStop {
 	if m.Mode == mergeAdvDeriveDocument {
 		d, err = shard.PartDigests(w, m.Document, m.DocSHA)
 	} else {
+		// The subject may lie in a second worktree, and the caller's GIT_DIR may rightly be the project's. Any other is
+		// judged for the subject's own worktree.
+		if own, err := base.OwnGitWorld(w, w.Root); err == nil {
+			w = own
+		}
 		d, err = shard.PartDigestRows(w, m.Mapped.Root, m.Mapped.Rows, m.Mapped.Base)
 	}
 	if err != nil {

@@ -303,16 +303,6 @@ func (x *scopeWorld) want(name string, exit int, outcome, cause, says string, ar
 	}
 }
 
-func scopeWire(t *testing.T) {
-	t.Helper()
-	was := scopeBacklog
-	t.Cleanup(func() { scopeBacklog = was })
-	scopeBacklog = func(w base.World, path string) ([]string, error) {
-		b, err := w.FS.ReadFile(path)
-		return strings.Split(string(b), "\n"), err
-	}
-}
-
 func TestScopeConfirmation(t *testing.T) {
 	cite := "scope_confirmed_cite: " + coverageSum(scopeAnswer.Body)
 	const yes, none = "scope_confirmed: confirmed", "scope_deferred_items: none"
@@ -381,10 +371,10 @@ func TestScopeConfirmation(t *testing.T) {
 		{"no snapshot", func(x *scopeWorld) { os.Remove(record.SnapshotPath(x.w)) }, 2, "", "", "snapshot cannot be read"},
 		{"a value that is neither none nor a list", func(x *scopeWorld) { x.record(yes, cite, "scope_deferred_items: CO-S7-A") }, 1, ScopeRefused, "", "neither 'none' nor"},
 		{"a field with nothing in it", func(x *scopeWorld) { x.record(yes, cite, "scope_deferred_items:") }, 1, ScopeRefused, "", "neither 'none' nor"},
-		{"a list and no backlog reader", func(x *scopeWorld) {
+		{"a deferred item with no status line", func(x *scopeWorld) {
 			x.record(yes, cite, "scope_deferred_items: [CO-S7-A]")
 			x.put(record.OutputPath(x.w, scopeBacklogRel), "### CO-S7-A\n")
-		}, 2, "", "", "unit C4 (the carry-over backlog reader) is not landed"},
+		}, 1, ScopeRefused, "", "carries no status line"},
 		{"a live deferral of a confirmed item", func(x *scopeWorld) {
 			x.put(record.DecPendingPaths(x.w)[0], "## A 2026-02-02T00:00:00Z\n"+scopeStatus+"DEFERRAL_REQUEST\nCO-S6-ASKED\n")
 		}, 1, ScopeRefused, "", "locked id(s): CO-S6-ASKED"},
@@ -439,7 +429,6 @@ func TestScopeConfirmation(t *testing.T) {
 }
 
 func TestScopeDeferredItems(t *testing.T) {
-	scopeWire(t)
 	const live = "### CO-S7-A\n" + scopeStatus + "OPEN\n### CO-S7-D\n" + scopeStatus + "CLOSED\n### CO-S7-N\nx\n"
 	const archive = "### CO-S7-B\n" + scopeStatus + "DEFERRED\n### CO-S7-A\n" + scopeStatus + "CLOSED\n"
 	for _, r := range []struct {
@@ -473,6 +462,17 @@ func TestScopeDeferredItems(t *testing.T) {
 	// A backlog that cannot be read is not hidden by a refusal of the other question.
 	x.put(record.DecPendingPaths(x.w)[0], "## A 2026-02-02T00:00:00Z\n"+scopeStatus+"DEFERRAL_REQUEST\nCO-S6-ASKED\n")
 	x.want("an unread backlog and a live deferral", 2, "", "", "backlog cannot be read", "--backlog", "b/live.md")
+	// A live file that may not be read is not an empty one, though the archive holds the item.
+	x = scopeNew(t)
+	x.record("scope_confirmed: confirmed", "scope_confirmed_cite: "+coverageSum(scopeAnswer.Body), "scope_deferred_items: [CO-S7-B]")
+	shut := record.OutputPath(x.w, scopeBacklogRel)
+	x.put(shut, live)
+	x.put(filepath.Join(filepath.Dir(shut), scopeArchiveName), archive)
+	x.want("held by the archive", 0, ScopeConfirmed, "", "deferred_items_checked: 1")
+	if err := os.Chmod(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	x.want("a live file with no read right", 2, "", "", "backlog cannot be read")
 	// A deferral of an item the operator let the scope defer is ratified.
 	x = scopeNew(t)
 	x.record("scope_confirmed: confirmed", "scope_confirmed_cite: "+coverageSum(scopeAnswer.Body), "scope_deferred_items: [CO-S7-A]")

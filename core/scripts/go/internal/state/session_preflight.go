@@ -49,6 +49,11 @@ func SessionPreflight(w base.World, args []string) base.Result {
 			return err == nil, err == nil && st.IsDir
 		})
 	}
+	// The project's own branch is asked for below (check 5), and a GIT_DIR of another repository would answer for it.
+	own, err := base.OwnGitWorld(at, at.Root)
+	if err != nil {
+		return refuse("%v", err)
+	}
 	snapshot := record.SnapshotPath(at)
 	st, err := w.FS.Stat(snapshot)
 	if err != nil || !st.IsRegular {
@@ -122,7 +127,7 @@ func SessionPreflight(w base.World, args []string) base.Result {
 	// 5: the branch it was finalized on is checked out.
 	branch, recorded := record.SnapshotBranch(doc)
 	if recorded || record.SnapshotBranchConflict(doc) {
-		out := base.Git(w, at.Root, "branch", "--show-current")
+		out := base.Git(own, at.Root, "branch", "--show-current")
 		if out.Err != nil || out.Exit != 0 {
 			return refuse("check 5 could not run: git did not say which branch is checked out: %s", base.TrimSpaceC(string(out.Stderr)))
 		}

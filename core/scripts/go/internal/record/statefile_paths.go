@@ -30,11 +30,12 @@ func OursPath(w base.World, distPath string) (string, bool) {
 }
 
 // GitCommonDir is the directory git keeps what every worktree of a repository shares, as an absolute path.
-// dir is where to ask from; "" asks from where the caller stands.
+// dir is where to ask from; "" asks from where the caller stands. The caller's git variables are not asked: a verb
+// that must refuse a GIT_DIR of another repository asks base.OwnGitWorld first.
 func GitCommonDir(w base.World, dir string) (string, error) {
 	// git answers with an absolute path itself: its own relative answer is relative to the directory's REAL
 	// place, which is not where a path through a link says it is.
-	out := base.Git(w, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	out := base.Git(base.GitWorld(w), dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if out.Err != nil {
 		return "", out.Err
 	}

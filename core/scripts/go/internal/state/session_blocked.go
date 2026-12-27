@@ -22,6 +22,10 @@ func SessionHandoffBlocked(w base.World, args []string) base.Result {
 		res.Values = map[string]string{sessionOutcome: sessionUntouched}
 		return res
 	}
+	w, err := base.OwnGitWorld(w, w.Root)
+	if err != nil {
+		return untouched("%v; nothing was done", err)
+	}
 	if err := sessionGitReady(w); err != nil {
 		return untouched("%v; nothing was done", err)
 	}

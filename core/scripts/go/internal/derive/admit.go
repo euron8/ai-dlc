@@ -81,7 +81,10 @@ func newStarter(w base.World, root string, deadline time.Time) *starter {
 	}
 	s := &starter{w: w, deadline: deadline}
 	var err error
-	if s.root, err = rootPath(w, root); err != nil {
+	if s.root, err = rootPath(w, root); err == nil {
+		s.w, err = base.OwnGitWorld(w, s.root)
+	}
+	if err != nil {
 		s.bad = err.Error()
 	}
 	return s
@@ -90,7 +93,8 @@ func newStarter(w base.World, root string, deadline time.Time) *starter {
 const lateWhy = "the deadline passed before it returned"
 
 // start runs one command with what is left of the deadline. ok is false when nothing is left, and then
-// nothing was started: a Timeout of zero would mean no limit at all.
+// nothing was started: a Timeout of zero would mean no limit at all. Every start drops the caller's git variables,
+// bash's too: a derivation's own git runs under it, and its verdict is a function of the tree.
 func (s *starter) start(c base.Cmd) (out base.Out, ok bool) {
 	if s.late {
 		return out, false
@@ -103,6 +107,7 @@ func (s *starter) start(c base.Cmd) (out base.Out, ok bool) {
 		}
 		c.Timeout = left
 	}
+	c.Unset = append(base.GitVars(), c.Unset...)
 	out = s.w.Run(c)
 	if errors.Is(out.Err, base.ErrTimeout) {
 		s.late = true

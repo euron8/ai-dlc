@@ -171,13 +171,22 @@ func (r *snapshotRun) readSnapshot() (data []byte, exists bool, err error) {
 // its lock, written whole or not at all.
 func SnapshotUpdate(w base.World, args []string) base.Result {
 	r := &snapshotRun{w: w}
+	var foreign error // the caller's GIT_DIR is not the project's, so no branch is read
 	call, bad := snapshotParseArgs(args, func() string {
-		out := base.Git(w, w.Root, "branch", "--show-current")
+		own, err := base.OwnGitWorld(w, w.Root)
+		if err != nil {
+			foreign = err
+			return ""
+		}
+		out := base.Git(own, w.Root, "branch", "--show-current")
 		if out.Err != nil || out.Exit != 0 {
 			return ""
 		}
 		return strings.TrimRight(string(out.Stdout), "\n")
 	})
+	if foreign != nil {
+		return r.refuse("the branch cannot be recorded: "+foreign.Error(), "")
+	}
 	if bad != nil {
 		return r.refuse(bad.Msg, bad.Flag)
 	}
@@ -300,7 +309,9 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 			if err := end.write(func() error { return w.FS.WriteFile(exempt, keep, 0o644) }); err != nil {
 				return r.refuse("cannot write beside "+r.snap+": "+err.Error(), "")
 			}
-			res := base.Call(w, snapshotConservationVerb, "--snapshot", rel, "--candidate", cand, "--extra", exempt)
+			// The check refuses a caller whose GIT_DIR is not the project's, and a check that cannot judge stops no write:
+			// it asks the project's own history whatever the caller's names say.
+			res := base.Call(base.GitWorld(w), snapshotConservationVerb, "--snapshot", rel, "--candidate", cand, "--extra", exempt)
 			w.FS.Remove(exempt)
 			csExit, csOut = res.Exit, snapshotCombined(res)
 			if res.Exit == 1 {

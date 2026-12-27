@@ -175,6 +175,12 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 			defer c.mu.Unlock()
 			return c.env[name]
 		},
+		HasEnv: func(name string) bool {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			_, ok := c.env[name]
+			return ok
+		},
 		Now: func() time.Time {
 			c.mu.Lock()
 			defer c.mu.Unlock()

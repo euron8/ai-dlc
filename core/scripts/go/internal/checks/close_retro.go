@@ -31,6 +31,9 @@ func CloseRetroEvidence(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stderr, "%s: the sprint must be a positive whole number (got: %s)\n", CloseRetroEvidenceVerb, sprint)
 		return base.Usage(w, CloseRetroEvidenceVerb)
 	}
+	if _, err := base.OwnGitDir(w, w.Root); err != nil {
+		return base.Refuse(w, "%s: %v", CloseRetroEvidenceVerb, err)
+	}
 	g := &closeRetroGit{w: w}
 	refs := closeRetroRefs(branch)
 	ref := ""

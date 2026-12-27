@@ -561,3 +561,24 @@ func TestWaitBeatStartKeepsAnothersCount(t *testing.T) {
 		}
 	}
 }
+
+// Under another repository's GIT_DIR the session's transcript is not looked for, and the wait says so.
+func TestWaitTranscriptUnderAnothersGitDir(t *testing.T) {
+	basetest.Beside(t)
+	for _, own := range []bool{true, false} {
+		b := waitBeatNew(t)
+		b.agent("a1", 30, b.turn(20))
+		dir := b.w.Root + "/.git"
+		if !own {
+			dir = basetest.Twin(t, b.w)
+		}
+		b.w = basetest.Inherit(b.w, "GIT_DIR", dir)
+		beat := b.run("a.md")
+		if n := strings.Count(string(beat.Printed), "NOTE: this session's transcript cannot be read"); (n == 1) == own || n > 1 {
+			t.Errorf("own %v: said %d times: %s", own, n, beat.Printed)
+		}
+		if r := b.run("a.md", WaitDispatchFlag, "toolu_a1"); strings.Contains(string(r.PrintedErr), "GIT_DIR") == own {
+			t.Errorf("own %v, for a tool-use id: exit %d: %s", own, r.Exit, r.PrintedErr)
+		}
+	}
+}

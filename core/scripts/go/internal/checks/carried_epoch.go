@@ -32,7 +32,7 @@ type carriedRepo struct {
 // carriedGit runs git in dir, blind to a repository the caller's environment names.
 func carriedGit(w base.World, dir string, args ...string) base.Out {
 	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...),
-		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}})
+		Unset: base.GitVars()})
 }
 
 func carriedRan(o base.Out) bool { return o.Err == nil && o.Exit == 0 }

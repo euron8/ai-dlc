@@ -31,6 +31,10 @@ func SyncArtifactPaths(w base.World, args []string) base.Result {
 	if !ok {
 		return base.Usage(w, SyncArtifactPathsVerb)
 	}
+	w, err := base.OwnGitWorld(w, w.Root)
+	if err != nil {
+		return base.Refuse(w, "%s: %v; nothing was moved", SyncArtifactPathsVerb, err)
+	}
 	in := base.Git(w, w.Root, "rev-parse", "--is-inside-work-tree", "--show-prefix")
 	prefix, ok := syncPathsPrefix(in.Stdout)
 	if in.Err != nil || in.Exit != 0 || !ok {

@@ -40,6 +40,7 @@ func sessionQuote(w base.World, argv []string) (string, error) {
 // sessionAdmission is one call of the verb.
 type sessionAdmission struct {
 	w           base.World
+	git         base.World // w for the capture's own git calls
 	a           sessionAdmitArgs
 	probe       string
 	state, logs string // directories, absolute
@@ -79,6 +80,11 @@ func SessionAdmit(w base.World, args []string) base.Result {
 		}
 	}
 	if a.Capture != "" {
+		// The capture says which commit the suite ran on: the one where the suite runs, not where GIT_DIR points.
+		var err error
+		if s.git, err = base.OwnGitWorld(w, w.Cwd); err != nil {
+			return s.refuse("the commit the suite would run on is not known: %v; the suite was not run", err)
+		}
 		if err := s.captureReady(); err != nil {
 			return s.refuse("the capture could not be written: %v; the suite was not run", err)
 		}
@@ -333,8 +339,8 @@ func (s *sessionAdmission) suite() base.Result {
 		}
 		command = strings.TrimSuffix(quoted, " ")
 		// The commit and the state of the tree the suite is about to run on, not what it leaves.
-		at := base.Git(w, w.Cwd, "rev-parse", "HEAD")
-		st := base.Git(w, w.Cwd, "status", "--porcelain", "--untracked-files=normal")
+		at := base.Git(s.git, w.Cwd, "rev-parse", "HEAD")
+		st := base.Git(s.git, w.Cwd, "status", "--porcelain", "--untracked-files=normal")
 		if at.Err == nil && at.Exit == 0 && st.Err == nil && st.Exit == 0 {
 			head, dirty = strings.TrimRight(string(at.Stdout), "\n"), len(st.Stdout) > 0
 		}

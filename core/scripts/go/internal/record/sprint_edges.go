@@ -61,6 +61,10 @@ func SprintEdges(w base.World, tree string) ([]SprintEdge, error) {
 	if err != nil {
 		return nil, err
 	}
+	place, err := s.StoriesPlace()
+	if err != nil {
+		return nil, err
+	}
 	f, err := sprintPrimary(w, s, tree)
 	if err != nil {
 		return nil, err
@@ -82,7 +86,7 @@ func SprintEdges(w base.World, tree string) ([]SprintEdge, error) {
 		}
 		entries = append(entries, ee)
 	}
-	edges, refusal := sprintEdgesDecide(entries)
+	edges, refusal := sprintEdgesDecide(entries, place)
 	if refusal != "" {
 		return nil, sprintRefused("", "%s", refusal)
 	}

@@ -88,6 +88,9 @@ type joinLaneIn struct {
 	// document as the ledger spells it (document), CopiesPath the directory of the section copies (document,
 	// kept), StateName the state directory's name (subject).
 	Slot, DocumentPath, CopiesPath, StateName string
+	// Stories is the sprint's declared stories directory from the project root (files). Read when an escalated
+	// entry names a file.
+	Stories string
 	// DocumentRel is the document from the project root (document).
 	DocumentRel string
 	Nodes       []joinLaneNode
@@ -167,12 +170,12 @@ func joinLaneSubjectNodes(parts []record.PartSubjectPart, stateRel, stateName st
 }
 
 // joinLaneDiskAsk is the escalated files whose being on disk decides whether they can be a lane of their own:
-// those under the slot's stories and epics.
-func joinLaneDiskAsk(slot string, esc []joinLaneEscalation) (out []string) {
+// those under the sprint's stories and the slot's epics.
+func joinLaneDiskAsk(slot, stories string, esc []joinLaneEscalation) (out []string) {
 	seen := map[string]bool{}
 	for _, e := range esc {
 		for _, t := range e.Tokens {
-			if joinLaneInSlot(slot, t) && !seen[t] {
+			if joinLaneOwnFile(slot, stories, t) && !seen[t] {
 				seen[t] = true
 				out = append(out, t)
 			}
@@ -181,17 +184,14 @@ func joinLaneDiskAsk(slot string, esc []joinLaneEscalation) (out []string) {
 	return out
 }
 
-// joinLaneInSlot: the path is under the slot's stories or epics, and no step of it is empty, `.` or `..`.
-func joinLaneInSlot(slot, path string) bool {
-	if !strings.HasPrefix(path, slot+"/stories/") && !strings.HasPrefix(path, slot+"/epics/") {
-		return false
+// joinLaneOwnFile: the path is under the sprint's stories or the slot's epics, and no step below either is empty,
+// `.` or `..`.
+func joinLaneOwnFile(slot, stories, path string) bool {
+	below, ok := strings.CutPrefix(path, stories+"/")
+	if !ok {
+		below, ok = strings.CutPrefix(path, slot+"/epics/")
 	}
-	for _, s := range strings.Split(path[len(slot)+1:], "/") {
-		if s == "" || s == "." || s == ".." {
-			return false
-		}
-	}
-	return true
+	return ok && record.PlainSteps(below)
 }
 
 const joinLaneOutside = "out" // what the plan prints for a file no lane owns
@@ -477,7 +477,7 @@ func joinLaneWords(s []string) string {
 }
 
 // joinLaneUnedited makes a lane of a file no part edited, in a files round: every file an escalation names is a
-// lane's or is on disk under the slot's stories or epics, and at most one of the lanes a part made is among
+// lane's or is on disk under the sprint's stories or the slot's epics, and at most one of the lanes a part made is among
 // them. The new files join that lane, or are a lane of their own. It answers the files it added.
 func joinLaneUnedited(g *joinLaneGraph, in joinLaneIn, named map[string][]string, owner map[string]string) (made []string) {
 	partLane := func(root string) bool {
@@ -504,7 +504,7 @@ func joinLaneUnedited(g *joinLaneGraph, in joinLaneIn, named map[string][]string
 				if partLane(r) {
 					ofParts[r] = true
 				}
-			case joinLaneInSlot(in.Slot, f) && in.OnDisk[f]:
+			case joinLaneOwnFile(in.Slot, in.Stories, f) && in.OnDisk[f]:
 				add = append(add, f)
 			default:
 				ok = false

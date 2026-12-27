@@ -137,6 +137,9 @@ func handoffOpen(w base.World, verb string, args []string, least, most int) (*ha
 	if !carriedRan(out) || len(out.Stdout) < 2 {
 		return cannot("no working tree of a git repository at %s", from)
 	}
+	if _, err := base.OwnGitDir(w, dir); err != nil {
+		return cannot("%v", err)
+	}
 	if r.top, err = checksAsked(w, dir, strings.TrimSuffix(string(out.Stdout), "\n")); err != nil {
 		return cannot("the top level of the repository at %s does not resolve: %v", from, err)
 	}
@@ -147,7 +150,7 @@ func handoffOpen(w base.World, verb string, args []string, least, most int) (*ha
 // git runs git at the top level, blind to a repository the caller's environment names.
 func (r *handoffRun) git(args ...string) base.Out {
 	return r.w.Run(base.Cmd{Dir: r.top, Argv: append([]string{"git", "-c", "log.showSignature=false"}, args...),
-		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}})
+		Unset: base.GitVars()})
 }
 
 // names splits a -z listing.

@@ -360,7 +360,7 @@ func writeDerivRoot(w base.World, file string, limit time.Time) (root, why strin
 	git := func(dir string, args ...string) string {
 		c := base.Cmd{
 			Argv:  append([]string{"git", "-C", dir, "rev-parse"}, args...),
-			Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"},
+			Unset: base.GitVars(),
 		}
 		if !limit.IsZero() {
 			if c.Timeout = limit.Sub(w.Now()); c.Timeout <= 0 {

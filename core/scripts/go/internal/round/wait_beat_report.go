@@ -95,12 +95,16 @@ func waitBeatEyesOf(w base.World, o waitOptions, rows []waitDispatchRow) *waitBe
 	return e
 }
 
-// waitTranscriptUnread is what keeps this session's transcript from being found: the directory of the transcripts,
-// or a transcript with the session's id in it, that is there and cannot be read. ok is false when nothing does.
+// waitTranscriptUnread is what keeps this session's transcript from being found: a GIT_DIR that is not the project's,
+// under which record.TranscriptLocate looks for none, or the directory of the transcripts or a transcript with the
+// session's id in it, that is there and cannot be read. ok is false when nothing does.
 func waitTranscriptUnread(w base.World) (u waitUnread, ok bool) {
 	session := w.Env(waitDispatchSessionEnv)
 	if session == "" || waitIndex(session, "/") >= 0 {
 		return u, false
+	}
+	if _, err := base.OwnGitWorld(w, w.Root); err != nil {
+		return waitUnread{"this session's transcript", err}, true
 	}
 	top := record.TranscriptProjectsDir(w)
 	names, err := w.FS.ReadDir(top)

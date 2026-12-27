@@ -382,6 +382,10 @@ func TestSprintBatchAndHistory(t *testing.T) {
 
 func TestSprintEdgesDecide(t *testing.T) {
 	s := schemaOf(t)
+	place, err := s.StoriesPlace()
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := s.StoriesDir(3)
 	e := func(key, file, needs string) sprintEdgeEntry {
 		text := "---\nstatus: x\n"
@@ -391,21 +395,26 @@ func TestSprintEdgesDecide(t *testing.T) {
 		return sprintEdgeEntry{Key: key, Declared: file, Resolved: dir + "/" + file, Text: text + "---\n"}
 	}
 	// The branch comes from the predecessor's FILE, never from its key.
-	edges, refusal := sprintEdgesDecide([]sprintEdgeEntry{e("alpha", "story-7-1-a.md", ""), e("beta", "story-7-2-b.md", "[alpha, 7.1]")})
+	edges, refusal := sprintEdgesDecide([]sprintEdgeEntry{e("alpha", "story-7-1-a.md", ""), e("beta", "story-7-2-b.md", "[alpha, 7.1]")}, place)
 	if refusal != "" || len(edges) != 1 || edges[0] != (SprintEdge{Key: "beta", Pred: "alpha", Branch: "dev/sprint-3/story-7-1"}) {
 		t.Fatalf("edges: %v %q", edges, refusal)
 	}
 	// A name two stories answer to.
-	if _, refusal = sprintEdgesDecide([]sprintEdgeEntry{e("a", "story-7-1-a.md", ""), e("b", "story-7-1-b.md", ""), e("c", "story-7-3-c.md", "[7.1]")}); !strings.Contains(refusal, "more than one story") {
+	if _, refusal = sprintEdgesDecide([]sprintEdgeEntry{e("a", "story-7-1-a.md", ""), e("b", "story-7-1-b.md", ""), e("c", "story-7-3-c.md", "[7.1]")}, place); !strings.Contains(refusal, "more than one story") {
 		t.Fatalf("a doubly resolved name: %q", refusal)
 	}
 	// A predecessor whose file gives no branch.
-	if _, refusal = sprintEdgesDecide([]sprintEdgeEntry{e("a", "notes.md", ""), e("b", "story-7-2-b.md", "[a]")}); !strings.Contains(refusal, "has no file shaped") {
+	if _, refusal = sprintEdgesDecide([]sprintEdgeEntry{e("a", "notes.md", ""), e("b", "story-7-2-b.md", "[a]")}, place); !strings.Contains(refusal, "has no file shaped") {
 		t.Fatalf("a predecessor with no branch: %q", refusal)
+	}
+	// Nor does one below a directory of its own among the stories.
+	deep := e("a", "sub/story-7-1-a.md", "")
+	if _, refusal = sprintEdgesDecide([]sprintEdgeEntry{deep, e("b", "story-7-2-b.md", "[a]")}, place); !strings.Contains(refusal, "has no file shaped") {
+		t.Fatalf("a predecessor in a directory below: %q", refusal)
 	}
 	// An entry with no resolved file declares no edge and is still a name.
 	un := sprintEdgeEntry{Key: "ghost", Declared: "story-7-9-g.md"}
-	if _, refusal = sprintEdgesDecide([]sprintEdgeEntry{un, e("b", "story-7-2-b.md", "[ghost]")}); !strings.Contains(refusal, "has no file shaped") {
+	if _, refusal = sprintEdgesDecide([]sprintEdgeEntry{un, e("b", "story-7-2-b.md", "[ghost]")}, place); !strings.Contains(refusal, "has no file shaped") {
 		t.Fatalf("an unresolved predecessor: %q", refusal)
 	}
 }

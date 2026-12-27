@@ -41,6 +41,10 @@ func PathsCoreAudit(w World, args []string) Result {
 		return Refuse(w, "%s: cannot audit: %s", PathsCoreAuditVerb, ShownName(fmt.Sprintf(format, a...)))
 	}
 
+	w, err := OwnGitWorld(w, w.Root)
+	if err != nil {
+		return cannot("%v", err)
+	}
 	top, err := auditGit(w, w.Root, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return cannot("%s is in no git repository: %v", w.Root, err)

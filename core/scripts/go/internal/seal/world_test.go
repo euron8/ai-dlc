@@ -828,7 +828,7 @@ func TestReviewPlacement(t *testing.T) {
 
 	// An inherited GIT_DIR must not point the question at another repository. The test World starts its
 	// commands with no GIT_ variable, so this one puts back, for every name a command does not drop, the
-	// value a git hook would have exported.
+	// value a git hook would have exported. No question here reads a ref, so the reference backend is one git cannot open.
 	other, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -838,7 +838,8 @@ func TestReviewPlacement(t *testing.T) {
 	asked := 0
 	hooked.Run = func(c base.Cmd) base.Out {
 		asked++
-		for name, value := range map[string]string{"GIT_DIR": filepath.Join(other, ".git"), "GIT_WORK_TREE": other, "GIT_COMMON_DIR": filepath.Join(other, ".git")} {
+		for name, value := range map[string]string{"GIT_DIR": filepath.Join(other, ".git"), "GIT_WORK_TREE": other, "GIT_COMMON_DIR": filepath.Join(other, ".git"),
+			"GIT_REFERENCE_BACKEND": "none://" + other} {
 			if !slices.Contains(c.Unset, name) {
 				c.Env = append(c.Env, name+"="+value)
 			}

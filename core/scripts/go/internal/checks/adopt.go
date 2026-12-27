@@ -17,10 +17,7 @@ func init() {
 
 // adoptGitUnset is dropped from the environment of the git that names the commit: a git hook exports these,
 // and an inherited one would name another repository.
-var adoptGitUnset = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR",
-	"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-}
+var adoptGitUnset = base.GitVars()
 
 // AdoptAnswer is a project's adoption for one sprint.
 type AdoptAnswer struct {

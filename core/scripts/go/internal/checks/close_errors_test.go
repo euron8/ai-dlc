@@ -175,7 +175,7 @@ func TestCloseErrorsPriorAnchor(t *testing.T) {
 	first := closeTestCommit(t, w, "one", "f.txt", "1")
 	closeTestPut(t, w.Root+"/live.md", "- sprint: 4\n  sha: "+first+"\n")
 	closeErrWant(t, "control", closeCallOwn(w, ClosePriorAnchor, w.Root+"/live.md", "5"), 0, first)
-	closeErrWant(t, "git", closeCallOwn(closeErrGit(w, closeErrFatal, "rev-parse"), ClosePriorAnchor, w.Root+"/live.md", "5"), 2, "git could not answer")
+	closeErrWant(t, "git", closeCallOwn(closeErrGit(w, closeErrFatal, "rev-parse", "--verify"), ClosePriorAnchor, w.Root+"/live.md", "5"), 2, "git could not answer")
 	w.FS = closeErrFS{w.FS, "/live-archive.md"}
 	closeErrWant(t, "the archive", closeCallOwn(w, ClosePriorAnchor, w.Root+"/live.md", "5"), 2, errCloseDark.Error())
 }

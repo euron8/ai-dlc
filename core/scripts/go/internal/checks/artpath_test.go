@@ -344,5 +344,7 @@ func TestArtifactPathsWhere(t *testing.T) {
 		}
 		return run(c)
 	}
-	artpathWant(t, base.Call(w, ArtpathVerb), 0, "", "")
+	if r := base.Call(w, ArtpathVerb); r.Exit != 2 || !strings.Contains(string(r.Printed)+string(r.PrintedErr), "GIT_DIR names "+other.Root) {
+		t.Errorf("under another repository's GIT_DIR: exit %d %s%s", r.Exit, r.Printed, r.PrintedErr)
+	}
 }

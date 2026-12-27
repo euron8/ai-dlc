@@ -48,6 +48,21 @@ func convElicSprint(dir string) (n string, ok bool) {
 	return n, ok && convDigits(n)
 }
 
+// convElicStoriesAt is where on disk the sprint's stories lie, declared being their directory from the project root
+// and dir the sprint's own directory as the series was found in it. What is declared below that directory, or below
+// the state directory, is looked for beside the series: that state directory may be a link. "" is for a place outside
+// the state directory, which only the project's root leads to.
+func convElicStoriesAt(dir, declared string) string {
+	area := convDir(record.SprintViewPath("", record.SprintPlanning))[1:]
+	if rest, ok := strings.CutPrefix(declared, area+"/"+convBase(dir)+"/"); ok {
+		return dir + "/" + rest
+	}
+	if rest, ok := strings.CutPrefix(declared, record.OutputName+"/"); ok {
+		return convDir(convDir(dir)) + "/" + rest
+	}
+	return ""
+}
+
 // convElicSnapshot reads the current sprint, its intensity and its variant from a snapshot's lines: for each
 // the first bullet at column 0 that names the key and gives it a value, emphasis, quotes and backticks dropped.
 func convElicSnapshot(lines []string) (sprint, intensity, variant string) {
@@ -238,6 +253,7 @@ func (f convElicFile) cross() bool {
 // convElicIn is what the shape is judged on.
 type convElicIn struct {
 	Sprint    string
+	Place     string   // how every spelling of the sprint's stories directory ends, as `s9/stories`
 	Stories   []string // the names of today's stories without .md, in the order of their ordinals
 	Intensity string
 	Record    bool           // an elicitation record stands in the sprint directory
@@ -464,12 +480,13 @@ func convElicArtifact(f convElicFile) string {
 	return base.TrimRightSpaceC(ConvBlockField(f.Data, "artifact"))
 }
 
-// convElicStory is the story of this sprint a shard names as its artifact, without .md; "" for none.
-func convElicStory(f convElicFile, sprint string) string {
+// convElicStory is the story of this sprint a shard names as its artifact, without .md; "" for none. place is
+// convElicIn.Place.
+func convElicStory(f convElicFile, place string) string {
 	a := convElicArtifact(f)
 	name := convBase(a)
 	story, ok := strings.CutSuffix(name, ".md")
-	if !ok || !convElicUnder(a, "s"+sprint+"/stories/"+name) {
+	if !ok || !convElicUnder(a, place+"/"+name) {
 		return ""
 	}
 	return story
@@ -477,16 +494,16 @@ func convElicStory(f convElicFile, sprint string) string {
 
 // convElicNamed is every story of this sprint the shards name: as an artifact, or, in a shard over the stories
 // directory of this sprint, as a pair of its artifact_sha.
-func convElicNamed(files []convElicFile, sprint string) map[string]bool {
+func convElicNamed(files []convElicFile, place string) map[string]bool {
 	named := map[string]bool{}
 	for _, f := range files {
 		if !f.shard() {
 			continue
 		}
-		if s := convElicStory(f, sprint); s != "" {
+		if s := convElicStory(f, place); s != "" {
 			named[s] = true
 		}
-		if !convElicUnder(convElicArtifact(f), "s"+sprint+"/stories/") {
+		if !convElicUnder(convElicArtifact(f), place+"/") {
 			continue
 		}
 		for _, t := range base.FieldsAwk(ConvBlockField(f.Data, "artifact_sha")) {
@@ -500,10 +517,10 @@ func convElicNamed(files []convElicFile, sprint string) map[string]bool {
 
 // convElicOwn is the stories that have a voice of their own: those a shard that is no cross shard names as its
 // one artifact.
-func convElicOwn(files []convElicFile, sprint string) map[string]bool {
+func convElicOwn(files []convElicFile, place string) map[string]bool {
 	own := map[string]bool{}
 	for _, f := range files {
-		if s := convElicStory(f, sprint); f.shard() && !f.cross() && s != "" {
+		if s := convElicStory(f, place); f.shard() && !f.cross() && s != "" {
 			own[s] = true
 		}
 	}
@@ -545,9 +562,9 @@ func convElicOwe(in convElicIn) (o convElicOwed) {
 		o.Bad = why + ", judged as an elicitation of " + convItoa(o.K)
 		return o
 	}
-	own := convElicOwn(in.Dir, in.Sprint)
+	own := convElicOwn(in.Dir, in.Place)
 	if len(own) == 0 {
-		o.Bad = "no ordinal shard in it names one story file under s" + in.Sprint + "/stories/"
+		o.Bad = "no ordinal shard in it names one story file under " + in.Place + "/"
 		return o
 	}
 	owed := map[int]bool{}
@@ -590,7 +607,7 @@ func convElicDelta(in convElicIn, o convElicOwed) string {
 			haveCross[stem] = true
 		case f.cross() || !stories[stem]:
 			wrong = append(wrong, f.Name)
-		case convElicStory(f, in.Sprint) != stem:
+		case convElicStory(f, in.Place) != stem:
 			wrong = append(wrong, f.Name+" (artifact: "+convOr(convElicArtifact(f), "none")+")")
 		default:
 			have[stem] = true
@@ -627,7 +644,7 @@ func convElicDelta(in convElicIn, o convElicOwed) string {
 // convElicUnvouched says why shards that record more stories than there are today do not vouch for today's: ""
 // when they name every one of them.
 func convElicUnvouched(in convElicIn) string {
-	named := convElicNamed(in.Dir, in.Sprint)
+	named := convElicNamed(in.Dir, in.Place)
 	if len(named) == 0 {
 		return "the shards name no story of this sprint"
 	}
@@ -648,7 +665,7 @@ func convElicUnvouched(in convElicIn) string {
 // against today's. A delta directory decides when a delta is owed or the directory it completes was not
 // complete itself.
 func convElicJudge(in convElicIn) convElicOut {
-	k := len(in.Stories)
+	k, place := len(in.Stories), convBase(in.Place)+"/"
 	switch {
 	case !convElicKnown(in.Intensity):
 		return convElicOut{Verdict: convElicUnknown, Why: fmt.Sprintf("validation_intensity %q is none of the four intensities", in.Intensity)}
@@ -687,16 +704,16 @@ func convElicJudge(in convElicIn) convElicOut {
 		if unvouched = convElicUnvouched(in); unvouched == "" {
 			text := convElicShape(in.Dir, recorded)
 			if text == "" {
-				return convElicOut{Verdict: convElicMoved, Why: fmt.Sprintf("stories/ changed since the elicitation: the shards record %d stories and hold exactly the set those owed, and stories/ holds %d", recorded, k)}
+				return convElicOut{Verdict: convElicMoved, Why: fmt.Sprintf("%s changed since the elicitation: the shards record %d stories and hold exactly the set those owed, and %s holds %d", place, recorded, place, k)}
 			}
-			out.Why = fmt.Sprintf("%s; judged against the %d stories the shards record (stories/ holds %d)", text, recorded, k)
+			out.Why = fmt.Sprintf("%s; judged against the %d stories the shards record (%s holds %d)", text, recorded, place, k)
 			return out
 		}
 	}
 	if text := convElicShape(in.Dir, k); text != "" {
 		why = append(why, text)
 		if recorded > 0 && recorded < k {
-			why = append(why, fmt.Sprintf("the shards record %d stories, fewer than the %d stories/ holds", recorded, k))
+			why = append(why, fmt.Sprintf("the shards record %d stories, fewer than the %d %s holds", recorded, k, place))
 		}
 	}
 	if unvouched != "" {

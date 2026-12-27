@@ -208,7 +208,7 @@ func stubGit(w base.World, args ...string) (string, error) {
 	out := w.Run(base.Cmd{
 		Dir:   w.Root,
 		Argv:  append([]string{"git"}, args...),
-		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"},
+		Unset: base.GitVars(),
 	})
 	if out.Err != nil {
 		return "", checksErrorf("git %s: %v", args[0], out.Err)
@@ -222,6 +222,9 @@ func stubGit(w base.World, args ...string) (string, error) {
 // stubChanged is every path that differs between two commits. The root must be the top of its repository:
 // git names paths from there.
 func stubChanged(w base.World, from, to string) ([]string, error) {
+	if _, err := base.OwnGitDir(w, w.Root); err != nil {
+		return nil, err
+	}
 	prefix, err := stubGit(w, "rev-parse", "--show-prefix")
 	if err != nil {
 		return nil, checksErrorf("%s is not in a git repository: %v", w.Root, err)

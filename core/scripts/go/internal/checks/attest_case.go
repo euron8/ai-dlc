@@ -60,11 +60,7 @@ var attestCells = []attestCell{
 
 // attestGitUnset is what a git hook exports that would point the case's git at the caller's repository, and
 // what would change its configuration.
-var attestGitUnset = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
-	"GIT_CONFIG_COUNT", "GIT_TEMPLATE_DIR",
-}
+var attestGitUnset = append(base.GitVars(), "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_TEMPLATE_DIR")
 
 // attestOutcome is what the mechanical case found: the cells that held, a finding for each that did not, and
 // Broken, why there is no verdict at all.

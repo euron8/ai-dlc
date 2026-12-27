@@ -21,10 +21,14 @@ func TranscriptProjectsDir(w base.World) string {
 // only when exactly one readable transcript carries the id and that transcript's directory is named for the
 // project's root, the root's real path, or the main checkout the root is a linked worktree of. Another
 // project's session, two files with one id, and an id that is not letters, digits and hyphens are all an
-// error that says which.
+// error that says which. So is a GIT_DIR in the caller's environment that is not the root's.
 func TranscriptLocate(w base.World, sessionID string) (string, error) {
 	if !transcriptSessionOK(sessionID) {
 		return "", errors.New("no session id, so this session's transcript cannot be found")
+	}
+	w, err := base.OwnGitWorld(w, w.Root)
+	if err != nil {
+		return "", err
 	}
 	matches, err := w.FS.Glob(filepath.Join(TranscriptProjectsDir(w), "*", sessionID+".jsonl"))
 	if err != nil {

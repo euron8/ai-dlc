@@ -481,11 +481,8 @@ func TestLayerEntriesGit(t *testing.T) {
 	artpathRunGit(t, wrong.Root, "rm", "-q", "--cached", layerTool)
 	layerWant(t, wrong, "E18")
 
-	// An inherited GIT_DIR names another repository: the project asked about is judged, whichever of the two is wrong.
-	for _, c := range []struct {
-		judged, named base.World
-		codes         string
-	}{{sound, wrong, ""}, {wrong, sound, "E18"}} {
+	// An inherited GIT_DIR names another repository: neither is judged, whichever of the two is wrong.
+	for _, c := range []struct{ judged, named base.World }{{sound, wrong}, {wrong, sound}} {
 		w, run := c.judged, c.judged.Run
 		w.Run = func(g base.Cmd) base.Out {
 			if !slices.Contains(g.Unset, "GIT_DIR") {
@@ -493,7 +490,9 @@ func TestLayerEntriesGit(t *testing.T) {
 			}
 			return run(g)
 		}
-		layerWant(t, w, c.codes)
+		if r := base.Call(w, LayerVerb); r.Exit != 2 || !strings.Contains(string(r.Printed)+string(r.PrintedErr), "GIT_DIR names "+c.named.Root) {
+			t.Errorf("under another repository's GIT_DIR: exit %d %s%s", r.Exit, r.Printed, r.PrintedErr)
+		}
 	}
 
 	for _, call := range []string{"--is-inside-work-tree", "--is-shallow-repository", "ls-files", "-p", "--verify"} {

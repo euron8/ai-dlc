@@ -119,14 +119,17 @@ func CloseAuditRender(w base.World, args []string) base.Result {
 	return base.Result{}
 }
 
-// closeAnchorsResolve asks git, where the caller stands, for the commit a value names. ran is false when
-// git could not answer, as it cannot outside a repository.
-func closeAnchorsResolve(w base.World, value string) (resolved string, ok, ran bool) {
+// closeAnchorsResolve asks git, where the caller stands, for the commit a value names. An error is a git that
+// could not answer, as it cannot outside a repository, or a caller whose GIT_DIR is not this repository's.
+func closeAnchorsResolve(w base.World, value string) (resolved string, ok bool, err error) {
+	if _, err := base.OwnGitDir(w, w.Cwd); err != nil {
+		return "", false, err
+	}
 	out := closeGit(w, "", "rev-parse", "--verify", "-q", value+"^{commit}")
 	if out.Err != nil || out.Exit > 1 {
-		return "", false, false
+		return "", false, errors.New("git could not answer" + base.GitSaid(out))
 	}
-	return record.CloseTextStrip(string(out.Stdout)), out.Exit == 0, true
+	return record.CloseTextStrip(string(out.Stdout)), out.Exit == 0, nil
 }
 
 // closeAnchorsSprintArg reads a sprint argument: ASCII digits that fit a number.
@@ -169,9 +172,9 @@ func ClosePriorAnchor(w base.World, args []string) base.Result {
 	if d.Fail != "" {
 		return fail(d.Fail)
 	}
-	resolved, good, ran := closeAnchorsResolve(w, d.Raw)
-	if !ran {
-		return base.Refuse(w, "%s: git could not answer at %s, so %q was not resolved", verb, base.ShownName(w.Cwd), d.Raw)
+	resolved, good, err := closeAnchorsResolve(w, d.Raw)
+	if err != nil {
+		return base.Refuse(w, "%s: %q was not resolved at %s: %v", verb, d.Raw, base.ShownName(w.Cwd), err)
 	}
 	if !closeAnchorsResolved(good, resolved) {
 		return fail("the sprint " + strconv.Itoa(prior) + " entry's sha " + strconv.Quote(d.Raw) + " does not resolve to a commit in the repository at " + base.ShownName(w.Cwd))
@@ -242,9 +245,9 @@ func CloseAuditClose(w base.World, args []string) base.Result {
 	if msg := closeAnchorsCloseBefore(f.Schema, reason, sha); msg != "" {
 		return fail(msg)
 	}
-	resolved, good, ran := closeAnchorsResolve(w, sha)
-	if !ran {
-		return base.Refuse(w, "%s: git could not answer at %s, so %q was not resolved", verb, base.ShownName(w.Cwd), sha)
+	resolved, good, err := closeAnchorsResolve(w, sha)
+	if err != nil {
+		return base.Refuse(w, "%s: %q was not resolved at %s: %v", verb, sha, base.ShownName(w.Cwd), err)
 	}
 	if msg := closeAnchorsCloseAfter(f.Doc.Entries, sprint, sha, good, resolved); msg != "" {
 		return fail(msg)

@@ -67,6 +67,10 @@ func TestTablesCannotRun(t *testing.T) {
 	if err := os.Chmod(filepath.Join(b.w.Root, "shut"), 0); err != nil {
 		t.Fatal(err)
 	}
+	b.lead() // the schema stays, the sprint status goes
+	if err := os.Remove(record.SprintViewPath(b.w.Root, record.SprintImplementation)); err != nil {
+		t.Fatal(err)
+	}
 	outside, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +193,8 @@ func TestTablesPlaceholders(t *testing.T) {
 		"examined nothing", "outcome=examined-nothing", "examined=0", "evidence=top.md:1")
 }
 
-// What is judged is the commit, whatever the working tree, the caller's environment or its place say.
+// What is judged is the commit, whatever the working tree or the caller's place say; a caller whose GIT_DIR is
+// another repository's is refused.
 func TestTablesFrozen(t *testing.T) {
 	basetest.Beside(t)
 	b := tablesSeed(t, "[TODO]\n")
@@ -214,7 +219,9 @@ func TestTablesFrozen(t *testing.T) {
 	if out := base.Git(b.w, b.w.Root, "rev-parse", "--show-toplevel"); strings.TrimSuffix(string(out.Stdout), "\n") != other.w.Root {
 		t.Fatalf("the environment does not lead git away: %s", out.Stdout)
 	}
-	tablesWant(t, "an inherited repository", ask(wt), 1, "", "placeholders=1 ")
+	if r := ask(wt); r.Exit != 2 || !strings.Contains(string(r.Printed)+string(r.PrintedErr), "GIT_DIR names "+other.w.Root) {
+		t.Errorf("an inherited repository: exit %d %s%s", r.Exit, r.Printed, r.PrintedErr)
+	}
 }
 
 // lead makes the bed's own root the lead checkout of sprint 3, whose entries are the given story files.
@@ -507,20 +514,23 @@ func TestTablesFreezeAdmits(t *testing.T) {
 	b.git(b.w.Root, "worktree", "add", "-q", "--detach", wt, b.base)
 	b.write("/", record.MergePlanDir(b.w, "3")+"/1-1-g2-p1.plan",
 		"gate: 2\nsha: "+b.base+"\nworktree: "+wt+"\nbase: "+b.base+"\nstory-file: "+tablesStory+"\n")
-	move := func(path string) base.Result {
+	move := func(w base.World, path string) base.Result {
 		b.git(wt, "reset", "-q", "--hard", b.base)
 		b.write(wt, path, "b\n")
 		b.git(wt, "commit", "-q", "-a", "-m", "past the pin")
-		return base.Call(b.w, round.MergeFreezeCheckVerb, wt, b.base)
+		return base.Call(w, round.MergeFreezeCheckVerb, wt, b.base)
 	}
-	if res := move(read); res.Exit != 0 || res.Values["freeze"] != "held-records-only" {
-		t.Errorf("a path Check 7 reads: %d %v %s", res.Exit, res.Values, res.Printed)
+	// A git hook exports the project's own GIT_DIR, which is not the worktree's.
+	for name, w := range map[string]base.World{"no GIT_DIR": b.w, "the project's own": basetest.Inherit(b.w, "GIT_DIR", b.w.Root+"/.git")} {
+		if res := move(w, read); res.Exit != 0 || res.Values["freeze"] != "held-records-only" {
+			t.Errorf("a path Check 7 reads, %s: %d %v %s", name, res.Exit, res.Values, res.Printed)
+		}
 	}
-	if res := move(other); res.Exit != 1 || res.Values["freeze"] != "void" || !strings.Contains(string(res.Printed), other) || strings.Contains(string(res.Printed), "read set is unknown") {
+	if res := move(b.w, other); res.Exit != 1 || res.Values["freeze"] != "void" || !strings.Contains(string(res.Printed), other) || strings.Contains(string(res.Printed), "read set is unknown") {
 		t.Errorf("another path: %d %v %s", res.Exit, res.Values, res.Printed)
 	}
 	basetest.Stub(t, TablesVerb, func(base.World, []string) base.Result { return base.Result{Exit: 2} })
-	if res := move(read); res.Exit != 1 || !strings.Contains(string(res.Printed), "read set is unknown") {
+	if res := move(b.w, read); res.Exit != 1 || !strings.Contains(string(res.Printed), "read set is unknown") {
 		t.Errorf("the same path with no list: %d %s", res.Exit, res.Printed)
 	}
 }

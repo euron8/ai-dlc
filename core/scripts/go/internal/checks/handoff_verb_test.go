@@ -584,7 +584,7 @@ func TestHandoffWhatIsRead(t *testing.T) {
 	all(b, "as it lies", handoffAt)
 	all(b, "absolute", root+"/"+handoffAt)
 	all(b, "the long way", "stories/../stories/./1-1-a.md")
-	// A second worktree, and a caller whose environment names another repository.
+	// A second worktree, and a caller under a git hook's environment.
 	all(b, "another worktree", handoffAt, "-C", other)
 	all(b, "another worktree, absolute", other+"/"+handoffAt, "-C", other)
 	asks = append(asks, func() {
@@ -596,11 +596,16 @@ func TestHandoffWhatIsRead(t *testing.T) {
 	b.w.Run = b.mem.run
 	hooked := b
 	hooked.w.Run = func(c base.Cmd) base.Out {
-		// As a git hook leaves it: the repository of another project in the environment, unless the command drops it.
+		// As a git hook leaves it: the repository in the environment, and beside it names that lead nowhere, unless
+		// the command drops them.
 		c.Env = slices.Clone(c.Env)
-		for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"} {
+		for _, v := range base.GitVars() {
 			if !slices.Contains(c.Unset, v) {
-				c.Env = append(c.Env, v+"=/nonexistent")
+				at := "/nonexistent"
+				if v == "GIT_DIR" {
+					at = root + "/.git"
+				}
+				c.Env = append(c.Env, v+"="+at)
 			}
 		}
 		return b.w.Run(c)

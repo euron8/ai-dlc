@@ -210,8 +210,8 @@ func TestStubAuditChangedFrom(t *testing.T) {
 	stubWant(t, "no repository", StubAudit(bare, []string{"--changed-from", "HEAD"}), 2, "")
 }
 
-// The caller's environment points git at another repository; the root's own is still the one read.
-func TestStubAuditIgnoresCallersGit(t *testing.T) {
+// The caller's environment points git at another repository: the range is not read, there or in the root's own.
+func TestStubAuditRefusesCallersGit(t *testing.T) {
 	w, _ := stubWorld(t)
 	from := stubCommit(t, w)
 	stubPut(t, w, "src/bad.py", "# TODO\n")
@@ -225,7 +225,9 @@ func TestStubAuditIgnoresCallersGit(t *testing.T) {
 	if out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "cat-file", "-e", from}}); out.Exit == 0 {
 		t.Fatal("the environment does not hide the root's repository, so this test shows nothing")
 	}
-	stubWant(t, "GIT_DIR set", StubAudit(w, []string{"--changed-from", from}), 1, "", "given", "1", "findings", "1")
+	if r := base.Call(w, StubAuditVerb, "--changed-from", from); r.Exit != 2 || !strings.Contains(string(r.PrintedErr), "GIT_DIR names "+other.Root) {
+		t.Errorf("GIT_DIR set: exit %d %s", r.Exit, r.PrintedErr)
+	}
 }
 
 func TestStubAuditRegistered(t *testing.T) {

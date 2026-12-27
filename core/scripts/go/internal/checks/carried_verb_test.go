@@ -333,6 +333,9 @@ func TestCarriedStandingBelow(t *testing.T) {
 	b.commit(carriedP1, carriedOne, carriedP2, "x\n")
 	b.commit(carriedGoPaths[1], "x\n")
 	b.want("relative to the caller", 0, "pre-adoption", "PENDING: ", "1-2-code-review.md", "../reviews/1-2-code-review-p2.md")
+	inherits := b
+	inherits.w = basetest.Inherit(b.w, "GIT_REFERENCE_BACKEND", "none://nowhere") // one git cannot open
+	inherits.want("under another reference backend", 0, "pre-adoption", "PENDING: ", "1-2-code-review.md", "../reviews/1-2-code-review-p2.md")
 	if err := os.Symlink(b.w.Root+"/reviews", b.w.Root+"/link"); err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -332,7 +333,7 @@ func TestConserveIgnoresGitVariables(t *testing.T) {
 			for _, u := range c.Unset {
 				found = found || u == n
 			}
-			if !found {
+			if !found && !slices.Contains(c.Argv, "--absolute-git-dir") { // base.OwnGitDir asks what GIT_DIR names
 				t.Errorf("%v starts with %s from its caller", c.Argv, n)
 			}
 		}

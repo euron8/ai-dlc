@@ -450,7 +450,7 @@ func TestWhatATestIsGiven(t *testing.T) {
 	standIn(t)
 	w, ctl := project(t)
 	run := w.Run
-	names := []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "AI_DLC_PROJECT_ROOT", "AI_DLC_ENTRY_DIR"}
+	names := append(base.GitVars(), "AI_DLC_PROJECT_ROOT", "AI_DLC_ENTRY_DIR")
 	var dropped []string
 	w.Run = func(c base.Cmd) base.Out {
 		if c.Argv[0] == "bash" {
@@ -475,6 +475,22 @@ sh -c 'kill -PIPE $$'; echo "$?"; [ -c /dev/fd/0 ] && echo device; echo "$TMPDIR
 	tmp, _ := os.ReadFile(w.Root + "/tmp")
 	if at := strings.TrimSpace(string(tmp)); !strings.HasPrefix(at, "/tmp/fx.") {
 		t.Errorf("TMPDIR %q", at)
+	}
+}
+
+// The git a test starts reads the project's own refs, wherever the caller's environment leads.
+func TestATestReadsTheProjectsRefs(t *testing.T) {
+	standIn(t)
+	w, ctl := project(t)
+	first := strings.TrimSpace(string(base.Git(w, w.Root, "rev-parse", "HEAD").Stdout))
+	git(t, w, "commit", "-q", "--allow-empty", "-m", "two")
+	head := string(base.Git(w, w.Root, "rev-parse", "HEAD").Stdout)
+	ownTest(t, w, "mine", "git rev-parse HEAD > head\n")
+	if exit := Main(basetest.Inherit(w, "GIT_REFERENCE_BACKEND", basetest.Refs(t, w, w.Root+"/.git", first)), nil); exit != 0 {
+		t.Fatalf("exit %d\n%s", exit, ctl.Stdout())
+	}
+	if got, err := os.ReadFile(w.Root + "/head"); err != nil || string(got) != head {
+		t.Errorf("the test's git says HEAD is %q, want %q (%v)", got, head, err)
 	}
 }
 

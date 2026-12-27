@@ -103,7 +103,8 @@ func mergeFreezeShow(w base.World, t mergeFreezeTree, sha, path string) (data []
 
 // mergeFreezeReads is the paths gate 3's Check 7 reads in the worktree at head, or why they are not known.
 func mergeFreezeReads(w base.World, t mergeFreezeTree, head, pin, storyFile string) (reads map[string]bool, unknown string) {
-	res := base.Call(w, MergeGate3ReadsVerb, MergeGate3ReadsTable, "--root", t.At, "--story-file", storyFile, "--base", pin, "--sha", head)
+	// The caller's GIT_DIR may rightly be the project's, and the check refuses it for a worktree beside the project.
+	res := base.Call(base.GitWorld(w), MergeGate3ReadsVerb, MergeGate3ReadsTable, "--root", t.At, "--story-file", storyFile, "--base", pin, "--sha", head)
 	list, given := res.Values["reads"]
 	if res.Exit != 0 || !given {
 		return nil, mergeFreezeReadsRefusal(string(res.Printed) + string(res.PrintedErr))

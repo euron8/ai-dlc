@@ -44,8 +44,8 @@ type ReviewAnswer struct {
 const gitTimeout = 20 * time.Second
 
 // gitUnset is dropped from the environment of every git started here: an inherited value would point the
-// question at another repository (a git hook exports all three).
-var gitUnset = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}
+// question at another repository.
+var gitUnset = base.GitVars()
 
 // gitAsk is git's one-line answer. ok is false when it gave none; failed then says that git did not run to its
 // end, which is no answer about the directory.

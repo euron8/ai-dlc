@@ -125,15 +125,36 @@ func TestStoryDispatchReplacedTag(t *testing.T) {
 	}
 }
 
-// Must-not 3
+// A caller whose GIT_DIR names another repository, or none, is refused with nothing created in either. The
+// repository's own, as a git hook exports it, changes nothing. Must-not 3
 func TestStoryDispatchInheritedGit(t *testing.T) {
 	f := newStoryDispatchFx(t)
+	snap := f.snap()
 	res, out, errOut := f.under(StoryDispatch, "s3-1-1", "HEAD")
-	if res.Exit != 0 || !strings.Contains(out, StoryDispatchBrief) {
-		t.Fatalf("%+v %q %q", res, out, errOut)
+	if res.Exit != 2 || out != "" || !strings.Contains(errOut, "GIT_DIR names") || !strings.Contains(errOut, "nothing created") {
+		t.Errorf("another repository: %+v %q %q", res, out, errOut)
 	}
-	if f.git(f.wt, "rev-parse", "HEAD") != f.two || f.branches() != storyDispatchTestBranch || !strings.HasPrefix(f.text(), "dispatch: "+f.two+"\n") {
-		t.Errorf("the dispatch is not in the repository the caller stands in: %q %q", f.branches(), f.text())
+	if f.branches() != "" || f.text() != "" || f.snap() != snap || strings.Contains(f.git(f.w.Root, "worktree", "list"), f.wt) {
+		t.Errorf("another repository: something was created: %q %q", f.branches(), f.text())
+	}
+	f.inherit = []string{"GIT_DIR=" + f.w.Root + "/nowhere"}
+	if out := f.w.Run(base.Cmd{Dir: f.w.Root, Argv: []string{"git", "rev-parse", "HEAD"}}); out.Exit == 0 {
+		t.Fatal("the control: a plain git does not get GIT_DIR")
+	}
+	res, out, errOut = f.run(StoryDispatch, "s3-1-1", "HEAD")
+	f.inherit = nil
+	if res.Exit != 2 || out != "" || !strings.Contains(errOut, "names no git repository") || f.branches() != "" || f.text() != "" || f.snap() != snap {
+		t.Errorf("no repository: %+v %q %q %q", res, out, errOut, f.branches())
+	}
+	// With its own, no ref is read from elsewhere.
+	f.inherit = []string{"GIT_DIR=" + f.w.Root + "/.git", "GIT_REFERENCE_BACKEND=" + basetest.Refs(t, f.w, f.w.Root+"/.git", f.one)}
+	n := len(f.cmds)
+	res, out, errOut = f.run(StoryDispatch, "s3-1-1", "HEAD")
+	f.inherit = nil
+	f.dropped(f.cmds[n:])
+	if res.Exit != 0 || !strings.Contains(out, StoryDispatchBrief) || f.git(f.wt, "rev-parse", "HEAD") != f.two ||
+		f.branches() != storyDispatchTestBranch || !strings.HasPrefix(f.text(), "dispatch: "+f.two+"\n") {
+		t.Errorf("its own: %+v %q %q %q", res, errOut, f.branches(), f.text())
 	}
 }
 

@@ -32,15 +32,13 @@ type sprintEdgeEntry struct {
 var (
 	sprintStoryNameRE = regexp.MustCompile(`^story-([0-9]+)-([0-9]+)`)
 	sprintPredNameRE  = regexp.MustCompile(`^story-([0-9]+)-([0-9]+)-.*\.md$`)
-	sprintInSprintRE  = regexp.MustCompile(`(?:^|/)s([0-9]+)/stories/`)
-	sprintPredDirRE   = regexp.MustCompile(`(?:^|/)s([0-9]+)/stories/[^/]+$`)
 )
 
 // sprintEdgesDecide reads the declared edges, in entry order then list order. Each refusal names its
 // offence: a list that cannot be read, a name that resolves to no story or to several, an entry that names
 // itself, a predecessor whose file gives no branch, a cycle. A malformed list is refused, never read as no
 // edge.
-func sprintEdgesDecide(entries []sprintEdgeEntry) (edges []SprintEdge, refusal string) {
+func sprintEdgesDecide(entries []sprintEdgeEntry, place StoriesPlace) (edges []SprintEdge, refusal string) {
 	baseOf := func(e sprintEdgeEntry) string {
 		switch {
 		case e.Resolved != "":
@@ -57,8 +55,8 @@ func sprintEdgesDecide(entries []sprintEdgeEntry) (edges []SprintEdge, refusal s
 		if m := sprintStoryNameRE.FindStringSubmatch(baseOf(e)); m != nil {
 			ids[i][m[1]+"."+m[2]] = true
 			ids[i]["story-"+m[1]+"-"+m[2]] = true
-			if sm := sprintInSprintRE.FindStringSubmatch(e.Resolved); sm != nil {
-				ids[i]["s"+sm[1]+"-"+m[1]+"-"+m[2]] = true
+			if sprint := place.SprintOf(e.Resolved); sprint != "" {
+				ids[i]["s"+sprint+"-"+m[1]+"-"+m[2]] = true
 			}
 		}
 	}
@@ -102,15 +100,15 @@ func sprintEdgesDecide(entries []sprintEdgeEntry) (edges []SprintEdge, refusal s
 	for _, p := range pairs {
 		pred := entries[p.b]
 		pm := sprintPredNameRE.FindStringSubmatch(baseOf(pred))
-		sm := sprintPredDirRE.FindStringSubmatch(pred.Resolved)
-		if pm == nil || sm == nil {
+		sprint := place.SprintAt(pred.Resolved)
+		if pm == nil || sprint == "" {
 			resolved := pred.Resolved
 			if resolved == "" {
 				resolved = "none"
 			}
-			return nil, fmt.Sprintf("%s: predecessor %s has no file shaped s<N>/stories/story-<e>-<i>-*.md (resolved: %s)", entries[p.a].Key, pred.Key, resolved)
+			return nil, fmt.Sprintf("%s: predecessor %s has no file shaped %s/story-<e>-<i>-*.md (resolved: %s)", entries[p.a].Key, pred.Key, place.Tail("<N>"), resolved)
 		}
-		edges = append(edges, SprintEdge{Key: entries[p.a].Key, Pred: pred.Key, Branch: "dev/sprint-" + sm[1] + "/story-" + pm[1] + "-" + pm[2]})
+		edges = append(edges, SprintEdge{Key: entries[p.a].Key, Pred: pred.Key, Branch: "dev/sprint-" + sprint + "/story-" + pm[1] + "-" + pm[2]})
 	}
 	// A cycle among the declared edges.
 	adj := map[int][]int{}

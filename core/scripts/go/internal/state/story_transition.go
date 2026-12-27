@@ -21,10 +21,7 @@ func init() {
 
 // storyTransitionGitUnset is dropped from the environment of every git the story verbs start: a git hook exports
 // these, and an inherited one would answer about another repository than the directory asked.
-var storyTransitionGitUnset = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR",
-	"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-}
+var storyTransitionGitUnset = base.GitVars()
 
 func storyTransitionGit(w base.World, dir string, args ...string) base.Out {
 	return w.Run(storyTransitionGitCmd(dir, args...))
@@ -155,6 +152,9 @@ func storyTransitionSync(w base.World, call storyTransitionCall) (res base.Resul
 	}
 	if out := storyTransitionGit(w, wt, "rev-parse", "--is-inside-work-tree"); out.Err != nil || out.Exit != 0 || string(out.Stdout) != "true\n" {
 		return refuse("--worktree %s is not a git worktree", wt)
+	}
+	if _, err := base.OwnGitDir(w, wt); err != nil {
+		return refuse("%v; nothing written", err)
 	}
 	out := storyTransitionGit(w, wt, "rev-parse", "--git-path", "index.lock")
 	lock := strings.TrimSuffix(string(out.Stdout), "\n")

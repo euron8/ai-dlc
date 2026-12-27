@@ -336,6 +336,7 @@ func TestJoinCovPartAndJoin(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := joinTestNew(t)
 			path := s.dir + "/1.md"
+			joinTestSchema(s, "") // the escalated entry names a file
 			joinPartTestPut(t, s.w, path, c.text)
 			part := JoinCheckPart(s.w, path, []byte(c.text))
 			if part.Fault != "" {

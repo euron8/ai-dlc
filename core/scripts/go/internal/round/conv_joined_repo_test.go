@@ -113,8 +113,8 @@ func TestConvJoinedInheritedRepository(t *testing.T) {
 		}
 	}
 	git := other.w.Root + "/.git"
-	named := []string{"GIT_DIR=" + git, "GIT_WORK_TREE=" + other.w.Root, "GIT_INDEX_FILE=" + git + "/index", "GIT_COMMON_DIR=" + git}
-	for _, set := range [][]string{named, named[:1], named[1:2], named[2:3], named[3:]} {
+	named := []string{"GIT_DIR=" + git, "GIT_WORK_TREE=" + other.w.Root, "GIT_INDEX_FILE=" + git + "/index", "GIT_COMMON_DIR=" + git, "GIT_REFERENCE_BACKEND=files://" + git}
+	for _, set := range [][]string{named, named[:1], named[1:2], named[2:3], named[3:4], named[4:]} {
 		s.w.Run = base.OSRunEnv(s.w.Cwd, func() []string { return slices.Concat(basetest.CleanEnv(), set) })
 		if slices.Contains(set, named[0]) {
 			// The control: a git that keeps what it inherits reads the other history.

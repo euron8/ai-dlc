@@ -51,6 +51,9 @@ func partDocMapRun(w base.World, args []string) base.Result {
 	if p.bad != "" {
 		return partDocEnd(w, partDocCannot("%s", p.bad))
 	}
+	if err := partDocOwn(w, p.words[0], p.flags["--scope-ref"]); err != nil {
+		return partDocEnd(w, err)
+	}
 	m, err := PartSections(w, p.words[0], p.flags["--scope-ref"])
 	if err != nil {
 		return partDocEnd(w, err)
@@ -70,6 +73,9 @@ func partDocSplitRun(w base.World, args []string) base.Result {
 	if p.bad != "" {
 		return partDocEnd(w, partDocCannot("%s", p.bad))
 	}
+	if err := partDocOwn(w, p.words[0], p.flags["--scope-ref"]); err != nil {
+		return partDocEnd(w, err)
+	}
 	s, err := PartSplit(w, p.words[0], p.words[1], p.flags["--expect-sha"], p.flags["--scope-ref"])
 	if err != nil {
 		return partDocEnd(w, err)
@@ -85,7 +91,21 @@ func partDocSplitRun(w base.World, args []string) base.Result {
 // its environment.
 func partDocGit(w base.World, dir string, args ...string) base.Out {
 	return w.Run(base.Cmd{Dir: dir, Argv: append([]string{"git"}, args...),
-		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}})
+		Unset: base.GitVars()})
+}
+
+// partDocOwn refuses a scoped map or split of doc when the caller's GIT_DIR is not that of the repository doc lies in.
+// A doc that cannot be found is left to the reader of it.
+func partDocOwn(w base.World, doc, scopeRef string) error {
+	at, file, err := partDocFileAt(w, doc)
+	if scopeRef == "" || err != nil || !file {
+		return nil
+	}
+	dir, _ := partDocDirBase(at)
+	if _, err := base.OwnGitDir(w, dir); err != nil {
+		return partDocCannot("--scope-ref has nothing to diff against: %v", err)
+	}
+	return nil
 }
 
 // partDocGitLine is git's one-line answer; ok is false when it failed.
@@ -520,6 +540,11 @@ func PartDigestRows(w base.World, root string, rows []record.PartSubjectRow, sco
 	var d PartDocDigests
 	if _, err := partDocPhysicalDir(w, root); err != nil {
 		return d, partDocCannot("no directory at %s to take the rows' files under", root)
+	}
+	if scopeRef != "" {
+		if _, err := base.OwnGitDir(w, root); err != nil {
+			return d, partDocCannot("the rows' scoped maps have nothing to diff against: %v", err)
+		}
 	}
 	under := func(f string) string {
 		if strings.HasPrefix(f, "/") {

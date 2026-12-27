@@ -48,6 +48,9 @@ func ArtifactPaths(w base.World, args []string) base.Result {
 	if inside, err := artpathGit(w, root, "rev-parse", "--is-inside-work-tree"); err != nil || inside != "true\n" {
 		return refuse("%s is not in a git work tree, and only tracked files are judged", root)
 	}
+	if _, err := base.OwnGitDir(w, root); err != nil {
+		return refuse("%v", err)
+	}
 
 	grammar, err := base.ArtifactGrammarFile(w, root, a.Grammar)
 	if err != nil {
@@ -248,6 +251,6 @@ func artpathGitOut(w base.World, dir string, args ...string) base.Out {
 	return w.Run(base.Cmd{
 		Dir:   dir,
 		Argv:  append([]string{"git"}, args...),
-		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"},
+		Unset: base.GitVars(),
 	})
 }

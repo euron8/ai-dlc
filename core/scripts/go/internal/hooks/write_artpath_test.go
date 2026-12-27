@@ -404,7 +404,8 @@ func TestWriteArtpathGitEnv(t *testing.T) {
 	w := writeArtpathWorld(t)
 	other, _ := writeTestWorld(t)
 	w.Run = base.OSRunExits(w.Cwd, func() []string {
-		return append(basetest.CleanEnv(), "GIT_DIR="+other.Root+"/.git", "GIT_WORK_TREE="+other.Root, "GIT_LITERAL_PATHSPECS=1")
+		return append(basetest.CleanEnv(), "GIT_DIR="+other.Root+"/.git", "GIT_WORK_TREE="+other.Root, "GIT_LITERAL_PATHSPECS=1",
+			"GIT_REFERENCE_BACKEND=none://"+other.Root) // one git cannot open: no question here reads a ref
 	}, base.NewExits())
 	writeArtpathPut(t, w, "area/reviews/s312-x.md", "x")
 	if got := writeArtpathRun(t, w, "s312-x.md", nil); !strings.Contains(got, "s312-x.md") {

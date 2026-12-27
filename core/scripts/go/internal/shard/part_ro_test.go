@@ -141,13 +141,11 @@ var partRoCases = func() []partRoCase {
 	add("plain", "story-base", ".", "stories/typo.md", "ready", "records")
 	add("plain", "story-base", ".", "stories/typo.md", "ready", "")
 	add("plain", "story-base", ".", "../x", "ready", "records")
-	for _, world := range []string{"shallow", "replaced", "grafted", "gitdir"} {
+	for _, world := range []string{"shallow", "replaced", "grafted"} {
 		add(world, "story-base", ".", partRoStoryPath, "deleted", "readded")
 		add(world, "story-base", ".", partRoStoryPath, "deleted", "")
 	}
 	add("replaced", "paths", ".", partRoStoryPath, "ready", "code")
-	add("gitdir", "paths", ".", partRoStoryPath, "ready", "records")
-	add("gitdir", "waiver", ".", partRoStoryPath, "ready", "none, AC-1 waives it")
 	for _, value := range []string{"none, AC-1 waives it", "**none, AC-1 waives it", "none, AC-1 waives it; docs", "none, AC-1 waives it, docs",
 		"none, AC-1 waives it ", "None, AC-1 waives it", "none,  AC-1 waives it", "none, 1 waives it", "none, A.-1 waives it", "none, AC* waives it",
 		"none, AC-1", "none", "none, AC-2 waives it", "none, AC-3 waives it", "none, AC-4 waives it", "none, AC waives it", "`pytest`"} {
@@ -163,7 +161,7 @@ var partRoCases = func() []partRoCase {
 
 // partRoWorlds makes each world the cases stand in, with the environment a git started there inherits. One
 // repository is seeded; the others are clones of it.
-func partRoWorlds(t *testing.T) func(name string) (base.World, []string) {
+func partRoWorlds(t *testing.T) map[string]base.World {
 	seeded, _ := basetest.World(t)
 	partRoSeed(t, seeded)
 	if err := os.Symlink("stories", filepath.Join(seeded.Root, "into")); err != nil {
@@ -197,16 +195,7 @@ func partRoWorlds(t *testing.T) func(name string) (base.World, []string) {
 	if err := made["grafted"].FS.WriteFile(".git/info/grafts", []byte(graft), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// What a git hook hands down: the calls answer about that repository, as the shell's do.
-	other, _ := basetest.World(t)
-	hook := "GIT_DIR=" + other.Root + "/.git"
-	made["gitdir"] = stand(seeded.Root, hook)
-	return func(name string) (base.World, []string) {
-		if name == "gitdir" {
-			return made[name], []string{hook}
-		}
-		return made[name], nil
-	}
+	return made
 }
 
 func partRoGitAsk(w base.World, fn string, a []string) PartRo {
@@ -234,7 +223,7 @@ func TestPartRoGit(t *testing.T) {
 	}
 	worlds := partRoWorlds(t)
 	for i, c := range partRoCases {
-		w, _ := worlds(c.world)
+		w := worlds[c.world]
 		f := strings.Split(lines[i], "\t")
 		if asked := c.world + "\t" + c.fn + "\t" + strconv.QuoteToASCII(strings.Join(c.args, "|")); len(f) != 5 || strings.Join(f[:3], "\t") != asked {
 			t.Fatalf("line %d is not the answer to %s", i+1, asked)

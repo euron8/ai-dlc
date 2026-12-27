@@ -12,7 +12,7 @@ import (
 
 // leadUnset is what no command of this unit inherits: a caller's repository, index or configuration, and
 // the caller's place inside a work tree.
-var leadUnset = append([]string{"GIT_PREFIX"}, backlogGitUnset...)
+var leadUnset = backlogGitUnset
 
 // leadRepo is one work tree, by its absolute path.
 type leadRepo struct {

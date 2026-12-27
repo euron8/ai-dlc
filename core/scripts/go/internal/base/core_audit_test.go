@@ -438,3 +438,15 @@ func TestPathsCoreAuditMergeTakesAnOldSide(t *testing.T) {
 	w, c, _ = merged(t, false)
 	auditWant(t, w, c, 0, []string{"PASS"}, "base")
 }
+
+// The range is the project's own: a repository in which the base stands on its HEAD answered that nothing changed.
+func TestPathsCoreAuditRefusesAnothersGitDir(t *testing.T) {
+	auditOperator(t, base.Result{Exit: 1}, nil)
+	w, c := auditProject(t)
+	twin := basetest.Twin(t, w)
+	corePut(t, w, auditStep, "mine\n")
+	auditCommit(t, w, "tweak a step")
+	auditWant(t, basetest.Inherit(w, "GIT_DIR", twin), c, 2, []string{"cannot audit", "GIT_DIR names"}, "base")
+	auditWant(t, basetest.Inherit(w, "GIT_DIR", w.Root+"/.git"), c, 1, []string{"FAIL"}, "base")
+	auditWant(t, basetest.Inherit(w, "GIT_REFERENCE_BACKEND", "files://"+twin), c, 1, []string{"FAIL"}, "base")
+}

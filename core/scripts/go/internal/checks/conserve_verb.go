@@ -100,7 +100,7 @@ func (r *conserveRun) git(stdin string, args ...string) base.Out {
 		Dir:   r.w.Root,
 		Argv:  append([]string{"git", "--literal-pathspecs", "--no-optional-locks"}, args...),
 		Stdin: []byte(stdin),
-		Unset: []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"},
+		Unset: base.GitVars(),
 	})
 }
 
@@ -116,8 +116,8 @@ func (r *conserveRun) settings() *conserveStop {
 	if err != nil {
 		return r.unjudged("%v", err)
 	}
-	if conserveBad(r.git("", "rev-parse", "--git-dir")) {
-		return r.unjudged("%s is not a git repository: without history there is no earlier snapshot to compare with", base.ShownName(r.w.Root))
+	if _, err := base.OwnGitDir(r.w, r.w.Root); err != nil {
+		return r.unjudged("%v: without the project's history there is no earlier snapshot to compare with", err)
 	}
 	return nil
 }

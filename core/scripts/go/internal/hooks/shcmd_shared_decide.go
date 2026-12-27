@@ -145,12 +145,9 @@ var shcmdPatternTakers = map[string]bool{"grep": true, "egrep": true, "fgrep": t
 // shcmdGitUnset is the one fixed list of variables taken out of the environment of every git a guard starts:
 // the ones that point git at a repository other than the directory's own. No variable that carries
 // configuration is on it: the git a guard asks must be allowed what the caller's own git is allowed.
-var shcmdGitUnset = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES",
-	"GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_IMPLICIT_WORK_TREE"}
+var shcmdGitUnset = append(base.GitVars(), "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM")
 
 // shcmdAdvGitUnset is what the advisor guard's own questions to git (a branch's name, a push's outgoing paths)
 // run without: the shared list, and the variables that change what git prints for them.
 var shcmdAdvGitUnset = append(append([]string(nil), shcmdGitUnset...), "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
-	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE",
-	"GIT_NO_REPLACE_OBJECTS", "GIT_TRACE")
+	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_NO_REPLACE_OBJECTS", "GIT_TRACE")

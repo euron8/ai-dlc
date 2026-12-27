@@ -103,6 +103,9 @@ func StoryDispatch(w base.World, args []string) base.Result {
 	if out.Err != nil || out.Exit != 0 || top == "" {
 		return storyDispatchRefuse(w, "%s is not in a git worktree; nothing created", base.ShownName(w.Cwd))
 	}
+	if _, err := base.OwnGitDir(w, w.Cwd); err != nil {
+		return storyDispatchRefuse(w, "%v; nothing created", err)
+	}
 	// The worktree, the record's lines and the brief all hold this path as it is, each on a line of its own.
 	if shown := base.ShownName(top); shown != top {
 		return storyDispatchRefuse(w, "the path of the git worktree %s holds a character that cannot be printed as it is; nothing created", shown)

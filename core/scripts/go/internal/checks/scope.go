@@ -18,10 +18,10 @@ func init() {
 	base.Register(base.Verb{Name: ScopeVerb, Usage: scopeUsage, Run: Scope})
 }
 
-// scopeBacklog reads a carry-over backlog file and gives its lines. It answers an error until its unit is
-// wired, and a record that lists deferred items is then Exit 2: nothing is read in its place.
-var scopeBacklog = func(w base.World, path string) ([]string, error) {
-	return nil, errors.New("unit C4 (the carry-over backlog reader) is not landed")
+// scopeBacklog reads a carry-over backlog file and gives its lines.
+func scopeBacklog(w base.World, path string) ([]string, error) {
+	b, err := record.CloseBacklogRead(w, path)
+	return b.Lines, err
 }
 
 // scopeVerify checks a timed decision.

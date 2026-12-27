@@ -95,7 +95,6 @@ func TestSpecNamesInEachAnswer(t *testing.T) {
 	covers := func(more ...string) []string { return append([]string{"--requests", "req", "--sprint", "7"}, more...) }
 	join := func(t *testing.T) base.World { w, _ := specJoinWorld(t); return w }
 	specJoinWire(t)
-	scopeWire(t)
 
 	for _, r := range []struct {
 		name  string

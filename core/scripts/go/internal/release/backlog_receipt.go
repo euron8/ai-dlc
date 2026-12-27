@@ -15,10 +15,7 @@ import (
 
 // backlogGitUnset is what a receipt's shell, and every git this unit starts, must not inherit: a caller's
 // repository, index or injected configuration.
-var backlogGitUnset = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-	"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
-}
+var backlogGitUnset = append(base.GitVars(), "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")
 
 // backlogGitEnv is what every git this package starts is given: an object is read as it is, never as what `git
 // replace` or a grafts file puts in its place.

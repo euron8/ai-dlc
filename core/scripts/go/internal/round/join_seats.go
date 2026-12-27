@@ -127,6 +127,9 @@ func joinSeatRowCheck(w base.World, seatDir, state, sprint string, seats []joinS
 	if len(seats) == 0 {
 		return nil, nil, ""
 	}
+	if w, err = base.OwnGitWorld(w, w.Root); err != nil {
+		return nil, nil, err.Error()
+	}
 	has, fault := joinGitHistory(w, w.Root, w.Env("GIT_DIR") != "", func(args ...string) base.Out { return base.Git(w, w.Root, args...) })
 	if fault != "" {
 		return nil, nil, fault

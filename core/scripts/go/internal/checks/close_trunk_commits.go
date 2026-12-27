@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 
@@ -49,6 +50,9 @@ func CloseTrunkCommits(w base.World, args []string) base.Result {
 		return base.Result{Status: "SKIP", Reason: "empty", Values: map[string]string{"outcome": closeTrunkWorklist}}
 	}
 
+	if _, err := base.OwnGitDir(w, w.Root); err != nil {
+		return die("there is no trunk to audit: %v", err)
+	}
 	top := closeGit(w, w.Root, "rev-parse", "--show-toplevel")
 	if !closeTrunkOK(top) {
 		return die("%s is not a git repository, so there is no trunk to audit.", base.ShownName(w.Root))
@@ -282,7 +286,8 @@ func closeTrunkTheirs(w base.World, tree, line string) (why string, err error) {
 }
 
 // closeTrunkInProcess runs one of this program's own lines as its verb, in this process, on a World whose
-// project is the commit's tree.
+// project is the commit's tree. As for a line of the project's own, no name of base.GitVars reaches it:
+// a GIT_DIR that is the project's own is another repository to a verb that judges the commit's tree.
 func closeTrunkInProcess(w base.World, tree, line string) (why string) {
 	name, args, why := closeTrunkVerbOf(base.Names(), line)
 	if why != "" {
@@ -292,13 +297,14 @@ func closeTrunkInProcess(w base.World, tree, line string) (why string) {
 	env, run := at.Env, at.Run
 	at.Stdin = bytes.NewReader(nil)
 	at.Env = func(n string) string {
-		if n == closeTrunkRootName {
+		if n == closeTrunkRootName || slices.Contains(closeGitUnset, n) {
 			return ""
 		}
 		return env(n)
 	}
+	at.HasEnv = nil // Env alone says what is there
 	at.Run = func(c base.Cmd) base.Out {
-		c.Unset = append(append([]string{}, c.Unset...), closeTrunkRootName)
+		c.Unset = append(append(append([]string{}, c.Unset...), closeTrunkRootName), closeGitUnset...)
 		return run(c)
 	}
 	res := base.Call(at, name, args...)

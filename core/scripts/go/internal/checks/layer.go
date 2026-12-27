@@ -126,6 +126,10 @@ func (r *layerReader) history(in *layerInput) {
 	if !ok || strings.TrimRight(inside, "\n") != "true" {
 		return
 	}
+	if _, err := base.OwnGitDir(r.w, r.root); err != nil {
+		r.lost(what, err)
+		return
+	}
 	in.Git = layerGitOK
 	if shallow, _ := r.git(what, nil, "rev-parse", "--is-shallow-repository"); strings.TrimRight(shallow, "\n") != "false" {
 		in.Git = layerGitShallow

@@ -9,7 +9,7 @@ import (
 
 // heldGitUnset is dropped from the environment of every command started here: a git hook exports these, and an
 // inherited one would answer for another repository.
-var heldGitUnset = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
+var heldGitUnset = base.GitVars()
 
 // heldWorldOf is the World both verbs work in: w, with those names dropped for the commands of the readers they
 // call too.

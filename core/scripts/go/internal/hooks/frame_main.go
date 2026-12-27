@@ -19,6 +19,10 @@ func init() { base.SetMain(frameProgram, frameMain) }
 // on standard output. Its one argument is the event the registration names, used only when the payload
 // gives none. It sequences; every choice is in a *_decide.go file.
 func frameMain(w base.World, args []string) (exit int) {
+	// A git hook exports GIT_DIR and its like to all that runs under it, and a check answers for the project it stands
+	// in: no git started here gets them, so base.OwnGitWorld refuses none. Env still shows them, because the command a
+	// check judges can name them.
+	w = base.GitWorld(w)
 	start := w.Now() // the process clock runs from here, before anything is read
 	arg := ""
 	if len(args) > 0 {
