@@ -379,8 +379,10 @@ func TestDecProceed(t *testing.T) {
 	if got := x.get(x.pending); got != want {
 		t.Fatalf("the file after proceed:\n%s", got)
 	}
-	if a := x.calls[0]; decCount(a, "--acted-path") != 0 || !decHas(a, "--binds-badged", "HOLD key") {
-		t.Errorf("asked: %q", a)
+	// Verify's question, then the stricter one with no act.
+	if len(x.calls) != 2 || decCount(x.calls[0], "--acted-path") != 2 || !decHas(x.calls[0], "--acted-path", "ai-dlc decision proceed DP-7-1") ||
+		decCount(x.calls[1], "--acted-path") != 0 || !decHas(x.calls[0], "--binds-badged", "HOLD key") || !decHas(x.calls[1], "--binds-badged", "HOLD key") {
+		t.Errorf("asked: %q", x.calls)
 	}
 	// A second proceed is spent and writes nothing.
 	r, _, _ = x.run(DecProceedVerb, "DP-7-1", "--dir", x.dir, "--release", "HOLD", "key")
@@ -483,7 +485,10 @@ func TestDecPreAct(t *testing.T) {
 		"**Proceeds at:** 2030-01-02T03:00:00Z\n**Act check:** 2030-01-02T03:04:05Z MATCH "+act+"\n**Act result:** 2030-01-02T03:04:05Z rc=0\n") {
 		t.Fatalf("the file after the act:\n%s", got)
 	}
-	a := x.calls[0]
+	if b := x.calls[0]; len(x.calls) != 2 || b[0] != "--dir" || !decHas(b, "--acted-path", "ai-dlc decision pre-act DP-7-1") || !decHas(b, "--binds", act) || !decHas(b, "--binds-badged", decCannotUndo) {
+		t.Errorf("asked first: %q", x.calls)
+	}
+	a := x.calls[1]
 	if a[0] != "--transcript" || !strings.HasSuffix(a[1], "sess-1.jsonl") || decCount(a, "--since")+decCount(a, "--acted-path") != 0 ||
 		!decHas(a, "--binds", act) || !decHas(a, "--binds-badged", decCannotUndo) {
 		t.Errorf("asked: %q", a)
@@ -492,6 +497,24 @@ func TestDecPreAct(t *testing.T) {
 	r, _, _ = x.run(DecPreActVerb, "DP-7-1", "--", act)
 	if after, _ := os.ReadFile(marker); r.Exit != 1 || r.Values["token"] != "TIMED-SPENT" || string(after) != "acted\n" || x.get(x.pending) != got {
 		t.Errorf("a second act: exit %d %v", r.Exit, r.Values)
+	}
+
+	// An act dated before its time, which verify and arm would refuse once it is done, is not run. The stricter question alone would let it.
+	x = newDec(t)
+	x.session()
+	x.seed(decAct("echo acted >> " + marker + "2"))
+	x.answer = func(_ int, args []string) base.Result {
+		if decCount(args, "--acted-path") > 0 {
+			return decSays(1, "NOMATCH-ACTED-EARLY 2030-01-02T02:20:00Z")
+		}
+		return decSays(0, decTestMatch)
+	}
+	before := x.get(x.pending)
+	if r, _, _ := x.run(DecPreActVerb, "DP-7-1", "--", "echo acted >> "+marker+"2"); r.Exit != 1 || r.Values["token"] != "NOMATCH-ACTED-EARLY" || x.get(x.pending) != before {
+		t.Errorf("an act dated early: exit %d %v", r.Exit, r.Values)
+	}
+	if _, err := os.Stat(marker + "2"); err == nil {
+		t.Error("an act dated early was run")
 	}
 
 	// An act that fails is reported as failed, and recorded.

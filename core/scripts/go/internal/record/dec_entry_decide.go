@@ -25,7 +25,7 @@ type DecEntry struct {
 	ProceedsAt string   // the first Proceeds at line
 	DueLines   []string // every Proceeds at line, in order
 	Reversed   string
-	Proceeded  string
+	Proceeded  string // the newest Proceeded line: a proceed that was run again adds one
 	Act        string // the act that cannot be undone, as the line states it
 	Performer  string
 	Reversible string // the undo command; "" also when the line is there with nothing after it
@@ -255,7 +255,9 @@ func decEntriesCut(file string, text []byte) []DecEntry {
 		case label("Reversed"):
 			decKeep(&e.Reversed, decVal(l))
 		case label("Proceeded"):
-			decKeep(&e.Proceeded, decVal(l))
+			if e.Proceeded = decVal(l); e.Proceeded == "" {
+				e.Proceeded = "-"
+			}
 		case label("Irreversible act"):
 			decKeep(&e.Act, decVal(l))
 		case label("Act performer"):
@@ -444,6 +446,49 @@ func decEpoch(v string) (int64, bool) {
 	}
 	days := 365*y + y/4 - y/100 + y/400 + (153*(m-3)+2)/5 + d - 719469
 	return days*86400 + hh*3600 + mm*60 + ss, true
+}
+
+// decWroteAt is the time of a Proceeded line in the one form that proceed writes. Any other text dates no call: read
+// loosely, a damaged second would count as none.
+func decWroteAt(v string) (int64, bool) {
+	sec, ok := decEpoch(v)
+	return sec, ok && decISO(sec) == v
+}
+
+// decCallFailed: the call that wrote the Proceeded line at wrote is known to have failed. failed holds the times of each
+// failed call and of its result; the line was written between the two. Nothing else counts as knowing it: a call that
+// is in no transcript, or whose end is not, may have done its work.
+func decCallFailed(failed []string, wrote string) bool {
+	at, ok := decWroteAt(wrote)
+	if !ok {
+		return false
+	}
+	for _, l := range failed {
+		from, to, _ := strings.Cut(l, " ")
+		a, okFrom := decEpoch(from)
+		b, okTo := decEpoch(to)
+		if okFrom && okTo && a <= at && at <= b {
+			return true
+		}
+	}
+	return false
+}
+
+// decActsAfter: every act that did not fail is later than wrote, whichever time the block was put up. blocks holds the
+// first such act after each. An earlier one may have written the line, or done what it released. A time that cannot be
+// read is not later.
+func decActsAfter(blocks []string, wrote string) bool {
+	at, ok := decWroteAt(wrote)
+	for _, b := range blocks {
+		_, first, _ := strings.Cut(b, " ")
+		if first == "-" {
+			continue
+		}
+		if act, okAct := decEpoch(first); !okAct || act <= at {
+			return false
+		}
+	}
+	return ok && len(blocks) > 0
 }
 
 func decISO(sec int64) string { return time.Unix(sec, 0).UTC().Format("2006-01-02T15:04:05Z") }

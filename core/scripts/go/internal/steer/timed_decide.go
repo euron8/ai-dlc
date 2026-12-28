@@ -246,14 +246,14 @@ type timedScan struct {
 	hasFirst bool
 	unbadged bool // a block that failed only the option-line test
 	acts     []act
-	failed   map[string]bool // calls whose result is an error: a refused or failed call wrote nothing
+	failed   map[string]bound // calls whose result is an error, by the result's time: a refused or failed call wrote nothing
 }
 
 func (s *timedScan) see(r rec) {
 	if len(s.acted) > 0 && r.kind == "user" {
 		for _, b := range r.blocks {
 			if b.kind == "tool_result" && b.isErr {
-				s.failed[b.useID] = true
+				s.failed[b.useID] = bound{ms: r.ms, set: r.timed}
 			}
 		}
 	}
@@ -436,6 +436,32 @@ func floorDiv(a, b int64) int64 {
 	return q
 }
 
+// facts is what the scan saw beside its answer. blocks: for each time the decision was put up, the newest first, that
+// time and the first act that did not fail after it and before it was put up again, "-" for none. failed: the times of
+// each act that failed and of its result, for those whose result has a time.
+func (s *timedScan) facts() (blocks, failed []string) {
+	heads := append([]heading{}, s.heads...)
+	sort.SliceStable(heads, func(i, j int) bool { return heads[i].ms > heads[j].ms })
+	acts := append([]act{}, s.acts...)
+	sort.SliceStable(acts, func(i, j int) bool { return acts[i].ms < acts[j].ms })
+	for i, h := range heads {
+		first := "-"
+		for _, a := range acts {
+			if _, bad := s.failed[a.id]; !bad && a.ms > h.ms && (i == 0 || a.ms <= heads[i-1].ms) {
+				first = formatTime(a.ms)
+				break
+			}
+		}
+		blocks = append(blocks, formatTime(h.ms)+" "+first)
+	}
+	for _, a := range acts {
+		if end := s.failed[a.id]; end.set {
+			failed = append(failed, formatTime(a.ms)+" "+formatTime(end.ms))
+		}
+	}
+	return blocks, failed
+}
+
 // timedVerdict is the judgment's answer: the first line, and the late record's time.
 type timedVerdict struct {
 	answer               string
@@ -499,7 +525,7 @@ func judge(s *timedScan, spoke []candidate, binds, badged []string, actedRaw str
 		var first int64
 		seen := false
 		for _, a := range acts {
-			if a.ms > h.ms && !s.failed[a.id] {
+			if _, bad := s.failed[a.id]; a.ms > h.ms && !bad {
 				first, seen = a.ms, true
 				break
 			}

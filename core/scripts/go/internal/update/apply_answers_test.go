@@ -174,11 +174,16 @@ func TestApplyAnsweredTimed(t *testing.T) {
 		put(t, r, n, n+"\n")
 	}
 	put(t, r, ".claude/hooks/h.sh", "x\n")
+	for _, n := range []string{"gone", "earlier", "edited"} {
+		put(t, r, ".claude/hooks/"+n+".sh", n+"\n")
+	}
 	git(t, w, r, "add", ".")
 	git(t, w, r, "commit", "-qm", "a")
-	git(t, w, r, "rm", "-q", "earlier", "again")
+	git(t, w, r, "rm", "-q", "earlier", "again", ".claude/hooks/earlier.sh")
 	git(t, w, r, "commit", "-qm", "b")
 	must(t, os.Remove(filepath.Join(r, "gone")))
+	must(t, os.Remove(filepath.Join(r, ".claude/hooks/gone.sh")))
+	put(t, r, ".claude/hooks/edited.sh", "more\n")
 	put(t, r, "edited", "more\n")
 	put(t, r, "never", "x\n")
 	put(t, r, "again", "x\n")
@@ -214,6 +219,13 @@ func TestApplyAnsweredTimed(t *testing.T) {
 		{"Delete, gone and held by HEAD", del, "gone", "*", record.DecReleased, "", 0, by + ": Delete", "-", ""},
 		{"Delete, a file core names", del, "core/hooks/h.sh", "*", record.DecReleased, "", 0, by + ": Delete", "-", ""},
 		{"Delete, a core file with no place here", del, "core/nowhere/h.sh", "*", record.DecReleased, "", 0, "", "-", ""},
+		{"Delete, a dropped file core names, gone and held by HEAD", del, "core/hooks/gone.sh", "*", record.DecReleased, "", 0, by + ": Delete", "-", ""},
+		{"Delete, a dropped file core names, gone and held by an earlier commit", del, "core/hooks/earlier.sh", "*", record.DecReleased, "", 0, by + ": Delete", "-", ""},
+		{"Delete, a dropped file named without core, gone and held by HEAD", del, "hooks/gone.sh", "*", record.DecReleased, "", 0, by + ": Delete", "-", ""},
+		{"Delete, a dropped file named without core, gone and held by an earlier commit", del, "hooks/earlier.sh", "*", record.DecReleased, "", 0, by + ": Delete", "-", ""},
+		{"Delete, a dropped file core names, edited", del, "core/hooks/edited.sh", "*", record.DecReleased, "", 0, "", "-", ""},
+		{"Delete, a dropped file named without core, edited", del, "hooks/edited.sh", "*", record.DecReleased, "", 0, "", "-", ""},
+		{"Delete, a dropped file core names, never there", del, "core/hooks/none.sh", "*", record.DecReleased, "", 0, "", "-", ""},
 		{"Delete, gone and held by an earlier commit", del, "earlier", "*", record.DecReleased, "", 0, by + ": Delete", "-", ""},
 		{"Delete, edited", del, "edited", "*", record.DecReleased, "", 0, "", "-", ""},
 		{"Delete, never committed", del, "never", "*", record.DecReleased, "", 0, "", "-", ""},
@@ -228,6 +240,9 @@ func TestApplyAnsweredTimed(t *testing.T) {
 		must(t, os.WriteFile(at, []byte(c.text), 0o644))
 		outcome, reply, said, exit, asked = c.outcome, c.reply, "TIMED-SAID", c.exit, ""
 		family := "fam"
+		if strings.Contains(c.name, "a dropped file") {
+			family = applyDropFamily
+		}
 		if strings.Contains(c.name, "no family") {
 			family = ""
 		}

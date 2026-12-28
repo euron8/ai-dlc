@@ -621,6 +621,12 @@ func (k *newerKit) github() (remote string) {
 	remote = filepath.Join(k.t.TempDir(), "remote.git")
 	git(k.t, k.w, k.w.Root, "init", "-q", "--bare", remote)
 	git(k.t, k.w, k.w.Root, "remote", "add", "origin", remote)
+	k.hosted()
+	return remote
+}
+
+// hosted answers gh.
+func (k *newerKit) hosted() {
 	run := k.w.Run
 	k.w.Run = func(c base.Cmd) base.Out {
 		if c.Argv[0] != "gh" {
@@ -631,7 +637,6 @@ func (k *newerKit) github() (remote string) {
 		}
 		return base.Out{}
 	}
-	return remote
 }
 
 // Each command that a refusal of these verbs prints is typed as it stands, and then the verb that refused is run again.
@@ -653,15 +658,17 @@ func refusalRows(t *testing.T, mine func() bool) {
 		}
 		return text[i:]
 	}
-	row := func(name string, run func(t *testing.T)) {
+	start := func(name string, kit func(*testing.T) *newerKit, run func(t *testing.T)) {
 		if !mine() {
 			return
 		}
 		t.Run(name, func(t *testing.T) {
-			k = newNewerKit(t)
+			k = kit(t)
 			run(t)
 		})
 	}
+	row := func(name string, run func(t *testing.T)) { start(name, newNewerKit, run) }
+	applied := func(name string, run func(t *testing.T)) { start(name, newAppliedKit, run) }
 
 	row("no apply, another base", func(t *testing.T) {
 		at(k.now, k.th)
@@ -670,9 +677,7 @@ func refusalRows(t *testing.T, mine func() bool) {
 		k.types("the finish", c[1], 0)
 		k.delivers("then", []string{k.th, k.drops})
 	})
-	row("a mark of another release", func(t *testing.T) {
-		at(k.from, k.b)
-		k.types("one pull", []string{PullApplyVerb, k.b, k.th}, 0)
+	applied("a mark of another release", func(t *testing.T) {
 		c := on("held", k.types("held", []string{PullFinishVerb, k.b, k.drops}, 1), cmd("pull finish", k.b, k.th), cmd("pull finish", k.b, k.drops))
 		k.types("that pull", c[0], 0)
 		k.delivers("that pull", c[0][1:])
@@ -710,9 +715,7 @@ func refusalRows(t *testing.T, mine func() bool) {
 			t.Error("the mark stands after it")
 		}
 	})
-	row("another pull in flight", func(t *testing.T) {
-		at(k.from, k.b)
-		k.types("one pull", []string{PullApplyVerb, k.b, k.th}, 0)
+	applied("another pull in flight", func(t *testing.T) {
 		c := on("refused", last(k.types("refused", []string{PullApplyVerb, k.b, k.drops}, 1), "Finish that pull first"), cmd("pull apply", k.b, k.th), cmd("pull finish", k.b, k.th))
 		k.types("its apply", c[0], 0)
 		k.types("its finish", c[1], 0)
@@ -901,9 +904,7 @@ func refusalRows(t *testing.T, mine func() bool) {
 		})
 	}
 	for _, staged := range []bool{false, true} {
-		row(fmt.Sprintf("an edit after the apply, on another branch, staged %v", staged), func(t *testing.T) {
-			at(k.from, k.b)
-			k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+		applied(fmt.Sprintf("an edit after the apply, on another branch, staged %v", staged), func(t *testing.T) {
 			git(t, k.w, k.w.Root, "checkout", "-q", "-b", "elsewhere")
 			wrote := k.read(k.one)
 			put(t, k.w.Root, rel, wrote+"mine\n")

@@ -310,6 +310,13 @@ are the operator's to supply and never go on this route.
    A decision shown again keeps its `DP-` id and gets a fresh time only while the operator has sent no
    reply since its first block, other than a bare resume or handoff command or one naming only another
    decision. After any other reply a new proposal takes a new id.
+
+   When the operator types a reply to the decision before the stated time, do not wait and do not run
+   `proceed`: run `scripts/ai-dlc/go/ai-dlc decision verify DP-<s>-<n>` at once, with no `--release`, and
+   act on its `TIMED-ANSWERED` line as above. An `ACT-BEFORE-REPLY` line says a `proceed` or `pre-act`
+   came before the reply: undo what was done on it where the reply does not want it.
+
+   When the call that ran `proceed` failed after `proceed` printed `MATCH`, run `proceed` again, alone in its call.
 4. **A `Delete` that git cannot give back** (the file differs from its committed copy, or `HEAD` does
    not hold it) moves the file out of the project. Its entry carries
    `**Irreversible act:** mv -- <path> <new path>` and `**Act performer:** lead`, with `<new path>` in a

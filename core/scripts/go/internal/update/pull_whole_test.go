@@ -38,10 +38,10 @@ func pullWholeBegin(t *testing.T) *pullWholeWorld {
 }
 
 func pullWholeMake(t *testing.T) *pullWholeWorld {
-	k := pullWholeBegin(t)
-	k.does(PullApplyVerb, 0)
-	k.does(PullFinishVerb, 0)
-	return k
+	basetest.Beside(t)
+	kit, remote := newFinishedKit(t)
+	pair := []string{kit.b, kit.th}
+	return &pullWholeWorld{newerKit: kit, pair: pair, remote: remote, deliver: append([]string{PullDeliverVerb}, pair...)}
 }
 
 func (k *pullWholeWorld) does(verb string, exit int, more ...string) string {
@@ -202,9 +202,7 @@ func TestDeliverIsNotHeld(t *testing.T) {
 		k.delivered(k.deliver)
 	})
 	t.Run("with --whole", func(t *testing.T) {
-		k := pullWholeBegin(t)
-		k.does(PullApplyVerb, 0)
-		k.does(PullFinishVerb, 0)
+		k := pullWholeMake(t)
 		put(t, k.w.Root, "own.md", "mine\n")
 		k.delivered(append([]string{PullDeliverVerb, "--whole", "own.md"}, k.pair...))
 		if k.g("show", "HEAD:own.md") != "mine" {

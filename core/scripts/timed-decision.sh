@@ -127,7 +127,7 @@ td_records() {
       /^\*\*Filed at step:\*\*/ { keep("fs", val($0)); next }
       /^\*\*Proceeds at:\*\*/ { keep("pa", val($0)); next }
       /^\*\*Reversed:\*\*/ { keep("rv", val($0)); next }
-      /^\*\*Proceeded:\*\*/ { keep("pr", val($0)); next }
+      /^\*\*Proceeded:\*\*/ { v["pr"] = val($0); if (v["pr"] == "") v["pr"] = "-"; next }
       /^\*\*Irreversible act:\*\*/ { keep("ia", val($0)); next }
       /^\*\*Act performer:\*\*/ { keep("pf", val($0)); next }
       /^\*\*Reversible:\*\*/ { x = val($0); if (x != "") v["rb"] = x; next }
@@ -288,10 +288,15 @@ td_corpus() {
   return 1
 }
 
-# td_ask <act literal or empty> <corpus kind> <plain binds, newline-separated> -> the predicate's answer in P_RC, P_L1, P_LATE
+# td_acted <verb>: the call that dates an act, as the transcript may hold it: this program's spelling, and the Go program's.
+td_acted() { printf '%s\n%s' "timed-decision.sh $1 $TD_DP" "ai-dlc decision $1 $TD_DP"; }
+
+# td_ask <act literals, one per line, or empty> <corpus kind> <plain binds, newline-separated> -> the predicate's answer in P_RC, P_L1, P_LATE
 td_ask() {
   local acted="$1" want="$2" plain="$3" pred="$TD_SELF/validate-steering-budget.sh" l out f
   P_RC=3; P_L1=""; P_LATE=""; TD_AQ="$acted"; TD_WQ="$want"
+  # The blocks and the failed calls stay those of the last question that named the acts.
+  [ -z "$acted" ] || { P_BLOCKS=""; P_FAILS=""; }
   [ -f "$pred" ] || { TD_WHY="validate-steering-budget.sh is not beside this script"; return 1; }
   # A reply in a history that cannot be read is not a reply that was never sent.
   for f in "$TD_ROOT/_bmad-output/operator-requests-history.md" \
@@ -299,7 +304,7 @@ td_ask() {
     [ ! -e "$f" ] || td_readable "$f" || { TD_WHY="$f cannot be read"; return 1; }
   done
   td_corpus "$want" || return 1
-  set -- "$TD_CF" "$TD_CV" --timed-proceed "$TD_DP"
+  set -- "$TD_CF" "$TD_CV" --timed-proceed "$TD_DP" --facts
   # The bound only spares old transcripts, and must never hide the id's FIRST block: a reply to that one ends the id.
   # `**Proceeds at:**` moves when the block is shown again, so the bound is the filing time in the entry's header, less a
   # week in case the header was written again. A header with no time gives no bound, and the whole directory is read.
@@ -308,13 +313,17 @@ td_ask() {
   fi
   while IFS= read -r l; do [ -z "$l" ] || set -- "$@" --binds "$l"; done <<<"$plain"
   while IFS= read -r l; do [ -z "$l" ] || set -- "$@" --binds-badged "$l"; done <<<"$TD_BIND$TD_ALSO"
-  [ -z "$acted" ] || set -- "$@" --acted-path "$acted"
+  while IFS= read -r l; do [ -z "$l" ] || set -- "$@" --acted-path "$l"; done <<<"$acted"
   while IFS= read -r f; do [ -n "$f" ] && [ -f "$f" ] && set -- "$@" --pending "$f"; done <<<"$TD_PEND"
   # The answer is stdout; the predicate reports its corpus and its usage errors on stderr.
   out="$(bash "$pred" "$@" 2>/dev/null)"; P_RC=$?
   while IFS= read -r l; do
     [ -n "$P_L1" ] || P_L1="$l"
-    case "$l" in "LATE-OPERATOR-RECORD "*) P_LATE="${l#LATE-OPERATOR-RECORD }" ;; esac
+    case "$l" in
+      "LATE-OPERATOR-RECORD "*) P_LATE="${l#LATE-OPERATOR-RECORD }" ;;
+      "BLOCK "*) [ -z "$acted" ] || P_BLOCKS="$P_BLOCKS${l#BLOCK }"$'\n' ;;
+      "FAILED-CALL "*) [ -z "$acted" ] || P_FAILS="$P_FAILS${l#FAILED-CALL }"$'\n' ;;
+    esac
   done <<<"$out"
   case "$P_RC:$P_L1" in
     0:"MATCH "*) return 0 ;;
@@ -549,9 +558,21 @@ td_advise() {
 # the hooks recorded, which also holds an answer the transcript corpus no longer shows. Either way the way on is a new id.
 td_before() {
   local a
-  a="$(td_history "$TD_DP" "" "${1:-}" newest)" || return 1
-  td_out "TIMED-ANSWERED ${a%%$'\n'*}"
-  case "$a" in *$'\n'*) printf '%s\n' "${a#*$'\n'}" ;; esac
+  a="$(td_history "$TD_DP" "" "${1:-}" newest)" && a="$(td_history "$TD_DP" "" "" newest)" || return 1
+  td_say "$a"
+}
+
+# td_say <td_history's newest>: the reply as the answer, and a line after it where a call of this decision's act came before it.
+td_say() {
+  local hd="${1%%$'\n'*}" act
+  td_out "TIMED-ANSWERED $hd"
+  case "$1" in *$'\n'*) printf '%s\n' "${1#*$'\n'}" ;; esac
+  while read -r _ act; do
+    [ -n "$act" ] && [ "$act" != - ] || continue
+    if ! [[ "${act:0:19}" > "${hd:0:19}" ]]; then
+      echo "ACT-BEFORE-REPLY $act a call that proceeds on $TD_DP came before this reply: where something was done on it that the reply does not want, undo it"; return 0
+    fi
+  done <<<"$P_BLOCKS"
 }
 
 # td_answered: the predicate refused because the operator spoke. A typed reply the hook tagged with this id is the answer.
@@ -560,18 +581,66 @@ td_answered() {
   ts="${ts# }"; ts="${ts%% *}"
   if td_epoch "$ts"; then td_iso $((TD_E - 300)); ts="$TD_I"; else ts=""; fi
   a="$(td_history "$TD_DP" "$ts" "" newest)" || return 1
-  td_out "TIMED-ANSWERED ${a%%$'\n'*}"
-  case "$a" in *$'\n'*) printf '%s\n' "${a#*$'\n'}" ;; esac
+  td_say "$a"
+}
+
+# td_early: the predicate refused on a time, before it looked at what the operator said. 4: a reply was recorded for this
+# decision after its block and before any act of the lead's; the newest reply is printed. 2: an act came before every
+# reply; the refusal stands and names the reply. 1: neither.
+td_early() {
+  local shown act again="" until over="" a
+  case "$P_L1" in NOMATCH-EARLY*|NOMATCH-ACTED-EARLY*) ;; *) return 1 ;; esac
+  while read -r shown act; do
+    [ -n "$shown" ] || continue
+    until="$again"
+    if [ "$act" != - ]; then
+      if [ -z "$over" ] && a="$(td_history "$TD_DP" "$act" "$again" newest)"; then
+        over="$P_L1 -- an act of this decision at $act came before the operator's reply (${a%%$'\n'*}), so the reply does not release it: quote the reply, or put the decision again under a new DP id"
+      fi
+      until="$act"
+    fi
+    if a="$(td_history "$TD_DP" "$shown" "$until" newest)" && a="$(td_history "$TD_DP" "$shown" "" newest)"; then
+      td_say "$a"; return 4
+    fi
+    again="$shown"
+  done <<<"$P_BLOCKS"
+  [ -n "$over" ] || return 1
+  td_out "$over"; return 2
+}
+
+# td_again: the call that wrote the newest **Proceeded:** line is known to have failed, and every act that did not fail is
+# later than the line, whichever time the block was put up. The line was written between a failed call and its result; a
+# call that is in no transcript, or whose end is not, may have done its work, so it leaves the decision spent. So does a
+# line whose time is not in the one form that proceed writes.
+td_again() {
+  local wrote act from to
+  td_epoch "$E_PR" || return 1
+  wrote="$TD_E"; td_iso "$wrote"
+  [ "$TD_I" = "$E_PR" ] || return 1
+  [ -n "$P_BLOCKS" ] || return 1
+  while read -r _ act; do
+    [ -n "$act" ] && [ "$act" != - ] || continue
+    td_epoch "$act" && [ "$TD_E" -gt "$wrote" ] || return 1
+  done <<<"$P_BLOCKS"
+  while read -r from to; do
+    td_epoch "$from" && [ "$TD_E" -le "$wrote" ] || continue
+    td_epoch "$to" && [ "$TD_E" -ge "$wrote" ] && return 0
+  done <<<"$P_FAILS"
+  return 1
 }
 
 td_nomatch() {
-  local u b also
+  local u b also rc
+  td_early; rc=$?
+  [ "$rc" = 1 ] || return "$rc"
   case "$P_L1" in NOMATCH-UNBOUND*)
     # The reply may name an option the badge is not on. Asked without the binding, only a reply counts: no MATCH does.
     u="$P_L1"; b="$TD_BIND"; also="$TD_ALSO"; TD_BIND=""; TD_ALSO=""
     td_ask "$TD_AQ" "$TD_WQ" "" || P_L1=""
     TD_BIND="$b"; TD_ALSO="$also"
     case "$P_L1" in NOMATCH-OPERATOR-SPOKE*) td_answered && return 4 ;; esac
+    td_early; rc=$?
+    [ "$rc" = 1 ] || return "$rc"
     P_L1="$u"; P_LATE="" ;;
   esac
   case "$P_L1" in
@@ -596,7 +665,7 @@ td_verify_core() {
     [ "$E_PF" = operator ] || verb=pre-act
   fi
   t0="$(date -u +%Y%m%d%H%M%S)"
-  td_ask "timed-decision.sh $verb $TD_DP" dir "$TD_PLAIN" || { td_unver "$TD_WHY"; return $?; }
+  td_ask "$(td_acted "$verb")" dir "$TD_PLAIN" || { td_unver "$TD_WHY"; return $?; }
   if [ "$P_RC" -ne 0 ]; then td_nomatch; rc=$?; return "$rc"; fi
   act="${P_L1##* }"; TD_ACT="$act"
   act="${act//[!0-9]/}"; act="${act:0:14}"
@@ -636,13 +705,20 @@ td_proceed() {
   if [ "$E_IRR" = 1 ] && [ "$E_PF" != operator ]; then
     td_out "TIMED-WRONG-MODE $TD_DP names an act that cannot be undone; run timed-decision.sh pre-act $TD_DP"; return 2
   fi
-  [ -z "$E_PR" ] || { td_out "TIMED-SPENT $TD_DP already proceeded at $E_PR"; return 2; }
+  if [ -n "$E_PR" ] && { [ "$TD_NREL" -eq 0 ] || [ "$*" = NONE ] || [ -n "$E_UB" ]; }; then
+    td_out "TIMED-SPENT $TD_DP already proceeded at $E_PR"; return 2
+  fi
   [ "$TD_NREL" -gt 0 ] || td_usage "proceed needs --release <KIND> <target>..., the literal on the block's (Recommended) line, or --release NONE for a decision no program reads"
   if [ "$*" != NONE ]; then TD_LIT=1; td_bind "$@" || return 2
   elif [ "$E_IRR" = 1 ] || [ -n "$E_SV" ]; then
     td_out "TIMED-UNBOUND the gate reads $TD_DP (an act that cannot be undone, or a value that ships), so --release NONE is refused; name its literal"; return 2
   fi
   [ "$E_IRR" = 0 ] || td_irr_binds
+  # Verify's question first: an act already dated too early makes verify refuse whatever is written here.
+  td_ask "$(td_acted proceed)" dir "$TD_PLAIN" || { td_unver "$TD_WHY"; return $?; }
+  if [ "$P_RC" -ne 0 ]; then td_nomatch; rc=$?; return "$rc"; fi
+  [ -z "$E_PR" ] || td_again || { td_out "TIMED-SPENT $TD_DP already proceeded at $E_PR"; return 2; }
+  # Then the stricter one, with no act: the operator's silence has to last until now.
   td_ask "" dir "$TD_PLAIN" || { td_unver "$TD_WHY"; return $?; }
   if [ "$P_RC" -ne 0 ]; then td_nomatch; rc=$?; return "$rc"; fi
   ! td_before || return 4
@@ -694,11 +770,15 @@ td_preact() {
   fi
   if [ "$TD_NREL" -gt 0 ]; then td_bind "$@" || return 2; fi
   td_irr_binds
-  td_ask "" file "$TD_PLAIN" || { td_unver "$TD_WHY"; return 2; }
-  if [ "$P_RC" -ne 0 ]; then
-    td_nomatch; [ $? -eq 4 ] && echo "The operator answered: act on those words, not on this decision."
-    return 2
-  fi
+  # What verify and arm will ask once the act is done, then the stricter question with no act.
+  for rc in dir file; do
+    if [ "$rc" = dir ]; then td_ask "$(td_acted pre-act)" dir "$TD_PLAIN"; else td_ask "" file "$TD_PLAIN"; fi \
+      || { td_unver "$TD_WHY"; return 2; }
+    if [ "$P_RC" -ne 0 ]; then
+      td_nomatch; [ $? -eq 4 ] && echo "The operator answered: act on those words, not on this decision."
+      return 2
+    fi
+  done
   if td_before; then echo "The operator answered: act on those words, not on this decision."; return 2; fi
   td_write "**Act check:** $TD_NOW MATCH${cmd:+ $cmd}" || { td_out "TIMED-INCOMPLETE **Act check:** could not be written to $E_FILE; the act is not released"; return 2; }
   td_out "$P_L1"

@@ -145,7 +145,8 @@ func (r *decRun) spentLine(e DecEntry) string {
 }
 
 // DecProceed is the verb the lead runs at the moment it proceeds. On a release it writes the Proceeded
-// line into the entry; that call, as the transcript holds it, dates the act for every later verify.
+// line into the entry; that call, as the transcript holds it, dates the act for every later verify. So it asks what
+// verify will ask before it writes, and it may be run again when the call that wrote the line is known to have failed.
 func DecProceed(w base.World, args []string) base.Result {
 	r, a, res, done := decStart(w, DecProceedVerb, args)
 	if done {
@@ -157,13 +158,14 @@ func DecProceed(w base.World, args []string) base.Result {
 	if !r.undo && r.e.Performer != "operator" {
 		return decRefuse("TIMED-WRONG-MODE " + r.id + " names an act that cannot be undone; run decision pre-act " + r.id).result(w)
 	}
-	if r.e.Proceeded != "" {
+	none := len(a.rel) == 1 && a.rel[0] == "NONE"
+	again := r.e.Proceeded != ""
+	if again && (!a.hasRel || none || r.e.Unbound != "") {
 		return decRefuse(r.spentLine(r.e)).result(w)
 	}
 	if !a.hasRel {
 		return decUsage(w, DecProceedVerb, "proceed needs --release <KIND> <target>..., the literal on the block's (Recommended) line, or --release NONE for a decision no program reads")
 	}
-	none := len(a.rel) == 1 && a.rel[0] == "NONE"
 	if !none {
 		if ans, usage, ok := r.bind(a.rel, true); !ok {
 			if usage != "" {
@@ -177,6 +179,17 @@ func DecProceed(w base.World, args []string) base.Result {
 	if !r.undo {
 		r.cannotUndoBinds()
 	}
+	// Verify's question first: an act already dated too early makes verify refuse whatever is written here.
+	if !r.ask(decActedTexts("proceed", r.id), "dir", true) {
+		return r.unver(r.why).result(w)
+	}
+	if !r.matched {
+		return r.nomatch().result(w)
+	}
+	if again && !(decCallFailed(r.failed, r.e.Proceeded) && decActsAfter(r.blocks, r.e.Proceeded)) {
+		return decRefuse(r.spentLine(r.e)).result(w)
+	}
+	// Then the stricter one, with no act: the operator's silence has to last until now.
 	if !r.ask(nil, "dir", true) {
 		return r.unver(r.why).result(w)
 	}
@@ -194,7 +207,7 @@ func DecProceed(w base.World, args []string) base.Result {
 		switch {
 		case e.Reversed != "":
 			return decSettled{"TIMED-REVERSED " + r.id + " was reversed and releases nothing again; only the operator's own words do"}
-		case e.Proceeded != "":
+		case e.Proceeded != r.e.Proceeded:
 			return decSettled{r.spentLine(e)}
 		case e.Unbound != "":
 			return decSettled{"TIMED-UNBOUND " + r.id + " was marked **Unbound:** while this call ran"}
@@ -207,7 +220,8 @@ func DecProceed(w base.World, args []string) base.Result {
 	return decAnswer{Outcome: DecReleased, Line: r.l1}.result(w)
 }
 
-// DecVerify is the verb a reader at a gate asks. It answers for one record and changes nothing.
+// DecVerify is the verb a reader at a gate asks. It answers for one record and changes nothing. With no --release it
+// releases nothing: it only says whether the operator replied, which needs no record and no literal.
 func DecVerify(w base.World, args []string) base.Result {
 	r, a, res, done := decStart(w, DecVerifyVerb, args)
 	if done {
@@ -220,7 +234,14 @@ func DecVerify(w base.World, args []string) base.Result {
 		return ans.result(w)
 	}
 	if !a.hasRel {
-		return decUsage(w, DecVerifyVerb, "verify needs --release <KIND> <target>...")
+		if ans, ok := r.replied(); ok {
+			return ans.result(w)
+		}
+		// Words that name no decision may answer this one: the lead reads them, as after a release.
+		if n := decAdvise(r.hists, r.late); n != "" {
+			fmt.Fprintln(w.Stdout, n)
+		}
+		return decUsage(w, DecVerifyVerb, "no reply tagged to "+r.id+" is recorded, and to release a record verify needs --release <KIND> <target>...")
 	}
 	if r.e.Unbound != "" {
 		return decRefuse("TIMED-UNBOUND " + r.id + " proceeded with --release NONE and releases no record; put a new decision whose (Recommended) line carries: " + strings.Join(a.rel, " ")).result(w)
@@ -275,15 +296,21 @@ func (r *decRun) preActCheck(a decArgs) (ans decAnswer, usage string, ok bool) {
 		}
 	}
 	r.cannotUndoBinds()
-	if !r.ask(nil, "file", true) {
-		return r.unver(r.why), "", false
-	}
-	if !r.matched {
-		ans := r.nomatch()
-		if ans.Outcome == DecAnswered {
-			ans.More = append(ans.More, decAnsweredHint)
+	// What verify and arm will ask once the act is done, then the stricter question with no act.
+	for _, q := range []struct {
+		acted []string
+		want  string
+	}{{decActedTexts("pre-act", r.id), "dir"}, {nil, "file"}} {
+		if !r.ask(q.acted, q.want, true) {
+			return r.unver(r.why), "", false
 		}
-		return ans, "", false
+		if !r.matched {
+			ans := r.nomatch()
+			if ans.Outcome == DecAnswered {
+				ans.More = append(ans.More, decAnsweredHint)
+			}
+			return ans, "", false
+		}
 	}
 	if ans, answered := r.before(""); answered {
 		ans.More = append(ans.More, decAnsweredHint)
@@ -478,7 +505,7 @@ func init() {
 	base.Register(base.Verb{Name: DecProceedVerb, Run: DecProceed,
 		Usage: "DP-<s>-<n> --release <KIND> <target>... | --release NONE " + corpus})
 	base.Register(base.Verb{Name: DecVerifyVerb, Run: DecVerify,
-		Usage: "DP-<s>-<n> --release <KIND> <target>... " + corpus + " [--also <literal>]... [--closed]"})
+		Usage: "DP-<s>-<n> [--release <KIND> <target>...] " + corpus + " [--also <literal>]... [--closed]; with no --release it says whether the operator replied, and releases nothing"})
 	base.Register(base.Verb{Name: DecPreActVerb, Run: DecPreAct,
 		Usage: "DP-<s>-<n> [--release <KIND> <target>...] [--pending <file>]... [-- '<command>']"})
 	base.Register(base.Verb{Name: DecArmVerb, Run: DecArm,

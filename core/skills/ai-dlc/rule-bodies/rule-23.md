@@ -50,7 +50,8 @@ as a protected read any `ctx_*` code or command naming the `ai-dlc look` verbs. 
 SET's source of record is `scripts/ai-dlc/go/internal/record/protected_decide.go`,
 read by that check and the read-intent guard in
 the `recover-gate` check, extended per project by
-`extensions/protected-paths.json`. A directory or glob that spans
+`extensions/protected-paths.json` and by the place that `story_file.stories_dir` declares in
+`.claude/schemas/sprint-status.json`. A directory or glob that spans
 one of those files is blocked too. Archives and the planning corpus (`prd.md`,
 `product-brief.md`, `carry-over-backlog.md`) are deliberately NOT protected —
 offload them freely.

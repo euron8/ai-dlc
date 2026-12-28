@@ -415,6 +415,23 @@ func TestLookCitesMalformedSet(t *testing.T) {
 	}
 }
 
+// A story in the declared place is withheld, in any letter case, and the file beside it is shown.
+func TestLookCitesStoriesPlace(t *testing.T) {
+	s := sceneNew(t, basetest.Installed())
+	s.put("s3/a.md", "one\n")
+	s.put("work/s3/a.md", "one\n")
+	s.put("docs/s3/a.md", "one\n")
+	for dir, held := range map[string]string{"S{sprint}": "s3/a.md", "Work/s{sprint}": "work/s3/a.md"} {
+		s.put(".claude/schemas/sprint-status.json", `{"story_file":{"stories_dir":"`+dir+`","stories_dir_sprint_placeholder":"{sprint}"}}`)
+		for _, file := range []string{"s3/a.md", "work/s3/a.md", "docs/s3/a.md"} {
+			out, _ := s.run(0, LookCitesVerb, "--cite", file+":1")
+			if shown := file != held; strings.Contains(out, "1: one") != shown || strings.Contains(out, file+":1 protected") == shown {
+				t.Errorf("%s: %s: %s", dir, file, out)
+			}
+		}
+	}
+}
+
 // Must-not 3, 9, 10: a pass over two directories: every count stands before the detail, the next page goes on
 // where the first ended, and the directory asked for by name is the one read.
 func TestLookRoundPages(t *testing.T) {

@@ -193,6 +193,34 @@ func TestTimedLocalZone(t *testing.T) {
 	}
 }
 
+// What the scan saw beside its answer: each block with the first act that did not fail before the next one, and each
+// failed act with the time of its result.
+func TestTimedFacts(t *testing.T) {
+	again := said(600, "m2", posted(dp, "01:40", optA, optB))
+	for _, c := range []struct {
+		name           string
+		lines          []any
+		blocks, failed string
+	}{
+		{"no act", []any{theBlock}, at(0) + " -", ""},
+		{"an act", []any{theBlock, write(300, "w0", actedLit), write(400, "w1", actedLit)}, at(0) + " " + at(300), ""},
+		{"an act before the block put up again", []any{theBlock, write(300, "w0", actedLit), again}, at(600) + " -|" + at(0) + " " + at(300), ""},
+		{"an act after it", []any{theBlock, again, write(700, "w0", actedLit)}, at(600) + " " + at(700) + "|" + at(0) + " -", ""},
+		{"a failed act, then a good one", []any{theBlock, write(300, "w0", actedLit), userBlocks(310, toolError("w0", "refused")), write(400, "w1", actedLit), userBlocks(410, toolResult("w1", "ok"))},
+			at(0) + " " + at(400), at(300) + " " + at(310)},
+		{"a failed act whose result has no time", []any{theBlock, write(300, "w0", actedLit), userBlocks(310, toolError("w0", "refused")).with("timestamp", "soon")}, at(0) + " -", ""},
+	} {
+		a := runTimed(t, timedCase{lines: c.lines, pending: thePend})
+		short := strings.NewReplacer(".000Z", "Z")
+		if got := strings.Join(a.Blocks, "|"); got != short.Replace(c.blocks) {
+			t.Errorf("%s: blocks %q, want %q", c.name, got, short.Replace(c.blocks))
+		}
+		if got := strings.Join(a.Failed, "|"); got != short.Replace(c.failed) {
+			t.Errorf("%s: failed %q, want %q", c.name, got, short.Replace(c.failed))
+		}
+	}
+}
+
 func TestTimedOperatorRecords(t *testing.T) {
 	spoke := func(s int) string { return TimedOperatorSpoke + " " + at(s) }
 	again := said(600, "m2", posted(dp, "01:40", optA, optB))

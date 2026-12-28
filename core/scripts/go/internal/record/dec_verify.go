@@ -141,6 +141,8 @@ type decRun struct {
 	l1      string
 	late    string
 	why     string
+	blocks  []string // of the last question that named the acts: each time the block was put up, the newest first, and the first act after it
+	failed  []string // of the same question: each act that failed, and when its result came
 }
 
 func decRefuse(line string, more ...string) decAnswer {
@@ -363,6 +365,9 @@ func (r *decRun) corpus(want string) (flag, val string, err error) {
 // reason in r.why, when the question could not be asked.
 func (r *decRun) ask(acted []string, want string, bound bool) bool {
 	r.matched, r.l1, r.late, r.acted, r.want = false, "", "", acted, want
+	if len(acted) > 0 {
+		r.blocks, r.failed = nil, nil
+	}
 	if err := r.loadHists(); err != nil {
 		r.why = err.Error()
 		return false
@@ -402,6 +407,9 @@ func (r *decRun) ask(acted []string, want string, bound bool) bool {
 	}
 	res := base.Call(r.w, DecSteeringVerb, args...)
 	r.l1, r.late = res.Values["answer"], res.Values["late"]
+	if len(acted) > 0 {
+		r.blocks, r.failed = splitLines([]byte(res.Values["blocks"])), splitLines([]byte(res.Values["failed"]))
+	}
 	// The operator may have replied while the question was out: what is decided next is decided on the
 	// histories as they stand now.
 	r.histsOK = false
@@ -449,22 +457,70 @@ func (r *decRun) spoke() (decAnswer, bool) {
 		}
 	}
 	if got := decHistory(r.hists, r.id, from, "", true); len(got) == 1 {
-		return decAnsweredBy(got[0]), true
+		return r.answeredBy(got[0]), true
 	}
 	return decAnswer{}, false
 }
 
-// before: the operator answered this decision before the act (or at any time, with no act).
+// answeredBy is the reply as the answer. Where a call of this decision's act came before it, a line after the reply says
+// so: a reply that wants the opposite does not undo what was done.
+func (r *decRun) answeredBy(rep decReply) decAnswer {
+	a := decAnsweredBy(rep)
+	for _, b := range r.blocks {
+		_, act, _ := strings.Cut(b, " ")
+		if act != "" && act != "-" && decCut(act, 19) <= decCut(decFirstWord(rep.Heading), 19) {
+			a.More = append(a.More, "ACT-BEFORE-REPLY "+act+" a call that proceeds on "+r.id+" came before this reply: where something was done on it that the reply does not want, undo it")
+			break
+		}
+	}
+	return a
+}
+
+// before: the operator answered this decision before the act (or at any time, with no act). The newest reply is given.
 func (r *decRun) before(act string) (decAnswer, bool) {
-	if got := decHistory(r.hists, r.id, "", act, true); len(got) == 1 {
-		return decAnsweredBy(got[0]), true
+	if len(decHistory(r.hists, r.id, "", act, true)) == 1 {
+		if got := decHistory(r.hists, r.id, "", "", true); len(got) == 1 {
+			return r.answeredBy(got[0]), true
+		}
 	}
 	return decAnswer{}, false
+}
+
+// early: the steering check refused on a time, before it looked at what the operator said. A reply recorded for this
+// decision after its block and before any act of the lead's makes it answered, whatever the time, and the newest reply is
+// the one that is given: the operator may have changed the first. An act that came before every reply was taken without
+// the operator's word: the refusal stands, and names the reply.
+func (r *decRun) early() (decAnswer, bool) {
+	if !strings.HasPrefix(r.l1, "NOMATCH-EARLY") && !strings.HasPrefix(r.l1, "NOMATCH-ACTED-EARLY") {
+		return decAnswer{}, false
+	}
+	again, over := "", ""
+	for _, b := range r.blocks {
+		shown, act, _ := strings.Cut(b, " ")
+		until := again
+		if act != "" && act != "-" {
+			if got := decHistory(r.hists, r.id, act, again, true); over == "" && len(got) == 1 {
+				over = r.l1 + " -- an act of this decision at " + act + " came before the operator's reply (" + got[0].Heading +
+					"), so the reply does not release it: quote the reply, or put the decision again under a new DP id"
+			}
+			until = act
+		}
+		if shown != "" && len(decHistory(r.hists, r.id, shown, until, true)) == 1 {
+			if got := decHistory(r.hists, r.id, shown, "", true); len(got) == 1 {
+				return r.answeredBy(got[0]), true
+			}
+		}
+		again = shown
+	}
+	return decRefuse(over), over != ""
 }
 
 // nomatch turns the steering check's refusal into the answer.
 func (r *decRun) nomatch() decAnswer {
 	const spoke, unbound = "NOMATCH-OPERATOR-SPOKE", "NOMATCH-UNBOUND"
+	if a, ok := r.early(); ok {
+		return a
+	}
 	if strings.HasPrefix(r.l1, unbound) {
 		// The reply may name an option the badge is not on. Asked without the binding, only a reply
 		// counts: no match does.
@@ -476,6 +532,9 @@ func (r *decRun) nomatch() decAnswer {
 			if a, ok := r.spoke(); ok {
 				return a
 			}
+		}
+		if a, ok := r.early(); ok {
+			return a
 		}
 		r.l1, r.late, r.matched = first, "", false
 	}
@@ -499,15 +558,32 @@ func decActedTexts(verb, id string) []string {
 	return []string{"timed-decision" + ".sh " + verb + " " + id, "ai-dlc decision " + verb + " " + id}
 }
 
+// actVerb is the verb that this decision's act is run with.
+func (r *decRun) actVerb() string {
+	if !r.undo && r.e.Performer != "operator" {
+		return "pre-act"
+	}
+	return "proceed"
+}
+
+// replied answers whether the operator replied, for a decision that no record need name yet: ok false says that no reply
+// is recorded and that the window has passed in silence. It never releases.
+func (r *decRun) replied() (decAnswer, bool) {
+	if !r.ask(decActedTexts(r.actVerb(), r.id), "dir", false) {
+		return r.unver(r.why), true
+	}
+	if !r.matched {
+		return r.nomatch(), true
+	}
+	return r.before("")
+}
+
 // verifyCore answers for a loaded, bound decision. The act must be dated from the transcript, by a call
 // made before this check started.
 func (r *decRun) verifyCore() decAnswer {
-	verb := "proceed"
+	verb := r.actVerb()
 	if !r.undo {
 		r.cannotUndoBinds()
-		if r.e.Performer != "operator" {
-			verb = "pre-act"
-		}
 	}
 	started := r.w.Now().UTC().Format("20060102150405")
 	if !r.ask(decActedTexts(verb, r.id), "dir", true) {

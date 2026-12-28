@@ -52,6 +52,9 @@ func (g *lookGuard) add(w base.World) {
 	for _, p := range set.Patterns {
 		low.Patterns = append(low.Patterns, base.LowerASCII(p))
 	}
+	for _, p := range set.Rooted {
+		low.Rooted = append(low.Rooted, base.LowerASCII(p))
+	}
 	for _, p := range set.Excludes {
 		low.Excludes = append(low.Excludes, base.LowerASCII(p))
 	}
