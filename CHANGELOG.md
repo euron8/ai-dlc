@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1487.0] - 2026-12-28
+
+### The shell update engine reads a damaged typed reply with the history reader of the release that it installs (BL-1541)
+
+- A damaged reply to a timed decision of an update could still answer the question in the shell engine when its recorded entry had a second fault, such as a length that is too small or a second body. It now answers nothing, and you are asked again, as in the Go updater.
+- The shell engine no longer asks once more when the damage is in another decision's typed reply under the same heading, or in an earlier entry.
+- When the `timed-decision.sh` of the release that is installed is missing or cannot list the replies, no typed reply is taken: you are asked again, and `NOTE reply-not-read` says why.
+- No such reply is on record. An undamaged reply is read as before.
+
 ## [0.1486.0] - 2026-12-28
 
 ### The update's own tests apply the same update fewer times still (BL-1526)

@@ -7329,41 +7329,6 @@ Provenance: batch 286, cluster REPOGAPS, by ai-dlc-db; id allocated by lead ai-d
 
 verify: manual
 
-## BL-1541 — the shell update engine takes a typed reply with a damaged byte after its verb, and the Go updater refuses it
-
-Filed 2026-12-28 (batch 286), from the byte comparison of BL-1530's readers. DEFECT. Owner: `ra_recorded` in `core/skills/ai-dlc-update/reconcile/apply.sh`; the Go reader is `applyTimedReply` in `core/scripts/go/internal/update/apply_answers_decide.go`.
-
-A reply typed to a timed decision of an update decides when its one line opens with a verb such as `Keep` or `Delete`. The two engines read that line differently in three of the cells that were run, each with the decision's own program replaced by a stand-in:
-
-| Reply | Locale | Shell engine | Go updater |
-|---|---|---|---|
-| `Keep`, a space, an invalid UTF-8 byte | C | takes `Keep` | refuses, asks again |
-| `Keep` with a NUL directly after it | C | takes `Keep` | refuses, asks again |
-| `Keep` with a NUL directly after it | UTF-8 | takes `Keep` | refuses, asks again |
-
-Under C the shell's tools pass an invalid byte. A NUL is lost before the engine sees the reply: `timed-decision.sh` reads the history with awk, and the awk of macOS ends a line at a NUL, so `Keep<NUL> not, delete it` was handed over as `Keep` under every locale. The Go refused a reply that is not valid UTF-8, and a verb with a NUL in it is no verb. They agreed on an invalid byte joined to the verb (both refuse), on a NUL after a space (both take the verb), and on the invalid byte after a space under a UTF-8 locale (both refuse). No real reply with such a byte is on record.
-
-The refusal is the safer answer: it costs one more question, and the same reader takes `Delete`.
-
-Goal, one done condition: both engines give the same answer to each of the cells above, and a reply that is damaged releases nothing.
-
-Work list:
-
-1. DONE. The shell engine refuses a reply that holds a NUL or is not valid UTF-8, under every locale. It reads the reply's entry again in the recorded history, up to the closing fence after its count, where the bytes are whole. `timed-decision.sh` is not changed.
-2. DONE. `applyTimedReply` refuses a reply that holds a NUL anywhere. It took one after a space.
-3. OPEN. The shell engine still takes a damaged reply whose recorded entry has a second fault, where the Go refuses it (by reading). Either the entry's count is too small and the reply repeats an earlier entry whole, or a second fenced body follows the reply's own; the damage stands after that inner closing fence, where the check ends. Checking on to the next dated heading closes both and was tried, not built: by reading, it also refuses a whole reply where the rest of the file after its closing fence is zeros, which the Go takes.
-
-`TestApplyEnginesTakeTheSameReply` gives 29 recorded histories to both engines, each through its own reader of the history, the shell under C and under UTF-8.
-
-Limits: the shell engine is stricter than the Go in four cases, and asks once more where the Go takes the reply: the reply's heading holds a NUL; another entry with the same heading is damaged, as with two answers of one prompt; the reply repeats a damaged earlier entry whole; or the reply's count is too large and a later entry is damaged. What `timed-decision.sh` and `decision verify` make of a NUL elsewhere in these files is BL-1542.
-
-Step: n/a
-
-Provenance: batch 286, cluster UPDATEGAPS, by ai-dlc-55; id allocated by lead ai-dlc-manager.
-
-verify: manual
-**PARTIAL (v0.1483.0).** Batch 286, cluster REPLYBYTE. Items 1 and 2 are built. Item 3 is open.
-
 ## BL-1542 — a timed decision is released though the operator's "stop", or the line that reverses it, stands in a file with a NUL
 
 **PARTIAL (v0.1485.0).** Batch 286, cluster NULREPLY. Work items 1 to 3 are built, in the readers, by the lead's decision of 2026-12-28 on item 1: no Go program on the list below releases a decision on either input any more. The entry stays open for item 4.
