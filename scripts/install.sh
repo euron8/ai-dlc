@@ -97,9 +97,9 @@ if ! ai_dlc_below="$(git -C "$PROJECT_ROOT" rev-parse --show-prefix 2>/dev/null)
   up="$PROJECT_PHYS"
   while ! [ -e "$up/.git" ] && ! [ -L "$up/.git" ] && [ "$up" != / ]; do up="$(dirname "$up")"; done
   if [ -e "$up/.git" ] || [ -L "$up/.git" ]; then
-    echo "Error: git cannot read the repository at $up, so install.sh cannot tell whether the project is at its top:"
+    echo "Error: git cannot read the repository at $up, so ${0##*/} cannot tell whether the project is at its top:"
     git -C "$PROJECT_ROOT" rev-parse --show-prefix 2>&1 || :
-    echo "Put that right and run install.sh again. Nothing was written to $PROJECT_ROOT."
+    echo "Put that right and run ${0##*/} again. Nothing was written to $PROJECT_ROOT."
     exit 1
   fi
 fi
