@@ -242,8 +242,8 @@ func reportRendered(f reportFacts) ReportRegion {
 		return reportCell{r.Bucket, r.Project, "  <- " + base.ShownName(r.Template)}, true
 	}), said(f.Templates.Unjudged...)...), name, why, p.only(name))
 
-	p.head("relocation", "Scripts relocation (scripts/ → scripts/ai-dlc/; +consumer-edited = a local adaptation apply will discard — confirm "+
-		"the push-candidate ledger before apply):")
+	p.head("relocation", "Scripts relocation (scripts/ → scripts/ai-dlc/; +consumer-edited = the file at the old place is neither release's copy. "+
+		"Apply leaves the old file, and the pipeline runs the release's script instead. An adaptation belongs in the push-candidate ledger):")
 	files(func(r ClassifyFile) bool { return strings.HasPrefix(r.Bucket, ClassifyRelocateMove) }, true)
 
 	p.head("hooks", "Hook registration (every shipped ai-dlc hook is wired in .claude/settings.json — a present-but-unregistered hook never fires):")

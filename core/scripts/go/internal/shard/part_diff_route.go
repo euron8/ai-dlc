@@ -10,11 +10,6 @@ import (
 // partRouteFindingsVerb reads the prior review's findings. It belongs to a higher package, so it is called by name.
 const partRouteFindingsVerb = "check carried-findings"
 
-var (
-	partRouteFindingsProgram = "validate-carried-findings" + ".sh"
-	partRouteProgram         = "partition-review-diff" + ".sh"
-)
-
 // partRoutePrior is what a prior review and the rework since it say.
 type partRoutePrior struct {
 	wt        string
@@ -64,7 +59,7 @@ func partRouteRead(w base.World, worktree, prior, sha, captures string) (p partR
 		if why == "" {
 			why = partDiffFirstLine(got.Printed)
 		}
-		return p, partRouteFull("%s --classes %s exited non-zero: %s", partRouteFindingsProgram, prior, why)
+		return p, partRouteFull("%s --classes %s exited non-zero: %s", partRouteFindingsVerb, prior, why)
 	}
 	p.classes = got.Values["classes"]
 	if p.findings = partRouteFindings(p.classes); len(p.findings) == 0 {
@@ -108,7 +103,7 @@ func partRouteSetup(w base.World, worktree string) (wt string, roots []string, f
 	}
 	roots, err := base.ArtifactScanRoots(w, wt, "")
 	if err != nil || partDiffFilled(roots) == 0 {
-		return "", nil, partDiffRootsProgram + " --scan-roots --root " + wt + " printed no scan root"
+		return "", nil, "the scan roots of " + wt + " could not be read, or there is none"
 	}
 	return wt, roots, ""
 }
@@ -207,7 +202,7 @@ func partRouteFrozen(w base.World, worktree, sha, captures string) (wt string, r
 // stand.
 func PartGate1Rerun(w base.World, worktree, from, sha, captures string) PartRouteAnswer {
 	if worktree == "" || from == "" || sha == "" {
-		return partRouteRefuse("usage: %s --gate1-rerun <worktree> <base> <frozen-sha> [--exclude-captures <file>]", partRouteProgram)
+		return partRouteRefuse("usage: whether gate 1 runs again needs a worktree, a base and a frozen sha")
 	}
 	wt, roots, cited, no := partRouteFrozen(w, worktree, sha, captures)
 	if no.Word != "" {
@@ -313,7 +308,7 @@ func partRouteBlob(w base.World, wt, at, p string) (data []byte, there, ok bool)
 // The word is ROUTE, FULL or REFUSED (a bad argument). story is relative to the worktree's top.
 func PartRouteG3(w base.World, worktree, goSha, g3Sha, sha, story, captures string) PartRouteAnswer {
 	if worktree == "" || goSha == "" || g3Sha == "" || sha == "" || story == "" {
-		return partRouteRefuse("usage: %s --route-g3 <worktree> <go-sha> <g3-sha> <frozen-sha> <story file> [--exclude-captures <file>]", partRouteProgram)
+		return partRouteRefuse("usage: whether gate 2 stands needs a worktree, the sha QA passed, the sha gate 3 judged, a frozen sha and a story file")
 	}
 	wt, roots, cited, no := partRouteFrozen(w, worktree, sha, captures)
 	if no.Word != "" {

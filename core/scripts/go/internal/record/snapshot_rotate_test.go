@@ -277,6 +277,11 @@ func TestSnapshotRotateApply(t *testing.T) {
 	if got, want := f.get(f.archive), snapshotRotateArchiveHeading+snapshotRotateMoved(2, snapshotRotateEntries(1, 2)); got != want {
 		t.Errorf("archive %q, want %q", got, want)
 	}
+	for _, says := range []string{"rotated out of `pipeline-snapshot-history.md` by\n`scripts/ai-dlc/go/ai-dlc snapshot rotate`,", "Check 35\n(`ai-dlc check snapshot-conservation`) reads"} {
+		if !strings.Contains(f.get(f.archive), says) {
+			t.Errorf("a new archive does not say %q", says)
+		}
+	}
 	if st, _ := os.Stat(f.history); st.Mode().Perm() != 0o640 {
 		t.Errorf("history mode %v", st.Mode())
 	}

@@ -223,6 +223,8 @@ func (d *leadDesk) stamp(ask leadStampAsk) (*leadRelease, error) {
 			return nil, err
 		}
 	}
+	// The precheck names, "on" and "accept-absent" are files that earlier releases of this program, or its shell
+	// forerunner, left in a directory of this name; nothing writes them now.
 	if err := d.remove(r.Dir, "on", "accept-absent", "precheck.log", "precheck.rc", "precheck.start", "precheck.end", leadPushLog, leadPushRC); err != nil {
 		return nil, err
 	}

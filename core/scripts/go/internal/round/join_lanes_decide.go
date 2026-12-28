@@ -365,7 +365,7 @@ func joinLaneReport(in joinLaneIn) (out joinLaneOut) {
 			}
 			n++
 		}
-		edges = fmt.Sprintf("files, by edit set and %d MOVED-CITE edge(s) from %s", n, "serial-remediation-worklist"+".s"+"h")
+		edges = fmt.Sprintf("files, by edit set and %d MOVED-CITE edge(s) from %s", n, JoinWorklistVerb)
 	}
 
 	named := map[string][]string{} // an escalated entry's files; "" for an entry that names none

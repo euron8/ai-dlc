@@ -167,7 +167,7 @@ tests, and is no catalogue of what a script still in use lets through.
    or comparison program at a time.
 5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run.
 6. Name a base as `origin/main` or a sha, never as a local branch called `main`. A builder never pushes, and
-   moves its commit only when the lead says so, and never while a pre-check, matrix or reader of its own runs on it.
+   moves its commit only when the lead says so, and never while the lead's push, or a matrix or reader of its own, runs on it.
    After a move the unit's own tests run again.
 7. Clock times: `.claude/rules/operator-rulings.md`, "Reaching the operator".
 8. Every mutant, generated-input or comparison program that a session, hand or reviewer starts runs under a memory
@@ -195,6 +195,5 @@ that it was checked and naming any exception.
 
 Before READY, run `core/scripts/go/ai-dlc-release check enforcement-map` on the unit's tree until it exits 0.
 
-READY comes after the reader's verdict on the final tip, and the lead stamps at READY. The pre-check is the lead's
-(`ai-dlc-release release precheck`, which runs the push hook on the stamp): no builder, hand or reviewer runs the push
-hook. No pre-check is started on a commit that is known to be replaced, and one already running on it is stopped.
+READY comes after the reader's verdict on the final tip, and the lead stamps at READY. The push hook runs once, in the
+lead's push: no builder, hand or reviewer runs it. No push is started on a commit that is known to be replaced.

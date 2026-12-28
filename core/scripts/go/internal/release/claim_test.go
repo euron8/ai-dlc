@@ -3,6 +3,7 @@ package release
 import (
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -221,6 +222,27 @@ func TestClaimPushedTree(t *testing.T) {
 		t.Errorf("a file that is in no commit: %+v", r)
 	}
 	os.Remove(w.Root + "/left")
+	// Alone, it refuses an input that may never end; the file beside it is read.
+	ends, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	socket, other := os.NewFile(uintptr(ends[0]), "socket"), os.NewFile(uintptr(ends[1]), "other")
+	other.Close()
+	defer socket.Close()
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	held, ended := w, w
+	held.Stdin, ended.Stdin = socket, null
+	if r := ClaimPushedTree(held, nil); r.Exit != 2 || !strings.Contains(l.c.Stderr(), "was not read") {
+		t.Errorf("a socket: %+v", r)
+	}
+	if r := ClaimPushedTree(ended, nil); r.Exit != 0 || r.Status != "SKIP" {
+		t.Errorf("the null device: %+v", r)
+	}
 	// The one word `check` runs both rules, each with git's lines.
 	l.c.SetStdin([]byte(line(l.base)))
 	base.RunProgram(w, "ai-dlc-release", []string{"check"})

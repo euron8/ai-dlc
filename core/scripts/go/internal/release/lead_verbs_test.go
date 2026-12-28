@@ -2,6 +2,7 @@ package release
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,30 +61,30 @@ func TestLeadReleaseEndToEnd(t *testing.T) {
 	if err := os.WriteFile(common+"hook.exit", []byte("3"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if r := l.want(LeadPrecheck, 1, "P4"); r.Values["hook_exit"] != "3" || l.state("rel/precheck.rc") != "3\n" {
-		t.Errorf("a hook that refused: %+v, %q", r.Values, l.state("rel/precheck.rc"))
+	l.want(LeadVerifyPush, 1, "V1") // no push was made
+	red := l.want(LeadPush, 0, "").Values["line"]
+	l.shell(red)
+	if l.state("rel/push.rc") != "1\n" || !strings.Contains(l.state("rel/push.log"), "words\n") || l.git("ls-remote", "origin", "refs/heads/rel") != "" {
+		t.Errorf("a hook that refused: exit %q, %q", l.state("rel/push.rc"), l.state("rel/push.log"))
 	}
-	os.Remove(common + "hook.exit")
-	l.c.SetEnv("AI_DLC_PROJECT_ROOT", "/elsewhere")
-	l.want(LeadPrecheck, 0, "")
-	given, args, dir := seen("hook.lines"), seen("hook.args"), seen("hook.pwd")
-	if log := l.state("rel/precheck.log"); log != "root= dir=\nwords\n" || l.state("rel/precheck.rc") != "0\n" {
-		t.Errorf("the pre-check's record: %q, %q", log, l.state("rel/precheck.rc"))
-	}
-	if l.git("ls-remote", "origin", "refs/heads/rel") != "" {
-		t.Error("a pre-check pushed")
-	}
-
 	l.want(LeadVerifyPush, 1, "V1")
+	os.Remove(common + "hook.exit")
+	os.Remove(common + "hook.lines")
+
 	l.want(LeadMerge, 1, "M1")
 	line := l.want(LeadPush, 0, "").Values["line"]
 	if l.git("ls-remote", "origin", "refs/heads/rel") != "" {
 		t.Error("printing the push line pushed")
 	}
 	l.shell(line)
-	// What a real push gives the hook is what the pre-check gave it.
-	if seen("hook.lines") != given || seen("hook.args") != args || seen("hook.pwd") != dir || !strings.HasPrefix(given, stamp+" "+stamp+" refs/heads/rel 000") {
-		t.Errorf("a push gives %q %q in %q, the pre-check gave %q %q in %q", seen("hook.lines"), seen("hook.args"), seen("hook.pwd"), given, args, dir)
+	// What a push gives the hook: the remote, the line of a branch origin does not hold, and the stamp's worktree.
+	dir, err := filepath.EvalSymlinks(l.home + "/rel/tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, args := stamp+" "+stamp+" refs/heads/rel "+strings.Repeat("0", 40)+"\n", "origin|"+l.origin+"|"
+	if seen("hook.lines") != lines || seen("hook.args") != args || strings.TrimSpace(seen("hook.pwd")) != dir {
+		t.Errorf("a push gives the hook %q %q in %q, want %q %q in %q", seen("hook.lines"), seen("hook.args"), seen("hook.pwd"), lines, args, dir)
 	}
 	l.want(LeadVerifyPush, 0, "")
 	l.want(LeadPush, 1, "U2")
@@ -244,7 +245,6 @@ func TestLeadStepsRefuse(t *testing.T) {
 	r := l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "r", l.member("First", "one text", "more", nil))
 	tree := l.home + "/r/tree"
 	put(t, base.World{Root: tree}, "left", "x\n")
-	l.want(LeadPrecheck, 1, "P1")
 	l.want(LeadPush, 1, "U1")
 	l.want(LeadVoid, 1, "X1")
 	l.want(LeadRestack, 1, "R1", "--branch", "s")
@@ -268,7 +268,6 @@ func TestLeadStepsRefuse(t *testing.T) {
 	l.want(LeadVerifyPush, 0, "")
 
 	l.moveMain(l.commit(l.base, "another\n", map[string]string{"z": "z\n"}))
-	l.want(LeadPrecheck, 1, "P2")
 	l.want(LeadMerge, 1, "M1")
 	l.git("push", "-q", "--no-verify", "origin", ":refs/heads/r")
 	l.want(LeadPush, 1, "U3")
@@ -445,7 +444,6 @@ func TestLeadIgnoresTheCallersGit(t *testing.T) {
 	l := newLeadLab(t)
 	callersGit(l)
 	l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "r", l.member("First", "one text", "**LANDED (v"+leadPH+").** x", nil))
-	l.want(LeadPrecheck, 0, "")
 	l.want(LeadPush, 0, "")
 	l.want(LeadStatus, 0, "")
 	l.want(LeadWindowOpen, 0, "", "--confirmed", "s")
@@ -469,8 +467,8 @@ func TestLeadStepsNeedTheirPlace(t *testing.T) {
 			t.Errorf("%s in an installed tree: %+v", v.Name, r)
 		}
 	}
-	if n != 12 {
-		t.Errorf("%d release verbs, want 12", n)
+	if n != 11 {
+		t.Errorf("%d release verbs, want 11", n)
 	}
 	for _, home := range []string{"relative/home", ""} {
 		l.c.SetEnv(leadHomeEnv, home)

@@ -898,6 +898,8 @@ sync_mode_from_theirs() { # <core-rel> <consumer-path>
 # ran, so a failed show left an EMPTY core file where the old one had been.
 overwrite_from_theirs() { # <core-rel>
   local cp="$1" cons tmp; cons="$(consumer_path "$cp")" || return 1
+  # A directory there takes the `mv` below INTO itself with status 0: a file placed nowhere would read as placed.
+  [ ! -d "$cons" ] || return 1
   mkdir -p "$(dirname "$cons")"
   tmp="$cons.incoming.$$"
   # Recorded BEFORE the write, because after the rename the old inode no longer has this name.
@@ -1828,20 +1830,40 @@ ud_capture() {
 }
 
 # stray_sweep -- removes `scripts/ai-dlc/<dir>/<dir>.incoming.<pid>`: an engine that took a directory
-# under core/scripts/ for a file left one inside it. Only that exact name shape, and only in a
-# directory <theirs> ships. TWO CALL SITES: the ordinary run's relocate pass, and `--finish`, which is
+# under core/scripts/ for a file left one inside it. Only that exact name shape, only in a directory
+# <theirs> ships, and only a file that opens as git's listing of that directory, which is what that
+# engine wrote: the name alone is no proof that the file is not the project's. TWO CALL SITES: the ordinary run's relocate pass, and `--finish`, which is
 # the first step of the delivered engine in a pull whose apply ran on the older one. RESOLVED rows
 # only, so it never withholds a stamp. No process starts when there is no such file.
 stray_sweep() {
-  local f d
+  local f d l
   for f in "$CONSUMER"/scripts/ai-dlc/*/*.incoming.*; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     d="${f%/*}"; d="${d##*/}"
     case "${f##*/}" in "$d".incoming.*) ;; *) continue ;; esac
     case "${f##*/"$d".incoming.}" in ''|*[!0-9]*) continue ;; esac
     ( git -C "$DIST" cat-file -e "${THEIRS}:core/scripts/${d}" ) 2>/dev/null || continue
+    l=""; IFS= read -r l < "$f" 2>/dev/null
+    case "$l" in "tree "*":core/scripts/$d") ;; *) continue ;; esac
     ( rm -f "$f" ) && say RESOLVED stray-removed "${f#"$CONSUMER"/}" "a staging file an older engine left inside the directory; no release ships it"
   done
+}
+
+# script_shipped <file> <name> -- is the content of <file> one that a release shipped as core/scripts/<name>? 0 yes, 1 no,
+# 2 when it could not be told. base's and theirs' are asked first; the history behind them only on a miss. TWO CALLERS:
+# the relocate loop in the ordinary run, and `pull.sh` resolve, which lifts this function out of this file by its
+# column-0 `script_shipped() {` .. `}` range and has DIST, BASE and THEIRS set. A clone that lacks part of the
+# history answers 2 where it finds no match: what it lacks may hold one.
+script_shipped() {
+  local _h _r _l
+  _h="$( ( git hash-object --no-filters -- "$1" ) 2>/dev/null )" && [ -n "$_h" ] || return 2
+  for _r in "$BASE" "$THEIRS"; do
+    [ "$( ( git -C "$DIST" rev-parse -q --verify "${_r}:core/scripts/$2" ) 2>/dev/null )" != "$_h" ] || return 0
+  done
+  _l="$( ( git -C "$DIST" --literal-pathspecs rev-list --objects --full-history "$BASE" "$THEIRS" -- "core/scripts/$2" ) 2>/dev/null )" || return 2
+  case "$_l" in *"$_h "*) return 0 ;; esac
+  [ "$( ( git -C "$DIST" rev-parse --is-shallow-repository ) 2>/dev/null )" = false ] || return 2
+  return 1
 }
 
 # The declared script destinations, for three readers: the relocate and verify loops in the ordinary run (whose section
@@ -2084,7 +2106,7 @@ while IFS="$(printf '\t')" read -r kind path cons bucket; do
   case "$bucket" in
     UPSTREAM-ONLY|UPSTREAM-ONLY-ADD)
       overwrite_from_theirs "$rel" && say RESOLVED pure-apply "$rel" \
-        || { say DECISION unmapped-path "$rel" "no consumer path mapping"; mech_fail=$((mech_fail+1)); } ;;
+        || { say DECISION unmapped-path "$rel" "it could not be placed: core has no install path for it, a directory stands at that path, or the write failed"; mech_fail=$((mech_fail+1)); } ;;
     *SETUP-TOKENS*)
       # A NEW role file no longer needs a model fill. Until v0.174.0 this block guessed
       # `{gate_adjudicator_model_*}` from the consumer's adversary role and
@@ -2102,7 +2124,7 @@ while IFS="$(printf '\t')" read -r kind path cons bucket; do
         # filled by ai-dlc-setup, not here; they are expected to survive an apply.
         say RESOLVED token-substitute "$rel"
       else
-        say DECISION unmapped-path "$rel" "no consumer path mapping"; mech_fail=$((mech_fail+1))
+        say DECISION unmapped-path "$rel" "it could not be placed: core has no install path for it, a directory stands at that path, or the write failed"; mech_fail=$((mech_fail+1))
       fi ;;
     *CLASSIFY*)
       # A semantic merge is not done when the text reconciles -- it is done when the
@@ -2150,9 +2172,9 @@ while IFS="$(printf '\t')" read -r kind path cons bucket; do
       say DECISION deletion "$rel" "apply would remove a consumer file — gated" ;;
     RELOCATE-MOVE*)
       # Report-only. The level-triggered manifest_dests loop (section below) owns the
-      # actual move: it places THEIRS at scripts/ai-dlc/ and empties the old path. A
-      # +consumer-edited row is the report's disclosure that a moved copy carried a
-      # local edit — overwrite-on-pull, not a decision — so it must NOT become a
+      # actual move: it places THEIRS at scripts/ai-dlc/ and removes the old copy when a
+      # release shipped its content. A +consumer-edited row is the report's disclosure that
+      # the old copy is neither base's nor theirs', not a decision, so it must NOT become a
       # semantic-merge worklist item here (which is what the old consumer-deleted
       # ->CLASSIFY verdict produced: a fake merge task beside a real move). No action. ;;
       : ;;
@@ -2909,7 +2931,7 @@ esac
 case "$relabel_n" in ''|*[!0-9]*) relabel_n=0 ;; esac
 if [ "$relabel_n" -gt 0 ]; then
   # The subject is the count, because every other RESOLVED arm in this file names its subject --
-  # `restamp` carries `<base> -> <sha>`, `relocate-move` leads with `${legacy_moved_n}`. `relabel`
+  # `restamp` carries `<base> -> <sha>`, `relocate-move` names its file. `relabel`
   # and `consistent` were the only two bare rows, and a bare row is the one a reader cannot
   # sanity-check against their own tree.
   say RESOLVED relabel "${relabel_n} colliding heading(s)" "labelled with their \`[ext:<id>]\` tag so the consumer's extension checks no longer collide with core's numbering."
@@ -2927,8 +2949,8 @@ fi
 # re-applies from BASE. Overwriting an unchanged file twice costs nothing; believing a
 # -----------------------------------------------------------------------------
 # LEGACY SCRIPT LOCATION (pre-0.126.0). Core validators used to be installed loose
-# in scripts/; they now live in scripts/ai-dlc/. This driver places the new copies
-# and NEVER deletes the old ones -- but silence here would be worse than the mess.
+# in scripts/; they now live in scripts/ai-dlc/. This driver places the new copies and
+# removes an old one only when a release shipped its content; it names every other one.
 #
 # The move made the old path INVISIBLE to every detector at once, and that is the
 # reason this block exists rather than a line in the changelog:
@@ -2946,9 +2968,8 @@ fi
 # clobbered, just never mentioned again. So the check moves here, where the mapping
 # already lives.
 #
-# REPORTS, NEVER DELETES. A difference is a local edit -- the very thing the new
-# boundary exists to prevent -- and it belongs upstream as a push candidate, not in
-# the bin. An operator who has read the diff can remove them in one command.
+# A DIFFERENCE IS REPORTED, NEVER DELETED. It is a local edit, which belongs upstream as a
+# push candidate, or a file of the project's own.
 # LEVEL-TRIGGERED, for the same reason the orphan pass in preclassify.sh is: a
 # relocation is a STATE of the consumer tree, not an event in upstream history.
 #
@@ -2994,8 +3015,6 @@ fi
 # table cannot answer for a path that does not exist yet; a prefix rule can.
 # manifest_dests() itself is defined above the phase guard, because `--finish` reads it too.
 
-legacy_moved=""
-legacy_moved_n=0
 manifest_n=0
 for dest in $(manifest_dests); do
   manifest_n=$((manifest_n+1))
@@ -3025,26 +3044,30 @@ for dest in $(manifest_dests); do
   # consumer's own and step 2 never reaches it.
   case "$base" in */*) continue ;; esac
 
-  # 2. MOVE: the old path is emptied once the new one holds THEIRS' content. A
-  #    leftover is not harmless -- it shadows nothing, nothing refreshes it, and it
-  #    silently diverges from the file it is a copy of, which is the rot the pull
-  #    exists to prevent.
-  #
-  #    A LOCAL EDIT IS OVERWRITTEN, NOT ADJUDICATED. Core is upstream-owned and
-  #    overwrite-on-pull; validators are machinery with no consumer layer, exactly
-  #    like hooks -- there is no overrides/ shadow and no extensions/ entry for one.
-  #    So an edited copy at the old path is a boundary violation the new layout
-  #    prevents, not a decision the operator owes an answer to. It gets the same
-  #    treatment every other core file gets on every pull.
-  #
-  #    Nothing is lost that was not already recoverable: consumers are git
-  #    repositories and these files were tracked. This step deliberately does NOT
-  #    compare old against new first -- a differ/identical split would put a row in
-  #    front of the operator implying a call to make, and there is none.
-  [ -f "$old" ] || continue
-  rm -f "$old"
-  legacy_moved="${legacy_moved}${legacy_moved:+ }scripts/$base"
-  legacy_moved_n=$((legacy_moved_n+1))
+  # 2. MOVE: the old path is emptied once the new one is in place, and ONLY of a copy that a release
+  #    shipped (script_shipped). scripts/ is the project's directory: any other content under this name is
+  #    the project's work, an edit or a file of its own, and git may hold no copy of it. It stays, and a NOTE
+  #    says so. A NOTE and not a DECISION: the file is no question, and it would come back on every pull.
+  #    pull.sh's deliver takes a row's name that is a core path at its installed place alone, and holds this file.
+  [ -e "$old" ] || [ -L "$old" ] || continue
+  if [ ! -f "$new" ]; then
+    kept="$dest could not be placed, so this file stays"
+  elif [ -L "$old" ] || [ ! -f "$old" ]; then
+    kept="it is a link or no plain file, which no release put here"
+  else
+    script_shipped "$old" "$base"
+    case "$?" in
+      0) if ( rm -f "$old" ) 2>/dev/null; then
+           say RESOLVED relocate-move "scripts/$base" "removed from the pre-0.126.0 path: its content is a release's own, and the script is at $dest"
+           pr_decide relocate-move "scripts/$base" - script removed "its content is a release's own; the script is at $dest"
+           continue
+         fi
+         kept="its content is a release's own, and it could not be removed" ;;
+      1) kept="no release up to this one shipped its content, so it is the project's: its own file, or an edited copy" ;;
+      *) kept="whether a release shipped its content could not be told" ;;
+    esac
+  fi
+  say NOTE relocate-kept "scripts/$base" "kept, not removed: ${kept}. The pipeline never runs this file."
 done
 
 # A declaration that yields nothing is one this driver could not read, and a silent
@@ -3063,19 +3086,13 @@ fi
 
 stray_sweep
 
-if [ "$legacy_moved_n" -gt 0 ]; then
-  say RESOLVED relocate-move "$legacy_moved" \
-    "${legacy_moved_n} core validator(s) removed from the pre-0.126.0 path; upstream's copy is at the declared location. Core is overwrite-on-pull and a validator has no consumer layer, so a local edit here is superseded like any other core file's."
-fi
-
 # -----------------------------------------------------------------------------
 # THE DECLARED SET IS VERIFIED WHOLE, after every move.
 #
 # Not "what this run touched" -- every file the manifest declares, whether it was
 # just relocated, placed by the changed-files pass, already correct, or never
-# examined at all. A migration that half-lands is the failure mode here: the old
-# path is now empty, so a validator missing from the new path is missing FULL STOP,
-# and every core reference to it resolves to nothing.
+# examined at all. A migration that half-lands is the failure mode here: a validator
+# missing from the new path is missing for every core reference, whatever the old path holds.
 #
 # Presence AND mode, together, because they fail differently and both fail silently.
 # An absent validator makes its call site error; a present non-executable one makes
@@ -3088,7 +3105,7 @@ for dest in $(manifest_dests); do
   target="$CONSUMER/$dest"
   if [ ! -f "$target" ]; then
     say DECISION declared-missing "$dest" \
-      "declared in the core manifest and shipped by THEIRS, but not present after apply. The pre-0.126.0 path is empty now, so every reference to this validator resolves to nothing."
+      "declared in the core manifest and shipped by THEIRS, but not present after apply. Every reference to this validator resolves to nothing."
     declared_bad=$((declared_bad+1))
     continue
   fi

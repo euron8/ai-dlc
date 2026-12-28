@@ -215,6 +215,28 @@ func RealWorld() World {
 	return w.WithExits(e) // last: what an exit function is handed is fixed from w as it stands here
 }
 
+// InputHeld reports whether standard input may stay open for ever with nothing to come: a terminal, a socket (what an
+// agent's shell gives its commands), or any other device but the null one. A file, a pipe and the null device are read
+// to their end, and so is a reader that is no file.
+func InputHeld(w World) bool {
+	f, ok := w.Stdin.(*os.File)
+	if !ok {
+		return false
+	}
+	st, err := f.Stat()
+	if err != nil {
+		return false // the read gives the error
+	}
+	if st.Mode()&fs.ModeSocket != 0 {
+		return true
+	}
+	if st.Mode()&fs.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err != nil || !os.SameFile(st, null)
+}
+
 // outStream is a standard stream of the process. When its reader has gone, the first write that fails stops the
 // verb's World at once and has the runner end the process: nobody hears the answer, so the verb's commands must
 // not run on, nor what it made stay behind. The write itself returns its error.

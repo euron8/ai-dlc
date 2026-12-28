@@ -95,7 +95,7 @@ func MergeRecordRun(w base.World, args []string) base.Result {
 	}
 	if canonical, reason := shard.PartRunFilter("`"+invocation+"`", conv); !canonical {
 		reason, _, _ = strings.Cut(reason, "\n")
-		return mergeRecordRefuse(w, 1, "%s: the check half would refuse this record: `%s` %s (record-only-diff"+".sh RUN-FILTER, the rule run_bind holds the recorded invocation to); nothing was run or recorded",
+		return mergeRecordRefuse(w, 1, "%s: the check half would refuse this record: `%s` %s (RUN-FILTER, the rule the check holds the recorded invocation to); nothing was run or recorded",
 			MergeRecordRunVerb, invocation, reason)
 	}
 	capture, err := mergeRecordRunCaptureDir(w)

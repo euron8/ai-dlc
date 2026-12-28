@@ -19,7 +19,7 @@ type StatefileCompaction struct {
 
 const statefileCompactionHeader = "# Compaction Log\n\n" +
 	"Every conversation compaction during an AI/DLC sprint, written by\n" +
-	"`.claude/hooks/ai-dlc-postcompact" + ".sh" + "`.\n\n" +
+	"the `ai-dlc-hook` program.\n\n" +
 	"`recovery_injected: no` on an auto trigger means the lead resumed from the\n" +
 	"summary alone -- the snapshot was never re-injected. That is the failure this\n" +
 	"machinery exists to prevent; investigate before trusting the sprint's output.\n\n" +

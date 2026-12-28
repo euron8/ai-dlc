@@ -95,7 +95,7 @@ func TestMergeAdvHdrCheck(t *testing.T) {
 		{name: "a second id", edits: []string{"\n## Notes", "\n### **F-2.** — MINOR\n## Notes"}},
 		{name: "an open fence", edits: []string{end, "## Notes\n~~~\n```\n"}, want: ":22 opens a fence that is still open at end of file"},
 		{name: "a closed fence", edits: []string{end, "## Notes\n~~~\n```\n~~~\n"}},
-		{name: "another shard's heading", edits: []string{end, "## Shard: story 4\n## Shard: story 3\n"}, want: ":22 is a `## Shard: ` heading, which J3 (" + mergeAdvHdrJoinRule + " j3_keys) reads as shard file 3.md, not this shard's own 4.md"},
+		{name: "another shard's heading", edits: []string{end, "## Shard: story 4\n## Shard: story 3\n"}, want: ":22 is a `## Shard: ` heading, which J3 (`round converge`) reads as shard file 3.md, not this shard's own 4.md"},
 		{name: "its own heading", edits: []string{end, "## Shard: story 04\n"}},
 		{name: "a marker with another count", edits: []string{end, "seat-complete: s findings=2\n"}, want: "ends in 'seat-complete: ... findings=2' but its ## Findings section heads 1 finding(s)"},
 		{name: "a marker with no count", edits: []string{end, "seat-complete: s\n"}, want: "ends in 'seat-complete: ... findings=-'"},

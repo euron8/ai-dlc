@@ -20,8 +20,8 @@ const (
 	sprintDeriveUsage = "[--check] [--sprint <N>] [--story <key|story file|index> [--lead-root <dir>]] [--root <dir>]"
 )
 
-// sprintDefersVerb is the rule that owns the grammar of a story file's deferring ACs. It belongs to a later
-// unit; until that is built the call answers "not built" and check prints a report line.
+// sprintDefersVerb is the rule that owns the grammar of a story file's deferring ACs. It belongs to a higher package,
+// so it is called by name; when it does not answer 0, check prints a report line.
 const sprintDefersVerb = "check ac-falsifiability"
 
 // sprintDefers asks that rule which AC ids of a story file defer.

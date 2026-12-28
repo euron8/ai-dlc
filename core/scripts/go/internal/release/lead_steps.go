@@ -11,7 +11,6 @@ import (
 
 // The names of the steps from a stamp to its landing.
 const (
-	LeadPrecheckVerb   = "release precheck"
 	LeadPushVerb       = "release push"
 	LeadVerifyPushVerb = "release verify-push"
 	LeadMergeVerb      = "release merge"
@@ -24,7 +23,6 @@ func init() {
 	const one = "[--release <branch>]"
 	for _, v := range []base.Verb{
 		{Name: LeadStampVerb, Usage: "[--version <v>] --branch <branch> [--subject-file <file>] [--consumer-candidate <id>]... [--not-discharged <id>]... <member sha>...", Run: LeadStamp},
-		{Name: LeadPrecheckVerb, Usage: one, Run: LeadPrecheck},
 		{Name: LeadPushVerb, Usage: one, Run: LeadPush},
 		{Name: LeadVerifyPushVerb, Usage: one, Run: LeadVerifyPush},
 		{Name: LeadMergeVerb, Usage: one, Run: LeadMerge},
@@ -43,77 +41,7 @@ func init() {
 // leadHook is the hook of a push as a work tree carries it.
 const leadHook = "." + "githooks/pre-push"
 
-// leadLog is a file a running command's words go to as they are written.
-type leadLog struct {
-	fs   base.FS
-	path string
-}
-
-func (l leadLog) Write(p []byte) (int, error) {
-	if err := l.fs.Append(l.path, p, 0o644); err != nil {
-		return 0, err
-	}
-	return len(p), nil
-}
-
 func (d *leadDesk) time() string { return d.W.Now().Format(leadTimeForm) }
-
-// LeadPrecheck runs the stamp's own push hook in the stamp's worktree, with the line a push of it would
-// give, and pushes nothing. Its words and its exit are kept beside the stamp for a reader; no step decides
-// by them.
-//
-// Exit 0: the hook passed. Exit 1, Values "outcome": P1 the worktree is not the stamp; P2 origin's main
-// moved; P4 the hook refused (Values "hook_exit"). Exit 2: it could not run.
-func LeadPrecheck(w base.World, args []string) base.Result {
-	return leadChosen(w, LeadPrecheckVerb, args, func(d *leadDesk, r *leadRelease) (map[string]string, error) {
-		if why, err := d.astray(r); err != nil {
-			return nil, err
-		} else if why != "" {
-			return nil, leadRefuse("P1", why, "stamp "+r.Stamp, "put the worktree back, or void and stamp again")
-		}
-		origin, err := d.remote(r.Branch)
-		if err != nil {
-			return nil, err
-		}
-		if origin.Main != r.Base {
-			return nil, leadRefuse("P2", "origin/main moved since the stamp", "origin/main "+origin.Main+", the stamp's base "+r.Base, leadRestackFix(r))
-		}
-		if err := d.fetchMain(origin.Main); err != nil {
-			return nil, err
-		}
-		url, err := r.Tree.line("remote", "get-url", "--push", "origin")
-		if err != nil {
-			return nil, err
-		}
-		if err := d.remove(r.Dir, "precheck.log", "precheck.rc", "precheck.end"); err != nil {
-			return nil, err
-		}
-		if err := d.write(r.Dir+"/precheck.start", d.time()+"\n"); err != nil {
-			return nil, err
-		}
-		log := r.Dir + "/precheck.log"
-		d.say("the pre-check of %s starts; log %s", r.Branch, log)
-		to := leadLog{d.W.FS, log}
-		out := d.W.Run(base.Cmd{Dir: r.Tree.Dir, Argv: []string{r.Tree.Dir + "/" + leadHook, "origin", url}, Stdin: []byte(leadHookLine(r.Stamp, r.Branch)),
-			Unset: append([]string{"AI_DLC_PROJECT_ROOT"}, leadUnset...), Stdout: to, Stderr: to})
-		if out.Err != nil {
-			return nil, fmt.Errorf("the stamp's push hook did not run to its end: %v", out.Err)
-		}
-		exit := strconv.Itoa(out.Exit)
-		if err := d.write(r.Dir+"/precheck.rc", exit+"\n"); err != nil {
-			return nil, err
-		}
-		if err := d.write(r.Dir+"/precheck.end", d.time()+"\n"); err != nil {
-			return nil, err
-		}
-		values := map[string]string{"hook_exit": exit, "log": log}
-		if out.Exit != 0 {
-			return values, leadRefuse("P4", "the pre-check did not pass: the hook's exit is "+exit, "its words are in "+log, "read the log; a red goes to its owner")
-		}
-		d.say("the pre-check passed")
-		return values, nil
-	})
-}
 
 func leadRestackFix(r *leadRelease) string {
 	return LeadRestackVerb + " --release " + r.Branch + " --branch <new name>"
@@ -824,11 +752,6 @@ func (d *leadDesk) stands(r *leadRelease, was leadMain) (main leadMain, err erro
 		}
 		return none, false, nil
 	}
-	is, _, err := running("precheck.log", "precheck.rc", "not run")
-	if err != nil {
-		return main, err
-	}
-	d.say("  pre-check: %s", is)
 	is, ok, err := running(leadPushLog, leadPushRC, "not made")
 	if err != nil {
 		return main, err

@@ -38,7 +38,7 @@ const (
 	syncAgentsBaseLine  = "The next region is a copy of the base contract. Use it only as the contract above says."
 	syncAgentsTailOne   = "Never create documentation or report files unless your brief names the path; return findings"
 	syncAgentsTailTwo   = "as text. Do not re-delegate your assignment to another agent."
-	syncAgentsTailThree = "A path `.claude/hooks/ai-dlc-protect" + ".sh` protects (its PROTECTED_PATTERNS) is read with the native Read tool, never with a context-mode tool (ctx_*): the hook denies those calls."
+	syncAgentsTailThree = "A path the write-protect hook protects is read with the native Read tool, never with a context-mode tool (ctx_*): the hook denies those calls."
 )
 
 // syncAgentsRoleName reports whether a name is a role name: a lower-case ASCII letter, then lower-case

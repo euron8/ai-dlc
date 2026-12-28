@@ -280,7 +280,7 @@ func joinArgsJudge(a joinArgs, now time.Time) (joinArgs, string) {
 		if a.RepDir != "" {
 			given = a.RepDir
 		}
-		return a, "the artifact '" + a.Artifact + "' ends in -adversarial (given as " + given + "): the adversarial repair record carries no round word. Name the shard dir shards/" + owed + "/ and the record " + owed + ".md; arm H of validate-adversarial-convergence" + ".s" + "h reads only that name"
+		return a, "the artifact '" + a.Artifact + "' ends in -adversarial (given as " + given + "): the adversarial repair record carries no round word. Name the shard dir shards/" + owed + "/ and the record " + owed + ".md; arm H of `" + ConvergeVerb + "` reads only that name"
 	}
 	switch {
 	case a.SubjMode:

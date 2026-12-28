@@ -106,6 +106,14 @@ working directory, so a run started inside a `mktemp` probe repo answers about t
 `AI_DLC_PROJECT_ROOT`, and read the OUTPUT for a path that could only come from the wrong tree; a
 `docs/backlog.archive.md` path there means the wrong tree.
 
+## A restart empties `/private/tmp`
+
+- Commit every working step on a named branch in the shared repository. A worktree under `/private/tmp` loses its
+  uncommitted files, and only the worktree record still names a detached HEAD.
+- Keep notes, lead scripts and results needed to resume in the batch's handoff dir, never in a scratchpad.
+- After a restart, before any `git worktree prune`: read each `.git/worktrees/*/HEAD` and pin a detached sha with
+  `git update-ref refs/recover/<name> <sha>`.
+
 ## Environment floor
 
 - `bash` is 3.2; an empty array under `set -u` is an error. `mapfile`, `readarray`, `declare -A` and `setsid`

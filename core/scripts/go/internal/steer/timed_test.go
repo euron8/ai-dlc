@@ -221,6 +221,24 @@ func TestTimedFacts(t *testing.T) {
 	}
 }
 
+// A failed result belongs to the call of its own id, compared byte for byte: an id that differs from the act's by one
+// odd character marks nothing, and the same odd id marks its act.
+func TestTimedFactsID(t *testing.T) {
+	for name, odd := range map[string]string{"a NUL": "w0\x00", "a tab": "w0\t", "a line end": "w0\n", "a space": "w0 ", "a space that is not ASCII": "w0\u00a0",
+		"a letter that is not ASCII": "ẃ0", "the mark for a byte that is no text": "w0\ufffd", "another case": "W0"} {
+		for id, want := range map[string]string{"w0": at(300), odd: "-"} {
+			a := runTimed(t, timedCase{lines: []any{theBlock, write(300, id, actedLit), userBlocks(310, toolError(odd, "refused"))}, pending: thePend})
+			short := strings.NewReplacer(".000Z", "Z")
+			if got := strings.Join(a.Blocks, "|"); got != short.Replace(at(0)+" "+want) {
+				t.Errorf("%s, the act's id %q: blocks %q", name, id, got)
+			}
+			if got := len(a.Failed); got != map[string]int{"-": 1}[want] {
+				t.Errorf("%s, the act's id %q: failed %q", name, id, a.Failed)
+			}
+		}
+	}
+}
+
 func TestTimedOperatorRecords(t *testing.T) {
 	spoke := func(s int) string { return TimedOperatorSpoke + " " + at(s) }
 	again := said(600, "m2", posted(dp, "01:40", optA, optB))

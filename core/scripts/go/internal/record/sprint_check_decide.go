@@ -57,9 +57,9 @@ func (v *sprintVerdict) say(format string, a ...any) {
 
 func sprintEntries(n int) string { return sprintPlural(n, "y", "ies") }
 
-// sprintMigrateName is the path of the program that moves a flat story directory under its sprint, as an
-// installed project spells it.
-func sprintMigrateName() string { return "scripts/ai-dlc/" + "migrate-artifact-paths" + ".sh" }
+// sprintMigrateName is the command that moves a flat story directory under its sprint, as an installed
+// project types it.
+func sprintMigrateName() string { return "scripts/ai-dlc/go/ai-dlc sync artifact-paths" }
 
 // sprintAbsentDecide answers a --story that selects no entry in the tree. With a lead checkout whose views
 // do carry the entry: the story was added to the sprint after this tree branched, which is a skip. Absent

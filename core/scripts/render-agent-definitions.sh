@@ -353,7 +353,7 @@ render_one() {
   fi
   printf 'Never create documentation or report files unless your brief names the path; return findings\n'
   printf 'as text. Do not re-delegate your assignment to another agent.\n'
-  printf 'A path `.claude/hooks/ai-dlc-protect.sh` protects (its PROTECTED_PATTERNS) is read with the native Read tool, never with a context-mode tool (ctx_*): the hook denies those calls.\n'
+  printf 'A path the write-protect hook protects is read with the native Read tool, never with a context-mode tool (ctx_*): the hook denies those calls.\n'
 }
 
 # ONE jq FOR EVERY ROLE. A line is `F` US `<role>` US `<model key>` US `<model string>` US `<effort>` US `<omitClaudeMd>`

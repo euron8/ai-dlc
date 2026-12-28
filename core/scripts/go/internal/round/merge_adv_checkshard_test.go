@@ -84,7 +84,7 @@ func TestMergeAdvCheckShardFiles(t *testing.T) {
 		{name: "no hash", shard: "stories-p2/2.md", text: sound(sha, "abc"), n: 1, exit: 1, want: "artifact_sha 'abc' is not one sha256"},
 		{name: "cross", shard: "stories-p2/cross.md", text: sound(sha, "-"), n: 1, want: "SHARD-OK\n"},
 		{name: "cross with no artifact", shard: "stories-p2/cross-1.md", text: sound("artifact: stories", "x: y"), n: 1, exit: 1, want: "(cross-story) declares no artifact"},
-		{name: "an id written as a heading", shard: "stories-p2/2.md", text: sound("## Notes", "## F-2 — MAJOR"), n: 1, exit: 1, want: "REFUSED: " + path + ":21 opens a finding with `## `; findings are `### ` headings inside `## Findings` (FINDING GRAMMAR in " + mergeAdvHdrProgram + "), each severity word UPPERCASE\n"},
+		{name: "an id written as a heading", shard: "stories-p2/2.md", text: sound("## Notes", "## F-2 — MAJOR"), n: 1, exit: 1, want: "REFUSED: " + path + ":21 opens a finding with `## `; findings are `### ` headings inside `## Findings` (FINDING GRAMMAR in the brief that `round brief adversary` writes), each severity word UPPERCASE\n"},
 		{name: "a heading that only mentions an id", shard: "stories-p2/2.md", text: sound("## Notes", "## Notes on F-2"), n: 1, want: "SHARD-OK\n"},
 		{name: "ordinal outside", shard: "stories-p2/3.md", text: sound(), n: 1, want: "SKIP: 3.md names ordinal 3, outside 1..2 -- the self-only checks ran and passed (check_header, the marker count, the stories: cite-line check, the skill/mode/lead_role agreement)"},
 		{name: "an ordinal too large to hold", shard: "stories-p2/18446744073709551618.md", text: sound(), n: 1, exit: 2, warn: "names ordinal 18446744073709551618, too large to hold"},

@@ -19,6 +19,33 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1481.0] - 2026-12-28
+
+### The shell update engine removes a file from `scripts/` only when a release shipped its content (BL-1527)
+
+- Before 0.126.0 our scripts stood directly in a project's `scripts/`. The shell update engine, `apply.sh`, still removed every file there with the name of one of ours. It compared nothing and asked nothing, so an edit that was not committed, or a project's own file of such a name, was lost.
+- It now removes such a file only when its content is one that a release shipped as that script. Any other file stays. A copy that the project changed and committed at the old place now stays too, where it was removed before.
+- Each file that stays at the name of a script the release still ships directly in `scripts/ai-dlc/`, and each that is removed, is named in the output of `pull.sh apply` and in the pull request. The pull request leaves out one that is gone by then.
+- `pull.sh deliver` read the core name of a script, such as `scripts/x.sh`, as a path of the project too. A project's own file at that path went into the update's commit, uncommitted work included; so did one with the name of a script that the release dropped, and one in a directory such as `scripts/lib/`. The commit now takes the installed file alone, and leaves the project's own file out even when it is staged or edited during the update, if the engine kept it or the update changes or drops the script of that name. One case is as before: with no record of what was changed when the update began, `deliver` commits every changed path and says so.
+- When the new copy of a script cannot be put in its place, the old one stays. Before, it was removed all the same.
+- The engine also cleared away files named `<directory>.incoming.<number>` under `scripts/ai-dlc/` by their name alone. It now removes one only when it holds what an older engine wrote there.
+- `pull resolve`, in the Go program and in the shell, counted any file at such an old place as something still owed, and the update skill said to remove it. Only a copy that a release shipped counts now.
+- Who this reaches: a project that the shell engine still updates, from the first step that runs this release's `apply.sh`. A first apply that runs the engine already in the project still removes the files, so commit or move your own files of such names before it. The Go updater never removed them; its report said that it would, and no longer does.
+
+### A release of AI/DLC itself runs its tests once, in the push (BL-1537)
+
+- The step that ran the same push hook beforehand is gone.
+- This is about how this repository is released. Nothing changes in how your project works or updates.
+- `ai-dlc-release release precheck` no longer exists, and `release status` no longer has a line for it. A push that fails its checks still puts nothing on origin.
+
+### Refusals and new files name commands that exist, and two checks stop giving a wrong answer (BL-1533, in part, BL-1534, BL-1535)
+
+- Refusals and the headers of new record files that named a script deleted in 0.1475.0 name the command that does the job now. A refusal about stories in one flat directory, for example, tells you to run `scripts/ai-dlc/go/ai-dlc sync artifact-paths`. Files you already have keep their headers. The header of a new joined repair record still names its old script.
+- The last line of every rendered agent definition says which tool to read a protected file with, and no longer names a deleted hook. After the update your definitions read as drifted until `scripts/ai-dlc/go/ai-dlc sync agents` has run once.
+- `scripts/ai-dlc/go/ai-dlc check rule-files` no longer takes the word "enforcer" for a duty.
+- In this repository, `ai-dlc-release check` started by hand from an agent's shell or a terminal no longer waits for input that never comes. It says that it judged no line of a push and runs the other checks; `check pushed-tree` alone refuses. The push hook is read as before.
+- In this repository, the rules say what a restart of the computer takes from a session and how to get it back.
+
 ## [0.1480.0] - 2026-12-28
 
 ### `scripts/bootstrap-update-skill.sh` refuses a project that is a directory of a larger git repository (BL-1528)

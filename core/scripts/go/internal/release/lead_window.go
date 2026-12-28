@@ -268,8 +268,8 @@ func LeadWindowStatus(w base.World, args []string) base.Result {
 }
 
 // LeadRestack puts a stamp on origin's main as it is now, under a new branch name. When the stamp's tree
-// stays what it is there, the commit moves and its pre-check still speaks for it; when it changes, the
-// recorded members are stamped again and the old stamp is made void.
+// stays what it is there, the commit moves; when it changes, the recorded members are stamped again and the
+// old stamp is made void.
 //
 // Exit 0: Values "stamp", "moved" ("yes", or "no" for a new stamp). Exit 1, Values "outcome": R1 it cannot
 // be put there under these arguments; R2 the release holds the window and its tree changes; S12 the new
@@ -440,7 +440,7 @@ func (d *leadDesk) move(r *leadRelease, branch, main string, held bool) (map[str
 		}
 		d.note(branch + " holds the window now")
 	}
-	d.say("restacked: %s on origin/main %s, tree unchanged, branch %s (was %s on %s)", stamp, main, branch, leadShort(old), r.Branch)
+	d.say("restacked: %s on origin/main %s, tree unchanged, branch %s (was %s on %s); push it with %s", stamp, main, branch, leadShort(old), r.Branch, LeadPushVerb+" --release "+branch)
 	return map[string]string{"stamp": stamp, "moved": "yes"}, nil
 }
 
@@ -483,6 +483,6 @@ func (d *leadDesk) stampAgain(r *leadRelease, branch, version, main string, held
 	if _, err := d.void(r); err != nil {
 		return nil, err
 	}
-	d.say("restacked: %s is stamped again as %s; it needs its own pre-check", r.Branch, branch)
+	d.say("restacked: %s is stamped again as %s; push it with %s", r.Branch, branch, LeadPushVerb+" --release "+branch)
 	return map[string]string{"stamp": n.Stamp, "moved": "no"}, nil
 }

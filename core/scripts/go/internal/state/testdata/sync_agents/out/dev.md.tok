@@ -14,4 +14,4 @@ The base contract.
 <!-- ROLE-CONTRACT END -->
 Never create documentation or report files unless your brief names the path; return findings
 as text. Do not re-delegate your assignment to another agent.
-@@SYNC-AGENTS-PROTECT@@ (its PROTECTED_PATTERNS) is read with the native Read tool, never with a context-mode tool (ctx_*): the hook denies those calls.
+A path the write-protect hook protects is read with the native Read tool, never with a context-mode tool (ctx_*): the hook denies those calls.

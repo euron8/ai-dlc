@@ -123,7 +123,8 @@ func pullRangeOpen(w base.World, p Proj, d *Dist, stamp Stamp, from, theirs stri
 		return "the update engine's own files are owed: " + StampRel + " has them at " + at, err
 	}
 
-	// Nothing to place, and no copy at a place an older layout gave it to remove.
+	// Nothing to place, and no copy of a release's own at a place an older layout gave it. Any other file there is the
+	// project's, and nothing is owed for it.
 	dests, err := declared(d, theirs)
 	if err != nil || len(dests) == 0 {
 		return "the release declares no file to install", err
@@ -134,7 +135,7 @@ func pullRangeOpen(w base.World, p Proj, d *Dist, stamp Stamp, from, theirs stri
 			return "a file the release installs is missing: " + base.ShownName(dest), err
 		}
 		if old := pullFlatName(dest); old != "" {
-			if info, there, err := p.Stat(old); err != nil || there && info.IsRegular {
+			if ours, err := pullOldCopy(p, d, theirs, old); err != nil || ours {
 				return "an old copy of a file stands at its former place: " + base.ShownName(old), err
 			}
 		}
@@ -154,6 +155,32 @@ func pullRangeOpen(w base.World, p Proj, d *Dist, stamp Stamp, from, theirs stri
 		}
 	}
 	return "", nil
+}
+
+// pullOldCopy says whether the project's file at a script's flat place is a copy that a release up to theirs shipped as
+// that script. A link is the project's own. What a clone without its whole history does not show is an error.
+func pullOldCopy(p Proj, d *Dist, theirs, old string) (bool, error) {
+	info, there, err := p.Lstat(old)
+	if err != nil || !there || !info.IsRegular {
+		return false, err
+	}
+	id, there, err := p.Hash(old)
+	if err != nil || !there {
+		return false, err
+	}
+	core := "core/" + old
+	list := d.Git(nil, "--literal-pathspecs", "rev-list", "--objects", "--full-history", theirs, "--", core)
+	if list.Err != nil || list.Exit != 0 {
+		return false, fmt.Errorf("the history of %s could not be read%s", base.ShownName(core), distSaid(list))
+	}
+	if strings.Contains(string(list.Stdout), id+" ") {
+		return true, nil
+	}
+	cut := d.Git(nil, "rev-parse", "--is-shallow-repository")
+	if cut.Err != nil || cut.Exit != 0 || strings.TrimSuffix(string(cut.Stdout), "\n") != "false" {
+		return false, fmt.Errorf("whether a release shipped %s cannot be told: %s may hold only a part of the history%s", base.ShownName(old), base.ShownName(d.Dir()), distSaid(cut))
+	}
+	return false, nil
 }
 
 // pullProjectOpen says why the checkout is not on a settled branch with no apply in flight and no pull whose writes

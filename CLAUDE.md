@@ -115,18 +115,17 @@ Builder:
    the change plus a mutant it kills (by hand, once; the output goes in the sha message, never into a test). Fold
    tip-adv BLOCKERs and every DEFECT inside the release's own files.
 5. The session, not a hand: on the exact tree, run `go vet ./...` and `go test -count=1 -p 2 ./...` once in
-   `core/scripts/go`, and `core/scripts/go/ai-dlc-release check enforcement-map`. The push hook is the lead's to run
-   (`release precheck`).
+   `core/scripts/go`, and `core/scripts/go/ai-dlc-release check enforcement-map`. The push hook is the lead's to run.
 6. Send the lead the sha; remove worktree and scratch copies.
 
 Lead:
 1. A brief states, from the record, its subject's cost, a failure it caught, and who would notice it gone. With no
    catch on record, delete the subject instead.
 2. The steps below are verbs of `core/scripts/go/ai-dlc-release`. `release stamp`: squash commits that ship together
-   into one commit on `origin/main`; `release precheck`: run the stamp's own push hook, pushing nothing.
+   into one commit on `origin/main`.
 3. Call the advisor in its own message, then run the line `release push` prints, backgrounded; `release verify-push`.
 4. On a red, send each failing unit from the log to its owner.
-5. If `origin/main` moved since the push: `release restack`, `release precheck`, push again. Then `release merge`: it
+5. If `origin/main` moved since the push: `release restack`, push again. Then `release merge`: it
    opens the pull request and squash-merges it.
 6. `release landed`: verify once: `origin/main`'s tree equals the pushed tree, with the previous main tree as a DIFF control.
 7. `release landed`: detach the main checkout at the new `origin/main`.

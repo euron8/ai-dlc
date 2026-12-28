@@ -347,7 +347,7 @@ func TestRetroHookOwned(t *testing.T) {
 		t.Fatal(err)
 	}
 	owned := retroHookOwned(s)
-	for path, want := range map[string]bool{landLog: true, landLine: true, retroStateRel("pipeline-snapshot" + ".md"): true, "a": false, retroStateRel("sprint-status" + ".yaml"): false} {
+	for path, want := range map[string]bool{landLog: true, landLine: true, retroStateRel("arm-log" + ".jsonl"): true, retroStateRel("operator-answers-history" + ".md"): true, retroStateRel("pipeline-snapshot" + ".md"): true, "a": false, retroStateRel("sprint-status" + ".yaml"): false} {
 		if owned[path] != want {
 			t.Errorf("%s: %v", path, owned[path])
 		}

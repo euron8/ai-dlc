@@ -64,10 +64,10 @@ func PartDiffMap(w base.World, o PartDiffOptions) PartDiffAnswer {
 	}
 	roots, err := base.ArtifactScanRoots(w, wt, "")
 	if err != nil {
-		return partDiffNo(2, "%s --scan-roots --root %s failed: %v", partDiffRootsProgram, wt, err)
+		return partDiffNo(2, "the scan roots of %s could not be read: %v", wt, err)
 	}
 	if partDiffFilled(roots) == 0 {
-		return partDiffNo(2, "%s printed no scan root for %s", partDiffRootsProgram, wt)
+		return partDiffNo(2, "%s declares no scan root", wt)
 	}
 	got := partDiffGit(w, wt, "-c", "core.quotePath=false", "diff", "--numstat", "--no-relative", "--no-renames", "--no-textconv", "--no-ext-diff", from+".."+sha)
 	if got.Err != nil || got.Exit != 0 {
@@ -158,8 +158,6 @@ func partDiffNarrowFrom(w base.World, wt, from, sha, prior string, files []partD
 	}
 	return in, residue, rel, no
 }
-
-var partDiffRootsProgram = "artifact-path-config" + ".sh"
 
 // partDiffGit runs git in a worktree, for the repository the worktree is in.
 func partDiffGit(w base.World, wt string, args ...string) base.Out {

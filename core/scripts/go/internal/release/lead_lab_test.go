@@ -32,7 +32,7 @@ const (
 	leadLabArch = "# Archive\n\n## BL-0 \u2014 nought\n\n**LANDED (v1.4.0).** done\nverify: manual\n"
 	// leadLabHook keeps what it was started with and exits as the file hook.exit of the common directory says.
 	leadLabHook = testSh + "d=$(git rev-parse --path-format=absolute --git-common-dir)\ncat > \"$d/hook.lines\"\nprintf '%s|' \"$@\" > \"$d/hook.args\"\npwd -P > \"$d/hook.pwd\"\n" +
-		"echo \"root=$AI_DLC_PROJECT_ROOT dir=$GIT_DIR\"\necho words >&2\n[ ! -f \"$d/hook.exit\" ] || exit \"$(cat \"$d/hook.exit\")\"\n"
+		"echo words >&2\n[ ! -f \"$d/hook.exit\" ] || exit \"$(cat \"$d/hook.exit\")\"\n"
 )
 
 func newLeadLab(t *testing.T) *leadLab {

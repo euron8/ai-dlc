@@ -36,7 +36,7 @@ func mergeAdvKeysReserved(p MergeAdvParsed, file string) string {
 		return ""
 	}
 	return fmt.Sprintf("%s:%d is a `### ` heading under `## Findings` with no severity word; there a `### ` heading is reserved for a finding and carries one of CRITICAL / MAJOR / MINOR / NIT, UPPERCASE (FINDING GRAMMAR in %s) -- move it under its own `## ` section, or demote it to `#### `",
-		file, p.NoSeverity, mergeAdvHdrProgram)
+		file, p.NoSeverity, mergeAdvHdrGrammar)
 }
 
 // mergeAdvKeysIDs asks, on the convergence axis alone, that every CRITICAL and MAJOR finding has an id, that
@@ -49,7 +49,7 @@ func mergeAdvKeysIDs(p MergeAdvParsed, file, axis string) string {
 	for _, f := range p.Findings {
 		if f.ID == "" && (f.Severity == "CRITICAL" || f.Severity == "MAJOR") {
 			return fmt.Sprintf("%s:%d is a %s finding heading from which no finding id is derived (FINDING GRAMMAR, THE FINDING ID, in %s) -- write it in the keyed form `### F-<n> — %s — <title>`: J3 (%s) closes a MAJOR only by a `source: <shard>#<id>` token keyed on that id, so a keyless heading can never be closed",
-				file, f.Line, f.Severity, mergeAdvHdrProgram, f.Severity, mergeAdvHdrJoinRule)
+				file, f.Line, f.Severity, mergeAdvHdrGrammar, f.Severity, mergeAdvHdrJoinRule)
 		}
 	}
 	first := map[string]int{}
@@ -59,19 +59,19 @@ func mergeAdvKeysIDs(p MergeAdvParsed, file, axis string) string {
 		}
 		if at, seen := first[f.ID]; seen {
 			return fmt.Sprintf("%s:%d repeats finding id %s of the heading at line %d (FINDING GRAMMAR, THE FINDING ID, in %s) -- give each finding its own id in the keyed form `### F-<n> — MAJOR — <title>`: J3 (%s) closes a MAJOR only by a `source: <shard>#<id>` token keyed on that id, and one token cannot close two findings",
-				file, f.Line, f.ID, at, mergeAdvHdrProgram, mergeAdvHdrJoinRule)
+				file, f.Line, f.ID, at, mergeAdvHdrGrammar, mergeAdvHdrJoinRule)
 		}
 		first[f.ID] = f.Line
 	}
 	if p.OpenFence != 0 {
 		return fmt.Sprintf("%s:%d opens a fence that is still open at end of file (FINDING GRAMMAR in %s) -- close it with a bare run of its own character: J3 (%s) reads the merged shards as one text, so an open fence hides every later shard's findings from it",
-			file, p.OpenFence, mergeAdvHdrProgram, mergeAdvHdrJoinRule)
+			file, p.OpenFence, mergeAdvHdrGrammar, mergeAdvHdrJoinRule)
 	}
 	own := mergeAdvKeysOwn(file)
 	for _, s := range p.Shards {
 		if s.File != own {
-			return fmt.Sprintf("%s:%d is a `## Shard: ` heading, which J3 (%s j3_keys) reads as shard file %s, not this shard's own %s (FINDING GRAMMAR, THE FINDING ID, in %s) -- remove it, or retitle it so it does not open `## Shard: `: the merge writes each shard's own `## Shard:` heading, and in the merged pass every finding after this line keys as %s#<id>, which no `source: %s#<id>` token closes",
-				file, s.Line, mergeAdvHdrJoinRule, s.File, own, mergeAdvHdrProgram, s.File, own)
+			return fmt.Sprintf("%s:%d is a `## Shard: ` heading, which J3 (%s) reads as shard file %s, not this shard's own %s (FINDING GRAMMAR, THE FINDING ID, in %s) -- remove it, or retitle it so it does not open `## Shard: `: the merge writes each shard's own `## Shard:` heading, and in the merged pass every finding after this line keys as %s#<id>, which no `source: %s#<id>` token closes",
+				file, s.Line, mergeAdvHdrJoinRule, s.File, own, mergeAdvHdrGrammar, s.File, own)
 		}
 	}
 	return ""

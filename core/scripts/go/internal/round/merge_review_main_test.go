@@ -433,7 +433,7 @@ func TestMergeReviewWritten(t *testing.T) {
 			t.Errorf("%s: %q, want %q", k, res.Values[k], want)
 		}
 	}
-	want := "# Code Review: 1-1 (merged from 3 shards)\n\n## Summary\n\nMerged by " + mergeReviewOutProgram + " from 2 part shards and one cross shard, all reviewing\n" +
+	want := "# Code Review: 1-1 (merged from 3 shards)\n\n## Summary\n\nMerged by `round merge review` from 2 part shards and one cross shard, all reviewing\n" +
 		"`" + f.base + ".." + f.sha + "`. The verdict below is RECOMPUTED as the worst shard verdict; the\nshard verdicts in the table are advisory inputs to it.\n\n" +
 		"A handed-over replay is an unmet HARD GATE (1 AC-1 NO-BASELINE), so the verdict is at least NEEDS_REWORK\nwhatever the shard verdicts say.\n\n" +
 		"## Verdict\nNEEDS_REWORK\n\n## Shard verdicts\n\n| shard | shard-verdict |\n|---|---|\n| 1 | NEEDS_REWORK |\n| 2 | APPROVED |\n| cross | NEEDS_REWORK |\n" +

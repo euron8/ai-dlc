@@ -626,13 +626,16 @@ func claimResolver(r *claimFiles, sha string) func(c BacklogCite) (bool, error) 
 
 // ClaimPushedTree judges what a push delivers against what the push's checks read: every commit pushed has
 // the tree of HEAD, and the work tree has no change. It reads git's lines on standard input; with none, or
-// with deletions alone, there is nothing to judge.
+// with deletions alone, there is nothing to judge. An input that base.InputHeld names is refused unread.
 func ClaimPushedTree(w base.World, args []string) base.Result {
 	if w.Layout != base.Distribution {
 		return claimCannot(w, ClaimPushedTreeVerb, claimOutside, "this rule judges the AI/DLC repository only; nothing was read")
 	}
 	if len(args) != 0 {
 		return claimCannot(w, ClaimPushedTreeVerb, "", "it takes no argument")
+	}
+	if base.InputHeld(w) {
+		return claimCannot(w, ClaimPushedTreeVerb, "", "standard input is a terminal or a socket and was not read: git's lines for the push come from a file or a pipe")
 	}
 	var in []byte
 	var err error

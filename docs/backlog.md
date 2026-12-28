@@ -5499,7 +5499,7 @@ Work list:
 1. Read `scripts/pregate-self-check.sh` (incl. `--stack-diff`, `--member`) and `scripts/validate-release-version.sh` and list which of the checks in item 3 they already make; build none of those twice.
 2. One program under `scripts/` taking the members' READY shas in order and the next version: builds the release commit on `origin/main` in a worktree outside the repo (squash, VERSION, dated CHANGELOG heading, LANDED/PARTIAL stamps, `backlog-rotate.sh --apply` when it ships), runs builder step 5 on that tree with the release class, pushes to a named branch with the exit written to a file, opens and squash-merges the PR with subject and body from files, verifies the landing, and detaches the main checkout. Each step is resumable and prints what it did; the advisor call before the push stays the lead's.
 3. Its refusals, each with a control in the same run: a member's code files differ from its READY commit; a released CHANGELOG section differs from main's; the top heading is undated or carries a placeholder; backlog entry and verify-line counts do not reconcile with the members' and the rotation; the branch name is used; origin/main moved since the stamp; the worktree is dirty or not at the stamp; a changed fixture is absent from the push output and from the verdict-store skipped line (an empty unit list is a reading, not a refusal); the remote branch is not the pushed sha; origin/main's tree is not the pushed tree (previous main tree as the DIFF control).
-4. The hook window as a state the program holds: it refuses to open while another pre-check, seed or push runs, detaches the main checkout at the stamp, and restores origin/main on an abandoned push.
+4. The hook window as a state the program holds: it refuses to open while another seed or push runs, detaches the main checkout at the stamp, and restores origin/main on an abandoned push.
 5. The handoff update (the origin/main line, section md5s, moved-files list, roster line, the LANDED line) is rendered by the program from the landed commit, not retyped.
 6. Coverage in an existing release-version or pregate fixture, on a scratch remote; no new fixture directory unless the builder shows none fits; the arms are proved able to fail once by hand.
 7. CLAUDE.md's Lead steps cite the program and stop; no always-loaded bytes are added without a cut.
@@ -6183,12 +6183,12 @@ verify: manual
 
 Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/release/` (the `lead_*` and `claim_*` files and `replaced_rl1.go`), `core/scripts/go/internal/record/claim_cite.go` and `.githooks/pre-push`.
 
-Goal, one done condition: a release of this repository is stamped, pre-checked, pushed, merged and landed through `ai-dlc-release`, every push of it is judged by `ai-dlc-release check`, and `lead-release.sh`, `validate-release-version.sh` and `gate-wait.sh` have no caller.
+Goal, one done condition: a release of this repository is stamped, pushed, merged and landed through `ai-dlc-release`, every push of it is judged by `ai-dlc-release check`, and `lead-release.sh`, `validate-release-version.sh` and `gate-wait.sh` have no caller.
 
 Work list:
 
 1. BUILT. `release stamp`: one commit on `origin/main` from the members' commits. Code is cherry-picked; the changelog, the backlog and its archive are rebuilt section by section and entry by entry from each member's own changes, the version is set, and the backlog rotation of this program runs in the release's worktree. The commit is then read back from git and judged against its members. Refusals: S1 (a member is a merge, is given twice, changes the version file, or stands on no base), S2 (a member does not apply), S3 (a path no member changed, a member's change missing, a conflict marker, a shell file that does not parse or a merge attribute where members meet, or no change at all), S4 (a changelog section is not its text), S5 (the version is not above the base's, is in the changelog already, or is not set everywhere), S6 (release text without a version, or the reverse), S7 and S8 (the backlog and the archive), S9 (two members change one line of one entry or section), S10 (a ledger that does not join back to its bytes), S11 (`check release-version` refuses the commit, or its bundle rule compared no member), S12 (the name holds a stamp, in this letter case or another), S13 (an id in added text that the message does not name).
-2. BUILT. `release precheck` runs the push hook of the release's own worktree with the arguments and the line git would give it (P1 worktree, P2 `origin/main` moved, P4 the hook did not exit 0, its exit in `Values["hook_exit"]`). Its log and exit files are for reading; no step decides on them.
+2. BUILT, removed by BL-1537. `release precheck` runs the push hook of the release's own worktree with the arguments and the line git would give it (P1 worktree, P2 `origin/main` moved, P4 the hook did not exit 0, its exit in `Values["hook_exit"]`). Its log and exit files are for reading; no step decides on them.
 3. BUILT. `release push` prints the push line (U1 the worktree is not the stamp or not clean, U2 the branch is on origin, U3 `origin/main` moved, U4 the hook that push would run is not the stamp's). `release verify-push`: V1 the push's exit is not 0, V2 origin does not hold the stamp.
 4. BUILT. `release merge` opens the pull request, or takes the one of this stamp, and squash-merges it (M1). `release landed` proves the landing from origin (D1), moves the main checkout (D2) and writes the record, the list of moved files and the one LANDED line, once (D3: what was written does not read back as git gives it).
 5. BUILT. `release window open`, `close` and `status`: the main checkout stands at a release that changes the hook (W1 held, W2 not clean, W3 a push gate is live, W4 nobody confirmed, W5 the hook would still not be the stamp's; the checkout is put back when an opening fails or is stopped). `release restack` moves the stamp when its tree does not change and stamps the members again under the new name when it does (R1, R2). `release void` (X1). `release status`.
@@ -7336,25 +7336,27 @@ verify: manual
 
 ## BL-1533 — text that ships still sends its reader to files that the Go cutover deleted
 
-Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: item 1 is built. Owner: `core/schemas/pause-routing.json` and the files that `mayNameOld` in `core/scripts/go/internal/jointest/oldnames_decide.go` leaves out of the name join.
+Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: items 1 to 3 are built. Owner: `core/schemas/pause-routing.json` and the files that `mayNameOld` in `core/scripts/go/internal/jointest/oldnames_decide.go` leaves out of the name join.
 
 Observed, by reading 0.1477.0: 0.1475.0 deleted the scripts that the Go programs replace. `TestNoFileNamesADeletedFile` reads the tracked files for their names, and leaves out the Go tree, `core/schemas/` and the data kept for the shell update engine. `pause_branch_text` in `core/schemas/pause-routing.json` is among what it leaves out. The hooks put that text into the lead's context as it stands, when the operator types a message to a live pipeline and when an answer asks for a handoff. It told the lead to clear the pause and to find the lines to read again with two scripts that are not there.
 
-Goal, one done condition: no text that ships tells a person or an agent to run, read or trust a file that the cutover deleted.
+Goal, one done condition: no text that ships, and no open plan in `docs/plans/`, tells a person or an agent to run, read or trust a file that the cutover deleted.
 
 Work list:
 
 1. BUILT. The pause text gives `scripts/ai-dlc/go/ai-dlc session clear-pause` and `scripts/ai-dlc/go/ai-dlc session resume-ranges`, as `SKILL.md` does. `TestPauseTextNamesNoDeletedFile` reads the three texts that the hooks give the lead against the list of deleted files.
-2. OPEN. The last line of every rendered role definition names the deleted hook `ai-dlc-protect`. The Go renderer and the kept shell renderer print the same line and change together.
-3. OPEN. The refusal of `sprint check` for stories in one flat directory names the deleted migration script, not `sync artifact-paths`. The other Go text that names an old script is read line by line: a marker that is recognised in older records stays, and a sentence that someone acts on is reworded.
-4. OPEN. The prose of the other schemas. The `producer` values of `pipeline-state-paths.json` stay: `retro land` finds the files a hook writes by their `core/hooks/` prefix.
-5. OPEN. `enforcement-map.yaml`, `layer-contract.yaml`, `fixture-manifest.md` and the Markdown files of `reconcile/` name deleted scripts and are kept for the transition scripts. They are reworded when those scripts go.
+2. BUILT. The last line of every rendered role definition named the deleted hook `ai-dlc-protect`. It says now that a protected file is read with the native Read tool, never with a context-mode tool. The Go renderer and the kept shell renderer print the same line: in an installed project the kept `--check` accepts the 19 definitions that the Go wrote, and refuses them with one line changed.
+3. BUILT. The refusal of `sprint check` for stories in one flat directory gives `sync artifact-paths`. The other Go text that names an old script was read line by line. A sentence that someone acts on, and the header of a new record file, name what ships, but for the header of item 7. A marker that is recognised in older records stays, and so does text about a script that still ships.
+4. OPEN. The prose of the schemas, and three `declared_in` paths and one anchor of `write-format-steering.json`. They are reworded when the shell update engine is deleted: a project's update that is under way runs the kept shell against these files. Built already are the strings that give a reader a command that is gone: the header and the close record in `audit-anchors.json`, and the story block in `provenance-block.json`. They stand under comment keys, which none of the 104 kept shell scripts reads (the search finds one mention of such a key, in a comment; as control it finds the read of `header_lines`). Two things stay for good: `header_lines` of `audit-anchors.json`, by which an old header is recognised, and the `producer` values of `pipeline-state-paths.json`, since `retro land` finds the files a hook writes by their `core/hooks/` prefix.
+5. OPEN. `enforcement-map.yaml`, `layer-contract.yaml`, `fixture-manifest.md` and the Markdown files of `reconcile/` name deleted scripts and are kept for the transition scripts. They are reworded when those scripts go. The kept `validate-steering-budget.sh` prints an old command (line 1947) and goes with them.
+6. OPEN. The six open plans in `docs/plans/` that `openPlans` in `core/scripts/go/internal/jointest/oldnames_decide.go` lists still order deleted programs. Examples: `graph-ledger-full-drain.md` (lines 833 to 837, 883 to 885, 894 and 1019: `scripts/pregate-self-check.sh`, `scripts/seed-verdict-store.sh` and "the pregate"), `pipeline-efficiency-analysis.md` (lines 206, 207 and 219), and, for `scripts/validate-plan-shape.sh`, `consumer-context-footprint.md` (243), `graph-pull-0195-to-0201.md` (199), `hermetic-fixtures-poc.md` (282, 287) and `pre-push-wall-clock.md` (649, 1236). At the close of the batch each of the six is either corrected or marked historical. `TestNoFileNamesADeletedFile` does not report them: `openPlans` lets each hold a counted number of old names. A plan that is corrected or closed changes its row there in the same commit.
+7. OPEN. The header of a new joined repair record says "Joined by `join-remediator-shards.sh`", which 0.1475.0 deleted (`joinRecordWriter` in `core/scripts/go/internal/round/join_finish.go`). It is to name `round join`, as the merged review names `round merge review`; records that exist keep their line. The comment there says that readers of a repair record read this line: show first which do. The line that names `partition-document.sh` below it stays: `conv_repair_decide.go` reads it back. So does the `capture-heads` marker of a story file (`handoff_block_decide.go`), which is compared with the one in older stories.
 
 Step: n/a
 
 Provenance: batch 286, by ai-dlc-manager's cluster REPOGAPS; id allocated by lead ai-dlc-manager.
 
-**PARTIAL (v0.1479.0).** Batch 286. Item 1 is built: the pause text gives the commands that ship. The entry stays open for items 2 to 5.
+**PARTIAL (v0.1481.0).** Batch 286. Item 1 shipped in 0.1479.0: the pause text gives the commands that ship. Items 2 and 3 are built here. The entry stays open for items 4 to 7.
 
 verify: manual
 
@@ -7376,5 +7378,23 @@ Work list:
 Step: n/a
 
 Provenance: batch 286, cluster CLOSERS; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1540 — no check keeps the list of state files equal to what the programs build
+
+Filed 2026-12-28 (batch 286). DEFECT, OPEN. Owner: `core/schemas/pipeline-state-paths.json`.
+
+Observed, by reading 0.1478.0: the schema lists every top-level entry that the programs build under the pipeline's output directory, each transient or durable. Its text says that invariant I95 holds the list equal to what the programs build, in both directions, and holds the fields to their rules. No file under `core/scripts/go` and no line of `docs/invariant-index.md` names that invariant (control: I94 is found in both). So a new state file can ship unlisted, and then no ignore pattern is rendered for it.
+
+Goal, one done condition: a check fails when the programs build a state file that the schema does not list, or the schema lists one that nothing builds.
+
+1. OPEN. Derive the set from the Go that builds the paths, and compare it with the schema both ways.
+2. OPEN. The rules of the fields: a transient entry has an ignore pattern under the root and a durable one has none, and a pattern outside the root stands only in its own field.
+3. OPEN. The schema's text names the check that then exists.
+
+Step: n/a
+
+Provenance: batch 286, cluster REPOGAPS, by ai-dlc-db; id allocated by lead ai-dlc-manager.
 
 verify: manual
