@@ -30,9 +30,9 @@ the story file and to `carry-over-backlog.md`.
   which QA's verdict recorded a deferral predicate (`qa.md` "Deferred-AC
   discharge predicate"), as ONE single-line list — `deferred_acs: [AC5, AC6]`.
   If the story has no deferred AC, the closing writer writes `deferred_acs: []`. Never a block list
-  and never a list wrapped over two lines: `sprint-status.sh check-stories`
-  reports either as a FINDING and `close` refuses on it. deploy-validate §4b
-  clears the ids; `close` refuses the sprint while any remain.
+  and never a list wrapped over two lines: `scripts/ai-dlc/go/ai-dlc sprint check`
+  reports either as a FINDING and `sprint close` refuses on it. deploy-validate §4b
+  clears the ids; `sprint close` refuses the sprint while any remain.
   At `done` the closing writer also writes a `## Deferred ACs` section into the story file.
   Each entry opens with `- **<id>**`, the IDENTICAL string written to `deferred_acs`,
   and carries that AC's predicate text copied from the verdict file the gate-2 check read

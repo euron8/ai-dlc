@@ -216,12 +216,12 @@ func classifyShowTo(r ClassifyRefs, core, project string) string {
 func classifyAbsorbedText(r ClassifyRefs, core, project string, hits, total int) string {
 	return fmt.Sprintf("UPSTREAM ABSORBED THIS. %d of %d lines this project added (absent from core at %s) are PRESENT in core at %s. "+
 		"The remedy is a REVERT, not an override: core now carries it. Confirm the upstream version covers your delta, then, from the "+
-		"project root: %s . This still blocks because a revert DELETES text and only you can confirm nothing was lost.",
+		"project root: `%s`. This still blocks because a revert DELETES text and only you can confirm nothing was lost.",
 		hits, total, r.Base, r.Theirs, classifyShowTo(r, core, project))
 }
 
 func classifyBehindText(r ClassifyRefs, core, project string, p classifyPast, near, far int, there bool) string {
-	remedy := "TAKE THEIRS, from the project root: " + classifyShowTo(r, core, project) + " ."
+	remedy := "TAKE THEIRS, from the project root: `" + classifyShowTo(r, core, project) + "`."
 	if !there { // the command would empty the file and write nothing
 		remedy = "to delete it: core at " + r.Theirs + " no longer has this file."
 	}
@@ -229,6 +229,6 @@ func classifyBehindText(r ClassifyRefs, core, project string, p classifyPast, ne
 	return fmt.Sprintf("NOT A FORK: THIS COPY IS STALE. It differs from core@%s by %d lines, but from %s (%s), an ancestor of your own "+
 		"base, by only %d. The gap is upstream's change since %s, which this file never took: a file excluded from apply freezes while the "+
 		"stamp advances. The remedy is %s This still blocks because the %d-line residual against %s "+
-		"IS yours: read it first ( %s ) and confirm nothing in it is still wanted.",
+		"IS yours: read it first (`%s`) and confirm nothing in it is still wanted.",
 		r.Base, far, p.Short, p.Date, near, p.Date, remedy, near, p.Short, read)
 }

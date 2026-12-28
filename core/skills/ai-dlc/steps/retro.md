@@ -12,11 +12,11 @@ improvements. The agent runs the retro autonomously. The human gets
 a chance to comment or ask questions before it closes.
 
 **Step entry.** The first action of this step, before any other read or command, is:
-`bash scripts/ai-dlc/snapshot-update.sh --set current_step_file retro.md 'Pipeline Position'`.
+`scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file retro.md 'Pipeline Position'`.
 
 ## Resume
 
-After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step retro.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step retro.md#<value> 'Pipeline Position'` to the `scripts/ai-dlc/go/ai-dlc snapshot update` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
 
 | sub_step | Section | Next action |
 |---|---|---|
@@ -37,42 +37,43 @@ Substitute `<sprint-branch>` with the sprint's own branch (the one deploy-valida
 committed to) and `<N>` with the sprint number, and run, from the repository root:
 
 ```bash
-bash scripts/ai-dlc/retro-open.sh <sprint-branch> <N>
+scripts/ai-dlc/go/ai-dlc retro open <sprint-branch> <N>
 ```
 
-`retro-open.sh` cuts `ai-dlc/retro/sprint-<N>` from `origin/main`
-(the name MUST contain `sprint-<N>`; `scripts/ai-dlc/validate-mandatory-rules.sh` expects it) and
+`retro open` cuts `ai-dlc/retro/sprint-<N>` from `origin/main`
+(the name MUST contain `sprint-<N>`; `check mandatory-rules` expects it) and
 carries onto it every sprint commit made after the sprint PR's head; it never moves local `main`. The PR head comes from the
 sprint-merge record `_bmad-output/implementation-artifacts/s<N>/sprint-pr-merge.txt`
 that deploy-validate Step 2 commits (`<PR number> <PR head sha> <squash sha>`); a sprint with no record
-derives it by tree match, then by one `gh pr list`. The script owns every refusal and prints one
-`CARRY:` line. It writes no snapshot and files no escalation (the Tier 1 filing on a
+derives it by tree match, then by one `gh pr list`. The command owns every refusal and prints one
+`CARRY:` line, except when it could not finish (exit 2). It writes no snapshot and files no escalation (the Tier 1 filing on a
 `HARD_BLOCK` line is the lead's). It writes state-dir files only through the bookkeeping commit, which
 commits every tracked change under the state dir, a gate-log change included. The carry moves sprint
 commits as they are, whatever files they touch.
 
-**Both landing scripts refuse before the checkout when a file sits on disk at a path the trunk
+**Both landing commands refuse before the checkout when a file sits on disk at a path the trunk
 would write.** `git checkout main && git merge --ff-only origin/main` overwrites an IGNORED file
-at a path that `main` or `origin/main` tracks and `HEAD` does not, and exits 0. `retro-open.sh` and
-`retro-close.sh land` therefore print an `ON-DISK <path>` line for each such path under a
+at a path that `main` or `origin/main` tracks and `HEAD` does not, and exits 0. `retro open` and
+`retro land` therefore print an `ON-DISK <path>` line for each such path under a
 `HARD_BLOCK on-disk` line and move nothing.
 
 **Tracked dirt under the state dir is committed on the sprint branch, and other tracked dirt that
 the trunk changes is refused.** First, any tracked change (working tree or index) at a path `origin/main`
 changes prints a `DIRTY <path>` line under a `HARD_BLOCK dirty` line, and nothing moves; a path under
 `_bmad-output/` is exempt only when HEAD is the sprint branch. Then, with HEAD
-on the sprint branch, `retro-open.sh` commits every tracked change under the state dir as one commit
+on the sprint branch, `retro open` commits every tracked change under the state dir as one commit
 `chore(s<N>): bookkeeping before retro carry`, prints `BOOKKEEPING <sha> <k> path(s)`, and the carry
 takes that commit onto the retro branch.
 
 **Every `CARRY:` line is one of seven outcomes, and six of them STOP.** Exit 0 (a count or `none`)
-continues to the next paragraph. Exit 2 STOPs and files nothing: on `HARD_BLOCK on-disk` or
+continues to the next paragraph. Otherwise act on the word after `HARD_BLOCK`. `on-disk`, `dirty` and `landing` STOP and file nothing: on `HARD_BLOCK on-disk` or
 `HARD_BLOCK dirty` nothing moved; move each `ON-DISK` path aside, commit each `DIRTY` path on the
-sprint branch (never stash), and re-run the script; on `HARD_BLOCK landing` the bookkeeping commit or
+sprint branch (never stash), and re-run the command; on `HARD_BLOCK landing` the bookkeeping commit or
 the retro branch cut failed and no pick ran, and a bookkeeping commit already made stays on the
 sprint branch, named in the line; resolve the git error the line names and re-run the
-script. Exit 3 is
-`HARD_BLOCK unresolved`, `HARD_BLOCK underivable` or `HARD_BLOCK conflict`: each files a Tier 1
+command. An exit 2 with no `CARRY:` line STOPs too and files nothing: resolve the error it names; when it says the
+retro branch is cut, check out the sprint branch and delete that retro branch; then re-run the command. On
+`HARD_BLOCK unresolved`, `HARD_BLOCK underivable` or `HARD_BLOCK conflict`, file a Tier 1
 `HARD_BLOCK` in `docs/escalations/pending.md` carrying the line verbatim, and the retro STOPS. On
 `underivable` the operator supplies the sprint PR's head and merge commit
 (`gh pr view <sprint-PR> --json headRefOid,mergeCommit`); the lead accepts it when the PR head is an
@@ -81,7 +82,7 @@ sprint tip that is on `origin/main` (the re-pointed state; the two shas are the 
 `git cherry-pick --no-merges <sprint-tip> --not <pr-head> origin/main` on the retro branch. Never
 continue past a HARD_BLOCK line on a branch that holds only the trunk.
 
-Step 1 leaves local `main` where it was; `retro-close.sh land` fast-forwards it in 7a-post.
+Step 1 leaves local `main` where it was; `retro land` fast-forwards it in 7a-post.
 
 **Analyst dispatch binding — read once, applies to every dispatch in this
 file.** Where a step below says "dispatch an `analyst`", it means: the Agent
@@ -139,7 +140,7 @@ The seats cover:
    block (schema in `.claude/schemas/provenance-block.json`) is written to the retro doc
    citing the invocation's `tool_use_id`, `invoked_at` timestamp,
    `mode` (always `subagent` — solo is rejected by
-   `validate-provenance-block.sh`), and `transcript_path`.
+   `provenance check`), and `transcript_path`.
 
 2. **Transcript file commit.** The party-mode transcript (all agent
    responses in full, not summarized) is committed to
@@ -151,26 +152,26 @@ The seats cover:
 3. **Provenance block cites transcript@sha.** The provenance block's
    `transcript_path` field uses the `path@<sha>` format where
    `<sha>` is the **commit** SHA of the commit that added the transcript
-   — NOT the blob SHA. `scripts/ai-dlc/validate-retro-evidence.sh` resolves the
+   — NOT the blob SHA. `check retro-evidence` resolves the
    citation with `git cat-file -p "${sha}:<path>"`, and that syntax takes a
    tree-ish: handed a blob it exits `fatal: path '<path>' exists on disk,
    but not in '<sha>'`. It then enforces byte-match between the cited
    SHA's content and the file on HEAD.
 
 **Author the transcript to pass on the first commit — do not backfill.**
-`validate-retro-evidence.sh` enforces a shape floor and
-`validate-provenance-block.sh` a provenance format, both at the Step-5c gate.
+`check retro-evidence` enforces a shape floor and
+`provenance check` a provenance format, both at the Step-5c gate.
 Discovering those there and patching the transcript afterward re-invalidates
 the cited commit SHA (forcing a re-cite) and often triggers a provenance
 reformat — a multi-commit loop repeated every sprint. Prevent it by satisfying
 both at authoring time and committing in this order:
 
 1. **Shape the transcript to the floor before committing it.** It MUST clear
-   `validate-retro-evidence.sh`'s floor — that script is the single source of
+   `check retro-evidence`'s floor — that check is the single source of
    the thresholds (do NOT restate the numbers here, where they can drift):
    at least its required count of distinct persona markers, at least its
    required count of distinct canonical `Phase N` labels (from its
-   `PHASE_LABELS` allow-list), and its minimum character count. Committing the
+   phase-label allow-list), and its minimum character count. Committing the
    full agent responses verbatim (not summaries) clears all three.
 
    **BOTH COUNTS ARE OVER FIXED VOCABULARIES, NOT OVER "how many personas spoke".**
@@ -180,7 +181,7 @@ both at authoring time and committing in this order:
    emoji persona icons or `Name (Role):` prefixes, and `Phase N` headings.
 
    **Read the two lists before authoring, from the one file that owns them** —
-   `PERSONA_MARKERS` and `PHASE_LABELS` in `validate-retro-evidence.sh`. They are
+   the persona markers and phase labels in `scripts/ai-dlc/go/internal/checks/close_retro_decide.go`. They are
    not restated here for the same reason the numbers are not: a second copy drifts.
    The validator's own FLOOR_PERSONAS and FLOOR_PHASES failures print the accepted
    set in full, so a run that fails tells you exactly what would have counted —
@@ -218,8 +219,8 @@ SKILL_INVOCATION_PROVENANCE_END -->
 
 Local enforcement runs in Step 5c (pre-commit validation gate) and is
 authoritative. CI enforcement is conditional: a consumer that ships
-`.github/workflows/validate-retro-compliance.yml` re-runs the same scripts
-on the retro PR; a script-based consumer with no `.github/workflows/`
+`.github/workflows/validate-retro-compliance.yml` re-runs the same checks
+on the retro PR; a consumer with no `.github/workflows/`
 directory runs them locally only.
 
 ### 3. Write Retro Document
@@ -236,7 +237,7 @@ per pass (`templates/retro-finding-class-tracking.md`), written to
 `_bmad-output/retro-artifacts/s<N>/retro-draft.md`. Its gaps go in the carrier
 `_bmad-output/retro-artifacts/s<N>/retro-gaps.md`, never in the draft: the carrier holds a `## Gaps`
 section (`none` when there are none), the lead reads it, and no retro doc carries a `## Gaps`
-section. The brief names both paths, and both go into the `scripts/ai-dlc/wait-for-deliverable.sh`
+section. The brief names both paths, and both go into the `scripts/ai-dlc/go/ai-dlc round wait`
 call; a missing carrier is non-delivery exactly as a missing draft is. Two hard constraints:
 - The Agent-findings summary MUST cite the existing `transcript_path:
   path@<sha>` verbatim and summarize that already-byte-cited transcript.
@@ -277,7 +278,7 @@ next `/ai-dlc-update` and reaches no upstream reader, so for every
 improvement below, run:
 
 ```
-scripts/ai-dlc/core-paths.sh --is-core <path>   # 0 = AI/DLC's, 1 = yours
+scripts/ai-dlc/go/ai-dlc paths core <path>   # 0 = AI/DLC's, 1 = yours
 ```
 
 It answers about the PATH and does not require a file to be there — the
@@ -337,9 +338,9 @@ above land (§2 blocker 1) and before the Step-5c audit commit.
 
 Detection is mechanical and is not dispatched. Run:
 
-    scripts/ai-dlc/audit-rule-files.sh --fail-on=local
+    scripts/ai-dlc/go/ai-dlc check rule-files --fail-on local
 
-The script owns the scan corpus and the detection regexes — neither is
+The check owns the scan corpus and the detection regexes — neither is
 restated here, where they would drift from the thing that runs. It reports
 six scans: narrative drift (Class 1), an incomplete Rule 26(c) triple
 (Class 1b), rule weakness (Class 2), complexity accretion (Class 3),
@@ -347,7 +348,7 @@ relocation-pointer resolution, and path-filter dormancy. Exit 0 = every
 mechanized scan clean; exit 1 = findings; exit 2 = the scan could not be
 performed, which is never a pass.
 
-**`--fail-on=local`, and the reason is Rule 27.** Every finding prints with
+**`--fail-on local`, and the reason is Rule 27.** Every finding prints with
 its owner — `[core]` or `[local]` — and the exit code counts only the local
 half. A finding in a core-manifest-owned file is NOT yours to disposition:
 the decision tree below ends in editing a rule file, and on a core path the
@@ -362,7 +363,7 @@ re-running to see whether a core finding "cleared", it did not — nothing you
 do here can clear it.
 
 **A `[core]` finding is a push candidate, and that is its disposition.** The
-owner tag comes from the same `core-paths.sh --is-core` call
+owner tag comes from the same `paths core` call
 `.claude/rules/upstream-routing.md` already prescribes as the routing test, so
 the audit has done that lookup for you: file the finding in
 `_bmad-output/ai-dlc-update/push-candidate-ledger.md` per that rule. Do not
@@ -426,7 +427,7 @@ commit in Step 6.
 #### Resident-ordering scan (every retro)
 
 Resident-context slimming relocates rule bodies out of `SKILL.md` into JIT
-files. Pointer resolution is covered by `audit-rule-files.sh` above. Two
+files. Pointer resolution is covered by `check rule-files` above. Two
 further invariants MUST hold each retro; both are HARD_BLOCK on failure and
 MUST be fixed before the Step 5c audit commit.
 
@@ -434,7 +435,7 @@ MUST be fixed before the Step 5c audit commit.
 Claude Code re-attaches only the first ~5,000 tokens of `SKILL.md` after
 compact, and a protocol truncated by the event it handles is worthless. Run:
 
-    scripts/ai-dlc/validate-reattach-budget.sh
+    scripts/ai-dlc/go/ai-dlc check reattach-budget
 
 It FAILS if the protocol's END offset exceeds the ceiling; a non-zero exit is
 a hard audit failure. Its slack figure is measured against that ceiling, so it
@@ -449,16 +450,18 @@ checks by gate type; a manifest ID with no matching check, or a check with no
 manifest claim, silently mis-slices a gate — it runs, reports PASS, and the
 missing check never fires. Run:
 
-    scripts/ai-dlc/validate-gate-manifest.sh
+    scripts/ai-dlc/go/ai-dlc check gate-manifest
+    scripts/ai-dlc/go/ai-dlc gate check-table
 
-It derives both directions from the manifest and hard-codes no check ID. It
+`check gate-manifest` derives both directions from the manifest and hard-codes no check ID. It
 resolves the RENDERED manifest, not core's: an `overrides/` entry shadowing the
 manifest section supplies the table, and `extensions/` entries hooking this file
 supply anchors. MISSING and ORPHAN must both be empty, and the `manifest source:`
 line must name the layer the table actually came from. Exit 2 means the resolve
 could not be performed (no anchors, no rows, no `universal` row, two overrides
 each carrying a table, or an override that shadows the section away) and is never
-a pass.
+a pass. `gate check-table` compares the gate table's rows with `gate-validation.md` and the enforcement map; each
+disagreement is a finding and exits 1. Its exit 2 means it could not judge and is never a pass.
 
 ### Empirical gate validation
 
@@ -468,14 +471,14 @@ within that window fails the next retro. Shipping a gate wired to no workflow
 trigger, or wired only to a workflow that does not run on any PR in the
 exercise window, is the dormant-gate anti-pattern.
 
-Enforcement: `scripts/ai-dlc/validate-ci-gates.sh` scans `docs/retro/**/*.md`
+Enforcement: `scripts/ai-dlc/go/ai-dlc check ci-gates` scans `docs/retro/**/*.md`
 for declared gate names and matches each against an enforcement surface; any
 declared gate with no match is flagged as DORMANT and the run exits non-zero.
 Retro authors MUST ship the gate's wiring in the same PR as the retro's gate
 declaration, or cite the wiring PR that did.
 
 **A consumer with no `.github/workflows/` MUST declare its surface, and doing
-nothing is not the local option.** The script has two ways to adjudicate a gate
+nothing is not the local option.** The check has two ways to adjudicate a gate
 and a project needs at least one of them:
 
 - `AI_DLC_CI_SURFACE` — the directory that actually holds the gates, when CI
@@ -485,12 +488,12 @@ and a project needs at least one of them:
   script). This path consults only the files the rows name, so it adjudicates
   in full with no CI directory present at all.
 
-With neither, the run reports EXAMINED NOTHING (exit 78) and **prints
+With neither, the run reports EXAMINED NOTHING (exit 1) and **prints
 every declared gate name it could not check** — that inventory is the
 deliverable in that case, and §4's unexercised-gate audit reads it.
 Measured on the reference consumer before this was so: six unique gate
 names declared across 14 retro files, none of them ever
-enforcement-checked, because the validator returned 78 before reading a
+enforcement-checked, because the validator returned before reading a
 single retro and named nothing.
 
 Declaration convention: when a retro adds a new CI gate, name it using the
@@ -534,7 +537,7 @@ item's CONDITION slot in the deferral-justification triple below. An entry
 without one keeps its prose CONDITION.
 
 **Falsifier run.** The gather analyst runs
-`bash scripts/ai-dlc/retro-close.sh falsifiers <N>` FIRST. It runs each OPEN
+`scripts/ai-dlc/go/ai-dlc retro falsifiers <N>` FIRST. It runs each OPEN
 entry's Falsifier through the read-only derivation allowlist and writes
 `_bmad-output/retro-artifacts/s<N>/falsifiers.md`, one section per entry
 carrying the field, and prints one `FALSIFIER`, `NOT-RUN`, `MALFORMED`,
@@ -544,17 +547,17 @@ literal output into the reconciliation table as that item's LIVE result; the
 lead's triple record in the retro `## Close-Out Sweep` section carries it from
 there. For an entry with no Falsifier, and for every `NOT-RUN`,
 `UNCLASSIFIED` or `MALFORMED` row, the analyst RUNS the live condition as the
-reconciliation bullet states. Exit 1 means at least one `MALFORMED` line: the
+reconciliation bullet states. On a `MALFORMED` line the
 lead rewrites each named line to the grammar above, or deletes it, in the
-sweep's mutations, then re-runs the subcommand. Exit 2 means neither file
-exists; exit 3 means a sibling program is missing or a reader refused: on
-either, the analyst runs every deferral's live condition itself.
+sweep's mutations, then re-runs the command. When neither file
+exists, or the command could not run (exit 2),
+the analyst runs every deferral's live condition itself.
 
 The layer-entry audit (Rule 27) is not a surface of this gather: deploy-validate ran it
 before the PVC and recorded its result at
 `_bmad-output/implementation-artifacts/s<N>/layer-entry-audit.txt`. Read that record and
 carry its errors and warnings into the sweep. When that record is missing, run
-`scripts/ai-dlc/validate-layer-entries.sh` in the gather and never read the absence as clean:
+`scripts/ai-dlc/go/ai-dlc check layer-entries` in the gather and never read the absence as clean:
 a missing lead-held value degrades to the prior behaviour and never refuses.
 
 The lead **dispositions** every row after the last PVC disposition — "the lead is the
@@ -666,10 +669,10 @@ on the entry, naming every `CO-` item the deferral parks, exactly as
    sprint <N>` and are moved to the next sprint's carry-over
    backlog (append to `carry-over-backlog.md` as a new OPEN item
    citing the original escalation) — **unless the deferred subject is
-   AI/DLC's own machinery, which `core-paths.sh --is-core <path>`
+   AI/DLC's own machinery, which `paths core <path>`
    answers with exit 0. That one is a push candidate in
    `push-candidate-ledger.md`, not a carry-over item; see
-   `.claude/rules/upstream-routing.md`.** Run `scripts/ai-dlc/check-owed-derivations.sh` here too (its `INFO past-sprint` and `INFO history` lines are not carried: each is unrepaired debt that is no longer enforced, NOT closed; an `UNMEASURED:` line is not carried either, and it is not debt: it says no reconcile recorded anything owed, so there is nothing to carry), beside the
+   `.claude/rules/upstream-routing.md`.** Run `scripts/ai-dlc/go/ai-dlc derivation owed` here too (its `INFO past-sprint` and `INFO history` lines are not carried: each is unrepaired debt that is no longer enforced, NOT closed; an `UNMEASURED:` line is not carried either, and it is not debt: it says no reconcile recorded anything owed, so there is nothing to carry), beside the
    `push-candidate-ledger.md` reads: every `OPEN` line it prints is carried to `carry-over-backlog.md` as ONE
    OPEN item per key naming its reconcile log (when an item for that key is already OPEN there, leave it; do not
    add a second), never archived unread; exit 2 is surfaced, not skipped. A row whose 6th column is
@@ -693,30 +696,34 @@ on the entry, naming every `CO-` item the deferral parks, exactly as
 
    Then **close the envelope mechanically** — do NOT hand-edit `status:`:
 
-       bash scripts/ai-dlc/retro-close.sh sprint-close <N> "<what proves the sprint closed: PR/merge, deploy, smoke>"
+       scripts/ai-dlc/go/ai-dlc retro sprint-close <N> "<what proves the sprint closed: PR/merge, deploy, smoke>"
 
-   It runs `scripts/ai-dlc/sprint-status.sh close --evidence "<evidence>" --retro-doc docs/retro/s<N>/retro.md`,
+   It does what `sprint close --evidence "<evidence>" --retro-doc docs/retro/s<N>/retro.md` does,
    which flips `status: done` and writes the `sprint_<N>_housekeeping:` block (`envelope_status: done` +
-   non-empty `closure_evidence`) that Step 5c's `validate-mandatory-rules.sh` Check 3 reads — the ONLY
-   writer of that block (`.claude/schemas/sprint-status.json`), write-verified and idempotent. A non-zero
-   exit prints `SPRINT-CLOSE: HARD_BLOCK`. The next sprint's `roll` (route-fresh-start.md Step 6) freezes this closed
+   non-empty `closure_evidence`) that Step 5c's `check mandatory-rules` Check 3 reads — the ONLY
+   writer of that block (`.claude/schemas/sprint-status.json`), write-verified and idempotent. On a non-zero
+   exit the envelope is not closed, with or without a `SPRINT-CLOSE: HARD_BLOCK` line: mend what it names and
+   re-run. The next sprint's `roll` (route-fresh-start.md Step 6) freezes this closed
    envelope.
 
 
-**The archive moves are scripts that take the lead's decision list.** After dispositioning the sweep, write
+**The archive moves are commands that take the lead's decision list.** After dispositioning the sweep, write
 the ids to move into a file, one id per line, and run:
 
-    bash scripts/ai-dlc/retro-close.sh archive-backlog <ids-file>
-    bash scripts/ai-dlc/retro-close.sh archive-escalations <ids-file>
+    scripts/ai-dlc/go/ai-dlc retro archive-backlog <ids-file>
+    scripts/ai-dlc/go/ai-dlc retro archive-escalations <ids-file>
 
 An entry moves when its heading line carries the id as a whole token; whole entries move verbatim to
-`carry-over-backlog-archive.md` and `docs/escalations/pending-archive.md`, and the script refuses with
-`ARCHIVE: HARD_BLOCK` and writes nothing unless live plus moved reproduces the original line for line.
+`carry-over-backlog-archive.md` and `docs/escalations/pending-archive.md`, and an entry the archive already holds with
+the same text is only taken out of the live file. The command refuses with `ARCHIVE: HARD_BLOCK` and writes nothing when the ids file is
+absent, when a listed id heads no entry in either file, or when a listed id's entry stands in both files with
+different text. On the last, settle which text stands, make the entry read so in both files, and re-run. An exit 2 leaves the live file as it was,
+and the archive may already hold the entries: mend what it names and re-run.
 Marking an entry `CLOSED` or `RESOLVED` stays the lead's inline edit, made before the move.
 
 Every listed id must be accounted for. A carry-over entry is a `##` or `###` heading and an escalation a `##`
 heading; an id already a heading in the archive prints `already archived` and passes, so a re-run is safe. An id
-found in neither file exits 2 with `ARCHIVE: HARD_BLOCK` naming it and writes nothing: correct the id list and
+found in neither file is refused with `ARCHIVE: HARD_BLOCK` naming it and writes nothing: correct the id list and
 re-run.
 
 **Record results in the retro doc** under a `## Close-Out Sweep`
@@ -727,11 +734,11 @@ inline during implementation)".
 
 **Artifact-size audit (Rule 25(d), warn-only here).** Run:
 
-    scripts/ai-dlc/validate-artifact-budget.sh --warn-only --fail-on pipeline-snapshot.md --fail-on whole-read-pool
+    scripts/ai-dlc/go/ai-dlc check artifact-budget --warn-only --fail-on pipeline-snapshot.md --fail-on whole-read-pool
 
-The script owns the canonical budgets and the per-artifact remedy — the numbers
+The check owns the canonical budgets and the per-artifact remedy — the numbers
 are NOT restated here. A project overrides a budget with `AI_DLC_BUDGET_<NAME>`
-(see the script header), not by editing this paragraph.
+(the file's basename in upper case, `.` and `-` as `_`: `AI_DLC_BUDGET_PRD_MD` for `prd.md`), not by editing this paragraph.
 
 `--warn-only` is deliberate for the PLANNING artifacts. Retro reports on a sprint
 that has already paid for every oversized read; blocking it now helps nobody.
@@ -764,13 +771,15 @@ next sprint starts from a recorded breach instead of a HARD_BLOCK nobody saw com
 Re-run the command; recording the item satisfies the verdict. Never file it in Open
 Items or `docs/escalations/pending.md`.
 
-That snapshot verdict covers four independent findings, and each carries its own
-remedy rather than being folded into a size number: over budget, a section
-outside the seven-section schema, a stamp later than the current UTC time, and
-**superseded content marked in place rather than moved**. The last is the one nothing else catches — struck, bracketed, or
-all-caps-stamped content sits under a canonical heading at any size, so the schema
-check and the byte budget both pass it in silence, and the size remedy then says
-"trim" when the correct action is "relocate".
+That snapshot verdict covers three kinds of finding, and each carries its own
+remedy rather than being folded into a size number: over budget, a stamp
+that is in the future, back-dated or late, and
+**superseded content marked in place rather than moved**, outside the In-Flight Teammates section. The last is the one nothing else catches — struck, bracketed, or
+all-caps-stamped content sits under a canonical heading at any size, so the byte
+budget passes it in silence, and the size remedy then says
+"trim" when the correct action is "relocate". A section outside the seven-section schema, a struck
+In-Flight Teammates row and an unrecognised status there are reported and do not
+change this run's exit.
 
 Two breaches deserve a finding in their own right, not just a size warning:
 - A **`compaction-log.md`** over budget means the sprint compacted repeatedly, and
@@ -780,29 +789,30 @@ Two breaches deserve a finding in their own right, not just a size warning:
   at gate passages. The gates that let it grow are the finding — not the file.
 
 **Layer-entry audit (Rule 27, warn-only).** On a layered consumer, run
-`scripts/ai-dlc/validate-layer-entries.sh`. ERRORs are mechanized invariants — a poisoned
+`scripts/ai-dlc/go/ai-dlc check layer-entries`. Findings (exit 1) are mechanized invariants — a poisoned
 `base_sha` (Rule 27(a)) silently disables override-drift detection for that entry,
 so the next pull cannot tell whether upstream changed the rule it shadows. WARNs
 are smells needing judgement: an extension restating a core section, a restriction
-filed in the additive layer, a dangling `Step <n>` pointer. Fix ERRORs before the
+filed in the additive layer, a dangling `Step <n>` pointer. Fix findings before the
 next `/ai-dlc-update`; triage WARNs into the backlog. Warn-only — never blocks the
-pipeline. With no layer directories, the checks that need no layer entry still run; handle an ERROR there like any other.
+pipeline. With no layer directories, the checks that need no layer entry still run; handle a finding there like any other.
 <!-- inline-ok: a layer-entry ERROR is repaired by the lead inline, not dispatched. The subject is a `.claude/ai-dlc-layer/` registry entry — the project's own record of which core rules it shadows — not a planning artifact, and the disposition and the edit are one act: deciding that a `base_sha` is poisoned IS deciding what to write in its place. Routing the decided value to a dev is the dispatch hop Rule 26 names, the same posture as the rule-rewriting carve-out earlier in this step. -->
 
 ### `## Machine Audits` — one table, not five transcriptions
 
 Every scan above reports into ONE `## Machine Audits` table in the retro doc.
 Do NOT paste a clean run's output: a PASS's detail is reproducible by
-re-running the script, and five verbatim blocks per retro is the sprint's
+re-running the check, and five verbatim blocks per retro is the sprint's
 largest single writing cost for its least-read content.
 
 | check | verdict | evidence |
 |-------|---------|----------|
-| `audit-rule-files.sh` | PASS / FINDINGS | exit code + each class's verdict line |
-| `validate-reattach-budget.sh` | PASS / FAIL | exit code + the slack figure, read against the guard's ceiling, and the whole-file byte figure beside it — the second is an OBSERVATION and bounds nothing |
-| `validate-gate-manifest.sh` | PASS / FAIL | exit code + the `manifest source:` and `anchor sources:` lines + the MISSING/ORPHAN/UNLOADABLE lines |
-| `validate-artifact-budget.sh --warn-only --fail-on pipeline-snapshot.md --fail-on whole-read-pool` | CLEAN / BREACH | exit code + each breached artifact, and the run's own final summary line verbatim; a nonzero exit here is the snapshot's hard verdict (budget, schema, future stamp, or in-place supersession marker) or an over-budget WHOLE-READ POOL with no OPEN carry-over item citing `WHOLE-READ-POOL` (cite the item's heading when the run prints `pool breach recorded`). **Exit 0 is not by itself CLEAN under `--warn-only`** — the summary line says which, and it is `WARN  this run reported …` when anything was reported |
-| `validate-layer-entries.sh` | CLEAN / N ERR, M WARN | exit code + the summary line, or "n/a (unlayered)" |
+| `check rule-files` | PASS / FINDINGS | exit code + each class's verdict line |
+| `check reattach-budget` | PASS / FAIL | exit code + the slack figure, read against the guard's ceiling, and the whole-file byte figure beside it — the second is an OBSERVATION and bounds nothing |
+| `check gate-manifest` | PASS / FAIL | exit code + the `manifest source:` and `anchor sources:` lines + the MISSING/ORPHAN/UNLOADABLE lines |
+| `gate check-table` | PASS / FAIL | exit code + its finding lines |
+| `check artifact-budget --warn-only --fail-on pipeline-snapshot.md --fail-on whole-read-pool` | CLEAN / BREACH | exit code + each breached artifact, and verbatim the run's final summary line, or on exit 1 its `FAIL` lines; exit 1 here is the snapshot's hard verdict (budget, a future, back-dated or late stamp, or an in-place supersession marker outside In-Flight Teammates) or an over-budget WHOLE-READ POOL with no OPEN carry-over item citing `WHOLE-READ-POOL` (cite the item's heading when the run prints `pool breach recorded`). **Exit 0 is not by itself CLEAN under `--warn-only`** — the summary line says which, and it is `WARN  this run reported …` when anything was reported. A `SKIP  nothing was measured` line and exit 2 (it could not judge) are neither CLEAN nor BREACH |
+| `check layer-entries` | CLEAN / N ERR, M WARN | exit code + the summary line, or "n/a (unlayered)" |
 
 **The evidence cell is mandatory and is never `—`.** An empty evidence cell is
 not a passing record — it is indistinguishable from a check that never ran, and
@@ -819,11 +829,11 @@ The operator must be able to reach the lead mid-section. Two failures make that
 impossible, and both are mechanically detectable. **Audit first, rotate second** —
 rotating before the audit destroys the evidence the audit reads.
 
-**Audit.** Run the validator across every transcript in the SPRINT window, not this
+**Audit.** Run the audit across every transcript in the SPRINT window, not this
 session's. With `--since` and no path it scans this session's project directory, which it
 resolves itself and names on its `corpus :` line:
 
-    scripts/ai-dlc/validate-steering-budget.sh \
+    scripts/ai-dlc/go/ai-dlc steering audit \
       --since <ISO-8601 UTC of the sprint's first commit>
 
 Record the reported `transcripts scanned : N` in the retro. **N must be greater than 1 on
@@ -842,7 +852,7 @@ transcripts directly rather than inferring the count from what the sprint did:
     find <the directory the audit's corpus line named> -maxdepth 1 -name '*.jsonl' \
       -newermt '<sprint start as YYYY-MM-DD HH:MM:SS +0000>'
 
-One file means `N = 1` covered the whole sprint window. More files than the validator
+One file means `N = 1` covered the whole sprint window. More files than the audit
 scanned means the scan was narrow, whatever produced them.
 
 **Restate the timestamp; do not paste the `--since` value.** BSD `find` REJECTS the
@@ -859,7 +869,7 @@ the vacuous-pass shape, and it is worse than an unrun check because it produces 
 retro then cites.
 
 - **Check A (starvation)** — any foreground tool call that outlasted the steering
-  budget, other than the calls `validate-steering-budget.sh` names on its `exempt from check A`
+  budget, other than the calls `steering audit` names on its `exempt from check A`
   line. While it was in flight there was no tool boundary, so a queued operator
   message could not be delivered. The near-universal cause is a dev or analyst
   dispatched blocking instead of bounded-join (Rule 29). Each is a **lead-conduct
@@ -871,7 +881,7 @@ retro then cites.
 **A recurring FAIL goes to the engine, not into the retro narrative.** When Check A or Check B names the
 same lead-conduct finding that the previous sprint's retro already recorded, do not re-narrate it:
 file a push candidate in `_bmad-output/ai-dlc-update/push-candidate-ledger.md` as
-`PC-S<N>-STEERING-<check>` through the routing at the head of Step 4 (`core-paths.sh --is-core`), citing
+`PC-S<N>-STEERING-<check>` through the routing at the head of Step 4 (`paths core`), citing
 the previous retro's finding and this sprint's transcript evidence, and list the id in the retro doc.
 A finding new this sprint is recorded as a lead-conduct finding as above.
 
@@ -921,8 +931,8 @@ including the logs whose live copy sits at `_bmad-output/` root.** The directory
 the only sprint slot (`artifact-path-grammar.md`), so the archive's basename carries
 no sprint token and there is one destination rule rather than one per log.
 
-The live log is NOT recreated by hand. All three hooks (`ai-dlc-pause.sh`,
-`ai-dlc-continue.sh`, `ai-dlc-acknowledge.sh`) re-seed the header on their next
+The live log is NOT recreated by hand. The pause, continue
+and acknowledge checks of `ai-dlc-hook` re-seed the header on their next
 write when the file is absent, so the next sprint's first event opens a
 clean log. The archive is write-only and never re-read in the hot path.
 
@@ -931,7 +941,7 @@ would let the log carry several sprints of unrelated events into an audit that i
 scoped to one.
 
 **Rotate the context-mode protection log the same way.**
-`_bmad-output/context-mode-protection-log.md` (written by `ai-dlc-protect.sh`, read
+`_bmad-output/context-mode-protection-log.md` (written by the protect check of `ai-dlc-hook`, read
 at §1 of this step) is append-only and hook-written; Rule 25(d)'s budget check covers
 the class, and this rotates the instance:
 
@@ -944,7 +954,7 @@ write-only, rotation is unconditional and per-sprint.
 
 **The retro scratch directory is removed once, after its last reader.** `_bmad-output/retro-artifacts/`
 holds this step's dispatch inputs (the analyst draft and gaps carrier, the close-out tables); the
-Step 4a tables and the analyst draft are read through Step 6. `retro-close.sh finish` (Step 7a-post)
+Step 4a tables and the analyst draft are read through Step 6. `retro finish` (Step 7a-post)
 removes `_bmad-output/retro-artifacts`; nothing deletes it earlier, and no
 other step writes there.
 
@@ -956,10 +966,10 @@ why. This section is not the whole rotation set.
 
 Before the Step 6a commit, append this sprint's entry to `_bmad-output/audit-anchors.md`:
 
-    bash scripts/ai-dlc/retro-close.sh anchor <N>
+    scripts/ai-dlc/go/ai-dlc retro anchor <N>
 
 The entry carries `sha: PENDING`: the retro PR's merge SHA is unknown until it merges, and
-`retro-close.sh finish` (7a-post) backfills it in the follow-on commit on `main` after the merge.
+`retro finish` (7a-post) backfills it in the follow-on commit on `main` after the merge.
 
 That follow-on commit is the one THIS step licenses to reach `main` outside a
 PR — not a count of the pipeline's out-of-PR commits. §7a-post commits the log
@@ -970,7 +980,7 @@ else, and its subject MUST be:
 
 `chore(s<N>): backfill audit-anchor SHA after retro PR #<PR> merge`
 
-`scripts/ai-dlc/validate-audit-anchors.sh --trunk-push` runs in the
+`check audit-backfill` runs in the
 pre-push hook and rejects the push if that commit carries any other path,
 or if a commit rewrites `audit-anchors.md` alone under any other subject.
 It bounds this commit only and states no branch policy — so put nothing else
@@ -978,13 +988,13 @@ in it: other retro changes go in the retro PR, and a commit another step
 licenses stays with that step.
 
 The schema is canonical in `.claude/schemas/audit-anchors.json`, not the live header or the template.
-`retro-close.sh anchor` replaces the file's `BEGIN GENERATED: audit-anchors-schema … END GENERATED`
-region with the output of `scripts/ai-dlc/validate-audit-anchors.sh --render` (a new file gets that
+`retro anchor` replaces the file's `BEGIN GENERATED: audit-anchors-schema … END GENERATED`
+region with the output of `check audit-render` (a new file gets that
 whole block), appends the entry below `## Entries`, keeps the **3 most recent** entries and moves
 every older one, verbatim, to `_bmad-output/audit-anchors-archive.md` (created with the single header
-line `# Audit Anchors — Archive` if absent), refuses with `ANCHOR: HARD_BLOCK` when live plus moved
-entries differ from the pre-prune total, and runs `scripts/ai-dlc/validate-audit-anchors.sh` on the
-result. Never hand-write the header. No SHA for the prior sprint = audit-gate fails closed at the next
+line `# Audit Anchors — Archive` if absent), refuses with `ANCHOR: HARD_BLOCK` when the
+generated header or an entry cannot be read (nothing is written), and runs `check audit-anchors` on the
+result, whose refusal prints the same line after the file is written. On an exit 2, mend what it names and re-run. Never hand-write the header. No SHA for the prior sprint = audit-gate fails closed at the next
 sprint's per-class test-debt audit (`gate-validation.md` Check 18).
 
 **A sprint that ends WITHOUT a retro-PR merge still owes an anchor.** A sprint
@@ -993,10 +1003,10 @@ merge SHA, so it leaves a hole — and a hole and a missing anchor are the
 same observation, which is why Check 18 fails closed on both and why clearing one
 took an operator override. Write the close record instead:
 
-`scripts/ai-dlc/validate-audit-anchors.sh --close-record _bmad-output/audit-anchors.md <N> <reset|abandoned> <sha>`
+`scripts/ai-dlc/go/ai-dlc check audit-close _bmad-output/audit-anchors.md <N> <reset|abandoned> <sha>`
 
 `<sha>` is the commit the sprint actually STOPPED at, and it must resolve — the
-next sprint's audit window opens there. The mode refuses a reason outside the
+next sprint's audit window opens there. It refuses a reason outside the
 schema's closed set, an unresolvable or PENDING sha, and a second entry for a
 sprint that already has one. It fills the hole; it does not waive the anchor, and
 Check 18 still fails closed when no entry exists at all.
@@ -1005,7 +1015,7 @@ Check 18 still fails closed when no entry exists at all.
 
 Before committing retro artifacts, run all six checks in order.
 Failure on any check blocks the Step 6 commit. **This gate is the only
-completeness check retro performs** — the scripts below read the gate log,
+completeness check retro performs** — the checks below read the gate log,
 the housekeeping envelope, the transcript shape and the provenance block, so
 a second hand-run checklist at Step 6a would restate what already blocks the
 commit.
@@ -1017,16 +1027,16 @@ loads the retro slice (the checks `gate-validation.md` lists for `retro`).
 
 **Run the gate's arms as one call.** After item 1, run items 2-5 and the gate's other scripted checks together:
 
-    bash scripts/ai-dlc/gate-run.sh arms --gate retro --sprint <N> --step retro.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>
+    scripts/ai-dlc/go/ai-dlc gate arms --gate retro --sprint <N> --step retro.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>
 
 It prints one `GATE-RESULT <check-id> <PASS|FAIL|SKIP|PENDING> examined=<n> evidence=<path:line[,path:line]...|reason=<token>> <message>`
-line per check; items 2-5 and `scripts/ai-dlc/validate-artifact-paths.sh` arrive as `retro-2`, `retro-3`,
+line per check; items 2-5 and `check artifact-paths` arrive as `retro-2`, `retro-3`,
 `retro-4`, `retro-5` and `retro-artifact-paths` (these are not the catalog's Checks 2-5), all from one
-`retro-gate.sh` run. A `SKIP` carries `reason=validator-absent` or `reason=examined-nothing` and is never a
+`retro gate` run. A `SKIP` carries `reason=<word>` and is never a
 pass: name each in the gate entry. A `FAIL` blocks the Step 6 commit: the run exits 1, prints a `REMEDY` line per
 `FAIL` and mints no nonce. Exit 0 minted `gate_nonce`, opened it and recorded every arm, so no separate mint, `open`
 or `record` call is made; item 6 dispatches against it. Exit 2: the gate could not run, which is never a pass.
-Once the adjudicator has returned, `bash scripts/ai-dlc/gate-run.sh close --gate retro --nonce <gate_nonce> --sprint <N> --step retro.md --transcript <this session's transcript_path>` adopts its verdict and writes the gate-log entry (Check 12).
+Once the adjudicator has returned, `scripts/ai-dlc/go/ai-dlc gate close --gate retro --nonce <gate_nonce> --sprint <N> --step retro.md --transcript <this session's transcript_path>` adopts its verdict and writes the gate-log entry (Check 12).
 
 1. **Rule file audit commit.** If the rule file audit (Step 4)
    produced file changes, commit them NOW as a separate commit:
@@ -1034,31 +1044,32 @@ Once the adjudicator has returned, `bash scripts/ai-dlc/gate-run.sh close --gate
    If the audit was clean, skip.
 
 2. **Provenance block verification** (`retro-2`).
-   `scripts/ai-dlc/validate-provenance-block.sh docs/retro/s<N>/retro.md --require-skill bmad-party-mode`
+   `scripts/ai-dlc/go/ai-dlc provenance check docs/retro/s<N>/retro.md --require-skill bmad-party-mode`
    MUST exit 0. **Never invent a `tool_use_id`:** if it is not accessible in the conversation (common
    after compact), write `tool_use_id: NOT_ACCESSIBLE`. A fabricated id is a forged block.
 
-3. **Mandatory rules validation** (`retro-3`). `scripts/ai-dlc/validate-mandatory-rules.sh <N>` runs
-   `validate-retro-evidence.sh` (Check 1) and inline Checks 3/5/6/7/8; Checks 2
-   (`validate-cycle-commits.sh`) and 4 (`validate-retro-prereq.sh`) are consumer-provided and SKIP when
-   their sibling script is absent from core. Check 3 reads the envelope closed in the Close-Out Sweep.
+3. **Mandatory rules validation** (`retro-3`). `scripts/ai-dlc/go/ai-dlc check mandatory-rules <N>` runs
+   `check retro-evidence` (Check 1), `check cycle-commits` (Check 2) and inline Checks 3/5/6/7/8.
+   Check 2 SKIPs only when the output directory holds no `validation-cycle-log.md`. Check 4
+   (`validate-retro-prereq.sh`) is consumer-provided, an executable file that opens with an interpreter line, and SKIPs when
+   that file is absent. Check 3 reads the envelope closed in the Close-Out Sweep.
    Check 7 refreshes `origin/main` itself and fails a retro branch that is behind it; if its line says
    the ref was NOT refreshed, a PASS there has not established freshness — fetch by hand and re-run.
    MUST exit 0.
 
 4. **Audit-anchor schema validation** (`retro-4`).
-   `scripts/ai-dlc/validate-audit-anchors.sh _bmad-output/audit-anchors.md` fails closed if the Step-5b
+   `scripts/ai-dlc/go/ai-dlc check audit-anchors _bmad-output/audit-anchors.md` fails closed if the Step-5b
    header drifted from the canonical schema or the appended entry is malformed. MUST exit 0.
 
 5. **Whole-read pool recorded** (`retro-5`).
-   `scripts/ai-dlc/validate-artifact-budget.sh --warn-only --fail-on pipeline-snapshot.md --fail-on whole-read-pool`
+   `scripts/ai-dlc/go/ai-dlc check artifact-budget --warn-only --fail-on pipeline-snapshot.md --fail-on whole-read-pool`
    MUST exit 0. A non-zero exit on the pool means the pool is over and §4a's OPEN carry-over item citing
-   `WHOLE-READ-POOL` was not filed: file it as §4a says, then re-run `retro-gate.sh`.
+   `WHOLE-READ-POOL` was not filed: file it as §4a says, then re-run the `gate arms` call above.
 
 6. **Run gate validation [retro]** (`gate-validation.md`), declared as the paragraph above says, after checks 1-5 because they repair the artifacts the gate reads.
    Before the gate, every Step 4 core edit is committed: check 1 commits the rule file audit, and any other Step 4 edit to a core file is committed now as its own commit.
-   The `<sprint-base>` the core-layer-immutability check diffs from is the prior sprint's audit-anchor SHA, as `scripts/ai-dlc/validate-audit-anchors.sh --prior-sprint-sha _bmad-output/audit-anchors.md <N>` resolves it, the same base `validate-mandatory-rules.sh` Check 5 uses.
-   Dispatch ONE adjudicator, taking every id `scripts/ai-dlc/validate-gate-adjudication.sh --expected retro` prints (the arms `retro-gate.sh` runs are its own, not the adjudicator's), at the nonce opened above, as every gate is dispatched: READ AND FOLLOW `_gate-procedures.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) "Gate-adjudication dispatch". The retro gate is storyless, so its brief carries no `story:` line. Check 17 is a script check and runs through its script as `gate-validation.md` Check 17 prescribes; it is not handed to the adjudicator.
+   The `<sprint-base>` the core-layer-immutability check diffs from is the prior sprint's audit-anchor SHA, as `scripts/ai-dlc/go/ai-dlc check prior-anchor _bmad-output/audit-anchors.md <N>` resolves it, the same base `check mandatory-rules` Check 5 uses.
+   Dispatch ONE adjudicator, taking every id `scripts/ai-dlc/go/ai-dlc check adjudication expected retro` prints (the arms `retro gate` runs are its own, not the adjudicator's), at the nonce opened above, as every gate is dispatched: READ AND FOLLOW `_gate-procedures.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) "Gate-adjudication dispatch". The retro gate is storyless, so its brief carries no `story:` line. Check 17 is a script check and runs through its verb as `gate-validation.md` Check 17 prescribes; it is not handed to the adjudicator.
    The lead adopts that adjudicator's verdict only through `gate-validation.md` Check 26, which MUST exit 0. A gate FAIL blocks the Step 6 commit, as a failing check 2-5 does.
 
 **An unclearable check in this gate escalates; it never self-clears.** The
@@ -1118,17 +1129,17 @@ emits it after this commit, after the merge gate.)
 
 Run:
 
-    bash scripts/ai-dlc/retro-close.sh commit <N>
+    scripts/ai-dlc/go/ai-dlc retro commit <N>
 
 It stages every tracked change, every DURABLE path that `.claude/schemas/pipeline-state-paths.json`
 declares under the pipeline output directory, and `docs/retro`, `docs/reviews`, `docs/escalations` and
 `docs/ai-dlc-feedback.md`, and makes ONE commit
 `docs(retro): sprint N retrospective, reviews, and process improvements`. TRANSIENT paths are neither
 committed nor deleted. With nothing to commit it prints `COMMIT: none`. Before committing it runs
-`audit-rule-files.sh --fail-on=local-deterministic` over the working tree. A tier-1 finding in a locally-owned or
+`check rule-files --fail-on local-deterministic` over the working tree. A tier-1 finding in a locally-owned or
 unresolved rule file refuses the commit with `COMMIT: HARD_BLOCK rule-file audit` and the finding lines; fix each
-finding and re-run `commit`. An audit that cannot evaluate, or is absent beside `retro-close.sh`, refuses too. A
-refusal prints `COMMIT: HARD_BLOCK` and commits nothing. Do not hand-copy the declaration's lists into a command.
+finding and re-run `retro commit`. An audit that cannot evaluate refuses too. A
+refusal prints `COMMIT: HARD_BLOCK` and commits nothing. On an exit 2 with no `COMMIT:` line, mend what it names and re-run. Do not hand-copy the declaration's lists into a command.
 
 **6b. Push the branch.**
 
@@ -1142,11 +1153,12 @@ git push -u origin HEAD
 ```
 A directed handoff authorises this push; the lead does not ask the operator for a go-ahead again.
 If the push exits non-zero, never retry with `--no-verify` and never read its output for the verdict:
-run `bash scripts/ai-dlc/retro-close.sh blocked`, which decides from the pre-push hook's refusal record
-for HEAD, and act on its exit code. Exit 4 (`PUSH: REPUSH`): run the same push once more, as above, and
-if it exits non-zero run `blocked` again. Exit 0 or 6: the script has set the pause flag; give its
-`REPORT` line to the operator in ONE line, with the failing gate slot or the push's error, and stop.
-Exit 3 or 64: report the `PUSH: HARD_BLOCK` line or the usage error to the operator and stop.
+run `scripts/ai-dlc/go/ai-dlc retro blocked`, which decides from the pre-push hook's refusal record
+for HEAD, and act on the line it prints. On `PUSH: REPUSH` run the same push once more, as above, and
+if it exits non-zero run `retro blocked` again. On a `REPORT` line, give that
+line to the operator in ONE line, with the failing gate slot or the push's error, and stop. The `PUSH: HARD_BLOCK`
+line after it says whether the pause flag is set; when the flag could not be touched, tell the operator that too.
+On an exit 2 with no `REPORT` line, report what it printed to the operator and stop.
 The next session puts the fix as a timed decision that recommends it; bypassing the hook is never an option on one.
 
 **6c. Determine if a PR is warranted.**
@@ -1212,7 +1224,7 @@ Runs after the retro PR is pushed (Step 6b); the commit, push and PR hooks have 
 upstream waits on it. This is not a pause point: announce the PR with "Retro PR pushed. Any comments or
 questions? Your reply is added to the retro." and proceed to the merge gate (7a) in the same response.
 
-If the operator replies before `retro-close.sh finish` runs, write the reply to a file and pass it as
+If the operator replies before `retro finish` runs, write the reply to a file and pass it as
 `--commentary-file <file>`: `finish` appends it to `docs/retro/s<N>/retro.md` under
 `## Operator Commentary` in its own commit, inside the post-merge push. Apply any process change the
 operator requests as an ordinary commit on `main` before `finish`; it never delays the merge.
@@ -1220,7 +1232,7 @@ operator requests as an ordinary commit on `main` before `finish`; it never dela
 A reply that arrives after `finish` is committed by the next session's route (`route-fresh-start.md`, Step 2,
 "Late retro commentary").
 
-A reply that arrives in this same session, after `retro-close.sh finish` or after Step 7d, is committed by the lead
+A reply that arrives in this same session, after `retro finish` or after Step 7d, is committed by the lead
 at once the way that route paragraph says: skip on the existing `<!-- retro-commentary-amendment s<N> -->`
 marker, else append the marker, `## Operator Commentary` and the reply, commit it as
 `docs(retro): s<N> operator commentary` and push `main`.
@@ -1239,21 +1251,32 @@ epic scope, and residual risks are still in the lead's working context.
 - **If a PR was created in 6d:** Merge it. Do NOT ask for approval. Substitute `<pr-number>` with
   the PR's number and run:
 
-      bash scripts/ai-dlc/retro-close.sh merge <pr-number>
+      scripts/ai-dlc/go/ai-dlc retro merge <pr-number>
 
-  It merges with `gh pr merge <pr-number> --squash --delete-branch` (use the merge strategy the repo's
-  PRs normally use in place of `--squash`; check recent merges with
-  `gh pr list --state merged --limit 3 --json number,title,mergedAt` if unsure) and then always reads the
+  It merges with `gh pr merge <pr-number> --squash --delete-branch`, always as a squash, and then always reads the
   PR's state from GitHub; only an exact `MERGED` counts. The exit of `gh pr merge` does not decide it:
   it exits non-zero AFTER a successful remote merge whenever its local cleanup fails, and exits 0
   with the PR still open when a merge queue or auto-merge takes it.
 
-  On `MERGE: HARD_BLOCK` (exit 1) — branch protection, required review, failing
+  A project whose PRs merge another way (check recent merges with
+  `gh pr list --state merged --limit 3 --json number,title,mergedAt` if unsure) merges by hand with its own command in place of
+  `retro merge`, never with `--admin`. Before the merge, look in `docs/escalations/pending.md` and
+  `docs/escalations/pending-archive.md` for the newest decision that quotes `ROUTE retro S<N>`. With none, merge. With one, merge only
+  when its `**Operator reply:**` line names a message later than the checkpoint, or when
+  `scripts/ai-dlc/go/ai-dlc decision verify DP-<s>-<n> --closed --release ROUTE retro S<N>` exits 0. Otherwise, or when one of the files
+  is there and cannot be read, do not merge: act as on `HARD_BLOCK checkpoint` below. After the merge read
+  `gh pr view <pr-number> --json state --jq .state`: on exactly `MERGED` proceed to **7a-post**; on anything else act as on
+  `MERGE: HARD_BLOCK` below.
+
+  On `MERGE: HARD_BLOCK` — branch protection, required review, failing
   checks, conflicts, a PR left open by a queue — surface the error verbatim and
   STOP: do not rotate (7a-post), do not emit the next-sprint prompt. Do NOT
   retry with `--admin`. A required review is the operator's to give; failing checks and conflicts are
   yours to clear, and then the same command runs again. `HARD_BLOCK checkpoint` means this sprint's
-  routing decision at the checkpoint is neither released nor answered: settle it first. On either `MERGE: merged` line, proceed to
+  routing decision at the checkpoint is neither released nor answered: settle it first, or, when the line says a file could not be
+  read, mend that file; then run the same command again. On `HARD_BLOCK sprint`, mend the snapshot as it says and run the same command
+  again. `HARD_BLOCK failed — state unreadable` leaves it unknown whether the PR merged: run the same command again. On an
+  exit 2 with no `MERGE:` line nothing was merged: mend what it names and run the same command again. On either `MERGE: merged` line, proceed to
   **7a-post**, whose step 1 lands on the trunk or STOPs. On the
   cleanup-failed line gh has also skipped deleting the remote branch, so the
   remote `ai-dlc/retro/sprint-<N>` branch survives; it is harmless unless a
@@ -1265,7 +1288,7 @@ epic scope, and residual risks are still in the lead's working context.
 **7a-post. Rotate the three merge-sensitive records (Rule 25(c)).**
 
 `gate-log.md` and `compaction-log.md` are append-only per-sprint logs that
-`validate-artifact-budget.sh` marks `rotate`, whose breach message reads "a
+`check artifact-budget` marks `rotate`, whose breach message reads "a
 rotation was MISSED". This is the rotation. The sprint's gate-adjudication
 verdicts rotate here too (step 5b), for the guard's reason stated there. Without it that message accuses the
 operator of skipping a step this file never defined.
@@ -1287,9 +1310,9 @@ follow their audit, these must follow the merge.
 
 1. Land on the merged state:
 
-       bash scripts/ai-dlc/retro-close.sh land
+       scripts/ai-dlc/go/ai-dlc retro land
 
-   A `LAND: HARD_BLOCK` line (exit 1) STOPs: no rotation and no 7b; surface the line
+   Any non-zero exit STOPs, with or without a `LAND: HARD_BLOCK` line: no rotation and no 7b; surface what it printed
    verbatim. 7a never relies on `gh pr merge` switching the checkout to `main`;
    this is the only return to the trunk. It refuses a failed fetch, a `main` held by
    another worktree, a `main` that cannot fast-forward, and a `main` that resolved to a tag
@@ -1303,7 +1326,7 @@ follow their audit, these must follow the merge.
 
 3. Archive the WHOLE live log verbatim, rotate the other records and finish, in one call:
 
-       bash scripts/ai-dlc/retro-close.sh finish <N> <pr-number> [--commentary-file <file>]
+       scripts/ai-dlc/go/ai-dlc retro finish <N> <pr-number> [--commentary-file <file>]
 
    It runs, in order: the operator-commentary commit (when given); the retro scratch removal of 4b;
    the `gate-log.md` archive to `implementation-artifacts/s<N>/gate-log-archive.md` with a fresh
@@ -1314,30 +1337,31 @@ follow their audit, these must follow the merge.
    only those files; the audit-anchor SHA backfill, in the follow-on commit that Step 5b licenses; the TERMINAL Pipeline
    Position write (`current_step_file retro.md`, `last_completed_step_file 'retro.md (sprint <N> closed —
    retro PR merged, records rotated)'`, `last_gate_passed` untouched, the routing-record keys dropped) with
-   `snapshot-update.sh`, committed as `chore(s<N>): finalize snapshot — sprint <N> closed`; and ONE
+   `snapshot update`, committed as `chore(s<N>): finalize snapshot — sprint <N> closed`; and ONE
    `git push origin main`. Issue it with `run_in_background: true`, then end the turn and wait for its
    notification, which carries the exit code. A log
    holding more than this sprint (a missed prior rotation) is archived whole under the sprint you
    are closing, and its span goes in the archive's first line (`<!-- covers s<first>..s<N> -->`), never
-   in the filename; `finish` writes that line itself. Act on its exit code, never on the push output's
-   last line, and never `--no-verify`. Exit 0: the sprint is closed and pushed. Exit 2 or 3 (a `FINISH:`
-   or `ROTATE:` line carrying `HARD_BLOCK`) STOPs the close: do not commit by hand, read the refusal,
-   repair, and re-run `finish`; a rotation already done is skipped. Exit 4 (`FINISH: REPUSH`): the
+   in the filename; `finish` writes that line itself. Act on the `FINISH:`, `ROTATE:` or `REPORT` line it prints, never on the push output's
+   last line, and never `--no-verify`. Exit 0: the sprint is closed and pushed. Look for a `REPORT` line first:
+   with one, the push failed, so give that line to the operator in ONE line and stop,
+   whatever `HARD_BLOCK` line follows it; when that line says the pause flag could not be touched, tell the operator that too. The next session puts the fix as a timed decision, as at the Step 6 push.
+   With none, a `FINISH:` or `ROTATE:` line carrying `HARD_BLOCK`, or an
+   exit 2, STOPs the close: do not commit by hand, read the refusal,
+   repair, and re-run `finish`; a rotation already done is skipped. On `FINISH: REPUSH` the
    pre-push hook refused HEAD once, so re-run `finish` once, the same way; it commits nothing new and
-   pushes the same HEAD. Exit 5 or 6: the push failed and `finish` decided from the pre-push hook's
-   refusal record and set the pause flag; give its `REPORT` line to the operator in ONE line and stop.
-   The next session puts the fix as a timed decision, as at the Step 6 push.
+   pushes the same HEAD.
 
 5b. **Rotate this sprint's gate-adjudication verdicts.** `finish` runs
 
-       bash scripts/ai-dlc/rotate-gate-adjudication.sh --sprint s<N> --apply
+       scripts/ai-dlc/go/ai-dlc gate rotate-adjudication --sprint s<N> --apply
 
    It moves every `_bmad-output/gate-adjudication/*.verdict.json` whose
    `gate_series_id` names sprint `<N>`, with that verdict's `.repair*.md` and
    `.authorization.md` sidecars, to
    `_bmad-output/implementation-artifacts/s<N>/gate-adjudication/`, byte-verified,
-   and refuses with exit 1 and nothing written on any integrity failure. Legacy
-   verdicts carrying no `gate_series_id` stay. `ai-dlc-gate-remediation-guard.sh`
+   and refuses with a non-zero exit and nothing written on any integrity failure. Legacy
+   verdicts carrying no `gate_series_id` stay. The gate-remediation-guard check of `ai-dlc-hook`
    picks its live pass by nonce across the whole directory, so a closed sprint's
    dispositioned FAIL stays live until the next sprint's first verdict lands and
    denies every lead edit in between; measured on the reference consumer as two
@@ -1348,14 +1372,15 @@ follow their audit, these must follow the merge.
    `gate_series_id` no `--sprint` selector can match, the remedy is the escape it
    prints, one line per id, in the order printed:
 
-       bash scripts/ai-dlc/rotate-gate-adjudication.sh --sprint s<M> --series '<exact-id>'
+       scripts/ai-dlc/go/ai-dlc gate rotate-adjudication --sprint s<M> --series '<exact-id>'
 
    Run each line as printed, which is a dry run. Confirm `s<M>`, which is a hint the
    rotator inferred and never applies itself. Then add `--apply`.
 
    **A `--series` run may itself exit 1 and print a `--legacy-through` remedy.** Apply that
    remedy the same way, as a dry run first and then with `--apply`, then re-run the
-   `--series` line before re-running the close.
+   `--series` line before re-running the close. When the refusal prints another remedy, a re-stamp of the verdict it names,
+   follow that one.
 
    **After the last `--series` move, re-run `--sprint s<N> --apply` above; the close is done only when it exits 0.**
    A run that moved this sprint's verdicts and exits 0 with a WARN naming such verdicts
@@ -1375,11 +1400,12 @@ follow their audit, these must follow the merge.
    A sprint's close commit is its `chore(s<N>): rotate ... post-retro-merge` commit from
    7a-post; where a sprint has none, it is the merge commit of that sprint's retro PR.
 
-   After the last `--series` move, re-run `retro-close.sh finish`; a rotation already done is skipped.
+   After the last `--series` move, re-run `retro finish`; a rotation already done is skipped.
 
-6. **Verify no-loss per file:** `finish` compares each archive's byte count with that file's
-   pre-rotation live byte count, and requires each new live log to hold only its header. A mismatch
-   prints `ROTATE: HARD_BLOCK` and stops: do not commit; restore from git and investigate.
+6. **Verify no-loss per file:** `finish` reads each archive back and compares it with the bytes it moved
+   before it empties the live log. A mismatch prints `FINISH: HARD_BLOCK` and leaves the live log as it was:
+   do not commit; investigate, then re-run `finish`. `ROTATE: HARD_BLOCK` means an archive already stands beside a
+   live log: rotate that file by hand, never overwrite.
 
 **7b. Read the next-sprint inputs.**
 

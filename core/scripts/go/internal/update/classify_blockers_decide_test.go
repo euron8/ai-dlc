@@ -67,7 +67,7 @@ func TestClassifyBlockersPrintsARunnableCommand(t *testing.T) {
 	stopped := ClassifyAnswer[ClassifyLayer]{}
 	ran := ClassifyAnswer[ClassifyDrift]{State: ClassifyRan}
 	got := ClassifyBlockersText(ClassifyBlockers(base.World{}, r, ClassifyBlockersInput{Layers: &stopped, Core: &ran}))
-	if !strings.Contains(got, "Ask it alone: scripts/ai-dlc/go/ai-dlc-update classify --only layers --base aaaa --theirs bbbb --dist '/c lone'\n") {
+	if !strings.Contains(got, "Ask it alone: `scripts/ai-dlc/go/ai-dlc-update classify --only layers --base aaaa --theirs bbbb --dist '/c lone'`\n") {
 		t.Error(got)
 	}
 }

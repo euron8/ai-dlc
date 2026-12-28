@@ -2,11 +2,8 @@ package record
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"testing"
-
-	"ai-dlc/internal/basetest"
 )
 
 const (
@@ -37,26 +34,6 @@ func TestTranscriptContextTokens(t *testing.T) {
 		if got, ok := TranscriptContextTokens(json.RawMessage(c.usage)); got != c.want || ok != c.ok {
 			t.Errorf("%s: %d, %v; want %d, %v", c.label, got, ok, c.want, c.ok)
 		}
-	}
-}
-
-// TestTranscriptUsageAgainstShell runs the shell library's own jq definition on the same usages.
-func TestTranscriptUsageAgainstShell(t *testing.T) {
-	w, _ := basetest.World(t)
-	lib := transcriptShell(t, w, "hooks", "ai-dlc-usage-tokens")
-	ran := 0
-	for _, c := range transcriptUsageCases {
-		if !c.ok {
-			continue // jq adds text to text, or stops; Go says it cannot read the figure
-		}
-		got := transcriptBash(t, w, `. "$1"; [ -n "$CTX_TOKENS_DEF" ] || exit 9; printf %s "$2" | jq "${CTX_TOKENS_DEF} ctx_tokens"`, nil, lib, c.usage)
-		if strings.TrimSpace(got) != strconv.FormatInt(c.want, 10) {
-			t.Errorf("%s: the shell reads %q, Go %d", c.label, got, c.want)
-		}
-		ran++
-	}
-	if ran < 5 {
-		t.Fatalf("only %d usages were compared", ran)
 	}
 }
 

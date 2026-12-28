@@ -1,5 +1,0 @@
-# Batch 286 (BL-878, the subject in process): every row set from one counted run (scripts/seed-verdict-store.sh) of this change.
-# `*` is run.sh and the four `cli` cells of cells.decl; the inproc row is every arm's drive plus the four cells' in-process sides.
-5 *
-4 core/scripts/partition-document.sh
-216 inproc:core/scripts/partition-document.sh

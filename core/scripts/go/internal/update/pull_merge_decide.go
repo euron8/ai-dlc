@@ -218,5 +218,5 @@ func pullReplacedNote(path, blob string) string {
 
 // pullKeptNote is the note on a staged version that overlaps the commit.
 func pullKeptNote(path string) string {
-	return "NOTE deliver-staged-kept " + base.ShownName(path) + " had a version staged that overlaps what this update committed, so your staged version is kept as it was; committing it would undo the update's change to this file, so unstage it (git restore --staged -- " + nextQuote(path) + ") or merge the two first"
+	return "NOTE deliver-staged-kept " + base.ShownName(path) + " had a version staged that overlaps what this update committed, so your staged version is kept as it was; committing it would undo the update's change to this file, so unstage it (`git --literal-pathspecs restore --staged -- " + nextQuote(path) + "`) or merge the two first"
 }

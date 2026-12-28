@@ -30,17 +30,17 @@ follow the worktree-explicit dispatch protocol:
    dispatch rework; surface at retro.
 1. Lead pre-creates a physical worktree per dispatched story BEFORE
    issuing the Agent call, with one command from the lead checkout:
-   `scripts/ai-dlc/dispatch-story.sh s<N>-<story-index> <base>`, for example
-   `dispatch-story.sh s323-3-1 dev/sprint-323/story-3-0` (the index joins its
+   `scripts/ai-dlc/go/ai-dlc story dispatch s<N>-<story-index> <base>`, for example
+   `ai-dlc story dispatch s323-3-1 dev/sprint-323/story-3-0` (the index joins its
    parts with `-`, never `.`). `<base>` is the sprint-branch HEAD, or the
    predecessor story's dev branch tip for a by-content dependent story.
    It checks `gh auth status`, runs the suite-admission probe when
    AI_DLC_SUITE_ADMISSION_PROBE is set and no `s<N>-*` record carries `dispatch:`
-   yet (a REFUSED exit 3 goes to the operator; `dispatch-story.sh` header step 1b), runs
+   yet (exit 1 with `REFUSED: the declared admission probe refuses a suite run now` goes to the operator; exit 2 with `PROBE-ERROR` created nothing: fix the probe and run it again), runs
    `git worktree add <repo>-s<N>-story-<X> -b dev/sprint-<N>/story-<X> <base>`,
    records that sha as the story's dispatch
-   (`scripts/ai-dlc/merge-review-shards.sh --record-dispatch s<N>-<story-index> <base>`),
-   writes the dispatch transition through `story-transition.sh --no-seam` (no
+   (`scripts/ai-dlc/go/ai-dlc round merge record-dispatch s<N>-<story-index> <base>`),
+   writes the dispatch transition through `ai-dlc story transition --no-seam` (no
    `SEAM-C:` line: the lead's per-transition Seam C check runs after the Agent
    call), and prints the brief skeleton, whose first line is the `Deliverable:` line.
    A rework re-dispatch runs only the record call again and the first value is
@@ -100,7 +100,7 @@ follow the worktree-explicit dispatch protocol:
    branch (step 4), and translates the path itself if it needs one.
    Two consequences, and both have to be stated because the second is
    where the cost landed:
-   - **Do not arm a `wait-for-deliverable.sh` beat on a primary-tree
+   - **Do not arm a `round wait` beat on a primary-tree
      path for a worktree dispatch.** That path cannot exist until the
      merge, and the merge is downstream of the join, so the beat can
      never be satisfied. Join on the WORKTREE path, or join on nothing
@@ -139,10 +139,10 @@ handle. Wait on it with Rule 29's **bounded file-wait beat**, run in the
 background — do not retype the loop:
 
     Bash(run_in_background: true):
-      scripts/ai-dlc/wait-for-deliverable.sh <path> [<path>...]
+      scripts/ai-dlc/go/ai-dlc round wait <path> [<path>...]
 
 That is the bare beat. A teammate's markdown result file takes the brief's
-closing `--mark` line and the `--complete` beat whenever its dispatch's
+closing `round mark` line and the `round wait --complete` beat whenever its dispatch's
 spawn-ledger row carries `"mark":"rendered"`, exactly as
 `_gate-procedures.md`, "Bounded-join beat" renders both; copy them from
 there, never retype them.
@@ -169,18 +169,24 @@ harness re-invokes you with its result. Branch on the exit code THEN:
              `DISPATCH FINISHED agent-<id>` (under `--complete-repair --dispatch`) — the
              dispatched agent completed and the record has no `repair-complete: serial `
              line: read the record, then resume THAT agent by id with its
-             `--mark-repair <record> <pass>` line; if the lead or another writer is sealing
+             `round mark --repair <record> <pass>` line; if the lead or another writer is sealing
              the record, beat again. The first beat that sees the agent FINISHED ends early
              and is refunded, and says so with its "This beat ended early on that report"
-             line; later beats and `--status` still print the block. The `--complete` WARN "the dispatch guard recorded a `--mark`
-             (seat-complete:) invocation on <T> in agent-<id>'s brief" means a serial repair record was briefed
-             with `--mark`: join it with `--complete-repair --dispatch`, and brief a serial or
-             unsharded remediator with `--mark-repair`, never `--mark`.
+             line; later beats and `round wait-status` still print the block. The `--complete` WARN "the brief of agent-<id> closes <T>,
+             a serial repair record, with a seat's mark" means a serial repair record was briefed
+             with `round mark <file> <step> <seat> <shard>... findings=<n>`: join it with `--complete-repair --dispatch`, and brief a serial or
+             unsharded remediator with `round mark --repair`, never with a seat's mark.
+    exit 2 — REFUSED, and NO beat is running. Read the `REFUSED:` line on standard error.
+             "this call armed no join": correct what the line names (a malformed call, or
+             counts that cannot be kept) and call it again. "joins stay armed": the beat
+             count could not be kept; make the file it names readable and writable, then wait
+             again as the line says. It is never non-delivery, never waiting, and never a
+             reason to re-dispatch.
 
 **The one hard invariant: never end your turn on an outstanding join
 without a live backgrounded beat armed.** The armed beat IS your own
 re-invocation; a yield without one is a dead pipeline. While a beat is
-live the Stop hook (`ai-dlc-continue.sh` Check 2b) allows the turn to
+live the Stop hook (the continue check of `ai-dlc-hook`) allows the turn to
 end — a yielded lead is reachable *immediately*, better than mid-beat,
 not worse.
 
@@ -191,7 +197,7 @@ same beat. A refill launched while that beat runs gets its own beat over
 only its new paths, never a `--reset` of the live one. Never chain beats (`wait a.md; wait b.md`) into one `Bash`
 call: two beats is two budgets and the call overruns.
 
-The script bounds the sequence for you (`max_wait_beats`, default 6, giving a
+`round wait` bounds the sequence for you (`max_wait_beats`, default 6, giving a
 60-minute ceiling at the default beat quantum).
 The lead consumes the deliverables and routes them into gate-1 exactly
 as before; nothing is detached and no gate is skipped.
@@ -202,7 +208,7 @@ the same handle, that survives a compaction.
 
 A blocking (`run_in_background: false` / omitted) dev dispatch is a
 lead-conduct retro finding: it reintroduces a window in which the
-operator cannot be heard. `scripts/ai-dlc/validate-steering-budget.sh` fails
+operator cannot be heard. `scripts/ai-dlc/go/ai-dlc steering audit` fails
 the gate on it.
 
 **Bounded-join ≠ serial execution.** The beat governs HOW the lead
@@ -213,7 +219,7 @@ its own worktree, and merge at close; a shared file is not a
 reason to serialize them. A story that depends on a predecessor's content
 (its gate-1 reads the predecessor's output) starts from the predecessor's
 dev BRANCH tip, not after the predecessor merges and gates:
-`dispatch-story.sh s<N>-<story-index> <predecessor branch>`. The one stated
+`ai-dlc story dispatch s<N>-<story-index> <predecessor branch>`. The one stated
 exception is Rule 28's protected-path serial rule: protected-path editors
 run one at a time. Every other story is dispatched at once, in one wave.
 Parallelism comes from per-story worktrees plus the join.
@@ -223,25 +229,25 @@ and the stories it depends on by content, with wave grouping derived from
 it. Every story not in wave 1 gets a `held:` line when the plan is written,
 its unblock action naming its predecessor branch. The plan states the
 sprint's earliest close, copied from the `EARLIEST-CLOSE` line of
-`scripts/ai-dlc/validate-ac-falsifiability.sh --stories-dir <stories dir>`
+`scripts/ai-dlc/go/ai-dlc check ac-falsifiability --stories-dir <stories dir>`
 only from a run that exits 0, never computed by hand. A default-to-serial dispatch the operator must
 challenge to parallelize, or a missing / after-the-fact wave-DAG, is a
 lead-conduct retro finding.
 
-Each held story's hold is written to the snapshot in the grammar of the
-`scripts/ai-dlc/validate-held-stories.sh` header when the wave plan is
+Each held story's hold is written to the snapshot in the grammar of
+"Held stories: the hold line and its findings", at the end of this file, when the wave plan is
 written. A content hold names only predecessor dev branches
 (`dev/sprint-<N>/story-<index>`); any other prerequisite is its own hold
-line; an ordering-only edge writes no hold. The validator reports a story
+line; an ordering-only edge writes no hold. `check held-stories` reports a story
 whose every predecessor is met as UNBLOCKED, with its dispatch and close
-commands, at the next `--activity` call (every story-transition /
-snapshot-update with --activity).
+commands, at the next `--activity` call (every `story transition` or
+`snapshot update` that carries it).
 
 The wave plan's holds for `needs_tip` edges are the lines printed by
-`scripts/ai-dlc/sprint-status.sh list-edges --holds`, run as printed (each line
-carries `bash scripts/ai-dlc/snapshot-update.sh ...`) and never retyped. Merge-order edges need no record; gate-ancestry edges are `needs_tip`. Close a hand-written hold for an edge that has a rendered one.
-`validate-held-stories.sh` reports MISSING-HOLD, UNDECLARED-HOLD and
-EDGE-INVALID against the grammar in its header; run the `run:` line it prints
+`scripts/ai-dlc/go/ai-dlc sprint edges --holds`, run as printed (each line
+carries `scripts/ai-dlc/go/ai-dlc snapshot update ...`) and never retyped. Merge-order edges need no record; gate-ancestry edges are `needs_tip`. Close a hand-written hold for an edge that has a rendered one.
+`check held-stories` reports MISSING-HOLD, UNDECLARED-HOLD and
+EDGE-INVALID against the grammar in that section; run the `run:` line it prints
 under the first two.
 
 **Minimum mechanism (Rule 26(c)) — the wave-DAG planning output.**
@@ -273,16 +279,16 @@ a round-dispatcher" names goes out through this brief. Outside a party
 round the lead writes each member's brief, verbatim as the step file renders it (its
 role-contract line when the brief carries one, its `role:` line, which
 the dispatch guard reads under THE ROLE LINE, its `shard:` line and its
-`--mark` line), to
+`round mark` line), to
 `_bmad-output/planning-artifacts/s<N>/rounds/<round>/<i>.brief`, and the
-dispatcher brief LISTS every brief path and states their count, and never carries a prompt block `gen-round-briefs.sh` printed; the
+dispatcher brief LISTS every brief path and states their count, and never carries a prompt block a `round brief` verb printed; the
 dispatcher never globs that directory, because a reused round name would
 spawn an earlier round's briefs. The dispatcher is spawned with no `name`
 and no `subagent_type`, and its own brief names no `team-roles/` path and
 carries no `role:` line and no `shard:` line, since the dispatch guard binds
 a spawn to the first role file its prompt names or, when it names none, to
 its `role:` line. A convergence pass after the series'
-first lists only the briefs for the parts `merge-adversarial-shards.sh [--document | --subject] --derived-map` prints plus
+first lists only the briefs for the parts `round merge map --derived [--document <path> | --subject <N>] <shard-dir>` prints plus
 the cross agent (files mode prints the full map with a `full width:` reason; document and subject modes narrow by part digest and print the full map only with a `full width:` reason). Copy the block below, stable block
 first; only the tail varies per round.
 
@@ -294,7 +300,7 @@ first; only the tail varies per round.
     bytes of its brief file, in waves exactly as Rule 28 "Waves" and "A rejected
     spawn is undelivered" say. Join them with FOREGROUND Bash calls,
     each `timeout: 600000`, never `run_in_background`:
-    `AI_DLC_WAIT_BEAT_SECS=540 scripts/ai-dlc/wait-for-deliverable.sh --complete [--shard-header <axis>] --since <epoch> --dispatch <agentId> --dispatch <agentId> ... <path>...`
+    `AI_DLC_WAIT_BEAT_SECS=540 scripts/ai-dlc/go/ai-dlc round wait --complete [--shard-header <axis>] --since <epoch> --dispatch <agentId> --dispatch <agentId> ... <path>...`
     (one `--dispatch` per member). Pass `--shard-header <axis>` with the tail's Axis, `convergence`
     or `elicitation`, and omit it when the tail's Axis is `none`.
     Never set `AI_DLC_MAX_WAIT_BEATS` and never pass `--reset`.
@@ -332,7 +338,7 @@ first; only the tail varies per round.
 The lead's beat over the return file carries `--dispatch <dispatcher agentId>` (Rule 28, "The round's epoch is written down before wave 1.").
 
 **A party round through this brief.** The lead writes no seat brief by
-hand: `scripts/ai-dlc/gen-round-briefs.sh --round party` with
+hand: `scripts/ai-dlc/go/ai-dlc round brief party` with
 `--out-dir _bmad-output/planning-artifacts/s<N>/rounds/<round>` writes
 `<seat>-<ordinal>.brief` and `<seat>-cross.brief` there, in place of
 `<i>.brief`. Each Members line carries the three fields of one
@@ -341,7 +347,7 @@ hand: `scripts/ai-dlc/gen-round-briefs.sh --round party` with
 **A repair round through this brief.** A sharded repair round goes out
 through this brief with one remediator brief per part, `Axis: none`, and
 each member's part file as its deliverable path. The lead runs the round's
-`join-remediator-shards.sh` over the parts once the return file is
+`round join` over the parts once the return file is
 written. Each member joins as its own writer, and a member's own subagent
 folds into that member, never into the dispatcher (Rule 28, "A wide round
 is run by a round-dispatcher.").
@@ -378,3 +384,97 @@ nears its budget without committed code, it MUST priority-order the
 remaining acceptance criteria, implement top-down, and report
 DONE-vs-REMAINING per AC. A brief omitting (a)+(b)+(c) is
 dispatch-incomplete.
+
+## Held stories: the hold line and its findings
+
+**The hold line.** A hold is ONE line under `## Open Items` in the snapshot:
+
+    - held: <story-id> until <unblock action> since <epoch>
+
+- `<story-id>` is one word: the sprint-status key (`story-320-4`), or a name taken from the story's
+  file: `<epic>.<index>` (`2.1`), `story-<epic>-<index>` (`story-2-1`) or `s<N>-<epic>-<index>`
+  (`s320-2-1`).
+- `<unblock action>` is free text, not empty, with no ` since ` inside it.
+- `<epoch>` is the second (`date +%s`) at which the hold was written or last re-confirmed.
+
+**Content hold and free-text hold.** A content hold's action is only predecessor dev branches,
+`dev/sprint-<N>/story-<index>`, comma-separated: the story waits for that work to exist. Any other
+prerequisite (a probe, an amendment, an operator action) is its OWN hold line for the same story, in
+free text, closed by hand. An ordering-only edge (land after, no content read) writes no hold line.
+
+**Declared edges.** A story file declares a content edge with the frontmatter key
+`needs_tip: [<story>, ...]`, one inline list on one line, each story spelled as a `<story-id>`.
+`scripts/ai-dlc/go/ai-dlc sprint edges` lists the edges, and with `--holds` prints the commands
+that write their hold lines. A content hold is compared with the declared edges by its whole branch name, sprint number included.
+
+**Open and close.** Hold a story with
+`scripts/ai-dlc/go/ai-dlc snapshot update --open-item 'held: <id> until <action> since <epoch>'`, and
+remove the line when you dispatch the story with
+`scripts/ai-dlc/go/ai-dlc snapshot update --close-item 'held: <id> until <action> since '`: the whole
+action and the trailing ` since `, so that one line is closed and no other.
+
+**When a story is accounted for.** A story is pre-dispatch while its status is `ready-for-dev`, or
+`draft` while the snapshot's `current_step_file:` is `implementation.md`. The account is owed unless
+`current_step_file:` names one other step file plainly; where it is not owed, UNACCOUNTED and MISSING-HOLD
+are not judged, and every other finding still is. A pre-dispatch story is accounted for when it
+has a dispatch record, a hold line, or an In-Flight Teammates row of any status that names it in its
+role or deliverable cell. A cell names a story by its key, `story <epic>.<index>` or `story-<epic>-<index>`;
+a bare `2.1` or `s320-2-1` there names none.
+
+**MET.** A content hold's branch is met on what the predecessor's dispatch record
+(`<git common dir>/ai-dlc/stories/s<N>-<index>`) says:
+
+- the branch exists, carries a commit past the recorded `dispatch:` sha, the worktree on it, when there
+  is one, has no tracked modification, and the recorded `deliverable:` is committed, not empty, at the
+  branch tip; or
+- the branch is gone and that deliverable's path below the recorded `worktree:` is in the lead
+  checkout's HEAD.
+
+A branch with no commit past `dispatch:`, or whose worktree has a tracked modification, is not met and prints
+nothing: the predecessor is still at work. A report that is only on disk is never enough. When the record is what prevents the answer, make it carry
+both `worktree: <path>` and `deliverable: <path>`, the second below the first: append a missing line,
+correct a wrong one in place. The worktree is the one the predecessor was dispatched in; the
+deliverable is copied from the `Deliverable:` line of the predecessor's brief, never derived from the
+story index. With either path unknown, decide MET by hand on the two cases above.
+
+**The findings, and what to do on each.** `scripts/ai-dlc/go/ai-dlc check held-stories` prints them, and
+exits 0 with no finding, 1 with one, 2 when it could not judge. `(-)` in place of `(<epic>.<index>)` means
+that the story's file name gives no index.
+
+- `UNACCOUNTED <key> (<epic>.<index>)`: dispatch the story or hold it.
+- `STALE-HOLD <key> (<epic>.<index>)`: the story is no longer pre-dispatch. Close the hold.
+- `AGED-HOLD <key> (<epic>.<index>) <hours>h`: the hold is older than `AI_DLC_HOLD_MAX_HOURS` (default 4). Take the
+  unblock action, or re-confirm the hold and write a new `<epoch>`.
+- `MALFORMED-HOLD <line>`: the line is outside the grammar, does not open with `- `, or its `<story-id>` names no story or more than one. Rewrite it.
+- `UNBLOCKED <key> (<epic>.<index>) <branch>[,<branch>...]`: every hold on the story is a content hold and every branch
+  is met. Run the `run:` lines printed under it, in order, in the same turn: the dispatch, from the
+  branch whose tip contains the others (the lead checkout's own branch when every one is gone), then one
+  close per hold line; a `no command closes this hold` line in place of a close means edit the snapshot by hand. With no `run:` line under it, the
+  story's file gives no dispatch name: correct the file name first.
+- `HOLD-UNEVALUABLE <key> (<epic>.<index>) <branch> <reason>`: MET cannot be decided. Act on the reason, as MET says.
+- `PENDING <key> (<epic>.<index>) <branch> <text>`, not a finding: only the commit of the predecessor's report is
+  missing. Do what the text says.
+- `NEEDS-MERGE <key> (<epic>.<index>) <branch>,<branch>...`: every branch is met and no tip contains the others. Merge
+  them into one base, then dispatch from it.
+- `MISSING-HOLD <key> <predecessor key>`: a declared edge has no hold line. Run the `run:` line under it.
+- `UNDECLARED-HOLD <key> <branch>`: a content hold names a branch that the story's `needs_tip` does not.
+  Run the `run:` line under it, which closes the hold, or declare the edge in the story file. A
+  `no command closes this hold` line stands in its place when none does: edit the snapshot by hand.
+- `EDGE-INVALID <reason>`: the declared edges cannot be read (a name that resolves to no
+  story or to more than one, a story that names itself, a cycle, a list outside the one-line form, a
+  predecessor with no `s<N>/stories/story-<epic>-<index>-*.md` file). Correct the file the reason names.
+- `edges: PENDING`, not a finding: no story declares `needs_tip`, so MISSING-HOLD and UNDECLARED-HOLD
+  are not judged.
+
+**Chains.** A content hold whose predecessor is itself pre-dispatch, with no dispatch record and no
+In-Flight row that names it, is not met and prints nothing. A predecessor that a row names was
+dispatched, so its missing record is a HOLD-UNEVALUABLE.
+
+**A hold an operator ruled out of a gate's population.** At the `sprint-review` and `retro` gates a held
+story leaves the population of Check 1 and Check 4 only on a ruling in `docs/escalations/pending.md` or
+its archive `pending-archive.md`, in an entry whose heading names the story's own sprint. An entry that
+carries a line opening with `Operator authorization:` (after blanks, one `-` or `>`, and `**`, each
+optional) is judged on such lines alone: one of them names the story by its hold id, key,
+`<epic>.<index>` or file stem, as a whole token (`1.3` is not `1.30`, and not part of `2.1.3`). An entry
+with no such line rules the hold through its `**Timed decision:**` id, when that decision releases
+`HOLD <key>`. A line outside the hold grammar takes no story out of the population.

@@ -24,7 +24,7 @@ source; do not infer either value from anywhere else.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N
@@ -82,7 +82,7 @@ not optional background:
 2. `.claude/skills/ai-dlc/core-manifest.md` — the core-layer file set and the
    Rule 27 immutability model, so you know which paths are core vs
    extensions/overrides. For a per-path answer on a specific file, run
-   `scripts/ai-dlc/core-paths.sh --is-core <path>` rather than matching globs by
+   `scripts/ai-dlc/go/ai-dlc paths core <path>` rather than matching globs by
    eye — it is the same derivation the edit-time guard uses.
 3. Your assigned story file (path in the task description).
 4. The current contents of every file you will edit.
@@ -131,7 +131,7 @@ Bash `timeout: 600000`, never with `run_in_background` and never in a poll loop.
 exceed 600 seconds is started with `run_in_background: true`, as
 `<cmd> > <log> 2>&1; echo "rc=$?" > <sentinel>` (`<log>` and `<sentinel>` absolute paths outside
 your worktree, `<epoch>` the `date +%s` you read just before starting it), and waited on with
-`AI_DLC_WAIT_BEAT_SECS=540 bash scripts/ai-dlc/wait-for-deliverable.sh --own-job --since <epoch>
+`AI_DLC_WAIT_BEAT_SECS=540 scripts/ai-dlc/go/ai-dlc round wait --own-job --since <epoch>
 --progress-path <log> <sentinel>` (no `--complete`, no `--dispatch`) at `timeout: 600000`,
 re-called until it prints `DELIVERED <sentinel>`; the job's output is then in `<log>`. You do not
 end your turn while a background job of yours is running. The `--complete` form is only for

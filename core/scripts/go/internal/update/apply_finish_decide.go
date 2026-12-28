@@ -86,8 +86,8 @@ func applyOpenLeft(open []applyMarkerOpen, wait map[string]applyWait, refs apply
 			rows = append(rows, applyRowOf(ApplyWorklist, "finish-derivations-unmeasured", applyMarkerRel, "whether this pull broke a recorded derivation was not measured. Put right what the apply named and run %s again, which measures them; where that cannot be done, judge them by hand and %s. Then run %s",
 				apply, drop(o.Word), finish))
 		case wait[o.Path].Digest != "":
-			rows = append(rows, applyRowOf(ApplyWorklist, "finish-deletion-open", o.Path, "the release dropped this file and the pull left it, for it is not the engine's own copy or git would not remove it. %s; or, to keep it as the project's own, record an answer that opens with `Keep` to a question that holds %s (one given before the file was last committed held another), or %s. Then run %s",
-				applyAway(o.Path, wait[o.Path].Unsaved), wait[o.Path].Digest, drop(o.Word+"<TAB>"+o.Path), finish))
+			rows = append(rows, applyRowOf(ApplyWorklist, "finish-deletion-open", o.Path, "the release dropped this file and the pull left it, for it is not the engine's own copy or git would not remove it. %s; or, to keep it as the project's own, record an answer that opens with `Keep` to a question that holds %s (one given before the file was last committed held another). Then run %s",
+				applyAway(o.Path, wait[o.Path].Unsaved), wait[o.Path].Digest, finish))
 		}
 	}
 	return rows

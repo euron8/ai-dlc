@@ -18,5 +18,5 @@ the evaluation, the story, and the residue path. You MUST:
    row. Never write `mode: solo`, and never stamp a `verdict`: this is a one-shot.
 
 The block's fields and their grammar are owned by `.claude/schemas/provenance-block.json`
-and checked by `scripts/ai-dlc/validate-provenance-block.sh`. `bug-investigation.md` §4
+and checked by `scripts/ai-dlc/go/ai-dlc provenance check`. `bug-investigation.md` §4
 lists the values this residue carries.

@@ -15,24 +15,6 @@ func positionWideRows() []string {
 	return rows
 }
 
-// The recover hook reads the file of every row under a UTF-8 locale.
-func TestPositionOfOneBulletAgainstShell(t *testing.T) {
-	prog := m1bShellPath(t, "hooks", "ai-dlc-recover")
-	parts := m1bPart(t, prog, "AI_DLC_POS_BULLET_RE=", "'") + m1bPart(t, prog, "AI_DLC_POS_LABEL_RE=", "'") + m1bPart(t, prog, "AI_DLC_POS_BASE_SED=", "'") +
-		m1bPart(t, prog, "pos_value()", "}") + m1bPart(t, prog, "pos_base()", "}")
-	rows := positionWideRows()
-	script := parts + `for l; do if printf '%s\n' "$l" | grep -iE "$AI_DLC_POS_BULLET_RE" | grep -ivE "$AI_DLC_POS_LABEL_RE" >/dev/null; then pos_base "$(pos_value "$l")"; else echo; fi; done`
-	read := 0
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
-		if got == "a.md" {
-			read++
-		}
-	})
-	if read < len(rows)+1 { // every row under the UTF-8 locale, the plain one under both
-		t.Errorf("the hook read the file %d times of %d rows", read, len(rows))
-	}
-}
-
 // One position bullet is one file, whatever white space stands beside its name; it is the file the recover hook
 // reads under a UTF-8 locale. Two files stay two under either locale.
 func TestPositionOfOneBulletWithAWideSpace(t *testing.T) {

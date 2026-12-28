@@ -12,7 +12,7 @@ fix story, then route to implementation.
 
 ## Resume
 
-After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step bug-investigation.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step bug-investigation.md#<value> 'Pipeline Position'` to the `scripts/ai-dlc/go/ai-dlc snapshot update` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
 
 | sub_step | Section | Next action |
 |---|---|---|
@@ -28,7 +28,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 
 ## EXECUTION SEQUENCE
 
-**Step entry.** Before anything else in this step, run `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file bug-investigation.md 'Pipeline Position'`, so a resume or a compaction names this step.
+**Step entry.** Before anything else in this step, run `scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file bug-investigation.md 'Pipeline Position'`, so a resume or a compaction names this step.
 
 ### 0. Exploration dispatch (Rule 24)
 
@@ -47,7 +47,7 @@ same value.
    - `_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md` does not exist, and no other
      investigation you have begun uses the slug.
 3. Record it:
-   `bash scripts/ai-dlc/snapshot-update.sh --open-item 'bug investigation <bug-slug>: _bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md'`.
+   `scripts/ai-dlc/go/ai-dlc snapshot update --open-item 'bug investigation <bug-slug>: _bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md'`.
    When `route-fresh-start.md` Step 4 sent you here, do not run this command. The snapshot is
    not initialized yet, and Step 6 of that file writes the line. Do not run the close command
    below before that line exists.
@@ -56,7 +56,7 @@ A second analysis inside one investigation takes its own `<bug-slug>` and its ow
 line, through items 2 and 3.
 
 **Close the line when the analysis is cited.** Run
-`bash scripts/ai-dlc/snapshot-update.sh --close-item 'bug investigation <bug-slug>:'` at one of
+`scripts/ai-dlc/go/ai-dlc snapshot update --close-item 'bug investigation <bug-slug>:'` at one of
 these two points, and not at section 2c:
 - Implementation error: every fix story of the investigation is written, and each cites
   `_bmad-output/planning-artifacts/bug-analysis-<bug-slug>.md`.
@@ -244,7 +244,7 @@ globs that prefix and a verdict-less pass swept into a series fails rung A.
 
 Apply all improvements through the **Adversarial repair dispatch** sub-routine
 (`_gate-procedures.md`), which sets the remediator count and any section sharding (Rule 28,
-"Split dispatch": sections axis, or serial exception 4 when `partition-document.sh --map`
+"Split dispatch": sections axis, or serial exception 4 when `part map`
 reports the fix story SERIAL). The remediators apply the edits and append the changelog to
 the story. The lead owns the disposition, not
 the edit.
@@ -298,9 +298,7 @@ architect's step 2 writes the `AD-<n>` that binds it, or the `No-AD` line, into
 story-readiness gate requires a `SKILL_INVOCATION_PROVENANCE` block on the story
 itself, and nothing else writes one. Run:
 
-`scripts/ai-dlc/stamp-story-provenance.sh --terminal
-_bmad-output/planning-artifacts/s<N>/bug-fix-oneshot-<slug>.md --profile
-bug-story-provenance <story-file>`
+`scripts/ai-dlc/go/ai-dlc provenance stamp --terminal _bmad-output/planning-artifacts/s<N>/bug-fix-oneshot-<slug>.md --profile bug-story-provenance <story-file>`
 
 `--profile bug-story-provenance` is load-bearing: the default profile pins the
 convergence skill and demands `verdict: EXIT_CONDITION_MET`, so it refuses every
@@ -337,23 +335,23 @@ the path is not derivable from the key.
 
 Run gate validation [implementation] (`gate-validation.md`) through the gate program, in this order:
 
-1. Run the script arms that no row of `gates/bug-investigation.arms` carries, each exactly as
+1. Run the script arms that the call of item 2 does not run, each exactly as
    `gate-validation.md` spells it: Check 4's placeholder scan, Check 7's artifact consistency,
    Check 16's stub audit, Check 5's
-   `sprint-status.sh check-stories` and `derive-stories --check`, Check 17's "Bug-fix story
+   `sprint check` and `sprint derive --check`, Check 17's "Bug-fix story
    readiness gate (bug-investigation)" and "Fold architecture gate (bug-investigation)" bullets,
-   and Check 22's `validate-spawn-ledger.sh` run. A result that check's text calls a FAIL is a
+   and Check 22's `check spawn-ledger` run. A result that check's text calls a FAIL is a
    **Gate Failure** now, before any nonce exists.
-2. Run `scripts/ai-dlc/gate-run.sh arms --gate bug-investigation --sprint <N> --step bug-investigation.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`,
+2. Run `scripts/ai-dlc/go/ai-dlc gate arms --gate bug-investigation --sprint <N> --step bug-investigation.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`,
    where `<N>` is the `sprint_id` line of `_bmad-output/pipeline-snapshot.md`. It runs the
-   file's script rows, mints `gate_nonce`, runs `gate-checkpoint.sh open` and writes
+   gate's script rows, mints `gate_nonce`, opens the checkpoint and writes
    the adjudicator worklist its `ADJUDICATE <worklist> nonce=<n>` line names. Exit 1 is a
    **Gate Failure**.
 3. Dispatch the `gate-adjudicator` against that worklist through `_gate-procedures.md`
    "Gate-adjudication dispatch", with a brief that carries no `story:` line, and join its verdict.
-4. Record the lead rows `gate-run.sh arms` printed on its `LEAD-ROWS:` line with
-   `scripts/ai-dlc/gate-checkpoint.sh --nonce <gate_nonce> record <check-id> <PASS|FAIL|SKIP>`.
-5. Run `scripts/ai-dlc/gate-run.sh close --gate bug-investigation --nonce <gate_nonce> --sprint <N> --step bug-investigation.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`.
+4. Record the lead rows `gate arms` printed on its `LEAD-ROWS:` line with
+   `scripts/ai-dlc/go/ai-dlc record checkpoint put --nonce <gate_nonce> <check-id> <PASS|FAIL|SKIP>`.
+5. Run `scripts/ai-dlc/go/ai-dlc gate close --gate bug-investigation --nonce <gate_nonce> --sprint <N> --step bug-investigation.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`.
    It does Checks 26, 14, 12 and 15 and the checkpoint close.
 
 **A FAIL on a check the next step does not consume routes now and repairs

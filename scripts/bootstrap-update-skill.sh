@@ -1,6 +1,6 @@
 #!/bin/bash
 # AI/DLC Update-Skill Bootstrap
-# One-time, purely-additive landing of the `ai-dlc-update` skill into a
+# One-time landing of the `ai-dlc-update` skill, and of the Go source it runs, into a
 # diverged consumer project — WITHOUT the blunt full-rulebook overwrite that
 # install.sh performs.
 #
@@ -11,19 +11,23 @@
 #   overwrite ai-dlc-update exists to avoid. So the first install of
 #   ai-dlc-update cannot go through install.sh.
 #
-#   ai-dlc-update is a NET-NEW directory in the consumer
-#   (.claude/skills/ai-dlc-update/) — a diverged consumer does not have it.
-#   Copying ONLY that directory collides with nothing in the consumer's
-#   divergence: safe BECAUSE purely additive. The skill is self-contained
-#   (reads only its own files + git + the .ai-dlc-version stamp), so the copy
-#   is safe regardless of how far the consumer has diverged.
+#   Both directories it lands (.claude/skills/ai-dlc-update/ and scripts/ai-dlc/go/)
+#   are NET-NEW in such a consumer, so copying ONLY them collides with nothing in
+#   the consumer's divergence. The skill needs its own files, the Go source, git
+#   and the .ai-dlc-version stamp.
 #
 # What this deliberately does NOT do:
 #   - Does NOT touch the consumer's rulebook (SKILL.md, steps/, team-roles/).
-#   - Does NOT touch the consumer's .claude/.ai-dlc-version stamp. That stamp's
-#     `commit`/`version` is the merge-base ai-dlc-update pulls FROM; rewriting
-#     it would erase the base and the first pull would diff from nothing.
+#   - Does NOT move the merge-base. The stamp's `version` and `commit` are what
+#     ai-dlc-update pulls FROM; rewriting them would erase the base and the first
+#     pull would diff from nothing.
 #   - Does NOT archive or overwrite anything else in the consumer.
+#
+# What it writes into .claude/.ai-dlc-version: the lines `skill_version` and `skill_commit`,
+# both or neither, and nothing else. They say which release the Go source here came from. An
+# update replaces that source only when it is, whole, the source of a release the stamp names or
+# of the incoming one, so without the two lines the first pull would be refused as soon as a
+# newer release is out.
 #
 # After bootstrap, run `/ai-dlc-update` from the consumer. The skill
 # self-updates thereafter (spec §6.1) — this bootstrap is needed exactly once
@@ -33,14 +37,20 @@
 #   scripts/bootstrap-update-skill.sh [project-root] [--force]
 #
 # Exit codes:
-#   0  skill landed (fresh copy, or --force refresh)
+#   0  landed (fresh copy, or --force refresh)
 #   1  usage / target / source error
-#   2  already bootstrapped (dest exists, no --force)
+#   2  already bootstrapped (one of the two directories exists, no --force)
 
 set -e
+unset CDPATH # with it, `cd` can go to another directory, and prints it
+# What git exported is dropped: from inside a hook it points git and the verbs at the calling repository. The names are
+# base.GitVars, in its order (TestGitVarsAreDropped).
+unset GIT_DIR GIT_REFERENCE_BACKEND GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_PREFIX GIT_NAMESPACE \
+  GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_SHALLOW_FILE \
+  GIT_REPLACE_REF_BASE GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-AI_DLC_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+AI_DLC_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 
 PROJECT_ROOT="."
 FORCE=false
@@ -62,9 +72,10 @@ else
   AI_DLC_VERSION="unknown"
 fi
 
-SRC="$AI_DLC_ROOT/core/skills/ai-dlc-update"
-DEST_PARENT="$PROJECT_ROOT/.claude/skills"
-DEST="$DEST_PARENT/ai-dlc-update"
+SKILL_SRC="core/skills/ai-dlc-update"
+GO_SRC="core/scripts/go"
+SKILL_REL=".claude/skills/ai-dlc-update"
+GO_REL="scripts/ai-dlc/go"
 
 echo "AI/DLC Update-Skill Bootstrap"
 echo "============================="
@@ -73,11 +84,13 @@ echo "Target project: $PROJECT_ROOT"
 echo ""
 
 # Source present? (are we in a distribution checkout?)
-if [ ! -d "$SRC" ]; then
-  echo "Error: source skill not found at $SRC" >&2
-  echo "Run this from an ai-dlc distribution checkout." >&2
-  exit 1
-fi
+for src in "$SKILL_SRC" "$GO_SRC"; do
+  if [ ! -d "$AI_DLC_ROOT/$src" ]; then
+    echo "Error: source not found at $AI_DLC_ROOT/$src" >&2
+    echo "Run this from an ai-dlc distribution checkout." >&2
+    exit 1
+  fi
+done
 
 # Target project present, and actually an ai-dlc consumer?
 if [ ! -d "$PROJECT_ROOT" ]; then
@@ -91,42 +104,94 @@ if [ ! -d "$PROJECT_ROOT/.claude" ]; then
   exit 1
 fi
 
-# Additive guard — never silently overwrite an existing skill dir.
-if [ -d "$DEST" ] && [ "$FORCE" = false ]; then
-  echo "Already bootstrapped: $DEST exists."
-  echo ""
-  echo "The skill self-updates on its own cycle — run /ai-dlc-update and let"
-  echo "step 2 (autonomous self-update) refresh it. Re-copy from this"
-  echo "distribution only if that path is unavailable:"
-  echo "  scripts/bootstrap-update-skill.sh $PROJECT_ROOT --force"
-  exit 2
+# Additive guard — never silently overwrite an existing directory.
+if [ "$FORCE" = false ]; then
+  for rel in "$SKILL_REL" "$GO_REL"; do
+    if [ -e "$PROJECT_ROOT/$rel" ]; then
+      echo "Already bootstrapped: $PROJECT_ROOT/$rel exists."
+      echo ""
+      echo "The skill self-updates on its own cycle — run /ai-dlc-update and let"
+      echo "step 2 (autonomous self-update) refresh it. Re-copy from this"
+      echo "distribution only if that path is unavailable:"
+      echo "  scripts/bootstrap-update-skill.sh $PROJECT_ROOT --force"
+      exit 2
+    fi
+  done
 fi
 
-# Land the skill (purely additive: one net-new directory).
-mkdir -p "$DEST_PARENT"
-if [ "$FORCE" = true ] && [ -d "$DEST" ]; then
-  echo "Refreshing existing ai-dlc-update skill (--force)..."
-  rm -rf "$DEST"
+# The source must be a git work tree of its own with no uncommitted change. What lands is what git tracks there, and
+# the stamp names the commit it came from: bytes no commit holds would make the first pull refuse the Go source as
+# edited. A call from inside a hook must not ask about the calling repository, so what git exported is scrubbed.
+src_git() { git -C "$AI_DLC_ROOT" "$@"; }
+src_top="$(src_git rev-parse --show-toplevel 2>/dev/null)" || src_top=""
+[ -z "$src_top" ] || src_top="$(cd "$src_top" && pwd -P)"
+if [ "$src_top" != "$AI_DLC_ROOT" ]; then
+  echo "Error: $AI_DLC_ROOT is not a git work tree of its own. Bootstrap from a clone of the distribution" >&2
+  echo "(git clone ...), not from a tarball, an archive or a copied directory. Nothing was written." >&2
+  exit 1
 fi
-cp -R "$SRC" "$DEST_PARENT/"
-# preclassify.sh is shelled out by the skill's mechanical pre-classify pass.
-[ -f "$DEST/reconcile/preclassify.sh" ] && chmod +x "$DEST/reconcile/preclassify.sh"
-echo "  Landed .claude/skills/ai-dlc-update/ (skill + reconcile engine)"
+if ! src_git diff --quiet HEAD --; then
+  echo "Error: $AI_DLC_ROOT has uncommitted changes, so no commit names what would land." >&2
+  echo "Commit or put them away there, then run this again. Nothing was written." >&2
+  exit 1
+fi
+AI_DLC_COMMIT="$(src_git rev-parse --short HEAD)"
 
-# Report the merge-base the skill will pull FROM — but NEVER write it.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/ai-dlc-bootstrap.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+
+# land <source directory> <directory in the project>: the tracked files, whole, with their modes, and no other file.
+land() {
+  src_git ls-files -z -- ":(literal)$1" > "$WORK/tracked"
+  [ -s "$WORK/tracked" ] || { echo "Error: the distribution tracks no file under $1" >&2; exit 1; }
+  if [ -e "$PROJECT_ROOT/$2" ]; then
+    echo "Refreshing existing $2 (--force)..."
+    rm -rf "${PROJECT_ROOT:?}/$2"
+  fi
+  mkdir -p "$PROJECT_ROOT/$2"
+  while IFS= read -r -d '' path; do printf '%s\0' "${path#"$1"/}"; done < "$WORK/tracked" > "$WORK/names"
+  ( set -o pipefail; tar -C "$AI_DLC_ROOT/$1" -cf - --null -T "$WORK/names" | tar -C "$PROJECT_ROOT/$2" -xmpf - ) \
+    || { echo "Error: copying $1 failed; run this again with --force" >&2; exit 1; }
+  echo "  Landed $2/"
+}
+land "$SKILL_SRC" "$SKILL_REL"
+land "$GO_SRC" "$GO_REL"
+
+# The stamp: the two skill lines and nothing else, by the rule the update program writes them by. Every other line
+# stays. When either is missing, both go in after the `commit` line.
 STAMP="$PROJECT_ROOT/.claude/.ai-dlc-version"
+# stamp_value <name>: the value of that line, blanks around it dropped.
+stamp_value() { sed -n "s/^$1:[[:blank:]]*//p" "$STAMP" | sed 's/[[:blank:]]*$//' | head -1; }
 echo ""
-if [ -f "$STAMP" ]; then
-  BASE_LINE="$(grep -E '^(commit|version):' "$STAMP" 2>/dev/null | tr '\n' ' ' || true)"
-  [ -z "$BASE_LINE" ] && BASE_LINE="$(head -1 "$STAMP")"   # legacy "X.Y.Z @ <sha>"
-  echo "Merge-base stamp present (left untouched): $BASE_LINE"
-  echo "  ai-dlc-update pulls FROM this base — bootstrap must not rewrite it."
-else
-  echo "WARNING: no .claude/.ai-dlc-version stamp found."
+if [ ! -e "$STAMP" ] && [ ! -L "$STAMP" ]; then
+  echo "WARNING: no .claude/.ai-dlc-version stamp found; none was written."
   echo "  ai-dlc-update needs a merge-base commit to three-way against. With no"
   echo "  stamp the first run cannot tell what upstream content the consumer"
   echo "  already has, and will ask you for it. If you know the install point,"
   echo "  add a stamp before running (see install.sh for the schema)."
+elif [ -L "$STAMP" ] || [ ! -f "$STAMP" ]; then
+  echo "WARNING: .claude/.ai-dlc-version is not a plain file, so it was left as it is."
+  echo "  Its skill_version and skill_commit lines should read $AI_DLC_VERSION and $AI_DLC_COMMIT."
+elif [ -z "$(stamp_value version)" ] || [ -z "$(stamp_value commit)" ]; then
+  echo "WARNING: .claude/.ai-dlc-version has no version and commit lines, so it was left as it is:"
+  echo "  $(head -1 "$STAMP")"
+  echo "  Rewrite it with the lines install.sh writes, keeping its version and commit as the merge-base,"
+  echo "  and give skill_version and skill_commit as $AI_DLC_VERSION and $AI_DLC_COMMIT."
+else
+  awk -v v="$AI_DLC_VERSION" -v c="$AI_DLC_COMMIT" '
+    NR == FNR { if (/^skill_version:/) hv = 1; if (/^skill_commit:/) hc = 1; next }
+    /^skill_version:/ { if (hv && hc) print "skill_version: " v; next }
+    /^skill_commit:/  { if (hv && hc) print "skill_commit: " c; next }
+    { print }
+    /^commit:/ && !(hv && hc) && !put { print "skill_version: " v; print "skill_commit: " c; put = 1 }
+  ' "$STAMP" "$STAMP" > "$WORK/stamp"
+  cat "$WORK/stamp" > "$STAMP"
+  if ! cmp -s "$WORK/stamp" "$STAMP" || [ "$(stamp_value skill_commit)" != "$AI_DLC_COMMIT" ]; then
+    echo "Error: $STAMP was written and does not read back as written: look at it before the next pull" >&2
+    exit 1
+  fi
+  echo "Stamped the update skill: $AI_DLC_VERSION @ $AI_DLC_COMMIT"
+  echo "Merge-base (left untouched): version $(stamp_value version), commit $(stamp_value commit)"
 fi
 
 echo ""
@@ -134,4 +199,4 @@ echo "Bootstrap complete. Next:"
 echo "  1. Open Claude Code in $PROJECT_ROOT"
 echo "  2. Run /ai-dlc-update    (bare = full pull and update PR; add 'dry-run' for the report only)"
 echo ""
-echo "Runtime deps the skill shells out to: git, jq. Ensure both are on PATH."
+echo "The skill needs git and Go on PATH; $GO_REL/go.mod names the Go version."

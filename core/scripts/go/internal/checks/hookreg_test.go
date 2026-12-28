@@ -160,9 +160,9 @@ func TestHookregReadRefuses(t *testing.T) {
 	}
 }
 
-// The settings file this release is to install registers every event.
+// The settings template registers every event.
 func TestHookregReadsTheTemplate(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(replacedRoot(t), "core", "scripts", "go", "cutover", "templates", "settings.json.template.txt"))
+	data, err := os.ReadFile(filepath.Join(replacedRoot(t), "templates", "settings.json.template"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,8 +1,0 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output and its .inproc log), once.
-# Both subjects are asked in process through cpy() (inproc rows, a world copy counted as the subject it copies); each
-# starts only in its cli cells (cells.decl). Arm G sources its copy and calls the entry under set -x (one inproc pass each).
-10 *
-4 core/scripts/stamp-story-provenance.sh
-2 core/scripts/validate-provenance-block.sh
-55 inproc:core/scripts/stamp-story-provenance.sh
-8 inproc:core/scripts/validate-provenance-block.sh

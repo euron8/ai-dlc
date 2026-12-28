@@ -2,7 +2,9 @@ package release
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +17,7 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// The hook that the cutover puts in place, run under its real name by a real git push. Its three stages are
+// This repository's pre-push hook, run under its real name by a real git push. Its three stages are
 // stand-ins that keep what they were given and exit as the test says.
 type hookLab struct {
 	*leadLab
@@ -24,7 +26,11 @@ type hookLab struct {
 
 func newHookLab(t *testing.T) *hookLab {
 	t.Helper()
-	text, err := os.ReadFile("../../cutover/." + "githooks/pre-push.txt")
+	// In a project with AI/DLC installed the file at this place is the project's own hook.
+	if _, err := os.Stat("../../../../../core/scripts/go/go.mod"); errors.Is(err, fs.ErrNotExist) {
+		t.Skip("this repository's push hook is in the distribution only")
+	}
+	text, err := os.ReadFile("../../../../../." + "githooks/pre-push")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +125,11 @@ func TestCutoverHook(t *testing.T) {
 		os.Remove(l.log + "/fail." + name)
 	}
 	// The local name is given as it was typed, spaces and zeros included, and is no delete.
-	l.git("commit", "-q", "--allow-empty", "-m", "fix 0 things")
+	l.git("commit", "-q", "--allow-empty", "-m", "fix 0 things, fix "+zeros+" things")
 	if err := os.WriteFile(l.log+"/fail.go", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"HEAD^{/fix 0 things}", "HEAD^{/fix 0}"} {
+	for _, name := range []string{"HEAD^{/fix 0 things}", "HEAD^{/fix 0}", "HEAD^{/fix " + zeros + " things}"} {
 		if l.pushed(name+":refs/heads/two") || l.kept("order") == "" {
 			t.Errorf("%q was pushed with no stage run: %s", name, l.said)
 		}

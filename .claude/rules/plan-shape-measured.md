@@ -16,8 +16,8 @@ here.
 ## The done-when rule's two measured failures
 
 This repo's rule for a new check — prove it can fire — applies to acceptance criteria, and
-the plan that closed this program broke it twice in one file. *"`validate-artifact-budget.sh`
-green"* was unattainable when written: the only FAIL is an unrelated artifact at 309%,
+the plan that closed this program broke it twice in one file. That the artifact budget check be
+green was unattainable when written: the only FAIL is an unrelated artifact at 309%,
 byte-identical before and after the work. *"confirm each still resolves"* was unverifiable:
 no file in that corpus produces a genuine anchored resolution, so the executor could not
 satisfy it literally at all. **Both read like ordinary criteria and neither could ever have

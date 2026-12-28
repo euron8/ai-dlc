@@ -22,13 +22,13 @@ func pullNotNewer(f pullNewerFacts, flags ...string) string {
 	if f.Older {
 		why = "is older: a pull there would take the project back"
 	}
-	on := "Run " + NextStep(PullResolveVerb) + ", which names the pull to make when there is one"
+	on := "Run " + applyRun(PullResolveVerb) + ", which names the pull to make when there is one"
 	switch {
 	case f.StampOnMain:
 	case f.MainOlder:
 		on = "There is nothing to pull: upstream's main has nothing the project does not have"
 	default:
-		on = "The stamp's commit is not on upstream's main. To bring the project to main, run " + NextStep(PullApplyVerb, append(flags, f.Stamp, f.Main)...)
+		on = "The stamp's commit is not on upstream's main. To bring the project to main, run " + applyRun(PullApplyVerb, append(flags, f.Stamp, f.Main)...)
 	}
 	return "the stamp names " + f.Stamp + ", and " + base.ShownName(f.Theirs) + " " + why + ". " + on + "."
 }

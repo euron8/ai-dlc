@@ -33,7 +33,7 @@ func pullRecord(w base.World, args []string, artifacts pullArtifacts) base.Resul
 		return pullRefuse(w, "record marker", 2, err)
 	}
 	if unfinished {
-		return pullRefuse(w, "record-pull-unfinished", 1, errors.New("this pull has not finished: "+NextStep(PullFinishVerb, pair.from, pair.theirs)+applyCarriedHint+" comes first. Nothing was written."))
+		return pullRefuse(w, "record-pull-unfinished", 1, errors.New("this pull has not finished: "+applyRun(PullFinishVerb, pair.from, pair.theirs)+applyCarriedHint+" comes first. Nothing was written."))
 	}
 	kept, err := pullKeptRead(w, r.GitDir)
 	if err != nil {
@@ -67,7 +67,7 @@ func pullRecord(w base.World, args []string, artifacts pullArtifacts) base.Resul
 		}
 	}
 	if left > 0 {
-		return pullRefuse(w, "record-path-unnamed", 1, fmt.Errorf("%d file(s) above changed since the pull's last step and were not named. Nothing was written. Move your own edit out of each file named above that does not belong in the update, and name every one whose new content does; deliver tells of each in the pull request. With all of them: %s", left, NextStep(PullRecordVerb, command...)))
+		return pullRefuse(w, "record-path-unnamed", 1, fmt.Errorf("%d file(s) above changed since the pull's last step and were not named. Nothing was written. Move your own edit out of each file named above that does not belong in the update, and name every one whose new content does; deliver tells of each in the pull request. With all of them: %s", left, applyRun(PullRecordVerb, command...)))
 	}
 	// What was taken is told before it is taken: after a failure between the two, a second try still tells it.
 	if err := pullRetake(w, r.GitDir, kept, pair.theirs, "", moved); err != nil {

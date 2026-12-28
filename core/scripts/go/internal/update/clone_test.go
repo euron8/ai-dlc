@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -186,64 +187,57 @@ func TestCloneFollowsMain(t *testing.T) {
 	}
 }
 
-// Several at once, making the clone and then fetching into it, under the lock and without it. Without it a fetch
-// may fail; whatever is answered is a whole clone, and there is one.
+// Several at once, making the clone and then fetching into it, under the lock: each is answered, with a whole clone, and there is one. Without
+// the lock nothing promises that: whoever makes a clone first removes what others have half made.
 func TestCloneFetchTogether(t *testing.T) {
-	for _, locked := range []bool{true, false} {
-		t.Run(map[bool]string{true: "locked", false: "without the lock"}[locked], func(t *testing.T) {
-			basetest.Beside(t)
-			w, _ := basetest.World(t, basetest.Installed())
-			u := newUpstream(t, w)
-			answered := 0
-			for round := 0; round < 2; round++ {
-				var wait sync.WaitGroup
-				var mu sync.Mutex
-				for i := 0; i < 4; i++ {
-					wait.Add(1)
-					go func() {
-						defer wait.Done()
-						q := w
-						q.Pid = 100000 + i // each a process of its own, as far as its names go
-						q.Lock = base.OSLock(os.Getpid(), base.OSAlive)
-						var got CloneRelease
-						var err error
-						if locked {
-							got, err = CloneFetch(q, CloneSpec{Project: w.Root, Upstream: u.url, Theirs: u.loose, Refs: []string{u.first}})
-						} else {
-							var c *cloneRepo
-							if c, err = cloneAt(q, w.Root); err == nil {
-								c.upstream = u.url
-								got, err = c.release(CloneSpec{Theirs: u.loose, Refs: []string{u.first}})
-							}
+	t.Run("locked", func(t *testing.T) {
+		basetest.Beside(t)
+		w, _ := basetest.World(t, basetest.Installed())
+		u := newUpstream(t, w)
+		answered, locks := 0, atomic.Int32{} // a race alone would show a missing lock only now and then
+		for round := 0; round < 2; round++ {
+			var wait sync.WaitGroup
+			var mu sync.Mutex
+			for i := 0; i < 4; i++ {
+				wait.Add(1)
+				go func() {
+					defer wait.Done()
+					q := w
+					q.Pid = 100000 + i // each a process of its own, as far as its names go
+					lock := base.OSLock(os.Getpid(), base.OSAlive)
+					q.Lock = func(s base.LockSpec) (func(), error) {
+						if filepath.Base(s.Dir) == cloneLock {
+							locks.Add(1)
 						}
-						if err != nil && locked {
-							t.Errorf("round %d: %v", round, err)
+						return lock(s)
+					}
+					got, err := CloneFetch(q, CloneSpec{Project: w.Root, Upstream: u.url, Theirs: u.loose, Refs: []string{u.first}})
+					if err != nil {
+						t.Errorf("round %d: %v", round, err)
+					} else {
+						mu.Lock()
+						answered++
+						mu.Unlock()
+						if text, present, err := DistOpen(w, got.Dir).Show(got.Theirs, "VERSION"); err != nil || !present || string(text) != "loose" {
+							t.Errorf("the clone answered with is not whole: %q %v %v", text, present, err)
 						}
-						if err == nil {
-							mu.Lock()
-							answered++
-							mu.Unlock()
-							if text, present, err := DistOpen(w, got.Dir).Show(got.Theirs, "VERSION"); err != nil || !present || string(text) != "loose" {
-								t.Errorf("the clone answered with is not whole: %q %v %v", text, present, err)
-							}
-						}
-					}()
-				}
-				wait.Wait()
+					}
+				}()
 			}
-			if locked && answered != 8 {
-				t.Errorf("%d of 8 were answered", answered)
-			}
-			t.Logf("%d of 8 were answered", answered)
-			if _, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: u.dir}); err != nil {
-				t.Errorf("afterwards: %v", err)
-			}
-			inside, _ := filepath.Glob(cloneIn(w.Root) + "/" + clonePart + "*")
-			if len(inside) != 0 {
-				t.Errorf("a clone was moved into the clone: %v", inside)
-			}
-		})
-	}
+			wait.Wait()
+		}
+		if answered != 8 || locks.Load() != 8 {
+			t.Errorf("%d of 8 were answered, and %d took the lock", answered, locks.Load())
+		}
+		t.Logf("%d of 8 were answered", answered)
+		if _, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: u.dir}); err != nil {
+			t.Errorf("afterwards: %v", err)
+		}
+		inside, _ := filepath.Glob(cloneIn(w.Root) + "/" + clonePart + "*")
+		if len(inside) != 0 {
+			t.Errorf("a clone was moved into the clone: %v", inside)
+		}
+	})
 }
 
 // Nothing git starts for a pull can ask a person anything.

@@ -171,7 +171,7 @@ func TestPullApplyStep(t *testing.T) {
 	over("over an unfinished pull")
 	r, out, errOut = apply(pullCarriedFlag, th, drops)
 	check("a stale base, with the flag", r, out, errOut, 1, "REFUSED apply-base-stale rc=1\n")
-	if !strings.Contains(errOut, "run "+NextStep(PullApplyVerb, pullCarriedFlag, b, drops)+".") {
+	if !strings.Contains(errOut, "run "+applyRun(PullApplyVerb, pullCarriedFlag, b, drops)+".") {
 		t.Errorf("the way on: %s", errOut)
 	}
 
@@ -217,7 +217,7 @@ func TestPullApplyStep(t *testing.T) {
 		if delivered {
 			put(t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", th+"\n")
 		}
-		if _, _, errOut := apply(b, th); strings.Contains(errOut, "the update is committed. If its pull request is neither open nor merged, run ") != delivered || !strings.Contains(errOut, NextStep(PullDeliverVerb, b, th)) {
+		if _, _, errOut := apply(b, th); strings.Contains(errOut, "the update is committed. If its pull request is neither open nor merged, run ") != delivered || !strings.Contains(errOut, "run "+PullDeliverVerb+" with this theirs and this pull's base (the `commit` line of `git show ") {
 			t.Errorf("delivered %v: %q", delivered, errOut)
 		}
 	}

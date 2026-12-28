@@ -4,7 +4,7 @@
 This file is the single source of truth for the **core** layer (Rule 27):
 the upstream-owned files `/ai-dlc-update` overwrites wholesale and that a
 consumer MUST NOT edit in place. The gate-validation **Core-layer
-immutability** check, the edit-time `ai-dlc-core-guard.sh` hook, and Rule 27
+immutability** check, the edit-time `core-guard` check of `hooks/ai-dlc-hook.sh`, and Rule 27
 all read this list rather than enumerating it inline, so the set is defined
 in exactly one place on the pipeline side.
 
@@ -19,12 +19,9 @@ upstream. The core-guard routes on this distinction, and `ai-dlc-update`'s
 self-update cycle pulls the machinery set autonomously, because a file with no
 layer grain has nothing for an operator to adjudicate.
 
-The two lists PARTITION every non-`fixtures/` entry: `validate-enforcement-map.sh`
+The two lists PARTITION every entry: the distribution's `ai-dlc-release check enforcement-map`
 fails if one is in neither or both, so a new entry cannot be added without
-classifying it. `fixtures/` entries are machinery by category — test data has no
-layer grain either — and are excluded from the partition because their own
-enumeration is derived. This was prose-only until it was declared, and the prose
-had already rotted: it omitted `templates/*.md`.
+classifying it.
 
 **An unclaimed core subtree fails in both directions.** It carries no edit-time
 protection, so a consumer can edit it in place and the next pull either clobbers
@@ -45,8 +42,7 @@ what a glob can name.
 **A file in `scripts/ai-dlc/` is core whether or not the distribution ships that
 name.** The directory is the boundary, not the file list, so the guard denies an
 in-place edit AND denies the `Write` that would create such a file, routing the
-author to `scripts/ai-dlc-local/`. `core-script-boundary`'s assertion 8 asserts all
-three directions.
+author to `scripts/ai-dlc-local/`.
 
 **`templates/` is the SECOND shared directory, and it had no escape hatch until
 `0.525.0`.** The same reasoning applies to it verbatim: `templates/*.md` claims every
@@ -58,49 +54,27 @@ forbids — while the consumer's pre-push blocks on the tier-1 finding. Measured
 reference consumer: one such file, authored there, never upstream at any commit.
 
 `templates_local_home:` below is that hatch, and it is a DECLARATION rather than a new
-glob because the entry is read by roughly twenty programs and narrowing it would touch
+glob because the entry is read by many programs and narrowing it would touch
 every one of them. Core keeps the whole `templates/*.md` glob; a consumer's own
 templates go in the declared local directory, which core never reads, never writes and
-never overwrites. `core-templates-boundary` asserts all three directions.
+never overwrites.
 
-**Fixtures are the one entry set that must be enumerated, and the enumeration is
-DERIVED.** `tests/fixtures/` is genuinely shared: core ships its adversarial
-self-tests there and a consumer's own fixtures sit beside them under no
-distinguishing prefix — in the reference consumer, core and consumer directories
-both use the `check-` prefix, so no glob separates them. Until they have a
-directory of their own, one entry per shipped fixture is the only expressible form.
-Nothing here is hand-maintained: the set is `core/fixtures/` minus every directory
-carrying a `.dist-only` marker, which is the same derivation `install.sh`'s loop and
-`validate-enforcement-map.sh` I8 already use. I8 asserts the entries below equal
-that set in both directions, so a new fixture cannot ship unclaimed and a claimed
-name cannot outlive its fixture.
-
-**A core fixture's content IS its assertion's input.** The stub markers, anchor
-counts and deliberately-malformed stanzas inside a fixture are the payload the
-`run.sh` beside it reads, so an edit that looks like tidying can leave the fixture
-passing while it proves nothing — and nothing downstream can tell a vacated fixture
-from a working one. There is no `overrides/` shadow for a seed and no `extensions/`
-entry for an assertion; the guard routes accordingly. A consumer's own fixtures go
-in `tests/fixtures/<their-own-name>/`, which core never reads, never writes and
-never overwrites, and which the pre-push suite drives exactly the same way.
+**No entry names a test.** `tests/fixtures/` is the consumer's: core ships nothing there.
+Older releases did, and named their tests here. A sprint that began before this list arrived is still
+judged by the old list when it closes: remove a leftover old test in the update's own commit, or after
+that sprint has closed.
 
 **Consumer-authored ai-dlc scripts do not belong there.** A consumer's own
 pipeline tooling — snapshot resets, dormant-gate audits, sprint-entry sweeps —
 goes in the **consumer machinery home**, which core never reads, never writes and
 never overwrites. The two directories differ by ownership, not by subject.
 
-**The home is DECLARED, as `consumer_machinery_home:` below, because it was
-advertised in five places and declared in none.** The core-guard names it in the
-deny text that routes an author there, `reconcile/warn-shadowed-local-validators.sh`
-defaults to it, two fixtures write into it, and this file said it in prose — five
-independent spellings of one path, joined by nothing. That is the shape I26 exists
-to catch: a value restated at each reader instead of derived from one home.
-`validate-enforcement-map.sh` **I43** now binds every spelling in both directions —
-a surface naming a different `scripts/ai-dlc*` path fails the build, and so does a
-declared home the guard's deny text never routes to, because a home no affordance
-points at is one no author finds. **I44** asserts the never-writes half: nothing
-`install.sh` copies, nothing `uninstall.sh` removes, and no `core_manifest:` entry
-resolves under it.
+**The home is DECLARED, as `consumer_machinery_home:` below**, and its readers take it from
+there: the core guard, for the deny text that routes an author to it, and `ai-dlc check layer-entries`.
+The update engine does not take the home from here: the path is written in `reconcile/setup-sites.md`
+and again in the engine's own code. A release that changes it changes all three.
+The distribution's `ai-dlc-release check enforcement-map` fails when `install.sh` or `uninstall.sh`
+names a path under it.
 
 The home's INTERNAL layout is the consumer's. Core makes no claim about which
 subdirectories exist inside it, and the one reader that walks it searches the whole
@@ -126,15 +100,10 @@ except these prefixes, which resolve outside it:
 | `rules/`           | `.claude/rules/`                 |
 | `skills/`          | `.claude/skills/`                |
 | `scripts/`         | `scripts/` (project root)        |
-| `fixtures/`        | `tests/fixtures/` (project root) |
 | `git-hooks/`       | `.githooks/` (project root)      |
 
-`to_consumer_glob()` is the one implementation of that mapping. It lives in
-`hooks/ai-dlc-core-guard.sh` (edit-time) and `scripts/ai-dlc/core-paths.sh`
-(everything else, including Check 16's scope filter), byte-identical by
-assertion — `validate-enforcement-map.sh` I25 fails the build if they fork,
-because a mapping that differs between them lets the gate exempt what the guard
-protects.
+The mapping is one function of the Go package `base` (`core_owned_decide.go`), which the core guard
+and the gate checks both call. The shell scripts that still run have a copy of their own.
 
 ```yaml
 core_manifest:
@@ -145,7 +114,6 @@ core_manifest:
   - SKILL.md
   - steps/*.md
   - rule-bodies/*.md
-  - gates/*.arms
   - escalations.md
   - rule-authoring.md
   - artifact-path-grammar.md
@@ -161,195 +129,6 @@ core_manifest:
   - skills/ai-dlc-setup/**
   - skills/ai-dlc-update/**
   - scripts/ai-dlc/*
-  - fixtures/agent-definition-render/**
-  - fixtures/apply-drift-after-write/**
-  - fixtures/apply-drift-refile/**
-  - fixtures/apply-drift-refile-b/**
-  - fixtures/apply-drift-refile-c/**
-  - fixtures/apply-legacy-script-path/**
-  - fixtures/apply-restamp-theirs/**
-  - fixtures/apply-restamp-worklist/**
-  - fixtures/apply-restamp-worklist-b/**
-  - fixtures/apply-restamp-worklist-c/**
-  - fixtures/apply-setup-sited-merge/**
-  - fixtures/apply-relabel-noop-row/**
-  - fixtures/answer-handoff-routing/**
-  - fixtures/request-coverage/**
-  - fixtures/scope-confirmation/**
-  - fixtures/snapshot-archive-rotate/**
-  - fixtures/snapshot-conservation/**
-  - fixtures/snapshot-update-stamps/**
-  - fixtures/held-stories/**
-  - fixtures/story-transition-worktree/**
-  - fixtures/trunk-audit-gate/**
-  - fixtures/timed-decision/**
-  - fixtures/suppression-lifetime/**
-  - fixtures/self-update-fixture-log/**
-  - fixtures/snapshot-supersession-marker/**
-  - fixtures/audit-anchors-schema/**
-  - fixtures/bmad-invocation-resolve/**
-  - fixtures/budget-summary-verdict/**
-  - fixtures/check-15-bypass/**
-  - fixtures/check-17-bypass/**
-  - fixtures/check-17-counts/**
-  - fixtures/check-23-draft-stamps/**
-  - fixtures/check-24-adversarial-convergence/**
-  - fixtures/check-24-adversarial-convergence-b/**
-  - fixtures/check-24-adversarial-convergence-c/**
-  - fixtures/check-25-steering-conduct/**
-  - fixtures/check-31-ac-falsifiability/**
-  - fixtures/check-3b-locked-anchor/**
-  - fixtures/check-h1-recursion/**
-  - fixtures/check-manifest-bypass/**
-  - fixtures/check5-anchor-base/**
-  - fixtures/check-22-spawn-ledger/**
-  - fixtures/consumer-suite-pool/**
-  - fixtures/readset-skip/**
-  - fixtures/readset-skip-b/**
-  - fixtures/readset-skip-c/**
-  - fixtures/readset-skip-d/**
-  - fixtures/layer-qualifier-grain/**
-  - fixtures/layer-conforms-to/**
-  - fixtures/lib/**
-  - fixtures/layer-entry-unreadable/**
-  - fixtures/layer-extends-grain/**
-  - fixtures/layer-retired-id-crosswalk/**
-  - fixtures/layer-crosswalk-home/**
-  - fixtures/layer-artifact-path-prescriptions/**
-  - fixtures/layer-reference-resolution/**
-  - fixtures/layer-adjudication-tier/**
-  - fixtures/layer-title-join/**
-  - fixtures/context-mode-protect/**
-  - fixtures/context-sensor/**
-  - fixtures/core-paths-audit-diff/**
-  - fixtures/core-script-boundary/**
-  - fixtures/core-write-guard/**
-  - fixtures/dispatch-model-guard/**
-  - fixtures/dispatch-story-probe/**
-  - fixtures/divergence-hard-block/**
-  - fixtures/escalation-citation/**
-  - fixtures/extension-check-adoption/**
-  - fixtures/escalation-status-vocabulary/**
-  - fixtures/process-rule-pins/**
-  - fixtures/gate-adjudication/**
-  - fixtures/gate-adjudication-rotate/**
-  - fixtures/gate-remediation-deny/**
-  - fixtures/adversarial-shard-merge/**
-  - fixtures/adversarial-shard-merge-c/**
-  - fixtures/adversarial-shard-merge-d/**
-  - fixtures/review-shard-merge/**
-  - fixtures/review-shard-merge-b/**
-  - fixtures/review-shard-merge-c/**
-  - fixtures/review-shard-merge-d/**
-  - fixtures/remediator-shard-join/**
-  - fixtures/remediator-shard-join-b/**
-  - fixtures/content-seal/**
-  - fixtures/document-partition/**
-  - fixtures/serial-remediation-worklist/**
-  - fixtures/gate-verdict-grep-shape/**
-  - fixtures/h2-attest-scripts-dir/**
-  - fixtures/handoff-completion-assertion/**
-  - fixtures/handoff-record-carries-return/**
-  - fixtures/handoff-resume-guard/**
-  - fixtures/hook-registration-join/**
-  - fixtures/implementation-join-yield/**
-  - fixtures/fold-architect-ledger-join/**
-  - fixtures/foreground-budget-deny/**
-  - fixtures/ask-shape-hook/**
-  - fixtures/commit-inflight-guard/**
-  - fixtures/listagents-poll-deny/**
-  - fixtures/inflight-row-shape/**
-  - fixtures/inflight-row-hook/**
-  - fixtures/snapshot-edit-deny/**
-  - fixtures/layer-anchor-declaration/**
-  - fixtures/layer-catalog-collision/**
-  - fixtures/layer-readopt-gate/**
-  - fixtures/layer-readopt-gate-c/**
-  - fixtures/ledger-reverify/**
-  - fixtures/ledger-reverify-unfalsifiable/**
-  - fixtures/fixture-drivability/**
-  - fixtures/ledger-rotate/**
-  - fixtures/mandatory-rules-skip-accounting/**
-  - fixtures/mandatory-rules-snapshot-position/**
-  - fixtures/carried-findings/**
-  - fixtures/transient-ignore-block/**
-  - fixtures/trunk-push-bound/**
-  - fixtures/label-source-check/**
-  - fixtures/resolve-cited-paths/**
-  - fixtures/look-sh/**
-  - fixtures/resume-preflight/**
-  - fixtures/handoff-run/**
-  - fixtures/pause-hook-origin/**
-  - fixtures/pause-question-in-prose/**
-  - fixtures/postcompact-rulebook-recovery/**
-  - fixtures/gate-resume/**
-  - fixtures/gate-transition/**
-  - fixtures/preclassify-mode-bucket/**
-  - fixtures/predicate-reclassification/**
-  - fixtures/owed-derivations/**
-  - fixtures/owed-derivations-b/**
-  - fixtures/owed-derivations-c/**
-  - fixtures/deploy-validate-smoke-classification/**
-  - fixtures/story-evidence-scaffold/**
-  - fixtures/story-evidence-receipts/**
-  - fixtures/reconcile-blocking-list/**
-  - fixtures/reconcile-emit-report/**
-  - fixtures/reconcile-emit-report-b/**
-  - fixtures/reconcile-emit-report-c/**
-  - fixtures/reconcile-pull-driver/**
-  - fixtures/reconcile-pull-driver-b/**
-  - fixtures/emit-report-refusal/**
-  - fixtures/relabel-theirs-collision/**
-  - fixtures/pull-resolve-empty-range/**
-  - fixtures/py-unit/**
-  - fixtures/relocation-preclassify/**
-  - fixtures/preclassify-rename-row/**
-  - fixtures/requirements-step/**
-  - fixtures/resume-whole-read/**
-  - fixtures/retired-contract-token/**
-  - fixtures/retired-layer-contract/**
-  - fixtures/consumer-machinery-inventory/**
-  - fixtures/upstream-routing/**
-  - fixtures/retro-audit-scans/**
-  - fixtures/retro-branch-behind-main/**
-  - fixtures/route-defect-classification/**
-  - fixtures/self-update-gate/**
-  - fixtures/self-update-gate-b/**
-  - fixtures/self-update-gate-c/**
-  - fixtures/self-update-gate-d/**
-  - fixtures/self-update-reinvoke-liveness/**
-  - fixtures/slot-pool/**
-  - fixtures/setup-config-drift/**
-  - fixtures/snapshot-evidence-cell/**
-  - fixtures/snapshot-section-schema/**
-  - fixtures/spec-adoption-floor/**
-  - fixtures/spec-join-integrity/**
-  - fixtures/spec-shape-lint/**
-  - fixtures/sprint-status-lifecycle/**
-  - fixtures/story-provenance/**
-  - fixtures/subagent-probe/**
-  - fixtures/taught-schema/**
-  - fixtures/validate-mandatory-rules-revive/**
-  - fixtures/validator-path-resolution/**
-  - fixtures/verdict-pass-content/**
-  - fixtures/wait-beat-liveness/**
-  - fixtures/wait-stale-deliverable/**
-  - fixtures/hermetic-runner/**
-  - fixtures/whole-read-pool/**
-  - fixtures/artifact-path-migration/**
-  - fixtures/artifact-path-conformance/**
-  - fixtures/story-corpus-sprint-slot/**
-  - fixtures/apply-worklist-rows/**
-  - fixtures/apply-self-overwrite/**
-  - fixtures/changelog-sprint-slot/**
-  - fixtures/apply-machinery-stamp/**
-  - fixtures/layer-absorption-retire/**
-  - fixtures/updater-session-signals/**
-  - fixtures/artifact-derivations/**
-  - fixtures/derivation-capture/**
-  - fixtures/prepush-worktree-env-scrub/**
-  - fixtures/retro-compliance-workflow/**
-  - fixtures/post-write-gates/**
 
 machinery:
   - core-manifest.md
@@ -371,7 +150,6 @@ rulebook:
   - SKILL.md
   - steps/*.md
   - rule-bodies/*.md
-  - gates/*.arms
   - escalations.md
   - rule-authoring.md
   - artifact-path-grammar.md
@@ -387,6 +165,7 @@ templates_local_home: .claude/skills/ai-dlc/templates-local/
 `reconcile/setup-sites.md` carries its own duplicate of this list by
 design — a HARD CONSTRAINT keeps that skill self-contained and forbids it
 from reading pipeline files. The two lists MUST be kept in sync when the
-core file set changes; they are the only two authoritative copies. That copy
-is split: its `fixtures/` entries sit in `ai-dlc-update/fixture-manifest.md`,
-outside `reconcile/`, and I5 compares the union and holds the partition.
+core file set changes, apart from the differences named next; they are the only two authoritative
+copies. That copy lists what core still owns, and also `gates/*.arms`, which core no longer ships.
+`ai-dlc-update/fixture-manifest.md` beside it lists the old test directories, which core no longer
+ships either. The update engine reads both. No old test and no `gates/*.arms` is an entry here.

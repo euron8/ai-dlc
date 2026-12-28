@@ -32,17 +32,17 @@ func pullGather(w base.World, p Proj, gitDir string, snap pullSnapshot, pair pul
 	if g.Now, err = pullStatusNow(p, false); err != nil {
 		return pullGathered{}, err
 	}
-	if !g.Begun {
-		g.Named = pullNames(always, nil, nil)
-		g.Selected = pullSelect(pullSelectIn{Now: g.Now, Leftover: ApplyGoSiblings()})
-		return g, nil
-	}
 	// The project may lack the declaration, or hold one this program cannot read: the state is then not told apart, and that is said.
 	schema, err := record.StatefileSchemaRead(w)
 	if err != nil {
 		g.StateWhy = err
 	} else {
 		g.State, g.Ledgers = pullStateOf(schema)
+	}
+	if !g.Begun {
+		g.Named = pullNames(always, nil, nil)
+		g.Selected = pullSelect(pullSelectIn{Now: g.Now, Keep: g.Named.Keep, State: g.State, Leftover: ApplyGoSiblings()})
+		return g, nil
 	}
 	lines, err := pullRunLines(w, gitDir, snap.Run)
 	if err != nil {

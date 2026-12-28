@@ -1,7 +1,0 @@
-# snapshot-conservation drives the validator under test and sources the shared preamble (known non-discriminating).
-!core/scripts/validate-snapshot-conservation.sh
-core/fixtures/lib/preamble.sh
-core/fixtures/lib/report.sh
-core/fixtures/lib/layout.sh
-core/fixtures/lib/inproc.sh
-core/fixtures/lib/mutant.sh

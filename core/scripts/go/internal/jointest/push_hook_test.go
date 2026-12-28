@@ -16,7 +16,7 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// pushProject is an installed project with one commit, a bare remote, and the prepared push hook under its
+// pushProject is an installed project with one commit, a bare remote, and the project push hook under its
 // real name.
 type pushProject struct {
 	t          *testing.T
@@ -32,7 +32,7 @@ type pushProject struct {
 
 func pushHookText(t *testing.T) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(moduleRoot(t), "cutover", "core", "git-hooks", "pre-push.txt"))
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), "core", "git-hooks", "pre-push"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,6 +261,32 @@ func TestPushHookFile(t *testing.T) {
 		t.Errorf("sourced under another name: %v %q", err, b)
 	}
 
+	// A push typed outside the project, with the git directory and the working tree named from there: the program is
+	// given both whole, the record is written, and a hook that sources the file keeps the names git gave it.
+	outside := func(hooks, branch string) (string, int) {
+		at := filepath.Base(p.dir)
+		return p.git(filepath.Dir(p.dir), "--git-dir="+at+"/.git", "--work-tree="+at, "-c", "core.hooksPath="+hooks, "push", p.remote, "HEAD:refs/heads/"+branch)
+	}
+	p.standIn("{ echo \"$GIT_DIR\"; echo \"$GIT_WORK_TREE\"; } > '" + p.dir + "/.git/given'\n")
+	p.write(filepath.Join(own, "pre-push"), "#!/usr/bin/env bash\nwas=\"$GIT_DIR $GIT_WORK_TREE\"\n. '"+p.hooks+"/pre-push'\n[ \"$was\" = \"$GIT_DIR $GIT_WORK_TREE\" ] && echo \"$was\" > '"+after+"'\n")
+	for branch, hooks := range map[string]string{"outside": p.hooks, "outside-sourced": own} {
+		os.Remove(p.dir + "/.git/given")
+		if out, exit := outside(hooks, branch); exit != 0 || !p.arrived(branch) {
+			t.Errorf("%s: exit %d: %s", branch, exit, out)
+		}
+		if given, _ := os.ReadFile(p.dir + "/.git/given"); string(given) != p.dir+"/.git\n"+p.dir+"\n" {
+			t.Errorf("%s: the program was given %q", branch, given)
+		}
+	}
+	if b, _ := os.ReadFile(after); !strings.HasPrefix(string(b), filepath.Base(p.dir)+"/.git ") {
+		t.Errorf("sourced from outside: after it %q", b)
+	}
+	p.standIn("exit 2\n")
+	if out, exit := outside(p.hooks, "outside-none"); exit == 0 {
+		t.Errorf("from outside, no answer: %s", out)
+	}
+	p.wantBlocked("from outside, no answer", p.dir, sha)
+
 	// The update engine reads every such name in a push hook's text as a step of it.
 	text := string(pushHookText(t))
 	if m := regexp.MustCompile(`[A-Za-z0-9_/-]+\.`+`sh\b`).FindAllString(text, -1); len(m) != 0 {
@@ -289,25 +315,6 @@ func TestPushHookWithTheProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.env = installInto(t, p.env, dist, p.dir)
-	p.write(filepath.Join(p.hooks, "pre-push"), string(pushHookText(t)))
-	// What else the cutover puts in place: the one hook file and the settings that register it.
-	old, err := filepath.Glob(filepath.Join(p.dir, ".claude", "hooks", "ai-"+"dlc-*"))
-	if err != nil || len(old) == 0 {
-		t.Fatalf("the installer left no hook of ours: %v", err)
-	}
-	for _, at := range old {
-		os.Remove(at)
-	}
-	for from, to := range map[string]string{
-		"core/hooks/ai-dlc-hook" + ".sh.txt":        ".claude/hooks/" + base.FrameHookFile,
-		"templates/settings.json.template" + ".txt": ".claude/settings.json",
-	} {
-		b, err := os.ReadFile(filepath.Join(moduleRoot(t), "cutover", from))
-		if err != nil {
-			t.Fatal(err)
-		}
-		p.write(filepath.Join(p.dir, to), string(b))
-	}
 	// The project's own test writes down each tree it ran in.
 	ran := filepath.Join(filepath.Dir(p.dir), "ran")
 	mine := func(exit string) {

@@ -22,16 +22,18 @@ Check for existing artifacts on disk:
 
 ### Step 1a: Artifact-Size Budget Gate (Rule 25(d)) — HARD_BLOCK
 
-Run `scripts/ai-dlc/validate-artifact-budget.sh`.
+Run `scripts/ai-dlc/go/ai-dlc check artifact-budget`.
 
 If it names a stamp later than the current UTC time, apply Step 0a check 1's stamp
 remedy first, without asking; it is not a budget breach and no remedy below clears it.
 
 **Exit 0** — every living artifact is within budget. Continue to Step 2.
 
+**Exit 2** — it could not measure an artifact or judge a teammate row. Do not start the sprint; repair what it names and re-run.
+
 **Exit 1** — one or more artifacts are over budget. **HARD_BLOCK. Do not start the
-sprint.** Present the script's output to the operator, and apply the remedy the
-script names per artifact — they are not interchangeable:
+sprint.** Present its output to the operator, and apply the remedy it
+names per artifact — they are not interchangeable:
 
 - `consolidate` → run `artifact-consolidation.md` once the operator agrees, or a timed
   decision releases `DECLARE consolidate <artifact>` (a
@@ -43,11 +45,11 @@ script names per artifact — they are not interchangeable:
 
   **`<N>` IS THE SPRINT THAT CLOSED, NOT THE ONE ABOUT TO START, AND THE REASON IS
   ORDERING RATHER THAN AVAILABILITY.** The next sprint's number is perfectly
-  resolvable here — `scripts/ai-dlc/sprint-status.sh sprint-id` answers it, and
+  resolvable here — `scripts/ai-dlc/go/ai-dlc sprint id` answers it, and
   core hooks call it continuously — so do not justify this to yourself as "the
   number is unknown" and do not act on `s<N+1>/` when you find that it is known.
-  What Step 1a runs before is Step 6's **`roll`**, which is what CREATES a sprint
-  directory (`sprint-status.sh` `roll()`, `path.parent.mkdir`). Making
+  What Step 1a runs before is Step 6's **`sprint roll`**, which is what CREATES a sprint
+  directory. Making
   `s<N+1>/` here pre-empts that roll and the HARD_BLOCK it performs on an
   unclosed prior sprint.
 
@@ -80,17 +82,17 @@ script names per artifact — they are not interchangeable:
   (Rule 25).
 - `trim` → **move** the superseded content verbatim to
   `pipeline-snapshot-history.md` (write-only, Rule 25(a)), **then** delete it from
-  `pipeline-snapshot.md`, with `snapshot-update.sh --move-to-history <section> <match>`
+  `pipeline-snapshot.md`, with `scripts/ai-dlc/go/ai-dlc snapshot update --move-to-history <section> <match>`
   (one call per line; it appends to the history first). Never delete it outright. The live file keeps all seven
   sections: a section is trimmed by moving its superseded entries out, never by
-  dropping the section. `snapshot-update.sh` moves the oldest Recent Activity entries to history itself
+  dropping the section. `scripts/ai-dlc/go/ai-dlc snapshot update` moves the oldest Recent Activity entries to history itself
   when a growing write passes the budget; an entry already in the history is not moved again. Then run:
 
-      bash scripts/ai-dlc/rotate-snapshot-archive.sh \
+      scripts/ai-dlc/go/ai-dlc snapshot rotate \
            _bmad-output/pipeline-snapshot-history.md --apply
 
-Then re-run `validate-artifact-budget.sh`. It must exit 0 before the sprint proceeds.
-If `rotate-snapshot-archive.sh` exits non-zero, read its stderr and fix what it names before re-running it, and re-run it until it exits 0.
+Then re-run `scripts/ai-dlc/go/ai-dlc check artifact-budget`. It must exit 0 before the sprint proceeds.
+If `scripts/ai-dlc/go/ai-dlc snapshot rotate` exits non-zero, read its stderr and fix what it names before re-running it, and re-run it until it exits 0.
 
 ### Step 2: Analyze User Input
 
@@ -119,12 +121,12 @@ Classify the user's request:
   something to build.
 
 **Late retro commentary.** When the input is the operator's reply to the previous sprint's retro
-commentary prompt and `retro-close.sh finish` has already run, this step commits it. On `main`, current
+commentary prompt and `scripts/ai-dlc/go/ai-dlc retro finish` has already run, this step commits it. On `main`, current
 with `origin/main`: skip when `docs/retro/s<N>/retro.md` already contains
 `<!-- retro-commentary-amendment s<N> -->`; otherwise append `<!-- retro-commentary-amendment s<N> -->`,
 then `## Operator Commentary`, then the reply, to that file, commit it as
 `docs(retro): s<N> operator commentary` and push `main`. The marker and heading are the ones
-`retro-close.sh finish` writes. Then classify any remaining request in the input.
+`scripts/ai-dlc/go/ai-dlc retro finish` writes. Then classify any remaining request in the input.
 
 ### Step 3: Route to Pipeline Variant
 
@@ -189,7 +191,7 @@ NOT cover it: co-occurring defect + carry-over is ambiguous by definition,
 because the two route to different pipelines (`bug` → repro-first triage;
 `carry-over` → full planning). Record the outcome in the snapshot's
 `clarification_asked` field (Step 6) with
-`snapshot-update.sh --set clarification_asked <value> 'Pipeline Position'`:
+`scripts/ai-dlc/go/ai-dlc snapshot update --set clarification_asked <value> 'Pipeline Position'`:
 `yes` if you asked, `n-a` if the operator pre-directed the priority.
 
 **The question MUST offer triage now, then fold the fix** among its options:
@@ -274,7 +276,7 @@ This is determined during the stories-test-strategy step, not here.
 **Note:** For multi-sprint features (Rule 14), each subsequent sprint
 loops through: `implementation` → `sprint-review` → `deploy-validate`.
 `deploy-validate.md`'s post-validation routing starts the next sprint
-(`deploy-validate-run.sh route next` sets `current_step_file: implementation.md`),
+(`scripts/ai-dlc/go/ai-dlc deploy route next` sets `current_step_file: implementation.md`),
 not the router.
 
 **Note:** For `feature` variant, the requirements step is scoped — it updates
@@ -301,40 +303,39 @@ count exceeds 2 at `stories-test-strategy`, intensity MUST be revised
 upward: to `full` when 3 or more stories touch service code paths,
 otherwise to `standard` (Rule 8). Record the intensity in the snapshot's
 Sprint Context section with
-`snapshot-update.sh --set validation_intensity <value> 'Sprint Context'`.
+`scripts/ai-dlc/go/ai-dlc snapshot update --set validation_intensity <value> 'Sprint Context'`.
 
 **Resolve `sprint_id` (MANDATORY — this is the pipeline's sprint
 identity).** A fresh pipeline start is the only place the sprint number
 is derived; every downstream consumer reads it from the snapshot, never
 re-derives it. Resolve it here, before creating the snapshot:
 
-    scripts/ai-dlc/sprint-status.sh sprint-id
+    scripts/ai-dlc/go/ai-dlc sprint id
 
 It prints an integer on stdout. Use that value. Do NOT re-derive it by
-reading `sprint-status.yaml` yourself — the rules are the script's, and a
+reading `sprint-status.yaml` yourself — the rules are the command's, and a
 second implementation is a second answer.
 
-Exit codes: **0** — use the printed integer. **3** — HARD_BLOCK (Rule 11):
-the two `sprint-status.yaml` copies disagree on `sprint:`. Surface both
-values and wait, never on the timed route; never guess which is authoritative. **1** — fail-closed;
-report it and stop.
+Exit codes: **0** — use the printed integer. **1** with "the two status files disagree on `sprint:`" —
+HARD_BLOCK (Rule 11): surface both values and wait, never on the timed route; never guess which is
+authoritative. **1** with any other line, or **2** — fail-closed; report it and stop.
 
 `sprint_id` MUST be an integer. `none` is a hard stop, never a fallback —
 the analyst-draft write paths below are stamped with it (Rule 24), and an
 unstamped fallback silently destroys the prior sprint's draft, which is
 the exact defect the stamp exists to prevent.
 
-The script also decides the case a hand-applied rule set has no branch for:
+The command also decides the case a hand-applied rule set has no branch for:
 a canonical that exists but carries no `sprint:` key, the state a
 rotate-at-close leaves behind. Read as "greenfield" it restamps a live
 project from sprint 1, and the frozen archives are history, not the current
-state, so the script REFUSES it with exit 1 and names the file. Restore
+state, so the command REFUSES it with exit 1 and names the file. Restore
 `sprint: <N>` and `status:` in that file; never resolve the number by hand.
 
 **Rotate the sprint envelope (MANDATORY).** Immediately after resolving
 `sprint_id`, run:
 
-    scripts/ai-dlc/sprint-status.sh roll --sprint <sprint_id> \
+    scripts/ai-dlc/go/ai-dlc sprint roll --sprint <sprint_id> \
       [--name "<sprint name>"] [--variant <variant>] [--intensity <intensity>]
 
 This is the pipeline's ONLY rotation point, and it is idempotent — on a
@@ -345,7 +346,7 @@ pre-migration `sprint-status/sprint-<N>.yaml` a validator blocks on — and
 writes the new envelope in ONE step. A freeze already present under the
 old spelling is honoured where it lies and never duplicated, so a tree
 that has not run the migration keeps its archive.
-A BMAD-format `sprint-status.yaml` (no `sprint:`, a `development_status:` key) found in the slot is moved to `s<N>/bmad-sprint-status.yaml` before the freeze is written, or removed if an identical copy is already there; a differing copy there refuses (exit 3).
+A BMAD-format `sprint-status.yaml` (no `sprint:`, a `development_status:` key) found in the slot is moved to `s<N>/bmad-sprint-status.yaml` before the freeze is written, or removed if an identical copy is already there; a differing copy there refuses (exit 1).
 On a greenfield project it creates the file.
 
 Rotation lives HERE, at pipeline start, and not at sprint close, for one
@@ -354,12 +355,13 @@ reason: `sprint-id` above must be able to read the closed sprint's
 does not exist yet — so the number has nowhere to come from and the roll
 falls to whoever remembers to do it by hand.
 
-Exit **3** is a HARD_BLOCK: the prior sprint is not closed (`status:` is
+Exit **1** is a HARD_BLOCK: the prior sprint is not closed (`status:` is
 not `done`); a frozen archive already exists and differs from the
 canonical it would freeze; a BMAD copy whose relocation target differs; a
-view ahead of the target; the two views disagreeing on `sprint:`; or a slot, its `s<N>` directory, or a relocation target that is not of the expected kind. Exit **1** is a
-preamble-only view beside a view still to roll. Exit **1** is also a phase-2 I/O failure, which can leave earlier writes in place; fix the cause and re-run roll, which completes a half-rolled tree. Every phase-1 refusal writes
-nothing and prints its own `Remedy:` line. Surface it and put the remedy it prints as a timed decision (`escalations.md`, "Timed decisions") — never
+view ahead of the target; the two views disagreeing on `sprint:`; a slot, its `s<N>` directory, or a relocation target that is not of the expected kind; or a
+preamble-only view beside a view still to roll. It writes nothing and prints a remedy for each refusal. Exit **2** is
+a file that could not be read, a write that failed or a file that changed during the call; earlier writes can be in place: fix the cause and re-run
+`sprint roll`, which completes a half-rolled tree. On a HARD_BLOCK, surface it and put the remedy it prints as a timed decision (`escalations.md`, "Timed decisions") — never
 freeze live state.
 
 **Confirm the resolved sprint scope (Rule 3 pause point (d) — MANDATORY).**
@@ -369,9 +371,9 @@ question: one timed decision (`escalations.md`, "Timed decisions"), its entry
 carrying the full scope text and its `(Recommended)` line opening
 `Confirm scope S<N> <user_request_cite>` and naming every id that will stand in
 `scope_deferred_items`. After its time run
-`bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release Confirm scope S<N> <user_request_cite>`; no planning step
-loads before the scope is confirmed. Exit 0 confirms it. Exit 4 prints the
-operator's typed reply: `Confirm scope S<N>` confirms, anything else corrects the scope, and the corrected scope
+`scripts/ai-dlc/go/ai-dlc decision proceed DP-<s>-<n> --release Confirm scope S<N> <user_request_cite>`; no planning step
+loads before the scope is confirmed. Exit 0 confirms it. Exit 1 whose first line
+opens `TIMED-ANSWERED` prints the operator's typed reply on the `BODY` lines under it: `Confirm scope S<N>` confirms, anything else corrects the scope, and the corrected scope
 is put as a new decision. An answered `AskUserQuestion` settles it as well.
 The scope question marks one option `(Recommended)` and cites its scope source by `path:line` (below); the operator still chooses.
 The 2-4 option constraint on every `AskUserQuestion` is stated in `SKILL.md`'s
@@ -465,7 +467,7 @@ arrives as a tool result rather than a UserPromptSubmit, and no
 acknowledgement is owed because you already stopped and asked. A timed decision sets no
 flag either. Setting the
 flag here leaves a pause nobody clears. The same asymmetry is why
-`validate-steering-budget.sh` scores an AskUserQuestion answer as citable
+`scripts/ai-dlc/go/ai-dlc steering audit` scores an AskUserQuestion answer as citable
 operator text but never as a steamroll.
 
 **File every deferred part of the ask BEFORE leaving Step 6.** When the scope
@@ -489,7 +491,7 @@ and which you must say out loud if you conclude it.
 the pipeline snapshot at `_bmad-output/pipeline-snapshot.md`:
 
 - **If the file does NOT exist, or exists and is EMPTY (0 bytes):**
-  create it with `snapshot-update.sh --init <step-file> <sprint-id>`, then
+  create it with `scripts/ai-dlc/go/ai-dlc snapshot update --init <step-file> <sprint-id>`, then
   record the rest of the initial state below with `--set <key> <value>
   '<section>'`, `--set-block`, `--row-add` and `--line-add` (never Write):
   - Pipeline Position (detected variant, first step file, no
@@ -511,7 +513,7 @@ the pipeline snapshot at `_bmad-output/pipeline-snapshot.md`:
       field above checkable: the hash resolves to a hook-written record, and
       that record's body is independently citable
       against the session transcript with
-      `validate-steering-budget.sh --cite`. Until this existed,
+      `scripts/ai-dlc/go/ai-dlc steering cite`. Until this existed,
       `user_request_verbatim` was prose the lead wrote about the request
       rather than the request, and nothing could contradict it — a lead once
       recorded it as a pointer to the PREVIOUS sprint's locked block, planned
@@ -534,7 +536,7 @@ the pipeline snapshot at `_bmad-output/pipeline-snapshot.md`:
       authored. This is what makes `scope_confirmed` checkable rather than a
       second field the lead grades itself on: the hash resolves to a
       hook-written record whose body is independently citable against the
-      session transcript with `validate-steering-budget.sh --cite`.
+      session transcript with `scripts/ai-dlc/go/ai-dlc steering cite`.
       **If no entry exists** — the hook is not installed, or the operator
       dismissed the prompt — write `scope_confirmed_cite: none` and say which.
       `none` is a gap a later check can count; a fabricated hash is not. Do
@@ -561,15 +563,15 @@ the pipeline snapshot at `_bmad-output/pipeline-snapshot.md`:
   - In-Flight Teammates (empty table, header row only:
     `agent | role | deliverable | dispatched-at | status`; rows are added
     at dispatch as `in-flight`, `dispatched-at` filled from
-    `scripts/ai-dlc/wait-for-deliverable.sh --dispatch-ts <agentId>`, never a clock, become `delivered-reachable` at join if the
+    `scripts/ai-dlc/go/ai-dlc round wait-dispatch-ts <agentId>`, never a clock, become `delivered-reachable` at join if the
     teammate may still be messaged, and are deleted — never struck — once
     it will not be. The one exception is a HANDOFF: `steps/handoff.md`
     step 1 rewrites each stopped teammate's row to `stopped` and keeps it,
     because the successor session has no other way to learn what was
     running. What a message to a reachable teammate may carry is
     bounded by Rule 28)
-  - Context Reminders (initialized here; the `ai-dlc-context-sensor.sh`
-    hook owns runtime firing and dedupe in its own sidecar, and Check 14
+  - Context Reminders (initialized here; the `context-sensor`
+    check of the hook program owns runtime firing and dedupe in its own sidecar, and Check 14
     reconciles these fields from it at each gate):
     - `context_reminders_sent: none`
     - `last_yellow_fire_tokens: null`
@@ -582,7 +584,7 @@ the pipeline snapshot at `_bmad-output/pipeline-snapshot.md`:
   is starting fresh with an old snapshot still on disk): do NOT silently
   overwrite. Absorb the old file into the one snapshot archive:
 
-      bash scripts/ai-dlc/rotate-snapshot-archive.sh \
+      scripts/ai-dlc/go/ai-dlc snapshot rotate \
            _bmad-output/pipeline-snapshot-history.md \
            --absorb _bmad-output/pipeline-snapshot.md --apply
 
@@ -599,7 +601,7 @@ the pipeline snapshot at `_bmad-output/pipeline-snapshot.md`:
   2. **On exit 0** the rotator has appended the stale snapshot to the
      archive and TRUNCATED the file to 0 bytes. Read the now-empty
      `_bmad-output/pipeline-snapshot.md`, then write the initial state
-     as above into it with `snapshot-update.sh --init <step-file> <sprint-id>`, setting the
+     as above into it with `scripts/ai-dlc/go/ai-dlc snapshot update --init <step-file> <sprint-id>`, setting the
      multi-line Pipeline Position value with `--set-block`. Announce the archival in the output so the user
      knows the previous state was preserved.
 

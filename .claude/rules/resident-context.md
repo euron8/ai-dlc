@@ -24,7 +24,7 @@ in this channel. State the rule, the concrete detail needed to follow it (paths,
 invariant ids, arm names) and the hazard's shape. Delete a passage only if it is vestigial: its enforcing
 mechanism can be NAMED and its behavioural instruction lives authoritatively elsewhere; grep for inbound
 references before every cut. The same applies to `SKILL.md`, `steps/*.md` and role files: no rationale,
-narrative, version tag or date; `core/scripts/audit-rule-files.sh` blocks origin tags and dates in both.
+narrative, version tag or date; `core/scripts/go/ai-dlc check rule-files` blocks origin tags and dates in both.
 
 ## A rule survives a compaction only if something other than memory CARRIES it
 

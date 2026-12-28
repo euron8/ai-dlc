@@ -6,6 +6,7 @@ import (
 	_ "ai-dlc/internal/checks"
 	_ "ai-dlc/internal/derive"
 	_ "ai-dlc/internal/gate"
+	_ "ai-dlc/internal/hooks"
 	_ "ai-dlc/internal/prov"
 	_ "ai-dlc/internal/record"
 	_ "ai-dlc/internal/round"

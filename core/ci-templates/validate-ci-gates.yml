@@ -1,6 +1,6 @@
 name: Validate CI gates
 
-# Fires scripts/ai-dlc/validate-ci-gates.sh on every pull request to detect dormant
+# Fires scripts/ai-dlc/go/ai-dlc check ci-gates on every pull request to detect dormant
 # gates declared in retros but not wired to any workflow (shallow grep-based
 # defense per FR-S153-1.3 / ADR-153-3).
 #
@@ -19,22 +19,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: bash -n syntax check
-        run: bash -n scripts/ai-dlc/validate-ci-gates.sh
-
-      - name: shellcheck (graceful-degradation if absent)
-        run: |
-          if command -v shellcheck >/dev/null 2>&1; then
-            # --severity=warning suppresses info-level findings (e.g., SC2016
-            # on intentional single-quoted regex patterns). Per NFR-S153-3,
-            # the intent is to catch bugs, not stylistic preferences.
-            shellcheck --severity=warning scripts/ai-dlc/validate-ci-gates.sh
-          else
-            echo "shellcheck not available on runner; skipping per NFR-S153-3"
-          fi
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: scripts/ai-dlc/go/go.mod
 
       - name: validate-ci-gates
-        run: bash scripts/ai-dlc/validate-ci-gates.sh
+        run: scripts/ai-dlc/go/ai-dlc check ci-gates
 
   validate-layer-entries:
     name: validate-layer-entries
@@ -55,8 +45,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: bash -n syntax check
-        run: bash -n scripts/ai-dlc/validate-layer-entries.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: scripts/ai-dlc/go/go.mod
 
       - name: validate-layer-entries
-        run: bash scripts/ai-dlc/validate-layer-entries.sh
+        run: scripts/ai-dlc/go/ai-dlc check layer-entries

@@ -162,7 +162,7 @@ func TestApplyAfterRowsOfEachCheck(t *testing.T) {
 
 // applyTree is a release of two commits and a project that a pull has brought to the second: hooks registered,
 // schemas in place, the ignore block written.
-func applyTree(t *testing.T) (base.World, *basetest.Control, ClassifyRefs) {
+func applyTree(t *testing.T, both ...string) (base.World, *basetest.Control, ClassifyRefs) {
 	t.Helper()
 	hook := "core/hooks/" + base.FrameHookFile
 	var hooks []string
@@ -182,7 +182,18 @@ func applyTree(t *testing.T) (base.World, *basetest.Control, ClassifyRefs) {
 		must(t, err)
 		project[".claude/schemas/"+n.Name()] = string(data)
 	}
-	w, c, r := classifyPair(t, classifyFiles{"VERSION": "1\n"}, classifyFiles{hook: "hook\n"}, project)
+	from := classifyFiles{"VERSION": "1\n"}
+	for _, core := range both { // files of this tree's own core/, in both releases, and in the project
+		text, err := os.ReadFile("../../../../" + strings.TrimPrefix(core, "core/"))
+		must(t, err)
+		from[core] = string(text)
+		at, ok := base.MapToInstalled(core)
+		if !ok {
+			t.Fatal(core)
+		}
+		project[at] = strings.NewReplacer("{ownership_paths}", "src", "{qa_ownership_paths}", "tests").Replace(string(text)) // as setup fills them in
+	}
+	w, c, r := classifyPair(t, from, classifyFiles{hook: "hook\n"}, project)
 	must(t, os.Chmod(filepath.Join(w.Root, ".claude/hooks", base.FrameHookFile), 0o755))
 	if got := base.Call(w, "sync ignore"); got.Exit != 0 {
 		t.Fatalf("the ignore block: %d %s", got.Exit, got.PrintedErr)

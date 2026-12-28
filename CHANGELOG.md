@@ -7,7 +7,7 @@ and [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 **LOG — unbounded by design; rotation does not apply.** This file is the release history and
 grows by one entry per release. No ceiling bounds it and none should: `docs/backlog.md` is the
-QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
+QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
 
 ## Bump rules
 
@@ -18,6 +18,79 @@ QUEUE, and `scripts/validate-backlog-size.sh` bounds that one.
   hook capabilities, new templates. Existing consumers keep working without
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
+
+## [0.1475.0] - 2026-12-28
+
+### The pipeline runs on Go programs, and the old scripts, hooks and shell tests are gone, but for the shell update engine (BL-1478)
+
+- For a project with AI/DLC installed: this update is made by the engine you have, and from the next one on the Go program makes it. Go 1.27 or newer must be on the `PATH`; each program is built on its first use. `python3` and `jq` are still needed for this one update.
+- Before the update, clone AI/DLC with its whole history to a place outside the project. Then run this in the project's root, with the clone's path for `<clone>`: `<clone>/core/scripts/go/ai-dlc-update replaced --dist <clone> --theirs HEAD`. It lists each of your own files that names a deleted script, hook or test, and what took its place, then words that may mean one, for you to look at. Of the pipeline's own records and the rendered agent definitions it gives only a count; `--all` lists them too. `found` is a list to read and does not stop the update. It names an old test's directory for deletion only when each file in it is as we shipped it. At its end it says what it does not look for: that you have to search for yourself.
+- Close every other session in the project before the apply, and open them again after the settings merge. In between the old hooks are gone and nothing guards a tool call.
+- One hook file answers for every registered event. When it cannot run its program it refuses the tool call and says why.
+- Deleted: the replaced scripts, the hook files, the gate tables and the shell tests. The shell update engine and the scripts that it starts stay one more release: do not call them, for they go too.
+- No check of shell portability is carried over for the shell files that stay.
+
+### `ai-dlc-update reread` answers the re-read questions that only our renamed commands raise, and shortens the rest (BL-1506)
+
+- For a project with AI/DLC installed: the update that deletes the shell scripts changes their names in the core text your own extensions and overrides stand on, and your installed engine asks for each of those entries to be read again. Run from a clone of the new release before the apply, with your project as working directory, `<clone>/core/scripts/go/ai-dlc-update reread --record --dist <clone> --theirs HEAD` records the decision for an extension whose whole core text changed in names only. Each record says that a program wrote it, that nobody read the entry, and which names changed.
+- For a project where `git config --get core.fileMode` prints `false`: the commit of an update holds a program that is new to the project without its executable bit, and nothing says so. With this update that is `.claude/hooks/ai-dlc-hook.sh`, and from a release before 0.1421.0 the programs in `scripts/ai-dlc/go` too. In another clone or worktree the hook then cannot be started: Claude Code 2.1.295 or newer should refuse every tool call there, and an older one runs them with no guard. After the delivery, before you merge, and on the branch of the update, run `git ls-files -s -- .claude/hooks/ai-dlc-hook.sh .githooks/pre-push scripts/ai-dlc/go/launch scripts/ai-dlc/go/ai-dlc scripts/ai-dlc/go/ai-dlc-push scripts/ai-dlc/go/ai-dlc-release scripts/ai-dlc/go/ai-dlc-update`. For each line that begins with `100644`, run `git update-index --chmod=+x -- <path>`. Then run `git commit` and `git push origin HEAD`.
+- Everything else is still asked: any other change in words, arguments or layout, every override, an entry that itself holds any sign of a deleted file, an entry that stands on two core files, and an entry whose earlier decision was not `still-additive` or was made on another text. For these, `reread` prints the changed sentences by core file with heading and line number, and leaves out those where only a name changed: 24,470 words in all against 39,493 in the whole `git diff -U0`, over 16 core files, on a scratch project.
+- Without `--record` it writes nothing.
+- What it cannot see in an entry: a line number, an exit code, or a command meant in plain words, such as `verdict` or the mode `check` in a sentence. Look through the recorded entries for these; `reread` lists them.
+
+### Installing, removing and the texts
+
+- **Install, uninstall and bootstrap run on the Go programs (BL-1479).** `install.sh` and `uninstall.sh` need Go on `PATH` to build their programs on first use, and stop before they change anything when they cannot; `jq` and Python are no longer needed to install (uninstall still uses `jq` for the `.gitignore` block). A second install moves the old `scripts/ai-dlc/` to `docs/pre-ai-dlc/<time>/_divergence/` and replaces the directory whole; old hook files go only after the settings merge has succeeded. When the agent definitions cannot be rendered, the install now warns and finishes. `bootstrap-update-skill.sh` lands the update skill and the Go source, and writes the stamp's `skill_version` and `skill_commit`. A project that had an older AI/DLC keeps its old tests under `tests/fixtures/`; uninstall names the directory and does not remove it. Uninstall now gives back the project's original `CLAUDE.md`, `QUICKSTART.md`, `docs/coding-conventions.md` and team roles, also after more than one install; before, it could give back AI/DLC's and delete the originals. It removes the archives only when everything in them is back in its place, and otherwise keeps and names them. The project's own pre-push hook, and its rule, schema, session-driver and workflow files under names AI/DLC ships, are archived by install and given back by uninstall; before, they were overwritten with no copy. When one of these files is a link, install replaces the link and leaves the file it points at alone.
+- The skill, its rule files, the escalation contract, the artifact path grammar, the extension and override guides
+  and the shared templates now name the Go commands. Where they told a session to run a script, they give the
+  command to type; where they named a hook, they name the check of the one hook program. Exit numbers and printed
+  words are those of the Go commands: some failures that had numbers of their own now share exit 1 or exit 2 and are
+  told apart by the printed line. The example in the change-class template checks a retro with
+  `check retro-evidence`, because `check mandatory-rules` judges a retro branch before its merge and fails good
+  retros on the trunk.
+- The shared gate and round procedures (`steps/_gate-procedures.md`) now tell a session to run the Go program, `scripts/ai-dlc/go/ai-dlc <command>`, everywhere they used to name a shell or Python script. The steps and their order are the same. Where the Go program answers with another exit code or another printed line than the script did, the text states the new one. Rules that were written only in a script's header are now in the procedures, or the procedures name the Go file that holds them.
+- The gate checklist (`steps/gate-validation.md`) now tells the session to run `scripts/ai-dlc/go/ai-dlc <verb>` wherever it
+  named a script that this release deletes, and it describes what the Go program prints and how it exits. Every check keeps its
+  heading and its number. Exits are now only 0, 1 and 2: a run that had nothing to compare exits 0 and ends in a line
+  `SKIP <reason>`, and the checklist says at each check whether that line is a pass. The harness meta-check (H1) no longer
+  covers core's own checks, because the test directories it looked for are gone; it still covers a consumer's own checks and
+  the completeness of the gate manifest.
+- The step files, the tmux session driver and the README name the Go commands a session or a user now types, in place of
+  the scripts and hooks that are gone. The rules for a story that waits on another one, with every finding of the
+  held-stories check and what to do about it, are written out in one place, at the end of the dispatch protocol. The README
+  says that Go must be installed, for the installer, the uninstaller and the project itself; that a project receives the
+  source of the programs and builds each one on first use; how to ask whether a newer version exists; and what the
+  installer prints when a `.gitignore` rule hides one of its files.
+- The step files for routing, requirements, stories and deploy now name Go commands. The two CI
+  workflow templates set up Go and run Go commands; their `bash -n` and shellcheck steps are gone, because the scripts they checked are gone.
+  A project with a `.github/workflows/` directory gets the new templates from its update. The quick start now gives the roles' effort as shipped
+  (`low` for the pre-reviewer, `medium` for every other role) and says that `sync agents` renders the agent definitions.
+- The story and retro steps (`steps/implementation.md`, `steps/retro.md`) name the Go commands. Where a lead, reviewer or QA seat ran a script by name, it now types `scripts/ai-dlc/go/ai-dlc <verb>`, or `<lead engine>/go/ai-dlc <verb>` from a story's worktree. The lead acts on the line a command prints, such as `REFUSED`, `COULD NOT RUN`, `CARRY:`, `LAND:`, `FINISH:` or `REPORT`, because the commands exit only 0, 1 or 2 and several old exit numbers are now the same. Three things go differently. A handoff check that cannot run stops the gate, and no reviewer is sent out until it is mended. A change to comments alone in a Python or shell file now voids a frozen story. The retro checks the gate table with a command of its own, `gate check-table`, and gives it a row in the audit table.
+- The team roles and the two core rule files tell agents to run the commands of the `ai-dlc` program instead of the
+  scripts it replaces. An agent that starts the test suite reads the printed `SUITE-ADMISSION:` line to tell queued,
+  escalated and failed apart, because all three now end with exit 1. The replay of a mutation needs a parser command
+  (`--syntax-check`) for a Python file, and a restore that failed is exit 2 with its own printed line, no longer exit 3.
+  The rules that stood only in the comments of a deleted script, such as the fields of an adjudicator's part file and
+  the check on a failed row of the QA table, are now written in the role files.
+- The skill that updates a project to a new release now tells the session to run the Go update program in place of the
+  shell and Python scripts. Its longer procedures (the file-by-file classification, the setup sites, the adjudication
+  loop, the ledger and the one-time untangle) stand in nine files beside the skill, which the session reads when it
+  needs them.
+- **This repository's own rules match the Go programs (BL-1484).** `CLAUDE.md`, the rule files, the agent definitions and the Go unit standards name the Go commands in place of the deleted scripts. The rules on running, declaring and shipping the old tests are gone; the advice on building a test that can fail is kept for Go tests in `docs/go-unit-standards.md`. Nothing here changes in a consumer's project.
+
+### The commands that an update prints as the way on are typed as printed, and the wrong ones are mended (BL-1511)
+
+- For a project with AI/DLC installed: an update delivers changed Go source under `scripts/ai-dlc/go/`. The Go programs that run an update are built from it.
+- What changed: some of the commands that a Go update prints as the way on did not work, or could lose an edit of yours; no project had run a Go update before this release. Now each of these commands is typed by a test exactly as printed, in a project whose path has a space and an apostrophe and that holds changes of your own.
+- Among those mended: how to end an update that is committed and not delivered; how to take a changed agent definition into the update; how to keep your own edit to a file when an apply stopped midway; and how to get your edits back after a delivery is tried again.
+- A finish now says when a heading still needs a label, and an update says when a timed `Delete` was not taken because git could not give the file back.
+- A delivery that finds no record of the update, as in a second worktree of the project, committed every changed file as an update, whether there was one or not. It is refused unless the project holds the whole update, and a file that is not among the release's own goes in only when you name it, also a rendered agent definition or the settings.
+- A delivery is refused while a merge, a cherry-pick, a revert or a `git am` of your own is in progress. Before, it ended yours without a word, or was made in the middle of it. When files are staged, the refusal says how to abort without losing them.
+- A finish holds the stamp when the update's report is gone or is another release's, and a delivery is refused while a file that the release takes away still stands without your answer to keep it.
+- `sync ignore --check` and the self-update gate print commands that can be typed in a project; before, they named the program without its path.
+- Every command that the apply, classify, clone, report, self-update and settings steps print when they refuse or stop is typed by a test as printed; the ones that looped, were refused, or could drop the reader's own edits are put right.
+- A printed `git` command takes a file name as a name: one like `a[1].md` no longer takes `a1.md` with it.
+- A command that an update verb comes to print without such a test makes AI/DLC's own tests fail.
 
 ## [0.1474.0] - 2026-12-27
 

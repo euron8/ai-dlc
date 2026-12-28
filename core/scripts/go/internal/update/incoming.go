@@ -171,7 +171,7 @@ func (i Incoming) build(w base.World, program string) error {
 		}
 	}
 	if said == "" {
-		said = "the compiler's words were not kept; to see them, run: " + nextQuote(i.Launch) + " " + program
+		said = "the compiler's words were not kept; to see them, run `" + nextQuote(i.Launch) + " " + program + "`"
 	}
 	if err := i.buildsHere(w, cache); err != nil {
 		return fmt.Errorf("%s of the release %s could not be built, and neither can the smallest program be built here (%w): %s", program, i.Commit, err, said)

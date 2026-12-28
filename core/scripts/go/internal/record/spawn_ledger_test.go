@@ -53,53 +53,6 @@ func TestSpawnEncode(t *testing.T) {
 	}
 }
 
-// spawnShellBlock cuts the jq call that appends a row out of a shell file: from the line that starts it to
-// the redirection into its ledger.
-func spawnShellBlock(t *testing.T, path, from, to, mustHold string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(b)
-	i := strings.Index(s, from)
-	if i < 0 || strings.Count(s, from) != 1 {
-		t.Fatalf("%s: the appender's first line was found %d times", path, strings.Count(s, from))
-	}
-	j := strings.Index(s[i:], to)
-	if j < 0 || !strings.Contains(s[i:i+j], mustHold) {
-		t.Fatalf("%s: the block cut out is not the appender", path)
-	}
-	return "date() { echo " + spawnTS + "; }\n" + s[i:i+j]
-}
-
-func TestSpawnEncodeAgainstShell(t *testing.T) {
-	w, _ := basetest.World(t)
-	guard := transcriptShell(t, w, "hooks", "ai-dlc-dispatch-guard")
-	block := spawnShellBlock(t, guard, "jq -nc \\\n   --arg ts", ` >> "$SPAWN_LEDGER"`, "invoked_bound: true")
-	env := func(r SpawnRow) []string {
-		sprint := ""
-		if r.Sprint != nil {
-			sprint = strconv.FormatInt(*r.Sprint, 10)
-		}
-		return []string{"SPAWN_SPRINT=" + sprint, "SPAWN_NAME=" + r.Name, "ROLE=" + r.Role, "SPAWN_PINS=" + r.ModelPinned,
-			"EXPECT=" + r.TierPinned, "REQUESTED=" + r.ModelRequested, "SPAWN_BOUND=" + r.ModelBound,
-			"SPAWN_EFFORT=" + r.EffortBound, "SPAWN_TUI=" + r.ToolUseID, "SPAWN_NAME_STRIPPED=" + r.NameStripped,
-			"CONTRACT_VIA=" + r.ContractVia, "SPAWN_SHARD=" + r.Shard, "SPAWN_SHARD_RAW=" + r.ShardRaw,
-			"DG_AGENT_ID=" + r.ParentAgentID, "SPAWN_MARK=" + r.Mark, "SPAWN_MARK_FILE=" + r.MarkFile,
-			"SPAWN_REMEDIATES=" + r.Remediates, "SPAWN_REMEDIATES_INVALID=" + r.RemediatesInvalid,
-			"ROLE_CONTRACT_CITED=" + strconv.FormatBool(r.RoleContractCited),
-			"ROLE_FILE_READABLE=" + strconv.FormatBool(r.RoleFileReadable),
-			"DEFINITION_BOUND=" + strconv.FormatBool(r.DefinitionBound),
-			"DEFINITION_STALE=" + strconv.FormatBool(r.DefinitionStale)}
-	}
-	for _, r := range []SpawnRow{{TS: spawnTS, Role: "dev", ModelBound: "inherited"}, spawnFull()} {
-		if shell, ours := transcriptBash(t, w, block, env(r)), string(SpawnEncode(r)); shell != ours {
-			t.Errorf("the shell writes\n%sGo writes\n%s", shell, ours)
-		}
-	}
-}
-
 func spawnStoppedFull() SpawnStoppedRow {
 	return SpawnStoppedRow{TS: spawnTS, Sprint: spawnNum(12), AgentID: "a1", Model: "claude-x", Role: "dev", Turns: 4,
 		PeakTokens: 1234, Compactions: 1, DurationS: spawnNum(60), Effort: "high", Definition: "d", ToolUseID: "toolu_1",
@@ -117,19 +70,6 @@ func TestSpawnStoppedEncode(t *testing.T) {
 	}
 	if got := string(SpawnStoppedEncode(spawnStoppedFull())); got != spawnStoppedPinnedFull {
 		t.Errorf("the full row:\n%s", got)
-	}
-}
-
-func TestSpawnStoppedAgainstShell(t *testing.T) {
-	w, _ := basetest.World(t)
-	probe := transcriptShell(t, w, "hooks", "ai-dlc-subagent-probe")
-	block := spawnShellBlock(t, probe, `jq -nc --arg ts "$(date`, "\\\n  >> \"$OUT\"", "peak_tokens:$peak")
-	if got := transcriptBash(t, w, block, []string{"AGENT_ID=a1"}); got != spawnStoppedPinnedEmpty {
-		t.Errorf("the shell's empty row:\n%s", got)
-	}
-	if got := transcriptBash(t, w, block, []string{"SPRINT=12", "AGENT_ID=a1", "MODEL=claude-x", "ROLE=dev", "TURNS=4", "PEAK=1234",
-		"COMPACTIONS=1", "DURATION=60", "EFFORT=high", "DEFINITION=d", "TOOL_USE_ID=toolu_1", "TVERSION=2.1"}); got != spawnStoppedPinnedFull {
-		t.Errorf("the shell's full row:\n%s", got)
 	}
 }
 

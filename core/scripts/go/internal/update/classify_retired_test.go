@@ -75,10 +75,16 @@ func retiredSame(t *testing.T, got, shell, more, less []string) {
 	}
 }
 
-// The parser gives the list the shell engine reads from its own file.
+// The parser gives the list the shell engine reads from its own file, but for the gate tables: they are deleted, and
+// that engine's file is left as the installed engine reads it.
 func TestClassifyRulebook(t *testing.T) {
 	got, err := classifyRulebookParse(retiredManifest(t))
-	if want := classifyKeptList(t, "rulebook:"); err != nil || !slices.Equal(got, want) {
+	shell := classifyKeptList(t, "rulebook:")
+	want := slices.DeleteFunc(slices.Clone(shell), func(s string) bool { return s == retiredSkill+"gates/*"+".arms" })
+	if len(shell)-len(want) != 1 {
+		t.Errorf("the gate tables in the shell's list: %d", len(shell)-len(want))
+	}
+	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("%q, %v; the shell's list is %q", got, err, want)
 	}
 	for _, text := range []string{"", "machinery:\n  - a\n", "rulebook:\nnext:\n  - a\n", "the rulebook: is\n  - a\n"} {
@@ -165,6 +171,9 @@ func TestClassifyRetiredLayersAgainstTheShell(t *testing.T) {
 	answers := classifyRecorded(t, 4)
 	classifyBoth(t, func(t *testing.T, env []string) {
 		old := answers.of(t, r.Dist.Dir(), w.Root)
+		// The release's manifest is this repository's own, so its commits get new names whenever that is edited.
+		old.token("{BASE}", r.Base)
+		old.token("{THEIRS}", r.Theirs)
 		shell, said, exit := retiredShell(t, old, env[0], "retired-layer-contract.sh", r.Dist.Dir(), r.Base, r.Theirs, w.Root)
 		if exit != 0 {
 			t.Fatalf("exit %d: %s", exit, said)

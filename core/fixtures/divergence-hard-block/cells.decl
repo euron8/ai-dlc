@@ -1,6 +1,0 @@
-# The PreToolUse hook runs in process (run.sh ask_ack -> ack_main). It exits 0 with an empty stderr on every path driven, so
-# its cli cells are its stdout outcomes: a deny, silence, and additionalContext on an allowed call. Each is compared with
-# the in-process call on stdout, stderr, exit and the state left (run.sh section 14).
-cli core/hooks/ai-dlc-acknowledge.sh cli-divergent
-cli core/hooks/ai-dlc-acknowledge.sh cli-resolved
-cli core/hooks/ai-dlc-acknowledge.sh cli-unadj

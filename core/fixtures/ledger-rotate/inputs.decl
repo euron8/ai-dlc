@@ -1,9 +1,0 @@
-# ledger-rotate rotates ledgers with the reconcile scripts and copies that directory's *.sh (lib.sh, ledger-reverify.sh) into control sandboxes; it sources the shared preamble.
-!core/skills/ai-dlc-update/reconcile/ledger-rotate.sh
-!core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
-core/skills/ai-dlc-update/reconcile/
-core/fixtures/lib/preamble.sh
-core/fixtures/lib/report.sh
-core/fixtures/lib/mutant.sh
-core/fixtures/lib/inproc.sh
-core/fixtures/lib/layout.sh

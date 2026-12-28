@@ -17,7 +17,8 @@ import (
 // The classifier of `classify` does not read templates/, so only the list of changed paths sees that one.
 type pullUp struct{ dir, old, base, docs, private, ships, templates, side string }
 
-func newPullUp(t *testing.T, w base.World) pullUp {
+// newPullUp makes the releases; more is files, each a path and its text, that all of them hold.
+func newPullUp(t *testing.T, w base.World, more ...string) pullUp {
 	t.Helper()
 	u := pullUp{dir: filepath.Join(filepath.Dir(w.Root), "release")}
 	must(t, os.MkdirAll(u.dir, 0o755))
@@ -30,7 +31,7 @@ func newPullUp(t *testing.T, w base.World) pullUp {
 		git(t, w, u.dir, "commit", "-qm", files[0])
 		return git(t, w, u.dir, "rev-parse", "HEAD")
 	}
-	u.old = commit("core/scripts/a.sh", "old\n", "core/scripts/b.sh", "b\n", "core/rules/r.md", "r\n")
+	u.old = commit(append([]string{"core/scripts/a.sh", "old\n", "core/scripts/b.sh", "b\n", "core/rules/r.md", "r\n"}, more...)...)
 	u.base = commit("core/scripts/a.sh", "a\n")
 	git(t, w, u.dir, "checkout", "-q", "-b", "side")
 	u.side = commit("docs/side", "s\n")

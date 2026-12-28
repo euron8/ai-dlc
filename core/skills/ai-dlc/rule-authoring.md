@@ -43,7 +43,7 @@ place:
   lesson that generalizes can never be promoted. It also arrives by relevance recall
   rather than by the Rule 27 load, which puts it in competition with the step file
   for authority — a competition it can win.
-On a layered consumer the `ai-dlc-core-guard.sh` PreToolUse hook DENIES an
+On a layered consumer the `core-guard` check of `.claude/hooks/ai-dlc-hook.sh` DENIES an
 Edit/Write/MultiEdit to a core-manifest file at the keystroke and routes it here;
 the gate-validation **Core-layer immutability** check is the retro backstop. On a
 pre-Phase-2 consumer (no layer directories) or the distribution source itself,
@@ -62,7 +62,7 @@ both are dormant and rules are authored in place as before.
   detection for that entry — the pull diffs it inside the distribution checkout.
 
 **Validate after authoring or revising any layer entry:**
-`scripts/ai-dlc/validate-layer-entries.sh` (errors on a poisoned `base_sha` or a broken
+`scripts/ai-dlc/go/ai-dlc check layer-entries` (errors on a poisoned `base_sha` or a broken
 `hooks:`/`shadows:` target; warns on restatement, restriction, and dangling step
 pointers). Run it before committing the entry.
 
@@ -86,7 +86,7 @@ text became readable as optional), and **complexity accretion**
 (machinery lacking the Rule 26(c) contract, or with false positives
 and no true catches). All are cleanup targets.
 
-**What is mechanized, and where it bites.** `audit-rule-files.sh` reports every
+**What is mechanized, and where it bites.** `scripts/ai-dlc/go/ai-dlc check rule-files` reports every
 class in two tiers, and prints both regardless of which one sets its exit code.
 
 - **Tier 1 — deterministic.** Sprint and version references, parenthetical
@@ -103,6 +103,6 @@ class in two tiers, and prints both regardless of which one sets its exit code.
   Tier 2 never blocks a push; the lead dispositions it at retro Step 4.
 
 The corpus is every rule file the skill ships, not `SKILL.md` and `steps/`
-alone. `validate-enforcement-map.sh` (I23) asserts that: a rule file installed
+alone. `ai-dlc-release check enforcement-map` (I23) asserts that: a rule file installed
 into a consumer and absent from the corpus fails the distribution's own gate,
 so the audit can never report CLEAN over a file it did not open.

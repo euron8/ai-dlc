@@ -221,12 +221,12 @@ func TestClassifyCoreDriftRemediesRun(t *testing.T) {
 	w, r, _, _ := classifyDriftWorld(t)
 	n := 0
 	for _, d := range ClassifyCoreDrift(w, r, nil).Rows {
-		_, rest, is := strings.Cut(d.Detail, "from the project root: ")
+		_, rest, is := strings.Cut(d.Detail, "from the project root: `")
 		if !is {
 			continue
 		}
 		n++
-		command, _, _ := strings.Cut(rest, " . This still blocks")
+		command, _, _ := strings.Cut(rest, "`. This still blocks")
 		if out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"bash", "-c", command}}); out.Exit != 0 {
 			t.Errorf("%s: %s", command, out.Stderr)
 		}

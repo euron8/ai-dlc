@@ -47,20 +47,20 @@ consumer: 87 KB to 617 KB across four weeks and 29 commits, every one of
 them `del=0`. Append-only held perfectly; nothing was watching the
 size. "Never whole-read" was prose with no enforcer, and the only
 mechanism that touches it points the other way — `*-history.md` sits in
-`ai-dlc-protect.sh`'s `EXCLUDED_PATTERNS`, so a whole Read of that file
+the set the `protect` check of `.claude/hooks/ai-dlc-hook.sh` leaves out, so a whole Read of that file
 is EXPLICITLY ALLOWED and costs ~154k tokens. Rotation is what makes an
 accidental read survivable. Entries older than the live window move to
 `_bmad-output/pipeline-history/pipeline-snapshot-archive.md` — ONE file,
 appended forever, itself unbounded and genuinely free — by
-`scripts/ai-dlc/rotate-snapshot-archive.sh`, which is the only writer.
+`scripts/ai-dlc/go/ai-dlc snapshot rotate`, which is the only writer.
 **The archive is load-bearing, not filing.** Check 35's corpus is every
 tracked `*.md` in the working tree; on the reference consumer 62 of 89
 candidate lines live only in this history, so a rotation whose
 destination is ignored or unstaged takes destroyed lines from 17 to 79
 against a floor of 40. The rotator refuses an ignored destination and
 stages the archive itself for that reason. **No other history or archive
-file rotates** — the banners in `ai-dlc-pause.sh` and
-`ai-dlc-answer-capture.sh` reading "Rotation: none, ever." still hold
+file rotates** — the banners the `pause` and `answer-capture` checks of
+`.claude/hooks/ai-dlc-hook.sh` write, reading "Rotation: none, ever.", still hold
 verbatim.
 
 **THE MOVED BLOCK IS HEADED, AND THE HEADING IS A `## ` LINE.** Every
@@ -70,10 +70,10 @@ block a move lands in a history/archive file opens with
 ## [MOVED <ISO-8601 timestamp> from <source basename> — <trigger>]
 ```
 
-**The `## ` is load-bearing.** `rotate-snapshot-archive.sh` cuts at the
-Nth-from-last `^## ` line and never interprets a heading, so a block
-headed any other way is not a cut point, and moves only when the entry
-containing it does.
+**The `## ` is load-bearing.** `scripts/ai-dlc/go/ai-dlc snapshot rotate` cuts at the
+Nth-from-last `^## ` line that is not one of the snapshot's own seven
+section names, so a block headed any other way, or with one of those
+names, is not a cut point, and moves only when the entry containing it does.
 
 **(b) Slice-read large sectioned artifacts.** Read the section(s)
 relevant to the current scope, not the whole file (Rule 23(b)).
@@ -95,7 +95,7 @@ at epoch/sprint boundaries into
 basename, because the preamble above makes the directory the only sprint slot.
 The live log holds only the current epoch. Verifying an appended entry reads the
 **tail**, not the whole file — except Check 15's budget-evidence arm, which
-selects by heading timestamp (`validate-artifact-budget.sh --check-evidence`).
+selects by heading timestamp (inside `scripts/ai-dlc/go/ai-dlc gate close`).
 
 **ROTATION HAS TWO SITES AND NAMING ONLY THE FIRST IS WHAT DEADLOCKS A CONSUMER.**
 The scheduled rotation is `retro.md` §4b (`pipeline-continuation-log.md`,
@@ -115,8 +115,11 @@ bounded the same way: terminal (RESOLVED / OVERRIDDEN) entries move to
 escalations — mechanism in `escalations.md` "Terminal-entry archival".
 
 **(d) Size budgets — blocking at sprint start, warn-only at retro.** The
-canonical per-artifact budgets and their remedies live in ONE place,
-`scripts/ai-dlc/validate-artifact-budget.sh`, which every caller runs rather than
+canonical per-artifact budgets and their remedies live in ONE place:
+`scripts/ai-dlc/go/ai-dlc check artifact-budget` prints the budget in force on each
+file that exists, and
+`scripts/ai-dlc/go/internal/checks/artifact_budget_args_decide.go` lists the
+defaults. Every caller runs the verb rather than
 restating (a threshold copied into prose is a threshold that drifts from the one
 that executes).
 

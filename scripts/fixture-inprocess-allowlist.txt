@@ -1,6 +1,0 @@
-# scripts/fixture-inprocess-allowlist.txt -- the DERIVED, DOWN-ONLY allowlist of scripts/validate-fixture-inprocess.sh (BL-879): the fixtures
-# that still run a subject as a separate program outside a declared cell. Rows <fixture><TAB><reason>, LC_ALL=C sorted.
-# Never typed: regenerate with `bash scripts/validate-fixture-inprocess.sh --derive`. A row is never added (M4); a
-# conversion deletes its fixture's row in the same change, and the invocation judge FAILs a listed fixture that passes.
-# The reason names the subjects and carries NO count: nothing reads field 2, so a name that goes stale is accepted, and the
-# live count is the validator's R diagnostic, computed fresh on every run.

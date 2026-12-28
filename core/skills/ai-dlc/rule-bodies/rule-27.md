@@ -17,13 +17,13 @@ clauses postdate your last migration [LC-C1, LC-C2].
 
 **core** -- the upstream-owned file set declared in `core-manifest.md`
 (alongside this file). For a per-path answer, run
-`scripts/ai-dlc/core-paths.sh --is-core <path>` rather than matching globs by
+`scripts/ai-dlc/go/ai-dlc paths core <path>` rather than matching globs by
 eye; it is the same derivation the edit-time guard uses, and a list restated
 anywhere else rots against the manifest silently.
 `/ai-dlc-update` overwrites these wholesale. You MUST NOT edit a core file
-in place (enforced at the keystroke by `ai-dlc-core-guard.sh` and at the
+in place (enforced at the keystroke by the `core-guard` check of `.claude/hooks/ai-dlc-hook.sh` and at the
 gate by **Core-layer immutability**). The rulebook files route to a layer;
-`hooks/ai-dlc-*.sh` are machinery with no layer grain — a hook change goes
+`hooks/ai-dlc-hook.sh` and the programs under `scripts/ai-dlc/go/` are machinery with no layer grain — a hook change goes
 upstream or through its declared `AI_DLC_*` tunables, never into `overrides/`.
 Only the `ai-dlc-*` hooks are core; a consumer's own hooks are not.
 
@@ -59,8 +59,8 @@ kinds (`check`, `step-domain`, `role`) render as their own sections, as before.
 resolves in the *consumer's own* repo is invalid: `/ai-dlc-update` computes drift
 with `git diff <base_sha>..<theirs>` inside the distribution checkout, so a
 consumer sha makes that diff impossible and drift detection silently dies for
-that entry. `scripts/ai-dlc/validate-layer-entries.sh` fails on it (a correct base_sha
-never resolves in the consumer repo); `reconcile/layer-drift.sh` reports it as
+that entry. `scripts/ai-dlc/go/ai-dlc check layer-entries` fails on it (a correct base_sha
+never resolves in the consumer repo); `scripts/ai-dlc/go/ai-dlc-update classify --only layers --base <base> --theirs <theirs>` reports it as
 HARD and blocks `apply` until the lead resolves it and records the disposition. Re-stamp `base_sha`
 whenever you revise an override.
 
@@ -82,15 +82,15 @@ check the pull performs.
 **(d) An extension's numbered sections are ITS OWN catalog -- label them [LC-N1, LC-N4].**
 Because
 extensions are additive, an extension's `### 24.` and core's `### 24.` render into ONE
-merged list under ONE integer. The number stops being a referent, and the lead then
-writes that number into the gate log, where the ambiguity becomes permanent. So a
-check defined in `extensions/checks/` belongs to **that file's** catalog, keyed by its
-`id:` frontmatter, and its heading carries the label: `### 24. [ext:<id>] <title>`
-(core's carries `[core]`). The integer is never changed -- the label is *added* -- so
-history maps by identity and no consumer renumbers on an upstream release. Loading is
+merged list under ONE integer. The number stops being a referent, and it then stands
+in the gate log, where the ambiguity becomes permanent. So a
+check defined in `extensions/checks/` belongs to **that file's** catalog. Its heading carries the
+file's `id:` as the label, `### 24. [ext:<id>] <title>`, and the gate's records carry the file's name
+(core's heading carries `[core]`). The label never changes the integer, it is *added*, so
+history maps by identity; an id below 900 still has to move into the band described below. Loading is
 what binds the catalog: a check read from `extensions/checks/` is that file's check
-**however its heading is written**, so an un-migrated consumer is correct, just not yet
-legible. Enforced by `scripts/ai-dlc/validate-layer-entries.sh` (E6) and, at pull time, by
+**however its heading is written**, so a heading without its label still loads as that file's check,
+just not yet legibly. Enforced by `scripts/ai-dlc/go/ai-dlc check layer-entries` (E6) and, at pull time, by
 `EXTENSION-CHECK-NUMBER-COLLISION` in the reconcile report. Full convention:
 `steps/gate-validation.md`, "Consumer-catalog crosswalk".
 
@@ -98,9 +98,9 @@ This binds every numbered section an extension defines, not only checks [LC-N3].
 `## Rule <n>` and core's `### Rule <n>` render into one merged rulebook under one integer,
 and "Rule 29" in a gate log, retro finding or dispatch brief then has two referents. Label
 it the same way, before the separator: `## Rule <n> [ext:<id>] -- <title>`. The integer never
-moves. Reported by `validate-layer-entries.sh` (W4) as a WARN, never an ERROR -- a consumer
+moves. Reported by `scripts/ai-dlc/go/ai-dlc check layer-entries` (W4) as a WARN, never an ERROR -- a consumer
 must not be unable to take a fix because its own rule catalog needs relabelling -- and
-written by `reconcile/relabel-extension-checks.sh --apply`.
+written by `scripts/ai-dlc/go/ai-dlc-update apply relabel --theirs <theirs> --write`.
 
 Allocate EVERY consumer id from **900 and above**, or from the reserved **`X` prefix** if it
 is alphabetic; core allocates below the floor and never at that prefix. The partition is
@@ -110,7 +110,7 @@ carries your ordering, so moving your whole range preserves every position withi
 you lose is sorting a section beside a CORE section of the same number, and if that is what
 an entry needs it is `kind: qualifier` with `extends:`, which renders it inside the core
 section and borrows no id at all. A label resolves a collision that already exists; the band
-prevents one that does not yet. An **ERROR** from `validate-layer-entries.sh` (E15), so the
+prevents one that does not yet. An **ERROR** from `scripts/ai-dlc/go/ai-dlc check layer-entries` (E15), so the
 pre-push refuses until you migrate; core is held to both halves of the complement by I45. An
 id you RETIRE by migrating needs a crosswalk row (E16). Convention and the crosswalk:
 `extensions/README.md` [LC-N5, LC-N6].

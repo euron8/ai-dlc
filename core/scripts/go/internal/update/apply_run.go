@@ -241,8 +241,7 @@ func (a *applyPull) ignored(made []applyScaffold) error {
 		case ignoreHidden:
 			a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyWorklist, "scaffold-ignored", s.Rel, "%s", ignoreRemedy(s.Rel, rule)))
 		default:
-			a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyWorklist, "scaffold-ignore-unchecked", s.Rel,
-				"whether git ignores it could not be told (%s): run `git check-ignore -v -- %s`, and commit the file with `git add -f -- %s` if it is ignored", rule, nextQuote(s.Rel), nextQuote(s.Rel)))
+			a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyWorklist, "scaffold-ignore-unchecked", s.Rel, "%s", ignoreUnknown(s.Rel, rule)))
 		}
 	}
 	return nil

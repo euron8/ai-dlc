@@ -14,28 +14,6 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// inflightOldHook finds one of today's hook files, in the distribution or installed, by walking up from the
-// test's directory. The comparison tests that drive the old shell are skipped where it is gone.
-func inflightOldHook(t *testing.T, name string) string {
-	t.Helper()
-	d, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		for _, rel := range []string{"core/hooks/", ".claude/hooks/"} {
-			p := filepath.Join(d, rel, name)
-			if _, err := os.Stat(p); err == nil {
-				return p
-			}
-		}
-		if filepath.Dir(d) == d {
-			replacedOldGone(t, "the old hook "+name)
-		}
-		d = filepath.Dir(d)
-	}
-}
-
 func inflightSnap(section ...string) string {
 	return "# Snapshot\n\n## Open Items\n- x | y\n\n## In-Flight Teammates\n" + strings.Join(section, "\n") + "\n\n## Context Reminders\n- a | in-flight\n"
 }

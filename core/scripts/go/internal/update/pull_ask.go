@@ -7,8 +7,9 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// pullAskPrint prints each question, and beside one of short that its answer does not count.
-func pullAskPrint(w base.World, p Proj, asks, short []ApplyAsk) error {
+// pullAskPrint prints each question, and beside one that has an answer why that does not count: it is one of short, or it is a timed
+// Delete that is untaken, because git could not give the file back.
+func pullAskPrint(w base.World, p Proj, asks, short []ApplyAsk, untaken map[ApplyAsk]string) error {
 	for _, a := range asks {
 		line, err := pullAskLine(a, pullAskPremise(p, a.Path))
 		if err != nil {
@@ -19,6 +20,9 @@ func pullAskPrint(w base.World, p Proj, asks, short []ApplyAsk) error {
 			if s == a {
 				fmt.Fprintf(w.Stdout, "NOTE ask-short-cite %s the answer is recorded but its question cited a short digest; re-ask quoting the full 64-hex digest %s\n", base.ShownName(a.Path), a.Digest)
 			}
+		}
+		if id := untaken[a]; id != "" {
+			fmt.Fprintf(w.Stdout, "NOTE ask-delete-not-taken %s the timed decision %s answers Delete, and that is not taken while git could not give the file back as it is now. An answer to this question given at once, Delete or Keep, ends it\n", base.ShownName(a.Path), id)
 		}
 	}
 	return nil

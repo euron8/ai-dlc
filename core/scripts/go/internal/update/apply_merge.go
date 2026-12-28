@@ -52,8 +52,8 @@ func ApplyReadoptMerge(w base.World, r ApplyRequest, override string) (ApplyMerg
 	m := ApplyMerge{Outcome: ApplyMerged}
 	for _, a := range missed {
 		m.Rows = append(m.Rows, ApplyRow{Kind: ApplyWorklist, Code: "override-readopt", Advisory: true, Subject: base.ShownName(o.Rel),
-			Detail: "core changed #" + base.ShownName(a) + " and the body has no such heading, so that change is not merged. Compare: " +
-				NextStep(ApplyReadoptCheckVerb, "--theirs", o.Short, o.Rel)})
+			Detail: "core changed #" + base.ShownName(a) + " and the body has no such heading, so that change is not merged. See it with " +
+				applyRun(ApplyReadoptVerb, "--theirs", o.Short, o.Rel)})
 	}
 	if m.Blob, err = ovrStore(p, text); err != nil {
 		return ApplyMerge{}, err

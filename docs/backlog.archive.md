@@ -58085,3 +58085,134 @@ Provenance: batch 286; found by readers of BL-1476 and BL-1500; id allocated by 
 
 verify: manual
 
+## BL-1511 — a wrong program path or a lost argument in a command that the update verbs print is noticed by no test of the printed words
+
+**LANDED (v0.1475.0).** Batch 286. Every item is built, for the commands that package `internal/update` prints.
+
+Filed 2026-12-27 (batch 286). DEFECT.
+
+Result: a test takes the printed command out of the message as it stands, gives it to a shell, and compares the words that arrive at the program's place, `scripts/ai-dlc/go/ai-dlc-update` or `scripts/ai-dlc/go/ai-dlc`. A wrong path, a lost or added word, a missing quote and a second command in another form each make it fail. The project it runs in has a space and an apostrophe in its path. A printed `git`, `rm` or `chmod` line is typed in a project that holds changes of the user's own, and fails when it changes anything but what the row names: files, modes, the index and its marks, branches, the stash, the settings, the rest of `.git`, the home directory, and what stands beside the project (`pull_typed_test.go`).
+
+`TestTypedJoin` (`typed_join_test.go`) holds one entry for each place that prints such a command: the test that types it, or in words why there is nothing to type. A new place without an entry fails it. It is the list that item 1 asked for.
+
+Wrong ways on that this found and mended, each with its row:
+
+- After an update is committed, `pull apply` and `pull dry-run` named the deliver without a way to its base. They print the whole command from the record of the report, and without that record say where the base stands, also after a self-update of the tool since then.
+- The note on a changed agent definition said to add the file and run deliver again, which left it out again. It prints `pull deliver --whole` with the file, and says that taking it whole is the operator's to decide.
+- `finish-refile-owed` sent the user back to the apply, which could not move the names. It says what to add to the list and how to put the release's file back.
+- A file changed after an apply that is not finished: `git checkout -- <path>` lost the user's edit, and a staged one stayed. Such a file is stashed, and a file that the pull took away and the user made again has its own way on.
+- A finish that went through owed a label to a heading and said so only in a file. It prints the command for the first and counts the rest.
+- A timed `Delete` that git could not undo was asked again without a word. A note says that the answer was not taken and what ends the question.
+- After a delivery that is tried again, the way out left the user's own edits in a stash with no word on how to get them back. It says how, for tracked, untracked and changed files.
+- After a finish whose own record failed, the printed `pull record` was said to take the files; it names them first and prints the command that does.
+- Commands inside a sentence stand in backquotes, so that the end of each can be told.
+- `pull deliver` in a project whose git directory holds no record of the update, as in a second worktree, committed every changed path as an update. It refuses, with nothing committed: when the stamp does not name the release; when the base is not the release the project was at; and when a file that the release changes is missing, as before, or in another mode. Only the paths that the release itself changes count as the update's, with the stamp and the fixed list of the update's own records. Every other changed file is named and goes in only with `--whole`, whoever wrote it (`TestDeliverWithoutRecords`, `TestDeliverATemplatesFile`).
+- In the middle of a merge, a cherry-pick or a revert that the user had begun, `pull deliver` ended it without a word, and what the user had resolved could go out under the update's title; in the middle of a `git am` the update's commit was made beside it. It refuses now, on an update's branch before any other question and with records too: finish it or abort it. An abort of a merge deletes a new file that is staged and puts a changed one back, so after `git add -A` it took the update and the user's own work. The refusal prints one command, which takes every staged file out of the index, whose it is not judged, and leaves the disk as it is. The rest is said in words: save a staged version that is not the file on the disk, do not finish from there, stash what the operation had changed, then abort. With nothing staged, as after that command, it names the abort alone: a merge that is finished there goes through and records nothing of its changes, and the other three refuse to continue. Both texts say that an abort can discard uncommitted and staged changes and the commits which the operation has made (`TestDeliverInTheMiddle`, `TestDeliverInTheMiddleWithoutRecords`).
+- With its record in place, `pull deliver` did not look at the update's files again. After a finish that said no and a `pull record`, or after an abort or a checkout that took the files back, it went out at exit 0 without them, or with the new stamp alone. It asks what the finish asks: it refuses when the stamp does not name the release, when a file of the release is missing or still has its old text, and when the base holds every commit of the branch already. A core file without the mode that the release gives it, a hook that does not run, goes out with a note that prints the `chmod`, for the disk and for git's index. When the command names another base than the release the project came from, only the files that the release takes away are looked at, and a note says so.
+- `pull apply` went through in the middle of a merge, a cherry-pick, a revert, a git am, a rebase or a series: the branch that it makes ended a merge without a word, and `git merge --abort` was gone. It refuses before its first write and names the operation. `pull deliver` also refuses in a series of which the user has committed the stopped one by hand.
+- With the pull's report gone, `pull finish` ended with exit 0 and passed over a file that the operator had answered is to go. It holds the stamp and prints the apply, which writes the report again and asks again. `pull deliver` refuses, with records or without, while a file that the release takes away still stands with no recorded `Keep` (`TestFinishWithoutAReportIsFollowed`). A file that the release leaves to the project, and a directory of the project's own in a dropped file's place, hold nothing (`TestDeliverPassesWhatIsTheProjects`).
+- For a dropped file that git does not know, the finish offered to take its line out of the marker, and the deliver then refused that file. It offers the `rm` and an answer of `Keep`.
+- With another release's report in its place, as `git checkout HEAD -- _bmad-output` leaves it, the finish took that for this pull's. It looks which release the report names.
+- After a release that renames a core file by letter case alone, on a volume that takes the two names for one, the deliver printed an `rm` that deletes the release's new file. A name under which the volume finds a file that the release ships is no dropped file (`TestDeliverACaseRename`, `TestCaseRenameOfAnEditedFile`, `TestShippedUnderAnotherSpelling`).
+- A file whose `Delete` is still owed was told to be merged as well. It has one row.
+- A delivery without records told of each file that the release takes away, and 1,291 such rows did not fit in the pull request, after the commit was made. They are not told of any more, and the pull request holds at most 20 notes of one kind and a line that counts the rest (`TestDeliverManyNotes`).
+- The notes on a file that the update's commit lacks, or still holds, end in the deliver that pushes the commit made by hand.
+- `sync ignore --check`, the self-update gate and the snapshot's refusals named the program without its path. They print whole commands, and `TestTypedNames` fails on a new text that names a verb without the program's path, or says why none is owed.
+- The way on for an untangle branch ended in a bare `git commit`, which took whatever else the user had staged. It names the files.
+- A printed `git add`, `commit`, `restore` or `stash push` took a file name as a pattern: with `a[1].md` and `a1.md` both edited, `git add -- 'a[1].md'` staged both. Each prints `git --literal-pathspecs` now.
+- A command printed without the program's path, or run into the sentence, in the classify, adopt, readopt and register texts: each stands whole in backquotes.
+- `git rm --cached` for tracked markers stopped at one that was staged. It prints `-f` and says that what is staged of them is dropped. Its operands are patterns of ours, so this one line must not get `--literal-pathspecs`.
+- Where the Go tree is gone, `git checkout HEAD` dropped what was staged of it. The first way is a stash that keeps it.
+- A layer file that is there already sent the reader round in a circle. The text says how to put the edit into it and what to take out.
+- A retired test was to go by `rm -rf`, which takes an edit that is not committed. It goes by `git rm -r`, which stops there.
+- A question asked again after a refusal of the register, the readopt and the adopt steps names the command that asks it.
+
+Each place was spoiled alone once, by hand, and its named test went red.
+
+The tests make the releases, the project and its clone with git once for a test process, and each test gets files of its own written from memory (`TestEachCopyIsItsOwn`): 2 commands for a set-up in place of 41.
+
+Limits. A command that another package prints is outside the join; the push hook's sentence is one. The join sees a program command by the function that prints it and a shell command by its first two words, so a command that `in.Next(…)` makes is not in it, nor is `git` with a word that is not in its list; the first were broken by hand and their rows went red. It holds that the named test types something, not that it types that place. What a command of the program itself does to the user's other files is not compared here. The commands that `replaced` and `reread` print are typed by `TestReplacedIsTyped` and `TestRereadTyped`.
+
+Limits of a delivery without records: a core file that both sides changed is named in a note and goes out, for the tree cannot show whether it was merged; one that holds the marks of a merge is named as such. The user's own edit in a core file that the release also changes is such a file. Rendered agents, the settings, a label in an extension and the stamp of an override are named each time, also when the update wrote them. A user who answered `Keep` and then removed the answers before the first delivery is asked again. A stamp that names a release which the clone lacks ends in exit 2 with the cause and without a command.
+
+Limits of `TestTypedNames`: it reads one piece of text at a time, so it does not see a command put together from pieces, a program's name without a verb, or "run this again" and "run the same command", which name what the reader has just typed.
+The limit that BL-1507 states by reading, for a pull that `pull.sh` begins and the Go finishes, was run on a trial of the cutover and is narrower: a `Delete` that the apply of `pull.sh` took is read and not asked again, also for an old copy at the place of an older layout. That apply takes a typed `Delete` for every such old copy. It takes one released by the timer only when the release deletes that file; for a file that the release still ships, or that no release shipped, it asks again before it writes: type the answer. All of this needs the pull's report.
+
+
+What is wrong. The test runs the update commands that the refusals of BL-1507 print, by their verb and arguments, and then the refused verb again. It passes when the program's path is wrong in every printed command (run by a reader of BL-1507). No shell runs the words, so their quoting is not tested, and an argument that is no flag, no full commit id and holds no `/` is dropped without a word (read). It does the shell steps `rm`, `git restore` and `git stash` itself. About twenty printed commands have no row in it.
+
+Done when each command that the update verbs print is typed as printed, the program's path included, by this test or by one that this entry names, and the verb is run again, or the row says why not; and a wrong path or a lost argument makes a test fail.
+
+Work list. The places are those of the release of BL-1507, found by a search for `NextStep(` and `refs.next(` in the non-test files of the update package, with the commands that the test does type among the hits; a command printed as plain text is not found that way.
+
+1. See which other tests follow these already, and name them here: `pull_deliver_decide.go:58`, `:152`, `:266` (`pull cut-from`; `pull record` after an unrecorded file or a hook's change); `pull_deliver.go:196`, `:202` (deliver with no apply, or for another update); `pull_gate.go:48`, `:56` (`pull resolve`); `pull_newer_decide.go:31` (the apply that brings a project to main); `pull_override_decide.go:207-226` (`pull merge`, `apply readopt-stamp`); `apply_finish.go:184`, `:295`, `:397` (Go tree, relabel, schema); `apply_finish_decide.go:37`, `:42`, `:66` (mark, unapplied files); `apply_merge.go:56`; `apply_layers_decide.go:58`, `:118` (overrides); `apply_run.go:217`; `apply_relabel_verb.go:81`; `selfup_push.go:84`; `classify_blockers_decide.go:107`.
+2. A row for each that no test follows, or the reason why it has none.
+3. Type the words as a shell takes them, through the installed program's path, and fail on an argument that is not passed on.
+4. Type the printed `rm`, `git restore` and `git stash` as well. The gates command runs in a project in which each gate can tell.
+5. Once an update is committed, `pull apply` and `pull dry-run` print the deliver "with this pull's base, which that pull's `pull resolve` printed", and `pull resolve` does not print that base any more. `git show <commit>^:.claude/.ai-dlc-version` holds it. Say a way to the base that still works, and follow it in a row. Known: run by a reader of BL-1507 at 54602eeb2, who also ran a wrong base: it still delivers the same commit.
+6. Where a timed `Delete` is asked again, the program does not say that the answer was not taken, nor that an answer given at once ends the question. Say both. Known: found by the same reader.
+7. A row for `pullLedgerEpoch`: a timed `Delete`, then an apply to the next release, and the row is gone from the pull's list. Known: a mutant of the path it asks with is caught by no test; by reading, an answered row of an earlier release then stays in the list and could come back if that file changes later.
+8. The way out that `pull-delivered-retry` prints, followed in a project that has uncommitted edits of its own, tracked and untracked: after the stash, the checkout and the deliver, the stash holds those edits, the pushed commit does not, and the row says how the user gets them back without the files of that apply. Known: the row of BL-1507 follows the way out in a project with no such edits (seen by ai-dlc-56 [29c3ca]).
+
+Step: n/a
+
+Provenance: batch 286; found by a reader of BL-1507; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1479 — install, uninstall and bootstrap after the Go cutover
+
+**LANDED (v0.1475.0).** Batch 286, cutover unit X0.
+
+Owner: `scripts/install.sh`, `scripts/uninstall.sh`, `scripts/bootstrap-update-skill.sh`, and `install_test.go`, `install_steps_test.go`, `install_cited_test.go` and `install_world_test.go` in `core/scripts/go/internal/jointest/`.
+
+Goal, one done condition: the three scripts start only Go verbs of the distribution they are run from, name no file the cutover deletes, and `TestInstallJoin`, `TestInstallSteps`, `TestUninstallGivesBack`, `TestBootstrapSteps` and `TestInstallCited` pass on the release.
+
+Work list:
+
+1. Install checks Go before it writes anything and stops with the reason when its programs are not built yet and Go is missing or too old. It no longer needs `jq` or Python.
+2. The update skill's files are a derived copy: every file git tracks under `core/skills/ai-dlc-update/`, with its mode. A file added there needs no line in the installer, and an untracked one does not arrive.
+3. The archive takes every `.md` of the project's `.claude/skills/ai-dlc-update/`, not two files by name, so an edited copy of any of them is kept.
+4. The existing `scripts/ai-dlc/` is moved to the archive (`_divergence/scripts/ai-dlc/`) and the directory is replaced whole. This step comes after the settings merge, and so does the removal of our old hook files: a merge that fails leaves the old hooks, their registrations and `scripts/ai-dlc/` as they were.
+5. `ai-dlc-update settings check` and `settings merge` answer for the settings. A failure, or a check that does not print exactly one `model_window_needed=` line, ends the install.
+6. A difference from the installer this replaces: under `set -e` it ended at `scripts/install.sh:755` when the agent definitions could not be rendered, before its own warning and before the version stamp. Now the warning is printed and the install goes on.
+7. `ai-dlc-update ignore check`: a path that could not be judged warns and the install goes on; a check that could not run ends the install before the version stamp.
+8. Uninstall checks Go before it removes anything. It names each tuned role and model it leaves in the settings, and the `tests/fixtures` directory of the project when one is there: an older AI/DLC put its tests there and uninstall does not remove them. It still needs `jq` to take our block out of `.gitignore`, and says so when it is missing.
+9. Bootstrap lands two directories, `.claude/skills/ai-dlc-update/` and `scripts/ai-dlc/go/`, from the files git tracks. It refuses a distribution with uncommitted changes, and an existing copy of either directory without `--force`.
+10. Uninstall gives back what install replaced: `CLAUDE.md`, `QUICKSTART.md`, `docs/coding-conventions.md`, the pre-push hook, the files of `.claude/team-roles/` and `docs/ai-dlc-patterns/`, and the rule, schema, session-driver and workflow files that have a name AI/DLC ships. They come from the newest archive without AI/DLC's `SKILL.md`; a file there with the bytes this distribution ships is passed over for the archive before it. Known limit: when `SKILL.md` was removed by hand, or the archive is from a release before `_divergence/`, a file of ours that had been edited, or is of another release, still comes back as the project's; the older original is then in the kept archives. And when uninstall runs from a later checkout whose copy of a schema, an unprefixed rule or the session-driver file has changed, our old copy counts as edited and stays; it is named in the closing list, and the project's own is in the kept archives. An uninstall that stops part way can be run again. The archives are removed only when every file in them is in the project, at its place, with the same bytes. Otherwise they are kept as `docs/pre-ai-dlc-kept-<time>/` and named.
+11. Install and uninstall refuse a distribution that is inside the project's `scripts/ai-dlc/`, however its path is spelled. All three scripts drop every git variable that `base.GitVars` names (`TestGitVarsAreDropped`), so an exported `GIT_DIR` no longer puts another repository's commit into the stamp, and an exported `CDPATH` no longer sends the verbs to another directory.
+12. Install archives, before it changes anything, the project's own `.githooks/pre-push` and every rule, schema, session-driver and workflow file it is about to replace. A file it replaces in the places work item 10 names that is a link is not written through: the file it points at keeps its bytes, and uninstall makes the link again. An install that stops while it archives has changed nothing of the project's.
+13. Bootstrap writes `skill_version` and `skill_commit` into the project's version stamp, both or neither, and leaves every other line, the merge-base (`version` and `commit`) included. LEAD'S PROVISIONAL.
+14. Every path under `scripts/ai-dlc/go/` that an installed Markdown file names is in the installed project (`TestInstallCited`, and the same check in `TestInstallJoin`).
+
+Left in place by a second install over an older version: the old tests under `tests/fixtures/`, and files of the older version under `.claude/skills/ai-dlc/gates/` and `.claude/skills/ai-dlc-update/reconcile/`, and any other file under `.claude/` that a release has dropped, but for our hooks.
+
+Step: n/a
+
+Provenance: batch 286, cutover unit X0, on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1484 — this repository's own rules name what exists after the Go cutover
+
+**LANDED (v0.1475.0).** Batch 286, cutover unit BL-1484.
+
+Owner: `CLAUDE.md`, `.claude/rules/*.md`, `.claude/agents/*.md`, `docs/go-unit-standards.md`.
+
+Goal, one done condition: no file named under Owner names a file the cutover deletes, and every command it names is a registered verb: `TestNoFileNamesADeletedFile` and `TestAFileNamesAVerb` pass on the release.
+
+Work list:
+
+1. Every rule whose subject survives stays, and names the Go command that does the work.
+2. Removed with their subject: the `CLAUDE.md` section on running the old test suite (its two rules about pushing stay), `.claude/rules/fixture-contract.md`, `.claude/rules/fixture-ship-decl.md`, the slot-pool rule and the read-set tracer ruling.
+3. `.claude/rules/fixture-mutants.md` is removed; its points that hold for Go tests are items 8 and 9 of section 5 of `docs/go-unit-standards.md`.
+4. The rulings "Valid measurements are never thrown away" and "The burden of verifying a change is proportional to the change" stay, and say that nothing enforces them until a Go check exists.
+5. A builder's hand runs the tests of the changed packages; its session runs the module's vet and tests once, and the enforcement-map check. The push hook is run by the lead's pre-check and by the push. No hand runs the hook or the whole module's tests.
+6. No rule claims a check on the shell files that stay: the portability checks are not carried.
+
+Step: n/a
+
+Provenance: batch 286, on the design the operator signed 2026-12-24; the operator approved the edits to these files 2026-12-26; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

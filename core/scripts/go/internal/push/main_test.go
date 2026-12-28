@@ -376,7 +376,7 @@ func TestTheProjectsTests(t *testing.T) {
 		t.Fatalf("exit %d", exit)
 	}
 	out := step(t, ctl.Stdout(), "fixture suite")
-	has(t, out, "   left over  tests/fixtures/lib: ", "   note  good holds an inputs.decl",
+	has(t, out, "   left over  tests/fixtures/lib: AI/DLC once installed a test directory of this name; it is not run. Give it another name if the test is yours. Look in it before you delete it: ", "   note  good holds an inputs.decl",
 		"   4 of the project's tests to run, 1 left over from AI/DLC and not run, 0 declared",
 		"   ok    good\n", "   FAIL  bad\n", "   FAIL  silent\n", "   ok    \"a\\n   FAIL  forged\"\n", "   done 4/4  ", "   FAIL  (2 of 4 tests)\n")
 	hasNot(t, out, "\n   FAIL  forged", "none", "plain-file", "hidden", "it is broken")

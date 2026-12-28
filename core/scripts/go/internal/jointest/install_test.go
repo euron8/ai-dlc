@@ -74,7 +74,50 @@ func TestInstallJoin(t *testing.T) {
 	}
 	gitIn(tmp, "init", "-q", proj)
 
+	// What the project's people had before: settings of their own with a hook, a permission and a tuned role, one
+	// hook of ours from an older release, an agent definition of their own, and an ignore rule over a scaffolded file.
+	for name, text := range map[string]string{
+		".claude/settings.json": `{"permissions":{"allow":["Bash(ls:*)"]},"aiDlcModels":{"opus":"claude-opus-4-8"},"aiDlcRoles":{"dev":{"model":"opus","effort":"low"}},"hooks":{"Stop":[` +
+			`{"hooks":[{"type":"command","command":"their-hook.sh"}]},` +
+			`{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/ai-dlc-old.sh"}]}]}}` + "\n",
+		".claude/hooks/ai-dlc-old.sh": "old\n",
+		".claude/agents/theirs.md":    "---\nname: theirs\n---\n",
+		".gitignore":                  "docs/*-feedback.md\n",
+		"CLAUDE.md":                   "the project's own\n",
+	} {
+		p := filepath.Join(proj, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(proj, name))
+		if err != nil {
+			t.Errorf("reading %s: %v", name, err)
+		}
+		return string(b)
+	}
+
 	env = installInto(t, env, dist, proj)
+
+	// The settings run the hook program on every event and keep what was theirs; the old hook is gone from both sides.
+	if out, rc := installRun(t, env, proj, filepath.Join(proj, goInstalled, "ai-dlc"), "check", "hook-registration"); rc != 0 {
+		t.Errorf("the hook registration after install: exit %d\n%s", rc, out)
+	}
+	if set := read(".claude/settings.json"); !strings.Contains(set, "their-hook.sh") || !strings.Contains(set, "Bash(ls:*)") {
+		t.Errorf("the project's own settings are not all there:\n%s", set)
+	}
+	block := read(".gitignore")
+	if !strings.HasPrefix(block, "docs/*-feedback.md\n") || strings.Count(block, "\n") < 3 {
+		t.Errorf("the ignore block was not added below the project's own rule:\n%s", block)
+	}
+	generated, _ := filepath.Glob(filepath.Join(proj, ".claude/agents/*.md"))
+	if len(generated) < 2 {
+		t.Errorf("no agent definition was rendered beside the project's own: %v", generated)
+	}
 
 	// What arrived is what the distribution tracks: every file, its bytes, its executable bit, nothing more.
 	want := installTracked(t, env, dist, goDir)
@@ -94,6 +137,13 @@ func TestInstallJoin(t *testing.T) {
 	src := filepath.Join(proj, goInstalled)
 	if d := installDiff(want, installOnDisk(t, src)); d != nil {
 		t.Fatalf("%s after install:\n%s", src, strings.Join(d, "\n"))
+	}
+
+	// Every path under the Go tree that the installed prose names is there.
+	absent, prose, cited := installCitedAbsent(t, proj)
+	t.Logf("%d Markdown files name %d paths under %s", prose, cited, goInstalled)
+	if prose == 0 || absent != nil {
+		t.Errorf("read %d Markdown files; paths that are not in the project:\n%s", prose, strings.Join(absent, "\n"))
 	}
 
 	// The program answers with the version the installer stamped, built on first call, in three trees.
@@ -142,13 +192,40 @@ func TestInstallJoin(t *testing.T) {
 			t.Errorf("no built program names the source %s (found %d built, sources %v)", s, len(built), sources)
 		}
 	}
-	if len(built) != len(trees) {
-		t.Errorf("want %d built programs under %s, found %d", len(trees), cache, len(built))
+	if len(built) != len(trees)+1 { // and one for the distribution, whose verbs the installer runs
+		t.Errorf("want %d built programs under %s, found %d", len(trees)+1, cache, len(built))
 	}
 	// The default place for built programs is under the home directory; the join's own cache took its place.
 	// (The Go toolchain keeps its own counters under a home directory; those are not ours.)
 	if _, err := os.Lstat(filepath.Join(home, ".cache")); !os.IsNotExist(err) {
 		t.Errorf("a program was built under the home directory, not under %s:\n%s", cache, installListing(t, home))
+	}
+
+	// A second install: a file of ours that was edited and a file of the project's own go to the archive, the tree is
+	// as tracked again, and the settings still pass.
+	edited := map[string]string{goInstalled + "/go.mod": "edited here\n", oursDir + "/theirs.sh": "the project's\n"}
+	for name, text := range edited {
+		if err := os.WriteFile(filepath.Join(proj, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := installMust(t, env, dist, "bash", filepath.Join(dist, "scripts/install.sh"), proj)
+	if !strings.Contains(again, "WARNING hidden docs/ai-dlc-feedback.md") {
+		t.Errorf("the hidden scaffold file is not reported:\n%s", again)
+	}
+	for name, text := range edited {
+		found, _ := filepath.Glob(filepath.Join(proj, "docs/pre-ai-dlc/*/_divergence", name))
+		if len(found) != 1 {
+			t.Errorf("%d archives hold %s after the second install", len(found), name)
+		} else if b, err := os.ReadFile(found[0]); err != nil || string(b) != text {
+			t.Errorf("%s: %v, %q", found[0], err, b)
+		}
+	}
+	if d := installDiff(want, installOnDisk(t, src)); d != nil {
+		t.Errorf("%s after the second install:\n%s", src, strings.Join(d, "\n"))
+	}
+	if out, rc := installRun(t, env, proj, filepath.Join(src, "ai-dlc"), "check", "hook-registration"); rc != 0 {
+		t.Errorf("the hook registration after the second install: exit %d\n%s", rc, out)
 	}
 
 	// Uninstall: the directory that held our scripts was there and is gone; a neighbour's file is not ours.
@@ -159,7 +236,29 @@ func TestInstallJoin(t *testing.T) {
 	if err := os.WriteFile(neighbour, []byte("not ours\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	installMust(t, env, dist, "bash", filepath.Join(dist, "scripts/uninstall.sh"), proj, "--force")
+	uninstalled := installMust(t, env, dist, "bash", filepath.Join(dist, "scripts/uninstall.sh"), proj, "--force")
+	set := read(".claude/settings.json")
+	for _, own := range []string{"their-hook.sh", "Bash(ls:*)", `"dev"`} {
+		if !strings.Contains(set, own) {
+			t.Errorf("uninstall lost the project's own %s:\n%s", own, set)
+		}
+	}
+	if strings.Contains(set, "ai-dlc-") || !strings.Contains(uninstalled, "\n      aiDlcRoles.dev\n") {
+		t.Errorf("a registration of ours is left, or the tuned role is not named:\n%s\n%s", set, uninstalled)
+	}
+	if left := read("CLAUDE.md"); left != "the project's own\n" {
+		t.Errorf("the project's CLAUDE.md after two installs and an uninstall:\n%s", left)
+	}
+	if _, err := os.Lstat(filepath.Join(proj, ".githooks")); !os.IsNotExist(err) {
+		t.Errorf("the project had no .githooks and has one after uninstall (%v)", err)
+	}
+	// The blank line that sync ignore put above its block stays.
+	if left := read(".gitignore"); left != "docs/*-feedback.md\n\n" {
+		t.Errorf("the project's .gitignore after uninstall:\n%s", left)
+	}
+	if left, _ := filepath.Glob(filepath.Join(proj, ".claude/agents/*.md")); len(left) != 1 || filepath.Base(left[0]) != "theirs.md" {
+		t.Errorf("agent definitions after uninstall: %v", left)
+	}
 	if _, err := os.Lstat(filepath.Join(proj, oursDir)); !os.IsNotExist(err) {
 		t.Errorf("%s is still there after uninstall (%v)", oursDir, err)
 	}

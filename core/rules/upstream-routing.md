@@ -10,7 +10,7 @@ way does not lose the finding — it loses the fix.
 tool that owns the answer:
 
 ```
-scripts/ai-dlc/core-paths.sh --is-core <path>     # exit 0 = AI/DLC's, exit 1 = yours
+scripts/ai-dlc/go/ai-dlc paths core <path>     # exit 0 = AI/DLC's, exit 1 = yours
 ```
 
 Exit 0 means the next `/ai-dlc-update` overwrites that file, so a local edit to it is erased and
@@ -31,10 +31,10 @@ worth anything. Consumer-authored pipeline tooling goes in `scripts/ai-dlc-local
 - A **wildcard written in prose** — `.claude/hooks/ai-dlc-*.sh` — is not a filename. Name the file
   you mean.
 
-`audit-upstream-routing.sh` marks such a path `[NO SUCH FILE HERE]` in its report so you can tell
+`scripts/ai-dlc/go/ai-dlc check upstream-routing` marks such a path `[NO SUCH FILE HERE]` in its report so you can tell
 the three apart without checking by hand. It marks them; it never drops them.
 
-Your `overrides/` and `extensions/` entries are YOURS — `--is-core` returns 1 for them. They are
+Your `overrides/` and `extensions/` entries are YOURS — `paths core` exits 1 for them. They are
 the supported way to change AI/DLC's behaviour here without editing AI/DLC's files.
 
 ## Where each one goes
@@ -78,12 +78,11 @@ from precedent or judgment — does two things in the same turn:
    `**Core ambiguity:** <installed paths> — PC-S<N>-<SLUG>` line that cites that id.
 
 A past sprint's precedent never substitutes for the push candidate.
-`scripts/ai-dlc/validate-escalation-status-vocabulary.sh` (Check 2) fails a `Core ambiguity:` line
+`scripts/ai-dlc/go/ai-dlc check escalation-status` (Check 2) fails a `Core ambiguity:` line
 whose id no push-candidate ledger heading carries. A resolution nobody recorded is observed by no gate.
 
 ## The detector
 
-`scripts/ai-dlc/audit-upstream-routing.sh` reports carry-over entries that name AI/DLC machinery
+`scripts/ai-dlc/go/ai-dlc check upstream-routing` reports carry-over entries that name AI/DLC machinery
 and cite no `PC-` id. It is REPORT-ONLY and exits 0 with findings, because routing is a judgement:
 an entry may legitimately be your work that merely USES an AI/DLC tool. Read each before refiling.
-Its measured false-positive set is enumerated in its own header.

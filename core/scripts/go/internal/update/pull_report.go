@@ -23,7 +23,10 @@ func pullStampGate(w base.World, p Proj, gitDir string, d *Dist, pair pullPair, 
 		if err != nil {
 			return err
 		}
-		deliver := "run " + NextStep(PullDeliverVerb, pair.from, pair.theirs) + " with this pull's base, which that pull's `pull resolve` printed"
+		deliver := "run " + PullDeliverVerb + " with this theirs and this pull's base" + pullBaseShown(p, pair.theirs)
+		if rec, found, err := ReportRecordRead(w); err == nil && found && rec.TheirsCommit == pair.theirs && pullIsID(rec.BaseCommit) {
+			deliver = "run " + applyRun(PullDeliverVerb, rec.BaseCommit, pair.theirs)
+		}
 		told := deliver
 		flying, err := record.StatefileApplying(w)
 		if err != nil {
@@ -33,7 +36,7 @@ func pullStampGate(w base.World, p Proj, gitDir string, d *Dist, pair pullPair, 
 			// The record is made at the commit, before the push.
 			told = "the update is committed. If its pull request is neither open nor merged, " + deliver + ": it goes on from the commit. If it is, there is nothing to do here; a new pull needs a newer theirs"
 		} else if flying {
-			told = applyMarkerRel + " still stands, so " + NextStep(PullFinishVerb, at, pair.theirs) + applyCarriedHint + " comes before the delivery"
+			told = applyMarkerRel + " still stands, so " + applyRun(PullFinishVerb, at, pair.theirs) + applyCarriedHint + " comes before the delivery"
 		}
 		return &pullRefused{What: form + "-already-applied", Exit: 1, Told: fmt.Sprintf("the stamp names %s, which is this theirs: the project carries the pull; %s. Nothing was written.", at, told)}
 	}
@@ -51,7 +54,7 @@ func pullStampGate(w base.World, p Proj, gitDir string, d *Dist, pair pullPair, 
 	}
 	if at != pair.from {
 		return &pullRefused{What: form + "-base-stale", Exit: 1, Told: fmt.Sprintf(
-			"the stamp names %s and this command names %s as <base>. <base> is the stamp's commit: run %s. Nothing was written.", at, pair.from, NextStep("pull "+form, append(flags, at, pair.theirs)...))}
+			"the stamp names %s and this command names %s as <base>. <base> is the stamp's commit: run %s. Nothing was written.", at, pair.from, applyRun("pull "+form, append(flags, at, pair.theirs)...))}
 	}
 	return nil
 }

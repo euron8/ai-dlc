@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -17,7 +16,7 @@ import (
 )
 
 func TestPullNotNewer(t *testing.T) {
-	const resolve, main = "ai-dlc-update pull resolve,", "ai-dlc-update pull apply --x s m."
+	const resolve, main = "ai-dlc-update pull resolve`,", "ai-dlc-update pull apply --x s m`."
 	for _, c := range []struct {
 		name string
 		f    pullNewerFacts
@@ -51,9 +50,9 @@ type newerKit struct {
 	one                string
 }
 
-func newNewerKit(t *testing.T) *newerKit {
+func makeNewerKit(t *testing.T, named basetest.Option) *newerKit {
 	t.Helper()
-	k := &newerKit{pullKit: newPullKit(t)}
+	k := &newerKit{pullKit: newPullKit(t, named)}
 	k.b, k.th, k.one = k.r.Base, k.r.Theirs, filepath.Join(k.w.Root, pullScripts+"one.sh")
 	dir := k.r.Dist.dir
 	branch := git(t, k.w, dir, "branch", "--show-current")
@@ -74,6 +73,7 @@ func newNewerKit(t *testing.T) *newerKit {
 func (k *newerKit) at(files classifyFiles, commit string) {
 	k.t.Helper()
 	k.lay(k.t, files)
+	typedBystanders(k.t, k.w.Root)
 	put(k.t, k.w.Root, StampRel, "version: 1.0.0\ncommit: "+commit+"\nupstream: "+k.r.Dist.dir+"\nskill_version: 1.0.0\nskill_commit: "+commit+"\n")
 	k.commit()
 }
@@ -119,7 +119,7 @@ func TestFinishNeedsAnApply(t *testing.T) {
 	basetest.Beside(t)
 	k := newNewerKit(t)
 	const held = "DECIDE finish-not-applied " + StampRel + " withheld"
-	next := func(verb string, args ...string) string { return NextStep(verb, args...) }
+	next := func(verb string, args ...string) string { return applyRun(verb, args...) }
 
 	k.at(k.now, k.th)
 	k.step("a script is dropped", pullFinish, 1, true, []string{k.th, k.drops}, []string{held, next(PullApplyVerb, k.th, k.drops) + ", then " + next(PullFinishVerb, k.th, k.drops)}, nil)
@@ -133,7 +133,7 @@ func TestFinishNeedsAnApply(t *testing.T) {
 	k.step("another base, carried", pullFinish, 1, true, []string{pullCarriedFlag, k.b, k.drops}, []string{held, next(PullApplyVerb, pullCarriedFlag, k.th, k.drops)}, []string{"finish-base-unverified"})
 	k.step("an older release", pullFinish, 1, true, []string{k.th, k.b}, []string{"DECIDE finish-theirs-not-newer ", next(PullResolveVerb) + ","}, []string{"pull apply", held})
 	k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.drops, k.b })
-	k.step("an older release, by a mark from another base", pullFinish, 1, true, []string{k.drops, k.b}, []string{"DECIDE finish-theirs-not-newer ", NextStep(PullResolveVerb) + ","}, []string{"pull apply", "restamp-base-mismatch"})
+	k.step("an older release, by a mark from another base", pullFinish, 1, true, []string{k.drops, k.b}, []string{"DECIDE finish-theirs-not-newer ", applyRun(PullResolveVerb) + ","}, []string{"pull apply", "restamp-base-mismatch"})
 	must(t, os.Remove(filepath.Join(k.w.Root, applyMarkerRel)))
 	k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.b, k.drops })
 	k.step("an older release than the mark's", pullFinish, 1, true, []string{k.th, k.b}, []string{"DECIDE restamp-identity-mismatch ", "which names the next step"}, []string{"pull apply"})
@@ -193,14 +193,14 @@ func TestFinishAfterAMergeByHand(t *testing.T) {
 func TestApplyGoesNoReleaseBack(t *testing.T) {
 	basetest.Beside(t)
 	k := newNewerKit(t)
-	resolve := NextStep(PullResolveVerb) + ","
+	resolve := applyRun(PullResolveVerb) + ","
 	k.at(k.now, k.th)
 	for _, base := range []string{k.drops, k.th} {
 		k.step("older", pullApply, 1, true, []string{base, k.b}, []string{"REFUSED apply-theirs-not-newer rc=1", "is older", resolve}, []string{"pull apply"})
 	}
 	k.step("a side branch", pullApply, 1, true, []string{k.th, k.side}, []string{"REFUSED apply-theirs-not-newer rc=1", resolve}, []string{"pull apply"})
 	k.step("a dry run", func(w base.World, args []string, _ pullArtifacts) base.Result { return PullDryRun(w, args) }, 1, true, []string{k.th, k.b}, []string{"REFUSED dry-run-theirs-not-newer rc=1"}, nil)
-	k.step("the nearest that passes", pullApply, 1, true, []string{k.b, k.drops}, []string{"REFUSED apply-base-stale rc=1", NextStep(PullApplyVerb, k.th, k.drops)}, nil)
+	k.step("the nearest that passes", pullApply, 1, true, []string{k.b, k.drops}, []string{"REFUSED apply-base-stale rc=1", applyRun(PullApplyVerb, k.th, k.drops)}, nil)
 
 	// A pull back that an older engine began goes on to its end; one of another pair does not.
 	put(t, k.w.Root, applyMarkerRel, "nothing\n")
@@ -219,9 +219,8 @@ func TestApplyFromASideBranch(t *testing.T) {
 	k.at(k.from, k.side)
 	put(t, k.w.Root, pullScripts+"one.sh", "one side\n")
 	k.commit()
-	on := NextStep(PullApplyVerb, k.side, k.drops)
-	k.step("older than the branch", pullApply, 1, true, []string{k.side, k.b}, []string{"REFUSED apply-theirs-not-newer rc=1", on}, nil)
-	k.step("the command", pullApply, 0, false, []string{k.side, k.drops}, nil, nil)
+	text := k.step("older than the branch", pullApply, 1, true, []string{k.side, k.b}, []string{"REFUSED apply-theirs-not-newer rc=1"}, nil)
+	k.types("the command", k.printed("older", text, []string{PullApplyVerb, k.side, k.drops})[0], 0)
 	k.step("its finish", pullFinish, 0, false, []string{k.side, k.drops}, nil, nil)
 }
 
@@ -558,32 +557,50 @@ func TestApplyUnrecordedGoesOn(t *testing.T) {
 			return SelfupArtifacts(w, gitDir, theirs)
 		})
 	})
-	_, next, ok := strings.Cut(atExit.String(), "has not finished, "+NextStep(PullFinishVerb))
-	if r.Exit != 0 || !ok {
+	if r.Exit != 0 {
 		t.Fatalf("exit %d\n%s%s", r.Exit, out, errOut+atExit.String())
 	}
-	k.step("as printed", pullFinish, 0, false, strings.Fields(next)[:2], nil, nil)
+	c := k.printed("at the exit", atExit.String(), []string{PullFinishVerb, k.th, k.drops}, []string{PullRecordVerb, k.th, k.drops})
+	k.types("while it has not finished", c[0], 0)
 }
 
-var pullTyped = regexp.MustCompile(`ai-dlc-update ([a-z-]+ [a-z-]+)((?: (?:--[a-z-]*|[0-9a-f]{40}|[^ ` + "`" + `]*/[^ ` + "`" + `]*))*)`)
-
-// printed is every command of the program that a text holds, in its order.
-func (k *newerKit) printed(text string) (commands [][]string) {
-	for _, m := range pullTyped.FindAllStringSubmatch(text, -1) {
-		commands = append(commands, append([]string{m[1]}, strings.Fields(m[2])...))
+// printed holds that a text prints these commands of the program and no other, types each as it stands, and is them.
+func (k *newerKit) printed(name, text string, want ...[]string) [][]string {
+	k.t.Helper()
+	if faults := (typedProject{t: k.t, w: k.w}).typed(text, want...); len(faults) > 0 {
+		k.t.Fatalf("%s: %s\n%s", name, strings.Join(faults, "\n"), text)
 	}
-	return commands
+	return want
 }
 
-// types runs one printed command as it stands.
-func (k *newerKit) types(name string, command []string, exit int) string {
+// line holds that a text prints this shell line between backquotes, types it in the project, and is what it printed. may is what the line may
+// change there, as typedProject.line names it.
+func (k *newerKit) line(name, text, want string, may ...string) string {
+	k.t.Helper()
+	if !strings.Contains(text, "`"+want+"`") {
+		k.t.Fatalf("%s: `%s` is not printed:\n%s", name, want, text)
+	}
+	out := typedProject{t: k.t, w: k.w}.line(want, may...)
+	if out.Err != nil || out.Exit != 0 {
+		k.t.Fatalf("%s: `%s`: exit %d %v\n%s", name, want, out.Exit, out.Err, out.Stderr)
+	}
+	return string(out.Stdout)
+}
+
+func (k *newerKit) verb(command []string) func(base.World) base.Result {
 	k.t.Helper()
 	verbs := base.Verbs()
 	i := slices.IndexFunc(verbs, func(v base.Verb) bool { return v.Name == command[0] })
 	if i < 0 {
-		k.t.Fatalf("%s: no verb %q", name, command[0])
+		k.t.Fatalf("no verb %q", command[0])
 	}
-	r, out, errOut := k.run(func(w base.World) base.Result { return verbs[i].Run(w, command[1:]) })
+	return func(w base.World) base.Result { return verbs[i].Run(w, command[1:]) }
+}
+
+// types runs one printed command, given to the verb as a shell gave it to the program.
+func (k *newerKit) types(name string, command []string, exit int) string {
+	k.t.Helper()
+	r, out, errOut := k.run(k.verb(command))
 	if r.Exit != exit {
 		k.t.Fatalf("%s: %q: exit %d, want %d\n%s%s", name, command, r.Exit, exit, out, errOut)
 	}
@@ -618,22 +635,16 @@ func (k *newerKit) github() (remote string) {
 }
 
 // Each command that a refusal of these verbs prints is typed as it stands, and then the verb that refused is run again.
-func TestRefusalsAreFollowed(t *testing.T) {
-	basetest.Beside(t)
+func TestRefusalsAreFollowed(t *testing.T) { inParts(t, refusalRows) }
+
+func refusalRows(t *testing.T, mine func() bool) {
 	var k *newerKit // each row has its own
 	at := func(files classifyFiles, commit string) { k.at(files, commit) }
-	on := func(name, text string, want ...string) [][]string {
+	on := func(name, text string, want ...[]string) [][]string {
 		k.t.Helper()
-		all := k.printed(text)
-		var verbs []string
-		for _, c := range all {
-			verbs = append(verbs, c[0])
-		}
-		if !slices.Equal(verbs, want) {
-			k.t.Fatalf("%s: prints %q, want %q\n%s", name, verbs, want, text)
-		}
-		return all
+		return k.printed(name, text, want...)
 	}
+	cmd := func(words ...string) []string { return words }
 	last := func(text, from string) string {
 		k.t.Helper()
 		i := strings.Index(text, from)
@@ -643,6 +654,9 @@ func TestRefusalsAreFollowed(t *testing.T) {
 		return text[i:]
 	}
 	row := func(name string, run func(t *testing.T)) {
+		if !mine() {
+			return
+		}
 		t.Run(name, func(t *testing.T) {
 			k = newNewerKit(t)
 			run(t)
@@ -651,7 +665,7 @@ func TestRefusalsAreFollowed(t *testing.T) {
 
 	row("no apply, another base", func(t *testing.T) {
 		at(k.now, k.th)
-		c := on("held", k.types("held", []string{PullFinishVerb, pullCarriedFlag, k.b, k.drops}, 1), PullApplyVerb, PullFinishVerb)
+		c := on("held", k.types("held", []string{PullFinishVerb, pullCarriedFlag, k.b, k.drops}, 1), cmd("pull apply", "--carried-machinery-slice", k.th, k.drops), cmd("pull finish", "--carried-machinery-slice", k.th, k.drops))
 		k.types("the apply", c[0], 0)
 		k.types("the finish", c[1], 0)
 		k.delivers("then", []string{k.th, k.drops})
@@ -659,10 +673,10 @@ func TestRefusalsAreFollowed(t *testing.T) {
 	row("a mark of another release", func(t *testing.T) {
 		at(k.from, k.b)
 		k.types("one pull", []string{PullApplyVerb, k.b, k.th}, 0)
-		c := on("held", k.types("held", []string{PullFinishVerb, k.b, k.drops}, 1), PullFinishVerb, PullFinishVerb)
+		c := on("held", k.types("held", []string{PullFinishVerb, k.b, k.drops}, 1), cmd("pull finish", k.b, k.th), cmd("pull finish", k.b, k.drops))
 		k.types("that pull", c[0], 0)
 		k.delivers("that pull", c[0][1:])
-		c = on("the next step", k.types("the next step", c[1], 1), PullApplyVerb, PullFinishVerb)
+		c = on("the next step", k.types("the next step", c[1], 1), cmd("pull apply", k.th, k.drops), cmd("pull finish", k.th, k.drops))
 		k.types("its apply", c[0], 0)
 		k.types("its finish", c[1], 0)
 	})
@@ -670,7 +684,7 @@ func TestRefusalsAreFollowed(t *testing.T) {
 		row("an older release, "+v, func(t *testing.T) {
 			at(k.now, k.th)
 			out := k.types("refused", []string{v, k.th, k.b}, 1)
-			c := on("refused", out, PullResolveVerb)
+			c := on("refused", out, cmd("pull resolve"))
 			out = k.types("resolve", c[0], 0)
 			if !strings.Contains(out, "RESOLVE base="+k.th+" theirs="+k.drops) {
 				t.Fatal(out)
@@ -681,7 +695,7 @@ func TestRefusalsAreFollowed(t *testing.T) {
 	}
 	row("a stale base", func(t *testing.T) {
 		at(k.now, k.th)
-		c := on("refused", last(k.types("refused", []string{PullApplyVerb, k.b, k.drops}, 1), "is the stamp's commit"), PullApplyVerb)
+		c := on("refused", last(k.types("refused", []string{PullApplyVerb, k.b, k.drops}, 1), "is the stamp's commit"), cmd("pull apply", k.th, k.drops))
 		k.types("the apply", c[0], 0)
 		k.types("the finish", []string{PullFinishVerb, k.th, k.drops}, 0)
 	})
@@ -690,7 +704,7 @@ func TestRefusalsAreFollowed(t *testing.T) {
 		must(t, os.Remove(k.one))
 		k.commit()
 		k.mark(t, func(m *applyMarker) { m.Base, m.Theirs = k.th, k.drops })
-		c := on("arrived", k.types("arrived", []string{PullApplyVerb, k.th, k.drops}, 1), PullFinishVerb)
+		c := on("arrived", k.types("arrived", []string{PullApplyVerb, k.th, k.drops}, 1), cmd("pull finish", k.drops, k.drops))
 		k.types("the finish", c[0], 0)
 		if k.read(filepath.Join(k.w.Root, applyMarkerRel)) != "" {
 			t.Error("the mark stands after it")
@@ -699,18 +713,18 @@ func TestRefusalsAreFollowed(t *testing.T) {
 	row("another pull in flight", func(t *testing.T) {
 		at(k.from, k.b)
 		k.types("one pull", []string{PullApplyVerb, k.b, k.th}, 0)
-		c := on("refused", last(k.types("refused", []string{PullApplyVerb, k.b, k.drops}, 1), "Finish that pull first"), PullApplyVerb, PullFinishVerb)
+		c := on("refused", last(k.types("refused", []string{PullApplyVerb, k.b, k.drops}, 1), "Finish that pull first"), cmd("pull apply", k.b, k.th), cmd("pull finish", k.b, k.th))
 		k.types("its apply", c[0], 0)
 		k.types("its finish", c[1], 0)
 		k.delivers("that pull", []string{k.b, k.th})
-		c = on("again", last(k.types("again", []string{PullApplyVerb, k.b, k.drops}, 1), "is the stamp's commit"), PullApplyVerb)
+		c = on("again", last(k.types("again", []string{PullApplyVerb, k.b, k.drops}, 1), "is the stamp's commit"), cmd("pull apply", k.th, k.drops))
 		k.types("the one it names", c[0], 0)
 	})
 	row("deliver and record before the finish", func(t *testing.T) {
 		at(k.now, k.th)
 		k.types("the apply", []string{PullApplyVerb, k.th, k.drops}, 0)
-		c := on("deliver", k.types("deliver", []string{PullDeliverVerb, k.th, k.drops}, 1), PullFinishVerb)
-		d := on("record", k.types("record", []string{PullRecordVerb, k.th, k.drops}, 1), PullFinishVerb)
+		c := on("deliver", k.types("deliver", []string{PullDeliverVerb, k.th, k.drops}, 1), cmd("pull finish", k.th, k.drops))
+		d := on("record", k.types("record", []string{PullRecordVerb, k.th, k.drops}, 1), cmd("pull finish", k.th, k.drops))
 		if !slices.Equal(c[0], d[0]) {
 			t.Errorf("%q and %q", c, d)
 		}
@@ -720,6 +734,8 @@ func TestRefusalsAreFollowed(t *testing.T) {
 	})
 	row("what the finish wrote is not recorded", func(t *testing.T) {
 		at(k.now, k.th)
+		put(t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema) // with it a step looks for edits since the last one
+		k.commit()
 		pair := []string{k.th, k.drops}
 		k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
 		var atExit bytes.Buffer
@@ -737,8 +753,13 @@ func TestRefusalsAreFollowed(t *testing.T) {
 		if r.Exit != 0 {
 			t.Fatal(out, errOut)
 		}
-		c := on("the message", atExit.String(), PullFinishVerb, PullRecordVerb)
-		k.types("the record", c[1], 0)
+		c := on("the message", atExit.String(), cmd("pull finish", k.th, k.drops), cmd("pull record", k.th, k.drops))
+		const wrote = ".claude/skills/ai-dlc/steps/plain.md"
+		put(t, k.w.Root, wrote, "as the finish left it\n")
+		if early := k.types("too early", append([]string{PullDeliverVerb}, pair...), 1); !strings.Contains(early, "REFUSED deliver-pull-writes-moved rc=1") {
+			t.Error(early)
+		}
+		k.types("the record", on("the record", k.types("which files", c[1], 1), cmd("pull record", k.th, k.drops, "--", wrote))[0], 0)
 		k.delivers("then", pair)
 	})
 
@@ -774,12 +795,15 @@ func TestRefusalsAreFollowed(t *testing.T) {
 					t.Fatal(text)
 				}
 				disk := k.read(k.one)
-				if way == "stays" {
+				switch {
+				case way == "stays":
 					k.answer(digest, "Keep it")
-				} else {
-					must(t, os.Remove(k.one)) // moved out or deleted: gone from the project
+				case s.deletes:
+					k.line("held", text, "rm -- "+pullScripts+"one.sh", pullScripts+"one.sh")
+				default:
+					must(t, os.Remove(k.one)) // moved out of the project, as told
 				}
-				k.types("again", on("held", text, PullFinishVerb)[0], 0)
+				k.types("again", on("held", text, cmd("pull finish", k.th, k.drops))[0], 0)
 				if way == "stays" && k.read(k.one) != disk {
 					t.Error("the kept file changed")
 				}
@@ -799,7 +823,7 @@ func TestRefusalsAreFollowed(t *testing.T) {
 		out := k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 0)
 		_, id, _ := strings.Cut(last(out, "NOTE deliver-staged-replaced "+rel), "`git show ")
 		id, _, _ = strings.Cut(id, "`")
-		if got := git(t, k.w, k.w.Root, "show", id); got != "new work" {
+		if got := k.line("the delivery", out, "git show "+id); got != "new work\n" {
 			t.Errorf("the staged version: %q", got)
 		}
 	})
@@ -819,50 +843,63 @@ func TestRefusalsAreFollowed(t *testing.T) {
 				t.Fatalf("pushed: %q", got)
 			}
 			must(t, os.Remove(hook))
-			c := on("told", k.types("again", append([]string{verb}, pair...), 1), PullDeliverVerb)
+			c := on("told", k.types("again", append([]string{verb}, pair...), 1), cmd("pull deliver", k.th, k.drops))
 			k.types("the delivery", c[0], 0)
 			if got := branches(); !strings.HasPrefix(got, "refs/heads/"+pullBranchPrefix) {
 				t.Errorf("not pushed: %q", got)
 			}
 		})
 	}
-	row("committed and not pushed, applied again from main", func(t *testing.T) {
-		at(k.now, k.th)
-		pair := []string{k.th, k.drops}
-		remote := k.github()
-		k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
-		k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
-		hook := filepath.Join(k.gitDir, "hooks/pre-push")
-		must(t, os.MkdirAll(filepath.Dir(hook), 0o755))
-		must(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755))
-		k.types("the push is refused", append([]string{PullDeliverVerb}, pair...), 1)
-		must(t, os.Remove(hook))
-		branch, commit := git(t, k.w, k.w.Root, "rev-parse", "--abbrev-ref", "HEAD"), git(t, k.w, k.w.Root, "rev-parse", "HEAD")
-		git(t, k.w, k.w.Root, "checkout", "-q", "main")
-		out := k.types("again", append([]string{PullApplyVerb}, pair...), 0)
-		for _, says := range []string{"is committed already", "`git stash push -u`", "check that branch out", "`pull deliver` there"} {
-			if !strings.Contains(last(out, "NOTE pull-delivered-retry "), says) {
-				t.Errorf("not said: %q in %s", says, out)
+	for _, world := range []string{"", ", own edits", ", own edits, .claude ignored"} {
+		row("committed and not pushed, applied again from main"+world, func(t *testing.T) {
+			put(t, k.w.Root, "own.md", "own\n")
+			at(k.now, k.th)
+			if strings.HasSuffix(world, "ignored") {
+				put(t, k.w.Root, ".gitignore", ".claude/**\n")
+				k.commit()
 			}
-		}
-		git(t, k.w, k.w.Root, "stash", "push", "-q", "-u") // as printed, to the end
-		git(t, k.w, k.w.Root, "checkout", "-q", branch)
-		k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 0)
-		if got := git(t, k.w, remote, "for-each-ref", "--format=%(refname) %(objectname)"); got != "refs/heads/"+branch+" "+commit {
-			t.Errorf("the remote holds %q", got)
-		}
-	})
-	row("the gates again, then the finish", func(t *testing.T) {
-		at(k.now, k.th)
-		k.types("the apply", []string{PullApplyVerb, k.th, k.drops}, 0)
-		c := on("then", applyAfterPull{Base: k.th, Theirs: k.drops, InFlight: true}.then(), ApplyGatesVerb, PullFinishVerb)
-		// This project has none of what four of them read, so they cannot tell; the command is taken and each one runs.
-		if all := k.types("the gates", c[0], 2); !strings.Contains(all, "POST-WRITE-GATES UNDECIDED gates=5/5 pass=1 fail=0 undecided=4") {
-			t.Error(all)
-		}
-		k.types("the finish", c[1], 0)
-	})
-
+			pair := []string{k.th, k.drops}
+			remote := k.github()
+			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
+			k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
+			hook := k.hook("pre-push", "exit 1")
+			k.types("the push is refused", append([]string{PullDeliverVerb}, pair...), 1)
+			must(t, os.Remove(hook))
+			branch, commit := git(t, k.w, k.w.Root, "rev-parse", "--abbrev-ref", "HEAD"), git(t, k.w, k.w.Root, "rev-parse", "HEAD")
+			git(t, k.w, k.w.Root, "checkout", "-q", "main")
+			if world != "" {
+				put(t, k.w.Root, "own.md", "own, edited\n")
+				put(t, k.w.Root, typedOdd, "new\n")
+			}
+			out := last(k.types("again", append([]string{PullApplyVerb}, pair...), 0), "NOTE pull-delivered-retry ")
+			for _, says := range []string{"is committed already", "check that branch out", "`pull deliver` there"} {
+				if !strings.Contains(out, says) {
+					t.Errorf("not said: %q in %s", says, out)
+				}
+			}
+			k.line("again", out, "git stash push -u", typedAll+"git stash push -u") // all of the project's changes, as the note says
+			k.line("again", out, "rm -f -- "+applyMarkerRel, applyMarkerRel)
+			git(t, k.w, k.w.Root, "checkout", "-q", branch)
+			k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 0)
+			if got := git(t, k.w, remote, "for-each-ref", "--format=%(refname) %(objectname)"); got != "refs/heads/"+branch+" "+commit {
+				t.Errorf("the remote holds %q", got)
+			}
+			if world == "" {
+				return
+			}
+			k.typedFor("again", out, "git --literal-pathspecs restore --source='stash@{0}' ", "own.md", "own.md")
+			k.typedFor("again", out, "git --literal-pathspecs restore --source='stash@{0}^3' ", typedOdd, typedOdd)
+			if got := k.typedFor("again", out, "git show 'stash@{0}:", "own.md"); got != "own, edited\n" {
+				t.Errorf("the stash shows %q", got)
+			}
+			if own, odd := k.read(filepath.Join(k.w.Root, "own.md")), k.read(filepath.Join(k.w.Root, typedOdd)); own != "own, edited\n" || odd != "new\n" {
+				t.Errorf("after it own.md holds %q, the new file %q", own, odd)
+			}
+			if got := git(t, k.w, k.w.Root, "status", "--porcelain", "-uall", "--", ".claude", "scripts"); got != "" {
+				t.Errorf("files of the apply came back: %s", got)
+			}
+		})
+	}
 	for _, staged := range []bool{false, true} {
 		row(fmt.Sprintf("an edit after the apply, on another branch, staged %v", staged), func(t *testing.T) {
 			at(k.from, k.b)
@@ -874,7 +911,7 @@ func TestRefusalsAreFollowed(t *testing.T) {
 				git(t, k.w, k.w.Root, "add", "--", rel)
 			}
 			out := k.types("refused", []string{PullApplyVerb, k.b, k.th}, 1)
-			c := on("refused", last(out, "Then run"), PullApplyVerb, PullFinishVerb)
+			c := on("refused", last(out, "Then run"), cmd("pull apply", k.b, k.th), cmd("pull finish", k.b, k.th))
 			put(t, k.w.Root, rel, wrote) // as told: the edit is undone by hand
 			if id := git(t, k.w, k.w.Root, "hash-object", "--no-filters", rel); !strings.Contains(out, rel+" recorded "+id+" now ") {
 				t.Fatalf("%s: %s", id, out)
@@ -909,7 +946,7 @@ func TestRefusalsAreFollowed(t *testing.T) {
 			}
 			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
 			// The finish that comes too early prints the same two commands.
-			c := on("held", last(k.rows(k.types("too early", append([]string{PullFinishVerb}, pair...), 1)), "finish-template-json-unmerged"), SettingsMergeVerb, PullFinishVerb)
+			c := on("held", last(k.rows(k.types("too early", append([]string{PullFinishVerb}, pair...), 1)), "finish-template-json-unmerged"), cmd("settings merge", "--base", pair[0], "--theirs", pair[1]), cmd("pull finish", pair[0], pair[1]))
 			k.types("the merge", c[0], 0)
 			k.types("the finish", c[1], 0)
 			if !strings.Contains(k.read(filepath.Join(k.w.Root, settingsPath)), `"B"`) {
@@ -920,7 +957,7 @@ func TestRefusalsAreFollowed(t *testing.T) {
 				return
 			}
 			// The operator's own settings were in no commit: the delivery asks for them by name.
-			d := on("the delivery", k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 1), PullDeliverVerb)
+			d := on("the delivery", k.types("the delivery", append([]string{PullDeliverVerb}, pair...), 1), cmd("pull deliver", "--whole", ".claude/settings.json", pair[0], pair[1]))
 			if all := k.types("with them", d[0], 1); !strings.Contains(all, "REFUSED deliver-no-remote rc=1") {
 				t.Error(all)
 			}
@@ -954,13 +991,14 @@ func TestTimedDeleteOfTheListIsFollowed(t *testing.T) {
 			t.Fatalf("%s: %s", way, text)
 		}
 		if way == "deleted" {
-			must(t, os.Remove(k.one))
+			k.line("the rows", text, "rm -- "+pullScripts+"one.sh", pullScripts+"one.sh")
 		} else {
 			for _, digest := range slices.Compact(pullTestDigest.FindAllString(text, -1)) {
 				k.answer(digest, "Keep it")
 			}
 		}
-		k.types("again", k.printed(text)[0], 0)
+		back := append([]string{"pull finish"}, pair...)
+		k.types("again", k.printed("the rows", text, back, back)[0], 0)
 		k.delivers("then", pair)
 	}
 }
@@ -995,15 +1033,19 @@ func TestTimedDeleteAtAnOldPlaceIsFollowed(t *testing.T) {
 		put(t, k.w.Root, old, "mine\nnew work\n")
 		if all := k.types("edited since", apply, 1); !strings.Contains(all, "ASK orphaned-unknown ") {
 			t.Errorf("%s: %s", outcome, all)
+		} else if !strings.Contains(all, "NOTE ask-delete-not-taken core/fixtures/zz/run.sh the timed decision DP-7-1 ") {
+			t.Errorf("%s: not said: %s", outcome, all)
 		}
 		put(t, k.w.Root, old, "mine\n")
-		k.types("answered", apply, 0)
+		if all := k.types("answered", apply, 0); strings.Contains(all, "ask-delete-not-taken") {
+			t.Errorf("%s: it is taken: %s", outcome, all)
+		}
 		text := k.rows(k.types("it stands", append([]string{PullFinishVerb}, pair...), 1))
 		if !strings.Contains(text, "\tfinish-deletion-owed\t"+old+"\t") || !strings.Contains(text, "`rm -- "+old+"`") {
 			t.Fatalf("%s: %s", outcome, text)
 		}
 		must(t, os.Remove(at))
-		k.types("again", k.printed(text)[0], 0)
+		k.types("again", k.printed("the row", text, append([]string{"pull finish"}, pair...))[0], 0)
 		k.delivers("then", pair)
 	}
 
@@ -1055,13 +1097,37 @@ func TestTimedDeleteAtAnOldPlaceIsFollowed(t *testing.T) {
 		must(t, err)
 		timed(k, digest)
 		finish := []string{PullFinishVerb, k.drops, k.drops}
-		if all := k.types("the shell's list", finish, 1); !strings.Contains(all, "ASK delete-consumer-modified fixtures/zz/run.sh "+digest) {
+		if all := k.types("the shell's list", finish, 1); !strings.Contains(all, "ASK delete-consumer-modified fixtures/zz/run.sh "+digest) || !strings.Contains(all, "NOTE ask-delete-not-taken fixtures/zz/run.sh ") {
 			t.Errorf("%s: %s", outcome, all)
 		}
 		k.answer(digest, "Delete it")
 		k.types("answered at once", finish, 0)
 		if k.read(filepath.Join(k.w.Root, ".claude/fixtures/zz/run.sh")) != "mine\n" {
 			t.Errorf("%s: the file was touched", outcome)
+		}
+	}
+
+	// An apply to the next release drops the questions of an earlier one that have an answer, and no other.
+	for _, outcome = range []string{record.DecAnswered, record.DecReleased} {
+		k := newNewerKit(t)
+		k.at(k.now, k.th)
+		const old = ".claude/fixtures/zz/run.sh"
+		must(t, os.Remove(k.one))
+		put(t, k.w.Root, old, "mine\n")
+		k.commit()
+		must(t, os.Remove(filepath.Join(k.w.Root, old))) // gone, and an earlier commit can give it back
+		k.commit()
+		answered, open := strings.Repeat("c", 64), strings.Repeat("d", 64)
+		for _, digest := range []string{answered, open} {
+			_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: old, Digest: digest, State: "MISSING", Theirs: k.th})
+			must(t, err)
+		}
+		timed(k, answered)
+		k.types("the next release", []string{PullApplyVerb, k.th, k.drops}, 1)
+		rows, err := KeyLedgerRead(k.r.Proj)
+		must(t, err)
+		if len(rows) != 1 || rows[0].Digest != open {
+			t.Errorf("%s: the list holds %+v", outcome, rows)
 		}
 	}
 
@@ -1096,13 +1162,19 @@ func TestTimedDeleteAtAnOldPlaceIsFollowed(t *testing.T) {
 	k.answer(digest, "Delete it")
 	k.types("deleted at once", apply, 0)
 	text := k.rows(k.types("it holds work", finish, 1))
-	if !strings.Contains(text, "\tfinish-deletion-owed\t"+old+"\t") || strings.Contains(text, "`rm ") {
+	if !strings.Contains(text, "\tfinish-deletion-owed\t"+old+"\t") || strings.Contains(text, "`rm ") || strings.Contains(text, "finish-classify-unmerged") {
 		t.Error(text)
 	}
 	aside := filepath.Join(t.TempDir(), "aside")
 	must(t, os.Rename(filepath.Join(k.w.Root, old), aside))
-	k.types("moved out", k.printed(text)[0], 0)
+	k.types("moved out", k.printed("the row", text, append([]string{"pull finish"}, pair...))[0], 0)
 	must(t, os.Rename(aside, filepath.Join(k.w.Root, old)))
+	all := k.types("moved back after the finish", append([]string{PullDeliverVerb}, pair...), 1)
+	if !strings.Contains(all, "NOTE deliver-not-whole "+old+" the operator answered that this file goes") {
+		t.Error(all)
+	}
+	_, all, _ = strings.Cut(all, "REFUSED deliver-not-whole ")
+	k.printed("moved back after the finish", all, append([]string{"pull deliver"}, pair...))
 	k.answer(digest, "Keep it")
 	k.types("kept", []string{PullFinishVerb, pair[1], pair[1]}, 0)
 	if k.read(filepath.Join(k.w.Root, old)) != "fx mine\nnew work\n" {

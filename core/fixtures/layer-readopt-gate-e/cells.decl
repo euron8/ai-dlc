@@ -1,4 +1,0 @@
-# layer-readopt-gate-e's starts of its subjects (BL-879 grammar). Unit stub drives readopt-override.sh (rov_main) and
-# pull.sh (pl_main) in process through inproc_run; neither is started as a program here. pull.sh sources only
-# reconcile/pull-key.sh, and its merge starts readopt-override.sh as a child, once per override.
-nested core/skills/ai-dlc-update/reconcile/pull.sh core/skills/ai-dlc-update/reconcile/readopt-override.sh why=an in-process pl_merge starts readopt-override.sh --merge as a program under an #inproc marker naming pull.sh, once per override

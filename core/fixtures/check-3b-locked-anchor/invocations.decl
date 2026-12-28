@@ -1,4 +1,0 @@
-# Set from one counted run through scripts/seed-verdict-store.sh (the judge's own J3 output) on the converted tree (BL-878).
-3 *
-2 core/scripts/validate-locked-anchor.sh
-68 inproc:core/scripts/validate-locked-anchor.sh

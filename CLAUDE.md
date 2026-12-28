@@ -1,6 +1,6 @@
 # Authoring rules — ai-dlc itself
 
-Scope: work in THIS repo (`core/`, `scripts/`, `core/fixtures/`).
+Scope: work in THIS repo (`core/`, `scripts/`).
 
 Everything under `templates/` is the consumer distribution's output, not this repo's rulebook.
 `install.sh` copies `coding-conventions.md.template` to the consumer's `docs/coding-conventions.md` and
@@ -31,53 +31,14 @@ prose mentions. A control returning non-zero where zero was expected means the c
 Before shipping a check, prove it can fail. Guard headers that restate this rule locally stay; do not
 consolidate them here.
 
-## Run the fixture suite the way the hook runs it, never a hand-rolled loop
+## A push is its own gate
 
-- `.githooks/pre-push` is the runner: worker pool, content-keyed skip, and a check that every dispatched
-  fixture gave a verdict. Invariant **I66** binds that runner to be one program across both pre-push hooks.
-  Never loop over fixtures by hand; run one as `bash core/scripts/pool-run.sh <fx>`.
-- A unit's push is its gate: a green push delivers that exact sha, merged as pushed, and fills the verdict
-  store `<vs>` (`$AI_DLC_VERDICT_STORE`, default `~/.cache/ai-dlc/verdicts`) and its key records
-  (`<vs>/fixture-keys/<root>/<fx>.key`). Never push to a throwaway ref.
-- Pushes and pre-push suites may run concurrently. `scripts/predict-push-set.sh <tree> <empty dir>` prints,
-  read-only, the set a push runs.
-- After a red push the failing set is in `.git/ai-dlc-fixture-failures`; a re-push re-runs those and any
-  whose key moved.
-- `AI_DLC_FIXTURE_JOBS` caps the slots one run holds; leave it unset and the slot pool sets the width. With the
-  pool off the hook runs 12 wide. A nested pool (depth 1 or more) is capped at two workers.
-- `<vs>/fixture-verified/<root>` (with its `.format` sidecar, which must read `v2`) is the
-  verified-state record: written after a green fixture suite, even under a red step, as a copy of that run's
-  file-content manifest; the read-set skip reads it to decide which fixtures' inputs moved. A red suite never
-  writes it; an unstamped record means "run everything"; deleting it forces a full run.
-- `<vs>/suite-key/<root>` is the whole-suite content key: when key and fixture count match the last green suite,
-  the push prints `SKIPPED -- this exact tree already passed the whole suite` and runs no fixtures. Each
-  decision appends `<utc stamp> HIT|MISS|FORCED|UNAVAILABLE <key>` to `.git/ai-dlc-suite-key.log`; count with
-  `awk '{print $2}' .git/ai-dlc-suite-key.log | sort | uniq -c`.
-- A push is judged on the PUSHING worktree's working tree, never on the sha the push names: `core.hooksPath`
-  is the main checkout's `.githooks`, which does `cd "$(git rev-parse --show-toplevel)"` and reads the
-  `<local sha>` stdin only in `push_delete_only` and `pregate_gate`. Push from a clean worktree whose
-  `git rev-parse HEAD` is the exact sha.
-- `scripts/suite-content-key.sh` declares which paths cannot change a fixture verdict, as the names between
-  `# EXCLUDE_BEGIN` and `# EXCLUDE_END`. Both skips in `.githooks/pre-push` read it (the whole-suite key, and
-  `readset_excluded_re` for the per-fixture read-set skip). A `+`-declared fixture input (e.g.
-  `+docs/backlog.archive.md`) is hashed by BOTH keys, so every edit to it moves the whole-suite key and
-  dispatches its declarers. Every added line needs the two-tree measurement its header describes.
-- `core/scripts/derive-fixture-readsets.sh --reconcile` traces every stale, changed and unmapped fixture, no
-  sudo; the hook prints that command when it finds stale fixtures. Traces go to
-  `.git/ai-dlc-fixture-readsets.local` (the `--local-map` the hook passes); the committed map is
-  `.ai-dlc-fixture-readsets.tsv`, which the hook never writes. `AI_DLC_READSET_LIVE_TRACE=0` disables the
-  detached trace the hook starts after a green suite.
-- `scripts/census-hermetic-coverage.sh` is a one-time census, not a gate: it compares each fixture's sandboxed
-  run with a plain one.
-- Derive the fixture count, never quote one: `ls core/fixtures/*/run.sh | wc -l`. The suite is WIDTH-BOUND:
-  wall clock is summed unit cost / width, at least the longest; see `.git/ai-dlc-fixture-durations`. A cost
-  recorded there is a LOADED cost; never compare it with a solo run.
-- A change to a validator the pole invokes is a change to the suite's wall clock. Count the validator's execs
-  and invocations before and after, from inside the repo (a copy run from `/tmp` resolves its root elsewhere);
-  prefer one recursive grep per subtree over a nested loop.
-- A fixture that must hold from any cwd asserts cwd-invariance in its own arms
-  (`core/fixtures/check-3b-locked-anchor/run.sh:125`); one green only from the repo root may be asserting
-  nothing.
+- `.githooks/pre-push` runs the Go tests (`go vet ./...`, then `go test -count=1 ./...`), then
+  `core/scripts/go/ai-dlc-push`, then `core/scripts/go/ai-dlc-release check`, and stops at the first that fails.
+- A green push delivers that exact sha, merged as pushed. Never push to a throwaway ref.
+- `core.hooksPath` is the main checkout's `.githooks`, which runs on the PUSHING worktree's working tree. Push from a
+  clean worktree whose `git rev-parse HEAD` is the exact sha; `core/scripts/go/ai-dlc-release check pushed-tree`
+  refuses a push whose tree is not that worktree's HEAD tree, and a working tree with a change.
 
 ## Some authoring rules live in `.claude/rules/`
 
@@ -89,7 +50,7 @@ stated once, in [`resident-context.md`](.claude/rules/resident-context.md).
 
 A prose-only rule — one with no enforcer — must not be SCOPED. A `.claude/rules/` file with no `paths:` key is
 durable like this file; it carries `paths:` or an `<!-- unconditional: <reason> -->` marker, never neither and
-never both (arm A3b).
+never both (arm A3).
 
 **The unconditional rulebooks**: [`verification-discipline.md`](.claude/rules/verification-discipline.md)
 (how a thing is established true), [`tool-hazards.md`](.claude/rules/tool-hazards.md) (tool behaviours that
@@ -98,24 +59,18 @@ return a wrong answer rather than an error), [`consumer-boundary.md`](.claude/ru
 enforcer), [`resident-context.md`](.claude/rules/resident-context.md) (what may occupy this channel), and
 [`operator-rulings.md`](.claude/rules/operator-rulings.md) (standing decisions).
 
-**The scoped rules**: [`fixture-contract.md`](.claude/rules/fixture-contract.md),
-[`fixture-mutants.md`](.claude/rules/fixture-mutants.md),
-[`fixture-ship-decl.md`](.claude/rules/fixture-ship-decl.md), [`plan-shape.md`](.claude/rules/plan-shape.md),
+**The scoped rules**: [`plan-shape.md`](.claude/rules/plan-shape.md),
 [`plan-shape-measured.md`](.claude/rules/plan-shape-measured.md). Arms A1–A4 of
-`scripts/validate-claude-rules.sh` bind both directions (a rule with no reader, a pointer with no rule). That
-validator is deliberately NOT an arm inside `validate-enforcement-map.sh`. Bold invariant citations are joined
-to the live set by arm A5 — see `docs/invariant-index.md`.
+`core/scripts/go/ai-dlc-release check rulebook-joins` bind both directions (a rule with no reader, a pointer with no
+rule). Bold invariant citations are joined to the live set by arm A5 — see `docs/invariant-index.md`.
 
-**Two triggers cannot fire on their own:**
-
-- Before creating a NEW fixture directory, or editing `install.sh` or `uninstall.sh`, read
-  `.claude/rules/fixture-ship-decl.md`. Whether a fixture ships is one declaration and it lives in the fixture.
-- A plan you are still writing lives at `~/.claude/plans/<slug>.md`. The moment it becomes a HANDOFF (the thing
-  a later session is told to READ AND FOLLOW), promote it to `docs/plans/<slug>.md` and commit it, so
-  `scripts/validate-plan-shape.sh` covers it. A `PostToolUse` hook warns on writes under `~/.claude/plans/`.
-  Never turn that hook into a `PreToolUse` deny: plan mode requires the file under `~/.claude/plans/` to exist. It
-  stays in the operator's home directory and is not part of the distribution (`.claude/*` is gitignored and
-  arm A1 fails the push on any tracked `.claude/` path that is not `.claude/rules/**/*.md` or `.claude/agents/*.md`).
+**One trigger cannot fire on its own.** A plan you are still writing lives at `~/.claude/plans/<slug>.md`. The moment
+it becomes a HANDOFF (the thing a later session is told to READ AND FOLLOW), promote it to `docs/plans/<slug>.md` and
+commit it, so `core/scripts/go/ai-dlc-release plan shape` covers it. A `PostToolUse` hook warns on writes under
+`~/.claude/plans/`. Never turn that hook into a `PreToolUse` deny: plan mode requires the file under
+`~/.claude/plans/` to exist. It stays in the operator's home directory and is not part of the distribution
+(`.claude/*` is gitignored and arm A1 fails the push on any tracked `.claude/` path that is not
+`.claude/rules/**/*.md` or `.claude/agents/*.md`).
 
 ## The evidence behind these rules is not in this repo
 
@@ -127,23 +82,22 @@ episode there carries a standing rule, the rule belongs in this file or a rulebo
 ## Prohibitions need mechanisms
 
 A rule with no enforcer is a suggestion. Prefer deriving both sides of a join over hand-listing either; when
-two files must agree, bind them — the numbered invariants in `scripts/validate-enforcement-map.sh` are the
-pattern, and `docs/invariant-index.md` enumerates the live ones.
+two files must agree, bind them — the numbered invariants of `core/scripts/go/ai-dlc-release check enforcement-map`
+are the pattern, and `docs/invariant-index.md` enumerates the live ones.
 
-- `docs/invariant-index.md` is DERIVED. Never hand-edit it: change the arm header and re-run
-  `scripts/render-invariant-index.sh`. An invariant declares itself by OPENING its arm header with its ID,
-  closed by a colon.
+- `docs/invariant-index.md` is DERIVED. Never hand-edit it: change the invariant's row in the rule table of package
+  `release` and run `core/scripts/go/ai-dlc-release render invariant-index`.
 - A closed VOCABULARY is bound the same way: `docs/vocabulary-index.md`, rendered by
-  `scripts/render-vocabulary-index.sh`. Read it before restating a set from memory; change the OWNER, never
-  this file. An arm whose header reads as a vocabulary join carries a `# vocabulary:` marker.
+  `core/scripts/go/ai-dlc-release render vocabulary-index`. Read it before restating a set from memory; change the
+  OWNER, never this file.
 
 ## An instruction that ships its own opt-out is not an instruction
 
 Write the instruction and stop. No decision table beside it, no "for the record" figures, no argument for why
 this target and not that one, no sentence telling the reader when the rule need not bind. A genuinely
 conditional action states its condition in the numbered action list, where the executor decides it
-deliberately. This applies to what is written into `CLAUDE.md` too; `validate-plan-shape.sh`'s P7 flags one
-form.
+deliberately. This applies to what is written into `CLAUDE.md` too; P7 of `core/scripts/go/ai-dlc-release plan shape`
+flags one form.
 
 ## Before adding a check, measure its false-positive set
 
@@ -153,34 +107,35 @@ Ship it only if you have run it and the set is empty or enumerated.
 
 Builder:
 1. Create a worktree outside the repo, detached at `origin/main`.
-2. Decide the change from the code and the record (gate logs, `.git/ai-dlc-fixture-durations`, the backlog entry).
+2. Decide the change from the code and the record (the push log, the backlog entry).
 3. Make one commit on `origin/main`, carrying the entry's LANDED or PARTIAL line. When the change alters what
    `install.sh` ships, the subject, `VERSION` and the CHANGELOG heading name the next version and the commit
-   runs `scripts/backlog-rotate.sh --apply`; otherwise the subject names no version.
-4. Run `bash -n` on every edited script, one probe that fails without the change plus a mutant it kills (by
-   hand, once; the output goes in the sha message, never into a fixture); run edited .undeclarable
-   fixtures: `bash core/scripts/pool-run.sh <fx>`. Fold tip-adv BLOCKERs and every DEFECT inside the release's own files.
-5. Run `bash scripts/pregate-self-check.sh` on the exact tree (`--member` when it edits `.githooks/pre-push`).
-   `docs/go-unit-standards.md` section 9 says which Go units leave this run to the lead's `precheck`.
+   runs `core/scripts/go/ai-dlc-release backlog rotate-apply`; otherwise the subject names no version.
+4. Run the tests of the packages you changed, `bash -n` on every edited shell file, and one probe that fails without
+   the change plus a mutant it kills (by hand, once; the output goes in the sha message, never into a test). Fold
+   tip-adv BLOCKERs and every DEFECT inside the release's own files.
+5. The session, not a hand: on the exact tree, run `go vet ./...` and `go test -count=1 -p 2 ./...` once in
+   `core/scripts/go`, and `core/scripts/go/ai-dlc-release check enforcement-map`. The push hook is the lead's to run
+   (`release precheck`).
 6. Send the lead the sha; remove worktree and scratch copies.
 
 Lead:
 1. A brief states, from the record, its subject's cost, a failure it caught, and who would notice it gone. With no
    catch on record, delete the subject instead.
-2. `scripts/lead-release.sh stamp`: squash commits that ship together into one commit on `origin/main`;
-   `precheck`: rerun builder step 5.
-3. Call the advisor in its own message, then run the line `push` prints, backgrounded; `verify-push`.
+2. The steps below are verbs of `core/scripts/go/ai-dlc-release`. `release stamp`: squash commits that ship together
+   into one commit on `origin/main`; `release precheck`: run the stamp's own push hook, pushing nothing.
+3. Call the advisor in its own message, then run the line `release push` prints, backgrounded; `release verify-push`.
 4. On a red, send each failing unit from the log to its owner.
-5. If `origin/main` moved since the push: `restack`, `precheck`, push again. Then `merge`: `gh pr create` and
-   `gh pr merge --squash`, subject and body from files.
-6. `landed`: verify once: `origin/main`'s tree equals the pushed tree, with the previous main tree as a DIFF control.
-7. `landed`: detach the main checkout at the new `origin/main`.
+5. If `origin/main` moved since the push: `release restack`, `release precheck`, push again. Then `release merge`: it
+   opens the pull request and squash-merges it.
+6. `release landed`: verify once: `origin/main`'s tree equals the pushed tree, with the previous main tree as a DIFF control.
+7. `release landed`: detach the main checkout at the new `origin/main`.
 
 While builder sessions are active, the lead runs the roll call in `docs/roll-call.md`, as written.
 
 ## Releases
 
 Commit subject, `VERSION`, and the `CHANGELOG` heading are one claim, joined at pre-push by
-`scripts/validate-release-version.sh`. Squash-merge only single-version branches: a squash of several takes the
+`core/scripts/go/ai-dlc-release check release-version`. Squash-merge only single-version branches: a squash of several takes the
 first version in the subject. The range arms key on the CHANGELOG heading set across the range. Cut release
 branches from `origin/main`, never from a local `main` that may be ahead of it.

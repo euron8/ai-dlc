@@ -1,9 +1,8 @@
-<!-- unconditional: these govern ad-hoc tool calls, which leave no file behind, so no path can scope them; the tracked-file half is enforced by invariants. -->
+<!-- unconditional: these govern ad-hoc tool calls, which leave no file behind, so no path can scope them. -->
 
 # Tool hazards on this machine
 
-Behaviours that return a WRONG answer rather than an error. The tracked-file half is mechanized (`I54`/`I54b`
-for pipelines, `I71` for the bracket-class case) and is not restated.
+Behaviours that return a WRONG answer rather than an error.
 
 ## The Bash tool's shell is zsh
 
@@ -16,8 +15,6 @@ for pipelines, `I71` for the bracket-class case) and is not restated.
   **No such file** may be a moved shell.
 - Write any loop, heredoc or hook test to a scratchpad script; run `bash <script>`. A commit or PR body may use
   `-F - <<'EOF'` or `--body-file -`.
-- A renderer that changes nothing exits 0 (`render-postcompact-digest.sh` without `--write`). Run `--check`
-  after, never instead.
 - A `$(date)` inside `PS4` forks per traced line, so a per-line timing profile ranks loops by iteration count.
   Use that PS4 to COUNT invocations only.
 
@@ -30,9 +27,7 @@ mutations. Where a Bash result has to be exact, DERIVE it: `md5`, `wc -c`, `cmp 
 
 ## Delegation hazards
 
-- **Never kill by pattern.** Stop only a process you started, by a recorded pid or group. A plain
-  `hermetic-run.sh` run in the distribution records nothing; `scripts/seed-verdict-store.sh` records into
-  `counted-<vk>`, which a push reads.
+- **Never kill by pattern.** Stop only a process you started, by a recorded pid or group.
 - **A backgrounded `sleep` returns immediately.** Block on the condition instead.
 - **A claim about a call's output must not share a parallel block with the call**, and cleanup that
   presupposes an action's success (a branch delete beside its merge) must not either.
@@ -73,9 +68,6 @@ last stage are lost to a subshell: write them to a file or restructure. A `while
 
 ## BSD tools are not GNU tools, and they fail silently
 
-In a tracked file arms `S1`–`S12` of `scripts/validate-shell-portability.sh` and `I71` mechanize this. In an
-ad-hoc call:
-
 - `awk -v` strips one level of escaping and carries no newline; a regex through it needs doubled backslashes.
 - A multibyte character needs an alternation, not a bracket class.
 - `"\."` inside an awk DYNAMIC string is a bare `.`; concatenated regexes need `"\\."`.
@@ -101,25 +93,23 @@ mutation and never belongs in a read-only probe. When `git status` reads cleaner
 - A glob pathspec ending in `/` matches nothing, silently; use the bare glob, the plain dir, or
   `:(glob)<dir>*/**`.
 - `git grep -E` implements neither `\b` nor `\s` and returns a CLEAN ZERO. Use POSIX classes or `git grep -P`.
-  `S9` of `validate-shell-portability.sh` catches this in a tracked file.
 - Never test whether work landed by ancestry in a squash-merge repo; test by content.
 - `--follow` answers about ONE path. Derive a rename map (`-M --diff-filter=R --name-status` over all refs) and
   join it.
 - Commit or stash before any `git checkout` that names a path.
 - A containment test `git apply -R --check --cached` reads the CURRENT checkout's index, not `origin/main`. Run it with `GIT_INDEX_FILE=<scratch>/x.index` after `git read-tree origin/main`, with a landed branch as positive control.
 
-## A validator that resolves its own root ignores the probe tree you built for it
+## A program that resolves its own root ignores the probe tree you built for it
 
-Several validators `cd` to a root found by walking up from the SCRIPT's directory, so a `mktemp` probe repo is
-discarded and the run answers about the DISTRIBUTION (known: `report-propagation-fanout.sh`,
-`validate-gate-adjudication.sh`). Set `AI_DLC_PROJECT_ROOT`, and read the OUTPUT for a path that could only come
-from the wrong tree; a `docs/backlog.archive.md` path there means the wrong tree. A copied validator needs its siblings beside it (`core-paths.sh`
-absent is exit 2, a refusal and not a finding).
+The Go programs take the project root from `AI_DLC_PROJECT_ROOT`, then from the entry file's own directory, before the
+working directory, so a run started inside a `mktemp` probe repo answers about the DISTRIBUTION. Set
+`AI_DLC_PROJECT_ROOT`, and read the OUTPUT for a path that could only come from the wrong tree; a
+`docs/backlog.archive.md` path there means the wrong tree.
 
 ## Environment floor
 
 - `bash` is 3.2; an empty array under `set -u` is an error. `mapfile`, `readarray`, `declare -A` and `setsid`
-  are unavailable; the portability validator stops them in tracked files.
+  are unavailable.
 - SIP blocks `dtruss` but not `fs_usage`.
 - Interactive `grep` is a `ugrep` shim honouring `.gitignore`; a scripted one scans a different set.
 - `find` is interactively a shell function wrapping `bfs -S dfs` and orders differently from `/usr/bin/find`; a

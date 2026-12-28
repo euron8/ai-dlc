@@ -1,9 +1,0 @@
-# story-corpus-sprint-slot (BL-879 grammar): both tools are asked in process, once per distinct tree, from the world's
-# core/scripts/ copies. One command-line start per exit status of each tool runs the world's installed copy under
-# scripts/ai-dlc/, which the invocation judge's install map counts against core/scripts/, and is compared byte for byte
-# (stdout, stderr, exit) with its in-process call: for sprint-status.sh a migrated tree (0) and an unmigrated one (1), for
-# validate-mandatory-rules.sh a migrated tree with a closed sprint envelope (0) and one with an open envelope (1).
-cli core/scripts/sprint-status.sh cli-sc-mig
-cli core/scripts/sprint-status.sh cli-sc-flat
-cli core/scripts/validate-mandatory-rules.sh cli-vmr-pass
-cli core/scripts/validate-mandatory-rules.sh cli-vmr-fail

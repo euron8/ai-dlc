@@ -84,7 +84,7 @@ func classifyRefusedText(r ClassifyRefusal) string {
 	text := fmt.Sprintf("%s could not finish (%s: %s), so this list is NOT a clean sheet: any HARD row below is what it reached before it "+
 		"stopped, never the set.", r.Detector, r.Cause, r.Text)
 	if r.Next != "" {
-		text += " Ask it alone: " + r.Next
+		text += " Ask it alone: `" + r.Next + "`"
 	}
 	return text
 }

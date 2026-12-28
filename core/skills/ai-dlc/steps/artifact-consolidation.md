@@ -57,14 +57,14 @@ this was written: **33 of 96 root-level files in `planning-artifacts/` were this
 byproduct — 1.80 MB, 13.7% of the directory**, against 383 KB (2.9%) for the three live
 artifacts they exist to protect. Eleven basenames sat at BOTH the root and a sprint
 slot, `consolidation-manifest-prd.md` among them, with nothing declaring which was
-current. `validate-artifact-paths.sh` cannot see it and is not wrong not to: both paths
+current. `check artifact-paths` cannot see it and is not wrong not to: both paths
 conform. **A syntactic grammar cannot tell a durable artifact from a per-sprint one that
 omitted its sprint** — only the step that writes the file can, which is why the
 declaration is here.
 
 ## EXECUTION SEQUENCE
 
-**Step entry.** Before anything else in this step, run `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file artifact-consolidation.md 'Pipeline Position'`, so a resume or a compaction names this step.
+**Step entry.** Before anything else in this step, run `scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file artifact-consolidation.md 'Pipeline Position'`, so a resume or a compaction names this step.
 
 ### 1. Baseline manifest
 
@@ -123,7 +123,7 @@ For `prd.md`, invoke `/bmad-prd` on the consolidated live draft
 brief/backlog, run the appropriate validation sub-skill. For
 `architecture.md`, run the architecture validation sub-skill on the
 consolidated live draft and regenerate `docs/architecture-index.md` from it
-(`scripts/ai-dlc/gen-architecture-index.js`). The consolidation must not weaken the
+(`scripts/ai-dlc/go/ai-dlc architecture index`). The consolidation must not weaken the
 artifact's validity, only its size.
 
 ### 5. Commit the swap

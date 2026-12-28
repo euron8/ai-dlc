@@ -6,8 +6,8 @@ rules that govern re-reading are themselves past it. This file is what is on the
 
 **Every line in the generated region below is `SKILL.md`'s own text.** It is selected, never
 summarised and never rewritten: each heading past the cut with its normative opening, and
-where that opening announces a list, the list. `scripts/render-postcompact-digest.sh --check`
-fails the push if it drifts from `SKILL.md` by one byte.
+where that opening announces a list, the list. The distribution's
+`ai-dlc-release check postcompact-digest` fails the push if it drifts from `SKILL.md` by one byte.
 
 **This is the rulebook's INDEX, not the rulebook.** It carries what every rule past the cut
 governs and the operative core of each. It does not carry the worked examples, the thresholds
@@ -24,7 +24,7 @@ The rules that survive the cut are in your context already and are not repeated 
 
 <!-- BEGIN GENERATED: postcompact-digest — source: SKILL.md past the re-attach cut -->
 DERIVED from `SKILL.md` past the 20121-byte re-attach cut. Do not hand-edit: run
-`scripts/render-postcompact-digest.sh --write`. Every line below is SKILL.md's own
+`ai-dlc-release render postcompact-digest`. Every line below is SKILL.md's own
 text, selected — never summarised, never rewritten.
 
 ## AUTONOMY RULES
@@ -119,12 +119,12 @@ When the lead invokes the `Agent` tool to spawn a teammate, the spawn MUST bind 
 Validation evaluations -- the four `/bmad-*` sub-skills and the native `ai-dlc-adversary-review` convergence review -- MUST be evaluated by real, independent subagents with `mode: subagent` provenance, never roleplayed solo in the lead's own context. READ AND FOLLOW `rule-bodies/rule-20.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
 ### Rule 21 -- READ AND FOLLOW is a Read tool call, not recall
-A `READ AND FOLLOW` directive MUST produce a `Read` tool call (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) for the target step file as the FIRST tool call in the response; no other action before the Read, and memory is never a substitute. For `gate-validation.md` alone the Read is SLICED: run `scripts/ai-dlc/gate-slice.sh --type <gate type>` and issue one native `Read` per emitted span. A gate resumes, it does not restart: record each verdict with `scripts/ai-dlc/gate-checkpoint.sh --nonce <gate_nonce> record <id> <PASS|FAIL|SKIP|PENDING>`. READ AND FOLLOW `rule-bodies/rule-21.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
+A `READ AND FOLLOW` directive MUST produce a `Read` tool call (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) for the target step file as the FIRST tool call in the response; no other action before the Read, and memory is never a substitute. For `gate-validation.md` alone the Read is SLICED: run `scripts/ai-dlc/go/ai-dlc record gate-slice --type <gate type>` and issue one native `Read` per emitted span. A gate resumes, it does not restart: record each verdict with `scripts/ai-dlc/go/ai-dlc record checkpoint put --nonce <gate_nonce> <id> <PASS|FAIL|SKIP|PENDING|WAIVED>`. READ AND FOLLOW `rule-bodies/rule-21.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
 ### Rule 22 -- Pause-point resume MUST re-read the step file
 When a pipeline pause point (Rule 3(a)-(d)) receives human input and
 the lead resumes execution, the lead's FIRST action MUST be to run
-`bash scripts/ai-dlc/step-resume-ranges.sh '<sub_step>' <step file path> --headings`,
+`scripts/ai-dlc/go/ai-dlc session resume-ranges '<sub_step>' <step file path> --headings`,
 where `<sub_step>` is the snapshot's whole `sub_step` value (`<file>.md#<value>`).
 The lead MUST then `Read` the line ranges it prints first. When it prints no
 range, or the snapshot carries no `sub_step` to run it on, the lead MUST
@@ -193,8 +193,8 @@ The touchpoints:
 - **R -- post-compact recovery.** After the `postcompact-digest.md` Read, and after arming any
   fresh beat the In-Flight Teammates rows require (`run_in_background: true`), then call the
   advisor in the same turn, before your first dispatch or write.
-- **G1 -- every gate, at entry.** Before the script arms run (`steps/gate-validation.md`).
-- **G2 -- every gate, before it closes.** Before `gate-checkpoint.sh --nonce <gate_nonce> close`.
+- **G1 -- every gate, at entry.** Before the gate's arms run (`steps/gate-validation.md`).
+- **G2 -- every gate, before it closes.** Before `scripts/ai-dlc/go/ai-dlc record checkpoint close --nonce <gate_nonce>`.
 - **V1 -- validation cycle, after a repair.** After a repair record is joined and before the
   next pass is dispatched (`steps/_gate-procedures.md`, Validation cycle).
 - **V2 -- a verdict and a validator disagree.** When a pass verdict and a validator's result
@@ -204,7 +204,7 @@ The touchpoints:
   true`) FIRST, then call the advisor in the same turn. Once per pass, never once per beat.
 - **I -- before an irreversible step.** Before a push, a merge or a deploy, call the advisor
   in a message of its own and read its answer, unless an advisor attempt already falls inside
-  the window of `ai-dlc-advisor-gate.sh` (`ADVISOR_GATE_WINDOW`, default 10, counted in
+  the window of the `advisor-gate` check of `.claude/hooks/ai-dlc-hook.sh` (`ADVISOR_GATE_WINDOW`, default 10, counted in
   assistant messages with the current one as the first). One consult covers every push, merge
   and deploy inside that window, the deploy included though the hook does not gate it, unless
   its answer objected or left an objection open, or what ships changed since (a commit merged
@@ -224,7 +224,7 @@ UserPromptSubmit hook creates `_bmad-output/pipeline-paused.flag` on
 every user message, including the `/ai-dlc` invocation itself. If the
 flag is not deleted here, the Stop hook will treat the next text-only
 response as an intentional pause and allow the pipeline to stall.
-Run `bash scripts/ai-dlc/handoff-run.sh clear-pause` as its own Bash call, with nothing chained before or after it;
+Run `scripts/ai-dlc/go/ai-dlc session clear-pause` as its own Bash call, with nothing chained before or after it;
 it must exit 0 before anything advances. A denied call runs none of its parts.
 <!-- END GENERATED: postcompact-digest -->
 

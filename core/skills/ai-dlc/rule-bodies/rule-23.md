@@ -29,7 +29,8 @@ the remaining sections rather than the whole file. The Read tool call
 mandatory; only its span narrows. Never slice past a section the lead
 has not completed. This applies equally to a POST-COMPACTION resume
 that lands inside a gate: the mandated re-read of `gate-validation.md`
-is the `gate-slice.sh` plan narrowed by `gate-checkpoint.sh done`
+is the `scripts/ai-dlc/go/ai-dlc record gate-slice` plan narrowed by
+`scripts/ai-dlc/go/ai-dlc record checkpoint done`
 (Rule 21), not the whole file.
 
 **(c) Offload high-volume observational Bash (context-mode).** Large
@@ -44,11 +45,11 @@ command mutates, use native Bash. (2) Verbatim-load files (rule/step/role
 files, schemas, snapshot, `gate-log.md`, escalations, `audit-anchors.md`,
 `sprint-status.yaml`, story files) are never read through any `ctx_*` tool —
 consolidation drops directives and breaks load fidelity.
-`ai-dlc-protect.sh` blocks the file, path and batch-command forms, and denies
-as a protected read any `ctx_*` code or command naming `look.sh`. The
-SET's source of record is `ai-dlc-protected-set.sh` (`PROTECTED_PATTERNS`),
-sourced by `ai-dlc-protect.sh` and the read-intent guard in
-`ai-dlc-recover-gate.sh`, extended per project by
+The `protect` check of `.claude/hooks/ai-dlc-hook.sh` blocks the file, path and batch-command forms, and denies
+as a protected read any `ctx_*` code or command naming the `ai-dlc look` verbs. The
+SET's source of record is `scripts/ai-dlc/go/internal/record/protected_decide.go`,
+read by that check and the read-intent guard in
+the `recover-gate` check, extended per project by
 `extensions/protected-paths.json`. A directory or glob that spans
 one of those files is blocked too. Archives and the planning corpus (`prd.md`,
 `product-brief.md`, `carry-over-backlog.md`) are deliberately NOT protected —

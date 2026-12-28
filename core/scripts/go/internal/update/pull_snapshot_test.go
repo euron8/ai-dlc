@@ -59,7 +59,7 @@ func TestPullSnapshotTake(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return pullSnapshotTake(r, k, theirs, false, []string{"always"}, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
+		return pullSnapshotTake(r, k, theirs, "`again`", false, []string{"always"}, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
 			return rows, []byte("own\n"), nil
 		})
 	}
@@ -161,7 +161,7 @@ func TestPullSnapshotTake(t *testing.T) {
 		t.Errorf("unfinished: %+v %v", stop, err)
 	}
 	pullTestFiles(t, w, w.Root, map[string]string{".git/" + reportRecordName: reportRecordText(ReportRecord{BaseCommit: t1, TheirsCommit: t2, Region: "r"})})
-	if _, err = take(t3, ""); !errors.As(err, &stop) || !strings.Contains(stop.Told, NextStep(PullFinishVerb, t1, t2)+applyCarriedHint+", then "+NextStep(PullDeliverVerb, t1, t2)) {
+	if _, err = take(t3, ""); !errors.As(err, &stop) || !strings.Contains(stop.Told, applyRun(PullFinishVerb, t1, t2)+applyCarriedHint+", then "+applyRun(PullDeliverVerb, t1, t2)) {
 		t.Errorf("unfinished, its base known: %v", err)
 	}
 	pullTestFiles(t, w, w.Root, map[string]string{".git/" + reportRecordName: reportRecordText(ReportRecord{BaseCommit: t1, TheirsCommit: t1, Region: "r"})})
@@ -282,7 +282,7 @@ func TestPullSnapshotCarry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := pullSnapshotTake(r, k, t2, false, nil, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) { return rows, nil, nil })
+		got, err := pullSnapshotTake(r, k, t2, "`again`", false, nil, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) { return rows, nil, nil })
 		if err != nil || got.Carried != c.carried {
 			t.Errorf("%s: %+v %v", c.name, got, err)
 		}
@@ -319,7 +319,7 @@ func TestPullSnapshotCarry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := pullSnapshotTake(r, k, t2, false, nil, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) { return rows, nil, nil }); err != nil || got.Step != pullSnapAgain {
+		if got, err := pullSnapshotTake(r, k, t2, "`again`", false, nil, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) { return rows, nil, nil }); err != nil || got.Step != pullSnapAgain {
 			t.Errorf("%q: %+v %v", text, got, err)
 		}
 		if _, err := os.Stat(state + "/report-restarted"); (err == nil) != stays {

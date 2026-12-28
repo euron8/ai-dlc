@@ -1,5 +1,0 @@
-# snapshot-edit-deny's cells. Every unit is one in-process pass of the hook (sned_main through inproc_run); the hook is
-# started as a program only for one cli cell per distinct CLI outcome, a deny and a pass, each compared byte for byte
-# with the in-process answer on the same payload.
-cli core/hooks/ai-dlc-snapshot-edit-deny.sh cli.edit
-cli core/hooks/ai-dlc-snapshot-edit-deny.sh cli.hist

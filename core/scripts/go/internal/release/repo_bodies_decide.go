@@ -389,7 +389,7 @@ type repoStamp struct{ Body, Carrier string }
 // repoStamps is that record, by rule. The carrier says the rule again in fewer words, so when either moves the
 // two are read again and the finding's new values are written here.
 var repoStamps = map[string]repoStamp{
-	"23": {"38e2d70e7fa971df5212734737f4539e8b8b5e359beba8e1595c05ef15c875fb", "511babf700b76102bbad9a7d367eee596779ba80ec23604bc1f06d1e778e3c43"},
+	"23": {"f648bd00bc2da8a27731ffb55b27fa5690c7e68607e094f172f2bb9d8266fe4d", "feb23031cbb755541f275a5c24662adacb4406ce485bcdc57b168736ecb42c5c"},
 }
 
 // repoRuleText is the bytes of a rule that its stamp is taken over: its lines in the skill without the heading and

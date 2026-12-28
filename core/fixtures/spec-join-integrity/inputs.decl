@@ -1,9 +1,0 @@
-# spec-join-integrity drives validate-spec-join.sh, which runs its sibling validate-locked-anchor.sh
-# (--locked-requirements leg). run.sh resolves the subject from $DIR/../../scripts.
-!core/scripts/validate-spec-join.sh
-core/scripts/validate-locked-anchor.sh
-core/fixtures/lib/settled-net.sh
-core/fixtures/lib/report.sh
-core/fixtures/lib/mutant.sh
-core/fixtures/lib/inproc.sh
-core/fixtures/lib/layout.sh

@@ -5,7 +5,7 @@ paths:
 
 <!-- no-stub: work on a plan begins by reading `docs/plans/<slug>.md`, so the trigger
      fires before the first edit. The one case that reads nothing first -- PROMOTING a
-     new plan into docs/plans/ -- is covered because validate-plan-shape.sh gates it at
+     new plan into docs/plans/ -- is covered because `ai-dlc-release plan shape` gates it at
      push, which is a mechanism rather than a pointer. -->
 
 # A plan that must survive the session lives in `docs/plans/`
@@ -13,7 +13,7 @@ paths:
 Plan mode writes to `~/.claude/plans/`, outside the repo, where nothing can check it and
 nobody else can read it. The moment a plan becomes a handoff — the thing a later session
 is told to READ and FOLLOW — promote it to `docs/plans/<slug>.md` and commit it. Then it
-is reviewable in the PR that does the work, and `scripts/validate-plan-shape.sh` holds it
+is reviewable in the PR that does the work, and `core/scripts/go/ai-dlc-release plan shape` holds it
 to a shape a stranger can act on.
 
 The shape, and the reason for each part, measured on this repo's first plan at the moment
@@ -24,7 +24,7 @@ it was handed off:
   the file, at the top, above the history, with the current state and the numbered next
   actions beside it. It names THIS file: a plan copied from another inherits the ancestor's
   line and sends the session somewhere else, which is the failure that actually happens.
-  Carried by **P10** of `scripts/validate-plan-shape.sh`, scoped to live plans.
+  Carried by **P10** of `core/scripts/go/ai-dlc-release plan shape`, scoped to live plans.
 
   **Keep the discharge vocabulary out of the head window while you write it.** A resume block
   wants to say the records below it are *superseded* — and `SUPERSEDED` is a discharge token,
@@ -45,13 +45,13 @@ it was handed off:
   reading top-down eventually meets the record before the instruction. Measured on this repo's
   longest plan — 1158744 bytes across 276 commits of monotone growth, never once shrinking, its
   genuine instruction under 4% of the file. Carried by arm `P8` of
-  `scripts/validate-plan-shape.sh` at 150000 bytes, `AI_DLC_PLAN_BYTES` overriding.
-  `scripts/plan-rotate.sh` is the remedy: it MOVES spent sections to
+  `core/scripts/go/ai-dlc-release plan shape` at 150000 bytes, `AI_DLC_PLAN_BYTES` overriding.
+  `core/scripts/go/ai-dlc-release plan rotate-apply` is the remedy: it MOVES spent sections to
   `docs/plans/archive/<slug>.md`, never deletes, and leaves a pointer line behind.
 
-  **That arm is scoped to EVERY plan, spent ones included, and that is deliberate.** Every other
-  arm here exempts a discharged plan, so a discharge banner in the head window silences six of
-  them at once — measured at eleven bytes, one word, taking a firing arm from one hit to zero.
+  **That arm is scoped to EVERY plan, spent ones included, and that is deliberate.** A discharge
+  banner in the head window silences P4 and P9 to P14 at once — measured at eleven bytes, one word,
+  taking a firing arm from one hit to zero.
   Those arms' remedy is a sentence; this one's is hours of rotation, and an escape hatch cheaper
   than the remedy is an instruction that ships its own opt-out. A spent plan satisfies the
   ceiling by being ROTATED, not by carrying a word. Rotate it rather than reaching for an
@@ -118,7 +118,7 @@ it was handed off:
   landed after it had started, so finished parts were rebuilt. A subject that ships ALONE is
   one release, not one hand. The plan's dispatch action names the deliverables the contract
   separates and assigns each its own hand: one FIX hand first; on its first commit sha, in one
-  spawn block, a FIXTURE hand, a DOCS-AND-ENTRY hand, and a MEASUREMENT hand (timing in a
+  spawn block, a TEST hand, a DOCS-AND-ENTRY hand, and a MEASUREMENT hand (timing in a
   detached worktree, consumer rehearsal, reverify diff), each rebasing onto that sha; the lead
   collects by content. The adversary attacks the CONTRACT in its own block before the fix hand
   spawns, and attacks the TIP after collection. Wall clock is the fix plus the longest fan-out
@@ -131,11 +131,11 @@ it was handed off:
   worktree inside it without `--force`, and deletes the root before its final reply, by its literal
   absolute path; a root that holds a dirty worktree, or that its brief says another agent needs,
   stays, and the hand reports its path and size. The sentence lives in each hand definition under `.claude/agents/`, bound by
-  arm A8 of `scripts/validate-claude-rules.sh`.
+  arm A8 of `core/scripts/go/ai-dlc-release check rulebook-joins`.
 - **Every hand is spawned from a tracked definition**: `ai-dlc-hand-writer`, `ai-dlc-hand-reader`,
   `ai-dlc-contract-adversary` or `ai-dlc-tip-adversary` under `.claude/agents/`, each carrying the
   time sentence, the `rm -rf` sentence and the script sentence verbatim (arm A8 of
-  `scripts/validate-claude-rules.sh`). The plan's designation action names the subagent_types.
+  `core/scripts/go/ai-dlc-release check rulebook-joins`). The plan's designation action names the subagent_types.
   Carried by **P14**, inside the designation action.
 - **A brief NEVER says "leave the worktrees in place", and the lead removes every one it
   spawned before reporting the batch closed.** Operator instruction at batch 129, on a measured
@@ -153,18 +153,13 @@ it was handed off:
   unlanded fixture; snapshot those before removing. **A locked worktree needs `-f -f`, and the
   lock names a pid — CHECK IT IS NOT A LIVE AGENT before forcing.** A lock naming the
   SESSION's own pid is not a running hand.
-  Accumulation is not merely disk: `.claude/worktrees/` is gitignored, so a read-set derivation
-  taken while they exist records them into a TRACKED map (`BL-264` — 8512 of 32107 rows), and
-  any count over the shipped `.sh` set moves with how many agents happen to be live.
+  Accumulation is not merely disk: any count over the shipped files on disk moves with how many agents
+  happen to be live.
 - **Every hand runs on this machine as a background `Agent`.** A writing hand passes
   `isolation: "worktree"`; a read-only hand passes no isolation. The cloud isolation value is
   never used. Every dispatch action's spawn instructions say so. Carried by **P15** of
-  `scripts/validate-plan-shape.sh`, over every plan outside `docs/plans/archive/` and every
-  `.claude/rules/` file.
-- **Before any read-set derivation (`core/scripts/derive-fixture-readsets.sh`), clear the hands'
-  worktrees.** Writing hands leave them under `.claude/worktrees/agent-*`: record
-  `git status --porcelain` for each, then `git worktree remove` the clean ones, never with
-  `--force`. The hazard is the worktree-accumulation bullet above.
+  `core/scripts/go/ai-dlc-release plan shape`, over every plan outside `docs/plans/archive/` and every
+  `.claude/rules/` and `.claude/agents/` file.
 
 None of that is about writing quality. Each one makes the file produce WRONG WORK when
 followed literally, which is the only thing a handoff is for.

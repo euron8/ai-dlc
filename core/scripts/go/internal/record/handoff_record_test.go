@@ -1,14 +1,10 @@
 package record_test
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/base"
-	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -61,26 +57,5 @@ func TestHandoffRecordLine(t *testing.T) {
 	}
 	if got := record.HandoffRecordLines([]byte("# S\nnothing\n")); got != nil {
 		t.Errorf("no record: %q", got)
-	}
-}
-
-// The pattern against the old library's own selector, on every case.
-func TestHandoffRecordLinesAsTheOldLibrary(t *testing.T) {
-	lib := inflightOldHook(t, "ai-dlc-handoff-pending"+".sh")
-	w, _ := basetest.World(t)
-	yes, no := handoffRecordCases()
-	all := append(append([]string{}, yes...), no...)
-	snap := strings.Join(all, "\n") + "\n"
-	p := filepath.Join(w.Root, "snap.md")
-	if err := os.WriteFile(p, []byte(snap), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out := w.Run(base.Cmd{Argv: []string{"bash", "-c", `. "$1"; ai_dlc_handoff_records "$2"`, "x", lib, p}})
-	if out.Err != nil || out.Exit != 0 {
-		t.Fatalf("the old selector: %+v", out)
-	}
-	want := strings.Split(strings.TrimSuffix(string(out.Stdout), "\n"), "\n")
-	if got := record.HandoffRecordLines([]byte(snap)); !reflect.DeepEqual(got, want) || len(got) != len(yes) {
-		t.Errorf("got %q\nthe old selector %q", got, want)
 	}
 }

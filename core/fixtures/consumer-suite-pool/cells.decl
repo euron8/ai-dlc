@@ -1,8 +1,0 @@
-# consumer-suite-pool asks the shipped pre-push hook in process, as pph_main over each seeded consumer tree's own copy
-# (hook_run in run.sh, drive in receipt-bl998.sh; the `inproc:` row). It STARTS the hook only for the equivalence cells:
-# one per exit, each byte-comparing stdout, stderr and exit with the in-process drive of an identical copy of the same
-# world at the same path. The started copy is .githooks/pre-push in the world, the install path the invocation judge
-# counts against core/git-hooks/pre-push (BL-1268 item 12).
-cli core/git-hooks/pre-push cli-green
-cli core/git-hooks/pre-push cli-blocked
-cli core/git-hooks/pre-push cli-refused

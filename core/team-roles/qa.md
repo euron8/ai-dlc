@@ -30,7 +30,7 @@ source; do not infer either value from anywhere else.
 - If validation passes, approve the task for merge.
 - Write or extend e2e tests for critical user flows when warranted.
 
-Run every full-suite run through `scripts/ai-dlc/suite-admission.sh --sprint <N> --capture <file> -- <suite command>`, called with the Bash tool's `run_in_background: true` and waited on for its completion notification, never in the foreground (a suite run outlasts any foreground call). Its first output line is `SUITE-ADMISSION: TICKET <id>`; on exit 75 (QUEUED) re-invoke it with `--ticket <id>`, and if a call is ever cut off re-invoke with the TICKET line it printed. On exit 76 (ESCALATE) stop and send what it printed to the lead (a full entry, or a reference to the entry another ticket already opened), who appends it to `docs/escalations/pending.md`. Never write a retry or wait loop around the suite.
+Run every full-suite run through `scripts/ai-dlc/go/ai-dlc session admit --sprint <N> --capture <file> -- <suite command>`, called with the Bash tool's `run_in_background: true` and waited on for its completion notification, never in the foreground (a suite run outlasts any foreground call). Its first output line is `SUITE-ADMISSION: TICKET <id>`; when it prints `SUITE-ADMISSION: QUEUED` re-invoke it with `--ticket <id>`, and if a call is ever cut off re-invoke with the TICKET line it printed. When it prints `SUITE-ADMISSION: ESCALATE` stop and send what it printed to the lead (a full entry, or a reference to the entry another ticket already opened), who appends it to `docs/escalations/pending.md`. The suite's own exit is the `<n>` of `SUITE-ADMISSION: SUITE-EXIT <n>`. Never write a retry or wait loop around the suite.
 
 ## Constraints
 
@@ -87,7 +87,7 @@ its own tree is still a finding.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N
@@ -138,7 +138,7 @@ record, a citation, a count). TEST is code-class. A finding whose fix admits
 ANY code or test change is `CODE` or `TEST`, never `EVIDENCE` or
 `BOOKKEEPING`, however small the change. The next gate-2 pass is routed by
 these lines (`implementation.md`, the gate-2 record-only route). The SHARD
-GRAMMAR section of `merge-review-shards.sh` refuses a value outside the set.
+GRAMMAR section of `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go` refuses a value outside the set.
 A hand-over finding carries no `Class:` line: its `handover:` line excludes it
 from the route.
 
@@ -146,11 +146,11 @@ from the route.
 
 **A re-validation answers every carried finding.** On pass M >= 2 your brief
 carries the Critical and Important findings of pass M-1 assigned to you, each
-as the carry string `validate-carried-findings.sh --list` printed. Answer each
+as the carry string `scripts/ai-dlc/go/ai-dlc check carried-findings --list` printed. Answer each
 with one column-0 line outside a fence, `carried: <that string, verbatim> —
 resolved` or `carried: <that string, verbatim> — open` (an em dash), and re-emit
 an open one as a `#### ` finding of this pass. An open carried finding forbids
-`PASS`. Gate 2 runs `validate-carried-findings.sh` on the two validation files
+`PASS`. Gate 2 runs `scripts/ai-dlc/go/ai-dlc check carried-findings` on the two validation files
 and fails the pass otherwise.
 
 ## Validation Checklist
@@ -167,8 +167,9 @@ For each completed task, verify:
   discriminator AC that is green-only with no demonstrated RED, or that REDs
   only via an unrelated assertion (e.g. a value band) rather than the
   behavior under test. Replay the claim rather than reading it:
-  `scripts/ai-dlc/validate-mutation-red.sh <file> <line> '<mutated line>'
-  <test-cmd...>` re-runs the committed anchor and exits 1 when the named test
+  `scripts/ai-dlc/go/ai-dlc check mutation-red <file> <line> '<mutated line>'
+  <test-cmd...>`, with `--syntax-check '<cmd>'` before `<file>` (`'python3 -m py_compile'`
+  for a `*.py` file, which is not judged without it), re-runs the committed anchor and exits 1 when the named test
   survives the mutation. Catches a green-only discriminator that never
   exercises the claimed behavior; false positive is a pure-constant-output
   AC with no possible degenerate impl (name the exemption); remove when
@@ -229,7 +230,7 @@ For each completed task, verify:
   mechanically confirm it; the closing writer — a `code-reviewer` the lead
   dispatches after gate 3 — copies those AC ids into the story's
   `deferred_acs` in `sprint-status.yaml` at `done`, which is how
-  `sprint-status.sh close` sees them still owed, and
+  `scripts/ai-dlc/go/ai-dlc sprint close` sees them still owed, and
   copies each id with its predicate text into the story file's `## Deferred ACs`,
   the section deploy-validate §4b reads each predicate from (`code-reviewer.md` "As the
   Closing Writer"). Catches a deferred AC that no step is bound to
@@ -284,7 +285,7 @@ For each completed task, verify:
   without both, with a `-k`, `--deselect` or `-t` invocation, a file or node-id
   argument, a `-m` marker or path the project's coding conventions do not
   declare canonical, or with a result that is not finished, is refused by
-  `merge-review-shards.sh`. The
+  `scripts/ai-dlc/go/ai-dlc round merge review`. The
   one exemption is the record-only diff: `Canonical run: none, <reason>` is
   accepted only when every path the WHOLE story's diff changes, from the base
   gate 1 used, on every pass, is the story file,
@@ -300,15 +301,15 @@ For each completed task, verify:
   LEAD-WRITTEN base carries a `## Canonical-run waivers` section, written at
   planning, holding the line
   `- **<AC-id>** waives the canonical run: <reason>`. A lead-written base is the merge's base under the lead's partition
-  record, or the dispatch sha the lead recorded with `--record-dispatch` and
+  record, or the dispatch sha the lead recorded with `round merge record-dispatch` and
   read back by its `--lead-range` re-run. An entry added inside the range does
   not count. Over your own `--range`, or a story with no dispatch record, the
-  waiver is refused naming `--record-dispatch`: the lead records the dispatch
+  waiver is refused naming `round merge record-dispatch`: the lead records the dispatch
   and re-runs the check. A NEEDS_REWORK written before the run finishes is
   allowed.
   **The canonical run goes through the recorder, and the result is the recorder's line.** Write a
-  column-0 `Canonical result:` copied from `--record-run`, never typed: from the lead checkout run
-  `<lead engine>/merge-review-shards.sh --record-run <shard dir, or your serial validation file's path>
+  column-0 `Canonical result:` copied from `round merge record-run`, never typed: from the lead checkout run
+  `<lead engine>/go/ai-dlc round merge record-run <shard dir, or your serial validation file's path>
   [--dir <subdirectory of the frozen worktree>] -- <the canonical invocation>`, `<lead engine>` being the
   lead checkout's `scripts/ai-dlc` path your brief carries. The serial seat also passes
   `--frozen <the full go-signal sha>` after its file's path, the sha from the lead's
@@ -320,13 +321,13 @@ For each completed task, verify:
   need the result of runs in the foreground." (under Communication) says, and read its output from
   that `<log>`. Copy its `RECORDED-RESULT:` value verbatim and alone into `Canonical result:`, with any
   commentary on the next line, and its `RECORDED-RUN:` invocation, inside one pair of backticks, into
-  `Canonical run:`. The merge and `--check-serial` refuse a result or an invocation that differs from
+  `Canonical run:`. The merge and `round merge check-serial` refuse a result or an invocation that differs from
   the recorded one, and a PASS with no recorded run.
   Every pass runs it at its own frozen sha: an earlier pass's run is accepted when it ran at this
   pass's frozen sha, or when the change since it is record-only by the same test the record-only
-  exemption uses; otherwise run `--record-run` again. `Canonical run: none, <reason>` and a waiver claim need no record.
+  exemption uses; otherwise run `round merge record-run` again. `Canonical run: none, <reason>` and a waiver claim need no record.
   A wrapper the project's coding conventions declare as a run form (a backticked `<program> <declared options> -- <pytest args>` span)
-  is a canonical run when it passes only the declared options, each with its declared value, then `--` and the canonical pytest arguments; `--record-run` holds the
+  is a canonical run when it passes only the declared options, each with its declared value, then `--` and the canonical pytest arguments; `round merge record-run` holds the
   invocation to RUN-FILTER only before it executes, the rule the merge holds the recorded invocation to at check time, and refuses with nothing run.
 - [ ] Code follows conventions in `docs/coding-conventions.md`
 - [ ] Commit messages follow conventional commits format
@@ -371,7 +372,7 @@ For each completed task, verify:
   green test over hand-assembled input is insufficient evidence = REJECT.
 - [ ] **Skill-invocation provenance (HARD GATE):** For artifacts that
   require a validation sub-skill (retros, PRDs, stories, architecture
-  docs), verify `scripts/ai-dlc/validate-provenance-block.sh <artifact>
+  docs), verify `scripts/ai-dlc/go/ai-dlc provenance check <artifact>
   --require-skill <the evaluation that artifact class requires>` exits 0.
   That value is the skill pinned by the gate-validation.md Check 17 arm
   that gates the artifact; a retro party-mode artifact pins
@@ -392,7 +393,7 @@ For each completed task, verify:
   bad: a retro legitimately cites `bmad-party-mode`, so demanding
   `ai-dlc-adversary-review` of it exits 1 and REJECTS a correct artifact.
   For retro docs, additionally run
-  `scripts/ai-dlc/validate-retro-evidence.sh ai-dlc/retro/sprint-<N> <N>` and confirm
+  `scripts/ai-dlc/go/ai-dlc check retro-evidence ai-dlc/retro/sprint-<N> <N>` and confirm
   exit 0 (enforces transcript file + byte-match). Missing or
   malformed `SKILL_INVOCATION_PROVENANCE v1` block = REJECT. Inline
   role-play without the Skill tool invocation is a structural
@@ -425,11 +426,11 @@ Read `.claude/team-roles/appendix/qa-conditional-acs.md` when the story carries 
   `docs/reviews/s<N>/<story-index>-qa-validation.md`**, and
   `docs/reviews/s<N>/<story-index>-qa-validation-p<M>.md` for a re-validation of the same
   story (`p<M>` is the only pass marker — `artifact-path-grammar.md` rule 5) — `<N>` from
-  `scripts/ai-dlc/sprint-status.sh sprint-id`, `<story-index>` the story's index within
+  `scripts/ai-dlc/go/ai-dlc sprint id`, `<story-index>` the story's index within
   that sprint. **Compose it from that declared sprint; never put the sprint in the
   basename and never search the filesystem for the current one** —
   `artifact-path-grammar.md` rule 2, and the reserved `s<N>/` directory is the only sprint
-  slot. A basename carrying the sprint blocks the push at `validate-artifact-paths.sh`,
+  slot. A basename carrying the sprint blocks the push at `scripts/ai-dlc/go/ai-dlc check artifact-paths`,
   two gates and one deploy after you wrote it.
 - **`<story-index>` is the BARE INDEX, not the story id.** The pipeline mints ids
   sprint-first (`s306-1`, `S292-1`), so resolving this placeholder to the id puts the
@@ -442,9 +443,9 @@ Read `.claude/team-roles/appendix/qa-conditional-acs.md` when the story carries 
   `story-1-6-<slug>.md` when the row `story-<N>-6` (`<N>` the review's sprint) names that file
   there, and in sprint 3 the row `story-3-3` names index 3. Only the sprint slot right after
   `story-` is stripped. On the no-run exemption claim, a story bound by its row alone is held
-  to the index from `--base` to frozen: it is refused when any version of the view from the base
+  to the index from the range's base to frozen: it is refused when any version of the view from the base
   up to the frozen sha keyed that file under another index. A re-key made in planning, before
-  the base, binds. `merge-review-shards.sh` STORY-BIND refuses any other
+  the base, binds. STORY-BIND in `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go` refuses any other
   story under that index. A story file whose slug opens with a digit (`4-1-qa-validation.md` and
   `story-4-1-903b-<slug>.md`) binds when the row `story-<N>-<...>` naming it declares it by `file:`,
   its key reads no other index of that name, and no other entry names a `story-4-1-*.md` file or is
@@ -455,7 +456,7 @@ Bash `timeout: 600000`, never with `run_in_background` and never in a poll loop.
 exceed 600 seconds is started with `run_in_background: true`, as
 `<cmd> > <log> 2>&1; echo "rc=$?" > <sentinel>` (`<log>` and `<sentinel>` absolute paths outside
 your worktree, `<epoch>` the `date +%s` you read just before starting it), and waited on with
-`AI_DLC_WAIT_BEAT_SECS=540 bash scripts/ai-dlc/wait-for-deliverable.sh --own-job --since <epoch>
+`AI_DLC_WAIT_BEAT_SECS=540 scripts/ai-dlc/go/ai-dlc round wait --own-job --since <epoch>
 --progress-path <log> <sentinel>` (no `--complete`, no `--dispatch`) at `timeout: 600000`,
 re-called until it prints `DELIVERED <sentinel>`; the job's output is then in `<log>`. You do not
 end your turn while a background job of yours is running. The `--complete` form is only for
@@ -516,7 +517,7 @@ The `Instances:` line is the `## Class Sweep (HARD GATE)` result: the defect cla
 
 In a SHARD, `NEEDS_REWORK` needs at least one finding under `### Critical` or `### Important`,
 and `PASS` carries none under `### Critical`: the merge refuses the shard otherwise. The VERDICT
-BACKING section of `merge-review-shards.sh`'s header owns the rule; a serial file is not checked
+BACKING section of `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go` owns the rule; a serial file is not checked
 for it.
 
 ## As a Shard
@@ -537,16 +538,16 @@ spelled any other way than the bare line is refused rather than dropped.
 Every shard, part or cross, also carries one
 column-0 `advisor:` line, `advisor: called` when an advisor call returned a
 result and `advisor: unavailable` when the tool was absent or every call errored
-or was rate-limited, as the SHARD GRAMMAR in `merge-review-shards.sh`'s header
+or was rate-limited, as the SHARD GRAMMAR in `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go`
 states. Write that line at your final rewrite, after the advisor call and before the
 mark, never with the header.
 A shard writes NO line that Check 1's grep matches.
 That rules out a `## Verdict` or `## Decision` heading, a `Verdict:` label or a
 `<word> verdict:` label such as `QA verdict: PASS`, and a bold label such as
 `**Verdict:** PASS`. Per-AC results go in the table, never on verdict lines. The
-SHARD GRAMMAR section of `merge-review-shards.sh`'s header defines all of this.
+SHARD GRAMMAR section of `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go` defines all of this.
 
-**Your verdict is advisory.** `merge-review-shards.sh --gate qa` recomputes the
+**Your verdict is advisory.** `scripts/ai-dlc/go/ai-dlc round merge review --gate qa` recomputes the
 QA verdict as the worst shard verdict and writes the validation file. A part
 shard and the cross shard make no closing write; the closing writer makes those,
 after gate 3. Dispatched `shard: 1/1 <story-index>`, you are the whole
@@ -556,7 +557,7 @@ shard carries, also written at the final rewrite, and one column-0 `reviewed-sha
 When your brief carries `route: record-only`, you are a routed seat: run the
 canonical honest-green run, read the validator output and every open carried
 finding, and skip the mutation and null-impl replays. Before you return, run
-`<lead engine>/merge-review-shards.sh --check-serial <validation file> --gate qa`
+`<lead engine>/go/ai-dlc round merge check-serial <validation file> --gate qa`
 from the lead checkout's `scripts/ai-dlc` path your brief carries, adding
 `--story <story file> --range <base> <go-signal sha>` (the base gate 1 used, on
 every pass; a later sha is refused) when your record claims the

@@ -55,7 +55,7 @@ An imperative to delete primes deletion; put the boundary on the line that carri
 
 ## Render safety-critical output; do not let a model retype it
 
-Render it into a generated region and byte-compare with a `--check` mode at the gate.
+Render it into a generated region and byte-compare it with a check at the gate.
 
 ## Never ship a check that wedges live work or errors on correct data
 

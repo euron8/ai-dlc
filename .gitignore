@@ -43,7 +43,7 @@ _bmad-output/
 # Every other path under `.claude/` stays ignored, which is what preserves the property
 # the comment above protects: anything a hook writes here that is neither a rule file
 # nor a hand definition cannot be committed. Bound mechanically by arm A1 of
-# `scripts/validate-claude-rules.sh`.
+# `ai-dlc-release check rulebook-joins`.
 .claude/*
 !.claude/rules/
 .claude/rules/**

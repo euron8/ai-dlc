@@ -25,7 +25,7 @@ spelled as `retro.md` 4a "Falsifier line (optional)" states.
 
 ## Resume
 
-After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step carry-over-evaluation.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step carry-over-evaluation.md#<value> 'Pipeline Position'` to the `scripts/ai-dlc/go/ai-dlc snapshot update` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
 
 | sub_step | Section | Next action |
 |---|---|---|
@@ -44,7 +44,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 
 ## EXECUTION SEQUENCE
 
-Before anything else in this step, run `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file carry-over-evaluation.md 'Pipeline Position'`.
+Before anything else in this step, run `scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file carry-over-evaluation.md 'Pipeline Position'`.
 
 ### 0. Exploration dispatch (Rule 24)
 
@@ -58,10 +58,10 @@ Context, resolved at `route-fresh-start.md` Step 6 — never the unstamped path,
 would destroy the prior sprint's evaluation), returning
 only `{artifact_path, summary, gaps}` (gaps travel in the `## Gaps` section of the artifact; the return may still carry them). Then resume at section 3.
 **Join the analyst on its COMPLETION, and section 3's party seats on their DELIVERABLES** — the analyst's artifact
-with one `scripts/ai-dlc/wait-for-deliverable.sh <path>` call, which reports only that the file exists, so no seat is dispatched
+with one `scripts/ai-dlc/go/ai-dlc round wait <path>` call, which reports only that the file exists, so no seat is dispatched
 until the analyst's Agent completion notification has also arrived (the artifact carries no `seat-complete:` line, and its first write is a half-written draft); each wave of seat files
-with one `scripts/ai-dlc/wait-for-deliverable.sh --complete <path> [<path> ...]` call, because a
-seat writes early and is finished only at its `seat-complete:` line (appended by `--mark`), all `run_in_background: true` (`_gate-procedures.md`, "Bounded-join beat"). A hand-rolled
+with one `scripts/ai-dlc/go/ai-dlc round wait --complete <path> [<path> ...]` call, because a
+seat writes early and is finished only at its `seat-complete:` line (appended by `round mark`), all `run_in_background: true` (`_gate-procedures.md`, "Bounded-join beat"). A hand-rolled
 `until`/`sleep` wait is a Rule 29 Check A violation; gate Check 25 counts it.
 The analyst evaluates ONLY the items in the operator-confirmed scope (`scope_confirmed` and
 `scope_confirmed_cite` in the snapshot). Every other OPEN item stays in `carry-over-backlog.md` untouched; the
@@ -90,7 +90,7 @@ forbidden.
 
 ### 1b. Post-Merge Trunk Audit
 
-Run `scripts/ai-dlc/validate-cycle-commits.sh --audit-trunk`. It walks
+Run `scripts/ai-dlc/go/ai-dlc check trunk-commits`. It walks
 every commit that reached the trunk since the watermark, resolves each
 to a class declared in the file `layer-contract.yaml` declares as
 `consumer_pr_class_file:`, and re-runs that class's validators against
@@ -160,7 +160,7 @@ notes embedded in the sprint retro rather than carried as standalone
 exercise stories.
 
 **Operator source of a held, deferred or operator-labelled item.** For every item taken into the confirmed scope,
-whatever sprint wrote its label, run `scripts/ai-dlc/label-source-check.sh --items <the in-scope item ids, comma-separated> --sprint <N>`.
+whatever sprint wrote its label, run `scripts/ai-dlc/go/ai-dlc retro label-sources --items <the in-scope item ids, comma-separated> --sprint <N>`.
 It exits 0 whatever it finds and nothing waits on it. When it prints a `DECISION to surface` block, put the listed items as ONE
 pending decision with the recommendation "keep it as labelled" (SKILL.md Rule 11(a)), proceed on that recommendation, and when
 the operator answers write the `operator source:` record the block names onto each listed item. Touch no item the sprint did
@@ -170,7 +170,7 @@ not take into scope.
 
 PM, Architect, Dev, TEA evaluate every item. The evaluation is one document, so the
 round is sharded per `_gate-procedures.md`, "Validation cycle" item 1 (Rule 28, "Split dispatch":
-seats x sections axis, serial exception 4 when `partition-document.sh --map` reports it SERIAL).
+seats x sections axis, serial exception 4 when `part map` reports it SERIAL).
 A sharded round is that item's per-seat role-bound `Agent` spawns, never the Skill; a SERIAL
 answer is an unsharded round, run as `/bmad-party-mode --mode subagent --non-interactive`
 with the seats bound via the **Rule 20 role-manifest preamble** to their `.claude/team-roles/<role>.md`.
@@ -195,7 +195,7 @@ floor, not a target, and Party Mode dispatches per §3.
 
 - **Review passes:** `_gate-procedures.md`, "Adversarial review dispatch" — ai-dlc-native,
   no Skill. The evaluation is one document. Pass 1 is sharded by section, or is one adversary
-  when `partition-document.sh --map` reports the evaluation SERIAL (Rule 28, "Split dispatch":
+  when `part map` reports the evaluation SERIAL (Rule 28, "Split dispatch":
   sections axis, serial exception 4); that procedure's "Shard a single document" owns the split.
   Passes 2 and 3 are each one adversary with no shard split and no cross agent ("Pass 2 is ONE
   final adversary pass", below).
@@ -220,7 +220,7 @@ repair dispatch, and Check 24's scope list omitted the step. So the cycle ran wi
 repairing its own artifact (the most context-saturated agent, which is the exact failure the
 remediator role was created to end), and no gate ever read the verdict. An unbounded
 convergence loop adjudicated by nobody reads exactly like a loop that converged. The scope
-list is DERIVED, never hand-maintained — see I11 in `validate-enforcement-map.sh`.
+list is DERIVED, never hand-maintained.
 *Removed when:* Rule 8 stops binding this step.
 
 **Minimum mechanism (Rule 26(c)).** Each round is kept on a catch no other round raised and whose
@@ -260,22 +260,22 @@ round (the party repair's before elicitation, the previous pass's repair before 
 form Rule 11(a) gives it, after the dispatch that
 `rule-bodies/rule-11.md` "Operator decisions: dispatch, then ask (Rule 11(a))" names; it is never held for the gate. An
 answer to a question asked mid-series is folded by this paragraph before the next round. An answer recorded after the
-repair that precedes a round was dispatched goes into that round's focus file (`--focus`, which `gen-round-briefs.sh`
-copies verbatim into every brief) as an answered-decision list, one line per decision with its id, the answer and the
+repair that precedes a round was dispatched goes into that round's focus file (`--focus`, which `round brief adversary` and `round brief party`
+copy verbatim into every brief) as an answered-decision list, one line per decision with its id, the answer and the
 cite of the operator's reply, so that round does not report it open; the repair that follows that round writes it into
 the section 2 entry.
 
 **Pass 2 is ONE final adversary pass, no shards.** Pass 1 is the sharded pass of `_gate-procedures.md`, "Adversarial review
 dispatch". Commit the analyst draft the moment its join completes and keep that sha as `<draft_sha>`. After pass 1's repair
-is written and Check 24's `P1J` arm (`validate-adversarial-convergence.sh`) holds, dispatch one adversary, with no shard
+is written and Check 24's `P1J` arm (`round converge`) holds, dispatch one adversary, with no shard
 split and no cross agent, that writes `s<N>/coe-adversarial-p2.md` itself. Its reading list is
-`scripts/ai-dlc/partition-document.sh --map --scope-ref <draft_sha> _bmad-output/planning-artifacts/s<N>/carry-over-evaluation.md`:
+`scripts/ai-dlc/go/ai-dlc part map --scope-ref <draft_sha> _bmad-output/planning-artifacts/s<N>/carry-over-evaluation.md`:
 the parts holding lines the document changed since the draft, which the adversary reads first and in full; it may read
 anything else it needs. A pass 2 that is not `EXIT_CONDITION_MET` is repaired by the remediator and judged by the same
 series rule as any pass. Commit the document pass 2 reviews before its repair is written and keep that sha as
 `<p2_sha>`. Pass 3 (capped, arm M) is, like pass 2, one adversary with no shard split and no cross agent, that writes
 `s<N>/coe-adversarial-p3.md` itself. Its reading list is
-`scripts/ai-dlc/partition-document.sh --map --scope-ref <p2_sha> _bmad-output/planning-artifacts/s<N>/carry-over-evaluation.md`:
+`scripts/ai-dlc/go/ai-dlc part map --scope-ref <p2_sha> _bmad-output/planning-artifacts/s<N>/carry-over-evaluation.md`:
 the parts holding lines pass 2's repair changed, which the adversary reads first and in full; it may read anything else
 it needs. Every pass-1 CRITICAL and MAJOR must be named by a `source:` token of
 pass 1's repair record (`coe-repair-p1.md`); arm `P1J` refuses an unnamed one.
@@ -285,7 +285,7 @@ record before Check 24 (`_gate-procedures.md`, "Every MAJOR the terminal MET pas
 by a repair, a deferral to requirements, or another pass.
 
 Before you stamp pass 2 or pass 3, or any pass one adversary wrote itself because the map reports the document SERIAL, run
-`scripts/ai-dlc/merge-adversarial-shards.sh --check-keys <pass file>`: stamp it on `KEYS-OK` or `KEYS-SKIP`; on `REFUSED`, have the
+`scripts/ai-dlc/go/ai-dlc round merge check-keys <pass file>`: stamp it on `KEYS-OK` or `KEYS-SKIP`; on `REFUSED`, have the
 adversary apply the remedy the refusal prints and run the check again.
 
 ### 4. Deferral Handling
@@ -389,9 +389,9 @@ The stories-test-strategy step will:
 - Create stories from the updated planning artifacts
 - Run the full validation cycle on stories
 
-**Escalation vocabulary check, the step's last action before the gate.** Run `bash scripts/ai-dlc/verdict.sh
-validate-escalation-status-vocabulary docs/escalations/pending.md`; the required result is a `PASS` line and
-exit 0. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated
+**Escalation vocabulary check, the step's last action before the gate.** Run
+`scripts/ai-dlc/go/ai-dlc gate verdict check escalation-status docs/escalations/pending.md`; the required result is exit 0 with the line
+`PASS  check escalation-status`, or `SKIP  check escalation-status  reason=empty`, which it prints when the file is absent or blank. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated
 entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before the
 gate.
 

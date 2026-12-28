@@ -24,14 +24,14 @@ budget (`steering_budget`, default **120 seconds**).
 no parameters and cannot be backgrounded, and a call routinely runs past the budget. Rule 32
 names the touchpoints where you make it; at R and P you arm every beat an outstanding join
 requires, in the same turn, before the call, and the other touchpoints sit where no join is
-outstanding. `validate-steering-budget.sh` reads the call and exempts EVERY advisor call by
+outstanding. `scripts/ai-dlc/go/ai-dlc steering audit` reads the call and exempts EVERY advisor call by
 name from Check A, wherever it occurs; confining the call to Rule 32's touchpoints is Rule
 32's text alone, and no check enforces it. Every other server-side tool is still charged.
 A `Yield` is the harness's idle wait: it ends the moment anything arrives, an operator's
-queued message included, and `validate-steering-budget.sh` exempts it by name from Check A.
+queued message included, and `scripts/ai-dlc/go/ai-dlc steering audit` exempts it by name from Check A.
 
 **A hook's own safety-net hold is not charged.** When a PreToolUse gate holds a call on its
-own safety net waiting for that call's transcript line, `validate-steering-budget.sh` charges
+own safety net waiting for that call's transcript line, `scripts/ai-dlc/go/ai-dlc steering audit` charges
 every foreground call of that message only for the time it blocks after the longest such
 hold. Time past the hold is charged as usual.
 
@@ -48,7 +48,7 @@ foreground beat.
 `Agent` returns an **`agent_id`** (`<name>@session-<id>`). `TaskOutput` joins a
 **`task_id`**, which only `TaskCreate` produces. **`TaskOutput` cannot join an
 `Agent` spawn.** Handed an `agent_id` it returns `No task found with ID: ...` and
-you have burned a call and learned nothing. `validate-steering-budget.sh` Check D
+you have burned a call and learned nothing. `scripts/ai-dlc/go/ai-dlc steering audit` Check D
 flags it.
 
 So:
@@ -77,7 +77,7 @@ What this does NOT change:
   is a bounded WAIT; you conduct it by arming a backgrounded wait-beat and then
   ending your turn. When that beat exits -- on delivery, or at its budget -- the
   harness re-invokes you, so the yield is never a stall. The Stop hook
-  (`ai-dlc-continue.sh` Check 2b) lets your turn end for exactly as long as a
+  (the `continue` check of `.claude/hooks/ai-dlc-hook.sh`) lets your turn end for exactly as long as a
   live beat is sleeping. **The one hard invariant: never end your turn on an
   outstanding join without a live backgrounded beat armed** -- that, not the
   yield itself, is what would trade a queued prompt for a dead pipeline.
@@ -98,18 +98,20 @@ no armed one (only a queued event notification, briefly); never arm one on a
 backgrounded `Bash` task, whose completion notification already re-invokes you.
 
 A backgrounded `Bash` task counts toward letting your turn end only when its
-command runs a self-terminating engine program in the `bounded_cmd` set of
-`ai-dlc-continue.sh`; that program starts the command or follows `cd <dir> &&`,
+command runs work that the `continue` check of
+`.claude/hooks/ai-dlc-hook.sh` counts as bounded: a `git push`, any
+`ai-dlc-update` command, or an `ai-dlc` verb in that check's set. That work
+starts the command or follows `cd <dir> &&`,
 `;` or a `VAR=` prefix (never inside `{ }` or a loop, nor after `do` or `then`);
-no `until` or `while` watcher opens a command; and the task is under an hour
-old.
+no `until` or `while` loop stands anywhere in the command; and the task is under
+an hour old.
 
 Any other long command -- outside that set, or expected to run past an hour --
 is joined by an `--own-job` beat. In one turn, before ending it, arm the beat
 FIRST, then launch the command:
 
     Bash(run_in_background: true):
-      touch <log> && scripts/ai-dlc/wait-for-deliverable.sh <rc-path> --own-job --progress-path <log>
+      touch <log> && scripts/ai-dlc/go/ai-dlc round wait <rc-path> --own-job --progress-path <log>
     Bash(run_in_background: true):
       <command> > <log> 2>&1; echo $? > <rc-path>
 
@@ -141,13 +143,13 @@ sub-skill, Rule 20(i), so the lead holds no handle whatsoever). Both deliver by
 file write (Rule 20, "File-write deliverable"), so the file IS the handle, waited
 on in beats:
 
-**Do not retype the loop. Call the script -- and pass the WHOLE WAVE to ONE call,
+**Do not retype the loop. Call the verb -- and pass the WHOLE WAVE to ONE call,
 `run_in_background: true`:** This is the bare beat. A teammate's markdown result file takes
 the `--complete` beat when its dispatch's spawn-ledger row carries `"mark":"rendered"`, and its
-brief closes with the `--mark` line; `steps/_gate-procedures.md`, "Bounded-join beat" renders both.
+brief closes with the `scripts/ai-dlc/go/ai-dlc round mark` line; `steps/_gate-procedures.md`, "Bounded-join beat" renders both.
 
     Bash(run_in_background: true):
-      scripts/ai-dlc/wait-for-deliverable.sh <path> [<path>...]
+      scripts/ai-dlc/go/ai-dlc round wait <path> [<path>...]
 
     exit 0 -- BEAT COMPLETE. This call WAS the beat. READ THE OUTPUT:
               `DELIVERED <path>` lines are yours to consume; `WAITING
@@ -182,28 +184,30 @@ brief closes with the `--mark` line; `steps/_gate-procedures.md`, "Bounded-join 
               `DISPATCH FINISHED agent-<id>` (under `--complete-repair
               --dispatch`) means the dispatched agent completed and the record
               has no `repair-complete: serial ` line: read the record, then
-              resume THAT agent by id with its `--mark-repair <record> <pass>`
+              resume THAT agent by id with its `scripts/ai-dlc/go/ai-dlc round mark --repair <record> <pass>`
               line; if the lead or another writer is sealing the record, beat
               again. The first beat that sees the agent FINISHED ends early and
               is refunded, and says so with its "This beat ended early on that
-              report" line; later beats and `--status` still print the block.
-              The `--complete` WARN "the dispatch guard recorded a `--mark`
-              (seat-complete:) invocation on <T> in agent-<id>'s brief" means a serial repair
-              record was briefed with `--mark`: join it with `--complete-repair
+              report" line; later beats and `scripts/ai-dlc/go/ai-dlc round wait-status` still print the block.
+              The `--complete` WARN "the brief of agent-<id> closes <path>, a
+              serial repair record, with a seat's mark" means a serial repair
+              record was briefed with `round mark`: join it with `--complete-repair
               --dispatch`, and brief a serial or unsharded remediator with
-              `--mark-repair`, never `--mark`.
-    exit 64 -- REFUSED. The call was malformed and NO beat ran, so the join
-              is NOT armed: read its `FAIL:` line, correct the call, and
-              arm again. It is never non-delivery and never waiting.
+              `round mark --repair`, never `round mark`.
+    exit 2 -- REFUSED. Read what it prints on standard error.
+              "this call armed no join": NO beat ran; correct what the line names (a
+              malformed call, or counts that cannot be kept) and arm again. "joins stay armed": the beat count could not be
+              kept; make the named file writable and wait again as the line says.
+              It is never non-delivery and never waiting.
 
 **One Bash call, one beat -- however many deliverables.** All paths poll inside
 the same beat. Never chain beats (`wait a.md; wait b.md`) into one `Bash` call:
 two beats is two budgets, the call overruns, and the harness backgrounds it --
-Check A starvation committed by the caller instead of by the loop. The script
-refuses to start a second beat in one call; the right shape is one call carrying
-every path.
+Check A starvation committed by the caller instead of by the loop. A second
+wait in one call does not sleep and charges no beat: it reports and returns at
+once. The right shape is one call carrying every path.
 
-It enforces both bounds so you do not have to hold them:
+The verb enforces both bounds so you do not have to hold them:
 
 - A beat is ONE `Bash` call, run in the background (`run_in_background: true`),
   that returns within the **beat quantum** (`AI_DLC_WAIT_BEAT_SECS`, default
@@ -226,21 +230,21 @@ It enforces both bounds so you do not have to hold them:
   once, then HARD_BLOCK. A `--complete` path reported `UNFINISHED` (present, not
   closed by its `seat-complete:` line, or changed since its `sha=`) or `UNSETTLED`
   (closed with no `sha=`, still changing) is
-  not absent: read it first. The wait never runs forever. The script counts the
+  not absent: read it first. The wait never runs forever. The verb counts the
   beats in a sidecar keyed by the deliverable, so the sequence terminates
   whether or not you remember it.
-- **An exhausted clock is not evidence of death.** On a BARE beat only (the script
+- **An exhausted clock is not evidence of death.** On a BARE beat only (the verb
   refuses `--progress-path` beside `--complete`), pass `--progress-path <the
   teammate's worktree>` and a beat that would declare non-delivery instead
   EXTENDS the sequence by one beat while files under that path keep changing,
   printing `PROGRESS`. Grants are capped at `max_wait_beats` too, so the wait
-  still ends. Never point it at `_bmad-output` -- the script refuses, because it
+  still ends. Never point it at `_bmad-output` -- the verb refuses, because it
   writes there itself and progress would then always be true.
 
-**Minimum mechanism (Rule 26(c)) -- `wait-for-deliverable.sh`.** Failure caught:
+**Minimum mechanism (Rule 26(c)):** `scripts/ai-dlc/go/ai-dlc round wait`. Failure caught:
 (i) a hand-typed wait, in the foreground, that outlasts the steering budget and
 gags the operator (Check A); and (ii) a hand-typed wait with no sequence bound,
-which advances nothing forever (Check C). The script can commit neither -- the
+which advances nothing forever (Check C). The verb can commit neither -- the
 beat is clamped inside the quantum (the `--complete-repair --dispatch` exception
 polls on only while its agent's transcript advances, one counted beat per
 quantum), and beats are counted in a sidecar so exhaustion declares Rule 20
@@ -258,7 +262,7 @@ sequence advances nothing forever. An unbounded wait is a hang, not a gag.
 **The loop goes in the beat count, never inside the call.** The
 `--complete-repair --dispatch` exception keeps that bound: each quantum it polls
 on inside one call is charged to the beat count. (Now that the beat
-is backgrounded, `validate-steering-budget.sh` Check C sees fewer *foreground*
+is backgrounded, `scripts/ai-dlc/go/ai-dlc steering audit` Check C sees fewer *foreground*
 wait-shaped calls; the sequence bound lives in the sidecar counter, where it
 already did. Do not read a quiet Check C as "leads stopped over-waiting.")
 
@@ -275,7 +279,7 @@ frontmatter `name:` is Explore under `.claude/agents/` or
 Edit, Write or NotebookEdit, so it adds nothing the lead's allowed Bash
 lacks; it is not read-only. `ops` stays denied: it writes a repair record. Read
 the message, respond in text, then classify: resume intent -> run
-`bash scripts/ai-dlc/handoff-run.sh clear-pause` as its own Bash call, with
+`scripts/ai-dlc/go/ai-dlc session clear-pause` as its own Bash call, with
 nothing chained before or after it; it must exit 0 before anything advances (a
 denied call runs none of its parts), and re-read the step file (Rule 22);
 question or correction -> answer it and leave the flag set; the operator is
@@ -297,5 +301,5 @@ season of retros shows leads re-dispatch on exhaustion without it; retire the
 whole rule when the harness bounds foreground tool-call duration itself, or
 delivers queued input mid-call.
 
-Enforcement: `scripts/ai-dlc/validate-steering-budget.sh` (Checks A, B, C, D) and
-`.claude/hooks/ai-dlc-acknowledge.sh` (runtime deny).
+Enforcement: `scripts/ai-dlc/go/ai-dlc steering audit` (Checks A, B, C, D) and
+the `acknowledge` check of `.claude/hooks/ai-dlc-hook.sh` (runtime deny).

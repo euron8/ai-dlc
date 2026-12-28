@@ -1,9 +1,0 @@
-# The package under test, as one directory row: every module and every test in it is run, and a file added to it
-# is run and keyed with no line here. The one whole-directory row scripts/invalidation-guard.sh accepts as new (r3).
-core/scripts/ai_dlc/
-# The helper that starts it, sourced here and copied beside the throwaway wrappers.
-core/scripts/py-exec.sh
-core/fixtures/lib/preamble.sh
-core/fixtures/lib/report.sh
-core/fixtures/lib/layout.sh
-core/fixtures/lib/py-home.sh

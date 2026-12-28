@@ -1,9 +1,0 @@
-# label-source-check's starts of core/scripts/label-source-check.sh (BL-879 grammar). Every other drive is in process:
-# run.sh loads the script once and asks lsc_main through inproc_run. One cli cell, the NOCHANGE world, started as
-# FXCELL=cli-nochange bash and compared byte for byte with the in-process call on the same world.
-cli core/scripts/label-source-check.sh cli-nochange
-# standing-rulings.sh is asked in process (sr_ip: srul_main through inproc_run); its two outcomes keep one program start
-# each, started as FXCELL=<id> bash and compared byte for byte with the in-process call: `grammar` on world G (exit 0)
-# and `check` on the two-row record (exit 1).
-cli core/scripts/standing-rulings.sh cli-sr-grammar
-cli core/scripts/standing-rulings.sh cli-sr-check

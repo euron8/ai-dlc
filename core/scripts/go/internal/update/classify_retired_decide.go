@@ -200,16 +200,23 @@ func classifyTestsOf(paths []string) (all, marked classifyRetiredSet) {
 	return all, marked
 }
 
+// classifyTestRetire takes a test away through git, which stops at an edit that is not committed.
+func classifyTestRetire(at string) string {
+	return "Core does not remove it, the file is yours, and whether you changed it is not looked at here. Retire it: `git --literal-pathspecs rm -r -- " + nextQuote(at) +
+		"`, which stops when it holds an edit that is not committed. A file in it that git does not track stays, and so does this row until the directory is gone: look at each such file, then move or delete it yourself. " +
+		"When git says that it did not match any files, git tracks none of it."
+}
+
 func classifyTestMarked(at string) ClassifyFinding {
 	return ClassifyFinding{Status: ClassifyRetiredTest, Path: at, Detail: "core marked this test .dist-only: no install and no pull writes it any more, " +
-		"and this copy is as the last release that shipped it left it. Core does not remove it, the file is yours. Retire it: rm -rf " +
-		nextQuote(at) + ". If you made it a test of your own, rename the directory, so that it does not carry a core test's name."}
+		"and this copy came with a release that still did. " +
+		classifyTestRetire(at) + " If you made it a test of your own, rename the directory, so that it does not carry a core test's name."}
 }
 
 func classifyTestDeleted(at, last, theirs string) ClassifyFinding {
 	return ClassifyFinding{Status: ClassifyRetiredTest, Path: at, Detail: "core DELETED this test: the last commit that touched it is " + last +
-		", and it is not in " + theirs + ". This copy is still here. Core does not remove it, the file is yours. Retire it: rm -rf " +
-		nextQuote(at) + ". If you made it a test of your own, rename the directory, so that it does not carry a core test's name."}
+		", and it is not in " + theirs + ". This copy is still here. " +
+		classifyTestRetire(at) + " If you made it a test of your own, rename the directory, so that it does not carry a core test's name."}
 }
 
 func classifyTestsChangeover(root, commit string, names []string) (ClassifyFinding, string) {

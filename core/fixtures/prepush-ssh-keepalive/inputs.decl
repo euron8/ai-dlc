@@ -1,8 +1,0 @@
-!.githooks/pre-push
-core/fixtures/lib/preamble.sh
-!core/git-hooks/pre-push
-core/scripts/hermetic-run.sh
-core/fixtures/lib/report.sh
-core/fixtures/lib/inproc.sh
-core/fixtures/lib/mutant.sh
-core/fixtures/lib/hook-drive.sh

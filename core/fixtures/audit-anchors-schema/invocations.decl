@@ -1,7 +1,0 @@
-# Measured by a counted run through core/scripts/hermetic-run.sh (the judge's own J3 output). The subject's 3 starts are
-# the 3 cli cells of cells.decl; every other drive is in process, and the inproc row counts the fx_inproc passes (one per
-# inproc_run call of vaa_main: 27 assertion drives plus the 3 in-process sides of the cli cells). `*` is run.sh, seed.sh
-# and the 3 cli starts.
-5 *
-3 core/scripts/validate-audit-anchors.sh
-31 inproc:core/scripts/validate-audit-anchors.sh

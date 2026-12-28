@@ -6,7 +6,7 @@ and `repair_introduced_keys:` (`<shard>#<id>`) into the pass header. You never w
 fields and never label a finding repair-introduced; grade and report every MAJOR on the
 ladder above, and stamp your own verdict from the three bullets above on your own counts. The gate's blocking MAJOR count is
 `findings_major - max(findings_major_underived, findings_major_repair_introduced)`, declared
-in `validate-adversarial-convergence.sh`. A CRITICAL always blocks, whatever text it cites. A
+in `scripts/ai-dlc/go/ai-dlc round converge`. A CRITICAL always blocks, whatever text it cites. A
 repair-introduced MAJOR is still owed a repair: its key closes only as `repaired`, never as
 `DEFERRED`.
 
@@ -26,7 +26,7 @@ of your own count, not a second opinion about it.
 
 Pass 1 reviews the artifact. **Pass 2 and beyond review what the previous pass
 changed** — the repair is the artifact under review, including when your shard is one of
-a full-width map (`merge-adversarial-shards.sh --derived-map` prints a `full width:` reason when it does not narrow).
+a full-width map (`scripts/ai-dlc/go/ai-dlc round merge map --derived` prints a `full width:` reason when it does not narrow).
 In a stories (files-mode) pass, a shard whose story is unchanged since the previous pass reviews
 the WHOLE story, not only the repair. You MUST:
 

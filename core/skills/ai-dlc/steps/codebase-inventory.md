@@ -12,7 +12,7 @@ planning artifacts are missing. Inventory what exists before backfilling.
 
 ## EXECUTION SEQUENCE
 
-**Step entry.** Before anything else in this step, run `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file codebase-inventory.md 'Pipeline Position'`, so a resume or a compaction names this step.
+**Step entry.** Before anything else in this step, run `scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file codebase-inventory.md 'Pipeline Position'`, so a resume or a compaction names this step.
 
 ### 0. Exploration dispatch (Rule 24)
 

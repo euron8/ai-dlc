@@ -37,7 +37,7 @@ type applyKit struct {
 	from, now classifyFiles
 }
 
-func newApplyKit(t *testing.T) *applyKit {
+func newApplyKit(t *testing.T, opts ...basetest.Option) *applyKit {
 	t.Helper()
 	list, err := os.ReadFile("../../../../skills/ai-dlc/core-manifest.md")
 	must(t, err)
@@ -60,7 +60,7 @@ func newApplyKit(t *testing.T) *applyKit {
 		"core/skills/ai-dlc/steps/plain.md": "plain 2\n",
 		"core/skills/ai-dlc/steps/new.md":   "new\n## 7. A gate\n",
 	}
-	k.w, _, k.r = classifyPair(t, k.from, theirs, nil)
+	k.w, _, k.r = classifyPair(t, k.from, theirs, nil, opts...)
 	k.now = classifyFiles{}
 	for _, side := range []classifyFiles{k.from, theirs} {
 		for name, text := range side {
@@ -182,7 +182,7 @@ func TestApplyFinish(t *testing.T) {
 		{name: "a marker of an older engine", change: func(t *testing.T) { k.mark(t, func(m *applyMarker) { m.Classify.State = applyMarkerUnrecorded }) }, outcome: ApplyFinished, codes: append([]string{"finish-classify-unrecorded"}, done...)},
 		{name: "a program that may not be run", change: func(t *testing.T) { must(t, os.Chmod(filepath.Join(k.w.Root, applyKitProgram), 0o755)) }, outcome: ApplyWithheld, codes: []string{"finish-unapplied"}, says: "chmod -x " + applyKitProgram},
 		{name: "one that no pull brings", change: func(t *testing.T) { must(t, os.Chmod(filepath.Join(k.w.Root, ".claude/hooks/ai-dlc-h.sh"), 0o755)) }, outcome: ApplyWithheld, codes: []string{"finish-exec-owed"}, says: "chmod -x .claude/hooks/ai-dlc-h.sh"},
-		{name: "a skill added to core's list", change: func(t *testing.T) { put(t, k.w.Root, schema, applyKitSkills("core", "mine")) }, outcome: ApplyWithheld, codes: []string{"finish-refile-owed"}, says: "mine. Run"},
+		{name: "a skill added to core's list", change: func(t *testing.T) { put(t, k.w.Root, schema, applyKitSkills("core", "mine")) }, outcome: ApplyWithheld, codes: []string{"finish-refile-owed"}, says: "mine. Add each"},
 		{name: "and to the project's own, in another form", change: func(t *testing.T) {
 			put(t, k.w.Root, schema, applyKitSkills("core", "mine"))
 			put(t, k.w.Root, applySkillsRel, "[ \"\\u006dine\" ]\n")

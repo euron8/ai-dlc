@@ -41,6 +41,9 @@ type pullDelivery struct {
 	record  pullCommitRecord // of the last commit that is not known to be whole and settled
 	hooked  pullHooked       // what a commit hook of the project added to the commit; no Paths, nothing
 	settled []string         // notes of an index an earlier run left
+	unsure  []string         // notes of what the tree cannot tell of an update without records
+	modes   []pullNotIn      // core files that are on disk in another mode than the release's
+	made    []string         // files made from a template that such an update changes
 	remote  bool             // there is an origin
 	open    pullPR           // the branch's pull request, Number "" for none
 	cut     string           // the branch it goes into when none is open, "" for not known
@@ -117,12 +120,15 @@ func (d *pullDelivery) ready() (err error) {
 	if !strings.HasPrefix(d.branch, pullBranchPrefix) {
 		return pullNo("deliver-not-on-update-branch", "the project is on %s, and an update is delivered from its own %s* branch alone. Nothing was written.", pullBranchSaid(d.branch), pullBranchPrefix)
 	}
+	if err := d.midway(); err != nil { // before a finish is named: that would record what the merge has left in the user's files
+		return err
+	}
 	unfinished, err := record.StatefileApplying(w)
 	if err != nil {
 		return pullUnknown("deliver-marker", err)
 	}
 	if unfinished {
-		return pullNo("deliver-pull-unfinished", "this pull has not finished: %s comes first. Nothing was written.", NextStep(PullFinishVerb, d.pair.from, d.pair.theirs)+applyCarriedHint)
+		return pullNo("deliver-pull-unfinished", "this pull has not finished: %s comes first. Nothing was written.", applyRun(PullFinishVerb, d.pair.from, d.pair.theirs)+applyCarriedHint)
 	}
 	if d.kept, err = pullKeptRead(w, d.GitDir); err != nil {
 		return pullUnknown("deliver-records", err)
@@ -134,6 +140,9 @@ func (d *pullDelivery) ready() (err error) {
 		return err
 	}
 	if err := d.notOurs(); err != nil {
+		return err
+	}
+	if err := d.unproven(); err != nil {
 		return err
 	}
 	if err := d.settle(); err != nil {
@@ -153,6 +162,9 @@ func (d *pullDelivery) ready() (err error) {
 		return err
 	}
 	if err := d.splitNames(g); err != nil {
+		return err
+	}
+	if err := d.foreign(g); err != nil {
 		return err
 	}
 	note, err := pullWritesCheck(d.Proj, g, d.kept, d.pair, "deliver", pullDeliverAgain(d.pair, d.ask.Whole), d.ask.Whole...)
@@ -193,13 +205,13 @@ func (d *pullDelivery) notOurs() error {
 	case others:
 		return pullNo("deliver-pull-unfinished", "the update to %s, whose files are recorded here, is not delivered, and this command names another release. Nothing was written. End that one first (%s).", on, pullFinishThat(d.Proj, on))
 	case head.Commit.Value != "" && !head.names(d.pair.from): // an apply here could take the project back a release
-		return pullNo("deliver-not-applied", "the project's commit is at %s, and this command is of an update from %s: it is not the update under way here. Nothing was written. If that release came after this one, nothing is left to do for this one. %s tells what the project is owed.", base.ShownName(head.Commit.Value), d.pair.from, NextStep(PullResolveVerb))
+		return pullNo("deliver-not-applied", "the project's commit is at %s, and this command is of an update from %s: it is not the update under way here. Nothing was written. If that release came after this one, nothing is left to do for this one. %s tells what the project is owed.", base.ShownName(head.Commit.Value), d.pair.from, applyRun(PullResolveVerb))
 	}
 	back := "Run"
 	if named { // by a finish without its apply; an apply refuses beside such a stamp
 		back = "The stamp names it all the same: put the stamp back (`git checkout HEAD -- " + StampRel + "`), then run"
 	}
-	return pullNo("deliver-not-applied", "no apply of this release has begun to write in this project, so nothing here is its own. Nothing was written. %s %s first.", back, NextStep(PullApplyVerb, d.pair.from, theirs))
+	return pullNo("deliver-not-applied", "no apply of this release has begun to write in this project, so nothing here is its own. Nothing was written. %s %s first.", back, applyRun(PullApplyVerb, d.pair.from, theirs))
 }
 
 // applied is false where the records show that no apply of this release has begun: the writes on record are of another one, or this one's
@@ -397,7 +409,7 @@ func (d *pullDelivery) leftNotes(g pullGathered) (notes []string, err error) {
 		}
 	}
 	if len(agents) > 0 {
-		notes = append(notes, pullAgentsNote(agents))
+		notes = append(notes, pullAgentsNote(agents, pullDeliverAgain(d.pair, d.ask.Whole, agents...)))
 	}
 	if was := g.Selected.WasIgnored; len(was) > 0 {
 		if err := list("deliver.ignored", was); err != nil {

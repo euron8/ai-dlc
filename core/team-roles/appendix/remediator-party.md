@@ -7,5 +7,5 @@
 party round's seat findings (`_bmad-output/party-mode/s<N>/<step>-<seat>-<ordinal>.md`), every
 entry carries a `source:` line with one `<seat-file>#<finding-id>` token per seat finding the
 edit applies, the id being the first token of that finding's `##` heading. Finding ids collide
-across seats, so the file is never dropped. `join-remediator-shards.sh` refuses an entry with no
+across seats, so the file is never dropped. `scripts/ai-dlc/go/ai-dlc round join` refuses an entry with no
 `source:` and a token that resolves to no finding of that seat file.

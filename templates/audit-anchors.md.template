@@ -1,4 +1,4 @@
-<!-- BEGIN GENERATED: audit-anchors-schema — source: schemas/audit-anchors.json; rendered by scripts/ai-dlc/validate-audit-anchors.sh --render; do not edit by hand -->
+<!-- BEGIN GENERATED: audit-anchors-schema — source: schemas/audit-anchors.json; rendered by scripts/ai-dlc/go/ai-dlc check audit-render; do not edit by hand -->
 # Audit Anchors
 
 Append-only YAML list of per-sprint retro-PR merge SHAs. Producer: `retro.md`
@@ -6,18 +6,18 @@ Step 5b at sprint close. Consumers: `carry-over-evaluation.md` Step 1a and
 `gate-validation.md` Check 18 (per-class test-debt audit).
 
 **Schema is canonical in `.claude/schemas/audit-anchors.json`.** This header is
-RENDERED from it by `scripts/ai-dlc/validate-audit-anchors.sh --render` and byte-checked by
-`--check`; the same script validates every entry. Do NOT hand-edit this region — edit
-the schema and re-render. Each entry:
+RENDERED by `scripts/ai-dlc/go/ai-dlc check audit-render` and byte-checked by
+`scripts/ai-dlc/go/ai-dlc check audit-anchors <file>`, which also validates every
+entry. Do NOT hand-edit this region: re-render it. Each entry:
 
 - `sprint: <N>` — integer sprint number. REQUIRED.
-- `sha: <sha>` — retro-PR merge SHA on `main` (short or full), or `PENDING`. REQUIRED.
+- `sha: <sha>` — retro-PR merge SHA on the trunk (short or full), or `PENDING`. REQUIRED.
 - `closed_at: <time>` — when the retro PR merged (documentary; free-form).
 - `audit_window: <prior-sprint-sha>..<sprint-N-sha>` — git rev range for the next
   sprint's per-class test-debt audit; the lower bound is the prior sprint's `sha`.
 - `close_reason: reset|abandoned` — ONLY on a sprint closed without a retro-PR
   merge. `sha` is then the commit the sprint stopped at, and it must still resolve.
-  Written by `scripts/ai-dlc/validate-audit-anchors.sh --close-record`, never by hand.
+  Written by `scripts/ai-dlc/go/ai-dlc check audit-close`, never by hand.
 
 Missing entry for the prior sprint OR `sha: PENDING` there FAILS Check 18 CLOSED —
 a silent skip on a missing audit anchor is forbidden (PI-S169-8). A close record is
@@ -27,7 +27,7 @@ not an exemption from that: it supplies the anchor, it does not waive it.
 ## Entries
 
 <!-- Append new sprint entries below (most recent last). The entry shape is defined by the
-     GENERATED header above and enforced by scripts/ai-dlc/validate-audit-anchors.sh. -->
+     GENERATED header above and enforced by scripts/ai-dlc/go/ai-dlc check audit-anchors. -->
 
 ```yaml
 - sprint: 0

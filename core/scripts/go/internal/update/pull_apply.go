@@ -25,7 +25,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 	if carried {
 		flags = []string{pullCarriedFlag}
 	}
-	command := func(verb string) string { return NextStep(verb, append(flags, pair.from, pair.theirs)...) }
+	command := func(verb string) string { return applyRun(verb, append(flags, pair.from, pair.theirs)...) }
 	fmt.Fprintf(w.Stdout, "APPLY-STARTED pid=%d\n", w.Pid)
 	p, gitDir, err := pullProject(w)
 	if err != nil {
@@ -35,11 +35,21 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 	if again, stopped, err := SelfupPushUnfinished(w, p.Root()); err != nil {
 		return pullRefuse(w, "apply self-update-push", 2, err)
 	} else if stopped {
-		return pullStop(w, "apply", pullNo("apply-self-update-unfinished", "a push of the update's own program was stopped before its end. Run %s and then %s . Nothing was written.", again, command(PullApplyVerb)))
+		return pullStop(w, "apply", pullNo("apply-self-update-unfinished", "a push of the update's own program was stopped before its end. Run `%s` and then %s. Nothing was written.", again, command(PullApplyVerb)))
 	}
 	d := DistOpen(w, pair.dist)
 	if err := pullStampGate(w, p, gitDir, d, pair, "apply", flags...); err != nil {
 		return pullStop(w, "apply stamp", err)
+	}
+	// A checkout ends a merge without a word, and leaves a series half done.
+	if what, err := pullOpen(w, gitDir); err != nil {
+		return pullStop(w, "apply", pullUnknown("apply-midway", err))
+	} else if what != "" {
+		state, way := "in progress", "Finish it or abort it first. "+pullAbort
+		if what == pullSeries {
+			state, way = "not ended", pullSeriesEnd()
+		}
+		return pullStop(w, "apply", pullNo("apply-midway", "a %s is %s in the project, and an apply would end it or write into the middle of it. Nothing was written. %s Then run %s.", what, state, way, command(PullApplyVerb)))
 	}
 	r, err := pullBegin(w, true)
 	if err != nil {
@@ -66,7 +76,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 	pullJudged(w, made)
 	asked, err := pullApplyAsks(r, d, pair.theirs, region)
 	if err == nil {
-		err = pullAskPrint(w, r.Proj, asked.Open, asked.Short)
+		err = pullAskPrint(w, r.Proj, asked.Open, asked.Short, asked.Untaken)
 	}
 	if err != nil {
 		return pullRefuse(w, "asks", 2, err)
@@ -113,7 +123,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 	if err = errors.Join(err, pullDecide(r, made)); err != nil {
 		return pullRefuse(w, "apply-rows", 2, pullSaidWrote(err, true))
 	}
-	fmt.Fprintln(w.Stdout, "NEXT "+command(PullFinishVerb))
+	fmt.Fprintln(w.Stdout, "NEXT "+NextStep(PullFinishVerb, append(flags, pair.from, pair.theirs)...))
 	if left > 0 {
 		return pullPending(w, "apply", "asked-after-write")
 	}
@@ -180,7 +190,7 @@ func pullApplySnapshot(r *pullRun, pair pullPair, marked bool, artifacts pullArt
 		return nil, err
 	}
 	always = pullAlwaysOf(added)
-	took, err := pullSnapshotTake(r, kept, pair.theirs, marked, always, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
+	took, err := pullSnapshotTake(r, kept, pair.theirs, again, marked, always, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
 		rows, side, err := pullOwn(r.Proj, rows)
 		return rows, pullOverridesFormat(pullOverridesRecord{Theirs: pair.theirs, Run: r.Name, Rows: side}), err
 	})
@@ -353,7 +363,7 @@ func pullApplyStopped(r *pullRun, rep ApplyReport, made []ApplyDecision) base.Re
 	}
 	switch rep.Outcome {
 	case ApplyAskOpen:
-		if err := pullAskPrint(w, r.Proj, rep.Asks, rep.Short); err != nil {
+		if err := pullAskPrint(w, r.Proj, rep.Asks, rep.Short, rep.Untaken); err != nil {
 			return pullRefuse(w, "apply-asks", 2, err)
 		}
 		return pullPending(w, "apply", "asked")
@@ -393,7 +403,7 @@ func pullApplyRows(r *pullRun, req ApplyRequest, rep ApplyReport) (left int, err
 	answers := applyAnswers{w: w}
 	found, err := answers.all(asks)
 	if err == nil {
-		err = pullAskPrint(w, r.Proj, found.Open, found.Short)
+		err = pullAskPrint(w, r.Proj, found.Open, found.Short, found.Untaken)
 	}
 	if err != nil {
 		return 0, err

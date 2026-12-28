@@ -61,16 +61,16 @@ stdin as `READS-STDIN`. Write `grep -c X path/to/file`; a pipeline whose first s
 the file, `grep X path/to/file | wc -l`, is fine.
 
 One read-only command, then its output **verbatim** — no `-> 19` annotation, no trailing
-comment. `scripts/ai-dlc/validate-artifact-derivations.sh` re-runs every command in one of
+comment. `scripts/ai-dlc/go/ai-dlc derivation check` re-runs every command in one of
 those blocks and compares, so a claim written this way is settled by an exit code before the
-first adversarial pass is dispatched. The `ai-dlc-derivation-capture.sh` hook runs that same
-checker on the block as you WRITE it and refuses the write when the recorded output is not what
+first adversarial pass is dispatched. The write check of `ai-dlc-hook.sh` runs that same
+checker on the block as you WRITE it and reports to you when the recorded output is not what
 the command produces, so run the command before you record what it printed. Put the commentary
 in the sentence beside the block.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N
@@ -135,7 +135,7 @@ verification probe that filters on, or compares against, a literal a component o
 repository writes carries a `derived` fence pinned to a sha, `git grep -n -F '<literal>' <sha>
 -- <producing file>`, whose recorded output is the producing line, or names the literal's
 external source; `pm.md` turns an unrun ADR probe into an acceptance criterion, so the fence
-travels with it into the story. `validate-artifact-derivations.sh` owns the fence
+travels with it into the story. `scripts/ai-dlc/go/ai-dlc derivation check` owns the fence
 grammar.
 
 Read `.claude/team-roles/appendix/architect-fold-dispatch.md` when `bug-investigation.md` §4 dispatches you over a folded bug-fix story (a fold architecture dispatch).
@@ -150,11 +150,11 @@ That file is the only thing you write in the round; you edit nothing else, the s
 2. Append each finding as soon as it is verified: a `##` heading whose first token is its id
    (`## F-1 (major) sections: 2`), with its one `sections:` line.
 3. When you have finished, and only then, close the file with ONE Bash call:
-   `<lead engine>/wait-for-deliverable.sh --mark <file> <step> <seat> <shard> findings=<n>`,
+   `<lead engine>/go/ai-dlc round mark <file> <step> <seat> <shard> findings=<n>`,
    `<n>` being the findings in the file. It appends the line
    `seat-complete: <step> <seat> <shard> sha=<hex> findings=<n>`, whose `sha=` binds every line
    above it. Never write that line by hand, never with the header, never followed by more
-   findings. Once it is marked, do not edit the file again; if you must, run the same `--mark`
+   findings. Once it is marked, do not edit the file again; if you must, run the same `round mark`
    call again afterwards, or the lead's join reads the file as unfinished.
    `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. Without such a path in the brief you run in the primary tree, and `scripts/ai-dlc` is the lead's engine. A worktree brief also carries `<deliverable>`, your file's absolute path inside your OWN worktree and never under its `_bmad-output/planning-artifacts/`: write the file there and pass that path as `<file>`.
 
@@ -188,7 +188,7 @@ file. The record carries every item your return carries; the lead reads the reco
    - every change a notarized file would need.
    An item that holds nothing says `none`.
 3. Append the section, then close the record with ONE Bash call, your final write, run from `<lead engine>` as defined in the section above:
-   `<lead engine>/wait-for-deliverable.sh --mark <record> architecture architect none findings=0`. It appends
+   `<lead engine>/go/ai-dlc round mark <record> architecture architect none findings=0`. It appends
    the `seat-complete:` line, which stays the record's last non-blank line; nothing follows it. A section
    appended after it makes the lead's join read the record as UNFINISHED until you run the same call again.
    `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree; otherwise `scripts/ai-dlc` is the lead's engine.

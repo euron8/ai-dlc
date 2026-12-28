@@ -1,4 +1,0 @@
-# Batch 286 (BL-878, the validator asked in process): set from one counted run (scripts/seed-verdict-store.sh).
-25 *
-2 core/scripts/validate-mandatory-rules.sh
-6 inproc:core/scripts/validate-mandatory-rules.sh

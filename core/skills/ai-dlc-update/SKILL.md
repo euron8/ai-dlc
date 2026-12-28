@@ -16,11 +16,11 @@ because it writes the consumer.
 
 ## HARD CONSTRAINT — self-contained
 
-This skill and its reconcile engine MUST be self-contained. They read ONLY:
-- their own files under `.claude/skills/ai-dlc-update/`,
+This skill and its engine MUST be self-contained. They read ONLY:
+- their own files under `.claude/skills/ai-dlc-update/` and the engine under `scripts/ai-dlc/go/`,
 - `git` (shelled out),
 - the consumer's `.ai-dlc-version` stamp,
-- the consumer's `scripts/ai-dlc/timed-decision.sh`, run for a pull question on the timed route.
+- `scripts/ai-dlc/go/ai-dlc decision proceed` and `scripts/ai-dlc/go/ai-dlc decision pre-act`, run for a pull question on the timed route.
 
 They MUST NOT read or depend on the consumer's PIPELINE rulebook
 (`.claude/skills/ai-dlc/SKILL.md`, `steps/*.md`, `team-roles/*.md`). This is
@@ -46,13 +46,20 @@ STOP — you don't; you diff text and classify it.
   ```
   `base` = the `commit` field (rulebook merge-base). Legacy stamps are single-line
   `X.Y.Z @ <sha>`: read `<sha>` as `commit`, `X.Y.Z` as `version`, treat
-  `skill_version` as unknown; the next re-stamp/self-update rewrites the stamp in
-  the schema above. Never drop `upstream`/`installed_at` when re-stamping.
+  `skill_version` as unknown. A legacy stamp is read as `base` and never rewritten for
+  you: writing it is REFUSED, naming the six fields, until the operator writes the stamp in
+  the schema above. Never drop `upstream`/`installed_at`.
 - **theirs** = distribution `core/` at the **target ref**, which the operator may
   name (see *Invocation* below). Default: the private clone's fetched upstream
   `main`, as a full sha (step 1).
 
-  **Every rev-path below writes `"${theirs}:<path>"` BRACED, and the braces are
+  **Read an upstream commit or file from the private clone, for reading only**, from the
+  project's root:
+  `git --git-dir="$(git rev-parse --git-common-dir)/ai-dlc-dist" show <sha>`, or
+  `git --git-dir="$(git rev-parse --git-common-dir)/ai-dlc-dist" show "${theirs}:<path>"`.
+  Run no fetch and no ref or URL change there, except the one command a STOP line prints.
+
+  **Every rev-path is written `"${theirs}:<path>"` BRACED, and the braces are
   load-bearing.** This skill runs in the operator's shell, which is zsh, and there a
   bare `$theirs:core/...` applies a history modifier that eats the colon plus the
   character after it: `core/`, `scripts/`, `templates/` and `tests/` all mangle while
@@ -85,9 +92,9 @@ A bare invocation is the full run; `dry-run` gives the report only.
 
 **The operator can pre-approve the update PR's merge.** `merges-approved` as the last word approves the
 merge of the one pull it starts. Take the word off before reading `<ref>` and never pass it to
-`reconcile/pull.sh resolve`. `merges pre-approved` approves every later pull until the operator types
+`scripts/ai-dlc/go/ai-dlc-update pull resolve`. `merges pre-approved` approves every later pull until the operator types
 `merges not pre-approved`. Both of those are TERMINAL and run before step 1: run
-`reconcile/pull.sh merge-approval <consumer>`, report the line it prints, and end the run.
+`scripts/ai-dlc/go/ai-dlc-update pull merge-approval`, report the line it prints, and end the run.
 - Only what the operator typed counts, as a message holding the invocation and nothing else. The hook
   records it in `_bmad-output/operator-requests-history.md`. Never write to that file, and never add the
   word to an invocation you make yourself.
@@ -96,50 +103,65 @@ merge of the one pull it starts. Take the word off before reading `<ref>` and ne
 - Do not type `merges-approved` on the pull that installs this form: the engine it starts under reads the
   word as a `<ref>` and refuses it. Type it from the next pull on.
 
-A `dry-run` invocation is TERMINAL: steps 1-2 run as written, then `reconcile/pull.sh
-dry-run` writes the report and the run ends. It asks nothing and writes nothing else. When step 1's
-`pull.sh resolve` prints `EMPTY-RANGE`, no report is written. The full run is
-steps 1-2, the step-6 checks, then ONE `reconcile/pull.sh apply`, the rows it
-hands back, `pull.sh finish` and `pull.sh deliver`. There is no approval stop between the dry run
+A `dry-run` invocation is TERMINAL: steps 1-2 run as written, then
+`scripts/ai-dlc/go/ai-dlc-update pull dry-run <base> <theirs>` writes the report and the run ends. It asks nothing and
+writes nothing else. When step 1's `pull resolve` prints `EMPTY-RANGE`, no report is written. The full run is
+steps 1-2, the step-6 checks, then ONE `scripts/ai-dlc/go/ai-dlc-update pull apply <base> <theirs>`, the rows it
+hands back, `scripts/ai-dlc/go/ai-dlc-update pull finish <base> <theirs>` and
+`scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>`. There is no approval stop between the dry run
 and the apply: the merge of the update PR, by the operator or on the operator's approval (step 8),
 approves everything the pull decided.
 
-**An empty range ends the run at step 1.** When `reconcile/pull.sh resolve` prints
+**An empty range ends the run at step 1.** When `scripts/ai-dlc/go/ai-dlc-update pull resolve` prints
 `EMPTY-RANGE base=<sha> theirs=<sha> …`, the range delivers nothing to this consumer: report that line and
-STOP, for every invocation above. Run no gate, no dry-run, no apply and no finish, and leave the stamp
-as it is; the next pull starts from the same `base`.
+STOP, for every invocation above but `untangle`. Run no gate, no dry-run, no apply and no finish, and leave the stamp
+as it is; the next pull starts from the same `base`. The line is also printed when `base` equals `theirs`. An
+`untangle` takes its `<base>` and `<theirs>` from this line, skips step 2, and goes on as
+`untangle.md` says.
 
 **Stopping short of HEAD.** When step 2's gate returns `SELF-UPDATE-DEFER`, the deferred
 machinery slice lands only with the gated apply, after the report was rendered by the engine
-the pull was going to replace. Every `DEFER` carries a `SELF-UPDATE-SAFE-STOP` row naming a
-release whose slice IS machinery-only; take the ref from that row, pull to it, then pull the
-rest. That row acquits itself ("SPLIT BUYS NOTHING HERE") only on a run whose carry arm reached
+the pull was going to replace. Every `DEFER` carries a `SELF-UPDATE-SAFE-STOP` row. Its subject is a
+release whose slice IS machinery-only: take the ref from that row, pull to it, then pull the
+rest. When its subject is `-` there is no ref to take: leave the machinery to the apply. That row acquits itself ("SPLIT BUYS NOTHING HERE") only on a run whose carry arm reached
 a clean decision: a `SELF-UPDATE-CARRY` or `SELF-UPDATE-UNDECIDED` row withholds the acquittal.
 
 **`<ref>` is validated before use — all four, and the failing one is named.** It resolves in
 the **distribution** repo; `base` is an ancestor of it; it is reachable from the distribution's
-default branch; it is not equal to `base`. `reconcile/pull.sh resolve` runs the four and prints
-`REFUSED resolve <check> rc=2` for the one that failed. A refused `<ref>` STOPS the run; never
-fall back to HEAD.
+default branch; it is not equal to `base` while something is still owed (below). `scripts/ai-dlc/go/ai-dlc-update pull resolve <ref>` runs the four and prints
+`REFUSED resolve <check> rc=1` for the one that failed, or `REFUSED resolve dist-clone rc=2` when `<ref>` does not resolve. A refused `<ref>` STOPS the run; never
+fall back to HEAD. `REFUSED resolve not-equal-to-base` can come with no `<ref>` too, and STOPS an
+`untangle` as well. The project already holds the release and something is open. The stderr line
+`pull: the project is at <theirs> already, and something is open: <cause>` names the first cause found; report it, clear it and
+re-invoke:
+- on no branch, or on an update branch: return to the working branch;
+- an apply is not finished, or an update is not delivered: finish and deliver that pull;
+- a file the release installs is missing, or an old copy stands at its former place: the operator puts the named file
+  back from the project's history, or removes the named old copy, and commits. The line names one
+  file at a time, so run `pull resolve` again and repeat until it no longer refuses; an `untangle` starts only then;
+- the update engine's own files are owed: only a later release brings them;
+- any other cause, or a line that says it `could not be told`: STOP with that line.
 
 `base` and `theirs` are fetched from the distribution git repo. `ours` is the working tree.
 
 ## Path mapping (core/ → consumer)
 
-<!-- BEGIN GENERATED: path-mapping — source: reconcile/preclassify.sh map_consumer() -->
-DERIVED from `map_consumer()`. Do not hand-edit: run `render-path-mapping.sh --write`.
+<!-- BEGIN GENERATED: path-mapping — source: the install table of the release program -->
+DERIVED from the install table. Do not hand-edit: run `ai-dlc-release render path-mapping`.
 
 | core path | consumer destination |
 |-----------|----------------------|
-| `core/scripts/<x>` | `scripts/ai-dlc/<x>` |
-| `core/fixtures/<x>` | `tests/fixtures/<x>` |
 | `core/ci-templates/<x>` | `.github/workflows/<x>` |
 | `core/git-hooks/<x>` | `.githooks/<x>` |
-| `core/<x>` | `.claude/<x>` |
-| `<anything else>` | `<unchanged>` |
+| `core/hooks/<x>` | `.claude/hooks/<x>` |
+| `core/rules/<x>` | `.claude/rules/<x>` |
+| `core/schemas/<x>` | `.claude/schemas/<x>` |
+| `core/scripts/<x>` | `scripts/ai-dlc/<x>` |
+| `core/session-driver/<x>` | `.claude/session-driver/<x>` |
+| `core/skills/<x>` | `.claude/skills/<x>` |
+| `core/team-roles/<x>` | `.claude/team-roles/<x>` |
 
-First match wins, so the rows are in the order `map_consumer()` tests them: the
-specific subtrees are decided before the `core/` catch-all reaches them.
+A path outside `core/` keeps its place. A path under `core/` with no row here has none in a consumer.
 <!-- END GENERATED: path-mapping -->
 
 ## Divergence taxonomy — the classifier's output buckets
@@ -156,66 +178,93 @@ Every consumer block that differs from upstream is one of:
 **Every ours/theirs claim is DERIVED, never recalled.** A bucket above is a claim about
 which side holds what, and the resolution prose you write is the only place that claim
 appears — no detector re-reads it. So take it from the report's **Semantic worklist
-orientation** block, which `emit-report.sh` renders per CLASSIFY file with the two sides
+orientation** block, which the report renders per CLASSIFY file with the two sides
 labelled and their exclusive lines shown; where a side is truncated, run the `full:` diff
-command it prints. A `DETECTOR-REFUSED  orientation …` line in place of a file's sample means
+command it prints, as printed. A side that is absent or cannot be read has no `full:` line and is
+named instead. A `DETECTOR-REFUSED  orientation …` line in place of a file's sample means
 that sample was never computed, not that the side is empty: derive that file's sides by running
 the diff yourself. Do not describe a side from having read the file earlier in the run.
 
 ## Procedure
 
-**Run every long call in the background.** Step 1's push, `reconcile/self-update-gate.sh`,
-`reconcile/self-update-push.sh`, `reconcile/apply.sh` and every later push (each push runs
-the consumer's pre-push suite) take minutes, so issue each with `run_in_background: true` and
+**Run every long call in the background.** Step 1's push, `scripts/ai-dlc/go/ai-dlc-update pull gate`,
+`scripts/ai-dlc/go/ai-dlc-update self-update push`, `scripts/ai-dlc/go/ai-dlc-update pull apply` and every later push
+(each push runs the consumer's pre-push suite) take minutes, so issue each with `run_in_background: true` and
 wait for its completion notice. Never declare a foreground `timeout` above the steering budget:
-`.claude/hooks/ai-dlc-foreground-budget.sh` owns that number (`AI_DLC_STEERING_BUDGET`) and
-denies the call. The steps below branch on these calls' exit statuses, and a backgrounded call
+the hook program's foreground-budget check owns that number (`AI_DLC_STEERING_BUDGET`) and
+denies the call. The steps below branch on these calls' printed lines and exit statuses, and a backgrounded call
 still has to deliver one: send its output to a file under your session scratchpad and print the
 status last — `<call> > <file> 2>&1; echo "rc=$?" >> <file>` — then read `rc=` from that file.
 Never pipe the call into `tail`, which replaces its status with its own. Scratch files go under
 the session scratchpad, never a bare `/tmp/<name>` that concurrent sessions share.
 
 
-### The driver: `reconcile/pull.sh`
+### The pull driver
 
-`reconcile/pull.sh` runs the deterministic part of a pull: the render, the detectors (once per
-invocation), the branch, the clean applies, the decisions record, the push and the PR. You run it
-and work only what it hands back. Its header is the contract; the subcommands are:
+The `pull` verbs of `scripts/ai-dlc/go/ai-dlc-update` are the pull driver. They run the deterministic part of a pull: the
+render, the detectors, the branch, the clean applies, the decisions record, the push and the PR. You run them from the
+project's root and work only what they hand back. They take neither the project nor the clone as an argument. This
+list is the contract:
 
-- `pull.sh resolve <consumer> [<ref>]` — step 1's clone and ref checks: `RESOLVE dist=<path>
-  base=<sha> theirs=<sha>` (exit 0), `EMPTY-RANGE base=<sha> theirs=<sha> …` (exit 0, and the run ends),
-  `REFUSED resolve <check> rc=2`, or `ASK upstream-url …` (exit 3).
-- `pull.sh gate <dist> <base> <consumer> <theirs>` — step 2's gate: `GATE OK|DEFER|UNDECIDED`, then
-  the gate's `SELF-UPDATE-SAFE-STOP`, `SELF-UPDATE-CARRY`, `SELF-UPDATE-UNDECIDED` and `SELF-UPDATE-DEFER` rows verbatim.
-- `pull.sh dry-run <dist> <base> <consumer> <theirs>` — the `dry-run` invocation's report; asks nothing.
-- `pull.sh apply [--carried-machinery-slice] <dist> <base> <consumer> <theirs>` — the whole apply (step 7).
+- `scripts/ai-dlc/go/ai-dlc-update pull resolve [<ref>]` — step 1's fetch and ref checks: `RESOLVE base=<sha>
+  theirs=<sha>` (exit 0), `EMPTY-RANGE base=<sha> theirs=<sha> …` (exit 0, and the run ends),
+  `REFUSED resolve <check> rc=1` for a refused `<ref>`, or `ASK upstream-url …` (exit 1). `REFUSED resolve dist-clone rc=2` is a fetch that stopped or a
+  `<ref>` that does not resolve, and `REFUSED resolve empty-range-unproven rc=2` a range whose emptiness could not be told: report the stderr line and STOP.
+- `scripts/ai-dlc/go/ai-dlc-update pull gate <base> <theirs>` — step 2's gate: `GATE OK` (exit 0), `GATE DEFER` (exit 1) or
+  `GATE UNDECIDED` (exit 2), then the gate's `SELF-UPDATE-SAFE-STOP`, `SELF-UPDATE-CARRY`, `SELF-UPDATE-UNDECIDED`
+  and `SELF-UPDATE-DEFER` rows verbatim.
+- `scripts/ai-dlc/go/ai-dlc-update pull dry-run <base> <theirs>` — the `dry-run` invocation's report; asks nothing.
+- `scripts/ai-dlc/go/ai-dlc-update pull apply [--carried-machinery-slice] <base> <theirs>` — the whole apply (step 7).
   It never stamps.
-- `pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>` — the stamp, the
+- `scripts/ai-dlc/go/ai-dlc-update pull finish [--carried-machinery-slice] <base> <theirs>` — the stamp, the
   only write of it on a driver pull, with the same `<base>` the apply was given.
-- `pull.sh merge <dist> <base> <consumer> <theirs> <override>` — an override re-adoption merge.
-- `pull.sh register-drift <dist> <base> <consumer> <theirs> <core-rel-path>` — `HARD-UNREGISTERED-CORE-DRIFT`'s remedy.
-- `pull.sh deliver [--whole <path>]... <dist> <base> <consumer> <theirs>` — commit, push, then `gh pr create` or an update of the branch's open PR (step 8).
-- `pull.sh record <dist> <base> <consumer> <theirs> [-- <path>...]` — on a finished pull, re-records the
+- `scripts/ai-dlc/go/ai-dlc-update pull merge <base> <theirs> <override>` — an override re-adoption merge.
+- `scripts/ai-dlc/go/ai-dlc-update pull register-drift <base> <theirs> <core-rel-path>` — `HARD-UNREGISTERED-CORE-DRIFT`'s remedy.
+- `scripts/ai-dlc/go/ai-dlc-update pull deliver [--whole <path>]... <base> <theirs>` — commit, push, then `gh pr create` or an update of the branch's open PR (step 8).
+- `scripts/ai-dlc/go/ai-dlc-update pull record <base> <theirs> [-- <path>...]` — on a finished pull, re-records the
   named paths of the record of the pull's own writes from the work tree and nothing else; it stamps nothing.
-- `pull.sh pr-body <consumer>` — the rendered PR body.
-- `pull.sh cut-from <consumer> <branch>` — prints the branch `<branch>` was cut from (step 1's reflog derivation), or nothing.
-- `pull.sh merge-approval <consumer>` — whether the operator pre-approved this update PR's merge:
-  `MERGE-PREAPPROVED form=<standing|pull> source=<entry heading>` (exit 0) or `MERGE-NOT-PREAPPROVED <reason>` (exit 1). It writes nothing.
+- `scripts/ai-dlc/go/ai-dlc-update pull pr-body` — the rendered PR body.
+- `scripts/ai-dlc/go/ai-dlc-update pull cut-from <branch>` — prints the branch `<branch>` was cut from (step 1's reflog derivation), or nothing (exit 0 either way).
+- `scripts/ai-dlc/go/ai-dlc-update pull merge-approval` — whether the operator pre-approved this update PR's merge:
+  `MERGE-PREAPPROVED form=<standing|pull> source=<entry heading>` (exit 0) or `MERGE-NOT-PREAPPROVED <reason>` (exit 1).
+  Exit 2 means the history exists and could not be read whole, which is not an approval. It writes nothing.
 
-**Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir> key=<12> renders=<n>`; `PULL seed: reused <n> detector call(s)` (a refused round's store answered the next round); `NOTE store-not-kept <why>`, `NOTE seed-rejected <why>`, `NOTE store-not-saved <why>` and `TIMING <path>` (reports that need no action: detectors run fresh where a store would have answered, and `<path>` gets one row per detector and phase as each ends); `REFUSED <what> rc=<n>`;
+**Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir>`; `TIMING <path>` (needs no action: `<path>` gets one row per phase as each ends); `REFUSED <what> rc=<n>`;
 `ASK <kind> <path> <digest> <question>`; `DECIDE <kind> <path> <verdict>`; `WORK classify <path>`;
-`NOTE pull-writes-recorded <n> <theirs>` (`record`, exit 0); `NOTE pull-writes-absorbed <path> recorded <blob|none> now <blob> by <apply|finish|merge>` (that step re-records a file changed since the pull's last driver step as the pull's own; never a refusal, and deliver discloses it); `NOTE pull-writes-rerecorded <path>`, `NOTE deliver-dirty-whole <path>`, `NOTE deliver-state-skipped <n> ...` and `NOTE deliver-ignored-untracked <n> ... <paths>` (deliver's disclosures; `deliver-state-skipped` counts the changed paths listed as an owed derivation of this pull and left out of the commit, one per line in the run directory's `deliver.stateskip`; the last names untracked paths that were ignored when the pull began, left out of the commit); `HARD <row>`; `NEXT pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>`
-(apply's last line when nothing it ran is outstanding: the next step, not a decision). **Exit** 0
-done, 1 `merge-approval` answering not pre-approved, 2 refused or usage, 3 pending (an ASK row awaits an answer, a HARD row must be resolved
-before anything is written, `finish` withheld the stamp (an `advisory` row does not), or `merge` relayed a pointer-stub
-refusal). A `REFUSED`
+`NOTE pull-writes-recorded <n> <theirs>` (`record`, exit 0); `NOTE pull-writes-absorbed <path> recorded <blob|none> now <blob> by <apply|finish|merge>` (that step re-records a file changed since the pull's last driver step as the pull's own; never a refusal, and deliver discloses it); `NOTE pull-writes-rerecorded <path>`, `NOTE deliver-dirty-whole <path>`, `NOTE deliver-state-skipped <n> ...` and `NOTE deliver-ignored-untracked <n> ... <paths>` (deliver's disclosures; `deliver-state-skipped` counts the changed paths listed as an owed derivation of this pull and left out of the commit, one per line in the run directory's `deliver.stateskip`; the last names untracked paths that were ignored when the pull began, left out of the commit); `HARD <row>`; `NEXT scripts/ai-dlc/go/ai-dlc-update pull finish [--carried-machinery-slice] <base> <theirs>`
+(printed by every apply that ran to its end, with rows open or not: the next step, not a decision; `PENDING apply asked-after-write` follows it when a deletion is still asked); `PENDING <form> <outcome>`
+(the last line of every exit 1 that printed no `REFUSED`, naming what waits: `resolve asked`, `apply asked`,
+`apply hard`, `apply asked-after-write`, `finish asked`, `finish withheld`, `merge conflict`, `merge pointer-stub`,
+`deliver push-red`, `deliver pr-failed`, `deliver base-confirm` or `register-drift <outcome>`). `pull gate` and `pull merge-approval` print no
+`PENDING` line; their own first line answers.
+**Exit** 0 done; 1 you or the operator must act, and the printed row says what; 2 the verb could not tell, or the
+call was wrong. A `REFUSED`
 names the step that refused; clear its cause and re-run the same subcommand. Never edit the
 report's `reconcile-mechanical` region or the files under `<consumer git-dir>/ai-dlc-pull/`.
 
-**THE PULL ASKS ONLY ON CONFLICT.** The question families that ask the operator are the rows of
-`reconcile/ask-families.tsv`, and only those; read that file for the list, and the driver prints
-each as an `ASK` row. Put an `ASK` row on the timed route (below), one decision per row; only a row that
-route excludes is answered with AskUserQuestion, one question per row, whose
+**The hooks are building.** Make a tool call that is refused with a line that ends in `hooks are building; retry` again, unchanged, until it goes through. Until it goes through, ask the
+operator nothing, by a question or a timed decision. When a question was already open in that time, ask it again: its answer is not recorded. When the call is still refused after ten minutes, STOP and report the line. A line with `hooks cannot run: <reason>` does not pass by itself: STOP
+and report the reason.
+
+**A self-update push that was stopped leaves a note.** Look for `ai-dlc-pull/self-update.go.note` in the directory
+`git rev-parse --absolute-git-dir` prints, before the first `ai-dlc-update` command of every invocation, and again
+whenever the program says it `cannot be built` or its file is missing. The program's source may then be half replaced,
+and it can run without saying so.
+1. No note: go on; when the program does not start, STOP and report its message.
+2. A push you started still runs: wait for it. When `index.lock` or another git `.lock` file stands in the directory above, or
+   git names one, STOP: the operator must see that no git runs in this project and remove it.
+3. Read the note's eight lines. `<new>` is the commit id on line 4 and `<old>` what `git rev-parse <new>^` prints. STOP
+   and report the note unless all of these hold: line 1 is `ai-dlc-self-update 1`; the project is on the branch of line 2
+   or line 3; `git rev-parse HEAD` prints `<new>` or `<old>`; line 6 is a `self-update push` command; and line 7 is
+   exactly these two commands, with `<old>` and `<new>` as `<A>` and `<B>` in either order:
+   `git restore --source=<A> --staged --worktree -- scripts/ai-dlc/go; git restore --source=<B> --staged --worktree -- scripts/ai-dlc/go`
+4. Run line 6. When the program does not start, run line 7 as it stands: its first command may exit 1, its second must
+   exit 0, or STOP. Then run line 6 again. Go on by the push's first line (step 2), and run no other
+   `ai-dlc-update` command before it has answered.
+
+**THE PULL ASKS ONLY ON CONFLICT.** The questions that go to the operator are the `ASK` rows the
+driver prints, and only those. Put an `ASK` row on the timed route (below), one decision per row; only a row that
+route excludes, or that its step 4 sends there, is answered with AskUserQuestion, one question per row, whose
 question line QUOTES the row's FULL 64-hex digest; a short-digest cite is not an answer, and the
 driver prints `NOTE ask-short-cite` beside the re-issued `ASK` row when the record holds one. The
 answer-capture hook records the answer in
@@ -228,8 +277,7 @@ that answer only as a reply to the row's timed decision, and a decisions row nev
 and cite the line that shows the row's premise by `path:line`: the conflict hunk or block in the
 row's file, or, for a whole-file row, the row's line in
 `_bmad-output/ai-dlc-update/reconcile-report.md`. The digest is the answer's key, not its locator.
-A re-approval label that `apply.sh` prints is offered with ` (Recommended)` appended
-(`reconcile/detector-rows.md`, `restamp-withheld`).
+A re-approval label that the apply prints is offered with ` (Recommended)` appended.
 
 **A pull question on the timed route.** An `ASK` row nobody has answered is put as a timed decision,
 so the pull goes on without an answer when the operator lets it pass. A timed decision is valid only
@@ -244,16 +292,17 @@ are the operator's to supply and never go on this route.
    line, then one list line per option, nothing after them:
    `DECISION PENDING — DP-<s>-<n> — proceeding on (Recommended) at <HH:MMZ> unless you answer`.
    The badged option opens `PULL <verb> <digest>`, `<verb>` being `Keep`, `Delete`, `Theirs`, `Ours`
-   or `Blend`; for the re-approval `apply.sh` prints, it opens `DECLARE <that label> <digest>`. Copy
+   or `Blend`; for the re-approval the apply prints, it opens `DECLARE <that label> <digest>`. Copy
    the literal whole into the entry too. Every row put at this point goes in that message, one heading each.
    Before ending the turn start one background wait, which wakes you for step 3:
-   `AI_DLC_WAIT_BEAT_SECS=<seconds until **Proceeds at:**> scripts/ai-dlc/wait-for-deliverable.sh _bmad-output/.dp/<DP id>.closed`.
+   `AI_DLC_WAIT_BEAT_SECS=<seconds until **Proceeds at:**> scripts/ai-dlc/go/ai-dlc round wait _bmad-output/.dp/<DP id>.closed`.
 3. After the stated time, and in no tool call before it, quoted or not (`NOMATCH-ACTED-EARLY`), run
-   `bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release PULL <verb> <digest>`
+   `scripts/ai-dlc/go/ai-dlc decision proceed DP-<s>-<n> --release PULL <verb> <digest>`
    (`--release DECLARE <that label> <digest>` for a re-approval). On exit 0 act on
    the badged option and re-run the subcommand that printed the row: the driver reads the entry, and
-   its decisions row says the timer released it. Exit 4 prints the operator's typed reply: apply it; a
-   reply that opens with one of the verbs is read by the driver as the answer. Any other exit
+   its decisions row says the timer released it. Exit 1 with a `TIMED-ANSWERED <heading>` line carries the
+   operator's typed reply in its `BODY` lines: apply it; a
+   reply that opens with one of the verbs is read by the driver as the answer. Any other line or exit
    releases nothing. A reply to the decision typed after you proceeded is recorded in the entry:
    `**Late answer:** <that message's heading>` when it is the badged literal itself, else
    `**Reversed:** <ts>`, and then undo the change. When a later message answers the decision without
@@ -262,31 +311,35 @@ are the operator's to supply and never go on this route.
    reply since its first block, other than a bare resume or handoff command or one naming only another
    decision. After any other reply a new proposal takes a new id.
 4. **A `Delete` that git cannot give back** (the file differs from its committed copy, or `HEAD` does
-   not hold it) carries `**Irreversible act:** git rm -- <path>` and `**Act performer:** lead` in its
-   entry, and its badged line also states that command and `cannot be undone`. It runs as
-   `bash scripts/ai-dlc/timed-decision.sh pre-act DP-<s>-<n> -- 'git rm -- <path>'`, in place of
-   `proceed`. Every delete is a plain `git rm`, never `-f`: when git refuses, keep the file.
+   not hold it) moves the file out of the project. Its entry carries
+   `**Irreversible act:** mv -- <path> <new path>` and `**Act performer:** lead`, with `<new path>` in a
+   directory that exists outside the project, under a name where nothing stands yet, and its badged line also states that command and `cannot be undone`. It runs as
+   `scripts/ai-dlc/go/ai-dlc decision pre-act DP-<s>-<n> -- 'mv -- <path> <new path>'`, in place of
+   `proceed`. Any other `Delete` is a plain `git rm`, never `-f`, or the command the finish's row prints: when git
+   refuses, do not force it; move the file out of the project. When the `ASK` row is printed again after a
+   `Delete` that was typed or that the timer released (`NOTE ask-delete-not-taken` follows a row whose timed `Delete` was not taken), ask that row once more with AskUserQuestion, its full
+   digest in the question.
 
 **Every other decision is yours or the script's, and it is RECORDED, never asked.** That covers
 override drift with a clean merge, extension additivity, an in-place edit of an engine-owned file,
 a red push, a ledger close-candidate, a derivation-unassessable row, a setup token given its
-nearest-equivalent value, `gate_types`, a retired-fixture orphan, a check-number collision,
+nearest-equivalent value, `gate_types`, a retired-test orphan row, a check-number collision,
 `model_window_needed`, and every `HARD` row's disposition (a layer or extension verdict's disposition is its register line, below). The script appends its own rows to
 `_bmad-output/ai-dlc-update/pull-decisions.tsv`. Append each of yours to the same file: one line,
 real tabs, six columns `kind  path  digest  decider  verdict  evidence`, `decider` = `model`; when
 the file is absent write its header line first, because the PR-body renderer skips line 1. A layer
-or extension verdict is the exception: its register line is its one record, and `pull.sh deliver`
+or extension verdict is the exception: its register line is its one record, and `pull deliver`
 renders its decisions row from that line, so append none; when deliver prints a `FALLBACK` line the render failed, so append them as before.
-`pull.sh deliver` renders the file into the update PR body, and the merge of that PR, by the operator
+`pull deliver` renders the file into the update PR body, and the merge of that PR, by the operator
 or on the operator's approval, is the approval of every row in it.
 A `merge-preapproved` row is deliver's own record that the merge was pre-approved; never write or edit
-one, and never merge on it: step 8 reads `pull.sh merge-approval`.
+one, and never merge on it: step 8 reads `scripts/ai-dlc/go/ai-dlc-update pull merge-approval`.
 
 **A decision row CARRIES the command that verified it, exactly as a step-8 defect filing does.**
 Its `evidence` column names the literal command run and its decisive output line, then what you
 could NOT verify. A claim about WHY a detector emitted a row
-is an INFERENCE — label it or verify it. A resolution command written there is given with every placeholder resolved: a literal
-`<dist>` is a path nobody can walk without guessing. Treat every recommendation as a hypothesis
+is an INFERENCE — label it or verify it. A resolution command written there is given with every placeholder
+resolved. Treat every recommendation as a hypothesis
 and run the command that would falsify it. A decisions row records a decision; it is never an
 operator answer, and it NEVER authorizes a write on its own: only a full-run invocation does.
 
@@ -294,30 +347,23 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    merge-base), per the schema above; fall back to legacy single-line parsing if
    there is no `commit:` field.
 
-   **`<dist>` is the update skill's private clone, never a checkout.** Run
-   `reconcile/dist-clone.sh [--theirs <ref>] <consumer> <upstream> <base> <skill_commit>`,
-   passing `--theirs` only when the operator named a `<ref>`. `<upstream>` is the
-   stamp's `upstream:` field — the default, a GitHub URL — and a local path written
-   there is the override. With no `upstream:` field, ask the operator for the upstream
-   to clone from (a URL or a local path), and STOP without one. On exit 0 its stdout's
-   first line is `<dist>`, a bare main-only clone in the consumer's git-dir, and its
-   second is `theirs <sha>`. Pass that path everywhere `<dist>` appears below, and
-   never `git -C` the operator's own distribution checkout. A non-zero exit is a STOP:
-   report its `dist-clone: STOP --` line, which names the cause and the remedy, and do
-   not fall back to any other directory as `<dist>`.
+   **First look for the note of a stopped self-update push** (*The pull driver* above). Then
+   **run `scripts/ai-dlc/go/ai-dlc-update pull resolve [<ref>]`.** It reads the stamp, fetches the
+   release into the update skill's private clone, applies the four `<ref>` checks of *Invocation*, and prints
+   `RESOLVE base=<sha> theirs=<sha>`. Those two values are the `<base>` and `<theirs>` of every
+   later step. Pass `<ref>` only when the operator named one. An `EMPTY-RANGE` line in its place ends the
+   run (*Invocation*).
 
-   **With no `theirs` argument, theirs is the clone's fetched upstream `main`, resolved to a FULL 40-hex sha, never a checkout's HEAD.**
-   `dist-clone.sh` resolves it as `git --git-dir=<dist> rev-parse refs/heads/main^{commit}`
-   after the fetch and prints it as its `theirs` line; a named `<ref>` resolves to its
-   full sha the same way. That full sha is the `theirs` every later step and the step-2
-   re-invocation receive.
+   The clone's source is the stamp's `upstream:` field: the default, a GitHub URL, or a local path written
+   there as the override. With no `upstream:` field it prints `ASK upstream-url` (exit 1, last line
+   `PENDING resolve asked`): ask the operator for the upstream to clone from (a URL or a local path), and
+   STOP without one. Never `git -C` the operator's own distribution checkout. When the fetch stopped (exit 2),
+   STOP: report its message, which names the cause and the remedy, and use no other directory or checkout in
+   the clone's place.
 
-   **Run it through the driver:** `reconcile/pull.sh resolve <consumer> [<ref>]` reads the stamp,
-   runs that clone, applies the four `<ref>` checks of *Invocation*, and prints
-   `RESOLVE dist=<path> base=<sha> theirs=<sha>`. Those three values are the `<dist>`, `<base>`
-   and `<theirs>` of every later step. An `EMPTY-RANGE` line in its place ends the run (*Invocation*).
-   `ASK upstream-url` (exit 3) is the no-`upstream:` case
-   above; a `REFUSED resolve dist-clone rc=<n>` carries the clone's own STOP line on stderr.
+   **With no `<ref>`, theirs is the clone's fetched upstream `main`, resolved to a FULL 40-hex sha, never a checkout's HEAD.**
+   A named `<ref>` resolves to its full sha the same way. That full sha is the `theirs` every later step and
+   the step-2 re-invocation receive.
 
    **Git preflight — the consumer branch must be in a reconcilable state.**
    Shell to git in the consumer tree and check the current branch BEFORE the
@@ -346,19 +392,22 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      mode's isolate branch). This is the skill-branch grammar, defined here once and cited
      elsewhere; it reads the branch NAME only and needs no network. A branch that does not
      match makes no `gh` call here and nothing in this bullet applies to it. What to do on a
-     match lives in `reconcile/skill-branch.md`. Read it when the current branch matches this
+     match lives in `.claude/skills/ai-dlc-update/skill-branch.md`. Read it when the current branch matches this
      grammar: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
+     On one such branch the next command is already known: when a `self-update push` of this pull printed a
+     `branch:` line beside a first line other than `PUSHED`, `NO-REMOTE`, `NOTHING` or `SELF-UPDATE-DEFER`, and the file it named has since been put
+     right, run the push command that run reported, whole, with its two full shas, before the tests in that file.
      **The branch a skill branch was cut from is derived one way, here**, and steps 2 and 8
      cite it: it is `<cut-from>` in steps 1 and 8 and `<original-branch>` in step 2, and a
      remembered value is never used. Read it from HEAD's reflog, the record git wrote for
-     the `git checkout -b` that cut the branch: run `reconcile/pull.sh cut-from . <skill-branch>`.
+     the `git checkout -b` that cut the branch: run `scripts/ai-dlc/go/ai-dlc-update pull cut-from <skill-branch>`.
      It takes the OLDEST `git reflog --format=%gs` line that begins with `checkout: moving from `
      and ends with the fixed string ` to <skill-branch>`, compared as a string and never as a
      pattern, so the dots in a version cannot match other characters, and prints the text
      between the two, which is the branch; it prints nothing, exit 0, when no line matches.
-     A nonzero exit (2 with a usage message, from an engine that predates `cut-from`) is not
-     that case: STOP and name the stale engine. When
-     no reflog line matches (the reflog expired or is disabled), `reconcile/skill-branch.md`'s test (4) does not stop
+     Exit 2 is not that case: the git directory or the reflog could not be read, so STOP and report its
+     message. When
+     no reflog line matches (the reflog expired or is disabled), `skill-branch.md`'s test (4) does not stop
      it and its test (2) alone decides the base; steps 2 and 8 state their own fallback.
    - **Remote exists but the current branch has no upstream** (never pushed) →
      **AUTO-PUSH**: run `git push -u origin <branch>` to publish it, then proceed.
@@ -416,82 +465,32 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    rulebook classify/apply).** You run FROM a copy of this skill inside the
    consumer; a pull can include a change to that copy, so the logic executing the
    reconcile may be stale relative to `theirs`. The skill's own files
-   (`core/skills/ai-dlc-update/**` — SKILL.md + `reconcile/*`) are **upstream-owned
-   tooling, overwrite-safe** — that is a DECLARATION scoped to those paths, and
-   refreshing them carries no consumer-divergence risk. Therefore the self-update
-   lands on its OWN cycle, **autonomously — no operator approval**, distinct from
+   (`core/skills/ai-dlc-update/**`) and the engine (`scripts/ai-dlc/go/`) are **upstream-owned
+   tooling**. The self-update lands on its OWN cycle, **autonomously — no operator approval**, distinct from
    the operator-gated rulebook reconcile (step 8).
 
-
-   **That declaration does NOT extend to the rest of the machinery set.** Machinery is
+   **The skill's own files are overwrite-safe, and that DECLARATION is scoped to
+   `.claude/skills/ai-dlc-update/**`.** Machinery is
    upstream-OWNED, which is not a claim that no consumer edited its copy: a consumer-modified
-   machinery path is never written by this cycle (the second subtraction below).
+   machinery path is never written by this cycle. The engine's Go files are written whole or not at
+   all: one Go file the project edited DEFERs the whole slice.
 
-   **The slice.** Diff `base→theirs` restricted to **the MACHINERY set** — read
-   `reconcile/setup-sites.md`'s `machinery:` list, substituting `core/scripts/ai-dlc/` →
-   `core/scripts/` before matching diff paths against it — **plus the fixtures that cover THE
-   CHANGED PATHS**: every `core/fixtures/<dir>/` whose `run.sh` or `seed.sh` names a machinery
-   path this diff touched, and every `core/fixtures/<dir>/` the diff itself touches. Exclude,
-   read AT `theirs`, any dir carrying `.dist-only` and any dir upstream does not ship at
-   `theirs`; subtract every path `preclassify.sh` buckets `DIST-ONLY-SKIP`; write each fixture
-   directory WHOLE, its `run.sh` included. The tooling and the fixtures that guard it move
-   together, because a red derived fixture DEFERS the cycle. The gate detects the couplings a
-   machinery-only slice cannot carry (an enforcement-map anchor the rulebook lacks, a fixture
-   asserting on rulebook, a deleted fixture the consumer holds) and returns `SELF-UPDATE-DEFER`
-   for them, so on a check-adding pull the deferral is the expected outcome.
+   **The slice.** The machinery paths that `base→theirs` changed. The gate and the push derive it; you
+   never derive it by hand. A path whose consumer copy already matches `theirs` is dropped from it. A path the
+   project has edited is dropped too, and the gate prints one `SELF-UPDATE-CARRY` row for it: report each by
+   name in one line, do not write it, and carry it to the step-7 gated apply, which hands it back as a
+   `WORKLIST semantic-merge <path>` row. A carried path is reported on every later invocation until step 7
+   advances `base`. **The bucket the driver prints is the only answer to "did the project change this
+   file"**: never derive that by comparing refs. A coupling a machinery-only slice cannot
+   carry, such as an enforcement-map anchor the rulebook lacks, returns `SELF-UPDATE-DEFER`, so on a
+   check-adding pull the deferral is the expected outcome.
 
-   **Run the gate through the driver:** `reconcile/pull.sh gate <dist> <base> <consumer>
-   <theirs>` runs the gate below and prints `GATE OK|DEFER|UNDECIDED`, then its
-   `SELF-UPDATE-SAFE-STOP`, `SELF-UPDATE-CARRY`, `SELF-UPDATE-UNDECIDED` and `SELF-UPDATE-DEFER` rows; the gate writes
-   its record exactly as when run by hand. The cycle after an OK verdict stays yours.
+   An EMPTY slice is not an error: the push prints `NOTHING`, cuts no branch and writes nothing. Say so in one
+   line and continue to step 3.
 
-   **Detail on demand.** The derivation's full rules (both exclusions and both fixture terms as
-   the enforcer spells them), the gate record's refusals and tolerances, and the carried-pair
-   note live in `reconcile/self-update-refusals.md`. Read it when deriving the slice by hand or
-   when the push wrapper or its checker refuses: read it in consecutive bounded native Read
-   chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a
-   compaction.
-
-   **EMPTY is a CONTENT question, not a diff question — or this step never terminates.**
-   `base` advances only under a gated `apply`, so after a self-update the diff still lists every
-   machinery path it wrote.
-   
-   So drop from the slice every path whose consumer copy already matches `theirs`. Do not
-   hand-roll that comparison: `reconcile/preclassify.sh` already buckets exactly this as
-   `ALREADY-AT-THEIRS`. The slice is the sliced paths MINUS those.
-
-   **Then subtract a SECOND set from the SAME call: every path whose bucket records a
-   consumer divergence.** That call already returns them; reading one bucket
-   and dropping the rest on the floor is the whole defect — a machinery path the consumer
-   has edited comes back `BOTH-CHANGED->CLASSIFY` and was written from `theirs` anyway.
-   **Key the subtraction on the CLASSIFY marker, not on that one bucket name.** Every bucket
-   `preclassify.sh` sends `->CLASSIFY` is a path whose two sides diverged and which therefore
-   needs an adjudication this autonomous cycle does not perform, and `BOTH-CHANGED` is only
-   the modified-both-sides member of that set — the added-both-sides, upstream-deleted and
-   consumer-deleted members carry consumer state too. `RELOCATE-MOVE+consumer-edited` records
-   a divergence without carrying the marker, so match it as well.
-
-   **Do NOT write those paths, and do NOT treat the subtraction as a silent drop.** Report
-   each by name in one line, and carry it to the step-7 gated apply, which already emits a
-   `WORKLIST semantic-merge <path>` row for it — so the path reaches the operator instead of
-   being overwritten. `reconcile/self-update-gate.sh` emits one `SELF-UPDATE-CARRY` row per
-   such MACHINERY path; if its set and yours disagree on a machinery path, stop and report
-   that, because one of the two derivations is wrong. **A fixture path is outside that
-   comparison by construction:** the gate classifies the machinery set, which holds no
-   `core/fixtures/` entry, so it never emits a CARRY row for a fixture. Whether a fixture
-   directory is carried is decided by the fixture-write rule in the cycle below and by
-   nothing else, and that rule carries a WHOLE directory, never one file of it. A fixture
-   path you carry that the gate did not name is NOT a disagreement.
-
-   A carried path stays in the `base→theirs` diff on every later invocation, since `base`
-   advances only at step 7. That is correct and is NOT the non-termination case above: it is
-   a standing worklist item, reported each run and never re-attempted.
-
-   If the slice is EMPTY after that subtraction, say so in one line and continue to step 3.
-
-   **On a branch step 1 left UN-SYNCED, step 2 DEFERS a non-empty slice, before the gate.**
-   Do not run `reconcile/self-update-gate.sh`, do not cut the self-update branch, do not write
-   the slice, and do not advance `skill_version`/`skill_commit`. Report in one line that step 2
+   **On a branch step 1 left UN-SYNCED, step 2 DEFERS, before the gate.**
+   Do not run `scripts/ai-dlc/go/ai-dlc-update pull gate` or `scripts/ai-dlc/go/ai-dlc-update self-update push`, and
+   do not advance `skill_version`/`skill_commit`. Report in one line that step 2
    deferred because step 1 could not sync the branch, then continue to step 3. The slice is
    carried to the gated apply, and step 6 refuses that apply on this state, so nothing records
    the slice for later: the next invocation, after the operator syncs the branch, derives it
@@ -500,32 +499,37 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    without the gate. No self-update landed, so the re-invoke rule below does not fire and
    steps 3–5 run on this invocation's logic.
 
-   If NON-EMPTY, **first run `reconcile/self-update-gate.sh <dist> <base> <theirs> <consumer>`.**
-   The machinery slice includes `core/scripts/*`, and the consumer's own `.githooks/pre-push`
-   INVOKES several of those scripts — so this cycle can install a check that then fails the very
+   Otherwise, **first run `scripts/ai-dlc/go/ai-dlc-update pull gate <base> <theirs>`, once, before anything is written.**
+   It prints `GATE OK|DEFER|UNDECIDED`, then its `SELF-UPDATE-SAFE-STOP`, `SELF-UPDATE-CARRY`,
+   `SELF-UPDATE-UNDECIDED` and `SELF-UPDATE-DEFER` rows, and writes its record.
+   The machinery slice includes programs the project's own `.githooks/pre-push`
+   runs — so this cycle can install a check that then fails the very
    push it is making, on layer state that predates the pull and whose remedy is rulebook-side work
    this step deliberately does not do. A failed push discards the
    cycle rather than committing locally: a local commit would strand an orphaned
    local branch whose push is permanently blocked, with a
-   `skill_version` advanced on a commit that would never merge;
-   see the push-failure paragraph
-   below.
+   `skill_version` advanced on a commit that would never merge.
 
-   - On `SELF-UPDATE-DEFER` or `SELF-UPDATE-UNDECIDED`: **do NOT cut the branch and do NOT push.**
+   - On `GATE UNDECIDED` with a row that says to run `self-update push` again: an earlier push was stopped while it wrote
+     the slice, and there is no gate record. Run the push again with the arguments the row gives, repair nothing by hand,
+     wait for no record, and go on by the push's first line as below. The `GATE DEFER` bullet below does not hold for this row.
+   - On `GATE UNDECIDED` with a row that says an apply has written in the project since: finish that pull and commit it,
+     or do what the row says when it was given up, then start again at step 1: `pull resolve` prints the new pair. The
+     `GATE DEFER` bullet below does not hold for this row.
+   - On `GATE DEFER`, or `GATE UNDECIDED` with neither of the two rows above: **do NOT run the push.**
      Report the rows, and carry the machinery slice into the step-7 gated apply so machinery and
      rulebook land on ONE branch — the operator fixes the layer state there, and that is the only
      ordering in which the pre-push gate can go green. Say in one line that step 2 deferred and
      why, and **advance `skill_version`/`skill_commit` at step 7 rather than here — by passing
-     `--carried-machinery-slice` to `pull.sh apply` and `pull.sh finish`; the finish writes the
+     `--carried-machinery-slice` to `scripts/ai-dlc/go/ai-dlc-update pull apply` and `scripts/ai-dlc/go/ai-dlc-update pull finish`; the finish writes the
      pair with the stamp.** That flag is the whole mechanism; do NOT set the two fields by hand, and do not
      read step 7's "preserve them" as overriding this. The two instructions describe different
      runs and the flag is what tells them apart — see step 7's re-stamp bullet.
      **The gate wrote `_bmad-output/ai-dlc-update/self-update-gate-<ts>.md` on this verdict too.**
      Carry that record to the step-7 gated apply and commit it there with the machinery slice.
-     `pull.sh gate` records its path in the pull's artifacts, so `pull.sh deliver` commits it with
-     the pull's other writes; on the manual path, the record reaches that commit only because the
-     agent put it there.
-   - On `SELF-UPDATE-OK`: proceed autonomously as below.
+     The gate records its path in the pull's artifacts, so `pull deliver` commits it with
+     the pull's other writes.
+   - On `GATE OK`: proceed autonomously as below.
    - `SELF-UPDATE-CARRY` rows are ADVISORY and accompany any verdict, OK included. Each names
      one machinery path the consumer has diverged on. They do not stop the cycle; they remove
      paths from it. Report every one, write none of them, and carry each to the step-7 gated
@@ -536,197 +540,85 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    ONE.** This cycle cuts a branch, writes the machinery slice, pushes and auto-merges with no
    operator gate, only when step 1 reached sync (on an UN-SYNCED branch step 2 defers and
    writes nothing), so nothing outside the operating agent's own narration records the decision that
-   permitted the write. The gate now writes
+   permitted the write. The gate writes
    `_bmad-output/ai-dlc-update/self-update-gate-<ts>.md` — its verdict, the rows it emitted and the
-   range it classified.
-   **Commit the gate record in the self-update commit**, so the auto-merged PR carries the evidence
-   of its own approval rather than a claim about it.
+   range it classified — and the push commits it in the self-update commit, so the auto-merged PR carries the
+   evidence of its own approval.
 
-   **THE ORDER IS GATE, THEN WRITE, THEN COMMIT, THEN PUSH, AND THE GATE RUNS ONCE.** Run
-   `self-update-gate.sh` BEFORE writing anything, on the tree as the operator left it; write the
-   slice; commit it; push through the wrapper, which checks the record and then runs the
-   consumer's pre-push hook ONCE — that hook run is the self-update's only fixture run. There is
-   no separate covering-fixture run before the commit. The checker accepts an input whose content
-   is now what this pull ships — that is the slice just written — and refuses one that is neither
-   the recorded content nor `theirs`. **Never re-run the gate after the write to refresh a
-   record.** A gate run on the written tree compares each incoming script with a copy of itself,
-   so it reports OK for the one reason that means nothing, and the checker refuses such a record
-   as `PRE-WRITTEN`.
+   **THE ORDER IS GATE, THEN PUSH, AND THE GATE RUNS ONCE**, on the tree as the operator left it. The push
+   writes the slice, commits it, checks the gate record, then runs the project's pre-push hook ONCE. **Never
+   re-run the gate after the write to refresh a record**: a gate run on the written tree compares each incoming
+   file with a copy of itself, and the push refuses such a record as `GATE-RECORD-REFUSED PRE-WRITTEN …`. A record
+   whose inputs changed since the gate ran is refused as `INPUT-MOVED`.
 
-   If NON-EMPTY and the gate says OK:
-   - **Run the self-update cycle autonomously:** cut a dedicated branch
-     `ai-dlc-update/self-update-<theirs-version>-<ts>`, write from `theirs` — each file as
-     `git -C <dist> show "${theirs}:<path>"`, never a read of a working tree — **only the paths
-     that diff names AND that survived both subtractions above** — never a path carried by a
-     `SELF-UPDATE-CARRY` row — each at the consumer destination `map_consumer()` gives it, and
-     `tests/fixtures/<dir>/` for the covering fixtures, each directory WHOLE or not at all
-     (the fixture-write rule below) — never the derived set per
-     directory, **update the stamp's
-     `skill_version`/`skill_commit` to `theirs`** (rewrite the stamp in schema,
-     preserving `version`/`commit`/`installed_at`/`upstream`), then commit
-     (`chore(ai-dlc-update): self-update <base-skill-ver> → <theirs-ver>`) — **including the
-     gate record, which is this cycle's approval artifact** — and push
-     **through the wrapper, never a bare `git push`**:
-     `bash reconcile/self-update-push.sh <consumer> origin <self-update-branch> _bmad-output/ai-dlc-update/self-update-push-<ts>.md <dist> <base> <theirs>`
-     (`origin` is the remote step 1 synced against; the fourth argument is a NEW untracked path
-     the wrapper writes only on a refusal; `<dist> <base> <theirs>` are the ones the gate ran
-     on). The wrapper runs the gate-record checker first and the consumer's pre-push hook second,
-     once; that hook is the only fixture run this cycle makes. Exit 0 means pushed: open a PR, and
-     **auto-merge (squash, delete branch)** — no operator gate.
-     If you hold the advisor tool, call it in a message of its own before `gh pr merge`.
-     The literal `gh pr create` and `gh pr merge` commands are in the bullet below that
-     opens "After the auto-merge".
-     Exit 4 (`TRANSPORT`) and exit 3
-     (`HOOK-REFUSED`) are the next paragraph's two cases; exit 2 with a `GATE-RECORD-REFUSED`
-     stdout line is the RED-PUSH paragraph's case below; any other exit 2 is a refusal with nothing
-     pushed — a bad argument, a remote with more than one push URL, or a hook that moved the
-     branch — so report its stderr line and treat it as exit 4.
-     **That holds only when step 1 reached sync**: the preflight then confirmed the
+   If the gate says OK:
+   - **Run the self-update cycle autonomously with one command:**
+     `scripts/ai-dlc/go/ai-dlc-update self-update push <base> <theirs> . origin`
+     (`origin` is the remote step 1 synced against; `<base> <theirs>` are the ones the gate ran on). It cuts
+     `ai-dlc-update/self-update-<theirs-version>-<ts>`, writes the slice, advances the stamp's
+     `skill_version`/`skill_commit` to `theirs` and nothing else in it, commits only the paths it wrote with the
+     gate record, checks that record, and pushes through the project's pre-push hook. Never do any of
+     those by hand, and never use a bare `git push` for it.
+
+     Its FIRST stdout line is the answer. The lines after it appear when the thing they name exists:
+     `branch: <name>`, `sha: <commit id>`, `gate-record: <path>`, `push-record: <path>`, and `pre-commit: not run`
+     with a reason, which you relay in one line: the project's pre-commit hook did not run on that commit.
+
+     **READ THE `branch:` LINE BEFORE ANY DISPOSITION BELOW.** A `branch: <name>` or `branch: unread` line beside
+     any first line other than `PUSHED` or `NO-REMOTE` means the project is still on the self-update branch, or
+     that its branch could not be read. Report the first line, the branch and the complete push command with both
+     full shas, delete nothing, and STOP this invocation: steps 3–5 do not run there. Once the named
+     file is put right, run that SAME command again; it goes on from its own commit. Beside `SELF-UPDATE-DEFER`, first do
+     what its row in the table says about the earlier branch. Beside `NOTHING` the return to the original
+     branch was skipped: do not run the push again; the next invocation's step 1 handles that branch.
+     With no `branch:` line the project is back on the branch it started from, the push deleted its own
+     branch, and the dispositions below hold.
+
+     | First line | Exit | What to do |
+     |---|---|---|
+     | `PUSHED` | 0 | open the PR and auto-merge it (the next bullet) |
+     | `NOTHING` | 0 | with no `branch:` line the slice is empty: continue to step 3 |
+     | `NO-REMOTE` | 0 | committed and not pushed: the no-remote return in the next bullet |
+     | `SELF-UPDATE-DEFER` | 1 | nothing was written: the DEFER bullet above. When its subject is an `ai-dlc-update/self-update-…` branch, the project was on an earlier self-update's branch: merge or drop that branch first |
+     | `PATH-UNCOMMITTED <count>` | 1 | nothing was written: the `path:` lines name files the push would write that hold uncommitted content. Report them and STOP this invocation: the operator commits and pushes each file or sets it aside, then re-invokes, so step 1 and the gate run again. Never commit or discard one yourself |
+     | `BRANCH-MOVED` | 1 | the hook moved the branch and nothing was pushed: the `branch:` rule above |
+     | `GATE-RECORD-REFUSED <finding>` | 1 | the HOOK-REFUSED paragraph below, reporting this line in its place. When it names `.claude/.ai-dlc-applying`, an apply began after the gate: report it and STOP this invocation, and start no second apply |
+     | `HOOK-REFUSED <rc> <phases>` | 1 | the HOOK-REFUSED paragraph below |
+     | `SELF-UPDATE-UNDECIDED` | 2 | do what its text says when it names a cause to clear or a command to run, taking the command from that text; STOP this invocation when only the operator can clear the cause; with neither, the UNDECIDED bullet above |
+     | `TRANSPORT <rc>` | 2 | the TRANSPORT paragraph below |
+     | nothing on stdout | 2 | the call was refused: report its stderr line and take the TRANSPORT paragraph's disposition |
+
+     **This cycle runs only when step 1 reached sync**: the preflight then confirmed the
      branch is in sync with `origin`, so this merge cannot strand local commits.
-     This bullet is never reached on an UN-SYNCED branch: step 2 deferred above,
-     before the gate. With no remote configured there is nothing to push: commit locally and
-     note it. A push that fails is the next paragraph's case and never ends in a kept commit.
-     Advancing `skill_version` here is what keeps the stamp an honest record
-     of the installed tool version — it is bookkeeping tied to the (already
-     autonomous) self-update, and never touches `version`/`commit` (the rulebook
+     Advancing `skill_version` here never touches `version`/`commit` (the rulebook
      base stays put until a gated apply).
 
-     **A PUSH THAT FAILS HERE DISCARDS THE CYCLE; it never keeps a local commit.**
-     The wrapper separates the two ways it fails, because a hook refusal and a remote rejection
-     both exit 1 from a bare `git push` with the same stderr shape and need different
-     dispositions. Exit 4 (`TRANSPORT`) is a transport failure — auth, network, a remote
-     rejection — after the consumer's own pre-push hook passed in the wrapper's single run.
-     Exit 3 (`HOOK-REFUSED`) is that hook refusing the written tree, with nothing pushed; its
-     disposition is the HOOK-REFUSED paragraph below, not UN-SYNCED. Either way a kept commit is
-     the orphan `PC-S308` describes:
-     `skill_version` advanced on a branch that never merges. The commit above stages ONLY the
-     paths this cycle wrote,
-     each named by explicit pathspec:
-     the slice at its `map_consumer()` destinations, the covering `tests/fixtures/<dir>/`, the
-     stamp, and the gate record. Never `git add -A` or `git add .`, which sweep an uncommitted
-     consumer edit into the commit. On a `TRANSPORT` exit, in this order: report the `TRANSPORT`
-     line and the push error above it in one line;
-     make the next move as step 8's RETURN PROCEDURE in its ABANDON form, whose `<working>` is `<original-branch>` (the reflog-derived branch, or the branch step 1 confirmed in sync when no reflog line matches): its working-tree check runs first, the checkout on the next line IS that form's (d), run once and never as an extra step, and its (e) follows; if the check prints a line, ABANDON STOPs and so does this invocation, so steps 3–5 do not run on the self-update branch: the branch is kept and named, step 2 reports DEFERRED, and the next invocation's step 1 offers ABANDON;
-     run `git checkout <original-branch>`, the branch step 1 confirmed in sync;
-     list every file the self-update branch's commits touch with `git diff --name-only <original-branch> <self-update-branch>`;
-     only when every listed path is in the written set above, delete it with `git branch -D <self-update-branch>`.
-     If any path falls outside that set, do NOT delete it: STOP and name the branch,
-     because it holds work this cycle did not write. After the delete,
-     report that step 2 DEFERRED because its push failed,
+     **On `TRANSPORT`** — auth, network or a remote rejection, after the project's own pre-push hook passed —
+     report the line and the push error in one line, say that step 2 DEFERRED because its push failed,
      and mark the branch UN-SYNCED for this invocation exactly as a failed step-1 push does:
      steps 3–5 run and write the report,
      and step 6 refuses `apply`, because the machinery this pull ships did not land.
-     `skill_version`/`skill_commit` stay where they were, because the stamp rewrite lived only on the discarded commit.
-     The gate record left with that commit, so the one-line report carries the push error. The
+     `skill_version`/`skill_commit` stay where they were. The
      next invocation, after the operator fixes the push, derives the slice again.
 
-     **On a `HOOK-REFUSED` exit the branch is discarded the same way, but the disposition is
-     `SELF-UPDATE-DEFER`, not UN-SYNCED.** The consumer's own gate refused the tree this cycle
-     wrote — a refusal that may predate the pull, which no differential arm of the gate can see —
-     so the remedy is the operator's, at the gated apply, exactly as for a gate DEFER. In this
-     order: report the `HOOK-REFUSED <rc> <phases>` line;
-     make the next move as step 8's RETURN PROCEDURE in its ABANDON form, whose `<working>` is `<original-branch>` exactly as on a `TRANSPORT` exit: the checkout on the next line IS that form's (d), run once and never as an extra step; if its working-tree check prints a line, ABANDON STOPs and so does this invocation, so steps 3–5 do not run on the self-update branch: the branch is kept and named, step 2 reports `SELF-UPDATE-DEFER`, and the next invocation's step 1 offers ABANDON;
-     run `git checkout <original-branch>`;
-     restore the gate record from the self-update commit, through a temporary file so a record
-     the branch does not hold is never truncated:
-     `git show "${self_update_branch}:<path>" > <path>.restore && mv <path>.restore <path>`.
-     A record the branch does not hold is already in the working tree, uncommitted, and stays
-     as it is; delete the empty `<path>.restore` that the failed `git show` left;
-     run the same `git diff --name-only <original-branch> <self-update-branch>` check and, only
-     when every listed path is in the written set above, `git branch -D <self-update-branch>`
-     (any path outside it: STOP and name the branch, as above).
-     Two files now sit in the working tree UNCOMMITTED — the gate record just restored, and the
-     wrapper's `_bmad-output/ai-dlc-update/self-update-push-<ts>.md`, whose
-     `# probe:` lines are the hook's exit, the ref line it was fed and the tail of its output.
-     Carry both to the
-     step-7 gated apply and commit them there with the machinery slice, exactly as the gate's
-     DEFER verdict leaves its record above; run that apply as
-     `reconcile/apply.sh --carried-machinery-slice <dist> <base> <consumer> <theirs>`.
-     `skill_version`/`skill_commit` stay where they were and advance with that apply. The branch
+     **On `HOOK-REFUSED` the disposition is `SELF-UPDATE-DEFER`, not UN-SYNCED.** The project's own gate
+     refused the tree this cycle wrote — a refusal that may predate the pull —
+     so the remedy is the operator's, at the gated apply, exactly as for a gate DEFER. Report the
+     line. Two files now sit in the working tree UNCOMMITTED, named by the `gate-record:` and `push-record:`
+     lines; the push record holds the hook's exit and the tail of its output. Carry both to the
+     step-7 gated apply and commit them there with the machinery slice; run that apply as
+     `scripts/ai-dlc/go/ai-dlc-update pull apply --carried-machinery-slice <base> <theirs>`.
+     `skill_version`/`skill_commit` stay where they were and advance with that pull's finish. The branch
      is NOT UN-SYNCED: step 1 reached sync and nothing was pushed, so steps 3–5 run and step 6
-     does not refuse `apply` on this account.
-
-     **A derived fixture is a consumer edit when `preclassify.sh`'s BUCKET for that path says
-     so, or, for a path it has no row for, under the rule below — never overwrite one that is.** Report the path, leave the file, and
-     continue the cycle. Only `.claude/skills/ai-dlc-update/**` is overwrite-safe by declaration;
-     a fixture is not, and the derived set's FIRST term is grepped from the fixtures rather than
-     from the diff, so it names fixtures this pull does not change.
-     In a directory written whole, a file with NO `preclassify.sh` row (upstream did not change
-     it) is a consumer edit when its consumer copy differs from the distribution blob at `base`
-     AND at the stamp's `skill_commit`, or when the consumer added it (absent upstream at both
-     refs); such a file holds its whole directory back under the ONE-UNIT rule below.
-     `preclassify.sh` buckets only the `base`..`theirs` diff, so it never classifies such a file.
-
-     **A FIXTURE DIRECTORY IS ONE UNIT: if ANY path under a derived fixture directory is held
-     back as a consumer edit, write NONE of that directory and carry ALL of it** to the step-7
-     gated apply, every path the diff names under it, reported by directory in one line. Never
-     write the upstream-only files of a directory whose other file you held back. Its `run.sh`,
-     `inputs.decl`, `tools.decl`, `seed.sh` and `lib.sh` describe one test, and a new `!`
-     REQUIRED line in an incoming `inputs.decl` beside the consumer's older `run.sh` that never
-     consumes it is a fixture the consumer's own pre-push refuses with `required_missing=1`.
-     Measured on the reference consumer's `0.760.0` self-update: `artifact-path-conformance`'s
-     `run.sh` was held back as BOTH-CHANGED, its upstream-only `inputs.decl` was written, and
-     the push refused that fixture. This is a WRITE rule only: a carried directory keeps the
-     consumer's untouched copy, which the push's hook then runs like any other consumer fixture.
-     This rule does not touch `GATE_CARRY_STATE`, which the gate derives from
-     machinery CARRY rows alone; a fixture directory carried here is never a gate CARRY row.
-     **This prose takes effect on the invocation AFTER a landed self-update**: the agent reading
-     it during the pull that delivers it is still reading the installed copy.
-
-     **DO NOT DERIVE THE VERDICT BY COMPARING REFS. `preclassify.sh` has already answered this,
-     for these paths, in this run.** This paragraph, and the ref-comparison passage
-     below it, bind only paths `preclassify.sh` buckets; a path it has no row for is decided by
-     the undiffed-file rule above. Take its bucket and apply the SAME subtraction that
-     `reconcile/self-update-gate.sh` applies in the arm guarding its `SELF-UPDATE-CARRY` row —
-     grep that token to find it. That arm is authoritative for which buckets mean consumer
-     divergence, and its own header says keying on anything narrower names a set the downstream
-     half does not agree with. Read the arm; do not restate it here and do not re-enumerate the
-     buckets, which have no single owning declaration.
-
-     **A SECOND DERIVATION OF THIS QUESTION RETURNED THE OPPOSITE VERDICT, AND THE TOOL WAS
-     RIGHT.** Measured on the reference consumer, in ONE invocation: `preclassify.sh` bucketed
-     four derived fixtures `ALREADY-AT-THEIRS` while a hand-rolled ref comparison performed under
-     this step called all four CONSUMER-EDITED. The suppression was never missing —
-     `at_self_update()` was present in the installed copy throughout; it was BYPASSED by the
-     second derivation that this step does not call for. For a path `preclassify.sh` buckets, a
-     ref comparison is wrong here in the direction
-     that REFUSES a legitimate write, and it is wrong on every split stamp, which is the normal
-     state after any self-update and which this cycle itself CREATES.
-
-     `at_self_update()` is an internal function of `preclassify.sh` with no entry point of its
-     own, so it cannot be called from here. Its answer reaches you as the bucket; that is the
-     only channel, and it is enough.
-
-     **A RED PUSH LEAVES AN UNPUSHED LOCAL COMMIT, AND THAT IS RECOVERABLE.** There is no
-     covering-fixture run before the commit: the consumer's pre-push hook, run once by the
-     wrapper, is the gate, and a refusal by it or by the wrapper's gate-record check pushes
-     nothing. So a red push leaves exactly one thing behind, the self-update commit on its own
-     branch, and the branch discard above removes it. A `GATE-RECORD-REFUSED` exit 2 — no
-     matching OK record, a record whose inputs moved or that was taken on the written tree, or a
-     commit that wrote a `.dist-only` fixture directory or one without a `run.sh` it ships (each a
-     `GATE-RECORD:` line on the wrapper's stderr and a `# probe:` line in its record) — takes the
-     HOOK-REFUSED paragraph's sequence and disposition exactly, `SELF-UPDATE-DEFER`, with the
-     wrapper's record carrying the checker's lines where the hook's would be. Report the
-     `GATE-RECORD-REFUSED` line instead of a `HOOK-REFUSED` one. Never fix a record refusal by
-     re-running the gate on the written tree: that record is `PRE-WRITTEN` by construction.
-
-     **An `UNDIFFED-OVERWRITE` refusal has a sanctioned remedy that lands the cycle** and
-     supersedes the disposition above for that tag only. The commit overwrote a consumer-authored
-     file that upstream did not change. For each directory the `GATE-RECORD:` line names: restore
-     it from the parent commit with `git checkout HEAD^ -- <dir>`, `git rm` any file the commit
-     added under it, run `git commit --amend --no-edit`, and re-run the push wrapper with a NEW
-     `<out>` path. A re-run with the same `<out>` refuses `already exists`; that is not a
-     transport failure. The first `<out>` record stays untracked, is never staged into the
-     amend, and is carried to step 7 like the HOOK-REFUSED record, where the next gated apply
-     commits it. The restored directory is
-     carried whole to the step-7 gated apply under the ONE-UNIT rule. This re-runs the wrapper,
-     not the gate, so the rule against re-running the gate on the written tree still holds. The
-     HOOK-REFUSED sequence with `SELF-UPDATE-DEFER` remains a safe fallback.
-   - **After the auto-merge, return the checkout before the re-invoke.** The auto-merge is
+     does not refuse `apply` on this account. On `GATE-RECORD-REFUSED`, never fix the refusal by re-running the
+     gate on the written tree.
+   - **After `PUSHED`, open the PR, merge it, and return the checkout before the re-invoke.** Open it with
+     `gh pr create --base <original-branch>`. If you hold the advisor tool, call it in a message of its own
+     before `gh pr merge`. Then **auto-merge**, with no operator gate:
      `gh pr merge <n> --squash --delete-branch=false --match-head-commit <sha>`, where `<sha>` is
-     `git rev-parse <self-update-branch>`, so the merge takes exactly the commit the wrapper
+     the push's `sha:` line, so the merge takes exactly the commit that was
      pushed; `--delete-branch=false` means gh moves no checkout and asks nothing. Then run step 8's
-     RETURN PROCEDURE for that PR. With no remote configured there is no PR: run step 8's
+     RETURN PROCEDURE for that PR. `<self-update-branch>` is the push's `branch:` line. After `NO-REMOTE` there is no PR: run step 8's
      RETURN PROCEDURE in its ABANDON form to `<original-branch>`, then
      `git merge --ff-only <self-update-branch>` (always a fast-forward, because the branch
      was cut from `<original-branch>`), then `git branch -d <self-update-branch>`. A STOP
@@ -734,7 +626,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      checkout did not return, with the procedure's STOP line. When the PR is not `MERGED`
      (a merge queue or `--auto` leaves it open), report that the self-update is not merged,
      never that it landed, and do not re-invoke.
-     The PR is opened with `gh pr create --base <original-branch>`; without `--base`, gh
+     Without `--base`, gh
      targets the repository's default branch. `<original-branch>` is the branch the
      self-update branch was cut from, derived from HEAD's reflog as step 1's skill-branch
      bullet states; with no matching reflog line it is the branch step 1 confirmed in sync
@@ -745,7 +637,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      still executing the PRE-update logic — its reconcile/classify/apply behavior
      is stale, and an in-flight agent cannot hot-reload its own instructions. So
      do NOT proceed to step 3 on stale logic. Instead: report in one line that
-     the self-update landed (merged PR ref) + what changed (`reconcile/` — the
+     the self-update landed (merged PR ref) + what changed (`scripts/ai-dlc/go/` — the
      engine — vs prose/docs), then **immediately re-invoke the `ai-dlc-update`
      skill (Skill tool), carrying the operator's original arguments IN FULL** — a
      `dry-run` run re-invokes `<sha> dry-run`, an `untangle` or `untangle apply` run re-invokes
@@ -754,13 +646,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      fresh invocation loads the updated logic and runs the reconcile on it.
 
      **The `<ref>` the re-invocation carries is the resolved FULL 40-hex `theirs` sha
-     from step 1, whether or not the operator named a ref.** The fresh invocation's
-     step 1 runs the NEW step-1 text and may read a different `<dist>` than this one did
-     (on the pull that delivers `dist-clone.sh`, this invocation read the old dist); a
+     from step 1, whether or not the operator named a ref.** A
      branch name or `main` would re-resolve there and could name a different commit,
-     while the full sha names the commit this invocation's gate approved. Its step 1
-     passes the stamp's `skill_commit` to `dist-clone.sh` as a `<ref>`, so a
-     `skill_commit` the new dist cannot resolve STOPs with a named cause.
+     while the full sha names the commit this invocation's gate approved.
 
      Dropping the `<ref>` on re-invoke silently retargets the pull at HEAD, which
      is the one thing the operator ruled out by naming a ref — and it would do it
@@ -778,21 +666,20 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      (`<sha> dry-run`, `<sha> untangle [apply]` or `<sha>`) — never fall through to stale
      logic. This applies even when the following reconcile would be empty.
 3. **Detect — the driver runs every detector once; you never chain them by hand.** One render
-   of `reconcile/emit-report.sh` inside `pull.sh dry-run` or `pull.sh apply` runs, on one
-   pre-write state: the mechanical pre-classification (`reconcile/preclassify.sh`), the template
-   pre-classification (`--templates`), layer drift (`reconcile/layer-drift.sh`), unregistered core
-   drift (`reconcile/unregistered-drift.sh`), the consumer-catalog collisions and the newly
+   of the report inside `pull dry-run` or `pull apply` runs, on one
+   pre-write state: the mechanical pre-classification into buckets, the template
+   pre-classification, layer drift, unregistered core
+   drift, the consumer-catalog collisions and the newly
    unloadable extension checks, the push-candidate ledger re-verify (3f below) and the predicate
    reclassification. Their rows land in the report's `BEGIN/END GENERATED: reconcile-mechanical`
-   region, and the union gate and `apply.sh`'s pre-write calls answer from that same render while
-   its fingerprint holds. Do NOT hand-verify overrides with ad-hoc `git diff` calls and do not
-   re-run a detector to "check" the region: a hand check is what let overrides whose `base_sha`
-   named the consumer's own repo go unseen.
+   region. Do NOT hand-verify overrides with ad-hoc `git diff` calls and do not
+   re-run a detector to "check" the region.
 
-   **What each row means and what you do with it** — every status of steps 3-3e and 3g, each
-   `HARD-*` row's disposition, the per-bucket apply actions and the post-write gates' rows —
-   lives in `reconcile/detector-rows.md`. Read the section for a row when the driver hands you
-   that row: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB,
+   **Do what each row says.** Every row states its own remedy in its detail field. How to choose between
+   retire, readopt and reaffirm, and how a layer verdict is recorded, is in
+   `.claude/skills/ai-dlc-update/adjudication-loop.md`; the action per bucket is in
+   `.claude/skills/ai-dlc-update/bucket-actions.md`. Read the file when the driver hands you
+   such a row: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB,
    never `ctx_*`, and re-read it on need after a compaction. Two `HARD-*` statuses carry a layer
    clause and are stated here, because this file is their clause's home:
 
@@ -804,7 +691,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      `[adjudication-key clause=<C> subject_digest=<D> read=<R>]`. Copy `clause` and
      `subject_digest` verbatim from that fragment rather than deriving them — a wrong clause
      is well-formed, passes the schema, and lands in an append-only register. `<C>` is
-     `(unmapped)` and `<D>` is `unkeyable` or `jq-absent` when no key can be written: report
+     `(unmapped)` and `<D>` is `unkeyable` when no key can be written: report
      the row; `[adjudication-key missing]` means the detector wrote no key: report the row.
      `read=<R>` names the read half the record lacks: `unrecorded`,
      `no-read-evidence`, `entry-line-absent` (`read.entry_line` not in the entry) or
@@ -815,19 +702,20 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      because a lookup would otherwise answer with whichever record was read last.
 
 3f. **Push-candidate ledger re-verify — the CLOSE path.** Run
-   `reconcile/ledger-reverify.sh <dist-repo> <base-sha> <consumer-root> <theirs-ref>`.
-   Step 8 APPENDS to the ledger; nothing ever closed it, so an entry upstream adopted stayed
-   open forever and could be re-pushed. For each OPEN entry carrying a `verify:` line, this
+   `scripts/ai-dlc/go/ai-dlc-update ledger reverify <theirs> --base <base>`.
+   Always give `--base`. It prints one row per answer: status, entry and detail, tab-separated. `SKIP empty`
+   (exit 0) means there is nothing to report. Exit 2: the run did not finish; the cause is on stderr or in an `INPUT-UNRESOLVED` row. Use no row of that run.
+   For each OPEN entry carrying a `verify:` line, this
    re-runs the entry's own receipt against `theirs`; an OPEN id-keyed entry with NO `verify:`
    line gets the naming query alone and emits only `NAMED-UPSTREAM(-AMBIGUOUS)`. An entry is a
    `- **…**` bullet, a column-0 `**<id>** — …` record, or a `##`–`######` heading. The pull
    that delivers this engine shows those rows in its own report unless the gate returned
    `SELF-UPDATE-DEFER`; then they first appear on the following pull, or at the
    `SELF-UPDATE-SAFE-STOP` ref:
-   - Six statuses have their bullets in `reconcile/ledger-statuses.md`: `NAMED-UPSTREAM-DOCS-ONLY`,
+   - Six statuses have their bullets in `.claude/skills/ai-dlc-update/ledger-statuses.md`: `NAMED-UPSTREAM-DOCS-ONLY`,
      `NAMED-UPSTREAM-OFF-SUBJECT`, `NAMED-UPSTREAM-SIBLING-ATTRIBUTED`, `NEEDS-REVIEW`,
      `ENTRY-SWALLOWED` and `INPUT-UNRESOLVED`; `CLOSE-CANDIDATE` has its bullet in
-     `reconcile/ledger-close.md`. When `ledger-reverify.sh` prints one of them, read its
+     `.claude/skills/ai-dlc-update/ledger-close.md`. When the re-verify prints one of them, read its
      bullet there: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
    - `STILL-LIVE` → stays open, filtered from the report.
    - `NAMED-UPSTREAM` → upstream's own commit history NAMES this entry's id. Emitted **in
@@ -839,15 +727,14 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      the highest-value pair this tool prints: the entry is absorbed AND its receipt is wrong.
      **Not auto-closable** — step 8 closes `CLOSE-CANDIDATE` rows only, so this needs no
      exception. It is not *unclosable*: the row instructs an annotation, and a **line-leading**
-     close marker in an entry makes `ledger-reverify.sh` skip it from the next run on.
+     close marker in an entry makes the re-verify skip it from the next run on.
      Write the close **in a bold span** — on its own line, or in the entry title's bold — or the
      entry becomes skipped-but-unarchivable: invisible in every future report and never filed.
-     `ledger-rotate.sh` reports that set. **No version is required**; a close that genuinely has
+     `scripts/ai-dlc/go/ai-dlc-update ledger rotate` reports that set. **No version is required**; a close that genuinely has
      none (a withdrawal, an absorption predating `base`, a rejection adjudicated by date) archives
-     on its own terms, and inventing a version to satisfy the rotator is the defect pointed the
-     other way. Rotation's grammar is `ledger-reverify.sh`'s own close rule with the bold span made
-     mandatory, derived by `reconcile/lib.sh`'s `ledger_archive_awk()`, so the two tools cannot
-     honour different token sets.
+     on its own terms, and inventing a version to satisfy the rotation is the defect pointed the
+     other way. The re-verify and the rotation read one close grammar; the rotation makes the bold span
+     mandatory.
      Read it as "upstream named it", not "upstream took it": a commit can name an id to record
      a rejection or a split. Confirm which, then re-anchor or drop the stale receipt.
    - `NAMED-UPSTREAM-CITED-ONLY` → upstream's history names this entry's id, and **every**
@@ -879,7 +766,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      neither side of it. The DETAIL carries a separate numerator per clause: `STILL-LIVE` and
      exit 0 at base, `CLOSE-CANDIDATE` and non-zero at base (the receipt had already stopped
      reproducing BEFORE the pull, so `base..theirs` is not the event to annotate a version
-     with), and a REFUSED count for controls that exited 126/127 — those never ran and are in
+     with), and a REFUSED count for controls that exited 126, 127, or 128 and up — those never ran and are in
      no numerator. Three `sh` classes get no control at all and the row names the ones with
      members: receipts naming neither `$THEIRS` nor `$DIST`, receipts naming `$BASE`
      themselves, and receipts reading `$THEIRS_TREE`. No control is taken when `$BASE` and
@@ -908,10 +795,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    the verb most receipts use. A token that merely CO-OCCURS with the defect survives the fix,
    so the entry reports STILL-LIVE forever against a defect that no longer exists — and it
    passes every lint, because it is well-formed, its path resolves, and it is reachable at both
-   refs. Real case: an entry about `emit-report.sh --verify` being bound to one dist checkout
-   anchored on the rendered `full: diff <(git -C $DIST show` line. The fix landed in the
-   COMPARISON (`--verify` now normalises the path on both sides), and the rendering was kept
-   deliberately, so the anchor is still there and the receipt still says STILL-LIVE. Ask of the
+   refs. A line the fix deliberately keeps is such a token. Ask of the
    substring: *could the fix be written without removing this?* If yes, it is the wrong anchor —
    anchor `theirs_lacks` on the token the fix cannot be written without.
 
@@ -927,9 +811,8 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    distribution's CHECKOUT — it goes to `git -C` and nothing else, because the working tree under
    it sits wherever the operator last left it and is under no obligation to be at theirs. A
    receipt reading it as a path measures a ref the pull is not pulling while the row claims it
-   measured theirs; `ledger-reverify.sh` refuses that form as `NEEDS-REVIEW` rather than scoring
-   it. Measured on the reference consumer: 2 of 28 `$DIST`-naming receipts (of 37 `sh` receipts)
-   read it as a path and both produced a false `CLOSE-CANDIDATE` in one run.
+   measured theirs; the re-verify refuses that form as `NEEDS-REVIEW` rather than scoring
+   it. A receipt that reads a script the release no longer has is `NEEDS-REVIEW` too, never a close.
    `cd "$DIST" && git show "${THEIRS}:…"` is the same correct read in another form and is
    accepted; a bare `cd "$DIST"` followed by anything else is refused. **The accepted spelling
    is exact** — `cd "$DIST" && git …` or `cd "$DIST"; git …`, one space before `git`. A
@@ -958,17 +841,17 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    refused as `NEEDS-REVIEW`, never searched for — a markdown-escaped backtick is otherwise
    found at neither ref and the entry reads vacuous or still-live forever. Text that genuinely
    contains a backslash is anchored on a backslash-free neighbour or written as `sh`. Rendered
-   into the step-5 report by `emit-report.sh`, so a CLOSE-CANDIDATE cannot be silently dropped.
+   into the step-5 report, so a CLOSE-CANDIDATE cannot be silently dropped.
 
 4. **Semantic per-block classify — the `WORK classify <path>` rows.** A CLASSIFY file whose
    only consumer delta is its declared setup values merges by script (a `DECIDE setup-site-merge
    <path> script` row) and needs no agent. For every `WORK classify` row, dispatch ONE generic
-   agent per file (batch trivial single-block diffs) with `reconcile/classify-block.md` as the
+   agent per file (batch trivial single-block diffs) with `.claude/skills/ai-dlc-update/classify-block.md` as the
    prompt. Block granularity = per-file + per-numbered-item (rule / `###` section / check). Each
    agent computes the file's own base/theirs/ours three-way with git and returns DATA (bucket
    tallies + only the conflict/flag details), never echoed file content. Write each file's
    returned blocks into the report OUTSIDE the generated region, under a `FILE: <core path>` line.
-   A block in `bucket: conflict` or with `confirmation_kind: blend` is an ASK family: the driver's
+   A block in `bucket: conflict` or with `confirmation_kind: blend` is asked of the operator: the driver's
    next run prints its `ASK` row. A `confirmation_kind: judgment` block is yours: decide it and
    it becomes a `DECIDE judgment` row. A full run records each script-applied setup-site merge as a
    `setup-site-merge` decisions row, printed as `DECIDE setup-site-merge <path> merged` and rendered in the PR
@@ -980,8 +863,8 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    `DETECTOR-REFUSED  orientation …` line means that sample was never computed, not that the side
    is empty: derive that file's sides yourself.
 
-5. **The report — the `dry-run` invocation only.** Run `reconcile/pull.sh dry-run <dist> <base>
-   <consumer> <theirs>`. It renders the region into
+5. **The report — the `dry-run` invocation only.** Run
+   `scripts/ai-dlc/go/ai-dlc-update pull dry-run <base> <theirs>`. It renders the region into
    `_bmad-output/ai-dlc-update/reconcile-report.md` once, verifies it, records the verified
    region at `<consumer git-dir>/ai-dlc-approved-region`, and prints the `HARD`, `WORK classify`
    and `DECIDE` rows. Relay those rows and the report path to the operator, and END THE RUN. Do
@@ -1005,6 +888,17 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    - If the working tree has uncommitted changes that would tangle the reconcile
      diff, STOP and report — let the operator stash/commit first. (A dirty tree
      unrelated to the rulebook may be fine; when in doubt, stop.)
+   - If `git status` says that a merge, a cherry-pick, a revert, a rebase or a `git am` is in progress, ask the
+     operator whether to finish it or abort it, and do that before the branch is made; without an answer, STOP and
+     report. Before you ask, name what an abort takes back: what is staged, what the operation has changed on the
+     disk, and the commits it has already made here; for a rebase, every uncommitted change to a tracked file, whoever
+     made it. Before an abort, copy each file that `git status --porcelain --untracked-files=no` lists out of the
+     project, and its staged version too when that differs (`git show :<path>`), and tell the operator where they are.
+     When `git status` says `Cherry-pick currently in progress` or `Revert currently in progress` and names no commit,
+     it is a series that was not ended: do not abort it. Ask whether it is left over from earlier, and on a yes run
+     `git cherry-pick --quit`, for reverts too; when the operator wants what is left of it, finish it.
+     When commits of the operation are still on the branch afterwards, tell the operator, and go on with the checks
+     below. Never make the branch while one is open.
    - Re-confirm the step-1 git preflight still holds: the branch is in sync with
      its upstream. **Do not push here, ever.** Time may have passed since the
      dry-run, and a push rejected because the remote advanced leaves the local
@@ -1021,32 +915,30 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      push refuses anything. A consumer with no remote configured has no upstream
      to match and is not refused here, exactly as step 1 lets it proceed. The
      reconcile branch cut here must sit on a base that matches `origin`.
-   - `pull.sh apply` cuts `ai-dlc-update/<theirs-version>-reconcile-<ts>` off the current
+   - `scripts/ai-dlc/go/ai-dlc-update pull apply` cuts `ai-dlc-update/<theirs-version>-reconcile-<ts>` off the current
      branch before its first write (a resolution round already on that branch stays on it).
      ALL step-7 writes land there, so the operator reviews a clean diff / opens a PR — never
-     a silently-mutated working branch. Run the checks above BEFORE `pull.sh apply`.
+     a silently-mutated working branch. Run the checks above BEFORE the apply.
    This is a hard requirement, symmetric with the pipeline's own branch-per-unit
    discipline; the `_divergence/` archive (step 9) is a backstop, not a
    substitute for the branch.
 
-   When step 6 refuses a full run, whether for the dirty tree or the re-confirm, run `pull.sh dry-run` for the report, relay it with the refusal, and end.
+   When step 6 refuses a full run, whether for the dirty tree or the re-confirm, run `scripts/ai-dlc/go/ai-dlc-update pull dry-run <base> <theirs>` for the report, relay it with the refusal, and end.
 7. **Apply — reached ONLY on a full-run invocation (not `dry-run`), after the step-6 checks.** Run
-   ONE `reconcile/pull.sh apply [--carried-machinery-slice] <dist> <base> <consumer> <theirs>`. In order, it renders the
-   region once, records the approved region, prints every `ASK` and `HARD` row and exits 3 before
-   any write if there is one, cuts the step-6 branch, runs `reconcile/apply.sh` (every MECHANICAL
-   resolution, reusing that render's detector outputs), then prints the `WORK classify`, `ASK
+   ONE `scripts/ai-dlc/go/ai-dlc-update pull apply [--carried-machinery-slice] <base> <theirs>`. In order, it renders the
+   region once, records the approved region, prints every `ASK` and `HARD` row and exits 1 before
+   any write if there is one (`PENDING apply asked` or `PENDING apply hard`), cuts the step-6 branch, applies every MECHANICAL
+   resolution, then prints the `WORK classify`, `ASK
    deletion` and `DECIDE` rows and writes the decisions record. It never writes the stamp: the
    stamp still reads `<base>` after it and the in-flight marker stays. Work what it hands back,
-   then run `pull.sh finish` with the same four arguments and flag, `<base>` included (the
-   `NEXT pull.sh finish …` line prints that command when nothing it ran is outstanding).
+   then run `scripts/ai-dlc/go/ai-dlc-update pull finish` with the same arguments and flag, `<base>` included (the
+   `NEXT` line prints that command).
 
-   The settings-provisioning check runs in every full run, after the first `pull.sh apply` exits 0
-   and before `pull.sh deliver` (`--template` needs a FILESYSTEM path, and `theirs` is a ref, so
-   materialize it first — the bare `--check` form exits 1 with usage):
-   `t=$(mktemp); p=$(mktemp); git -C <dist> show "${theirs}:templates/settings.json.template" > "$t";`
-   `git -C <dist> show "${base}:templates/settings.json.template" > "$p";`
-   `reconcile/settings-merge.sh --consumer .claude/settings.json --template "$t" --prior-template "$p" --check`
-   — a `model_window_needed=yes` line is a MODEL decision: record it as a decisions row quoting
+   The settings-provisioning check runs in every full run, after the first `pull apply` exits 0
+   and before `pull deliver`:
+   `scripts/ai-dlc/go/ai-dlc-update settings check --base <base> --theirs <theirs>`.
+   On exit 2 none of its lines counts: report its message and clear the cause.
+   A `model_window_needed=yes` line is a MODEL decision: record it as a decisions row quoting
    its `ask:` lines, so the PR body carries them to the operator (the reconcile never writes
    `env`). A `suite_admission_probe=none` line is likewise a MODEL decision: record it as a
    decisions row quoting its `optional:` lines verbatim, an optional setting the operator may add
@@ -1057,71 +949,96 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    prior template's value will be overwritten with the new template's.
    A `dry-run` invocation shows these lines and records nothing.
 
-   **Two refusals stop `pull.sh apply` before its first write (exit 2).** `REFUSED
+   **Four refusals stop `pull apply` before its first write (exit 1).** `REFUSED
+   apply-midway`: an operation of git is in progress. When `.claude/.ai-dlc-applying` does not stand in this checkout, go through step 6 again from its start, then run the printed apply. When it stands, do as `REFUSED deliver-midway` says, with the printed apply in place of the deliver. This refusal does not say whether files are staged: when `git status --porcelain --untracked-files=no` prints a line whose first column is not blank or whose second is `A`, take the case for staged files there, with `git reset -q -- :/` as the printed reset; otherwise take the other case. `REFUSED
+   apply-go-tree-conflict rc=1`: the project edited a file of the engine; the rows before it name each file and its
+   remedy. `REFUSED
    apply-pull-writes-moved`, on a retry of the same `<theirs>` off an `ai-dlc-update/*` branch after
-   an `apply.sh` ran since the snapshot, follows one `NOTE pull-writes-moved <path> recorded <blob> now <blob>` per file the pull wrote
-   whose content changed since its last driver step: copy each named file out (pipeline-state files outside `PL_STATE_EXEMPT` are never named, and are never reverted), undo the edit until
-   `git hash-object --no-filters <path>` prints the NOTE's `recorded` blob (`git checkout -- <path>` for
-   a `recorded none` row), then re-run `pull.sh apply`. Redo an edit the pull made and run `pull.sh finish` after that apply's
+   an apply that wrote, follows one `NOTE pull-writes-moved <path> recorded <blob> now <blob>` per file the pull wrote
+   whose content changed since its last driver step: do for each file what its `NOTE` row calls for (a pipeline-state file the rows do not name is never reverted). `recorded none`: the pull did not write
+   it; put it aside with `git --literal-pathspecs stash push -u -- <path>`. A blob: copy the file out of the project, and undo the edit by hand until
+   `git hash-object --no-filters <path>` prints that blob. `recorded -`: the pull took the file away; move yours out of the project. Then re-run `pull apply`. Redo an edit the pull made and run `pull finish` after that apply's
    `NEXT` line; re-apply your own edit after the PR merges.
-   (`pull.sh finish` on this unfinished apply ends `finish-unapplied`; `pull.sh merge` absorbs every moved path; `pull.sh record` is deliver's remedy and refuses while `.claude/.ai-dlc-applying` exists.)
-   A retry before any `apply.sh` ran since the snapshot (step-7 remedies such as a `--stamp` after
-   `pull.sh merge`) is not refused: the first `pull.sh apply` that runs `apply.sh` (or a later `pull.sh merge`)
+   (`pull finish` on this unfinished apply ends `finish-unapplied`; `pull merge` absorbs every moved path; `pull record` is deliver's remedy and refuses while `.claude/.ai-dlc-applying` exists.)
+   A retry before any apply of this pull wrote (step-7 remedies such as a re-adoption stamp after
+   `pull merge`) is not refused: the first `pull apply` that writes (or a later `pull merge`)
    re-records each recorded path that moved, with a `NOTE pull-writes-absorbed <path> ... by <step>` line and a row deliver discloses. `REFUSED apply-pull-unfinished`, on a new `<theirs>`, follows one
    `NOTE pull-writes-unfinished <path> theirs <sha>` per file another pull wrote and left
    uncommitted at its written content: finish and deliver that pull with its own `<theirs>`, or
-   discard its writes to those files yourself, then re-run apply. `NOTE pull-writes-unrecorded`
+   discard its writes to those files yourself, then re-run apply. With no such `NOTE` row, do what
+   the stderr line says. Either the marker `.claude/.ai-dlc-applying` of another release's pull stands: finish that pull,
+   or give it up by putting back every file it wrote and removing the marker. Or the project is on the branch of an
+   update that was not delivered: end that update, or change to the branch your work goes to, then run apply again. `NOTE pull-writes-unrecorded`
    (a pull begun under an engine that kept no record of its writes) refuses nothing.
 
-   **`pull.sh apply` prints `APPLY-STARTED pid=<n>` first, and `apply`, `finish`, `merge`, `deliver` (for its whole run, the push included) and `record` hold one lock.**
-   `REFUSED apply-running pid=<n> lock=<dir> rc=2` means that pid is still running one of them: wait for it,
+   **`pull apply` prints `APPLY-STARTED pid=<n>` first, and `apply`, `finish`, `merge`, `deliver` (for its whole run, the push included) and `record` hold one lock.**
+   `REFUSED apply-running pid=<n> lock=<dir> rc=1` means that pid is still running one of them: wait for it,
    never start a second. A lock whose pid is dead or was reused is taken over.
 
-   **`pull.sh dry-run` and `pull.sh apply` refuse before any write (exit 2) on the stamp.**
+   **`pull dry-run` and `pull apply` refuse before any write (exit 1) on the stamp.**
    `REFUSED dry-run-already-applied` and `REFUSED apply-already-applied`: the stamp's `commit:` is
-   this `<theirs>`. Run `pull.sh deliver` with this pull's arguments when
-   `<git-dir>/ai-dlc-pull/pull-writes.delivered` does not name `<theirs>`; when it does, nothing is
-   left to do, and a new pull needs a newer `<theirs>`. `REFUSED dry-run-base-stale` and
-   `REFUSED apply-base-stale`: `<base>` is not the stamp's commit. Re-run with the stamp's commit as
-   `<base>`, or run `pull.sh resolve <consumer>`, which derives it.
+   this `<theirs>`. On a `dry-run` invocation, report the line and STOP. On a full run, with `<base>` the one this pull
+   was applied from, never `<theirs>` (the refusal prints it in its `pull deliver`, or names the `git show` command whose `commit` line holds it; when it prints only a `pull finish`, run that as
+   printed, and when it exits 0 run the same `pull apply` again, which is refused again and then names the base; until then the `base:` line of `.claude/.ai-dlc-applying` holds it):
+   1. When `<git-dir>/ai-dlc-pull/pull-writes.delivered` names `<theirs>`, the update is committed.
+      When the project is on no `ai-dlc-update/*` branch, report the line and STOP. Look the pull request up with
+      `gh pr list --head <update branch> --state all --json number,state,headRefOid`. Of several, take the open one; with none open, the merged one.
+      When the merged one's `headRefOid` is not `git rev-parse HEAD`, or when there are pull requests and every one was closed without a merge, STOP and report it, although the refusal names `pull deliver`. When it is
+      merged, only step 8's RETURN PROCEDURE is left, and a new pull needs a newer `<theirs>`. When it is open and its `headRefOid` equals
+      `git rev-parse HEAD`, go on with step 8's merge. Otherwise run
+      `scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>` again: it goes on from the commit.
+   2. When that file does not name `<theirs>`, run the `pull finish` the refusal prints, if it prints one, as printed. When it exits 0, or none is
+      printed, run `scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>`.
+   3. When that finish prints a `REFUSED` other than `apply-running`, STOP and report it; never remove the marker. When it ends `PENDING`, do what its rows
+      say and run the same finish again. Where a row names another way beside `pull apply`, take that way. A row whose only way is
+      `pull apply` cannot be followed as printed, because that apply is refused here; do such a row before the others: when the stamp in `HEAD` names `<base>` in its `commit:` line, by its first characters, put it
+      back with `git checkout HEAD -- .claude/.ai-dlc-version`, then run `pull apply <base> <theirs>` and
+      `pull finish <base> <theirs>`, each with `--carried-machinery-slice` if the pull was applied with it, then deliver as in 2. When `HEAD` holds another stamp, or
+      a row comes back after you did what it says, STOP and report it.
 
-   **On exit 3, nothing was written.** For each `ASK` row, ask its question (*The driver* above)
-   and act on the answer, or put it on the timed route. For each `HARD` row, resolve it as `reconcile/detector-rows.md` gives
-   that code — a `HARD-*` row is a condition the tool cannot DECIDE, so the write waits for its
+   `REFUSED dry-run-base-stale` and
+   `REFUSED apply-base-stale`: `<base>` is not the stamp's commit. Run the command the refusal prints, which
+   names the stamp's commit as `<base>`. `REFUSED dry-run-theirs-not-newer` and
+   `REFUSED apply-theirs-not-newer`: `<theirs>` is not a release after the stamp's. On a `dry-run` invocation run the printed command
+   only when it is `pull resolve`; when it is `pull apply`, report the line and STOP. On a full run, do step 2 and the
+   step-6 checks for the printed pair before a printed `pull apply`. When it says there is nothing to pull, STOP and
+   report that.
+
+   **On `PENDING apply asked` and `PENDING apply hard`, nothing was written. On `PENDING apply
+   asked-after-write` the tree IS written and a deletion is asked.** For each `ASK` row, ask its question (*The pull driver* above)
+   and act on the answer, or put it on the timed route. For each `HARD` row, resolve it as the row says and, for an
+   override or a layer entry, by `.claude/skills/ai-dlc-update/adjudication-loop.md`
+   — a `HARD-*` row is a condition the tool cannot DECIDE, so the write waits for its
    resolution, never for a guess — and record your disposition as a decisions row with its
-   evidence (a `HARD-LAYER-ADJUDICATION-MISSING` [LC-A1] row's disposition is its register line: append no decisions row for it; every other `HARD` code keeps its row). Then run `pull.sh apply` again with the same four arguments: each resolution round
-   is exactly one more render, and a round whose only edits are the register and the decisions
-   file re-runs layer-drift and any detector keyed on its rows (hard-blockers, when the round changes layer-drift's rows), and the adjudication rows. A HARD row you resolved by `--stamp readopt` or a register
-   record no longer renders, and the driver's union gate accepts that on its own; an `ASK-UNANSWERED`
-   refusal means a conflict reached the tree without an operator answer or a released timed decision, so ask it.
+   evidence (a `HARD-LAYER-ADJUDICATION-MISSING` [LC-A1] row's disposition is its register line: append no decisions row for it; every other `HARD` code keeps its row). Then run `pull apply` again with the same arguments: each resolution round
+   is exactly one more render. A HARD row you resolved by a `readopt` stamp or a register
+   record no longer renders. `PENDING finish asked` means a question of this pull has no operator answer and no
+   released timed decision, so ask it.
 
-   **Override merges go ONLY through `reconcile/pull.sh merge <dist> <base> <consumer> <theirs>
-   <override>` — never call `readopt-override.sh --merge` directly.** A clean merge prints
+   **Override merges go ONLY through `scripts/ai-dlc/go/ai-dlc-update pull merge <base> <theirs> <override>`.** A clean merge prints
    `DECIDE override-drift <rel> merged` and is recorded; a CONFLICT leaves markers in the body and
-   prints `ASK conflict-hunk <rel> <digest> <question>` (exit 3): present that hunk, nothing else,
+   prints `ASK conflict-hunk <rel> <digest> <question>` (exit 1, `PENDING merge conflict`): present that hunk, nothing else,
    and write the answer into the body. Never hand-edit a body that the merge can produce.
    An override whose shadowed section is, at `<theirs>`, a load-pointer stub (a section carrying
-   the `READ AND FOLLOW rule-bodies/rule-N.md` sentence; `OVERRIDE-SHADOWS-POINTER-STUB` in
-   `reconcile/detector-rows.md`) is never merged: `pull.sh merge` relays `readopt-override.sh`'s
-   `REFUSED … OVERRIDE-SHADOWS-POINTER-STUB` row and its remedy verbatim, records no decision and
-   exits 3, and `--stamp readopt` and `--stamp reaffirm` refuse on it while `shadows:` names the
-   stub. The row's remedy, verbatim: "run readopt-override.sh <dist> <theirs> <consumer>
-   <override> --stamp retire, then file this override's rows upstream as a change to the
-   intensity table of the stub that owns the rule (the SKILL.md stub, per distribution
-   invariants I19 and I131; rule-bodies/rule-N.md holds a copy)."
+   the `READ AND FOLLOW rule-bodies/rule-N.md` sentence) is never merged: `pull merge` prints a
+   `REFUSED … OVERRIDE-SHADOWS-POINTER-STUB` row with its remedy, records no decision and
+   exits 1 (`PENDING merge pointer-stub`), and the `readopt` and `reaffirm` stamps refuse on it while `shadows:` names the
+   stub. Do what the row says.
 
-   **`HARD-UNREGISTERED-CORE-DRIFT` is registered ONLY through `reconcile/pull.sh register-drift
-   <dist> <base> <consumer> <theirs> <core-rel-path>` — never call `register-drift.sh --apply`
-   directly.** It relays `register-drift.sh`'s lines, refusals and exit verbatim, and on exit 0
+   **`HARD-UNREGISTERED-CORE-DRIFT` is registered ONLY through
+   `scripts/ai-dlc/go/ai-dlc-update pull register-drift <base> <theirs> <core-rel-path>`.** Exit 0 means registered, 1 a
+   refusal about the project, 2 that it could not tell. On exit 0
    the override, extension and reverted core file it wrote are delivered by this pull, including
-   after `<theirs>` moves before the next `pull.sh apply`. Then write the override's `reason:`
-   line and record the disposition as a decisions row, as `reconcile/detector-rows.md` gives that
-   code.
+   after `<theirs>` moves before the next `pull apply`. Then write the override's `reason:`
+   line and record the disposition as a decisions row.
 
-   **The rows `apply.sh` hands back, by class** (each detail field is authoritative about its
-   remedy; the driver prints each `WORKLIST` and `DECISION` row as a `DECIDE <kind> <path> pending`
-   row). **Add `--carried-machinery-slice` — first, before the four paths — to
-   `pull.sh apply` and `pull.sh finish` if and only if step 2 deferred its self-update and handed
+   **The rows the apply hands back, by class** (each detail field is authoritative about its
+   remedy; the driver prints a `semantic-merge` row as `WORK classify <path>`, a `deletion` row as its `ASK` row, and
+   every other `WORKLIST` and `DECISION` row as a `DECIDE <kind> <path> pending`
+   row. Every row, the `NOTE` and `RESOLVED` rows too, stands with its detail in `apply.out`, in the directory the `PULL run=` line of the apply names. The rows of a finish
+   stand in `finish.out`, in the newest `run-*` directory below `<git-dir>/ai-dlc-pull/` that holds one: read it after
+   every finish that printed no `REFUSED`, exit 0 included; of its `finish-label-owed` rows a finish that goes through prints only the first on stderr, and the number of the others). **Add `--carried-machinery-slice` — first, before `<base> <theirs>` — to
+   `pull apply` and `pull finish` if and only if step 2 deferred its self-update and handed
    this run the machinery slice**; that is what advances the
    stamp's `skill_version`/`skill_commit` beside `version`/`commit` (see the re-stamp bullet at
    the end of this step).
@@ -1131,57 +1048,46 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      "migrate the drift" chore, automated), catalog relabels, **setup-sited merges**
      (`setup-site-merge`: a setup-sited file whose only consumer delta is its declared setup
      values, merged with `git merge-file` and checked against theirs outside its spans), and the
-     version re-stamp, which `pull.sh finish` prints and `pull.sh apply` never does.
+     version re-stamp, which is a row of `pull finish` and never of `pull apply`.
    - `WORKLIST …` — the only things left for YOU. Work EVERY row, whatever its kind: each one
      names concrete work in its own detail field, and the re-stamp is withheld until all of them
      are disposed. `semantic-merge` is a BOTH-CHANGED 3-way PROSE merge per `classify-block.md`,
      and `override-readopt` is worked with the loop below; the rest state their own remedy.
-     **Do not read this bullet as the list of kinds.** It named two while the apply emitted
-     eleven, and a reader checking whether their row "counted" against a two-member list is
-     reading a restatement that stopped tracking its subject. The kinds are declared at their
-     emitting sites in `reconcile/apply.sh`, which is the only place they are complete.
+     There is no list of kinds to compare a row against.
    - `DECISION …` — a call the apply could not make on its own: an unknown drift's
      refile-vs-revert, a deletion, a token with no default. Decide each and record it as a
-     decisions row; a row in an ASK family (`reconcile/ask-families.tsv`) reaches you as an
-     `ASK` row instead, and a deletion the script could not prove safe as `ASK deletion`.
-   - Three rarer rows have their bullets in `reconcile/apply-rows.md`: a row whose detail begins
-     `<i>/<n> ATOMIC` (an ordered sequence), a `DECISION <detector>-refused` row and a
-     `DECISION staging-refused` row. When `apply` or `finish` prints one, read its bullet there:
-     read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction. The template-json rows are under `TEMPLATE-JSON-MERGE` below.
+     decisions row; a question for the operator reaches you as an
+     `ASK` row instead, and a deletion the program could not prove safe as `ASK deletion`.
+   - A row whose detail begins `<i>/<n> ATOMIC` is one step of an ORDERED SEQUENCE. Do every step of that
+     subject in the printed order and commit them together: never reorder them, never land one without the
+     others, and never treat the last step as the whole item.
+   - `NOTE detector-refused <name>` on stdout — that detector's rows are not in the report, so its section is
+     **NOT a finding of "none"**. Clear the cause and run the same command again; never dispose of it as
+     "no drift".
    - `NOTE …` — never withholds the stamp, and is not counted with the handed-back rows. Read
-     every `NOTE` row of an `apply.sh` run BEFORE you work that run's `WORKLIST` rows: a `NOTE`
+     every `NOTE` row of an apply BEFORE you work that run's `WORKLIST` rows: a `NOTE`
      can cancel or subsume a `WORKLIST` row on the same path (`override-readopt-subsumed` against
      `override-readopt`; `extension-retire` or `extension-contradicts-core` against
      `extension-title-match`). Where a `NOTE`'s detail prescribes an act, do it in this pull as
      owed work, even though the stamp did not wait for it. Relay EVERY `NOTE` row of every
-     `apply.sh` run of this pull, re-runs and `--finish` included, to the operator in the PR body
+     apply and finish of this pull, re-runs included, to the operator in the PR body
      (step 8): give each kind once, with its row count and paths, and quote the full detail only
      for a row whose detail, or this step, prescribes an act, saying whether that act was done.
      `derivation-unassessable` is one such row: this step has you adjudicate each one by hand and
-     relay each one in full (`derivation-placeholder-ignored` is script-decided and needs no model row). **Do not read this bullet as the list of kinds.** The kinds are
-     declared at their emitting `say NOTE` sites in `reconcile/apply.sh`, except that the
-     `<kind>` of a `derivation-info-<kind>` row is field 2 of the `INFO` row
-     `derivation-differential.sh` printed.
+     relay each one in full (`derivation-placeholder-ignored` is script-decided and needs no model row).
+     There is no list of kinds to compare a row against.
 
-   **A printed remedy that names the raw engine is run through the driver.** A row or refusal
-   that tells you to run `apply.sh --finish`, `apply.sh --carried-machinery-slice` or
-   `readopt-override.sh --merge` is run as `pull.sh finish`, `pull.sh apply` or `pull.sh merge`,
-   with the same arguments and flag. Both paths refuse to stamp over an unanswered ask; the
-   driver is the documented path because it also prints the `ASK` rows and flushes the
-   decisions record. Only the driver rewrites the record of the pull's own writes that deliver
-   compares; after a raw engine run, deliver refuses `deliver-pull-writes-moved`.
-
-   **`apply.sh` runs the derivation differential and records what it finds; you do not run it for
+   **The apply runs the derivation differential and records what it finds; you do not run it for
    the record.** A derivation this pull broke is RECORDED OWED in
    `_bmad-output/ai-dlc-update/owed-derivations.tsv` and drawn as a `WORKLIST artifact-derivations`
-   row; a refused measurement is a `DECISION artifact-derivations-differential` row. `apply.sh`
+   row; a refused measurement is a `DECISION artifact-derivations-differential` row. The apply
    mints the reconcile log's name once per pull and prints it as a `NOTE reconcile-log-name` row;
    write your log at exactly that path. Each `NOTE derivation-unassessable` row is a derivation the
    validator refused on either side: adjudicate it by hand, record it as a decisions row, and relay
    it IN FULL in the PR body. A placeholder fence in a git-ignored, untracked file is script-decided
    (`NOTE derivation-placeholder-ignored`, its decisions row written by the script): it needs no model row. To close an owed row, append `REPOINTED<TAB><old file:line><TAB><new
-   file:line><TAB>$ <new command>` to the record; the reader re-derives it on every read. The
-   record's full contract is `reconcile/detector-rows.md`'s.
+   file:line><TAB>$ <new command>` to the record; the reader re-derives it on every read.
+   Never write or edit a `SHIFTED` row by hand; correct any line number that the prose beside such a fence states.
 
    Re-recording the fence in place, with the sentence it supports, also closes an owed row. Until the
    fence or its REPOINTED target reproduces, an open row in the current sprint or a living document
@@ -1190,105 +1096,116 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
 
    Do NOT re-do a `RESOLVED` row by hand. Work the `WORKLIST` and `DECISION` rows, and every
    `NOTE` row as the NOTE bullet above says. **The adjudication loop for `HARD-*` and
-   `override-readopt` rows** — build the evidence with `reconcile/readopt-override.sh <dist>
-   <theirs> <consumer> <override>`, decide retire / readopt / reaffirm in one sentence, do it,
-   stamp it, re-run the two drift detectors on their own bases — is in `reconcile/detector-rows.md`,
-   with the per-bucket actions (`UPSTREAM-DELETED`, `ORPHANED-RELOCATED`, setup-token substitution,
-   `TEMPLATE-PROSE-MERGE`) and the flagged-block checkpoint. You do the surgery; the decision is
-   recorded, not asked, unless its family is in `reconcile/ask-families.tsv`.
+   `override-readopt` rows** — build the evidence with
+   `scripts/ai-dlc/go/ai-dlc-update apply readopt --theirs <theirs> <override>`, decide retire / readopt / reaffirm in one sentence, do it,
+   stamp it, re-check — is in `.claude/skills/ai-dlc-update/adjudication-loop.md`; the
+   per-bucket actions (`UPSTREAM-DELETED`, `ORPHANED-RELOCATED`, setup-token substitution,
+   `TEMPLATE-PROSE-MERGE`) and the flagged-block checkpoint are in
+   `.claude/skills/ai-dlc-update/bucket-actions.md`. Read each when a row needs it: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction. You do the surgery; the decision is
+   recorded, not asked, unless the driver prints it as an `ASK` row.
 
    `WORKLIST pre-gate-repair <path>:<line> <header>` rows (and any `SKIP pre-gate-repair <reason>`
-   line) follow the apply: each names an escalation entry with no Status line or an out-of-vocabulary
+   line) come from `pull finish`: each names an escalation entry with no Status line or an out-of-vocabulary
    Status token, and its decisions row names the remedy. List them in the PR
    body, which the script already does; they never block and never withhold the stamp.
 
-   - `TEMPLATE-JSON-MERGE` (from the template pre-classification, and `apply.sh`'s
-     `WORKLIST template-json-merge` row) → its bullet, the settings merge, is in
-     `reconcile/apply-rows.md`, and so is the text for the `DECISION template-json-refused`
-     and `WORKLIST finish-template-json-unmerged` rows. When `apply` or `finish` prints any of
-     these rows, read it there: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction. Never hand-write the jq.
+   - `TEMPLATE-JSON-MERGE` (from the template pre-classification, and the apply's
+     `WORKLIST template-json-merge` row) → run the settings merge command the row prints, as printed, then `pull finish`; `pull record` answers only after the finish. Never
+     hand-merge the template into the settings file. To decline a fill for good, set it in the settings file: a role
+     key at another value, a plugin at `false`, `bashOutputMaxChars` at a number. To leave the file as it is for this
+     pull, delete its own `template:` line in `.claude/.ai-dlc-applying` AND lower the number on the `template-hashes:`
+     line by one. ai-dlc hook blocks, and template role or `aiDlcModels` keys the consumer deleted, are always restored. A
+     `WORKLIST finish-template-json-unmerged` row: do what its detail says.
 
-   **RUN THE POST-WRITE GATES THROUGH ONE SCRIPT, AND READ ITS VERDICT LINES — NEVER A GATE'S
-   PROSE.** The five gates below (leftover tokens, setup-site drift, hook registration, taught
-   schema, and the `hard-blockers.sh --post-apply` re-run) are exit-code gates. After the last write, run them
-   together, unpiped:
+   **RUN THE POST-WRITE GATES THROUGH ONE COMMAND, AND READ ITS VERDICT LINES.** The five gates (leftover tokens, setup-site drift, hook registration, taught
+   schema, and the hard blockers after the write) are run together after the last write, unpiped:
 
    ```
-   reconcile/post-write-gates.sh <dist> <base> <consumer> <theirs>
+   scripts/ai-dlc/go/ai-dlc-update apply gates --base <base> --theirs <theirs>
    ```
 
-   It runs each gate with its output redirected to a file and its exit code captured on the next
-   statement, and prints one line per gate — `GATE <name> PASS|FAIL|UNDECIDED rc=<n> … out=<file>`
-   — then one `POST-WRITE-GATES PASS|FAIL|UNDECIDED …` summary. Exit 0 only when every gate
-   passed AND the summary says `overridden=0`. `--stub` is the fixture's hook: a run with any
-   override exits 1 even when every verdict reads PASS, and its summary says
-   `overrides-in-force`. Never pass `--stub` on a pull. On a non-zero exit, open the `out=` file the failing line names; that is the gate's
-   whole output. The `hard-blockers` line carries `hard=<n>`: those are the HARD rows still
-   standing, and each must be one the operator accepted per path before apply.
+   It prints one line per gate — `GATE <name> PASS|FAIL|UNDECIDED rc=<n|none>` — with that gate's own rows under it,
+   each opening with four blanks and `| `, then one summary:
+   `POST-WRITE-GATES PASS|FAIL|UNDECIDED gates=<n>/5 pass=<n> fail=<n> undecided=<n>`. Exit 0 only when every gate
+   passed, 1 when one failed, 2 when one is undecided (2 wins). Read the rows under each line that is not PASS and do
+   what they say. The `hard-blockers` line also carries `hard=<n> refused=<n> degenerate=<n>`: `hard` counts the HARD rows still
+   standing, shown under the line even when it reads PASS, and each must be one the operator accepted per path before apply.
 
-   **A gate whose exit code was not observed is UNDECIDED, and UNDECIDED is never a pass.** Each
-   gate's rows, its fallback form (when `reconcile/post-write-gates.sh` is absent) and its remedy
-   are in `reconcile/detector-rows.md`.
+   **A gate whose exit code was not observed is UNDECIDED, and UNDECIDED is never a pass.**
 
-   **THE STAMP IS WITHHELD WHILE ANY ROW IS OUTSTANDING, AND `pull.sh finish` IS HOW YOU ADVANCE
-   IT. THIS IS A REQUIRED STEP ON EVERY PULL, NOT A RECOVERY PATH.** `pull.sh apply` runs
-   `apply.sh --stamp-at-finish`, which never stamps: it leaves the stamp at `<base>` and
-   `.claude/.ai-dlc-applying` in place, so the consumer's fixture suite refuses on purpose and
-   `pull.sh deliver` refuses `deliver-pull-unfinished`. A run that hands back any `WORKLIST` or
-   `DECISION` row prints `DECISION restamp-withheld`; a run with nothing outstanding prints no
-   restamp row, and the driver prints `NEXT pull.sh finish …`. When every row is disposed, run
-   `reconcile/pull.sh finish [--carried-machinery-slice] <dist> <base> <consumer> <theirs>` with
-   the `<base>` the apply was given. It runs `apply.sh --finish`, which first checks the CONFLICT
-   GUARD (an `ASK` row means a conflict or blend reached the tree without an answer: exit 3),
+   **THE STAMP IS WITHHELD WHILE ANY ROW IS OUTSTANDING, AND `pull finish` IS HOW YOU ADVANCE
+   IT. THIS IS A REQUIRED STEP ON EVERY PULL, NOT A RECOVERY PATH.** The apply never
+   stamps: it leaves the stamp at `<base>` and
+   `.claude/.ai-dlc-applying` in place, so
+   `pull deliver` refuses `deliver-pull-unfinished`. An apply that wrote prints a `NEXT` line naming the finish,
+   whether or not it handed rows back. From the apply until the delivery, delete, move or clean up nothing under `_bmad-output/`,
+   the pull's report there above all, but what a step of this skill or a printed row orders. When every row is disposed, run
+   `scripts/ai-dlc/go/ai-dlc-update pull finish [--carried-machinery-slice] <base> <theirs>` with
+   the `<base>` the apply was given. It first checks the CONFLICT
+   GUARD (an `ASK` row means a conflict or blend reached the tree without an answer: exit 1, `PENDING finish asked`),
    then checks the tree and does the stamp and the marker clear; it writes no core file. A `DECIDE
-   <kind> <path> withheld` row (exit 3) is a check `--finish` failed: dispose of it and run `finish`
-   again, except a `finish-base-unverified` row that says there is nothing left to verify: that
-   one is delivered, not re-finished (the stamp-already-written passage below), and one that says the
-   tree is not whole is delivered only after the `finish-declared-*` rows below it are done: restore each
-   missing file, name it with `pull.sh record -- <path>`, then deliver. A `DECIDE <kind> <path> advisory` row (hook registration, transient ignore, agent
+   <kind> <path> withheld` row (exit 1, `PENDING finish withheld`) is a check the finish failed: dispose of it and run `finish`
+   again, except a `finish-base-unverified` row that says what is left is to deliver: that
+   one is delivered, not re-finished (the stamp-already-written passage below), and one that says
+   core files are missing is delivered only after the `finish-declared-missing` rows below it are done: restore each
+   missing file, name it with `scripts/ai-dlc/go/ai-dlc-update pull record <base> <theirs> -- <path>`, then deliver. A `DECIDE <kind> <path> advisory` row (hook registration, transient ignore, agent
    definitions, taught schema) is printed after the stamp and never holds it or the marker: do its
-   work before deliver. For the agent-definitions row that work is `bash scripts/ai-dlc/render-agent-definitions.sh`,
+   work before deliver. For the agent-definitions row that work is `scripts/ai-dlc/go/ai-dlc sync agents`,
    and where the project's `.githooks/pre-push` is enabled a push with the definitions still not
-   current fails on its agent-definitions step. When the `restamp-withheld` row says a fresh ordinary run is the remedy instead, run
-   `pull.sh apply` again with the same arguments; `finish` is not the next step there. Every row
-   `--finish` can emit is listed in `reconcile/detector-rows.md`.
+   current fails on its agent-definitions step. Every row the
+   finish prints states its own remedy. When that remedy is `pull apply`, run it as printed, then the finish; when the stamp already names `<theirs>`, that apply is
+   refused: do step 3 of the `apply-already-applied` list above instead.
+   Act on these four rows so:
+   - `finish-not-applied` — no apply of `<theirs>` is recorded here. Run the `pull apply` and then the
+     `pull finish` the row prints.
+   - `finish-theirs-not-newer` — `<theirs>` is not a release after the stamp's. Run the command the row prints,
+     and before a printed `pull apply` do step 2 and the step-6 checks for its pair; when it says there is nothing to
+     pull, STOP and report that.
+   - `finish-deletion-owed <path>` — the operator answered that this file goes, and it still stands. Do what
+     the row says, then run the finish again: the row prints a command that deletes the file, or says to move the
+     file out of the project. Keep it only on an operator's answer that opens with `Keep`. Never delete a file
+     whose row prints no such command.
+   - `finish-deletion-open <path>` — a file the release dropped still stands, and its present question has no
+     `Keep` answer. The row itself is no answer. When the operator answered `Delete` for this file, do what the row
+     says, as above. Otherwise ask the question again with the digest the row prints and act on the answer. Then run
+     the finish again.
 
    - Re-stamp the rulebook base: set `version`/`commit` = `<theirs-version>` /
      `<theirs-sha>`, **preserving `skill_version`/`skill_commit`/`installed_at`/
      `upstream`** (rewrite the whole stamp in schema — never collapse it to the
      legacy single line, which would drop the skill version and upstream URL).
-     **`apply.sh` does this; you do not edit the stamp.**
+     **The finish does this; you do not edit the stamp.**
 
      **THE ONE EXCEPTION, AND IT IS A FLAG RATHER THAN A JUDGEMENT CALL.** If step 2
      reported `SELF-UPDATE-DEFER`/`SELF-UPDATE-UNDECIDED` and handed its machinery
      slice to this apply, then this run DID install machinery, and the skill pair
      must advance with the rulebook pair — pass `--carried-machinery-slice` to
-     `pull.sh apply` and `pull.sh finish`, which pass it to `apply.sh`, and the finish writes
+     `pull apply` and `pull finish`, and the finish writes
      all four.
      Withholding still applies to BOTH pairs or neither. A stale `skill_commit` makes every
      machinery file this apply wrote read as consumer drift on the next pull.
 
-     **`pull.sh finish` stamps whenever its checks pass — INCLUDING an empty reconcile** (an apply that
+     **`pull finish` stamps whenever its checks pass — INCLUDING an empty reconcile** (an apply that
      ran and applied zero rulebook blocks, e.g. a self-update-only pull): the `apply` run then hands back
-     nothing and prints `NEXT pull.sh finish …`, the finish is a stamp-only bump checked against
+     nothing and prints its `NEXT` line, the finish is a stamp-only bump checked against
      that `<base>`, and the log records "already current, stamp advanced <base> → <theirs>."
 
-     **When the apply that wrote this tree already stamped** (an apply run by an engine that
-     predates the deferral, which happens on the pull that delivers it under
-     `SELF-UPDATE-DEFER` or `SELF-UPDATE-UNDECIDED` when that apply handed back nothing), the
-     stamp reads `<theirs>` and the marker is gone, so the finish withholds once with
+     **When the stamp already reads `<theirs>`** (a `pull finish` run again with the old `<base>` after a
+     finish that stamped, or a tree that an earlier engine's apply stamped), the marker is gone and the finish
+     withholds (exit 1) with
      `finish-base-unverified`. When the stamp's `commit:` is `<theirs>`, the marker is absent and
-     the command names a `<base>` whose `core/` tree differs from the stamp's, and no declared core file is missing, the row says there is nothing left to verify: deliver, and do not re-run `pull.sh finish`
+     the command names a `<base>` whose `core/` tree differs from the stamp's, and no declared core file is missing, the row says what is left is to deliver: deliver, and do not re-run `pull finish`
      with that commit as `<base>` (a base typed as theirs verifies nothing). Record the pull in
-     the reconcile log as an unchecked finish. Any other stamp: re-run `pull.sh finish` with the
-     stamp's own `commit:` as `<base>`, as that row says. When the row says instead that this tree
-     is not whole, a file the core manifest declares is missing, or the declared files could not be
-     listed: do what each `finish-declared-missing` or `finish-declared-unverified` row says before you
+     the reconcile log as an unchecked finish. Any other stamp without the marker: the finish answers
+     `finish-not-applied` and prints the `pull apply` and the `pull finish` to run; run those two. When it
+     answers `finish-theirs-not-newer`, do what that row's bullet above says. Any other stamp with the marker:
+     run the `pull finish` the `finish-base-unverified` row prints. When the row says instead that
+     core files are missing: do what each `finish-declared-missing` row says before you
      deliver. For a missing file, restore it as its row says (the row is in
-     `finish.out` in the run directory; `pull.sh finish` prints that path on stderr, after the number of
-     declared files missing), run `pull.sh record -- <path>`, then deliver.
+     `finish.out` in the run directory; `pull finish` prints that path on stderr, after the number of
+     declared files missing), run `scripts/ai-dlc/go/ai-dlc-update pull record <base> <theirs> -- <path>`, then deliver.
 
-   - **YOU write `_bmad-output/ai-dlc-update/reconcile-log-<ts>.md`, and `apply.sh` does NOT.** When the apply drew a `NOTE reconcile-log-name` row, `<ts>` is the stamp in that row's path: write the log at exactly that path, because the owed-derivations record's field 7 names it.
+   - **YOU write `_bmad-output/ai-dlc-update/reconcile-log-<ts>.md`, and the apply does NOT.** When the apply drew a `NOTE reconcile-log-name` row, `<ts>` is the stamp in that row's path: write the log at exactly that path, because the owed-derivations record's field 7 names it.
      Write it LAST, after the post-apply re-runs, because it records them. It carries the gates
      before the first write, the apply manifest, the stamp transition, the post-apply re-runs on
      their own bases, the validator outcomes, the ledger decisions, and what was deliberately not
@@ -1296,71 +1213,167 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
 
 ### Mask/reinject transform (setup-substitution sites)
 
-Lives in `reconcile/mask-reinject.md`. Read it when `apply` hands back a `semantic-merge` row for a file `reconcile/setup-sites.md` lists: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
+Lives in `.claude/skills/ai-dlc-update/mask-reinject.md`. Read it when `apply` hands back a `semantic-merge` row for a file that `.claude/skills/ai-dlc-update/setup-sites.md` says carries a setup site: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
 
-**Probe the installed BMAD before Deliver (step 7z).** `reconcile/pull.sh deliver` runs
-`scripts/ai-dlc/validate-bmad-invocations.sh` itself when the consumer's
+**Probe the installed BMAD before Deliver (step 7z).** `pull deliver` runs
+the BMAD invocation check itself when the consumer's
 `_bmad/_config/manifest.yaml` differs from the digest recorded at the last validated pull
-(`_bmad-output/ai-dlc-update/bmad-manifest-digest`). Exit 1 refuses with
+(`_bmad-output/ai-dlc-update/bmad-manifest-digest`). A failed check refuses with
 `deliver-bmad-invocations` and nothing is committed or pushed: read the `FAIL:` lines on
 stderr, take the remedy `npx bmad-method install` (or revert the BMAD change), commit the
 resulting `_bmad/` rewrites with the pull, and re-run deliver. No recorded digest: the FAIL
-lines and remedy print to stderr as a report, never a block. Any exit other than 0 or 1
-(DISARMED, usage, validator missing): a SKIP NOTE, never a block, and no record is written.
+lines and remedy print to stderr as a report, never a block. A check that could not run
+(exit 2): a SKIP NOTE, never a block, and no record is written.
 
 When `deliver` prints `NOTE bmad-probe unchanged`, still run
-`scripts/ai-dlc/validate-bmad-invocations.sh` from the consumer root: the rulebook just applied
+`scripts/ai-dlc/go/ai-dlc check bmad-invocations` from the consumer root: the rulebook just applied
 may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as delivery findings
 (the floor, remedy `npx bmad-method install`) and exit 2 as SKIP; this run never blocks.
 
    **Deliver through the driver.** Step 8's commit, push and PR are one
-   `reconcile/pull.sh deliver <dist> <base> <consumer> <theirs>`, run after `finish` exits 0 and
+   `scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>`, run after `finish` exits 0 and
    after the ledger work step 8 gives you. It runs on the `ai-dlc-update/*` branch only, commits
    only the pull's own writes (step 8's Commit bullet), pushes so the consumer's pre-push runs, and
-   opens the PR against the branch the reflog says this one was cut from, with a script-rendered
+   opens the PR against the branch the reflog says this one was cut from, with a rendered
    body, bounded in bytes and checked before the push: the decisions record, the reconcile region
    and, where it differs, the dry-run region. An open PR for the branch (`gh pr list --head <branch> --state open`) is edited by number, never
-   created twice. Its refusals `deliver-gh-pr-lookup` (the lookup failed; it runs only when an origin exists; the origin must be a GitHub remote `gh` can resolve and authenticate against: fix that and re-run deliver), `deliver-gh-pr-multiple` (more than one open PR) and
-   `deliver-cut-from-skill-branch` come before any write; `deliver-pr-body`, `deliver-pr-body-oversize`, `deliver-no-remote` and `deliver-index-reset` come
-   after the commit; a gh edit or create that fails after the push is `DECIDE pr-failed <file>` (exit 3, not a refusal).
+   created twice. Its refusals `deliver-gh-pr-lookup` (exit 2: the lookup failed; it runs only when an origin exists; the origin must be a GitHub remote `gh` can resolve and authenticate against: fix that and re-run deliver), `deliver-gh-pr-multiple` (more than one open PR) and
+   `deliver-cut-from-skill-branch` come before any write; `deliver-pr-body` and `deliver-index-reset` (both exit 2), `deliver-pr-body-oversize`, `deliver-no-remote` and `deliver-no-commit` (the branch it was cut from holds every commit of this one: STOP and report it) come
+   after the commit; a gh edit or create that fails after the push is `DECIDE pr-failed <file>` (exit 1, `PENDING deliver pr-failed`, not a refusal).
    `REFUSED deliver-pull-writes-moved` follows one `NOTE pull-writes-moved <path> recorded <blob>
-   now <blob>` per file the pull wrote whose content changed after its last driver step (`pull.sh
+   now <blob>` per file the pull wrote whose content changed after its last driver step (`pull
    apply`, `finish` or `merge`): your own edit since then, or a step-7 merge made after the last
    driver run. A tracked file the record never named, clean when the pull began and edited since
    (a file a WORKLIST row sent you to, such as `.gitignore` or `.claude/settings.json`), reads
-   `recorded none`; move your own edits out of each named file first (stash them, or commit them on the working branch, and re-apply after the PR merges); pipeline-state files outside `PL_STATE_EXEMPT` are never named, and are never reverted; then run ONE `pull.sh record <dist> <base> <consumer> <theirs> -- <path>...` naming every file the pull wrote (a file a row sent you to edit, or a step-7 merge) so the record takes them; then re-run deliver. `record` rewrites that record and nothing
+   `recorded none`; take your own edits out of each named file first, as the refusal says for what its `NOTE` row records, and make them again after the PR merges. A change the pull sent you to make is not your own edit: leave it in the file, and staged if it is. Never stash or commit your edit to a file whose row records a blob: that takes the pull's own change along. A pipeline-state file the rows do not name is never reverted. When an operation was aborted since the last
+   driver run, first bring back the files that the abort took, as `REFUSED deliver-midway` says. Then run ONE
+   `scripts/ai-dlc/go/ai-dlc-update pull record <base> <theirs> -- <path>...` naming every file the pull wrote (a file a row sent you to edit, or a step-7 merge) so the record takes them; then re-run deliver. `record` rewrites that record and nothing
    else, and prints `NOTE pull-writes-recorded <n> <theirs>`; deliver discloses each re-recorded
    path as `NOTE pull-writes-rerecorded <path>` in the commit message and the PR body, naming the
    step that re-recorded it: `record`, or the `apply`, `finish` or `merge` that absorbed it (its
    `NOTE pull-writes-absorbed`), and saying the file "changed between driver steps (a WORKLIST or
    step-7 edit, or yours); now in this commit", or that "nothing of it is in this commit" when the commit takes no change
-   of it, as for a missing file restored to its committed content. A hard-remedies record the pull read as invalid is disclosed per recorded path as `NOTE hard-remedies-dropped <path> <reason>`, the reason one of `non-machinery-diff`, `not-descendant`, `empty-head`, `unknown-header` or `classifier-unavailable`, in the commit message and the PR body. It refuses
-   `REFUSED record-path-unnamed rc=2` (one `NOTE pull-writes-moved` per path first) while a recorded
+   of it, as for a missing file restored to its committed content. A hard-remedies record the pull read as invalid is disclosed per recorded path as `NOTE hard-remedies-dropped <path> <reason>`, the reason one of `non-machinery-diff`, `not-descendant`, `empty-head`, `unknown-header` or `classifier-unavailable`, in the commit message and the PR body; a damaged record is exit 2 naming the file. `record` refuses
+   `REFUSED record-path-unnamed rc=1` (one `NOTE pull-writes-moved` per path first) while a recorded
    path whose content moved is not named after `--`, or while a file deliver would refuse as
    `unrecorded` (below) is not named, `REFUSED record-pull-unfinished
-   rc=2` while the in-flight marker `.ai-dlc-applying` exists and `REFUSED record-no-record rc=2`
+   rc=1` while the in-flight marker `.ai-dlc-applying` exists and `REFUSED record-no-record rc=1`
    when no record names this `<theirs>`. A delivered pull writes
    `<git-dir>/ai-dlc-pull/pull-writes.delivered`, and the next `<theirs>`'s unfinished check skips a
    record whose `<theirs>` it names; writing a new record of the pull's writes (`finish`, `merge`,
-   `record`, or an `apply` that runs `apply.sh`) removes that file. An `apply` that stops at its ASK
-   rows (or refuses) before running `apply.sh` writes no record, so the file stays. An `apply` for a delivered `<theirs>` that the checkout does not carry (the stamp is below it) prints `NOTE
-   pull-delivered-retry`, drops the old record and takes a fresh snapshot.
-   `REFUSED deliver-dirty-overlap` follows one `NOTE deliver-dirty-overlap <path> overlap|unrecorded`
+   `record`, or an `apply` that writes) removes that file. An `apply` that stops at its ASK
+   rows (or refuses) before writing leaves no record, so the file stays. An `apply` for a delivered `<theirs>` that the checkout does not carry (the stamp is below it) prints `NOTE
+   pull-delivered-retry`, drops the old record, takes a fresh snapshot and goes on. At that note, however the run ends, and before any answer or finish:
+   1. Look for a branch that still holds the committed update: one of `git branch --list 'ai-dlc-update/*'` whose
+      `git show <branch>:.claude/.ai-dlc-version` names `<theirs>` in its `commit:` line, by its first characters. Run
+      `gh pr list --head <branch> --state all --json number,state,headRefOid` for it. Of several, take the open one; with none open, the merged one. When there
+      is no such branch, or its pull request is merged and its `headRefOid` equals `git rev-parse <branch>`, go on with this pull.
+   2. When it is merged at another commit, or every one was closed without a merge, STOP and report it.
+   3. Otherwise do not go on here: a second pull request for the same update would follow. Run `git stash push -u`, which puts aside what
+      this run wrote together with the project's own uncommitted changes, and right after it keep the stash's commit, `git rev-parse stash@{0}`. When it
+      says `No local changes to save`, no stash is of this run: keep none and skip step 4. When
+      `git check-ignore .claude/.ai-dlc-applying` prints the path, the stash left that marker in place: run `rm -f -- .claude/.ai-dlc-applying`. Then check that branch out and run
+      `scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>` there, with the `<base>` and `<theirs>` of this apply.
+      When this run ended at its questions, that deliver ends `REFUSED deliver-committed`. `<cut-from>` is what `scripts/ai-dlc/go/ai-dlc-update pull cut-from <branch>` prints; when it prints nothing, ask the operator.
+      Look the branch's commits over with `git log --stat <cut-from>..HEAD`; when one holds more than the update and a fix that a red push called for, STOP and report it.
+      Otherwise push with the command the refusal prints. Then save what `scripts/ai-dlc/go/ai-dlc-update pull pr-body`
+      prints to a file outside the project, add below it what stands from `NOTE rows:` on in the message of each commit of the update, the oldest first (`git log -1 --format=%B <commit>`; they are the ones in `git log <cut-from>..HEAD` whose subject begins `chore(ai-dlc-update): reconcile distribution`).
+      When the file is then over 60000 bytes, give each kind of NOTE once with its count, but every `NOTE deliver-` line whole, and say that the commit's message holds the rest.
+      When the pull request is open, run `gh pr edit <number> --body-file <that file>` and create none. When there is none, run
+      `gh pr create --base <cut-from> --head <branch> --title <the subject of the update's commit> --body-file <that file>`. This is the delivery that step 4 waits for.
+   4. After the delivery, still on the update's branch, sort what `git -c core.quotePath=false stash show --include-untracked --no-renames --name-only <stash>` lists, `<stash>` being the
+      commit kept in 3. Leave out this run's own: `.claude/.ai-dlc-applying` and every file under `_bmad-output/ai-dlc-update/` that the program or you wrote for an update. Never restore one of these.
+      - `push-candidate-ledger.md`, its archive and a file of the project's own under `_bmad-output/ai-dlc-update/`: do not restore it. Save the project's change to it outside the project, name it to the operator, and make it again after the pull request merges.
+      - A path for which `git --literal-pathspecs status --porcelain --ignored --untracked-files=all -- <path>` prints a line was written again after the stash: do not restore it. Tell the operator that its
+        earlier text is in the stash, and join the two only on the operator's word. The next cases are for the other paths.
+      - A path that `git -c core.quotePath=false diff --no-renames --name-only <stash>^1...HEAD` does not list is the project's own: `git --literal-pathspecs restore --source=<stash> -- <path>`, or
+        `git --literal-pathspecs restore --source=<stash>^3 -- <path>` for one that was untracked. Where the project had staged a version of its own of it (`git -c core.quotePath=false diff --no-renames --name-only <stash>^1 <stash>^2` lists it),
+        `git --literal-pathspecs restore --source=<stash>^2 --staged -- <path>` stages that one again and leaves the file on disk as it is.
+      - A path that it does list, the update changed too: do not restore it. The project's edit to it is what `git diff <stash>^1 <stash> -- <path>` and
+        `git diff HEAD <stash> -- <path>` BOTH show; a change that only one of them shows is the release's. For a path that
+        was untracked, it is what `git diff HEAD <stash>^3 -- <path>` shows. Save that edit outside the project, and make it again
+        by hand after the pull request merges.
+
+      Bring back nothing but these files before the merge, and start no new edit in this checkout until then. Never pop the stash whole and never drop it: it brings this run's files back too. Tell the operator its commit, what you brought back and which edits wait for the merge.
+
+   `REFUSED deliver-midway` — a merge, a cherry-pick, a revert, a series of them or a `git am` is in progress in the project. Finish or abort it only on the operator's answer.
+   When it, or `REFUSED apply-midway` while `.claude/.ai-dlc-applying` stands, says that a series of cherry-picks or reverts is not ended, do not abort it. Ask the operator whether it is left over from earlier: on a yes run the printed `git cherry-pick --quit`, look for commits of it on the branch as below, and run the printed command.
+   When the operator wants what is left of it, or gives no answer, change nothing, STOP and report. When it names a rebase, do as `REFUSED deliver-not-on-update-branch` says, and nothing of what follows here. For every other operation:
+   Before you ask, look in the branch's log for commits that a `git am`, a cherry-pick or a revert of several has already made here, and show them to the operator: an abort takes them out of the branch too. Before an abort
+   keep the commit `git rev-parse HEAD` prints, which holds them, and for a `git am` copy the directory `git rev-parse --git-path rebase-apply` prints out of the project. Copy the changed files out too, as step 6 says before an abort. Tell the operator each.
+   When commits of the operation are still on the branch after it was ended, as after an abort that git answers with `Not rewinding` or after a `--quit`, and the branch that this one was cut from does not hold them, the deliver would push them. Unless the operator chose a finish and was told so, show them the commits and ask whether they may go out with the update: on a yes go on, on a no or without an answer change nothing more, STOP and report.
+   Note too which files the operation itself changes, from its original commits or patches.
+   Such a commit can hold files of the update too, and the abort then takes them off the disk. After the abort and before any other `pull` command, list what went with `git -c core.quotePath=false diff --no-renames --name-only HEAD <kept>`,
+   `<kept>` being that commit, and bring back each file that is the update's and that the operation did not change with `git --literal-pathspecs restore --source=<kept> -- <path>`; one that the update removed goes again by the same command.
+   Look in that list by name for `.claude/.ai-dlc-version`, for `.claude/settings.json`, and for `.claude/.ai-dlc-applying`, which comes back only when no finish of this update had exited 0.
+   For a file that both changed and that is in such a commit, do not make the agreed edit before the abort: make it after, in the copy you saved, and put that in its place. When the abort is refused with `Entry '<path>' not uptodate`,
+   nothing was changed: stash that file, also one of the update's, with `git --literal-pathspecs stash push -u -- <path>`, keep the stash's commit, and abort again. Bring such a file of the update back from that stash's commit in place of `<kept>`,
+   which holds an older text of it. Leave the operation's own files out, and name to the operator every other file on the list: it is no longer on the disk, and `<kept>` holds it.
+   When a deliver after such an abort ends `REFUSED deliver-taken-back`, `REFUSED deliver-pull-writes-moved`, `REFUSED deliver-not-whole` or `REFUSED deliver-unrecorded`, look first whether the list above still names a file of the update that is not on the disk as `<kept>` or its stash holds it,
+   or one that the update removed and that is back. A file that both changed and that already has the agreed edit is not such a file. If there is one, bring it back as above and run the deliver again; never run `pull record` or `pull apply` for it. If there is none, the refusal has another cause: do what its own passage says.
+   When a `pull finish` after such an abort exits 1, look in the list in the same way before you do what it prints: while a file of the update is missing, bring it back as above and run the finish again; never run a printed `pull apply` or restore for it.
+   When none is missing, do what its rows say, as step 7 has it. Run the deliver only when the finish exits 0, or when its `finish-base-unverified` row is one that step 7 says to deliver.
+   When `<kept>` is not to hand, find it in `git reflog`: the entry directly below the abort's own, which reads `am --abort` or `reset: moving to <commit>`.
+   - It says that files are staged: list them with `git status --porcelain --untracked-files=no` (every line whose first column is not blank or whose second is `A`), and show the operator the refusal and the list, with the ones that are the update's. Ask whether to finish it or abort it only when none is the
+     update's and the operator wants to keep none, and say that a finish is a commit on the update's branch, which the deliver pushes into the update's pull request. Otherwise never finish it. Save a copy outside the project of each file that both the update and the operation changed,
+     show the operator the file and what you would take out of it, and ask whether the operation may be aborted and whether each of those edits may be made. On a no to either, change nothing, STOP and report. On a yes to all, take the steps the refusal
+     names, in its order and before the abort: save outside the project each staged version that is not the file on the disk; run the printed `git reset`; stash each file that the operation had changed and none of the update's, with
+     `git --literal-pathspecs stash push -u -- <path>`; in a file that both changed and that no commit of the operation holds, make the edit the operator agreed to. Then abort it, bring back what went of the update as above, and run the printed deliver. Tell the operator each stash's commit,
+     that a resolution already made is in it, each file that both changed with its copy, and to begin the operation again after the delivery, on the branch it was meant for.
+   - It does not: offer no finish. As it stands, a finish would leave the operation's changes out, and its commits would go into the update's pull request. Ask the operator whether it may be aborted; on a no STOP and report. On a yes, stash first, as above, what it had changed
+     and is still on the disk, and none of the update's files; a file that both changed is asked about as above. Then abort it, bring back what went of the update as above, run the printed deliver, and tell the operator the same as above.
+
+   `REFUSED deliver-not-on-update-branch` — the project is not on the update's branch. When `git status` says that a merge, a cherry-pick, a revert, a rebase or a `git am` is in progress, or `REFUSED deliver-midway` or `REFUSED apply-midway` names a rebase while `.claude/.ai-dlc-applying` stands or after the finish,
+   do not finish it, abort it or change the branch: STOP and report it, and for a rebase say that its abort throws away every uncommitted change to a tracked file, the update's too. Otherwise change to the update's branch and run the deliver again; when git refuses the change of branch, STOP and report it.
+
+   `REFUSED deliver-taken-back` — there is a record, and the stamp does not name the release any more. When an operation was aborted, look first as `REFUSED deliver-midway` says. When none was, or that look finds nothing missing, ask the operator whether the update was taken back on purpose:
+   on a yes STOP and report; on a no do what the refusal prints, in its order.
+
+   Four refusals come where this worktree's git directory holds no record of the update, each exit 1 with nothing committed or pushed (exit 2: the program could not tell, and says why);
+   `--whole` gets past none of the first three:
+   - `deliver-unrecorded` — no update to this release was finished here. When it prints a deliver to run in another worktree, run it there. When the
+     update was made in another copy of the project, deliver from that copy. Only when none was made anywhere, do what it prints for
+     that, in its order.
+   - `deliver-base-stale` — the command names the wrong `<base>`: run the `pull deliver` it prints.
+   - `deliver-not-whole` — one `NOTE deliver-not-whole <path> <why>` per file. When the refusal prints a deliver to run in another worktree, or the update was made in another copy of the project,
+     deliver from there and do nothing here. Otherwise do what each line and the refusal print, in their order. It also comes with a record, for a file
+     of the release that is missing or still at its old text: when an operation was aborted, look first as `REFUSED deliver-midway` says; when none was, or that look finds nothing missing, do what its line says. And for a
+     file that the release takes away, or that the operator answered is to go, and that still stands: remove it only on the operator's `Delete`; without an answer, ask the question with the digest the line prints.
+   - `deliver-not-the-releases` — one `NOTE deliver-not-the-releases <path>` per changed file that is no core file of the release: the project's own work, or a file
+     that the update wrote. The program cannot tell which. When the refusal prints a deliver to run in another worktree, or the update was made in another copy of the project, deliver from there
+     instead. Otherwise look at each, name them all to the operator with what you found, and ask which go in whole, as for `--whole` below. Stash the project's
+     own that stay out, each with `git --literal-pathspecs stash push -u -- <path>`, and tell the operator the stash's commit. Never stash one you take for the
+     update's, or whose `NOTE` says that the release changed its template, without the operator's word. Then run the printed `pull deliver --whole` with only the paths that go in, and without `--whole` when there are none.
+
+   Such a delivery can print `NOTE deliver-unmerged <path>` (the release's change may not be in that file, or marks of a merge may stand in it), `NOTE deliver-template-left <path>`
+   (the file does not hold what the update puts in it), `NOTE deliver-unverified <path>` (what became of that file of the release is not told), `NOTE deliver-base-unverified` (the `<base>` is taken from the command alone) and, with a record, `NOTE deliver-files-unverified` (whether each file of the release is in place was not looked at): check each before the merge and tell the operator. After `NOTE deliver-mode <path>`, which any delivery can print: when it says that the mode is not the release's, run the commands it prints, in their order, before the merge; when it says that no release asked for the mode, name the file to the operator. When a file holds the marks of a merge, or lacks what the release or
+   its template puts in it, do not merge, pre-approved or not: STOP and report it. `REFUSED deliver-unmerged <path>` is another thing, a file that git has not merged: resolve it, stage it, and run deliver again.
+
+   `REFUSED deliver-dirty-overlap` follows one `NOTE deliver-dirty-overlap <path> overlap|unrecorded|new`
    per file that was already dirty when the pull began, that the pull also changed, and whose
    change cannot be separated from your edit (`overlap`: the edits touch the same lines;
    `unrecorded`: its pre-pull content was not recorded, or it joined the selection after the pull's
    last driver step, the record does not name it, and it changed since the pull began; name it in
-   `pull.sh record -- <path>` when the pull's row sent you to it). Staging the file does not lift the refusal.
+   `pull record <base> <theirs> -- <path>` when the pull's row sent you to it; `new`: the file was there before the pull,
+   in no commit, and is not what the release ships: `pull record` does not clear it). Staging the file does not lift the refusal.
    Only the operator decides to commit such a file whole, by an answer or by a timed decision whose
    badged line states `DECLARE whole <path>` (`proceed` it with `--release DECLARE whole <path>`): re-run deliver with `--whole <path>` per
    file, which commits the worktree file, their edit included, and writes `NOTE deliver-dirty-whole
    <path>` into the commit message and the PR body. To keep the edit out, save it aside and take it
-   out of the file first, re-run with `--whole <path>`, then restore it. A `DECIDE <status> <block> drain` row
-   is a push-drain row for step 8's drain. `DECIDE push-red <log>` (exit 3) is yours: diagnose the
+   out of the file first, re-run with `--whole <path>`, then restore it. `NOTE deliver-agents-uncommitted` names agent definitions that were already modified when the
+   pull began: whether they go in whole, the earlier edit included, is the operator's to decide in the same way. Ask first, and run the
+   `git add` and the `pull deliver --whole` it prints only on that answer. `REFUSED deliver-hook-changed` follows one `NOTE deliver-hook-changed <path>` per file whose own edit of the operator is
+   in the update's commit; nothing was pushed. Whether these edits go in is the operator's to decide: ask, and run the printed `pull deliver --whole` only on a yes. On a no, keep them out as the refusal says, in its order. A `DECIDE <status> <block> drain` row
+   is a push-drain row for step 8's drain. `DECIDE push-red <log>` (exit 1, `PENDING deliver push-red`) is yours: diagnose the
    red push from that log, fix the cause on this branch, record the diagnosis as a decisions row,
-   and run `deliver` again. A fix that edits a file the pull wrote makes that run refuse
-   `deliver-pull-writes-moved`; move your own edits to the files it names aside (pipeline-state files outside `PL_STATE_EXEMPT` are never named, and are never reverted), run ONE `pull.sh record <dist> <base> <consumer> <theirs> -- <path>...` naming every such file, then run `deliver`
-   again; a `deliver-dirty-overlap` refusal on an `unrecorded` file is cleared the same way (`pull.sh record ... -- <path>`, then `deliver`), or by `--whole <path>`. `DECIDE pr-failed <file>` (exit 3) is the same class: the branch is pushed; fix gh from that file and run `deliver` again, which edits the open PR if the failed step was an edit and creates the PR if the failed step was the create. `ASK base-confirm` (exit 3) is step 8's no-reflog-line case. The driver
+   and run `deliver` again. When the fix is in a tracked file that the pull did not write and that already had uncommitted
+   changes when the pull began, deliver leaves an unstaged fix out without saying so, and commits those changes with a staged one. Before that run,
+   copy such a file out of the project, and its staged version too when it has one (`git show :<path>`), make it its committed content plus the fix, and stage it. Keep it
+   staged until the delivery is done, although the refusal below says to unstage: unstaged, the fix is left out again, also after `pull record`. After the delivery, put the earlier changes back beside the fix.
+   A fix in a file the pull wrote, or a staged one, makes that run refuse
+   `deliver-pull-writes-moved`. The fix belongs in the update: leave it in the file. In a file the pull wrote, leave the changes that were there when the pull
+   began too: deliver keeps them out, or refuses `deliver-dirty-overlap` when the fix is on the same lines. Copy the file out of the project before you take out any other edit that is not part of the fix, and make that edit again after the PR merges. Then run ONE `pull record <base> <theirs> -- <path>...` naming every file the fix changed, and run `deliver`
+   again; a `deliver-dirty-overlap` refusal on an `unrecorded` file is cleared the same way (`pull record`, then `deliver`), or by `--whole <path>`. `DECIDE pr-failed <file>` is the same class: the branch is pushed; fix gh from that file and run `deliver` again, which edits the open PR if the failed step was an edit and creates the PR if the failed step was the create. `ASK base-confirm` (exit 1, `PENDING deliver base-confirm`) is step 8's no-reflog-line case. The driver
    NEVER merges: on `DECIDE pr <url> opened` or `DECIDE pr <url> updated`, the merge and the RETURN PROCEDURE are yours, exactly
    as step 8 states them.
 
@@ -1368,32 +1381,33 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
    through the consumer's normal review flow, never force-written to the working
    branch:
    - **Drain `push_candidate` extensions through the reader, never by hand.** Run
-     `reconcile/push-drain.sh <dist> <theirs> <consumer>`. It splits every extension whose
-     frontmatter says `push_candidate: true` into blocks and emits one row per block,
+     `scripts/ai-dlc/go/ai-dlc-update ledger drain <theirs>`. It splits every extension whose
+     frontmatter says `push_candidate: true` into blocks and prints one row per block, five tab-separated fields
+     (status, path, index, digest, heading), the status
      `PUSH-REFUSED` or `PUSH-CANDIDATE`, keyed on the block's digest against
      `reconcile/push-refusals.tsv` at `theirs`. Drain ONLY the `PUSH-CANDIDATE` rows into the
      push-candidate ledger for a later upstream push-mine (spec §8.1). A `PUSH-REFUSED` row is a
      block upstream already adjudicated and declined; re-proposing it re-opens a settled verdict.
      A block whose body has changed since it was refused digests differently and comes back as a
-     `PUSH-CANDIDATE`, which is correct: it is a new proposal. **On any non-zero exit the reader
-     REFUSED** — its own refusals exit 2, and a closed stdout under the default SIGPIPE
-     disposition exits 141 with no line: report its `push-drain: REFUSED —` line where there is
+     `PUSH-CANDIDATE`, which is correct: it is a new proposal. `SKIP empty` (exit 0) means there is nothing to
+     drain. **On any non-zero exit the reader
+     REFUSED**: report its `ledger drain: REFUSED: ` line from stderr where there is
      one and drain NOTHING from this run, because a partial or unread record re-proposes refused
-     blocks exactly as the prose drain did.
+     blocks.
    - **Filing the defects this run found in upstream's own tooling lives in
-     `reconcile/ledger-close.md`.** When this run found one, read it before the re-run below: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
+     `.claude/skills/ai-dlc-update/ledger-close.md`.** When this run found one, read it before the re-run below: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
    - **Re-run the re-verifier over what you just wrote, before the drain is done.**
-     `reconcile/ledger-reverify.sh <dist> <base> <consumer> <theirs>` again, and read the rows
+     `scripts/ai-dlc/go/ai-dlc-update ledger reverify <theirs> --base <base>` again, and read the rows
      for the entries this step added. Any of them landing `NEEDS-REVIEW` — unresolved, vacuous,
      or unfalsifiable — is a receipt to FIX NOW, not to file. Step 3f lints receipts on READ,
-     so an entry authored here is first checked one pull later, after a pull has already acted
-     on it. Last cycle this step wrote malformed receipts into the same document that correctly
-     explained that defect class. The whole ledger re-verifies in ~1.5s; this costs nothing.
+     so an entry authored here is otherwise first checked one pull later, after a pull has already acted
+     on it.
      It scans TRACKED files only, so first stage the files step 7 created by explicit pathspec
      (`git add <path>`, never `git add -A` or `git add .`); the Commit bullet below commits them.
    - **Close any `CLOSE-CANDIDATE` entries from step 3f.** For each, confirm the upstream
-     version at `theirs` covers your entry (the row's detail names the sha and the version),
-     then annotate the ledger entry `**ADOPTED UPSTREAM (v<theirs>, verified <date>)**`, matching
+     version at `theirs` covers your entry (the row's detail names the version; when it says base was not
+     checked, confirm the release first),
+     then annotate the ledger entry `**ADOPTED UPSTREAM (v<the version the row's detail names>, verified <date>)**`, matching
      the existing hand-written closure format. **The bold span is what the rotator reads** — a
      close written without one is skipped-but-unarchivable. A close inside a long entry TITLE may
      wrap across a line break with the span still open; that is read as one annotation.
@@ -1410,15 +1424,15 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      push-drain bullet below finds all-refused; a `NEEDS-REVIEW` row is never a close, whatever
      its detail says.
    - **An entry whose every live block reads PUSH-REFUSED in the push-drain output above has its
-     bullet in `reconcile/ledger-close.md`.** When the push-drain shows one, read it before
+     bullet in `.claude/skills/ai-dlc-update/ledger-close.md`.** When the push-drain shows one, read it before
      `deliver`: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
    - **Every other status in the push-candidate heading has a disposition here, and none of
-     them is a close.** `reconcile/emit-report.sh` renders the set the operator acts on and
+     them is a close.** The report renders the set the operator acts on and
      this is the step that acts, so a status named there and not here is a duty with no actor.
      Step 3f says what each status MEANS; these say what to DO with it.
      - `NAMED-UPSTREAM` — upstream's history names the id. Read the named commit and decide
        whether it ABSORBED the entry or recorded a rejection or a split. On absorption,
-       annotate by hand in the form `ledger-rotate.sh` accepts — bolded, version immediately
+       annotate by hand in the form the rotation accepts — bolded, version immediately
        after the parenthesis — the same edit the bullet above describes; otherwise re-anchor or
        drop the stale receipt. Naming is not absorption and the row is never an auto-close.
        **The row supplies no version and you must establish one**: find the release that
@@ -1457,20 +1471,19 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      - `NEEDS-REVIEW`, `INPUT-UNRESOLVED`, `RECEIPTS-UNDECIDED`, `ENTRY-SWALLOWED` — the
        RECEIPT or the entry's own shape is the defect, not the entry. Repair it here, the way
        the re-run bullet above requires, and close nothing on one.
-   - **Rotate the closed entries out.** `reconcile/ledger-rotate.sh <ledger>` reports what
-     would move; `--apply` moves it to `push-candidate-ledger.archive.md`. The ledger is
-     append-only otherwise, so it grows every sprint and never shrinks — measured at 2830
-     lines / 220 KB / 50 entries on the reference consumer, of which only 39 still
-     classified. Every pull parses the closed ones, every report renders them, and every
-     receipt edit pays for their bytes. Rotation moves, never deletes, and requires the
+   - **Rotate the closed entries out.** `scripts/ai-dlc/go/ai-dlc-update ledger rotate` reports what
+     would move; `scripts/ai-dlc/go/ai-dlc-update ledger rotate-apply` moves it to `push-candidate-ledger.archive.md`.
+     Rotation moves, never deletes, and requires the
      annotation form — a **bold span** carrying the close marker — rather than the phrase
-     anywhere: an entry wrongly kept costs one pull to notice, one wrongly archived costs the
-     work. That grammar is `ledger-reverify.sh`'s own close rule with its optional bold span made
-     mandatory, derived at run time by `reconcile/lib.sh`'s `ledger_archive_awk()`, so every token
-     the re-verification honours as a close is archivable and the two cannot drift apart.
-     **Acceptance test:** `ledger-reverify.sh` must emit the same ROW SET before and after
-     the `--apply` — by status and subject, `cut -f1,2 | sort` either side. Rotation moves
-     exactly the entries it already skips, and `ledger-reverify.sh` never reads the archive —
+     anywhere. The re-verify and the rotation read one close grammar.
+     A line holding `: moved ` or `: the archive already held these ` means the move is done, the second one
+     finishing a move that had stopped; `no closed entry to move.` means there was none. Exit 1 with `refused, and
+     nothing was written.` on stderr: clear the reasons printed below it. Exit 2: read its stderr line, and run the
+     same command again when it says the archive was written and the ledger was not.
+     **Acceptance test:** `scripts/ai-dlc/go/ai-dlc-update ledger reverify <theirs> --base <base>` must emit the same ROW SET before and after
+     the `rotate-apply` — by status and subject, `cut -f1,2 | sort` either side; `SKIP empty` stands for an empty set, and a
+     run that exited 2 is no basis for the test. Rotation moves
+     exactly the entries it already skips, and the re-verify never reads the archive —
      every number it prints is counted over the OPEN entries of the live ledger — so a rotation
      that swept nothing changes no row and no detail. **Compare the
      row set, never a row COUNT** — a count is a property of the ledger's size on the day, and
@@ -1487,15 +1500,16 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      `push-candidate-ledger.archive.md`, `operator-answers-history.md`), the
      layer-adjudication register (`layer-adjudication-register.jsonl`), whole, the paths that were clean when
      the first apply ran except the pipeline's own state files
-     (the names in `.claude/schemas/pipeline-state-paths.json` outside `PL_STATE_EXEMPT` in `reconcile/pull.sh`) that no record of this pull names, and, for a file
+     (the names in `.claude/schemas/pipeline-state-paths.json`, apart from the artifact directories `ai-dlc-update`, `implementation-artifacts`, `planning-artifacts`, `party-mode`, `party-mode-transcripts` and `specs`) that no record of this pull names, and, for a file
      already dirty then that the pull also changed, only the pull's change to it; the
      pull's artifacts (the report, the reconcile log, the decisions file, the gate and push
      records), the paths this pull's own records name, and any path staged explicitly. The
      operator's pre-existing dirty, untracked and staged state stays out of the commit and is left
      untouched, staged or not. A dirty file whose edit overlaps the pull's change, or whose
      pre-pull content was not recorded, is committed whole only on the operator's `--whole <path>`,
-     disclosed in the PR: otherwise deliver refuses `deliver-dirty-overlap` before any write (step 7's deliver paragraph names the remedy). Never `git add -A` or `git add .`, and never `git commit -- <paths>`.
-     An override resolved for this pull (`readopt-override.sh` `--merge`, `--stamp`), before or
+     disclosed in the PR: otherwise deliver refuses `deliver-dirty-overlap` before any write (step 7's deliver paragraph names the remedy). Never `git add -A` or `git add .`, and never `git commit -- <paths>`, except the command that a
+     `NOTE deliver-not-in-commit` or a `NOTE deliver-not-removed` prints: run it for the files that belong in the update, after you save a staged version that differs from the file (`git show :<path>`) outside the project, then run `pull deliver` again with the same words, which pushes that commit.
+     An override resolved for this pull (`pull merge`, `apply readopt-stamp`), before or
      after the first apply, is the pull's change: deliver commits the resolution while it is still in the file (one
      restored since must be merged and stamped again), and names each
      whose file already had changes when the pull began in `NOTE deliver-override-resolved <path>`. `NOTE deliver-override-uncommitted <path>` names one it
@@ -1510,8 +1524,8 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      out; such a listing does not select the file: review each path in `deliver.stateskip` and commit what belongs in the update.
      A row counts when its range ends in this `<theirs>`'s sha, whole or its first 7 or more characters; a row recorded by a pull
      run with a branch or tag name as `<theirs>` is not counted.
-     Any edit, tracked or untracked, to a recorded path under a `PL_STATE_EXEMPT` name after the last driver step makes deliver
-     refuse until `pull.sh record -- <path>` names it.
+     Any edit, tracked or untracked, to a recorded path in one of those artifact directories after the last driver step makes deliver
+     refuse until `scripts/ai-dlc/go/ai-dlc-update pull record <base> <theirs> -- <path>` names it.
    - **Push** the reconcile branch to the consumer's remote (`origin`). If there
      is no remote or push fails (a local-only consumer), STOP here and hand the
      operator the local branch + diff to merge manually — do not silently drop
@@ -1528,8 +1542,8 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      no reflog line matches (the reflog expired or is disabled), the prior behaviour applies:
      state the base in the PR presentation for the operator to confirm, never on the timed
      route; nothing refuses on that account.
-   - **A pre-approved merge comes first.** Once `pull.sh deliver` has completed and the PR is green, run
-     `reconcile/pull.sh merge-approval <consumer>` and act on the line it prints.
+   - **A pre-approved merge comes first.** Once `pull deliver` has completed and the PR is green, run
+     `scripts/ai-dlc/go/ai-dlc-update pull merge-approval` and act on the line it prints.
      - On `MERGE-PREAPPROVED`: check that `gh pr view <n> --json headRefOid` equals
        `git rev-parse <reconcile-branch>` and STOP if it does not. If you hold the advisor tool, call it in
        a message of its own. Then merge with the literal command below. Ask nothing and file no timed decision.
@@ -1538,29 +1552,30 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      - A later operator message in this session that objects to the merge wins over any pre-approval: do
        not merge, and go on by what the message says.
      - It covers the update PR's merge and nothing else. NOT COVERED: `ASK` rows, `HARD` rows, every
-       refusal, a red push or a red check, the head-sha STOP, the advisor call, the PR-base refusal, and
+       refusal, a delivery note that step 7 holds the merge for, a red push or a red check, the head-sha STOP, the advisor call, the PR-base refusal, and
        untangle mode. Each goes on exactly as written elsewhere in this skill.
-   - **The merge is never asked with AskUserQuestion.** With no pre-approval it proceeds on an operator-typed
+   - **The merge is never asked with AskUserQuestion.** An untangle's merge follows step 8 of
+     `untangle.md` alone. For a pull with no pre-approval, the merge proceeds on an operator-typed
      message in this session that approves merging this pull's update PR, or on a timed
      decision. For the timed decision, once the PR is green file one as an act that cannot be
      undone (*A pull question on the timed route* above), its badged line stating
      `MERGE #<PR> <40-hex head sha>`, the whole merge command and `cannot be undone`, its entry
      carrying `**Irreversible act:** <the merge command>` and `**Act performer:** lead`. After its
-     time merge with `bash scripts/ai-dlc/timed-decision.sh pre-act DP-<s>-<n> --release MERGE '#<PR>' <40-hex head sha> -- '<the merge command with --match-head-commit <40-hex head sha>>'`,
+     time merge with `scripts/ai-dlc/go/ai-dlc decision pre-act DP-<s>-<n> --release MERGE '#<PR>' <40-hex head sha> -- '<the merge command with --match-head-commit <40-hex head sha>>'`,
      and on any refusal do not merge. A push after the decision was shown needs a new one.
      When the RETURN PROCEDURE restores `docs/escalations/pending.md`, re-append the entry's
      `**Act check:**` and `**Act result:**` lines. The typed message may come before or after the PR opens, but after this invocation
      started.
      When a tip is already pushed when the message arrives, it covers that tip only; otherwise it
-     covers the tip of the first `pull.sh deliver` that completes after it. A push after that tip needs a new approval typed after it, unless the merge is pre-approved. This typed approval is
+     covers the tip of the first `pull deliver` that completes after it. A push after that tip needs a new approval typed after it, unless the merge is pre-approved. This typed approval is
      a message of its own. The only invocation argument that approves a merge is `merges-approved`, read
-     through `pull.sh merge-approval`; any other wording, such as `/ai-dlc-update merge approved`, approves nothing.
+     through `pull merge-approval`; any other wording, such as `/ai-dlc-update merge approved`, approves nothing.
      With no pre-approval, no such message and no released timed decision, report the PR URL and end the turn; an operator merge in the UI is
      then handled by the RETURN PROCEDURE on the next invocation. None of the following
      authorize a merge: zero conflicts, a clean diff, a full-run invocation without `merges-approved`, or
      inferred intent; silence authorizes only through the released timed decision. Before merging, read `gh pr view <n> --json headRefOid`. STOP unless it
      equals `git rev-parse <reconcile-branch>` and equals the tip the approval covers; a pre-approval covers every tip of its pull. The
-     merge is not an ASK family: `reconcile/ask-families.tsv` names none, only a pre-approval is recorded (deliver's `merge-preapproved` row),
+     merge is never an `ASK` row, only a pre-approval is recorded (deliver's `merge-preapproved` row),
      and the ASK-answer rule above governs ASK rows only. If you hold the advisor tool, call
      it in a message of its own before `gh pr merge`. On merge, the re-stamp + log + changes
      reach the working branch. The literal merge command is the next bullet.
@@ -1688,8 +1703,8 @@ When the consumer has the Phase 2 layer split (a populated
 collapses:
 
 - **core** (the protected-manifest files) → overwrite from theirs wholesale,
-  running the **mask/reinject transform** (`reconcile/mask-reinject.md`) first for any file listed in
-  `reconcile/setup-sites.md`. No per-block classify needed for rulebook prose
+  running the **mask/reinject transform** (`.claude/skills/ai-dlc-update/mask-reinject.md`) first for any file that
+  `.claude/skills/ai-dlc-update/setup-sites.md` says carries a setup site. No per-block classify needed for rulebook prose
   — the consumer never edited core in place there (the gate-validation
   Core-layer immutability check guarantees it) — but base→ours is NOT empty
   at declared setup-substitution sites (model strings, ownership paths,
@@ -1697,34 +1712,33 @@ collapses:
   The three-way degenerates to a fast-forward everywhere EXCEPT those sites,
   which mask/reinject handles without needing a classify pass.
 - **extensions/** → never **written** by the pull (consumer-owned), but no longer
-  invisible to it. Step 3c's `layer-drift.sh` reports `EXTENSION-HOOK-DRIFT` when
+  invisible to it. Step 3's layer detector reports `EXTENSION-HOOK-DRIFT` when
   the hooked core file changed, and `EXTENSION-RETIRE-CANDIDATE` when upstream has
   absorbed a section the extension defines (Rule 27(b) — the consumer retires it;
   the pull never deletes a layer entry). Entries flagged `push_candidate: true`
-  are drained at step 8 through `reconcile/push-drain.sh`, block by block, and
+  are drained at step 8 through `scripts/ai-dlc/go/ai-dlc-update ledger drain <theirs>`, block by block, and
   only its `PUSH-CANDIDATE` rows enter the push-candidate ledger (spec §8.1).
 - **overrides/** → the ONLY genuine three-way surface. For each override, its
   base is the core rule it shadows (`base_sha` in the entry). If theirs changed
   that core rule between `base_sha` and HEAD, the override is re-adopted through
-  `pull.sh merge` (override-drift, spec §10): a clean merge is a recorded decision, a
+  `scripts/ai-dlc/go/ai-dlc-update pull merge <base> <theirs> <override>` (override-drift, spec §10): a clean merge is a recorded decision, a
   conflict hunk is asked, and a shadowed section that is a load-pointer stub at theirs
-  (`OVERRIDE-SHADOWS-POINTER-STUB`) is refused, never merged. **This is computed by step 3c's
-  `layer-drift.sh`, not by hand** — it was prose here for its whole existence and
-  consequently never ran. An override whose `base_sha` does not resolve in the
+  (`OVERRIDE-SHADOWS-POINTER-STUB`) is refused, never merged. **This is computed by step 3's
+  layer detector, not by hand.** An override whose `base_sha` does not resolve in the
   distribution is a HARD finding that blocks `apply` (Rule 27(a)); it is never
   treated as "unchanged."
 
 On a pre-Phase-2 (tangled) consumer like graph's first pull, none of the above
-applies yet — run the full per-block classify. The Phase-2 untangle (`reconcile/untangle.md`) is what
+applies yet — run the full per-block classify. The Phase-2 untangle (`.claude/skills/ai-dlc-update/untangle.md`) is what
 moves a consumer from the full reconcile to this cheap one.
 
 ## Untangle mode — one-time Phase-2 migration (`untangle` = dry-run, `untangle apply` = execute)
 
-Lives in `reconcile/untangle.md`. Read it only when the invocation carries `untangle`: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
+Lives in `.claude/skills/ai-dlc-update/untangle.md`. Read it only when the invocation carries `untangle`: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction.
 
 ## Shared engine, thin orchestrator
 
-The per-block classifier (`reconcile/classify-block.md`) is a SHARED engine
+The per-block classifier (`.claude/skills/ai-dlc-update/classify-block.md`) is a SHARED engine
 that serves four jobs (design §8): pull-reconcile (this skill), push-mine,
 Phase-2 untangle, and N→1 fan-in dedupe. `ai-dlc-update` is only the **pull
 entry point** that calls it — it does not own it. Keep the classifier prompt

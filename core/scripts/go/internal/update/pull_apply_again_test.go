@@ -73,8 +73,12 @@ func pullApplyAfterStop(t *testing.T, stop func(*selfupPushWorld)) {
 			}
 		}
 	}
-	again := NextStep(SelfupPushVerb, "--dist", x.dist.w.Root, x.v[0], x.v[1], x.w.Root, "origin")
-	apply("stopped", 1, "REFUSED apply-self-update-unfinished rc=1", again, NextStep(PullApplyVerb, x.v[0], x.v[1]))
+	from := len(x.c.Stderr())
+	apply("stopped", 1, "REFUSED apply-self-update-unfinished rc=1")
+	for _, fault := range (typedProject{t: t, w: x.w}).typed(x.c.Stderr()[from:],
+		[]string{SelfupPushVerb, "--dist", x.dist.w.Root, x.v[0], x.v[1], x.w.Root, "origin"}, []string{PullApplyVerb, x.v[0], x.v[1]}) {
+		t.Error(fault)
+	}
 	x.put(".git/ai-dlc-pull/"+selfupNoteName, "not a note\n")
 	apply("a note that cannot be read", 2, "REFUSED apply self-update-push rc=2")
 }
@@ -257,7 +261,7 @@ func TestPullApplyAgain(t *testing.T) {
 		apply(0)
 		p, _, err := pullProject(k.w)
 		must(t, err)
-		finish, deliver := NextStep(PullFinishVerb, k.r.Base, k.r.Theirs)+applyCarriedHint, NextStep(PullDeliverVerb, k.r.Base, k.r.Theirs)
+		finish, deliver := applyRun(PullFinishVerb, k.r.Base, k.r.Theirs)+applyCarriedHint, applyRun(PullDeliverVerb, k.r.Base, k.r.Theirs)
 		if got := pullFinishThat(p, k.r.Theirs); got != finish+", then "+deliver {
 			t.Error("applied:", got)
 		}

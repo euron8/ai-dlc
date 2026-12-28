@@ -46,7 +46,7 @@ func applyRelabelWrite(w base.World, edits []applyRelabelEdit, write bool, fix s
 	}
 	var rows []ApplyRow
 	for _, f := range files {
-		kind, detail := ApplyWorklist, "core has this number too. Run: "+fix+". The heading becomes: "
+		kind, detail := ApplyWorklist, "core has this number too. Run `"+fix+"`. The heading becomes: "
 		if write {
 			if err := applyAdoptPut(w, applyRelabelAt(w, f.entry), []byte(f.was), []byte(f.now)); err != nil {
 				return rows, fmt.Errorf("%s is not written: %w", base.ShownName(f.entry), err)

@@ -44,11 +44,11 @@ That file is the only thing you write in the round; you edit nothing else, the s
 2. Append each finding as soon as it is verified: a `##` heading whose first token is its id
    (`## F-1 (major) sections: 2`), with its one `sections:` line.
 3. When you have finished, and only then, close the file with ONE Bash call:
-   `<lead engine>/wait-for-deliverable.sh --mark <file> <step> <seat> <shard> findings=<n>`,
+   `<lead engine>/go/ai-dlc round mark <file> <step> <seat> <shard> findings=<n>`,
    `<n>` being the findings in the file. It appends the line
    `seat-complete: <step> <seat> <shard> sha=<hex> findings=<n>`, whose `sha=` binds every line
    above it. Never write that line by hand, never with the header, never followed by more
-   findings. Once it is marked, do not edit the file again; if you must, run the same `--mark`
+   findings. Once it is marked, do not edit the file again; if you must, run the same `round mark`
    call again afterwards, or the lead's join reads the file as unfinished.
    `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. Without such a path in the brief you run in the primary tree, and `scripts/ai-dlc` is the lead's engine. A worktree brief also carries `<deliverable>`, your file's absolute path inside your OWN worktree and never under its `_bmad-output/planning-artifacts/`: write the file there and pass that path as `<file>`.
 
@@ -157,7 +157,7 @@ Before starting any task, read these files in order, each file over 16 KB in `of
 12. When adding new environment variables, update both the real `.env` and any
     environment template file in the same commit.
 
-Run every full-suite run (step 6) through `scripts/ai-dlc/suite-admission.sh --sprint <N> --capture <file> -- <suite command>`, called with the Bash tool's `run_in_background: true` and waited on for its completion notification, never in the foreground (a suite run outlasts any foreground call). Its first output line is `SUITE-ADMISSION: TICKET <id>`; on exit 75 (QUEUED) re-invoke it with `--ticket <id>`, and if a call is ever cut off re-invoke with the TICKET line it printed. On exit 76 (ESCALATE) stop and send what it printed to the lead (a full entry, or a reference to the entry another ticket already opened), who appends it to `docs/escalations/pending.md`. Never write a retry or wait loop around the suite.
+Run every full-suite run (step 6) through `scripts/ai-dlc/go/ai-dlc session admit --sprint <N> --capture <file> -- <suite command>`, called with the Bash tool's `run_in_background: true` and waited on for its completion notification, never in the foreground (a suite run outlasts any foreground call). Its first output line is `SUITE-ADMISSION: TICKET <id>`; when it prints `SUITE-ADMISSION: QUEUED` re-invoke it with `--ticket <id>`, and if a call is ever cut off re-invoke with the TICKET line it printed. When it prints `SUITE-ADMISSION: ESCALATE` stop and send what it printed to the lead (a full entry, or a reference to the entry another ticket already opened), who appends it to `docs/escalations/pending.md`. The suite's own exit is the `<n>` of `SUITE-ADMISSION: SUITE-EXIT <n>`. Never write a retry or wait loop around the suite.
 13. If your implementation deviates from a story AC for valid reasons, update
     the AC text in the story file to match what was actually built. The story
     file is the source of truth and must reflect reality, not the original spec.
@@ -221,7 +221,7 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/suite-admission.sh --s
           exit, the real assertion failure, and a byte-identical-restore
           `git diff` — as gate-1 evidence. A "ran it, trust me" claim without
           the committed capture is gate-1-incomplete (no self-attestation).
-          Run it as `scripts/ai-dlc/validate-mutation-red.sh <file> <line>
+          Run it as `scripts/ai-dlc/go/ai-dlc check mutation-red <file> <line>
           '<mutated line>' <test-cmd...>`: it applies the mutation, runs the
           named test before and after, restores byte-identical and verifies
           the restore, and its stdout IS the capture: redirect it to the
@@ -229,18 +229,20 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/suite-admission.sh --s
           or `head:` lines above it. **0** proven, **1**
           unproven (the test stayed GREEN under a real mutation), **2**
           nothing was tested — nothing was mutated, or the mutation broke
-          the file instead of the test (a `*.py` mutant that does not
-          compile, a mutant failing `--syntax-check '<cmd>'`, or pytest
+          the file instead of the test (a `*.py` file replayed with no
+          `--syntax-check '<cmd>'`, a mutant failing it, or pytest
           exiting outside {0, 1}), or a pytest baseline or mutated run
           ran no test (every selected test skipped or deselected: `no
-          test ran`); a no-op replay is not a failed one —
-          **3** the restore did not verify and the tree is still mutated.
+          test ran`); a no-op replay is not a failed one. A **2**
+          that prints `did NOT restore byte-identical` left the tree mutated:
+          restore the file from the path it prints before you run anything else.
           A PROVEN that prints `skip-check: not applied` does not show the
           test executed (pytest's summary line was suppressed); re-run the
           replay without `-qq`.
-          For a non-Python target pass `--syntax-check` with the language's
-          parser (`'bash -n'`, `'node --check'`); without it a non-parsing
-          mutant of that file can still read PROVEN.
+          Pass `--syntax-check` before `<file>` with the language's parser
+          (`'python3 -m py_compile'`, `'bash -n'`, `'node --check'`): a `*.py`
+          file is not judged without it, and a non-parsing mutant of any
+          other file can still read PROVEN.
     - [ ] **Orphan-fixture check.** Every new or changed fixture file MUST be
           grep-referenced by ≥1 test file in the SAME PR (by filename), else
           delete it or add a one-line justification. An unreferenced fixture
@@ -250,7 +252,7 @@ Run every full-suite run (step 6) through `scripts/ai-dlc/suite-admission.sh --s
           working tree. If it is present and uncommitted, commit it; do not
           apply it a second time.
 
-Read `.claude/team-roles/appendix/dev-validation-evaluation.md` when your story requires a validation evaluation (`/bmad-party-mode`, `/bmad-advanced-elicitation`, `/bmad-review lenses=adversarial`, `/bmad-prd`, or the native `ai-dlc-adversary-review` convergence review), before you mark the task complete: it holds the provenance block the artifact carries and the `validate-provenance-block.sh` run that checks it.
+Read `.claude/team-roles/appendix/dev-validation-evaluation.md` when your story requires a validation evaluation (`/bmad-party-mode`, `/bmad-advanced-elicitation`, `/bmad-review lenses=adversarial`, `/bmad-prd`, or the native `ai-dlc-adversary-review` convergence review), before you mark the task complete: it holds the provenance block the artifact carries and the `scripts/ai-dlc/go/ai-dlc provenance check` run that checks it.
 
 Read `.claude/team-roles/appendix/dev-conditional-checks.md` before you mark the task complete when your story adds a pytest or vitest plugin dependency or CLI flag, adds or changes a method whose name asserts a behavior (`batched`/`bulk`/`atomic`/`chunked`/…), or carries an AC whose correctness depends on the wall-clock ordering of concurrent processes: it holds the pre-submission checks those stories add.
 
@@ -281,7 +283,7 @@ project that replaces that section does not replace this one.
   repo) opens with `$ <the exact command>` on its first line and a line
   carrying `head: <full sha>` of the tree it ran against. `head:` is `HEAD` of the
   repository the command ran in, not the working tree: when the run had
-  uncommitted changes, write `head: <full sha> (+dirty)`. `validate-mutation-red.sh`
+  uncommitted changes, write `head: <full sha> (+dirty)`. `scripts/ai-dlc/go/ai-dlc check mutation-red`
   prints its own header (`$ <command>`, `mutation-red replay`, `head:`, `cwd:`):
   redirect its stdout to the capture file and commit that file as it is,
   rather than retyping its command or adding your own `$ ` or `head:` lines.
@@ -289,13 +291,13 @@ project that replaces that section does not replace this one.
   directory is gitignored), and every capture is cited by its own path,
   never by a glob or `{a,b}` brace. Cite each capture by path only, and
   never retype its head, command or counts into the Dev Agent Record: run
-  `scripts/ai-dlc/validate-handoff-evidence.sh --render-dar <story-file> HEAD`
+  `scripts/ai-dlc/go/ai-dlc check handoff dar <story-file> HEAD`
   and paste its stdout verbatim under `## Dev Agent Record`, re-running it
   after every re-capture. The lead runs
-  `scripts/ai-dlc/validate-handoff-evidence.sh` before gate 1 and refuses
+  `scripts/ai-dlc/go/ai-dlc check handoff evidence` before gate 1 and refuses
   the handoff on any of these.
 - **A test-suite run is committed as a run summary, never as its log.** The
-  summary is the capture format `validate-handoff-evidence.sh` reads: line 1
+  summary is the capture format `scripts/ai-dlc/go/ai-dlc check handoff evidence` reads: line 1
   `$ <the exact, replayable command>`, line 2 `head: <full sha>` (with
   `(+dirty)` when the run had uncommitted changes), line 3 the counts line (the
   runner's own `N passed, M failed ...` line), then the last 40 lines of the
@@ -310,7 +312,7 @@ project that replaces that section does not replace this one.
   repo-relative path, one per token (`tests/smoke/test_x.py`). The validator
   reads the list only from that level-2 heading.
 - **The handoff check is your LAST action.** After your final commit, run
-  `scripts/ai-dlc/validate-handoff-evidence.sh <story-file> <base> HEAD` with the
+  `scripts/ai-dlc/go/ai-dlc check handoff evidence <story-file> <base> HEAD` with the
   story base the lead gave you and `HEAD` as the frozen sha: the same arms the
   lead runs at the gate-1 transition, on the same sha. It must exit 0 before you
   report. A fix is a new commit followed by a new run; nothing is committed
@@ -318,7 +320,7 @@ project that replaces that section does not replace this one.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N
@@ -378,7 +380,7 @@ Bash `timeout: 600000`, never with `run_in_background` and never in a poll loop.
 exceed 600 seconds is started with `run_in_background: true`, as
 `<cmd> > <log> 2>&1; echo "rc=$?" > <sentinel>` (`<log>` and `<sentinel>` absolute paths outside
 your worktree, `<epoch>` the `date +%s` you read just before starting it), and waited on with
-`AI_DLC_WAIT_BEAT_SECS=540 bash scripts/ai-dlc/wait-for-deliverable.sh --own-job --since <epoch>
+`AI_DLC_WAIT_BEAT_SECS=540 scripts/ai-dlc/go/ai-dlc round wait --own-job --since <epoch>
 --progress-path <log> <sentinel>` (no `--complete`, no `--dispatch`) at `timeout: 600000`,
 re-called until it prints `DELIVERED <sentinel>`; the job's output is then in `<log>`. You do not
 end your turn while a background job of yours is running. The `--complete` form is only for

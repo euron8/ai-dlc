@@ -50,9 +50,39 @@ type frameReg struct {
 	BlockHooks              int
 }
 
+// framePlaced is where a file of ours is in this tree, from its path in the distribution. A project with AI/DLC
+// installed holds no settings template: a test that asks for it there is skipped.
+func framePlaced(t *testing.T, distPath string) string {
+	t.Helper()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(p string) (bool, bool) {
+		st, err := os.Stat(p)
+		if err != nil {
+			return false, false
+		}
+		return true, st.IsDir()
+	}
+	root := base.ResolveRoot(base.RootInputs{Cwd: cwd, Has: has})
+	if root == "" {
+		t.Fatalf("no project root above %s", cwd)
+	}
+	layout := base.LayoutOf(root, has)
+	if layout != base.Distribution && !strings.HasPrefix(distPath, "core/") {
+		t.Skipf("%s is a project with AI/DLC installed: %s is in the distribution only", root, distPath)
+	}
+	p, ok := base.InLayout(layout, distPath)
+	if !ok {
+		t.Fatalf("%s has no place in this layout", distPath)
+	}
+	return filepath.Join(root, p)
+}
+
 // frameRegistrations reads the hooks of a settings file, events in the order given, blocks and hooks in
-// the file's order. top is the file's top-level keys.
-func frameRegistrations(t *testing.T, file string, events []string) (regs []frameReg, top, named []string) {
+// the file's order.
+func frameRegistrations(t *testing.T, file string, events []string) (regs []frameReg, named []string) {
 	t.Helper()
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -62,10 +92,6 @@ func frameRegistrations(t *testing.T, file string, events []string) (regs []fram
 	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatalf("%s: %v", file, err)
 	}
-	for k := range doc {
-		top = append(top, k)
-	}
-	sort.Strings(top)
 	var byEvent map[string][]map[string]json.RawMessage
 	if err := json.Unmarshal(doc["hooks"], &byEvent); err != nil {
 		t.Fatalf("%s: hooks: %v", file, err)
@@ -105,60 +131,22 @@ func frameRegistrations(t *testing.T, file string, events []string) (regs []fram
 			}
 		}
 	}
-	return regs, top, named
+	return regs, named
 }
 
-// The table holds every hook the settings template registers today: the same check on the same event with
-// the same matcher, in the template's order but for one stated pair; and beside those only the three
-// second-phase rows.
-//
-// This test reads the template of the distribution and goes when the cutover replaces that template's
-// registrations with the prepared ones.
-func TestFrameTableAgainstTemplate(t *testing.T) {
-	cwd, err := os.Getwd()
+// The table's first-phase rows are the registrations the settings template held before one hook program took all of
+// them: the same check on the same event with the same matcher, in the same order. Beside those it holds only the
+// three second-phase rows.
+func TestFrameTableKeepsTheRegistrations(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "first-phase-rows.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	has := func(p string) (bool, bool) {
-		st, err := os.Stat(p)
-		if err != nil {
-			return false, false
-		}
-		return true, st.IsDir()
-	}
-	root := base.ResolveRoot(base.RootInputs{Cwd: cwd, Has: has})
-	if root == "" {
-		t.Fatalf("no project root above %s", cwd)
-	}
-	if base.LayoutOf(root, has) != base.Distribution {
-		t.Skipf("%s is a project with AI/DLC installed: the settings template is in the distribution only", root)
-	}
-	regs, _, named := frameRegistrations(t, filepath.Join(root, "templates", "settings.json.template"), base.FrameEvents)
-	if len(regs) == 0 {
-		t.Fatal("the settings template registers no hook: nothing was compared")
-	}
-	if strings.Join(named, ",") != strings.Join(frameSorted(base.FrameEvents), ",") {
-		t.Errorf("the template's events %v are not the frame's %v", named, frameSorted(base.FrameEvents))
-	}
 	var want []string
-	for _, r := range regs {
-		name := path.Base(strings.Fields(r.Command)[0])
-		check := strings.TrimSuffix(strings.TrimPrefix(name, "ai-dlc-"), frameShell)
-		want = append(want, r.Event+" "+check+" ["+r.Matcher+"]")
-	}
-	// The stated exception: on PostToolUse the table runs content-seal before derivation-capture, which the
-	// template registers the other way round (TestFrameSealBeforeDerivation). The two are swapped here, and
-	// must stand next to each other in the template for that to be the whole difference.
-	swapped := false
-	for i := 0; i+1 < len(want); i++ {
-		if want[i] == evPost+" derivation-capture [Write|Edit|MultiEdit]" && want[i+1] == evPost+" content-seal [Write|Edit|MultiEdit]" {
-			want[i], want[i+1] = want[i+1], want[i]
-			swapped = true
-			break
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if !strings.HasPrefix(l, "#") {
+			want = append(want, l)
 		}
-	}
-	if !swapped {
-		t.Errorf("the template no longer registers derivation-capture right before content-seal on %s: the stated exception has no subject", evPost)
 	}
 	var got, second []string
 	for _, ev := range base.FrameEvents {
@@ -177,7 +165,7 @@ func TestFrameTableAgainstTemplate(t *testing.T) {
 		}
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("the table's first-phase rows are not the template's registrations.\n table:\n%s\n template:\n%s",
+		t.Errorf("the table's first-phase rows are not the recorded registrations.\n table:\n%s\n recorded:\n%s",
 			strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	for _, r := range frameTable {
@@ -201,8 +189,8 @@ func TestFrameTableAgainstTemplate(t *testing.T) {
 	if strings.Join(second, ",") != "dispatch-guard,advisor-gate,recover-gate" {
 		t.Errorf("second-phase rows: %v", second)
 	}
-	if len(frameTable) != len(regs)+3 {
-		t.Errorf("%d rows for %d registrations", len(frameTable), len(regs))
+	if len(frameTable) != len(want)+3 {
+		t.Errorf("%d rows for %d registrations", len(frameTable), len(want))
 	}
 }
 
@@ -216,16 +204,9 @@ func frameSorted(in []string) []string {
 // the hook's name from the same pattern's match.
 var frameKeptOwner = regexp.MustCompile(`/\.claude/hooks/ai-dlc-[^/]+\` + frameShell)
 
-func framePreparedPath(t *testing.T, parts ...string) string {
-	return filepath.Join(append([]string{frameModuleRoot(t), "cutover"}, parts...)...)
-}
-
-// frameRegistrationFaults says what is wrong with prepared registrations, one line a fault.
-func frameRegistrationFaults(regs []frameReg, top, named []string) []string {
+// frameRegistrationFaults says what is wrong with registrations, one line a fault.
+func frameRegistrationFaults(regs []frameReg, named []string) []string {
 	var out []string
-	if strings.Join(top, ",") != "hooks" {
-		out = append(out, "top-level keys are "+strings.Join(top, ","))
-	}
 	if strings.Join(named, ",") != strings.Join(frameSorted(base.FrameEvents), ",") {
 		out = append(out, "events are "+strings.Join(named, ","))
 	}
@@ -269,15 +250,15 @@ func frameRegistrationFaults(regs []frameReg, top, named []string) []string {
 	return out
 }
 
-// The prepared registrations: one command per event of base's list and no other, each the frame's own
+// The registrations of the settings template: one command per event of base's list and no other, each the frame's own
 // command, owned by the kept merge, with the table's limit; the tool-call registration alone also says that
 // a hook that fails refuses the call; no other field.
-func TestFramePreparedRegistrations(t *testing.T) {
-	regs, top, named := frameRegistrations(t, framePreparedPath(t, "templates", "settings.json.template.txt"), base.FrameEvents)
+func TestFrameRegistrations(t *testing.T) {
+	regs, named := frameRegistrations(t, framePlaced(t, "templates/settings.json.template"), base.FrameEvents)
 	if len(regs) == 0 {
-		t.Fatal("the prepared registrations hold no hook: nothing was compared")
+		t.Fatal("the settings template holds no hook: nothing was compared")
 	}
-	for _, f := range frameRegistrationFaults(regs, top, named) {
+	for _, f := range frameRegistrationFaults(regs, named) {
 		t.Error(f)
 	}
 	// The table has rows for an event exactly when base lists it.
@@ -308,27 +289,27 @@ func TestFramePreparedRegistrations(t *testing.T) {
 	} {
 		seeded := good()
 		change(&seeded[0])
-		if len(frameRegistrationFaults(seeded, top, named)) == 0 {
+		if len(frameRegistrationFaults(seeded, named)) == 0 {
 			t.Errorf("seeded fault not reported: %s", name)
 		}
 	}
 	other := good()
 	other[1].Keys, other[1].OnFailure = []string{"command", "onFailure", "timeout", "type"}, "block"
-	if regs[0].Event != evPre || regs[1].Event == evPre || len(frameRegistrationFaults(other, top, named)) != 1 {
-		t.Errorf("onFailure on an event that is no tool call: faults %v", frameRegistrationFaults(other, top, named))
+	if regs[0].Event != evPre || regs[1].Event == evPre || len(frameRegistrationFaults(other, named)) != 1 {
+		t.Errorf("onFailure on an event that is no tool call: faults %v", frameRegistrationFaults(other, named))
 	}
-	if f := frameRegistrationFaults(good()[1:], top, named); len(f) != 1 {
+	if f := frameRegistrationFaults(good()[1:], named); len(f) != 1 {
 		t.Errorf("an event with no registration: faults %v", f)
 	}
-	if f := frameRegistrationFaults(good(), top, named); len(f) != 0 {
+	if f := frameRegistrationFaults(good(), named); len(f) != 0 {
 		t.Errorf("the unchanged registrations: faults %v", f)
 	}
 }
 
-// The prepared hook entry file: the kept registration check drops a hook named beside the reserved word, so
+// The hook entry file: the kept registration check drops a hook named beside the reserved word, so
 // the word is nowhere in it; it is executable; and bash parses it.
-func TestFramePreparedEntryFile(t *testing.T) {
-	file := framePreparedPath(t, "core", "hooks", base.FrameHookFile+".txt")
+func TestFrameEntryFile(t *testing.T) {
+	file := framePlaced(t, "core/hooks/"+base.FrameHookFile)
 	b, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)

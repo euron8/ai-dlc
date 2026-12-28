@@ -74,7 +74,7 @@ operator back-and-forth, so subagent dispatch does not break an interactive loop
 **(iii) Native convergence review (`ai-dlc-adversary-review`).** The Rule 8 cycle
 invokes **no Skill at all**. Each pass is ONE `adversary` (same Rule 19 binding
 as (ii)), dispatched as Rule 28 "A wide round is run by a round-dispatcher." says, sharded per file with ONE cross-file shard when the artifact is two or
-more files, and joined by `merge-adversarial-shards.sh` (Rule 28, "Split dispatch": files
+more files, and joined by `scripts/ai-dlc/go/ai-dlc round merge adversarial` (Rule 28, "Split dispatch": files
 axis), or sharded by section or subject part under that clause's sections and subject axes;
 the METHOD is `team-roles/adversary.md` itself.
 Procedure: `_gate-procedures.md`, "Adversarial review dispatch".
@@ -88,7 +88,7 @@ where nothing loops and no verdict is counted.
 
 **(iv) Gate-check adjudication (`gate-adjudicator`, native — no provenance block).** At
 every gate the lead dispatches `gate-adjudicator` shards under ONE nonce, sliced by
-`validate-gate-adjudication.sh --expected <gate_type> --shard <i>/<N>` and joined by `--merge`
+`scripts/ai-dlc/go/ai-dlc check adjudication expected <gate_type> --shard <i>/<N>` and joined by `scripts/ai-dlc/go/ai-dlc check adjudication merge`
 (Rule 28, "Split dispatch": worklist-items axis; N may be 1). Each is bound per Rule 19 to
 `.claude/team-roles/gate-adjudicator.md`, and together they evaluate every `adjudication: llm` check for
 the gate type in a fresh, independent context and delivers a `GATE_ADJUDICATION_VERDICT v1` file (its
@@ -105,8 +105,8 @@ sharded under Rule 28 "Split dispatch" (seats x parts, seats x sections, seats x
 subject-parts) invokes no Skill: the lead, or a round-dispatcher under Rule 28, spawns
 one role-bound `Agent` per (seat, ordinal) plus one cross agent per seat, each bound per
 Rule 19 (its role-contract line only when the dispatch does not select the role's rendered definition). The record of each seat is the dispatch guard's
-spawn-ledger row for its spawn, written by the hook, and the seat's `--mark` line,
-written by `wait-for-deliverable.sh`. Its seats write no `SKILL_INVOCATION_PROVENANCE`
+spawn-ledger row for its spawn, written by the hook, and the seat's completion line,
+written by `scripts/ai-dlc/go/ai-dlc round mark`. Its seats write no `SKILL_INVOCATION_PROVENANCE`
 block, and Check 17 runs no arm on a seat file; a block stamped onto a seat file after
 the fact is a forged record, never a remediation. Procedure: `_gate-procedures.md`,
 "Validation cycle" item 1.
@@ -123,8 +123,8 @@ from one that found nothing, which is how a validation step accumulates
 cost nobody can defend or cut on evidence.
 The block's field schema lives in `.claude/schemas/provenance-block.json`, which
 the reader loads and every taught example is rendered from.
-`scripts/ai-dlc/validate-provenance-block.sh` parses the block;
-`scripts/ai-dlc/validate-retro-evidence.sh` enforces transcript artifact +
+`scripts/ai-dlc/go/ai-dlc provenance check` parses the block;
+`scripts/ai-dlc/go/ai-dlc check retro-evidence` enforces transcript artifact +
 byte-matched SHA citation for retro party-mode (see
 `gate-validation.md` Check 17). Both run at the Step 5c pre-commit gate;
 a consumer that ships `.github/workflows/validate-retro-compliance.yml`
@@ -137,7 +137,7 @@ HARD_BLOCK.
 findings lists) WITHOUT running the skill (a Skill tool invocation or, for the
 `adversary`, its SKILL.md Read and followed) and WITHOUT provenance
 block is a rule violation. A shape (v) seat is not Skill-shaped output: its
-record is its spawn-ledger row and its `--mark` line. "The findings are real" is not a valid
+record is its spawn-ledger row and its completion line. "The findings are real" is not a valid
 rationalization — the process IS the validation.
 
 **The brief names the file.** Every dispatch that expects content back MUST state
@@ -185,7 +185,7 @@ convergence review in the lead's own context (solo mode) produces convergent
 opinions from a single LLM and defeats independent evaluation. Any evaluation
 that emits `mode: solo` -- or generates evaluation output without a real
 subagent -- is a rule violation and FAILS Check 17 (enforced by
-`scripts/ai-dlc/validate-provenance-block.sh`, which rejects `mode: solo` on **any**
+`scripts/ai-dlc/go/ai-dlc provenance check`, which rejects `mode: solo` on **any**
 provenance block, unconditionally).
 
 **Role-manifest preamble (persona-spawning sub-skills).** A validation

@@ -13,7 +13,7 @@ rather than creating from scratch.
 
 ## EXECUTION SEQUENCE
 
-**Step entry.** The first action of this step, before anything else: `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file discovery.md 'Pipeline Position'`, so a resume after a compaction names this step.
+**Step entry.** The first action of this step, before anything else: `scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file discovery.md 'Pipeline Position'`, so a resume after a compaction names this step.
 
 ### 0. Exploration dispatch (Rule 24)
 
@@ -26,7 +26,7 @@ sprint stamp: `<N>` is `sprint_id` from the pipeline snapshot's Sprint
 Context, resolved at `route-fresh-start.md` Step 6), returning only
 `{artifact_path, summary, gaps}` (gaps travel in the `## Gaps` section of the artifact; the return may still carry them). Then resume at section 2.
 **Join it with the bounded-join beat** (`_gate-procedures.md`, "Bounded-join beat"):
-`scripts/ai-dlc/wait-for-deliverable.sh <artifact_path>`, `run_in_background: true`. A
+`scripts/ai-dlc/go/ai-dlc round wait <artifact_path>`, `run_in_background: true`. A
 hand-rolled `until`/`sleep` wait is a Rule 29 Check A violation and gate Check 25 counts it.
 **Brainstorm and brief AUTHORING stay inline in the lead** — they need
 whole-document intent. **The Rule 8 validation cycle is not one thing:**
@@ -128,7 +128,7 @@ brief:
 _bmad-output/planning-artifacts/s<N>/locked-requirements.md
 ```
 
-`<N>` is `sprint_id` (`scripts/ai-dlc/sprint-status.sh sprint-id`). The file holds
+`<N>` is `sprint_id` (`scripts/ai-dlc/go/ai-dlc sprint id`). The file holds
 this sprint's block and nothing else:
 
 ```markdown
@@ -155,7 +155,7 @@ because six sentinel spellings exist in the field.
 
 **The brief keeps a POINTER, not a copy.** Leave any per-sprint block already in the
 brief where it is — stories written before §4a wrote to the slot cite it as
-`product-brief.md`, and `validate-locked-anchor.sh` still resolves those citations
+`product-brief.md`, and `check locked-anchor` still resolves those citations
 against it. In the brief's locked-requirements section, above any such block, write:
 
 ```markdown
@@ -166,7 +166,7 @@ Each sprint's `LOCKED_REQUIREMENTS` block lives in that sprint's slot,
 the union across slots; no new block is copied here.
 ```
 
-**Every block MUST be closed.** `validate-locked-anchor.sh` (Check 3b) parses
+**Every block MUST be closed.** `check locked-anchor` (Check 3b) parses
 blocks by their sentinels, and an opener it cannot pair extracts as nothing —
 which, without the unpaired-opener guard, would reach the PASS line reporting `0 block(s), 0 claim(s) verified`,
 so a fabricated requirement would pass a `hard_block` check on one word's difference
@@ -189,7 +189,7 @@ Be exhaustive. Every concrete detail the user specified (placement, scope,
 behavior, approach) is a locked requirement. Do not paraphrase — quote
 verbatim or as close to verbatim as the source allows.
 
-**Locked-anchor check, the last action of this section.** For each story file already present under `_bmad-output/planning-artifacts/s<N>/stories/`, run `bash scripts/ai-dlc/verdict.sh validate-locked-anchor <story-file>` (the argument is the story file's path); the required result is exit 0; a story with no resolvable citation exits 1 with `EXAMINED NOTHING`. With no story file yet present, make no run here: Check 3b runs the same command at the story gate.
+**Locked-anchor check, the last action of this section.** For each story file already present under `_bmad-output/planning-artifacts/s<N>/stories/`, run `scripts/ai-dlc/go/ai-dlc gate verdict check locked-anchor <story-file>` (the argument is the story file's path); the required result is exit 0; a story with no resolvable citation exits 1 with `EXAMINED NOTHING`. With no story file yet present, make no run here: Check 3b runs the same command at the story gate.
 
 ### 4b. Derive the Spec Kernel (dispatched)
 
@@ -249,7 +249,7 @@ it in a fresh adjudicator. `intent` stays free prose.
 
 **The author's last action is the shape lint.** After the package is filed
 under `_bmad-output/specs/s<N>/<slug>/`, run
-`scripts/ai-dlc/validate-spec-shape.sh _bmad-output/specs/s<N>/<slug>/SPEC.md`
+`scripts/ai-dlc/go/ai-dlc check spec-shape file _bmad-output/specs/s<N>/<slug>/SPEC.md`
 and return only on exit 0. On any other exit, re-run `bmad-spec` with each
 printed finding as input, recasting the bullet or moving it to Constraints,
 then run the lint again on the re-derived file. Never hand-edit `SPEC.md`, and
@@ -261,7 +261,7 @@ source of record; the spec is derived from it, so citing the spec for full text
 is the same category error as citing `prd.md`. `SPEC.md` in particular is never
 a legal anchor — `bmad-spec` re-renders it from the memlog on every run, so an
 anchor there passes against reworded text or reports a drift that never
-happened. `validate-locked-anchor.sh` already refuses a non-SoR target.
+happened. `check locked-anchor` already refuses a non-SoR target.
 
 **Returns.** On `{"status": "complete", ...}` proceed. On
 `{"status": "blocked", "error_code": "insufficient_intent" | "missing_slug"}`

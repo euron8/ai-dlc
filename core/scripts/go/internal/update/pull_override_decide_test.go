@@ -106,15 +106,15 @@ func TestPullOverrideNotes(t *testing.T) {
 		t.Errorf("where each is read: %s", from)
 	}
 	got := pullOverrideSay(lines, in)
-	run := "scripts/ai-dlc/go/" + "ai-dlc-update " // in two pieces: the join test reads a command with no verb here
+	run := "`scripts/ai-dlc/go/" + "ai-dlc-update " // in two pieces: the join test reads a command with no verb here
 	want := []string{
 		"NOTE deliver-override-resolved in it was resolved for this pull and is in this update; it had uncommitted changes when the pull began. An edit you made before the pull began is left uncommitted; one you made between the first apply and this commit is in it, so read its diff",
-		"NOTE deliver-override-uncommitted left was merged for this pull and never stamped, so nothing of it is in this update; stamp it (" + run + "apply readopt-stamp --theirs T left readopt), name it (" + run + "pull record B T -- left), and deliver again; deliver --whole does not take it",
+		"NOTE deliver-override-uncommitted left was merged for this pull and never stamped, so nothing of it is in this update; stamp it (" + run + "apply readopt-stamp --theirs T left readopt`), name it (" + run + "pull record B T -- left`), and deliver again; deliver --whole does not take it",
 		"NOTE deliver-override-uncommitted gone was resolved for this pull, but the file holds no change now, so nothing of it is in this update",
 		"NOTE deliver-override-resolved known was resolved for this pull and is in this update; it had uncommitted changes when the pull began. An edit you made before the pull began is left uncommitted; one you made between the first apply and this commit is in it, so read its diff",
 		"NOTE deliver-override-resolved late was resolved for this pull and is in this update; it had uncommitted changes when the pull began. An edit you made before the pull began is left uncommitted; one you made between the first apply and this commit is in it, so read its diff",
-		"NOTE deliver-override-uncommitted unsure has changes the pull cannot tell from an edit of your own, so nothing of it is in this update; review it (git diff -- unsure) and commit what belongs in the update yourself, or restore the file, merge and stamp it again (" + run + "pull merge B T unsure, then " + run + "apply readopt-stamp --theirs T unsure readopt), name it (" + run + "pull record B T -- unsure) and deliver again; deliver --whole does not take it",
-		`NOTE deliver-override-uncommitted it's new was not in any commit when the pull began, so nothing of it is in this update; commit it yourself if it belongs (git add -- 'it'\''s new'); deliver --whole does not take it`,
+		"NOTE deliver-override-uncommitted unsure has changes the pull cannot tell from an edit of your own, so nothing of it is in this update; review it (`git --literal-pathspecs diff -- unsure`) and commit what belongs in the update yourself, or restore the file, merge and stamp it again (" + run + "pull merge B T unsure`, then " + run + "apply readopt-stamp --theirs T unsure readopt`), name it (" + run + "pull record B T -- unsure`) and deliver again; deliver --whole does not take it",
+		"NOTE deliver-override-uncommitted it's new was not in any commit when the pull began, so nothing of it is in this update; commit it yourself if it belongs (`git --literal-pathspecs add -- 'it'\\''s new'`); deliver --whole does not take it",
 	}
 	if strings.Join(got.Notes, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the notes:\n%s", strings.Join(got.Notes, "\n"))
@@ -139,9 +139,9 @@ func TestPullAskedNotes(t *testing.T) {
 	got := pullAskedNotes([]KeyLedgerRow{ask("conflict-hunk", "a b", "t"), ask("other", "a b", "t"), ask("conflict-hunk", "old", ""), ask("conflict-hunk", "noted", "t"),
 		ask("conflict-hunk", "committed", "t"), ask("delete-consumer-modified", "scripts/x.sh", "t"), ask("conflict-hunk", "scripts/y.sh", "t")},
 		pullSet([]string{"a b", "old", "noted", pullScripts + "x.sh", pullScripts + "y.sh"}), pullSet([]string{"noted"}))
-	tail := " was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict you answered included; review it (git diff -- "
-	want := []string{"NOTE deliver-asked-uncommitted a b" + tail + "'a b') and commit what belongs in the update",
-		"NOTE deliver-asked-uncommitted " + pullScripts + "x.sh" + tail + pullScripts + "x.sh) and commit what belongs in the update"}
+	tail := " was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict you answered included; review it (`git --literal-pathspecs diff -- "
+	want := []string{"NOTE deliver-asked-uncommitted a b" + tail + "'a b'`) and commit what belongs in the update",
+		"NOTE deliver-asked-uncommitted " + pullScripts + "x.sh" + tail + pullScripts + "x.sh`) and commit what belongs in the update"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s", strings.Join(got, "\n"))
 	}

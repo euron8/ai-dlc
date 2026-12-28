@@ -18,17 +18,23 @@ func ApplyAnsweredTimed(w base.World, a ApplyAsk, label string) (bool, error) {
 // could not be checked is an error. The words are "timed decision <id>", with ": <verb>" after it for a row, and
 // "operator reply to <id>: <verb>" when the operator typed the answer before the time ran out.
 func applyAnsweredBy(w base.World, a ApplyAsk, label string) (string, error) {
+	by, _, err := applyTimedAnswer(w, a, label)
+	return by, err
+}
+
+// applyTimedAnswer is that, and the id of a timed decision whose Delete is not taken, because git could not give the file back.
+func applyTimedAnswer(w base.World, a ApplyAsk, label string) (by, untaken string, err error) {
 	row := label == ApplyAnyAnswer
 	if !applyDigest(a.Digest) || label == "" || row && a.Family == "" {
-		return "", nil
+		return "", "", nil
 	}
 	entries, err := record.DecEntriesRead(w, record.DecPendingPaths(w)[:1])
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	t, ok := applyTimedFind(entries, a.Digest)
 	if !ok || row && !applyPullVerb(t.Verb) {
-		return "", nil
+		return "", "", nil
 	}
 	ask := []string{t.ID, "--release", "DECLARE", label, a.Digest}
 	if row {
@@ -39,28 +45,28 @@ func applyAnsweredBy(w base.World, a ApplyAsk, label string) (string, error) {
 	switch outcome := res.Values["outcome"]; {
 	case outcome == record.DecReleased && res.Exit == 0:
 		if !row {
-			return by, nil
+			return by, "", nil
 		}
 	case outcome == record.DecAnswered:
 		if verb, ok = applyTimedReply(res.Values["reply"]); !ok || !row {
-			return "", nil
+			return "", "", nil
 		}
 		by = "operator reply to " + t.ID
 	case outcome == record.DecRefused:
-		return "", nil
+		return "", "", nil
 	default:
 		said := res.Values["line"]
 		if said == "" {
 			said = base.TrimSpaceC(string(res.PrintedErr))
 		}
-		return "", fmt.Errorf("the timed decision %s could not be checked, so whether it released this ask cannot be told: %s", t.ID, base.ShownName(said))
+		return "", "", fmt.Errorf("the timed decision %s could not be checked, so whether it released this ask cannot be told: %s", t.ID, base.ShownName(said))
 	}
 	if verb == applyPullDelete && !t.NoUndo {
 		if back, err := applyGivenBack(w, a.place()); err != nil || !back {
-			return "", err
+			return "", t.ID, err
 		}
 	}
-	return by + ": " + verb, nil
+	return by + ": " + verb, "", nil
 }
 
 // applyGivenBack says whether git can give the file back once it is deleted: the project's HEAD holds it and it

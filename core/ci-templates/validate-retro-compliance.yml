@@ -2,8 +2,8 @@ name: Validate Retro Compliance
 
 # Root-cause fix for Sprint 154+155 skipped-party-mode pattern.
 #
-# Enforcement scripts (validate-retro-evidence.sh, validate-cycle-commits.sh,
-# validate-mandatory-rules.sh) have existed since Sprint 137-140 but were
+# Enforcement checks (check retro-evidence, check cycle-commits,
+# check mandatory-rules) have existed since Sprint 137-140 but were
 # never wired to CI. This workflow wires them so retro PRs that skip the
 # /bmad-party-mode Skill invocation, or that omit the transcript + SHA
 # citation, fail PR checks.
@@ -11,17 +11,14 @@ name: Validate Retro Compliance
 # Triggers on any PR that modifies docs/retro/s<N>/retro.md OR adds/modifies
 # any file under _bmad-output/party-mode-transcripts/. Extracts the sprint
 # number from the DIRECTORY component of the touched retro path and runs
-# validate-mandatory-rules.sh against it.
+# scripts/ai-dlc/go/ai-dlc check mandatory-rules against it.
 
 on:
   pull_request:
     paths:
       - "docs/retro/s*/retro.md"
       - "_bmad-output/party-mode-transcripts/**"
-      - "scripts/ai-dlc/validate-retro-evidence.sh"
-      - "scripts/validate-cycle-commits.sh"
-      - "scripts/ai-dlc/validate-mandatory-rules.sh"
-      - "scripts/ai-dlc/validate-provenance-block.sh"
+      - "scripts/ai-dlc/go/**"
       - ".github/workflows/validate-retro-compliance.yml"
 
 jobs:
@@ -32,9 +29,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: "3.11"
+          go-version-file: scripts/ai-dlc/go/go.mod
 
       - name: Determine sprint number from touched retro files
         id: sprint
@@ -74,20 +71,15 @@ jobs:
           echo "sprint=$sprint" >> "$GITHUB_OUTPUT"
           echo "Sprint number resolved: $sprint"
 
-      - name: Run validate-mandatory-rules.sh
+      - name: Run check mandatory-rules
         if: steps.sprint.outputs.sprint != ''
         run: |
           set -euo pipefail
-          chmod +x scripts/ai-dlc/validate-mandatory-rules.sh \
-                   scripts/ai-dlc/validate-retro-evidence.sh \
-                   scripts/validate-cycle-commits.sh \
-                   scripts/validate-retro-prereq.sh \
-                   scripts/validate-phase-sequencing.sh 2>/dev/null || true
-          ./scripts/ai-dlc/validate-mandatory-rules.sh "${{ steps.sprint.outputs.sprint }}"
+          chmod +x scripts/ai-dlc/validate-retro-prereq.sh 2>/dev/null || true
+          scripts/ai-dlc/go/ai-dlc check mandatory-rules "${{ steps.sprint.outputs.sprint }}"
 
-      - name: Run validate-provenance-block.sh on retro doc
+      - name: Run provenance check on retro doc
         if: steps.sprint.outputs.sprint != ''
         run: |
           set -euo pipefail
-          chmod +x scripts/ai-dlc/validate-provenance-block.sh
-          ./scripts/ai-dlc/validate-provenance-block.sh "docs/retro/s${{ steps.sprint.outputs.sprint }}/retro.md" --require-skill bmad-party-mode
+          scripts/ai-dlc/go/ai-dlc provenance check "docs/retro/s${{ steps.sprint.outputs.sprint }}/retro.md" --require-skill bmad-party-mode

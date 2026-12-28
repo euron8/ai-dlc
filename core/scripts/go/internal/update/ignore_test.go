@@ -268,7 +268,7 @@ func TestIgnoreRule(t *testing.T) {
 		}
 	}
 	for rel, exact := range map[string]bool{"docs/a b": true, "docs/a*": false, "#a": false, "!a": false, "a ": false, `a\b`: false} {
-		if s := ignoreRemedy(rel, "r:1:x"); strings.Contains(s, "by its exact path") != exact || !strings.Contains(s, "git add -f -- ") {
+		if s := ignoreRemedy(rel, "r:1:x"); strings.Contains(s, "by its exact path") != exact || !strings.Contains(s, "git --literal-pathspecs add -f -- ") {
 			t.Errorf("%q: %s", rel, s)
 		}
 	}

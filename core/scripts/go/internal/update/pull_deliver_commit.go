@@ -176,6 +176,7 @@ func (d *pullDelivery) commit() error {
 	}
 	d.note(notes...)
 	d.note(d.settled...)
+	d.note(d.unsure...)
 	for _, path := range d.hooked.Paths {
 		d.note(pullWholeNote(path))
 	}
@@ -264,6 +265,15 @@ func (d *pullDelivery) goneNotes(g pullGathered, s pullStaged) error {
 			known[r.Path] = known[r.Path] || r.Blob == "-" && !strings.HasPrefix(r.Path, applyAgentsAt) && !pullUnder(r.Path, g.State)
 		}
 	}
+	if d.unrecorded() { // what the release takes away is told of by no step either
+		own, err := d.places()
+		if err != nil {
+			return err
+		}
+		for path := range own {
+			known[path] = true
+		}
+	}
 	for _, path := range s.Gone {
 		info, there, err := d.Proj.Lstat(path)
 		if err != nil {
@@ -349,13 +359,24 @@ func (d *pullDelivery) releaseNotes(s pullStaged) error {
 	if err := d.noteList("deliver.keeps", out, pullKeepsNote); err != nil {
 		return err
 	}
+	left := map[string]bool{}
+	for _, f := range d.modes { // where the commit holds the file so
+		is, err := applyProjectSide(d.Proj, f.Path)
+		if err != nil {
+			return err
+		}
+		if tree[f.Path].Mode == "100"+is.Mode {
+			left[f.Path] = true
+			d.note(pullModeLeft(d.pair, d.ask.Whole, f.Path, ships[f.Path].Mode))
+		}
+	}
 	for _, path := range modes {
 		// Git may give a new file a mode that the disk does not have (core.fileMode): that is not the operator's.
 		is, err := applyProjectSide(d.Proj, path)
 		if err != nil {
 			return err
 		}
-		if tree[path].Mode == "100"+is.Mode {
+		if tree[path].Mode == "100"+is.Mode && !left[path] {
 			d.note(pullModeNote(path))
 		}
 	}
@@ -457,7 +478,15 @@ const pullBodyLimit = 60000
 func (d *pullDelivery) publish() base.Result {
 	w := d.W
 	again := pullDeliverAgain(d.pair, d.ask.Whole)
-	body, err := d.calls.Body(w, d.notes...)
+	var body []byte
+	notes, more := pullFewNotes(d.notes, d.Dir+"/deliver-notes")
+	var err error
+	if more {
+		err = w.FS.WriteFile(d.Dir+"/deliver-notes", []byte(strings.Join(d.notes, "\n")+"\n"), 0o644)
+	}
+	if err == nil {
+		body, err = d.calls.Body(w, notes...)
+	}
 	var full *pullBodyFull
 	if errors.As(err, &full) {
 		return d.stop(pullNo("deliver-pr-body-oversize", "%v The commit is made, and %s goes on from it.", full, again), "committed")
@@ -475,6 +504,12 @@ func (d *pullDelivery) publish() base.Result {
 	}
 	if !d.remote {
 		return d.stop(pullNo("deliver-no-remote", "the update is committed, and the project has no remote named origin to push it to. Add it and run %s", again), "committed")
+	}
+
+	if d.open.Number == "" && d.cut != "" {
+		if out := d.Proj.Git(nil, "rev-list", "-1", "HEAD", "^refs/heads/"+d.cut, "--"); out.Err == nil && out.Exit == 0 && len(out.Stdout) == 0 {
+			return d.stop(pullNo("deliver-no-commit", "%s holds every commit of this branch already, so there is nothing to deliver. Nothing was pushed, and no pull request was opened. If only your copy of %s holds them, that branch is what to push.", base.ShownName(d.cut), base.ShownName(d.cut)), "")
+		}
 	}
 
 	// The project's own pre-push hook runs, however long it takes.
@@ -496,7 +531,7 @@ func (d *pullDelivery) publish() base.Result {
 		return d.done(d.open.URL, "updated")
 	}
 	if d.cut == "" {
-		return d.pending(fmt.Sprintf("ASK base-confirm %s - No reflog line names the branch this one was cut from: which branch should the pull request merge into? Then: gh pr create --base <that branch> --head %s --title %s --body-file %s (premise: %s/logs/HEAD:1)",
+		return d.pending(fmt.Sprintf("ASK base-confirm %s - No reflog line names the branch this one was cut from: which branch should the pull request merge into? Then: `gh pr create --base <that branch> --head %s --title %s --body-file %s` (premise: %s/logs/HEAD:1)",
 			base.ShownName(d.branch), nextQuote(d.branch), nextQuote(d.subject), nextQuote(bodyFile), d.GitDir), "base-confirm")
 	}
 	url, ok := d.ghSays("pr", "create", "--base", d.cut, "--head", d.branch, "--title", d.subject, "--body-file", bodyFile)

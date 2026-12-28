@@ -49,7 +49,7 @@ Section 0 and dispatches one analyst per surface in waves (Rule 28,
 "Split dispatch"), each brief carrying `shard: <i>/<N> <surface>`. Each writes its part to
 `<area>/s<N>/<base>-parts/<surface>.md`, where `<surface>` carries no
 sprint token, and returns the same `{artifact_path, summary, gaps}`; each part carries its own `## Gaps` section, and the lead reads the `## Gaps` section of every part. Where the step names a carrier file for gaps, the brief names that carrier path and the part carries no `## Gaps` section. The
-join: one `scripts/ai-dlc/wait-for-deliverable.sh` call over every part
+join: one `scripts/ai-dlc/go/ai-dlc round wait` call over every part
 path, then a count of the part files, which must equal the surface count,
 and only then the canonical `<area>/s<N>/<base>.md` as the lead's `cat`
 of the parts in surface order. A missing part is non-delivery of that
@@ -115,7 +115,7 @@ The stamp lives in the **filename**. The draft's H1 is prose and MUST NOT
 be parsed for the sprint number. The path in the brief (the same value as the In-Flight row and the join) is
 authoritative — never reconstruct the path from the basename.
 
-Mechanized by `scripts/ai-dlc/validate-draft-stamps.sh` (gate-validation Check
+Mechanized by `scripts/ai-dlc/go/ai-dlc check draft-stamps` (gate-validation Check
 23, planning gates), which fails on an unstamped draft on disk or a
 consumer `extensions/`/`overrides/` layer that restates a §0 write path
 without the stamp.

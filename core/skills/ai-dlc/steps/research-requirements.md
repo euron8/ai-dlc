@@ -12,7 +12,7 @@ creation with full validation cycle.
 
 ## EXECUTION SEQUENCE
 
-**Step entry.** Before anything else in this step, run `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file research-requirements.md 'Pipeline Position'`, so a resume or a compaction names this step.
+**Step entry.** Before anything else in this step, run `scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file research-requirements.md 'Pipeline Position'`, so a resume or a compaction names this step.
 
 ### 0. Exploration dispatch (Rule 24)
 
@@ -127,7 +127,7 @@ dispatch** sub-routines. Parameters:
 - **party-mode seats / subject:** PM, Architect, UX, Dev, TEA — every section of
   the PRD (personas, stories, NFRs, metrics, risks, constraints). The PRD is one document
   (Rule 28, "Split dispatch": seats x sections axis, or serial exception 4 when
-  `partition-document.sh --map` reports it SERIAL).
+  `part map` reports it SERIAL).
 - **source-fidelity check:** verify each requirement implements what was
   requested, not a generalized or lower-effort alternative, preserving specific
   details from its source.

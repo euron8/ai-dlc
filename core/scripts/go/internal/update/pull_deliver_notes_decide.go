@@ -12,7 +12,7 @@ import (
 
 // The notes deliver makes for the commit and the pull request, the commit's message, and the rows it adds to the decisions.
 
-const pullNoSnapshotNote = "NOTE deliver-no-snapshot no dirty snapshot is recorded for this theirs (an apply begun under an earlier engine); every changed path is committed"
+const pullNoSnapshotNote = "NOTE deliver-no-snapshot no dirty snapshot is recorded for this theirs (an apply begun under an earlier engine, or its records are gone); every changed file of the release is committed, and any other that --whole names"
 
 // pullOwedLeft is the changed files left out of the commit that the project's record of owed derivations lists for this pull.
 func pullOwedLeft(owed []record.OwedRow, now, take []pullStatusRow, theirs string) []string {
@@ -67,13 +67,41 @@ func pullAgentsLeft(snap pullSnapshot, now, take []pullStatusRow) []pullStatusRo
 	return out
 }
 
-func pullAgentsNote(files []string) string {
+// again is the deliver that takes them whole: one that does not name them refuses a file changed since the last step.
+func pullAgentsNote(files []string, again string) string {
 	var shown, quoted []string
 	for _, f := range files {
 		shown, quoted = append(shown, base.ShownName(f)), append(quoted, nextQuote(f))
 	}
-	return "NOTE deliver-agents-uncommitted " + strings.Join(shown, " ") + " already modified when the pull began and changed since, so this commit leaves it out and the push can carry a stale definition; `git add -- " +
-		strings.Join(quoted, " ") + "` and re-run deliver to commit them whole, your own edit included."
+	return "NOTE deliver-agents-uncommitted " + strings.Join(shown, " ") + " already modified when the pull began and changed since, so this commit leaves it out and the push can carry a stale definition. To commit them whole, your own earlier edit included, which is the operator's to decide: `git --literal-pathspecs add -- " +
+		strings.Join(quoted, " ") + "` and then " + again + "."
+}
+
+// pullNotesOfAKind is how many notes of one kind the pull request holds. One line counts the rest.
+const pullNotesOfAKind = 20
+
+// pullFewNotes is the notes for the pull request, and whether some were left out. list is the file that holds all of them.
+func pullFewNotes(notes []string, list string) (few []string, more bool) {
+	kind := func(note string) string {
+		_, rest, _ := strings.Cut(note, " ")
+		k, _, _ := strings.Cut(rest, " ")
+		return k
+	}
+	all, seen := map[string]int{}, map[string]int{}
+	for _, n := range notes {
+		all[kind(n)]++
+	}
+	for _, n := range notes {
+		k := kind(n)
+		if seen[k]++; seen[k] <= pullNotesOfAKind {
+			few = append(few, n)
+		}
+		if seen[k] == pullNotesOfAKind && all[k] > seen[k] {
+			more = true
+			few = append(few, fmt.Sprintf("NOTE %s +%d more of these; %s in the project's git directory holds all", k, all[k]-seen[k], list))
+		}
+	}
+	return few, more
 }
 
 // pullSomeNames is the names one line has room for, and how many more there are.
@@ -125,11 +153,22 @@ func pullAgainstRelease(ships map[string]applySide, head, tree map[string]pullEn
 }
 
 func pullLacksNote(files []string, list string) string {
-	return fmt.Sprintf("NOTE deliver-not-in-commit %d file(s) are on disk as the release ships them, and the update's commit does not hold them so, because they were staged, taken out of git's index or ignored: %s (full list: %s). `git add -f -- <path>` and then `git commit -- <path>` on this branch put one in", len(files), pullSomeNames(files), list)
+	return fmt.Sprintf("NOTE deliver-not-in-commit %d file(s) are on disk as the release ships them, and the update's commit does not hold them so, because they were staged, taken out of git's index or ignored: %s (full list: %s). `git --literal-pathspecs add -f -- <path>` and then `git --literal-pathspecs commit -- <path>` on this branch put one in; then run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
 }
 
 func pullKeepsNote(files []string, list string) string {
-	return fmt.Sprintf("NOTE deliver-not-removed %d file(s) that the release takes away are not on disk, and the update's commit still holds them, because the update did not remove them: %s (full list: %s). `git commit -- <path>` on this branch takes one out", len(files), pullSomeNames(files), list)
+	return fmt.Sprintf("NOTE deliver-not-removed %d file(s) that the release takes away are not on disk, and the update's commit still holds them, because the update did not remove them: %s (full list: %s). `git --literal-pathspecs commit -- <path>` on this branch takes one out; then run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
+}
+
+// pullModeLeft is of a core file whose text is the release's, or the project's own by an answer, and whose mode is not the release's, which
+// is mode. Git is told too: where core.fileMode is false it does not look at the disk's.
+func pullModeLeft(pair pullPair, whole []string, path, mode string) string {
+	sign, at := "+x", nextQuote(path)
+	if mode != "755" {
+		sign = "-x"
+	}
+	return "NOTE deliver-mode " + base.ShownName(path) + ": its mode is not the release's: run `chmod " + sign + " " + at + " && git update-index --chmod=" + sign + " -- " + at +
+		"`, then run " + pullDeliverAgain(pair, whole)
 }
 
 func pullModeNote(path string) string {

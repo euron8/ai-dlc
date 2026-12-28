@@ -77,7 +77,7 @@ func TestApplyRelabelRun(t *testing.T) {
 	gone.Old = "### 26. V"
 
 	if r := applyRelabelRun(w, []applyRelabelEdit{one, two}, false, "FIX"); r.Exit != 1 ||
-		!strings.Contains(c.Stdout(), "WORKLIST\trelabel\ta.md:1\t") || !strings.Contains(c.Stdout(), "Run: FIX.") {
+		!strings.Contains(c.Stdout(), "WORKLIST\trelabel\ta.md:1\t") || !strings.Contains(c.Stdout(), "Run `FIX`.") {
 		t.Errorf("a dry run: exit %d\n%s", r.Exit, c.Stdout())
 	}
 	if r := applyRelabelRun(w, []applyRelabelEdit{one, gone}, true, "FIX"); r.Exit != 2 {

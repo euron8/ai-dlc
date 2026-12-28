@@ -1,5 +1,0 @@
-# mandatory-rules-snapshot-position (BL-879 grammar): every snapshot state is asked in process (ask), once. The validator
-# copy at a path ending in core/scripts/ is started as a program for two of them, one per exit status: arm a (0) and
-# arm b (1), each compared byte for byte (stdout, stderr, exit) with its in-process call.
-cli core/scripts/validate-mandatory-rules.sh cli-arm-a
-cli core/scripts/validate-mandatory-rules.sh cli-arm-b

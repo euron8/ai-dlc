@@ -13,6 +13,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
 )
 
 // pullDeliverRig is one project that a pull has finished in, on its update branch, with a bare remote and a stub gh. Every row
@@ -51,17 +52,23 @@ func newPullDeliverRig(t *testing.T) *pullDeliverRig {
 		return run(x)
 	}
 	w = g.w
-	u := newPullUp(t, w)
+	const list = "```yaml\ncore_manifest:\n  - core-manifest.md\n```\n"
+	u := newPullUp(t, w, "core/skills/ai-dlc/core-manifest.md", list)
 	g.base, g.ships = u.base, u.ships
 	_, err := CloneFetch(w, CloneSpec{Project: w.Root, Upstream: u.dir})
 	must(t, err)
 	must(t, os.RemoveAll(u.dir))
 
 	put(t, w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)
+	put(t, w.Root, StampRel, "version: 1.0.0\ncommit: "+u.base+"\n")
+	put(t, w.Root, ".claude/skills/ai-dlc/core-manifest.md", list)
+	put(t, w.Root, pullScripts+"a.sh", "a\n")
+	put(t, w.Root, pullScripts+"b.sh", "b\n")
 	for _, f := range []string{"mixed.md", "mine.md", "pulled.md"} {
 		put(t, w.Root, f, pullText("H"))
 	}
 	put(t, w.Root, classifyOut+"private/s", "state\n")
+	typedBystanders(t, w.Root)
 	g.git("add", "-A")
 	g.git("commit", "-qm", "project")
 	g.git("checkout", "-q", "-b", "work")
@@ -80,6 +87,7 @@ func newPullDeliverRig(t *testing.T) *pullDeliverRig {
 	put(t, w.Root, "mixed.md", pullText("OP"))
 	put(t, w.Root, "pulled.md", pullText("P"))
 	put(t, w.Root, "added.md", "the pull's\n")
+	put(t, w.Root, StampRel, "version: 1.0.0\ncommit: "+u.ships+"\n")
 	put(t, w.Root, classifyOut+"private/s", "more state\n")
 	keep := func(name string, text []byte) { put(t, gitDir, "ai-dlc-pull/"+name, string(text)) }
 	keep("dirty-snapshot", pullSnapshotFormat(pullSnapshot{Theirs: u.ships, Run: "run-1-1", Rows: before}))
@@ -109,6 +117,13 @@ esac
 		pullCopyTree(t, at, filepath.Join(g.kept, filepath.Base(at)))
 	}
 	return g
+}
+
+// scriptless commits a project without the release's scripts.
+func (g *pullDeliverRig) scriptless() {
+	g.t.Helper()
+	g.git("rm", "-q", "--", pullScripts+"a.sh", pullScripts+"b.sh")
+	g.git("commit", "-q", "-m", "no scripts", "--", pullScripts+"a.sh", pullScripts+"b.sh")
 }
 
 // records runs `pull record` with the paths.
@@ -275,13 +290,17 @@ func (g *pullDeliverRig) refuses(what string, exit int, last string, whole ...st
 	return out, errOut
 }
 
-var pullDeliverOurs = []string{"mixed.md", "pulled.md", "added.md", pullDeliverLeft}
+var pullDeliverOurs = []string{StampRel, "mixed.md", "pulled.md", "added.md", pullDeliverLeft}
 
-func TestPullDeliver(t *testing.T) {
-	basetest.Beside(t)
+func TestPullDeliver(t *testing.T) { inParts(t, pullDeliverRows) }
+
+func pullDeliverRows(t *testing.T, mine func() bool) {
 	g := newPullDeliverRig(t)
 	const opened = "DECIDE pr https://example.invalid/pull/7 opened"
 	row := func(name string, run func(t *testing.T)) {
+		if !mine() {
+			return
+		}
 		t.Run(name, func(t *testing.T) {
 			g.t = t
 			g.reset()
@@ -315,7 +334,7 @@ func TestPullDeliver(t *testing.T) {
 		if g.git("show", "HEAD:mixed.md")+"\n" != pullText("P") || g.git("rev-parse", ":mixed.md") != g.git("rev-parse", "HEAD:mixed.md") {
 			t.Error("the commit does not hold the pull's change of mixed.md alone, or the index is not at it")
 		}
-		if in := g.git("show", "--format=", "--name-only", "HEAD"); in != "added.md\nmixed.md\npulled.md\n"+pullDeliverLeft {
+		if in := g.git("show", "--format=", "--name-only", "HEAD"); in != StampRel+"\nadded.md\nmixed.md\npulled.md\n"+pullDeliverLeft {
 			t.Errorf("the commit holds %q", in)
 		}
 		said := g.git("log", "-1", "--format=%B")
@@ -411,7 +430,8 @@ func TestPullDeliver(t *testing.T) {
 		g.seam = func(c *pullDeliverCalls) {
 			c.Body = func(base.World, ...string) ([]byte, error) { return make([]byte, 60001), nil }
 		}
-		g.ends("60001", 1, "REFUSED deliver-pr-body-oversize rc=1")
+		_, errOut := g.ends("60001", 1, "REFUSED deliver-pr-body-oversize rc=1")
+		g.typed("60001", errOut, []string{PullDeliverVerb, g.base, g.ships})
 		if g.pushed() != "" {
 			t.Error("pushed with a body that is too long")
 		}
@@ -555,7 +575,7 @@ func TestPullDeliver(t *testing.T) {
 		}
 		g.git(strings.Fields(take)[1:]...)
 		// The edit is staged now, and the refusal says how to take it out of the index.
-		if _, errOut = g.ends("taken back", 1, "REFUSED deliver-pull-writes-moved rc=1"); !strings.Contains(errOut, "`git restore --staged -- <path>`") {
+		if _, errOut = g.ends("taken back", 1, "REFUSED deliver-pull-writes-moved rc=1"); !strings.Contains(errOut, "`git --literal-pathspecs restore --staged -- <path>`") {
 			t.Error(errOut)
 		}
 		g.git("restore", "--staged", "--", "mine.md")
@@ -636,7 +656,7 @@ func TestPullDeliver(t *testing.T) {
 				want = g.blob(string(was))
 			}
 			if !strings.Contains(out, "NOTE pull-writes-moved "+s.file+" recorded "+want+" now ") || !strings.Contains(errOut, "the pull wrote the file, and a stash or a commit would take") ||
-				!strings.Contains(errOut, "did not write it: stash it, `git stash push -u -- <path>`, or, if it is a new file that no commit holds, move it out") {
+				!strings.Contains(errOut, "did not write it: stash it, `git --literal-pathspecs stash push -u -- <path>`, or, if it is a new file that no commit holds, move it out") {
 				t.Fatalf("%s%s", out, errOut)
 			}
 			if s.staged {
@@ -750,7 +770,7 @@ func TestPullDeliver(t *testing.T) {
 				t.Errorf("%s is not named: %s", p, out)
 			}
 		}
-		if strings.Count(out, "NOTE pull-writes-moved ") != 4 || !strings.Contains(errOut, "git restore --staged") {
+		if strings.Count(out, "NOTE pull-writes-moved ") != 4 || !strings.Contains(errOut, "git --literal-pathspecs restore --staged") {
 			t.Errorf("%s%s", out, errOut)
 		}
 		must(t, os.Remove(filepath.Join(g.w.Root, applyAgentsAt+"mine.md")))
@@ -793,9 +813,9 @@ func TestPullDeliver(t *testing.T) {
 		g.git("add", "--", "mine.md")
 		_, errOut := g.refuses("not named", 1, "REFUSED deliver-pull-writes-moved rc=1")
 		named := []string{g.base, g.ships, "--", "mine.md", "notes of mine.txt"}
-		if !strings.Contains(errOut, NextStep(PullRecordVerb, named...)) {
-			t.Fatal(errOut)
-		}
+		_, told, _ := strings.Cut(errOut, "run this one command")
+		again := []string{PullDeliverVerb, g.base, g.ships}
+		g.typed("not named", told, append([]string{PullRecordVerb}, named...), again)
 		r, _, said := pullProgram(g.w, g.c, func(w base.World) base.Result {
 			return pullRecord(w, named, func(base.World, string, string) ([]string, error) { return nil, nil })
 		})
@@ -885,7 +905,7 @@ func TestPullDeliver(t *testing.T) {
 		g.git("add", "--", "tool.sh")
 		g.git("commit", "-q", "--no-verify", "-m", "a tool", "--", "tool.sh")
 		_, errOut := g.ends("added", 1, "REFUSED deliver-hook-changed rc=1")
-		if !strings.Contains(errOut, NextStep(PullRecordVerb, g.base, g.ships, "--", "made.txt", "pulled.md", "tool.sh", "mixed.md")+" , which takes these files as they are on disk now") {
+		if !strings.Contains(errOut, applyRun(PullRecordVerb, g.base, g.ships, "--", "made.txt", "pulled.md", "tool.sh", "mixed.md")+", which takes these files as they are on disk now") {
 			t.Error(errOut)
 		}
 		g.git("reset", "-q", "--soft", "HEAD^")
@@ -1041,6 +1061,13 @@ func TestPullDeliver(t *testing.T) {
 			put(t, g.w.Root, ".git/info/exclude", ignored)
 			if _, out, errOut := g.deliver(); !strings.Contains(errOut, "own.md was taken out of git's index and is still on disk: the update commits "+commits+" once") {
 				t.Errorf("ignored %q: %s%s", ignored, out, errOut)
+			} else {
+				_, way, _ := strings.Cut(errOut, "once the record names it;")
+				(typedProject{t: t, w: g.w}).line(typedFill(lineOf(t, way, "git --literal-pathspecs restore --staged -- "), "own.md"), "index:own.md")
+				if g.git("ls-files", "--", "own.md") == "" {
+					t.Errorf("ignored %q: it is not back in the index", ignored)
+				}
+				g.git("rm", "-q", "--cached", "--", "own.md")
 			}
 		}
 		must(t, os.Remove(filepath.Join(g.w.Root, "own.md")))
@@ -1083,11 +1110,15 @@ func TestPullDeliver(t *testing.T) {
 		}
 		must(t, os.WriteFile(at, pullWritesFormat(r), 0o644))
 		must(t, os.Remove(at+".rerecorded"))
-		if r, out, errOut := g.deliver(); r.Values["refused"] != "deliver-dirty-overlap" || !strings.Contains(errOut, NextStep(PullRecordVerb, g.base, g.ships, "--", "mixed.md")) {
+		if r, out, errOut := g.deliver(); r.Values["refused"] != "deliver-dirty-overlap" || !strings.Contains(errOut, "For an unrecorded file ") {
 			t.Errorf("deliver: %+v %s%s", r, out, errOut)
+		} else {
+			g.typed("deliver", errOut, []string{PullRecordVerb, g.base, g.ships, "--", "mixed.md"}, []string{PullDeliverVerb, "--whole", "mixed.md", g.base, g.ships})
 		}
 		if r, out, errOut := pullProgram(g.w, g.c, func(w base.World) base.Result { return pullRecord(w, []string{g.base, g.ships}, none) }); r.Values["refused"] != "record-path-unnamed" || !strings.Contains(out, "NOTE pull-writes-moved mixed.md ") {
 			t.Errorf("record: %+v %s%s", r, out, errOut)
+		} else {
+			g.typed("record", errOut, []string{PullRecordVerb, g.base, g.ships, "--", "mixed.md"})
 		}
 		g.records("mixed.md")
 		if out, _ := g.ends("recorded", 0, opened); !strings.Contains(out, "pull-writes-rerecorded mixed.md ") || g.git("ls-tree", "--name-only", "HEAD", "mixed.md") != "" {
@@ -1160,6 +1191,7 @@ func TestPullDeliver(t *testing.T) {
 
 	row("release files that the commit does not hold", func(t *testing.T) {
 		ignored, staged := pullScripts+"a.sh", pullScripts+"b.sh"
+		g.scriptless()
 		put(t, g.w.Root, ignored, "a\n")
 		put(t, g.w.Root, staged, "b\n")
 		put(t, g.w.Root, ".git/info/exclude", "a.sh\n")
@@ -1192,6 +1224,7 @@ func TestPullDeliver(t *testing.T) {
 	})
 
 	row("release files that git holds in another form", func(t *testing.T) {
+		g.scriptless()
 		g.git("config", "filter.up.clean", "tr g G")
 		put(t, g.w.Root, ".git/info/attributes", "run.sh filter=up\n")
 		put(t, g.w.Root, "elsewhere/b.sh", "b\n")
@@ -1247,6 +1280,12 @@ func TestPullDeliver(t *testing.T) {
 		must(t, err)
 		k.Snapshot.Rows = append(k.Snapshot.Rows, pullStatusRow{XY: "D ", Index: "-", Work: "-", Path: gone, Pair: "-"})
 		must(t, os.WriteFile(pullRunsFile(gitDir, "dirty-snapshot"), pullSnapshotFormat(k.Snapshot), 0o644))
+		// The one that still stands is asked about first; the answer that the line names lets it stay.
+		held, _ := g.refuses("stands", 1, "REFUSED deliver-not-whole rc=1")
+		_, ask, _ := strings.Cut(held, "to the question ")
+		answers := record.HistoryAnswersPath(g.w)
+		put(t, "/", answers, answersEntry(answersWhen+applyAnswerHead, "- Question 1: "+pullTestDigest.FindString(ask), "Keep it"))
+		defer os.Remove(answers)
 		if out, _ := g.ends("told", 0, opened); strings.Count(out, "NOTE deliver-not-removed 1 file(s) ") != 1 || !strings.Contains(out, ": "+gone+" (full list: ") {
 			t.Error(out)
 		}
@@ -1258,8 +1297,10 @@ func TestPullDeliver(t *testing.T) {
 
 	row("the mode of a new release file", func(t *testing.T) {
 		f := pullScripts + "a.sh"
+		g.scriptless()
 		put(t, g.w.Root, f, "a\n")
-		g.records(f)
+		put(t, g.w.Root, pullScripts+"b.sh", "b\n")
+		g.records(f, pullScripts+"b.sh")
 		must(t, os.Chmod(filepath.Join(g.w.Root, f), 0o755))
 		if out, _ := g.ends("told", 0, opened); strings.Count(out, "NOTE deliver-mode "+f+": ") != 1 {
 			t.Error(out)
@@ -1288,9 +1329,6 @@ func TestPullDeliver(t *testing.T) {
 		if _, errOut := g.refuses("the record is of a delivered release", 1, "REFUSED deliver-not-applied rc=1"); !strings.Contains(errOut, NextStep(PullApplyVerb, g.base, g.ships)) {
 			t.Error(errOut)
 		}
-		pullStamp(t, g.w.Root, "commit: "+g.base)
-		g.git("add", "-f", "--", StampRel)
-		g.git("commit", "-q", "-m", "the release before", "--", StampRel)
 		pullStamp(t, g.w.Root, "commit: "+g.ships)
 		if _, errOut := g.refuses("the stamp names it", 1, "REFUSED deliver-not-applied rc=1"); !strings.Contains(errOut, "`git checkout HEAD -- "+StampRel+"`), then run") {
 			t.Error(errOut)
@@ -1303,6 +1341,7 @@ func TestPullDeliver(t *testing.T) {
 	})
 
 	row("committed, and the records are another release's", func(t *testing.T) {
+		push := ""
 		pullStamp(t, g.w.Root, "commit: "+g.ships)
 		g.git("add", "-f", "--", StampRel)
 		g.git("commit", "-q", "-m", "the update", "--", StampRel)
@@ -1310,6 +1349,11 @@ func TestPullDeliver(t *testing.T) {
 		put(t, state, "pull-writes", string(pullWritesFormat(pullWrites{Theirs: g.base})))
 		if _, errOut := g.refuses("its branch, the other not delivered", 1, "REFUSED deliver-committed rc=1"); !strings.Contains(errOut, "`git push -u origin "+pullDeliverBranch+"`") || strings.Contains(errOut, "put the stamp back") {
 			t.Error(errOut)
+		} else {
+			push = lineOf(t, errOut, "git push -u origin ")
+			if out := (typedProject{t: t, w: g.w}).line(lineOf(t, errOut, "git log --stat")); !strings.Contains(string(out.Stdout), "the update") {
+				t.Errorf("the log: %d %s%s", out.Exit, out.Stdout, out.Stderr)
+			}
 		}
 		pullStamp(t, g.w.Root, "commit: "+g.base)
 		g.refuses("the other one's branch", 1, "REFUSED deliver-pull-unfinished rc=1")
@@ -1323,6 +1367,9 @@ func TestPullDeliver(t *testing.T) {
 		}
 		if g.pushed() != "" {
 			t.Error("pushed")
+		}
+		if out := (typedProject{t: t, w: g.w}).line(push, typedRemote); out.Exit != 0 || !strings.HasPrefix(g.pushed(), g.head()) {
+			t.Errorf("%s: %d %s", push, out.Exit, out.Stderr)
 		}
 	})
 
@@ -1431,9 +1478,6 @@ func TestPullDeliver(t *testing.T) {
 
 	row("a file the operator took out of the index before the pull, with the release's content", func(t *testing.T) {
 		const at = pullScripts + "a.sh"
-		put(t, g.w.Root, at, "a\n")
-		g.git("add", "--", at)
-		g.git("commit", "-q", "-m", "a script", "--", at)
 		g.git("rm", "-q", "--cached", "--", at)
 		_, gitDir, err := pullProject(g.w)
 		must(t, err)
@@ -1652,6 +1696,7 @@ func TestPullDeliver(t *testing.T) {
 		if !strings.Contains(out, "ASK base-confirm "+pullDeliverBranch+" ") || strings.Contains(g.asked(), "[create]") {
 			t.Error(out)
 		}
+		g.creates(strings.Replace(lineOf(t, out, "gh pr create "), "<that branch>", "work", 1), "--base", "work", "--head", pullDeliverBranch, "--title", g.git("log", "-1", "--format=%s"), "--body-file", "")
 		delivered(t)
 	})
 
@@ -1665,19 +1710,27 @@ func TestPullDeliver(t *testing.T) {
 	row("no snapshot", func(t *testing.T) {
 		must(t, os.Remove(filepath.Join(g.w.Root, ".git/ai-dlc-pull/dirty-snapshot")))
 		must(t, os.Remove(filepath.Join(g.w.Root, ".git/ai-dlc-pull/pull-writes")))
-		g.git("branch", "-m", "ai-dlc-update/untangle-1")
+		g.git("symbolic-ref", "HEAD", "refs/heads/work")
+		g.git("checkout", "-q", "-b", "ai-dlc-update/untangle-1")
 		_, errOut := g.refuses("an untangle", 1, "REFUSED deliver-untangle rc=1")
-		for _, part := range []string{"git add -- ", "git push -u origin ai-dlc-update/untangle-1", NextStep(PullCutFromVerb, "ai-dlc-update/untangle-1"), "gh pr create --base ", "untangle-plan.md"} {
+		for _, part := range []string{"git --literal-pathspecs add -- ", "git push -u origin ai-dlc-update/untangle-1", NextStep(PullCutFromVerb, "ai-dlc-update/untangle-1"), "gh pr create --base ", "untangle-plan.md"} {
 			if !strings.Contains(errOut, part) {
 				t.Errorf("no %q in %q", part, errOut)
 			}
 		}
-		g.git("branch", "-m", pullDeliverBranch)
-		put(t, g.gh, "open", "7\thttps://example.invalid/pull/7\n")
-		out, _ := g.ends("an ordinary update branch", 0, "DECIDE pr https://example.invalid/pull/7 updated")
-		if !strings.Contains(out, "NOTE deliver-no-snapshot ") || g.git("show", "HEAD:mine.md")+"\n" != pullText("O") {
-			t.Error("not every changed file was committed, or it was not said")
+		g.typed("an untangle", errOut, []string{PullCutFromVerb, "ai-dlc-update/untangle-1"})
+		if r, out, said := pullProgram(g.w, g.c, func(w base.World) base.Result { return PullCutFrom(w, []string{"ai-dlc-update/untangle-1"}) }); r.Exit != 0 || out != "work\n" {
+			t.Errorf("the printed branch: %d %q %s", r.Exit, out, said)
 		}
+		plan := "_bmad-output/ai-dlc-update/untangle-plan.md"
+		g.creates(strings.NewReplacer("<that branch>", "work", "<title>", "t").Replace(lineOf(t, errOut, "gh pr create ")), "--base", "work", "--head", "ai-dlc-update/untangle-1", "--title", "t", "--body-file", plan)
+		if out := (typedProject{t: t, w: g.w}).line(lineOf(t, errOut, "git push -u origin "), typedRemote); out.Exit != 0 || g.git("ls-remote", "origin", "refs/heads/ai-dlc-update/untangle-1") == "" {
+			t.Errorf("the push: %d %s", out.Exit, out.Stderr)
+		}
+		g.git("push", "-q", "origin", "--delete", "ai-dlc-update/untangle-1")
+		g.git("branch", "-M", pullDeliverBranch)
+		pullStamp(t, g.w.Root, "commit: "+g.base)
+		g.refuses("an ordinary update branch", 1, "REFUSED deliver-unrecorded rc=1")
 	})
 
 	row("the step's own files", func(t *testing.T) {

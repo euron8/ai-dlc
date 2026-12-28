@@ -23,6 +23,9 @@ const (
 
 const syncIgnoreFile = ".gitignore"
 
+// syncIgnoreProgram is how a printed command names the program: its entry file in a project, from the root.
+const syncIgnoreProgram = "scripts/ai-dlc/go/ai-dlc-update"
+
 func init() {
 	base.Register(base.Verb{Name: SyncIgnoreVerb, Usage: "[--check]", Run: SyncIgnore})
 }
@@ -88,11 +91,11 @@ func SyncIgnore(w base.World, args []string) base.Result {
 		switch state {
 		case syncIgnoreMissing:
 			return base.Result{Exit: 1, Findings: []base.Finding{{Rule: syncIgnoreRuleMissing, Path: syncIgnoreFile,
-				Text: "carries no AI/DLC transient-state block; write it with: ai-dlc " + SyncIgnoreVerb}}}
+				Text: "carries no AI/DLC transient-state block; write it with `" + syncIgnoreProgram + " " + SyncIgnoreVerb + "`"}}}
 		case syncIgnoreStale, syncIgnoreOpen:
-			text := "the AI/DLC transient-state block is not what the declaration of state paths renders, or there is more than one; it is a rendered region: change the declaration, then run: ai-dlc " + SyncIgnoreVerb
+			text := "the AI/DLC transient-state block is not what the declaration of state paths renders, or there is more than one; it is a rendered region: change the declaration, then run `" + syncIgnoreProgram + " " + SyncIgnoreVerb + "`"
 			if state == syncIgnoreOpen {
-				text = "an AI/DLC transient-state block begins and no line closes it; close or remove it by hand, then run: ai-dlc " + SyncIgnoreVerb
+				text = "an AI/DLC transient-state block begins and no line closes it; close or remove it by hand, then run `" + syncIgnoreProgram + " " + SyncIgnoreVerb + "`"
 			}
 			return base.Result{Exit: 1, Findings: []base.Finding{{Rule: syncIgnoreRuleStale, Path: syncIgnoreFile, Text: text}}}
 		}

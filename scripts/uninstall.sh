@@ -3,10 +3,15 @@
 # Removes all AI/DLC components from a target project.
 # Does NOT remove BMAD Method or _bmad-output/ (planning artifacts are yours).
 
-# The whole program is ai_dlc_uninstall_main, so a fixture can SOURCE this file and call it in process; nothing above
-# the guard at the end runs in the sourcing shell except that definition.
+# The whole program is ai_dlc_uninstall_main, so bash has read all of it before its first line runs.
 ai_dlc_uninstall_main() {
 set -e
+unset CDPATH # with it, `cd <relative project>` can go to another directory, and prints it
+# What git exported is dropped: from inside a hook it points git and the verbs at the calling repository. The names are
+# base.GitVars, in its order (TestGitVarsAreDropped).
+unset GIT_DIR GIT_REFERENCE_BACKEND GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_PREFIX GIT_NAMESPACE \
+  GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_SHALLOW_FILE \
+  GIT_REPLACE_REF_BASE GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
 # The distribution checkout this script runs from. uninstall.sh is never shipped to a
 # consumer, so core/ and templates/ are on disk beside it, and the removal sets for the
@@ -41,9 +46,39 @@ fi
 # Verify AI/DLC is installed
 if [ ! -f "$PROJECT_ROOT/.claude/skills/ai-dlc/SKILL.md" ]; then
   echo "AI/DLC does not appear to be installed in this project."
+  [ ! -d "$PROJECT_ROOT/docs/pre-ai-dlc" ] || echo "docs/pre-ai-dlc/ in it holds what earlier installs replaced; the project's originals may be there."
   echo "(Expected: .claude/skills/ai-dlc/SKILL.md)"
   exit 1
 fi
+
+# Go, checked before anything is listed or removed. `ai-dlc` names the agent definitions that are ours and
+# `ai-dlc-update` takes our entries out of the settings, so without them an uninstall would leave registrations
+# of hook files it had just removed. Both run from this checkout's entry files, on the project that
+# AI_DLC_PROJECT_ROOT names; what git exported is scrubbed, so a call from inside a hook asks about the project.
+AI_DLC_ROOT_PHYS="$(cd "$AI_DLC_ROOT" && pwd -P)"
+PROJECT_PHYS="$(cd "$PROJECT_ROOT" && pwd -P)"
+up="$AI_DLC_ROOT_PHYS" # asked of the disk, not compared as text: a path can be spelled in more than one way
+while [ "$up" != / ] && ! [ "$up" -ef "$PROJECT_PHYS/scripts/ai-dlc" ]; do up="$(dirname "$up")"; done
+if [ "$up" != / ]; then
+  echo "Error: this distribution is in $PROJECT_PHYS/scripts/ai-dlc, a directory uninstall removes."
+  echo "Move the clone out of the project and run uninstall.sh from there. Nothing was removed from $PROJECT_ROOT."
+  exit 1
+fi
+ai_dlc_go() {
+  ( export AI_DLC_PROJECT_ROOT="$PROJECT_PHYS"
+    ai_dlc_prog="$1"; shift
+    exec "$AI_DLC_ROOT_PHYS/core/scripts/go/$ai_dlc_prog" "$@" )
+}
+echo "Checking Go (the first run builds two programs)..."
+for go_prog in ai-dlc ai-dlc-update; do
+  if ! ai_dlc_go "$go_prog" verbs > /dev/null; then
+    echo "Error: the program $go_prog cannot run (see above). Uninstalling needs git and Go; core/scripts/go/go.mod"
+    echo "names the Go version. Install Go from your package manager or https://go.dev/dl/, put \`go\` on PATH,"
+    echo "and run uninstall.sh again. Nothing was removed from $PROJECT_ROOT."
+    exit 1
+  fi
+done
+echo ""
 
 # Build removal list
 echo "The following will be removed:"
@@ -55,9 +90,6 @@ KEPT_EDITED=""
 KEPT_TUNED=""
 
 # -- Skills --
-if [ -d "$PROJECT_ROOT/.claude/skills/ai-dlc" ]; then
-  DIRS_TO_REMOVE+=(".claude/skills/ai-dlc/")
-fi
 if [ -d "$PROJECT_ROOT/.claude/skills/ai-dlc-setup" ]; then
   DIRS_TO_REMOVE+=(".claude/skills/ai-dlc-setup/")
 fi
@@ -69,13 +101,13 @@ fi
 if [ -d "$PROJECT_ROOT/.claude/team-roles" ]; then
   for role_file in "$PROJECT_ROOT/.claude/team-roles/"*.md; do
     [ -f "$role_file" ] || continue
-    FILES_TO_REMOVE+=(".claude/team-roles/$(basename "$role_file")")
+    FILES_TO_REMOVE+=(".claude/team-roles/${role_file##*/}")
   done
 fi
 if [ -d "$PROJECT_ROOT/.claude/team-roles/appendix" ]; then
   for appendix_file in "$PROJECT_ROOT/.claude/team-roles/appendix/"*.md; do
     [ -f "$appendix_file" ] || continue
-    FILES_TO_REMOVE+=(".claude/team-roles/appendix/$(basename "$appendix_file")")
+    FILES_TO_REMOVE+=(".claude/team-roles/appendix/${appendix_file##*/}")
   done
 fi
 
@@ -89,7 +121,7 @@ fi
 if [ -d "$PROJECT_ROOT/.claude/hooks" ]; then
   for hook_file in "$PROJECT_ROOT/.claude/hooks/"ai-dlc-*.sh; do
     [ -f "$hook_file" ] || continue
-    FILES_TO_REMOVE+=(".claude/hooks/$(basename "$hook_file")")
+    FILES_TO_REMOVE+=(".claude/hooks/${hook_file##*/}")
   done
 fi
 
@@ -102,7 +134,7 @@ fi
 if [ -d "$PROJECT_ROOT/.claude/rules" ]; then
   for rule_file in "$PROJECT_ROOT/.claude/rules/"ai-dlc-*.md; do
     [ -f "$rule_file" ] || continue
-    FILES_TO_REMOVE+=(".claude/rules/$(basename "$rule_file")")
+    FILES_TO_REMOVE+=(".claude/rules/${rule_file##*/}")
   done
 fi
 
@@ -126,7 +158,7 @@ for pair in "rules:md" "schemas:json" "session-driver:sh"; do
   sub="${pair%%:*}"; ext="${pair##*:}"
   for core_file in "$AI_DLC_ROOT/core/$sub/"*."$ext"; do
     [ -f "$core_file" ] || continue
-    name="$(basename "$core_file")"
+    name="${core_file##*/}"
     case "$sub:$name" in rules:ai-dlc-*) continue ;; esac   # the prefix loop above has it
     [ -f "$PROJECT_ROOT/.claude/$sub/$name" ] || continue
     if cmp -s "$core_file" "$PROJECT_ROOT/.claude/$sub/$name"; then
@@ -143,22 +175,21 @@ if [ -f "$PROJECT_ROOT/.claude/.ai-dlc-version" ]; then
 fi
 
 # -- Generated agent definitions --
-# install.sh runs render-agent-definitions.sh, which writes one `.claude/agents/<role>.md`
-# per pinned role and stamps each with its GENERATED marker. Only a file carrying that
-# marker is ours; a consumer's own agent definition is left alone. The marker is READ from
-# the renderer rather than restated here, so the two cannot drift; if it cannot be read, no
-# agent file is removed and the uninstall says so rather than guessing.
-AGENT_GEN_PREFIX="$(sed -n "s/^GEN_PREFIX='\(.*\)'\$/\1/p" \
-  "$AI_DLC_ROOT/core/scripts/render-agent-definitions.sh" 2>/dev/null | head -1)"
+# `sync agents` writes one `.claude/agents/<role>.md` per pinned role and starts a line of each with its marker.
+# Only a file carrying that marker is ours; a consumer's own agent definition is left alone. The marker is ASKED of
+# the verb rather than restated here, so the two cannot drift. If it does not come, no agent file is removed and the
+# uninstall says so: an empty marker would match every file.
 if [ -d "$PROJECT_ROOT/.claude/agents" ]; then
+  AGENT_GEN_PREFIX="$(ai_dlc_go ai-dlc sync agents --prefix)" || AGENT_GEN_PREFIX=""
   if [ -z "$AGENT_GEN_PREFIX" ]; then
-    echo "  WARNING: the GENERATED marker could not be read from core/scripts/render-agent-definitions.sh,"
+    echo "  WARNING: the marker of generated agent definitions could not be read (see above),"
     echo "    so no .claude/agents/ file is removed. Delete generated role definitions by hand."
   else
     for agent_file in "$PROJECT_ROOT/.claude/agents/"*.md; do
       [ -f "$agent_file" ] || continue
-      grep -qF -- "$AGENT_GEN_PREFIX" "$agent_file" || continue
-      FILES_TO_REMOVE+=(".claude/agents/$(basename "$agent_file")")
+      AGENT_GEN_PREFIX="$AGENT_GEN_PREFIX" awk 'index($0, ENVIRON["AGENT_GEN_PREFIX"]) == 1 { f = 1; exit }
+        END { exit !f }' "$agent_file" || continue
+      FILES_TO_REMOVE+=(".claude/agents/${agent_file##*/}")
     done
   fi
 fi
@@ -197,20 +228,14 @@ for file in docs/ai-dlc-CLAUDE.md.template docs/ai-dlc-QUICKSTART.md.template do
   fi
 done
 
-# -- Escalations file (only if it's the default empty one) --
+# -- Escalations file (whatever it holds; the listing below names it) --
 if [ -f "$PROJECT_ROOT/docs/escalations/pending.md" ]; then
   FILES_TO_REMOVE+=("docs/escalations/pending.md")
 fi
 
-# -- Validation scripts installed by AI/DLC --
+# -- Scripts installed by AI/DLC --
 # The whole directory, because the whole directory is ours -- that is the point of
-# scripts/ai-dlc/, and what core-manifest.md's `scripts/ai-dlc/*` entry claims.
-#
-# This used to be a hand-list of FOUR names against the full set install.sh ships, so
-# an uninstall left almost every core validator behind and reported success. The list
-# was the bug, exactly as it was for map_consumer() in v0.55.2, and exactly as the
-# manifest's own enumeration of the same directory was until v0.160.0. A directory
-# needs no list, and a de-numbered comment cannot go stale the way the last one did.
+# scripts/ai-dlc/, and what core-manifest.md's `scripts/ai-dlc/*` entry claims. A directory needs no list.
 if [ -d "$PROJECT_ROOT/scripts/ai-dlc" ]; then
   DIRS_TO_REMOVE+=("scripts/ai-dlc")
 fi
@@ -230,27 +255,10 @@ if [ -f "$PROJECT_ROOT/.githooks/pre-push" ]; then
   FILES_TO_REMOVE+=(".githooks/pre-push")
 fi
 
-# -- Test fixture templates installed by AI/DLC --
-# MUST stay identical to install.sh's fixture loop, or uninstall silently orphans the
-# fixtures it does not name. It had already drifted: install shipped nine, this listed
-# five. `scripts/validate-enforcement-map.sh` (I8) now asserts the two lists and
-# core/fixtures/ agree, so the next fixture cannot be added to one loop only.
-for fixture_dir in lib deploy-validate-smoke-classification story-evidence-scaffold story-evidence-receipts check-15-bypass timed-decision check-17-bypass check-17-counts check-3b-locked-anchor check-23-draft-stamps check-24-adversarial-convergence check-24-adversarial-convergence-b check-24-adversarial-convergence-c escalation-citation extension-check-adoption check-25-steering-conduct check-h1-recursion check-manifest-bypass context-sensor layer-anchor-declaration layer-catalog-collision layer-readopt-gate handoff-resume-guard divergence-hard-block taught-schema gate-adjudication gate-adjudication-rotate self-update-gate self-update-gate-b self-update-gate-c self-update-gate-d setup-config-drift relabel-theirs-collision pull-resolve-empty-range reconcile-blocking-list reconcile-emit-report reconcile-emit-report-b reconcile-emit-report-c reconcile-pull-driver reconcile-pull-driver-b emit-report-refusal apply-drift-refile apply-drift-after-write apply-restamp-theirs apply-restamp-worklist apply-setup-sited-merge apply-relabel-noop-row escalation-status-vocabulary answer-handoff-routing request-coverage pause-hook-origin core-write-guard audit-anchors-schema dispatch-model-guard dispatch-story-probe subagent-probe pause-question-in-prose sprint-status-lifecycle route-defect-classification story-provenance implementation-join-yield wait-stale-deliverable validate-mandatory-rules-revive mandatory-rules-skip-accounting mandatory-rules-snapshot-position check5-anchor-base check-22-spawn-ledger ledger-reverify ledger-reverify-unfalsifiable ledger-rotate snapshot-archive-rotate snapshot-update-stamps held-stories story-transition-worktree snapshot-section-schema resume-whole-read retired-contract-token retired-layer-contract consumer-machinery-inventory retro-audit-scans retro-branch-behind-main context-mode-protect verdict-pass-content snapshot-evidence-cell inflight-row-shape inflight-row-hook snapshot-edit-deny whole-read-pool core-script-boundary apply-legacy-script-path validator-path-resolution relocation-preclassify preclassify-rename-row h2-attest-scripts-dir gate-remediation-deny adversarial-shard-merge review-shard-merge review-shard-merge-b remediator-shard-join content-seal document-partition gate-verdict-grep-shape bmad-invocation-resolve check-31-ac-falsifiability spec-adoption-floor spec-join-integrity layer-qualifier-grain layer-extends-grain layer-retired-id-crosswalk layer-crosswalk-home layer-reference-resolution layer-artifact-path-prescriptions layer-conforms-to layer-entry-unreadable layer-adjudication-tier layer-title-join core-paths-audit-diff carried-findings trunk-push-bound label-source-check fixture-drivability consumer-suite-pool postcompact-rulebook-recovery gate-resume scope-confirmation snapshot-conservation trunk-audit-gate suppression-lifetime self-update-fixture-log snapshot-supersession-marker readset-skip artifact-path-migration artifact-path-conformance story-corpus-sprint-slot apply-worklist-rows apply-self-overwrite layer-absorption-retire apply-machinery-stamp changelog-sprint-slot updater-session-signals artifact-derivations derivation-capture hook-registration-join budget-summary-verdict prepush-worktree-env-scrub retro-compliance-workflow transient-ignore-block preclassify-mode-bucket wait-beat-liveness predicate-reclassification handoff-completion-assertion upstream-routing requirements-step agent-definition-render fold-architect-ledger-join foreground-budget-deny ask-shape-hook process-rule-pins hermetic-runner readset-skip-b readset-skip-c readset-skip-d apply-restamp-worklist-b apply-restamp-worklist-c post-write-gates owed-derivations serial-remediation-worklist self-update-reinvoke-liveness handoff-record-carries-return gate-transition review-shard-merge-c review-shard-merge-d adversarial-shard-merge-c adversarial-shard-merge-d remediator-shard-join-b apply-drift-refile-b apply-drift-refile-c owed-derivations-b owed-derivations-c layer-readopt-gate-c resolve-cited-paths look-sh resume-preflight spec-shape-lint handoff-run commit-inflight-guard listagents-poll-deny slot-pool py-unit; do
-  if [ -d "$PROJECT_ROOT/tests/fixtures/$fixture_dir" ]; then
-    DIRS_TO_REMOVE+=("tests/fixtures/$fixture_dir/")
-  fi
-done
-
-# -- RETIRED fixture templates: core deleted them or marked them `.dist-only`, and a consumer
-# installed before that still has them --
-# A separate list, not names in the loop above: I8 binds that loop to core/fixtures/ in both
-# directions, so a name core no longer ships fails the push there. These are fixtures an older
-# install.sh copied and nothing will copy again; uninstall still owns removing them.
-for retired_fixture_dir in notify-hook-channel consumer-machinery-home layer-contract-conformance layer-contract-conformance-b ledger-status-vocabulary release-version-triple self-update-join-gate hookwake absorbed-specifics-survive adversarial-citation advisor-gate-deny architecture-fast-track architecture-index-cell-escaping artifact-section-heading-level askuserquestion-citation blocker-adjudication-record ci-gates-resolution command-args-citation consolidation-residue context-provenance cycle-commits-enforce derivation-capture-worktree-root derivation-differential dist-clone enforcement-map-yaml-plain escalation-delivery extract-push-flag-decision fanout-payload-channel fanout-untracked-corpus file-mtime gate-repair-record gate-series-rung known-skills-extension layer-debt-ledger ledger-reverify-dist-only-reach mandatory-rules-clean-tree mutation-red-replay operator-request-capture provenance-flagless-default provenance-not-accessible push-drain-refusals retired-fixture-orphan retired-layer-passage retired-layer-token review-carry-over-clauses review-reroute route-read-required setup-site-drift shadowed-local-validators smoke-surface-ignored span-of-containment standing-rulings-hook story-fields-derive stray-party-mode-provenance subject-partition trunk-audit-classes update-preflight-push write-format-steering-multiformat consumer-presuite-steps layer-debt-due-and-discharge; do
-  if [ -d "$PROJECT_ROOT/tests/fixtures/$retired_fixture_dir" ]; then
-    DIRS_TO_REMOVE+=("tests/fixtures/$retired_fixture_dir/")
-  fi
-done
+# The skill itself goes only once the originals are back, so an uninstall that stops before that can be run again.
+if [ -d "$PROJECT_ROOT/.claude/skills/ai-dlc" ]; then
+  DIRS_TO_REMOVE+=(".claude/skills/ai-dlc/")
+fi
 
 # Print what we found
 for dir in "${DIRS_TO_REMOVE[@]}"; do
@@ -312,8 +320,8 @@ if [ -f "$CONSUMER_GITIGNORE" ]; then
       echo "  Removed AI/DLC transient-state block from .gitignore"
     fi
   else
-    echo "  NOTE: .claude/schemas/pipeline-state-paths.json is absent, so the managed"
-    echo "    .gitignore block (if present) was left in place. Delete the lines between"
+    echo "  NOTE: the markers of the managed .gitignore block could not be read (.claude/schemas/pipeline-state-paths.json"
+    echo "    is absent, or jq is not on PATH), so the block (if present) was left in place. Delete the lines between"
     echo "    the AI/DLC transient pipeline state markers by hand."
   fi
 fi
@@ -323,99 +331,30 @@ fi
 # RUNS BEFORE the archive restore below, which deletes docs/pre-ai-dlc/ -- the only record of
 # what the consumer's settings.json held before AI/DLC touched it.
 #
-# WHAT install.sh MERGES is settings-merge.sh's contract, and each part is undone its own way:
-#   hooks          -- every block the merge's own predicate calls ai-dlc-owned is stripped BY
-#                     THAT SCRIPT, driven with an empty template. The predicate is not restated
-#                     here: two copies of it is how install and uninstall would disagree about
-#                     which blocks are ours. A consumer's own blocks, in any event, survive.
-#                     Event keys and the `hooks` object left EMPTY by the strip are dropped.
-#   aiDlcModels, aiDlcRoles
-#                  -- per ENTRY, the grain the merge writes at (a consumer role entry replaces
-#                     the shipped one whole). An entry is removed only when it still equals the
-#                     template's entry AND the pre-install settings.json lacked it. A tuned
-#                     entry -- a role pinned to another model, say -- is consumer data: it is
-#                     KEPT and named in the closing listing. Uninstall never destroys consumer
-#                     configuration by default.
-#   every other template key (env entries, bashOutputMaxChars; the template no longer
-#                     carries enabledPlugins, and an empty-template merge never retires one)
-#                  -- SHARED, and the merge is "user wins", so the installed file cannot say
-#                     who set one. A key is removed only when it still equals the template
-#                     value AND the consumer's pre-install settings.json lacked it. The
-#                     pre-install file is the one install.sh archived under the OLDEST
-#                     docs/pre-ai-dlc/<ts>/_divergence/; no archived copy means install.sh
-#                     created the file. A consumer that set one of these values itself before
-#                     installing keeps it. (A reinstall over a first install that found no
-#                     settings archives the POST-install file, so its template values survive:
-#                     residue, the safe direction.)
-# If nothing the consumer wrote remains and install.sh created the file, the file goes.
+# WHAT IS OURS IS THE VERB'S TO SAY, so install and uninstall cannot disagree about it. It strips every block that
+# names a hook of ours, removes a model, a role or another template value only while it still equals the template's
+# and the settings from before the first install (the oldest archive) lacked it, and removes the file when nothing
+# the consumer wrote remains and the install created it. A tuned entry -- a role pinned to another model, say -- is
+# consumer data: it is KEPT, and the verb prints `kept=<name>` for each, one a line, for the closing listing.
+# `removed=yes` or `=no` says whether the file itself went. The lines are read whole: a name can hold a blank.
 SETTINGS_FILE="$PROJECT_ROOT/.claude/settings.json"
-SETTINGS_MERGE="$AI_DLC_ROOT/core/skills/ai-dlc-update/reconcile/settings-merge.sh"
-SETTINGS_TEMPLATE="$AI_DLC_ROOT/templates/settings.json.template"
 if [ -f "$SETTINGS_FILE" ]; then
-  if ! command -v jq >/dev/null 2>&1 || [ ! -r "$SETTINGS_MERGE" ] || [ ! -r "$SETTINGS_TEMPLATE" ]; then
-    echo "  WARNING: jq, $SETTINGS_MERGE or $SETTINGS_TEMPLATE is unavailable, so"
-    echo "    .claude/settings.json was NOT un-merged. Its AI/DLC hook registrations now point at"
-    echo "    removed files; delete every block naming .claude/hooks/ai-dlc-*.sh by hand."
-  else
-    UM_DIR="$(mktemp -d)"
-    printf '{}\n' > "$UM_DIR/empty-template.json"
-    cp "$SETTINGS_FILE" "$UM_DIR/settings.json"
-    PRE_SETTINGS=""
-    if [ -d "$PROJECT_ROOT/docs/pre-ai-dlc" ]; then
-      OLDEST_ARCHIVE="$(ls -d "$PROJECT_ROOT/docs/pre-ai-dlc"/*/ 2>/dev/null | sort | head -1)"
-      if [ -n "$OLDEST_ARCHIVE" ] && [ -f "${OLDEST_ARCHIVE}_divergence/.claude/settings.json" ]; then
-        PRE_SETTINGS="${OLDEST_ARCHIVE}_divergence/.claude/settings.json"
-      fi
-    fi
-    if [ -n "$PRE_SETTINGS" ]; then cp "$PRE_SETTINGS" "$UM_DIR/pre.json"; else printf 'null\n' > "$UM_DIR/pre.json"; fi
-    if bash "$SETTINGS_MERGE" --consumer "$UM_DIR/settings.json" --template "$UM_DIR/empty-template.json" >/dev/null 2>&1 \
-       && jq --slurpfile tmpl "$SETTINGS_TEMPLATE" --slurpfile pre "$UM_DIR/pre.json" '
-            ($tmpl[0]) as $t | ($pre[0]) as $p |
-            def pre_lacks($k): ($p == null) or (($p | try getpath($k) catch null) == null);
-            reduce ("aiDlcModels", "aiDlcRoles") as $ns (.;
-                reduce (($t[$ns] // {}) | keys[]) as $e (.;
-                  if (.[$ns] | type) == "object" and (.[$ns] | has($e))
-                     and .[$ns][$e] == $t[$ns][$e] and pre_lacks([$ns, $e])
-                  then del(.[$ns][$e]) else . end)
-                | if (.[$ns] | type) == "object" and (.[$ns] | length) == 0 and pre_lacks([$ns])
-                  then del(.[$ns]) else . end)
-            | reduce ( $t | del(.hooks, .aiDlcModels, .aiDlcRoles)
-                       | paths(type != "object") ) as $k (.;
-                if ((try getpath($k) catch null) == ($t | getpath($k))) and pre_lacks($k)
-                then delpaths([$k]) else . end )
-            | if (.hooks | type) == "object"
-              then .hooks |= with_entries(select((.value | type) != "array" or (.value | length) > 0))
-              else . end
-            | with_entries(select(
-                ( (.key == "hooks" or .key == "enabledPlugins" or .key == "env")
-                  and (.value | type) == "object" and (.value | length) == 0
-                  and pre_lacks([.key]) ) | not))
-          ' "$UM_DIR/settings.json" > "$UM_DIR/out.json" 2>/dev/null \
-       && jq -e . "$UM_DIR/out.json" >/dev/null 2>&1; then
-      if [ -z "$PRE_SETTINGS" ] && [ "$(jq -c . "$UM_DIR/out.json")" = "{}" ]; then
-        FILES_TO_REMOVE+=(".claude/settings.json")
-        echo "  settings.json held only what install.sh wrote; removing it"
-      else
-        KEPT_TUNED="$(jq -r '["aiDlcModels","aiDlcRoles"][] as $ns
-            | (.[$ns] // {}) | if type == "object" then keys[] | "\($ns).\(.)" else $ns end' \
-            "$UM_DIR/out.json" 2>/dev/null | tr '\n' ' ')"
-        mv "$UM_DIR/out.json" "$SETTINGS_FILE"
-        echo "  Un-merged AI/DLC hooks and config from .claude/settings.json (your own entries kept)"
-      fi
-    else
-      echo "  WARNING: the settings.json un-merge failed, so the file was left untouched. Its"
-      echo "    AI/DLC hook registrations now point at removed files; delete them by hand."
-    fi
-    rm -f "$UM_DIR/empty-template.json" "$UM_DIR/settings.json" "$UM_DIR/pre.json" "$UM_DIR/out.json"
-    rmdir "$UM_DIR" 2>/dev/null || true
-  fi
+  um_rc=0
+  UM_OUT="$(ai_dlc_go ai-dlc-update settings unmerge --settings "$PROJECT_PHYS/.claude/settings.json" \
+    --template "$AI_DLC_ROOT_PHYS/templates/settings.json.template")" || um_rc=$?
+  UM_REMOVED="$(printf '%s\n' "$UM_OUT" | sed -n 's/^removed=//p')"
+  case "$um_rc:$UM_REMOVED" in
+    0:yes) echo "  settings.json held only what install.sh wrote; removed it" ;;
+    0:no)
+      KEPT_TUNED="$(printf '%s\n' "$UM_OUT" | sed -n 's/^kept=//p')"
+      echo "  Un-merged AI/DLC hooks and config from .claude/settings.json (your own entries kept)" ;;
+    *)
+      [ -z "$UM_OUT" ] || printf '%s\n' "$UM_OUT" | sed 's/^/  /'
+      echo "  WARNING: .claude/settings.json was NOT un-merged (exit $um_rc, see above). Its AI/DLC hook"
+      echo "    registrations now point at removed files; delete every block naming"
+      echo "    .claude/hooks/ai-dlc-*.sh by hand." ;;
+  esac
 fi
-
-# Remove directories
-for dir in "${DIRS_TO_REMOVE[@]}"; do
-  rm -rf "$PROJECT_ROOT/$dir"
-  echo "  Removed $dir"
-done
 
 # Remove files
 for file in "${FILES_TO_REMOVE[@]}"; do
@@ -423,50 +362,134 @@ for file in "${FILES_TO_REMOVE[@]}"; do
   echo "  Removed $file"
 done
 
-# Restore archived originals from the most recent archive
+# Remove directories
+for dir in "${DIRS_TO_REMOVE[@]}"; do
+  [ "$dir" != .claude/skills/ai-dlc/ ] || continue
+  rm -rf "$PROJECT_ROOT/$dir"
+  echo "  Removed $dir"
+done
+
+# Give the project's originals back from the archives, then remove the archives or keep them.
+#
+# THE ORIGINALS ARE IN THE NEWEST ARCHIVE TAKEN WHILE AI/DLC WAS NOT THERE. Every install archives what it finds, so an
+# install over an existing one archives OUR CLAUDE.md. Such an archive holds our SKILL.md as well, and nothing is given
+# back from it. Install changes no file of the project before it writes SKILL.md, so one that stopped part way is known
+# by it too. Where SKILL.md was taken out by hand and other files of ours were not, a file with the bytes this
+# distribution ships is passed over for the one in the archive before.
+#
+# THE ARCHIVES GO ONLY WHEN EVERY FILE IN THEM IS IN THE PROJECT, AT ITS PLACE, WITH THE SAME BYTES. Otherwise one may
+# be the only place of something the project's people wrote, and all are kept together under a name no later install or
+# uninstall reads as its own.
 RESTORED=false
-ARCHIVE_BASE="$PROJECT_ROOT/docs/pre-ai-dlc"
-if [ -d "$ARCHIVE_BASE" ]; then
-  # Find the most recent timestamped subdirectory
-  LATEST_ARCHIVE="$(ls -d "$ARCHIVE_BASE"/*/ 2>/dev/null | sort | tail -1)"
-
-  # Fall back to the base dir if no subdirectories (legacy format)
-  if [ -z "$LATEST_ARCHIVE" ]; then
-    LATEST_ARCHIVE="$ARCHIVE_BASE"
-  fi
-
-  echo ""
-  echo "Restoring archived originals from $(basename "$LATEST_ARCHIVE")..."
-  for file in "$LATEST_ARCHIVE"/*; do
-    [ -f "$file" ] || continue
-    basename="$(basename "$file")"
-    case "$basename" in
-      CLAUDE.md|QUICKSTART.md)
-        cp "$file" "$PROJECT_ROOT/$basename"
-        echo "  Restored $basename"
-        RESTORED=true
-        ;;
-      coding-conventions.md)
-        mkdir -p "$PROJECT_ROOT/docs"
-        cp "$file" "$PROJECT_ROOT/docs/$basename"
-        echo "  Restored docs/$basename"
-        RESTORED=true
-        ;;
-      architect.md|code-reviewer.md|dev.md|pm.md|qa.md)
-        mkdir -p "$PROJECT_ROOT/.claude/team-roles"
-        cp "$file" "$PROJECT_ROOT/.claude/team-roles/$basename"
-        echo "  Restored .claude/team-roles/$basename"
-        RESTORED=true
-        ;;
-    esac
+KEPT_ARCHIVE=""
+ARCHIVE_BASE="$PROJECT_PHYS/docs/pre-ai-dlc"
+# archive_place <name in an archive>: sets PLACE, where that file belongs in the project.
+archive_place() {
+  case "$1" in
+    _divergence/*) PLACE="${1#_divergence/}" ;;
+    coding-conventions.md | coding-conventions.md.ai-dlc-link) PLACE="docs/$1" ;;
+    architect.md | code-reviewer.md | dev.md | pm.md | qa.md) PLACE=".claude/team-roles/$1" ;; # an old layout
+    *) PLACE="$1" ;;
+  esac
+}
+# is_shipped <file> <its place>: true when it has the bytes this distribution installs there.
+is_shipped() {
+  local ship
+  case "$2" in
+    CLAUDE.md | QUICKSTART.md) ship="templates/$2.template" ;;
+    docs/coding-conventions.md) ship="templates/coding-conventions.md.template" ;;
+    docs/ai-dlc-patterns/*) ship="patterns/${2##*/}" ;;
+    .githooks/pre-push) ship="core/git-hooks/pre-push" ;;
+    .github/workflows/*) ship="core/ci-templates/${2##*/}" ;;
+    *) ship="core/${2#.claude/}" ;;
+  esac
+  cmp -s "$1" "$AI_DLC_ROOT/$ship"
+}
+# restore_original <name in an archive>: a file that was a link comes back as that link. Nothing is written over. An
+# archive that lacks the file ends the search: the project had none then.
+restore_original() {
+  local i from to
+  archive_place "$1"; to="$PROJECT_PHYS/$PLACE"
+  if [ -e "$to" ] || [ -L "$to" ]; then return 0; fi
+  for ((i = ${#originals[@]} - 1; i >= 0; i--)); do
+    from="${originals[$i]}/$1"
+    if [ -L "$from.ai-dlc-link" ]; then
+      mkdir -p "$(dirname "$to")"
+      ln -s "$(readlink "$from.ai-dlc-link")" "$to"
+    elif [ ! -f "$from" ]; then
+      return 0
+    elif is_shipped "$from" "$PLACE"; then
+      continue
+    else
+      mkdir -p "$(dirname "$to")"
+      cp "$from" "$to"
+    fi
+    echo "  Restored $PLACE (from ${originals[$i]#"$PROJECT_PHYS"/})"
+    RESTORED=true
+    return 0
   done
-  rm -rf "$ARCHIVE_BASE"
-  echo "  Removed docs/pre-ai-dlc/ archive directory"
+}
+# archives_are_back: true when the project has every file of every archive. It counts the files it has compared, in this
+# shell, against the number find listed; anything short of that is false.
+archives_are_back() {
+  local list held there total same=0
+  list="$(mktemp "${TMPDIR:-/tmp}/ai-dlc-uninstall.XXXXXX")" || return 1
+  if ! find "$ARCHIVE_BASE" ! -type d -print0 > "$list"; then rm -f "$list"; return 1; fi
+  total="$(LC_ALL=C tr -dc '\000' < "$list" | wc -c | tr -d ' ')"
+  while IFS= read -r -d '' held; do
+    there="${held#"$ARCHIVE_BASE"/}"
+    case "$there" in [0-9]*-[0-9]*/*) there="${there#*/}" ;; esac
+    archive_place "$there"; there="$PROJECT_PHYS/$PLACE"
+    case "$held" in
+      *.ai-dlc-link) [ -L "${there%.ai-dlc-link}" ] && [ "$(readlink "$held")" = "$(readlink "${there%.ai-dlc-link}")" ] || break ;;
+      *) [ -f "$held" ] && [ -f "$there" ] && cmp -s "$held" "$there" || break ;;
+    esac
+    same=$((same + 1))
+  done < "$list"
+  rm -f "$list"
+  [ "$same" -gt 0 ] && [ "$same" = "$total" ]
+}
+if [ -d "$ARCHIVE_BASE" ]; then
+  echo ""
+  echo "Restoring archived originals..."
+  # The names are times, so the glob gives the newest last. The base itself is the layout of the first releases.
+  originals=("$ARCHIVE_BASE")
+  for archive in "$ARCHIVE_BASE"/*/; do
+    archive="${archive%/}"
+    if [ -d "$archive" ] && [ ! -e "$archive/_divergence/.claude/skills/ai-dlc/SKILL.md" ]; then originals+=("$archive"); fi
+  done
+  newest="${originals[${#originals[@]} - 1]}"
+  for name in CLAUDE.md QUICKSTART.md coding-conventions.md architect.md code-reviewer.md dev.md pm.md qa.md _divergence/.githooks/pre-push; do
+    restore_original "$name"
+  done
+  for dir in .claude/team-roles .claude/team-roles/appendix .claude/rules .claude/schemas .claude/session-driver .github/workflows docs/ai-dlc-patterns; do
+    for name in "$newest/_divergence/$dir/"*; do
+      if [ ! -f "$name" ] && [ ! -L "$name" ]; then continue; fi
+      name="${name#"$newest"/}"
+      case "$name" in _divergence/.claude/rules/ai-dlc-*) continue ;; esac # ours by its prefix, of whatever release
+      restore_original "${name%.ai-dlc-link}"
+    done
+  done
+fi
+if [ -d "$PROJECT_ROOT/.claude/skills/ai-dlc" ]; then
+  rm -rf "$PROJECT_ROOT/.claude/skills/ai-dlc"
+  echo "  Removed .claude/skills/ai-dlc/"
+fi
+if [ -d "$ARCHIVE_BASE" ]; then
+  if archives_are_back; then
+    rm -rf "$ARCHIVE_BASE"
+    echo "  Removed docs/pre-ai-dlc/ archive directory (every file in it is back in its place)"
+  else
+    KEPT_ARCHIVE="docs/pre-ai-dlc-kept-$(date +%Y%m%d-%H%M%S)"
+    while [ -e "$PROJECT_ROOT/$KEPT_ARCHIVE" ]; do sleep 1; KEPT_ARCHIVE="docs/pre-ai-dlc-kept-$(date +%Y%m%d-%H%M%S)"; done
+    mv "$ARCHIVE_BASE" "$PROJECT_ROOT/$KEPT_ARCHIVE"
+    echo "  Kept the archives in $KEPT_ARCHIVE/"
+  fi
 fi
 
 # Clean up empty directories (don't remove if they still have content)
 # Children before parents: `.claude` can only go once every subdirectory above it has.
-for dir in .claude/skills .claude/team-roles/appendix .claude/team-roles .claude/hooks .claude/rules .claude/schemas .claude/session-driver .claude/agents .claude docs/escalations docs; do
+for dir in .claude/skills .claude/team-roles/appendix .claude/team-roles .claude/hooks .claude/rules .claude/schemas .claude/session-driver .claude/agents .claude .githooks docs/escalations docs; do
   if [ -d "$PROJECT_ROOT/$dir" ] && [ -z "$(ls -A "$PROJECT_ROOT/$dir")" ]; then
     rmdir "$PROJECT_ROOT/$dir"
     echo "  Removed empty directory $dir/"
@@ -484,10 +507,17 @@ echo "  - _bmad-output/ (your planning artifacts)"
 echo "  - docs/reviews/ (your code review output)"
 echo "  - docs/retro/ (your retrospectives)"
 echo "  - Any non-AI/DLC files in .claude/"
-if [ -n "${KEPT_TUNED// /}" ]; then
+if [ -d "$PROJECT_ROOT/tests/fixtures" ]; then
+  echo "  - $PROJECT_PHYS/tests/fixtures (tests an older AI/DLC installed may remain there; delete those by hand)"
+fi
+if [ -n "$KEPT_ARCHIVE" ]; then
+  echo "  - $PROJECT_PHYS/$KEPT_ARCHIVE (what earlier installs replaced, your own edits included; delete it when you"
+  echo "    need nothing from it)"
+fi
+if [ -n "$KEPT_TUNED" ]; then
   echo "  - Consumer-tuned AI/DLC configuration left in place in .claude/settings.json"
   echo "    (it differs from what install.sh wrote, or predates the install):"
-  for k in $KEPT_TUNED; do echo "      $k"; done
+  printf '%s\n' "$KEPT_TUNED" | sed 's/^/      /'
 fi
 if [ -n "${KEPT_EDITED// /}" ]; then
   echo "  - Files that share a name with an AI/DLC file but differ from it (edited after"

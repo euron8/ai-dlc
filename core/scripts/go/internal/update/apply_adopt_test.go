@@ -55,7 +55,7 @@ func TestApplyAdopt(t *testing.T) {
 	}{
 		{"no extensions", nil, "", 0, "nothing to adopt", nil},
 		{"no extensions and an answer for one", nil, "--entry x --gate-types story", 2, "no extensions", nil},
-		{"owed", map[string]string{x: mine}, "", 1, "WORKLIST\tadopt-checks\textensions/x.md\tdefines 40 as a check that no gate loads. Choose the gates it runs at, from its own text, among: universal story. Then run: scripts/ai-dlc/go/ai-dlc-update apply adopt-checks --entry extensions/x.md --gate-types '<list>' --write\n", nil},
+		{"owed", map[string]string{x: mine}, "", 1, "WORKLIST\tadopt-checks\textensions/x.md\tdefines 40 as a check that no gate loads. Choose the gates it runs at, from its own text, among: universal story. Then run `scripts/ai-dlc/go/ai-dlc-update apply adopt-checks --entry extensions/x.md --gate-types '<list>' --write`\n", nil},
 		{"a name with a tab", map[string]string{"extensions/a\tb.md": mine}, "", 1, "WORKLIST\tadopt-checks\t\"extensions/a\\tb.md\"\t", nil},
 		{"an answer and no --write", map[string]string{x: mine}, "--gate-types story", 1, "--gate-types story --write", nil},
 		{"--write and no answer", map[string]string{x: mine}, "--write", 2, "No gate type is taken by default", nil},
@@ -82,7 +82,7 @@ func TestApplyAdopt(t *testing.T) {
 		{"a check core loads", map[string]string{x: adoptHead + "### 1. More\n"}, "", 0, "nothing to adopt", nil},
 		{"another file's extension", map[string]string{x: strings.Replace(mine, "steps/gate-validation", "team-roles/lead", 1)}, "", 0, "nothing to adopt", nil},
 		{"anchors and no types", map[string]string{x: adoptHead + "### 40. M\n<!-- CHECK_LOADED: 40 -->\n"}, "", 1, "WORKLIST\tadopt-checks-gate-types\t", nil},
-		{"types and no anchor", map[string]string{x: strings.Replace(mine, "hooks:", "gate_types: [story]\nhooks:", 1)}, "", 1, "Run: scripts/ai-dlc/go/ai-dlc-update apply adopt-checks --entry extensions/x.md --gate-types story --write", nil},
+		{"types and no anchor", map[string]string{x: strings.Replace(mine, "hooks:", "gate_types: [story]\nhooks:", 1)}, "", 1, "Run `scripts/ai-dlc/go/ai-dlc-update apply adopt-checks --entry extensions/x.md --gate-types story --write", nil},
 		{"the same types", map[string]string{x: strings.Replace(mine, "hooks:", "gate_types: [story]\nhooks:", 1)}, "--gate-types story --write", 0, "",
 			map[string]string{x: strings.Replace(strings.Replace(mine, "hooks:", "gate_types: [story]\nhooks:", 1), "Mine\n", "Mine\n<!-- CHECK_LOADED: 40 -->\n", 1)}},
 		{"other types", map[string]string{x: strings.Replace(mine, "hooks:", "gate_types: [story]\nhooks:", 1)}, "--gate-types universal --write", 2, "says its gate types itself: story", nil},
