@@ -120,37 +120,52 @@ func (c *newerCopy) project(t *testing.T, dist string, own []kitFile, moved ...s
 	return &newerKit{pullKit: pullKit{a, t, gitDir, new(int)}, b: c.b, th: c.th, drops: c.drops, side: c.side, one: filepath.Join(w.Root, pullScripts+"one.sh")}
 }
 
-// settledCopy is a project with the update from b to th applied, or applied and finished and not delivered; the second has a remote.
+// settledCopy is a project that a recipe has taken some steps of an update into, and its remote if it has one.
 type settledCopy struct {
 	dir, dist   string // dist, in dir, is the release that every copy names: a commit of the project holds its path
+	root        string // where the project was made: a delivery's records name it
 	remoteAt    string // where the remote was made; none: ""
 	own, remote []kitFile
 	runs        int
+	said        string
 }
 
 // settledKept makes one settledCopy for a test process, for the first test that asks.
 type settledKept struct {
 	sync.Mutex
 	*settledCopy
-	finish bool
+	lay func(k *newerKit) (remote, said string) // said: what a test of the copy has to know of it
 }
 
-var appliedKept, finishedKept = &settledKept{}, &settledKept{finish: true}
+var settledAll []*settledKept
 
-// make applies the update in a new project over the release at dist, and finishes it if this one is finished.
-func (s *settledKept) make(t *testing.T, dist string) (k *newerKit, remote string) {
+func settled(lay func(k *newerKit) (remote, said string)) *settledKept {
+	s := &settledKept{lay: lay}
+	settledAll = append(settledAll, s)
+	return s
+}
+
+var appliedKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.from, k.b)
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	return "", ""
+})
+
+var finishedKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.from, k.b)
+	remote = k.github()
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0)
+	return remote, ""
+})
+
+// make lays the recipe in a new project over the release at dist.
+func (s *settledKept) make(t *testing.T, dist string) (k *newerKit, remote, said string) {
 	t.Helper()
 	c := newerCopied(t)
 	k = c.project(t, dist, c.own)
-	k.at(k.from, k.b)
-	if s.finish {
-		remote = k.github()
-	}
-	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
-	if s.finish {
-		k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0)
-	}
-	return k, remote
+	remote, said = s.lay(k)
+	return k, remote, said
 }
 
 func (s *settledKept) copied(t *testing.T) *settledCopy {
@@ -171,8 +186,8 @@ func (s *settledKept) copied(t *testing.T) *settledCopy {
 		dist := filepath.Join(dir, "release")
 		must(t, os.Mkdir(dist, 0o755))
 		kitLay(t, dist, newerCopied(t).release)
-		k, remote := s.make(t, dist)
-		c := &settledCopy{dir: dir, dist: dist, remoteAt: remote, own: kitFiles(t, k.w.Root), runs: *k.runs}
+		k, remote, said := s.make(t, dist)
+		c := &settledCopy{dir: dir, dist: dist, root: k.w.Root, remoteAt: remote, own: kitFiles(t, k.w.Root), runs: *k.runs, said: said}
 		if remote != "" {
 			c.remote = kitFiles(t, remote)
 		}
@@ -183,7 +198,7 @@ func (s *settledKept) copied(t *testing.T) *settledCopy {
 
 // settledGone takes the kept releases away once every test has ended.
 func settledGone() {
-	for _, s := range []*settledKept{appliedKept, finishedKept} {
+	for _, s := range settledAll {
 		if s.settledCopy != nil {
 			os.RemoveAll(s.dir)
 		}
@@ -192,7 +207,7 @@ func settledGone() {
 
 // kit is a test's own copy of the project, and of its remote. The release under it is the one that the other copies have too: a test
 // that writes there makes its own project with newNewerKit.
-func (s *settledKept) kit(t *testing.T) (k *newerKit, remote string) {
+func (s *settledKept) kit(t *testing.T) (k *newerKit, remote, said string) {
 	t.Helper()
 	c := s.copied(t)
 	var moved []string
@@ -202,25 +217,28 @@ func (s *settledKept) kit(t *testing.T) (k *newerKit, remote string) {
 		kitLay(t, remote, c.remote)
 		moved = []string{c.remoteAt, remote}
 	}
-	k = newerCopied(t).project(t, c.dist, c.own, moved...)
+	from := *newerCopied(t)
+	from.root = c.root
+	k = from.project(t, c.dist, c.own, moved...)
 	if remote != "" {
 		k.hosted()
 	}
 	*k.runs = c.runs
-	return k, remote
+	return k, remote, c.said
 }
 
 // newAppliedKit is a project with the update applied, not finished, and no remote. A test of the apply itself runs its own.
 func newAppliedKit(t *testing.T) *newerKit {
 	t.Helper()
-	k, _ := appliedKept.kit(t)
+	k, _, _ := appliedKept.kit(t)
 	return k
 }
 
 // newFinishedKit is a project with the update applied and finished, and its remote.
 func newFinishedKit(t *testing.T) (k *newerKit, remote string) {
 	t.Helper()
-	return finishedKept.kit(t)
+	k, remote, _ = finishedKept.kit(t)
+	return k, remote
 }
 
 // asMadeInPlace holds a copy against a project made in place: the same in every file but some of git's own. The index is compared by its
@@ -229,8 +247,8 @@ func newFinishedKit(t *testing.T) (k *newerKit, remote string) {
 func (s *settledKept) asMadeInPlace(t *testing.T) (copied *newerKit) {
 	t.Helper()
 	kept := s.copied(t)
-	made, madeRemote := s.make(t, kept.dist)
-	copied, copiedRemote := s.kit(t)
+	made, madeRemote, _ := s.make(t, kept.dist)
+	copied, copiedRemote, _ := s.kit(t)
 	holds := func(k *newerKit, remote string) (map[string]string, map[string]string) {
 		files, head := map[string]string{}, git(t, k.w, k.w.Root, "rev-parse", "HEAD")
 		names, roots := []string{head, "<head>"}, []string{k.w.Root}

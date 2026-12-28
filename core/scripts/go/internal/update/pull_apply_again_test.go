@@ -98,19 +98,21 @@ func (f pullKillFS) WriteFile(at string, data []byte, mode uint32) error {
 	return f.FS.WriteFile(at, data, mode)
 }
 
+// againKept is a project with its schema and a file of its own, and the update applied. It says what the apply said.
+var againKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.from, k.b) // it empties .claude first
+	put(k.t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)
+	put(k.t, k.w.Root, "clean.txt", "0\n")
+	k.commit()
+	return "", k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+})
+
 // An apply that is run again: what the project changed in between is its own as long as the pull has written nothing, and is named from
 // then on; and no file of the release is taken for the project's.
 func TestPullApplyAgain(t *testing.T) {
 	const tree = applyGoTreeRel + "/a.go"
 	plain := ".claude/skills/ai-dlc/steps/" + "plain.md"
-	begun := func(t *testing.T) (k pullKit, apply func(exit int) string, writes func() []string) {
-		basetest.Beside(t)
-		k = newPullKit(t)
-		k.lay(t, k.from)
-		put(t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)
-		put(t, k.w.Root, "clean.txt", "0\n")
-		git(t, k.w, k.w.Root, "add", "-A")
-		git(t, k.w, k.w.Root, "commit", "-qm", "project")
+	steps := func(t *testing.T, k pullKit) (_ pullKit, apply func(exit int) string, writes func() []string) {
 		apply = func(exit int) string {
 			t.Helper()
 			r, out, errOut := k.run(func(w base.World) base.Result {
@@ -133,6 +135,24 @@ func TestPullApplyAgain(t *testing.T) {
 			return paths
 		}
 		return k, apply, writes
+	}
+	begun := func(t *testing.T) (pullKit, func(int) string, func() []string) {
+		basetest.Beside(t)
+		k := newPullKit(t)
+		k.lay(t, k.from)
+		put(t, k.w.Root, ".claude/schemas/pipeline-state-paths.json", pullTestSchema)
+		put(t, k.w.Root, "clean.txt", "0\n")
+		git(t, k.w, k.w.Root, "add", "-A")
+		git(t, k.w, k.w.Root, "commit", "-qm", "project")
+		return steps(t, k)
+	}
+	applied := func(t *testing.T) (pullKit, func(int) string, func() []string) {
+		basetest.Beside(t)
+		k, _, said := againKept.kit(t)
+		if strings.Contains(said, pullUnrecordedNote) {
+			t.Error("the first apply:", said)
+		}
+		return steps(t, k.pullKit)
 	}
 	edit := func(k pullKit) {
 		put(t, k.w.Root, "clean.txt", "later\n")
@@ -180,8 +200,7 @@ func TestPullApplyAgain(t *testing.T) {
 	}
 
 	t.Run("begun with no record at all", func(t *testing.T) {
-		k, apply, writes := begun(t)
-		apply(0)
+		k, apply, writes := applied(t)
 		for _, name := range []string{"dirty-snapshot", "pull-writes"} {
 			must(t, os.Remove(filepath.Join(k.gitDir, "ai-dlc-pull", name)))
 		}
@@ -195,10 +214,7 @@ func TestPullApplyAgain(t *testing.T) {
 
 	for _, from := range []string{"the update branch", "main"} {
 		t.Run("begun, the record of the writes gone, from "+from, func(t *testing.T) {
-			k, apply, _ := begun(t)
-			if out := apply(0); strings.Contains(out, pullUnrecordedNote) {
-				t.Error("the first apply:", out)
-			}
+			k, apply, _ := applied(t)
 			must(t, os.Remove(filepath.Join(k.gitDir, "ai-dlc-pull/pull-writes")))
 			if from == "main" {
 				git(t, k.w, k.w.Root, "checkout", "-q", "main")
@@ -210,8 +226,7 @@ func TestPullApplyAgain(t *testing.T) {
 	}
 
 	t.Run("given up, and applied again off the branch", func(t *testing.T) {
-		k, apply, writes := begun(t)
-		apply(0)
+		k, apply, writes := applied(t)
 		git(t, k.w, k.w.Root, "checkout", "-q", "--", ".")
 		git(t, k.w, k.w.Root, "clean", "-qfd")
 		must(t, os.RemoveAll(filepath.Join(k.w.Root, KeyApplyingRel)))
@@ -225,8 +240,7 @@ func TestPullApplyAgain(t *testing.T) {
 	})
 
 	t.Run("a new release file taken away, and applied again", func(t *testing.T) {
-		k, apply, _ := begun(t)
-		apply(0)
+		k, apply, _ := applied(t)
 		made := strings.Split(git(t, k.w, k.w.Root, "ls-files", "-o", "--exclude-standard", "--", pullScripts, ".claude/skills"), "\n")[0]
 		must(t, os.Remove(filepath.Join(k.w.Root, made)))
 		if out := apply(0); strings.Count(out, "NOTE pull-writes-put-back git shows no change any more in 1 file(s) ") != 1 || !strings.Contains(out, "anew: "+made+" (full list: ") {
@@ -235,8 +249,7 @@ func TestPullApplyAgain(t *testing.T) {
 	})
 
 	t.Run("a finish after the delivery", func(t *testing.T) {
-		k, apply, _ := begun(t)
-		apply(0)
+		k, _, _ := applied(t)
 		records := func() string {
 			return k.read(filepath.Join(k.gitDir, "ai-dlc-pull/pull-writes")) + k.read(filepath.Join(k.gitDir, "ai-dlc-pull/pull-writes.delivered"))
 		}
@@ -257,8 +270,7 @@ func TestPullApplyAgain(t *testing.T) {
 	})
 
 	t.Run("how a pull is ended", func(t *testing.T) {
-		k, apply, _ := begun(t)
-		apply(0)
+		k, _, _ := applied(t)
 		p, _, err := pullProject(k.w)
 		must(t, err)
 		finish, deliver := applyRun(PullFinishVerb, k.r.Base, k.r.Theirs)+applyCarriedHint, applyRun(PullDeliverVerb, k.r.Base, k.r.Theirs)
