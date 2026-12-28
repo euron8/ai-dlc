@@ -19,6 +19,26 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1483.0] - 2026-12-28
+
+### A step of an update opens the project once before it writes, but for `pull gate` (BL-1526)
+
+- One apply of a small release starts 76 commands where it started 80, one finish 25 where it started 27, and one dry run 36 where it started 40. What the steps print and write is the same.
+- A `GIT_DIR` that is not the project's, and a project below its repository's top, are refused by the same commands, in the same words.
+- The effect on the time is not measured yet.
+
+### A push of this repository is no longer refused because another session made or deleted a branch (BL-1543)
+
+- `ai-dlc-release backlog receipts` and `ai-dlc-release check`, which the push hook runs, give their verdict when a branch is made or deleted in another worktree during the run. Before, they answered "could not judge", because git writes what a branch follows into the configuration that all worktrees share.
+- They still refuse when a setting that belongs to no single branch changes during the run, such as `core.hooksPath`, and when the settings of the checked-out branch change. A change to the settings of any other branch is no longer seen.
+
+### A typed reply that was damaged on disk no longer answers an update's question (BL-1541, PARTIAL)
+
+- When you type a reply to a timed decision of an update, its first word (`Keep`, `Delete`, `Theirs`, `Ours`, `Blend`) answers the question. A reply that holds a NUL, or a byte that is not UTF-8, now answers nothing, and you are asked again.
+- The shell update engine took such a reply by the part before the damage: on macOS a NUL cut `Keep<NUL> not, delete it` to `Keep`. The Go updater refused that one, and took a reply with a NUL after a space. Both now refuse each of them.
+- Open: the shell engine still takes a damaged reply whose recorded entry has a second fault as well. BL-1541 item 3 names the two shapes; the Go updater refuses them.
+- No such reply is on record. An undamaged reply is read as before, but the shell engine can ask once more when its own entry in the history, or one beside it, is damaged; BL-1541 names the cases.
+
 ## [0.1482.0] - 2026-12-28
 
 ### The update tells you when the lead acted before you replied, and asks about the file that is really there (BL-1530, BL-1531)

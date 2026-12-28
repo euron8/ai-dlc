@@ -65,7 +65,7 @@ func TestPullMergeStep(t *testing.T) {
 	// The snapshot of the first apply holds the operator's side of that override, and not the merge.
 	take := func() (side, errOut string) {
 		_, _, errOut = pullProgram(w, c, func(w base.World) base.Result {
-			r, err := pullBegin(w, true)
+			r, err := pullStart(w, true)
 			if err == nil {
 				_, err = pullApplySnapshot(r, pullPair{root: w.Root, dist: refs.Dist.dir, from: from, theirs: theirs}, false, func(base.World, string, string) ([]string, error) { return nil, nil }, "again")
 			}

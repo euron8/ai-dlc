@@ -27,10 +27,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 	}
 	command := func(verb string) string { return applyRun(verb, append(flags, pair.from, pair.theirs)...) }
 	fmt.Fprintf(w.Stdout, "APPLY-STARTED pid=%d\n", w.Pid)
-	p, gitDir, err := pullProject(w)
-	if err != nil {
-		return pullRefuse(w, "consumer-git-dir", 2, err)
-	}
+	p, gitDir := pair.proj, pair.gitDir
 	// What a stopped push left would pass for the project's own edits.
 	if again, stopped, err := SelfupPushUnfinished(w, p.Root()); err != nil {
 		return pullRefuse(w, "apply self-update-push", 2, err)
@@ -51,7 +48,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 		}
 		return pullStop(w, "apply", pullNo("apply-midway", "a %s is %s in the project, and an apply would end it or write into the middle of it. Nothing was written. %s Then run %s.", what, state, way, command(PullApplyVerb)))
 	}
-	r, err := pullBegin(w, true)
+	r, err := pullBegin(w, pair, true)
 	if err != nil {
 		return pullStop(w, "apply begin", err)
 	}

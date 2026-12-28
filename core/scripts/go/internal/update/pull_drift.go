@@ -34,12 +34,9 @@ func pullDrift(w base.World, args []string, register pullRegister, artifacts pul
 // pullDriftRun is the work of the step on arguments that were taken. The records it needs are read first: a
 // damaged one stops the step before anything is written.
 func pullDriftRun(w base.World, pair pullPair, core string, register pullRegister, artifacts pullArtifacts) base.Result {
-	p, gitDir, err := pullProject(w)
-	var kept pullKept
+	p, gitDir := pair.proj, pair.gitDir
 	var listed []string
-	if err == nil {
-		kept, err = pullKeptRead(w, gitDir)
-	}
+	kept, err := pullKeptRead(w, gitDir)
 	if err == nil {
 		listed, err = artifacts(w, gitDir, pair.theirs)
 	}

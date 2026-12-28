@@ -13,19 +13,28 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
+// pullStart is the start of a step whose commits do not matter.
+func pullStart(w base.World, lock bool) (*pullRun, error) {
+	p, gitDir, err := pullProject(w)
+	if err != nil {
+		return nil, err
+	}
+	return pullBegin(w, pullPair{proj: p, gitDir: gitDir}, lock)
+}
+
 func TestPullBegin(t *testing.T) {
 	basetest.Beside(t)
 	w, c := basetest.World(t)
 	c.SetNow(time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC))
 	refused := func(what string, exit int) {
 		t.Helper()
-		_, err := pullBegin(w, true)
+		_, err := pullStart(w, true)
 		var r *pullRefused
 		if !errors.As(err, &r) || !strings.HasPrefix(r.What, what) || r.Exit != exit {
 			t.Errorf("want %s, exit %d: %v", what, exit, err)
 		}
 	}
-	first, err := pullBegin(w, false)
+	first, err := pullStart(w, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +63,7 @@ func TestPullBegin(t *testing.T) {
 	}
 	// A holder that is gone is taken over.
 	pullTestFiles(t, w, lock, map[string]string{"pid": "4243\n"})
-	second, err := pullBegin(w, true)
+	second, err := pullStart(w, true)
 	if err != nil {
 		t.Fatal(err)
 	}

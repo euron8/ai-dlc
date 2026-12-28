@@ -21,7 +21,7 @@ func pullMergeStep(w base.World, args []string, artifacts pullArtifacts) base.Re
 	if word != "" {
 		return pullRefuse(w, "merge "+word, 2, err)
 	}
-	r, err := pullBegin(w, true)
+	r, err := pullBegin(w, pair, true)
 	if err != nil {
 		return pullStop(w, "merge begin", err)
 	}

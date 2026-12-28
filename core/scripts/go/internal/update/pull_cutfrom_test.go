@@ -58,18 +58,14 @@ func TestPullCutFrom(t *testing.T) {
 	}
 	all := func(name string, ok bool) {
 		t.Helper()
-		_, found, err := pullCutFrom(w, "work")
-		if (err == nil && found) != ok {
-			t.Errorf("%s: cut-from: %v %v", name, found, err)
+		if r := PullCutFrom(w, []string{"work"}); (r.Exit == 0 && r.Values["outcome"] == "printed") != ok {
+			t.Errorf("%s: cut-from: %+v", name, r)
 		}
-		if a := pullApproval(w, ""); (a.Exit == 1) != ok {
+		if a := PullMergeApproval(w, nil); (a.Exit == 1) != ok {
 			t.Errorf("%s: merge-approval: %+v", name, a)
 		}
 		if _, err := pullPRBody(w); (err == nil) != ok {
 			t.Errorf("%s: the body: %v", name, err)
-		}
-		if _, err := pullBegin(w, false); (err == nil) != ok {
-			t.Errorf("%s: a step's start: %v", name, err)
 		}
 	}
 	all("the same repository", true)

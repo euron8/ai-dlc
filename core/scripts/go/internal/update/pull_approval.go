@@ -17,10 +17,12 @@ func PullMergeApproval(w base.World, args []string) base.Result {
 		return base.Result{Exit: 2}
 	}
 	var a pullApprovalAnswer
-	if theirs, err := pullApprovalTheirs(w); err != nil {
+	if p, dir, err := pullProject(w); err != nil {
+		a = pullApprovalUnknown(err.Error())
+	} else if theirs, err := pullApprovalTheirs(w, dir); err != nil {
 		a = pullApprovalUnknown(err.Error())
 	} else {
-		a = pullApproval(w, theirs)
+		a = pullApproval(w, p, dir, theirs)
 	}
 	fmt.Fprintln(w.Stdout, a.line())
 	outcome := "undecided"
@@ -34,11 +36,7 @@ func PullMergeApproval(w base.World, args []string) base.Result {
 }
 
 // pullApprovalTheirs is the theirs of the pull under way, "" with no dirty snapshot.
-func pullApprovalTheirs(w base.World) (string, error) {
-	_, dir, err := pullProject(w)
-	if err != nil {
-		return "", err
-	}
+func pullApprovalTheirs(w base.World, dir string) (string, error) {
 	path := dir + "/ai-dlc-pull/dirty-snapshot"
 	text, there, err := pullReadThere(w, path)
 	if err != nil || !there {
@@ -75,11 +73,8 @@ func pullReadThere(w base.World, path string) (text []byte, there bool, err erro
 }
 
 // pullApproval answers for a theirs, "" for none known. Only a whole, readable, well-formed history can say yes.
-func pullApproval(w base.World, theirs string) pullApprovalAnswer {
-	p, dir, err := pullProject(w)
-	if err != nil {
-		return pullApprovalUnknown(err.Error())
-	}
+// dir is the git directory of p.
+func pullApproval(w base.World, p Proj, dir, theirs string) pullApprovalAnswer {
 	// The full name: the short one of a branch that shares its name with a tag starts with "heads/".
 	out := p.Git(nil, "symbolic-ref", "-q", "HEAD")
 	switch {

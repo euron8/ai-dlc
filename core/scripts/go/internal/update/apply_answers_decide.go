@@ -183,9 +183,9 @@ const (
 )
 
 // applyTimedReply is the verb a typed reply opens with: the reply has one line, and "PULL " before the verb is
-// dropped. A reply with a byte that is not UTF-8 has none.
+// dropped. A reply with a NUL, or with a byte that is not UTF-8, has none.
 func applyTimedReply(reply string) (verb string, ok bool) {
-	if !utf8.ValidString(reply) {
+	if !utf8.ValidString(reply) || strings.Contains(reply, "\x00") {
 		return "", false
 	}
 	one := ""

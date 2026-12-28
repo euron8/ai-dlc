@@ -51,7 +51,7 @@ func TestPullSnapshotTake(t *testing.T) {
 		t.Helper()
 		in := w
 		in.FS = pullFailFS{w.FS, fail}
-		r, err := pullBegin(in, false)
+		r, err := pullStart(in, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -274,7 +274,7 @@ func TestPullSnapshotCarry(t *testing.T) {
 		}
 		delete(files, c.gone)
 		pullTestFiles(t, w, state, files)
-		r, err := pullBegin(w, false)
+		r, err := pullStart(w, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -311,7 +311,7 @@ func TestPullSnapshotCarry(t *testing.T) {
 	// A delivered pull tried again takes away its own record of a restarted report, and leaves a newer one.
 	for text, stays := range map[string]bool{"ai-dlc-report-restarted 1 " + t2 + " delivered\n": false, "ai-dlc-report-restarted 1 " + t2 + "\n": true} {
 		pullTestFiles(t, w, state, map[string]string{"pull-writes.delivered": t2 + "\n", "report-restarted": text})
-		r, err := pullBegin(w, false)
+		r, err := pullStart(w, false)
 		if err != nil {
 			t.Fatal(err)
 		}

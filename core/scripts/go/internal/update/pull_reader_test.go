@@ -46,15 +46,21 @@ func TestDeliverReadsTheReleaseOnce(t *testing.T) {
 	basetest.Beside(t)
 	k, _ := newFinishedKit(t)
 	asked := map[string]int{}
-	run := k.w.Run
+	looks, run := 0, k.w.Run
 	k.w.Run = func(c base.Cmd) base.Out {
 		line := strings.Join(c.Argv, " ")
+		if c.Dir == k.w.Root && line == "git rev-parse --show-prefix" {
+			looks++
+		}
 		if strings.Contains(c.Dir, cloneDir) && (strings.HasPrefix(line, "git cat-file blob ") || strings.HasPrefix(line, "git ls-tree -r -t -l -z --full-tree ")) {
 			asked[line]++
 		}
 		return run(c)
 	}
 	k.types("the delivery", []string{PullDeliverVerb, k.b, k.th}, 0)
+	if looks != 2 { // the step's own, and the one of the pull request's body, after the commit
+		t.Errorf("the delivery looks at the project %d times", looks)
+	}
 	if len(asked) < 5 {
 		t.Errorf("only %d questions about the release were seen: %v", len(asked), asked)
 	}
@@ -65,6 +71,30 @@ func TestDeliverReadsTheReleaseOnce(t *testing.T) {
 		}
 		if n != want {
 			t.Errorf("%d times: %s", n, line)
+		}
+	}
+}
+
+// A step opens the project once through pullProject before its first write. A step that leaves a record opens it once more at its end.
+func TestPullLooksAtTheProjectOnce(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	k.at(k.from, k.b)
+	looks, run := 0, k.w.Run
+	k.w.Run = func(c base.Cmd) base.Out {
+		if c.Dir == k.w.Root && slices.Equal(c.Argv, []string{"git", "rev-parse", "--show-prefix"}) {
+			looks++
+		}
+		return run(c)
+	}
+	for _, c := range []struct {
+		verb string
+		want int
+	}{{PullDryRunVerb, 1}, {PullApplyVerb, 2}, {PullFinishVerb, 2}} {
+		looks = 0
+		k.types(c.verb, []string{c.verb, k.b, k.th}, 0)
+		if looks != c.want {
+			t.Errorf("%s looks %d times, not %d", c.verb, looks, c.want)
 		}
 	}
 }

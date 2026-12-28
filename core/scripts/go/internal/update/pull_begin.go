@@ -84,12 +84,10 @@ func pullAtTop(p Proj) error {
 	return fmt.Errorf("the project is the directory %s of a larger repository, and an update works only in a project at its repository's top. Make the project a repository of its own, or install AI/DLC at the top of this one, and then start the update there from its first step. This step wrote nothing; what an earlier apply wrote is still in the working tree, not committed, usually on an `ai-dlc-update/` branch", base.ShownName(at))
 }
 
-// pullBegin opens the project and makes the step's directory. lock: the step writes, and holds the pull's lock.
-func pullBegin(w base.World, lock bool) (*pullRun, error) {
-	p, gitDir, err := pullProject(w)
-	if err != nil {
-		return nil, &pullRefused{What: "consumer-git-dir", Exit: 2, Told: err.Error()}
-	}
+// pullBegin makes the step's directory in the project that pullCommits judged. lock: the step writes, and holds the
+// pull's lock.
+func pullBegin(w base.World, pair pullPair, lock bool) (*pullRun, error) {
+	gitDir := pair.gitDir
 	if lock {
 		if err := pullLock(w, gitDir); err != nil {
 			return nil, err
@@ -109,7 +107,7 @@ func pullBegin(w base.World, lock bool) (*pullRun, error) {
 		}
 		name = fmt.Sprintf("%s.%d", first, n)
 	}
-	r := &pullRun{W: w, Proj: p, GitDir: gitDir, Name: name, Dir: pullRunsFile(gitDir, name)}
+	r := &pullRun{W: w, Proj: pair.proj, GitDir: gitDir, Name: name, Dir: pullRunsFile(gitDir, name)}
 	if err := w.FS.Mkdir(r.Dir, 0o755); err != nil {
 		return nil, &pullRefused{What: "run-dir", Exit: 2, Told: fmt.Sprintf("the step's directory could not be made: %v", err)}
 	}

@@ -326,3 +326,18 @@ func TestBacklogScoreMembers(t *testing.T) {
 		}
 	}
 }
+
+func TestBacklogConfigHeld(t *testing.T) {
+	const kept = "core.hookspath\n/x\x00branch.autosetupmerge\nfalse\x00core.bare\x00remote.branch.a.url\nu\x00"
+	const on = "branch.on.it.remote\norigin\x00"
+	const other = "branch.on.remote\norigin\x00branch.on.it.x.merge\nrefs/heads/branch.on.it.y\x00branch.bare.rebase\x00"
+	for _, c := range []struct{ name, list, branch, want string }{
+		{"on a branch", kept + other + on, "on.it", kept + on},
+		{"on none", other + kept + on, "", kept},
+		{"empty", "", "on.it", ""},
+	} {
+		if got := backlogConfigHeld(c.list, c.branch); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

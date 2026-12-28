@@ -16,15 +16,11 @@ func PullDryRun(w base.World, args []string) base.Result {
 	if word != "" {
 		return pullRefuse(w, "dry-run "+word, 2, err)
 	}
-	p, gitDir, err := pullProject(w)
-	if err != nil {
-		return pullRefuse(w, "consumer-git-dir", 2, err)
-	}
 	d := pair.release(w)
-	if err := pullStampGate(w, p, gitDir, d, pair, "dry-run"); err != nil {
+	if err := pullStampGate(w, pair.proj, pair.gitDir, d, pair, "dry-run"); err != nil {
 		return pullStop(w, "dry-run stamp", err)
 	}
-	r, err := pullBegin(w, false)
+	r, err := pullBegin(w, pair, false)
 	if err != nil {
 		return pullStop(w, "dry-run begin", err)
 	}

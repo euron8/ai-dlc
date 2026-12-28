@@ -59192,3 +59192,30 @@ Provenance: batch 286, cluster PTYTEST, by ai-dlc-2c; id allocated by lead ai-dl
 
 verify: sh cd core/scripts/go/internal/base && awk '/^\t(err = )?syscall\.Flock\(turn, syscall\.LOCK_UN\)/ { u = NR } /^\t\terr = syscall\.Flock\(turn, syscall\.LOCK_EX\)$/ { l = NR } /^\tturn, err := syscall\.Open\("\/dev", / { d = NR } /^[^\/]*Open(File)?\("\/dev\/ptmx"/ { n++; o = NR } /^\t\t\{name: "interrupt key, caught", .*INT; : > "\$1\/ready"; while :; do :; done`/ { c++ } /^\t\t(noted|spared) .*; until \[ -e "\$1\/(told|stopping)" \]; do :; done; / { w++ } END { exit !(d && d < l && l < o && o < u && n == 1 && c == 1 && w == 2) }' terminal_darwin_test.go && out="$(cd ../.. && go test -count=1 -v -run '^TestTerminalNotLent$' ./internal/base 2>&1)" && [ "$(printf '%s\n' "$out" | grep -cE '^    --- PASS: TestTerminalNotLent/(interrupt_key(,_caught)?|(TERM|INT|HUP)_to_the_program,_(told|outlasted|not_outlasted)) ')" = 6 ]
 
+## BL-1543 — a check of the receipts gives no verdict when another session writes the repository's git configuration
+
+**LANDED (v0.1483.0).** Batch 286, cluster REPOGAPS. Both items are built.
+
+Filed 2026-12-28 (batch 286). DEFECT. Owner: `core/scripts/go/internal/release/backlog_score_run.go`.
+
+Observed: `ai-dlc-release backlog receipts` and `ai-dlc-release check` exit 2 with "the caller's checkout, its commit or the repository's configuration changed while receipts ran" when any session writes the shared `.git/config` during the run. Two sessions of batch 286 reported it, both at 16:43:45 EST on 2026-12-28. Making a branch that tracks `origin/main` writes that file, and so does deleting a branch that has a section there. The push hook runs the same check, so a push can be refused for what another session did.
+
+By reading: `caller` (lines 47 to 59) takes `HEAD`, `git status --porcelain` and every byte of the shared `config` file. It runs before the first receipt, and `done` (lines 62 to 71) runs it again and compares the two as one text. `done` is called at lines 405 and 489 there and at line 503 of `backlog_trace.go`. The receipts run in linked checkouts (`backlogCheckout` in `backlog_run.go`), which share that file with the repository, so a `git config` in a receipt does reach the caller, and the comparison is there to see it.
+
+Settled: the settings of one branch (`branch.<name>.<key>`) are left out of the comparison, unless that branch is the one checked out where the check runs. Everything else in the file is compared as git lists it. No receipt that runs on main, and no code of the release and push packages, reads what a branch follows. Making and deleting a branch in a second worktree of a scratch repository, while a receipt ran, gave the refusal before the change and the verdict of an undisturbed run after it.
+
+Not seen: a receipt that writes the section of any branch other than the one checked out where the check runs.
+
+Goal, one done condition: a run of the receipts gives its verdict while another session makes or deletes a branch, and still refuses when a receipt changes a setting that git acts on.
+
+Work list:
+
+1. BUILT. `backlogConfigHeld` in `backlog_score_decide.go` says what has to hold still, and `caller` compares that.
+2. BUILT. `TestBacklogScoreBranchMadeMeanwhile` makes and deletes a branch during a run. `TestBacklogScoreCallerTouched` changes `core.hooksPath`, a setting of all branches and the section of the branch checked out.
+
+Step: n/a
+
+Provenance: batch 286, found by ai-dlc-2c and ai-dlc-5a, filed by ai-dlc-manager's cluster REPOGAPS; id allocated by lead ai-dlc-manager.
+
+verify: sh out="$(cd core/scripts/go && go test -count=1 -v -run '^(TestBacklogConfigHeld|TestBacklogScoreBranchMadeMeanwhile|TestBacklogScoreCallerTouched)$' ./internal/release 2>&1)" || exit 1; [ "$(printf '%s\n' "$out" | grep -c '^--- PASS: TestBacklog')" = 3 ]
+

@@ -154,7 +154,7 @@ func TestApplyTimedReply(t *testing.T) {
 	basetest.Beside(t)
 	for reply, want := range map[string]string{
 		"Theirs": "Theirs", "PULL Ours": "Ours", "Blend the two": "Blend", "\nDelete\n": "Delete", "Keep": "Keep",
-		"": "", "keep": "", "Theirsx": "", " Theirs": "", "Theirs\r": "", "Theirs\tx": "", "Theirs\u00a0x": "", "Theirs\nno": "", "no\nTheirs": "", "Ours\nTheirs": "", "PULL": "", "x\x00": "", "Delete caf\xe9": "",
+		"": "", "keep": "", "Theirsx": "", " Theirs": "", "Theirs\r": "", "Theirs\tx": "", "Theirs\u00a0x": "", "Theirs\nno": "", "no\nTheirs": "", "Ours\nTheirs": "", "PULL": "", "x\x00": "", "Keep \x00 x": "", "Keep\x00 x": "", "Keep\n\x00": "", "Delete caf\xe9": "",
 	} {
 		if verb, ok := applyTimedReply(reply); ok != (want != "") || ok && verb != want {
 			t.Errorf("%q: %q, %v", reply, verb, ok)
