@@ -293,7 +293,7 @@ func TestWriteProtectReachSprintLast(t *testing.T) {
 	}
 }
 
-// The second look is for stories alone, names the path from the project root, and refuses a text it could not read.
+// The second look names the path from the project root, and refuses a text it could not read.
 func TestWriteProtectReachAnswer(t *testing.T) {
 	judge, _ := writeProtectReachWorld(t, "")
 	if got := judge("cd _bmad-output/planning-artifacts/s3/stories && cat x/../a.md"); !strings.Contains(got, "_bmad-output/planning-artifacts/s3/stories/a.md") {
@@ -303,7 +303,6 @@ func TestWriteProtectReachAnswer(t *testing.T) {
 		t.Errorf("the refusal is not the one of a path: %q", got)
 	}
 	for command, deny := range map[string]bool{
-		"cd docs && cat coding-conventions.md":                           false, // protected, and no story
 		strings.Repeat("echo $(", 70) + "true" + strings.Repeat(")", 70): true,
 		strings.Repeat("echo $(", 10) + "true" + strings.Repeat(")", 10): false,
 	} {

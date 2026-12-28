@@ -352,6 +352,22 @@ func (s ProtectedSet) Protected(path string) bool {
 	return s.protected(s.Normalize(path)) || one != path && s.protected(s.Normalize(one))
 }
 
+// Names says whether the path is a protected file by its name. A directory is none, though protected files lie in it, and
+// neither is a pattern. A file is told by its ending, a dot and a letter: `...` and `v1.2` are none, also where a project
+// protects every name in a directory. It is for a second look, so a malformed file is not asked about.
+func (s ProtectedSet) Names(path string) bool {
+	steps := PathSteps(path)
+	if len(steps) == 0 || strings.ContainsAny(path, "*?[") {
+		return false
+	}
+	name := steps[len(steps)-1]
+	if dot := strings.LastIndexByte(name, '.'); dot < 0 || dot == len(name)-1 || !base.IsAlphaC(name[dot+1]) {
+		return false
+	}
+	n := s.Normalize(strings.Join(steps, "/"))
+	return !s.excluded(n) && slices.ContainsFunc(slices.Concat(s.Patterns, s.Rooted), func(p string) bool { return protectedGlob(p, n.Norm) })
+}
+
 // OneSlash is a text with each run of slashes, and of steps that are a dot, read as the one slash it means. It is for
 // a second look that can only refuse: the text itself is judged too.
 func OneSlash(text string) string { return protectedSlashes.ReplaceAllLiteralString(text, "/") }

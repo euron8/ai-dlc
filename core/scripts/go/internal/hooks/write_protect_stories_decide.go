@@ -9,8 +9,9 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// The second look at a batch's command, for story files alone: a path that the command writes, read from the directory
-// the command is in by then and with its quotes, brace lists and variables read. writeProtectScan finds a path only as
+// The second look at a batch's command: a path that the command writes, read from the directory the command is in by then
+// and with its quotes, brace lists and variables read. A story counts however its path is spelled, any other protected
+// file when the command names it. writeProtectScan finds a path only as
 // it stands in the text.
 
 const (
@@ -36,6 +37,7 @@ type writeProtectWalk struct {
 	// unread says that a part of the text was left out, or more was in it than is judged.
 	unread bool
 	judged int
+	named  int // the paths judged for a name alone; past the bound no more are, and the text still counts as read
 }
 
 // writeProtectFrame is one shell of the command: what it does to its directory ends with it.
@@ -48,7 +50,8 @@ type writeProtectFrame struct {
 	owed      []string   // the directories left behind such a test, for when the chain ends
 }
 
-// writeProtectStories are the stories that a command's text reaches from the project root. unread says that a part of
+// writeProtectStories are the stories that a command's text reaches from the project root, and the other protected files
+// that it names. unread says that a part of
 // the text could not be read.
 func writeProtectStories(set record.ProtectedSet, text string) (hits []string, unread bool) {
 	w := &writeProtectWalk{set: set, vars: map[string][]string{}}
@@ -422,15 +425,20 @@ func (w *writeProtectWalk) words(words []FrameShellWord, dirs []string, deep int
 		live, spread := writeProtectStar(word.Raw)
 		quoted := !live && strings.ContainsAny(word.Text, "*?[") // a pattern for the program, as in `find -name`
 		spread = spread && deep == 0
+		// A text with blanks, or in a heredoc, is as often a program or a message that writes a name as a command that reads it.
+		names := deep == 0 && !(word.Quoted && strings.ContainsAny(word.Text, " \t\n"))
 		for _, way := range w.ways(word.Text) {
 			if !quoted {
-				w.path(way, dirs, spread)
+				w.path(way, dirs, spread, names)
 			}
-			// A path behind an option's name, a revision or a mark, and one of several in a program's text.
-			if parts := strings.FieldsFunc(way, func(r rune) bool { return strings.ContainsRune("=@:,;()'\"<>|&", r) }); len(parts) > 1 || len(parts) == 1 && parts[0] != way {
+			// A path behind an option's name, a revision or a mark, one of several in a program's text, and one of several in
+			// a variable that stands without quotes.
+			if parts := strings.FieldsFunc(way, func(r rune) bool {
+				return strings.ContainsRune("=@:,;()'\"<>|&", r) || !word.Quoted && strings.ContainsRune(" \t\n", r)
+			}); len(parts) > 1 || len(parts) == 1 && parts[0] != way {
 				for _, part := range parts {
 					if !quoted || !strings.ContainsAny(part, "*?[") {
-						w.path(part, dirs, spread)
+						w.path(part, dirs, spread, names)
 					}
 				}
 			}
@@ -438,12 +446,17 @@ func (w *writeProtectWalk) words(words []FrameShellWord, dirs []string, deep int
 	}
 }
 
-func (w *writeProtectWalk) path(word string, dirs []string, spread bool) {
+// path judges one path from each directory. names says that a protected file other than a story counts too.
+func (w *writeProtectWalk) path(word string, dirs []string, spread, names bool) {
 	if word == writeProtectUnknown {
 		return // it may be any text
 	}
+	judged := &w.judged
 	if !strings.HasSuffix(word, ".md") && !strings.ContainsAny(word, "*?["+writeProtectUnknown+writeProtectAnyName) {
-		return
+		if !names || !strings.Contains(word, ".") || strings.HasSuffix(word, "/") { // a last slash: a directory, or an edit of `sed`
+			return
+		}
+		judged = &w.named
 	}
 	free := writeProtectFree(word)
 	spread = spread || strings.Contains(word[strings.LastIndex(word, "/")+1:], writeProtectAnyName)
@@ -453,11 +466,11 @@ func (w *writeProtectWalk) path(word string, dirs []string, spread bool) {
 		if dir != "" && !free {
 			to = dir + "/" + word
 		}
-		if w.judged += 1 + len(to)/writeProtectUsual; w.judged > writeProtectJudged {
-			w.unread = true
+		if *judged += 1 + len(to)/writeProtectUsual; *judged > writeProtectJudged {
+			w.unread = w.unread || judged == &w.judged
 			return
 		}
-		if w.set.Reaches(to, spread) {
+		if w.set.Reaches(to, spread) || names && w.set.Names(to) {
 			if to = strings.Join(record.PathSteps(to), "/"); !slices.Contains(w.hits, to) {
 				w.hits = append(w.hits, to)
 			}
