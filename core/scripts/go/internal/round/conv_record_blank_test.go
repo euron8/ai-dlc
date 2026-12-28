@@ -283,6 +283,10 @@ func TestConvAnsweredLine(t *testing.T) {
 		{"a heading with no seconds", "## 2026-05-01T03:00 -- x\n" + tag, "2026-05-01T03:00Z"},
 		{"a heading that opens with a letter", "## x 2026-05-01T02:45:01Z\n" + tag, ""},
 		{"no heading", tag, ""},
+		{"a NUL before the id", "## 2026-05-01T02:45:01Z -- x\n- Pending decision: \x00DP-7-2\n", "2026-05-01T02:45:01Z"},
+		{"a NUL after the id", "## 2026-05-01T02:45:01Z -- x\n- Pending decision: DP-7-2\x00x\n", "2026-05-01T02:45:01Z"},
+		{"a NUL before another id", "## 2026-05-01T02:45:01Z -- x\n- Pending decision: \x00DP-7-21\n", ""},
+		{"a fence after a NUL ends nothing", "## 2026-05-01T02:45:01Z -- x\n\x00```\n" + tag, "2026-05-01T02:45:01Z"},
 		{"the second entry", "## 2026-05-01T02:00:00Z -- x\n" + tag + "## 2026-05-01T03:00:00Z -- x\n" + tag, "2026-05-01T03:00:00Z"},
 	} {
 		if got := convAnsweredLine([]byte(c.in), "DP-7-2", act); got != c.want {

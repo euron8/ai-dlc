@@ -387,7 +387,7 @@ func entryMinute(entries []record.DecEntry, texts []string, id string) (minute i
 				named = true
 			case l == "**Status:** DECIDED_AUTONOMOUSLY":
 				decided = true
-			case strings.HasPrefix(l, "**Reversed:**"):
+			case strings.HasPrefix(strings.ReplaceAll(l, "\x00", ""), "**Reversed:**"): // a NUL hides no reversal
 				reversed = true
 			case strings.HasPrefix(l, "**Decision/Question:** source: recommendation"):
 				recommended = true

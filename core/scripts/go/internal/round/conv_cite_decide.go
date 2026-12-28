@@ -148,7 +148,8 @@ func convAddLine(list []string, line string) []string {
 }
 
 // convAnsweredLine is convAnsweredAfter read off the lines alone: a line that is exactly the tag counts wherever
-// it stands below a `## ` heading that opens with a digit, inside a message too, until a line opens with a fence.
+// it stands below a `## ` heading that opens with a digit, inside a message too, until a line opens with a fence. The
+// tag counts up to a NUL, and with its NULs dropped.
 func convAnsweredLine(data []byte, id, act string) string {
 	sec := func(s string) string {
 		if len(s) > 19 {
@@ -156,14 +157,16 @@ func convAnsweredLine(data []byte, id, act string) string {
 		}
 		return s
 	}
+	tag := "- Pending decision: " + id
 	at, open := "", false
-	for _, l := range mergeAdvLines(data) {
+	for _, whole := range strings.Split(string(data), "\n") {
+		l, _, _ := strings.Cut(whole, "\x00")
 		switch {
 		case len(l) > 3 && l[:3] == "## " && base.IsDigitC(l[3]):
 			at, open = sec(convFirstWord(l[3:])), true
 		case strings.HasPrefix(l, "```"):
 			open = false
-		case open && l == "- Pending decision: "+id && at > sec(act):
+		case open && (l == tag || strings.ReplaceAll(whole, "\x00", "") == tag) && at > sec(act):
 			return at + "Z"
 		}
 	}

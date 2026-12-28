@@ -7356,7 +7356,21 @@ verify: manual
 
 ## BL-1542 — a timed decision is released though the operator's "stop", or the line that reverses it, stands in a file with a NUL
 
-**OPEN.** Batch 286. Not built.
+**PARTIAL (v0.1485.0).** Batch 286, cluster NULREPLY. Work items 1 to 3 are built, in the readers, by the lead's decision of 2026-12-28 on item 1: no Go program on the list below releases a decision on either input any more. The entry stays open for item 4.
+
+What was built:
+
+- The reader of a timed decision reads such a line a second time, with its NULs dropped, and what only that reading finds can hold a decision and never release one. A reply it adds is shown by its heading, with no words to act on, and no later reply lends it words: whoever is told of it opens the file. A Reversed line it finds refuses the decision as reversed; `decision arm`, which passes over a reversed decision, does not pass over one that only this reading says was reversed, and refuses it.
+- The steering check looks for the Reversed line in the text itself, and the convergence check for a later reply; both got the same second reading.
+- Rows for every caller below, each input beside a passing neighbour, over the real reader; a check that refuses an escalation file with any NUL holds on the Reversed line before that reader is asked, and the convergence check looks for the reply on its own; for `decision verify` also over the real steering check. The rows of `record/dec_nul_test.go` stand unchanged.
+- Four more readers of the entries, not on the list below, take a decision reversed past a NUL for closed, as they do one with a plain Reversed line: the stop hook, the recovery text, the notifier, and the hook that tags the operator's reply. They release nothing. With two decisions open and one of them reversed so, a reply that names none is now tagged to the other.
+- `remedPlain` stays (work item 3): it refuses a NUL on any line and a file that cannot be read, which the reader does not.
+
+Still open: on these two inputs `core/scripts/timed-decision.sh` releases where the Go programs hold. The shell program was not changed.
+
+Limit: on any other line, a heading of the history or a closing fence for one, what stands before the NUL is judged as before. The edit guard answers as before, and so do the checks that refuse an escalation file with a NUL, for a NUL in that file.
+
+As filed:
 
 Filed 2026-12-28, found while BL-1539 item 3 was settled. The reader of a timed decision (`decision verify`, `core/scripts/go/internal/record/`) ends a line at a NUL and judges what stands before it. Two inputs are then a false release, `MATCH`:
 
@@ -7369,7 +7383,7 @@ Who asks this reader, from reading the code at 94bd8b736 (nothing here was run b
 
 - Guarded for both: the guard on the lead's edits while a gate is failing (`hooks/remed_cite.go`, `remedPlain`), for a waiver (`ENTRY`) and for an authorization (`AUTHORIZE`). The real reader was run through the hook for `AUTHORIZE` alone; for `ENTRY` the test has a stand-in for the reader.
 - No guard for the reply; a NUL in the escalation files is refused before the reader is asked: `checks/adjud_cover.go:269`, `checks/esc_resolution.go:127` for the `releases` and `sprint` forms of `escalation-resolution`, `checks/held_population.go:133`, `checks/scope.go:211`, `state/deploy_discharge.go:73`, `state/deploy_route.go:272`. In `scope.go` a later step refuses a NUL in the requests, but only where it has a deferred item to look up.
-- No guard for either: `checks/esc_resolution.go:127` when the audit of the trunk asks for `AUDIT-PAST` (`checks/close_trunk_audit.go:113`: only the entries that name the commit are looked at for a NUL, and the decision's own entry need not be one), `round/join_ruling.go:106`, `state/deploy_route.go:161`, `update/apply_answers.go:43`, and the lead's own call of `decision verify`. `decision proceed`, `decision pre-act` and `decision arm` read the same files the same way; `deploy_route.go:155` calls `decision arm`, and two step files tell the lead to run it.
+- No guard for either: `checks/esc_resolution.go:127` when the audit of the trunk asks for `AUDIT-PAST` (`checks/close_trunk_audit.go:113`: only the entries that name the commit are looked at for a NUL, and the decision's own entry need not be one), `round/join_ruling.go:106`, `state/deploy_route.go:161`, `update/apply_answers.go:44`, and the lead's own call of `decision verify`. `decision proceed`, `decision pre-act` and `decision arm` read the same files the same way; `deploy_route.go:155` calls `decision arm`, and two step files tell the lead to run it.
 - Not through this reader: the convergence check (`round/conv_cite_read.go:151`) asks the steering check itself, and then looks for a later reply on its own (`round/conv_cite_decide.go`, `convAnsweredAfter` and `convAnsweredLine`). Both want the tag line whole, so a NUL before the id hides the reply there too, and a refusal inside `decision verify` does not reach it.
 
 Goal, one done condition: neither input releases a decision, whoever asks.
@@ -7379,6 +7393,7 @@ Work list:
 1. Decide where a NUL is refused: in the reader, so that every caller has it, or at each caller. The convergence check needs its own in either case. A refusal in the reader also holds a decision for a NUL that harms nothing, in another entry for one, and changes rows of `record/dec_nul_test.go`, where a reply in a history that holds a NUL is still found and printed.
 2. Build it, with both inputs as test rows, each beside its nearest passing neighbour, and one row for `ENTRY` through the hook with the real reader.
 3. If the reader refuses, look again at whether `remedPlain` is still needed.
+4. Open: `core/scripts/timed-decision.sh` still releases a decision on both inputs: not fixed, by the operator's decision of 2026-12-28; closes at the shell engine's deletion.
 
 Step: n/a
 

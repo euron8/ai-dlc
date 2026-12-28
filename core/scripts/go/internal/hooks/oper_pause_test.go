@@ -408,6 +408,8 @@ func TestOperPauseTags(t *testing.T) {
 		"whole, proceeded beside a closed window":     {one + "### Later\n**Veto window:** closed \u2014 DP-1-1\n**Proceeded:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"whole, proceeded in a part with no window":   {one + "### Later\n**Proceeded:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"whole, reversed beside a closed window":      {one + "### Later\n**Veto window:** closed \u2014 DP-1-1\n**Reversed:** x\n" + two, "yes", []string{"DP-1-12"}},
+		"whole, reversed past a NUL":                  {one + "### Later\n\x00**Reversed:** x\n" + two, "yes", []string{"DP-1-12"}},
+		"whole, a NUL before another line":            {one + "### Later\n\x00**Note:** x\n" + two, "yes", nil},
 		"whole, reversed in a part with no window":    {one + "### Later\n**Reversed:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"whole, another id closed in a part":          {one + "### Old\n**Veto window:** closed \u2014 DP-8-8\n**Reversed:** x\n", "yes", []string{"DP-1-1"}},
 		"split, another id reversed in a part":        {strings.Replace(one, "**Decision", "### Old\n**Veto window:** closed \u2014 DP-8-8\n**Reversed:** x\n### Question\n**Decision", 1), "yes", []string{"DP-1-1"}},

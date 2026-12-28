@@ -18,6 +18,8 @@ type DecHistEntry struct {
 	Lines     []DecHistLine // read only: the body's lines, each marked own or quoted
 	Fields    []string      // read only: every non-blank line outside the body, in file order
 	Malformed bool          // read only: no count, a count that ends at no closing fence, or no body
+
+	nulless bool // a copy with its NULs dropped
 }
 
 // DecHistLine is one line of a body or of a message. Quoted: it belongs to an earlier entry repeated whole,
@@ -377,14 +379,27 @@ func decHistListed(by decHistReading, listed, other []byte, listedIsAnswers bool
 }
 
 // decHistByBytes is the entries a comparison by bytes finds, where more is the operator's own: with whole lines and,
-// where a history holds a NUL, also with each line cut there, for an entry can have the right count in one of them only.
+// where a history holds a NUL, also with each line cut there, for an entry can have the right count in one of them only,
+// and with the NULs dropped from the lines of the entries found whole, for one can stand before the decision's id.
 func decHistByBytes(listed, other []byte, listedIsAnswers bool) []DecHistEntry {
 	out := decHistEntries(decHistListed(decHistAsBytes, listed, other, listedIsAnswers))
 	if bytes.IndexByte(listed, 0) < 0 && bytes.IndexByte(other, 0) < 0 {
 		return out
 	}
 	cut := decHistReading{decSeen, decHistAsBytes.same}
-	return append(out, decHistEntries(decHistListed(cut, listed, other, listedIsAnswers))...)
+	whole := out
+	out = append(out[:len(out):len(out)], decHistEntries(decHistListed(cut, listed, other, listedIsAnswers))...)
+	for _, e := range whole {
+		n := DecHistEntry{Heading: decNulless(e.Heading), nulless: true}
+		for _, f := range e.Fields {
+			n.Fields = append(n.Fields, decNulless(f))
+		}
+		for _, l := range e.Lines {
+			n.Lines = append(n.Lines, DecHistLine{Text: decNulless(l.Text), Quoted: l.Quoted})
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 // DecOwnWords splits a message not yet recorded into the operator's own lines and the lines of entries of

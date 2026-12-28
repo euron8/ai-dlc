@@ -66,8 +66,9 @@ func remedCorpusOf(w base.World, transcript string) (steer.Corpus, bool) {
 // remedPlain says that no file a timed decision is judged from holds a NUL, and that each one that is there can be read.
 // The reader of a decision ends a line at a NUL and judges what stands before it, so it can release a decision from
 // such a file. The hook lifts nothing on one. For an authorization, and for a NUL in either history file, this is the only
-// place that refuses it. That reader misses an operator's reply whose tag has a NUL before the id, and a Reversed line that
-// starts with a NUL; it also takes a directory in the place of the archive for no archive. The shell reader does the same.
+// place that refuses it. That reader finds an operator's reply whose tag has a NUL before the id, and a Reversed line that
+// starts with a NUL, and holds on them; on any other line the shell reader and it judge what stands before the NUL. Both
+// take a directory in the place of the archive for no archive.
 func remedPlain(w base.World) bool {
 	for _, p := range append(record.DecPendingPaths(w), record.HistoryRequestsPath(w), record.HistoryAnswersPath(w)) {
 		data, err := w.FS.ReadFile(p)
