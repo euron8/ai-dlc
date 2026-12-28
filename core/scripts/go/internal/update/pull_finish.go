@@ -27,7 +27,7 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 	if err != nil {
 		return pullStop(w, "finish begin", err)
 	}
-	d := DistOpen(w, pair.dist)
+	d := pair.release(w)
 	// The session may have written blocks since the apply. Their questions stand before the stamp is thought of.
 	made, err := pullClassifyLedger(r.Proj, d, pair.theirs)
 	if err == nil {

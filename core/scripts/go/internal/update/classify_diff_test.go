@@ -260,6 +260,26 @@ func TestClassifyDifferentialTrees(t *testing.T) {
 		t.Errorf("past the limit: %+v %v", rep, err)
 	}
 
+	// Git may run a hook of the project while the comparison runs. One that broke the git directory leaves the record no place for its lock.
+	head := filepath.Join(p.w.Root, ".git/HEAD")
+	broken, hooked := r, p.w
+	hooked.Run = func(c base.Cmd) base.Out {
+		if strings.Contains(strings.Join(c.Argv, " "), "worktree list") {
+			must(t, os.Rename(head, head+".away"))
+		}
+		return run(c)
+	}
+	broken.Proj, err = ProjOpen(hooked, p.w.Root)
+	must(t, err)
+	_, err = broken.Proj.OwnGit()
+	must(t, err)
+	rep, err = ClassifyDifferential(p.w, broken, ClassifyDiffOptions{Record: true})
+	must(t, os.Rename(head+".away", head))
+	git(t, p.w, p.w.Root, "worktree", "prune") // the comparison could not take its own off git's list
+	if err == nil || !strings.Contains(err.Error(), "has no place: ") || classifyOwedOf(t, p.w) != "absent" {
+		t.Errorf("a git directory broken on the way: %+v %v, record %q", rep, err, classifyOwedOf(t, p.w))
+	}
+
 	// Nothing differs from the base commit but the marker of the pull: no derivation runs, and the record says so.
 	git(t, p.w, p.w.Root, "checkout", "-q", p.first, "--", ".")
 	for _, f := range []string{"data/b.log", "mixed/b.log", "docs/note.txt"} {

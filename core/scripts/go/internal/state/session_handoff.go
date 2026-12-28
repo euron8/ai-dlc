@@ -181,19 +181,26 @@ func SessionHandoffFinish(w base.World, args []string) base.Result {
 	}
 	push := sessionPushRead(w)
 	var hook record.PrepushAnswer
-	if !push.Met && reason != "" {
+	waive := "" // offered only where this verb takes it
+	if !push.Met {
+		var unknown error
 		hook = record.PrepushStateFor(w, w.Root, "")
 		if !hook.Refused() && !hook.Unreadable() {
 			below, why, err := sessionRefusedBelow(w, hook)
-			if err != nil {
+			unknown = err
+			if err != nil && reason != "" {
 				return sessionCannot(w, "%s: whether HEAD stands on a commit the pre-push hook refused is unknown: %v. Nothing was touched", verb, err)
 			}
 			if why != "" {
 				hook = below
-				if below.Refused() {
+				if below.Refused() && reason != "" {
 					sessionSay(w, verb, "%s.", why)
 				}
 			}
+		}
+		if unknown == nil && !hook.Refused() {
+			waive = "  - the push failed for no remote configured, offline, or a protected branch, and for nothing else:\n    " +
+				sessionProgram + verb + " --unpublished <no-remote|offline|protected>\n"
 		}
 	}
 	switch sessionFinishJudge(push, reason, hook.Refused()) {
@@ -202,10 +209,9 @@ func SessionHandoffFinish(w base.World, args []string) base.Result {
 			reason, hook.State, hook.Head, sessionProgram+SessionHandoffBlockedVerb)
 	case sessionUnpushed:
 		return sessionRefuse(w, verb, sessionUnpushed, "the push has not landed: %s. Nothing was touched. Take exactly one:\n"+
-			"  - run the push again: %s, then %s\n"+
-			"  - the push failed for no remote configured, offline, or a protected branch, and for nothing else:\n    %s --unpublished <no-remote|offline|protected>\n"+
+			"  - run the push again: %s, then %s\n%s"+
 			"  - the push exited non-zero: %s (it reads the pre-push hook's refusal record)",
-			push.Why, sessionPushCommand, sessionProgram+verb, sessionProgram+verb, sessionProgram+SessionHandoffBlockedVerb)
+			push.Why, sessionPushCommand, sessionProgram+verb, waive, sessionProgram+SessionHandoffBlockedVerb)
 	}
 	if push.Met && push.Why != "" {
 		fmt.Fprintf(w.Stderr, "%s: the push was not checked: %s\n", verb, base.ShownName(push.Why))

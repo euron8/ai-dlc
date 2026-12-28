@@ -213,3 +213,17 @@ func TestProtectedStoriesUnreadable(t *testing.T) {
 		}
 	}
 }
+
+// TestStoriesShipped: the place that stands in when no schema says one is the place that the shipped schema declares.
+func TestStoriesShipped(t *testing.T) {
+	data, err := os.ReadFile("../../../../schemas/sprint-status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	none, _ := protectedProject(t, "")
+	shipped, _ := protectedProject(t, string(data))
+	want, got := record.ProtectedLoad(shipped).Stories, record.ProtectedLoad(none).Stories
+	if got != want || !strings.Contains(string(data), strconv.Quote(got.Template)) {
+		t.Errorf("without a schema the stories lie in %q, the shipped schema declares %q", got, want)
+	}
+}

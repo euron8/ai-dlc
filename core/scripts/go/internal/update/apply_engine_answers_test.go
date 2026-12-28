@@ -18,7 +18,8 @@ import (
 //
 // Under fixtures/, ci-templates/ and git-hooks/, which an older layout kept elsewhere, the report's row decides:
 // UPSTREAM-DELETED is of a file at today's place, ORPHANED- of one at the older place, and it is refused though the file
-// of that name at today's place is committed and unchanged. A row of the ledger has no such text, and is refused.
+// of that name at today's place is committed and unchanged. A row of the ledger says it by its path: one that holds the
+// file's place in the project is judged there, and one that holds core's name, as an older engine wrote it, is refused.
 //
 // A path that is the project's own already is not mapped, and a file of the project's own under core's name does not
 // answer for the installed one. The timed decision's program is a stand-in that releases each Delete.
@@ -40,6 +41,7 @@ func TestApplyShellEngineMapsBeforeItReadsAnswers(t *testing.T) {
 		{"git-hooks/old", ".githooks/old", relocated, "unchanged", false},
 		{"ci-templates/old.yml", ".github/workflows/old.yml", relocated, "unchanged", false},
 		{"fixtures/x/old.sh", "tests/fixtures/x/old.sh", relocated, "unchanged", false},
+		{"ci-templates/earlier.yml", ".github/workflows/earlier.yml", dropped, "gone, committed", true},
 		{"ci-templates/edited.yml", ".github/workflows/edited.yml", dropped, "edited", false},
 		{"ci-templates/gone.yml", ".github/workflows/gone.yml", dropped, "gone", true},
 		{"ci-templates/link.yml", ".github/workflows/link.yml", dropped, "link", false},
@@ -50,6 +52,7 @@ func TestApplyShellEngineMapsBeforeItReadsAnswers(t *testing.T) {
 		{"fixtures/x/link.sh", "tests/fixtures/x/link.sh", dropped, "link", false},
 		{"fixtures/x/never.sh", "tests/fixtures/x/never.sh", dropped, "never held", false},
 		{"fixtures/x/same.sh", "tests/fixtures/x/same.sh", dropped, "unchanged", true},
+		{"git-hooks/earlier", ".githooks/earlier", dropped, "gone, committed", true},
 		{"git-hooks/edited", ".githooks/edited", dropped, "edited", false},
 		{"git-hooks/gone", ".githooks/gone", dropped, "gone", true},
 		{"git-hooks/link", ".githooks/link", dropped, "link", false},
@@ -73,10 +76,22 @@ func TestApplyShellEngineMapsBeforeItReadsAnswers(t *testing.T) {
 	put(t, r, "core/scripts/kept.sh", "the project's\n")
 	put(t, r, "core/fixtures/x/unknown.sh", "the project's\n")
 	put(t, r, "scripts/ai-dlc/own.sh", "own\n")
+	// A row named by an older layout's place is about the file there, whatever stands at today's place.
+	older := []struct{ at, digest string }{
+		{".claude/fixtures/y/edited.sh", strings.Repeat("c", 64)},
+		{".claude/fixtures/y/kept.sh", strings.Repeat("d", 64)},
+		{".claude/git-hooks/earlier", strings.Repeat("e", 64)},
+		{".claude/fixtures/y/never.sh", strings.Repeat("f", 64)},
+	}
+	for _, o := range older[:3] {
+		put(t, r, o.at, "older\n")
+	}
+	put(t, r, "tests/fixtures/y/never.sh", "today's\n")
 	git(t, w, r, "add", "-f", ".")
 	git(t, w, r, "commit", "-qm", "a")
-	git(t, w, r, "rm", "-q", "scripts/ai-dlc/earlier.sh", "tests/fixtures/x/earlier.sh", conflict)
+	git(t, w, r, "rm", "-q", "scripts/ai-dlc/earlier.sh", "tests/fixtures/x/earlier.sh", ".github/workflows/earlier.yml", ".githooks/earlier", conflict, older[2].at)
 	git(t, w, r, "commit", "-qm", "b")
+	put(t, r, older[0].at, "more\n")
 	for _, a := range asked {
 		switch a.state {
 		case "edited":
@@ -129,27 +144,55 @@ func TestApplyShellEngineMapsBeforeItReadsAnswers(t *testing.T) {
 	ledger += "classify-conflict\t" + conflict + "\t" + answersDigest + "\tx\tHEAD\n"
 	pending += "\n## own\n**Veto window:** closed - DP-8-2\nask PULL Delete " + own + "\n"
 	ledger += "delete-consumer-modified\tscripts/own.sh\t" + own + "\tx\tHEAD\n"
+	for i, o := range older {
+		pending += "\n## " + o.at + "\n**Veto window:** closed - DP-9-" + strconv.Itoa(i+1) + "\nask PULL Delete " + o.digest + "\n"
+		ledger += "delete-consumer-modified\t" + o.at + "\t" + o.digest + "\tx\tHEAD\n"
+	}
+	// The rows that pull.sh writes now for a file at today's place, where an older layout had another one.
+	var placedOpen, placedNames []string
+	for i, a := range asked {
+		if a.bucket != dropped || strings.HasPrefix(a.core, "scripts/") {
+			continue
+		}
+		d := strings.Repeat("a", 62) + strconv.Itoa(10+i)
+		pending += "\n## at " + a.at + "\n**Veto window:** closed - DP-6-" + strconv.Itoa(i+1) + "\nask PULL Delete " + d + "\n"
+		ledger += "delete-consumer-modified\t" + a.at + "\t" + d + "\tx\tHEAD\n"
+		if !a.taken {
+			placedOpen, placedNames = append(placedOpen, a.at), append(placedNames, a.core)
+		}
+	}
 	put(t, r, "docs/escalations/pending.md", pending)
 
 	// pull.sh prints a question for each row that its copy of the same reader refuses, those of the three directories too.
-	// It prints none for scripts/own.sh, where the project has a file of its own under core's name: apply.sh refuses that row.
+	// It names the file as core does, whichever way the row holds it. At a move to another release it cuts the rows that it
+	// takes and keeps every other one as it is.
 	put(t, run, "ledger", ledger)
 	printed := bash(nil, "-c", `R="$1" CONSUMER="$2" DIST="$2" THEIRS=HEAD RUN="$3" LEDGER="$3/ledger" TAB="$(printf '\t')" ASK_N=0
 . "$R/pull-key.sh"; ASKS="$R/ask-families.tsv" HIST_REL=_bmad-output/operator-answers-history.md
 lift() { eval "$(awk -v f="$1" 'index($0, f "() {") == 1 { on = 1 } on { print } on && /^}/ { exit }' "$R/$2")"; }
-lift map_consumer preclassify.sh; lift ra_recorded apply.sh; lift pl_print_asks pull.sh
+lift map_consumer preclassify.sh; lift ra_recorded apply.sh; lift ra_row_at apply.sh
+for f in pl_ask_name pl_print_asks pl_ledger_epoch; do lift "$f" pull.sh; done
 question_of() { :; }; pl_short_note() { :; }; refuse() { echo "refused $1"; exit 9; }
 pl_print_asks
 for row in "UPSTREAM-DELETED+consumer-modified" "" "UPSTREAM-DELETED" "KEPT UPSTREAM-DELETED+consumer-modified"; do
 	ra_recorded "$CONSUMER/$HIST_REL" "$4" "*" delete-consumer-modified core/fixtures/x/gone.sh "$row" && echo "TAKEN [$row]"
-done; exit 0`, "x", engine, r, run, digest["fixtures/x/gone.sh"])
-	var again, taken []string
+done
+# As an older pull.sh passes a row's path, and as this one passes the place. scripts/own.sh is also a file of the project's own.
+for at in scripts/earlier.sh scripts/ai-dlc/earlier.sh scripts/own.sh; do
+	ra_recorded "$CONSUMER/$HIST_REL" "$5" "*" delete-consumer-modified "$at" && echo "TAKEN $at"
+done
+pl_ledger_epoch other || echo "no epoch"
+awk -F'\t' '{ print "KEPT " $2 }' "$LEDGER"`, "x", engine, r, run, digest["fixtures/x/gone.sh"], digest["scripts/earlier.sh"])
+	var again, taken, kept []string
 	for _, l := range strings.Split(string(printed.Stdout), "\n") {
 		if f := strings.Fields(l); len(f) > 3 && f[0] == "ASK" {
 			again = append(again, f[2])
 		}
 		if row, ok := strings.CutPrefix(l, "TAKEN "); ok {
 			taken = append(taken, row)
+		}
+		if path, ok := strings.CutPrefix(l, "KEPT "); ok {
+			kept = append(kept, path)
 		}
 	}
 	var inLedger, inReport []string
@@ -161,11 +204,16 @@ done; exit 0`, "x", engine, r, run, digest["fixtures/x/gone.sh"])
 			inLedger = append(inLedger, a.core)
 		}
 	}
-	if want := slices.Concat(inReport, inLedger); printed.Exit != 0 || !slices.Equal(again, want) {
+	inLedger = append(inLedger, "scripts/own.sh", older[0].at, older[3].at)
+	if want := slices.Concat(inReport, inLedger, placedNames); printed.Exit != 0 || !slices.Equal(again, want) {
 		t.Errorf("pull.sh: exit %d, asked %q, want exit 0 and %q\n%s", printed.Exit, again, want, printed.Stderr)
 	}
+	open := slices.Concat(inLedger, placedOpen)
+	if !slices.Equal(kept, open) {
+		t.Errorf("at a move to another release the ledger keeps %q, want %q", kept, open)
+	}
 	// A row whose text says neither place, or none at all, releases nothing under the three directories.
-	if want := []string{"[UPSTREAM-DELETED+consumer-modified]"}; !slices.Equal(taken, want) {
+	if want := []string{"[UPSTREAM-DELETED+consumer-modified]", "scripts/earlier.sh", "scripts/ai-dlc/earlier.sh"}; !slices.Equal(taken, want) {
 		t.Errorf("by the row's text: taken %q, want %q", taken, want)
 	}
 	put(t, run, "region", "")
@@ -176,7 +224,7 @@ done; exit 0`, "x", engine, r, run, digest["fixtures/x/gone.sh"])
 		exit             int
 		refused          []string
 	}{
-		{"the ledger", ".git/ai-dlc-pull/asks.tsv", ledger, nil, 3, append(inLedger, "scripts/own.sh")},
+		{"the ledger", ".git/ai-dlc-pull/asks.tsv", ledger, nil, 3, open},
 		{"the guard", ".git/ai-dlc-approved-region", "ai-dlc-approved-region 1\nkey k\n" + region, []string{"AI_DLC_PULL_RUN=" + run}, 1, inReport},
 	} {
 		put(t, r, c.file, c.text)

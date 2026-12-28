@@ -83,6 +83,7 @@ func pullArm(r *pullRun, pair pullPair, step string, artifacts pullArtifacts) er
 // pullLeave writes the record from what is on disk at that moment. It opens the project anew: at a signal the step's own
 // World is spent. The snapshot is read again too, because the step may have taken it.
 func pullLeave(w base.World, pair pullPair, artifacts pullArtifacts) error {
+	pair.rel = nil // the step's reader asks through the step's World
 	p, gitDir, err := pullProject(w)
 	if err != nil {
 		return err

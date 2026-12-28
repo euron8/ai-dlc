@@ -35,6 +35,7 @@ var pathsSurvivors = map[string]struct {
 	"asks for the grammar's path internal/checks/artpath.go":       {1, "it is printed"},
 	"asks for the grammar's path internal/state/sync_paths.go":     {1, "it is printed"},
 	"writes stories/ internal/record/merge_lead.go":                {1, "a directory below git's own, not the project's stories"},
+	"writes stories/ internal/record/stories_reach_decide.go":      {1, "where the stories are protected when no schema can be read; TestStoriesShipped holds it to the shipped schema"},
 }
 
 // pathsOffences is what one file does of these: it names the grammar's file, or asks package base where it is; it

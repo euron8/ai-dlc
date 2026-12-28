@@ -243,7 +243,7 @@ func (d *pullDelivery) decide() error {
 		var refs ClassifyRefs
 		var register []classifyLayerRecord
 		if register, err = classifyLayerRegister(string(text)); err == nil {
-			refs, err = ClassifyOpen(d.W, d.pair.dist, d.pair.from, d.pair.theirs, d.pair.root)
+			refs, err = classifyOpen(d.W, d.pair.rel, d.pair.dist, d.pair.from, d.pair.theirs, d.pair.root)
 		}
 		if err == nil {
 			open := d.calls.Adjudicable(d.W, refs)
@@ -472,7 +472,7 @@ func (d *pullDelivery) gh(args ...string) base.Out {
 
 // named makes the subject from the two releases' versions.
 func (d *pullDelivery) named() error {
-	rel := DistOpen(d.W, d.pair.dist)
+	rel := d.pair.release(d.W)
 	said := [2]string{d.pair.from, d.pair.theirs}
 	for i, commit := range said {
 		text, there, err := rel.Show(commit, "VERSION")

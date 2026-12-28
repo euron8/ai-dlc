@@ -8,6 +8,9 @@ import (
 	"ai-dlc/internal/checks"
 )
 
+// CheckTableRule is the rule of a finding on the gate table: the code of clause LC-E21 of the layer contract.
+const CheckTableRule = "GM3"
+
 // tableClass is a check of the enforcement map as the gate table is held to it.
 type tableClass struct {
 	Class     string // who judges it at the gate type
@@ -45,7 +48,7 @@ func tableClasses(m checks.AdjudMap, gateType string) map[string]tableClass {
 // map does not know, and a row whose kind cannot answer the check's class.
 func tableFindings(g GateRows, required []string, m checks.AdjudMap) (out []base.Finding) {
 	find := func(line int, format string, a ...any) {
-		out = append(out, base.Finding{Rule: CheckTableVerb, Path: m.Path, Line: line, Text: "gate " + g.ID + ": " + fmt.Sprintf(format, a...)})
+		out = append(out, base.Finding{Rule: CheckTableRule, Path: m.Path, Line: line, Text: "gate " + g.ID + ": " + fmt.Sprintf(format, a...)})
 	}
 	class, have := tableClasses(m, g.Type), map[string]bool{}
 	for _, r := range g.Rows {

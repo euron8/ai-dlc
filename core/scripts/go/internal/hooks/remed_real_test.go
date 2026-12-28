@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -56,4 +57,39 @@ func TestRemedTimedByTheRealReader(t *testing.T) {
 		b.deny("a NUL "+c.name, remedArch, nil)
 		b.put(c.path, "")
 	}
+	b.put(paths[0], decision("DP-7-1", ""))
+	b.allow("the decision alone", remedArch)
+	// What that reader misses: the operator's "stop" to this decision, and that the decision was reversed.
+	reply := func(tag string) string {
+		return record.DecHistFormat(record.DecHistEntry{Heading: "2030-01-02T02:30:00Z -- (none)", Before: []string{"- Session: s-1"}, After: []string{"- Pending decision: " + tag}, Body: "stop"})
+	}
+	for _, c := range []struct {
+		name, path, text string
+		lifts            bool
+	}{
+		{"a reply to another decision", record.HistoryRequestsPath(b.w), reply("DP-7-12"), true},
+		{"a reply", record.HistoryRequestsPath(b.w), reply("DP-7-1"), false},
+		{"a reply with a NUL before the id", record.HistoryRequestsPath(b.w), reply("\x00DP-7-1"), false},
+		{"another line in the entry", paths[0], decision("DP-7-1", "") + "**Note:** 2030-01-02T03:02:00Z no\n", true},
+		{"a Reversed line", paths[0], decision("DP-7-1", "") + "**Reversed:** 2030-01-02T03:02:00Z no\n", false},
+		{"a Reversed line after a NUL", paths[0], decision("DP-7-1", "") + "\x00**Reversed:** 2030-01-02T03:02:00Z no\n", false},
+	} {
+		b.put(paths[0], decision("DP-7-1", ""))
+		b.put(c.path, c.text)
+		if c.lifts {
+			b.allow(c.name, remedArch)
+		} else {
+			b.deny(c.name, remedArch, nil)
+		}
+		b.put(c.path, "")
+	}
+	b.put(paths[0], decision("DP-7-1", ""))
+	if err := os.Remove(b.path(paths[1])); err != nil {
+		t.Fatal(err)
+	}
+	b.allow("no archive", remedArch)
+	if err := os.Mkdir(b.path(paths[1]), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.deny("a directory where the archive stands", remedArch, nil)
 }

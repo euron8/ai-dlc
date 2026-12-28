@@ -60,10 +60,13 @@ func SessionHandoffBlocked(w base.World, args []string) base.Result {
 		}
 		r.head = hook.Head
 	}
+	waive := "; or, for no remote configured, offline, or a protected branch, and for nothing else: " + sessionProgram + SessionHandoffFinishVerb +
+		" --unpublished <no-remote|offline|protected>"
 	if !hook.Refused() {
 		below, why, err := sessionRefusedBelow(w, hook)
 		if err != nil {
-			sessionSay(w, verb, "whether HEAD stands on a commit the pre-push hook refused is unknown, and until it is known the push cannot be waived: %v", err)
+			sessionSay(w, verb, "whether HEAD stands on a commit the pre-push hook refused is unknown, and until it is known the push cannot be waived: %v. Repair that, then run %s again", err, sessionProgram+verb)
+			waive = "" // the finish does not take it
 		}
 		if why != "" && below.Refused() {
 			sessionSay(w, verb, "%s.", why)
@@ -79,8 +82,8 @@ func SessionHandoffBlocked(w base.World, args []string) base.Result {
 		if hook.State == record.PrepushGreen {
 			has = "a newest GREEN line"
 		}
-		return sessionRefuse(w, verb, sessionNotRefused, "the pre-push hook did not refuse HEAD (its record has %s for it), so the push failed for another reason. %s Push again: %s; or, for no remote configured, offline, or a protected branch, and for nothing else: %s --unpublished <no-remote|offline|protected>.",
-			has, nothing, sessionPushCommand, sessionProgram+SessionHandoffFinishVerb)
+		return sessionRefuse(w, verb, sessionNotRefused, "the pre-push hook did not refuse HEAD (its record has %s for it), so the push failed for another reason. %s Push again: %s%s.",
+			has, nothing, sessionPushCommand, waive)
 	}
 
 	end := sessionRemedyNone

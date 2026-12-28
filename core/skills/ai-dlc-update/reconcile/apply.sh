@@ -307,7 +307,7 @@ ra_recorded() {
     n > 0 && $0 == "```text" { left = n; n = -1; if (inrec && q && fence == 0) fence = 1; next }
     inrec && index($0, "- Question") == 1 { if (alone($0, dg)) q = 1; next }
     END { exit !found }' "$1" ) && return 0
-  local root="${1%/_bmad-output/*}" hit dp irr verb out rc p
+  local root="${1%/_bmad-output/*}" hit dp irr verb out out0 act rc p
   [ -f "$root/docs/escalations/pending.md" ] && [ -f "$root/scripts/ai-dlc/timed-decision.sh" ] || return 1
   [ "$3" != "*" ] || [ -n "${4:-}" ] || return 1
   hit="$(LC_ALL=C awk -v dg="$2" '
@@ -328,27 +328,31 @@ ra_recorded() {
   if [ "$rc" -eq 4 ]; then
     # Typed inside the window: the reply decides when its one line opens with one of the verbs.
     [ "$(printf '%s\n' "$out" | grep -c '^BODY .')" = 1 ] || return 1
+    out0="$out"
     out="$(printf '%s\n' "$out" | sed -n 's/^BODY \(..*\)/\1/p')"; out="${out#PULL }"
     case "${out%% *}" in Keep|Delete|Theirs|Ours|Blend) verb="${out%% *}" ;; *) return 1 ;; esac
-    RA_BY="operator reply to $dp: $verb"
+    # The lead acted on the decision before the operator typed: the row says so, ahead of the verb.
+    act="$(printf '%s\n' "$out0" | sed -n 's/^ACT-BEFORE-REPLY \([^ ]*\) .*/\1/p' | head -1)"
+    RA_BY="operator reply to $dp${act:+ (a call that proceeds on it came before this reply, at $act)}: $verb"
   elif [ "$rc" -eq 0 ]; then RA_BY="timed decision $dp: $verb"
   else return 1; fi
   [ "$verb" = Delete ] && [ "$irr" != irr ] || return 0
   p="${5:-}"
-  # A question of a dropped file names it as core does, and is judged at its place in the project. Under these three
-  # directories the file may have stood at an older layout's place under .claude/ instead. The report's row says which:
-  # preclassify writes UPSTREAM-DELETED only of a file at today's place, ORPHANED- of one at an older place. Without a row
-  # that says today's place, a reversible decision never releases the question: AskUserQuestion does. An orphaned-unknown
-  # question is always of a file at an older place. Every other path is judged as it stands.
+  # A question of a dropped file that names it as core does is judged at its place in the project. A path that begins with
+  # a place below is judged as it stands; any other is core's name, without its core/ where an older pull.sh passes it.
+  # Under these three directories core's name can also mean an older layout's place under .claude/.
+  # The report's row says which: preclassify writes UPSTREAM-DELETED only of a file at today's place, ORPHANED- of one at
+  # an older place. Without a row that says today's place, a reversible decision never releases the question:
+  # AskUserQuestion does. An orphaned-unknown question is always of a file at an older place.
   case "${4:-}:${p#core/}" in
     orphaned-unknown:*) RA_BY=""; return 1 ;;
     delete-consumer-modified:fixtures/*|delete-consumer-modified:ci-templates/*|delete-consumer-modified:git-hooks/*)
       case "${6:-}" in "UPSTREAM-DELETED+"*) ;; *) RA_BY=""; return 1 ;; esac ;;
   esac
-  case "${4:-}:${p#core/}" in
+  case "${4:-}:$p" in
+    delete-consumer-modified:.claude/*|delete-consumer-modified:tests/fixtures/*|delete-consumer-modified:.github/workflows/*|delete-consumer-modified:.githooks/*|delete-consumer-modified:scripts/ai-dlc/*) ;;
     delete-consumer-modified:?*)
-      # With core/ it is core's name whatever the project holds there; without it, it may be the installed path itself.
-      if { [ "${p#core/}" != "$p" ] || ! ( git -C "$root" cat-file -e "HEAD:$p" ) 2>/dev/null; } && command -v map_consumer >/dev/null 2>&1; then p="$(map_consumer "core/${p#core/}")"; fi ;;
+      if command -v map_consumer >/dev/null 2>&1; then p="$(map_consumer "core/${p#core/}")"; fi ;;
   esac
   [ -n "$p" ] && ( git -C "$root" cat-file -e "HEAD:$p" ) 2>/dev/null \
     && { [ ! -e "$root/$p" ] && [ ! -L "$root/$p" ] || ( git -C "$root" diff --quiet HEAD -- ":(literal)$p" ) 2>/dev/null; } && return 0
@@ -496,6 +500,16 @@ pr_unseen_ask_count() {
 # pr_ledger_open <git-dir> -- source (2) above, on its own: one `ASK-UNANSWERED<TAB>family<TAB>path<TAB>digest`
 # line per ask-ledger row not answered by a hook-written record quoting its digest. No ledger file (a pull that predates the driver) prints nothing. The guard below and the
 # `--finish` check after it both read the ledger through this one function.
+# ra_row_at <family> <path> -- the path to judge for a row of the ask ledger; pull.sh loads this function too. A dropped
+# file's row holds core's name without the leading core/, and the project may hold a file of its own under that name. A row
+# that begins with one of these four names the file's place in the project: core/ holds none of them.
+ra_row_at() {
+  case "$1:$2" in
+    delete-consumer-modified:.claude/*|delete-consumer-modified:tests/fixtures/*|delete-consumer-modified:.github/workflows/*|delete-consumer-modified:.githooks/*) printf '%s\n' "$2" ;;
+    delete-consumer-modified:*) printf '%s\n' "core/${2#core/}" ;;
+    *) printf '%s\n' "$2" ;;
+  esac
+}
 pr_ledger_open() {
   local _gd="$1" _hist="$CONSUMER/_bmad-output/operator-answers-history.md" _f _p _d _s _at _tab
   _tab="$(printf '\t')"
@@ -504,8 +518,7 @@ pr_ledger_open() {
   # hook-written answer is open whatever its file now holds (a merged block or a hunk still marked alike).
   while IFS="$_tab" read -r _f _p _d _s; do
     [ -n "$_d" ] || continue
-    # A dropped file's row leaves out the leading core/; the project may hold a file of its own under that name.
-    _at="$_p"; [ "$_f" != delete-consumer-modified ] || _at="core/${_p#core/}"
+    _at="$(ra_row_at "$_f" "$_p")"
     ra_recorded "$_hist" "$_d" "*" "$_f" "$_at" && { pr_answered "$_f" "$_p" "$_d"; continue; }
     ra_short_cited "$_hist" "$_d" && printf 'ASK-SHORT-CITE\t%s\t%s\t%s\n' "$_f" "$_p" "$_d" >&2
     printf 'ASK-UNANSWERED\t%s\t%s\t%s\n' "$_f" "$_p" "$_d"
@@ -542,7 +555,7 @@ pr_conflict_guard() {
   rm -rf "$_stg"
   [ -n "$_out" ] || return 0
   printf '%s' "$_out" >&2
-  err "ASK-UNANSWERED: an ASK-family decision this pull raised (a conflict, a blend, a delete of a consumer-modified file or an ORPHANED-UNKNOWN file) no longer renders and no hook-written AskUserQuestion record quotes its digest, so it was decided without the operator. Ask each row above with AskUserQuestion, quoting its digest, then re-run. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete never does for a file whose report row begins with ORPHANED-, or for a row named above with fixtures/, ci-templates/ or git-hooks/ and no leading core/: ask that row with AskUserQuestion. NOTHING HAS BEEN WRITTEN."
+  err "ASK-UNANSWERED: an ASK-family decision this pull raised (a conflict, a blend, a delete of a consumer-modified file or an ORPHANED-UNKNOWN file) no longer renders and no hook-written AskUserQuestion record quotes its digest, so it was decided without the operator. Ask each row above with AskUserQuestion, quoting its digest, then re-run. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete never does for a report row that begins with ORPHANED-, or for a row named above with fixtures/, ci-templates/ or git-hooks/ and no leading core/: ask that row with AskUserQuestion. For a row named above by its place in the project, under .claude/, tests/fixtures/, .github/workflows/ or .githooks/, it counts when git can give the file back; otherwise ask that row too. NOTHING HAS BEEN WRITTEN."
 }
 
 # core/<rel> -> consumer path. ONE mapper.
@@ -587,7 +600,7 @@ if [ "$CLASSIFY_CHECK" = 0 ]; then
     _fl_rows="$(pr_ledger_open "$_fl_gd")"
     if [ -n "$_fl_rows" ]; then
       printf '%s\n' "$_fl_rows" >&2
-      echo "apply: ASK-UNANSWERED: a decision this pull asked the operator (the rows above, from ${_fl_gd}/ai-dlc-pull/asks.tsv) was settled with no hook-written AskUserQuestion record quoting its digest. Ask each row with AskUserQuestion, quoting the full 64-hex digest, then re-run \`pull.sh $([ "$FINISH" = 1 ] && echo finish || echo apply)\`. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete never does for a file whose report row begins with ORPHANED-, or for a row named above with fixtures/, ci-templates/ or git-hooks/ and no leading core/: ask that row with AskUserQuestion. NOTHING HAS BEEN WRITTEN." >&2
+      echo "apply: ASK-UNANSWERED: a decision this pull asked the operator (the rows above, from ${_fl_gd}/ai-dlc-pull/asks.tsv) was settled with no hook-written AskUserQuestion record quoting its digest. Ask each row with AskUserQuestion, quoting the full 64-hex digest, then re-run \`pull.sh $([ "$FINISH" = 1 ] && echo finish || echo apply)\`. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete never does for a report row that begins with ORPHANED-, or for a row named above with fixtures/, ci-templates/ or git-hooks/ and no leading core/: ask that row with AskUserQuestion. For a row named above by its place in the project, under .claude/, tests/fixtures/, .github/workflows/ or .githooks/, it counts when git can give the file back; otherwise ask that row too. NOTHING HAS BEEN WRITTEN." >&2
       exit 3
     fi
   fi
@@ -2169,7 +2182,9 @@ while IFS="$(printf '\t')" read -r kind path cons bucket; do
         say RESOLVED pristine-delete "$rel"
         continue
       fi
-      say DECISION deletion "$rel" "apply would remove a consumer file — gated" ;;
+      # The fifth column is the file's place in the project: pull.sh asks about that file, and an ORPHANED- one stands at
+      # an older layout's place, not where its core name maps to today.
+      say DECISION deletion "$rel" "apply would remove a consumer file — gated$(printf '\t')$cons" ;;
     RELOCATE-MOVE*)
       # Report-only. The level-triggered manifest_dests loop (section below) owns the
       # actual move: it places THEIRS at scripts/ai-dlc/ and removes the old copy when a

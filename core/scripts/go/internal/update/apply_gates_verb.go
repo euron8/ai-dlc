@@ -47,7 +47,7 @@ func applyRefsOpen(w base.World, a applyRefs) (ClassifyRefs, error) {
 	if err != nil {
 		return ClassifyRefs{}, err
 	}
-	r, err := ClassifyOpen(w, d.Dir(), a.Base, a.Theirs, w.Root)
+	r, err := classifyOpen(w, d, d.Dir(), a.Base, a.Theirs, w.Root)
 	if err == nil {
 		_, err = r.Proj.OwnGit()
 	}

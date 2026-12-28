@@ -168,7 +168,7 @@ func oldPlaceProject(t *testing.T) (k *newerKit, mine map[string]string) {
 	put(t, k.w.Root, "scripts/removed.sh", "the project's own\n")
 	k.commit()
 	must(t, os.Remove(filepath.Join(k.w.Root, "scripts/removed.sh"))) // the user's own deletion, not committed
-	put(t, k.w.Root, "scripts/equal.sh", "equal 1\n") // put back without a commit: changed when the update begins
+	put(t, k.w.Root, "scripts/equal.sh", "equal 1\n")                 // put back without a commit: changed when the update begins
 	mine = map[string]string{"scripts/edited.sh": "edited 1\nnever committed\n", "scripts/own.sh": "the project's own\n",
 		"scripts/late.sh": "late, edited and committed\n", "scripts/dropped.sh": "the project's own\n", "scripts/lib/run.sh": "the project's own\n", "scripts/still.sh": "the project's own\n"}
 	for name, text := range mine {

@@ -231,7 +231,7 @@ list is the contract:
   Exit 2 means the history exists and could not be read whole, which is not an approval. It writes nothing.
 
 **Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir>`; `TIMING <path>` (needs no action: `<path>` gets one row per phase as each ends); `REFUSED <what> rc=<n>`;
-`ASK <kind> <path> <digest> <question>`; `DECIDE <kind> <path> <verdict>`; `WORK classify <path>`;
+`ASK <kind> <path> <digest> <question>`; `DECIDE <kind> <path> <verdict>`; `WORK classify <core path>`;
 `NOTE pull-writes-recorded <n> <theirs>` (`record`, exit 0); `NOTE pull-writes-absorbed <path> recorded <blob|none> now <blob> by <apply|finish|merge>` (that step re-records a file changed since the pull's last driver step as the pull's own; never a refusal, and deliver discloses it); `NOTE pull-writes-rerecorded <path>`, `NOTE deliver-dirty-whole <path>`, `NOTE deliver-state-skipped <n> ...` and `NOTE deliver-ignored-untracked <n> ... <paths>` (deliver's disclosures; `deliver-state-skipped` counts the changed paths listed as an owed derivation of this pull and left out of the commit, one per line in the run directory's `deliver.stateskip`; the last names untracked paths that were ignored when the pull began, left out of the commit); `HARD <row>`; `NEXT scripts/ai-dlc/go/ai-dlc-update pull finish [--carried-machinery-slice] <base> <theirs>`
 (printed by every apply that ran to its end, with rows open or not: the next step, not a decision; `PENDING apply asked-after-write` follows it when a deletion is still asked); `PENDING <form> <outcome>`
 (the last line of every exit 1 that printed no `REFUSED`, naming what waits: `resolve asked`, `apply asked`,
@@ -851,7 +851,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    contains a backslash is anchored on a backslash-free neighbour or written as `sh`. Rendered
    into the step-5 report, so a CLOSE-CANDIDATE cannot be silently dropped.
 
-4. **Semantic per-block classify — the `WORK classify <path>` rows.** A CLASSIFY file whose
+4. **Semantic per-block classify — the `WORK classify <core path>` rows.** A CLASSIFY file whose
    only consumer delta is its declared setup values merges by script (a `DECIDE setup-site-merge
    <path> script` row) and needs no agent. For every `WORK classify` row, dispatch ONE generic
    agent per file (batch trivial single-block diffs) with `.claude/skills/ai-dlc-update/classify-block.md` as the
@@ -1041,7 +1041,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    line and record the disposition as a decisions row.
 
    **The rows the apply hands back, by class** (each detail field is authoritative about its
-   remedy; the driver prints a `semantic-merge` row as `WORK classify <path>`, a `deletion` row as its `ASK` row, and
+   remedy; the driver prints a `semantic-merge` row as `WORK classify <core path>`, a `deletion` row as its `ASK` row, and
    every other `WORKLIST` and `DECISION` row as a `DECIDE <kind> <path> pending`
    row. Every row, the `NOTE` and `RESOLVED` rows too, stands with its detail in `apply.out`, in the directory the `PULL run=` line of the apply names. The rows of a finish
    stand in `finish.out`, in the newest `run-*` directory below `<git-dir>/ai-dlc-pull/` that holds one: read it after

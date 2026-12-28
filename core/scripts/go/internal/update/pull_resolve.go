@@ -141,7 +141,7 @@ func pullRangeOpen(w base.World, p Proj, d *Dist, stamp Stamp, from, theirs stri
 		}
 	}
 
-	refs, err := ClassifyOpen(w, d.Dir(), from, theirs, p.Root())
+	refs, err := classifyOpen(w, d, d.Dir(), from, theirs, p.Root())
 	if err != nil {
 		return "", err
 	}

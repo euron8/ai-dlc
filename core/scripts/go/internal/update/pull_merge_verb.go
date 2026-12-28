@@ -32,7 +32,7 @@ func pullMergeStep(w base.World, args []string, artifacts pullArtifacts) base.Re
 	if err := pullArm(r, pair, "merge", artifacts); err != nil {
 		return pullRefuse(w, "merge records", 2, err)
 	}
-	m, err := ApplyReadoptMerge(w, ApplyRequest{Dist: DistOpen(w, pair.dist), Base: pair.from, Theirs: pair.theirs}, rel)
+	m, err := ApplyReadoptMerge(w, ApplyRequest{Dist: pair.release(w), Base: pair.from, Theirs: pair.theirs}, rel)
 	for _, row := range m.Rows {
 		line, lineErr := ApplyRowLine(row)
 		if lineErr != nil {

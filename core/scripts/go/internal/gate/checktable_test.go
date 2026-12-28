@@ -33,7 +33,9 @@ func TestCheckTable(t *testing.T) {
 	res := CheckTable(w, nil)
 	var got []string
 	for _, f := range res.Findings {
-		got = append(got, f.Text)
+		if got = append(got, f.Text); f.Rule != CheckTableRule {
+			t.Errorf("the rule %q: %+v", f.Rule, f)
+		}
 	}
 	if res.Exit != 1 || !strings.Contains(strings.Join(got, "\n"), "gate retro: check 1c of the manifest has no row") ||
 		!strings.Contains(strings.Join(got, "\n"), "gate retro: row core-layer-immutability is no check the manifest names at retro") {

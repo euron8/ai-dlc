@@ -210,7 +210,9 @@ func remedy(actor, rel string) string {
 		if name == ProgramWait {
 			return "restore the bytes with Edit, then mark the file again, which re-seals it"
 		}
-		return "re-run " + name + ", which writes the file and seals it again (it never overwrites, so move the file aside first), or restore its bytes with Edit, which seals them again"
+		// The name in a row is no command. Nor is there one to give: the requirements verbs do not write a file anew,
+		// and a join does not run again once the document it assembled has moved.
+		return "restore its bytes with Edit, which seals them again"
 	}
 	return "restore the file with Write or Edit (which seals it again) or re-dispatch its writer, and never amend a join input through Bash"
 }

@@ -16,7 +16,8 @@ func ApplyAnsweredTimed(w base.World, a ApplyAsk, label string) (bool, error) {
 
 // applyAnsweredBy names what released the ask, for the row of the decision; "" when nothing did. A decision that
 // could not be checked is an error. The words are "timed decision <id>", with ": <verb>" after it for a row, and
-// "operator reply to <id>: <verb>" when the operator typed the answer before the time ran out.
+// "operator reply to <id>: <verb>" when the operator typed the answer, with a note before the colon where the lead had
+// acted on the decision before that reply.
 func applyAnsweredBy(w base.World, a ApplyAsk, label string) (string, error) {
 	by, _, err := applyTimedAnswer(w, a, label)
 	return by, err
@@ -52,6 +53,9 @@ func applyTimedAnswer(w base.World, a ApplyAsk, label string) (by, untaken strin
 			return "", "", nil
 		}
 		by = "operator reply to " + t.ID
+		if act := res.Values["before"]; act != "" {
+			by += " (a call that proceeds on it came before this reply, at " + act + ")"
+		}
 	case outcome == record.DecRefused:
 		return "", "", nil
 	default:

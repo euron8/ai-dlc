@@ -58982,3 +58982,213 @@ Provenance: batch 286, cluster REPOGAPS, by ai-dlc-db; id allocated by lead ai-d
 
 verify: sh grep -qF 'before any `git worktree prune`' .claude/rules/tool-hazards.md || exit 1; out="$(cd core/scripts/go && go test -count=1 -v -run '^TestTimedFactsID$' ./internal/steer 2>&1)" || exit 1; [ "$(printf '%s\n' "$out" | grep -c '^--- PASS: TestTimedFactsID ')" = 1 ]
 
+## BL-1435 — the checks on agents (dispatch, In-Flight row, roster poll, ended teammate, undelivered message), in Go
+
+**LANDED (v0.1482.0).** Batch 286, Go unit H2 (releases 0.1443.0 and 0.1460.0; item 8 in 0.1475.0). Every item is built. Closed by the operator's decision of 2026-12-28: the answers of the roster poll to malformed input, which the Limits below describe, are kept (BL-1539 item 2).
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/hooks/` (the `agent_*` files and `replaced_h2.go`), `core/scripts/go/internal/record/agent_defsnap*.go`, `core/scripts/go/internal/record/agent_step*.go`, `core/scripts/go/internal/checks/agent_seat_decide.go` and `core/scripts/go/internal/jointest/agent_join_test.go`.
+
+Goal, one done condition: every agent dispatch, roster call, ended teammate and undelivered message is judged or recorded by the checks inside `ai-dlc-hook`, and `ai-dlc-dispatch-guard.sh`, `ai-dlc-inflight-row.sh`, `ai-dlc-listagents-poll.sh`, `ai-dlc-subagent-probe.sh` and `ai-dlc-escalation-delivery.sh` are registered nowhere.
+
+Work list:
+
+1. BUILT. The roster poll (`listagents-poll`, before a `ListAgents` call). The call is refused when the nearest tool call before it is a `ListAgents` call too and nothing arrived between them. Something that arrived is a user record with no tool result in it, a queued command or a task status. A sibling ahead of the call in its own message counts; a call that a hook refused does not, by the opening `PreToolUse:` of its result, which harness 2.1.358 still writes. A teammate is judged on its own transcript. A transcript that cannot be read lets the call through; a line of it that is not a JSON object is left out and the rest is judged. What is on disk is judged first: only a call that would be refused waits for its own line, for `AI_DLC_LISTAGENTS_WAIT` seconds (0 to 10, default 1) and never past the row's deadline, and is then judged again.
+2. BUILT. The ended teammate (`subagent-probe`, when a teammate stops). One line per teammate in the stopped-teammate ledger: turns, peak context, compactions, model, effort, role, duration, definition, tool use id. Every figure is read from the teammate's own transcript; when that cannot be read, or a turn's usage in it cannot, there is no line, never the lead's figures and never a zero. Copies of requests are left out before the end of the transcript is measured. The role is the one the dispatch guard's ledger holds for the teammate's tool use id, then the one under the longest name its agent id holds, then the one its dispatch prompt names. The last message is written first, to a file of its own, so it is kept without a snapshot and without a transcript; over 65536 bytes it is cut between characters and says so. The check answers nothing on any path.
+3. BUILT. The undelivered message (`escalation-delivery`, after a `SendMessage` call). A response whose `success` is the boolean false gives one entry in the pipeline's flow log, through the log's one writer. An absent, null or text value gives none. The target and the harness's words are put on one line, so that no text in them opens a second entry. A log that cannot be written is told to the operator.
+4. BUILT. A session's copy of the agent definitions (`record.AgentDefSnapDir`, `AgentDefSnapRead`, `AgentDefSnapWrite`): the copy a session takes when it starts or resumes, pruned once it is more than seven days old, and the read of one role's definition from it. Unit H5 calls the write and item 6 the read.
+5. BUILT. The rows of what replaces the five scripts (`replaced_h2.go`): one for each, and one for the dispatch guard's `--hold-status` form, which nothing replaces; with a test. The built program is run through the hook entry file for each check, with its nearest quiet case.
+6. BUILT. The check on a dispatch (`dispatch-guard`, before an `Agent` or `Task` call, in a project that has the version stamp and role files). The first phase reads once and decides everything; the second carries that decision out and reads nothing. It refuses, before anything is launched and with no line in the dispatch ledger: a re-send of a dispatch that the limit on running agents refused, while no agent has ended or started since; the adjudicator of an implementation gate while an overridden spawn waiver of this sprint names no spawn, or while a dispatch recorded with an invented serial exception is neither waived nor repaired; an invented serial exception on a role that owes a shard line; an adversary whose brief names a shard directory the merge refuses; a role that would not be sent to its contract; the one cross reviewer whose brief leaves out a part; a reviewer, QA, adjudicator or closing writer that the gate's plan does not describe; a mark command the program would not take; a party seat whose row the join would refuse; a background dispatch by the lead that names no deliverable; and a prompt whose brief is there and cannot be read. It corrects, in the call's own input and touching nothing else in it: the model, to the role's configured key; the type, to the role's generated definition when that agrees with the settings, and then takes out the name and the model; the line that sends the teammate to its contract, when neither the prompt nor the definition this session loaded carries it; and the line that says an escalated role's copy of its base contract is current. A call with nothing to correct gets no answer. A dispatch that runs leaves one line in the dispatch ledger, written last. A part that could not be judged is named to the operator each time, and the dispatch then goes through as it does today.
+7. BUILT. The In-Flight row (`inflight-row`, after a dispatch by the lead and when a teammate stops, in a project whose step files say a hook writes the rows, outside an update of AI/DLC). After a dispatch it adds one row through `snapshot update`, with the time `round wait-dispatch-ts` gives (`round.WaitDispatchTime`, one of the callers BL-1417 item 9 waits for); a foreground call that left no file gets none. When the row cannot be written, the lead is told so in the call's feedback, that the dispatch ran and is not to be sent again, and the one command that writes the row. When a teammate stops and its file is there, its row is set to delivered; nothing is answered on that event, on any path. The wait for the snapshot's lock is the smaller of 45 seconds (or what `AI_DLC_SNAPSHOT_LOCK_TENTHS` sets) and the time the row has left less two seconds.
+8. BUILT by BL-1478 (0.1475.0): the hook cutover; the settings register `ai-dlc-hook`, and the five scripts and their fixtures are deleted.
+9. BUILT with unit C5 (BL-1423): the built program's dispatch hook writes the In-Flight row through the real budget check, and the join test holds that exactly that row goes into the snapshot.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). Where the Go was found to differ from the scripts, by a test or by the comparisons run at authoring and in review under the C and a UTF-8 locale: a transcript that holds a NUL is judged with that line left out, where the script stopped judging when the NUL stood near the start; a last message with half a surrogate pair is kept, with a replacement character, where the script lost it, and so is the entry for an undelivered message whose response holds one; an agent id with a line end or a letter outside ASCII names no file for a last message; a snapshot with bytes that are not UTF-8 still gives its sprint; a damaged line in the dispatch ledger no longer hides the other lines; the ended teammate's line needs no readable transcript of the lead; the entry for an undelivered message has no blank at either end of the harness's words, an empty message reads as none, and a recipient is on one line with runs of blanks as one blank. For the ended teammate, both kinds of request copy (`api-request-blob` and `api-request-shape`) are left out, at the start of the transcript as at its end, where the script left out the first kind and only at the end: a large copy no longer hides the role, the start time or a turn. A transcript line that is JSON but neither an object nor null is left out, and an assistant's line whose message is a text counts as a turn with no figures, where the script wrote no line for that teammate. A usage figure with a fraction is cut to a whole number and one that is `false` gives no line, where the script wrote none and read zero. A session's copy of the definitions is pruned at seven days, where the script's rounding kept it up to a day longer. The roster poll reads a line with the first half of a surrogate pair and no second, where the script lost it, so a prompt or a call on such a line counts as what came between and the roster call after it goes through. On input the harness is not known to write, the poll can answer either way against the script: an id written with a blank after the colon or with an escaped character, a number written as `NaN` or with a leading zero, a byte-order mark, a control character in a tool's name or in a payload field, a number as a call's id in the transcript, a list as an id in the payload, half a surrogate pair in the payload's id, a byte that is not UTF-8 on the line that holds the call's id, an object as an assistant's content. Both, the half pair and the input of these kinds, are kept by the operator's decision of 2026-12-28. On input the harness is not known to write, the ended teammate's line can differ in its role, definition, tool use id, model, version or duration, or be written where the script wrote none: a number where a text belongs, an object as the prompt's content, an empty `customAgentType`, a tool use id with a line end, a meta file of two objects, a usage list with an element that is no object. The four size settings of the old scripts (`AI_DLC_PROBE_TAIL_BYTES`, `AI_DLC_PROBE_HEAD_BYTES`, `AI_DLC_PROBE_FINAL_CAP_BYTES`, `AI_DLC_CAP_TAIL_BYTES`) have no place here: three are constants at their old defaults, and the fourth is a constant of item 6 at its old default. As before, a run whose turns fill more than the last 1 MiB of its transcript is counted from that end only. No failed message and no roster call was recorded from a session: the tests build those payloads from the fields the scripts read.
+
+Limits of items 6 and 7, found by the tests and by comparisons with the two scripts under the C and a UTF-8 locale. No cell was let through by the Go and refused by the script. A dispatch whose one ledger line is damaged, or holds a time that is none, gets no In-Flight row, and the lead is told each time, where the script writes a row: a line without its closing brace, text after the object, a byte-order mark, a byte that is not UTF-8 (the script writes a row under the C locale only), two `ts` keys, 30 February, a date before 1970, text after the `Z`; the ledger's own writer makes no such line. Until the lead runs the command it is given, the check that calls a teammate late has no row to read for that dispatch. Refused or judged by the Go alone: a prompt whose brief cannot be read; a gate plan that holds a NUL, whose last line has no line end or whose manifest line is empty; a snapshot that holds a NUL or a byte that is not UTF-8 is judged as one in a gate, and a gate step that only one of the two locales reads, because of a space the other does not know, is the step (the script refuses under one of the two locales only, the Go under both). Said by the Go where the script said nothing: every part that could not be judged, a party seat whose brief could not be added to its prompt among them. Different in the row or the correction only: a brief's own words are cut at the end of a character; an object or a list given where a text belongs is recorded on one line; a number past 64 bits is kept as written; settings followed by other text still pin the role by their first value; a definition with a NUL on a line of its front matter is no carrier, so the contract line goes into the prompt; a model pin that is a number or an object pins nothing and is named to the operator, and `check spawn-ledger` refuses such settings. The command the lead is given for a row that was not written is one the shell reads as a whole when the path holds an apostrophe. In the In-Flight row a path with a control character is written in quotes and an agent id with a letter outside ASCII is left out. The check of a gate's check 26 reads the last verdict recorded, where the script took any pass. The script does not end on a cross line that claims a number of parts past any count (`cross/99999999999999999999`); the Go refuses it. A `Brief:` path with a slash behind it is read as the file, by a line of this unit that is not needed once `record.BriefExpand` does so. Not run in the review of 0.1443.0: the mutant without the plain-file test in agentDefSnapFile, and any without the poll's step limit.
+
+Step: n/a
+
+Provenance: batch 286, Go unit H2, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1515 — the shell update engine refuses a released Delete once the file is gone
+
+Filed upstream as PC-S327-APPLY-ASK-GUARD-RUNS-BEFORE-MAP-CONSUMER-LOADS.
+
+`core/skills/ai-dlc-update/reconcile/apply.sh` reads the answers to a pull's questions with `ra_recorded` in two places before it writes: the check of the ask ledger (every apply and every `--finish`) and `pr_conflict_guard` (driver runs). For a Delete that a timed decision released, `ra_recorded` asks git whether the file can be given back, and turns a core path into the project's path only when `map_consumer` is defined. That function was loaded after both places. So a released Delete of a core file was refused with `ASK-UNANSWERED`, exit 3 from the ledger check and exit 1 from the guard, whether the file was gone, gone and committed, or still there unchanged. `pull.sh` loads the map first and took the same decision. A question whose row still renders is pending at the guard and is not looked up there, so putting the file back hid the defect on that route.
+
+The Go updater has no such order: `ApplyAsk.place` calls the compiled `base.MapToInstalled`. It needed no change.
+
+Goal, one done condition: `apply.sh` takes a released Delete of a core file that git can give back, at the ledger check and at the guard, and still refuses one that git cannot give back. What counts is what git can say of the file as `apply.sh` finds it: an edit that was never committed is not seen once the file is gone (Limits).
+
+Work list:
+
+1. BUILT. A released Delete of a dropped file outside `fixtures/`, `ci-templates/` and `git-hooks/` is taken when the file is gone, gone and committed, or unchanged. The map, and the refusal when it cannot be loaded, stand before the ledger check. That refusal has the text and exit 1 it had, and now comes before an open question's exit 3 and before the union gate's rows and refusals. Only a dropped file's path is mapped; a `classify-conflict`, `blend` or `conflict-hunk` row holds the project's own path. The ledger's row is looked up at the installed place, not at a project file that has core's name, with or without `core/`. Refused: a file that stands edited since HEAD, and one replaced by a link to nothing.
+2. BUILT. The same under `fixtures/`, `ci-templates/` and `git-hooks/`, for a row of the approved report that begins with `UPSTREAM-DELETED+consumer-modified`. An older layout kept these three under `.claude/`, and the row says at which place its file stood: `preclassify.sh` writes `UPSTREAM-DELETED` only of a file that it read at today's place, and `ORPHANED-` of one at the older place. The guard and `pl_print_asks` hand the row's text to `ra_recorded`; a row that does not begin so is refused under the three directories. The case that was filed is one of these.
+3. BUILT. One function in `apply.sh`, `ra_row_at`, says at which path a row of the pull's ask ledger is judged, and `pull.sh` loads it. Before, `pull.sh` read a row's path as it stood, so where a dropped file's core path is also the name of a file of the project's own it looked at that file and could print no question where `apply.sh` refused the row.
+4. BUILT. `TestApplyAnsweredTimed` has rows for a dropped file named as core does, with and without the leading `core/`: gone, gone and committed, edited, never there. The Go passed them before the change.
+5. BUILT. The same under the three directories for a row of the pull's ask ledger. `pull.sh` writes one for each deletion that `apply.sh` holds back. For a file at today's place there, the row now holds that place (`tests/fixtures/`, `.github/workflows/`, `.githooks/`), as the row of a file at an older place holds the one under `.claude/` since BL-1531, and it is judged at the path it holds. The question goes on naming the file as core does, and its digest is the same, so an answered question is not asked again. The Go updater reads such a row at the same path (`TestLedgerRowOfAPlaceIsJudgedThere`). A row that holds core's name can be one that an earlier engine wrote of either file, and stays refused (Limits). A version that guessed the place of such a row was built and reviewed (branch `286-applyguard-wide`, commit 29ff160a2, not merged). What it showed:
+   - Asking git about today's place takes the Delete of a file at the old place that was never committed, because the file of that name at today's place is committed.
+   - A rule "the release still ships the file, so it stood at the old place" that asks the run's release takes the Delete of an edited file, because a row outlives a move to a newer release. The rule has to read the release stored in the row, and to refuse when that release cannot be read. Rows that `pull.sh` wrote from 0.1191.0 until 0.1361.0 store no release, and an unanswered row stays in the ledger across pulls.
+   - Two cases stay unseen, because nothing left in the project says which place the row meant: a file at an old place that was never committed, is gone, and was not shipped by the row's release; and a file at today's place that was never committed and is gone, while git holds one at the old place. In the first, taking the row changed no file of the project; the second was not measured.
+   - Of the 1660 files under `core/` that 0.1475.0 deleted, 1530 are fixtures. A question arises only for a file that the project changed or that could not be shown to be upstream's copy; how many those are is not measured.
+
+Where the fix reaches. Since 0.1475.0 the skill's text calls the Go program, so a project at 0.1475.0 or later does not run this file. A project on an older release runs it in two cases:
+
+- Its self-update was deferred. Its first `pull.sh apply` is the installed copy, which still has the defect, with or without `--carried-machinery-slice`. That apply puts the new `apply.sh` in place, unless the project edited its copy. The later `pull.sh finish` then runs the new ledger check, and a second `pull.sh apply` runs the new ledger check and the new guard.
+- Its self-update landed but left out `SKILL.md`, because the project had edited that file. The old text goes on calling the shell engine, whose files are the new ones from the first apply on. By reading, not run.
+
+A project that keeps its own edited `apply.sh` gets the new `pull.sh` beside it. Until that copy has this release's `ra_row_at`, `pull.sh` refuses every command, and says that this release's `apply.sh` has to be merged into it first.
+
+A first apply that the old copy refuses is not helped: there the row is answered with AskUserQuestion, or its entry is an irreversible one.
+
+Limits:
+
+- What was never committed is not seen in three states, and the row is taken: a file committed, edited without a commit, and then deleted; one written anew after its deletion was committed, and then deleted; and one that stands edited but is marked skip-worktree in the index. `pull.sh` takes them too. In the first two the last content is lost with the file. Neither engine deletes such a dropped file itself: `git rm` without `-f` refuses it. Whoever acts on the released Delete does. The Go finish says to move the file out of the project; the shell engine does not. A refusal after the file is gone would save nothing.
+- A ledger row that holds core's name under the three directories needs an AskUserQuestion answer: a reversible Delete never releases it. An engine before this change wrote such rows, and so does the Go updater for a file at today's place, which matters only to a project that goes back to the shell engine in the middle of a pull. An open row of that kind keeps its form, because the new row would have the same digest. `pull.sh` prints the same name for both kinds of row, so its question does not say which kind it is: one that is asked again after a released reversible Delete needs AskUserQuestion.
+- The questions of `apply.sh` that `pull.sh` passes on name the file as core does. No test holds those two lines (`pl_ask_name` after the apply and after the finish). The one after the finish was run by hand, on a finished pull with an open row that names `tests/fixtures/`.
+- A report row of a file at an older place under `.claude/` (every `ORPHANED-` row) needs an AskUserQuestion answer: a reversible Delete never releases it. A row of the ask ledger that names that place is released (BL-1531). A `classify-conflict` or `blend` row of such a file still names today's place and is judged there, as before.
+
+Step: n/a
+
+Provenance: batch 286, cluster APPLYGUARD, by ai-dlc-e5 and its successor after a restart; id allocated by lead ai-dlc-manager.
+
+verify: manual (`TestApplyShellEngineMapsBeforeItReadsAnswers`, `TestApplyAnsweredTimed`, `TestPullShellEngineAsksAtThePlace`, `TestPullShellEngineNotesTheAsked` and `TestLedgerRowOfAPlaceIsJudgedThere` hold what is built)
+**PARTIAL (v0.1477.0).** Batch 286, cluster APPLYGUARD. Items 1 and 4 are built; items 2 and 3 are open.
+**PARTIAL (v0.1479.0).** Batch 286, cluster APPLYGUARD, second member. Item 2 is built; items 3 and 5 are open.
+**LANDED (v0.1482.0).** Batch 286, cluster APPLYGUARD, third member. Items 1 and 4 shipped in 0.1477.0, item 2 in 0.1479.0, items 3 and 5 in this release. What the engine still refuses or does not see is under Limits.
+
+## BL-1539 — entries of the Go conversion whose work is done are closed
+
+**LANDED (v0.1482.0).** Batch 286, cluster CLOSERS (first release 0.1480.0) and its second release. Items 1 to 4 are done. What item 3 found in the reader of a timed decision is BL-1542, which is open.
+
+Filed 2026-12-28 (batch 286), from a reading by ai-dlc-96 that named 15 entries as done or nearly done. Each was read again, and its numbered items and its done condition were compared with the tree at 4a06cc961: the old programs were looked for among the tracked files and in the shipped files, and the verbs in what `ai-dlc verbs` prints. That their tests pass rests on the push gate, which runs them.
+
+Goal, one done condition: each of the 15 entries is closed, or names the one item that keeps it open and the entry that carries it; and what a closed entry's Limits left to do is settled here.
+
+Work list:
+
+1. BUILT. Closed: BL-1413, BL-1416, BL-1418, BL-1427, BL-1428, BL-1429, BL-1430, BL-1432, BL-1434, BL-1436, BL-1437, BL-1438, BL-1442. Two of them had been held back by a doubt that did not stand. BL-1428: no shipped text starts five of its look verbs, and the skill, role and rule text named none of those forms of the script either. BL-1429: its ninth program is `gen-architecture-index.js`, which a search for `.sh` files does not find. BL-1417 stays open for one call in a script kept for the shell update engine (its item 10); BL-1478 item 8 carries it.
+2. DONE. BL-1435 is closed. All its items were built; its Limits held a provisional ruling on the answers of the roster poll to a transcript line with half a surrogate pair and to input the harness is not known to write. The operator decided on 2026-12-28 to keep those answers.
+3. BUILT, from BL-1436: `remedPlain` (`core/scripts/go/internal/hooks/remed_cite.go`) stays, and its comment says why. The reader of a timed decision was asked without it on 33 states of the files, 30 of them damaged, and `core/scripts/timed-decision.sh` was asked the same under the C locale and under UTF-8: both released and held in the same states. In two of them that shared answer is wrong, and the guard alone holds: an operator's reply whose tag has a NUL before the id is not seen, and neither is a Reversed line that starts with a NUL. The half for a file that cannot be read stays too: both programs hold on a file that may not be opened, and both release when a directory stands where the archive was. `TestRemedTimedByTheRealReader` has each of the three beside its nearest passing neighbour, and is red without the guard.
+4. BUILT, from BL-1442. Both lists were made. Claimed and not reported by a Go program: `GM3` alone, of 57 clauses. `gate check-table` makes the comparisons of that rule, less the ones on the form of a file: the table is compiled now, and Go tests hold its form. It gave its findings its own name for a rule; it now gives `GM3`. `TestClauseCodesAreEmitted` (package `jointest`) holds that each clause whose program a verb replaced has its code in what the Go packages in that program's place hand on; before the change it was red on `GM3` alone. Reported and claimed by no clause: twelve names, counted over the rules of `check layer-entries` and `check gate-manifest` and over the statuses of the layer and core drift reports. Two mean that nothing was found (`EXTENSION-OK`, `OVERRIDE-OK`), seven are the statuses of the core drift report, which is on changes of core files and which the contract does not name (`CORE-AT-THEIRS`, `CORE-AT-SELF-UPDATE`, `CORE-TEMPLATE-SUBSTITUTED`, `CORE-MACHINERY-CARRIED`, `HARD-CORE-BEHIND`, `HARD-CORE-DRIFT-ABSORBED`, `HARD-UNREGISTERED-CORE-DRIFT`), and three are findings on the gate manifest: `manifest-orphan`, which a project's extension can cause, `manifest-missing`, which a project's override can cause, and `CARRY-BIND`, which compares two files of core. Whether the contract should claim the first two is for BL-1478 item 8, since the contract stays byte for byte until then. No check looks that way, by the lead's ruling.
+
+Limits: `TestClauseCodesAreEmitted` reads the source. It finds a code that is an argument, a value, a return or an assignment, and none in a comment, a comparison or a constant that nothing uses; it does not run the rule. `HARD-OVERRIDE-DRIFT-SECTION` and `OVERRIDE-DRIFT-FILE` are handed only to the call that picks the worst of an entry's statuses, so a lost row with one of them is for that rule's own tests.
+
+Step: n/a
+
+Provenance: batch 286, cluster CLOSERS; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1530 — an update's row for a decision does not say that the lead acted before the reply
+
+**LANDED (v0.1482.0).** Batch 286, cluster UPDATEGAPS.
+
+**DEFECT.** Filed 2026-12-28 (batch 286). Owner: `core/scripts/go/internal/record/dec_verify.go`, `core/scripts/go/internal/update/apply_answers.go`, `core/skills/ai-dlc-update/reconcile/apply.sh`.
+
+Since 0.1477.0 a reply typed inside the window of a timed decision answers it at once. When a call that proceeds on the decision came before that reply, `decision verify` prints `ACT-BEFORE-REPLY`, and the update did not read it: its decisions row said only that the operator had replied. A reader of the pull request could not tell that the act came first.
+
+Goal, one done condition: the row, and the table in the pull request's body, say that the act came first and when, in both engines.
+
+Work list:
+
+1. DONE. `decision verify` hands the time of the act to its caller, and the Go updater writes it into the row before the answer.
+2. DONE. The shell engine reads the same line and writes the same words.
+3. DONE. The table in the pull request's body shows the row whole, in both engines: the tests of items 1 and 2 follow the row into it.
+
+Step: n/a
+
+Provenance: batch 286, cluster UPDATEGAPS, by ai-dlc-55; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestApplyAnsweredAfterAnAct|TestApplyShellEngineAnsweredAfterAnAct)$' ./internal/update 2>&1)"; for t in ApplyAnsweredAfterAnAct ApplyShellEngineAnsweredAfterAnAct; do case "$o" in *"--- PASS: Test$t ("*) ;; *) exit 1 ;; esac; done
+
+## BL-1531 — the shell update engine judges a file at an older layout's place by the file at today's place
+
+**LANDED (v0.1482.0).** Batch 286, cluster UPDATEGAPS.
+
+**DEFECT.** Filed 2026-12-28 (batch 286). Owner: `core/skills/ai-dlc-update/reconcile/pull.sh`, `core/skills/ai-dlc-update/reconcile/apply.sh`.
+
+An older layout kept `fixtures/`, `ci-templates/` and `git-hooks/` under `.claude/`. When the shell engine could not remove a dropped file there by itself, it asked about it under core's name, and took the digest, the committed content and the answer from the file of that name at today's place. The Go updater asks about the file where it stands and never had this defect. Besides, `WORK classify` named a file without `core/` in both engines, and a report block copied from it was keyed on a path that the project does not have.
+
+Goal, one done condition: a question to delete a file is about the file at the place that `apply.sh` judged, and a `WORK classify` row names the core path.
+
+Work list:
+
+1. DONE. `apply.sh` prints the file's place as the fifth column of its deletion row. `pull.sh` takes the digest, the content and the answer from there. A file at an older place is named by that place in the question and in the ask ledger, as the Go updater names it, so an answer about it never names the file at today's place.
+2. DONE. The readers of that ledger take a row that begins with `.claude/` as the place itself: a timed Delete of such a file counts when git can give the file back, and is refused when the file is edited or was never committed. BL-1515 item 5 stays open for rows that carry only the name in core.
+3. DONE. `WORK classify` prints `core/<path>` in both engines.
+4. DONE elsewhere. The comment above `ra_recorded` in `apply.sh` was changed with BL-1515, in 0.1479.0. The two refusals and the comment that spoke of an older place are corrected here.
+
+Known effect: a pull that a project's older shell engine began can ask once more about a file at an older place, because the first digest was tied to the other file. A first question that is still open must be answered too; it is about the file at today's place. `TestPullShellEngineAsksOnceMore` holds that a question about a file at today's place is not repeated.
+
+Limits, unchanged by this release: a file at an older place whose name holds a tab or a line end is split before `apply.sh` judges it. With a tab it is not asked about: the apply prints a `DECIDE unhandled-bucket` row with the cut name (run). With a line end the engine sees two other names (by reading).
+
+Step: n/a
+
+Provenance: batch 286, cluster UPDATEGAPS, by ai-dlc-55; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestPullShellEngineAsksAtThePlace|TestPullShellEngineAsksWhole|TestPullShellEngineAsksOnceMore|TestPullShellEngineClassifyRow|TestApplyShellEngineMapsBeforeItReadsAnswers)$' ./internal/update 2>&1)"; for t in PullShellEngineAsksAtThePlace PullShellEngineAsksWhole PullShellEngineAsksOnceMore PullShellEngineClassifyRow ApplyShellEngineMapsBeforeItReadsAnswers; do case "$o" in *"--- PASS: Test$t ("*) ;; *) exit 1 ;; esac; done
+
+## BL-1532 — a handoff offers to go on without the push where that is then refused
+
+**LANDED (v0.1482.0).** Batch 286, cluster UPDATEGAPS.
+
+**DEFECT.** Filed 2026-12-28 (batch 286). Owner: `core/scripts/go/internal/state/session_blocked.go`, `core/scripts/go/internal/hooks/life_continue_handoff_text_decide.go`, `core/skills/ai-dlc/steps/handoff.md`.
+
+When `session handoff-blocked` could not read whether the commit below HEAD was refused by the pre-push hook, it still named `handoff-finish --unpublished`, which refuses for the same reason. The text that stops a handoff did not cover a refused commit directly below the handoff's own.
+
+Goal, one done condition: `--unpublished` is offered only where it is accepted, and what a stopped remedy of the old shell script left can be finished without loss.
+
+Work list:
+
+1. DONE. Where it cannot be told whether the commit below HEAD was refused, the verb names what to repair and the push to run again, and not `--unpublished`. `session handoff-finish` without a reason lists that way on only where it would take it.
+2. DONE. The text that stops a handoff, and step 3 of the handoff, cover the refused commit directly below, and allow `--unpublished` only where the verb prints that command. `TestLifeGuardHolds` holds the first text.
+3. DONE, by one run and no change. BL-1426 item 13: a remedy that the shell began and did not finish. `handoff-run.sh` of 1dd57ad74 ran in a small project with that release's scripts and two misplaced files, and TERM stopped it at five points: after the first move, after the second and after the index update with HEAD at the refused commit, and after the first move and after the index update with the handoff's commit on top. Its marker stood each time. `session handoff-blocked` then moved no file. Read against the refused commit afterwards, with git's status of all 312 tracked files and of every other one, nothing differed but the two files' places, the handoff's own log and the pause flag; the two files' contents were equal before the stop, after it and after the verb. It named the marker, the commit and the log, and where a commit stood on top it put HEAD back with that commit's changes staged. Three of the five were finished by hand as the message says: `git status` names each moved file, and with the files moved back and the marker removed the verb applied the remedy, one copy of each file. Not tried: a stop inside a single move, and a file changed by hand between the stop and the verb.
+
+Step: n/a
+
+Provenance: batch 286, cluster UPDATEGAPS, by ai-dlc-55; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestSessionRefusedBelowNoMarker|TestLifeGuardHolds)$' ./internal/state ./internal/hooks 2>&1)"; for t in SessionRefusedBelowNoMarker LifeGuardHolds; do case "$o" in *"--- PASS: Test$t ("*) ;; *) exit 1 ;; esac; done
+
+## BL-1538 — a test of commands on a terminal turns red because the computer is busy
+
+**LANDED (v0.1482.0).** Batch 286, cluster PTYTEST. Every item is built; what is left over is under Limits, by the operator's decision.
+
+**DEFECT.** Filed 2026-12-28 (batch 286), from a whole-module run beside other runs on the computer: `TestTerminalNotLent/interrupt_key` failed with `errno -6` before it checked anything. The run and the review of that fix found items 2 and 3. Owner: `core/scripts/go/internal/base/terminal_darwin_test.go`, and the child program it shares with `TestGroupSignals` in `group_signals_test.go`.
+
+Goal, one done condition: no verdict of `TestTerminalNotLent` moves with load, but for what Limits names (operator's decision).
+
+Work list:
+
+1. DONE. Opening the terminal. `pseudoTerminal` opened `/dev/ptmx` from many subtests at once. The kernel picks a free terminal number and only then takes it, so opens at the same moment pick the same one. All but one of them look again, ten times at most and with waits of 400 ms in all; then the open gives -6, a code that the kernel keeps for itself (EREDRIVEOPEN). The helper now holds a lock (`flock`) on the directory `/dev` for that one open, so one test process of the computer makes it at a time. Nothing is tried again and no fewer subtests run at once. A lock inside the process is not enough: with it, in six processes side by side, 1 open of 1,200 still failed. The kernel drops the lock when its holder dies. Each failure of the helper names its call.
+2. DONE. The row "interrupt key, caught". Its shell traps the key, says that it is ready, and then waited in `read`. bash 3.2 that gets the key just before the `read` begins only notes it and sleeps in the `read`, so the row hung until its one-minute end. One run of the package was red that way, with item 1 in it; item 1 may make this more frequent, for the waits in the kernel had spread the subtests, so they ship together. The shell now waits in a loop of its own commands, as a row of `TestTerminal` already did, and its trap runs between two of them.
+3. DONE. The four rows that signal the program while its command runs on: "TERM to the program, told", "TERM to the program, outlasted", "INT to the program, outlasted" and "HUP to the program, not outlasted". Their shell slept one second and ended, so a signal later than that came after the command. It now ends a second after it was told (the first and the last), or a second after the program is stopping (the other two): the child program writes a file then. The second is for the fault that the row is there for: a program that does not wait for its command, or a TERM that should not come. It cannot turn a right program red; on a busy computer such a fault may be missed. No red of these rows is on record.
+4. DONE. The child program gives its watcher an hour to answer, not the 30 seconds that ship. A row's own minute ends it before that.
+
+Measured by hand on this computer, none of it a committed test:
+
+- A small program, six processes, 40 opens at once in each, five rounds: 20 of 1,200 failed with no lock, and none of 2,400 with the lock on `/dev`. The helper itself, six processes, 40 subtests in each, of which Go runs at most 30 at once here, five rounds: 1 of 1,200 without its lock line, `open /dev/ptmx: errno -6`, and none of 1,200 with it.
+- With the lock held by another process, the helper without its lock line opened a terminal in 3 ms; the helper waited, and went on when the holder was ended with TERM.
+- One shell at a time, INT sent up to 1 ms after it was ready: 3 of 1,506 hung in the `read` with the trap, none of 6,000 in the loop. Control: none of 800 hung in the `read` without a trap.
+- The signal sent 1.5 seconds after the shell was ready: the four rows of item 3 are green, and red with their old scripts. With the file of the child program never written, "TERM to the program, outlasted" is red after its minute. With a program that does not wait for a command it told to end, "TERM to the program, told" and "HUP to the program, not outlasted" are red at once.
+
+Limits:
+
+- Owned by BL-1526, item 5: each row is ended after one minute (`time.AfterFunc(time.Minute` in `TestTerminalNotLent`), so a row that is only slow would be red, with `exit -1`, as one that hangs is. No red of a slow row is on record. The list in BL-1526 is not complete; the session that builds it was given the file and line.
+- Never observed, by reading: the lock does not cover a close, so a terminal that closes while another opens can spoil the new one. Tried: a program that opened under the lock and closed without it, 12 at once for seven seconds, met neither form below in 62,159 opens; the second form needs the kernel's table full, which was not tried. A red of the first form reads `panic: test timed out after 10m0s`, with a goroutine in `syscall.Syscall` called from `pseudoTerminal`: the new terminal has no name to grant, and by the source the kernel then has the request TIOCPTYGRANT made again without end. A red of the second reads `open /dev/ptmx: device not configured`.
+- Never observed, by reading: the kernel gives a key to the processes of a group one after the other. If it is held up between two of them, the command can end before the program or its watcher has the key. Tried: nothing that forces it. A red of it is in a row that types a key, and shows the command's own answer: `heard "130 \"\""; want 130, ""` in "interrupt key", `heard "131 \"\""; want 131, ""` in "quit key", `heard "7 \"\""; want 130, ""` in "interrupt key, caught, and told too" and "interrupt key, caught, apart", and `exit 130` with `want 0, "7 \"\""` in "interrupt key, caught".
+- Never observed, by reading: a test process that is stopped, not ended, inside the open holds up every other one until it goes on. Tried: a holder that kept the lock, for which the helper waited, and one ended with TERM, after which it went on; not one that was stopped. A red of it reads `panic: test timed out after 10m0s`, with a goroutine in `syscall.Flock` called from `pseudoTerminal`.
+- The lock orders only programs that take it. A test run of an older tree does not, and can still make an open fail. Nor does a terminal window that a person opens, but one such open costs one look of the ten.
+- The kernel's part was read in Apple's published source, whose newest tag is 12377; this computer runs 13432. For this computer the evidence is the runs above.
+
+A red with a failure text of the three Limits marked "Never observed" reopens the work; an `exit -1` after a minute that is no hang goes to BL-1526.
+
+Step: n/a
+
+Provenance: batch 286, cluster PTYTEST, by ai-dlc-2c; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go/internal/base && awk '/^\t(err = )?syscall\.Flock\(turn, syscall\.LOCK_UN\)/ { u = NR } /^\t\terr = syscall\.Flock\(turn, syscall\.LOCK_EX\)$/ { l = NR } /^\tturn, err := syscall\.Open\("\/dev", / { d = NR } /^[^\/]*Open(File)?\("\/dev\/ptmx"/ { n++; o = NR } /^\t\t\{name: "interrupt key, caught", .*INT; : > "\$1\/ready"; while :; do :; done`/ { c++ } /^\t\t(noted|spared) .*; until \[ -e "\$1\/(told|stopping)" \]; do :; done; / { w++ } END { exit !(d && d < l && l < o && o < u && n == 1 && c == 1 && w == 2) }' terminal_darwin_test.go && out="$(cd ../.. && go test -count=1 -v -run '^TestTerminalNotLent$' ./internal/base 2>&1)" && [ "$(printf '%s\n' "$out" | grep -cE '^    --- PASS: TestTerminalNotLent/(interrupt_key(,_caught)?|(TERM|INT|HUP)_to_the_program,_(told|outlasted|not_outlasted)) ')" = 6 ]
+

@@ -19,6 +19,74 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1482.0] - 2026-12-28
+
+### The update tells you when the lead acted before you replied, and asks about the file that is really there (BL-1530, BL-1531)
+
+- When you type a reply to a timed decision of an update after the lead had already acted on it, the update's row for that decision says so and gives the time of the act. Before, the row read as if your reply had come first. This holds for the Go updater and for the shell update engine.
+- `WORK classify` rows name a file by its core path (`core/...`), in both. A session that copied the shorter name into the report got a question tied to a path that the project does not have.
+- In the shell update engine, a question whether to delete a file at a place of an older layout (`.claude/fixtures/`, `.claude/ci-templates/` or `.claude/git-hooks/`) is now about that file. Before, it was judged by the file of the same name at today's place. The Go updater never had this defect.
+- You can be asked once more about such a file. This happens only when the shell engine of an earlier release had already asked about the file and this release's engine carries the same update on: in a project on a release before 0.1475.0, or in one that edited `SKILL.md` and so still calls the shell engine. The first question was tied to the other file, so its answer is not taken for this one. If the first question is still open, answer it too: it is about the file at today's place. A question about a file at today's place is not repeated.
+- A question about a file at such an older place names it by that place. A timed Delete of it counts when git can give the file back.
+
+### A handoff offers to go on without the push only where that is accepted (BL-1532)
+
+- When it cannot be told whether the commit below HEAD was refused by the pre-push hook, `ai-dlc session handoff-blocked` names what could not be read and the push to run again. Before, it also named `handoff-finish --unpublished`, which then refused.
+- `ai-dlc session handoff-finish`, run before the push has landed, lists `--unpublished` among the ways on only where it would accept it.
+- The message that stops a handoff now also covers a refused commit directly below the handoff's own, and it allows `--unpublished` only where `handoff-blocked` prints that command.
+
+### The shell update engine takes a released Delete of a held-back fixture, workflow template or git hook (BL-1515)
+
+- When a pull holds back the deletion of a dropped file that stands in `tests/fixtures/`, `.github/workflows/` or `.githooks/`, its list of open questions now records the file by that place. A Delete that a timed decision released then counts when git can give the file back. Before, the next apply and the finish refused it with `ASK-UNANSWERED`, and only AskUserQuestion cleared it.
+- The shell engine's question goes on naming the file as before, and a question that is answered is not asked again.
+- `pull.sh` refuses to run beside an edited `apply.sh` that does not have this release's function `ra_row_at` yet, and says to merge this release's `apply.sh` into it first.
+- A question that an earlier engine recorded for these directories still needs an AskUserQuestion answer: its row does not say which of two places it means.
+- `pull.sh` and `apply.sh` now read such a row in one way. Where the project has a file of its own under the dropped file's name in core, `pull.sh` could print no question for a row that `apply.sh` refused.
+
+### An update asks git the same question fewer times (BL-1526)
+
+- One apply of a small release starts 80 commands where it started 130, and one finish 27 where it started 40. What the steps of an update print and write is the same, but for one case: when the first question about the project's git directory fails and the next one does not, a step goes on where it refused.
+- A `GIT_DIR` that is not the project's is refused by the same commands, in the same words.
+- The effect on the time is not measured yet.
+
+### Three ways in which a busy computer could turn a test of commands on a terminal red are gone (BL-1538)
+
+- Only tests of the Go programs change; no program behaves differently. It matters to you only if you run `go test` in `scripts/ai-dlc/go`.
+- `TestTerminalNotLent` failed with `errno -6` when many tests opened a terminal at the same moment, in one run or in several side by side. The tests now open terminals one at a time across the computer. A run of an older version beside a new one can still cause it.
+- Its row "interrupt key, caught" could hang for a minute and fail, when the key came just before the shell began to read. The shell now waits in a way that cannot miss the key.
+- Four rows could fail when a signal took more than a second to arrive. They now wait for the signal itself. Not covered: a row that takes more than a minute fails, and so could three rarer cases that nobody has seen; the backlog entry names them.
+
+### A finding on the gate table carries its rule's code again (BL-1539)
+
+- `gate check-table` reports a disagreement between the gate table, the manifest and the enforcement map as `GM3`, the code that clause LC-E21 of the layer contract gives it. It had the name of the command there. What it compares, and its exit codes, are as before.
+- A test holds that each clause of the contract whose program a command replaced has its code in the Go programs. It reads the source and does not run the rule.
+- The guard on the lead's edits while a gate is failing answers as before. It lifts nothing on a timed decision while a file it is judged from holds a NUL or cannot be read, and tests now show why: the reader of a decision misses an operator's reply, and the line that says the decision was reversed, when a NUL stands before the part it looks for.
+
+### Two backlog entries of the Go conversion are closed (BL-1435, BL-1539)
+
+- The operator decided to keep the answers of the roster poll to malformed input. Nothing changes in what it does.
+- Filed and not built: a timed decision can be released although the operator answered "stop", or although it was reversed, when a damaged file holds a NUL at one place in that line (BL-1542).
+
+### A joined repair record, and the refusal when it was changed by hand, no longer name a deleted script (BL-1533, in part)
+
+- The line under the title of a repair record that `scripts/ai-dlc/go/ai-dlc round join` writes says "Joined by `round join`". It named a script that 0.1475.0 deleted. Records you already have keep their line, and no check takes anything from it.
+- When a joined repair record or a requirements file was changed other than with Write or Edit, the refusal tells you to restore its bytes with Edit. It told you to re-run a script that is not there.
+
+### A command can no longer reach a protected story file by going to its directory first or by a pattern for its directory's name (BL-1529, PARTIAL)
+
+- A `ctx_batch` command that writes the path of a story is now refused in these spellings too: after `cd` or `pushd`, with the `-C` of `git`, `make`, `tar` and `env`, with a wildcard, a quote, a brace list or a variable that the command sets in any step, and with a bare `*` for the file. This holds where the stories lie as shipped and where your `sprint-status.json` schema declares them. The refusal names the file from the project root.
+- Commands that you may meet as newly refused:
+  - After a `cd` into the stories: `ls *.md`, `cat *`, and `git commit -m 'fix a.md'`. With the whole path the first and the last were refused before.
+  - `cat _bmad-output/planning-artifacts/s3/*/notes.md`, also when you meant another directory beside the stories: the star reaches them. Name the directory.
+  - A pattern for every step down to the stories (`cat */*/*/*/*.md`), and a listing that ends in a star at that depth (`ls _bmad-output/planning-artifacts/s3/*/*`).
+  - A directory beside the stories in a variable that the command does not set (`cat _bmad-output/planning-artifacts/s3/$d/index.md`): it may be theirs. Write the name.
+  - Any command on `<directory>/stories/*`, `ls`, `git add` and `rm` too, and on a pattern there that a `.md` name can match (`src/stories/*.ts*`). `src/stories/*.ts` is let through.
+  - A `.md` name after a `cd` into or out of the stories that may not have happened (`x || cd dir; cat a.md`), because it is read from both directories. A `cd` in an `if`, a loop, an arm of a `case`, a function written `f() { }` or a `{ }` behind a pipe counts as one, also for what follows it in there.
+  - A command that writes `stories/<name>.md` after any `cd`, or a pattern that reaches the stories, in the text of a script, a commit message or a note.
+  - One that may be in more than 64 directories below the first directory of the stories' place (`_bmad-output`), such as two loops there that each do `cd $s; ls; cd ..` over eight names: each `cd` that may not have happened adds to them. Also one with more than 64 values for a variable, or readings of a brace list, when one past them is a directory of stories, even if it is only listed, one with a heredoc that goes to more than 64 there, one with more than 64 `pushd` that no `popd` takes back, and one that writes more paths than are judged (50,000, each variable and list counted with all its values; a loop over about 25,000 names written out is past it).
+- Let through as before: a `cd` there and then `ls` or `git status`, a name that `..` takes out of the stories again, anything after a subshell that did the `cd` has ended, and patterns such as `docs/*/README.md` and `**/*.md`, one in quotes (`find . -name '*.md'`), and archives (`stories/*.archive.*`).
+- Not seen, because the text of a command does not say it: a `cd` to a variable that the command never sets, what `find -exec`, `xargs` or `grep -r` opens, and code given to `ctx_execute`. BL-1529 lists the rarer spellings that are not refused yet, such as `tar cfC x.tar dir a.md`.
+
 ## [0.1481.0] - 2026-12-28
 
 ### The shell update engine removes a file from `scripts/` only when a release shipped its content (BL-1527)

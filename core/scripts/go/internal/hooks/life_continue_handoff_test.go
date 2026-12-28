@@ -239,6 +239,13 @@ func TestLifeGuardHolds(t *testing.T) {
 		}
 		a := r.stop()
 		r.want(c.name, a, true, "HANDOFF_GUARD_BLOCK (1/3)", c.said)
+		if c.name == "not pushed" { // the push that a hook refused, also below this commit, and the one way to go on without it
+			for _, said := range []string{"or that this one goes by a refused commit directly below it", "where the verb prints the --unpublished command"} {
+				if !strings.Contains(a.Deny, said) {
+					t.Errorf("%s: %q is not said:\n%s", c.name, said, a.Deny)
+				}
+			}
+		}
 		if row := r.row("HANDOFF_GUARD_BLOCK (1/3)"); !strings.Contains(row, c.row) {
 			t.Errorf("%s: the row:\n%s", c.name, row)
 		}

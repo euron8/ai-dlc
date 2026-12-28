@@ -11,9 +11,11 @@ import (
 
 // Proj reads one project by names relative to its root. A name with a ".." part, a leading "/" or no
 // letters is an error, never "absent", and so is anything that could not be read.
+// It is not for two goroutines at once until GitDir has answered.
 type Proj struct {
-	w    base.World
-	root string
+	w      base.World
+	root   string
+	gitDir *string // what GitDir found, for this opening of the project; "": nothing yet
 }
 
 // ProjOpen makes the reader for the project at root, a directory.
@@ -32,7 +34,7 @@ func ProjOpen(w base.World, root string) (Proj, error) {
 	if !info.IsDir {
 		return Proj{}, fmt.Errorf("%s is not a directory", base.ShownName(root))
 	}
-	return Proj{w: w, root: real}, nil
+	return Proj{w: w, root: real, gitDir: new(string)}, nil
 }
 
 // Root is the project's directory, with no link in it.
@@ -187,13 +189,35 @@ func (p Proj) gitPath(flag string) (string, error) {
 	return base.PhysicalPath(p.w.FS, p.root, at)
 }
 
-// GitDir is this worktree's own git directory; CommonDir is the one its worktrees share.
-func (p Proj) GitDir() (string, error)    { return p.gitPath("--absolute-git-dir") }
+// GitDir is this worktree's own git directory, asked for once for each opening of the project; a failure is not remembered.
+// Where a command or a hook of the project may have run since the project was opened, ask gitPath instead: it may have moved or broken it.
+func (p Proj) GitDir() (string, error) {
+	if p.gitDir != nil && *p.gitDir != "" {
+		return *p.gitDir, nil
+	}
+	at, err := p.gitPath("--absolute-git-dir")
+	if err == nil && p.gitDir != nil {
+		*p.gitDir = at
+	}
+	return at, err
+}
+
+// CommonDir is the git directory that the project's worktrees share.
 func (p Proj) CommonDir() (string, error) { return p.gitPath("--git-common-dir") }
 
 // OwnGit is GitDir for a verb that judges or writes the project, asked before anything else: base.OwnGitDir refuses a
 // caller whose GIT_DIR is not the project's. Every other call here drops the variable.
-func (p Proj) OwnGit() (gitDir string, err error) { return base.OwnGitDir(p.w, p.root) }
+//
+// The environment is looked at anew each time. With no GIT_DIR in it there is nothing to judge, so what GitDir remembers
+// is the answer; when that look-up fails, base.OwnGitDir says why.
+func (p Proj) OwnGit() (gitDir string, err error) {
+	if p.root != "" && !p.w.EnvSet("GIT_DIR") {
+		if at, err := p.GitDir(); err == nil {
+			return at, nil
+		}
+	}
+	return base.OwnGitDir(p.w, p.root)
+}
 
 // Git runs git in the project, the variables of DistGitVars dropped, and leaves its exit to the caller. A call
 // that needs one of them, as an index file of its own, goes through Run.

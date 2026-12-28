@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -157,14 +156,8 @@ func TestPullResolveEmptyRange(t *testing.T) {
 	must(t, os.Remove(filepath.Join(w.Root, "scripts/a.sh")))
 
 	// Another repository named by the environment: no step goes on.
-	run := w.Run
-	w.Run = func(cmd base.Cmd) base.Out {
-		out := run(cmd)
-		if !slices.Contains(cmd.Unset, "GIT_DIR") {
-			out.Stdout = []byte(u.dir + "/.git\n")
-		}
-		return out
-	}
+	plain := w
+	w = inheriting(w, "GIT_DIR="+u.dir+"/.git")
 	for name, step := range map[string]func() base.Result{
 		"resolve":        func() base.Result { return pullResolve(w, []string{u.docs}, dests) },
 		"gate":           func() base.Result { return PullGate(w, []string{u.base, u.docs}) },
@@ -174,7 +167,7 @@ func TestPullResolveEmptyRange(t *testing.T) {
 			t.Errorf("another repository, %s: %+v %q %q", name, r, out, errOut)
 		}
 	}
-	w.Run = run
+	w = plain
 
 	git(t, w, w.Root, "checkout", "-q", "-b", "ai-dlc-update/1.0.0-reconcile-x")
 	row("an update branch", u.docs, dests, false)

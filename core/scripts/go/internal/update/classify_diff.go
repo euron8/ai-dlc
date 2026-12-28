@@ -642,7 +642,7 @@ func (c *classifyDiffer) write(owed []record.OwedRow) error {
 			return refuse("%s was the current sprint's or a living record when this began and is not now. Run it again", base.ShownName(files[i]))
 		}
 	}
-	dir, err := c.r.Proj.GitDir()
+	dir, err := c.r.Proj.gitPath("--absolute-git-dir") // anew: see GitDir
 	if err == nil {
 		err = c.w.FS.Mkdir(dir+"/ai-dlc-pull", 0o755)
 	}

@@ -20,7 +20,7 @@ func PullDryRun(w base.World, args []string) base.Result {
 	if err != nil {
 		return pullRefuse(w, "consumer-git-dir", 2, err)
 	}
-	d := DistOpen(w, pair.dist)
+	d := pair.release(w)
 	if err := pullStampGate(w, p, gitDir, d, pair, "dry-run"); err != nil {
 		return pullStop(w, "dry-run stamp", err)
 	}
@@ -55,10 +55,16 @@ func pullChecked(checks []ApplyCheck) (lines []string) {
 		if c.Clean {
 			clean = append(clean, pullDecideLine("setup-site-merge", pullCoreShort(c.Core), "script"))
 		} else {
-			lines = append(lines, "WORK classify "+pullCoreShort(c.Core))
+			lines = append(lines, pullWorkClassify(c.Core))
 		}
 	}
 	return append(lines, clean...)
+}
+
+// pullWorkClassify names the file by its core path, as the session writes it in the report's FILE line: a name without core/
+// would key the block's question on a path the project does not have.
+func pullWorkClassify(core string) string {
+	return "WORK classify " + base.ShownName("core/"+strings.TrimPrefix(core, "core/"))
 }
 
 // pullCoreShort is a core file as the session's steps name it, without the directory they all are in.

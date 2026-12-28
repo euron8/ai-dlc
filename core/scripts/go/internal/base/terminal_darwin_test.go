@@ -267,24 +267,46 @@ func heldAtTheGate(argv []string) string {
 }
 
 // pseudoTerminal opens a new terminal: ours is the side that types and reads the screen.
+//
+// One test at a time, on the whole computer, opens /dev/ptmx. The kernel picks
+// a free terminal number and only then takes it, so opens at the same moment pick the same one. All but one of them
+// look again, ten times at most; then the open fails with errno -6, a code that the kernel keeps for itself
+// (EREDRIVEOPEN). The number is taken when the open returns, so the lock is held no longer than that. It is on the
+// directory /dev, which every process has and nobody has to make. The kernel drops it when its holder dies.
 func pseudoTerminal(t *testing.T) (ours, theirs *os.File) {
 	t.Helper()
-	fd, err := syscall.Open("/dev/ptmx", syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
+	turn, err := syscall.Open("/dev", syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("open /dev: %v", err)
+	}
+	for err = syscall.EINTR; err == syscall.EINTR; { // a signal ends the wait, which goes on; the open is made once
+		err = syscall.Flock(turn, syscall.LOCK_EX)
+	}
+	if err != nil {
+		syscall.Close(turn)
+		t.Fatalf("lock /dev: %v", err)
+	}
+	fd, err := syscall.Open("/dev/ptmx", syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
+	syscall.Flock(turn, syscall.LOCK_UN) // the close alone leaves it to a child that is being started and has not run its program yet
+	syscall.Close(turn)
+	if err != nil {
+		t.Fatalf("open /dev/ptmx: %v", err)
 	}
 	ours = os.NewFile(uintptr(fd), "ptmx")
 	t.Cleanup(func() { ours.Close() })
 	var name [128]byte
-	for _, ask := range []struct{ req, arg uintptr }{{syscall.TIOCPTYGRANT, 0}, {syscall.TIOCPTYUNLK, 0},
-		{syscall.TIOCPTYGNAME, uintptr(unsafe.Pointer(&name[0]))}} {
+	for _, ask := range []struct {
+		what     string
+		req, arg uintptr
+	}{{"TIOCPTYGRANT", syscall.TIOCPTYGRANT, 0}, {"TIOCPTYUNLK", syscall.TIOCPTYUNLK, 0},
+		{"TIOCPTYGNAME", syscall.TIOCPTYGNAME, uintptr(unsafe.Pointer(&name[0]))}} {
 		if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), ask.req, ask.arg); e != 0 {
-			t.Fatal(e)
+			t.Fatalf("%s of /dev/ptmx: %v", ask.what, e)
 		}
 	}
 	theirs, err = os.OpenFile(string(name[:bytes.IndexByte(name[:], 0)]), os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal(err) // it names the terminal
 	}
 	return ours, theirs
 }
@@ -730,12 +752,13 @@ func TestPassOn(t *testing.T) {
 // shell scripts the callers replace, and answered as here. One with a limit cannot ask, and is told so at once.
 func TestTerminalNotLent(t *testing.T) {
 	const (
-		ask   = `: > "$1/ready"; read -r a < /dev/tty; echo "got $a"; exit 5`
-		wait  = `: > "$1/ready"; exec sleep 60`
-		noted = `trap ': > "$1/told"' TERM; : > "$1/ready"; sleep 1; : > "$1/finished"; exit 3`
-		left  = `(trap '' INT; while kill -0 $$; do sleep .01; done; : > "$1/ready"; while kill -0 $PPID; do sleep .05; done) 2> /dev/null & exit 0`
-		keeps = `(trap '' INT; : > "$1/ready"; while kill -0 $PPID; do sleep .05; done) 2> /dev/null & exec sleep 60`
-		none  = `(: < /dev/tty) 2> /dev/null || echo none; exit 5`
+		ask    = `: > "$1/ready"; read -r a < /dev/tty; echo "got $a"; exit 5`
+		wait   = `: > "$1/ready"; exec sleep 60`
+		noted  = `trap ': > "$1/told"' TERM; : > "$1/ready"; until [ -e "$1/told" ]; do :; done; sleep 1; : > "$1/finished"; exit 3`     // the second is for a program that does not wait for its command
+		spared = `trap ': > "$1/told"' TERM; : > "$1/ready"; until [ -e "$1/stopping" ]; do :; done; sleep 1; : > "$1/finished"; exit 3` // the second is for a TERM that should not come
+		left   = `(trap '' INT; while kill -0 $$; do sleep .01; done; : > "$1/ready"; while kill -0 $PPID; do sleep .05; done) 2> /dev/null & exit 0`
+		keeps  = `(trap '' INT; : > "$1/ready"; while kill -0 $PPID; do sleep .05; done) 2> /dev/null & exec sleep 60`
+		none   = `(: < /dev/tty) 2> /dev/null || echo none; exit 5`
 	)
 	for _, row := range []struct {
 		name   string
@@ -757,7 +780,8 @@ func TestTerminalNotLent(t *testing.T) {
 		{name: "no question", group: GroupShared, script: "echo said; exit 3", heard: `3 "said\n"`},
 
 		{name: "interrupt key", group: GroupShared, script: ask, typed: "\x03", exit: 130},
-		{name: "interrupt key, caught", group: GroupShared, script: "trap 'exit 7' INT; " + ask, typed: "\x03", heard: `7 ""`},
+		// It does not ask: bash 3.2 that gets the key just before its read begins only notes it, and then sleeps in the read.
+		{name: "interrupt key, caught", group: GroupShared, script: `trap 'exit 7' INT; : > "$1/ready"; while :; do :; done`, typed: "\x03", heard: `7 ""`},
 		{name: "interrupt key, caught, and told too", group: GroupSharedINT, script: "trap 'exit 7' INT; " + ask, typed: "\x03", exit: 130},
 		{name: "interrupt key, caught, apart", script: "trap 'exit 7' INT; " + ask, typed: "\x03", exit: 130},
 		{name: "interrupt key, a child keeps the output", group: GroupShared, how: "to its output's end", script: keeps, typed: "\x03", exit: 130},
@@ -782,8 +806,8 @@ func TestTerminalNotLent(t *testing.T) {
 		{name: "TERM to the program", group: GroupShared, script: wait, sig: syscall.SIGTERM, exit: 143},
 		{name: "HUP to the program", script: wait, sig: syscall.SIGHUP, exit: 129},
 		{name: "TERM to the program, told", group: GroupShared, script: noted, sig: syscall.SIGTERM, exit: 143, left: "told finished"},
-		{name: "TERM to the program, outlasted", group: GroupSharedINT, how: "outlast", script: noted, sig: syscall.SIGTERM, exit: 143, left: "finished"},
-		{name: "INT to the program, outlasted", group: GroupSharedINT, how: "outlast", script: noted, sig: syscall.SIGINT, exit: 130, left: "finished"},
+		{name: "TERM to the program, outlasted", group: GroupSharedINT, how: "outlast", script: spared, sig: syscall.SIGTERM, exit: 143, left: "finished"},
+		{name: "INT to the program, outlasted", group: GroupSharedINT, how: "outlast", script: spared, sig: syscall.SIGINT, exit: 130, left: "finished"},
 		{name: "HUP to the program, not outlasted", group: GroupSharedINT, how: "outlast", script: noted, sig: syscall.SIGHUP, exit: 129, left: "told finished"},
 
 		{name: "a limit", how: "a limit far off", script: none, heard: `5 "none\n"`},

@@ -87,7 +87,7 @@ func (a *applyPull) ledger() (bool, error) {
 
 // region asks whether the operator approved what is about to be written. An outcome other than "" stops the pull.
 func (a *applyPull) region() (outcome string, err error) {
-	refs := ReportRefs{Dist: a.req.Dist.Dir(), Base: a.req.Base, Theirs: a.req.Theirs}
+	refs := ReportRefs{Dist: a.req.Dist.Dir(), Base: a.req.Base, Theirs: a.req.Theirs, rel: a.req.Dist}
 	report, err := a.refs.Proj.Path(ReportRel)
 	if err != nil {
 		return "", err

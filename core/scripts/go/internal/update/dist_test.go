@@ -339,3 +339,40 @@ func TestDistShowReadsOnce(t *testing.T) {
 		}
 	})
 }
+
+// A name that can move is asked for every time, so one reader never answers with the commit it named before; a whole id is asked for once.
+func TestDistANameThatMoves(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t)
+	commit := func(text string) string {
+		put(t, w.Root, "f", text)
+		git(t, w, w.Root, "add", "-A")
+		git(t, w, w.Root, "commit", "-qm", text)
+		return git(t, w, w.Root, "rev-parse", "HEAD")
+	}
+	var asked []string
+	run := w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		asked = append(asked, strings.Join(c.Argv[1:], " "))
+		return run(c)
+	}
+	d := DistOpen(w, w.Root)
+	for _, text := range []string{"one", "two", "three"} {
+		id := commit(text)
+		for _, ref := range []string{"HEAD", "main", id} {
+			got, err := d.Commit(ref)
+			data, there, serr := d.Show(ref, "f")
+			if err != nil || serr != nil || !there || got != id || string(data) != text {
+				t.Errorf("%s after %q: %s %v, %q %v", ref, text, got, err, data, serr)
+			}
+		}
+	}
+	first := git(t, w, w.Root, "rev-parse", "HEAD~2")
+	asked = nil
+	if data, _, err := d.Show(first, "f"); err != nil || string(data) != "one" || len(asked) != 0 {
+		t.Errorf("a whole id read before: %q %v, and git was asked %q", data, err, asked)
+	}
+	if got, err := d.Commit("HEAD"); err != nil || got == first || len(asked) != 1 {
+		t.Errorf("a name read before: %s %v, and git was asked %q", got, err, asked)
+	}
+}

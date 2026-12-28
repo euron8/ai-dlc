@@ -626,6 +626,10 @@ func TestSelfupPushBranchUnread(t *testing.T) {
 	if r, out := x.push(); r.Exit != 1 || !strings.HasPrefix(out, "HOOK-REFUSED 1 <no output>\nbranch: unread\n") {
 		t.Errorf("%+v\n%s", r, out)
 	}
+	// The record is not listed for a project whose git directory the hook broke, and that is said.
+	if said := x.c.Stderr(); !strings.Contains(said, "the push record could not be kept: "+x.w.Root+" has no git directory") {
+		t.Errorf("the push said %q", said)
+	}
 }
 
 // How the pre-push file may behave without refusing, and what it is fed.

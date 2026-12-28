@@ -61,10 +61,10 @@ func lifeHandoffReason(s lifeStopSaid) string {
 			"code is in the tool result. `-u origin HEAD`, never a bare `git push`: a bare push cannot succeed on a branch that has never been " +
 			"pushed, which is every sprint's FIRST handoff wherever a branch is cut per sprint." + late + " Emit no resume prompt until the push has " +
 			"landed.\n\nIf the push exited non-zero, run " + lifeRun(state.SessionHandoffBlockedVerb) + " with Bash in the foreground, as the whole command too: an answer given beside another command is not counted here. It reads the pre-push hook's own refusal " +
-			"record: where the hook refused this commit it pauses the pipeline, prints the one-line operator report, and you end the turn, except " +
+			"record: where it says that the hook refused this commit, or that this one goes by a refused commit directly below it, it pauses the pipeline, prints the one-line operator report, and you end the turn, except " +
 			"where the artifact-path gate refused it and that gate's own printed remedy was applied: it then names " +
 			lifeRun(state.SessionHandoffCommitVerb) + " and one more push, and you follow it; otherwise it refuses and names the remedy -- after one " +
-			"REFUSED, push once more; where the hook did not refuse, re-push, or, for no remote configured, offline, or a protected branch, report " +
+			"REFUSED, push once more; where the hook did not refuse, re-push, or, where the verb prints the --unpublished command, and for no remote configured, offline, or a protected branch alone, report " +
 			"that to the operator in ONE line, then finish steps 4 and 5 in this same turn with " +
 			lifeRun(state.SessionHandoffFinishVerb+" --unpublished <no-remote|offline|protected>") + " and end it. A branch that merely has no " +
 			"upstream yet is NOT one of those three." + lifeGuardEnds

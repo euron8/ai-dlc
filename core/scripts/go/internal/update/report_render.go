@@ -21,7 +21,7 @@ func ReportRender(w base.World, r ReportRefs) (ReportRegion, error) {
 // reportGather asks every detector once.
 func reportGather(w base.World, r ReportRefs) (reportFacts, error) {
 	f := reportFacts{Refs: r}
-	c, err := ClassifyOpen(w, r.Dist, r.Base, r.Theirs, w.Root)
+	c, err := classifyOpen(w, r.rel, r.Dist, r.Base, r.Theirs, w.Root)
 	if err != nil {
 		return f, err
 	}
@@ -48,7 +48,7 @@ func reportGather(w base.World, r ReportRefs) (reportFacts, error) {
 	}
 	f.Blockers = ClassifyBlockers(w, c, ClassifyBlockersInput{Layers: &f.Layers, Core: &f.Drift})
 	f.Hits = ClassifyCollisions(w, c, ClassifySides{Installed: true, Theirs: true})
-	if f.Ledger, err = LedgerReverify(w, LedgerRefs{Dist: r.Dist, Base: r.Base, Theirs: r.Theirs}, ""); err != nil {
+	if f.Ledger, err = LedgerReverify(w, LedgerRefs{Dist: r.Dist, Base: r.Base, Theirs: r.Theirs, rel: c.Dist}, ""); err != nil {
 		f.LedgerErr = err.Error()
 	}
 	f.Predicates = ClassifyPredicates(w, c)

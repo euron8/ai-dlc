@@ -138,7 +138,7 @@ func (r *ledgerRun) read(ledger string) (doc []byte, had bool, err error) {
 
 // open resolves the two releases, once, to commits.
 func (r *ledgerRun) open(refs LedgerRefs) error {
-	r.h = &ledgerHistory{d: DistOpen(r.w, refs.Dist)}
+	r.h = &ledgerHistory{d: distShared(r.w, refs.rel, refs.Dist)}
 	for _, x := range []struct {
 		what, ref string
 		to        *string
