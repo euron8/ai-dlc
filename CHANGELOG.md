@@ -19,6 +19,13 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1486.0] - 2026-12-28
+
+### The update's own tests apply the same update fewer times still (BL-1526)
+
+- For work on AI/DLC itself; nothing that a project runs changes. 27 more subtests, and 4 updates inside one more test, start from a copy of a project in the state they need, where each made its own. The four tests concerned start 10,071 commands, where they started 12,671.
+- Its effect on the time is not measured yet: the push that delivers it shows it.
+
 ## [0.1485.0] - 2026-12-28
 
 ### Fixed — a timed decision no longer goes ahead when a damaged file hides the operator's "stop" (BL-1542, in part)

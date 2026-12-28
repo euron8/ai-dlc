@@ -639,6 +639,33 @@ func (k *newerKit) hosted() {
 	}
 }
 
+// owedKept is a pull whose question of the project's own one.sh was answered with Delete, and applied. It says the question's digest.
+var owedKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.now, k.th)
+	return "", k.asked([]string{k.th, k.drops}, pullScripts+"one.sh", "ASK delete-consumer-modified ", nil)
+})
+
+// unpushedKept is an update that was applied, finished and committed, and whose push the project's hook refused. The hook is gone.
+var unpushedKept = settled(func(k *newerKit) (remote, said string) {
+	put(k.t, k.w.Root, "own.md", "own\n")
+	k.at(k.now, k.th)
+	remote = k.github()
+	k.unpushed(remote)
+	return remote, ""
+})
+
+func (k *newerKit) unpushed(remote string) {
+	k.t.Helper()
+	k.types("the apply", []string{PullApplyVerb, k.th, k.drops}, 0)
+	k.types("the finish", []string{PullFinishVerb, k.th, k.drops}, 0)
+	hook := k.hook("pre-push", "exit 1")
+	k.types("the push is refused", []string{PullDeliverVerb, k.th, k.drops}, 1)
+	if got := git(k.t, k.w, remote, "for-each-ref", "--format=%(refname)"); got != "" {
+		k.t.Fatalf("pushed: %q", got)
+	}
+	must(k.t, os.Remove(hook))
+}
+
 // Each command that a refusal of these verbs prints is typed as it stands, and then the verb that refused is run again.
 func TestRefusalsAreFollowed(t *testing.T) { inParts(t, refusalRows) }
 
@@ -669,6 +696,10 @@ func refusalRows(t *testing.T, mine func() bool) {
 	}
 	row := func(name string, run func(t *testing.T)) { start(name, newNewerKit, run) }
 	applied := func(name string, run func(t *testing.T)) { start(name, newAppliedKit, run) }
+	kept := func(name string, s *settledKept, run func(t *testing.T, remote, said string)) {
+		var remote, said string
+		start(name, func(t *testing.T) (k *newerKit) { k, remote, said = s.kit(t); return k }, func(t *testing.T) { run(t, remote, said) })
+	}
 
 	row("no apply, another base", func(t *testing.T) {
 		at(k.now, k.th)
@@ -788,10 +819,8 @@ func refusalRows(t *testing.T, mine func() bool) {
 			if way == "stays" && s.deletes {
 				continue
 			}
-			row("a deletion owed, "+s.name+", "+way, func(t *testing.T) {
-				at(k.now, k.th)
+			kept("a deletion owed, "+s.name+", "+way, owedKept, func(t *testing.T, _, digest string) {
 				pair := []string{k.th, k.drops}
-				digest := k.asked(pair, rel, "ASK delete-consumer-modified ", nil)
 				s.lay()
 				text := last(k.rows(k.types("held", append([]string{PullFinishVerb}, pair...), 1)), "finish-deletion-owed")
 				if strings.Contains(text, "`rm -- "+rel+"`") != s.deletes {
@@ -815,10 +844,8 @@ func refusalRows(t *testing.T, mine func() bool) {
 		}
 	}
 
-	row("a deletion whose file had a version staged", func(t *testing.T) {
-		at(k.now, k.th)
+	kept("a deletion whose file had a version staged", owedKept, func(t *testing.T, _, _ string) {
 		pair := []string{k.th, k.drops}
-		k.asked(pair, rel, "ASK delete-consumer-modified ", nil)
 		states[3].lay()
 		must(t, os.Remove(k.one))
 		k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
@@ -831,43 +858,18 @@ func refusalRows(t *testing.T, mine func() bool) {
 		}
 	})
 	for _, verb := range []string{PullApplyVerb, PullDryRunVerb} {
-		row("committed and not pushed, "+verb, func(t *testing.T) {
-			at(k.now, k.th)
+		kept("committed and not pushed, "+verb, unpushedKept, func(t *testing.T, remote, _ string) {
 			pair := []string{k.th, k.drops}
-			remote := k.github()
-			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
-			k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
-			hook := filepath.Join(k.gitDir, "hooks/pre-push")
-			must(t, os.MkdirAll(filepath.Dir(hook), 0o755))
-			must(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755))
-			k.types("the push is refused", append([]string{PullDeliverVerb}, pair...), 1)
-			branches := func() string { return git(t, k.w, remote, "for-each-ref", "--format=%(refname)") }
-			if got := branches(); got != "" {
-				t.Fatalf("pushed: %q", got)
-			}
-			must(t, os.Remove(hook))
 			c := on("told", k.types("again", append([]string{verb}, pair...), 1), cmd("pull deliver", k.th, k.drops))
 			k.types("the delivery", c[0], 0)
-			if got := branches(); !strings.HasPrefix(got, "refs/heads/"+pullBranchPrefix) {
+			if got := git(t, k.w, remote, "for-each-ref", "--format=%(refname)"); !strings.HasPrefix(got, "refs/heads/"+pullBranchPrefix) {
 				t.Errorf("not pushed: %q", got)
 			}
 		})
 	}
 	for _, world := range []string{"", ", own edits", ", own edits, .claude ignored"} {
-		row("committed and not pushed, applied again from main"+world, func(t *testing.T) {
-			put(t, k.w.Root, "own.md", "own\n")
-			at(k.now, k.th)
-			if strings.HasSuffix(world, "ignored") {
-				put(t, k.w.Root, ".gitignore", ".claude/**\n")
-				k.commit()
-			}
+		again := func(t *testing.T, remote, _ string) {
 			pair := []string{k.th, k.drops}
-			remote := k.github()
-			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
-			k.types("the finish", append([]string{PullFinishVerb}, pair...), 0)
-			hook := k.hook("pre-push", "exit 1")
-			k.types("the push is refused", append([]string{PullDeliverVerb}, pair...), 1)
-			must(t, os.Remove(hook))
 			branch, commit := git(t, k.w, k.w.Root, "rev-parse", "--abbrev-ref", "HEAD"), git(t, k.w, k.w.Root, "rev-parse", "HEAD")
 			git(t, k.w, k.w.Root, "checkout", "-q", "main")
 			if world != "" {
@@ -901,6 +903,20 @@ func refusalRows(t *testing.T, mine func() bool) {
 			if got := git(t, k.w, k.w.Root, "status", "--porcelain", "-uall", "--", ".claude", "scripts"); got != "" {
 				t.Errorf("files of the apply came back: %s", got)
 			}
+		}
+		name := "committed and not pushed, applied again from main" + world
+		if !strings.HasSuffix(world, "ignored") {
+			kept(name, unpushedKept, again)
+			continue
+		}
+		row(name, func(t *testing.T) {
+			put(t, k.w.Root, "own.md", "own\n")
+			at(k.now, k.th)
+			put(t, k.w.Root, ".gitignore", ".claude/**\n")
+			k.commit()
+			remote := k.github()
+			k.unpushed(remote)
+			again(t, remote, "")
 		})
 	}
 	for _, staged := range []bool{false, true} {
@@ -1004,6 +1020,18 @@ func TestTimedDeleteOfTheListIsFollowed(t *testing.T) {
 	}
 }
 
+const oldPlace = ".claude/fixtures/zz/run.sh"
+
+// oldAskedKept is a project with a file of its own at a place that core has left, and an apply that asks about it. It says the question.
+var oldAskedKept = settled(func(k *newerKit) (remote, said string) {
+	k.at(k.now, k.th)
+	put(k.t, k.w.Root, oldPlace, "mine\n")
+	must(k.t, os.Remove(k.one))
+	k.commit()
+	_, ask, _ := strings.Cut(k.types("it asks", []string{PullApplyVerb, k.th, k.drops}, 1), "ASK orphaned-unknown ")
+	return "", ask
+})
+
 // A timed `Delete` about a file at an old place is judged by the file there, not by core's place of today.
 func TestTimedDeleteAtAnOldPlaceIsFollowed(t *testing.T) {
 	outcome := ""
@@ -1020,16 +1048,11 @@ func TestTimedDeleteAtAnOldPlaceIsFollowed(t *testing.T) {
 		put(t, "/", pending, k.read(pending)+strings.Replace(answersOne, "## one", "## "+digest[:8], 1)+"ask PULL Delete "+digest+" end\n\n")
 	}
 	for _, outcome = range []string{record.DecAnswered, record.DecReleased} {
-		k := newNewerKit(t)
-		k.at(k.now, k.th)
-		const old = ".claude/fixtures/zz/run.sh"
+		k, _, ask := oldAskedKept.kit(t)
+		const old = oldPlace
 		at := filepath.Join(k.w.Root, old)
-		put(t, k.w.Root, old, "mine\n")
-		must(t, os.Remove(k.one))
-		k.commit()
 		pair := []string{k.th, k.drops}
 		apply := append([]string{PullApplyVerb}, pair...)
-		_, ask, _ := strings.Cut(k.types("it asks", apply, 1), "ASK orphaned-unknown ")
 		timed(k, ask)
 		put(t, k.w.Root, old, "mine\nnew work\n")
 		if all := k.types("edited since", apply, 1); !strings.Contains(all, "ASK orphaned-unknown ") {
@@ -1073,13 +1096,8 @@ func TestTimedDeleteAtAnOldPlaceIsFollowed(t *testing.T) {
 		k.types("and it is gone", finish, 0)
 
 		// The report's question, whose row is gone from it because the file is.
-		k = newNewerKit(t)
-		k.at(k.now, k.th)
-		must(t, os.Remove(k.one))
-		put(t, k.w.Root, old, "mine\n")
-		k.commit()
+		k, _, ask := oldAskedKept.kit(t)
 		apply := []string{PullApplyVerb, k.th, k.drops}
-		_, ask, _ := strings.Cut(k.types("the report asks", apply, 1), "ASK orphaned-unknown ")
 		timed(k, ask)
 		must(t, os.Remove(filepath.Join(k.w.Root, old)))
 		k.types("deleted before the apply", apply, 0)

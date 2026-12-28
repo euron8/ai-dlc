@@ -638,15 +638,42 @@ func midwayUnstaged(text string) bool {
 
 const midwayTakes = "it can discard uncommitted and staged changes and the commits that the operation has made. Save what you want to keep first. Then "
 
+const midwayPlain = ".claude/skills/ai-dlc/steps/plain.md"
+
+// midwayKept is an applied update in a project whose branch theirs has two commits on one file, the second in conflict with main, and has
+// changed a file that main deletes. The two commits are in two.patch, in the git directory.
+var midwayKept = settled(func(k *newerKit) (remote, said string) {
+	t := k.t
+	k.at(k.from, k.b)
+	remote = k.github()
+	put(t, k.w.Root, midwayPlain, "plain 2\n") // as the release has it already
+	put(t, k.w.Root, "own.md", "one\n2\n3\n")
+	put(t, k.w.Root, "gone.md", "one\n")
+	k.commit()
+	git(t, k.w, k.w.Root, "checkout", "-q", "-b", "theirs")
+	put(t, k.w.Root, "own.md", "one\n2\n3\n4\n")
+	k.commit()
+	put(t, k.w.Root, midwayPlain, "plain of theirs\n")
+	put(t, k.w.Root, "own.md", "two\n2\n3\n4\n")
+	put(t, k.w.Root, "gone.md", "two\n")
+	k.commit()
+	git(t, k.w, k.w.Root, "format-patch", "-2", "--output="+filepath.Join(k.gitDir, "two.patch"))
+	git(t, k.w, k.w.Root, "checkout", "-q", "main")
+	put(t, k.w.Root, "own.md", "three\n2\n3\n")
+	must(t, os.Remove(filepath.Join(k.w.Root, "gone.md")))
+	k.commit()
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	return remote, ""
+})
+
 // A merge, a cherry-pick, a revert or a git am that the user has begun holds the delivery, with records too. Aborting it takes
-// nothing of the update, and once it is finished the update is delivered whole and without the user's file. The other branch has two
-// commits on one file, of which the second is in conflict, and has changed a file that is deleted here.
+// nothing of the update, and once it is finished the update is delivered whole and without the user's file.
 func TestDeliverInTheMiddle(t *testing.T) {
 	for _, row := range []string{"merge finish", "cherry-pick finish", "revert finish", "am finish", "merge abort", "cherry-pick abort", "revert abort", "am abort"} {
 		op, end, _ := strings.Cut(row, " ")
 		t.Run(row, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newNewerKit(t)
+			k, _, _ := midwayKept.kit(t)
 			g := func(args ...string) base.Out {
 				return base.Git(k.w, k.w.Root, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.editor=true"}, args...)...)
 			}
@@ -658,26 +685,7 @@ func TestDeliverInTheMiddle(t *testing.T) {
 				}
 				return string(out.Stdout)
 			}
-			k.at(k.from, k.b)
-			k.github()
-			const plain = ".claude/skills/ai-dlc/steps/plain.md"
-			put(t, k.w.Root, plain, "plain 2\n") // as the release has it already
-			put(t, k.w.Root, "own.md", "one\n2\n3\n")
-			put(t, k.w.Root, "gone.md", "one\n")
-			k.commit()
-			ok("checkout", "-q", "-b", "theirs")
-			put(t, k.w.Root, "own.md", "one\n2\n3\n4\n")
-			k.commit()
-			put(t, k.w.Root, plain, "plain of theirs\n")
-			put(t, k.w.Root, "own.md", "two\n2\n3\n4\n")
-			put(t, k.w.Root, "gone.md", "two\n")
-			k.commit()
-			patch := filepath.Join(t.TempDir(), "two.patch")
-			ok("format-patch", "-2", "--output="+patch)
-			ok("checkout", "-q", "main")
-			put(t, k.w.Root, "own.md", "three\n2\n3\n")
-			must(t, os.Remove(filepath.Join(k.w.Root, "gone.md")))
-			k.commit()
+			patch := filepath.Join(k.gitDir, "two.patch")
 			begin := map[string][]string{"merge": {"merge", "theirs"}, "cherry-pick": {"cherry-pick", "theirs~1", "theirs"}, "revert": {"revert", "HEAD~1"}, "am": {"am", "-3", patch}}[op]
 			began := func() {
 				t.Helper()
@@ -726,7 +734,6 @@ func TestDeliverInTheMiddle(t *testing.T) {
 				}
 				return text
 			}
-			k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
 			began()
 			held() // before a finish is asked for
 			ok(op, "--abort")
@@ -771,7 +778,7 @@ func TestDeliverInTheMiddle(t *testing.T) {
 			if made := ok("rev-parse", "HEAD") != from; made != (op == "cherry-pick" || op == "am") {
 				t.Errorf("a commit made already: %v", made)
 			}
-			for _, p := range []string{"own.md", plain, "gone.md"} { // what it had changed is put away, as the text says
+			for _, p := range []string{"own.md", midwayPlain, "gone.md"} { // what it had changed is put away, as the text says
 				if ok("status", "--porcelain", "--", p) != "" {
 					ok("stash", "push", "-q", "-u", "--", p)
 				}
@@ -796,10 +803,10 @@ func TestDeliverInTheMiddle(t *testing.T) {
 			}
 			if row == "revert finish" { // the revert took back the project's own commit of the release's text: the update is not whole
 				text := k.types("after the revert", deliver, 1)
-				if !strings.Contains(text, "NOTE deliver-not-whole "+plain+" it is still as it was before the update") || strings.Count(text, "NOTE deliver-not-whole ") != 1 {
+				if !strings.Contains(text, "NOTE deliver-not-whole "+midwayPlain+" it is still as it was before the update") || strings.Count(text, "NOTE deliver-not-whole ") != 1 {
 					t.Error(text)
 				}
-				k.line("after the revert", text, lineOf(t, text, "mkdir -p"), plain)
+				k.line("after the revert", text, lineOf(t, text, "mkdir -p"), midwayPlain)
 			}
 			k.types("the delivery", deliver, 0)
 			if got := ok("show", "--name-only", "--format=%P", "HEAD"); strings.Contains(got, "own.md") || !strings.Contains(got, "steps/new.md") || strings.Contains(strings.TrimSpace(strings.Split(got, "\n")[0]), " ") {
