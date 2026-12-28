@@ -19,6 +19,21 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1480.0] - 2026-12-28
+
+### `scripts/bootstrap-update-skill.sh` refuses a project that is a directory of a larger git repository (BL-1528)
+
+- It now answers as install.sh and the update do since 0.1478.0.
+- This matters to a project that is not at its repository's top: one from before the update skill existed, or any that you bootstrap again with `--force`. The script used to copy the skill and the Go source in, report success and send you to `/ai-dlc-update`, which cannot work in such a project. With `--force` it first deleted what stood in those two directories.
+- Now it ends with exit 1, before it deletes or writes anything, and says what to do: make the project a repository of its own, or install at the top of the larger one. It refuses as well where git cannot read the repository, and prints what git said.
+- A project at its repository's top, a linked worktree, and a project in no repository are bootstrapped as before.
+
+### Thirteen backlog entries of the Go conversion are closed (BL-1539, PARTIAL)
+
+- Nothing that a project installs or runs changes.
+- Closed, because every item is built and the programs they replace are gone: BL-1413, BL-1416, BL-1418, BL-1427, BL-1428, BL-1429, BL-1430, BL-1432, BL-1434, BL-1436, BL-1437, BL-1438 and BL-1442.
+- Two stay open. BL-1417 waits for the deletion of a script that is kept for the shell update engine (BL-1478 item 8). BL-1435 waits for a decision by the operator.
+
 ## [0.1479.0] - 2026-12-28
 
 ### When you type to a running pipeline, the lead is told to run commands that exist (BL-1533, in part)

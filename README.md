@@ -127,7 +127,8 @@ its first landing cannot go through `install.sh` — that overwrite is exactly
 what `ai-dlc-update` exists to avoid. Land it additively instead. This writes two
 directories, the update skill and `scripts/ai-dlc/go/`, and the stamp's
 `skill_version` and `skill_commit` lines; the stamp's `version` and `commit` stay as
-they are. It refuses an ai-dlc clone that has uncommitted changes:
+they are. It refuses an ai-dlc clone that has uncommitted changes, and a project that is not
+at the top of its git repository:
 
 ```bash
 ./scripts/bootstrap-update-skill.sh /path/to/your-project

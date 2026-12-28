@@ -191,8 +191,8 @@ func TestGitVarsAreDropped(t *testing.T) {
 	}
 }
 
-// TestInstallBelowTheTop: a project that is a directory of a larger repository is refused before the first write, as
-// a first install and as a reinstall; one at a top, a linked worktree's or a symlink's too, is installed.
+// TestInstallBelowTheTop: a project that is a directory of a larger repository is refused before the first write or
+// delete, by the installer and by the bootstrap; one at a top, a linked worktree's or a symlink's too, is taken.
 func TestInstallBelowTheTop(t *testing.T) {
 	basetest.Beside(t)
 	s := newStepsWorld(t)
@@ -200,24 +200,30 @@ func TestInstallBelowTheTop(t *testing.T) {
 	below := s.project("larger/it's a sub")
 	s.git(s.tmp, "init", "-q", top)
 	s.git(top, "commit", "-q", "--allow-empty", "-m", "first")
-	refused := func(name string) {
+	refused := func(name, want string, args ...string) {
 		t.Helper()
 		before := installListing(t, top)
-		out, rc, calls := s.run(nil, "install.sh", below)
-		if rc != 1 || !strings.Contains(out, "the project is the directory it's a sub/ of a larger repository") || installListing(t, top) != before || !slices.Equal(calls, []string{""}) {
+		out, rc, calls := s.run(nil, args[0], append([]string{below}, args[1:]...)...)
+		if rc != 1 || !strings.Contains(out, want) || strings.Contains(out, "/ai-dlc-update") || installListing(t, top) != before || !slices.Equal(calls, []string{""}) {
 			t.Errorf("%s: exit %d, changed %v, calls %q\n%s", name, rc, installListing(t, top) != before, calls, out)
 		}
 	}
-	refused("a first install")
-	s.write(filepath.Join(below, ".claude/.ai-dlc-version"), "version: 0.1.0\n")
-	refused("a reinstall")
+	const larger = "the project is the directory it's a sub/ of a larger repository"
+	refused("a first install", larger, "install.sh")
+	s.write(filepath.Join(below, ".claude/.ai-dlc-version"), "version: 0.1.0\ncommit: abc1234\n")
+	refused("a reinstall", larger, "install.sh")
+	refused("a first bootstrap", larger, "bootstrap-update-skill.sh")
+	s.write(filepath.Join(below, ".claude/skills/ai-dlc-update/theirs.md"), "kept\n")
+	s.write(filepath.Join(below, "scripts/ai-dlc/go/theirs.go"), "kept\n")
+	refused("a second bootstrap", larger, "bootstrap-update-skill.sh")
+	refused("a bootstrap with --force", larger, "bootstrap-update-skill.sh", "--force")
 
 	// git fails there: what it cannot tell is not taken for a project in no repository.
 	config := stepsText(filepath.Join(top, ".git/config"))
 	s.write(filepath.Join(top, ".git/config"), "[\n")
-	before := installListing(t, top)
-	if out, rc, _ := s.run(nil, "install.sh", below); rc != 1 || !strings.Contains(out, "git cannot read the repository at "+top+",") || !strings.Contains(out, "bad config") || installListing(t, top) != before {
-		t.Errorf("a damaged repository: exit %d, changed %v\n%s", rc, installListing(t, top) != before, out)
+	for _, script := range []string{"install.sh", "bootstrap-update-skill.sh"} {
+		refused("a damaged repository, "+script, "git cannot read the repository at "+top+", so "+script+" cannot tell", script)
+		refused("a damaged repository, "+script, "bad config", script)
 	}
 	s.write(filepath.Join(top, ".git/config"), config)
 
@@ -231,6 +237,38 @@ func TestInstallBelowTheTop(t *testing.T) {
 		if out, rc, _ := s.run(nil, "install.sh", p); rc != 0 || !stepsHas(filepath.Join(p, ".claude/.ai-dlc-version")) {
 			t.Errorf("%s: exit %d\n%s", p, rc, out)
 		}
+		if out, rc, _ := s.run(nil, "bootstrap-update-skill.sh", p, "--force"); rc != 0 || !strings.Contains(out, "Bootstrap complete") {
+			t.Errorf("bootstrap, %s: exit %d\n%s", p, rc, out)
+		}
+	}
+}
+
+// TestBelowTheTopIsOneText: install.sh and the bootstrap hold the refusal byte for byte, and no other file holds it.
+func TestBelowTheTopIsOneText(t *testing.T) {
+	basetest.Beside(t)
+	from := installDistRoot(t)
+	const first, asks, last = "# A project below its repository's top is refused", "if ! ai_dlc_" + "below=", "if [ -n \"$ai_dlc_" + "below\" ]; then\n"
+	_, block, _ := strings.Cut(stepsText(filepath.Join(from, "scripts/install.sh")), first)
+	head, tail, found := strings.Cut(block, last)
+	tail, _, ended := strings.Cut(tail, "\nfi\n")
+	block = first + head + last + tail + "\nfi\n"
+	if !found || !ended || !strings.Contains(head, asks) {
+		t.Fatalf("install.sh does not hold the refusal as this test reads it:\n%s", block)
+	}
+	tracked := installMust(t, installEnv(t, t.TempDir(), t.TempDir()), from, "git", "ls-files", "-z")
+	var hold []string
+	for _, p := range strings.Split(strings.TrimSuffix(tracked, "\x00"), "\x00") {
+		text := stepsText(filepath.Join(from, p))
+		if !strings.Contains(text, asks) {
+			continue
+		}
+		hold = append(hold, p)
+		if strings.Count(text, block) != 1 || strings.Count(text, asks) != 1 {
+			t.Errorf("%s: the refusal differs from the one in install.sh", p)
+		}
+	}
+	if want := []string{"scripts/bootstrap-update-skill.sh", "scripts/install.sh"}; !slices.Equal(hold, want) {
+		t.Errorf("the refusal stands in %q, want %q", hold, want)
 	}
 }
 

@@ -38,7 +38,7 @@
 #
 # Exit codes:
 #   0  landed (fresh copy, or --force refresh)
-#   1  usage / target / source error
+#   1  usage / target / source error, or the project is below its repository's top
 #   2  already bootstrapped (one of the two directories exists, no --force)
 
 set -e
@@ -103,6 +103,28 @@ if [ ! -d "$PROJECT_ROOT/.claude" ]; then
   echo "a first-time installer. Run install.sh for a fresh project." >&2
   exit 1
 fi
+
+PROJECT_PHYS="$(cd "$PROJECT_ROOT" && pwd -P)"
+{ # on stderr; the lines inside are install.sh's, byte for byte (TestBelowTheTopIsOneText)
+# A project below its repository's top is refused, as `pullAtTop` of the update refuses it: git looks for
+# core.hooksPath from the repository's top, so the push gate installed here would never run, and an update cannot
+# commit there. Git's own prefix is asked, and it is empty at a top. When git fails, the project is in no repository,
+# and passes, only if nothing from it upward holds a `.git` (the rule of `ignoreWorkTree`).
+if ! ai_dlc_below="$(git -C "$PROJECT_ROOT" rev-parse --show-prefix 2>/dev/null)"; then
+  up="$PROJECT_PHYS"
+  while ! [ -e "$up/.git" ] && ! [ -L "$up/.git" ] && [ "$up" != / ]; do up="$(dirname "$up")"; done
+  if [ -e "$up/.git" ] || [ -L "$up/.git" ]; then
+    echo "Error: git cannot read the repository at $up, so ${0##*/} cannot tell whether the project is at its top:"
+    git -C "$PROJECT_ROOT" rev-parse --show-prefix 2>&1 || :
+    echo "Put that right and run ${0##*/} again. Nothing was written to $PROJECT_ROOT."
+    exit 1
+  fi
+fi
+if [ -n "$ai_dlc_below" ]; then
+  echo "Error: the project is the directory $ai_dlc_below of a larger repository, and AI/DLC works only in a project at its repository's top. Make the project a repository of its own, or install at the top of this one. Nothing was written to $PROJECT_ROOT."
+  exit 1
+fi
+} >&2
 
 # Additive guard — never silently overwrite an existing directory.
 if [ "$FORCE" = false ]; then
