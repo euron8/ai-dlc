@@ -7704,3 +7704,76 @@ Step: n/a
 Provenance: batch 286; review of the cutover, goal G; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1515 — the shell update engine refuses a released Delete once the file is gone
+
+Filed upstream as PC-S327-APPLY-ASK-GUARD-RUNS-BEFORE-MAP-CONSUMER-LOADS.
+
+`core/skills/ai-dlc-update/reconcile/apply.sh` reads the answers to a pull's questions with `ra_recorded` in two places before it writes: the check of the ask ledger (every apply and every `--finish`) and `pr_conflict_guard` (driver runs). For a Delete that a timed decision released, `ra_recorded` asks git whether the file can be given back, and turns a core path into the project's path only when `map_consumer` is defined. That function was loaded after both places. So a released Delete of a core file was refused with `ASK-UNANSWERED`, exit 3 from the ledger check and exit 1 from the guard, whether the file was gone, gone and committed, or still there unchanged. `pull.sh` loads the map first and took the same decision. A question whose row still renders is pending at the guard and is not looked up there, so putting the file back hid the defect on that route.
+
+The Go updater has no such order: `ApplyAsk.place` calls the compiled `base.MapToInstalled`. It needed no change.
+
+Goal, one done condition: `apply.sh` takes a released Delete of a core file that git can give back, at the ledger check and at the guard, and still refuses one that git cannot give back. What counts is what git can say of the file as `apply.sh` finds it: an edit that was never committed is not seen once the file is gone (Limits).
+
+Work list:
+
+1. BUILT. A released Delete of a dropped file outside `fixtures/`, `ci-templates/` and `git-hooks/` is taken when the file is gone, gone and committed, or unchanged. The map, and the refusal when it cannot be loaded, stand before the ledger check. That refusal has the text and exit 1 it had, and now comes before an open question's exit 3 and before the union gate's rows and refusals. Only a dropped file's path is mapped; a `classify-conflict`, `blend` or `conflict-hunk` row holds the project's own path. The ledger's row is looked up at the installed place, not at a project file that has core's name, with or without `core/`. Refused: a file that stands edited since HEAD, and one replaced by a link to nothing.
+2. OPEN. The same for a dropped file under `fixtures/`, `ci-templates/` and `git-hooks/`, and for an `ORPHANED-UNKNOWN` file, which always stands at an older place of one of them. A reversible Delete never releases these rows, and an AskUserQuestion answer clears them. A `classify-conflict` or `blend` row of a file at an older place still names today's place and is judged there, as before. An older layout kept these three under `.claude/`, and a ledger row does not say at which place its file stood. A version with rules for the old places was built and reviewed (branch `286-applyguard-wide`, commit 29ff160a2, not merged). What it showed:
+   - Asking git about today's place takes the Delete of a file at the old place that was never committed, because the file of that name at today's place is committed.
+   - A rule "the release still ships the file, so it stood at the old place" that asks the run's release takes the Delete of an edited file, because a row outlives a move to a newer release. The rule has to read the release stored in the row, and to refuse when that release cannot be read. Rows that `pull.sh` wrote from 0.1191.0 until 0.1361.0 store no release, and an unanswered row stays in the ledger across pulls.
+   - Two cases stay unseen, because nothing left in the project says which place the row meant: a file at an old place that was never committed, is gone, and was not shipped by the row's release; and a file at today's place that was never committed and is gone, while git holds one at the old place. In the first, taking the row changed no file of the project; the second was not measured.
+   - Of the 1660 files under `core/` that 0.1475.0 deleted, 1530 are fixtures. A question arises only for a file that the project changed or that could not be shown to be upstream's copy; how many those are is not measured.
+
+   The case that was filed is one of these.
+
+3. OPEN. Where a dropped file's core path is also the name of a committed file of the project's own, `pull.sh` looks at the project's file, as it did before, and may print no question where `apply.sh` refuses the row. Closing it needs a change in `pull.sh`. The test has a row that shows it.
+4. BUILT. `TestApplyAnsweredTimed` has rows for a dropped file named as core does, with and without the leading `core/`: gone, gone and committed, edited, never there. The Go passed them before the change.
+
+Where the fix reaches. Since 0.1475.0 the skill's text calls the Go program, so a project at 0.1475.0 or later does not run this file. A project on an older release runs it in two cases:
+
+- Its self-update was deferred. Its first `pull.sh apply` is the installed copy, which still has the defect, with or without `--carried-machinery-slice`. That apply puts the new `apply.sh` in place, unless the project edited its copy. The later `pull.sh finish` then runs the new ledger check, and a second `pull.sh apply` runs the new ledger check and the new guard.
+- Its self-update landed but left out `SKILL.md`, because the project had edited that file. The old text goes on calling the shell engine, whose files are the new ones from the first apply on. By reading, not run.
+
+A first apply that the old copy refuses is not helped: there the row is answered with AskUserQuestion, or its entry is an irreversible one.
+
+Limits:
+
+- What was never committed is not seen in three states, and the row is taken: a file committed, edited without a commit, and then deleted; one written anew after its deletion was committed, and then deleted; and one that stands edited but is marked skip-worktree in the index. `pull.sh` takes them too. In the first two the last content is lost with the file. Neither engine deletes such a dropped file itself: `git rm` without `-f` refuses it. Whoever acts on the released Delete does. The Go finish says to move the file out of the project; the shell engine does not. A refusal after the file is gone would save nothing.
+- `pull.sh` takes `ra_recorded` from `apply.sh`. For a released Delete under the three directories of item 2 its list of open questions now asks again, where it counted the row as answered and `apply.sh` then refused it. `TestApplyShellEngineMapsBeforeItReadsAnswers` runs `pl_print_asks` over such rows. At a move to a newer release `pull.sh` used to cut such a row from the ledger; it now stays until AskUserQuestion answers it or an irreversible entry releases it.
+- The loop of `pull.sh` that writes a gated deletion to the ledger asks by the installed path, so there it still counts such a row as answered, as before, and the refusal comes at the finish.
+
+Step: n/a
+
+Provenance: batch 286, cluster APPLYGUARD, by ai-dlc-e5 and its successor after a restart; id allocated by lead ai-dlc-manager.
+
+verify: manual (items 2 and 3 are open; `TestApplyShellEngineMapsBeforeItReadsAnswers` and `TestApplyAnsweredTimed` hold what is built)
+**PARTIAL (v0.1477.0).** Batch 286, cluster APPLYGUARD. Items 1 and 4 are built; items 2 and 3 are open.
+
+## BL-1526 — a busy computer turns the Go update tests red: a clock judges them, and they do more work than their checks need
+
+Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: items 1 and 2 are built. Owner: `.githooks/pre-push` and `core/scripts/go/internal/update`.
+
+Observed, two whole-module runs of 2026-12-28, each with other runs on the computer: the inner run of package `internal/update/half` reached its own limit of nine minutes with 116 of its 117 tests passed and `TestPullApplyStep` running (540.71 s and 543.20 s). That test alone passes in 23.40 s. In the second run package `internal/update` ended at 591.0 s, nine seconds under the ten minutes that Go gives a package when it is told nothing. With little beside them the two packages take 288 s to 366 s each.
+
+Goal, one done condition: the two halves of package update do no work twice that one copy of a project can give, and end well inside Go's limits on a busy computer too; no other test's verdict moves with the computer's load.
+
+Work list:
+
+1. BUILT. Less work in `internal/update/half`. 34 subtests start from a copy of one project with the update applied and finished, and of its remote: 17 of `TestDeliverWithoutRecords`, 8 of `TestDeliverIsNotHeld`, 6 of `TestDeliverLooksAgain` and 3 of `TestPullWaysAreFollowed`. The apply and the finish run once for them. `TestDeliverFromACopyIsAsMadeInPlace` holds a copy against a project applied and finished in place, the pull's records included.
+2. BUILT. Less work in `internal/update` itself. 17 subtests start from a copy of one project with the update applied and not finished: 8 of `TestFinishWaysAreFollowed`, 4 of `TestRefusalsAreFollowed`, and `TestFinishAfterALostDirectory`, `TestLabelOwedIsFollowed`, `TestRelabelIsFollowed`, `TestFinishBaseIsFollowed` and `TestMarkThatStaysIsFollowed`. The apply runs once for them. `TestAnAppliedCopyIsAsMadeInPlace` holds a copy against a project applied in place. A test of the apply itself, or of an apply that a refusal prints, still runs its own.
+3. OPEN. The next cut. One run of `internal/update` alone, with items 1 and 2 in it, counted the commands that each test started: 57,770 in 285 tests, 54,310 of them git. Most: `TestRefusalsAreFollowed` 9,244, `TestApplyInTheMiddle` 3,489, `TestUpdateOfAHiddenGoTree` 3,061, `TestTimedDeleteAtAnOldPlaceIsFollowed` 2,109, `TestFinishWaysAreFollowed` 1,945; the first five are 34 of each 100, the first twenty 59. One plain apply with its set-up is about 128 of them, so item 2 took away about 2,000, some 3 of each 100.
+   - In the program: why one apply of a small release starts more than a hundred git commands. Fewer there makes every one of these tests, and an update itself, do less.
+   - In the tests: 8 rows of `TestRefusalsAreFollowed` on a deletion that is owed are alike up to the end of their apply, and so are 2 of its 5 rows on an update committed and not pushed; read each row before a copy serves it.
+   - In the half: the 8 subtests of `TestDeliverInTheMiddle` are the same until their apply ends, but their project has a history of its own, so neither copy above serves them; those of `TestPullApplyAgain` that begin with a plain apply are the same until then.
+4. OPEN, the operator's to decide. The limits themselves: ten minutes that Go gives `internal/update` and nine that `internal/update/half` gives its inner run. A build without them exists (branch `286-halftime`) and has not shipped: no limit at all is a wider one.
+5. OPEN. Limits that single tests set themselves on the real clock, and that fail a run which is slow and not wrong. Seen by reading, no red on record here: `internal/record/esc_ledger_test.go` and `internal/round/wait_lease_test.go` (5 seconds), `internal/state/look_closed_test.go` (20 seconds), `internal/base/root_lock_test.go` (30 seconds), `internal/gate/rotate_move_test.go` and `internal/state/retro_land_test.go` (1 minute), `internal/base/idle_test.go` (1 to 3 minutes). The list is not complete.
+
+Baseline for items 1 and 2, with little else on the computer: `internal/update` 312.0 s and `internal/update/half` 288.0 s in the pre-check of 0.1476.0, 319.9 s and 296.8 s in its push. Outcome: not measured yet.
+
+Step: n/a
+
+Provenance: batch 286, by ai-dlc-manager's cluster HALFTIME; id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1477.0).** Batch 286. Items 1 and 2 are built: one finished project is kept and copied for 34 subtests, and one applied project for 17. The entry stays open for items 3, 4 and 5.
+
+verify: manual

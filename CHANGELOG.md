@@ -19,6 +19,35 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1477.0] - 2026-12-28
+
+### A reply typed to a timed decision counts at once, and `proceed` no longer spends a decision that `verify` refuses (BL-1513, BL-1514)
+
+- A reply that you type to a timed decision before its stated time is the answer from that moment. Before, the lead was told to wait for the stated time.
+- When you reply more than once, the newest reply is the one that is given. When the lead acted between two replies, a line says so.
+- `ai-dlc decision verify DP-<s>-<n>` with no `--release` says whether you replied. It releases nothing.
+- When the lead acted on the decision before any reply of yours, the decision stays refused, and the refusal names your reply.
+- `proceed` and `pre-act` write nothing where `verify` would refuse for an act made too early. The same decision can then be put up again with a new time.
+- When the call that ran `proceed` failed after it printed `MATCH`, run `proceed` again. Any other second `proceed` is still refused, and so is one with `--release NONE` and one where the transcript does not show the failure or shows a call that went well before it.
+- The kept shell script and the Go program each read a decision that the other one released, so an update that crosses from the one to the other does not ask twice.
+
+### The shell update engine takes a released Delete of a file that is already gone, outside three directories (BL-1515, in part)
+
+- In the shell update engine, `apply.sh` refused with `ASK-UNANSWERED` a Delete that a timed decision had released, because it looked for the file under its name in core. It now loads the map of installed paths before it reads any answer. A file edited since the last commit and one the project never held are refused as before.
+- Refused: a released reversible Delete of a file that core holds under `fixtures/`, `ci-templates/` or `git-hooks/`, and of an `ORPHANED-UNKNOWN` file. Answer such a row with AskUserQuestion and run the same step again. The list of open questions that `pull.sh` prints now shows these rows, and the refusal says that a reversible timed Delete does not clear them.
+- This matters only to a project on a release before 0.1475.0. Where its self-update is deferred, the first apply is still the copy it has, and the new one runs from the finish or a second apply on. Where its self-update lands but leaves out a `SKILL.md` that the project edited, the new one runs from the first apply on. If a first apply refuses such a row, answer the row with AskUserQuestion and run the apply again. The Go updater never had the defect.
+
+### Story files are protected wherever a project declares them (BL-1524)
+
+- A project whose `sprint-status.json` schema declares its stories (`stories_dir`) outside a directory named `stories` now has them protected there too: a context-mode call that names one is refused, and a Read of one gives the whole file. A project that keeps the shipped place gets no new pattern for it, unless its own `protected-paths.json` names a path under a first directory `stories`.
+- A protected path written with a doubled slash or a `/./` step (`docs//coding-conventions.md`) is now refused to a context-mode call, and a Read of it is held to the whole file, in every project.
+- When that schema is there and cannot be opened or read as JSON, every path is protected until it is repaired, and the refusal names the schema.
+
+### The update's own tests apply the same update fewer times (BL-1526)
+
+- For work on AI/DLC itself; nothing that a project runs changes. 34 subtests of the delivery start from a copy of one project with the update applied and finished, and 17 subtests of the finish and of refusals from a copy of one with the update applied, where each made its own.
+- Its effect on the time is not measured yet: the push that delivers it shows it.
+
 ## [0.1476.0] - 2026-12-28
 
 ### A commit hook that runs a secret scanner no longer refuses an update for a line of our own files (BL-1516)

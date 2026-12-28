@@ -333,11 +333,20 @@ ra_recorded() {
   else return 1; fi
   [ "$verb" = Delete ] && [ "$irr" != irr ] || return 0
   p="${5:-}"
-  if [ -n "$p" ] && ! ( git -C "$root" cat-file -e "HEAD:$p" ) 2>/dev/null && command -v map_consumer >/dev/null 2>&1; then p="$(map_consumer "core/${p#core/}")"; fi
+  # A question of a dropped file names it as core does, and is judged at its place in the project. Under these three
+  # directories the file may have stood at an older layout's place under .claude/ instead, and the question does not say
+  # which, so a reversible decision never releases it: AskUserQuestion does. An orphaned-unknown question is always of a
+  # file at such an older place. Every other path is judged as it stands.
+  case "${4:-}:${p#core/}" in
+    delete-consumer-modified:fixtures/*|delete-consumer-modified:ci-templates/*|delete-consumer-modified:git-hooks/*|orphaned-unknown:*) RA_BY=""; return 1 ;;
+    delete-consumer-modified:?*)
+      # With core/ it is core's name whatever the project holds there; without it, it may be the installed path itself.
+      if { [ "${p#core/}" != "$p" ] || ! ( git -C "$root" cat-file -e "HEAD:$p" ) 2>/dev/null; } && command -v map_consumer >/dev/null 2>&1; then p="$(map_consumer "core/${p#core/}")"; fi ;;
+  esac
   [ -n "$p" ] && ( git -C "$root" cat-file -e "HEAD:$p" ) 2>/dev/null \
-    && { [ ! -e "$root/$p" ] || ( git -C "$root" diff --quiet HEAD -- ":(literal)$p" ) 2>/dev/null; } && return 0
+    && { [ ! -e "$root/$p" ] && [ ! -L "$root/$p" ] || ( git -C "$root" diff --quiet HEAD -- ":(literal)$p" ) 2>/dev/null; } && return 0
   # Deleted and committed since: HEAD no longer holds the path, and its history does.
-  [ -n "$p" ] && [ ! -e "$root/$p" ] && [ -n "$(git -C "$root" rev-list -1 HEAD -- ":(literal)$p" 2>/dev/null)" ] && return 0
+  [ -n "$p" ] && [ ! -e "$root/$p" ] && [ ! -L "$root/$p" ] && [ -n "$(git -C "$root" rev-list -1 HEAD -- ":(literal)$p" 2>/dev/null)" ] && return 0
   RA_BY=""; return 1
 }
 # ra_short_cited <answers-history> <digest> -> 0 when ONE record of ra_recorded's row shape, its body skipped by the same
@@ -481,14 +490,16 @@ pr_unseen_ask_count() {
 # line per ask-ledger row not answered by a hook-written record quoting its digest. No ledger file (a pull that predates the driver) prints nothing. The guard below and the
 # `--finish` check after it both read the ledger through this one function.
 pr_ledger_open() {
-  local _gd="$1" _hist="$CONSUMER/_bmad-output/operator-answers-history.md" _f _p _d _s _tab
+  local _gd="$1" _hist="$CONSUMER/_bmad-output/operator-answers-history.md" _f _p _d _s _at _tab
   _tab="$(printf '\t')"
   [ -f "$_gd/ai-dlc-pull/asks.tsv" ] || return 0
   # NO ROW IS PENDING: every ledger row was put to the operator when it was written, and one with no
   # hook-written answer is open whatever its file now holds (a merged block or a hunk still marked alike).
   while IFS="$_tab" read -r _f _p _d _s; do
     [ -n "$_d" ] || continue
-    ra_recorded "$_hist" "$_d" "*" "$_f" "$_p" && { pr_answered "$_f" "$_p" "$_d"; continue; }
+    # A dropped file's row leaves out the leading core/; the project may hold a file of its own under that name.
+    _at="$_p"; [ "$_f" != delete-consumer-modified ] || _at="core/${_p#core/}"
+    ra_recorded "$_hist" "$_d" "*" "$_f" "$_at" && { pr_answered "$_f" "$_p" "$_d"; continue; }
     ra_short_cited "$_hist" "$_d" && printf 'ASK-SHORT-CITE\t%s\t%s\t%s\n' "$_f" "$_p" "$_d" >&2
     printf 'ASK-UNANSWERED\t%s\t%s\t%s\n' "$_f" "$_p" "$_d"
   done < "$_gd/ai-dlc-pull/asks.tsv"
@@ -524,8 +535,34 @@ pr_conflict_guard() {
   rm -rf "$_stg"
   [ -n "$_out" ] || return 0
   printf '%s' "$_out" >&2
-  err "ASK-UNANSWERED: an ASK-family decision this pull raised (a conflict, a blend, a delete of a consumer-modified file or an ORPHANED-UNKNOWN file) no longer renders and no hook-written AskUserQuestion record quotes its digest, so it was decided without the operator. Ask each row above with AskUserQuestion, quoting its digest, then re-run. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded. NOTHING HAS BEEN WRITTEN."
+  err "ASK-UNANSWERED: an ASK-family decision this pull raised (a conflict, a blend, a delete of a consumer-modified file or an ORPHANED-UNKNOWN file) no longer renders and no hook-written AskUserQuestion record quotes its digest, so it was decided without the operator. Ask each row above with AskUserQuestion, quoting its digest, then re-run. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete of an ORPHANED-UNKNOWN file, or of a dropped file under fixtures/, ci-templates/ or git-hooks/, never does: ask that row with AskUserQuestion. NOTHING HAS BEEN WRITTEN."
 }
+
+# core/<rel> -> consumer path. ONE mapper.
+#
+# `preclassify.sh`'s map_consumer() IS the mapping, and I8 binds it at both ends: every
+# core/<dir>/ on disk must have a site row, and that row's destination must be a path
+# install.sh really writes. This function had its own hand-listed copy of the same table --
+# a fourth statement of the map, bound to nothing -- and it drifted exactly as the earlier
+# copies did. It enumerated destinations by hand and omitted core/session-driver/,
+# core/ci-templates/ and core/git-hooks/, so those hit `*) return 1` and NEVER APPLIED while
+# the same run re-stamped .ai-dlc-version -- a stamp claiming a version the tree lacks.
+#
+# It hid because the only delta core/session-driver/ ever carried was a mode bit (100644 ->
+# 100755) that install.sh had already set on the consumer, so nothing observable broke.
+# `skills/` was queued to be next: three hardcoded skill names, and a fourth would have
+# fallen straight through.
+#
+# So: derive, never re-list. Note the direction -- preclassify already computes this and
+# hands it back as column 3 of its own output, which this file then threw away to recompute
+# with a worse mapper. I17 now evaluates this function against I8's table so it cannot grow
+# a private one again.
+#
+# IT IS LOADED HERE, BEFORE THE FIRST READER OF AN ANSWER: the ledger check below and pr_conflict_guard after it
+# both call ra_recorded, which maps a core path to the project only when this function is defined.
+eval "$(awk '/^map_consumer\(\) \{/,/^\}/' "$SELF/preclassify.sh" 2>/dev/null)"
+command -v map_consumer >/dev/null 2>&1 || err "could not load map_consumer() from $SELF/preclassify.sh — refusing to guess consumer paths. Falling back to a private table is the exact bug this delegation removes: it would apply some subtrees, skip others, and re-stamp as though everything landed."
+
 # THE `--finish` LEDGER CHECK, BEFORE ANYTHING ELSE `--finish` DOES, HOWEVER IT WAS INVOKED: a stamp
 # advanced over a conflict resolved by hand with no operator answer is the decision the ask ledger
 # exists to stop. Exit 3, one ASK-UNANSWERED row per open ask on stderr, nothing written. No ledger,
@@ -543,7 +580,7 @@ if [ "$CLASSIFY_CHECK" = 0 ]; then
     _fl_rows="$(pr_ledger_open "$_fl_gd")"
     if [ -n "$_fl_rows" ]; then
       printf '%s\n' "$_fl_rows" >&2
-      echo "apply: ASK-UNANSWERED: a decision this pull asked the operator (the rows above, from ${_fl_gd}/ai-dlc-pull/asks.tsv) was settled with no hook-written AskUserQuestion record quoting its digest. Ask each row with AskUserQuestion, quoting the full 64-hex digest, then re-run \`pull.sh $([ "$FINISH" = 1 ] && echo finish || echo apply)\`. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded. NOTHING HAS BEEN WRITTEN." >&2
+      echo "apply: ASK-UNANSWERED: a decision this pull asked the operator (the rows above, from ${_fl_gd}/ai-dlc-pull/asks.tsv) was settled with no hook-written AskUserQuestion record quoting its digest. Ask each row with AskUserQuestion, quoting the full 64-hex digest, then re-run \`pull.sh $([ "$FINISH" = 1 ] && echo finish || echo apply)\`. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete of an ORPHANED-UNKNOWN file, or of a dropped file under fixtures/, ci-templates/ or git-hooks/, never does: ask that row with AskUserQuestion. NOTHING HAS BEEN WRITTEN." >&2
       exit 3
     fi
   fi
@@ -777,28 +814,6 @@ fi
 # defines functions.
 APPLYING="$CONSUMER/.claude/.ai-dlc-applying"
 mkdir -p "$CONSUMER/.claude" 2>/dev/null || true
-
-# core/<rel> -> consumer path. ONE mapper.
-#
-# `preclassify.sh`'s map_consumer() IS the mapping, and I8 binds it at both ends: every
-# core/<dir>/ on disk must have a site row, and that row's destination must be a path
-# install.sh really writes. This function had its own hand-listed copy of the same table --
-# a fourth statement of the map, bound to nothing -- and it drifted exactly as the earlier
-# copies did. It enumerated destinations by hand and omitted core/session-driver/,
-# core/ci-templates/ and core/git-hooks/, so those hit `*) return 1` and NEVER APPLIED while
-# the same run re-stamped .ai-dlc-version -- a stamp claiming a version the tree lacks.
-#
-# It hid because the only delta core/session-driver/ ever carried was a mode bit (100644 ->
-# 100755) that install.sh had already set on the consumer, so nothing observable broke.
-# `skills/` was queued to be next: three hardcoded skill names, and a fourth would have
-# fallen straight through.
-#
-# So: derive, never re-list. Note the direction -- preclassify already computes this and
-# hands it back as column 3 of its own output, which this file then threw away to recompute
-# with a worse mapper. I17 now evaluates this function against I8's table so it cannot grow
-# a private one again.
-eval "$(awk '/^map_consumer\(\) \{/,/^\}/' "$SELF/preclassify.sh" 2>/dev/null)"
-command -v map_consumer >/dev/null 2>&1 || err "could not load map_consumer() from $SELF/preclassify.sh — refusing to guess consumer paths. Falling back to a private table is the exact bug this delegation removes: it would apply some subtrees, skip others, and re-stamp as though everything landed."
 
 consumer_path() { # <core-stripped rel> -> absolute consumer path
   local m; m="$(map_consumer "core/$1")"

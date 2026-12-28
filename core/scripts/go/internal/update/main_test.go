@@ -50,5 +50,7 @@ func TestMain(m *testing.M) {
 		}
 		fmt.Printf("package update leaves out %d tests, %s; package internal/update/half runs them\n", out, updateHalf)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	settledGone()
+	os.Exit(code)
 }

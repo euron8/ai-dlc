@@ -386,9 +386,7 @@ func TestAdoptIsFollowed(t *testing.T) {
 func TestRelabelIsFollowed(t *testing.T) {
 	basetest.Beside(t)
 	const ext = ".claude/skills/ai-dlc/extensions/it's x.md"
-	k := newNewerKit(t)
-	k.at(k.from, k.b)
-	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	k := newAppliedKit(t)
 	put(t, k.w.Root, ext, "---\nid: my\nkind: check\nhooks: steps/new.md\n---\n## 7. Mine\n")
 	label := []string{ApplyRelabelVerb, "--theirs", k.th, "--write"}
 	k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0)
@@ -408,9 +406,7 @@ func TestRelabelIsFollowed(t *testing.T) {
 // A finish given another base than the stamp's names the one that goes through.
 func TestFinishBaseIsFollowed(t *testing.T) {
 	basetest.Beside(t)
-	k := newNewerKit(t)
-	k.at(k.from, k.b)
-	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	k := newAppliedKit(t)
 	row := rowOf(t, k.rows(k.types("another base", []string{PullFinishVerb, k.side, k.th}, 1)), "finish-base-unverified")
 	k.types("the finish", k.printed("another base", row, []string{PullFinishVerb, k.b, k.th})[0], 0)
 	k.delivers("then", []string{k.b, k.th})
@@ -888,9 +884,7 @@ func (f typedMarkFS) Remove(at string) error {
 // A finish that moved the stamp and could not take the mark away names the line that does.
 func TestMarkThatStaysIsFollowed(t *testing.T) {
 	basetest.Beside(t)
-	k := newNewerKit(t)
-	k.at(k.from, k.b)
-	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	k := newAppliedKit(t)
 	whole := k.w.FS
 	k.w.FS = typedMarkFS{whole}
 	text := k.types("the mark stays", []string{PullFinishVerb, k.b, k.th}, 2)

@@ -149,9 +149,9 @@ func sprintParseSchema(data []byte) (*SprintSchema, error) {
 			return nil, err
 		}
 	}
-	s.StoriesDirT = sprintStr(doc.StoryFile, "stories_dir")
-	s.SprintSlot = sprintStr(doc.StoryFile, "stories_dir_sprint_placeholder")
-	if s.StoriesDirT == "" || s.SprintSlot == "" || !strings.Contains(s.StoriesDirT, s.SprintSlot) {
+	place := storiesNamed(doc.StoryFile)
+	s.StoriesDirT, s.SprintSlot = place.Template, place.Slot
+	if !place.slotted() {
 		return nil, errors.New("the schema's story_file names no stories directory with a sprint slot")
 	}
 	if s.StatusFloor, err = sprintRequired(doc.Entry); err != nil {

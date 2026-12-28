@@ -33,14 +33,21 @@ func TestDeliverWithoutRecords(t *testing.T) {
 		k.pair, k.remote = []string{k.b, k.th}, k.github()
 		return k
 	}
-	// lost runs the update to its end and takes its records away.
+	finished := func(t *testing.T) *world {
+		kit, remote := newFinishedKit(t)
+		return &world{newerKit: kit, pair: []string{kit.b, kit.th}, remote: remote, holds: "plain 2"}
+	}
+	// lost is the update run to its end, with its records taken away.
 	lost := func(t *testing.T, theirs ...string) *world {
-		k := begin(t)
-		if len(theirs) > 0 {
+		var k *world
+		if len(theirs) == 0 {
+			k = finished(t)
+		} else {
+			k = begin(t)
 			k.pair[1] = k.drops
+			k.types("the apply", append([]string{PullApplyVerb}, k.pair...), 0)
+			k.types("the finish", append([]string{PullFinishVerb}, k.pair...), 0)
 		}
-		k.types("the apply", append([]string{PullApplyVerb}, k.pair...), 0)
-		k.types("the finish", append([]string{PullFinishVerb}, k.pair...), 0)
 		must(t, os.RemoveAll(filepath.Join(k.gitDir, "ai-dlc-pull")))
 		return k
 	}
@@ -334,9 +341,7 @@ func TestDeliverWithoutRecords(t *testing.T) {
 	} {
 		t.Run("a second worktree of the project, with "+c.part+" of the update, the first "+c.first, func(t *testing.T) {
 			basetest.Beside(t)
-			k := begin(t)
-			k.types("the apply", append([]string{PullApplyVerb}, k.pair...), 0)
-			k.types("the finish", append([]string{PullFinishVerb}, k.pair...), 0)
+			k := finished(t)
 			first := k.w.Root
 			second := filepath.Join(filepath.Dir(first), "second")
 			g(k, "worktree", "add", "-q", "-b", pullBranchPrefix+"second", second, "main")

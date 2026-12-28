@@ -143,11 +143,9 @@ func TestFinishWaysAreFollowed(t *testing.T) {
 				continue
 			}
 			t.Run(c.name+", "+way, func(t *testing.T) {
-				k := newNewerKit(t)
-				k.at(k.from, k.b)
+				k := newAppliedKit(t)
 				pair := []string{k.b, k.th}
 				finish := append([]string{PullFinishVerb}, pair...)
-				k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
 				c.harm(t, k)
 				row := rowOf(t, k.rows(k.types("held", finish, 1)), c.code)
 				want := [][]string{{"pull finish", k.b, k.th}}
@@ -184,11 +182,9 @@ func TestFinishWaysAreFollowed(t *testing.T) {
 func TestFinishAfterALostDirectory(t *testing.T) {
 	basetest.Beside(t)
 	const steps = ".claude/skills/ai-dlc/steps"
-	k := newNewerKit(t)
-	k.at(k.from, k.b)
+	k := newAppliedKit(t)
 	pair := []string{k.b, k.th}
 	finish := append([]string{PullFinishVerb}, pair...)
-	k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
 	must(t, os.RemoveAll(filepath.Join(k.w.Root, steps)))
 	text := k.rows(k.types("held", finish, 1))
 	k.types("the apply again", k.printed("held", rowOf(t, text, "finish-unapplied"), []string{"pull apply", k.b, k.th}, []string{"pull finish", k.b, k.th})[0], 0)
@@ -363,11 +359,7 @@ func TestPullWaysAreFollowed(t *testing.T) {
 	for _, from := range []string{"its branch", "main", "its branch, no record"} {
 		t.Run("another update finished and not delivered, from "+from, func(t *testing.T) {
 			basetest.Beside(t)
-			k := newNewerKit(t)
-			k.at(k.from, k.b)
-			k.github()
-			first := []string{k.b, k.th}
-			pulls(k, first, PullApplyVerb, PullFinishVerb)
+			k, _ := newFinishedKit(t)
 			branch := git(t, k.w, k.w.Root, "branch", "--show-current")
 			if from == "main" {
 				git(t, k.w, k.w.Root, "checkout", "-q", "main")
@@ -697,11 +689,9 @@ func TestPullLinesAreTyped(t *testing.T) {
 // A finish that goes through says that a heading of the project's own has a number of core's, and the command it prints labels it.
 func TestLabelOwedIsFollowed(t *testing.T) {
 	basetest.Beside(t)
-	k := newNewerKit(t)
+	k := newAppliedKit(t) // the apply labelled the headings that were there
 	const more = ".claude/skills/ai-dlc/extensions/other.md"
-	k.at(k.from, k.b)
 	pair := []string{k.b, k.th}
-	k.types("the apply", append([]string{PullApplyVerb}, pair...), 0) // it labels the headings that are there
 	for at, id := range map[string]string{applyOpenExt: "my", more: "other"} {
 		put(t, k.w.Root, at, "---\nid: "+id+"\nkind: check\nhooks: steps/new.md\n---\n## 7. Mine\n")
 	}

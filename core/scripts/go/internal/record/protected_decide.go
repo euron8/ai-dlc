@@ -2,6 +2,8 @@ package record
 
 import (
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -15,7 +17,8 @@ import (
 type ProtectedSet struct {
 	Root               string // the project root, taken off a path that still holds it
 	Patterns, Excludes []string
-	BadFile            string // the consumer's file when it is malformed: every path is then protected
+	Rooted             []string // patterns that a path matches from the project root on, and from nowhere else
+	BadFile            string   // the malformed file, the consumer's or the schema: every path is then protected
 }
 
 // ProtectedPath is a normalised path. Excluded is judged on the path as it stood in the project, before
@@ -82,6 +85,113 @@ func protectedExtend(s ProtectedSet, file string, data []byte) ProtectedSet {
 	s.Patterns = append(append([]string{}, s.Patterns...), more...)
 	s.Excludes = append(append([]string{}, s.Excludes...), less...)
 	return s
+}
+
+// protectedStories adds the place that the sprint status schema declares the stories to lie in. A schema that is not
+// one JSON text is named in BadFile. One that declares no place adds nothing. A declared value that makes no pattern
+// adds nothing, and note says so: one without the sprint's slot, one whose slot holds a slash, one with a step that
+// is empty, `.` or `..`, and one with a control character or a character that is not valid text.
+func protectedStories(s ProtectedSet, file string, data []byte) (out ProtectedSet, note string) {
+	if !utf8.Valid(data) || !json.Valid(data) {
+		s.BadFile = file
+		return s, ""
+	}
+	place := storiesDeclaredIn(data)
+	dir := place.Template
+	if dir == "" {
+		return s, ""
+	}
+	if !place.slotted() || strings.Contains(place.Slot, "/") || !PlainSteps(dir) || strings.ContainsFunc(dir, protectedNoText) {
+		return s, "ai-dlc: the stories directory " + strconv.QuoteToASCII(dir) + " that " + base.ShownName(file) +
+			" declares makes no pattern, so only stories in a directory named stories are protected"
+	}
+	if strings.HasSuffix(dir, "/stories") && !slices.Contains(s.roots(), "stories") {
+		return s, "" // the core list holds it, but where the project's own list cuts a path at `stories`
+	}
+	// A path is judged without the directories in front of its root segment, so the place loses them too.
+	// Its last two steps tell it, as `stories` below another step does in the core list: a command can go to the
+	// directories above them first, or name those by a pattern.
+	steps := strings.Split(strings.TrimSuffix(s.Normalize(dir+"/").Norm, "/"), "/")
+	fixed := func(step string) bool { return !strings.Contains(step, place.Slot) }
+	if last := steps[max(0, len(steps)-2):]; slices.ContainsFunc(last, fixed) {
+		steps = last
+	}
+	// One step, or steps with no fixed name, tell nothing in the middle of a path: `docs/s3` is no `s3`.
+	list, front := &s.Patterns, "*"
+	if len(steps) == 1 || !slices.ContainsFunc(steps, fixed) {
+		list, front = &s.Rooted, ""
+	}
+	*list = append([]string{}, *list...)
+	for _, typed := range []bool{false, true} {
+		// The sprint is a number, or what stands for one in a command: a pattern, a variable, a brace list, a quote.
+		// One step, wild, may be that as a whole: the upper one, or the one that names the sprint. Last, a quote may
+		// end with the upper one.
+		for wild := -1; wild <= len(steps); wild++ {
+			out := make([]string, len(steps))
+			for i, step := range steps {
+				var parts []string
+				for _, part := range strings.Split(step, place.Slot) {
+					parts = append(parts, protectedAsText(part, typed))
+				}
+				// A quote at the front of the upper step may be the one that opens a longer path, so it stands for nothing.
+				spelt, quote := "${`", "\"'"
+				if front == "" {
+					spelt, quote = "", "" // from the root on, that would be any path that is spelled so
+				} else if i == 0 && parts[0] == "" {
+					quote = ""
+				}
+				out[i] = strings.Join(parts, "[[0-9*?"+spelt+quote+"]*")
+				// A step alone would then take every path that holds a pattern.
+				switch {
+				case len(steps) == 1:
+				case i == wild && i == 0 && slices.Equal(steps[1:], []string{place.Slot}):
+					// Any name above any number would be half the project: the upper one is then its name only.
+				case i == wild && i == 0:
+					out[i] = "[[*?" + spelt + "]*"
+				case i == wild && len(parts) > 1:
+					out[i] = "[[*?" + spelt + quote + "]*"
+				case wild == len(steps) && i == len(steps)-2:
+					out[i] += "[\"']"
+				}
+			}
+			// The star in front keeps the place's first directory from being a root: a project that lies under a
+			// directory of that name would lose its own files.
+			if p := front + strings.Join(out, "/") + "/*.md"; !slices.Contains(*list, p) {
+				*list = append(*list, p)
+			}
+		}
+	}
+	return s, ""
+}
+
+// protectedNoText says whether a character of a declared place cannot stand in a pattern.
+func protectedNoText(r rune) bool { return r < 0x20 || r == 0x7f || r == utf8.RuneError }
+
+// protectedAsText writes a text as a pattern that matches just that text. With typed it matches the text as a command
+// may hold it: a backslash before each character that a shell would not take as it is.
+func protectedAsText(text string, typed bool) string {
+	var out strings.Builder
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if typed && c < utf8.RuneSelf && !base.IsAlnumC(c) && strings.IndexByte("_-./@%+=:,", c) < 0 {
+			out.WriteString(`\\`)
+		}
+		if strings.IndexByte(`\*?[`, c) >= 0 {
+			out.WriteByte('\\')
+		}
+		out.WriteByte(c)
+	}
+	return out.String()
+}
+
+// ProtectedOwnFile says whether a set's malformed file is the consumer's own list, and not the schema.
+func ProtectedOwnFile(file string) bool {
+	for _, rel := range protectedExtFiles {
+		if strings.HasSuffix(file, "/"+rel) {
+			return true
+		}
+	}
+	return false
 }
 
 // protectedHalfPair says whether a JSON text spells one half of a surrogate pair without the other.
@@ -233,7 +343,17 @@ func (s ProtectedSet) excluded(n ProtectedPath) bool {
 }
 
 // Protected says whether the path must be loaded verbatim. With a malformed consumer file every path is.
-func (s ProtectedSet) Protected(path string) bool { return s.protected(s.Normalize(path)) }
+// A path with a doubled slash or a step that is a dot is also judged without them.
+func (s ProtectedSet) Protected(path string) bool {
+	one := OneSlash(path)
+	return s.protected(s.Normalize(path)) || one != path && s.protected(s.Normalize(one))
+}
+
+// OneSlash is a text with each run of slashes, and of steps that are a dot, read as the one slash it means. It is for
+// a second look that can only refuse: the text itself is judged too.
+func OneSlash(text string) string { return protectedSlashes.ReplaceAllLiteralString(text, "/") }
+
+var protectedSlashes = regexp.MustCompile(`/(?:\.?/)+`)
 
 func (s ProtectedSet) protected(n ProtectedPath) bool {
 	if s.BadFile != "" || strings.IndexByte(n.Norm, 0) >= 0 {
@@ -243,7 +363,7 @@ func (s ProtectedSet) protected(n ProtectedPath) bool {
 		return false
 	}
 	spans := strings.ContainsAny(n.Norm, "*?")
-	for _, pattern := range s.Patterns {
+	for _, pattern := range slices.Concat(s.Patterns, s.Rooted) {
 		switch {
 		case protectedGlob(pattern, n.Norm):
 			return true
@@ -273,6 +393,11 @@ var protectedWholeDirs = []string{
 // the state directory and in the installed directories, and the same inside an agent's worktree. The archive
 // exclusions do not apply to those directories, because a Read that was asked for still returns the file.
 func (s ProtectedSet) WholeRead(path string) bool {
+	one := OneSlash(path)
+	return s.wholeRead(path) || one != path && s.wholeRead(one)
+}
+
+func (s ProtectedSet) wholeRead(path string) bool {
 	n := s.Normalize(path)
 	if rest, ok := strings.CutPrefix(n.Norm, ".claude/worktrees/"); ok {
 		if _, inside, ok := strings.Cut(rest, "/"); ok {

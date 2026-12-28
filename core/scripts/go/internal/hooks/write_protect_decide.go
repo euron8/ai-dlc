@@ -43,6 +43,11 @@ var writeProtectLookRe = regexp.MustCompile(`(^|[^A-Za-z0-9_.-]|\\[nrt])` + writ
 // writeProtectWord is one byte of a path in a command's text.
 const writeProtectWord = `[A-Za-z0-9_.*?/@-]`
 
+// writeProtectSpelt is what a command may write for one byte or some of a path: a byte, a set, a variable, a command's
+// output, a brace list, a quote. An output in backquotes begins as a command does and ends in no blank: the words
+// between two quoted names of a text are none.
+const writeProtectSpelt = `(?:` + writeProtectWord + `|\[[^]\t /]+\]|\$\(\([^)]*\)\)|\$\([^)]*\)|\$\{[^}]*\}|\$|\{[^}\t /]*\}|["']|` + "`[A-Za-z0-9_./$\"'{(](?:[^`]*[^`\t ])?`)"
+
 // writeProtectEnd is what follows a path that a whole pattern found: nothing that would make it another name, as
 // "a.mdx" is for "*.md". Dots, slashes and the marks of a pattern make none. writeProtectPath names the path's group.
 const (
@@ -120,6 +125,13 @@ func (c *writeProtectCall) files(set record.ProtectedSet, raw json.RawMessage) {
 func (c *writeProtectCall) batch(set record.ProtectedSet, held map[string][]string, raw json.RawMessage) {
 	commands, listed := writeProtectCommands(raw)
 	rooted, others, unread := writeProtectPatterns(set.Patterns, held)
+	for _, p := range set.Rooted {
+		// With the whole word in front, a variable's mark too, so that the end of a longer path, or a variable's name,
+		// is not taken for a path from the root.
+		for _, set := range []string{writeProtectWord, writeProtectSpelt} {
+			others = append(others, writeProtectCompile("(?P<"+writeProtectPath+">(?:"+writeProtectWord+`|\$)*`+writeProtectForm(p, writeProtectWord, set)+")"+writeProtectEnd))
+		}
+	}
 	for i, command := range commands {
 		texts, _ := writeProtectTexts(command)
 		paths, hits := writeProtectScan(set, rooted, texts)
@@ -181,7 +193,11 @@ func writeProtectScan(set record.ProtectedSet, re *regexp.Regexp, texts []string
 	}
 	for _, text := range texts {
 		for _, line := range writeProtectLines(text) {
-			for _, path := range writeProtectFound(re, line) {
+			found := writeProtectFound(re, line)
+			if one := record.OneSlash(line); one != line {
+				found = append(found, writeProtectFound(re, one)...)
+			}
+			for _, path := range found {
 				if path == "" {
 					continue
 				}
@@ -248,7 +264,10 @@ func writeProtectPatterns(patterns []string, held map[string][]string) (rooted *
 	for _, p := range patterns {
 		first, _, nested := strings.Cut(p, "/")
 		if first == "" || strings.ContainsAny(first, `*?[\`) {
-			add(&free, "(?P<"+writeProtectPath+">"+writeProtectForm(p, writeProtectWord)+")"+writeProtectEnd)
+			// Both forms: the longer path that the second finds may be excluded where the one inside it is not.
+			for _, set := range []string{writeProtectWord, writeProtectSpelt} {
+				add(&free, "(?P<"+writeProtectPath+">"+writeProtectForm(p, writeProtectWord, set)+")"+writeProtectEnd)
+			}
 		}
 		switch {
 		case !nested:
@@ -261,7 +280,7 @@ func writeProtectPatterns(patterns []string, held map[string][]string) (rooted *
 		for _, word := range words {
 			found, known := held[word]
 			if writeProtectIsPattern(word) && !known {
-				add(&free, writeProtectForm(word, `[^/]`)+tail)
+				add(&free, writeProtectForm(word, `[^/]`, `[^/]`)+tail)
 			}
 			if len(found) == 0 {
 				found = []string{word}
@@ -394,8 +413,9 @@ func writeProtectExpression(text string) (out []*regexp.Regexp, large bool) {
 }
 
 // writeProtectForm is a shell case pattern as a pattern over a command's text, where char is what one character
-// of a name is. It takes at least what the case pattern takes there: a set of characters is any one.
-func writeProtectForm(pattern, char string) string {
+// of a name is, and set what stands where the pattern has a set, and in a star right behind it. It takes at least
+// what the case pattern takes there: a set of characters is any one.
+func writeProtectForm(pattern, char, set string) string {
 	var out strings.Builder
 	p := []rune(pattern)
 	for i := 0; i < len(p); i++ {
@@ -409,7 +429,11 @@ func writeProtectForm(pattern, char string) string {
 			out.WriteString(regexp.QuoteMeta(string(p[i])))
 		case p[i] == '[' && i+2 < len(p) && slices.Contains(p[i+2:], ']'):
 			i += 2 + slices.Index(p[i+2:], ']')
-			out.WriteString(char)
+			out.WriteString(set)
+			if i+1 < len(p) && p[i+1] == '*' {
+				i++
+				out.WriteString(set + "*")
+			}
 		default:
 			out.WriteString(regexp.QuoteMeta(string(p[i])))
 		}
@@ -538,16 +562,25 @@ func (c writeProtectCall) offenders() string {
 	return out + " (" + label + ` "` + strings.Join(c.Labels, `", "`) + `")`
 }
 
+// writeProtectMeanwhile ends the context of a refusal that a malformed file causes.
+const writeProtectMeanwhile = "Use the native Read tool meanwhile. Every command of a batch is refused, because " +
+	"which of them names a protected path cannot be told; other calls carrying no path are unaffected."
+
 // writeProtectWords are the reason of a refusal and its context, before the context's own first line.
 func writeProtectWords(c writeProtectCall, badFile string) (reason, context string) {
 	if badFile != "" {
+		if !record.ProtectedOwnFile(badFile) {
+			return "the sprint status schema cannot be opened, or is not one JSON text in UTF-8, so where the stories lie is not known and " +
+					"the protected-path set cannot be resolved: " + base.ShownName(badFile) + ". Failing closed. Repair that file (what it holds, or who may read " +
+					"it), or put back the copy that the project has in git.",
+				"A schema that cannot be read must never silently degrade to the core-only protected set: that would read as " +
+					"'nothing matched' while the stories in the place it declares went unguarded. " + writeProtectMeanwhile
+		}
 		return "extensions/protected-paths.json is malformed, so the protected-path set cannot be resolved: " + base.ShownName(badFile) +
 				`. Failing closed. Fix the file (shape: {"protected_paths":["..."],"excluded_paths":["..."]}, both ` +
 				"optional, string arrays) or remove it to fall back to the core set.",
 			"A broken layer file must never silently degrade to the core-only protected set: that would read as " +
-				"'nothing matched' while the consumer's own verbatim-load paths went unguarded. Use the native Read " +
-				"tool meanwhile. Every command of a batch is refused, because which of them names a protected path cannot be " +
-				"told; other calls carrying no path are unaffected."
+				"'nothing matched' while the consumer's own verbatim-load paths went unguarded. " + writeProtectMeanwhile
 	}
 	context = "This path is protected by AI/DLC integrity rules. Use the native Read tool (in offset/limit chunks) " +
 		"for verbatim file content. Protected categories: rule files, schemas, pipeline snapshot, gate log, " +
@@ -585,7 +618,11 @@ func writeProtectDenied(at, tool, session string, c writeProtectCall, badFile st
 	fmt.Fprintf(&b, "## %s -- %s -- PROTECTED\n- Session: %s\n- Decision: deny\n",
 		at, writeProtectOneLine(tool), writeProtectOneLine(session))
 	if badFile != "" {
-		fmt.Fprintf(&b, "- Cause: malformed layer file `%s` (fail-closed)\n", base.ShownName(badFile))
+		cause := "malformed layer file"
+		if !record.ProtectedOwnFile(badFile) {
+			cause = "unreadable schema"
+		}
+		fmt.Fprintf(&b, "- Cause: %s `%s` (fail-closed)\n", cause, base.ShownName(badFile))
 	}
 	b.WriteString("- Protected paths detected:\n")
 	for _, n := range c.names() {

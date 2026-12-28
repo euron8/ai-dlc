@@ -58325,3 +58325,99 @@ Provenance: batch 286, cluster HANDOFFREFUSED, goal B of the cutover review; id 
 verify: sh t=TestSessionRefusedBelowNoMarker; o="$(cd core/scripts/go && go test -count=1 -v -run "^$t\$" ./internal/state 2>&1)"; case "$o" in *"--- PASS: $t "*) exit 0 ;; *"the waiver: exit 0 outcome"*"--- FAIL: $t "*) exit 1 ;; *) exit 9 ;; esac
 **LANDED (v0.1476.0).** Batch 286, cluster HANDOFFREFUSED. Both items are built.
 
+## BL-1513 — a reply typed to a timed decision is read only once the stated time has passed
+
+**LANDED (v0.1477.0).** Batch 286, cluster TIMED.
+
+Owner: `core/scripts/go/internal/record/dec_verify.go`, `core/scripts/go/internal/steer/timed_decide.go`, and the kept `core/scripts/timed-decision.sh` with `core/scripts/validate-steering-budget.sh`.
+
+Pushed by a project as `PC-S327-TYPED-REPLY-INSIDE-WINDOW-READS-EARLY`. The steering check answers NOMATCH-EARLY before it looks at a reply, and the decision program asked about a reply only after other answers. So an operator who answered inside the window was not heard until the stated time, and the lead waited or asked again.
+
+Goal, one done condition: a reply tagged to a decision answers TIMED-ANSWERED at once, before the stated time too, unless an act of that decision inside the window came before every such reply.
+
+Work list:
+
+1. DONE. The steering check says for each block the first act that did not fail after it; the decision program reads a tagged reply against it.
+2. DONE. An act before every reply stays refused, and the refusal names the reply and its time. Of several replies the newest is given, and an `ACT-BEFORE-REPLY` line names an act that came before it.
+3. DONE. The kept shell script gives the same answers: the update engine's finish still runs it. TestTimedShellProceeds holds it.
+4. DONE. `ai-dlc decision verify` with no `--release` says whether the operator replied, so a reply is heard before any record names the decision. The shell script, which no instruction names, keeps its usage answer there.
+
+Step: n/a
+
+Provenance: batch 286, cluster TIMED, by ai-dlc-53; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestTimedReplyInsideTheWindow|TestTimedVerifyWithNoRelease|TestTimedShellProceeds)$' ./internal/jointest 2>&1)"; for t in ReplyInsideTheWindow VerifyWithNoRelease; do case "$o" in *"--- PASS: TestTimed$t"*) ;; *) exit 1 ;; esac; done; [ ! -f ../timed-decision.sh ] || case "$o" in *"--- PASS: TestTimedShellProceeds"*) ;; *) exit 1 ;; esac
+
+## BL-1514 — `proceed` says MATCH and spends a timed decision that `verify` then refuses
+
+**LANDED (v0.1477.0).** Batch 286, cluster TIMED.
+
+Owner: `core/scripts/go/internal/record/dec_verbs.go`, `core/scripts/go/internal/record/dec_entry_decide.go`, and the kept `core/scripts/timed-decision.sh`.
+
+Pushed by a project as `PC-S327-PROCEED-PRINTS-MATCH-AND-SPENDS-A-DECISION-VERIFY-REFUSES`. `proceed` asked the steering check a question without the decision's own acts, and `verify` asked it with them. Where an act was dated early, `proceed` wrote its line and `verify` refused. Where the call that ran `proceed` failed after the line was written, `verify` found no good call and a second `proceed` answered TIMED-SPENT, so nothing could release the decision.
+
+Goal, one done condition: `proceed` writes its line only where `verify` would not refuse for an early act, and a `proceed` whose call is known to have failed can be run again.
+
+Work list:
+
+1. DONE. `proceed` and `pre-act` ask verify's question first, then the stricter one they asked before. On a no nothing is written, and the same id takes a fresh window.
+2. DONE. A second `proceed` is let through only where the transcript shows a failed call that began before the line was written and ended after it, and no call at or before the line that did not fail. A missing record is never a second chance. The newest `**Proceeded:**` line is the one that is read, and a time on it that is not in the form `proceed` writes leaves the decision spent.
+3. DONE. Each program knows an act by both names, `ai-dlc decision <verb>` and `timed-decision.sh <verb>`. Before, the shell script answered TIMED-NOT-PROCEEDED for a decision that the Go program had released, and the finish of an update that crosses to the Go programs asks the shell script.
+
+Step: n/a
+
+Provenance: batch 286, cluster TIMED, by ai-dlc-53; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestTimedProceedAsksWhatVerifyAsks|TestTimedProceedAgain|TestTimedProceedAgainBeside|TestTimedProceedAgainDamagedTime|TestTimedShellReadsTheSame)$' ./internal/jointest 2>&1)"; for t in ProceedAsksWhatVerifyAsks ProceedAgain ProceedAgainBeside ProceedAgainDamagedTime; do case "$o" in *"--- PASS: TestTimed$t ("*) ;; *) exit 1 ;; esac; done; [ ! -f ../timed-decision.sh ] || case "$o" in *"--- PASS: TestTimedShellReadsTheSame"*) ;; *) exit 1 ;; esac
+
+## BL-1524 — story files are protected only in a directory named `stories`, not where a project declares them
+
+**LANDED (v0.1477.0).** Batch 286. Both items are built.
+
+Filed 2026-12-28 (batch 286), from the review of the cutover. DEFECT. Owner: `core/scripts/go/internal/record/protected.go`, `protected_decide.go`.
+
+Goal, one done condition: in a project whose sprint status schema declares its stories in another place, a context-mode call that names a story there is refused as one under `stories/` is, and a Read of it is held to the whole file as one under `stories/` is.
+
+Work list:
+
+1. BUILT. The protected set takes one more place, the one that `stories_dir` declares in `sprint-status.json`, and keeps `*/stories/*.md`. The context-mode check, the whole-file Read with its records, and the look reader all read that set. No Edit or Write check does. How the place is matched:
+   - By its last two directories. A command that goes to the directories above them first is refused, as it is for the shipped place. So is one that spells one of the two with a pattern, a variable, a command's output, a brace list or a quote.
+   - By the whole declared directory, when neither of the two is a fixed name (`work/{sprint}/s{sprint}`).
+   - From the project root on only, when it is one directory (`s{sprint}`) or has no fixed name at all. `docs/s3/README.md` stays free.
+   - Not at all beside the core list when it ends in `/stories`: `*/stories/*.md` holds it. When the project's own list names a path under a first directory `stories`, every path is cut there, and the place is then matched as `stories/*.md`.
+2. BUILT. A doubled slash, and a step that is a dot between two slashes, are read as one slash beside the path as written. This holds for every protected path, not only for stories.
+
+When the schema gives no place:
+
+- No schema at the path, or one that parses and has no `stories_dir`, an empty one or one that is no text: the core list applies, as before.
+- A schema that is there and is not one JSON text in UTF-8, or cannot be opened (no permission, a directory, a link that goes nowhere): every path is protected, as with a malformed `protected-paths.json`. The refusal and the log name the schema, and the refusal says to repair it or to put back the copy in git.
+- A declared value that makes no pattern: one without the sprint's slot, one whose slot holds a slash, one with a step that is empty, `.` or `..` (a path from the disk's root and one with a slash at its end are such), and one with a control character or a character that is not valid text. One line on standard error names the value and the file each time the set is read, and the core list applies.
+
+Baseline: in a project made by `install.sh` with `stories_dir` set to `work/items/s{sprint}`, `ctx_index` and a `ctx_batch` command on `work/items/s3/story-3-1-a.md` were allowed; the same calls on a story under `stories/` were refused.
+
+Result: the same calls are refused, and those on `work/items/readme.md` are allowed.
+
+Cost, the base against the fix, both taken before the last fold: a `ctx_batch` command of 200 KB, end to end, 0.095 s against 0.15 s; the worst case the review found, 200 KB of JSON text, 46 ms against 230 ms. A small command shows no difference.
+
+Protected beyond the declared place, on purpose, with `work/items/s{sprint}` as the example:
+
+- A directory whose last two names are the declared ones, or end in them: `other/items/s3/x.md`, `myitems/s3/x.md`.
+- A `.md` path that has a pattern, a variable, a command's output, a brace list or a character outside ASCII somewhere above a name that fits the sprint's directory, whatever lies between or below: `src/*/a/b/s2x/README.md`, `$DIR/lib/s3/README.md`. A path is first cut at its last known root directory, so `$DIR/docs/s3/README.md` stays free. This does not hold for a place whose sprint directory is the bare number (`work/{sprint}`): the name above it must be there.
+- A directory beside the sprints whose name goes on behind the number (`work/items/s3-backup/x.md`; with `work/{sprint}`, `work/2024-notes/x.md`; with `{sprint}`, `3rdparty/lib/README.md`), or has a character outside ASCII, a pattern, a variable, a command's output or a quote where the number is expected. The files in the directories under it are protected with it.
+- With a place declared as `s{sprint}/docs`, every `docs/*.md`, because a path is judged from its last known root directory on. In a command also a directory whose name ends in `docs` (`apidocs/README.md`), and in `stories` when the project's own list names a path under a first directory `stories`.
+
+Limits, the same for the shipped place: a command that goes to the directory just above the stories, or into it, and then names a story from there (`cd work/items && cat s3/a.md`, as `cd _bmad-output/planning-artifacts/s3 && cat stories/a.md`) is not seen.
+
+Limits of the declared place alone:
+
+- One that is matched as a whole is not seen when the command goes into a directory first. One matched from the root is not seen then either, nor when it is spelled with a variable, a command's output, a brace list or a quote, nor behind an `@` (`curl -d @s3/a.md`), nor by a path into another worktree; a Read of one in a worktree inside the project is held to the whole file.
+- A command's output or a variable in one of the two steps is not seen when it holds a closing bracket of its own inside (`$(echo $(pwd))/s3/a.md`), nor is an output in backquotes that begins or ends with a blank, or begins with a character such as `<` or `[`.
+- With a bare number as the sprint's directory, a pattern or a variable for the directory above it is not seen.
+- When the project's own `protected-paths.json` names a first directory equal to one sprint's directory (`s3/x.md`), a path is judged from that directory on and that sprint's stories are missed.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go && n="$(go test -count=1 -v -run '^(TestProtectedStoriesPlace|TestWriteProtectStoriesPlace)$' ./internal/record ./internal/hooks | grep -c '^--- PASS: Test')"; [ "$n" = 2 ] || exit 3
+

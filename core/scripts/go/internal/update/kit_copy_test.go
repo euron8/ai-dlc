@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -90,22 +91,209 @@ func kitLay(t *testing.T, root string, files []kitFile, moved ...string) {
 
 func newNewerKit(t *testing.T) *newerKit {
 	t.Helper()
-	named := basetest.Named("it's a b")
+	c := newerCopied(t)
+	dw, _ := basetest.World(t) // a stamp names its place in one word
+	kitLay(t, dw.Root, c.release)
+	return c.project(t, dw.Root, c.own)
+}
+
+// newerCopied is what the copies are made of. Nothing changes it once it is made.
+func newerCopied(t *testing.T) *newerCopy {
+	t.Helper()
 	newerKept.Lock()
 	defer newerKept.Unlock()
 	if newerKept.newerCopy == nil {
-		k := makeNewerKit(t, named)
+		k := makeNewerKit(t, basetest.Named("it's a b"))
 		newerKept.newerCopy = &newerCopy{k.r.Dist.dir, k.w.Root, kitFiles(t, k.r.Dist.dir), kitFiles(t, k.w.Root), k.b, k.th, k.drops, k.side, k.from, k.now}
 	}
-	c := newerKept.newerCopy
-	dw, _ := basetest.World(t) // a stamp names its place in one word
-	kitLay(t, dw.Root, c.release)
-	w, _ := basetest.World(t, named, basetest.Installed())
-	kitLay(t, w.Root, c.own, c.dist, dw.Root, c.root, w.Root)
+	return newerKept.newerCopy
+}
+
+// project is a project of the test's own that holds the files own, over the release at dist.
+func (c *newerCopy) project(t *testing.T, dist string, own []kitFile, moved ...string) *newerKit {
+	t.Helper()
+	w, _ := basetest.World(t, basetest.Named("it's a b"), basetest.Installed())
+	kitLay(t, w.Root, own, append(moved, c.dist, dist, c.root, w.Root)...)
 	proj, gitDir, err := pullProject(w)
 	must(t, err)
-	a := &applyKit{w: w, r: ClassifyRefs{Dist: DistOpen(w, dw.Root), Proj: proj, Base: c.b, Theirs: c.th}, from: maps.Clone(c.from), now: maps.Clone(c.now)}
+	a := &applyKit{w: w, r: ClassifyRefs{Dist: DistOpen(w, dist), Proj: proj, Base: c.b, Theirs: c.th}, from: maps.Clone(c.from), now: maps.Clone(c.now)}
 	return &newerKit{pullKit: pullKit{a, t, gitDir, new(int)}, b: c.b, th: c.th, drops: c.drops, side: c.side, one: filepath.Join(w.Root, pullScripts+"one.sh")}
+}
+
+// settledCopy is a project with the update from b to th applied, or applied and finished and not delivered; the second has a remote.
+type settledCopy struct {
+	dir, dist   string // dist, in dir, is the release that every copy names: a commit of the project holds its path
+	remoteAt    string // where the remote was made; none: ""
+	own, remote []kitFile
+	runs        int
+}
+
+// settledKept makes one settledCopy for a test process, for the first test that asks.
+type settledKept struct {
+	sync.Mutex
+	*settledCopy
+	finish bool
+}
+
+var appliedKept, finishedKept = &settledKept{}, &settledKept{finish: true}
+
+// make applies the update in a new project over the release at dist, and finishes it if this one is finished.
+func (s *settledKept) make(t *testing.T, dist string) (k *newerKit, remote string) {
+	t.Helper()
+	c := newerCopied(t)
+	k = c.project(t, dist, c.own)
+	k.at(k.from, k.b)
+	if s.finish {
+		remote = k.github()
+	}
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	if s.finish {
+		k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0)
+	}
+	return k, remote
+}
+
+func (s *settledKept) copied(t *testing.T) *settledCopy {
+	t.Helper()
+	s.Lock()
+	defer s.Unlock()
+	if s.settledCopy == nil {
+		dir, err := os.MkdirTemp("", "settled-kit")
+		must(t, err)
+		made := false
+		defer func() {
+			if !made {
+				os.RemoveAll(dir)
+			}
+		}()
+		dir, err = filepath.EvalSymlinks(dir)
+		must(t, err)
+		dist := filepath.Join(dir, "release")
+		must(t, os.Mkdir(dist, 0o755))
+		kitLay(t, dist, newerCopied(t).release)
+		k, remote := s.make(t, dist)
+		c := &settledCopy{dir: dir, dist: dist, remoteAt: remote, own: kitFiles(t, k.w.Root), runs: *k.runs}
+		if remote != "" {
+			c.remote = kitFiles(t, remote)
+		}
+		s.settledCopy, made = c, true
+	}
+	return s.settledCopy
+}
+
+// settledGone takes the kept releases away once every test has ended.
+func settledGone() {
+	for _, s := range []*settledKept{appliedKept, finishedKept} {
+		if s.settledCopy != nil {
+			os.RemoveAll(s.dir)
+		}
+	}
+}
+
+// kit is a test's own copy of the project, and of its remote. The release under it is the one that the other copies have too: a test
+// that writes there makes its own project with newNewerKit.
+func (s *settledKept) kit(t *testing.T) (k *newerKit, remote string) {
+	t.Helper()
+	c := s.copied(t)
+	var moved []string
+	if c.remoteAt != "" {
+		remote = filepath.Join(t.TempDir(), "remote.git")
+		must(t, os.Mkdir(remote, 0o755))
+		kitLay(t, remote, c.remote)
+		moved = []string{c.remoteAt, remote}
+	}
+	k = newerCopied(t).project(t, c.dist, c.own, moved...)
+	if remote != "" {
+		k.hosted()
+	}
+	*k.runs = c.runs
+	return k, remote
+}
+
+// newAppliedKit is a project with the update applied, not finished, and no remote. A test of the apply itself runs its own.
+func newAppliedKit(t *testing.T) *newerKit {
+	t.Helper()
+	k, _ := appliedKept.kit(t)
+	return k
+}
+
+// newFinishedKit is a project with the update applied and finished, and its remote.
+func newFinishedKit(t *testing.T) (k *newerKit, remote string) {
+	t.Helper()
+	return finishedKept.kit(t)
+}
+
+// asMadeInPlace holds a copy against a project made in place: the same in every file but some of git's own. The index is compared by its
+// rows, the project's commit by what it holds and not by its id, which comes of the time of day, the objects by that and by fsck, and the
+// log of HEAD by what it says was done, which a delivery reads. The logs of the branches are not compared.
+func (s *settledKept) asMadeInPlace(t *testing.T) (copied *newerKit) {
+	t.Helper()
+	kept := s.copied(t)
+	made, madeRemote := s.make(t, kept.dist)
+	copied, copiedRemote := s.kit(t)
+	holds := func(k *newerKit, remote string) (map[string]string, map[string]string) {
+		files, head := map[string]string{}, git(t, k.w, k.w.Root, "rev-parse", "HEAD")
+		names, roots := []string{head, "<head>"}, []string{k.w.Root}
+		if remote != "" {
+			names, roots = append(names, remote, "<remote>"), append(roots, remote)
+		}
+		for _, at := range roots {
+			for _, f := range kitFiles(t, at) {
+				name := filepath.Base(at) + "/" + f.path
+				if at == k.w.Root && (f.path == ".git/index" || strings.HasPrefix(f.path, ".git/logs/") || strings.HasPrefix(f.path, ".git/objects/")) {
+					continue
+				}
+				if remote != "" && bytes.Contains(f.text, []byte(kept.remoteAt)) {
+					t.Errorf("%s leads to the kept remote", name)
+				}
+				files[name] = f.mode.String() + " " + strings.NewReplacer(names...).Replace(string(f.text))
+			}
+		}
+		says := map[string]string{"steps": strconv.Itoa(*k.runs)}
+		for _, ask := range []string{"show -s --format=%T,%P,%B HEAD", "branch --show-current", "ls-files -s", "status --porcelain -uall", "for-each-ref", "diff HEAD", "reflog --format=%gs", "fsck --strict"} {
+			says[ask] = strings.ReplaceAll(git(t, k.w, k.w.Root, strings.Fields(ask)...), head, "<head>")
+		}
+		return files, says
+	}
+	want, says := holds(made, madeRemote)
+	got, said := holds(copied, copiedRemote)
+	for name := range want {
+		if got[name] != want[name] {
+			t.Errorf("%s: %q in the copy, %q in place", name, got[name], want[name])
+		}
+	}
+	for name := range got {
+		if _, there := want[name]; !there {
+			t.Errorf("%s is in the copy alone", name)
+		}
+	}
+	for ask, answer := range says {
+		if said[ask] != answer {
+			t.Errorf("%s: %q in the copy, %q in place", ask, said[ask], answer)
+		}
+	}
+	if root := filepath.Base(made.w.Root); len(want) < 20 || want[root+"/.git/ai-dlc-pull/pull-writes"] == "" || !strings.Contains(says["status --porcelain -uall"], "steps/new.md") {
+		t.Errorf("%d files are no applied update:\n%s", len(want), says["status --porcelain -uall"])
+	}
+	return copied
+}
+
+// The apply leaves its mark, and the stamp still names the release before.
+func TestAnAppliedCopyIsAsMadeInPlace(t *testing.T) {
+	basetest.Beside(t)
+	k := appliedKept.asMadeInPlace(t)
+	if stamp := k.read(filepath.Join(k.w.Root, StampRel)); !strings.Contains(stamp, "\ncommit: "+k.b+"\n") || k.read(filepath.Join(k.w.Root, KeyApplyingRel)) == "" {
+		t.Errorf("it is not applied, or finished: %s", stamp)
+	}
+}
+
+// The finish stamps the release and takes the apply's mark away.
+func TestDeliverFromACopyIsAsMadeInPlace(t *testing.T) {
+	basetest.Beside(t)
+	k := finishedKept.asMadeInPlace(t)
+	if stamp := k.read(filepath.Join(k.w.Root, StampRel)); !strings.Contains(stamp, "\ncommit: "+k.th[:7]+"\n") || k.read(filepath.Join(k.w.Root, KeyApplyingRel)) != "" {
+		t.Errorf("it is not finished: %s", stamp)
+	}
 }
 
 // Each test's copy is its own to the last file: what one writes, in the clone's store of objects too, no other sees.

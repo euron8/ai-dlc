@@ -159,6 +159,16 @@ recommendation to wait on: it stays open until they supply it.
    Before that time put `ai-dlc decision proceed DP-<s>-<n>` or
    `ai-dlc decision pre-act DP-<s>-<n>` in no tool call, quoted or not: the transcript can then
    date the act too early (`NOMATCH-ACTED-EARLY`), and only a fresh window releases it.
+
+   When the operator types a reply to the decision before that time, do not wait and do not run
+   `proceed`: run `scripts/ai-dlc/go/ai-dlc decision verify DP-<s>-<n>` at once, with no `--release`.
+   It exits 1 with a `TIMED-ANSWERED` line, and its `BODY` lines carry the reply: apply that reply. An
+   `ACT-BEFORE-REPLY` line says a `proceed` or `pre-act` came before the reply: where something was
+   done on it that the reply does not want, undo it; where it cannot be undone, its remedy is a new
+   decision.
+
+   When the call that ran `proceed` failed after `proceed` printed `MATCH`, run `proceed` again,
+   alone in its call. After `--release NONE` do not: that decision is spent and releases no record.
 3. Write the record with its `**Timed decision:**` line, then run
    `scripts/ai-dlc/go/ai-dlc decision verify DP-<s>-<n> --release <KIND> <target>`, exit 0 required.
    The gate asks the same question again.

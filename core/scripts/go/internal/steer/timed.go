@@ -32,6 +32,8 @@ type TimedAnswer struct {
 	Heading string   // on a match: when the block was put up
 	Stated  string   // on a match: the minute the block stated
 	Act     string   // on a match: when the lead acted
+	Blocks  []string // each time the block was put up, the newest first, and the first act after it (timedScan.facts)
+	Failed  []string // each act that failed, and when its result came
 	Notes   []string // what goes to standard error
 }
 
@@ -75,7 +77,7 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 	if q.Since != "" && !since.set {
 		return timedRefused(TimedNoHeading, fmt.Sprintf("timed: the lower bound %q is not a timestamp, so no block can be shown to follow it", q.Since))
 	}
-	scan := &timedScan{id: q.ID, acted: acted, since: since, failed: map[string]bool{}}
+	scan := &timedScan{id: q.ID, acted: acted, since: since, failed: map[string]bound{}}
 	rd := newReader(w, origin)
 	rd.see = scan.see
 	count, cands, err := rd.candidates(o.files, false)
@@ -148,6 +150,7 @@ func Timed(w base.World, q TimedQuery) TimedAnswer {
 	}
 	v := judge(scan, spoke, q.Binds, q.BindsBadged, q.ActedAt, at, minute, entryOK, w.Now().UnixMilli())
 	a := TimedAnswer{Exit: 1, Answer: v.answer, Late: v.late, Heading: v.heading, Stated: v.stated, Act: v.act, Notes: notes}
+	a.Blocks, a.Failed = scan.facts()
 	if v.heading != "" {
 		a.Exit = 0
 	}
@@ -176,7 +179,8 @@ func TimedVerb(w base.World, args []string) base.Result {
 		fmt.Fprintln(w.Stdout, TimedLateRecord+" "+a.Late)
 	}
 	return base.Result{Exit: a.Exit, Values: map[string]string{
-		"answer": a.Answer, "late": a.Late, "heading": a.Heading, "stated": a.Stated, "act": a.Act}}
+		"answer": a.Answer, "late": a.Late, "heading": a.Heading, "stated": a.Stated, "act": a.Act,
+		"blocks": strings.Join(a.Blocks, "\n"), "failed": strings.Join(a.Failed, "\n")}}
 }
 
 func init() {

@@ -188,6 +188,24 @@ func decTimed(id string, extra ...string) []string {
 	}, extra...)
 }
 
+// A proceed that was run again adds a line, below the first: the newest is the one that is read.
+func TestDecEntryNewestProceeded(t *testing.T) {
+	text := decEntryText("## E", decTimed("DP-7-1")...)
+	for _, at := range []string{"2030-01-02T03:01:00Z", "2030-01-02T03:09:00Z"} {
+		out, ok := DecEntryInsert([]byte(text), "DP-7-1", "**Proceeded:** "+at)
+		if !ok {
+			t.Fatal("not inserted")
+		}
+		text = string(out)
+		if e := DecEntriesParse("f", out); len(e) != 1 || e[0].Proceeded != at {
+			t.Errorf("after the line of %s the entry reads %q", at, e[0].Proceeded)
+		}
+	}
+	if e := DecEntriesParse("f", []byte(strings.Replace(text, "**Proceeded:** 2030-01-02T03:09:00Z", "**Proceeded:**", 1))); e[0].Proceeded != "-" {
+		t.Errorf("a newest line with nothing on it reads %q", e[0].Proceeded)
+	}
+}
+
 func TestDecEntriesParse(t *testing.T) {
 	text := "# Pending\n**Veto window:** open " + decTestDash + " DP-9-9\n\n" +
 		decEntryText("## E-1 2030-01-02T02:00:00Z two hashes  ", decTimed("DP-7-1", "**Irreversible act:** `gh pr merge 5`", "**Act performer:** lead",

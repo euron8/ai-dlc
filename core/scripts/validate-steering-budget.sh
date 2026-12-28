@@ -228,8 +228,10 @@
 #       instruction the lead then carried out. See the notes on citableOperatorText and
 #       queuedOperatorText.
 #   core/scripts/validate-steering-budget.sh (--transcript PATH | --dir PATH) --timed-proceed DP-<s>-<n>
-#        [--since ISO] [--binds LITERAL]... [--binds-badged LITERAL]... [--acted-path LITERAL] [--acted-at ISO]
-#        [--pending PATH]... [--quiet]
+#        [--since ISO] [--binds LITERAL]... [--binds-badged LITERAL]... [--acted-path LITERAL]... [--acted-at ISO]
+#        [--pending PATH]... [--facts] [--quiet]
+#       --facts adds lines after the answer: `BLOCK <T> <ACT or ->` for each time the block was put up, the newest
+#       first, with the first act that did not fail before the next one; `FAILED-CALL <T> <T of its result>` per failed act.
 #       TIMED-DECISION query mode: did THIS decision proceed on a timer the harness witnessed? It
 #       reads the corpus with --cite's reader and --cite's operator predicate, plus the lead's own
 #       records: the heading `DECISION PENDING — DP-<s>-<n> — proceeding on (Recommended) at <HH:MMZ>
@@ -321,7 +323,7 @@ AUTH_SEEN=0
 # --timed-proceed: sets CITE_SET like --cite-batch does, so the corpus rules below apply to it. The
 # repeatable flags are newline-joined; TP_OPT says one of its own flags was passed.
 TIMED=""; TIMED_SET=0; TP_OPT=0
-TP_BINDS=""; TP_BADGED=""; TP_PATH=""; TP_AT=""; TP_PEND=""
+TP_BINDS=""; TP_BADGED=""; TP_PATH=""; TP_FACTS=""; TP_AT=""; TP_PEND=""
 TP_NL='
 '
 
@@ -339,7 +341,8 @@ while [ $# -gt 0 ]; do _args_left=$#
     --timed-proceed) TIMED="${2:-}"; TIMED_SET=1; CITE_SET=1; shift 2 ;;
     --binds)        TP_BINDS="$TP_BINDS${2:-}$TP_NL"; TP_OPT=1; shift 2 ;;
     --binds-badged) TP_BADGED="$TP_BADGED${2:-}$TP_NL"; TP_OPT=1; shift 2 ;;
-    --acted-path)   TP_PATH="${2:-}"; TP_OPT=1; shift 2 ;;
+    --acted-path)   TP_PATH="${TP_PATH:+$TP_PATH$'\n'}${2:-}"; TP_OPT=1; shift 2 ;;
+    --facts)        TP_FACTS=1; TP_OPT=1; shift ;;
     --acted-at)     TP_AT="${2:-}"; TP_OPT=1; shift 2 ;;
     --pending)      TP_PEND="$TP_PEND${2:-}$TP_NL"; TP_OPT=1; shift 2 ;;
     *) echo "unknown arg: $1" >&2; exit 1 ;;
@@ -528,7 +531,7 @@ SB_ROOT="${AI_DLC_PROJECT_ROOT:-}"
 SB_ROOT="${SB_ROOT:-/nonexistent}"
 # --- end AI_DLC_ROOT --------------------------------------------------------
 
-AI_DLC_LOGROOT="$SB_ROOT" AI_DLC_T="$TRANSCRIPT" AI_DLC_D="$DIR" AI_DLC_TH="$THRESHOLD" AI_DLC_B="$BUDGET" AI_DLC_MB="$MAX_BEATS" AI_DLC_Q="$QUIET" AI_DLC_C="$COUNT" AI_DLC_CITE="$CITE" AI_DLC_CITE_SET="$CITE_SET" AI_DLC_SINCE="$SINCE" AI_DLC_AUTH_AT="$AUTH_AT" AI_DLC_ACC="$ACC" AI_DLC_CITE_BATCH="$CITE_BATCH" AI_DLC_CITE_ROWS="$CITE_ROWS" AI_DLC_TP="$TIMED" AI_DLC_TP_BINDS="$TP_BINDS" AI_DLC_TP_BADGED="$TP_BADGED" AI_DLC_TP_PATH="$TP_PATH" AI_DLC_TP_AT="$TP_AT" AI_DLC_TP_PEND="$TP_PEND" node <<'NODE'
+AI_DLC_LOGROOT="$SB_ROOT" AI_DLC_T="$TRANSCRIPT" AI_DLC_D="$DIR" AI_DLC_TH="$THRESHOLD" AI_DLC_B="$BUDGET" AI_DLC_MB="$MAX_BEATS" AI_DLC_Q="$QUIET" AI_DLC_C="$COUNT" AI_DLC_CITE="$CITE" AI_DLC_CITE_SET="$CITE_SET" AI_DLC_SINCE="$SINCE" AI_DLC_AUTH_AT="$AUTH_AT" AI_DLC_ACC="$ACC" AI_DLC_CITE_BATCH="$CITE_BATCH" AI_DLC_CITE_ROWS="$CITE_ROWS" AI_DLC_TP="$TIMED" AI_DLC_TP_BINDS="$TP_BINDS" AI_DLC_TP_BADGED="$TP_BADGED" AI_DLC_TP_FACTS="$TP_FACTS" AI_DLC_TP_PATH="$TP_PATH" AI_DLC_TP_AT="$TP_AT" AI_DLC_TP_PEND="$TP_PEND" node <<'NODE'
 const fs = require("fs"), path = require("path");
 // LEAVE BY NORMAL TEARDOWN, NEVER BY A SYNCHRONOUS EXIT. After heavy allocation a synchronous exit can
 // deadlock node's platform shutdown: the main thread joins a compile worker that waits for a collection
@@ -1436,7 +1439,8 @@ if (CITE) {
     const DP = TIMED;
     const list = (v) => (v || "").split("\n").filter(x => x !== "");
     const BINDS = list(process.env.AI_DLC_TP_BINDS), BADGED = list(process.env.AI_DLC_TP_BADGED);
-    const ACTED_PATH = process.env.AI_DLC_TP_PATH || "", ACTED_AT = process.env.AI_DLC_TP_AT || "";
+    const ACTED_PATH = list(process.env.AI_DLC_TP_PATH).map(p => new RegExp(p.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&") + "(?![A-Za-z0-9_-])"));
+    const ACTED_AT = process.env.AI_DLC_TP_AT || "";
     const LOGROOT = process.env.AI_DLC_LOGROOT || "/nonexistent";
     const PEND = list(process.env.AI_DLC_TP_PEND);
     if (!PEND.length) for (const f of ["pending.md", "pending-archive.md"]) PEND.push(path.join(LOGROOT, "docs", "escalations", f));
@@ -1459,7 +1463,7 @@ if (CITE) {
     let firstT = Infinity;       // the FIRST turn that put this id up, whatever its options
     let unbadged = false;        // a record that failed only the option-line test
     const acts = [];             // { id, T } of lead tool calls that may have written ACTED_PATH
-    const failed = new Set();    // tool_use ids whose result is an error: a denied or failed call wrote nothing
+    const failed = new Map();    // the time of the result, by tool_use ids whose result is an error: a denied or failed call wrote nothing
     // DID THIS BASH COMMAND ONLY READ? An allowlist, so a form it does not know counts as a write. Quoted text
     // is dropped first (a `;` or `>` in a pattern is no operator); a substitution in double quotes stays.
     // Then no `>` may remain beyond a dup or /dev/null, and every simple command must open with a reader.
@@ -1483,7 +1487,7 @@ if (CITE) {
         .every(x => x === "" || x === "fi" || x === "done" || READER.test(x));
     };
     // The literal must END where the text does or before a character no id carries: DP-1-1 is not DP-1-12.
-    const namesActed = (t) => new RegExp(esc(ACTED_PATH) + "(?![A-Za-z0-9_-])").test(String(t ?? ""));
+    const namesActed = (t) => ACTED_PATH.some(p => p.test(String(t ?? "")));
     const wrote = (b) => {
       const i = b.input || {};
       if (b.name === "Bash") return namesActed(i.command) && !onlyReads(String(i.command));
@@ -1491,15 +1495,15 @@ if (CITE) {
       return /^(Write|Edit|MultiEdit)$/.test(b.name) && namesActed(i.file_path);
     };
     onLeadRecord = (r) => {
-      if (ACTED_PATH && r.type === "user" && Array.isArray(r.message?.content)) {
-        for (const b of r.message.content) if (b && b.type === "tool_result" && b.is_error === true) failed.add(b.tool_use_id);
+      if (ACTED_PATH.length && r.type === "user" && Array.isArray(r.message?.content)) {
+        for (const b of r.message.content) if (b && b.type === "tool_result" && b.is_error === true) failed.set(b.tool_use_id, Date.parse(r.timestamp));
       }
       if (r.type !== "assistant" || !r.entrypoint || r.entrypoint === "sdk-cli") return;
       const c = r.message?.content;
       if (!Array.isArray(c)) return;
       const T = Date.parse(r.timestamp);
       if (Number.isNaN(T)) return;
-      if (ACTED_PATH) for (const b of c) {
+      if (ACTED_PATH.length) for (const b of c) {
         if (b && b.type === "tool_use" && wrote(b)) acts.push({ id: b.id, T });
       }
       if (r.message.stop_reason !== "end_turn" || !(T >= sinceMs)) return;
@@ -1555,6 +1559,14 @@ if (CITE) {
     }
     if (!heads.length) { console.log("NOMATCH-NO-RECOMMENDATION"); process.exit(2); }
     heads.sort((a, b) => a.T - b.T); acts.sort((a, b) => a.T - b.T);
+    const facts = () => {
+      if (!process.env.AI_DLC_TP_FACTS) return;
+      for (let i = heads.length - 1; i >= 0; i--) {
+        const a = acts.find(x => x.T > heads[i].T && !failed.has(x.id) && (i === heads.length - 1 || x.T <= heads[i + 1].T));
+        console.log(`BLOCK ${iso(heads[i].T)} ${a ? iso(a.T) : "-"}`);
+      }
+      for (const a of acts) if (failed.has(a.id) && !Number.isNaN(failed.get(a.id))) console.log(`FAILED-CALL ${iso(a.T)} ${iso(failed.get(a.id))}`);
+    };
     // The operator records that can answer THIS decision: one naming only other DP ids is about those.
     // ROUTING: a slash command whose whole argument is `resume` or `handoff` starts or ends a session and
     // answers nothing; one carrying any other word counts. A queued one is stored as the raw typed text.
@@ -1607,13 +1619,14 @@ if (CITE) {
       if (entryMin === null || entryMin !== S / MIN) { fail("entry", ""); continue; }
       const after = spoke.find(t => t.ms > END);
       const late = after ? "\nLATE-OPERATOR-RECORD " + after.timestamp : "";
-      console.log(`MATCH ${iso(h.T)} ${iso(S)} ${iso(ACT)}` + late); process.exit(0);
+      console.log(`MATCH ${iso(h.T)} ${iso(S)} ${iso(ACT)}` + late); facts(); process.exit(0);
     }
     if (worst.kind === "unbound") console.log(`NOMATCH-UNBOUND ${worst.val}`);
     else if (worst.kind === "early") console.log(`NOMATCH-EARLY ${worst.val}`);
     else if (worst.kind === "acted") console.log(`NOMATCH-ACTED-EARLY ${worst.val}`);
     else if (worst.kind === "spoke") console.log(`NOMATCH-OPERATOR-SPOKE ${worst.val}`);
     else console.log("NOMATCH-ENTRY");
+    facts();
     process.exit(2);
   };
   if (TIMED) {
