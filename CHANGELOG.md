@@ -19,6 +19,19 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1479.0] - 2026-12-28
+
+### When you type to a running pipeline, the lead is told to run commands that exist (BL-1533, in part)
+
+- When you type a message to a live pipeline, or an answer of yours asks for a handoff, the lead is told how to clear the pause and carry on. Since 0.1475.0 that text named two scripts that 0.1475.0 deleted, so both commands failed.
+- It now gives `scripts/ai-dlc/go/ai-dlc session clear-pause` and `scripts/ai-dlc/go/ai-dlc session resume-ranges`. An update brings the new text; there is nothing for you to do.
+
+### The shell update engine takes a released Delete of a dropped fixture, workflow template or git hook that is already gone (BL-1515, in part)
+
+- In the shell update engine, a Delete that a timed decision released is now also taken for a file that core held under `fixtures/`, `ci-templates/` or `git-hooks/`, when its row in the approved report begins with `UPSTREAM-DELETED+consumer-modified`. The file may be gone, gone and committed, or unchanged. Before, `apply.sh` refused it with `ASK-UNANSWERED`.
+- Still refused on the timed route: a file that stands edited, a file at an older layout's place under `.claude/` (a row that begins with `ORPHANED-`), and a row that the refusal names with one of the three directories and no leading `core/`. Answer such a row with AskUserQuestion.
+- This matters to a project that updates from a release before 0.1475.0, and to one that edited `SKILL.md` and so still calls the shell engine. Where the self-update is deferred, the first apply is still the copy the project has.
+
 ## [0.1478.0] - 2026-12-28
 
 ### An update and an install refuse a project that is not at its repository's top (BL-1528, PARTIAL)

@@ -459,7 +459,7 @@ pl_print_asks() {
   pk_region_asks "$RUN/region" "$ASKS" "$DIST" "$THEIRS" "$CONSUMER" > "$stg" || refuse "ask-families" 2
   while IFS="$TAB" read -r f p d row; do
     [ -n "$d" ] || continue
-    ra_recorded "$hist" "$d" "*" "$f" "$p" && continue
+    ra_recorded "$hist" "$d" "*" "$f" "$p" "$row" && continue
     echo "ASK $f $p $d $(question_of "$f" "$p")"; ASK_N=$((ASK_N + 1))
     pl_short_note "$p" "$d"
   done < "$stg"

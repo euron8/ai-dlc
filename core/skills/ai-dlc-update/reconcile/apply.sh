@@ -272,13 +272,15 @@ reapply_remedy="re-render the report with \`emit-report.sh ${DIST} ${BASE} ${CON
 # not 64 hex characters (UNAVAILABLE) never matches. The label `*` is the pull driver's ROW form (BL-1190 D-2):
 # the first body line is any non-empty answer.
 #
-# THE TIMED FORM: ra_recorded <answers-history> <digest> <label> [family] [path]. When no such record exists, the
+# THE TIMED FORM: ra_recorded <answers-history> <digest> <label> [family] [path] [row]. When no such record exists, the
 # newest entry of the consumer's docs/escalations/pending.md that quotes the digest, names a timed decision on its
 # `**Veto window:**` line and carries no `**Reversed:**` answers it, when the consumer's own timed-decision.sh releases
 # `PULL <verb> <digest>` (a `*` row, whose family must be given) or `DECLARE <label> <digest>` (the re-approval label).
 # RA_BY is empty for a hook-written answer and names the decision and its verb for a timed one. A Delete that git
-# cannot give back (the path is absent at HEAD, or its file differs from HEAD) needs the entry to be an irreversible
-# one, whose release is a pre-act the transcript dates.
+# cannot give back (HEAD does not hold the path, unless the file is gone and an earlier commit holds it; or the file
+# differs from HEAD) needs the entry to be an irreversible one, whose release is a pre-act the transcript dates.
+# [row] is the report row's text: left out, a reversible Delete of a dropped file under fixtures/, ci-templates/ or
+# git-hooks/ is refused.
 ra_recorded() {
   RA_BY=""
   [ "${#2}" -eq 64 ] || return 1
@@ -334,11 +336,16 @@ ra_recorded() {
   [ "$verb" = Delete ] && [ "$irr" != irr ] || return 0
   p="${5:-}"
   # A question of a dropped file names it as core does, and is judged at its place in the project. Under these three
-  # directories the file may have stood at an older layout's place under .claude/ instead, and the question does not say
-  # which, so a reversible decision never releases it: AskUserQuestion does. An orphaned-unknown question is always of a
-  # file at such an older place. Every other path is judged as it stands.
+  # directories the file may have stood at an older layout's place under .claude/ instead. The report's row says which:
+  # preclassify writes UPSTREAM-DELETED only of a file at today's place, ORPHANED- of one at an older place. Without a row
+  # that says today's place, a reversible decision never releases the question: AskUserQuestion does. An orphaned-unknown
+  # question is always of a file at an older place. Every other path is judged as it stands.
   case "${4:-}:${p#core/}" in
-    delete-consumer-modified:fixtures/*|delete-consumer-modified:ci-templates/*|delete-consumer-modified:git-hooks/*|orphaned-unknown:*) RA_BY=""; return 1 ;;
+    orphaned-unknown:*) RA_BY=""; return 1 ;;
+    delete-consumer-modified:fixtures/*|delete-consumer-modified:ci-templates/*|delete-consumer-modified:git-hooks/*)
+      case "${6:-}" in "UPSTREAM-DELETED+"*) ;; *) RA_BY=""; return 1 ;; esac ;;
+  esac
+  case "${4:-}:${p#core/}" in
     delete-consumer-modified:?*)
       # With core/ it is core's name whatever the project holds there; without it, it may be the installed path itself.
       if { [ "${p#core/}" != "$p" ] || ! ( git -C "$root" cat-file -e "HEAD:$p" ) 2>/dev/null; } && command -v map_consumer >/dev/null 2>&1; then p="$(map_consumer "core/${p#core/}")"; fi ;;
@@ -523,7 +530,7 @@ pr_conflict_guard() {
       _cur=0
       while IFS="$_tab" read -r _ _ _s _; do [ "$_s" = "$_d" ] && _cur=1; done < "$_stg/cur-asks"
       [ "$_cur" = 1 ] && continue
-      ra_recorded "$_hist" "$_d" "*" "$_f" "$_p" && { pr_answered "$_f" "$_p" "$_d"; continue; }
+      ra_recorded "$_hist" "$_d" "*" "$_f" "$_p" "$_row" && { pr_answered "$_f" "$_p" "$_d"; continue; }
       ra_short_cited "$_hist" "$_d" && printf 'ASK-SHORT-CITE\t%s\t%s\t%s\n' "$_f" "$_p" "$_d" >&2
       _out="${_out}ASK-UNANSWERED${_tab}${_f}${_tab}${_p}${_tab}${_d}${NL_CH:-
 }"
@@ -535,7 +542,7 @@ pr_conflict_guard() {
   rm -rf "$_stg"
   [ -n "$_out" ] || return 0
   printf '%s' "$_out" >&2
-  err "ASK-UNANSWERED: an ASK-family decision this pull raised (a conflict, a blend, a delete of a consumer-modified file or an ORPHANED-UNKNOWN file) no longer renders and no hook-written AskUserQuestion record quotes its digest, so it was decided without the operator. Ask each row above with AskUserQuestion, quoting its digest, then re-run. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete of an ORPHANED-UNKNOWN file, or of a dropped file under fixtures/, ci-templates/ or git-hooks/, never does: ask that row with AskUserQuestion. NOTHING HAS BEEN WRITTEN."
+  err "ASK-UNANSWERED: an ASK-family decision this pull raised (a conflict, a blend, a delete of a consumer-modified file or an ORPHANED-UNKNOWN file) no longer renders and no hook-written AskUserQuestion record quotes its digest, so it was decided without the operator. Ask each row above with AskUserQuestion, quoting its digest, then re-run. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete never does for a file whose report row begins with ORPHANED-, or for a row named above with fixtures/, ci-templates/ or git-hooks/ and no leading core/: ask that row with AskUserQuestion. NOTHING HAS BEEN WRITTEN."
 }
 
 # core/<rel> -> consumer path. ONE mapper.
@@ -580,7 +587,7 @@ if [ "$CLASSIFY_CHECK" = 0 ]; then
     _fl_rows="$(pr_ledger_open "$_fl_gd")"
     if [ -n "$_fl_rows" ]; then
       printf '%s\n' "$_fl_rows" >&2
-      echo "apply: ASK-UNANSWERED: a decision this pull asked the operator (the rows above, from ${_fl_gd}/ai-dlc-pull/asks.tsv) was settled with no hook-written AskUserQuestion record quoting its digest. Ask each row with AskUserQuestion, quoting the full 64-hex digest, then re-run \`pull.sh $([ "$FINISH" = 1 ] && echo finish || echo apply)\`. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete of an ORPHANED-UNKNOWN file, or of a dropped file under fixtures/, ci-templates/ or git-hooks/, never does: ask that row with AskUserQuestion. NOTHING HAS BEEN WRITTEN." >&2
+      echo "apply: ASK-UNANSWERED: a decision this pull asked the operator (the rows above, from ${_fl_gd}/ai-dlc-pull/asks.tsv) was settled with no hook-written AskUserQuestion record quoting its digest. Ask each row with AskUserQuestion, quoting the full 64-hex digest, then re-run \`pull.sh $([ "$FINISH" = 1 ] && echo finish || echo apply)\`. A row put on the timed route (SKILL.md, \"A pull question on the timed route\") counts once its decision has proceeded, but a reversible Delete never does for a file whose report row begins with ORPHANED-, or for a row named above with fixtures/, ci-templates/ or git-hooks/ and no leading core/: ask that row with AskUserQuestion. NOTHING HAS BEEN WRITTEN." >&2
       exit 3
     fi
   fi

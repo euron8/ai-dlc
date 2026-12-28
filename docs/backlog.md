@@ -7683,16 +7683,14 @@ Goal, one done condition: `apply.sh` takes a released Delete of a core file that
 Work list:
 
 1. BUILT. A released Delete of a dropped file outside `fixtures/`, `ci-templates/` and `git-hooks/` is taken when the file is gone, gone and committed, or unchanged. The map, and the refusal when it cannot be loaded, stand before the ledger check. That refusal has the text and exit 1 it had, and now comes before an open question's exit 3 and before the union gate's rows and refusals. Only a dropped file's path is mapped; a `classify-conflict`, `blend` or `conflict-hunk` row holds the project's own path. The ledger's row is looked up at the installed place, not at a project file that has core's name, with or without `core/`. Refused: a file that stands edited since HEAD, and one replaced by a link to nothing.
-2. OPEN. The same for a dropped file under `fixtures/`, `ci-templates/` and `git-hooks/`, and for an `ORPHANED-UNKNOWN` file, which always stands at an older place of one of them. A reversible Delete never releases these rows, and an AskUserQuestion answer clears them. A `classify-conflict` or `blend` row of a file at an older place still names today's place and is judged there, as before. An older layout kept these three under `.claude/`, and a ledger row does not say at which place its file stood. A version with rules for the old places was built and reviewed (branch `286-applyguard-wide`, commit 29ff160a2, not merged). What it showed:
+2. BUILT. The same under `fixtures/`, `ci-templates/` and `git-hooks/`, for a row of the approved report that begins with `UPSTREAM-DELETED+consumer-modified`. An older layout kept these three under `.claude/`, and the row says at which place its file stood: `preclassify.sh` writes `UPSTREAM-DELETED` only of a file that it read at today's place, and `ORPHANED-` of one at the older place. The guard and `pl_print_asks` hand the row's text to `ra_recorded`; a row that does not begin so is refused under the three directories. The case that was filed is one of these.
+3. OPEN. Where a dropped file's core path is also the name of a committed file of the project's own, `pull.sh` looks at the project's file, as it did before, and may print no question where `apply.sh` refuses the row. Closing it needs a change in `pull.sh`. The test has a row that shows it.
+4. BUILT. `TestApplyAnsweredTimed` has rows for a dropped file named as core does, with and without the leading `core/`: gone, gone and committed, edited, never there. The Go passed them before the change.
+5. OPEN. The same under the three directories for a row of the pull's ask ledger. `pull.sh` writes one for each deletion that `apply.sh` holds back: a file equal to upstream's copy that it would not delete by itself, and a file at an older place. The row does not say which, so a reversible Delete never releases it, and an AskUserQuestion answer clears it. Closing it means that the row stores the place. A version that guessed the place instead was built and reviewed (branch `286-applyguard-wide`, commit 29ff160a2, not merged). What it showed:
    - Asking git about today's place takes the Delete of a file at the old place that was never committed, because the file of that name at today's place is committed.
    - A rule "the release still ships the file, so it stood at the old place" that asks the run's release takes the Delete of an edited file, because a row outlives a move to a newer release. The rule has to read the release stored in the row, and to refuse when that release cannot be read. Rows that `pull.sh` wrote from 0.1191.0 until 0.1361.0 store no release, and an unanswered row stays in the ledger across pulls.
    - Two cases stay unseen, because nothing left in the project says which place the row meant: a file at an old place that was never committed, is gone, and was not shipped by the row's release; and a file at today's place that was never committed and is gone, while git holds one at the old place. In the first, taking the row changed no file of the project; the second was not measured.
    - Of the 1660 files under `core/` that 0.1475.0 deleted, 1530 are fixtures. A question arises only for a file that the project changed or that could not be shown to be upstream's copy; how many those are is not measured.
-
-   The case that was filed is one of these.
-
-3. OPEN. Where a dropped file's core path is also the name of a committed file of the project's own, `pull.sh` looks at the project's file, as it did before, and may print no question where `apply.sh` refuses the row. Closing it needs a change in `pull.sh`. The test has a row that shows it.
-4. BUILT. `TestApplyAnsweredTimed` has rows for a dropped file named as core does, with and without the leading `core/`: gone, gone and committed, edited, never there. The Go passed them before the change.
 
 Where the fix reaches. Since 0.1475.0 the skill's text calls the Go program, so a project at 0.1475.0 or later does not run this file. A project on an older release runs it in two cases:
 
@@ -7704,15 +7702,17 @@ A first apply that the old copy refuses is not helped: there the row is answered
 Limits:
 
 - What was never committed is not seen in three states, and the row is taken: a file committed, edited without a commit, and then deleted; one written anew after its deletion was committed, and then deleted; and one that stands edited but is marked skip-worktree in the index. `pull.sh` takes them too. In the first two the last content is lost with the file. Neither engine deletes such a dropped file itself: `git rm` without `-f` refuses it. Whoever acts on the released Delete does. The Go finish says to move the file out of the project; the shell engine does not. A refusal after the file is gone would save nothing.
-- `pull.sh` takes `ra_recorded` from `apply.sh`. For a released Delete under the three directories of item 2 its list of open questions now asks again, where it counted the row as answered and `apply.sh` then refused it. `TestApplyShellEngineMapsBeforeItReadsAnswers` runs `pl_print_asks` over such rows. At a move to a newer release `pull.sh` used to cut such a row from the ledger; it now stays until AskUserQuestion answers it or an irreversible entry releases it.
+- `pull.sh` takes `ra_recorded` from `apply.sh`. For a ledger row of item 5 its list of open questions now asks again, where it counted the row as answered and `apply.sh` then refused it. `TestApplyShellEngineMapsBeforeItReadsAnswers` runs `pl_print_asks` over such rows. At a move to a newer release `pull.sh` used to cut such a row from the ledger; it now stays until AskUserQuestion answers it or an irreversible entry releases it.
+- A file at an older place under `.claude/` (every `ORPHANED-` row) needs an AskUserQuestion answer: a reversible Delete never releases it. A `classify-conflict` or `blend` row of such a file still names today's place and is judged there, as before.
 - The loop of `pull.sh` that writes a gated deletion to the ledger asks by the installed path, so there it still counts such a row as answered, as before, and the refusal comes at the finish.
 
 Step: n/a
 
 Provenance: batch 286, cluster APPLYGUARD, by ai-dlc-e5 and its successor after a restart; id allocated by lead ai-dlc-manager.
 
-verify: manual (items 2 and 3 are open; `TestApplyShellEngineMapsBeforeItReadsAnswers` and `TestApplyAnsweredTimed` hold what is built)
+verify: manual (items 3 and 5 are open; `TestApplyShellEngineMapsBeforeItReadsAnswers` and `TestApplyAnsweredTimed` hold what is built)
 **PARTIAL (v0.1477.0).** Batch 286, cluster APPLYGUARD. Items 1 and 4 are built; items 2 and 3 are open.
+**PARTIAL (v0.1479.0).** Batch 286, cluster APPLYGUARD, second member. Item 2 is built; items 3 and 5 are open.
 
 ## BL-1526 — a busy computer turns the Go update tests red: a clock judges them, and they do more work than their checks need
 
@@ -7768,5 +7768,29 @@ Step: n/a
 **PARTIAL (v0.1478.0).** Batch 286, cluster BELOWTOP. Delivered: items 1 and 2. Owed: item 3.
 
 Provenance: batch 286, cluster BELOWTOP, by ai-dlc-34; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1533 — text that ships still sends its reader to files that the Go cutover deleted
+
+Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: item 1 is built. Owner: `core/schemas/pause-routing.json` and the files that `mayNameOld` in `core/scripts/go/internal/jointest/oldnames_decide.go` leaves out of the name join.
+
+Observed, by reading 0.1477.0: 0.1475.0 deleted the scripts that the Go programs replace. `TestNoFileNamesADeletedFile` reads the tracked files for their names, and leaves out the Go tree, `core/schemas/` and the data kept for the shell update engine. `pause_branch_text` in `core/schemas/pause-routing.json` is among what it leaves out. The hooks put that text into the lead's context as it stands, when the operator types a message to a live pipeline and when an answer asks for a handoff. It told the lead to clear the pause and to find the lines to read again with two scripts that are not there.
+
+Goal, one done condition: no text that ships tells a person or an agent to run, read or trust a file that the cutover deleted.
+
+Work list:
+
+1. BUILT. The pause text gives `scripts/ai-dlc/go/ai-dlc session clear-pause` and `scripts/ai-dlc/go/ai-dlc session resume-ranges`, as `SKILL.md` does. `TestPauseTextNamesNoDeletedFile` reads the three texts that the hooks give the lead against the list of deleted files.
+2. OPEN. The last line of every rendered role definition names the deleted hook `ai-dlc-protect`. The Go renderer and the kept shell renderer print the same line and change together.
+3. OPEN. The refusal of `sprint check` for stories in one flat directory names the deleted migration script, not `sync artifact-paths`. The other Go text that names an old script is read line by line: a marker that is recognised in older records stays, and a sentence that someone acts on is reworded.
+4. OPEN. The prose of the other schemas. The `producer` values of `pipeline-state-paths.json` stay: `retro land` finds the files a hook writes by their `core/hooks/` prefix.
+5. OPEN. `enforcement-map.yaml`, `layer-contract.yaml`, `fixture-manifest.md` and the Markdown files of `reconcile/` name deleted scripts and are kept for the transition scripts. They are reworded when those scripts go.
+
+Step: n/a
+
+Provenance: batch 286, by ai-dlc-manager's cluster REPOGAPS; id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1479.0).** Batch 286. Item 1 is built: the pause text gives the commands that ship. The entry stays open for items 2 to 5.
 
 verify: manual
