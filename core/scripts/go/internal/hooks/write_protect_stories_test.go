@@ -53,7 +53,7 @@ func TestWriteProtectStoriesPlace(t *testing.T) {
 			judge(writeProtectBatch, `{"commands":["true",{"label":"x","command":"cat '`+path+`'"}]}`, deny)
 		}
 	}
-	// What the base answers for the shipped place, the declared one answers too, with the same steps left out.
+	// What the shipped place answers, the declared one answers too, with the same steps left out.
 	for _, c := range []struct {
 		dir, story string
 		deny       bool
@@ -62,8 +62,8 @@ func TestWriteProtectStoriesPlace(t *testing.T) {
 		{"cd work && cat ", "items/s3/a.md", true},
 		{"cat ", "_bmad-output/*/s3/stories/a.md", true},
 		{"cat ", "work/*/s3/a.md", true},
-		{"cd _bmad-output/planning-artifacts/s3 && cat ", "stories/a.md", false},
-		{"cd work/items && cat ", "s3/a.md", false},
+		{"cd _bmad-output/planning-artifacts/s3 && cat ", "stories/a.md", true},
+		{"cd work/items && cat ", "s3/a.md", true},
 	} {
 		put(`{"story_file":{"stories_dir":"work/items/s{sprint}","stories_dir_sprint_placeholder":"{sprint}"}}`)
 		judge(writeProtectBatch, `{"commands":["`+c.dir+c.story+`"]}`, c.deny)

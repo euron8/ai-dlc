@@ -418,8 +418,8 @@ func TestCloneCommandNotStarted(t *testing.T) {
 		first  bool // no clone yet
 		calls  int  // at least
 	}{
-		{"main", "", false, 10}, {"a tag", "v1", false, 12}, {"a branch", "side", false, 12}, {"an id to fetch", u.loose, false, 12},
-		{"the start of an id", u.main[:9], false, 10}, {"a commit before main", "main~1", false, 11}, {"the first clone", "", true, 9},
+		{"main", "", false, 9}, {"a tag", "v1", false, 12}, {"a branch", "side", false, 12}, {"an id to fetch", u.loose, false, 12},
+		{"the start of an id", u.main[:9], false, 9}, {"a commit before main", "main~1", false, 10}, {"the first clone", "", true, 9},
 	} {
 		for i := 1; ; i++ {
 			must(t, os.RemoveAll(at))

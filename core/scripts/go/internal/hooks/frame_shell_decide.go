@@ -48,23 +48,32 @@ import (
 type FrameShellCmd struct {
 	Segs     []FrameShellSeg // every simple command, in source order; the commands of a `-c` body, of `$( )`, backticks and `( )` are segments of their own
 	Heredocs []string        // each heredoc body, as data; never parsed into segments
+	Fors     []FrameShellFor // the head of each `for` and `select` with a list, in source order; its words are in no segment
 	Open     bool            // a quote, heredoc or expansion never closed, or bodies nested past the bound; a stray quote was read as a plain character, so the segments after it are still given
 	Unread   bool            // part of the text was NOT read as commands: bodies nested past a bound, or more work than the reader allows itself; the segments given are then not all there are, and a check must not take "no such command" from them
 }
 
+// FrameShellFor is the head of one `for` or `select`: the variable and the words it takes its values from.
+type FrameShellFor struct {
+	Name  string
+	Words []FrameShellWord
+	At    int // how many segments begin before it
+}
+
 // FrameShellSeg is one simple command.
 type FrameShellSeg struct {
-	Assign []FrameShellAssign // leading NAME=value words, in order
-	Wrap   []string           // wrapper words taken off, in order (nohup, exec, env, timeout, bash, a keyword, ...)
-	Words  []FrameShellWord   // what is left: Words[0] is the program, the rest its arguments; redirections are not in it
-	Redirs []FrameShellRedir
-	Before string // what opened it: "" (start), ";", "&&", "||", "|", "&", "\n", "(", "$(", "`", "then", "do", "else", "elif", "if", "while", "until", "!", "{", "-c"
-	After  string // what closed it: "" (end), ";", "&&", "||", "|", "|&", "&", "\n", ")"
-	Bg     bool   // a lone `&` backgrounds it: it closes the pipeline, the && and || chain or the group the segment stands in
-	Depth  int    // how many `( )`, `$( )` and backtick groups are open around it
-	Loops  int    // how many until/while/for loops are open around it
-	InC    bool   // it comes from the string argument of bash/sh/zsh -c
-	Raw    string // its source text
+	Assign   []FrameShellAssign // leading NAME=value words, in order
+	Wrap     []string           // wrapper words taken off, in order (nohup, exec, env, timeout, bash, a keyword, ...)
+	Words    []FrameShellWord   // what is left: Words[0] is the program, the rest its arguments; redirections are not in it
+	Redirs   []FrameShellRedir
+	Before   string // what opened it: "" (start), ";", "&&", "||", "|", "&", "\n", "(", "$(", "`", "then", "do", "else", "elif", "if", "while", "until", "!", "{", "-c"
+	After    string // what closed it: "" (end), ";", "&&", "||", "|", "|&", "&", "\n", ")"
+	Bg       bool   // a lone `&` backgrounds it: it closes the pipeline, the && and || chain or the group the segment stands in
+	Depth    int    // how many `( )`, `$( )` and backtick groups are open around it
+	Loops    int    // how many until/while/for loops are open around it
+	Branches int    // how many branches are open around it within its own shell: an if, a case, a loop, a function's body, and a { } behind &&, || or |
+	InC      bool   // it comes from the string argument of bash/sh/zsh -c
+	Raw      string // its source text
 }
 
 // FrameShellWord is one word of a simple command.
@@ -102,6 +111,11 @@ func FrameShell(command string) FrameShellCmd {
 	p := &frameShellParser{src: command, out: out}
 	p.list(0, "")
 	cmd := FrameShellCmd{Heredocs: out.heredocs, Open: out.open || out.unread, Unread: out.unread}
+	for _, f := range out.fors {
+		if len(f.Words) > 1 && f.Words[1].Text == "in" {
+			cmd.Fors = append(cmd.Fors, FrameShellFor{f.Words[0].Text, f.Words[2:], f.At})
+		}
+	}
 	for _, s := range out.segs {
 		cmd.Segs = append(cmd.Segs, *s)
 	}
@@ -169,6 +183,7 @@ func FrameShellRuns(s FrameShellSeg, program string, words ...string) (args []Fr
 
 type frameShellOut struct {
 	segs     []*FrameShellSeg
+	fors     []*FrameShellFor // Words holds the whole head: the name, `in`, the list
 	heredocs []string
 	open     bool
 	deep     int // how many expansions are being read inside one another
@@ -193,9 +208,10 @@ type frameShellParser struct {
 	inC     bool
 	level   int // how many `-c` and backtick bodies deep
 	pending []frameShellHeredoc
-	failed  map[int]bool // where a double quote was found never closed
-	dq      bool         // the text being read stands inside double quotes
-	forHead bool         // a for or select was read and its body has not opened yet
+	failed  map[int]bool   // where a double quote was found never closed
+	dq      bool           // the text being read stands inside double quotes
+	forHead bool           // a for or select was read and its body has not opened yet
+	forIn   *FrameShellFor // that head, as far as it is read
 }
 
 const frameShellMaxLevel = 8
@@ -212,9 +228,10 @@ const (
 
 // frameShellGroup is an open construct: where its segments start.
 type frameShellGroup struct {
-	kind  string // "(", "loop", "if", "{", "case"
-	start int
-	chain int // where the chain of commands around the group started
+	kind     string // "(", "loop", "if", "{", "case"
+	start    int
+	chain    int // where the chain of commands around the group started
+	branches int // how many branches are open with it, itself included
 }
 
 // The state of the segment being read.
@@ -263,6 +280,9 @@ func (p *frameShellParser) list(closer byte, first string) bool {
 			return false
 		}
 		cur.After = after
+		if len(groups) > 0 {
+			cur.Branches = groups[len(groups)-1].branches
+		}
 		cur.Raw = strings.Trim(p.src[curStart:p.pos], " \t\n")
 		empty := len(cur.Words) == 0 && len(cur.Assign) == 0 && len(cur.Redirs) == 0
 		for _, w := range cur.Wrap {
@@ -284,6 +304,9 @@ func (p *frameShellParser) list(closer byte, first string) bool {
 			return
 		}
 		cur = &FrameShellSeg{Before: before, Depth: p.depth, Loops: p.loops, InC: p.inC}
+		if len(groups) > 0 {
+			cur.Branches = groups[len(groups)-1].branches
+		}
 		curStart, state, lastOpen = p.pos, frameShellAtCommand, -1
 		p.out.segs = append(p.out.segs, cur)
 	}
@@ -293,7 +316,15 @@ func (p *frameShellParser) list(closer byte, first string) bool {
 		if cur != nil {
 			at--
 		}
-		groups = append(groups, frameShellGroup{kind, at, chain})
+		n := 0
+		if len(groups) > 0 && kind != "(" {
+			n = groups[len(groups)-1].branches
+		}
+		// A { } is a branch behind && or ||, in a pipe, and as the body of a function.
+		if kind == "if" || kind == "case" || kind == "loop" || kind == "forbrace" || kind == "{" && (before == "&&" || before == "||" || before == "|" || strings.HasSuffix(strings.TrimRight(p.src[:p.pos-1], " \t\n"), "()")) {
+			n++
+		}
+		groups = append(groups, frameShellGroup{kind, at, chain, n})
 		chain = at // what a lone `&` inside the group backgrounds starts here, never before it
 	}
 	shut := func(kind string) {
@@ -460,7 +491,7 @@ func (p *frameShellParser) list(closer byte, first string) bool {
 					state = frameShellAtCommand
 					continue
 				}
-				groups = append(groups, frameShellGroup{"arg", len(p.out.segs), chain})
+				groups = append(groups, frameShellGroup{"arg", len(p.out.segs), chain, cur.Branches})
 				continue
 			}
 			if pattern {
@@ -716,6 +747,8 @@ func (p *frameShellParser) word(cur *FrameShellSeg, state *int, takes *string, v
 			if brace {
 				open("forbrace")
 			}
+		} else if p.forIn != nil {
+			p.forIn.Words = append(p.forIn.Words, w)
 		}
 		return true
 	case frameShellCaseHead:
@@ -844,6 +877,8 @@ func (p *frameShellParser) word(cur *FrameShellSeg, state *int, takes *string, v
 			p.loops++
 			open("loop")
 			p.forHead = true
+			p.forIn = &FrameShellFor{At: len(p.out.segs) - 1}
+			p.out.fors = append(p.out.fors, p.forIn)
 			*state = frameShellFor
 			return true
 		case "done":
@@ -1240,6 +1275,7 @@ func (p *frameShellParser) double(text *strings.Builder, w *FrameShellWord) bool
 		return false
 	}
 	at, segs, docs, expands := p.pos, len(p.out.segs), len(p.out.heredocs), w.Expands
+	fors := len(p.out.fors)
 	owed := append([]frameShellHeredoc(nil), p.pending...) // a body read inside is owed again when the reading is taken back
 	p.out.work += len(owed)
 	was := p.dq
@@ -1274,6 +1310,9 @@ func (p *frameShellParser) double(text *strings.Builder, w *FrameShellWord) bool
 	}
 	if len(p.out.heredocs) > docs {
 		p.out.heredocs = p.out.heredocs[:docs]
+	}
+	if len(p.out.fors) > fors {
+		p.out.fors = p.out.fors[:fors]
 	}
 	if p.failed == nil {
 		p.failed = map[int]bool{}
@@ -1365,9 +1404,9 @@ func (p *frameShellParser) dollar(text *strings.Builder, w *FrameShellWord) {
 		loops := p.loops
 		dq := p.dq
 		p.dq = false // inside `$( )` the text is shell text of its own, whatever quotes stand around it
-		head := p.forHead
+		head, in := p.forHead, p.forIn
 		p.forHead = false
-		defer func() { p.forHead = head }()
+		defer func() { p.forHead, p.forIn = head, in }()
 		p.depth++
 		if !p.list(')', "$(") {
 			p.out.open = true

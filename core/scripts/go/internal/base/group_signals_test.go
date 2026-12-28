@@ -50,6 +50,7 @@ func groupChild(dir string) {
 	}
 	limited := os.Getenv("AI_DLC_GROUP_HOW") == "a limit far off"
 	termGraceNanos.Store(int64(time.Hour)) // no verdict hangs on something being done in time
+	watcherLimit = time.Hour
 	if c.Timeout > 0 || os.Getenv("AI_DLC_GROUP_HOW") == "short grace" {
 		termGraceNanos.Store(int64(100 * time.Millisecond)) // both what ends within it and what does not is a timeout
 	}
@@ -74,6 +75,14 @@ func groupChild(dir string) {
 				os.WriteFile(at("heard"), []byte(fmt.Sprintf("%d %q", out.Exit, out.Stdout)), 0o644)
 			})
 			return Result{}
+		}
+		if c.Outlast {
+			go func() { // tells the command that this program has taken a signal and is ending
+				for !w.exits.stopped() {
+					time.Sleep(time.Millisecond)
+				}
+				os.WriteFile(at("stopping"), nil, 0o644)
+			}()
 		}
 		out := w.Run(c)
 		said := string(out.Stdout) + read.got.String()

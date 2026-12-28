@@ -44,6 +44,8 @@ func TestPullCutFrom(t *testing.T) {
 	// Every git drops the caller's variables but the one that asks what they name. When that is not the project,
 	// every form stops.
 	run, asks := w.Run, func(out base.Out) base.Out { return out }
+	has := w.EnvSet
+	w.HasEnv = func(n string) bool { return n == "GIT_DIR" || has(n) } // the caller's is set; what it names is asks' to say
 	w.Run = func(cmd base.Cmd) base.Out {
 		out := run(cmd)
 		if slices.Contains(cmd.Unset, "GIT_DIR") {

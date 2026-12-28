@@ -349,7 +349,7 @@ func TestJoinSubjRound(t *testing.T) {
 			}
 			s.read(s.dir() + "/.before/SPEC") // the pre-repair copy stays for the serial writer
 			body := s.read(s.rec())
-			head := "# requirements repair — sprint 7, pass 1 (joined from 3 shard records)\n\nJoined by " + joinProgram + ".s" + "h from " + s.dir() +
+			head := "# requirements repair — sprint 7, pass 1 (joined from 3 shard records)\n\nJoined by `round join` from " + s.dir() +
 				"; window " + joinSubjTestSince + " .. " + joinSubjTestUntil + ";\nevery subject file and section copy was written by exactly one agent in that window;\n" +
 				joinSubjTestProg + ": prd ASSEMBLED: "
 			if !strings.HasPrefix(body, head) || strings.Count(body, "\n"+joinSubjTestProg+": ") != 1 {

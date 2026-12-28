@@ -66,7 +66,7 @@ func pullMoved(p Proj, g pullGathered, snap pullSnapshot, rows []pullWrite, ask 
 
 // pullShips is the blob of each core file of the release, by its place in the project.
 func pullShips(w base.World, pair pullPair) (map[string]applySide, error) {
-	files, err := applyRelease(DistOpen(w, pair.dist), pair.theirs)
+	files, err := applyRelease(pair.release(w), pair.theirs)
 	if err != nil {
 		return nil, err
 	}

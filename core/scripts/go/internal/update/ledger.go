@@ -43,7 +43,10 @@ type LedgerRow struct{ Status, Entry, Detail string }
 
 // LedgerRefs says what the ledger is held against: the clone of the distribution, the release the project is
 // on and the release it is going to.
-type LedgerRefs struct{ Dist, Base, Theirs string }
+type LedgerRefs struct {
+	Dist, Base, Theirs string
+	rel                *Dist // as in ReportRefs
+}
 
 // LedgerMove is what a rotation moved, or would move.
 type LedgerMove struct {

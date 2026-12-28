@@ -25,7 +25,8 @@ func ReportVerify(w base.World, r ReportRefs, o ReportVerifyOptions) (ReportVerd
 	if err != nil {
 		return ReportVerdict{}, err
 	}
-	d := DistOpen(w, r.Dist)
+	d := distShared(w, r.rel, r.Dist)
+	r.rel = d
 	var now ReportRecord
 	if now.BaseCommit, err = d.Commit(r.Base); err != nil {
 		return ReportVerdict{}, err

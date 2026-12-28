@@ -41,7 +41,7 @@
 #                                                     and the union gate decides on that line as it always has
 #   ASK <kind> <path> <digest> <one-line question>    an ASK family (reconcile/ask-families.tsv) only
 #   DECIDE <kind> <path> <verdict>                    a MODEL or SCRIPT decision row
-#   WORK classify <path>                              a CLASSIFY file the classify agent must take
+#   WORK classify <core path>                         a CLASSIFY file the classify agent must take
 #   HARD <row>                                        a HARD-* blocker row the model resolves (SKILL.md step 7)
 #   apply also prints `WORKLIST pre-gate-repair <path>:<line> <header>` rows (report-only; a statusless or
 #   out-of-vocabulary escalation entry) and/or `SKIP pre-gate-repair <reason>` lines; finish also writes `ASK-UNANSWERED<TAB>family<TAB>path<TAB>digest` on stderr.
@@ -127,6 +127,11 @@ refuse() { echo "REFUSED $1 rc=$2"; exit 2; }
 # ra_recorded, the union gate's answer reader, is apply.sh's; it is loaded from there, never copied.
 eval "$(awk '/^ra_recorded\(\) \{/,/^\}/' "$R/apply.sh" 2>/dev/null)"
 command -v ra_recorded >/dev/null 2>&1 || refuse "ra_recorded-unloadable" 2
+# ra_row_at, which says at what path a row of the ask ledger is judged, is loaded the same way.
+eval "$(awk '/^ra_row_at\(\) \{/,/^\}/' "$R/apply.sh" 2>/dev/null)"
+command -v ra_row_at >/dev/null 2>&1 || {
+  echo "pull: $R/apply.sh has no function ra_row_at: it is of an older release than this pull.sh, or is the project's edited copy. Merge this release's apply.sh into it, then run this command again." >&2
+  refuse "ra_row_at-unloadable" 2; }
 # ra_short_cited, the short-digest diagnostic beside it, is loaded the same way.
 eval "$(awk '/^ra_short_cited\(\) \{/,/^\}/' "$R/apply.sh" 2>/dev/null)"
 command -v ra_short_cited >/dev/null 2>&1 || refuse "ra_short_cited-unloadable" 2
@@ -455,6 +460,15 @@ pl_classify_ledger() {
       printf '%s\t%s\t%s\t%s\t%s\n' "$kind" "$cp" "$d" "$blob" "$th" >> "$LEDGER"
   done < "$RUN/classify-blocks"
 }
+# pl_ask_name <family> <path> -- the name a question prints: core's, also where the ledger's row holds the place in the project.
+pl_ask_name() {
+  case "$1:$2" in
+    delete-consumer-modified:tests/fixtures/*)     printf '%s\n' "fixtures/${2#tests/fixtures/}" ;;
+    delete-consumer-modified:.github/workflows/*)  printf '%s\n' "ci-templates/${2#.github/workflows/}" ;;
+    delete-consumer-modified:.githooks/*)          printf '%s\n' "git-hooks/${2#.githooks/}" ;;
+    *)                                             printf '%s\n' "$2" ;;
+  esac
+}
 # pl_print_asks: every ASK row still unanswered -- region rows in ASK families, and ledger rows. Sets ASK_N.
 ASK_N=0
 pl_print_asks() {
@@ -470,7 +484,8 @@ pl_print_asks() {
   [ -f "$LEDGER" ] || return 0
   while IFS="$TAB" read -r f p d st; do
     [ -n "$d" ] || continue
-    ra_recorded "$hist" "$d" "*" "$f" "$p" && continue
+    ra_recorded "$hist" "$d" "*" "$f" "$(ra_row_at "$f" "$p")" && continue
+    p="$(pl_ask_name "$f" "$p")"
     echo "ASK $f $p $d $(question_of "$f" "$p")"; ASK_N=$((ASK_N + 1))
     pl_short_note "$p" "$d"
   done < "$LEDGER"
@@ -547,7 +562,7 @@ pl_ledger_epoch() { # <theirs>: cut each row an earlier theirs raised and the op
   local f p d s s5
   [ -f "$LEDGER" ] || return 0
   while IFS="$TAB" read -r f p d s s5 || [ -n "$f" ]; do
-    [ "$s5" != "$1" ] && ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" "$f" "$p" && continue
+    [ "$s5" != "$1" ] && ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" "$f" "$(ra_row_at "$f" "$p")" && continue
     printf '%s\t%s\t%s\t%s%s\n' "$f" "$p" "$d" "$s" "${s5:+$TAB$s5}" || return 1
   done < "$LEDGER" > "$LEDGER.epoch.$$" && mv -f "$LEDGER.epoch.$$" "$LEDGER"
 }
@@ -1160,12 +1175,42 @@ pl_dry_run() {
   cc=$?
   pl_phase_row apply.sh
   [ "$cc" -eq 0 ] || refuse "classify-check" "$cc"
-  awk -F'\t' '$1 == "CLASSIFY-CHECK" && $3 == "FAIL" {print "WORK classify " $2}' "$RUN/classify-check.out"
+  awk -F'\t' '$1 == "CLASSIFY-CHECK" && $3 == "FAIL" {print $2}' "$RUN/classify-check.out" | pl_work_classify
   awk -F'\t' '$1 == "CLASSIFY-CHECK" && $3 == "PASS" {print "DECIDE setup-site-merge " $2 " script"}' "$RUN/classify-check.out"
   exit 0
 }
 
 # --- apply --------------------------------------------------------------------------------------
+# pl_work_classify: a WORK row for each core-relative name on stdin, by its core path: the form the report's `FILE:` line
+# takes and map_consumer maps. A name without core/ would key the block's question on a path the project does not have.
+pl_work_classify() { awk 'NF { print "WORK classify core/" $0 }'; }
+# pl_ask_deletions <apply.out> <theirs-sha> -- a gated deletion is an ASK: its ledger row (first-wins, the committed blob
+# as state) holds it open for `finish`; DEL_N counts the unanswered ones, which end the apply at exit 3.
+# The family is delete-consumer-modified: an unprovably-pristine copy is that question, asked of the file at the place
+# apply.sh judged, the row's fifth column. The question names the core-relative path; a copy at a place that the core name
+# does not map to today is named by that place, as the Go updater names it and reads it from this ledger. So it and a file
+# at today's place are two questions, and an answer about the one never names the other.
+DEL_N=0
+pl_ask_deletions() {
+  local p d blob cp now row
+  DEL_N=0
+  awk -F'\t' '$1 == "DECISION" && $2 == "deletion" {print $3 "\t" $5}' "$1" > "$RUN/deletions" || refuse "deletions" 2
+  while IFS="$TAB" read -r p cp; do
+    [ -n "$p" ] || continue
+    now="$(pl_consumer_of "core/$p")"; [ -n "$now" ] || now="$p"
+    [ -n "$cp" ] || cp="$now"
+    [ "$cp" = "$now" ] || p="$cp"
+    # The row says at which place the file stands, where an older layout had another one; the digest and the question keep the name.
+    row="$p"; case "$p" in fixtures/*|ci-templates/*|git-hooks/*) row="$cp" ;; esac
+    d="$( { printf 'delete-consumer-modified\t%s\n' "$p"; pk_ask_ctx "$DIST" "$THEIRS" "$CONSUMER" "$cp"; } | pk_sha256)" || refuse "deletion-digest" 2
+    blob="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:$cp" 2>/dev/null)" || blob=MISSING
+    grep -q "${TAB}${d}${TAB}" "$LEDGER" 2>/dev/null || printf 'delete-consumer-modified\t%s\t%s\t%s\t%s\n' "$row" "$d" "$blob" "$2" >> "$LEDGER"
+    ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" delete-consumer-modified "$cp" && continue
+    echo "ASK delete-consumer-modified $p $d $(question_of delete-consumer-modified "$p")"
+    pl_short_note "$p" "$d"
+    DEL_N=$((DEL_N + 1))
+  done < "$RUN/deletions"
+}
 pl_apply() {
   local vrc arc hard br cur ver rows flag=""
   # apply.sh runs with --stamp-at-finish: it never stamps, so `finish` (which forwards
@@ -1222,6 +1267,7 @@ pl_apply() {
   if grep -q '^ASK-UNANSWERED' "$RUN/apply.err"; then
     awk -F'\t' '$1 == "ASK-UNANSWERED" {print $2 "\t" $3 "\t" $4}' "$RUN/apply.err" > "$RUN/apply.asks" || refuse "apply-asks" 2
     while IFS="$TAB" read -r f p d; do
+      p="$(pl_ask_name "$f" "$p")"
       echo "ASK $f $p $d $(question_of "$f" "$p")"
       pl_short_note "$p" "$d"
     done < "$RUN/apply.asks"
@@ -1230,25 +1276,8 @@ pl_apply() {
   [ "$arc" -eq 0 ] || refuse "apply" "$arc"
   rm -rf "$GD/ai-dlc-pull/refused-raw"
   # THE LAST REUSE SITE HAS RUN: decision rows may now reach the tracked file.
-  awk -F'\t' '$1 == "WORKLIST" && $2 == "semantic-merge" {print "WORK classify " $3}' "$RUN/apply.out"
-  # A gated deletion is an ASK: its ledger row (first-wins, the committed blob as state) holds it open
-  # for `finish`, and an unanswered one ends this apply at exit 3.
-  # The family is delete-consumer-modified: an unprovably-pristine copy is that question.
-  # The row names apply.sh's core-relative path; the committed blob is read at its consumer path.
-  local del_n=0 p d blob cp th
-  th="$(pl_theirs_sha)"
-  awk -F'\t' '$1 == "DECISION" && $2 == "deletion" {print $3}' "$RUN/apply.out" > "$RUN/deletions"
-  while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    cp="$(pl_consumer_of "core/$p")"; [ -n "$cp" ] || cp="$p"
-    d="$( { printf 'delete-consumer-modified\t%s\n' "$p"; pk_ask_ctx "$DIST" "$THEIRS" "$CONSUMER" "$cp"; } | pk_sha256)" || refuse "deletion-digest" 2
-    blob="$(git -C "$CONSUMER" rev-parse -q --verify "HEAD:$cp" 2>/dev/null)" || blob=MISSING
-    grep -q "${TAB}${d}${TAB}" "$LEDGER" 2>/dev/null || printf 'delete-consumer-modified\t%s\t%s\t%s\t%s\n' "$p" "$d" "$blob" "$th" >> "$LEDGER"
-    ra_recorded "$CONSUMER/$HIST_REL" "$d" "*" delete-consumer-modified "$cp" && continue
-    echo "ASK delete-consumer-modified $p $d $(question_of delete-consumer-modified "$p")"
-    pl_short_note "$p" "$d"
-    del_n=$((del_n + 1))
-  done < "$RUN/deletions"
+  awk -F'\t' '$1 == "WORKLIST" && $2 == "semantic-merge" {print $3}' "$RUN/apply.out" | pl_work_classify
+  pl_ask_deletions "$RUN/apply.out" "$(pl_theirs_sha)"
   awk -F'\t' '($1 == "WORKLIST" && $2 != "semantic-merge") || ($1 == "DECISION" && $2 != "deletion") {print "DECIDE " $2 " " ($3 == "" ? "-" : $3) " pending"}' "$RUN/apply.out"
   awk -F'\t' '$1 == "NOTE" && $2 == "relocate-kept" {print $1 " " $2 " " $3 " " $4}' "$RUN/apply.out"
   awk -F'\t' '{print "DECIDE " $1 " " $2 " " $5}' "$RUN/decisions.tsv"
@@ -1261,7 +1290,7 @@ pl_apply() {
   if grep -q '^STAMP-DEFERRED' "$RUN/apply.err"; then
     echo "NEXT pull.sh finish${flag:+ $flag} $DIST $BASE $CONSUMER $THEIRS"
   fi
-  [ "$del_n" -eq 0 ] || exit 3
+  [ "$DEL_N" -eq 0 ] || exit 3
   exit 0
 }
 # pl_hook_pre_gate_repair -- BL-819's pre-gate repair, REPORT-ONLY: it never blocks and never moves the
@@ -1337,6 +1366,7 @@ pl_finish() {
     awk -F'\t' '$1 == "ASK-UNANSWERED"' "$RUN/finish.err" >&2
     awk -F'\t' '$1 == "ASK-UNANSWERED" {print $2 "\t" $3 "\t" $4}' "$RUN/finish.err" > "$RUN/finish.asks" || refuse "finish-asks" 2
     while IFS="$TAB" read -r f p d; do
+      p="$(pl_ask_name "$f" "$p")"
       echo "ASK $f $p $d $(question_of "$f" "$p")"
       pl_short_note "$p" "$d"
     done < "$RUN/finish.asks"
@@ -1777,7 +1807,7 @@ pl_note_asked() {
   seen="$RUN/deliver.asked"; cp "$RUN/deliver.ovrnoted" "$seen" 2>/dev/null || : > "$seen"
   while IFS="$TAB" read -r f p d s s5; do
     [ -n "$s5" ] || continue
-    [ "$f" != delete-consumer-modified ] || { c="$(map_consumer "core/$p")"; p="${c:-$p}"; }
+    c="$(map_consumer "$(ra_row_at "$f" "$p")")"; p="${c:-$p}"
     grep -qxF -- "$p" "$RUN/deliver.dmsame" && ! grep -qxF -- "$p" "$seen" || continue
     printf '%s\n' "$p" >> "$seen"
     pl_dnote "NOTE deliver-asked-uncommitted $p was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict you answered included; review it (git diff -- $p) and commit what belongs in the update"

@@ -415,7 +415,7 @@ times on first contact gets disabled and then catches nothing.
   does not exist, the key reads as a registration and performs none.
 - **[LC-E21]** ERROR — a gate's row table, judged by `scripts/ai-dlc/go/ai-dlc gate check-table`, agrees with the rendered manifest and the
   enforcement map (a per-check `<!-- GATE_TYPES: ... -->` marker is read by the same resolve; a `non_catalog_units`
-  map entry naming the gate type is a row of that gate though outside the rendered set, and one with no row is reported), reported as `gate check-table`.
+  map entry naming the gate type is a row of that gate though outside the rendered set, and one with no row is reported), reported as `GM3`.
 - **[LC-E22]** ERROR — a check's `carry_by_gate:` declaration names only planning, story or sprint-review, only where
   the check's effective class is `llm`; each root in `gate-read-roots.json` is project-root-relative, holds no
   `..` and no token but `{sprint}`, and a list is never empty; none on Check 3, none on a check marked `carry: never`, and none on a check whose body names a

@@ -264,7 +264,7 @@ func TestJoinDocAssembles(t *testing.T) {
 		}
 		before, after := seal.Sha([]byte(joinDocTestText)), seal.Sha([]byte(now))
 		body := s.read(s.record())
-		if want := "# prd repair — sprint 7, pass 1 (joined from 2 shard records)\n\nJoined by " + joinProgram + ".s" + "h from " + s.slotRel + "/shards/prd-repair-p1; window " +
+		if want := "# prd repair — sprint 7, pass 1 (joined from 2 shard records)\n\nJoined by `round join` from " + s.slotRel + "/shards/prd-repair-p1; window " +
 			s.one[0] + " .. " + s.one[1] + ";\nevery section under " + s.sectionsRel() + " was written by exactly one agent in that window;\n" +
 			joinDocTestAssembler + ": ASSEMBLED: " + s.docReal + " sha256=" + after + "\n\n- artifact: " + docRel + "\n- artifact_sha_before: " + before +
 			"\n- artifact_sha_after: " + after + "\n\n<!-- shard: 1.md -->\n" + parts[0] + "\n<!-- shard: 2.md -->\n" + parts[1] + "\n"; body != want {
@@ -317,7 +317,7 @@ func TestJoinDocLaneRound(t *testing.T) {
 		return "\n```derived\n$ grep -c 'must call' " + s.slotRel + "/prd.md\n" + count + "\n```\n"
 	}
 	head := func(s *joinDocTestScene, parts int, owner, word, from, now string) string {
-		return "# prd-serial repair — sprint 7, pass 1 (joined from 1 shard records)\n\nJoined by " + joinProgram + ".s" + "h from " + s.slotRel +
+		return "# prd-serial repair — sprint 7, pass 1 (joined from 1 shard records)\n\nJoined by `round join` from " + s.slotRel +
 			"/shards/prd-serial-repair-p1; window " + s.two[0] + " .. " + s.two[1] + ";\n" + owner + ";\n" + joinDocTestAssembler + ": " + word + ": " +
 			s.docReal + " sha256=" + now + " from=" + from + "\n\n"
 	}

@@ -198,7 +198,7 @@ func TestReportRenderWhole(t *testing.T) {
 	// Started elsewhere with the project's own GIT_DIR, as a git hook is, it is the same region. With another repository's,
 	// or one that names nothing, neither verb answers.
 	from := func(gitDir string) base.World {
-		elsewhere := in
+		elsewhere := inheriting(in, "GIT_DIR="+gitDir)
 		elsewhere.Cwd = "/"
 		elsewhere.Run = base.OSRunEnv("/", func() []string {
 			return append(basetest.CleanEnv(), "GIT_DIR="+gitDir, "GIT_INDEX_FILE="+dist+"/x")

@@ -38,7 +38,12 @@ func pullGate(w base.World, args []string, gate pullGateRun) base.Result {
 }
 
 // pullPair is the two commits of a later step, in the release the project's clone holds.
-type pullPair struct{ root, dist, from, theirs string }
+type pullPair struct {
+	root, dist, from, theirs string
+	rel                      *Dist // the step's one reader of dist
+}
+
+func (p pullPair) release(w base.World) *Dist { return distShared(w, p.rel, p.dist) }
 
 // pullCommits takes the <base> and <theirs> a later step was given. Nothing is fetched. theirs is the whole id of
 // a commit, as `pull resolve` printed it, so that no step follows a branch that moved; base is any name of one.
@@ -66,7 +71,7 @@ func pullCommits(w base.World, from, theirs string) (pair pullPair, word string,
 	if err != nil {
 		return pair, "ref-resolves-in-dist", err
 	}
-	pair = pullPair{root: p.Root(), dist: dir, theirs: theirs}
+	pair = pullPair{root: p.Root(), dist: dir, theirs: theirs, rel: d}
 	if pair.from, err = d.Commit(from); err != nil {
 		return pullPair{}, "base-resolves-in-dist", err
 	}

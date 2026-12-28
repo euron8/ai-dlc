@@ -17,8 +17,9 @@ import (
 type ProtectedSet struct {
 	Root               string // the project root, taken off a path that still holds it
 	Patterns, Excludes []string
-	Rooted             []string // patterns that a path matches from the project root on, and from nowhere else
-	BadFile            string   // the malformed file, the consumer's or the schema: every path is then protected
+	Rooted             []string     // patterns that a path matches from the project root on, and from nowhere else
+	Stories            StoriesPlace // where the stories lie, for a path that is a pattern itself
+	BadFile            string       // the malformed file, the consumer's or the schema: every path is then protected
 }
 
 // ProtectedPath is a normalised path. Excluded is judged on the path as it stood in the project, before
@@ -34,7 +35,8 @@ const protectedDocs = "docs" + "/"
 
 func protectedCore(root string) ProtectedSet {
 	return ProtectedSet{
-		Root: root,
+		Root:    root,
+		Stories: storiesShipped,
 		Patterns: []string{
 			".claude/skills/ai-dlc/*",
 			".claude/skills/ai-dlc-setup/SKILL.md",
@@ -105,6 +107,7 @@ func protectedStories(s ProtectedSet, file string, data []byte) (out ProtectedSe
 		return s, "ai-dlc: the stories directory " + strconv.QuoteToASCII(dir) + " that " + base.ShownName(file) +
 			" declares makes no pattern, so only stories in a directory named stories are protected"
 	}
+	s.Stories = place
 	if strings.HasSuffix(dir, "/stories") && !slices.Contains(s.roots(), "stories") {
 		return s, "" // the core list holds it, but where the project's own list cuts a path at `stories`
 	}

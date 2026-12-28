@@ -71,7 +71,7 @@ func TestJoinFilesRound(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		head := "# stories repair — sprint 7, pass 1 (joined from 1 shard records)\n\nJoined by " + joinProgram + ".s" + "h from "
+		head := "# stories repair — sprint 7, pass 1 (joined from 1 shard records)\n\nJoined by `round join` from "
 		if !strings.HasPrefix(string(body), head) || !strings.Contains(string(body), "\n<!-- shard: 1.md -->\n"+joinPartTestGood+"\n") {
 			t.Errorf("the record:\n%s", body)
 		}

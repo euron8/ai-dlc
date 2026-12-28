@@ -372,7 +372,7 @@ func (d *pullDelivery) releaseNotes(s pullStaged) error {
 	if err := d.noteList("deliver.lacks", out, pullLacksNote); err != nil {
 		return err
 	}
-	before, err := pullShips(d.W, pullPair{dist: d.pair.dist, theirs: d.pair.from})
+	before, err := pullShips(d.W, pullPair{dist: d.pair.dist, theirs: d.pair.from, rel: d.pair.rel})
 	if err != nil {
 		return err
 	}

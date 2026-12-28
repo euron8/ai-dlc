@@ -359,7 +359,7 @@ func (d *selfupDesk) listed(rel string) error {
 	if d.refs.Theirs == "" {
 		return nil
 	}
-	gitDir, err := d.refs.Proj.GitDir()
+	gitDir, err := d.refs.Proj.gitPath("--absolute-git-dir") // anew: see GitDir
 	if err != nil {
 		return err
 	}

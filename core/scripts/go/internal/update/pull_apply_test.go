@@ -185,7 +185,7 @@ func TestPullApplyStep(t *testing.T) {
 		says               []string
 		tree               bool // written
 	}{
-		{name: "both changed a file", change: func() { commit(one, "one mine\n") }, last: next, says: []string{"WORK classify scripts/one.sh\n"}, tree: true},
+		{name: "both changed a file", change: func() { commit(one, "one mine\n") }, last: next, says: []string{"WORK classify core/scripts/one.sh\n"}, tree: true},
 		{name: "a core file is gone", change: func() { must(t, os.Remove(at(".claude/hooks/ai-dlc-h.sh"))); commit("notes.md", "op\n") }, last: next, says: []string{"DECIDE declared-missing .claude/hooks/ai-dlc-h.sh pending\n"}, tree: true},
 		{name: "a base that is not the stamp's", base: th, theirs: drops, exit: 1, last: "REFUSED apply-base-stale rc=1\n"},
 		{name: "the stamp is at theirs", change: func() {
@@ -314,7 +314,7 @@ func TestPullDryRunStep(t *testing.T) {
 	}
 	was := k.held(t)
 	r, out, errOut := dry(k.r.Base, k.r.Theirs)
-	if r.Exit != 0 || !strings.HasSuffix(out, "WORK classify skills/ai-dlc/steps/both.md\n") || !strings.Contains(out, "HARD ") {
+	if r.Exit != 0 || !strings.HasSuffix(out, "WORK classify core/skills/ai-dlc/steps/both.md\n") || !strings.Contains(out, "HARD ") {
 		t.Errorf("%+v %q %q", r, out, errOut)
 	}
 	now := k.held(t)
@@ -345,8 +345,11 @@ func TestPullDryRunStep(t *testing.T) {
 }
 
 func TestPullChecked(t *testing.T) {
+	if got := pullWorkClassify("core/fixtures/a\tb"); got != `WORK classify "core/fixtures/a\tb"` {
+		t.Errorf("a name with a tab: %q", got)
+	}
 	got := pullChecked([]ApplyCheck{{Core: "core/a", Clean: true}, {Core: "core/b"}, {Core: "core/c", Clean: true}, {Core: "core/d"}})
-	if want := []string{"WORK classify b", "WORK classify d", "DECIDE setup-site-merge a script", "DECIDE setup-site-merge c script"}; !slices.Equal(got, want) {
+	if want := []string{"WORK classify core/b", "WORK classify core/d", "DECIDE setup-site-merge a script", "DECIDE setup-site-merge c script"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

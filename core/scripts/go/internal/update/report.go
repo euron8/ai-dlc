@@ -43,7 +43,10 @@ const ReportRel = "_bmad-output/ai-dlc-update/reconcile-report.md"
 
 // ReportRefs says what a report of the project at World.Root is about: the clone of the distribution, the release
 // the project is on, and the release it is going to. Base and Theirs are printed as they are given.
-type ReportRefs struct{ Dist, Base, Theirs string }
+type ReportRefs struct {
+	Dist, Base, Theirs string
+	rel                *Dist // the reader of Dist that the command has open already, if it has one
+}
 
 // ReportRow is one row of the region. Path is read off the text in a verdict's rows: it is right for HARD rows and
 // for file rows, and can be any words of another row. It is "" for a row that names none.

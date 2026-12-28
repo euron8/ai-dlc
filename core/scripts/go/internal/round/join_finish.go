@@ -19,9 +19,10 @@ const (
 	joinPairSep = "@"
 	// joinReplayLimit is how long the replay of a lane round's derivations may take before it is no verdict.
 	joinReplayLimit = 10 * time.Minute
-	// The names the record's header prints its writer and the two assemblers under: the format of a state
-	// file, which every reader of a repair record already reads.
-	joinRecordWriter    = joinProgram + ".s" + "h"
+	// joinRecordWriter is the command the record's header says joined it. No reader of a repair record reads
+	// that line. The two after it are the names the assemblers' lines stand under: the reader of repair records
+	// finds the assembled document's hash by the first.
+	joinRecordWriter    = "`" + JoinVerb + "`"
 	joinRecordDocument  = "partition-document" + ".s" + "h"
 	joinRecordSubject   = "partition-subject" + ".s" + "h"
 	joinSubjectManifest = "requirements-subject.md"

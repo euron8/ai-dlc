@@ -277,17 +277,23 @@ func TestWriterAndRemedy(t *testing.T) {
 		t.Error(got)
 	}
 	shard, repair, part, joined := tPlan+"/s3/shards/a-p1/x.md", tPlan+"/s3/shards/a-repair-p1/x.md", "gate-adjudication/n.part-1of2.jsonl", tPlan+"/s3/a-repair-p1.md"
+	spec := "specs/s3/a/SPEC.md"
 	for _, c := range []struct{ actor, rel, has string }{
 		{ActorAgent, tReview + "s3/shards/1-code-review-a/x.md", "re-dispatch the reviewer"},
 		{ActorAgent, shard, "re-dispatch the adversary"},
 		{ProgramActor + ProgramWait, shard, "mark the file again"},
 		{ActorAgent, repair, "restore the file with Write or Edit"},
 		{ActorSession, part, "re-dispatch the gate-adjudicator"},
-		{ProgramActor + "join", joined, "re-run join"},
+		{ProgramActor + "join-remediator-shards", joined, "restore its bytes with Edit, which seals them again"},
+		{ProgramActor + "requirements-bookkeeping", spec, "restore its bytes with Edit, which seals them again"},
+		{ProgramActor + "another", joined, "restore its bytes with Edit, which seals them again"},
 		{ActorSession, joined, "restore the file with Write or Edit"},
 	} {
 		if got := remedy(c.actor, c.rel); !strings.Contains(got, c.has) {
 			t.Errorf("remedy(%s, %s) = %q", c.actor, c.rel, got)
+		}
+		if name, is := strings.CutPrefix(c.actor, ProgramActor); is && strings.Contains(remedy(c.actor, c.rel), name) {
+			t.Errorf("remedy(%s, %s) gives the row's name for a command", c.actor, c.rel)
 		}
 	}
 	text := mismatchText(record.ArtifactSeal{Actor: ActorAgent, AgentID: "a1", Tool: "Write", SHA256: "aa"}, "", shard)

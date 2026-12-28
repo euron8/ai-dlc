@@ -13,6 +13,11 @@ const (
 // ClassifyOpen resolves both refs and opens the project. Every later answer is about that project, wherever the
 // program was started, and every command it prints names the releases by a path that holds from anywhere.
 func ClassifyOpen(w base.World, dist, from, theirs, consumer string) (ClassifyRefs, error) {
+	return classifyOpen(w, nil, dist, from, theirs, consumer)
+}
+
+// classifyOpen is ClassifyOpen for a command that may have a reader of dist open already.
+func classifyOpen(w base.World, had *Dist, dist, from, theirs, consumer string) (ClassifyRefs, error) {
 	if dist != "" {
 		at, err := base.PhysicalPath(w.FS, w.Cwd, dist)
 		if err != nil {
@@ -20,7 +25,7 @@ func ClassifyOpen(w base.World, dist, from, theirs, consumer string) (ClassifyRe
 		}
 		dist = at
 	}
-	d := DistOpen(w, dist)
+	d := distShared(w, had, dist)
 	r := ClassifyRefs{Dist: d}
 	var err error
 	if r.Base, err = d.Commit(from); err != nil {

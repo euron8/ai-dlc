@@ -393,9 +393,17 @@ func TestSessionHandoffFinish(t *testing.T) {
 			t.Fatal(err)
 		}
 		if kind == record.PrepushKindRefused && record.PrepushStateFor(w, w.Root, "").State == record.PrepushRefusedOnce {
+			told := c.Stderr()
+			refused("the hook refused it once", nil, sessionUnpushed) // which does not hold the waiver back
+			sessionTestHas(t, "the hook refused it once", strings.TrimPrefix(c.Stderr(), told), "--unpublished <no-remote|offline|protected>")
 			continue
 		}
 		refused("the hook refused it", []string{"--unpublished", "offline"}, sessionHookRefused)
+		told := c.Stderr()
+		refused("the hook refused it, no reason given", nil, sessionUnpushed)
+		if said := strings.TrimPrefix(c.Stderr(), told); strings.Contains(said, "--unpublished") {
+			t.Errorf("a waiver is offered that is refused:\n%s", said)
+		}
 	}
 	if err := record.PrepushAppend(w, w.Root, record.PrepushKindGreen, ""); err != nil {
 		t.Fatal(err)

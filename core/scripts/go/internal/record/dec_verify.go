@@ -84,6 +84,7 @@ type decAnswer struct {
 	More    []string // the lines printed after it
 	Heading string   // answered: the history heading of the reply
 	Reply   []string // answered: the operator's own lines
+	Before  string   // answered: when a call of this decision's act came, where one came before the reply
 	Late    []string // released: the late-operator-record lines
 }
 
@@ -91,6 +92,9 @@ func (a decAnswer) values() map[string]string {
 	v := map[string]string{"outcome": a.Outcome, "token": decFirstWord(a.Line), "line": a.Line}
 	if a.Outcome == DecAnswered {
 		v["heading"], v["reply"] = a.Heading, strings.Join(a.Reply, "\n")
+		if a.Before != "" {
+			v["before"] = a.Before
+		}
 	}
 	if a.Outcome == DecReleased || a.Outcome == DecActFailed {
 		f := base.FieldsAwk(a.Line)
@@ -469,6 +473,7 @@ func (r *decRun) answeredBy(rep decReply) decAnswer {
 	for _, b := range r.blocks {
 		_, act, _ := strings.Cut(b, " ")
 		if act != "" && act != "-" && decCut(act, 19) <= decCut(decFirstWord(rep.Heading), 19) {
+			a.Before = act
 			a.More = append(a.More, "ACT-BEFORE-REPLY "+act+" a call that proceeds on "+r.id+" came before this reply: where something was done on it that the reply does not want, undo it")
 			break
 		}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,10 +186,22 @@ func TestProjAsksGit(t *testing.T) {
 	}
 }
 
-// inheriting is w with these variables in what its commands inherit: one reaches a command that does not unset it. The
-// test kit itself hands on no git variable.
+// inheriting is w for a caller with these variables too: w says they are set, and one reaches a command that does not
+// unset it. The test kit itself hands on no git variable.
 func inheriting(w base.World, vars ...string) base.World {
-	run := w.Run
+	run, env, has := w.Run, w.Env, w.EnvSet
+	given := map[string]string{}
+	for _, kv := range vars {
+		name, value, _ := strings.Cut(kv, "=")
+		given[name] = value
+	}
+	w.Env = func(n string) string {
+		if v, ok := given[n]; ok {
+			return v
+		}
+		return env(n)
+	}
+	w.HasEnv = func(n string) bool { _, ok := given[n]; return ok || has(n) }
 	w.Run = func(cmd base.Cmd) base.Out {
 		var add []string
 		for _, kv := range vars {
@@ -258,5 +271,48 @@ func TestInheritedGitVariables(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(other + "/.git/ai-dlc*"); len(left) != 0 {
 		t.Errorf("the other repository got %v", left)
+	}
+}
+
+// One opening of a project finds its git directory once. The guard on the caller's GIT_DIR judges anew each time all the same.
+func TestProjFindsItsGitDirectoryOnce(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t, basetest.Installed())
+	asks, value, has := 0, "", false
+	run, env, hasEnv := w.Run, w.Env, w.EnvSet
+	w.Env = func(n string) string {
+		if n == "GIT_DIR" {
+			return value
+		}
+		return env(n)
+	}
+	w.HasEnv = func(n string) bool { return n == "GIT_DIR" && has || n != "GIT_DIR" && hasEnv(n) }
+	w.Run = func(c base.Cmd) base.Out {
+		asks++
+		if has && !slices.Contains(c.Unset, "GIT_DIR") {
+			c.Env = append([]string{"GIT_DIR=" + value}, c.Env...)
+		}
+		return run(c)
+	}
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	for range 3 {
+		if at, err := p.GitDir(); err != nil || at != w.Root+"/.git" {
+			t.Errorf("%q %v", at, err)
+		}
+	}
+	if asks != 1 {
+		t.Errorf("git was asked %d times", asks)
+	}
+	if _, err := p.OwnGit(); err != nil {
+		t.Errorf("no GIT_DIR: %v", err)
+	}
+	has, value = true, w.Root+"/nowhere" // the environment changes inside one command
+	if at, err := p.OwnGit(); err == nil || !strings.Contains(err.Error(), "names no git repository") {
+		t.Errorf("a wrong GIT_DIR after a right answer: %q %v", at, err)
+	}
+	value = w.Root + "/.git"
+	if at, err := p.OwnGit(); err != nil || at != w.Root+"/.git" {
+		t.Errorf("a right one after a wrong one: %q %v", at, err)
 	}
 }

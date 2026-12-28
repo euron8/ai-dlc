@@ -142,8 +142,8 @@ Execute this 5-step procedure in order:
    finishes this procedure. Otherwise `handoff-blocked` exits 1, touches nothing
    (the artifact-path remedy aside) and names the remedy: after a single `pre-push: REFUSED.` (a test
    made no progress and was killed, and no gate reached a verdict) push
-   once more; where the hook did not refuse HEAD, re-push or take the
-   environmental fallback above. Exit 2 with no `REPORT` line is no verdict: repair what its message
+   once more; where the hook did not refuse HEAD, re-push or, where its output
+   prints the `--unpublished` command, take the environmental fallback above. Exit 2 with no `REPORT` line is no verdict: repair what its message
    names and run it again. Exit 2 with a `REPORT` line has set the pause flag, but the tree may not
    be back at HEAD: send that line, add the marker the output names, and stop there as above. On this path only `handoff-blocked` sets the
    pause flag; never create it by hand.
@@ -160,7 +160,7 @@ Execute this 5-step procedure in order:
    fallback, and only then). It exits 1 and touches nothing, first while
    work outside `_bmad-output/` is uncommitted (naming the paths and
    `session handoff-commit`), then while the push has not landed, printing
-   the three ways on; `--unpublished` waives only the push test. Otherwise it runs
+   the ways on; `--unpublished` waives only the push test. Otherwise it runs
    `mkdir -p _bmad-output/.driver && touch _bmad-output/.driver/handoff` —
    the driver's zero-content handoff signal; the continuation hook
    refuses to let this session end without it — and then step 5's two

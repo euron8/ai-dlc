@@ -206,6 +206,9 @@ func TestTimedReplyInsideTheWindow(t *testing.T) {
 				if c.reply != "" && !strings.HasSuffix(string(r.Printed), "\nBODY "+c.reply+"\n"+c.after) {
 					t.Errorf("%s, %s at %s: printed\n%s", c.label, verb, at.now, r.Printed)
 				}
+				if got := r.Values["before"]; (got == "2030-01-02T02:20:00Z") != (c.after != "") || got != "" && c.after == "" {
+					t.Errorf("%s, %s at %s: the act before the reply is %q", c.label, verb, at.now, got)
+				}
 				if r.Values["reply"] != c.reply || (c.reply != "") != (r.Values["outcome"] == record.DecAnswered) {
 					t.Errorf("%s, %s at %s: outcome %q reply %q", c.label, verb, at.now, r.Values["outcome"], r.Values["reply"])
 				}

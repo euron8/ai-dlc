@@ -10,14 +10,15 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// Dist reads one repository of releases at named commits. It remembers an answer for as long as the value
-// lives, never a failure, and is not for use from two goroutines. An error from any method means "could not
+// Dist reads one repository of releases at named commits. For as long as the value lives it remembers what a whole
+// commit id names, never a failure and never what another name of a commit resolved to. One value serves one command,
+// and is not for use from two goroutines. An error from any method means "could not
 // tell"; it is never "absent".
 type Dist struct {
 	w       base.World
 	dir     string
-	real    string // dir with no link in it, once asked for
-	commits map[string]string
+	real    string              // dir with no link in it, once asked for
+	commits map[string]string   // by whole commit id
 	trees   map[string]distTree // by commit id
 	texts   map[string][]byte   // by blob id
 }
@@ -25,6 +26,14 @@ type Dist struct {
 // DistOpen makes the reader for the repository at dir: a bare one, or the top of a checkout.
 func DistOpen(w base.World, dir string) *Dist {
 	return &Dist{w: w, dir: dir, commits: map[string]string{}, trees: map[string]distTree{}, texts: map[string][]byte{}}
+}
+
+// distShared is had, the reader a command has open already, when it reads the repository at dir, and a new one otherwise.
+func distShared(w base.World, had *Dist, dir string) *Dist {
+	if had != nil && had.dir == dir {
+		return had
+	}
+	return DistOpen(w, dir)
 }
 
 // Dir is the repository read, as it was given.
@@ -55,7 +64,7 @@ func (d *Dist) Git(stdin []byte, args ...string) base.Out {
 	})
 }
 
-// Commit is the full commit id of ref.
+// Commit is the full commit id of ref. A name that can move, as HEAD or a branch, is asked for every time.
 func (d *Dist) Commit(ref string) (string, error) {
 	if id, ok := d.commits[ref]; ok {
 		return id, nil
@@ -68,7 +77,10 @@ func (d *Dist) Commit(ref string) (string, error) {
 	if out.Err != nil || out.Exit != 0 || !distIsID(id) {
 		return "", fmt.Errorf("%s names no commit in %s%s", base.ShownName(ref), base.ShownName(d.dir), distSaid(out))
 	}
-	d.commits[ref] = id
+	d.commits[id] = id
+	if distIsID(ref) {
+		d.commits[ref] = id // a tag's id names its commit for good
+	}
 	return id, nil
 }
 

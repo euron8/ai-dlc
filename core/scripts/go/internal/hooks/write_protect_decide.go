@@ -145,13 +145,23 @@ func (c *writeProtectCall) batch(set record.ProtectedSet, held map[string][]stri
 		for i := 0; i < len(others) && len(hits) == 0; i++ {
 			_, hits = writeProtectScan(set, others[i], texts)
 		}
-		c.Paths = append(c.Paths, paths...)
-		c.Hits = append(c.Hits, hits...)
 		var object map[string]json.RawMessage
 		run := command
 		if json.Unmarshal(command, &object) == nil && object != nil {
 			run = object["command"]
 		}
+		if len(hits) == 0 {
+			ran, _ := writeProtectTexts(run)
+			for _, text := range ran {
+				found, unread := writeProtectStories(set, text)
+				paths, hits = append(paths, found...), append(hits, found...)
+				if unread && len(hits) == 0 {
+					hits = append(hits, fmt.Sprintf("command %d of the batch", i+1))
+				}
+			}
+		}
+		c.Paths = append(c.Paths, paths...)
+		c.Hits = append(c.Hits, hits...)
 		look := writeProtectLooks(run)
 		c.Look = c.Look || look
 		if listed && (look || len(hits) > 0) {

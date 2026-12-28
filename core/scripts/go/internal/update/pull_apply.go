@@ -37,7 +37,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 	} else if stopped {
 		return pullStop(w, "apply", pullNo("apply-self-update-unfinished", "a push of the update's own program was stopped before its end. Run `%s` and then %s. Nothing was written.", again, command(PullApplyVerb)))
 	}
-	d := DistOpen(w, pair.dist)
+	d := pair.release(w)
 	if err := pullStampGate(w, p, gitDir, d, pair, "apply", flags...); err != nil {
 		return pullStop(w, "apply stamp", err)
 	}
@@ -169,7 +169,7 @@ func pullBegun(r *pullRun, pair pullPair, snap pullSnapshot) (bool, error) {
 	if _, there, err := applyMarkerRead(r.W); err != nil || !there {
 		return false, err
 	}
-	a, err := applyOpen(r.W, ApplyRequest{Dist: DistOpen(r.W, pair.dist), Base: pair.from, Theirs: pair.theirs})
+	a, err := applyOpen(r.W, ApplyRequest{Dist: pair.release(r.W), Base: pair.from, Theirs: pair.theirs})
 	if err != nil {
 		return false, err
 	}
@@ -386,7 +386,7 @@ func pullApplyRows(r *pullRun, req ApplyRequest, rep ApplyReport) (left int, err
 	w := r.W
 	for _, row := range rep.Rows {
 		if row.Kind == ApplyWorklist && row.Code == "semantic-merge" {
-			fmt.Fprintln(w.Stdout, "WORK classify "+pullCoreShort(row.Subject))
+			fmt.Fprintln(w.Stdout, pullWorkClassify(row.Subject))
 		}
 	}
 	dropped, err := ApplyDroppedAsks(w, req)

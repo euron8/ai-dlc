@@ -34,7 +34,7 @@ func (d *pullDelivery) unproven() error {
 	if err != nil {
 		return unknown(err)
 	}
-	dist := DistOpen(d.W, d.pair.dist)
+	dist := d.pair.release(d.W)
 	if stamp.Commit.Value == "" {
 		d.unsure = append(d.unsure, pullBaseUnsaid(d.pair))
 	} else if from, err := dist.Commit(stamp.Commit.Value); err != nil {
@@ -82,7 +82,7 @@ func (d *pullDelivery) stillWhole() error {
 		}
 		return pullNo("deliver-taken-back", "%s", pullTakenBackWords(d.pair, staged))
 	}
-	req := ApplyRequest{Dist: DistOpen(d.W, d.pair.dist), Base: d.pair.from, Theirs: d.pair.theirs}
+	req := ApplyRequest{Dist: d.pair.release(d.W), Base: d.pair.from, Theirs: d.pair.theirs}
 	var left []pullNotIn
 	_, stamp, err := pullBaseStamp(d.Proj, d.pair.theirs)
 	if err != nil {
@@ -165,7 +165,7 @@ func (d *pullDelivery) midway() error {
 
 // places is every place in the project where the release changes something.
 func (d *pullDelivery) places() (map[string]bool, error) {
-	return applyReleasePlaces(d.W, ApplyRequest{Dist: DistOpen(d.W, d.pair.dist), Base: d.pair.from, Theirs: d.pair.theirs})
+	return applyReleasePlaces(d.W, ApplyRequest{Dist: d.pair.release(d.W), Base: d.pair.from, Theirs: d.pair.theirs})
 }
 
 // staged says whether a file of the release is staged. A new apply takes what is staged for the operator's own, and its delivery leaves it out.

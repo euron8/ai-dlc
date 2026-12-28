@@ -754,6 +754,19 @@ func TestSessionWaiverOverAMarker(t *testing.T) {
 	if r := SessionHandoffFinish(w, []string{"--unpublished", "offline"}); r.Exit != 2 {
 		t.Errorf("a marker that cannot be read: %+v", r)
 	}
+
+	// The hook's own record gives no answer: the finish takes the waiver, and so offers it.
+	w, c := sessionTestWorld(t)
+	sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+	if err := os.Mkdir(w.Root+"/.git/ai-dlc-prepush-refusals", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if hook := record.PrepushStateFor(w, w.Root, ""); !hook.Unreadable() {
+		t.Fatalf("the record is read: %+v", hook)
+	}
+	sessionTestWant(t, "no record: no reason", SessionHandoffFinish(w, nil), 1, sessionUnpushed)
+	sessionTestHas(t, "no record: no reason", c.Stderr(), "--unpublished <no-remote|offline|protected>")
+	sessionTestWant(t, "no record: the waiver", SessionHandoffFinish(w, []string{"--unpublished", "offline"}), 0, sessionFinished)
 }
 
 // A file that reads as HEAD's text under the attributes of either end of its move was not edited.
@@ -1212,13 +1225,28 @@ func TestSessionRefusedBelowNoMarker(t *testing.T) {
 		}
 	}
 	for kind, exit := range map[record.PrepushKind]int{b: 2, g: 0} { // the log is asked only where the commit below was refused
-		w, _, _ := sessionTestRemedyWorld(t)
+		w, out, _ := sessionTestRemedyWorld(t)
 		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
 		sessionTestRecord(t, w, kind)
 		work(w)
 		sessionTestWant(t, "the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
 		if err := os.Mkdir(log(w), 0o755); err != nil {
 			t.Fatal(err)
+		}
+		// The blocked verb offers the waiver only where the finish takes it.
+		sessionTestWant(t, "a log that cannot be read: blocked", SessionHandoffBlocked(w, nil), 1, sessionNotRefused)
+		said := out.Stdout() + out.Stderr()
+		sessionTestHas(t, "a log that cannot be read: blocked", said, "Push again: "+sessionPushCommand)
+		if offers := strings.Contains(said, "--unpublished"); offers != (exit == 0) || strings.Contains(said, "cannot be waived") == offers {
+			t.Errorf("a log that cannot be read, %s below, the blocked verb says:\n%s", kind, said)
+		}
+		// Nor does the finish itself, asked with no reason, offer a waiver that it refuses.
+		told := out.Stderr()
+		sessionTestWant(t, "a log that cannot be read: finish", SessionHandoffFinish(w, nil), 1, sessionUnpushed)
+		said = strings.TrimPrefix(out.Stderr(), told)
+		sessionTestHas(t, "a log that cannot be read: finish", said, sessionPushCommand, SessionHandoffBlockedVerb)
+		if strings.Contains(said, "--unpublished") != (exit == 0) {
+			t.Errorf("a log that cannot be read, %s below, the finish says:\n%s", kind, said)
 		}
 		if r := SessionHandoffFinish(w, []string{"--unpublished", "offline"}); r.Exit != exit {
 			t.Errorf("a log that cannot be read, %s below: %+v", kind, r)
