@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1488.0] - 2026-12-28
+
+### The list of state files gains eight that the programs build, and a test compares the two (BL-1540, PARTIAL)
+
+- Six lock directories under `_bmad-output/` are added to the list. Such a lock is there only while a program writes the file beside it; one left by a program that was ended could be committed.
+- After the update, the project's block of ignore patterns lacks those six lines, and the update lists a task for it: run `scripts/ai-dlc/go/ai-dlc-update sync ignore`, which adds them to `.gitignore`.
+- The snapshot archive `_bmad-output/pipeline-history/` and the archive of audit anchors `_bmad-output/audit-anchors-archive.md` are now listed as files to commit. Neither was ever ignored. The retro's commit (`ai-dlc retro commit`) now takes both; it used to leave out an archive of audit anchors that git did not track yet. An update no longer puts a change to one of them in its own commit; it stays in the working tree for the pipeline's next commit, as for the pipeline's other state files.
+- A gate that carries an earlier PASS no longer counts those six locks among the files that the PASS was given over.
+- In this repository, a test fails when a program builds a state file that the list lacks, when the list names one that nothing builds, and when an ignore pattern is for another name than its entry's. A name joined to a path that a variable holds, or made from another file's name, can still escape it; the test says which forms it cannot read.
+- Open: the short-lived files made while a state file is written, or while a dead program's lock is broken, are still not ignored. BL-1540 item 4 names them.
+
 ## [0.1487.0] - 2026-12-28
 
 ### The shell update engine reads a damaged typed reply with the history reader of the release that it installs (BL-1541)

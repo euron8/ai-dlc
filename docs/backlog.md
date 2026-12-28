@@ -7319,9 +7319,12 @@ Observed, by reading 0.1478.0: the schema lists every top-level entry that the p
 
 Goal, one done condition: a check fails when the programs build a state file that the schema does not list, or the schema lists one that nothing builds.
 
-1. OPEN. Derive the set from the Go that builds the paths, and compare it with the schema both ways.
-2. OPEN. The rules of the fields: a transient entry has an ignore pattern under the root and a durable one has none, and a pattern outside the root stands only in its own field.
+1. BUILT. Derive the set from the Go that builds the paths, and compare it with the schema both ways.
+2. BUILT. The rules of the fields: a transient entry has an ignore pattern under the root and a durable one has none, and a pattern outside the root stands only in its own field.
 3. OPEN. The schema's text names the check that then exists.
+4. OPEN. Names that package `base` makes beside another and removes again are covered by no entry: `.<name>.tmp<digits>`, which `World.FS.WriteFile` makes beside each file it writes, and `<lock>.dead.<pid>` and `<lock>.break`, made while a dead holder's lock is broken. A program ended at that moment leaves one that git does not ignore.
+
+**PARTIAL (v0.1488.0).** Batch 286. Items 1 and 2: `TestStateListIsWhatIsBuilt` in `core/scripts/go/internal/jointest/statelist_test.go` reads the names from the Go source and compares them with the schema both ways; a name built where the scan cannot read it stands in a table there with the file that holds it, and the forms the scan cannot read are said at its head. The field rules were held by `record.StatefileSchemaParse` already; the test adds that an ignore pattern is for its entry's own name. Six locks, `pipeline-history` and `audit-anchors-archive.md` were missing from the schema and are added. Item 3 waits for the end of the shell update engine.
 
 Step: n/a
 
