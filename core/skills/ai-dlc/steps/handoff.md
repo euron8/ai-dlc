@@ -147,6 +147,14 @@ Execute this 5-step procedure in order:
    names and run it again. Exit 2 with a `REPORT` line has set the pause flag, but the tree may not
    be back at HEAD: send that line, add the marker the output names, and stop there as above. On this path only `handoff-blocked` sets the
    pause flag; never create it by hand.
+
+   `handoff-blocked` pauses as above, too, where HEAD is a `handoff-commit`
+   commit directly on top of a commit the hook refused and that refusal still
+   stands, also after a single `pre-push: REFUSED.` for HEAD. Send its report
+   line and stop there: do not push again and do not take the environmental
+   fallback. Where the marker of a cut-off remedy still stands,
+   `handoff-blocked` can take HEAD back to the refused commit first; if it then
+   exits 1, follow the remedy it names.
 4. Run `scripts/ai-dlc/go/ai-dlc session handoff-finish` (with
    `--unpublished <no-remote|offline|protected>` after step 3's environmental
    fallback, and only then). It exits 1 and touches nothing, first while

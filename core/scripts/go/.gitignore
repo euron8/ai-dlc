@@ -1,0 +1,7 @@
+# Every file of this tree is part of the programs: a rule of the project that hides one leaves a commit that cannot be built.
+!*
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~

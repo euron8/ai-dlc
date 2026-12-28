@@ -422,7 +422,7 @@ func IncomingSafe(w base.World, d *Dist, p Proj, stamp Stamp, theirs string) (In
 			lines = append(lines, base.ShownName(at)+" "+why[n])
 		}
 		v.Detail = "the project's Go files are not, all of them, those of the releases it is stamped with nor of the incoming one. Against the nearest, " + base.ShownName(near) + ": " + strings.Join(lines, "; ") +
-			". Put each edited or missing file back as that release has it, move each file that is not the release's out of " + place + ", and run this again"
+			". " + applyGoMend(why, applyGoPut(d.real, near, place), place) + ", and run this again"
 		return v, nil
 	}
 	in, err := IncomingBuild(w, d, theirs)

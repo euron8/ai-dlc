@@ -88,6 +88,7 @@ DIRS_TO_REMOVE=()
 FILES_TO_REMOVE=()
 KEPT_EDITED=""
 KEPT_TUNED=""
+KEPT_IGNORE=false
 
 # -- Skills --
 if [ -d "$PROJECT_ROOT/.claude/skills/ai-dlc-setup" ]; then
@@ -307,21 +308,42 @@ echo "Removing AI/DLC components..."
 UNINSTALL_STATE_SCHEMA="$PROJECT_ROOT/.claude/schemas/pipeline-state-paths.json"
 CONSUMER_GITIGNORE="$PROJECT_ROOT/.gitignore"
 if [ -f "$CONSUMER_GITIGNORE" ]; then
-  if [ -f "$UNINSTALL_STATE_SCHEMA" ] && command -v jq >/dev/null 2>&1; then
+  if [ -r "$CONSUMER_GITIGNORE" ] && [ -f "$UNINSTALL_STATE_SCHEMA" ] && command -v jq >/dev/null 2>&1; then
     UIG_BEGIN="$(jq -r '.block_begin' "$UNINSTALL_STATE_SCHEMA")"
     UIG_END="$(jq -r '.block_end' "$UNINSTALL_STATE_SCHEMA")"
     if grep -qxF -- "$UIG_BEGIN" "$CONSUMER_GITIGNORE"; then
-      awk -v b="$UIG_BEGIN" -v e="$UIG_END" '
-        $0 == b { skip = 1; next }
-        skip == 1 && $0 == e { skip = 0; next }
-        skip == 0 { print }
-      ' "$CONSUMER_GITIGNORE" > "$CONSUMER_GITIGNORE.ai-dlc-new"
-      mv "$CONSUMER_GITIGNORE.ai-dlc-new" "$CONSUMER_GITIGNORE"
-      echo "  Removed AI/DLC transient-state block from .gitignore"
+      # Only a closed block is cut. After a begin line with no end line, or with a second begin line before it, what
+      # is ours cannot be told from what the project wrote, and the file stays as it is. So does a file that holds a
+      # NUL, which awk would cut lines at. The file is written through its own name: a link stays one, a mode stays.
+      ig_new="$(mktemp "${TMPDIR:-/tmp}/ai-dlc-uninstall.XXXXXX")" || ig_new=""
+      if [ -z "$ig_new" ]; then
+        KEPT_IGNORE=true
+        echo "  WARNING: no temporary file could be made, so .gitignore was left as it is, with the AI/DLC block in it."
+      elif LC_ALL=C tr -d '\000' < "$CONSUMER_GITIGNORE" | cmp -s - "$CONSUMER_GITIGNORE" && awk -v b="$UIG_BEGIN" -v e="$UIG_END" '
+        $0 == b { if (skip) exit 1; skip = 1; next }
+        skip && $0 == e { skip = 0; next }
+        !skip { print }
+        END { if (skip) exit 1 }
+      ' "$CONSUMER_GITIGNORE" > "$ig_new"; then
+        if cat "$ig_new" > "$CONSUMER_GITIGNORE"; then
+          rm -f "$ig_new"
+          echo "  Removed AI/DLC transient-state block from .gitignore"
+        else
+          echo "  WARNING: .gitignore could not be written (see above). What it should hold is in $ig_new"
+          KEPT_IGNORE=true
+        fi
+      else
+        rm -f "$ig_new"
+        KEPT_IGNORE=true
+        echo "  WARNING: the AI/DLC block in .gitignore is not closed, or the file holds a NUL byte, so .gitignore was left"
+        echo "    as it is. Delete our lines by hand. The block starts at the first of these lines and should end at the second:"
+        echo "      $UIG_BEGIN"
+        echo "      $UIG_END"
+      fi
     fi
   else
     echo "  NOTE: the markers of the managed .gitignore block could not be read (.claude/schemas/pipeline-state-paths.json"
-    echo "    is absent, or jq is not on PATH), so the block (if present) was left in place. Delete the lines between"
+    echo "    is absent, .gitignore cannot be read, or jq is not on PATH), so the block (if present) was left in place. Delete the lines between"
     echo "    the AI/DLC transient pipeline state markers by hand."
   fi
 fi
@@ -331,7 +353,7 @@ fi
 # RUNS BEFORE the archive restore below, which deletes docs/pre-ai-dlc/ -- the only record of
 # what the consumer's settings.json held before AI/DLC touched it.
 #
-# WHAT IS OURS IS THE VERB'S TO SAY, so install and uninstall cannot disagree about it. It strips every block that
+# WHAT IS OURS IS THE VERB'S TO SAY, so install and uninstall cannot disagree about it. It strips every command that
 # names a hook of ours, removes a model, a role or another template value only while it still equals the template's
 # and the settings from before the first install (the oldest archive) lacked it, and removes the file when nothing
 # the consumer wrote remains and the install created it. A tuned entry -- a role pinned to another model, say -- is
@@ -351,8 +373,8 @@ if [ -f "$SETTINGS_FILE" ]; then
     *)
       [ -z "$UM_OUT" ] || printf '%s\n' "$UM_OUT" | sed 's/^/  /'
       echo "  WARNING: .claude/settings.json was NOT un-merged (exit $um_rc, see above). Its AI/DLC hook"
-      echo "    registrations now point at removed files; delete every block naming"
-      echo "    .claude/hooks/ai-dlc-*.sh by hand." ;;
+      echo "    registrations now point at removed files; delete every command naming"
+      echo "    .claude/hooks/ai-dlc-*.sh by hand, and each block that this leaves empty." ;;
   esac
 fi
 
@@ -513,6 +535,14 @@ fi
 if [ -n "$KEPT_ARCHIVE" ]; then
   echo "  - $PROJECT_PHYS/$KEPT_ARCHIVE (what earlier installs replaced, your own edits included; delete it when you"
   echo "    need nothing from it)"
+fi
+if [ -d "$PROJECT_ROOT/.claude/agents-replaced" ]; then
+  echo "  - $PROJECT_PHYS/.claude/agents-replaced (your own agent files that AI/DLC's role definitions replaced; move back"
+  echo "    to .claude/agents/ what you want in use):"
+  for k in "$PROJECT_ROOT/.claude/agents-replaced/"*.md; do [ ! -f "$k" ] || echo "      ${k##*/}"; done
+fi
+if [ "$KEPT_IGNORE" = true ]; then
+  echo "  - .gitignore, which may still hold the AI/DLC block (see above)"
 fi
 if [ -n "$KEPT_TUNED" ]; then
   echo "  - Consumer-tuned AI/DLC configuration left in place in .claude/settings.json"

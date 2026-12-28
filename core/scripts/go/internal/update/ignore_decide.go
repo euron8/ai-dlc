@@ -90,6 +90,23 @@ func ignoreUnknown(rel, cause string) string {
 		"`, and where that marks the file with !!, commit it with `" + ignoreAdd(rel) + "`"
 }
 
+// ignoreTreeFiles is the paths of one `git ls-files -z` list that the other does not hold.
+func ignoreTreeFiles(listed, but string) (files []string) {
+	left := pullSet(strings.Split(but, "\x00"))
+	for _, path := range strings.Split(listed, "\x00") {
+		if path != "" && !left[path] {
+			files = append(files, path)
+		}
+	}
+	return files
+}
+
+// ignoreTreeRemedy is of files of the Go tree that git ignores.
+func ignoreTreeRemedy(files []string) string {
+	return fmt.Sprintf("IGNORED HERE: %d file(s) of it, %s among them, so a commit leaves them out and no other checkout can build the programs. Put them in with `%s` and commit.",
+		len(files), base.ShownName(files[0]), ignoreAdd(applyGoTreeRel))
+}
+
 // ignoreRemedy says what a hidden path means and the two ways out.
 func ignoreRemedy(rel, rule string) string {
 	s := "IGNORED HERE (" + base.ShownName(rule) + "): `git add -A` skips this path and a plain `git add` of it is refused, so no other checkout will have it. Commit it with `" +

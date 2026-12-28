@@ -291,8 +291,8 @@ func TestSessionRemedyLiveMarker(t *testing.T) {
 		}
 	}
 
-	// Without that run an ordinary handoff commit, of the state directory alone, is taken back once, and the one
-	// after it passes.
+	// Without that run an ordinary handoff commit, of the state directory alone, is taken back once. The one after it
+	// stays, and the push can be waived once the hook has let it through.
 	log := strings.Replace(linked, sessionRemedyMarkerTree, sessionRemedyLogTree, 1)
 	for _, blocked := range []bool{true, false} { // the moves want a tree with nothing of an earlier finish in it
 		for at, s := range map[string]string{linked: x + "\n", log: sessionLogOpen + x + "\n"} {
@@ -324,6 +324,8 @@ func TestSessionRemedyLiveMarker(t *testing.T) {
 			if got := sessionTestGit(t, w, "rev-parse", "HEAD^{tree}"); got != held {
 				t.Errorf("the second commit holds %s, the first %s", got, held)
 			}
+			sessionTestWaiver(t, "the second", w)
+			sessionTestRecord(t, w, record.PrepushKindGreen)
 		}
 		if _, err := os.Lstat(linked); !os.IsNotExist(err) {
 			t.Errorf("blocked %v: the marker: %v", blocked, err)

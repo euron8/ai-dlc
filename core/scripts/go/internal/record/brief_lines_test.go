@@ -174,3 +174,53 @@ func TestBriefExpandTellsAFailedReadFromNoBrief(t *testing.T) {
 		}
 	}
 }
+
+// briefSized is a file system in which a file's size, asked before the read, is not the count of bytes the read gives:
+// the file changed in between.
+type briefSized struct {
+	base.FS
+	said  int64
+	reads int
+}
+
+func (f *briefSized) Lstat(p string) (base.Info, error) {
+	st, err := f.FS.Lstat(p)
+	if st.IsRegular {
+		st.Size = f.said
+	}
+	return st, err
+}
+
+func (f *briefSized) ReadFile(p string) ([]byte, error) {
+	f.reads++
+	return f.FS.ReadFile(p)
+}
+
+// The size is held twice: a file too large as it stands is not read, and one that grew before the read is not used.
+func TestBriefExpandHoldsTheSizeBeforeAndAfterTheRead(t *testing.T) {
+	for _, r := range []struct {
+		name        string
+		said, holds int
+		ok          bool
+		reads       int
+	}{
+		{"at the limit both times", BriefLimit, BriefLimit, true, 1},
+		{"too large before the read", BriefLimit + 1, 8, false, 0},
+		{"too large at the read", 8, BriefLimit + 1, false, 1},
+	} {
+		w, _ := basetest.World(t)
+		p := filepath.Join(w.Root, BriefArea, "a.brief")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(strings.Repeat("x", r.holds)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f := &briefSized{FS: w.FS, said: int64(r.said)}
+		w.FS = f
+		text, ok, err := BriefExpand(w, "Brief: "+BriefArea+"a.brief\n")
+		if ok != r.ok || err != nil || (text != nil) != r.ok || f.reads != r.reads {
+			t.Errorf("%s: read %v, %d bytes, error %v, %d reads; want %v and %d reads", r.name, ok, len(text), err, f.reads, r.ok, r.reads)
+		}
+	}
+}

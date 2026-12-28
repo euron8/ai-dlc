@@ -89,7 +89,8 @@ type pullSelected struct {
 }
 
 // pullSelect takes a changed path that a record of this pull names, that was changed before and whose index entry
-// moved since, or that was clean when the pull began and is neither the pipeline's state nor a file ignored then.
+// moved since, or that was clean when the pull began and is neither the pipeline's state nor a file ignored then. A file of
+// the Go tree is taken though it was ignored then: a commit without it cannot be built, and deliver first refuses a tree that is not the release's.
 // Both halves of a rename go together.
 func pullSelect(in pullSelectIn) pullSelected {
 	before := map[string]pullStatusRow{}
@@ -98,6 +99,9 @@ func pullSelect(in pullSelectIn) pullSelected {
 	}
 	ignored := pullSet(in.Ignored)
 	wasIgnored := func(p string) bool {
+		if strings.HasPrefix(p, applyGoTreeRel+"/") {
+			return false
+		}
 		if ignored[p] {
 			return true
 		}

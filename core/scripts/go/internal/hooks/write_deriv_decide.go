@@ -11,10 +11,9 @@ import (
 )
 
 const (
-	writeDerivHead     = "AI/DLC derivation capture: "
-	writeDerivFence    = "```"
-	writeDerivLaneMark = "-serial-repair-p"
-	writeDerivEdges    = " \t\"'`<>()|;&=:,"
+	writeDerivHead  = "AI/DLC derivation capture: "
+	writeDerivFence = "```"
+	writeDerivEdges = " \t\"'`<>()|;&=:,"
 )
 
 // writeDerivClean drops the NUL bytes of a value and every newline at its end: a path is acted on as it is
@@ -210,24 +209,6 @@ func writeDerivPlaceOf(path string) (pl writeDerivPlace, ok bool) {
 		pl.Dir = "/" + pl.Dir
 	}
 	return pl, true
-}
-
-// writeDerivLaneUntold says whether a part directory's name has the form of a section lane's with no artifact before it
-// or with anything but a number as its pass. round's lane test takes no such name for a lane, and this check does not
-// take that for "no lane".
-func writeDerivLaneUntold(dir string) bool {
-	_, name := writeDerivName(dir)
-	i := strings.LastIndex(name, writeDerivLaneMark)
-	if i < 0 {
-		return false
-	}
-	pass := name[i+len(writeDerivLaneMark):]
-	for j := range len(pass) {
-		if !base.IsDigitC(pass[j]) {
-			return true
-		}
-	}
-	return i == 0 || pass == ""
 }
 
 // writeDerivCommand is a command as an answer prints it: quoted when it holds a character that ends a line.

@@ -326,7 +326,7 @@ func applyAfterAgents(res base.Result, p applyAfterPull) (rows []ApplyRow) {
 		rows = append(rows, ApplyRow{Kind: ApplyWorklist, Code: "agent-definitions", Subject: applyAgentsAt, Advisory: true,
 			Detail: "the rendered agent definitions are not current. On a pull the usual cause is a role file that changed under the copy a definition embeds; a definition edited by hand and a changed setting " +
 				"look the same, so look at any definition you edited before you run the command. A role with a missing or different definition runs at the session's effort, not at its own, and an old embedded copy gives it the old role text. " +
-				first + "Render them: " + applyRun(state.SyncAgentsVerb) + ". It writes over the definition of every role the settings pin with a model, written by hand or not, and removes its own generated file of every role it does not render; " +
+				first + "Render them: " + applyRun(state.SyncAgentsVerb) + ". It writes over the definition of every role the settings pin with a model, written by hand or not (a file without our marker line is first copied into .claude/agents-replaced/; hand edits in a generated one are not), and removes its own generated file of every role it does not render; " +
 				"an unmarked file of another name is left alone." + p.record() + " " + applyAfterFound(found)})
 	}
 	if len(rest) > 0 || len(res.Findings) == 0 {

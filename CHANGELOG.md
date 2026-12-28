@@ -19,6 +19,55 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1476.0] - 2026-12-28
+
+### A commit hook that runs a secret scanner no longer refuses an update for a line of our own files (BL-1516)
+
+- For a project with AI/DLC installed: if your commit hook runs gitleaks with its `generic-api-key` rule, five lines that we ship looked like keys to it: four in Go tests and one in a comment of a shell script. No key was ever in them. They are written another way, and nothing that runs changes.
+- If your scanner reads only what is being committed, an exception that you added for one of these lines can go once this update is in. Keep it if the scanner also reads past commits, for they still hold the lines, or if you run `install.sh` again over 0.1475.0 (below).
+- A test now installs a project and reads every file of it against that rule's pattern, entropy limit and exemption of plain letters, so a line written that way fails our own tests before it reaches you. It does not read the scanner's other rules, text that the scanner decodes first (such as base64), or your own scanner settings.
+- An update does not bring the old lines back. Running `install.sh` again over 0.1475.0 does: it keeps a copy of the old files under `docs/pre-ai-dlc/`, and the scanner may name the five lines there.
+
+### The bootstrap of the update skill no longer reports a failure after it has finished (BL-1525)
+
+- For a project that has AI/DLC but not yet the update skill: `scripts/bootstrap-update-skill.sh`, run from a clone of AI/DLC with its output piped, could end with exit 1 and "Interrupted system call" while it printed its last lines, with everything already in place. Those lines can no longer fail the run.
+- A project that has the update skill does not run this script, and an update does not deliver it.
+- Our own tests of the install, uninstall and bootstrap scripts, the hook entry, the launcher and the push hook take what a script prints in a file, so their result no longer depends on how busy the computer is.
+
+### The rule that reads a repair lane's directory name is held once, in package `round`, and each size check of a brief has a test of its own (BL-1522)
+
+- The derivation-capture hook asks package `round` whether a directory's name is a section lane's that cannot be read. It had its own copy of that rule, and so had the check of a repair part in `round`. No answer changes.
+- Two guards that a review by reading took for duplicates are not, and stay. One refuses an authorization by a timed decision when a file the decision is judged from holds a NUL; the other refuses a citation that only a transcript under a dot name bears out, when no readable transcript under a plain name is beside it but a directory whose name ends in `.jsonl` is. Their comments now say so.
+- New tests hold the first of these against the real reader of decisions, and each of the two size checks of a brief by itself.
+
+### A project's ignore rules no longer leave the Go programs half committed (BL-1512, PARTIAL)
+
+- A rule such as `*.txt` or `testdata/` in a project's `.gitignore` hid files of `scripts/ai-dlc/go`, so a commit left them out and no other checkout could build the programs. The tree now ships an ignore file of its own that takes its files back in.
+- A project that already committed the tree with files missing gets them with its next update. In a clone of it, where the files are not on disk, the update stops and prints the command that puts them back.
+- A rule that hides a directory above the tree, such as `scripts/`, cannot be undone from inside it. There the installer prints one warning with the number of files and the command that puts them in, and `ai-dlc-update pull deliver` refuses a commit that would hold only a part of the tree and prints the commands that make it whole, and so does the shell update engine that an older project still uses for this update. A project that keeps the whole tree out of git is not held.
+- Not built, and why the entry is PARTIAL: in a project below the top of its repository, deliver judges the tree on disk and not the commit it makes.
+
+### Installing, updating and uninstalling keep what a project wrote itself (BL-1517)
+
+- A file of yours in `.claude/agents/` with the name of an AI/DLC role, such as `dev.md`, is copied to `.claude/agents-replaced/` before the role's definition replaces it, and both names are printed. Before, it was lost. Git ignores that directory, and uninstall leaves it and names what is in it. Your edits in a definition that AI/DLC generated are still written over with no copy.
+- Uninstall no longer removes your lines from `.gitignore` when the end line of the AI/DLC block is missing: it leaves the file as it is and prints the lines to look for.
+- A settings merge and an uninstall keep your own command when it stands in one hook block with ours. One command text that runs both is still taken for ours.
+
+### A handoff whose push the hook refused can no longer be finished as an unpublished one by committing on top of it (BL-1518)
+
+- `session handoff-finish --unpublished <no-remote|offline|protected>` is refused while HEAD is a handoff commit directly on top of a commit whose push the hook refused. Before, one more `session handoff-commit` was enough to finish the handoff with the refused work left local.
+- Two things end the refusal for such a commit: a push of it that the hook lets through, or the commit holding every file move that the artifact-path remedy made for the refused commit. So the repair that `session handoff-blocked` makes itself can still be finished offline.
+- `session handoff-blocked` pauses the pipeline on such a commit and leaves the commit where it is.
+- As before, where a repair was cut off and its marker still stands, a commit of the state directory alone is taken back by `session handoff-blocked` while no remote has it. For such a commit, a push that the hook let through but that did not land does not end the refusal.
+- If you repair the cause by hand while offline and commit with `session handoff-commit`, the handoff waits for a push that reaches the hook. A commit with another subject, or a second commit on top, is judged on its own record.
+- When the artifact-path rule cannot judge after the remedy's own commit, `session handoff-blocked` now gives the reason. It said that the rule no longer refuses.
+
+### This repository's records say what is true after the cutover, and `release restack` leaves other branches alone (BL-1523)
+
+- For this repository only: `ai-dlc-release release restack` passes `--no-update-refs`, so with `rebase.updateRefs=true` in the settings it no longer moves a local branch that points at the old stamp.
+- The open backlog entries no longer say that the Go has no caller. They say that the pipeline runs on it since 0.1475.0, which old scripts stay for the shell update engine, and which verbs no shipped text or program starts.
+- `README.md` says that each checkout has its own directory of built programs under `~/.cache/ai-dlc/go-build`; it said that projects share them.
+
 ## [0.1475.0] - 2026-12-28
 
 ### The pipeline runs on Go programs, and the old scripts, hooks and shell tests are gone, but for the shell update engine (BL-1478)

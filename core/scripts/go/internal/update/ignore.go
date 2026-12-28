@@ -75,6 +75,14 @@ func IgnoreCheck(w base.World, args []string) base.Result {
 			lines = append(lines, "WARNING unchecked "+base.ShownName(rel)+": "+rule, "unchecked="+base.ShownName(rel))
 		}
 	}
+	tree, err := ignoreGoTree(w)
+	if err != nil {
+		return stop(err)
+	}
+	if len(tree) > 0 {
+		hidden = append(hidden, applyGoTreeRel)
+		lines = append(lines, "WARNING hidden "+applyGoTreeRel+": "+ignoreTreeRemedy(tree))
+	}
 	if len(hidden) > 0 {
 		lines = append(lines, "Run the git commands above from "+base.ShownName(w.Root)+".")
 	}
@@ -89,6 +97,30 @@ func IgnoreCheck(w base.World, args []string) base.Result {
 		r.Values["outcome"], r.Exit = ignoreUnchecked, 2
 	}
 	return r
+}
+
+// ignoreGoTree is the files of the installed Go tree that git ignores and does not track, less those that the ignore file which ships
+// in the tree leaves out. Where nothing stands there, there are none.
+func ignoreGoTree(w base.World) ([]string, error) {
+	list := func(rules string) (string, error) {
+		o := applyGit(w, "--literal-pathspecs", "ls-files", "-o", "-i", rules, "-z", "--", applyGoTreeRel)
+		if o.Err != nil {
+			return "", fmt.Errorf("git did not run to list what it ignores: %w", o.Err)
+		}
+		if o.Exit != 0 {
+			return "", fmt.Errorf("git exited %d on listing what it ignores, so whether it ignores a file of %s cannot be told%s", o.Exit, applyGoTreeRel, distSaid(o))
+		}
+		return string(o.Stdout), nil
+	}
+	listed, err := list("--exclude-standard")
+	if err != nil || listed == "" {
+		return nil, err
+	}
+	but, err := list("--exclude-from=" + filepath.Join(w.Root, applyGoTreeRel, ".gitignore")) // git reads a relative name from the repository's top
+	if err != nil {
+		return nil, err
+	}
+	return ignoreTreeFiles(listed, but), nil
 }
 
 // ignoreState asks git about one path below the project's root, which must be in a work tree. rule is the

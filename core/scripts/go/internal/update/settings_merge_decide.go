@@ -66,8 +66,8 @@ type settingsMerged struct {
 	Probe    bool           // the project declares an admission command
 }
 
-// settingsMerge puts the template's part into a project's settings and keeps the rest: every hook block of
-// ours is replaced by the template's, and in the other sections the project's value wins. With no settings file
+// settingsMerge puts the template's part into a project's settings and keeps the rest: every hook command
+// of ours is replaced by the template's, and in the other sections the project's value wins. With no settings file
 // the template is where the merge starts. Prior is the template of the release the project comes from; without
 // it no role value is replaced.
 func settingsMerge(settings settingsFile, template []byte, prior settingsFile) (settingsMerged, error) {
@@ -271,16 +271,30 @@ func settingsCommands(block settingsValue) ([]string, error) {
 	return out, nil
 }
 
-// settingsOwned says whether a hook block is ours: a command in it names one of our hook files, or carries the
-// old mandate text. A block that is ours is ours whole.
-func settingsOwned(block settingsValue) (bool, error) {
-	commands, err := settingsCommands(block)
-	return slices.ContainsFunc(commands, func(c string) bool {
-		return base.FrameOwnsCommand(c) || strings.Contains(c, settingsMandate)
-	}), err
+// settingsOwned says whether a command is ours: it names one of our hook files, or carries the old mandate text. A
+// command that is ours is ours whole, whatever else its text runs.
+func settingsOwned(command string) bool {
+	return base.FrameOwnsCommand(command) || strings.Contains(command, settingsMandate)
 }
 
-// settingsHooksMerged is the project's hooks without the blocks that are ours, and the template's after them. A
+// settingsWithoutOurs is a hook block without our commands. The rest of the block stays as the project wrote it. ours
+// says that it held nothing but commands of ours, so the block goes.
+func settingsWithoutOurs(block settingsValue) (left settingsValue, ours bool, err error) {
+	commands, err := settingsCommands(block)
+	if err != nil || !slices.ContainsFunc(commands, settingsOwned) {
+		return block, false, err
+	}
+	i := block.index(settingsHooks)
+	kept := settingsValue{kind: '['}
+	for _, e := range block.items[i].items {
+		if c, _ := e.get("command"); c.kind != '"' || !settingsOwned(c.text) {
+			kept.items = append(kept.items, e)
+		}
+	}
+	return block.with(block.keys[i], kept), len(kept.items) == 0, nil
+}
+
+// settingsHooksMerged is the project's hooks without the commands that are ours, and the template's blocks after them. A
 // template's block that is not known as ours is added once, not again at each merge.
 func settingsHooksMerged(ours, theirs settingsValue) (settingsValue, error) {
 	out := ours
@@ -290,12 +304,12 @@ func settingsHooksMerged(ours, theirs settingsValue) (settingsValue, error) {
 		}
 		kept := settingsValue{kind: '['}
 		for _, block := range ours.items[i].items {
-			owned, err := settingsOwned(block)
+			left, ours, err := settingsWithoutOurs(block)
 			if err != nil {
 				return out, err
 			}
-			if !owned {
-				kept.items = append(kept.items, block)
+			if !ours {
+				kept.items = append(kept.items, left)
 			}
 		}
 		out = out.with(k, kept)

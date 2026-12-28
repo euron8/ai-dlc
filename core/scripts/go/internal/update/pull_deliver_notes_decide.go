@@ -152,6 +152,48 @@ func pullAgainstRelease(ships map[string]applySide, head, tree map[string]pullEn
 	return none, other, modes
 }
 
+// pullGoCut holds the commit's tree, made on old, against the Go tree that the release ships, where it holds a part of that: programs cut so
+// cannot be built. cut: files of the release that it does not hold, or, of lacks, not as the disk has them. extra: files that are neither
+// the release's nor were there before. What the disk holds does not count: it can have changed since deliver looked at it.
+func pullGoCut(ships map[string]applySide, lacks []string, old, tree map[string]pullEntry) (cut, extra []string) {
+	in, part, lacked := func(path string) bool { return strings.HasPrefix(path, applyGoTreeRel+"/") }, false, pullSet(lacks)
+	for path := range tree {
+		if in(path) {
+			part = true
+			if _, ok := ships[path]; !ok && old[path].Mode == "" {
+				extra = append(extra, path)
+			}
+		}
+	}
+	if !part {
+		return nil, nil
+	}
+	for path := range ships {
+		if in(path) && (tree[path].Mode == "" || lacked[path]) {
+			cut = append(cut, path)
+		}
+	}
+	sort.Strings(cut)
+	sort.Strings(extra)
+	return cut, extra
+}
+
+func pullGoExtraWords(extra []string, again string) string {
+	return fmt.Sprintf("the update's commit would hold %d file(s) in %s that are not the release's: %s. No commit was made. Move each out of %s, then run %s.", len(extra), applyGoTreeRel, pullSomeNames(extra), applyGoTreeRel, again)
+}
+
+func pullGoCutWords(cut []string, blind, sparse bool, again string) string {
+	first, add := "", ignoreAdd(applyGoTreeRel)
+	if sparse {
+		add = strings.Replace(add, " add -f ", " add --sparse -f ", 1)
+	}
+	if blind {
+		const list = "git --literal-pathspecs ls-files -z -- " + applyGoTreeRel + " | git update-index -z "
+		first = "`" + list + "--no-assume-unchanged --stdin` and `" + list + "--no-skip-worktree --stdin`, for git was told not to look at a file of it, then "
+	}
+	return fmt.Sprintf("the update's commit would hold %s without %d of its files as the release ships them, because they were staged, taken out of git's index, ignored or hidden from it, so no other checkout could build the programs: %s. No commit was made. From the project's root run %s`%s`, then run %s.", applyGoTreeRel, len(cut), pullSomeNames(cut), first, add, again)
+}
+
 func pullLacksNote(files []string, list string) string {
 	return fmt.Sprintf("NOTE deliver-not-in-commit %d file(s) are on disk as the release ships them, and the update's commit does not hold them so, because they were staged, taken out of git's index or ignored: %s (full list: %s). `git --literal-pathspecs add -f -- <path>` and then `git --literal-pathspecs commit -- <path>` on this branch put one in; then run the deliver again, which pushes it", len(files), pullSomeNames(files), list)
 }

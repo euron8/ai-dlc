@@ -309,12 +309,9 @@ func (r *sessionRemedy) standing() (string, sessionMarkerMode, error) {
 	var parents []string
 	subject := ""
 	if sha != r.head {
-		said, err := sessionGit(r.w, "-c", "log.showSignature=false", "log", "-1", "--format=%P%n%s", "HEAD")
-		if err != nil {
+		if parents, subject, err = sessionHeadSaid(r.w); err != nil {
 			return "", sessionMarkerStale, err
 		}
-		first, rest, _ := strings.Cut(said, "\n")
-		parents, subject = base.FieldsBlank(first), rest
 	}
 	mode := sessionMarkerJudge(sha, r.head, parents, subject)
 	if mode == sessionMarkerCommit {
@@ -350,11 +347,13 @@ func (r *sessionRemedy) standing() (string, sessionMarkerMode, error) {
 	return sha, mode, nil
 }
 
-// sessionRefusedBelow is the push hook's answer for the commit a remedy's marker names, when HEAD is a handoff
-// commit of the state directory alone on top of it: whatever the record says of that one, the refusal of the commit
-// below it stands, and whichever work tree the marker is of. marker is "" when there is no such commit. hook is the
-// answer for HEAD.
-func sessionRefusedBelow(w base.World, hook record.PrepushAnswer) (below record.PrepushAnswer, marker string, err error) {
+// sessionRefusedBelow is the push hook's answer for the commit below HEAD, when that is the answer HEAD goes by. why
+// says so and what ends it; it is "" when HEAD goes by its own answer, which is hook. There are two such cases:
+//   - HEAD is a handoff commit of the state directory alone on top of the commit a remedy's marker names, whichever
+//     work tree the marker is of and whatever the record says of HEAD;
+//   - HEAD is any other handoff commit on top of a refused one, the hook has not let HEAD through, and HEAD does not
+//     hold the moves a remedy planned for the refused one.
+func sessionRefusedBelow(w base.World, hook record.PrepushAnswer) (below record.PrepushAnswer, why string, err error) {
 	mine, others, err := sessionRemedies(w, hook)
 	if err != nil {
 		return below, "", err
@@ -370,15 +369,82 @@ func sessionRefusedBelow(w base.World, hook record.PrepushAnswer) (below record.
 		if below = record.PrepushStateFor(w, w.Root, sha); below.Unreadable() {
 			return below, "", errors.New("the pre-push refusal record has no answer for " + sha)
 		}
-		return below, r.marker, nil
+		return below, sessionBelowText(sha, r.marker), nil
 	}
-	return below, "", nil
+	if hook.State == record.PrepushGreen {
+		return below, "", nil
+	}
+	parents, subject, err := sessionHeadSaid(w)
+	if err != nil {
+		return below, "", err
+	}
+	if len(parents) == 0 || sessionMarkerJudge(parents[0], hook.Head, parents, subject) != sessionMarkerCommit {
+		return below, "", nil
+	}
+	a := record.PrepushStateFor(w, w.Root, parents[0])
+	if a.Unreadable() {
+		return below, "", errors.New("the pre-push refusal record has no answer for " + parents[0])
+	}
+	if !a.Refused() {
+		return below, "", nil
+	}
+	// A remedy that went through left its log and no marker, and the work tree that made it need not be this one.
+	shared := filepath.Dir(hook.Record)
+	names, err := w.FS.ReadDir(shared)
+	if err != nil {
+		return below, "", err
+	}
+	var unread error
+	for _, log := range sessionRemedyLogs(names) {
+		held, err := (&sessionRemedy{w: w, prefix: mine.prefix, log: shared + "/" + log}).holdsMoves(a.Head)
+		if held {
+			return below, "", nil
+		}
+		if err != nil {
+			unread = err
+		}
+	}
+	if unread != nil {
+		return below, "", unread
+	}
+	return a, sessionBelowUnmendedText(a.Head), nil
+}
+
+// sessionHeadSaid is the parents of HEAD and its subject.
+func sessionHeadSaid(w base.World) (parents []string, subject string, err error) {
+	said, err := sessionGit(w, "-c", "log.showSignature=false", "log", "-1", "--format=%P%n%s", "HEAD")
+	if err != nil {
+		return nil, "", err
+	}
+	first, rest, _ := strings.Cut(said, "\n")
+	return base.FieldsBlank(first), rest, nil
+}
+
+// holdsMoves says whether HEAD holds every move the remedy's log lists under sha: each source gone and each
+// destination there. A log that lists none, or lists them under another sha, shows no repair. Nor does one planned over
+// the remedy's own commit on top of sha: that commit may have dropped a file that sha holds misplaced.
+func (r *sessionRemedy) holdsMoves(sha string) (bool, error) {
+	log, pairs, err := r.logged(sha)
+	if err != nil || len(pairs) == 0 || strings.Contains(log, "\n"+sessionLogOver) {
+		return false, err
+	}
+	_, _, both := sessionEnds(pairs)
+	held, err := r.inHead(both)
+	if err != nil {
+		return false, err
+	}
+	return sessionMovesHeld(pairs, held), nil
 }
 
 // sessionBelowText says why the refusal of sha is HEAD's too, and what ends it.
 func sessionBelowText(sha, marker string) string {
 	return fmt.Sprintf("HEAD is a handoff commit on top of %s, which the pre-push hook refused and the marker %s names, so that refusal stands. A push that lands or a new commit on top of HEAD ends it",
 		sha, base.ShownName(marker))
+}
+
+// sessionBelowUnmendedText is the same for a handoff commit that no marker speaks of.
+func sessionBelowUnmendedText(sha string) string {
+	return fmt.Sprintf("HEAD is a handoff commit on top of %s, which the pre-push hook refused, and it does not hold the moves of the artifact-path remedy for that commit, so that refusal stands. A push of HEAD that the hook lets through ends it", sha)
 }
 
 // back moves HEAD to sha, the commit below the remedy's own, and nothing else: no file and nothing staged
@@ -553,7 +619,8 @@ func (r *sessionRemedy) run() sessionRemedyEnd {
 			return r.skip("the pipeline root's changes could not be committed: %v", err)
 		}
 		r.committed = true
-		first, _ = r.leg(check, sessionArtifactPaths)
+		r.text.WriteString(sessionLogOver)
+		first, said = r.leg(check, sessionArtifactPaths)
 	}
 	end, why := r.apply(first)
 	if end == sessionRemedyApplied || end == sessionRemedyStuck {
@@ -571,6 +638,9 @@ func (r *sessionRemedy) run() sessionRemedyEnd {
 		r.failed = "the removal of its marker"
 		r.say("the remedy marker %s could not be removed: %v", r.marker, err)
 		return sessionRemedyStuck
+	}
+	if first.Exit > 1 {
+		return r.skip("after the commit the rule could not judge: %s", sessionLinesText(said))
 	}
 	if why != "" {
 		return r.skip("%s", why)

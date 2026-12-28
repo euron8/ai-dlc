@@ -35,7 +35,7 @@ func FrameHookCommand(event string) string {
 	return "$CLAUDE_PROJECT_DIR/" + frameHookDir + "/" + FrameHookFile + " " + event
 }
 
-// frameOwned is the test the settings merge applies to a command to call its block ours: a hook file of
+// frameOwned is the test the settings merge applies to a command to call it ours: a hook file of
 // ours under some .claude/hooks, anywhere in the text.
 var frameOwned = regexp.MustCompile(`/\.claude/hooks/ai-dlc-[^/]+\` + frameShell)
 

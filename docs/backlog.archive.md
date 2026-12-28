@@ -58216,3 +58216,112 @@ Provenance: batch 286, on the design the operator signed 2026-12-24; the operato
 
 verify: manual
 
+## BL-1516 — a file that ships has a line that a secret scanner reads as a key, so a project's commit hook refuses the update
+
+**LANDED (v0.1476.0).** Batch 286, cluster GITLEAKS. Every item is built.
+
+**DEFECT.** Filed 2026-12-28 (batch 286), from two candidates: PC-S327-UPSTREAM-GO-TEST-CONSTANT-TRIPS-CONSUMER-GITLEAKS and PC-S327-UPSTREAM-GO-TEST-LITERAL-TRIPS-CONSUMER-GITLEAKS. Owner: `core/scripts/go/internal/jointest/keyshape_test.go` and its call in `install_test.go`.
+
+The rule is `generic-api-key` of gitleaks, read from its 8.30.1 program. It takes a word such as key or token, then an operator, of which a comma is one, then a value of 10 characters or more that a quote, a space, a semicolon or a line end closes. The value's entropy must be above 3.5 bits for each character, and a value of only letters, `_`, `.` and `-` is let off. A new project's first commit on 0.1475.0 had five such places:
+
+- Three lines of the update package's tests, in `pull_apply_test.go` and `pull_apply_own_test.go`. An argument whose name starts with Key and its comma were read as the key and the operator, and the next argument's name with its `+`, closed by the quote after it, as the value. The `+` is what lost it the exemption for letters.
+- One line of `era_test.go` in package base. The candidate says that a file name was read as the key and the variable after its colon as the value. That is not what matched: the rule read the variable of the entry before, the comma, and then the file name as the value. The entry with the colon form alone, two lines below, was never named.
+- One comment of `core/scripts/validate-adversarial-convergence.sh`, which neither candidate names.
+
+Goal, one done condition: no file that an install puts into a project has a line that this rule reads as a key, and a test fails when one does as it is written.
+
+Work list:
+
+1. DONE. The five lines are written another way. No behaviour changes.
+2. DONE. `TestInstallJoin` reads every file of the project it installs, against the rule's pattern, entropy limit and exemption of letters, and fails when it read fewer files than the Go tree holds. `TestKeyShape` holds each shape beside its nearest neighbour that passes. It needs no scanner on the computer.
+3. DONE. The rule's list of words that let a value off is not copied: it is long, belongs to another project and changes there. The test carries the three words that three places of ordinary code need, each named beside its place, so it refuses more than the rule does.
+
+Not covered: the scanner's other rules, text that it decodes before it applies this one (base64, percent signs, `\u` escapes), a project's own scanner settings, the files that an update writes for one project alone, such as its report, and an install run over an older version: it keeps the old files under `docs/pre-ai-dlc/`, the five old lines with them.
+
+Step: n/a
+
+Provenance: batch 286, cluster GITLEAKS; id allocated by lead ai-dlc-manager.
+
+verify: sh out="$(cd core/scripts/go && go test -count=1 -v -run '^(TestKeyShape|TestInstallJoin)$' ./internal/jointest 2>&1)" || exit 1; [ "$(printf '%s\n' "$out" | grep -cE '^--- PASS: Test(KeyShape|InstallJoin) ')" = 2 ]
+
+## BL-1525 — a test of the install scripts can fail because the computer is busy
+
+**LANDED (v0.1476.0).** Batch 286, cluster GITLEAKS. Every item is built.
+
+**DEFECT.** Filed 2026-12-28 (batch 286), from a whole-module test run in which `TestBootstrapSteps` failed on `scripts/bootstrap-update-skill.sh: line 198: echo: write error: Interrupted system call`. Owner: `core/scripts/go/internal/jointest/capture_test.go` and the helpers that use it, and the closing text of `scripts/bootstrap-update-skill.sh`.
+
+bash 3.2 does not repeat an `echo` whose write to a pipe is interrupted by the signal that a child has ended. The `echo` fails, and under `set -e` the script ends with exit 1. The test helper gave the script a pipe, so its verdict moved with load (the class of BL-868).
+
+Goal, one done condition: no helper of package jointest that runs a shell script and judges what the script itself prints gives it a pipe, and the closing text of the bootstrap cannot make a finished run fail.
+
+Work list:
+
+1. DONE. The cause was forced by hand. With the pipe full and the script waiting to write its closing text, SIGCHLD gives that same message and exit 1. The same full pipe with no signal gives exit 0. A regular file with 263 signals gives exit 0 and the whole text.
+2. DONE. `newCapture` is a regular file, and five helpers use it: those that run the install, uninstall and bootstrap scripts, the kept reader of the operator histories, the hook entry file, the launcher, and the push hook. Left with a pipe: `pullJoin.step`, `builtRegistry` and one call in `launch_test.go`, which start a Go program through the launcher and judge the program's own output, for the launcher prints only when it refuses; and the calls of git, go and single commands. Two helpers that give `bash -c` a pipe were read and keep it, for the shell itself prints nothing there: `leadLab.shell` in package release runs the push line, whose git and whose `printf` both write to files, and `sh` in `frame_join_test.go` runs git, `xargs`, `mv` and a file test. `TestHelpersCaptureInAFile` fails when one of the five gives a script a pipe again. No test of package update runs a shell script that ships: the shell's answers there are recorded.
+3. DONE. The bootstrap prints its closing text with one `cat`, which that signal does not reach, and a failure of it is let go. Forced the same way it ends with exit 0 and the whole text; with the reader gone it ends with exit 0. No committed test forces this: it was run by hand.
+
+Not covered: an `echo` earlier in the bootstrap, or in `install.sh` and `uninstall.sh`, whose output a person pipes. It can still end the script part of the way; the bootstrap run again with `--force` lands both directories whole.
+
+Step: n/a
+
+Provenance: batch 286, cluster GITLEAKS; id allocated by lead ai-dlc-manager.
+
+verify: sh out="$(cd core/scripts/go && go test -count=1 -v -run '^(TestBootstrapSteps|TestDecHistReadersAgree|TestHelpersCaptureInAFile)$' ./internal/jointest 2>&1)" || exit 1; [ "$(printf '%s\n' "$out" | grep -cE '^--- PASS: Test(BootstrapSteps|DecHistReadersAgree|HelpersCaptureInAFile) ')" = 3 ] && grep -qxF 'cat <<EOF || :' scripts/bootstrap-update-skill.sh
+
+## BL-1522 — the hook held its own copy of the rule that reads a repair lane's directory name, and two brief size checks hid each other from the tests
+
+The review of the cutover, made by reading, named three rules held twice in the Go, and three size checks with no mutant on record. Running them refuted the reading for two of the three:
+
+- `remedPlain` (`internal/hooks/remed_cite.go`) is no second guard. The reader of a timed decision ends a line at a NUL and judges what stands before it. With `remedPlain` off, an authorization by a timed decision was lifted though a NUL stood in another entry of the escalation file, in its archive, in either history file, or right after the decision's id.
+- `escNamesTranscript` (`internal/checks/esc_resolution.go`) is no second guard. `steer.HoldsTranscript` counts a directory whose name ends in `.jsonl`. With the guard off, a citation that only a file under a dot name bears out was accepted beside such a directory.
+- `writeDerivLaneUntold` (`internal/hooks/write_deriv_decide.go`) was a copy of the rule of `joinNameCopies` in `internal/round`. With round's rule narrowed, the hook's tests stayed green and its check went quiet.
+- `joinPartLaneFiled` (`internal/round/join_part_decide.go`), which the review did not name, held the same rule once more: it gave `joinNameCopies`'s answer for each of 1,118,480 generated names of a directory that has a parent in its spelling, and with either copy narrowed the two disagreed.
+
+Goal, one done condition: the rule that reads a lane's directory name is held once, in `internal/round`; `remedPlain`, `escNamesTranscript` and each of the three brief size checks has a test that is red with that one guard off; and the comments of the first two say what each alone refuses.
+
+Work list:
+
+1. BUILT. `remedPlain` stays, its comment is corrected, and `TestRemedTimedByTheRealReader` runs it above the real reader of decisions.
+2. BUILT. `escNamesTranscript` stays and its comment is corrected. Its test is the row "a dot name and a directory" of `TestEscTranscriptUnderADotName`.
+3. BUILT. `round.JoinLaneUntold` answers from `joinNameCopies`; the hook asks it, and the hook's function and its own lane mark are deleted. `joinNameCopies` and `joinPartLaneFiled` both read the name through `joinNameLaneOf`.
+4. BUILT. The two size checks of `record.BriefExpand` covered each other. `TestBriefExpandHoldsTheSizeBeforeAndAfterTheRead` gives each a file that only it refuses. The check in `internal/round/brief_dispatch_decide.go` already had a test that is red without it.
+
+Step: n/a
+
+Provenance: batch 286, goal F of the cutover review; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go && n="$(go test -count=1 -p 2 -v -run '^(TestRemedTimedByTheRealReader|TestEscTranscriptUnderADotName|TestWriteDerivLane|TestJoinLaneUntold|TestBriefExpandHoldsTheSizeBeforeAndAfterTheRead|TestBriefDispatchRefusesBeforeItWrites)$' ./internal/hooks ./internal/checks ./internal/round ./internal/record | grep -c '^--- PASS: Test')"; [ "$n" = 6 ] || exit 1
+**LANDED (v0.1476.0).** Batch 286, cluster ONERULE. Every item is built.
+
+## BL-1518 — a push that the hook refused can be finished as an unpublished handoff
+
+X is a commit whose push the pre-push hook refused. Y is the commit that `session handoff-commit` makes on top of it. Before this change `session handoff-finish --unpublished offline` looked at the refusal of X only when a remedy's marker named X and Y held files of the state directory alone. In every other case it answered from the record of Y, which has no line yet, so the handoff was finished as an offline one and the refused work stayed local. The refusal was lost when Y held a file outside the state directory, and when no marker stood, whatever Y held. A single `REFUSED` line for Y did not bring it back. `session handoff-blocked` said that the hook had not refused HEAD, and named the waiver as a way on.
+
+Goal, one done condition: after a refused push, a follow-up handoff commit that does not repair the refused one keeps the refusal in force, with or without a marker, and `handoff-finish --unpublished offline` is refused.
+
+What shows a repair: the log of the artifact-path remedy lists its moves under X before it makes them, and keeps the list when the marker goes. Y holds the repair when that list has at least one move, every source is gone from Y and every destination is in it. The logs of all work trees are read, so a repair made in one is seen from another. Nothing else counts as one:
+
+- No log, no list for X, a list of no moves, or only part of the moves in Y: the refusal stands. The remedy writes no log when the artifact-path rule passes on X, so the record cannot tell "the remedy was never run" from "it ran and had nothing to move". Both are refused.
+- A list planned over the remedy's own commit of the state directory: that commit may have dropped a file that X holds misplaced. The repair's commit then stands on the remedy's commit and not on X, and needs no list.
+- A log that cannot be read, where no other shows the repair, is exit 2 of `handoff-finish`, and nothing is touched.
+
+Work list:
+
+1. BUILT. `sessionRefusedBelow` gives the answer for X when HEAD has X as its one parent and the handoff subject, X stands refused, the newest line for HEAD is not `GREEN`, and HEAD does not hold the repair. `handoff-finish` then refuses the waiver. `handoff-blocked` pauses the pipeline, takes no commit back and starts no remedy. The stop guard lets the stop after that pause go. A marker over a commit of the state directory alone is judged as before, and there a `GREEN` line does not end the refusal.
+2. BUILT. When the artifact-path rule cannot judge after the remedy's own commit of the state directory, `handoff-blocked` says so and gives the rule's reason. It said that the rule no longer refuses.
+
+This supersedes item 15 of BL-1426 where it says that the commit made after `handoff-blocked` took one back can be waived, and the last row of the table there: that commit is refused too, unless it holds the repair or the hook lets it through.
+
+Limits:
+
+- A commit with another subject, or a second commit on top of Y, ends the refusal.
+- A repair made by hand and committed with `handoff-commit` while the project is offline stays refused until a push of that commit goes through the hook, or until another commit is made. The row "work, the remedy never ran" of the test holds this: the commit has work in it and no logged move.
+- A remedy that the old shell program applied left no list the Go can read, so its commit counts as one without a repair until the hook lets it through.
+
+Step: n/a
+
+Provenance: batch 286, cluster HANDOFFREFUSED, goal B of the cutover review; id allocated by lead ai-dlc-manager.
+
+verify: sh t=TestSessionRefusedBelowNoMarker; o="$(cd core/scripts/go && go test -count=1 -v -run "^$t\$" ./internal/state 2>&1)"; case "$o" in *"--- PASS: $t "*) exit 0 ;; *"the waiver: exit 0 outcome"*"--- FAIL: $t "*) exit 1 ;; *) exit 9 ;; esac
+**LANDED (v0.1476.0).** Batch 286, cluster HANDOFFREFUSED. Both items are built.
+

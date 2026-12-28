@@ -158,28 +158,29 @@ func (a *applyPull) coreTree(ref string) (string, error) {
 	return id, err
 }
 
-// goTreeOwed says how the project's Go tree is not the release's, "" when it is.
-func (a *applyPull) goTreeOwed() (string, error) {
+// goTreeOwed says how the project's Go tree is not the release's, "" when it is. why is what is wrong with each file, none when it is
+// what a stopped run left.
+func (a *applyPull) goTreeOwed() (tree string, why map[string]string, err error) {
 	want, err := applyGoWant(a.refs.Dist, a.refs.Theirs)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	have, _, err := applyGoRead(a.refs.Proj, applyGoTreeRel)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	left, err := applyGoLeft(a.refs.Proj)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	names, why := incomingDiff(have, want)
 	switch {
 	case len(names) > 0:
-		return applyGoLines(applyGoTreeRel, applyGoFound{names: names, why: why}), nil
+		return applyGoLines(applyGoTreeRel, applyGoFound{names: names, why: why}), why, nil
 	case len(left) > 0:
-		return "a run was stopped and left " + strings.Join(left, " and "), nil
+		return "a run was stopped and left " + strings.Join(left, " and "), nil, nil
 	}
-	return "", nil
+	return "", nil, nil
 }
 
 // finishRows makes every check of the tree. A WORKLIST row holds the stamp.
@@ -188,7 +189,7 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 	refs := a.shown()
 	again := "Then run " + refs.next(applyNextFinish)
 
-	tree, err := a.goTreeOwed()
+	tree, _, err := a.goTreeOwed()
 	if err != nil {
 		return err
 	}

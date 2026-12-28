@@ -1467,6 +1467,7 @@ pl_deliver_select() {
   : > "$RUN/deliver.notes"
   local snap="$GD/ai-dlc-pull/dirty-snapshot" th k h1 h2 h3 h4 sch why="" o x h st s w r rc
   pl_status_rows "$RUN/deliver" 0 || return 1
+  pl_go_tree || { pl_go_unread; return 1; }
   th="$(pl_theirs_sha)"
   h1=""; h2=""; h3=""; h4=""
   [ ! -f "$snap" ] || read -r h1 h2 h3 h4 < "$snap"
@@ -1549,7 +1550,7 @@ pl_deliver_select() {
   if [ -f "$snap.ignored" ] && [ "$(sed -n 1p "$snap.ignored")" = "ai-dlc-dirty-ignored 1 $h3 $h4" ]; then
     sed -n '2,$p' "$snap.ignored" | awk 'substr($0, 1, 3) == "!! " { print substr($0, 4) }' > "$RUN/deliver.ign"
   fi
-  awk -F'\t' -v fs="$snap" -v fk="$RUN/deliver.keep" -v fst="$RUN/deliver.state" -v fig="$RUN/deliver.ign" -v fio="$RUN/deliver.ignored" -v fon="$RUN/deliver.ovrnew" -v fho="$RUN/deliver.hold" '
+  awk -F'\t' -v fs="$snap" -v fk="$RUN/deliver.keep" -v fst="$RUN/deliver.state" -v fig="$RUN/deliver.ign" -v fio="$RUN/deliver.ignored" -v fon="$RUN/deliver.ovrnew" -v fho="$RUN/deliver.hold" -v fgo="$RUN/deliver.gosame" '
     function isnew(p) { return sxy[p] ~ /^([?ARC]|.[RC])/ && p ~ /^\.claude\/skills\/[^\/]+\/overrides\// }
     function isstate(p,   i) { for (i = 0; i < ns; i++) if (p == st[i] || index(p, st[i] "/") == 1) return 1; return 0 }
     function ign(p,   i) { if (p in ig) return 1
@@ -1560,11 +1561,12 @@ pl_deliver_select() {
     FILENAME == fst { st[ns++] = $0; next }
     FILENAME == fig { ig[$0] = 1; next }
     FILENAME == fho { hold[$0] = 1; next }
+    FILENAME == fgo { gotree[$0] = 1; next }   # a file of the Go tree as the release ships it, though ignored then, belongs to the pull
     FNR == 1 { pass++ }
     pass == 1 {
       if (isnew($4)) { if ($4 in keep) print $4 > fon; next }
       if ($4 in hold) next
-      if (($4 in keep) || (($4 in insnap) && $2 != sidx[$4]) || (!($4 in insnap) && !isstate($4) && !($1 == "??" && ign($4)))) {
+      if (($4 in keep) || (($4 in insnap) && $2 != sidx[$4]) || (!($4 in insnap) && !isstate($4) && !($1 == "??" && ign($4) && !($4 in gotree)))) {
         sel[$4] = 1
         cp = $5; sub(/o$/, "", cp); if (cp != "-") gc[cp] = 1
         if (($4 in spair) && spair[$4] != "-") gs[spair[$4]] = 1
@@ -1574,7 +1576,7 @@ pl_deliver_select() {
     isnew($4) || ($4 in hold) { next }
     { cp = $5; sub(/o$/, "", cp)
       if (($4 in sel) || (cp != "-" && (cp in gc)) || (($4 in spair) && spair[$4] != "-" && (spair[$4] in gs))) print }' \
-    "$snap" "$RUN/deliver.keep" "$RUN/deliver.state" "$RUN/deliver.ign" "$RUN/deliver.hold" "$RUN/deliver.rows" "$RUN/deliver.rows" > "$RUN/deliver.sel" || return 1
+    "$snap" "$RUN/deliver.keep" "$RUN/deliver.state" "$RUN/deliver.ign" "$RUN/deliver.hold" "$RUN/deliver.gosame" "$RUN/deliver.rows" "$RUN/deliver.rows" > "$RUN/deliver.sel" || return 1
   # The changed paths left out that the owed-derivations record lists for this theirs (an OWED row's key less the `:<line>`): a report,
   # never a selection. No record or an empty one: no NOTE. The writer puts theirs in the range as the pull was given it, so a row is this
   # theirs's when the text after `..` is its full sha or a hexadecimal prefix of it, 7 characters or longer. A row whose range
@@ -1761,10 +1763,66 @@ pl_note_asked() {
 # `git commit -- <paths>` / `--only`: that re-adds a `git rm --cached` path still in the worktree.
 # A path staged by merge whose index entry held a version or a mode the operator had staged keeps it: the entry becomes that version
 # with the commit's change merged in, or, where the two overlap, stays as staged and a deliver NOTE names it.
+# pl_go_tree -- $RUN/deliver.gotree: the project's path of each Go-tree file the release ships; none for a release without the tree.
+# $RUN/deliver.gosame: those of them that are untracked (pl_status_rows ran before) and have the release's content.
+PL_GO_TREE="scripts/ai-dlc/go"
+pl_go_tree() {
+  git -C "$DIST" -c core.quotePath=false ls-tree -r "$(pl_theirs_sha)" -- core/scripts/go > "$RUN/deliver.goships" 2>>"$RUN/deliver.err" || return 1
+  awk -F'\t' -v to="$PL_GO_TREE/" 'index($2, "core/scripts/go/") == 1 { split($1, m, " "); print to substr($2, 17) "\t" m[3] }' "$RUN/deliver.goships" > "$RUN/deliver.goblobs" || return 1
+  awk -F'\t' '{ print $1 }' "$RUN/deliver.goblobs" > "$RUN/deliver.gotree" || return 1
+  awk -F'\t' -v fg="$RUN/deliver.gotree" 'FILENAME == fg { ships[$1] = 1; next } $1 == "??" && ($2 in ships) { print $2 }' "$RUN/deliver.gotree" "$RUN/deliver.st" > "$RUN/deliver.gonew" || return 1
+  pl_go_same "$RUN/deliver.gonew" > "$RUN/deliver.gosame"
+}
+# pl_go_same <list> -- the paths of the list at which a plain file with the release's content stands.
+pl_go_same() {
+  local p
+  while IFS= read -r p; do
+    [ -f "$CONSUMER/$p" ] && [ ! -L "$CONSUMER/$p" ] && printf '%s\n' "$p"
+  done < "$1" > "$RUN/deliver.gofiles"
+  ( cd "$CONSUMER" && git hash-object --no-filters --stdin-paths < "$RUN/deliver.gofiles" ) > "$RUN/deliver.gohash" 2>>"$RUN/deliver.err" || return 1
+  paste "$RUN/deliver.gofiles" "$RUN/deliver.gohash" > "$RUN/deliver.gohave" || return 1
+  awk -F'\t' -v fg="$RUN/deliver.goblobs" 'FILENAME == fg { ships[$0] = 1; next } ($0 in ships) { print $1 }' "$RUN/deliver.goblobs" "$RUN/deliver.gohave"
+}
+pl_go_unread() { echo "pull: the files of $PL_GO_TREE could not be compared with the release's: $(tail -n 1 "$RUN/deliver.err"). No commit was made." >&2; }
+# pl_go_tree_whole <index file> -- refuses a commit that would hold a part of the Go tree: the programs cannot be built from it. A commit
+# that holds none of the tree is the project's choice. What it prints writes and stages the files that are cut and no other.
+pl_go_tree_whole() {
+  local n p put="" add="add" cut
+  GIT_INDEX_FILE="$1" git -C "$CONSUMER" -c core.quotePath=false ls-files -- "$PL_GO_TREE/" > "$RUN/deliver.goheld" 2>>"$RUN/deliver.err" || refuse "deliver-index" 2
+  [ -s "$RUN/deliver.goheld" ] || return 0
+  awk -v fh="$RUN/deliver.goheld" 'FILENAME == fh { held[$0] = 1; next } !($0 in held)' "$RUN/deliver.goheld" "$RUN/deliver.gotree" > "$RUN/deliver.gocut" || refuse "deliver-index" 2
+  [ -s "$RUN/deliver.gocut" ] || return 0
+  pl_go_same "$RUN/deliver.gocut" > "$RUN/deliver.gocutsame" || { pl_go_unread; refuse "deliver-index" 2; }
+  : > "$RUN/deliver.goother"; : > "$RUN/deliver.goput"
+  awk -v fs="$RUN/deliver.gocutsame" 'FILENAME == fs { same[$0] = 1; next } !($0 in same)' "$RUN/deliver.gocutsame" "$RUN/deliver.gocut" > "$RUN/deliver.gorest" || refuse "deliver-index" 2
+  while IFS= read -r p; do
+    if [ -e "$CONSUMER/$p" ] || [ -L "$CONSUMER/$p" ]; then printf '%s\n' "$p" >> "$RUN/deliver.goother"
+    else printf '%s\n' "core/scripts/go/${p#"$PL_GO_TREE/"}" >> "$RUN/deliver.goput"; fi
+  done < "$RUN/deliver.gorest"
+  n="$(awk 'END { print NR }' "$RUN/deliver.gocut")"
+  cut="pull: the update's commit would hold $PL_GO_TREE without $n of its files, $(sed -n 1p "$RUN/deliver.gocut") among them (full list: $RUN/deliver.gocut), so no other checkout could build the programs. No commit was made."
+  if [ -s "$RUN/deliver.goother" ]; then
+    echo "$cut $(awk 'END { print NR }' "$RUN/deliver.goother") of them are not the release's in this project, $(sed -n 1p "$RUN/deliver.goother") among them (full list: $RUN/deliver.goother). Move each of those out of $PL_GO_TREE, then run the deliver again, which prints how to put the release's in." >&2
+    refuse "deliver-not-whole" 1
+  fi
+  if [ -s "$RUN/deliver.goput" ]; then
+    pl_sq "$DIST"; put="\`mkdir -p $PL_GO_TREE && git -C $SQ -c core.autocrlf=false archive $(pl_theirs_sha) core/scripts/go | tar -xf - -C $PL_GO_TREE --strip-components=3 -T "
+    pl_sq "$RUN/deliver.goput"; put="$put$SQ\`, for $(awk 'END { print NR }' "$RUN/deliver.goput") of them are not on disk, then "
+  fi
+  [ "$(git -C "$CONSUMER" config --type=bool --get core.sparseCheckout)" = true ] && add="add --sparse"
+  pl_sq "$RUN/deliver.gocut"
+  echo "$cut From the project's root run $put\`git --literal-pathspecs $add -f --pathspec-from-file=$SQ\`, then run the deliver again." >&2
+  refuse "deliver-not-whole" 1
+}
 pl_deliver_commit() {
   local ti="$RUN/deliver.index" oh p m b hm hb nb
   awk -F'\t' '{print $4}' "$RUN/deliver.sel" > "$RUN/deliver.selp"
-  [ -s "$RUN/deliver.selp" ] || return 0
+  if [ ! -s "$RUN/deliver.selp" ]; then
+    rm -f "$ti"
+    GIT_INDEX_FILE="$ti" git -C "$CONSUMER" read-tree HEAD 2>>"$RUN/deliver.err" || refuse "deliver-index" 2
+    pl_go_tree_whole "$ti"
+    return 0
+  fi
   git -C "$CONSUMER" ls-files -s -z 2>/dev/null | tr '\0' '\n' > "$RUN/deliver.lsf" || refuse "deliver-index" 2
   awk -v T="$TAB" -v fp="$RUN/deliver.selp" -v fr="$RUN/deliver.rm" '
     FILENAME == fp { want[$0] = 1; next }
@@ -1782,6 +1840,7 @@ pl_deliver_commit() {
   if [ -s "$RUN/deliver.merged" ]; then
     tr '\n' '\0' < "$RUN/deliver.merged" | GIT_INDEX_FILE="$ti" git -C "$CONSUMER" update-index -z --index-info 2>>"$RUN/deliver.err" || refuse "deliver-index" 2
   fi
+  pl_go_tree_whole "$ti"
   GIT_INDEX_FILE="$ti" git -C "$CONSUMER" diff --cached --quiet && return 0
   oh="$(git -C "$CONSUMER" rev-parse HEAD)"
   awk -v T="$TAB" -v fd="$RUN/deliver.dm" '

@@ -146,6 +146,13 @@ func TestInstallJoin(t *testing.T) {
 		t.Errorf("read %d Markdown files; paths that are not in the project:\n%s", prose, strings.Join(absent, "\n"))
 	}
 
+	// No file of the project has a line that a secret scanner's rule for keys reads as one.
+	places, scanned := keyShapesUnder(t, proj)
+	t.Logf("%d files read for a value shaped like a key", scanned)
+	if scanned < len(want) || places != nil {
+		t.Errorf("read %d files, %d or more expected; a project's commit hook may refuse:\n%s", scanned, len(want), strings.Join(places, "\n"))
+	}
+
 	// The program answers with the version the installer stamped, built on first call, in three trees.
 	stamped, err := os.ReadFile(filepath.Join(dist, "VERSION"))
 	if err != nil {

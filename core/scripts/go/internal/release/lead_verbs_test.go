@@ -367,6 +367,8 @@ func TestLeadRestack(t *testing.T) {
 	old := l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "r", a).Values["stamp"]
 	put(t, base.World{Root: l.home}, "r/push.rc", "0\n")
 	l.want(LeadWindowOpen, 0, "", "--confirmed", "s")
+	l.git("config", "rebase.updateRefs", "true") // with it a plain rebase takes every branch at the old stamp along
+	l.git("branch", "kept", old)
 
 	// A commit with the same tree under main: the stamp moves, and the window it holds goes with it.
 	same := l.commit(l.base, "the same tree\n", nil)
@@ -381,6 +383,9 @@ func TestLeadRestack(t *testing.T) {
 		t.Errorf("the state after a move: %q %q %q", l.state("r/branch"), l.state("r/base"), l.state(".window"))
 	}
 	l.want(LeadPush, 0, "") // the main checkout stands at the old stamp, whose hook has the same text
+	if l.rev("kept") != old {
+		t.Errorf("the restack moved another branch from %s to %s", old, l.rev("kept"))
+	}
 
 	// A commit that changes a ledger: the tree changes, so the members are stamped again.
 	clean := l.commit(same, "a file of its own\n", map[string]string{"z": "z\n"})

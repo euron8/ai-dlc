@@ -10,9 +10,9 @@
 # reconciles and a consumer that reinstalls converge on the same file.
 #
 # WHAT IT DOES
-#   1. hooks         — strip every block whose inner command matches
-#                      /\.claude/hooks/ai-dlc-[^/]+\.sh (per-block, NEVER
-#                      per-event: SessionStart is shared with context-mode and
+#   1. hooks         — strip every command that matches
+#                      /\.claude/hooks/ai-dlc-[^/]+\.sh, and a block that this
+#                      empties (per-command, NEVER per-event: SessionStart is shared with context-mode and
 #                      other tools), then append the template's blocks. Event-key
 #                      set is the union of consumer's and template's.
 #   2. enabledPlugins— additive only, user wins on conflict, with ONE retirement:
@@ -301,17 +301,18 @@ if ! printf '%s' "$BASE_JSON" | jq \
     . as $u |
     ($tmpl[0]) as $t |
 
-    # Per-block, never per-event. Stripping a whole event key would delete the
+    # Per-command, never per-event. Stripping a whole event key would delete the
     # consumer own SessionStart hooks (context-mode, for one) alongside ours.
-    def is_ai_dlc_block:
-      (.hooks // [])
-      | any(
-          (.command // "") as $c |
-          ($c | test("/\\.claude/hooks/ai-dlc-[^/]+\\.sh")) or
-          ($c | test("RULE 3 CONTINUATION MANDATE"))
-        );
+    def is_ai_dlc:
+      (.command // "") as $c |
+      ($c | test("/\\.claude/hooks/ai-dlc-[^/]+\\.sh")) or
+      ($c | test("RULE 3 CONTINUATION MANDATE"));
 
-    def strip_ai_dlc: map(select(is_ai_dlc_block | not));
+    # Our commands go and the rest of the block stays; a block that held nothing else goes with them.
+    def strip_ai_dlc:
+      map(if ((.hooks // []) | any(is_ai_dlc)) then
+            .hooks |= map(select(is_ai_dlc | not)) | select(.hooks | length > 0)
+          else . end);
 
     ($u.hooks // {}) as $uh |
     ($t.hooks // {}) as $th |

@@ -8,17 +8,14 @@ import "ai-dlc/internal/base"
 // joinPartLabels are the three field labels a part must carry, in the order they are asked.
 var joinPartLabels = [3]string{"disposition", "edit", "derivation"}
 
-// joinPartLaneFiled: the path is `<x>-serial-repair-p<M>/lane-<n>.md`: something before `-serial`, a pass of
-// digits, and a lane number of digits that does not open with 0.
+// joinPartLaneFiled: the path is `<x>-serial-repair-p<M>/lane-<n>.md`: a lane round's directory, as joinNameLaneOf reads
+// its name, and a lane number of digits that does not open with 0.
 func joinPartLaneFiled(filed string) bool {
 	slash := joinLastIndex(filed, "/")
 	if slash < 0 {
 		return false
 	}
-	dir := joinBase(filed[:slash])
-	const mid = "-serial-repair-p"
-	at := joinLastIndex(dir, mid)
-	if at <= 0 || !joinDigits(dir[at+len(mid):]) {
+	if _, _, ok := joinNameLaneOf(joinBase(filed[:slash])); !ok {
 		return false
 	}
 	name := filed[slash+1:]

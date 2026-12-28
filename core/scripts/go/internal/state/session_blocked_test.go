@@ -716,8 +716,8 @@ func TestSessionRemedyKeptGoesBack(t *testing.T) {
 	}
 }
 
-// The waiver over a marker that says nothing of a refusal: a commit of the state directory alone on a commit
-// the hook let through, and one with no marker. A marker that cannot be read is no answer.
+// The waiver goes by the answer for the commit below a handoff commit, with a marker and with none. A marker that
+// cannot be read is no answer.
 func TestSessionWaiverOverAMarker(t *testing.T) {
 	for name, c := range map[string]struct {
 		kind   record.PrepushKind
@@ -726,15 +726,16 @@ func TestSessionWaiverOverAMarker(t *testing.T) {
 	}{
 		"refused below":            {record.PrepushKindBlocked, true, 1},
 		"let through below":        {record.PrepushKindGreen, true, 0},
-		"refused below, no marker": {record.PrepushKindBlocked, false, 0},
-		"work on top":              {record.PrepushKindBlocked, true, 0},
+		"refused below, no marker": {record.PrepushKindBlocked, false, 1},
+		"let through, no marker":   {record.PrepushKindGreen, false, 0},
+		"work on top":              {record.PrepushKindBlocked, true, 1},
 	} {
 		w, _ := sessionTestWorld(t)
 		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
 		sessionTestRecord(t, w, c.kind)
 		head := sessionTestGit(t, w, "rev-parse", "HEAD")
 		syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
-		if name == "work on top" { // not the remedy's commit: the hook has not judged it
+		if name == "work on top" { // not the remedy's commit, and no repair of the refused one
 			syncTestPut(t, w, "feature.txt", "x\n")
 		}
 		sessionTestWant(t, "the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
@@ -798,7 +799,7 @@ func TestSessionRemedyCallersCommit(t *testing.T) {
 		gone  bool // the marker is removed
 	}{
 		"let through":              {[]record.PrepushKind{g}, "", true, false, true},
-		"no line":                  {nil, "", true, false, true},
+		"no line":                  {nil, "", false, false, true},
 		"blocked":                  {[]record.PrepushKind{b}, "", false, false, true},
 		"let through, another log": {[]record.PrepushKind{g}, "other", false, true, false},
 		"blocked, another log":     {[]record.PrepushKind{b}, "other", false, true, false},
@@ -863,7 +864,7 @@ func TestSessionRemedyCallersCommit(t *testing.T) {
 			sessionTestWaiver(t, "let through, another log", w)
 			continue
 		}
-		sessionTestWant(t, "the waiver at once", SessionHandoffFinish(w, []string{"--unpublished", "offline"}), 0, sessionFinished)
+		sessionTestWaiver(t, "one of the two moves alone", w)
 	}
 }
 
@@ -1067,5 +1068,194 @@ func TestSessionRemedySignal(t *testing.T) {
 		sessionTestRecord(t, w, record.PrepushKindGreen, record.PrepushKindRefused)
 		sessionTestWant(t, "the next run", SessionHandoffBlocked(w, nil), 1, sessionPushAgain)
 		sessionTestSame(t, "the tree", before, sessionTestTree(t, w))
+	}
+}
+
+// The refusal of the commit below a handoff commit holds with no marker: finish refuses the waiver, blocked pauses and
+// leaves HEAD where it is. A line that lets HEAD through ends it, and so does HEAD holding every move that the remedy
+// logged for the refused commit; no logged move is no repair.
+func TestSessionRefusedBelowNoMarker(t *testing.T) {
+	const b, r, g = record.PrepushKindBlocked, record.PrepushKindRefused, record.PrepushKindGreen
+	log := func(w base.World) string { return w.Root + "/.git/" + sessionRemedyLogName }
+	write := func(w base.World, text string) {
+		if err := os.WriteFile(log(w), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work := func(w base.World) { syncTestPut(t, w, "feature.txt", "x\n") }
+	state := func(w base.World) { syncTestPut(t, w, record.OutputName+"/log.md", "x\n") }
+	remedy := func(w base.World) {
+		sessionTestWant(t, "the remedy", SessionHandoffBlocked(w, nil), 1, sessionRemedied)
+	}
+	other := func(w base.World) {
+		if err := os.Rename(log(w), w.Root+"/.git/"+sessionRemedyLogTree+"other"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		below, head []record.PrepushKind
+		set         func(w base.World)
+		subject     string // "" is the commit verb's own
+		waive       bool
+	}{
+		"work, the remedy never ran":     {[]record.PrepushKind{b}, nil, work, "", false},
+		"state alone":                    {[]record.PrepushKind{b}, nil, state, "", false},
+		"refused twice below":            {[]record.PrepushKind{r, r}, nil, work, "", false},
+		"refused once below":             {[]record.PrepushKind{r}, nil, work, "", true},
+		"HEAD refused once":              {[]record.PrepushKind{b}, []record.PrepushKind{r}, work, "", false},
+		"HEAD let through":               {[]record.PrepushKind{b}, []record.PrepushKind{g}, work, "", true},
+		"HEAD let through, then refused": {[]record.PrepushKind{b}, []record.PrepushKind{g, r}, work, "", false},
+		"another subject":                {[]record.PrepushKind{b}, nil, work, "a fix", true},
+		"a remedy that planned nothing": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			write(w, sessionLogOpen+sessionTestGit(t, w, "rev-parse", "HEAD")+"\n")
+			work(w)
+		}, "", false},
+		"a list of no moves": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			write(w, sessionPairsText(sessionTestGit(t, w, "rev-parse", "HEAD"), nil))
+			work(w)
+		}, "", false},
+		"every move": {[]record.PrepushKind{b}, nil, remedy, "", true},
+		"every move and work": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			remedy(w)
+			work(w)
+		}, "", true},
+		"every move, over the state's own commit": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			state(w)
+			remedy(w)
+		}, "", true},
+		"every move, logged for another commit": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			remedy(w)
+			text, err := os.ReadFile(log(w))
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(w, strings.ReplaceAll(string(text), sessionTestGit(t, w, "rev-parse", "HEAD"), strings.Repeat("a", 40)))
+		}, "", false},
+		"every move, logged by another work tree": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			remedy(w)
+			other(w)
+		}, "", true},
+		"half of them, logged by another work tree": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			remedy(w)
+			other(w)
+			syncTestPut(t, w, sessionTestOld2, "two\n")
+		}, "", false},
+		"every move, beside a log that cannot be read": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			remedy(w)
+			other(w)
+			if err := os.Mkdir(w.Root+"/.git/"+sessionRemedyLogTree+"a", 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, "", true},
+		"a source with a NUL": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			remedy(w)
+			text, err := os.ReadFile(log(w))
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(w, strings.ReplaceAll(string(text), sessionPairSrc+sessionTestOld2+"\n", sessionPairSrc+sessionTestOld2+"\x00\n"))
+		}, "", false},
+		"a destination with a NUL": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			remedy(w)
+			text, err := os.ReadFile(log(w))
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(w, strings.ReplaceAll(string(text), "\n"+sessionPairsClose, "\x00\n"+sessionPairsClose))
+		}, "", false},
+		"every move of a list planned over a commit that dropped a file": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			x := sessionTestGit(t, w, "rev-parse", "HEAD")
+			if err := os.Remove(w.Root + "/" + sessionTestOld2); err != nil {
+				t.Fatal(err)
+			}
+			remedy(w)
+			sessionTestGit(t, w, "reset", "-q", "--soft", x)
+			syncTestPut(t, w, sessionTestOld2, "two\n")
+		}, "", false},
+		"a source is back": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			remedy(w)
+			syncTestPut(t, w, sessionTestOld2, "two\n")
+		}, "", false},
+		"a destination is gone": {[]record.PrepushKind{b}, nil, func(w base.World) {
+			remedy(w)
+			moved := strings.Split(sessionTestGit(t, w, "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A"), "\n")
+			if err := os.Remove(w.Root + "/" + moved[len(moved)-1]); err != nil {
+				t.Fatal(err)
+			}
+		}, "", false},
+	} {
+		w, out, _ := sessionTestRemedyWorld(t)
+		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+		sessionTestRecord(t, w, c.below...)
+		below := sessionTestGit(t, w, "rev-parse", "HEAD")
+		c.set(w)
+		if c.subject == "" {
+			sessionTestWant(t, name+": the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+		} else {
+			sessionTestGit(t, w, "add", "-A")
+			sessionTestGit(t, w, "commit", "-q", "-m", c.subject)
+		}
+		if _, err := os.Lstat(sessionTestMarker(w)); !os.IsNotExist(err) {
+			t.Fatalf("%s: a marker stands: %v", name, err)
+		}
+		sessionTestRecord(t, w, c.head...)
+		if c.waive {
+			sessionTestWant(t, name, SessionHandoffFinish(w, []string{"--unpublished", "offline"}), 0, sessionFinished)
+			continue
+		}
+		head := sessionTestGit(t, w, "rev-parse", "HEAD")
+		sessionTestWaiver(t, name, w)
+		sessionTestHas(t, name, out.Stdout()+out.Stderr(), "HEAD is a handoff commit on top of "+below+", which the pre-push hook refused, and it does not hold the moves")
+		sessionTestWant(t, name+": blocked", SessionHandoffBlocked(w, nil), 0, sessionPausedOutcome)
+		if got := sessionTestGit(t, w, "rev-parse", "HEAD"); got != head {
+			t.Errorf("%s: HEAD went to %s", name, got)
+		}
+	}
+	for kind, exit := range map[record.PrepushKind]int{b: 2, g: 0} { // the log is asked only where the commit below was refused
+		w, _, _ := sessionTestRemedyWorld(t)
+		sessionTestGit(t, w, "remote", "add", "o", "/nowhere")
+		sessionTestRecord(t, w, kind)
+		work(w)
+		sessionTestWant(t, "the commit", SessionHandoffCommit(w, nil), 0, sessionCommitted)
+		if err := os.Mkdir(log(w), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if r := SessionHandoffFinish(w, []string{"--unpublished", "offline"}); r.Exit != exit {
+			t.Errorf("a log that cannot be read, %s below: %+v", kind, r)
+		}
+	}
+}
+
+// The rule is asked again after the state directory's own commit. What it then says is told as it is: that it cannot
+// judge, with its reason, or that it no longer refuses.
+func TestSessionRemedySecondAnswer(t *testing.T) {
+	const passes, cannot = "after the commit the rule no longer refuses", "after the commit the rule could not judge: "
+	for name, c := range map[string]struct {
+		second    func(w base.World) base.Result
+		want, not string
+	}{
+		"cannot judge": {func(w base.World) base.Result { return base.Refuse(w, "the grammar is gone") }, cannot + "the grammar is gone", passes},
+		"passes":       {func(base.World) base.Result { return base.Result{} }, passes, cannot},
+	} {
+		w, out, _ := sessionTestRemedyWorld(t)
+		sessionTestRecord(t, w, record.PrepushKindBlocked)
+		syncTestPut(t, w, record.OutputName+"/log.md", "x\n")
+		before, first, asked := sessionTestTree(t, w), sessionArtifactPaths, 0
+		sessionArtifactPaths = func(w base.World) base.Result {
+			if asked++; asked == 1 {
+				return first(w)
+			}
+			return c.second(w)
+		}
+		sessionTestWant(t, name, SessionHandoffBlocked(w, nil), 0, sessionPausedOutcome)
+		sessionArtifactPaths = first
+		sessionTestHas(t, name, out.Stderr(), c.want)
+		if asked != 2 || strings.Contains(out.Stderr(), c.not) {
+			t.Errorf("%s: asked %d times: %s", name, asked, out.Stderr())
+		}
+		if err := os.Remove(record.HandoffPauseFlagPath(w)); err != nil {
+			t.Fatal(err)
+		}
+		sessionTestSame(t, name+": the tree", before, sessionTestTree(t, w))
 	}
 }

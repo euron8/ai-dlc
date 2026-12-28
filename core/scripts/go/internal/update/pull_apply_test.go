@@ -34,7 +34,8 @@ func TestPullApplyStep(t *testing.T) {
 	at := func(rel string) string { return filepath.Join(k.w.Root, rel) }
 	state := func(name string) string { return filepath.Join(k.gitDir, "ai-dlc-pull", name) }
 	k.lay(t, k.from)
-	put(t, k.w.Root, KeyDecisionsRel, ApplyDecisionHead+"\nold\told\t-\tscript\told\told\n")
+	rows := ApplyDecisionHead + "\nold\told\t-\tscript\told\told\n"
+	put(t, k.w.Root, KeyDecisionsRel, rows)
 	git(t, k.w, k.w.Root, "add", "-A")
 	git(t, k.w, k.w.Root, "commit", "-qm", "project")
 	start := git(t, k.w, k.w.Root, "rev-parse", "HEAD")
@@ -149,7 +150,8 @@ func TestPullApplyStep(t *testing.T) {
 	git(t, k.w, k.w.Root, "reset", "-q", "HEAD^")
 	// The session's decision is added to those of this pull, which stay.
 	const was = "judgment\tx\t-\tmodel\tdecided\tearlier\n"
-	put(t, k.w.Root, KeyDecisionsRel, ApplyDecisionHead+"\n"+was)
+	rows = ApplyDecisionHead + "\n" + was
+	put(t, k.w.Root, KeyDecisionsRel, rows)
 	block := func() {
 		put(t, k.w.Root, ReportRel, k.read(at(ReportRel))+"\nFILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    confirmation_kind: judgment\n")
 	}

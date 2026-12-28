@@ -38,12 +38,8 @@ func applyTell(w base.World, r ApplyRequest) (out applyTold, err error) {
 			out.Left = append(out.Left, pullNotIn{path, why})
 		}
 	}
-	tree, err := a.goTreeOwed()
-	if err != nil {
+	if err := a.goTreeLeft(left); err != nil {
 		return out, err
-	}
-	if tree != "" {
-		left(applyGoTreeRel, "it is not, whole, the release's: "+tree)
 	}
 	missing, err := a.missing(files)
 	if err != nil {
@@ -114,7 +110,20 @@ func applyTell(w base.World, r ApplyRequest) (out applyTold, err error) {
 	return out, nil
 }
 
-// ApplyStanding is each file that the release takes away and that still stands in the project with no answer that keeps it.
+// goTreeLeft tells left of a Go tree that is not, whole, the release's.
+func (a *applyPull) goTreeLeft(left func(path, why string)) error {
+	tree, why, err := a.goTreeOwed()
+	if err == nil && tree != "" {
+		if len(why) > 0 {
+			tree += ". " + applyGoMend(why, applyGoPut(a.refs.Dist.real, a.refs.Theirs, applyGoTreeRel), applyGoTreeRel)
+		}
+		left(applyGoTreeRel, "it is not, whole, the release's: "+tree)
+	}
+	return err
+}
+
+// ApplyStanding is each file that the release takes away and that still stands in the project with no answer that keeps it, and the Go tree
+// where it is not, whole, the release's: neither rests on the release the project came from.
 func ApplyStanding(w base.World, r ApplyRequest) ([]pullNotIn, error) {
 	a, err := applyOpen(w, r)
 	if err != nil {
@@ -128,7 +137,12 @@ func ApplyStanding(w base.World, r ApplyRequest) ([]pullNotIn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.standing(files, changed)
+	out, err := a.standing(files, changed)
+	if err != nil {
+		return nil, err
+	}
+	err = a.goTreeLeft(func(path, why string) { out = append(out, pullNotIn{path, why}) })
+	return out, err
 }
 
 // standing goes by the classifier's words: a file that the release gives up and leaves to the project, or a directory in its place, is none.

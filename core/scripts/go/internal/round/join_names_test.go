@@ -110,3 +110,32 @@ func TestJoinLaneCopiesDir(t *testing.T) {
 		}
 	}
 }
+
+// A directory's name is a lane's with a place for its copies, a lane's that cannot be read, or no lane's.
+func TestJoinLaneUntold(t *testing.T) {
+	for _, c := range []struct {
+		dir           string
+		place, untold bool
+	}{
+		{"r/a-serial-repair-p1", true, false},
+		{"/r/a-serial-repair-p10", true, false},
+		{"r/a-serial-repair-px-serial-repair-p2", true, false}, // the last mark is the one read
+		{"r/a-serial-repair-p2-serial-repair-px", false, true},
+		{"r/a-serial-repair-p", false, true},
+		{"r/a-serial-repair-p1b", false, true},
+		{"r/a-serial-repair-p\u0661", false, true},
+		{"r/a-serial-repair-p\xff", false, true},
+		{"r/a-serial-repair-p1\x00", false, true},
+		{"r/a-serial-repair-p1\t", false, true},
+		{"r/-serial-repair-p1", false, true},
+		{"a-serial-repair-p1", false, true},
+		{"r/a-repair-p1", false, false},
+		{"r/a-serial-repair-p1/b", false, false}, // the mark is in a directory above
+		{"r/a-Serial-repair-px", false, false},
+	} {
+		_, place := joinNameCopies(c.dir)
+		if untold := JoinLaneUntold(c.dir); place != c.place || untold != c.untold {
+			t.Errorf("%q: place %v untold %v, want %v %v", c.dir, place, untold, c.place, c.untold)
+		}
+	}
+}

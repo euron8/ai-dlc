@@ -69,6 +69,16 @@ func JoinLaneName(recordBase string) (artifact, pass string, ok bool) {
 	return x + "-serial", pass, true
 }
 
+// joinNameLaneOf reads the name of a lane round's directory, `<x>-serial-repair-p<M>`: what stands before the last mark
+// and the pass. ok is false for a name without the mark, with nothing before it, or with a pass that is not a number.
+func joinNameLaneOf(name string) (x, pass string, ok bool) {
+	i := strings.LastIndex(name, joinNameLane)
+	if i < 1 || !joinNameDigits(name[i+len(joinNameLane):]) {
+		return "", "", false
+	}
+	return name[:i], name[i+len(joinNameLane):], true
+}
+
 // joinNameCopies is where round one's section copies stand for a lane round's directory
 // (`<x>-serial-repair-p<M>` beside `<x>-repair-p<M>`). A directory with no parent in its spelling, or of
 // another name, has none.
@@ -77,12 +87,19 @@ func joinNameCopies(dir string) (sections string, ok bool) {
 	if at < 0 {
 		return "", false
 	}
-	b := dir[at+1:]
-	i := strings.LastIndex(b, joinNameLane)
-	if i < 1 || !joinNameDigits(b[i+len(joinNameLane):]) {
+	x, pass, ok := joinNameLaneOf(dir[at+1:])
+	if !ok {
 		return "", false
 	}
-	return dir[:at+1] + b[:i] + joinNameRepair + b[i+len(joinNameLane):] + "/sections", true
+	return dir[:at+1] + x + joinNameRepair + pass + "/sections", true
+}
+
+// JoinLaneUntold says whether the name of a shard directory carries a lane round's mark and joinNameCopies has no place
+// for it: nothing stands before the mark, the pass is not a number, or the directory has no parent in its spelling. A
+// caller does not take such a name for "no lane".
+func JoinLaneUntold(dir string) bool {
+	_, ok := joinNameCopies(dir)
+	return !ok && strings.Contains(dir[strings.LastIndex(dir, "/")+1:], joinNameLane)
 }
 
 // joinNameSection: a numbered section copy, `<digits>.md`.

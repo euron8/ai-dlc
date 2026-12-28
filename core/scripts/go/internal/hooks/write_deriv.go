@@ -143,7 +143,7 @@ func writeDerivSplitOf(w base.World, file string) (s writeDerivRepair, err error
 			if err != nil {
 				return s, err
 			}
-			if lane == "" && writeDerivLaneUntold(pl.Dir) {
+			if lane == "" && round.JoinLaneUntold(pl.Dir) {
 				return s, errors.New("the name of " + base.ShownName(pl.Dir) + " is a section lane's and its artifact or its pass number cannot be read, so where round one's section copies are cannot be told")
 			}
 			if lane == "" {

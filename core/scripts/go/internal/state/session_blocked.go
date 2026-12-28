@@ -61,12 +61,12 @@ func SessionHandoffBlocked(w base.World, args []string) base.Result {
 		r.head = hook.Head
 	}
 	if !hook.Refused() {
-		below, marker, err := sessionRefusedBelow(w, hook)
+		below, why, err := sessionRefusedBelow(w, hook)
 		if err != nil {
 			sessionSay(w, verb, "whether HEAD stands on a commit the pre-push hook refused is unknown, and until it is known the push cannot be waived: %v", err)
 		}
-		if marker != "" && below.Refused() {
-			sessionSay(w, verb, "%s.", sessionBelowText(below.Head, marker))
+		if why != "" && below.Refused() {
+			sessionSay(w, verb, "%s.", why)
 			hook, r.kept = below, true
 		}
 	}

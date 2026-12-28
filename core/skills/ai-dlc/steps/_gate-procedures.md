@@ -1852,7 +1852,7 @@ carry the no-human-present additions:
    If the push exits non-zero, `steps/handoff.md` step 3 applies before the
    environmental fallback above: run `scripts/ai-dlc/go/ai-dlc session handoff-blocked`
    without judging the hook's last line, which a truncated tool result can drop.
-   Where `session handoff-blocked` sets the pause flag (the hook refused HEAD), note the failing
+   Where `session handoff-blocked` sets the pause flag (the hook refused HEAD or the commit under it), note the failing
    gate in the auto-handoff line and stop there; where it refuses, follow the
    remedy it names (one `pre-push: REFUSED.` is pushed once more).
 4. Run `scripts/ai-dlc/go/ai-dlc session handoff-finish` (with

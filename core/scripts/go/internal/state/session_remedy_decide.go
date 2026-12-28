@@ -41,6 +41,17 @@ func sessionRemedyMarkers(names []string) []string {
 	return trees
 }
 
+// sessionRemedyLogs is the log of each work tree among names.
+func sessionRemedyLogs(names []string) []string {
+	var logs []string
+	for _, n := range names {
+		if n == sessionRemedyLogName || strings.HasPrefix(n, sessionRemedyLogTree) {
+			logs = append(logs, n)
+		}
+	}
+	return logs
+}
+
 // sessionPair is one planned move, both paths relative to the project.
 type sessionPair struct{ Src, Dest string }
 
@@ -103,6 +114,9 @@ func sessionSwapped(pairs []sessionPair) []sessionPair {
 // sessionLogOpen begins a remedy's log; the marker's sha follows.
 const sessionLogOpen = "== remedy over "
 
+// sessionLogOver is the line of a log whose moves were planned over the remedy's own commit of the state directory.
+const sessionLogOver = "== over the remedy's own commit of the state directory\n"
+
 // sessionNoMoves says whether a log is this package's own for that sha and stops before any move was
 // planned, so that none was made. A log it did not write, or none at all, does not say so.
 func sessionNoMoves(log, sha string) bool {
@@ -123,6 +137,18 @@ func sessionStateOnly(list []byte, prefix string) bool {
 		n++
 	}
 	return n > 0
+}
+
+// sessionMovesHeld says whether a commit holds every listed move, and there is one: no source and each destination.
+// held is the blob it has at each path; a path it does not hold is not in it. No file's name holds a NUL, so a list
+// with one is not a list of moves that were made.
+func sessionMovesHeld(pairs []sessionPair, held map[string]string) bool {
+	for _, p := range pairs {
+		if held[p.Src] != "" || held[p.Dest] == "" || strings.Contains(p.Src+p.Dest, "\x00") {
+			return false
+		}
+	}
+	return len(pairs) > 0
 }
 
 // sessionInside: a relative path that names something under the directory it is taken from, no part of it

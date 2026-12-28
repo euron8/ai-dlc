@@ -61,7 +61,7 @@ func TestEraOpenRead(t *testing.T) {
 	}{
 		{name: "the shards directory cannot be listed", files: map[string]string{"shards/prd-p1/.era": token}, open: 1, old: 1, shut: "shards", mode: 0o111},
 		{name: "a pass directory cannot be entered", files: map[string]string{"shards/prd-p1/.era": token}, open: 1, old: 0, shut: "shards/prd-p1"},
-		{name: "the shards directory can be listed and not entered", files: map[string]string{"shards/arch-p1/.era": token, "prd-adversarial-p1.md": token}, open: 1, old: 1, shut: "shards", mode: 0o444},
+		{name: "the shards directory can be listed and not entered", files: map[string]string{"prd-adversarial-p1.md": token, "shards/arch-p1/.era": token}, open: 1, old: 1, shut: "shards", mode: 0o444},
 		{name: "the marker file cannot be read", files: map[string]string{"shards/prd-p1/.era": token}, open: 1, old: 0, shut: "shards/prd-p1/.era"},
 		{name: "the pass file cannot be read", files: map[string]string{"prd-adversarial-p1.md": token}, open: 1, old: 0, shut: "prd-adversarial-p1.md"},
 		{name: "a later pass directory cannot be entered", files: map[string]string{"shards/prd-p1/.era": token, "shards/prd-p2/.era": token}, open: 2, old: 1, shut: "shards/prd-p2"},

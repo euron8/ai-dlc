@@ -316,8 +316,10 @@ func escCorpus(w base.World, transcript, dir string) (steer.Corpus, bool, error)
 	return steer.Corpus{}, false, nil
 }
 
-// escNamesTranscript says whether a directory has a transcript under a name that does not open with a dot. One that
-// has none is taken as a directory without a transcript.
+// escNamesTranscript says whether a directory has a transcript, a file that can be read, under a name that does not open
+// with a dot. steer.HoldsTranscript also counts a directory of such a name, and the corpus then read holds the dot-named
+// files beside it. Where such a directory and no such file is there, this alone refuses a citation that a dot-named file
+// bears out.
 func escNamesTranscript(w base.World, dir string) bool {
 	names, err := w.FS.ReadDir(dir)
 	if err != nil {

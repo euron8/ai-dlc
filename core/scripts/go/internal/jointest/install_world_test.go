@@ -1,7 +1,6 @@
 package jointest
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
@@ -110,8 +109,8 @@ func installRun(t *testing.T, env []string, dir string, argv ...string) (string,
 	t.Helper()
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Dir, c.Env = dir, env
-	var out bytes.Buffer
-	c.Stdout, c.Stderr = &out, &out
+	out := newCapture(t)
+	c.Stdout, c.Stderr = out.File, out.File
 	err := c.Run()
 	if err == nil {
 		return out.String(), 0

@@ -184,14 +184,14 @@ func SessionHandoffFinish(w base.World, args []string) base.Result {
 	if !push.Met && reason != "" {
 		hook = record.PrepushStateFor(w, w.Root, "")
 		if !hook.Refused() && !hook.Unreadable() {
-			below, marker, err := sessionRefusedBelow(w, hook)
+			below, why, err := sessionRefusedBelow(w, hook)
 			if err != nil {
 				return sessionCannot(w, "%s: whether HEAD stands on a commit the pre-push hook refused is unknown: %v. Nothing was touched", verb, err)
 			}
-			if marker != "" {
+			if why != "" {
 				hook = below
 				if below.Refused() {
-					sessionSay(w, verb, "%s.", sessionBelowText(below.Head, marker))
+					sessionSay(w, verb, "%s.", why)
 				}
 			}
 		}

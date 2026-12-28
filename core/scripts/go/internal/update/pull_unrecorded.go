@@ -72,7 +72,7 @@ func (d *pullDelivery) unproven() error {
 
 // stillWhole asks, of an update with records, what the finish asked: a finish that said no, a `pull record` or an abort may come before
 // the delivery. What was not there before the update is told against the release the project came from, and where that is not certain
-// only what the release takes away is looked at. A mode that is not the release's holds nothing, and a note prints its chmod.
+// only what the release takes away and the Go tree are looked at. Outside that tree a mode that is not the release's holds nothing, and a note prints its chmod.
 func (d *pullDelivery) stillWhole() error {
 	unknown := func(err error) error { return pullUnknown("deliver-not-whole", err) }
 	if !pullStampNames(d.Proj, d.pair.theirs) {

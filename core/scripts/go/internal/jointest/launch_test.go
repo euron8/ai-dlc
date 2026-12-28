@@ -1,7 +1,6 @@
 package jointest
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -159,8 +158,8 @@ func (tr *tree) runEnv(env []string, stdin string, argv ...string) ran {
 	cmd.Dir = tr.src
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.ExtraFiles = []*os.File{tr.held}
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
+	out, errb := newCapture(tr.t), newCapture(tr.t)
+	cmd.Stdout, cmd.Stderr = out.File, errb.File
 	err := cmd.Run()
 	r := ran{stdout: out.String(), stderr: errb.String()}
 	if ee, ok := err.(*exec.ExitError); ok {
