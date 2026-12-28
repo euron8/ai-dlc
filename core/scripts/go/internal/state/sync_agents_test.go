@@ -424,6 +424,85 @@ func TestSyncAgentsWriteRemoves(t *testing.T) {
 	syncTestWant(t, "check after the write", SyncAgents(w, []string{"--check"}), 0, "", "")
 }
 
+// A file of the project's own at a pinned role's name is copied before it is written over, beside earlier copies and
+// never over one; a definition with our marker is not copied, and neither is a file no role is written over.
+func TestSyncAgentsKeepsOwn(t *testing.T) {
+	const kept = ".claude/agents-replaced/"
+	three := `{"aiDlcModels":{"opus":"m"},"aiDlcRoles":{"dev":{"model":"opus"},"pm":{"model":"opus"},"qa":{"model":"opus"}}}`
+	w, c := basetest.World(t, basetest.Installed())
+	syncTestPut(t, w, syncTestSettings, three)
+	syncTestPut(t, w, syncTestAgents+"pm.md", "---\n---\n"+SyncAgentsPrefix+" from elsewhere -->\nedited\n")
+	syncTestPut(t, w, syncTestAgents+"mine.md", "no role\n")
+	syncTestPut(t, w, syncTestAgents+"dev.md", "first \xff\x00 text")
+	syncTestChmod(t, w, syncTestAgents+"dev.md", 0o600)
+	syncTestPut(t, w, "shared/qa.md", "behind a link\n")
+	syncTestLink(t, w, "../../shared/qa.md", syncTestAgents+"qa.md")
+
+	before := syncTestTree(t, w, "")
+	syncTestWant(t, "check", SyncAgents(w, []string{"--check"}), 1, "", "sync-agents-not-generated sync-agents-drifted sync-agents-not-generated")
+	if syncTestTree(t, w, "") != before {
+		t.Error("a check wrote something")
+	}
+	syncTestWant(t, "write", SyncAgents(w, nil), 0, "", "")
+	for _, line := range []string{"kept your own .claude/agents/dev.md as .claude/agents-replaced/dev.md\n", "kept your own .claude/agents/qa.md as .claude/agents-replaced/qa.md\n"} {
+		if !strings.Contains(c.Stdout(), line) {
+			t.Errorf("no %q in\n%s", line, c.Stdout())
+		}
+	}
+	// Two more runs, one after the other, with the same text again and with another.
+	for _, text := range []string{"first \xff\x00 text", "second"} {
+		syncTestPut(t, w, syncTestAgents+"dev.md", text)
+		syncTestWant(t, "write "+text, SyncAgents(w, []string{"--role", "dev"}), 0, "", "")
+	}
+	syncTestWant(t, "check after", SyncAgents(w, []string{"--check"}), 0, "", "")
+	for name, want := range map[string]string{"dev.md": "first \xff\x00 text", "dev.2.md": "first \xff\x00 text", "dev.3.md": "second", "qa.md": "behind a link\n", ".gitignore": "*\n"} {
+		if got := syncTestMust(t, w, kept+name); got != want {
+			t.Errorf("%s holds %q, want %q", name, got, want)
+		}
+	}
+	if m := syncTestMode(t, w, kept+"dev.md"); m != 0o600 {
+		t.Errorf("the copy's mode is %o", m)
+	}
+	for _, name := range []string{"pm.md", "mine.md", "dev.4.md"} {
+		if syncTestExists(w, kept+name) {
+			t.Errorf("%s was copied", name)
+		}
+	}
+
+	// A copy that cannot be made stops the run with every file as it was, the missing definition too.
+	w, c = basetest.World(t, basetest.Installed())
+	syncTestPut(t, w, syncTestSettings, three)
+	syncTestPut(t, w, syncTestAgents+"qa.md", "own\n")
+	syncTestPut(t, w, ".claude/agents-replaced", "a file\n")
+	before = syncTestTree(t, w, "")
+	syncTestWant(t, "no place for the copy", SyncAgents(w, nil), 2, "", "")
+	if after := syncTestTree(t, w, ""); after != before {
+		t.Errorf("the refused run changed the tree:\n%s", after)
+	}
+	if !strings.Contains(c.Stderr(), "agents-replaced") {
+		t.Errorf("the refusal does not name the place:\n%s", c.Stderr())
+	}
+
+	// A run that cannot take the lock refuses with the file as it was. Here this process holds it, so nothing waits.
+	w, c = basetest.World(t, basetest.Installed())
+	syncTestPut(t, w, syncTestSettings, three)
+	syncTestPut(t, w, syncTestAgents+"dev.md", "own\n")
+	syncTestPut(t, w, kept+"dev.md", "earlier\n")
+	unlock, err := w.Lock(base.LockSpec{Dir: syncTestPath(w, syncAgentsKeptLock)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncTestWant(t, "another run holds the lock", SyncAgents(w, nil), 2, "", "")
+	if got := syncTestMust(t, w, syncTestAgents+"dev.md"); got != "own\n" || syncTestExists(w, kept+"dev.2.md") || !strings.Contains(c.Stderr(), syncAgentsKeptLock) {
+		t.Errorf("under another run's lock dev.md reads %q:\n%s", got, c.Stderr())
+	}
+	unlock()
+	syncTestWant(t, "after the other run", SyncAgents(w, nil), 0, "", "")
+	if got := syncTestMust(t, w, kept+"dev.2.md"); got != "own\n" || syncTestMust(t, w, kept+"dev.md") != "earlier\n" || syncTestExists(w, syncAgentsKeptLock) {
+		t.Errorf("the copy reads %q, or the earlier one changed, or the lock is left", got)
+	}
+}
+
 // Must-nots 7 and 9: a name that is no role name never becomes a file; a write with nothing to render and
 // a check never make the directory.
 func TestSyncAgentsNamesAndDirectory(t *testing.T) {

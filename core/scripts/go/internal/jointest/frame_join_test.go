@@ -87,8 +87,8 @@ func (fp *frameProject) hookRun(stdin []byte, extraEnv []string, args ...string)
 	cmd.Env = append(append(fp.tr.env(true), "CLAUDE_PROJECT_DIR="+fp.dir), extraEnv...)
 	cmd.Dir = fp.dir
 	cmd.Stdin = bytes.NewReader(stdin)
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
+	out, errb := newCapture(fp.t), newCapture(fp.t)
+	cmd.Stdout, cmd.Stderr = out.File, errb.File
 	err := cmd.Run()
 	r := ran{stdout: out.String(), stderr: errb.String()}
 	if ee, ok := err.(*exec.ExitError); ok {

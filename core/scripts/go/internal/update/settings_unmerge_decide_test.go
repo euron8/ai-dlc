@@ -35,6 +35,9 @@ func TestSettingsUnmerge(t *testing.T) {
 		{"an empty object and an empty event the archive held stay",
 			`{"env":{"T":"1"},"hooks":{"Stop":[` + settingsOurs + `]}}`, `{"env":{},"hooks":{"Stop":[]}}`,
 			`{"env":{},"hooks":{"Stop":[]}}`, "", false},
+		{"the project's command in one block with ours stays, in the archive too",
+			`{"hooks":{"Stop":[{"hooks":[{"command":"mine"},{"command":"/.claude/hooks/ai-dlc-a.` + `sh"}]}]}}`,
+			`{"hooks":{"Stop":[{"hooks":[{"command":"/.claude/hooks/ai-dlc-a.` + `sh"},{"command":"mine"}]}]}}`, `{"hooks":{"Stop":[` + mine + `]}}`, "", false},
 		{"our own blocks in an archive hold nothing back",
 			`{"hooks":{"Stop":[` + settingsOurs + `]}}`, `{"hooks":{"Stop":[` + settingsOld + `]}}`, `{}`, "", false},
 	} {

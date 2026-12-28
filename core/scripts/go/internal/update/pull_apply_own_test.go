@@ -48,7 +48,8 @@ func TestPullApplyOwnOnBranch(t *testing.T) {
 	git(t, k.w, k.w.Root, "checkout", "--", applyGoTreeRel+"/a.go")
 	// The update there was never delivered: what was decided for it goes on.
 	const decided = "judgment\t.claude/skills/ai-dlc/steps/plain.md\t-\tmodel\tdecided\tby hand\n"
-	put(t, k.w.Root, KeyDecisionsRel, ApplyDecisionHead+"\n"+decided)
+	rows := ApplyDecisionHead + "\n" + decided
+	put(t, k.w.Root, KeyDecisionsRel, rows)
 	apply(next, 0, "")
 	if text := k.read(filepath.Join(k.w.Root, KeyDecisionsRel)); !strings.Contains(text, decided) {
 		t.Errorf("the decisions are %q", text)

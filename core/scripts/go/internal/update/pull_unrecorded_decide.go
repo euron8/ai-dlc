@@ -127,7 +127,7 @@ func pullBaseUnsure(pair pullPair, from string) string {
 	if from != "" {
 		why = "the project was at " + from + " before this update, and this command names " + pair.from
 	}
-	return "NOTE deliver-files-unverified " + why + ", so whether each file of the release is in place was not looked at"
+	return "NOTE deliver-files-unverified " + why + ", so of the release's files only those of " + applyGoTreeRel + " were looked for"
 }
 
 func pullBaseUnsaid(pair pullPair) string {

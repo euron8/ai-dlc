@@ -535,6 +535,43 @@ func TestLifeGuardRefusedBelow(t *testing.T) {
 	}
 }
 
+// With no marker, the handoff commit holds work and no repair of the refused commit below it: the verb pauses, and the stop
+// that follows is let go. Once a push of HEAD went through the hook, it is held.
+func TestLifeGuardRefusedBelowNoMarker(t *testing.T) {
+	r := newLifeHandoff(t)
+	r.put(r.w.Root+"/new.txt", "x\n")
+	r.git("add", "-A")
+	r.git("commit", "-q", "-m", "second")
+	path, err := record.PrepushRecordPath(r.w, r.w.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := "1 BLOCKED " + r.git("rev-parse", "HEAD")
+	r.put(path, line+"\n")
+	r.put(r.w.Root+"/more.txt", "x\n")
+	r.git("add", "-A")
+	r.git("commit", "-q", "-m", state.SessionHandoffSubject)
+	var out bytes.Buffer
+	w := r.w
+	w.Stdout = &out
+	if res := state.SessionHandoffBlocked(w, nil); res.Exit != 0 {
+		t.Fatalf("the verb: %+v", res)
+	}
+	use, res := lifeUse(-5, "v1", "Bash", lifeM{"command": shcmdEntry + " " + state.SessionHandoffBlockedVerb}), lifeRes(-4, "v1", nil)
+	res["message"].(lifeM)["content"].([]any)[0].(lifeM)["content"] = out.String()
+	r.lead(lifeUser(-9, "handoff"), use, res, lifeSay(-1, "x"))
+	r.want("the verb said stop", r.stop(), false, "HANDOFF_GUARD_ALLOWED_BLOCKED", "")
+	if row := r.row("HANDOFF_GUARD_ALLOWED_BLOCKED"); !strings.Contains(row, line) {
+		t.Errorf("the row:\n%s", row)
+	}
+	r.put(path, line+"\n2 GREEN "+r.git("rev-parse", "HEAD")+"\n")
+	r.want("HEAD went through the hook", r.stop(), true, "HANDOFF_GUARD_BLOCK (1/3)", "")
+	head := record.PrepushStateFor(r.w, r.w.Root, "")
+	if a, err := state.LifeRefusedBelow(r.w, head, out.String()); err != nil || a != head {
+		t.Errorf("HEAD went through the hook: %+v (%v), want the answer for HEAD", a, err)
+	}
+}
+
 // What could not be read is never a finished step, and never a held one. A transcript that is there is TestLifeGuardShut's.
 func TestLifeGuardUnread(t *testing.T) {
 	const unknown = "whether it is finished is not known"

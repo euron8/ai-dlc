@@ -194,9 +194,13 @@ else
   echo "Merge-base (left untouched): version $(stamp_value version), commit $(stamp_value commit)"
 fi
 
-echo ""
-echo "Bootstrap complete. Next:"
-echo "  1. Open Claude Code in $PROJECT_ROOT"
-echo "  2. Run /ai-dlc-update    (bare = full pull and update PR; add 'dry-run' for the report only)"
-echo ""
-echo "The skill needs git and Go on PATH; $GO_REL/go.mod names the Go version."
+# Everything is in place, so no trouble with this text makes the run fail. `cat` prints it: an echo of this shell gives
+# up when a child's end interrupts its write.
+cat <<EOF || :
+
+Bootstrap complete. Next:
+  1. Open Claude Code in $PROJECT_ROOT
+  2. Run /ai-dlc-update    (bare = full pull and update PR; add 'dry-run' for the report only)
+
+The skill needs git and Go on PATH; $GO_REL/go.mod names the Go version.
+EOF

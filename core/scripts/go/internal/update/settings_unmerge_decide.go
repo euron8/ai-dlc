@@ -14,7 +14,7 @@ type settingsUnmerged struct {
 	Kept    []string // the model and role entries that stay, as "<section>.<entry>"; a section that is no object, by its name
 }
 
-// settingsUnmerge takes out of a project's settings what a merge put in. Every hook block of ours goes. Any
+// settingsUnmerge takes out of a project's settings what a merge put in. Every hook command of ours goes. Any
 // other value goes only when it equals the template's and the archived copy, the oldest one from before an
 // install, lacked it. The archive says what was there before; nothing is ever put back from it.
 func settingsUnmerge(settings, template []byte, archive settingsFile) (settingsUnmerged, error) {
@@ -115,7 +115,7 @@ func settingsUnfill(roles, was settingsValue, name string, template settingsValu
 	return roles.with(roles.keys[roles.index(name)], role)
 }
 
-// settingsHooksLeft is the hooks without the blocks that are ours, and without each event that emptied which the
+// settingsHooksLeft is the hooks without the commands that are ours, and without each event that emptied which the
 // archive lacked.
 func settingsHooksLeft(hooks, was settingsValue) (settingsValue, error) {
 	left, err := settingsHooksMerged(hooks, settingsValue{kind: '{'})

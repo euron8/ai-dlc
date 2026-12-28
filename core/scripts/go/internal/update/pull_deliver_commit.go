@@ -194,6 +194,9 @@ func (d *pullDelivery) commit() error {
 		return pullUnknown("deliver-stage", err)
 	}
 	if err := errors.Join(d.goneNotes(g, s), d.releaseNotes(s)); err != nil {
+		if cut := (*pullRefused)(nil); errors.As(err, &cut) {
+			return cut
+		}
 		return pullUnknown("deliver-stage", err)
 	}
 	if d.kept.RetakenFor == d.pair.theirs {
@@ -290,8 +293,26 @@ func (d *pullDelivery) goneNotes(g pullGathered, s pullStaged) error {
 	return nil
 }
 
+// pullGoBlind says what keeps `git add -f` from a file of the Go tree. blind: git is told not to look at one that it tracks. sparse: the
+// checkout is a sparse one, and git adds nothing outside it unless it is asked to.
+func pullGoBlind(p Proj) (blind, sparse bool, err error) {
+	out := p.Git(nil, "--literal-pathspecs", "ls-files", "-v", "-z", "--", applyGoTreeRel)
+	if out.Err != nil || out.Exit != 0 {
+		return false, false, fmt.Errorf("git could not say which files of %s it does not look at%s", applyGoTreeRel, distSaid(out))
+	}
+	for _, l := range strings.Split(string(out.Stdout), "\x00") {
+		blind = blind || l != "" && (l[0] == 'S' || base.IsLowerC(l[0]))
+	}
+	out = p.Git(nil, "config", "--type=bool", "--get", "core.sparseCheckout")
+	if out.Err != nil || out.Exit > 1 {
+		return false, false, fmt.Errorf("git could not say whether the checkout is a sparse one%s", distSaid(out))
+	}
+	return blind, string(out.Stdout) == "true\n", nil
+}
+
 // releaseNotes holds the commit s against the release: a file that is on disk as the release ships it and not in the commit so, one that the
-// release takes away, that is gone from disk and that the commit holds, and a mode that is not the update's.
+// release takes away, that is gone from disk and that the commit holds, and a mode that is not the update's. A commit that would hold the
+// Go tree in part is refused; one that holds none of it is the project's choice, and a note.
 func (d *pullDelivery) releaseNotes(s pullStaged) error {
 	ships, err := pullShips(d.W, d.pair)
 	if err != nil {
@@ -336,6 +357,17 @@ func (d *pullDelivery) releaseNotes(s pullStaged) error {
 			return err
 		}
 		out = append(out, slices.DeleteFunc(other, func(path string) bool { return !differs[path] })...)
+	}
+	cut, extra := pullGoCut(ships, out, s.old, tree)
+	if len(extra) > 0 {
+		return &pullRefused{What: "deliver-not-whole", Exit: 1, Told: pullGoExtraWords(extra, pullDeliverAgain(d.pair, d.ask.Whole))}
+	}
+	if len(cut) > 0 {
+		blind, sparse, err := pullGoBlind(d.Proj)
+		if err != nil {
+			return err
+		}
+		return &pullRefused{What: "deliver-not-whole", Exit: 1, Told: pullGoCutWords(cut, blind, sparse, pullDeliverAgain(d.pair, d.ask.Whole))}
 	}
 	if err := d.noteList("deliver.lacks", out, pullLacksNote); err != nil {
 		return err

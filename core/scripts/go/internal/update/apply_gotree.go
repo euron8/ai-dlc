@@ -35,7 +35,7 @@ func applyGoReleases(d *Dist, stamp Stamp, theirs string) ([]applyGoRelease, err
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, applyGoRelease{r.name + ", " + base.ShownName(r.ref), want})
+		all = append(all, applyGoRelease{name: r.name + ", " + base.ShownName(r.ref), want: want, put: applyGoPut(d.real, r.ref, applyGoTreeRel)})
 	}
 	return all, nil
 }

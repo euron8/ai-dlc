@@ -19,6 +19,9 @@ const incomingGo = "core/scripts/go"
 // "other" for what no release holds.
 type incomingFile struct{ kind, blob string }
 
+// incomingExtra is what is wrong with a file that the release does not have.
+const incomingExtra = "is no file of that release"
+
 // incomingKind is the kind of a file of a release.
 func incomingKind(mode string) string {
 	switch mode {
@@ -49,7 +52,7 @@ func incomingDiff(have, want map[string]incomingFile) (names []string, why map[s
 	for name, h := range have {
 		switch w, ok := want[name]; {
 		case !ok:
-			why[name] = "is no file of that release"
+			why[name] = incomingExtra
 		case h.kind == "other" || h.kind != w.kind && (h.kind == "link" || w.kind == "link"):
 			why[name] = "is not a plain file"
 		case h.blob != w.blob:

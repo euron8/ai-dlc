@@ -383,7 +383,7 @@ func (d *leadDesk) move(r *leadRelease, branch, main string, held bool) (map[str
 		}
 		return err
 	}
-	out := r.Tree.git("-c", "rerere.enabled=false", "-c", "rebase.backend=merge", "rebase", "-q", "--onto", main, r.Base)
+	out := r.Tree.git("-c", "rerere.enabled=false", "-c", "rebase.backend=merge", "rebase", "-q", "--no-update-refs", "--onto", main, r.Base)
 	if out.Err != nil || out.Exit != 0 {
 		r.Tree.git("rebase", "--abort")
 		return nil, back(leadRefuse("R1", "the stamp does not rebase onto origin/main", leadWhy(out), "run restack again; a repeat goes to the owner of this program"))

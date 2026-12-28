@@ -144,8 +144,11 @@ roles, a `.githooks/pre-push`, or a workflow, rule, schema, session-driver or
 `docs/pre-ai-dlc/` before replacing. It archives `.claude/settings.json` too, and merges
 its own entries into yours.
 
-**Not archived: `.claude/agents/`.** A file of yours there with the name of an AI/DLC
-role, such as `dev.md`, is overwritten. Rename or copy it before you install.
+A file of yours in `.claude/agents/` with the name of an AI/DLC role, such as `dev.md`, is
+replaced by the role's definition. The program first copies it to `.claude/agents-replaced/`
+and prints the copy's name; to keep it in use, give it another name. That directory ignores
+itself, so git does not commit it. Your edits in a definition that AI/DLC generated are not
+copied.
 
 The `/ai-dlc-setup` wizard takes your project's rules, paths, services and conventions from
 the archived `CLAUDE.md` and `docs/coding-conventions.md`, leaves out review processes and
@@ -184,7 +187,8 @@ and CI workflows. That includes files you have filled in or written to:
 - every `.md` file in `.claude/team-roles/` and its `appendix/`, roles you added included
 - everything in `scripts/ai-dlc/` and `docs/ai-dlc-patterns/`, files you added included
 - every `.claude/hooks/ai-dlc-*.sh` and `.claude/rules/ai-dlc-*.md`, your own included
-- the generated role files in `.claude/agents/`, with your edits
+- the generated role files in `.claude/agents/`, with your edits; your own files that they
+  replaced stay in `.claude/agents-replaced/`, and uninstall names them
 - `.githooks/pre-push` and the workflows `validate-retro-compliance.yml` and
   `validate-ci-gates.yml`, with your edits
 - `CLAUDE.md`, `QUICKSTART.md`, `docs/coding-conventions.md`, `docs/ai-dlc-feedback.md`
@@ -198,15 +202,16 @@ will remove and asks first; `--force` skips the question.
 Some things stay for you to delete by hand:
 
 - The AI/DLC block in `.gitignore`, when `jq` is not on `PATH` or
-  `.claude/schemas/pipeline-state-paths.json` is gone
+  `.claude/schemas/pipeline-state-paths.json` is gone, when the block is not closed
+  by its end line, or when `.gitignore` holds a NUL byte or cannot be read or written
 - A filled `docs/operator-runbooks/deploy-protocol.md`, schema, session-driver and other
   rule files you edited, and settings you changed: uninstall names each one it keeps
 - `docs/smoke-surface.txt`, which uninstall does not name
 - Tests an older AI/DLC installed under `tests/fixtures/`
 - Archives that may hold your own work, kept as `docs/pre-ai-dlc-kept-<time>/`
 - `core.hooksPath`, if you set it: `git config --unset core.hooksPath`
-- The built programs under `~/.cache/ai-dlc/go-build`, which every project on the machine
-  that uses AI/DLC shares
+- The built programs under `~/.cache/ai-dlc/go-build`: each checkout that runs AI/DLC has its own
+  directory there, and the file `source` in it names the checkout's Go directory it was built from
 
 ## Configure
 

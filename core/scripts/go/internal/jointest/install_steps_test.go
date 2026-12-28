@@ -1,6 +1,7 @@
 package jointest
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -350,7 +351,7 @@ func TestInstallSteps(t *testing.T) {
 		"un-works": {map[string]string{"settings_unmerge": "0\nkept=aiDlcRoles.dev\nkept=aiDlcModels.my own\nremoved=no\n"}, false,
 			[]string{"\n      aiDlcRoles.dev\n      aiDlcModels.my own\n", "Un-merged AI/DLC hooks", "/un-works/tests/fixtures (tests an older AI/DLC"}, []string{"WARNING"}},
 		"un-removed":      {map[string]string{"settings_unmerge": "0\nremoved=yes\n", "prefix": "0\n"}, true, []string{"removed it", "no .claude/agents/ file is removed"}, []string{"Consumer-tuned"}},
-		"un-merge-fails":  {map[string]string{"settings_unmerge": "2\nit cannot be read\n", "prefix": "2\n<!-- made by us\n"}, true, []string{"was NOT un-merged (exit 2", "it cannot be read", "no .claude/agents/ file is removed"}, []string{"Consumer-tuned"}},
+		"un-merge-fails":  {map[string]string{"settings_unmerge": "2\nit cannot be read\n", "prefix": "2\n<!-- made by us\n"}, true, []string{"was NOT un-merged (exit 2", "delete every command naming", "it cannot be read", "no .claude/agents/ file is removed"}, []string{"Consumer-tuned"}},
 		"un-merge-silent": {map[string]string{"settings_unmerge": "0\n"}, false, []string{"was NOT un-merged (exit 0"}, nil},
 	} {
 		p := copyOf(name)
@@ -394,6 +395,63 @@ func TestInstallSteps(t *testing.T) {
 		}
 		if stepsHas(filepath.Join(p, "scripts/ai-dlc")) || stepsHas(filepath.Join(p, ".claude/skills/ai-dlc-update")) || !stepsHas(filepath.Join(p, ".claude/hooks/theirs.sh")) {
 			t.Errorf("%s: a directory of ours is left, or the project's hook is gone", name)
+		}
+	}
+
+	// Our block in .gitignore is cut only when it is closed. The project's own agent files that a definition replaced
+	// stay where they were kept, and are named.
+	schema := struct {
+		Begin string `json:"block_begin"`
+		End   string `json:"block_end"`
+	}{}
+	if err := json.Unmarshal([]byte(stepsText(filepath.Join(proj, ".claude/schemas/pipeline-state-paths.json"))), &schema); err != nil || schema.Begin == "" || schema.End == "" {
+		t.Fatalf("the markers: %q %v", schema, err)
+	}
+	block, open := schema.Begin+"\nours/\n"+schema.End+"\n", schema.Begin+"\nours/\n"
+	for name, c := range map[string]struct {
+		text, want string
+		replaced   bool
+	}{
+		"ig-closed":  {"a/\n" + block + "b/\n", "a/\nb/\n", true},
+		"ig-two":     {block + "a/\n" + block + schema.End + "\nb/\n", "a/\n" + schema.End + "\nb/\n", false},
+		"ig-open":    {"a/\n" + open + "b/\n", "", false},
+		"ig-nested":  {"a/\n" + open + "b/\n" + block + "c/\n", "", true},
+		"ig-reopens": {block + "a/\n" + open + "b/", "", false},
+		"ig-nul":     {"a\x00b/\n" + block, "", false},
+		"ig-link":    {"a/\n" + block + "b/\n", "a/\nb/\n", false},
+	} {
+		p := copyOf(name)
+		at := filepath.Join(p, ".gitignore")
+		s.write(at, c.text)
+		s.write(at+".ai-dlc-new", own)
+		if name == "ig-link" { // the link and the mode of the file behind it stay
+			if err := errors.Join(os.Rename(at, at+"-shared"), os.Symlink(".gitignore-shared", at), os.Chmod(at, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.replaced {
+			s.write(filepath.Join(p, ".claude/agents-replaced/dev.2.md"), own)
+		}
+		out, rc, _ := s.run(map[string]string{"settings_unmerge": "0\nremoved=no\n"}, "uninstall.sh", p, "--force")
+		cut := c.want != ""
+		if !cut {
+			c.want = c.text
+		}
+		if got := stepsText(filepath.Join(p, ".gitignore")); rc != 0 || got != c.want {
+			t.Errorf("%s: exit %d, .gitignore reads %q, want %q", name, rc, got, c.want)
+		}
+		if strings.Contains(out, "Removed AI/DLC transient-state block") != cut || strings.Contains(out, "so .gitignore was left") == cut ||
+			strings.Contains(out, "      "+schema.Begin+"\n      "+schema.End+"\n") == cut || stepsText(at+".ai-dlc-new") != own {
+			t.Errorf("%s: what was done is not said, or a file of the project's is gone:\n%s", name, out)
+		}
+		if name == "ig-link" {
+			to, err := os.Readlink(at)
+			if st, serr := os.Stat(at); err != nil || serr != nil || to != ".gitignore-shared" || st.Mode().Perm() != 0o600 {
+				t.Errorf("%s: the link leads to %q (%v), and the file behind it is %v (%v)", name, to, err, st, serr)
+			}
+		}
+		if stepsHas(filepath.Join(p, ".claude/agents-replaced/dev.2.md")) != c.replaced || strings.Contains(out, "\n      dev.2.md\n") != c.replaced {
+			t.Errorf("%s: the project's replaced agent file is gone or is not named:\n%s", name, out)
 		}
 	}
 

@@ -22,6 +22,7 @@ func ApplyGoSiblings() []string { return []string{applyGoNew, applyGoOld} }
 type applyGoRelease struct {
 	name string
 	want map[string]incomingFile
+	put  string // the command that puts its files in place
 }
 
 // applyGoState is what stands at one of the three places.
@@ -41,6 +42,7 @@ type applyGoFound struct {
 	release string
 	names   []string
 	why     map[string]string
+	put     string // of that release
 }
 
 // applyGoJudge compares one place with each release. A release without a Go tree is no whole tree: nothing equals
@@ -56,7 +58,7 @@ func applyGoJudge(have map[string]incomingFile, present bool, releases []applyGo
 			return applyGoFound{state: applyGoWhole, release: r.name}
 		}
 		if found.release == "" || len(names) < len(found.names) {
-			found.release, found.names, found.why = r.name, names, why
+			found.release, found.names, found.why, found.put = r.name, names, why, r.put
 		}
 		if len(r.want) > 0 && applyGoOnlyLacks(have, r.want) {
 			found.state = applyGoCut
@@ -120,6 +122,22 @@ func applyGoNext(live, out, in applyGoState, none bool) applyGoStep {
 	return applyGoRefuse
 }
 
+// applyGoPut is the shell line that writes the Go tree of a release of the clone dist over the one at place.
+func applyGoPut(dist, ref, place string) string {
+	return "git -C " + nextQuote(dist) + " -c core.autocrlf=false archive " + nextQuote(ref) + " core/scripts/go | tar -x -f - --strip-components=3 -C " + nextQuote(place)
+}
+
+// applyGoMend says how a tree that differs from a release so becomes it. put is applyGoPut's line.
+func applyGoMend(why map[string]string, put, place string) string {
+	with := ""
+	for _, w := range why {
+		if w != incomingExtra && put != "" {
+			with = ", with `" + put + "`, which writes over every change to its files"
+		}
+	}
+	return "Put each edited or missing file back as that release has it" + with + ", move each file that is not the release's out of " + place
+}
+
 // applyGoLines is what is wrong in a place, for a row. A long list is cut, and says so.
 func applyGoLines(place string, f applyGoFound) string {
 	const most = 20
@@ -163,8 +181,8 @@ func applyGoConflictRow(live applyGoFound, other applyGoOther) ApplyRow {
 		return applyGoRow(named + "There is no " + applyGoTreeRel + ". Put it back with `git stash push -- " + applyGoTreeRel + "`, which keeps what of it was staged in the stash; where git says that no file matches, with `git checkout HEAD -- " + applyGoTreeRel + "`. Then run this again")
 	}
 	return applyGoRow(named + applyGoTreeRel + " is not, whole, the Go tree of a release this project is stamped with, nor the incoming one. Against " +
-		live.release + ": " + applyGoLines(applyGoTreeRel, live) + ". Put each edited or missing file back as that release has it, move each file that is not the release's out of " +
-		applyGoTreeRel + ", and run this again")
+		live.release + ": " + applyGoLines(applyGoTreeRel, live) + ". " + applyGoMend(live.why, live.put, applyGoTreeRel) +
+		", and run this again")
 }
 
 // applyGoRefusalRow is the row for a repair that a person has to make.

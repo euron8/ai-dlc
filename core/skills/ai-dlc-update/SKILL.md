@@ -1170,6 +1170,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      says, as above. Otherwise ask the question again with the digest the row prints and act on the answer. Then run
      the finish again.
 
+   `scripts/ai-dlc/go/ai-dlc sync agents` first copies a project's own file at a role's name into
+   `.claude/agents-replaced/` and prints the copy's name. Tell the operator.
+
    - Re-stamp the rulebook base: set `version`/`commit` = `<theirs-version>` /
      `<theirs-sha>`, **preserving `skill_version`/`skill_commit`/`installed_at`/
      `upstream`** (rewrite the whole stamp in schema — never collapse it to the

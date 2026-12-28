@@ -85,8 +85,8 @@
 # marker is named only as not generated. A generated file that differs is named on the role-file
 # line when an embedded contract differs, on the DRIFTED line when the rest of it differs (a
 # settings change or a hand edit), and on both when both do; one that differs in neither way is
-# named as DRIFTED, so exit 1 always names a definition. Write mode overwrites a file that is not
-# generated and prints its name.
+# named as DRIFTED, so exit 1 always names a definition. Write mode copies a file that is not
+# generated into .claude/agents-replaced/, overwrites it and prints both names.
 #
 # --role <r> LIMITS THE RUN TO ONE ROLE, in both modes. `--check --role <r>` exits 0 when that one
 # definition is current and 1 when it is missing, has drifted, or <r> has no rendered definition
@@ -268,13 +268,29 @@ contract_remainder() {
 }
 
 # is_unmarked <file> -> 0 when the file was read and carries no GENERATED marker. An unreadable file is not known to be
-# unmarked, so it answers 1. Builtins only.
+# unmarked, so it answers 1. The marker starts a line, as in the program that replaces this one. Builtins only.
 is_unmarked() {
   local _l
   while IFS= read -r _l || [ -n "$_l" ]; do
-    case "$_l" in *"$GEN_PREFIX"*) return 1 ;; esac
+    case "$_l" in "$GEN_PREFIX"*) return 1 ;; esac
   done 2>/dev/null < "$1" || return 1
   return 0
+}
+
+# keep_own <role> <file>: copies a project's own file into .claude/agents-replaced/ before it is written over, beside
+# the copies already there and never over one. The directory gets an ignore file, unless it has one, so no
+# commit takes them.
+keep_own() {
+  local _dir="$PROJECT_ROOT/.claude/agents-replaced" _name="$1.md" _n=2
+  mkdir -p "$_dir" || return 1
+  [ -e "$_dir/.gitignore" ] || [ -L "$_dir/.gitignore" ] || printf '*\n' > "$_dir/.gitignore" || return 1
+  while :; do
+    if [ -e "$_dir/$_name" ] || [ -L "$_dir/$_name" ]; then _name="$1.$_n.md"; _n=$((_n+1)); continue; fi
+    ( set -C; : > "$_dir/$_name" ) 2>/dev/null && break # the name is this run's: noclobber fails on one just taken
+    [ -e "$_dir/$_name" ] || [ -L "$_dir/$_name" ] || return 1
+  done
+  cp -p "$2" "$_dir/$_name" || { rm -f "$_dir/$_name"; return 1; }
+  echo "  kept your own .claude/agents/$1.md as .claude/agents-replaced/$_name"
 }
 
 # render_one <role> <model-key> <effort-or-empty> <omit-true-or-empty> <disallowedTools-or-empty>
@@ -491,7 +507,13 @@ EOR
     fi
   else
     mkdir -p "$AGENTS_DIR" || { echo "render-agent-definitions.sh: cannot create $AGENTS_DIR" >&2; exit 2; }
-    if [ -f "$target" ] && is_unmarked "$target"; then unmarked="$unmarked $role"; fi
+    if [ -f "$target" ]; then
+      [ -r "$target" ] || { echo "render-agent-definitions.sh: cannot read $target, so it is not written over" >&2; exit 2; }
+      if is_unmarked "$target"; then
+        keep_own "$role" "$target" || { echo "render-agent-definitions.sh: cannot keep a copy of $target, so it is not written over" >&2; exit 2; }
+        unmarked="$unmarked $role"
+      fi
+    fi
     printf '%s\n' "$want" > "$target" || { echo "render-agent-definitions.sh: cannot write $target" >&2; exit 2; }
     rendered=$((rendered+1))
   fi
@@ -515,7 +537,8 @@ stale_nodef=""
 if [ -z "$ONLY_ROLE" ] && [ -d "$AGENTS_DIR" ]; then
   for f in "$AGENTS_DIR"/*.md; do
     [ -f "$f" ] || continue
-    ( grep -qF -- "$GEN_PREFIX" "$f" ) || continue
+    # One that cannot be read is not known to be ours, and is_unmarked answers 1 for it.
+    if [ ! -r "$f" ] || is_unmarked "$f"; then continue; fi
     base="${f##*/}"; base="${base%.md}"
     case "
 $RENDERED_NAMES" in
@@ -569,7 +592,7 @@ if [ "$MODE" = "check" ]; then
     exit 0
   fi
   [ -n "${missing// /}" ] && echo "FAIL: no .claude/agents/<role>.md for pinned role(s):${missing}"
-  [ -n "${unmarked// /}" ] && echo "FAIL: .claude/agents/<role>.md is not a generated definition and a render overwrites it (to keep it, move it to a name that is no pinned role first), for:${unmarked}"
+  [ -n "${unmarked// /}" ] && echo "FAIL: .claude/agents/<role>.md is not a generated definition; a render keeps a copy of it in .claude/agents-replaced and overwrites it (to keep it in use, move it to a name that is no pinned role first), for:${unmarked}"
   [ -n "${drift// /}" ]   && echo "FAIL: .claude/agents/<role>.md has DRIFTED from aiDlcRoles for:${drift}"
   [ -n "${drift_rf// /}" ] && echo "FAIL: .claude/agents/<role>.md embeds a stale copy of its role file (a role file it embeds was changed, added or removed, or the embedded copy was edited by hand), for:${drift_rf}"
   [ -n "${stale// /}" ]   && echo "FAIL: generated .claude/agents/<role>.md for role(s) no longer in aiDlcRoles:${stale}"

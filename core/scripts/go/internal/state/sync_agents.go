@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"time"
 
 	"ai-dlc/internal/base"
 )
@@ -28,6 +29,13 @@ const (
 const (
 	syncAgentsSettings = ".claude/settings.json"
 	syncAgentsDir      = ".claude/agents"
+	// syncAgentsKeptDir holds the project's own files that a definition was written over. It gets an ignore
+	// file, unless the project has one there, so no commit takes them. No agent is read from it.
+	syncAgentsKeptDir = ".claude/agents-replaced"
+	// syncAgentsKeptLock is held while a run picks free names there and writes to them, so that two runs at one moment
+	// cannot pick the same name.
+	syncAgentsKeptLock = syncAgentsKeptDir + "/.lock"
+	syncAgentsKeptWait = 10 * time.Second
 )
 
 func init() {
@@ -198,6 +206,7 @@ func SyncAgents(w base.World, args []string) base.Result {
 	}
 	var writes []write
 	var overwrote []string
+	var saves []syncAgentsSave
 	current := 0
 	for _, one := range ones {
 		rel := syncAgentsDir + "/" + one.role.Name + ".md"
@@ -226,6 +235,11 @@ func SyncAgents(w base.World, args []string) base.Result {
 			default:
 				if is && !syncAgentsGenerated(have) {
 					overwrote = append(overwrote, one.role.Name)
+					mode := uint32(0o600)
+					if st, serr := w.FS.Stat(target); serr == nil {
+						mode = st.Mode & 0o777
+					}
+					saves = append(saves, syncAgentsSave{one.role.Name, have, mode})
 				}
 				to := target
 				if _, lerr := w.FS.Lstat(target); lerr == nil {
@@ -244,7 +258,7 @@ func SyncAgents(w base.World, args []string) base.Result {
 				Text: "no definition file for pinned role " + one.role.Name})
 		case !syncAgentsGenerated(have):
 			findings = append(findings, base.Finding{Rule: syncAgentsRuleNotGenerated, Path: rel,
-				Text: "not a generated definition, and a render overwrites it (to keep it, move it to a name that is no pinned role first)"})
+				Text: "not a generated definition; a render keeps a copy of it in " + syncAgentsKeptDir + " and overwrites it (to keep it in use, move it to a name that is no pinned role first)"})
 		default:
 			d := syncAgentsCompare(one.role.Name, one.want, have, one.files)
 			if d.Current {
@@ -366,6 +380,10 @@ func SyncAgents(w base.World, args []string) base.Result {
 		return base.Result{}
 	}
 
+	// Every copy is made before the first definition is written: with one that cannot be made, nothing is overwritten.
+	if err := syncAgentsKeep(w, saves); err != nil {
+		return base.Refuse(w, "%s: a file of the project's own could not be kept (%v); no definition is written", SyncAgentsVerb, err)
+	}
 	if len(writes) > 0 {
 		if err := w.FS.Mkdir(w.Root+"/"+syncAgentsDir, 0o755); err != nil {
 			return base.Refuse(w, "%s: cannot make %s: %v", SyncAgentsVerb, syncAgentsDir, err)
@@ -394,6 +412,64 @@ func SyncAgents(w base.World, args []string) base.Result {
 		return base.Result{Exit: 1, Findings: findings}
 	}
 	return base.Result{}
+}
+
+// syncAgentsSave is a file of the project's own that a definition is about to be written over.
+type syncAgentsSave struct {
+	role string
+	data []byte
+	mode uint32
+}
+
+// syncAgentsKeep copies each file into syncAgentsKeptDir and prints where. An earlier copy is never written over: a
+// role's second copy is <role>.2.md, and so on. A role name holds no dot, so no two roles share a name there.
+func syncAgentsKeep(w base.World, saves []syncAgentsSave) error {
+	if len(saves) == 0 {
+		return nil
+	}
+	dir := w.Root + "/" + syncAgentsKeptDir
+	if err := w.FS.Mkdir(dir, 0o755); err != nil {
+		return fmt.Errorf("%s: %v", syncAgentsKeptDir, err)
+	}
+	unlock, err := w.Lock(base.LockSpec{Dir: w.Root + "/" + syncAgentsKeptLock, Wait: syncAgentsKeptWait})
+	if err != nil {
+		return fmt.Errorf("%s: %v", syncAgentsKeptLock, err)
+	}
+	defer unlock()
+	free := func(p string) (bool, error) {
+		_, err := w.FS.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return true, nil
+		}
+		return false, err
+	}
+	ignore := dir + "/.gitignore"
+	switch is, err := free(ignore); {
+	case err != nil:
+		return fmt.Errorf("%s/.gitignore: %v", syncAgentsKeptDir, err)
+	case is:
+		if err := w.FS.WriteFile(ignore, []byte("*\n"), 0o644); err != nil {
+			return fmt.Errorf("%s/.gitignore: %v", syncAgentsKeptDir, err)
+		}
+	}
+	for _, s := range saves {
+		name := s.role + ".md"
+		for n := 2; ; n++ {
+			is, err := free(dir + "/" + name)
+			if err != nil {
+				return fmt.Errorf("%s/%s: %v", syncAgentsKeptDir, name, err)
+			}
+			if is {
+				break
+			}
+			name = fmt.Sprintf("%s.%d.md", s.role, n)
+		}
+		if err := w.FS.WriteFile(dir+"/"+name, s.data, s.mode); err != nil {
+			return fmt.Errorf("%s/%s: %v", syncAgentsKeptDir, name, err)
+		}
+		fmt.Fprintf(w.Stdout, "%s: kept your own %s/%s.md as %s/%s\n", SyncAgentsVerb, syncAgentsDir, s.role, syncAgentsKeptDir, name)
+	}
+	return nil
 }
 
 // syncAgentsOnly keeps the "<role>(<value>)" entries of the one role a run is limited to.

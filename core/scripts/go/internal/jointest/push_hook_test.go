@@ -1,7 +1,6 @@
 package jointest
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -92,8 +91,8 @@ func (p *pushProject) git(dir string, args ...string) (string, int) {
 	// Nothing here outlives the test, so git need not wait for the disk after each file it writes.
 	cmd := exec.Command("git", append([]string{"-c", "core.fsync=none", "-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
 	cmd.Dir, cmd.Env = dir, p.env
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	out := newCapture(p.t)
+	cmd.Stdout, cmd.Stderr = out.File, out.File
 	if err := cmd.Run(); err != nil {
 		if _, ok := err.(*exec.ExitError); !ok {
 			p.t.Fatal(err)
@@ -226,7 +225,10 @@ func TestPushHookFile(t *testing.T) {
 	lost := exec.Command("bash", p.hooks+"/pre-push")
 	lost.Dir, lost.Env = p.dir, append([]string{}, p.env...)
 	lost.Env = append(lost.Env, "PATH="+bin+":/usr/bin:/bin")
-	if b, _ := lost.CombinedOutput(); lost.ProcessState.ExitCode() != 2 || !strings.Contains(string(b), "gave no answer (exit 2)") {
+	said := newCapture(t)
+	lost.Stdout, lost.Stderr = said.File, said.File
+	lost.Run()
+	if b := said.String(); lost.ProcessState.ExitCode() != 2 || !strings.Contains(b, "gave no answer (exit 2)") {
 		t.Errorf("a tree nobody can enter: exit %d: %s", lost.ProcessState.ExitCode(), b)
 	}
 
@@ -257,8 +259,10 @@ func TestPushHookFile(t *testing.T) {
 	}
 	cmd := exec.Command("bash", "-c", `. "$1"; type -t pph_main`, "other", p.hooks+"/pre-push")
 	cmd.Dir, cmd.Env = p.dir, p.env
-	if b, err := cmd.CombinedOutput(); err != nil || string(b) != "function\n" {
-		t.Errorf("sourced under another name: %v %q", err, b)
+	said = newCapture(t)
+	cmd.Stdout, cmd.Stderr = said.File, said.File
+	if err := cmd.Run(); err != nil || said.String() != "function\n" {
+		t.Errorf("sourced under another name: %v %q", err, said.String())
 	}
 
 	// A push typed outside the project, with the git directory and the working tree named from there: the program is

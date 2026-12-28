@@ -30,8 +30,10 @@ func decShell(t *testing.T, script string, stdin []byte, args ...string) (string
 	cmd := exec.Command("bash", append([]string{script}, args...)...)
 	cmd.Env = basetest.CleanEnv()
 	cmd.Stdin = bytes.NewReader(stdin)
-	out, err := cmd.Output()
-	return string(out), err
+	out := newCapture(t)
+	cmd.Stdout = out.File
+	err := cmd.Run()
+	return out.String(), err
 }
 
 func decJoinEntry(heading, body string, before, after []string) string {

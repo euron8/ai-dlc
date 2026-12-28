@@ -14,6 +14,7 @@ import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/state"
 )
 
 // pullDeliverRig is one project that a pull has finished in, on its update branch, with a bare remote and a stub gh. Every row
@@ -351,6 +352,23 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		}
 		g.ends("the second run", 0, "DECIDE pr https://example.invalid/pull/7 updated")
 		delivered(t)
+	})
+
+	row("a copy of the project's own agent file is not the update's", func(t *testing.T) {
+		put(t, g.w.Root, ".claude/agents/dev.md", "the project's\n")
+		put(t, g.w.Root, settingsPath, `{"aiDlcModels":{"m":"x"},"aiDlcRoles":{"dev":{"model":"m"}}}`)
+		if r, _, errOut := pullProgram(g.w, g.c, func(w base.World) base.Result { return state.SyncAgents(w, nil) }); r.Exit != 0 {
+			t.Fatal(errOut)
+		}
+		g.records(settingsPath, ".claude/agents/dev.md")
+		g.ends("delivered", 0, opened)
+		in := g.git("show", "--format=", "--name-only", "HEAD")
+		if !strings.Contains(in, ".claude/agents/dev.md") || strings.Contains(in, "agents-replaced") {
+			t.Errorf("the commit holds %q", in)
+		}
+		if b, _ := os.ReadFile(filepath.Join(g.w.Root, ".claude/agents-replaced/dev.md")); string(b) != "the project's\n" {
+			t.Errorf("the copy reads %q", b)
+		}
 	})
 
 	row("git is ended after it made the commit", func(t *testing.T) {

@@ -293,7 +293,7 @@ fi
 order_key() { # -> zero-padded pass number, or empty if the name carries none
   local b tok
   b="$(basename "$1")"; b="${b%.md}"
-  # LAST `pass<N>` / `p<N>` token in the name: `...-pass4-verification` -> 4, `...-p13` -> 13.
+  # LAST `pass<N>` / `p<N>` part of the name: `...-pass4-verification` -> 4, `...-p13` -> 13.
   tok="$(printf '%s' "$b" | grep -oE '(pass|p)[0-9]+' | tail -1)"
   tok="${tok//[!0-9]/}"
   [ -n "$tok" ] || return 0
