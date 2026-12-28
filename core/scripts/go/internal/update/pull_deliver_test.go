@@ -795,7 +795,7 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		// The next step takes the new ones, told of. A file that was the operator's before the pull is never taken.
 		none := func(base.World, string, string) ([]string, error) { return nil, nil }
 		_, out, _ = pullProgram(g.w, g.c, func(w base.World) base.Result {
-			r, err := pullBegin(w, true)
+			r, err := pullStart(w, true)
 			must(t, err)
 			pair, _, err := pullCommits(w, g.base, g.ships)
 			must(t, err)
@@ -902,7 +902,7 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		put(t, g.w.Root, "notes of mine.txt", "mine\n")
 		none := func(base.World, string, string) ([]string, error) { return nil, nil }
 		_, out, _ := pullProgram(g.w, g.c, func(w base.World) base.Result {
-			r, err := pullBegin(w, true)
+			r, err := pullStart(w, true)
 			must(t, err)
 			pair, _, err := pullCommits(w, g.base, g.ships)
 			must(t, err)
@@ -957,7 +957,7 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		must(t, os.WriteFile(pullRunsFile(gitDir, "pull-writes"), pullWritesFormat(pullWrites{Theirs: g.base, Rows: []pullWrite{{"mine.md", id}}}), 0o644))
 		none := func(base.World, string, string) ([]string, error) { return nil, nil }
 		pullProgram(g.w, g.c, func(w base.World) base.Result {
-			r, err := pullBegin(w, true)
+			r, err := pullStart(w, true)
 			must(t, err)
 			pair, _, err := pullCommits(w, g.base, g.ships)
 			must(t, err)
@@ -1117,7 +1117,7 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 			_, out, errOut := pullProgram(g.w, g.c, func(w base.World) base.Result {
 				pair, _, err := pullCommits(w, g.base, g.ships)
 				must(t, err)
-				run, err := pullBegin(w, true)
+				run, err := pullStart(w, true)
 				must(t, err)
 				must(t, pullArm(run, pair, step, none))
 				return base.Result{}

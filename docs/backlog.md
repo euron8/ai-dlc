@@ -7235,7 +7235,7 @@ verify: manual
 
 ## BL-1526 — a busy computer turns the Go update tests red: a clock judges them, and they do more work than their checks need
 
-Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: items 1, 2, 6 and 7 are built. Owner: `.githooks/pre-push` and `core/scripts/go/internal/update`.
+Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: items 1, 2, 6, 7 and 8 are built and item 4 is decided. Owner: `.githooks/pre-push` and `core/scripts/go/internal/update`.
 
 Observed, two whole-module runs of 2026-12-28, each with other runs on the computer: the inner run of package `internal/update/half` reached its own limit of nine minutes with 116 of its 117 tests passed and `TestPullApplyStep` running (540.71 s and 543.20 s). That test alone passes in 23.40 s. In the second run package `internal/update` ended at 591.0 s, nine seconds under the ten minutes that Go gives a package when it is told nothing. With little beside them the two packages take 288 s to 366 s each.
 
@@ -7246,18 +7246,21 @@ Work list:
 1. BUILT. Less work in `internal/update/half`. 34 subtests start from a copy of one project with the update applied and finished, and of its remote: 17 of `TestDeliverWithoutRecords`, 8 of `TestDeliverIsNotHeld`, 6 of `TestDeliverLooksAgain` and 3 of `TestPullWaysAreFollowed`. The apply and the finish run once for them. `TestDeliverFromACopyIsAsMadeInPlace` holds a copy against a project applied and finished in place, the pull's records included.
 2. BUILT. Less work in `internal/update` itself. 17 subtests start from a copy of one project with the update applied and not finished: 8 of `TestFinishWaysAreFollowed`, 4 of `TestRefusalsAreFollowed`, and `TestFinishAfterALostDirectory`, `TestLabelOwedIsFollowed`, `TestRelabelIsFollowed`, `TestFinishBaseIsFollowed` and `TestMarkThatStaysIsFollowed`. The apply runs once for them. `TestAnAppliedCopyIsAsMadeInPlace` holds a copy against a project applied in place. A test of the apply itself, or of an apply that a refusal prints, still runs its own.
 3. OPEN. The next cut. One run of `internal/update` alone, with items 1 and 2 in it, counted the commands that each test started: 57,770 in 285 tests, 54,310 of them git. Most: `TestRefusalsAreFollowed` 9,244, `TestApplyInTheMiddle` 3,489, `TestUpdateOfAHiddenGoTree` 3,061, `TestTimedDeleteAtAnOldPlaceIsFollowed` 2,109, `TestFinishWaysAreFollowed` 1,945; the first five are 34 of each 100, the first twenty 59. One plain apply with its set-up is about 128 of them, so item 2 took away about 2,000, some 3 of each 100.
-   - In the program: one apply of a small release still starts 80 commands, after items 6 and 7 took 50 away. Fewer there makes every one of these tests, and an update itself, do less.
+   - In the program: one apply of a small release still starts 76 commands, after items 6, 7 and 8 took 54 away. Fewer there makes every one of these tests, and an update itself, do less.
    - In the tests: 8 rows of `TestRefusalsAreFollowed` on a deletion that is owed are alike up to the end of their apply, and so are 2 of its 5 rows on an update committed and not pushed; read each row before a copy serves it.
    - In the half: the 8 subtests of `TestDeliverInTheMiddle` are the same until their apply ends, but their project has a history of its own, so neither copy above serves them; those of `TestPullApplyAgain` that begin with a plain apply are the same until then.
-4. OPEN, the operator's to decide. The limits themselves: ten minutes that Go gives `internal/update` and nine that `internal/update/half` gives its inner run. A build without them exists (branch `286-halftime`) and has not shipped: no limit at all is a wider one. On record for 2026-12-28, with many test runs going on the same computer: `internal/update` ran into its ten minutes in four runs and `internal/update/half` into its nine in five, each reported red on the limit alone. The push gate of 0.1481.0, on a held computer, read 313.9 s and 292.8 s.
+4. DONE by decision: both limits stay, the ten minutes that Go gives `internal/update` and the nine that `internal/update/half` gives its inner run. The operator decided it on 2026-12-28, on these readings. In the push gate of 0.1482.0, on a held computer, the two packages took 271.9 s of 600 and 254.9 s of 540; in that of 0.1481.0 they took 313.9 s and 292.8 s. On that day `internal/update` ran into its limit in four runs and `internal/update/half` in five; the load on record was 60 to 74, with up to five whole-module runs at once. The lead goes on ordering whole-module runs. A limit ends a test that hangs, and names the tests that had not finished. The caveat: any limit on the real clock can still turn red on a busy enough computer. The alternative was to remove both; a test that hangs then holds the push until a person stops it. It was built and reviewed as commit c00ea0009, and is kept as `HALFTIME-item4-no-time-limits-c00ea0009.patch` in the handoff directory of batch 286.
 5. OPEN. Limits that single tests set themselves on the real clock, and that fail a run which is slow and not wrong. Seen by reading, no red on record here: `internal/record/esc_ledger_test.go` and `internal/round/wait_lease_test.go` (5 seconds), `internal/state/look_closed_test.go` (20 seconds), `internal/base/root_lock_test.go` (30 seconds), `internal/gate/rotate_move_test.go` and `internal/state/retro_land_test.go` (1 minute), `internal/base/terminal_darwin_test.go` (1 minute, in five places; one is the limit on a whole row of `TestTerminalNotLent`), `internal/base/idle_test.go` (1 to 3 minutes). The list is not complete.
 6. BUILT. One reader of the release for a step of an update. A step, its report, its look at the ledger and its delivery each opened the release anew and asked git for the same commits, lists and files again. They now share one reader, for as long as the command lives and never longer. The self-update gate that `pull gate` runs, and the drain of the ledger in a delivery, still open their own. The reader remembers what a whole commit id names; a name that can move, as HEAD or a branch, is asked for every time. The record that a step leaves at its end is written through a reader of its own, because after a signal a command of the step's own does not come back. `TestPullReadsTheReleaseOnce` holds an apply and a finish to asking for each commit, list and file of the release once, and `TestDeliverReadsTheReleaseOnce` holds a delivery to it for the lists and files; `TestDistANameThatMoves` moves a name between two reads.
 7. BUILT. Fewer questions about the project's git directory. An opened project asks for it once while the caller has no `GIT_DIR` set. With no `GIT_DIR` in the caller's environment the guard takes that answer; a `GIT_DIR` that is set, an empty one too, is judged each time as before. Two writers that come after a hook of the project may have run ask anew: the one that puts a report of the self-update on the pull's list (`TestSelfupPushBranchUnread`) and the one that records owed derivations (`TestClassifyDifferentialTrees`). One answer is new: when the first question fails and the next one does not, the step goes on where it refused. Stated limit: package `base` is unchanged. Of the programs outside `core/scripts/go/internal/update`, those that call `base.OwnGitDir` themselves keep their second git command; those that go through `base.OwnGitWorld` ask nothing without a `GIT_DIR`, as before.
-8. OPEN. Steps that look at the project more than once before their first write. `pullCommits` opens it and judges the caller's `GIT_DIR` and the project's place in its repository. The same is then asked again: twice more in `pull_apply.go` and `pull_dryrun.go`; once more in `pull_drift.go`, `pull_finish.go`, `pull_merge_verb.go`, `pull_record.go`, and in `pull gate` through `selfupOpen`; in `pull_deliver.go` once at its start, then by `pullApproval` and, with no pull request open, by `pullCutFrom`. A later answer could differ only if the environment or the repository changed meanwhile, or if git could not be started; no state is known where it protects anything. With the guard taken out of the second call alone, in the apply, the dry run and the drift register, no test fails. The checks inside `pullProject` stay: other steps have no other. Hand the opened project on, or name what the second look is for. `pullLeave` is not one of these: at a signal the step's own World is spent, and a project handed on would ask through it, so it has to open anew. Not counted here: the look that `report verify` takes by itself (`reportRecordDir`), which an apply and a dry run reach through their report, and the guards inside the detectors.
+8. BUILT. A step opens the project through `pullProject` once before its first write, but for `pull gate`. `pullCommits` opens it, judges the caller's `GIT_DIR` and the project's place in its repository, and hands the opened project on with the two commits; `pullBegin`, the apply, the dry run, the drift register, the approval and the look for the branch a delivery was cut from take it from there. With one look left, each of its two judgements has tests that turn red without it: `TestPullForeignGitDir` and `TestPullCutFrom` for the `GIT_DIR`, `TestPullAtTop` for the place. `TestPullLooksAtTheProjectOnce` counts the looks of a dry run, an apply and a finish, and `TestDeliverReadsTheReleaseOnce` those of a delivery. Three second looks stay, and this is what they are for. `pullLeave` opens anew at the end of an apply, a finish and a merge, because at a signal the step's own World is spent. `pullPRBody` opens anew in a delivery: it is also the verb `pull pr-body`, and by then the commit hooks of the project have run. `pull gate` looks again through `selfupOpen`, which is the opening of the self-update gate for its other callers too and writes what it finds into the gate's record. Not counted here, because they refuse on the `GIT_DIR` alone and belong to functions that other verbs call too: `cloneAt`, which looks for the clone; `applyProj`, in the parts of an apply; `reportRecordDir`, in the record of the report; and the guards inside the detectors.
+   - Left as it is: the counted apply asks four times for the build of the release's `ai-dlc-update`: twice for its report, once before the first write, once after the writes. They cannot be shown to be one. When the build cache is lost and cannot be written between two of them, `launch --build` ends with 3 and the request after the writes names that fault, where the program started without it ends with 2 and other words. A build that finds its program in place took about 0.04 s, on the smallest program.
 
 Baseline for items 1 and 2, with little else on the computer: `internal/update` 312.0 s and `internal/update/half` 288.0 s in the pre-check of 0.1476.0, 319.9 s and 296.8 s in its push. Outcome, on a held computer with item 1 and 2 in: 300.9 s and 279.1 s in the pre-check of 0.1477.0, 319.7 s and 285.7 s in its push.
 
-Baseline for items 6 and 7, commands started for one small release, counted right before this change and with it: 130 for one apply and 40 for one finish. Outcome: 80 and 27. Their effect on the time: not measured yet.
+Baseline for items 6 and 7, commands started for one small release, counted right before this change and with it: 130 for one apply and 40 for one finish. Outcome: 80 and 27. The first gate with them in, that of 0.1482.0, is in item 4; other changes were in that release too.
+
+Baseline for item 8, counted the same way: 80 for one apply, 27 for one finish; for one dry run, 40. A delivery looked at the project 5 times. Outcome: 76, 25 and 36; a delivery looks 2 times. Its effect on the time: not measured yet.
 
 Step: n/a
 
@@ -7266,6 +7269,8 @@ Provenance: batch 286, by ai-dlc-manager's cluster HALFTIME; id allocated by lea
 **PARTIAL (v0.1477.0).** Batch 286. Items 1 and 2 are built: one finished project is kept and copied for 34 subtests, and one applied project for 17. The entry stays open for items 3, 4 and 5.
 
 **PARTIAL (v0.1482.0).** Batch 286. Items 6 and 7 are built: a step of an update reads the release through one reader, but for the self-update gate, the drain of the ledger and the record that a step leaves at its end, and, with no `GIT_DIR` set, asks for the project's git directory once each time it opens the project, but for the two writers that item 7 names. The entry stays open for items 3, 4, 5 and 8.
+
+**PARTIAL (v0.1483.0).** Batch 286. Item 8 is built: a step of an update opens the project through `pullProject` once before its first write and hands it on, but for `pull gate`. Item 4 is decided: both limits stay. The entry stays open for items 3 and 5.
 
 verify: manual
 
@@ -7316,7 +7321,7 @@ verify: manual
 
 ## BL-1541 — the shell update engine takes a typed reply with a damaged byte after its verb, and the Go updater refuses it
 
-Filed 2026-12-28 (batch 286), from the byte comparison of BL-1530's readers. DEFECT, OPEN, not built. Owner: `ra_recorded` in `core/skills/ai-dlc-update/reconcile/apply.sh`; the Go reader is `applyTimedReply` in `core/scripts/go/internal/update/apply_answers_decide.go`.
+Filed 2026-12-28 (batch 286), from the byte comparison of BL-1530's readers. DEFECT. Owner: `ra_recorded` in `core/skills/ai-dlc-update/reconcile/apply.sh`; the Go reader is `applyTimedReply` in `core/scripts/go/internal/update/apply_answers_decide.go`.
 
 A reply typed to a timed decision of an update decides when its one line opens with a verb such as `Keep` or `Delete`. The two engines read that line differently in three of the cells that were run, each with the decision's own program replaced by a stand-in:
 
@@ -7326,22 +7331,28 @@ A reply typed to a timed decision of an update decides when its one line opens w
 | `Keep` with a NUL directly after it | C | takes `Keep` | refuses, asks again |
 | `Keep` with a NUL directly after it | UTF-8 | takes `Keep` | refuses, asks again |
 
-The shell drops a NUL from a command's output, and under C its tools pass an invalid byte. The Go refuses a reply that is not valid UTF-8, and a verb with a NUL in it is no verb. They agree on an invalid byte joined to the verb (both refuse), on a NUL after a space (both take the verb), and on the invalid byte after a space under a UTF-8 locale (both refuse). No real reply with such a byte is on record.
+Under C the shell's tools pass an invalid byte. A NUL is lost before the engine sees the reply: `timed-decision.sh` reads the history with awk, and the awk of macOS ends a line at a NUL, so `Keep<NUL> not, delete it` was handed over as `Keep` under every locale. The Go refused a reply that is not valid UTF-8, and a verb with a NUL in it is no verb. They agreed on an invalid byte joined to the verb (both refuse), on a NUL after a space (both take the verb), and on the invalid byte after a space under a UTF-8 locale (both refuse). No real reply with such a byte is on record.
 
-By reading, the refusal is the safer answer: it costs one more question, and the same reader takes `Delete`.
+The refusal is the safer answer: it costs one more question, and the same reader takes `Delete`.
 
 Goal, one done condition: both engines give the same answer to each of the cells above, and a reply that is damaged releases nothing.
 
 Work list:
 
-1. OPEN. The shell engine refuses a reply that holds a NUL or is not valid UTF-8, under every locale. The kept script `core/scripts/timed-decision.sh` hands the reply over as text, so first find where a NUL is lost.
-2. OPEN, with item 1 or before it. `applyTimedReply` refuses a reply that holds a NUL anywhere. Today it takes one after a space, as the shell does, so item 1 alone would leave the Go taking what the shell refuses.
+1. DONE. The shell engine refuses a reply that holds a NUL or is not valid UTF-8, under every locale. It reads the reply's entry again in the recorded history, up to the closing fence after its count, where the bytes are whole. `timed-decision.sh` is not changed.
+2. DONE. `applyTimedReply` refuses a reply that holds a NUL anywhere. It took one after a space.
+3. OPEN. The shell engine still takes a damaged reply whose recorded entry has a second fault, where the Go refuses it (by reading). Either the entry's count is too small and the reply repeats an earlier entry whole, or a second fenced body follows the reply's own; the damage stands after that inner closing fence, where the check ends. Checking on to the next dated heading closes both and was tried, not built: by reading, it also refuses a whole reply where the rest of the file after its closing fence is zeros, which the Go takes.
+
+`TestApplyEnginesTakeTheSameReply` gives 29 recorded histories to both engines, each through its own reader of the history, the shell under C and under UTF-8.
+
+Limits: the shell engine is stricter than the Go in four cases, and asks once more where the Go takes the reply: the reply's heading holds a NUL; another entry with the same heading is damaged, as with two answers of one prompt; the reply repeats a damaged earlier entry whole; or the reply's count is too large and a later entry is damaged. What `timed-decision.sh` and `decision verify` make of a NUL elsewhere in these files is BL-1542.
 
 Step: n/a
 
 Provenance: batch 286, cluster UPDATEGAPS, by ai-dlc-55; id allocated by lead ai-dlc-manager.
 
 verify: manual
+**PARTIAL (v0.1483.0).** Batch 286, cluster REPLYBYTE. Items 1 and 2 are built. Item 3 is open.
 
 ## BL-1542 — a timed decision is released though the operator's "stop", or the line that reverses it, stands in a file with a NUL
 
@@ -7372,29 +7383,6 @@ Work list:
 Step: n/a
 
 Provenance: batch 286, cluster CLOSERS; id allocated by lead ai-dlc-manager.
-
-verify: manual
-
-## BL-1543 — a check of the receipts gives no verdict when another session writes the repository's git configuration
-
-Filed 2026-12-28 (batch 286). DEFECT, OPEN. Owner: `core/scripts/go/internal/release/backlog_score_run.go`.
-
-Observed: `ai-dlc-release backlog receipts` and `ai-dlc-release check` exit 2 with "the caller's checkout, its commit or the repository's configuration changed while receipts ran" when any session writes the shared `.git/config` during the run. Two sessions of batch 286 reported it, both at 16:43:45 EST on 2026-12-28. Making a branch that tracks `origin/main` writes that file, and so does deleting a branch that has a section there. The push hook runs the same check, so a push can be refused for what another session did.
-
-By reading: `caller` (lines 47 to 59) takes `HEAD`, `git status --porcelain` and every byte of the shared `config` file. It runs before the first receipt, and `done` (lines 62 to 71) runs it again and compares the two as one text. `done` is called at lines 405 and 489 there and at line 503 of `backlog_trace.go`. The receipts run in linked checkouts (`backlogCheckout` in `backlog_run.go`), which share that file with the repository, so a `git config` in a receipt does reach the caller, and the comparison is there to see it.
-
-Open question: which part of the configuration has to hold still. By reading, a `[branch "<name>"]` section only says what a branch follows, and it is what the two ordinary actions above write. A setting such as `core.hooksPath`, `core.worktree`, a filter, an alias or an identity changes what git does for the caller or for a later receipt, and has to stay compared. To be shown before a fix: that no receipt and no push rule reads what a branch follows.
-
-Goal, one done condition: a run of the receipts gives its verdict while another session makes or deletes a branch, and still refuses when a receipt changes a setting that git acts on.
-
-Work list:
-
-1. OPEN. Settle the question above, and compare only what has to hold still.
-2. OPEN. A test for each side: a branch section that is added during a run and is there at its end, and a changed `core.hooksPath`.
-
-Step: n/a
-
-Provenance: batch 286, found by ai-dlc-2c and ai-dlc-5a, filed by ai-dlc-manager's cluster REPOGAPS; id allocated by lead ai-dlc-manager.
 
 verify: manual
 

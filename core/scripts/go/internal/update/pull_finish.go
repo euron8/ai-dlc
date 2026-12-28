@@ -23,7 +23,7 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 	if word != "" {
 		return pullRefuse(w, "finish "+word, 2, err)
 	}
-	r, err := pullBegin(w, true)
+	r, err := pullBegin(w, pair, true)
 	if err != nil {
 		return pullStop(w, "finish begin", err)
 	}

@@ -541,3 +541,22 @@ func backlogScoreMembers(ledger, ledgerWas, archive, archiveWas backlogDoc, ledg
 	}
 	return out
 }
+
+// backlogConfigHeld is the part of a repository's settings, as `git config --list --null` prints them, that has to
+// hold still while receipts run. Left out are the settings of a single branch (`branch.<name>.<key>`) that is not
+// the one checked out: git writes them when any session makes or deletes a branch, and they say how that branch is
+// pulled, pushed and merged. No code of this package asks that of a branch. A setting of all branches (`branch.autosetupmerge`) has no name in it and
+// is kept.
+func backlogConfigHeld(list, checkedOut string) string {
+	var held strings.Builder
+	for _, setting := range strings.SplitAfter(list, "\x00") {
+		key, _, _ := strings.Cut(setting, "\n") // git ends the key with a newline; a name holds none
+		if rest, ok := strings.CutPrefix(key, "branch."); ok {
+			if dot := strings.LastIndexByte(rest, '.'); dot >= 0 && rest[:dot] != checkedOut {
+				continue
+			}
+		}
+		held.WriteString(setting)
+	}
+	return held.String()
+}

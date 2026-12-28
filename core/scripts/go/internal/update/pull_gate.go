@@ -41,6 +41,8 @@ func pullGate(w base.World, args []string, gate pullGateRun) base.Result {
 type pullPair struct {
 	root, dist, from, theirs string
 	rel                      *Dist // the step's one reader of dist
+	proj                     Proj  // judged once, by pullProject
+	gitDir                   string
 }
 
 func (p pullPair) release(w base.World) *Dist { return distShared(w, p.rel, p.dist) }
@@ -52,7 +54,7 @@ func pullCommits(w base.World, from, theirs string) (pair pullPair, word string,
 	if !pullIsID(theirs) {
 		return pair, "theirs-not-full-id", errors.New("<theirs> is the whole commit id " + applyRun(PullResolveVerb) + " prints")
 	}
-	p, _, err := pullProject(w)
+	p, gitDir, err := pullProject(w)
 	if err != nil {
 		return pair, "consumer-git-dir", err
 	}
@@ -71,7 +73,7 @@ func pullCommits(w base.World, from, theirs string) (pair pullPair, word string,
 	if err != nil {
 		return pair, "ref-resolves-in-dist", err
 	}
-	pair = pullPair{root: p.Root(), dist: dir, theirs: theirs, rel: d}
+	pair = pullPair{root: p.Root(), dist: dir, theirs: theirs, rel: d, proj: p, gitDir: gitDir}
 	if pair.from, err = d.Commit(from); err != nil {
 		return pullPair{}, "base-resolves-in-dist", err
 	}

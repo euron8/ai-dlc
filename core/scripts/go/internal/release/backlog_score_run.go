@@ -43,7 +43,8 @@ func backlogScoreStart(r *backlogRun) (*backlogScorer, error) {
 	return s, err
 }
 
-// caller is what a receipt must leave as it was: the caller's checkout and its repository.
+// caller is what a receipt must leave as it was: the caller's checkout and its repository. Git lists the settings,
+// so what is compared is what git acts on; backlogConfigHeld says which of them another session may write meanwhile.
 func (s *backlogScorer) caller() (string, error) {
 	r := s.r
 	head := backlogGit(r.W, r.L.Top, "rev-parse", "HEAD")
@@ -51,11 +52,16 @@ func (s *backlogScorer) caller() (string, error) {
 	if head.Err != nil || head.Exit != 0 || status.Err != nil || status.Exit != 0 {
 		return "", fmt.Errorf("the state of the checkout %s cannot be read", r.L.Top)
 	}
-	conf, err := r.W.FS.ReadFile(filepath.Join(r.Common, "config"))
-	if err != nil {
-		return "", fmt.Errorf("the repository's configuration cannot be read: %v", err)
+	on := backlogGit(r.W, r.L.Top, "symbolic-ref", "--quiet", "HEAD") // exit 1: on no branch
+	if on.Err != nil || on.Exit > 1 {
+		return "", fmt.Errorf("the branch of the checkout %s cannot be read", r.L.Top)
 	}
-	return string(head.Stdout) + "\x00" + string(status.Stdout) + "\x00" + string(conf), nil
+	conf := backlogGit(r.W, r.L.Top, "config", "--file", filepath.Join(r.Common, "config"), "--list", "--null")
+	if conf.Err != nil || conf.Exit != 0 {
+		return "", fmt.Errorf("the repository's configuration cannot be read: %s", strings.TrimRight(string(conf.Stderr), "\n"))
+	}
+	branch := strings.TrimPrefix(strings.TrimRight(string(on.Stdout), "\n"), "refs/heads/")
+	return string(head.Stdout) + "\x00" + string(status.Stdout) + "\x00" + backlogConfigHeld(string(conf.Stdout), branch), nil
 }
 
 // done says whether the caller's checkout is as it was when the runs began.

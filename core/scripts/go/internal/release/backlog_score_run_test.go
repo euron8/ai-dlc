@@ -360,6 +360,9 @@ func TestBacklogScoreCallerTouched(t *testing.T) {
 	for _, c := range []struct{ name, line string }{
 		{"a file", "echo x > '%s/stray.txt'"},
 		{"the configuration", "git config probe.key x"},
+		{"the hooks' path", "git config core.hooksPath /elsewhere"},
+		{"a setting of all branches", "git config branch.autoSetupMerge false"},
+		{"the branch checked out", "git config \"branch.$(git -C '%s' symbolic-ref --short HEAD).remote\" other"},
 		{"the commit", "git -C '%s' -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m y"},
 	} {
 		for _, shut := range []string{"", "\n**LANDED (v1.5.0).** ok"} {
@@ -373,6 +376,38 @@ func TestBacklogScoreCallerTouched(t *testing.T) {
 			}
 			if v.Err == nil || !strings.Contains(v.Err.Error(), "changed while receipts ran") {
 				t.Errorf("%s, closed %t: %+v", c.name, shut != "", v)
+			}
+		}
+	}
+}
+
+// Another session of the repository makes or deletes a branch while receipts run: git writes the shared
+// configuration, and the run still gives its verdict, on a branch and on none (a release's tree is on none).
+func TestBacklogScoreBranchMadeMeanwhile(t *testing.T) {
+	for _, c := range []struct{ name, line, at string }{
+		{"made", "git branch -q --track new.b origin/main", "--detach"},
+		{"deleted", "git branch -q -D old", "HEAD"},
+	} {
+		for _, shut := range []string{"", "\n**LANDED (v1.5.0).** ok"} {
+			w, _ := scoreRepo(t, map[string]string{ledgerRel: pre})
+			git(t, w, "remote", "add", "origin", "/nowhere")
+			git(t, w, "branch", "-q", "--track", "old", "origin/main")
+			put(t, w, ledgerRel, pre+entry("1", sh(c.line+" 2>/dev/null; grep -qx 1.5.0 VERSION")+shut))
+			save(t, w)
+			git(t, w, "checkout", "-q", c.at)
+			r := scoreRunOf(t, w)
+			conf := filepath.Join(r.Common, "config")
+			was, _ := os.ReadFile(conf)
+			v := backlogScoreRules(r)
+			if shut != "" {
+				v = backlogClosedRules(r)
+			}
+			now, err := os.ReadFile(conf)
+			if err != nil || string(now) == string(was) {
+				t.Errorf("%s, closed %t: the configuration was not written, so nothing is shown (%v)", c.name, shut != "", err)
+			}
+			if v.Err != nil {
+				t.Errorf("%s, closed %t: %v", c.name, shut != "", v.Err)
 			}
 		}
 	}

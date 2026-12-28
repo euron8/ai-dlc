@@ -68,7 +68,7 @@ func pullDeliver(w base.World, args []string, calls pullDeliverCalls) base.Resul
 	if word != "" {
 		return pullRefuse(w, "deliver "+word, 2, err)
 	}
-	r, err := pullBegin(w, true)
+	r, err := pullBegin(w, pair, true)
 	if err != nil {
 		return pullStop(w, "deliver begin", err)
 	}
@@ -255,7 +255,7 @@ func (d *pullDelivery) decide() error {
 	if err != nil {
 		fmt.Fprintf(d.W.Stderr, "pull: the rows of the layer verdicts were NOT rendered from %s: %v\npull: FALLBACK: add the row of each verdict on an override or an extension to %s yourself (six columns, a tab between them, decider model) before deliver is run again\n", KeyRegisterRel, err, KeyDecisionsRel)
 	}
-	d.approval = pullApproval(d.W, d.pair.theirs)
+	d.approval = pullApproval(d.W, d.Proj, d.GitDir, d.pair.theirs)
 	var row *ApplyDecision
 	if d.approval.preapproved() {
 		row = &ApplyDecision{Kind: pullApproved, Path: "-", Digest: "-", Decider: "script", Verdict: d.approval.Form, Evidence: d.approval.Source}
@@ -446,7 +446,7 @@ func (d *pullDelivery) pullRequest() error {
 	}
 	switch len(open) {
 	case 0:
-		cut, _, err := pullCutFrom(d.W, d.branch)
+		cut, _, err := pullCutFrom(d.Proj, d.branch)
 		if err != nil {
 			return pullUnknown("deliver-cut-from", err)
 		}

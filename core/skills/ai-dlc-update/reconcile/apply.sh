@@ -307,7 +307,7 @@ ra_recorded() {
     n > 0 && $0 == "```text" { left = n; n = -1; if (inrec && q && fence == 0) fence = 1; next }
     inrec && index($0, "- Question") == 1 { if (alone($0, dg)) q = 1; next }
     END { exit !found }' "$1" ) && return 0
-  local root="${1%/_bmad-output/*}" hit dp irr verb out out0 act rc p
+  local root="${1%/_bmad-output/*}" hit dp irr verb out out0 act rc p h
   [ -f "$root/docs/escalations/pending.md" ] && [ -f "$root/scripts/ai-dlc/timed-decision.sh" ] || return 1
   [ "$3" != "*" ] || [ -n "${4:-}" ] || return 1
   hit="$(LC_ALL=C awk -v dg="$2" '
@@ -327,8 +327,26 @@ ra_recorded() {
   out="$( ( AI_DLC_PROJECT_ROOT="$root" bash "$root/scripts/ai-dlc/timed-decision.sh" verify "$dp" --release PULL "$verb" "$2" 2>/dev/null ) )"; rc=$?
   if [ "$rc" -eq 4 ]; then
     # Typed inside the window: the reply decides when its one line opens with one of the verbs.
-    [ "$(printf '%s\n' "$out" | grep -c '^BODY .')" = 1 ] || return 1
+    [ "$(printf '%s\n' "$out" | LC_ALL=C grep -c '^BODY .')" = 1 ] || return 1
     out0="$out"
+    # A reply with a NUL, or a byte that is not UTF-8, decides nothing. It is looked for in the history the reply was
+    # recorded in, up to the closing fence after its count: the awk under timed-decision.sh can end a line at a NUL, and
+    # what it prints is then a part of the reply. tr makes a NUL a byte that no UTF-8 text holds.
+    for h in requests answers; do
+      h="$root/_bmad-output/operator-$h-history.md"
+      [ ! -r "$h" ] || { LC_ALL=C tr '\000' '\377' < "$h"; echo; }
+    done | HD="## $(printf '%s\n' "$out" | LC_ALL=C sed -n 's/^TIMED-ANSWERED //p')" LC_ALL=C awk '
+      at == 0 && $0 == ENVIRON["HD"] { at = 1; left = 0; next }
+      at == 1 && /^- Bytes: [0-9]/ { left = substr($0, 10) + 1 }
+      at == 1 && /^```text/ { at = 2; found = 1; next }
+      at == 2 {
+        if (left <= 0 && $0 == "```") { at = 0; next }
+        left -= length($0) + 1
+        gsub(/[\302-\337][\200-\277]|\340[\240-\277][\200-\277]|[\341-\354\356\357][\200-\277][\200-\277]|\355[\200-\237][\200-\277]/, " ")
+        gsub(/\360[\220-\277][\200-\277][\200-\277]|[\361-\363][\200-\277][\200-\277][\200-\277]|\364[\200-\217][\200-\277][\200-\277]/, " ")
+        if ($0 ~ /[\200-\377]/) bad = 1
+      }
+      END { exit !(found && !bad) }' || return 1
     out="$(printf '%s\n' "$out" | sed -n 's/^BODY \(..*\)/\1/p')"; out="${out#PULL }"
     case "${out%% *}" in Keep|Delete|Theirs|Ours|Blend) verb="${out%% *}" ;; *) return 1 ;; esac
     # The lead acted on the decision before the operator typed: the row says so, ahead of the verb.
