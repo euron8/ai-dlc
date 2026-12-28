@@ -307,7 +307,7 @@ ra_recorded() {
     n > 0 && $0 == "```text" { left = n; n = -1; if (inrec && q && fence == 0) fence = 1; next }
     inrec && index($0, "- Question") == 1 { if (alone($0, dg)) q = 1; next }
     END { exit !found }' "$1" ) && return 0
-  local root="${1%/_bmad-output/*}" hit dp irr verb out out0 act rc p h
+  local root="${1%/_bmad-output/*}" hit dp irr verb out out0 act rc p h t
   [ -f "$root/docs/escalations/pending.md" ] && [ -f "$root/scripts/ai-dlc/timed-decision.sh" ] || return 1
   [ "$3" != "*" ] || [ -n "${4:-}" ] || return 1
   hit="$(LC_ALL=C awk -v dg="$2" '
@@ -329,24 +329,37 @@ ra_recorded() {
     # Typed inside the window: the reply decides when its one line opens with one of the verbs.
     [ "$(printf '%s\n' "$out" | LC_ALL=C grep -c '^BODY .')" = 1 ] || return 1
     out0="$out"
-    # A reply with a NUL, or a byte that is not UTF-8, decides nothing. It is looked for in the history the reply was
-    # recorded in, up to the closing fence after its count: the awk under timed-decision.sh can end a line at a NUL, and
-    # what it prints is then a part of the reply. tr makes a NUL a byte that no UTF-8 text holds.
+    # A reply with a NUL, or a byte that is not UTF-8, decides nothing. The awk under timed-decision.sh can end a line at
+    # a NUL, and what it prints is then a part of the reply. So the histories are read once more from copies in which tr
+    # made each NUL a byte that no UTF-8 text holds. The entry found there under the heading, tagged to this decision or
+    # to none, must hold the one line that was printed, and no such byte. The program of the release that is pulled reads
+    # them: the project's own can be older than its `entries`. A list that was read whole ends in a Z line.
+    t="$( ( mktemp -d "${TMPDIR:-/tmp}/apply-reply.XXXXXX" ) 2>/dev/null )" || return 1
+    git -C "$DIST" show "${THEIRS}:core/scripts/timed-decision.sh" > "$t/program" 2>/dev/null
     for h in requests answers; do
-      h="$root/_bmad-output/operator-$h-history.md"
-      [ ! -r "$h" ] || { LC_ALL=C tr '\000' '\377' < "$h"; echo; }
-    done | HD="## $(printf '%s\n' "$out" | LC_ALL=C sed -n 's/^TIMED-ANSWERED //p')" LC_ALL=C awk '
-      at == 0 && $0 == ENVIRON["HD"] { at = 1; left = 0; next }
-      at == 1 && /^- Bytes: [0-9]/ { left = substr($0, 10) + 1 }
-      at == 1 && /^```text/ { at = 2; found = 1; next }
-      at == 2 {
-        if (left <= 0 && $0 == "```") { at = 0; next }
-        left -= length($0) + 1
+      h="operator-$h-history.md"
+      [ ! -r "$root/_bmad-output/$h" ] || LC_ALL=C tr '\000' '\377' < "$root/_bmad-output/$h" > "$t/$h" || { rm -rf "$t"; return 1; }
+    done
+    for h in "$t"/operator-*; do AI_DLC_PROJECT_ROOT="$root" bash "$t/program" entries "$h" 2>/dev/null; done \
+      | HD="H $(printf '%s\n' "$out" | LC_ALL=C sed -n 's/^TIMED-ANSWERED //p')" DP="$dp" \
+        ONE="$(printf '%s\n' "$out" | LC_ALL=C sed -n 's/^BODY \(..*\)/\1/p')" LC_ALL=C awk '
+      function shut() {
+        if (at && (own || !other)) { if (n == 1 && one == ENVIRON["ONE"]) found = 1; if (hurt) bad = 1 }
+        own = other = n = hurt = 0
+      }
+      /^H/ { shut(); at = ($0 == ENVIRON["HD"]) }
+      at && /^F - Pending decision: / { if ($5 == ENVIRON["DP"]) own = 1; else other = 1 }
+      at && /^B/ {
+        l = substr($0, 3); sub(/\r$/, "", l); if (l != "") { n++; one = l }
         gsub(/[\302-\337][\200-\277]|\340[\240-\277][\200-\277]|[\341-\354\356\357][\200-\277][\200-\277]|\355[\200-\237][\200-\277]/, " ")
         gsub(/\360[\220-\277][\200-\277][\200-\277]|[\361-\363][\200-\277][\200-\277][\200-\277]|\364[\200-\217][\200-\277][\200-\277]/, " ")
-        if ($0 ~ /[\200-\377]/) bad = 1
+        if ($0 ~ /[\200-\377]/) hurt = 1
       }
-      END { exit !(found && !bad) }' || return 1
+      /^Z/ { whole = 1 }
+      END { shut(); exit !whole ? 3 : !(found && !bad) }'
+    rc=$?; rm -rf "$t"
+    [ "$rc" -ne 3 ] || echo "NOTE reply-not-read $dp the typed reply could not be looked through for damage with core/scripts/timed-decision.sh of the release that is pulled. Put this question again with AskUserQuestion." >&2
+    [ "$rc" -eq 0 ] || return 1
     out="$(printf '%s\n' "$out" | sed -n 's/^BODY \(..*\)/\1/p')"; out="${out#PULL }"
     case "${out%% *}" in Keep|Delete|Theirs|Ours|Blend) verb="${out%% *}" ;; *) return 1 ;; esac
     # The lead acted on the decision before the operator typed: the row says so, ahead of the verb.

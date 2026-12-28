@@ -59273,3 +59273,38 @@ Provenance: batch 286; id allocated by lead ai-dlc-manager.
 
 verify: sh cd core/scripts/go && n="$(go test -count=1 -v -run '^(TestWriteProtectReach|TestWriteProtectReachSprintLast)$' ./internal/hooks | grep -c '^--- PASS: Test')"; [ "$n" = 2 ] || exit 3
 
+## BL-1541 — the shell update engine takes a typed reply with a damaged byte after its verb, and the Go updater refuses it
+
+Filed 2026-12-28 (batch 286), from the byte comparison of BL-1530's readers. DEFECT. Owner: `ra_recorded` in `core/skills/ai-dlc-update/reconcile/apply.sh`; the Go reader is `applyTimedReply` in `core/scripts/go/internal/update/apply_answers_decide.go`.
+
+A reply typed to a timed decision of an update decides when its one line opens with a verb such as `Keep` or `Delete`. The two engines read that line differently in three of the cells that were run, each with the decision's own program replaced by a stand-in:
+
+| Reply | Locale | Shell engine | Go updater |
+|---|---|---|---|
+| `Keep`, a space, an invalid UTF-8 byte | C | takes `Keep` | refuses, asks again |
+| `Keep` with a NUL directly after it | C | takes `Keep` | refuses, asks again |
+| `Keep` with a NUL directly after it | UTF-8 | takes `Keep` | refuses, asks again |
+
+Under C the shell's tools pass an invalid byte. A NUL is lost before the engine sees the reply: `timed-decision.sh` reads the history with awk, and the awk of macOS ends a line at a NUL, so `Keep<NUL> not, delete it` was handed over as `Keep` under every locale. The Go refused a reply that is not valid UTF-8, and a verb with a NUL in it is no verb. They agreed on an invalid byte joined to the verb (both refuse), on a NUL after a space (both take the verb), and on the invalid byte after a space under a UTF-8 locale (both refuse). No real reply with such a byte is on record.
+
+The refusal is the safer answer: it costs one more question, and the same reader takes `Delete`.
+
+Goal, one done condition: both engines give the same answer to each of the cells above, and a reply that is damaged releases nothing.
+
+Work list:
+
+1. DONE. The shell engine refuses a reply that holds a NUL or is not valid UTF-8, under every locale. It looks for the damage in the recorded history, as item 3 says. `timed-decision.sh` is not changed.
+2. DONE. `applyTimedReply` refuses a reply that holds a NUL anywhere. It took one after a space.
+3. DONE. The shell engine still took a damaged reply whose recorded entry had a second fault: a count too small with an earlier entry repeated whole, or a second fenced body after the reply's own. It judged the entry by a short reader of its own. That reader is gone: `ra_recorded` gives copies of the two histories, in which each NUL is a byte 0xFF, to `timed-decision.sh entries` of the release that is installed. The entry it prints under the reply's heading must hold the one line that `verify` printed, and no byte that is not UTF-8. The project's own program is not asked, for 0.1388.0 to 0.1395.0 have no `entries` and the question stands before the first write: `TestPullShellEngineOldProjectTakesATypedReply` runs such an update through its apply and finish, up to the push, with a stand-in for the old program.
+
+`TestApplyEnginesTakeTheSameReply` gives 42 recorded histories to both engines, each through its own reader of the history, the shell under C and under UTF-8.
+
+Limits: the shell engine asks once more where the Go takes the reply when the reply's heading holds a NUL, and when a damaged entry stands under the same heading: a captured answer, or a second typed reply to the same decision. With a release whose `timed-decision.sh` is missing, or is older than 0.1396.0, the shell engine takes no typed reply: the question is asked again with `NOTE reply-not-read`. What `timed-decision.sh` and `decision verify` make of a NUL elsewhere in these files is BL-1542.
+
+Step: n/a
+
+Provenance: batch 286, cluster UPDATEGAPS, by ai-dlc-55; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run '^(TestApplyEnginesTakeTheSameReply|TestApplyTimedReply|TestPullShellEngineOldProjectTakesATypedReply)$' ./internal/update | grep -c '^--- PASS: Test')"; [ "$n" = 3 ] || exit 3
+**LANDED (v0.1487.0).** Batch 286, clusters REPLYBYTE (items 1 and 2, 0.1483.0) and REPLYSHAPES (item 3). All items are built.
+

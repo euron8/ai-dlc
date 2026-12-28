@@ -79,7 +79,8 @@ or a reviewer names both files and tells the hand to Read them whole first.
    values and returns values.
 4. Each verb a package registers has a row in the package's `replaced_*.go`, saying which form of which script
    it replaces.
-5. The commit that is reviewed is clean under `gofmt -l`, `go vet ./...` and `go test -count=1 ./...`.
+5. The commit that is reviewed is clean under `gofmt -l`, `go vet ./...` and the tests that `CLAUDE.md`, "Build
+   process", builder step 5 names.
 
 ## 5. Tests
 
@@ -161,7 +162,7 @@ tests, and is no catalogue of what a script still in use lets through.
 3. A hand's script that runs git or writes a file stops unless its working directory is the hand's own worktree or
    under the session's scratchpad, and stops when a library it loads is missing.
 4. A session runs at most three hands at once. Tests run as `go test -p 2`: on the changed packages while building,
-   and on the whole module once, before READY. Package update whole is two packages, `./internal/update` and
+   and as `CLAUDE.md`, "Build process", builder step 5 states before READY. Package update whole is two packages, `./internal/update` and
    `./internal/update/half`, with `-count=1`: the first, run alone, leaves out the tests that the second runs. A session and
    its hands together run one `go test` command, mutant
    or comparison program at a time.
@@ -189,7 +190,7 @@ tests, and is no catalogue of what a script still in use lets through.
 ## 9. READY
 
 A unit is one commit on its base. The READY message carries the sha, the text of the commit body, the CHANGELOG
-block and the backlog entry, the result of the whole-module run, the reviewer's verdict on the final tip, a
+block and the backlog entry, the result of builder step 5's test run, the reviewer's verdict on the final tip, a
 statement for each hand that it touched nothing outside the tree, and one line for each of sections 1 to 8 saying
 that it was checked and naming any exception.
 
