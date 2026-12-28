@@ -89,6 +89,25 @@ if [ "$up" != / ]; then
   exit 1
 fi
 
+# A project below its repository's top is refused, as `pullAtTop` of the update refuses it: git looks for
+# core.hooksPath from the repository's top, so the push gate installed here would never run, and an update cannot
+# commit there. Git's own prefix is asked, and it is empty at a top. When git fails, the project is in no repository,
+# and passes, only if nothing from it upward holds a `.git` (the rule of `ignoreWorkTree`).
+if ! ai_dlc_below="$(git -C "$PROJECT_ROOT" rev-parse --show-prefix 2>/dev/null)"; then
+  up="$PROJECT_PHYS"
+  while ! [ -e "$up/.git" ] && ! [ -L "$up/.git" ] && [ "$up" != / ]; do up="$(dirname "$up")"; done
+  if [ -e "$up/.git" ] || [ -L "$up/.git" ]; then
+    echo "Error: git cannot read the repository at $up, so install.sh cannot tell whether the project is at its top:"
+    git -C "$PROJECT_ROOT" rev-parse --show-prefix 2>&1 || :
+    echo "Put that right and run install.sh again. Nothing was written to $PROJECT_ROOT."
+    exit 1
+  fi
+fi
+if [ -n "$ai_dlc_below" ]; then
+  echo "Error: the project is the directory $ai_dlc_below of a larger repository, and AI/DLC works only in a project at its repository's top. Make the project a repository of its own, or install at the top of this one. Nothing was written to $PROJECT_ROOT."
+  exit 1
+fi
+
 # Go, checked before anything is written. `ai-dlc` and `ai-dlc-update` do part of the install below, and both are
 # built from this distribution's source on first use. Asking each for its verbs finds Go, holds its version against
 # go.mod and builds the program, so no version is restated here; the launcher prints the reason when one cannot run.

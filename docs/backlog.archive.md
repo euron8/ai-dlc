@@ -58421,3 +58421,38 @@ Provenance: batch 286; id allocated by lead ai-dlc-manager.
 
 verify: sh cd core/scripts/go && n="$(go test -count=1 -v -run '^(TestProtectedStoriesPlace|TestWriteProtectStoriesPlace)$' ./internal/record ./internal/hooks | grep -c '^--- PASS: Test')"; [ "$n" = 2 ] || exit 3
 
+## BL-1512 — a project whose ignore rules hide files of the Go tree commits programs that cannot be built, and nothing says so
+
+**LANDED (v0.1478.0).** Batch 286. Items 1 to 5, cluster TXTIGNORE, shipped in 0.1476.0; BL-1528, cluster BELOWTOP, closes item 6.
+
+Filed 2026-12-28 (batch 286). DEFECT. Push candidate: PC-S327-CONSUMER-TXT-IGNORE-RULE-HIDES-GO-EMBEDS.
+
+Goal, one done condition: an install or an update never leaves a commit that holds the Go tree in part without saying so and printing the command that mends it.
+
+How it came about: the installed tree holds files that the programs embed, and test data, under names that a project's rule such as `*.txt` or `testdata/` hides. `git add -A` passes them over, every check reads the disk, and a clone cannot build. The installer's `ignore check` looked at the files that are made once, and not at the tree. The Go `pull deliver` saw the gap, printed a note, and committed and pushed all the same.
+
+Baseline, run on 0.1475.0 in a scratch project with `*.txt` ignored: 310 of the tree's 2730 files left out of the commit, no word of it, and the clone answers that `ai-dlc` cannot be built.
+
+Work list:
+
+1. BUILT. The tree ships an ignore file of its own, `core/scripts/go/.gitignore`, that takes every file of the tree back in and leaves out only what an editor or the system drops there.
+2. BUILT. `ai-dlc-update ignore check`, which the installer runs, prints one warning for the tree when git still ignores files of it, with their count and the command. That is so where a rule hides a directory above the tree, which no file inside it can undo.
+3. BUILT. `pull deliver` refuses, before it commits, a commit that would hold the tree in part or hold a file in it that is new and not the release's. It looks at the tree on disk first, by any base it is given: with another base than the release the project came from it used to look only at files the release takes away, and committed a tree with a file gone. It then judges the commit itself, for the disk can change while it asks for the pull request. The commands it prints put missing files back from the release, and reach files that git was told not to look at, and a sparse checkout. A commit that holds none of the tree is not refused: a project may keep the tree out on purpose.
+4. BUILT. A file of the tree that was ignored when the update began is the update's, so a project that committed the tree with files missing is whole after its next update. A clone of that project does not have the files on disk: there the apply refuses (`go-tree-conflict`), as it did, and now prints the command that puts them back, after which the update goes on. The self-update's refusal prints it too.
+5. BUILT. The kept shell engine's `pull.sh deliver` refuses a part of the tree too, and takes a file that was ignored when the update began when it has the release's content. Its commands write the files that are not on disk from the release and stage exactly the files that are missing; a user's own text at such a name is listed to be moved away first. A project older than 0.1475.0 that puts off the update of the tool runs its own `pull.sh apply`, which writes this release's engine over the installed one, so the finish and the deliver after it are this release's.
+6. CLOSED by BL-1528. In a project below the top of its repository the Go `pull deliver` judged the tree on disk, and not the commit it made. No `pull` verb of the Go program runs in such a project any more: each refuses before its first write (`TestPullAtTop`).
+
+Result: `TestUpdateOfAHiddenGoTree` takes a project through apply, finish and deliver under no rule, a rule by extension, the same in a clone of the project, one by a directory's name in the tree, and one for a directory above it with a part of the tree committed and with none; `TestIgnoreCheckOfTheGoTree` does the same for the installer's question. Each printed command is typed.
+
+`TestDeliverOfAGoTreeThatChanged` takes a project through apply, finish and a deliver that names another base, with the tree as shipped, with a file of it gone and with a file of the user's in it, before deliver and while it runs, and on to a whole commit by what the refusals print.
+
+`TestShellDeliverOfAHiddenGoTree` starts the kept `pull.sh deliver` under a rule by extension, with files of the tree not on disk, with the user's own text at a name of the release, in a sparse checkout, under one for a directory above the tree with a part of it committed and with none, and under no rule. It sets up by hand the state that an older engine's apply leaves; no whole update from a release before 0.1475.0 was run. Before the change that deliver committed 2422 of 2732 files under `*.txt` and said nothing.
+
+Not covered: a project whose `scripts/ai-dlc` is a link into a directory that git ignores. There neither the installer nor deliver sees the gap. The shell engine refuses for files that the commit lacks, and not for one of the tree that the project already tracks and the commit holds in another version; the Go refuses for both where the disk has the release's.
+
+Step: n/a
+
+Provenance: batch 286, cluster TXTIGNORE, by ai-dlc-bb; id allocated by lead ai-dlc-manager.
+
+verify: sh d="$(mktemp -d)" || exit 9; git init -q "$d" || exit 9; mkdir -p "$d/go/a"; echo '*.txt' > "$d/.gitignore"; : > "$d/go/a/x.txt"; git -C "$d" check-ignore -q go/a/x.txt || exit 9; cp core/scripts/go/.gitignore "$d/go/" || exit 1; git -C "$d" check-ignore -q go/a/x.txt; [ $? -eq 1 ]
+

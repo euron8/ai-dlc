@@ -2,6 +2,7 @@ package update
 
 import (
 	"fmt"
+	"strings"
 
 	"ai-dlc/internal/base"
 )
@@ -51,7 +52,7 @@ func pullLock(w base.World, gitDir string) error {
 }
 
 // pullProject opens the project and finds its git directory. A caller whose GIT_DIR names
-// another repository is refused (OwnGit).
+// another repository is refused (OwnGit), and so is a project below its repository's top (pullAtTop).
 func pullProject(w base.World) (Proj, string, error) {
 	p, err := ProjOpen(w, w.Root)
 	if err != nil {
@@ -61,7 +62,26 @@ func pullProject(w base.World) (Proj, string, error) {
 	if err != nil {
 		return Proj{}, "", err
 	}
+	if err := pullAtTop(p); err != nil {
+		return Proj{}, "", err
+	}
 	return p, gitDir, nil
+}
+
+// pullAtTop refuses a project that is a directory of a larger repository. git names the files of its status and of a
+// commit from the repository's top, and a pull names them from the project's root: a deliver there committed the loss
+// of the stamp and nothing of the update. Git's own prefix is asked, as selfupOpen asks it, and no two paths are
+// compared: it is empty at the top of a linked worktree and of a submodule, and through a symlink.
+func pullAtTop(p Proj) error {
+	out := p.Git(nil, "rev-parse", "--show-prefix")
+	if out.Err != nil || out.Exit != 0 {
+		return pullGitFailed("rev-parse --show-prefix", out)
+	}
+	at := strings.TrimSuffix(string(out.Stdout), "\n")
+	if at == "" {
+		return nil
+	}
+	return fmt.Errorf("the project is the directory %s of a larger repository, and an update works only in a project at its repository's top. Make the project a repository of its own, or install AI/DLC at the top of this one, and then start the update there from its first step. This step wrote nothing; what an earlier apply wrote is still in the working tree, not committed, usually on an `ai-dlc-update/` branch", base.ShownName(at))
 }
 
 // pullBegin opens the project and makes the step's directory. lock: the step writes, and holds the pull's lock.

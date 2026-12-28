@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1478.0] - 2026-12-28
+
+### An update and an install refuse a project that is not at its repository's top (BL-1528, PARTIAL)
+
+- For a project in a directory of a larger repository: until now `pull apply`, `finish` and `deliver` all ended without an error, and the pull request held only the removal of `.claude/.ai-dlc-version`. Every step of a pull now refuses before it writes anything and says what to do. If you have such a pull request open, do not merge it.
+- `scripts/install.sh` refuses the same project before its first write. There git looks for the installed push gate at the repository's top and does not find it, so pushes went through unchecked. It also refuses when git cannot read the repository that the project is in, and prints what git said.
+- If you are in such a project now, this update's own `pull apply` still runs the old program. Its `finish` then refuses, and the files that the apply wrote stay in the working tree, not committed.
+- What to do: make the project a repository of its own, or install AI/DLC at the top of the larger one. Updating a project below the top is not built.
+- Not built, and why the entry is PARTIAL: `scripts/bootstrap-update-skill.sh` still writes the update skill and the Go source into such a project; the update then refuses there.
+
 ## [0.1477.0] - 2026-12-28
 
 ### A reply typed to a timed decision counts at once, and `proceed` no longer spends a decision that `verify` refuses (BL-1513, BL-1514)
