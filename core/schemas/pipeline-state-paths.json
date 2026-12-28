@@ -361,6 +361,48 @@
       "reason": "The directory that serializes snapshot writers, holding the pid of its holder; removed when the program exits, and a later run breaks one whose holder is dead."
     },
     {
+      "name": ".pipeline-paused.flag.lock",
+      "transient": true,
+      "producer": "core/scripts/go/internal/record/handoff_paths.go",
+      "ignore": "_bmad-output/.pipeline-paused.flag.lock/",
+      "reason": "The directory that lets one writer at a time set or clear the pause flag, holding the pid of its holder; removed when the writer is done, and a later writer breaks one whose holder is dead."
+    },
+    {
+      "name": ".pipeline-continuation-log.md.lock",
+      "transient": true,
+      "producer": "core/scripts/go/internal/record/history.go",
+      "ignore": "_bmad-output/.pipeline-continuation-log.md.lock/",
+      "reason": "The directory that lets one writer at a time create the continuation log with its header, holding the pid of its holder; removed when the writer is done, and a later writer breaks one whose holder is dead."
+    },
+    {
+      "name": ".operator-requests-history.md.lock",
+      "transient": true,
+      "producer": "core/scripts/go/internal/record/history.go",
+      "ignore": "_bmad-output/.operator-requests-history.md.lock/",
+      "reason": "The directory that lets one writer at a time create the file of operator requests with its header, holding the pid of its holder; removed when the writer is done, and a later writer breaks one whose holder is dead."
+    },
+    {
+      "name": ".operator-answers-history.md.lock",
+      "transient": true,
+      "producer": "core/scripts/go/internal/record/history.go",
+      "ignore": "_bmad-output/.operator-answers-history.md.lock/",
+      "reason": "The directory that lets one writer at a time create the file of operator answers with its header, holding the pid of its holder; removed when the writer is done, and a later writer breaks one whose holder is dead."
+    },
+    {
+      "name": ".ai-dlc-context-nonce.lock",
+      "transient": true,
+      "producer": "core/scripts/go/internal/record/provenance.go",
+      "ignore": "_bmad-output/.ai-dlc-context-nonce.lock/",
+      "reason": "The directory that lets one writer at a time change the context nonce, holding the pid of its holder; removed when the writer is done, and a later writer breaks one whose holder is dead."
+    },
+    {
+      "name": "context-mode-protection-log.md.lock",
+      "transient": true,
+      "producer": "core/scripts/go/internal/hooks/write_protect.go",
+      "ignore": "_bmad-output/context-mode-protection-log.md.lock/",
+      "reason": "The directory that lets one writer at a time create the protection log with its header, holding the pid of its holder; removed when the writer is done, and a later writer breaks one whose holder is dead."
+    },
+    {
       "name": "ai-dlc-update",
       "transient": false,
       "producer": "core/hooks/ai-dlc-acknowledge.sh",
@@ -377,6 +419,12 @@
       "transient": false,
       "producer": "core/scripts/validate-mandatory-rules.sh",
       "reason": "The consumer's audit anchor declarations."
+    },
+    {
+      "name": "audit-anchors-archive.md",
+      "transient": false,
+      "producer": "core/scripts/go/internal/state/retro_anchor.go",
+      "reason": "The audit anchor entries that the retro moved out of audit-anchors.md, which keeps the newest three. Committed, and never deleted."
     },
     {
       "name": "compaction-log.md",
@@ -476,6 +524,12 @@
       "transient": false,
       "producer": "core/hooks/ai-dlc-acknowledge.sh",
       "reason": "Every continuation event. The log this program's stall analysis was measured over."
+    },
+    {
+      "name": "pipeline-history",
+      "transient": false,
+      "producer": "core/scripts/go/internal/record/snapshot_names.go",
+      "reason": "The snapshot archive, pipeline-history/pipeline-snapshot-archive.md: entries rotated out of pipeline-snapshot-history.md. Committed, and never deleted."
     },
     {
       "name": "pipeline-snapshot-history.md",

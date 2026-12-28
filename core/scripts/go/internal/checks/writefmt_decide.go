@@ -15,6 +15,8 @@ type writefmtRow struct{ Name, In, Anchor string }
 // writefmtRows is every declared format. None names a shell file: such a file goes, and its format stays.
 var writefmtRows = []writefmtRow{
 	{"audit-anchors.md", "core/schemas/audit-anchors.json", "audit-anchors-schema"},
+	{"audit-anchors-archive.md", "core/schemas/audit-anchors.json", "audit-anchors-schema"},
+	{"pipeline-history", "core/scripts/go/internal/record/snapshot_rotate_decide.go", "<!-- rotated from %s: %d lines, %d entries -->"},
 	{"gate-adjudication", "core/schemas/gate-adjudication-verdict.json", "GATE_ADJUDICATION_VERDICT v1"},
 	{"ai-dlc-update", "core/schemas/layer-adjudication-register.json", "subject_digest"},
 	{"ai-dlc-update", "core/scripts/go/internal/record/ledger_entry.go", "func LedgerLines("},
