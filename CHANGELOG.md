@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1484.0] - 2026-12-28
+
+### A command can no longer reach a protected file by name after going to its directory (BL-1536, in part)
+
+- A `ctx_batch` command that names a protected file after a `cd`, a `pushd` or a `-C`, or through a variable that it sets, is now refused as the whole path is: `cd docs && cat escalations/pending.md`, `cd _bmad-output && cat pipeline-snapshot.md`, `cd .claude && cat team-roles/pm.md`. Stories were refused so since 0.1482.0. The refusal names the file from the project root; read it with the Read tool.
+- Newly refused too, because any use of the name counts, as it does for the whole path: `cd docs && git add coding-conventions.md`. Where your own list protects every name in a directory (`docs/spec/*`), a word there that looks like a file name counts as one, also in an option: `cd docs/spec && git log --since=2.days`. Run it from outside the directory (`git log --since=2.days`), or write the value without a dot (`--since=yesterday`). No recorded command does this.
+- Let through as before: going to a directory that holds such a file, listing it (`cd docs && ls`, `cd .claude && ls skills`), a pattern there, also where it reads a protected file (`cd docs && ls *.md`, `cd docs/escalations && cat *.md`: open in BL-1536), and the name in a commit message, a script or a note that the command writes.
+- BL-1529 is closed. The rarer spellings that still reach a story are accepted limits, listed there with what would reopen each.
+
 ## [0.1483.0] - 2026-12-28
 
 ### A step of an update opens the project once before it writes, but for `pull gate` (BL-1526)

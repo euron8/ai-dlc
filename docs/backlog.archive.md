@@ -59219,3 +59219,57 @@ Provenance: batch 286, found by ai-dlc-2c and ai-dlc-5a, filed by ai-dlc-manager
 
 verify: sh out="$(cd core/scripts/go && go test -count=1 -v -run '^(TestBacklogConfigHeld|TestBacklogScoreBranchMadeMeanwhile|TestBacklogScoreCallerTouched)$' ./internal/release 2>&1)" || exit 1; [ "$(printf '%s\n' "$out" | grep -c '^--- PASS: TestBacklog')" = 3 ]
 
+## BL-1529 — a command reaches a protected story after a `cd`, or with a pattern for the stories directory's name
+
+Filed 2026-12-28 (batch 286), from the review of BL-1524. DEFECT. Owner: `core/scripts/go/internal/hooks/write_protect_stories_decide.go`, `core/scripts/go/internal/record/stories_reach_decide.go`.
+
+Goal, one done condition: a story path WRITTEN in a `ctx_batch` command is refused in any of these spellings, for the shipped place and for a declared one: after `cd` or `pushd`; with a wildcard, a quote, a brace list or a variable that the command itself sets in any step; with a bare star for the file; with a directory given by `-C`.
+
+Work list:
+
+1. BUILT. A second look at each command in which the first found nothing, for stories alone. It reads the command with the hooks' shell reader, follows `cd`, `pushd`, `popd` and `-C` from the project root, and judges each word from the directory the command is in by then. A `cd` that may not have happened (`x || cd dir`, one under `then` or anywhere else in an `if`, a loop, an arm of a `case`, the body of a function or a `{ }` behind `&&`, `||` or `|`) counts both directories. What a subshell or `sh -c` does to its directory ends with it.
+2. BUILT. A path whose steps are patterns is compared step by step with the place of the stories, at the same depth from the project root. A step counts when it can be the name that the place has there.
+3. BUILT. The shell reader gives the list of a `for` (`FrameShellCmd.Fors`), so a loop's variable has its values, and how many branches are open around a command (`FrameShellSeg.Branches`).
+
+Baseline: `cd _bmad-output/planning-artifacts/s3 && cat stories/a.md` and `cat _bmad-output/planning-artifacts/s3/*/a.md` were allowed.
+
+Result: both are refused, and so are the spellings of the goal but for those that Limits names. One table of 178 commands, 95 that reach a story and 83 near ones that do not, is judged for the shipped place, with and without the schema, and for `work/plan/s{sprint}/cards`; 26 more commands are judged for other places, most of them ones whose last directory names the sprint. The release before this one refuses none of the commands that must be let through.
+
+What it newly refuses, measured: of 26,703 commands from the records of this repository's own sessions, the release before refused 1,712 and this one 1,717, those among them. Each of the five writes `stories/<name>.md` after a `cd`; four name it only in the text of a script or a note that they write.
+
+Cost, the judgement of one command inside the process, the release before against this one. Each is the best of three or five on a computer with other work on it; for the release before, the lowest of the runs taken, for this one the last run:
+
+- 28 bytes: 0.03 ms against 0.07 ms.
+- 200 KB of JSON text: 41 ms against 49 ms; with blanks in it 40 ms against 63 ms.
+- 190 KB of loops over variables: 38 ms against 199 ms.
+- 196 KB of short lines with 3,500 `cd` in them: 33 ms against 206 ms.
+- Made to be slow, 100 KB of words with 64 readings each after 16 `cd` that may not have happened: 20 ms against 289 ms, and 670 KB of such words 0.14 s against 0.74 s, the highest of the 19 shapes timed. Both are refused as not read: a bound of 50,000 judged paths ends them.
+
+Limits. These are allowed and stay so, each for the reason given:
+
+- A variable that the command never sets, as the directory of a `cd` or at the front of a path (`cd $X && cat a.md`), and one that it reads from a file, a pipe or a loop's input (`read D < f`): its value is in no text that the hook is given. In a step below the place's own directories it counts as a pattern.
+- A directory whose value only running the command gives: `D=$(echo dir); cat $D/a.md`, a format of `printf -v` with more than `%s` in it (`printf -v D '%s/x' dir`), the words after `set --` (`set -- dir; cd $1`), an `eval` of words without quotes (`eval cd dir`), and `read` in a loop (`while read d; do cat $d/a.md; done <<< dir`).
+- `find` with `-exec`, and `xargs` (`find dir -exec cat {} +`, `ls dir | xargs cat`): the names come from what a program prints.
+- `grep -r` or another program given a directory (`grep -r x dir`): naming the directory is an ordinary listing, and what the program opens in it is its own affair.
+- Another letter case of a directory's name (`cat _bmad-output/planning-artifacts/s3/STORIES/a.md`): a path written whole is let through in that spelling too, before this release and in it, so it is no matter of this entry.
+- Code in `ctx_execute` (`open("dir/a.md")`): a path in free code is let through on purpose, with a test that holds it.
+- A pattern for a directory named `stories` outside the place of the stories (`x/*/a.md`): refusing it would refuse `src/*/README.md`.
+- `**` as the first step of a path (`**/*.md`): refusing it would refuse every search of the project's documents.
+
+Accepted as limits by the operator's decision of 2026-12-28 (items 4 to 9 of this entry in 0.1482.0). Each is let through. The counts are a text search for the shape in the 26,703 recorded commands of this repository's own sessions, whatever file the command touched; one recorded command of a pipeline that reads a story in the shape reopens it.
+
+- The directory in a packed option, or in the option of a program that is not `git`, `make`, `tar` or `env`: `tar cfC x.tar dir a.md`, `make -j4C dir`, `pnpm -C dir exec cat a.md`, `sudo -D dir cat a.md`. Seen 0 times.
+- A `cd` away that ran apart, or not at all, is taken to have happened. `cd dir; grep -q x f && cd /tmp; cat a.md`: seen 25 times, none with a stories path. `cd dir; { cd /tmp; ls; } | wc -l; cat a.md`: 7 times, one with a stories path. `cd dir; function f { cd /tmp; }; cat a.md`: 0.
+- A path that stands before the `cd` in the text and is read after it: `f() { cat a.md; }; cd dir; f`, `for i in 1 2; do cat a.md; cd dir; done`. Seen at most 33 times, one with a stories path; the search counts harmless ones too.
+- A pattern that is not the shell's plain one. In quotes for a program that expands it, `git grep x -- 'dir/*/a.md'`: 5 times. Extended, `cat _bmad-output/planning-artifacts/s3/@(stories|x)/a.md`: at most 51, mostly text that only looks like one. `**` as the last step, `cat _bmad-output/planning-artifacts/s3/**`: 2. None with a stories path. A bare star in a quoted text or a heredoc, `eval "cd dir && cat *"`: 0. A file whose own name holds one of `*?[`, in quotes, belongs here.
+- A declared place with a pattern's own characters in a directory's name (`cd a[b] && cat s3/c/a.md` for `a[b]/s{sprint}/c`), or with a dot in its last step (`w/s3/v1.2`) as one of more than 60 values of a loop; and a command that may be in more than 64 directories and writes the first directory of the place by a pattern (`../_bmad*/planning-artifacts/s3/st*/a.md`), or a part of a path past the 64th value of a variable (`plan/s3/cards` after `cd work`). Not searched for. A project that declares such a place reopens it.
+- A directory reached by another means of the shell: `alias c=cd; c dir; cat a.md` (0 times), `CDPATH=dir; cd stories; cat a.md` (2), `ln -s dir x; cat x/a.md` (7), `trap 'cat a.md' EXIT; cd dir` (0), none with a stories path; and `cd dir && cd /nowhere && true; cat a.md`, where the second `cd` fails, which no search of the text can count.
+
+Step: n/a
+
+Provenance: batch 286; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1484.0).** Batch 286, cluster PROTREACH. Items 1 to 3 were built in 0.1482.0; what is left over is under Limits, by the operator's decision.
+
+verify: sh cd core/scripts/go && n="$(go test -count=1 -v -run '^(TestWriteProtectReach|TestWriteProtectReachSprintLast)$' ./internal/hooks | grep -c '^--- PASS: Test')"; [ "$n" = 2 ] || exit 3
+
