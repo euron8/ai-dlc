@@ -191,6 +191,49 @@ func TestGitVarsAreDropped(t *testing.T) {
 	}
 }
 
+// TestInstallBelowTheTop: a project that is a directory of a larger repository is refused before the first write, as
+// a first install and as a reinstall; one at a top, a linked worktree's or a symlink's too, is installed.
+func TestInstallBelowTheTop(t *testing.T) {
+	basetest.Beside(t)
+	s := newStepsWorld(t)
+	top := filepath.Join(s.tmp, "larger")
+	below := s.project("larger/it's a sub")
+	s.git(s.tmp, "init", "-q", top)
+	s.git(top, "commit", "-q", "--allow-empty", "-m", "first")
+	refused := func(name string) {
+		t.Helper()
+		before := installListing(t, top)
+		out, rc, calls := s.run(nil, "install.sh", below)
+		if rc != 1 || !strings.Contains(out, "the project is the directory it's a sub/ of a larger repository") || installListing(t, top) != before || !slices.Equal(calls, []string{""}) {
+			t.Errorf("%s: exit %d, changed %v, calls %q\n%s", name, rc, installListing(t, top) != before, calls, out)
+		}
+	}
+	refused("a first install")
+	s.write(filepath.Join(below, ".claude/.ai-dlc-version"), "version: 0.1.0\n")
+	refused("a reinstall")
+
+	// git fails there: what it cannot tell is not taken for a project in no repository.
+	config := stepsText(filepath.Join(top, ".git/config"))
+	s.write(filepath.Join(top, ".git/config"), "[\n")
+	before := installListing(t, top)
+	if out, rc, _ := s.run(nil, "install.sh", below); rc != 1 || !strings.Contains(out, "git cannot read the repository at "+top+",") || !strings.Contains(out, "bad config") || installListing(t, top) != before {
+		t.Errorf("a damaged repository: exit %d, changed %v\n%s", rc, installListing(t, top) != before, out)
+	}
+	s.write(filepath.Join(top, ".git/config"), config)
+
+	tree, link := filepath.Join(s.tmp, "tree"), filepath.Join(s.tmp, "link")
+	s.git(top, "worktree", "add", "-q", "--detach", tree)
+	s.mkdir(filepath.Join(tree, "_bmad"))
+	if err := os.Symlink(tree, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{tree, link} {
+		if out, rc, _ := s.run(nil, "install.sh", p); rc != 0 || !stepsHas(filepath.Join(p, ".claude/.ai-dlc-version")) {
+			t.Errorf("%s: exit %d\n%s", p, rc, out)
+		}
+	}
+}
+
 // TestInstallSteps: what the installer and the uninstaller do on each answer of the verbs they call, and what a
 // reinstall keeps, archives and removes.
 func TestInstallSteps(t *testing.T) {
