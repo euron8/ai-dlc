@@ -45,18 +45,19 @@ type routeKit struct {
 	live, archive string
 	exit          int
 	answer        string
+	binds         string // the literal the decision's own text names; "" for any
 }
 
 func routeNew(t *testing.T) *routeKit {
 	t.Helper()
-	x := &routeKit{retroKit: retroNew(t), answer: routeMatch}
+	x := &routeKit{retroKit: retroNew(t), answer: routeMatch, binds: "ROUTE retro S7"}
 	rel := func(p string) string { return strings.TrimPrefix(p, x.w.Root+"/") }
 	paths := record.DecPendingPaths(x.w)
 	x.live, x.archive = rel(paths[0]), rel(paths[1])
 	basetest.Stub(t, record.DecSteeringVerb, func(_ base.World, args []string) base.Result {
-		// The check finds a release only for the route the decision's own text names.
+		// The check finds a release only for what the decision's own text names.
 		for i, a := range args {
-			if a == "--binds-badged" && args[i+1] != "ROUTE retro S7" {
+			if a == "--binds-badged" && x.binds != "" && args[i+1] != x.binds {
 				return base.Result{Exit: 1, Values: map[string]string{"answer": "NOMATCH-UNBOUND x"}}
 			}
 		}

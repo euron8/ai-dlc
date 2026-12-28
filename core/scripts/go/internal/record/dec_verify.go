@@ -481,19 +481,29 @@ func (r *decRun) answeredBy(rep decReply) decAnswer {
 	return a
 }
 
-// before: the operator answered this decision before the act (or at any time, with no act). The newest reply is given.
-func (r *decRun) before(act string) (decAnswer, bool) {
-	if len(decHistory(r.hists, r.id, "", act, true)) == 1 {
-		if got := decHistory(r.hists, r.id, "", "", true); len(got) == 1 {
-			return r.answeredBy(got[0]), true
-		}
+// before: the operator answered this decision before the act (or at any time, with no act). The reply given is answeredIn's.
+func (r *decRun) before(act string) (decAnswer, bool) { return r.answeredIn("", act) }
+
+// answeredIn: a reply dated from `from` up to `to` answers the decision, and the newest reply of all is given. Where the
+// one in that span was found only with its NULs dropped, it is given itself, with no words: it holds the decision, and
+// does not make the words of a later reply the answer.
+func (r *decRun) answeredIn(from, to string) (decAnswer, bool) {
+	in := decHistory(r.hists, r.id, from, to, true)
+	if len(in) != 1 {
+		return decAnswer{}, false
+	}
+	if in[0].nulless {
+		return r.answeredBy(in[0]), true
+	}
+	if got := decHistory(r.hists, r.id, from, "", true); len(got) == 1 {
+		return r.answeredBy(got[0]), true
 	}
 	return decAnswer{}, false
 }
 
 // early: the steering check refused on a time, before it looked at what the operator said. A reply recorded for this
 // decision after its block and before any act of the lead's makes it answered, whatever the time, and the newest reply is
-// the one that is given: the operator may have changed the first. An act that came before every reply was taken without
+// the one that is given: the operator may have changed the first. answeredIn states the one exception. An act that came before every reply was taken without
 // the operator's word: the refusal stands, and names the reply.
 func (r *decRun) early() (decAnswer, bool) {
 	if !strings.HasPrefix(r.l1, "NOMATCH-EARLY") && !strings.HasPrefix(r.l1, "NOMATCH-ACTED-EARLY") {
@@ -510,9 +520,9 @@ func (r *decRun) early() (decAnswer, bool) {
 			}
 			until = act
 		}
-		if shown != "" && len(decHistory(r.hists, r.id, shown, until, true)) == 1 {
-			if got := decHistory(r.hists, r.id, shown, "", true); len(got) == 1 {
-				return r.answeredBy(got[0]), true
+		if shown != "" {
+			if a, ok := r.answeredIn(shown, until); ok {
+				return a, true
 			}
 		}
 		again = shown

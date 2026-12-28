@@ -39,7 +39,8 @@ type decReply struct {
 	Heading string
 	Body    []string
 
-	entry string // the heading and the field lines: answers taken in one prompt share a heading
+	entry   string // the heading and the field lines: answers taken in one prompt share a heading
+	nulless bool   // read with its NULs dropped
 }
 
 // decFirstWord is the first word as the shell program's field split gives it: words end at a blank or a tab only.
@@ -130,19 +131,23 @@ func decHistory(h decHists, id, from, to string, newest bool) []decReply {
 				continue
 			}
 			if t := decCut(decFirstWord(e.Heading), 19); t >= from && (to == "" || t < to) {
-				out = append(out, decReply{Heading: e.Heading, Body: decOwn(e), entry: e.Heading + "\n" + strings.Join(e.Fields, "\n")})
+				out = append(out, decReply{Heading: e.Heading, Body: decOwn(e), entry: e.Heading + "\n" + strings.Join(e.Fields, "\n"), nulless: e.nulless})
 			}
 		}
 		return out
 	}
 	out := scan(scan(nil, h.Requests, false), h.Answers, true)
 	has := func(l []decReply, r decReply, words bool) bool {
-		return slices.ContainsFunc(l, func(o decReply) bool { return o.entry == r.entry && (!words || slices.Equal(o.Body, r.Body)) })
+		// Only the reading with the NULs dropped is compared so: the others hold for a copy that differs by a NUL.
+		same := func(a, b string) bool { return a == b || r.nulless && decNulless(a) == b }
+		return slices.ContainsFunc(l, func(o decReply) bool {
+			return same(o.entry, r.entry) && (!words || slices.EqualFunc(o.Body, r.Body, same))
+		})
 	}
 	var held []decReply
 	for _, r := range scan(scan(nil, h.RequestsByBytes, false), h.AnswersByBytes, true) {
 		if !has(out, r, !newest) && !has(held, r, false) {
-			held = append(held, decReply{Heading: r.Heading, entry: r.entry})
+			held = append(held, decReply{Heading: r.Heading, entry: r.entry, nulless: r.nulless})
 		}
 	}
 	if !newest {

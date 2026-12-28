@@ -422,7 +422,7 @@ func DecArm(w base.World, args []string) base.Result {
 	}
 	all := r.entries
 	for _, e := range all {
-		if e.ID == "" || e.Reversed != "" || e.NotTaken != "" {
+		if e.ID == "" || decReversedPlainly(e) || e.NotTaken != "" {
 			continue
 		}
 		ships := a.deploy && e.Ships != ""

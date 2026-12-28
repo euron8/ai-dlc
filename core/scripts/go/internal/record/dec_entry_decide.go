@@ -24,9 +24,9 @@ type DecEntry struct {
 	FiledStep  string
 	ProceedsAt string   // the first Proceeds at line
 	DueLines   []string // every Proceeds at line, in order
-	Reversed   string
-	Proceeded  string // the newest Proceeded line: a proceed that was run again adds one
-	Act        string // the act that cannot be undone, as the line states it
+	Reversed   string   // the first Reversed line, one that a NUL stands before or in its label too
+	Proceeded  string   // the newest Proceeded line: a proceed that was run again adds one
+	Act        string   // the act that cannot be undone, as the line states it
 	Performer  string
 	Reversible string // the undo command; "" also when the line is there with nothing after it
 	ActCheck   string // the newest Act check line
@@ -52,7 +52,10 @@ type DecEntry struct {
 	// overruled by a closed neighbour: see decBlockRead. blockDue is the times it takes from the others.
 	// blockDone: a part of the decision with no window line of its own closed it.
 	blockOpen, blockDone bool
-	blockDue             []string
+
+	reversedPastNUL bool // no Reversed line but one with a NUL there says that it was reversed
+
+	blockDue []string
 }
 
 var (
@@ -76,6 +79,7 @@ const (
 	decDecidedLine = "**Status:** DECIDED_AUTONOMOUSLY"
 	decSourceLine  = "**Decision/Question:** source: recommendation"
 	decSuppresses  = "**Suppresses:**"
+	decReversed    = "**Reversed:**"
 )
 
 func decIsHeader(l string) bool { return strings.HasPrefix(l, "## ") || strings.HasPrefix(l, "### ") }
@@ -208,6 +212,13 @@ func decSeen(l string) string {
 	return seen
 }
 
+// decReversedPlainly: a line read as the shell program reads it says that the entry was reversed. A check that passes over a
+// reversed entry asks this: one reversed past a NUL alone is judged, and refused, like any other.
+func decReversedPlainly(e DecEntry) bool { return e.Reversed != "" && !e.reversedPastNUL }
+
+// decNulless is a line with its NULs dropped. What only this reading finds holds a decision and never releases one.
+func decNulless(l string) string { return strings.ReplaceAll(l, "\x00", "") }
+
 func decEntriesCut(file string, text []byte) []DecEntry {
 	var out []DecEntry
 	var e *DecEntry
@@ -229,6 +240,11 @@ func decEntriesCut(file string, text []byte) []DecEntry {
 		}
 		if strings.HasPrefix(trimmed, decSourceLine) {
 			e.Recommended = true
+		}
+		// A NUL before or in the label must not hide that the decision was reversed.
+		if v := decNulless(whole); !strings.HasPrefix(l, decReversed) && strings.HasPrefix(v, decReversed) {
+			e.reversedPastNUL = e.reversedPastNUL || e.Reversed == ""
+			decKeep(&e.Reversed, decVal(v))
 		}
 		label := func(name string) bool { return strings.HasPrefix(l, "**"+name+":**") }
 		switch {
@@ -253,6 +269,7 @@ func decEntriesCut(file string, text []byte) []DecEntry {
 			decKeep(&e.ProceedsAt, decVal(l))
 			e.DueLines = append(e.DueLines, decVal(trimmed))
 		case label("Reversed"):
+			e.reversedPastNUL = false
 			decKeep(&e.Reversed, decVal(l))
 		case label("Proceeded"):
 			if e.Proceeded = decVal(l); e.Proceeded == "" {
@@ -369,7 +386,7 @@ func DecEntryRoute(entries []DecEntry, to string, sprint string) (DecEntry, bool
 	var hit DecEntry
 	found := false
 	for _, e := range entries {
-		if e.ID == "" || e.Reversed != "" {
+		if e.ID == "" || decReversedPlainly(e) {
 			continue
 		}
 		for _, l := range e.Text {

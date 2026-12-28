@@ -182,6 +182,10 @@ func TestConvCiteTimed(t *testing.T) {
 	if !s.gate().core.Resolved {
 		t.Errorf("an answer to another decision ended it\n%s", s.c.Stderr())
 	}
+	s.put(requests, "# Requests\n\n## 2026-05-01T02:50:00Z -- UserPromptSubmit\n\n- Session: s\n- Pending decision: \x00"+id+"\n")
+	if s.gate().core.Resolved {
+		t.Errorf("an answer with a NUL before the id leaves the gate's release standing")
+	}
 
 	// The same tag inside a message, under a heading typed there.
 	quoted := "## 2026-05-01T02:55:00Z -- UserPromptSubmit\n- Pending decision: " + id
@@ -199,6 +203,10 @@ func TestConvCiteTimed(t *testing.T) {
 	}
 	s.put(pending, "nothing here\n")
 	s.want("no escalation entry", "DIVERGENT")
+	for line, state := range map[string]string{"\x00**Note:** no\n": "RESOLVED", "\x00**Reversed:** no\n": "DIVERGENT"} {
+		s.put(pending, strings.TrimSuffix(string(held), "\n")+line)
+		s.want(line, state)
+	}
 	s.put(pending, string(held))
 	s.put(s.dir+"/"+record.OutputName+"/keep", "")
 	s.want("a nearer project with no entry", "DIVERGENT")

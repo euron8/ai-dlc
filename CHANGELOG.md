@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1485.0] - 2026-12-28
+
+### Fixed — a timed decision no longer goes ahead when a damaged file hides the operator's "stop" (BL-1542, in part)
+
+- **A stray NUL byte does not hide a "stop" or a reversal.** When the operator's recorded reply had a NUL before the decision's id, or the line that reversed the decision started with one, the Go programs did not see it and released the decision. They now read such a line a second time without its NULs. That reading can only hold a decision, never release one.
+- **Whoever asks is covered:** `decision verify`, `proceed`, `pre-act` and `arm`, and through them the checks on waivers, held stories, scope, deploy, routing, the trunk audit, rulings and updates; the convergence check got the same reading. The stop hook, the recovery text, the notifier and the hook that tags your replies take a decision reversed this way for closed.
+- **What you see:** the refusal names the reply by its heading or its time and shows no words. Open `operator-requests-history.md` at that heading and read them there.
+- **An unrelated NUL holds nothing new.** The new reading holds a decision for a NUL only in its own reply or in a Reversed line under its own `## ` heading.
+- **Still open:** `core/scripts/timed-decision.sh` was not changed and still releases on these two damaged inputs.
+
 ## [0.1484.0] - 2026-12-28
 
 ### A command can no longer reach a protected file by name after going to its directory (BL-1536, in part)
