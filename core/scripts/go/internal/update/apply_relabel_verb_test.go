@@ -52,8 +52,8 @@ func TestApplyRelabelArguments(t *testing.T) {
 func TestApplyAdoptNamesAWholeCommand(t *testing.T) {
 	basetest.Beside(t)
 	row := applyAdoptOwed("extensions/it's x.md", applyAdoptPlan{IDs: []string{"40"}}, []string{"story", "sprint"}, nil)
-	_, step, _ := strings.Cut(row.Detail, "Run: ")
-	if want := NextProgram + " " + ApplyAdoptVerb + ` --entry 'extensions/it'\''s x.md' --gate-types story,sprint --write`; step != want {
+	_, step, _ := strings.Cut(row.Detail, "Run ")
+	if want := "`" + NextProgram + " " + ApplyAdoptVerb + ` --entry 'extensions/it'\''s x.md' --gate-types story,sprint --write` + "`"; step != want {
 		t.Fatalf("it names %s\nnot %s", step, want)
 	}
 	if a, bad := applyAdoptParse([]string{"--entry", "extensions/it's x.md", "--gate-types", "story,sprint", "--write"}); bad != "" || !a.Write || len(a.Entries) != 1 {

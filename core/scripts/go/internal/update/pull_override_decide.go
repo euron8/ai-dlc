@@ -204,8 +204,8 @@ type pullOverrideNoted struct {
 func pullOverrideNote(l pullOverrideLine, base3, theirs string) (note string, resolved bool) {
 	p := base.ShownName(l.Path)
 	left := "NOTE deliver-override-uncommitted " + p + " "
-	stamp := NextStep(ApplyReadoptStampVerb, "--theirs", theirs, l.Path, "readopt")
-	record := NextStep(PullRecordVerb, base3, theirs, "--", l.Path)
+	stamp := applyRun(ApplyReadoptStampVerb, "--theirs", theirs, l.Path, "readopt")
+	record := applyRun(PullRecordVerb, base3, theirs, "--", l.Path)
 	switch {
 	case l.Blob != l.Head:
 		edit := "An edit you made before the pull began is left uncommitted; one you made between the first apply and this commit is in it, so read its diff"
@@ -218,12 +218,12 @@ func pullOverrideNote(l pullOverrideLine, base3, theirs string) (note string, re
 	case !l.Changed:
 		return left + "was resolved for this pull, but the file holds no change now, so nothing of it is in this update", false
 	case l.Head == "-":
-		return left + "was not in any commit when the pull began, so nothing of it is in this update; commit it yourself if it belongs (git add -- " + nextQuote(l.Path) + "); deliver --whole does not take it", false
+		return left + "was not in any commit when the pull began, so nothing of it is in this update; commit it yourself if it belongs (`git --literal-pathspecs add -- " + nextQuote(l.Path) + "`); deliver --whole does not take it", false
 	case l.Live == OvrMerged:
 		return left + "was merged for this pull and never stamped, so nothing of it is in this update; stamp it (" + stamp + "), name it (" + record + "), and deliver again; deliver --whole does not take it", false
 	}
-	return left + "has changes the pull cannot tell from an edit of your own, so nothing of it is in this update; review it (git diff -- " + nextQuote(l.Path) +
-		") and commit what belongs in the update yourself, or restore the file, merge and stamp it again (" + NextStep(PullMergeVerb, base3, theirs, l.Path) + ", then " + stamp +
+	return left + "has changes the pull cannot tell from an edit of your own, so nothing of it is in this update; review it (`git --literal-pathspecs diff -- " + nextQuote(l.Path) +
+		"`) and commit what belongs in the update yourself, or restore the file, merge and stamp it again (" + applyRun(PullMergeVerb, base3, theirs, l.Path) + ", then " + stamp +
 		"), name it (" + record + ") and deliver again; deliver --whole does not take it", false
 }
 
@@ -266,7 +266,7 @@ func pullAskedNotes(asks []KeyLedgerRow, same, noted map[string]bool) []string {
 			continue
 		}
 		said[p] = true
-		out = append(out, "NOTE deliver-asked-uncommitted "+base.ShownName(p)+" was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict you answered included; review it (git diff -- "+nextQuote(p)+") and commit what belongs in the update")
+		out = append(out, "NOTE deliver-asked-uncommitted "+base.ShownName(p)+" was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict you answered included; review it (`git --literal-pathspecs diff -- "+nextQuote(p)+"`) and commit what belongs in the update")
 	}
 	return out
 }

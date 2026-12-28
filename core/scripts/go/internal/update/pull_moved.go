@@ -32,7 +32,7 @@ func pullWritesCheck(p Proj, g pullGathered, k pullKept, pair pullPair, form, ag
 	var paths, back []string
 	for _, m := range moved {
 		stop.Rows = append(stop.Rows, pullMovedNote(m))
-		if paths = append(paths, m.Path); gone[m.Path] && m.Now != "-" && m.Now != "?" {
+		if paths = append(paths, m.Path); form != "apply" && gone[m.Path] && m.Now != "-" && m.Now != "?" {
 			back = append(back, m.Path)
 		}
 	}
@@ -48,7 +48,7 @@ func pullWritesCheck(p Proj, g pullGathered, k pullKept, pair pullPair, form, ag
 		case listed[path]:
 			commits = "it as it is on disk"
 		}
-		stop.Told += " " + base.ShownName(path) + " was taken out of git's index and is still on disk: the update commits " + commits + " once the record names it; `git restore --staged -- <path>` puts it back as it was."
+		stop.Told += " " + base.ShownName(path) + " was taken out of git's index and is still on disk: the update commits " + commits + " once the record names it; `git --literal-pathspecs restore --staged -- <path>` puts it back as it was."
 	}
 	return "", stop
 }

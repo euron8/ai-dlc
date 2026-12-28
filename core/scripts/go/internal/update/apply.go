@@ -22,6 +22,7 @@ type ApplyRequest struct {
 	Dist         *Dist
 	Base, Theirs string
 	Carried      bool // the pull carries the machinery slice, so the skill pair is stamped with the rulebook's
+	Reported     bool // the pull writes a report, so a finish that finds none knows that it was lost
 }
 
 // The words an ApplyReport's Outcome holds.
@@ -45,15 +46,16 @@ type ApplyAsk struct{ Family, Path, Digest, old string }
 // ApplyReport is what a stage of the pull did.
 type ApplyReport struct {
 	Outcome   string
-	Rows      []ApplyRow      // in the order made
-	Asks      []ApplyAsk      // open
-	Short     []ApplyAsk      // of Asks: an answer cites the digest cut short, which does not count
-	Question  string          // with ApplyReapprovalOwed: what to ask, word for word
-	Label     string          // with Question: the label of the answer that approves
-	Cause     string          // with ApplyReapprovalOwed and ApplyReportMismatch the report check's text, with ApplyAlreadyApplied what is left to do; whole lines
-	Decisions []ApplyDecision // for the caller to write
-	Checks    []ApplyCheck    // of the classify check alone
-	Wrote     bool            // a file of the project was changed, or may have been
+	Rows      []ApplyRow          // in the order made
+	Asks      []ApplyAsk          // open
+	Untaken   map[ApplyAsk]string // of Asks: the timed decision whose Delete is not taken, for git could not give the file back
+	Short     []ApplyAsk          // of Asks: an answer cites the digest cut short, which does not count
+	Question  string              // with ApplyReapprovalOwed: what to ask, word for word
+	Label     string              // with Question: the label of the answer that approves
+	Cause     string              // with ApplyReapprovalOwed and ApplyReportMismatch the report check's text, with ApplyAlreadyApplied what is left to do; whole lines
+	Decisions []ApplyDecision     // for the caller to write
+	Checks    []ApplyCheck        // of the classify check alone
+	Wrote     bool                // a file of the project was changed, or may have been
 	Exit      int
 }
 

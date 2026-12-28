@@ -101,7 +101,7 @@ A change that asserts nothing about the system's state needs no derivation — s
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N
@@ -208,7 +208,7 @@ production code has crossed the discriminator, and that is a hand-back, not an e
 - Under a timed decision, stage a change to stored data and a change to live access or
   credentials, and leave it for the operator to fire. Prepare any other act and hand the lead the
   one exact command the decision names: the lead runs it, and you never run
-  `timed-decision.sh pre-act` or that command yourself.
+  `scripts/ai-dlc/go/ai-dlc decision pre-act` or that command yourself.
 - Do not add mechanism the diagnosis did not ask for (Rule 26). Your repairs are the
   smallest changes that close the finding.
 - Do not re-run the deployment step yourself unless the lead dispatched you to. You repair;
@@ -220,7 +220,7 @@ production code has crossed the discriminator, and that is a hand-back, not an e
 Run it ITSELF in the foreground with the Bash `timeout: 600000`, never with `run_in_background` and never in a poll loop.
 A MUTATING job (a deploy, a migration, anything that changes an environment) is started with `run_in_background: true` whatever its expected length, because the 600-second foreground timeout can kill it partway; so is a read-only job that can exceed 600 seconds.
 Start such a job as `<cmd> > <log> 2>&1; echo "rc=$?" > <sentinel>` (`<log>` and `<sentinel>` absolute paths in your scratchpad directory, `<epoch>` the `date +%s` you read just before starting it), and wait on it with
-`AI_DLC_WAIT_BEAT_SECS=540 bash scripts/ai-dlc/wait-for-deliverable.sh --own-job --since <epoch> --progress-path <log> <sentinel>` (no `--complete`, no `--dispatch`) at `timeout: 600000`, re-called until it prints `DELIVERED <sentinel>`; the job's output is then in `<log>`.
+`AI_DLC_WAIT_BEAT_SECS=540 scripts/ai-dlc/go/ai-dlc round wait --own-job --since <epoch> --progress-path <log> <sentinel>` (no `--complete`, no `--dispatch`) at `timeout: 600000`, re-called until it prints `DELIVERED <sentinel>`; the job's output is then in `<log>`.
 You do not end your turn while a background job of yours is running.
 A Monitor event is a wake, not a result: do not end your turn on one while the job runs; re-call the wait.
 The `--complete` form is only for waiting on another agent's deliverable paths.

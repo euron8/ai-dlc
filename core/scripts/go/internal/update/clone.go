@@ -201,7 +201,7 @@ func (c *cloneRepo) sameOrigin() error {
 	}
 	if a != b {
 		return &CloneStop{shown + " is a clone of " + base.ShownName(have) + " and not of " + base.ShownName(c.upstream),
-			"if " + base.ShownName(c.upstream) + " is meant, run: git --git-dir=" + nextQuote(c.dir) + " remote set-url origin " + nextQuote(c.upstream) + "; otherwise correct the upstream line of the stamp"}
+			"if " + base.ShownName(c.upstream) + " is meant, run `git --git-dir=" + nextQuote(c.dir) + " remote set-url origin " + nextQuote(c.upstream) + "`; otherwise correct the upstream line of the stamp"}
 	}
 	return nil
 }

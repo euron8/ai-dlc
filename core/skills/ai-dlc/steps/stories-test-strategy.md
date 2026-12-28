@@ -13,7 +13,7 @@ and test strategy with full validation cycle.
 
 ## Resume
 
-After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step stories-test-strategy.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step stories-test-strategy.md#<value> 'Pipeline Position'` to the `scripts/ai-dlc/go/ai-dlc snapshot update` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
 
 | sub_step | Section | Next action |
 |---|---|---|
@@ -26,7 +26,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 
 ## EXECUTION SEQUENCE
 
-**First action of this step, before section 1:** `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file stories-test-strategy.md 'Pipeline Position'`
+**First action of this step, before section 1:** `scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file stories-test-strategy.md 'Pipeline Position'`
 
 ### 1. Implementation Readiness
 
@@ -202,7 +202,7 @@ named by its story and its own label. The header carries the AC; every following
 line up to the next AC header or the next markdown heading belongs to it.
 
 Each story file carries exactly one Acceptance Criteria section, opened by
-either form `scripts/ai-dlc/validate-ac-falsifiability.sh` Check 31 accepts, and
+either form `scripts/ai-dlc/go/ai-dlc check ac-falsifiability` Check 31 accepts, and
 each matched on the whole line (stricter than Check 31's prefix trigger):
 - a markdown heading of any level, `#` to `######`, in any case, with optional
   `**` bold and a trailing `:`;
@@ -217,15 +217,16 @@ heading of the same or a shallower level (a label with no heading above it ends
 at the next heading of any level); a deeper heading stays inside the section. An
 AC-form line anywhere else (`## Deferred ACs`, `## Dev Agent Record`, a
 restatement) is a record and mints no strategy id.
-`scripts/ai-dlc/strategy-rows.sh` refuses (exit 2) a story with no such section,
+`scripts/ai-dlc/go/ai-dlc strategy rows` refuses (exit 1) a story with no such section,
 with two (a heading and a label count as two), with no acceptance criterion
 under it, or with one AC label twice under it.
 
-`scripts/ai-dlc/strategy-rows.sh`, Check 31, gate Check 21 and the
+`scripts/ai-dlc/go/ai-dlc strategy rows`, Check 31, gate Check 21 and the
 handoff Kind check read a line inside a fenced block as none of the
 headings, labels, AC headers or rows above; inside an AC it belongs to that
 AC. A fence never closed is refused, naming the line that opened it. The
-fences are the FINDING GRAMMAR's (`scripts/ai-dlc/strategy-rows.sh` header).
+fences are those of FINDING GRAMMAR in
+`scripts/ai-dlc/go/internal/round/merge_adv_grammar_decide.go`.
 
 A single declared form is what lets Check 31 read acceptance criteria
 without guessing. A story that declares acceptance criteria and presents
@@ -258,7 +259,7 @@ An AC with a dated earliest run time carries `run_not_before: <ISO-8601 UTC>`
 on its own line inside that AC, and an AC planned for deferral carries
 `defers_to: CO-S<N>-<descriptor>` on its own line.
 
-Run `scripts/ai-dlc/validate-ac-falsifiability.sh <story-file>` at
+Run `scripts/ai-dlc/go/ai-dlc check ac-falsifiability <story-file>` at
 authoring time — it is the same enforcer Check 31 runs, and a term
 rewritten here costs one word where the same term costs a story gate.
 
@@ -311,7 +312,7 @@ matches change type — layered AC tags feed Check 11 evidence.
 An AC verified at `unit` or `integration` against a double standing in for an external system names the double and every request field it rewrites, drops or defaults relative to the request the code sends.
 Where it names at least one field, the story carries one `live_ops` AC that observes, read-only, the real system's handling of exactly those fields; the AC's own layer does not change.
 That `live_ops` AC is listed in the story's `deferred_acs` at gate 3 with a `deploy-pending` predicate unless gate 3 recorded the real system's response to it, so `deploy-validate.md` §4b owes its discharge.
-The closing writer copies the ids into `deferred_acs` (`qa.md` Deferred-AC discharge predicate), and `sprint-status.sh` reports each one still owed to §4b.
+The closing writer copies the ids into `deferred_acs` (`qa.md` Deferred-AC discharge predicate), and `scripts/ai-dlc/go/ai-dlc sprint check` reports each one still owed to §4b.
 
 **A new chain or external network gets one read-only simulation per request kind.**
 A story whose code sends signed or state-changing requests to a chain or external network that no earlier deployed sprint sent to carries one `live_ops` AC per request kind, enumerated from the code paths that send them.
@@ -329,15 +330,15 @@ Where the live value cannot be read, the AC names as its discharge predicate the
 
 **A canonical run the requirement makes unmakeable is waived at planning.**
 A story whose own requirement leaves no canonical full collection to run carries a `## Canonical-run waivers` section from planning, one line per waiving AC: `- **<AC-id>** waives the canonical run: <reason>`.
-Write it before §4 stamps story provenance: `stamp-story-provenance.sh` hashes the story body, and an entry written once implementation starts is not in the story at the base the gates read it at.
-QA then writes `Canonical run: none, <AC-id> waives it`; `record-only-diff.sh waiver` accepts it only when the story at that base carries the entry.
+Write it before §4 stamps story provenance: `scripts/ai-dlc/go/ai-dlc provenance stamp` hashes the story body, and an entry written once implementation starts is not in the story at the base the gates read it at.
+QA then writes `Canonical run: none, <AC-id> waives it`; the gate accepts it only when the story at that base carries the entry.
 The section is never `## Deferred ACs`, which belongs to the closer and to `deploy-validate.md` §4b.
 
 **Revise `carry-over-single` before any of its intensity gates in this step.**
 If actual story count exceeds 2 at `stories-test-strategy`, intensity MUST be
 revised upward: to `full` when 3 or more stories touch service code paths,
 otherwise to `standard` (Rule 8). Record the revised value with
-`snapshot-update.sh --set validation_intensity <value> 'Sprint Context'`
+`scripts/ai-dlc/go/ai-dlc snapshot update --set validation_intensity <value> 'Sprint Context'`
 before the first gate.
 
 The story gate's Check 24 run refuses a `carry-over-single` declaration with more
@@ -376,7 +377,7 @@ lettered cases `(a)`, `(b)`, …:
 |---|---|---|---|
 
 `Kind` is exactly one of `test`, `predicate`, `deploy-time`;
-`bash scripts/ai-dlc/strategy-self-check.sh --handoff --story <that story file>` refuses any other value in that story alone. A `test`
+`scripts/ai-dlc/go/ai-dlc strategy handoff-check --story <that story file>` refuses any other value in that story alone. A `test`
 row's `Resolves to` is the collectable test node id
 (`<path>::<test name>`); a `predicate` row's is the shell predicate that
 discharges it; a `deploy-time` row's is the deploy-validate step and the
@@ -450,13 +451,13 @@ author's discretion, not the skill's behaviour. Never build a check on that map:
 gate-validation Check 30 reads the capability citation off `prd.md`'s own FR
 entries, which ai-dlc authors and can therefore mandate.
 
-**Per-epic part agents close their part with `--mark`.** When the lead splits the
+**Per-epic part agents close their part with `round mark`.** When the lead splits the
 epics (Rule 28 "Split dispatch"), one agent writes each epic into
 `{planning_artifacts}/s<N>/epics/part-<n>.md`, and each part agent's last act is
-`<lead engine>/wait-for-deliverable.sh --mark <part path> stories-epic-<n> pm none findings=0`,
+`<lead engine>/go/ai-dlc round mark <part path> stories-epic-<n> pm none findings=0`,
 never a hand-appended `seat-complete:` line; the lead's join beat passes `--complete`
 (`_gate-procedures.md` "Validation cycle" item 1; `pm.md`'s close instruction). A part
-edited after its mark, by anyone, is marked again with the same `--mark` call before
+edited after its mark, by anyone, is marked again with the same `round mark` call before
 any `--complete` join reads it. `<lead engine>` is the lead checkout's `scripts/ai-dlc` path
 your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. Without one, you run in the primary tree and `scripts/ai-dlc` is the lead's engine.
 
@@ -521,7 +522,7 @@ distinguish two citation forms — they are NOT interchangeable:
   byte-verbatim **source of record** —
   `_bmad-output/planning-artifacts/s<N>/locked-requirements.md`, where §4a
   writes the block — NOT a condensed index. `gate-validation.md`
-  Check 3b (`scripts/ai-dlc/validate-locked-anchor.sh`) byte-verifies that
+  Check 3b (`scripts/ai-dlc/go/ai-dlc check locked-anchor`) byte-verifies that
   every bullet in the block is present verbatim at the cited anchor and
   FAILS the gate on a mis-anchored or summarized claim.
 - `requires_context: <artifact>#<anchor>` — a dev-time load pointer.
@@ -541,7 +542,7 @@ Do NOT cite a condensed index (e.g. `prd.md`) as `full_text_source`
 locked requirement.
 
 **The spec layer does not add an anchor target.** The accepted sources are the
-ones `validate-locked-anchor.sh` enumerates and it is the authority on that set:
+ones `scripts/ai-dlc/go/ai-dlc check locked-anchor` enumerates and it is the authority on that set:
 the sprint's `locked-requirements.md`, the legacy `product-brief.md`, and
 `carry-over-backlog.md` for a quoted closure condition. A spec artifact is not
 among them. Locked-requirement text originates in the sprint slot, written by
@@ -571,14 +572,14 @@ would otherwise have been rejected for the wrong reason.
 §4a writes each sprint's block to its own slot rather than appending it to the durable
 brief, and stories written before §4a wrote to the slot cite `product-brief.md` — 31 of 62
 anchored citations on the reference consumer, all resolvable and none defective.
-`validate-locked-anchor.sh` accepts it and reports how many claims are still at the legacy name, so the migration is something
+`scripts/ai-dlc/go/ai-dlc check locked-anchor` accepts it and reports how many claims are still at the legacy name, so the migration is something
 a run measures rather than something an operator estimates. **Write new citations against
 `locked-requirements.md`.**
 
 `SPEC.md` is the worst possible anchor: `bmad-spec` is its sole writer and
 re-renders it from `.memlog.md` on every run, so an anchor there holds until
 the next derive and then either reports a drift that never happened or passes
-against reworded text. `validate-locked-anchor.sh` already refuses any
+against reworded text. `scripts/ai-dlc/go/ai-dlc check locked-anchor` already refuses any
 `full_text_source` that is not the source of record, so this needs no new
 rule — it is stated here only so nobody adds one.
 
@@ -676,7 +677,7 @@ sprint's stories — its passes use the **Adversarial review dispatch** and
   review dispatch" and "Adversarial repair dispatch" sub-routines say. Elicitation is sharded per
   story ordinal plus ONE cross-story part briefed with every ordinal (`cross.md`), as the
   "Validation cycle" item 2 says. Their joins are
-  `merge-adversarial-shards.sh` and `join-remediator-shards.sh`.
+  `scripts/ai-dlc/go/ai-dlc round merge adversarial` and `scripts/ai-dlc/go/ai-dlc round join`.
 - **source-fidelity check:** for each story derived from a carry-over item or user
   instruction, verify every AC preserves the specific details from the source.
 - **adversarial focus:** missing acceptance criteria, untestable criteria, scope
@@ -715,7 +716,7 @@ other file.
    "per precedent" — that is how it drifted (one sprint carried `artifact_sha`,
    the next did not, each with a different free-text comment). Run:
 
-   `scripts/ai-dlc/stamp-story-provenance.sh --series
+   `scripts/ai-dlc/go/ai-dlc provenance stamp --series
    <this-sprint's-stories-adversarial-pass-prefix> <story-file>...`
 
    It reads the TERMINAL convergence pass (the single source of truth), copies
@@ -725,7 +726,7 @@ other file.
    the self-introspection defect), recover it from the session transcript and
    pass `--tool-use-id <toolu_...>`; the writer backfills the terminal pass too,
    so it is corrected once at the source. You author nothing; the gate's
-   `--check` re-derives the same block and fails on any drift.
+   `provenance stamp --check` re-derives the same block and fails on any drift.
    **Then immediately proceed to Test Strategy:**
 
 ### 5. Test Strategy
@@ -765,9 +766,9 @@ highest-numbered `_bmad-output/planning-artifacts/s<N>/stories-adversarial-p*.md
 1. The lead runs `/bmad-testarch-test-design` itself, then selects the test strategy — risk-based test
    strategy for the sprint.
 
-   **The strategy's ids and its mapping table are script output.** Produce the ids `ST<N>-<epic>.<story>-AC<label>` and the
+   **The strategy's ids and its mapping table are command output.** Produce the ids `ST<N>-<epic>.<story>-AC<label>` and the
    `| Strategy id | Case | Story id |` rows with
-   `bash scripts/ai-dlc/strategy-rows.sh --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --rows`
+   `scripts/ai-dlc/go/ai-dlc strategy rows --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories`
    and paste them verbatim; never type an id or a case letter.
 
    **The last leg of the chain, `AC → test`, is carried by the strategy and by
@@ -782,10 +783,10 @@ highest-numbered `_bmad-output/planning-artifacts/s<N>/stories-adversarial-p*.md
    and at most three blocking MAJOR — with every pass writing its verdict envelope.
    - **Review passes:** `_gate-procedures.md`, "Adversarial review dispatch" — ai-dlc-native,
      no Skill. The strategy is one document, so each pass is sharded by section, or is one
-     adversary when `partition-document.sh --map` reports it SERIAL (Rule 28, "Split
+     adversary when `scripts/ai-dlc/go/ai-dlc part map` reports it SERIAL (Rule 28, "Split
      dispatch": sections axis, serial exception 4); that procedure's "Shard a single
      document" owns the split. A sharded pass joins with
-     `merge-adversarial-shards.sh --document s<N>/test-strategy.md`.
+     `scripts/ai-dlc/go/ai-dlc round merge adversarial --document s<N>/test-strategy.md`.
    - **Repair passes:** `_gate-procedures.md`, "Adversarial repair dispatch" — section shards
      joined per its "Shard by section", or one remediator when the map reports the document
      SERIAL (exception 4). The lead owns the disposition, not the edit. **The repair edits
@@ -841,26 +842,27 @@ highest-numbered `_bmad-output/planning-artifacts/s<N>/stories-adversarial-p*.md
    fails.
 
    **Bind every strategy case to a story row.** Run
-   `bash scripts/ai-dlc/strategy-rows.sh --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --bind`,
+   `scripts/ai-dlc/go/ai-dlc strategy bind --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories`,
    adding `--letters <story id>:AC<label>=<k>` for an acceptance criterion whose text names a case it does not letter. It writes each story's
    `## Strategy Test IDs` table (the Strategy Test IDs Table section above) from the acceptance criteria: the id `ST<N>-<epic>.<story>-AC<label>`, and
    one row per lettered case, `Kind` and `Resolves to` left empty for the dev, who fills them before QA handoff; an
    empty cell or a `test` node that does not resolve is refused by
-   `scripts/ai-dlc/validate-handoff-evidence.sh --strategy` before gate 1
-   and again before the sprint-review gate. The script refuses (exit 3) a table whose `Kind` or `Resolves to` is filled.
-   Then run the same command with `--check-strategy _bmad-output/planning-artifacts/s<N>/test-strategy.md` in place of `--bind`;
-   exit 0 is the case-count match, and a difference is repaired in `test-strategy.md`; an exit-2 refusal naming a fence never closed is repaired in the file it names, a story or `test-strategy.md`.
+   `scripts/ai-dlc/go/ai-dlc check handoff strategy` before gate 1
+   and again before the sprint-review gate. `strategy bind` refuses (exit 1) a table whose `Kind` or `Resolves to` is filled, and a story with no `## Strategy Test IDs` heading.
+   Then run `scripts/ai-dlc/go/ai-dlc strategy check --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --strategy _bmad-output/planning-artifacts/s<N>/test-strategy.md`,
+   with the same `--letters` when bind took any;
+   exit 0 is the case-count match, except with a `PENDING` line, which compared nothing: when it says `test-strategy.md` carries no mapping row, paste the `strategy rows` output there and run it again. On exit 1, `< row` and `> row` lines are a difference, repaired in `test-strategy.md`; any other finding is repaired in the file it names, a story or `test-strategy.md`.
 
    **Authoring self-check.** Run
-   `bash scripts/ai-dlc/strategy-self-check.sh --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --spec <spec folder> --prd <prd path> --series _bmad-output/planning-artifacts/s<N>/stories-adversarial-p --transcript-dir <the directory this session's transcript sits in>`
+   `scripts/ai-dlc/go/ai-dlc strategy self-check --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --spec <spec folder> --prd <prd path> --series _bmad-output/planning-artifacts/s<N>/stories-adversarial-p --transcript-dir <the directory this session's transcript sits in>`
    (add `--spine`, `--spine-lint` and `--locked-requirements` as Check 30 takes them) and repair every `FAILED` line before this step ends.
    Its last line is `STRATEGY-SELF-CHECK: PASS`, `FAIL` or `INCOMPLETE`; the step ends on PASS.
 
    **When done, immediately proceed to Commit Planning Artifacts:**
 
-**Escalation vocabulary check, the step's last action before the gate.** Run `bash scripts/ai-dlc/verdict.sh validate-escalation-status-vocabulary docs/escalations/pending.md`; the required result is a `PASS` line and exit 0. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before the gate, because Check 2's script arm refuses the same file and the gate then fails with no adjudicator running.
+**Escalation vocabulary check, the step's last action before the gate.** Run `scripts/ai-dlc/go/ai-dlc gate verdict check escalation-status docs/escalations/pending.md`; the required result is exit 0 with the line `PASS  check escalation-status`, or `SKIP  check escalation-status  reason=empty`, which it prints when the file is absent or blank. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before the gate, because Check 2's script arm refuses the same file and the gate then fails with no adjudicator running.
 
-**Spec-join check, the last action of this step's story work.** Run `bash scripts/ai-dlc/verdict.sh validate-spec-join --spec <spec-folder> --prd <prd> --story <each story file> --spine <ARCHITECTURE-SPINE.md> --spine-lint <lint JSON> --locked-requirements <this sprint's locked-requirements.md>` (one `--story` per story the sprint carries; `--locked-requirements` whenever the sprint has that file); the required result is a `PASS` line and exit 0, and a sprint below the Check 28 floor makes no run. Check 30 runs the same command at the gate.
+**Spec-join check, the last action of this step's story work.** Run `scripts/ai-dlc/go/ai-dlc gate verdict check spec-join --spec <spec-folder> --prd <prd> --story <each story file> --spine <ARCHITECTURE-SPINE.md> --spine-lint <lint JSON> --locked-requirements <this sprint's locked-requirements.md>` (one `--story` per story the sprint carries; `--locked-requirements` whenever the sprint has that file); the required result is a `PASS` line and exit 0, and a sprint below the Check 28 floor makes no run. Check 30 runs the same command at the gate.
 
 ### 6. Commit Planning Artifacts
 
@@ -885,7 +887,7 @@ Scan all sprint stories for new visual surfaces (new UI components, pages,
 layout changes):
 
 - If **new visual surfaces found**: set `is_ui_epic = true` with
-  `snapshot-update.sh --set is_ui_epic true 'Sprint Context'`.
+  `scripts/ai-dlc/go/ai-dlc snapshot update --set is_ui_epic true 'Sprint Context'`.
   Run auto-handoff evaluation at `Seam B` with the label
   `stories-test-strategy end-of-step pre-gate (UI)` (see
   `_gate-procedures.md` \"Auto-handoff evaluation\"). If evaluation
@@ -894,7 +896,7 @@ layout changes):
   **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/ui-direction.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
 
 - If **no new visual surfaces**: set `is_ui_epic = false` with
-  `snapshot-update.sh --set is_ui_epic false 'Sprint Context'`.
+  `scripts/ai-dlc/go/ai-dlc snapshot update --set is_ui_epic false 'Sprint Context'`.
   Run auto-handoff evaluation at `Seam B` with the label
   `stories-test-strategy end-of-step pre-gate (no-UI)` (see
   `_gate-procedures.md` \"Auto-handoff evaluation\"). If evaluation

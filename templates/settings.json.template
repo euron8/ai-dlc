@@ -124,173 +124,23 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__plugin_context-mode_context-mode__ctx_execute|mcp__plugin_context-mode_context-mode__ctx_execute_file|mcp__plugin_context-mode_context-mode__ctx_index|mcp__plugin_context-mode_context-mode__ctx_batch|mcp__plugin_context-mode_context-mode__ctx_batch_execute|mcp__context-mode__ctx_execute|mcp__context-mode__ctx_execute_file|mcp__context-mode__ctx_index|mcp__context-mode__ctx_batch|mcp__context-mode__ctx_batch_execute",
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-protect.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-core-guard.sh"
-          },
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-gate-remediation-guard.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-snapshot-edit-deny.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-artifact-path-guard.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Agent|Task",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-dispatch-guard.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "AskUserQuestion",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-standing-rulings.sh"
-          },
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-ask-shape.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "ListAgents",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-listagents-poll.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-foreground-budget.sh"
-          },
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-commit-inflight-guard.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*__merge_pull_request",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-advisor-gate.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Agent|Task|Skill|TaskCreate|Write|Edit|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-acknowledge.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-recover-gate.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh PreToolUse",
+            "timeout": 355,
+            "onFailure": "block"
           }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Agent|Task",
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-inflight-row.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "SendMessage",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-escalation-delivery.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "AskUserQuestion",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-answer-capture.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-derivation-capture.sh"
-          },
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-content-seal.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Read",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-handoff-entry.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-artifact-path-guard.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh PostToolUse",
+            "timeout": 600
           }
         ]
       }
@@ -300,7 +150,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-pause.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh UserPromptSubmit",
+            "timeout": 30
           }
         ]
       }
@@ -310,15 +161,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-continue.sh"
-          },
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-driver-signal.sh"
-          },
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-context-sensor.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh Stop",
+            "timeout": 600
           }
         ]
       }
@@ -328,11 +172,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-subagent-probe.sh"
-          },
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-inflight-row.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh SubagentStop",
+            "timeout": 600
           }
         ]
       }
@@ -342,60 +183,52 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-context-sensor.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh PostToolBatch",
+            "timeout": 30
           }
         ]
       }
     ],
     "PreCompact": [
       {
-        "matcher": "auto|manual",
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-precompact.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh PreCompact",
+            "timeout": 90
           }
         ]
       }
     ],
     "SessionStart": [
       {
-        "matcher": "compact",
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-recover.sh"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-rules-floor.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh SessionStart",
+            "timeout": 300
           }
         ]
       }
     ],
     "PostCompact": [
       {
-        "matcher": "auto|manual",
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-postcompact.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh PostCompact",
+            "timeout": 30
           }
         ]
       }
     ],
     "Notification": [
       {
-        "matcher": "permission_prompt|idle_prompt|elicitation_dialog|agent_needs_input",
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-notify.sh",
-            "timeout": 10
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/ai-dlc-hook.sh Notification",
+            "timeout": 30
           }
         ]
       }

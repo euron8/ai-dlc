@@ -23,11 +23,11 @@ extensions/
 
 A few layer points are **data**, not a `kind:`-tagged rule: a consumer-owned JSON file the
 reader that owns a core *list* unions in. They carry no frontmatter and no `hooks:` — the layer
-loader and `validate-layer-entries.sh` process only `*.md`, so a `.json` here is inert to them —
+loader and `scripts/ai-dlc/go/ai-dlc check layer-entries` process only `*.md`, so a `.json` here is inert to them —
 and the owning reader resolves the file by name.
 
 - **`known-skills.json`** — extra skill names a consumer's own party personas or sub-skills cite
-  in their `SKILL_INVOCATION_PROVENANCE` blocks. `validate-provenance-block.sh` unions it with the
+  in their `SKILL_INVOCATION_PROVENANCE` blocks. `scripts/ai-dlc/go/ai-dlc provenance check` unions it with the
   core `known_skills` list (`.claude/schemas/provenance-block.json`), so a provenance block naming your
   skill passes **without editing the core schema**. Either shape:
 
@@ -47,11 +47,11 @@ and the owning reader resolves the file by name.
   { "planning": ["docs/plans/s{sprint}/**", "_bmad-output/specs/s{sprint}/**"] }
   ```
 
-  `validate-gate-adjudication.sh --read-roots <gate_type>` prints the list in force, or NONE. A present-but-malformed
+  `scripts/ai-dlc/go/ai-dlc check adjudication read-roots <gate_type>` prints the list in force, or NONE. A present-but-malformed
   file refuses (exit 2), and `GM4` [LC-E22] reports it.
 
 - **`protected-paths.json`** — consumer paths that must load VERBATIM, i.e. that
-  `ai-dlc-protect.sh` must stop context-mode from consolidating. Core protects the rulebook
+  the `protect` check of `.claude/hooks/ai-dlc-hook.sh` must stop context-mode from consolidating. Core protects the rulebook
   (skill, roles, schemas, `CLAUDE.md`, coding conventions) and the pipeline artifacts it
   itself defines (snapshot, gate log, escalations, audit anchors, sprint status, stories).
   It cannot protect *your* source-of-record locations without shipping one project's
@@ -75,7 +75,7 @@ and the owning reader resolves the file by name.
   What NOT to put here: the planning corpus (`prd.md`, `architecture.md` when it is a
   generated index, `product-brief.md`, `carry-over-backlog.md`) if its byte-exactness is
   already enforced script-side. Rule 24 exists to offload exactly those files, and
-  `validate-locked-anchor.sh` resolves every `full_text_source:` against the SoR on disk,
+  `scripts/ai-dlc/go/ai-dlc check locked-anchor` resolves every `full_text_source:` against the SoR on disk,
   so a consolidated read cannot forge a passing anchor. Protect what a *model* must quote
   verbatim, not what a *script* already byte-checks.
 
@@ -137,7 +137,7 @@ A qualifier is still additive — it does not delete or contradict core's prose,
 you need to *change* what core says, that is still `overrides/` with a `base_sha`.
 
 **`hooks:` path convention.** The value is written `core/`-relative (the same
-convention `reconcile/setup-sites.md` and `preclassify.sh` use), NOT relative
+convention `reconcile/setup-sites.md` and `scripts/ai-dlc/go/ai-dlc-update classify` use), NOT relative
 to this skill directory:
 
 - `SKILL.md` and `steps/<x>.md` resolve under the skill dir —
@@ -214,33 +214,37 @@ state of your tree, so a pull that changes nothing here still reports it.
     cost the qualifier grain exists to remove.
 - **Label your catalog (Rule 27(d)) — `kind: check` entries.** Your check numbers are
   your own namespace, but they render into the SAME merged list as core's, under the
-  SAME integers. So say which catalog a check belongs to, in the heading and in the
-  gate-log row:
+  SAME integers. So say in the heading which catalog a check belongs to;
+  `scripts/ai-dlc/go/ai-dlc gate close` says it in the gate-log row:
 
   ```markdown
-  ### 24. [ext:gate-validation-domain] Financial-display ground-truth live-verify.
+  ### 924. [ext:gate-validation-domain] Financial-display ground-truth live-verify.
   ```
   ```
-  | [ext:gate-validation-domain] 24 — Financial-display ground-truth | PASS | … |
-  | [core] 24 — The adversarial cycle CONVERGED                      | PASS | … |
+  | [ext:gate-validation-domain] 924              | PASSED | … |
+  | [core] 24 — The adversarial cycle CONVERGED   | PASSED | … |
   ```
 
-  `<id>` is this file's `id:` frontmatter — the same key `GATE_METRIC v1` emits in its
-  `catalog` field, so the human render and the machine record agree. **The integer never
-  changes**; the label is *added*. So `Check 24` in your existing history maps to
-  `[ext:…] 24` by identity, you renumber nothing, and an upstream release that adds a
-  check can never force you to.
+  A check of yours whose number core also has at that gate gets no row of its own. Every number of
+  yours, old or new, is from 900 up [LC-N5]: move an older one there and keep its crosswalk row.
+
+  In the heading, `<id>` is this file's `id:` frontmatter. The gate-log row takes this file's
+  NAME instead, without its ending, and has no title; `GATE_METRIC v1` emits the same name in
+  its `catalog` field, as `extension:<file name>`. So the heading and the records agree only
+  where the file is named after its `id:`. **The label never changes the integer**; it is *added*.
+  So a `Check 24` in your existing history still means `[ext:…] 24`, and the crosswalk row names
+  the number it has now.
 
   Without the label, a bare `Check 24: PASSED` in your gate log — the durable audit
   record — has no referent once core also defines a check 24. That is not a
   hypothetical: it has already happened, and the lead had to disambiguate by hand in
-  prose. `scripts/ai-dlc/validate-layer-entries.sh` fails (E6) [LC-N1] on a check that
+  prose. `scripts/ai-dlc/go/ai-dlc check layer-entries` fails (E6) [LC-N1] on a check that
   redefines a core check number with a different title, and `/ai-dlc-update` reports
   `EXTENSION-CHECK-NUMBER-COLLISION` [LC-N4] at pull time when an incoming release creates one.
 - **`push_candidate: true`** marks a generalizable improvement. `ai-dlc-update`
   drains flagged extensions as the push backlog (spec §8.1) — the pull tool
   produces the push queue as a side effect. The drain runs through
-  `reconcile/push-drain.sh`, block by block: a block upstream already declined
+  `scripts/ai-dlc/go/ai-dlc-update ledger drain`, block by block: a block upstream already declined
   reads `PUSH-REFUSED` and is not re-proposed; only `PUSH-CANDIDATE` blocks
   enter the push-candidate ledger. Changing a refused block's body makes it a
   new candidate.
@@ -324,17 +328,18 @@ resolving until you move them, so nothing wedges while you do.
 ```markdown
 | your id | label | title | resolves a bare citation written before | notes |
 |---|---|---|---|---|
-| 24 | `[ext:gate-validation-domain]` | Financial-display ground-truth live-verify | (label adoption) | collides with core 24, which core added later |
+| 24 | `[ext:gate-validation-domain]` | Financial-display ground-truth live-verify | (label adoption) | now `Check 924`; collides with core 24, which core added later |
 ```
 
 That example is **fenced deliberately, and the fence is load-bearing.** The reader harvests
 column 1 of every pipe table it is given and, until this release, did not skip fenced
 blocks — so core's own file contributed three ids to every consumer's crosswalk set, and
 `24` arrived pre-resolved in a tree whose operator had never written a row. A worked example
-that satisfies the clause it illustrates is a check that cannot fire for that id. **I68**
-holds core's shipped files to yielding zero ids under the shipping reader.
+that satisfies the clause it illustrates is a check that cannot fire for that id. Core's shipped files are
+held to yielding zero ids under the shipping reader by the distribution's Go test
+`TestLayerShippedFilesHoldNoRow`.
 
-**Validate any entry you author or revise:** `scripts/ai-dlc/validate-layer-entries.sh`.
+**Validate any entry you author or revise:** `scripts/ai-dlc/go/ai-dlc check layer-entries`.
 
 ## Clauses (enforced)
 
@@ -384,8 +389,8 @@ times on first contact gets disabled and then catches nothing.
   there is nothing to render into, and on any other kind the key states a placement no loader
   performs.
 - **[LC-E13]** ERROR — `position:` is `append` or `prepend`. Two positions is the whole vocabulary
-  on purpose; a literal-prose anchor would be a third anchor resolver, and `reconcile/lib.sh`
-  records two shipped defects caused by duplicate resolvers.
+  on purpose; a literal-prose anchor would be a third anchor resolver, and duplicate resolvers
+  have already caused two shipped defects.
 - **[LC-E14]** ADJUDICATED — when a declared `extends:` span changes, the entry is re-read against the new
   core text. This is LC-E4's duty at the grain you declared instead of at file grain, with the same
   verdict set.
@@ -408,27 +413,29 @@ times on first contact gets disabled and then catches nothing.
   manifest, it carries at least one anchor to file under the declared types, and every type it
   names is a row in the rendered manifest. Declared against a type, a file or an anchor set that
   does not exist, the key reads as a registration and performs none.
-- **[LC-E21]** ERROR — a gate's `gates/<gate-id>.arms` file agrees with the rendered manifest and the
+- **[LC-E21]** ERROR — a gate's row table, judged by `scripts/ai-dlc/go/ai-dlc gate check-table`, agrees with the rendered manifest and the
   enforcement map (a per-check `<!-- GATE_TYPES: ... -->` marker is read by the same resolve; a `non_catalog_units`
-  map entry naming the gate type is a row of that gate though outside the rendered set, and one with no row is reported), reported as `GM3`.
+  map entry naming the gate type is a row of that gate though outside the rendered set, and one with no row is reported), reported as `gate check-table`.
 - **[LC-E22]** ERROR — a check's `carry_by_gate:` declaration names only planning, story or sprint-review, only where
   the check's effective class is `llm`; each root in `gate-read-roots.json` is project-root-relative, holds no
   `..` and no token but `{sprint}`, and a list is never empty; none on Check 3, none on a check marked `carry: never`, and none on a check whose body names a
   `carry_exclude` path, reported as `GM4`.
 - **GATE_ARM** — a consumer extension check may carry, after its `<!-- CHECK_LOADED: <id> -->` anchor and after its
   optional `<!-- GATE_TYPES: ... -->` line (never before it), one line `<!-- GATE_ARM: <arm> | native [| skip=<tok>[,<tok>]] -->`.
-  `<arm>` is the `.arms` arm-column grammar: the bare script name first, then any `{PLACEHOLDER}` arguments. The script lives
+  `<arm>` is the script's file name first, then any `{PLACEHOLDER}` arguments; a file not ending in `.sh`
+  is started as itself and must be executable. The script lives
   in the consumer's machinery home (`scripts/ai-dlc-local/`) and prints native `GATE-ARM <id> PASS|FAIL|SKIP examined=N ...`
-  lines; PASS with `examined=0` is FAIL and a `legacy` count is refused. `gate-run.sh arms` runs the check as a `script` row and
-  `close` attributes the verdict to the script. A check with no `GATE_ARM` line stays a `lead` row. A malformed line, one
+  lines; PASS with `examined=0` is FAIL and a `legacy` count is refused. `scripts/ai-dlc/go/ai-dlc gate arms` runs the check as a `script` row and
+  `scripts/ai-dlc/go/ai-dlc gate close` attributes the verdict to the script. A check with no `GATE_ARM` line stays a `lead` row. A malformed line, one
   placed before `GATE_TYPES`, one with a count other than `native` and an indented one each make that check alone a
-  `FAIL` row of `gate-run.sh arms` at a gate type that selects it, citing `<entry>:<line>`; no other check and no other gate type is
+  `FAIL` row of `scripts/ai-dlc/go/ai-dlc gate arms` at a gate type that selects it, citing `<entry>:<line>`; no other check and no other gate type is
   affected. The exception: a `GATE_ARM` line, refused or armed, whose id equals a core row id exits 2. An indented
   `<!-- GATE_TYPES` line is refused as `types-indented`, a `FAIL` row for that check at the gate types written on that line. An
-  extension script missing from an existing machinery home makes that check alone a `FAIL` row; a missing machinery home or a
-  missing core script exits 2. An extension arm that does not build (an unfilled or out-of-grammar placeholder) and an extension
+  extension script that is not in the machinery home, or a machinery home that is not there, makes that check alone a `FAIL` row;
+  a core manifest that is there and cannot be read exits 2. An extension arm that does not build (an unfilled or out-of-grammar
+  placeholder) and an extension
   script that prints a `GATE-ARM` line for an id other than its own each make that check alone a `FAIL` row naming the
-  placeholder or the id; the same defect on a core row exits 2.
+  placeholder or the id; a core row whose placeholder cannot be filled exits 2.
 - **[LC-E20]** WARN — an entry whose body carries **no markdown heading at all** is reported as
   `EXTENSION-NO-HEADINGS`. Both absorption joins key on a heading — **[LC-E5]**/**[LC-E6]** on a
   numbered anchor, **[LC-E19]** on a prose title — so an entry carrying no heading this row can
@@ -521,7 +528,7 @@ times on first contact gets disabled and then catches nothing.
   provenance token from your heading appearing on the citation line, both report; a
   core-namespace qualifier before the citation, or a citing title that prefixes CORE's title,
   are quiet. Everything else is UNADJUDICATED rather than undecidable, and is counted in the
-  footer rather than warned — `--check-refs` lists it. Two further signals decide a citation with no title and no provenance token at all. **An
+  footer rather than warned — `scripts/ai-dlc/go/ai-dlc check layer-entries --check-refs` lists it. Two further signals decide a citation with no title and no provenance token at all. **An
   override whose `shadows:` anchor opens with `<n>` has already declared which check it means**,
   in a field this validator parses for three other clauses — a bare `Check <n>` in its body is
   that declaration restated, and is quiet. **A citation INSIDE the section that defines `9<n>`
@@ -553,7 +560,7 @@ times on first contact gets disabled and then catches nothing.
   corpus is named where `stories_dir` declares it. This is the fourth namespace, and until
   contract_version 18 it was the one cell of a 2×2 that nothing read — core's own prescriptions
   are held by an invariant that runs only in the distribution, your real *filenames* are held by
-  `validate-artifact-paths.sh`, and your own prescriptions were held by nothing.
+  `scripts/ai-dlc/go/ai-dlc check artifact-paths`, and your own prescriptions were held by nothing.
   **It does not ask whether the path exists, and that is the point.** The case that produced this
   clause was reported as a stale path, and the path *resolved*: it named the directory a story
   migration left behind while the live corpus moved under `s<N>/`, so an agent following the entry

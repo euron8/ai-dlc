@@ -150,7 +150,7 @@ func TestPullSettle(t *testing.T) {
 			t.Errorf("%s: %v merge %v kept %v", c.name, want, merge, kept)
 		}
 	}
-	if got := pullKeptNote("a b"); got != "NOTE deliver-staged-kept a b had a version staged that overlaps what this update committed, so your staged version is kept as it was; committing it would undo the update's change to this file, so unstage it (git restore --staged -- 'a b') or merge the two first" {
+	if got := pullKeptNote("a b"); got != "NOTE deliver-staged-kept a b had a version staged that overlaps what this update committed, so your staged version is kept as it was; committing it would undo the update's change to this file, so unstage it (`git --literal-pathspecs restore --staged -- 'a b'`) or merge the two first" {
 		t.Error(got)
 	}
 	if got := pullWholeNote("a b"); got != "NOTE deliver-dirty-whole a b delivered whole at the operator's request; your uncommitted edits in it, or its removal, are in this commit" {

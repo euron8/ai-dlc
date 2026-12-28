@@ -1,6 +1,0 @@
-# Measured by one counted run through scripts/seed-verdict-store.sh (stdin /dev/null; the judge's own J3/J7 output).
-# The starts are run.sh itself (1) and the three cli cells of cells.decl (3). The inproc row counts one fx_inproc pass
-# per inproc_run call of rvi_main (vi_run, vi_cap), each on a world's copy at <world>/scripts/render-vocabulary-index.sh.
-4 *
-3 scripts/render-vocabulary-index.sh
-33 inproc:scripts/render-vocabulary-index.sh

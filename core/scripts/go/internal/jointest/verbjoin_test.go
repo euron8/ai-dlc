@@ -33,24 +33,28 @@ func TestFindCommands(t *testing.T) {
 		goTree + "ai-dlc <verb> and " + goTree + "ai-dlc \"$@\" and " + goTree + "ai-dlc $verb",
 		goTree + "ai-dlc | head",
 		goTree + "launch --build ai-dlc and " + goTree + "launch -x",
+		"run `" + leadTree + "ai-dlc round mark --x`, never <lead engine>/ai-dlc or <other engine>/go/ai-dlc x",
+		"`" + goTree + "ai-dlc sprint status`'s exit, **`" + goTree + "ai-dlc version`.** and **" + goTree + "ai-dlc paths core.**",
 	}, "\n")
 	got := FindCommands(text)
 	want := []Command{
-		{2, "ai-dlc", []string{"sprint", "status"}, ""},
-		{3, "ai-dlc", []string{"version"}, ""},
-		{3, "ai-dlc-update", []string{"replaced"}, ""},
-		{4, "ai-dlc", []string{"is", "one", "line"}, ""},
-		{5, "ai-dlc-pushx", []string{"go"}, ""},
-		{6, "launch", []string{"ai-dlc-hook"}, ""},
-		{7, "ai-dlc", []string{"no-such", "x"}, ""},                               // a quoted path
-		{8, "ai-dlc", []string{"sprint", "status"}, ""},                           // a continued line, at its first line
-		{10, "ai-dlc", nil, "--flag"},                                             // a flag is no verb
-		{11, "ai-dlc", nil, "No-Such"},                                            // nor a capital
-		{12, "ai-dlc", nil, "no_such"},                                            // nor an underscore
-		{13, "ai-dlc", []string{"paths", "core"}, ""},                             // quoted words
-		{14, "ai-dlc", nil, ""}, {14, "ai-dlc", nil, ""}, {14, "ai-dlc", nil, ""}, // a placeholder, two variables: unjudged
-		{15, "ai-dlc", nil, "|"}, // a shell operator: run with no verb
-		{16, "launch", nil, "--build"}, {16, "launch", nil, "-x"},
+		{2, "ai-dlc", []string{"sprint", "status"}, "", false},
+		{3, "ai-dlc", []string{"version"}, "", false},
+		{3, "ai-dlc-update", []string{"replaced"}, "", false},
+		{4, "ai-dlc", []string{"is", "one", "line"}, "", false},
+		{5, "ai-dlc-pushx", []string{"go"}, "", false},
+		{6, "launch", []string{"ai-dlc-hook"}, "", false},
+		{7, "ai-dlc", []string{"no-such", "x"}, "", false},                                             // a quoted path
+		{8, "ai-dlc", []string{"sprint", "status"}, "", false},                                         // a continued line, at its first line
+		{10, "ai-dlc", nil, "--flag", false},                                                           // a flag is no verb
+		{11, "ai-dlc", nil, "No-Such", false},                                                          // nor a capital
+		{12, "ai-dlc", nil, "no_such", false},                                                          // nor an underscore
+		{13, "ai-dlc", []string{"paths", "core"}, "", false},                                           // quoted words
+		{14, "ai-dlc", nil, "", false}, {14, "ai-dlc", nil, "", false}, {14, "ai-dlc", nil, "", false}, // a placeholder, two variables: unjudged
+		{15, "ai-dlc", nil, "|", false}, // a shell operator: run with no verb
+		{16, "launch", nil, "--build", false}, {16, "launch", nil, "-x", false},
+		{17, "ai-dlc", []string{"round", "mark"}, "", false},                                                                                                          // the lead checkout's own tree, by its placeholder
+		{18, "ai-dlc", []string{"sprint", "status"}, "", false}, {18, "ai-dlc", []string{"version"}, "", false}, {18, "ai-dlc", []string{"paths", "core"}, "", false}, // text right behind the code mark, and bold
 	}
 	if len(got) != len(want) {
 		t.Fatalf("found %d commands, want %d: %+v", len(got), len(want), got)
@@ -58,6 +62,50 @@ func TestFindCommands(t *testing.T) {
 	for i := range want {
 		if got[i].Line != want[i].Line || got[i].Program != want[i].Program || strings.Join(got[i].Words, " ") != strings.Join(want[i].Words, " ") || got[i].Bad != want[i].Bad {
 			t.Errorf("command %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// TestCommandForms: the forms a file writes a command in, each with a verb that is none and with one that is. The
+// first four made-up verbs are the ones the join once read two of.
+func TestCommandForms(t *testing.T) {
+	reg := map[string][]string{"ai-dlc": {"version", "round wait"}, "ai-dlc-update": {"replaced"}, "ai-dlc-release": {"version", "check"}}
+	const mark = "`"
+	for _, c := range []struct {
+		label, text string
+		bad         int
+	}{
+		{"the installed path", "run " + goTree + "ai-dlc nonesuch", 1},
+		{"the installed path, release", mark + goTree + "ai-dlc-release nonesuch" + mark, 1},
+		{"this repository's path", "run " + coreTree + "ai-dlc-release nonesuch", 1},
+		{"no path, in code marks", "run " + mark + "ai-dlc-release nonesuch" + mark + ".", 1},
+		{"the same four with a verb", goTree + "ai-dlc version, " + goTree + "ai-dlc-release check, " + coreTree + "ai-dlc-release check, " + mark + "ai-dlc-release check" + mark, 0},
+		{"a file of this repository's Go tree", coreTree + "internal/base and " + coreTree + "go.mod", 0},
+		{"bare, a second word that is wrong", mark + "ai-dlc round nonesuch" + mark, 1},
+		{"bare, a group of verbs by its first word", "the " + mark + "ai-dlc round" + mark + " verbs", 0},
+		{"with its path, that group in code marks", mark + goTree + "ai-dlc round" + mark, 1},
+		{"with its path, a group and a placeholder", goTree + "ai-dlc round <verb>", 1},
+		{"bare, a group and a comma", mark + "ai-dlc round, wait" + mark, 1},
+		{"bare, the start of a group's name", mark + "ai-dlc roun" + mark, 1},
+		{"bare, a group and a flag: the second word is missing", mark + "ai-dlc round --dir x" + mark, 1},
+		{"bare, a group and a capital", mark + "ai-dlc round Wait" + mark, 1},
+		{"bare, a group at the end of the line", mark + "ai-dlc round", 1},
+		{"bare, a group and a placeholder", mark + "ai-dlc round <verb>" + mark, 0},
+		{"bare, a wrong word and a placeholder", mark + "ai-dlc nonesuch <x>" + mark, 1},
+		{"bare, behind another command", goTree + "ai-dlc version, then " + mark + "ai-dlc nonesuch" + mark, 1},
+		{"bare, named and not run", mark + "ai-dlc" + mark + " and " + mark + "ai-dlc <verb>" + mark + " and " + mark + "ai-dlc \" +", 0},
+		{"the update skill's words", mark + "ai-dlc-update merges pre-approved" + mark, 0},
+		{"the slash command", mark + "/ai-dlc resume" + mark, 0},
+		{"prose at the start of a line", "ai-dlc session never writes", 0},
+	} {
+		got := []string{}
+		for _, cmd := range FindCommands(c.text) {
+			if why := Judge(cmd, reg, base.StartsWithVerb); why != "" {
+				got = append(got, why)
+			}
+		}
+		if len(got) != c.bad {
+			t.Errorf("%s: %d reported, want %d: %v", c.label, len(got), c.bad, got)
 		}
 	}
 }
@@ -104,18 +152,25 @@ func TestJudge(t *testing.T) {
 
 func TestLeftAlone(t *testing.T) {
 	for path, want := range map[string]bool{
-		"CHANGELOG.md":                           true,
-		"docs/" + "backlog.archive.md":           true,
-		"docs/" + "backlog.md":                   false,
-		"docs/analysis/a/b.md":                   true,
-		"docs/reviews/r.md":                      true,
-		"docs/poc/p.md":                          true,
-		"docs/plans/archive/x.md":                true,
-		"docs/plans/x.md":                        false,
-		"docs/" + "v0.9.0-artifact-size-spec.md": true,
-		"docs/" + "vocabulary-index.md":          false,
-		"core/skills/ai-dlc/steps/retro.md":      false,
-		"core/docs/analysis/not-the-record.md":   false,
+		"CHANGELOG.md":                              true,
+		"docs/" + "backlog.archive.md":              true,
+		"docs/" + "backlog.md":                      true,
+		"core/docs/" + "backlog.md":                 false,
+		"templates/" + "backlog.md":                 false,
+		"docs/plans/" + "backlog.md":                false,
+		"docs/analysis/a/b.md":                      true,
+		"docs/" + "context-hardening-notes.md":      true,
+		"docs/" + "goal-5-absorption-residue.md":    true,
+		"docs/" + "consumer-sync-mechanism-spec.md": true,
+		"docs/" + "context-hardening-notes-b.md":    false,
+		"docs/reviews/r.md":                         true,
+		"docs/poc/p.md":                             true,
+		"docs/plans/archive/x.md":                   true,
+		"docs/plans/x.md":                           false,
+		"docs/" + "v0.9.0-artifact-size-spec.md":    true,
+		"docs/" + "vocabulary-index.md":             false,
+		"core/skills/ai-dlc/steps/retro.md":         false,
+		"core/docs/analysis/not-the-record.md":      false,
 	} {
 		if got := leftAlone(path); got != want {
 			t.Errorf("leftAlone(%q) = %v", path, got)
@@ -187,7 +242,7 @@ func checkFiles(root string, files []string, registry map[string][]string) (prob
 			continue
 		}
 		if !st.Mode().IsRegular() {
-			read++ // a tracked link or submodule entry holds no text of ours
+			problems = append(problems, rel+": not a regular file, so not judged")
 			continue
 		}
 		b, err := os.ReadFile(p)
@@ -272,6 +327,10 @@ func TestTheJoinCanFail(t *testing.T) {
 	write("bad.md", "# step\n\n"+seeded("ai-dlc", "no-such-noun", "status")+"\n")
 	write("good.md", "# step\n\n"+seeded("ai-dlc", "version")+"\n"+seeded("ai-dlc", "paths", "root")+"\n")
 	write("list", "good.md\nbad.md\nmissing.md\n\n")
+	write("lead.md", "Run `"+leadTree+"ai-dlc no-such-noun status`.\n")
+	if problems, _ := checkFiles(dir, []string{"lead.md"}, reg); len(problems) != 1 || !strings.Contains(problems[0], "lead.md:1:") {
+		t.Errorf("a wrong verb in the lead checkout's tree: %v", problems)
+	}
 
 	if problems, read := checkFiles(dir, []string{"good.md"}, reg); len(problems) != 0 || read != 1 {
 		t.Errorf("a correct command was reported: %v (read %d)", problems, read)
@@ -286,6 +345,17 @@ func TestTheJoinCanFail(t *testing.T) {
 	}
 	if _, read := checkFiles(dir, nil, reg); read != 0 {
 		t.Error("an empty list read something")
+	}
+	if err := os.Symlink("bad.md", filepath.Join(dir, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"link.md", "sub"} {
+		if problems, read := checkFiles(dir, []string{p}, reg); read != 0 || len(problems) != 1 || !strings.Contains(problems[0], "not a regular file") {
+			t.Errorf("%s, a link or a directory, must be a problem and not a file read: %v (read %d)", p, problems, read)
+		}
 	}
 	// The list file: only its lines are read, blank lines dropped.
 	got := filesToRead(t, dir, filepath.Join(dir, "list"))

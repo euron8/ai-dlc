@@ -90,7 +90,7 @@ func classifyBegin(w base.World, verb string, args []string, valued, plain []str
 			return r, nil, nil, false
 		}
 		if !there {
-			base.Refuse(w, "%s: the project has no clone of the releases yet. Make it: %s; or name one with --dist <dir>", verb, NextStep(LatestVerb))
+			base.Refuse(w, "%s: the project has no clone of the releases yet; run `%s`, or give --dist <dir>", verb, NextStep(PullResolveVerb))
 			return r, nil, nil, false
 		}
 		dist = at

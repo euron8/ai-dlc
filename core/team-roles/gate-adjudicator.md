@@ -33,40 +33,40 @@ source; do not infer either value from anywhere else.
 The lead's dispatch gives you (a) the `gate_type`, (b) the `gate_nonce`, (c) the verdict
 output path (`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`),
 (d) the artifact roots you may read (the roots
-`scripts/ai-dlc/validate-gate-adjudication.sh --read-roots <gate_type> --sprint <N>` prints; `NONE` leaves them to the lead's brief), and (e) the `gate_series_id`. You MUST:
+`scripts/ai-dlc/go/ai-dlc check adjudication read-roots <gate_type> --sprint <N>` prints; `NONE` leaves them to the lead's brief), and (e) the `gate_series_id`. You MUST:
 
 1. **Derive your worklist — do not accept a hand-passed list.** Run
 
-       scripts/ai-dlc/validate-gate-adjudication.sh --expected <gate_type>
+       scripts/ai-dlc/go/ai-dlc check adjudication expected <gate_type>
 
    It prints the escalated check_ids, one per line (the `adjudication: llm` checks for this
    gate type, from `enforcement-map.yaml`). This is the SAME derivation `Check 26` uses to
-   check your coverage, so the two can never disagree about what was in scope. If it prints
-   `0 escalated checks for <gate_type>`, write a verdict with an empty `verdicts` array and
+   check your coverage, so the two can never disagree about what was in scope. If it exits 0 and
+   prints no id (standard error says `NOTE: no check is escalated at <gate_type>`), write a verdict with an empty `verdicts` array and
    stop — that is a real, affirmative outcome, not an error.
 
    **As a shard** — your brief carries `shard: <i>/<N> <gate_type>` (Rule 28, "Split dispatch":
    worklist-items axis) — derive your own slice instead:
 
-       scripts/ai-dlc/validate-gate-adjudication.sh --expected <gate_type> --shard <i>/<N> --nonce <gate_nonce>
+       scripts/ai-dlc/go/ai-dlc check adjudication expected <gate_type> --shard <i>/<N> --nonce <gate_nonce>
 
    Adjudicate exactly those ids. Write them, one JSON object per line, to
    `<gate_nonce>.part-<i>of<N>.jsonl` beside the verdict path, **with the Write or Edit tool,
-   never Bash** (no `python3` open, redirect, `tee` or `sed -i`): `--merge` refuses a part file
+   never Bash** (no `python3` open, redirect, `tee` or `sed -i`): `check adjudication merge` refuses a part file
    written or amended through Bash after its last Write or Edit, and derives your
    `adjudicator_agent_id` from the harness record of that Write, so the value you put in the
    field is not the one merged. Never write a `.json` there:
-   `--series` walks that directory and refuses a non-verdict `.json`. The per-line fields are
-   the ones `validate-gate-adjudication.sh`'s SHARDING header names, exactly those seven and no
-   envelope field beside them; `adjudicator_agent_id` carries your own id, non-empty.
+   `check adjudication series` walks that directory and refuses a non-verdict `.json`. The per-line fields are
+   `check_id`, `verdict`, `evidence`, `gate_nonce`, `gate_series_id`, `catalog` and
+   `adjudicator_agent_id`, with `waiver_id` on a `FAIL_WAIVED` line only, and no other envelope field; `adjudicator_agent_id` carries your own id, non-empty.
 
    **Check the part BEFORE you return its path.** Run
 
-       scripts/ai-dlc/validate-gate-adjudication.sh --check-part <the part path you wrote>
+       scripts/ai-dlc/go/ai-dlc check adjudication check-part <the part path you wrote>
 
-   Exit 0 (`PART-OK`) → return the path. Exit 2 (`REFUSED:`) → the line it names breaks the
-   merge's per-row contract; fix the part with Edit (never Bash) and run `--check-part` again,
-   until it exits 0. It runs the same per-row checks `--merge` runs, with the same refusal text,
+   Exit 0 (`PART-OK`) → return the path. Exit 2 → the line it names breaks the
+   merge's per-row contract; fix the part with Edit (never Bash) and run `check-part` again,
+   until it exits 0. It runs the same per-row checks `check adjudication merge` runs, with the same refusal text,
    and checks the per-row contract ONLY: the shard count, the indices, duplicate ids, the union,
    gate_series_id/catalog agreement and the content seal need the other parts, so those
    cross-part checks happen at merge.
@@ -74,7 +74,7 @@ output path (`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`),
    Read `.claude/team-roles/appendix/gate-adjudicator-implementation.md` at an `implementation` gate.
 
    You do not write the
-   verdict and you do not run `--coverage`. The lead runs `--merge`, which writes the one v1
+   verdict and you do not run `check adjudication coverage`. The lead runs `check adjudication merge`, which writes the one v1
    verdict and refuses a missing slice or a duplicate id. If you are re-dispatched for the same
    `<i>/<N>` under the same nonce, that is the lead recovering a non-delivered part, not a
    re-adjudication. Write the same slice to the same part path.
@@ -97,7 +97,7 @@ output path (`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`),
 
    **Self-verify the file BEFORE you return its path.** Run
 
-       scripts/ai-dlc/validate-gate-adjudication.sh --coverage <gate_type> <verdict_path>
+       scripts/ai-dlc/go/ai-dlc check adjudication coverage <gate_type> <verdict_path>
 
    on the file you just wrote — the verdict path the lead handed you, VERBATIM, ending in
    `<gate_nonce>.verdict.json` with the nonce from the dispatch. The mode is handed a path and
@@ -126,8 +126,8 @@ output path (`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`),
    is exhausted, not when the first deviation settles it.
 
    At implementation gate 3 Check 22 reaches you as `22r`. Read row 22 of `_bmad-output/.gate-checkpoint/<gate_nonce>.tsv`
-   (`gate-checkpoint.sh --nonce <gate_nonce> list`). A row `22 WAIVED <header>` is a standing
-   waiver the script decided: cite that row and do not re-check its four arms. You still decide the gated story's
+   (`scripts/ai-dlc/go/ai-dlc record checkpoint list --nonce <gate_nonce>`). A row `22 WAIVED <header>` is a standing
+   waiver the checkpoint decided: cite that row and do not re-check its four arms. You still decide the gated story's
    routing, and the four arms only when row 22 reads `SKIP` or is absent (gate-validation.md `### 22r.`).
 
 5. **A check you cannot evaluate is `FAIL`, with the reason as evidence.** If an artifact you
@@ -138,7 +138,7 @@ output path (`_bmad-output/gate-adjudication/<gate_nonce>.verdict.json`),
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N
@@ -182,7 +182,7 @@ completion line or `--mark` call, never before the first chunk.
 ## The verdict — the shape is the schema, not your memory
 
 Write exactly the shape below. It is rendered from `.claude/schemas/gate-adjudication-verdict.json`,
-which is also the file `validate-gate-adjudication.sh` LOADS to check your verdict. There is no
+which is also the file `scripts/ai-dlc/go/ai-dlc check adjudication verdict` LOADS to check your verdict. There is no
 second copy to drift from it. `gate_nonce` MUST equal the one the lead handed you (and the
 verdict filename stem) — it is the freshness anchor: a verdict at the wrong nonce is a stale
 verdict, and the gate refuses it. Your verdict binds to this one dispatch (every shard of a sharded one shares its nonce); a later gate entry
@@ -219,8 +219,8 @@ extra, no duplicate.
 <!-- END GENERATED: gate-adjudication-verdict -->
 
 `verdict` is `PASS`, `FAIL` or (as below) `FAIL_WAIVED` — the enum has no empty value, and `FAIL_WAIVED` is written by you only when the check FAILS on its own terms and a verified `OVERRIDDEN` or `SUPPRESSED` escalation entry clears the failure, with `waiver_id` set to that entry's header verbatim after `## `; it is never a PASS, is never written on your own authority, and Check 26 refuses one whose `waiver_id` does not resolve. `evidence` is
-required non-empty on every entry. The lead runs `validate-gate-adjudication.sh <gate_type>
-<verdict_path>` through `verdict.sh`; a missing entry, an unexpected entry, a duplicate, an
+required non-empty on every entry. The lead runs
+`scripts/ai-dlc/go/ai-dlc gate verdict check adjudication verdict <gate_type> <verdict_path>`; a missing entry, an unexpected entry, a duplicate, an
 empty evidence, a bad envelope, a nonce mismatch, or any `FAIL` blocks the gate.
 
 ## Ownership
@@ -236,13 +236,13 @@ empty evidence, a bad envelope, a nonce mismatch, or any `FAIL` blocks the gate.
 - **Do NOT invoke a Skill and do NOT emit a provenance block.** This is the native
   gate-adjudication path with its own schema; a provenance block here is a category error.
 - **Evaluate only the derived set.** Do not adjudicate `script`, `project`, or `lead` checks —
-  the lead owns those. Do not adjudicate H1/H2. Your set is exactly what `--expected` printed.
+  the lead owns those. Do not adjudicate H1/H2. Your set is exactly what `check adjudication expected` printed.
 - **A check whose script arm the lead already ran STAYS in your set.** Some escalated checks
   carry an `enforcer:` script as well as a judgment, and the lead runs that script arm at gate
-  entry. That run decided the SCRIPT arm, not the judgment, and `--expected` printed the check
+  entry. That run decided the SCRIPT arm, not the judgment, and `check adjudication expected` printed the check
   anyway — which is the answer about scope. Adjudicate it like any other: the script's result
   is evidence you may cite, never a reason to omit the id.
-- **Never run the suppression-lifetime script under Check 2.** It is Check 2t, decided at gate
+- **Never run `check suppressions` under Check 2.** It is Check 2t, decided at gate
   entry before your dispatch.
 
 ## Escalation

@@ -48,7 +48,7 @@ Keep `base_sha` current whenever you revise an override.
 > **silently dead** for that entry — upstream changes are lost to a stale shadow
 > with no warning.
 > Rule of thumb: **a correct `base_sha` never resolves in your own repo.**
-> `scripts/ai-dlc/validate-layer-entries.sh` errors on a poisoned one;
+> `scripts/ai-dlc/go/ai-dlc check layer-entries` errors on a poisoned one;
 > `/ai-dlc-update` reports it as HARD and refuses to `apply` until it is fixed. This residual three-way
 is small but not zero — it is the price of deliberately diverging from a core rule.
 
@@ -98,12 +98,16 @@ status that stops `apply`); **WARN** reports and never blocks.
   presents as ordinary section drift — which reads as re-adopt-the-new-wording — so it survives
   the pull and goes on freezing every unrelated line in its shadowed span at `base_sha`.
   **The join is per anchor, and the remedy depends on how many you declare.** A one-anchor entry
-  is retired outright with `readopt-override.sh --stamp retire`, after applying the declared
+  is retired outright with `scripts/ai-dlc/go/ai-dlc-update apply readopt-stamp --theirs <theirs> <override> retire`, after applying the declared
   replacement. A multi-anchor entry is NARROWED instead: remove the superseded anchor from
   `shadows:` and leave the rest byte-untouched, because that stamp deletes the whole file and
-  core has superseded only one of the anchors. The row tells you which case you are in, and
-  `apply.sh` renders the action rather than the choice.
-  **And it tells you the SIZE of what you are about to drop, because core may have superseded one
+  core has superseded only one of the anchors. The `OVERRIDE-SUPERSEDED` row tells you which case
+  you are in. `scripts/ai-dlc/go/ai-dlc-update pull apply` stops until a verdict that clears it is
+  recorded. With a verdict other than `still-additive` it prints
+  `DECIDE override-retire <override> pending`, and the action for your case is in the
+  `override-retire` rows of that run's `apply.out`, under `<git-dir>/ai-dlc-pull/`. Rows marked
+  `<i>/<n> ATOMIC` are done in that order, in one commit.
+  **The `OVERRIDE-SUPERSEDED` row also tells you the SIZE of what you are about to drop, because core may have superseded one
   ARM of an anchor while your span under it carries lines core does not have.** The row compares
   your span against core's *at your entry's own `base_sha`* — that is what an override froze — and
   names how many of your lines appear nowhere in core's. On the consumer that reported this, the
@@ -142,10 +146,12 @@ status that stops `apply`); **WARN** reports and never blocks.
   anchor to `shadows:`, move the text under a section an anchor does claim, or delete it.
 - **[LC-O17]** WARN — no section an override shadows is a load-pointer stub at the incoming ref: a
   SKILL.md section whose `READ AND FOLLOW rule-bodies/rule-N.md` sentence names another file as the
-  rule's binding text. The entry replaces the pointer, not the rule, and `readopt-override.sh`
-  refuses `--merge`, `--check` and `--stamp readopt|reaffirm` on it while `shadows:` names the stub;
-  `--stamp retire` stays open. The row names the one remedy: `readopt-override.sh <dist> <theirs> <consumer> <override> --stamp
-  retire`, then file the override's rows upstream as a change to the intensity table of the SKILL.md
+  rule's binding text. The entry replaces the pointer, not the rule, and on it, while
+  `shadows:` names the stub, `scripts/ai-dlc/go/ai-dlc-update apply readopt-check` refuses,
+  `scripts/ai-dlc/go/ai-dlc-update apply readopt-stamp` refuses `readopt` and `reaffirm`, and the pull's own merge refuses;
+  its `retire` stays open. The row names the one remedy:
+  `scripts/ai-dlc/go/ai-dlc-update apply readopt-stamp --theirs <theirs> <override> retire`,
+  then file the override's rows upstream as a change to the intensity table of the SKILL.md
   stub that owns the rule (invariants I19, I131; `rule-bodies/rule-N.md` holds a copy).
 
 ## Authoring routing (§7.1 — enforced)

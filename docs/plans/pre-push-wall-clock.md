@@ -8,7 +8,7 @@
 This section is your entry point and the only current status record; anything below that reads
 as a status is out of date and THIS BLOCK REPLACES IT.
 
-**THE STATE MOVED UNDER THIS PLAN, AND THE NUMBERS IN IT ARE STALE BY CONSTRUCTION.** A later
+**THE STATE MOVED UNDER THIS PLAN, AND THE NUMBERS IN IT ARE STALE BY CONSTRUCTION.** What landed is recorded at `docs/plans/archive/pre-push-wall-clock.md:8`. A later
 release cut the suite's largest avoidable cost, which this file predates: the read-set map and
 the content key each deferred to the other, so the suite ran in FULL on every push — including a
 commit touching only `docs/`, a top the content key itself excludes, which ran all 161 fixtures.
@@ -514,7 +514,7 @@ ruling stands until the operator replaces it: **the subject is removing work, no
    is scheduling work, not work removal, and the floor above bounds what it can return.
    Re-derived at `v0.585.0`: **11** fixtures declare an inner pool width, and those widths sum to
    **70** workers sitting on top of the outer pool of 12
-   (`FIXTURE_JOBS="${AI_DLC_FIXTURE_JOBS:-12}"`, `.githooks/pre-push:319`). This block used to say
+   (`FIXTURE_JOBS="${AI_DLC_FIXTURE_JOBS:-12}"`, `.githooks/pre-push`, line 319 when this was written). This block used to say
    nine; it was not re-derived for four releases. Derive both sides and JOIN them, never quote
    either:
 
@@ -1265,14 +1265,14 @@ that resolves in this tree can resolve nowhere in an installed one.
 - `.githooks/pre-push` — `:172-566` fenced pool region; merge at `:517-518`; expired width
   justification at `:133-158`
 - `core/git-hooks/pre-push` — the I66 twin; every pool-region edit lands here identically
-- `core/fixtures/enforcement-map-sites/run.sh:692-745` — the shard pattern to copy
+- `core/fixtures/enforcement-map-sites/run.sh`, lines 692-745 when this was written (deleted in 0.1475.0) — the shard pattern to copy
 - `core/fixtures/enforcement-map-sites-b/` — the wrapper + `.dist-only` shape to copy
 - `core/fixtures/enforcement-map-derivations/run.sh` — Step 2
 - `core/fixtures/layer-contract-conformance/run.sh (deleted by BL-583 item 6)` — Step 3, the hard one
-- `core/fixtures/self-update-join-gate/seed.sh:29-68` — Step 4
+- `core/fixtures/self-update-join-gate/seed.sh`, lines 29-68 when this was written (deleted in 0.1475.0) — Step 4
 - `scripts/validate-enforcement-map.sh` — Steps 5-7. `set -u` at `:155`, `REPO_ROOT` at `:157`,
   the stale 1582-fork budget at `:173-177`, `in_lines`/`in_body` at `:192-215`, `lc_file` at
   `:599`, I65's per-enforcer tree walk at `:1166-1177`, `i87_readable` at `:5620-5626`
-- `scripts/render-invariant-index.sh:105-190` — `EXTRACT_AWK`, **the only correct arm grammar**
+- `scripts/render-invariant-index.sh`, lines 105-190 when this was written (deleted in 0.1475.0) — `EXTRACT_AWK`, **the only correct arm grammar**
   (96 header-shaped lines against a column-0 grep's 83), and the self-probe posture to copy
 - `core/fixtures/suite-dispatch-order/run.sh` — where Step 1 is proven and its mutant lives

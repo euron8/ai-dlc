@@ -112,7 +112,7 @@ func (a *applyPull) notApplied(stamp Stamp) (*ApplyRow, error) {
 	flags := a.flags()
 	row := applyRowOf(ApplyDecide, "finish-not-applied", StampRel,
 		"there is no %s, so no apply of %s is recorded here, and what it takes away or changes in a template would be lost. Nothing was written. Run %s, then %s. A file that was merged by hand before is then named as not merged: do what its row says to keep it as it is",
-		applyMarkerRel, base.ShownName(a.req.Theirs), NextStep(PullApplyVerb, append(flags, at, a.refs.Theirs)...), NextStep(PullFinishVerb, append(flags, at, a.refs.Theirs)...))
+		applyMarkerRel, base.ShownName(a.req.Theirs), applyRun(PullApplyVerb, append(flags, at, a.refs.Theirs)...), applyRun(PullFinishVerb, append(flags, at, a.refs.Theirs)...))
 	return &row, nil
 }
 
@@ -158,30 +158,42 @@ func (a *applyPull) coreTree(ref string) (string, error) {
 	return id, err
 }
 
+// goTreeOwed says how the project's Go tree is not the release's, "" when it is.
+func (a *applyPull) goTreeOwed() (string, error) {
+	want, err := applyGoWant(a.refs.Dist, a.refs.Theirs)
+	if err != nil {
+		return "", err
+	}
+	have, _, err := applyGoRead(a.refs.Proj, applyGoTreeRel)
+	if err != nil {
+		return "", err
+	}
+	left, err := applyGoLeft(a.refs.Proj)
+	if err != nil {
+		return "", err
+	}
+	names, why := incomingDiff(have, want)
+	switch {
+	case len(names) > 0:
+		return applyGoLines(applyGoTreeRel, applyGoFound{names: names, why: why}), nil
+	case len(left) > 0:
+		return "a run was stopped and left " + strings.Join(left, " and "), nil
+	}
+	return "", nil
+}
+
 // finishRows makes every check of the tree. A WORKLIST row holds the stamp.
 func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, files map[string]DistFile, theirs string) error {
 	say := func(rows ...ApplyRow) { a.rep.Rows = append(a.rep.Rows, rows...) }
 	refs := a.shown()
 	again := "Then run " + refs.next(applyNextFinish)
 
-	want, err := applyGoWant(a.refs.Dist, a.refs.Theirs)
+	tree, err := a.goTreeOwed()
 	if err != nil {
 		return err
 	}
-	have, _, err := applyGoRead(a.refs.Proj, applyGoTreeRel)
-	if err != nil {
-		return err
-	}
-	left, err := applyGoLeft(a.refs.Proj)
-	if err != nil {
-		return err
-	}
-	if names, why := incomingDiff(have, want); len(names) > 0 || len(left) > 0 {
-		detail := applyGoLines(applyGoTreeRel, applyGoFound{names: names, why: why})
-		if len(names) == 0 {
-			detail = "a run was stopped and left " + strings.Join(left, " and ")
-		}
-		say(applyRowOf(ApplyWorklist, "finish-go-tree", applyGoTreeRel, "it is not, whole, the release's: %s. Run %s again, which puts it in place. %s", detail, refs.next(applyNextApply), again))
+	if tree != "" {
+		say(applyRowOf(ApplyWorklist, "finish-go-tree", applyGoTreeRel, "it is not, whole, the release's: %s. Run %s again, which puts it in place. %s", tree, refs.next(applyNextApply), again))
 	}
 
 	missing, err := a.missing(files)
@@ -216,7 +228,7 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 	case at == a.refs.Theirs && !flying && len(missing) > 0:
 		say(applyRowOf(ApplyWorklist, "finish-base-unverified", StampRel, "the stamp names %s already and no pull is in flight, but core files are missing: do what each finish-declared-missing row says before you deliver", base.ShownName(a.req.Theirs)))
 	case at == a.refs.Theirs && !flying:
-		say(applyRowOf(ApplyWorklist, "finish-base-unverified", StampRel, "the stamp names %s already and no pull is in flight, so an earlier finish did this and nothing is left to do here: deliver", base.ShownName(a.req.Theirs)))
+		say(applyRowOf(ApplyWorklist, "finish-base-unverified", StampRel, "the stamp names %s already and no pull is in flight, so an earlier finish did this. What is left is to deliver, which looks whether each file is there", base.ShownName(a.req.Theirs)))
 	default:
 		say(applyRowOf(ApplyWorklist, "finish-base-unverified", StampRel, "the stamp names %s and this command names %s as the base, whose core files are others, so what the pull has not written cannot be told. Run %s",
 			base.ShownName(stamp.Commit.Value), base.ShownName(a.req.Base), applyForms{stamp.Commit.Value, a.req.Theirs, a.req.Carried}.next(applyNextFinish)))
@@ -225,6 +237,22 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 	for _, f := range missing {
 		if !unapplied[base.ShownName(f.Project)] {
 			say(applyRowOf(ApplyWorklist, "finish-declared-missing", f.Project, "the release has this core file and the project does not; to delete one is not a way to settle it. %s. %s", a.restore(f), again))
+		}
+	}
+	if flying && a.req.Reported && at != a.refs.Theirs { // a stamp that names the release was moved by a finish that saw the report
+		report, _, err := a.refs.Proj.Read(ReportRel)
+		if err != nil {
+			return err
+		}
+		own := false
+		if region, has := ReportRegionOf(report); has { // an earlier release's report can lie there, for a delivery commits it
+			if _, th, told := ReportPairOf(region); told {
+				at, err := a.refs.Dist.Commit(th)
+				own = err == nil && at == a.refs.Theirs
+			}
+		}
+		if !own {
+			say(applyRowOf(ApplyWorklist, "finish-report-gone", ReportRel, "the report of this pull is not there, and it alone names what the operator was asked. Run %s, which writes it again. %s", refs.next(applyNextApply), again))
 		}
 	}
 	stand, err := a.undeleted(files)
@@ -266,6 +294,9 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 			for _, f := range s.set.Files {
 				now[f.Path] = applyNowOf(a.refs.Proj, f.Path)
 			}
+			s.set.Files = slices.DeleteFunc(slices.Clone(s.set.Files), func(f applyMarkerFile) bool { // it is to go, and a row says so
+				return slices.ContainsFunc(stand, func(d ApplyDropped) bool { return d.Path == f.Path })
+			})
 			say(applyMergesLeft(s.word, s.set, now, refs)...)
 		}
 		if slices.ContainsFunc(marker.Template.Files, func(f applyMarkerFile) bool { return f.Path == settingsPath }) {
@@ -393,8 +424,8 @@ func (a *applyPull) finishRefile(changed []applyFile) error {
 	}
 	refs := a.shown()
 	a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyWorklist, "finish-refile-owed", rel,
-		"skills the project added here are not in %s: %s. Run %s again, which moves them when nothing else in the file was changed; or add each to that file and put the release's file back: `git -C %s show %s > %s`. Then run %s",
-		applySkillsRel, strings.Join(owed, " "), refs.next(applyNextApply), nextQuote(a.refs.Dist.Dir()), nextQuote(a.refs.Theirs+":"+applySkillSchema), nextQuote(rel), refs.next(applyNextFinish)))
+		"skills the project added here are not in %s: %s. Add each to that file, a JSON list of names such as [\"one\", \"two\"], and then put the release's file back, which drops every other edit of yours in it: `git -C %s show %s > %s`. Then run %s",
+		applySkillsRel, strings.Join(owed, " "), nextQuote(a.refs.Dist.Dir()), nextQuote(a.refs.Theirs+":"+applySkillSchema), nextQuote(rel), refs.next(applyNextFinish)))
 	return nil
 }
 

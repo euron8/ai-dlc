@@ -32,7 +32,7 @@ and every area is indented exactly two spaces beneath it:
       _bmad-output/brainstorming
       _bmad-output/test-artifacts
 
-`scripts/ai-dlc/artifact-path-config.sh` is the ONE reader, and it extracts this file and core's
+`scripts/ai-dlc/go/ai-dlc paths artifact` is the ONE reader, and it extracts this file and core's
 grammar with the same expression, so the two cannot disagree about what an area is. Any other
 spelling — `area: <path>` one per line, a bulleted list, an entry indented by one space or four —
 extracts NOTHING. **The failure is silent in the worst direction**: the migration and the pre-push

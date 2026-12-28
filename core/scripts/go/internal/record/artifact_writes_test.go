@@ -31,29 +31,6 @@ func TestArtifactEncode(t *testing.T) {
 	}
 }
 
-func TestArtifactEncodeAgainstShell(t *testing.T) {
-	w, _ := basetest.World(t)
-	lib := transcriptShell(t, w, "scripts", "content-seal")
-	const seal = `lib=$1; shift; . "$lib"; date() { echo ` + spawnTS + `; }; seal_append /dev/stdout "$@"`
-	args := []string{lib, artifactSeal.Path, artifactSeal.Root, artifactSeal.Actor, artifactSeal.AgentID, artifactSeal.Session,
-		artifactSeal.Tool, artifactSeal.ToolUseID, artifactSeal.TranscriptPath, artifactSeal.SHA256}
-	if got := transcriptBash(t, w, seal, nil, args...); got != artifactSealPinned {
-		t.Errorf("the shell's seal:\n%s", got)
-	}
-	body := artifactSeal
-	body.BodySHA = "bb"
-	if got := transcriptBash(t, w, seal, nil, append(args, "bb")...); got != string(ArtifactSealEncode(body)) {
-		t.Errorf("the shell's review seal:\n%s", got)
-	}
-	guard := transcriptShell(t, w, "hooks", "ai-dlc-gate-remediation-guard")
-	block := spawnShellBlock(t, guard, `jq -c --arg ts "$TIMESTAMP" --arg path "$_raw_rel"`, ` >> "$ARTIFACT_LEDGER"`, "agent_transcript: $at")
-	got := transcriptBash(t, w, block, []string{"TIMESTAMP=" + spawnTS, "_raw_rel=" + artifactWrite.Path, "AGENT_ID=a1", "SESSION_ID=s1",
-		"TOOL_NAME=Edit", "_rev_tp=/t.jsonl", "_rev_at=true", "_root_p=/r", `INPUT={"tool_use_id":"toolu_1"}`})
-	if got != artifactWritePinned {
-		t.Errorf("the shell's write:\n%s", got)
-	}
-}
-
 func TestArtifactWrites(t *testing.T) {
 	for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}} {
 		w, _ := basetest.World(t, opts...)

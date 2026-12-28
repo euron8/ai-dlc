@@ -1,4 +1,0 @@
-# Measured by one counted run through scripts/seed-verdict-store.sh (core/scripts/hermetic-run.sh, the judge J3/J7 output) on the final tree.
-42 *
-3 scripts/validate-shell-portability.sh
-12 inproc:scripts/validate-shell-portability.sh

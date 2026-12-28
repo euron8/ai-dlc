@@ -160,7 +160,7 @@ func applyGoConflictRow(live applyGoFound, other applyGoOther) ApplyRow {
 		named += ". "
 	}
 	if live.state == applyGoAbsent {
-		return applyGoRow(named + "There is no " + applyGoTreeRel + ". Put it back with `git checkout HEAD -- " + applyGoTreeRel + "` and run this again")
+		return applyGoRow(named + "There is no " + applyGoTreeRel + ". Put it back with `git stash push -- " + applyGoTreeRel + "`, which keeps what of it was staged in the stash; where git says that no file matches, with `git checkout HEAD -- " + applyGoTreeRel + "`. Then run this again")
 	}
 	return applyGoRow(named + applyGoTreeRel + " is not, whole, the Go tree of a release this project is stamped with, nor the incoming one. Against " +
 		live.release + ": " + applyGoLines(applyGoTreeRel, live) + ". Put each edited or missing file back as that release has it, move each file that is not the release's out of " +

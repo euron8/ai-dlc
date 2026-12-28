@@ -1,7 +1,0 @@
-# apply-restamp-theirs: every run of apply.sh is in process (ap_eng) except three command-line cells, each byte-compared
-# (stdout, stderr, exit) with the in-process answer on the same input from the same path, and required pairwise distinct:
-# a completed apply (rc 0), an unknown-option refusal (rc 2) and a missing argument (rc 1). The push hook is asked in process too (the
-# inproc: row): its top-level exit, EXIT trap and `set -m` pool all live inside inproc_run's own subshell.
-cli core/skills/ai-dlc-update/reconcile/apply.sh cli-pass
-cli core/skills/ai-dlc-update/reconcile/apply.sh cli-refuse
-cli core/skills/ai-dlc-update/reconcile/apply.sh cli-error

@@ -3,7 +3,7 @@
 # This file is YOURS. ai-dlc scaffolded it once because the layer contract declares
 # `consumer_smoke_surface_file:` and nothing was here; no pull writes it again.
 #
-# validate-handoff-evidence.sh reads this file at the story's BASE, through git, at every
+# scripts/ai-dlc/go/ai-dlc check handoff smoke reads this file at the story's BASE, through git, at every
 # gate-1 handoff and at the gate-2 go-signal. Until you write a line below that is not a
 # comment, it prints `SKIP SMOKE-SURFACE (empty: write globs or none)`: a SKIP, never an OK.
 #

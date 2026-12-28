@@ -59,7 +59,7 @@ func newFrameProject(t *testing.T, installed, bare bool) *frameProject {
 			t.Fatal(err)
 		}
 	}
-	entry, err := os.ReadFile(filepath.Join(tr.src, "cutover", "core", "hooks", base.FrameHookFile+".txt"))
+	entry, err := os.ReadFile(filepath.Join(repoRoot(t), "core", "hooks", base.FrameHookFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,5 +266,109 @@ func TestFrameEntryFileWithoutLaunch(t *testing.T) {
 	}
 	if r := fp.hookRun(payload, nil, "PreToolUse"); r.exit != 0 || r.stdout != "args=ai-dlc-hook PreToolUse stdin="+string(payload) {
 		t.Errorf("a launch file that starts: %+v", r)
+	}
+}
+
+// An installed project whose Go tree is gone: the refusal says what to type in a terminal outside the session. It is
+// the old tree's way back when a stopped update left that one beside its place, and git's otherwise. The command is
+// run as it was printed, in a project whose path holds a space and a terminal whose GIT_DIR names another project; the
+// tree is in place after it, and an edited file is as it was. Typed late, the command changes nothing.
+func TestFrameEntryFileSaysTheWayOut(t *testing.T) {
+	payload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash"}`)
+	const lead = "outside the session type: "
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name     string
+		outgoing bool   // the old tree is beside the place
+		place    string // what stands in the place: nothing, an "edited" file and no launch file, or a dead "link"
+		says     string
+	}{
+		{"a stopped update", true, "", "] || mv "},
+		{"no old tree", false, "", " git -C "},
+		{"an old tree, and an edited file in the place", true, "edited", " git -C "},
+		{"an old tree, and a dead link in the place", true, "link", " git -C "},
+	} {
+		fp := newFrameProject(t, true, true)
+		moved := filepath.Join(filepath.Dir(fp.dir), "a project")
+		if err := os.Rename(fp.dir, moved); err != nil {
+			t.Fatal(err)
+		}
+		fp.dir, fp.hook = moved, filepath.Join(moved, ".claude", "hooks", base.FrameHookFile)
+		other := filepath.Join(filepath.Dir(moved), "other")
+		in := func(dir string) string { return filepath.Join(dir, "scripts", "ai-"+"dlc", "go") }
+		goTree := in(fp.dir)
+		launch, unit := filepath.Join(goTree, "launch"), filepath.Join(goTree, "unit.go")
+		sh := func(line string, env ...string) {
+			t.Helper()
+			cmd := exec.Command("bash", "-c", line)
+			cmd.Env, cmd.Dir = append(fp.tr.env(true), env...), fp.home
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%s: %q: %v: %s", c.name, line, err, out)
+			}
+		}
+		for dir, word := range map[string]string{fp.dir: "started", other: "other"} {
+			write(filepath.Join(in(dir), "launch"), "#!/bin/sh\necho "+word+"\n")
+			write(filepath.Join(in(dir), "unit.go"), word)
+			sh(`cd "` + dir + `" && git init -q . && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -q -m tree`)
+		}
+		// The nearest quiet case: the tree in its place is started, and nothing is said.
+		if r := fp.hookRun(payload, nil, "PreToolUse"); r.exit != 0 || r.stdout != "started\n" || r.stderr != "" {
+			t.Fatalf("%s: the tree in its place: %+v", c.name, r)
+		}
+		if err := os.Rename(goTree, goTree+".outgoing"); err != nil {
+			t.Fatal(err)
+		}
+		if !c.outgoing {
+			if err := os.RemoveAll(goTree + ".outgoing"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := "started"
+		switch c.place {
+		case "edited":
+			want = "mine"
+			write(unit, want)
+		case "link":
+			if err := os.Symlink("nowhere", goTree); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r := fp.hookRun(payload, nil, "Stop"); r.exit != 1 || !strings.Contains(r.stderr, lead) || !strings.Contains(r.stderr, c.says) {
+			t.Errorf("%s, Stop: %+v", c.name, r)
+		}
+		r := fp.hookRun(payload, nil, "PreToolUse")
+		_, after, found := strings.Cut(r.stderr, lead)
+		line, _, ends := strings.Cut(after, "  ")
+		if r.exit != 2 || r.stdout != "" || !found || !ends || !strings.Contains(line, c.says) || strings.Count(r.stderr, "\n") != 1 {
+			t.Errorf("%s, PreToolUse: %+v", c.name, r)
+			continue
+		}
+		gitDir := "GIT_DIR=" + filepath.Join(other, ".git")
+		sh(line, gitDir)
+		if r := fp.hookRun(payload, nil, "PreToolUse"); r.exit != 0 || r.stdout != "started\n" {
+			t.Errorf("%s: after %q: %+v", c.name, line, r)
+		}
+		if b, err := os.ReadFile(unit); err != nil || string(b) != want {
+			t.Errorf("%s: after %q the unit file holds %q, want %q (%v)", c.name, line, b, want, err)
+		}
+		write(launch, "#!/bin/sh\necho newer\n")
+		if err := os.MkdirAll(goTree+".outgoing", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sh(line, gitDir)
+		if r := fp.hookRun(payload, nil, "PreToolUse"); r.exit != 0 || r.stdout != "newer\n" {
+			t.Errorf("%s: %q typed late: %+v", c.name, line, r)
+		}
+		if _, err := os.Stat(filepath.Join(goTree, "go.outgoing")); err == nil {
+			t.Errorf("%s: %q typed late put the old tree inside the new one", c.name, line)
+		}
 	}
 }

@@ -14,7 +14,7 @@ Each remedial dispatch is one repair between two smoke or validation runs: Rule 
 
 ## Resume
 
-After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step deploy-validate.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step deploy-validate.md#<value> 'Pipeline Position'` to the `scripts/ai-dlc/go/ai-dlc snapshot update` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
 
 | sub_step | Section | Next action |
 |---|---|---|
@@ -28,7 +28,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 
 ## EXECUTION SEQUENCE
 
-**Step entry.** The first action of this step, before any other write, is `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file deploy-validate.md 'Pipeline Position'` (the same write `bash scripts/ai-dlc/deploy-validate-run.sh enter` makes). The `scripts/ai-dlc/deploy-validate-run.sh` subcommands named below carry the mechanical parts of this step; the lead's own work is four judgments: red-smoke triage and fix dispatch, the post-activation reads after any live mutation, §4b predicate discharge or re-deferral, and the checkpoint's `### What Was Built` and `### Decisions for You`.
+**Step entry.** The first action of this step, before any other write, is `scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file deploy-validate.md 'Pipeline Position'` (the same write `scripts/ai-dlc/go/ai-dlc deploy enter` makes). The `deploy` verbs named below carry the mechanical parts of this step; the lead's own work is four judgments: red-smoke triage and fix dispatch, the post-activation reads after any live mutation, §4b predicate discharge or re-deferral, and the checkpoint's `### What Was Built` and `### Decisions for You`.
 
 ### 1. Pre-Deployment Check
 
@@ -36,15 +36,16 @@ Verify all sprint stories have passed all three gates (code review, QA,
 story validation). If any story has not passed, do not deploy — go back
 to implementation.
 
-Then run `scripts/ai-dlc/sprint-status.sh check-stories --require-done` and
+Then run `scripts/ai-dlc/go/ai-dlc sprint check --require-done` and
 read its exit. `0` — every story is `done`; proceed. `1` — one or more
 findings, each printed; a `NOT DONE` finding on a `review` story is a story
 past gate 3 whose closing writer never ran, so do not deploy: dispatch its
 closing writer (`implementation.md` section 3, item 4; READ AND FOLLOW (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)
 `_gate-procedures.md`, "Bounded-join beat" for its brief and join) and re-run. A `NOT DONE`
 finding on any other status: do not deploy; follow that finding's own text.
-`3` or `4` — read them as
-Check 5 of `gate-validation.md` does; neither is a pass. The flag keys on
+Exit `1` with the line "the two status files disagree on `sprint:`"
+or with `COMPARED NOTHING`: read it as Check 5 of `gate-validation.md` does; neither is a pass.
+Exit `2`: it could not run; do not deploy, and repair what it names. The flag keys on
 `status` only; a `done` story with no `deferred_acs` field is printed as a
 REPORT, and writing that field remains the closing writer's duty.
 
@@ -60,10 +61,10 @@ and every ops dispatch it makes. An operation that text says the operator perfor
 an agent action, is the operator's act: it is asked for and never put on the timed route. One it
 says needs approval is put there as an act that cannot be undone (`escalations.md`, "Timed
 decisions"). The `ops` seat prepares it; the lead runs its one command itself, through
-`timed-decision.sh pre-act`.
+`scripts/ai-dlc/go/ai-dlc decision pre-act`.
 
 **Every decided value that ships was released first.** Before the first deploy command run
-`bash scripts/ai-dlc/timed-decision.sh arm --before-deploy --sprint S<N>`, exit 0 required. An
+`scripts/ai-dlc/go/ai-dlc decision arm --before-deploy --sprint S<N>`, exit 0 required. An
 address, a wallet or a secret with no operator source is the operator's to supply.
 
 **Pre-roll reads run before the first deploy command.** Before
@@ -86,14 +87,14 @@ not held. Before any later roll of a unit in this step (fix-forward,
 redeploy), the arms whose predicate binds that roll are read again the same
 way.
 
-**The marked arms come from a script.** `bash scripts/ai-dlc/deploy-validate-run.sh pre-roll <N>`
+**The marked arms come from a command.** `scripts/ai-dlc/go/ai-dlc deploy pre-roll <N>`
 prints one skeleton `pre_roll:` line per `pre-roll:` arm in each sprint
 story's `## Deferred ACs` section, every field `<<PRE-ROLL READ>>`; the
 lead pastes them into the `deferred_ac_discharge` block, the `ops` seat
 replaces every placeholder with its read, and the lead adds a line for each
-unmarked arm the script does not list. `bash scripts/ai-dlc/deploy-validate-run.sh discharge <N>`
+unmarked arm the command does not list. `scripts/ai-dlc/go/ai-dlc deploy discharge <N>`
 prints any `FAIL discharge pre-roll-skeleton` line; the lead runs it before `{deploy_command}`,
-and no unit rolls while one prints.
+and no unit rolls while one prints or while it exits 2 (it could not judge: repair what it names and re-run).
 
 <!-- {deploy_command}: Your project's deployment command.
      Examples:
@@ -120,11 +121,11 @@ the trunk, each sha in full:
 
 ```bash
 # deploy-validate Step 2: record the sprint-PR merge
-bash scripts/ai-dlc/deploy-validate-run.sh record-merge <N> <pr-number> <pr-head> <squash>
+scripts/ai-dlc/go/ai-dlc deploy record-merge <N> <pr-number> <pr-head> <squash>
 ```
 
-A `RECORD: HARD_BLOCK` line STOPs deploy-validate: correct the values and re-run the
-block. Retro Step 1 reads this record to carry the post-squash commits.
+Any non-zero exit STOPs deploy-validate: correct what the `RECORD: HARD_BLOCK` line names, or the
+line it prints when there is none, and re-run the block. Retro Step 1 reads this record to carry the post-squash commits.
 
 A correction to a committed record is a re-run of the block with the corrected values; commit
 explanatory prose as
@@ -169,7 +170,7 @@ does not vacuously pass: assert freshness on the rollout/publish
 timestamp instead — it MUST be newer than the sprint merge — and record
 in the gate log that no digest was available.
 
-For each changed unit run `bash scripts/ai-dlc/deploy-validate-run.sh freshness <unit> <built-digest> <running-digest> <rollout-epoch> <merge-epoch>` with the digest read by `{running_digest_command}`; its `FAIL freshness` line is the gate's FAIL.
+For each changed unit run `scripts/ai-dlc/go/ai-dlc deploy freshness <unit> <built-digest> <running-digest> <rollout-epoch> <merge-epoch>` with the digest read by `{running_digest_command}`; its `FAIL freshness` line is the gate's FAIL. Exit 2 judged nothing and is no pass: correct the value it names and re-run.
 
 **Freshness MUST be asserted on the running-artifact CONTENT DIGEST (or,
 in the fallback, the rollout timestamp), never on a re-pointable
@@ -277,7 +278,7 @@ a harness that prints no per-test ids forces the lead to capture them. Removal c
 first-run / retry split as structured output that a script reads into
 the gate log.
 
-**The four fields are written from the run's junit XML.** `bash scripts/ai-dlc/deploy-validate-run.sh smoke <N> <first-run-junit.xml> [<retry-junit.xml> | --in-run-retry <ids-file>] [--no-action] [--attribution <text>]` writes `smoke_run_evidence`'s `first_run_failures`, `transient_failures_cleared_on_retry`, `persistent_failures` and `per_action_attribution` to `_bmad-output/implementation-artifacts/s<N>/smoke-record.txt` and prints them. A first-run failure is transient only when the retry junit shows it passing and `--no-action` is passed, which asserts that the lead acted in no way between the runs; every other failure is written as persistent. When the harness retries failing tests inside its own run and writes no second junit, put the ids it reported passing on that retry, one per line (pytest nodeids or junit ids), in `<ids-file>` and pass `--in-run-retry <ids-file>`: each listed first-run failure is written transient with WHERE `in-run retry, same output`. Copy the printed fields into the gate-log entry.
+**The four fields are written from the run's junit XML.** `scripts/ai-dlc/go/ai-dlc deploy smoke <N> <first-run-junit.xml> [<retry-junit.xml> | --in-run-retry <ids-file>] [--no-action] [--attribution <text>]` writes `smoke_run_evidence`'s `first_run_failures`, `transient_failures_cleared_on_retry`, `persistent_failures` and `per_action_attribution` to `_bmad-output/implementation-artifacts/s<N>/smoke-record.txt` and prints them. A first-run failure is transient only when the retry junit shows it passing and `--no-action` is passed, which asserts that the lead acted in no way between the runs; every other failure is written as persistent. When the harness retries failing tests inside its own run and writes no second junit, put the ids it reported passing on that retry, one per line (pytest nodeids or junit ids), in `<ids-file>` and pass `--in-run-retry <ids-file>`: each listed first-run failure is written transient with WHERE `in-run retry, same output`. Copy the printed fields into the gate-log entry.
 
 **Smoke tests MUST pass.** If any smoke test fails, do NOT proceed to the Production Validation Checkpoint: READ AND FOLLOW `_deploy-validate-conditional.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`), "Red smoke run". It holds items 1 to 6 of this section, the loop named above, and what a checkpoint released over a red run carries. Read it also where another section or step file cites item 2 or item 6 of section 3.
 
@@ -294,10 +295,10 @@ evidence. Do not summarize — capture the actual output.
 
 **Layer-entry audit (Rule 27, layered consumers only).** When §3's smoke run is
 green, dispatch an `analyst` to run beside the read-only §3b, §4 and §4b work:
-it runs `scripts/ai-dlc/validate-layer-entries.sh` and writes its exit code, its summary line
-and every ERROR and WARN line to
+it runs `scripts/ai-dlc/go/ai-dlc check layer-entries` and writes its exit code, its summary line,
+every finding (a line opening `E<n>:`) and WARN line, and on exit 2 what it could not read, to
 `_bmad-output/implementation-artifacts/s<N>/layer-entry-audit.txt`. It reads and
-reports only; the lead repairs any ERROR it returns. On a consumer with no
+reports only; the lead repairs any finding it returns and any entry it could not read. On a consumer with no
 `extensions/` or `overrides/` directories, dispatch nobody: the lead writes
 `n/a (unlayered)` to that file.
 
@@ -323,14 +324,14 @@ function.
   first.
 - Zero expected activity in the window → NOT_EVALUATED, never PASS.
   Inject or trigger a controlled event on the changed path and read its
-  record; PASS needs that event. `bash scripts/ai-dlc/deploy-validate-run.sh quiet <attempts> <event-id|none>`
+  record; PASS needs that event. `scripts/ai-dlc/go/ai-dlc deploy quiet <attempts> <event-id|none>`
   prints the verdict and exits 1 on `none`.
 
 **A NOT_EVALUATED verdict has an owning story.** NOT_EVALUATED here means
 `quiet 0 none`: a window with zero attempts and no event, whose `quiet` line
 reads NOT_EVALUATED; it is not the FAIL bullet above. Attempts with zero
 successes stay under that FAIL bullet and its HARD_BLOCK, whatever label
-the script prints. Each NOT_EVALUATED a function-verification read records,
+the command prints. Each NOT_EVALUATED a function-verification read records,
 in §3b or in a function-verification read repeated after a checkpoint
 decision, goes on one line under
 `function_verification_evidence` (not `deferred_ac_discharge`) naming the
@@ -377,7 +378,7 @@ If `is_ui_epic == true`:
   Status Report row of this sprint's `## Gate Log: Sprint <N>` section,
   write `USER-CONFIRMED` for a visual check the operator confirmed, and
   `playwright` with the trace path for an automated one — both when both
-  ran. Check 5 of `scripts/ai-dlc/validate-mandatory-rules.sh` accepts
+  ran. Check 5 of `scripts/ai-dlc/go/ai-dlc check mandatory-rules` accepts
   `USER-CONFIRMED`, or `playwright` only on a line that also carries the
   run's `.zip` trace path, and FAILs a `web/**` sprint whose section carries
   neither; a could-not-run row does not count.
@@ -418,8 +419,8 @@ each id, in BOTH views, only by one of:
    `HARD_BLOCK` id.
 
 When a story has no id left, write `deferred_acs: []`. Never delete an id
-on any ground other than item 1, 2 or 3. `sprint-status.sh close` (retro Close-Out Sweep) exits
-3 and writes neither view while any story still carries an id, or carries
+on any ground other than item 1, 2 or 3. `scripts/ai-dlc/go/ai-dlc sprint close` (retro Close-Out Sweep) exits
+1 and writes neither view while any story still carries an id, or carries
 the field in any shape other than one single-line `[..]` list.
 
 **A scope ruling never clears an owed AC.** A lead ruling that narrows or
@@ -470,7 +471,7 @@ A literal the deployed sha does not carry: correct the predicate against it
 and record the correction under `deferred_ac_discharge` as `old -> new`, or
 re-defer the AC by item 2 above. Never a silent substitution.
 
-Run `bash scripts/ai-dlc/deploy-validate-run.sh literals <deployed_sha> <literal>...`. The predicate runs and the discharge or re-deferral stay the lead's.
+Run `scripts/ai-dlc/go/ai-dlc deploy literals <deployed_sha> <literal>...`. The predicate runs and the discharge or re-deferral stay the lead's.
 
 **A pre-roll arm is GREEN only on a read taken before the roll.** Its
 `pre_roll:` epoch is earlier than the rollout epoch on that unit's
@@ -492,7 +493,7 @@ substitution").
 
 Append each `FAIL literal:` line that `literals` prints under `deferred_ac_discharge`; a GREEN row carrying `old -> new` quotes one of those literals.
 
-`bash scripts/ai-dlc/deploy-validate-run.sh discharge <N>` runs after the last discharge row is appended; a non-zero exit blocks §5.
+`scripts/ai-dlc/go/ai-dlc deploy discharge <N>` runs after the last discharge row is appended; a non-zero exit blocks §5.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: an AC deferred to
 "verify after deploy" that no step ever re-checks, so the sprint closes
@@ -527,7 +528,7 @@ Present to the human:
   - Persistent: [persistent_failures, ids verbatim, or none]
 - Function verification: PASSED / FAILED / NOT_EVALUATED — <CO id>
 - Visual verification: PASSED / N/A
-- Layer-entry audit: [the layer-entry-audit.txt lines, joined by " | ", exactly as `deploy-validate-run.sh pvc` prints them; "not run" when the record is absent]
+- Layer-entry audit: [the layer-entry-audit.txt lines, joined by " | ", exactly as `scripts/ai-dlc/go/ai-dlc deploy pvc` prints them; "not run" when the record is absent]
 
 ### Gate Log
 See: _bmad-output/implementation-artifacts/gate-log.md
@@ -582,9 +583,9 @@ before proceeding to Sprint 2."]
 Operator action: [the exact reply that validates the sprint, or the fixes to name first, and an answer to each item under Decisions for You; then the time this sprint is routed on without a reply]
 ```
 
-**The checkpoint is rendered from records.** `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` prints the checkpoint skeleton. The lead writes `### What Was Built` and `### Decisions for You`, marks each coverage line by the rules below, records the cluster exclusions, and presents the result.
+**The checkpoint is rendered from records.** `scripts/ai-dlc/go/ai-dlc deploy pvc <N>` prints the checkpoint skeleton. The lead writes `### What Was Built` and `### Decisions for You`, marks each coverage line by the rules below, records the cluster exclusions, and presents the result.
 
-The checkpoint is written to `_bmad-output/implementation-artifacts/s<N>/production-validation-checkpoint.md`, and `bash scripts/ai-dlc/deploy-validate-run.sh discharge <N> --checkpoint` exits 0 before it is presented.
+The checkpoint is written to `_bmad-output/implementation-artifacts/s<N>/production-validation-checkpoint.md`, and `scripts/ai-dlc/go/ai-dlc deploy discharge-checkpoint <N>` exits 0 before it is presented.
 
 **Plain language in the checkpoint.** `SKILL.md` Rule 11(a)'s
 plain-language duty binds every line of this checkpoint: every id and
@@ -708,7 +709,7 @@ is scoped to the sprint its header names, `S<N>`, and writes
 `**Deferred through:** S<N>` with no ids. `steps/carry-over-evaluation.md`
 §4 asks the operator again about each parked item once its sprint has passed.
 
-**Dispositions known at the same point are put together, each under its own heading in the message that ends the turn.** Before the first disposition of section 3 item 6 or §4b, run `bash scripts/ai-dlc/deploy-validate-run.sh pvc <N>` and mark its Locked-Requirement Coverage lines by the rules above, so every locked requirement that owes a `HARD_BLOCK` disposition is known together with the smoke and deferred-AC dispositions. Put every disposition known at that point, and any live-mutation authorization known at the same point, together. One known earlier is never held back to batch it (`rule-bodies/rule-11.md`, dispatch, then ask).
+**Dispositions known at the same point are put together, each under its own heading in the message that ends the turn.** Before the first disposition of section 3 item 6 or §4b, run `scripts/ai-dlc/go/ai-dlc deploy pvc <N>` and mark its Locked-Requirement Coverage lines by the rules above, so every locked requirement that owes a `HARD_BLOCK` disposition is known together with the smoke and deferred-AC dispositions. Put every disposition known at that point, and any live-mutation authorization known at the same point, together. One known earlier is never held back to batch it (`rule-bodies/rule-11.md`, dispatch, then ask).
 
 **A question whose options do not change what happens next is not asked.** "No action needed — proceed?" is such a question: report the item under `### For Your Information` and proceed.
 
@@ -753,7 +754,7 @@ order: the checkpoint body, whose `Operator action:` line asks for a review of t
 instance; one timed decision per item under §5's `### Decisions for You`; and last the one that
 routes the sprint, whose `(Recommended)` line carries `ROUTE retro S<N>`, or `ROUTE next S<N>` when
 more sprints remain (`escalations.md`, "Timed decisions"). The routing entry repeats that literal on
-its `**Decision/Question:**` line and carries `**Reversible:** <the snapshot-update.sh command that
+its `**Decision/Question:**` line and carries `**Reversible:** <the snapshot update command that
 sets this step again>`.
 
 Until the stated time the human may:
@@ -770,11 +771,11 @@ keeps its own recorded `HARD_BLOCK` disposition.
 
 After the human validates, or the routing decision's time has passed with no reply:
 
-The route is written only by `bash scripts/ai-dlc/deploy-validate-run.sh route retro|next <N> DP-<s>-<n>`,
-after `bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release ROUTE retro|next S<N>` exits 0, or, when the operator
-replied, by `route retro|next <N> --operator-reply '<that message's heading in operator-requests-history.md>'`.
+The route is written only by `scripts/ai-dlc/go/ai-dlc deploy route retro|next <N> DP-<s>-<n>`,
+after `scripts/ai-dlc/go/ai-dlc decision proceed DP-<s>-<n> --release ROUTE retro|next S<N>` exits 0, or, when the operator
+replied, by `scripts/ai-dlc/go/ai-dlc deploy route retro|next <N> --operator-reply '<that message's heading in operator-requests-history.md>'`.
 It prints that reply: one that asks for fixes, or answers only some of the items, is not a
-validation. On exit 1 nothing was written; act on the `ROUTE: HARD_BLOCK` line.
+validation. On any non-zero exit the route was not written; act on the `ROUTE: HARD_BLOCK` line, or on the line it prints when there is none.
 
 - If **human requests fixes:** dispatch `dev` for the fixes, `code-reviewer`
   to re-review the changed files, and `qa` to re-validate affected stories

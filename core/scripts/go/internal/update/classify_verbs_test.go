@@ -118,7 +118,7 @@ func TestClassifyVerbs(t *testing.T) {
 	}
 	// Without --dist the project's own clone is read, and this project has none.
 	res, _, said = classifyCall(t, w, c, ClassifyVerb, "--base", "a", "--theirs", "b")
-	if res.Exit != 2 || !strings.Contains(said, NextStep(LatestVerb)) {
+	if res.Exit != 2 || !strings.Contains(said, "`"+NextStep(PullResolveVerb)+"`") {
 		t.Errorf("no clone: %+v %s", res, said)
 	}
 	res, _, said = classifyCall(t, w, c, ClassifyBlockersVerb, with("--check", "no-such-report")...)

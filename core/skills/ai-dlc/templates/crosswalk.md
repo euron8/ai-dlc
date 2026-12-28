@@ -3,7 +3,7 @@
 **This file is yours.** The installer creates it if it is missing, a pull creates it if it
 is missing, and neither ever overwrites it once it exists. Its location is declared as
 `consumer_crosswalk_file:` in `.claude/skills/ai-dlc/layer-contract.yaml`, which is where
-`validate-layer-entries.sh` reads it from — do not move it without moving the declaration.
+`scripts/ai-dlc/go/ai-dlc check layer-entries` reads it from — do not move it without moving the declaration.
 
 ## Why the rows matter
 

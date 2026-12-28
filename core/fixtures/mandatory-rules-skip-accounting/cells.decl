@@ -1,5 +1,0 @@
-# mandatory-rules-skip-accounting (BL-879 grammar): every tree is asked in process (ask), once. The validator copy at a path
-# ending in core/scripts/ is started as a program for two of them, one per exit status: arm A (0) and arm F (1), each
-# compared byte for byte (stdout, stderr, exit) with its in-process call.
-cli core/scripts/validate-mandatory-rules.sh cli-arm-A
-cli core/scripts/validate-mandatory-rules.sh cli-arm-F

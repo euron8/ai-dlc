@@ -37,7 +37,7 @@ func TestPullDeliverParse(t *testing.T) {
 		}
 	}
 	pair := pullPair{from: "b", theirs: "t"}
-	if got, want := pullDeliverAgain(pair, []string{"a b"}, "c", "a b"), NextStep(PullDeliverVerb, "--whole", "a b", "--whole", "c", "b", "t"); got != want {
+	if got, want := pullDeliverAgain(pair, []string{"a b"}, "c", "a b"), applyRun(PullDeliverVerb, "--whole", "a b", "--whole", "c", "b", "t"); got != want {
 		t.Errorf("%s", got)
 	}
 }
@@ -91,9 +91,9 @@ func TestPullOperatorNew(t *testing.T) {
 
 func TestPullOverlapWords(t *testing.T) {
 	pair := pullPair{from: "b", theirs: "t"}
-	record := NextStep(PullRecordVerb, "b", "t", "--", "u")
+	record := applyRun(PullRecordVerb, "b", "t", "--", "u")
 	both := pullOverlapWords(pair, []string{"w"}, []pullApartNot{{"o", "overlap"}, {"u", "unrecorded"}})
-	if !strings.Contains(both, record+" ") || !strings.Contains(both, NextStep(PullDeliverVerb, "--whole", "w", "--whole", "o", "--whole", "u", "b", "t")) {
+	if !strings.Contains(both, record) || !strings.Contains(both, applyRun(PullDeliverVerb, "--whole", "w", "--whole", "o", "--whole", "u", "b", "t")) {
 		t.Error(both)
 	}
 	if one := pullOverlapWords(pair, nil, []pullApartNot{{"o", "overlap"}}); strings.Contains(one, PullRecordVerb) {
@@ -280,9 +280,9 @@ func TestPullBmadDecide(t *testing.T) {
 }
 
 func TestPullMovedWords(t *testing.T) {
-	record, finish := NextStep(PullRecordVerb, "b", "t", "--", "a b", "c"), NextStep(PullFinishVerb, "b", "t")+applyCarriedHint
+	record, finish := applyRun(PullRecordVerb, "b", "t", "--", "a b", "c"), applyRun(PullFinishVerb, "b", "t")+applyCarriedHint
 	d, a := pullMovedWords("deliver", "b", "t", "AGAIN", []string{"a b", "c"}), pullMovedWords("apply", "b", "t", "AGAIN", []string{"a b", "c"})
-	if !strings.Contains(d, record+" . Then run AGAIN.") || strings.Contains(d, finish) || !strings.HasPrefix(d, "2 file(s) ") {
+	if !strings.Contains(d, record+". Then run AGAIN.") || strings.Contains(d, finish) || !strings.HasPrefix(d, "2 file(s) ") {
 		t.Error(d)
 	}
 	if !strings.Contains(a, "AGAIN, redo the edit") || !strings.Contains(a, finish+" only after") || strings.Contains(a, record) {

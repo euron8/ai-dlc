@@ -1,7 +1,0 @@
-# validate-mandatory-rules-revive's starts of core/scripts/validate-mandatory-rules.sh (BL-879 grammar). Every other
-# drive is in process (vmr_f). One cli cell per distinct CLI output: Check 3 PASS on a closed envelope, Check 3 FAIL on an
-# un-closed one. Both exit 1, because Check 1 fails in both states. Each is started as FXCELL=<id> bash in eqv() and
-# compared byte for byte with the in-process call.
-cli core/scripts/validate-mandatory-rules.sh cli-vmr-pass
-cli core/scripts/validate-mandatory-rules.sh cli-vmr-fail
-nested core/scripts/validate-mandatory-rules.sh core/scripts/validate-retro-evidence.sh why=Check 1 starts the retro-evidence validator as a program by path in each of the two cli runs; the in-process runs load it

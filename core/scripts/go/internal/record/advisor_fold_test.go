@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"ai-dlc/internal/basetest"
 )
 
 const (
@@ -94,30 +92,6 @@ func TestAdvisorBlocks(t *testing.T) {
 	for kind, want := range map[string]string{"assistant": "server_tool_use text", "user": "tool_result", "system": "", "api-request-blob": ""} {
 		if got := kinds(kind); got != want {
 			t.Errorf("%s: %q", kind, got)
-		}
-	}
-}
-
-// advisorProgram folds as the two gates do, with the shell library's own definitions.
-const advisorProgram = `. "$1"; [ -n "$ADV_DETECT_JQ" ] || exit 9
-jq -n -R -r "$ADV_DETECT_JQ"'
-  reduce (inputs | (fromjson? // empty) as $l | select(($l | type) == "object") | [input_line_number, $l]) as [$n, $l]
-    ({grant: null, adv: 0, res: "-", roster: null, mcp: 0};
-     (if $l.type == "assistant" then adv_model($l) else . end)
-     | if adv_attach($l) then adv_fold($l)
-       else reduce adv_blocks($l) as $b (.;
-         if ($b | adv_attempt) then .adv = $n
-         elif ($b | adv_res) != null then .res = ($b | adv_res)
-         elif ($b | adv_consult) then .mcp = $n else . end) end)
-  | "\(if .grant == null then "none" elif .grant then "on" else "off" end) \(.adv) \(.res) \(.mcp) \(if .roster == null then "none" elif .roster then "listed" else "removed" end) \(if adv_held then 1 else 0 end)"' "$2"`
-
-func TestAdvisorAgainstShell(t *testing.T) {
-	w, _ := basetest.World(t)
-	lib := transcriptShell(t, w, "hooks", "ai-dlc-advisor-detect")
-	for i, c := range advisorCases {
-		p := transcriptWrite(t, fmt.Sprintf("%s/case%d.jsonl", w.Root, i), strings.Join(c.lines, "\n")+"\n")
-		if got := strings.TrimSpace(transcriptBash(t, w, advisorProgram, nil, lib, p)); got != c.want {
-			t.Errorf("%s: the shell answers %q, Go %q", c.label, got, c.want)
 		}
 	}
 }

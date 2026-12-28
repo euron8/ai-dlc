@@ -18,8 +18,12 @@ type Option func(*config)
 type config struct {
 	installed bool
 	subdir    string
+	named     string
 	ppid      int
 }
+
+// Named gives the root's own directory a name, such as one that a shell takes apart.
+func Named(name string) Option { return func(c *config) { c.named = name } }
 
 // Installed makes the Installed layout; without it, Distribution.
 func Installed() Option { return func(c *config) { c.installed = true } }
@@ -110,6 +114,12 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatalf("basetest: %v", err)
+	}
+	if cfg.named != "" {
+		root = filepath.Join(root, cfg.named)
+		if err := os.Mkdir(root, 0o755); err != nil {
+			t.Fatalf("basetest: %v", err)
+		}
 	}
 	own := t.TempDir() // beside the root, never in it
 	var ownDirs []string

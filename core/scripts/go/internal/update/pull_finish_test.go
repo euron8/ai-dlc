@@ -23,9 +23,9 @@ type pullKit struct {
 // pullScripts is where a project keeps core's scripts, in two pieces: a script that core does not ship is not told of whole.
 const pullScripts = "scripts/" + "ai-dlc/"
 
-func newPullKit(t *testing.T) pullKit {
+func newPullKit(t *testing.T, opts ...basetest.Option) pullKit {
 	t.Helper()
-	k := newApplyKit(t)
+	k := newApplyKit(t, opts...)
 	_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: k.r.Dist.dir})
 	must(t, err)
 	_, gitDir, err := pullProject(k.w)
@@ -69,7 +69,11 @@ func TestPullFinishStep(t *testing.T) {
 	k.lay(t, k.now)
 	git(t, k.w, k.w.Root, "add", "-A")
 	git(t, k.w, k.w.Root, "commit", "-qm", "project")
-	report := func(blocks string) func() { return func() { put(t, k.w.Root, ReportRel, "# r\n"+blocks) } }
+	report := func(blocks string) func() {
+		return func() {
+			put(t, k.w.Root, ReportRel, "# r\n<!-- "+reportBegin+" -->\n_base_ `"+k.r.Base+"` → _theirs_ `"+k.r.Theirs[:9]+"`.\n<!-- "+reportEnd+" -->\n"+blocks)
+		}
+	}
 	for _, c := range []struct {
 		name    string
 		before  bool // the project is still at base
@@ -99,6 +103,7 @@ func TestPullFinishStep(t *testing.T) {
 			k.lay(t, k.from)
 		}
 		k.mark(t, nil)
+		report("")()
 		if c.change != nil {
 			c.change()
 		}
@@ -153,6 +158,7 @@ func TestPullFinishStep(t *testing.T) {
 	for _, withheld := range []bool{true, false} {
 		k.lay(t, k.now)
 		k.mark(t, nil)
+		report("")()
 		put(t, k.w.Root, pullEscRel, string(rules))
 		put(t, k.w.Root, "docs/escalations/pending.md", entry)
 		if withheld {

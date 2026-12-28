@@ -28,8 +28,9 @@
 #   ./ai-dlc-session-driver.sh "<initial /ai-dlc task>"
 #   # in another terminal:  tmux attach -t ai-dlc   (steer freely)
 #
-# Requires: tmux (brew install tmux). Prereq: the driver-signal Stop hook
-# registered AFTER ai-dlc-continue.sh (core/hooks/ai-dlc-driver-signal.sh).
+# Requires: tmux (brew install tmux). Prereq: the project's Stop event
+# registered to ai-dlc-hook.sh, whose driver-signal check writes the idle marker;
+# `session handoff-finish` writes the handoff marker.
 
 set -uo pipefail
 

@@ -262,7 +262,7 @@ func (p *selfupPush) unhidden(places []string) error {
 			return err
 		}
 		if present && now != was {
-			return fmt.Errorf("%s has an edit that git was told not to look at: run `git update-index --no-assume-unchanged --no-skip-worktree` on it, commit or undo the edit, run the gate again, then push again", base.ShownName(l[2:]))
+			return fmt.Errorf("%s has an edit that git was told not to look at: run `git update-index --no-assume-unchanged -- %s`, then `git update-index --no-skip-worktree -- %s`, commit or undo the edit, run the gate again, then push again", base.ShownName(l[2:]), nextQuote(l[2:]), nextQuote(l[2:]))
 		}
 	}
 	return nil

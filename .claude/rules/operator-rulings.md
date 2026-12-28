@@ -46,7 +46,7 @@ green because it looks fine.
 
 Spawn agents liberally and in parallel; background anything long. Hands run locally as background agents,
 never in the cloud: writing hands pass `isolation: "worktree"`, read-only hands none (enforcer: P15,
-`scripts/validate-plan-shape.sh`). Where nothing waits, cheaper tokens win even if slower. Profile the SCHEDULE per unit first:
+`core/scripts/go/ai-dlc-release plan shape`). Where nothing waits, cheaper tokens win even if slower. Profile the SCHEDULE per unit first:
 measurement decides the ORDER, never the membership. A hand verifies ONLY its own change: `bash -n`, its
 discriminating probe, and CLAUDE.md's builder steps; the gate runs everything else. Never message a
 `graph-*` session, even read-only, without an explicit operator grant.
@@ -56,29 +56,28 @@ discriminating probe, and CLAUDE.md's builder steps; the gate runs everything el
 Load from ai-dlc sessions on the batch is the lead's to schedule.
 
 - An aligned analysis action plan is scheduled as builds in the same batch, one fresh session per cluster; never only as backlog items.
-- A release's pre-check and push go ahead of every session run, which is held or stopped to make room. The lead alone starts a pre-check with `AI_DLC_SLOT_CLASS=release`.
-- `core/scripts/slot-pool.sh` serves `release` first once class minimums are met, and tunes its own total from box readings with no fixed upper limit; a running width follows it, never above its named cap (with none, the number of units the run was given), with no run stopped. Nobody hand-sets the total; policy and tuning change only on the operator's word.
-- Stop on box readings, never on a count of sessions, traces or ended runs or a fixed threshold. Hot is not saturated: stop for load only on about five minutes of work slowing, the newest run first.
-- A session starts its seeds and pre-checks when it is ready, pool on, `env -u AI_DLC_FIXTURE_JOBS`, no `--jobs`; the pool decides when they run. Before stamping or landing a bundle, the lead checks its members' files for overlap.
+- A release's pre-check and push go ahead of every session run, which is held or stopped to make room.
+- Stop on box readings, never on a count of sessions or ended runs or a fixed threshold. Hot is not saturated: stop for load only on about five minutes of work slowing, the newest run first.
+- A session starts its test runs when it is ready. Before stamping or landing a bundle, the lead checks its members' files for overlap.
 - No session blocks in the foreground on the box or a run: background it and use exit notices.
 - Name another project as the load's source only after a per-process check (process group, cwd).
-- List a run's descendants by parent pid, then stop it with TERM to the group recorded at launch, never KILL, never the pregate pid alone; then wait until `slot-pool.sh status` shows none of its slots live and every listed pid is gone.
+- List a run's descendants by parent pid, then stop it with TERM to the group recorded at launch, never KILL; then wait until every listed pid is gone.
 - Derive an ETA from recorded unit costs, never a rate.
 
 ## No needless timing runs
 
-Cost evidence for a routine change is the gate's recorded counts (invocations.decl, exec, fork, render). Where the stated goal IS wall clock or box load, the push gate that delivers the change is the
-measurement. Take no hand timing run before it, and never re-measure a quantity already on record (a gate log, the
-durations record, a verdict). Decide what to change from the code and that record. A brief, dispatch or instruction to another session carries no step this file forbids its executor: delegating a forbidden action is taking it. Never ask to reconfirm a stated goal.
+Cost evidence for a routine change is the gate's recorded output. Where the stated goal IS wall clock or box load, the push gate that delivers the change is the
+measurement. Take no hand timing run before it, and never re-measure a quantity already on record (a gate log, a
+verdict). Decide what to change from the code and that record. A brief, dispatch or instruction to another session carries no step this file forbids its executor: delegating a forbidden action is taking it. Never ask to reconfirm a stated goal.
 
 ## The burden of verifying a change is proportional to the change
 
 Re-run only what a change can move; carry the rest by byte-identity with a control and prove coverage by name.
-The push gate is the one full verification: no hand re-runs of carriers or validators, no seeds,
-no repeat reading passes, and "two agreeing counted runs" is one counted run plus the gate's. A
+The push gate is the one full verification: no hand re-runs of carriers or validators,
+no repeat reading passes. A
 test that cannot be trusted to catch what it claims gets a filing against the test, never a manual re-check
 around it. A change never invalidates a verdict whose read inputs it did not change; no release forces a
-whole-suite re-run. Enforcer: `scripts/invalidation-guard.sh` (pre-push).
+whole-suite re-run. Nothing enforces this until a Go check exists.
 
 Past sprint records are historical: no update step or check spends time re-judging a closed sprint's records.
 
@@ -89,17 +88,11 @@ widened bound, a retry or fewer jobs.
 
 ## Valid measurements are never thrown away
 
-Record every fixture, census or gate verdict in the shared content-keyed store (`<vs>`, `CLAUDE.md`), keyed on what the run read; a push reads only `counted-<vk>`, written by `scripts/seed-verdict-store.sh`. A stopped or red run keeps every pass it recorded. Never record a verdict where no later run reads it (per-clone, per-worktree, mktemp), and never build a measurement whose results are discarded. Enforcer: `scripts/validate-verdict-identity.sh` arm W1.
+Record every test, census or gate verdict where a later run reads it, keyed on what the run read. A stopped or red run keeps every pass it recorded. Never record a verdict where no later run reads it (per-clone, per-worktree, mktemp), and never build a measurement whose results are discarded. Nothing enforces this until a Go check exists.
 
 ## A release never waits for another release's landing
 
 It never waits to build, rebase, verify or push; only its merge is ordered behind earlier merges. Bundle READY releases into one gate only when that cuts overall wall clock.
-
-## Read-set traces use the sandbox tracer, and the session runs them
-
-Run every read-set trace as `bash core/scripts/derive-fixture-readsets.sh --list "<names>" --tracer sandbox`,
-with no `sudo`, in the main checkout detached at the commit to trace. A session owing a
-trace runs it and commits the map. `fs_usage` and `--tracer both` are for the operator alone.
 
 ## A command handed to the operator states its runtime and its odds
 
@@ -108,7 +101,7 @@ to succeed, from evidence. If the plan's precondition for it is unmet, say that 
 
 ## A wall clock is a defect until it is justified
 
-A fixture or gate taking tens of minutes does more work than its checks need. Report a cost that grew
+A test or gate taking tens of minutes does more work than its checks need. Report a cost that grew
 under your own change, before and after; never quote a long wall clock as normal.
 
 ## A step with no measured value goes
@@ -123,7 +116,7 @@ efficiency ranking states hours removed AND dollars; a finding with no dollar fi
 One entry per improvement goal, with a numbered work list and one done condition; fold siblings, never file
 one per finding. An efficiency goal carries a baseline, the measured waste per fix, and the
 outcome against it; never a target number. Baseline and outcome:
-`scripts/validate-backlog-receipts.sh` E1, E2, E3b.
+`core/scripts/go/ai-dlc-release backlog receipts` E1, E2, E3b.
 
 ## Handoff gaps are out of scope for efficiency analysis
 

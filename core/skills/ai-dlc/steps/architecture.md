@@ -12,7 +12,7 @@ full validation cycle.
 
 ## Resume
 
-After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step architecture.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step architecture.md#<value> 'Pipeline Position'` to the `scripts/ai-dlc/go/ai-dlc snapshot update` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
 
 | sub_step | Section | Next action |
 |---|---|---|
@@ -20,13 +20,13 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 | `2` | 2. Architecture Creation or Update | read `s<N>/architecture-chain.md` in `offset`/`limit` chunks of at most 16 KB and re-arm the section's `--complete` join on it, never dispatching a second architect beside a live one; once it reports `DELIVERED`, route each finding and operator-owned value its `## Architect handoff` section lists that is not routed yet |
 | `3` | 3. Solutioning Gate | read the readiness findings in the chain record's `## Architect handoff` section and `s<N>/implementation-readiness-architecture.md` if it was written, route each design-coherence finding that is not routed yet, then go on to section 4 |
 | `4` | 4. Validation Cycle (Rule 8) | when no pass file exists yet, decide the section's **intensity** parameter first; otherwise read the newest pass file of the cycle's adversarial series in `offset`/`limit` chunks of at most 16 KB and continue at the next pass, or at §4a when the cycle has converged |
-| `4a` | 4a. Regenerate the architecture index (Rule 25(b) slice enabler) | check `git log` for the commit of the changelog, the index and the architecture doc, and run `architecture-close.sh` only when it is missing; then run `architecture-prenonce.sh` and the escalation vocabulary check, repairing what they name |
+| `4a` | 4a. Regenerate the architecture index (Rule 25(b) slice enabler) | check `git log` for the commit of the changelog, the index and the architecture doc, and run `architecture close` only when it is missing; then run `architecture prenonce` and the escalation vocabulary check, repairing what they name |
 | `5` | 5. Gate Validation and Proceed | run the `Seam B` auto-handoff evaluation; on CONTINUE run gate validation [planning] with the `--series` arguments the section names, then read `stories-test-strategy.md` |
 
 ## EXECUTION SEQUENCE
 
 **Step entry, the first action of this step:** run
-`bash scripts/ai-dlc/snapshot-update.sh --set current_step_file architecture.md 'Pipeline Position'`.
+`scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file architecture.md 'Pipeline Position'`.
 
 ### 0. Exploration dispatch (Rule 24)
 
@@ -79,11 +79,11 @@ writes that record FIRST, with its header; appends one line naming each file
 of the chain when it STARTS writing that file, and another when it finishes
 it; and only after the LAST file of the chain is written makes one final
 write, the ONE Bash call
-`<lead engine>/wait-for-deliverable.sh --mark <record> architecture architect none findings=0`, after which it edits
+`<lead engine>/go/ai-dlc round mark <record> architecture architect none findings=0`, after which it edits
 no file of the chain. A chain dispatched worktree-isolated carries the absolute path of the LEAD checkout's `scripts/ai-dlc` (`<lead engine>`) in its brief; otherwise `scripts/ai-dlc` is the lead's engine. It appends the `## Architect handoff` section BEFORE that
-call, so the `seat-complete:` line `--mark` writes stays the last non-blank line and the final
+call, so the `seat-complete:` line `round mark` writes stays the last non-blank line and the final
 write. The record is appended to, never rewritten. Join it with
-`scripts/ai-dlc/wait-for-deliverable.sh --complete --dispatch <agentId> _bmad-output/planning-artifacts/s<N>/architecture-chain.md`,
+`scripts/ai-dlc/go/ai-dlc round wait --complete --dispatch <agentId> _bmad-output/planning-artifacts/s<N>/architecture-chain.md`,
 `run_in_background: true`, `<agentId>` being the one its Agent result
 returned. Never join on `ARCHITECTURE-SPINE.md`, and never on
 `docs/architecture*.md`. Under `--complete` a beat is granted again only
@@ -306,7 +306,7 @@ architecture doc — its passes use the **Adversarial review dispatch** and
 - **party-mode seats / subject:** Architect, Dev, TEA, PM — every design
   decision, every component boundary, every data flow. The architecture doc is one document
   (Rule 28, "Split dispatch": seats x sections axis, or serial exception 4 when
-  `partition-document.sh --map` reports it SERIAL).
+  `part map` reports it SERIAL).
 - **adversarial focus:** security, scalability, coupling, single points of
   failure, backward compatibility, migration risk, integration seams, and
   over-engineering (Rule 26: mechanism beyond requirements, parallel paths,
@@ -322,7 +322,7 @@ architecture doc — its passes use the **Adversarial review dispatch** and
   `architecture_impact: none`, and there is at least one such line. The file
   absent, an empty file, or any line reading anything else (`none-for-now`,
   `None`, a trailing word) keeps the full cycle. With `f` set to the file's path,
-  the predicate holds when this exits 0 (a fixture extracts and runs this line, so
+  the predicate holds when this exits 0 (the Go test `TestFastTrackPredicate` extracts and runs this line, so
   it is the predicate, not a paraphrase of it):
   <!-- FAST_TRACK_PREDICATE -->
   ```
@@ -334,7 +334,7 @@ architecture doc — its passes use the **Adversarial review dispatch** and
   gate-validation Check 20 reads.
 - **`Seam D` label:** `architecture adversarial pass <N>`.
 - **on convergence:** write the changelog's record inventory with
-  `scripts/ai-dlc/architecture-close.sh --sprint <N> --no-commit` (§4a), which appends it to
+  `scripts/ai-dlc/go/ai-dlc architecture close --sprint <N> --no-commit` (§4a), which appends it to
   `_bmad-output/planning-artifacts/s<N>/changelog-architecture.md`
   (`_gate-procedures.md` — "Where a changelog is written"; NOT the architecture doc
   itself); add the lead's own prose beside it, then proceed to §4a.
@@ -347,17 +347,18 @@ as `<heading title> — #<anchor> — <one-line summary>`. This is the discovera
 backstop dev/qa consult (per their Context Loading contracts) to locate the
 section(s) to slice-read when a story's `architecture_refs` is absent or stale.
 
-Run `scripts/ai-dlc/architecture-close.sh --sprint <N>`: it writes the changelog's record inventory once,
-runs the deterministic generator `gen-architecture-index.js` (headings + anchors are extracted
+Run `scripts/ai-dlc/go/ai-dlc architecture close --sprint <N>`: it writes the changelog's record inventory once,
+regenerates the index with a deterministic generator (headings + anchors are extracted
 mechanically — never author the index by hand or by LLM summary of the whole doc), and commits the
 changelog, the index and the architecture doc in one commit by explicit path. Then run
-`scripts/ai-dlc/architecture-prenonce.sh --sprint <N>`: exit 1 names every sprint entry of
-`docs/escalations/pending.md` with no `**Status:**` line, an out-of-vocabulary status, or a snapshot
-that lost lines Check 35 will count; repair each before the gate.
+`scripts/ai-dlc/go/ai-dlc architecture prenonce --sprint <N>`: exit 1 names every sprint entry of
+`docs/escalations/pending.md` without exactly one `**Status:**` line, an out-of-vocabulary status, or a snapshot
+that lost lines Check 35 will count; repair each before the gate. Exit 2 gives no verdict: repair what its last
+line names and run it again before the gate.
 
 **Then immediately proceed to gate validation:**
 
-**Escalation vocabulary check, the step's last action before the gate.** Run `bash scripts/ai-dlc/verdict.sh validate-escalation-status-vocabulary docs/escalations/pending.md`; the required result is a `PASS` line and exit 0. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before the gate, because Check 2's script arm refuses the same file and the gate then fails with no adjudicator running.
+**Escalation vocabulary check, the step's last action before the gate.** Run `scripts/ai-dlc/go/ai-dlc gate verdict check escalation-status docs/escalations/pending.md`; the required result is exit 0 with the line `PASS  check escalation-status`, or `SKIP  check escalation-status  reason=empty`, which it prints when the file is absent or blank. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before the gate, because Check 2's script arm refuses the same file and the gate then fails with no adjudicator running.
 
 ### 5. Gate Validation and Proceed
 
@@ -365,7 +366,7 @@ Run auto-handoff evaluation at `Seam B` with the label
 `architecture end-of-step pre-gate` (see `_gate-procedures.md`
 \"Auto-handoff evaluation\"). If evaluation returns CONTINUE, run
 gate validation [planning] (`gate-validation.md`). On `carry-over` this gate also validates the
-requirements step, which runs no gate of its own (`requirements.md` §6): pass `gate-run.sh arms`
+requirements step, which runs no gate of its own (`requirements.md` §6): pass `gate arms`
 `--series _bmad-output/planning-artifacts/s<N>/requirements-adversarial-p` every time, and the
 architecture series' `--series` beside it when §4's cycle ran. Then:
 **READ AND FOLLOW:** `{project-root}/.claude/skills/ai-dlc/steps/stories-test-strategy.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`)

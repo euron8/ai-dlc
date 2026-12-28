@@ -10,7 +10,7 @@ holds *how* to write and resolve one.
 **Who the operator is.** The **operator** is the human driving the session.
 It is NOT the lead and NOT any subagent. A message counts as an operator message
 only when it originates from a human turn in the session transcript — the same
-predicate `scripts/ai-dlc/validate-steering-budget.sh --cite` applies. Every role
+predicate `scripts/ai-dlc/go/ai-dlc steering cite` applies. Every role
 file's "never prompt the human directly" rule and every `operator_authorization`
 citation refer to this one party. A lead that writes a resolution on its own
 authority has made a `DECIDED_AUTONOMOUSLY` call, whatever it labels it.
@@ -36,7 +36,7 @@ An entry that may waive a check (a FAIL_WAIVED verdict's `waiver_id`) names its 
 
 Those two lines — the `**Status:**` line in the format block above and the terminal
 list here — are the CLOSED vocabulary. Every token an entry's `**Status:**` field may
-carry appears in exactly one of them, and `scripts/ai-dlc/validate-escalation-status-vocabulary.sh`
+carry appears in exactly one of them, and `scripts/ai-dlc/go/ai-dlc check escalation-status`
 derives its set by reading them rather than restating it. A status outside the set is
 malformed: `gate-validation.md` Check 2 branches on these tokens and has no else, so an
 entry carrying a sixth token is not blocked, not surfaced and not recorded — Check 2
@@ -93,7 +93,7 @@ not a paraphrase, not the lead's summary:
 
 `**Operator authorization:** <ISO-8601 UTC ts> | "<verbatim quote of the operator's message, ≥12 chars after whitespace is collapsed; a short message is quoted whole, numbering included>"`
 
-At the gate, `scripts/ai-dlc/validate-escalation-resolution.sh` verifies that
+At the gate, `scripts/ai-dlc/go/ai-dlc check escalation-resolution` verifies that
 substring against the session transcript (this sprint's entries only;
 legacy sprints are out of scope), using the same genuine-operator
 predicate Rule 29 uses. A disposition-shaped quote (`Strike`, `Reword` or
@@ -151,16 +151,16 @@ recommendation to wait on: it stays open until they supply it.
    | any other record a step names | `DECLARE <what> <value>` | the same words |
 
 2. After its `**Proceeds at:**` time run
-   `bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release <literal>`, the id directly
+   `scripts/ai-dlc/go/ai-dlc decision proceed DP-<s>-<n> --release <literal>`, the id directly
    after the verb and the literal from the table word for word, a header as one quoted argument. A
    block whose `(Recommended)` line lacks it is refused. Only for a decision no program reads, and
-   no record will name, give `--release NONE`; it then releases no record. Only exit 0 releases anything. Exit 4 prints the reply the operator typed: apply that
+   no record will name, give `--release NONE`; it then releases no record. Only exit 0 releases anything. An exit 1 whose printed line opens `TIMED-ANSWERED` prints the reply the operator typed: apply that
    reply. On any other exit do not act: the printed line says what is missing.
-   Before that time put `timed-decision.sh proceed DP-<s>-<n>` or
-   `timed-decision.sh pre-act DP-<s>-<n>` in no tool call, quoted or not: the transcript can then
+   Before that time put `ai-dlc decision proceed DP-<s>-<n>` or
+   `ai-dlc decision pre-act DP-<s>-<n>` in no tool call, quoted or not: the transcript can then
    date the act too early (`NOMATCH-ACTED-EARLY`), and only a fresh window releases it.
 3. Write the record with its `**Timed decision:**` line, then run
-   `bash scripts/ai-dlc/timed-decision.sh verify DP-<s>-<n> --release <KIND> <target>`, exit 0 required.
+   `scripts/ai-dlc/go/ai-dlc decision verify DP-<s>-<n> --release <KIND> <target>`, exit 0 required.
    The gate asks the same question again.
 
 A reply to the decision typed after you proceeded refuses its release until you dispose of it. When
@@ -184,7 +184,7 @@ runs again under its own decision.
 `cannot be undone` on the `(Recommended)` line. Every decision filed at `deploy-validate.md` is
 read as one unless its entry carries `**Reversible:** <the undo command>`. It is checked and run in
 one call that you, the lead, make yourself and never a teammate,
-`bash scripts/ai-dlc/timed-decision.sh pre-act DP-<s>-<n> -- '<the exact command>'`, the act as one quoted
+`scripts/ai-dlc/go/ai-dlc decision pre-act DP-<s>-<n> -- '<the exact command>'`, the act as one quoted
 argument, in the
 session that put the block, within 24 hours of its time; the call writes `**Act check:**` and
 `**Act result:**`. An act that is no single command takes the call without `--`, made by you
@@ -233,29 +233,33 @@ gates whose manifest loaded it — and the gate whose checks are running is
 recorded after they run, so an entry covers the authorizing gate and then `<n>`
 more gates that run the check.** A gate type that does not load the check is not
 charged; a `[catalog] check` no gate has ever recorded is charged every gate. `<catalog>` is `core` for a
-distribution check and `extension:<id>` for a consumer domain check, matching
-the `GATE_METRIC v1` field of the same name — the id is a join key, so it is
+distribution check and `extension:<file name>` for a consumer domain check: the name of the file under
+`extensions/` that defines it, without its ending, not its `id:`. The check id must be one that
+`enforcement-map.yaml` has: a project's check with a number core does not have cannot be suppressed,
+and an entry for it is refused as `suppression-unknown-check`. `<catalog>` matches
+the `GATE_METRIC v1` field `catalog` and is a join key, so it is
 written the way the metrics write it. The `**Operator authorization:**` line
 carries the identical grammar as the `RESOLVED`/`OVERRIDDEN` citation above, or the
 entry carries `**Timed decision:**` in its place and its lifetime counts from that decision's
 `**Proceeds at:**`; a suppression is an operator decision or it is nothing.
 
-**Where that citation is VERIFIED, and where it is not.** The lifetime script
+**Where that citation is VERIFIED, and where it is not.** The suppression check
+(`scripts/ai-dlc/go/ai-dlc check suppressions`)
 reads the line for its timestamp and does not decide whether the words were
-said. `ai-dlc-gate-remediation-guard.sh` verifies the quote against the harness
+said. The `gate-remediation-guard` check of `.claude/hooks/ai-dlc-hook.sh` verifies the quote against the harness
 transcript corpus before it will treat an entry as covering a failing check, and
 an entry it cannot verify covers nothing there. Check 26's validator applies the
 same predicate to the same rows against the corpus its `--transcript-dir` names,
 and an entry it cannot verify — or a gate run with no corpus at all — covers
 nothing there either; it reads only checks whose enforcement-map `adjudication`
 is `llm`. For every check, `script`-adjudicated ones included, Check 2's
-`validate-escalation-resolution.sh` verifies the citation of each
+`scripts/ai-dlc/go/ai-dlc check escalation-resolution` verifies the citation of each
 `SUPPRESSED` entry in its scope, in `pending.md` and in the sibling
 `pending-archive.md`, with the same predicate, and fails the gate on one it
 cannot verify. Its scope is every entry whose header names the current
-sprint, and every `SUPPRESSED` entry the lifetime script lists in force at
+sprint, and every `SUPPRESSED` entry the suppression check lists in force at
 this gate, whatever sprint its header names or none.
-`--any-authorized` never counts a `SUPPRESSED` entry, because a suppression does
+`scripts/ai-dlc/go/ai-dlc check escalation-resolution accepted` never counts a `SUPPRESSED` entry, because a suppression does
 not authorize a core-layer change. The guard's corpus comes from the harness; the gate's is
 the directory the lead's call site names, which is a stated limit of every
 lead-run validator and not a second verification. Write the quote verbatim
@@ -274,7 +278,7 @@ recorded a row for the suppressed `[catalog] check` since the authorization
 timestamp, counted as `**Expires after:**` defines above, a still-failing named
 check is a live failure again and the gate must obtain fresh authorization. The prior
 citation may not be re-cited; re-suppression is a new entry with a new operator
-turn. Enforced by `scripts/ai-dlc/validate-suppression-lifetime.sh` at Check 2t,
+turn. Enforced by `scripts/ai-dlc/go/ai-dlc check suppressions` at Check 2t,
 which counts those gates from `gate-metrics.jsonl` and re-reads the named
 check's own recorded verdict — the PREVIOUS gate's, since Check 12 writes that
 file after Check 2, and the FAIL names the row's `ts` — so a suppression whose cause has genuinely been
@@ -284,8 +288,8 @@ fixed costs nothing, and only one that is still red is stopped.
 `pending.md` naming the same `[<catalog>] <check-id>`, with its own operator
 turn (an authorization timestamp different from the expired entry's, earlier
 or later), well-formed and within its own lifetime, stands the expired entry's
-re-fire down at the gate it authorizes, and the script prints a
-`WARN: superseded:` line naming both entries. An `OVERRIDDEN` entry naming a
+re-fire down at the gate it authorizes, and the check prints a
+`WARN superseded:` line naming both entries. An `OVERRIDDEN` entry naming a
 core check N is stood down by the same superseding entry only when Check N's
 latest row is `FAIL_WAIVED` under an expired `SUPPRESSED` waiver that targets
 `[core] N`; on a plain `FAIL` row for N the gate still fails on that
@@ -298,13 +302,13 @@ gate that does not load the check writes no row, so such a FAIL persists until
 another operator turn, or until a gate that loads the check records it not
 failing. The expired entry stays in `pending.md`: the terminal-entry
 archival rule below covers only `RESOLVED` and `OVERRIDDEN` entries.
-`retro-close.sh archive-escalations` moves every entry it is given, whatever its
+`scripts/ai-dlc/go/ai-dlc retro archive-escalations` moves every entry it is given, whatever its
 status, so the lead gives it no `SUPPRESSED` one. Moving one buys
 nothing, even when it was the last entry and `pending.md` is left absent or empty
 beside the archive: when a check's latest row is `FAIL_WAIVED` under a `SUPPRESSED` entry
 found only in `pending-archive.md`, Check 2t judges that entry as it judges a live
 waiver. A waiver of another target fails; one stood down by an in-force
-re-suppression in `pending.md` prints the same `WARN: superseded:` line; any
+re-suppression in `pending.md` prints the same `WARN superseded:` line; any
 other that is not in force fails. An archived `OVERRIDDEN` waiver is still
 acquitted with a `NOTE`.
 
@@ -318,8 +322,8 @@ lifetime; past it, the lead files a NEW entry on fresh authorization, for a
 repaired check too.
 
 **An escalated check is covered the same way.** The `adjudication: llm` checks
-are adopted only through Check 26, whose validator asks the same script
-(`--in-force`) before it blocks on a per-check `FAIL`; a FAIL the adjudicator
+are adopted only through Check 26, whose validator asks the same check's
+in-force list before it blocks on a per-check `FAIL`; a FAIL the adjudicator
 recorded stays recorded, and an in-force entry naming `[<catalog>] <check-id>`
 in the verdict's own catalog is what lets the gate proceed past it. An entry
 that names the wrong catalog, is malformed, or is past its lifetime covers
@@ -329,7 +333,7 @@ nothing there, exactly as at Check 2t.
 recorded after the authorization timestamp, so an entry authorized at a future
 date would count none until then and never expire. An entry whose
 `**Operator authorization:**` timestamp is more than two hours (7200 s, a fixed
-bound) later than the clock is not in force anywhere: `--in-force` does not list
+bound) later than the clock is not in force anywhere: the in-force list does not hold
 it, it supersedes nothing, it acquits no terminal entry, and at Check 2t it fails
 by name. Write the timestamp of the operator turn itself.
 
@@ -357,7 +361,7 @@ so folding it silently into a HARD_BLOCK resolution hides a standing
 policy change inside a one-time fix. The operator's `Y` is required
 before the resolution closes; a `N` reverts the default. Same enforcement
 path as the sibling above — the `RESOLVED`/`OVERRIDDEN` operator citation
-(`validate-escalation-resolution.sh`) is what makes a fabricated ack fail.
+(`scripts/ai-dlc/go/ai-dlc check escalation-resolution`) is what makes a fabricated ack fail.
 Governed by SKILL.md Rule 12.
 
 **Authorization-premise invalidation disclosure.** When an event later in

@@ -99,6 +99,43 @@ or a reviewer names both files and tells the hand to Read them whole first.
 6. A test's verdict never depends on load (`.claude/rules/operator-rulings.md`, "Zero tests depend on load").
 7. Each place that compares a resolved path as text has a test row in which the path is asked for by a name other
    than the stored one. On a disk where a name opens by its stored name alone, the row skips and says so.
+8. Build every arm so that it can fail. An arm is one case of a Go test.
+   - Make every arm **PRESENCE-shaped**: it requires a specific row or message to APPEAR, so a subject that emits nothing
+     fails it by construction. A control asserting exit-0-and-no-findings passes against a subject that does nothing;
+     give every control a positive conjunct that a baseline row is THERE.
+   - Assert a **positive outcome**, not the absence of the old failure message. A regression that WIDENS a guard to match
+     everything often produces the same output as the original. Make the guard match NOTHING.
+   - **A DENY arm alone cannot tell a correctly-keyed guard from one that denies unconditionally.** Every denied cell
+     needs its ALLOW twin in the SAME run, one property apart.
+   - **Two guards that COVER each other read exactly like two guards that do not work.** Give every guard a subject the
+     OTHER guards cannot see; ask of each new guard which existing one would still cover its subject.
+   - **Keep the seed's author different from the arm's.** A seed and an arm written by the same hand encode one
+     understanding twice.
+   - **Never seed from what the reader accepts.** Seed from what the real producer emits.
+   - **A near-miss must carry every property a feared regression would KEY on.** Read which property of the offender the
+     near-miss lacks, and seed a second near-miss that has it.
+   - **A test whose tree cannot EXPRESS the defect proves nothing.** Check the seed reaches the branch under test,
+     exercise a layout-conditional resolver against every root shape it claims to handle, and give the unit a positive
+     control so a harness that died reports as broken rather than as clean.
+   - **When a guard flips no verdict, arm it on COST**, on the first observable that guard actually gates. An arm that
+     survives deleting its own subject is watching the wrong thing.
+   - **Killing a backgrounded subject means reaping its TREE**, by its recorded process group.
+   - **Hardening worlds DISPLACE the motivating world; keep it as its own case, asserted as a number.** Every count a
+     message prints is hardcodable until a world exists where it differs.
+   - **A seeded SET with one member cannot tell "scanned the set" from "scanned its first member".** Seed the
+     discriminating member NOT first, and seed a row that is not the subject.
+   - **A fact about what the corpus contains TODAY is not a fact about what the mechanism must HANDLE.** Synthesise a
+     world the corpus lacks when it is REACHABLE under the mechanism's own contract; a world the subject refuses is the
+     contract, not a gap.
+   - **Shared logic is a reason to go read the other side's seeds, never a reason to skip them.**
+   - **Ask what a wrong output makes someone DO, not what it makes the program say.**
+9. One run per distinct state:
+   - One subject run per distinct state. Assertions about one state read one run's output.
+   - Run a control once, and compare each variant with its output.
+   - Build each world once and copy it.
+   - Test through the function the verb calls, never a copy of it. One end-to-end run per distinct outcome proves the wiring.
+   - A test never skips on a condition true in normal use: a skip reads as a pass, so it fails instead. The skip that
+     5.7 names is the exception.
 
 ## 6. Tests and text that ship
 
@@ -124,7 +161,9 @@ tests, and is no catalogue of what a script still in use lets through.
 3. A hand's script that runs git or writes a file stops unless its working directory is the hand's own worktree or
    under the session's scratchpad, and stops when a library it loads is missing.
 4. A session runs at most three hands at once. Tests run as `go test -p 2`: on the changed packages while building,
-   and on the whole module once, before READY. A session and its hands together run one `go test` command, mutant
+   and on the whole module once, before READY. Package update whole is two packages, `./internal/update` and
+   `./internal/update/half`, with `-count=1`: the first, run alone, leaves out the tests that the second runs. A session and
+   its hands together run one `go test` command, mutant
    or comparison program at a time.
 5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run.
 6. Name a base as `origin/main` or a sha, never as a local branch called `main`. A builder never pushes, and
@@ -154,10 +193,8 @@ block and the backlog entry, the result of the whole-module run, the reviewer's 
 statement for each hand that it touched nothing outside the tree, and one line for each of sections 1 to 8 saying
 that it was checked and naming any exception.
 
-Before READY, run `bash scripts/validate-enforcement-map.sh` on the unit's tree until it exits 0.
+Before READY, run `core/scripts/go/ai-dlc-release check enforcement-map` on the unit's tree until it exits 0.
 
-The builder of a unit whose commit changes only files under `core/scripts/go/`, `docs/` and `.claude/rules/`,
-`CHANGELOG.md` and `VERSION` runs no `scripts/pregate-self-check.sh`: READY comes after the reader's verdict on the
-final tip, and the lead stamps at READY. The builder of a unit that changes any other file sends READY first, and
-starts the pre-check only after the lead has answered on the text. No pre-check is started on a commit that is known
-to be replaced, and one already running on it is stopped.
+READY comes after the reader's verdict on the final tip, and the lead stamps at READY. The pre-check is the lead's
+(`ai-dlc-release release precheck`, which runs the push hook on the stamp): no builder, hand or reviewer runs the push
+hook. No pre-check is started on a commit that is known to be replaced, and one already running on it is stopped.

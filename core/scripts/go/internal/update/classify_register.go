@@ -49,7 +49,7 @@ func ClassifyRegister(w base.World, r ClassifyRefs, core string, write bool) (Cl
 	if err != nil {
 		return ClassifyRegistered{}, err
 	}
-	next := "What is left to do: " + NextStep(ClassifyRegisterVerb, "--base", r.Base, "--theirs", r.Theirs, "--dist", r.Dist.Dir(), core)
+	next := "Then ask again: " + applyRun(ClassifyRegisterVerb, "--base", r.Base, "--theirs", r.Theirs, "--dist", r.Dist.Dir(), core)
 	plan, err := classifyRegisterRead(p, r.Base, theirs, ours, func(a, b []byte) ([]ClassifyBlock, error) { return ClassifyBlocks(w, a, b) })
 	if err != nil {
 		return ClassifyRegistered{}, err
@@ -87,7 +87,11 @@ func ClassifyRegister(w base.World, r ClassifyRefs, core string, write bool) (Cl
 		}
 		if there && !l.held {
 			out.Outcome = ClassifyLayerExists
-			out.Lines = append(out.Lines, l.rel+" is there already and is not what this would write. Put the edit into it by hand, or move it away")
+			by := "Put the edit into it by hand and take it out of " + installed
+			if l.rel == p.override {
+				by = "Put the whole section that holds the edit into it by hand, as your copy has it, name that section in shadows: there, and give that section the base release's text again in " + installed
+			}
+			out.Lines = append(out.Lines, l.rel+" is there already and is not what this would write. "+by+", or move the layer file away and ask again")
 		}
 	}
 	if out.Outcome == ClassifyLayerExists {

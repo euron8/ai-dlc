@@ -34,16 +34,16 @@ func (f classifyFiles) lay(t *testing.T, root string) {
 
 // classifyPair is one release repository with two commits, the second made from the first by theirs, and one
 // project. The World stands in the project. The project's files are not committed.
-func classifyPair(t *testing.T, from, theirs, project classifyFiles) (base.World, *basetest.Control, ClassifyRefs) {
+func classifyPair(t *testing.T, from, theirs, project classifyFiles, opts ...basetest.Option) (base.World, *basetest.Control, ClassifyRefs) {
 	t.Helper()
-	dw, _ := basetest.World(t)
+	dw, _ := basetest.World(t) // a stamp names its place in one word
 	from.lay(t, dw.Root)
 	git(t, dw, dw.Root, "add", "-A")
 	classifyCommit(t, dw, dw.Root, "-q", "--allow-empty", "-m", "base")
 	theirs.lay(t, dw.Root)
 	git(t, dw, dw.Root, "add", "-A")
 	classifyCommit(t, dw, dw.Root, "-q", "--allow-empty", "-m", "theirs")
-	w, c := basetest.World(t, basetest.Installed())
+	w, c := basetest.World(t, append(opts, basetest.Installed())...)
 	project.lay(t, w.Root)
 	r, err := ClassifyOpen(w, dw.Root, "HEAD~1", "HEAD", w.Root)
 	must(t, err)

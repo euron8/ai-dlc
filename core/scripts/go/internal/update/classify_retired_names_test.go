@@ -56,7 +56,7 @@ func TestClassifyNames(t *testing.T) {
 			t.Errorf("%q names %q, want %q", line, got, want)
 		}
 	}
-	if got := n.say(a); got != "scripts/ai-dlc/a."+"sh is gone from the release; run scripts/ai-dlc/go/ai-dlc paths core; for --b: nothing" {
+	if got := n.say(a); got != "scripts/ai-dlc/a."+"sh is gone from the release; its place is taken by `scripts/ai-dlc/go/ai-dlc paths core`; it may take other words than the old program did; for --b: nothing" {
 		t.Error(got)
 	}
 	if rows := n.uses(classifyRetiredText{"f", "  # a.sh\nx a.sh # a.sh\n"}, false); len(rows) != 1 || rows[0].Line != 2 {
@@ -89,7 +89,7 @@ func TestClassifyRetiredNames(t *testing.T) {
 	retiredPlain(t, r, got)
 	var places []string
 	for _, row := range got.Rows {
-		if row.Status != ClassifyRetiredName || !strings.HasPrefix(row.Detail, use+" is gone from the release; ") || !strings.Contains(row.Detail, "run scripts/ai-dlc/go/ai-dlc paths core") {
+		if row.Status != ClassifyRetiredName || !strings.HasPrefix(row.Detail, use+" is gone from the release; ") || !strings.Contains(row.Detail, "its place is taken by `scripts/ai-dlc/go/ai-dlc paths core`; it may") {
 			t.Errorf("row %+v", row)
 		}
 		places = append(places, row.Path+":"+string(rune('0'+row.Line)))
@@ -115,6 +115,9 @@ func TestClassifyRetiredNames(t *testing.T) {
 	answers := classifyRecorded(t, 4)
 	classifyBoth(t, func(t *testing.T, env []string) {
 		old := answers.of(t, r.Dist.Dir(), w.Root)
+		// The release's manifest is this repository's own, so its commits get new names whenever that is edited.
+		old.token("{BASE}", r.Base)
+		old.token("{THEIRS}", r.Theirs)
 		shell, said, exit := retiredShell(t, old, env[0], "retired-layer-token.sh", r.Dist.Dir(), r.Base, r.Theirs, w.Root)
 		// The renamed status word: retired-layer-token.sh:13-20 was written for it. It is ruled that it is no longer reported.
 		if want := []string{"RETIRED-LAYER-TOKEN\t" + retiredExt + "x.md:1\tCLOSED-VOID"}; exit != 0 || !slices.Equal(shell, want) {

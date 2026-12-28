@@ -37,7 +37,7 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 		return pullRefuse(w, "finish records", 2, err)
 	}
 	pullJudged(w, made)
-	rep, err := ApplyFinish(w, ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, Carried: carried})
+	rep, err := ApplyFinish(w, ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, Carried: carried, Reported: true})
 	out, keptErr := pullRowsKeep(r, "finish.out", rep.Rows)
 	if err = errors.Join(err, keptErr); err != nil {
 		if rep.Wrote {
@@ -48,7 +48,7 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 	outcome := rep.Outcome
 	switch outcome {
 	case ApplyAskOpen:
-		if err := pullAskPrint(w, r.Proj, rep.Asks, rep.Short); err != nil {
+		if err := pullAskPrint(w, r.Proj, rep.Asks, rep.Short, rep.Untaken); err != nil {
 			return pullRefuse(w, "finish-asks", 2, err)
 		}
 		return pullPending(w, "finish", "asked")
@@ -77,10 +77,19 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 		return pullRefuse(w, "decisions-write", 2, err)
 	}
 	if outcome == ApplyFinished {
+		unlabelled := 0
 		for _, row := range rep.Rows {
-			if row.Code == applyToolUnmoved { // what the flag asked for was not done
+			switch row.Code {
+			case applyToolUnmoved: // what the flag asked for was not done
 				fmt.Fprintln(w.Stderr, "pull: "+row.Detail)
+			case "finish-label-owed": // it withholds nothing, and nothing else tells the way on
+				if unlabelled++; unlabelled == 1 {
+					fmt.Fprintln(w.Stderr, "pull: "+base.ShownName(row.Subject)+": "+row.Detail)
+				}
 			}
+		}
+		if unlabelled > 1 {
+			fmt.Fprintf(w.Stderr, "pull: %d more heading(s) without a label, each with its way on, in %s\n", unlabelled-1, out)
 		}
 		return base.Result{Values: map[string]string{"outcome": outcome}}
 	}

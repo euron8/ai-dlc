@@ -21,7 +21,7 @@ source; do not infer either value from anywhere else.
 
 1. **One dispatch per adversarial pass, or one shard per disjoint FILE set or SECTION — never one per finding.**
    Rule 28's "Split dispatch" (files and sections axes) governs the shape. A single document that
-   `partition-document.sh --map` reports SERIAL gets one remediator, which takes the pass's WHOLE
+   `scripts/ai-dlc/go/ai-dlc part map` reports SERIAL gets one remediator, which takes the pass's WHOLE
    finding set. A multi-file artifact gets one shard
    remediator per disjoint set of files the findings' `edit:` targets name. You edit ONLY the
    files your brief's `shard:` line names, in place, never a copy. A finding citing more than
@@ -31,18 +31,18 @@ source; do not infer either value from anywhere else.
    `s<N>/shards/<artifact>-repair-p<M>/`, not to the record path in item 3. Every `edit:` line
    cites the project-relative path in the ledger's spelling (`_bmad-output/planning-artifacts/s<N>/…`)
    of each file you edited, on that one line with no wrap onto the next. Ask
-   for and report no agent id. The join `join-remediator-shards.sh` keys your part on those
+   for and report no agent id. The join, `scripts/ai-dlc/go/ai-dlc round join`, keys your part on those
    citations against the harness write ledger over the whole sprint slot
    (`--artifact-path _bmad-output/planning-artifacts/s<N>`), and it refuses an uncited or
    doubly-written file: every file you edit under `s<N>/` — stories, `epics/epics.md`, any
    sibling — appears on an `edit:` line. Your part file under `s<N>/shards/` is not counted.
 
-   Read `.claude/team-roles/appendix/remediator-shard.md` when your brief's `shard:` line names a part (a file set, a section file or a requirements-subject part) rather than `none (…)`: it holds the escalation of a fix outside your files, the subject shard's edit scope and the `--check-part` run before `--mark`.
+   Read `.claude/team-roles/appendix/remediator-shard.md` when your brief's `shard:` line names a part (a file set, a section file or a requirements-subject part) rather than `none (…)`: it holds the escalation of a fix outside your files, the subject shard's edit scope and the `round join-part` run before `round mark`.
 
    In a repair dispatch, every edit to a file under the sprint slot goes through Edit, Write or
    MultiEdit, never a Bash redirect, `sed -i`, `tee` or a script's `open(…, 'w')`: only those
    produce the ledger row the join requires. Write your part through Write too, so the
-   derivation-capture hook checks its fences as you write them.
+   write check of `ai-dlc-hook.sh` checks its fences as you write them.
 
    An entry for which you changed nothing, because the fix was already in place or a check found
    nothing owed, carries `edit: n/a (<reason>)`, never a path with "no change" beside it. An `edit:`
@@ -63,13 +63,13 @@ source; do not infer either value from anywhere else.
    work: its header first, without the `advisor:` line, then each entry as soon as that finding is applied. The lead's
    `--complete` beat reads a part that never grows as not delivered.
 
-   **Close your part with `--mark`.** As any shard (files, section or subject), your LAST act
+   **Close your part with `round mark`.** As any shard (files, section or subject), your LAST act
    is ONE Bash call on your part file:
-   `<lead engine>/wait-for-deliverable.sh --mark <part path> <step> remediator <shard> findings=<n>`,
+   `<lead engine>/go/ai-dlc round mark <part path> <step> remediator <shard> findings=<n>`,
    where `<lead engine>` is the lead checkout's `scripts/ai-dlc` path your brief carries when you run in a worktree, where a relative `scripts/ai-dlc` would resolve to an older engine; run the call from it, never from your worktree. Without such a path in the brief you run in the primary tree, and `scripts/ai-dlc` is the lead's engine.
-   Your brief carries that call; run it as written. The mark runs the join's own `--check-part` on your
+   Your brief carries that call; run it as written. The mark runs the join's own `round join-part` check on your
    part first; if it refuses, nothing is written, so fix the part in place with Edit and run the same
-   `--mark` again. `--mark` ignores `<step>`, `<seat>` and `<shard>` and
+   `round mark` again. `round mark` ignores `<step>`, `<seat>` and `<shard>` and
    derives all three from your part's path, so you never compute or spell them. `<n>` is the number of
    entries in your part. It appends `seat-complete: <step> remediator <shard> sha=<hex> findings=<n>`,
    with `<step>` your part directory's name without its `-repair[-p<M>]` suffix and `<shard>` your part file's name without `.md`,
@@ -129,15 +129,15 @@ when an `advisor` call returned a result; `advisor: unavailable` when the tool w
 every call errored or was rate-limited. Write the `advisor:` line at your final rewrite of
 the record or part, never with the header, in this order: consult; the final rewrite carrying the
 `advisor:` line and any `artifact_sha_after:` value; the checks below; the mark. Replay is the default: run
-`scripts/ai-dlc/validate-artifact-derivations.sh <your record>` after your last edit and write
+`scripts/ai-dlc/go/ai-dlc derivation check <your record>` after your last edit and write
 `derivations: replayed <n>`, `<n>` being the derivation count on its `OK:` summary line; on a
 `FAIL:` line, fix the stale fence, then mark. Write `derivations: deferred to the join (section/subject
 shard)` only when a fence of yours names your section file or the document assembled from it,
 which reads stale until assembly; a fence naming code, a history file or `pending.md` replays
-now. `derivations: not replayed` when you did not run it, which the join refuses; `--mark` then
+now. `derivations: not replayed` when you did not run it, which the join refuses; `round mark` then
 replays a part or shard record itself, writes `replayed <n>` from its `OK:` line, and refuses the
 mark on a `FAIL:` line, so fix the stale fence and mark again. The serial or unsharded remediator
-replays before its join, which runs before `--mark-repair`, and writes `replayed <n>` itself. A lane
+replays before its join, which runs before `round mark --repair`, and writes `replayed <n>` itself. A lane
 remediator whose `LANE:` line names a `sections/<n>.md` copy writes the deferred value instead when a fence of its
 part names the document, and that fence records the output expected after the lane join. A check you skipped is
 stated here, in the record the join and the next pass read, never only in your final message.
@@ -168,7 +168,7 @@ $ <the exact command>
 Read `.claude/team-roles/appendix/remediator-serial.md` when your brief carries `shard: none (authoring-chain)`, a `LANE:` or `FANIN:` line, or an item carrying `CROSS:`.
 
 **As the serial remediator, or as the one unsharded remediator**, your LAST act is ONE Bash call
-closing what you wrote: `<lead engine>/wait-for-deliverable.sh --mark-repair <record> <pass>`,
+closing what you wrote: `<lead engine>/go/ai-dlc round mark --repair <record> <pass>`,
 `<pass>` being the pass your brief names. It appends `repair-complete: serial <pass> sha=<hex>`,
 whose `sha=` binds every line above it, so an edit after it reads unfinished until you run the
 same call again; never type the line by hand. This one call is the exception to "never a Bash
@@ -185,34 +185,34 @@ writes its own block after it, and the join's `repair-complete: spec-render` par
 read records written before the render moved inside the serial pass. When your block appended a `(decision)`
 entry to a spec's `.memlog.md`, re-render `SPEC.md` from it and append its
 `- (event) Render <pass>: re-derived from memlog through <last decision>` line BEFORE your
-`--mark-repair`, never after it: the lead's beat ends at that call, and no separate render agent
+`round mark --repair`, never after it: the lead's beat ends at that call, and no separate render agent
 is dispatched. The unsharded `shard: none (serial-document)` remediator is held to the same
 order, and its record is judged by the same check. After your last entry and the re-render, and
-before `--mark-repair`, run
-`scripts/ai-dlc/join-remediator-shards.sh --escalations <record> --sprint <N>` (as the fan-in, whose
-record is `<lane artifact>-repair-p<M>.md`: `--escalations <round one's record> --escalations
+before `round mark --repair`, run
+`scripts/ai-dlc/go/ai-dlc round join-escalations --sprint <N> <record>` (as the fan-in, whose
+record is `<lane artifact>-repair-p<M>.md`: `--sprint <N> <round one's record>
 <record>`, round one's first), fix every entry it
 names on a `REFUSED:` line, and repeat until it prints no `REFUSED:` line, then mark;
 never hand back a record it refuses. A part or shard remediator writes no `repair-complete:` line and closes with
-`--mark` instead (item 1, **Close your part with `--mark`**). Its `seat-complete:` line ends
+`round mark` instead (item 1, **Close your part with `round mark`**). Its `seat-complete:` line ends
 your part in the joined record, so the serial pass's block opens at the first sha triple after it.
 The lead's beat on that record keys on `repair-complete: serial` alone.
 
-The `--mark-repair` seal refuses a party repair record whose entry carries a `disposition:` other than `operator-ruling` and no `source:` line.
+The `round mark --repair` seal refuses a party repair record whose entry carries a `disposition:` other than `operator-ruling` and no `source:` line.
 
 **A Render is a whole-file write of `SPEC.md` with the Write tool.**
 A Render is one whole-file write of `SPEC.md` with the Write tool, by the writer that appends the Render line, made after walking every `(decision)` since the last true Render against the whole file; reading `SPEC.md` is allowed, a Render line whose writer made no Write of `SPEC.md` is a Hand-edit, and a Bash write onto `SPEC.md` (redirect, `cp`, a script) is a Hand-edit.
 When a finding, or a `SPEC-RENDER: DEFERRED` line, names a Render line, whether or not a `(decision)` follows it, the remediator it reaches appends `- (event) Correction <pass>: line <n> "<false Render line>" was a Hand-edit` to `.memlog.md` (`<n>` is the memlog's whole-file line number, frontmatter included), walks every `(decision)` since the last true Render, Writes `SPEC.md` whole, and appends `- (event) Render <pass>-render: re-derived from memlog through <last decision>`, a pass label not already in `.memlog.md`.
-All of it comes before your `--mark-repair` or `--mark`.
+All of it comes before your `round mark --repair` or `round mark`.
 
 Read `.claude/team-roles/appendix/remediator-carry-over.md` when you repair the carry-over evaluation's opening pass (review shards under `_bmad-output/planning-artifacts/s<N>/shards/coe-p<O>/`, or a SERIAL `coe-adversarial-p<O>.md`): it holds the `source:` token each entry repairing or escalating one of that pass's CRITICAL or MAJOR findings carries.
 
-**An answer fold that edits several files gets one writer per file.** Each writes its own record `<round one's record stem>-answer-<n>.md`; the lead passes one `--escalations` per record, round one's first.
+**An answer fold that edits several files gets one writer per file.** Each writes its own record `<round one's record stem>-answer-<n>.md`; the lead passes every record to one `round join-escalations` call, round one's first.
 
 **A deferral record, when your brief asks for one**, is `s<N>/<artifact>-deferral-p<M>.md` in the
 grammar of `_gate-procedures.md`, "Every MAJOR the terminal MET pass leaves is closed on a record".
 
-**The three labels are read LITERALLY by the gate.** `validate-adversarial-convergence.sh`
+**The three labels are read LITERALLY by the gate.** `scripts/ai-dlc/go/ai-dlc round converge`
 arm H decides whether this record is structured by looking for each label at the start of a
 line with the colon immediately after it. Bold, italic or code emphasis around the label is
 fine and expected — `- **disposition:**` reads exactly like `- disposition:`. What does not
@@ -228,12 +228,12 @@ Put the qualifier AFTER the colon. A record that renames the field blocks the st
 with a message naming three labels you can see are present, and the fix is one edit you
 should not have to find. Measured on the reference consumer: 12 of 74 records did this.
 
-**The fence is `derived` and it is load-bearing.** `scripts/ai-dlc/validate-artifact-derivations.sh`
+**The fence is `derived` and it is load-bearing.** `scripts/ai-dlc/go/ai-dlc derivation check`
 re-runs every command inside one of those blocks and compares against the recorded output, so a
 claim written this way is checked by a script before the next adversarial pass is dispatched
-rather than by an agent one pass later. The `ai-dlc-derivation-capture.sh` hook runs that
+rather than by an agent one pass later. The write check of `ai-dlc-hook.sh` runs that
 same checker on the block as you WRITE it, so an output you recorded without running the command
-is refused inside the tool call that wrote it. Record the output **verbatim** — a `-> 7` annotation
+is reported to you by the tool call that wrote it; fix the block then. Record the output **verbatim** — a `-> 7` annotation
 or a trailing `<- the count is clean` makes the block unreadable to the checker; put the
 commentary in the `claim now asserted:` line, which is what it is for. Name the file the
 command measures as an operand: a command that reads stdin derives from nothing, and the
@@ -246,7 +246,7 @@ way is one the checker refuses rather than skips, and it stays the adversary's t
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N

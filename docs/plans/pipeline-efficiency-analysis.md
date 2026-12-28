@@ -20,7 +20,7 @@ first reader's brief are the only state that changes between runs.
 - Dollars are API-list-equivalent at `roll.py` prices, stated at both cache-write rates (one-hour and
   five-minute); never claim which is billed.
 - The engine's step files are `core/skills/ai-dlc/steps/*.md`; the check that the form of this runbook is
-  valid is `scripts/validate-plan-shape.sh:39`.
+  valid is `core/scripts/go/internal/release/plan_shape_decide.go:98` (until 0.1474.0 `scripts/validate-plan-shape.sh`).
 
 ## Current state
 

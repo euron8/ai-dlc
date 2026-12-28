@@ -53,37 +53,6 @@ func TestDecEntryDueByAnyLine(t *testing.T) {
 	}
 }
 
-// The hook on the same entries. An argument holds no NUL, so a row is handed to the shell with \001 in its place.
-func TestDecEntryDueByAnyLineAgainstShell(t *testing.T) {
-	cases := decAnyLineCases()
-	var rows []string
-	for _, c := range cases {
-		rows = append(rows, strings.ReplaceAll(decDueHead+c.text, "\x00", "\x01"))
-	}
-	held := 0
-	m1bBoth(t, decDueScript(t), rows, func(t *testing.T, i int, got string) {
-		if got == "" {
-			return
-		}
-		held++
-		if c := cases[i]; !c.due || c.open != got {
-			t.Errorf("%s: the hook holds %s, want due %v %q", c.label, got, c.due, c.open)
-		}
-	})
-	if held < 18 {
-		t.Errorf("the hook held %d times: the rows do not tell", held)
-	}
-}
-
-// decDueScript runs the stop hook's own command on each row and prints what it holds.
-func decDueScript(t *testing.T) string {
-	t.Helper()
-	due := m1bPart(t, m1bShellPath(t, "hooks", "ai-dlc-continue"), `DP_DUE="$(LC_ALL=C awk`, `|| DP_DUE=""`)
-	return `PROJECT_DIR="$(mktemp -d)"; TIMESTAMP=2030-01-02T03:00:00Z; mkdir -p "$PROJECT_DIR/docs/escalations"
-for l; do printf '%s' "$l" | LC_ALL=C tr '\001' '\000' > "$PROJECT_DIR/docs/escalations/pending.md"; ` + due + `
-echo "$DP_DUE"; done; rm -f "$PROJECT_DIR/docs/escalations/pending.md"`
-}
-
 type decAcrossCase struct{ label, text, due string }
 
 // The hook cuts at "## " alone, so a decision whose lines stand under several "### " headers of one entry is held.
@@ -166,28 +135,6 @@ func TestDecEntryDueAcrossSubheadings(t *testing.T) {
 		if got := dueOf(c.text); got != c.due {
 			t.Errorf("%s: due %q, want %q", c.label, got, c.due)
 		}
-	}
-}
-
-// The hook on the same entries.
-func TestDecEntryDueAcrossSubheadingsAgainstShell(t *testing.T) {
-	cases, own := decAcrossCases()
-	var rows []string
-	for _, c := range cases {
-		rows = append(rows, strings.ReplaceAll(c.text, "\x00", "\x01"))
-	}
-	held := 0
-	m1bBoth(t, decDueScript(t), rows, func(t *testing.T, i int, got string) {
-		if got == "" {
-			return
-		}
-		held++
-		if c := cases[i]; i < own && c.due != got || i >= own && got != "DP-1-1" {
-			t.Errorf("%s: the hook holds %q, want %q", c.label, got, c.due)
-		}
-	})
-	if held < 68 {
-		t.Errorf("the hook held %d times: the rows do not tell", held)
 	}
 }
 

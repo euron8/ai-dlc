@@ -302,6 +302,6 @@ func applyAdoptOwed(rel string, p applyAdoptPlan, types, legal []string) ApplyRo
 	} else {
 		detail += "Run"
 	}
-	return ApplyRow{Kind: ApplyWorklist, Code: "adopt-checks", Subject: base.ShownName(rel), Detail: detail + ": " +
-		base.ShownName(NextStep(ApplyAdoptVerb, "--entry", rel, "--gate-types", list, "--write"))}
+	return ApplyRow{Kind: ApplyWorklist, Code: "adopt-checks", Subject: base.ShownName(rel), Detail: detail + " `" +
+		base.ShownName(NextStep(ApplyAdoptVerb, "--entry", rel, "--gate-types", list, "--write")) + "`"}
 }

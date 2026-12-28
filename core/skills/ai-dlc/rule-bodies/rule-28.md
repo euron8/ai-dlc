@@ -66,11 +66,11 @@ delegation. When a dispatch's scope partitions along an independent
 axis, the lead dispatches one agent per part, plus ONE cross-part agent
 (one per seat on a seats axis) where the axis says parts interact, in the waves described below, and
 joins them with bounded-join beats (Rule 29). A convergence pass after the
-series' first dispatches only the parts `merge-adversarial-shards.sh [--document | --subject] --derived-map` prints, plus the
+series' first dispatches only the parts `scripts/ai-dlc/go/ai-dlc round merge map --derived [--document <path> | --subject <N>] <shard-dir>` prints, plus the
 cross agent (`_gate-procedures.md`, "Adversarial review dispatch"); files mode prints the full map with a `full width:` reason, and document and subject modes narrow by the pass file's `part_sha:` and `part_run:` fields, printing the full map with a `full width:` reason where a list is missing or unjoinable. The axes:
 
 - **files** -- an artifact that is two or more files (`stories/`), or a
-  story's changed-file set as `partition-review-diff.sh --map` prints it:
+  story's changed-file set as `scripts/ai-dlc/go/ai-dlc part diff map` prints it:
   one agent per file or part plus one cross-part agent
   (below), reporting interactions only. Every finding or edit names the parts
   it cites; a per-part agent reports only findings citing its own part
@@ -79,17 +79,17 @@ cross agent (`_gate-procedures.md`, "Adversarial review dispatch"); files mode p
   `shard: none (…)`. Stories elicitation dispatches the same ONE
   cross-story agent briefed with every ordinal, writing `cross.md`
   (`_gate-procedures.md`, validation-cycle item 2).
-- **sections** -- a single document that `partition-document.sh --map`
+- **sections** -- a single document that `scripts/ai-dlc/go/ai-dlc part map`
   partitions: one agent per part the map prints plus one cross-part
   agent (below), reporting interactions only, citing parts by
   the same rule as the files axis. A review joins with
-  `merge-adversarial-shards.sh --document`; a repair shard edits only
-  its section file from `partition-document.sh --split`, and
-  `join-remediator-shards.sh --document` joins the parts and runs
-  `partition-document.sh --assemble`, which refuses unless the document
+  `scripts/ai-dlc/go/ai-dlc round merge adversarial --document <path>`; a repair shard edits only
+  its section file from `scripts/ai-dlc/go/ai-dlc part split`, and
+  `scripts/ai-dlc/go/ai-dlc round join --document <doc>` joins the parts and
+  reassembles the document, and refuses unless the document
   is still the bytes it was split from.
 - **worklist items** -- a list a program derives
-  (`validate-gate-adjudication.sh --expected`): slices of the derived
+  (`scripts/ai-dlc/go/ai-dlc check adjudication expected`): slices of the derived
   order, no cross-part agent.
 - **surfaces** -- the surfaces a Rule 24 Section 0 declares: one analyst
   per surface, no cross-part agent.
@@ -103,11 +103,11 @@ cross agent (`_gate-procedures.md`, "Adversarial review dispatch"); files mode p
 - **subject** -- a subject of several files reviewed as one, under one
   base recorded in its manifest (the requirements step's brief, spec,
   PRD and architecture-impact record): one agent per part that
-  `partition-subject.sh --map` prints plus one cross-part agent
+  `scripts/ai-dlc/go/ai-dlc part subject map` prints plus one cross-part agent
   (below), reporting interactions only, citing parts by the same rule as the
   files axis. A file unchanged since the base has no part. A review
-  joins with `merge-adversarial-shards.sh --subject`; a repair shard
-  edits only its section file and `join-remediator-shards.sh --subject`
+  joins with `scripts/ai-dlc/go/ai-dlc round merge adversarial --subject <N>`; a repair shard
+  edits only its section file and `scripts/ai-dlc/go/ai-dlc round join --subject <N>`
   joins the parts and reassembles every file. A subject that maps to one
   part is exception 4.
 - **seats x subject-parts** -- a party-mode round over a subject-axis
@@ -121,23 +121,23 @@ repair, elicitation -- the dispatch has ONE, and a party round has one per
 seat. It is briefed with every ordinal the map printed, goes out in the
 same waves as the parts, reads the WHOLE subject, may cite any part, and
 writes `cross.md`. It replaces one cross agent per row of
-`partition-document.sh --cross-groups <K>`: measured over the s319 and s320
+`scripts/ai-dlc/go/ai-dlc part cross-groups <K>`: measured over the s319 and s320
 stories elicitation, the per-story shards made 32 unique surviving catches
 at $3.06 each against the cross groups' 3 at $25.15, and every cross group
 had already read every story (`BL-811`). Both merges and Check 24 still
 accept a COMPLETE `cross-1..G` set written by a dispatch before this rule,
 never mixed with `cross.md`; in such a set a cross finding is OWNED by the
-group `partition-document.sh --cross-owner <K> <ordinal,ordinal,...>`
+group `scripts/ai-dlc/go/ai-dlc part cross-owner <K> <ordinal,ordinal,...>`
 prints, and the join refuses one reported outside its owner only when the
 owner's shard carries the identical cited set. Every part and cross agent writes its file early
 and ends it with one `seat-complete: ... sha=<hex> findings=<n>` line,
-appended once as its final act by `wait-for-deliverable.sh --mark`, and its
+appended once as its final act by `scripts/ai-dlc/go/ai-dlc round mark`, and its
 join beat passes `--complete`
 (`_gate-procedures.md`, "Validation cycle" item 1). A SERIAL map has no
 cross agent.
 
 **Code review and QA shard their execution too.** On a review over
-`partition-review-diff.sh --map`, at gate 1 and gate 2 alike, each part
+`scripts/ai-dlc/go/ai-dlc part diff map`, at gate 1 and gate 2 alike, each part
 agent replays the mutation-REDs anchored in its part in its own detached
 worktree at the frozen sha, and the cross agent goes out in the same
 wave as the parts. The cross agent does its part-independent work
@@ -151,11 +151,11 @@ A hand-over is defined as an AC whose replay cannot reach a GREEN
 baseline in a fresh detached worktree at the frozen sha, so a per-group
 copy made that same way repeats the failure. The frozen worktree's
 environment is shared and mutable, and no other copy of it exists.
-`merge-review-shards.sh` accounts for every hand-over exactly once.
+`scripts/ai-dlc/go/ai-dlc round merge review` accounts for every hand-over exactly once.
 
 **The partition is derived, never listed.** The part set comes from a
 program or from the tree -- the artifact directory's listing, the
-`--map` of a document, the `--expected` worklist, the Section 0 surface
+map of a document, the expected worklist, the Section 0 surface
 list -- and never from a
 list the lead types into a brief. **The join is a program.** It
 re-derives the same set, refuses unless every part delivered exactly
@@ -206,7 +206,7 @@ parts, seats x sections, seats x subject-parts) may be run by ONE
 round-dispatcher. An unsharded party round
 runs on the Skill and is not dispatcher-run. A sharded repair round (one
 remediator per part) may be run by ONE round-dispatcher too:
-`join-remediator-shards.sh` folds a nested writer into its parent only
+`scripts/ai-dlc/go/ai-dlc round join` folds a nested writer into its parent only
 when the parent's own spawn has a spawn-ledger row, and a round-dispatcher's
 spawn has none, so each member joins as its own writer and the lead still
 runs that join. A code review or QA round is lead-dispatched, never run by a
@@ -218,12 +218,12 @@ background `Agent` briefed from `_dispatch-protocol.md` "Round-dispatcher
 brief", arms its beat over the round-return file and ends its turn. The
 dispatcher spawns the members in waves exactly as "Waves" and "A rejected
 spawn is undelivered" say, and joins them with FOREGROUND
-`wait-for-deliverable.sh --complete [--shard-header <axis>] --since <epoch> --dispatch <agentId> --dispatch <agentId> ...`
+`scripts/ai-dlc/go/ai-dlc round wait --complete [--shard-header <axis>] --since <epoch> --dispatch <agentId> --dispatch <agentId> ...`
 calls (one `--dispatch` per member; `--shard-header convergence` for a `shards/<artifact>-p<M>/` round, `elicitation` for a `-elicitation/` round, none for party seats), never `run_in_background`, each prefixed
 `AI_DLC_WAIT_BEAT_SECS=540` and each passing the Bash `timeout: 600000`;
 at the default timeout the harness backgrounds the call. It never sets
-`AI_DLC_MAX_WAIT_BEATS`, which clears every beat counter in the shared
-state, the lead's included, and never passes `--reset` on a member path,
+`AI_DLC_MAX_WAIT_BEATS`, which can start the beat count of every path in
+the call again, and never passes `--reset` on a member path,
 so each path's sequence ends at the beat's own ceiling. It re-calls the
 beat while any path reads `WAITING` or `PROGRESS` and never ends its turn
 before every path is DELIVERED, MISSING, FAILED, REJECTED or UNLAUNCHED:
@@ -249,7 +249,7 @@ undispatched set and has no live member of its own. It runs no merge,
 judges nothing, edits no artifact and sends nothing with `SendMessage`.
 It holds one slot for the whole round, so a round of M members needs M+1
 slots, beside every other live subagent, to go out in one wave. The lead
-joins with one background `wait-for-deliverable.sh --since <epoch>
+joins with one background `scripts/ai-dlc/go/ai-dlc round wait --since <epoch>
 --dispatch <dispatcher agentId> <return path>` and then runs the round's join program unchanged: MISSING
 and FAILED are Rule 20 non-delivery, which the lead re-dispatches itself;
 REJECTED and UNLAUNCHED are a held rejected set, which the lead
@@ -289,8 +289,8 @@ The `<epoch>` is the one recorded before wave 1, never one minted at the
 beat. A beat outside a fan-out round, on an agent this session
 dispatched, has no round epoch and passes `--dispatch` alone, which sets
 the join to the dispatch; an epoch minted after the spawn is the stamp
-`wait-for-deliverable.sh` refuses with
-`FAIL: --since is <n> s after the earliest dispatch it joins`.
+`scripts/ai-dlc/go/ai-dlc round wait` refuses, in a line holding
+`is <n> s after the earliest dispatch it joins`.
 A join resumed after a compaction passes its row's `dispatched-at` with
 `--dispatch` (`steps/_gate-procedures.md`, "Bounded-join beat"), and a
 teammate a prior session dispatched has no dispatch record this session
@@ -300,7 +300,7 @@ That line stays through every Open Items refresh until the round's join
 has completed, and is deleted then. The In-Flight Teammates row cannot
 carry it: a row is deleted when its deliverable is consumed, so it is
 gone for exactly the parts already delivered, and Recent Activity
-rotates. `wait-for-deliverable.sh` drops a path's own epoch when it
+rotates. `scripts/ai-dlc/go/ai-dlc round wait` drops a path's own epoch when it
 reports it `DELIVERED`, so a path re-armed after a compaction without
 `--since` reads its finished file as pre-existing and waits to
 NON-DELIVERY, spending the Rule 20 budget on an agent that is done.
@@ -308,7 +308,7 @@ NON-DELIVERY, spending the Rule 20 budget on an agent that is done.
 **A rejected spawn is undelivered, and holding it is not a retry.** Read
 the rejected set synchronously from the `Agent` tool results of the
 message that dispatched the wave. Never pass a rejected spawn's
-deliverable path to `wait-for-deliverable.sh`: nothing is writing it, so
+deliverable path to `scripts/ai-dlc/go/ai-dlc round wait`: nothing is writing it, so
 the join would exhaust its whole beat sequence and then spend the Rule 20
 one-re-dispatch budget on an agent that never ran. Arm only the paths of
 launched agents: one beat over every outstanding path at once, plus one
@@ -326,13 +326,13 @@ exited yet. This is not the retry the harness forbids: its "Do not retry"
 forbids re-spawning with no evidence anything has changed, and a
 re-dispatch here waits for evidence that a slot has freed. A spawn
 rejected twice waits for a further exit after its second rejection before
-it is tried again. `ai-dlc-dispatch-guard.sh` refuses a lead re-send whose
+it is tried again. The `dispatch-guard` check of `.claude/hooks/ai-dlc-hook.sh` refuses a lead re-send whose
 `description` was rejected with neither record after it. A rejected spawn's re-dispatch is its first launch, so it never
 spends the Rule 20 re-dispatch budget, and its path is armed in the next
 beat without `--reset` -- a `--reset` in that call would also restart the
 clock on every other path it names.
 
-**A wave that launched nothing still owes a beat.** `wait-for-deliverable.sh`
+**A wave that launched nothing still owes a beat.** `scripts/ai-dlc/go/ai-dlc round wait`
 refuses an empty path list, and Rule 29 forbids ending the turn on an
 outstanding join with no live beat. So a wave whose every spawn was
 rejected arms one beat over every still-outstanding path from earlier
@@ -341,7 +341,7 @@ not own: HARD_BLOCK, naming them.
 
 **A notification the live beat already covers is not a turn's work.**
 When a task-notification arrives for an agent whose deliverable is a
-path you passed to your still-running `wait-for-deliverable.sh` beat,
+path you passed to your still-running `scripts/ai-dlc/go/ai-dlc round wait` beat,
 the beat reports that path: post no status line for the agent, restate
 none of its findings or counts, re-check nothing, read nothing, and end
 the turn. Inside a `--complete` join the round is reported once, from
@@ -362,7 +362,7 @@ Arm it as `_gate-procedures.md` "Adversarial repair dispatch" gives its
 `**Join**`, with `--complete-repair` and `--dispatch` alone, never the
 plain completion flag: the remediator ends its block with a
 `repair-complete: serial <pass> sha=<hex>` line, appended by
-`wait-for-deliverable.sh --mark-repair`, which only `--complete-repair`
+`scripts/ai-dlc/go/ai-dlc round mark --repair`, which only `--complete-repair`
 reads as complete, so a plain beat reads that record unfinished forever.
 
 **The join names what is missing, never what it counted.** It derives the
@@ -376,7 +376,7 @@ budget. The held rejected set is not part of it: it goes out on the first
 exit since its rejection, as above, never held for the join. A count
 of files in a directory is not a join. When you state a record's time
 against a dispatch yourself, take it from
-`scripts/ai-dlc/file-mtime.sh <path>`, which prints the epoch and a UTC
+`scripts/ai-dlc/go/ai-dlc paths mtime <path>`, which prints the epoch and a UTC
 stamp, never from a hand-written format: `stat -f %Sm -t %FT%TZ` prints
 LOCAL time followed by a literal `Z`.
 
@@ -387,8 +387,8 @@ sequence -- review pass, repair, next pass; sharding shortens a pass and
 never overlaps two; (3) an ordered authoring chain whose next step
 reads the previous one's output, which includes the serial remediator
 dispatched after a join, whose line is `shard: none (authoring-chain)`; (4) a single document that
-`partition-document.sh --map` reports SERIAL, or a subject that
-`partition-subject.sh --map` maps to one part. A per-role site cites
+`scripts/ai-dlc/go/ai-dlc part map` reports SERIAL, or a subject that
+`scripts/ai-dlc/go/ai-dlc part subject map` maps to one part. A per-role site cites
 this clause and names its axis and its join; it does not restate them.
 
 The lead's written dispatch plan names, for every dispatch, its axis
@@ -399,7 +399,7 @@ carries one line `shard: <i>/<N> <part-key>` (on the diff axis
 `<ordinals>` every ordinal 1..K, comma-joined, without zero padding --
 Check 22 arm S4 refuses a brief that omits one; every axis keeps ONE
 cross agent per dispatch, one per seat in a party round, a code or QA
-review over `partition-review-diff.sh --map` included)
+review over `scripts/ai-dlc/go/ai-dlc part diff map` included)
 or `shard: none (<exception 1-4>)`. A
 sections-axis part key is the part's heading from the map, as in
 `shard: 2/5 ## Functional Requirements`; a document the map reports
@@ -455,8 +455,8 @@ while `to: "main"` from a teammate spawned with `team_name` is UNMEASURED. A
 role-bound dispatch carries no `name` (Rule 19(c)), so it is never such a
 teammate, and the role files use `main`. Teammates do not load rule bodies, so
 every role-file and skill instruction telling a teammate to message or escalate
-to the lead carries the literal `to: "main"` at its own site; the
-`process-rule-pins` fixture fails on one that does not.
+to the lead carries the literal `to: "main"` at its own site; the distribution's Go test
+`TestTeammatesAreToldTheLeadsAddress` fails on one that does not.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: the lead absorbing
 delegable work inline, saturating its context and collapsing the

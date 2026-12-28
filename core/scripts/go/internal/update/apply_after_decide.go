@@ -298,8 +298,8 @@ func applyAfterTracked(tracked []applyAfterTrack, err error) []ApplyRow {
 	}
 	return []ApplyRow{{Kind: ApplyWorklist, Code: "transient-ignore-tracked", Subject: applyIgnoreAt, Advisory: true,
 		Detail: "git tracks per-run pipeline state, and an ignore rule does nothing to a tracked file: " + strings.Join(said, " ") +
-			". Each comes back on every checkout of this branch, so a marker no session wrote is there for the hooks that read it. Take it out of the index and commit: `git rm -r --cached --ignore-unmatch -- " +
-			strings.Join(words, " ") + "`. It is not done here: the index is the operator's."}}
+			". Each comes back on every checkout of this branch, so a marker no session wrote is there for the hooks that read it. Take it out of the index and commit: `git rm -r -f --cached --ignore-unmatch -- " +
+			strings.Join(words, " ") + "`. The files stay on the disk as they are, and what is staged of them is dropped. It is not done here: the index is the operator's."}}
 }
 
 // applyAfterAgents is the rows about the agent definitions rendered from the project's settings.

@@ -1,4 +1,0 @@
-# The subject: pole_info_step is extracted verbatim from the distribution hook. REQUIRED, printed
-# where the fixture resolves it.
-!.githooks/pre-push
-core/fixtures/lib/report.sh

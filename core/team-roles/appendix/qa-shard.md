@@ -7,17 +7,17 @@ the part map, and the ABSOLUTE path of the one shard file you write:
 `<ordinal>.md`, or `cross.md` for the one cross shard,
 in the shard directory. As the cross shard, read the WHOLE
 diff, and you may cite any part. The merge
-refuses your finding only when the group `partition-document.sh --cross-owner`
+refuses your finding only when the group `scripts/ai-dlc/go/ai-dlc part cross-owner`
 names already carries the identical `parts:` set. Write there and nowhere
 else, never to the validation file above. Write your header first, without its verdict value and `advisor:` line, and append
-each finding as you verify it. When you have finished, check your shard before you mark it. Run both scripts from `<lead engine>`, the lead checkout's `scripts/ai-dlc` path your brief carries, never from your worktree:
-`<lead engine>/merge-review-shards.sh <shard dir> --gate <gate> --check-shard
+each finding as you verify it. When you have finished, check your shard before you mark it. Run both commands from `<lead engine>`, the lead checkout's `scripts/ai-dlc` path your brief carries, never from your worktree:
+`<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate <gate>
 <shard file>`. Fix every REFUSED line and repeat until it prints SHARD-OK. Then,
 and only then, close the shard with ONE Bash call:
-`<lead engine>/wait-for-deliverable.sh --mark`, then your shard path (your brief's `Deliverable:` line), then `implementation qa
+`<lead engine>/go/ai-dlc round mark`, then your shard path (your brief's `Deliverable:` line), then `implementation qa
 <shard> findings=<n>`, <shard> being the shard's own key (the file basename
 without `.md`: `03`, `cross-2`, `cross`) and <n> the number of `#### ` findings
-in your file. `--mark` runs the same check and refuses a shard that fails it.
+in your file. `round mark` runs the same check and refuses a shard that fails it.
 It appends `seat-complete: implementation qa <shard>
 key=<k> sha=<hex> findings=<n>`, whose `sha=` binds every line above it: an edit after it
 reads unfinished until you run the same call again. Never type the line by hand
@@ -73,7 +73,7 @@ files may not exist yet. Do every duty that reads no part file first: the
 canonical run and every item above except the handed-over
 replays and the per-AC table. Then join the part shard files your brief names
 with `AI_DLC_WAIT_BEAT_SECS=540 AI_DLC_STATE_DIR=<the beat state directory your brief names>
-scripts/ai-dlc/wait-for-deliverable.sh --complete --since <the round epoch your brief names> <part paths>`,
+scripts/ai-dlc/go/ai-dlc round wait --complete --since <the round epoch your brief names> <part paths>`,
 each call in the foreground at the Bash `timeout: 600000`, re-called until every path is DELIVERED. A path it reports
 NON-DELIVERY goes to the lead in your shard as a finding, never a guess. Once
 the join completes, the cross shard reads every part shard
@@ -90,7 +90,9 @@ under `## Deferred ACs`. A part shard carries neither section, and a part
 shard's `## ` or `### ` heading whose text begins with "Deferred" or
 "Acceptance criteria" is reserved for the first cross shard: title such content
 otherwise or write it as a `#### ` finding. The SHARD GRAMMAR in
-`merge-review-shards.sh`'s header owns the exact match. A row you write as FAIL
-is refused at the merge unless the merged verdict is `NEEDS_REWORK` and some
-shard's `#### ` finding names that AC; the FAIL ROWS section of the same header
-owns the rule.
+`scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go` owns the exact match. A row whose
+`Result` cell begins with `FAIL` is refused at the merge unless the merged
+verdict is `NEEDS_REWORK` and some shard's `#### ` finding names that AC, in its
+heading or its body and outside fences, as a whole id with no letter, digit or
+`.` beside it (`AC10` does not name `AC1`, and neither does `AC1.` at the end of
+a sentence), and not only on its `parts:`, `handover:` or `handover-run:` line.

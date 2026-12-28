@@ -54,7 +54,7 @@ func pullMergeStep(w base.World, args []string, artifacts pullArtifacts) base.Re
 		}
 		return base.Result{Values: map[string]string{"outcome": "merged"}}
 	case ApplyConflict:
-		if err := pullAskPrint(w, r.Proj, []ApplyAsk{{Family: keyConflictHunk, Path: rel, Digest: m.Digest}}, nil); err != nil {
+		if err := pullAskPrint(w, r.Proj, []ApplyAsk{{Family: keyConflictHunk, Path: rel, Digest: m.Digest}}, nil, nil); err != nil {
 			return pullRefuse(w, "merge-ledger", 2, err)
 		}
 		return pullPending(w, "merge", "conflict")

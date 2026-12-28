@@ -1,8 +1,0 @@
-# Measured by two agreeing counted runs through core/scripts/hermetic-run.sh (the judge's own J3 output). The starts
-# are run.sh itself and the three cli cells of cells.decl; every other run of a tree's copy is in process. inproc rows
-# (fx_inproc, one per source): each seeded tree's copy once (the control, m1-m11, m13, mA1-mA2b and the no-VERSION tree), every copy at
-# <tree>/scripts/validate-claude-rules.sh.
-4 *
-3 scripts/validate-claude-rules.sh
-# inproc rows are P2 units (scripts/validate-fixture-invocations.sh header): one fx_inproc per CALL of a guarded subject's entry, one per SOURCE of an unguarded one; an older "one per source" note above is superseded (BL-982).
-32 inproc:scripts/validate-claude-rules.sh

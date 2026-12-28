@@ -40,7 +40,7 @@ func pullDeliverAgain(pair pullPair, whole []string, more ...string) string {
 			words = append(words, "--whole", p)
 		}
 	}
-	return NextStep(PullDeliverVerb, append(words, pair.from, pair.theirs)...)
+	return applyRun(PullDeliverVerb, append(words, pair.from, pair.theirs)...)
 }
 
 const pullUntanglePrefix = pullBranchPrefix + "untangle-"
@@ -54,8 +54,8 @@ func pullUntangled(branch, theirs string, k pullKept) bool {
 func pullUntangleWords(branch string) string {
 	const plan = "_bmad-output/ai-dlc-update/untangle-plan.md"
 	return "this is an untangle branch, and no step of this pull has run in this project, so nothing tells the untangle's files from your own. Nothing was written. Deliver it by hand: " +
-		"(1) `git add -- <path>...` with every file " + plan + " names, and no other; (2) `git commit`; (3) `git push -u origin " + nextQuote(branch) +
-		"`; (4) `" + NextStep(PullCutFromVerb, branch) + "` prints the branch the pull request goes into, and when it prints nothing, ask the operator; (5) `gh pr create --base <that branch> --head " +
+		"(1) `git --literal-pathspecs add -- <path>...` with every file " + plan + " names, and no other; (2) `git --literal-pathspecs commit -- <path>...` with the same files, which leaves out what else is staged; (3) `git push -u origin " + nextQuote(branch) +
+		"`; (4) " + applyRun(PullCutFromVerb, branch) + " prints the branch the pull request goes into, and when it prints nothing, ask the operator; (5) `gh pr create --base <that branch> --head " +
 		nextQuote(branch) + " --title <title> --body-file " + plan + "`."
 }
 
@@ -149,11 +149,11 @@ func pullOverlapWords(pair pullPair, whole []string, files []pullApartNot) strin
 	out := "each file above was already changed when the pull began and the pull changed it too, and its change cannot be told from your own edit (overlap: the edits touch the same lines; unrecorded: what the file held before the pull was not recorded, or no step of this update recorded what it holds now; " +
 		pullNewWhy + ": the file was there and in no commit, and it is not what the release ships). Nothing was committed. Staging a file does not change this. "
 	if len(unrecorded) > 0 {
-		out += "For an unrecorded file that the pull itself wrote, move your own edits to it aside and run " + NextStep(PullRecordVerb, append([]string{pair.from, pair.theirs, "--"}, unrecorded...)...) +
+		out += "For an unrecorded file that the pull itself wrote, move your own edits to it aside and run " + applyRun(PullRecordVerb, append([]string{pair.from, pair.theirs, "--"}, unrecorded...)...) +
 			" with only such files named, then deliver again. "
 	}
 	return out + "To commit a file whole, as it is now, your own edit in it included, name it with --whole; the commit and the pull request say so. For every file above: " +
-		pullDeliverAgain(pair, whole, all...) + " . To keep your edit out, save it elsewhere and take it out of the file first, then make it again after the deliver."
+		pullDeliverAgain(pair, whole, all...) + ". To keep your edit out, save it elsewhere and take it out of the file first, then make it again after the deliver."
 }
 
 // The record of the commit deliver is about to make: the commit it goes on, the files it is made from, and the operator's edits that a commit
@@ -263,8 +263,8 @@ func pullHookedWords(pair pullPair, whole []string, r pullHooked, left []string)
 		for _, p := range r.Others {
 			names = append(names, base.ShownName(p))
 		}
-		others = "run " + NextStep(PullRecordVerb, append([]string{pair.from, pair.theirs, "--"}, r.Others...)...) + " , which takes these files as they are on disk now, what the hook made or changed and any edit you made since (" + strings.Join(names, ", ") + "; look at each first), and then "
+		others = "run " + applyRun(PullRecordVerb, append([]string{pair.from, pair.theirs, "--"}, r.Others...)...) + ", which takes these files as they are on disk now, what the hook made or changed and any edit you made since (" + strings.Join(names, ", ") + "; look at each first), and then "
 	}
 	return "the commit " + r.Commit + " holds this update and your own edit to each file above: a commit hook of this project put it there, or you made that commit yourself. Nothing was pushed, and nothing will be while that commit is in the branch. " +
-		"To keep the edits out: stop the hook, if one did it, from adding those files, take the commit back with `git reset --soft " + r.Commit + "^` (the files and what you had staged of them stay as they are), and " + others + "run " + pullDeliverAgain(pair, whole) + " . To let the edits into the update, run " + pullDeliverAgain(pair, whole, left...) + " ."
+		"To keep the edits out: stop the hook, if one did it, from adding those files, take the commit back with `git reset --soft " + r.Commit + "^` (the files and what you had staged of them stay as they are), and " + others + "run " + pullDeliverAgain(pair, whole) + ". To let the edits into the update, run " + pullDeliverAgain(pair, whole, left...) + "."
 }

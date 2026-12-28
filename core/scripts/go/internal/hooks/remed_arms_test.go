@@ -409,7 +409,4 @@ func TestReplacedRowsOfH3(t *testing.T) {
 	if n != 1 {
 		t.Errorf("%d rows, want 1", n)
 	}
-	if _, err := os.Stat(filepath.Join("..", "..", "..", "..", "..", filepath.FromSlash(old))); err != nil {
-		t.Errorf("the old file: %v", err)
-	}
 }

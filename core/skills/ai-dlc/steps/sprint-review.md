@@ -19,20 +19,20 @@ issues no `AskUserQuestion`:
 
 ## Resume
 
-After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step sprint-review.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step sprint-review.md#<value> 'Pipeline Position'` to the `scripts/ai-dlc/go/ai-dlc snapshot update` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
 
 | sub_step | Section | Next action |
 |---|---|---|
-| `0` | 0. Local-tree freshness precondition | re-run the freshness count; when it is not 0 and a member of this review was already dispatched, read section 1's "A Step 0 restart on a changed tree is a new round" before the tree moves; then re-run `sprint-integration-check.sh` unless its refreshed summary is already committed for this tree |
+| `0` | 0. Local-tree freshness precondition | re-run the freshness count; when it is not 0 and a member of this review was already dispatched, read section 1's "A Step 0 restart on a changed tree is a new round" before the tree moves; then re-run `story integrate` unless its refreshed summary is already committed for this tree |
 | `1` | 1. Sprint-Level Adversarial Review | decide the adversary and every seat from the section's "After a compaction or a resume" list before any dispatch, and read section 2 of this file too, because the party round and the disposition that list leads to are there |
 | `2` | 2. Sprint-Level Party Mode | read section 1 of this file too and decide the adversary and every seat from its "After a compaction or a resume" list before any dispatch; when this pass's `sprint-review-resolution-p<P>.md` exists, do not disposition again, and run the `Seam D` evaluation if it has not returned CONTINUE for this pass |
-| `3` | 3. Fix and Re-Validate | read this pass's `sprint-review-resolution-p<P>.md` and send out only the findings it routes to a repair or a fix that have no repair record, no fix commit and no live dispatch; then the code reviewer's re-review, and QA on the tip it approved; then re-run `sprint-integration-check.sh`, and run a further adversary pass, alone, only when a fix batch added story code to the sprint tree (section 1, last paragraph) |
-| `4` | 4. Gate Validation and Proceed | re-run `validate-handoff-evidence.sh` until it exits 0, then run the `Seam B` auto-handoff evaluation; on CONTINUE run the section's `gate-run.sh` calls, then read `deploy-validate.md` |
+| `3` | 3. Fix and Re-Validate | read this pass's `sprint-review-resolution-p<P>.md` and send out only the findings it routes to a repair or a fix that have no repair record, no fix commit and no live dispatch; then the code reviewer's re-review, and QA on the tip it approved; then re-run `story integrate`, and run a further adversary pass, alone, only when a fix batch added story code to the sprint tree (section 1, last paragraph) |
+| `4` | 4. Gate Validation and Proceed | re-run `check handoff strategy` until it exits 0, then run the `Seam B` auto-handoff evaluation; on CONTINUE run the section's `gate arms` and `gate close` calls, then read `deploy-validate.md` |
 
 ## EXECUTION SEQUENCE
 
 FIRST ACTION, before anything else in this step: run
-`bash scripts/ai-dlc/snapshot-update.sh --set current_step_file sprint-review.md 'Pipeline Position'`.
+`scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file sprint-review.md 'Pipeline Position'`.
 It overwrites the existing `current_step_file` bullet in
 `_bmad-output/pipeline-snapshot.md` rather than adding a second live one; leave
 `last_gate_passed` and `last_completed_step_file` as they stand.
@@ -62,14 +62,14 @@ steady state; cost is one `git fetch` per review. Removal condition:
 retire only if read-time freshness becomes structurally guaranteed
 (reviews always run on a freshly-checked-out `origin/main`-current tree).
 
-Then re-run `scripts/ai-dlc/sprint-integration-check.sh` with the same arguments `implementation.md` §7 gives it, including `--onto <sprint branch>` and
+Then re-run `scripts/ai-dlc/go/ai-dlc story integrate` with the same arguments `implementation.md` §7 gives it, including `--onto <sprint branch>` and
 `--suite-summary _bmad-output/implementation-artifacts/s<N>/integration-suite-summary.txt` (commit the refreshed summary); its `--suite` is the
-registry's runner. A `RESULT FAIL` goes to dev teammates, and Step 1 starts only on a `RESULT PASS` tree.
+registry's runner. A `RESULT FAIL` goes to dev teammates, and Step 1 starts only on a `RESULT PASS` tree; `SUITE-NOT-FINISHED` in the summary is a run that was cut off, never a PASS.
 
 ### 1. Sprint-Level Adversarial Review
 
 **Join every spawn on its DELIVERABLE** — one
-`scripts/ai-dlc/wait-for-deliverable.sh --complete <path> [<path> ...]` call per wave of
+`scripts/ai-dlc/go/ai-dlc round wait --complete <path> [<path> ...]` call per wave of
 seat, shard and cross files and the adversary file, and the same call without `--complete` for any
 other spawn's deliverable, `run_in_background: true` (`_gate-procedures.md`, "Bounded-join beat"). A hand-rolled
 `until`/`while`/`sleep` wait is a Rule 29 Check A violation; gate Check 25 counts it.
@@ -82,10 +82,10 @@ dispatches the adversary itself; it is never a row of the dispatcher's members t
 when no dev or `remediator` is in flight: read the tip sha once and put that one sha in the
 adversary's brief and in every seat's brief.
 
-**Join both, then fix.** The adversary's brief carries the `wait-for-deliverable.sh --mark` line. In
+**Join both, then fix.** The adversary's brief carries the `round mark` line. In
 a wave the lead launches, one `--complete` call covers the wave's seat files and the adversary file;
 in a dispatcher-run round, `--complete` joins the adversary file and the plain call joins the return
-file. The adversary file is never an argument of `sprint-review-seats.sh` and is not in the party's
+file. The adversary file is never an argument of `review seats` and is not in the party's
 expected set. No fix is dispatched or applied until the adversary and every seat have joined. The
 adversary and the seats do not commit; the lead commits their files after the join.
 
@@ -138,7 +138,7 @@ is for CONVERGENCE cycles only. Review:
   disposition, not the edit.**
 
 One adversary pass runs per composed tree. After Step 3 applies the fixes, re-running
-`scripts/ai-dlc/sprint-integration-check.sh` verifies them, its verdict replacing a second adversary pass, together with Step 3's re-review; a further
+`scripts/ai-dlc/go/ai-dlc story integrate` verifies them, its verdict replacing a second adversary pass, together with Step 3's re-review; a further
 adversary pass runs, alone, only when a fix batch added story code to the sprint tree.
 
 ### 2. Sprint-Level Party Mode
@@ -159,9 +159,9 @@ PM, Architect, Dev, TEA and QA walk through the
 entire sprint implementation. The round is sharded per `_gate-procedures.md`, "Validation
 cycle" item 1 (Rule 28, "Split dispatch": seats x parts axis), so it is that item's per-seat
 role-bound `Agent` spawns, never the `/bmad-party-mode` Skill. That means one role-bound agent per
-(seat, story ordinal) from `merge-adversarial-shards.sh --map` over the sprint's stories, plus
+(seat, story ordinal) from `round merge map <shard-dir>` over the sprint's stories, plus
 one cross-story agent per seat that reads every story, every seat writing early, closing with
-one final `seat-complete: ... sha=<hex> findings=<n>` line appended by `wait-for-deliverable.sh --mark`, and its join beat passing `--complete`. The lead's join counts the per-seat files against that map before
+one final `seat-complete: ... sha=<hex> findings=<n>` line appended by `round mark`, and its join beat passing `--complete`. The lead's join counts the per-seat files against that map before
 dispositioning, and it counts only the files that item names. That item's seats x sections axis
 is for a single-document subject, not this one.
 The round goes out in waves bounded by the waves sentence of `_gate-procedures.md`, "Validation cycle" item 1, and Rule 28's Waves paragraph, never as one unbounded fan-out.
@@ -180,11 +180,11 @@ False-positive cost: one agent per (seat, story) plus one cross agent per seat. 
 condition: measured sprints in which this round carries no unique MAJOR or CRITICAL catch that
 reaches the merged code.
 
-**Seat dispatch.** After each wave's join beat, run `scripts/ai-dlc/sprint-review-seats.sh <seat-dir> <each expected seat file>`.
+**Seat dispatch.** After each wave's join beat, run `scripts/ai-dlc/go/ai-dlc review seats <seat-dir> <each expected seat file>`.
 It prints `REDISPATCH <seat>` for every expected seat whose file does not end in a `seat-complete:` line,
 a seat whose spawn errored (rate limit, capacity, API failure) included, and exits 1 while any remain. The
-lead re-dispatches each `REDISPATCH` seat with the same brief and deliverable path and runs the script
-again; the join is that script's exit 0, and an errored spawn is never counted as joined. A seat that
+lead re-dispatches each `REDISPATCH` seat with the same brief and deliverable path and runs the command
+again; the join is that command's exit 0, and an errored spawn is never counted as joined. A seat that
 appended its `seat-complete:` line before its spawn errored is `JOINED` and is not redone. Exit 2 is a
 refusal (seat dir missing, no seat listed), never a join.
 
@@ -263,7 +263,7 @@ branch.
 ### 4. Gate Validation and Proceed
 
 Before Seam B, run
-`scripts/ai-dlc/validate-handoff-evidence.sh --strategy HEAD <every story file of this sprint>`
+`scripts/ai-dlc/go/ai-dlc check handoff strategy HEAD <every story file of this sprint>`
 on the sprint branch. A fix in Step 3 that renamed a test node leaves the
 `## Strategy Test IDs` cells naming the old node, and Check 21 fails them at
 the gate. On exit 1, re-bind every cell its `REFUSED` lines name (fill an
@@ -279,9 +279,9 @@ Dev Agent Record cites (Check 21); an earlier sprint's suppression still in forc
 Run auto-handoff evaluation at `Seam B` with the label
 `sprint-review end-of-step pre-gate` (see `_gate-procedures.md`
 \"Auto-handoff evaluation\"). If evaluation returns CONTINUE, run
-`bash scripts/ai-dlc/gate-run.sh arms --gate sprint-review --sprint <N> --step sprint-review.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`,
+`scripts/ai-dlc/go/ai-dlc gate arms --gate sprint-review --sprint <N> --step sprint-review.md --transcript <this session's transcript_path> --transcript-dir <the directory that transcript sits in>`,
 dispatch the adjudicator it names
-(`gate-validation.md`), then run `bash scripts/ai-dlc/gate-run.sh close --gate sprint-review --nonce <gate_nonce> --sprint <N> --step sprint-review.md --transcript <this session's transcript_path>`. Check 20 loads at this
+(`gate-validation.md`), then run `scripts/ai-dlc/go/ai-dlc gate close --gate sprint-review --nonce <gate_nonce> --sprint <N> --step sprint-review.md --transcript <this session's transcript_path>`. Check 20 loads at this
 gate and reads the minimum from Steps 1 and 2 above, so the gate log entry records
 `validation_intensity:` and `minimum_met:` here as it does at every planning gate.
 Then:

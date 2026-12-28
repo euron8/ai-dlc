@@ -127,7 +127,7 @@ func (n classifyRetiredTable) say(old string) string {
 	for _, r := range n.rows[old] {
 		what := r.Note
 		if r.Verb != "" {
-			what = "run " + strings.TrimSuffix(NextProgram, "ai-dlc-update") + r.Verb
+			what = "its place is taken by `" + strings.TrimSuffix(NextProgram, "ai-dlc-update") + r.Verb + "`; it may take other words than the old program did"
 		}
 		if r.Form != "" {
 			what = "for " + r.Form + ": " + what

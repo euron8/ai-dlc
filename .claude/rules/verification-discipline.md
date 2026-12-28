@@ -54,9 +54,7 @@ Drive the shipping program; do not grep the document it produced. Ask what ELSE 
 the arm that RUNS the subject over the one that reads its output. Isolating the subject is not the PROGRAM: a
 CALLER defect stays invisible.
 
-A receipt that accepts TWO candidate fixes has established neither: build both and score them. An archived
-receipt is inert while the FIXTURE still runs, so score a proposed receipt-weakness against the fixture before
-reading it as a coverage gap.
+A receipt that accepts TWO candidate fixes has established neither: build both and score them.
 
 ## A control that agrees with the verdict is not a control
 
@@ -129,8 +127,8 @@ Record the narrowing that got it there, beside the arm.
 ## Resolve the repo root by walking up for a marker
 
 Never count `..` hops. `VERSION` exists only in the distribution, so a walk keyed on it cannot resolve an
-installed tree. Walk up the way `ai_dlc_resolve_root()` at `core/scripts/validate-provenance-block.sh:152`
-does; `core/fixtures/validator-path-resolution` holds both layouts to one answer.
+installed tree. Take the root from the World (`ResolveRoot`, `core/scripts/go/internal/base/root_decide.go`), which
+answers for both layouts.
 
 ## A glob that matches nothing must not report success
 
@@ -147,13 +145,7 @@ Compute the predicted count FIRST; below one the run cannot discriminate, and a 
 
 ## Verify a release the way the gate runs it
 
-- Push, and let the hook's own run be the single gate. Do not force a full run with `AI_DLC_FIXTURE_NO_SKIP`
-  to verify a release; only a measurement sweep on an unpushed throwaway branch may.
-- Read each changed fixture by NAME in that run's output. A changed fixture ABSENT from the output was skipped:
-  a read-set gap to chase, never a pass. One named on the `verdict store: N fixture(s) skipped` line was
-  skipped on a recorded pass, which is not a gap.
-- The CONSUMER's hook `core/git-hooks/pre-push` and the content-key skip print green banners having run almost
-  nothing; neither is evidence your change ran.
+- Push, and let the hook's own run be the single gate.
 - The TALLY is not the verdict: read the gate's exit, never a backgrounded wrapper's.
 - A green gate is not a landed push. Confirm the remote ref moved (`git ls-remote --heads origin <branch>`
   non-empty, against a control) before opening a PR or reporting a release. Exit 141 is the transport dropping

@@ -71,7 +71,7 @@ func testStep(w base.World, rows []Row, shipped map[string]bool) (red bool, ends
 	header(w.Stdout, suiteTitle)
 	s := sortTests(dirs, shipped)
 	for _, n := range s.Left {
-		fmt.Fprintf(w.Stdout, "   left over  %s/%s: AI/DLC once installed a test directory of this name; it is not run. Delete it, or give it another name if the test is yours.\n", testsDir, n)
+		fmt.Fprintf(w.Stdout, "   left over  %s/%s: AI/DLC once installed a test directory of this name; it is not run. Give it another name if the test is yours. Look in it before you delete it: a file that git does not hold would be lost. `scripts/ai-dlc/go/ai-dlc-update replaced` names the files in it that AI/DLC did not ship.\n", testsDir, n)
 	}
 	for _, n := range s.Declares {
 		fmt.Fprintf(w.Stdout, "   note  %s holds an inputs.decl: the test is run plainly, and that list is no longer enforced.\n", base.ShownName(n))

@@ -34,7 +34,7 @@ func applyStubLines(r applyReadopt, lead string) []string {
 }
 
 func applyStampStep(r applyReadopt, how string, more ...string) string {
-	return NextStep(ApplyReadoptStampVerb, append(append(r.Given, "--theirs", r.Short, r.Rel, how), more...)...)
+	return applyRun(ApplyReadoptStampVerb, append(append(r.Given, "--theirs", r.Short, r.Rel, how), more...)...)
 }
 
 // applyUnresolvedLines is why an entry could not be compared, and the ways out of it.

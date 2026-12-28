@@ -2,6 +2,7 @@ package update
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -68,6 +69,10 @@ func (a *applyPull) asked(asks []ApplyAsk) (bool, error) {
 	}
 	a.rep.Asks = append(a.rep.Asks, found.Open...)
 	a.rep.Short = append(a.rep.Short, found.Short...)
+	if a.rep.Untaken == nil {
+		a.rep.Untaken = map[ApplyAsk]string{}
+	}
+	maps.Copy(a.rep.Untaken, found.Untaken)
 	return len(found.Open) == 0, nil
 }
 

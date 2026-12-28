@@ -27,7 +27,7 @@ absolute token counts; percentages are not used.
 **A threshold is not a request.** The lead may *name* a handoff as an option;
 it may never *take* one.
 
-Reminders (b) and (c) are fired by the `ai-dlc-context-sensor.sh` Stop
+Reminders (b) and (c) are fired by the `context-sensor` check of `.claude/hooks/ai-dlc-hook.sh`, a Stop
 hook, which measures resident context from the session transcript on
 every turn. The lead neither measures nor estimates its own context.
 Reminder text is owned by that hook. Full snapshot structure, recurrence

@@ -87,11 +87,11 @@ Before reviewing any task, read:
 ## Review Document Template
 
 For each review, create a file at `docs/reviews/s<N>/<story-index>-code-review.md`, where
-`<N>` is the sprint from `scripts/ai-dlc/sprint-status.sh sprint-id` and `<story-index>` is
+`<N>` is the sprint from `scripts/ai-dlc/go/ai-dlc sprint id` and `<story-index>` is
 the story's index within that sprint. **Compose the path from that declared sprint; never
 put the sprint in the basename and never search the filesystem for the current one** —
 `artifact-path-grammar.md` rule 2, and the reserved `s<N>/` directory is the only sprint
-slot. A basename carrying the sprint blocks the push at `validate-artifact-paths.sh`, two
+slot. A basename carrying the sprint blocks the push at `scripts/ai-dlc/go/ai-dlc check artifact-paths`, two
 gates and one deploy after you wrote it.
 
 **`<story-index>` IS THE BARE INDEX, NOT THE STORY ID.** The pipeline mints ids
@@ -161,7 +161,7 @@ ANY code or test change is `CODE` or `TEST`, never `EVIDENCE` or
 `BOOKKEEPING`, however small the change. The next pass is routed by these
 lines (`implementation.md`, the re-review paragraph), so a code fix filed as
 evidence skips the review that would have caught it. The SHARD GRAMMAR section
-of `merge-review-shards.sh` refuses a value outside the set.
+of `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go` refuses a value outside the set.
 A `CODE` or `TEST` finding also carries one column-0 `Files:` line directly
 under its `Class:` line, naming every file its fix changes as a full
 repo-relative path, entries separated by `, `, for example
@@ -169,13 +169,13 @@ repo-relative path, entries separated by `, `, for example
 bold, no leading `./`, no `:line` or `::node`. An `EVIDENCE` or `BOOKKEEPING`
 finding carries none; delete the template's `Files:` line from it. The next pass narrows to the files these lines name, and a
 `CODE` or `TEST` finding without `Files:` sends it to a full re-review. THE
-FILES LINE in `merge-review-shards.sh` refuses a malformed one.
+FILES LINE in `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go` refuses a malformed one.
 
 **A serial review writes its findings the way a shard does.** Each finding is a
 `#### ` heading under its `### Critical`, `### Important` or `### Suggestions`
 container in `## Findings`, never a bullet, its body below the heading; a
 container with nothing in it says `None.` A re-review carries a prior finding
-by that heading, and `validate-carried-findings.sh` fails a prior whose
+by that heading, and `scripts/ai-dlc/go/ai-dlc check carried-findings` fails a prior whose
 Critical or Important finding is a bullet. The review also carries one
 column-0 `reviewed-sha: <full frozen sha>` line, resolved with `git rev-parse`
 in the frozen worktree: the next pass partitions its delta from that sha.
@@ -183,7 +183,7 @@ A QA rework reaches you as a new pass only when Rule A re-runs gate 1
 (`implementation.md`, **Gate 1 after a QA rework**): the rework added a test
 file or changed a code or test line that is not blank, a comment or a docstring.
 Before you return, run
-`<lead engine>/merge-review-shards.sh --check-serial <review file> --gate code-review`
+`<lead engine>/go/ai-dlc round merge check-serial <review file> --gate code-review`
 from the lead checkout's `scripts/ai-dlc` path your brief carries. It reads your
 verdict exactly as `gate-validation.md` Check 1 does: at least one verdict line, every
 one reading the same value, and that value a member of the `## Verdict` set above. Fix
@@ -191,10 +191,10 @@ every REFUSED line and run it again until it prints SERIAL-OK.
 
 **A re-review answers every carried finding.** On pass M >= 2 your brief
 carries the Critical and Important findings of pass M-1 assigned to you, each
-as the carry string `validate-carried-findings.sh --list` printed. Answer each
+as the carry string `scripts/ai-dlc/go/ai-dlc check carried-findings --list` printed. Answer each
 with one column-0 line outside a fence, `carried: <that string, verbatim> —
 resolved` or `carried: <that string, verbatim> — open` (an em dash), and re-emit an open one as a `#### ` finding of this review. An open
-carried finding forbids `APPROVED`. Check 1 runs `validate-carried-findings.sh`
+carried finding forbids `APPROVED`. Check 1 runs `scripts/ai-dlc/go/ai-dlc check carried-findings`
 on the two files and fails the review otherwise.
 
 ## As a Shard
@@ -206,9 +206,9 @@ with the whole map when you are the cross shard. Review only the files your
 part of the map lists.
 As the cross shard, read the WHOLE diff,
 and you may cite any part. The merge refuses your finding only when the group
-`partition-document.sh --cross-owner` names already carries the identical
+`scripts/ai-dlc/go/ai-dlc part cross-owner` names already carries the identical
 `parts:` set. As a part shard you run no suite and no build. You replay,
-with `validate-mutation-red.sh`, every mutation-RED this role requires whose
+with `scripts/ai-dlc/go/ai-dlc check mutation-red`, every mutation-RED this role requires whose
 anchor file lies in your part, in your OWN detached worktree at the frozen sha
 (`git worktree add --detach <tmp> <sha>`), never in the shared frozen
 worktree, after the project's canonical dependency setup, and confirm the
@@ -223,7 +223,7 @@ suite once in the frozen worktree and the RED replays for any anchor in no
 part's files, both before it reads any part file. It is dispatched in the same
 wave as the parts, so it then joins the part shard files its brief names with
 `AI_DLC_WAIT_BEAT_SECS=540 AI_DLC_STATE_DIR=<the beat state directory your brief names>
-scripts/ai-dlc/wait-for-deliverable.sh --complete --since <the round epoch your brief names> <part paths>`,
+scripts/ai-dlc/go/ai-dlc round wait --complete --since <the round epoch your brief names> <part paths>`,
 each call in the foreground at the Bash `timeout: 600000`, re-called until each is DELIVERED. It then runs every handed-over replay in
 the frozen worktree and records each as a column-0
 `handover-run: <ordinal> <AC-id> <RED|GREEN-SURVIVED|NO-BASELINE>` line inside
@@ -232,14 +232,14 @@ than `RED` raises the merged verdict to at least `NEEDS_REWORK`. Every other
 cross shard executes nothing. Write to the shard path your brief names
 (`<ordinal>.md`, or `cross.md`), never to the
 review file above. Write your header first, without its verdict value and `advisor:` line, and append each finding as you
-verify it. When you have finished, check your shard before you mark it. Run both scripts from `<lead engine>`, the lead checkout's `scripts/ai-dlc` path your brief carries, never from your worktree:
-`<lead engine>/merge-review-shards.sh <shard dir> --gate <gate> --check-shard
+verify it. When you have finished, check your shard before you mark it. Run both commands from `<lead engine>`, the lead checkout's `scripts/ai-dlc` path your brief carries, never from your worktree:
+`<lead engine>/go/ai-dlc round merge check-shard <shard dir> --gate <gate>
 <shard file>`. Fix every REFUSED line and repeat until it prints SHARD-OK. Then,
 and only then, close the shard with ONE Bash call:
-`<lead engine>/wait-for-deliverable.sh --mark`, then your shard path (your brief's `Deliverable:` line), then `implementation
+`<lead engine>/go/ai-dlc round mark`, then your shard path (your brief's `Deliverable:` line), then `implementation
 code-reviewer <shard> findings=<n>`, <shard> being the shard's own key (the
 file basename without `.md`: `03`, `cross-2`, `cross`) and <n> the number of
-`#### ` findings in your file. `--mark` runs the same check and refuses a shard
+`#### ` findings in your file. `round mark` runs the same check and refuses a shard
 that fails it. It appends `seat-complete: implementation code-reviewer <shard>
 key=<k> sha=<hex> findings=<n>`, whose `sha=` binds every line above it: an edit after it
 reads unfinished until you run the same call again. Never type the line by hand
@@ -256,7 +256,7 @@ column-0 `advisor:` line, `advisor: called` when an advisor call returned a
 result and `advisor: unavailable` when the tool was absent or every call errored
 or was rate-limited, as does a `shard: 1/1` review file. Write that line at your final
 rewrite, after the advisor call and before the mark, never with the header.
-The SHARD GRAMMAR section of `merge-review-shards.sh`'s header defines all of
+The SHARD GRAMMAR section of `scripts/ai-dlc/go/internal/round/merge_review_grammar_decide.go` defines all of
 this. **Your verdict is advisory:** the merge recomputes the review verdict as
 the worst shard verdict and writes the review file. As a part shard or
 the cross shard you do NOT make the `done` transition, `deferred_acs` in
@@ -295,7 +295,7 @@ claim as evidence.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N
@@ -402,11 +402,11 @@ perspectives in a retro doc WITHOUT a provenance block citing the
 rule prevents and must be rejected.
 
 Reviewer's valid responses: (a) APPROVED only if
-`scripts/ai-dlc/validate-provenance-block.sh <artifact> --require-skill <the
+`scripts/ai-dlc/go/ai-dlc provenance check <artifact> --require-skill <the
 evaluation that artifact class requires>` exits 0 AND (for retro docs)
-`scripts/ai-dlc/validate-retro-evidence.sh ai-dlc/retro/sprint-<N> <N>` also exits 0;
+`scripts/ai-dlc/go/ai-dlc check retro-evidence ai-dlc/retro/sprint-<N> <N>` also exits 0;
 (b) NEEDS_REWORK naming the missing block, missing field, or
-script failure output.
+the check's failure output.
 
 **Run it WITH the flag, and pin the class's own skill.** Flagless, an
 artifact with NO block at all FAILS unless `--allow-missing` declares that
@@ -483,16 +483,18 @@ discriminating-fixture finding. A test green against current code that
 cannot demonstrate its RED proves nothing.
 
 Verify that evidence by replaying it, not by reading it:
-`scripts/ai-dlc/validate-mutation-red.sh <file> <line> '<mutated line>'
-<test-cmd...>` with the same mutation the record describes. Exit 1 is the
+`scripts/ai-dlc/go/ai-dlc check mutation-red <file> <line> '<mutated line>'
+<test-cmd...>` with the same mutation the record describes, and with
+`--syntax-check '<cmd>'` before `<file>`, `<cmd>` being the language's parser
+(`'python3 -m py_compile'`, `'bash -n'`). Exit 1 is the
 finding above; exit 2 means the claim was never testable as written (no such
 line, a replacement identical to the line it replaces, or a mutation that
-breaks the file instead of the test: a `*.py` mutant that does not compile, a
-mutant failing `--syntax-check '<cmd>'`, or pytest exiting outside {0, 1}, or a
+breaks the file instead of the test: a `*.py` file replayed with no
+`--syntax-check`, a mutant failing it, or pytest exiting outside {0, 1}, or a
 pytest baseline or mutated run that ran no test because every selected test was
 skipped or deselected) and the record has to be corrected before it can be
 graded either way. Exit 0 is not the whole claim: a runner hidden behind a
-wrapper, a runtime error inside a test body, or a non-Python target replayed
+wrapper, a runtime error inside a test body, or any other target replayed
 without `--syntax-check` can still read PROVEN, so read the RED evidence it
 prints. A PROVEN carrying `skip-check: not applied` does not show the test
 executed (pytest's summary line was suppressed); re-run the replay without
@@ -547,7 +549,7 @@ Bash `timeout: 600000`, never with `run_in_background` and never in a poll loop.
 exceed 600 seconds is started with `run_in_background: true`, as
 `<cmd> > <log> 2>&1; echo "rc=$?" > <sentinel>` (`<log>` and `<sentinel>` absolute paths outside
 your worktree, `<epoch>` the `date +%s` you read just before starting it), and waited on with
-`AI_DLC_WAIT_BEAT_SECS=540 bash scripts/ai-dlc/wait-for-deliverable.sh --own-job --since <epoch>
+`AI_DLC_WAIT_BEAT_SECS=540 scripts/ai-dlc/go/ai-dlc round wait --own-job --since <epoch>
 --progress-path <log> <sentinel>` (no `--complete`, no `--dispatch`) at `timeout: 600000`,
 re-called until it prints `DELIVERED <sentinel>`; the job's output is then in `<log>`. You do not
 end your turn while a background job of yours is running. The `--complete` form is only for

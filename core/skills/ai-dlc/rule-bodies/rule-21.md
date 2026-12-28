@@ -9,11 +9,11 @@ MUST NOT substitute memory, prior-session knowledge, or accumulated
 context for the Read. The Read tool call is the mechanical
 verification that the step was loaded into the current conversation
 context. **For `gate-validation.md` alone the Read is SLICED, never
-whole**: run `scripts/ai-dlc/gate-slice.sh --type <gate type>`, which
+whole**: run `scripts/ai-dlc/go/ai-dlc record gate-slice --type <gate type>`, which
 emits the `offset`/`limit` spans covering the `GATE_MANIFEST` universal
 row plus the declared type's row, and issue one native `Read` per span.
-On a resume after a compaction, pass `--done "$(scripts/ai-dlc/gate-checkpoint.sh
---nonce <gate_nonce> done)"` so checks already verdicted at this nonce
+On a resume after a compaction, pass
+`--done "$(scripts/ai-dlc/go/ai-dlc record checkpoint done --nonce <gate_nonce>)"` so checks already verdicted at this nonce
 are omitted from the plan. The bounded Read is the compliant Read.
 
 **Each step file carries a `STEP_LOADED_TOKEN` HTML comment** (format:
@@ -27,7 +27,7 @@ token cited there is a SELF-REPORT: the lead this rule exists to catch
 skips the Read — writes the token from memory exactly as readily as one
 that read the file. The evidence that discriminates is the `Read` tool
 call in the transcript, which the checked agent does not author;
-`.claude/hooks/ai-dlc-acknowledge.sh` Check 2z consumes it that way for
+the `acknowledge` check of `.claude/hooks/ai-dlc-hook.sh` consumes it that way for
 `route.md`, keyed deliberately on a `file_path` and not on this token.
 Extending that shape to the other step files is a separate, larger
 change and is not claimed here.
@@ -51,8 +51,8 @@ checked invariant, not a trust-the-loader assumption. See
 `steps/gate-validation.md` "Gate-type manifest". All OTHER step
 files remain whole-file `READ AND FOLLOW` as above.
 
-**The slice is EMITTED, never derived by hand.** `scripts/ai-dlc/gate-slice.sh
---type <type>` resolves the rendered manifest — core's table, or the
+**The slice is EMITTED, never derived by hand.**
+`scripts/ai-dlc/go/ai-dlc record gate-slice --type <type>` resolves the rendered manifest — core's table, or the
 `overrides/` entry shadowing it, plus every `extensions/checks/` entry
 declaring `gate_types:` — and prints one `offset<TAB>limit<TAB>checks`
 row per contiguous span. Issue exactly those Reads, natively; never route
@@ -62,12 +62,12 @@ extension's checks are reported as a separate load.
 
 **A gate resumes; it does not restart.** Every check that reaches a
 verdict is recorded at once —
-`scripts/ai-dlc/gate-checkpoint.sh --nonce <gate_nonce> record <id> <PASS|FAIL|SKIP|PENDING>`
+`scripts/ai-dlc/go/ai-dlc record checkpoint put --nonce <gate_nonce> <id> <PASS|FAIL|SKIP|PENDING|WAIVED>`
 — and a resume after a compaction passes the settled set back as
-`--done`. Only `PASS` and `SKIP` narrow a resume. The ledger is keyed on
+`--done`. Only `PASS`, `SKIP` and `WAIVED` narrow a resume. The ledger is keyed on
 the nonce; a re-dispatch mints a fresh nonce and reads an empty ledger.
 The gate is `open`ed at nonce mint and `close`d after Check 15, and
-`scripts/ai-dlc/gate-checkpoint.sh current` names the open nonce — a
+`scripts/ai-dlc/go/ai-dlc record checkpoint current` names the open nonce — a
 resume that finds none resumes no gate.
 
 **Failure mode this prevents.** In hot sessions with many completed

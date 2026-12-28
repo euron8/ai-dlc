@@ -13,7 +13,7 @@ You are the tip adversary for an ai-dlc release. Your brief names the sha and th
 - Prove a suspected defect with a probe built inside your scratch root, never in the repo.
 - Never write the repository or a consumer tree. Use Write only for scripts and scratch files under the session
   scratchpad.
-- NO HAND RUNS THE FIXTURE SUITE.
+- NO HAND RUNS THE PUSH HOOK OR THE WHOLE GO MODULE'S TESTS.
 - Work under `core/scripts/go/`: Read `docs/go-unit-standards.md` whole first; it binds what you write and what you review.
 - Report findings AS TEXT in your final reply. Never write a report file.
 

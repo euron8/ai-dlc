@@ -17,9 +17,19 @@ var (
 	VerbPrograms = []string{"ai-dlc", "ai-dlc-update", "ai-dlc-release"}
 )
 
-// commandRE finds one entry-file path and the rest of its line: the program name is everything up to the
-// first character that cannot be part of a file name.
-var commandRE = regexp.MustCompile(regexp.QuoteMeta(goTree) + `([A-Za-z0-9_-]+)`)
+// leadTree is the same place as step prose writes it for the lead's own checkout: `<lead engine>` stands for that
+// checkout's scripts/ai-dlc.
+const leadTree = "<lead engine>/go/"
+
+// coreTree is the same place in this repository, as its own text writes it.
+const coreTree = "core/scripts/go/"
+
+// commandRE finds one entry-file path, whose program name is everything up to the first character that cannot be
+// part of a file name, or a program with no path right behind a code mark and with a word behind it. That bare form
+// is read for two programs only: the update program's name is also the update skill's, which prose writes with the
+// skill's own words (`merges pre-approved`). A bare name at the start of a line is prose and is not read.
+var commandRE = regexp.MustCompile(`(?:` + regexp.QuoteMeta(goTree) + `|` + regexp.QuoteMeta(leadTree) + `|` + regexp.QuoteMeta(coreTree) +
+	`)([A-Za-z0-9_-]+)|\x60(ai-dlc(?:-release)?)[ \t]`)
 
 var wordRE = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
@@ -29,6 +39,7 @@ type Command struct {
 	Program string
 	Words   []string // the plain words that follow, up to the first that is not a plain word
 	Bad     string   // the first thing after the program when it is neither a plain word nor left unjudged
+	Group   bool     // no path in front, and one word alone in the code marks: it may name a group of verbs
 }
 
 // FindCommands lists every place the text names an entry file.
@@ -37,7 +48,9 @@ type Command struct {
 //   - The path may be quoted: its closing quote is not part of what follows.
 //   - A word ends at white space. A word in quotes is the word inside. Closing punctuation and quote marks at
 //     a word's end are dropped and end the command, so prose that ends a sentence on a command reads as the
-//     command.
+//     command. A code mark inside a word closes the command too.
+//   - A bare name is a command only when a plain word follows it. Group is set when that word is all there is: the
+//     code mark closes behind it, or a placeholder follows.
 //   - The first thing after the program is left unjudged when it is a placeholder (`<verb>`) or a shell
 //     variable (`"$@"`): neither says which verb runs. Anything else that is not a plain word (a flag, a
 //     capital, an underscore, a shell operator) is kept in Bad: a command, not a verb.
@@ -52,12 +65,17 @@ func FindCommands(text string) []Command {
 		}
 		locs := commandRE.FindAllStringSubmatchIndex(line, -1)
 		for k, m := range locs {
-			c := Command{Line: first + 1, Program: line[m[2]:m[3]]}
+			name := m[2:4]
+			if m[2] < 0 {
+				name = m[4:6]
+			}
+			bare := m[2] < 0
+			c := Command{Line: first + 1, Program: line[name[0]:name[1]]}
 			end := len(line)
 			if k+1 < len(locs) {
 				end = locs[k+1][0] // the next command on the line starts its own words
 			}
-			rest := line[m[1]:end]
+			rest := line[name[1]:end]
 			if rest != "" && (rest[0] == '"' || rest[0] == '\'') {
 				rest = rest[1:]
 			}
@@ -66,17 +84,24 @@ func FindCommands(text string) []Command {
 			}
 			for n, w := range base.FieldsAwk(rest) {
 				w = unquoted(w)
-				plain := strings.TrimRight(w, "`'\".,;:)]}")
+				plain, _, _ := strings.Cut(w, "`") // a code mark closes the command, whatever follows it
+				plain = strings.TrimRight(plain, "'\".,;:)]}*")
 				if !wordRE.MatchString(plain) {
-					if n == 0 && !unjudged(w) {
+					if unjudged(w) {
+						c.Group = bare && n == 1
+					} else if n == 0 {
 						c.Bad = w
 					}
 					break
 				}
 				c.Words = append(c.Words, plain)
 				if plain != w {
+					c.Group = bare && n == 0 && strings.Contains(w, "`")
 					break // punctuation closed the command
 				}
+			}
+			if bare && len(c.Words) == 0 {
+				continue
 			}
 			out = append(out, c)
 		}
@@ -141,6 +166,13 @@ func Judge(c Command, registry map[string][]string, starts func(names, words []s
 	if !ok {
 		names = registry["ai-dlc"]
 	}
+	if c.Group {
+		for _, n := range names {
+			if strings.HasPrefix(n, c.Words[0]+" ") {
+				return "" // prose that names a group of verbs by its first word
+			}
+		}
+	}
 	if !starts(names, c.Words) {
 		return "`" + c.Program + " " + strings.Join(c.Words, " ") + "` starts with no verb of that program"
 	}
@@ -150,8 +182,14 @@ func Judge(c Command, registry map[string][]string, starts func(names, words []s
 // leftAlone reports whether a tracked path is one of the records the cutover leaves alone: history that
 // nobody rewords. A plan is left alone when it is archived or its head says it is closed (closedPlan).
 func leftAlone(path string) bool {
-	if path == "CHANGELOG.md" || path == "docs/"+"backlog.archive.md" {
+	if path == "CHANGELOG.md" || path == "docs/"+"backlog.md" || path == "docs/"+"backlog.archive.md" {
 		return true
+	}
+	// Three old notes under docs/ that no unit rewords, by name.
+	for _, p := range []string{"consumer-sync-mechanism-spec", "context-hardening-notes", "goal-5-absorption-residue"} {
+		if path == "docs/"+p+".md" {
+			return true
+		}
 	}
 	for _, d := range []string{"docs/analysis/", "docs/reviews/", "docs/poc/", "docs/plans/archive/"} {
 		if strings.HasPrefix(path, d) {

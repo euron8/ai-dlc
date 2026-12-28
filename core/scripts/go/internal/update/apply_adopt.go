@@ -283,7 +283,7 @@ func (r *applyAdoptRun) answer(a applyAdoptArgs) error {
 		for _, e := range open {
 			names = append(names, base.ShownName(e.rel))
 		}
-		return fmt.Errorf("one --gate-types for %d extensions: %s. Each needs its own answer. Run: %s, with one --entry and its --gate-types for each",
+		return fmt.Errorf("one --gate-types for %d extensions: %s. Each needs its own answer. Run `%s`, with one --entry and its --gate-types for each",
 			len(open), strings.Join(names, ", "), NextStep(ApplyAdoptVerb, "--entry", "<path>", "--gate-types", "<list>", "--write"))
 	}
 	for _, e := range open {

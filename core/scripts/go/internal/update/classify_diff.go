@@ -600,7 +600,7 @@ func (c *classifyDiffer) others() error {
 		if _, alive := c.w.Alive(pid); err != nil || alive || pid == c.w.Pid {
 			continue
 		}
-		c.note("worktree", at, "a worktree an earlier comparison left when it was killed; `git worktree remove --force` on that path clears it")
+		c.note("worktree", at, "a worktree an earlier comparison left when it was killed; `git worktree remove --force --force -- %s` clears it", nextQuote(at))
 	}
 	return nil
 }

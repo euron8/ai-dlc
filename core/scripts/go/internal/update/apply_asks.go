@@ -12,6 +12,7 @@ import (
 // applyAsks is what became of the questions a pull put to the operator.
 type applyAsks struct {
 	Open, Short []ApplyAsk
+	Untaken     map[ApplyAsk]string // of Open: the timed decision whose Delete is not taken
 	Decisions   []ApplyDecision
 }
 
@@ -42,27 +43,33 @@ func (a *applyAnswers) history() error {
 
 // by names what answered the ask, "" when nothing did.
 func (a *applyAnswers) by(ask ApplyAsk, label string) (string, error) {
+	by, _, err := a.byTimed(ask, label)
+	return by, err
+}
+
+// byTimed is that, and what applyTimedAnswer says of a Delete that is not taken.
+func (a *applyAnswers) byTimed(ask ApplyAsk, label string) (by, untaken string, err error) {
 	if err := a.history(); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if a.has {
 		if ok, err := ApplyAnswered(a.hist, ask.Digest, label); err != nil || ok {
-			return applyByHistory, err
+			return applyByHistory, "", err
 		}
 	}
-	return applyAnsweredBy(a.w, ask, label)
+	return applyTimedAnswer(a.w, ask, label)
 }
 
 // all looks every ask up. An ask that comes twice is one question.
 func (a *applyAnswers) all(asks []ApplyAsk) (applyAsks, error) {
-	var out applyAsks
+	out := applyAsks{Untaken: map[ApplyAsk]string{}}
 	seen := map[ApplyAsk]bool{}
 	for _, ask := range asks {
 		if seen[ask] {
 			continue
 		}
 		seen[ask] = true
-		by, err := a.by(ask, ApplyAnyAnswer)
+		by, untaken, err := a.byTimed(ask, ApplyAnyAnswer)
 		if err != nil {
 			return applyAsks{}, err
 		}
@@ -71,6 +78,9 @@ func (a *applyAnswers) all(asks []ApplyAsk) (applyAsks, error) {
 			continue
 		}
 		out.Open = append(out.Open, ask)
+		if untaken != "" {
+			out.Untaken[ask] = untaken
+		}
 		if a.has {
 			short, err := ApplyShortCited(a.hist, ask.Digest)
 			if err != nil {
@@ -116,8 +126,10 @@ func ApplyDroppedAsks(w base.World, r ApplyRequest) ([]ApplyDropped, error) {
 	return a.dropped(marker.Open)
 }
 
+// dropped passes over a name under which the volume finds a file of the release: to delete it would delete that file.
 func (a *applyPull) dropped(open []applyMarkerOpen) (out []ApplyDropped, err error) {
 	var was map[string]DistFile
+	var ships map[string]bool
 	for _, o := range open {
 		if o.Word != applyOpenDeletion {
 			continue
@@ -131,6 +143,16 @@ func (a *applyPull) dropped(open []applyMarkerOpen) (out []ApplyDropped, err err
 			if was, err = applyRelease(a.refs.Dist, a.refs.Base); err != nil {
 				return nil, err
 			}
+			files, err := applyRelease(a.refs.Dist, a.refs.Theirs)
+			if err != nil {
+				return nil, err
+			}
+			ships = applyShips(files)
+		}
+		if one, err := a.shippedAs(ships, o.Path); err != nil {
+			return nil, err
+		} else if one {
+			continue
 		}
 		ask := ApplyAsk{Family: applyDropFamily, Path: strings.TrimPrefix(applyDropCore(o.Path, applyKeys(was)), "core/")}
 		if ask.Digest, err = a.dropDigest(o.Path, ask.Family+"\t"+ask.Path); err != nil {
@@ -221,19 +243,92 @@ func (a ApplyAsk) place() string {
 	return a.Path
 }
 
-// undeleted is each file the operator answered this pull should delete and that still stands, by its place in the
-// project. The questions are those the pull put: in its report's region before the write, and in its ledger after it.
-// A file that the release ships, which files names, is never one of them.
+// undeleted is each file the operator answered this pull should delete and that still stands, by its place in the project.
 func (a *applyPull) undeleted(files map[string]DistFile) (out []ApplyDropped, err error) {
-	report, _, err := a.refs.Proj.Read(ReportRel)
+	last, _, err := a.answered(files)
 	if err != nil {
 		return nil, err
+	}
+	ships := applyShips(files)
+	for _, at := range slices.Sorted(maps.Keys(last)) {
+		if _, there, err := a.refs.Proj.Lstat(at); err != nil {
+			return nil, err
+		} else if !there {
+			continue
+		}
+		if one, err := a.shippedAs(ships, at); err != nil {
+			return nil, err
+		} else if !one {
+			out = append(out, last[at])
+		}
+	}
+	return out, nil
+}
+
+// applyShips is the places in a project of the core files that a release holds.
+func applyShips(files map[string]DistFile) map[string]bool {
+	ships := map[string]bool{}
+	for core := range files { // those outside core are the release's repository's own
+		if at, ok := base.MapToInstalled(core); ok && strings.HasPrefix(core, "core/") {
+			ships[at] = true
+		}
+	}
+	return ships
+}
+
+// shippedAs says whether what stands at rel is one of ships under other letter case, on a volume that takes the two for one name.
+// Two files whose names differ so are each listed in their directory.
+func (a *applyPull) shippedAs(ships map[string]bool, rel string) (bool, error) {
+	for at := range ships {
+		if at == rel || base.LowerText(at) != base.LowerText(rel) {
+			continue
+		}
+		if same, err := a.w.FS.SameFile(a.w.Root+"/"+at, a.w.Root+"/"+rel); err != nil || !same { // most are elsewhere, or are not there
+			continue
+		}
+		both := true
+		for _, name := range []string{at, rel} {
+			listed, err := a.listed(name)
+			if err != nil {
+				return false, err
+			}
+			both = both && listed
+		}
+		if !both {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// listed says whether the directories on the way to rel list each of its names as rel spells it.
+func (a *applyPull) listed(rel string) (bool, error) {
+	dir := a.w.Root
+	for _, name := range strings.Split(rel, "/") {
+		names, err := a.w.FS.ReadDir(dir)
+		if err != nil {
+			return false, err
+		}
+		if !slices.Contains(names, name) {
+			return false, nil
+		}
+		dir += "/" + name
+	}
+	return true, nil
+}
+
+// answered is the files that the operator answered are to go, and the ones that are to stay, by their place in the project. The questions are those the pull put: in its report's region before the write, and in its ledger after it.
+// A file that the release ships, which files names, is never one of them.
+func (a *applyPull) answered(files map[string]DistFile) (last map[string]ApplyDropped, stay map[string]bool, err error) {
+	report, _, err := a.refs.Proj.Read(ReportRel)
+	if err != nil {
+		return nil, nil, err
 	}
 	var asks []ApplyAsk
 	if region, ok := ReportRegionOf(report); ok {
 		rows, err := KeyRegionAsks(a.refs.Dist, a.refs.Theirs, a.refs.Proj, []byte(region))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, r := range rows {
 			asks = append(asks, r.ask())
@@ -241,20 +336,15 @@ func (a *applyPull) undeleted(files map[string]DistFile) (out []ApplyDropped, er
 	}
 	ledger, err := KeyLedgerRead(a.refs.Proj)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, r := range ledger {
 		if r.Theirs == a.refs.Theirs {
 			asks = append(asks, ApplyAsk{Family: r.Family, Path: r.Path, Digest: r.Digest})
 		}
 	}
-	ships := map[string]bool{}
-	for core := range files { // those outside core are the release's repository's own
-		if at, ok := base.MapToInstalled(core); ok && strings.HasPrefix(core, "core/") {
-			ships[at] = true
-		}
-	}
-	last := map[string]ApplyDropped{}
+	ships := applyShips(files)
+	last, stay = map[string]ApplyDropped{}, map[string]bool{}
 	for _, ask := range asks {
 		if ask.Family != applyDropFamily && ask.Family != applyUnknownFamily {
 			continue
@@ -264,23 +354,18 @@ func (a *applyPull) undeleted(files map[string]DistFile) (out []ApplyDropped, er
 			continue
 		}
 		if goes, err := a.answers.says(ask, applyPullDelete); err != nil {
-			return nil, err
+			return nil, nil, err
 		} else if goes {
 			last[at] = ApplyDropped{Path: at, Ask: ask}
+			delete(stay, at)
 			continue
 		}
 		if stays, err := a.answers.keeps(ask); err != nil {
-			return nil, err
+			return nil, nil, err
 		} else if stays {
 			delete(last, at)
+			stay[at] = true
 		}
 	}
-	for _, at := range slices.Sorted(maps.Keys(last)) {
-		if _, there, err := a.refs.Proj.Lstat(at); err != nil {
-			return nil, err
-		} else if there {
-			out = append(out, last[at])
-		}
-	}
-	return out, nil
+	return last, stay, nil
 }

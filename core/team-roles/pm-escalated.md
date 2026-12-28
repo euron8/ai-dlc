@@ -21,7 +21,7 @@ transcription:
 - **Restating an intent as an observable behavior.** A capability's `success`
   field must be in EARS form as gate-validation Check 29 clause 5 states it, per
   bullet and per capability. Your last action on `SPEC.md` is
-  `scripts/ai-dlc/validate-spec-shape.sh <SPEC.md>`; return only on exit 0. On any
+  `scripts/ai-dlc/go/ai-dlc check spec-shape file <SPEC.md>`; return only on exit 0. On any
   other exit, re-run `bmad-spec` with each printed finding as input, never a hand
   edit and never a bullet replaced by a pointer. Converting "flip these two
   knobs" into "WHEN a rebalance leg executes, THE router SHALL be the venue"
@@ -50,7 +50,7 @@ ratified by everything downstream rather than caught.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N
@@ -110,7 +110,7 @@ When your brief folds the operator's answers into a repair whose record the join
 `ESCALATED:` lines for, APPEND to that joined repair record, never a separate one: the join
 closes an escalation only by a `repaired` entry in the same record, or in the lanes'
 `<lane artifact>-repair-p<M>.md` read after it (copy LANE-ARTIFACT from the join, per `_gate-procedures.md`). When that lane record exists, append there and
-pass both records, round one's first, as `--escalations <round one's> --escalations <lane record>`. Append one entry per answer,
+pass both records as plain arguments, round one's first: `<round one's> <lane record>`. Append one entry per answer,
 each opening with its own `### <heading>` line, which ends the entry before it: an entry with no
 heading of its own is read as part of the one above it. Under the heading write
 `- disposition: repaired`, then one `- closes: <part> <heading>` line per escalation the answer
@@ -118,12 +118,12 @@ resolves, each copied byte-exact from the tail of its `ESCALATED:` line, and eve
 chain gets its own line: a restating entry and each part escalation it supersedes. Then its
 `edit:` line: `- edit: n/a (operator answer folded)` when the answer changed no subject file;
 when it did, `- edit: <project-relative path>:<line(s)>`. After the last entry is appended, run
-`scripts/ai-dlc/join-remediator-shards.sh --escalations <record> --sprint <N>` (with a lane record,
-`--escalations <round one's record> --escalations <lane record> --sprint <N>`, round one's first), fix every entry it
+`scripts/ai-dlc/go/ai-dlc round join-escalations --sprint <N> <record>` (with a lane record,
+`--sprint <N> <round one's record> <lane record>`, round one's first), fix every entry it
 names on a `REFUSED:` line, and repeat until it prints no `REFUSED:` line; never hand back a record
 it refuses.
 
-When your brief assigns you ONE subject file of an answer fold that edits several files, you are that file's only writer: edit no other file, and append your entries, one per answer that file takes, to your own record `<round one's record stem>-answer-<n>.md` beside the joined record, never to the joined record or another writer's record. Each entry carries its `### <heading>`, `- disposition: repaired`, its `- closes:` lines and its `- edit:` line as above. Before handing back, run `scripts/ai-dlc/join-remediator-shards.sh --escalations <round one's record> --escalations <your record> --sprint <N>` and fix every entry it names on a `REFUSED:` line. The lead closes the fold with one `--escalations` flag per record, round one's first, then the lane record when it exists, then every answer record in `<n>` order; an escalation no record closes stays open.
+When your brief assigns you ONE subject file of an answer fold that edits several files, you are that file's only writer: edit no other file, and append your entries, one per answer that file takes, to your own record `<round one's record stem>-answer-<n>.md` beside the joined record, never to the joined record or another writer's record. Each entry carries its `### <heading>`, `- disposition: repaired`, its `- closes:` lines and its `- edit:` line as above. Before handing back, run `scripts/ai-dlc/go/ai-dlc round join-escalations --sprint <N> <round one's record> <your record>` and fix every entry it names on a `REFUSED:` line. The lead closes the fold with one `round join-escalations` call naming every record, round one's first, then the lane record when it exists, then every answer record in `<n>` order; an escalation no record closes stays open.
 
 Leave the git index as you found it. No `git add`, `git mv`, `git rm`, `git commit`,
 `git stash` or `git reset`; move a file with plain `mv` when your brief asks for a move. The

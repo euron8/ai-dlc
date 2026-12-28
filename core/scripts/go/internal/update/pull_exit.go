@@ -74,7 +74,7 @@ func pullArm(r *pullRun, pair pullPair, step string, artifacts pullArtifacts) er
 	}
 	r.W.AtExit(func(w base.World) {
 		if err := pullLeave(w, pair, artifacts); err != nil {
-			fmt.Fprintf(w.Stderr, "pull: what this step wrote could not be recorded (%v). While this pull has not finished, %s takes the files as they are; after the finish, %s does.\n", err, NextStep(PullFinishVerb, pair.from, pair.theirs)+applyCarriedHint, NextStep(PullRecordVerb, pair.from, pair.theirs))
+			fmt.Fprintf(w.Stderr, "pull: what this step wrote could not be recorded (%v). While this pull has not finished, %s takes the files as they are; after the finish, %s names those that changed and prints the command that takes them.\n", err, applyRun(PullFinishVerb, pair.from, pair.theirs)+applyCarriedHint, applyRun(PullRecordVerb, pair.from, pair.theirs))
 		}
 	})
 	return nil

@@ -3,14 +3,15 @@
 **This file is yours.** Core scaffolds it once and never overwrites it.
 
 It declares the classes of change this project recognises on its trunk, and the validators
-each class owes. `scripts/ai-dlc/validate-cycle-commits.sh --audit-trunk` reads it to audit
+each class owes. `scripts/ai-dlc/go/ai-dlc check trunk-commits` reads it to audit
 what actually reached the trunk.
 
 ## What the audit does with it
 
 For every commit in the audited range it derives the changed paths and the added lines from
 git, resolves the commit to the FIRST class here whose pattern matches, checks that commit's
-own tree out into a detached worktree, and RE-RUNS that class's validators against it. The
+own tree out into a detached worktree, and RE-RUNS that class's validators against it. A commit
+whose own tree cannot run this program's validators is printed as `NOT-JUDGED`. The
 verdict comes from the re-run, never from a log: a log is local, ephemeral, absent on a fresh
 clone, and a merge that bypassed the hooks never wrote one in the first place.
 
@@ -42,7 +43,8 @@ the specific classes above the general ones.
   Optional; see below.
 - `validator: <command>` — run from the root of the audited commit's checked-out tree, with
   stdin closed; a non-zero exit is a FAIL for that commit. A validator that needs input names
-  it as a file operand. Repeat the key for more than one. The literal `validator: none`
+  it as a file operand. A line that starts `scripts/ai-dlc/go/ai-dlc` is plain words: no quotes, variables,
+  redirections or second command. Repeat the key for more than one. The literal `validator: none`
   declares that this class owes nothing.
 
 A stanza needs at least one `paths:` or `added:` — a class that can never match is a check
@@ -52,13 +54,14 @@ lines are ignored.
 ### `capture:` — when the validator needs a value from the commit itself
 
 Some obligations are not a fixed command. If your retro check is
-`validate-mandatory-rules.sh <sprint-number>`, the number is a fact about the commit being
-audited, and no literal in this file can supply it.
+`scripts/ai-dlc/go/ai-dlc check retro-evidence HEAD <sprint-number>`, the number is a fact about the commit being
+audited, and no literal in this file can supply it. `scripts/ai-dlc/go/ai-dlc check mandatory-rules` judges a retro branch
+before its merge and is not a class validator.
 
     class: retro
     paths: ^docs/retro/s[0-9]+/retro\.md$
     capture: sprint ^docs/retro/s([0-9]+)/retro\.md$
-    validator: scripts/ai-dlc/validate-mandatory-rules.sh {sprint}
+    validator: scripts/ai-dlc/go/ai-dlc check retro-evidence HEAD {sprint}
 
 The sprint is read from the DIRECTORY, not the basename — `artifact-path-grammar.md` makes the
 directory the only sprint slot, so `s([0-9]+)/` is where the group goes.
@@ -100,12 +103,8 @@ read it.
     class: retro
     paths: ^docs/retro/s[0-9]+/retro\.md$
     capture: sprint ^docs/retro/s([0-9]+)/retro\.md$
-    validator: scripts/ai-dlc/validate-retro-evidence.sh
-    validator: scripts/ai-dlc/validate-provenance-block.sh docs/retro/s{sprint}/retro.md --require-skill bmad-party-mode
-
-    class: provenance-bearing
-    added: SKILL_INVOCATION_PROVENANCE v1
-    validator: scripts/ai-dlc/validate-provenance-block.sh
+    validator: scripts/ai-dlc/go/ai-dlc check retro-evidence HEAD {sprint}
+    validator: scripts/ai-dlc/go/ai-dlc provenance check docs/retro/s{sprint}/retro.md --require-skill bmad-party-mode
 
     class: docs
     paths: ^docs/

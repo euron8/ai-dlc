@@ -125,10 +125,10 @@ stayed out of scope — 22 of 23 reads whole, only 2 sessions re-reading.
 Both joins this plan warned about were measured absent BEFORE the move rather than after:
 `enforcement-map.yaml` declares zero call sites on `implementation.md` (control: 37 on
 `gate-validation.md`) and `layer-contract.yaml` names it zero times (control: 6 `verify:`
-lines), so the stranded-call-site arm at `scripts/validate-enforcement-map.sh:3374` had no
-subject. The live joins are content greps that sit in section 5 and did not move —
-`core/fixtures/process-rule-pins/run.sh:2148` requires the `derive-stories` write form in
-`implementation.md`, and `core/scripts/validate-layer-entries.sh:462` harvests its bold
+lines), so the stranded-call-site arm at `scripts/validate-enforcement-map.sh` (line 3374 when this was written) had no
+subject. The live joins were content greps that sit in section 5 and did not move —
+`core/fixtures/process-rule-pins/run.sh` (line 2148 when this was written) required the `derive-stories` write form in
+`implementation.md`, and `core/scripts/validate-layer-entries.sh` (line 462 when this was written) names, as one it must not harvest, its bold
 `**QA — validate every AC …**` line. The measured detail is the CHANGELOG entry beside the
 release, not this file.
 

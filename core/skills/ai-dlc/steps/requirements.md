@@ -18,7 +18,7 @@ step is never loaded for them.
 
 ## Resume
 
-After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step requirements.md#<value> 'Pipeline Position'` to the `bash scripts/ai-dlc/snapshot-update.sh` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
+After a compaction the snapshot's Pipeline Position carries `sub_step`, the section of this file the lead was inside. Enter each section below by adding `--set sub_step requirements.md#<value> 'Pipeline Position'` to the `scripts/ai-dlc/go/ai-dlc snapshot update` call that section already makes (a standalone call only where none runs). Use the value only when the text before `#` equals `current_step_file`; any other value is stale from another step, so delete it and read this file from its top. Otherwise read the named section of this file, the snapshot's Open Items and teammate rows, and take the next action; never re-dispatch a teammate that the snapshot's teammate rows already lists.
 
 | sub_step | Section | Next action |
 |---|---|---|
@@ -29,7 +29,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 
 ## EXECUTION SEQUENCE
 
-Your first action in this step is `bash scripts/ai-dlc/snapshot-update.sh --set current_step_file requirements.md 'Pipeline Position'`.
+Your first action in this step is `scripts/ai-dlc/go/ai-dlc snapshot update --set current_step_file requirements.md 'Pipeline Position'`.
 
 ### 0. Exploration Dispatch (Rule 24)
 
@@ -42,7 +42,7 @@ stamp: `<N>` is `sprint_id` from the pipeline snapshot's Sprint Context, resolve
 `route-fresh-start.md` Step 6), returning only `{artifact_path, summary, gaps}` (gaps travel in the `## Gaps` section of the artifact; the return may still carry them). Then resume at
 section 1.
 **Join it with the bounded-join beat** (`_gate-procedures.md`, "Bounded-join beat"):
-`scripts/ai-dlc/wait-for-deliverable.sh <artifact_path>`, `run_in_background: true`. A
+`scripts/ai-dlc/go/ai-dlc round wait <artifact_path>`, `run_in_background: true`. A
 hand-rolled `until`/`sleep` wait is a Rule 29 Check A violation and gate Check 25 counts it.
 **Brief, spec, and PRD AUTHORING stay inline in the lead** — they need whole-document intent.
 **The Rule 8 validation cycle is not one thing:** its REVIEW passes dispatch (adversary,
@@ -109,7 +109,7 @@ slot, never into the brief:
 _bmad-output/planning-artifacts/s<N>/locked-requirements.md
 ```
 
-`<N>` is `sprint_id` (`scripts/ai-dlc/sprint-status.sh sprint-id`). The file holds this
+`<N>` is `sprint_id` (`scripts/ai-dlc/go/ai-dlc sprint id`). The file holds this
 sprint's block and nothing else:
 
 ```markdown
@@ -121,12 +121,12 @@ sprint's block and nothing else:
 <!-- END LOCKED_REQUIREMENTS -->
 ```
 
-**Every block MUST be closed** — `validate-locked-anchor.sh` (Check 3b) parses blocks by
+**Every block MUST be closed** — `scripts/ai-dlc/go/ai-dlc check locked-anchor` (Check 3b) parses blocks by
 their sentinels and an unpaired opener extracts as nothing. Keep to the sentinel pair above.
 
 **The brief keeps a POINTER, not a copy.** Leave any per-sprint block already in the
 brief where it is — stories written before §4a wrote to the slot cite it as
-`product-brief.md`, and `validate-locked-anchor.sh` still resolves those citations
+`product-brief.md`, and `scripts/ai-dlc/go/ai-dlc check locked-anchor` still resolves those citations
 against it. In the brief's locked-requirements section, above any such block, write:
 
 ```markdown
@@ -148,13 +148,13 @@ Full rationale for this file's shape and the accumulation defect it fixes: `disc
 inferred scope boundary, an owner split, a default the operator never gave — is its OWN bullet,
 with its own next unused whole-number id and the label right after the id:
 `- LR-S<N>-<m> (lead interpretation, of LR-S<N>-<k>): <clause>`, where `LR-S<N>-<k>` is the bullet it interprets.
-The id is a whole number, never a letter or dotted suffix: `validate-request-coverage.sh` reads `LR-S<N>-9a` and `LR-S<N>-9.1` both as `LR-S<N>-9`, so a suffixed child folds into its parent.
+The id is a whole number, never a letter or dotted suffix: `scripts/ai-dlc/go/ai-dlc check request-coverage` reads `LR-S<N>-9a` and `LR-S<N>-9.1` both as `LR-S<N>-9`, so a suffixed child folds into its parent.
 NOT labelled: operator text; a gloss restating an operator answer that it cites by `file:line`; a cross-reference to an item, carry-over or disposition.
 The cited operator answer is the record's fenced answer body only: words that appear only on its `- Question` line are the lead's own, and a clause carrying them is labelled.
 
-**The position is fixed by the parsers.** `validate-request-coverage.sh` and `validate-spec-join.sh` count a bullet only when its id opens it,
+**The position is fixed by the parsers.** `scripts/ai-dlc/go/ai-dlc check request-coverage` and `scripts/ai-dlc/go/ai-dlc check spec-join` count a bullet only when its id opens it,
 so a label before the id (`- (lead interpretation) LR-S<N>-<m> ...`) silently drops the bullet from both.
-Check 3b (`validate-locked-anchor.sh`) byte-matches each `full_text_source:` bullet against this slot, so the label reaches every story citing the bullet,
+Check 3b (`scripts/ai-dlc/go/ai-dlc check locked-anchor`) byte-matches each `full_text_source:` bullet against this slot, so the label reaches every story citing the bullet,
 and that is how dev and QA learn the clause is the lead's, not the operator's.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: a clause the lead wrote into a locked bullet was built to and tested as the operator's, and the operator disowned it.
@@ -165,7 +165,7 @@ Removal condition: retire when each locked bullet's author is recorded by a mech
 write the text of the one timed decision each `(lead interpretation)` bullet gets below, never an `AskUserQuestion`: it opens `LR-S<N>-<m> (lead interpretation): ` and then the clause, and it has the options `Confirm LR-S<N>-<m>`, `Strike LR-S<N>-<m>` and `Reword LR-S<N>-<m>`.
 Per Rule 11(a) the lead badges `Confirm LR-S<N>-<m>` `(Recommended)` when it believes the clause is the operator's intent; otherwise it badges whichever of `Strike LR-S<N>-<m>` and `Reword LR-S<N>-<m>` it recommends, and the operator decides.
 The question cites the bullet's line in the LOCKED block by `path:line`, written at the end of the question text after the clause; the `LR-S<N>-<m> (lead interpretation): ` opening stays first and no other LR id is named.
-`ai-dlc-answer-capture.sh` records each answer in `_bmad-output/operator-answers-history.md`, the question on its unhashed `- Question` line and the answer in the hashed body; the lead writes no history file.
+The `answer-capture` check of the hook program records each answer in `_bmad-output/operator-answers-history.md`, the question on its unhashed `- Question` line and the answer in the hashed body; the lead writes no history file.
 The question names no other LR id: a question naming two ids answers neither, and a question naming only the parent `LR-S<N>-<k>` answers nothing labelled.
 This derives each bullet's state from the newest record whose question opens with its exact id and names no other:
 
@@ -182,11 +182,11 @@ On resolution the lead rewrites that line in place, in the same edit that flips 
 An absent `_bmad-output/operator-answers-history.md` makes the program print nothing and exit 2, and the lead reads that as `UNANSWERED`.
 Only `CONFIRMED`, which a whole answer body of exactly `Confirm LR-S<N>-<m>` prints, with or without its ` (Recommended)` badge, keeps the bullet in force; `DESCOPE`, which a whole body of exactly `Strike LR-S<N>-<m>` or `Reword LR-S<N>-<m>` prints, badged the same way, takes the `descope` path.
 `UNDECIDED`, which any other body prints (free text, or an option followed by more text), is treated as `UNANSWERED`: a paused Rule 12 `HARD_BLOCK`, the lead puts it as a new timed decision (below), and the free text is never filed as a disposition.
-A reply typed to the decision is an answer: `timed-decision.sh` prints it (below).
+A reply typed to the decision is an answer: `scripts/ai-dlc/go/ai-dlc decision proceed` prints it (below).
 
 **An unanswered bullet goes on the timed route.** When the program prints `UNANSWERED`, or exits 2 on an absent history file, file one timed decision per bullet (`escalations.md`, "Timed decisions"), each under its own heading in the message that ends the turn, with the badged option written whole as `Confirm LR-S<N>-<m>`, `Strike LR-S<N>-<m>` or `Reword LR-S<N>-<m>`.
-Only the work built on that bullet waits. After the decision's `**Proceeds at:**` time run `bash scripts/ai-dlc/timed-decision.sh proceed DP-<s>-<n> --release Confirm LR-S<N>-<m>` (`Strike` or `Reword` when that option carried the badge).
-Exit 0 releases the badged option: record it on the bullet's `HARD_BLOCK` entry with `**Timed decision:** DP-<s>-<n>` in place of the `Operator authorization:` line, then run the same command with `verify` for `proceed`, exit 0 required. Exit 4 prints the operator's typed reply: apply it as an answer to these three options and quote it. On any other exit the bullet stays unanswered.
+Only the work built on that bullet waits. After the decision's `**Proceeds at:**` time run `scripts/ai-dlc/go/ai-dlc decision proceed DP-<s>-<n> --release Confirm LR-S<N>-<m>` (`Strike` or `Reword` when that option carried the badge).
+Exit 0 releases the badged option: record it on the bullet's `HARD_BLOCK` entry with `**Timed decision:** DP-<s>-<n>` in place of the `Operator authorization:` line, then run the same command with `verify` for `proceed`, exit 0 required. Exit 1 whose first line opens `TIMED-ANSWERED` prints the operator's typed reply on the `BODY` lines under it: apply it as an answer to these three options and quote it. On any other answer the bullet stays unanswered.
 A released timed decision is never written as an operator quote, an `operator answer` label or an `ANSWERED:` value. A bullet minted from one is labelled `(lead interpretation, timed DP-<s>-<n>)`; one it struck takes `<!-- NOT-IN-SCOPE: <id> — struck by timed decision DP-<s>-<n> -->` in the next sprint's block.
 `UNDECIDED` goes on this route as a NEW decision under a new `DP-` id, its text quoting the operator's reply: the operator has spoken, so the old one releases nothing.
 
@@ -195,7 +195,7 @@ A bullet that read `UNANSWERED` and is answered later already has its `HARD_BLOC
 **The `descope` path.** The lead records the answer as the operator's `descope` disposition on that bullet's `HARD_BLOCK` entry, status `RESOLVED`, its `Operator authorization:` line quoting the captured answer body under that record's `## ` timestamp (`escalations.md`), and its `Decision/Question:` line in the form above.
 When the operator's captured answer at a bullet's first ask is an exact `Strike` or `Reword` option, the bullet never read `UNANSWERED` and has no `HARD_BLOCK` yet: the lead files its Tier 1 `HARD_BLOCK` in `docs/escalations/pending.md` already `RESOLVED` with that disposition, and sets no pause flag, because the operator has already decided.
 No requirement, story or acceptance criterion is authored from a bullet on that path, and at the checkpoint it is marked `descoped` (`deploy-validate.md` §5).
-In the next sprint's block a struck bullet takes `<!-- NOT-IN-SCOPE: <id> — struck by the operator, <answer file:line> -->`, the disposition `validate-request-coverage.sh` and Check 33 already read, and a reworded one becomes a new labelled bullet there, put to the operator the same way.
+In the next sprint's block a struck bullet takes `<!-- NOT-IN-SCOPE: <id> — struck by the operator, <answer file:line> -->`, the disposition `scripts/ai-dlc/go/ai-dlc check request-coverage` and Check 33 already read, and a reworded one becomes a new labelled bullet there, put to the operator the same way.
 No slot is edited, and no bullet is copied into a later slot.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: one question about one clause of a locked bullet was read as ratifying the whole bullet, so a lead-written clause in it was built and tested as the operator's, and the operator disowned it.
@@ -203,7 +203,7 @@ The work built on the bullet waits for the answer or for the released timed deci
 False-positive cost: one operator stop per sprint that has a lead clause, one question per labelled bullet, all of them put together; a sprint with no labelled bullet asks nothing.
 Removal condition: retire when a mechanism records each bullet's author and the operator's confirmation and the gate reads it, so no question text has to carry the id.
 
-**Locked-anchor check, the last action of this section.** For each story file already present under `_bmad-output/planning-artifacts/s<N>/stories/`, run `bash scripts/ai-dlc/verdict.sh validate-locked-anchor <story-file>` (the argument is the story file's path); the required result is exit 0; a story with no resolvable citation exits 1 with `EXAMINED NOTHING`. With no story file yet present, make no run here: Check 3b runs the same command at the story gate.
+**Locked-anchor check, the last action of this section.** For each story file already present under `_bmad-output/planning-artifacts/s<N>/stories/`, run `scripts/ai-dlc/go/ai-dlc gate verdict check locked-anchor <story-file>` (the argument is the story file's path); the required result is exit 0; a story with no resolvable citation exits 1 with `EXAMINED NOTHING`. With no story file yet present, make no run here: Check 3b runs the same command at the story gate.
 
 ### 4. Authoring Dispatch
 
@@ -249,7 +249,7 @@ the config, a chain or an API is settled by a read before the first ask and writ
 never a later one.
 **The dispatch's last action on `SPEC.md` is the shape lint.** After every write to the filed `SPEC.md` in
 this dispatch, the premise settling above included, run
-`scripts/ai-dlc/validate-spec-shape.sh _bmad-output/specs/s<N>/<slug>/SPEC.md` and return only on exit 0. On
+`scripts/ai-dlc/go/ai-dlc check spec-shape file _bmad-output/specs/s<N>/<slug>/SPEC.md` and return only on exit 0. On
 any other exit, re-run `bmad-spec` with each printed finding as input, recasting the bullet or moving it to
 Constraints, then run the lint again on the re-derived file. Never hand-edit `SPEC.md`, and never replace a
 bullet with a pointer to another bullet.
@@ -339,7 +339,7 @@ sharded** — the party round, its repair, elicitation, its repair, every advers
 every repair. `_gate-procedures.md` carries the subject case at each of those sites. The lead
 spawns every one of those rounds' members itself, as Rule 28 "Requirements and carry-over rounds are lead-dispatched." says.
 - **The two subject files:** the spec kernel `_bmad-output/specs/s<N>/*/SPEC.md` (exactly one
-  match; `partition-subject.sh` refuses zero or two) and `_bmad-output/planning-artifacts/prd.md`.
+  match; `scripts/ai-dlc/go/ai-dlc part subject map` refuses zero or two) and `_bmad-output/planning-artifacts/prd.md`.
 - **The base:** `git merge-base <trunk> HEAD`, trunk from `AI_DLC_TRUNK` (default `main`).
   The diff runs from that base tree to the working tree. The party round's first map resolves
   it ONCE and records it in the subject manifest. Every later invocation reads the base from the
@@ -347,7 +347,7 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   mid-cycle would change the part set under a running series. The lead may pass `--base`, and
   it is checked against the manifest (at the first map, against the derived merge-base): a
   different sha refuses, so `--base` asserts the base and never chooses it.
-- **The partition:** `scripts/ai-dlc/partition-subject.sh --map <N> --base <base sha>` prints
+- **The partition:** `scripts/ai-dlc/go/ai-dlc part subject map <N> --base <base sha>` prints
   `<ordinal>\t<file>\t<first-line>\t<last-line>\t<heading>` per part. A file unchanged since the
   base gets no part; a changed file is mapped over its changed sections; the SPEC is one
   whole-file part. A subject with every file unchanged is refused, not mapped. A part key is
@@ -356,10 +356,10 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
 - **The SPEC is repaired through its own render path, never by a direct edit; whoever appends a
   decision renders it.** A finding whose fix lies in `SPEC.md` goes to that part's one remediator, which
   appends a `(decision)` entry to the spec's `.memlog.md`. Whoever appends a `(decision)` to the
-  spec's `.memlog.md` re-derives `SPEC.md` and appends its Render line before its own `--mark` or
-  `--mark-repair`: the SPEC part's shard, and any serial, lane, fan-in or single remediator whose
+  spec's `.memlog.md` re-derives `SPEC.md` and appends its Render line before its own `round mark` or
+  `round mark --repair`: the SPEC part's shard, and any serial, lane, fan-in or single remediator whose
   block appended one. No render agent is dispatched; a lead that Writes `SPEC.md` whole itself and appends its own Render line has rendered. A serial, unsharded or single-remediator repair (including a repair after the MET stamp) has one remediator; the lead writes its brief with
-  `scripts/ai-dlc/gen-round-briefs.sh --round repair-single --sprint <N> --artifact <name> --pass <M>
+  `scripts/ai-dlc/go/ai-dlc round brief single --sprint <N> --artifact <name> --pass <M>
   --deliverable <record> --findings <file> --subject <path>... --out-dir <dir>`, naming the `SPEC.md` among the
   subjects, and dispatches the prompt it prints (its `Brief: <path>` line and the lines above and below it); it never writes that brief by hand. The render is the amendment procedure's item 2
   path in `_gate-procedures.md`, "Divergence resolution dispatch". Invoking the `bmad-spec` Skill,
@@ -369,26 +369,26 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   `- (event) Render <pass>: re-derived from memlog through <last decision>` line to `.memlog.md`;
   a change applied with Edit is recorded as `- (event) Hand-edit <pass>`, never as Render. A
   `(decision)` entry after the last such Render line is a stale SPEC; a subject join prints
-  `SPEC-RENDER: DEFERRED` for it, and `--sources`/`--escalations` refuse it. A `SPEC-RENDER: DEFERRED` that names "uncorrected Render line(s)" goes to the `repair-single` Correction path, never to a re-dispatch of the SPEC part.
+  `SPEC-RENDER: DEFERRED` for it, and `round join-sources` and `round join-escalations` refuse it. A `SPEC-RENDER: DEFERRED` that names "uncorrected Render line(s)" goes to the `repair-single` Correction path, never to a re-dispatch of the SPEC part.
   A Render is one whole-file write of `SPEC.md` with the Write tool, by the writer that appends the Render line, made after walking every `(decision)` since the last true Render against the whole file; reading `SPEC.md` is allowed, a Render line whose writer made no Write of `SPEC.md` is a Hand-edit, and a Bash write onto `SPEC.md` (redirect, `cp`, a script) is a Hand-edit.
   When a finding, or a `SPEC-RENDER: DEFERRED` line, names a Render line, whether or not a `(decision)` follows it, the remediator it reaches appends `- (event) Correction <pass>: line <n> "<false Render line>" was a Hand-edit` to `.memlog.md` (`<n>` is the memlog's whole-file line number, frontmatter included), walks every `(decision)` since the last true Render, Writes `SPEC.md` whole, and appends `- (event) Render <pass>-render: re-derived from memlog through <last decision>`, a pass label not already in `.memlog.md`.
-  With no repair round open, the lead briefs that remediator as one `repair-single` with its own `--artifact` (as `requirements-render`), naming the `SPEC.md` among its subjects: no new round and no new dispatch kind. After it marks and before the next commit that takes the memlog, the lead runs `scripts/ai-dlc/join-remediator-shards.sh --escalations <its record> --sprint <N>`; a refusal re-dispatches it once, as a NEW agent under its own `--artifact` (as `requirements-render-2`, never one ending in `-serial`), briefed with the refusal's text, after which the lead re-runs `--escalations` on the refused record and on the new one, and both must exit 0; a second refusal is a HARD_BLOCK naming the memlog line the refusal names.
-- **Bookkeeping is a script, never a remediator pass.** After the section 4 dispatch returns and
+  With no repair round open, the lead briefs that remediator as one `repair-single` with its own `--artifact` (as `requirements-render`), naming the `SPEC.md` among its subjects: no new round and no new dispatch kind. After it marks and before the next commit that takes the memlog, the lead runs `scripts/ai-dlc/go/ai-dlc round join-escalations --sprint <N> <its record>`; a refusal re-dispatches it once, as a NEW agent under its own `--artifact` (as `requirements-render-2`, never one ending in `-serial`), briefed with the refusal's text, after which the lead re-runs `scripts/ai-dlc/go/ai-dlc round join-escalations --sprint <N>` on the refused record and, in a call of its own, on the new one, and both must exit 0; a second refusal is a HARD_BLOCK naming the memlog line the refusal names.
+- **Bookkeeping is a command, never a remediator pass.** After the section 4 dispatch returns and
   before the party seats, before the first adversarial pass, and after each serial tail, run
-  `scripts/ai-dlc/requirements-bookkeeping.sh --precheck <N>`: it lists stale `derived` fences,
+  `scripts/ai-dlc/go/ai-dlc requirements precheck <N>`: it lists stale `derived` fences,
   slot bullets missing or different in the PRD's `LOCKED_REQUIREMENTS` block, FRs with no or an
   unknown `(CAP-m)`, cites past a file's end, and quotes attached to an
-  `operator-answers-history.md:<line>` cite that the entry holding that line does not carry, and quotes the slot attributes to an operator answer that neither hook-written history carries, and D-n headings with no `ANSWERED:` whose `D-<n>` an `- LR-S<N>-<m>` bullet's label names. The
-  script closes two classes: `--rederive <file>...` rewrites stale fence outputs (`PRECHECK FENCE`)
-  and `--mirror-lr <N>` copies the slot's bullets into the PRD block (`PRECHECK MIRROR`), then
-  `--seal <file>...` runs on every file the script rewrote and `--precheck` re-runs until it
+  `operator-answers-history.md:<line>` cite that the entry holding that line does not carry, and quotes the slot attributes to an operator answer that neither hook-written history carries, and D-n headings with no `ANSWERED:` whose `D-<n>` an `- LR-S<N>-<m>` bullet's label names. Two
+  commands close two classes: `scripts/ai-dlc/go/ai-dlc requirements rederive <file>...` rewrites stale fence outputs (`PRECHECK FENCE`)
+  and `scripts/ai-dlc/go/ai-dlc requirements mirror-lr <N>` copies the slot's bullets into the PRD block (`PRECHECK MIRROR`), then
+  `scripts/ai-dlc/go/ai-dlc requirements seal <file>...` runs on every file they rewrote and the `requirements precheck` call re-runs until it
   prints no `PRECHECK FENCE` or `PRECHECK MIRROR` line. A `PRECHECK QUOTE` line on the slot, or
   on an `- LR-S<N>-` bullet of the PRD's block, is the lead's: the lead corrects the slot bullet
-  and runs `--mirror-lr <N>`. Every other `PRECHECK CAP`, `PRECHECK LOCATOR`, `PRECHECK QUOTE` and `PRECHECK ATTRIB`
+  and runs `scripts/ai-dlc/go/ai-dlc requirements mirror-lr <N>`. Every other `PRECHECK CAP`, `PRECHECK LOCATOR`, `PRECHECK QUOTE` and `PRECHECK ATTRIB`
   line goes to one `remediator`; a SPEC line is fixed through its `.memlog.md` and the one render.
-  A `PRECHECK ANSWERED` line is the lead's, and no script rewrites it: the lead marks the heading
+  A `PRECHECK ANSWERED` line is the lead's, and no command rewrites it: the lead marks the heading
   `ANSWERED:` with the answer, or applies the answer to the entry.
-  `--precheck` runs again after that, and the loop ends at `PRECHECK clean`. The adversary reviews
+  `scripts/ai-dlc/go/ai-dlc requirements precheck <N>` runs again after that, and the loop ends at `PRECHECK clean`. The adversary reviews
   substance, not these.
 - **An operator answer is in the text before elicitation dispatches.** An answer recorded after the preceding repair
   was dispatched is written in by ONE `repair-single` remediator, once per elicitation round, after that repair's join
@@ -396,15 +396,15 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   answer: the decision id and the cite of the operator's reply. It runs under its own `--artifact`
   `requirements-answers`, with `--deliverable _bmad-output/planning-artifacts/s<N>/requirements-answers-repair-p<M>.md`
   and the changed subject files as its `--subject` paths; when `SPEC.md` is one of them, or its record carries an
-  `escalated` entry, the lead owes the `--escalations` run stated above for a `requirements-render` repair. When you cannot tell whether an answer is already in the text,
+  `escalated` entry, the lead owes the `round join-escalations` run stated above for a `requirements-render` repair. When you cannot tell whether an answer is already in the text,
   include it, and the remediator records `already present`. An answer that arrives while it runs goes in the elicitation
   round's `--focus` file. An answer that changes a `LOCKED_REQUIREMENTS` bullet goes through the lead's slot and
-  `--mirror-lr <N>`, never through this remediator.
+  `scripts/ai-dlc/go/ai-dlc requirements mirror-lr <N>`, never through this remediator.
 - **The adversarial series is named `s<N>/requirements-adversarial-p<M>`.** A sharded pass is
-  written by `merge-adversarial-shards.sh --subject`, never by `--document`; a one-part subject's
+  written by `scripts/ai-dlc/go/ai-dlc round merge adversarial --subject <N>`, never by its `--document` form; a one-part subject's
   single adversary writes it directly, notarizing the subject manifest. Check 24 arm K3 holds
   the series to the subject shape. No `--document` merge of a subject file (SPEC, `prd.md`) runs while `s<N>/requirements-subject.md` exists — no
-  `prd-adversarial-p*` series — and `merge-adversarial-shards.sh` refuses one (its B4).
+  `prd-adversarial-p*` series — and `scripts/ai-dlc/go/ai-dlc round merge adversarial` refuses one.
 - **party-mode seats / subject:** Architect, Dev, PM, TEA — walk every part of the subject. The Architect
   seat challenges every `architecture_impact: none` line in `architecture-impact.md` (section 4). The round
   is seats x subject-parts (Rule 28, "Split dispatch"), and its seats record findings without
@@ -432,7 +432,7 @@ spawns every one of those rounds' members itself, as Rule 28 "Requirements and c
   `_bmad-output/planning-artifacts/s<N>/changelog-requirements.md` (`_gate-procedures.md` —
   "Where a changelog is written"; NOT the artifacts themselves), then proceed to section 6.
 
-**Escalation vocabulary check, the step's last action before section 6.** Run `bash scripts/ai-dlc/verdict.sh validate-escalation-status-vocabulary docs/escalations/pending.md`; the required result is a `PASS` line and exit 0. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before leaving this step, because Check 2's script arm refuses the same file at the next planning gate (this step's on `feature`, the architecture gate on `carry-over`) and that gate then fails with no adjudicator running.
+**Escalation vocabulary check, the step's last action before section 6.** Run `scripts/ai-dlc/go/ai-dlc gate verdict check escalation-status docs/escalations/pending.md`; the required result is exit 0 with the line `PASS  check escalation-status`, or `SKIP  check escalation-status  reason=empty`, which it prints when the file is absent or blank. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before leaving this step, because Check 2's script arm refuses the same file at the next planning gate (this step's on `feature`, the architecture gate on `carry-over`) and that gate then fails with no adjudicator running.
 
 ### 6. Gate Validation and Proceed
 

@@ -1,5 +1,0 @@
-# scripts/validate-fixture-hygiene.sh arm H13: fixtures that extract a record-binding hook span (FIXTURE_POOL or
-# RECORD_HOME) by a hand sed or awk of its BEGIN marker instead of pool_span (core/fixtures/lib/pool-span.sh).
-# Rows `<fixture>\t<reason>`, LC_ALL=C sorted. DOWN-ONLY (arm H13-M4): a row not on this list at origin/main FAILs, and
-# a row whose fixture no longer extracts by hand FAILs as stale, so the list only shrinks. The rows are the arm's own
-# FAIL output on the tree that first ships it. Never add a row: extract the span through pool_span instead.

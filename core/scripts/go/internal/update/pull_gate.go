@@ -45,7 +45,7 @@ type pullPair struct{ root, dist, from, theirs string }
 // word is "" for a pair that can be used.
 func pullCommits(w base.World, from, theirs string) (pair pullPair, word string, err error) {
 	if !pullIsID(theirs) {
-		return pair, "theirs-not-full-id", errors.New("<theirs> is the whole commit id " + NextStep(PullResolveVerb) + " prints")
+		return pair, "theirs-not-full-id", errors.New("<theirs> is the whole commit id " + applyRun(PullResolveVerb) + " prints")
 	}
 	p, _, err := pullProject(w)
 	if err != nil {
@@ -53,7 +53,7 @@ func pullCommits(w base.World, from, theirs string) (pair pullPair, word string,
 	}
 	dir, present, err := CloneFind(w, p.Root())
 	if err == nil && !present {
-		err = errors.New("the project keeps no release clone yet: run " + NextStep(PullResolveVerb))
+		err = errors.New("the project keeps no release clone yet: run " + applyRun(PullResolveVerb))
 	}
 	if err != nil {
 		return pair, "dist-clone", err

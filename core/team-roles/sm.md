@@ -67,16 +67,16 @@ stdin as `READS-STDIN`. Write `grep -c X path/to/file`; a pipeline whose first s
 the file, `grep X path/to/file | wc -l`, is fine.
 
 One read-only command, then its output **verbatim** — no `-> 19` annotation, no trailing
-comment. `scripts/ai-dlc/validate-artifact-derivations.sh` re-runs every command in one of
+comment. `scripts/ai-dlc/go/ai-dlc derivation check` re-runs every command in one of
 those blocks and compares, so a claim written this way is settled by an exit code before the
-first adversarial pass is dispatched. The `ai-dlc-derivation-capture.sh` hook runs that same
-checker on the block as you WRITE it and refuses the write when the recorded output is not what
+first adversarial pass is dispatched. The write check of `ai-dlc-hook.sh` runs that same
+checker on the block as you WRITE it and reports to you when the recorded output is not what
 the command produces, so run the command before you record what it printed. Put the commentary
 in the sentence beside the block.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N

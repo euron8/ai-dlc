@@ -113,8 +113,8 @@ conversation, from the user's initial request through production deployment.
 The skills set nothing on the lead session. Its effort and model are
 yours: `/effort`, `/model`, or `effortLevel`/`modelSettings` in
 settings. Teammates are bound per role by `aiDlcRoles` in
-`.claude/settings.json`: `high` for planning roles (PM, architect,
-code-reviewer), `medium` for implementation roles (dev, QA).
+`.claude/settings.json`: as shipped, effort `low` for the pre-reviewer
+and `medium` for every other role.
 
 ```
 /ai-dlc [description of what to build, fix, or analyze]
@@ -315,11 +315,11 @@ not by this block.
 
 ### How Teammates Get Their Model
 
-`scripts/ai-dlc/render-agent-definitions.sh` projects `aiDlcRoles` into one
+`scripts/ai-dlc/go/ai-dlc sync agents` projects `aiDlcRoles` into one
 `.claude/agents/<role>.md` per role that declares a `model`, and a role-bound
 dispatch naming that file as `subagent_type` runs on its `model:` and its
 `effort:` both — the harness's own binding, not a value ai-dlc injects after
-the fact. The `ai-dlc-dispatch-guard` hook is the net under that binding: when a
+the fact. The `dispatch-guard` check of the hook program is the net under that binding: when a
 current rendered definition exists it rewrites the dispatch's `subagent_type`
 to the role and removes any `name` and `model` the call passed, so the
 definition is the one source; when the definition is absent or its frontmatter
@@ -327,9 +327,12 @@ disagrees with `aiDlcRoles`, it falls back to setting the Agent tool's `model`
 parameter itself and tells the lead to re-render. A teammate does not have to
 remember to switch, and a call site cannot override the role's model.
 
-These rendered definitions are untracked (`.gitignore` covers `.claude/**`)
-and are re-rendered by the pre-push gate and by `apply.sh`'s worklist, not
-committed.
+These rendered definitions are untracked (`.gitignore` covers `.claude/**`),
+not committed. After you change `aiDlcRoles` or a role file, render them again with
+`scripts/ai-dlc/go/ai-dlc sync agents`. The pre-push gate fails on definitions
+that are not current; it renders them itself only when `.claude/agents` does not exist.
+`scripts/ai-dlc/go/ai-dlc-update pull apply` and `pull finish` report definitions
+that are not current and do not render them.
 
 A teammate launched interactively rather than spawned runs `/model` with the
 string its key maps to, as its role file says.
@@ -372,7 +375,7 @@ whichever comes first. A single early alert is not sufficient for
 long sessions.
 
 **Context usage is measured, not estimated.** The
-`ai-dlc-context-sensor.sh` Stop hook reads the session transcript
+`context-sensor` check, run at every Stop, reads the session transcript
 every turn, sums the last main-thread assistant's
 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`
 — Claude Code's own context figure — and fires the reminder itself.
@@ -529,6 +532,7 @@ conventions to preserve:
    - **BMM** (core framework)
    - **CIS** (Creative Intelligence Suite)
    - **TEA** (Test Architect)
+3. **Go 1.27 or newer** on your `PATH`
 
 ### Setup from AI/DLC Standalone
 

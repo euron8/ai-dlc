@@ -2,7 +2,6 @@ package record_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -164,35 +163,6 @@ func TestHandoffPending(t *testing.T) {
 				t.Errorf("%s: pending %v key %q, want key %q", c.name, pending, key, c.want)
 			}
 		}
-	}
-}
-
-// The same states through the old library: one answer for both.
-func TestHandoffPendingAsTheOldLibrary(t *testing.T) {
-	lib := inflightOldHook(t, "ai-dlc-handoff-pending"+".sh")
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("the old library needs jq")
-	}
-	w, _ := handoffWorld(t)
-	schema, _ := record.OursPath(w, "core/schemas/pause-routing.json")
-	asked := 0
-	for _, c := range handoffCases() {
-		handoffSeed(t, w, c)
-		out := w.Run(base.Cmd{Argv: []string{"bash", "-c", `. "$1"; ai_dlc_handoff_pending "$2" "$3" "$4"; printf '%s %s' "$?" "$AI_DLC_HANDOFF_KEY"`, "x", lib, record.OutputDir(w), c.sess, schema}})
-		if out.Err != nil || out.Exit != 0 {
-			t.Fatalf("%s: the old library: %+v", c.name, out)
-		}
-		old := "1 "
-		if c.want != "" {
-			old = "0 " + c.want
-		}
-		if string(out.Stdout) != old {
-			t.Errorf("%s: the old library answers %q, this test expects %q", c.name, out.Stdout, old)
-		}
-		asked++
-	}
-	if asked < 30 {
-		t.Fatalf("only %d states were asked", asked)
 	}
 }
 

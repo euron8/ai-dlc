@@ -89,10 +89,10 @@ type pullSnapTaken struct {
 	Told     []string // for the error stream
 }
 
-// pullSnapshotTake records the project's own changes before a pull's first write. always is pullAlways's answer; own takes what
+// pullSnapshotTake records the project's own changes before a pull's first write. again is the command of the apply it is part of. always is pullAlways's answer; own takes what
 // this pull resolved in an override out of the rows, and gives the overrides' record. The snapshot is the last file
 // that says "this theirs": a step that fails before it is written is repeated whole by the next try.
-func pullSnapshotTake(r *pullRun, k pullKept, theirs string, marked bool, always []string, own func([]pullStatusRow) ([]pullStatusRow, []byte, error)) (pullSnapTaken, error) {
+func pullSnapshotTake(r *pullRun, k pullKept, theirs, again string, marked bool, always []string, own func([]pullStatusRow) ([]pullStatusRow, []byte, error)) (pullSnapTaken, error) {
 	w, file := r.W, func(name string) string { return pullRunsFile(r.GitDir, name) }
 	branch, err := pullBranch(r.Proj)
 	if err != nil {
@@ -107,15 +107,15 @@ func pullSnapshotTake(r *pullRun, k pullKept, theirs string, marked bool, always
 	t := pullSnapTaken{Step: pullSnapChoose(branch, k.Snapshot.Theirs, k.Delivered, k.Writes.Theirs, theirs, marked, ran), OnBranch: strings.HasPrefix(branch, pullBranchPrefix)}
 	if on := k.Writes.Theirs; t.OnBranch && k.others(theirs) && len(k.Writes.Rows) > 0 {
 		return t, &pullRefused{What: "apply-pull-unfinished", Exit: 1, Told: fmt.Sprintf(
-			"the project is on the branch %s, and the update to %s, whose files are recorded here, is not delivered. Nothing was written. End it (%s), or change to the branch your work goes to, then run apply again.",
-			base.ShownName(branch), on, pullFinishThat(r.Proj, on))}
+			"the project is on the branch %s, and the update to %s, whose files are recorded here, is not delivered. Nothing was written. End it (%s), or change to the branch your work goes to, then run %s.",
+			base.ShownName(branch), on, pullFinishThat(r.Proj, on), again)}
 	}
 	stays := t.Step == pullSnapKeep || t.Step == pullSnapRetry
 	if stays && !k.others(theirs) {
 		return t, nil
 	}
 	if t.Step == pullSnapAgain {
-		t.Rows = append(t.Rows, "NOTE pull-delivered-retry an update to this theirs is committed already; its record of the pull's writes is dropped and a fresh snapshot is taken. If a branch "+pullBranchPrefix+"… still holds that commit and its pull request is not merged, do not go on here: `git stash push -u` puts what this run wrote aside, with your own uncommitted changes; then check that branch out and run `pull deliver` there, with the base and theirs of this apply")
+		t.Rows = append(t.Rows, "NOTE pull-delivered-retry an update to this theirs is committed already; its record of the pull's writes is dropped and a fresh snapshot is taken. If a branch "+pullBranchPrefix+"… still holds that commit and its pull request is not merged, do not go on here: `git stash push -u` puts what this run wrote aside, with your own uncommitted changes; where the project ignores "+applyMarkerRel+", `rm -f -- "+applyMarkerRel+"` too; then check that branch out and run `pull deliver` there, with the base and theirs of this apply. After it, take back from the stash the files that you had changed yourself and the update had not: `git --literal-pathspecs restore --source='stash@{0}' -- <path>`, or `git --literal-pathspecs restore --source='stash@{0}^3' -- <path>` for one that was untracked. Where the update had changed the file too, make your edit again by hand once the pull request is merged, for a deliver refuses while such a file is edited: `git show 'stash@{0}:<path>'` prints the file with both")
 	}
 	rows, err := pullStatusNow(r.Proj, true)
 	if err != nil {
@@ -131,8 +131,8 @@ func pullSnapshotTake(r *pullRun, k pullKept, theirs string, marked bool, always
 	}
 	if len(left) > 0 {
 		stop := &pullRefused{What: "apply-pull-unfinished", Exit: 1, Told: fmt.Sprintf(
-			"%d file(s) above are still uncommitted at the content the pull to %s wrote: that pull is unfinished. Nothing was written. End it (%s), or discard its writes to those files yourself, then run apply again.",
-			len(left), k.Writes.Theirs, pullFinishThat(r.Proj, k.Writes.Theirs))}
+			"%d file(s) above are still uncommitted at the content the pull to %s wrote: that pull is unfinished. Nothing was written. End it (%s), or discard its writes to those files yourself, then run %s.",
+			len(left), k.Writes.Theirs, pullFinishThat(r.Proj, k.Writes.Theirs), again)}
 		for _, p := range left {
 			stop.Rows = append(stop.Rows, "NOTE pull-writes-unfinished "+base.ShownName(p)+" theirs "+k.Writes.Theirs)
 		}
@@ -247,14 +247,63 @@ func pullFinishThat(p Proj, theirs string) string {
 	}
 	rec, found, err := ReportRecordRead(p.w)
 	if err != nil || !found || rec.TheirsCommit != theirs || !pullIsID(rec.BaseCommit) {
-		return to + strings.Join(verbs, " and then ") + ", with its base and its theirs; this project holds no record of its base"
+		return to + strings.Join(verbs, " and then ") + ", with its base and its theirs; this project holds no record of its base" + pullBaseShown(p, theirs)
 	}
 	for i, verb := range verbs {
-		if verbs[i] = NextStep(verb, rec.BaseCommit, theirs); verb == PullFinishVerb {
+		if verbs[i] = applyRun(verb, rec.BaseCommit, theirs); verb == PullFinishVerb {
 			verbs[i] += applyCarriedHint
 		}
 	}
 	return to + strings.Join(verbs, ", then ")
+}
+
+// pullBaseShown is where the project's own commits name the base of the pull to theirs: the stamp before the commit that wrote theirs,
+// or the one of now, when that is not committed. "" when no commit holds a stamp.
+func pullBaseShown(p Proj, theirs string) string {
+	at, _, err := pullBaseStamp(p, theirs)
+	if err != nil || at == "" {
+		return ""
+	}
+	return " (the `commit` line of `git show " + at + ":" + StampRel + "` names it)"
+}
+
+// pullBaseStamp is that stamp and the commit it stands in, "" for none.
+func pullBaseStamp(p Proj, theirs string) (at string, stamp Stamp, err error) {
+	head, err := pullHeadStamp(p)
+	if err != nil || head.Commit.Value == "" {
+		return "", Stamp{}, err
+	}
+	if !head.names(theirs) {
+		return "HEAD", head, nil
+	}
+	out := p.Git(nil, "log", "-1", "--format=%H", "--no-ext-diff", "--no-textconv", "-G^commit:", "--", StampRel) // a self-update changes the stamp and not that line
+	id := strings.TrimSuffix(string(out.Stdout), "\n")
+	if out.Err != nil || out.Exit != 0 || !pullIsID(id) {
+		return "", Stamp{}, pullGitFailed("log", out)
+	}
+	own := p.Git(nil, "cat-file", "commit", id)
+	if own.Err != nil || own.Exit != 0 {
+		return "", Stamp{}, pullGitFailed("cat-file", own)
+	}
+	if head, _, _ := strings.Cut(string(own.Stdout), "\n\n"); !strings.Contains(head, "\nparent ") {
+		return "", Stamp{}, nil // the project's first commit
+	}
+	at = id + "^"
+	held := p.Git(nil, "ls-tree", at, "--", StampRel)
+	if held.Err != nil || held.Exit != 0 {
+		return "", Stamp{}, fmt.Errorf("the project's commit before this update cannot be read. In a shallow clone `git fetch --unshallow` brings it: %w", pullGitFailed("ls-tree", held))
+	}
+	if len(held.Stdout) == 0 {
+		return "", Stamp{}, nil
+	}
+	was := p.Git(nil, "show", at+":"+StampRel)
+	if was.Err != nil || was.Exit != 0 {
+		return "", Stamp{}, pullGitFailed("show", was)
+	}
+	if stamp, err = StampParse(was.Stdout); err != nil || stamp.Commit.Value == "" {
+		return "", Stamp{}, err
+	}
+	return at, stamp, nil
 }
 
 // pullBranch is the branch the project is on, "" for none.

@@ -31,12 +31,12 @@ compacted and has not routed: **READ AND FOLLOW** (native Read, in consecutive `
 `{project-root}/.claude/skills/ai-dlc/steps/route.md` before any
 pipeline action, as INITIALIZATION requires. Its Step 0 dispatches
 `resume` after Step 0a's snapshot integrity checks, and
-`ai-dlc-acknowledge.sh` denies every write until the router has been
+the `acknowledge` check of `.claude/hooks/ai-dlc-hook.sh` denies every write until the router has been
 read. Following this section instead is how a resumed lead skips the
 router and Step 0a and is denied on its first write. A lead recovering
 from a compaction routed before it compacted and does not re-route.
 
-The `ai-dlc-recover.sh` hook re-injects the snapshot automatically on
+The `recover` check of `.claude/hooks/ai-dlc-hook.sh` re-injects the snapshot automatically on
 every compaction, as a block headed "AI/DLC POST-COMPACT RECOVERY".
 When that block is present, follow it -- it is authoritative and the
 recovery steps below add nothing to it. What follows is the fallback
@@ -175,7 +175,7 @@ Write escalations to `docs/escalations/pending.md`. **Tier 1 -- HARD_BLOCK (work
 
 Concrete details specified by carry-over items, brainstorming sessions or direct user instructions are **locked requirements**: validation cycles may challenge them but MUST NOT silently change them, and any divergence requires human sign-off via `HARD_BLOCK` escalation. READ AND FOLLOW `rule-bodies/rule-13.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
-**Carrier:** `scripts/ai-dlc/validate-locked-anchor.sh`
+**Carrier:** `scripts/ai-dlc/go/ai-dlc check locked-anchor`
 
 ### Rule 14 -- Multi-sprint phasing is autonomous
 
@@ -200,7 +200,7 @@ story, which already carries its sprint in its directory. See `steps/_gate-proce
 "Where a changelog is written".
 READ AND FOLLOW `rule-bodies/rule-15.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
-**Carrier:** none -- WHETHER a changelog is written is still unmechanised: no gate reads one and no artifact schema holds it. Declared a GAP, not a decision that prose suffices. WHERE it is written is carried, by `tests/fixtures/changelog-sprint-slot/`, which fails if any prescribing site names a durable target again -- that is the path, not the rule.
+**Carrier:** none -- WHETHER a changelog is written is still unmechanised: no gate reads one and no artifact schema holds it. Declared a GAP, not a decision that prose suffices. WHERE it is written is carried, by the distribution's Go test `TestChangelogInstructionsNameTheirPlace`, which fails on a prescribing site that names no place of the sprint -- that is the path, not the rule.
 <!-- I79: every rule below the re-attach cut declares what mechanically carries it,
      or declares `none` and is counted as a gap. A compacted lead does not hold this
      rule; whatever is named here is what survives instead of its memory. -->
@@ -246,7 +246,7 @@ READ AND FOLLOW `rule-bodies/rule-18.md` (native Read, in consecutive `offset`/`
 
 When the lead invokes the `Agent` tool to spawn a teammate, the spawn MUST bind that teammate to its full role contract -- the role file, its rendered definition, and every mandatory binding -- not the model alone. READ AND FOLLOW `rule-bodies/rule-19.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
-**Carrier:** `scripts/ai-dlc/validate-spawn-ledger.sh`
+**Carrier:** `scripts/ai-dlc/go/ai-dlc check spawn-ledger`
 <!-- I79: every rule below the re-attach cut declares what mechanically carries it,
      or declares `none` and is counted as a gap. A compacted lead does not hold this
      rule; whatever is named here is what survives instead of its memory. -->
@@ -260,7 +260,7 @@ Validation evaluations -- the four `/bmad-*` sub-skills and the native `ai-dlc-a
      rule; whatever is named here is what survives instead of its memory. -->
 ### Rule 21 -- READ AND FOLLOW is a Read tool call, not recall
 
-A `READ AND FOLLOW` directive MUST produce a `Read` tool call (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) for the target step file as the FIRST tool call in the response; no other action before the Read, and memory is never a substitute. For `gate-validation.md` alone the Read is SLICED: run `scripts/ai-dlc/gate-slice.sh --type <gate type>` and issue one native `Read` per emitted span. A gate resumes, it does not restart: record each verdict with `scripts/ai-dlc/gate-checkpoint.sh --nonce <gate_nonce> record <id> <PASS|FAIL|SKIP|PENDING>`. READ AND FOLLOW `rule-bodies/rule-21.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
+A `READ AND FOLLOW` directive MUST produce a `Read` tool call (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) for the target step file as the FIRST tool call in the response; no other action before the Read, and memory is never a substitute. For `gate-validation.md` alone the Read is SLICED: run `scripts/ai-dlc/go/ai-dlc record gate-slice --type <gate type>` and issue one native `Read` per emitted span. A gate resumes, it does not restart: record each verdict with `scripts/ai-dlc/go/ai-dlc record checkpoint put --nonce <gate_nonce> <id> <PASS|FAIL|SKIP|PENDING|WAIVED>`. READ AND FOLLOW `rule-bodies/rule-21.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
 **Carrier:** `.claude/skills/ai-dlc/steps/implementation.md`
 <!-- I79: every rule below the re-attach cut declares what mechanically carries it,
@@ -270,7 +270,7 @@ A `READ AND FOLLOW` directive MUST produce a `Read` tool call (native Read, in c
 
 When a pipeline pause point (Rule 3(a)-(d)) receives human input and
 the lead resumes execution, the lead's FIRST action MUST be to run
-`bash scripts/ai-dlc/step-resume-ranges.sh '<sub_step>' <step file path> --headings`,
+`scripts/ai-dlc/go/ai-dlc session resume-ranges '<sub_step>' <step file path> --headings`,
 where `<sub_step>` is the snapshot's whole `sub_step` value (`<file>.md#<value>`).
 The lead MUST then `Read` the line ranges it prints first. When it prints no
 range, or the snapshot carries no `sub_step` to run it on, the lead MUST
@@ -291,7 +291,7 @@ is re-read on every subsequent turn until compaction. Three controls
 keep the resident set lean without weakening step fidelity.
 READ AND FOLLOW `rule-bodies/rule-23.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
-**Carrier:** `.claude/rules/ai-dlc-resident-discipline.md` (floor CC 2.0.64; detector: `.claude/hooks/ai-dlc-rules-floor.sh`, a SessionStart hook that resolves the running version and reports LOUDLY when these files are present but the loader is too old to read them -- the detector does not gate the COPY, because `apply.sh` is a second copy path that knows nothing about versions and a downgrade is a third) -- an UNCONDITIONAL `.claude/rules/` file, which is re-injected on every compaction (`load_reason:"compact"`, measured). It DUPLICATES this rule rather than replacing it, so below the floor the carrier is absent and this rule is exactly as carried as it is without the carrier. The floor is named because a bare `rule-file` here would be a claim nothing can falsify, which is worse than `none` -- measured the sharpest collapse in the band, 13x across a compaction boundary. A PATH-SCOPED rule could not have carried it: the per-session memo SURVIVES compaction, so a scoped rule is gone for the rest of the session once the first one lands. The detector cannot be receipt-only either: a subagent's read writes the same `InstructionsLoaded` receipt a parent's read does, while the parent never receives the rule. Do not mistake `context-mode-protection-log.md` for a carrier: that is an artifact-budget file under Rule 25, and matching its NAME is how a scanner wrongly scores this rule as carried.
+**Carrier:** `.claude/rules/ai-dlc-resident-discipline.md` (floor CC 2.0.64; detector: the `rules-floor` check of `.claude/hooks/ai-dlc-hook.sh`, which runs at SessionStart and resolves the running version and reports LOUDLY when these files are present but the loader is too old to read them -- the detector does not gate the COPY, because `scripts/ai-dlc/go/ai-dlc-update pull apply` is a second copy path that knows nothing about versions and a downgrade is a third) -- an UNCONDITIONAL `.claude/rules/` file, which is re-injected on every compaction (`load_reason:"compact"`, measured). It DUPLICATES this rule rather than replacing it, so below the floor the carrier is absent and this rule is exactly as carried as it is without the carrier. The floor is named because a bare `rule-file` here would be a claim nothing can falsify, which is worse than `none` -- measured the sharpest collapse in the band, 13x across a compaction boundary. A PATH-SCOPED rule could not have carried it: the per-session memo SURVIVES compaction, so a scoped rule is gone for the rest of the session once the first one lands. The detector cannot be receipt-only either: a subagent's read writes the same `InstructionsLoaded` receipt a parent's read does, while the parent never receives the rule. Do not mistake `context-mode-protection-log.md` for a carrier: that is an artifact-budget file under Rule 25, and matching its NAME is how a scanner wrongly scores this rule as carried.
 <!-- I79: every rule below the re-attach cut declares what mechanically carries it,
      or declares `none` and is counted as a gap. A compacted lead does not hold this
      rule; whatever is named here is what survives instead of its memory. -->
@@ -299,7 +299,7 @@ READ AND FOLLOW `rule-bodies/rule-23.md` (native Read, in consecutive `offset`/`
 
 Read-heavy exploration in the planning and retro steps is the lead's largest avoidable cache-read cost and MUST be dispatched to an `analyst` subagent, whose raw reading never enters the lead's context. READ AND FOLLOW `rule-bodies/rule-24.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
-**Carrier:** `scripts/ai-dlc/validate-draft-stamps.sh`
+**Carrier:** `scripts/ai-dlc/go/ai-dlc check draft-stamps`
 <!-- I79: every rule below the re-attach cut declares what mechanically carries it,
      or declares `none` and is counted as a gap. A compacted lead does not hold this
      rule; whatever is named here is what survives instead of its memory. -->
@@ -313,7 +313,7 @@ current-state; historical and superseded content MUST move out of the
 read path.
 READ AND FOLLOW `rule-bodies/rule-25.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
-**Carrier:** `scripts/ai-dlc/validate-artifact-budget.sh`
+**Carrier:** `scripts/ai-dlc/go/ai-dlc check artifact-budget`
 <!-- I79: every rule below the re-attach cut declares what mechanically carries it,
      or declares `none` and is counted as a gap. A compacted lead does not hold this
      rule; whatever is named here is what survives instead of its memory. -->
@@ -332,7 +332,7 @@ READ AND FOLLOW `rule-bodies/rule-26.md` (native Read, in consecutive `offset`/`
 
 The consumer rulebook is three layers -- core, extensions, overrides -- and a consumer self-improves through the layer contract, never by re-tangling core against upstream. READ AND FOLLOW `rule-bodies/rule-27.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
-**Carrier:** `scripts/ai-dlc/validate-layer-entries.sh`
+**Carrier:** `scripts/ai-dlc/go/ai-dlc check layer-entries`
 <!-- I79: every rule below the re-attach cut declares what mechanically carries it,
      or declares `none` and is counted as a gap. A compacted lead does not hold this
      rule; whatever is named here is what survives instead of its memory. -->
@@ -348,7 +348,7 @@ The lead MUST delegate any action a subagent can service; inline execution is pe
 
 Claude Code delivers a queued operator message only at a tool-call boundary, so what silences the operator is a long single foreground tool call, and the lead MUST bound foreground call duration within the steering budget. READ AND FOLLOW `rule-bodies/rule-29.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
-**Carrier:** `scripts/ai-dlc/validate-steering-budget.sh`
+**Carrier:** `scripts/ai-dlc/go/ai-dlc steering audit`
 <!-- I79: every rule below the re-attach cut declares what mechanically carries it,
      or declares `none` and is counted as a gap. A compacted lead does not hold this
      rule; whatever is named here is what survives instead of its memory. -->
@@ -361,7 +361,7 @@ design spine by `bmad-architecture`, and epics and the FR coverage map by
 workflow it ships is a parallel path beside a proven one and violates Rule 26(b).
 READ AND FOLLOW `rule-bodies/rule-30.md` (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before acting under this rule; that file carries the full, binding text of this rule.
 
-**Carrier:** `scripts/ai-dlc/validate-spec-join.sh`
+**Carrier:** `scripts/ai-dlc/go/ai-dlc check spec-join`
 <!-- I79: every rule below the re-attach cut declares what mechanically carries it,
      or declares `none` and is counted as a gap. A compacted lead does not hold this
      rule; whatever is named here is what survives instead of its memory. -->
@@ -398,8 +398,8 @@ The touchpoints:
 - **R -- post-compact recovery.** After the `postcompact-digest.md` Read, and after arming any
   fresh beat the In-Flight Teammates rows require (`run_in_background: true`), then call the
   advisor in the same turn, before your first dispatch or write.
-- **G1 -- every gate, at entry.** Before the script arms run (`steps/gate-validation.md`).
-- **G2 -- every gate, before it closes.** Before `gate-checkpoint.sh --nonce <gate_nonce> close`.
+- **G1 -- every gate, at entry.** Before the gate's arms run (`steps/gate-validation.md`).
+- **G2 -- every gate, before it closes.** Before `scripts/ai-dlc/go/ai-dlc record checkpoint close --nonce <gate_nonce>`.
 - **V1 -- validation cycle, after a repair.** After a repair record is joined and before the
   next pass is dispatched (`steps/_gate-procedures.md`, Validation cycle).
 - **V2 -- a verdict and a validator disagree.** When a pass verdict and a validator's result
@@ -409,7 +409,7 @@ The touchpoints:
   true`) FIRST, then call the advisor in the same turn. Once per pass, never once per beat.
 - **I -- before an irreversible step.** Before a push, a merge or a deploy, call the advisor
   in a message of its own and read its answer, unless an advisor attempt already falls inside
-  the window of `ai-dlc-advisor-gate.sh` (`ADVISOR_GATE_WINDOW`, default 10, counted in
+  the window of the `advisor-gate` check of `.claude/hooks/ai-dlc-hook.sh` (`ADVISOR_GATE_WINDOW`, default 10, counted in
   assistant messages with the current one as the first). One consult covers every push, merge
   and deploy inside that window, the deploy included though the hook does not gate it, unless
   its answer objected or left an objection open, or what ships changed since (a commit merged
@@ -451,7 +451,7 @@ UserPromptSubmit hook creates `_bmad-output/pipeline-paused.flag` on
 every user message, including the `/ai-dlc` invocation itself. If the
 flag is not deleted here, the Stop hook will treat the next text-only
 response as an intentional pause and allow the pipeline to stall.
-Run `bash scripts/ai-dlc/handoff-run.sh clear-pause` as its own Bash call, with nothing chained before or after it;
+Run `scripts/ai-dlc/go/ai-dlc session clear-pause` as its own Bash call, with nothing chained before or after it;
 it must exit 0 before anything advances. A denied call runs none of its parts.
 
 **Load consumer layers (Rule 27).** After this core file, check for the

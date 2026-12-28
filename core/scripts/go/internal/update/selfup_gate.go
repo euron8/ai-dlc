@@ -257,7 +257,7 @@ func selfupOpen(w base.World, ask selfupAsk, r SelfupRange, first func(*selfupDe
 			stop("-", "the clone of the releases cannot be read: %v.", err)
 			return d, rows
 		} else if !present {
-			stop("-", "the project has no clone of the releases yet: run `ai-dlc-update pull resolve` first.")
+			stop("-", "the project has no clone of the releases yet: run %s first.", applyRun(PullResolveVerb))
 			return d, rows
 		}
 	} else if dir, err = base.PhysicalPath(w.FS, w.Cwd, dir); err != nil { // a printed command names it, and runs from the project

@@ -1,7 +1,0 @@
-# snapshot-evidence-cell's starts of core/scripts/validate-artifact-budget.sh (BL-879 grammar). Every other drive is in
-# process: run.sh asks vab_main through vab_ip. One cli cell per distinct CLI outcome (exit 0, exit 1), each started as
-# FXCELL=<id> bash in vab_eqv() and compared byte for byte with the in-process call on the same input.
-cli core/scripts/validate-artifact-budget.sh cli-vab-pass
-cli core/scripts/validate-artifact-budget.sh cli-vab-refuse
-# The gate-log fallback of vab_main starts its sibling classifier, which runs in process (vab_bash -> cod_main); the classifier's own start of sprint-status.sh is the nested row below.
-nested core/scripts/check-owed-derivations.sh core/scripts/sprint-status.sh why=the scope classifier starts sprint-status.sh sprint-id as a program

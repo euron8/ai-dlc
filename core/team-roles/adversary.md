@@ -105,8 +105,8 @@ for your findings, and (d) a shared context block. You MUST:
    probed "this holds" is a completed one.
 
    **State your probes under their own `## ` section, never under `## Findings`:** every
-   `### ` there is a finding and carries its UPPERCASE severity (FINDING GRAMMAR,
-   `merge-adversarial-shards.sh`'s header).
+   `### ` there is a finding and carries its UPPERCASE severity (FINDING GRAMMAR in
+   `scripts/ai-dlc/go/internal/round/merge_adv_grammar_decide.go`).
 
    **Every CRITICAL and every MAJOR finding carries one or more `quote:` lines**, sharded or
    not. Each holds a span copied verbatim from the artifact text you reviewed, at least 20
@@ -124,29 +124,29 @@ for your findings, and (d) a shared context block. You MUST:
    Write the file's header first, without its verdict value, and append each finding as you
    verify it. When you have
    finished, and only then, close the shard with ONE Bash call,
-   `scripts/ai-dlc/wait-for-deliverable.sh --mark <shard path> <step> adversary <shard> findings=<n>`,
+   `scripts/ai-dlc/go/ai-dlc round mark <shard path> <step> adversary <shard> findings=<n>`,
    which appends `seat-complete: <step> adversary <shard> sha=<hex> findings=<n>` (`sha=` binds
    every line above it; an edit after it reads unfinished until you run the same call again;
    never type the line by hand). That call is the ONE sanctioned Bash write to a shard: it
    refuses a shard already amended through Bash and re-seals the bytes it writes (the content
-   seal, `content-seal.sh`). The mark runs the merge's own check on your shard first; if it
-   refuses, nothing is written, so fix the shard in place with Edit and run the same `--mark` again.
+   seal). The mark runs the merge's own check on your shard first; if it
+   refuses, nothing is written, so fix the shard in place with Edit and run the same `round mark` again.
    Every other write is Write or Edit, never `printf >>` or any other
    Bash; a Bash-amended shard is refused at merge. <n> is your `### ` findings (a
    `### ` under `## Findings` is a finding, so probes and notes go under their own `## `
-   section; FINDING GRAMMAR, `merge-adversarial-shards.sh`'s header), never
+   section; FINDING GRAMMAR in `scripts/ai-dlc/go/internal/round/merge_adv_grammar_decide.go`), never
    with the header (`steps/_gate-procedures.md`, "Validation cycle" item 1). You never run worktree-isolated, so `scripts/ai-dlc` is the lead's own engine; run the call from there. Write to the shard
    path your brief names. Every finding carries exactly one `stories:` line in the grammar the FINDING GRAMMAR
-   section of `merge-adversarial-shards.sh`'s header defines, citing ordinals from the map in your
+   section of `scripts/ai-dlc/go/internal/round/merge_adv_grammar_decide.go` defines, citing ordinals from the map in your
    brief. Report a finding that cites another story only if you are a cross shard. Stamp your
    counts and verdict as usual; an elicitation shard stamps no verdict ("The verdict"). **Your verdict is advisory:** the merge sums every shard's counts
    and recomputes the pass verdict, so a MET you stamp does not make the pass MET.
    **A finding is a `### ` heading, never a `## ` one**, whatever the seat-file example you have
    seen: the severity word in it is UPPERCASE (`### F-1 — MAJOR — …`), and the merge refuses a
-   shard with an unfenced `## F-1`-style heading anywhere in it (FINDING GRAMMAR, same header).
+   shard with an unfenced `## F-1`-style heading anywhere in it (FINDING GRAMMAR, same file).
    On a convergence shard every finding heading opens with its own id, as `### F-<n>` does: the
    merge refuses a keyless CRITICAL or MAJOR heading, a repeated id and a fence left open
-   (THE FINDING ID, same header).
+   (THE FINDING ID, same file).
    Write your shard to its result path only; a `<shard>.draft` beside it is ignored by the merge,
    but a shard always ends in its `seat-complete:` line, so it chunks at the result path and
    needs no draft.
@@ -255,7 +255,7 @@ forward as evidence.
 
 **Verify with one read-only command per Bash call.** A check that reads the tree to confirm a
 claim (a count, a citation, a listing) is either a `derived` fence in your deliverable, replayed
-by one call to `scripts/ai-dlc/validate-artifact-derivations.sh <that file>`, or one read-only
+by one call to `scripts/ai-dlc/go/ai-dlc derivation check <that file>`, or one read-only
 command or pipeline in its own Bash call: no `set`, no chain of variable assignments, no
 function definition, no `bash -c`, and no `;`, `&&` or `||` joining two checks. Several
 command/output pairs share one fence, so N claims are one fence and one validator call, never N
@@ -423,7 +423,7 @@ passes is still a stall (arm E), and its remedy is unchanged.
 
 Read `.claude/team-roles/appendix/adversary-underived-count.md` before you count any MAJOR in `findings_major_underived`.
 
-`scripts/ai-dlc/validate-adversarial-convergence.sh` (gate Check 24) reads exactly these
+`scripts/ai-dlc/go/ai-dlc round converge` (gate Check 24) reads exactly these
 fields and refuses a gate whose last pass is not `EXIT_CONDITION_MET`. Omitting
 `findings_critical_prior_scope` is safe but **hostile to you**: the validator then
 assumes ALL your CRITICALs are prior-scope — the strictest reading, and the one most

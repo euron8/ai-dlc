@@ -81,11 +81,19 @@ func ignoreRule(printed, rel string) (rule string, exact, ok bool) {
 	return rule, parts[2] == rel || parts[2] == "/"+rel, true
 }
 
+// ignoreAdd stages one ignored file by its name: git reads no pattern and no sign of its own in it.
+func ignoreAdd(rel string) string { return "git --literal-pathspecs add -f -- " + nextQuote(rel) }
+
+// ignoreUnknown says how to find out about a file that git was not able to judge.
+func ignoreUnknown(rel, cause string) string {
+	return "whether git ignores it could not be told (" + cause + "): run `git --literal-pathspecs status --short --ignored -uall -- " + nextQuote(rel) +
+		"`, and where that marks the file with !!, commit it with `" + ignoreAdd(rel) + "`"
+}
+
 // ignoreRemedy says what a hidden path means and the two ways out.
 func ignoreRemedy(rel, rule string) string {
-	add := " -- " + nextQuote(rel)
-	s := "IGNORED HERE (" + base.ShownName(rule) + "): `git add -A` skips this path and `git add" + add +
-		"` refuses it, so no other checkout will have it. Commit it with `git add -f" + add + "`."
+	s := "IGNORED HERE (" + base.ShownName(rule) + "): `git add -A` skips this path and a plain `git add` of it is refused, so no other checkout will have it. Commit it with `" +
+		ignoreAdd(rel) + "`."
 	if strings.ContainsAny(rel, `\*?[`) || strings.HasPrefix(rel, "!") || strings.HasPrefix(rel, "#") || strings.HasSuffix(rel, " ") {
 		return s // git reads such a line as a pattern, or not at all, so there is no exact line for it
 	}

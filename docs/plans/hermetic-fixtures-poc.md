@@ -6,7 +6,7 @@
 This section is the ONLY CURRENT STATUS RECORD in this file.** Every later status record this
 file acquires is replaced by this block, which a batch rewrites at its close.
 
-**The operator ruled GO on `docs/poc/hermetic-decision.md`.** Batch 205 executed action 2 of the
+**The operator ruled GO on `docs/poc/hermetic-decision.md:3`.** Batch 205 executed action 2 of the
 GO list as release **0.747.0** (renumbered: batch 206 took 0.746.0 for the spawn-ledger harness fix): `core/scripts/hermetic-run.sh` is the runner (declared inputs in
 `inputs.decl`, `!path` marks a REQUIRED input that the fixture must consume by printing a whole
 line `HERMETIC-CONSUMED <path>`, `tools.decl` names tools resolved against the hook's fixed tool
@@ -355,7 +355,7 @@ block, confirms `DECLARED` is 174 or more with the control present, and stops.
   under `bash` with `/usr/bin/find`; name the binary beside any count.
 - **A fixture invoked with `cd` into its directory fabricates failures** (`CLAUDE.md:46`). The
   runner invokes `bash core/fixtures/<f>/run.sh` from the sandbox ROOT, mirroring
-  `.githooks/pre-push:1245`.
+  `.githooks/pre-push`, line 1245 when this was written.
 - **Several validators resolve their own root from the script's directory** and ignore the tree
   you built; `AI_DLC_PROJECT_ROOT` is honoured by some and not others. Read the sandbox log for a
   path that could only have come from the clone — that is the action 5c escape, and it is a
@@ -365,7 +365,7 @@ block, confirms `DECLARED` is 174 or more with the control present, and stops.
   the baseline and never again; a later reading reflects their pushes.
 - **The map's own `# digest` rows** arrive with 0.745.0 and are not on `origin/main` at
   authoring. The replay in 6b scores the map's PATH rows only.
-- **Ignored paths are outside every key** (`scripts/suite-content-key.sh:99` declares the
+- **Ignored paths are outside every key** (`scripts/suite-content-key.sh`, line 99 when this was written, declares the
   excluded tops, and the hook strips git-ignored paths); a fixture that reads an ignored file
   finds it absent in the deriver's trace tree already, so a hermetic sandbox changes nothing
   there. Do not count such a read as a hermetic finding.
@@ -376,10 +376,10 @@ block, confirms `DECLARED` is 174 or more with the control present, and stops.
 key record matches: every path in its read set, every file under its own directory, the entry
 list of every directory in that set, and the tool fingerprint — a fixture with no rows is keyed on
 the whole hashed universe. The read set comes from `.ai-dlc-fixture-readsets.tsv`
-(`.githooks/pre-push:473`), 29955 rows over 236 fixtures, built by tracing each fixture's process
+(`.githooks/pre-push`, line 473 when this was written), 29955 rows over 236 fixtures, built by tracing each fixture's process
 tree under a `sandbox-exec` profile with `core/scripts/derive-fixture-readsets.sh --tracer sandbox`.
-The deriver refuses a linked worktree at `core/scripts/derive-fixture-readsets.sh:155`. The hook
-dispatches through `xargs -P "$FIXTURE_JOBS"` (default 12 at `.githooks/pre-push:423`) and the two
+The deriver refuses a linked worktree at `core/scripts/derive-fixture-readsets.sh`, line 155 when this was written. The hook
+dispatches through `xargs -P "$FIXTURE_JOBS"` (default 12 at `.githooks/pre-push`, line 423 when this was written) and the two
 hooks are bound to one runner by **I66**.
 
 **Why it is fragile, each with its carrier.** `BL-470` (archived, `docs/backlog.archive.md`): the sandbox tracer's
@@ -393,7 +393,7 @@ push. The hook's tool keys depended on the invoker's `PATH` and detached trace f
 reached the operator; both are fixed on `release/0.745.0` (`67eae401`), which is not on
 `origin/main` at authoring.
 
-**The prior art AGAINST declarations is in the tree**, at `core/scripts/derive-fixture-readsets.sh:74`:
+**The prior art AGAINST declarations was in the tree until 0.1474.0**, at `core/scripts/derive-fixture-readsets.sh`, line 74 when this was written:
 a declaration-based skip was rejected because declarations under-reported reads by ~8000 paths and
 skipped 78 fixtures blind. The hermetic proposal's answer is that an undeclared read cannot be
 silent — the file is not there. Action 5 is the test of that answer, and action 5c is the test of

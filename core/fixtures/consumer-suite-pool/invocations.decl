@@ -1,6 +1,0 @@
-# Set from one counted run (scripts/seed-verdict-store.sh) after the batteries were removed; every row is exact.
-183 *
-# BL-878: 27 hook drives in process (25 in run.sh, 2 in receipt-bl998.sh) beside the 14 span passes that were here; the
-# 3 starts are the cli cells.
-41 inproc:core/git-hooks/pre-push
-3 core/git-hooks/pre-push

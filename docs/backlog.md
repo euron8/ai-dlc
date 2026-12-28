@@ -11,16 +11,20 @@ UPSTREAM to ai-dlc, and its receipts resolve against a pull's `theirs` ref with 
 against this working tree, and its verbs are `sh` / `has` / `lacks`. The two grammars are
 mutually unreadable by each other's engine on purpose. Entry ids are `BL-`, never `PC-`.
 
-**Read by** `scripts/backlog-reverify.sh`, which executes each entry's `verify:` receipt and
-emits a status. **Rotated by** `scripts/backlog-rotate.sh`, which moves closed entries to
-`docs/backlog.archive.md` — it moves, it never deletes. Neither ships; both are
-distribution-only, as `core/fixtures/plan-shape/.dist-only` already is.
+**Read by** `core/scripts/go/ai-dlc-release backlog reverify`, which executes each entry's
+`verify:` receipt and emits a status. **Rotated by** `core/scripts/go/ai-dlc-release backlog rotate-apply`,
+which moves closed entries to `docs/backlog.archive.md` — it moves, it never deletes; `backlog rotate`
+says what it would move. The program ships with the rest of the Go source; this file does not ship, and
+both verbs are for it alone.
 
 ## Receipts
 
 ```
 verify: sh <one-liner>              exit 0 = the fix is present -> CLOSE-CANDIDATE
                                     exit 9 = the receipt cannot measure its subject -> NEEDS-REVIEW
+                                    exit 1, 2 or 127 with the shell's own "command not found",
+                                    "No such file or directory" or syntax error, or a one-liner
+                                    that does not parse -> NEEDS-REVIEW
                                     any other non-zero = still reproduces -> STILL-LIVE
 verify: has   <repo-rel-path> "<substr>"    close when the file CONTAINS the substring
 verify: lacks <repo-rel-path> "<substr>"    close when the file LACKS it
@@ -41,13 +45,13 @@ alone is not an anchor. The anchor pattern carries a real identifier of 4 or mor
 not match line 1 or a shebang, and the guard exits exactly 9. The anchor must survive the fix,
 because R8 wants a closed receipt to exit exactly 0, and an anchor the fix removes fails the close
 permanently. An irrelevant but real identifier is left to review. This is enforced by R10 of
-`scripts/validate-backlog-receipts.sh` (ceiling 0, `--max-unanchored`). Only history reads at a
+`core/scripts/go/ai-dlc-release backlog receipts` (ceiling 0, `--max-unanchored`). Only history reads at a
 non-HEAD revision are exempt.
 
 **THIS FILE'S `sh` POLARITY IS THE OPPOSITE OF THE CONSUMER LEDGER'S, AND THE TWO ARE WRITTEN
-IN THE SAME SESSIONS.** Here, `scripts/backlog-reverify.sh:335-336` reads **exit 0 as "the fix
-is present"** and non-zero as "still reproduces". In a consumer's push-candidate ledger,
-`core/skills/ai-dlc-update/reconcile/ledger-reverify.sh:2929` reads it the other way — **exit 0
+IN THE SAME SESSIONS.** Here, `backlogShellRow` in `core/scripts/go/internal/release/backlog_receipt_decide.go` reads **exit 0
+as "the fix is present"** and non-zero as "still reproduces". In a consumer's push-candidate ledger,
+`ai-dlc-update ledger reverify` (`core/scripts/go/internal/update/ledger_reverify.go`) reads it the other way — **exit 0
 means the entry STILL REPRODUCES**, and non-zero proposes CLOSE-CANDIDATE. Carrying this file's
 rule into a consumer receipt writes a predicate that proposes closing a LIVE defect, which is
 the one direction that loses data permanently. Check which file your receipt lands in before
@@ -61,9 +65,9 @@ non-zero direction is the one that keeps the entry open.
 **When you must use `has`/`lacks`, anchor on a token the fix CANNOT BE WRITTEN WITHOUT** — a
 flag, a path, a function name — never a phrase describing the fix. The consumer's engine
 detects that error by reading a third ref; this one has no third ref to read, so the rule is
-enforced by the author and by review, not by the tool. `core/fixtures/ledger-reverify-unfalsifiable/README.md`
-is the measurement: 13 entries on the reference consumer carried predicates that could never
-have gone green, and would have reported "still open" forever.
+enforced by the author and by review, not by the tool. Measured once:
+13 entries on the reference consumer carried predicates that could never have gone green, and
+would have reported "still open" forever.
 
 **A closed entry is annotated in place and left for rotation**, in the form
 `**LANDED (v<version>, verified <sha>).**` — the annotation FORM is what the rotator keys on,
@@ -7475,6 +7479,24 @@ Work list:
 1. Decide which verb tells it, and read the dropped paths from the history of the releases.
 2. Name each leftover once with its way on; pass over a file with a `Keep` answer on record.
 3. Rows for the three kinds of file above and for one with a `Delete` answer on record, each run to its end.
+4. With the stamp already at release X and an apply's mark still standing, `finish-go-tree` and `finish-refile-owed` print `pull apply X X` as the way on. That apply is refused as already applied and names the same finish: a loop. Known: a reader of ai-dlc-56 [29c3ca] ran the loop at a313540b2; the owner of BL-1507 read the code that prints the command and did not run it. Not known: whether a pull reaches the state without a hand in it. By reading, it takes a finish that stopped between the stamp and the removal of the mark, and a tree changed after that finish's checks.
+5. In the same state `pull finish X X` can end at exit 0 with "every check of the project against the release passed" while a core file still has its content of before the release. With the base equal to the release, a file that was never written cannot be told from one that was edited. Known: the same reader ran it at a313540b2 on a state set by hand. Not known: whether a real pull reaches it. Items 4 and 5 have one cause: once the stamp names the release, no verb can repair an incomplete tree.
+6. `pull deliver` measures the body of the pull request after the commit is made, so an update whose apply left more rows to relay whole than the body can carry stops with the commit made and nothing pushed. Measure before the commit. Known: the stop and its text, which prints the deliver that goes on; an update with records can reach it by the apply's notes (by reading).
+7. Commands that other packages print without the program's path, found by a search of the texts under `internal/` and `cmd/` for the program's name with no path and a verb after it: `record` at `sprint_close_decide.go:34`, `sprint_roll_decide.go:110` and `dec_verify.go:499` (that one may be a form to match); `checks` at `artifact_budget_text_decide.go:13`; `state` at `story_dispatch_decide.go:144`, `retro_falsify.go:57`, `deploy_discharge.go:163` and `retro_push.go:134`; `push` at `main.go:89`; `hooks` at `write_artpath_decide.go:280`; `round` at `conv_l_decide.go:228`, `conv_k_arms.go:17`, `:55`, `:93`, `:103`, `:252`, `join_records.go:177`, `conv_n_decide.go:77` and `conv_open.go:17`. Print the whole command at each, or say why none is owed. The search does not see a command put together from pieces, or a verb with no program.
+8. A release that renames a core file by letter case alone, or from the composed to the decomposed Unicode form of its name, on a volume that takes the two names for one: the apply writes the new name into the old file and then deletes the old name, so neither is there. The finish exits 1 and prints the command that restores the file, and the delivery after it holds the new name alone (`TestDeliverACaseRename`, for letter case). For the Unicode form that command failed in a shell and left an empty file: the next finish ended at exit 0, and the commit of the update holds the file with 0 bytes (run). The delivery takes such a file for one that is to go in the Unicode form alone, and prints an `rm` for it (read, not run). Rename instead of writing and deleting, and let the printed command write only when git succeeds.
+9. Of a delivery without records (BL-1511): a link to nothing of the user's own at the place of a dropped file goes out unnamed; after a `Keep` the pull request says that the release changed a file which it took away; the full list behind the 20 notes of a kind stands in the git directory, where a reader of the pull request cannot open it; the Turkish capital I with a dot is not taken for another case of its letter, so an `rm` is printed for the shipped file (a `Keep` gets out of it); after a rename by letter case `git checkout HEAD` with the old name brings that name back into the commit, with a note; a `pull finish` that is typed in the middle of a merge records the conflicted text of the user's own file, and the delivery after the merge asks for that text back; in a project without the pipeline-state schema a delivery with records commits the files that a merge had left on the disk, with the general note `deliver-state-unfiltered` alone; and a test row that is skipped for its volume says so only under `-v`.
+10. The program asks git again and again for the project's git directory and for a commit that is named by its full id (`Proj.OwnGit`, `Proj.gitPath`, `Dist.Commit`): in three of the dearest tests 3,892 of the 7,788 commands started are `git rev-parse`, and one whole run of the package starts 95,362 commands. An update of a real project pays the same. Ask each once in a run. Counted on one whole test run of the package at 14cf83d83: 97,605 commands, 38,735 of them inside a registered verb. Asked again within one run of a verb, with the same directory, command and variables: the project's git directory 9,519 times, the directory that worktrees share 452, a commit by its full id 3,188; together 13,159, which is 34 % of the commands inside verbs and 13.5 % of all. Design: the answer is remembered for one run of a verb, set where a verb is registered; the git directory and a commit by its FULL id only, never HEAD, a branch, a tag or a short name, and no failure. Not known: the seconds that it saves.
+11. Of a delivery that is refused in the middle of a merge, a cherry-pick, a revert or a git am (BL-1511, `deliver-midway`). (a) `git add -N` of a file that was moved on the disk shows as ` R` in `git status`; if nothing else is staged, the text for nothing staged is printed and the abort stops until that file is out of the index; nothing is lost. The question could take `R` and `C` in the second column too. (b) "Stash by name" does not say that a new file needs `-u`. (c) The text does not say that a conflict which the user has resolved already is in the stash. (d) No row for a series of reverts; run once by hand in plain git. (e) "Otherwise abort it, in this order. Save ..." can be read as "abort now"; better "do this first, in this order, and abort it last". (f) "It would be recorded without its changes" is true of a merge; the other three refuse to continue. (g) A merge that is finished on the update's own branch goes out in the update's pull request, whether it holds its changes or not: run, the push takes the whole branch and says nothing of it. (h) A merge that was resolved wholly to the project's own side has nothing staged and could rightly be finished; the text sends the user to the abort, which costs work and loses nothing.
+12. `make` in `clone.go` first removes the clones that others have half made. That is safe only under the lock, which `CloneFetch` always takes: without it the removal can still be going on while another process moves its clone into place. A new caller of `make` or `release` has to take the lock.
+13. Of the delivery that looks at the update's files again (BL-1511). A change that the finish made in the project's settings and that was put back by hand afterwards is not seen, nor is a list of skills that was to be refiled. A file that the project kept with its own text goes out in another mode with a note that prints no `chmod`, if the release does not give that file a mode.
+14. A test that no release shipped (its directory holds `.dist-only`) and that a release deletes whole, with its mark. `classify_files.go` looks for the mark in the new release alone, so it takes a file of the project's own at that path for a shipped one. NOT BUILT: from the cutover on no release holds such a mark, and the update that crosses the cutover is run by the shell engine. That rests on no later release marking a test `.dist-only` again: whoever brings the mark back builds this with it. The rule: never shipped is a test that the new release marks, or that the new release does not have and the base marks. Four rows, red first: deleted whole, with a file of the project's own there (apply and deliver pass it, no `rm`, nothing asked); the same with the release's old text there (not deleted, and still named as a retired test); the mark taken away and the files kept (written); shipped, without a mark, and deleted (taken away as now).
+15. The self-update asks for a merge, a cherry-pick and a revert that are open in the project (`still` in `selfup_mend.go`), and not for a git am, a rebase or a series of which `.git/sequencer` alone is left. `pullOpen` asks for all of them. With it the self-update would refuse in states that it goes through today.
+16. A file that both sides changed, that was merged and finished, and that was put back by hand afterwards is told neither by the finish nor by a delivery with records. The note that a delivery without records prints would stand on every good delivery with a merged file.
+17. Conflict marks that somebody writes into a file by hand go out with the update without a word.
+18. After the update was merged as one squashed commit, a `pull deliver` from the old branch opens a second pull request.
+19. Where `core.fileMode` is false, a file that is new and executable, or that the release makes executable, has the bit on disk and goes into the commit without it, and no note says so. In a second worktree or another clone the file cannot be started then (exit 126). For `.claude/hooks/ai-dlc-hook.sh` that means, from Claude Code 2.1.295 on, that every tool call is refused there, because the `PreToolUse` registration in `templates/settings.json.template` carries `"onFailure": "block"`; an older one lets the call pass without a guard, and every other hook event passes without its guards on both. (Seen: exit 126 in a second worktree, and a refusal after exit 127 and exit 1. The refusal after 126 is inferred.) The note `deliver-mode` should ask the commit's mode against the release's, in the short list form. The `chmod` that `deliver-unrecorded`, the apply and the finish print has the same gap there.
+20. A delivery refuses with `deliver-not-whole` when a program of the Go tree has another mode than the release gives it. The line names the file and prints no command. It should print the `chmod`, as `deliver-mode` does.
+
 
 Step: n/a
 
@@ -7482,23 +7504,110 @@ Provenance: batch 286; found while BL-1507 was built; id allocated by lead ai-dl
 
 verify: manual
 
-## BL-1511 — a wrong program path or a lost argument in a command that the update verbs print is noticed by no test of the printed words
+## BL-1478 — the cutover: a project and this repository run the Go programs, and the old scripts, hooks and shell tests are deleted
 
-OPEN, not built. Filed 2026-12-27 (batch 286). DEFECT. Owner: unassigned; `core/scripts/go/internal/update/pull_newer_test.go`, `TestRefusalsAreFollowed`.
+**PARTIAL (v0.1475.0).** Batch 286, cutover unit X1. Items 1 to 7 are built. Item 8 is a later release, after projects have taken this one.
 
-What is wrong. The test runs the update commands that the refusals of BL-1507 print, by their verb and arguments, and then the refused verb again. It passes when the program's path is wrong in every printed command (run by a reader of BL-1507). No shell runs the words, so their quoting is not tested, and an argument that is no flag, no full commit id and holds no `/` is dropped without a word (read). It does the shell steps `rm`, `git restore` and `git stash` itself. About twenty printed commands have no row in it.
+Owner: `core/hooks/ai-dlc-hook.sh`, `core/git-hooks/pre-push`, `.githooks/pre-push`, `templates/settings.json.template`, `core/scripts/go/internal/update/oldnames*.go`, `core/scripts/go/internal/base/replaced_text_decide.go`, and the join tests in `core/scripts/go/internal/jointest/`.
 
-Done when each command that the update verbs print is typed as printed, the program's path included, by this test or by one that this entry names, and the verb is run again, or the row says why not; and a wrong path or a lost argument makes a test fail.
+Goal, one done condition: no file of a release names a deleted file or an unregistered command, `ai-dlc-update replaced` answers for every deleted file that a project can have got from an install, and the files marked `transition` in `core/scripts/go/internal/jointest/testdata/deleted-names.txt` are deleted too.
 
-Work list. The places are those of the release of BL-1507, found by a search for `NextStep(` and `refs.next(` in the non-test files of the update package, with the commands that the test does type among the hits; a command printed as plain text is not found that way.
+Work list:
 
-1. See which other tests follow these already, and name them here: `pull_deliver_decide.go:58`, `:152`, `:266` (`pull cut-from`; `pull record` after an unrecorded file or a hook's change); `pull_deliver.go:196`, `:202` (deliver with no apply, or for another update); `pull_gate.go:48`, `:56` (`pull resolve`); `pull_newer_decide.go:31` (the apply that brings a project to main); `pull_override_decide.go:207-226` (`pull merge`, `apply readopt-stamp`); `apply_finish.go:184`, `:295`, `:397` (Go tree, relabel, schema); `apply_finish_decide.go:37`, `:42`, `:66` (mark, unapplied files); `apply_merge.go:56`; `apply_layers_decide.go:58`, `:118` (overrides); `apply_run.go:217`; `apply_relabel_verb.go:81`; `selfup_push.go:84`; `classify_blockers_decide.go:107`.
-2. A row for each that no test follows, or the reason why it has none.
-3. Type the words as a shell takes them, through the installed program's path, and fail on an argument that is not passed on.
-4. Type the printed `rm`, `git restore` and `git stash` as well. The gates command runs in a project in which each gate can tell.
+1. BUILT. One hook file starts the Go hook program for every registered event; both push hooks run the Go programs.
+2. BUILT. The replaced scripts, hooks, gate tables and shell tests are deleted. `testdata/deleted-names.txt` lists each.
+3. BUILT. `TestNoFileNamesADeletedFile` and `TestAFileNamesAVerb` hold every file of the release to names that exist.
+4. BUILT. `ai-dlc-update replaced` lists where a project's own files name a deleted file, and says what took its place. It lists apart the words that may mean one, and the directories of old tests. It changes nothing.
+5. BUILT. When `scripts/ai-dlc/go` is gone, the hook refuses the tool call and prints the command that brings the directory back.
+6. BUILT. The texts of the skill, steps, roles, rules and templates name the Go commands (units W1 to W8).
+7. BUILT. An update by the installed shell engine delivers this release. For that the shell engine and what it starts stay one more release.
+8. NOT BUILT. The files marked `transition` and the tests that serve only them are deleted in a later release.
+
+Limits of `replaced`: it is sure only of a name written out in full. A name without its extension, in capitals, with emphasis or quotes in it, a pattern, a variable, braces and `ai_dlc.<name>` are listed apart, for a person to look at. It prints what it does not look for, also when it answers `none`: a script meant without its name; an old option or mode with no name beside it; an old test's bare name; an old name that is one plain word, or that a file still shipped has too, without its extension; an old folder with no file named; a file of the old Python library named without `ai_dlc`; a name with a placeholder or put together in another way; and a pattern with fewer than three letters of a name, with no extension outside code, open at both ends, or beginning inside a word of a name. A project can keep words of the list for good, so `found` is a list to read and does not stop an update. A directory of an old test is named for deletion only when each file in it is as some release shipped it and the release of `--theirs`, or the installed one when none is given, no longer has the test; any other is to be looked at. An edit that is only staged is not seen. It needs a clone with the whole history. A bare file name whose file the project holds in another directory is listed. A path into another clone's `scripts/` counts as the project's own when the project has a file of that path. Of the 523 names in `deleted-names.txt` it does not know 72, none of which was ever installed: 19 scripts of this repository's own `scripts/`, and 53 old tests that carried the mark `.dist-only`. It sets no limit on the size of a file it reads. In the pipeline's records it gives only a count, except for the snapshot, the push-candidate ledger and the carry-over backlog, and it does not look there for words it is not sure of; `--all` does both.
+
+Limits of the command the hook prints: a plain file standing where the directory, or a directory inside it, belongs is removed. Where git has nothing to restore, because the deletion is staged, the tree was never committed or there is no repository, it says nothing and the hook repeats the advice; for a staged deletion `git checkout HEAD -- scripts/ai-dlc/go` works. A link to a directory that holds files of the same names leaves those files missing. A terminal whose `GIT_WORK_TREE` names another project restores nothing here. A mixed tree that does not compile stops the update. Not run: an update that was really killed, a paste into a real terminal, GNU `xargs`.
+
+No check of shell portability is carried over for the shell files that stay.
 
 Step: n/a
 
-Provenance: batch 286; found by a reader of BL-1507; id allocated by lead ai-dlc-manager.
+Provenance: batch 286, cutover unit X1, on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1506 — a pull that only renamed our commands does not ask a project to read its own entries again
+
+**PARTIAL (v0.1475.0).** Batch 286. Items 1 to 4 are built. The entry stays open until a project has taken the update that deletes the shell engine and the numbers of item 5 are in.
+
+Filed 2026-12-27 (batch 286). Owner: the `reread*` files of `core/scripts/go/internal/update/`.
+
+The update that deletes the shell scripts changes their names in the core text that a project's own extensions and overrides stand on. The project's installed engine sees changed text and blocks the pull until each entry was read again and its decision recorded, also where nothing but a name changed.
+
+Goal, one done condition: in that update, a project is not asked about an extension whose whole core text changed in names only, and for every other entry its reader gets the changed sentences without the places where only a name changed.
+
+Work list:
+
+1. BUILT. `ai-dlc-update reread --theirs <commit> [--dist <repository>]`, run before the apply from the unpacked new release, with the project as working directory. It compares from the commit in the project's own stamp and writes nothing.
+2. BUILT. The proof: an old name, written as a path of the project or of the release or bare, may only give way to the command its row in the table of replaced files names, and words and layout are otherwise the same. Every line has to be its own old line but for names, so text that is wrapped anew is asked too. A changed word, argument, marker, indent, blank in code or number of blank lines before code is asked. So is a flag that is gone though several uses of the old file share its command, a line that holds the flag of another use, a program of another checkout, and a section that stands under another heading. Where the fences of a file do not pair, all of it is compared as code.
+3. BUILT. `--record` writes the decision for the extensions whose whole core text is proven, as `still-additive`, with the program's name in `recorded_by`, each rename in `proof`, and a reason that says nobody read the entry. The entry is asked all the same when its last decision, or any under its old or new digest, says something else, or when none of its earlier decisions was made on this text of it and on the core text of the project's version; when it names a second core file; when it holds any sign of a deleted file or of how one was called (the name in any spelling and with or without its extension, a pattern or variable, `ai_dlc`, a path of an old folder or its last name before a slash, as `reconcile/`, an old flag, a mode of two words such as `derive-stories`, however its words are joined); when another entry with the same text is asked; when another open question has the same digest; when a named section is missing on a side; or when no line can be quoted as evidence. Before the write the whole layer is judged again with the new records in it, and nothing is written unless they answer exactly the questions they were written for. Entries that had no earlier decision are listed under a heading of their own.
+4. BUILT. The view of what is still asked: by core file, the changed sentences of the entry's own sections, or of the whole file, with heading and line number, which entry needs which of them, the renames that were left out, and for an extension the start of its register line, with verdict, reason and evidence empty.
+5. OPEN. The count on a real project, from the rehearsal of the update: entries recorded, entries asked, words printed. For entries that name a section, and for overrides, the words saved are unknown until then.
+
+Measured on 1fe2a573d..f809a53ba, a trial tree of the cutover, with a scratch project that has an entry on each of 16 changed core files: `reread` prints 24,470 words in all, the whole `git diff -U0` of the same files has 39,493. On the same project, and with a python3 that fails, the shell detector of 1fe2a573d blocked 20 entries before `--record` and 16 after it; the four were the ones recorded. `reread` starts git 134 times, 142 with `--record`; `classify --only adjudicable` 135 times.
+
+Limits: an override is always asked, and is settled with `apply readopt`. The table of replaced files is compiled in, so the program has to come from the release that `--theirs` names; it cannot tell when it does not. Two calls at once are not kept apart. A write cut short, as by a full disk, can leave part of a line at the end of the register: the verb then exits 2 and names the file, and does not repair it. A command that is run with a bare dot in front is not told from a sentence that ends there. A sign in an entry is enough to ask, also where the project means a file or a flag of its own. Not seen: an entry that goes by a line number, by an exit code, or by plain words, a script with a one-word name such as `verdict` and a mode of one word such as `check` in a plain sentence among them; `main`, which is read as the branch, and `init` in plain text; a pattern with the extensions in brackets, as `*-validator[.sh|.py]`; a name spelled with a letter of another script or given only by variables, as `$DIR/$NAME`; a second core file named in the front matter without its extension; an earlier register line whose `entry` is a list; an old folder named by its last name without a slash, or, where projects have a folder of that name too (`ai-dlc`, `hooks`, `scripts`, `tests`), with a file of another name in it, as `scripts/our-own.sh`; and a file of data that shares the name of a script, as `partition-document.md`. It asks more than needed where `main` or another one-word name stands in code, also before a slash as in `pull/rebase` or `docs/retro/`, and where a glob in code fits an old name by chance, as `architecture*` or `test*`, for a field that is spelled like a mode, as `sprint_id`, and for a project's own folder called `reconcile` or `gates`. An override whose base cannot be found, or that names no section, is not in what `reread` prints; the installed engine still reports it.
+Step: n/a
+
+Provenance: batch 286, ai-dlc-70; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1509 — the setup wizard never asks how to read the running digest or how to prove that a deployed feature works
+
+Filed 2026-12-27 (batch 286). DEFECT, OPEN, nothing built. Owner: `core/skills/ai-dlc-setup/SKILL.md`. Older than the Go port and not caused by it.
+
+Goal, one done condition: no project is left with a bare `{running_digest_command}` or `{function_verification_command}` in `core/skills/ai-dlc/steps/deploy-validate.md`: setup asks for each and fills it, or the step no longer holds it.
+
+Baseline, read on 0.1473.0: the setup skill names neither token (0 lines each; control: `{deploy_command}` 4 lines, `{smoke_test_command}` 4). The step holds `{running_digest_command}` on lines 150, 159 and 172, in the freshness gate after a deploy, and `{function_verification_command}` on line 314, in the check that the deployed feature has done its work. `core/skills/ai-dlc-update/reconcile/setup-sites.md` lines 219-224 record that no setup step fills them.
+
+What it costs: at both gates the session meets a placeholder and has to work out for itself how this project reads its running artifact and its work telemetry. The step's own way on without a digest, the rollout time, is only for a deploy that has no digest to read.
+
+Work list:
+
+1. OPEN. Decide for each token whether setup asks for it or the step says without a token how to find the command. A project with no digest to read must be able to answer so.
+2. OPEN. For a token that setup fills: the question and the file in the setup skill's lists, and the line in the update's lists of setup sites, so that an update keeps the filled value.
+3. OPEN. Say what a project that is already set up does, since it is not asked again.
+
+Step: n/a
+
+Provenance: batch 286; found by ai-dlc-a8, confirmed by ai-dlc-56 [29c3ca]; id allocated by lead ai-dlc-manager.
+
+verify: sh s=core/skills/ai-dlc-setup/SKILL.md; d=core/skills/ai-dlc/steps/deploy-validate.md; grep -q 'smoke_test_command' "$s" || exit 9; grep -q 'smoke_test_command' "$d" || exit 9; for t in running_digest_command function_verification_command; do grep -q "$t" "$s" || ! grep -q "$t" "$d" || exit 1; done
+
+## BL-1510 — a gate records core's verdict under a project's file name when the project's check reuses core's number
+
+**DEFECT.** Filed 2026-12-27 (batch 286), found by readers of W3 and W8. Not built. Owner: `core/scripts/go/internal/gate/` (`arms.go`, `arms_native_decide.go`, `close_rows_decide.go`).
+
+A file under `extensions/` that hooks `steps/gate-validation.md` can define a check, with a `CHECK_LOADED` line and no `GATE_ARM` line, whose number core also runs at that gate. `armsExtensions` leaves the project's check out of the rows (`arms_native_decide.go:219`). The run record still lists it, because `open` fills that list from the plan (`arms.go:453-455`). `closeRows` then finds the file by the number and puts it on core's row (`close_rows_decide.go:29-39`). So:
+
+- the gate log has core's verdict as `[ext:<file>] <n>`, and no `[core] <n>` row (`close_entry_decide.go:145-148`);
+- the metrics row has the catalog `extension:<file>` (`close_metrics_decide.go:73-75`);
+- a suppression of `[core] <n>` does not match that row (`core/scripts/go/internal/checks/suppress_rows_decide.go:264`, `suppress_check_decide.go:99`);
+- the project's own check has no row, and nothing says so.
+
+Where the number is one of a judgment check, the adjudicator's worklist also names the project's file for core's check (`arms_decide.go:179-196`), and `gate arms` and `gate close` demand a lead record for core's row (`close_refuse_decide.go:31-35`). A check with a `GATE_ARM` line and such a number is refused, exit 2. `ai-dlc check layer-entries` reports the number (E15); no gate step was found that stops on it.
+
+By reading at 6be81d35c on the cutover branch; not run. `core/scripts/gate_run.py`, which 0.1475.0 deletes, had the same chain (`:636-638`, `:697`, `:1033`, `:1100`), so the shell had the same defect; for a judgment check it also logged the lead's word instead of the adjudicator's (`:1046-1047`).
+
+Goal, one done condition: where a project's check without a `GATE_ARM` line has the number of a core row of the gate, core's row is recorded as core's in the gate log, the metrics and the adjudicator's worklist, no lead record is demanded for a core row that is not the lead's, and the gate prints a line that names the project's check that got no row.
+
+Work list:
+
+1. OPEN. Drop such checks once, right after `armsExtensions` has answered, and use that one list for the run record and for the worklist. Print the check's file and number, and say that its number has to move to 900 or above.
+2. OPEN. A test: an unarmed extension check 24 at a planning gate, then `gate close`, gives a `[core] 24` row and the catalog `core`. The same for one judgment check: the worklist names no project file for it, and the lead rows do not list it. In both, the gate prints the line that names the project's check. A project's check with a number of its own keeps its row and its file name.
+
+Step: n/a
+
+Provenance: batch 286, units W3 and W8, by ai-dlc-f9 and ai-dlc-f4; id allocated by lead ai-dlc-manager.
 
 verify: manual

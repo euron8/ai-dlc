@@ -150,16 +150,16 @@ standing approval is a rule violation.
 Yellow, red, and imminent are DERIVED from the resolved effective window --
 a percentage of the window CLAMPED to a bounded "lead" below the ceiling
 (`effectiveWindow - 31,000`), not read from a per-row table. The
-`ai-dlc-context-sensor.sh` hook computes them and owns the formula, the
-defaults, and the worked examples; tune via
+`context-sensor` check of `.claude/hooks/ai-dlc-hook.sh` computes them and owns the formula;
+`scripts/ai-dlc/go/internal/checks/window_decide.go` lists the defaults; tune via
 `AI_DLC_SENSOR_{YELLOW,RED,IMMINENT}_PCT` and
 `AI_DLC_SENSOR_{YELLOW,RED,IMMINENT}_{MIN,MAX}_LEAD`. The band constants are
-guarded by `scripts/ai-dlc/validate-compact-window.sh` (see "Auto-compact ordering
+guarded by `scripts/ai-dlc/go/ai-dlc check compact-window` (see "Auto-compact ordering
 invariant" below).
 
 ### Reminder semantics
 
-The `ai-dlc-context-sensor.sh` hook measures resident context and emits
+The `context-sensor` check of `.claude/hooks/ai-dlc-hook.sh` measures resident context and emits
 the yellow / red / imminent reminder automatically. You neither measure
 nor estimate your own context window. If the user shares `/context`
 output, treat it as authoritative.
@@ -174,7 +174,7 @@ Check 14).
 
 ### Reminder text
 
-`ai-dlc-context-sensor.sh` is the SOLE emitter and owns the exact wording of
+The `context-sensor` check of `.claude/hooks/ai-dlc-hook.sh` is the SOLE emitter and owns the exact wording of
 all three bands; do not restate it here or in a step file. No band instructs
 the lead to hand off, and no band asks the lead to OFFER one either -- what the
 lead says to the operator at a threshold is (b)/(c)/(d) above, and theirs
@@ -182,7 +182,7 @@ alone. Every band carries the non-blocking doctrine in the shared wrapper; red
 adds that the reminder is not an instruction to hand off, and imminent adds
 that only path (a) initiates one and a threshold is not a request. Imminent
 also directs a snapshot refresh BEFORE the next pipeline action, because
-`ai-dlc-recover.sh` re-reads that snapshot after compaction and recovers a
+the `recover` check of `.claude/hooks/ai-dlc-hook.sh` re-reads that snapshot after compaction and recovers a
 stale one faithfully.
 
 All three bands are a clamped percentage of the effective window below
@@ -207,7 +207,7 @@ disjoint clamp ranges keep yellow < red < imminent < compaction for any
 window.
 
 AI/DLC does not write `autoCompactWindow`. Run
-`scripts/ai-dlc/validate-compact-window.sh` to confirm the band constants keep the
+`scripts/ai-dlc/go/ai-dlc check compact-window` to confirm the band constants keep the
 ordering (disjoint clamp ranges, monotonic percentages, red with runway to
 spare) and to report the resolved window; it FAILs on a value outside
 `[100000, 1000000]`, which Claude Code would silently discard back to the

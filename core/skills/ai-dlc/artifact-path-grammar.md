@@ -8,7 +8,7 @@ grammar; the consumer declares its own areas and kinds in the file named by
 
 **Currency is DECLARED, never searched.** The sprint a session is working is
 `_bmad-output/implementation-artifacts/sprint-status.yaml`, key `sprint: N`, resolved by
-`sprint-status.sh sprint-id`. Every place that instead asks the filesystem which artifact is
+`scripts/ai-dlc/go/ai-dlc sprint id`. Every place that instead asks the filesystem which artifact is
 current is a second answer that can disagree with the first. The chain that works has three
 links, and the middle one is where it breaks:
 
@@ -24,13 +24,13 @@ is partial, the reader must search, and search means mtime.
 
 Two live defects were measured on the reference consumer, both of them link 2 being partial:
 
-- **`ai-dlc-continue.sh` and `ai-dlc-acknowledge.sh` pick the live adversarial series by mtime
+- **The Stop hook and the acknowledge hook pick the live adversarial series by mtime
   across 135 files spanning 56 sprints in one never-pruned directory.** Both hooks carry the
   confession in their own comments, and both say the same thing about why it cannot be fixed
   where they stand: *"There is no naming-safe scope to add — series names take the sprint as a
   SUFFIX as well as a prefix."* That sentence is the case for this file, written by the release
   that could not fix it.
-- **Check 6 of `validate-mandatory-rules.sh` globs `story-${SPRINT_N}-*.md`, and for sprints 298
+- **Check 6 of the mandatory-rules check globs `story-${SPRINT_N}-*.md`, and for sprints 298
   and 299 that glob matched ZERO files** — 73 stories in those sprints are spelled
   `story-S<N>-…` with a capital S. The loop body never ran, the failure counter stayed 0, and the
   check printed PASS. Control on the same directory in the same read: `story-297-*` matches 11.
@@ -139,7 +139,7 @@ The grammar governs artifacts a sprint PRODUCES. It does not govern:
   migration ledger below, because it is a sprint token in a basename and the rule has no
   exceptions — it becomes `s<N>/<log>-archive.md`.
 - **`_bmad-output/pipeline-history/`** — the single snapshot archive,
-  `pipeline-snapshot-archive.md`, written only by `scripts/ai-dlc/rotate-snapshot-archive.sh`.
+  `pipeline-snapshot-archive.md`, written only by `scripts/ai-dlc/go/ai-dlc snapshot rotate`.
   It carries no sprint token because it is not per-sprint: see the exception at the end of the
   destination table below, which explains why this one archive does not take an `s<N>/` slot.
 
@@ -150,14 +150,14 @@ placeholder and the sprint is hidden inside it — and `story-<id>-` is the exac
 glob broke on. **A check keyed on the sprint TOKEN cannot see a sprint number that a placeholder
 conceals**, and for a whole band of releases that was read here as a limit of prescription-time
 enforcement altogether: rule 2 still forbids the expanded form, so the class was handed to
-`validate-artifact-paths.sh` — the consumer-side validator, which reads real filenames rather than
+`scripts/ai-dlc/go/ai-dlc check artifact-paths` — the consumer-side validator, which reads real filenames rather than
 prescriptions.
 
 **THAT HANDOFF WAS TOO WIDE, and the cost of reading it as total is measured.** One prescription
 sent the same blocking defect to the reference consumer in two sprints two apart, each time
 reaching an operator as one FAIL row among roughly 160 push-time checks, after the files existed —
-so each occurrence bought a migration. **`validate-enforcement-map.sh` I99 now closes the
-prescription-side half**, by keying on the placeholder's NAME rather than on a token: a basename
+so each occurrence bought a migration. **The distribution's `ai-dlc-release check enforcement-map` I99
+now closes the prescription-side half**, by keying on the placeholder's NAME rather than on a token: a basename
 placeholder naming something the pipeline mints per sprint (`sprint`, `N`, `id` as a
 hyphen-delimited segment) is reported where it is written.
 
@@ -165,7 +165,7 @@ hyphen-delimited segment) is reported where it is written.
 the arm rather than a detail of it. `s<N>/<artifact>-p<M>.md` is exempt: the sprint is in the
 directory and the placeholder conceals nothing. `s<N>/<story-id>-review.md` is NOT, because the
 pipeline mints ids sprint-first — `s306-1`, `S292-1` — so it expands to a basename carrying the
-sprint with the slot correctly placed. `validate-artifact-paths.sh` exempts only the component AT
+sprint with the slot correctly placed. `scripts/ai-dlc/go/ai-dlc check artifact-paths` exempts only the component AT
 the slot index, and a basename is never at that index, so it BLOCKS the expansion: measured on a
 scratch consumer tree, `docs/reviews/s306/1-code-review.md` is conforming and
 `docs/reviews/s306/s306-1-code-review.md` is a blocking path. An earlier revision of this
@@ -174,7 +174,7 @@ this page's own remedy straight to a push-time failure.
 
 **What survives is per-NAME rather than per-class.** A placeholder whose name gives no hint —
 `<slug>`, `<artifact>` — can still expand to a filename carrying a sprint, and no expression can
-tell that from the prescription. `validate-artifact-paths.sh` remains the reader for that residue
+tell that from the prescription. `scripts/ai-dlc/go/ai-dlc check artifact-paths` remains the reader for that residue
 and for every already-written file. Stated at this width so a later session does not take the
 residue for the whole class and re-defer the half that is now checkable.
 
@@ -196,8 +196,9 @@ falls inside the same range the tree's sprints use, so "every `A` is in the spri
 separate the two readings. The file's own `**Sprint:**` header can: over the reference consumer's
 786 `story-<A>-<B>` files at the pre-migration ref, 319 headers agree with `A`, **146 name a
 different sprint** (every one lower than `A`; none where `A` is 199 or more), 6 are unreadable and
-315 are absent. So the migration reads `A` only where the header is absent or unreadable; a
-readable header naming another sprint wins, and the move is reported as `header>name`.
+315 are absent. So the migration reads `A` only where the header is absent or names the same
+sprint; a readable header naming another sprint wins, and the move is reported as `header>name`; a
+header that is there and does not read as a number is a refusal.
 
 What survives is per-FILE rather than per-directory, and it is what survives BOTH readings the
 migration attempts. A story path naming no sprint is not refused on its name alone: the migration
@@ -216,7 +217,7 @@ fall-back to the basename**: `TBD`, a range like `53-54`, and the template's unf
 the ITEM, so guessing from it files the story under a sprint that does not own it — worse than
 refusing.
 
-`STORY-NO-SPRINT` is therefore the residue where both channels come back empty, plus a suffixed
+`sync-paths-story-no-sprint` is therefore the residue where both channels come back empty, plus a suffixed
 sprint like `131b` for which no legal `s<N>/` slot spelling exists. It leaves the class when the
 file is renamed **or** when that header is added. **23 on the reference consumer before recovery,
 against 951 the migration moves**; scored against the commit that later placed all 23 by hand,
@@ -228,24 +229,24 @@ moves, 0 insertions and 0 deletions, so no operator ever renamed one.
 
 | where | what | status |
 |---|---|---|
-| core's own prescriptions | `validate-enforcement-map.sh` **I82** — every artifact path core prescribes conforms or is in the ledger below | **LIVE** |
+| core's own prescriptions | the distribution's `ai-dlc-release check enforcement-map` **I82** — every artifact path core prescribes conforms or is in the ledger below | **LIVE** |
 | core's readers | readers compose a path from the declared sprint instead of searching | **LIVE** (10c) |
 | an authoring agent | `SKILL.md` Rule 25 points here — READ AND FOLLOW (native Read, in consecutive `offset`/`limit` chunks of at most 16 KB covering the whole file, never `ctx_*`) before writing an artifact to a path the rulebook does not already name | **LIVE** (10c) |
-| the consumer's tree | `scripts/ai-dlc/migrate-artifact-paths.sh` — dry run by default, `--apply` to move | **LIVE** (10d) |
-| the consumer's tree, ongoing | `scripts/ai-dlc/validate-artifact-paths.sh` on the consumer pre-push — real filenames, every push | **LIVE** (10e) |
-| all four of the above | `scripts/ai-dlc/artifact-path-config.sh` — the ONE reader of the blocks below, bound by **I83** | **LIVE** (10e) |
+| the consumer's tree | `scripts/ai-dlc/go/ai-dlc sync artifact-paths` — dry run by default, `--apply` to move | **LIVE** (10d) |
+| the consumer's tree, ongoing | `scripts/ai-dlc/go/ai-dlc check artifact-paths` on the consumer pre-push — real filenames, every push | **LIVE** (10e) |
+| all four of the above | `scripts/ai-dlc/go/ai-dlc paths artifact` — the ONE reader of the blocks below, held to one by the distribution's Go test `TestDeclaredPathsHaveOneReader` | **LIVE** (10e) |
 
 ### Staying on the grammar: what the pre-push validator blocks, and what it does not
 
 A migration is a one-time event and a convention with only a migration behind it has a half-life.
-`validate-artifact-paths.sh` is the standing arm, wired into the consumer pre-push:
+`scripts/ai-dlc/go/ai-dlc check artifact-paths` is the standing arm, wired into the consumer pre-push:
 
 ```
-scripts/ai-dlc/validate-artifact-paths.sh            # verdict, as the hook runs it
-scripts/ai-dlc/validate-artifact-paths.sh --report   # …plus the census, same verdict
+scripts/ai-dlc/go/ai-dlc check artifact-paths            # verdict, as the hook runs it
+scripts/ai-dlc/go/ai-dlc check artifact-paths --report   # …plus the census, same verdict
 ```
 
-**IT BLOCKS ON EXACTLY THE SET THE MIGRATION WOULD MOVE, and that scope is measured rather than
+**IT BLOCKS ON A PATH THAT NAMES ONE SPRINT OUTSIDE ITS SLOT, not on every non-conforming path, and that scope is measured rather than
 chosen for comfort.** On the reference consumer, immediately after the migration ran for real:
 
 ```
@@ -263,50 +264,59 @@ gate the operator turns off, and then nothing is enforced at all.
 a name that mentions two sprints, a sprint directory with no area to anchor it, a file under
 `stories/`. There is no ledger to fall out of date and nothing that can be added to it by hand,
 and an entry leaves its class the moment the obstruction is removed — rename an ambiguous file
-badly and the next push blocks on it. All of them are PRINTED every run, with their reason and
-their counts.
+badly and the next push blocks on it. All of them are COUNTED every run, and `--report` prints
+every one with its reason.
 
-**The blocking set and the migration's move set are asserted EQUAL, in both directions**, by
-the `artifact-path-conformance` fixture. Two programs reading one grammar do not fail
-interestingly on their own; they fail by disagreeing, which leaves a push blocked on a path its
-own stated remedy will not move.
+**Every path the check blocks is moved by the migration or named by it with a reason.** The
+migration asks the check's own rule about each place it would move a file to, and about each file it
+would leave; where the check would still block that path, the file is named as
+`sync-paths-still-refused` and the others move. It also moves files the check only names. Two
+programs reading one grammar do not fail interestingly on their own; they fail by disagreeing, which
+leaves a push blocked on a path its own stated remedy will not move.
 
-**It probes itself every run.** The verdict rides on one expression resolved at runtime out of
-this file, and an expression that matched nothing would report the same empty blocking set as a
-fully-migrated tree. Six paths with known answers go through the same classifier first; a wrong
+**It probes itself every run.** The verdict rides on the areas read at runtime out of
+this file, and a classifier that matched nothing would report the same empty blocking set as a
+fully-migrated tree. For each declared area, six paths with known answers go
+through the same classifier first; a wrong
 answer on any of them exits 2 rather than reporting a clean tree.
 
 **An empty subject is NOT a pass.** A consumer with no tracked file under any scan root gets
-`NOT-APPLICABLE` and exit 0 — failing a greenfield tree would make this grammar unadoptable, and
+the printed line `SKIP empty` and exit 0 — failing a greenfield tree would make this grammar unadoptable, and
 printing PASS over nothing is the zero-verification pass this repo keeps finding.
 
 ### Running the migration
 
-**Dry run first, and read the refusals.** The script writes nothing without `--apply`.
+**Dry run first, and read the refusals.** The verb writes nothing without `--apply`.
 
 ```
-scripts/ai-dlc/migrate-artifact-paths.sh              # plan + refusals, writes nothing
-scripts/ai-dlc/migrate-artifact-paths.sh --apply      # staged renames, verified per file
+scripts/ai-dlc/go/ai-dlc sync artifact-paths              # plan + refusals, writes nothing
+scripts/ai-dlc/go/ai-dlc sync artifact-paths --apply      # staged renames, verified per file
 ```
 
 **Progress goes to stderr; stdout carries only the report.** On a tree with at least 1000
 tracked files under the scan roots, the plan phase prints
-`migrate-artifact-paths.sh: PROGRESS plan: <total> tracked file(s) to scan` and then
-`... PROGRESS plan: scanned <i> of <total>` every 1000 files. `--apply` prints
-`... PROGRESS apply: <n> move(s) to apply` and `... PROGRESS apply: moved <i> of <n>` on the same
-cadence. `AI_DLC_MIGRATE_PROGRESS_EVERY=<N>` changes the interval. It takes a positive integer
-only, and any other value exits 2. Below the interval nothing is printed, and stdout is the same
+`sync artifact-paths: <total> tracked file(s) to read` and then
+`sync artifact-paths: read <i> of <total>` every 1000 files. `--apply` prints
+`sync artifact-paths: <n> move(s) to apply` and `sync artifact-paths: <i> of <n> done` when it has
+at least 1000 moves. Below
+1000 nothing is printed, and stdout is the same
 with or without progress, so a script that parses the report sees no change.
 
 It moves by staged renames only, never deletes, and never edits a file's content. Each file is
-moved with `mv`, and each batch of moves is staged by one `git update-index --index-info`, which
+renamed on disk, and each batch of moves is staged by one `git update-index --index-info`, which
 copies the source's own index entry (mode and blob) to the destination path and removes the
-source entry. That leaves the index exactly as a `git mv` per file would. If staging a batch
-fails, that batch's moves are moved back before the run aborts. Each move is
+source entry. That leaves the index exactly as a `git mv` per file would. Each move is
 confirmed as *source absent AND destination readable AND sha256 identical to the pre-move
 source*, per file — a count of moved files cannot see whether the right bytes arrived, which is
-the only failure a migration really has. It aborts at the first failure, and a clean tree
-(required for `--apply`) makes `git checkout -- .` a complete undo of a partial run.
+the only failure a migration really has.
+
+A file whose move cannot be made is named as `sync-paths-not-moved` and left as it was; the others
+move, and the run ends with exit 1. A move that fails its confirmation, or a batch that cannot be
+staged, stops the run with exit 1: that batch's files are put back, one that cannot be is named on
+stderr, and the batches before it stay staged. `--apply` requires a clean tree, so before anything
+else is changed `git reset --hard` undoes the staged moves; `git checkout -- .` does not, because
+they are in the index. After the reset, an untracked copy of a moved file can remain;
+`git ls-files --others` lists it.
 
 **Rehearsed on a clone of the reference consumer before shipping**, 5145 tracked files scanned:
 
@@ -315,8 +325,8 @@ moves planned / applied / verified      2667  (git reported 2670 renames, 0 cont
                                                tracked file count identical either side)
 REFUSED                                   48  45 ambiguous, 3 with no derivable area
 DEFERRED (stories/, see below)          1001
-destinations still carrying a token        0  <- the script's own self-check, both roads
-re-run after applying                   rc=3  <- nothing left to migrate; it is idempotent
+re-run after applying                exit 1  <- nothing left to move; the 48 refused are named again.
+                                               With none refused: exit 0, `already conforming`
 ```
 
 That rehearsal moved files with a `git mv` per file. The batched staging that replaced it stages
@@ -335,33 +345,43 @@ in a stories/ dir outside the slot       1001  the subject; 23 of the 1024 under
                                                directory were already conforming
 ```
 
-**The pre-push validator's blocking set and this plan are not the same set.** A path refused as
-`COLLISION` or `DEST-EXISTS` is blocked by the validator and refused by the migrator, so it is
-resolved by hand.
+**The pre-push validator's blocking set and this plan are not the same set.** A path the migration
+refuses can still be blocked by the validator, `sync-paths-collision` and `sync-paths-dest-exists`
+among them; it is resolved by hand.
 
-**Six things it will not do, each reported rather than guessed:**
+**Eight things it will not do, each reported rather than guessed:**
 
-- **Two paths mapping to one destination** are each REFUSED as `COLLISION`, with every source
+- **Two paths mapping to one destination** are each REFUSED as `sync-paths-collision`, with every source
   named. Neither moves.
-- **A path whose destination already exists** (a file, a directory or a symlink), or whose nearest
-  existing ancestor is a file or a symlink, is REFUSED as `DEST-EXISTS`, naming source and
-  destination, and that ancestor. The existing file is never overwritten. Decide
+- **A path whose destination already exists** (a file, a directory or a symlink, or a path the index
+  holds), or has a file, a symlink or an index entry such as a submodule where a directory above it
+  has to be, is REFUSED as `sync-paths-dest-exists`, naming source and
+  destination, and what stands above it. What is there is never overwritten. Decide
   which file is the artifact and re-run.
+- **A path the check would still block**, where it would be moved to or where it stands with no other
+  place to go (`_bmad-output/stories/story-1-1-2fa-login.md`), is REFUSED as
+  `sync-paths-still-refused`, with the check's reason. Rename it, or declare the area it belongs in,
+  and re-run.
+- **A path that would move and is no regular file** (a symlink, a submodule, or a tracked file that
+  is not on disk) is REFUSED as `sync-paths-no-file`, naming the destination. Move it by hand, a
+  symlink with its target put right.
 
 - **A path naming two different sprints** (`story-S246-1-s11-...`, `gate-log-archive-s291-s292.md`)
-  is REFUSED. Which sprint owns it is not derivable, and picking one silently files an artifact
+  is REFUSED as `sync-paths-ambiguous`. Which sprint owns it is not derivable, and picking one silently files an artifact
   under the wrong sprint forever.
 - **A sprint directory directly under a scan root that is not an area** (`_bmad-output/s177/`) is
-  REFUSED. There is no area to anchor the slot to.
-- **A story file with no sprint anywhere in its name** (`bug-mobile-layout.md`, `192-ff-A-…`,
-  `story-168-process-A.md`) is REFUSED. It is non-conforming — the `stories/` directory it sits in
+  REFUSED as `sync-paths-no-area`. There is no area to anchor the slot to.
+- **A story file whose sprint neither its `**Sprint:**` line nor a leading number in its name gives**
+  (`bug-mobile-layout.md`), or whose `**Sprint:**` line does not read as a number, is REFUSED as
+  `sync-paths-story-no-sprint`. It is non-conforming — the `stories/` directory it sits in
   has no `s<N>/` above it — but there is nothing to derive a destination from, and a guess would
   file it under a sprint that never produced it. Rename it and the next run moves it. **23 on the
   reference consumer.** This replaced the wholesale `stories/` deferral: the class is no longer
   *this directory is hard*, it is *this file cannot be placed*, and it empties one rename at a time.
-- **A path holding a tab or a newline** is REFUSED as `UNSAFE-NAME`. The plan and move lists are
-  tab-separated lines, so such a name cannot be carried through them intact. Rename it without the
-  tab or newline and the next run moves it. Every other byte is read as it is. Tracked paths are
+- **A path holding a tab or a newline** is REFUSED as `sync-paths-unsafe-name`. Planned moves are
+  handed on as lines, so such a name cannot be carried through them intact. Rename it without the
+  tab or newline and the next run moves it. So is a path in which a name would be empty, `.` or `..`
+  once its sprint is taken out. Every other byte is read as it is. Tracked paths are
   listed NUL-delimited, so `core.quotePath` never quotes a non-ASCII, backslash or double-quote
   name out of the scan.
 
@@ -391,12 +411,12 @@ file already does.
 
 | reader | was | is |
 |---|---|---|
-| `ai-dlc-continue.sh`, `ai-dlc-acknowledge.sh` | `ls -t` over every adversarial series in one directory — 135 files, 56 sprints | glob inside `s<N>/`, `<N>` from `sprint-status.sh sprint-id`; no cross-sprint fallback |
-| `validate-mandatory-rules.sh` Check 6 | a zero-match glob printed PASS | a zero match with stories on disk for other sprints FAILS, and the corpus count is the control |
-| `validate-retro-evidence.sh` | `docs/retro/sprint-<N>.md` | `docs/retro/s<N>/retro.md`, with absent distinguished from uncited |
-| `validate-spec-adoption.sh` | `docs/retro/sprint-*.md`, sprint parsed from the basename | `docs/retro/s*/retro.md`, sprint read from the directory |
-| `validate-provenance-block.sh` | a retro-path regex whose silence exempted every retro | same regex on the new shape, with same-run probes both ways |
-| `validate-draft-stamps.sh` | a missing artifact directory reported as PASS | `PASS WITH SKIPS`, naming what ran |
+| the Stop hook, the acknowledge hook | `ls -t` over every adversarial series in one directory — 135 files, 56 sprints | glob inside `s<N>/`, `<N>` from `scripts/ai-dlc/go/ai-dlc sprint id`; no cross-sprint fallback |
+| `scripts/ai-dlc/go/ai-dlc check mandatory-rules` Check 6 | a zero-match glob printed PASS | a zero match FAILS when story files sit in a `stories/` directory outside every sprint slot, and that count is the control; with none there it is a SKIP, and other sprints' slots are not counted |
+| `scripts/ai-dlc/go/ai-dlc check retro-evidence` | `docs/retro/sprint-<N>.md` | `docs/retro/s<N>/retro.md`, with absent distinguished from uncited |
+| `scripts/ai-dlc/go/ai-dlc check spec-adoption declare` | `docs/retro/sprint-*.md`, sprint parsed from the basename | `docs/retro/s*/retro.md`, sprint read from the directory |
+| `scripts/ai-dlc/go/ai-dlc provenance check` | a retro-path regex whose silence exempted every retro | same regex on the new shape |
+| `scripts/ai-dlc/go/ai-dlc check draft-stamps` | a missing artifact directory reported as PASS | `PASS WITH SKIPS`, naming what ran |
 
 ## Migration ledger
 
@@ -417,7 +437,7 @@ one read the same.
 ```legacy-artifact-paths
 ```
 
-**What each became.** This is now the map 10d's migration script works from, and it is complete —
+**What each became.** This is now the map 10d's migration works from, and it is complete —
 **the version 10a shipped was not, and it said it was.** Its header read *"so 10c has no design
 work left to do"*, and it had no row for either log at `_bmad-output/` ROOT: those two sit under a
 scan root but under no AREA, so no row in the table could be composed for them without a decision
@@ -451,7 +471,7 @@ no-loss, irreversible), and never mint a status token like `-pending`: the ordin
 covers this and a second spelling would be the fourth destination this file exists to prevent.
 
 **THE BAR ON CREATING `s<N+1>/` EARLY IS ABOUT ORDERING, NOT ABOUT THE NUMBER BEING UNKNOWN.**
-It is knowable — `sprint-status.sh sprint-id` resolves it at that point and core hooks call it
+It is knowable — `scripts/ai-dlc/go/ai-dlc sprint id` resolves it at that point and core hooks call it
 on Stop and PreToolUse. Stating it as unknown is falsifiable in one command, and a reader who
 falsifies it discounts the no-loss warning beside it. The real constraint is that `roll()` owns
 directory creation; a slot minted before the roll pre-empts it.
@@ -477,7 +497,7 @@ in no core file except write instructions, a pause-write allowlist arm and a pro
 exclusion — so a sprint slot buys nothing here and costs one file per sprint. That is the exact
 condition this archive exists to end: the reference consumer reached 158 dated snapshot archives,
 in five different timestamp spellings, before anything bounded them. One file, appended forever,
-written only by `rotate-snapshot-archive.sh`.
+written only by `scripts/ai-dlc/go/ai-dlc snapshot rotate`.
 
 Three spellings of one `docs/retro/` path (`sprint-<N>.md`, `sprint-N.md`, `sprint-*.md`) collapse
 to one entry when they move, which is the whole argument in miniature.
@@ -490,8 +510,9 @@ syntactic check CANNOT catch* documents.
 
 `stories_dir` is now a TEMPLATE the schema owns (`sprint-status.json`), carrying the sprint slot,
 with `{sprint}` substituted as a number for one sprint's corpus or as `*` for every sprint's.
-Every program that needs the corpus resolves it from there; **I84 forbids a second copy**, which
-is what the old literal had in four places. The story-id join is re-derived in the same direction
+Programs that need the corpus resolve it from there, and the distribution's Go test
+`TestDeclaredPathsHaveOneReader` fails on one that writes that directory in one string or joins it
+with `+`. The story-id join is re-derived in the same direction
 as everything else here: the sprint comes from the DECLARATION and the entry key contributes only
 the index, so `story-302-1` resolves to `s302/stories/story-1-*.md` and no spelling of the sprint
 in a basename can hide a story from Check 6 again.

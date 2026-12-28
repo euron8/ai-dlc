@@ -1,3 +1,0 @@
-# `seed`: run.sh lists the tracked files of the sandbox root with `git ls-files` to build its copied distribution (the
-# copy is its own scratch git work tree, which install.sh requires, BL-892), so that root must be a work tree.
-seed

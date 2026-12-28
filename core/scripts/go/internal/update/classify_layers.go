@@ -42,7 +42,7 @@ type classifyLayerLoader struct {
 
 func classifyLayerOpen(r ClassifyRefs, detector string) *classifyLayerLoader {
 	next := func(verb string, words ...string) string {
-		return NextStep(verb, append(slices.Clone(words), "--dist", r.Dist.Dir())...)
+		return applyRun(verb, append(slices.Clone(words), "--dist", r.Dist.Dir())...)
 	}
 	return &classifyLayerLoader{classifyLooker: classifyLook(r, detector), bad: map[classifyLayerAt]bool{}, in: &classifyLayerInput{
 		Base: r.Base, Theirs: r.Theirs, Next: next, Shared: map[string]bool{}, Core: map[classifyLayerAt]classifyLayerCore{},
