@@ -22,7 +22,7 @@ const joinDocTestText = "# Title\n\n## Alpha\nThe first section says what the pr
 
 const (
 	joinDocTestAssembler = "partition-document" + ".s" + "h"
-	joinDocTestEdges     = " MOVED-CITE edge(s) from serial-remediation-worklist" + ".s" + "h\n"
+	joinDocTestEdges     = " MOVED-CITE edge(s) from round join-worklist\n"
 )
 
 // joinDocTestFS is a file system a test reaches into: each function, when set, runs before the call it names.

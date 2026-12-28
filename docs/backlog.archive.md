@@ -58890,3 +58890,95 @@ Provenance: batch 286, cluster BELOWTOP, by ai-dlc-34; id allocated by lead ai-d
 
 verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestInstallBelowTheTop|TestBelowTheTopIsOneText|TestPullAtTop)$' ./internal/jointest ./internal/update 2>&1)"; for t in TestInstallBelowTheTop TestBelowTheTopIsOneText TestPullAtTop; do case "$o" in *"--- PASS: $t "*) ;; *) exit 1 ;; esac; done
 
+## BL-1527 — the shell update engine deletes a project's file in `scripts/` that has the name of one of ours
+
+Filed 2026-12-28 (batch 286). DEFECT. Owner: `core/skills/ai-dlc-update/reconcile/apply.sh` and `pull.sh`, and `core/scripts/go/internal/update/pull_resolve.go`.
+
+Observed, one whole `pull.sh apply` on a project installed in today's layout, to a release that changed another script: a tracked `scripts/<name>` with a line that was not committed was gone, and so was a file of the project's own that was never committed. The pull ended with exit 0, asked nothing and named neither file. The one trace was a `RESOLVED relocate-move` row in the run's `apply.out`, under the project's git directory. The loop is in every shell engine since 0.126.1. An ordinary apply ran it, and so did the apply after a deferred self-update; `--finish` did not.
+
+Goal, one done condition: no step of an update removes a file of the project whose content no release shipped, without the user's answer.
+
+Work list:
+
+1. BUILT. The loop removes a plain file only when its content is one that a release up to base or theirs shipped as that script. Every other file is kept: an edited copy, committed or not, a file of the project's own, a link, and one whose content could not be compared.
+2. BUILT. The old copy stays when the new one is not in its place. A directory that stands where a script goes is now a failure to place it; the engine used to move the script into that directory and say that it was placed.
+3. BUILT. A kept file is a `NOTE relocate-kept` row and a removed one a `RESOLVED relocate-move` row, one for each file. `pull.sh apply` prints both, and the pull request holds both, less a kept file that is gone since. `deliver` reads a row's name that is a core path in either release as the installed file alone. It read it as the project's path too, and so committed a project's own file at `scripts/<name>`, that of a script the release dropped and of one in a directory included. It also holds each such file, and each kept one, so that one the user stages or edits after the apply stays out of the commit.
+4. BUILT. `stray_sweep` removes a file named `<dir>.incoming.<digits>` only when it opens as git's listing of that directory, as the Go does.
+5. BUILT. `pull resolve`, in the Go and in the shell, counts a file at the old place as owed only when a release shipped its content. The report's heading no longer says that an apply discards an edited copy.
+6. BUILT. `TestOldPlaceShellEngineRemovesOnlyWhatAReleaseShipped` runs the shipped `apply.sh` over every shape at once; `TestDeliverOldPlaceShellEngineLeavesTheProjects` runs the shell's apply, finish and deliver, in package update/half, which its name selects; `TestOldPlaceShellResolve` its resolve; `TestOldPlaceGoUpdateLeavesEveryFile` runs the Go's.
+
+Limits:
+
+- The first apply of a project that still runs an older shell engine is that engine's own, and it removes the files as before.
+- With no dirty snapshot recorded for the release, the shell's `deliver` commits every changed path, a kept file included. That is so for an apply begun under an engine from before the snapshot, or when the snapshot is gone from the project's git directory. `deliver` says so in its `NOTE deliver-no-snapshot`. The lead ruled that it stays.
+- A project's own file at the name of a script that the release dropped, or of one in a directory, is neither removed nor committed, and nothing tells the user that it stays. Where the update does not change or drop that script either, `deliver` treats the file as any other of the project's: one that the user stages during the update goes into the commit.
+
+Step: n/a
+
+Provenance: batch 286, cluster RELOC, found by the builder of BL-1515; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run '^(TestOldPlaceShellEngineRemovesOnlyWhatAReleaseShipped|TestDeliverOldPlaceShellEngineLeavesTheProjects|TestOldPlaceGoUpdateLeavesEveryFile|TestOldPlaceShellResolve|TestPullResolveEmptyRange)$' ./internal/update | grep -c '^--- PASS: Test')"; [ "$n" = 5 ] || exit 3
+**LANDED (v0.1481.0).** Batch 286, cluster RELOC. Items 1 to 6 are built.
+
+## BL-1537 — a release of this repository ran its whole push gate twice
+
+**LANDED (v0.1481.0).** Batch 286, cluster NOPRECHECK. Every item is built.
+
+Filed 2026-12-28 (batch 286), on the operator's order to drop the pre-check. Owner: package `release`, `CLAUDE.md` "Build process".
+
+`release precheck` ran the stamp's own push hook and pushed nothing; the push then ran the same hook again, with no test cached. In the releases 0.1476.0, 0.1477.0 and 0.1478.0 the pre-check took about six minutes each and found nothing, and the sessions that build were held for both runs. Its result decided nothing: `release status` printed it, and no step read it.
+
+Goal, one done condition: a release of this repository runs its push gate once, in the push, and no program, rule or guide tells anyone to run it before.
+
+Work list:
+
+1. BUILT. The verb `release precheck`, its log, exit and time files and its line in `release status` are gone. Its refusals for a worktree that is not the stamp and for an `origin/main` that moved stand in `release push` (U1, U3). A new stamp still removes the files that an earlier pre-check left in a directory of its name.
+2. BUILT. `CLAUDE.md`, `.claude/rules/operator-rulings.md` and `docs/go-unit-standards.md` name the push alone. `release restack` ends by naming `release push`.
+3. BUILT. The table of replaced programs keeps its row for the old `precheck` command and says that no command stands in for it.
+
+Result: `TestLeadReleaseEndToEnd` pushes with a hook that refuses, and nothing reaches origin; it then pushes with one that passes, and holds what the hook was given to written-out values, which it used to compare with the pre-check's.
+
+What is lost: a red gate shows only at the push, so it spends that push's advisor call, and the sessions are held for one run that delivers nothing. It still puts nothing on origin. This entry replaces what BL-1440 says of the pre-check.
+
+Step: n/a
+
+Provenance: batch 286, cluster NOPRECHECK, by ai-dlc-34; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; v="$(./ai-dlc-release verbs)" || exit 9; case "$v" in *"release push"*) ;; *) exit 9 ;; esac; case "$v" in *"release precheck"*) exit 1 ;; esac
+
+## BL-1534 — two checks of this repository give a wrong answer when a session runs them by hand
+
+**LANDED (v0.1481.0).** Batch 286, cluster REPOGAPS. Both items are built.
+
+Filed 2026-12-28 (batch 286). DEFECT. Owner: `core/scripts/go/internal/checks/rulefile_decide.go`, `internal/base/runner.go`, `internal/base/world_os.go`, `internal/release/claim.go`.
+
+Goal, one done condition: run by hand on a sound tree, both checks end and find nothing.
+
+1. BUILT. `check rule-files` looked for the duty word "enforce" and found it inside "enforcer", so a sentence of `CLAUDE.md` read as a weak duty. The false-positive set over the 161 files the check reads was that one finding; it is empty now.
+2. BUILT. `ai-dlc-release check` reads git's lines for a push from its standard input. An agent's shell gives its commands a socket that nobody closes, so a bare check waited: it was stopped at 25 s, and now ends in 15 s with 0. A terminal, a socket or another device that is not the null one is not read, and a line says that no line of a push was judged. `check pushed-tree` alone refuses with 2. A here-document, which is what the push hook gives, a pipe and `/dev/null` are read as before.
+
+Limit: an open pipe to which nobody writes is still waited for, since git's own lines come through one.
+
+Step: n/a
+
+Provenance: batch 286, cluster REPOGAPS, by ai-dlc-db; id allocated by lead ai-dlc-manager.
+
+verify: sh out="$(cd core/scripts/go && go test -count=1 -v -run '^(TestGroupInput|TestRulefileScans|TestClaimPushedTree)$' ./internal/base ./internal/checks ./internal/release 2>&1)" || exit 1; [ "$(printf '%s\n' "$out" | grep -cE '^--- PASS: (TestGroupInput|TestRulefileScans|TestClaimPushedTree) ')" = 3 ]
+
+## BL-1535 — a restart of the computer takes a session's uncommitted work, and no rule says so; and odd bytes in a failed call's id were not tested
+
+**LANDED (v0.1481.0).** Batch 286, cluster REPOGAPS. Both items are built.
+
+Filed 2026-12-28 (batch 286). DEFECT. Owner: `.claude/rules/tool-hazards.md`, `core/scripts/go/internal/steer/timed_test.go`.
+
+Goal, one done condition: the rules that every session reads say what a restart takes and how to get it back, and a failed call is matched to its act by the whole id.
+
+1. BUILT. `tool-hazards.md` says that a restart empties `/private/tmp`, what to commit and where to keep notes, and to pin a detached sha before a prune. The operator approved the text.
+2. BUILT. `TestTimedFactsID` gives a failed call and its act ids that differ by one character, for eight characters, each beside the case where both ids are the same. The program was right already.
+
+Step: n/a
+
+Provenance: batch 286, cluster REPOGAPS, by ai-dlc-db; id allocated by lead ai-dlc-manager.
+
+verify: sh grep -qF 'before any `git worktree prune`' .claude/rules/tool-hazards.md || exit 1; out="$(cd core/scripts/go && go test -count=1 -v -run '^TestTimedFactsID$' ./internal/steer 2>&1)" || exit 1; [ "$(printf '%s\n' "$out" | grep -c '^--- PASS: TestTimedFactsID ')" = 1 ]
+

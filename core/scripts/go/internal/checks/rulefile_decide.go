@@ -36,7 +36,7 @@ var (
 	rulefileHead      = regexp.MustCompile(`^\s*(?:[-*>]\s+)*(\*\*|#+\s*)minimum mechanism\b`)
 	rulefileField     = regexp.MustCompile(`failures? caught:`)
 	rulefileSoft      = regexp.MustCompile(`\b(should|try to|consider|prefer|in most cases|when possible|ideally)\b`)
-	rulefileMandate   = regexp.MustCompile(`MUST|SHALL|mandate|enforce|require|violation|gate.FAIL`)
+	rulefileMandate   = regexp.MustCompile(`MUST|SHALL|mandate|enforce(?:[^r]|$)|require|violation|gate.FAIL`)
 	rulefileExempt    = regexp.MustCompile(`should (not|never)|the user should|(do not|don't|never) (try to|consider|prefer)|not a .{0,20}mandate`)
 	rulefileTriple    = []struct {
 		name string

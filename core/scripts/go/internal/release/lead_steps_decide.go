@@ -122,12 +122,6 @@ func leadPushLine(tree, stamp, branch, log, rc string) string {
 		leadQuote(rc), leadQuote(tree), leadQuote(stamp+":refs/heads/"+branch), leadQuote(log), leadQuote(rc))
 }
 
-// leadHookLine is what git gives the pre-push hook for that push of a branch origin does not hold: the
-// local name is the object name as it was typed.
-func leadHookLine(stamp, branch string) string {
-	return stamp + " " + stamp + " refs/heads/" + branch + " " + strings.Repeat("0", len(stamp)) + "\n"
-}
-
 // leadWindow is the record of a held window.
 type leadWindow struct{ Branch, Stamp, Restore, Opened, Confirmed string }
 

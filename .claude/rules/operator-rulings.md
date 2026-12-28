@@ -56,7 +56,7 @@ discriminating probe, and CLAUDE.md's builder steps; the gate runs everything el
 Load from ai-dlc sessions on the batch is the lead's to schedule.
 
 - An aligned analysis action plan is scheduled as builds in the same batch, one fresh session per cluster; never only as backlog items.
-- A release's pre-check and push go ahead of every session run, which is held or stopped to make room.
+- A release's push goes ahead of every session run, which is held or stopped to make room.
 - Stop on box readings, never on a count of sessions or ended runs or a fixed threshold. Hot is not saturated: stop for load only on about five minutes of work slowing, the newest run first.
 - A session starts its test runs when it is ready. Before stamping or landing a bundle, the lead checks its members' files for overlap.
 - No session blocks in the foreground on the box or a run: background it and use exit notices.

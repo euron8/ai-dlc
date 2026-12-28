@@ -134,7 +134,7 @@ func TestJoinLaneFilesRound(t *testing.T) {
 func TestJoinLaneWorklist(t *testing.T) {
 	head := []string{"LANE-ARTIFACT: requirements-serial --pass 2", "LANE-ARTIFACT-PATH: st"}
 	edges := func(n string) string {
-		return "LANE-EDGES: files, by edit set and " + n + " MOVED-CITE edge(s) from serial-remediation-worklist" + ".s" + "h"
+		return "LANE-EDGES: files, by edit set and " + n + " MOVED-CITE edge(s) from round join-worklist"
 	}
 	one, two := "LANE: 1 files: st/a.md parts: 1.md", "LANE: 2 files: st/b.md parts: 2.md"
 
@@ -196,7 +196,7 @@ func TestJoinLaneSections(t *testing.T) {
 	joinLaneTestWant(t, "kept copies", joinLaneReport(in),
 		"LANE-ARTIFACT: x-serial --pass 1", "LANE-ARTIFACT-PATH: "+copies,
 		"LANE-SECTIONS: kept -- lanes edit "+copies+"/<n>.md, section-local lines; the lane join (--artifact x-serial --pass 1 --artifact-path "+copies+") reassembles the document once",
-		"LANE-EDGES: files, by edit set and 3 MOVED-CITE edge(s) from serial-remediation-worklist"+".s"+"h",
+		"LANE-EDGES: files, by edit set and 3 MOVED-CITE edge(s) from round join-worklist",
 		"LANE: 1 files: "+s("1")+" "+s("2")+" parts: 1.md 2.md",
 		"LANE-ITEM: 1 HIT \"in one\" at "+s("1")+":5",
 		"LANE-ITEM: 1 MOVED-CITE "+s("2")+":1  "+s("2")+":2 -> 2 \"b1 x\"",
@@ -221,7 +221,7 @@ func TestJoinLaneSections(t *testing.T) {
 	in.KeepCopies, in.Work = false, joinLaneWork{Ran: true, Hits: in.Work.Hits}
 	in.Nodes = joinLaneNodes(joinLaneDocument, false, []string{copies + "/1.md", copies + "/2.md", copies + "/3.md"}, "deep/st/x.md")
 	joinLaneTestWant(t, "no copies", joinLaneReport(in), "LANE-ARTIFACT: x-serial --pass 1", "LANE-ARTIFACT-PATH: st/x.md",
-		"LANE-EDGES: files, by edit set and 0 MOVED-CITE edge(s) from serial-remediation-worklist"+".s"+"h",
+		"LANE-EDGES: files, by edit set and 0 MOVED-CITE edge(s) from round join-worklist",
 		"LANE: 1 files: deep/st/x.md parts: 1.md 2.md 3.md", "LANE-ITEM: 1 HIT \"in one\" at deep/st/x.md:5",
 		"LANE-COUNT: 1", "FANIN-COUNT: 0", "WORKLIST-COUNT: 1")
 }

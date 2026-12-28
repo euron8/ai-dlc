@@ -10,7 +10,7 @@ func replacedRL1() []base.Replacement {
 	const gone = "not built: a release whose base has not landed is not stamped, so no push has a stacked base to find"
 	return []base.Replacement{
 		{Old: lead, Form: "stamp", Verb: program + LeadStampVerb},
-		{Old: lead, Form: "precheck", Verb: program + LeadPrecheckVerb},
+		{Old: lead, Form: "precheck", Note: "no command: the push runs the hook, once; " + program + LeadPushVerb + " prints its line"},
 		{Old: lead, Form: "push", Verb: program + LeadPushVerb},
 		{Old: lead, Form: "verify-push", Verb: program + LeadVerifyPushVerb},
 		{Old: lead, Form: "merge", Verb: program + LeadMergeVerb},

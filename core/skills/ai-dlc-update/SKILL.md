@@ -137,7 +137,8 @@ re-invoke:
 - on no branch, or on an update branch: return to the working branch;
 - an apply is not finished, or an update is not delivered: finish and deliver that pull;
 - a file the release installs is missing, or an old copy stands at its former place: the operator puts the named file
-  back from the project's history, or removes the named old copy, and commits. The line names one
+  back from the project's history, or removes the named old copy, and commits. Only a copy that a release shipped is
+  named; a file of the project's own at such a place stays and is never named. The line names one
   file at a time, so run `pull resolve` again and repeat until it no longer refuses; an `untangle` starts only then;
 - the update engine's own files are owed: only a later release brings them;
 - any other cause, or a line that says it `could not be told`: STOP with that line.

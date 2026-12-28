@@ -70,10 +70,13 @@ func groupVerbs(args []string) []Verb {
 
 // runGroup reads standard input once and runs every verb of the group with no arguments, each with a
 // reader of its own over those bytes. It prints each one's findings, runs them all whatever the earlier
-// ones answered (a panic in one is printed and counts as exit 2), and returns the highest exit.
+// ones answered (a panic in one is printed and counts as exit 2), and returns the highest exit. An input that
+// InputHeld names is not read: a line says so, and each verb gets an empty one.
 func runGroup(w World, program string, group []Verb) (exit int) {
 	var in []byte
-	if w.Stdin != nil {
+	if InputHeld(w) {
+		fmt.Fprintf(w.Stderr, "%s: standard input is a terminal or a socket and was not read: no line of a push is judged\n", program)
+	} else if w.Stdin != nil {
 		b, err := io.ReadAll(w.Stdin)
 		if err != nil {
 			fmt.Fprintf(w.Stderr, "%s: reading standard input: %s\n", program, ShownName(err.Error()))

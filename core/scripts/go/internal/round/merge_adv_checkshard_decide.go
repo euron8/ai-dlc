@@ -200,7 +200,7 @@ func mergeAdvCSNoBlockText(file, dir string) string {
 
 func mergeAdvCSNoSubjectText(in, name string) string {
 	return "no subject resolvable: " + in + " holds no entry spelled exactly " + name +
-		" with two or more story files, and the shard's artifact names no file partition-document" + ".sh splits"
+		" with two or more story files, and the shard's artifact names no file that `part split` cuts"
 }
 
 func mergeAdvCSNoDocumentText(dir, name string) string {

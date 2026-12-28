@@ -75,7 +75,6 @@ func TestSyncAgentsRenderRecorded(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := strings.ReplaceAll(string(tok), "@@SYNC-AGENTS-PREFIX@@", SyncAgentsPrefix)
-			want = strings.ReplaceAll(want, "@@SYNC-AGENTS-PROTECT@@", "A path `.claude/hooks/ai-dlc-protect"+".sh` protects")
 			if syncTestSum(want) != sums[role] {
 				t.Fatalf("%s: the recorded text with its tokens put back is not the pinned bytes", role)
 			}

@@ -304,7 +304,7 @@ const (
 	joinSubjTestSpecOK = "SPEC-RENDER: R/" + joinSubjTestLog + " -- rendered through its last decision (line 2)\n" +
 		"SPEC-RENDER: R/" + joinSubjTestLog + " -- 1 uncorrected Render line(s) since its last commit (2020-01-01T00:00:00Z), 1 Write row(s) of SPEC.md since then; 1 write(s) of the memlog in this window\n"
 	joinSubjTestSpecNone = "SPEC-RENDER: SKIP -- the split gave the SPEC no part, so no SPEC was repaired in this join\n"
-	joinSubjTestTwoLanes = "LANE-EDGES: files, by edit set and 0 MOVED-CITE edge(s) from serial-remediation-worklist" + ".s" + "h\n" +
+	joinSubjTestTwoLanes = "LANE-EDGES: files, by edit set and 0 MOVED-CITE edge(s) from round join-worklist\n" +
 		"LANE: 1 files: " + joinSubjTestPRD + " parts: 1.md 2.md\n" +
 		"LANE: 2 files: " + joinSubjTestSpec + " parts: 3.md\n"
 )
@@ -549,7 +549,7 @@ func TestJoinSubjLanes(t *testing.T) {
 		s.part("3.md", joinSubjTestEntry("F-3", "repaired", joinSubjTestSpec, ""))
 		moved := fmt.Sprintf("MOVED-CITE %s:3  prd.md:%d -> %d", joinSubjTestSpec, at, at+1)
 		res := s.joins("JOINED: R/"+s.rec()+" (3 parts, 3 writers)\nESCALATED-COUNT: 0\nLANE-ARTIFACT: requirements-serial --pass 1\nLANE-ARTIFACT-PATH: "+record.OutputName+
-			"\nLANE-EDGES: files, by edit set and 1 MOVED-CITE edge(s) from serial-remediation-worklist"+".s"+"h\nLANE: 1 files: "+joinSubjTestPRD+" "+joinSubjTestSpec+" parts: 1.md 2.md 3.md\nLANE-ITEM: 1 "+moved+
+			"\nLANE-EDGES: files, by edit set and 1 MOVED-CITE edge(s) from round join-worklist\nLANE: 1 files: "+joinSubjTestPRD+" "+joinSubjTestSpec+" parts: 1.md 2.md 3.md\nLANE-ITEM: 1 "+moved+
 			"\nLANE-COUNT: 1\nFANIN-COUNT: 0\nWORKLIST-COUNT: 1\n"+
 			"SPEC-RENDER: SKIP -- R/"+joinSubjTestLog+" carries no '(event) Render ... "+record.JoinMemlogPhrase+"' line, so no render is recorded to compare against\n"+
 			"SPEC-RENDER: R/"+joinSubjTestLog+" -- 0 uncorrected Render line(s) since its last commit (2020-01-01T00:00:00Z), 1 Write row(s) of SPEC.md since then; 0 write(s) of the memlog in this window\n", "")

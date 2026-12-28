@@ -134,6 +134,26 @@ func TestPullResolveEmptyRange(t *testing.T) {
 	must(t, os.Rename(filepath.Join(w.Root, "aside"), filepath.Join(w.Root, pullScripts+"a.sh")))
 	put(t, w.Root, "scripts/a.sh", "a\n")
 	equal("an old copy", "an old copy of a file stands at its former place: scripts/a.sh")
+	put(t, w.Root, "scripts/a.sh", "old\n")
+	equal("a copy that an earlier release shipped", "an old copy of a file stands at its former place: scripts/a.sh")
+	// Any other file at that place is the project's: nothing is owed for it, and no line names it.
+	put(t, w.Root, "scripts/a.sh", "a\nmine\n")
+	equal("an edited copy", "")
+	put(t, w.Root, "scripts/a.sh", "b\n")
+	equal("the content of another script", "")
+	must(t, os.Remove(filepath.Join(w.Root, "scripts/a.sh")))
+	must(t, os.Symlink("ai-dlc/a.sh", filepath.Join(w.Root, "scripts/a.sh")))
+	equal("a link to the script", "")
+	must(t, os.Remove(filepath.Join(w.Root, "scripts/a.sh")))
+	// A clone without its whole history does not say whose the file is.
+	put(t, u.dir, ".git/shallow", u.base+"\n")
+	put(t, w.Root, "scripts/a.sh", "old\n")
+	proj, _, err := pullProject(w)
+	must(t, err)
+	if ours, err := pullOldCopy(proj, DistOpen(w, u.dir), u.base, "scripts/a.sh"); ours || err == nil || !strings.Contains(err.Error(), "whether a release shipped scripts/a.sh cannot be told") {
+		t.Errorf("a clone cut short: %v %v", ours, err)
+	}
+	must(t, os.Remove(filepath.Join(u.dir, ".git/shallow")))
 	must(t, os.Remove(filepath.Join(w.Root, "scripts/a.sh")))
 
 	// Another repository named by the environment: no step goes on.

@@ -222,15 +222,19 @@ pl_range_empty() (
   # The list is split on blanks inside machinery_paths, so it runs under the default IFS.
   mp="$(IFS="$(printf ' \t')$IFS"; BASE="$sk"; machinery_paths)" && [ -n "$mp" ] || exit 1
   GIT_LITERAL_PATHSPECS=1 git -C "$dist" diff --quiet --no-renames "$sk" "$THEIRS" -- $mp 2>/dev/null || exit 1
-  # apply.sh's place-arm has nothing to place and no old-path copy to remove: its own list, loaded, never copied.
+  # apply.sh's place-arm has nothing to place and no old-path copy to remove: its own list and test, loaded, never copied.
   eval "$(awk '/^manifest_dests\(\) \{/,/^\}/' "$R/apply.sh" 2>/dev/null)"
-  command -v manifest_dests >/dev/null 2>&1 || exit 1
+  eval "$(awk '/^script_shipped\(\) \{/,/^\}/' "$R/apply.sh" 2>/dev/null)"
+  command -v manifest_dests >/dev/null 2>&1 && command -v script_shipped >/dev/null 2>&1 || exit 1
   dests="$(manifest_dests)" && [ -n "$dests" ] || exit 1
   for p in $dests; do
     [ -f "$c/$p" ] || exit 1
     # The old layout was flat: scripts/<dir>/<file> is the consumer's own, never an old copy.
     case "${p#scripts/ai-dlc/}" in */*) continue ;; esac
-    [ ! -f "$c/scripts/${p#scripts/ai-dlc/}" ] || exit 1
+    # A file there that no release shipped is the consumer's own too: apply.sh keeps it, so nothing is owed for it.
+    old="$c/scripts/${p#scripts/ai-dlc/}"
+    [ -f "$old" ] && [ ! -L "$old" ] || continue
+    script_shipped "$old" "${p#scripts/ai-dlc/}"; [ "$?" -eq 1 ] || exit 1
   done
   # The classifier agrees: any row but DIST-ONLY-SKIP is work, or the consumer's own state. Its --templates mode is
   # not asked: every path in template-sites.md is under templates/, and a change there already ended the test above.
@@ -1246,6 +1250,7 @@ pl_apply() {
     del_n=$((del_n + 1))
   done < "$RUN/deletions"
   awk -F'\t' '($1 == "WORKLIST" && $2 != "semantic-merge") || ($1 == "DECISION" && $2 != "deletion") {print "DECIDE " $2 " " ($3 == "" ? "-" : $3) " pending"}' "$RUN/apply.out"
+  awk -F'\t' '$1 == "NOTE" && $2 == "relocate-kept" {print $1 " " $2 " " $3 " " $4}' "$RUN/apply.out"
   awk -F'\t' '{print "DECIDE " $1 " " $2 " " $5}' "$RUN/decisions.tsv"
   # HOOK pre-gate-repair (H-X1), after apply and before deliver: report-only rows, then the flush.
   pl_phase pre-gate-repair
@@ -1436,7 +1441,7 @@ pl_cut_from() { # <consumer> <branch> -> the branch it was cut from, by HEAD's r
 # change is in the file now, whatever the snapshot's overrides sidecar says of it; a `left` one only where the change comes
 # out of the file cleanly, and what is then left of the file is its merge base. So is a `taken` one retired and gone from
 # the worktree. `$RUN/deliver.hold` lists every other one the sidecar or a `stamped` or `unsure` row names on a file dirty
-# at the snapshot, one already committed (its row no longer live) included: it is never taken, whatever else names it, and its staged entry stays as it is. Nor is an override HEAD did not have when the
+# at the snapshot, one already committed (its row no longer live) included, and each file of the project's own at a core name of ours: it is never taken, whatever else names it, and its staged entry stays as it is. Nor is an override HEAD did not have when the
 # pull began (untracked, added or renamed); `$RUN/deliver.ovrnew` lists each one a row names.
 # pl_deliver_merge commits a keep-selected path dirty at the snapshot as the pull's change only (base
 # the snapshot's worktree blob, or `$RUN/deliver.ovrbase`'s, ours HEAD, theirs the worktree, all three in repository form); the
@@ -1535,7 +1540,28 @@ pl_deliver_select() {
     if [ "$why" = take ]; then printf '%s\n' "$k" >> "$RUN/deliver.weak.raw"; else printf '%s\n' "$k" >> "$RUN/deliver.hold"; fi
     [ "$s" = - ] && { [ "$why" = take ] || [ "$st" = unsure ]; } && printf '%s\t%s\t%s\n' "$k" "$st" "$h" >> "$RUN/deliver.ovrlate"
   done < "$RUN/deliver.ovrjudge"
-  # A row may name a core-relative path; its consumer path is taken too.
+  # A row may name a core-relative path, `scripts/x.sh` for core/scripts/x.sh: the pull's file is then its consumer path
+  # ALONE, because the project may hold a file of its own at the name as written. deliver.corenames: every path either release
+  # holds, and, for one as it stands under core/, that path less `core/`. The one row that names the old place itself is
+  # relocate-move, and only while nothing stands there: a file there now was put back, or is another. A file that does stand
+  # at such a name, or that apply.sh kept (relocate-kept), is held: one that is staged or edited after the apply too.
+  # No file of the pull's is held by this: no path under core/ is, less `core/`, a path that map_consumer gives.
+  { git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$BASE" -- core/ \
+      && git -C "$DIST" -c core.quotePath=false ls-tree -r --name-only "$THEIRS" -- core/; } > "$RUN/deliver.corels" 2>>"$RUN/deliver.err" && [ -s "$RUN/deliver.corels" ] \
+    || { echo "pull: the files under core/ of the two releases could not be listed from $DIST, so which names are the project's own is not known: $(tail -1 "$RUN/deliver.err" 2>/dev/null)" >&2; return 1; }
+  awk '{ if (!s[$0]++) print; sub(/^core\//, ""); if (!s[$0]++) print }' "$RUN/deliver.corels" > "$RUN/deliver.corenames" || return 1
+  # The status of pl_run_outs is not read: it is not 0 where a run has no finish.out.
+  pl_run_outs "$GD" > "$RUN/deliver.outs"
+  awk -F'\t' '$1 == "RESOLVED" && $2 == "relocate-move" { print $3 }' "$RUN/deliver.outs" > "$RUN/deliver.oldgone" || return 1
+  awk -v fc="$RUN/deliver.corenames" 'FILENAME == fc { c[$0] = 1; next } !($0 in c)' "$RUN/deliver.corenames" "$RUN/deliver.weak.raw" > "$RUN/deliver.weak.own" || return 1
+  while IFS= read -r k; do
+    [ -e "$CONSUMER/$k" ] || [ -L "$CONSUMER/$k" ] || printf '%s\n' "$k" >> "$RUN/deliver.weak.own"
+  done < "$RUN/deliver.oldgone"
+  { awk -F'\t' '$1 == "NOTE" && $2 == "relocate-kept" { print $3 }' "$RUN/deliver.outs" \
+      && awk -v fc="$RUN/deliver.corenames" 'FILENAME == fc { c[$0] = 1; next } $0 in c' "$RUN/deliver.corenames" "$RUN/deliver.weak.raw"; } > "$RUN/deliver.theirown" || return 1
+  while IFS= read -r k; do
+    [ ! -e "$CONSUMER/$k" ] && [ ! -L "$CONSUMER/$k" ] || printf '%s\n' "$k" >> "$RUN/deliver.hold"
+  done < "$RUN/deliver.theirown"
   : > "$RUN/deliver.keep"; : > "$RUN/deliver.strong"
   while IFS= read -r k; do
     [ -n "$k" ] || continue
@@ -1543,8 +1569,9 @@ pl_deliver_select() {
   done < "$RUN/deliver.strong.raw"
   while IFS= read -r k; do
     [ -n "$k" ] || continue
-    { printf '%s\n' "$k"; map_consumer "core/$k"; } >> "$RUN/deliver.keep"
+    map_consumer "core/$k" >> "$RUN/deliver.keep"
   done < "$RUN/deliver.weak.raw"
+  cat "$RUN/deliver.weak.own" >> "$RUN/deliver.keep" || return 1
   # The ignored sidecar counts only when its header is this snapshot's theirs and run; otherwise the filter is off.
   : > "$RUN/deliver.ign"; : > "$RUN/deliver.ignored"
   if [ -f "$snap.ignored" ] && [ "$(sed -n 1p "$snap.ignored")" = "ai-dlc-dirty-ignored 1 $h3 $h4" ]; then
@@ -1623,7 +1650,7 @@ pl_deliver_select() {
 # their `<HEAD mode> <merged blob>\t<path>` lines for pl_deliver_commit's temporary index;
 # `$RUN/deliver.overlap`: `<path>\t<overlap|unrecorded>` for each candidate it cannot merge (the
 # caller refuses on it); `$RUN/deliver.dmsame`: each merged path whose result is HEAD's own content, and
-# each held override (pl_deliver_select's `$RUN/deliver.hold`), so nothing of it is committed (pl_note_asked, and the pull-writes-rerecorded NOTE). Writes objects and files under $RUN only.
+# each held override and file of the project's own (pl_deliver_select's `$RUN/deliver.hold`), so nothing of it is committed (pl_note_asked, and the pull-writes-rerecorded NOTE). Writes objects and files under $RUN only.
 # ONE FORM FOR ALL THREE INPUTS, the repository's: ours is the HEAD blob; base is the snapshot's raw
 # worktree blob and theirs the worktree file, each hashed WITH the path's attributes (eol, clean,
 # LFS); the merged result is then repository form and is hashed `--no-filters`.
@@ -1921,8 +1948,9 @@ pl_deliver_prepare() {
 # reconcile-log-name (write the log at that path), override-readopt-subsumed, extension-retire,
 # extension-contradicts-core (each cancels or subsumes a WORKLIST row). Emit text (reconcile/apply.sh):
 # the finish-* rows (confirm by hand, restore a file), taught-schema-merge-first (merge, then re-check),
-# extension-adjudicated-unrouted (check the register). Every other kind is one line per kind in the body.
-PL_NOTE_FULL=" derivation-unassessable reconcile-log-name override-readopt-subsumed extension-retire extension-contradicts-core finish-unverified finish-classify-unrecorded finish-template-unrecorded finish-template-manifest-unreadable taught-schema-merge-first extension-adjudicated-unrouted derivation-line-shift artifact-derivations-measured "
+# extension-adjudicated-unrouted (check the register), relocate-kept (a file of the project's that stays). Every other kind
+# is one line per kind in the body.
+PL_NOTE_FULL=" derivation-unassessable reconcile-log-name override-readopt-subsumed extension-retire extension-contradicts-core finish-unverified finish-classify-unrecorded finish-template-unrecorded finish-template-manifest-unreadable taught-schema-merge-first extension-adjudicated-unrouted derivation-line-shift artifact-derivations-measured relocate-kept "
 # Every other NOTE kind apply.sh emits, every deliver note (pl_dnote; listed whole under "Deliver notes"), and
 # the NOTE kinds pull.sh itself records for the body (report-restarted, pl_write_region) are counted:
 # PL_NOTE_FULL and PL_NOTE_COUNTED together classify every kind, `derivation-info-` being a prefix.
@@ -1949,13 +1977,17 @@ pl_run_outs() { pl_run_set "$1" outs; }
 # consumer's pulls in pl_run_set, and the report-restarted record's rows when its theirs is the dirty
 # snapshot's; the commit message and the PR body both read it. Stands alone: GD is resolved when unset.
 pl_note_rows() {
-  local gd="${GD:-}" st="" rt=""
+  local gd="${GD:-}" st="" rt="" l k
   [ -n "$gd" ] || gd="$(gitdir_of "$1")" || return 0
   [ ! -f "$gd/ai-dlc-pull/dirty-snapshot" ] || st="$(sed -n 1p "$gd/ai-dlc-pull/dirty-snapshot" | awk '{print $3}')"
   [ ! -f "$gd/ai-dlc-pull/report-restarted" ] || rt="$(sed -n 1p "$gd/ai-dlc-pull/report-restarted")"
   { pl_run_outs "$gd"
       case "$rt" in "ai-dlc-report-restarted 1 $st"|"ai-dlc-report-restarted 1 $st delivered") [ -z "$st" ] || sed -n '2,$p' "$gd/ai-dlc-pull/report-restarted" ;; esac
-  } | awk -F'\t' '$1 == "NOTE"' | LC_ALL=C sort -u
+  } | awk -F'\t' '$1 == "NOTE"' | LC_ALL=C sort -u | while IFS= read -r l; do
+    # A file that one run kept and that is gone since is no kept file.
+    case "$l" in "NOTE${TAB}relocate-kept${TAB}"*) k="${l#"NOTE${TAB}relocate-kept${TAB}"}"; k="${k%%"$TAB"*}"; [ -e "$1/$k" ] || [ -L "$1/$k" ] || continue ;; esac
+    printf '%s\n' "$l"
+  done
 }
 # pl_restart_mark_delivered -- the report-restarted record's header `ai-dlc-report-restarted 1 <theirs>`
 # becomes `ai-dlc-report-restarted 1 <theirs> delivered`; its rows are unchanged.

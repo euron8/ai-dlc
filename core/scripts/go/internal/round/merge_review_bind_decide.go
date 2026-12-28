@@ -445,7 +445,7 @@ func mergeReviewBindNotReused(r mergeReviewBindRun, x mergeReviewBindRecorded, a
 }
 
 func mergeReviewBindNoReuse(a mergeReviewCanonAsk, last shard.PartRo, why string) *mergeReviewRefusal {
-	return a.undecided(last, "%s reads PASS, and no canonical run is recorded at the frozen sha %s, and no earlier pass's run is reusable (record-only-diff"+".sh paths%s); an earlier pass's run is accepted only when it ran at this frozen sha or the change since it is record-only: run %s",
+	return a.undecided(last, "%s reads PASS, and no canonical run is recorded at the frozen sha %s, and no earlier pass's run is reusable (record-only paths%s); an earlier pass's run is accepted only when it ran at this frozen sha or the change since it is record-only: run %s",
 		a.File, a.Run.Sha, why, a.Run.remedy())
 }
 

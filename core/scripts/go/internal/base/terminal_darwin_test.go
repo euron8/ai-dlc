@@ -853,3 +853,10 @@ func TestTerminalNotLent(t *testing.T) {
 		})
 	}
 }
+
+func TestInputHeldOnATerminal(t *testing.T) {
+	_, theirs := pseudoTerminal(t)
+	if !InputHeld(World{Stdin: theirs}) {
+		t.Error("a terminal is taken for an input that ends")
+	}
+}

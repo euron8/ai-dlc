@@ -3,8 +3,8 @@ package record
 // The headers of the two operator histories, written once, by whoever creates the file. A file that is
 // there keeps the header it has.
 
-// historyCite is the check an entry is verified with; it is named until it is replaced.
-const historyCite = "validate-steering-budget" + ".sh"
+// historyCite is the check an entry is verified with, as an installed project types it.
+const historyCite = "scripts/ai-dlc/go/ai-dlc steering cite"
 
 const historyRotation = "Rotation: none, ever. The filename ends `-history.md` so the artifact-budget validator\n" +
 	"treats it as an archive (Rule 25(a)): growth is free, and nothing may trim it.\n" +
@@ -27,7 +27,7 @@ const HistoryRequestsHeader = "# Operator Requests\n" +
 	"typed text, while the session transcript stores the same message as an envelope holding only\n" +
 	"the argument body. Verify any entry with:\n" +
 	"\n" +
-	"    " + historyCite + " --dir <transcript-dir> --cite \"<a phrase from body>\"\n" +
+	"    " + historyCite + " --dir <transcript-dir> \"<a phrase from body>\"\n" +
 	"\n" +
 	historyRotation
 
@@ -49,7 +49,7 @@ const HistoryAnswersHeader = "# Operator Answers\n" +
 	"provenance check is not evidence, which is why `" + historyCite + "` returns\n" +
 	"only the answer side of each pair. Verify any entry with:\n" +
 	"\n" +
-	"    " + historyCite + " --dir <transcript-dir> --cite \"<a phrase from body>\"\n" +
+	"    " + historyCite + " --dir <transcript-dir> \"<a phrase from body>\"\n" +
 	"\n" +
 	"One entry per question/answer pair, never per tool call: a single AskUserQuestion may\n" +
 	"ask up to four independent questions, and one hash over all of them could not cite\n" +

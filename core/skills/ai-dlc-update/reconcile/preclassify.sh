@@ -690,12 +690,11 @@ dist_only() { # core/fixtures/<name>/... -> is it marked dist-only at THEIRS?
 # consumer-authored script as an unknown orphan.
 #
 # REPORT-ONLY. apply.sh's manifest_dests loop owns the actual move (place THEIRS
-# at the new path, empty the old one). These rows carry no action -- apply maps
-# RELOCATE-MOVE* to a no-op. The +consumer-edited suffix is a DISCLOSURE, not a
-# decision: a validator is machinery with no consumer layer, so the edit is
-# overwrite-on-pull like any core file, and the row's only job is to tell the
-# operator a local adaptation is about to be discarded so they can confirm it was
-# filed as a push candidate first.
+# at the new path, remove an old copy whose content a release shipped, keep any other).
+# These rows carry no action -- apply maps RELOCATE-MOVE* to a no-op. The +consumer-edited
+# suffix is a DISCLOSURE, not a decision: the old copy is neither base's nor theirs', and the
+# pipeline stops running it, so the operator can confirm that an adaptation in it was filed as
+# a push candidate first.
 #
 # STAGED, WITH THE ENUMERATION'S STATUS READ HERE. A failed ls-tree used to feed the loop nothing
 # and the pass reported no relocation for a consumer that holds every validator at the old path.

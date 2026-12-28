@@ -19,11 +19,12 @@ const (
 	MergeAdvAxisElicitation = "elicitation"
 )
 
-// mergeAdvHdrProgram and mergeAdvHdrJoinRule are how the refusals name the home of the grammar and the rule
-// that closes findings.
+// mergeAdvHdrProgram is the name a merged pass gives its writer, the one the kept shell program writes too. The refusals
+// name where a shard reads the grammar, and the rule that closes findings.
 const (
 	mergeAdvHdrProgram  = "merge-adversarial-shards" + ".sh"
-	mergeAdvHdrJoinRule = "validate-adversarial-convergence" + ".sh"
+	mergeAdvHdrJoinRule = "`" + ConvergeVerb + "`"
+	mergeAdvHdrGrammar  = "the brief that `" + BriefAdversaryVerb + "` writes"
 )
 
 // mergeAdvHdrMarker opens the line a finished shard ends in.
@@ -301,5 +302,5 @@ func mergeAdvHdrIDHeading(p MergeAdvParsed, file string) string {
 	if p.IDHeading == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s:%d opens a finding with `## `; findings are `### ` headings inside `## Findings` (FINDING GRAMMAR in %s), each severity word UPPERCASE", file, p.IDHeading, mergeAdvHdrProgram)
+	return fmt.Sprintf("%s:%d opens a finding with `## `; findings are `### ` headings inside `## Findings` (FINDING GRAMMAR in %s), each severity word UPPERCASE", file, p.IDHeading, mergeAdvHdrGrammar)
 }

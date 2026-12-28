@@ -20,7 +20,7 @@ type mergeReviewOut struct {
 }
 
 // mergeReviewOutProgram is the program the summary sentence names.
-var mergeReviewOutProgram = "merge-review-shards" + ".sh"
+const mergeReviewOutProgram = "`" + MergeReviewVerb + "`"
 
 // mergeReviewOutText is the merged review file. A shard's completion marker is left out: inside the merged file it
 // would read as the merge's own.

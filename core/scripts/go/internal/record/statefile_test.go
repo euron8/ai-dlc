@@ -349,7 +349,7 @@ func TestStatefileSensor(t *testing.T) {
 
 // The text is copied by hand from the hook's here-document and format strings.
 func TestStatefileCompaction(t *testing.T) {
-	head := "# Compaction Log\n\nEvery conversation compaction during an AI/DLC sprint, written by\n`.claude/hooks/ai-dlc-postcompact" + ".sh" + "`.\n\n" +
+	head := "# Compaction Log\n\nEvery conversation compaction during an AI/DLC sprint, written by\nthe `ai-dlc-hook` program.\n\n" +
 		"`recovery_injected: no` on an auto trigger means the lead resumed from the\nsummary alone -- the snapshot was never re-injected. That is the failure this\n" +
 		"machinery exists to prevent; investigate before trusting the sprint's output.\n\nAppend-only. Rotates at sprint boundaries per Rule 25(c).\n\n---\n"
 	first := "\n## 2030-01-02T03:04:05Z\n\n- trigger: auto\n- recovery_injected: yes\n- injected_bytes: 9000\n- summary_bytes: 12\n- branch: feature/x\n"

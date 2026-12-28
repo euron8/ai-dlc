@@ -537,7 +537,7 @@ func TestSprintCheckOutcomes(t *testing.T) {
 		"[implementation/story-3-1] duplicate story key (lines 4 and 6)",
 		"[implementation/story-3-2] entry carries no `status:` field",
 		"[implementation/story-3-9] names no readable story file (declared `file: gone.md`",
-		sprintMigrateName(),
+		"run `scripts/ai-dlc/go/ai-dlc sync artifact-paths`",
 		"[implementation/story-3-4] `deferred_acs` is not one single-line inline list",
 		"[planning/story-3-5] STATUS MISMATCH",
 		"[story-3-5] the two views disagree: implementation=`done`, planning=`review`",

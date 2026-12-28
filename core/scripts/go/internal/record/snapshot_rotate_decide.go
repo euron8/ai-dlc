@@ -158,11 +158,11 @@ func snapshotRotateLines(b []byte) int { return bytes.Count(b, []byte("\n")) }
 const snapshotRotateArchiveHeading = "# Pipeline snapshot — archive\n" +
 	"\n" +
 	"Superseded snapshot narrative, rotated out of `pipeline-snapshot-history.md` by\n" +
-	"`scripts/ai-dlc/rotate-snapshot-archive" + ".s" + "h`, plus whole snapshots absorbed at a\n" +
+	"`scripts/ai-dlc/go/ai-dlc snapshot rotate`, plus whole snapshots absorbed at a\n" +
 	"fresh start. ONE file, appended forever, never rewritten.\n" +
 	"\n" +
 	"This is provenance, and it is load-bearing: Check 35\n" +
-	"(`validate-snapshot-conservation" + ".s" + "h`) reads every tracked markdown file in the\n" +
+	"(`ai-dlc check snapshot-conservation`) reads every tracked markdown file in the\n" +
 	"working tree to decide whether content evicted from the snapshot still exists.\n" +
 	"Lines in here are the evidence that a trim was a MOVE and not a deletion. Do not\n" +
 	"delete it, do not gitignore it, and do not hand-edit an entry back into the live\n" +

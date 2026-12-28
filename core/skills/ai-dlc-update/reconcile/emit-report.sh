@@ -772,10 +772,10 @@ render() {
 
   # Rendered mechanically, inside the --verify'd region, precisely because the failure
   # this closes was a narrated report asserting OURS==BASE for all 25 validators against
-  # a comparison that never ran. A +consumer-edited row means apply will overwrite a
-  # locally adapted enforcer on the move; the operator confirms it was filed as a push
-  # candidate first. Author prose cannot drop what the byte-compare requires to be here.
-  sub "Scripts relocation (scripts/ → scripts/ai-dlc/; +consumer-edited = a local adaptation apply will discard — confirm the push-candidate ledger before apply):"
+  # a comparison that never ran. A +consumer-edited row means the old copy is neither base's
+  # nor theirs': an adapted enforcer the pipeline stops running, which the operator confirms was
+  # filed as a push candidate first. Author prose cannot drop what the byte-compare requires to be here.
+  sub "Scripts relocation (scripts/ → scripts/ai-dlc/; +consumer-edited = the file at the old place is neither release's copy. The pipeline runs the release's script instead; a file whose content no release shipped is not removed. An adaptation belongs in the push-candidate ledger):"
   reloc="$(printf '%s\n' "$pc" | awk -F'\t' '$4 ~ /^RELOCATE-MOVE/ {print $4"  "$2}' | sort -u)"
   if [ -n "$pc_refused" ]; then pc_refusal; else none_or "$reloc"; fi
 

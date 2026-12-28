@@ -335,7 +335,7 @@ func mergeReviewShardKeyless(at mergeReviewFrozen, f mergeReviewShardFile, e mer
 		return "", mergeReviewRefuse(f.Key, fmt.Sprintf("%s's seat-complete marker carries no key=, but the frozen sha %s's %s is the key= engine, whose --mark always writes key=; the marker was not written by --mark: re-dispatch the reviewer for that shard",
 			f.Path, at.Sha, e.At))
 	}
-	return "", mergeReviewRefuse(f.Key, fmt.Sprintf("%s's seat-complete marker carries no key=, and wait-for-deliverable"+".sh cannot be read at the frozen sha %s in %s (in neither scripts/ai-dlc/ nor core/scripts/), so the marker cannot be shown to predate the key= engine: re-dispatch the reviewer for that shard",
+	return "", mergeReviewRefuse(f.Key, fmt.Sprintf("%s's seat-complete marker carries no key=, and the program that writes the marker cannot be read at the frozen sha %s in %s (in neither scripts/ai-dlc/ nor core/scripts/), so the marker cannot be shown to predate the key= engine: re-dispatch the reviewer for that shard",
 		f.Path, at.Sha, at.Worktree))
 }
 

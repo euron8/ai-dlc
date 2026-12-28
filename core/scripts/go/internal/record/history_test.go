@@ -56,16 +56,16 @@ func TestHistoryPathsAndAppend(t *testing.T) {
 }
 
 // Each header is the old hook's, line for line, except the lines that named a hook file as the writer:
-// those name the hook program. The line that says how to verify an entry is unchanged. A kept answer is the
-// header the old hook wrote.
+// those name the hook program. The lines that named the old check name the command that ships. A kept answer is
+// the header the old hook wrote.
 func TestHistoryHeadersAsTheOldHooks(t *testing.T) {
 	calls := basetest.Kept(t, 2).Calls(t, "{OUT}", record.OutputName)
 	for _, c := range []struct {
 		hook, title, got string
 		changed          int
 	}{
-		{"ai-dlc-pause", "# Operator Requests", record.HistoryRequestsHeader, 1},
-		{"ai-dlc-answer-capture", "# Operator Answers", record.HistoryAnswersHeader, 2},
+		{"ai-dlc-pause", "# Operator Requests", record.HistoryRequestsHeader, 2},
+		{"ai-dlc-answer-capture", "# Operator Answers", record.HistoryAnswersHeader, 4},
 	} {
 		old := strings.Split(calls.Answer(c.hook, c.title).Out, "\n")
 		got := strings.Split(c.got, "\n")
@@ -75,18 +75,18 @@ func TestHistoryHeadersAsTheOldHooks(t *testing.T) {
 		}
 		differ, cite := 0, 0
 		for i := range old {
-			if strings.Contains(got[i], " --dir <transcript-dir> --cite ") {
+			if strings.Contains(got[i], " --dir <transcript-dir> ") {
 				cite++
-				if got[i] != old[i] {
-					t.Errorf("%s: the verify line changed: %q", c.title, got[i])
+				if got[i] != "    scripts/ai-dlc/go/ai-dlc steering cite --dir <transcript-dir> \"<a phrase from body>\"" {
+					t.Errorf("%s: the verify line is not the command that ships: %q", c.title, got[i])
 				}
 			}
 			if old[i] == got[i] {
 				continue
 			}
 			differ++
-			if !strings.Contains(old[i], "ai-dlc-") || strings.Contains(got[i], ".sh") && !strings.Contains(got[i], "validate-steering-budget") {
-				t.Errorf("%s line %d differs and the old line names no hook file, or the new one still does:\n old %q\n new %q", c.title, i+1, old[i], got[i])
+			if !strings.Contains(old[i], "ai-dlc-") && !strings.Contains(old[i], "validate-steering-budget") || strings.Contains(got[i], ".sh") {
+				t.Errorf("%s line %d differs and the old line names neither a hook file nor the old check, or the new one names a script:\n old %q\n new %q", c.title, i+1, old[i], got[i])
 			}
 		}
 		if differ != c.changed || cite != 1 {
