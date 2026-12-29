@@ -34,10 +34,17 @@ func decHistsOf(requests, answers []byte) decHists {
 	return h
 }
 
+// DecSharedTag opens the line of a typed request that names no decision, one line for each of the several that were
+// open when it was typed. It is spelled apart from the line of a request that answers its decision, so that only a
+// reader that knows the others were open takes it: a standing ruling takes no such request as its source.
+const DecSharedTag = "- Pending decision, one of several open, none named: "
+
 // decReply is one entry that answers a decision: its heading and the operator's own lines.
 type decReply struct {
 	Heading string
 	Body    []string
+	Shared  bool     // several decisions were open and it does not name this one: it may answer it
+	Among   []string // shared: the other decisions open with this one
 
 	entry   string // the heading and the field lines: answers taken in one prompt share a heading
 	nulless bool   // read with its NULs dropped
@@ -99,10 +106,8 @@ func decOwn(e DecHistEntry) []string {
 // captured answer does when its question or its own words name the id.
 func decAnswers(e DecHistEntry, id string, isAnswer bool) bool {
 	for _, f := range e.Fields {
-		if !isAnswer && strings.HasPrefix(f, "- Pending decision: ") {
-			if w := base.FieldsAwk(decSeen(f)); len(w) >= 4 && w[3] == id {
-				return true
-			}
+		if !isAnswer && (decTagged(f, id) || decSharedID(f) == id) {
+			return true
 		}
 		if isAnswer && strings.HasPrefix(f, "- Question") && decNamesID(f, id) {
 			return true
@@ -118,11 +123,45 @@ func decAnswers(e DecHistEntry, id string, isAnswer bool) bool {
 	return false
 }
 
+// decSharedID is the decision that a line with DecSharedTag names, "" for any other line.
+func decSharedID(l string) string {
+	id, ok := strings.CutPrefix(decSeen(l), DecSharedTag)
+	if !ok {
+		return ""
+	}
+	return decFirstWord(id)
+}
+
+// decTagged: the line is the hook's own for a reply that answers this decision.
+func decTagged(l, id string) bool {
+	w := base.FieldsAwk(decSeen(l))
+	return strings.HasPrefix(l, "- Pending decision: ") && len(w) >= 4 && w[3] == id
+}
+
+// decShared: the request names no decision, and this one was among those open. An entry that carries both lines for it, as
+// a damaged one can where the operator pasted a piece of the history, is this decision's own reply.
+func decShared(e DecHistEntry, id string) bool {
+	return slices.ContainsFunc(e.Fields, func(f string) bool { return decSharedID(f) == id }) &&
+		!slices.ContainsFunc(e.Fields, func(f string) bool { return decTagged(f, id) })
+}
+
+// decAmong lists the other decisions that a request may answer as well as this one.
+func decAmong(e DecHistEntry, id string) []string {
+	var out []string
+	for _, f := range e.Fields {
+		if o := decSharedID(f); o != "" && o != id && !slices.Contains(out, o) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // decHistory lists the entries that answer the decision and are dated from `from` up to but not at `to`
 // ("" is no bound), requests first. With newest it keeps one: the latest, the later file winning a tie.
 // An answer that only the reading by bytes finds, or finds with other words, is listed after these with no
 // words: it holds the decision, and nobody can act on it as the operator's reply. Under newest it takes the place of a
-// reply of another entry that is no later.
+// reply of another entry that is no later. A reply that names no decision never takes the place of one of
+// this decision's own.
 func decHistory(h decHists, id, from, to string, newest bool) []decReply {
 	from, to = decCut(from, 19), decCut(to, 19)
 	scan := func(out []decReply, entries []DecHistEntry, isAnswer bool) []decReply {
@@ -131,7 +170,7 @@ func decHistory(h decHists, id, from, to string, newest bool) []decReply {
 				continue
 			}
 			if t := decCut(decFirstWord(e.Heading), 19); t >= from && (to == "" || t < to) {
-				out = append(out, decReply{Heading: e.Heading, Body: decOwn(e), entry: e.Heading + "\n" + strings.Join(e.Fields, "\n"), nulless: e.nulless})
+				out = append(out, decReply{Heading: e.Heading, Body: decOwn(e), Shared: !isAnswer && decShared(e, id), Among: decAmong(e, id), entry: e.Heading + "\n" + strings.Join(e.Fields, "\n"), nulless: e.nulless})
 			}
 		}
 		return out
@@ -141,13 +180,13 @@ func decHistory(h decHists, id, from, to string, newest bool) []decReply {
 		// Only the reading with the NULs dropped is compared so: the others hold for a copy that differs by a NUL.
 		same := func(a, b string) bool { return a == b || r.nulless && decNulless(a) == b }
 		return slices.ContainsFunc(l, func(o decReply) bool {
-			return same(o.entry, r.entry) && (!words || slices.EqualFunc(o.Body, r.Body, same))
+			return o.Shared == r.Shared && same(o.entry, r.entry) && (!words || slices.EqualFunc(o.Body, r.Body, same))
 		})
 	}
 	var held []decReply
 	for _, r := range scan(scan(nil, h.RequestsByBytes, false), h.AnswersByBytes, true) {
 		if !has(out, r, !newest) && !has(held, r, false) {
-			held = append(held, decReply{Heading: r.Heading, entry: r.entry, nulless: r.nulless})
+			held = append(held, decReply{Heading: r.Heading, Shared: r.Shared, Among: r.Among, entry: r.entry, nulless: r.nulless})
 		}
 	}
 	if !newest {
@@ -155,13 +194,8 @@ func decHistory(h decHists, id, from, to string, newest bool) []decReply {
 	}
 	at := func(r decReply) string { return decCut(decFirstWord(r.Heading), 19) }
 	var last []decReply
-	for _, r := range out {
-		if len(last) == 0 || at(r) >= at(last[0]) {
-			last = []decReply{r}
-		}
-	}
-	for _, r := range held {
-		if len(last) == 0 || at(r) >= at(last[0]) {
+	for _, r := range append(out, held...) {
+		if len(last) == 0 || last[0].Shared && !r.Shared || last[0].Shared == r.Shared && at(r) >= at(last[0]) {
 			last = []decReply{r}
 		}
 	}

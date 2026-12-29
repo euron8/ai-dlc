@@ -198,30 +198,42 @@ func operPauseIDs(text string, entries []record.DecEntry) []string {
 
 // operPauseAnswered is the decisions a reply answers. own is the body without the lines of a quoted entry: the
 // ones it names win, then the ones named anywhere in the body, so that a reply that quotes an entry and names it
-// in no word of its own still answers it. Naming none, it answers the open decision when exactly one is open. A
-// command that resumes or hands off a session answers none it does not name.
-func operPauseAnswered(command, body, own string, entries []record.DecEntry) []string {
+// in no word of its own still answers it. Naming none, it answers the one open decision. With several open it may
+// answer any of them, and those are shared: the open ones that the steering check holds for these words, so words that
+// name some other decision answer none. A command that resumes or hands off a session answers none it does not name, and
+// one id open alone, but under two headings, gets no answer.
+func operPauseAnswered(command, body, own string, entries []record.DecEntry) (ids, shared []string) {
 	for _, text := range []string{own, body} {
 		if ids := operPauseIDs(text, entries); len(ids) > 0 {
-			return ids
+			return ids, nil
 		}
 	}
 	if strings.HasPrefix(command, "/") {
 		switch base.LowerASCII(operPauseNoSpace(body)) {
 		case "resume", "handoff":
-			return nil
+			return nil, nil
 		}
 	}
-	var open []string
+	headings := 0
 	for _, d := range operPauseTimed(entries) {
-		if d.Open {
-			open = append(open, d.ID)
+		if !d.Open {
+			continue
+		}
+		headings++
+		if !slices.Contains(ids, d.ID) {
+			ids = append(ids, d.ID)
 		}
 	}
-	if len(open) != 1 {
-		return nil
+	if headings < 2 {
+		return ids, nil
 	}
-	return open
+	if len(ids) < 2 {
+		return nil, nil
+	}
+	said := steer.QuoteNormal(body)
+	return nil, slices.DeleteFunc(ids, func(id string) bool {
+		return !steer.OperatorAnswers(said, strings.HasPrefix(command, "/"), id)
+	})
 }
 
 func operPauseNoSpace(s string) string {
@@ -245,7 +257,7 @@ func operPauseOwn(lines []record.DecHistLine) string {
 }
 
 // operPauseEntry is one message's entry in the history of requests.
-func operPauseEntry(at, session, command, body string, ids []string) record.DecHistEntry {
+func operPauseEntry(at, session, command, body string, ids, shared []string) record.DecHistEntry {
 	e := record.DecHistEntry{
 		Heading: at + " -- " + command,
 		Before:  []string{"- Session: " + record.OperOneLine(session)},
@@ -253,6 +265,9 @@ func operPauseEntry(at, session, command, body string, ids []string) record.DecH
 	}
 	for _, id := range ids {
 		e.After = append(e.After, "- Pending decision: "+id)
+	}
+	for _, id := range shared {
+		e.After = append(e.After, record.DecSharedTag+id)
 	}
 	return e
 }

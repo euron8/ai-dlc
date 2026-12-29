@@ -370,12 +370,29 @@ func TestOperPauseTags(t *testing.T) {
 	done := operPausePending("DP-2-3", "**Proceeded:** x")
 	reversed := operPausePending("DP-3-4", "**Reversed:** x")
 	quoted := record.DecHistFormat(record.DecHistEntry{Heading: "2029-01-01T00:00:00Z -- (typed)", Before: []string{"- Session: s"}, Body: "about DP-1-12"})
+	shared := func(ids ...string) (lines []string) {
+		for _, id := range ids {
+			lines = append(lines, "- Pending decision, one of several open, none named: "+id)
+		}
+		return lines
+	}
+	both := shared("DP-1-1", "DP-1-12")
+	tag := newOperPauseRig(t).tag
 	for name, c := range map[string]struct {
 		pending, prompt string
-		want            []string
+		want            []string // the ids answered, or whole lines
 	}{
 		"one open, not named":                         {one, "yes", []string{"DP-1-1"}},
-		"two open, not named":                         {one + two, "yes", nil},
+		"two open, not named":                         {one + two, "yes", both},
+		"three open, a command's words":               {one + two + operPausePending("DP-4-1"), "/ai-dlc go on", shared("DP-1-1", "DP-1-12", "DP-4-1")},
+		"two open and one proceeded":                  {one + done + two, "yes", both},
+		"two open, text the steering check drops":     {one + two, "why does it show " + tag + " x>?", nil},
+		"one open, text the steering check drops":     {one, "why does it show " + tag + " x>?", []string{"DP-1-1"}},
+		"two open, the prompt after a compaction":     {one + two, steer.CompactResumeOpening + " yes", nil},
+		"two open, another id named":                  {one + two, "dp-9-9 is right", nil},
+		"a scope confirmed beside another":            {one + operPausePending("DP-5-1", "- A: Confirm scope S5 cite-1 (Recommended)"), "Confirm scope S5", shared("DP-1-1", "DP-5-1")},
+		"the same id twice beside another":            {one + one + two, "yes", shared("DP-1-1", "DP-1-12")},
+		"two open, resume":                            {one + two, "/ai-dlc resume", nil},
 		"one named":                                   {one + two, "ok DP-1-1.", []string{"DP-1-1"}},
 		"named in small letters":                      {one + two, "ok dp-1-12", []string{"DP-1-12"}},
 		"both named":                                  {one + two, "DP-1-12 and\nDP-1-1", []string{"DP-1-1", "DP-1-12"}},
@@ -394,12 +411,12 @@ func TestOperPauseTags(t *testing.T) {
 		"parts, two decisions, the first":             {"## Pending\n" + strings.ReplaceAll(one+two, "## [", "### ["), "DP-1-1", []string{"DP-1-1"}},
 		"parts, a window with no decision":            {"## Pending\n### Old\n**Veto window:** open \u2014 DP-8-8\n" + strings.ReplaceAll(one, "## [", "### [") + two, "DP-8-8", nil},
 		"parts, none named":                           {strings.Replace(one, "**Decision", "### Question\n**Decision", 1), "yes", []string{"DP-1-1"}},
-		"parts beside an open one":                    {strings.Replace(one, "**Decision", "### Question\n**Decision", 1) + two, "yes", nil},
+		"parts beside an open one":                    {strings.Replace(one, "**Decision", "### Question\n**Decision", 1) + two, "yes", both},
 		"parts, proceeded in a later one":             {strings.Replace(one, "**Decision", "### Question\n**Decision", 1) + "### Later\n**Proceeded:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"parts, reversed":                             {strings.Replace(one, "**Decision", "### Question\n**Decision", 1) + "**Reversed:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"parts, its act checked in one":               {strings.Replace(one, "**Decision", "### Question\n**Decision", 1) + "### Later\n**Act check:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"parts, not taken in one":                     {strings.Replace(one, "**Decision", "### Question\n**Decision", 1) + "### Later\n**Not taken:**\n" + two, "yes", []string{"DP-1-12"}},
-		"parts, two decisions, none named":            {"## Pending\n" + strings.ReplaceAll(one+two, "## [", "### ["), "yes", nil},
+		"parts, two decisions, none named":            {"## Pending\n" + strings.ReplaceAll(one+two, "## [", "### ["), "yes", both},
 		"parts, a second one proceeded":               {one + strings.Replace(done, "## [", "### [", 1), "yes", []string{"DP-1-1"}},
 		"whole, act checked beside a closed window":   {one + "### Later\n**Veto window:** closed \u2014 DP-1-1\n**Act check:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"whole, act checked in a part with no window": {one + "### Later\n**Act check:** x\n" + two, "yes", []string{"DP-1-12"}},
@@ -409,7 +426,7 @@ func TestOperPauseTags(t *testing.T) {
 		"whole, proceeded in a part with no window":   {one + "### Later\n**Proceeded:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"whole, reversed beside a closed window":      {one + "### Later\n**Veto window:** closed \u2014 DP-1-1\n**Reversed:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"whole, reversed past a NUL":                  {one + "### Later\n\x00**Reversed:** x\n" + two, "yes", []string{"DP-1-12"}},
-		"whole, a NUL before another line":            {one + "### Later\n\x00**Note:** x\n" + two, "yes", nil},
+		"whole, a NUL before another line":            {one + "### Later\n\x00**Note:** x\n" + two, "yes", both},
 		"whole, reversed in a part with no window":    {one + "### Later\n**Reversed:** x\n" + two, "yes", []string{"DP-1-12"}},
 		"whole, another id closed in a part":          {one + "### Old\n**Veto window:** closed \u2014 DP-8-8\n**Reversed:** x\n", "yes", []string{"DP-1-1"}},
 		"split, another id reversed in a part":        {strings.Replace(one, "**Decision", "### Old\n**Veto window:** closed \u2014 DP-8-8\n**Reversed:** x\n### Question\n**Decision", 1), "yes", []string{"DP-1-1"}},
@@ -447,7 +464,10 @@ func TestOperPauseTags(t *testing.T) {
 			got := r.entries()
 			var want []string
 			for _, id := range c.want {
-				want = append(want, "- Pending decision: "+id)
+				if !strings.HasPrefix(id, "- ") {
+					id = "- Pending decision: " + id
+				}
+				want = append(want, id)
 			}
 			if len(got) != 2 || got[1].Malformed || !slices.Equal(got[1].After, want) || a.Message != "" {
 				t.Errorf("%+v %+v, want %q", got, a, want)

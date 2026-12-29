@@ -22,7 +22,7 @@ func OperPause(w base.World, p Payload) Answer {
 	class := operPauseClassOf(raw, origin.Prefixes)
 	var notes []string
 	if class == operPauseProse {
-		notes = operPauseRecord(w, at, p.SessionID, raw)
+		notes = operPauseRecord(w, origin, at, p.SessionID, raw)
 	}
 	done := func(context string) Answer { return Answer{Context: context, Message: operPauseNotes(notes)} }
 
@@ -84,24 +84,27 @@ func operPauseRaise(w base.World, row string) (notes []string) {
 
 // operPauseRecord appends the message to the history of requests. A message with nothing but a command is
 // not recorded: it holds none of the operator's prose.
-func operPauseRecord(w base.World, at, session, raw string) (notes []string) {
+func operPauseRecord(w base.World, origin steer.Origin, at, session, raw string) (notes []string) {
 	command, body := operPauseSplit(raw)
 	if base.TrimSpaceC(body) == "" {
 		return nil
 	}
-	ids, notes := operPauseReply(w, command, body)
-	if err := record.HistoryRequestsAppend(w, record.DecHistFormat(operPauseEntry(at, session, command, body, ids))); err != nil {
+	ids, shared, notes := operPauseReply(w, command, body)
+	if !strings.HasPrefix(command, "/") && steer.OperatorPrompt(origin, raw) == "" {
+		shared = nil // the steering check holds these words for no decision
+	}
+	if err := record.HistoryRequestsAppend(w, record.DecHistFormat(operPauseEntry(at, session, command, body, ids, shared))); err != nil {
 		notes = append(notes, "this message could not be recorded: "+err.Error())
 	}
 	return notes
 }
 
-// operPauseReply is the pending decisions a message answers. The histories are read only when the message
-// names one: they say which of its lines are quoted. With a history that cannot be read every line is its own.
-func operPauseReply(w base.World, command, body string) (ids, notes []string) {
+// operPauseReply is the pending decisions a message answers, and as shared those it may answer and does not name. The
+// histories are read only when the message names one: they say which of its lines are quoted. With a history that cannot be read every line is its own.
+func operPauseReply(w base.World, command, body string) (ids, shared, notes []string) {
 	entries, err := record.DecEntriesRead(w, record.DecPendingPaths(w)[:1])
 	if err != nil {
-		return nil, []string{"this message is recorded without the decision it may answer: " + err.Error()}
+		return nil, nil, []string{"this message is recorded without the decision it may answer: " + err.Error()}
 	}
 	own := body
 	if len(operPauseIDs(body, entries)) > 0 {
@@ -113,7 +116,8 @@ func operPauseReply(w base.World, command, body string) (ids, notes []string) {
 			own = operPauseOwn(record.DecOwnWords([]byte(body), requests, answers))
 		}
 	}
-	return operPauseAnswered(command, body, own, entries), notes
+	ids, shared = operPauseAnswered(command, body, own, entries)
+	return ids, shared, notes
 }
 
 // operPauseHistory is a history's bytes, nil for one that is not there.

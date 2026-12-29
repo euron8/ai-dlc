@@ -7490,3 +7490,56 @@ Provenance: batch 286, cluster BUDGETREMEDY; id allocated by lead ai-dlc-manager
 **PARTIAL (v0.1497.0).** Batch 286. Item 1 is built; item 2 is open.
 
 verify: manual
+
+## BL-1551 — a typed reply that names no decision is recorded for none while two timed decisions are open, and no check finds it
+
+Filed 2026-12-28 (batch 286), from the consumer candidate `PC-S327-OPEN-DECISION-PAIR-LEAVES-REPLY-UNTAGGED`. DEFECT. Owner: `core/scripts/go/internal/hooks/oper_pause_decide.go` (`operPauseAnswered`), with its readers in `record/dec_reply_decide.go` and `record/dec_verify.go`.
+
+Goal, one done condition: a typed reply made while several timed decisions are open, before the lead acts, is found by the timed-decision checks of each decision it can answer, so that none of them ends in a refusal that names no reply, and the confirmation of a scope that names its sprint is not asked for twice.
+
+Baseline, by run on 0.1494.0 through the prompt hook, the history, the steering check and the verb: with one decision open the reply "HOLD key" gives `TIMED-ANSWERED`; with two open, `decision proceed` gives `NOMATCH-OPERATOR-SPOKE` for both. The steering check counts words that name no decision against every open one, while the hook recorded them for none. One case is on record, in an update: the operator had answered, and was asked again. Since BL-1548 an update does not ask there. With this release the candidate is discharged: the reply is recorded for each open decision, the check of each finds it, and a decision that the operator answered is settled by the words, no longer stuck. The timer still releases none of them, by design, as with one decision open. Items 6 and 7 are not of the candidate.
+
+Work list:
+
+1. BUILT. With several decisions open, the hook writes one line for each into the message's entry, `- Pending decision, one of several open, none named: <id>`. The decisions are those the steering check holds for the same words: words that name some other decision are recorded for none, a message the steering check drops (it holds a teammate's tag, or opens as the prompt after a compaction) for none, and a command that resumes or hands off a session for none. One id that is open alone, but under two headings, gets no line, as before.
+2. BUILT. `decision proceed`, `verify` and `pre-act` find such an entry and refuse with a line `TIMED-UNNAMED-REPLY <heading>`, the ids of the other decisions that were open, and the words on `BODY` lines. The decision's other messages that name none follow (`OTHER-UNNAMED-REPLY`, `SAID` lines): each may be meant for another decision. The outcome is `refused` and the words are no value of the answer, so a program that asks takes them for no answer. `decision arm` prints the first line alone.
+3. BUILT. The decision's own reply, one that names it or was typed while it was open alone, is the answer where both came in the time that is looked at, whichever came later; before the stated time, also where the block was shown again between the two. Later words that name none are printed under it (`LATER-UNNAMED-REPLY`, `SAID` lines), and under a refusal of item 2 every reply of the decision's own (`OWN-REPLY`): one typed before the block was shown, or after an act that came too early, is not the answer. An act that came before one of the messages printed is named (`ACT-BEFORE-REPLY`), and so is the one that the steering check refused as too early, where it came after them all (`ACT-AFTER-REPLY`). A check run before the stated time names no such act, as before.
+4. BUILT. Words typed after the act that name no decision refuse nothing, as before and as `escalations.md` says: `verify` prints `LATE-OPERATOR-RECORD`. A reply of the decision's own after the act is found whatever came before it. The convergence check looks only at what came after the work, and is unchanged.
+5. BUILT. `core/skills/ai-dlc/escalations.md` says what the lead does with both. The update skill's paragraph on a question that an earlier engine left open is rewritten, sentences that 0.1498.0 shipped among them. In every case the session now reads the words in the output and every message of the operator's since the entry was filed, and passes over those that name only another decision. Where the check prints an answer, the session does what it says, as before, but no longer where a later message plainly changes it. On any other line it took the recommended option at once; now it does what the messages say where they fit this decision. Where none fits it takes the recommended option, as before. It now closes the entry in all three cases, where the text tied that to the last one.
+6. OPEN. `Confirm scope S<N>`, typed without the decision's id while another decision is open, is refused like any unnamed reply, with its words shown, and the scope is put again under a new id. With the id after it, `Confirm scope S<N> DP-<s>-<n>`, it is the scope decision's answer, as before. Taking the words alone as the scope decision's own answer was built and taken out before the release: it was the only thing the release accepted that was refused before, and three readings and one probe each found an input on which it accepted a scope the operator had not confirmed, or had taken back. A build of it holds on each of these, with a test:
+   - an option of the entry that is not the recommended one (`Confirm scope S5 without BL-5`), and words the option has not;
+   - an option that names another decision's id: the steering check then holds the words for no other open decision, none gets a line, and nothing in the entry says that others were open;
+   - the option in a `### ` part; another decision, open or closed, under the same heading; one id under two headings; two scope decisions of one sprint; another open decision that speaks of a scope;
+   - a later "no, wait" that names no decision: the scope check reads the outcome and the reply alone, so a line printed under the answer reaches nobody;
+   - that doubt in the same second: the headings of the history carry whole seconds;
+   - an entry whose lines are damaged: a NUL in the tag or before the id, or a line of the history pasted by the operator that stands under the entry's own;
+   - a doubt typed after the lead closed the scope decision's window: the hook writes no line for a closed decision.
+7. OPEN. With one decision open, the hook records a reply for it whatever decision the words name, as before. The operator risks that a reply which copies the id of a closed decision is acted on as the open one's: a "yes" meant for one decision can be taken as the word on another.
+
+Why the line in the history is spelled apart from `- Pending decision: <id>`:
+
+- A standing ruling takes the decision on the last plain line of the entry as the one the operator answered. Plain lines for two decisions would let a bare "yes" source a ruling for whichever stands last. It does not read the new line, and refuses the entry as one that answered no decision (two rows of `TestDecRulingTable`, one for each order).
+- `core/scripts/timed-decision.sh` and the shell update engine read the plain line alone, by reading their code: they answer as they did when nothing was recorded.
+
+Why it is a refusal and no `TIMED-ANSWERED`: callers act on an answer. The scope check would take `Confirm scope S<N>` for either of two open scope decisions of one sprint, and the ruling join and the escalation check would tell the lead to cite the message as this decision's authorization. A reviewer found the three by reading.
+
+What the rule lets through: no program accepts anything on such a reply that it refused before. What is new is the words in the refusal, that it comes at once, also before the stated time, and that words typed before the block was shown refuse too (see the limits).
+
+The case it gets wrong: the reply meant one of the decisions, and the other is ended by it too. The lead sees the words with the ids of the others, quotes them for each decision they fit, whose question is not put again, and puts any other again under a new id. The window of each old entry is closed: left open, it would stay one of the decisions that the next reply may mean. The operator is asked that one again. Words inside its window stopped its timer before, too. Choosing one decision by its window was rejected: two windows overlap, and the check would then guess.
+
+Limits:
+
+- A reply that names its decision's id, or was typed while it was open alone, stands beside a later "no, wait" that names none, as it did before. `verify` prints the later words; the scope check does not.
+- A scope and a standing-ruling proposal take no quoted words, because a program reads their answer: the lead puts them again, with a block that asks for a reply that carries the id.
+- A reply recorded by an earlier release has no line, and none is added to it: a decision that is stuck on one is put again under a new id.
+- A decision left open in the pending file, whose time is long past, is one of the open ones, and so is one that has no timer.
+- Words typed after a decision was filed and before its block was shown are its reply too, as they are with one decision open. The steering check alone would let its timer run.
+- The hook leaves a leading `/word` out of the words it looks for an id in, and the steering check does not. A message that opens with a path that holds a decision's id can be recorded for decisions the steering check would not hold for it: they are refused, never released. So can one that opens with a path and holds a teammate's tag.
+
+Step: n/a
+
+Provenance: batch 286, cluster REPLYTAG; id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1499.0).** Batch 286, cluster REPLYTAG. Items 1 to 5 are built; 1 to 4 are held by `TestReplyWithTwoDecisionsOpen`, `TestReplyNamedStandsBesideUnnamed`, `TestReplyConfirmsScopeBesideAnother`, `TestReplyUnnamedBesideAnAct`, `TestReplyOwnToAnEarlierShowing`, `TestReplyUnnamedLateAndPreAct`, `TestReplyOwnLineBesideAPastedOne`, `TestOperPauseTags`, `TestDecSharedReply` and `TestDecRulingTable`. The entry stays open for items 6 and 7.
+
+verify: manual
