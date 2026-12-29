@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1489.0] - 2026-12-28
+
+### After going to a directory, a pattern or a text that a shell runs no longer reaches a protected file there (BL-1536, in part)
+
+- A pattern in a `ctx_batch` command that can find a protected file is now refused after a `cd` too, as it is when the path is written whole: `cd docs && cat *.md`, `cd docs/escalations && wc -l *`, `cd .claude && cat team-roles/pm*`, through a variable or a brace list (`D=docs; cat $D/*.md`), and with the pattern in the `cd` itself: `cd doc* && cat *.md`. It is compared with the list of protected files, not with the disk. A path that begins at the project's root with a pattern (`cd <project> && du -sh *`, `wc -l */*.md`) is let through as before. Read such a file with the Read tool, or name the files that you want.
+- `ls` keeps its patterns after a `cd`: `cd docs && ls *.md` and `ls *.md | wc -l` read no file. It is refused where the names go on to `xargs`, to `read` or `mapfile`, or into a `$( )` that is not just printed, compared or counted: `cat $(ls *.md)`.
+- Refused though it reads nothing: after a `cd` to a directory with a protected file, a pattern given to any program but `ls` (`cd docs && du -sh *`, `echo *.md`), and names from `ls` that go to a loop. Use `ls`, or stay outside the directory and write no pattern (`du -sh docs`); put the pattern of an option in quotes (`rg -g '*.md' x plans`).
+- A text that a shell runs is read like the command itself: the argument of `eval`, a heredoc or a here-string given to `bash`, `sh` or `zsh`, and what `echo`, `printf` or `cat` pipes to one. A heredoc written to a file and a commit message are let through as before.
+- None of 26,703 recorded commands is newly refused. A directory given to a program that reads the files in it (`cd docs && grep -r x escalations`) stays allowed, as it is for a whole path; it and the rarer spellings that still reach a file are accepted limits, listed in BL-1536 with what would reopen each. Still open there: a worktree under `.claude/worktrees` that is reached by its full path.
+
 ## [0.1488.0] - 2026-12-28
 
 ### The list of state files gains eight that the programs build, and a test compares the two (BL-1540, PARTIAL)

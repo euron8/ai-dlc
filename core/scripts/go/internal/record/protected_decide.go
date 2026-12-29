@@ -357,15 +357,109 @@ func (s ProtectedSet) Protected(path string) bool {
 // protects every name in a directory. It is for a second look, so a malformed file is not asked about.
 func (s ProtectedSet) Names(path string) bool {
 	steps := PathSteps(path)
-	if len(steps) == 0 || strings.ContainsAny(path, "*?[") {
+	if len(steps) == 0 {
 		return false
 	}
-	name := steps[len(steps)-1]
-	if dot := strings.LastIndexByte(name, '.'); dot < 0 || dot == len(name)-1 || !base.IsAlphaC(name[dot+1]) {
+	if !protectedFile(steps[len(steps)-1]) {
 		return false
 	}
 	n := s.Normalize(strings.Join(steps, "/"))
-	return !s.excluded(n) && slices.ContainsFunc(slices.Concat(s.Patterns, s.Rooted), func(p string) bool { return protectedGlob(p, n.Norm) })
+	return !strings.ContainsAny(n.Norm, "*?[") && !s.excluded(n) && slices.ContainsFunc(slices.Concat(s.Patterns, s.Rooted), func(p string) bool { return protectedGlob(p, n.Norm) })
+}
+
+// protectedFile says whether a name has the ending of a file, a dot and a letter.
+func protectedFile(name string) bool {
+	dot := strings.LastIndexByte(name, '.')
+	return dot >= 0 && dot < len(name)-1 && base.IsAlphaC(name[dot+1])
+}
+
+// Covers says whether a word, read from a directory, can be a protected file, where the word or the directory holds a
+// pattern of file names: from the list alone, not the disk. A star of the path stays in its step, one of the list crosses a
+// slash. An entry for any directory (`*/CLAUDE.md`) is not asked, or `*.md` would be refused everywhere. Neither is a word
+// that begins at the project root with a pattern, or `*` and `*/*.md` would be refused there. A pattern that the directory
+// brought is asked, wherever it stands (`doc*`, also in another worktree), but for a directory that is only stars from there
+// on with a pattern in the word, as in a loop over `*/`. It is for a second look, so a malformed file is not asked about.
+func (s ProtectedSet) Covers(dir, word string) bool {
+	steps := PathSteps(dir + "/" + word)
+	if dir == "" {
+		steps = PathSteps(word)
+	}
+	if len(steps) == 0 || !strings.ContainsAny(word, "*?[") && !protectedFile(steps[len(steps)-1]) {
+		return false
+	}
+	n := s.Normalize(strings.Join(steps, "/"))
+	if !strings.ContainsAny(n.Norm, "*?[") {
+		return false
+	}
+	steps = strings.Split(n.Norm, "/")
+	from := strings.Split(s.Normalize(strings.Join(PathSteps(dir), "/")).Norm, "/")
+	for i, step := range steps {
+		marked := strings.ContainsAny(step, "*?[")
+		if marked && (i >= len(from) || from[i] != step) {
+			return false // the word brought it
+		}
+		if marked && strings.ContainsAny(word, "*?[") && strings.Trim(strings.Join(from[i:], ""), "*") == "" || !marked && i > 0 {
+			continue
+		}
+		at := n
+		at.Norm = strings.Join(steps[i:], "/")
+		if s.covers(at) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s ProtectedSet) covers(n ProtectedPath) bool {
+	return !s.excluded(n) && slices.ContainsFunc(slices.Concat(s.Patterns, s.Rooted), func(p string) bool {
+		if strings.HasPrefix(p, "*") {
+			return false
+		}
+		plain := min(protectedPlain(p), protectedPlain(n.Norm))
+		return p[:plain] == n.Norm[:plain] && (protectedOdd(p) || protectedMeet(p, n.Norm))
+	})
+}
+
+// protectedPlain is how many bytes stand before the first mark of a pattern.
+func protectedPlain(p string) int {
+	if i := strings.IndexAny(p, "*?[\\"); i >= 0 {
+		return i
+	}
+	return len(p)
+}
+
+// protectedMeet says whether one name fits both patterns: entry, whose star crosses a slash, and path, whose star does
+// not. As in the shell, a pattern of path does not find a name that begins with a dot.
+func protectedMeet(entry, path string) bool {
+	seen := make([]bool, len(entry)*len(path))
+	var meet func(i, j int) bool
+	meet = func(i, j int) bool {
+		if i == len(entry) || j == len(path) {
+			return strings.Trim(entry[i:], "*") == "" && strings.Trim(path[j:], "*") == ""
+		}
+		at := i*len(path) + j
+		if seen[at] {
+			return false
+		}
+		seen[at] = true
+		e, c := entry[i], path[j]
+		hidden := e == '.' && (i == 0 || entry[i-1] == '/')
+		wide, _, _ := protectedOne(entry[i:], 0)
+		step, _, _ := protectedOne(path[j:], 0)
+		switch marked := strings.IndexByte("?[\\", c) >= 0; {
+		case e == '*':
+			return meet(i+1, j) || meet(i, j+step)
+		case c == '*':
+			return meet(i, j+1) || e != '/' && !hidden && meet(i+wide, j)
+		case strings.IndexByte("?[\\", e) >= 0:
+			_, ok, open := protectedOne(entry[i:], c)
+			return (ok || open || marked) && meet(i+wide, j+step)
+		default:
+			_, ok, open := protectedOne(path[j:], e)
+			return (ok || open) && (e != '/' && !hidden || !marked) && meet(i+1, j+step)
+		}
+	}
+	return meet(0, 0)
 }
 
 // OneSlash is a text with each run of slashes, and of steps that are a dot, read as the one slash it means. It is for

@@ -23,6 +23,7 @@ const (
 	writeProtectWays      = 64     // the readings of one word that are kept; past them a brace list is any name
 	writeProtectUsual     = 128    // the bytes of a path up to which it counts as one, a longer one as more
 	writeProtectJudged    = 50000  // the paths judged for one command; with more it counts as not read
+	writeProtectHanded    = 64     // what a text that a shell runs counts as, in paths judged
 	writeProtectDeep      = 3      // how many quoted texts are read inside one another
 )
 
@@ -56,7 +57,7 @@ type writeProtectFrame struct {
 func writeProtectStories(set record.ProtectedSet, text string) (hits []string, unread bool) {
 	w := &writeProtectWalk{set: set, vars: map[string][]string{}}
 	for _, t := range writeProtectNul(text) {
-		w.text(t, []string{""}, 0)
+		w.text(t, []string{""}, 0, true)
 	}
 	return w.hits, w.unread
 }
@@ -64,9 +65,126 @@ func writeProtectStories(set record.ProtectedSet, text string) (hits []string, u
 // writeProtectAppend finds the name of a variable that a text adds to.
 var writeProtectAppend = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\+=`)
 
-// text reads one text from the directories it starts in. deep is how many quoted texts it lies in: what a program gets
-// as a word is not known to be a command, so no star in it is one that a shell reads.
-func (w *writeProtectWalk) text(text string, dirs []string, deep int) {
+// writeProtectShells are the shells that run what they are given as a heredoc.
+var writeProtectShells = []string{"bash", "dash", "ksh", "sh", "zsh"}
+
+// writeProtectReads says whether a command is a shell that runs its input: with a script or `-c` it runs that, but for `-s`.
+func writeProtectReads(s FrameShellSeg) bool {
+	at := -1
+	for i, one := range s.Wrap {
+		if slices.Contains(writeProtectShells, one) {
+			at = i
+		}
+	}
+	var args []string
+	if at >= 0 {
+		args = slices.Clone(s.Wrap[at+1:])
+	}
+	for i, word := range s.Words {
+		if i > 0 || at >= 0 {
+			args = append(args, word.Text)
+		}
+	}
+	if at < 0 && !slices.Contains(writeProtectShells, s.Prog()) {
+		return false
+	}
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "--rcfile" || arg == "--init-file":
+			i++ // its value
+		case strings.HasPrefix(arg, "--") || arg == "-":
+		case !strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "+") || strings.Contains(arg, "c"):
+			return false
+		case strings.Contains(arg, "s"):
+			return true
+		case strings.ContainsAny(arg, "oO"):
+			i++
+		}
+	}
+	return true
+}
+
+// writeProtectPiped is the command that reads what command i prints, or what the group prints that i ends; -1 is none.
+func writeProtectPiped(segs []FrameShellSeg, i int) int {
+	for j := i + 1; j < len(segs); j++ {
+		if segs[j].Depth <= segs[i].Depth {
+			if pipe := []string{"|", "|&"}; slices.Contains(pipe, segs[j].Before) || slices.Contains(pipe, segs[i].After) { // `| while read`
+				return j
+			}
+			break
+		}
+	}
+	return -1
+}
+
+// writeProtectFeeds says whether what command i prints goes to a shell that runs it.
+func writeProtectFeeds(segs []FrameShellSeg, i int) bool {
+	j := writeProtectPiped(segs, i)
+	return j >= 0 && writeProtectReads(segs[j])
+}
+
+// writeProtectGrepCount finds the option by which grep prints a count.
+var writeProtectGrepCount = regexp.MustCompile(`^(?:-[A-Za-z]*c[A-Za-z]*|--count)$`)
+
+// writeProtectShows are the programs that only print or compare their words.
+var writeProtectShows = []string{"[", "[[", "echo", "printf", "test"}
+
+// writeProtectTakes are the programs that take names from their input for another command.
+var writeProtectTakes = []string{"mapfile", "read", "readarray", "xargs"}
+
+// writeProtectLists says whether command i is an `ls` that only shows the names a pattern finds: it reads none of the
+// files, unless the names are handed on, by xargs, by read or in place of a `$( )` that is not just printed or compared.
+func writeProtectLists(c FrameShellCmd, i int) bool {
+	segs := c.Segs
+	if len(segs[i].Words) == 0 || segs[i].Words[0].Text != "ls" {
+		return false
+	}
+	for j, n := writeProtectPiped(segs, i), 0; j >= 0; j = writeProtectPiped(segs, j) {
+		if n++; n > writeProtectWays {
+			return false
+		}
+		switch prog := segs[j].Prog(); {
+		case prog == "wc" || strings.HasSuffix(prog, "grep") && slices.ContainsFunc(segs[j].Words, func(w FrameShellWord) bool { return writeProtectGrepCount.MatchString(w.Text) }):
+			return true
+		case slices.Contains(writeProtectTakes, prog) || slices.Contains(segs[j].Wrap, "xargs"):
+			return false
+		}
+	}
+	depth, k := segs[i].Depth, i
+	for k > 0 && (segs[k].Depth > depth || !slices.Contains([]string{"(", "$(", "`"}, segs[k].Before)) && segs[k-1].Depth >= depth {
+		k--
+	}
+	if segs[k].Before != "$(" && segs[k].Before != "`" { // `< <(ls)` for a loop, or for a program that takes names
+		return k == 0 || segs[k-1].Loops == 0 && !slices.Contains(writeProtectTakes, segs[k-1].Prog()) || !slices.ContainsFunc(segs[k-1].Redirs, func(r FrameShellRedir) bool {
+			return strings.HasPrefix(r.Target.Text, "<(")
+		})
+	}
+	if slices.ContainsFunc(c.Fors, func(f FrameShellFor) bool { return f.At == k }) {
+		return false // the head of a `for`, whatever command stands before it
+	}
+	return k > 0 && slices.Contains(writeProtectShows, segs[k-1].Prog()) && !writeProtectFeeds(segs, k-1) &&
+		slices.ContainsFunc(segs[k-1].Words, func(w FrameShellWord) bool { return strings.ContainsAny(w.Text, "$`") })
+}
+
+// writeProtectRun says of each heredoc whether a shell runs it, itself or behind a pipe. When they are not all told, none is.
+func writeProtectRun(c FrameShellCmd) []bool {
+	var runs []bool
+	for i, s := range c.Segs {
+		for _, r := range s.Redirs {
+			if r.Op == "<<" || r.Op == "<<-" {
+				runs = append(runs, writeProtectReads(s) || writeProtectFeeds(c.Segs, i))
+			}
+		}
+	}
+	if len(runs) != len(c.Heredocs) {
+		return make([]bool, len(c.Heredocs))
+	}
+	return runs
+}
+
+// text reads one text from the directories it starts in. deep is how many quoted texts it lies in, and run says that a
+// shell runs it: what another program gets as a word is not known to be a command.
+func (w *writeProtectWalk) text(text string, dirs []string, deep int, run bool) {
 	c := FrameShell(text)
 	w.unread = w.unread || c.Unread
 	adds := map[string]bool{}
@@ -103,7 +221,8 @@ func (w *writeProtectWalk) text(text string, dirs []string, deep int) {
 		w.given(s)
 	}
 	stack := []writeProtectFrame{{dirs: dirs, was: dirs}}
-	seen := dirs
+	seen, whole := dirs, c
+	var docs [][]string // the directories in which the command of each heredoc stands
 	for i, s := range c.Segs {
 		level := 2 * s.Depth
 		if s.InC {
@@ -125,17 +244,30 @@ func (w *writeProtectWalk) text(text string, dirs []string, deep int) {
 			at.dirs, at.owed, at.tested = w.also(at.dirs, at.owed), nil, false
 		}
 		for len(c.Fors) > 0 && c.Fors[0].At <= i {
-			w.words(c.Fors[0].Words, at.dirs, deep)
+			w.words(c.Fors[0].Words, at.dirs, deep, writeProtectAs{run, run, false})
 			c.Fors = c.Fors[1:]
 		}
 		here := w.option(s, at.dirs)
-		w.words(s.Words, here, deep)
+		covers := run && !slices.Contains([]string{"[", "[[", "test"}, s.Prog()) &&
+			(slices.ContainsFunc(s.Words, func(word FrameShellWord) bool { return strings.ContainsAny(word.Text, "*?[$`") }) ||
+				slices.ContainsFunc(here, func(dir string) bool { return strings.ContainsAny(dir, "*?[") })) && !writeProtectLists(whole, i)
+		given := run && slices.Contains([]string{"echo", "printf"}, s.Prog()) && writeProtectFeeds(c.Segs, i)
+		w.words(s.Words, here, deep, writeProtectAs{run, covers, given})
+		if run && s.Prog() == "eval" { // its words are one text
+			var texts []string
+			for _, word := range s.Words[1:] {
+				texts = append(texts, word.Text)
+			}
+			w.handed(strings.Join(texts, " "), here, deep)
+		}
 		for _, a := range s.Assign {
-			w.words([]FrameShellWord{a.Value}, here, deep)
+			w.words([]FrameShellWord{a.Value}, here, deep, writeProtectAs{run, false, false})
 		}
 		for _, r := range s.Redirs {
-			if r.Op != "<<" && r.Op != "<<-" {
-				w.words([]FrameShellWord{r.Target}, at.dirs, deep)
+			if r.Op == "<<" || r.Op == "<<-" {
+				docs = append(docs, at.dirs)
+			} else {
+				w.words([]FrameShellWord{r.Target}, at.dirs, deep, writeProtectAs{run, run, run && r.Op == "<<<" && writeProtectReads(s)})
 			}
 		}
 		if shcmdCommitIsMove(s) || s.Prog() == "popd" {
@@ -146,9 +278,13 @@ func (w *writeProtectWalk) text(text string, dirs []string, deep int) {
 		}
 		at.tested = at.tested || slices.Contains([]string{"test", "[", "[["}, s.Prog())
 	}
-	for _, body := range c.Heredocs {
+	runs := writeProtectRun(c)
+	for i, body := range c.Heredocs {
 		if deep < writeProtectDeep {
-			w.text(body, seen, deep+1)
+			w.text(body, seen, deep+1, false)
+			if run && runs[i] {
+				w.text(body, docs[i], deep+1, true)
+			}
 		}
 	}
 }
@@ -410,11 +546,38 @@ func writeProtectStar(raw string) (live, last bool) {
 	return live, last
 }
 
+// handed reads a text that a shell runs, and each text that a variable in it stands for.
+func (w *writeProtectWalk) handed(text string, dirs []string, deep int) {
+	if w.judged += writeProtectHanded; deep >= writeProtectDeep || w.judged > writeProtectJudged {
+		w.unread = w.unread || w.judged > writeProtectJudged
+		return
+	}
+	w.text(text, dirs, deep+1, true)
+	if strings.HasPrefix(text, "$") {
+		for _, way := range w.ways(text) {
+			if way != text && !strings.ContainsAny(way, writeProtectUnknown+writeProtectAnyName) && w.judged <= writeProtectJudged {
+				w.judged += writeProtectHanded
+				w.text(way, dirs, deep+1, true)
+			}
+		}
+	}
+}
+
+// writeProtectAs says how the words of a command count.
+type writeProtectAs struct {
+	run    bool // a shell runs the command
+	covers bool // a pattern counts for each protected file that it can find
+	given  bool // a shell runs a text among the words too
+}
+
 // words judges every path in the words of a command.
-func (w *writeProtectWalk) words(words []FrameShellWord, dirs []string, deep int) {
+func (w *writeProtectWalk) words(words []FrameShellWord, dirs []string, deep int, as writeProtectAs) {
 	for _, word := range words {
 		if word.Quoted && deep < writeProtectDeep && strings.ContainsAny(word.Text, " \t\n;") {
-			w.text(word.Text, dirs, deep+1)
+			w.text(word.Text, dirs, deep+1, false)
+		}
+		if as.given {
+			w.handed(strings.ReplaceAll(word.Text, `\n`, "\n"), dirs, deep) // as printf writes it
 		}
 		if len(word.Text) > writeProtectLongest {
 			continue
@@ -423,13 +586,16 @@ func (w *writeProtectWalk) words(words []FrameShellWord, dirs []string, deep int
 			return
 		}
 		live, spread := writeProtectStar(word.Raw)
-		quoted := !live && strings.ContainsAny(word.Text, "*?[") // a pattern for the program, as in `find -name`
-		spread = spread && deep == 0
-		// A text with blanks, or in a heredoc, is as often a program or a message that writes a name as a command that reads it.
-		names := deep == 0 && !(word.Quoted && strings.ContainsAny(word.Text, " \t\n"))
+		plain := writeProtectBraced.ReplaceAllLiteralString(word.Text, "")
+		quoted := !live && strings.ContainsAny(plain, "*?[") // a pattern for the program, as in `find -name`
+		spread = spread && as.run
+		// The shell looks for files behind a pattern outside quotes, and has done so for the members of an array.
+		live = live || plain != word.Text && strings.Contains(word.Text, "[")
+		// A text with blanks, or in a heredoc, that no shell runs is as often a program or a message as a command.
+		names := as.run && !(word.Quoted && strings.ContainsAny(word.Text, " \t\n"))
 		for _, way := range w.ways(word.Text) {
 			if !quoted {
-				w.path(way, dirs, spread, names)
+				w.path(way, dirs, spread, names, names && as.covers && (live || !strings.ContainsAny(way, "*?[")) && !strings.HasPrefix(way, "-") && !strings.HasSuffix(way, "/"))
 			}
 			// A path behind an option's name, a revision or a mark, one of several in a program's text, and one of several in
 			// a variable that stands without quotes.
@@ -438,7 +604,7 @@ func (w *writeProtectWalk) words(words []FrameShellWord, dirs []string, deep int
 			}); len(parts) > 1 || len(parts) == 1 && parts[0] != way {
 				for _, part := range parts {
 					if !quoted || !strings.ContainsAny(part, "*?[") {
-						w.path(part, dirs, spread, names)
+						w.path(part, dirs, spread, names, names && as.covers && !strings.ContainsAny(part, "*?["))
 					}
 				}
 			}
@@ -446,8 +612,9 @@ func (w *writeProtectWalk) words(words []FrameShellWord, dirs []string, deep int
 	}
 }
 
-// path judges one path from each directory. names says that a protected file other than a story counts too.
-func (w *writeProtectWalk) path(word string, dirs []string, spread, names bool) {
+// path judges one path from each directory. names says that a protected file other than a story counts too, covers that one
+// which a pattern in the word or in the directory can find does.
+func (w *writeProtectWalk) path(word string, dirs []string, spread, names, covers bool) {
 	if word == writeProtectUnknown {
 		return // it may be any text
 	}
@@ -459,6 +626,7 @@ func (w *writeProtectWalk) path(word string, dirs []string, spread, names bool) 
 		judged = &w.named
 	}
 	free := writeProtectFree(word)
+	covers = covers && !free && !strings.ContainsAny(word, writeProtectUnknown+writeProtectAnyName)
 	spread = spread || strings.Contains(word[strings.LastIndex(word, "/")+1:], writeProtectAnyName)
 	word = writeProtectNamed(word)
 	for _, dir := range dirs {
@@ -466,11 +634,14 @@ func (w *writeProtectWalk) path(word string, dirs []string, spread, names bool) 
 		if dir != "" && !free {
 			to = dir + "/" + word
 		}
+		if covers && strings.ContainsAny(dir, "*?[") {
+			*judged += strings.Count(dir, "/") // Covers reads it from each pattern
+		}
 		if *judged += 1 + len(to)/writeProtectUsual; *judged > writeProtectJudged {
 			w.unread = w.unread || judged == &w.judged
 			return
 		}
-		if w.set.Reaches(to, spread) || names && w.set.Names(to) {
+		if w.set.Reaches(to, spread) || names && w.set.Names(to) || covers && w.set.Covers(dir, word) {
 			if to = strings.Join(record.PathSteps(to), "/"); !slices.Contains(w.hits, to) {
 				w.hits = append(w.hits, to)
 			}
@@ -511,6 +682,9 @@ func (w *writeProtectWalk) ways(word string) (out []string) {
 	}
 	return out
 }
+
+// writeProtectBraced finds a variable in braces: the marks in it are no pattern.
+var writeProtectBraced = regexp.MustCompile(`\$\{[^{}]*\}`)
 
 // writeProtectDefault finds a variable that is given a text to stand for when it has no value.
 var writeProtectDefault = regexp.MustCompile(`\$\{([A-Za-z0-9_@*]+):?([-=])((?:[^{}]|\$\{[^{}]*\})*)\}`)
