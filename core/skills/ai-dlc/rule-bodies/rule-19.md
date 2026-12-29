@@ -80,10 +80,11 @@ Reach a role-bound hand afterward by `SendMessage` to the agent id
 `ListAgents` reports; that is resume-by-id, not the named-teammate inbox
 the "`SendMessage` reaches a resident teammate" passage below describes,
 and a lead expecting that inbox is looking in the wrong place. Dropping
-`name` costs nothing else: its one mechanical reader in the tree is the
-dispatch guard's ledger row, which already falls back to `subagent_type`
-when `name` is absent, and Rule 20 joins every teammate on its
-deliverable file, never on `name`.
+`name` costs nothing else when `subagent_type` is the role: its one
+mechanical reader in the tree is the dispatch guard, which takes a `name`
+that is exactly an escalated role as asking for that role, and whose
+ledger row falls back to `subagent_type` when `name` is absent; and Rule
+20 joins every teammate on its deliverable file, never on `name`.
 
 Violation of (a), (b), or (c) fails gate-validation Check 22 on detection
 at the implementation gate.

@@ -157,6 +157,36 @@ func agentTestCases() []agentTestCase {
 		return map[string]string{"lead.jsonl": strings.Join(lines, "\n") + "\n"}
 	}
 	dev := agentTestCall("dev", agentTestDL)
+	const plain = "it binds the plain role"
+	// Each dispatch of type dev-escalated that names only dev.md stands beside its twin that names no role file.
+	upDev := agentTestWith(dev, "subagent_type", "dev-escalated")
+	upNone := agentTestWith(upDev, "prompt", "Do the work."+agentTestDL)
+	upMention := agentTestWith(upDev, "prompt", "Follow .claude/team-roles/dev.md closely."+agentTestDL)
+	general := agentTestWith(dev, "subagent_type", "general-purpose")
+	upStale := map[string]string{".claude/agents/dev-escalated.md": agentTestDef("sonnet", "high", "dev-escalated", "dev")}
+	upUndefined := map[string]string{".claude/agents/dev-escalated.md": "-", agentTestSnapDir + "dev-escalated.md": "-"}
+	upUncopied := map[string]string{agentTestSnapDir + "dev-escalated.md": "-"}
+	const upRefused = "does not name `.claude/team-roles/dev-escalated.md`"
+	const upOrder = "team-roles/dev-escalated.md`. Read it"
+	upUndeclared := strings.Replace(agentTestSettings, `"dev-escalated":{"model":"opus","effort":"max"},`, "", 1)
+	reviewers := map[string]string{
+		agentTestRoles + "code-reviewer-escalated.md": agentTestRoleText("code-reviewer-escalated"),
+		".claude/agents/code-reviewer-escalated.md":   agentTestDef("opus", "", "code-reviewer-escalated", "code-reviewer"),
+		".claude/settings.json":                       strings.Replace(agentTestSettings, `"qa":{`, `"code-reviewer-escalated":{"model":"opus"},"qa":{`, 1),
+	}
+	long := strings.Repeat("a", 250)
+	// The larger reviewer at a closing writer's plan, beside its twin that names no role file.
+	larger := agentTestWith(gate("code-reviewer", "1/1 7", ""), "subagent_type", "code-reviewer-escalated")
+	largerNone := agentTestWith(larger, "prompt", "Do the work."+agentTestDL+"\nshard: 1/1 7\ngate-plan: "+agentTestPlan)
+	closingAt := func(at string) map[string]string {
+		files := plan(agentTestPlanText(at, "none", ""))
+		for name, text := range reviewers {
+			files[name] = text
+		}
+		return files
+	}
+	const plainWriter = "is dispatched as a plain `code-reviewer`. Send this brief again with `subagent_type: code-reviewer`"
+	const otherWriter = "it sends the closing writer to the plain reviewer"
 	escalated := agentTestCall("dev-escalated", agentTestDL)
 	position := func(lines string) map[string]string {
 		return map[string]string{agentTestState + record.SnapshotName: "# S\n- **sprint_id:** 291\n\n## Pipeline Position\n" + lines}
@@ -227,6 +257,35 @@ func agentTestCases() []agentTestCase {
 		{name: "a base copy that is not", in: agentTestWith(escalated, "prompt", "> `base-contract-current: dev`\n>\n"+escalated["prompt"].(string)), files: map[string]string{agentTestRoles + "dev.md": "changed\n"}, row: `"role":"dev-escalated"`, edit: `"prompt":"Read`, say: "was removed from the prompt"},
 		{name: "a base copy of other text", in: based, files: map[string]string{agentTestRoles + "dev.md": "# dev\nDo other work.\n"}, row: `"role":"dev-escalated"`, edit: `"prompt":"Read`, say: "was removed from the prompt"},
 		{name: "two base copies", in: based, files: map[string]string{agentTestSnapDir + "dev-escalated.md": agentTestDef("opus", "max", "dev-escalated", "dev", "dev")}, row: `"role":"dev-escalated"`, edit: `"prompt":"Read`, say: "was removed from the prompt"},
+
+		// The escalated role that the type or the name asks for.
+		{name: "escalated and stale, the plain file named", in: upDev, files: upStale, deny: upRefused, shell: plain},
+		{name: "escalated and stale, no file named", in: upNone, files: upStale, deny: upRefused},
+		{name: "escalated with no definition, the plain file named", in: upDev, files: upUndefined, deny: upRefused, shell: plain},
+		{name: "escalated with no definition, no file named", in: upNone, files: upUndefined, deny: upRefused},
+		{name: "escalated with no copy, the plain file mentioned", in: upMention, files: upUncopied, row: `"role_contract_cited":true,"contract_via":"prompt"`, edit: upOrder, say: "was added to the prompt", shell: plain},
+		{name: "escalated with no copy, no file named", in: upNone, files: upUncopied, row: `"role_contract_cited":true,"contract_via":"prompt"`, edit: upOrder, say: "was added to the prompt"},
+		{name: "escalated and current, the plain file ordered read", in: upDev, row: `"role_contract_cited":true,"contract_via":"definition"`, edit: `"subagent_type":"dev-escalated"`, say: "opens with", shell: plain},
+		{name: "escalated and current, no file named", in: upNone, row: `"role_contract_cited":true,"contract_via":"definition"`, edit: `"subagent_type":"dev-escalated"`, say: "opens with"},
+		{name: "an escalated type beside a plain role line", in: map[string]any{"prompt": "role: dev" + agentTestDL, "subagent_type": "dev-escalated"}, row: `"role":"dev-escalated"`, edit: `"prompt":"base-contract-current: dev\n\nrole: dev`, say: "opens with", shell: plain},
+		{name: "an escalated name on a general type", in: agentTestWith(general, "name", "dev-escalated"), row: `"role":"dev-escalated"`, edit: `"subagent_type":"dev-escalated"`, say: "name and model params removed", shell: plain},
+		{name: "an escalated name on the plain type", in: agentTestWith(dev, "subagent_type", "dev", "name", "dev-escalated"), row: `"role":"dev-escalated"`, edit: `"subagent_type":"dev-escalated"`, say: "name and model params removed", shell: plain},
+		{name: "another escalated role", in: agentTestWith(gate("code-reviewer", "1/1 7", ""), "subagent_type", "code-reviewer-escalated"), files: reviewers, row: `"role":"code-reviewer-escalated"`, edit: "team-roles/code-reviewer-escalated.md`. Read it", say: "was added to the prompt", shell: plain},
+		{name: "a stale escalated definition and its own file named second", in: agentTestWith(upDev, "prompt", upDev["prompt"].(string)+"\nRead .claude/team-roles/dev-escalated.md too."), files: upStale, row: `"role_contract_cited":true,"contract_via":"prompt","role_file_readable":true,"definition_bound":false,"definition_stale":true`, shell: plain},
+		{name: "an escalated role declared with no role file", in: upDev, files: map[string]string{agentTestRoles + "dev-escalated.md": "-"}, deny: upRefused, shell: plain},
+		{name: "an escalated role with a file and no declaration", in: upDev, files: map[string]string{".claude/settings.json": upUndeclared, ".claude/agents/dev-escalated.md": "-"}, row: `"role":"dev-escalated"`, shell: plain},
+		{name: "an escalated role whose file cannot be looked at", in: map[string]any{"prompt": "role: " + long + agentTestDL, "subagent_type": long + "-escalated"}, row: `"role":"` + long + `-escalated"`, shell: plain},
+		{name: "an escalated name the project does not have", in: agentTestWith(agentTestCall("qa", agentTestDL), "subagent_type", "general-purpose", "name", "qa-escalated"), row: `"role":"qa"`},
+		{name: "an escalated type of another role than the file", in: agentTestWith(upDev, "prompt", "Read .claude/team-roles/qa.md first, not .claude/team-roles/dev.md."+agentTestDL), row: `"role":"qa"`},
+		{name: "a general type and the plain file", in: general, row: `"role":"dev"`, edit: `"subagent_type":"dev"`, say: "name and model params removed"},
+		{name: "a name that only starts as the escalated one", in: agentTestWith(general, "name", "dev-escalated-2"), row: `"role":"dev"`, edit: `"subagent_type":"dev"`, say: "name and model params removed"},
+		{name: "a larger reviewer at a gate-3 plan, the plain file named", in: larger, files: closingAt("3"), deny: plainWriter, shell: otherWriter},
+		{name: "a larger reviewer at a gate-3 plan, no file named", in: largerNone, files: closingAt("3"), deny: plainWriter, shell: otherWriter},
+		{name: "a larger reviewer at a close plan", in: larger, files: closingAt("close"), deny: plainWriter, shell: otherWriter},
+		{name: "one part of a larger review at a gate-3 plan", in: agentTestWith(larger, "prompt", strings.Replace(larger["prompt"].(string), "1/1 7", "2/3 a.go", 1)), files: closingAt("3"), deny: "(a code-reviewer-escalated takes only a gate-1 plan)", shell: otherWriter},
+		{name: "a qa at a gate-3 plan", in: gate("qa", "1/1 7", ""), files: plan(agentTestPlanText("3", "none", "")), deny: "a qa takes only a gate-2 plan"},
+		{name: "a type with a line end behind it", in: agentTestWith(upDev, "subagent_type", "dev-escalated\n"), row: `"role":"dev-escalated"`, edit: `"subagent_type":"dev-escalated"`, say: "name and model params removed", shell: plain},
+		{name: "a name with a NUL byte in it", in: agentTestWith(general, "name", "dev-esca\x00lated"), row: `"role":"dev-escalated"`, edit: `"subagent_type":"dev-escalated"`, say: "name and model params removed", shell: plain},
 
 		// The agent limit.
 		{name: "a re-send", in: agentTestCall("qa", agentTestDL), files: lead(launch("A1", "m1", "d"), limit), deny: "refused a re-send"},
@@ -774,5 +833,13 @@ func TestAgentPlanPath(t *testing.T) {
 		if got := agentPlanPath("/r/", named); got != want {
 			t.Errorf("%q: %q, want %q", named, got, want)
 		}
+	}
+}
+
+// The refusal of a larger reviewer at a closing writer's plan carries no remedy that runs the gate transition again.
+func TestAgentPlanClosingWriterRemedy(t *testing.T) {
+	why := agentPlanRefusal(agentPlanAsk{Role: agentRoleReviewer + agentEscalated, Lines: agentLines{Shard: "1/1 7", Plan: agentTestPlan}, File: agentPlanFile{Gate: "close"}, There: true})
+	if !strings.Contains(why, "plain `code-reviewer`") || strings.Contains(why, agentPlanRemedy()) {
+		t.Errorf("refused with %q", why)
 	}
 }

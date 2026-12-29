@@ -117,6 +117,7 @@ var agentRoleNameRE = regexp.MustCompile(`^[a-z][a-z-]*$`)
 
 // agentRoleOf is the role a dispatch names and whether its prompt names the role's file: the first role file in
 // the prompt, else the first line `role: <name>` outside a fence, else the subagent type.
+// The dispatch guard takes the escalated form instead where agentEscalatedOf gives one the project has.
 func agentRoleOf(c agentCall) (role string, cited bool) {
 	if role, cited = round.DispatchPromptRole(c.Prompt); role != "" {
 		return role, cited
@@ -127,6 +128,26 @@ func agentRoleOf(c agentCall) (role string, cited bool) {
 		}
 	}
 	return "", false
+}
+
+// agentEscalatedOf is the escalated form of a resolved role when the dispatch's subagent type or name is exactly
+// that form, else "". A brief often names only the file of the role the escalated one is built on.
+func agentEscalatedOf(c agentCall, role string) string {
+	up := role + agentEscalated
+	if role == "" || c.Type != up && agentScalar(c.Input.get("name")) != up {
+		return ""
+	}
+	return up
+}
+
+// agentCites says whether a prompt names a role's own file, anywhere in it.
+func agentCites(prompt, role string) bool {
+	for _, m := range round.DispatchRolePathRE.FindAllStringSubmatch(prompt, -1) {
+		if m[1] == role {
+			return true
+		}
+	}
+	return false
 }
 
 // agentBaseRole is the role an escalated role is built on, "" for any other role.
