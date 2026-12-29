@@ -255,7 +255,13 @@ func backlogEffClose(label string, f backlogEffFields, v backlogEffSteps, stepNe
 	no := func(code, detail string) (*backlogEffFinding, error) { return &backlogEffFinding{code, detail}, nil }
 	oc := f.Outcome
 	if !f.HasOutcome {
-		return no("NO-OUTCOME", "")
+		if !f.Dropped {
+			return no("NO-OUTCOME", "")
+		}
+		if f.HasVerdict || len(f.Removal) > 0 {
+			return no("DROPPED-CLAIMS", "")
+		}
+		return nil, nil
 	}
 	names, sure := backlogEffSprint(oc)
 	if !sure {

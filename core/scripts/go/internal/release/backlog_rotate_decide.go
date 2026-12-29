@@ -85,7 +85,7 @@ type backlogSplit struct {
 	Live, Moved []int
 	Entries     []backlogEntry // the closed entries, in order
 	Pending     []backlogEntry
-	NoOutcome   []string // labels of closed efficiency entries with no outcome line
+	NoOutcome   []string // labels of closed efficiency entries with neither an outcome line nor a dropped line
 	LiveEntries int      // entries that stay
 }
 

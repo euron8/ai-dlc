@@ -19,6 +19,8 @@ const BacklogEmptyMarker = "**EMPTY \u2014 every entry is closed and rotated to 
 const (
 	backlogDocs = "docs"
 	backlogMD   = ".md"
+	// backlogDroppedForm is the line backlogDroppedRe reads, as a refusal prints it.
+	backlogDroppedForm = "`Dropped, not met: operator <YYYY-MM-DD>, \"<the operator's words>\"`"
 )
 
 // backlogState is the state of one entry.
@@ -45,7 +47,8 @@ type backlogEntry struct {
 	Receipt         string
 	HasReceipt      bool
 	ReceiptShadowed bool
-	// Tagged: a body line carries an efficiency tag. Outcome: a body line opens with the outcome words.
+	// Tagged: a body line carries an efficiency tag. Outcome: a body line opens with the outcome words, or is
+	// the line of an entry the operator dropped.
 	Tagged, Outcome bool
 }
 
@@ -70,6 +73,10 @@ var (
 	backlogVersionRe   = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 	backlogPlaceholder = "VERSION" + "_PLACEHOLDER"
 )
+
+// backlogDroppedRe is the whole line by which an efficiency entry that the operator dropped closes with no outcome. Words that open
+// with `<` are the refusal's own template, not filled in.
+var backlogDroppedRe = regexp.MustCompile(`^(<br>)?(\*\*)?Dropped, not met:(\*\*)? operator [0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]), "[^"<A-Za-z0-9]*[A-Za-z0-9][^"]*"\.?$`)
 
 // backlogText says whether a document can be read as a ledger at all: valid UTF-8 with no NUL byte.
 func backlogText(doc []byte) bool {
@@ -219,7 +226,7 @@ func backlogParse(doc []byte, version string) backlogDoc {
 		if d.Fenced[i] {
 			continue
 		}
-		if backlogOutcomeRe.MatchString(l) {
+		if backlogOutcomeRe.MatchString(l) || backlogDroppedRe.MatchString(l) {
 			e.Outcome = true
 		}
 		if backlogPartialRe.MatchString(l) {

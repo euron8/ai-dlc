@@ -5688,3 +5688,31 @@ Provenance: batch 286, cluster STEPREC; id allocated by lead ai-dlc-manager.
 **PARTIAL (v0.1514.0).** Batch 286, cluster STEPREC. Item 1 is built; items 2 and 3 are open.
 
 verify: manual
+
+## BL-1583 — an efficiency entry that the operator dropped has no form to close with
+
+Done when an entry closed as dropped passes `backlog receipts` and `backlog rotate` with a line that claims no measurement, an efficiency close with neither that line nor an outcome is still refused by both, and BL-1276 is closed with it.
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/release/backlog_eff_close_decide.go`.
+
+The defect: E1 and the rotation asked every closed efficiency entry for a line that opens with the outcome words. The one short form they took says that the entry has no pipeline step and where its cost lives. For an entry whose step is the pipeline that is untrue, so a goal the operator gave up could not be closed truthfully. Found on BL-1276, which the operator closed on 2026-12-29 as dropped, not met.
+
+Work list:
+
+1. BUILT. One line in the entry's own text, outside a fence, closes it: `Dropped, not met: operator <YYYY-MM-DD>, "<the operator's words>"`. E1 and the rotation read it with one pattern that takes the whole line: a month from 01 to 12, a day from 01 to 31, words with at least one ASCII letter or digit that do not open with `<`, and nothing after the closing quote but a full stop. A refusal prints the form, and the printed form itself is refused until its words are filled in.
+2. BUILT. What it does not excuse. An outcome in the entry is judged as before, whatever the dropped line says. A dropped entry with a `Verdict:` or a removal line is refused as `DROPPED-CLAIMS`. The rules for a new filing do not change.
+3. OPEN. Close BL-1276 with the line. The stamp of a release runs the program of the main before it, which refuses a form that the same release brings, so the close goes in a later release.
+
+Limits:
+
+- No program checks that the operator said the words, or that the day exists in its month.
+- Words that hold a double quote are written with single ones.
+- The rotation asks only that the line is there. An outcome, a verdict or a removal line beside it is judged by E1: `backlog receipts` runs it on the live entries, and `backlog closes` on those a push adds to the archive.
+
+Step: n/a
+
+Provenance: batch 286, cluster DROPFORM, by ai-dlc-66; id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1517.0).** Batch 286. Items 1 and 2 are built; item 3 is open.
+
+verify: manual

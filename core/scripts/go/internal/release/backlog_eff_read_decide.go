@@ -115,6 +115,7 @@ type backlogEffFields struct {
 	MoveText   string // every expected movement, blanks collapsed
 	HasOutcome bool
 	Outcome    string // the last outcome paragraph, blanks collapsed
+	Dropped    bool   // the line of an entry the operator dropped
 	HasVerdict bool
 	Verdict    string // the first verdict field, as written
 	Removal    []backlogEffRemoval
@@ -200,6 +201,9 @@ func backlogEffRead(lines []string, weak []bool) backlogEffFields {
 		}
 		if backlogOutcomeRe.MatchString(l) {
 			f.HasOutcome, inOutcome, oc = true, true, l
+		}
+		if backlogDroppedRe.MatchString(l) {
+			f.Dropped = true
 		}
 		if v, ok := backlogEffField(l, "Removal catch search"); ok {
 			f.Removal = append(f.Removal, backlogEffRemoval{Text: backlogCiteSpacesRe.ReplaceAllString(v, " ")})

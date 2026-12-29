@@ -161,6 +161,9 @@ func TestBacklogRotateRefusals(t *testing.T) {
 		{"close line in neither form", pre + entry("1", "verify: manual\n**LANDED (v1.4.0; batch 3).**\n"), "sha"},
 		{"version with no changelog heading", pre + entry("1", "verify: manual\n**LANDED (v1.3.0).**\n"), "changelog"},
 		{"efficiency close with no outcome", pre + entry("1", "**DEFECT (efficiency).** slow\nverify: manual\n"+landed), "no-outcome"},
+		{"dropped efficiency close with no words", pre + entry("1", "**DEFECT (efficiency).** slow\nDropped, not met: operator 2026-12-29\nverify: manual\n"+landed), "no-outcome"},
+		{"dropped efficiency close, the line in a fence", pre + entry("1", "**DEFECT (efficiency).** slow\n```\n"+effDrop+"\n```\nverify: manual\n"+landed), "no-outcome"},
+		{"dropped efficiency close, the line only in a section under it", pre + "### BL-1 " + dash + " t\nverify: manual\n" + landed + "### Notes\n**DEFECT (efficiency).** slow\n" + effDrop + "\n", "no-outcome"},
 		{"entry line inside a closed fence", pre + entry("1", "```\n## BL-9 quoted\n```\nverify: manual\n"+landed), "fence"},
 		{"fence never closed", pre + entry("1", "verify: manual\n"+landed+"```\ntext\n"), "fence"},
 		{"delimiter past column three", pre + entry("1", "verify: manual\n"+landed+"    ```\nx\n    ```\n"), "fence"},
@@ -197,6 +200,7 @@ func TestBacklogRotateQuietCases(t *testing.T) {
 		skip                         bool
 	}{
 		{"efficiency close with an outcome", pre + entry("1", "**DEFECT (efficiency).** slow\nOutcome measured: s1 2 to 1\nverify: manual\n"+landed) + entry("2", "verify: manual"), "BL-1", "", false},
+		{"efficiency close the operator dropped", pre + entry("1", "**DEFECT (efficiency).** slow\n"+effDrop+"\nverify: manual\n"+landed) + entry("2", "verify: manual"), "BL-1", "", false},
 		{"efficiency tag and outcome in a section under the close", pre + "### BL-1 " + dash + " t\nverify: manual\n" + landed + "### Notes\n**DEFECT (efficiency).** slow\nOutcome measured: s1 2 to 1\n" + entry("2", "verify: manual"), "BL-1", "", false},
 		{"fence that quotes a plain heading", pre + entry("1", "```\n## a quoted heading\n- **a quoted bullet**\n```\nverify: manual\n"+landed) + entry("2", "verify: manual"), "BL-1", "", false},
 		{"delimiter at column three", pre + entry("1", "   ```\nx\n   ```\nverify: manual\n"+landed) + entry("2", "verify: manual"), "BL-1", "", false},
