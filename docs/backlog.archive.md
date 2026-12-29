@@ -59981,3 +59981,52 @@ Provenance: batch 286, cluster ABANDONCHECK, by ai-dlc-51; found by ai-dlc-85 by
 **LANDED (v0.1507.0).** Batch 286. Items 1 to 3.
 
 verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run "^TestAnUpdateIsNotCarriedAlong$" ./internal/update | grep -c "^    --- PASS: TestAnUpdateIsNotCarriedAlong/")"; [ "$n" = 5 ] || exit 3
+## BL-1553 — an update's list of decisions loses what became of an override
+
+Filed 2026-12-28 (batch 286). DEFECT. Owner: `core/scripts/go/internal/update/`.
+
+`pull merge` merges what a release changed into an override of the project. What came of it is a row of `pull-decisions.tsv`, from which the pull request's table is made. Two kinds of row were lost. The merged text was right in both, and stood in the update's diff.
+
+Goal, one done condition: when an update is finished, each merge of an override that it carries has its row in the decisions, and no row is of a merge that it does not carry.
+
+1. BUILT. An override merged without a conflict before the first apply of the release, for example after a dry run. That apply started the decisions anew and dropped the row. In the order that the skill gives, an apply that is held, the merge, the stamp and the apply again, the row stayed. Projects have had this since the skill moved to the Go programs in 0.1475.0; it is there up to 0.1500.0.
+2. BUILT. A conflict settled while the update went to one release, and the update then finished at a newer one. The apply for the newer release dropped the conflict from the ledger, or the finish passed over it because it was filed under the other release.
+3. BUILT. Until an apply has begun to write, each apply drops the rows that the programs wrote about an override that is no open change, unless it holds conflict marks. An override that was merged and that the project then committed by hand keeps its rows while the update goes on: the last commit has moved since the merge, where after a merge that was put back it has not. A merge that begins on an override with no open change drops the earlier rows about it. So, but for the limits below, no row is left of an update that was committed, or of a merge that was put back. A clean merge whose override was then retired leaves none either, and an override that was there, never committed, before the update has none, for the update leaves it out. A row that the session wrote itself stays while the update goes on; the first apply of a release starts without the earlier ones. A release that is applied again after its delivery starts its decisions anew.
+4. BUILT, in the CHANGELOG. When a project first gets the updates without waiting of 0.1498.0: that release's text named only the case in which the update replaces its own programs first.
+5. BUILT, with the limits below. `pull merge` notes the override's text before and after the merge, in a record of its own in the git directory. Whether an update carries a merge is then read from the texts: the finished file still has the merge's change in it, and it was made after the last update ended, or the override did not have it then. Each apply until one has begun to write, each merge of an override, and the finish go by that. Where it cannot be told, because the record is missing or damaged, a version is gone, the history is cut short, or the merged lines were edited since, items 1 to 3 hold as before. No step stops for it.
+
+What item 5 changes, but for the limits and the four cases below:
+
+- A clean merge that was put back leaves no row, whether the override was then stamped, committed by hand or retired, and also when an apply had begun to write.
+- A merge that the project commits by hand keeps its row: before the first apply, before a move to a newer release, with or without a held apply between, and when the override is merged again for the same release.
+- A renamed override is followed: its row names it as it is called now. A conflict in one was recorded as `retired, and the override is gone`, which was false.
+- An apply after a delivery that is stopped on the way starts the decisions anew at the next try: the mark of the delivery goes last.
+- A merge for a release that was delivered already, made on another branch than that update's, drops the rows that the delivered update left.
+
+One case of the earlier list was no defect: a merge committed just before a release is applied again after its delivery had its row. The merge itself takes the mark of the delivery away, so the apply goes on with the decisions. `TestOverrideRowsOfAnUpdateAppliedAgain` holds it in two cases.
+
+Limits. The operator accepted those of the put-back conflict and of the renamed override on 2026-12-29:
+
+- A conflict that was put back with git and then stamped keeps its row. The file is the same as after a conflict settled with the project's own side, and dropping the row would lose that one's.
+- A renamed override is followed only when exactly one override replaces the same text of core, has the merge in it and had no merge of its own. Where none or several do, a clean merge has no row, and the row of a conflict has the verdict `gone` and says that a renamed override is not followed.
+
+Four rare cases stay as well; the operator accepted them on 2026-12-29:
+
+- A row may be missing: a conflict was settled with the project's own side and committed by hand before the update moved to a newer release. The file is the same as after a conflict that was put back.
+- Rows of the delivered update may be listed again: on another branch than that update's, a merge for the release that was delivered is refused, and the release is then merged for or applied again. The refused merge has taken the mark of the delivery away.
+- A row is lost when the finish, or an apply that has written nothing yet, is run again for a release that two commits have moved the stamp to, each with an id of a different length. The first of the two is taken for the end of the last update, so a merge that the project had committed by then is taken for an earlier one.
+- A merge is listed again by the next update: a delivered update was extended on its own branch by a merge of another override that the project committed and pushed by hand, and it landed with its commits kept apart, by a merge commit or a rebase, not squashed into one.
+
+An override that is merged twice in one update, for a release and for a newer one, has two rows, one for each merge.
+
+Result: on the code of 0.1500.0 `TestOverrideDecisionOutlastsAMove` is red in seven of its eighteen cases and `TestOverrideMergedTwice` in nine of its seventeen; both are green now. The other cases hold what must leave no row, or had their row before.
+
+Result: on the code of 0.1502.0 `TestOverrideRowsAreOfWhatIsCarried`, `TestOverrideRowsOfAnUpdateAppliedAgain` and `TestOverrideRowsAfterADelivery` are red; all are green now. In `TestOverrideDecisionOutlastsAMove` the case of a clean merge that was taken back and stamped held the old answer, a row, and now holds none.
+
+Step: n/a
+
+Provenance: batch 286, clusters PULLASKS, by ai-dlc-4a, and PULLROWS2, by ai-dlc-51; found by the reader of the first; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1508.0).** Batch 286. Items 1 to 4 came in 0.1501.0, item 5 in 0.1505.0. The entry closes with the limits above, all accepted by the operator; no program changes. `TestOverrideDecisionOutlastsAMove` and `TestOverrideMergedTwice` hold items 1 to 3, the three tests named in the second Result item 5.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestOverrideDecisionOutlastsAMove|TestOverrideMergedTwice|TestOverrideRowsAreOfWhatIsCarried|TestOverrideRowsOfAnUpdateAppliedAgain|TestOverrideRowsAfterADelivery)$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 5 ]

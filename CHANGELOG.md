@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1508.0] - 2026-12-29
+
+### The list of an update's decisions keeps four rare gaps, as known limits (BL-1553)
+
+- No program changes. 0.1505.0 made the pull request of an update list the merges of an override that the update holds, and left four rare cases open. They stay as they are, and BL-1553 is closed with them. The overrides themselves are right in each; only their rows in the list are missing or too many.
+- A row may be missing: you settled a conflict with your own text and committed it yourself, before the update moved on to a newer release.
+- A row is lost: two commits moved the stamp to the same release, each with an id of a different length, and the finish, or an apply that has written nothing yet, is run again. A merge that you had committed by the first of the two is then taken for one of an earlier update.
+- Rows of the delivered update may be listed again: on another branch than that update's, a merge for the same release is refused, and you then merge for that release or apply it again.
+- A merge is listed again by the next update: after an update was delivered, you merged another override with `pull merge` on its branch, committed and pushed that yourself, and the branch landed with its commits kept apart (a merge commit or a rebase), not squashed into one.
+
 ## [0.1507.0] - 2026-12-29
 
 ### Abandoning an update no longer takes its files along (BL-1559)
