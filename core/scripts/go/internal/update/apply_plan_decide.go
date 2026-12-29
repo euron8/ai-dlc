@@ -120,7 +120,7 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 		return applyStep{Kind: kind, Core: file.Core, Project: file.Project, Was: file.Ours, Bucket: file.Bucket, Mode: file.Theirs.Mode,
 			Row: applyRowOf(ApplyResolved, code, file.Core, "%s", detail)}
 	}
-	var merges []applyMarkerFile
+	var merges, filled []applyMarkerFile
 	refiled := f.Refile != nil && f.Refile.Reason == ""
 	for _, file := range f.Files {
 		act := applyActOf(file.Core, file.Bucket)
@@ -158,7 +158,11 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 			}
 			row(ApplyWorklist, code, file.Core, "%s", detail)
 			if applyMergeRecorded(file) {
-				merges = append(merges, applyMarkerFile{Blob: file.Ours.Blob, Mode: file.Ours.Mode, Path: file.Project})
+				to := &merges
+				if file.Sited {
+					to = &filled
+				}
+				*to = append(*to, applyMarkerFile{Blob: file.Ours.Blob, Mode: file.Ours.Mode, Path: file.Project})
 			}
 		case applyActDelete:
 			if !applyMayDelete(file.Bucket, file.Ours.Blob, file.Base.Blob, file.Theirs.Blob) {
@@ -226,19 +230,18 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 	if f.Settings != nil {
 		templates = append(templates, *f.Settings)
 	}
-	p.Marker = applyMarkerNew(f, merges, templates)
+	p.Marker = applyMarkerNew(f, merges, templates, filled)
 	return p, nil
 }
 
-// applyMergeRecorded says whether the finish asks after a merge: of a file both sides hold, and not of one with
-// filled values, which the finish compares by those.
+// applyMergeRecorded says whether the finish asks after a merge: of a file both sides hold.
 func applyMergeRecorded(f applyFile) bool {
-	return f.Ours.Blob != "" && f.Theirs.Blob != "" && !f.Sited
+	return f.Ours.Blob != "" && f.Theirs.Blob != ""
 }
 
 // applyMarkerNew is the marker of this run. A file that an earlier run of the same pull recorded keeps its line, so
 // that a second run does not take the session's half-made merge for the start.
-func applyMarkerNew(f applyFacts, merges, templates []applyMarkerFile) applyMarker {
+func applyMarkerNew(f applyFacts, merges, templates, filled []applyMarkerFile) applyMarker {
 	m := applyMarker{Base: f.Refs.Base, Theirs: f.Refs.Theirs, Open: []applyMarkerOpen{{Word: applyOpenApply}}}
 	set := func(kept applyMarkerSet, found []applyMarkerFile) applyMarkerSet {
 		out := applyMarkerSet{State: applyMarkerRecorded}
@@ -252,6 +255,10 @@ func applyMarkerNew(f applyFacts, merges, templates []applyMarkerFile) applyMark
 		return out
 	}
 	m.Classify, m.Template = set(f.Kept.Classify, merges), set(f.Kept.Template, templates)
+	if f.Kept.Filled.State == applyMarkerUnrecorded { // recorded now: of these files the finish can tell one that is merged
+		f.Kept.Filled.State = applyMarkerRecorded
+	}
+	m.Filled = set(f.Kept.Filled, filled)
 	return m
 }
 

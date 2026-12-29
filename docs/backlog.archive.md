@@ -59577,3 +59577,93 @@ Step: n/a
 Provenance: batch 286, cluster MANIFESTCLAIM; id allocated by lead ai-dlc-manager.
 
 verify: manual
+## BL-1556 — the self-update is refused when a release changes an example that agent texts quote from a schema
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/update/` and `core/scripts/go/internal/state/sync_taught_decide.go`.
+
+Done when a release that changes a quoted line of either taught schema passes the project's own pre-push file in the self-update, and the apply after it takes no text the self-update rendered for an edit of the project's.
+
+The defect: the self-update writes `core/schemas/*.json`. The texts that show examples rendered from two of them (`steps/_gate-procedures.md`, `steps/retro.md`, `team-roles/adversary.md`, `team-roles/gate-adjudicator.md`) are rulebook, which it does not write. The project's pre-push file runs `sync taught-schema --check` over both, refuses, and the skill takes that for a DEFER: the installed programs do the whole update, and the incoming ones arrive with it, one update late.
+
+By run on 0.1498.0, in a project made by `scripts/install.sh` with a bare remote: a release that changes a schema and no quoted line is pushed; one that changes one quoted `doc` line answers `HOOK-REFUSED 1 taught schema == read schema (provenance examples derive from schemas/)` and names three of the four texts. The fourth shows the other schema's example.
+
+Work list:
+
+1. BUILT. The self-update renders the examples in the project's own texts, in its one commit (`selfup_taught.go`). It finds them as the check does, by `TaughtDirs`, among the texts both releases have, and renders them with `TaughtRender`, which is made of the verb's own functions. The gate records each such text as an input, and an uncommitted edit of one stops the push as any other does. A push that was cut short goes on only with a commit whose texts are its parent's, rendered.
+2. BUILT. `.claude/agents/<role>.md` holds a copy of its role's text, and `sync agents --check` in the same pre-push file holds the two against each other, so that copy is rendered too, when git keeps it.
+3. BUILT. The classifier and the core-drift check know the id of the base's text rendered by the schemas of the stamp's `skill_commit`, by the same function. A text with exactly that id stands for the base's, for a text a later release drops too. Without this, a release that changes a quoted line and other prose of the same text left it `BOTH-CHANGED` and `HARD-UNREGISTERED-CORE-DRIFT`, and `blockers` refused the apply (by run). The classifier does not look at `.claude/agents/`.
+
+Why the incoming texts are not carried whole: they are on the rulebook list of `reconcile/setup-sites.md`, so their prose would be merged without the approval the apply needs, and a text the project edited would still be refused.
+
+What stays a DEFER, as before: a schema the project edited; an agent definition git does not keep; a region that is not closed, or whose profile the incoming schema no longer has; a text with carriage returns; a text the release drops; an example in a text of the project's own; a schema the installed programs cannot read, or whose examples they render otherwise than the incoming ones.
+
+What it cannot reach: the installed programs build the slice, so the update that brings this release is still built by the old ones.
+
+Result: four scratch releases (a control, one quoted line, that line with other prose of the same text, the other schema's example), each pushed by the self-update of a project with these programs, and `blockers` exits 0 after each.
+
+Step: n/a
+
+Provenance: batch 286, cluster SLICETEXTS; reported by ai-dlc-85 from scratch runs; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1501.0).** Batch 286. Items 1 to 3 are built and held by `TestSelfupRendersTheExamples`.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^TestSelfupRendersTheExamples$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 1 ]
+
+## BL-1554 — an update is stamped as done while a file with filled-in values, handed back for a merge, was never touched
+
+Done when `pull finish` refuses the stamp while a file that the apply handed back is untouched and the release's change is not in it, for the files that hold values filled in at setup too, whichever engine ran the apply, and each refusal prints a way through that works, also where the right merge is the old text.
+
+The defect: the apply writes each file it hands back into its marker, and the finish refuses while one of them is as the pull found it. The marker left out the four files that hold values filled in at setup: `dev.md`, `qa.md`, `deploy-validate.md` and `implementation.md`. For those the finish wrote a note into its rows file, which the terminal never showed. It exited 0 and the stamp named the new release, with the old text in the project.
+
+Shown on 0.1498.0 by a run on a project made by `install.sh`: `dev.md` had its directories filled in, and the release changed that block's own text and added a line elsewhere. The apply printed `WORK classify core/team-roles/dev.md`, nobody merged it, `pull finish` exited 0, and the new line was in the release and not in the project. An untouched file without such values is refused by the same release. First seen by ai-dlc-85, on the same four files, after an apply of the shell engine.
+
+Work list:
+
+1. BUILT. The marker names these files in a record of their own (`filled-hashes:`, `filled:`), and the finish refuses an untouched one with the row `finish-filled-unmerged`. The row says how to merge it, and how to keep it as it is: take its `filled:` line out and lower the count.
+2. BUILT. An untouched file passes where it is the release's text but for the filled-in values, and uses nothing that a release retired. There the merge gives the old text back. A value counts on every line that has a token, prose too, and the rest of such a line must be the release's.
+3. BUILT. A marker without that record was written by an older engine or by the shell engine. The finish then refuses each such file that is not merged, by the same measure, with the row `finish-filled-unrecorded`. A merged file is no longer named, with no edit of the marker. The way to keep one that is not the release's text is the line `filled-hashes: 0`, put into the marker by hand. It is not the apply again: that stops at a file merged by hand outside its values (`PENDING apply hard`), and writes no marker.
+4. BUILT. The finish looks for conflict marks in these files too, where the marker names them.
+5. BUILT. Where a finish goes through and one of these files still differs from the release outside its values, the terminal names it.
+
+Result: `TestFinishHoldsForAFileWithFilledValues` holds items 1, 2, 4 and 5: a line missing outside the values, a change only inside them, a value that names a retired program, one merged, one kept. `TestFinishHoldsForFilledValuesAfterAnOlderEngine` holds item 3 and does what the row says through to the delivery, with two files merged and no longer named, one of them with a value in a line of prose and a command of two lines, and one file kept that lacks a change on the value's own line, beside the value. One byte of the project's beside a value still holds the finish, and so does a line that the release took out beside a command. `TestClassifySiteFilled` has the measure's own cases.
+
+Limits:
+
+- After an apply by this engine the check asks whether the file was touched, not whether the merge is right.
+- After an apply by an older engine, a merged file is still named where it differs from the release outside its values on purpose, or where a value in a line of prose has several lines. The line `filled-hashes: 0` then lets it through, and with it every other of the four files.
+- In `dev.md` and `qa.md` the whole `## Ownership` block counts as the value: a line that the release adds there is not asked for.
+- Words that a release takes out right beside a value, in the same line, are not asked for: they read as part of the value.
+- The gate `setup-site-drift` still calls a filled value in a line of prose drift. That is work of its own.
+
+Step: n/a
+
+Provenance: batch 286, cluster FINISHCHECK, by ai-dlc-90; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1501.0).** Batch 286. Items 1 to 5 are built and held by the tests named above.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestFinishHoldsForAFileWithFilledValues|TestFinishHoldsForFilledValuesAfterAnOlderEngine)$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 2 ]
+
+## BL-1558 — a program ended by TERM just after an interrupt can exit with 130 instead of 143, or miss the TERM
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/base/world_os.go`.
+
+Done when a program that runs a command in its own group with `GroupShared`, and whose group gets a signal that kills after an interrupt while the command runs, exits with 128 plus the number of the one that kills, however late its own copy of the interrupt reaches it; and when a TERM to the program is not lost behind interrupts it has not taken yet.
+
+The defect: a command whose output is not the terminal, in a program that has one, runs in the program's own group (`runShared`). While a `GroupShared` one runs, an interrupt to the program is held back, for the command decides what comes of it. When the command had ended and the watcher had died of a TERM, `hear` lifted that hold first and the TERM was recorded only later. An interrupt the group had got before the TERM, reaching the program in between, ended it with 130. With a child of the command still holding its output the time between was that child's whole life, or the grace.
+
+Found by the push of 0.1501.0 on an idle box: `TestTerminalNotLent`, row `INT, ignored, then TERM`: `exit 130, heard ""; want 143`. With that order forced in a scratch copy, the row failed 5 times of 5 with the same words, and passed 5 of 5 with the fix.
+
+Work list:
+
+1. BUILT. `hear` records what the watcher died of before it lifts the hold. So the program also ends at once, and does not wait for a child's output, as it already did not after an interrupt. For TERM, HUP and QUIT it ended at once before too, by its own copy of the signal; the wait goes for those only the watcher tells of, such as ABRT and USR1. No caller gets a shorter output, for none is answered after such a signal. The self-update's push shows its pre-push file's output as it comes (`selfup_push.go`), and the last lines may be missing there.
+2. BUILT. `watchSignals` took its signals through a channel with room for one, and a signal that finds no room is dropped. With one interrupt being taken and one waiting, a TERM was lost, and the program and its command ran on. An interrupt has a channel of its own now, so it never takes the room of a signal that ends the program; of those the first is enough, and it goes before an interrupt that waits beside it. With 40 interrupts before the TERM, one channel with room for 16 still loses it, by run.
+
+Not changed: with `GroupSharedINT`, or `GroupApart`, in a program that has a terminal, the interrupt ends the program itself, so it exits with 130 when a TERM follows (by reading, not by a run).
+
+Step: n/a
+
+Provenance: batch 286, cluster TERMROW; item 1 found by the push gate, item 2 by the reader of item 1; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1501.0).** Batch 286. Items 1 and 2 are built. Item 1 is held by the rows `INT, ignored, then TERM` and `ABRT, then INT from a child it left` of `TestTerminalNotLent`, item 2 by its row `many INTs and a TERM to the program, while it is held up` and by `TestEndingSignal`, which holds the order too.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestTerminalNotLent|TestEndingSignal)$/^(INT,_ignored,_then_TERM|ABRT,_then_INT_from_a_child_it_left|many_INTs_and_a_TERM_to_the_program,_while_it_is_held_up)$' ./internal/base)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^    --- PASS: ')" = 3 ] && [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 2 ]

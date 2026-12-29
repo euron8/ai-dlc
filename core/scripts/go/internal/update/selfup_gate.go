@@ -112,6 +112,14 @@ func (d *selfupDesk) planned(j *selfupJudged) error {
 			return err
 		}
 	}
+	if j.plan.Texts, err = d.taught(j.plan); err != nil {
+		return fmt.Errorf("the examples in the project's texts could not be rendered: %w", err)
+	}
+	for _, t := range j.plan.Texts {
+		if err := d.inputAt(j, t.Place, t.Core); err != nil {
+			return err
+		}
+	}
 	j.carry = "clean"
 	for _, f := range j.plan.Carried {
 		j.carry = "carried"

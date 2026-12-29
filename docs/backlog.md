@@ -7543,3 +7543,37 @@ Provenance: batch 286, cluster REPLYTAG; id allocated by lead ai-dlc-manager.
 **PARTIAL (v0.1499.0).** Batch 286, cluster REPLYTAG. Items 1 to 5 are built; 1 to 4 are held by `TestReplyWithTwoDecisionsOpen`, `TestReplyNamedStandsBesideUnnamed`, `TestReplyConfirmsScopeBesideAnother`, `TestReplyUnnamedBesideAnAct`, `TestReplyOwnToAnEarlierShowing`, `TestReplyUnnamedLateAndPreAct`, `TestReplyOwnLineBesideAPastedOne`, `TestOperPauseTags`, `TestDecSharedReply` and `TestDecRulingTable`. The entry stays open for items 6 and 7.
 
 verify: manual
+
+## BL-1553 — an update's list of decisions loses what became of an override
+
+Filed 2026-12-28 (batch 286). DEFECT. Owner: `core/scripts/go/internal/update/`.
+
+`pull merge` merges what a release changed into an override of the project. What came of it is a row of `pull-decisions.tsv`, from which the pull request's table is made. Two kinds of row were lost. The merged text was right in both, and stood in the update's diff.
+
+Goal, one done condition: when an update is finished, each merge of an override that it carries has its row in the decisions, and no row is of a merge that it does not carry.
+
+1. BUILT. An override merged without a conflict before the first apply of the release, for example after a dry run. That apply started the decisions anew and dropped the row. In the order that the skill gives, an apply that is held, the merge, the stamp and the apply again, the row stayed. Projects have had this since the skill moved to the Go programs in 0.1475.0; it is there up to 0.1500.0.
+2. BUILT. A conflict settled while the update went to one release, and the update then finished at a newer one. The apply for the newer release dropped the conflict from the ledger, or the finish passed over it because it was filed under the other release.
+3. BUILT. Until an apply has begun to write, each apply drops the rows that the programs wrote about an override that is no open change, unless it holds conflict marks. An override that was merged and that the project then committed by hand keeps its rows while the update goes on: the last commit has moved since the merge, where after a merge that was put back it has not. A merge that begins on an override with no open change drops the earlier rows about it. So, but for the cases of item 5, no row is left of an update that was committed, or of a merge that was put back. A clean merge whose override was then retired leaves none either, and an override that was there, never committed, before the update has none, for the update leaves it out. A row that the session wrote itself stays while the update goes on; the first apply of a release starts without the earlier ones. A release that is applied again after its delivery starts its decisions anew.
+4. BUILT, in the CHANGELOG. When a project first gets the updates without waiting of 0.1498.0: that release's text named only the case in which the update replaces its own programs first.
+5. OPEN. The cases listed below in which the done condition is not met.
+
+Result: on the code of 0.1500.0 `TestOverrideDecisionOutlastsAMove` is red in seven of its eighteen cases and `TestOverrideMergedTwice` in nine of its seventeen; both are green now. The other cases hold what must leave no row, or had their row before.
+
+Cases in which the done condition is not met (item 5):
+
+- An override that was merged, with or without a conflict, put back with git, and then stamped without a new merge or a commit keeps its row.
+- An override that the project commits by hand has no row in these cases, though a pull request that holds that commit shows the merge: a clean merge committed before the first apply of the release, as before; any merge committed before the update moves to a newer release, if no held apply came between or its remedies are not carried over; a merge committed just before a release is applied again after its delivery; a settled conflict, if the override is then merged again for the same release (the later merge may have a row of its own); and a clean merge, if the override is then renamed.
+- A merge that was put back, stamped and committed by hand while the update goes on has a row: it cannot be told from one that was kept and committed. A conflict has it at the first apply too, as before.
+- What is taken back after an apply has begun to write keeps its row.
+- A release is applied again after its delivery, and that apply is stopped after it has noted its start and before it has cleaned the decisions: the next apply keeps the conflict rows of the delivered update.
+
+An override that is merged twice in one update, for a release and for a newer one, has two rows, one for each merge.
+
+Step: n/a
+
+Provenance: batch 286, cluster PULLASKS, by ai-dlc-4a; found by its reader; id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1501.0).** Batch 286. Items 1 to 4 are built, and `TestOverrideDecisionOutlastsAMove` and `TestOverrideMergedTwice` hold items 1 to 3. Item 5 is open.
+
+verify: manual

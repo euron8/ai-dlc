@@ -31,7 +31,8 @@ type selfupPush struct {
 	made        bool   // the self-update's commit exists
 	here        bool   // its branch exists
 	pushRecord  string
-	remade      bool // mend put back a file this very program is built from
+	remade      bool                 // mend put back a file this very program is built from
+	texts       map[string][2]string // taughtMade's answer for a commit gone on with
 }
 
 func selfupPushRun(w base.World, args []string) base.Result {
@@ -175,6 +176,13 @@ func (p *selfupPush) write(plan selfupPlan) *base.Result {
 	entries, blobs, paths, err := p.slice(plan)
 	if err != nil {
 		return stop(p.undecided("-", err))
+	}
+	texts, err := p.taughtEntries(plan.Texts)
+	if err != nil {
+		return stop(p.undecided("-", err))
+	}
+	for _, t := range texts {
+		entries, paths = append(entries, t), append(paths, t.Path)
 	}
 	var j selfupJudged
 	if err := p.goTree(&j); err != nil {
@@ -529,7 +537,8 @@ func (p *selfupPush) recover() (resumed bool, again string, err error) {
 // and answers the paths.
 func (p *selfupPush) ours() (paths []string, err error) {
 	run := p.refs.Proj.Run
-	if paths, _, err = p.changed(); err != nil {
+	paths, parent, err := p.changed()
+	if err != nil {
 		return nil, err
 	}
 	files, err := p.refs.Dist.Files(p.refs.Theirs)
@@ -568,7 +577,13 @@ func (p *selfupPush) ours() (paths []string, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if p.texts, err = p.taughtMade(paths, parent, have); err != nil {
+		return nil, err
+	}
 	for _, path := range paths {
+		if _, ok := p.texts[path]; ok {
+			continue
+		}
 		// A path the commit took out is the self-update's only in the Go tree.
 		if _, stays := have[path]; want[path] != have[path] || !stays && !strings.HasPrefix(path, goPlace+"/") {
 			return nil, fmt.Errorf("its commit holds %s, which is not what this release brings", base.ShownName(path))
@@ -873,8 +888,8 @@ func (p *selfupPush) fresh(plan selfupPlan, head string) *base.Result {
 	return nil
 }
 
-// places is the project's place of every machinery file the range changes and the project did not edit, and the Go
-// tree's.
+// places is the project's place of every machinery file the range changes and the project did not edit, the Go
+// tree's, and those of the texts whose examples are rendered.
 func (p *selfupPush) places(plan selfupPlan) ([]string, error) {
 	r := p.refs
 	machinery, err := p.ask.machinery(r.Dist, r.Base, r.Theirs)
@@ -897,6 +912,9 @@ func (p *selfupPush) places(plan selfupPlan) ([]string, error) {
 		return nil, err
 	}
 	out := []string{goPlace}
+	for _, t := range plan.Texts {
+		out = append(out, t.Place)
+	}
 	for _, c := range changed {
 		if !in[c.Path] || c.Status == 'D' {
 			continue

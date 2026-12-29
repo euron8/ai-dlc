@@ -358,3 +358,50 @@ func TestClassifySiteRanges(t *testing.T) {
 		t.Errorf("a file with no block: %v %q", ranges, lost)
 	}
 }
+
+// A copy is the release's with its values filled in where every changed place is the release's text around a value.
+func TestClassifySiteFilled(t *testing.T) {
+	place := func(at int, a, b []string) []ClassifyBlock {
+		return []ClassifyBlock{{AFirst: at, BFirst: at, A: a, B: b}}
+	}
+	prose, command, smokeDeploy := "{x} is a token above the site", "{deploy_command}", "{smoke_command} 2>&1 | tee test-results/smoke-test-output.txt"
+	from := "set -e\n```\n\n" // what the base has more than the release
+	smoke := "  ({smoke_command}) and log output in the story file. Reports"
+	for _, c := range []struct {
+		name, core string
+		blocks     []ClassifyBlock
+		want       bool
+	}{
+		{"nothing differs", siteDeploy, nil, true},
+		{"a value in prose", siteDeploy, place(2, []string{prose}, []string{"make all is a token above the site"}), true},
+		{"other text beside it", siteDeploy, place(2, []string{prose}, []string{"make all was a token above the site"}), false},
+		{"a command of two lines", siteDeploy, place(5, []string{command}, []string{"make one", "make two"}), true},
+		{"one more line of the project's after it", siteDeploy, place(10, []string{smokeDeploy}, []string{"make smoke 2>&1 | tee test-results/smoke-test-output.txt", "mine"}), false},
+		{"a line that the release took out, beside the command", siteDeploy, place(5, []string{command}, []string{"set -e", "make all"}), false},
+		{"a fence that the release took out", siteDeploy, place(5, []string{command}, []string{"```", "make all"}), false},
+		{"a smoke command of two lines", siteDeploy, place(10, []string{smokeDeploy}, []string{"make a", "make b 2>&1 | tee test-results/smoke-test-output.txt"}), true},
+		{"one more byte beside a value in prose", siteDeploy, place(2, []string{prose}, []string{"make all is a token above the site."}), false},
+		{"a command with a blank line", siteDeploy, place(5, []string{command}, []string{"make one", "", "make two"}), true},
+		{"no value", siteDeploy, place(5, []string{command}, []string{""}), false},
+		{"the value line gone", siteDeploy, place(5, []string{command}, nil), false},
+		{"a blank line gone", siteDeploy, place(7, []string{""}, nil), false},
+		{"a line added", siteDeploy, place(12, nil, []string{"mine"}), false},
+		{"a line without a value", siteDeploy, place(12, []string{"last"}, []string{"mine"}), false},
+		{"all of a site's value", siteImpl, place(3, []string{smoke}, []string{"  (make smoke --all) and log output in the story file. Reports"}), true},
+		{"old text beside a site's value", siteImpl, place(3, []string{smoke}, []string{"  (make smoke) and log output in the story file."}), false},
+		{"in a block", siteDev, place(5, []string{"- {own_paths}", "- more"}, []string{"- src"}), true},
+		{"after a block", siteDev, place(9, []string{"r1"}, []string{"mine"}), false},
+	} {
+		if got := classifySiteFilled(c.core, []byte(from+siteTree()[c.core]), []byte(siteTree()[c.core]), c.blocks); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+	// The release changed what the value writes over: the project's line stays as it is.
+	more := strings.NewReplacer("{smoke_command}", "{smoke_command} --all")
+	if !classifySiteFilled(siteImpl, nil, []byte(more.Replace(siteImplText)), place(3, []string{more.Replace(smoke)}, []string{strings.Replace(smoke, "{smoke_command}", "make smoke", 1)})) {
+		t.Error("a value that takes in more than the token is not taken")
+	}
+	if classifySiteFilled(siteDeploy, nil, []byte("no site\n"), nil) {
+		t.Error("a release's copy without its sites is taken")
+	}
+}

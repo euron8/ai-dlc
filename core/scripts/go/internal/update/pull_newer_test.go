@@ -190,6 +190,114 @@ func TestFinishAfterAMergeByHand(t *testing.T) {
 	}
 }
 
+// filledPull is a project with values filled in at setup, after the apply of a release that changes each file so: dev.md in a line of
+// its own too, qa.md only in the text that the value writes over, deploy-validate.md in its
+// last line and by a line less above the command, where the project's command has two lines and a value stands in a line of prose too, and implementation.md as given.
+func filledPull(t *testing.T, value string, impl ...string) (k *newerKit, pair []string, at map[string]string) {
+	t.Helper()
+	k, at = newNewerKit(t), map[string]string{}
+	for core := range siteTree() {
+		at[core], _ = base.MapToInstalled(core)
+	}
+	sub := func(text string, pairs ...string) string { return strings.NewReplacer(pairs...).Replace(text) }
+	block := []string{"- more\n", "- more of it\n"}
+	tree := siteTree()
+	tree[siteDeploy] = sub(siteDeployText, "{deploy_command}", "set -e\n{deploy_command}")
+	k.at(k.typedRelease(tree, classifyFiles{
+		siteDev:    sub(siteDevText, append(block, "r1\n", "r1\nthe new duty\n")...),
+		siteQA:     sub(siteDevText, block...),
+		siteImpl:   sub(siteImplText, impl...),
+		siteDeploy: sub(siteDeployText, "last\n", "last 2\n"),
+	}), k.b)
+	own := sub(siteDevText, "- {own_paths}\n- more\n", "- src\n")
+	put(t, k.w.Root, at[siteDev], own)
+	put(t, k.w.Root, at[siteQA], own)
+	put(t, k.w.Root, at[siteImpl], sub(siteImplText, "{smoke_command}", value))
+	put(t, k.w.Root, at[siteDeploy], sub(tree[siteDeploy], "{x}", "make one", "{deploy_command}", "make one\nmake two", "{smoke_command}", "make smoke"))
+	k.commit()
+	pair = []string{k.b, k.th}
+	k.step("apply", pullApply, 0, false, pair, []string{"WORK classify " + siteDev, "WORK classify " + siteQA, "WORK classify " + siteImpl, "WORK classify " + siteDeploy}, nil)
+	return k, pair, at
+}
+
+// unmarked takes the lines of these files, or with none the whole record, out of what the marker says of files with filled values.
+func (k *newerKit) unmarked(from, to string, paths ...string) {
+	k.t.Helper()
+	var kept []string
+	for _, l := range strings.Split(k.read(filepath.Join(k.w.Root, applyMarkerRel)), "\n") {
+		_, path, _ := strings.Cut(l, "\t")
+		if !strings.HasPrefix(l, "filled: ") || len(paths) > 0 && !slices.Contains(paths, path) {
+			kept = append(kept, l)
+		}
+	}
+	text := strings.Join(kept, "\n")
+	if strings.Count(text, from) != 1 {
+		k.t.Fatalf("%q is not once in %q", from, text)
+	}
+	put(k.t, k.w.Root, applyMarkerRel, strings.Replace(text, from, to, 1))
+}
+
+// A file with values filled in at setup that was handed back and left alone holds the finish, but not where the release changed only
+// what those values write over: there the merge is the old text.
+func TestFinishHoldsForAFileWithFilledValues(t *testing.T) {
+	basetest.Beside(t)
+	retired, _ := base.MapToInstalled(base.ReplacedAll()[0].Old)
+	k, pair, at := filledPull(t, retired, "({smoke_command})", "({smoke_command} --all)")
+	const unmerged = "finish-filled-unmerged "
+	out := k.step("left alone", pullFinish, 1, false, pair, []string{unmerged + at[siteDev], unmerged + at[siteImpl], unmerged + at[siteDeploy]}, []string{at[siteQA]})
+	if rows := k.rows(out); strings.Contains(rows, applyUnverified) || !strings.Contains(rows, applyMaskRel) {
+		t.Errorf("the rows: %s", rows)
+	}
+	if stamp := k.read(filepath.Join(k.w.Root, StampRel)); !strings.Contains(stamp, "\ncommit: "+k.b+"\n") {
+		t.Errorf("it is stamped: %s", stamp)
+	}
+
+	put(t, k.w.Root, at[siteDeploy], strings.Replace(k.read(filepath.Join(k.w.Root, at[siteDeploy])), "last\n", "<<<<<<< mine\nlast\n=======\nlast 2\n>>>>>>> theirs\n", 1))
+	k.step("merged halfway", pullFinish, 1, false, pair, []string{"finish-conflict-marks " + at[siteDeploy]}, nil)
+
+	// Two are merged, and the third kept as its row says: that one is still named.
+	put(t, k.w.Root, at[siteDeploy], strings.NewReplacer("{x}", "make one", "{deploy_command}", "make one\nmake two", "{smoke_command}", "make smoke", "last\n", "last 2\n").Replace(siteDeployText))
+	put(t, k.w.Root, at[siteImpl], strings.Replace(siteImplText, "{smoke_command}", "make smoke", 1))
+	k.unmarked("filled-hashes: 4", "filled-hashes: 3", at[siteDev])
+	k.step("merged and kept", pullFinish, 0, false, pair, []string{"pull: " + at[siteDev] + ": it carries values filled in at setup"}, []string{unmerged, "pull: " + at[siteDeploy]})
+}
+
+// The marker of an older engine names no such file. The finish holds for it all the same, by a row of its own, and what that row says
+// lets through a file that is kept. One that is merged is no longer named, with no edit of the marker, wherever its values stand.
+func TestFinishHoldsForFilledValuesAfterAnOlderEngine(t *testing.T) {
+	basetest.Beside(t)
+	k, pair, at := filledPull(t, "make smoke", "story file. ", "story file. NEW DUTY. ")
+	k.unmarked("filled-hashes: 4\n", "")
+	const unrecorded = "finish-filled-unrecorded "
+	out := k.step("left alone", pullFinish, 1, false, pair, []string{unrecorded + at[siteDev], unrecorded + at[siteImpl], unrecorded + at[siteDeploy]}, []string{at[siteQA], "finish-filled-unmerged"})
+	if rows := k.rows(out); strings.Contains(rows, applyUnverified) {
+		t.Errorf("the rows: %s", rows)
+	}
+	for _, core := range []string{siteDev, siteDeploy} {
+		text := k.read(filepath.Join(k.w.Root, at[core]))
+		put(t, k.w.Root, at[core], strings.NewReplacer("r1\n", "r1\nthe new duty\n", "last\n", "last 2\n", "set -e\n", "").Replace(text))
+	}
+	merged := k.read(filepath.Join(k.w.Root, at[siteDeploy]))
+	for name, text := range map[string]string{
+		"a byte of the project's beside a value":   strings.Replace(merged, "above the site\n", "above the site.\n", 1),
+		"a line that the release took out, beside": strings.Replace(merged, "make one\nmake two", "set -e\nmake one\nmake two", 1),
+	} {
+		put(t, k.w.Root, at[siteDeploy], text)
+		k.step(name, pullFinish, 1, false, pair, []string{unrecorded + at[siteDeploy]}, []string{unrecorded + at[siteDev]})
+	}
+	put(t, k.w.Root, at[siteDeploy], merged)
+	out = k.step("two merged", pullFinish, 1, false, pair, []string{unrecorded + at[siteImpl]}, []string{unrecorded + at[siteDev], unrecorded + at[siteDeploy], at[siteQA]})
+	row := rowOf(t, k.rows(out), strings.TrimSuffix(unrecorded, " "))
+	line := lineOf(t, row, "filled-hashes: ")
+	marker := k.read(filepath.Join(k.w.Root, applyMarkerRel))
+	if strings.Contains(marker, applyMarkerOpens) {
+		t.Fatalf("something is open, so the line does not go at the end: %q", marker)
+	}
+	put(t, k.w.Root, applyMarkerRel, marker+line+"\n")
+	k.types("the finish", k.printed("two merged", row, append([]string{PullFinishVerb}, pair...))[0], 0)
+	k.delivers("then", pair)
+}
+
 func TestApplyGoesNoReleaseBack(t *testing.T) {
 	basetest.Beside(t)
 	k := newNewerKit(t)

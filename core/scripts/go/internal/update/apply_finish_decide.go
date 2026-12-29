@@ -2,9 +2,13 @@ package update
 
 import (
 	"fmt"
+	"strings"
 
 	"ai-dlc/internal/base"
 )
+
+// applyUnverified is the note on a file of which the finish cannot tell what became.
+const applyUnverified = "finish-unverified"
 
 // applyNow is a recorded file as it stands at the finish.
 type applyNow struct {
@@ -50,11 +54,33 @@ func applyMergesLeft(word string, set applyMarkerSet, now map[string]applyNow, r
 		case untouched && word == applyMarkerTemplate && f.Path == settingsPath: // the settings are judged by a merge
 		case untouched && word == applyMarkerTemplate:
 			rows = append(rows, applyRowOf(ApplyWorklist, code+"-unmerged", f.Path, "the pull handed it back for the change in its template, and it is still as the pull found it (%s): merge that change in, as %s says. %s", f.Blob, applyMaskRel, keep))
+		case untouched && word == applyMarkerFilled:
+			rows = append(rows, applyRowOf(ApplyWorklist, code+"-unmerged", f.Path, "the pull handed it back for a merge, and it is still as the pull found it (%s): outside the values filled in at setup it is not the release's, or it uses something that a release retired. Take the release's text and put those values back in, as %s says, with no name of a retired thing. %s", f.Blob, applyMaskRel, keep))
 		case untouched:
 			rows = append(rows, applyRowOf(ApplyWorklist, code+"-unmerged", f.Path, "the pull handed it back for a merge, and it is still as the pull found it (%s): merge the release's change into it, its mode too. %s", f.Blob, keep))
 		}
 	}
 	return rows
+}
+
+// applyFilledUnrecorded is a row for each file with values filled in at setup that owes a merge, where an older engine wrote the
+// marker and named none of them. The way to keep one is a line of the marker and not the apply again, which stops at a file merged by hand.
+func applyFilledUnrecorded(owed []string, refs applyForms) (rows []ApplyRow) {
+	for _, path := range owed {
+		rows = append(rows, applyRowOf(ApplyWorklist, "finish-filled-unrecorded", path, "both the release and the project changed it, and it does not read as merged: outside the values filled in at setup it is not the release's, or it uses something that a release retired. An older engine wrote %s, which does not name it. Take the release's text and put those values back in, as %s says. When every file of these rows is merged or is to stay as it is, and a row still names one, put the line `%s-hashes: 0` into %s, before its first `%s` line or, with none, at its end: it lets all of them through. Then run %s",
+			applyMarkerRel, applyMaskRel, applyMarkerFilled, applyMarkerRel, strings.TrimSuffix(applyMarkerOpens, " "), refs.next(applyNextFinish)))
+	}
+	return rows
+}
+
+// applySitedAt is the core file that stands at a path of the project and carries values filled in at setup, "" where none does.
+func applySitedAt(rel string) string {
+	for _, core := range ClassifySited() {
+		if at, ok := base.MapToInstalled(core); ok && at == rel {
+			return core
+		}
+	}
+	return ""
 }
 
 // applyUnapplied is a row for each file of the pull that a finish can still see undone, by the classifier's words.
@@ -65,7 +91,7 @@ func applyUnapplied(files []applyFile, refs applyForms, restore func(applyFile) 
 			rows = append(rows, applyRowOf(ApplyWorklist, "finish-unapplied", f.Project, "it is missing, still as it was before the pull, or not in the release's mode (%s). %s, or run %s again. Then run %s",
 				f.Bucket, restore(f), refs.next(applyNextApply), refs.next(applyNextFinish)))
 		case applyActUnplaced, applyActUnknown:
-			rows = append(rows, applyRowOf(ApplyNote, "finish-unverified", f.Core, "the pull could not say what to do with this file (%s), and the finish cannot tell what became of it", base.ShownName(f.Bucket)))
+			rows = append(rows, applyRowOf(ApplyNote, applyUnverified, f.Core, "the pull could not say what to do with this file (%s), and the finish cannot tell what became of it", base.ShownName(f.Bucket)))
 		}
 	}
 	return rows

@@ -86,6 +86,11 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 			switch row.Code {
 			case applyToolUnmoved: // what the flag asked for was not done
 				fmt.Fprintln(w.Stderr, "pull: "+row.Detail)
+			case applyUnverified:
+				if applySitedAt(row.Subject) == "" {
+					continue
+				}
+				fmt.Fprintln(w.Stderr, "pull: "+base.ShownName(row.Subject)+": "+row.Detail)
 			case "finish-label-owed": // it withholds nothing, and nothing else tells the way on
 				if unlabelled++; unlabelled == 1 {
 					fmt.Fprintln(w.Stderr, "pull: "+base.ShownName(row.Subject)+": "+row.Detail)

@@ -43,6 +43,10 @@ func ClassifyCoreDrift(w base.World, r ClassifyRefs, files *ClassifyAnswer[Class
 			row.Status = ClassifyCoreAtSelf
 			row.Detail = "byte-identical to the skill_commit in this project's own stamp: the self-update wrote it, so it is upstream " +
 				"content at another release, not the project's drift. No action: apply carries it to " + r.Theirs + "."
+		case l.rendered(f.Path, at):
+			row.Status = ClassifyCoreAtSelf
+			row.Detail = "the base's own text, but for the examples, which are as the schemas of the skill_commit in this project's stamp render them: " +
+				"the self-update wrote them, not the project. No action: apply carries it to " + r.Theirs + "."
 		default:
 			more, err := classifyDrifted(w, l, &row, &files)
 			notes = append(notes, more...)

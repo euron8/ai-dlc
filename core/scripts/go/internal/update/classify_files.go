@@ -16,6 +16,7 @@ type classifyLooker struct {
 	names        []string // every path of theirs, in byte order
 	refusals     []ClassifyRefusal
 	unjudged     []string // ClassifyAnswer.Unjudged
+	skill        string   // selfRelease's commit; "" for none
 }
 
 func classifyLook(r ClassifyRefs, detector string) *classifyLooker {
@@ -184,11 +185,13 @@ func (l *classifyLooker) changed(c DistChange, self map[string]classifySide, sit
 	if !ok {
 		return row, false
 	}
-	speaks := ""
+	speaks, from := "", l.from[c.Path]
 	if _, isTest := classifyFixture(c.Path); isTest || classifyIsMachinery(c.Path) {
 		speaks = self[c.Path].Blob
+	} else if id := l.rendered(c.Path, at); ours.is(classifySide{Blob: id}) {
+		from.Blob, row.Rendered = id, id
 	}
-	row.Bucket = classifyChanged(c.Status, ours, l.from[c.Path], l.theirs[c.Path], speaks, sited)
+	row.Bucket = classifyChanged(c.Status, ours, from, l.theirs[c.Path], speaks, sited)
 	return row, true
 }
 
@@ -215,7 +218,33 @@ func (l *classifyLooker) selfRelease() (files map[string]classifySide, notes []s
 	if commit == l.r.Base {
 		return nil, nil
 	}
+	l.skill = commit
 	return l.side(commit), nil
+}
+
+// rendered is the id of what the self-update makes of the base's text: its examples as the schemas of the project's
+// machinery release render them, and every other byte the base's. "" when it makes nothing else of it.
+func (l *classifyLooker) rendered(core, place string) string {
+	if l.skill == "" || !taughtShows(place) {
+		return ""
+	}
+	render, err := taughtRender(l.r.Dist, l.skill)
+	var text []byte
+	if err == nil {
+		text, _, err = l.r.Dist.Show(l.r.Base, core)
+	}
+	if err != nil {
+		l.refuse("release-unreadable", "%v", err)
+		return ""
+	}
+	if render == nil {
+		return ""
+	}
+	next := render(text)
+	if next == nil {
+		return ""
+	}
+	return projBlobID(next)
 }
 
 // classifyHeld is the full id of a commit. With an error, held is false only when git itself said, by ending with 1,

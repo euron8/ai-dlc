@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"ai-dlc/internal/prov"
 )
 
 // The rules sync taught-schema reports under.
@@ -405,4 +407,36 @@ func syncTaughtHand(content string, kinds []syncTaughtKind) []syncTaughtNote {
 		}
 	}
 	return out
+}
+
+// TaughtSchemas are the two taught schemas, in the distribution's paths: the provenance block's first.
+var TaughtSchemas = [2]string{"core/schemas/" + prov.SchemaFile, "core/schemas/" + syncTaughtVerdictFile}
+
+// TaughtDirs are the directories, beside the one of the schemas, whose texts show the examples.
+var TaughtDirs = []string{"skills", "team-roles"}
+
+// TaughtRender reads the two schemas and answers the function that renders a text's examples from them, as the
+// verb does. That function answers nil for a text it would leave as it is: one whose examples are right, one with
+// a region that cannot be rendered, and one that is not UTF-8 or holds a carriage return.
+func TaughtRender(provenance, verdict []byte) (func(text []byte) []byte, error) {
+	p, err := syncTaughtProvOf(provenance)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", prov.SchemaFile, err)
+	}
+	marker, example, err := syncTaughtVerdictOf(verdict)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", syncTaughtVerdictFile, err)
+	}
+	kinds := syncTaughtKinds(p, prov.SchemaFile, marker, example)
+	return func(text []byte) []byte {
+		s, err := syncTaughtNormal(text)
+		if err != nil || s != string(text) {
+			return nil
+		}
+		f := syncTaughtRegions(s, kinds)
+		if len(f.Broken) > 0 || len(f.Stale) == 0 {
+			return nil
+		}
+		return []byte(f.Next)
+	}, nil
 }

@@ -12,9 +12,11 @@ import (
 const selfupGoDir = incomingGo + "/"
 
 // selfupPlan is what the self-update does with the machinery files the range touches, the Go tree apart. Write
-// are files that take the incoming content; Carried are files that wait for the apply.
+// are files that take the incoming content; Carried are files that wait for the apply; Texts are the project's own
+// texts whose examples the schemas in Write change.
 type selfupPlan struct {
 	Write, Carried []ClassifyFile
+	Texts          []selfupText
 }
 
 // selfupPlanMake sorts the classifier's rows. A bucket it does not know is an error: it may stand for a file the

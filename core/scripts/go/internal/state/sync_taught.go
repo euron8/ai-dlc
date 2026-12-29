@@ -96,7 +96,8 @@ func SyncTaughtSchema(w base.World, args []string) base.Result {
 	}
 
 	var dirs []string
-	for _, d := range []string{top + "/skills", top + "/team-roles"} {
+	for _, d := range TaughtDirs {
+		d = top + "/" + d
 		st, err := w.FS.Stat(d)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return refuse("%s: %v", d, err)

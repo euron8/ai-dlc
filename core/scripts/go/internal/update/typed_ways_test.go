@@ -1337,3 +1337,284 @@ func TestSelfupWithoutACloneIsFollowed(t *testing.T) {
 		t.Error(out)
 	}
 }
+
+// What became of an override that was merged before the apply is in the decisions, whichever release the update ends at. An
+// update that was delivered, or a merge that was put back, leaves no row to the next one.
+func TestOverrideDecisionOutlastsAMove(t *testing.T) {
+	const both, clean, hard = "\n## One\n\nalpha\nbeta\ngamma\ndelta, ours\n", "\n## One\n\nalpha, ours\nbeta\ngamma\ndelta\n", ".claude/skills/ai-dlc/steps/both.md"
+	for _, x := range []struct {
+		name, body, row string
+		moves           bool                                                       // on to a newer release
+		between         func(k *newerKit, a, b string, settle func(theirs string)) // after the merge for a
+	}{
+		{"one release, a conflict", both, "conflict-hunk", false, func(_ *newerKit, a, _ string, settle func(string)) { settle(a) }},
+		{"one release, a clean merge", clean, "override-drift", false, func(k *newerKit, a, _ string, _ func(string)) { k.types("the stamp", k.stamps(a, "readopt"), 0) }},
+		{"a clean merge, then a newer one", clean, "override-drift", true, func(k *newerKit, a, _ string, _ func(string)) { k.types("the stamp", k.stamps(a, "readopt"), 0) }},
+		{"settled, then a newer one", both, "conflict-hunk", true, func(_ *newerKit, a, _ string, settle func(string)) { settle(a) }},
+		{"settled, the apply held, then a newer one", both, "conflict-hunk", true, func(k *newerKit, a, _ string, settle func(string)) {
+			at := filepath.Join(k.w.Root, hard)
+			settle(a)
+			was := k.read(at)
+			put(k.t, k.w.Root, hard, was+"mine\n")
+			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", hard)
+			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
+			put(k.t, k.w.Root, hard, was)
+		}},
+		{"settled for the newer one", both, "conflict-hunk", true, func(_ *newerKit, _, b string, settle func(string)) { settle(b) }},
+		{"settled after the newer one's apply is held", both, "conflict-hunk", true, func(k *newerKit, _, b string, settle func(string)) {
+			k.types("the apply is held", []string{PullApplyVerb, k.b, b}, 1)
+			settle(b)
+		}},
+		{"a clean merge taken back", clean, "", true, func(k *newerKit, _, b string, _ func(string)) {
+			git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
+			k.types("the stamp", k.stamps(b, "readopt"), 0)
+			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+		}},
+		{"a conflict put back, and a newer one without the change", both, "", true, func(k *newerKit, _, _ string, _ func(string)) {
+			git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
+		}},
+		{"a clean merge put back, and a newer one without the change", clean, "", true, func(k *newerKit, _, _ string, _ func(string)) {
+			git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
+		}},
+		{"a conflict, the apply held, put back, and a newer one without the change", both, "", true, func(k *newerKit, a, _ string, _ func(string)) {
+			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
+			git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
+		}},
+		{"settled and committed by hand", both, "conflict-hunk", false, func(k *newerKit, a, _ string, settle func(string)) {
+			settle(a)
+			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+		}},
+		{"settled, committed by hand, stamped again", both, "conflict-hunk", false, func(k *newerKit, a, _ string, settle func(string)) {
+			settle(a)
+			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+			k.types("the same stamp", k.stamps(a, "readopt"), 0)
+		}},
+		{"the apply held, settled and committed by hand", both, "conflict-hunk", false, func(k *newerKit, a, _ string, settle func(string)) {
+			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
+			settle(a)
+			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+		}},
+		{"one release, a conflict taken back and stamped, as if settled with the own side", both, "conflict-hunk", false, func(k *newerKit, a, _ string, _ func(string)) { k.takenBack(a) }},
+		{"one release, the apply held, a clean merge taken back and stamped, as if it stood", clean, "override-drift", false, func(k *newerKit, a, _ string, _ func(string)) {
+			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
+			k.takenBack(a)
+		}},
+		{"one release, the apply held, a clean merge, then retired", clean, "", false, func(k *newerKit, a, _ string, _ func(string)) {
+			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
+			k.types("the way out", k.stamps(a, "retire"), 0)
+		}},
+		{"delivered, then a newer one", both, "", true, func(k *newerKit, a, _ string, settle func(string)) {
+			settle(a)
+			k.types("its apply", []string{PullApplyVerb, k.b, a}, 0)
+			k.types("its finish", []string{PullFinishVerb, k.b, a}, 0)
+			k.commit()
+			put(k.t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", a+"\n")
+			k.b = a
+		}},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			basetest.Beside(t)
+			k := newOverrideKit(t, "steps/a.md#One", x.body)
+			k.t = t
+			a, dist := k.th, k.r.Dist.dir
+			put(t, dist, "VERSION", "9.0.0\n")
+			if strings.HasSuffix(x.name, "without the change") {
+				put(t, dist, typedSections, applyMergeCore[0])
+			}
+			git(t, k.w, dist, "commit", "-qam", "a newer release")
+			b := git(t, k.w, dist, "rev-parse", "HEAD")
+			_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dist})
+			must(t, err)
+			exit := 0
+			if x.body == both {
+				exit = 1
+			}
+			base := k.b
+			k.types("the merge", []string{PullMergeVerb, k.b, a, typedOverride}, exit)
+			x.between(k, a, b, func(theirs string) {
+				put(t, k.w.Root, typedOverride, applyMergeHead(ClassifyRefs{Base: base}, "steps/a.md#One")+"\n## One\n\nalpha\nbeta\ngamma\ndelta, ours and more\n")
+				k.types("the stamp", k.stamps(theirs, "readopt"), 0)
+			})
+			if x.moves {
+				a = b
+			}
+			k.types("the apply", []string{PullApplyVerb, k.b, a}, 0)
+			k.types("the finish", []string{PullFinishVerb, k.b, a}, 0)
+			if got := k.overrideRows(); got != x.row {
+				t.Errorf("the rows about the override are %q, not %q", got, x.row)
+			}
+		})
+	}
+}
+
+// An override that is merged for one release and again for the next has the rows of the merges that are not committed yet, and no
+// other: not those of an update that was committed, nor of a merge that was taken back or whose override is gone.
+func TestOverrideMergedTwice(t *testing.T) {
+	const both, clean = "\n## One\n\nalpha\nbeta\ngamma\ndelta, ours\n", "\n## One\n\nalpha, ours\nbeta\ngamma\ndelta\n"
+	const hunk, drift = "conflict-hunk", "override-drift"
+	for _, x := range []struct{ name, body, way, rows string }{
+		{"merged, committed, merged", clean, "committed", drift},
+		{"settled, committed, settled", both, "committed", hunk},
+		{"merged, committed, edited, settled", clean, "edited", hunk},
+		{"merged twice, nothing committed", clean, "open", drift + " " + drift},
+		{"settled twice, nothing committed", both, "open", hunk + " " + hunk},
+		{"merged, put back, merged", clean, "put back", drift},
+		{"merged, then retired", clean, "retired", ""},
+		{"the apply held, merged, then retired and committed by hand", clean, "retired, by hand", ""},
+		{"settled, put back, edited, settled", both, "put back, edited", hunk},
+		{"the apply held, then merged", clean, "held", drift},
+		{"the apply held, then merged and committed by hand", clean, "held, by hand", drift},
+		{"never committed, merged", clean, "own", ""},
+		{"never committed, the apply held, merged", clean, "own, held", ""},
+		{"settled, committed, put back, the same release again", both, "again", ""},
+		{"the override of a registered edit, merged", clean, "registered", drift},
+		{"retired, with a row of the session's own", clean, "noted", drift},
+		{"the marks committed, then settled", both, "marks", hunk},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			basetest.Beside(t)
+			k := newOverrideKit(t, "steps/a.md#One", x.body)
+			k.t = t
+			a, first, dist, at := k.th, k.b, k.r.Dist.dir, filepath.Join(k.w.Root, typedOverride)
+			put(t, dist, typedSections, strings.Replace(applyMergeCore[1], "delta, now more", "delta, now more again", 1))
+			git(t, k.w, dist, "commit", "-qam", "a newer release")
+			b := git(t, k.w, dist, "rev-parse", "HEAD")
+			_, err := CloneFetch(k.w, CloneSpec{Project: k.w.Root, Upstream: dist})
+			must(t, err)
+			merge := func(from, theirs, line string) {
+				t.Helper()
+				r, _, _ := k.run(k.verb([]string{PullMergeVerb, from, theirs, typedOverride}))
+				if marks := len(applyMarkLines([]byte(k.read(at)), nil)) > 0; marks != (r.Exit == 1) || r.Exit > 1 {
+					t.Fatalf("the merge: exit %d, marks %v", r.Exit, marks)
+				} else if marks && line != "" {
+					put(t, k.w.Root, typedOverride, applyMergeHead(ClassifyRefs{Base: first}, "steps/a.md#One")+"\n## One\n\nalpha\nbeta\ngamma\n"+line+"\n")
+				}
+				if line != "" {
+					k.types("the stamp", k.stamps(theirs, "readopt"), 0)
+				}
+			}
+			ends := func(from, theirs string) {
+				t.Helper()
+				k.types("the apply", []string{PullApplyVerb, from, theirs}, 0)
+				k.types("the finish", []string{PullFinishVerb, from, theirs}, 0)
+			}
+			switch x.way {
+			case "marks":
+				merge(first, a, "")
+				git(t, k.w, k.w.Root, "commit", "-qm", "marks", "--", typedOverride)
+				k.types("the apply is held", []string{PullApplyVerb, first, b}, 1)
+				put(t, k.w.Root, typedOverride, applyMergeHead(ClassifyRefs{Base: first}, "steps/a.md#One")+"\n## One\n\nalpha\nbeta\ngamma\ndelta, ours and more\n")
+				k.types("the stamp", k.stamps(b, "readopt"), 0)
+				ends(first, b)
+			case "retired", "retired, by hand":
+				if x.way != "retired" {
+					k.types("the apply is held", []string{PullApplyVerb, first, a}, 1)
+				}
+				merge(first, a, "delta, ours and more")
+				k.types("the way out", k.stamps(a, "retire"), 0)
+				if x.way != "retired" {
+					git(t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+				}
+				ends(first, a)
+			case "again":
+				was, stamp := k.read(at), k.read(filepath.Join(k.w.Root, StampRel))
+				merge(first, a, "delta, ours and more")
+				ends(first, a)
+				k.commit()
+				put(t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", a+"\n")
+				git(t, k.w, k.w.Root, "checkout", "-q", "-b", "next")
+				put(t, k.w.Root, typedOverride, was)
+				put(t, k.w.Root, StampRel, stamp)
+				k.types("the stamp", k.stamps(a, "reaffirm", "--note", "it stands"), 0)
+				k.commit()
+				ends(first, a)
+			case "held", "held, by hand":
+				k.types("the apply is held", []string{PullApplyVerb, first, a}, 1)
+				merge(first, a, "delta, ours and more")
+				if x.way != "held" {
+					git(t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+				}
+				ends(first, a)
+			case "registered":
+				const core = ".claude/skills/ai-dlc/steps/a.md"
+				must(t, os.Remove(at))
+				put(t, k.w.Root, core, strings.Replace(applyMergeCore[0], "alpha", "alpha, ours", 1))
+				k.commit()
+				k.types("the edit holds the apply", []string{PullApplyVerb, first, a}, 1)
+				k.types("the registration", []string{PullRegisterDriftVerb, first, a, "skills/ai-dlc/steps/a.md"}, 0)
+				k.types("its override holds the apply", []string{PullApplyVerb, first, a}, 1)
+				made, err := filepath.Glob(filepath.Join(k.w.Root, applyOverridesRel, "*.md"))
+				must(t, err)
+				if len(made) != 1 {
+					t.Fatalf("the overrides: %q", made)
+				}
+				x := applyOverridesRel + filepath.Base(made[0])
+				k.types("the merge", []string{PullMergeVerb, first, a, x}, 0)
+				k.types("the stamp", []string{ApplyReadoptStampVerb, "--theirs", a, x, "readopt"}, 0)
+				ends(first, a)
+			case "noted":
+				k.types("the apply is held", []string{PullApplyVerb, first, a}, 1)
+				k.types("the way out", k.stamps(a, "retire"), 0)
+				line, err := ApplyDecisionLine(ApplyDecision{Kind: drift, Path: typedOverride, Digest: "-", Decider: "model", Verdict: "retired", Evidence: "core says it now"})
+				must(t, err)
+				rows := ApplyDecisionHead + "\n" + line + "\n"
+				put(t, k.w.Root, KeyDecisionsRel, rows)
+				ends(first, a)
+			case "own", "own, held":
+				git(t, k.w, k.w.Root, "rm", "-q", "--cached", "--", typedOverride)
+				git(t, k.w, k.w.Root, "commit", "-qm", "not committed yet")
+				if x.way != "own" {
+					k.types("the apply is held", []string{PullApplyVerb, first, a}, 1)
+				}
+				merge(first, a, "delta, ours and more")
+				ends(first, a)
+			case "put back", "put back, edited":
+				merge(first, a, "delta, ours and more")
+				git(t, k.w, k.w.Root, "checkout", "--", typedOverride)
+				if x.way != "put back" {
+					put(t, k.w.Root, typedOverride, strings.Replace(k.read(at), "delta, ours", "delta, ours anew", 1))
+					k.commit()
+				}
+				merge(first, a, "delta, ours and more")
+				ends(first, a)
+			case "open":
+				merge(first, a, "delta, ours and more")
+				merge(first, b, "delta, ours and more again")
+				ends(first, b)
+			default:
+				merge(first, a, "delta, ours and more")
+				ends(first, a)
+				if x.way == "edited" {
+					put(t, k.w.Root, typedOverride, strings.Replace(k.read(at), "delta, now more", "delta, mine", 1))
+				}
+				k.commit()
+				put(t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", a+"\n")
+				merge(a, b, "delta, ours and more again")
+				ends(a, b)
+			}
+			if got := k.overrideRows(); got != x.rows {
+				t.Errorf("the rows about the override are %q, not %q", got, x.rows)
+			}
+		})
+	}
+}
+
+// takenBack puts the override back as it was, and keeps it so by a stamp and a commit.
+func (k *newerKit) takenBack(theirs string) {
+	k.t.Helper()
+	git(k.t, k.w, k.w.Root, "checkout", "--", typedOverride)
+	k.types("the stamp", k.stamps(theirs, "reaffirm", "--note", "it stands"), 0)
+	git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+}
+
+// overrideRows is the kinds of the decisions about an override, in their order.
+func (k *newerKit) overrideRows() string {
+	k.t.Helper()
+	var rows []string
+	for _, l := range strings.Split(k.read(filepath.Join(k.w.Root, KeyDecisionsRel)), "\n") {
+		if d, ok := ApplyDecisionParse(l); ok && (d.Kind == "override-drift" || d.Kind == "conflict-hunk") {
+			rows = append(rows, d.Kind)
+		}
+	}
+	return strings.Join(rows, " ")
+}
