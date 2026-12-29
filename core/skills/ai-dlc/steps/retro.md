@@ -599,6 +599,11 @@ is a close-out failure. A deferral surviving all three slots is presented
 with its triple as evidence — a stress-tested deferral the operator
 reviews, not one the operator must detect.
 
+**The operator's answer at the checkpoint stands.** An item the operator
+answered under `steps/deploy-validate.md` §5 ("A deferral put to the operator
+carries its triple") is not reclassified for an unfilled slot, only when its
+CONDITION has since been met.
+
 Record each item's triple (item, trigger, effort-blocker, condition + LIVE
 result) in the retro `## Close-Out Sweep` section.
 
@@ -1455,6 +1460,16 @@ Priority order when choosing the theme:
    pure carry-over or cross-cutting work) → theme = next epic in the
    prioritized list. Scope = that epic's first stories + open
    escalations.
+4. **No known work remains** (no epic is unfinished or left to do in the
+   prioritized list, inputs 2 to 5 of 7b are each empty, and every item in
+   `_bmad-output/planning-artifacts/carry-over-backlog.md` is `CLOSED`)
+   → theme = `No known work remains`. Scope = none. For input 3, only an
+   unresolved `HARD_BLOCK`, `DEFERRAL_REQUEST` or `OPERATOR_DECISION`
+   entry counts here.
+
+Cases 2 and 3 apply only while a next epic exists. Where no epic is
+unfinished or left to do and any other input case 4 names is not empty, the
+theme is that remaining work, and no stretch scope is named.
 
 The theme is one sentence, stated as the sprint's objective (not a
 summary of inputs).
@@ -1478,6 +1493,7 @@ Scope outline (for context, not part of the prompt):
 - Retro follow-ups: [list or "none"]
 - Related-epic stretch scope: [list or "none"]
 - Pipeline carve-outs: [each tagged line the prompt carries, or "none"]
+- Inputs checked: [only when no known work remains: each input 7c case 4 names, with the file read and what it showed; otherwise omit this line]
 
 Copy the prompt below to start the next sprint.
 
@@ -1499,6 +1515,12 @@ Copy the prompt below to start the next sprint.
 Replace the bracketed placeholders with actual content. The prompt body
 between the `----` markers must be directly pasteable — no meta
 commentary, no "here is your prompt", no surrounding quotes.
+
+**When the theme is `No known work remains`, the block carries no
+prompt.** It stops after the scope outline: omit the `Copy the prompt below`
+line, both `----` lines and the prompt body, and name no scope that no
+input holds. End the message, outside any fence, on the line
+`Operator action: start the next sprint with your own /ai-dlc request`.
 
 **Plain language in the handoff block.** `SKILL.md` Rule 11(a)'s
 plain-language duty binds the whole block, the prompt body included: a

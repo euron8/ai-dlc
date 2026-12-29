@@ -570,6 +570,7 @@ See: _bmad-output/planning-artifacts/s<N>/locked-requirements.md
 ### Decisions for You
 [One item per decision owed at this checkpoint, or "none":]
 - [The decision asked, one sentence; the escalation entry id it comes from, with a plain-language clause saying what it is, if any]
+  - [For a deferral or carry-over: Trigger — <slot>; Effort-blocker — <slot>; Condition — <slot>, live result: <what the re-run showed>; a slot that cannot be filled reads `unfilled`]
   - [Option] (Recommended): [its effect and the value it leaves in force] — [the consequence of choosing it]
   - [Option]: [its effect and the value it leaves in force] — [the consequence of choosing it]
 
@@ -737,6 +738,19 @@ block reads `none`. Each is its own timed decision in the message section 6 ends
 (Rule 3 pause (b)), never an `AskUserQuestion`. An item the
 operator answers by reporting an act follows Rule 11(a)'s attested-act
 paragraph.
+
+**A deferral put to the operator carries its triple.** Every deferral or
+carry-over this checkpoint asks the operator to decide, each open
+`DEFERRAL_REQUEST` included, is listed with the deferral-justification
+triple that `steps/retro.md` §4a defines: trigger, effort-blocker and
+condition. Run the condition before presenting the checkpoint and write its
+live result beside it. A slot that cannot be filled is written `unfilled`,
+and that item's `(Recommended)` option is to close it or to do it now,
+added where the entry's `Options` field does not hold it. When the live
+result shows the condition met, the `(Recommended)` option is to close the
+item as satisfied. The lead does not reclassify the item here;
+`steps/retro.md` §4a does that at close-out, and an answer the operator gave
+on the item stands there unless the condition has since been met.
 
 **Decisions that sprint review deferred.** Every operator decision `sprint-review.md` defers to this step, except a scope decision, is an item under `### Decisions for You`, in the shape above. The source is the open `OPERATOR_DECISION` entries (`**Status:** OPERATOR_DECISION`) in `docs/escalations/pending.md`, which `sprint-review.md` writes; each open entry becomes one item.
 
