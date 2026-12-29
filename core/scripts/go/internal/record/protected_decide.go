@@ -364,7 +364,14 @@ func (s ProtectedSet) Names(path string) bool {
 		return false
 	}
 	n := s.Normalize(strings.Join(steps, "/"))
-	return !strings.ContainsAny(n.Norm, "*?[") && !s.excluded(n) && slices.ContainsFunc(slices.Concat(s.Patterns, s.Rooted), func(p string) bool { return protectedGlob(p, n.Norm) })
+	if s.excluded(n) {
+		return false
+	}
+	if !strings.ContainsAny(n.Norm, "*?[") && slices.ContainsFunc(slices.Concat(s.Patterns, s.Rooted), func(p string) bool { return protectedGlob(p, n.Norm) }) {
+		return true
+	}
+	again := s.Normalize(n.Norm).Norm
+	return again != n.Norm && s.Names(again) // a worktree below the first root: `.claude/worktrees/a/docs`
 }
 
 // protectedFile says whether a name has the ending of a file, a dot and a letter.
@@ -380,10 +387,30 @@ func protectedFile(name string) bool {
 // brought is asked, wherever it stands (`doc*`, also in another worktree), but for a directory that is only stars from there
 // on with a pattern in the word, as in a loop over `*/`. It is for a second look, so a malformed file is not asked about.
 func (s ProtectedSet) Covers(dir, word string) bool {
-	steps := PathSteps(dir + "/" + word)
-	if dir == "" {
-		steps = PathSteps(word)
+	for {
+		if s.excluded(s.Normalize(strings.Join(protectedFrom(dir, word), "/"))) {
+			return false
+		}
+		if s.coversFrom(dir, word) {
+			return true
+		}
+		whole := strings.Join(PathSteps(dir), "/")
+		if dir = s.Normalize(whole).Norm; dir == whole { // else a worktree below the first root, as in Names
+			return false
+		}
 	}
+}
+
+// protectedFrom are the steps of a word that is read from a directory.
+func protectedFrom(dir, word string) []string {
+	if dir == "" {
+		return PathSteps(word)
+	}
+	return PathSteps(dir + "/" + word)
+}
+
+func (s ProtectedSet) coversFrom(dir, word string) bool {
+	steps := protectedFrom(dir, word)
 	if len(steps) == 0 || !strings.ContainsAny(word, "*?[") && !protectedFile(steps[len(steps)-1]) {
 		return false
 	}

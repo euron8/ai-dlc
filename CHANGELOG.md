@@ -19,6 +19,14 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1491.0] - 2026-12-28
+
+### Going to a worktree under `.claude` by its full path no longer reaches a protected file there (BL-1536)
+
+- `cd <project>/.claude/worktrees/a/docs && cat coding-conventions.md` in a `ctx_batch` command is now refused, and `cat *.md` there, as with the relative path; also when the `cd` is made in two steps. The same holds for any `docs` or output directory below `.claude` (`cd <project>/.claude/skills/x/docs && cat *.md`). `ls` there stays allowed, and a path inside the project that the exclusion list lets through stays let through.
+- The refusal of a pattern now says what to type for a command that reads no file: `cd docs && ls *.md` lists the names, `du -sh docs` takes the directory from outside and without a pattern, and quotes keep an option's pattern from the shell (`rg -g '*.md' x plans`).
+- None of 26,703 recorded commands is newly refused.
+
 ## [0.1490.0] - 2026-12-28
 
 ### AI/DLC's own Go tests wait for what happens, not for a clock (BL-1526, in part)
