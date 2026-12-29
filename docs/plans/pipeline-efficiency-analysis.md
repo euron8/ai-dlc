@@ -2,44 +2,54 @@
 
 **Resume: READ and FOLLOW docs/plans/pipeline-efficiency-analysis.md**
 
-Run this when the operator asks for the pipeline efficiency analysis again. Its worked example is
-`docs/analysis/pipeline-efficiency-s323-opportunities-b261.md` and its directory
-`docs/analysis/pipeline-efficiency-s323-opportunities-b261/` (`steps/`, `findings/`, `scripts/`, `README.md`).
-The extraction and roll scripts are `docs/analysis/pipeline-efficiency-s317-s320/scripts/extract.py` and
-`roll.py`. This block replaces any older copy of these instructions; the figures and the sprint range in the
-first reader's brief are the only state that changes between runs.
+Run this when the operator asks for the pipeline efficiency analysis again. It reads the hours and the dollars of a
+project's sprints from the project's session transcripts, with one Go command of this repository, and ends in a report
+under `docs/analysis/`. The worked example of a report is
+`docs/analysis/pipeline-efficiency-s323-opportunities-b261.md`. This block replaces any older copy of these
+instructions, and so do the actions below: a brief, a script or a method kept beside an earlier report binds nobody.
 
 ## Start here
 
-- Repos: `/Users/n8/git/ai-dlc` is written, in a worktree outside the main checkout, on one branch from
-  `origin/main`. `/Users/n8/git/graph` is the consumer: read it, never write it, and dispatch no pull
-  (`.claude/rules/operator-rulings.md`, "A consumer pull is NOT preapproved").
-- Corpus: `~/.claude/projects/-Users-n8-git-graph/`, read only.
-- Clock: hours are in-session time on the monotone clock (BL-1174). Idle time between a handoff and the next
-  resume is excluded; state that exclusion once, in the method section.
-- Dollars are API-list-equivalent at `roll.py` prices, stated at both cache-write rates (one-hour and
-  five-minute); never claim which is billed.
-- The engine's step files are `core/skills/ai-dlc/steps/*.md`; the check that the form of this runbook is
-  valid is `core/scripts/go/ai-dlc-release plan shape` (`core/scripts/go/internal/release/plan_shape_decide.go:98`).
-- **Do not run this analysis on a sprint of a project whose engine is Go until the extractor is a Go program that
-  knows the new command names.** The check: the
-  sprint's transcripts call `scripts/ai-dlc/go/ai-dlc`. The extractor knows only the old command names, so the
-  declared step and gate boundaries are lost and the hours and dollars come out wrong without an error.
-- **No session of this project runs Python.** The `.py` chains that actions 3, 5, 7, 12 and 13 order cannot be run by
-  a session until the extractor is a Go program. The commands stay: they are what that program has to
-  reproduce.
+- **The tool** is `core/scripts/go/ai-dlc-release analysis extract` (`core/scripts/go/internal/extract/verbs.go:92`). It
+  refuses to run outside this repository. `core/scripts/go/internal/extract/doc.go` names its tables, and BL-1578 in
+  `docs/backlog.md`, "Limits of item 2", says what they do not show. Read both before the first run.
+- **What is written:** this repository, in a worktree outside the main checkout, on one branch from `origin/main`.
+- **What is read:** the project's checkout and its transcript directory, called `<project>` and `<transcripts>` below.
+  The operator names both. Read it, never write it. `docs/go-unit-standards.md` 8.5 is the leave to read them and its limits; it binds every
+  reader of the run too. No pull is dispatched (`.claude/rules/operator-rulings.md`, "A consumer pull is NOT
+  preapproved").
+- **The run's own record** is `~/.cache/ai-dlc/handoffs/batch-<batch>/efficiency-run.md`: `<project>`, `<transcripts>`,
+  the sprints, the `--until` time, the output directory, the operator's decisions, and which action is done. The names of
+  the project and its directories stand there and never in this file.
+- **Programs:** no Python (`docs/go-unit-standards.md` 8.1). The `.py` files beside the earlier reports are records of how
+  those were made.
+- **Hours** are time inside a session. The time between a handoff and the next resume is in no class; say so
+  once, in the report's method section. `handoff_h` of `sprints.tsv` is only the part of it that lies inside one session's
+  file and inside one sprint.
+- **Dollars** are what the tokens would cost at the published API prices. `lead_usd` and `agent_usd` price each cache
+  write at the lifetime its record states. `agent_usd_5m` and `agent_usd_1h` price every cache write of the agents at one
+  lifetime: state both, and never claim which was billed. `advisor_usd` is in none of these: in
+  `sprints.tsv` and `steps.tsv` it is the lead's and the agents' together, and `roles.tsv` has the agents' alone. A row's
+  total is `lead_usd` + `agent_usd` + `advisor_usd`. `stand_in_usd` takes the place of `lead_usd` + `agent_usd` and is
+  never added to them.
+- **The form of this file** is checked by `core/scripts/go/ai-dlc-release plan shape`.
 
 ## Current state
 
-The latest analysis is at `docs/analysis/pipeline-efficiency-s327-opportunities-b286.md`, with its directory. It reads
-graph sprint s327 (carry-over variant, 14 stories, a wholly local lead, nine engine pulls) MID-FLIGHT at the pin
-`EXTRACT_WIN_END=2026-12-23T06:00:00Z`: carry-over evaluation, requirements and architecture done, stories in its seventh
-adversarial pass, every pipeline round on engine 0.1350.0. Implementation, its gates, sprint review, deploy-validate and
-retro had not run, so every change to them is built and unmeasured. The analysis before it is at
-`docs/analysis/pipeline-efficiency-s326-opportunities-b285.md` (s325 and s326, pin `EXTRACT_WIN_END=2026-12-12T20:00:00Z`);
-its totals are restated in the s327 report's section 9. The instrument defects these runs found are BL-1265. The next run
-re-reads s327 whole once it closes, with the sprints after it, and writes a new report named
-`docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<batch>.md`, with its directory.
+The latest report is `docs/analysis/pipeline-efficiency-s327-opportunities-b286.md`. It and every report before it were
+made with the Python scripts. Its last sprint was read before it closed; the next run reads that sprint whole. No report has been made with the Go tool yet.
+
+Items 4 to 6 of BL-1578 are open:
+
+- **Item 4:** the tool's figures have not been compared with published ones. **No figure of the tool is used for a
+  decision before item 4 is built.**
+- **Item 5:** no sprint that ran under the Go programs has been reconciled by hand. No split by step or gate of such a
+  sprint is published before item 5 is built.
+- **Item 6:** the code that reads the old program names is deleted after the last sprint that used them has been read
+  again.
+
+The status of these items is read from BL-1578 at the start of a run, not from this section. A new report is named
+`docs/analysis/pipeline-efficiency-<last sprint>-opportunities-b<batch>.md`, with a directory of the same name.
 
 ## Next actions
 
@@ -53,185 +63,229 @@ re-reads s327 whole once it closes, with the sprints after it, and writes a new 
    MEASUREMENTS, SHORTEST GATE FIRST, NO IDLE SESSIONS, NO TIMING RUNS, RELEASE TEXT IS PREPARED IN ADVANCE,
    BUNDLE ONLY TO CUT WALL CLOCK. The lead alone allocates VERSIONs and backlog ids.
 
-1. Fix the population. Take the sprint range from the operator. List the graph engine versions each sprint
-   ran: read the `ai-dlc-update reconcile <old>-><new>` commits in `/Users/n8/git/graph` over the window
-   (`git log --grep` there, read only) and the version stamps in
-   `_bmad-output/implementation-artifacts/s<N>/gate-adjudication/*.verdict.json`. Write the version list and
-   the pin `EXTRACT_WIN_END=<utc timestamp>` at the top of the report's method section.
+1. Fix the population. Take from the operator `<project>`, `<transcripts>` and the sprints, and write them into the run's
+   record. Choose the `--until` time: a full UTC time such as `2030-01-31T18:00:00Z` that is already past (a date alone
+   means the start of that day). Read the status of items 4 to 6 of BL-1578 and write it into the record: it decides
+   what actions 7 to 10 may do. List the engine versions each sprint ran, by reading files of `<project>`:
+   `.claude/.ai-dlc-version` holds the version of now, and each `_bmad-output/ai-dlc-update/reconcile-log-<time>.md` tells
+   of one earlier update and its versions. A sprint whose version no file tells is listed as not known. The sprints, the
+   `--until` time and the version list open the report's method section.
 
 2. Fix the scope. The step list is the union of (a) every file under `core/skills/ai-dlc/steps/` at each
-   engine version from action 1 (this repo has no version tags; a release is the commit whose subject starts
+   engine version from action 1 (this repository has no version tags; a release is the commit whose subject starts
    `<version> —` or `<version>:`. Find it with `git log --format='%H %s' origin/main | grep -E '^[0-9a-f]+ <version>[ :]'`, then run
    `git ls-tree --name-only "<sha>:core/skills/ai-dlc/steps"`; never a glob against the
    manifest, which declares `steps/*.md` as one wildcard), (b) the current tree's
-   `core/skills/ai-dlc/steps/`, (c) `core/skills/ai-dlc-update/` (the update skill), and (d) the consumer's
-   extensions and overrides for each step: `/Users/n8/git/graph/.claude/skills/ai-dlc/steps/`,
-   `/Users/n8/git/graph/.claude/skills/ai-dlc/extensions/` (`checks/`, `roles/`, `steps-domain/`) and
-   `/Users/n8/git/graph/.claude/skills/ai-dlc/overrides/`. State the engine version beside each step. The
+   `core/skills/ai-dlc/steps/`, (c) `core/skills/ai-dlc-update/` (the update skill), and (d) the project's own
+   text for each step: `<project>/.claude/skills/ai-dlc/steps/`,
+   `<project>/.claude/skills/ai-dlc/extensions/` (`checks/`, `roles/`, `steps-domain/`) and
+   `<project>/.claude/skills/ai-dlc/overrides/`. State the engine version beside each step. The
    report carries one section per step in the list; the analysis covers the entire pipeline.
 
-3. Rebuild the extraction. (not runnable by a session until the extractor is a Go program) From the repo root, with the pin from action 1:
-   `export EXTRACT_WIN_END=<pin>; B=docs/analysis/pipeline-efficiency-s317-s320/scripts;
-   A=docs/analysis/pipeline-efficiency-s317-s318/scripts; python3 -I $B/extract.py $OUT && python3 -I
-   $A/spawns.py $OUT && python3 -I $A/analyze.py $OUT && python3 -I $B/roll.py $OUT > $OUT/roll.txt`, where
-   `$OUT` is a fresh `mktemp -d` under the scratchpad. Control, run before the reading, at the fixed observation point `EXTRACT_WIN_END=2026-11-20T04:20:00Z`: run the
-   same chain into a second fresh `$OUT0` with that pin and every correction off, `EXTRACT_WIN_END=2026-11-20T04:20:00Z EXTRACT_EDGES=hand EXTRACT_RELABEL=0 EXTRACT_OPWAIT=0 EXTRACT_FORK_DEDUPE=0 EXTRACT_IDLE_TAIL=0 EXTRACT_SPLIT_SEGS=0 ROLL_CACHE_TIER=0 EXTRACT_EDGE_CROSS=0 EXTRACT_PAUSE_IDLE_ONLY=0 EXTRACT_BG_WAIT=0 EXTRACT_SET_QUOTED=0 EXTRACT_LABEL_IN_FORCE=0 ROLL_DERIVE_CONSTANTS=0 EXTRACT_QUEUED_HUMAN=0 ROLL_ADVISOR=0 ROLL_PRICE_FIX=0 EXTRACT_ADVISOR_TOOL=0 EXTRACT_TYPED_RESUME=0 ROLL_PER_STORY_ROW=0 EXTRACT_SLICED_READ=0 ROLL_LOCAL_FAMILIES=0 EXTRACT_IDLE_GAP=0 EXTRACT_BLOCKED_HANDOFF=0 EXTRACT_GATE_RUN=0 EXTRACT_PULL_INFLIGHT=0`. Its whole-file `roll.txt` must `cmp` identical to the
-   committed `docs/analysis/pipeline-efficiency-s323-complete-b261/out/roll.monotone-clock.txt`, and a `cmp` against
-   `roll.default-clock.txt` must report a difference; a pin later than that one adds the next sprint's rows and fails
-   the whole-file `cmp`. Then take the reading from the run on the defaults at the new pin: its `roll.txt` must DIFFER
-   from the all-off `roll.txt`. The derived sprint edges read the first-parent main of `EXTRACT_GRAPH_REPO` (default
-   `/Users/n8/git/graph`, read-only), so that checkout must be current before either run. Do not proceed on a failed
-   control.
-   Instrument defects of BL-1265 (items 13 to 18, 20 and 23 to 25): items 13 to 15, 17, 18, 20 and 23 to 25 are each corrected by a switch on
-   by default (0 restores the previous output); item 16 is corrected when `LEAD_TIME_EDGES` names an `edges.tsv` path.
-   State each where it moves a figure:
-   - Item 13, `roll.py` omitted advisor dollars: the server-side `advisor` tool's tokens sit in
-     `usage.iterations[type=advisor_message]`, outside the top-level usage; corrected by `ROLL_ADVISOR`, which prints
-     them on their own ADVISOR line per sprint in `roll.txt`.
-   - Item 14, `roll.py` and `spawns.py` priced sonnet cache reads at 0.2 per million tokens; the list price is 0.10;
-     corrected by `ROLL_PRICE_FIX`.
-   - Item 15, `out/tools.csv` missed the server-side `advisor` tool; corrected by `EXTRACT_ADVISOR_TOOL`.
-   - Item 16, `lead_time.py` read a stale hand-written EDGES list whose last sprint runs to 2099; corrected by
-     `LEAD_TIME_EDGES`. (not runnable by a session until the extractor is a Go program) Run `LEAD_TIME_EDGES=$OUT/edges.tsv EXTRACT_WIN_END=<pin> python3 -I
-     docs/analysis/pipeline-efficiency-s317-s322/scripts/lead_time.py`; unset or `0` reproduces the committed outputs on
-     the hand list (unset also prints one stale-list warning to stderr).
-   - Item 17, a pause span that ends in a typed bare `/ai-dlc resume` is handoff idle; corrected by `EXTRACT_TYPED_RESUME`.
-   - Item 18, the per-story row without operator and long agent waits, (elapsed − operator wait − long agent wait) /
-     stories; corrected by `ROLL_PER_STORY_ROW`.
-   - Item 20, a sliced consult of a step file moved the step label; corrected by `EXTRACT_SLICED_READ`.
-   - Item 23, three local model families were priced at $0; corrected by `ROLL_LOCAL_FAMILIES`. A new local family is
-     added to `LOCAL` in `roll.py`.
-   - Item 24, a gap of an idle lead closed by no human record was agent wait (`EXTRACT_IDLE_GAP`), a blocked handoff ended
-     by `/restart` was charged (`EXTRACT_BLOCKED_HANDOFF`), and `gate-run.sh` was unknown (`EXTRACT_GATE_RUN`).
-   - Item 25, a pull session's command-in-flight time was operator wait; corrected by `EXTRACT_PULL_INFLIGHT`.
+3. Extract the figures.
+   a. Compare the prices first. Read the published page named at the top of
+      `core/scripts/go/internal/extract/price_decide.go` and compare every row of `models` with it: input, both cache
+      writes, cache read, output, the higher price for a long prompt and the prompt length it starts at, the fast
+      mode's factor, and the factor for inference kept in the United States. A difference is corrected in that file, in
+      a commit of its own by `CLAUDE.md`'s "Build process", and the extraction runs on a tree that has the correction.
+      Write the date of the comparison into the method section.
+   b. Make a new empty directory for this run beside the run's record,
+      `mktemp -d ~/.cache/ai-dlc/handoffs/batch-<batch>/extract.XXXXXX`, and write its path into the record: a restart
+      empties the scratchpad. The tool refuses one that is missing, that holds anything, or that stands inside `<project>`,
+      `<transcripts>` or this repository.
+   c. Run it from the root of the worktree, with the sprint numbers joined by commas:
+      `core/scripts/go/ai-dlc-release analysis extract --transcripts <transcripts> --project <project> --sprints <N>,<N> --until <UTC time> --out <directory>`.
+      Add `--stand-in <model id>` when a sprint was led by a local model: the `stand_in_usd` column then holds the
+      row's dollars with the local model's tokens priced as that hosted model's, and the report names the model.
+   d. Read the exit code, then every line of `checks.txt`.
+      - **Exit 2: there are no figures.** Standard error says why. Use nothing that stands in the directory, correct
+        the cause, and run again into another new directory.
+      - **Exit 1: the tables are written, and some figures may not be used.** This is what to expect of real
+        transcripts. Each line that starts `WRONG: ` names what is affected. Copy each into the run's record with the
+        figures it takes out, by the list in (e).
+      - **Exit 0:** no line starts `WRONG: `. The other lines still limit what a figure says, and are read too.
+   e. What a `WRONG: ` line takes out:
+      - No price for a model: the dollars of every row that model is in. Such a cell holds `-`, and its row counts the
+        messages in `unpriced`: the dollars are withheld and never zero. For a model that is not in the table, add its row
+        as in (a) and run again. For one named with `(fast mode)`, read on the published page whether it has that mode and
+        at what price, correct its row, and run again. For one named with `several turns that do not add up`, nothing
+        cures it and the dollars stay withheld.
+      - Gates that cannot be told apart from their steps: that sprint's split by gate. Its gate time stands in its steps.
+      - Step files read and no step change found: that sprint's split by step.
+      - A call of which it cannot be told whether it opened or closed a gate, changed a step or ended a sprint: the
+        split by step and gate around that time, and the sprint's edge where the call was about one.
+      - A sprint's start, end or first hours in doubt, or a gate that the gate metrics put in another sprint: that
+        sprint's totals, and those of the sprint beside it.
+      - An agent whose calls moved the pipeline, or may have: the line gives the agent and the session, and no time. Find
+        the calls in that agent's transcript. Out are the split by step and gate from each such call to the next step
+        change known, and the sprint's edge and totals when one of them may have started or closed a sprint.
+      - Lines or records of a transcript, or their times, that could not be read; command lines that could not be read to
+        their end; lines of the spawn ledger or the step record that are no record: a step change, a gate, a sprint's start
+        or its close may be missing. Out is the split by step and gate. A sprint keeps its totals only when all of this
+        holds: its own row and the row of the sprint before it in `sprints.tsv` have `close` under `end_read_from`, and
+        for both the `to` time fits the close date that `checks.txt` prints. When the sprint before it was not asked for,
+        run again with it added to `--sprints`. Where the close date has no clock time, say beside the totals that the
+        edge may be off. The hours and dollars of what could not be read are in no figure either.
+      - Pauses of the handoff log that could not be read: `elapsed_h` and its classes, `clock_h`, `handoff_h`
+        and the hours per story, of every sprint and step. The hours may be too high. The dollars stand.
+      - Lines of the gate metrics that are no record, or no gate metrics at all: every split by gate of the run.
+      - Files that say who an agent is: `roles.tsv` by role, `consults.tsv` by seat, and, because such an agent may
+        stand in the step `unknown`, the agents' columns of `steps.tsv` and the `step` of `spawns.jsonl`. The totals of the
+        sprint stand.
+      - Answers of an advisor: `consults.tsv`. The totals stand.
+      - An audit-anchors file that cannot be read as text: only the close dates that `checks.txt` prints.
+      - Token counts: the dollars may be too low. Say so beside every total.
+      - Any other `WRONG: ` line: every figure of the sprint it names, or of the whole run when it names none.
+   f. Control: show that the tool saw its subject. Print, for each sprint, its time, its lead's calls and where its end
+      was read from:
+      `awk -F'\t' 'NR==1{for(i=1;i<=NF;i++)c[$i]=i;next} $c["bucket"]=="pipeline"{print $c["sprint"],$c["clock_h"],$c["lead_calls"],$c["end_read_from"]}' <directory>/sprints.tsv`,
+      and what was read:
+      `grep -E '^read [0-9]+ lead files|dispatches in the spawn ledger' <directory>/checks.txt`.
+      The first must print one row for each sprint asked for, with `clock_h` and `lead_calls` above zero. A row with
+      `open` is a sprint of which no close was found. When `checks.txt` prints a close date for it that is before the
+      `--until` time, it did close, its end is wrong, and its totals are out. Otherwise the report calls it unfinished and
+      never compares its totals with those of a closed one. The second must show lead files, agent files, and for each sprint
+      dispatches in the ledger and dispatches with a transcript, all above zero. Where fewer dispatches have a transcript
+      than stand in the ledger, account for the missing ones before a figure of that sprint is used: unless only the
+      file that says who the agent is could not be read, their hours and dollars are in no table. A sprint that fails has no figures in this run: find out why, and do not report its zero.
+      Then take the `session` of every row of `spawns.jsonl`: each must have its `<session>.jsonl` in `<transcripts>`. Where
+      one has none, that lead's own hours and dollars are missing, and the totals of that sprint are out. A session whose
+      files are all gone shows only as dispatches without a transcript, and not at all when it dispatched nobody: the
+      report says so.
 
-4. Dispatch one reader per step from action 2, in parallel, each as a read-only background `Agent`. Each
-   brief carries the time sentence of action 0 and the preamble of the previous run (`steps/` README of the
-   report directory names it). Each reader answers, for its step, over the analyzed sprints (the last sprint in
+4. Dispatch one reader per step from action 2, in parallel, each as a read-only background `Agent`. Write the
+   brief new. It carries: the operator's question; this action's parts A to H; the worktree, the output directory of
+   action 3 and the run's record; the lines of `checks.txt` that limit its step; the limits of
+   `docs/go-unit-standards.md` 8.1 and 8.5; that hours and dollars come from the tables and are not counted a second time
+   from the transcripts, and that a row behind a table is found through the session, line and time in the `.jsonl` file
+   beside it; that a figure names its population, and a zero has a control that is not zero; that every saving is an
+   upper bound unless measured. Each reader answers, for its step, over the analyzed sprints (the last sprint in
    most detail, the others so one sprint's accident is not read as the step's nature):
    A. What the step is told to do: read the step file end to end in chunks, list its parts in order (every
       sub-step, round, agent dispatch, script, gate, commit, push and operator touchpoint) each with file:line
       and one line of purpose; state the file's bytes, lines and code blocks and how much is procedure a
-      script could carry versus judgment; read the consumer's extensions and overrides for the step as part of
+      script could carry versus judgment; read the project's extensions and overrides for the step as part of
       its text.
    B. What each part cost, per sprint: wall-clock minutes, lead-active minutes and calls, agent spawns,
       agent-minutes and dollars, operator wait, critical path or beside another part; name the parts that
-      could not be separated and why.
-   C. What each part produced: the files, records, findings, commits or decisions, with paths in the consumer.
-   D. Who reads what it produced: grep the engine and the consumer for readers of each path, check later
+      could not be separated and why. The sources are `steps.tsv`, `roles.tsv`, `spawns.jsonl`, `intervals.jsonl`,
+      `gates.jsonl` and `steps.jsonl`.
+   C. What each part produced: the files, records, findings, commits or decisions, by the engine's own path for each.
+   D. Who reads what it produced: search the engine and the project's files for readers of each path, check later
       transcripts for a Read of it, check whether its findings were repaired, cited or carried on. An output
       nothing reads is a finding; a reader that only checks existence is a finding.
    E. What each part caught: findings by severity, how many changed a shipped artifact, how many another part
       also caught, and the named failure case with a real instance; read the earlier `docs/analysis/step-value-*`
-      files first and check whether the new sprints agree.
+      files first and check whether the new sprints agree. Before writing "no catch", read the next pass's findings.
    F. A verdict per part: KEEP (with the catch that earns it), SHRINK, MERGE, SCRIPT, MOVE or CUT, with hours
       and dollars freed per sprint (upper bound where it is one), what could be lost, and the engine file:line
       that would change.
    G. The step as a whole: the smallest version that keeps every earned catch, and the redesign if larger
       than a tweak.
    H. What was not measured and whether it was available.
-   Readers keep scripts and small result tables in one named directory,
-   `docs/analysis/<report>/steps/<step>/`, created under the scratchpad first and copied at action 11, with a
-   10-line README naming each script and its output. Readers return findings as text, tiered BLOCKER /
-   DEFECT / NOTE, in parts of at most 9,000 characters (a hook denies a subagent writing a report file).
+   Readers keep small result tables, and any script, in a directory of their own under the scratchpad, with a 10-line
+   README naming each and what it holds. When a reader is done the lead copies that directory, and the reader's
+   findings, beside the run's record; action 11 says which of them are committed. Readers return findings as text,
+   tiered BLOCKER / DEFECT / NOTE, in parts of at most 9,000 characters (a hook denies a subagent writing a report file).
 
-5. Dispatch the cross-cutting readers beside the step readers, each read-only: lead time (decode-bound
-   latency, compactions, post-compaction recovery), tokens and subagent dollars (fixed context per spawn),
-   operator asks (classify every ask: needed and unforeseeable, same decision answered before, took the
-   marked recommendation, no recommendation, not a decision), tool runtime, the test-suite admission wall
-   (count distinct refusals as a floor, per-seat and per-hour, and the critical path with and without the
-   waits), and the advisor calls (every post-compaction call read and classified CAUGHT, ADJUSTED,
-   CONFIRMED or IGNORED).
-   Advisor consult outcomes (BL-1265 item 19). (not runnable by a session until the extractor is a Go program) Run `EXTRACT_WIN_END=<snapshot> python3 -I
-   docs/analysis/pipeline-efficiency-s317-s320/scripts/consults.py <OUT> <sprints>`, where `<OUT>` is an `extract.py`
-   output directory with `edges.tsv` and `<sprints>` is a comma list. For each sprint and seat, read consults, success,
-   errors (left out of coverage), lines with each class's share, and coverage = successes with a line / successes. The
-   classes are the agent's self-report, not a catch value. A sprint before the role-contract line shipped reads 0 lines.
+5. Dispatch the cross-cutting readers beside the step readers, each read-only, with the same brief:
+   - lead time: the six classes in `steps.tsv`, the longest stretches in `intervals.jsonl`, and compactions with the
+     time to recover from each (`compactions.jsonl`);
+   - tokens and agent dollars, with the fixed context of each spawn (`roles.tsv`, `spawns.jsonl`);
+   - operator asks (`asks.jsonl`): classify every ask as needed and unforeseeable, same decision answered before, took
+     the marked recommendation, no recommendation, or not a decision;
+   - tool and hook time (`tools.tsv`, `hooks.tsv` and the `.jsonl` file behind each);
+   - the wait for a turn at the test suite: count distinct refusals as a floor, per seat and per hour, and the critical
+     path with and without the waits;
+   - advisor calls (`consults.tsv`, `consults.jsonl`): for each sprint and seat, the consults, those answered, the errors,
+     those with an outcome line, and the share of each outcome. The seat `ALL` is the sum of the others. Coverage is `with_outcome` over `answered`. An outcome is
+     the agent's own report and not proof of a catch: read every consult made after a compaction and class it CAUGHT,
+     ADJUSTED, CONFIRMED or IGNORED.
 
 6. Recover findings verbatim. Each reader's text is copied from its transcript into
-   `docs/analysis/<report>/findings/<reader>.md` by the lead, never retyped. Check a payload cut at about
-   16,000 characters by asking the reader for the tail. Scan every findings file for the operator's email
-   address, credentials, tokens, private keys and long verbatim operator messages before committing; keep a
-   line or two of quoted operator evidence, trim the rest to a one-line paraphrase marked [trimmed], and list
-   the trimmed passages in the report to the operator.
+   `findings/<reader>.md` of the report's directory by the lead, never retyped. Check a payload cut at about
+   16,000 characters by asking the reader for the tail. Before a commit, read every findings file for the operator's email
+   address, credentials, tokens, private keys, session ids, and text of the project's. Text quoted from a transcript or a
+   file of the project's is at most two lines in one place, and only where the finding cannot be understood without it;
+   trim the rest to a one-line paraphrase marked [trimmed], and list the trimmed passages in the report to the operator.
 
-7. Run the reconcile pass BEFORE any figure is published. (not runnable by a session until the extractor is a Go program) One reader (`steps/reconcile/`) (a) reruns the
-   uncorrected aggregation and requires it to match the committed `steps.csv` rows and `cmp`-identical
-   `roll.txt` of action 3, (b) then applies the instrument corrections one at a time and prints the old and
-   the corrected per-step table with the class split (lead model, lead tool, idle with no agent running,
-   waiting on agents under 300 s, operator, long agent wait), spawns, subagent dollars at both cache-write
-   rates, lead calls and compactions. The extractor applies each correction by default, each behind its own
-   switch set to 0 to turn it off: step attribution from the lead's declared transitions
-   (`snapshot-update.sh --set current_step_file`, gate open and close records, `gate-checkpoint.sh --nonce`
-   spans) with a counted-read fallback (`EXTRACT_RELABEL`), operator wait over the whole span of every ask plus
-   the pause flag to the next human prompt (`EXTRACT_OPWAIT`), forked sessions counted once
-   (`EXTRACT_FORK_DEDUPE`), idle tails after a session's last tool call removed (`EXTRACT_IDLE_TAIL`), and
-   sprint edges derived from the consumer's sprint-close commits (`EXTRACT_EDGES`) and segments split at sprint edges (`EXTRACT_SPLIT_SEGS`), a gap that crosses a sprint edge not charged whole to the later sprint (`EXTRACT_EDGE_CROSS`), only the idle part of a pause span booked as operator wait (`EXTRACT_PAUSE_IDLE_ONLY`), the wait on a background command the lead started booked as tool wait (`EXTRACT_BG_WAIT`), a quoted `--set current_step_file` read as a mention and not a declaration (`EXTRACT_SET_QUOTED`), labels taken from the pointer in force at the record (`EXTRACT_LABEL_IN_FORCE`), operator text typed mid-turn (a `queued_command` attachment of origin `human`) counted as a human prompt (`EXTRACT_QUEUED_HUMAN`), the story count and pricing sprint derived in `roll.py` instead of a hand constant per sprint (`ROLL_DERIVE_CONSTANTS`), a passage consult does not move the step label and a declaration wins over a sliced read of a file outside the step order (`EXTRACT_SLICED_READ`), advisor-iteration dollars on their own ADVISOR line (`ROLL_ADVISOR`), sonnet cache reads at the $0.10 list price, in `roll.py` and `spawns.py`, and Fable 5.2 advisor iterations at their own list price (`ROLL_PRICE_FIX`), server-side advisor calls counted in `tools.csv` (`EXTRACT_ADVISOR_TOOL`), a pause span closed by a typed bare `/ai-dlc resume` booked as handoff idle (`EXTRACT_TYPED_RESUME`), and the per-story row without operator and long agent waits (`ROLL_PER_STORY_ROW`). The reconcile pass prints
-   the old table (all switches off) against the corrected one (defaults) per step, plus the
-   `boundary-source sprint=N declared=X inferred=Y` lines. Control: every corrected row's classes sum to its elapsed hours, and spawns
-   and lead calls are unchanged by relabelling.
-
-7a. Take step and gate boundaries from the pipeline's own records. (a) Every redesign that replaces a file the
-   lead reads (a gate run as a program, a split step file, a scripted late step) still writes the snapshot's
-   `current_step_file` sets and the gate open and close records. (b) The extractor takes step and gate
-   boundaries from those records and sprint boundaries from the consumer's sprint-close commits, and writes the
-   sprint edges to `$OUT/edges.tsv`, the one edge source for `extract.py` and its downstream chain (`spawns.py`, `analyze.py`, `roll.py`);
-   `lead_time.py` reads `$OUT/edges.tsv` through `LEAD_TIME_EDGES`; run without it, it uses the hand list, which is stale from s324 on, and older analysis scripts
-   carry their own edge lists only to reproduce their committed outputs. (c) Every item lands before the next graph sprint, so
-   that sprint measures the items together: the per-step tables attribute an effect to a step, not to one
-   change inside it. No pull is dispatched by this action.
+7. Settle which figures stand BEFORE any is published. One reader (`findings/reconcile.md`):
+   a. takes every `WRONG: ` line from the run's record and names each table row and each reader's figure that it takes
+      out, by action 3(e), and compares every figure in the findings with its table;
+   b. while item 5 of BL-1578 is open, takes out every step and gate figure of each sprint that ran under the Go programs:
+      its rows in `steps.tsv`, `roles.tsv` and the readers' tables, and those figures in the findings. The sprint's row
+      in `sprints.tsv` stays;
+   c. when item 4 is open and this run is assigned it: puts the tool's figures for the sprints that item 4
+      names beside the published ones, row by row, and explains each difference by its cause. A difference that is not
+      explained is a defect of the tool until shown otherwise, and item 4 stays open;
+   d. when item 5 is open and this run is assigned it: takes one sprint that ran under the Go programs and accounts by
+      hand for each closed gate of `gates.jsonl` against the project's gate metrics, both ways, and for each step change
+      in `steps.jsonl` against the project's step record.
+   The lead writes the outcome of (c) and (d) into BL-1578 in the commit of action 11.
 
 8. Answer every question the record can answer before it reaches the operator. Each value reading (does a
    round, panel, pass or call earn its place) ends in a verdict supported by named catches and read to the
-   point of the verdict; an item open "pending a reading" is a defect of the run. A reading that overturns an
-   earlier reader's proposal is stated in the decisions section with the evidence.
+   point of the verdict; an item open "pending a reading" is a defect of the run. While item 4 is open, a verdict rests on
+   what a part caught and who reads its output, and its hours and dollars are given as not yet compared. A reading that
+   overturns an earlier reader's proposal is stated in the decisions section with the evidence.
 
-9. Decide on the standing rule. Removing, merging or reshaping a pipeline step, round or sub-step is decided
-   from evidence under `.claude/rules/operator-rulings.md`, "A step with no measured value goes", and
+9. Decide on the standing rule. While item 4 is open, take no decision that rests on an hour or a dollar of the
+   tool: list it in the report as waiting for item 4. Every other removal, merge or reshaping of a pipeline step, round or
+   sub-step is decided from evidence under `.claude/rules/operator-rulings.md`, "A step with no measured value goes", and
    reported, not asked. Dropping a FILED backlog item, or narrowing a goal, is put to the operator as a choice
    with a marked recommendation, one question at a time, each with a plain-language explanation, the decision
    criteria, pros and cons, and the ground truth read first. Record each answer with its date.
 
 10. Write the report whole, never appended, at the new path, following the structure of
     `docs/analysis/pipeline-efficiency-s323-opportunities-b261.md`: within the first 5 lines, a link to this runbook whose target is exactly `(../plans/pipeline-efficiency-analysis.md)`;
-    the answer in plain numbered statements; population, method, controls, clock and scope; sprint totals and
-    corrected per-step tables; whether each earlier optimization worked; the pipeline step by step in the
+    the answer in plain numbered statements; population, method, controls, clock and scope, with the exit of the
+    extraction and what its `WRONG: ` lines take out; sprint totals and
+    per-step tables; whether each earlier optimization worked; the pipeline step by step in the
     order a sprint runs, each with cost, a part table (part with file:line, purpose, cost, output and its
     reader, what it caught, verdict), named catches, defects, redesigned shape, upper-bound saving with its
     overlap note, and what was not measured; what cuts across steps; ranked levers on wall clock with their
     sequencing constraints; decisions; instrument defects; corrections to earlier published figures; what was
     not established and whether it was available; how to reproduce. Every saving is marked upper bound unless
-    measured; figures are quoted from the reconcile tables. Each step's `### ` section carries one line
+    measured, and every figure is one that action 7 let stand. While item 4 is open, the answer says at its top that the
+    tool's figures have not been compared with the published ones and that no decision rests on them. While item 5 is open,
+    the section of each step of a sprint that ran under the Go programs says that its hours and dollars are withheld, and
+    gives none; the sprint's totals may be given. Each step's `### ` section carries one line
     starting `Step files: ` (outside code fences) followed by backticked bare basenames such as `route.md`,
     or `ai-dlc-update/SKILL.md` for the update flow, with nothing else on the line but commas and `and`; a full path there is malformed. Each declared name must
     also appear on another line of the same section. `core/scripts/go/ai-dlc-release plan coverage` (PE1)
     checks this at push.
 
-11. Commit as one records-only commit on `origin/main`: the report, its directory (`steps/`, `findings/`,
-    `scripts/`, README listing every script, the reader that produced it and how to run it), and the backlog
-    entries the run files (one entry per goal). On the exact tree, run `bash -n` on each edited script,
-    `core/scripts/go/ai-dlc-release plan shape`, the backlog verbs
+11. Commit as one records-only commit on `origin/main`: the report; its directory with `findings/`, the readers' small
+    result tables under `steps/<step>/`, and a README that lists every file, the reader that made it and how; and the
+    backlog entries the run files (one entry per goal). Of the tool's own files, `sprints.tsv`, `steps.tsv`, `roles.tsv` and
+    `consults.tsv` may be committed, without the rows that action 7 took out, by action 7(b)
+    too; the readers' tables and the findings are held to the same. A role, seat or step name that stands in no file under
+    this repository's `core/` is the project's own: write a neutral label in its place first. `checks.txt`, the `.jsonl` files,
+    `tools.tsv` and `hooks.tsv` are not committed: they hold session ids, descriptions and names of the project's. On the
+    exact tree, run
+    `core/scripts/go/ai-dlc-release plan shape`, `core/scripts/go/ai-dlc-release plan coverage`, the backlog verbs
     `core/scripts/go/ai-dlc-release backlog size`, `core/scripts/go/ai-dlc-release backlog receipts` and
-    `core/scripts/go/ai-dlc-release backlog closes`, and step 5 of `CLAUDE.md`'s "Build process"; every figure in the report equals the reconcile
-    tables and a grep for any superseded count returns zero beside a control that returns non-zero. Ping the
-    operator on any question, on any decision, and on completion including an early stop.
+    `core/scripts/go/ai-dlc-release backlog closes`, and step 5 of `CLAUDE.md`'s "Build process"; every figure in the report equals its
+    table, and a grep for any superseded count returns zero beside a control that returns non-zero.
+    Ping the operator on any question, on any decision, and on completion including an early stop.
 
-12. Update this runbook in the same commit when a step file was added, renamed or removed since the last run:
-    re-derive action 2's list from the steps directory and the engine versions (`core/scripts/go/ai-dlc-release plan coverage`, PE1, is the push-time check that a new report has a section for every step file present in the commit that adds it), re-derive the Current state
-    section, and re-run every command in this file after the merge (the Python ones are not runnable by a session until the extractor is a Go program) so none prints a figure the file no longer
-    states.
+12. Update this runbook in the same commit. Re-derive the Current state section of this file, so that it is right after the merge: the latest report, and the status of items 4 to 6 of BL-1578.
+    When a step file was added, renamed or removed since the last run, re-derive action 2's list from the steps directory
+    and the engine versions. After the merge, re-run the commands of action 2 and the usage line of the tool
+    (`core/scripts/go/ai-dlc-release analysis extract` with no arguments prints it and exits 2), so that none prints
+    what this file no longer states. The extraction itself is not run again for this.
 
-13. Run the fresh-resume check after the docs merge: merge the docs commit, then read this runbook from a
-    fresh checkout of `origin/main` as a stranger resuming it, re-run the commands of actions 1 to 3 there (the Python ones are not runnable by a session until the extractor is a Go program),
-    assert the Current state names no report path that a commit on `origin/main` has not landed, and run
-    `core/scripts/go/ai-dlc-release plan shape` in that checkout as the floor.
+13. Run the fresh-resume check after the docs merge: read this runbook from a fresh checkout of `origin/main` as a stranger resuming it.
+    Re-run the commands of action 12 there, assert the Current state names no report path that a commit on
+    `origin/main` has not landed, and run `core/scripts/go/ai-dlc-release plan shape` in that checkout as the floor.
 
-14. Hand the plan on and stop. Run `ListAgents`; if a local `ai-dlc-*` session is found (never a `graph-*`
-    session), `SendMessage` it exactly `READ and FOLLOW docs/plans/pipeline-efficiency-analysis.md` and
+14. Hand the plan on and stop. Write into the run's record which actions are done. Run `ListAgents`; if a local
+    `ai-dlc-*` session is found (never a session of a consumer's), `SendMessage` it exactly `READ and FOLLOW docs/plans/pipeline-efficiency-analysis.md` and
     nothing else. A spent session answers `REFUSED: ...`, and only that reply advances to the next untried
     qualifying session from the same listing, idle ones first; an unspent receiver answers
     `ACCEPTED <path>` before acting. Once a session accepts, the sender has no further work and sends nothing
     further to it; if none is found there is nothing further to do. A session that accepts CONTINUES the run
-    from the recorded state and does not restart it: it reads the decisions record and the readers' findings
-    already on disk, resumes at the first action above not yet marked done, and re-runs no reader whose
-    findings exist.
+    from the recorded state and does not restart it: it reads the newest
+    `~/.cache/ai-dlc/handoffs/batch-*/efficiency-run.md` and the readers' findings already on disk, resumes at the first
+    action not marked done there, and re-runs no reader whose findings exist. When that record marks every action done,
+    or there is none, the operator has not asked for a new run: it says so to the operator and stops.
