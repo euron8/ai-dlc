@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// A protected file that is no story is refused when a command names it, from whatever directory. A directory alone,
-// a pattern and a file beside a protected one are let through.
+// A protected file that is no story is refused when a command names it, from whatever directory. A directory alone
+// and a file beside a protected one are let through.
 func TestWriteProtectNames(t *testing.T) {
 	judge, root := writeProtectReachWorld(t, "")
 	for command, deny := range map[string]bool{
@@ -45,7 +45,6 @@ func TestWriteProtectNames(t *testing.T) {
 		"x || cd a; x || cd b; x || cd c; x || cd d; x || cd e; ls " + strings.Repeat("a.go ", 2000): false, // many words, none a name
 		"cd .claude && ls ./skills/ai-dlc/steps":                                                     false,
 		"cd docs && ls escalations":                                                                  false,
-		"cd docs && ls *.md":                                                                         false,
 		"cd docs && cat README.md":                                                                   false,
 		"cd docs && cat escalations/other.md":                                                        false,
 		"cd docs && cd .. && cat pending.md":                                                         false,
@@ -84,16 +83,206 @@ func TestWriteProtectNamesOwn(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(own, []byte(`{"protected_paths":["docs/spec/*"]}`), 0o644); err != nil {
+	if err := os.WriteFile(own, []byte(`{"protected_paths":["docs/spec/*","work/r?/[a-c]*.md"]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for command, deny := range map[string]bool{
-		"cd docs && cat spec/a.txt":     true,
-		"cd docs/spec && cat a.txt":     true,
-		"cd docs/spec && ls":            false,
-		"cd docs/spec && go vet ./...":  false,
-		"cd docs/spec && echo v1.2 1.5": false,
-		"cd docs && ls spec":            false,
+		"cd docs && cat spec/a.txt":                          true,
+		"cd docs/spec && cat a.txt":                          true,
+		"cd docs/spec && ls":                                 false,
+		"cd docs/spec && go vet ./...":                       false,
+		"cd docs/spec && echo v1.2 1.5":                      false,
+		"cd docs && ls spec":                                 false,
+		"cd docs/spec && grep -rn x --include=*.go ../plans": false,
+		"cd docs && cat spec/*/x.md":                         true,
+		"cd work && cat r1/*.md":                             true,
+		"cd work && cat r*/b*":                               true,
+		"cd work && cat r1/d*.md":                            false,
+		"cd work && cat r/a*.md":                             false,
+		"cd docs && cd sp* && cat a.txt":                     true,
+		"cd docs && cd sp* && git diff v1.2":                 false,
+		"cd docs && cd sp* && cat LICENSE v1.2":              false,
+	} {
+		if got := judge(command); (got != "") != deny {
+			t.Errorf("%q refused %q, want %v", command, got, deny)
+		}
+	}
+}
+
+// A pattern counts for each protected file that it can find from the directory the command is in, but for `ls`.
+func TestWriteProtectCovers(t *testing.T) {
+	judge, root := writeProtectReachWorld(t, "")
+	for command, deny := range map[string]bool{
+		"cd docs && cat *.md":                                             true,
+		"cd docs/escalations && cat *":                                    true,
+		"cd docs && cat esc*/pending.md":                                  true,
+		"cd docs && cat esc*/p*":                                          true,
+		"cd docs && cat [bc]oding-*.md":                                   true,
+		"cd docs && cat codin?-conventions.md":                            true,
+		"cd .claude && cat team-roles/pm*":                                true,
+		"cd .claude && cat skills/ai-dlc/steps/*.md":                      true,
+		"cd _bmad-output && head -5 *.md":                                 true,
+		"cd docs && for f in *.md; do cat $f; done":                       true,
+		"cd docs && f=*.md; cat $f":                                       true,
+		"cd docs && ls *.md":                                              false,
+		"cd docs && ls -l esc*/*.md | wc -l":                              false,
+		"cd docs && ls *.md && cat *.md":                                  true,
+		"cd docs && lsx *.md":                                             true,
+		"cd docs && ./ls *.md":                                            true,
+		"cd docs && ls *.md | xargs cat":                                  true,
+		"cd docs && ls *.md | sort | xargs -n1 cat":                       true,
+		"cd docs && cat $(ls *.md)":                                       true,
+		"cd docs && cat `ls *.md`":                                        true,
+		"cd docs && ls *.md | while read f; do cat $f; done":              true,
+		"cd docs && echo $(ls *.md | wc -l)":                              false,
+		"cd docs && ls *.md || xargs cat":                                 false,
+		"cd docs && n=$(ls *.md | wc -l | tr -d ' ')":                     false,
+		"cd docs && test -n \"$(ls *.md)\"":                               false,
+		"cd docs && echo \"$(ls *.md | grep -c x)\"":                      false,
+		"(cd docs && ls *.md)":                                            false,
+		"cd docs && (ls *.md) | xargs cat":                                true,
+		"cat $(cd docs; ls *.md)":                                         true,
+		"cd docs && f=$(ls *.md); cat $f":                                 true,
+		"cd docs && echo \"n: $n\"; for f in $(ls *.md); do cat $f; done": true,
+		"cd docs && n=$(ls *.md | grep -vc x)":                            false,
+		"cat ./*.md":                                                      false,
+		"cd ROOT/docs && cat *.md":                                        true,
+		"cd ROOT && grep x *.md":                                          false,
+		"cd ROOT && du -sh *":                                             false,
+		"cd ROOT && grep -l x **/*.md":                                    false,
+		"cd ROOT && wc -l */*.md":                                         false,
+		"cd ROOT && cat docs/*.md":                                        true,
+		"cd doc* && cat *.md":                                             true,
+		"cd ROOT/doc* && cat *.md":                                        true,
+		"cd doc* && cat coding-conventions.md":                            true,
+		"cd doc* && cat \"coding-conventions.md\"":                        true,
+		"cd docs/esc* && cat pending.md":                                  true,
+		"cd doc* && grep --file=coding-conventions.md x":                  true,
+		"cd doc* && ls":                                                   false,
+		"cd doc* && ls *.md":                                              false,
+		"cd doc* && git status":                                           false,
+		"cd doc* && cat ../*.md":                                          false,
+		"cd doc* && cat notes.md":                                         false,
+		"cd src* && cat *.md":                                             false,
+		"for d in */; do (cd \"$d\" && wc -l *.md); done":                 false,
+		"for d in */; do (cd \"$d\" && du -sh *); done":                   false,
+		"cd */ && cat *.md":                                               false,
+		"cd */ && cat coding-conventions.md":                              true,
+		"cd */ && cat notes.md":                                           false,
+		"cd /w/x/doc* && cat *.md":                                        true,
+		"cd /w/x*/doc* && cat *.md":                                       true,
+		"cd /w/x/doc* && cat coding-conventions.md":                       true,
+		"cd /w/x/docs/esc* && cat pending.md":                             true,
+		"cd /w/x* && cat *.md":                                            false,
+		"cd .claude/worktrees/*/docs && cat coding-conventions.md":        true,
+		"cd ../x*/docs && cat coding-conventions.md":                      true,
+		"cd */escalations && cat *.md":                                    true,
+		"for d in */escalations; do (cd $d && cat *.md); done":            true,
+		"cd */*/ && cat *.md":                                             false,
+		"for d in packages/*/schemas; do (cd $d && cat user.json); done":  false,
+		"for d in */schemas; do (cd $d && cat *.json); done":              false,
+		"cd ?claude/schemas && cat *.json":                                false,
+		"cd .cl*/schemas && cat *.json":                                   true,
+		"cd /w/x && cat *.md":                                             false,
+		"cd /w/x && cat doc*/*.md":                                        false,
+		"cd /w/*/ && cat *.md":                                            false,
+		"cd ../wt2/doc* && cat *.md":                                      true,
+		"cd .claude/worktrees/a/doc* && cat *.md":                         true,
+		"cd .claude/worktrees/a && cat *.md":                              false,
+		"cd ../wt* && cat *.md":                                           false,
+		"cd src/*/ && cat *.md":                                           false,
+		"cd src* && cat coding-conventions.md":                            false,
+		"cd src && cat ../*.md":                                           false,
+		"cd docs/plans && cat ../*.md":                                    true,
+		"cd docs && while read f; do cat $f; done < <(ls *.md)":           true,
+		"cd docs && mapfile -t a < <(ls *.md); cat \"${a[@]}\"":           true,
+		"cd docs && diff <(ls *.md) <(ls *.txt)":                          false,
+		"cd docs && while read f; do echo $f; done < <(ls *.md | wc -l)":  false,
+		"cd docs && for f in $(ls *.md); do cat $f; done":                 true,
+		"cd docs && ls *.md; echo x | xargs cat":                          false,
+		"cat src/*.md":                                                    false,
+		"cd docs && [[ $f == *.md ]] && echo y":                           false,
+		"cd docs && [ \"$f\" = c*.md ]":                                   false,
+		"cd docs && for d in */; do echo $d; done":                        false,
+		"cd docs && p='*.md'; find . -name \"$p\"":                        false,
+		"cd docs && a=(*.md); cat \"${a[@]}\"":                            true,
+		"cd docs && a=(*.md); cat ${a[0]}":                                true,
+		"D=docs; cat $D/*.md":                                             true,
+		"cat docs/{escalations,x}/*.md":                                   true,
+		"cat *.md":                                                        false,
+		"cd docs && f=*.md; ls $f":                                        false,
+		"cd docs && cat [xy]oding-*.md":                                   false,
+		"cd docs && cat plans/*.md":                                       false,
+		"cd docs && cat *.txt":                                            false,
+		"cd docs && cat x*":                                               false,
+		"cd docs && cat */*/pending.md":                                   false,
+		"cd docs && cat escalations*pending.md":                           false,
+		"cd docs && cat escalations?pending.md":                           false,
+		"cd docs && cat *.archive.md":                                     false,
+		"cd docs && find . -name '*.md'":                                  false,
+		"cd docs && grep -rn x --include=*.md plans":                      false,
+		"cd src && cat *.md":                                              false,
+	} {
+		if got := judge(strings.ReplaceAll(command, "ROOT", root)); (got != "") != deny {
+			t.Errorf("%q refused %q, want %v", command, got, deny)
+		}
+	}
+}
+
+// A text that a shell runs is read like the command itself; one that is only written is not.
+func TestWriteProtectRun(t *testing.T) {
+	judge, _ := writeProtectReachWorld(t, "")
+	for command, deny := range map[string]bool{
+		"cd docs && eval \"cat escalations/pending.md\"":                             true,
+		"eval 'cd docs && cat *.md'":                                                 true,
+		"cd docs && bash <<'E'\ncat escalations/pending.md\nE":                       true,
+		"bash -s x <<E\ncd docs && cat escalations/pending.md\nE":                    true,
+		"cat <<E | sh\ncd docs && cat escalations/pending.md\nE":                     true,
+		"cat > n <<A; zsh <<B\nx\nA\ncd docs && cat escalations/pending.md\nB":       true,
+		"cat > n <<A; zsh <<B\ncd docs && cat escalations/pending.md\nA\nx\nB":       false,
+		"cd src && bash <<E\nwc -l *.md\nE\ncd ../docs && ls":                        false,
+		"(cd docs && ls); bash <<E\nwc -l *.md\nE":                                   false,
+		"cd docs && sudo sh -c 'cat > /etc/x' <<E\ncat escalations/pending.md\nE":    false,
+		"cd docs && bash -c 'cat > n' <<E\ncat escalations/pending.md\nE":            false,
+		"cd docs && bash -euo pipefail <<E\ncat escalations/pending.md\nE":           true,
+		"cd docs && bash +x --norc -O extglob <<E\ncat escalations/pending.md\nE":    true,
+		"cd docs && bash --rcfile x <<E\ncat escalations/pending.md\nE":              true,
+		"cd docs && bash -euo pipefail run.sh <<E\ncat escalations/pending.md\nE":    false,
+		"cd docs && cat <<E | grep bash\ncat escalations/pending.md\nE":              false,
+		"cd docs && ssh h bash <<E\ncat escalations/pending.md\nE":                   false,
+		"cd docs && printf 'cat escalations/pending.md\\n' | sh":                     true,
+		"cd docs && echo -e 'cat a.txt\\ncat escalations/pending.md\\n' | bash":      true,
+		"cd docs && printf 'see escalations/pending.md\\n' > n":                      false,
+		"cd docs && sudo dash <<E\ncat escalations/pending.md\nE":                    true,
+		"cd docs && dash <<E\ncat escalations/pending.md\nE":                         true,
+		"cd docs && cat <<E | ksh\ncat escalations/pending.md\nE":                    true,
+		"cd docs && cat <<E |& bash\ncat escalations/pending.md\nE":                  true,
+		"cd docs && bash -es a <<E\ncat escalations/pending.md\nE":                   true,
+		"cd docs && /bin/dash -e <<E\ncat escalations/pending.md\nE":                 true,
+		"cd _bmad-output/planning-artifacts/s3/stories && eval 'cat *'":              true,
+		"cd _bmad-output/planning-artifacts/s3/stories && bash <<E\ncat *\nE":        true,
+		"cd docs && eval \"cat\" \"esc*/pending.md\"":                                true,
+		"CMD='cat escalations/pending.md'; cd docs; eval \"$CMD\"":                   true,
+		"CMD='cat escalations/pending.md'; cd docs; bash <<< \"$CMD\"":               true,
+		"CMD='cat escalations/pending.md'; cd docs; echo \"$CMD\"":                   false,
+		"CMD='cd docs; cat escalations/pending.md'; eval \"$CMD\"":                   true,
+		"cd docs && bash <<< \"cat escalations/pending.md\"":                         true,
+		"cd docs && echo \"cat escalations/pending.md\" | bash":                      true,
+		"cd docs && printf 'cat escalations/pending.md' | sh -s":                     true,
+		"cd docs && { echo \"cat escalations/pending.md\"; } | bash":                 true,
+		"cd docs && (cat <<E) | bash\ncat escalations/pending.md\nE":                 true,
+		"cd docs && echo \"cat escalations/pending.md\" | sudo sh -c 'cat > /etc/x'": false,
+		"cd docs && cat <<< \"see escalations/pending.md\"":                          false,
+		"cd docs && echo \"see escalations/pending.md\" | tee n":                     false,
+		"cd docs && echo \"see escalations/pending.md\" || bash":                     false,
+		"cd docs && git commit -m \"see escalations/pending.md\" | bash":             false,
+		"cd docs && cat > n <<E\ncat escalations/pending.md\nE":                      false,
+		"cd docs && cat <<E | tee n\ncat escalations/pending.md\nE":                  false,
+		"cd docs && bash run.sh <<E\ncat escalations/pending.md\nE":                  false,
+		"cd docs && git commit -m \"read escalations/pending.md now\"":               false,
+		"bash <<E\ncd docs && git commit -m 'read escalations/pending.md'\nE":        false,
+		"cat > n <<E\nbash <<F\ncd docs && cat escalations/pending.md\nF\nE":         false,
+		"bash <<E\ncat > n <<'F'\ncd docs && cat escalations/pending.md\nF\nE":       false,
 	} {
 		if got := judge(command); (got != "") != deny {
 			t.Errorf("%q refused %q, want %v", command, got, deny)
