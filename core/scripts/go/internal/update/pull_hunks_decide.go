@@ -71,11 +71,13 @@ func pullHolds(text, part []byte) bool {
 	return bytes.Contains(whole(text), whole(part))
 }
 
-// pullHunkDecision is the row of an override's conflict that is settled.
-func pullHunkDecision(row KeyLedgerRow, both, now []byte, there bool, was string) ApplyDecision {
+// pullHunkDecision is the row of an override's conflict that is settled. retired: the update took the file away, on the session's word.
+func pullHunkDecision(row KeyLedgerRow, both, now []byte, there, retired bool, was string) ApplyDecision {
 	d := ApplyDecision{Kind: row.Family, Path: base.ShownName(row.Path), Digest: row.Digest, Decider: "model", Verdict: "settled",
 		Evidence: "the release and this override changed the same lines"}
 	switch side := pullHunkSide(both, now); {
+	case !there && !retired:
+		d.Verdict, d.Evidence = "gone", d.Evidence+", and no override has this name now. One that was only renamed is not followed here"
 	case !there:
 		d.Verdict, d.Evidence = "retired", d.Evidence+", and the override is gone"
 	case side == "ours":

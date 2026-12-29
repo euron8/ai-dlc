@@ -87,6 +87,7 @@ type pullSnapTaken struct {
 	Carried  bool     // the undelivered pull's decisions and answers are this theirs's too
 	Rows     []string // NOTE lines to print
 	Told     []string // for the error stream
+	Gone     []string // the records of the delivered pull, to remove once its decisions are gone too
 }
 
 // pullSnapshotTake records the project's own changes before a pull's first write. again is the command of the apply it is part of. always is pullAlways's answer; own takes what
@@ -195,18 +196,23 @@ func pullSnapshotTake(r *pullRun, k pullKept, theirs, again string, marked bool,
 		}
 	}
 	if t.Step == pullSnapAgain {
-		// The mark of the delivery goes last: while it stands, the next try does all of this again.
-		gone := []string{"pull-writes", "pull-writes.delivered"}
+		t.Gone = []string{"pull-writes", "pull-writes.delivered"}
 		if k.Restarted.Delivered && k.Restarted.Theirs == theirs {
-			gone = append([]string{"report-restarted"}, gone...)
-		}
-		for _, name := range gone {
-			if err := w.FS.Remove(file(name)); err != nil {
-				return t, fmt.Errorf("%s could not be removed: %w", file(name), err)
-			}
+			t.Gone = append([]string{"report-restarted"}, t.Gone...)
 		}
 	}
 	return t, nil
+}
+
+// pullDeliveredGone removes the records of a delivered pull that is applied again. It comes after its decisions are gone, and the mark of the
+// delivery goes last: while it stands, the next try does all of this again.
+func pullDeliveredGone(r *pullRun, took pullSnapTaken) error {
+	for _, name := range took.Gone {
+		if err := r.W.FS.Remove(pullRunsFile(r.GitDir, name)); err != nil {
+			return fmt.Errorf("%s could not be removed: %w", pullRunsFile(r.GitDir, name), err)
+		}
+	}
+	return nil
 }
 
 // pullStampNames: the stamp can be read and names theirs, whole or by its start.

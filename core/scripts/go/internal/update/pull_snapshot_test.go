@@ -59,9 +59,13 @@ func TestPullSnapshotTake(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return pullSnapshotTake(r, k, theirs, "`again`", false, []string{"always"}, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
+		took, err := pullSnapshotTake(r, k, theirs, "`again`", false, []string{"always"}, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) {
 			return rows, []byte("own\n"), nil
 		})
+		if err == nil {
+			err = pullDeliveredGone(r, took)
+		}
+		return took, err
 	}
 	// snap is the snapshot's theirs and the paths it holds.
 	snap := func() (string, string, []string) {
@@ -321,6 +325,8 @@ func TestPullSnapshotCarry(t *testing.T) {
 		}
 		if got, err := pullSnapshotTake(r, k, t2, "`again`", false, nil, func(rows []pullStatusRow) ([]pullStatusRow, []byte, error) { return rows, nil, nil }); err != nil || got.Step != pullSnapAgain {
 			t.Errorf("%q: %+v %v", text, got, err)
+		} else {
+			must(t, pullDeliveredGone(r, got))
 		}
 		if _, err := os.Stat(state + "/report-restarted"); (err == nil) != stays {
 			t.Errorf("%q: %v", text, err)

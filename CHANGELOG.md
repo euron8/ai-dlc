@@ -19,6 +19,18 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1505.0] - 2026-12-29
+
+### An update's list of decisions names the merges of an override that it holds (BL-1553, in part)
+
+- `pull merge` merges what a release changed into an override of yours, and the pull request lists what became of it. If you committed the merged override yourself before the update ran, or before it moved on to a newer release, its row was missing. It is there now.
+- If you put a merged override back with git, and the merge had gone through without a conflict, the pull request still listed it as merged. It no longer does, also when you put it back or retired it after the apply.
+- An override that you renamed after its merge is listed under its new name. Where the merge had left a conflict, the list said that the override was retired. If the update cannot tell which file it became, it says `gone` and that it did not follow a renamed one.
+- An update that is applied again after its delivery, and stopped on the way, no longer carries over the rows of the delivered one.
+- Some cases stay. A conflict that you put back with git and then stamped keeps its row, for the file is the same as if you had settled the conflict with your own text. For the same reason a conflict that you settled with your own text and committed yourself, before the update moved on to a newer release, may have no row. Three rarer cases, in which a row is missing or one too many is listed, are in the backlog entry BL-1553.
+- A merge made by the programs of an older version is listed as that version did.
+- The tests of this add 37 cases to package `update`. Alone they take 17 to 19 s; before their cases shared a setup it was 25 s.
+
 ## [0.1504.0] - 2026-12-29
 
 ### A damaged transcript line no longer stops every gate while the teammate it started is working (BL-1552, PARTIAL)

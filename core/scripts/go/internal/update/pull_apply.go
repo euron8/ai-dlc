@@ -196,12 +196,16 @@ func pullApplySnapshot(r *pullRun, pair pullPair, marked bool, artifacts pullArt
 			}
 		}
 	}
-	return always, pullEpoch(r, kept, pair.theirs, took)
+	if err := pullEpoch(r, kept, pair.theirs, took); err != nil {
+		return nil, err
+	}
+	return always, pullDeliveredGone(r, took)
 }
 
 // pullEpoch starts the questions and the decisions of a new theirs. Those of an undelivered pull go on where that pull is what
 // this one continues: on its branch, or with its remedies carried over. Until an apply has begun to write, each one also drops the rows
-// about an override that is no open change any more; one that the project committed by hand keeps its rows while the pull goes on.
+// about an override that is no open change any more; one that the project committed by hand keeps its rows while the pull goes on. Where the
+// texts say whether this pull carries a merge, a clean merge goes by that, and a settled conflict that is carried keeps its row.
 // A release that is applied again after its delivery starts anew.
 func pullEpoch(r *pullRun, kept pullKept, theirs string, took pullSnapTaken) error {
 	goesOn := took.Step != pullSnapAgain &&
@@ -216,17 +220,32 @@ func pullEpoch(r *pullRun, kept pullKept, theirs string, took pullSnapTaken) err
 		if err != nil {
 			return err
 		}
+		own := map[string]bool{}
 		for _, row := range snap.Rows {
 			if at, ok := open[row.Path]; ok && at.New {
 				delete(open, row.Path)
+				own[row.Path] = true
 			}
+		}
+		if !goesOn && kept.Delivered != "" {
+			if err := pullMergesForget(r.Proj, kept.Delivered); err != nil {
+				fmt.Fprintf(r.W.Stderr, "pull: the merges of the delivered update were not forgotten, so a row of one may stay: %v\n", err)
+			}
+		}
+		merges := pullMergesOf(r.Proj, theirs)
+		carries := func(path, digest string) pullCarriage {
+			if own[path] {
+				return pullCarryUnknown
+			}
+			v, _ := merges.carries(path, digest)
+			return v
 		}
 		if err := pullLedgerKeep(r.Proj, func(row KeyLedgerRow) (bool, error) {
 			goes := goesOn || row.Theirs == theirs
 			if row.Family != keyConflictHunk {
 				return goes, nil
 			}
-			if _, ok := open[row.Path]; ok {
+			if _, ok := open[row.Path]; ok || carries(row.Path, row.Digest) == pullCarryYes {
 				return true, nil
 			}
 			now, _, err := r.Proj.Read(row.Path)
@@ -238,6 +257,9 @@ func pullEpoch(r *pullRun, kept pullKept, theirs string, took pullSnapTaken) err
 		if err := pullDecisionsKeep(r.Proj, goesOn, func(d ApplyDecision) bool {
 			if d.Kind == "override-drift" && d.Decider == "script" { // another is a word of the session's
 				at := applyUnshown(d.Path)
+				if v := carries(at, d.Digest); v != pullCarryUnknown {
+					return v == pullCarryYes
+				}
 				_, there, err := r.Proj.Read(at)
 				return open[at].There || goesOn && !live[at] && (there || err != nil)
 			}
@@ -254,6 +276,11 @@ func pullEpoch(r *pullRun, kept pullKept, theirs string, took pullSnapTaken) err
 
 // pullDecisionsKeep drops the rows of the decisions that keep does not want. strict refuses a file with a line that is no decision.
 func pullDecisionsKeep(p Proj, strict bool, keep func(ApplyDecision) bool) error {
+	return pullDecisionsEach(p, strict, func(d ApplyDecision) (ApplyDecision, bool) { return d, keep(d) })
+}
+
+// pullDecisionsEach is that, with each row as each gives it.
+func pullDecisionsEach(p Proj, strict bool, each func(ApplyDecision) (ApplyDecision, bool)) error {
 	text, there, err := p.Read(KeyDecisionsRel)
 	if err != nil || !there {
 		return err
@@ -263,9 +290,21 @@ func pullDecisionsKeep(p Proj, strict bool, keep func(ApplyDecision) bool) error
 	}
 	out := ApplyDecisionHead + "\n"
 	for _, l := range strings.Split(string(text), "\n") {
-		if d, ok := ApplyDecisionParse(l); ok && l != ApplyDecisionHead && keep(d) {
-			out += l + "\n"
+		d, ok := ApplyDecisionParse(l)
+		if !ok || l == ApplyDecisionHead {
+			continue
 		}
+		now, stays := each(d)
+		if !stays {
+			continue
+		}
+		if now != d {
+			var err error
+			if l, err = ApplyDecisionLine(now); err != nil {
+				return err
+			}
+		}
+		out += l + "\n"
 	}
 	if out == string(text) {
 		return nil

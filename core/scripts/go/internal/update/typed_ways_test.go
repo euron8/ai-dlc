@@ -59,14 +59,19 @@ func (k *newerKit) typedRelease(from, theirs classifyFiles) (files classifyFiles
 // newOverrideKit is a project with one override of a section that theirs changes, or of one that points elsewhere.
 func newOverrideKit(t *testing.T, shadows, body string) *newerKit {
 	t.Helper()
-	const stub = "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"
 	k := newNewerKit(t)
+	k.overridden(shadows, body)
+	return k
+}
+
+func (k *newerKit) overridden(shadows, body string) {
+	k.t.Helper()
+	const stub = "## Rule\n\nREAD AND FOLLOW `rule-bodies/rule-7.md`\n"
 	files := k.typedRelease(classifyFiles{typedSections: applyMergeCore[0], "core/skills/ai-dlc/s.md": stub},
 		classifyFiles{typedSections: applyMergeCore[1], "core/skills/ai-dlc/s.md": stub + "more\n"})
 	k.at(files, k.b)
-	put(t, k.w.Root, typedOverride, applyMergeHead(ClassifyRefs{Base: k.b}, shadows)+body)
+	put(k.t, k.w.Root, typedOverride, applyMergeHead(ClassifyRefs{Base: k.b}, shadows)+body)
 	k.commit()
-	return k
 }
 
 func (k *newerKit) clone() string { return pullCloneOf(k.t, k) }
@@ -1395,7 +1400,7 @@ func TestOverrideDecisionOutlastsAMove(t *testing.T) {
 			git(k.t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
 		}},
 		{"one release, a conflict taken back and stamped, as if settled with the own side", both, "conflict-hunk", false, func(k *newerKit, a, _ string, _ func(string)) { k.takenBack(a) }},
-		{"one release, the apply held, a clean merge taken back and stamped, as if it stood", clean, "override-drift", false, func(k *newerKit, a, _ string, _ func(string)) {
+		{"one release, the apply held, a clean merge taken back and stamped", clean, "", false, func(k *newerKit, a, _ string, _ func(string)) {
 			k.types("the apply is held", []string{PullApplyVerb, k.b, a}, 1)
 			k.takenBack(a)
 		}},
@@ -1458,6 +1463,8 @@ func TestOverrideMergedTwice(t *testing.T) {
 		{"merged, committed, edited, settled", clean, "edited", hunk},
 		{"merged twice, nothing committed", clean, "open", drift + " " + drift},
 		{"settled twice, nothing committed", both, "open", hunk + " " + hunk},
+		{"merged and committed by hand, twice", clean, "open, by hand", drift + " " + drift},
+		{"settled and committed by hand, twice", both, "open, by hand", hunk + " " + hunk},
 		{"merged, put back, merged", clean, "put back", drift},
 		{"merged, then retired", clean, "retired", ""},
 		{"the apply held, merged, then retired and committed by hand", clean, "retired, by hand", ""},
@@ -1577,9 +1584,15 @@ func TestOverrideMergedTwice(t *testing.T) {
 				}
 				merge(first, a, "delta, ours and more")
 				ends(first, a)
-			case "open":
+			case "open", "open, by hand":
 				merge(first, a, "delta, ours and more")
+				if x.way != "open" {
+					git(t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+				}
 				merge(first, b, "delta, ours and more again")
+				if x.way != "open" {
+					git(t, k.w, k.w.Root, "commit", "-qm", "mine", "--", typedOverride)
+				}
 				ends(first, b)
 			default:
 				merge(first, a, "delta, ours and more")

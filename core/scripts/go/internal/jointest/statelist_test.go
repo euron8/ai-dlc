@@ -138,6 +138,7 @@ var statelistLocks = map[string]int{
 	"update/ovr.go":                   1, // under the git directory
 	"update/pull_apply.go":            1, // under the git directory
 	"update/pull_begin.go":            1, // under the git directory
+	"update/pull_carried.go":          1, // under the git directory
 	"update/selfup_push.go":           1, // under the git directory
 }
 
