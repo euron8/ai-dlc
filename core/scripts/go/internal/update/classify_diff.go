@@ -439,7 +439,7 @@ func (c *classifyDiffer) worktree(commit string) (end func(), err error) {
 	if err != nil {
 		return nil, classifyStopf("tmp", "no place for temporary files: %v", err)
 	}
-	at := tmp.dir + "/" + path.Base(tmp.dir) // git names its own directory for a worktree after this, and one of another process is hardly ever named so
+	at := tmp.dir + "/" + path.Base(tmp.dir) // no other run has the name: neither the path nor git's own directory, named after it, is another's
 	var done atomic.Bool
 	var kept atomic.Value // where git keeps the worktree's own files
 	// Nothing is held over the command: after a signal the call that waits for it never returns.
@@ -481,6 +481,10 @@ func (c *classifyDiffer) worktree(commit string) (end func(), err error) {
 	}
 	end = func() { remove(c.w); _ = tmp.end() }
 	if out := c.r.Proj.Git(nil, "-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", at, commit); out.Err != nil || out.Exit != 0 {
+		// Git that ended by itself, with no worktree of ours here, has taken away what it made: an entry of this name is another run's, and
+		// is not asked for. A hook that failed leaves the worktree whole, and git that was killed may leave any part of it.
+		_, err := c.w.FS.Lstat(at + "/.git")
+		done.Store(out.Err == nil && out.Exit <= 128 && base.NothingThere(err))
 		end()
 		return nil, classifyStopf("base-root", "a worktree of %s could not be made%s", commit, distSaid(out))
 	}
@@ -602,7 +606,7 @@ func (c *classifyDiffer) inside(word string) string {
 }
 
 // others names what else can move a derivation: files changed in the project that are not this pull's, and
-// worktrees an earlier run left behind.
+// worktrees of other comparisons whose process does not run here.
 func (c *classifyDiffer) others() error {
 	out := c.r.Proj.Git(nil, "status", "--porcelain", "-z", "--no-renames")
 	if out.Err != nil || out.Exit != 0 {
@@ -640,7 +644,8 @@ func (c *classifyDiffer) others() error {
 		if _, alive := c.w.Alive(pid); err != nil || alive || pid == c.w.Pid {
 			continue
 		}
-		c.note("worktree", at, "a worktree an earlier comparison left when it was killed; `git worktree remove --force --force -- %s` clears it", nextQuote(at))
+		// A process number says nothing about another container, so no command to take it away is given: it would take a live one's.
+		c.note("worktree", at, "a worktree of another comparison, which is running in another container or was killed. Leave it: nothing here depends on it.")
 	}
 	return nil
 }

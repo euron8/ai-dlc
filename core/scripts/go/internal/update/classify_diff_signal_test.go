@@ -159,7 +159,7 @@ func TestClassifyDifferentialSignalAtRemove(t *testing.T) {
 			if hangs {
 				t.Fatal("the program never ends: its exit function waits for the stopped comparison")
 			}
-			if name := filepath.Base(at); !strings.HasPrefix(name, "ai-dlc-classify.") {
+			if name := filepath.Base(at); !strings.HasPrefix(name, "ai-dlc-classify.") || name != filepath.Base(filepath.Dir(at)) { // git's own directory has it, too
 				t.Errorf("the worktree is called %q, as another process's may be", name)
 			}
 			if exit != 143 {
