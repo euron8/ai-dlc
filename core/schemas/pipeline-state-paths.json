@@ -105,6 +105,10 @@
     {
       "pattern": ".claude/worktrees/",
       "reason": "Claude Code agent worktrees (EnterWorktree / Agent isolation). Each is a full linked checkout of the consumer, created and deleted by the harness rather than by AI/DLC machinery, so no producer under core/ constructs it and the population grammar cannot derive it. Unignored, every one lists as untracked in `git status`, and a broad `git add` stages a nested repository as an embedded gitlink."
+    },
+    {
+      "pattern": "*.ai-dlc-tmp[-0-9]*",
+      "reason": "Names the Go programs make beside another for a moment and take away again: the temporary file a write goes through (.<name>.ai-dlc-tmp<digits>), a lock's directory until it is whole (<lock>.ai-dlc-tmp-new.<digits>), one that is released or whose holder is dead while it is cleared (<lock>.ai-dlc-tmp-gone.<pid>, <lock>.ai-dlc-tmp-dead.<pid>). A program that is ended meanwhile leaves one behind. The pattern has no directory because such a file stands beside any file the programs write, so it applies in every directory of the project, the state directory included."
     }
   ],
   "paths": [

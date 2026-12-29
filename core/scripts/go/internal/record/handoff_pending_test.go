@@ -255,7 +255,7 @@ func TestHandoffStamp(t *testing.T) {
 		// nothing is left beside the stamp
 		names, _ := os.ReadDir(record.OutputDir(w))
 		for _, n := range names {
-			if strings.Contains(n.Name(), ".tmp") {
+			if base.IsTempName(n.Name()) {
 				t.Errorf("a temporary file was left: %s", n.Name())
 			}
 		}

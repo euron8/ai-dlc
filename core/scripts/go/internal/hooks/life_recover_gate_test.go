@@ -437,11 +437,12 @@ func TestLifeGateSliceIsTheStep(t *testing.T) {
 func TestLifeGateSweepsBegunCredits(t *testing.T) {
 	x := tGateNew(t)
 	x.fire(nil)
-	x.put(x.state("."+lifeCreditPrefix+".snap.1.1-2.tmp77"), "1 ")
+	x.put(x.state("."+lifeCreditPrefix+".snap.1.1-2"+base.TempMark+"77"), "1 ")
+	x.put(x.state("."+lifeCreditPrefix+".snap.1.3-4.tmp77"), "1 ") // the name that programs up to 0.1488.0 made
 	x.put(x.state(lifeCreditPrefix+"s"), "")
 	x.read(x.snap, 1, 12)
 	x.read(x.step, 1, 9)
-	x.want("swept", !x.has("."+lifeCreditPrefix+".snap.1.1-2.tmp77") && x.has(lifeCreditPrefix+"s"))
+	x.want("swept", !x.has("."+lifeCreditPrefix+".snap.1.3-4.tmp77") && !x.has("."+lifeCreditPrefix+".snap.1.1-2"+base.TempMark+"77") && x.has(lifeCreditPrefix+"s"))
 }
 
 // tUpdater is the transcript of a session that runs an update.

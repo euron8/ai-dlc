@@ -155,7 +155,7 @@ func stopAt(n int, seen *int) func(op, at string) error {
 			return nil
 		}
 		if *seen == n && op == "write" {
-			_ = os.WriteFile(filepath.Join(filepath.Dir(at), "."+filepath.Base(at)+".tmp1"), []byte("pa"), 0o600)
+			_ = os.WriteFile(filepath.Join(filepath.Dir(at), "."+filepath.Base(at)+base.TempMark+"1"), []byte("pa"), 0o600)
 		}
 		return errStopped
 	}
@@ -347,7 +347,7 @@ func TestApplyGoRepairStates(t *testing.T) {
 	k := newGoKit(t)
 	old, next := []string{k.old}, []string{k.next}
 	cut := []string{k.old, "launch", "-"}
-	half := []string{k.next, "launch", "-", ".launch.tmp1", "pa"}
+	half := []string{k.next, "launch", "-", ".launch" + base.TempMark + "1", "pa"}
 	edited := []string{k.old, "a/f.go", "mine"}
 	extra := []string{k.old, "a/mine.go", "mine", "launch", "-"}
 	other := []string{k.later}

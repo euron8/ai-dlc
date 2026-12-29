@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -35,9 +37,8 @@ import (
 // function (such as waitStateDir), or to the bare name "_bmad-output" where that is handed on as a value; a name
 // that a program changes, as CloseAnchorsArchiveName does; and a second name in one expression, or one after words.
 //
-// Not judged are two names that package base makes beside another and removes again: the temporary file of
-// World.FS.WriteFile (".<name>.tmp<digits>") and those of a dead holder's lock while it is broken
-// ("<lock>.dead.<pid>", "<lock>.break").
+// Names that package base makes beside another and takes away again are judged by TestStateListHasTheTemporaryNames, but
+// for the file "<lock>.break", which is there while a dead holder's lock is broken: no pattern of the list covers it yet.
 
 const (
 	statelistModule = "ai-dlc/"
@@ -726,6 +727,78 @@ func TestStateListIsWhatIsBuilt(t *testing.T) {
 				t.Errorf("%s: %d %s, lines %v, %d in the table: look at the names made there, list a new one, then correct the count", f, len(c.got[f]), c.what, c.got[f], c.want[f])
 			}
 		}
+	}
+}
+
+// The names that package base makes for a moment, anywhere in a project, are kept out of git by one pattern of the list:
+// base's own, and git reads it as base does. (A git that ignores letter case also takes the mark in other letters.)
+func TestStateListHasTheTemporaryNames(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), "core", "schemas", "pipeline-state-paths.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := record.StatefileSchemaParse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marked []string
+	for _, e := range list.Entries {
+		if strings.Contains(e.Ignore, base.TempMark) {
+			marked = append(marked, e.Ignore)
+			if e.Inside {
+				t.Errorf("%s is for the state directory alone, and such a file is left beside any file", e.Ignore)
+			}
+		}
+	}
+	if len(marked) != 1 || marked[0] != base.TempIgnore {
+		t.Fatalf("the list has %q for the temporary names of package base, want %q once", marked, base.TempIgnore)
+	}
+
+	w, _ := basetest.World(t)
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		out := base.Git(w, dir, args...)
+		if out.Err != nil || out.Exit != 0 {
+			t.Fatalf("git %q: %v %s", args, out.Err, out.Stderr)
+		}
+		return string(out.Stdout)
+	}
+	git("init", "-q")
+	names, temp := []string{}, 0
+	for _, at := range []string{"", "docs/", record.OutputName + "/", record.OutputName + "/planning-artifacts/"} {
+		for _, n := range []string{".a.md.ai-dlc-tmp42", "x.lock.ai-dlc-tmp-dead.7/pid", ".ai-dlc-tmpl.md", ".notes.tmp2.md", ".plan.tmp1",
+			"ai-dlc-tmp42", "yarn.lock.break", "x.lock.dead.letter", ".a.md.ai-dlc-tmp", "a.md"} {
+			names = append(names, at+n)
+		}
+	}
+	names = append(names, record.OutputName+"/.audit-accepted-exceptions")
+	var want []string
+	for _, n := range names {
+		p := filepath.Join(dir, filepath.FromSlash(n))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(strings.Split(n, "/"), base.IsTempName) {
+			temp++
+		} else {
+			want = append(want, n)
+		}
+	}
+	if temp != 8 {
+		t.Fatalf("%d of the names are temporary ones, want 8", temp)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "exclude"), []byte(base.TempIgnore+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	got := strings.Split(strings.TrimSuffix(git("ls-files", "-z"), "\x00"), "\x00")
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("git add -A took %q, want %q", got, want)
 	}
 }
 

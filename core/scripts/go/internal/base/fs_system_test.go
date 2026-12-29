@@ -269,7 +269,7 @@ func TestFSWriteUnderTheRoot(t *testing.T) {
 		os.Remove(name)
 		t.Skip("this process may write under the file system's root")
 	}
-	if !strings.Contains(err.Error(), "/."+name[1:]+".tmp") {
+	if !strings.Contains(err.Error(), "/."+name[1:]+TempMark) {
 		t.Errorf("the temporary file was not asked for beside the file: %v", err)
 	}
 }
