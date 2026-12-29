@@ -194,6 +194,7 @@ func TestReaderGone(t *testing.T) {
 
 // The World is stopped before the write returns: what the verb does next finds it stopped.
 func TestReaderGoneStopsBeforeTheWriteReturns(t *testing.T) {
+	printTimer(t) // the write that fails sets one, for the World is stopped then: it never fires
 	r, f, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

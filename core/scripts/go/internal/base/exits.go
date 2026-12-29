@@ -41,6 +41,8 @@ type Exits struct {
 	sideLock  func(l LockSpec) (func(), error)
 	held      *lockSet                       // the lock directories this process holds, through either World
 	end       func(signum int, groups []int) // ends the process as a signal of that number does; nil: nothing does
+	deaf      []any                          // the standard streams on which a print was given up after a signal
+	came      chan struct{}                  // closed when a signal comes; nil until a print asks for it
 
 	runMu sync.Mutex   // held for the whole of Run: a second caller returns only when the first is done
 	crit  sync.RWMutex // read-held across a step that must not be split from its noting (a lock's mkdir)
@@ -263,6 +265,30 @@ func (e *Exits) stopped() bool {
 	return e.signalled
 }
 
+// cameToPrint is asked by a print. came is closed once a signal has come; ending says that one has, or that an exit
+// function runs.
+func (e *Exits) cameToPrint() (came <-chan struct{}, ending bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.came == nil {
+		e.came = make(chan struct{})
+		if e.signalled {
+			close(e.came)
+		}
+	}
+	return e.came, e.signalled || e.undoing
+}
+
+// unread says whether a print on the stream was given up; with now it is from here on.
+func (e *Exits) unread(stream any, now bool) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if now {
+		e.deaf = append(e.deaf, stream)
+	}
+	return slices.Contains(e.deaf, stream)
+}
+
 // stop marks that a signal came and returns the groups of the verb's commands running now. first is false
 // when one came before.
 func (e *Exits) stop() (groups []int, first bool) {
@@ -272,6 +298,9 @@ func (e *Exits) stop() (groups []int, first bool) {
 		return nil, false
 	}
 	e.signalled = true
+	if e.came != nil {
+		close(e.came)
+	}
 	return slices.Clone(e.running), true
 }
 

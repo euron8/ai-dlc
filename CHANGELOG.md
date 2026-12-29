@@ -19,6 +19,14 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1492.0] - 2026-12-28
+
+### A stopped `retro land` still says which file it did not put back, and a stopped program ends when nobody reads its output (BL-1545, BL-1546)
+
+- `retro land` sets aside the files that a hook writes and puts them back after the checkout. When it could not put one back, one line says so and names the saved copy. A signal (Ctrl-C, TERM) at the moment of that print could lose the line; it is now said in that case too. In a rare case it is said twice.
+- A program that was sent a signal could wait for ever, and take no further signal, when its output was a full pipe that nobody read. It now gives up on an output that nobody has read for 2 seconds, and then ends; standard output and standard error each have that time, and a print that was waiting when the signal came adds its own. This holds for every AI/DLC program. A command that a program lets finish after a signal, such as a test suite under way, is still waited for.
+- After a signal, or once the reader of one of the two outputs has gone, a reader that takes longer than those 2 seconds loses the rest of the output. Otherwise nothing changes: a print waits for its reader.
+
 ## [0.1491.0] - 2026-12-28
 
 ### Going to a worktree under `.claude` by its full path no longer reaches a protected file there (BL-1536)

@@ -245,7 +245,53 @@ type outStream struct {
 	e    *Exits
 }
 
+// Once a signal has come nobody may be left to read, and a further signal is not looked at while the exit functions
+// run: from then on a print waits for its reader for termGrace at most. One that waits already when the signal comes
+// is given up too, for an exit function may wait for what the verb holds at that print. After a print that was given
+// up the stream's later ones are not made, unless it is one that the verb began before the signal: the exit
+// functions may not have spoken then. Before a signal a print waits for as long as its reader takes.
 func (o outStream) Write(p []byte) (int, error) {
+	came, ending := o.e.cameToPrint()
+	if ending && o.e.unread(o.file, false) {
+		return 0, errUnread
+	}
+	type answer struct {
+		n   int
+		err error
+	}
+	text, done := append([]byte{}, p...), make(chan answer, 1)
+	go func() {
+		n, err := o.write(text)
+		done <- answer{n, err}
+	}()
+	select {
+	case a := <-done:
+		return a.n, a.err
+	case <-came:
+	}
+	select {
+	case a := <-done:
+		return a.n, a.err
+	case <-printAfter(termGrace()):
+		select {
+		case a := <-done: // made after all
+			return a.n, a.err
+		default:
+		}
+		if ending {
+			o.e.unread(o.file, true)
+		}
+		return 0, errUnread
+	}
+}
+
+// errUnread is the answer of a print that was given up after a signal.
+var errUnread = errors.New("a signal came and nobody reads the output")
+
+// printAfter is the timer of a print after a signal. A test sets it.
+var printAfter = time.After
+
+func (o outStream) write(p []byte) (int, error) {
 	n, err := o.file.Write(p)
 	if errors.Is(err, syscall.EPIPE) {
 		o.e.endAs(int(syscall.SIGPIPE))
