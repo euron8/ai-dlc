@@ -3,6 +3,8 @@ package round
 import (
 	"strings"
 	"time"
+
+	"ai-dlc/internal/base"
 )
 
 // waitProgressMarkTail ends the name of a join's mark: the join's key, then this.
@@ -12,8 +14,8 @@ const waitProgressMarkTail = ".progress"
 // under it is: git's own files, a wait's counters, and a wait's
 // lease with the temporary file it is written through (FS.WriteFile). They change while nobody works.
 func waitProgressSkipped(name string) bool {
-	return name == ".git" || name == waitBeatsName || name == waitProgressLease ||
-		waitHasPrefix(name, "."+waitProgressLease+".tmp")
+	leaf, _ := base.TempFileOf(name)
+	return name == ".git" || name == waitBeatsName || name == waitProgressLease || leaf == waitProgressLease
 }
 
 // waitProgressLast is the last name of a path, slashes at its end aside.

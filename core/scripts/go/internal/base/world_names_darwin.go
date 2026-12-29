@@ -133,3 +133,7 @@ func isChild(pid int) bool {
 	_, _, e := syscall.Syscall6(syscall.SYS_WAITID, byPid, uintptr(pid), uintptr(unsafe.Pointer(&info[0])), noHang|exited|noWait, 0, 0)
 	return e == 0
 }
+
+// renameNewCall is renameatx_np with RENAME_EXCL: its number, which package syscall does not have, the working
+// directory for a descriptor, and the flag.
+func renameNewCall() (call, cwd, flag uintptr) { return 488, ^uintptr(1), 4 }

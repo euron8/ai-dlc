@@ -140,13 +140,13 @@ func TestWaitProgressSample(t *testing.T) {
 		{"git's files", "tree/.git/index", []string{"tree"}, ""},
 		{"a worktree's own counters", "tree/out/.wait-beats/12", []string{"tree"}, ""},
 		{"a worktree's own lease", "tree/out/.beat-inflight", []string{"tree"}, ""},
-		{"a worktree's own lease being written", "tree/out/..beat-inflight.tmp123", []string{"tree"}, ""},
+		{"a worktree's own lease being written", "tree/out/..beat-inflight.ai-dlc-tmp123", []string{"tree"}, ""},
 		{"behind a link", "outside/new.txt", []string{"tree"}, ""},
 		{"watched through a link", "outside/new.txt", []string{"tree/link"}, ""},
 		{"nothing there", "", []string{"none"}, ""},
 	} {
 		w, _ := basetest.World(t)
-		for _, f := range []string{"tree/a/b/c.txt", "other/log.txt", "other/x.txt", "tree/.git/index", "tree/out/.wait-beats/12", "tree/out/.beat-inflight", "tree/out/..beat-inflight.tmp123", "outside/new.txt"} {
+		for _, f := range []string{"tree/a/b/c.txt", "other/log.txt", "other/x.txt", "tree/.git/index", "tree/out/.wait-beats/12", "tree/out/.beat-inflight", "tree/out/..beat-inflight.ai-dlc-tmp123", "outside/new.txt"} {
 			waitLeaseTestPut(t, w.Root+"/"+f, "x")
 			at := before
 			if f == tc.file {

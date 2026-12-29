@@ -48,7 +48,7 @@ func TestHistoryPathsAndAppend(t *testing.T) {
 		}
 		names, _ := os.ReadDir(out)
 		for _, n := range names {
-			if strings.HasSuffix(n.Name(), ".lock") || strings.HasSuffix(n.Name(), ".break") || strings.Contains(n.Name(), ".tmp") {
+			if strings.HasSuffix(n.Name(), ".lock") || strings.HasSuffix(n.Name(), ".break") || base.IsTempName(n.Name()) {
 				t.Errorf("left behind: %s", n.Name())
 			}
 		}

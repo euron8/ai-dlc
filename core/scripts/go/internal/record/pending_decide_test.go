@@ -3,6 +3,8 @@ package record
 import (
 	"testing"
 	"time"
+
+	"ai-dlc/internal/base"
 )
 
 func TestPendingName(t *testing.T) {
@@ -16,7 +18,7 @@ func TestPendingName(t *testing.T) {
 	}
 	for name, want := range map[string]bool{
 		"s.t2.recover": true, "s.t2.advisor": true, "s.t.recover": false, "s.t.advisor": false,
-		"s2.t2.recover": false, ".s.t2.recover.tmp1": false,
+		"s2.t2.recover": false, ".s.t2.recover" + base.TempMark + "1": false,
 	} {
 		if pendingOther(name, "s", "t") != want {
 			t.Errorf("%s: want %v", name, want)

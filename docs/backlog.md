@@ -7338,10 +7338,21 @@ Goal, one done condition: a check fails when the programs build a state file tha
 
 1. BUILT. Derive the set from the Go that builds the paths, and compare it with the schema both ways.
 2. BUILT. The rules of the fields: a transient entry has an ignore pattern under the root and a durable one has none, and a pattern outside the root stands only in its own field.
-3. OPEN. The schema's text names the check that then exists.
-4. OPEN. Names that package `base` makes beside another and removes again are covered by no entry: `.<name>.tmp<digits>`, which `World.FS.WriteFile` makes beside each file it writes, and `<lock>.dead.<pid>` and `<lock>.break`, made while a dead holder's lock is broken. A program ended at that moment leaves one that git does not ignore.
+3. OPEN. The schema's text names the check that then exists. The description of `out_of_root` is reworded with it: it says that these paths are outside the root and made by the harness, and that every pattern under the root is refused. The field now also takes a pattern for a name at any depth, the state directory included.
+4. BUILT. Names that package `base` makes beside another and removes again were covered by no entry: the temporary file that `World.FS.WriteFile` makes beside each file it writes, and the directory of a dead holder's lock while it is cleared. A program ended at that moment left one that git did not ignore, and the handoff's commit takes in the whole work tree.
+5. OPEN. The third such name, the file `<lock>.break`: the schema gets the `out_of_root` pattern `_bmad-output/**/*.lock.break`. Condition: a release that has the rule for it (built with item 4) is the oldest one a project's installed Go programs can be, when this row reaches it. The programs of 0.1488.0 and older refuse a schema with that row as malformed, and the retro's commit then stops with HARD_BLOCK (shown by a run).
 
 **PARTIAL (v0.1488.0).** Batch 286. Items 1 and 2: `TestStateListIsWhatIsBuilt` in `core/scripts/go/internal/jointest/statelist_test.go` reads the names from the Go source and compares them with the schema both ways; a name built where the scan cannot read it stands in a table there with the file that holds it, and the forms the scan cannot read are said at its head. The field rules were held by `record.StatefileSchemaParse` already; the test adds that an ignore pattern is for its entry's own name. Six locks, `pipeline-history` and `audit-anchors-archive.md` were missing from the schema and are added. Item 3 waits for the end of the shell update engine.
+
+**PARTIAL (v0.1494.0).** Batch 286. Item 4: the two names are now `.<name>.ai-dlc-tmp<digits>` and `<lock>.ai-dlc-tmp-dead.<pid>`, and the schema has one pattern for both, `*.ai-dlc-tmp[-0-9]*`, for every directory of the project. `TestStateListHasTheTemporaryNames` holds the pattern equal to the one package `base` states, and git's reading of it equal to `base`'s own. `<lock>.break` keeps its name, because breakers of two releases must take turns on one file (BL-1544). `out_of_root` now takes a pattern under the state directory in one form, `<root>/**/*<ending>`, which no row of `paths` can spell; an ending that a declared name has, a ledger's included, is refused.
+
+Limits of item 4:
+
+- A file left under an older release's name (`.<name>.tmp<digits>`, `<lock>.dead.<pid>`) is not ignored. Nothing sweeps it, but for the recovery's own credits (`.recover-credit`).
+- The longest name of a file that `WriteFile` can write is 7 bytes shorter.
+- A wait that watches a directory passes over the temporary file of a lease only under the name of its own release: while programs older and newer than this release run together, the other's file, written while the wait watches, counts as work.
+- A project has the pattern once `scripts/ai-dlc/go/ai-dlc-update sync ignore` has run.
+- The rule for `out_of_root` does not see another spelling that reaches the state directory, such as `**/_bmad-output/x`.
 
 Step: n/a
 
@@ -7393,5 +7404,64 @@ Work list:
 Step: n/a
 
 Provenance: batch 286, cluster CLOSERS; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1544 — breaking a dead holder's lock can end with two holders, or with a lock that nobody holds
+
+**PARTIAL (v0.1494.0).** Batch 286, cluster LOCKBREAK. Items 1 and 2 are built. Items 3 and 4 are open: a program of an older release can still become a second holder, and a lock can still stay for a process that does not hold it where the file system fails or refuses a look.
+
+Filed 2026-12-28 (batch 286), found while BL-1540 item 4 was built. DEFECT, OPEN. Owner: `core/scripts/go/internal/base/world_os.go` (`breakLock`).
+
+Goal, one done condition: a dead holder's lock that is broken never ends with two holders, or with a lock whose holder has released it.
+
+A breaker looks at the holder a second time, renames the lock's directory away, and reads what it renamed. If that is not the dead holder's, it puts the directory back, unless the name was taken meanwhile. Breakers of the Go programs take turns on the file `<lock>.break`. A live holder's directory was renamed away, or its lock taken, in three ways:
+
+- Go programs alone: a program makes the lock's directory and is held up, for more than 10 seconds, before it writes its pid (`lockNoPidGrace`; a process that is suspended, a machine that sleeps). It counts as gone, and goes on between a breaker's second look and its rename.
+- A program that breaks the same lock without taking its turn on `<lock>.break`: it can break the dead lock and take it at that moment, with no 10 seconds. None is known today. The shell files outside the fixtures make three locks, `driver.lock` (`pull.sh`), `ai-dlc-dist.lock` (`dist-clone.sh`) and the build's `.building` file (`launch`), and no Go program takes any of these names. The programs of older releases that a project can have installed were not checked.
+- Go programs alone, and no change to see: a program is held up in the same place, before its pid, and goes on only after a breaker has taken the lock away and made it anew. It then writes its pid over the breaker's, and both hold the lock. Nothing is put back, and no third program is needed. Forced through the pause between the directory and its pid (`lockMadePause`): both take it, and the lock names the one that was held up.
+
+What was seen of the first two, each forced on 0.1488.0 through `lockBreakPause` and `lockTookPause`, with no sleep and no clock; in the first of the two columns the test itself stood in for such a program. "Meanwhile" is what happens while the live holder's lock is renamed away:
+
+| Meanwhile | A breaker that does not take its turn | A holder held up before its pid |
+|---|---|---|
+| nothing | put back, one holder | put back, one holder |
+| a third program takes the free name | TWO HOLDERS | TWO HOLDERS |
+| the live holder releases | the released lock is put back, and names a running process | the same |
+
+A lock put back so stays until that process ends.
+
+A fourth way was forced while this was built: a program's lock is removed by hand and taken by a second program. The first one's release removed the directory by its name, the second one's lock, and a third took it: two holders.
+
+Work list:
+
+1. BUILT. A design under which no live holder's lock is ever renamed away, or one that is can always be given back; and no program takes a lock for its own whose directory another made.
+2. BUILT. The cells above, the third way and the fourth as test rows, forced through the pauses (`lock_break_test.go`); for the breaker that does not take its turn, only the first cell (Limits).
+3. OPEN. A program of an older release that is held up between its mkdir and its pid, and goes on after another took the lock, still writes its pid over the other's, and both hold it. It writes by path, in code that is already installed, so no change here can stop it. It ends when no program of an older release runs any more. The other way round is closed: a program of this release that is held up, while it takes a lock or releases it, leaves an older one nothing to judge, but for the refused rename named below. A release of an older program that is held up between its files and its directory, and goes on at the wrong moment, can still lead a breaker to rename away a lock taken since: an older breaker always, one of this release only when `pid` went before `start` (seen in a forced run). In this second case the breaker gives the lock back while its name is free. If its holder has released it meanwhile, the lock then names a process that does not hold it, until that process ends. If another has taken the name, or the volume refuses to give it back, the directory is deleted and its holder is not told: that holder and the next to take the lock both hold it. The same follows where the volume did the breaker's first rename and answered with an error, but the directory stays under `<lock>.ai-dlc-tmp-dead.<pid>`. Both cases end when no program of an older release runs any more.
+4. OPEN. A lock can still stay under its name for a process that does not hold it, until that process ends, in two cases. After a rename's error the program looks whether the name is its own directory: where that look fails too, a take is refused a lock that it has, and a release leaves its own. Where a network volume answers the look from an old copy, a take is refused in the same way, and a release whose rename was done can remove a lock taken since. And a release that is not allowed to read its own pid file any more, as when a directory above it is closed to the process or a system rule denies the read, takes the lock for another user's and leaves it. Neither was seen; both follow from reading the code.
+
+What was built:
+
+- A lock is made whole before it has its name: its directory is `<lock>.ai-dlc-tmp-new.<digits>` until the pid and the start are in it, and is then renamed to `<lock>`, only while nothing has that name. A program of this release leaves no lock without a pid under its name, on the way in or out, so a breaker of an older release has none of theirs to judge. One exception is named below.
+- The rename is the system's own that never replaces: `renameatx_np` on macOS, `renameat2` on Linux. Where the volume or the system refuses it, a plain rename does it, which refuses every name but an empty directory's. The Linux side was compiled and not run: no Linux machine was at hand. A test for Linux alone compares the call's number with package `syscall`'s own, where that has one.
+- A lock left with no pid is broken with an rmdir, which fails once a pid is in it. A holder of an older release that goes on at that moment keeps its lock.
+- A release takes the lock's name away first, by a rename to `<lock>.ai-dlc-tmp-gone.<pid>`, and removes the files after. Before, the files went one by one under the lock's name, and a release that was held up there left a lock without a pid: the first two ways again, from the other end. Where that rename is refused, the files still go under the lock's name.
+- A release leaves a lock that does not name its own process. A lock that is removed by hand and taken by another between that look and the rename is still lost.
+- A rename that fails is not believed at once, since a network volume can do one and still answer with an error. A take that finds its own directory under the lock's name has the lock. A release removes nothing under the lock's name when its own directory is no longer there. Forced by a stand-in for the system's call, not on such a volume.
+- A release that cannot read its own pid file any more, because the process can open no file or the disk fails, still gives the lock's name up. Its directory can stay under the temporary name. One that is not allowed to read the file leaves the lock: most likely another user's program made it (item 4).
+- The pid can be read by every user, whatever the umask of the process that took the lock, on a volume that lets a mode be set.
+
+What changed for a caller: a program held up for more than 10 seconds while it takes a lock used to go on as its holder. It now holds nothing until the lock has its name, and is refused when another took it meanwhile. A caller that waits looks again until its time is up. Six do not wait, and answer as they do for any lock that is held: `session admit` (looks again in its own loop), a step of a pull (`REFUSED apply-running`), `self-update push` (undecided), the mutation check (cannot be held for this run alone), gate 3 of a story (`GATE3-QUEUED`), and the lead's window record (`W1`, run it again).
+
+Limits:
+
+- A breaker that does not take its turn on `<lock>.break` can still bring about the first column of the table. None is known. In this repository the shell files outside the fixtures make the three locks named above, and no Go program takes any of these names. In the trees of 0.1389.0, 0.1474.0 and 0.1488.0 no shell or Python file outside the old tests names `driver.go.lock`, `ledger-rotate.lock` or `owed.lock` (`driver.lock`, the control, is in one file of each). Other releases, other lock names in those three, and names put together from pieces were not checked.
+- A program that is killed while it fills a lock leaves `<lock>.ai-dlc-tmp-new.<digits>` behind, beside the lock it was taking, and one that is killed while it releases a lock leaves `<lock>.ai-dlc-tmp-gone.<pid>`. That is in the state directory and the directories below it, in the git directory (the update's, the rotations' and the pushes' locks), in `TMPDIR` (the mutation check), and in the directories where `session admit`, the kept agent copies, the laid releases and the lead's release home have theirs. Nothing removes it. It never blocks a later take: each take fills a directory of its own (`TestLockLeftBehindIsTaken`), and a release clears its own name first. In a project git ignores it by the pattern of BL-1540.
+- On a volume or a system without the rename that never replaces, a lock can still be taken from a program of an older release that is between its mkdir and its pid at that moment.
+- The temporary name is longer than the lock's: a lock whose name has more than about 229 bytes, which a plain mkdir would make, is refused. Only a lock named after a file can come near that.
+
+Step: n/a
+
+Provenance: batch 286, cluster TEMPNAMES; id allocated by lead ai-dlc-manager.
 
 verify: manual

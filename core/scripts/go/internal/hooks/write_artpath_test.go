@@ -390,7 +390,7 @@ func TestWriteArtpathLeftovers(t *testing.T) {
 	}
 	marks := ".git/ai-dlc-artifact-path-reported/"
 	writeArtpathPut(t, w, marks+".work-77-1-1/path", "x\n")
-	writeArtpathPut(t, w, marks+".work-78-1-1/.path.tmp1", "x\n")
+	writeArtpathPut(t, w, marks+".work-78-1-1/.path"+base.TempMark+"1", "x\n")
 	writeArtpathPut(t, w, marks+"5-5/other", "a marker with no path\n")
 	writeArtpathRun(t, w, "s312-x.md", nil)
 	left, _ := os.ReadDir(w.Root + "/" + marks)

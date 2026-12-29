@@ -5,12 +5,13 @@ import "time"
 type lockMove int
 
 const (
-	lockWait  lockMove = iota // a live holder, or one still writing its pid: look again later
+	lockWait  lockMove = iota // a live holder, or one of an older release still writing its pid: look again later
 	lockBreak                 // a holder that is gone: take its lock away (after the pid is read again)
 )
 
 // lockNoPidGrace is how old a lock directory with no readable pid must be before it counts as left behind.
-// A holder writes its pid right after its mkdir; a directory still without one after this long has no holder.
+// Only a program of an older release leaves one: it writes its pid right after its mkdir, and removes it before the
+// directory. One still there after this long counts as having no holder.
 const lockNoPidGrace = 10 * time.Second
 
 // lockAction decides what a waiter does about a lock it found taken. pid is 0 when the lock names no

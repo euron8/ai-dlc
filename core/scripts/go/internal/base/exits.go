@@ -45,7 +45,7 @@ type Exits struct {
 	came      chan struct{}                  // closed when a signal comes; nil until a print asks for it
 
 	runMu sync.Mutex   // held for the whole of Run: a second caller returns only when the first is done
-	crit  sync.RWMutex // read-held across a step that must not be split from its noting (a lock's mkdir)
+	crit  sync.RWMutex // read-held across a step that must not be split from its noting (a lock's making)
 }
 
 // The numbers of the two signals that awaited is about; only world_os.go may name them as the system does.

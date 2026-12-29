@@ -409,7 +409,7 @@ func TestWriteFileIsWholeOrAbsent(t *testing.T) {
 			}
 			names, _ := w.FS.ReadDir(w.Root)
 			for _, n := range names {
-				if strings.Contains(n, ".tmp") {
+				if base.IsTempName(n) {
 					t.Errorf("a temporary file was left: %s", n)
 				}
 			}

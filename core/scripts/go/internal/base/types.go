@@ -179,7 +179,7 @@ type FS interface {
 	SameFile(a, b string) (bool, error) // both names lead to one file, links followed; a missing one is an error
 }
 
-// LockSpec names a lock: mkdir Dir, inside it the file `pid` holding the holder's pid alone on one line and
+// LockSpec names a lock: the directory Dir, inside it the file `pid` holding the holder's pid alone on one line and
 // the file `start` holding the second its process started; a holder with no start file is judged on its pid
 // alone. A holder that is no longer alive is broken after re-reading its pid.
 type LockSpec struct {

@@ -19,6 +19,24 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1494.0] - 2026-12-28
+
+### Files that a stopped program leaves behind stay out of git (BL-1540, PARTIAL; BL-1544 filed)
+
+- A program that writes a file writes a temporary one beside it first. If it was ended at that moment, the temporary file stayed, git did not ignore it, and the handoff's commit took it in, wherever in the project it was. Such a file is now named `.<name>.ai-dlc-tmp<digits>`, and the project's ignore block has one pattern for it. The same holds for what is left of a dead program's lock while it is cleared (`<lock>.ai-dlc-tmp-dead.<pid>`).
+- After the update, the project's block of ignore patterns lacks that line, `*.ai-dlc-tmp[-0-9]*`, and the update lists a task for it: run `scripts/ai-dlc/go/ai-dlc-update sync ignore`, which adds it to `.gitignore`. Files with only a similar name are not ignored.
+- A file left behind by an older release keeps its old name (`.<name>.tmp<digits>`) and is not ignored: delete it by hand. The small file `<lock>.break`, there while a dead lock is cleared, is not ignored yet either.
+- The list of state files takes a pattern for a name at any depth of `_bmad-output/`, where its last part is not that of a listed name. No shipped line uses this yet.
+- Clearing a dead program's lock can, in a rare order of events, leave the lock with two holders. That is filed here as BL-1544, and built in part by the block beside this one.
+
+### Two programs no longer hold one lock after one of them stood still (BL-1544, PARTIAL)
+
+- A Go program that stood still for more than 10 seconds while it took a lock (a suspended process, a machine that sleeps) counted as gone. Another cleared its lock and took it, the first went on, and both worked under the lock: two steps of a pull in one project, or two writers of one record. A lock now gets its name only when it is whole, so the one that stood still finds the name taken and is refused, or waits, as for any lock that is held.
+- A program whose lock was removed by hand, and taken by another since, no longer removes the other's when it ends.
+- While a program of an older release still runs, it can still write itself into another's lock in this way, or, when it stands still while it releases a lock, lead another program to clear a lock taken since. This ends when none runs any more.
+- A program that is killed while it takes or releases a lock can leave a directory `<lock>.ai-dlc-tmp-new.<digits>` or `<lock>.ai-dlc-tmp-gone.<pid>`. It holds up nobody, git ignores it by the pattern above, and it can be deleted.
+- The note of 0.1493.0 below says that no other worktree is touched. One case is left out: a second comparison on the same project whose temporary directory has the same path, as two containers can have. Its worktree can lose the entry that git keeps for it, whether git lists it already or is still adding it. Git commands in that worktree then fail, and the comparison can be run again.
+
 ## [0.1493.0] - 2026-12-28
 
 ### Stopping the update's derivation comparison while it cleans up now ends it (BL-1547)

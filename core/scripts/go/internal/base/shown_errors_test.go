@@ -44,7 +44,7 @@ func shut(t *testing.T, dir string, mode os.FileMode) {
 	must(t, os.Chmod(dir, mode))
 }
 
-var tmpDigits = regexp.MustCompile(`\.tmp[0-9]+`)
+var tmpDigits = regexp.MustCompile(`\.ai-dlc-tmp[0-9]+`)
 
 // An error made in this package, and the answer about a declaration that is not read, quotes each file name in it
 // that holds a line end or a character that ends a line. It keeps a plain name as it is, and keeps the system's
@@ -93,13 +93,13 @@ func TestErrorsQuoteTheirPaths(t *testing.T) {
 			return err
 		}, func(p string, q func(string) string) string { return "open " + q(p+"/") + ": permission denied" }, fs.ErrPermission},
 		{"WriteFile, no directory", func(t *testing.T, f FS, p string) error { return f.WriteFile(p+"/x", nil, 0o644) },
-			func(p string, q func(string) string) string { return "open " + q(p+"/.x.tmpN") + ": " + gone }, fs.ErrNotExist},
+			func(p string, q func(string) string) string { return "open " + q(p+"/.x.ai-dlc-tmpN") + ": " + gone }, fs.ErrNotExist},
 		{"WriteFile, a directory at the name", func(t *testing.T, f FS, p string) error {
 			must(t, os.Mkdir(p, 0o755))
 			return f.WriteFile(p, nil, 0o644)
 		}, func(p string, q func(string) string) string {
 			dir, leaf := filepath.Split(p)
-			return "rename " + q(dir+"."+leaf+".tmpN") + " " + q(p) + ": file exists"
+			return "rename " + q(dir+"."+leaf+".ai-dlc-tmpN") + " " + q(p) + ": file exists"
 		}, nil},
 		{"Append", func(t *testing.T, f FS, p string) error { return f.Append(p+"/x", nil, 0o644) },
 			func(p string, q func(string) string) string { return "open " + q(p+"/x") + ": " + gone }, fs.ErrNotExist},
@@ -281,7 +281,7 @@ func TestErrorsQuoteTheirPaths(t *testing.T) {
 				if err == nil {
 					t.Fatal("no error")
 				}
-				if got, want := tmpDigits.ReplaceAllString(err.Error(), ".tmpN"), tmpDigits.ReplaceAllString(c.want(p, n.shown), ".tmpN"); got != want {
+				if got, want := tmpDigits.ReplaceAllString(err.Error(), ".ai-dlc-tmpN"), tmpDigits.ReplaceAllString(c.want(p, n.shown), ".ai-dlc-tmpN"); got != want {
 					t.Errorf("the text is\n%s\nwant\n%s", got, want)
 				}
 				if c.is != nil && !errors.Is(err, c.is) {
@@ -300,10 +300,12 @@ func TestLockFileErrorQuotesItsPath(t *testing.T) {
 		t.Skip("no directory is closed to this user")
 	}
 	dir := top + "/" + oddName
-	lockMadePause = func() { os.Chmod(dir, 0o500) }
-	defer func() { lockMadePause = func() {} }()
+	var made string // where the lock is filled; the last of the closings is after its mode is set
+	lockFillPause = func(at string) { made = at; os.Chmod(at, 0o500) }
+	defer func() { lockFillPause = func(string) {} }()
+	t.Cleanup(func() { os.Chmod(made, 0o755) })
 	_, err = OSLockExits(os.Getpid(), OSAlive, NewExits())(LockSpec{Dir: dir})
-	if want := "open " + strconv.Quote(dir+"/"+lockPidFile) + ": permission denied"; err == nil || err.Error() != want {
+	if want := "open " + strconv.Quote(made+"/"+lockStartFile) + ": permission denied"; err == nil || err.Error() != want || !strings.HasPrefix(made, dir+TempMark) {
 		t.Errorf("a lock whose files cannot be written: %v, want %s", err, want)
 	}
 }

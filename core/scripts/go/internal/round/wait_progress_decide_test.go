@@ -18,8 +18,8 @@ func TestWaitProgressUp(t *testing.T) {
 
 func TestWaitProgressSkipped(t *testing.T) {
 	for name, want := range map[string]bool{
-		".git": true, waitBeatsName: true, ".beat-inflight": true, "..beat-inflight.tmp123": true,
-		".gitignore": false, "git": false, ".wait-beat": false, "beat-inflight": false, ".beat-inflight.tmp123": false, "": false, record.OutputName: false,
+		".git": true, waitBeatsName: true, ".beat-inflight": true, "..beat-inflight.ai-dlc-tmp123": true, "..beat-inflight.ai-dlc-tmp": false,
+		".gitignore": false, "git": false, ".wait-beat": false, "beat-inflight": false, ".beat-inflight.ai-dlc-tmp123": false, "": false, record.OutputName: false,
 	} {
 		if waitProgressSkipped(name) != want {
 			t.Errorf("%q: %v", name, !want)

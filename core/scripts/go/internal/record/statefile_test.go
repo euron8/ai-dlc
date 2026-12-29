@@ -179,6 +179,65 @@ func TestStatefileSchemaParse(t *testing.T) {
 	}
 }
 
+// A pattern under the state directory stands in out_of_root in one form alone, beside each nearest one that is refused.
+func TestStatefileOutOfRootUnderTheRoot(t *testing.T) {
+	for _, c := range []struct{ pattern, want string }{ // want: words of the refusal; "" for none
+		{"outdir/**/*.lock.break", ""},
+		{"/outdir/**/*.lock.break", ""},
+		{"*.lock.break", ""},
+		{"outdir2/x", ""},
+		{"sub/outdir/x", ""},
+		{"outdir/x", "no name at any depth"},
+		{"/outdir/x", "no name at any depth"},
+		{"//outdir/x", "no name at any depth"},
+		{"outdir", "no name at any depth"},
+		{"outdir/", "no name at any depth"},
+		{"outdir/*.lock.break", "no name at any depth"},
+		{"outdir/**/x.lock.break", "no name at any depth"},
+		{"outdir/**/.x", "no name at any depth"},
+		{"outdir/**/*", "a dot and plain text"},
+		{"outdir/**/*.", "a dot and plain text"},
+		{"outdir/**/*lock", "a dot and plain text"},
+		{"outdir/**/*.lock/", "a dot and plain text"},
+		{"outdir/**/*.lock/x", "a dot and plain text"},
+		{"outdir/**/*.lock*", "a dot and plain text"},
+		{"outdir/**/*.loc?", "a dot and plain text"},
+		{"outdir/**/*.loc[k]", "a dot and plain text"},
+		{"outdir/**/*.loc\\\\k", "a dot and plain text"},
+		{"outdir/**/*.md", "the declared name b.md"}, // tracked
+		{"outdir/**/*.MD", "the declared name b.md"}, // on a disk that takes either case
+		{"outdir/**/*.a", "the declared name .a"},    // kept out of git already
+		{"outdir/**/*.amd", ""},
+		{"outdir/**/*.up", "the declared name B.UP"},                  // declared in upper case
+		{"outdir/**/*.rows.jsonl", "the declared name .x.rows.jsonl"}, // a ledger
+		{"outdir/**/*.srows.jsonl", ""},
+		{"outdir/**/*.md ", "a dot and plain text"}, // git drops the space
+		{"outdir/**/*.md\\t", "a dot and plain text"},
+		{"outdir/**/*.md\\n", "a dot and plain text"},
+		{"outdir/**/*.md\\r", "a dot and plain text"},
+		{"outdir/**/*.md\\u0000", "a dot and plain text"},
+		{"outdir/**/*.m\\u007fd", "a dot and plain text"},
+		{"outdir/**/*.m d", "a dot and plain text"},
+		{"outdir/**/*.\u00e9", ""},
+		{"outdir/**/*.m\u2003d", ""},              // git drops only the space of ASCII
+		{"outdir/**/*.m\xffd", "it is not UTF-8"}, // the whole list is refused
+	} {
+		text := strings.NewReplacer(`.claude/worktrees/`, c.pattern, `"name":"l"`, `"name":".x.rows.jsonl"`,
+			`"paths":[`, `"paths":[{"name":"B.UP","transient":false,"producer":"p","reason":"r"},`).Replace(statefileSchemaGood)
+		s, err := record.StatefileSchemaParse([]byte(text))
+		if c.want == "" {
+			if err != nil || len(s.Entries) != 4 || s.Entries[3].Inside || s.Entries[3].Ignore != c.pattern {
+				t.Errorf("%s: %v %+v", c.pattern, err, s.Entries)
+			}
+			continue
+		}
+		if !errors.Is(err, record.StatefileMalformed) || !strings.Contains(err.Error(), c.want) ||
+			!strings.Contains(err.Error(), "declare it in paths") && c.want != "it is not UTF-8" {
+			t.Errorf("%s: %v, want %q", c.pattern, err, c.want)
+		}
+	}
+}
+
 func TestStatefileSchemaRead(t *testing.T) {
 	statefileBoth(t, func(t *testing.T, w base.World) {
 		dir := "core/schemas"

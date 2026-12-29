@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"ai-dlc/internal/base"
 )
 
 // StatefileMalformed is wrapped by the error of a reader whose file is there, could be read, and does not say
@@ -111,13 +114,50 @@ func StatefileSchemaParse(data []byte) (StatefileSchema, error) {
 	if untracked == 0 {
 		return bad("it keeps no path out of git")
 	}
+	declared := maps.Clone(seen)
+	for _, e := range s.Entries {
+		for _, l := range e.Ledgers {
+			declared[l.Name] = true
+		}
+	}
 	for i, o := range raw.OutOfRoot {
-		if o.Pattern == "" || o.Reason == "" || strings.HasPrefix(o.Pattern, raw.Root+"/") {
-			return bad("out_of_root %d (%s): not a pattern outside %s/ with its reason", i+1, o.Pattern, raw.Root)
+		if o.Pattern == "" || o.Reason == "" {
+			return bad("out_of_root %d (%s): no pattern or no reason", i+1, o.Pattern)
+		}
+		if why := statefileUnderRoot(raw.Root, o.Pattern, declared); why != "" {
+			return bad("out_of_root %d (%s): it is under %s/, %s: declare it in paths", i+1, o.Pattern, raw.Root, why)
 		}
 		s.Entries = append(s.Entries, StatefileEntry{Path: o.Pattern, Ignore: o.Pattern, Reason: o.Reason})
 	}
 	return s, nil
+}
+
+// statefileUnderRoot says why an out_of_root pattern belongs in paths, or "". A pattern outside the state directory
+// does not, and neither does the one form under it that no entry of paths can spell, an entry being one name at the
+// top: "<root>/**/*<ending>", a name at any depth known only by how it ends. The ending begins with a dot and is
+// plain text, so it is neither every name nor one name, and no declared name has it, a ledger's included: what paths
+// classifies is never also ignored from here. A blank or a control character is not plain text: git drops a space at the
+// end of a line, and would read another pattern. A slash before the root changes nothing for git, and nothing here.
+// Not seen: another spelling that reaches the directory, such as "**/<root>/x" or a pattern character in the root.
+func statefileUnderRoot(root, pattern string, declared map[string]bool) string {
+	p := strings.TrimLeft(pattern, "/")
+	if p != root && !strings.HasPrefix(p, root+"/") {
+		return ""
+	}
+	ending, is := strings.CutPrefix(p, root+"/**/*")
+	if !is {
+		return "and it is no name at any depth known by its ending (" + root + "/**/*<ending>)"
+	}
+	if len(ending) < 2 || ending[0] != '.' || strings.ContainsAny(ending, "/*?[\\") ||
+		slices.ContainsFunc([]byte(ending), func(c byte) bool { return base.IsBlank(c) || base.IsCntrlC(c) }) {
+		return "and its ending is not a dot and plain text"
+	}
+	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		if strings.HasSuffix(base.LowerASCII(name), base.LowerASCII(ending)) { // a git may ignore letter case
+			return "and it takes in the declared name " + name
+		}
+	}
+	return ""
 }
 
 var statefileKeys = []string{"root", "block_begin", "block_end", "out_of_root", "pattern", "paths", "name", "transient",
