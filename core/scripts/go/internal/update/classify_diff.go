@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ai-dlc/internal/base"
@@ -22,7 +23,6 @@ const (
 	classifyDeriveLimit = 10 * time.Minute // everything a side runs
 	classifyOwedWait    = time.Minute
 	classifyLogUnnamed  = "reconcile-log-unnamed"
-	classifyBaseTree    = "/base" // the worktree's name in its temporary directory
 )
 
 // ClassifyJoin finds the project's records that name a file the pull changes: those of the current sprint and the
@@ -106,9 +106,10 @@ type classifyDiffer struct {
 	r        ClassifyRefs
 	o        ClassifyDiffOptions
 	join     ClassifyJoined
-	before   Proj       // the tree the pull started from
-	bw       base.World // stands in it
-	own      bool       // it is this comparison's own worktree
+	before   Proj          // the tree the pull started from
+	bw       base.World    // stands in it
+	own      bool          // it is this comparison's own worktree
+	tmp      *classifyTemp // what holds it, where it is
 	deadline time.Time
 	notes    []ClassifyDiffNote
 	ranges   map[string]string // fullRange
@@ -438,13 +439,42 @@ func (c *classifyDiffer) worktree(commit string) (end func(), err error) {
 	if err != nil {
 		return nil, classifyStopf("tmp", "no place for temporary files: %v", err)
 	}
-	at := tmp.dir + classifyBaseTree
-	var once sync.Once
+	at := tmp.dir + "/" + path.Base(tmp.dir) // git names its own directory for a worktree after this, and one of another process is hardly ever named so
+	var done atomic.Bool
+	var kept atomic.Value // where git keeps the worktree's own files
+	// Nothing is held over the command: after a signal the call that waits for it never returns.
 	remove := func(w base.World) {
-		once.Do(func() {
-			git := []string{"git", "worktree", "remove", "--force", "--force", at} // twice: also one git was still making
-			w.Run(base.Cmd{Dir: c.r.Proj.Root(), Argv: git, Unset: DistGitVars()})
-		})
+		if done.Load() {
+			return
+		}
+		if link, err := tmp.fsys.ReadFile(at + "/.git"); err == nil { // before git can be stopped with this file gone
+			if dir := classifyKeptAt(string(link), path.Base(at)); dir != "" {
+				// Git may give it from the worktree. A link in its place would lead to a directory of another name.
+				if dir, err = base.PhysicalPath(tmp.fsys, at, dir); err == nil && classifyKeptAt("gitdir: "+dir, path.Base(at)) != "" {
+					kept.Store(dir)
+				}
+			}
+		}
+		cmd := base.Cmd{Dir: c.r.Proj.Root(), Argv: []string{"git", "worktree", "remove", "--force", "--force", at}, Unset: DistGitVars()} // twice: also one git was still making
+		if out := w.Run(cmd); out.Err != nil || out.Exit != 0 {
+			// Git refuses a tree whose .git file it had removed when it was stopped, and takes a tree that is gone. The verb and the
+			// exit function delete one after the other: a directory that the other takes away meanwhile ends a deletion.
+			_ = tmp.do(func() error { return classifyRemoveAll(tmp.fsys, at) })
+			if out := w.Run(cmd); out.Err != nil || out.Exit != 0 {
+				// Stopped later still, git knows the worktree no more and leaves the rest of its files.
+				_ = tmp.do(func() error {
+					dir, _ := kept.Load().(string)
+					if dir == "" {
+						return nil
+					}
+					if _, err := tmp.fsys.Lstat(dir + "/gitdir"); !base.NothingThere(err) {
+						return err // with that file git still lists it
+					}
+					return classifyRemoveAll(tmp.fsys, dir)
+				})
+			}
+		}
+		done.Store(true)
 	}
 	if c.w.AtExit != nil {
 		c.w.AtExit(remove) // runs before the directory's own
@@ -460,8 +490,18 @@ func (c *classifyDiffer) worktree(commit string) (end func(), err error) {
 		return nil, err
 	}
 	c.stand(p)
-	c.own = true
+	c.own, c.tmp = true, tmp
 	return end, nil
+}
+
+// classifyKeptAt is the directory a worktree's .git file names, where it is one that git made for a worktree of that name; else "".
+func classifyKeptAt(link, name string) string {
+	dir, is := strings.CutPrefix(strings.TrimSuffix(link, "\n"), "gitdir: ")
+	more, ours := strings.CutPrefix(path.Base(dir), name) // git adds a number where the name was taken
+	if !is || !ours || strings.Trim(more, "0123456789") != "" || path.Base(path.Dir(dir)) != "worktrees" {
+		return ""
+	}
+	return dir
 }
 
 // control says how many of the files the pull changes differ between the two trees. None is no comparison, unless
@@ -589,7 +629,7 @@ func (c *classifyDiffer) others() error {
 	}
 	for _, line := range strings.Split(string(out.Stdout), "\n") {
 		at, is := strings.CutPrefix(line, "worktree ")
-		if !is || !strings.HasSuffix(at, classifyBaseTree) {
+		if !is {
 			continue
 		}
 		parts := strings.Split(path.Base(path.Dir(at)), ".")
@@ -812,9 +852,12 @@ func (c *classifyDiffer) layOne(f string) (why string) {
 	text, _, err := c.r.Proj.Read(f)
 	if err == nil {
 		at := c.before.Root() + "/" + f
-		if err = c.w.FS.Mkdir(path.Dir(at), 0o755); err == nil {
-			err = c.w.FS.WriteFile(at, text, info.Mode&0o777)
-		}
+		err = c.tmp.do(func() error { // both or neither: the exit function takes the tree away for good
+			if err := c.w.FS.Mkdir(path.Dir(at), 0o755); err != nil {
+				return err
+			}
+			return c.w.FS.WriteFile(at, text, info.Mode&0o777)
+		})
 	}
 	if err != nil {
 		return shown + " could not be copied"

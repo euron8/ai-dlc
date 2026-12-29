@@ -59404,3 +59404,33 @@ Provenance: batch 286, cluster LANDSAY, by ai-dlc-d5; id allocated by lead ai-dl
 
 verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run '^(TestPrintAfterASignalIsGivenUp|TestPrintThatWaitsInAnExitFunctionIsGivenUp|TestPrintUnderALockIsGivenUp|TestPrintWaitsForItsReader)$' ./internal/base | grep -c '^--- PASS: Test')"; [ "$n" = 4 ] || exit 3
 **LANDED (v0.1492.0).** Batch 286, cluster LANDSAY.
+## BL-1547 — a signal while the update's derivation comparison removes its worktree leaves the program hanging
+
+Filed 2026-12-28 (batch 286), found by a reviewer reading the code. DEFECT. Owner: `core/scripts/go/internal/update/classify_diff.go`.
+
+Goal, one done condition: a signal at any point of the comparison's clean-up ends the program and leaves no worktree entry behind.
+
+`ai-dlc-update differential derivation` checks the project's old commit out into a temporary worktree and removes it on its way out. The removal ran inside a `sync.Once`. After a signal the call that waits for a command never returns, so the `Once` was never done, and the exit function waited for it for ever.
+
+Baseline, by run on 0.1492.0 with the built program and a git that stops in `worktree remove`: TERM, then INT, HUP and QUIT at least three seconds apart, and the program still ran; KILL ended it, and the worktree's entry and the temporary directory stayed. No such case is on record from a project.
+
+Work list:
+
+1. BUILT. Nothing is held over the command: a flag is set once the removal is done, as `tempRoot` in `push/suite.go` does.
+2. BUILT. Git refuses to remove a worktree whose `.git` file it had already removed when it was stopped. What is left of the tree is then deleted and git is asked once more. The verb and the exit function make these deletions one after the other, under the temporary directory's own lock, which is held over no command.
+3. BUILT. Git stopped later still, after the `gitdir` file of its own directory `.git/worktrees/<name>`, does not list the worktree and refuses it, and the directory stayed until a `git gc`. It is deleted when git has refused twice and it holds no `gitdir` file, so never one that git lists. Its path is read from the worktree's `.git` file before git is first asked. Git names it after the worktree, and every comparison's was called `base`, a name that the next worktree takes over; the worktree now has the name of its temporary directory, with the process's number in it. A worktree called `base` that an earlier version left is still reported.
+4. BUILT. The project's ignored files are laid into the worktree under the same lock. Before, a signal between the two steps of one file made the temporary directory again after the exit function had removed it.
+
+Result: the same program ends on the first TERM with 143, with no entry and no temporary directory left. `TestClassifyDifferentialSignalAtRemove` has a row for each state of the removal that asks for something else, and `TestClassifyDifferentialSignalAtLay` holds item 4. Each was red on the code before.
+
+What the deletions can reach: `classifyRemoveAll` starts at the worktree, in the directory that this process made for itself, or at the directory of item 3. It goes only into names that a directory lists, and looks at each with `Lstat`, so a link is removed and never followed. Rows hold a link to a directory and one to a file outside, a neighbour of the temporary directory whose name begins like it, a live worktree that took the exact name, and two of git's directories whose names begin like the one deleted: all stay.
+
+Looked for elsewhere in the Go module, by search and by reading: no other `sync.Once` and no mutex is held over a command, a lock or a sleep of the World where an exit function waits for it too.
+
+Step: n/a
+
+Provenance: batch 286, cluster SIGHANG; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1493.0).** Batch 286. Items 1 to 4 are built and held by `TestClassifyDifferentialSignalAtRemove`, `TestClassifyDifferentialSignalAtLay` and `TestClassifyKeptAt`.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^TestClassifyDifferentialSignalAtRemove$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^    --- PASS: ')" = 7 ]

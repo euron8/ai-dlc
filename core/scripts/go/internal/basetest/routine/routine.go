@@ -54,6 +54,14 @@ func (id ID) In(function string) bool {
 	return bytes.Contains(id.trace(), []byte("\n"+function+"("))
 }
 
+// WaitsIn says whether the goroutine is waiting for what inside the named function: both are read from one trace, so that a goroutine
+// which waits here and is there a moment later is no such answer.
+func (id ID) WaitsIn(what, function string) bool {
+	trace := id.trace()
+	head, _, _ := bytes.Cut(trace, []byte("\n"))
+	return (bytes.Contains(head, []byte("["+what+"]")) || bytes.Contains(head, []byte("["+what+", "))) && bytes.Contains(trace, []byte("\n"+function+"("))
+}
+
 // Until returns once one of the conditions holds. No clock ends it: Go's limit on the package ends a test that hangs, and names it.
 func Until(conditions ...func() bool) {
 	for {
