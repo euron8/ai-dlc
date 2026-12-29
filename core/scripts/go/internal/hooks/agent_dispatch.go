@@ -181,6 +181,9 @@ func (g *agentGuard) judge(p Payload) (d agentDecision, deny string, ours bool) 
 	}
 	c := agentCallOf(p)
 	role, cited := agentRoleOf(c)
+	if up := agentEscalatedOf(c, role); up != "" && g.hasRole(up) {
+		role, cited = up, agentCites(c.Prompt, up)
+	}
 	if role == "" && c.AgentID == "" {
 		return d, "", false
 	}
@@ -251,6 +254,13 @@ func (g *agentGuard) pins(role string) agentPins {
 		g.skip("the model the role is pinned to", p.Fault)
 	}
 	return p
+}
+
+// hasRole says whether the project has the role's file or its settings declare the role. A file that cannot be
+// looked at counts as there, so that the dispatch is not run as the plain role.
+func (g *agentGuard) hasRole(role string) bool {
+	_, err := g.w.FS.Stat(g.w.Root + agentRolesDir + "/" + role + ".md")
+	return err == nil || !base.NothingThere(err) || g.pins(role).Declared
 }
 
 // files reads the texts a role's binding is judged from; those only a generated definition needs are read only for

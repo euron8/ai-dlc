@@ -189,6 +189,9 @@ func agentPlanRefusal(a agentPlanAsk) string {
 	case closing && (part != "1" || of != "1"):
 		return refuse("dispatch (%s), because its plan %s is a `gate: %s` plan, which only the 1/1 closing writer may cite.", shard, plan, p.Gate)
 	case closing:
+	case a.Role == agentRoleReviewer+agentEscalated && part == "1" && of == "1" && (p.Gate == "3" || p.Gate == "close"):
+		// The plan is right and the role is not, so the gate transition's remedy is left off.
+		return "AI/DLC dispatch guard: refused a `" + a.Role + "` dispatch, because its plan " + plan + " is a `gate: " + p.Gate + "` plan, and the closing writer that cites it is dispatched as a plain `" + agentRoleReviewer + "`. Send this brief again with `subagent_type: " + agentRoleReviewer + "`, and with `" + a.Role + "` neither as its `name` nor in its prompt. Let the prompt name `.claude/team-roles/" + agentRoleReviewer + ".md`. A gate-1 review cites its gate-1 plan instead."
 	case p.Gate != want:
 		return refuse("dispatch, because its plan %s carries `gate: %s`, which is not a gate this role is dispatched at (a %s takes only a gate-%s plan). Run the gate transition for gate %s, then cite the plan it prints.", plan, agentOr(p.Gate, "<none>"), a.Role, want, want)
 	}

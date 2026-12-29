@@ -19,6 +19,19 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1511.0] - 2026-12-29
+
+### An escalated role runs as the escalated role, also when its brief names the plain role's file (BL-1560)
+
+- When you dispatched `dev-escalated` with a brief that named `dev.md`, the dispatch guard ran it as plain `dev`, on the model of `dev`, and the spawn ledger said `dev`. The same happened to `code-reviewer-escalated` and `pm-escalated`, to a brief with a `role: dev` line, and to a dispatch that asked for the escalated role by its name. These now run as the escalated role, on the model and effort your settings give it.
+- Some dispatches that used to run as the plain role are refused now, each with the way on. In each, the dispatch asks for an escalated role:
+  - Your settings declare the role, the brief names only the plain role's file, and the escalated role's definition in `.claude/agents/` is stale or not there. Name the escalated role's own file in the brief, or render the definitions again with `scripts/ai-dlc/go/ai-dlc sync agents`.
+  - Your settings declare the role, the brief names only the plain role's file, and the escalated role has no role file in `.claude/team-roles/`. Put the file back.
+  - `code-reviewer-escalated` is sent as the closing writer of a story. The closing writer is a plain `code-reviewer`, and it ran as one only because the guard passed over the type you asked for. Send it again with the type `code-reviewer`.
+- An escalated role that has a role file and that your settings do not declare is bound as itself too, but no setting gives it a model, and its contract reaches it only if the brief names its own file. Declare it under `aiDlcRoles` and run `sync agents`.
+- A dispatch of the plain role is bound as before. So is one whose name only begins with an escalated role, such as `dev-escalated-2`.
+- Rows already in your spawn ledger keep the plain role, and `check spawn-ledger` still passes them. Gate Check 22 finds them where the story has `escalate_model: true`.
+
 ## [0.1510.0] - 2026-12-29
 
 ### The architecture step names the two files the story gate reads (BL-1561)

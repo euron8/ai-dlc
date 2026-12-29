@@ -60105,3 +60105,41 @@ Provenance: batch 286, cluster SPINESLOT, by ai-dlc-4c; id allocated by lead ai-
 **LANDED (v0.1510.0).** Batch 286. Items 1 to 3.
 
 verify: sh cd core/scripts/go || exit 9; grep -q "^func TestSpinePathsNamed(" internal/jointest/prose_rules_test.go || exit 9; n="$(go test -count=1 -v -run "^TestSpinePathsNamed$" ./internal/jointest | grep -c "^--- PASS: TestSpinePathsNamed ")"; [ "$n" = 1 ] || exit 3
+## BL-1560 — a dispatch of an escalated role runs as the plain role when its brief names the plain role's file
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/hooks/`. Discharges the push candidate PC-S327-DEV-ESCALATED-DISPATCH-BINDS-PLAIN-DEV.
+
+Done when a dispatch whose subagent type or name is an escalated role is bound as that role when its brief names the file, or has the `role:` line, of the plain role.
+
+The defect: the dispatch guard took a dispatch's role from the first role file in its prompt, then from a `role:` line, and looked at the subagent type only when the prompt named neither. An escalated role is built on the plain role's contract, so its brief often names the plain role's file. The guard then rewrote the dispatch to the plain role, on that role's model, and wrote the plain role into the ledger. `check spawn-ledger` passed the row, for it judges a row by the role and the pin that the guard recorded.
+
+Shown on 0.1508.0 with the installed hook, in a project made by `install.sh`. Of ten dispatches of an escalated type or name, eight ran as the plain role on sonnet: `dev-escalated` with `dev.md` ordered read, with `dev.md` only mentioned, with `dev.md` named before `dev-escalated.md`, and with a `role: dev` line; the name `dev-escalated` on the types `general-purpose` and `dev`; `code-reviewer-escalated`; `pm-escalated`. The other two, with no role file named and with `dev-escalated.md` named first, ran as `dev-escalated` on opus.
+
+Work list:
+
+1. BUILT. The role is found as before. When the subagent type or the name is exactly that role with `-escalated` behind it, and the project has the escalated role's file or declares the role, the dispatch is bound as the escalated role.
+2. BUILT. The brief counts as naming the contract when it names the escalated role's own file anywhere, not only first.
+3. BUILT. The refusal of `code-reviewer-escalated` with `shard: 1/1` at a gate-3 or close plan says that the closing writer is a plain `code-reviewer`. It used to say that the gate-1 transition should be run.
+4. BUILT. Rule 19 says that the dispatch guard reads a `name` that is an escalated role.
+
+A dispatch that asks by its type, with a brief that names only the plain role's file, is treated as one that names no role file. So these are refused, where they used to run as the plain role: a declared escalated role whose rendered definition is stale or not there; one whose role file is missing; and `code-reviewer-escalated` sent as the closing writer.
+
+Limits:
+
+- A closing writer sent as `code-reviewer-escalated`, with a brief that names `code-reviewer.md`, ran as the plain role before, which is its right role, and is refused now. It ran rightly only because the escalated type was passed over. The refusal says to send it as `code-reviewer`.
+- A name that only begins with an escalated role, such as `dev-escalated-2`, is no request for it: with another type, the brief decides.
+- The name `dev-escalated` on a type other than `dev`, with a brief that names no role file and has no `role:` line, is no request for it either: the type decides, as before.
+- A brief that names a third role's file first, before any other, binds that role, as before: type `dev-escalated` with `code-reviewer.md` named first is bound as `code-reviewer`.
+- An escalated role that has a role file and no entry in the settings is bound as itself with no pinned model, and its contract reaches it only when the brief names its own file. The same dispatch with no role file named was bound so before.
+- An escalated type sent to a party seat is no longer checked as a seat, and the join does not take its row. No shipped step sends one. An escalated role that a project adds itself is not judged by the checks that go by the plain role's name, such as the gate plan of `qa`.
+- A ledger row written before this release keeps the plain role, and `check spawn-ledger` still passes it. Gate Check 22 finds such a row where the story has `escalate_model: true`, for it compares the story's route with the role that served it.
+
+Result: the rows of `TestAgentDispatch` under "The escalated role that the type or the name asks for".
+
+Step: n/a
+
+Provenance: batch 286, cluster ESCBIND; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1511.0).** Batch 286. Items 1 to 4.
+
+verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run "^TestAgentDispatch$/escalated" ./internal/hooks | grep -c "^    --- PASS: TestAgentDispatch/")"; [ "$n" -ge 19 ] || exit 3
