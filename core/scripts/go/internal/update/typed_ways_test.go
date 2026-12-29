@@ -1027,14 +1027,14 @@ func TestLeftWorktreeIsFollowed(t *testing.T) {
 	typedBystanders(t, p.w.Root)
 	git(t, p.w, p.w.Root, "add", "--", typedBy)
 	git(t, p.w, p.w.Root, "commit", "-qm", "others", "--", typedBy)
-	left := filepath.Join(t.TempDir(), "it's a", "ai-dlc-classify.999999.1"+classifyBaseTree)
+	left := filepath.Join(t.TempDir(), "it's a", "ai-dlc-classify.999999.1", "ai-dlc-classify.999999.1")
 	git(t, p.w, p.w.Root, "worktree", "add", "-q", "--lock", "--detach", left, p.first)
 	ask := []string{ClassifyDiffVerb, "--dist", p.r.Dist.Dir(), "--base", p.r.Base, "--theirs", p.r.Theirs}
 	_, out, _ := classifyCall(t, p.w, p.c, ask[0], ask[1:]...)
 	line := lineOf(t, out, "git worktree remove ")
 	var may []string // what git keeps of that worktree
 	for _, name := range []string{"HEAD", "ORIG_HEAD", "commondir", "gitdir", "index", "locked", "logs/HEAD"} {
-		may = append(may, "git:worktrees/base/"+name)
+		may = append(may, "git:worktrees/ai-dlc-classify.999999.1/"+name)
 	}
 	if got := (typedProject{t: t, w: p.w}).line(line, may...); got.Exit != 0 {
 		t.Errorf("%s: exit %d %s", line, got.Exit, got.Stderr)

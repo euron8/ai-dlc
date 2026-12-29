@@ -19,6 +19,14 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1493.0] - 2026-12-28
+
+### Stopping the update's derivation comparison while it cleans up now ends it (BL-1547)
+
+- `ai-dlc-update differential derivation` could hang for good when it was stopped (Ctrl-C, or a TERM) while it removed its temporary worktree: only `kill -9` ended it, and the worktree stayed on git's list. It now ends on the first signal and takes the worktree and its temporary directory away.
+- The same holds where git was stopped halfway through that removal: what is left of the temporary worktree, and of the directory git keeps for it, is deleted. Links are removed and never followed, and no other worktree is touched.
+- A signal while the comparison copies the project's ignored files into that worktree no longer leaves a temporary directory behind.
+
 ## [0.1492.0] - 2026-12-28
 
 ### A stopped `retro land` still says which file it did not put back, and a stopped program ends when nobody reads its output (BL-1545, BL-1546)
