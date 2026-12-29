@@ -117,7 +117,8 @@ func waitDispatchWideRow(ledger []byte, toolUse string) (ts, bad string, n int) 
 var waitDispatchLeadStampRE = regexp.MustCompile(`(?s)^.*"timestamp":"([0-9T:-]*)[.0-9]*Z"`)
 
 // waitDispatchWideLead reads the time of a dispatch without a row from the lead's transcript: from the one line that
-// is no echo, holds the id and names no role. "" when there is no such line.
+// is no echo, holds the id and is not seen to name a role: a line that cannot be read gives its time as a damaged one. ""
+// when there is no such line.
 func waitDispatchWideLead(lead []byte, toolUse string) (ts, bad string) {
 	pair, n := waitDispatchPair("id", toolUse), 0
 	var line []byte
@@ -127,7 +128,7 @@ func waitDispatchWideLead(lead []byte, toolUse string) (ts, bad string) {
 			n++
 		}
 	})
-	if n != 1 || bytes.Contains(line, []byte(`"subagent_type"`)) || bytes.Contains(line, []byte("team-roles/")) {
+	if n != 1 || bytes.Contains(line, []byte(`"subagent_type"`)) || waitDispatchPromptBound(line, toolUse) {
 		return "", ""
 	}
 	m := waitDispatchLeadStampRE.FindSubmatch(line)
