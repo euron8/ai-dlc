@@ -167,6 +167,18 @@ recommendation to wait on: it stays open until they supply it.
    done on it that the reply does not want, undo it; where it cannot be undone, its remedy is a new
    decision.
 
+   A line that opens `TIMED-UNNAMED-REPLY` says the operator wrote while several decisions were
+   open and did not name this one. Its `BODY` lines carry the words: apply them to each decision they fit, quoted
+   as the operator's own words, and put any other of those decisions again under a new id. A
+   scope and a standing-ruling proposal take no quoted words: put them
+   again. While another decision is open, say in the block of each of these two that the reply carries its own
+   id: `Confirm scope S<N> DP-<s>-<n>` for a scope. Set the window of the old entry
+   of each of these decisions, the ones the words fit and the ones put again, to
+   `closed — DP-<s>-<n> — _bmad-output/operator-requests-history.md:<heading line of the reply's entry>`.
+   An `OWN-REPLY` line carries a reply to this decision itself on its `SAID` lines, and a `LATER-UNNAMED-REPLY` line under a reply carries later words that
+   named no decision. An `OTHER-UNNAMED-REPLY` line carries another message that named none, on its `SAID` lines: apply its words in the same way.
+   Read all of them before you act. An `ACT-AFTER-REPLY` line says a `proceed` or `pre-act` came too early, after those words: where something was done on it that they do not want, undo it.
+
    When the call that ran `proceed` failed after `proceed` printed `MATCH`, run `proceed` again,
    alone in its call. After `--release NONE` do not: that decision is spent and releases no record.
 3. Write the record with its `**Timed decision:**` line, then run

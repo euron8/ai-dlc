@@ -118,6 +118,7 @@ func TestDecRulingTable(t *testing.T) {
 	}
 	sha := decRulingSHA(decRulingTestText)
 	badHash := "SR-1: unsourced: sha256(ruling) does not equal the entry's SHA256 (line 3)"
+	namesNone := "SR-1: unsourced: the entry '" + decRulingTestHead + "' carries no '- Pending decision:' line (the reply answered no decision block)"
 	noMarker := "SR-1: unsourced: the question at line 3 does not carry '" + g.Marker.Prefix + "<match>" + g.Marker.ClassPrefix +
 		"<class>' for the row's match (the answer is not to a standing-ruling proposal)"
 	otherDecision := "SR-1: unsourced: no escalation entry for DP-7-1 has a Decision/Question line carrying '" + g.Marker.Prefix +
@@ -205,7 +206,9 @@ func TestDecRulingTable(t *testing.T) {
 		{name: "requests absent", request: true, edit: func(t *testing.T, s *seed) { s.requests = "" }, want: []string{"SR-1: unsourced: " + g.Requests + " is absent"}},
 		{name: "no such entry", request: true, edit: req(decRulingTestHead, decRulingTestHead+" "), want: []string{"SR-1: unsourced: no entry headed '" + decRulingTestHead + "' in " + g.Requests}},
 		{name: "no pending decision", request: true, edit: req("- Pending decision: DP-7-1\n", ""),
-			want: []string{"SR-1: unsourced: the entry '" + decRulingTestHead + "' carries no '- Pending decision:' line (the reply answered no decision block)"}},
+			want: []string{namesNone}},
+		{name: "one of two decisions open, the last", request: true, edit: req("- Pending decision: DP-7-1\n", DecSharedTag+"DP-7-12\n"+DecSharedTag+"DP-7-1\n"), want: []string{namesNone}},
+		{name: "one of two decisions open, the first", request: true, edit: req("- Pending decision: DP-7-1\n", DecSharedTag+"DP-7-1\n"+DecSharedTag+"DP-7-12\n"), want: []string{namesNone}},
 		{name: "request with no hash line", request: true, edit: req("- SHA256: "+sha+"\n", ""), want: []string{"SR-1: unsourced: the entry '" + decRulingTestHead + "' carries no SHA256 line"}},
 		{name: "request with another hash", request: true, edit: req(sha, decRulingSHA("x")), want: []string{"SR-1: unsourced: sha256(ruling) does not equal the entry's SHA256 ('" + decRulingTestHead + "')"}},
 		{name: "another decision", request: true, edit: dec("DP-7-1", "DP-7-12"), want: []string{otherDecision}},

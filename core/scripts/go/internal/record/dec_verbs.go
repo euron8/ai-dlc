@@ -312,8 +312,10 @@ func (r *decRun) preActCheck(a decArgs) (ans decAnswer, usage string, ok bool) {
 			return ans, "", false
 		}
 	}
-	if ans, answered := r.before(""); answered {
-		ans.More = append(ans.More, decAnsweredHint)
+	if ans, found := r.before(""); found {
+		if ans.Outcome == DecAnswered {
+			ans.More = append(ans.More, decAnsweredHint)
+		}
 		return ans, "", false
 	}
 	return decAnswer{}, "", true

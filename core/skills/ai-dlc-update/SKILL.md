@@ -275,8 +275,12 @@ A message the operator types during the run is obeyed when it comes: do what it 
 record that as a decisions row.
 
 An entry in `docs/escalations/pending.md` that an earlier engine filed for this pull and that is still open: run
-`scripts/ai-dlc/go/ai-dlc decision verify <its DP id>`. On a `TIMED-ANSWERED` line do what the reply says. Otherwise take the
-recommended option now, and write `**Reversed:** <now, UTC>` into the entry, so that nothing waits for it.
+`scripts/ai-dlc/go/ai-dlc decision verify <its DP id>`. Whatever it prints, read every `BODY` and `SAID`
+line, and every message in `_bmad-output/operator-requests-history.md` from the time in the entry's header on. Pass over a message that
+names only another decision, in its words or on its `- Pending decision:` line. Do what the rest say where they fit this
+decision. A reply that names this decision, or that a `TIMED-ANSWERED` line prints, stands unless a later message plainly
+changes it. Where none fits, take the recommended option now.
+In every case then write `**Reversed:** <now, UTC>` into the entry, so that nothing waits for it.
 
 **Ask the operator only what the pull has no recommended option for**, with AskUserQuestion or by ending the turn on the
 question: the two `ASK` rows (`upstream-url`, `base-confirm`) and each place where a step below says to ask or to

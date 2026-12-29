@@ -19,6 +19,19 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1499.0] - 2026-12-29
+
+### A reply typed while two timed decisions are open is found for both (BL-1551, PARTIAL)
+
+- When two or more decisions were open and the operator typed an answer that named none, the answer was recorded for no decision. The check then refused each timed one with "the operator spoke inside the window" and could not say what was said, so the operator was asked again. The answer is now recorded for every open decision, on a line of its own in `operator-requests-history.md`, and `decision proceed` and `decision verify` print it for a timed decision under a line `TIMED-UNNAMED-REPLY`, with the ids of the other decisions that were open and the words of every other answer that named none.
+- The lead quotes the words for each decision they fit, and the operator is not asked that one again; any other is put again under a new id. The old entry of each is closed. So an answer meant for one of them can still cost the operator one more question about the other. To avoid that, name the decision in the answer: it is then recorded for that one alone, and the other's timer runs on.
+- A scope and a standing-ruling proposal take no quoted words, because a program reads their answer: after an answer that does not name the decision, it is asked again. That holds for `Confirm scope S<N>` typed without the decision's id too: beside another open decision, type the id after it, `Confirm scope S<N> DP-<s>-<n>`. The lead's instructions for timed decisions now have the question say so for both kinds while another decision is open.
+- An answer that names its decision is not hidden by later words that name none: those are printed under it.
+- While several decisions are open, no program accepts anything on an answer that names none: no timer releases the decision, as before, and a bare "yes" with two decisions open is the source of no standing ruling.
+- Words typed after the lead went ahead that name no decision refuse nothing, as before.
+- An answer recorded before this release is not found: put a decision that is stuck on one again under a new id.
+- The report behind this carries a check that looks for a line this release removes, so that check will read as fixed. The report is settled: the answer is found for every open decision, and its own case, a file of an update's pull, is ended by BL-1548, since an update no longer asks there. For a question that an earlier engine left open, the update's instructions now say to read these answers too, and one that was recorded for no decision before this release.
+
 ## [0.1498.0] - 2026-12-28
 
 ### An update takes the recommended option at once instead of asking and waiting (BL-1548)

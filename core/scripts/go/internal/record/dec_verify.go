@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -442,10 +443,15 @@ func (r *decRun) ask(acted []string, want string, bound bool) bool {
 	return false
 }
 
+// decAnsweredBy is a reply as the answer. One that names no decision, written while several were open, is a refusal that
+// prints its words: only a reader can say which decision they fit, so no program is given them.
 func decAnsweredBy(rep decReply) decAnswer {
 	more := make([]string, len(rep.Body))
 	for i, l := range rep.Body {
 		more[i] = "BODY " + l
+	}
+	if rep.Shared {
+		return decRefuse("TIMED-UNNAMED-REPLY "+rep.Heading+" -- the operator wrote this while several decisions were open, and does not name this one. Also open: "+strings.Join(rep.Among, " ")+". Act on the words for each decision they fit, and put any other again under a new DP id. Then set the window of each of these entries to closed", more...)
 	}
 	return decAnswer{Outcome: DecAnswered, Exit: 1, Line: "TIMED-ANSWERED " + rep.Heading, More: more,
 		Heading: rep.Heading, Reply: rep.Body}
@@ -467,14 +473,50 @@ func (r *decRun) spoke() (decAnswer, bool) {
 }
 
 // answeredBy is the reply as the answer. Where a call of this decision's act came before it, a line after the reply says
-// so: a reply that wants the opposite does not undo what was done.
+// so, also where that reply is one of the decision's own beside words that name none: a reply that wants the opposite does not undo what was done. A later message that names no decision is printed too:
+// it does not take the reply's place, and the operator may have changed it. Beside a message that names no decision every
+// reply of the decision's own is printed, whenever it came, and every other message that names none: each may be about
+// another decision. There the call that the steering check refused as too early is named as well when it came after them all.
 func (r *decRun) answeredBy(rep decReply) decAnswer {
 	a := decAnsweredBy(rep)
+	from, says := decFirstWord(rep.Heading), "LATER-UNNAMED-REPLY "
+	last := from // the newest reply that an act is held against
+	if rep.Shared {
+		from, says = "", "OWN-REPLY "
+	}
+	for _, l := range decHistory(r.hists, r.id, from, "", false) {
+		kind := says
+		if l.Shared == rep.Shared {
+			if !rep.Shared || l.entry == rep.entry {
+				continue
+			}
+			kind = "OTHER-UNNAMED-REPLY "
+		}
+		a.More = append(a.More, kind+l.Heading)
+		if at := decFirstWord(l.Heading); rep.Shared && decCut(at, 19) > decCut(last, 19) {
+			last = at
+		}
+		for _, s := range l.Body {
+			a.More = append(a.More, "SAID "+s)
+		}
+	}
+	early := "" // the act that the steering check refused as too early
+	if f := base.FieldsAwk(r.l1); rep.Shared && len(f) > 1 && f[0] == "NOMATCH-ACTED-EARLY" {
+		early = f[1]
+	}
 	for _, b := range r.blocks {
 		_, act, _ := strings.Cut(b, " ")
-		if act != "" && act != "-" && decCut(act, 19) <= decCut(decFirstWord(rep.Heading), 19) {
+		if early != "" && act == early && decCut(act, 19) > decCut(last, 19) {
+			early = ""
+			a.More = append(a.More, "ACT-AFTER-REPLY "+act+" a call that proceeds on "+r.id+" came too early, after these words: where something was done on it that they do not want, undo it")
+		}
+		if act != "" && act != "-" && decCut(act, 19) <= decCut(last, 19) {
 			a.Before = act
-			a.More = append(a.More, "ACT-BEFORE-REPLY "+act+" a call that proceeds on "+r.id+" came before this reply: where something was done on it that the reply does not want, undo it")
+			which := "this reply"
+			if decCut(act, 19) > decCut(decFirstWord(rep.Heading), 19) {
+				which = "the reply of " + last
+			}
+			a.More = append(a.More, "ACT-BEFORE-REPLY "+act+" a call that proceeds on "+r.id+" came before "+which+": where something was done on it that the reply does not want, undo it")
 			break
 		}
 	}
@@ -486,13 +528,14 @@ func (r *decRun) before(act string) (decAnswer, bool) { return r.answeredIn("", 
 
 // answeredIn: a reply dated from `from` up to `to` answers the decision, and the newest reply of all is given. Where the
 // one in that span was found only with its NULs dropped, it is given itself, with no words: it holds the decision, and
-// does not make the words of a later reply the answer.
+// does not make the words of a later reply the answer. So is one that does not name the decision: a reply of the
+// decision's own that came after an act does not reach back over it.
 func (r *decRun) answeredIn(from, to string) (decAnswer, bool) {
 	in := decHistory(r.hists, r.id, from, to, true)
 	if len(in) != 1 {
 		return decAnswer{}, false
 	}
-	if in[0].nulless {
+	if in[0].nulless || in[0].Shared {
 		return r.answeredBy(in[0]), true
 	}
 	if got := decHistory(r.hists, r.id, from, "", true); len(got) == 1 {
@@ -502,14 +545,17 @@ func (r *decRun) answeredIn(from, to string) (decAnswer, bool) {
 }
 
 // early: the steering check refused on a time, before it looked at what the operator said. A reply recorded for this
-// decision after its block and before any act of the lead's makes it answered, whatever the time, and the newest reply is
-// the one that is given: the operator may have changed the first. answeredIn states the one exception. An act that came before every reply was taken without
+// decision after its block and before any act of the lead's is the answer, whatever the time, and the newest reply is
+// the one that is given: the operator may have changed the first. answeredIn states the exceptions. One that does not
+// name the decision gives way to a reply of the decision's own to an earlier showing of the block. An act that came before every reply was taken without
 // the operator's word: the refusal stands, and names the reply.
 func (r *decRun) early() (decAnswer, bool) {
 	if !strings.HasPrefix(r.l1, "NOMATCH-EARLY") && !strings.HasPrefix(r.l1, "NOMATCH-ACTED-EARLY") {
 		return decAnswer{}, false
 	}
 	again, over := "", ""
+	var words []string
+	var shared *decAnswer
 	for _, b := range r.blocks {
 		shown, act, _ := strings.Cut(b, " ")
 		until := again
@@ -517,17 +563,26 @@ func (r *decRun) early() (decAnswer, bool) {
 			if got := decHistory(r.hists, r.id, act, again, true); over == "" && len(got) == 1 {
 				over = r.l1 + " -- an act of this decision at " + act + " came before the operator's reply (" + got[0].Heading +
 					"), so the reply does not release it: quote the reply, or put the decision again under a new DP id"
+				if got[0].Shared {
+					a := r.answeredBy(got[0])
+					over, words = r.l1+" -- an act of this decision at "+act+" came before a message of the operator's that may answer it", append([]string{a.Line}, a.More...)
+				}
 			}
 			until = act
 		}
 		if shown != "" {
-			if a, ok := r.answeredIn(shown, until); ok {
+			if a, ok := r.answeredIn(shown, until); ok && a.Outcome == DecAnswered {
 				return a, true
+			} else if ok && shared == nil {
+				shared = &a
 			}
 		}
 		again = shown
 	}
-	return decRefuse(over), over != ""
+	if shared != nil {
+		return *shared, true
+	}
+	return decRefuse(over, words...), over != ""
 }
 
 // nomatch turns the steering check's refusal into the answer.
@@ -620,7 +675,8 @@ func (r *decRun) verifyCore() decAnswer {
 		return a
 	}
 	var notes []string
-	after := decHistory(r.hists, r.id, act, "", false)
+	// A message after the act that names no decision refuses nothing: decAdvise says that it came.
+	after := slices.DeleteFunc(decHistory(r.hists, r.id, act, "", false), func(l decReply) bool { return l.Shared })
 	if !r.undo {
 		// An act already performed that cannot be undone stands. The reply is shown; its remedy is a
 		// decision of its own.
@@ -631,8 +687,7 @@ func (r *decRun) verifyCore() decAnswer {
 			}
 		}
 	} else if rep, open := decLateOpen(after, r.e, r.id, r.lits); open {
-		a := decAnsweredBy(rep)
-		return decRefuse("TIMED-LATE-ANSWER "+decToSpace(rep.Heading)+" the operator answered "+r.id+" after it proceeded ("+rep.Heading+"). When the reply is the recommended literal itself write **Late answer:** with that heading in its entry; when it agrees in other words quote it as **Operator authorization:** in place of the timed line; when it disagrees write **Reversed:** and undo the change", a.More...)
+		return decRefuse("TIMED-LATE-ANSWER "+decToSpace(rep.Heading)+" the operator answered "+r.id+" after it proceeded ("+rep.Heading+"). When the reply is the recommended literal itself write **Late answer:** with that heading in its entry; when it agrees in other words quote it as **Operator authorization:** in place of the timed line; when it disagrees write **Reversed:** and undo the change", decAnsweredBy(rep).More...)
 	}
 	if n := decAdvise(r.hists, r.late); n != "" {
 		notes = append(notes, n)
