@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"ai-dlc/internal/basetest/routine"
 )
 
 // terminalChild is the test binary run by TestTerminal on a pseudo-terminal, in one of two parts. The shell starts
@@ -650,6 +652,83 @@ syswrite STDOUT, "\1";
 	}
 }
 
+// An INT that comes while the watcher of the program's own group is still being started ends the program at once, as an INT.
+func TestINTWhileTheWatcherStarts(t *testing.T) {
+	slow := filepath.Join(t.TempDir(), "slow")
+	if err := os.WriteFile(slow, []byte("#!/bin/sh\n: > \"$0.started\"\nuntil [ -e \"$0.end\" ]; do sleep .01; done\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer func(d time.Duration) { watcherLimit, watcherFile = d, os.Executable }(watcherLimit)
+	watcherLimit, watcherFile = time.Hour, func() (string, error) { return slow, nil }
+	e := NewExits()
+	over, why := make(chan struct{}), error(nil)
+	go func() {
+		defer close(over)
+		why = e.watcher.start()
+	}()
+	early := false
+	defer func() { // before the limit and the file are put back
+		select {
+		case <-over:
+			if !early {
+				t.Error("the start was over")
+			}
+		default:
+		}
+		if err := os.WriteFile(slow+".end", nil, 0o644); err != nil {
+			t.Error(err)
+		}
+		if <-over; why != errEnded {
+			t.Errorf("the start: %v", why)
+		}
+	}()
+	routine.Until(func() bool { _, err := os.Stat(slow + ".started"); return err == nil }, func() bool {
+		select {
+		case <-over:
+			early = true
+		default:
+		}
+		return early
+	})
+	if early {
+		t.Fatalf("the start ended before the watcher ran: %v", why)
+	}
+	ending, ended, exit := make(chan routine.ID, 1), make(chan struct{}), 0
+	go func() {
+		defer close(ended)
+		ending <- routine.Self()
+		exit = EndOnSignal(World{}.WithExits(e), "p", signumINT)
+	}()
+	if (<-ending).WaitsBefore(routine.Mutex, ended) {
+		t.Error("the end waits for the watcher")
+	} else if exit != 130 {
+		t.Errorf("exit %d", exit)
+	}
+}
+
+// What the watcher of the program's own group died of is still told after another ask found it dead. One never started tells nothing.
+func TestGroupWatcherDiedOf(t *testing.T) {
+	defer func(d time.Duration) { watcherLimit = d }(watcherLimit)
+	watcherLimit = time.Hour
+	g := &groupWatcher{}
+	if got := g.diedOf(); got != 0 {
+		t.Errorf("never started: %v", got)
+	}
+	if err := g.start(); err != nil {
+		t.Fatal(err)
+	}
+	g.cmd.Process.Signal(syscall.SIGTERM) // it alone: its group is this test's
+	if died, _ := g.ask(); died != syscall.SIGTERM {
+		t.Errorf("asked: %v", died)
+	}
+	if died, _ := g.ask(); died != syscall.SIGTERM {
+		t.Errorf("asked again: %v", died)
+	}
+	if got := g.diedOf(); got != syscall.SIGTERM {
+		t.Errorf("told at the end: %v", got)
+	}
+}
+
 // The thread that asked for the terminal stops for SIGTTOU as before: a command started from it inherits that.
 func TestSetTerminalGroupKeepsTheThreadsSignals(t *testing.T) {
 	runtime.LockOSThread()
@@ -758,6 +837,7 @@ func TestTerminalNotLent(t *testing.T) {
 		spared = `trap ': > "$1/told"' TERM; : > "$1/ready"; until [ -e "$1/stopping" ]; do :; done; sleep 1; : > "$1/finished"; exit 3` // the second is for a TERM that should not come
 		left   = `(trap '' INT; while kill -0 $$; do sleep .01; done; : > "$1/ready"; while kill -0 $PPID; do sleep .05; done) 2> /dev/null & exit 0`
 		keeps  = `(trap '' INT; : > "$1/ready"; while kill -0 $PPID; do sleep .05; done) 2> /dev/null & exec sleep 60`
+		passes = `trap "trap '' TERM; kill 0; exit 3" TERM; : > "$1/ready"; while :; do :; done`
 		none   = `(: < /dev/tty) 2> /dev/null || echo none; exit 5`
 	)
 	for _, row := range []struct {
@@ -778,6 +858,7 @@ func TestTerminalNotLent(t *testing.T) {
 		{name: "asks, to its output's end", how: "to its output's end", script: ask, typed: "answer\n", heard: `5 "got answer\n"`},
 		{name: "asks unseen", script: "stty -echo < /dev/tty && " + ask, typed: "answer\n", heard: `5 "got answer\n"`},
 		{name: "no question", group: GroupShared, script: "echo said; exit 3", heard: `3 "said\n"`},
+		{name: "no question, and told too", group: GroupSharedINT, script: "echo said; exit 3", heard: `3 "said\n"`},
 
 		{name: "interrupt key", group: GroupShared, script: ask, typed: "\x03", exit: 130},
 		// It does not ask: bash 3.2 that gets the key just before its read begins only notes it, and then sleeps in the read.
@@ -799,6 +880,10 @@ func TestTerminalNotLent(t *testing.T) {
 		{name: "INT, ignored", group: GroupShared, script: "trap '' INT; kill -INT 0; exit 3", heard: `3 ""`},
 		{name: "INT, as an exit of its own", group: GroupShared, script: "trap '' INT; kill -INT 0; exit 130", exit: 130},
 		{name: "INT, ignored, then TERM", group: GroupShared, script: "trap '' INT TERM; kill -INT 0; kill 0; exit 3", exit: 143},
+		// The program is ending by the INT when the TERM comes, or when the command ends with none sent.
+		{name: "INT taken, then TERM, and told too", group: GroupSharedINT, how: "outlast", script: `trap '' INT TERM; kill -INT 0; until [ -e "$1/stopping" ]; do :; done; kill 0; exit 3`, exit: 143},
+		{name: "INT taken, then TERM, apart", how: "outlast", script: `trap '' INT TERM; kill -INT 0; until [ -e "$1/stopping" ]; do :; done; kill 0; exit 3`, exit: 143},
+		{name: "INT taken, no TERM, and told too", group: GroupSharedINT, how: "outlast", script: `trap '' INT TERM; kill -INT 0; until [ -e "$1/stopping" ]; do :; done; exit 3`, exit: 130},
 		// The INT comes once the command has ended and while its output is waited for. Of ABRT the watcher alone tells.
 		{name: "ABRT, then INT from a child it left", group: GroupShared, how: "to its output's end",
 			script: `trap '' INT ABRT; (while kill -0 $$; do sleep .01; done; sleep .2; kill -INT 0; sleep .2) 2> /dev/null & kill -ABRT 0; exit 3`, exit: 134},
@@ -812,6 +897,9 @@ func TestTerminalNotLent(t *testing.T) {
 		{name: "TERM to the program, told", group: GroupShared, script: noted, sig: syscall.SIGTERM, exit: 143, left: "told finished"},
 		{name: "TERM to the program, outlasted", group: GroupSharedINT, how: "outlast", script: spared, sig: syscall.SIGTERM, exit: 143, left: "finished"},
 		{name: "INT to the program, outlasted", group: GroupSharedINT, how: "outlast", script: spared, sig: syscall.SIGINT, exit: 130, left: "finished"},
+		// The TERM that the ending program sends the command makes it signal the group: after an INT that counts, after a HUP it does not.
+		{name: "INT to the program, whose TERM the command passes to the group", group: GroupSharedINT, script: passes, sig: syscall.SIGINT, exit: 143},
+		{name: "HUP to the program, whose TERM the command passes to the group", group: GroupSharedINT, script: passes, sig: syscall.SIGHUP, exit: 129},
 		{name: "HUP to the program, not outlasted", group: GroupSharedINT, how: "outlast", script: noted, sig: syscall.SIGHUP, exit: 129, left: "told finished"},
 
 		{name: "a limit", how: "a limit far off", script: none, heard: `5 "none\n"`},

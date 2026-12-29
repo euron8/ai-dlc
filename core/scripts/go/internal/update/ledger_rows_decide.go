@@ -102,7 +102,7 @@ func ledgerGoneScript(gone []string, version string) string {
 // ledgerOwn are the files of this unit, and the script it replaces: they hold texts of receipts as examples.
 var ledgerOwn = []string{
 	"ledger.go", "ledger_blocks_decide.go", "ledger_blocks_decide_test.go", "ledger_digest.go", "ledger_drain.go", "ledger_drain_test.go",
-	"ledger_history.go", "ledger_name_decide.go", "ledger_name_decide_test.go", "ledger_receipt_decide.go", "ledger_receipt_decide_test.go",
+	"ledger_history.go", "ledger_ids.go", "ledger_ids_decide.go", "ledger_ids_decide_test.go", "ledger_ids_test.go", "ledger_name_decide.go", "ledger_name_decide_test.go", "ledger_receipt_decide.go", "ledger_receipt_decide_test.go",
 	"ledger_reverify.go", "ledger_reverify_test.go", "ledger_rotate.go", "ledger_rotate_decide.go", "ledger_rotate_decide_test.go",
 	"ledger_rotate_test.go", "ledger_rows_decide.go", "ledger_sh_decide.go", "ledger_sh_decide_test.go", "ledger_shape_decide.go",
 	"ledger_sibling_decide.go", "ledger_sibling_decide_test.go", "ledger_text_decide.go", "ledger_text_decide_test.go", "ledger_verbs.go", "ledger_verbs_test.go",

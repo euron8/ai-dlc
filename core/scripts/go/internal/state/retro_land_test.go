@@ -4,11 +4,11 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
-	"ai-dlc/internal/basetest/routine"
 	"ai-dlc/internal/record"
 )
 
@@ -246,32 +246,34 @@ func TestRetroLandHookWrites(t *testing.T) {
 	x.holds(landLog, "one\ntrunk\nmine\nhook\n")
 }
 
-// landEnd ends the process on a signal inside the verb and waits for the exit functions. What the verb itself
-// still does is up to it: its World is stopped. settled waits until that is over, or until what holds.
-func landEnd(t *testing.T, x *landKit, arrive func(end func()) base.World) (settled func(what func() bool)) {
+// landEnd runs the verb and waits for the exit functions of a signal that comes where arrive puts end. A verb that
+// is over before it got there fails the test. over is closed when the verb's call has ended; one that a signal
+// stopped never ends.
+func landEnd(t *testing.T, x *landKit, arrive func(end func(), over <-chan struct{}) base.World) {
 	t.Helper()
 	w := x.w
-	ended := make(chan int, 1)
-	run := arrive(func() { ended <- base.EndOnSignal(w, "ai-dlc", 15) })
-	verb, over := make(chan routine.ID, 1), make(chan struct{})
+	var reached atomic.Bool
+	ended, over := make(chan int, 1), make(chan struct{})
+	run := arrive(func() {
+		reached.Store(true)
+		ended <- base.EndOnSignal(w, "ai-dlc", 15)
+	}, over)
 	go func() {
 		defer close(over)
-		verb <- routine.Self()
 		RetroLand(run, nil)
 	}()
-	if exit := <-ended; exit != 143 {
-		t.Errorf("exit %d", exit)
+	var exit int
+	select {
+	case exit = <-ended:
+	case <-over:
+		// The verb can be over while end still runs.
+		if !reached.Load() {
+			t.Fatalf("the verb was over before the signal step\nstdout:\n%s\nstderr:\n%s", x.c.Stdout(), x.c.Stderr())
+		}
+		exit = <-ended
 	}
-	id := <-verb
-	return func(what func() bool) {
-		routine.Until(what, func() bool { return id.Waits(routine.ForGood) }, func() bool {
-			select {
-			case <-over:
-				return true
-			default:
-				return false
-			}
-		})
+	if exit != 143 {
+		t.Errorf("exit %d", exit)
 	}
 }
 
@@ -289,7 +291,7 @@ func TestRetroLandSignal(t *testing.T) {
 		x := landNew(t)
 		x.put(landLog, "one\nmine\n")
 		plain := *x.retroKit
-		landEnd(t, x, func(end func()) base.World {
+		landEnd(t, x, func(end func(), _ <-chan struct{}) base.World {
 			w := x.w
 			run := w.Run
 			w.Run = func(cmd base.Cmd) base.Out {
@@ -331,7 +333,7 @@ func TestRetroLandSignalMidRestore(t *testing.T) {
 	basetest.Beside(t)
 	x := landNew(t)
 	x.put(landLog, "one\nmine\n")
-	settled := landEnd(t, x, func(end func()) base.World {
+	landEnd(t, x, func(end func(), _ <-chan struct{}) base.World {
 		w, writes := x.w, 0
 		w.FS = landFS{w.FS, func() {
 			if writes++; writes == 2 { // the first is the reset
@@ -344,8 +346,6 @@ func TestRetroLandSignalMidRestore(t *testing.T) {
 		return w
 	})
 	x.holds(landLog, "one\ntrunk\nmine\n")
-	// Which side took the line to print it is open: the verb's may still have to.
-	settled(func() bool { return strings.Contains(x.c.Stdout(), "set aside in ") })
 	if out := x.c.Stdout(); strings.Count(out, "LAND-HOOK-DIRT: set aside in ") != 1 || !strings.Contains(out, landLog+" appended\n") {
 		t.Error(out)
 	}
@@ -511,7 +511,7 @@ func TestRetroLandEndsAtAPrint(t *testing.T) {
 	basetest.Beside(t)
 	x := landNew(t)
 	x.put(landLog, "one\nmine\n")
-	landEnd(t, x, func(end func()) base.World {
+	landEnd(t, x, func(end func(), _ <-chan struct{}) base.World {
 		w := x.w
 		w.Stdout = landEndWriter{w.Stdout, end}
 		return w

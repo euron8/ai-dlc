@@ -32,21 +32,30 @@ Read on demand from `SKILL.md` step 1, when the current branch matches the skill
      `scripts/ai-dlc/go/ai-dlc-update pull finish <base> <theirs>` as step 7's finish text gives it, step-8 delivery of
      this branch, or step 8's RETURN PROCEDURE in its ABANDON form to `<cut-from>` (the
      branch it was cut from, derived as the next sentences state) to abandon it.
-     When `.claude/.ai-dlc-applying` is there and `.claude/settings.json` does not name `ai-dlc-hook.sh`, that STOP
-     names this list in place of the bare `pull finish`: the updater that began the apply was replaced before it
-     ended, and no AI/DLC guard runs until action 3 has written the settings. Once the operator takes it, run it on
+     When `git ls-tree HEAD .claude/hooks/ai-dlc-hook.sh` prints nothing, and `.claude/.ai-dlc-applying` is there or
+     `.claude/settings.json` names `ai-dlc-hook.sh`, that STOP names this list in place of the bare `pull finish`:
+     the updater that began the apply was replaced before it ended, and no AI/DLC guard runs until action 3 has
+     written the settings. Once the operator takes it, run it on
      this branch, with `<base>` and `<theirs>` read from the marker first (action 4 removes it), and after an
-     interruption go on at the first action not done:
+     interruption go on at the first action not done. With the marker gone, run the `apply gates` of
+     action 3 until it lets you go on, then go on at action 5: `<base>` is the `commit:` of
+     `git show HEAD:.claude/.ai-dlc-version` and `<theirs>` that of `.claude/.ai-dlc-version`, each as
+     `git --git-dir="$(git rev-parse --git-common-dir)/ai-dlc-dist" rev-parse <commit>` prints it.
      1. Copy out of the project every edit that
-        `git status --porcelain -- .claude/agents .claude/settings.json` lists. Then run
+        `git status --porcelain -- .claude/agents .claude/settings.json .gitignore` lists, and take your own edit out of
+        `.gitignore`; make it again after the pull request merges. Then run
         `scripts/ai-dlc/go/ai-dlc-update pull apply --carried-machinery-slice <base> <theirs>`, and merge each
         file of a `WORK classify` line by step 4 of `SKILL.md`. When it names no file, the merges are done already.
         When it stops at a `HARD` row, settle that by the row's own text and run it again.
      2. `scripts/ai-dlc/go/ai-dlc-update pull finish --carried-machinery-slice <base> <theirs>`; it exits 1 and
         withholds `.claude/settings.json` as `finish-template-json-unmerged`. Settle any other row it withholds
-        and run it again before action 3. Once a `pull finish` exits 0, never run it again: go on with action 5.
-     3. `scripts/ai-dlc/go/ai-dlc-update settings merge --base <base> --theirs <theirs>`.
+        and run it again before action 3. Once a `pull finish` exits 0, never run it again: run the
+        `apply gates` of action 3 if they have not passed, then go on with action 5.
+     3. `scripts/ai-dlc/go/ai-dlc-update settings merge --base <base> --theirs <theirs>`. Then
+        `scripts/ai-dlc/go/ai-dlc-update apply gates --base <base> --theirs <theirs>`. Do what the rows
+        under each line that is not PASS say, and run it again. Go on only when it exits 0 and each `HARD-*` row
+        still under `hard-blockers` is one the operator accepted for that path.
      4. The command of action 2 again; it exits 0.
-     5. `scripts/ai-dlc/go/ai-dlc sync agents`.
+     5. `scripts/ai-dlc/go/ai-dlc sync agents`, then `scripts/ai-dlc/go/ai-dlc-update sync ignore`.
      6. `scripts/ai-dlc/go/ai-dlc-update pull record <base> <theirs> -- <the files actions 3 and 5 changed>`.
      7. `scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>`.

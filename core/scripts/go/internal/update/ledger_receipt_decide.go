@@ -54,48 +54,62 @@ func ledgerLabel(shape, line string) string {
 	return strings.ReplaceAll(line, "`", "")
 }
 
-// ledgerReceipts lists the receipts of every open entry in the order of the ledger. closes holds one answer
-// per line of doc. A fence hides no receipt and no close: only the opening of an entry is judged by fences.
-func ledgerReceipts(doc []byte, closes []ledgerCloses) []ledgerReceipt {
+// ledgerItem is one entry of a ledger.
+type ledgerItem struct {
+	Label   string // the name it goes by, which a backticked-id line below it may give
+	Closed  bool
+	At, End int             // the index of its opening line and of the line after its last
+	Adopted []int           // the indexes of the backticked-id lines that gave it its label
+	Texts   []ledgerReceipt // its receipts, with Text and Wide alone
+}
+
+// ledgerItems lists every entry of a ledger, open and closed, in order. closes holds one answer per line of
+// doc. A fence hides no receipt and no close: only the opening of an entry is judged by fences.
+func ledgerItems(doc []byte, closes []ledgerCloses) []ledgerItem {
 	lines, facts := record.LedgerSplit(doc), record.LedgerLines(doc)
-	var (
-		out    []ledgerReceipt
-		label  string
-		closed bool
-		texts  []ledgerReceipt
-	)
-	flush := func() {
-		if label != "" && !closed {
-			for i, t := range texts {
-				t.Entry, t.Ord, t.Of = label, i+1, len(texts)
-				out = append(out, t)
-			}
-			if len(texts) == 0 && record.LedgerEntryID(label) != "" {
-				out = append(out, ledgerReceipt{Entry: label})
-			}
-		}
-		label, closed, texts = "", false, nil
-	}
+	var out []ledgerItem
 	for i, l := range lines {
 		f := facts[i]
-		if f.RelabelID != "" && label != "" && record.LedgerEntryID(label) == "" {
-			label = f.RelabelID
-			continue
-		}
 		if f.Shape != "" {
-			flush()
-			label, closed = ledgerLabel(f.Shape, l), closes[i].Entry
+			out = append(out, ledgerItem{Label: ledgerLabel(f.Shape, l), Closed: closes[i].Entry, At: i, End: i + 1})
 			continue
 		}
-		closed = closed || closes[i].Body
+		if len(out) == 0 {
+			continue
+		}
+		e := &out[len(out)-1]
+		e.End = i + 1
+		if f.RelabelID != "" && e.Label != "" && record.LedgerEntryID(e.Label) == "" {
+			e.Label = f.RelabelID
+			e.Adopted = append(e.Adopted, i)
+			continue
+		}
+		e.Closed = e.Closed || closes[i].Body
 		if m := ledgerReceiptRe.FindString(l); m != "" {
 			t := strings.TrimRightFunc(l[len(m):], base.IsSpaceEither)
 			t = strings.TrimRightFunc(strings.TrimRight(t, "`"), base.IsSpaceEither)
 			c := base.TrimRightSpaceC(strings.TrimRight(base.TrimRightSpaceC(l[len(m):]), "`"))
-			texts = append(texts, ledgerReceipt{Text: t, Wide: t != c})
+			e.Texts = append(e.Texts, ledgerReceipt{Text: t, Wide: t != c})
 		}
 	}
-	flush()
+	return out
+}
+
+// ledgerReceipts lists the receipts of every open entry in the order of the ledger.
+func ledgerReceipts(doc []byte, closes []ledgerCloses) []ledgerReceipt {
+	var out []ledgerReceipt
+	for _, e := range ledgerItems(doc, closes) {
+		if e.Label == "" || e.Closed {
+			continue
+		}
+		for i, t := range e.Texts {
+			t.Entry, t.Ord, t.Of = e.Label, i+1, len(e.Texts)
+			out = append(out, t)
+		}
+		if len(e.Texts) == 0 && record.LedgerEntryID(e.Label) != "" {
+			out = append(out, ledgerReceipt{Entry: e.Label})
+		}
+	}
 	return out
 }
 

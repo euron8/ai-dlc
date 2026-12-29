@@ -50,7 +50,8 @@ func runProcess(program string, args []string, run func(w World, program string,
 
 // watchSignals makes INT, QUIT, TERM and HUP end the process the runner's way: TERM to the group of every command
 // the verb still runs, a wait for them (KILL after termGrace), then the exit functions, then exit with 128
-// plus the signal's number. A command in this process's own group is signalled alone (runShared). A HUP or an INT
+// plus the signal's number, which after an INT may be another's (endStopped). A command in this process's own group is signalled
+// alone (runShared). A HUP or an INT
 // that was ignored when the program started stays ignored: a program started under nohup is not ended by HUP. TERM and QUIT are taken even then: the Go runtime keeps an
 // inherited ignore for those two only. It returns the signals it took.
 func watchSignals(w World, program string) []os.Signal {
@@ -104,7 +105,7 @@ func endingSignal(ends, ints <-chan os.Signal, held func() bool) os.Signal {
 }
 
 // EndOnSignal is what a signal does, without the process's end: it stops the commands the verb runs, runs
-// the exit functions, releases the locks, and returns the exit, 128 plus the signal's number. From its
+// the exit functions, releases the locks, and returns the exit, 128 plus the signal's number (after an INT see endStopped). From its
 // first line the verb's World is stopped: no command of the verb's starts and none answers. A second call
 // never returns: the first is doing the work.
 func EndOnSignal(w World, program string, signum int) int {
@@ -119,7 +120,9 @@ func EndOnSignal(w World, program string, signum int) int {
 	return endStopped(w, program, signum, groups)
 }
 
-// endStopped is EndOnSignal once the World is stopped; groups are the commands that ran then.
+// endStopped is EndOnSignal once the World is stopped; groups are the commands that ran then. After an INT the exit is that of a
+// signal that kills, if this process's own group got one too before its commands had ended. One that a child they left sends
+// later counts only if it comes before the watcher is asked. All else goes by the INT.
 func endStopped(w World, program string, signum int, groups []int) int {
 	e := w.exits
 	awaited := e.awaited(signum)
@@ -155,10 +158,17 @@ func endStopped(w World, program string, signum int, groups []int) int {
 			<-idle // however long it takes: Cmd.Outlast
 		}
 	}
+	exit := 128 + signum
+	if signum == signumINT {
+		// The commands were waited for, within the limits above, so the watcher has what they sent. This process's own copy may still be to come.
+		if died := e.watcher.diedOf(); died != 0 {
+			exit = 128 + int(died)
+		}
+	}
 	for _, p := range e.Run() {
 		fmt.Fprintf(w.Stderr, "%s: panic at exit: %s\n", program, p)
 	}
-	return 128 + signum
+	return exit
 }
 
 func signalGroup(pgid, sig int) { syscall.Kill(-pgid, syscall.Signal(sig)) }
@@ -1621,20 +1631,26 @@ func leaveTerminal() {
 
 // groupWatcher is the watcher of the commands that are in this process's own group (runShared): one for the whole run, in that group
 // too. A signal to the group reaches the command, this process and the watcher at once, and the command may have ended before this
-// process has taken its own. The watcher has it by then, and is asked before anyone hears how the command ended.
+// process has taken its own. The watcher has it by then, and is asked before anyone hears how the command ended, and before an INT
+// ends this process (endStopped).
 type groupWatcher struct {
-	mu    sync.Mutex
-	cmd   *exec.Cmd // nil: none runs
-	in    io.WriteCloser
-	back  io.Reader
-	noted int // the interrupts it has told of
+	starting sync.Mutex // held for the whole of start; mu is not, so nobody who asks waits for a start
+	mu       sync.Mutex
+	cmd      *exec.Cmd // nil: none runs
+	in       io.WriteCloser
+	back     io.Reader
+	noted    int            // the interrupts it has told of
+	died     syscall.Signal // what the last one that was ready died of; 0: none has died, or of no signal
 }
 
 // start starts the watcher if none runs, and waits until it is ready.
 func (g *groupWatcher) start() error {
+	g.starting.Lock()
+	defer g.starting.Unlock()
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.cmd != nil {
+	runs := g.cmd != nil
+	g.mu.Unlock()
+	if runs {
 		return nil
 	}
 	self, err := watcherFile()
@@ -1668,16 +1684,22 @@ func (g *groupWatcher) start() error {
 		w.Wait()
 		return errEnded
 	}
+	g.mu.Lock()
 	g.cmd, g.in, g.back = w, in, back
+	g.mu.Unlock()
 	return nil
 }
 
-// ask gives the signal that ended the watcher, or 0, and the number of interrupts it has noted so far. A watcher that ended of no
+// ask gives the signal that ended the watcher, or 0, and the number of interrupts it has noted so far. One that an earlier ask found
+// dead is told of again. A watcher that ended of no
 // signal, which it does not do while its input is open, counts as killed: nobody can say then what the group got.
 func (g *groupWatcher) ask() (died syscall.Signal, noted int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.cmd == nil {
+		if g.died != 0 {
+			return g.died, g.noted
+		}
 		return syscall.SIGKILL, g.noted
 	}
 	w, answered := g.cmd, make(chan struct{})
@@ -1703,12 +1725,21 @@ func (g *groupWatcher) ask() (died syscall.Signal, noted int) {
 		case err != nil:
 			w.Wait()
 			g.cmd = nil
-			if died = diedOf(w.ProcessState); died == 0 {
-				died = syscall.SIGKILL
+			if g.died = diedOf(w.ProcessState); g.died == 0 {
+				return syscall.SIGKILL, g.noted
 			}
-			return died, g.noted
+			return g.died, g.noted
 		}
 	}
+}
+
+// diedOf asks the watcher and gives the signal that ended it, also when an earlier ask found it dead; 0 when it runs, never ran, or
+// ended of no signal.
+func (g *groupWatcher) diedOf() syscall.Signal {
+	g.ask()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.died
 }
 
 // runShared runs a command in this process's own group, as a shell script runs its commands. It is for one that is lent no
