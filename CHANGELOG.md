@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1517.0] - 2026-12-29
+
+### A dropped efficiency entry of the backlog can be closed as dropped (BL-1583)
+
+- This is about the distribution's own backlog, `docs/backlog.md`. Nothing changes in a project.
+- An efficiency entry closes with the outcome that was measured. When the operator dropped the goal there is no outcome to state, so `backlog receipts` and `backlog rotate` refused every true close of such an entry, and it stayed open.
+- Such an entry now closes with one line in its own text: `Dropped, not met: operator <YYYY-MM-DD>, "<the operator's words>"`. The line says that the goal was given up. It claims no measurement and no result.
+- The date and the quoted words are required, and nothing but a full stop may follow them. No program can check that the operator said the words: the line makes the claim visible, with a day to look it up by.
+- An efficiency entry closed with neither line is still refused. One that has an `Outcome measured:` line is judged on that line as before, and a dropped entry with a verdict or a removal line is refused.
+
 ## [0.1516.0] - 2026-12-29
 
 ### A test suite that hangs is ended and reported (BL-1584)

@@ -22,6 +22,7 @@ const (
 	effFell   = "Outcome measured: on s319, " + effWhere + "before 10 after 5; " + effScript + "."
 	effDnf    = "Outcome measured: on s319, " + effWhere + "before 10 after 12; " + effScript + "; it did not fall, " + effTable + ":5 \"round two\"."
 	effLanded = "**LANDED (v1.5.0).**"
+	effDrop   = "Dropped, not met: operator 2026-12-29, \"yes, close it\""
 
 	effFellClose = effFiling + "\nVerdict: requirements fell\n" + effFell + "\n\n" + effLanded
 	effDnfClose  = effFiling + "\nVerdict: requirements did not fall\n" + effDnf + "\n\n" + effLanded
@@ -112,6 +113,8 @@ func effCases() []effCase {
 	fell := func(old, new string) string { return effSwap(effFellClose, old, new) }
 	dnf := func(old, new string) string { return effSwap(effDnfClose, old, new) }
 	gone := func(old, new string) string { return effSwap(effGoneClose, old, new) }
+	drop := effFiling + "\n" + effDrop + "\n\n" + effLanded
+	dropped := func(old, new string) string { return effSwap(drop, old, new) }
 	filed := func(old, new string) string { return effSwap(effFiling, old, new) }
 	noStep := effTag + " " + effRuling + " There is no graph pipeline step.\nverify: manual\n"
 	return []effCase{
@@ -164,6 +167,27 @@ func effCases() []effCase {
 		{"a sound close", effFiling, effFellClose, ""},
 		{"no outcome", effFiling, fell(effFell, "It fell."), "E1 NO-OUTCOME"},
 		{"an outcome in a fence", effFiling, fell(effFell, "```\n"+effFell+"\n```"), "E1 NO-OUTCOME"},
+		{"dropped by the operator", effFiling, drop, ""},
+		{"dropped, br and bold", effFiling, dropped(effDrop, "<br>**Dropped, not met:** operator 2026-12-29, \"yes, close it\"."), ""},
+		{"dropped, no words", effFiling, dropped(", \"yes, close it\"", ""), "E1 NO-OUTCOME"},
+		{"dropped, empty words", effFiling, dropped("yes, close it", " "), "E1 NO-OUTCOME"},
+		{"dropped, words with no closing quote", effFiling, dropped("close it\"", "close it"), "E1 NO-OUTCOME"},
+		{"dropped, text after the words", effFiling, dropped("close it\"", "close it\" and it fell"), "E1 NO-OUTCOME"},
+		{"dropped, a second quotation", effFiling, dropped("close it\"", "close it\", it fell by \"half\""), "E1 NO-OUTCOME"},
+		{"dropped, the template with only the date filled in", effFiling, dropped("yes, close it", "<the operator's words>"), "E1 NO-OUTCOME"},
+		{"dropped, a tab", effFiling, dropped("met: operator", "met:\toperator"), "E1 NO-OUTCOME"},
+		{"dropped, a carriage return", effFiling, dropped("close it\"", "close it\"\r"), "E1 NO-OUTCOME"},
+		{"dropped, no date", effFiling, dropped(" 2026-12-29", ""), "E1 NO-OUTCOME"},
+		{"dropped, month 13", effFiling, dropped("2026-12-29", "2026-13-29"), "E1 NO-OUTCOME"},
+		{"dropped, day 32", effFiling, dropped("2026-12-29", "2026-12-32"), "E1 NO-OUTCOME"},
+		{"dropped by another", effFiling, dropped("met: operator", "met: lead"), "E1 NO-OUTCOME"},
+		{"dropped, mid-line", effFiling, dropped("Dropped, not met", "It is Dropped, not met"), "E1 NO-OUTCOME"},
+		{"dropped, a no-break space", effFiling, dropped("met: operator", "met:\u00a0operator"), "E1 NO-OUTCOME"},
+		{"dropped, in a fence", effFiling, dropped(effDrop, "```\n"+effDrop+"\n```"), "E1 NO-OUTCOME"},
+		{"dropped, only in a section after the entry", effFiling, dropped(effDrop+"\n\n"+effLanded, effLanded+"\n## Notes\n"+effDrop), "E1 NO-OUTCOME"},
+		{"dropped, beside an outcome that does not hold", effFiling, dropped(effDrop, effDrop+"\n\nOutcome measured: later"), "E1 NO-SPRINT"},
+		{"dropped, beside a verdict", effFiling, dropped(effDrop, "Verdict: requirements fell\n"+effDrop), "E1 DROPPED-CLAIMS"},
+		{"dropped, beside a removal", effFiling, dropped(effDrop, "Removal absent: core/gone.txt \"the old step text\"\n"+effDrop), "E1 DROPPED-CLAIMS"},
 		{"the last outcome counts", effFiling, fell(effFell, effFell+"\n\nOutcome measured: later"), "E1 NO-SPRINT"},
 		{"no sprint", effFiling, fell("on s319", "on it"), "E1 NO-SPRINT"},
 		{"sprint 400", effFiling, fell("on s319", "on s400"), ""},

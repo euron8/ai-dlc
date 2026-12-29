@@ -23,7 +23,8 @@ var backlogEffRule = map[string]string{
 
 // backlogEffSay is what each code asks for.
 var backlogEffSay = map[string]string{
-	"NO-OUTCOME":        "a closed efficiency entry needs an 'Outcome measured:' line outside a fence",
+	"NO-OUTCOME":        "a closed efficiency entry needs an 'Outcome measured:' line outside a fence, or, when the operator dropped it, the one line " + backlogDroppedForm,
+	"DROPPED-CLAIMS":    "a dropped entry claims no result: it has no 'Verdict:' and no 'Removal' line",
 	"NO-SPRINT":         "the outcome names no sprint (sNNN or 'sprint NNN'); with no sprint it says '" + backlogEffNoStepText + "' and where 'the cost lives in'",
 	"SHAPE":             "the outcome needs the words token-equivalent, API and gap-inclusive, and a figure ('<n> h' or '$<n>') as the first number after each of lead and subagent",
 	"NO-SCRIPT":         "the outcome names no tracked script that measured it: a path to one, or a directory and a script name under it",

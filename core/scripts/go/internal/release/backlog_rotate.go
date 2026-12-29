@@ -123,7 +123,7 @@ func BacklogRotate(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stdout, "  %s  PENDING, not moved: %s is not out yet (the tree is at %s)\n", e.Label, v, l.Version)
 	}
 	if len(split.NoOutcome) > 0 {
-		return backlogRefuse(w, "no-outcome", "an efficiency close carries no line opening `Outcome measured:`", split.NoOutcome)
+		return backlogRefuse(w, "no-outcome", "an efficiency close carries no line opening `Outcome measured:` and no line "+backlogDroppedForm, split.NoOutcome)
 	}
 	values := map[string]string{"moved": backlogLabels(split.Entries), "pending": backlogLabels(split.Pending)}
 	if len(split.Entries) == 0 {
