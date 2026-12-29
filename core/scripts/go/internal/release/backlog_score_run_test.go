@@ -291,18 +291,19 @@ func TestBacklogScoreReentered(t *testing.T) {
 	}
 }
 
-// Every receipt is handed the ledger's identity, and not the caller's git variables or the engine's cache.
+// Every receipt is handed the ledger's identity and the build cache a go test needs, and not the caller's git variables or the engine's cache.
 func TestBacklogScoreReceiptEnvironment(t *testing.T) {
 	seen := filepath.Join(t.TempDir(), "seen")
-	line := `printf '%s|%s|%s' "$` + backlogReentryEnv + `" "${GIT_DIR-none}" "${` + backlogScoreMemo + `-none}" > '` + seen + `'; grep -qx 'zz' ./VERSION`
-	w, _ := scoreRepo(t, map[string]string{ledgerRel: pre + entry("1", sh(line))})
+	line := `printf '%s|%s|%s|%s' "$` + backlogReentryEnv + `" "${GIT_DIR-none}" "${` + backlogScoreMemo + `-none}" "$` + goTestCacheEnv + `" > '` + seen + `'; grep -qx 'zz' ./VERSION`
+	w, c := scoreRepo(t, map[string]string{ledgerRel: pre + entry("1", sh(line))})
+	c.SetEnv(goTestCacheEnv, "/the/cache")
 	t.Setenv(backlogScoreMemo, "x")
 	r := scoreRunOf(t, w)
 	if v := backlogScoreRules(r); v.Err != nil || len(v.Findings) != 0 {
 		t.Fatalf("%+v", v)
 	}
 	b, err := os.ReadFile(seen)
-	if err != nil || string(b) != backlogReentryKey(r.Common, r.L.Top, r.L.Path)+"|none|none" {
+	if err != nil || string(b) != backlogReentryKey(r.Common, r.L.Top, r.L.Path)+"|none|none|/the/cache" {
 		t.Fatalf("%v %q", err, b)
 	}
 }

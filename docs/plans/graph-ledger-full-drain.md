@@ -726,7 +726,7 @@ candidate's surviving half is upstream's to file and build, never a question for
      mandatory brief sentences.
    - Verification is proportional to the change: `.claude/rules/operator-rulings.md`, "The burden of
      verifying a change is proportional to the change". A hand verifies only its own change
-     (`bash -n`, its discriminating probe, `go vet` and `go test -count=1 -p 2` on the packages it changed). The
+     (`bash -n`, its discriminating probe, `go vet` and `core/scripts/go/ai-dlc-release release go-test` on the packages it changed). The
      push gate is the one full verification; nobody re-runs validators or carriers around it.
    - The gate and its state: `CLAUDE.md`, "A push is its own gate", and
      `.claude/rules/verification-discipline.md`, "Verify a release the way the gate runs it".

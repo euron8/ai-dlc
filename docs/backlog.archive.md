@@ -62277,3 +62277,38 @@ Provenance: batch 286, cluster SUITELIMIT; id allocated by lead ai-dlc-manager.
 **LANDED (v0.1516.0).** Batch 286. Items 1 to 3.
 
 verify: sh cd core/scripts/go || exit 9; grep -q "^func TestIdleWithAnOutputFile(" internal/base/idle_test.go || exit 9; grep -q "^func TestStoryIntegrateSuiteHangs(" internal/state/story_integrate_silence_test.go || exit 9; n="$(go test -count=1 -v -run "^(TestIdleWithAnOutputFile|TestStoryIntegrateSuiteSilent|TestStoryIntegrateSuiteHangs)$" ./internal/base ./internal/state | grep -c -E "^--- PASS: ")"; [ "$n" = 3 ] || exit 3
+## BL-1582 — a push waits beside the test runs of the builder sessions
+
+Cluster SLOTSGO. The files: `core/scripts/go/internal/release/gotest.go`, `gotest_decide.go` and `core/scripts/go/internal/basetest/turn.go`.
+
+A push runs every Go test of the module. Test runs of other sessions beside it slow it down: the first push of 0.1514.0 ended at Go's ten-minute limit in package update, with three sessions' runs on the box, and no test had failed. Until now the lead kept the box free with a message to every session before each push, which each had to answer. The pool of worker slots that did this for the shell tests went with them in 0.1475.0.
+
+Work list:
+
+1. BUILT. `release go-test` runs each package as a `go test` of its own, two at a time. It reads the marker that the push hook writes. While a push gate runs, no package starts. A package that runs when a gate starts gets TERM, to the group of its `go test`, and never KILL; when every process that was under it has ended and the gate has too, it runs again. It is told as stopped, not as failed. A package that had passed is not run again.
+2. BUILT. The marker names a process and its start, so the marker of a push that died, or of a number given to a later process, holds nothing. The push hook is unchanged.
+3. BUILT. A test binary that links package basetest refuses to run when `go test` started it without `AI_DLC_GO_CACHE`, which the hook, the verb and the runner of `verify:` lines set. The refusal names the verb.
+4. BUILT. `CLAUDE.md`, "Build process", builder step 5, `docs/go-unit-standards.md` 8.4 and 8.8, the instructions of the writing hand (`.claude/agents/ai-dlc-hand-writer.md`) and the drain plan name the verb.
+   The operator approved the edits of `CLAUDE.md` and of the writing hand in the builder's session on Dec 29: "yes to both".
+
+Done when a session's test run gives way to a push by itself, with no message from the lead.
+
+Limits:
+
+- A stopped package costs the time it had run by then, for each package and each push. A session waits for as long as the gate runs.
+- Two sessions do not wait for each other: both give way to a push.
+- A process that a test started and that outlives the TERM is waited for and not stopped. After 30 seconds the verb says which ones are left. When `ps` cannot be read, nothing is stopped; if a run had been stopped before, the verb ends with exit 2, for it cannot know what is left.
+- The marker is in the common git directory. A separate clone does not see the gates of this one.
+- Not refused: a binary built with `go test -c`, a run with `AI_DLC_GO_CACHE` set by hand, and the packages `basetest/routine` and `basetest/share`. Comparison programs, trial updates, `go vet` and the `go test` of a `verify:` line do not give way.
+- It does not change how long package update takes, nor any test whose verdict moves with load: BL-1526 and BL-868 stay as they are.
+- A `go test` that is stopped leaves its build directory in the temporary directory.
+
+Result: by hand, on a scratch repository, two running packages were stopped when a marker appeared and ran again after it, and the third, which had passed, did not; the markers of a dead process and of a later one held nothing; two runs at once waited for one marker. On a clone, packages `base` and `update/half` were stopped once, and none of the 9 processes under them was there a second later. What it does for the time of a push is unknown until the first push that uses it.
+
+Step: n/a
+
+Provenance: batch 286, cluster SLOTSGO, by ai-dlc-64; ordered by the operator on 2026-12-29; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1518.0).** Batch 286. Items 1 to 4.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestGoTestGivesWayToAPush(" internal/release/gotest_test.go || exit 9; n="$(go test -count=1 -v -run "^TestGoTest(GivesWayToAPush|WaitsForALiveGateAlone)$" ./internal/release | grep -cE "^--- PASS: TestGoTest(GivesWayToAPush|WaitsForALiveGateAlone) ")"; [ "$n" = 2 ] || exit 3

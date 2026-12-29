@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1518.0] - 2026-12-29
+
+### A push of this repository goes ahead of the test runs of its builders (BL-1582)
+
+- Nothing changes in your project: the command below runs in the AI/DLC repository only, and nothing calls it in yours.
+- For work on AI/DLC itself: run Go tests with `core/scripts/go/ai-dlc-release release go-test [-<flag>[=<value>]]... <package>...`. While a push's checks run, it starts no package; a package that runs when a push starts is stopped and runs again afterwards. A package that had passed is not run again.
+- A `go test` typed by hand is refused for nearly every package, and the refusal names that command.
+- A stopped package costs the time it had run by then.
+
 ## [0.1517.0] - 2026-12-29
 
 ### A dropped efficiency entry of the backlog can be closed as dropped (BL-1583)

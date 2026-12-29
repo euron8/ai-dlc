@@ -22,7 +22,7 @@ func replacedRL1() []base.Replacement {
 		{Old: claim, Form: "", Verb: program + ClaimVerb},
 		{Old: claim, Form: "--push-remote", Note: gone},
 		{Old: claim, Form: "--push-refs", Note: gone},
-		{Old: old("gate-wait"), Form: "", Note: "library; no command: the window's commands read a push gate's marker themselves, and nothing waits for one"},
+		{Old: old("gate-wait"), Form: "", Note: "library; no command: the window's commands read a push gate's marker themselves; " + program + GoTestVerb + " reads it too, and waits"},
 	}
 }
 

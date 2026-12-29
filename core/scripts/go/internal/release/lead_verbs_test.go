@@ -467,8 +467,8 @@ func TestLeadStepsNeedTheirPlace(t *testing.T) {
 			t.Errorf("%s in an installed tree: %+v", v.Name, r)
 		}
 	}
-	if n != 11 {
-		t.Errorf("%d release verbs, want 11", n)
+	if n != 12 {
+		t.Errorf("%d release verbs, want 12", n)
 	}
 	for _, home := range []string{"relative/home", ""} {
 		l.c.SetEnv(leadHomeEnv, home)

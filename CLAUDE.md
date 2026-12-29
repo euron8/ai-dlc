@@ -115,7 +115,8 @@ Builder:
    the change plus a mutant it kills (by hand, once; the output goes in the sha message, never into a test). Fold
    tip-adv BLOCKERs and every DEFECT inside the release's own files.
 5. The session, not a hand: on the exact tree, in `core/scripts/go`, run `go vet ./...`, the tests of the packages
-   you changed and of the packages that import what you changed (`go test -count=1 -p 2`), and
+   you changed and of the packages that import what you changed (`core/scripts/go/ai-dlc-release release go-test <package>...`, which runs
+   `go test -count=1` on two packages at a time and gives way to a push), and
    `core/scripts/go/ai-dlc-release check enforcement-map`. The push gate is the one whole-module run. The push hook is
    the lead's to run.
 6. Send the lead the sha; remove worktree and scratch copies.

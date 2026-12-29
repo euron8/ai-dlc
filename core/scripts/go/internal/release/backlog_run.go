@@ -210,6 +210,6 @@ func (r *backlogRun) backlogReceiptCmd(dir, text string) base.Cmd {
 		Dir:   dir,
 		Argv:  []string{"bash", "-c", `set -uo pipefail; eval "$1"`, backlogReceiptName, text},
 		Unset: backlogGitUnset,
-		Env:   []string{backlogReentryEnv + "=" + backlogReentryKey(r.Common, r.L.Top, r.L.Path)},
+		Env:   append(goTestEnv(r.W), backlogReentryEnv+"="+backlogReentryKey(r.Common, r.L.Top, r.L.Path)),
 	}
 }

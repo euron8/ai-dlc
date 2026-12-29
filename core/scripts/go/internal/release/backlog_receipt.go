@@ -99,6 +99,7 @@ func backlogRunReceipt(w base.World, top string, e backlogEntry) (BacklogRow, er
 			Dir:    top,
 			Argv:   []string{"bash", "-c", `set -uo pipefail; eval "$1"`, backlogReceiptName, plan.Text},
 			Unset:  backlogGitUnset,
+			Env:    goTestEnv(w),
 			Stdout: io.Discard,
 		})
 		if run.Err != nil {
