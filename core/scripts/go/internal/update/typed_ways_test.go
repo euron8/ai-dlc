@@ -1,6 +1,7 @@
 package update
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -231,19 +232,22 @@ func TestRegisterIsFollowed(t *testing.T) {
 	at, _ := strings.CutPrefix(typedSections, "core/skills/")
 	at = ".claude/skills/" + at
 	put(t, k.w.Root, at, "mine\n"+applyMergeCore[0])
-	ask := []string{ClassifyRegisterVerb, "--base", k.b, "--theirs", k.th, "--dist", k.clone(), typedSections}
+	ask := []string{PullRegisterDriftVerb, k.b, k.th, typedSections}
 	text := k.types("refused", ask, 1)
 	c := k.printed("refused", text, ask)
 	if strings.Contains(text, "What is left to do") || !strings.Contains(text, "under a heading") {
 		t.Error(text)
 	}
-	put(t, k.w.Root, at, strings.Replace(applyMergeCore[0], "same\n", "same\nmine\n", 1))
-	if out := k.types("moved under a heading", c[0], 0); !strings.Contains(out, "same\nmine\n") {
-		t.Error(out)
+	moved := strings.Replace(applyMergeCore[0], "same\n", "same\nmine\n", 1)
+	put(t, k.w.Root, at, moved)
+	k.types("moved under a heading", c[0], 0)
+	const layer = applyOverridesRel + "steps__a__consumer-drift.md"
+	if got := k.read(filepath.Join(k.w.Root, layer)); !strings.Contains(got, "same\nmine\n") {
+		t.Error(got)
 	}
 	// Something of the user's stands where the override would go: each of the two ways ends the question.
+	put(t, k.w.Root, at, moved)
 	at = filepath.Join(k.w.Root, at)
-	const layer = applyOverridesRel + "steps__a__consumer-drift.md"
 	const one, two = "\n## One\n\nalpha, ours\nbeta\ngamma\ndelta\n", "\n## Two\n\nsame\nmine\n"
 	r := ClassifyRefs{Base: k.b}
 	put(t, k.w.Root, layer, applyMergeHead(r, "steps/a.md#One")+one)
@@ -699,10 +703,13 @@ func TestBlockersAskAloneIsFollowed(t *testing.T) {
 	put(t, k.w.Root, plain, "mine\n")
 	k.commit()
 	must(t, os.Chmod(filepath.Join(k.w.Root, plain), 0))
-	r, _, _ := k.run(func(w base.World) base.Result {
-		return base.Call(w, ClassifyBlockersVerb, "--base", k.b, "--theirs", k.th)
+	_, out, errOut := k.run(func(w base.World) base.Result {
+		refs, err := ClassifyOpen(w, k.clone(), k.b, k.th, k.w.Root)
+		must(t, err)
+		fmt.Fprint(w.Stdout, ClassifyBlockersText(ClassifyBlockers(w, refs, ClassifyBlockersInput{})))
+		return base.Result{}
 	})
-	text := string(r.Printed) + string(r.PrintedErr)
+	text := out + errOut
 	i := strings.Index(text, "core-drift could not finish")
 	if i < 0 {
 		t.Fatal(text)

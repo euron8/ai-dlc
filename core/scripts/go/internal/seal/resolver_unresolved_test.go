@@ -85,8 +85,28 @@ func rSay(w base.World, verb string, args ...string) string {
 
 func rCheck(w base.World, file string) string { return rSay(w, CheckVerb, file) }
 
+// rRecord is what one recording of text for file comes to, in rSay's words. A file the state directory does not
+// hold and that reads as a review shard is placed and recorded as one.
 func rRecord(w base.World, text, file string) string {
-	return rSay(w, RecordVerb, "merge", Sha([]byte(text)), file)
+	state, sha := record.OutputDir(w), Sha([]byte(text))
+	rec, err := Record(w, state, "merge", sha, file)
+	if err == nil && rec.Status == RecordNotRecorded {
+		if phys, named, perr := physicalNamed(w, file); perr == nil && (looksReview(phys) || looksReview(named)) {
+			var loc ReviewPlace
+			if loc, err = ReviewLocate(w, file); err == nil {
+				rec, err = RecordReview(w, state, "merge", sha, loc)
+			}
+		}
+	}
+	switch {
+	case err != nil:
+		return "exit 2 " + CauseOf(err)
+	case rec.Status == RecordNotRecorded:
+		return "exit 2 " + CauseUsage
+	case rec.Status == RecordMoved:
+		return "exit 1"
+	}
+	return "exit 0"
 }
 
 // rTool is RecordTool's answer. A write that is left with no row is the quiet one: nothing refuses it.

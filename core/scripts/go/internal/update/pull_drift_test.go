@@ -41,10 +41,10 @@ func TestPullRegisterDrift(t *testing.T) {
 	done := ClassifyRegistered{Outcome: "registered", Override: "o.md", Reverted: "core.md", Lines: []string{"REGISTERED  o.md"}}
 	var fails error
 	calls := 0
-	register := func(_ base.World, r ClassifyRefs, core string, write bool) (ClassifyRegistered, error) {
+	register := func(_ base.World, r ClassifyRefs, core string) (ClassifyRegistered, error) {
 		calls++
-		if r.Base != u.base || r.Theirs != u.ships || core != "core/team-roles/x.md" || !write {
-			t.Errorf("asked %s %s %q %v", r.Base, r.Theirs, core, write)
+		if r.Base != u.base || r.Theirs != u.ships || core != "core/team-roles/x.md" {
+			t.Errorf("asked %s %s %q", r.Base, r.Theirs, core)
 		}
 		return done, fails
 	}

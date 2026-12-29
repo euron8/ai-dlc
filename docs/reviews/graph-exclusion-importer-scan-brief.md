@@ -1,11 +1,18 @@
 # BRIEF — narrow the exclusion-importer scan to the code that is deployed
 
 **For the operator to carry into a graph session.** It asks graph to change one file of its own,
-`scripts/check-exclusion-importers.sh`, and to re-record one fixture's inputs. ai-dlc does not ship
-that file, so no ai-dlc release can make this change. Backlog entry on the ai-dlc side: BL-1276.
+`scripts/check-exclusion-importers.sh`. ai-dlc does not ship
+that file, so no ai-dlc release can make this change. Backlog entry on the ai-dlc side: BL-1276,
+dropped by the operator, not met.
 
 **READY, not authorized.** The operator decides when a graph session starts this. A graph session
 makes every change; the ai-dlc session that wrote this wrote nothing to graph.
+
+**This now stands for Part A alone. Part B, the re-record, is WITHDRAWN: do not run it, its row check or the
+Done checks.** Its script, `scripts/ai-dlc/derive-fixture-readsets.sh`, no longer ships, and the Done checks
+read a record that the new push program does not write. Part A stays for one reason: a shorter scan on every
+push, cost not measured. The figures below on how many pushes run the test describe the old hook, which skipped
+a test whose inputs had not changed.
 
 Every figure below carries one of four labels:
 
@@ -25,7 +32,7 @@ The fixture `exclusion-importer` checks that no runtime code imports a file on t
 list. Its last arm scans the whole repository, so every directory in the repository, `_bmad-output/`
 included, counts as one of its inputs. Almost any commit moves one.
 
-| | Today | After part A, the script edit | After part B, the re-record | Label |
+| | Today | After part A, the script edit | After part B, the re-record (WITHDRAWN) | Label |
 |---|---|---|---|---|
 | Directories the live scan walks | 3,728 | 11 | 11 | measured, scratch copy |
 | Inputs the push hook compares | 3,018, of which 1,173 are at or under `_bmad-output` | about the same | 217, none under `_bmad-output` or `hook` | today: measured in graph's key record; after B: measured with graph's own tracer |
@@ -90,9 +97,8 @@ cron or by a host outside those files. `scripts/lib/test-smoke/chainhead_monitor
 
 ## Part A: the script edit
 
-Run everything from `/Users/n8/git/graph`, the main checkout. The tracer in part B refuses a linked
-worktree. Start when no other graph session is working in that checkout, because the steps commit there. Parts A
-and B go out in one push. Part A can ship alone if the row check in part B refuses.
+Run everything from `/Users/n8/git/graph`, the main checkout. Start when no other graph session is working in
+that checkout, because the steps commit there. Part A goes out alone.
 
 1. Answer the question above from graph's own knowledge of its deployments, and write the answer, with
    what it was checked against, in the commit message of step 4.
@@ -164,7 +170,8 @@ bash -n scripts/check-exclusion-importers.sh
 4. Commit that one file on a branch, following graph's normal process. Do not push yet. Then run the
    check in "How to verify part A" and continue only when its last line is `ALL AS EXPECTED`.
 
-5. Go on to part B before pushing.
+5. Once the check in "How to verify part A" ends with `ALL AS EXPECTED`, push part A alone and merge by
+   graph's normal process.
 
 ## How to verify part A
 
@@ -227,7 +234,9 @@ see:
 | Control: importer in `rebalancer/tests/`, which the check has always ignored | pass | pass |
 | A tree with none of the three roots | pass | red, with an error naming the roots |
 
-## Part B: re-record the fixture's inputs
+## Part B: re-record the fixture's inputs (WITHDRAWN)
+
+**WITHDRAWN. Do not run these steps.** The script in step 1 no longer ships.
 
 Do this on the same branch, right after the part A commit and before any push. The hook's record is `stale`
 today, and a stale record is rebuilt from the new input list. If part A is pushed alone first, the record
@@ -297,7 +306,9 @@ then echo "SAFE TO COMMIT"; else echo "DO NOT COMMIT"; exit 1; fi
 
 3. Commit the map on the same branch, push both commits, and merge by graph's normal process.
 
-## Done
+## Done (WITHDRAWN)
+
+**WITHDRAWN. Do not run these checks.** The new push program does not write the record they read.
 
 The hook's key record for the fixture is:
 
@@ -327,4 +338,4 @@ the report and stop.
 ## Report back
 
 Report to the operator on any question, on any decision, on completion, and on an early stop.
-Include the answer to the question, the commits, the verify script's output, the row check's output, and what each done check printed.
+Include the answer to the question, the commit and the verify script's output.

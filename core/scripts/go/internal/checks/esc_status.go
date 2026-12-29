@@ -9,13 +9,12 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// The three verbs of the status rule. Each gives the same verdict: every status an escalation entry carries
+// The two verbs of the status rule. Each gives the same verdict: every status an escalation entry carries
 // is in the closed set the escalation rules publish, every dated entry carries one, and every core-ambiguity
 // line cites a push candidate a ledger heading carries.
 const (
-	EscStatusVerb  = "check escalation-status"  // the verdict
-	EscOpenVerb    = "check escalation-open"    // the verdict and the open report
-	EscEntriesVerb = "check escalation-entries" // the verdict and one row per entry
+	EscStatusVerb = "check escalation-status" // the verdict
+	EscOpenVerb   = "check escalation-open"   // the verdict and the open report
 )
 
 const escStatusUsage = "[<pending.md>]"
@@ -23,7 +22,6 @@ const escStatusUsage = "[<pending.md>]"
 func init() {
 	base.Register(base.Verb{Name: EscStatusVerb, Usage: escStatusUsage, Run: EscStatus})
 	base.Register(base.Verb{Name: EscOpenVerb, Usage: escStatusUsage, Run: EscOpen})
-	base.Register(base.Verb{Name: EscEntriesVerb, Usage: escStatusUsage, Run: EscEntries})
 }
 
 // escVocabPath is the file that publishes the set, under a project root, in either layout; "" when neither
@@ -200,16 +198,6 @@ func EscStatus(w base.World, args []string) base.Result {
 // EscOpen is the verdict with the open report on Stdout. The report is whole at exit 0 and at exit 1.
 func EscOpen(w base.World, args []string) base.Result {
 	return escStatusVerb(w, EscOpenVerb, args, func(run escStatusRun) { escPrint(w, run.Report) })
-}
-
-// EscEntries is the verdict with one row per entry on Stdout: its lines, status, class and heading, tabs
-// between. The rows are every entry at exit 0 and at exit 1.
-func EscEntries(w base.World, args []string) base.Result {
-	return escStatusVerb(w, EscEntriesVerb, args, func(run escStatusRun) {
-		for _, r := range run.Read.Entries {
-			fmt.Fprintln(w.Stdout, escEntryLine(r))
-		}
-	})
 }
 
 // EscRows is the entries of an escalation file as data, with the open report's counts and the verdict. The

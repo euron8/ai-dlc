@@ -163,23 +163,6 @@ func handoffPrint(w base.World, verb, key string, args []string, lines func(*han
 	return base.Result{Values: map[string]string{key: strings.Join(out, "\n")}}
 }
 
-// HandoffDarCheck compares the block in a story with the one its captures render.
-func HandoffDarCheck(w base.World, args []string) base.Result {
-	r, args, bad := handoffOpen(w, HandoffDarCheckVerb, args, 2, 2)
-	if bad != nil {
-		return *bad
-	}
-	t, s, ok := r.at(args[0], args[1])
-	if ok {
-		r.needText(s)
-		r.whole(s)
-		if state, why := r.judgeBlock(t, s); state == handoffBlockMissing {
-			r.refuse("%s", why)
-		}
-	}
-	return r.end("the capture-heads block of "+s.path, fmt.Sprintf("capture-heads block of %s at %s", s.path, handoffShort(t.sha)))
-}
-
 // notFile is the first path the lines cite that the commit tracks as a directory or a submodule; "" for none.
 func (r *handoffRun) notFile(t handoffTree, lines []string) string {
 	for _, c := range handoffCites(lines) {

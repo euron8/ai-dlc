@@ -8,7 +8,7 @@ import (
 )
 
 // pullRegister is ClassifyRegister's shape.
-type pullRegister func(base.World, ClassifyRefs, string, bool) (ClassifyRegistered, error)
+type pullRegister func(base.World, ClassifyRefs, string) (ClassifyRegistered, error)
 
 // pullArtifacts is SelfupArtifacts's shape.
 type pullArtifacts func(w base.World, gitDir, theirs string) ([]string, error)
@@ -47,7 +47,7 @@ func pullDriftRun(w base.World, pair pullPair, core string, register pullRegiste
 	if err != nil {
 		return pullRefuse(w, "register-drift refs", 2, err)
 	}
-	done, err := register(w, refs, core, true)
+	done, err := register(w, refs, core)
 	for _, line := range done.Lines {
 		fmt.Fprintln(w.Stdout, line)
 	}

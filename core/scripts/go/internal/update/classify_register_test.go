@@ -146,20 +146,15 @@ func TestClassifyRegisterAgainstTheShell(t *testing.T) {
 	reason := regexp.MustCompile(`(?m)^(reason: TODO|kind: ).*$`)
 	said := make([]ClassifyRegistered, len(rows))
 	for i, c := range rows {
-		dry, err := ClassifyRegister(w, r, "core/"+name(i), false)
-		must(t, err)
-		if !maps.Equal(registerTree(t, root), before) {
-			t.Fatalf("%s: a dry run changed the project", c.name)
-		}
-		got, err := ClassifyRegister(w, r, "core/"+name(i), true)
+		got, err := ClassifyRegister(w, r, "core/"+name(i))
 		must(t, err)
 		if said[i] = got; got.Outcome != c.want {
 			t.Errorf("%s: %s, want %s: %q", c.name, got.Outcome, c.want, got.Lines)
 		}
-		if got.Outcome == done && dry.Outcome == ClassifyWouldRegister && got.Override == dry.Override && got.Extension == dry.Extension && got.Reverted == dry.Reverted {
+		if got.Outcome == done {
 			before = registerTree(t, root)
-		} else if got.Outcome != dry.Outcome || !maps.Equal(registerTree(t, root), before) {
-			t.Errorf("%s: the dry run says %+v, the run %+v", c.name, dry, got)
+		} else if !maps.Equal(registerTree(t, root), before) {
+			t.Errorf("%s: %s wrote", c.name, got.Outcome)
 		}
 	}
 	read := func(root, rel string) string {
@@ -227,19 +222,29 @@ func TestClassifyRegisterLeavesASetupSite(t *testing.T) {
 	must(t, err)
 	filled := strings.Replace(string(text), "\n- {ownership_paths}\n", "\n- `src/`\n- `tests/`\n- `docs/`\n", 1)
 	w, _, r := classifyPair(t, classifyFiles{core: string(text)}, nil, classifyFiles{at: filled})
-	got, err := ClassifyRegister(w, r, core, false)
+	got, err := ClassifyRegister(w, r, core)
 	must(t, err)
 	if filled == string(text) || got.Outcome != ClassifyNoDifference {
 		t.Errorf("a site filled with three lines: %+v", got)
 	}
-	put(t, w.Root, at, strings.Replace(filled, "\n## Responsibilities\n", "\n## Responsibilities\n\n- Mine.\n", 1))
-	got, err = ClassifyRegister(w, r, core, false)
+	mine := strings.Replace(filled, "\n## Responsibilities\n", "\n## Responsibilities\n\n- Mine.\n", 1)
+	put(t, w.Root, at, mine)
+	got, err = ClassifyRegister(w, r, core)
 	must(t, err)
-	if said := strings.Join(got.Lines, "\n"); got.Outcome != ClassifyWouldRegister || !strings.Contains(said, "\n- Mine.\n") || strings.Contains(said, "- `src/`") || !strings.Contains(said, "put each value back in its place") {
-		t.Errorf("and a line of the project's elsewhere: %+v", got)
+	var layers string
+	for _, rel := range []string{got.Override, got.Extension} {
+		if rel != "" {
+			written, err := os.ReadFile(filepath.Join(w.Root, rel))
+			must(t, err)
+			layers += string(written)
+		}
 	}
+	if got.Outcome != ClassifyRegisterDone || !strings.Contains(layers, "\n- Mine.\n") || strings.Contains(layers, "- `src/`") || !strings.Contains(strings.Join(got.Lines, "\n"), "put each value back in its place") {
+		t.Errorf("and a line of the project's elsewhere: %+v\n%s", got, layers)
+	}
+	put(t, w.Root, at, mine)
 	put(t, w.Root, got.Override, "other\n")
-	got, err = ClassifyRegister(w, r, core, false)
+	got, err = ClassifyRegister(w, r, core)
 	must(t, err)
 	if said := strings.Join(got.Lines, "\n"); got.Outcome != ClassifyLayerExists || !strings.Contains(said, "keep each value in it") {
 		t.Errorf("and a layer file in the way: %+v", got)
@@ -293,7 +298,7 @@ func TestClassifyRegisterStopped(t *testing.T) {
 	must(t, err)
 	must(t, os.Chmod(installed, 0o640))
 	start := registerTree(t, root)
-	got, err := ClassifyRegister(w, r, core, true)
+	got, err := ClassifyRegister(w, r, core)
 	must(t, err)
 	whole := registerTree(t, root)
 	if want := (ClassifyRegistered{Outcome: ClassifyRegisterDone, Override: ".claude/skills/ai-dlc/overrides/steps__retro__consumer-drift.md",
@@ -311,7 +316,7 @@ func TestClassifyRegisterStopped(t *testing.T) {
 			must(t, os.WriteFile(installed, edited, 0o640))
 			stopped := w
 			stopped.FS = &registerStop{FS: w.FS, root: root, done: done, lands: lands}
-			part, err := ClassifyRegister(stopped, r, core, true)
+			part, err := ClassifyRegister(stopped, r, core)
 			if err == nil || part.Outcome != "" || part.Reverted != "" || (part.Override != "") != (done > 0) || (part.Extension != "") != (done > 1) {
 				t.Errorf("stopped after %d: %+v, %v", done, part, err)
 			}
@@ -325,7 +330,7 @@ func TestClassifyRegisterStopped(t *testing.T) {
 			if !strings.Contains(all, "be brief") || !strings.Contains(all, registerEdited) {
 				t.Errorf("stopped after %d (landed %v): an edit is nowhere", done, lands)
 			}
-			again, err := ClassifyRegister(w, r, core, true)
+			again, err := ClassifyRegister(w, r, core)
 			if want := map[bool]string{true: ClassifyNoDifference, false: ClassifyRegisterDone}[done == 2 && lands]; err != nil || again.Outcome != want {
 				t.Errorf("the second run after %d: %+v, %v", done, again, err)
 			}
@@ -345,19 +350,12 @@ func TestClassifyRegisterHolds(t *testing.T) {
 	installed := root + "/.claude/skills/ai-dlc/steps/retro.md"
 	edited, err := os.ReadFile(installed)
 	must(t, err)
-	would, err := ClassifyRegister(w, r, core, false)
-	must(t, err)
-	if would.Outcome != ClassifyWouldRegister {
-		t.Fatalf("%+v", would)
-	}
 	hold := func(name, want string, is bool) {
 		t.Helper()
 		before := registerTree(t, root)
-		for _, write := range []bool{false, true} {
-			got, err := ClassifyRegister(w, r, core, write)
-			if want == "" && err == nil || want != "" && (err != nil || got.Outcome != want || got.Override+got.Extension+got.Reverted != "") {
-				t.Errorf("%s: %+v, %v", name, got, err)
-			}
+		got, err := ClassifyRegister(w, r, core)
+		if want == "" && err == nil || want != "" && (err != nil || got.Outcome != want || got.Override+got.Extension+got.Reverted != "") {
+			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 		if is && !maps.Equal(registerTree(t, root), before) {
 			t.Errorf("%s: something was written", name)
@@ -375,13 +373,13 @@ func TestClassifyRegisterHolds(t *testing.T) {
 		must(t, os.Remove(root+p))
 		put(t, root, p, "mine\n")
 		must(t, os.Chmod(root+p, 0))
-		if got, err := ClassifyRegister(w, r, core, true); err == nil {
+		if got, err := ClassifyRegister(w, r, core); err == nil {
 			t.Errorf("a layer file nobody may read: %+v", got)
 		}
 		must(t, os.Remove(root+p))
 	}
 	must(t, os.Chmod(installed, 0))
-	if got, err := ClassifyRegister(w, r, core, true); err == nil {
+	if got, err := ClassifyRegister(w, r, core); err == nil {
 		t.Errorf("a file nobody may read: %+v", got)
 	}
 	must(t, os.Remove(installed))
@@ -401,7 +399,7 @@ func TestClassifyRegisterHolds(t *testing.T) {
 		{"core/nothing/x", ""}, {"team-roles/x", ""}, {"", ""}, {"core/skills/ai-dlc/../../team-roles/x", ""}, {"core/skills/ai-dlc/a\tb.md", ""},
 		{"core/skills/ai-dlc/steps", ""}, {"core/skills/ai-dlc//steps/retro.md", ClassifyRegisterNotThere}, {"core/skills/ai-dlc/steps/retro.md/", ClassifyRegisterNotThere},
 	} {
-		if got, err := ClassifyRegister(w, r, c.core, true); got.Outcome != c.want || (err == nil) != (c.want != "") {
+		if got, err := ClassifyRegister(w, r, c.core); got.Outcome != c.want || (err == nil) != (c.want != "") {
 			t.Errorf("%q: %+v, %v", c.core, got, err)
 		}
 	}
@@ -409,7 +407,7 @@ func TestClassifyRegisterHolds(t *testing.T) {
 	// A file that changes under the run is not put back.
 	changing := w
 	changing.FS = registerChanging{w.FS, root, installed}
-	if got, err := ClassifyRegister(changing, r, core, true); err == nil || got.Override == "" || got.Reverted != "" {
+	if got, err := ClassifyRegister(changing, r, core); err == nil || got.Override == "" || got.Reverted != "" {
 		t.Errorf("changed under the run: %+v, %v", got, err)
 	}
 	if text, _ := os.ReadFile(installed); string(text) != "newer\n" {
@@ -417,7 +415,7 @@ func TestClassifyRegisterHolds(t *testing.T) {
 	}
 	bad := r
 	bad.Base = "none"
-	if got, err := ClassifyRegister(w, bad, core, true); err == nil {
+	if got, err := ClassifyRegister(w, bad, core); err == nil {
 		t.Errorf("a base that is none: %+v", got)
 	}
 }
@@ -494,7 +492,7 @@ func TestClassifyRegisterPassesTheLayerCheck(t *testing.T) {
 	w, _, r := classifyPair(t, from, nil, project)
 	var last ClassifyRegistered
 	for _, c := range cores {
-		got, err := ClassifyRegister(w, r, "core/"+c, true)
+		got, err := ClassifyRegister(w, r, "core/"+c)
 		must(t, err)
 		if last = got; got.Outcome != ClassifyRegisterDone || got.Extension == "" {
 			t.Fatalf("%s: %+v", c, got)

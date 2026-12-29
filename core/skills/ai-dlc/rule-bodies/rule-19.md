@@ -6,7 +6,7 @@ When the lead invokes the Agent tool to spawn a teammate, the spawn MUST
 bind that teammate to its role file (`.claude/team-roles/<role>.md`) --
 the whole contract, not just the model. Two bindings are mandatory:
 
-**(a) Model.** `render-agent-definitions` renders
+**(a) Model.** `scripts/ai-dlc/go/ai-dlc sync agents` renders
 `.claude/agents/<role>.md` from `aiDlcRoles.<role>` — that generated
 definition is the binding: a role-bound dispatch naming it as
 `subagent_type` runs on its `model:` and its `effort:` both, which is

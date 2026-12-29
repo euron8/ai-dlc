@@ -132,7 +132,7 @@ func TestThroughAPlansReaders(t *testing.T) {
 		}
 		want := map[string]string{"story": p.Story, "gate": p.Gate, "pass": "1", "sha": b.sha, "worktree": b.tree, "manifest": p.Manifest,
 			"route": p.Route, "nonce": p.Nonce, "lead-rows": p.LeadRows, "base": b.base, "story-file": transitionStory}
-		for _, key := range append(record.LookPlanKeys(), record.MergePlanNonce) {
+		for _, key := range []string{"story", "gate", "pass", "sha", "base", "route", "worktree", "story-file", "captures", "prior", "shard-dir", "manifest", "lead-rows", record.MergePlanNonce} {
 			w, known := want[key]
 			if all := p.All(key); !known && len(all) > 0 {
 				w = all[0]
@@ -144,9 +144,8 @@ func TestThroughAPlansReaders(t *testing.T) {
 	}
 }
 
-// TestThroughTheLinesOfAGate: the lines a gate run prints are the ones a look-up shows, a passed row aside, and
-// the worklist it leaves reads back row for row.
-func TestThroughTheLinesOfAGate(t *testing.T) {
+// TestThroughTheWorklistOfAGate: the worklist a gate run leaves reads back row for row.
+func TestThroughTheWorklistOfAGate(t *testing.T) {
 	w, _ := armsProject(t)
 	w = atRoot(w, w.Root)
 	g := armsToy(Row{ID: "x1", Kind: KindScript, Rule: "r"}, Row{ID: "x2", Kind: KindScript, Rule: "bad"})
@@ -155,15 +154,6 @@ func TestThroughTheLinesOfAGate(t *testing.T) {
 	list, there, err := record.LookWorklistRead(w, o.Nonce)
 	if err != nil || !there || len(list) != 2 || list[0].Check != "1" || list[1].Check != "2" {
 		t.Errorf("%+v %v %v", list, there, err)
-	}
-	known["bad"] = armsFails("it is wrong")
-	for name, o := range map[string]armsOutcome{"passes": o, "fails": armsWith(w, armsToyAsk, g, known)} {
-		for _, l := range armsLines(g.ID, o, "again") {
-			quiet := strings.HasPrefix(l, record.LookGateResult) && strings.Contains(l, " PASS ") || strings.HasPrefix(l, "LEAD-ROWS:")
-			if record.LookGateLine(l) == quiet {
-				t.Errorf("%s: shown %v: %s", name, !quiet, l)
-			}
-		}
 	}
 }
 

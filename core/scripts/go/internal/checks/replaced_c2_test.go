@@ -19,7 +19,7 @@ func TestReplacedRowsOfC2(t *testing.T) {
 		res + " --any-authorized --timed-release AUDIT-PAST": "",
 		voc + " ":               "check escalation-status",
 		voc + " --open":         "check escalation-open",
-		voc + " --open-entries": "check escalation-entries",
+		voc + " --open-entries": "",
 	}
 	registered := map[string]bool{}
 	for _, n := range base.Names() {
@@ -64,7 +64,7 @@ func TestReplacedRowsOfC2(t *testing.T) {
 			t.Errorf("verb %q is registered and no row names it", n)
 		}
 	}
-	if len(named) != 4 {
-		t.Errorf("the rows name %d verbs, want 4", len(named))
+	if len(named) != 3 {
+		t.Errorf("the rows name %d verbs, want 3", len(named))
 	}
 }

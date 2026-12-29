@@ -4,10 +4,8 @@ import "ai-dlc/internal/base"
 
 // The verbs of this unit.
 const (
-	ClassifyVerb         = "classify"
-	ClassifyBlockersVerb = "blockers"
-	ClassifyRegisterVerb = "drift register"
-	ClassifyDiffVerb     = "differential derivation"
+	ClassifyVerb     = "classify"
+	ClassifyDiffVerb = "differential derivation"
 )
 
 // ClassifyOpen resolves both refs and opens the project. Every later answer is about that project, wherever the

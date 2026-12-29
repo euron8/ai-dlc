@@ -302,19 +302,3 @@ func coreBracket(pat string, p int, r rune) (in bool, end int, closed bool) {
 		}
 	}
 }
-
-// coreMapLines maps each line of text to its installed path. It stops at the first line with no installed
-// place: bad is that line and ok is false; out holds the lines before it.
-func coreMapLines(text string) (out []string, bad string, ok bool) {
-	if text == "" {
-		return nil, "", true
-	}
-	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-		to, placed := MapToInstalled(line)
-		if !placed {
-			return out, line, false
-		}
-		out = append(out, to)
-	}
-	return out, "", true
-}

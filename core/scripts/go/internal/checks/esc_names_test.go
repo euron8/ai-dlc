@@ -114,7 +114,7 @@ func TestEscControlByte(t *testing.T) {
 		w, _ = escTestStatusWorld(t)
 		p = escTestPending(w.Root)
 		escTestPut(t, p, text)
-		for _, verb := range []func(base.World, []string) base.Result{EscStatus, EscOpen, EscEntries} {
+		for _, verb := range []func(base.World, []string) base.Result{EscStatus, EscOpen} {
 			if res := verb(w, []string{p}); res.Exit != want {
 				t.Errorf("%q under a status verb: exit %d, want %d", b, res.Exit, want)
 			}
@@ -138,13 +138,13 @@ func TestEscInlineEntryWithAnEmptyID(t *testing.T) {
 		{head + inline("", "BOGUS") + tail, 1, "2-2"},
 		{head + inline("", "") + tail, 1, "2-2"},
 	} {
-		w, ctl := escTestStatusWorld(t)
+		w, _ := escTestStatusWorld(t)
 		p := escTestPending(w.Root)
 		escTestPut(t, p, c.text)
-		res := EscEntries(w, []string{p})
-		if res.Exit != c.exit || !strings.Contains(ctl.Stdout(), "ENTRY\t"+c.lines+"\t") ||
-			!strings.Contains(ctl.Stdout(), "ENTRY\t1-4\tHARD_BLOCK\topen\t") {
-			t.Errorf("%q: exit %d printed %q; want %d, the inline row at %s and the dated one whole", c.text, res.Exit, ctl.Stdout(), c.exit, c.lines)
+		out, res := escTestEntries(w, p)
+		if res.Exit != c.exit || !strings.Contains(out, "ENTRY\t"+c.lines+"\t") ||
+			!strings.Contains(out, "ENTRY\t1-4\tHARD_BLOCK\topen\t") {
+			t.Errorf("%q: exit %d printed %q; want %d, the inline row at %s and the dated one whole", c.text, res.Exit, out, c.exit, c.lines)
 		}
 	}
 }

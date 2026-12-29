@@ -13,8 +13,6 @@ import (
 const (
 	// DecRulingLookupVerb finds the operator's standing ruling for a question header.
 	DecRulingLookupVerb = "ruling lookup"
-	// DecRulingCheckVerb judges every row of the record of standing rulings.
-	DecRulingCheckVerb = "ruling check"
 )
 
 const decRulingSchemaDist = "core/schemas/operator-standing-rulings.json"
@@ -58,7 +56,7 @@ func decRulingReadLines(w base.World, rel string) (decRulingFile, error) {
 	return decRulingFile{Present: present, Lines: decRulingLines(data)}, err
 }
 
-// decRulingLoad reads the record and what its rows cite, and judges it: the one judge of both verbs.
+// decRulingLoad reads the record and what its rows cite, and judges it.
 func decRulingLoad(w base.World) (g *decRulingGrammar, rec decRulingRecord, findings []base.Finding, err error) {
 	if g, err = decRulingLoadGrammar(w); err != nil {
 		return nil, rec, nil, err
@@ -138,24 +136,6 @@ func DecRulingLookup(w base.World, args []string) base.Result {
 	}}
 }
 
-// DecRulingCheck is the verb: exit 0 and the number of rows when every row conforms and is sourced, a record
-// that is absent or empty having none; exit 1 with the findings otherwise.
-func DecRulingCheck(w base.World, args []string) base.Result {
-	if len(args) != 0 {
-		return base.Usage(w, DecRulingCheckVerb)
-	}
-	g, rec, findings, err := decRulingLoad(w)
-	if err != nil {
-		return decRulingRefuse(w, DecRulingCheckVerb, "", err)
-	}
-	if len(findings) > 0 {
-		return base.Result{Exit: 1, Findings: findings}
-	}
-	fmt.Fprintf(w.Stdout, "%s: ok (%d row(s)) in %s\n", DecRulingCheckVerb, len(rec.Rows), base.ShownName(decRulingPath(w, g.Record)))
-	return base.Result{}
-}
-
 func init() {
 	base.Register(base.Verb{Name: DecRulingLookupVerb, Usage: "<header>", Run: DecRulingLookup})
-	base.Register(base.Verb{Name: DecRulingCheckVerb, Usage: "", Run: DecRulingCheck})
 }

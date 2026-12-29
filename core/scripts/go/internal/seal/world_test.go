@@ -385,9 +385,6 @@ func TestRecord(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(state, tPlan)); !os.IsNotExist(err) {
 			t.Error("the planning directory was made")
 		}
-		if res := base.Call(w, RecordVerb, "merge", sha, lone); res.Exit != 2 || res.Values["cause"] != CauseUsage || !strings.Contains(string(res.PrintedErr), "no row was recorded") {
-			t.Errorf("the verb, nothing recordable: %+v %q", res, res.PrintedErr)
-		}
 
 		tPut(t, a, "a\n")
 		tPut(t, pass, "pass\n")
@@ -455,21 +452,18 @@ func TestRecord(t *testing.T) {
 			t.Errorf("a row from another clone: %+v", att[0])
 		}
 
-		// The verb.
+		// A recording by name, read back by the check.
 		tPut(t, a, "a2\n")
-		if res := base.Call(w, RecordVerb, "wait-for-deliverable", sha, a); res.Exit != 1 || len(res.Findings) != 1 || !strings.Contains(res.Findings[0].Text, "no row was recorded") {
-			t.Errorf("the verb, bytes moved: %+v", res)
-		}
 		n := len(tLedgerLines(t, w))
-		if res := base.Call(w, RecordVerb, "wait-for-deliverable", Sha([]byte("a2\n")), a); res.Exit != 0 || len(tLedgerLines(t, w)) != n+1 {
-			t.Errorf("the verb, the right hash: %+v", res)
+		if rec, err = Record(q, state, "wait-for-deliverable", Sha([]byte("a2\n")), a); err != nil || rec.Status != RecordAppended || len(tLedgerLines(t, w)) != n+1 {
+			t.Errorf("the right hash: %+v %v", rec, err)
 		}
 		if res := base.Call(w, CheckVerb, a); res.Exit != 0 || res.Values["row"] != StatusMatch {
-			t.Errorf("the verb's row read back: %+v", res)
+			t.Errorf("the recorded row read back: %+v", res)
 		}
-		for _, args := range [][]string{{"merge", sha}, {"merge", sha, a, a}, {"Merge", sha, a}, {"merge", "zz", a}, {"merge", sha, outside}} {
-			if res := base.Call(w, RecordVerb, args...); res.Exit != 2 || res.Values["cause"] != CauseUsage {
-				t.Errorf("the verb %v: %+v", args, res)
+		for _, args := range [][2]string{{"Merge", sha}, {"merge", "zz"}} {
+			if _, err := Record(q, state, args[0], args[1], a); CauseOf(err) != CauseUsage {
+				t.Errorf("%v: %v", args, err)
 			}
 		}
 		if got := len(tLedgerLines(t, w)); got != n+1 {
@@ -719,13 +713,17 @@ func TestReviewShard(t *testing.T) {
 	if res := base.Call(w, CheckVerb, h); res.Exit != 1 || res.Values["row"] != StatusNone || len(res.Findings) != 1 {
 		t.Errorf("a shard with no row: %+v", res)
 	}
-	// The verb records a review shard too.
+	// A review shard is recorded by RecordReview, and the check reads its row.
 	n := len(tLedgerLines(t, w))
-	if res := base.Call(w, RecordVerb, ProgramWait, Sha([]byte("h\n")), h); res.Exit != 0 || len(tLedgerLines(t, w)) != n+1 {
-		t.Errorf("the verb on a review shard: %+v %q", res, res.PrintedErr)
+	loc, err = ReviewLocate(w, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := RecordReview(w, tState(w), ProgramWait, Sha([]byte("h\n")), loc); err != nil || rec.Status != RecordAppended || len(tLedgerLines(t, w)) != n+1 {
+		t.Errorf("a review shard: %+v %v", rec, err)
 	}
 	if res := base.Call(w, CheckVerb, h); res.Exit != 0 || res.Values["row"] != StatusMatch {
-		t.Errorf("the verb's review row read back: %+v", res)
+		t.Errorf("the review row read back: %+v", res)
 	}
 
 	// Faults are neither a refusal nor a pass.
@@ -751,7 +749,7 @@ func TestReviewPlacement(t *testing.T) {
 	f := tPut(t, tReviewShard(wt, "f.md"), "finding\n")
 	tRow(t, w, record.ArtifactSeal{Path: tReviewRel("f.md"), Root: wt, Actor: ActorAgent, AgentID: tAgent, SHA256: Sha([]byte("finding\n"))})
 
-	// A file git cannot place: an environment fault, from the functions and from both verbs.
+	// A file git cannot place: an environment fault, from the functions and from the check verb.
 	lost, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -765,9 +763,6 @@ func TestReviewPlacement(t *testing.T) {
 	tFault(t, "ReviewShard outside every repository, legacy", err, CauseEnvironment)
 	if res := base.Call(w, CheckVerb, stray); res.Exit != 2 || res.Values["cause"] != CauseEnvironment {
 		t.Errorf("the check verb: %+v", res)
-	}
-	if res := base.Call(w, RecordVerb, "merge", Sha([]byte("finding\n")), stray); res.Exit != 2 || res.Values["cause"] != CauseEnvironment {
-		t.Errorf("the record verb: %+v", res)
 	}
 	if rec, err := RecordTool(w, tState(w), ToolWrite{Tool: "Write", FilePath: stray}); err != nil || rec.Status != RecordNotRecorded {
 		t.Errorf("RecordTool on a file git cannot place: %+v %v", rec, err)
@@ -1011,12 +1006,12 @@ func TestReplacedRows(t *testing.T) {
 		}
 		verbs++
 		name, ok := strings.CutPrefix(r.Verb, "ai-dlc ")
-		if !ok || !slices.Contains(names, name) || !slices.Contains([]string{CheckVerb, RecordVerb}, name) {
+		if !ok || !slices.Contains(names, name) || name != CheckVerb {
 			t.Errorf("the row for form %q names %q, which is no verb of this package", r.Form, r.Verb)
 		}
 	}
-	if verbs != 2 {
-		t.Errorf("%d rows name a verb, want 2", verbs)
+	if verbs != 1 {
+		t.Errorf("%d rows name a verb, want 1", verbs)
 	}
 	if !strings.HasSuffix(replacedOld, "/content-seal."+"sh") {
 		t.Error(replacedOld)

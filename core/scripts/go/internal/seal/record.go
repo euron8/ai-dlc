@@ -2,17 +2,12 @@ package seal
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"strings"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
 )
-
-func init() {
-	base.Register(base.Verb{Name: RecordVerb, Usage: "<program> <sha256> <file>", Run: runRecord})
-}
 
 // recordPlace is the state directory a row is appended under, or the reason nothing can be recorded there.
 func recordPlace(w base.World, state string) (place, Recorded, error) {
@@ -238,35 +233,4 @@ func recordToolReview(w base.World, p place, file string, t ToolWrite) (Recorded
 	}
 	rel, top := loc.asked()
 	return appendRow(p, toolSeal(rel, top, t, have, reviewBodyHash(data)))
-}
-
-// runRecord is `seal record <program> <sha256> <file>`: exit 0 one row appended, 1 the bytes on disk are
-// not that hash (no row), 2 nothing could be recorded.
-func runRecord(w base.World, args []string) base.Result {
-	if len(args) != 3 {
-		res := base.Usage(w, RecordVerb)
-		res.Values = map[string]string{"cause": CauseUsage}
-		return res
-	}
-	program, sha, file := args[0], args[1], args[2]
-	state := record.OutputDir(w)
-	rec, err := Record(w, state, program, sha, file)
-	if err == nil && rec.Status == RecordNotRecorded {
-		if phys, named, perr := physicalNamed(w, file); perr == nil && (looksReview(phys) || looksReview(named)) {
-			var loc ReviewPlace
-			if loc, err = ReviewLocate(w, file); err == nil {
-				rec, err = RecordReview(w, state, program, sha, loc)
-			}
-		}
-	}
-	switch {
-	case err != nil:
-		return refused(w, err)
-	case rec.Status == RecordNotRecorded:
-		return refused(w, fault(CauseUsage, "no row was recorded: %s", rec.Reason))
-	case rec.Status == RecordMoved:
-		return base.Result{Exit: 1, Findings: []base.Finding{{Rule: "seal", Path: file, Text: fmt.Sprintf(
-			"is %s on disk, not the %s %s%s wrote; no row was recorded", orWord(rec.Have, "<unreadable>"), sha, ProgramActor, program)}}}
-	}
-	return base.Result{}
 }

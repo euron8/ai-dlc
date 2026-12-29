@@ -80,7 +80,6 @@ func TestInheritedGitDir(t *testing.T) {
 		{HandoffSmokeVerb, 0, "", HandoffSmoke, []string{story, seed, head}},
 		{HandoffCapturesVerb, 0, "", HandoffCaptures, []string{story, head}},
 		{HandoffDarVerb, 0, "", HandoffDar, []string{story, head}},
-		{HandoffDarCheckVerb, 0, "", HandoffDarCheck, []string{story, head}},
 	} {
 		t.Run(v.verb, func(t *testing.T) {
 			plain := ""

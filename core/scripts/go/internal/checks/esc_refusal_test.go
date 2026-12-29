@@ -23,7 +23,7 @@ func TestEscNulIsNotText(t *testing.T) {
 		p := escTestPending(w.Root)
 		escTestPut(t, escTestLedger(w.Root, false), "## PC-S1-ALPHA x\n")
 		escTestPut(t, p, text)
-		for _, verb := range []func(base.World, []string) base.Result{EscStatus, EscOpen, EscEntries} {
+		for _, verb := range []func(base.World, []string) base.Result{EscStatus, EscOpen} {
 			if res := verb(w, []string{p}); res.Exit != 2 {
 				t.Errorf("%s: exit %d, want 2", name, res.Exit)
 			}
@@ -75,14 +75,14 @@ func TestEscInlineIDWithATab(t *testing.T) {
 	w, ctl := escTestStatusWorld(t)
 	p := escTestPending(w.Root)
 	escTestPut(t, p, "## Items\n**[A\tB]** S"+"tatus: RESOLVED\n")
-	for _, verb := range []func(base.World, []string) base.Result{EscStatus, EscOpen, EscEntries} {
+	for _, verb := range []func(base.World, []string) base.Result{EscStatus, EscOpen} {
 		if res := verb(w, []string{p}); res.Exit != 2 || ctl.Stdout() != "" {
 			t.Errorf("a tab in the id: exit %d printed %q, want 2 and nothing", res.Exit, ctl.Stdout())
 		}
 	}
 	escTestPut(t, p, "## Items\n**[A B]** S"+"tatus: RESOLVED\n")
-	if res := EscEntries(w, []string{p}); res.Exit != 0 || !strings.Contains(ctl.Stdout(), "**[A B]**") {
-		t.Errorf("a space in the id: exit %d printed %q", res.Exit, ctl.Stdout())
+	if out, res := escTestEntries(w, p); res.Exit != 0 || !strings.Contains(out, "**[A B]**") {
+		t.Errorf("a space in the id: exit %d rows %q", res.Exit, out)
 	}
 }
 
@@ -563,7 +563,7 @@ func TestEscInlineFieldAfterACapitalThatChangesLength(t *testing.T) {
 		{"**[AB]** " + inline + "`x` Core ambiguity: PC-S1-ALPHA", 0},
 	} {
 		escTestPut(t, p, row.text+"\n")
-		for name, verb := range map[string]func(base.World, []string) base.Result{"status": EscStatus, "open": EscOpen, "entries": EscEntries} {
+		for name, verb := range map[string]func(base.World, []string) base.Result{"status": EscStatus, "open": EscOpen} {
 			if res := verb(w, []string{p}); res.Exit != row.want {
 				t.Errorf("%s of %q: exit %d, want %d", name, row.text, res.Exit, row.want)
 			}

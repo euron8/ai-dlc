@@ -10,11 +10,10 @@ import (
 // The decisions of `check spec-adoption`: from which sprint the specification rules are in force, and
 // which new floor may be declared.
 
-// The three verbs' names after the program.
+// The two verbs' names after the program.
 const (
 	AdoptVerdictVerb = "check spec-adoption verdict"
 	AdoptDeclareVerb = "check spec-adoption declare"
-	AdoptReportVerb  = "check spec-adoption report"
 )
 
 // The states a project's adoption is in, as Result.Values["state"] gives them.

@@ -11,12 +11,11 @@ import (
 )
 
 // The protect check refuses a context-mode call that runs any verb of the look reader, by the names the verbs are
-// registered under, and there is no such verb beside the seven.
+// registered under, and there is no such verb beside these two.
 func TestWriteLookVerbs(t *testing.T) {
-	look := []string{state.LookStoryVerb, state.LookRoundVerb, state.LookScriptVerb, state.LookGateVerb,
-		state.LookTaskVerb, state.LookCitesVerb, state.LookRuleVerb}
+	look := []string{state.LookRoundVerb, state.LookCitesVerb}
 	slices.Sort(look)
-	first, _, _ := strings.Cut(state.LookStoryVerb, " ")
+	first, _, _ := strings.Cut(state.LookRoundVerb, " ")
 	var registered, others []string
 	for _, name := range base.Names() {
 		if word, _, _ := strings.Cut(name, " "); word == first {

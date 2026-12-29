@@ -50,6 +50,9 @@ func classifyBlockersOf(layers ClassifyAnswer[ClassifyLayer], core ClassifyAnswe
 	return out
 }
 
+// classifyBlockersName is what a refusal and a report call the list of blockers.
+const classifyBlockersName = "blockers"
+
 // classifyRefusalsOf is what a detector refused; one that stopped and named nothing is still a refusal.
 func classifyRefusalsOf[R any](detector string, a ClassifyAnswer[R]) []ClassifyRefusal {
 	if err := a.Err(); err != nil && len(a.Refusals) == 0 {
@@ -64,7 +67,7 @@ func classifyLine(status, text string) string { return fmt.Sprintf("%-32s %s", s
 // The line that says there are none is in it only when a is clean.
 func ClassifyBlockersText(a ClassifyAnswer[ClassifyBlocker]) string {
 	var lines []string
-	for _, r := range classifyRefusalsOf("blockers", a) {
+	for _, r := range classifyRefusalsOf(classifyBlockersName, a) {
 		lines = append(lines, classifyLine("DETECTOR-REFUSED", classifyRefusedText(r)))
 	}
 	if a.Clean() {

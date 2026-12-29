@@ -30,7 +30,7 @@ func TestOddNamesPrintOneLine(t *testing.T) {
 		{CarriedVerb, []string{odd, odd}, ""}, {CarriedVerb, []string{"--list", odd}, "a file"}, {ManifestVerb, []string{odd}, ""},
 		{HandoffEvidenceVerb, []string{"-C", odd, "s.md", "a", "b"}, "not empty"}, {HandoffStrategyVerb, []string{"HEAD", odd}, "a file"},
 		{HandoffSmokeVerb, []string{odd, "HEAD", "HEAD"}, ""}, {HandoffCapturesVerb, []string{odd, "HEAD"}, "a file"},
-		{HandoffDarVerb, []string{odd, "HEAD"}, "a file"}, {HandoffDarCheckVerb, []string{odd, "HEAD"}, ""},
+		{HandoffDarVerb, []string{odd, "HEAD"}, "a file"},
 		{SpawnVerb, []string{"--ledger", odd, "--sprint", "S7", "--settings", odd}, ""},
 		{SpawnFoldVerb, []string{odd, odd, "--ledger", odd}, ""},
 		{StubAuditVerb, []string{"--root", ".", odd}, ""}, {StubAuditVerb, []string{"--root", odd, "a.md"}, "not empty"},

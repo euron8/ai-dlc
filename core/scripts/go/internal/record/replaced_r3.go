@@ -16,7 +16,7 @@ func decReplaced() []base.Replacement {
 		{Old: timed, Form: "entries", Note: replacedLibraryNote},
 		{Old: timed, Form: "own-words", Note: replacedLibraryNote},
 		{Old: rulings, Form: "lookup", Verb: program + DecRulingLookupVerb},
-		{Old: rulings, Form: "check", Verb: program + DecRulingCheckVerb},
+		{Old: rulings, Form: "check", Note: "no command; " + DecRulingLookupVerb + " reports the same findings"},
 		{Old: rulings, Form: "grammar", Note: "nothing replaces it"},
 	}
 }

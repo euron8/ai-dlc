@@ -19,6 +19,49 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1515.0] - 2026-12-29
+
+### Seventeen commands that nothing starts are gone (BL-1523)
+
+- No skill, step, role, hook or program of AI/DLC starts any of these commands, so a sprint and an update run as before. If you typed one by hand or call it from a script of your own, it now ends with exit 2 and `no verb starts`.
+- Gone from `ai-dlc`:
+  - `check attestation digest`. `check attestation attest` prints the digest in its line.
+  - `check escalation-entries`. `check escalation-status` gives the same verdict, and `check escalation-open` lists the entries that a lead acts on.
+  - `check handoff dar-check`. `check handoff evidence` judges the block.
+  - `check spec-adoption report`. Nothing replaces it.
+  - `ruling check`. `ruling lookup <header>` reports the same findings, and ends with exit 2 when there are any; its exit 1 means that no ruling in force has this header.
+  - `seal record`. The programs that seal a file write its row themselves.
+  - `paths root`, `paths layout` and `paths map`. Nothing replaces them. `paths core` and `paths core-list` stay.
+  - `look story`, `look gate`, `look script`, `look task` and `look rule`. Nothing replaces them. `look round` and `look cites` stay.
+- Gone from `ai-dlc-update`:
+  - `drift register`, which showed what registering an edited core file would write. `pull register-drift` does the registration.
+  - `self-update safe-stop`. `self-update gate` gives this advice when it defers; it also writes its record.
+  - `blockers`. `report render` lists what stops an update.
+- When something you can mend stops a registration (an edit under no heading, a layer file in the way, a write that failed), the answer of `pull register-drift` names `pull register-drift` as the command to run again. It used to name `drift register`, which wrote nothing.
+- The hook still refuses `ai-dlc look` inside a `ctx_*` tool. Its message no longer says that the command prints protected files, for the forms that did are gone.
+
+### Role definitions name the command that renders them (BL-1533)
+
+- The first line after the settings of each file in `.claude/agents/` said that `render-agent-definitions.sh` rendered it, and Rule 19 named the same program. It was deleted in 0.1506.0. Both name `scripts/ai-dlc/go/ai-dlc sync agents` now.
+- Definitions that hold the old line need nothing from you. `sync agents --check` passes them, the uninstaller and `ai-dlc-update replaced` still know them as generated, and the next `sync agents` rewrites the line without putting a copy aside.
+- Limit: `sync agents --check` judges that line by its opening only, so an edit made by hand to the rest of the line is not reported. The next `sync agents` writes over it.
+- Limit: the programs of an older release do not know the new line. If you go back to one, its check reports these definitions as not generated, its render writes over them (from 0.1476.0 on it first copies each to `.claude/agents-replaced/`), and its uninstaller leaves them.
+- Limit: a definition rendered before 0.1481.0 differs in its last line too and is reported as drifted, as it was before this release. Run `sync agents`.
+
+### The five parts of the update tests are cut again, and what the first cut gave is on record (BL-1526, in part)
+
+- For work on this repository: the push gate of 0.1514.0, on a computer held for it, shows no gain from the first cut. `internal/update` took 319.8 s of its 600 s, within what it took in earlier gates. `internal/update/half` took 317.5 s of its 540 s, 70 s more than in the gate before, and the other packages took longer too.
+- 19 tests moved from `internal/update/half` to `internal/update/pull`, which had taken 71.3 s. What that gives in the gate is not measured yet, nor how the parts do with other runs on the computer, the case they were made for.
+- The same 614 tests run, and the installed programs are the same. There is nothing for you to do.
+
+### The drain plan deletes a remote branch without skipping the hook, and four overtaken entries are closed (BL-1581, BL-878, BL-1152, BL-1207, BL-1351)
+
+- The drain plan no longer orders a push with `--no-verify`: a remote branch is deleted with a plain delete push, for which the push hook runs nothing.
+- The entry for converting the fixtures (BL-878) is closed as overtaken by the move to Go. The work it listed and never did is not done; the fixtures it named are deleted.
+- The gate step and the enforcement map now say that a made-up transcript SHA is refused because git cannot resolve it, before any byte comparison.
+- Four entries (BL-878, BL-1152, BL-1207, BL-1351) were closed because their subject was deleted, not because their work was done. BL-1581 is closed as built.
+- BL-1276 is dropped by the operator and stays listed until the release program can close such an entry.
+
 ## [0.1514.0] - 2026-12-29
 
 ### The story gate no longer goes by an old lint of the architecture spine, and `--baseline` is gone (BL-1579)

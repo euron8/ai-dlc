@@ -1,6 +1,7 @@
 package update
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,32 +15,28 @@ import (
 func TestClassifyParse(t *testing.T) {
 	const refs = "--base a --theirs b"
 	for _, c := range []struct {
-		args     string
-		operands int
-		why      string
+		args, why string
 	}{
-		{refs, 0, ""},
-		{"--only x " + refs + " --flag", 0, ""},
-		{refs + " word", 1, ""},
-		{refs, 1, "0 words"},
-		{refs + " word", 0, "1 words"},
-		{"--base a", 0, "--theirs"},
-		{"--theirs a", 0, "--base"},
-		{refs + " --base c", 0, "twice"},
-		{refs + " --flag --flag", 0, "twice"},
-		{refs + " --only", 0, "needs a value"},
-		{refs + " --only=x", 0, "unknown option"},
-		{refs + " --post-apply", 0, "unknown option"},
+		{refs, ""},
+		{"--only x " + refs + " --flag", ""},
+		{refs + " word", "1 words"},
+		{"--base a", "--theirs"},
+		{"--theirs a", "--base"},
+		{refs + " --base c", "twice"},
+		{refs + " --flag --flag", "twice"},
+		{refs + " --only", "needs a value"},
+		{refs + " --only=x", "unknown option"},
+		{refs + " --post-apply", "unknown option"},
 	} {
-		set, rest, why := classifyParse(strings.Split(c.args, " "), []string{"--base", "--theirs", "--only"}, []string{"--flag"}, c.operands)
+		set, why := classifyParse(strings.Split(c.args, " "), []string{"--base", "--theirs", "--only"}, []string{"--flag"})
 		if (why == "") != (c.why == "") || !strings.Contains(why, c.why) {
 			t.Errorf("%s: %q", c.args, why)
 		}
-		if why == "" && (set["--base"] != "a" || set["--theirs"] != "b" || len(rest) != c.operands) {
-			t.Errorf("%s: %v %v", c.args, set, rest)
+		if why == "" && (set["--base"] != "a" || set["--theirs"] != "b") {
+			t.Errorf("%s: %v", c.args, set)
 		}
 	}
-	if _, _, why := classifyParse([]string{"--base", ""}, []string{"--base"}, nil, 0); !strings.Contains(why, "needs a value") {
+	if _, why := classifyParse([]string{"--base", ""}, []string{"--base"}, nil); !strings.Contains(why, "needs a value") {
 		t.Errorf("an empty value: %q", why)
 	}
 }
@@ -100,15 +97,11 @@ func TestClassifyVerbs(t *testing.T) {
 		t.Errorf("a detector that refused: %+v\n%s%s", res, out, said)
 	}
 	must(t, os.Remove(filepath.Join(w.Root, classifyLayerExtensions, "nul.md")))
-	for _, verb := range []string{ClassifyVerb, ClassifyBlockersVerb, ClassifyRegisterVerb, ClassifyDiffVerb} {
-		operand := []string(nil)
-		if verb == ClassifyRegisterVerb {
-			operand = []string{"core/rules/x.md"}
-		}
+	for _, verb := range []string{ClassifyVerb, ClassifyDiffVerb} {
 		for name, args := range map[string][]string{
-			"no arguments": nil, "no such commit": append([]string{"--base", "nope", "--theirs", "HEAD", "--dist", r.Dist.Dir()}, operand...),
-			"no such directory": append([]string{"--base", "HEAD", "--theirs", "HEAD", "--dist", w.Root + "/nowhere"}, operand...),
-			"an unknown option": with(append([]string{"--force"}, operand...)...),
+			"no arguments": nil, "no such commit": {"--base", "nope", "--theirs", "HEAD", "--dist", r.Dist.Dir()},
+			"no such directory": {"--base", "HEAD", "--theirs", "HEAD", "--dist", w.Root + "/nowhere"},
+			"an unknown option": with("--force"),
 		} {
 			res, out, said = classifyCall(t, w, c, verb, args...)
 			if res.Exit != 2 || res.Values["outcome"] != "refused" || out != "" || said == "" {
@@ -121,10 +114,6 @@ func TestClassifyVerbs(t *testing.T) {
 	if res.Exit != 2 || !strings.Contains(said, "`"+NextStep(PullResolveVerb)+"`") {
 		t.Errorf("no clone: %+v %s", res, said)
 	}
-	res, _, said = classifyCall(t, w, c, ClassifyBlockersVerb, with("--check", "no-such-report")...)
-	if res.Exit != 2 || !strings.Contains(said, "no-such-report") {
-		t.Errorf("no report: %+v %s", res, said)
-	}
 	res, _, said = classifyCall(t, w, c, ClassifyDiffVerb, with("--log-name", "l")...)
 	if res.Exit != 2 || !strings.Contains(said, "--record-owed") {
 		t.Errorf("a log's name alone: %+v %s", res, said)
@@ -134,43 +123,15 @@ func TestClassifyVerbs(t *testing.T) {
 		t.Errorf("a refused comparison: %+v\n%s%s", res, out, said)
 	}
 
-	for core, want := range map[string]int{"core/skills/ai-dlc/steps/s.md": 0, "core/rules/x.md": 1} {
-		res, out, said = classifyCall(t, w, c, ClassifyRegisterVerb, with(core)...)
-		if res.Exit != want || (res.Values["outcome"] == ClassifyWouldRegister) != (want == 0) || out == "" {
-			t.Errorf("drift register %s: %+v\n%s%s", core, res, out, said)
-		}
-	}
-	if _, there, err := r.Proj.Lstat(".claude/skills/ai-dlc/overrides"); err != nil || there {
-		t.Errorf("a dry run wrote: %v", err)
-	}
-
 	// The shell answers for the repository GIT_DIR names, or fails; here only the project's own is let through.
 	for at, refused := range map[string]bool{w.Root + "/nowhere": true, r.Dist.Dir() + "/.git": true, w.Root + "/.git": false} {
 		w := inheriting(w, "GIT_DIR="+at)
-		for verb, more := range map[string][]string{ClassifyVerb: {"--only", "buckets"}, ClassifyBlockersVerb: nil, ClassifyRegisterVerb: {"core/rules/x.md"}, ClassifyDiffVerb: nil} {
+		for verb, more := range map[string][]string{ClassifyVerb: {"--only", "buckets"}, ClassifyDiffVerb: nil} {
 			res, _, said := classifyCall(t, w, c, verb, with(more...)...)
 			if told := strings.Contains(said, "GIT_DIR"); told != refused || refused && res.Exit != 2 {
 				t.Errorf("%s with GIT_DIR %s: %+v %s", verb, at, res, said)
 			}
 		}
-	}
-}
-
-func TestClassifyOmitted(t *testing.T) {
-	rows := []ClassifyBlocker{{Status: "HARD-A", Path: "a/b"}, {Status: "HARD-B", Path: "x/y"}}
-	if got := classifyOmitted(rows, "HARD-A .claude/a/b\n"); len(got) != 1 || got[0].Path != "x/y" {
-		t.Errorf("%v", got)
-	}
-	if got := classifyOmitted(rows, "a/b x/y"); len(got) != 0 {
-		t.Errorf("%v", got)
-	}
-	if got := classifyOmitted([]ClassifyBlocker{{Status: "HARD-A"}}, "HARD-A"); len(got) != 1 {
-		t.Errorf("a blocker with no path: %v", got)
-	}
-	// The report the engine prints itself always passes, an odd name in it too.
-	odd := ClassifyAnswer[ClassifyBlocker]{State: ClassifyRan, Rows: []ClassifyBlocker{{Status: "HARD-A", Path: "a\nb\x1b"}}}
-	if got := classifyOmitted(odd.Rows, ClassifyBlockersText(odd)); len(got) != 0 {
-		t.Errorf("an odd name: %v", got)
 	}
 }
 
@@ -213,16 +174,17 @@ func TestClassifyUnexplainedIsOnlySaid(t *testing.T) {
 	const core, at = "core/skills/ai-dlc/steps/s.md", ".claude/skills/ai-dlc/steps/s.md"
 	w, c, r := classifyPair(t, classifyFiles{core: "a\nrun {t}\nb\n"}, classifyFiles{core: "a\nrun {t}\nc\n"}, classifyFiles{at: "a\nrun v\nb\n"})
 	refs := []string{"--base", r.Base, "--theirs", r.Theirs, "--dist", r.Dist.Dir()}
-	ask := func() (drift base.Result, row string, blockers base.Result, text string) {
+	ask := func() (drift base.Result, row string, blockers int, text string) {
 		drift, row, _ = classifyCall(t, w, c, ClassifyVerb, append([]string{"--only", "core-drift"}, refs...)...)
-		blockers, text, _ = classifyCall(t, w, c, ClassifyBlockersVerb, refs...)
+		a := ClassifyBlockers(w, r, ClassifyBlockersInput{})
+		blockers, text = len(a.Rows), ClassifyBlockersText(a)
 		return drift, row, blockers, text
 	}
 	drift, row, blockers, text := ask()
 	put(t, w.Root, at, "a\nrun v\nmine\nb\n")
 	drift2, row2, blockers2, text2 := ask()
-	if drift.Exit != 0 || drift2.Exit != 0 || blockers.Exit != blockers2.Exit || text != text2 {
-		t.Errorf("exits %d %d, %d %d\n%s%s", drift.Exit, drift2.Exit, blockers.Exit, blockers2.Exit, text, text2)
+	if drift.Exit != 0 || drift2.Exit != 0 || blockers != blockers2 || text != text2 {
+		t.Errorf("exits %d %d, %d %d\n%s%s", drift.Exit, drift2.Exit, blockers, blockers2, text, text2)
 	}
 	const kind, said = ClassifyCoreSubstituted + "\t" + at + "\t", "at line 2-3, and"
 	put(t, w.Root, at, "a\nb\n")
@@ -234,24 +196,16 @@ func TestClassifyUnexplainedIsOnlySaid(t *testing.T) {
 	}
 }
 
-// The verdicts of `blockers`, and what it asks after a write.
+// What the list of blockers holds, and what it asks after a write.
 func TestClassifyBlockersVerdicts(t *testing.T) {
 	basetest.Beside(t)
 	const core, at = "core/skills/ai-dlc/steps/s.md", ".claude/skills/ai-dlc/steps/s.md"
 	from, theirs := classifyLayerRelease(t)
 	from[core], theirs[core] = "a\nb\n", "a\nc\n"
-	w, c, r := classifyPair(t, from, theirs, classifyFiles{at: "a\nb\n"})
-	refs := []string{"--base", r.Base, "--theirs", r.Theirs, "--dist", r.Dist.Dir()}
-	expect := func(name string, exit int, outcome, says string, args ...string) {
-		t.Helper()
-		res, out, said := classifyCall(t, w, c, ClassifyBlockersVerb, append(args, refs...)...)
-		if res.Exit != exit || res.Values["outcome"] != outcome || !strings.Contains(out+said, says) {
-			t.Errorf("%s: %+v\n%s%s", name, res, out, said)
-		}
+	w, _, r := classifyPair(t, from, theirs, classifyFiles{at: "a\nb\n"})
+	if a := ClassifyBlockers(w, r, ClassifyBlockersInput{}); a.Err() != nil || len(a.Rows) != 0 {
+		t.Errorf("the release's file: %v %+v", a.Err(), a.Rows)
 	}
-	put(t, w.Root, "report", "nothing\n")
-	expect("the release's file", 0, "clear", "")
-	expect("no blocker to name", 0, "carried", "0 in all", "--check", "report")
 
 	// The project still holds the base's text: after a write that is a write that did not happen.
 	if a := ClassifyBlockers(w, r, ClassifyBlockersInput{AfterWrite: true}); a.Err() != nil || len(a.Rows) != 1 || ".claude/"+a.Rows[0].Path != at {
@@ -269,13 +223,14 @@ func TestClassifyBlockersVerdicts(t *testing.T) {
 	must(t, os.Chmod(filepath.Join(w.Root, at), 0o644))
 
 	put(t, w.Root, at, "a\nmine\n")
-	expect("an edited file", 1, "blocked", "HARD-UNREGISTERED-CORE-DRIFT     skills/ai-dlc/steps/s.md")
-	expect("a report without it", 1, "missing", "OMITTED\t", "--check", "report")
-	put(t, w.Root, "report", at+"\n")
-	expect("a report with it", 0, "carried", "1 in all", "--check", "report")
-	refs[1] = r.Theirs
+	if a := ClassifyBlockers(w, r, ClassifyBlockersInput{}); a.Err() != nil || !strings.Contains(ClassifyBlockersText(a), "HARD-UNREGISTERED-CORE-DRIFT     skills/ai-dlc/steps/s.md") {
+		t.Errorf("an edited file: %v\n%s", a.Err(), ClassifyBlockersText(a))
+	}
+	r.Base = r.Theirs
 	put(t, w.Root, at, "a\nc\n")
-	expect("one release twice", 0, "carried", "DRIFT-RANGE-DEGENERATE", "--check", "report")
+	if a := ClassifyBlockers(w, r, ClassifyBlockersInput{}); a.Err() != nil || !strings.Contains(fmt.Sprint(a.Notes), "DRIFT-RANGE-DEGENERATE") {
+		t.Errorf("one release twice: %v %+v", a.Err(), a.Notes)
+	}
 }
 
 // `classify --only setup-sites` is read by its exit, and `untangle` is asked about one release.

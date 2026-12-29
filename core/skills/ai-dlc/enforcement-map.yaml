@@ -1447,7 +1447,7 @@ non_catalog_units:
       were echo statements describing fixtures never written to disk, so H2
       adjudicated prose. check-17-bypass's V5 additionally carried `mode: solo`,
       short-circuiting ai-dlc provenance check's Rule 20 assertion before the
-      fabricated-SHA byte-match it exists to reach. Both fixed; only item (2) is
+      fabricated-SHA refusal it exists to reach. Both fixed; only item (2) is
       mechanical — items (1) and (3) remain LLM-adjudicated.
 
   - id: artifact-budget

@@ -117,29 +117,3 @@ func TestPathsCoreSetupSites(t *testing.T) {
 		})
 	}
 }
-
-// paths map needs no manifest in either layout.
-func TestPathsMap(t *testing.T) {
-	for name, l := range coreLayouts {
-		t.Run(name, func(t *testing.T) {
-			for _, c := range []struct {
-				in, out, says string
-				exit          int
-			}{
-				{"", "", "", 0},
-				{"core/hooks/a\nREADME.md\n", ".claude/hooks/a\nREADME.md\n", "", 0},
-				{"core/hooks/a\ncore/nowhere/b\ncore/hooks/c\n", ".claude/hooks/a\n", "core/nowhere/b", 2},
-			} {
-				w, ctl := basetest.World(t, l.opts...)
-				ctl.SetStdin([]byte(c.in))
-				got := base.PathsMap(w, nil)
-				if got.Exit != c.exit || ctl.Stdout() != c.out || !strings.Contains(ctl.Stderr(), c.says) {
-					t.Errorf("%q: exit %d, %q, %q", c.in, got.Exit, ctl.Stdout(), ctl.Stderr())
-				}
-				if got := base.PathsMap(w, []string{"x"}); got.Exit != 2 {
-					t.Errorf("an argument: exit %d", got.Exit)
-				}
-			}
-		})
-	}
-}

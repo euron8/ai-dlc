@@ -74,14 +74,6 @@ func LayoutOf(root string, has func(p string) (exists, isDir bool)) Layout {
 	return Installed
 }
 
-// LayoutName is the word `paths layout` prints.
-func LayoutName(l Layout) string {
-	if l == Distribution {
-		return "distribution"
-	}
-	return "installed"
-}
-
 func cleanAbs(p, cwd string) string {
 	if !strings.HasPrefix(p, "/") && cwd != "" {
 		p = cwd + "/" + p

@@ -26,8 +26,8 @@ import (
 var Table = map[string]string{
 	"apply":  `^Test(A|C)`,
 	"finish": `^Test(F|R)`,
-	"half":   `^Test(Deliver|Pull[A-G])`,
-	"pull":   `^TestPull[H-Z]`,
+	"half":   `^Test(Deliver|Pull[A-C])`,
+	"pull":   `^TestPull[D-Z]`,
 }
 
 // Skip is the pattern of every test that package update leaves out.

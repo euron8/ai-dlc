@@ -132,7 +132,7 @@ func TestLayoutOfLooksForTheInstalledFormFirst(t *testing.T) {
 		{"a directory where the skill file belongs, and the core tree", []string{skill + "/", "/p/core/skills/ai-dlc/"}, Distribution},
 	} {
 		if got := LayoutOf("/p", tree(c.paths...)); got != c.want {
-			t.Errorf("%s: got %s", c.label, LayoutName(got))
+			t.Errorf("%s: got layout %d", c.label, got)
 		}
 	}
 }

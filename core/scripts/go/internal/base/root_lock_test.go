@@ -89,9 +89,6 @@ func TestLayoutOf(t *testing.T) {
 	if LayoutOf("/p", tree("/p/core/skills/ai-dlc")) != Installed {
 		t.Error("a FILE named core/skills/ai-dlc does not make a distribution")
 	}
-	if LayoutName(Distribution) != "distribution" || LayoutName(Installed) != "installed" {
-		t.Error("layout words")
-	}
 }
 
 // The real World, in a real second worktree and under the override: the entry directory resolves the

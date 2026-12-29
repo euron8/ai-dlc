@@ -17,7 +17,7 @@ func TestReplacedRowsOfC3(t *testing.T) {
 		"validate-spec-shape.sh --sprint":                "check spec-shape sprint",
 		"validate-spec-adoption.sh --verdict":            "check spec-adoption verdict",
 		"validate-spec-adoption.sh --declare":            "check spec-adoption declare",
-		"validate-spec-adoption.sh --report":             "check spec-adoption report",
+		"validate-spec-adoption.sh --report":             none,
 		"validate-locked-anchor.sh ":                     "check locked-anchor",
 		"validate-locked-anchor.sh --emit-blocks":        none,
 		"validate-ac-falsifiability.sh ":                 "check ac-falsifiability",

@@ -599,8 +599,7 @@ func writeProtectWords(c writeProtectCall, badFile string) (reason, context stri
 	context = "This path is protected by AI/DLC integrity rules. Use the native Read tool (in offset/limit chunks) " +
 		"for verbatim file content. Protected categories: rule files, schemas, pipeline snapshot, gate log, " +
 		"escalations, audit anchors, sprint status, story files."
-	const look = writeProtectReader + " prints protected files (story files, gate log, sprint status, escalations) " +
-		"and is never run through a ctx_* tool: run it via native Bash."
+	const look = writeProtectReader + " reads the pipeline's records and is never run through a ctx_* tool: run it via native Bash."
 	who := c.offenders()
 	if len(c.Hits) == 0 {
 		reason = "AI/DLC protected reader invoked: " + writeProtectReader + "."

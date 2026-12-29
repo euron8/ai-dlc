@@ -89,7 +89,7 @@ written inside it**, so a rule that must outlive its batch belongs in action 1r 
   - **BL-1268**: the two `inputs.decl` gaps recorded at this close (pause-hook-origin, gate-resume and gate-transition), and the unwrapped `retro-open.sh` residue in RETROFX's PARTIAL (v0.1345.0) paragraph.
   - **BL-1284**: its trigger, the next release that edits `core/skills/ai-dlc-update/reconcile/ledger-reverify.sh`, has not fired (no edit in `2b7522bff..4b24df9fa`; the path's last commit is `27fcf92ec`).
   - Discharged by batch 285's READINGS records: BL-716's s325 reading, BL-1276 item 6 (cycle-commits' STAT LOSS rows), BL-809's s325-s326 reading.
-  - Carried unchanged from batch 284's record: BL-974's `--mark-repair` record; BL-1274 item 9's tail; BL-878 items 1 and 7; BL-845/847's smoke-surface brief for graph.
+  - Carried unchanged from batch 284's record: BL-974's `--mark-repair` record; BL-1274 item 9's tail; BL-845/847's smoke-surface brief for graph.
 
 ### Derive the state; do not trust the numbers below
 
@@ -1206,11 +1206,6 @@ record names only that it added one. Never restate this list in a batch record.
    against an impossible-name control in the same invocation. This shell has no `PIPESTATUS`, so
    `cmd | tail` reports `tail`'s status — never read a push's exit through a pipe.
 
-   **The durable branch and the gated ref are never the same object.** A release branch pushed
-   `--no-verify` for durability already equals its tip on origin, so a gated push to that ref is a
-   no-op and the hook gates nothing. Delete that ref (`git push --no-verify origin --delete`) and
-   read `ls-remote` EMPTY before the gated push, so the post-gate check that the ref MOVED can fire.
-
    **THE RELEASE PUSH IS THE GATE.** There is no rehearsal push, no push to a throwaway ref
    (`CLAUDE.md`, "A push is its own gate") and no hand run of the hook's stages before it
    (`.claude/rules/operator-rulings.md`, "The burden of verifying a change is proportional to the
@@ -1229,9 +1224,10 @@ record names only that it added one. Never restate this list in a batch record.
    that runs tests runs them twice. Both refuse, and move nothing, when the receipt does not hold, when the
    `LANDED` line's sha does not resolve, or when its version has no `CHANGELOG.md` heading.
 
-   **Delete merged branches by EXACT NAME, and a remote delete as `git push --no-verify origin
-   --delete <names>`.** Operator ruling, batch 200: a bare delete push ran the whole pre-push suite
-   to remove six refs. A delete carries no content for the gate to verify. Never feed a glob to
+   **Delete merged branches by EXACT NAME, and a remote delete as `git push origin --delete <names>`,
+   a push that only deletes, in a command of its own.** Operator ruling, batch 200, reworded on the
+   operator's word of 2026-12-29. The push hook runs nothing for such a push (`.githooks/pre-push`,
+   `only_deletes`). A delete carries no content for the gate to verify. Never feed a glob to
    `git branch -D`; batch 197's glob deleted 227 older batches' branches.
 
    **THEN LOOK FOR THE ENTRIES YOU CLOSED WITHOUT MEANING TO.** Operator ruling: a PC-backed fix

@@ -227,7 +227,7 @@ func TestWriteProtectLooks(t *testing.T) {
 		deny bool
 	}{
 		{e + " " + l, true},
-		{"scripts/" + e + "/" + e + " " + l + " story 1", true},
+		{"scripts/" + e + "/" + e + " " + l + " round 1", true},
 		{`"$R/` + e + `" ` + l + "\n", true},
 		{"echo '" + e + " " + l + "'", true},
 		{`run(["x/` + e + `", "` + l + `", "1"])`, true},
@@ -318,7 +318,7 @@ func TestWriteProtectOffenders(t *testing.T) {
 		{`[{"label":"","command":"cat CLAUDE.md"}]`, "command 1 of 1", "No command in this batch"},
 		{`[{"label":null,"command":"cat CLAUDE.md"}]`, "command 1 of 1", "No command in this batch"},
 		{`[{"label":{"x":1},"command":"cat CLAUDE.md"}]`, `command 1 of 1 (label "{"x":1}")`, "No command in this batch"},
-		{`[{"label":"a","command":"cat CLAUDE.md"},{"label":"é","command":"` + look + `"}]`, `commands 1, 2 of 2 (labels "a", "é")`, look + " prints"},
+		{`[{"label":"a","command":"cat CLAUDE.md"},{"label":"é","command":"` + look + `"}]`, `commands 1, 2 of 2 (labels "a", "é")`, look + " reads"},
 		{`["` + look + `","true"]`, "command 1 of 2", "reader invoked: " + look + ". Offending"},
 		{`{"a":"cat CLAUDE.md"}`, "", "for verbatim content."},
 	}

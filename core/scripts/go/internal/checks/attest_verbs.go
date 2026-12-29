@@ -13,7 +13,6 @@ import (
 
 // Verb names.
 const (
-	AttestDigestVerb = "check attestation digest"
 	AttestVerb       = "check attestation attest"
 	AttestVerifyVerb = "check attestation verify"
 	AttestSeedVerb   = "check attestation-seed"
@@ -23,23 +22,9 @@ const (
 const AttestRule = "attestation"
 
 func init() {
-	base.Register(base.Verb{Name: AttestDigestVerb, Usage: "", Run: AttestDigest})
 	base.Register(base.Verb{Name: AttestVerb, Usage: "--sprint <N>", Run: Attest})
 	base.Register(base.Verb{Name: AttestVerifyVerb, Usage: "--sprint <N> [--gate-log <file>]", Run: AttestVerify})
 	base.Register(base.Verb{Name: AttestSeedVerb, Usage: "<h1|manifest> <empty directory>", Run: AttestSeed})
-}
-
-// AttestDigest prints the digest an attestation is pinned to. Exit 0; 2 when a seed or the version is missing.
-func AttestDigest(w base.World, args []string) base.Result {
-	if len(args) != 0 {
-		return base.Usage(w, AttestDigestVerb)
-	}
-	_, digest, err := attestPin(w)
-	if err != nil {
-		return checksRefuse(w, "%s: %v", AttestDigestVerb, err)
-	}
-	fmt.Fprintln(w.Stdout, digest)
-	return base.Result{Values: map[string]string{"digest": digest}}
 }
 
 // attestAsked reads --sprint, which must be there, and the other flags a verb takes.

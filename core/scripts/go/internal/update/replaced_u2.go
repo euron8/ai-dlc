@@ -10,7 +10,7 @@ func replacedU2() []base.Replacement {
 	}
 	return []base.Replacement{
 		{Old: old("gate"), Form: "", Verb: program + SelfupGateVerb},
-		{Old: old("gate"), Form: "--safe-stop", Verb: program + SelfupSafeStopVerb},
+		{Old: old("gate"), Form: "--safe-stop", Note: "inside " + program + SelfupGateVerb},
 		{Old: old("push"), Form: "", Verb: program + SelfupPushVerb},
 		{Old: old("fixtures"), Form: "", Note: "inside " + program + SelfupPushVerb},
 	}

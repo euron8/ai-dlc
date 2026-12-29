@@ -439,15 +439,6 @@ func escOpenReport(rows []EscRow, lines []string, v escVocab, budget int) (out [
 	return out, counts, truncated
 }
 
-// escEntryLine is one row as the entries verb prints it.
-func escEntryLine(r EscRow) string {
-	status := r.Status
-	if status == "" {
-		status = "-"
-	}
-	return fmt.Sprintf("ENTRY\t%d-%d\t%s\t%s\t%s", r.First, r.Last, status, r.Class, r.Header)
-}
-
 // escStatusExit is the status rule's exit: a statusless or out-of-vocab finding is 1; then a ledger that
 // could not be read is 2; then a core-ambiguity finding is 1.
 func escStatusExit(status, core int, ledgerFailed bool) int {

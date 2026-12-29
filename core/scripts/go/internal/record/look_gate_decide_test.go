@@ -10,61 +10,13 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// Must-not 2, 3: a line somebody has to act on is shown, and its nearest neighbour is not.
-func TestLookGateLine(t *testing.T) {
-	for line, want := range map[string]bool{
-		"GATE-RESULT 7 FAIL examined=1":        true,
-		"GATE-RESULT 7 PENDING examined=-":     true,
-		"GATE-RESULT 7 FAIL_WAIVED examined=1": true,
-		"GATE-RESULT EXT-1.a FAIL examined=1":  true,
-		"GATE-RESULT 7 PASS examined=1 FAIL":   false,
-		"GATE-RESULT 7 SKIP examined=1":        false,
-		"GATE-RESULT 7  FAIL examined=1":       false, // two blanks: the result is empty
-		"GATE-RESULT  FAIL examined=1":         false, // no id
-		"GATE-RESULT FAIL":                     false,
-		"GATE-RESULT 7 FAI":                    false,
-		"GATE-RESULT 7 fail examined=1":        false,
-		"GATE-RESULT\t7 FAIL":                  false,
-		" GATE-RESULT 7 FAIL":                  false,
-		"GATE-RUN story arms PASS nonce=n":     true,
-		"GATE-RUN":                             false,
-		"GATE-RUNS story":                      false,
-		"x GATE-RUN story":                     false,
-		"REMEDY 7 mend it":                     true,
-		"REMEDY: mend it":                      false,
-		"ADJUDICATE none":                      true,
-		"ADJUDICATED none":                     false,
-		"GATE-RESULT 7 \u00a0FAIL examined=1":  false,
-		"GATE-RESULT \u00a07 FAIL examined=1":  true, // the id is what stands before the blank
-		"GATE-RESULT \xff FAIL examined=1":     true,
-		"":                                     false,
-	} {
-		if got := record.LookGateLine(line); got != want {
-			t.Errorf("%q: %v, want %v", line, got, want)
-		}
-	}
-	// The words themselves, as the gate prints them.
+// The words the lines of a gate run open with, as the gate prints them.
+func TestLookGateWords(t *testing.T) {
 	for word, want := range map[string]string{record.LookGateResult: "GATE-RESULT ", record.LookGateRun: "GATE-RUN ",
 		record.LookGateRemedy: "REMEDY ", record.LookGateAdjudicate: "ADJUDICATE "} {
 		if word != want {
 			t.Errorf("%q, want %q", word, want)
 		}
-	}
-}
-
-// The keys, in the order they are shown; the lines that are counted are not among them.
-func TestLookPlanKeys(t *testing.T) {
-	want := "story gate pass sha base route worktree story-file captures prior shard-dir manifest lead-rows"
-	got := record.LookPlanKeys()
-	if strings.Join(got, " ") != want {
-		t.Errorf("%v", got)
-	}
-	if record.LookPlanGateLog != "gate-log" || slices.Contains(got, record.LookPlanGateLog) || slices.Contains(got, record.MergePlanNonce) {
-		t.Errorf("%q among %v", record.LookPlanGateLog, got)
-	}
-	got[0] = "changed"
-	if record.LookPlanKeys()[0] != record.LookPlanStory {
-		t.Error("one caller's change reached the next")
 	}
 }
 

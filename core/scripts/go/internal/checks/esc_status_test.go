@@ -440,7 +440,7 @@ func TestEscStatusVerbs(t *testing.T) {
 		default:
 			escTestPut(t, escTestLedger(w.Root, false), c.ledger)
 		}
-		for _, verb := range []func(base.World, []string) base.Result{EscStatus, EscOpen, EscEntries} {
+		for _, verb := range []func(base.World, []string) base.Result{EscStatus, EscOpen} {
 			res := verb(w, []string{p})
 			if res.Exit != c.exit || (res.Status == "SKIP") != c.skip || c.skip && res.Reason != "empty" {
 				t.Errorf("%s: exit %d status %q reason %q; want exit %d skip %v\n%s", c.name, res.Exit, res.Status, res.Reason, c.exit, c.skip, ctl.Stderr())
@@ -533,13 +533,13 @@ func TestEscStatusVerbsPrint(t *testing.T) {
 		t.Errorf("values %v, want %v", res.Values, want)
 	}
 
-	w, ctl = escTestStatusWorld(t)
+	w, _ = escTestStatusWorld(t)
 	p = escTestPending(w.Root)
 	escTestPut(t, p, text)
-	res = EscEntries(w, []string{p})
+	out, res := escTestEntries(w, p)
 	wantRows := "ENTRY\t1-3\tHARD_BLOCK\topen\t## 2030-01-01 a\nENTRY\t4-6\tDONE\tunclassified\t## 2030-01-02 b\nENTRY\t6-6\tRESOLVED\tclosed\t**[X-1]**\n"
-	if res.Exit != 1 || ctl.Stdout() != wantRows {
-		t.Errorf("entries at exit %d printed:\n%q\nwant:\n%q", res.Exit, ctl.Stdout(), wantRows)
+	if res.Exit != 1 || out != wantRows {
+		t.Errorf("entries at exit %d:\n%q\nwant:\n%q", res.Exit, out, wantRows)
 	}
 
 	w, ctl = escTestStatusWorld(t)
@@ -595,7 +595,6 @@ func TestEscVerbNames(t *testing.T) {
 		"check escalation-resolution": EscResolutionVerb,
 		"check escalation-status":     EscStatusVerb,
 		"check escalation-open":       EscOpenVerb,
-		"check escalation-entries":    EscEntriesVerb,
 	} {
 		if name != constant || !registered[name] {
 			t.Errorf("verb %q: constant %q, registered %v", name, constant, registered[name])
@@ -656,4 +655,23 @@ func TestEscOpenReportOfAStatuslessEntry(t *testing.T) {
 	if res := EscOpen(w, []string{p}); res.Exit != 1 || !strings.HasSuffix(ctl.Stdout(), "OPEN 1 of 1\n") {
 		t.Errorf("exit %d printed %q, want 1 and the counts", res.Exit, ctl.Stdout())
 	}
+}
+
+// escEntryLine is one row as these tests compare it: its lines, status, class and heading, tabs between.
+func escEntryLine(r EscRow) string {
+	status := r.Status
+	if status == "" {
+		status = "-"
+	}
+	return fmt.Sprintf("ENTRY\t%d-%d\t%s\t%s\t%s", r.First, r.Last, status, r.Class, r.Header)
+}
+
+// escTestEntries is EscRows' rows, one a line, and its verdict.
+func escTestEntries(w base.World, pending string) (string, base.Result) {
+	rows, _, res := EscRows(w, pending)
+	var b strings.Builder
+	for _, r := range rows {
+		b.WriteString(escEntryLine(r) + "\n")
+	}
+	return b.String(), res
 }

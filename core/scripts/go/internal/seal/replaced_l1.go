@@ -2,7 +2,7 @@ package seal
 
 import "ai-dlc/internal/base"
 
-// The rows of unit L1: the content seal's script. Two of its forms are verbs here; the others are Go
+// The rows of unit L1: the content seal's script. One of its forms is a verb here; the others are Go
 // functions of this package, called by the units that replace its callers. The recording hook's row is
 // the hook unit's.
 
@@ -17,9 +17,8 @@ const replacedOld = "core/scripts/" + "content-seal" + ".sh"
 func init() {
 	const prog = "ai-dlc "
 	base.AddReplaced(base.Replacement{Old: replacedOld, Form: "--check", Verb: prog + CheckVerb})
-	base.AddReplaced(base.Replacement{Old: replacedOld, Form: "--record-expect", Verb: prog + RecordVerb})
 	for _, form := range []string{
-		"--row", "--last-tool-row", "--record", "--program-row", "--first-tool-ts", "--review-shard",
+		"--record-expect", "--row", "--last-tool-row", "--record", "--program-row", "--first-tool-ts", "--review-shard",
 		"--admit-marker", "--agent-ere",
 	} {
 		base.AddReplaced(base.Replacement{Old: replacedOld, Form: form, Note: replacedLibraryNote})
