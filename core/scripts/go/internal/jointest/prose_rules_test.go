@@ -6,8 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"ai-dlc/internal/gate"
 )
 
 // These tests hold rules that stand in prose only, over the files the installer ships.
@@ -307,6 +310,71 @@ func TestFastTrackNamesAgree(t *testing.T) {
 				"gate-validation.md check 20: `fast_track: architecture-impact-none`; gate-validation.md check 20: `architecture.md`"},
 	} {
 		if got := strings.Join(FastTrackNames(c.req, c.arch, c.gate), "; "); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.label, got, c.want)
+		}
+	}
+}
+
+// spinePaths is the two files row 30 of the story gate reads, as the rulebook writes the sprint.
+func spinePaths(t *testing.T) (spine, lint string) {
+	t.Helper()
+	g, ok := gate.Table("story")
+	if !ok {
+		t.Fatal("there is no story gate")
+	}
+	for _, r := range g.Rows {
+		if r.ID != "30" {
+			continue
+		}
+		paths := []string{}
+		for _, flag := range []string{"--spine", "--spine-lint"} {
+			i := slices.Index(r.Args, flag)
+			if i < 0 || i+1 >= len(r.Args) || !strings.Contains(r.Args[i+1], "{SPRINT}") {
+				t.Fatalf("row 30 of the story gate gives %s no path of the sprint: %q", flag, r.Args)
+			}
+			paths = append(paths, strings.ReplaceAll(r.Args[i+1], "{SPRINT}", "<N>"))
+		}
+		return paths[0], paths[1]
+	}
+	t.Fatal("the story gate has no row 30")
+	return "", ""
+}
+
+// TestSpinePathsNamed: the steps that write and read the spine and its lint file name the paths the story gate reads.
+func TestSpinePathsNamed(t *testing.T) {
+	files := proseFiles(t, repoRoot(t), skillDir+"/steps/")
+	step := func(name string) string { return files[skillDir+"/steps/"+name+".md"] }
+	realSpine, realLint := spinePaths(t)
+	if missing := SpinePathsNamed(step("architecture"), step("gate-validation"), step("stories-test-strategy"), realSpine, realLint); len(missing) != 0 {
+		t.Errorf("the paths row 30 reads are not named: %s", strings.Join(missing, "; "))
+	}
+	const spine, lint = "p/s<N>/spine/SPINE.md", "p/s<N>/lint.json"
+	const both = "`" + spine + "` and\n`--spine-lint " + lint + "`\n"
+	const self, join = "   **Authoring self-check.** Run\n", "**Spec-join check, last.** Run\n"
+	const run = "`lint --workspace p/s<N>/spine/ -o " + lint + "`\n"
+	arch, gateText := "### 2. a\n"+both+run+"### 3. b\n", "### 30. x\n"+both+"### 31. y\n"
+	stories := self + both + "\n" + join + both
+	for _, c := range []struct{ label, arch, gate, stories, want string }{
+		{"all there", arch, gateText, stories, ""},
+		{"a path only in another section", arch, "### 30. x\n`" + spine + "`\n### 31. y\n" + lint + "\n", stories,
+			"gate-validation.md check 30: " + lint},
+		{"the command writes the lint elsewhere", strings.Replace(arch, "-o "+lint, "-o lint.json", 1), gateText, stories,
+			"architecture.md section 2: -o " + lint},
+		{"the command reads another directory", strings.Replace(arch, "--workspace p/s<N>/spine/", "--workspace p/s<N>/", 1), gateText, stories,
+			"architecture.md section 2: --workspace p/s<N>/spine/"},
+		{"the lint path missing", arch, "### 30. x\n`" + spine + "`\n### 31. y\n", stories, "gate-validation.md check 30: " + lint},
+		{"a longer lint path", arch, strings.Replace(gateText, "lint.json", "lint.json.old", 1), stories,
+			"gate-validation.md check 30: " + lint},
+		{"the spine by its bare name", "### 2. a\n`SPINE.md` " + lint + "\n" + run, gateText, stories, "architecture.md section 2: " + spine},
+		{"only the self-check has them", arch, gateText, self + both + "\n" + join + "run it\n\n" + both,
+			"stories-test-strategy.md spec-join check: " + spine + "; stories-test-strategy.md spec-join check: " + lint},
+		{"only the spec-join check has them", arch, gateText, self + "run it\n\n" + join + both,
+			"stories-test-strategy.md authoring self-check: " + spine + "; stories-test-strategy.md authoring self-check: " + lint},
+		{"no such heading", "see " + arch[4:], gateText, stories,
+			"architecture.md section 2: " + spine + "; architecture.md section 2: " + lint +
+				"; architecture.md section 2: --workspace p/s<N>/spine/; architecture.md section 2: -o " + lint},
+	} {
+		if got := strings.Join(SpinePathsNamed(c.arch, c.gate, c.stories, spine, lint), "; "); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.label, got, c.want)
 		}
 	}

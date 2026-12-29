@@ -199,3 +199,47 @@ func FastTrackNames(requirements, architecture, gate string) []string {
 	}
 	return missing
 }
+
+// paragraphFrom is the paragraph whose first line starts, behind its blanks, with the mark: that line and the ones
+// after it up to the next blank line, or nothing.
+func paragraphFrom(text, mark string) string {
+	out, in := "", false
+	for _, line := range strings.Split(text, "\n") {
+		t := base.TrimBlank(line)
+		if !in && !strings.HasPrefix(t, mark) {
+			continue
+		}
+		if t == "" {
+			break
+		}
+		out, in = out+line+"\n", true
+	}
+	return out
+}
+
+// SpinePathsNamed lists what is missing for the story gate's two fixed files to be written and read: section 2 of
+// architecture, gate check 30 and the two spec-join paragraphs of stories-test-strategy each name both paths, and the
+// lint command in architecture reads the spine's directory and writes the lint path. A name counts between blanks, line
+// ends or code marks, so neither a bare file name nor a longer path stands in for it.
+func SpinePathsNamed(architecture, gate, stories, spine, lint string) []string {
+	both := []string{spine, lint}
+	command := []string{spine, lint, "--workspace " + spine[:strings.LastIndex(spine, "/")+1], "-o " + lint}
+	marks := strings.NewReplacer("`", " ", "\n", " ")
+	missing := []string{}
+	for _, s := range []struct {
+		where, text string
+		names       []string
+	}{
+		{"architecture.md section 2", SectionBody(architecture, "### 2. "), command},
+		{"gate-validation.md check 30", SectionBody(gate, "### 30. "), both},
+		{"stories-test-strategy.md authoring self-check", paragraphFrom(stories, "**Authoring self-check.**"), both},
+		{"stories-test-strategy.md spec-join check", paragraphFrom(stories, "**Spec-join check,"), both},
+	} {
+		for _, p := range s.names {
+			if !strings.Contains(" "+marks.Replace(s.text)+" ", " "+p+" ") {
+				missing = append(missing, s.where+": "+p)
+			}
+		}
+	}
+	return missing
+}

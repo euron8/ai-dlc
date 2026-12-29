@@ -855,14 +855,14 @@ highest-numbered `_bmad-output/planning-artifacts/s<N>/stories-adversarial-p*.md
 
    **Authoring self-check.** Run
    `scripts/ai-dlc/go/ai-dlc strategy self-check --sprint <N> --stories-dir _bmad-output/planning-artifacts/s<N>/stories --spec <spec folder> --prd <prd path> --series _bmad-output/planning-artifacts/s<N>/stories-adversarial-p --transcript-dir <the directory this session's transcript sits in>`
-   (add `--spine`, `--spine-lint` and `--locked-requirements` as Check 30 takes them) and repair every `FAILED` line before this step ends.
+   (add `--spine _bmad-output/planning-artifacts/s<N>/architecture-spine/ARCHITECTURE-SPINE.md --spine-lint _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json` and `--locked-requirements` as Check 30 takes them) and repair every `FAILED` line before this step ends.
    Its last line is `STRATEGY-SELF-CHECK: PASS`, `FAIL` or `INCOMPLETE`; the step ends on PASS.
 
    **When done, immediately proceed to Commit Planning Artifacts:**
 
 **Escalation vocabulary check, the step's last action before the gate.** Run `scripts/ai-dlc/go/ai-dlc gate verdict check escalation-status docs/escalations/pending.md`; the required result is exit 0 with the line `PASS  check escalation-status`, or `SKIP  check escalation-status  reason=empty`, which it prints when the file is absent or blank. A `FAIL` names every escalation header whose status is outside the derived vocabulary, and a dated entry with no status line is one of them: repair each named entry (`escalations.md`) and re-run before the gate, because Check 2's script arm refuses the same file and the gate then fails with no adjudicator running.
 
-**Spec-join check, the last action of this step's story work.** Run `scripts/ai-dlc/go/ai-dlc gate verdict check spec-join --spec <spec-folder> --prd <prd> --story <each story file> --spine <ARCHITECTURE-SPINE.md> --spine-lint <lint JSON> --locked-requirements <this sprint's locked-requirements.md>` (one `--story` per story the sprint carries; `--locked-requirements` whenever the sprint has that file); the required result is a `PASS` line and exit 0, and a sprint below the Check 28 floor makes no run. Check 30 runs the same command at the gate.
+**Spec-join check, the last action of this step's story work.** Run `scripts/ai-dlc/go/ai-dlc gate verdict check spec-join --spec <spec-folder> --prd <prd> --story <each story file> --spine _bmad-output/planning-artifacts/s<N>/architecture-spine/ARCHITECTURE-SPINE.md --spine-lint _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json --locked-requirements <this sprint's locked-requirements.md>` (one `--story` per story the sprint carries; `--locked-requirements` whenever the sprint has that file); the required result is a `PASS` line and exit 0, and a sprint below the Check 28 floor makes no run. Check 30 runs the same command at the gate.
 
 ### 6. Commit Planning Artifacts
 
