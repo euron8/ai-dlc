@@ -105,6 +105,7 @@ var clauseOwners = map[string][]string{
 
 // Each clause of the layer contract whose enforcer a verb took the place of has its code in a finding of the Go programs.
 // The check of the contract in package release compares a code with the old file for as long as that file is there.
+// A clause may name the Go file that reports its code: that file itself then hands the code on.
 //
 // It reads the source and runs nothing: that a code is handed on is found, that the finding is right is for the tests of the
 // rule that makes it. Two codes of layer-drift are handed only to the call that picks the worst of an entry's statuses, so
@@ -140,8 +141,16 @@ func TestClauseCodesAreEmitted(t *testing.T) {
 			emitted[pkg] = clauseEmitted(t, files)
 		}
 	}
-	judged := map[string]bool{}
+	judged, inGo := map[string]bool{}, 0
 	for _, c := range clauses {
+		if at, ok := strings.CutPrefix(c.Enforcer, "core/scripts/go/"); ok {
+			inGo++
+			pkg, file := filepath.Base(filepath.Dir(at)), filepath.Join(root, filepath.FromSlash(at))
+			if !slices.Contains(emitted[pkg][c.Code], file) {
+				t.Errorf("%s claims the code %s, and its enforcer %s does not report it", c.ID, c.Code, c.Enforcer)
+			}
+			continue
+		}
 		if !slices.ContainsFunc(base.Replaced(c.Enforcer), func(r base.Replacement) bool { return r.Verb != "" }) {
 			continue
 		}
@@ -154,6 +163,9 @@ func TestClauseCodesAreEmitted(t *testing.T) {
 		if ok && !slices.ContainsFunc(owners, func(pkg string) bool { return len(emitted[pkg][c.Code]) > 0 }) {
 			t.Errorf("%s claims the code %s of %s, and package %s does not report it", c.ID, c.Code, c.Enforcer, strings.Join(owners, " or "))
 		}
+	}
+	if inGo == 0 {
+		t.Error("no clause names a Go file as its enforcer, so none was judged")
 	}
 	if len(judged) != len(clauseOwners) {
 		t.Errorf("clauses were judged for %v, want each of the %d programs of clauseOwners", judged, len(clauseOwners))

@@ -156,7 +156,7 @@
 # the same declaration-without-a-mechanism defect wearing a new file's clothes. They are named
 # in the CHANGELOG as the backlog and arrive with their enforcers, one release at a time.
 
-contract_version: 20
+contract_version: 21
 
 # WHERE A CONSUMER'S CROSSWALK ROWS LIVE. Declared here, and here rather than in
 # `core-manifest.md`, for a reason that was measured rather than argued.
@@ -706,6 +706,20 @@ clauses:
     code: OVERRIDE-DOUBLE-SHADOW
     fixture: layer-readopt-gate
 
+  - id: LC-O18
+    subject: override
+    level: ERROR
+    since: 21
+    normative: >-
+      Every check id in the `GATE_MANIFEST` table an override carries has a `CHECK_LOADED` anchor in core's
+      gate file, in an override of that file or in an extension that hooks it. The table replaces core's, so
+      the lead loads its rows as they are, and an id with no anchor is a check that a gate requires and
+      cannot load.
+    prose_home: core/skills/ai-dlc/overrides/README.md
+    enforcer: core/scripts/go/internal/checks/manifest_check_decide.go
+    code: manifest-missing
+    fixture: none
+
   # --- extensions/: frontmatter and hooks ----------------------------------------------
   - id: LC-E1
     subject: extension
@@ -936,6 +950,22 @@ clauses:
     enforcer: core/scripts/validate-gate-manifest.sh
     code: GM4
     fixture: gate-transition
+
+  - id: LC-E23
+    subject: any
+    level: ERROR
+    since: 21
+    normative: >-
+      Every `CHECK_LOADED` anchor is claimed, by a row of the rendered manifest or by the gate types its
+      extension declares. LC-E17 is reported for a check with no anchor; this one is for an anchor that
+      nothing claims. An extension causes it with an anchor and no gate type the manifest has a row for. An
+      override causes it with an anchor of its own that no row names, or with a `GATE_MANIFEST` table that
+      leaves out an id core's table has: the finding then names the line of core's anchor, and the row to
+      mend is in the override.
+    prose_home: core/skills/ai-dlc/extensions/README.md
+    enforcer: core/scripts/go/internal/checks/manifest_check_decide.go
+    code: manifest-orphan
+    fixture: none
 
   # --- extensions/: additivity and retirement ------------------------------------------
   - id: LC-E5

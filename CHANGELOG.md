@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1500.0] - 2026-12-29
+
+### The layer contract names two more findings of the gate-manifest check (BL-1555)
+
+- The rules for a project's `overrides/` and `extensions/` now state two things that `scripts/ai-dlc/go/ai-dlc check gate-manifest` already refused. LC-O18: every check id in the gate table that an override carries has a check behind it. LC-E23: every check with a `CHECK_LOADED` anchor is loaded by some gate. The two READMEs say how to mend each. What that check refuses has not changed.
+- What you will see after the update: `scripts/ai-dlc/go/ai-dlc check layer-entries` prints one warning, W6, that lists your entries as behind contract version 21 and names LC-O18 and LC-E23. An entry that is on an older version than 20 was in that warning before, and the list of clauses grows by these two. A warning stops nothing: no exit code changes.
+- What to do, when it suits you: run `scripts/ai-dlc/go/ai-dlc check gate-manifest`. If it passes, no entry breaks either rule, and an entry that says `conforms_to: 20` can say `conforms_to: 21`. Read an entry on an older version against the other clauses the warning names first. The warning goes when every entry is at 21.
+- That warning ended with the words that every clause it lists had been judged in the same run. Some are judged by other checks, these two among them, and it now says so.
+
 ## [0.1499.0] - 2026-12-29
 
 ### A reply typed while two timed decisions are open is found for both (BL-1551, PARTIAL)

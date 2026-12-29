@@ -156,7 +156,7 @@ func (a *layerAnswer) receipts(in layerInput) {
 			owed = append(owed, c.ID)
 		}
 	}
-	a.warn("W6", c.Path, "%d of %d entries are behind contract version %d: %s. The clauses that came after the lowest of them, %d, are what they still have to be read against: %s. Every one of those was judged in this run all the same.",
+	a.warn("W6", c.Path, "%d of %d entries are behind contract version %d: %s. The clauses that came after the lowest of them, %d, are what they still have to be read against: %s. That number exempts an entry from none of them: each is judged by the check that enforces it, this one or another.",
 		a.Behind, a.Entries, version, strings.Join(behind, " "), least, strings.Join(owed, " "))
 }
 
