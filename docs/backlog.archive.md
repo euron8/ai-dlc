@@ -60030,3 +60030,46 @@ Provenance: batch 286, clusters PULLASKS, by ai-dlc-4a, and PULLROWS2, by ai-dlc
 **LANDED (v0.1508.0).** Batch 286. Items 1 to 4 came in 0.1501.0, item 5 in 0.1505.0. The entry closes with the limits above, all accepted by the operator; no program changes. `TestOverrideDecisionOutlastsAMove` and `TestOverrideMergedTwice` hold items 1 to 3, the three tests named in the second Result item 5.
 
 verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestOverrideDecisionOutlastsAMove|TestOverrideMergedTwice|TestOverrideRowsAreOfWhatIsCarried|TestOverrideRowsOfAnUpdateAppliedAgain|TestOverrideRowsAfterADelivery)$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 5 ]
+## BL-1540 — no check keeps the list of state files equal to what the programs build
+
+Filed 2026-12-28 (batch 286). DEFECT. Owner: `core/schemas/pipeline-state-paths.json`.
+
+Observed, by reading 0.1478.0: the schema lists every top-level entry that the programs build under the pipeline's output directory, each transient or durable. Its text says that invariant I95 holds the list equal to what the programs build, in both directions, and holds the fields to their rules. No file under `core/scripts/go` and no line of `docs/invariant-index.md` names that invariant (control: I94 is found in both). So a new state file can ship unlisted, and then no ignore pattern is rendered for it.
+
+Goal, one done condition: a check fails when the programs build a state file that the schema does not list, or the schema lists one that nothing builds.
+
+1. BUILT. Derive the set from the Go that builds the paths, and compare it with the schema both ways.
+2. BUILT. The rules of the fields: a transient entry has an ignore pattern under the root and a durable one has none, and a pattern outside the root stands only in its own field.
+3. BUILT. The schema's text names the check that then exists. The description of `out_of_root` is reworded with it: it said that these paths are outside the root and made by the harness, and that every pattern under the root is refused. The field also takes a pattern for a name at any depth, the state directory included.
+4. BUILT. Names that package `base` makes beside another and removes again were covered by no entry: the temporary file that `World.FS.WriteFile` makes beside each file it writes, and the directory of a dead holder's lock while it is cleared. A program ended at that moment left one that git did not ignore, and the handoff's commit takes in the whole work tree.
+5. CLOSED, NOT BUILT, by the operator's decision of 2026-12-29. The third such name, the file `<lock>.break`, was to get the `out_of_root` pattern `_bmad-output/**/*.lock.break`. A schema with that row is refused as malformed by the programs of every Go release before 0.1494.0, which lack the rule for it, and the retro's commit then stops with HARD_BLOCK (shown by a run of the programs of 0.1488.0). So the row could ship only once the oldest release that a project can update from is 0.1494.0 or later. That is 0.1475.0, it stays so, and nothing fails without the row. The file stays outside the schema's patterns; what a project sees of it is under "Limits of item 5".
+
+**PARTIAL (v0.1488.0).** Batch 286. Items 1 and 2: `TestStateListIsWhatIsBuilt` in `core/scripts/go/internal/jointest/statelist_test.go` reads the names from the Go source and compares them with the schema both ways; a name built where the scan cannot read it stands in a table there with the file that holds it, and the forms the scan cannot read are said at its head. The field rules were held by `record.StatefileSchemaParse` already; the test adds that an ignore pattern is for its entry's own name. Six locks, `pipeline-history` and `audit-anchors-archive.md` were missing from the schema and are added. Item 3 waits for the end of the shell update engine.
+
+**PARTIAL (v0.1494.0).** Batch 286. Item 4: the two names are now `.<name>.ai-dlc-tmp<digits>` and `<lock>.ai-dlc-tmp-dead.<pid>`, and the schema has one pattern for both, `*.ai-dlc-tmp[-0-9]*`, for every directory of the project. `TestStateListHasTheTemporaryNames` holds the pattern equal to the one package `base` states, and git's reading of it equal to `base`'s own. `<lock>.break` keeps its name, because breakers of two releases must take turns on one file (BL-1544). `out_of_root` now takes a pattern under the state directory in one form, `<root>/**/*<ending>`, which no row of `paths` can spell; an ending that a declared name has, a ledger's included, is refused.
+
+**PARTIAL (v0.1503.0).** Batch 286. Item 3: the descriptions in `core/schemas/pipeline-state-paths.json` name `TestStateListIsWhatIsBuilt` and `record.StatefileSchemaParse` for what each of them holds, and say that no check compares a `producer`, or a ledger, with the file it names: 63 of the 72 name a file that is gone, and the beginning `core/hooks/` is still read, by `retro land`. `out_of_root` says which patterns it takes and which it refuses. The two places of `core/schemas/write-format-steering.json` that named I95 are corrected too, and it says that no program takes a format from it. Only descriptions changed. `core/scripts/sync-transient-ignore.sh` still names I95 in a comment; it goes with the shell update engine (BL-1478). Item 5 stays open.
+
+Limits of item 4:
+
+- A file left under an older release's name (`.<name>.tmp<digits>`, `<lock>.dead.<pid>`) is not ignored. Nothing sweeps it, but for the recovery's own credits (`.recover-credit`).
+- The longest name of a file that `WriteFile` can write is 7 bytes shorter.
+- A wait that watches a directory passes over the temporary file of a lease only under the name of its own release: while programs older and newer than this release run together, the other's file, written while the wait watches, counts as work.
+- A project has the pattern once `scripts/ai-dlc/go/ai-dlc-update sync ignore` has run.
+- The rule for `out_of_root` does not see another spelling that reaches the state directory, such as `**/_bmad-output/x`.
+
+Limits of item 5:
+
+- `<lock>.break` is there only while a program breaks the lock of a dead holder. It stays behind when that program is ended at that moment. It is empty, it keeps nobody from the lock, and the next break of the same lock removes it, if there is one.
+- Git does not ignore one that stayed beside a lock under `_bmad-output/`, or in `.claude/agents-replaced`. It is an untracked file, and the next `session handoff-commit` commits it with the rest of the work tree (seen in a project installed from 0.1508.0; a file `.a.md.ai-dlc-tmp42` beside it was ignored). Until then plain `git status` shows it, and `sync artifact-paths --apply`, which wants a clean tree, refuses. One in `_bmad-output/.gate-checkpoint/` is ignored with that directory, and one in the git directory, in `TMPDIR` or in the home directory is not in the work tree.
+- One that was committed can be deleted by hand, and the deletion committed.
+- The pattern would not have covered each such file: `.claude/agents-replaced/.lock.break` is outside `_bmad-output/`. `gate3-start.lockdir.break` does not match it either, but its directory, `_bmad-output/.gate-checkpoint/`, is ignored already.
+
+**LANDED (v0.1509.0).** Batch 286. Items 1 and 2 came in 0.1488.0, item 4 in 0.1494.0, item 3 in 0.1503.0. Item 5 is closed without being built, by the operator's decision of 2026-12-29; no program and no schema changes. The two tests of package `jointest` in the line below hold items 1 and 2 and the pattern of item 4, the two of package `record` the rules for the fields and for `out_of_root`.
+
+Step: n/a
+
+Provenance: batch 286, cluster REPOGAPS, by ai-dlc-db; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestStateListIsWhatIsBuilt|TestStateListHasTheTemporaryNames|TestStatefileSchemaParse|TestStatefileOutOfRootUnderTheRoot)$' ./internal/jointest ./internal/record)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 4 ]
+

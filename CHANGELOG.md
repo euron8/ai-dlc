@@ -19,6 +19,13 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1509.0] - 2026-12-29
+
+### The file `<lock>.break` stays out of the ignore patterns, as a known limit (BL-1540)
+
+- No program and no schema changes. BL-1540 is closed with its last item not built: an ignore pattern for `<lock>.break`, the file that a program holds while it breaks the lock of a dead one. The programs of releases before 0.1494.0 refuse a list of state files that has this pattern, and a project can update from 0.1475.0 on.
+- What you can see: a program that is ended at that moment leaves an empty file whose name ends in `.break`. Where git does not ignore its directory already, git shows it as untracked, and the next handoff commits it. It keeps nobody from the lock, and the next break of the same lock, if there is one, removes it. You can delete it.
+
 ## [0.1508.0] - 2026-12-29
 
 ### The list of an update's decisions keeps four rare gaps, as known limits (BL-1553)
