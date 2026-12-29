@@ -3066,6 +3066,8 @@ each in-scope story, the sprint's locked requirements at
 `_bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json`.
 Exit 0 required. A spine or lint JSON that is not at its path fails the row: put the architecture
 step's output there (`architecture.md` section 2) and run `gate arms` again.
+After any edit of the spine that repairs this gate, lint it again before `gate arms`; the lint must exit 0:
+`uv run .claude/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/planning-artifacts/s<N>/architecture-spine/ -o _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json`.
 
 **A direct run of `check spec-join` PASSES `--locked-requirements` WITH THIS SPRINT'S
 `locked-requirements.md` WHENEVER THE SPRINT HAS ONE.** That file DECLARES join (1)'s population. Without it the population is
@@ -3123,15 +3125,9 @@ It is type-anchored to the spine's own bullet grammar and requires the literal `
 with text after it; it is reported as a note. **Every id a No-AD names must be a
 capability that no AD binds**, or the gate FAILs: a disposition for an id `SPEC.md` does
 not define excuses nothing, and one for a capability an AD has since bound leaves the
-spine asserting both while this join reads only the half that does not fire. That arm is
-the No-AD equivalent of the baseline's did-not-reproduce arm, and like it, it is
-deliberately NOT baselineable — suppressing "your excuse is stale" would be an excuse for
-an excuse, leaving the stale disposition still silently exempting a capability. Both have
-the same one-line remedy: delete the id. The two routes it replaces are both
-dishonest — authoring an AD to satisfy the join fabricates architecture for a decision
-nobody made, and baselining files a permanent entry in a ledger whose contract is that
-every line keeps reproducing and names a removal condition, when this one has no cause to
-fix and can never be removed; every `CAP-<n>` is cited by
+spine asserting both while this join reads only the half that does not fire. Both have
+the same one-line remedy: delete the id. Never author an AD to satisfy the join: that
+fabricates architecture for a decision nobody made; every `CAP-<n>` is cited by
 a functional-requirement entry in `prd.md` (**not** in BMAD's `FR Coverage Map`,
 which is not a traceability surface at all: the strings `CAP` and `LR-` appear
 nowhere in that skill, and its instructed output is literally
@@ -3145,18 +3141,15 @@ the requirement to a capability, record it SUPERSEDED/AMENDED, or — for a requ
 asserts no behaviour of its own and correctly maps to none, such as a WHAT/HOW meta-clause
 governing how the other locked entries are READ — record
 `- (disposition) LR-<id> NO-CAPABILITY <reason>` in the memlog. That entry is type-anchored
-and requires the reason; it is reported as a note, never passed in silence. Baselining such
-a requirement is the wrong instrument: a baseline entry asserts the failure still
-reproduces and its cause is unfixed, which is false of a requirement that is correctly
-dispositioned. The `LR → CAP` leg reads the memlog, which is
+and requires the reason; it is reported as a note, never passed in silence. The `LR → CAP` leg reads the memlog, which is
 append-only and never reordered; `SPEC.md` is only read for the capability set,
 never as an anchor, because it is re-rendered on every derive. Byte anchoring of
 requirement TEXT stays Check 3b's job against the product brief — the spec adds
 no anchor target.
 
 **Every story `frs:` entry resolves to an FR id `prd.md` spells**, read with the same
-grammar as the `CAP → FR` leg. An id the PRD does not carry FAILs under the key
-`story-fr:<story basename>:<FR id>`; an absent or empty `frs:` field is reported as a note.
+grammar as the `CAP → FR` leg. An id the PRD does not carry FAILs;
+an absent or empty `frs:` field is reported as a note.
 
 **The borrowed verdicts are decided here, not observed.** `lint_spine.py` exits 0
 unconditionally and leaves the call to its caller; a non-empty `ad_fields` or
@@ -3185,41 +3178,8 @@ in-scope stories were told a field they carry is absent.
 | key present, empty, no `capabilities_rationale:` | **FAIL** — the story CLAIMS it implements no capability and does not say why. A different defect from a missing field, with a different remedy |
 | key present, empty, with `capabilities_rationale:` | **note** — a declared disposition, recorded in the gate log, not passed in silence |
 
-**`--baseline <file>` for adoption against an existing corpus, and it is a ledger, not a
-mute button.** Adopting this check inherits whatever orphans the chain already has — 15 in
-the reference consumer (5 `LR`→`CAP`, 10 `CAP`→`FR`), none of them caused by adopting it.
-The baseline names them, one namespaced key per line (`lr:` / `fr:` / `ad:` / `story:` /
-`story-cap:` / `story-fr:`, namespaced because joins (2) and (2a) both key on `CAP-<n>` and a bare id
-would suppress both on one line). **Join (3) carries two keys, deliberately.**
-`story:<basename>` is the story's `capabilities:` FIELD — absent, or empty and unexplained.
-`story-cap:<basename>:<CAP-id>` is one citation that resolves to no capability. A `story-cap:`
-line is legal and almost never right: a citation resolving to nothing is a typo or a
-capability that was dropped, and both are cheaper to fix than to carry. A single
-file-level key would let one line excuse a missing field AND every dangling citation in
-that file; every arm routes through the same suppression path, so no arm is
-unbaselineable. **A baselined entry that does NOT reproduce is itself a FAIL** — the
-failure it excused is fixed, so the line now excuses nothing while standing ready to
-suppress the next real instance of that id, silently. That arm is what forces the line to
-be deleted when its cause is. The two borrowed verdicts are not baselineable: they publish
-no stable per-item key here, and muting another tool's finding from this side would be
-adopting a self-declared pass by omission. The `--baseline` flag belongs to a direct run of
-`check spec-join`, and `gate arms` passes none.
-
 **Exit 2 is a FAIL, not a skip** — a zero-capability kernel, an absent
-`FR Coverage Map`, or an unreadable input closes every join vacuously. So is an unreadable
-`--baseline`: a baseline this script cannot read is not an empty one.
-
-**The terminal state of a baseline is DELETION, and until then the file is an INPUT of every direct run that names it.**
-The line-level rule reaches the file when the last line goes: an empty ledger suppresses
-nothing, and a flag still pointed at it is a standing affordance to re-baseline rather than
-fix. Delete the file AND remove `--baseline` from the invocation — a flag left pointed at a
-deleted path fails closed at exit 2, which is correct and unhelpful. While the file exists,
-COMMIT it. An ignore rule as ordinary as `*.txt` swallows it, and the consequence is worse
-than fragility: the check its author runs and the check anyone else runs are then DIFFERENT
-CHECKS, with nothing reporting the difference, and on a fresh clone a direct run DISARMs at
-exit 2 for a cause nobody diagnoses quickly. If a broad ignore rule covers the path, add a
-`!<path>` carve-out for it rather than moving the file. Any convention the file carries in its comment block belongs in a tracked
-document instead, because the file it sits in is meant to end.
+`FR Coverage Map`, or an unreadable input closes every join vacuously.
 
 **Minimum mechanism (Rule 26(c)).** Failure caught: a requirement that reaches no
 capability (a silent drop that leaves every downstream artifact internally

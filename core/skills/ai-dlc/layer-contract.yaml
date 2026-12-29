@@ -14,7 +14,7 @@
 # check that cannot fire reads exactly like one that passed — applied to the contract itself.
 #
 # WHY A SEPARATE FILE AND NOT `enforcement-map.yaml`. That map is scoped to the gate-check
-# catalog, and I1/I2/I3 assert set-equality against `steps/gate-validation.md`'s CHECK_LOADED
+# catalog, and I1/I2 assert set-equality against `steps/gate-validation.md`'s CHECK_LOADED
 # anchors. A layer clause has no such anchor, so every clause added there is either an I1/I2
 # failure or an exemption, and each exemption weakens the invariant that keeps that file honest.
 # Same shape, same validator, different subject.
@@ -26,6 +26,8 @@
 # validator, or the literal pull-time status string for the drift classifier. The Go test
 # TestClauseCodesAreEmitted reads each enforcer's source and fails the distribution's push for a
 # clause whose code that file does not hand on; a comment, a comparison or a list does not count.
+# That test finds that a code is handed on; that the finding is right is for the Go tests of the rule
+# that makes it.
 #
 # `level:` is what happens on violation.
 #   ERROR  mechanized, no false-positive path, BLOCKS. Authoring-time: non-zero exit, so the
@@ -57,10 +59,6 @@
 #          `level:` had NO behavioural reader in the tree — it was checked for presence
 #          and read by nothing.
 #
-# `fixture:` names the directory of shell tests that once drove the clause's code, or the literal
-# `none`. Those directories no longer ship and no program reads the field. The test above finds that
-# a code is handed on; that the finding is right is for the Go tests of the rule that makes it.
-#
 # `predicate:` AND `fp:` ARE DELIBERATELY NOT HERE, and both dispositions were measured rather
 # than assumed. They are the charter's last two per-clause promises and each fails a different
 # test this repo already applies:
@@ -71,14 +69,14 @@
 #                 release after the bullet carrying them was rewritten, and that field had a
 #                 mechanical join available. Prose-vs-shell has no I61-equivalent and none is
 #                 constructible. What the promise wanted — a row stating what the clause tests —
-#                 is carried by `normative:` (present on all 43, and the only field a human
+#                 is carried by `normative:` (present on every clause, and the only field a human
 #                 reads), bound to a mechanism by `code:` and `enforcer:`. Recorded as subsumption WITH the measurement, not dropped as hard.
 #
 #   `fp:`         a false positive is a JUDGEMENT about a run, so no run can emit it. Stored, the
 #                 cell passes v0.123.0's test — *can this be written without the run?* — with a
 #                 plain yes, which is the definition of forgeable here. It is not "another
 #                 mechanism covers it": it is that no mechanism can, the same ground on which the
-#                 crosswalk-completeness clause was correctly refused under I37. The duty it
+#                 crosswalk-completeness clause was correctly refused. The duty it
 #                 encodes survives as a duty: this plan's own verification section requires a
 #                 measured false-positive set, empty or enumerated, per shipped check, and that
 #                 measurement lands in the release that ships the check.
@@ -108,8 +106,8 @@
 # warn-tier code to `E15` at contract_version 8 is the worked example.
 #
 # WHAT IS DELIBERATELY NOT HERE. The seventeen clauses with no enforcer are absent, not listed
-# as pending: I37 rejects a clause without a live enforcer, and `enforcement: pending` would be
-# the same declaration-without-a-mechanism defect wearing a new file's clothes. They are named
+# as pending: a clause without a live enforcer, marked `enforcement: pending`, would be the same
+# declaration-without-a-mechanism defect wearing a new file's clothes. They are named
 # in the CHANGELOG as the backlog and arrive with their enforcers, one release at a time.
 
 contract_version: 21
@@ -124,9 +122,9 @@ contract_version: 21
 # file, because E17 reads `contract_version` out of it, so the same declaration here has a
 # false-positive set of zero. A constant belongs beside the clauses that cite it.
 #
-# `reconcile/setup-sites.md` carries the twin, and I67 binds them: `ai-dlc-update` is
-# self-contained by a HARD CONSTRAINT and may not read pipeline files, so the updater and the
-# validator would otherwise agree only by coincidence. The path is CONSUMER-relative and
+# `reconcile/setup-sites.md` carries the twin: `ai-dlc-update` is self-contained by a HARD
+# CONSTRAINT and may not read pipeline files. No check compares the two, so a change to one is
+# made to the other in the same commit. The path is CONSUMER-relative and
 # identical in both layouts, so there is nothing to map.
 #
 # It is NOT `extensions/README.md`, which is where it was through contract version 10. That
@@ -188,8 +186,7 @@ consumer_pr_class_file: .claude/skills/ai-dlc/pr-classes.md
 # fields; `schemas/sprint-status.json` declares TWO story-entry fields, of which exactly ONE
 # (`status`) is among the nine. Core cannot know that this project's stories carry
 # `capital_path` — that is a fact about the project, in the same sense the PR-class taxonomy
-# is. Hand-listing the other eight in core would be a second home for a schema and I28/I48
-# both bite.
+# is. Hand-listing the other eight in core would be a second home for a schema.
 #
 # `status` IS NOT DECLARABLE AND IS ALWAYS DERIVED. It comes from the schema, not from here,
 # because it is the one field core's own Check 5 reads and a consumer must not be able to
@@ -237,8 +234,8 @@ consumer_artifact_paths_file: .claude/skills/ai-dlc/artifact-paths.md
 # move, on the precedent stated for `consumer_artifact_paths_file:` above.
 consumer_smoke_surface_file: docs/smoke-surface.txt
 
-# THE FILES THIS CONTRACT ABSORBED, and what each one is NOW. Held to the tree by I63; the
-# codes any of them names are held to their clauses by I62.
+# THE FILES THIS CONTRACT ABSORBED, and what each one is NOW. The codes a home or a pointer
+# names are held to their clauses by I62.
 #
 # The header above names the scatter this file was created to end. That naming was prose, so
 # "the prose homes are reduced to pointers" stayed a sentence for nineteen releases while two
@@ -250,8 +247,7 @@ consumer_smoke_surface_file: docs/smoke-surface.txt
 #   pointer  states none of its own and refers to clauses homed elsewhere. Every contract code
 #            it names must cite the clause that claims it (I62), which is what stops a pointer
 #            from drifting back into a second, unbound copy of the rule.
-#   none     carries no contract prose. Pinned so that GROWING some is a build failure rather
-#            than a silent re-scattering.
+#   none     carries no contract prose.
 #
 # core-manifest.md is pinned `none` on measurement, not on the header's say-so: it names zero
 # contract codes and carries zero clause bullets. The four-site list this file inherited was
@@ -410,7 +406,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E1
-    fixture: layer-catalog-collision
 
   - id: LC-O2
     subject: override
@@ -422,7 +417,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E2
-    fixture: none
 
   - id: LC-O3
     subject: override
@@ -435,7 +429,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E3
-    fixture: layer-anchor-declaration
 
   - id: LC-O4
     subject: override
@@ -447,7 +440,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: HARD-OVERRIDE-BASE-UNRESOLVABLE
-    fixture: reconcile-emit-report
 
   - id: LC-O5
     subject: override
@@ -459,7 +451,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: HARD-OVERRIDE-BASE-CONSUMER-SHA
-    fixture: none
 
   # --- overrides/: drift against the shadowed core text --------------------------------
   - id: LC-O6
@@ -474,7 +465,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: HARD-OVERRIDE-DRIFT-SECTION
-    fixture: layer-readopt-gate
 
   - id: LC-O7
     subject: override
@@ -486,7 +476,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-DRIFT-FILE
-    fixture: none
 
   - id: LC-O8
     subject: override
@@ -498,7 +487,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-ANCHOR-UNRESOLVED
-    fixture: reconcile-emit-report
 
   - id: LC-O9
     subject: override
@@ -511,7 +499,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-DELEGATES-INTO-SHADOW
-    fixture: layer-readopt-gate
 
   - id: LC-O14
     subject: override
@@ -526,7 +513,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-ASSERTS-SHADOW-SURVIVES
-    fixture: layer-readopt-gate
 
   - id: LC-O16
     subject: override
@@ -551,7 +537,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-BODY-UNCLAIMED
-    fixture: layer-readopt-gate
 
   - id: LC-O17
     subject: override
@@ -566,7 +551,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-SHADOWS-POINTER-STUB
-    fixture: layer-readopt-gate
 
   - id: LC-O10
     subject: override
@@ -578,7 +562,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E8
-    fixture: layer-anchor-declaration
 
   - id: LC-O11
     subject: override
@@ -592,7 +575,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E7
-    fixture: layer-anchor-declaration
 
   - id: LC-O12
     subject: override
@@ -605,7 +587,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-LOOSE-ANCHOR
-    fixture: layer-readopt-gate
 
   - id: LC-O15
     subject: override
@@ -647,7 +628,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-SUPERSEDED
-    fixture: layer-readopt-gate
 
   - id: LC-O13
     subject: override
@@ -660,7 +640,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-DOUBLE-SHADOW
-    fixture: layer-readopt-gate
 
   - id: LC-O18
     subject: override
@@ -674,7 +653,6 @@ clauses:
     prose_home: core/skills/ai-dlc/overrides/README.md
     enforcer: core/scripts/go/internal/checks/manifest_check_decide.go
     code: manifest-missing
-    fixture: none
 
   # --- extensions/: frontmatter and hooks ----------------------------------------------
   - id: LC-E1
@@ -686,7 +664,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E4
-    fixture: none
 
   - id: LC-E2
     subject: extension
@@ -698,7 +675,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E5
-    fixture: none
 
   - id: LC-E3
     subject: extension
@@ -710,7 +686,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-HOOK-MISSING
-    fixture: layer-adjudication-tier
 
   - id: LC-E4
     subject: extension
@@ -723,7 +698,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-HOOK-DRIFT
-    fixture: layer-extends-grain
 
   - id: LC-E9
     subject: extension
@@ -736,7 +710,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E9
-    fixture: layer-anchor-declaration
 
   # --- extensions/: the qualifier grain (contract_version 5) ----------------------------
   # Ids taken by reading the WHOLE id set, not by counting on from the clause above this
@@ -753,7 +726,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E10
-    fixture: layer-qualifier-grain
 
   - id: LC-E11
     subject: extension
@@ -769,7 +741,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E11
-    fixture: layer-qualifier-grain
 
   - id: LC-E12
     subject: extension
@@ -783,7 +754,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E12
-    fixture: layer-qualifier-grain
 
   - id: LC-E13
     subject: extension
@@ -796,7 +766,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E13
-    fixture: layer-qualifier-grain
 
   - id: LC-E14
     subject: extension
@@ -809,7 +778,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-ANCHOR-DRIFT
-    fixture: layer-extends-grain
 
   - id: LC-E15
     subject: extension
@@ -823,7 +791,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-ANCHOR-MISSING
-    fixture: layer-qualifier-grain
 
   - id: LC-E16
     subject: extension
@@ -836,7 +803,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E14
-    fixture: layer-qualifier-grain
 
   - id: LC-E17
     subject: extension
@@ -851,7 +817,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/manifest_check_decide.go
     code: GM1
-    fixture: extension-check-adoption
 
   - id: LC-E18
     subject: extension
@@ -865,7 +830,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/manifest_check_decide.go
     code: GM2
-    fixture: extension-check-adoption
 
   - id: LC-E21
     subject: extension
@@ -886,7 +850,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/gate/checktable_decide.go
     code: GM3
-    fixture: gate-transition
 
   - id: LC-E22
     subject: extension
@@ -905,7 +868,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/manifest_carry_decide.go
     code: GM4
-    fixture: gate-transition
 
   - id: LC-E23
     subject: any
@@ -921,7 +883,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/manifest_check_decide.go
     code: manifest-orphan
-    fixture: none
 
   # --- extensions/: additivity and retirement ------------------------------------------
   - id: LC-E5
@@ -935,7 +896,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-RESTATES-CORE
-    fixture: layer-title-join
 
   - id: LC-E6
     subject: extension
@@ -956,7 +916,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-RETIRE-CANDIDATE
-    fixture: layer-absorption-retire
 
   - id: LC-E19
     subject: extension
@@ -983,7 +942,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-TITLE-MATCHES-CORE
-    fixture: layer-title-join
 
   - id: LC-E20
     subject: extension
@@ -1017,7 +975,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-NO-HEADINGS
-    fixture: layer-title-join
 
   - id: LC-E7
     subject: extension
@@ -1030,7 +987,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-FIXTURE-UNBOUND
-    fixture: apply-drift-after-write
 
   - id: LC-E8
     subject: extension
@@ -1043,7 +999,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W2
-    fixture: none
 
   # --- the shared number namespace ------------------------------------------------------
   - id: LC-N1
@@ -1057,7 +1012,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E6
-    fixture: layer-catalog-collision
 
   - id: LC-N2
     subject: extension
@@ -1068,7 +1022,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W1
-    fixture: layer-catalog-collision
 
   - id: LC-N3
     subject: extension
@@ -1080,7 +1033,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W4
-    fixture: layer-catalog-collision
 
   - id: LC-N4
     subject: extension
@@ -1093,7 +1045,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-CHECK-NUMBER-COLLISION
-    fixture: none
 
   - id: LC-N5
     subject: extension
@@ -1119,7 +1070,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E15
-    fixture: layer-catalog-collision
 
   - id: LC-N6
     subject: extension
@@ -1133,8 +1083,8 @@ clauses:
       renumber LC-N5 requires is what creates these, and every one of them is a bare citation
       already written into a gate log, retro or escalation that no rename can reach back into;
       the row is the only thing that keeps it resolvable. Core does NOT check the table against
-      the consumer's evidence and still does not claim to — that clause stays withdrawn on the
-      grounds I37 states, since core cannot see which numbers a consumer has ever cited and a
+      the consumer's evidence and still does not claim to — that clause stays withdrawn,
+      since core cannot see which numbers a consumer has ever cited and a
       clause core cannot evaluate is a rule with no mechanism behind it. What
       core can see, and this clause enforces, is an id leaving the rulebook. An id core or a
       sibling entry still defines is not retired: the citation lands. Where the id history
@@ -1145,7 +1095,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E16
-    fixture: layer-retired-id-crosswalk
 
   - id: LC-N7
     subject: extension
@@ -1169,7 +1118,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W8
-    fixture: layer-crosswalk-home
 
   # --- the consumer's machinery inventory ------------------------------------------------
   - id: LC-M1
@@ -1192,7 +1140,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E18
-    fixture: consumer-machinery-inventory
 
   - id: LC-M2
     subject: any
@@ -1204,15 +1151,14 @@ clauses:
       and emptiness must not look alike: a consumer that has no machinery of its own and a
       consumer that has never done the work produce identical trees under any weaker rule,
       and the reference consumer spent an entire program in the second state while the
-      first was assumed. This is the shape `fixture: none` already takes in this contract --
-      a counted gap nothing is allowed to satisfy in silence. It is a WARN and not an ERROR
+      first was assumed. An empty inventory is a counted gap that nothing is allowed to
+      satisfy in silence. It is a WARN and not an ERROR
       because an unmigrated consumer must not be wedged by a clause whose remedy is a
       judgement call about its own scripts; it reports one worklist line per run, the same
       way LC-C2 reports the conformance worklist.
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W10
-    fixture: consumer-machinery-inventory
 
   # --- cross-references into the rendered rulebook --------------------------------------
   - id: LC-R1
@@ -1225,7 +1171,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W3
-    fixture: none
 
   - id: LC-R2
     subject: any
@@ -1249,7 +1194,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W7
-    fixture: layer-reference-resolution
 
   - id: LC-R5
     subject: any
@@ -1296,7 +1240,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W12
-    fixture: layer-reference-resolution
 
   - id: LC-R3
     subject: any
@@ -1327,7 +1270,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W9
-    fixture: layer-reference-resolution
 
   - id: LC-R4
     subject: any
@@ -1355,7 +1297,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W11
-    fixture: layer-artifact-path-prescriptions
 
   # --- the layer conformance adjudication -----------------------------------------------
   #
@@ -1377,7 +1318,6 @@ clauses:
     prose_home: core/skills/ai-dlc-update/SKILL.md
     enforcer: core/scripts/go/internal/update/classify_layer_judge_decide.go
     code: HARD-LAYER-ADJUDICATION-MISSING
-    fixture: layer-adjudication-tier
 
   - id: LC-A2
     subject: any
@@ -1391,11 +1331,10 @@ clauses:
     prose_home: core/skills/ai-dlc-update/SKILL.md
     enforcer: core/scripts/go/internal/update/classify_layer_judge_decide.go
     code: HARD-REGISTER-CONTRADICTION
-    fixture: layer-adjudication-tier
 
   # --- the per-entry contract receipt (contract_version 9) -------------------------------
   # `contract_version` and `since:` were declared at version 1 and READ BY NOTHING through
-  # eight bumps. I41 and I42 kept the declaration internally coherent — unique ids, no clause
+  # eight bumps. The declaration was internally coherent — unique ids, no clause
   # above the version — which is exactly the shape that reads as working: every field present,
   # every field consistent, no behaviour anywhere. This clause gives the pair its first reader,
   # and it is the ENTRY side of the join that makes `since:` mean something.
@@ -1420,7 +1359,6 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E17
-    fixture: layer-conforms-to
 
   - id: LC-C2
     subject: any
@@ -1434,4 +1372,3 @@ clauses:
     prose_home: core/skills/ai-dlc/extensions/README.md
     enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W6
-    fixture: layer-conforms-to

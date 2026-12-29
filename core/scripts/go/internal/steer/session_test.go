@@ -455,7 +455,7 @@ func TestConstantsHeldOnce(t *testing.T) {
 		`"(Recommended)"`:          1,
 		"<command-message>":        1,
 		"invoked_skills":           2, // the two attachment facts
-		"team-roles/":              1,
+		"team-roles/":              0, // the rule for the role a prompt names is package record's
 		"git[ \\t]+push":           1,
 		"previous conversation":    1,
 		`"pipeline-paused"`:        1,
@@ -468,12 +468,12 @@ func TestConstantsHeldOnce(t *testing.T) {
 		}
 	}
 	// The patterns other units take compile, and are the ones the checks were built from.
-	for name, p := range map[string]string{"HookHoldPattern": HookHoldPattern, "SessionMarkerPattern": SessionMarkerPattern, "ExploreRolePattern": ExploreRolePattern} {
+	for name, p := range map[string]string{"HookHoldPattern": HookHoldPattern, "SessionMarkerPattern": SessionMarkerPattern} {
 		if _, err := regexp.Compile(p); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if hookHoldRe.String() != HookHoldPattern || sessionMarkerRe.String() != SessionMarkerPattern || exploreRoleRe.String() != ExploreRolePattern {
+	if hookHoldRe.String() != HookHoldPattern || sessionMarkerRe.String() != SessionMarkerPattern {
 		t.Error("a check was built from a pattern other than the exported one")
 	}
 	if !DecisionOptionRe.MatchString(optA) || DecisionOptionRe.MatchString("A: ship it") || !DecisionAnyHeadingRe.MatchString(posted(dp, "01:30")) ||

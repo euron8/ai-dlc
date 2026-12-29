@@ -1,5 +1,9 @@
 # Consumer context footprint — where the bytes go and the levers that move them
 
+**CLOSED by the operator's decision of 2026-12-29. DO NOT EXECUTE.** This file is a record and not work to do, also
+where a line below says to follow it. The decision closes the plan; it does not say that its work was done. The text
+below is as it was and still names programs that no longer exist.
+
 ## Start here
 
 **You were started with one sentence: `READ and FOLLOW docs/plans/consumer-context-footprint.md`.**

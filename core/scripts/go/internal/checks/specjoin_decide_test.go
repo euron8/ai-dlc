@@ -201,7 +201,7 @@ func TestSpecJoinRequirements(t *testing.T) {
 		{"declared, none journalled", []string{"LR-S7-1"}, []string{one}, 2, "EXAMINED NOTHING — all 1 locked requirement(s)"},
 	}
 	for _, c := range cases {
-		b := SpecJoinNewBook("", "")
+		b := &SpecJoinBook{}
 		b.Requirements("M", specJoinEntries(c.lines...), "L", c.declared)
 		specJoinSays(t, c.name, b, c.exit, c.says)
 	}
@@ -250,7 +250,7 @@ func TestSpecJoinPlan(t *testing.T) {
 		{"behind a letter outside ASCII", specJoinE + "FR-1 CAP-1\n", 0, "", "FR-1"},
 	}
 	for _, c := range cases {
-		b := SpecJoinNewBook("", "")
+		b := &SpecJoinBook{}
 		frs := b.Plan("P", c.text, caps)
 		specJoinSays(t, c.name, b, c.exit, c.says)
 		var ids []string
@@ -295,7 +295,7 @@ func TestSpecJoinStory(t *testing.T) {
 		{"no requirement named", "capabilities: [CAP-1]\nfrs: []\n", 0, "s.md carries no 'frs:' ids"},
 	}
 	for _, c := range cases {
-		b := SpecJoinNewBook("", "")
+		b := &SpecJoinBook{}
 		b.Story("S/s.md", c.text, "K", "P", []string{"CAP-1", "CAP-2"}, map[string]bool{"FR-1": true, "FR-2": true})
 		specJoinSays(t, c.name, b, c.exit, c.says)
 	}
@@ -337,10 +337,12 @@ func TestSpecJoinSpine(t *testing.T) {
 		{"all before a wide blank", "- **Binds:** all" + specJoinNB + "\n", 1, "CAP-1 is defined"},
 		{"all in a fence", bound + "```\n- **Binds:** all\n```\n", 1, "CAP-2 is defined"},
 		{"a marker folded in", bound + "  see **No-AD:** CAP-2\n", 1, "AFTER a second '**<Key>:**' marker"},
+		{"a marker folded in, and all bound", "- **Binds:** CAP-1 **Rule:** CAP-2\n- **Binds:** CAP-2\n", 1, "AFTER a second '**<Key>:**' marker"},
 		{"a marker folded in, no id after it", "- **Binds:** CAP-1, CAP-2 **Rule:** x\n", 0, ""},
 		{"disposed of", bound + "- **No-AD:** CAP-2 \u2014 REASON: it extends\n", 0, "CAP-2 is dispositioned No-AD in A \u2014 it extends"},
 		{"disposed of over two lines", bound + "- **No-AD:** CAP-2\n  REASON: it\n  extends\n", 0, "it extends"},
 		{"no reason given", bound + "- **No-AD:** CAP-2\n", 1, "no 'REASON:' at all"},
+		{"no reason given, and all bound", "- **Binds:** CAP-1, CAP-2\n- **No-AD:** CAP-2\n", 1, "no 'REASON:' at all"},
 		{"a placeholder for a reason", bound + "- **No-AD:** CAP-2 REASON: <why>\n", 1, "'REASON:' has no text"},
 		{"a placeholder before a wide blank", bound + "- **No-AD:** CAP-2 REASON: TBD" + specJoinNB + "\n", 1, "'REASON:' has no text"},
 		{"the fields the other way", bound + "- **No-AD:** REASON: CAP-2 extends\n", 1, "names no capability before"},
@@ -353,7 +355,7 @@ func TestSpecJoinSpine(t *testing.T) {
 		{"disposed of beside a letter and bound", "- **Binds:** CAP-1, CAP-2\n- **No-AD:** CAP-1" + specJoinE + ", CAP-2 REASON: it extends\n", 1, "disposition for 'CAP-1' AND"},
 	}
 	for _, c := range cases {
-		b := SpecJoinNewBook("", "")
+		b := &SpecJoinBook{}
 		b.Spine("A", c.text, "K", []string{"CAP-1", "CAP-2"})
 		specJoinSays(t, c.name, b, c.exit, c.says)
 	}
@@ -376,11 +378,11 @@ func TestSpecJoinLintAndTrace(t *testing.T) {
 		{"no envelope", "x", 2, "not a lint_spine.py envelope"},
 		{"empty", "", 2, "not a lint_spine.py envelope"},
 	} {
-		b := SpecJoinNewBook("", "")
+		b := &SpecJoinBook{}
 		b.Lint("J", c.text)
 		specJoinSays(t, "lint, "+c.name, b, c.exit, c.says)
 	}
-	b := SpecJoinNewBook("", "")
+	b := &SpecJoinBook{}
 	b.Lint("J", "{\"total_findings\": 1,\n\"severity\": \"high\",\n  \"line\": 7,\n  \"detail\": \"d\"}")
 	if got := specJoinTexts(b); !strings.HasSuffix(got, "\n    \"detail\": \"d\"}") || strings.Contains(got, "\"line\"") {
 		t.Errorf("a high finding is shown by its category and detail alone:\n%s", got)
@@ -402,68 +404,15 @@ func TestSpecJoinLintAndTrace(t *testing.T) {
 		{"a pass, then a fail", "{\"gate_status\": \"PASS\",\n\"gate_status\": \"FAIL\"}", 1, "is FAIL"},
 		{"two that differ", "{\"gate_status\": \"PASS\",\n\"gate_status\": \"WAIVED\"}", 2, "found 'PASS, WAIVED'"},
 	} {
-		b := SpecJoinNewBook("", "")
+		b := &SpecJoinBook{}
 		b.Trace("J", c.text)
 		specJoinSays(t, "trace, "+c.name, b, c.exit, c.says)
 	}
 }
 
-// Every key a finding can be excused by, spelled as a baseline on file holds it.
-func TestSpecJoinBaselineKeys(t *testing.T) {
-	caps := []string{"CAP-1", "CAP-2"}
-	spine := func(text string) func(*SpecJoinBook) {
-		return func(b *SpecJoinBook) { b.Spine("a/SPINE.md", text, "K", caps) }
-	}
-	story := func(text string) func(*SpecJoinBook) {
-		return func(b *SpecJoinBook) {
-			b.Story("a/s.md", text, "K", "P", caps, map[string]bool{"FR-1": true})
-		}
-	}
-	both := "- **Binds:** CAP-1, CAP-2\n"
-	for key, run := range map[string]func(*SpecJoinBook){
-		"lr:LR-S1-2": func(b *SpecJoinBook) {
-			b.Requirements("M", specJoinEntries("- (capability) CAP-1 LR-S1-1", "- (note) LR-S1-2"), "", nil)
-		},
-		"fr:CAP-2":             func(b *SpecJoinBook) { b.Plan("P", "FR-1 CAP-1\n", caps) },
-		"ad:CAP-2":             spine("- **Binds:** CAP-1\n"),
-		"no-ad:CAP-9":          spine(both + "- **No-AD:** CAP-9 REASON: it extends\n"),
-		"no-ad-form:SPINE.md":  spine(both + "- **No-AD:** CAP-2\n"),
-		"no-ad-stale:CAP-2":    spine(both + "- **No-AD:** CAP-2 REASON: it extends\n"),
-		"story:s.md":           story("capabilities: []\nfrs: [FR-1]\n"),
-		"story-cap:s.md:CAP-9": story("capabilities: [CAP-9]\nfrs: [FR-1]\n"),
-		"story-fr:s.md:FR-9":   story("capabilities: [CAP-1]\nfrs: [FR-9]\n"),
-	} {
-		for _, c := range []struct {
-			name, base string
-			fails      bool
-			stale      bool
-		}{
-			{"none", "", true, false},
-			{"the key", key + "\n", false, false},
-			{"the key with blanks and a comment", "# why\n\n \t" + key + " # until s9\r\n", false, false},
-			{"the key in a comment", "#" + key + "\n", true, false},
-			{"a longer key", key + "x\n", true, true},
-			{"a shorter key", key[:len(key)-1] + "\n", true, true},
-			{"a wide blank on the key", key + specJoinNB + "\n", true, true},
-			{"the key and one that is fixed", key + "\nlr:LR-S7-7\n", true, true},
-		} {
-			b := SpecJoinNewBook("B", c.base)
-			run(b)
-			b.Close()
-			got := specJoinTexts(b)
-			if b.Refused || b.Failed != c.fails || strings.Contains(got, "did NOT reproduce this run") != c.stale {
-				t.Errorf("%s, %s: failed %v refused %v\n%s", key, c.name, b.Failed, b.Refused, got)
-			}
-			if !c.fails && !strings.Contains(got, "  BASELINED  "+key+" — pre-existing, suppressed by B") {
-				t.Errorf("%s, %s: not said to be baselined\n%s", key, c.name, got)
-			}
-		}
-	}
-}
-
 func TestSpecJoinParse(t *testing.T) {
-	a, problem := SpecJoinParse([]string{"--spec", "d", "--prd", "p", "--story", "a", "--story", "b", "--spine", "x", "--spine", "s", "--spine-lint", "l", "--trace-verdict", "t", "--baseline", "b", "--locked-requirements", "r"})
-	want := SpecJoinArgs{Spec: "d", PRD: "p", Stories: []string{"a", "b"}, Spine: "s", Lint: "l", Trace: "t", Baseline: "b", Locked: "r"}
+	a, problem := SpecJoinParse([]string{"--spec", "d", "--prd", "p", "--story", "a", "--story", "b", "--spine", "x", "--spine", "s", "--spine-lint", "l", "--trace-verdict", "t", "--locked-requirements", "r"})
+	want := SpecJoinArgs{Spec: "d", PRD: "p", Stories: []string{"a", "b"}, Spine: "s", Lint: "l", Trace: "t", Locked: "r"}
 	if problem != "" || !reflect.DeepEqual(a, want) {
 		t.Errorf("%+v %q", a, problem)
 	}
@@ -471,6 +420,7 @@ func TestSpecJoinParse(t *testing.T) {
 		args []string
 		says string
 	}{
+		{[]string{"--spec", "d", "--prd", "p", "--baseline", "b"}, "unexpected argument '--baseline'"},
 		{[]string{"-h"}, "usage"}, {[]string{"--help"}, "usage"}, {[]string{"--spec"}, "usage"}, {[]string{"--spec", "d", "--story"}, "usage"},
 		{[]string{"d"}, "unexpected argument 'd'"}, {[]string{"--Spec", "d"}, "unexpected argument"}, {[]string{"--spec=d"}, "unexpected argument"},
 		{[]string{"--locked-requirements", ""}, "given an EMPTY value"}, {[]string{"--spine", ""}, "--spine was given an EMPTY value"},

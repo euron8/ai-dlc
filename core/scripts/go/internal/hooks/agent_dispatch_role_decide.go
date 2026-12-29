@@ -10,7 +10,6 @@ import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
-	"ai-dlc/internal/round"
 	"ai-dlc/internal/state"
 )
 
@@ -119,7 +118,7 @@ var agentRoleNameRE = regexp.MustCompile(`^[a-z][a-z-]*$`)
 // the prompt, else the first line `role: <name>` outside a fence, else the subagent type.
 // The dispatch guard takes the escalated form instead where agentEscalatedOf gives one the project has.
 func agentRoleOf(c agentCall) (role string, cited bool) {
-	if role, cited = round.DispatchPromptRole(c.Prompt); role != "" {
+	if role, cited = record.DispatchPromptRole(c.Prompt); role != "" {
 		return role, cited
 	}
 	for _, l := range strings.Split(c.Type, "\n") {
@@ -142,7 +141,7 @@ func agentEscalatedOf(c agentCall, role string) string {
 
 // agentCites says whether a prompt names a role's own file, anywhere in it.
 func agentCites(prompt, role string) bool {
-	for _, m := range round.DispatchRolePathRE.FindAllStringSubmatch(prompt, -1) {
+	for _, m := range record.DispatchRolePathRE.FindAllStringSubmatch(prompt, -1) {
 		if m[1] == role {
 			return true
 		}
@@ -449,8 +448,8 @@ var (
 // another role.
 func agentMentionOnly(role, prompt string) bool {
 	other := false
-	round.DispatchUnfenced(prompt, func(l string) {
-		if m := round.DispatchRoleLineRE.FindStringSubmatch(l); m != nil && m[1] != role {
+	record.DispatchUnfenced(prompt, func(l string) {
+		if m := record.DispatchRoleLineRE.FindStringSubmatch(l); m != nil && m[1] != role {
 			other = true
 		}
 	})
@@ -465,7 +464,7 @@ func agentMentionOnly(role, prompt string) bool {
 			return false
 		}
 		named = false
-		for _, p := range round.DispatchRolePathRE.FindAllString(s, -1) {
+		for _, p := range record.DispatchRolePathRE.FindAllString(s, -1) {
 			if p != path {
 				return false
 			}

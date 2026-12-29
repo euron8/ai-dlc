@@ -81,8 +81,9 @@ Reach a role-bound hand afterward by `SendMessage` to the agent id
 the "`SendMessage` reaches a resident teammate" passage below describes,
 and a lead expecting that inbox is looking in the wrong place. Dropping
 `name` costs nothing else when `subagent_type` is the role: its one
-mechanical reader in the tree is the dispatch guard, which takes a `name`
-that is exactly an escalated role as asking for that role, and whose
+mechanical reader in the tree is the dispatch guard, which binds the
+escalated role when the dispatch resolves to the plain role and its
+`name` is exactly that role's escalated form, and whose
 ledger row falls back to `subagent_type` when `name` is absent; and Rule
 20 joins every teammate on its deliverable file, never on `name`.
 

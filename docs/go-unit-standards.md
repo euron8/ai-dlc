@@ -162,10 +162,10 @@ tests, and is no catalogue of what a script still in use lets through.
 3. A hand's script that runs git or writes a file stops unless its working directory is the hand's own worktree or
    under the session's scratchpad, and stops when a library it loads is missing.
 4. A session runs at most three hands at once. Tests run as `go test -p 2`: on the changed packages while building,
-   and as `CLAUDE.md`, "Build process", builder step 5 states before READY. Package update whole is two packages, `./internal/update` and
-   `./internal/update/half`, with `-count=1`: the first, run alone, leaves out the tests that the second runs. A session and
-   its hands together run one `go test` command, mutant
-   or comparison program at a time.
+   and as `CLAUDE.md`, "Build process", builder step 5 states before READY. Package update whole is
+   `./internal/update/...`, with `-count=1`: `./internal/update`, run alone, leaves out the tests that the packages below it run.
+   `internal/basetest/share` holds the table of which package runs which. A session and its hands together run one `go test`
+   command, mutant or comparison program at a time.
 5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run.
 6. Name a base as `origin/main` or a sha, never as a local branch called `main`. A builder never pushes, and
    moves its commit only when the lead says so, and never while the lead's push, or a matrix or reader of its own, runs on it.

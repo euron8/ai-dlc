@@ -286,6 +286,16 @@ func TestDeployEnter(t *testing.T) {
 		t.Errorf("the snapshot stands at %q", got.StepFile)
 	}
 	k.want("an argument", 2, "", DeployEnter, []string{"x"})
+	// A record that cannot be added to: the step stands, and the verb passes on the line that says so.
+	if r := retroCall(retroWorld(k.w), record.SnapshotUpdate, "--set", deployStepKey, "implementation.md", deployPosition); r.Exit != 0 {
+		t.Fatalf("%+v", r)
+	}
+	rel := retroStateRel(record.StepChangesName)
+	if err := k.w.FS.Remove(k.w.Root + "/" + rel); err != nil {
+		t.Fatal(err)
+	}
+	k.put(rel+"/x", "")
+	k.want("no row", 0, "written", DeployEnter, nil, "RECORD: current_step_file: deploy-validate.md\n", "the step change is NOT RECORDED in ")
 }
 
 // retroSnapshot makes a snapshot through its one writer.

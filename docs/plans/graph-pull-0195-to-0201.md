@@ -1,5 +1,9 @@
 # Pull the graph consumer from 0.1195.0 to 0.1201.0 (two legs: to 0.1198.0, then the rest)
 
+**CLOSED by the operator's decision of 2026-12-29. DO NOT EXECUTE.** This file is a record and not work to do, also
+where a line below says to follow it. The decision closes the plan; it does not say that its work was done. The text
+below is as it was and still names programs that no longer exist.
+
 `READ and FOLLOW docs/plans/graph-pull-0195-to-0201.md`. **A graph session reads this file at its ABSOLUTE path,
 `/Users/n8/git/ai-dlc/docs/plans/graph-pull-0195-to-0201.md`.** From a session rooted in the consumer, the relative
 path resolves against the consumer and finds nothing.

@@ -81,7 +81,6 @@ type ReportVerdict struct {
 
 	// With ReportBlockersResolved and ReportRerendered only.
 	Digest       string      // of the fresh region, 64 hex
-	Label        string      // the option label a re-approval must carry
 	Unseen       int         // len(UnseenRows)
 	UnseenRows   []ReportRow // findings the approved region does not show
 	ResolvedRows []ReportRow // HARD rows the approved region shows and the fresh one does not

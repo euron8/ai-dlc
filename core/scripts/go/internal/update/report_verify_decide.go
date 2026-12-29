@@ -70,7 +70,6 @@ func reportDecide(a reportAsk) (v ReportVerdict) {
 	}
 	v.Unseen = len(v.UnseenRows)
 	v.Digest = reportDigest(a.Fresh)
-	v.Label = reportLabel(v.Digest)
 	return v
 }
 

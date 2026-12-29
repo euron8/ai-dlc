@@ -31,12 +31,11 @@ var specJoinWorldFiles = map[string]string{
 	"spine":           "- **Binds:** CAP-1, CAP-2\n",
 	"lint":            "{\"total_findings\": 0}\n",
 	"trace":           "{\"gate_status\": \"PASS\"}\n",
-	"base":            "# none\n",
 	"locked":          "- LR-S1-1\n==\n- LR-S1-2\n",
 }
 
 var specJoinAll = []string{"--spec", "spec", "--prd", "prd", "--story", "story", "--spine", "spine", "--spine-lint", "lint",
-	"--trace-verdict", "trace", "--baseline", "base", "--locked-requirements", "locked"}
+	"--trace-verdict", "trace", "--locked-requirements", "locked"}
 
 func specJoinWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control) {
 	t.Helper()
@@ -50,7 +49,7 @@ func specJoinWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest
 func TestSpecJoinVerb(t *testing.T) {
 	specJoinWire(t)
 	const pass = "join (1) reads 2 locked requirement(s) from locked (declared in its LOCKED_REQUIREMENTS block)\n" +
-		"check spec-join: PASS (2 locked requirement(s), 2 capability(ies), 1 story(ies), 0 recorded note(s), 0 baselined)\n" +
+		"check spec-join: PASS (2 locked requirement(s), 2 capability(ies), 1 story(ies), 0 recorded note(s))\n" +
 		"  spec:          spec\n  prd:           prd\n  stories:       story\n  spine:         spine\n  spine-lint:    lint\n  trace-verdict: trace\n"
 	for _, opts := range [][]basetest.Option{nil, {basetest.Installed()}, {basetest.In("deep/er")}} {
 		w, ctl := specJoinWorld(t, opts...)
@@ -112,7 +111,7 @@ func TestSpecJoinVerbRefusals(t *testing.T) {
 	}{
 		"spec/SPEC.md": {2, "EXAMINED NOTHING"}, "spec/.memlog.md": {2, "EXAMINED NOTHING"}, "prd": {2, "EXAMINED NOTHING"},
 		"story": {1, "no 'capabilities:' frontmatter field"}, "spine": {2, "EXAMINED NOTHING"}, "lint": {2, "total_findings"},
-		"trace": {2, "gate_status"}, "base": {0, "PASS"}, "locked": {2, "EXAMINED NOTHING"},
+		"trace": {2, "gate_status"}, "locked": {2, "EXAMINED NOTHING"},
 	}
 	for name := range specJoinWorldFiles {
 		path := func(w base.World) string { return filepath.Join(w.Cwd, name) }
@@ -139,11 +138,6 @@ func TestSpecJoinVerbRefusals(t *testing.T) {
 	run("a capability with no decision", put("spine", "- **Binds:** CAP-1\n"), 1, "FAIL: CAP-2 is defined in SPEC.md but no architecture decision in spine")
 	run("a high lint finding", put("lint", "{\"total_findings\": 1, \"severity\": \"high\"}"), 1, "FAIL: lint_spine.py reported 1 high")
 	run("a failed trace", put("trace", "{\"gate_status\": \"FAIL\"}"), 1, "FAIL: the traceability gate")
-	run("a baseline entry that is fixed", put("base", "fr:CAP-2\n"), 1, "FAIL: baseline entry 'fr:CAP-2' in base did NOT reproduce")
-	run("a finding the baseline holds", func(w base.World) {
-		put("base", "fr:CAP-2\n")(w)
-		put("prd", "- FR-1 CAP-1\n")(w)
-	}, 0, "1 baselined)")
 	run("a finding, then a file that is missing", func(w base.World) {
 		put("prd", "- FR-1 CAP-1\n")(w)
 		os.Remove(filepath.Join(w.Cwd, "trace"))
@@ -156,7 +150,7 @@ func TestSpecJoinVerbArguments(t *testing.T) {
 	for _, args := range [][]string{nil, {"-h"}, {"--help"}, {"--spec"}, {"--spec", "spec"}, {"--prd", "prd"}, {"--spec", "spec", "--prd"},
 		{"--spec", "", "--prd", "prd"}, {"--spec", "spec", "--prd", ""}, {"--spec", "spec", "--prd", "prd", "--nope"},
 		{"--spec", "spec", "--prd", "prd", "more"}, {"--spec", "spec", "--prd", "prd", "--story"}, {"--spec", "spec", "--prd", "prd", "--story", ""},
-		{"--spec", "spec", "--prd", "prd", "--locked-requirements", ""}, {"--spec", "spec", "--prd", "prd", "--baseline", ""}} {
+		{"--spec", "spec", "--prd", "prd", "--locked-requirements", ""}} {
 		w, ctl := specJoinWorld(t)
 		if res := SpecJoin(w, args); res.Exit != 2 || ctl.Stderr() == "" || ctl.Stdout() != "" {
 			t.Errorf("%q: exit %d\n%s%s", args, res.Exit, ctl.Stdout(), ctl.Stderr())

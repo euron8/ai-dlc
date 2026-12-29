@@ -20,7 +20,14 @@ first reader's brief are the only state that changes between runs.
 - Dollars are API-list-equivalent at `roll.py` prices, stated at both cache-write rates (one-hour and
   five-minute); never claim which is billed.
 - The engine's step files are `core/skills/ai-dlc/steps/*.md`; the check that the form of this runbook is
-  valid is `core/scripts/go/internal/release/plan_shape_decide.go:98` (until 0.1474.0 `scripts/validate-plan-shape.sh`).
+  valid is `core/scripts/go/ai-dlc-release plan shape` (`core/scripts/go/internal/release/plan_shape_decide.go:98`).
+- **Do not run this analysis on a sprint of a project whose engine is Go until the extractor is a Go program that
+  knows the new command names.** The check: the
+  sprint's transcripts call `scripts/ai-dlc/go/ai-dlc`. The extractor knows only the old command names, so the
+  declared step and gate boundaries are lost and the hours and dollars come out wrong without an error.
+- **No session of this project runs Python.** The `.py` chains that actions 3, 5, 7, 12 and 13 order cannot be run by
+  a session until the extractor is a Go program. The commands stay: they are what that program has to
+  reproduce.
 
 ## Current state
 
@@ -63,7 +70,7 @@ re-reads s327 whole once it closes, with the sprints after it, and writes a new 
    `/Users/n8/git/graph/.claude/skills/ai-dlc/overrides/`. State the engine version beside each step. The
    report carries one section per step in the list; the analysis covers the entire pipeline.
 
-3. Rebuild the extraction. From the repo root, with the pin from action 1:
+3. Rebuild the extraction. (not runnable by a session until the extractor is a Go program) From the repo root, with the pin from action 1:
    `export EXTRACT_WIN_END=<pin>; B=docs/analysis/pipeline-efficiency-s317-s320/scripts;
    A=docs/analysis/pipeline-efficiency-s317-s318/scripts; python3 -I $B/extract.py $OUT && python3 -I
    $A/spawns.py $OUT && python3 -I $A/analyze.py $OUT && python3 -I $B/roll.py $OUT > $OUT/roll.txt`, where
@@ -85,7 +92,7 @@ re-reads s327 whole once it closes, with the sprints after it, and writes a new 
      corrected by `ROLL_PRICE_FIX`.
    - Item 15, `out/tools.csv` missed the server-side `advisor` tool; corrected by `EXTRACT_ADVISOR_TOOL`.
    - Item 16, `lead_time.py` read a stale hand-written EDGES list whose last sprint runs to 2099; corrected by
-     `LEAD_TIME_EDGES`. Run `LEAD_TIME_EDGES=$OUT/edges.tsv EXTRACT_WIN_END=<pin> python3 -I
+     `LEAD_TIME_EDGES`. (not runnable by a session until the extractor is a Go program) Run `LEAD_TIME_EDGES=$OUT/edges.tsv EXTRACT_WIN_END=<pin> python3 -I
      docs/analysis/pipeline-efficiency-s317-s322/scripts/lead_time.py`; unset or `0` reproduces the committed outputs on
      the hand list (unset also prints one stale-list warning to stderr).
    - Item 17, a pause span that ends in a typed bare `/ai-dlc resume` is handoff idle; corrected by `EXTRACT_TYPED_RESUME`.
@@ -135,7 +142,7 @@ re-reads s327 whole once it closes, with the sprints after it, and writes a new 
    (count distinct refusals as a floor, per-seat and per-hour, and the critical path with and without the
    waits), and the advisor calls (every post-compaction call read and classified CAUGHT, ADJUSTED,
    CONFIRMED or IGNORED).
-   Advisor consult outcomes (BL-1265 item 19). Run `EXTRACT_WIN_END=<snapshot> python3 -I
+   Advisor consult outcomes (BL-1265 item 19). (not runnable by a session until the extractor is a Go program) Run `EXTRACT_WIN_END=<snapshot> python3 -I
    docs/analysis/pipeline-efficiency-s317-s320/scripts/consults.py <OUT> <sprints>`, where `<OUT>` is an `extract.py`
    output directory with `edges.tsv` and `<sprints>` is a comma list. For each sprint and seat, read consults, success,
    errors (left out of coverage), lines with each class's share, and coverage = successes with a line / successes. The
@@ -148,7 +155,7 @@ re-reads s327 whole once it closes, with the sprints after it, and writes a new 
    line or two of quoted operator evidence, trim the rest to a one-line paraphrase marked [trimmed], and list
    the trimmed passages in the report to the operator.
 
-7. Run the reconcile pass BEFORE any figure is published. One reader (`steps/reconcile/`) (a) reruns the
+7. Run the reconcile pass BEFORE any figure is published. (not runnable by a session until the extractor is a Go program) One reader (`steps/reconcile/`) (a) reruns the
    uncorrected aggregation and requires it to match the committed `steps.csv` rows and `cmp`-identical
    `roll.txt` of action 3, (b) then applies the instrument corrections one at a time and prints the old and
    the corrected per-step table with the class split (lead model, lead tool, idle with no agent running,
@@ -186,7 +193,7 @@ re-reads s327 whole once it closes, with the sprints after it, and writes a new 
    criteria, pros and cons, and the ground truth read first. Record each answer with its date.
 
 10. Write the report whole, never appended, at the new path, following the structure of
-    `docs/analysis/pipeline-efficiency-s323-opportunities-b261.md`: first lines pointing at this runbook;
+    `docs/analysis/pipeline-efficiency-s323-opportunities-b261.md`: within the first 5 lines, a link to this runbook whose target is exactly `(../plans/pipeline-efficiency-analysis.md)`;
     the answer in plain numbered statements; population, method, controls, clock and scope; sprint totals and
     corrected per-step tables; whether each earlier optimization worked; the pipeline step by step in the
     order a sprint runs, each with cost, a part table (part with file:line, purpose, cost, output and its
@@ -196,27 +203,28 @@ re-reads s327 whole once it closes, with the sprints after it, and writes a new 
     not established and whether it was available; how to reproduce. Every saving is marked upper bound unless
     measured; figures are quoted from the reconcile tables. Each step's `### ` section carries one line
     starting `Step files: ` (outside code fences) followed by backticked bare basenames such as `route.md`,
-    or `ai-dlc-update/SKILL.md` for the update flow; a full path there is malformed. Each declared name must
-    also appear on another line of the same section. `scripts/validate-efficiency-report-coverage.sh` (PE1)
+    or `ai-dlc-update/SKILL.md` for the update flow, with nothing else on the line but commas and `and`; a full path there is malformed. Each declared name must
+    also appear on another line of the same section. `core/scripts/go/ai-dlc-release plan coverage` (PE1)
     checks this at push.
 
 11. Commit as one records-only commit on `origin/main`: the report, its directory (`steps/`, `findings/`,
     `scripts/`, README listing every script, the reader that produced it and how to run it), and the backlog
-    entries the run files (one entry per goal). Run `bash -n` on each edited script,
-    `bash scripts/validate-plan-shape.sh`, the backlog validators as `.githooks/pre-push` runs them, and
-    `bash scripts/pregate-self-check.sh` on the exact tree; every figure in the report equals the reconcile
+    entries the run files (one entry per goal). On the exact tree, run `bash -n` on each edited script,
+    `core/scripts/go/ai-dlc-release plan shape`, the backlog verbs
+    `core/scripts/go/ai-dlc-release backlog size`, `core/scripts/go/ai-dlc-release backlog receipts` and
+    `core/scripts/go/ai-dlc-release backlog closes`, and step 5 of `CLAUDE.md`'s "Build process"; every figure in the report equals the reconcile
     tables and a grep for any superseded count returns zero beside a control that returns non-zero. Ping the
     operator on any question, on any decision, and on completion including an early stop.
 
 12. Update this runbook in the same commit when a step file was added, renamed or removed since the last run:
-    re-derive action 2's list from the steps directory and the engine versions (`scripts/validate-efficiency-report-coverage.sh`, PE1, is the push-time check that a new step file gets a section), re-derive the Current state
-    section, and re-run every command in this file after the merge so none prints a figure the file no longer
+    re-derive action 2's list from the steps directory and the engine versions (`core/scripts/go/ai-dlc-release plan coverage`, PE1, is the push-time check that a new report has a section for every step file present in the commit that adds it), re-derive the Current state
+    section, and re-run every command in this file after the merge (the Python ones are not runnable by a session until the extractor is a Go program) so none prints a figure the file no longer
     states.
 
 13. Run the fresh-resume check after the docs merge: merge the docs commit, then read this runbook from a
-    fresh checkout of `origin/main` as a stranger resuming it, re-run the commands of actions 1 to 3 there,
+    fresh checkout of `origin/main` as a stranger resuming it, re-run the commands of actions 1 to 3 there (the Python ones are not runnable by a session until the extractor is a Go program),
     assert the Current state names no report path that a commit on `origin/main` has not landed, and run
-    `bash scripts/validate-plan-shape.sh` in that checkout as the floor.
+    `core/scripts/go/ai-dlc-release plan shape` in that checkout as the floor.
 
 14. Hand the plan on and stop. Run `ListAgents`; if a local `ai-dlc-*` session is found (never a `graph-*`
     session), `SendMessage` it exactly `READ and FOLLOW docs/plans/pipeline-efficiency-analysis.md` and

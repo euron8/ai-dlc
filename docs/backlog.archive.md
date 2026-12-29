@@ -34896,7 +34896,7 @@ verify: sh t="$(awk 'index($0,"**Gate-2 dispatch: the validation partitions by c
 
 Owed: `architecture.md:48` gives the literal invocation or cites `reviewer-gate.md:5`. Receipt: the step names `--workspace` and the run folder.
 
-verify: sh t="$(awk '/^### 2\./{p=1} /^### 3\./{p=0} p' core/skills/ai-dlc/steps/architecture.md | tr '\n' ' ' | tr -s ' ')"; [ -n "$t" ] || exit 9; grep -qE 'lint_spine\.py --workspace <[^>]*(folder|director)[^>]*> (-o|--output) <[^>]+>' <<<"$t" && ! grep -qE '\{(doc_workspace|skill-root)\}' <<<"$t" && grep -qF -- '--spine-lint' <<<"$t"
+verify: manual (receipt retired: the command now holds the real paths, and TestSpinePathsNamed holds the command, BL-1561, 0.1510.0)
 
 ## BL-654 — the architect's spine has no completion contract, so a header-only spine joined as DELIVERED
 
@@ -60338,3 +60338,186 @@ Provenance: batch 286, cluster TESTGAPS; the order was named by reading in BL-15
 **LANDED (v0.1513.0).** Batch 286. Items 1 and 2 are built. Item 1 is held by five new rows of `TestTerminalNotLent` and by `TestGroupWatcherDiedOf`, item 2 by `TestINTWhileTheWatcherStarts`.
 
 verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^TestTerminalNotLent$/^(INT_taken,_then_TERM,_and_told_too|INT_taken,_then_TERM,_apart|INT_taken,_no_TERM,_and_told_too)$' ./internal/base)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^    --- PASS: ')" = 3 ]
+## BL-1579 — row 30 of the story gate reads a lint file that can be older than the spine, and takes no baseline
+
+Done when the steps that lead to row 30 lint the spine before every run that reads the lint, and the `--baseline` flag of `check spec-join` is either read by the row or gone.
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/skills/ai-dlc/steps/gate-validation.md`, Check 30.
+
+Found by reading, at the review of BL-1561. No case is on record from a project.
+
+Work list:
+
+1. BUILT. The baseline is deleted (the operator's decision, 2026-12-29): the flag, its code, its tests and its passage in Check 30. `check spec-join --baseline <file>` excused the findings a project recorded when it took the check on. Until 0.1194.0 the text of Check 30 was the command of the gate, and it told the lead to add the flag where the project had such a file; the CHANGELOG (0.388.0, 0.389.0) records a project that did. Row 30 came with 0.1194.0 and never passed one, while the text kept the flag until 0.1510.0. On 0.1511.0, in a project made by `install.sh`, a recorded finding passed a direct run and failed row 30, and a line whose finding was repaired failed a direct run and passed row 30. The flag is now an unknown argument, exit 2, and row 30 answers as before.
+   - Limit: a project with a finding it can prove false has no way past row 30 but a fix of the check. That was so since 0.1194.0.
+2. BUILT. The lint. Neither row 30 nor `check spec-join` compares the lint JSON with the spine, and several places can edit the spine after the architecture step linted it, among them the repairs of the architecture cycle, a MAJOR closed by an architecture decision (`_gate-procedures.md`) and the architect of a folded bug fix (`bug-investigation.md` section 4). An old clean lint could hide a new fault, and an old bad one could outlive its repair. `stories-test-strategy.md` now gives the lint command before every run of the authoring self-check and of the spec-join check that ends the story work, and Check 30 gives it for an edit that repairs the gate. `TestSpinePathsNamed` finds the whole command in each place, and in the first two before the program that reads the lint.
+   - Limit: the test holds the text. Whether a lead ran the lint is not seen by any program.
+3. BUILT. The receipt of BL-653, in the archive, asked for placeholders in the lint command, which 0.1510.0 replaced with the real paths. It is retired there; `TestSpinePathsNamed` holds the command.
+
+Step: stories-test-strategy
+
+Provenance: batch 286, cluster GATE30ROW, by ai-dlc-26; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1514.0).** Batch 286. Items 1 to 3.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestSpinePathsNamed(" internal/jointest/prose_rules_test.go || exit 9; grep -q "^func TestSpecJoinParse(" internal/checks/specjoin_decide_test.go || exit 9; grep -q "the self-check without the lint" internal/jointest/prose_rules_test.go || exit 1; grep -q "unexpected argument .--baseline." internal/checks/specjoin_decide_test.go || exit 1; n="$(go test -count=1 -v -run "^(TestSpinePathsNamed|TestSpecJoinParse)$" ./internal/jointest ./internal/checks | grep -c -E "^--- PASS: (TestSpinePathsNamed|TestSpecJoinParse) ")"; [ "$n" = 2 ] || exit 3
+
+## BL-1568 — the rule for which role a prompt names is written twice
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/record/`.
+
+Done when one place states which text of a prompt names a role, and every program that asks calls it.
+
+The defect: package `round` stated the rule for the dispatch guard and the wait: the path of a role's file, else a line `role: <name>` outside a code fence. Package `steer` had its own copy of both patterns and of the walk over the fences, for the Explore that a lead may start while paused. The two agreed, but a change to one of them would have let the guard and the pause check judge one prompt differently. `round` imports `steer`, so `steer` could not call the rule there.
+
+Work list:
+
+1. BUILT. The rule is in package `record`, which both import (`dispatch_role_decide.go`). The dispatch guard, the wait, the pause check and the hook that names the reason of a refused Explore call it.
+2. BUILT. `rule-bodies/rule-19.md` said since 0.1511.0 that the guard takes a `name` that is exactly an escalated role as asking for that role. That was wider than the guard. The sentence now says that the dispatch must resolve to the plain role and that the `name` must be exactly that role's escalated form.
+
+Limits: `agent_probe_decide.go` in package `hooks` has a pattern of its own for the path of a role's file. It is another rule: it reads the transcript of a teammate, takes digits in a name, and knows no role line. Rule 19 does not say that the project must also have the escalated role.
+
+Result: the old and the new pause check gave the same answer on 77,682 prompts, with role files, role lines, open and closed fences of both kinds, tabs, CR, NUL and bytes that are not UTF-8. A copy that ignores fences differed on 2,062 of 77,663, and `TestExploreAllowed` fails on it.
+
+Step: n/a
+
+Provenance: batch 286, cluster DEADPARTS; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1514.0).** Batch 286. Items 1 and 2.
+
+verify: sh n="$(grep -rlE --include="*.go" --exclude="*_test.go" "role: \(?\[a-z\]" core/scripts/go/internal | tr "\n" " ")"; [ "$n" = "core/scripts/go/internal/record/dispatch_role_decide.go " ] || exit 3
+
+## BL-1569 — the update report prints a "Re-approve" label that nothing asks for
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/update/`.
+
+Done when the re-approval line of the update report holds only what has a reader.
+
+The defect: the report built the label of a choice (`Re-approve <digest>, run apply`), printed it and returned it as a value. The skill texts of 0.1475.0 to 0.1497.0 had the lead offer it. 0.1498.0 took that out of `SKILL.md`. The other texts and the shell program that used the label went with the shell engine in 0.1506.0. Since then no shipped text names it and no program reads it.
+
+Work list:
+
+1. BUILT. The label is gone from the line, from the returned values and from the code. The digest and the count of unseen findings stay: the apply reads them.
+
+Limits: the update skill and the engine ship in the same machinery slice. Not tried: a session that loaded an update skill older than 0.1506.0 and goes on with it after the new engine is in place. That text offers a label that is no longer printed.
+
+Result: `TestReportCause` fails when the label is put back.
+
+Step: n/a
+
+Provenance: batch 286, cluster DEADPARTS; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1514.0).** Batch 286. Item 1.
+
+verify: sh d=core/scripts/go/internal/update; [ "$(cat "$d"/report*.go | grep -c "re-approval: digest=")" -ge 1 ] || exit 9; n="$(cat "$d"/report*.go | grep -c "Re-approve")"; [ "$n" = 0 ] || exit 3
+
+## BL-1571 — the layer contract names tests and checks that no longer exist
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/skills/ai-dlc/layer-contract.yaml`.
+
+Done when the layer contract has no `fixture:` field and cites no invariant that is not in `docs/invariant-index.md`.
+
+The defect: each of the 59 clauses had a `fixture:` field. 49 named the directory of a shell test and 10 said `none`. Those tests were deleted, and no program read the field. Two texts still pointed to `fixture: none` as an example. The file also cited I3, I37, I41, I42, I48 and I63, which are gone. One comment said that I63 holds the list of the prose homes to the tree, and another that the build fails when a file listed as `none` grows contract prose. Nothing checks either. Two more comments leaned on live ids for things that these do not check: I28 for a list of story fields, and I67 for the copy of the crosswalk path in `reconcile/setup-sites.md`. That file claimed the same of I67.
+
+Work list:
+
+1. BUILT. The field and its comment are gone.
+2. BUILT. Each dead citation is dropped or replaced by its plain reason, and the four claims about checks are gone.
+3. BUILT. LC-M2 and its line in `extensions/README.md` say what an empty inventory is without pointing to the field. A comment said that `normative:` is on all 43 clauses. It says "every clause" now.
+
+Limits: nothing checks the ids that this file cites, so the deletion of another invariant can leave a dead one again. The crosswalk path stands in this file and in `reconcile/setup-sites.md`, and nothing compares the two; both files say so now. "Item I4" in `templates/machinery.md` is an example of a comment, and no citation.
+
+Result: the engine of 0.1475.0 and the present one read the same fields from all 59 clauses of the old file and of the new one.
+
+Step: n/a
+
+Provenance: batch 286, cluster DEADPARTS; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1514.0).** Batch 286. Items 1 to 3.
+
+verify: sh f=core/skills/ai-dlc/layer-contract.yaml; [ "$(grep -c "^ *code:" "$f")" -ge 59 ] || exit 9; n="$(grep -c "^ *fixture:" "$f")"; [ "$n" = 0 ] || exit 3; n="$(cat "$f" core/skills/ai-dlc/extensions/README.md | grep -c "fixture: none")"; [ "$n" = 0 ] || exit 3; ids="$(grep -oE "(^|[^A-Za-z0-9])I[0-9]+" "$f" | grep -oE "I[0-9]+" | sort -u)"; [ -n "$ids" ] || exit 9; for i in $ids; do grep -qwF "$i" docs/invariant-index.md || exit 3; done
+
+## BL-1572 — a schema that no program reads is installed into every project
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/schemas/`.
+
+Done when `write-format-steering.json` is not shipped and `check write-format` answers as before.
+
+The defect: the file declared where the entry format of each shared file is defined. It said itself that no program takes a format from it, and that no check compares it with the table that `check write-format` uses. The two could come to differ without anyone being told.
+
+Work list:
+
+1. BUILT. The file is deleted, and `docs/vocabulary-index.md` is rendered without its row.
+
+Limits: `install.sh` run again over an installed project leaves the old file there and does not mention it. `uninstall.sh` of this version leaves it too, by its code, for it goes by the files that core has now. Nothing reads it.
+
+Result: tried in scratch projects, from 0.1511.0 to this tree. A fresh install has nine schemas where it had ten, and `check write-format` gives the same output and exit code in three uses. An update by the project's installed program deletes the file with the row `DECIDE pristine-delete .claude/schemas/write-format-steering.json deleted`, and asks nothing. Not tried: an update of a project that has changed the file.
+
+Step: n/a
+
+Provenance: batch 286, cluster DEADPARTS; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1514.0).** Batch 286. Item 1.
+
+verify: sh [ -e core/schemas/provenance-block.json ] || exit 9; [ ! -e core/schemas/write-format-steering.json ] || exit 3; n="$(grep -c "write-format-steering" docs/vocabulary-index.md)"; [ "$n" = 0 ] || exit 3
+
+## BL-1576 — the live plan of the batch orders programs that the Go cutover deleted
+
+Done when no command and no numbered action of `docs/plans/graph-ledger-full-drain.md` tells its reader to run a program that the cutover deleted, and each block that is reworked keeps a control.
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `docs/plans/graph-ledger-full-drain.md`.
+
+Observed on 0.1511.0: the block that derives the state ran `scripts/backlog-reverify.sh`, and sourced `lib.sh` and `ledger-reverify.sh` of the old update engine to check its own reading of the ledger. The numbered actions ordered `scripts/validate-plan-shape.sh`, `scripts/pregate-self-check.sh` and the differential of `pull.sh` in action 7a. None of these programs is there, so these commands could not run as written.
+
+Work list:
+
+1. BUILT. The derive block and the actions name the verbs of `ai-dlc-release` and `ai-dlc-update`, and keep their controls.
+2. BUILT. The ledger sweep asks the engine for the ids, with `ai-dlc-update ledger ids` (BL-1577), in place of a grammar written by hand in the plan.
+3. BUILT. The differential of action 7a compares only when the installed engine and the new one are both Go. When the installed one is not, it says "not comparable"; when the new one is not, it stops. It runs on scratch copies.
+4. BUILT. A receipt in the ledger runs as it is written, so one that names an absolute path outside the copy reaches that path. The differential, and the block of `## Start here` that runs the receipts, stop before any step of an engine when a receipt names the consumer's real path. The stop reads a receipt's line as the engine does, so also when marks stand around `sh` (backticks, bold), or when a bullet or `<br>` stands before `verify:`. A receipt that names another home path as `~/`, `/Users/` or `$HOME` is not run, and is printed as not covered.
+5. BUILT. Old evidence is moved whole to `docs/plans/archive/graph-ledger-full-drain.md`.
+6. BUILT. By the operator's decision of 2026-12-29, fifteen old passages about the deleted test suite left the plan or changed. Fourteen left it: ten rulings in action 1r, two sentences of the batch 188 ruling, the ruling on read-set traces, and the sentence on `scripts/seed-verdict-store.sh`. In one, the "no model replay" ruling, "a fixture" is now "a Go test".
+7. BUILT. By the operator's ruling of 2026-12-28 that dropped the pre-check, the text on a docs-only release no longer orders `scripts/pregate-self-check.sh`.
+
+Limits:
+
+- The differential does not cover the steps that write (`pull apply`, `finish`, `merge`, `deliver`).
+- The stop matches the consumer's path as it is written. A receipt that reaches the consumer by a relative path, or by a path built from a variable other than `$HOME`, passes it.
+- A receipt that reaches the home directory by a bare `~`, as in `cd ~ && ...`, or by `~name/...`, is not turned into a manual one, so it still runs.
+- The sweep names nowhere a second id on a line, nor, on a line that opens no entry, an id after a word (after `<br>` too, or as in `### Candidate PC-x` below another entry) or an id with no `**`, backtick or `#` before it.
+- In `## Start here`, the control with a commit of the consumer is not taken when the ledger has no open entry; the block says so.
+
+Result, on projects made for the proof:
+
+- The sweep's block was taken from the plan and run on a ledger with ids in eleven written shapes, over six branches or refs, with the program built from BL-1577 before it landed. It found 11 live ids, 8 archived ids, 3 refs that qualify and 2 ids on lines that open no entry. Each set was as written down before the run. The block stops, and leaves no stamp, on a ledger that is not UTF-8 and with a program that prints no count lines.
+- The differential ran whole on a project built with `install.sh`, its engine that of 2a7713047, against 04d88c5c6. `resolve`, `gate`, `dry-run` and `ledger` were identical. The region report differed in one reworded sentence. The control read 63 rows against 734.
+- An old side that ignores its arguments fails the control, and an unknown base reads REFUSED; both exit 1. A shell engine reads "not comparable".
+- The stop: 24 receipt lines and one line of prose, 25 spellings in all, were given to the engine, each command writing a marker file. The engine ran 17, and the stop's pattern took those 17 and none of the others. With all of them in the ledger, both blocks stop before any step; with only the other eight, both run to the end.
+
+Not proved: nothing ran against the real consumer. The start block's forms for a shell engine and for an installed program were not run. The partition, worklist, overlap, gap and date blocks ran only on files written by hand.
+
+Step: n/a
+
+Provenance: batch 286, cluster PLANTEXT; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1514.0).** Batch 286. Items 1 to 7.
+
+verify: sh p=docs/plans/graph-ledger-full-drain.md; grep -q 'ai-dlc-update ledger ids' "$p" || exit 1; n="$(grep -cE 'pregate-self-check|seed-verdict-store|backlog-reverify[.]sh|validate-plan-shape[.]sh' "$p")"; [ "$n" = 0 ] || exit 1; cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run '^TestNoFileNamesADeletedFile$' ./internal/jointest | grep -c '^--- PASS: ')"; [ "$n" = 1 ] || exit 3
+
+## BL-1580 — the rule for stopping a run forbids the KILL that the memory watch is told to send
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `.claude/rules/operator-rulings.md`, "The lead orchestrates the box's load".
+
+Observed: the rule said that a run is stopped with TERM, never KILL, and named no exception. `docs/go-unit-standards.md` 8.8 has the memory watch send TERM and, 5 seconds later, KILL to each group it recorded. A session that followed the rule could not run the watch as 8.8 describes it, and with TERM alone a program that ignores it would go on taking memory.
+
+Goal, one done condition: the rule and 8.8 say the same about the watch.
+
+1. BUILT. The rule lets a memory watch KILL the groups it recorded, 5 seconds after its TERM. Every other stop stays TERM only. The operator approved the wording. 8.8 agrees with it and does not change.
+
+**LANDED (v0.1514.0).** Batch 286, cluster RULETEXT. Item 1 is built.
+
+Step: n/a
+
+Provenance: batch 286, cluster RULETEXT; id allocated by lead ai-dlc-manager.
+
+verify: manual

@@ -39,6 +39,9 @@ func (p *closePass) snapshot() *closeStop {
 	r := runRule(p.w, record.SnapshotUpdate, append([]string{"--gate-passed", p.run.Gate, p.run.Nonce, p.run.TS, p.run.Step}, p.reminders...))
 	_, exit := closeRunWrong(r)
 	if exit == 0 {
+		if says := r.Result.Values[record.SnapshotUnrecordedKey]; says != "" {
+			fmt.Fprintln(p.w.Stderr, says)
+		}
 		return nil
 	}
 	stop := &closeStop{ID: "14", Exit: exit, Why: "snapshot update refused: " + closeSaid(r, " ") + " " + r.Panic, Fix: "repair what it names;"}

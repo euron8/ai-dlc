@@ -247,6 +247,7 @@ func TestRetroCommit(t *testing.T) {
 		k.put(d, "d\n")
 	}
 	k.put(retroStateRel("compaction-log"+".md"), "c\n")
+	k.put(retroStateRel(record.StepChangesName), "s\n")
 	k.put(retroStateRel("pipeline-paused"+".flag"), "")
 	k.put(retroStateRel("spawn-ledger"+".jsonl"), "s\n")
 	head := k.git("rev-parse", "HEAD")
@@ -262,7 +263,7 @@ func TestRetroCommit(t *testing.T) {
 	// A soft word is a finding that does not hold the commit.
 	k.put("CLAUDE.md", "# Rules\n\nThe dev should attach evidence; a gap is a violation.\n")
 	k.want("done", 0, "committed", RetroCommit, []string{"3"}, "COMMIT: ")
-	if got := k.git("show", "--name-only", "--format=%s", "HEAD"); got != "docs(retro): sprint 3 retrospective, reviews, and process improvements\n\n"+retroStateRel("compaction-log"+".md")+"\ncode\n"+docs[0]+"\n"+docs[1]+"\n"+retroDocRel("3")+"\n"+docs[2] {
+	if got := k.git("show", "--name-only", "--format=%s", "HEAD"); got != "docs(retro): sprint 3 retrospective, reviews, and process improvements\n\n"+retroStateRel("compaction-log"+".md")+"\n"+retroStateRel(record.StepChangesName)+"\ncode\n"+docs[0]+"\n"+docs[1]+"\n"+retroDocRel("3")+"\n"+docs[2] {
 		t.Errorf("%s", got)
 	}
 }
@@ -382,6 +383,31 @@ func TestRetroFinish(t *testing.T) {
 	k.want("a third time", 0, "closed", RetroFinish, args)
 	if k.git("rev-parse", "HEAD") != head {
 		t.Error("a run with nothing to do made a commit")
+	}
+}
+
+// The finish that moves the snapshot to the retro step commits the row it adds, also when the project had no record yet, and
+// leaves nothing behind in the state directory.
+func TestRetroFinishCommitsStepChange(t *testing.T) {
+	basetest.Beside(t)
+	k, _ := finishNew(t)
+	rel, snap := retroStateRel(record.StepChangesName), retroStateRel(record.SnapshotName)
+	k.put(snap, strings.Replace(k.get(snap), "current_step_file: retro.md", "current_step_file: sprint-review.md", 1))
+	k.git("rm", "-q", "--cached", "--", rel)
+	if err := k.w.FS.Remove(k.w.Root + "/" + rel); err != nil {
+		t.Fatal(err)
+	}
+	k.git("commit", "-q", "-m", "at the review", "--", snap, rel)
+	k.want("done", 0, "closed", RetroFinish, []string{"3", "7"}, "terminal snapshot committed")
+	rows, skipped := record.StepChangesParse([]byte(k.get(rel)))
+	if len(rows) != 1 || skipped != 0 || rows[0].From != "sprint-review.md" || rows[0].To != "retro.md" || rows[0].Sprint != "3" {
+		t.Errorf("the record holds %+v, %d skipped", rows, skipped)
+	}
+	if got := k.git("show", "--name-only", "--format=", "HEAD"); got != snap+"\n"+rel {
+		t.Errorf("the last commit holds %s", got)
+	}
+	if got := k.git("status", "--porcelain", "--", record.OutputName); got != "" {
+		t.Errorf("left behind: %s", got)
 	}
 }
 

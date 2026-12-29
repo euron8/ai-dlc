@@ -66,7 +66,7 @@ func SpecJoin(w base.World, args []string) base.Result {
 }
 
 func specJoinJudge(w base.World, a SpecJoinArgs) *SpecJoinBook {
-	b := SpecJoinNewBook("", "")
+	b := &SpecJoinBook{}
 	shown := base.ShownName
 	// read hands over a file's text, or records why the run stops there.
 	read := func(path, missing string) (string, bool) {
@@ -80,14 +80,6 @@ func specJoinJudge(w base.World, a SpecJoinArgs) *SpecJoinBook {
 			return "", false
 		}
 		return text, true
-	}
-
-	if a.Baseline != "" {
-		text, ok := read(a.Baseline, "--baseline names an unreadable file: "+shown(a.Baseline)+". An unreadable baseline is not an empty one; exiting rather than reporting every baselined failure as new. TWO WAYS TO GET HERE, WITH OPPOSITE REMEDIES. If the ledger reached zero entries, the terminal state is to DELETE the file and stop passing --baseline — an empty ledger is not a ledger, and a flag pointed at a path nothing writes is a standing invitation to re-baseline. If the file should exist, check it is COMMITTED: a baseline is a gate INPUT, and an ignore rule as ordinary as *.txt swallows it, leaving it present for its author and absent on every fresh clone.")
-		if !ok {
-			return b
-		}
-		b = SpecJoinNewBook(a.Baseline, text)
 	}
 
 	if st, err := w.FS.Stat(a.Spec); a.Spec == "" || err != nil || !st.IsDir {
@@ -179,9 +171,8 @@ func specJoinJudge(w base.World, a SpecJoinArgs) *SpecJoinBook {
 		}
 	}
 
-	baselined := b.Close()
 	if !b.Failed {
-		b.say("%s: PASS (%d locked requirement(s), %d capability(ies), %d story(ies), %d recorded note(s), %d baselined)", SpecJoinVerb, requirements, len(caps), len(a.Stories), b.Notes, baselined)
+		b.say("%s: PASS (%d locked requirement(s), %d capability(ies), %d story(ies), %d recorded note(s))", SpecJoinVerb, requirements, len(caps), len(a.Stories), b.Notes)
 		b.say("  spec:          %s", shown(a.Spec))
 		b.say("  prd:           %s", shown(a.PRD))
 		b.say("  stories:       %s", specJoinOr(specShownAll(a.Stories), "(none)"))

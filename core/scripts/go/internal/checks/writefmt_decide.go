@@ -25,6 +25,7 @@ var writefmtRows = []writefmtRow{
 	{"party-mode", "core/scripts/go/internal/round/brief_party_decide.go", "form is the seat grammar"},
 	{"party-mode", "core/scripts/go/internal/record/merge_marker_decide.go", "seat-complete: <step> <seat> <shard> [key=<key>] [sha=<hex>] findings=<n>"},
 	{"specs", "core/scripts/go/internal/checks/specshape_format.go", "A capability block opens at"},
+	{"step-changes.jsonl", "core/scripts/go/internal/record/step_changes_decide.go", "func stepChangeLine("},
 }
 
 type writefmtState int

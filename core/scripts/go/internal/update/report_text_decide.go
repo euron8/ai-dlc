@@ -211,8 +211,6 @@ func reportDigest(normal string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func reportLabel(digest string) string { return "Re-approve " + digest[:12] + ", run apply" }
-
 // reportRecordParse reads the record's text: the format's line, the two commits, then the region.
 func reportRecordParse(text string) (ReportRecord, error) {
 	first, rest, _ := strings.Cut(text, "\n")

@@ -313,8 +313,6 @@ func operAckText(raw json.RawMessage) (string, bool) {
 	return *s, true
 }
 
-var operAckRoleRe = regexp.MustCompile(steer.ExploreRolePattern)
-
 // operAckExplore says why an Explore dispatch is not the built-in's alone. The prompt is judged as sent and once
 // more without its NUL bytes, which a program that reads it through a shell never sees.
 func operAckExplore(tool string, in map[string]json.RawMessage) string {
@@ -336,7 +334,7 @@ func operAckExplore(tool string, in map[string]json.RawMessage) string {
 		return ""
 	case name || team:
 		return "it carries `name` or `team_name`, which routes it to the in-process teammate runner instead of the built-in"
-	case operAckRoleRe.MatchString(bare):
+	case record.DispatchRolePathRE.MatchString(bare):
 		return "its prompt cites a `team-roles/<role>.md` file, and the dispatch guard rewrites `subagent_type` to that role"
 	}
 	return "its prompt carries a role file's path or a `role: <role>` line, which the dispatch guard reads as a role and rewrites `subagent_type` to"

@@ -217,28 +217,38 @@ func paragraphFrom(text, mark string) string {
 	return out
 }
 
-// SpinePathsNamed lists what is missing for the story gate's two fixed files to be written and read: section 2 of
-// architecture, gate check 30 and the two spec-join paragraphs of stories-test-strategy each name both paths, and the
-// lint command in architecture reads the spine's directory and writes the lint path. A name counts between blanks, line
-// ends or code marks, so neither a bare file name nor a longer path stands in for it.
+// spineLint is the lint of the architecture spine as the steps write it, up to the directory it reads.
+const spineLint = "uv run .claude/skills/bmad-architecture/scripts/lint_spine.py --workspace "
+
+// SpinePathsNamed lists what is missing for the story gate's two fixed files to be written, linted and read: section 2
+// of architecture, gate check 30 and the two spec-join paragraphs of stories-test-strategy each name both paths, and
+// each give the whole lint command, which reads the spine's directory and writes the lint path. In the two paragraphs
+// the command stands before the program that reads the lint. A name counts between blanks, line ends or code marks, so
+// neither a bare file name nor a longer path stands in for it, and a path inside the lint command does not count as
+// named. It holds the text only: whether a lead ran the lint is not seen here.
 func SpinePathsNamed(architecture, gate, stories, spine, lint string) []string {
-	both := []string{spine, lint}
-	command := []string{spine, lint, "--workspace " + spine[:strings.LastIndex(spine, "/")+1], "-o " + lint}
+	command := spineLint + spine[:strings.LastIndex(spine, "/")+1] + " -o " + lint
 	marks := strings.NewReplacer("`", " ", "\n", " ")
 	missing := []string{}
-	for _, s := range []struct {
-		where, text string
-		names       []string
-	}{
-		{"architecture.md section 2", SectionBody(architecture, "### 2. "), command},
-		{"gate-validation.md check 30", SectionBody(gate, "### 30. "), both},
-		{"stories-test-strategy.md authoring self-check", paragraphFrom(stories, "**Authoring self-check.**"), both},
-		{"stories-test-strategy.md spec-join check", paragraphFrom(stories, "**Spec-join check,"), both},
+	for _, s := range []struct{ where, text, reader string }{
+		{"architecture.md section 2", SectionBody(architecture, "### 2. "), ""},
+		{"gate-validation.md check 30", SectionBody(gate, "### 30. "), ""},
+		{"stories-test-strategy.md authoring self-check", paragraphFrom(stories, "**Authoring self-check.**"), "strategy self-check"},
+		{"stories-test-strategy.md spec-join check", paragraphFrom(stories, "**Spec-join check,"), "check spec-join"},
 	} {
-		for _, p := range s.names {
-			if !strings.Contains(" "+marks.Replace(s.text)+" ", " "+p+" ") {
+		flat := " " + marks.Replace(s.text) + " "
+		rest := strings.ReplaceAll(flat, " "+command+" ", " ")
+		for _, p := range []string{spine, lint} {
+			if !strings.Contains(rest, " "+p+" ") {
 				missing = append(missing, s.where+": "+p)
 			}
+		}
+		at := strings.Index(flat, " "+command+" ")
+		switch {
+		case at < 0:
+			missing = append(missing, s.where+": the lint command")
+		case s.reader != "" && at > strings.Index(flat, " "+s.reader+" "):
+			missing = append(missing, s.where+": the lint command before "+s.reader)
 		}
 	}
 	return missing

@@ -129,10 +129,11 @@ disposition for it is a push candidate that cannot be filed.
 It is the file LC-N6 requires a consumer to write a crosswalk row into, and it
 was `extensions/README.md` — a file the distribution ships and this skill's own
 `ai-dlc-update classify --only core-drift` compares against base, so the only compliant output of an
-ERROR clause was an unregistered edit to upstream's tree. Declaring the path is
-what lets the two ends disagree loudly instead of silently: `ai-dlc-release check enforcement-map`
-**I67** binds this copy to the one in `skills/ai-dlc/layer-contract.yaml` and
-refuses to let the validator or the installer carry the literal. The AUTHORITATIVE
+ERROR clause was an unregistered edit to upstream's tree. No check compares this copy
+with the one in `skills/ai-dlc/layer-contract.yaml`, so a change to one is made to
+the other in the same commit. `ai-dlc-release check enforcement-map` **I67** holds
+only the contract's copy: the installer reads the path from there and does not write
+it out. The AUTHORITATIVE
 copy is the contract's, beside the clauses that cite it — this one exists because
 this skill may not read pipeline files. Core never writes the file beyond
 scaffolding it once.

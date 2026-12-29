@@ -43,7 +43,7 @@ func TestClosePasses(t *testing.T) {
 }
 
 // Every write of a close, cut before it was made and after: the same close run again ends the gate, and every
-// file is as an uncut close leaves it.
+// file is as an uncut close leaves it, but for the row of the step change when the cut falls between the snapshot and it.
 func TestCloseCutAtAWrite(t *testing.T) {
 	whole := closeWorld(t, "planning")
 	whole.want(0, "close PASS")
@@ -75,11 +75,39 @@ func TestCloseCutAtAWrite(t *testing.T) {
 					t.Error("the gate is no longer open")
 				}
 				f.want(0, "close PASS")
+				ends := ends
+				if k.word == record.SnapshotName && after {
+					// The snapshot was written and the call was cut before the row of its step change. The gate run again finds the
+					// step there already, so that one row is missing, and nothing else.
+					const row = `{"time":"2030-01-02T03:04:05Z","sprint":"4","from":"route.md","to":"discovery.md"}\n`
+					if strings.Count(ends, row) != 1 {
+						t.Fatalf("an uncut close records the step change once:\n%s", ends)
+					}
+					ends = strings.Replace(ends, row, "", 1)
+				}
 				if f.files() != ends {
 					t.Errorf("the files differ from an uncut close's:\n%s", f.files())
 				}
 			})
 		}
+	}
+}
+
+// The row of a step change that cannot be written holds no gate: the gate closes, and says it.
+func TestCloseStepNotRecorded(t *testing.T) {
+	f := closeWorld(t, "planning")
+	snap := f.at(record.SnapshotPath(f.w))
+	text := get(t, f.w, snap)
+	step := record.SnapshotStepFile(record.SnapshotParse([]byte(text))).Name
+	if step == "" {
+		t.Fatalf("the snapshot names no step: %s", text)
+	}
+	put(t, f.w, snap, strings.Replace(text, "current_step_file: "+step, "current_step_file: earlier.md", 1))
+	seen, restore := f.failing("append", record.StepChangesName, 1, false)
+	exit, said := f.close()
+	restore()
+	if *seen != 1 || exit != 0 || !strings.Contains(said, "close PASS") || !strings.Contains(said, "the step change is NOT RECORDED in ") {
+		t.Errorf("the append failed %d times: exit %d\n%s", *seen, exit, said)
 	}
 }
 

@@ -258,6 +258,7 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 
 	extra := snapshotExtraSections(w.Env("AI_DLC_SNAPSHOT_EXTRA_SECTIONS"))
 	var (
+		was     []byte // the snapshot that final replaces
 		final   []byte
 		mode    uint32
 		staged  string
@@ -278,6 +279,7 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		if st, err := w.FS.Stat(r.snap); err == nil {
 			mode = st.Mode & 0o777
 		}
+		was = old
 		oldLines := snapshotLinesOf(old)
 		lines := append([]string(nil), oldLines...)
 		now := w.Now().UTC().Format("2006-01-02T15:04:05Z")
@@ -405,6 +407,15 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		r.errf("%sREFUSED: cannot write %s: %s\n", snapshotSay, base.ShownName(r.snap), base.ShownName(err.Error()))
 		r.errf("%sthe snapshot is unchanged, and the history beside it already holds the lines this call moved. Fix the cause and re-run the whole call: it appends them to the history again, a duplicate and never a loss.\n", snapshotSay)
 		return r.result(2)
+	}
+	// The snapshot stands whatever becomes of the row: a record of times never undoes or refuses a step.
+	if c, changed := stepChangeOf(was, final, w.Now()); changed {
+		at := filepath.Join(dir, StepChangesName)
+		if err := end.write(func() error { return ledgerAppend(w, at, stepChangeLine(c)) }); err != nil {
+			says := fmt.Sprintf("%sthe step change is NOT RECORDED in %s: %s; the snapshot was written", snapshotSay, base.ShownName(at), base.ShownName(err.Error()))
+			r.errf("%s\n", says)
+			r.values = map[string]string{SnapshotUnrecordedKey: says}
+		}
 	}
 	if csExit != 0 {
 		r.errf("%s", csOut)

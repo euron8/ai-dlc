@@ -20860,3 +20860,660 @@ Owners: A `ai-dlc-f9`, B `ai-dlc-bc`, C `ai-dlc-3b`, D `ai-dlc-6a`, E `ai-dlc-88
   - BL-809's hours condition reads on s319 only.
   - BL-1268's installed-path residue is in scope, as work item 12.
 
+
+## Orders and evidence of the shell programs
+
+Moved whole from `docs/plans/graph-ledger-full-drain.md` as it stood at `6202133d8`; the line numbers are that file's. It is a RECORD, not an instruction: the programs it names are deleted, and the orders in force are in the live plan.
+
+*Lines 134 to 190:*
+
+**READ THE ARCHIVE, AND KEY IT ON BOTH RECORD FORMS. A BARE TOKEN GREP IS NOT A CANDIDATE
+COUNT, AND NEITHER IS A HEADING GREP.**
+
+**A `^## PC-` HEADING GREP CANNOT SPELL A THIRD OF THE LEDGER, AND A HEADING-PLUS-BULLET ARM
+STILL MISSES A THIRD FORM.** The consumer records a candidate in THREE forms:
+
+```
+## PC-S314-PRECLASSIFY-BUCKETS-A-MODE-ONLY-CHANGE-...
+- **PC-S295-RETRO-CHECK5-SELF-REFERENTIAL — Check 5 compares two hand-maintained records to
+  each other and cannot fail (filed 2026-07-21)**
+- **PC-S336-STEP-1-AUTOPUSH-IS-THE-UNGUARDED-TWIN-OF-THE-PUSH-STEP-2-HARDENED** — step 1's ...
+```
+
+**The third form closes its bold IMMEDIATELY after the id**, where the second continues into
+prose. A bullet arm requiring a trailing SPACE after the id (`^- \*\*PC-[A-Z0-9-]+ `) scores every
+bare-bold entry as a non-instance. Measured, both directions, with the partition and an impossible
+id as controls:
+
+```
+              batch 14's grammar    actual    invisible
+live                  47              60         13
+archive               92             122         30
+```
+
+**A FOURTH SHAPE, AND IT PRODUCES A WRONG ID RATHER THAN A MISSING ONE, WHICH IS WORSE.** An id may
+embed a version: `PC-S300-SEVEN-VALIDATORS-SHIPPED-NON-EXECUTABLE-AT-0.242.0`. A `[A-Z0-9-]`
+character class stops at the `.`, so the loose arm above MATCHES the line and extracts
+`…-NON-EXECUTABLE-AT-0` — a truncated id that is a FALSE MEMBER of the set, joins against no
+backlog citation, and never appears as an absence. The class is `[A-Z0-9_.-]` below for that reason
+(the `_` is the same defect: an id like `…-HR_BIN-…` truncates to `…-HR` without it).
+Cardinality is unaffected (122 either way); one id stops being wrong.
+
+Under the widened class the bullet forms partition with NO REMAINDER, which is the control that the
+counts are complete rather than merely larger — live **22 = 9 spaced + 13 bare-bold**, archive
+**41 = 11 + 30**.
+
+**A cited id that resolves to nothing is a claim about your GRAMMAR before it is a claim about the
+ledger.** Point the grammar at its own subject before believing its zero — a control drawn from
+the form you already know about cannot discover the form you do not.
+
+**A FIFTH FORM: AN ENTRY IS FREE TO BE `### PC-`.** The consumer files a candidate NESTED under
+another entry's heading, at heading level three, and `^## ` cannot match it — the third character
+is `#`, not a space. Measured, both ledgers, with every prior control still passing: the live
+count goes **71 → 72** and the archive is unchanged at 142. The single recovered id is
+`PC-S308-DISPATCH-GUARD-SPRINT-FIELD-INTERMITTENTLY-NULL`, which sat in the ledger while three
+consecutive sweeps called it empty of new work — the md5 was genuinely unmoved, so "nothing was
+filed" was TRUE, and the GRAMMAR is what failed. **A sweep that reports no new work has made a
+claim about its own grammar first.**
+
+The arm is `^#{2,6}` for that reason, which is also the range `ledger_entry_shape()` in
+the shell engine's `lib.sh` (removed since, readable at `250457135`) always used. **The SHIPPING tooling was never
+blind to this form; only this file's hand-rolled copy of its grammar was.** Check any change to it
+against `ledger_entry_shape()`, not your own reading of the ledger.
+
+**`sed -E '...;t;d'` IS NOT PORTABLE.** BSD sed answers `undefined label ';d'`, both files come
+back EMPTY, and the *"must be 0"* partition control comes back 0 and AGREES. Only the PRESENCE
+control catches it — hence both controls, one positive.
+
+*Lines 198 to 371:*
+
+```
+T="$(git rev-parse --absolute-git-dir)/ai-dlc-derive"; mkdir -p "$T"   # this checkout's own derive scratch, never a shared /tmp path
+: > "$T"/derive-fence2.stamp   # emptied first, so the fences below refuse while this one is running
+D=/Users/n8/git/graph/_bmad-output/ai-dlc-update
+# Grammar, each clause a measured defect (history in the archive): no trailing space after the id;
+# the class includes `.` and `_`; headings match `^#{2,6}`; a bullet id may be backticked or dash-less
+# (`**<id>**` at column 0); the third arm reads a column-0 backticked id then ` —`. An id ends non-dot.
+lids() { { grep -hE '^#{2,6} PC-' "$1" | sed -E 's/^#+ (PC-[A-Z0-9]([A-Z0-9_.-]*[A-Z0-9_-])?).*/\1/'
+           grep -hE '^-? ?\*\*`?PC-[A-Z0-9]' "$1" | sed -E 's/^-? ?\*\*`?(PC-[A-Z0-9]([A-Z0-9_.-]*[A-Z0-9_-])?).*/\1/'
+           grep -hE '^`PC-[A-Z0-9][A-Z0-9_.-]*` —' "$1" | sed -E 's/^`(PC-[A-Z0-9]([A-Z0-9_.-]*[A-Z0-9_-])?)`.*/\1/'
+         } | sort -u; }
+# SAME-INVOCATION CONTROL: lids must equal the shipping grammar on the same file -- the UNION of
+# lib.sh's ledger_entry_awk ids (every entry, closed ones included) and the ids leading
+# ledger-reverify.sh's lr_entries labels (open entries, sixth form included).
+lids_ctl() { local rc; ( R="$(git rev-parse --show-toplevel)/core/skills/ai-dlc-update/reconcile"
+  . "$R/lib.sh" || { echo "lids_ctl: cannot source reconcile/lib.sh"; exit 9; }
+  . "$R/ledger-reverify.sh" || { echo "lids_ctl: cannot source ledger-reverify.sh"; exit 9; }
+  command -v lr_entries >/dev/null || { echo "lids_ctl: no lr_entries"; exit 9; }
+  LA="$(ledger_entry_awk)"
+  [ -n "$LA" ] || { echo "lids_ctl: no ledger_entry_awk"; exit 9; }
+  { LC_ALL=C awk "$LA"'{ sh = ledger_entry_shape($0); if (__lef_idl != "") print __lef_idl; if (sh == "") next; line = $0
+    if (sh == "heading") sub(/^#{2,6}[ \t]+/, "", line); else sub(/^(- )?\*\*/, "", line)
+    id = ledger_entry_id(line); if (id == "") next; sub(/^`/, "", id); if (id ~ /^PC-/) print id }' "$1"
+    lr_entries "$1" | cut -f1 | sed -nE 's/^(PC-[A-Z0-9]([A-Z0-9_.-]*[A-Z0-9_-])?).*/\1/p'
+  } | sort -u | cmp -s - <(lids "$1") || exit 1 ); rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  [ "$rc" -eq 1 ] && echo "STOP: lids() differs from the shipping ledger grammar on $1"
+  return "$rc"; }
+# Read the ledger on EVERY consumer ref, local and remote, never the working tree or `main` alone. A
+# ref qualifies when it carries the ledger AND its live set contains main's minus what it archived.
+# Live = the UNION of qualifying live sets minus the UNION of their archives (refs are pairwise
+# incomparable, and a bare union resurrects closed ids); `main` is a member of both unions.
+QUAL=0
+: > "$T"/union_live_raw.txt; : > "$T"/union_arch_raw.txt; : > "$T"/qual_refs.txt
+git -C /Users/n8/git/graph show "main:_bmad-output/ai-dlc-update/push-candidate-ledger.md" > "$T"/mainled.md
+lids_ctl "$T"/mainled.md
+lids "$T"/mainled.md >> "$T"/union_live_raw.txt
+git -C /Users/n8/git/graph show "main:_bmad-output/ai-dlc-update/push-candidate-ledger.archive.md" > "$T"/mainarch.md
+lids_ctl "$T"/mainarch.md
+lids "$T"/mainarch.md >> "$T"/union_arch_raw.txt
+# Remote branches count too; `origin/HEAD` is a symref, never a candidate.
+for b in $(git -C /Users/n8/git/graph for-each-ref --format='%(refname:short)' refs/heads refs/remotes/origin); do
+  case "$b" in main|origin/main|origin/HEAD|origin) continue ;; esac
+  git -C /Users/n8/git/graph cat-file -e "${b}:_bmad-output/ai-dlc-update/push-candidate-ledger.md" 2>/dev/null || continue
+  git -C /Users/n8/git/graph show "${b}:_bmad-output/ai-dlc-update/push-candidate-ledger.md" > "$T"/cand.md
+  git -C /Users/n8/git/graph show "main:_bmad-output/ai-dlc-update/push-candidate-ledger.md" > "$T"/mainled.md
+  lids_ctl "$T"/cand.md
+  lids "$T"/cand.md > "$T"/cand.txt; lids "$T"/mainled.md > "$T"/mainled.txt
+  # A QUALIFYING REF IS MISSING NOTHING MAIN HAS *THAT IT HAS NOT CLOSED*, and the second half of
+  # that sentence was absent until batch 113, where it cost the batch its headline. The bare subset
+  # arm was written at batch 89 to reject STALE snapshots, and it does — but a branch on which the
+  # consumer has been CLOSING candidates is missing exactly the same ids a stale one is, so it
+  # fails identically and the loop falls back to `main` with every control green. Measured:
+  # `ai-dlc/carry-over/epic-crs-fvs-carryover-priorities`, 27 commits unpushed, live 49 against
+  # main's 62 — and ALL 13 of the difference sat in that branch's own ARCHIVE, closed by
+  # `55a0b410b … close 14 absorbed entries (#1078)`. The sweep reported `ledger ref: main`,
+  # "filings ahead of main: empty", and a worklist of 22 where the true figure was 18.
+  #
+  # So read the ref's ARCHIVE too, and acquit an id that LEFT live by being CLOSED. A genuinely
+  # stale snapshot still fails: its missing ids are in neither of the ref's two files. The
+  # discrimination was verified by construction before this arm was written — 13 missing, 13 in
+  # the branch archive, so the two readings differ on this input rather than agreeing by luck.
+  git -C /Users/n8/git/graph cat-file -e "${b}:_bmad-output/ai-dlc-update/push-candidate-ledger.archive.md" 2>/dev/null \
+    && git -C /Users/n8/git/graph show "${b}:_bmad-output/ai-dlc-update/push-candidate-ledger.archive.md" > "$T"/cand_arch.md \
+    || : > "$T"/cand_arch.md
+  lids_ctl "$T"/cand_arch.md
+  lids "$T"/cand_arch.md > "$T"/cand_arch.txt
+  # EVERY LEDGER-CARRYING REF'S ARCHIVE JOINS THE ARCHIVE UNION, QUALIFIED OR NOT; qualification
+  # below gates the LIVE union only. Measured at batch 240: a ref was admitted only if it ADDED or
+  # DROPPED a live id against main, so a ref at goal state (live 0, main live 0) did neither, its
+  # archive never reached "$T"/arch.txt, and a stale branch copy could resurrect an id HEAD archived.
+  cat "$T"/cand_arch.txt >> "$T"/union_arch_raw.txt
+  # ids main has that the ref lacks, MINUS the ones the ref has archived == unexplained losses
+  comm -23 "$T"/mainled.txt "$T"/cand.txt | comm -23 - "$T"/cand_arch.txt > "$T"/lost.txt
+  [ "$(grep -c . "$T"/lost.txt || true)" -eq 0 ] || continue
+  # and it must ADD something main lacks, or CARRY closes main has not seen
+  qualifies=0
+  [ "$(comm -13 "$T"/mainled.txt "$T"/cand.txt | wc -l | tr -d ' ')" -gt 0 ] && qualifies=1
+  [ "$(comm -23 "$T"/mainled.txt "$T"/cand.txt | wc -l | tr -d ' ')" -gt 0 ] && qualifies=1
+  [ "$qualifies" -eq 1 ] || continue
+  QUAL=$((QUAL + 1)); echo "$b" >> "$T"/qual_refs.txt   # the qualifying set, for the batch record
+  echo "qualifying ref: $b  live=$(wc -l < "$T"/cand.txt | tr -d ' ')  adds=$(comm -13 "$T"/mainled.txt "$T"/cand.txt | wc -l | tr -d ' ')"
+  cat "$T"/cand.txt      >> "$T"/union_live_raw.txt
+done
+# REPORT THE COUNT, so an empty qualifying set is ASSERTED rather than inferred. 0 here is a
+# legitimate state -- it is the answer whenever every retro has merged -- and it used to be
+# byte-indistinguishable from a loop that crashed or skipped every branch, which is exactly how
+# the ancestor gate hid for as long as it did.
+echo "qualifying refs: $QUAL   (0 is legitimate: main alone, whenever the retro has merged)"
+sort -u "$T"/union_live_raw.txt > "$T"/union_live.txt
+sort -u "$T"/union_arch_raw.txt > "$T"/arch.txt
+# LIVE IS THE UNION MINUS THE UNION OF ARCHIVES. An id archived on ANY qualifying ref has been
+# closed by the consumer and must not be resurrected by another ref's staler copy.
+comm -23 "$T"/union_live.txt "$T"/arch.txt > "$T"/live.txt
+# The assertion below subtracts the archive exactly as the loop does. It is an ASSERTION on the
+# loop, never a control: non-zero means the loop is broken. The PRESENCE arm is the control.
+lids "$T"/mainled.md > "$T"/live_main.txt
+# The assertion reads the union's own files on both sides (`main` is a member), so a non-zero means a
+# member ledger lost an id no member closed: a broken derivation, never a moved ledger.
+comm -23 "$T"/live_main.txt "$T"/live.txt | comm -23 - "$T"/arch.txt | wc -l   # assertion: 0, or the derivation is broken
+comm -13 "$T"/live_main.txt "$T"/live.txt           # the filings ahead of main. THIS is the new work.
+# The consumer's UNCOMMITTED working-tree ledger, which no ref can see. An id printed here is an
+# uncommitted filing; check each against "$T"/filed.txt (built below) before calling it unfiled.
+git -C /Users/n8/git/graph diff -- _bmad-output/ai-dlc-update/push-candidate-ledger.md | grep '^+' | sed 's/^+//' > "$T"/wt_added.md
+lids "$T"/wt_added.md | comm -23 - "$T"/live.txt | comm -23 - "$T"/arch.txt   # uncommitted filings
+grep -cx 'PC-S999-NEVER-A-REAL-ID' "$T"/wt_added.md                            # control: 0
+grep -c '^## ' "$T"/mainled.md                      # CONTROL: NON-ZERO -- main's ledger file resolved (keyed on the file:
+                                                    # 0 live ids is the goal state, not a failure)
+wc -l < "$T"/live_main.txt                          # main's live ids; 0 is legitimate when the control above is non-zero;
+                                                    # 0 in BOTH means the ref carried no ledger
+# CONTROL ON THE ELECTED SET ITSELF, WHICH THE LINE ABOVE CANNOT GIVE -- it reads `main`, not the
+# union. A qualifying ref whose archive is a superset of main's live set is acquitted by the
+# archive arm while carrying a one-id ledger, and every other control here still passes. The union
+# cannot fall below main's live set minus what the union has archived, so assert that floor.
+comm -23 "$T"/live_main.txt "$T"/arch.txt | wc -l    # the FLOOR
+wc -l < "$T"/live.txt                                # must be >= the floor above
+grep -rohE 'PC-[A-Z0-9][A-Z0-9_.-]+' docs/backlog.md docs/backlog.archive.md | sed -E 's/[.-]+$//' | sort -u > "$T"/filed.txt
+wc -l < "$T"/live.txt                                 # LIVE candidates -- the denominator
+wc -l < "$T"/arch.txt                                 # already closed upstream, NOT our workload
+comm -12 "$T"/live.txt "$T"/arch.txt | wc -l          # control: must be 0, the two sets partition
+comm -12 "$T"/live.txt "$T"/filed.txt | wc -l         # live candidates a backlog entry cites
+comm -23 "$T"/live.txt "$T"/filed.txt                 # live candidates NOTHING has filed
+grep -cx 'PC-S333-SKILL-RENDERS-THE-THEIRS-REF-UNQUOTED-AND-ZSH-EATS-IT' "$T"/filed.txt  # control: 1
+grep -cx 'PC-S309-PRE-PUSH-FLAG-MISMATCH-ORIGINAL-TEXT' "$T"/arch.txt   # control: 1, a SPACED bullet.
+                                                      # READS `arch.txt`: no live entry of either bullet
+                                                      # form remains, measured at batch 177 over every
+                                                      # qualifying ref. Every live control this line
+                                                      # used read 0 once the consumer ARCHIVED its id,
+                                                      # on a correct derivation. The archive is
+                                                      # append-only, so both forms stay reachable there;
+                                                      # if a live bullet entry is filed again, control
+                                                      # BOTH files.
+grep -cx 'PC-S336-STEP-1-AUTOPUSH-IS-THE-UNGUARDED-TWIN-OF-THE-PUSH-STEP-2-HARDENED' "$T"/arch.txt
+                                                      # control: 1, a BARE-BOLD bullet -- this is
+                                                      # the arm that fails if anyone reinstates the
+                                                      # trailing space, and a reinstated grammar
+                                                      # reads as a clean, plausible 47
+grep -cx 'PC-S308-DISPATCH-GUARD-SPRINT-FIELD-INTERMITTENTLY-NULL' "$T"/arch.txt
+                                                      # control: 1, a LEVEL-THREE heading nested
+                                                      # under another entry. Fails to 0 if anyone
+                                                      # narrows the heading arm back to `^## `,
+                                                      # which is what hid this entry from three
+                                                      # consecutive sweeps. THE OTHER FOUR CONTROLS
+                                                      # ALL PASSED THROUGHOUT -- that is the point:
+                                                      # a control drawn from a form you already
+                                                      # know cannot discover one you do not, so
+                                                      # this line exists only because the form was
+                                                      # found the expensive way.
+                                                      #
+                                                      # READS `arch.txt`, AND IT USED TO READ
+                                                      # `live.txt`. Batch 82's close ARCHIVED this
+                                                      # entry, taking `^### PC-` in the LIVE ledger
+                                                      # to 0 against 39 at `^## ` -- so the control
+                                                      # went red for the one reason that is not a
+                                                      # defect: the program SUCCEEDED. A control a
+                                                      # successful close breaks is a control the
+                                                      # next session "fixes" by narrowing the
+                                                      # grammar it exists to protect. The archive
+                                                      # is append-only, so the form stays reachable
+                                                      # there; if a live `### PC-` entry is ever
+                                                      # filed again, control BOTH files.
+grep -cx 'PC-S300-SEVEN-VALIDATORS-SHIPPED-NON-EXECUTABLE-AT-0.242.0' "$T"/arch.txt
+                                                      # control: 1, a DOTTED id. Fails as a TRUNCATION
+                                                      # if the class loses its `.`, and a truncated id
+                                                      # is a false member, never a reported absence
+grep -cx 'PC-S317-3.2-DERIVATION-HOOK-CWD' "$T"/filed.txt   # control: 1, a DOTTED id in the BACKLOG. Before batch 223's
+                                                      # widening this read `PC-S317-3`, so a shipped candidate scored
+                                                      # UNFILED and UNTOUCHED (measured: 348 -> 345 ids with the strip)
+grep -cx 'PC-S323-GATE-ADJUDICATION-S23-PRE-STRIPS-HR_BIN-BUT-NOT-THE-TRAP-FARM' "$T"/filed.txt   # control: 1, an UNDERSCORE id
+                                                      # in the BACKLOG. Without `_` in the class it reads `...-HR` and the id
+                                                      # scores UNFILED, UNTOUCHED and UNNAMED while archived entries cite it
+grep -cx 'PC-S999-NEVER' "$T"/filed.txt                                                  # control: 0
+printf '%s %s\n' "$(git rev-parse origin/main)" "$(date +%s)" > "$T"/derive-fence2.stamp  # the fences below refuse without it
+```
+
+*Lines 427 to 430:*
+
+the ledger is full.** Measured at batch 112: the unfiled join returned 23, every one already
+dispositioned, which was reported as "zero available"; this join returned **22 live entries, 20 of
+them with an `sh` receipt still exiting 1**, and the consumer's live ledger held 62 candidates at
+the same instant. Both numbers were correct. Only one of them was about the work.
+
+*Lines 465 to 468:*
+
+grep -cxF 'PC-S316-UPDATE-STEP8-ORDERS-THE-LEDGER-DISPOSITIONS-AFTER-THE-PUSH-AND-MERGE' "$T"/arch.txt  # control: 1. READS `arch.txt`:
+                                                                 # it read `live.txt` until the consumer archived the
+                                                                 # id at its 0.691.0 pull, which turned a correct
+                                                                 # derivation red. The archive is append-only.
+
+*Lines 499 to 504:*
+
+**A CANDIDATE CAN REACH TERMINAL STATE AND APPEAR IN NO COUNT THIS PROGRAM MAKES** — bare-bold in
+the consumer's ARCHIVE, so the old grammar could not see it there, and cited by an archived
+backlog entry here, so the `DISCHARGED` line could not see it either. Delivered, closed, counted
+nowhere. Both repairs in this block had to land together for that reason: fixing the grammar alone
+still leaves such a candidate in no bucket.
+
+
+*Lines 577 to 583:*
+
+**CHECK THE BOOTSTRAPPING HAZARD BEFORE RECOMMENDING A PULL, AND MEASURE IT RATHER THAN WARNING
+ABOUT IT.** A fix to a step can never be delivered by that step: the broken version is the one
+that runs the delivery. `PC-S314` repaired `preclassify.sh`, which IS the program the pull runs,
+so the consumer's unfixed copy classifies the very pull carrying its own repair — and its defect
+is a MODE-ONLY change bucketing `UPSTREAM-ONLY` forever, which is a non-terminating step 2.
+**`PC-S314`'s fix takes effect on the pull AFTER the one that delivers it** — say so in the brief
+rather than claiming the next pull is protected by it.
+
+*Lines 623 to 636:*
+
+**A `STILL-LIVE` ROW IS NOT EVIDENCE THAT THE ENTRY IS LIVE, AND `BL-089` IS THE ENTRY THAT SAYS
+SO.** `backlog-reverify.sh` maps every non-zero `sh` exit to `STILL-LIVE  … "still reproduces
+here"`, but this corpus's receipts use **exit 9** to mean *"a precondition moved and I measured
+nothing"*. The two are one row. One receipt was unable to measure anything for 28 releases and
+read as `STILL-LIVE` the whole time. Derive the current pair; the count of live `sh` receipts
+moves with every batch and the control is the entries declaring `verify: manual`, which the engine
+does route to HAND-REVIEW.
+
+**DERIVE THAT CONTROL FROM THE ENGINE, NOT FROM A GREP, AND BOTH GREPS ARE WRONG.**
+`^verify: manual` misses the entries that INDENT the line, which `backlog-reverify.sh`'s own
+grammar (`^[ \t]*verify:`) accepts. Fixing the indent is also wrong: both counts include the
+`verify: manual` line in the `## Receipts` LEGEND at `docs/backlog.md:25`, which is prose about
+the grammar and not an entry. The only reader that gets it right is the engine, because it starts
+entries at a `BL-` id and never counts the preamble. Run the engine:
+
+*Lines 832 to 837:*
+
+     the next bundle. A release that turns ready after a bundle starts gating rides the next one. A
+     docs-only release (only `docs/`, `CHANGELOG.md`, `VERSION`) never gets a gate of its own: its
+     owner runs `bash scripts/pregate-self-check.sh` and it rides the next bundle. The pregate does not
+     run the hook's pre-suite steps (all but fixture hygiene and the two backlog receipts steps: plan shape, enforcement map and the rest); a red there surfaces
+     at the bundle's push, and the release that caused it is dropped from the bundle. `scripts/seed-verdict-store.sh`
+     stays available as an optional tool; seeding is not a step of the flow.
+
+*Lines 868 to 872:*
+
+     commit adds `VERSION` and the heading (`scripts/backlog-rotate.sh --apply`).
+   - Records-only closes add no test code; a receipt is owed only where a `run.sh`, `seed.sh` or
+     `lib.sh` invokes it (BL-915's E1); every contract states BL-868, zero load-dependent tests.
+   - `FORK_BUDGET` and `invocations.decl` rows are ratcheted once per batch, by <lead>, on the
+     bundle's integration branch. Report a red on either to <lead>; do not re-measure them yourself.
+
+*Lines 877 to 878:*
+
+   - `AI_DLC_FIXTURE_JOBS` is the session environment's value: never set, override or unset it on
+     a push. Push with a bare `git push`.
+
+*Lines 955 to 971:*
+
+     engine change only; on its first commit sha, in ONE spawn block, a **fixture hand** (seed
+     change, arms, mutants), a **docs-and-entry hand** (every carrier of the changed contract,
+     the backlog entry, the receipt scored against tip/base/stub/mutants) and a **measurement
+     hand** (fixture timing base vs tip in a detached worktree, the consumer rehearsal with its
+     `cmp -s` control, the reverify diff), each `opus` in its own worktree, each rebasing onto
+     that sha. **NO HAND RUNS THE FIXTURE SUITE — say so in every brief.** Batch 131 measured what
+     happens when two of them do: load 62-72 on 18 cores, six concurrent suites, and a timing
+     differential that was pure contention. The lead runs the gate, alone, and waits for it.
+     That gate duty is the no-owner shape; with owners present (action 0), each owner runs its own
+     release's gate when the lead gives it its push turn, and the lead verifies it by content.
+     **If a hand's suite has to be stopped, kill its process GROUP and its parent shell**, not
+     just the fixtures: eleven orphaned `zsh` wrappers survived three cleanups keyed on `pre-push`
+     and `run.sh` rather than on PPID. Wall clock is the fix plus the longest arm, never the sum. Batch 101 measured the
+     serial shape at over an hour for nine steps a fan-out would have run in the fixture's time.
+     The lead does not build; the lead writes the contract, collects by content, cuts the
+     release commit, and pings. That release-commit duty is the no-owner shape; with owners
+     present (action 0), each owner cuts its own release and the lead verifies it by content.
+
+*Lines 1000 to 1005:*
+
+   - **The read-set deriver traces whatever is CHECKED OUT.** Ask the operator for a trace only on
+     a checkout of the branch that carries the fixture, then confirm that only that fixture's rows
+     moved.
+   - **Replay a GATE change on a scratch copy of the consumer's live sprint slot before trusting
+     the fixture.** Batch 146's first cut moved a convergence-stamped story to the wrong arm and
+     turned the in-flight sprint red; the fixture's own worlds could not hold that legacy residue.
+
+*Lines 1007 to 1007:*
+
+**1o. OUTCOME MEASUREMENT OF THE EFFICIENCY WORK — graph's s324 has closed (graph `4a66b7ce2`, 2026-11-29), so the readings owed against a later sprint are released and are taken against s324.** The signal, from graph read-only: `git -C /Users/n8/git/graph log --all --format=%h --grep='finalize snapshot .* sprint 323 closed' | wc -l` prints 1 (s323 closed); control `sprint 322 closed` prints 1; an impossible `sprint 999 closed` prints 0. The s323 readings were taken in batches 261 and 262. Batch 274 took the s324 readings that were takeable (cluster RD; its records closed BL-1166, BL-541, BL-512, BL-583 and BL-1030). What is still owed reads s325 or a later sprint, and is listed by entry in the newest batch record's "Owed, as facts" bullet; run the opening sweep (action 1b) for scope. The standing Rule 8 rule: never `--merge` and never `--stamp readopt` or `reaffirm` on an override whose shadowed section is a load-pointer stub; the remedy is `readopt-override.sh --stamp retire`, then filing the override's rows upstream as a change to the SKILL.md stub's intensity table (`core/skills/ai-dlc-update/SKILL.md`, the refusal's own remedy text). The `sprint 324 closed` reading, `git -C /Users/n8/git/graph log --all --format=%h --grep='finalize snapshot .* sprint 324 closed' | wc -l`, read 1 at batch 273's fresh-resume check (controls 323 = 1, 999 = 0): these readings are released. `sprint 325 closed` read 0 at every batch 274, 275, 276 and 277 roll call and at batch 278's and 279's opening and close (controls 324 = 1, 999 = 0), and at batch 280's, 281's and 282's opening and close. For the next one, re-run the same command with `sprint 325 closed` at every roll call; its first non-zero reading releases readings owed against s325. Every hand a reading spawns is local: writing hands pass `isolation: "worktree"`, read-only hands none.
+
+*Lines 1090 to 1094:*
+
+   **WHAT THIS SWEEP CANNOT SEE, MEASURED AT BATCH 82 OVER TWENTY ENTRIES.** Every join below keys
+   on whether an id is CITED — by a backlog entry, or by an `origin/main` release commit message.
+   **A citation is not an adjudication.** Batch 82 hand-adjudicated the twenty entries this sweep
+   scored as discharged and found **12 RESOLVED, 8 PARTIAL, 0 NOT-RESOLVED** — 8 of 20 carrying
+   live upstream residue that a shipped fix left behind, filed as `BL-217`..`BL-225`. Every one had
+
+*Lines 1124 to 1135:*
+
+   `-S` reports the commit that INTRODUCED the string, so `tail -1` is the filing. Measured, with
+   both controls in the same run: a candidate filed during batch 17 dates `2026-08-27`, a
+   long-standing one dates `2026-07-21`, and an impossible id returns ZERO lines. **A zero for a
+   real id means the grammar or the path is wrong, not that the candidate is old** — the ledger
+   path is the only argument, and the archive is a SEPARATE file.
+
+   **THE DATE IS A PROPERTY OF THE CONSUMER'S GIT HISTORY, NOT OF THE LEDGER, AND A SQUASH MOVES
+   IT.** `tail -1` takes the OLDEST commit introducing the string; the consumer squash-merges onto
+   its carry-over branch, and a squash REWRITES that history, so the oldest introducing commit
+   becomes the squash and every id it carries jumps forward a day. **Measured 2026-08-31: three
+   already-discharged `PC-S307-*` ids dated `2026-08-30` one day and `2026-08-31` the next, while
+   the ledger was byte-identical throughout.** Read as new filings they would have cost a session.
+
+*Lines 1158 to 1161:*
+
+   **AN UNMOVED md5 WITH A MOVED COUNT IS THE GRAMMAR, NOT THE CONSUMER.** Batch 43 read 72 live
+   against batch 42's 71 on a byte-identical ledger, because the heading arm was widened to
+   `^#{2,6}`. If those two disagree again, ask which of them changed before concluding anything
+   about the consumer.
+
+*Lines 1213 to 1224:*
+
+   **ENUMERATE THE ENTRY'S DISTINCT CLAIMS BEFORE YOU BUILD, BECAUSE HALF OF ONE MAY HAVE
+   EXPIRED.** Batch 24's subject was filed against a mechanism a later release had already removed
+   and against a damage claim that no longer held, while its real population had grown WIDER than
+   the filing. Both dead halves named the REMEDY, so building from the filed text would have added
+   a declared channel the defect no longer needs. Score each claim, then say in the entry which
+   survived — and keep the entry whole rather than re-filing it, because which half died is the
+   part that stops the next reader repeating the mistake.
+
+   **AND COUNT A CLAIM ABOUT A TOOL'S OUTPUT OVER THAT TOOL'S OUTPUT.** The same batch's headline
+   was first taken by grepping the consumer's ledger and read 21 / 12 / 5; driving the tool against
+   a scratch copy and counting the rows it emits gives 16 / 9 / 3. The ledger holds entries the
+   tool SKIPS by design, and they can never be instances of a defect in a row it never emits.
+
+*Lines 1226 to 1246:*
+
+   **Derive the PC-backed set rather than reading that name.** The join below is the only command
+   in this action that measures the SUBJECT rather than the instrument; it returned 22 entries
+   after the v0.436.0 merge:
+
+   ```
+   T="$(git rev-parse --absolute-git-dir)/ai-dlc-derive"; mkdir -p "$T"
+   read -r st_sha st_t 2>/dev/null < "$T"/derive-fence2.stamp; [ "${st_sha:-}" = "$(git rev-parse origin/main)" ] && [ $(( $(date +%s) - ${st_t:-0} )) -lt 3600 ] || { echo "STOP: run fence 2 first, in this checkout"; exit 1; }
+   # "$T"/live.txt comes from `### Derive the state; do not trust the numbers below` -- BOTH record forms
+   awk '/^## BL-[0-9]+/{if(id!=""){out()}; id=$2; pcs=""}
+        match($0,/PC-[A-Z0-9][A-Z0-9_.-]+/){p=substr($0,RSTART,RLENGTH); if(index(pcs,p)==0) pcs=pcs (pcs?",":"") p}
+        END{if(id!=""){out()}}
+        function out(){ if(pcs!="") printf "%s\t%s\n", id, pcs }' docs/backlog.md \
+   | while IFS="$(printf '\t')" read -r id pcs; do
+       for p in $(printf '%s' "$pcs" | tr ',' ' '); do
+         grep -qx "$p" "$T"/live.txt && { echo "$id"; break; }
+       done
+     done
+   ```
+
+   **Run the JOIN, never the bare `awk` half of it.** The `awk` alone answers "which entries cite a
+   `PC-` id", which is a question about `docs/backlog.md` and not about the consumer.
+
+*Lines 1259 to 1264:*
+
+   **A PREDICATE IS ITS READ-SET, NOT ITS SCRIPT.** A byte-identical updater engine does not make
+   a range inert: `setup-sites.md` is the manifest those executables READ to derive a pull's
+   machinery slice, so derive the manifest PER BLOCK — `sites:` is what the mask/reinject
+   transform reads. **Derive the slice with the SHIPPING `machinery_paths()`, never by hand:**
+   `core/scripts/ai-dlc/*` is a CONSUMER-shaped glob that `preclassify.sh:225` rewrites, and passing
+   it to `git diff` verbatim matches nothing and drops silently, understating the slice.
+
+*Lines 1369 to 1370:*
+
+   spelling. **A hand can die mid-task** — one did, to a machine sleep, leaving a fixture
+   half-edited and RED; check each one's deliverable rather than its report.
+
+*Lines 1374 to 1377:*
+
+   **The fixture tally is NOT the verdict**: a run has exited 1 with the suite reporting PASS.
+   Tabulate every `── phase` header against PASS/FAIL, and read each changed fixture BY NAME
+   against an impossible-name control in the same invocation. This shell has no `PIPESTATUS`, so
+   `cmd | tail` reports `tail`'s status — never read a push's exit through a pipe.
+
+*Lines 1384 to 1390:*
+
+   **THE RELEASE PUSH IS THE GATE.** There is no rehearsal push, no push to a throwaway ref
+   (`CLAUDE.md`, "Run the fixture suite the way the hook runs it") and no hand pre-suite prefix
+   run: the push runs the same steps first and fails at the same point
+   (`.claude/rules/operator-rulings.md`, "The burden of verifying a change is proportional to the
+   change").
+   - **The release push runs the whole suite once and records the verdicts and the content key.**
+     Read each changed fixture by name in that push's output, never in a skip line.
+
+*Lines 1397 to 1403:*
+
+   `scripts/backlog-rotate.sh --check`, then `--apply`. **Confirm the archive count MOVED.** A
+   release has shipped with this step silently skipped and was reported complete; it was caught
+   only because the operator asked.
+
+   **`backlog-rotate.sh --check` and `--apply` each EXECUTE the closing entry's receipt**, so a receipt keyed on
+   a fixture is a fixture run, taken twice; run them inside your own gate window and never inside a peer's
+   timing or gate window. Batch 211 put five solo runs into a peer's solo-timing window this way.
+
+*Lines 1416 to 1422:*
+
+   **DIFF THE ZEROS BY IDENTITY, NEVER BY COUNT — A BATCH THAT ALSO FILES AN ENTRY MAKES THE
+   ARITHMETIC CLOSE ON A WRONG READING.** Measured at batch 134: 7/58/1 before and 9/57/1 after,
+   which reconciles plausibly as "+2 zeros are my two subjects, and 58−2+1=57". The 57 moved
+   because a NEWLY FILED entry entered the live set at 1, and a count cannot tell that from an
+   incidental close in either direction. Print the ID of every entry whose receipt exits 0, both
+   times, and compare the two SETS. Write the fence to a script under the scratchpad with Write,
+   then run `bash <script>`.
+
+*Lines 1466 to 1471:*
+
+   and do not stop before it passes.** Action 6 re-derives the block and validates its shape;
+   this step proves the re-derived block is the one a stranger will actually read, and that it
+   sends them to the right work. Measured at batch 52: action 6 was complete, the validator was
+   green, and the re-derived block still sat on an unmerged branch — a fresh session on `main`
+   would have read batch 51's block and re-scoped batch 52's subject. Nothing in action 6 could
+   see that, because action 6 reads the working tree and a fresh session does not.
+
+*Lines 1507 to 1511:*
+
+   **THE PENDING COUNT IS NOT A DECISION, AND TREATING IT AS ONE COSTS A SESSION.** It goes non-zero
+   almost every batch by construction — this program discharges candidates, so the number rises
+   whenever it succeeds. Measured at `v0.435.0`: PENDING was **12** while the pull was NOT required,
+   and a session that read the count alone would have spent itself writing and rehearsing a runbook
+   nobody needed. Owed and required are two claims; take both.
+
+*Lines 1513 to 1523:*
+
+   **THE SECOND TEST IS A DIFFERENTIAL AGAINST THE CONSUMER'S REAL TREE, and it is cheap.** Run the
+   consumer's INSTALLED copy of **whichever engine the range CHANGES** and this distribution's copy,
+   both against a `file://` clone of `/Users/n8/git/graph`, and diff the finding sets. Derive the
+   engine from the range's diff under `core/`, never from this sentence: `validate-layer-entries.sh`
+   is one candidate, and a range that leaves it byte-identical cannot discriminate there. Batches
+   224-226 each recorded that null and banked the pull, while batch 227's range changed
+   `ledger-reverify.sh` and that engine showed a row the consumer was missing. **Put a `cmp -s`
+   control in the same invocation asserting the two binaries differ** — otherwise two runs of one
+   program produce a perfect null and it reads exactly like agreement. If the findings are identical, the pull changes
+   nothing observable today and the answer is BANK IT. If they diverge, the consumer is missing a
+   finding and that IS the trigger — report it immediately.
+
+*Lines 1540 to 1545:*
+
+   - **is a BOOTSTRAPPING step in the range** — did this program change `preclassify.sh`,
+     `apply.sh`, `ledger-reverify.sh` or the skill itself? The consumer's INSTALLED copy runs the
+     pull that carries its own repair, so the fix cannot protect the pull delivering it.
+     **MEASURE the specific hazard rather than warning about it** — for the mode defect that is
+     `git diff --raw <installed-commit>..origin/main -- core/`, mode-only being modes-differ and
+     blobs-equal. Batch 14 measured 0 of them and the warning would have been false.
+
+*Lines 1547 to 1556:*
+
+   **THE PATTERN IS A RUNBOOK IN `docs/plans/`, and it already exists — do not invent one.**
+   `graph-pull-0353-to-0354.md` through `graph-pull-0356-to-0357.md`, `graph-0396-to-0403-pull.md`
+   and roughly a dozen others are the corpus; **read the most recent before writing a new one.**
+   Derive the most recent with `ls docs/plans/graph-pull-*.md | sort -V | tail -2`, never from
+   this sentence; this paragraph once named `graph-pull-0415-to-0425.md` while `0471-to-0479`
+   existed. A discharged one is a worked example, not a live plan. `graph-pull-0415-to-0425.md`'s
+   `## Discharge` section is still worth reading: it
+   records that the pull SPLIT on a `SELF-UPDATE-SAFE-STOP`, that its rehearsal's row count did not
+   decompose across the split, and that its stop list was an ENUMERATION where it should have been
+   a class — the run hit two stop-worthy states it had not named. What the shape requires:
+
+*Lines 1597 to 1597:*
+
+7a. **ACTION 7'S DIFFERENTIAL, WITH REAL ARGUMENTS, EVERY BATCH.** A run with no arguments is a usage refusal that compares nothing. For each engine the range changes (`git diff --name-only <installed sha>..origin/main -- core/skills/ai-dlc-update/`, installed sha from graph's `.claude/.ai-dlc-version` on its sprint branch), run the old copy (`git archive` of the installed sha, with its siblings) and the new copy with identical arguments and `env -i`, `AI_DLC_PROJECT_ROOT` set to one `file://` clone of graph at its sprint branch, a fresh copy of the clone per side; compare stdout and exit code with `cmp -s`. Remove the `origin` remote from each side's graph clone before running, so no push can reach graph. Of `pull.sh`'s subcommands, the differential runs only the read-only forms `pull.sh gate <dist> <base> <consumer> <theirs>` and `pull.sh dry-run <dist> <base> <consumer> <theirs>`; it never runs `pull.sh apply`, `pull.sh finish` or `pull.sh deliver`, which write, and `deliver` pushes and opens a PR. The direct `apply.sh` form below stays. `<base>` is the install stamp's `commit:` field, which `pull.sh resolve` uses; the OLD engine copy and the engines-changed set come from the stamp's `skill_commit:` field. The two differ once a self-update has run ahead of the reconcile, so "installed sha" alone is ambiguous: name which field each use reads. The `PULL run=<git-dir>/ai-dlc-pull/run-<utc>-<pid>` line of `dry-run` differs between the two sides by construction: compare the outputs raw AND with that path normalized, and report both comparisons. The argument forms, from each usage header: `self-update-gate.sh <dist> <base> <theirs> <consumer>`; `post-write-gates.sh --out <dir> <dist> <base> <consumer> <theirs>`; `apply.sh <dist> <base> <consumer> <theirs>`, where graph's committed `reconcile-report.md` makes apply refuse with UPSTREAM-MOVED on both sides, so remove it from each side's copy and read the `NOTE report-unverified` row as expected. A refusal on either side is REFUSED, never IDENTICAL. Same-invocation control: the old self-update-gate with theirs=base against real arguments must print a non-empty, differing pair. Record the result in the RESUME block; it is detection only, and it never runs or dispatches a pull. The batch-260 run (`5026369ed` to `22532e0f9`, engines `apply.sh`, `post-write-gates.sh`, `self-update-gate.sh`) is the baseline: `~/.cache/ai-dlc/readset-windows/batch-260/a7/run.sh` and `run2.sh`, results in `results/`.
+
+*Lines 1605 to 1614:*
+
+   `named_absorbed()` resolves the signal with `git log -F --grep`, which reads commit MESSAGES;
+   a `###` section in the CHANGELOG is in the diff and produces no row at all.
+
+   **AND IN THAT COMMIT ONLY — NOT ALSO IN AN EARLIER ONE.** `named_absorbed()`
+   (in the shell `ledger-reverify.sh`, removed since, readable at `250457135`) runs `git log -F --grep` over
+   every commit reachable from theirs (`:758`) and reports the WHOLE match set, electing none
+   (`:718-758`). Every commit message naming the id becomes a row the consumer's operator must
+   adjudicate, so a fix commit that predates the `VERSION` bump adds a commit that carries no
+   release. **The id goes in the release commit and the CHANGELOG; keep it out of the commits that
+   precede the bump.**
+
+*Lines 1685 to 1727:*
+
+**THIS FILE SAID THE CITATION GOES IN `CHANGELOG.md` AND THAT IS FALSE.** `named_absorbed()`
+(in the shell `ledger-reverify.sh`, removed since, readable at `250457135`) resolves the signal with
+`git log -F --grep`, which reads **COMMIT MESSAGES**. A `###` section in `CHANGELOG.md` is in the
+commit's DIFF, never its message, so it produces no `NAMED-UPSTREAM` row at all. Measured over the
+25 citable closes against `origin/main`, both channels in the same invocation: 4 appear in a commit
+message, 8 in the `CHANGELOG` blob, **16 in neither** — and the four that sit in the `CHANGELOG` and
+not in a message are the decisive group, because they are cited exactly as this file prescribed and
+`named_absorbed()` returns nothing for them. Control in the same invocation: an impossible id
+returns 0 from both channels.
+
+So **the id goes in the RELEASE COMMIT MESSAGE, verbatim, for every closed entry**, and in
+`CHANGELOG.md` as well — the message is what the closer joins on, the `CHANGELOG` is what a human
+and the brief read. Citing only one of the two is the failure this paragraph exists to prevent.
+
+`named_absorbed` no longer elects a commit: it reports EVERY commit whose message names the id
+(in the shell `ledger-reverify.sh`, removed since, readable at `250457135`; the header above it records why the
+old `tail -1` was wrong), and the consumer's step 8 establishes the release from the commit that
+carries the fix. So a docs commit that names a candidate while REPORTING it does not mis-attribute
+the release, but it does appear in the list beside the release commit — batch 53's `BL-166` shows
+two commits for that reason. Keep ids out of commits that precede the release commit anyway
+(action 8); a shorter list is a clearer row.
+
+**Never run `ledger-reverify.sh` with the process cwd at the ai-dlc root.** Measured and
+recorded in that script's own text (removed since, readable at `250457135`): a distribution-root
+run turned a live `STILL-LIVE` into a `CLOSE-CANDIDATE`, and a false CLOSE is the worst output
+this tool has — it retires an entry that is still live. Always `cd /Users/n8/git/graph` first and
+pass the **absolute** consumer root:
+
+```
+cd /Users/n8/git/graph && bash .claude/skills/ai-dlc-update/reconcile/ledger-reverify.sh \
+  /Users/n8/git/ai-dlc <dist-base-ref> /Users/n8/git/graph <dist-theirs-ref>
+```
+
+**BOTH REF ARGUMENTS ARE DISTRIBUTION REFS, AND PASSING A CONSUMER SHA AS `theirs` FAILS
+SILENTLY.** `theirs_show()` in the shell `ledger-reverify.sh` (removed since, readable at `250457135`) is
+`git -C "$DIST" show "${THEIRS}:$1"` — the ref resolves against the DISTRIBUTION, never the
+consumer, and the script's own usage line at `:117` reads
+`<dist-repo> <base-sha> <consumer-root> <theirs-ref>`. A consumer sha in that slot resolves to
+nothing, every `theirs_show` returns empty, and the run still **exits 0 and prints a full,
+plausible row set**. Measured at batch 105: the histogram was INVARIANT across eight different
+ref pairs, which is the tell — a resolution control that moves no verdict has established that
+the program read its argument, not that a row can move. `base` is the distribution ref the
+consumer INSTALLED (read its stamp), and `theirs` is the distribution ref under test.
+
+*Lines 1740 to 1748:*
+
+**An earlier revision of this line said criterion 3 was open "with no release branch yet cut", and
+eight had been.** It went stale because it recorded a STATE where the criterion records a PER-BRANCH
+OBLIGATION. Do not restate 3 as done; it is owed again by the branch you are about to cut.
+
+Two of these were satisfied in ways worth knowing before you re-read them. **Criterion 5 was
+NARROWED on measurement** — it split by channel because one criterion over both sets was
+structurally unreachable for half of them. **Criterion 4 was measured by CONTENT throughout and
+never by the dirty count**, which moved from 35 to 113 to 3 to 4 across the program purely from
+graph's own activity.
+
+*Lines 1759 to 1766:*
+
+4. **No write by this program reached graph.** The Phase 0 baseline of **35** is NOT the criterion and
+   cannot be: a live graph session is committing and editing there throughout, and it had already
+   moved the count to **113** by the time Phase 2 resumed. An absolute count therefore measures
+   graph's activity, not this program's restraint, and can never come back equal — it is the
+   unreachable-criterion shape this plan is required to avoid. Assert instead that no path this
+   program could write is dirty **by content**: the ledger's md5 is unchanged across the phase, and
+   `git -C /Users/n8/git/graph diff --stat` names no file this program touched. Record the count as
+   an observation, never as a gate.
+
+*Lines 1767 to 1782:*
+
+5. **Split by channel, because one criterion over both sets is unreachable for half of it.** For the
+   closes whose `final-disposition.tsv` channel is `changelog-cite` — 25 of 39 — the Phase 5
+   `ledger-reverify.sh` run emits a `NAMED-UPSTREAM` row for every id cited, joining on the full
+   slug so none degrades to `NAMED-UPSTREAM-AMBIGUOUS`. **That row comes from the RELEASE COMMIT
+   MESSAGE, not from `CHANGELOG.md`** — see the correction under "Start here". A run of this
+   criterion against a release that cited only in `CHANGELOG.md` returns zero rows and is the
+   unreachable-criterion shape, measured: 21 of these 25 produce no row today. For the 14 whose
+   channel is
+   `brief-annotation`, that row **cannot exist** — `flush()` gates on `has_verify &&` and
+   `named_absorbed()` rejects a non-id-shaped label — so the criterion is instead that the brief
+   renders the exact strict `**ADOPTED UPSTREAM (vX.Y.Z, verified <date>)**` string for each, and
+   that `ledger-rotate.sh` (no flag; its default mode is the dry run, and `--check` is refused as an
+   unknown argument) would archive it. Derive the two sets in the same invocation from
+   the channel column; do not hand-list either.
+6. The `HOLDS` set is empty — every entry is either remediated and cited, or filed as a `BL-`
+   entry in `docs/backlog.md`.
+
+**Retired by the operator's decision of 2026-12-29.**
+
+*Lines 725 to 727:*
+
+  batch 188: that prohibition covers RELEASE VERIFICATION only.** A measurement sweep on an unpushed
+  throwaway branch may force `AI_DLC_FIXTURE_NO_SKIP=1`. The design such a sweep follows is recorded in
+  `.githooks/pre-push` beside the pool-width and inner-pool tables.
+
+*Lines 737 to 737:*
+
+- **Read-set traces run with the sandbox tracer, by the session** (`operator-rulings.md`).
+
+*Lines 1013 to 1016:*
+
+   - BL-583 item 6 (delete a fixture only when a survivor asserts its rule).
+   - A trace reading a path its `inputs.decl` omits goes to BL-1155, never into a docs-only close.
+   - One solo retake per STAT LOSS.
+   - `self-update-gate-d`'s narrowing is a BL-1151 decision.
+
+*Lines 1019 to 1024:*
+
+   - The pregate before a release that edits `.githooks/pre-push` is a PLAIN run with the main checkout detached at that release's sha, because a `--member` run writes no pregate record and the push is refused without one.
+   - The owner rule reserving `invocations.decl` and `tools.decl` moves to the lead stands.
+   - OPERATOR GRANT: the STAT LOSS guard in `core/scripts/derive-fixture-readsets.sh` trusts exactly one row, a Python process whose FIRST report is a metadata-only lookup of the directory `core`; the trust root and its evidence are named in the guard header and in BL-878 item 9; no other exemption is granted.
+   - After a read-set trace, one records-only commit may follow if its diff joins 0 against the traced read set, the fixture's `inputs.decl` rows and the fixture's own directory (a control per source), and the fixture key is read unchanged either by a store-independent read (`hermetic-run.sh --root <tree> --key-only <fx>`) or by `predict-push-set.sh` BEFORE pregate (pregate seeds the verdict store, after which a moved key reads as skipped).
+   - Retrace windows open only with no push running, and every push waits until the main checkout is released.
+   - Before closing a fixture's read-set trace, declare the reads of any undeclared recursive scan it runs, or remove the scan: its reads hide the fixture's real inputs, so a trace taken while it runs cannot be compared file by file.
+
+*Lines 836 to 837, the last sentence:*
+
+`scripts/seed-verdict-store.sh`
+     stays available as an optional tool; seeding is not a step of the flow.
