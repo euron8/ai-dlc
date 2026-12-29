@@ -152,11 +152,24 @@ func AdoptDeclare(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stderr, "%s: REFUSED — %s\n", adoptProgram, refusal)
 		return base.Result{Exit: 1}
 	}
-	sha := "no-git"
-	if out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "rev-parse", "--short", "HEAD"}, Unset: adoptGitUnset}); out.Err == nil && out.Exit == 0 {
-		if s := string(bytes.TrimRight(out.Stdout, "\n")); s != "" {
-			sha = s
+	git := func(args ...string) (string, base.Out) {
+		out := w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"git"}, args...), Env: []string{"LC_ALL=C"}, Unset: adoptGitUnset})
+		return string(bytes.TrimRight(out.Stdout, "\n")), out
+	}
+	sha, out := git("rev-parse", "--verify", "--quiet", "--short", "HEAD")
+	unborn := false
+	if out.Err == nil && out.Exit == 1 { // no commit yet, or a branch whose file git cannot read: only the first has no ref
+		var ref string
+		if ref, out = git("symbolic-ref", "--quiet", "HEAD"); out.Err == nil && out.Exit == 0 {
+			_, out = git("show-ref", "--exists", ref)
+			unborn = out.Err == nil && out.Exit == 2
 		}
+	}
+	if out.Err != nil || out.Exit != 0 || sha == "" {
+		sha = "no-git"
+	}
+	if sha == "no-git" && !unborn && !record.NoRepository(w, w.Root, out) {
+		return base.Refuse(w, "%s: git did not name the commit the floor is declared at, so nothing was declared%s", adoptProgram, base.GitSaid(out))
 	}
 	if err := record.AdoptFileWrite(w, record.AdoptFile{Floor: sprint, Sha: sha, Rationale: AdoptRationale(sprint)}); err != nil {
 		return base.Refuse(w, "%s: the declaration could not be written: %v", adoptProgram, err)

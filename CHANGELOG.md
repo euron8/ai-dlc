@@ -19,6 +19,29 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1525.0] - 2026-12-29
+
+### Programs ask git again where its answer can have changed (BL-1585)
+
+For a project:
+
+- `story integrate` stops when the branch is switched, or a commit is made, between two of its merges. Before, it merged the next story into whatever was checked out then, though `--onto` named the sprint branch.
+- `retro finish` stops when the project's hook or another process leaves main while it runs: it commits nothing more and pushes nothing. It asks whether the push landed about the commit that it pushed, not about HEAD.
+- `retro open` checks the branch directly before its bookkeeping commit, and carries late commits onto the commit it cut the branch from, also when `origin/main` moves meanwhile.
+- `sync artifact-paths --apply` leaves a file where it is when another process has put its destination in the index since the plan. Before, it staged the move over that entry.
+- `gate rotate-adjudication` asks for each file, directly before its move, whether git tracks it.
+- `gate transition` of gate 3 writes no plan when the story's HEAD moved while the gate's rows ran. The step that commits a story's review records for gate 3 (in the closing `gate transition` and in `round merge next-gate3`) commits nothing when HEAD moved after its freeze check.
+- `snapshot update --gate-passed` asks for the branch under the snapshot's lock. When git fails, the call is refused and says what to do; before, the new gate was written beside the branch of an earlier one.
+- A git that fails is no longer read as "no" in four more places: `check spec-adoption declare` declares nothing, `sync ignore` says that it could not see what is tracked, `check audit-backfill` refuses the push instead of letting it through unjudged, and `session handoff-finish` prints git's own words.
+- `check spec-adoption declare` in a repository with no commit yet now needs git 2.43 or newer. With an older git it refuses until the first commit.
+- `gate rotate-adjudication` answers exit 2, not 1, when git cannot say between two moves whether a file is tracked. The moves are undone as before.
+- The record of a push names the commit that the push gate judged, also when a test of the project moves HEAD meanwhile.
+- A round's check no longer keeps a history that git failed to read: it asks again.
+
+For work on ai-dlc itself:
+
+- BL-1586 lists ten files where a failed git is still read as an answer. By reading, one of them can miss an edit that Rule 28 forbids: when `git worktree list` fails, `hooks/remed_phys.go` does not see a lead's edit of product code in a linked worktree outside the project.
+
 ## [0.1524.0] - 2026-12-29
 
 ### Six wrong readings of the tool for a sprint's hours and dollars are mended (BL-1578)

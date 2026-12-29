@@ -48,3 +48,25 @@ func GitCommonDir(w base.World, dir string) (string, error) {
 	}
 	return filepath.Clean(got), nil
 }
+
+// NoRepository says whether a git that failed in dir failed because dir is in no repository: git said so, asked under
+// LC_ALL=C, and neither dir nor a directory above it holds a repository's entry, since git says the same of a damaged
+// one. Any other failure is false: git has not answered.
+func NoRepository(w base.World, dir string, out base.Out) bool {
+	if out.Err != nil || !strings.HasPrefix(string(out.Stderr), "fatal: not a git repository (or any") {
+		return false
+	}
+	at, err := base.PhysicalPath(w.FS, w.Cwd, dir)
+	if err != nil {
+		return false
+	}
+	for {
+		if there, err := AdjudThere(w, at+"/.git"); err != nil || there {
+			return false
+		}
+		if at == "" {
+			return true
+		}
+		at = at[:strings.LastIndexByte(at, '/')]
+	}
+}

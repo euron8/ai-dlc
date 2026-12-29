@@ -28,6 +28,8 @@ type storyIntegrateRun struct {
 	a        storyIntegrateArgs
 	top      string // the top of the tree the caller stands in: every relative path is taken from it
 	base     string // the commit --base names, before the first merge
+	onRef    string // the branch the run works on, by its full name, "" for a detached HEAD
+	head     string // the commit HEAD names there, after each merge of the run
 	findings int
 	tests    int
 	silence  int         // seconds the suite may write nothing
@@ -211,6 +213,10 @@ func (r *storyIntegrateRun) ready() error {
 	if head == "" {
 		return errors.New("HEAD names no commit")
 	}
+	r.head = head
+	if r.onRef, _, err = storyIntegrateAsk(r.w, r.top, "symbolic-ref", "--quiet", "HEAD"); err != nil {
+		return err
+	}
 	if r.a.Base != "" {
 		if r.base, err = r.commit(r.a.Base); err != nil {
 			return err
@@ -257,7 +263,6 @@ func (r *storyIntegrateRun) onto(head string) error {
 		return got
 	}
 	short := ask("symbolic-ref", "--quiet", "--short", "HEAD")
-	full := ask("symbolic-ref", "--quiet", "HEAD")
 	ref := ""
 	if sha != "" {
 		ref = ask("rev-parse", "--verify", "--quiet", "--symbolic-full-name", r.a.Onto)
@@ -265,7 +270,7 @@ func (r *storyIntegrateRun) onto(head string) error {
 	if err != nil {
 		return err
 	}
-	if storyIntegrateOnto(r.a.Onto, short, full, head, sha, ref) {
+	if storyIntegrateOnto(r.a.Onto, short, r.onRef, head, sha, ref) {
 		return nil
 	}
 	if short == "" {

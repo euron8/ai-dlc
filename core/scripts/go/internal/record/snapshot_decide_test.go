@@ -465,10 +465,11 @@ func TestSnapshotReaders(t *testing.T) {
 }
 
 func TestSnapshotGateLines(t *testing.T) {
-	call, bad := snapshotParseArgs([]string{"--gate-passed", "gate-3", "n_1-a", "2026-01-02T03:04:05Z", "build.md"}, func() string { return "topic" })
+	call, bad := snapshotParseArgs([]string{"--gate-passed", "gate-3", "n_1-a", "2026-01-02T03:04:05Z", "build.md"})
 	if bad != nil {
 		t.Fatal(bad.Msg)
 	}
+	call.Ops = snapshotBranchOps(call.Ops, "topic")
 	want := []snapshotOp{
 		{Name: "set-in", A: "Pipeline Position", B: "current_step_file", C: "build.md"},
 		{Name: "set-in", A: "Pipeline Position", B: "last_gate_passed", C: "gate-3 (2026-01-02T03:04:05Z)"},
@@ -523,7 +524,6 @@ func TestSnapshotGateLines(t *testing.T) {
 }
 
 func TestSnapshotParseArgs(t *testing.T) {
-	branch := func() string { return "" }
 	for _, k := range []struct {
 		args []string
 		want []snapshotOp
@@ -562,7 +562,7 @@ func TestSnapshotParseArgs(t *testing.T) {
 		{args: nil, bad: "no op given"},
 		{args: []string{"--help", "nope"}, bad: "no op 'nope'"},
 	} {
-		call, bad := snapshotParseArgs(k.args, branch)
+		call, bad := snapshotParseArgs(k.args)
 		switch {
 		case k.bad == "" && bad != nil:
 			t.Errorf("%q: refused: %s", k.args, bad.Msg)
@@ -576,7 +576,7 @@ func TestSnapshotParseArgs(t *testing.T) {
 			t.Errorf("%q: refusal %q of %q, want %q of %q", k.args, bad.Msg, bad.Flag, k.bad, k.flag)
 		}
 	}
-	if call, _ := snapshotParseArgs([]string{"--snapshot", "x/s.md", "--open-item", "a", "--activity", "b"}, branch); call.Snapshot != "x/s.md" || !call.HasActivity {
+	if call, _ := snapshotParseArgs([]string{"--snapshot", "x/s.md", "--open-item", "a", "--activity", "b"}); call.Snapshot != "x/s.md" || !call.HasActivity {
 		t.Errorf("%+v", call)
 	}
 	// Every op the parser reads has usage lines, and --help lists it.
@@ -590,7 +590,7 @@ func TestSnapshotParseArgs(t *testing.T) {
 		if len(u) == 0 || !strings.Contains(help, "  "+n+" ") {
 			t.Errorf("%s: usage %v", n, u)
 		}
-		if call, bad := snapshotParseArgs([]string{"--help", strings.TrimPrefix(n, "--")}, branch); bad != nil || !reflect.DeepEqual(call.Help, u) {
+		if call, bad := snapshotParseArgs([]string{"--help", strings.TrimPrefix(n, "--")}); bad != nil || !reflect.DeepEqual(call.Help, u) {
 			t.Errorf("--help %s: %v", n, bad)
 		}
 	}

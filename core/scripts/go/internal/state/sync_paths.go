@@ -426,11 +426,21 @@ func (a *syncPathsApply) batch(w base.World, moves []syncPathsMove) (stay []base
 	if err != nil {
 		return nil, err
 	}
+	// Asked again for each batch: the batch before it wrote the index, and another process can have since the plan.
+	tracked, listed, err := syncPathsListed(w, true)
+	if err != nil {
+		return nil, err
+	}
 	var done []syncPathsMoved
 	for _, m := range moves {
 		entry, ok := index[m.Src]
 		if !ok {
 			return stay, fmt.Errorf("%s has no single entry in the index, so it was not moved", m.Src)
+		}
+		if tracked[m.Dest] || syncPathsListedAbove(listed, m.Dest) != "" {
+			stay = append(stay, base.Finding{Rule: syncPathsNotMoved, Path: base.ShownName(m.Src),
+				Text: "it was not moved: its destination " + base.ShownName(m.Dest) + ", or a file where a directory above it has to be, has come to be in the index, and is never overwritten; put that right and run again"})
+			continue
 		}
 		one, err := a.move(w, syncPathsMoved{syncPathsMove: m, Entry: entry})
 		var stays syncPathsStays
@@ -481,7 +491,7 @@ func (a *syncPathsApply) move(w base.World, m syncPathsMoved) (syncPathsMoved, e
 			}
 			return syncPathsStays{fmt.Errorf("it was not moved: %w", err)}
 		}
-		// The tracked paths were asked at the plan; what is on disk is asked again.
+		// The batch has looked at the index; what is on disk is asked again.
 		var err error
 		if m.CaseOnly, err = syncPathsFree(w, m.syncPathsMove, nil); err != nil {
 			return stays(err)
@@ -643,7 +653,16 @@ func (a *syncPathsApply) restore(w base.World, exiting bool) {
 		fmt.Fprintf(&b, "%s %s 0\t%s%s\x00", m.Entry.Mode, m.Entry.Blob, a.prefix, m.Src)
 		moves = append(moves, m.syncPathsMove)
 	}
-	up := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "update-index", "-z", "--index-info"}, Stdin: []byte(b.String())})
+	// Asked again: git wrote and other processes ran since. The entries carry the root's place in its work tree, and in a
+	// root whose repository is gone git would write the index of the one above it.
+	in := base.Git(w, w.Root, "rev-parse", "--is-inside-work-tree", "--show-prefix")
+	up := in
+	if prefix, ok := syncPathsPrefix(in.Stdout); in.Err == nil && in.Exit == 0 && (!ok || prefix != a.prefix) {
+		up.Exit = 1
+	}
+	if up.Err == nil && up.Exit == 0 {
+		up = w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "update-index", "-z", "--index-info"}, Stdin: []byte(b.String())})
+	}
 	after, err := syncPathsIndex(w, moves)
 	a.guarded(exiting, func() error {
 		done := map[string]bool{}

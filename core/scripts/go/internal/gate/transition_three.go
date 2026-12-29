@@ -144,6 +144,20 @@ func (t *transitionRun) arms(row transitionRow) {
 		t.armsFailed(o)
 		return
 	}
+	// Asked again: the rows ran the project's own commands, and the plan is about the commit they judged.
+	now, there, err := t.commit("HEAD")
+	if err == nil && !there {
+		err = errors.New("it names no commit")
+	}
+	if err != nil {
+		t.cannotRun("freeze", "mend what it names, then "+t.again(), "HEAD of %s cannot be asked after the gate's rows: %v", base.ShownName(t.tree), err)
+		return
+	}
+	if now != t.sha {
+		t.refuse("freeze", t.again()+", which judges the commit that is there now", "HEAD of %s moved from %s to %s while the gate's rows ran, so the plan would name a commit they did not judge; no plan is written, and gate 3 stays open until it is run again",
+			base.ShownName(t.tree), transitionShort(t.sha), transitionShort(now))
+		return
+	}
 	owed := strings.Join(o.LeadRows, " ")
 	if owed == "" {
 		owed = record.GatePlanNone

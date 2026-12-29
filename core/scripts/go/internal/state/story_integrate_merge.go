@@ -41,6 +41,11 @@ func (r *storyIntegrateRun) merges() error {
 		if under.Load() == nil {
 			return
 		}
+		// Asked again: merges and other processes ran since. In a tree that is gone git would answer for the one above it.
+		if top, exit, err := storyIntegrateGit(w, r.top, "rev-parse", "--show-toplevel"); err != nil || exit != 0 || top != r.top {
+			fmt.Fprintf(w.Stderr, "%s: the merge under way was not undone: %s is no longer the top of a git tree\n", StoryIntegrateVerb, base.ShownName(r.top))
+			return
+		}
 		if left, err := storyIntegrateUndo(w, r.top, &under); err != nil {
 			fmt.Fprintf(w.Stderr, "%s: the merge under way was not undone: %v\n", StoryIntegrateVerb, base.ShownName(err.Error()))
 		} else if left != nil {
@@ -63,11 +68,7 @@ func (r *storyIntegrateRun) merges() error {
 			r.note(StoryIntegrateAncestor + " " + b)
 			continue
 		}
-		head, err := r.commit("HEAD")
-		if err != nil {
-			return err
-		}
-		m, inWay, err := r.look(b, head, sha)
+		m, inWay, err := r.look(b, r.head, sha)
 		if err != nil {
 			return err
 		}
@@ -83,6 +84,9 @@ func (r *storyIntegrateRun) merges() error {
 		m.moved = moved
 		if left := storyIntegrateSettled(r.w, r.top, m.moved); left != nil { // something wrote to it since the last look
 			return fmt.Errorf("before the merge of %s, %w", b, left)
+		}
+		if err := r.still(); err != nil {
+			return fmt.Errorf("before the merge of %s, %w", b, err)
 		}
 		under.Store(&m)
 		// --commit: the repository's configuration may ask for merges that stop before the commit.
@@ -101,6 +105,9 @@ func (r *storyIntegrateRun) merges() error {
 			under.Store(nil)
 			moved = slices.Concat(moved, m.moves)
 			r.note(StoryIntegrateMerged + " " + b)
+			if r.head, err = r.commit("HEAD"); err != nil { // the merge moved it
+				return err
+			}
 			continue
 		}
 		// Without a refresh: git would note as unchanged a file that only the story's attributes make read as HEAD's.
@@ -149,6 +156,27 @@ func (r *storyIntegrateRun) merges() error {
 		return err
 	} else if now != r.base {
 		return fmt.Errorf("--base %s named %s before the merges and names another commit now; give the sprint's base as a commit", r.a.Base, r.base)
+	}
+	return nil
+}
+
+// still is an error when HEAD is no longer where the run left it. It is asked directly before each merge: another process
+// can have switched the branch or committed, and --onto was judged before the first merge.
+func (r *storyIntegrateRun) still() error {
+	ref, _, err := storyIntegrateAsk(r.w, r.top, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return err
+	}
+	head, err := r.commit("HEAD")
+	if err != nil {
+		return err
+	}
+	was, is := strings.TrimPrefix(r.onRef, "refs/heads/"), strings.TrimPrefix(ref, "refs/heads/")
+	if ref != r.onRef {
+		return fmt.Errorf("HEAD moved: it was %s and is %s; check out %s and run again", cmp.Or(was, "detached"), cmp.Or(is, "detached"), cmp.Or(was, r.head))
+	}
+	if head != r.head {
+		return fmt.Errorf("HEAD moved: %s was at %s and is at %s, which this run did not make; look at what was committed there, then run again", cmp.Or(was, "a detached HEAD"), r.head, head)
 	}
 	return nil
 }
@@ -299,10 +327,6 @@ func (r *storyIntegrateRun) strategy() error {
 	if len(r.a.Branches) == 0 {
 		return nil
 	}
-	full, _, err := storyIntegrateAsk(r.w, r.top, "symbolic-ref", "--quiet", "HEAD")
-	if err != nil {
-		return err
-	}
 	set, exit, err := storyIntegrateGit(r.w, r.top, "config", "-z", "--get-regexp", `^(pull\.twohead|branch\..*\.mergeoptions)$`)
 	if err != nil {
 		return err
@@ -310,7 +334,7 @@ func (r *storyIntegrateRun) strategy() error {
 	if exit != 0 && exit != 1 { // 1: nothing is set
 		return fmt.Errorf("git cannot read the repository's settings (exit %d)", exit)
 	}
-	if s := storyIntegrateStrategy(set, full); s != "" {
+	if s := storyIntegrateStrategy(set, r.onRef); s != "" {
 		return fmt.Errorf("the repository sets a merge strategy (%s); the names such a merge writes cannot be told before it, so it could not be undone", s)
 	}
 	return nil

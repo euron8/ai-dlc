@@ -309,11 +309,17 @@ func CloseAuditBackfill(w base.World, args []string) base.Result {
 			notes = append(notes, trunk+": the remote branch is being created, so there is no earlier tip and no range to judge")
 			continue
 		}
-		have := closeGit(w, "", "cat-file", "-e", r.Remote+"^{commit}")
+		// Not `cat-file -e`: its exit is the same for a commit that is not here and for a git that failed.
+		tip := r.Remote + "^{commit}"
+		have := w.Run(base.Cmd{Dir: w.Cwd, Argv: []string{"git", "cat-file", "--batch-check=%(objecttype)"}, Stdin: []byte(tip + "\n"), Unset: closeGitUnset})
 		if have.Err != nil {
 			return base.Refuse(w, "%s: git could not be started: %v", verb, have.Err)
 		}
-		if have.Exit != 0 {
+		said := strings.TrimSuffix(string(have.Stdout), "\n")
+		if have.Exit != 0 || said != "commit" && said != tip+" missing" {
+			return base.Refuse(w, "%s: git did not say whether the remote tip %s is in this repository, so the range was not judged: %s", verb, r.Remote[:9], closeTrunkFirstLine(string(have.Stderr)))
+		}
+		if said != "commit" {
 			notes = append(notes, trunk+": the remote tip "+r.Remote[:9]+" is not in this repository, so the range was not judged; fetch and push again")
 			continue
 		}

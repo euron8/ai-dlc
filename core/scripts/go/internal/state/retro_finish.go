@@ -44,6 +44,13 @@ func RetroFinish(w base.World, args []string) base.Result {
 		f.words = retroAbs(w, args[3])
 	}
 	err := f.run()
+	if err == nil {
+		err = f.stillOnMain()
+	}
+	head := "" // the commit that is pushed: what the hook runs can move HEAD, and its record is about this one
+	if err == nil {
+		head, err = retroGitLine(w, "rev-parse", "HEAD")
+	}
 	var said errRetroFinish
 	if errors.As(err, &said) {
 		return retroAnswer(1, said.outcome)
@@ -59,7 +66,7 @@ func RetroFinish(w base.World, args []string) base.Result {
 		return retroCannot(w, RetroFinishVerb, retroGitError([]string{"push"}, push))
 	}
 	if push.Exit != 0 {
-		return RetroPushDecide(w, "FINISH", fmt.Sprintf("Re-run `ai-dlc %s %s %s` once, with run_in_background: true; it commits nothing new and pushes the same HEAD.", RetroFinishVerb, f.n, f.pr))
+		return RetroPushDecide(w, "FINISH", head, fmt.Sprintf("Re-run `ai-dlc %s %s %s` once, with run_in_background: true; it commits nothing new and pushes the same HEAD.", RetroFinishVerb, f.n, f.pr))
 	}
 	fmt.Fprintf(w.Stdout, "FINISH: sprint %s closed and pushed\n", f.n)
 	return retroAnswer(0, "closed")
@@ -75,10 +82,23 @@ func (f *retroFinishing) refuse(outcome, format string, a ...any) error {
 	return errRetroFinish{outcome}
 }
 
+// stillOnMain refuses once the checkout has left main. It is asked directly before each commit and before the push: the
+// commit before it ran the project's hooks, and another process can switch the branch.
+func (f *retroFinishing) stillOnMain() error {
+	at, err := retroHeadBranch(f.w)
+	if err == nil && at != "main" {
+		err = f.refuse("not-on-main", "FINISH: HARD_BLOCK the checkout left main while finish ran; nothing was pushed. Check out main and re-run finish: it goes on where it stopped")
+	}
+	return err
+}
+
 // commit makes one commit of the named paths and of nothing else that is staged; none when they hold no change.
 func (f *retroFinishing) commit(subject, said string, paths ...string) error {
 	changed, err := retroStage(f.w, paths...)
 	if err != nil || len(changed) == 0 {
+		return err
+	}
+	if err := f.stillOnMain(); err != nil {
 		return err
 	}
 	if _, err := retroGit(f.w, append([]string{"--literal-pathspecs", "commit", "-q", "-m", subject, "--"}, changed...)...); err != nil {
@@ -90,6 +110,8 @@ func (f *retroFinishing) commit(subject, said string, paths ...string) error {
 
 func (f *retroFinishing) run() error {
 	w := f.w
+	// Asked once for the run, though the commits run the project's hooks: a hook that commits or switches the branch does
+	// not move the top. One that takes the git directory away or sets core.worktree is not guarded against.
 	if err := retroTopIsRoot(w); err != nil {
 		return err
 	}

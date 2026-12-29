@@ -78,12 +78,12 @@ func retroPushDecide(a record.PrepushAnswer, answered string) (outcome, why stri
 }
 
 // RetroPushDecide says what to do after a push of HEAD failed, from the hook's record and never from what the
-// push printed. It prints the decision under prefix. Values["outcome"] is one of the three words with Exit 1; a
-// decision that could not be recorded is Exit 2. The caller has asked base.OwnGitDir: this function reads the
-// project's own record whatever GIT_DIR names.
-func RetroPushDecide(w base.World, prefix, retry string) base.Result {
+// push printed. head is the commit that was pushed, "" for the one checked out now. It prints the decision under
+// prefix. Values["outcome"] is one of the three words with Exit 1; a decision that could not be recorded is Exit 2.
+// The caller has asked base.OwnGitDir: this function reads the project's own record whatever GIT_DIR names.
+func RetroPushDecide(w base.World, prefix, head, retry string) base.Result {
 	w = retroWorld(w)
-	a := record.PrepushStateFor(w, w.Root, "")
+	a := record.PrepushStateFor(w, w.Root, head)
 	seen, answered := "", ""
 	if a.State == record.PrepushRefusedOnce {
 		seen = filepath.Join(filepath.Dir(a.Record), "ai-dlc-retro-repush")
@@ -131,7 +131,8 @@ func RetroBlocked(w base.World, args []string) base.Result {
 	if _, err := base.OwnGitDir(w, w.Root); err != nil {
 		return retroPushPause(retroWorld(w), "PUSH", retroPushNoVerdict, "no verdict recorded for HEAD: "+err.Error())
 	}
-	r := RetroPushDecide(w, "PUSH", "Push once more: git push -u origin HEAD (foreground, timeout 600000, nothing chained); if it exits non-zero, run `ai-dlc "+RetroBlockedVerb+"` again.")
+	// The push was another command's: which commit it sent is not known here, so the one checked out is asked about.
+	r := RetroPushDecide(w, "PUSH", "", "Push once more: git push -u origin HEAD (foreground, timeout 600000, nothing chained); if it exits non-zero, run `ai-dlc "+RetroBlockedVerb+"` again.")
 	if r.Values["outcome"] == retroPushRefused {
 		r.Exit = 0
 	}
