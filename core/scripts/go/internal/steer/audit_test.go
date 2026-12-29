@@ -537,3 +537,25 @@ func TestHoldsTranscript(t *testing.T) {
 		t.Fatal("a directory with a transcript name that cannot be listed")
 	}
 }
+
+// A hook's refusal, with any tool's name, beside results that only look like one.
+func TestHookDenied(t *testing.T) {
+	for _, c := range []struct {
+		text  string
+		isErr bool
+		want  bool
+	}{
+		{"PreToolUse:Bash hook error: no", true, true},
+		{"PreToolUse:mcp__plugin_context-mode_context-mode__ctx_execute hook error: no", true, true},
+		{PauseDenyText + ": no", true, true},
+		{"PreToolUse:Bash hook error: no", false, false},
+		{"see PreToolUse:Bash hook error: no", true, false},
+		{"PreToolUse:Bash and more hook error: no", true, false},
+		{"PreToolUse: hook error: no", true, false},
+		{"exit status 1", true, false},
+	} {
+		if got := HookDenied(c.text, c.isErr); got != c.want {
+			t.Errorf("%q, error %v: got %v, want %v", c.text, c.isErr, got, c.want)
+		}
+	}
+}

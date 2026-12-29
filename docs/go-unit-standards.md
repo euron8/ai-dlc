@@ -169,7 +169,12 @@ tests, and is no catalogue of what a script still in use lets through.
    wait there for its own gate. Package update whole is `./internal/update/...`: `./internal/update`, run alone, leaves out the tests that the packages below it run.
    `internal/basetest/share` holds the table of which package runs which. A session and its hands together run one `go test`
    command, mutant or comparison program at a time.
-5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run.
+5. Nothing outside this repository's checkouts and the session's scratchpad is opened, listed, copied or run. One
+   exception: a session that the lead has assigned an analysis run of the pipeline's efficiency may open and list, read
+   only, the session transcript directory and the consumer checkout that it names as arguments of the extraction. It
+   runs no program and no git command in the consumer's tree, and writes nothing there. What it reads is not copied into
+   this repository, a commit, the backlog, the CHANGELOG or a test; a report carries figures, and quotes text only as
+   the runbook allows. A build, a hand of a build and a test have no such leave.
 6. Name a base as `origin/main` or a sha, never as a local branch called `main`. A builder never pushes, and
    moves its commit only when the lead says so, and never while the lead's push, or a matrix or reader of its own, runs on it.
    After a move the unit's own tests run again.

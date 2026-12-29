@@ -17,6 +17,7 @@ import (
 	// TestEveryPackageIsLinked fails when a directory under internal/ is missing from this list.
 	_ "ai-dlc/internal/checks"
 	_ "ai-dlc/internal/derive"
+	_ "ai-dlc/internal/extract"
 	_ "ai-dlc/internal/gate"
 	_ "ai-dlc/internal/hooks"
 	_ "ai-dlc/internal/prov"

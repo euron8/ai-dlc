@@ -1,0 +1,27 @@
+sprints.tsv
+sprint	bucket	from	to	end_read_from	stories	clock_h	h_per_story	h_per_story_without_waits	prompts	copied_h	after_last_call_h	across_end_h	handoff_h	elapsed_h	lead_model_h	lead_tool_h	agents_under_5_min_h	idle_under_5_min_h	operator_wait_h	long_wait_h	spawns	agent_h	lead_calls	local_calls	compactions	lead_usd	agent_usd	agent_usd_5m	agent_usd_1h	advisor_usd	stand_in_usd	unpriced
+12	pipeline	2030-01-01T23:59:59Z	2030-01-02T02:00:00Z	open	2	0.333	0.167	0.028	3	0.000	0.000	0.000	0.000	0.333	0.041	0.001	0.014	0.000	0.000	0.278	4	0.034	4	2	1	-	-	-	-	-	-	1
+12	other	2030-01-01T23:59:59Z	2030-01-02T02:00:00Z	open	-	-	-	-	-	-	-	-	-	0.300	0.012	0.000	0.010	0.000	0.278	0.000	1	0.009	1	0	0	10.00	10.00	10.00	10.00	0.00	20.00	0
+steps.tsv
+sprint	bucket	step	elapsed_h	lead_model_h	lead_tool_h	agents_under_5_min_h	idle_under_5_min_h	operator_wait_h	long_wait_h	spawns	agent_h	lead_calls	local_calls	compactions	lead_usd	agent_usd	agent_usd_5m	agent_usd_1h	advisor_usd	stand_in_usd	unpriced
+12	other	pre-step	0.300	0.012	0.000	0.010	0.000	0.278	0.000	1	0.009	1	0	0	10.00	10.00	10.00	10.00	0.00	20.00	0
+12	pipeline	gate-validation[architecture]	0.294	0.011	0.000	0.006	0.000	0.000	0.278	1	0.004	0	0	0	-	-	-	-	-	-	1
+12	pipeline	gate-validation[requirements]	0.006	0.006	0.001	0.000	0.000	0.000	0.000	0	0.000	1	0	0	20.00	0.00	0.00	0.00	0.00	20.00	0
+12	pipeline	pre-step	0.003	0.003	0.000	0.000	0.000	0.000	0.000	0	0.000	0	0	0	0.00	0.00	0.00	0.00	0.00	0.00	0
+12	pipeline	requirements	0.030	0.021	0.000	0.008	0.000	0.000	0.000	2	0.011	3	1	1	25.00	10.50	10.50	10.50	10.00	45.50	0
+12	pipeline	unknown	0.000	0.000	0.000	0.000	0.000	0.000	0.000	1	0.020	0	1	0	0.00	10.00	10.00	10.00	0.00	20.00	0
+roles.tsv
+sprint	bucket	step	role	spawns	agent_h	compactions	input	cache_write	cache_read	output	usd	usd_5m	usd_1h	advisor_usd	unpriced
+12	other	pre-step	helper	1	0.009	0	0	0	0	1000000	10.00	10.00	10.00	0.00	0
+12	pipeline	gate-validation[architecture]	critic	1	0.004	0	0	0	0	2000000	-	-	-	-	1
+12	pipeline	requirements	analyst	1	0.007	0	0	0	0	1000000	10.00	10.00	10.00	0.00	0
+12	pipeline	requirements	dev	1	0.004	0	0	0	0	1000000	0.50	0.50	0.50	0.00	0
+12	pipeline	unknown	scout	1	0.020	1	0	0	0	2000000	10.00	10.00	10.00	0.00	0
+checks.txt
+sprint 12: 1 gates closed in the transcripts (0 of them known from the gate metrics alone), 1 in the gate metrics, 1 opened and never closed: they agree
+step changes read from: the calls in the transcripts before 2030-01-02T00:00:11Z, the project's own record from then on
+sprint 12: 1 rows of the step record do not follow from the row before or do not name the step: rows are missing
+sprint 12: 4 dispatches in the spawn ledger, 3 with a transcript here, 1 outside the sprint's time as found; close date in the audit anchors: -
+the project holds no handoff log: a pause that a message of the operator's raised is not seen
+read 2 lead files and 5 agent files, records from 2029-12-30T00:00:20Z to 2030-01-02T02:00:00Z
+WRONG: no price for model "claude-new" (1 messages): add its row to price_decide.go; the dollars of every row it is in are withheld
