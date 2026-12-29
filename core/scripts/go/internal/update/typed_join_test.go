@@ -147,6 +147,7 @@ var typedJoin = map[string][]string{
 	"PullCutFrom NextStep":                                    {"a usage line"},
 	"PullMergeApproval NextStep":                              {"a usage line"},
 	"PullPRBody NextStep":                                     {"a usage line"},
+	"PullUncommitted pullFinishThat":                          {"TestAnUpdateIsNotCarriedAlong"},
 	"a declaration of ledger_sh_decide.go `git -C":            {"a pattern that reads a receipt", "a pattern that reads a receipt", "a pattern that reads a receipt", "a pattern that reads a receipt"},
 	"a declaration of pull_deliver_notes_decide.go `npx bmad": {"an installer that comes from the network"},
 	"answer NextStep":                                         {"TestAdoptIsFollowed"},

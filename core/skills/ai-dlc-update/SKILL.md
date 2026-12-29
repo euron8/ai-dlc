@@ -225,6 +225,8 @@ list is the contract:
   named paths of the record of the pull's own writes from the work tree and nothing else; it stamps nothing.
 - `scripts/ai-dlc/go/ai-dlc-update pull pr-body` — the rendered PR body.
 - `scripts/ai-dlc/go/ai-dlc-update pull cut-from <branch>` — prints the branch `<branch>` was cut from (step 1's reflog derivation), or nothing (exit 0 either way).
+- `scripts/ai-dlc/go/ai-dlc-update pull uncommitted` — whether an update stands in this checkout that no commit holds: `REFUSED uncommitted rc=1`,
+  or nothing (exit 0). The working-tree check of step 8 runs it.
 - `scripts/ai-dlc/go/ai-dlc-update pull merge-approval` — whether the operator pre-approved this update PR's merge:
   `MERGE-PREAPPROVED form=<standing|pull> source=<entry heading>` (exit 0) or `MERGE-NOT-PREAPPROVED <reason>` (exit 1).
   Exit 2 means the history exists and could not be read whole, which is not an approval. It writes nothing.
@@ -415,7 +417,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    never commits a path it did not write: it stages by explicit pathspec, so an
    uncommitted consumer edit is never swept into the self-update commit.
    On a skill branch, step 1's return runs the RETURN PROCEDURE, and that procedure's
-   clause (c) reads the working tree for dirty and on-disk paths first.
+   clause (c) reads the working tree for an uncommitted update and for dirty and on-disk paths first.
 
    The skill-branch test is one more of these, evaluated before either AUTO-PUSH bullet:
    `git symbolic-ref --short -q HEAD` matched against the skill-branch grammar, with no
@@ -1567,9 +1569,11 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      keeps both halves of a rename); a ref that does not exist is skipped, so nothing goes
      to stderr. It prints `DIRTY <path>` for a changed path that is tracked and dirty,
      staged or not, and `ON-DISK <path>` for one absent from HEAD yet present on disk, which
-     covers untracked AND ignored files:
+     covers untracked AND ignored files. Before them it prints `REFUSED uncommitted` for an update that no commit
+     holds yet, which the changed set does not show:
      ```
      ( cd "$(git rev-parse --show-toplevel)" || { echo "STOP cannot cd to the repository toplevel"; exit; }
+       scripts/ai-dlc/go/ai-dlc-update pull uncommitted || echo "STOP the move would take an uncommitted update along, or that could not be told"
        { git rev-parse -q --verify "refs/heads/<working>" >/dev/null && git diff -z --name-only --no-renames HEAD <working>
          git rev-parse -q --verify "refs/remotes/origin/<working>" >/dev/null && git diff -z --name-only --no-renames HEAD origin/<working>; } |
        sort -zu |
@@ -1580,7 +1584,15 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
        done )
      ```
      A STOP from the working-tree check names each printed path; the procedure itself never
-     stashes or forces. The remedy depends on the tag. `ON-DISK <path>`: move the file
+     stashes or forces. The remedy depends on the tag. `REFUSED uncommitted rc=1`: end the update with the commands the
+     error stream names. Or, when the operator gives it up: put it aside as item 3 at `NOTE pull-delivered-retry` in step 7
+     says, from its `git stash push -u` to its `rm -f`, tell the operator the stash's commit and that the project's own uncommitted files are in it too, and re-run the block.
+     The stash can take the program along, or its new version: when the error stream then says that the program is not there, or that no verb starts `pull uncommitted`,
+     and `git status --porcelain` prints nothing, the block's `STOP` line does not count. A file that the update added and the project ignores is not in the stash and stays on the disk: say so.
+     Bring the project's own files back only after the whole move, (e) included. Item 4 there lists what the stash holds. Show the operator `git diff <stash>^1 <stash> -- <path>`, and where all of it is
+     the project's, or an untracked file is, use the restore commands of item 4. Where the update changed the file too, or `git diff --name-only <stash>^1 HEAD -- <path>` prints it, or an untracked file's path is taken on the disk,
+     never restore it: make the project's edit again by
+     hand. `rc=2`, or a `STOP` alone in any other case: report it and stay. `ON-DISK <path>`: move the file
      aside, then re-run the block. `DIRTY <path>`: copy the file elsewhere, then run
      `git restore --staged --worktree -- <path>`, then re-run the block. When this procedure is done, make that change again in
      the file, uncommitted; where it cannot stand beside what the file then holds, leave the file. Name the path and the copy to the operator. Never commit on the

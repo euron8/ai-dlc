@@ -2,7 +2,7 @@ package update
 
 import "ai-dlc/internal/base"
 
-// The twelve steps of a pull. The project is the one the program runs in. <base> and <theirs> are the two commits
+// The steps of a pull, and what is asked about one. The project is the one the program runs in. <base> and <theirs> are the two commits
 // `pull resolve` prints; every later form takes <theirs> as that whole commit id.
 const (
 	PullResolveVerb       = "pull resolve"
@@ -17,6 +17,7 @@ const (
 	PullPRBodyVerb        = "pull pr-body"
 	PullCutFromVerb       = "pull cut-from"
 	PullMergeApprovalVerb = "pull merge-approval"
+	PullUncommittedVerb   = "pull uncommitted"
 )
 
 func init() {
@@ -36,6 +37,7 @@ func init() {
 		{PullPRBodyVerb, "", PullPRBody},
 		{PullCutFromVerb, "<branch>", PullCutFrom},
 		{PullMergeApprovalVerb, "", PullMergeApproval},
+		{PullUncommittedVerb, "", PullUncommitted},
 	} {
 		base.Register(base.Verb{Name: v.name, Usage: v.usage, Run: v.run})
 	}

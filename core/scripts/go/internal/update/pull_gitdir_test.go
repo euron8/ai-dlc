@@ -32,6 +32,7 @@ func TestPullForeignGitDir(t *testing.T) {
 		{PullPRBodyVerb, nil},
 		{PullCutFromVerb, []string{"work"}},
 		{PullMergeApprovalVerb, nil},
+		{PullUncommittedVerb, nil},
 		{ReplacedVerb, nil},
 		{ReplacedVerb, []string{"--dist", k.r.Dist.dir}},
 		{RereadVerb, []string{"--theirs", k.th, "--dist", k.r.Dist.dir}},
