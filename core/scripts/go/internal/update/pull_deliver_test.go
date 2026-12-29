@@ -1298,11 +1298,14 @@ func pullDeliverRows(t *testing.T, mine func() bool) {
 		must(t, err)
 		k.Snapshot.Rows = append(k.Snapshot.Rows, pullStatusRow{XY: "D ", Index: "-", Work: "-", Path: gone, Pair: "-"})
 		must(t, os.WriteFile(pullRunsFile(gitDir, "dirty-snapshot"), pullSnapshotFormat(k.Snapshot), 0o644))
-		// The one that still stands is asked about first; the answer that the line names lets it stay.
-		held, _ := g.refuses("stands", 1, "REFUSED deliver-not-whole rc=1")
-		_, ask, _ := strings.Cut(held, "to the question ")
+		// The one that still stands holds the delivery; the answer that an earlier engine was given lets it stay.
+		g.refuses("stands", 1, "REFUSED deliver-not-whole rc=1")
+		p, err := ProjOpen(g.w, g.w.Root)
+		must(t, err)
+		digest, err := KeyDigest(DistOpen(g.w, dist), g.ships, p, stays, applyDropFamily+"\tscripts/stays.sh")
+		must(t, err)
 		answers := record.HistoryAnswersPath(g.w)
-		put(t, "/", answers, answersEntry(answersWhen+applyAnswerHead, "- Question 1: "+pullTestDigest.FindString(ask), "Keep it"))
+		put(t, "/", answers, answersEntry(answersWhen+applyAnswerHead, "- Question 1: "+digest, "Keep it"))
 		defer os.Remove(answers)
 		if out, _ := g.ends("told", 0, opened); strings.Count(out, "NOTE deliver-not-removed 1 file(s) ") != 1 || !strings.Contains(out, ": "+gone+" (full list: ") {
 			t.Error(out)

@@ -159,11 +159,10 @@ func TestOverrideWaysAreFollowed(t *testing.T) {
 		k.types("not settled", c[0], 1)
 		put(t, k.w.Root, typedOverride, applyMergeHead(ClassifyRefs{Base: k.b}, "steps/a.md#One")+"\n## One\n\nalpha\nbeta\ngamma\ndelta, ours and more\n")
 		k.types("the stamp", c[0], 0)
-		asked := k.types("stamped, and the question is open", []string{PullApplyVerb, k.b, k.th}, 1)
-		_, digest, _ := strings.Cut(asked, "ASK conflict-hunk "+typedOverride+" ")
-		digest, _, _ = strings.Cut(digest, " ")
-		k.answer(digest, "both")
-		apply(k, "answered", 0)
+		apply(k, "stamped", 0)
+		if said := k.types("the finish", []string{PullFinishVerb, k.b, k.th}, 0); !strings.Contains(said, "DECIDE conflict-hunk "+typedOverride+" ") || strings.Contains(said, "ASK ") {
+			t.Error(said)
+		}
 	})
 	t.Run("a change the merge leaves out is shown", func(t *testing.T) {
 		basetest.Beside(t)

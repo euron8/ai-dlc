@@ -99,7 +99,7 @@ func TestApplyFlightSame(t *testing.T) {
 		if rep, err := ApplyFinish(k.w, k.first); err != nil || rep.Outcome != ApplyMismatch {
 			t.Errorf("%s: the finish is %s %v", c.name, rep.Outcome, err)
 		}
-		if rep, err := ApplyRun(k.w, k.first); err == nil || rep.Exit != 2 || len(rep.Asks) > 0 || !strings.Contains(err.Error(), c.says) {
+		if rep, err := ApplyRun(k.w, k.first); err == nil || rep.Exit != 2 || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s: before any question: %+v %v", c.name, rep, err)
 		}
 	}

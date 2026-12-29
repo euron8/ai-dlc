@@ -3,7 +3,6 @@ package update
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,38 +16,6 @@ const (
 	beforeAct  = "2030-01-02T02:20:00Z"
 	beforeNote = " (a call that proceeds on it came before this reply, at " + beforeAct + ")"
 )
-
-// The row of a typed reply says that the lead had acted on the decision before it, and still ends in the reply's verb,
-// by which a Keep and a Delete are told apart. The pull request's table shows the row whole.
-func TestApplyAnsweredAfterAnAct(t *testing.T) {
-	before := ""
-	basetest.Stub(t, record.DecVerifyVerb, func(w base.World, args []string) base.Result {
-		return base.Result{Exit: 1, Values: map[string]string{"outcome": record.DecAnswered, "reply": "Keep", "before": before}}
-	})
-	w, _ := basetest.World(t, basetest.Installed())
-	put(t, w.Root, strings.TrimPrefix(record.DecPendingPaths(w)[0], w.Root+"/"), answersOne+answersPull("Keep"))
-	ask := ApplyAsk{Family: "fam", Path: "kept", Digest: answersDigest}
-	for _, c := range []struct{ before, want string }{
-		{"", "operator reply to DP-7-1: Keep"},
-		{beforeAct, "operator reply to DP-7-1" + beforeNote + ": Keep"},
-	} {
-		before = c.before
-		by, err := applyAnsweredBy(w, ask, ApplyAnyAnswer)
-		if err != nil || by != c.want {
-			t.Errorf("an act at %q: %q, %v", c.before, by, err)
-		}
-		if d := applyAnsweredDecision(ask, by); d.Decider != "operator" || d.Verdict != "answered" || d.Evidence != c.want {
-			t.Errorf("an act at %q: the row is %+v", c.before, d)
-		} else if line, err := ApplyDecisionLine(d); err != nil {
-			t.Error(err)
-		} else if table, err := pullTable([]byte(ApplyDecisionHead+"\n"+strings.TrimSuffix(line, "\n")+"\n"), pullTableMax); err != nil || table != "| fam | `kept` | operator | answered | "+c.want+" |\n" {
-			t.Errorf("an act at %q: the pull request says %q, %v", c.before, table, err)
-		}
-		if kept, err := (&applyAnswers{w: w}).keeps(ask); err != nil || !kept {
-			t.Errorf("an act at %q: it is kept: %v, %v", c.before, kept, err)
-		}
-	}
-}
 
 // replyRelease commits the engine's own timed-decision.sh as a release's, in a clone that holds nothing else.
 func replyRelease(t *testing.T, w base.World, engine string) (dist string) {
@@ -88,10 +55,10 @@ PR_RUN="$4" DECISIONS_REL=d; echo head > "$4/decisions.tsv"; pr_answered fam kep
 	}
 }
 
-// Both update engines take the same typed replies from one recorded history, and one with a NUL or with a byte that is
+// The shell update engine takes a typed reply from the recorded history, and one with a NUL or with a byte that is
 // not UTF-8 releases nothing, under either locale. The shell engine is given what the project's timed-decision.sh reads
 // from the history, by that program's own functions; only the decision's times are left out.
-func TestApplyEnginesTakeTheSameReply(t *testing.T) {
+func TestApplyShellEngineTakesTheReply(t *testing.T) {
 	basetest.Beside(t)
 	engine := classifyReconcile(t)
 	if _, err := os.Stat(engine + "/apply.sh"); base.NothingThere(err) {
@@ -166,17 +133,6 @@ ra_recorded "$2/_bmad-output/operator-answers-history.md" "$3" "*" fam kept; ech
 		row{cut + count("Keep\n"+strings.Replace(cut, "\x00b", "", 1)+"\x00no", "- Bytes: 4\n"), ""})
 	for _, c := range rows {
 		put(t, w.Root, requests, c.history)
-		var own []string
-		for _, e := range record.DecHistParse([]byte(c.history), nil, false).Entries {
-			for _, l := range e.Lines {
-				if e.Heading == at && !l.Quoted && slices.Contains(e.Fields, "- Pending decision: DP-7-1") {
-					own = append(own, l.Text)
-				}
-			}
-		}
-		if verb, ok := applyTimedReply(strings.Join(own, "\n")); ok != (c.verb != "") || ok && verb != c.verb {
-			t.Errorf("Go, %q: %q, %v", c.history, verb, ok)
-		}
 		want := "1 \n"
 		if c.verb != "" {
 			want = "0 operator reply to DP-7-1: " + c.verb + "\n"

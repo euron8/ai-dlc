@@ -10,7 +10,6 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
-	"ai-dlc/internal/record"
 )
 
 var pullTestDigest = regexp.MustCompile(`[0-9a-f]{64}`)
@@ -62,19 +61,6 @@ func TestPullApplyStep(t *testing.T) {
 		put(t, k.w.Root, rel, text)
 		git(t, k.w, k.w.Root, "add", "-A")
 		git(t, k.w, k.w.Root, "commit", "-qm", "changed")
-	}
-	// answer records an answer to every question printed.
-	answer := func(out string) {
-		t.Helper()
-		var text strings.Builder
-		for _, l := range strings.Split(out, "\n") {
-			if strings.HasPrefix(l, "ASK ") {
-				text.WriteString(answersEntry(answersWhen+applyAnswerHead, "- Question 1: "+pullTestDigest.FindString(l), "Delete it"))
-			}
-		}
-		file := record.HistoryAnswersPath(k.w)
-		must(t, os.MkdirAll(filepath.Dir(file), 0o755))
-		must(t, os.WriteFile(file, []byte(k.read(file)+text.String()), 0o644))
 	}
 	check := func(name string, r base.Result, out, errOut string, exit int, last string, says ...string) {
 		t.Helper()
@@ -148,14 +134,13 @@ func TestPullApplyStep(t *testing.T) {
 	over("its writes committed, on another branch")
 	git(t, k.w, k.w.Root, "checkout", "-q", branch)
 	git(t, k.w, k.w.Root, "reset", "-q", "HEAD^")
-	// The session's decision is added to those of this pull, which stay.
+	// The decisions of this pull stay. A block of the report is the finish's to record.
 	const was = "judgment\tx\t-\tmodel\tdecided\tearlier\n"
 	rows = ApplyDecisionHead + "\n" + was
 	put(t, k.w.Root, KeyDecisionsRel, rows)
 	block := func() {
 		put(t, k.w.Root, ReportRel, k.read(at(ReportRel))+"\nFILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    confirmation_kind: judgment\n")
 	}
-	const judged = "judgment\t.claude/skills/ai-dlc/steps/plain.md\t-\tmodel\tdecided\tclassify block b1 (confirmation_kind: judgment)\n"
 	block()
 	// Again, off the branch: what the first one wrote was edited since.
 	git(t, k.w, k.w.Root, "checkout", "-q", "main")
@@ -165,7 +150,7 @@ func TestPullApplyStep(t *testing.T) {
 	put(t, k.w.Root, pullScripts+"one.sh", "one 2\n")
 	r, out, errOut = apply(pullCarriedFlag, b, th)
 	check("again", r, out, errOut, 0, "NEXT "+NextStep(PullFinishVerb, pullCarriedFlag, b, th)+"\n")
-	if got := k.read(at(KeyDecisionsRel)); pullUnseenOnly(got, ApplyDecisionHead+"\n"+was+judged) != "" {
+	if got := k.read(at(KeyDecisionsRel)); pullUnseenOnly(got, ApplyDecisionHead+"\n"+was) != "" {
 		t.Errorf("the decisions of this pull: %q", got)
 	}
 	// Another theirs while that one is not delivered.
@@ -224,34 +209,28 @@ func TestPullApplyStep(t *testing.T) {
 		}
 	}
 
-	// A question holds the pull before its branch, and its answer lets it go on.
+	// A file that the release drops and that the project changed stays, and so it does when git would not remove the engine's own bytes
+	// over the committed edit. The rows of an earlier release are dropped, whether they were answered or not.
 	reset()
 	commit(one, "one mine\n")
-	put(t, k.gitDir, "ai-dlc-pull/asks.tsv", "blend\told\t"+answersDigest+"\tMISSING\t"+b+"\nblend\topen\t"+strings.Repeat("b2", 32)+"\tMISSING\t"+b+"\nblend\tkept\t"+strings.Repeat("c3", 32)+"\tMISSING\t"+drops+"\n")
-	answer("ASK blend old " + answersDigest)
-	answer("ASK blend kept " + strings.Repeat("c3", 32))
+	put(t, k.gitDir, "ai-dlc-pull/asks.tsv", "blend\told\t"+answersDigest+"\tMISSING\t"+b+"\nblend\tkept\t"+strings.Repeat("c3", 32)+"\tMISSING\t"+drops+"\n")
+	kept, nextDrops := "DECIDE delete-consumer-modified "+one+" kept\n", "NEXT "+NextStep(PullFinishVerb, b, drops)+"\n"
 	r, out, errOut = apply(b, drops)
-	check("asked", r, out, errOut, 1, "PENDING apply asked\n", "ASK delete-consumer-modified core/scripts/one.sh ", "ASK blend open ")
-	untouched("asked")
-	if got := k.read(state("asks.tsv")); strings.Contains(got, answersDigest) || !strings.Contains(got, "\topen\t") || !strings.Contains(got, "\tkept\t") {
-		t.Errorf("the questions of an earlier theirs: %q", got)
+	check("the project's own stays", r, out, errOut, 0, nextDrops, kept)
+	if got := k.read(state("asks.tsv")); strings.Contains(got, answersDigest) || !strings.Contains(got, "\tkept\t") {
+		t.Errorf("the rows of an earlier theirs: %q", got)
 	}
-	answer(out)
-	// The engine's own bytes again, which git does not remove over the committed edit.
 	put(t, k.w.Root, one, "one 1\n")
 	r, out, errOut = apply(b, drops)
-	check("a deletion asked after the write", r, out, errOut, 1, "PENDING apply asked-after-write\n", "ASK delete-consumer-modified scripts/one.sh ", "NEXT ")
-	if k.read(at(fresh)) == "" || k.read(at(one)) != "one 1\n" || !strings.Contains(k.read(state("asks.tsv")), "delete-consumer-modified\tscripts/one.sh\t") {
-		t.Errorf("after the write: %q", k.read(state("asks.tsv")))
+	check("the engine's own bytes stay", r, out, errOut, 0, nextDrops, kept)
+	if k.read(at(fresh)) == "" || k.read(at(one)) != "one 1\n" || strings.Count(k.read(at(KeyDecisionsRel)), "delete-consumer-modified\t"+one+"\t") != 1 {
+		t.Errorf("after the write: %q", k.read(at(KeyDecisionsRel)))
 	}
-	answer(out)
-	r, out, errOut = apply(b, drops)
-	check("and answered", r, out, errOut, 0, "\n", "NEXT ")
 	if on := strings.Fields(git(t, k.w, k.w.Root, "for-each-ref", "--format=%(refname:short)", "refs/heads/ai-dlc-update")); len(on) != 1 {
 		t.Errorf("a second try on the branch of the pull cut another: %q", on)
 	}
 
-	// A HARD row holds it too, and the files that its remedy writes are the pull's.
+	// A HARD row holds the pull before its branch, and the files that its remedy writes are the pull's.
 	reset()
 	commit(both, mine)
 	r, out, errOut = apply(b, th)
@@ -271,7 +250,7 @@ func TestPullApplyStep(t *testing.T) {
 	r, out, errOut = apply(b, th)
 	k.w = w
 	check("a write that fails", r, out, errOut, 2, "REFUSED apply rc=2\n")
-	if got := k.read(at(KeyDecisionsRel)); pullUnseenOnly(got, ApplyDecisionHead+"\n"+judged) != "" {
+	if got := k.read(at(KeyDecisionsRel)); pullUnseenOnly(got, ApplyDecisionHead+"\n") != "" {
 		t.Errorf("the decisions of a write that fails: %q", got)
 	}
 	if !strings.Contains(errOut, "Files of the project were changed") || !strings.Contains(k.read(state("pull-writes")), "\n"+pullScripts+"one.sh\t") {
@@ -418,15 +397,15 @@ func TestPullApplyStoppedAfterAWrite(t *testing.T) {
 // A judgment that cannot be a line of the decisions is found before any question of the report is kept.
 func TestPullClassifyRefusesAJudgment(t *testing.T) {
 	basetest.Beside(t)
-	_, p := openProj(t)
-	put(t, p.Root(), ReportRel, "FILE: core/a\n- id: a1\nbucket: conflict\nFILE: core/b\n- id: b1\tx\nconfirmation_kind: judgment\n")
-	made, err := pullClassifyLedger(p, nil, strings.Repeat("a", 40))
+	w, p, d, head := keyWorld(t)
+	put(t, p.Root(), ReportRel, "FILE: core/a\n- id: a1\nbucket: conflict\naction: blend\nFILE: core/b\n- id: b1\tx\nconfirmation_kind: judgment\n")
+	made, err := pullClassifyTaken(&pullRun{W: w, Proj: p, GitDir: p.Root() + "/.git"}, d, head)
 	rows, lerr := KeyLedgerRead(p)
-	if err == nil || made != nil || lerr != nil || len(rows) != 0 || !strings.Contains(err.Error(), ReportRel+": the block ") {
+	if err == nil || lerr != nil || len(rows) != 0 || !strings.Contains(err.Error(), ReportRel+": the block ") {
 		t.Errorf("%v %v %v %v", made, err, rows, lerr)
 	}
 	blocks, err := pullBlocks([]byte("FILE: core/b\r\n- id: b1\r\nconfirmation_kind: judgment\r\n"))
-	if err != nil || len(blocks) != 1 || blocks[0] != (pullBlock{pullJudgment, "core/b", "b1"}) {
+	if err != nil || len(blocks) != 1 || blocks[0] != (pullBlock{Kind: pullJudgment, File: "core/b", ID: "b1"}) {
 		t.Errorf("line ends of another system: %q %v", blocks, err)
 	}
 }

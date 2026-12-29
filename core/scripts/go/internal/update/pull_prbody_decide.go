@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"ai-dlc/internal/record"
 )
 
 // The body of the update's pull request. Every size is in bytes.
@@ -61,8 +59,27 @@ func pullCell(s string) string {
 	return s + "…"
 }
 
+// pullRank is the place of a decision in the pull request: what was chosen, or is owed, then the files that stay, then the findings
+// that no approval had seen, then what the update did by rule. A row of the session's own is a choice, whatever its kind.
+func pullRank(d ApplyDecision) int {
+	if d.Decider != "script" {
+		return 0
+	}
+	switch d.Kind {
+	case "pristine-delete", "setup-site-merge", "override-drift", applyDerivePlaceholder:
+		return 3
+	case "unseen-row":
+		return 2
+	}
+	if d.Verdict == applyKeptWord {
+		return 1
+	}
+	return 0
+}
+
 // pullTable is the decisions table's rows within budget bytes, each decision once, and one line that counts
-// the rest. A file whose first line is not the header, or with a line that is no decision, is an error.
+// the rest. The rows stand by pullRank, so that a decision with a choice in it is not the one left out. A file whose first line is
+// not the header, or with a line that is no decision, is an error.
 func pullTable(text []byte, budget int) (string, error) {
 	if len(text) == 0 {
 		return "", nil
@@ -71,17 +88,22 @@ func pullTable(text []byte, budget int) (string, error) {
 	if lines[0] != ApplyDecisionHead {
 		return "", fmt.Errorf("line 1 is not the header")
 	}
-	var b strings.Builder
+	var ranked [4][]string
 	seen := map[string]bool{}
-	used, left, over := 0, 0, false
 	for i, l := range lines[1:] {
 		if l == "" || seen[l] {
 			continue
 		}
 		seen[l] = true
-		if _, ok := ApplyDecisionParse(l); !ok {
+		d, ok := ApplyDecisionParse(l)
+		if !ok {
 			return "", fmt.Errorf("line %d is not a decision", i+2)
 		}
+		ranked[pullRank(d)] = append(ranked[pullRank(d)], l)
+	}
+	var b strings.Builder
+	used, left, over := 0, 0, false
+	for _, l := range slices.Concat(ranked[:]...) {
 		f := strings.Split(strings.ReplaceAll(l, "|", `\|`), "\t")
 		row := fmt.Sprintf("| %s | `%s` | %s | %s | %s |", pullCell(f[0]), pullCell(f[1]), pullCell(f[3]), pullCell(f[4]), pullCell(f[5]))
 		if over || used+len(row)+1 > budget {
@@ -213,8 +235,7 @@ func pullBodyRender(in pullBodyIn) ([]byte, error) {
 		return nil, fmt.Errorf("%s: %w", KeyDecisionsRel, err)
 	}
 	var h strings.Builder
-	fmt.Fprintf(&h, "### Decisions this pull took without asking\n\nEach row is a MODEL or SCRIPT decision; merging this PR approves them. Operator answers are recorded in `%s`.\n\n",
-		record.OutputName+"/"+record.HistoryAnswersName)
+	h.WriteString("### Decisions this pull took without asking\n\nEach row is a decision of the MODEL or of a SCRIPT. The update took the recommended option at once; a row says how to see or take the other one. Merging this PR approves them.\n\n")
 	if table == "" {
 		h.WriteString("none\n")
 	} else {

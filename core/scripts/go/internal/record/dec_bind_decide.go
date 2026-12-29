@@ -102,16 +102,6 @@ func decBind(kind string, targets []string, literal bool, id string, entries []D
 			return decBound{Lits: []string{"ROUTE " + all}}
 		}
 		return usage("ROUTE takes retro|next and S<N>")
-	case kind == "PULL" && n == 2:
-		switch targets[0] {
-		case "Keep", "Delete", "Theirs", "Ours", "Blend":
-		default:
-			return usage("PULL takes Keep, Delete, Theirs, Ours or Blend")
-		}
-		if !decHex(targets[1]) {
-			return usage("PULL takes a 64-hex digest")
-		}
-		return decBound{Lits: []string{"PULL " + all}}
 	case kind == "MERGE" && n == 2:
 		if !decHex(targets[1]) || len(targets[1]) != 40 {
 			return usage("MERGE takes a 40-hex head sha")

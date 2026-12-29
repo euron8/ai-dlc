@@ -236,11 +236,9 @@ func TestFinishHoldsForADeletion(t *testing.T) {
 		put(t, k.w.Root, pullScripts+"one.sh", "one mine "+end+"\n")
 		k.commit()
 		pair := []string{k.th, k.drops}
-		out := k.step("asked", pullApply, 1, false, pair, []string{"ASK delete-consumer-modified "}, nil)
-		_, ask, _ := strings.Cut(out, "ASK delete-consumer-modified ")
-		digest := pullTestDigest.FindString(ask)
+		k.step("the apply", pullApply, 0, false, pair, nil, []string{"ASK "})
+		digest := k.digestOf(pullScripts + "one.sh")
 		k.answer(digest, "Delete it")
-		k.step("answered", pullApply, 0, false, pair, nil, nil)
 		k.step("still there", pullFinish, 1, false, pair, []string{"finish-deletion-owed"}, nil)
 		switch end {
 		case "rm":
@@ -288,10 +286,8 @@ func TestFinishHoldsForAnOldCopy(t *testing.T) {
 	put(t, k.w.Root, ships, "fx\n")
 	put(t, k.w.Root, old, "fx mine\n")
 	k.commit()
-	out := k.step("asked", pullApply, 1, false, pair, []string{"ASK delete-consumer-modified "}, nil)
-	_, ask, _ := strings.Cut(out, "ASK delete-consumer-modified ")
-	k.answer(pullTestDigest.FindString(ask), "Delete it")
-	k.step("answered", pullApply, 0, false, pair, nil, nil)
+	k.step("the apply", pullApply, 0, false, pair, nil, []string{"ASK "})
+	k.answer(k.digestOf(old), "Delete it")
 	k.step("the old copy stands", pullFinish, 1, false, pair, []string{"finish-deletion-owed " + old + " "}, []string{ships})
 	must(t, os.Remove(filepath.Join(k.w.Root, old)))
 	// A question of the pull's ledger that names the file by its place in core alone.
@@ -347,7 +343,7 @@ func TestFinishHoldsForADroppedHook(t *testing.T) {
 	must(t, err)
 	k.at(k.now, pair[0])
 	must(t, os.Remove(k.one))
-	k.asked(pair, ".githooks/zz", "ASK delete-consumer-modified ", nil)
+	k.asked(pair, ".githooks/zz", applyDropFamily, nil)
 	k.step("it stands", pullFinish, 1, false, pair, []string{"finish-deletion-owed .githooks/zz "}, nil)
 }
 
@@ -357,7 +353,7 @@ func TestFinishHoldsForAFileNoReleaseShipped(t *testing.T) {
 	k.at(k.now, k.th)
 	const old = ".claude/fixtures/zz/run.sh"
 	pair := []string{k.th, k.drops}
-	digest := k.asked(pair, old, "ASK orphaned-unknown ", nil)
+	digest := k.asked(pair, old, applyUnknownFamily, nil)
 	k.step("it stands", pullFinish, 1, false, pair, []string{"finish-deletion-owed " + old + " "}, []string{"tests/fixtures"})
 	k.answer(digest, "Keep it")
 	k.step("it is kept after all", pullFinish, 0, false, pair, nil, nil)
@@ -372,7 +368,7 @@ func TestFinishPrintsTheCarriedFlag(t *testing.T) {
 	k := newNewerKit(t)
 	k.at(k.now, k.th)
 	pair := []string{k.th, k.drops}
-	k.asked(pair, pullScripts+"one.sh", "ASK delete-consumer-modified ", []string{pullCarriedFlag})
+	k.asked(pair, pullScripts+"one.sh", applyDropFamily, []string{pullCarriedFlag})
 	with := append([]string{pullCarriedFlag}, pair...)
 	out := k.step("held", pullFinish, 1, false, with, nil, nil)
 	_, at, _ := strings.Cut(out, "with its remedy, is in ")
@@ -388,18 +384,34 @@ func TestFinishPrintsTheCarriedFlag(t *testing.T) {
 	k.step("once more", pullFinish, 0, false, []string{pullCarriedFlag, k.drops, k.drops}, nil, []string{"was not moved"})
 }
 
-// asked is a pull whose question of the project's own copy at rel is answered with Delete, and applied.
-func (k *newerKit) asked(pair []string, rel, ask string, flags []string) string {
+// asked is a pull that keeps the project's own copy at rel, for which an earlier engine's question was then answered with Delete.
+func (k *newerKit) asked(pair []string, rel, family string, flags []string) string {
 	k.t.Helper()
 	put(k.t, k.w.Root, rel, "mine\n")
 	k.commit()
-	args := append(flags, pair...)
-	out := k.step("asked", pullApply, 1, false, args, []string{ask}, nil)
-	_, rest, _ := strings.Cut(out, ask)
-	digest := pullTestDigest.FindString(rest)
+	k.step("the apply", pullApply, 0, false, append(flags, pair...), []string{"DECIDE " + family + " " + rel + " kept"}, []string{"ASK "})
+	digest := k.digestOf(rel)
 	k.answer(digest, "Delete it")
-	k.step("answered", pullApply, 0, false, args, nil, nil)
 	return digest
+}
+
+// digestOf is what an earlier engine's question about the file at rel quoted, by the row of the pull's report.
+func (k *newerKit) digestOf(rel string) string {
+	k.t.Helper()
+	region, ok := ReportRegionOf([]byte(k.read(filepath.Join(k.w.Root, ReportRel))))
+	_, theirs, told := ReportPairOf(region)
+	if !ok || !told {
+		k.t.Fatalf("no region: %q", region)
+	}
+	asks, err := KeyRegionAsks(k.r.Dist, theirs, k.r.Proj, []byte(region))
+	must(k.t, err)
+	for _, a := range asks {
+		if a.ask().place() == rel {
+			return a.Digest
+		}
+	}
+	k.t.Fatalf("no row of %s: %+v", rel, asks)
+	return ""
 }
 
 // An apply with nothing to write leaves its mark all the same, so the finish of an empty update stamps.
@@ -440,7 +452,7 @@ func TestFinishDeletesNoNewWork(t *testing.T) {
 	k := newNewerKit(t)
 	k.at(k.now, k.th)
 	pair := []string{k.th, k.drops}
-	digest := k.asked(pair, pullScripts+"one.sh", "ASK delete-consumer-modified ", nil)
+	digest := k.asked(pair, pullScripts+"one.sh", applyDropFamily, nil)
 	row := func(name string, deletes bool) {
 		t.Helper()
 		out := k.step(name, pullFinish, 1, false, pair, []string{"finish-deletion-owed "}, nil)
@@ -642,7 +654,7 @@ func (k *newerKit) hosted() {
 // owedKept is a pull whose question of the project's own one.sh was answered with Delete, and applied. It says the question's digest.
 var owedKept = settled(func(k *newerKit) (remote, said string) {
 	k.at(k.now, k.th)
-	return "", k.asked([]string{k.th, k.drops}, pullScripts+"one.sh", "ASK delete-consumer-modified ", nil)
+	return "", k.asked([]string{k.th, k.drops}, pullScripts+"one.sh", applyDropFamily, nil)
 })
 
 // unpushedKept is an update that was applied, finished and committed, and whose push the project's hook refused. The hook is gone.
@@ -982,175 +994,12 @@ func refusalRows(t *testing.T, mine func() bool) {
 	}
 }
 
-// A `Delete` that the operator typed to a timed question goes the way of one given at once, also when the question stands in the
-// pull's own list alone, which leaves the leading core/ out of the file's name.
-func TestTimedDeleteOfTheListIsFollowed(t *testing.T) {
-	basetest.Stub(t, record.DecVerifyVerb, func(base.World, []string) base.Result {
-		return base.Result{Exit: 1, Values: map[string]string{"outcome": record.DecAnswered, "reply": "Delete", "line": "x"}}
-	})
-	const rel = pullScripts + "one.sh"
-	for _, way := range []string{"deleted", "kept"} {
-		k := newNewerKit(t)
-		k.at(k.now, k.th)
-		git(t, k.w, k.w.Root, "rm", "-q", "--cached", "--", rel)
-		git(t, k.w, k.w.Root, "commit", "-qm", "in no commit")
-		pair := []string{k.th, k.drops}
-		finish := append([]string{PullFinishVerb}, pair...)
-		k.types("the apply", append([]string{PullApplyVerb}, pair...), 1)
-		git(t, k.w, k.w.Root, "add", "--", rel)
-		git(t, k.w, k.w.Root, "commit", "-qm", "committed", "--", rel)
-		_, ask, _ := strings.Cut(k.types("it asks", finish, 1), "ASK delete-consumer-modified ")
-		pending := record.DecPendingPaths(k.w)[0]
-		must(t, os.MkdirAll(filepath.Dir(pending), 0o755))
-		put(t, "/", pending, answersOne+"ask PULL Keep "+pullTestDigest.FindString(ask)+" end\n")
-		text := k.rows(k.types("answered", finish, 1))
-		if strings.Count(text, "`rm -- "+rel+"`") != 2 || !strings.Contains(text, "\tfinish-deletion-owed\t") {
-			t.Fatalf("%s: %s", way, text)
-		}
-		if way == "deleted" {
-			k.line("the rows", text, "rm -- "+pullScripts+"one.sh", pullScripts+"one.sh")
-		} else {
-			for _, digest := range slices.Compact(pullTestDigest.FindAllString(text, -1)) {
-				k.answer(digest, "Keep it")
-			}
-		}
-		back := append([]string{"pull finish"}, pair...)
-		k.types("again", k.printed("the rows", text, back, back)[0], 0)
-		k.delivers("then", pair)
-	}
-}
-
 const oldPlace = ".claude/fixtures/zz/run.sh"
 
-// oldAskedKept is a project with a file of its own at a place that core has left, and an apply that asks about it. It says the question.
-var oldAskedKept = settled(func(k *newerKit) (remote, said string) {
-	k.at(k.now, k.th)
-	put(k.t, k.w.Root, oldPlace, "mine\n")
-	must(k.t, os.Remove(k.one))
-	k.commit()
-	_, ask, _ := strings.Cut(k.types("it asks", []string{PullApplyVerb, k.th, k.drops}, 1), "ASK orphaned-unknown ")
-	return "", ask
-})
-
-// A timed `Delete` about a file at an old place is judged by the file there, not by core's place of today.
-func TestTimedDeleteAtAnOldPlaceIsFollowed(t *testing.T) {
-	outcome := ""
-	basetest.Stub(t, record.DecVerifyVerb, func(base.World, []string) base.Result {
-		if outcome == record.DecReleased {
-			return base.Result{Values: map[string]string{"outcome": outcome, "line": "x"}}
-		}
-		return base.Result{Exit: 1, Values: map[string]string{"outcome": outcome, "reply": "Delete", "line": "x"}}
-	})
-	timed := func(k *newerKit, ask string) {
-		pending := record.DecPendingPaths(k.w)[0]
-		must(t, os.MkdirAll(filepath.Dir(pending), 0o755))
-		digest := pullTestDigest.FindString(ask)
-		put(t, "/", pending, k.read(pending)+strings.Replace(answersOne, "## one", "## "+digest[:8], 1)+"ask PULL Delete "+digest+" end\n\n")
-	}
-	for _, outcome = range []string{record.DecAnswered, record.DecReleased} {
-		k, _, ask := oldAskedKept.kit(t)
-		const old = oldPlace
-		at := filepath.Join(k.w.Root, old)
-		pair := []string{k.th, k.drops}
-		apply := append([]string{PullApplyVerb}, pair...)
-		timed(k, ask)
-		put(t, k.w.Root, old, "mine\nnew work\n")
-		if all := k.types("edited since", apply, 1); !strings.Contains(all, "ASK orphaned-unknown ") {
-			t.Errorf("%s: %s", outcome, all)
-		} else if !strings.Contains(all, "NOTE ask-delete-not-taken core/fixtures/zz/run.sh the timed decision DP-7-1 ") {
-			t.Errorf("%s: not said: %s", outcome, all)
-		}
-		put(t, k.w.Root, old, "mine\n")
-		if all := k.types("answered", apply, 0); strings.Contains(all, "ask-delete-not-taken") {
-			t.Errorf("%s: it is taken: %s", outcome, all)
-		}
-		text := k.rows(k.types("it stands", append([]string{PullFinishVerb}, pair...), 1))
-		if !strings.Contains(text, "\tfinish-deletion-owed\t"+old+"\t") || !strings.Contains(text, "`rm -- "+old+"`") {
-			t.Fatalf("%s: %s", outcome, text)
-		}
-		must(t, os.Remove(at))
-		k.types("again", k.printed("the row", text, append([]string{"pull finish"}, pair...))[0], 0)
-		k.delivers("then", pair)
-	}
-
-	for _, outcome = range []string{record.DecAnswered, record.DecReleased} {
-		// The pull's own list alone, which names an old copy by its place in the project.
-		k := newNewerKit(t)
-		k.at(k.now, k.drops)
-		const old = ".claude/fixtures/zz/run.sh"
-		must(t, os.Remove(k.one))
-		put(t, k.w.Root, old, "mine\n")
-		k.commit()
-		digest := strings.Repeat("e", 64)
-		_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: old, Digest: digest, State: git(t, k.w, k.w.Root, "rev-parse", "HEAD:"+old), Theirs: k.drops})
-		must(t, err)
-		finish := []string{PullFinishVerb, k.drops, k.drops}
-		if all := k.types("the list asks", finish, 1); !strings.Contains(all, "ASK delete-consumer-modified "+old+" "+digest) {
-			t.Errorf("%s: %s", outcome, all)
-		}
-		timed(k, digest)
-		if text := k.rows(k.types("the list is answered", finish, 1)); !strings.Contains(text, "`rm -- "+old+"`") {
-			t.Errorf("%s: %s", outcome, text)
-		}
-		must(t, os.Remove(filepath.Join(k.w.Root, old)))
-		k.types("and it is gone", finish, 0)
-
-		// The report's question, whose row is gone from it because the file is.
-		k, _, ask := oldAskedKept.kit(t)
-		apply := []string{PullApplyVerb, k.th, k.drops}
-		timed(k, ask)
-		must(t, os.Remove(filepath.Join(k.w.Root, old)))
-		k.types("deleted before the apply", apply, 0)
-	}
-
-	// A list that pull.sh began names the old copy by its place in core: a timed Delete is asked again, and an answer given at
-	// once ends it. The file stays, and the user deletes it.
-	for _, outcome = range []string{record.DecAnswered, record.DecReleased} {
-		k := newNewerKit(t)
-		k.at(k.now, k.drops)
-		must(t, os.Remove(k.one))
-		put(t, k.w.Root, ".claude/fixtures/zz/run.sh", "mine\n")
-		k.commit()
-		digest := strings.Repeat("f", 64)
-		_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: "fixtures/zz/run.sh", Digest: digest, State: "MISSING", Theirs: k.drops})
-		must(t, err)
-		timed(k, digest)
-		finish := []string{PullFinishVerb, k.drops, k.drops}
-		if all := k.types("the shell's list", finish, 1); !strings.Contains(all, "ASK delete-consumer-modified fixtures/zz/run.sh "+digest) || !strings.Contains(all, "NOTE ask-delete-not-taken fixtures/zz/run.sh ") {
-			t.Errorf("%s: %s", outcome, all)
-		}
-		k.answer(digest, "Delete it")
-		k.types("answered at once", finish, 0)
-		if k.read(filepath.Join(k.w.Root, ".claude/fixtures/zz/run.sh")) != "mine\n" {
-			t.Errorf("%s: the file was touched", outcome)
-		}
-	}
-
-	// An apply to the next release drops the questions of an earlier one that have an answer, and no other.
-	for _, outcome = range []string{record.DecAnswered, record.DecReleased} {
-		k := newNewerKit(t)
-		k.at(k.now, k.th)
-		const old = ".claude/fixtures/zz/run.sh"
-		must(t, os.Remove(k.one))
-		put(t, k.w.Root, old, "mine\n")
-		k.commit()
-		must(t, os.Remove(filepath.Join(k.w.Root, old))) // gone, and an earlier commit can give it back
-		k.commit()
-		answered, open := strings.Repeat("c", 64), strings.Repeat("d", 64)
-		for _, digest := range []string{answered, open} {
-			_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: old, Digest: digest, State: "MISSING", Theirs: k.th})
-			must(t, err)
-		}
-		timed(k, answered)
-		k.types("the next release", []string{PullApplyVerb, k.th, k.drops}, 1)
-		rows, err := KeyLedgerRead(k.r.Proj)
-		must(t, err)
-		if len(rows) != 1 || rows[0].Digest != open {
-			t.Errorf("%s: the list holds %+v", outcome, rows)
-		}
-	}
-
-	// Of a file that the release moved, the old copy holds the work that a deletion would lose.
+// Of a file that the release moved, the old copy holds the work that a deletion would lose. An earlier engine's update was answered
+// with Delete: the row says to move the file out, and the delivery holds until it is away.
+func TestAnswerOfAnEarlierEngineIsFollowed(t *testing.T) {
+	basetest.Beside(t)
 	k := newNewerKit(t)
 	dir := k.r.Dist.dir
 	add := func(name string) string {
@@ -1168,18 +1017,11 @@ func TestTimedDeleteAtAnOldPlaceIsFollowed(t *testing.T) {
 	put(t, k.w.Root, "tests/fixtures/fx/run.sh", "fx\n")
 	put(t, k.w.Root, old, "fx mine\n")
 	k.commit()
-	apply := append([]string{PullApplyVerb}, pair...)
-	_, ask, _ := strings.Cut(k.types("it asks", apply, 1), "ASK delete-consumer-modified ")
-	timed(k, ask)
-	put(t, k.w.Root, old, "fx mine\nnew work\n")
-	if all := k.types("the old copy is edited", apply, 1); !strings.Contains(all, "ASK delete-consumer-modified ") {
-		t.Error(all)
-	}
-	// It ends in that state: by a Delete given at once, after which the work is moved out, and by Keep.
-	digest := pullTestDigest.FindString(ask)
 	finish := append([]string{PullFinishVerb}, pair...)
+	k.types("the apply", append([]string{PullApplyVerb}, pair...), 0)
+	digest := k.digestOf(old)
 	k.answer(digest, "Delete it")
-	k.types("deleted at once", apply, 0)
+	put(t, k.w.Root, old, "fx mine\nnew work\n")
 	text := k.rows(k.types("it holds work", finish, 1))
 	if !strings.Contains(text, "\tfinish-deletion-owed\t"+old+"\t") || strings.Contains(text, "`rm ") || strings.Contains(text, "finish-classify-unmerged") {
 		t.Error(text)
@@ -1226,7 +1068,6 @@ func TestAListOfTheShellNamesNoOtherFile(t *testing.T) {
 		_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: applyDropFamily, Path: "fixtures/zz/run.sh", Digest: digest, State: blob, Theirs: k.drops})
 		must(t, err)
 		finish := []string{PullFinishVerb, k.drops, k.drops}
-		k.types(state+": it asks", finish, 1)
 		k.answer(digest, "Delete it")
 		if state != "not there" {
 			text := k.rows(k.types(state+": it stands", finish, 1))

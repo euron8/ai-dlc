@@ -250,7 +250,7 @@ func pullOverrideSay(lines []pullOverrideLine, in pullOverrideNotesIn) pullOverr
 	return out
 }
 
-// pullAskedNotes: one note for each file this pull asked the operator about that was changed when the pull began and
+// pullAskedNotes: one note for each file this pull decided about that was changed when the pull began and
 // of which the commit takes nothing. same is pullMerge's Same; noted are the overrides a note names already.
 func pullAskedNotes(asks []KeyLedgerRow, same, noted map[string]bool) []string {
 	var out []string
@@ -266,7 +266,7 @@ func pullAskedNotes(asks []KeyLedgerRow, same, noted map[string]bool) []string {
 			continue
 		}
 		said[p] = true
-		out = append(out, "NOTE deliver-asked-uncommitted "+base.ShownName(p)+" was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict you answered included; review it (`git --literal-pathspecs diff -- "+nextQuote(p)+"`) and commit what belongs in the update")
+		out = append(out, "NOTE deliver-asked-uncommitted "+base.ShownName(p)+" was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict included; review it (`git --literal-pathspecs diff -- "+nextQuote(p)+"`) and commit what belongs in the update")
 	}
 	return out
 }

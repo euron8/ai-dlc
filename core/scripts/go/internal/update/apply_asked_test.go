@@ -2,11 +2,11 @@ package update
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"ai-dlc/internal/basetest"
-	"ai-dlc/internal/record"
 )
 
 // report renders the report of a pull; with verified it is then the one the operator approved first.
@@ -38,42 +38,28 @@ func (k applyOpenKit) commit() {
 	git(k.t, k.w, k.w.Root, "commit", "-q", "--allow-empty", "-m", "as it stands")
 }
 
-func (k applyOpenKit) answer(digest, answer string) {
-	k.t.Helper()
-	put(k.t, k.w.Root, strings.TrimPrefix(record.HistoryAnswersPath(k.w), k.w.Root+"/"),
-		answersEntry(answersWhen+applyAnswerHead, "- Question 1: "+digest, answer))
-}
-
-// A question of the pull's ledger that nobody answered stops the apply and the finish.
-func TestApplyAskedLedger(t *testing.T) {
+// A question that an earlier engine put into the pull's ledger, and that nobody answered, holds neither the apply nor the finish.
+func TestApplyTakesAnOpenLedgerRow(t *testing.T) {
 	basetest.Beside(t)
 	k := newApplyOpenKit(t)
 	k.commit()
 	k.report(k.first, true)
 	_, err := KeyLedgerAdd(k.r.Proj, KeyLedgerRow{Family: "conflict-hunk", Path: "x.md", Digest: answersDigest, State: "markers", Theirs: k.first.Theirs})
 	must(t, err)
-	if rep := k.ran("not answered", k.first, ApplyAskOpen); len(rep.Asks) != 1 || rep.Asks[0].Digest != answersDigest {
-		t.Errorf("open: %+v", rep.Asks)
-	}
-	if rep, err := ApplyFinish(k.w, k.first); err != nil || rep.Outcome != ApplyAskOpen {
+	k.ran("not answered", k.first, ApplyApplied)
+	if rep, err := ApplyFinish(k.w, k.first); err != nil || !rep.Wrote {
 		t.Errorf("the finish: %q %v", rep.Outcome, err)
 	}
-	k.answer(answersDigest, "Ours")
-	k.ran("answered", k.first, ApplyApplied)
 }
 
-// A question the approved report showed does not go away when what it asked about does.
-func TestApplyAskedRegion(t *testing.T) {
+// A file of the project's own that the release gives up stays, with a row that says so; one that is gone has none.
+func TestApplyKeepsAFileOfItsOwn(t *testing.T) {
 	basetest.Beside(t)
 	k := newApplyOpenKit(t)
 	const mine = "plain 1\nmine\n"
 	put(t, k.w.Root, applyOpenGone, mine)
 	k.commit()
 	k.report(k.next, true)
-	must(t, os.Remove(k.at(applyOpenGone)))
-	rep := k.ran("deleted by hand", k.next, ApplyAskOpen)
-	k.report(k.next, false)
-	k.ran("and the report made again", k.next, ApplyAskOpen)
 
 	stamp := k.held(t)[StampRel]
 	put(t, k.w.Root, StampRel, strings.Replace(stamp, "\ncommit: "+k.r.Base, "\ncommit: "+k.next.Theirs, 1))
@@ -85,28 +71,45 @@ func TestApplyAskedRegion(t *testing.T) {
 	}
 	put(t, k.w.Root, StampRel, stamp)
 
-	if len(rep.Asks) != 1 {
-		t.Fatalf("open: %+v", rep.Asks)
+	k.ran("it stands", k.next, ApplyWithheld)
+	of := func() (n int) {
+		t.Helper()
+		kept, err := ApplyKept(k.w, k.next)
+		must(t, err)
+		for _, d := range kept {
+			if d.Path == applyOpenGone && d.Kind == applyDropFamily && d.Verdict == applyKeptWord {
+				n++
+			}
+		}
+		return n
 	}
-	k.answer(rep.Asks[0].Digest, "Delete")
-	k.ran("answered", k.next, ApplyApplied)
+	if got := k.held(t)[applyOpenGone]; got != mine || of() != 1 {
+		t.Errorf("it holds %q, with %d row(s)", got, of())
+	}
+	must(t, os.Remove(k.at(applyOpenGone)))
+	if of() != 0 {
+		t.Error("a file that is gone is said to be kept")
+	}
 }
 
-// A finding that asks and that the approval did not show needs a new approval, of this very region.
-func TestApplyAskedAgain(t *testing.T) {
+// A finding that the approval did not show stops nothing. It is a row of the decisions.
+func TestApplyTakesANewFinding(t *testing.T) {
 	basetest.Beside(t)
 	k := newApplyOpenKit(t)
 	k.commit()
 	k.report(k.next, true)
-	put(t, k.w.Root, ".claude/fixtures/odd/run.sh", "no release had it\n") // at a place of an older layout
+	const odd = ".claude/fixtures/odd/run.sh" // at a place of an older layout
+	put(t, k.w.Root, odd, "no release had it\n")
 	k.commit()
 	k.report(k.next, false)
-	rep := k.ran("a new question", k.next, ApplyReapprovalOwed)
-	if len(rep.Asks) != 1 || rep.Label == "" || !strings.Contains(rep.Question, rep.Asks[0].Digest) {
-		t.Fatalf("asked %q, label %q, %+v", rep.Question, rep.Label, rep.Asks)
+	rep, err := ApplyRun(k.w, k.next)
+	if err != nil || !rep.Wrote {
+		t.Fatalf("%q (%s) %v", rep.Outcome, rep.Cause, err)
 	}
-	k.answer(rep.Asks[0].Digest, "No")
-	k.ran("refused", k.next, ApplyReapprovalOwed)
-	k.answer(rep.Asks[0].Digest, rep.Label)
-	k.ran("approved", k.next, ApplyWithheld)
+	if !slices.ContainsFunc(rep.Decisions, func(d ApplyDecision) bool { return d.Kind == "unseen-row" && strings.Contains(d.Path, "odd/run.sh") }) {
+		t.Errorf("no row says it: %+v", rep.Decisions)
+	}
+	if k.held(t)[odd] == "" {
+		t.Error("the file is gone")
+	}
 }

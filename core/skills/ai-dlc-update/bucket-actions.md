@@ -8,10 +8,9 @@ Read on demand from `SKILL.md` step 7, for the rows the apply hands back: read i
    true` from `classify-block.md` — this is orthogonal to bucket; a
    `domain-local` or `innovation` block can still need one. Being inside an
    authorized `apply` run on the step-6 branch does NOT waive this. When you reach
-   such a block: STOP before acting on it. Present a `confirmation_kind: blend`
-   block's specific question to the operator (same footing as a conflict) and apply only their
-   explicit answer for that block. A `judgment` block is yours: decide it and record it
-   as a decisions row. Never silently fall through to the
+   such a block, answer its specific question yourself, by what you recommend, before you act on it: a `blend`
+   is written as its `note:` says, and a `judgment` is decided. The block carries the decision in its `action:` and `note:`, and the driver
+   records it. Never silently fall through to the
    bucket's default action. Applies identically in untangle's 7u (`untangle.md`).
    - apply-bucket blocks → write theirs into ours (path-mapped). If the file
      declares a setup site (`setup-sites.md`), run the **mask/reinject
@@ -38,30 +37,26 @@ Read on demand from `SKILL.md` step 7, for the rows the apply hands back: read i
      presuppose the machinery being kept local? If it does, core is incomplete
      without the block; treat it as innovation and append it to the ledger.
      A block left domain-local is the positive claim that nothing core does.
-   - conflicts → apply only operator-adjudicated resolutions.
+   - conflicts → apply the side, or the blend, that the block's `action:` names.
    - `UPSTREAM-DELETED` files (upstream removed the file, consumer untouched vs base) →
      `scripts/ai-dlc/go/ai-dlc-update pull apply` removes the path itself, only when the working-tree file
      still equals the base blob, and records a decisions
-     row. Any other state reaches you as an `ASK deletion` row: ask it, one question per path, and
-     delete only on an explicit yes. A `UPSTREAM-DELETED-NOOP` path (consumer already lacks it) is a
-     silent noop. A `UPSTREAM-DELETED+consumer-modified` path is asked of the operator: the consumer's
-     modifications may be an un-pushed innovation worth preserving as an extension; default
-     keep-ours. The option that keeps the file opens with the word `Keep`. On an answer to delete it, delete the file
-     yourself when it is a plain file and byte for byte its copy in the last commit, and otherwise move it out of the project:
-     `pull finish` withholds the stamp while it is still there.
+     row. In any other state the file stays, and the driver records `kept`. A `UPSTREAM-DELETED-NOOP` path (consumer already lacks it) is a
+     silent noop. A `UPSTREAM-DELETED+consumer-modified` path stays: the consumer's
+     modifications may be an un-pushed innovation worth preserving as an extension. Its row says that the release does not use it
+     and how to give it up; the operator does that, or tells you to.
    - `ORPHANED-RELOCATED` files (this distribution moved where it ships a subtree; the copy left
      at the old consumer path still matches what was written there) → the apply removes
      the stale copy only when the working-tree file equals that blob, and records it; any other
-     state is an `ASK deletion` row, whose question states the new
-     path. `ORPHANED-UNKNOWN` and `ORPHANED-RELOCATED+consumer-modified` are **never deleted** by
-     the pull: both are asked of the operator, default keep-ours.
+     state leaves it, recorded as `kept`. `ORPHANED-UNKNOWN` and `ORPHANED-RELOCATED+consumer-modified` are **never deleted** by
+     the pull: both stay, recorded as `kept`.
    - `NOT-PLACED->CLASSIFY` files → the update program that ran knows no place for that file in a project, and the
      row's project path is empty: write nothing, remove nothing, dispatch no classify agent for it, and report it by
      name. The same holds when the release deleted the file.
    - `TEMPLATE-PROSE-MERGE` files (from step 3, listed by name in the report
      region's "Template pre-classification" section) → run the template transform of
-     `mask-reinject.md`. On anchor-drift, STOP and treat that file as a classify conflict:
-     ask the operator, and never best-effort-place a preserved value.
+     `mask-reinject.md`. On anchor-drift, STOP and ask the operator where the
+     value goes; never best-effort-place a preserved value.
      The apply hands each such file back as a `WORKLIST template-prose-merge` row, which
      withholds the re-stamp, and records the file as the pull found it on a `template:` line
      (under a `template-hashes:` line) in `.claude/.ai-dlc-applying`.

@@ -94,7 +94,7 @@ func (k applyOpenKit) unmark(line string) {
 	put(k.t, k.w.Root, applyMarkerRel, strings.Replace(string(text), line+"\n", "", 1))
 }
 
-// The stamp waits for a dropped file that stayed, until it is kept by a word or deleted.
+// A dropped file that git would not remove stays, and the stamp does not wait for it. The row removes it only where a commit holds it.
 func TestApplyOpenDeletion(t *testing.T) {
 	basetest.Beside(t)
 	k := newApplyOpenKit(t)
@@ -102,20 +102,17 @@ func TestApplyOpenDeletion(t *testing.T) {
 	if rep, err := k.bring(k.w, k.next); err != nil || rep.Outcome != ApplyWithheld || !slices.Contains(applyRowCodes(rep.Rows), "deletion") {
 		t.Fatalf("the apply: %q %v %v", rep.Outcome, applyRowCodes(rep.Rows), err)
 	}
-	k.finish("a dropped file still there", k.next, "finish-deletion-open")
 	deletes := func(when string, want bool) {
 		t.Helper()
-		rep, err := ApplyFinish(k.w, k.next)
+		kept, err := ApplyKept(k.w, k.next)
 		must(t, err)
-		i := slices.IndexFunc(rep.Rows, func(r ApplyRow) bool { return r.Code == "finish-deletion-open" })
-		if i < 0 || strings.Contains(rep.Rows[i].Detail, "`rm -- ") != want {
-			t.Errorf("%s: %v", when, rep.Rows)
+		if len(kept) != 1 || kept[0].Path != applyOpenGone || strings.Contains(kept[0].Evidence, "`rm -- ") != want {
+			t.Errorf("%s: %+v", when, kept)
 		}
 	}
 	deletes("in no commit", false)
 	whole := k.held(t)
-	k.unmark("open: deletion\t" + applyOpenGone)
-	k.finish("and kept", k.next)
+	k.finish("a dropped file still there", k.next)
 	if _, err := os.Stat(k.at(applyOpenGone)); err != nil {
 		t.Error(err)
 	}
@@ -292,7 +289,7 @@ func TestApplyOpenRecords(t *testing.T) {
 	}
 }
 
-// An answer to keep a dropped file, to the ask the engine names, lets the stamp move; no other answer does.
+// The answer that an earlier engine was given to its question about a dropped file: Delete holds the stamp until the file is gone, and nothing else does.
 func TestApplyOpenKept(t *testing.T) {
 	basetest.Beside(t)
 	k := newApplyOpenKit(t)
@@ -300,7 +297,6 @@ func TestApplyOpenKept(t *testing.T) {
 	must(t, err)
 	asks, err := ApplyDroppedAsks(k.w, k.next)
 	must(t, err)
-	k.finish("no commit yet", k.next, "finish-deletion-open")
 	git(t, k.w, k.w.Root, "commit", "-q", "--allow-empty", "-m", "the first")
 	const path = "skills/ai-dlc/steps/plain.md"
 	want, err := KeyDigest(k.r.Dist, k.next.Theirs, k.r.Proj, applyOpenGone, "delete-consumer-modified\t"+path)
@@ -308,6 +304,7 @@ func TestApplyOpenKept(t *testing.T) {
 	if len(asks) != 1 || asks[0] != (ApplyDropped{applyOpenGone, ApplyAsk{Family: "delete-consumer-modified", Path: path, Digest: want}}) {
 		t.Fatalf("asked: %+v, want the digest %s", asks, want)
 	}
+	must(t, pullAskKeep(k.r.Proj, asks[0].Ask, asks[0].Path, k.next.Theirs))
 	stamp := k.held(t)
 	history := strings.TrimPrefix(record.HistoryAnswersPath(k.w), k.w.Root+"/")
 	entry := func(digest, answer string) string {
@@ -315,30 +312,30 @@ func TestApplyOpenKept(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name, text string
-		kept       bool
+		goes       bool
 	}{
-		{"keep", entry(want, "Keep it as ours"), true},
-		{"the literal, with its badge", entry(want, "PULL Keep "+want+" (Recommended)"), true},
-		{"delete, then keep", entry(want, "Delete") + entry(want, "Keep"), true},
-		{"keep, then delete", entry(want, "Keep") + entry(want, "Delete"), false},
-		{"delete, and it stands", entry(want, "Delete it"), false},
+		{"keep", entry(want, "Keep it as ours"), false},
+		{"the literal, with its badge", entry(want, "PULL Keep "+want+" (Recommended)"), false},
+		{"delete, then keep", entry(want, "Delete") + entry(want, "Keep"), false},
+		{"keep, then delete", entry(want, "Keep") + entry(want, "Delete"), true},
+		{"delete, and it stands", entry(want, "Delete it"), true},
 		{"a word that only begins so", entry(want, "Keeping it is wrong"), false},
 		{"keep, then one that is damaged", entry(want, "Keep") + strings.Replace(entry(want, "Delete it"), "Delete it", "Delete it now", 1), false},
-		{"one that is damaged, then keep", strings.Replace(entry(want, "Delete it"), "Delete it", "Delete it now", 1) + entry(want, "Keep"), true},
+		{"one that is damaged, then keep", strings.Replace(entry(want, "Delete it"), "Delete it", "Delete it now", 1) + entry(want, "Keep"), false},
 		{"keep, then one with a heading inside it", entry(want, "Keep") + entry(want+"\n## x", "Delete it"), false},
 		{"keep, then a blank one", entry(want, "Keep") + entry(want, " "), false},
 		{"keep, then one with a NUL", entry(want, "Keep") + entry(want, "Delete\x00it"), false},
-		{"keep, then a damaged one to another ask", entry(want, "Keep") + entry(answersDigest+"\n## x", "Delete it"), true},
-		{"keep, then a typed message that quotes the ask", entry(want, "Keep") + answersEntry(answersWhen+" -- USER_PAUSE", "- Question 1: "+want, "Delete it"), true},
+		{"keep, then a damaged one to another ask", entry(want, "Keep") + entry(answersDigest+"\n## x", "Delete it"), false},
+		{"keep, then a typed message that quotes the ask", entry(want, "Keep") + answersEntry(answersWhen+" -- USER_PAUSE", "- Question 1: "+want, "Delete it"), false},
 		{"keep, to another ask", entry(answersDigest, "Keep"), false},
 	} {
 		put(t, k.w.Root, applyMarkerRel, stamp[applyMarkerRel])
 		put(t, k.w.Root, StampRel, stamp[StampRel])
 		put(t, k.w.Root, history, c.text)
-		if c.kept {
-			k.finish(c.name, k.next)
+		if c.goes {
+			k.finish(c.name, k.next, "finish-deletion-owed")
 		} else {
-			k.finish(c.name, k.next, "finish-deletion-open")
+			k.finish(c.name, k.next)
 		}
 	}
 	must(t, os.Remove(k.at(applyOpenGone)))

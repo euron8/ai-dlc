@@ -2,8 +2,6 @@ package update
 
 import (
 	"fmt"
-	"maps"
-	"strings"
 
 	"ai-dlc/internal/base"
 )
@@ -56,108 +54,27 @@ func (a *applyPull) fail(err error) (ApplyReport, error) {
 	return a.rep, err
 }
 
-// asked looks the asks up and keeps what was found. It is true when none is open.
-func (a *applyPull) asked(asks []ApplyAsk) (bool, error) {
-	found, err := a.answers.all(asks)
-	if err != nil {
-		return false, err
-	}
-	for _, d := range found.Decisions {
-		if !applyHolds(a.rep.Decisions, d) {
-			a.rep.Decisions = append(a.rep.Decisions, d)
-		}
-	}
-	a.rep.Asks = append(a.rep.Asks, found.Open...)
-	a.rep.Short = append(a.rep.Short, found.Short...)
-	if a.rep.Untaken == nil {
-		a.rep.Untaken = map[ApplyAsk]string{}
-	}
-	maps.Copy(a.rep.Untaken, found.Untaken)
-	return len(found.Open) == 0, nil
-}
-
-// ledger asks whether every question the pull raised was answered.
-func (a *applyPull) ledger() (bool, error) {
-	asks, err := applyLedgerAsks(a.refs.Proj)
-	if err != nil {
-		return false, err
-	}
-	return a.asked(asks)
-}
-
-// region asks whether the operator approved what is about to be written. An outcome other than "" stops the pull.
+// region asks whether the report that was approved is this pull's. An outcome other than "" stops the pull.
 func (a *applyPull) region() (outcome string, err error) {
 	refs := ReportRefs{Dist: a.req.Dist.Dir(), Base: a.req.Base, Theirs: a.req.Theirs, rel: a.req.Dist}
 	report, err := a.refs.Proj.Path(ReportRel)
 	if err != nil {
 		return "", err
 	}
-	in := applyRegionIn{}
-	if in.Verdict, err = ReportVerify(a.w, refs, ReportVerifyOptions{Report: report, ForApply: true}); err != nil {
+	v, err := ReportVerify(a.w, refs, ReportVerifyOptions{Report: report, ForApply: true})
+	if err != nil {
 		return "", err
 	}
-	v := in.Verdict
-	open := v.Outcome == ReportBlockersResolved || v.Outcome == ReportRerendered
-	if open && len(v.UnseenRows) > 0 {
-		var text strings.Builder
-		for _, r := range v.UnseenRows {
-			text.WriteString(r.Text + "\n")
-		}
-		asks, err := KeyRegionAsks(a.req.Dist, a.refs.Theirs, a.refs.Proj, []byte(text.String()))
-		if err != nil {
-			return "", err
-		}
-		in.Asking = len(asks)
-		if in.Answered, err = a.answers.by(ApplyAsk{Digest: v.Digest}, v.Label); err != nil {
-			return "", err
-		}
-	}
-	out, err := applyRegion(in)
+	out, err := applyRegion(v)
 	if err != nil {
 		return "", err
 	}
 	a.rep.Rows = append(a.rep.Rows, out.Rows...)
 	a.rep.Decisions = append(a.rep.Decisions, out.Decisions...)
 	if out.Outcome != "" {
-		a.rep.Cause, a.rep.Question, a.rep.Label = v.Cause, out.Question, ""
-		if out.Question != "" {
-			a.rep.Label = v.Label
-			a.rep.Asks = append(a.rep.Asks, ApplyAsk{Family: ApplyReapprovalOwed, Path: ReportRel, Digest: v.Digest})
-		}
-		return out.Outcome, nil
+		a.rep.Cause = v.Cause
 	}
-	if !open {
-		return "", nil // the approved region is what renders now, so every ask in it still stands
-	}
-	return a.regionAsks(refs)
-}
-
-// regionAsks holds every ask of the approved region that does not render any more against the answers.
-func (a *applyPull) regionAsks(refs ReportRefs) (outcome string, err error) {
-	rec, found, err := ReportRecordRead(a.w)
-	if err != nil || !found {
-		return "", err
-	}
-	now, err := ReportRender(a.w, refs)
-	if err != nil {
-		return "", err
-	}
-	ask := func(region string) ([]KeyAsk, error) {
-		return KeyRegionAsks(a.req.Dist, a.refs.Theirs, a.refs.Proj, []byte(region))
-	}
-	was, err := ask(rec.Region)
-	if err != nil {
-		return "", err
-	}
-	is, err := ask(now.Text)
-	if err != nil {
-		return "", err
-	}
-	clear, err := a.asked(applyRegionGone(was, is))
-	if err != nil || clear {
-		return "", err
-	}
-	return ApplyAskOpen, nil
+	return out.Outcome, nil
 }
 
 // stamped is the commit the stamp names.
@@ -167,13 +84,4 @@ func (a *applyPull) stamped(s Stamp) (string, error) {
 		return "", fmt.Errorf("%s names the release %s, and this clone does not give it: fetch it into %s, then run this again: %w", StampRel, base.ShownName(s.Commit.Value), base.ShownName(a.refs.Dist.Dir()), err)
 	}
 	return at, nil
-}
-
-func applyHolds(all []ApplyDecision, d ApplyDecision) bool {
-	for _, x := range all {
-		if x == d {
-			return true
-		}
-	}
-	return false
 }

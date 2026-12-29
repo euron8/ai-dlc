@@ -3,13 +3,14 @@ package update
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
 )
 
 // PullApply is `pull apply [--carried-machinery-slice] <base> <theirs>`: the release is brought into the project on a branch of
-// its own, once no question about it is open. It never stamps.
+// its own. What it finds that has a recommended option it settles by that, and records. It never stamps.
 func PullApply(w base.World, args []string) base.Result { return pullApply(w, args, SelfupArtifacts) }
 
 func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result {
@@ -66,26 +67,9 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 	if err != nil {
 		return pullStop(w, "report", err)
 	}
-	made, err := pullClassifyLedger(r.Proj, d, pair.theirs)
-	if err != nil {
-		return pullRefuse(w, "classify-blocks", 2, err)
-	}
-	pullJudged(w, made)
-	asked, err := pullApplyAsks(r, d, pair.theirs, region)
-	if err == nil {
-		err = pullAskPrint(w, r.Proj, asked.Open, asked.Short, asked.Untaken)
-	}
-	if err != nil {
-		return pullRefuse(w, "asks", 2, err)
-	}
-	hard := pullHardPrint(w, region)
-	if len(hard) > 0 {
+	var made []ApplyDecision // the blocks of the report are the finish's to read
+	if hard := pullHardPrint(w, region); len(hard) > 0 {
 		pullApplyRemedies(r, pair.theirs, always, hard)
-	}
-	switch {
-	case len(asked.Open) > 0:
-		return pullPending(w, "apply", "asked")
-	case len(hard) > 0:
 		return pullPending(w, "apply", "hard")
 	}
 
@@ -115,15 +99,12 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 		}
 		return pullRefuse(w, "apply", 2, pullSaidWrote(err, rep.Wrote))
 	}
-	left, err := pullApplyRows(r, ask, rep)
+	kept, err := pullApplyRows(r, ask, rep)
 	// What was decided is kept whatever became of the rows: no later run decides it again.
-	if err = errors.Join(err, pullDecide(r, made)); err != nil {
+	if err = errors.Join(err, pullDecide(r, append(made, kept...))); err != nil {
 		return pullRefuse(w, "apply-rows", 2, pullSaidWrote(err, true))
 	}
 	fmt.Fprintln(w.Stdout, "NEXT "+NextStep(PullFinishVerb, append(flags, pair.from, pair.theirs)...))
-	if left > 0 {
-		return pullPending(w, "apply", "asked-after-write")
-	}
 	return base.Result{Values: map[string]string{"outcome": rep.Outcome}}
 }
 
@@ -240,7 +221,7 @@ func pullEpoch(r *pullRun, kept pullKept, theirs string, took pullSnapTaken) err
 	return r.W.FS.WriteFile(pullRunsFile(r.GitDir, "decisions-theirs"), []byte(theirs+"\n"), 0o644)
 }
 
-// pullLedgerEpoch drops the questions of an earlier theirs that the operator answered. One without an answer stays.
+// pullLedgerEpoch drops the rows of an earlier theirs. A conflict whose marks still stand in the file stays.
 func pullLedgerEpoch(p Proj, theirs string) error {
 	unlock, err := keyHold(p, "asks")
 	if err != nil {
@@ -251,16 +232,19 @@ func pullLedgerEpoch(p Proj, theirs string) error {
 	if err != nil {
 		return err
 	}
-	answers := applyAnswers{w: p.w}
 	var text strings.Builder
 	cut := false
 	for _, row := range rows {
 		if row.Theirs != theirs {
-			by, err := answers.by(ApplyAsk{Family: row.Family, Path: row.Path, Digest: row.Digest}, ApplyAnyAnswer)
-			if err != nil {
-				return err
+			open := false
+			if row.Family == keyConflictHunk {
+				now, _, err := p.Read(row.Path)
+				if err != nil {
+					return err
+				}
+				open = len(applyMarkLines(now, nil)) > 0
 			}
-			if by != "" {
+			if !open {
 				cut = true
 				continue
 			}
@@ -279,24 +263,6 @@ func pullLedgerEpoch(p Proj, theirs string) error {
 		return err
 	}
 	return p.w.FS.WriteFile(dir+"/"+keyLedger, []byte(text.String()), 0o644)
-}
-
-// pullApplyAsks is every question that stands before the first write: those of the report's rows and those of the ledger.
-func pullApplyAsks(r *pullRun, d *Dist, theirs string, region ReportRegion) (applyAsks, error) {
-	rows, err := KeyRegionAsks(d, theirs, r.Proj, []byte(region.Text))
-	if err != nil {
-		return applyAsks{}, err
-	}
-	var asks []ApplyAsk
-	for _, a := range rows {
-		asks = append(asks, a.ask())
-	}
-	more, err := applyLedgerAsks(r.Proj)
-	if err != nil {
-		return applyAsks{}, err
-	}
-	answers := applyAnswers{w: r.W}
-	return answers.all(append(asks, more...))
 }
 
 // pullApplyRemedies records the files that the remedies of the HARD rows write: they are the pull's.
@@ -342,7 +308,7 @@ func pullApplyBranch(p Proj, d *Dist, theirs string, w base.World) error {
 	return nil
 }
 
-// pullApplyStopped is an apply that a question or a conflict stopped, and why.
+// pullApplyStopped is an apply that stopped ahead of its end, and why.
 func pullApplyStopped(r *pullRun, rep ApplyReport, made []ApplyDecision) base.Result {
 	w := r.W
 	if rep.Wrote {
@@ -359,13 +325,6 @@ func pullApplyStopped(r *pullRun, rep ApplyReport, made []ApplyDecision) base.Re
 		}
 	}
 	switch rep.Outcome {
-	case ApplyAskOpen:
-		if err := pullAskPrint(w, r.Proj, rep.Asks, rep.Short, rep.Untaken); err != nil {
-			return pullRefuse(w, "apply-asks", 2, err)
-		}
-		return pullPending(w, "apply", "asked")
-	case ApplyReapprovalOwed:
-		fmt.Fprintf(w.Stderr, "Ask the operator, word for word: %s\nThe label of the answer that approves: %s\n", rep.Question, rep.Label)
 	case ApplyReportMismatch, ApplyAlreadyApplied, ApplyGoTreeConflict:
 	default:
 		return pullRefuse(w, "apply", 2, pullSaidWrote(fmt.Errorf("the apply answered %q", rep.Outcome), rep.Wrote))
@@ -377,41 +336,39 @@ func pullApplyStopped(r *pullRun, rep ApplyReport, made []ApplyDecision) base.Re
 	return pullRefuse(w, "apply-"+rep.Outcome, 1, errors.New(said))
 }
 
-// pullApplyRows prints what the session owes, and asks about each file that the release dropped and this project changed. left
-// is how many of those have no answer.
-func pullApplyRows(r *pullRun, req ApplyRequest, rep ApplyReport) (left int, err error) {
+// pullApplyRows prints what the session owes and what was decided, and gives the decision on each file that the release gives up and
+// that stays.
+func pullApplyRows(r *pullRun, req ApplyRequest, rep ApplyReport) (kept []ApplyDecision, err error) {
 	w := r.W
 	for _, row := range rep.Rows {
-		if row.Kind == ApplyWorklist && row.Code == "semantic-merge" {
+		if row.Kind == ApplyWorklist && row.Code == applyMergeCode {
 			fmt.Fprintln(w.Stdout, pullWorkClassify(row.Subject))
 		}
 	}
 	dropped, err := ApplyDroppedAsks(w, req)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	var asks []ApplyAsk
 	for _, f := range dropped {
 		if err := pullAskKeep(r.Proj, f.Ask, f.Path, req.Theirs); err != nil {
-			return 0, err
+			return nil, err
 		}
-		asks = append(asks, f.Ask)
 	}
-	answers := applyAnswers{w: w}
-	found, err := answers.all(asks)
-	if err == nil {
-		err = pullAskPrint(w, r.Proj, found.Open, found.Short, found.Untaken)
-	}
-	if err != nil {
-		return 0, err
+	if kept, err = ApplyKept(w, req); err != nil {
+		return nil, err
 	}
 	for _, row := range rep.Rows {
-		if (row.Kind == ApplyWorklist || row.Kind == ApplyDecide) && row.Code != "semantic-merge" && row.Code != "deletion" {
+		if (row.Kind == ApplyWorklist || row.Kind == ApplyDecide) && row.Code != applyMergeCode && row.Code != applyKeptCode && row.Code != "deletion" {
 			fmt.Fprintln(w.Stdout, pullDecideLine(row.Code, row.Subject, "pending"))
 		}
 	}
-	for _, m := range rep.Decisions {
+	pullDecided(w, append(slices.Clone(rep.Decisions), kept...))
+	return kept, nil
+}
+
+// pullDecided prints a line for each decision.
+func pullDecided(w base.World, made []ApplyDecision) {
+	for _, m := range made {
 		fmt.Fprintln(w.Stdout, pullDecideLine(m.Kind, m.Path, m.Verdict))
 	}
-	return len(found.Open), nil
 }

@@ -17,11 +17,6 @@ const (
 
 // finish is ApplyFinish once both commits are known.
 func (a *applyPull) finish() (ApplyReport, error) {
-	if ok, err := a.ledger(); err != nil {
-		return a.fail(err)
-	} else if !ok {
-		return a.stop(ApplyAskOpen)
-	}
 	d, p := a.refs.Dist, a.refs.Proj
 	stamp, present, err := StampRead(p)
 	if err == nil && !present {
@@ -93,6 +88,11 @@ func (a *applyPull) finish() (ApplyReport, error) {
 	if err := a.finishRows(stamp, marker, flying, files, theirs); err != nil {
 		return a.fail(err)
 	}
+	kept, err := a.kept(files, marker.Open)
+	if err != nil {
+		return a.fail(err)
+	}
+	a.rep.Decisions = append(a.rep.Decisions, kept...)
 	if applyOutstanding(a.rep.Rows, ApplyWorklist) {
 		return a.stop(ApplyWithheld)
 	}
@@ -268,25 +268,14 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 		say(applyRowOf(ApplyWorklist, "finish-deletion-owed", d.Path, "the operator answered that this file goes, and it still stands. %s; or, to keep it after all, record an answer that opens with `Keep` to the question %s. %s", applyAway(d.Path, unsaved), d.Ask.Digest, again))
 	}
 	if flying {
-		dropped, err := a.dropped(marker.Open)
-		if err != nil {
-			return err
-		}
-		wait := map[string]applyWait{}
-		for _, d := range dropped {
-			keep, err := a.answers.keeps(d.Ask)
-			if err != nil {
-				return fmt.Errorf("whether %s is to stay was not told: %w", base.ShownName(d.Path), err)
-			}
-			if !keep {
-				unsaved, err := a.unsaved(d.Path)
-				if err != nil {
-					return err
-				}
-				wait[d.Path] = applyWait{d.Ask.Digest, unsaved}
-			}
-		}
-		say(applyOpenLeft(marker.Open, wait, refs)...)
+		say(applyOpenLeft(marker.Open, refs)...)
+	}
+	rows, err := a.marksLeft(marker, again)
+	if err != nil {
+		return err
+	}
+	say(rows...)
+	if flying {
 		for _, s := range []struct {
 			word string
 			set  applyMarkerSet

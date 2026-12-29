@@ -70,7 +70,7 @@ func TestApplyPlan(t *testing.T) {
 		{"only filled values differ", applyFacts{Files: []applyFile{both(func(f *applyFile) { f.Site = applySiteSame })}}, "mode core/a.md +setup-site-merge setup-site-merge"},
 		{"theirs merges outside the filled values", applyFacts{Files: []applyFile{both(func(f *applyFile) { f.Site, f.Merged = applySiteWrite, []byte("m") })}}, "text core/a.md +setup-site-merge setup-site-merge"},
 		{"but it uses a retired name", applyFacts{Files: []applyFile{both(func(f *applyFile) { f.Site, f.Retired = applySiteSame, []string{"line 3, X"} })}}, "WORKLIST semantic-merge core/a.md"},
-		{"dropped, and the project changed it", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeletedMine)}}, "WORKLIST semantic-merge core/a"},
+		{"dropped, and the project changed it", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeletedMine)}}, "WORKLIST kept-copy core/a"},
 		{"dropped, and the bytes are not the engine's", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeleted, func(f *applyFile) { f.Ours = blob("3") })}}, "DECISION deletion core/a"},
 		{"dropped, and no plain file", applyFacts{Files: []applyFile{file("core/a", ClassifyUpstreamDeleted, func(f *applyFile) { f.Ours = applySide{Blob: "-"} })}}, "DECISION deletion core/a"},
 		{"moved, and the old copy is theirs", applyFacts{Files: []applyFile{file("core/a", ClassifyOrphanedRelocated, func(f *applyFile) { f.Ours = blob("2") })}}, "delete core/a +pristine-delete pristine-delete"},

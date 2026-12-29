@@ -62,13 +62,13 @@ func ApplyReadoptMerge(w base.World, r ApplyRequest, override string) (ApplyMerg
 		return m, err
 	}
 	if len(conflicts) > 0 {
-		m.Outcome, m.Blob = ApplyConflict, ""
+		m.Outcome, m.Blob, m.Line = ApplyConflict, "", applyMarkLines(text, nil)[0]
 		full, err := r.Dist.Commit(r.Theirs)
 		if err != nil {
 			return m, err
 		}
 		if m.Digest, err = KeyConflictAsk(p, o.Rel, full); err != nil {
-			return m, fmt.Errorf("%s holds conflict marks, and the question about them was not recorded: %w", base.ShownName(o.Rel), err)
+			return m, fmt.Errorf("%s holds conflict marks, and they were not recorded: %w", base.ShownName(o.Rel), err)
 		}
 	}
 	return m, nil

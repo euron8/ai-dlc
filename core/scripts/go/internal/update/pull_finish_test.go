@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -90,8 +91,11 @@ func TestPullFinishStep(t *testing.T) {
 		{name: "a file is missing", change: func() { must(t, os.Remove(at(plain))) }, exit: 1, out: []string{"DECIDE finish-declared-missing " + plain + " withheld\n"}, last: "PENDING finish withheld\n", errOut: "pull: 1 declared core file(s) missing; the full text"},
 		{name: "nothing was applied", before: true, exit: 1, out: []string{"DECIDE finish-unapplied " + plain + " withheld\n"}, last: "PENDING finish withheld\n", errOut: "/finish.out\n"},
 		{name: "another pull is in flight", theirs: k.r.Base, exit: 1, out: []string{"DECIDE restamp-identity-mismatch " + StampRel + " withheld\n"}, last: "PENDING finish withheld\n", errOut: "the project was written from"},
-		{name: "a question of the session's", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    bucket: conflict\n"), exit: 1, out: []string{"ASK classify-conflict " + plain + " ", "(premise: " + plain + ":1)\n"}, last: "PENDING finish asked\n"},
-		{name: "a decision of the session's", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    confirmation_kind: judgment\n"), stamped: true, out: []string{"DECIDE judgment " + plain + " model\n"}, decided: "judgment\t" + plain + "\t-\tmodel\tdecided\tclassify block b1 (confirmation_kind: judgment)\n"},
+		{name: "a block that names no side", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    bucket: conflict\n"), exit: 1, last: "REFUSED finish-side-unnamed rc=1\n", errOut: "the block b1 of core/skills/ai-dlc/steps/plain.md"},
+		{name: "a block that leaves it to another", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    confirmation_kind: blend\n    action: adjudicate\n"), exit: 1, last: "REFUSED finish-side-unnamed rc=1\n", errOut: "the block b1 of "},
+		{name: "a conflict that is decided", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    bucket: conflict\n    action: keep-ours\n    note: ours is stricter\n"), stamped: true, out: []string{"DECIDE classify-conflict " + plain + " keep-ours\n"}, decided: "\tmodel\tkeep-ours\tclassify block b1. The file before this update: `git show "},
+		{name: "a word that is no side", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    bucket: conflict\n    action: ask\n"), exit: 1, last: "REFUSED finish-side-unnamed rc=1\n", errOut: "the block b1 of "},
+		{name: "a decision of the session's", change: report("FILE: core/skills/ai-dlc/steps/plain.md\n  - id: b1\n    confirmation_kind: judgment\n"), stamped: true, out: []string{"DECIDE judgment " + plain + " decided\n"}, decided: "judgment\t" + plain + "\t-\tmodel\tdecided\tclassify block b1. "},
 		{name: "a report cut short", change: report("<!-- " + reportBegin + " -->\n"), exit: 2, last: "REFUSED finish records rc=2\n", errOut: "does not end"},
 		{name: "a damaged marker", change: func() { put(t, k.w.Root, applyMarkerRel, "junk\n") }, exit: 2, last: "REFUSED apply-finish rc=2\n", errOut: "marker"},
 	} {
@@ -122,7 +126,7 @@ func TestPullFinishStep(t *testing.T) {
 			}
 		}
 		now := k.held(t)
-		if c.decided != "" && now[KeyDecisionsRel] != ApplyDecisionHead+"\n"+c.decided {
+		if got := now[KeyDecisionsRel]; c.decided != "" && (!strings.HasPrefix(got, ApplyDecisionHead+"\n") || !strings.Contains(got, c.decided)) {
 			t.Errorf("%s: decided %q", c.name, now[KeyDecisionsRel])
 		}
 		if moved := now[StampRel] != was[StampRel]; moved != c.stamped {
@@ -147,7 +151,7 @@ func TestPullFinishStep(t *testing.T) {
 	k.w.FS = applyFailFS{w.FS, StampRel}
 	r, out, errOut := finish(k.r.Base, k.r.Theirs)
 	k.w = w
-	if got := k.read(at(KeyDecisionsRel)); r.Exit != 2 || !strings.HasSuffix(out, "REFUSED apply-finish rc=2\n") || !strings.Contains(got, "classify block b2 ") {
+	if got := k.read(at(KeyDecisionsRel)); r.Exit != 2 || !strings.HasSuffix(out, "REFUSED apply-finish rc=2\n") || !strings.Contains(got, "classify block b2. ") {
 		t.Errorf("a stamp that cannot be written: %+v %q %q %q", r, out, errOut, got)
 	}
 
@@ -198,14 +202,16 @@ func TestPullBlocks(t *testing.T) {
 	text := "FILE: core/a x\n\t- id: one two\n  bucket: conflict\n confirmation_kind: blend\n" +
 		"<!-- " + reportBegin + " -->\nFILE: core/no\nbucket: conflict\n<!-- " + reportEnd + " -->\nbucket: conflict\nFILE:\nFILE: \nbucket: conflict\nbucket: clean\n"
 	got, err := pullBlocks([]byte(text))
-	want := []pullBlock{{"classify-conflict", "core/a", "one two"}, {"blend", "core/a", "one two"}, {"classify-conflict", "core/a", "one two"}}
-	if err != nil || len(got) != len(want) {
-		t.Fatalf("%v %v", got, err)
+	// A block that is a conflict and a blend is asked for one side, and what the generated region holds is none of it.
+	want := []pullBlock{{Kind: "classify-conflict", File: "core/a", ID: "one two"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("%v %v, not %v", got, err, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("%v, not %v", got[i], want[i])
-		}
+	text = "FILE: core/a\n- id: 1\n  bucket: conflict\n  action: take-theirs | more\n  note:  why so: this \n- id: 2\n  bucket: keep\n  action: keep-ours\n" +
+		"- id: 3\n  action: blend\n  confirmation_kind: blend\nFILE: core/b\n- id: 4\n  note: n\n  confirmation_kind: judgment\n"
+	two := []pullBlock{{"classify-conflict", "core/a", "1", "take-theirs", "why so: this"}, {"blend", "core/a", "3", "blend", ""}, {"judgment", "core/b", "4", "", "n"}}
+	if all, err := pullBlocks([]byte(text)); err != nil || !slices.Equal(all, two) {
+		t.Errorf("%v %v, not %v", all, err, two)
 	}
 	// The digest is the shell's: an answer given to the shell's question still answers it.
 	if got[0].row() != "classify\tcore/a\tone two\tclassify-conflict" {

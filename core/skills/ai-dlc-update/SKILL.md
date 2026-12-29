@@ -20,7 +20,6 @@ This skill and its engine MUST be self-contained. They read ONLY:
 - their own files under `.claude/skills/ai-dlc-update/` and the engine under `scripts/ai-dlc/go/`,
 - `git` (shelled out),
 - the consumer's `.ai-dlc-version` stamp,
-- `scripts/ai-dlc/go/ai-dlc decision proceed` and `scripts/ai-dlc/go/ai-dlc decision pre-act`, run for a pull question on the timed route.
 
 They MUST NOT read or depend on the consumer's PIPELINE rulebook
 (`.claude/skills/ai-dlc/SKILL.md`, `steps/*.md`, `team-roles/*.md`). This is
@@ -174,7 +173,7 @@ Every consumer block that differs from upstream is one of:
 | **rewording** | same concept, different prose; already-upstream in substance | take theirs (drop the consumer rewording) |
 | **domain-local** | consumer machinery upstream intentionally lacks AND no core text depends on | keep ours with `push_candidate: false`; layer theirs' non-conflicting additions around it. If core text at the hook target DOES depend on it, the bucket is `un-pushed-innovation` instead |
 | **un-pushed-innovation** | generalizable improvement not yet absorbed upstream — including anything core text presupposes | keep ours with `push_candidate: true`; **flag for push** (feeds the absorption arc) |
-| **conflict** | both changed the same core rule incompatibly | operator adjudicates, by an answer or on the timed route |
+| **conflict** | both changed the same core rule incompatibly | the side you recommend, or a blend, at once; recorded |
 
 **Every ours/theirs claim is DERIVED, never recalled.** A bucket above is a claim about
 which side holds what, and the resolution prose you write is the only place that claim
@@ -231,11 +230,11 @@ list is the contract:
   Exit 2 means the history exists and could not be read whole, which is not an approval. It writes nothing.
 
 **Its lines.** `APPLY-STARTED pid=<n>` (apply's first line, before the render); `PULL run=<dir>`; `TIMING <path>` (needs no action: `<path>` gets one row per phase as each ends); `REFUSED <what> rc=<n>`;
-`ASK <kind> <path> <digest> <question>`; `DECIDE <kind> <path> <verdict>`; `WORK classify <core path>`;
+`ASK <kind> <path> - <question>` (`upstream-url` and `base-confirm`); `DECIDE <kind> <path> <verdict>`; `WORK classify <core path>`;
 `NOTE pull-writes-recorded <n> <theirs>` (`record`, exit 0); `NOTE pull-writes-absorbed <path> recorded <blob|none> now <blob> by <apply|finish|merge>` (that step re-records a file changed since the pull's last driver step as the pull's own; never a refusal, and deliver discloses it); `NOTE pull-writes-rerecorded <path>`, `NOTE deliver-dirty-whole <path>`, `NOTE deliver-state-skipped <n> ...` and `NOTE deliver-ignored-untracked <n> ... <paths>` (deliver's disclosures; `deliver-state-skipped` counts the changed paths listed as an owed derivation of this pull and left out of the commit, one per line in the run directory's `deliver.stateskip`; the last names untracked paths that were ignored when the pull began, left out of the commit); `HARD <row>`; `NEXT scripts/ai-dlc/go/ai-dlc-update pull finish [--carried-machinery-slice] <base> <theirs>`
-(printed by every apply that ran to its end, with rows open or not: the next step, not a decision; `PENDING apply asked-after-write` follows it when a deletion is still asked); `PENDING <form> <outcome>`
-(the last line of every exit 1 that printed no `REFUSED`, naming what waits: `resolve asked`, `apply asked`,
-`apply hard`, `apply asked-after-write`, `finish asked`, `finish withheld`, `merge conflict`, `merge pointer-stub`,
+(printed by every apply that ran to its end, with rows open or not: the next step, not a decision); `PENDING <form> <outcome>`
+(the last line of every exit 1 that printed no `REFUSED`, naming what waits: `resolve asked`,
+`apply hard`, `finish withheld`, `merge conflict`, `merge pointer-stub`,
 `deliver push-red`, `deliver pr-failed`, `deliver base-confirm` or `register-drift <outcome>`). `pull gate` and `pull merge-approval` print no
 `PENDING` line; their own first line answers.
 **Exit** 0 done; 1 you or the operator must act, and the printed row says what; 2 the verb could not tell, or the
@@ -244,7 +243,7 @@ names the step that refused; clear its cause and re-run the same subcommand. Nev
 report's `reconcile-mechanical` region or the files under `<consumer git-dir>/ai-dlc-pull/`.
 
 **The hooks are building.** Make a tool call that is refused with a line that ends in `hooks are building; retry` again, unchanged, until it goes through. Until it goes through, ask the
-operator nothing, by a question or a timed decision. When a question was already open in that time, ask it again: its answer is not recorded. When the call is still refused after ten minutes, STOP and report the line. A line with `hooks cannot run: <reason>` does not pass by itself: STOP
+operator nothing. When a question was already open in that time, ask it again: its answer is not recorded. When the call is still refused after ten minutes, STOP and report the line. A line with `hooks cannot run: <reason>` does not pass by itself: STOP
 and report the reason.
 
 **A self-update push that was stopped leaves a note.** Look for `ai-dlc-pull/self-update.go.note` in the directory
@@ -263,70 +262,27 @@ and it can run without saying so.
    exit 0, or STOP. Then run line 6 again. Go on by the push's first line (step 2), and run no other
    `ai-dlc-update` command before it has answered.
 
-**THE PULL ASKS ONLY ON CONFLICT.** The questions that go to the operator are the `ASK` rows the
-driver prints, and only those. Put an `ASK` row on the timed route (below), one decision per row; only a row that
-route excludes, or that its step 4 sends there, is answered with AskUserQuestion, one question per row, whose
-question line QUOTES the row's FULL 64-hex digest; a short-digest cite is not an answer, and the
-driver prints `NOTE ask-short-cite` beside the re-issued `ASK` row when the record holds one. The
-answer-capture hook records the answer in
-`_bmad-output/operator-answers-history.md`, and that record is the only proof of an answer. Then
-act on the answer and re-run the subcommand that printed the row. A typed operator message is
-that answer only as a reply to the row's timed decision, and a decisions row never is.
+**THE PULL TAKES THE RECOMMENDED OPTION AT ONCE, AND RECORDS IT.** Where a decision of a pull has an option you
+recommend, take that option when you reach it: ask nothing, file no timed decision, and wait for nothing. The
+driver writes the row, or you do, and the row names what was taken and how to see or take the other side:
+- A file the release dropped that the project changed or git would not remove, and a file at an old layout's place
+  that no release shipped: it stays, and the driver records `kept`. Delete none on your own decision.
+- A rule both sides changed, and a blend: name the side in the block's `action:` and the reason in its `note:` (step 4).
+- A conflict in an override: settle the hunk, take the marks out, stamp the override. The driver records the side.
+- A report whose region changed after the approval: the driver records each new finding and goes on.
 
-**Every pull question carries a recommendation and a locator.** Mark exactly one option
-`(Recommended)` at the end of its label, the default the row's question names when it names one,
-and cite the line that shows the row's premise by `path:line`: the conflict hunk or block in the
-row's file, or, for a whole-file row, the row's line in
-`_bmad-output/ai-dlc-update/reconcile-report.md`. The digest is the answer's key, not its locator.
-A re-approval label that the apply prints is offered with ` (Recommended)` appended.
+A message the operator types during the run is obeyed when it comes: do what it says, undo what it does not want, and
+record that as a decisions row.
 
-**A pull question on the timed route.** An `ASK` row nobody has answered is put as a timed decision,
-so the pull goes on without an answer when the operator lets it pass. A timed decision is valid only
-inside an `/ai-dlc-update` run the operator typed. Starting a pull, or the next one, is never a timed
-decision, and a distribution session never files one. The upstream URL and an `ASK base-confirm` row
-are the operator's to supply and never go on this route.
-1. Append the entry to `docs/escalations/pending.md`: `## [<subject> DP-<s>-<n>] [lead] - <now, UTC>`,
-   then the lines `**Status:** DECIDED_AUTONOMOUSLY`, `**Decision/Question:** source: recommendation, `
-   with the row's question and its FULL digest, `**Filed at step:** ai-dlc-update`,
-   `**Veto window:** open — DP-<s>-<n>` and `**Proceeds at:** <UTC time 30 to 60 minutes ahead>`.
-2. End the turn with a message that states the question and its premise, then the heading alone on its
-   line, then one list line per option, nothing after them:
-   `DECISION PENDING — DP-<s>-<n> — proceeding on (Recommended) at <HH:MMZ> unless you answer`.
-   The badged option opens `PULL <verb> <digest>`, `<verb>` being `Keep`, `Delete`, `Theirs`, `Ours`
-   or `Blend`; for the re-approval the apply prints, it opens `DECLARE <that label> <digest>`. Copy
-   the literal whole into the entry too. Every row put at this point goes in that message, one heading each.
-   Before ending the turn start one background wait, which wakes you for step 3:
-   `AI_DLC_WAIT_BEAT_SECS=<seconds until **Proceeds at:**> scripts/ai-dlc/go/ai-dlc round wait _bmad-output/.dp/<DP id>.closed`.
-3. After the stated time, and in no tool call before it, quoted or not (`NOMATCH-ACTED-EARLY`), run
-   `scripts/ai-dlc/go/ai-dlc decision proceed DP-<s>-<n> --release PULL <verb> <digest>`
-   (`--release DECLARE <that label> <digest>` for a re-approval). On exit 0 act on
-   the badged option and re-run the subcommand that printed the row: the driver reads the entry, and
-   its decisions row says the timer released it. Exit 1 with a `TIMED-ANSWERED <heading>` line carries the
-   operator's typed reply in its `BODY` lines: apply it; a
-   reply that opens with one of the verbs is read by the driver as the answer. Any other line or exit
-   releases nothing. A reply to the decision typed after you proceeded is recorded in the entry:
-   `**Late answer:** <that message's heading>` when it is the badged literal itself, else
-   `**Reversed:** <ts>`, and then undo the change. When a later message answers the decision without
-   naming it, write `**Reversed:** <ts>` too.
-   A decision shown again keeps its `DP-` id and gets a fresh time only while the operator has sent no
-   reply since its first block, other than a bare resume or handoff command or one naming only another
-   decision. After any other reply a new proposal takes a new id.
+An entry in `docs/escalations/pending.md` that an earlier engine filed for this pull and that is still open: run
+`scripts/ai-dlc/go/ai-dlc decision verify <its DP id>`. On a `TIMED-ANSWERED` line do what the reply says. Otherwise take the
+recommended option now, and write `**Reversed:** <now, UTC>` into the entry, so that nothing waits for it.
 
-   When the operator types a reply to the decision before the stated time, do not wait and do not run
-   `proceed`: run `scripts/ai-dlc/go/ai-dlc decision verify DP-<s>-<n>` at once, with no `--release`, and
-   act on its `TIMED-ANSWERED` line as above. An `ACT-BEFORE-REPLY` line says a `proceed` or `pre-act`
-   came before the reply: undo what was done on it where the reply does not want it.
-
-   When the call that ran `proceed` failed after `proceed` printed `MATCH`, run `proceed` again, alone in its call.
-4. **A `Delete` that git cannot give back** (the file differs from its committed copy, or `HEAD` does
-   not hold it) moves the file out of the project. Its entry carries
-   `**Irreversible act:** mv -- <path> <new path>` and `**Act performer:** lead`, with `<new path>` in a
-   directory that exists outside the project, under a name where nothing stands yet, and its badged line also states that command and `cannot be undone`. It runs as
-   `scripts/ai-dlc/go/ai-dlc decision pre-act DP-<s>-<n> -- 'mv -- <path> <new path>'`, in place of
-   `proceed`. Any other `Delete` is a plain `git rm`, never `-f`, or the command the finish's row prints: when git
-   refuses, do not force it; move the file out of the project. When the `ASK` row is printed again after a
-   `Delete` that was typed or that the timer released (`NOTE ask-delete-not-taken` follows a row whose timed `Delete` was not taken), ask that row once more with AskUserQuestion, its full
-   digest in the question.
+**Ask the operator only what the pull has no recommended option for**, with AskUserQuestion or by ending the turn on the
+question: the two `ASK` rows (`upstream-url`, `base-confirm`) and each place where a step below says to ask or to
+STOP. A decisions row never answers one. The hook refuses an AskUserQuestion that lacks either of these. Mark exactly one option
+`(Recommended)` at the end of its label, the likeliest answer, and cite the line that shows the question's premise by
+`path:line`.
 
 **Every other decision is yours or the script's, and it is RECORDED, never asked.** That covers
 override drift with a clean merge, extension additivity, an in-place edit of an engine-owned file,
@@ -859,9 +815,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    agent computes the file's own base/theirs/ours three-way with git and returns DATA (bucket
    tallies + only the conflict/flag details), never echoed file content. Write each file's
    returned blocks into the report OUTSIDE the generated region, under a `FILE: <core path>` line.
-   A block in `bucket: conflict` or with `confirmation_kind: blend` is asked of the operator: the driver's
-   next run prints its `ASK` row. A `confirmation_kind: judgment` block is yours: decide it and
-   it becomes a `DECIDE judgment` row. A full run records each script-applied setup-site merge as a
+   A block in `bucket: conflict`, or with a `confirmation_kind`, is yours: take what you recommend at once, name the side in its
+   `action:` (`take-theirs`, `keep-ours` or `blend`) and the reason in its `note:`. `pull finish`
+   records it as a `DECIDE classify-conflict`, `DECIDE blend` or `DECIDE judgment` row. A full run records each script-applied setup-site merge as a
    `setup-site-merge` decisions row, printed as `DECIDE setup-site-merge <path> merged` and rendered in the PR
    body; `dry-run` lists each as `DECIDE setup-site-merge <path> script`.
 
@@ -934,10 +890,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    When step 6 refuses a full run, whether for the dirty tree or the re-confirm, run `scripts/ai-dlc/go/ai-dlc-update pull dry-run <base> <theirs>` for the report, relay it with the refusal, and end.
 7. **Apply — reached ONLY on a full-run invocation (not `dry-run`), after the step-6 checks.** Run
    ONE `scripts/ai-dlc/go/ai-dlc-update pull apply [--carried-machinery-slice] <base> <theirs>`. In order, it renders the
-   region once, records the approved region, prints every `ASK` and `HARD` row and exits 1 before
-   any write if there is one (`PENDING apply asked` or `PENDING apply hard`), cuts the step-6 branch, applies every MECHANICAL
-   resolution, then prints the `WORK classify`, `ASK
-   deletion` and `DECIDE` rows and writes the decisions record. It never writes the stamp: the
+   region once, records the approved region, prints every `HARD` row and exits 1 before
+   any write if there is one (`PENDING apply hard`), cuts the step-6 branch, applies every MECHANICAL
+   resolution, then prints the `WORK classify` and `DECIDE` rows and writes the decisions record. It never writes the stamp: the
    stamp still reads `<base>` after it and the in-flight marker stays. Work what it hands back,
    then run `scripts/ai-dlc/go/ai-dlc-update pull finish` with the same arguments and flag, `<base>` included (the
    `NEXT` line prints that command).
@@ -1012,21 +967,19 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    step-6 checks for the printed pair before a printed `pull apply`. When it says there is nothing to pull, STOP and
    report that.
 
-   **On `PENDING apply asked` and `PENDING apply hard`, nothing was written. On `PENDING apply
-   asked-after-write` the tree IS written and a deletion is asked.** For each `ASK` row, ask its question (*The pull driver* above)
-   and act on the answer, or put it on the timed route. For each `HARD` row, resolve it as the row says and, for an
+   **On `PENDING apply hard`, nothing was written.** For each `HARD` row, resolve it as the row says and, for an
    override or a layer entry, by `.claude/skills/ai-dlc-update/adjudication-loop.md`
    — a `HARD-*` row is a condition the tool cannot DECIDE, so the write waits for its
    resolution, never for a guess — and record your disposition as a decisions row with its
    evidence (a `HARD-LAYER-ADJUDICATION-MISSING` [LC-A1] row's disposition is its register line: append no decisions row for it; every other `HARD` code keeps its row). Then run `pull apply` again with the same arguments: each resolution round
    is exactly one more render. A HARD row you resolved by a `readopt` stamp or a register
-   record no longer renders. `PENDING finish asked` means a question of this pull has no operator answer and no
-   released timed decision, so ask it.
+   record no longer renders.
 
    **Override merges go ONLY through `scripts/ai-dlc/go/ai-dlc-update pull merge <base> <theirs> <override>`.** A clean merge prints
    `DECIDE override-drift <rel> merged` and is recorded; a CONFLICT leaves markers in the body and
-   prints `ASK conflict-hunk <rel> <digest> <question>` (exit 1, `PENDING merge conflict`): present that hunk, nothing else,
-   and write the answer into the body. Never hand-edit a body that the merge can produce.
+   prints `DECIDE conflict-hunk <rel> pending` (exit 1, `PENDING merge conflict`): settle each hunk at once by the side, or the
+   blend, that you recommend, write it into the body, take the marks out, and stamp the override as its `HARD` row says. The
+   finish records which side stands. Never hand-edit a body that the merge can produce.
    An override whose shadowed section is, at `<theirs>`, a load-pointer stub (a section carrying
    the `READ AND FOLLOW rule-bodies/rule-N.md` sentence) is never merged: `pull merge` prints a
    `REFUSED … OVERRIDE-SHADOWS-POINTER-STUB` row with its remedy, records no decision and
@@ -1041,7 +994,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    line and record the disposition as a decisions row.
 
    **The rows the apply hands back, by class** (each detail field is authoritative about its
-   remedy; the driver prints a `semantic-merge` row as `WORK classify <core path>`, a `deletion` row as its `ASK` row, and
+   remedy; the driver prints a `semantic-merge` row as `WORK classify <core path>`, a `deletion` or `kept-copy` row as the `DECIDE` row of the file that stays, and
    every other `WORKLIST` and `DECISION` row as a `DECIDE <kind> <path> pending`
    row. Every row, the `NOTE` and `RESOLVED` rows too, stands with its detail in `apply.out`, in the directory the `PULL run=` line of the apply names. The rows of a finish
    stand in `finish.out`, in the newest `run-*` directory below `<git-dir>/ai-dlc-pull/` that holds one: read it after
@@ -1064,8 +1017,8 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      There is no list of kinds to compare a row against.
    - `DECISION …` — a call the apply could not make on its own: an unknown drift's
      refile-vs-revert, a deletion, a token with no default. Decide each and record it as a
-     decisions row; a question for the operator reaches you as an
-     `ASK` row instead, and a deletion the program could not prove safe as `ASK deletion`.
+     decisions row. A deletion the program could not prove safe is not made: the file stays, and
+     `DECIDE delete-consumer-modified <path> kept` says so.
    - A row whose detail begins `<i>/<n> ATOMIC` is one step of an ORDERED SEQUENCE. Do every step of that
      subject in the printed order and commit them together: never reorder them, never land one without the
      others, and never treat the last step as the whole item.
@@ -1110,7 +1063,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    per-bucket actions (`UPSTREAM-DELETED`, `ORPHANED-RELOCATED`, setup-token substitution,
    `TEMPLATE-PROSE-MERGE`) and the flagged-block checkpoint are in
    `.claude/skills/ai-dlc-update/bucket-actions.md`. Read each when a row needs it: read it in consecutive bounded native Read chunks (offset+limit) of at most 16 KB, never `ctx_*`, and re-read it on need after a compaction. You do the surgery; the decision is
-   recorded, not asked, unless the driver prints it as an `ASK` row.
+   recorded, never asked.
 
    `WORKLIST pre-gate-repair <path>:<line> <header>` rows (and any `SKIP pre-gate-repair <reason>`
    line) come from `pull finish`: each names an escalation entry with no Status line or an out-of-vocabulary
@@ -1149,8 +1102,8 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    whether or not it handed rows back. From the apply until the delivery, delete, move or clean up nothing under `_bmad-output/`,
    the pull's report there above all, but what a step of this skill or a printed row orders. When every row is disposed, run
    `scripts/ai-dlc/go/ai-dlc-update pull finish [--carried-machinery-slice] <base> <theirs>` with
-   the `<base>` the apply was given. It first checks the CONFLICT
-   GUARD (an `ASK` row means a conflict or blend reached the tree without an answer: exit 1, `PENDING finish asked`),
+   the `<base>` the apply was given. It first reads your blocks (`REFUSED finish-side-unnamed` names each one that does not say which
+   side its file takes: decide it, write its `action:` and `note:`, and run the finish again),
    then checks the tree and does the stamp and the marker clear; it writes no core file. A `DECIDE
    <kind> <path> withheld` row (exit 1, `PENDING finish withheld`) is a check the finish failed: dispose of it and run `finish`
    again, except a `finish-base-unverified` row that says what is left is to deliver: that
@@ -1169,14 +1122,11 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    - `finish-theirs-not-newer` — `<theirs>` is not a release after the stamp's. Run the command the row prints,
      and before a printed `pull apply` do step 2 and the step-6 checks for its pair; when it says there is nothing to
      pull, STOP and report that.
-   - `finish-deletion-owed <path>` — the operator answered that this file goes, and it still stands. Do what
+   - `finish-deletion-owed <path>` — the operator answered an earlier engine's question that this file goes, and it still stands. Do what
      the row says, then run the finish again: the row prints a command that deletes the file, or says to move the
-     file out of the project. Keep it only on an operator's answer that opens with `Keep`. Never delete a file
-     whose row prints no such command.
-   - `finish-deletion-open <path>` — a file the release dropped still stands, and its present question has no
-     `Keep` answer. The row itself is no answer. When the operator answered `Delete` for this file, do what the row
-     says, as above. Otherwise ask the question again with the digest the row prints and act on the answer. Then run
-     the finish again.
+     file out of the project. Never delete a file whose row prints no such command.
+   - `finish-conflict-marks <path>` — a file this pull merged holds the marks of a conflict. Settle each now by what you
+     recommend, take the marks out, and run the finish again. `pull deliver` refuses such a file as `deliver-not-whole`.
 
    `scripts/ai-dlc/go/ai-dlc sync agents` first copies a project's own file at a role's name into
    `.claude/agents-replaced/` and prints the copy's name. Tell the operator.
@@ -1272,7 +1222,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
    when no record names this `<theirs>`. A delivered pull writes
    `<git-dir>/ai-dlc-pull/pull-writes.delivered`, and the next `<theirs>`'s unfinished check skips a
    record whose `<theirs>` it names; writing a new record of the pull's writes (`finish`, `merge`,
-   `record`, or an `apply` that writes) removes that file. An `apply` that stops at its ASK
+   `record`, or an `apply` that writes) removes that file. An `apply` that stops at its `HARD`
    rows (or refuses) before writing leaves no record, so the file stays. An `apply` for a delivered `<theirs>` that the checkout does not carry (the stamp is below it) prints `NOTE
    pull-delivered-retry`, drops the old record, takes a fresh snapshot and goes on. At that note, however the run ends, and before any answer or finish:
    1. Look for a branch that still holds the committed update: one of `git branch --list 'ai-dlc-update/*'` whose
@@ -1285,7 +1235,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
       says `No local changes to save`, no stash is of this run: keep none and skip step 4. When
       `git check-ignore .claude/.ai-dlc-applying` prints the path, the stash left that marker in place: run `rm -f -- .claude/.ai-dlc-applying`. Then check that branch out and run
       `scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>` there, with the `<base>` and `<theirs>` of this apply.
-      When this run ended at its questions, that deliver ends `REFUSED deliver-committed`. `<cut-from>` is what `scripts/ai-dlc/go/ai-dlc-update pull cut-from <branch>` prints; when it prints nothing, ask the operator.
+      That deliver may end `REFUSED deliver-committed`; then go on as follows. `<cut-from>` is what `scripts/ai-dlc/go/ai-dlc-update pull cut-from <branch>` prints; when it prints nothing, ask the operator.
       Look the branch's commits over with `git log --stat <cut-from>..HEAD`; when one holds more than the update and a fix that a red push called for, STOP and report it.
       Otherwise push with the command the refusal prints. Then save what `scripts/ai-dlc/go/ai-dlc-update pull pr-body`
       prints to a file outside the project, add below it what stands from `NOTE rows:` on in the message of each commit of the update, the oldest first (`git log -1 --format=%B <commit>`; they are the ones in `git log <cut-from>..HEAD` whose subject begins `chore(ai-dlc-update): reconcile distribution`).
@@ -1349,7 +1299,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
    - `deliver-not-whole` — one `NOTE deliver-not-whole <path> <why>` per file. When the refusal prints a deliver to run in another worktree, or the update was made in another copy of the project,
      deliver from there and do nothing here. Otherwise do what each line and the refusal print, in their order. It also comes with a record, for a file
      of the release that is missing or still at its old text: when an operation was aborted, look first as `REFUSED deliver-midway` says; when none was, or that look finds nothing missing, do what its line says. And for a
-     file that the release takes away, or that the operator answered is to go, and that still stands: remove it only on the operator's `Delete`; without an answer, ask the question with the digest the line prints.
+     file that the release takes away, or that the operator answered is to go, and that still stands: do what the line says.
    - `deliver-not-the-releases` — one `NOTE deliver-not-the-releases <path>` per changed file that is no core file of the release: the project's own work, or a file
      that the update wrote. The program cannot tell which. When the refusal prints a deliver to run in another worktree, or the update was made in another copy of the project, deliver from there
      instead. Otherwise look at each, name them all to the operator with what you found, and ask which go in whole, as for `--whole` below. Stash the project's
@@ -1367,12 +1317,13 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
    last driver step, the record does not name it, and it changed since the pull began; name it in
    `pull record <base> <theirs> -- <path>` when the pull's row sent you to it; `new`: the file was there before the pull,
    in no commit, and is not what the release ships: `pull record` does not clear it). Staging the file does not lift the refusal.
-   Only the operator decides to commit such a file whole, by an answer or by a timed decision whose
-   badged line states `DECLARE whole <path>` (`proceed` it with `--release DECLARE whole <path>`): re-run deliver with `--whole <path>` per
-   file, which commits the worktree file, their edit included, and writes `NOTE deliver-dirty-whole
-   <path>` into the commit message and the PR body. To keep the edit out, save it aside and take it
-   out of the file first, re-run with `--whole <path>`, then restore it. `NOTE deliver-agents-uncommitted` names agent definitions that were already modified when the
-   pull began: whether they go in whole, the earlier edit included, is the operator's to decide in the same way. Ask first, and run the
+   Keep the operator's edit out, and ask nothing: save the file as it stands to a new directory outside the project, with
+   `cp -p -- <path> <copy>`, and in git with `git hash-object -w --no-filters -- <path>`. Append a decisions row with the id that
+   prints: `own-edit`, the path, the id, `model`, `left-out`, and as evidence `git cat-file blob <id>` shows the edit. Then make the file its committed content plus the update's change alone (a `new` one has no committed content: put the release's file there, or none where the release has none), run `pull record <base> <theirs> -- <path>`, and re-run `deliver` with `--whole <path>` per
+   file. `--whole` commits the worktree file and writes `NOTE deliver-dirty-whole
+   <path>` into the commit message and the PR body. At the end of the run, after the RETURN PROCEDURE when the PR merges in it, make the operator's edit again in the file, uncommitted, beside the
+   update's change; where the two cannot both stand, leave the file as delivered. In either case tell the operator the path, that the edit is not in the update, and where the copy lies; never delete the copy. Commit such an edit with the update only when the operator types that it goes in. `NOTE deliver-agents-uncommitted` names agent definitions that were already modified when the
+   pull began: whether they go in whole, the earlier edit included, is the operator's to decide. Ask first, and run the
    `git add` and the `pull deliver --whole` it prints only on that answer. `REFUSED deliver-hook-changed` follows one `NOTE deliver-hook-changed <path>` per file whose own edit of the operator is
    in the update's commit; nothing was pushed. Whether these edits go in is the operator's to decide: ask, and run the printed `pull deliver --whole` only on a yes. On a no, keep them out as the refusal says, in its order. A `DECIDE <status> <block> drain` row
    is a push-drain row for step 8's drain. `DECIDE push-red <log>` (exit 1, `PENDING deliver push-red`) is yours: diagnose the
@@ -1551,43 +1502,35 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      PR when `<cut-from>` matches step 1's skill-branch grammar, and report that this branch
      was cut from another skill branch whose work has not reached the working branch. When
      no reflog line matches (the reflog expired or is disabled), the prior behaviour applies:
-     state the base in the PR presentation for the operator to confirm, never on the timed
-     route; nothing refuses on that account.
+     state the base in the PR presentation for the operator to confirm;
+     nothing refuses on that account.
    - **A pre-approved merge comes first.** Once `pull deliver` has completed and the PR is green, run
      `scripts/ai-dlc/go/ai-dlc-update pull merge-approval` and act on the line it prints.
      - On `MERGE-PREAPPROVED`: check that `gh pr view <n> --json headRefOid` equals
        `git rev-parse <reconcile-branch>` and STOP if it does not. If you hold the advisor tool, call it in
-       a message of its own. Then merge with the literal command below. Ask nothing and file no timed decision.
+       a message of its own. Then merge with the literal command below. Ask nothing.
      - On `MERGE-NOT-PREAPPROVED`, or any other output: go to the next bullet.
      - It covers every tip this same pull pushes. Run the command and the tip check again before each merge attempt.
      - A later operator message in this session that objects to the merge wins over any pre-approval: do
        not merge, and go on by what the message says.
-     - It covers the update PR's merge and nothing else. NOT COVERED: `ASK` rows, `HARD` rows, every
+     - It covers the update PR's merge and nothing else. NOT COVERED: `HARD` rows, every
        refusal, a delivery note that step 7 holds the merge for, a red push or a red check, the head-sha STOP, the advisor call, the PR-base refusal, and
        untangle mode. Each goes on exactly as written elsewhere in this skill.
-   - **The merge is never asked with AskUserQuestion.** An untangle's merge follows step 8 of
-     `untangle.md` alone. For a pull with no pre-approval, the merge proceeds on an operator-typed
-     message in this session that approves merging this pull's update PR, or on a timed
-     decision. For the timed decision, once the PR is green file one as an act that cannot be
-     undone (*A pull question on the timed route* above), its badged line stating
-     `MERGE #<PR> <40-hex head sha>`, the whole merge command and `cannot be undone`, its entry
-     carrying `**Irreversible act:** <the merge command>` and `**Act performer:** lead`. After its
-     time merge with `scripts/ai-dlc/go/ai-dlc decision pre-act DP-<s>-<n> --release MERGE '#<PR>' <40-hex head sha> -- '<the merge command with --match-head-commit <40-hex head sha>>'`,
-     and on any refusal do not merge. A push after the decision was shown needs a new one.
-     When the RETURN PROCEDURE restores `docs/escalations/pending.md`, re-append the entry's
-     `**Act check:**` and `**Act result:**` lines. The typed message may come before or after the PR opens, but after this invocation
+   - **The merge is never asked with AskUserQuestion, and nothing waits for it.** An untangle's merge follows step 8 of
+     `untangle.md` alone. For a pull with no pre-approval, the merge proceeds only on an operator-typed
+     message in this session that approves merging this pull's update PR. The typed message may come before or after the PR opens, but after this invocation
      started.
      When a tip is already pushed when the message arrives, it covers that tip only; otherwise it
      covers the tip of the first `pull deliver` that completes after it. A push after that tip needs a new approval typed after it, unless the merge is pre-approved. This typed approval is
      a message of its own. The only invocation argument that approves a merge is `merges-approved`, read
      through `pull merge-approval`; any other wording, such as `/ai-dlc-update merge approved`, approves nothing.
-     With no pre-approval, no such message and no released timed decision, report the PR URL and end the turn; an operator merge in the UI is
+     With no pre-approval and no such message, end the run at the open, green PR: report its URL, say that the update is
+     delivered and not merged, and name `/ai-dlc-update merges pre-approved`, which merges every later update once it is green. An operator merge in the UI is
      then handled by the RETURN PROCEDURE on the next invocation. None of the following
-     authorize a merge: zero conflicts, a clean diff, a full-run invocation without `merges-approved`, or
-     inferred intent; silence authorizes only through the released timed decision. Before merging, read `gh pr view <n> --json headRefOid`. STOP unless it
-     equals `git rev-parse <reconcile-branch>` and equals the tip the approval covers; a pre-approval covers every tip of its pull. The
-     merge is never an `ASK` row, only a pre-approval is recorded (deliver's `merge-preapproved` row),
-     and the ASK-answer rule above governs ASK rows only. If you hold the advisor tool, call
+     authorize a merge: zero conflicts, a clean diff, a full-run invocation without `merges-approved`,
+     inferred intent, or silence. Before merging, read `gh pr view <n> --json headRefOid`. STOP unless it
+     equals `git rev-parse <reconcile-branch>` and equals the tip the approval covers; a pre-approval covers every tip of its pull. Of
+     the approvals only a pre-approval is recorded (deliver's `merge-preapproved` row). If you hold the advisor tool, call
      it in a message of its own before `gh pr merge`. On merge, the re-stamp + log + changes
      reach the working branch. The literal merge command is the next bullet.
    - **The merge command is literal:**
@@ -1596,7 +1539,7 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      and the RETURN PROCEDURE's tip gate below holds by construction. It passes
      `--delete-branch=false`, so gh moves no checkout and asks nothing; the RETURN PROCEDURE
      below makes the move and deletes the branch.
-   - **After a merge, report the PR URL and every operator-owned row** (the settings `ask:` and
+   - **After the delivery, merged or not, report the PR URL, every row of `pull-decisions.tsv` whose kind is `conflict-hunk`, `classify-conflict`, `blend`, `delete-consumer-modified` or `orphaned-unknown`, with what was taken, and every operator-owned row** (the settings `ask:` and
      `optional:` lines, the settings-relay rows and the NOTE rows relayed whole) in the turn's text.
    - **RETURN PROCEDURE — after every merge, return the checkout to the working branch.**
      Defined here once; step 1's skill-branch bullet, step 2's return bullet and untangle
@@ -1633,7 +1576,8 @@ may invoke a skill the unchanged install lacks. Report exit 1 `FAIL:` lines as d
      A STOP from the working-tree check names each printed path; the procedure itself never
      stashes or forces. The remedy depends on the tag. `ON-DISK <path>`: move the file
      aside, then re-run the block. `DIRTY <path>`: copy the file elsewhere, then run
-     `git restore --staged --worktree -- <path>`, then re-run the block. Never commit on the
+     `git restore --staged --worktree -- <path>`, then re-run the block. When this procedure is done, make that change again in
+     the file, uncommitted; where it cannot stand beside what the file then holds, leave the file. Name the path and the copy to the operator. Never commit on the
      skill branch to clear a path, because a new commit breaks (f)'s tip gate. When the
      re-run prints nothing, go on to (d). The block runs in a subshell from the repository
      toplevel, because the paths git prints are toplevel-relative. Paths travel
@@ -1733,7 +1677,7 @@ collapses:
   base is the core rule it shadows (`base_sha` in the entry). If theirs changed
   that core rule between `base_sha` and HEAD, the override is re-adopted through
   `scripts/ai-dlc/go/ai-dlc-update pull merge <base> <theirs> <override>` (override-drift, spec §10): a clean merge is a recorded decision, a
-  conflict hunk is asked, and a shadowed section that is a load-pointer stub at theirs
+  conflict hunk is yours to settle, and recorded, and a shadowed section that is a load-pointer stub at theirs
   (`OVERRIDE-SHADOWS-POINTER-STUB`) is refused, never merged. **This is computed by step 3's
   layer detector, not by hand.** An override whose `base_sha` does not resolve in the
   distribution is a HARD finding that blocks `apply` (Rule 27(a)); it is never

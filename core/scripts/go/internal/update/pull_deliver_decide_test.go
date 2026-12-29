@@ -196,9 +196,9 @@ func TestPullDeliverMessage(t *testing.T) {
 		}
 	}
 	rows := []string{"RESOLVED\tx\ta\td", "RESOLVED\tx\ta\td", "RESOLVED\tx\tb\td", "WORKLIST\tx\tc\td"}
-	decisions := ApplyDecisionHead + "\nk\ta\t-\toperator\tkeep\te\nk\tb\t-\tmodel\tkeep\te\n"
+	decisions := ApplyDecisionHead + "\nconflict-hunk\ta\t-\tmodel\tours\te\nblend\tb\t-\tmodel\tblend\te\nk\tb\t-\tmodel\tkeep\te\n"
 	got, err := pullDeliverMessage("s", rows, []byte(decisions), 3, []string{"NOTE\ta\tb"})
-	if want := "s\n\nBuckets applied: 2. Conflicts adjudicated (hook-recorded answers): 1.\nOverrides resolved before the first apply: 3.\nLog: " + ReportRel + "\n\nNOTE rows:\nNOTE a b\n"; err != nil || string(got) != want {
+	if want := "s\n\nBuckets applied: 2. Conflicts settled without asking (each in " + KeyDecisionsRel + "): 2.\nOverrides resolved before the first apply: 3.\nLog: " + ReportRel + "\n\nNOTE rows:\nNOTE a b\n"; err != nil || string(got) != want {
 		t.Errorf("%q %v", got, err)
 	}
 	if _, err := pullDeliverMessage("s", nil, nil, 0, []string{"a\x00b"}); err == nil {

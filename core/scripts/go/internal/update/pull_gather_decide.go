@@ -19,7 +19,7 @@ func pullNames(always []string, rows []ApplyRow, named []string) pullNamed {
 	n := pullNamed{Keep: map[string]bool{}, Strong: map[string]bool{}}
 	add := func(p string, strong bool) {
 		both := []string{p}
-		if to, ok := base.MapToInstalled("core/" + p); ok {
+		if to, ok := base.MapToInstalled("core/" + strings.TrimPrefix(p, "core/")); ok {
 			both = append(both, to)
 		}
 		for _, x := range both {
@@ -36,6 +36,7 @@ func pullNames(always []string, rows []ApplyRow, named []string) pullNamed {
 		switch {
 		case r.Kind == "NOTE" && r.Code == "reconcile-log-name":
 			add(r.Subject, true)
+		case r.Code == applyKeptCode: // it stays as it is
 		case r.Kind == "RESOLVED" || r.Kind == "DECISION" || r.Kind == "WORKLIST":
 			add(r.Subject, false)
 		}

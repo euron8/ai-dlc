@@ -8,7 +8,7 @@ import (
 )
 
 // PullMerge is `pull merge <base> <theirs> <override>`: what theirs changed in the core text an override replaces is
-// merged into the override. A conflict stays in the file as marks and becomes a question.
+// merged into the override. A conflict stays in the file as marks, for the session to settle.
 func PullMerge(w base.World, args []string) base.Result {
 	return pullMergeStep(w, args, SelfupArtifacts)
 }
@@ -54,9 +54,8 @@ func pullMergeStep(w base.World, args []string, artifacts pullArtifacts) base.Re
 		}
 		return base.Result{Values: map[string]string{"outcome": "merged"}}
 	case ApplyConflict:
-		if err := pullAskPrint(w, r.Proj, []ApplyAsk{{Family: keyConflictHunk, Path: rel, Digest: m.Digest}}, nil, nil); err != nil {
-			return pullRefuse(w, "merge-ledger", 2, err)
-		}
+		fmt.Fprintln(w.Stdout, pullDecideLine(keyConflictHunk, base.ShownName(rel), "pending"))
+		fmt.Fprintln(w.Stderr, "pull: "+pullConflictWords(rel, m.Line))
 		return pullPending(w, "merge", "conflict")
 	case ApplyStub:
 		return pullPending(w, "merge", "pointer-stub")

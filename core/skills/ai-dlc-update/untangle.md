@@ -65,9 +65,9 @@ uncommitted file does not stop it.
 **7u. Extract + mask-aware overwrite — reached ONLY when the invocation
 carried `apply`.** The **flagged-block checkpoint** (`bucket-actions.md`) applies here
 unchanged: before executing any block's bucket action below, check
-`needs_operator_confirmation` — if true, stop and get the operator's explicit
-answer for that specific block before authoring anything for it, regardless
-of bucket. Per classify bucket, act:
+`needs_operator_confirmation` — if true, answer its question yourself by what you recommend before
+authoring anything for that block, regardless of bucket, and write the answer beside the block in
+`untangle-plan.md`; a conflict is settled and written down the same way. Per classify bucket, act:
 - **rewording** → discard the consumer's version; core is restored to
   `theirs` at that block.
 - **domain-local** → extract the block to `extensions/` with an explicit
@@ -167,7 +167,7 @@ conflict count skips this gate.
    `gh pr create --base <cut-from> --head <branch> --title '<the commit subject>' --body-file <file>`.
    The body is the migration plan's summary and the 7v gate's results.
 6. Report the PR URL. Merge only once the PR's checks are green, and only on an operator message, typed in this session after the last push, that approves this
-   PR; neither a pre-approval nor a timed decision covers an untangle. Without one, end the turn. Before the merge,
+   PR; a pre-approval does not cover an untangle. Without one, end the turn. Before the merge,
    STOP unless `gh pr view <n> --json headRefOid` equals `git rev-parse <branch>`. If you hold the advisor tool, call it
    in a message of its own. Then merge with
    `gh pr merge <n> --squash --delete-branch=false --match-head-commit <that sha>`.

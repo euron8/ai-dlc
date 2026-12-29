@@ -148,7 +148,15 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 			if len(file.Retired) > 0 {
 				detail = "the merged file must also stop using what a release retired: " + strings.Join(file.Retired, "; ")
 			}
-			row(ApplyWorklist, "semantic-merge", file.Core, "%s", detail)
+			code := applyMergeCode
+			switch file.Bucket {
+			case ClassifyUpstreamDeletedMine, ClassifyOrphanedMine, ClassifyOrphanedUnknown:
+				code = applyKeptCode
+				if detail == "" {
+					detail = "the release has it here no more and the project changed it: it stays, and nothing is to be done"
+				}
+			}
+			row(ApplyWorklist, code, file.Core, "%s", detail)
 			if applyMergeRecorded(file) {
 				merges = append(merges, applyMarkerFile{Blob: file.Ours.Blob, Mode: file.Ours.Mode, Path: file.Project})
 			}
