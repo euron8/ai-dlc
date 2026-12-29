@@ -87,6 +87,7 @@ type decAnswer struct {
 	Reply   []string // answered: the operator's own lines
 	Before  string   // answered: when a call of this decision's act came, where one came before the reply
 	Late    []string // released: the late-operator-record lines
+	After   string   // answered by a scope's confirmation that names no id: what the operator typed after the check of it
 }
 
 func (a decAnswer) values() map[string]string {
@@ -95,6 +96,9 @@ func (a decAnswer) values() map[string]string {
 		v["heading"], v["reply"] = a.Heading, strings.Join(a.Reply, "\n")
 		if a.Before != "" {
 			v["before"] = a.Before
+		}
+		if a.After != "" {
+			v["after"] = a.After
 		}
 	}
 	if a.Outcome == DecReleased || a.Outcome == DecActFailed {
@@ -146,8 +150,10 @@ type decRun struct {
 	l1      string
 	late    string
 	why     string
-	blocks  []string // of the last question that named the acts: each time the block was put up, the newest first, and the first act after it
-	failed  []string // of the same question: each act that failed, and when its result came
+	blocks  []string          // of the last question that named the acts: each time the block was put up, the newest first, and the first act after it
+	failed  []string          // of the same question: each act that failed, and when its result came
+	checked map[string]string // a confirmation's time -> when it was first checked: see firstCheck
+	after   string            // what was typed after the check of the confirmation in hists.Confirmed
 }
 
 func decRefuse(line string, more ...string) decAnswer {
@@ -279,8 +285,47 @@ func (r *decRun) loadHists() error {
 		return err
 	}
 	r.hists = decHistsOf(req, ans)
+	r.hists.Confirmed, r.after = r.confirmed()
 	r.histsOK = true
 	return nil
+}
+
+// confirmed is the scope's confirmation that is this decision's answer by its words, and what was typed after it was first
+// checked. A later message that may take it back does so up to that check: from then on the lead has acted on the
+// confirmation, and has closed the window, and the operator's ordinary messages carry no line for this decision.
+func (r *decRun) confirmed() (key, after string) {
+	var known []string
+	for _, e := range r.entries {
+		known = append(known, OperWindowIDs(e)...)
+	}
+	key, at, loose := decConfirmation(r.hists, r.id, known)
+	if len(loose) == 0 {
+		return key, ""
+	}
+	doubt, after := decLoose(loose, r.id, r.firstCheck(at))
+	if doubt {
+		return "", ""
+	}
+	return key, after
+}
+
+// firstCheck is when `decision proceed` or `decision verify` was first called on this decision after the time, as the
+// transcript has it; "" when it was not, or when that could not be asked.
+func (r *decRun) firstCheck(at string) string {
+	if t, ok := r.checked[at]; ok {
+		return t
+	}
+	first := ""
+	if flag, val, err := r.corpus("dir"); err == nil {
+		args := []string{flag, val, r.id}
+		for _, a := range append(decActedTexts("proceed", r.id), decActedTexts("verify", r.id)...) {
+			args = append(args, "--acted-path", a)
+		}
+		res := base.Call(r.w, DecSteeringVerb, args...)
+		first = decFirstCheck(at, splitLines([]byte(res.Values["blocks"])), splitLines([]byte(res.Values["failed"])))
+	}
+	r.checked = map[string]string{at: first}
+	return first
 }
 
 // DecOursTranscriptDir: the transcript directory is named for this project: for its root as given, the
@@ -450,6 +495,9 @@ func decAnsweredBy(rep decReply) decAnswer {
 	for i, l := range rep.Body {
 		more[i] = "BODY " + l
 	}
+	if rep.Astray {
+		return decRefuse("TIMED-UNNAMED-REPLY "+rep.Heading+" -- the operator wrote this while this decision alone was open, and names another. A reply that names this one is taken as its answer. Where these words fit it act on them, and where they do not put it again under a new DP id. Then set the window of this entry to closed", more...)
+	}
 	if rep.Shared {
 		return decRefuse("TIMED-UNNAMED-REPLY "+rep.Heading+" -- the operator wrote this while several decisions were open, and does not name this one. Also open: "+strings.Join(rep.Among, " ")+". Act on the words for each decision they fit, and put any other again under a new DP id. Then set the window of each of these entries to closed", more...)
 	}
@@ -504,6 +552,10 @@ func (r *decRun) answeredBy(rep decReply) decAnswer {
 	if f := base.FieldsAwk(r.l1); rep.Shared && len(f) > 1 && f[0] == "NOMATCH-ACTED-EARLY" {
 		early = f[1]
 	}
+	if r.after != "" && rep.entry == r.hists.Confirmed {
+		a.After = r.after
+		a.More = append(a.More, "LATER-MESSAGES "+r.after)
+	}
 	for _, b := range r.blocks {
 		_, act, _ := strings.Cut(b, " ")
 		if early != "" && act == early && decCut(act, 19) > decCut(last, 19) {
@@ -529,13 +581,14 @@ func (r *decRun) before(act string) (decAnswer, bool) { return r.answeredIn("", 
 // answeredIn: a reply dated from `from` up to `to` answers the decision, and the newest reply of all is given. Where the
 // one in that span was found only with its NULs dropped, it is given itself, with no words: it holds the decision, and
 // does not make the words of a later reply the answer. So is one that does not name the decision: a reply of the
-// decision's own that came after an act does not reach back over it.
+// decision's own that came after an act does not reach back over it. One that names only other decisions gives way to it: this
+// decision alone was open, so the later reply is about it.
 func (r *decRun) answeredIn(from, to string) (decAnswer, bool) {
 	in := decHistory(r.hists, r.id, from, to, true)
 	if len(in) != 1 {
 		return decAnswer{}, false
 	}
-	if in[0].nulless || in[0].Shared {
+	if in[0].nulless || in[0].Shared && !in[0].Astray {
 		return r.answeredBy(in[0]), true
 	}
 	if got := decHistory(r.hists, r.id, from, "", true); len(got) == 1 {
@@ -675,8 +728,9 @@ func (r *decRun) verifyCore() decAnswer {
 		return a
 	}
 	var notes []string
-	// A message after the act that names no decision refuses nothing: decAdvise says that it came.
-	after := slices.DeleteFunc(decHistory(r.hists, r.id, act, "", false), func(l decReply) bool { return l.Shared })
+	// A message after the act that names no decision refuses nothing: decAdvise says that it came. It does not see one that
+	// names another decision, so that one refuses.
+	after := slices.DeleteFunc(decHistory(r.hists, r.id, act, "", false), func(l decReply) bool { return l.Shared && !l.Astray })
 	if !r.undo {
 		// An act already performed that cannot be undone stands. The reply is shown; its remedy is a
 		// decision of its own.

@@ -200,12 +200,22 @@ func (r *waitDispatchReader) wideRoleless(dir, use string) (ts, bad string, err 
 	if err != nil || !started || !there || !info.IsRegular {
 		return "", "", err
 	}
+	_, _, n := waitDispatchLedgerRow(r.ledger, "tool_use_id", use)
+	alone := whole && n == 0 // the lead's transcript is the only record of the dispatch that can be damaged
 	lead, err := waitDispatchRead(r.w, path)
 	if err != nil {
+		if alone && errors.Is(err, errWaitDispatchNUL) {
+			if raw, rawErr := r.w.FS.ReadFile(path); rawErr == nil {
+				r.damaged = waitDispatchDamagedLead(raw, use)
+			}
+		}
 		return "", "", errors.New(err.Error()) // a NUL byte in it is no damage to a meta file
 	}
 	ts, bad = waitDispatchWideLead(lead, use)
-	if _, _, n := waitDispatchLedgerRow(r.ledger, "tool_use_id", use); ts != "" && bad == "" && n > 0 {
+	if alone && bad == waitDispatchBadLead {
+		r.damaged = waitDispatchDamagedLead(lead, use)
+	}
+	if ts != "" && bad == "" && n > 0 {
 		bad = "a ledger line that names it"
 	}
 	if ts != "" && bad == "" && !whole {
@@ -240,6 +250,9 @@ func (r *waitDispatchReader) ask(id string) (ts string, epoch int64, stop *waitD
 			continue
 		}
 		wide = append(wide, a)
+	}
+	if stop == nil || len(dirs) != 1 {
+		r.damaged = waitDispatchDamaged{}
 	}
 	if stop == nil {
 		for _, a := range wide {

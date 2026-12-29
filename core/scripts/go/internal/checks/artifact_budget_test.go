@@ -711,8 +711,8 @@ func TestArtifactBudgetOddRecordsOfADispatch(t *testing.T) {
 			}
 		}, 1, "LATE"},
 		{"an agent cell in other letters", "A1", row, nil, 1, "LATE"},
-		{"a dispatch without a role on a damaged line", "toolu_r1", row, func(t *testing.T, transcript string) {
-			conservePut(t, transcript, lead[:len(lead)-6]+"\n")
+		{"a dispatch without a role on a line that lost its head", "toolu_r1", row, func(t *testing.T, transcript string) {
+			conservePut(t, transcript, lead[1:]+"\n")
 		}, 2, "is damaged or not spelled as such records are written"},
 		{"a dispatch without a role on a side line", "toolu_r1", row, func(t *testing.T, transcript string) {
 			conservePut(t, transcript, strings.Replace(lead, `"type"`, `"isSidechain":true,"type"`, 1))
@@ -913,7 +913,7 @@ func (f *artifactBudgetFx) closedNamedOnce(rows string) {
 
 var artifactBudgetPrintedRE = regexp.MustCompile("([A-Z][^.`]*: )`" + regexp.QuoteMeta(mutateProgram) + " ([^`]*)`")
 
-// A dispatch without a ledger row whose line in the transcript is cut short has a time that nothing tells. Each command that
+// A dispatch without a ledger row whose line stands twice in the transcript, cut short, has a time that nothing tells. Each command that
 // the refusal prints for its row is typed as printed and settles it; a row that stays in flight is refused as before, and
 // in another session it is only named.
 func TestArtifactBudgetUnsettledRemedyIsTyped(t *testing.T) {
@@ -926,13 +926,13 @@ func TestArtifactBudgetUnsettledRemedyIsTyped(t *testing.T) {
 		f := artifactBudgetWorld(t, basetest.Installed())
 		f.session("r1", "r2")
 		f.ledger(artifactBudgetSpawn(artifactBudgetAgo(59), "dev", "r2"))
-		conservePut(t, filepath.Join(record.TranscriptProjectsDir(f.w), record.TranscriptSlug(f.w.Root), f.w.Env("CLAUDE_CODE_SESSION_ID")+".jsonl"), line+"\n")
+		f.lead(line + "\n" + line + "\x00\n")
 		f.snap("## Recent Activity\n- " + artifactBudgetAgo(60) + " began\n" + artifactBudgetHead + row("in-flight"))
 		return f
 	}
 	f := world()
 	_, _, said := f.run(args...)
-	f.want(2, args, "UNJUDGED", "ERROR: an in-flight row", "!PASS", "If neither can be done for a row that is in the snapshot already and its teammate is still working, leave the row as it is",
+	f.want(2, args, "UNJUDGED", "ERROR: an in-flight row", "!PASS", "!--row-set", "If none of this can be done for a row that is in the snapshot already and its teammate is still working, leave the row as it is",
 		"exit 2 until the teammate has ended and one of these commands is run")
 	typed := artifactBudgetPrintedRE.FindAllStringSubmatch(said, -1)
 	wants := []struct{ when, end, left string }{
@@ -961,4 +961,105 @@ func TestArtifactBudgetUnsettledRemedyIsTyped(t *testing.T) {
 	f = world()
 	f.c.SetEnv("CLAUDE_CODE_SESSION_ID", "5e55-11")
 	f.want(0, args, "SKIP  ", "WARN  ", "PASS", "!UNJUDGED")
+}
+
+var artifactBudgetRowTimeRE = regexp.MustCompile("`" + regexp.QuoteMeta(mutateProgram) + " ([^`]*--row-set [^`]*)`")
+
+// A dispatch without a ledger row whose transcript is damaged is judged by the time that its line there still holds whole.
+// The right cell passes with a warning; any other is refused with the command that writes that time, which is typed as
+// printed and settles the row while it stays in flight. Where the line holds no whole time, no cell passes for right.
+func TestArtifactBudgetDamagedLead(t *testing.T) {
+	const at = `"timestamp":"2030-01-02T02:04:05.123Z"`
+	const said = `"message":{"id":"m","role":"assistant","content":[{"type":"tool_use","id":"toolu_r1","name":"Agent","input":{"prompt":"go`
+	const first, last, end = `{"type":"assistant",` + at + `,` + said, `{"type":"assistant",` + said, `"}}]},` + at + `}`
+	args := []string{"--only", record.SnapshotName}
+	right, wrong := artifactBudgetAgo(60), artifactBudgetAgo(61)
+	row := func(ts, status string) string { return artifactBudgetFlight("r1 toolu_r1", "-", ts, status) }
+	const table = "## Recent Activity\n- 2030-01-02T02:00:00Z began\n" + artifactBudgetHead
+	stamps := func(f *artifactBudgetFx, had, now string) []string {
+		f.snap(table + had)
+		return []string{"--stamps", f.put(f.out("cand"), table+now), "--payload", f.put(f.out("pay"), now)}
+	}
+	for _, c := range []struct{ what, text, line string }{
+		{"cut behind its timestamp", "{}\n" + first + "\n", "line 2"},
+		{"a bad byte", last + "\xff" + end + "\n", "line 1"},
+		{"a NUL on the line", last + "\x00" + end + "\n", "line 1"},
+		{"a NUL on another line", "\x00\n" + last + end + "\n", "line 2"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			f := artifactBudgetWorld(t, basetest.Installed())
+			f.session("r1", "r2")
+			f.ledger(artifactBudgetSpawn(artifactBudgetAgo(59), "dev", "r2"))
+			f.lead(c.text)
+			f.snap(table + row(right, "in-flight"))
+			named := c.line + " of the lead's transcript"
+			if res := f.want(0, args, "PASS", "WARN  ", named, "!UNJUDGED", "!SKIP", "!ERROR", "!--row-set"); res.Values["unjudged"] != "0" {
+				t.Errorf("unjudged %q", res.Values["unjudged"])
+			}
+			// So does a write that adds the row, and one that changes it; with another time each is refused.
+			f.want(0, stamps(f, "", row(right, "in-flight")), "WARN  cand line ", named, "!UNJUDGED", "!ERROR")
+			f.want(0, stamps(f, row(right, "in-flight"), row(right, "in-flight, x")), "WARN  cand line ", named, "!ERROR")
+			f.want(2, stamps(f, "", row(wrong, "in-flight")), "UNJUDGED  cand line ", "write "+right+" into it", "!WARN")
+
+			f.snap(table + row(wrong, "in-flight"))
+			f.want(2, args, "UNJUDGED", named, "that command settles it, and the row stays in flight", "!PASS")
+			_, o, e := f.run(args...)
+			typed := artifactBudgetRowTimeRE.FindAllStringSubmatch(o+e, -1)
+			if len(typed) != 1 {
+				t.Fatalf("%d command(s) are printed:\n%s", len(typed), o+e)
+			}
+			words := strings.Fields(typed[0][1])
+			if res := base.Call(f.w, strings.Join(words[:2], " "), words[2:]...); res.Exit != 0 {
+				t.Fatalf("%q: exit %d %s%s", words, res.Exit, res.Printed, res.PrintedErr)
+			}
+			if data, err := os.ReadFile(record.SnapshotPath(f.w)); err != nil || !strings.HasSuffix(string(data), row(right, "in-flight")) {
+				t.Errorf("%q: %v\n%s", words, err, data)
+			}
+			f.want(0, args, "PASS", "WARN  ", "!UNJUDGED", "!ERROR")
+		})
+	}
+	// Cut before its timestamp, the line holds no time: the row is only named, and a write that adds it is refused.
+	f := artifactBudgetWorld(t, basetest.Installed())
+	f.session("r1", "r2")
+	f.ledger(artifactBudgetSpawn(artifactBudgetAgo(59), "dev", "r2"))
+	f.lead(last + "\n")
+	for _, ts := range []string{right, wrong} {
+		f.snap(table + row(ts, "in-flight"))
+		f.want(0, args, "SKIP  ", "!UNJUDGED", "!--row-set")
+		f.want(2, stamps(f, "", row(ts, "in-flight")), "UNJUDGED  cand line ", "!--row-set")
+	}
+}
+
+// The command is printed only where `snapshot update` finds the row by it: the first word of the agent cell is plain as it
+// stands, and no other row's cell opens with it, one that is not in flight included.
+func TestArtifactBudgetRowTime(t *testing.T) {
+	row := func(agent, status string) string {
+		return artifactBudgetFlight(agent, "-", artifactBudgetAgo(60), status)
+	}
+	for _, c := range []struct{ what, rows, word string }{
+		{"plain", row("r1 toolu_r1", "in-flight"), "r1"},
+		{"a dot, an at and a dash", row("a.b@c-1", "in-flight"), "a.b@c-1"},
+		{"another row's word", row("r1 x", "in-flight") + row("r2 y", "stopped"), "r1"},
+		{"backticks", row("`r1` toolu_r1", "in-flight"), ""},
+		{"a substitution", row("$(x) y", "in-flight"), ""},
+		{"a dash first", row("-x", "in-flight"), ""},
+		{"a tab in it", row("a\tb", "in-flight"), "a"},
+		{"two rows of one word", row("dev toolu_r1", "in-flight") + row("dev toolu_r2", "stopped"), ""},
+	} {
+		rows := artifactBudgetDispatchRows(record.SnapshotParse([]byte(artifactBudgetHead+c.rows)), nil)
+		if len(rows) == 0 || rows[0].Word != c.word {
+			t.Errorf("%s: %+v, want %q", c.what, rows, c.word)
+			continue
+		}
+		if got := artifactBudgetRowTime(rows[0], "T"); strings.Contains(got, "`") != (c.word != "") {
+			t.Errorf("%s: %q", c.what, got)
+		}
+	}
+	// So the refusal of such a row names the time and prints no command.
+	f := artifactBudgetWorld(t)
+	f.session("r1", "r2")
+	f.ledger(artifactBudgetSpawn(artifactBudgetAgo(59), "dev", "r2"))
+	f.lead(`{"type":"assistant","timestamp":"2030-01-02T02:04:05Z","message":{"content":[{"type":"tool_use","id":"toolu_r1","name":"Agent","input":{"prompt":"go` + "\n")
+	f.snap(artifactBudgetHead + artifactBudgetFlight("`r1` toolu_r1", "-", artifactBudgetAgo(61), "in-flight"))
+	f.want(2, []string{"--only", record.SnapshotName}, "UNJUDGED", "write "+artifactBudgetAgo(60)+" into it", "No command is printed for it", "!--row-set")
 }

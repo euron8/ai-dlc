@@ -80,7 +80,7 @@ func artifactBudgetNotes(notes []string, rel string) []string {
 	return out
 }
 
-// artifactBudgetUnjudged says what about a snapshot's dispatch times was not judged, a line each.
+// artifactBudgetUnjudged says what about a snapshot's dispatch times was not judged, or was by a damaged record, a line each.
 func artifactBudgetUnjudged(t artifactBudgetTimed, rel, ledger string) []string {
 	var out []string
 	say := func(format string, a ...any) { out = append(out, "SKIP  "+rel+": "+fmt.Sprintf(format, a...)) }
@@ -91,7 +91,7 @@ func artifactBudgetUnjudged(t artifactBudgetTimed, rel, ledger string) []string 
 	if t.Unread > 0 {
 		say("%d line(s) of the spawn ledger gave no dispatch, dispatched-at compared with the others only", t.Unread)
 	}
-	return append(out, artifactBudgetNotes(t.Notes, rel)...)
+	return append(append(out, artifactBudgetNotes(t.Notes, rel)...), t.Damaged...)
 }
 
 // artifactBudgetReport turns what a sweep read into its lines, its exit and its values. A finding is printed

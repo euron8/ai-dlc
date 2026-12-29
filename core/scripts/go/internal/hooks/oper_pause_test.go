@@ -377,6 +377,9 @@ func TestOperPauseTags(t *testing.T) {
 		return lines
 	}
 	both := shared("DP-1-1", "DP-1-12")
+	scope := operPausePending("DP-5-1", "- A: Confirm scope S5 cite-1 (Recommended)", "- B: correct it")
+	open := shared("DP-1-1", "DP-5-1")
+	confirmed := []string{record.DecScopeTag + "DP-5-1", record.DecSharedTag + "DP-1-1"}
 	tag := newOperPauseRig(t).tag
 	for name, c := range map[string]struct {
 		pending, prompt string
@@ -390,13 +393,36 @@ func TestOperPauseTags(t *testing.T) {
 		"one open, text the steering check drops":     {one, "why does it show " + tag + " x>?", []string{"DP-1-1"}},
 		"two open, the prompt after a compaction":     {one + two, steer.CompactResumeOpening + " yes", nil},
 		"two open, another id named":                  {one + two, "dp-9-9 is right", nil},
-		"a scope confirmed beside another":            {one + operPausePending("DP-5-1", "- A: Confirm scope S5 cite-1 (Recommended)"), "Confirm scope S5", shared("DP-1-1", "DP-5-1")},
+		"a scope confirmed beside another":            {one + scope, "Confirm scope S5", confirmed},
+		"a scope, with the badge":                     {one + scope, "Confirm scope S5 (Recommended) ", confirmed},
+		"a scope, no label on its option":             {one + operPausePending("DP-5-1", "- Confirm scope S5 cite-1 (Recommended)"), "Confirm scope S5", confirmed},
+		"a scope, its option in a part":               {one + operPausePending("DP-5-1") + "### Options\n- A: Confirm scope S5 cite-1 (Recommended)\n", "Confirm scope S5", confirmed},
+		"a scope, its option names another":           {one + operPausePending("DP-5-1", "- A: Confirm scope S5 after DP-1-1 (Recommended)"), "Confirm scope S5", confirmed},
+		"a scope, that option typed":                  {one + operPausePending("DP-5-1", "- A: Confirm scope S5 after DP-1-1 (Recommended)"), "Confirm scope S5 after DP-1-1", []string{"DP-1-1"}},
+		"a scope, that option names a closed one":     {one + operPausePending("DP-5-1", "- A: Confirm scope S5 after DP-4-4 (Recommended)"), "Confirm scope S5 after DP-4-4", nil},
+		"a scope, more words":                         {one + scope, "Confirm scope S5 without BL-5", open},
+		"a scope, a second line":                      {one + scope, "Confirm scope S5\nbut wait", open},
+		"a scope, another sprint":                     {one + scope, "Confirm scope S50", open},
+		"a scope, the number of another begins so":    {one + operPausePending("DP-5-1", "- A: Confirm scope S50 (Recommended)"), "Confirm scope S5", open},
+		"a scope, after a command":                    {one + scope, "/ai-dlc Confirm scope S5", open},
+		"a scope not recommended":                     {one + operPausePending("DP-5-1", "- A: Confirm scope S5 cite-1", "- B: wait (Recommended)"), "Confirm scope S5", open},
+		"a scope beside a second option of it":        {one + operPausePending("DP-5-1", "- A: Confirm scope S5 cite-1 (Recommended)", "- B: Confirm scope S5 without BL-5"), "Confirm scope S5", open},
+		"a scope, a closed one under its heading":     {one + scope + "### Old\n**Veto window:** closed \u2014 DP-8-8\n", "Confirm scope S5", open},
+		"a scope, an open one under its heading":      {one + scope + strings.Replace(two, "## [", "### [", 1), "Confirm scope S5", shared("DP-1-1", "DP-5-1", "DP-1-12")},
+		"a scope under two headings":                  {one + scope + scope, "Confirm scope S5", open},
+		"a scope, its id closed under another":        {one + scope + "## Old\n**Veto window:** closed \u2014 DP-5-1\n", "Confirm scope S5", open},
+		"two scope decisions":                         {scope + operPausePending("DP-5-2", "- A: Confirm scope S5 cite-2 (Recommended)"), "Confirm scope S5", shared("DP-5-1", "DP-5-2")},
+		"a scope, another open one speaks of a scope": {operPausePending("DP-1-1", "Widen the Scope?") + scope, "Confirm scope S5", open},
+		"a scope, a closed one speaks of a scope":     {one + operPausePending("DP-3-3", "Widen the scope?", "**Proceeded:** x") + scope, "Confirm scope S5", confirmed},
+		"a scope alone":                               {scope, "Confirm scope S5", []string{"DP-5-1"}},
+		"one open, a closed one named":                {one + strings.Replace(two, "open \u2014", "closed \u2014", 1), "yes, DP-1-12", []string{record.DecAstrayTag + "DP-1-1"}},
+		"one open, resume and another named":          {one, "/ai-dlc resume dp-9-9", []string{record.DecAstrayTag + "DP-1-1"}},
 		"the same id twice beside another":            {one + one + two, "yes", shared("DP-1-1", "DP-1-12")},
 		"two open, resume":                            {one + two, "/ai-dlc resume", nil},
 		"one named":                                   {one + two, "ok DP-1-1.", []string{"DP-1-1"}},
 		"named in small letters":                      {one + two, "ok dp-1-12", []string{"DP-1-12"}},
 		"both named":                                  {one + two, "DP-1-12 and\nDP-1-1", []string{"DP-1-1", "DP-1-12"}},
-		"inside a longer id":                          {one + done, "about DP-1-123 and XDP-2-3", []string{"DP-1-1"}},
+		"inside a longer id":                          {one + done, "about DP-1-123 and XDP-2-3", []string{record.DecAstrayTag + "DP-1-1"}},
 		"inside a longer id, two open":                {one + two, "about DP-1-123", nil},
 		"a letter of another alphabet":                {one + two, "éDP-1-1é", []string{"DP-1-1"}},
 		"proceeded, not named":                        {done, "yes", nil},
@@ -438,7 +464,7 @@ func TestOperPauseTags(t *testing.T) {
 		"split, another id not taken in a part":       {strings.Replace(one, "**Decision", "### Old\n**Veto window:** closed \u2014 DP-8-8\n**Not taken:** x\n### Question\n**Decision", 1), "yes", []string{"DP-1-1"}},
 		"split, another id act checked in a part":     {strings.Replace(one, "**Decision", "### Old\n**Veto window:** closed \u2014 DP-8-8\n**Act check:** x\n### Question\n**Decision", 1), "yes", []string{"DP-1-1"}},
 		"whole, proceeded beside two closed windows":  {one + "### Later\n**Veto window:** closed \u2014 DP-8-8\n**Veto window:** closed \u2014 DP-1-1\n**Proceeded:** x\n" + two, "yes", []string{"DP-1-12"}},
-		"split, its first window is no decision":      {"## Pending\n### Question\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation, y\n### Window\n**Veto window:** open \u2014 DP-1-1\n" + strings.Replace(two, "## [", "### [", 1), "DP-1-1", []string{"DP-1-12"}},
+		"split, its first window is no decision":      {"## Pending\n### Question\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation, y\n### Window\n**Veto window:** open \u2014 DP-1-1\n" + strings.Replace(two, "## [", "### [", 1), "DP-1-1", []string{record.DecAstrayTag + "DP-1-12"}},
 		"whole, another id closed names it in a line": {one + "### Old\n**Veto window:** closed \u2014 DP-8-8\n**Reversed:** x, for DP-1-1\n", "yes", []string{"DP-1-1"}},
 		"parts, the question apart":                   {strings.Replace(one, "**Decision", "### Question\n**Decision", 1), "DP-1-1", []string{"DP-1-1"}},
 		"no window line":                              {strings.Replace(one, "open \u2014", "closed \u2014", 1), "DP-1-1", nil},
@@ -451,7 +477,9 @@ func TestOperPauseTags(t *testing.T) {
 		"resume and more":                             {one, "/ai-dlc resume now", []string{"DP-1-1"}},
 		"a quoted entry, own lines name":              {one + two, quoted + "DP-1-1 yes", []string{"DP-1-1"}},
 		"a quoted entry, own lines do not":            {one + two, quoted + "yes", []string{"DP-1-12"}},
-		"a quoted entry, one open":                    {one, quoted + "yes", []string{"DP-1-1"}},
+		"a quoted entry, one open":                    {one, quoted + "yes", []string{record.DecAstrayTag + "DP-1-1"}},
+		"a quoted entry, the one open named":          {one, quoted + "DP-1-1: yes", []string{"DP-1-1"}},
+		"the same split, the other named":             {"## Pending\n### Question\n**Status:** DECIDED_AUTONOMOUSLY\n**Decision/Question:** source: recommendation, y\n### Window\n**Veto window:** open \u2014 DP-1-1\n" + strings.Replace(two, "## [", "### [", 1), "DP-1-12", []string{"DP-1-12"}},
 		"no file":                                     {"", "DP-1-1", nil},
 	} {
 		t.Run(name, func(t *testing.T) {

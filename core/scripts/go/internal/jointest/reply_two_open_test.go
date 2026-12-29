@@ -110,16 +110,16 @@ func TestReplyNamedStandsBesideUnnamed(t *testing.T) {
 	}
 }
 
-// The confirmation of a scope that does not name its decision is such a reply too, for the scope decision and the other. With the
-// id after it, it is the scope decision's answer, in the form that the scope check takes.
+// The confirmation of a scope with more words, and without its decision's id, is such a reply too, for the scope decision and the
+// other. With the id after it, it is the scope decision's answer, in the form that the scope check takes.
 func TestReplyConfirmsScopeBesideAnother(t *testing.T) {
 	x := newTimed(t)
 	x.openBeside("02:05", "02:40")
 	steerPut(t, x.pending(), []byte(strings.Replace(x.entry(), "**Filed at step:**", "- A: Confirm scope S7 cite-1 (Recommended)\n**Filed at step:**", 1)), basetest.Start)
-	x.typed("02:30", "Confirm scope S7")
+	x.typed("02:30", "Confirm scope S7 without BL-5")
 	for id, other := range map[string]string{timedID: timedOther, timedOther: timedID} {
 		if r := x.askOf(id, "03:05", record.DecVerifyVerb); r.Values["outcome"] != record.DecRefused || r.Values["reply"] != "" || !strings.HasPrefix(r.Values["line"], "TIMED-UNNAMED-REPLY ") ||
-			!strings.Contains(r.Values["line"], "Also open: "+other+".") || !strings.Contains(string(r.Printed), "\nBODY Confirm scope S7\n") {
+			!strings.Contains(r.Values["line"], "Also open: "+other+".") || !strings.Contains(string(r.Printed), "\nBODY Confirm scope S7 without BL-5\n") {
 			t.Errorf("%s: exit %d %s\n%s", id, r.Exit, r.Values["outcome"], r.Printed)
 		}
 	}

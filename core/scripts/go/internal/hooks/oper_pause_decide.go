@@ -136,12 +136,21 @@ type operPauseDecision struct {
 // see operPauseHeading.
 func operPauseTimed(entries []record.DecEntry) []operPauseDecision {
 	var out []operPauseDecision
+	for _, parts := range operPauseGroups(entries) {
+		out = append(out, operPauseHeading(parts)...)
+	}
+	return out
+}
+
+// operPauseGroups is the entries by "## " heading, each with its "### " parts.
+func operPauseGroups(entries []record.DecEntry) [][]record.DecEntry {
+	var out [][]record.DecEntry
 	for from := 0; from < len(entries); {
 		to := from + 1
 		for to < len(entries) && entries[to].File == entries[from].File && strings.HasPrefix(entries[to].Text[0], "### ") {
 			to++
 		}
-		out = append(out, operPauseHeading(entries[from:to])...)
+		out = append(out, entries[from:to])
 		from = to
 	}
 	return out
@@ -196,22 +205,50 @@ func operPauseIDs(text string, entries []record.DecEntry) []string {
 	return out
 }
 
+// operPauseReplyTo is the decisions a message is recorded for, by the kind of line each gets.
+type operPauseReplyTo struct {
+	IDs    []string // answered
+	Shared []string // several are open, and the words name none
+	Scope  string   // the one of those whose scope the words confirm
+	Astray []string // the only one open, where the words name only others
+}
+
+// lines is the lines the message's entry carries.
+func (r operPauseReplyTo) lines() []string {
+	var out []string
+	add := func(tag string, ids ...string) {
+		for _, id := range ids {
+			out = append(out, tag+id)
+		}
+	}
+	add("- Pending decision: ", r.IDs...)
+	if r.Scope != "" {
+		add(record.DecScopeTag, r.Scope)
+	}
+	add(record.DecSharedTag, r.Shared...)
+	add(record.DecAstrayTag, r.Astray...)
+	return out
+}
+
 // operPauseAnswered is the decisions a reply answers. own is the body without the lines of a quoted entry: the
 // ones it names win, then the ones named anywhere in the body, so that a reply that quotes an entry and names it
 // in no word of its own still answers it. Naming none, it answers the one open decision. With several open it may
 // answer any of them, and those are shared: the open ones that the steering check holds for these words, so words that
-// name some other decision answer none. A command that resumes or hands off a session answers none it does not name, and
+// name some other decision answer none. Where one is open and the words name only others, a closed one or none there is, it
+// is astray: the check of the open one shows the words, and nobody takes them as its answer. Of several open ones the
+// decision whose scope the words confirm is told apart. A command that resumes or hands off a session answers none it does not name, and
 // one id open alone, but under two headings, gets no answer.
-func operPauseAnswered(command, body, own string, entries []record.DecEntry) (ids, shared []string) {
+func operPauseAnswered(command, body, own string, entries []record.DecEntry) operPauseReplyTo {
+	var ids []string
 	for _, text := range []string{own, body} {
 		if ids := operPauseIDs(text, entries); len(ids) > 0 {
-			return ids, nil
+			return operPauseReplyTo{IDs: ids}
 		}
 	}
 	if strings.HasPrefix(command, "/") {
 		switch base.LowerASCII(operPauseNoSpace(body)) {
 		case "resume", "handoff":
-			return nil, nil
+			return operPauseReplyTo{}
 		}
 	}
 	headings := 0
@@ -224,16 +261,84 @@ func operPauseAnswered(command, body, own string, entries []record.DecEntry) (id
 			ids = append(ids, d.ID)
 		}
 	}
-	if headings < 2 {
-		return ids, nil
-	}
-	if len(ids) < 2 {
-		return nil, nil
-	}
 	said := steer.QuoteNormal(body)
-	return nil, slices.DeleteFunc(ids, func(id string) bool {
-		return !steer.OperatorAnswers(said, strings.HasPrefix(command, "/"), id)
-	})
+	other := func(id string) bool { return !steer.OperatorAnswers(said, strings.HasPrefix(command, "/"), id) }
+	switch {
+	case headings == 1 && other(ids[0]):
+		return operPauseReplyTo{Astray: ids}
+	case headings < 2:
+		return operPauseReplyTo{IDs: ids}
+	case len(ids) < 2:
+		return operPauseReplyTo{}
+	}
+	r := operPauseReplyTo{Shared: slices.DeleteFunc(ids, other)}
+	if command == operPauseTyped {
+		r.Scope = operPauseScope(body, entries)
+	}
+	r.Shared = slices.DeleteFunc(r.Shared, func(id string) bool { return id == r.Scope })
+	return r
+}
+
+// operPauseOption is an option line of an entry: its marker, a label it may have, and the option.
+var operPauseOption = regexp.MustCompile(`^[ \t]*(?:[-*\x{2022}]|[0-9]+[.)]|[A-Za-z][.)])[ \t]+(?:[A-Za-z0-9]+[:.)][ \t]+)?(.*)$`)
+
+// operPauseScope is the open decision whose scope the message confirms, where only that decision can be meant: the message
+// is the confirmation and nothing else; one open decision recommends an option that opens with it, and no other option there
+// holds those words; no other decision, open or closed, is under its heading, and it is under no other; and no other open
+// decision speaks of a scope. "" otherwise.
+func operPauseScope(body string, entries []record.DecEntry) string {
+	words := record.DecScopeWords(body)
+	if words == "" {
+		return ""
+	}
+	found := ""
+	var elsewhere []string // the ids of the windows under the other headings
+	for _, parts := range operPauseGroups(entries) {
+		open, recommends, holds := false, 0, 0
+		var windows, text []string
+		for _, d := range operPauseHeading(parts) {
+			open = open || d.Open
+		}
+		for _, e := range parts {
+			windows, text = append(windows, record.OperWindowIDs(e)...), append(text, e.Text...)
+		}
+		for _, l := range text {
+			m := operPauseOption.FindStringSubmatch(base.TrimRightSpaceC(l))
+			if m == nil || !operPauseHolds(m[1], words) {
+				continue
+			}
+			holds++
+			if strings.HasPrefix(m[1], words) && strings.HasSuffix(m[1], " "+steer.DecisionRecommended) {
+				recommends++
+			}
+		}
+		switch {
+		case open && recommends == 1 && holds == 1 && found == "" && len(slices.Compact(slices.Clone(windows))) == 1:
+			found = windows[0]
+		case open && strings.Contains(base.LowerASCII(strings.Join(text, "\n")), "scope"):
+			return ""
+		default:
+			elsewhere = append(elsewhere, windows...)
+		}
+	}
+	if slices.Contains(elsewhere, found) {
+		return ""
+	}
+	return found
+}
+
+// operPauseHolds: the option holds the confirmation, and not one of a sprint whose number only begins the same.
+func operPauseHolds(option, words string) bool {
+	for {
+		i := strings.Index(option, words)
+		if i < 0 {
+			return false
+		}
+		option = option[i+len(words):]
+		if option == "" || !base.IsDigitC(option[0]) {
+			return true
+		}
+	}
 }
 
 func operPauseNoSpace(s string) string {
@@ -257,19 +362,13 @@ func operPauseOwn(lines []record.DecHistLine) string {
 }
 
 // operPauseEntry is one message's entry in the history of requests.
-func operPauseEntry(at, session, command, body string, ids, shared []string) record.DecHistEntry {
-	e := record.DecHistEntry{
+func operPauseEntry(at, session, command, body string, to operPauseReplyTo) record.DecHistEntry {
+	return record.DecHistEntry{
 		Heading: at + " -- " + command,
 		Before:  []string{"- Session: " + record.OperOneLine(session)},
+		After:   to.lines(),
 		Body:    body,
 	}
-	for _, id := range ids {
-		e.After = append(e.After, "- Pending decision: "+id)
-	}
-	for _, id := range shared {
-		e.After = append(e.After, record.DecSharedTag+id)
-	}
-	return e
 }
 
 // The words a skipped pause gives for the kind of session a message was typed in; "" pauses.

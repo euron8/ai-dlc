@@ -10,6 +10,7 @@ import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 	"ai-dlc/internal/steer"
 )
 
@@ -146,6 +147,36 @@ func TestAgentFlight(t *testing.T) {
 				t.Errorf("said %+v, want %q", got, c.tell)
 			}
 		})
+	}
+}
+
+// The time that a damaged transcript of the lead still holds writes no row: a dispatch without a ledger row gets none.
+func TestAgentFlightDamagedLead(t *testing.T) {
+	shared, control := basetest.World(t, basetest.Installed())
+	home := t.TempDir()
+	control.SetEnv("HOME", home)
+	const line = `{"type":"assistant","timestamp":"2030-01-01T00:00:00.5Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_new","name":"Agent","input":{"prompt":"go`
+	c := agentFlightCase{in: map[string]any{"prompt": "x\nDeliverable: out/x.md"}, response: map[string]any{"status": "async_launched", "agentId": "a1"}}
+	w := agentTestOwn(t, shared)
+	for _, row := range []bool{true, false} {
+		tree := agentFlightTree()
+		if !row {
+			tree[agentTestState+"spawn-ledger.jsonl"] = agentTestLedgerRow("toolu_old", "x", "dev", "1/2 a", "")
+		}
+		agentTestPlant(t, w.Root, tree)
+		lead := filepath.Join(home, ".claude", "projects", record.TranscriptSlug(w.Root), "s1.jsonl")
+		agentTestPlant(t, "/", map[string]string{lead: line + "\n", record.TranscriptSubagentMetaPath(lead, "a1"): `{"toolUseId":"toolu_new"}`})
+		if d := round.WaitDispatchTime(agentFlightWorld(w, Payload{SessionID: "s1"}), "toolu_new", ""); !row && d.DamagedTS != "2030-01-01T00:00:00Z" {
+			t.Fatalf("the line gives no time: %+v", d)
+		}
+		wrote := 0
+		basetest.Stub(t, record.SnapshotUpdateVerb, func(base.World, []string) base.Result {
+			wrote++
+			return base.Result{}
+		})
+		if got := agentFlightRun(w, c.payload(t, w.Root)); (wrote == 1) != row || got.Feedback != "" || got.Message != "" {
+			t.Errorf("a ledger row %v: %d written, said %+v", row, wrote, got)
+		}
 	}
 }
 

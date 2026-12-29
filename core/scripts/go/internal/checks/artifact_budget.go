@@ -120,7 +120,7 @@ func artifactBudgetStamps(w base.World, call artifactBudgetCall) base.Result {
 
 	t := artifactBudgetTimes(w, doc, rel, artifactBudgetBeside(call.Candidate), keep)
 	bad = append(append(bad, t.Backdated...), t.Late...)
-	warns = append(warns, artifactBudgetNotes(t.Notes, rel)...)
+	warns = append(append(warns, artifactBudgetNotes(t.Notes, rel)...), t.Damaged...)
 	unsettled := t.Unsettled
 	if len(t.Skipped) > 0 {
 		// A new row is of a dispatch just made, so one that nothing tells the time of is refused too. One that was
@@ -160,6 +160,7 @@ type artifactBudgetTimed struct {
 	Backdated, Late []string
 	Unsettled       []string // a line for each row whose dispatch time is not known, for something damaged
 	Skipped         []artifactBudgetSkipped
+	Damaged         []string // a line for each row that passed by the time in a damaged transcript
 	Notes           []string // what the resolver said beside its answers, each once
 }
 
@@ -232,6 +233,8 @@ func artifactBudgetTimes(w base.World, d record.SnapshotDoc, rel, dir string, ke
 			t.Late = append(t.Late, line)
 		case artifactBudgetIsUnsettled:
 			t.Unsettled = append(t.Unsettled, line)
+		case artifactBudgetIsDamaged:
+			t.Damaged = append(t.Damaged, line)
 		case artifactBudgetIsSkipped:
 			t.Skipped = append(t.Skipped, artifactBudgetSkipped{r, line})
 		}
