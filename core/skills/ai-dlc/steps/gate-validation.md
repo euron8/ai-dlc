@@ -3057,14 +3057,18 @@ after it is out of scope — binding to the gate's sprint instead would
 retroactively spec-require a story written before the layer existed. Report
 `SKIPPED-PRE-ADOPTION s<story-sprint> < s<floor>` for those.
 
-**Check.** Run `scripts/ai-dlc/go/ai-dlc check spec-join --spec <spec-folder>
---prd <prd> --story <each in-scope story>` (plus `--baseline <file>` if this project
-carries one), passing `--spine` with the
-`ARCHITECTURE-SPINE.md` path, `--spine-lint` with
-`lint_spine.py`'s JSON output. Exit 0 required.
+**Check.** At the gate, `scripts/ai-dlc/go/ai-dlc gate arms` runs `check spec-join` for
+this row. Of the row's files only the stories can be named to it (`--story`); every other one is read at a fixed place. The row reads the sprint's spec folder, the PRD,
+each in-scope story, the sprint's locked requirements at
+`_bmad-output/planning-artifacts/s<N>/locked-requirements.md`, the spine at
+`_bmad-output/planning-artifacts/s<N>/architecture-spine/ARCHITECTURE-SPINE.md` and
+`lint_spine.py`'s JSON output at
+`_bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json`.
+Exit 0 required. A spine or lint JSON that is not at its path fails the row: put the architecture
+step's output there (`architecture.md` section 2) and run `gate arms` again.
 
-**PASS `--locked-requirements` WITH THIS SPRINT'S `locked-requirements.md` WHENEVER THE
-SPRINT HAS ONE.** That file DECLARES join (1)'s population. Without it the population is
+**A direct run of `check spec-join` PASSES `--locked-requirements` WITH THIS SPRINT'S
+`locked-requirements.md` WHENEVER THE SPRINT HAS ONE.** That file DECLARES join (1)'s population. Without it the population is
 every `LR-<...>` identifier appearing anywhere in the memlog, and a memlog is a running
 narrative rather than a declaration — an id that a typed entry merely MENTIONS, including
 one written down precisely because it does not exist, is then read back as a locked
@@ -3074,9 +3078,9 @@ requirement and hard-blocks the gate.
 a population this memlog has never mentioned; the validator refuses that rather than
 passing, and the refusal names this as the likely cause.
 
-**A sprint that genuinely ships no `locked-requirements.md` OMITS the flag** and falls back
-to the scan. Record the omission and its reason in the check's line. Passing an empty value
-is refused: it is not a way to say "there is none".
+**Only a direct run may OMIT the flag, for a sprint that genuinely ships no
+`locked-requirements.md`,** and it then falls back to the scan. At the gate a missing file
+fails the row. Passing an empty value is refused: it is not a way to say "there is none".
 
 The validator prints the population it read on every path. Read that line and record it.
 
@@ -3198,20 +3202,21 @@ failure it excused is fixed, so the line now excuses nothing while standing read
 suppress the next real instance of that id, silently. That arm is what forces the line to
 be deleted when its cause is. The two borrowed verdicts are not baselineable: they publish
 no stable per-item key here, and muting another tool's finding from this side would be
-adopting a self-declared pass by omission.
+adopting a self-declared pass by omission. The `--baseline` flag belongs to a direct run of
+`check spec-join`, and `gate arms` passes none.
 
 **Exit 2 is a FAIL, not a skip** — a zero-capability kernel, an absent
 `FR Coverage Map`, or an unreadable input closes every join vacuously. So is an unreadable
 `--baseline`: a baseline this script cannot read is not an empty one.
 
-**The terminal state of a baseline is DELETION, and until then the file is a gate INPUT.**
+**The terminal state of a baseline is DELETION, and until then the file is an INPUT of every direct run that names it.**
 The line-level rule reaches the file when the last line goes: an empty ledger suppresses
 nothing, and a flag still pointed at it is a standing affordance to re-baseline rather than
 fix. Delete the file AND remove `--baseline` from the invocation — a flag left pointed at a
 deleted path fails closed at exit 2, which is correct and unhelpful. While the file exists,
 COMMIT it. An ignore rule as ordinary as `*.txt` swallows it, and the consequence is worse
-than fragility: the gate its author runs and the gate anyone else runs are then DIFFERENT
-GATES, with nothing reporting the difference, and on a fresh clone this check DISARMs at
+than fragility: the check its author runs and the check anyone else runs are then DIFFERENT
+CHECKS, with nothing reporting the difference, and on a fresh clone a direct run DISARMs at
 exit 2 for a cause nobody diagnoses quickly. If a broad ignore rule covers the path, add a
 `!<path>` carve-out for it rather than moving the file. Any convention the file carries in its comment block belongs in a tracked
 document instead, because the file it sits in is meant to end.

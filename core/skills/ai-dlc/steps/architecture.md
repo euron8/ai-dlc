@@ -18,7 +18,7 @@ After a compaction the snapshot's Pipeline Position carries `sub_step`, the sect
 |---|---|---|
 | `0` | 0. Exploration dispatch (Rule 24) | where the section calls for an `analyst`, join its context digest `s<N>/architecture-context.md`, dispatching one only when that file is absent and no teammate row lists one; then list the `*-deferral-p*.md` records, check every `deferred-to: architecture` key is in that digest, and go on to section 1 |
 | `2` | 2. Architecture Creation or Update | read `s<N>/architecture-chain.md` in `offset`/`limit` chunks of at most 16 KB and re-arm the section's `--complete` join on it, never dispatching a second architect beside a live one; once it reports `DELIVERED`, route each finding and operator-owned value its `## Architect handoff` section lists that is not routed yet |
-| `3` | 3. Solutioning Gate | read the readiness findings in the chain record's `## Architect handoff` section and `s<N>/implementation-readiness-architecture.md` if it was written, route each design-coherence finding that is not routed yet, then go on to section 4 |
+| `3` | 3. Solutioning Gate | read the readiness findings in the chain record's `## Architect handoff` section and `s<N>/implementation-readiness-architecture.md` if it was written, route each design-coherence finding that is not routed yet, see that the spine and its lint JSON stand at the two paths section 2 gives, then go on to section 4 |
 | `4` | 4. Validation Cycle (Rule 8) | when no pass file exists yet, decide the section's **intensity** parameter first; otherwise read the newest pass file of the cycle's adversarial series in `offset`/`limit` chunks of at most 16 KB and continue at the next pass, or at §4a when the cycle has converged |
 | `4a` | 4a. Regenerate the architecture index (Rule 25(b) slice enabler) | check `git log` for the commit of the changelog, the index and the architecture doc, and run `architecture close` only when it is missing; then run `architecture prenonce` and the escalation vocabulary check, repairing what they name |
 | `5` | 5. Gate Validation and Proceed | run the `Seam B` auto-handoff evaluation; on CONTINUE run gate validation [planning] with the `--series` arguments the section names, then read `stories-test-strategy.md` |
@@ -105,8 +105,8 @@ set), section 3's readiness findings, every operator-owned value it did not
 pick, and every change a notarized file would need. Once the join reports the
 record `DELIVERED`, the lead reads the record's `## Architect handoff` section
 and the record's `<lint json>` list, routes each finding and puts each
-operator-owned value on the timed route (`escalations.md`, "Timed decisions"), and only then starts section 4. The lead
-passes the record's `<lint json>` to Check 30.
+operator-owned value on the timed route (`escalations.md`, "Timed decisions"), and only then starts section 4. Section 4
+does not start until the spine and its lint JSON both stand at the two fixed paths given below. When one does not, the lead moves it there, or runs the `lint_spine.py` command below when there is no lint JSON.
 
 **Invoke `/bmad-architecture` for EVERY variant that reaches this step**, not
 only greenfield/brownfield-b. It takes the spec package as its richest input,
@@ -114,8 +114,15 @@ produces `ARCHITECTURE-SPINE.md` as a lean spine of invariants, and carries
 `AD-<n>` decision IDs each bearing `Binds` / `Prevents` / `Rule`. It also
 loads a parent spine's `AD`s as binding and read-only, so a new `AD` that
 contradicts or weakens an inherited one is surfaced as a conflict rather than
-applied as a local override. Adopt the spine as a spec companion, keeping
-`AD` IDs stable.
+applied as a local override. Keep `AD` IDs stable.
+
+The spine and its lint JSON are required outputs of this section at fixed paths.
+The skill's run folder is
+`_bmad-output/planning-artifacts/s<N>/architecture-spine/`; the spine is
+`_bmad-output/planning-artifacts/s<N>/architecture-spine/ARCHITECTURE-SPINE.md`;
+the lint JSON, `<lint json>` in this section, is
+`_bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json`.
+The story gate reads the spine and its lint JSON at these two paths only.
 
 The architect runs that skill's reviewer lenses inline in its own context, one
 after another, and spawns no subagent for them.
@@ -124,10 +131,10 @@ after another, and spawns no subagent for them.
 for unfilled placeholders, duplicate or non-monotonic `AD` IDs, an `AD`
 missing Binds/Prevents/Rule, and an unpinned stack version — and **exits 0
 unconditionally, by design, leaving the decision to its caller.** Run it as
-`uv run .claude/skills/bmad-architecture/scripts/lint_spine.py --workspace <the run folder holding ARCHITECTURE-SPINE.md> -o <lint json>`,
+`uv run .claude/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/planning-artifacts/s<N>/architecture-spine/ -o _bmad-output/planning-artifacts/s<N>/architecture-spine-lint.json`,
 the form `bmad-architecture`'s `references/reviewer-gate.md` gives for its
 deterministic pass: `--workspace` takes the folder, never the spine file.
-Pass `<lint json>` to gate-validation Check 30 via `--spine-lint`; that check is the
+gate-validation Check 30 reads the lint JSON at that path and is the
 caller that decides. Do not re-implement the linter.
 
 The per-variant guidance below governs the CONTENT of the design, not

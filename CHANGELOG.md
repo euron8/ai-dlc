@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1510.0] - 2026-12-29
+
+### The architecture step names the two files the story gate reads (BL-1561)
+
+- The story gate reads the architecture spine and its lint output from two fixed places in the sprint's planning folder. The architecture step did not name them, so a sprint that kept its spine beside the spec, or gave the lint file another name, could not open its story gate once the spec layer was in force.
+- The architecture step now names both files as required outputs, `s<N>/architecture-spine/ARCHITECTURE-SPINE.md` and `s<N>/architecture-spine-lint.json`, and does not go on to its validation until both are there. The checks at the end of the story step read the same two files, so one in the wrong place shows before the gate.
+- Check 30 no longer tells the lead to pass flags that `gate arms` does not take. It says what the gate reads, and that `--baseline` works only when you run `check spec-join` yourself.
+- The gate itself is unchanged. If your spine is somewhere else now, move it and its lint output to these two paths.
+
 ## [0.1509.0] - 2026-12-29
 
 ### The file `<lock>.break` stays out of the ignore patterns, as a known limit (BL-1540)

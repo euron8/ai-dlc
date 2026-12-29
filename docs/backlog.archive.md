@@ -60073,3 +60073,35 @@ Provenance: batch 286, cluster REPOGAPS, by ai-dlc-db; id allocated by lead ai-d
 
 verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestStateListIsWhatIsBuilt|TestStateListHasTheTemporaryNames|TestStatefileSchemaParse|TestStatefileOutOfRootUnderTheRoot)$' ./internal/jointest ./internal/record)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 4 ]
 
+## BL-1561 — the architecture step does not name the two files the story gate reads
+
+Done when the steps that write, check and gate the architecture spine and its lint output name the paths that row 30 of the story gate reads, and a test holds them to the gate's table.
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/skills/ai-dlc/steps/architecture.md`. Discharges PC-S327-GATE30-SPINE-SLOT-VS-SPEC-COMPANION.
+
+Row 30 reads the spine at `s<N>/architecture-spine/ARCHITECTURE-SPINE.md` and its lint output at `s<N>/architecture-spine-lint.json`, both under the planning artifacts. The architecture step said to adopt the spine as a spec companion, left the run folder and the lint file's name open, and told the lead to pass the lint file with a flag that `gate arms` does not take. A step followed as written could leave either file elsewhere, and the story gate then could not open, where the sprint has stories and the spec layer is in force.
+
+Shown on 0.1508.0, in a project made by `install.sh`, with one story and `gate arms --gate story`:
+
+- The spine beside the spec: row 30 fails, `--spine names an unreadable file`.
+- The spine at its path, the lint output under another name: row 30 fails, `--spine-lint names an unreadable file`.
+- Control, both at their paths: row 30 passes.
+- `gate arms` with `--spine-lint`: exit 2, an unknown flag.
+
+Work list:
+
+1. BUILT. Section 2 of `architecture.md` names both paths as required outputs, and section 4 does not start until both files are there; the step says what to do when one is not.
+2. BUILT. Check 30 of `gate-validation.md` says what the row reads, and that `gate arms` can be told the stories and none of the row's other files. It also says that `--baseline`, and leaving out `--locked-requirements`, belong to a direct run of `check spec-join`: the row passes no baseline and always passes the locked requirements.
+3. BUILT. The authoring self-check and the spec-join check of `stories-test-strategy.md` take the two paths written out, so a file in another place fails there, before the gate.
+
+The gate's table is unchanged.
+
+Result: `TestSpinePathsNamed` takes the two paths from the table and finds each in all four places, and in the lint command of the architecture step.
+
+Step: architecture
+
+Provenance: batch 286, cluster SPINESLOT, by ai-dlc-4c; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1510.0).** Batch 286. Items 1 to 3.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestSpinePathsNamed(" internal/jointest/prose_rules_test.go || exit 9; n="$(go test -count=1 -v -run "^TestSpinePathsNamed$" ./internal/jointest | grep -c "^--- PASS: TestSpinePathsNamed ")"; [ "$n" = 1 ] || exit 3
