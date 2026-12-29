@@ -2,6 +2,7 @@ package extract
 
 import (
 	"regexp"
+	"strings"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/hooks"
@@ -71,7 +72,7 @@ func oldDeeds(s hooks.FrameShellSeg) []deed {
 	case "gate-transition.sh":
 		return old(gateThreePlan(gateThreeOf(args))...)
 	case "merge-review-shards.sh": // given the transcripts, it starts the gate 3 of a story that is ready
-		if has["--transcript-dir"] || has[unread] {
+		if !has["--check-shard"] && (has["--transcript-dir"] || has[unread]) { // the check of one part starts none
 			return old(gateThreePlan([]deed{gateThree(true)})...)
 		}
 	case "deploy-validate-run.sh":
@@ -119,7 +120,8 @@ func oldDeeds(s hooks.FrameShellSeg) []deed {
 				continue
 			}
 			if m := oldCloseRE.FindStringSubmatch(base.TrimLeftSpaceC(subject)); m != nil {
-				return old(deed{Kind: factEnd, Sprint: sprintNumber(m[1]), Says: oldSaysCommit})
+				first, _, _ := strings.Cut(subject, "\n")
+				return old(deed{Kind: factEnd, Sprint: sprintNumber(m[1]), Says: oldSaysCommit, Subject: first})
 			}
 			return other
 		}
@@ -127,3 +129,31 @@ func oldDeeds(s hooks.FrameShellSeg) []deed {
 	}
 	return nil
 }
+
+// commitShown is what shows that a close commit was made when only the last line of what git printed is seen, and a log
+// follows at once: the end of a commit's summary, which git prints for a commit that it made, and below it the log's newest
+// line with this subject. nil when something else in the command may have printed such an end.
+func commitShown(segs []hooks.FrameShellSeg, parts []part, d deed) *regexp.Regexp {
+	i := d.Run
+	if d.Subject == "" || !strings.HasPrefix(segs[i].Raw, "git commit ") || i+2 >= len(segs) || !strings.HasPrefix(segs[i].After, "|") || segs[i].After == "||" || !lastRE.MatchString(segs[i+1].Raw) || !logRE.MatchString(segs[i+2].Raw) {
+		return nil
+	}
+	quietGit := func(s hooks.FrameShellSeg) bool {
+		sub, _, _, ok := hooks.FrameShellGit(s)
+		return ok && sub != "commit" && gitSilent[sub]
+	}
+	for j, p := range parts {
+		if s := p.seg; (j < i || j > i+2) && p.out == "" && !silent[s.Prog()] && !quietGit(s) && (s.Prog() != "" || inShell(s)) {
+			return nil
+		}
+	}
+	return regexp.MustCompile(`(?m)^ ?(?:[0-9]+ files? changed[^\n]*|(?:create|delete) mode [0-7]{6} [^\n]*)\n[0-9a-f]{7,40} (?:\([^)\n]*\) )?` +
+		regexp.QuoteMeta(d.Subject) + `$`)
+}
+
+var (
+	// lastRE is a tail of one line.
+	lastRE = regexp.MustCompile(`^tail (?:-n ?|-|--lines=)1$`)
+	// logRE is a log that begins with the newest commit, a line for each: nothing in it picks some of them.
+	logRE = regexp.MustCompile(`^git log(?: (?:--oneline|-n ?[0-9]+|-[0-9]+|--format=['"]%h %s['"]))+$`)
+)

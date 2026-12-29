@@ -19,6 +19,18 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1524.0] - 2026-12-29
+
+### Six wrong readings of the tool for a sprint's hours and dollars are mended (BL-1578)
+
+- For work on ai-dlc itself: `core/scripts/go/ai-dlc-release analysis extract` was compared with published figures for the first time, and six of its readings were wrong. Nothing changes in a project.
+- The time between a handoff and the resume is no longer charged as waiting for the operator when the client compacts the session in between.
+- A look at a later part of the route or handoff file no longer moves the hours that follow to that step, and words written behind a step's file name no longer make a step of their own.
+- A teammate whose own file does not say which call started it, and the agents it started, now get the step in which the lead started it.
+- A sprint's close is seen in two more forms: when the file with its exit is read beside its output, and when only the last line of the close commit is shown with the log behind it. Without them the sprint ended too late.
+- A reviewer's check of its own part is no longer reported as a possible start of a gate.
+- The comparison is not finished. Until it is, no decision rests on the tool's figures.
+
 ## [0.1523.0] - 2026-12-29
 
 ### The release steps ask git again right before they act on the answer (BL-1585)

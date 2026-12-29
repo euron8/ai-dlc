@@ -140,7 +140,8 @@ func (w *walker) step(t int64) string {
 }
 
 // read takes a step file the lead read. A read moves the label in three cases only: route and handoff, which no
-// program writes as the step in force; the step in force itself, which ends either; and any step while none is known.
+// program writes as the step in force; the step in force itself, which ends either; and any step while none is known. A
+// read of a later piece of route or handoff is a look at it: it moves the label only while no step is known.
 func (w *walker) read(u use, t int64) {
 	if u.Step == "gate-validation" && w.line.at(t).Gate != "" {
 		w.over = "" // back in the open gate
@@ -148,20 +149,22 @@ func (w *walker) read(u use, t int64) {
 	if strings.HasPrefix(u.Step, "_") || u.Step == "gate-validation" {
 		return
 	}
-	known := w.line.at(t).Step
-	if w.updating && !w.entered && u.Step != "route" {
+	known, step := w.line.at(t).Step, u.Step
+	if step == "route-fresh-start" {
+		step = "route"
+	}
+	apart := step == "route" || step == "handoff"
+	if w.updating && !w.entered && (u.Step != "route" || u.Later) {
 		return
 	}
 	w.entered = true
 	switch {
-	case u.Step == "route" || u.Step == "route-fresh-start":
-		w.over, w.overAt, w.guessed = "route", t, false
-	case u.Step == "handoff":
-		w.over, w.overAt, w.guessed = "handoff", t, false
-	case u.Step == known:
+	case apart && !u.Later:
+		w.over, w.overAt, w.guessed = step, t, false
+	case step == known:
 		w.over = ""
-	case known == "":
-		w.over, w.overAt, w.guessed = u.Step, t, true
+	case known == "" && !(apart && w.over != ""):
+		w.over, w.overAt, w.guessed = step, t, true
 	}
 }
 
@@ -219,7 +222,7 @@ func walkLead(t *transcript, line *timeline, sprints []sprint, agents []span, ra
 		if i > 0 {
 			label = w.step(clock)
 			if d := e.T - clock; d > 0 {
-				w.charge(out, t.Session, e, d, clock, label, inSprint, chargeAt{dup: dup || wasCopy, tail: i > lastCall, prompt: prompt[i], events: ev})
+				w.charge(out, t.Session, e, d, clock, label, inSprint, chargeAt{dup: dup || wasCopy, tail: i > lastCall, prompt: prompt[i], events: ev, at: i})
 			}
 		}
 		if i > 0 && clock-e.T > long && !dup {
@@ -312,6 +315,8 @@ func walkLead(t *transcript, line *timeline, sprints []sprint, agents []span, ra
 			w.ended = true
 			clear(w.pending)
 		case e.Settings: // the turn that was over still is
+		case e.Compact: // so it is after a compaction, but when the model goes on by itself
+			w.ended = w.ended && turnAfter(ev[i+1:]).Type != "assistant"
 		case e.Type == "user", e.Type == "assistant":
 			w.ended = false
 		}
@@ -327,11 +332,24 @@ func walkLead(t *transcript, line *timeline, sprints []sprint, agents []span, ra
 	return out
 }
 
+// turnAfter is the first record that a turn or a restart begins with: neither one that the client wrote for itself, a
+// compaction's among them, nor a command of its own. Empty when there is none.
+func turnAfter(ev []event) event {
+	for _, e := range ev {
+		turn := e.Type == "user" || e.Type == "assistant" || e.Human || e.Notice
+		if e.Restart || turn && !e.Settings && !e.Compact {
+			return e
+		}
+	}
+	return event{}
+}
+
 // chargeAt is what the charge of a stretch needs from outside the state.
 type chargeAt struct {
 	dup, tail bool
 	prompt    int
 	events    []event
+	at        int // e's place in them
 }
 
 // charge books the stretch of d milliseconds from clock that e ends.
@@ -363,7 +381,7 @@ func (w *walker) charge(out *leadWalk, session string, e event, d, clock int64, 
 	// background command is something the lead waited for.
 	case apart && w.paused && w.ended && !mine && c.prompt >= 0 && c.events[c.prompt].Resume:
 		free = freeHandoff
-	case apart && label == "handoff" && w.ended && e.Restart && !busy():
+	case apart && label == "handoff" && w.ended && !busy() && turnAfter(c.events[c.at:]).Restart:
 		free = freeHandoff
 	}
 	if free != "" {
@@ -425,6 +443,34 @@ type agentWork struct {
 	Hooks          []hookCall
 	Spawns         map[string]bool
 	Consults       []consult
+}
+
+// starters is, for a session and an agent of it, the calls in the session's files whose result names the agent as the one
+// that they started. A teammate's name can come again in another session: a call there tells nothing of this one.
+type starters map[[2]string][]string
+
+func startersOf(all []*transcript) starters {
+	s := starters{}
+	for _, t := range all {
+		for _, e := range t.Events {
+			for _, r := range e.Results {
+				if k := [2]string{t.Session, r.Agent}; r.Agent != "" && !slices.Contains(s[k], r.ID) {
+					s[k] = append(s[k], r.ID)
+				}
+			}
+		}
+	}
+	return s
+}
+
+// of is the call that started an agent of a session, "" when none names it. several: more than one does, and which it was
+// cannot be told.
+func (s starters) of(agent, session string) (call string, several bool) {
+	calls := s[[2]string{session, agent}]
+	if len(calls) != 1 {
+		return "", len(calls) > 1
+	}
+	return calls[0], false
 }
 
 // agentsOf is, for each lead, when the agents ran that a call in its file started, or that belong to its session. A

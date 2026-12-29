@@ -138,3 +138,75 @@ func TestADecidedCallBesideOneThatIsNot(t *testing.T) {
 	notes := settleGates([]*transcript{l}, nil, []record.GatelogMetric{{Gate: "requirements", TS: isoTime(at(60))}})
 	same(t, "one closed, one not told", []int{len(l.Facts), len(l.Unclear), len(notes)}, []int{1, 1, 1})
 }
+
+// A close that was killed leaves no doubt once a later call was seen to close that sprint.
+func TestACloseThatWasKilled(t *testing.T) {
+	const killed = engine + " retro finish 12 40 > /tmp/k.log 2>&1; echo EXIT=$?"
+	lead := func(later string, n int) (left []string, notes string) {
+		p := (&tape{}).run(0, engine+" snapshot update --set current_step_file retro.md", "1 op(s) written to x", false).run(10, killed, "EXIT=143", false)
+		if n > 0 {
+			p.run(100, engine+" retro finish "+itoa(n)+" 40", later, false)
+		}
+		l := p.lead("s")
+		notes = strings.Join(settleGates([]*transcript{l}, nil, nil), "\n")
+		return kinds(l.Unclear), notes
+	}
+	left, notes := lead("FINISH: sprint 12 closed and pushed", 12)
+	same(t, "a later close", left, []string{"a pause"})
+	if !strings.Contains(notes, "did a sprint's close; it makes no difference: a later call was seen to close that sprint") {
+		t.Error(notes)
+	}
+	left, _ = lead("", 0)
+	same(t, "none", left, []string{"a sprint's close", "a pause"})
+	l := (&tape{}).run(10, killed, "EXIT=143", false).run(50, engine+" snapshot update --init requirements.md 13", "2 op(s) written to x", false).
+		run(100, engine+" retro finish 12 40", "FINISH: sprint 12 closed and pushed", false).lead("s")
+	settleGates([]*transcript{l}, nil, nil)
+	same(t, "a later close, after the next sprint had begun", kinds(l.Unclear), []string{"a sprint's close", "a step change", "a pause"})
+	left, _ = lead("FINISH: sprint 13 closed and pushed", 13)
+	same(t, "a later close of another sprint", left, []string{"a sprint's close", "a pause"})
+}
+
+// A doubt goes only when nothing that the call can have done until its end makes a difference.
+func TestADoubtThatStays(t *testing.T) {
+	const wrote = "1 op(s) written to x"
+	set := func(step string) string { return engine + " snapshot update --set current_step_file " + step + ".md" }
+	begin := func(step string) *tape { return (&tape{}).run(0, set(step), wrote, false) }
+	settled := func(name string, p *tape, metrics []record.GatelogMetric, want ...string) {
+		t.Helper()
+		l := p.lead("s")
+		settleGates([]*transcript{l}, nil, metrics)
+		same(t, name, kinds(l.Unclear), want)
+	}
+	background := func(p *tape) *tape {
+		return p.background(10, "b", engine+" retro finish 12 40", "bg1", "Command running in background with ID: bg1. Output is being written to: /tmp/bg1.output")
+	}
+	killed := func(p *tape, sec int) *tape {
+		return p.notice(sec, "bg1", "killed", `Background command "x" was stopped`, "/tmp/bg1.output")
+	}
+	const closed = "FINISH: sprint 12 closed and pushed"
+	finish := engine + " retro finish 12 41"
+	settled("it ended before the later close", killed(background(begin("retro")), 50).run(100, finish, closed, false), nil, "a pause")
+	settled("it ended after the later close", killed(background(begin("retro")).run(100, finish, closed, false), 4000), nil, "a sprint's close", "a pause")
+	settled("its end is not seen", background(begin("retro")).run(100, finish, closed, false), nil, "a sprint's close", "a step change", "a pause")
+	settled("the step moved while it ran", killed(background(begin("retro")).run(100, set("deploy-validate"), wrote, false), 400), nil, "a sprint's close", "a step change", "a pause")
+
+	settled("the step moved while it ran, and back", killed(background(begin("retro")).run(100, set("deploy-validate"), wrote, false).run(200, set("retro"), wrote, false), 400), nil, "a sprint's close", "a step change", "a pause")
+
+	for _, first := range []int{0, 1} { // another lead set the step back
+		leads := []*transcript{killed(background(begin("retro")).run(100, set("deploy-validate"), wrote, false), 400).lead("b"), (&tape{}).run(200, set("retro"), wrote, false).lead("a")}
+		settleGates([]*transcript{leads[first], leads[1-first]}, nil, nil)
+		same(t, "two leads, in either order", kinds(leads[0].Unclear), []string{"a sprint's close", "a step change", "a pause"})
+		leads = []*transcript{(&tape{}).run(50, set("deploy-validate"), wrote, false).lead("a"), (&tape{}).run(100, set("retro"), wrote, false).run(200, set("retro")+" > /tmp/u.log 2>&1; true", "", false).lead("b")}
+		settleGates([]*transcript{leads[first], leads[1-first]}, nil, nil)
+		same(t, "the newest step of two leads, in either order", kinds(leads[1].Unclear), []string(nil))
+	}
+
+	const nonce = "requirements-20300102T000050Z"
+	row := []record.GatelogMetric{{TS: "2030-01-02T00:00:50Z", Gate: "requirements"}}
+	between := begin("requirements").run(50, engine+" gate close --gate requirements --nonce "+nonce+" --step architecture.md > /tmp/g.log 2>&1; true", "", false).
+		run(100, set("requirements")+" > /tmp/u.log 2>&1; true", "", false)
+	settled("the gate metrics moved the step between", between, row, "a step change")
+	settled("a close between may have moved it", between, nil, "a gate's close", "a step change")
+	settled("a change between may have moved it", begin("requirements").run(50, set("architecture")+" > /tmp/u.log 2>&1; true", "", false).run(100, set("requirements")+" > /tmp/u.log 2>&1; true", "", false), nil, "a step change", "a step change")
+	settled("nothing between", begin("requirements").run(100, set("requirements")+" > /tmp/u.log 2>&1; true", "", false), nil)
+}

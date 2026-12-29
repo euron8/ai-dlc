@@ -11,7 +11,8 @@ import (
 
 // settleGates decides the gate calls that did not show what came of them, from what else tells it. A gate that opened has
 // a nonce minted while its call ran, and whoever works in it names the nonce in a later call. A gate that closed has its
-// rows in the project's gate metrics, and a close that is tried again had failed. notes names each call so decided and what
+// rows in the project's gate metrics, and a close that is tried again had failed. A call that may have closed a sprint, or
+// set a step, is left out when it makes no difference. notes names each call so decided and what
 // decided it.
 func settleGates(leads []*transcript, agents map[string]bool, metrics []record.GatelogMetric) (notes []string) {
 	nonces, rows := map[string]string{}, map[int64]bool{} // a nonce, and where it stands
@@ -103,6 +104,24 @@ func settleGates(leads []*transcript, agents map[string]bool, metrics []record.G
 			}
 		}
 	}
+	var all []fact
+	for _, l := range leads {
+		all = append(all, l.Facts...)
+	}
+	for _, d := range doubts {
+		if f, ok := did[d]; ok {
+			all = append(all, f)
+		}
+	}
+	for _, d := range doubts {
+		switch {
+		case by[d] != "" || !d.Ended: // what a call did whose end is not seen may have come later than all that is
+		case d.Kind == factEnd && closedLater(all, d):
+			by[d] = "it makes no difference: a later call was seen to close that sprint"
+		case d.Kind == factStep && stepStood(all, doubts, by, d):
+			by[d] = "it makes no difference: that step was in force"
+		}
+	}
 	told := map[doubt]bool{}
 	for _, d := range doubts {
 		if by[d] != "" {
@@ -133,4 +152,35 @@ const byMetrics = "gate metrics"
 // nonceEnd is how a nonce minted at t ends.
 func nonceEnd(t int64) string {
 	return "-" + strings.NewReplacer("-", "", ":", "").Replace(isoTime(t))
+}
+
+// closedLater says whether a call that began after d ended closed the sprint, before a later one was started: the newest
+// such close is the sprint's end, whatever came of the calls before it.
+func closedLater(all []fact, d doubt) bool {
+	return slices.ContainsFunc(all, func(o fact) bool {
+		return o.Kind == factEnd && o.Sprint == d.F.Sprint && o.Began > d.F.T && !slices.ContainsFunc(all, func(s fact) bool {
+			return s.Kind == factStart && s.Sprint > d.F.Sprint && s.T > d.T && s.T <= o.T
+		})
+	})
+}
+
+// stepStood says whether the step that d may have set was in force from its beginning to its end, with no call between that
+// may have set another.
+func stepStood(all []fact, doubts []doubt, by map[doubt]string, d doubt) bool {
+	sets := func(f fact) bool { return f.Kind == factStep || f.Kind == factClose && f.Step != "" }
+	step, newest := "", int64(0)
+	for _, f := range all {
+		if !sets(f) || f.T > d.F.T {
+			continue
+		}
+		if f.T > d.T && f.Step != d.F.Step {
+			return false
+		}
+		if f.T >= newest {
+			step, newest = f.Step, f.T
+		}
+	}
+	return d.F.Step != unread && d.F.Step != "" && step == d.F.Step && !slices.ContainsFunc(doubts, func(o doubt) bool {
+		return by[o] == "" && sets(o.F) && o.F.Step != d.F.Step && o.F.T >= newest && o.T <= d.F.T
+	})
 }

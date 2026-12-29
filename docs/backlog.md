@@ -5633,10 +5633,13 @@ Limits of item 2:
 - When two leads worked at once, `elapsed_h` counts both. `clock_h` counts the time once, and the hours per story are taken from it.
 - Several runs of one program in one command are told apart by the order of the lines printed, when each printed one and their errors are merged. When the lines do not match the runs, all of them count for nothing and are named.
 - When the command does not show that a run's failure would be seen (its errors go elsewhere, a pipe may drop lines, its output is captured), its line counts only if nothing else in the command can print an earlier run's line, or an exit shows that it worked. `beside_decide.go` lists what prints none; anything else makes the call undecided, so harmless commands do too. A script beside a run always asks for such an exit. Not seen: a run that failed openly with words the tool does not know, beside a program that prints an older run's line; a run in another project after a `cd` to a directory that the command does not tell or that begins with `~`; errors sent away by an `exec` earlier in the command; lines of another file added to the run's own output file; and a refusal cut off by a `tail` that starts at a line, such as `tail -n +2`.
-- An output that went to a file is taken from the later call that reads that file and no other beside it. A script counts as setting no step when calls of the same session wrote it and every file it names, and nothing that sets a step stands in them.
+- An output that went to a file is taken from the later call that reads that file and no other beside it. A file into which the last program of the same command wrote an exit and at most a name, as in `echo "rc=$?" > f.done`, may be read beside it; it proves nothing itself. A script counts as setting no step when calls of the same session wrote it and every file it names, and nothing that sets a step stands in them.
 - A gate call that showed nothing is decided by the gate metrics, or by a nonce minted while it ran that is named later. Of several closes of one gate that showed nothing, the last is taken for the one that worked. For such a gate the comparison with the gate metrics proves nothing. `checks.txt` gives their number.
 - A step change made by a script that is started by its own name, not by `bash`, is not named. Beside a snapshot change that is read in the same command, it is named only when more change lines are printed than the calls that were read can print.
 - A gate opening that showed nothing is ruled out when no nonce of its time is named anywhere. One that did open, and whose nonce no one named later, is lost that way.
+- A read of a step file that begins below its first line moves the label to route or handoff only while no step is known and neither of the two was read. A step's value is read up to the end of the file's name; one that `snapshot update` writes, of several words that does not begin with a file's name, or a name with other signs than letters, digits, `-` and `_`, is undecided.
+- An agent whose own file names no call is joined to the call in the same session whose result names it. When several calls there name it, or none does, its step is unknown; several are named in `checks.txt` and end the run with exit 1.
+- A close commit of which only git's last line is seen counts when a `git log` typed right behind it shows a commit of that subject as the newest. Not seen: a commit that a hook refused, when the hook's last line reads like git's and the newest commit has the same subject. A close that did not show whether it worked is no longer a reason for exit 1 when a call that began after its end closed the same sprint before a later one was started. Neither is a step change that did not show it, when that step was in force from the call's beginning to its end. `checks.txt` still names both.
 
 Step: n/a
 
@@ -5647,6 +5650,8 @@ Provenance: batch 286, cluster STEPREC; id allocated by lead ai-dlc-manager.
 **PARTIAL (v0.1520.0).** Batch 286, cluster EXTRACTGO. Item 2 is built; items 3 to 6 are open.
 
 **PARTIAL (v0.1521.0).** Batch 286, cluster RUNBOOK. Item 3 is built, and item 4 also covers the sprint that BL-1265 names; items 4 to 6 are open.
+
+**PARTIAL (v0.1524.0).** Batch 286, cluster EXTRACTFIX. Six defects of item 2 that the first comparison of item 4 found are mended; items 4 to 6 are open.
 
 verify: manual
 

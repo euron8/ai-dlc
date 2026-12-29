@@ -35,7 +35,9 @@ var (
 	// fewRE is a tail of three lines at most, or of bytes.
 	fewRE   = regexp.MustCompile(` (?:-n ?|-|--lines=)[1-3](?: |$)`)
 	bytesRE = regexp.MustCompile(` (?:-[0-9]*c|--bytes)`)
-	bodyRE  = regexp.MustCompile(`^(?:-p|-u|--patch|--(?:format|pretty)=.*(?:%[bB]|full|medium|email|raw).*)$`)
+	// exitRE is an echo of an exit, alone or behind one name.
+	exitRE = regexp.MustCompile(`^echo (?:[A-Za-z_]+[=:]?)?(?:\$\?|\$\{PIPESTATUS\[[0-9]+\]\})$`)
+	bodyRE = regexp.MustCompile(`^(?:-p|-u|--patch|--(?:format|pretty)=.*(?:%[bB]|full|medium|email|raw).*)$`)
 	// notStartedRE is how a shell says that it could not start a program.
 	notStartedRE = regexp.MustCompile(`[Nn]o such file or directory|[Cc]ommand not found|[Pp]ermission denied|not executable`)
 )
@@ -181,6 +183,29 @@ func (f files) own(i int) func(file string) bool {
 		}
 		return mine
 	}
+}
+
+// holdsExit says whether the last program of the line writes an exit, alone or behind a name, into a file that the line
+// begins anew: nothing else is in it, and no line of any run.
+func (f files) holdsExit(file string) bool {
+	written := false
+	for i, p := range f.parts {
+		if _, errs, _ := sentTo(p.seg); errs != "" && errs != "/dev/null" && path.Base(errs) == path.Base(file) {
+			return false
+		}
+		if file != p.out && !slices.Contains(p.tees, file) {
+			continue
+		}
+		var words []string
+		for _, w := range p.seg.Words {
+			words = append(words, w.Text)
+		}
+		if i != len(f.parts)-1 || isGroup(f.parts, i) || !exitRE.MatchString(strings.Join(words, " ")) { // of a group, others print into it too
+			return false
+		}
+		written = true
+	}
+	return written
 }
 
 // shownWhole says whether the line itself shows one of the files whole.
