@@ -375,16 +375,24 @@ func (l *retroLanding) restore(w base.World) {
 	l.unsaid = strings.Join(notes, "") + fmt.Sprintf("LAND-HOOK-DIRT: set aside in %s: %s\n", base.ShownName(l.dir), strings.Join(said, "; "))
 }
 
-// say prints what restore has to say, once. The guard is free by then: a print can start the exit function,
-// which takes it.
+// say prints what restore has to say, at least once. The guard is free by then: a print can start the exit
+// function, which takes it. After a signal the verb's Sleep does not return, and the exit function says it. The
+// text is dropped only once it is printed. A signal before that, or a print that failed, has the exit function say
+// it. After a signal between the print and the drop it is said twice.
 func (l *retroLanding) say(w base.World) {
 	l.mu.Lock()
 	text := l.unsaid
+	l.mu.Unlock()
+	if text == "" {
+		return
+	}
+	w.Sleep(0)
+	if _, err := io.WriteString(w.Stdout, text); err != nil {
+		return
+	}
+	l.mu.Lock()
 	l.unsaid = ""
 	l.mu.Unlock()
-	if text != "" {
-		io.WriteString(w.Stdout, text)
-	}
 }
 
 // errRetroStays ends a write that has become needless.

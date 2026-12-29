@@ -59359,3 +59359,48 @@ Provenance: batch 286, cluster PROTREACH; id allocated by lead ai-dlc-manager.
 **LANDED (v0.1491.0).** Batch 286. Item 13 is built and held by rows of `TestWriteProtectCovers`; with it items 1, 2, 3, 5 and 13 are built, and items 4 and 6 to 12 and the two consequences of item 3 are stated under Limits, each with what reopens it.
 
 verify: manual (`TestWriteProtectNames`, `TestWriteProtectNamesOwn`, `TestWriteProtectCovers`, `TestWriteProtectRun`, `TestWriteProtectInstead`)
+## BL-1545 — a signal at the wrong moment can lose the line that says a file was not put back
+
+Filed 2026-12-28 (batch 286), from a reading by another builder; reproduced by a forced test before the fix. DEFECT. Owner: `say` in `core/scripts/go/internal/state/retro_land.go`.
+
+`retro land` sets aside the changed files that a hook writes, checks out `main`, and puts them back. It then prints what became of each. A file that a hook rewrote whole meanwhile, or whose write failed, is not put back, and the line `LAND-HOOK-DIRT: NOT RESTORED <file> — <why>, the working copy is saved at <path>` is the only thing that says so. The verb took that text for itself and printed it afterwards. When a signal ended the program between the two, the exit function found nothing left to say, and the line was lost. The reader would have copied the saved lines back; without it nobody knows that a log lacks them. The earlier line `saving <n> file(s) a hook writes in <directory>` still named the directory.
+
+Goal, one done condition: the NOT RESTORED line is said at least once whenever a file was not put back, signal or not.
+
+1. DONE. The text is dropped only once it is printed: a print that failed does not count. After a signal the verb no longer comes to its print, and the exit function says it.
+
+`TestRetroLandSaysAtASignal` ends the process at the verb's print, once with every file back and once with one that is not. `TestRetroLandSaysOnceAfterASignal` sends the signal while a file is being put back, and wants the text once. `TestRetroLandSaysWhatAPrintDidNot` has the verb's print fail.
+
+Read, not seen: before 0.1490.0, `TestRetroLandSignalMidRestore` could fail now and then, for it wants the line once and the verb could have taken the text when the process ended.
+
+Limits: a signal in the short time in which the verb prints can have the text said twice. A reader that does not take the print in time after a signal loses it (BL-1546). A process that is killed outright (KILL) says nothing and puts nothing back.
+
+Step: n/a
+
+Provenance: batch 286, cluster LANDSAY, by ai-dlc-d5; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run '^(TestRetroLandSaysAtASignal|TestRetroLandSaysOnceAfterASignal|TestRetroLandSaysWhatAPrintDidNot)$' ./internal/state | grep -c '^--- PASS: Test')"; [ "$n" = 3 ] || exit 3
+**LANDED (v0.1492.0).** Batch 286, cluster LANDSAY.
+
+## BL-1546 — a program that was sent a signal does not end while nobody reads its output
+
+Filed 2026-12-28 (batch 286), from the runs of BL-1545. DEFECT. Owner: `outStream.Write` in `core/scripts/go/internal/base/world_os.go`.
+
+After a signal the exit functions run, and one that prints waits for the reader of the output. When the output is a pipe that is full and that nobody reads, the print never returned, and a further signal was not looked at. Run with `retro land` of 0.1488.0 and a signal during its checkout: two TERM and one INT did not end it; it ended when the reader closed the pipe. The files were put back in each run.
+
+Goal, one done condition: once a program has received a signal, prints that nobody reads hold it for at most one termGrace (2 seconds) for each stream, plus one for a print that was already waiting, however many there are; so it ends though nobody reads its output.
+
+1. DONE. After a signal a print waits for its reader for termGrace at most. After one that was given up, the later prints on the same stream are not made, so that several do not add up. A print that the verb began before the signal does not count for that: the exit functions still get to speak, unless the verb prints again first. A print that waits already when the signal comes is given up too, the verb's and an exit function's: `round mark`, for one, prints while it holds what its exit function waits for; `sync_paths.go` does so too, by reading. Before a signal a print waits for as long as its reader takes, as it did.
+
+`TestPrintAfterASignalIsGivenUp`, `TestPrintThatWaitsInAnExitFunctionIsGivenUp`, `TestPrintUnderALockIsGivenUp` and `TestPrintWaitsForItsReader` hold both sides on a pipe that is full, with the timer replaced. The first of them makes 13 prints and sees one timer. By hand, with the built program and a pipe that has room for the first line alone: `retro land` ends on the first TERM with 143, both when the signal comes during the checkout and when it comes at the print of what was put back. So does `round mark`, stopped at its last print; with 0.1488.0 two TERM did not end it.
+
+Limits: after a signal, or once the reader of the other stream has gone, a reader that does not take the whole of a print within termGrace loses what it did not take, and the later prints on that stream. The time is not one budget for the stream: a reader that takes each print, but late, can hold the program for up to termGrace at each. The bound also rests on the programs: none has an exit function that prints first and then waits for a lock under which the verb prints (by reading). Standard output and standard error each have their own time, and the time of a print that the verb began before the signal comes on top. A verb whose waiting print is given up runs on until it next uses its World's commands, locks or sleep, where before it stayed at the print: a file that it writes directly in that stretch can be written while the exit functions undo its work. A command that is waited for after a signal however long it takes (`Cmd.Outlast`) is still waited for.
+
+Cost: every `outStream.Write` starts one goroutine and copies its text; the time was not measured. Callers reach it print by print, through no buffer. Six verbs were counted with a counter in a scratch build: the most were 13 calls (1,578 bytes) in `backlog receipts` and 13 in `check rule-files`. A check that has findings makes one call for each.
+
+Step: n/a
+
+Provenance: batch 286, cluster LANDSAY, by ai-dlc-d5; id allocated by lead ai-dlc-manager.
+
+verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run '^(TestPrintAfterASignalIsGivenUp|TestPrintThatWaitsInAnExitFunctionIsGivenUp|TestPrintUnderALockIsGivenUp|TestPrintWaitsForItsReader)$' ./internal/base | grep -c '^--- PASS: Test')"; [ "$n" = 4 ] || exit 3
+**LANDED (v0.1492.0).** Batch 286, cluster LANDSAY.
