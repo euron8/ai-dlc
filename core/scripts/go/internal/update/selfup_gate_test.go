@@ -286,15 +286,23 @@ func TestSelfupGateDefers(t *testing.T) {
 	}
 }
 
-func TestSelfupSafeStopVerb(t *testing.T) {
+func TestSelfupSafeStop(t *testing.T) {
 	basetest.Beside(t)
 	x := selfupWorldMake(t)
-	run := func() base.Result {
-		return selfupSafeStopWith(x.w, x.ask, []string{"--dist", x.dist.w.Root, x.v[0], x.v[len(x.v)-1], x.w.Root})
+	run := func() (string, error) {
+		d, stopped := selfupOpen(x.w, x.ask, SelfupRange{Dist: x.dist.w.Root, Base: x.v[0], Theirs: x.v[len(x.v)-1], Consumer: x.w.Root}, (*selfupDesk).cutShort)
+		if stopped != nil {
+			var why []string
+			for _, r := range stopped {
+				why = append(why, r.Text)
+			}
+			return "", errors.New(strings.Join(why, " "))
+		}
+		return d.safeStop()
 	}
 	x.release("1.1.0", map[string]string{selfupTool: "two\n"})
-	if r := run(); r.Exit != 0 || r.Values["outcome"] != "none" {
-		t.Errorf("no release between: %+v", r)
+	if stop, err := run(); stop != "" || err != nil {
+		t.Errorf("no release between: %q %v", stop, err)
 	}
 	x.release("1.2.0", map[string]string{"docs.md": "no machinery since 1.1.0, but since the base\n"})
 	x.release("1.3.0", nil)
@@ -306,13 +314,13 @@ func TestSelfupSafeStopVerb(t *testing.T) {
 		built++
 		return safe(w, d, p, s, theirs)
 	}
-	if r := run(); r.Exit != 1 || r.Values["ref"] != x.v[2] || built != 2 {
-		t.Errorf("the newest that passes: %+v after %d builds", r, built)
+	if stop, err := run(); stop != x.v[2] || err != nil || built != 2 {
+		t.Errorf("the newest that passes: %q %v after %d builds", stop, err, built)
 	}
 	machinery := x.ask.machinery
 	x.ask.machinery = func(*Dist, string, string) ([]string, error) { return []string{selfupHookFile}, nil }
-	if r := run(); r.Exit != 0 || r.Values["outcome"] != "none" {
-		t.Errorf("releases that bring no machinery: %+v", r)
+	if stop, err := run(); stop != "" || err != nil {
+		t.Errorf("releases that bring no machinery: %q %v", stop, err)
 	}
 	x.ask.machinery = func(d *Dist, from, theirs string) ([]string, error) {
 		if theirs == x.v[3] {
@@ -320,26 +328,23 @@ func TestSelfupSafeStopVerb(t *testing.T) {
 		}
 		return machinery(d, from, theirs)
 	}
-	if r := run(); r.Exit != 1 || r.Values["ref"] != x.v[2] {
-		t.Errorf("a release that cannot be read hides a clean one: %+v", r)
+	if stop, err := run(); stop != x.v[2] || err != nil {
+		t.Errorf("a release that cannot be read hides a clean one: %q %v", stop, err)
 	}
 	x.ask.machinery = func(*Dist, string, string) ([]string, error) { return nil, errors.New("broken") }
-	if r := run(); r.Exit != 2 || r.Values["outcome"] != SelfupUndecided {
-		t.Errorf("nothing could be read: %+v", r)
+	if stop, err := run(); err == nil {
+		t.Errorf("nothing could be read: %q", stop)
 	}
 	x.ask.machinery = machinery
 	if err := os.Remove(filepath.Join(x.w.Root, x.place(selfupGateFile))); err != nil {
 		t.Fatal(err)
 	}
-	if r := run(); r.Exit != 2 || r.Values["outcome"] != SelfupUndecided {
-		t.Errorf("no release could be judged: %+v", r)
+	if stop, err := run(); err == nil {
+		t.Errorf("no release could be judged: %q", stop)
 	}
 	x.v[0] = "nobase"
-	if r := run(); r.Exit != 2 || r.Values["outcome"] != SelfupUndecided {
-		t.Errorf("a base that does not resolve: %+v", r)
-	}
-	if !strings.Contains(x.c.Stderr(), "nobase") {
-		t.Error("the base is not named")
+	if _, err := run(); err == nil || !strings.Contains(err.Error(), "nobase") {
+		t.Errorf("a base that does not resolve is not named: %v", err)
 	}
 }
 

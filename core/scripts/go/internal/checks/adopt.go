@@ -12,7 +12,6 @@ import (
 func init() {
 	base.Register(base.Verb{Name: AdoptVerdictVerb, Usage: "<sprint>", Run: AdoptVerdictRun})
 	base.Register(base.Verb{Name: AdoptDeclareVerb, Usage: "<sprint> [current <sprint>]", Run: AdoptDeclare})
-	base.Register(base.Verb{Name: AdoptReportVerb, Usage: "", Run: AdoptReport})
 }
 
 // adoptGitUnset is dropped from the environment of the git that names the commit: a git hook exports these,
@@ -77,27 +76,6 @@ func AdoptVerdictRun(w base.World, args []string) base.Result {
 		return base.Result{Status: "SKIP", Reason: "pre-adoption", Values: adoptValues(AdoptPreAdoption, a.File.Floor)}
 	}
 	return base.Result{Values: adoptValues(AdoptInForce, a.File.Floor)}
-}
-
-// AdoptReport is `check spec-adoption report`: it prints the project's adoption and is Exit 0 whatever it
-// finds.
-func AdoptReport(w base.World, args []string) base.Result {
-	if len(args) != 0 {
-		return base.Usage(w, AdoptReportVerb)
-	}
-	f, problem, err := record.AdoptFileRead(w)
-	switch {
-	case errors.Is(err, record.ErrAdoptFileAbsent):
-		fmt.Fprintf(w.Stdout, "%s: spec-layer adoption UNDECLARED — %s does not exist. The spec checks (29, 30, 31) cannot resolve a floor and will report PENDING at the next planning gate. Declare it with: %s declare <sprint> current <sprint>\n", adoptProgram, record.AdoptFileShown(), adoptProgram)
-	case err != nil:
-		fmt.Fprintf(w.Stdout, "%s: spec-layer adoption declaration could not be read: %v\n", adoptProgram, err)
-	case problem != nil:
-		fmt.Fprintf(w.Stderr, "%s: %s\n", adoptProgram, AdoptProblemLine(*problem))
-		fmt.Fprintf(w.Stdout, "%s: spec-layer adoption declaration is MALFORMED (see above).\n", adoptProgram)
-	default:
-		fmt.Fprintf(w.Stdout, "%s: spec layer adopted from sprint %s (declared %s)\n", adoptProgram, f.Floor, f.Sha)
-	}
-	return base.Result{}
 }
 
 // adoptRetros lists the sprints that have a retro on file, in the order their directories sort. No retro

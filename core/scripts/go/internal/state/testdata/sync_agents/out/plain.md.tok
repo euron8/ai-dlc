@@ -3,7 +3,7 @@ name: plain
 description: AI/DLC role plain — rendered from aiDlcRoles.plain; do not edit by hand
 model: opus
 ---
-@@SYNC-AGENTS-PREFIX@@ from .claude/settings.json aiDlcRoles.plain. Edit the settings entry, then re-render. -->
+@@SYNC-AGENTS-PREFIX@@go/ai-dlc sync agents from .claude/settings.json aiDlcRoles.plain. Edit the settings entry, then run it again. -->
 Your operating contract is `.claude/team-roles/plain.md`. Read it and follow it as your
 contract: its text follows below, between the ROLE-CONTRACT BEGIN and END markers, so you hold it without a Read. If your brief tells you to Read that file, Read that file in consecutive `offset`/`limit` chunks of at most 16 KB through its last line (when a chunk is refused for size, halve its limit): the file is then newer than the copy below. Read an appendix only when a pointer in the contract tells you to.
 <!-- ROLE-CONTRACT BEGIN .claude/team-roles/plain.md -->

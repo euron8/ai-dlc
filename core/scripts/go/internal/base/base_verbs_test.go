@@ -79,7 +79,7 @@ func TestRunnerVerbsWordAndNoRoot(t *testing.T) {
 		t.Fatalf("verbs: exit %d", got)
 	}
 	out := "\n" + ctl.Stdout()
-	for _, want := range []string{"\nversion\n", "\npaths root\n", "\npaths layout\n"} {
+	for _, want := range []string{"\nversion\n", "\npaths core\n", "\npaths mtime\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("verbs output lacks %q: %q", want, out)
 		}
@@ -255,28 +255,6 @@ func TestVersionVerb(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
-
-func TestPathsRootAndLayout(t *testing.T) {
-	for _, c := range []struct {
-		opts []basetest.Option
-		want string
-	}{{nil, "distribution\n"}, {[]basetest.Option{basetest.Installed()}, "installed\n"}} {
-		w, ctl := basetest.World(t, append(c.opts, basetest.In("deep/er"))...)
-		if res := base.PathsLayout(w, nil); res.Exit != 0 || ctl.Stdout() != c.want {
-			t.Errorf("layout: %d %q, want %q", res.Exit, ctl.Stdout(), c.want)
-		}
-		w2, ctl2 := basetest.World(t, c.opts...)
-		if res := base.PathsRoot(w2, nil); res.Exit != 0 || ctl2.Stdout() != w2.Root+"\n" {
-			t.Errorf("root: %d %q", res.Exit, ctl2.Stdout())
-		}
-		if res := base.PathsRoot(w2, []string{"x"}); res.Exit != 2 {
-			t.Errorf("root with an argument: exit %d", res.Exit)
-		}
-		if res := base.PathsLayout(w2, []string{"x"}); res.Exit != 2 {
-			t.Errorf("layout with an argument: exit %d", res.Exit)
-		}
-	}
-}
 
 // ---- the file system -------------------------------------------------------------------------------
 

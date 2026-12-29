@@ -48,14 +48,14 @@ func TestGatePlanRoundTrip(t *testing.T) {
 	if got := p.All(record.GatePlanWaiver); !reflect.DeepEqual(got, []string{"h", "i digest=ab"}) {
 		t.Errorf("waivers %q", got)
 	}
-	// The merges' reader and a look-up's keys see the same plan.
+	// The merges' reader and a read by key see the same plan.
 	plans, err := record.MergePlanList(w, "7")
 	if err != nil || len(plans) != 1 || plans[0] != (record.MergePlan{Path: path, Index: "1-1", Gate: "3", Pass: 2}) {
 		t.Fatalf("listed %v %v", plans, err)
 	}
-	for _, k := range record.LookPlanKeys() {
+	for _, k := range []string{"story", "gate", "pass", "sha", "base", "route", "worktree", "story-file", "captures", "prior", "shard-dir", "manifest", "lead-rows"} {
 		if record.MergePlanGet(data, k) == "" {
-			t.Errorf("a look-up finds no %s", k)
+			t.Errorf("a read by key finds no %s", k)
 		}
 	}
 	if names, _ := os.ReadDir(filepath.Dir(path)); len(names) != 1 {

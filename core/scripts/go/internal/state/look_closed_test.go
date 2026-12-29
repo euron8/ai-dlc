@@ -2,8 +2,6 @@ package state
 
 import (
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -47,24 +45,14 @@ func (s *scene) pipe(path string) {
 // Must-not 7: a pipe where a record is expected is said at once, and never opened.
 func TestLookPipes(t *testing.T) {
 	s, _ := lookSprint(t)
-	const nonce = "planning-20300101T000000Z"
-	s.put(record.CheckpointDir(s.w)+"/"+nonce+".tsv", "1\tPASS\tT\t\n")
-	list, err := record.LookWorklistPath(s.w, nonce)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := scenePlanning + "/s3/shards/stories-repair-p1"
 	s.put(dir+"/1.md", scenePart)
-	s.put("tasks/a.output", "x\n")
 	basetest.NoPipe(t, &s.w)
-	for _, p := range []string{list, record.JoinPartitionPath(s.abs(dir)), record.SpawnLedgerPath(s.w), record.LeasePath(s.w)} {
+	for _, p := range []string{record.JoinPartitionPath(s.abs(dir)), record.LeasePath(s.w)} {
 		s.pipe(p)
 	}
 	for want, c := range map[string][]string{
-		"UNRESOLVED worklist: …": {LookGateVerb, "planning", "--tasks-dir", s.abs("tasks")},
 		"UNRESOLVED " + lookRel(s.w.Root, record.JoinPartitionPath(s.abs(dir))) + " …": {LookRoundVerb, "--dir", dir},
-		"UNRESOLVED " + lookRel(s.w.Root, record.SpawnLedgerPath(s.w)) + " …":          {LookStoryVerb, "3-1"},
-		"UNRESOLVED " + lookRel(s.w.Root, record.LeasePath(s.w)) + " …":                {LookStoryVerb, "3-1"},
 	} {
 		s.has(string(base.Call(s.w, c[0], c[1:]...).Printed), want)
 	}
@@ -79,235 +67,6 @@ func TestLookPipes(t *testing.T) {
 		out, _ := s.run(0, LookRoundVerb, "--dir", d)
 		s.has(out, "UNRESOLVED shard directory "+d+" (…")
 	}
-}
-
-// Must-not 1, 17: the installed skill is the one that binds, and one that cannot be read is no reason to answer from
-// the other copy.
-func TestLookRuleSkill(t *testing.T) {
-	s := sceneNew(t)
-	const installed, core = ".claude/skills/ai-dlc", "core/skills/ai-dlc"
-	s.put(installed+"/steps/plan.md", "# Installed\n")
-	s.put(core+"/steps/plan.md", "# Core\n")
-	out, _ := s.run(0, LookRuleVerb, "plan")
-	s.has(out, installed+"/steps/plan.md:1 offset=1 limit=1 # Installed")
-	s.hasNot(out, core)
-	for _, c := range []string{installed, installed + "/steps"} {
-		s.closed(c, func() {
-			out, _ := s.run(0, LookRuleVerb, "plan")
-			s.has(out, "UNRESOLVED "+installed+"/steps…")
-			s.hasNot(out, core, "ABSENT")
-		})
-	}
-	s.put(installed+"/steps/gate-validation.md", "x\n")
-	s.put(core+"/steps/gate-validation.md", "# Gate\n\n<!-- GATE_MANIFEST"+" v1 -->\n| planning | 7 |\n<!-- GATE_MANIFEST"+"_END -->\n\n### 7. Seven\n<!-- CHECK_LOADED: 7 -->\n")
-	s.closed(installed+"/steps/gate-validation.md", func() {
-		out, _ := s.run(0, LookRuleVerb, "gate", "planning")
-		s.has(out, "UNRESOLVED "+installed+"/steps/gate-validation.md …")
-		s.hasNot(out, core)
-	})
-	if err := os.RemoveAll(s.abs(installed)); err != nil {
-		t.Fatal(err)
-	}
-	for _, dead := range []string{installed + "/steps", installed} {
-		s.link("nowhere", dead)
-		out, _ = s.run(0, LookRuleVerb, "plan")
-		s.has(out, "UNRESOLVED "+installed+"/steps…")
-		s.hasNot(out, core)
-		if err := os.RemoveAll(s.abs(installed)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	s.put(core+"/extensions/x.md", "# X\n")
-	s.link("nowhere", core+"/extensions/layer")
-	out, _ = s.run(0, LookRuleVerb, "check", "9")
-	s.has(out, "UNRESOLVED "+core+"/extensions/layer (cannot be read: …", "ABSENT anchor of check 9 …")
-	out, _ = s.run(0, LookRuleVerb, "plan")
-	s.has(out, core+"/steps/plan.md:1 offset=1 limit=1 # Core")
-}
-
-// otherFS refuses what is under a directory, as the system does for another user's.
-type otherFS struct {
-	base.FS
-	dir string
-}
-
-func (f otherFS) Lstat(path string) (base.Info, error) {
-	if strings.HasPrefix(path, f.dir+"/") {
-		return base.Info{}, os.ErrPermission
-	}
-	return f.FS.Lstat(path)
-}
-
-// Must-not 16: a directory of this project's that cannot be read may hold the newest output, and is said; one of
-// another user's is not this project's.
-func TestLookTaskDirsClosed(t *testing.T) {
-	s := sceneNew(t)
-	slug := record.TranscriptSlug(s.w.Root)
-	own := "r/claude-5/" + slug
-	s.put(own+"/one/tasks/a.output", "x")
-	s.put(own+"/two/tasks/a.output", "x")
-	s.put("r/claude-6/"+slug+"/one/file", "x")
-	s.put("r/claude-7/other/one/tasks/a.output", "x")
-	s.put("r/cl/"+slug+"/one/tasks/a.output", "x")
-	s.put("r/claude-ps.1", "a file")
-	for _, user := range []string{"5", "6", "7"} {
-		if err := os.Chmod(s.abs("r/claude-"+user), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ask := func() (dirs []string, rows string) {
-		l, _, _ := lookStart(s.w, LookTaskVerb, nil, nil)
-		dirs = l.taskDirs([]string{s.abs("r")})
-		for _, r := range lookCap(l.rows, 1).Rows {
-			rows += r + "\n"
-		}
-		return dirs, rows
-	}
-	one, two := s.abs(own+"/one/tasks"), s.abs(own+"/two/tasks")
-	if dirs, rows := ask(); !slices.Equal(dirs, []string{one, two}) || rows != "" {
-		t.Errorf("open: %q %q", dirs, rows)
-	}
-	s.closed(own+"/two", func() {
-		if dirs, rows := ask(); !slices.Equal(dirs, []string{one}) || !strings.HasPrefix(rows, "UNRESOLVED task output directory "+two) {
-			t.Errorf("a session: %q %q", dirs, rows)
-		}
-	})
-	s.closed(own, func() {
-		if dirs, rows := ask(); len(dirs) != 0 || !strings.HasPrefix(rows, "UNRESOLVED task directories in "+s.abs(own)+" ") {
-			t.Errorf("the project: %q %q", dirs, rows)
-		}
-	})
-	// Another user's, closed to all but that user: the system refuses it and shows its mode.
-	open := s.w.FS
-	s.w.FS = otherFS{open, s.abs("r/claude-6")}
-	if dirs, rows := ask(); !slices.Equal(dirs, []string{one, two}) || rows != "" {
-		t.Errorf("another user: %q %q", dirs, rows)
-	}
-	s.w.FS = open
-	s.closed("r/claude-5", func() {
-		if dirs, rows := ask(); len(dirs) != 0 || !strings.HasPrefix(rows, "UNRESOLVED task directories in "+s.abs("r/claude-5")+" (cannot be read: ") {
-			t.Errorf("the user: %q %q", dirs, rows)
-		}
-	})
-	// One that others can enter may be another user's, whether this user's own is there or not.
-	if err := os.Chmod(s.abs("r/claude-6"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if dirs, rows := ask(); !slices.Equal(dirs, []string{one, two}) || !strings.HasPrefix(rows, "UNRESOLVED task directories in "+s.abs("r/claude-6/"+slug)+" (open to other users") {
-		t.Errorf("one open to all: %q %q", dirs, rows)
-	}
-	if err := os.Chmod(s.abs("r/claude-6"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	s.closed("r", func() {
-		if dirs, rows := ask(); len(dirs) != 0 || !strings.HasPrefix(rows, "UNRESOLVED "+s.abs("r")+" ") {
-			t.Errorf("the root: %q %q", dirs, rows)
-		}
-	})
-}
-
-// Must-not 1, 15, 16: what cannot be listed or read is an open row of the gate, never an absent one.
-func TestLookGateClosed(t *testing.T) {
-	s := sceneNew(t)
-	dir := record.CheckpointDir(s.w)
-	s.put(dir+"/planning-20300101T000000Z.tsv", "1\tPASS\tT\t\n")
-	s.at(s.put("tasks/a.output", record.LookGateRun+"old\n"), 1)
-	s.at(s.put("tasks/b.output", record.LookGateRun+"new\n"), 2)
-	ask := func() string {
-		out, _ := s.run(0, LookGateVerb, "planning", "--tasks-dir", s.abs("tasks"))
-		return out
-	}
-	s.closed(dir, func() {
-		out := ask()
-		s.has(out, "UNRESOLVED "+lookRel(s.w.Root, dir)+" (cannot be listed: …")
-		s.hasNot(out, "ABSENT checkpoint")
-	})
-	s.closed("tasks/b.output", func() {
-		s.has(ask(), "UNRESOLVED tasks/b.output (cannot be read: …", "task tasks/a.output")
-	})
-	s.has(ask(), "task tasks/b.output")
-}
-
-// goneFS loses a file after the first look at it.
-type goneFS struct {
-	base.FS
-	path string
-	seen *int
-}
-
-func (f goneFS) Stat(path string) (base.Info, error) {
-	if path == f.path {
-		if *f.seen++; *f.seen > 1 {
-			return base.Info{}, os.ErrPermission
-		}
-	}
-	return f.FS.Stat(path)
-}
-
-// Must-not 1, 15: a newer plan that was listed and can then not be looked at is an open row beside the older one.
-func TestLookGatePlanGone(t *testing.T) {
-	s := sceneNew(t)
-	dir := record.MergePlanDir(s.w, "3")
-	s.put(dir+"/3-1-g1-p1.plan", "sha: a\n")
-	last := s.put(dir+"/3-1-g1-p2.plan", "sha: b\n")
-	seen := 0
-	s.w.FS = goneFS{s.w.FS, last, &seen}
-	s.put("tasks/README", "x")
-	out, _ := s.run(0, LookGateVerb, "3-1", "--sprint", "3", "--tasks-dir", s.abs("tasks"))
-	s.has(out, "UNRESOLVED "+lookRel(s.w.Root, last)+" (cannot be read: …", lookRel(s.w.Root, dir)+"/3-1-g1-p1.plan:1:sha: a")
-}
-
-// Must-not 8: a view that is damaged is no absent one, and a file whose mode alone moved is not HEAD's.
-func TestLookStoryAtHead(t *testing.T) {
-	s, story := lookSprint(t)
-	if err := os.Chmod(s.abs(story), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	out, _ := s.run(0, LookStoryVerb, "3-1")
-	s.has(out, "DIRTY "+story+" …")
-	run := s.w.Run
-	for _, verb := range []string{"ls-tree", "config"} {
-		s.w.Run = func(c base.Cmd) base.Out {
-			if slices.Contains(c.Argv, verb) {
-				return base.Out{Exit: 128}
-			}
-			return run(c)
-		}
-		out, _ = s.run(0, LookStoryVerb, "3-1")
-		s.has(out, "UNRESOLVED "+story+" against HEAD's (git could not say whether it differs)")
-		s.hasNot(out, "DIRTY")
-	}
-	s.w.Run = func(c base.Cmd) base.Out {
-		if slices.Contains(c.Argv, "config") {
-			return base.Out{Stdout: []byte("false\n")}
-		}
-		return run(c)
-	}
-	out, _ = s.run(0, LookStoryVerb, "3-1")
-	s.has(out, "row story-3-1 …")
-	s.hasNot(out, "DIRTY", "git could not say")
-	for want, part := range map[string]string{"UNRESOLVED implementation view at HEAD (…": "sprint-status.yaml", "UNRESOLVED story status at HEAD for …": filepath.Base(story)} {
-		s.w.Run = func(c base.Cmd) base.Out {
-			if slices.Contains(c.Argv, "cat-file") && strings.Contains(string(c.Stdin), part) && (part == "sprint-status.yaml" || slices.Contains(c.Argv, "--batch")) {
-				return base.Out{Exit: 128}
-			}
-			return run(c)
-		}
-		out, _ = s.run(0, LookStoryVerb, "3-1", "--sprint", "3")
-		s.has(out, want)
-		s.hasNot(out, "ABSENT implementation view", "ABSENT story status")
-	}
-	s.w.Run = run
-	s.put(sceneImpl+"/sprint-status.yaml", "stories: is no block\n")
-	s.commit()
-	out, _ = s.run(0, LookStoryVerb, "3-1", "--sprint", "3")
-	s.has(out, "UNRESOLVED implementation view at HEAD (…")
-	if err := os.Remove(s.abs(sceneImpl + "/sprint-status.yaml")); err != nil {
-		t.Fatal(err)
-	}
-	s.commit()
-	out, _ = s.run(0, LookStoryVerb, "3-1", "--sprint", "3")
-	s.has(out, "ABSENT implementation view at HEAD (…")
 }
 
 // Must-not 12: a file is judged by the name it was asked for, whole, from wherever the caller stands.
@@ -392,28 +151,6 @@ func TestLookCitesFrom(t *testing.T) {
 	res := base.Call(w, LookCitesVerb, s.abs("src/g.md"), "--subject-dir", "plain")
 	s.has(string(res.Printed), "1: OPEN words")
 	s.hasNot(string(res.Printed), "protected")
-}
-
-// Must-not 2, 8: a story whose file's name goes on with a digit is asked for by its index, its key or its name, and its
-// records are those of its index.
-func TestLookStoryDigitName(t *testing.T) {
-	s, _ := lookSprint(t)
-	s.put(sceneImpl+"/sprint-status.yaml", "sprint: 3\nstatus: in_progress\nstories:\n  story-4-1-903b-window:\n    status: review\n    file: story-4-1-903b-window.md\n")
-	s.put(scenePlanning+"/s3/stories/story-4-1-903b-window.md", "---\n"+"status"+": review\n---\n")
-	s.commit()
-	s.put("docs/reviews/s3/4-1-code-review.md", "verdict: BLOCKED\n")
-	s.put(record.SpawnLedgerPath(s.w), `{"ts":"T1","sprint":3,"name":"dev-4-1","role":"dev"}`+"\n")
-	s.put(record.DecPendingPaths(s.w)[0], "## Story 4-1 stuck\n")
-	s.put(sceneImpl+"/gate-log.md", "## Gate 1 story-4-1 FAIL\n")
-	for _, word := range []string{"4-1", "story-4-1-903b-window", "4-1-903b-window", "4-1-903b"} {
-		out, _ := s.run(0, LookStoryVerb, word)
-		s.has(out, "row story-4-1-903b-window …", "docs/reviews/s3/4-1-code-review.md:1:verdict: BLOCKED", lookRel(s.w.Root, record.SpawnLedgerPath(s.w))+":1 …",
-			lookRel(s.w.Root, record.DecPendingPaths(s.w)[0])+":1:## Story 4-1 stuck", sceneImpl+"/gate-log.md:1:## Gate 1 story-4-1 FAIL")
-	}
-	// With no entry the id stays as it was asked for.
-	out, _ := s.run(0, LookStoryVerb, "4-1-2")
-	s.has(out, "ABSENT implementation-view entry for story 4-1-2 at HEAD", "ABSENT review file docs/reviews/s3/4-1-2-*.md", "ABSENT spawn-ledger row naming story 4-1-2")
-	s.hasNot(out, "BLOCKED", "stuck", "FAIL")
 }
 
 // Must-not 26: the command names the tree when the runner would take another one.

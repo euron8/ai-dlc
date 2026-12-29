@@ -14,7 +14,7 @@ import (
 )
 
 // The escalation status rule is tested in its own package on a rules file written in the test code, because
-// a test is not re-run for a file outside the module. This join runs the three status verbs on the rules
+// a test is not re-run for a file outside the module. This join runs the two status verbs on the rules
 // file that ships: every status it publishes is taken, the closed ones read as closed and the others as
 // open, and a word it does not publish is refused. It reads the file where this tree keeps it, in either
 // layout.
@@ -92,7 +92,7 @@ func TestEscVocabJoin(t *testing.T) {
 		pending := put(filepath.Join("docs", "escalations", "pending"+".md"), text.String())
 
 		for name, verb := range map[string]func(base.World, []string) base.Result{
-			checks.EscStatusVerb: checks.EscStatus, checks.EscOpenVerb: checks.EscOpen, checks.EscEntriesVerb: checks.EscEntries} {
+			checks.EscStatusVerb: checks.EscStatus, checks.EscOpenVerb: checks.EscOpen} {
 			if res := verb(w, []string{pending}); res.Exit != 0 || len(res.Findings) != 0 {
 				t.Errorf("%s (%s, rules from %s): every published status, exit %d findings %v\n%s", name, layout, sub, res.Exit, res.Findings, c.Stderr())
 			}

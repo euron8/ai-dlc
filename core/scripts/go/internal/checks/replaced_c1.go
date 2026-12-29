@@ -25,13 +25,11 @@ func replacedVerbs() [][3]string {
 		{he, "--smoke", HandoffSmokeVerb},
 		{he, "--list-captures", HandoffCapturesVerb},
 		{he, "--render-dar", HandoffDarVerb},
-		{he, "--render-dar --check", HandoffDarCheckVerb},
 		{"carried-findings", "", CarriedVerb},
 		{"spawn-ledger", "", SpawnVerb},
 		{"spawn-ledger", "--fold-architect", SpawnFoldVerb},
 		{"suppression-lifetime", "", SuppressVerb},
 		{"stub-audit", "", StubAuditVerb},
-		{"h2-attestation", "--digest", AttestDigestVerb},
 		{"h2-attestation", "--attest", AttestVerb},
 		{"h2-attestation", "--verify", AttestVerifyVerb},
 		{ga, "", AdjudVerb + " verdict"},
@@ -48,7 +46,10 @@ func replacedVerbs() [][3]string {
 
 // replacedNoCommand is every form with no command: the old file's short name, the form, the note.
 func replacedNoCommand() [][3]string {
+	const he = "handoff-evidence"
 	return [][3]string{
+		{"h2-attestation", "--digest", "no command; " + AttestVerb + " prints the digest in its line"},
+		{he, "--render-dar --check", "no command; " + HandoffEvidenceVerb + " judges the block"},
 		{"spawn-ledger", "--remediated-keys", "Go function SpawnRemediated; no command"},
 		{"suppression-lifetime", "--in-force", "Go function SuppressInForce; no command"},
 		{"suppression-lifetime", "--waivers", "Go function SuppressWaivers; no command"},

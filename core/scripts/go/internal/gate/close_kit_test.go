@@ -3,6 +3,7 @@ package gate
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,7 +48,7 @@ func closeWorld(t *testing.T, gate string, opts ...basetest.Option) *closeFx {
 	f := &closeFx{t: t, w: w, c: c, gate: gate, nonce: g.Type + "-" + closeStamp}
 	c.SetEnv(record.SnapshotLockTenthsEnv, "2")
 	f.units()
-	key := gate + " " + base.LayoutName(w.Layout)
+	key := fmt.Sprintf("%s %d", gate, w.Layout)
 	if made, ok := closeMade[key]; ok {
 		copyTree(t, made.w.Root, w.Root)
 		f.run, f.sha = cloneRun(made.run), made.sha

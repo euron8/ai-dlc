@@ -2,7 +2,6 @@ package record
 
 import (
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -232,12 +231,12 @@ func TestDecRulingTable(t *testing.T) {
 					tc.edit(t, s)
 				}
 				x := decRulingWorld(t, g, s, opts...)
-				asked, exit, checkExit := tc.header, tc.exit, 0
+				asked, exit := tc.header, tc.exit
 				if asked == "" {
 					asked = decRulingTestHeader
 				}
 				if tc.want != nil {
-					exit, checkExit = 2, 1
+					exit = 2
 				}
 				r, out, errOut := x.run(DecRulingLookupVerb, asked)
 				wantExit(t, r, exit, out, errOut)
@@ -258,14 +257,6 @@ func TestDecRulingTable(t *testing.T) {
 					if f.Rule != "ruling" || f.Path != g.Record || f.Line != line {
 						t.Fatalf("finding %+v, want rule ruling at %s:%d", f, g.Record, line)
 					}
-				}
-				c, out, errOut := x.run(DecRulingCheckVerb)
-				wantExit(t, c, checkExit, out, errOut)
-				if !reflect.DeepEqual(c.Findings, r.Findings) {
-					t.Fatalf("check found %v, lookup %v", c.Findings, r.Findings)
-				}
-				if errOut != "" || (out != "") != (checkExit == 0) {
-					t.Fatalf("check: stdout %q stderr %q", out, errOut)
 				}
 			})
 		}
@@ -292,11 +283,6 @@ func TestDecRulingLookupPrints(t *testing.T) {
 	if r, _, _ := x.run(DecRulingLookupVerb, decRulingTestHeader); r.Exit != 0 || r.Values["id"] != "SR-2" {
 		t.Fatalf("after the first one's last sprint: exit %d id %q, want SR-2", r.Exit, r.Values["id"])
 	}
-	c, out, errOut := x.run(DecRulingCheckVerb)
-	wantExit(t, c, 0, out, errOut)
-	if want := "ruling check: ok (2 row(s)) in " + filepath.Join(x.w.Root, g.Record) + "\n"; out != want {
-		t.Fatalf("check printed %q, want %q", out, want)
-	}
 	x.put(g.Record, s.record+"\n### SR-2\n")
 	r, _, _ = x.run(DecRulingLookupVerb, decRulingTestHeader)
 	if r.Exit != 2 || len(r.Findings) == 0 || r.Findings[0].Text != "SR-2: duplicate id" {
@@ -311,9 +297,6 @@ func TestDecRulingNoRows(t *testing.T) {
 		if content != "absent" {
 			x.put(g.Record, content)
 		}
-		c, out, errOut := x.run(DecRulingCheckVerb)
-		wantExit(t, c, 0, out, errOut)
-		wantHas(t, "stdout", out, "ok (0 row(s)) in ")
 		if r, _, _ := x.run(DecRulingLookupVerb, decRulingTestHeader); r.Exit != 1 {
 			t.Fatalf("lookup in %q: exit %d, want 1", content, r.Exit)
 		}
@@ -345,7 +328,7 @@ func TestDecRulingUnreadable(t *testing.T) {
 			if err := os.Mkdir(x.abs(tc.rel), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			for _, call := range [][]string{{DecRulingLookupVerb, decRulingTestHeader}, {DecRulingCheckVerb}} {
+			for _, call := range [][]string{{DecRulingLookupVerb, decRulingTestHeader}} {
 				r, out, errOut := x.run(call[0], call[1:]...)
 				wantExit(t, r, 2, out, errOut)
 				wantHas(t, "stderr", errOut, tc.rel)
@@ -361,7 +344,7 @@ func TestDecRulingSchemaAndUsage(t *testing.T) {
 	g := decRulingReal(t)
 	x := decRulingWorld(t, g, decRulingAnswerSeed(g))
 	for _, call := range [][]string{
-		{DecRulingLookupVerb}, {DecRulingLookupVerb, "a", "b"}, {DecRulingCheckVerb, g.Record},
+		{DecRulingLookupVerb}, {DecRulingLookupVerb, "a", "b"},
 	} {
 		r, out, errOut := x.run(call[0], call[1:]...)
 		wantExit(t, r, 2, out, errOut)
@@ -373,7 +356,7 @@ func TestDecRulingSchemaAndUsage(t *testing.T) {
 	rel, _ := base.InLayout(x.w.Layout, decRulingSchemaDist)
 	broken := func(what string) {
 		t.Helper()
-		for _, call := range [][]string{{DecRulingLookupVerb, decRulingTestHeader}, {DecRulingCheckVerb}} {
+		for _, call := range [][]string{{DecRulingLookupVerb, decRulingTestHeader}} {
 			r, out, errOut := x.run(call[0], call[1:]...)
 			wantExit(t, r, 2, out, errOut)
 			wantHas(t, what, errOut, rel)

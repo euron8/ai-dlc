@@ -111,7 +111,7 @@ func TestSyncAgentsRenderRecorded(t *testing.T) {
 // The prefix is the string the uninstaller looks for, pinned by its sha256 and length; --prefix prints it
 // alone on one line (must-not 11).
 func TestSyncAgentsPrefix(t *testing.T) {
-	if len(SyncAgentsPrefix) != 77 || syncTestSum(SyncAgentsPrefix) != "0b3ea707383bff7027515b8af906d93507bcfaf39cfd9bd8b1c8957cc0dec813" {
+	if len(SyncAgentsPrefix) != 50 || syncTestSum(SyncAgentsPrefix) != "215dec4c9896919a79466a523c1b2ae9eae679ba8b2850c0047a5ebb9b6263cc" {
 		t.Fatalf("the prefix changed: %q", SyncAgentsPrefix)
 	}
 	if !strings.HasPrefix(SyncAgentsPrefix, "<!-- "+SyncAgentsMarker) {
@@ -151,7 +151,7 @@ func TestSyncAgentsNames(t *testing.T) {
 			t.Errorf("line %d of a definition is %q, want %q", i+1, lines[i], want)
 		}
 	}
-	if !strings.HasPrefix(lines[5], SyncAgentsPrefix+" ") || !strings.Contains(lines[5], SyncAgentsMarker) {
+	if lines[5] != "<!-- AI/DLC GENERATED: rendered by scripts/ai-dlc/go/ai-dlc sync agents from .claude/settings.json aiDlcRoles.dev. Edit the settings entry, then run it again. -->" {
 		t.Errorf("the marker line is %q", lines[5])
 	}
 }
@@ -638,7 +638,8 @@ func TestSyncAgentsLinesAndMarker(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]bool{
-		SyncAgentsPrefix + " from x -->\n":                                    true,
+		SyncAgentsPrefix + " from x -->\n": true,
+		"<!-- AI/DLC GENERATED: rendered by scripts/ai-dlc/render-agent-definitions" + ".sh from .claude/settings.json aiDlcRoles.dev. Edit the settings entry, then re-render. -->\n": true,
 		"---\n---\n" + SyncAgentsPrefix + "\n":                                true,
 		"x " + SyncAgentsPrefix + "\n":                                        false,
 		" " + SyncAgentsPrefix + "\n":                                         false,
@@ -903,4 +904,112 @@ func TestSyncAgentsOtherCaseBesideExact(t *testing.T) {
 	}
 	w.FS = syncTestBothNames{w.FS, "DEV.md"}
 	syncTestWant(t, "check, both names listed", SyncAgents(w, []string{"--check"}), 1, "", "sync-agents-departed")
+}
+
+// A definition that differs from today's render in its marker line alone, as an older release wrote that line, is
+// current. Every other difference is still found, and a render rewrites the old line without keeping a copy.
+func TestSyncAgentsOlderMarkerLine(t *testing.T) {
+	const dev, qa = syncTestAgents + "dev.md", syncTestAgents + "qa.md"
+	edit := func(t *testing.T, w base.World, rel, old, new string) {
+		t.Helper()
+		s := syncTestMust(t, w, rel)
+		if strings.Count(s, old) != 1 {
+			t.Fatalf("%s holds %q %d times, want once", rel, old, strings.Count(s, old))
+		}
+		syncTestPut(t, w, rel, strings.Replace(s, old, new, 1))
+	}
+	old := func(role string) string {
+		return "<!-- AI/DLC GENERATED: rendered by scripts/ai-dlc/render-agent-definitions" + ".sh from .claude/settings.json aiDlcRoles." + role + ". Edit the settings entry, then re-render. -->"
+	}
+	fresh := func(t *testing.T) (base.World, *basetest.Control) {
+		w, c := basetest.World(t, basetest.Installed())
+		syncTestPut(t, w, syncTestSettings, `{"aiDlcModels":{"opus":"m"},"aiDlcRoles":{"dev":{"model":"opus"},"qa":{"model":"opus"}}}`)
+		syncTestPut(t, w, syncTestRoles+"dev.md", "# dev\nbuilds\n")
+		syncTestPut(t, w, syncTestRoles+"qa.md", "# qa\ntests\n")
+		syncTestWant(t, "write", SyncAgents(w, nil), 0, "", "")
+		for role, rel := range map[string]string{"dev": dev, "qa": qa} {
+			lines := strings.Split(syncTestMust(t, w, rel), "\n")
+			n := 0
+			for i, l := range lines {
+				if strings.HasPrefix(l, "<!-- AI/DLC GENERATED:") {
+					lines[i] = old(role)
+					n++
+				}
+			}
+			if n != 1 {
+				t.Fatalf("%s: %d marker lines, want 1", rel, n)
+			}
+			syncTestPut(t, w, rel, strings.Join(lines, "\n"))
+		}
+		return w, c
+	}
+	// quote gives qa's role file a line that starts as a marker line does and renders again.
+	const today = "<!-- AI/DLC GENERATED: rendered by scripts/ai-dlc/go/ai-dlc sync agents from .claude/settings.json aiDlcRoles.qa. Edit the settings entry, then run it again. -->"
+	quote := func(t *testing.T, w base.World, line string) {
+		syncTestPut(t, w, syncTestRoles+"qa.md", "# qa\ntests\n"+line+"\n")
+		syncTestWant(t, "write with the quoted line", SyncAgents(w, nil), 0, "", "")
+	}
+	for _, c := range []struct {
+		label string
+		do    func(t *testing.T, w base.World)
+		rules string // every finding is at qa's definition
+	}{
+		{"the old line alone", func(t *testing.T, w base.World) {}, ""},
+		{"a changed model", func(t *testing.T, w base.World) { edit(t, w, qa, "model: opus", "model: sonnet") }, "sync-agents-drifted"},
+		{"an added line", func(t *testing.T, w base.World) { syncTestPut(t, w, qa, syncTestMust(t, w, qa)+"more\n") }, "sync-agents-drifted"},
+		{"an edited role file", func(t *testing.T, w base.World) { syncTestPut(t, w, syncTestRoles+"qa.md", "# qa\ntests more\n") }, "sync-agents-role-file"},
+		{"another role's definition, whole", func(t *testing.T, w base.World) { syncTestPut(t, w, qa, syncTestMust(t, w, dev)) }, "sync-agents-role-file sync-agents-drifted"},
+		{"a changed prefix", func(t *testing.T, w base.World) {
+			edit(t, w, qa, "rendered by scripts/ai-dlc/", "rendered by scripts/other/")
+		}, "sync-agents-not-generated"},
+		{"a marker line edited by hand", func(t *testing.T, w base.World) { edit(t, w, qa, old("qa"), SyncAgentsPrefix+"by hand\x00\r") }, ""},
+		{"line ends of the whole file changed", func(t *testing.T, w base.World) {
+			syncTestPut(t, w, qa, strings.ReplaceAll(syncTestMust(t, w, qa), "\n", "\r\n"))
+		}, "sync-agents-role-file sync-agents-drifted"},
+		// The quoted line is today's marker line, so that writing it over the edited copy would hide the edit.
+		{"the opening inside the role's text, edited", func(t *testing.T, w base.World) {
+			quote(t, w, today)
+			syncTestPut(t, w, qa, strings.Replace(syncTestMust(t, w, qa), today, old("qa"), 1))
+			edit(t, w, qa, today, SyncAgentsPrefix+"edited -->")
+		}, "sync-agents-role-file"},
+		// The quoted line is then the first that opens so: it is read as the marker line, and its copy as changed.
+		{"no marker line, the opening inside the role's text", func(t *testing.T, w base.World) {
+			quote(t, w, SyncAgentsPrefix+"quoted -->")
+			edit(t, w, qa, today+"\n", "")
+		}, "sync-agents-role-file sync-agents-drifted"},
+	} {
+		t.Run(c.label, func(t *testing.T) {
+			w, out := fresh(t)
+			c.do(t, w)
+			res := SyncAgents(w, []string{"--check"})
+			exit := 0
+			if c.rules != "" {
+				exit = 1
+			}
+			syncTestWant(t, "check", res, exit, "", c.rules)
+			for _, f := range res.Findings {
+				if f.Path != qa {
+					t.Errorf("a finding at %s: %+v", f.Path, f)
+				}
+			}
+			if c.rules == "" && !strings.Contains(out.Stdout(), "2 definition(s) current") {
+				t.Errorf("not counted current:\n%s", out.Stdout())
+			}
+		})
+	}
+
+	w, out := fresh(t)
+	syncTestWant(t, "render over old lines", SyncAgents(w, nil), 0, "", "")
+	if !strings.Contains(out.Stdout(), "2 definition(s) written, 0 already current") {
+		t.Errorf("the old lines were not rewritten:\n%s", out.Stdout())
+	}
+	for _, rel := range []string{dev, qa} {
+		if s := syncTestMust(t, w, rel); strings.Contains(s, "render-agent-definitions") || !strings.Contains(s, "rendered by scripts/ai-dlc/go/ai-dlc sync agents from ") {
+			t.Errorf("%s:\n%s", rel, s)
+		}
+	}
+	if syncTestExists(w, ".claude/agents-replaced") {
+		t.Error("a copy of a generated definition was kept")
+	}
+	syncTestWant(t, "check after the render", SyncAgents(w, []string{"--check"}), 0, "", "")
 }

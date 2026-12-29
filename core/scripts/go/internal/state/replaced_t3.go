@@ -14,13 +14,8 @@ func replacedT3Old() (look, drive string) {
 func replacedT3Verbs() [][3]string {
 	look, drive := replacedT3Old()
 	return [][3]string{
-		{look, "story", LookStoryVerb},
 		{look, "round", LookRoundVerb},
-		{look, "script", LookScriptVerb},
-		{look, "gate", LookGateVerb},
-		{look, "task", LookTaskVerb},
 		{look, "cites", LookCitesVerb},
-		{look, "rule", LookRuleVerb},
 		{drive, "merge", DriveMergeVerb},
 		{drive, "join", DriveJoinVerb},
 	}
@@ -31,6 +26,9 @@ func init() {
 		base.AddReplaced(base.Replacement{Old: r[0], Form: r[1], Verb: lookProgram + " " + r[2]})
 	}
 	look, drive := replacedT3Old()
+	for _, form := range []string{"story", "script", "gate", "task", "rule"} {
+		base.AddReplaced(base.Replacement{Old: look, Form: form, Note: "nothing replaces it"})
+	}
 	for _, old := range []string{look, drive} {
 		base.AddReplaced(base.Replacement{Old: old, Form: "--help", Note: "nothing replaces it: a verb called wrongly prints its usage"})
 	}

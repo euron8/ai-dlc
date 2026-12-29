@@ -15,8 +15,6 @@ const classifyRefsUsage = "--base <ref> --theirs <ref> [--dist <dir>]"
 func init() {
 	for _, v := range []base.Verb{
 		{Name: ClassifyVerb, Usage: "[--only <detector>] " + classifyRefsUsage, Run: classifyRun},
-		{Name: ClassifyBlockersVerb, Usage: "[--check <report>] " + classifyRefsUsage, Run: classifyBlockersRun},
-		{Name: ClassifyRegisterVerb, Usage: "<core-path> " + classifyRefsUsage, Run: classifyRegisterRun},
 		{Name: ClassifyDiffVerb, Usage: "[--base-root <dir>] [--record-owed [--log-name <name>]] " + classifyRefsUsage, Run: classifyDiffRun},
 	} {
 		base.Register(v)
@@ -75,23 +73,23 @@ func classifyDetector[R interface{ printed() string }](name string, ask func(bas
 }
 
 // classifyBegin reads a verb's arguments and opens what they name. A refusal has been printed when ok is false.
-func classifyBegin(w base.World, verb string, args []string, valued, plain []string, operands int) (r ClassifyRefs, set map[string]string, rest []string, ok bool) {
-	set, rest, why := classifyParse(args, append([]string{"--base", "--theirs", "--dist"}, valued...), plain, operands)
+func classifyBegin(w base.World, verb string, args []string, valued, plain []string) (r ClassifyRefs, set map[string]string, ok bool) {
+	set, why := classifyParse(args, append([]string{"--base", "--theirs", "--dist"}, valued...), plain)
 	if why != "" {
 		base.Refuse(w, "%s: %s", verb, why)
 		base.Usage(w, verb)
-		return r, nil, nil, false
+		return r, nil, false
 	}
 	dist := set["--dist"]
 	if dist == "" {
 		at, there, err := CloneFind(w, w.Root)
 		if err != nil {
 			base.Refuse(w, "%s: the project's clone of the releases cannot be used: %v", verb, err)
-			return r, nil, nil, false
+			return r, nil, false
 		}
 		if !there {
 			base.Refuse(w, "%s: the project has no clone of the releases yet; run `%s`, or give --dist <dir>", verb, NextStep(PullResolveVerb))
-			return r, nil, nil, false
+			return r, nil, false
 		}
 		dist = at
 	}
@@ -101,9 +99,9 @@ func classifyBegin(w base.World, verb string, args []string, valued, plain []str
 	}
 	if err != nil {
 		base.Refuse(w, "%s: %v", verb, err)
-		return r, nil, nil, false
+		return r, nil, false
 	}
-	return r, set, rest, true
+	return r, set, true
 }
 
 func classifyRefused(outcome string) base.Result {
@@ -116,7 +114,7 @@ func classifyRefused(outcome string) base.Result {
 // by its exit: 1 when a site drifted or could not be found. `untangle` is about one release, so between two it is
 // skipped, and refused when it is asked for by name.
 func classifyRun(w base.World, args []string) base.Result {
-	r, set, _, ok := classifyBegin(w, ClassifyVerb, args, []string{"--only"}, nil, 0)
+	r, set, ok := classifyBegin(w, ClassifyVerb, args, []string{"--only"}, nil)
 	if !ok {
 		return classifyRefused("refused")
 	}
@@ -164,88 +162,10 @@ func classifyRun(w base.World, args []string) base.Result {
 	return base.Result{Values: map[string]string{"outcome": "classified"}}
 }
 
-// classifyBlockersRun is `blockers`. Exit 0 nothing stops the pull; 1 something does; 2 a detector could not tell, the
-// rows it reached still printed. With --check: 0 the report holds every one of them, 1 it lacks one, 2 it could not
-// be told.
-func classifyBlockersRun(w base.World, args []string) base.Result {
-	r, set, _, ok := classifyBegin(w, ClassifyBlockersVerb, args, []string{"--check"}, nil, 0)
-	if !ok {
-		return classifyRefused("refused")
-	}
-	report := set["--check"]
-	var text []byte
-	if report != "" {
-		at, err := base.PhysicalFile(w.FS, w.Cwd, report)
-		if err == nil {
-			text, err = w.FS.ReadFile(at)
-		}
-		if err != nil {
-			base.Refuse(w, "%s: the report %s cannot be read: %v", ClassifyBlockersVerb, base.ShownName(report), err)
-			return classifyRefused("refused")
-		}
-	}
-	a := ClassifyBlockers(w, r, ClassifyBlockersInput{})
-	if report == "" {
-		fmt.Fprint(w.Stdout, ClassifyBlockersText(a))
-	} else {
-		for _, n := range a.Notes {
-			fmt.Fprintln(w.Stderr, "NOTE "+classifyRow(n))
-		}
-	}
-	if err := a.Err(); err != nil {
-		if report != "" {
-			base.Refuse(w, "%s: %v; so whether the report names every blocker is not known. This is no fault of the report", ClassifyBlockersVerb, err)
-		}
-		return classifyRefused("refused")
-	}
-	word := map[string]string{"outcome": "clear"}
-	if report == "" {
-		if len(a.Rows) > 0 {
-			word["outcome"] = "blocked"
-			return base.Result{Exit: 1, Values: word}
-		}
-		return base.Result{Values: word}
-	}
-	omitted := classifyOmitted(a.Rows, string(text))
-	for _, b := range omitted {
-		fmt.Fprintln(w.Stdout, classifyRow("OMITTED", b.Status, base.ShownName(b.Path)))
-	}
-	if len(omitted) > 0 {
-		word["outcome"] = "missing"
-		base.Refuse(w, "%s: the report leaves out %d of %d blockers. Who accepts the pull on it would not have seen them; render the report again", ClassifyBlockersVerb, len(omitted), len(a.Rows))
-		return base.Result{Exit: 1, Values: word}
-	}
-	word["outcome"] = "carried"
-	fmt.Fprintf(w.Stdout, "%s: the report names every blocker, %d in all\n", ClassifyBlockersVerb, len(a.Rows))
-	return base.Result{Values: word}
-}
-
-// classifyRegisterRun is `drift register`: what registering one drifted core file would write. It writes nothing. Exit
-// 0 it would register; 1 it would not, and why; 2 it could not tell.
-func classifyRegisterRun(w base.World, args []string) base.Result {
-	r, _, rest, ok := classifyBegin(w, ClassifyRegisterVerb, args, nil, nil, 1)
-	if !ok {
-		return classifyRefused("refused")
-	}
-	got, err := ClassifyRegister(w, r, rest[0], false)
-	for _, line := range got.Lines {
-		fmt.Fprintln(w.Stdout, line)
-	}
-	if err != nil {
-		base.Refuse(w, "%s: %v", ClassifyRegisterVerb, err)
-		return classifyRefused("refused")
-	}
-	res := base.Result{Values: map[string]string{"outcome": got.Outcome}}
-	if got.Outcome != ClassifyWouldRegister {
-		res.Exit = 1
-	}
-	return res
-}
-
 // classifyDiffRun is `differential derivation`. Exit 0 the pull broke no recorded derivation; 1 it broke one; 2 it could
 // not be told, and nothing was recorded.
 func classifyDiffRun(w base.World, args []string) base.Result {
-	r, set, _, ok := classifyBegin(w, ClassifyDiffVerb, args, []string{"--base-root", "--log-name"}, []string{"--record-owed"}, 0)
+	r, set, ok := classifyBegin(w, ClassifyDiffVerb, args, []string{"--base-root", "--log-name"}, []string{"--record-owed"})
 	if !ok {
 		return classifyRefused(ClassifyDiffRefused)
 	}

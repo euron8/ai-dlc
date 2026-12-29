@@ -309,33 +309,6 @@ func TestAdoptDeclareUnderAHooksGit(t *testing.T) {
 	}
 }
 
-func TestAdoptReport(t *testing.T) {
-	for name, decl := range map[string]string{"none": "", "malformed": "x\n", "whole": adoptDecl("300")} {
-		w, ctl := basetest.World(t)
-		if decl != "" {
-			adoptPutDecl(t, w, decl)
-		}
-		if res := AdoptReport(w, nil); res.Exit != 0 || ctl.Stdout() == "" {
-			t.Errorf("%s: exit %d, printed %q", name, res.Exit, ctl.Stdout())
-		}
-		want := map[string]string{"none": "UNDECLARED", "malformed": "MALFORMED", "whole": "adopted from sprint 300 (declared abc1234)"}[name]
-		if !strings.Contains(ctl.Stdout(), want) {
-			t.Errorf("%s: printed %q", name, ctl.Stdout())
-		}
-	}
-	w, ctl := basetest.World(t)
-	adoptPutDecl(t, w, adoptDecl("300"))
-	if os.Getuid() != 0 {
-		os.Chmod(record.AdoptFilePath(w), 0)
-		if res := AdoptReport(w, nil); res.Exit != 0 || !strings.Contains(ctl.Stdout(), "could not be read") {
-			t.Errorf("unreadable: exit %d %q", res.Exit, ctl.Stdout())
-		}
-	}
-	if res := AdoptReport(w, []string{"x"}); res.Exit != 2 {
-		t.Errorf("an argument: exit %d", res.Exit)
-	}
-}
-
 // What `declare` could not read or write is Exit 2, and the declaration in place keeps its bytes.
 func TestAdoptDeclareWhatCannotBeRead(t *testing.T) {
 	if os.Getuid() == 0 {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -14,8 +15,9 @@ import (
 // a generated definition from one a person wrote.
 const SyncAgentsMarker = "AI/DLC GENERATED:"
 
-// SyncAgentsPrefix is how the marker line of a generated agent definition starts, whatever its role.
-const SyncAgentsPrefix = "<!-- " + SyncAgentsMarker + " rendered by scripts/ai-dlc/" + "render-agent-definitions" + ".sh"
+// SyncAgentsPrefix is what the marker line of every generated agent definition starts with, whichever release
+// rendered it. The text after it is each release's own.
+const SyncAgentsPrefix = "<!-- " + SyncAgentsMarker + " rendered by scripts/ai-dlc/"
 
 // SyncRoleContractEnd is the line that closes a role contract embedded in an agent definition.
 const SyncRoleContractEnd = "<!-- ROLE-CONTRACT END -->"
@@ -346,7 +348,7 @@ func syncAgentsRender(r syncAgentsRole, f syncAgentsFiles) []byte {
 		line("disallowedTools: " + r.Tools)
 	}
 	line("---")
-	line(SyncAgentsPrefix + " from .claude/settings.json aiDlcRoles." + r.Name + ". Edit the settings entry, then re-render. -->")
+	line(SyncAgentsPrefix + "go/ai-dlc " + SyncAgentsVerb + " from .claude/settings.json aiDlcRoles." + r.Name + ". Edit the settings entry, then run it again. -->")
 	line(SyncRoleContractLine(r.Name))
 	if f.HasOwn {
 		line(syncAgentsEmbedLine)
@@ -446,15 +448,34 @@ func syncAgentsSame(a, b []string) bool {
 
 // syncAgentsDiff is why a generated definition is not the one a render writes now.
 type syncAgentsDiff struct {
-	Current  bool // it is, byte for byte
+	Current  bool // it is, byte for byte but for the marker line's text after SyncAgentsPrefix
 	OwnFile  bool // the copy of the role's own contract is not the role file's lines, or a role file came or went
 	BaseFile bool // the copy of the base contract is not the base file's lines
 	Drifted  bool // the rest of it differs: a settings change or a hand edit
 }
 
-// syncAgentsCompare compares a generated definition with the one a render writes now. A definition that
-// differs is always named for at least one cause: a difference no comparison sees is a drift.
+// syncAgentsSameMarker is have with its first marker line that follows a line feed written as want's is: that line is
+// judged by SyncAgentsPrefix alone, so another release's wording of it is no difference. A line with no line feed at its
+// end is left as it is.
+func syncAgentsSameMarker(want, have []byte) []byte {
+	mark := []byte("\n" + SyncAgentsPrefix)
+	w, h := bytes.Index(want, mark), bytes.Index(have, mark)
+	if w < 0 || h < 0 {
+		return have
+	}
+	w, h = w+1, h+1
+	wn, hn := bytes.IndexByte(want[w:], '\n'), bytes.IndexByte(have[h:], '\n')
+	if wn < 0 || hn < 0 {
+		return have
+	}
+	return slices.Concat(have[:h], want[w:w+wn], have[h+hn:])
+}
+
+// syncAgentsCompare compares a generated definition with the one a render writes now. A definition that differs
+// anywhere but in the marker line's text after SyncAgentsPrefix is always named for at least one cause: a
+// difference there that no comparison sees is a drift.
 func syncAgentsCompare(role string, want, have []byte, f syncAgentsFiles) syncAgentsDiff {
+	have = syncAgentsSameMarker(want, have)
 	if bytes.Equal(want, have) {
 		return syncAgentsDiff{Current: true}
 	}

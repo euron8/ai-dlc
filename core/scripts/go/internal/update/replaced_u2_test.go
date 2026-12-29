@@ -33,7 +33,7 @@ func TestReplacedRowsOfU2(t *testing.T) {
 		}
 		named[verb] = true
 	}
-	for _, verb := range []string{"self-update gate", "self-update safe-stop", "self-update push"} {
+	for _, verb := range []string{"self-update gate", "self-update push"} {
 		if !mine[verb] || !named[verb] {
 			t.Errorf("%s: registered %v, named by a row %v", verb, mine[verb], named[verb])
 		}

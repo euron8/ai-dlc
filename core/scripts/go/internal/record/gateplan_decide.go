@@ -14,7 +14,8 @@ import (
 //	the partition's rows                          as PartDiffRow prints them
 //	the inputs                                    `<key>: <value>`, in the order the gate found them
 //
-// The keys a merge or a look-up reads are the MergePlan and LookPlan constants; the others are here.
+// The keys a merge reads are the MergePlan constants. Those and the LookPlan constants are declared apart; the
+// others are here.
 const (
 	GatePlanCarried   = "carried"        // a finding of the earlier review; any number of lines
 	GatePlanNarrow    = "narrow"         // what a narrowed re-review reads; two lines

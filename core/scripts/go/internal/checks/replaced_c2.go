@@ -20,7 +20,7 @@ func escReplacedRows() [][4]string {
 		{res, "--any-authorized --timed-release AUDIT-PAST", "", "Go function EscAuditPast; no command"},
 		{voc, "", EscStatusVerb, ""},
 		{voc, "--open", EscOpenVerb, ""},
-		{voc, "--open-entries", EscEntriesVerb, ""},
+		{voc, "--open-entries", "", "Go function EscRows; no command"},
 	}
 }
 

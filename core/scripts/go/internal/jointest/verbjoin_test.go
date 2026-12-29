@@ -325,7 +325,7 @@ func TestTheJoinCanFail(t *testing.T) {
 		}
 	}
 	write("bad.md", "# step\n\n"+seeded("ai-dlc", "no-such-noun", "status")+"\n")
-	write("good.md", "# step\n\n"+seeded("ai-dlc", "version")+"\n"+seeded("ai-dlc", "paths", "root")+"\n")
+	write("good.md", "# step\n\n"+seeded("ai-dlc", "version")+"\n"+seeded("ai-dlc", "paths", "core")+"\n")
 	write("list", "good.md\nbad.md\nmissing.md\n\n")
 	write("lead.md", "Run `"+leadTree+"ai-dlc no-such-noun status`.\n")
 	if problems, _ := checkFiles(dir, []string{"lead.md"}, reg); len(problems) != 1 || !strings.Contains(problems[0], "lead.md:1:") {

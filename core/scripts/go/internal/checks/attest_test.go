@@ -203,7 +203,7 @@ func TestAttestMissingSeed(t *testing.T) {
 	attestWrite(t, w, log, "H2_ATTESTED v1 sprint=7 digest="+good+"\n")
 	dir := t.TempDir()
 	calls := func(label string) {
-		for _, r := range []base.Result{AttestDigest(w, nil), Attest(w, []string{"--sprint", "7"}),
+		for _, r := range []base.Result{Attest(w, []string{"--sprint", "7"}),
 			AttestVerify(w, []string{"--sprint", "7", "--gate-log", log}), AttestSeed(w, []string{"h1", dir})} {
 			if r.Exit != 2 || r.Values != nil {
 				t.Errorf("%s: %+v", label, r)
@@ -240,8 +240,8 @@ func TestAttestMissingSeed(t *testing.T) {
 		t.Errorf("the seed directory holds %d entries", n-1)
 	}
 	attestWrite(t, w, "VERSION", "1.2.3\n")
-	if r := AttestDigest(w, nil); r.Exit != 0 || c.Stdout() != good+"\n" || r.Values["digest"] != good {
-		t.Errorf("put back: %+v, %q", r, c.Stdout())
+	if again := attestDigestOf(t, w); again != good || c.Stdout() != "" {
+		t.Errorf("put back: %q, want %q", again, good)
 	}
 }
 
@@ -264,9 +264,6 @@ func TestAttestUsage(t *testing.T) {
 	}
 	if r := AttestVerify(w, []string{"--sprint", "7", "--gate-log", ""}); r.Exit != 2 {
 		t.Errorf("an empty log name: %+v", r)
-	}
-	if r := AttestDigest(w, []string{"x"}); r.Exit != 2 {
-		t.Errorf("digest takes no argument: %+v", r)
 	}
 	if out := c.Stdout(); out != "" {
 		t.Errorf("printed %q", out)
@@ -814,7 +811,7 @@ func TestAttestSeedRefuses(t *testing.T) {
 
 func TestAttestVerbsAreRegistered(t *testing.T) {
 	names := " " + strings.Join(base.Names(), "\n ") + "\n"
-	for _, v := range []string{AttestDigestVerb, AttestVerb, AttestVerifyVerb, AttestSeedVerb} {
+	for _, v := range []string{AttestVerb, AttestVerifyVerb, AttestSeedVerb} {
 		if !strings.Contains(names, " "+v+"\n") {
 			t.Errorf("%s is not registered", v)
 		}

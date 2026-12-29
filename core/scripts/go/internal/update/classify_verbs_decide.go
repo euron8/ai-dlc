@@ -8,38 +8,39 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// classifyParse reads a verb's arguments: options with a value, options without one, and exactly operands plain words.
+// classifyParse reads a verb's arguments: options with a value and options without one. A plain word is refused.
 // why is what is wrong with them.
-func classifyParse(args []string, valued, plain []string, operands int) (set map[string]string, rest []string, why string) {
+func classifyParse(args []string, valued, plain []string) (set map[string]string, why string) {
 	set = map[string]string{}
+	words := 0
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		_, twice := set[a]
 		switch {
 		case twice:
-			return nil, nil, a + " is given twice"
+			return nil, a + " is given twice"
 		case slices.Contains(plain, a):
 			set[a] = "yes"
 		case slices.Contains(valued, a):
 			if i++; i == len(args) || args[i] == "" {
-				return nil, nil, a + " needs a value"
+				return nil, a + " needs a value"
 			}
 			set[a] = args[i]
 		case strings.HasPrefix(a, "-"):
-			return nil, nil, fmt.Sprintf("unknown option %q", a)
+			return nil, fmt.Sprintf("unknown option %q", a)
 		default:
-			rest = append(rest, a)
+			words++
 		}
 	}
 	for _, need := range []string{"--base", "--theirs"} {
 		if set[need] == "" {
-			return nil, nil, need + " <ref> is required"
+			return nil, need + " <ref> is required"
 		}
 	}
-	if len(rest) != operands {
-		return nil, nil, fmt.Sprintf("%d words that are no option were given, %d wanted", len(rest), operands)
+	if words != 0 {
+		return nil, fmt.Sprintf("%d words that are no option were given, 0 wanted", words)
 	}
-	return set, rest, ""
+	return set, ""
 }
 
 // classifyRow is one printed row: its fields between tabs, each on one line and with no tab of its own.
@@ -145,15 +146,4 @@ func (r ClassifyDiffReport) printed() []string {
 		return append(out, classifyRow("REFUSED", r.Cause, r.Text))
 	}
 	return append(out, classifyRow("VERDICT", r.Outcome, r.Text))
-}
-
-// classifyOmitted is the blockers whose path, as the report prints it, a report does not hold: the person who accepts
-// the pull never saw them. One with no path can be seen in no report.
-func classifyOmitted(rows []ClassifyBlocker, report string) (out []ClassifyBlocker) {
-	for _, b := range rows {
-		if b.Path == "" || !strings.Contains(report, base.ShownName(b.Path)) {
-			out = append(out, b)
-		}
-	}
-	return out
 }

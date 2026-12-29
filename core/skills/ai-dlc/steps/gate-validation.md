@@ -2637,8 +2637,8 @@ The three items:
 2. **Seeded provenance-block forgery is caught.** `scripts/ai-dlc/go/ai-dlc check attestation attest`
    runs the five seeded variants against the real rules and asserts the matrix.
    V1–V4 must FAIL `scripts/ai-dlc/go/ai-dlc provenance check`; V5 — a well-formed block citing a
-   fabricated transcript SHA — must **PASS** that rule and be caught only by the byte-match against git in
-   `scripts/ai-dlc/go/ai-dlc check retro-evidence`. V5 is the forgery floor.
+   fabricated transcript SHA — must **PASS** that rule and be caught only by
+   `scripts/ai-dlc/go/ai-dlc check retro-evidence`, because git cannot resolve the SHA. V5 is the forgery floor.
    (Mechanical: `attest` runs it and fails the gate if it does not hold.)
 
 3. **Seeded slicing-bypass is caught by H1.** `scripts/ai-dlc/go/ai-dlc check attestation-seed manifest <empty directory>`

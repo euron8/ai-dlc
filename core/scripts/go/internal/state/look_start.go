@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"strconv"
 	"strings"
-	"time"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
@@ -208,26 +207,10 @@ func (l *lookRun) lines(path string) (lines []string, ok bool) {
 	return nil, false
 }
 
-// quoteHits is a row for each of the last n hits of a file, and whether there was one.
-func (l *lookRun) quoteHits(path string, hits []lookHit, n int) bool {
-	for _, h := range lookTail(hits, n) {
-		l.rows.add("%s:%s", l.rel(path), lookCut(h.String(), lookRowCut))
-	}
-	return len(hits) > 0
-}
-
 // lookNames lists a directory. there is false when nothing is at the path.
 func lookNames(w base.World, dir string) (names []string, there bool, err error) {
 	if names, err = w.FS.ReadDir(dir); err != nil && lookAbsentErr(w, dir, err) {
 		return nil, false, nil
 	}
 	return names, true, err
-}
-
-// lookNewer orders files by the time they were last written, then by name.
-func lookNewer(aTime time.Time, aName string, bTime time.Time, bName string) bool {
-	if !aTime.Equal(bTime) {
-		return aTime.After(bTime)
-	}
-	return strings.Compare(aName, bName) > 0
 }

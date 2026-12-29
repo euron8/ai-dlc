@@ -160,7 +160,7 @@ type ClassifyBlockersInput struct {
 	Core       *ClassifyAnswer[ClassifyDrift]
 }
 
-// ClassifyRegistered is what registering one drifted core file did, or would do. The three paths are "" when
+// ClassifyRegistered is what registering one drifted core file did. The three paths are "" when
 // that file is not part of it.
 type ClassifyRegistered struct {
 	Outcome                       string

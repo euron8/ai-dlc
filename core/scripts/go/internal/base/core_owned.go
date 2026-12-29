@@ -3,16 +3,14 @@ package base
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"strings"
 )
 
-// The verbs that say which files are upstream-owned core, and where install puts one.
+// The verbs that say which files are upstream-owned core.
 const (
 	PathsCoreVerb     = "paths core"
 	PathsCoreListVerb = "paths core-list"
-	PathsMapVerb      = "paths map"
 )
 
 // CoreGlobs returns the core set as project-relative patterns for IsCore, and the manifest it was read
@@ -69,28 +67,7 @@ func PathsCoreList(w World, args []string) Result {
 	return Result{}
 }
 
-// PathsMap reads distribution paths on standard input and prints the installed path of each. The first with
-// no installed place is exit 2, with nothing printed after it.
-func PathsMap(w World, args []string) Result {
-	if len(args) != 0 {
-		return Usage(w, PathsMapVerb)
-	}
-	in, err := io.ReadAll(w.Stdin)
-	if err != nil {
-		return Refuse(w, "%s: standard input: %v", PathsMapVerb, err)
-	}
-	out, bad, ok := coreMapLines(string(in))
-	for _, p := range out {
-		fmt.Fprintln(w.Stdout, p)
-	}
-	if !ok {
-		return Refuse(w, "%s: install puts %q nowhere", PathsMapVerb, bad)
-	}
-	return Result{}
-}
-
 func init() {
 	Register(Verb{Name: PathsCoreVerb, Usage: "<path>", Run: PathsCore})
 	Register(Verb{Name: PathsCoreListVerb, Usage: "", Run: PathsCoreList})
-	Register(Verb{Name: PathsMapVerb, Usage: "(paths on standard input)", Run: PathsMap})
 }

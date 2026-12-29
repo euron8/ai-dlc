@@ -13,7 +13,7 @@ func specReplaced() [][4]string {
 		{"spec-shape", "--sprint", SpecShapeSprintVerb, ""},
 		{"spec-adoption", "--verdict", AdoptVerdictVerb, ""},
 		{"spec-adoption", "--declare", AdoptDeclareVerb, ""},
-		{"spec-adoption", "--report", AdoptReportVerb, ""},
+		{"spec-adoption", "--report", "", "nothing replaces it"},
 		{"locked-anchor", "", AnchorVerb, ""},
 		{"locked-anchor", "--emit-blocks", "", "Go function AnchorBlocks; no command"},
 		{"ac-falsifiability", "", FalsifyVerb, ""},

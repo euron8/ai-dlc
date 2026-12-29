@@ -249,3 +249,11 @@ func (d *lookRoundRows) lookRoundFindings(prefix string, files []round.LookFile,
 	}
 	d.Head.add("body CRITICAL=%d MAJOR=%d MINOR=%d NIT=%d", count["CRITICAL"], count["MAJOR"], count["MINOR"], count["NIT"])
 }
+
+// lookOr is a value, or a hyphen for none.
+func lookOr(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return v
+}

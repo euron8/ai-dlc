@@ -683,9 +683,8 @@ func TestSelfupForeignGitDir(t *testing.T) {
 	before := x.git("status", "--porcelain", "--untracked-files=all")
 	args := []string{x.v[0], x.v[1], x.w.Root}
 	verbs := map[string]func(base.World) base.Result{
-		SelfupGateVerb:     func(w base.World) base.Result { return selfupGateWith(w, x.ask, args) },
-		SelfupSafeStopVerb: func(w base.World) base.Result { return selfupSafeStopWith(w, x.ask, args) },
-		SelfupPushVerb:     func(w base.World) base.Result { return selfupPushWith(w, x.ask, append(args, "origin")) },
+		SelfupGateVerb: func(w base.World) base.Result { return selfupGateWith(w, x.ask, args) },
+		SelfupPushVerb: func(w base.World) base.Result { return selfupPushWith(w, x.ask, append(args, "origin")) },
 	}
 	for _, at := range []string{x.w.Root + "/is.not.there", x.dist.w.Root + "/.git"} {
 		for verb, run := range verbs {

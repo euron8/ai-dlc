@@ -108,6 +108,7 @@ func TestOldNames(t *testing.T) {
 	}
 	put(t, w.Root, record, check+"\n"+check+"\n")
 	put(t, w.Root, rendered, "---\n<!-- AI/DLC GENERATED: rendered by scripts/ai-dlc/render-agent-definitions"+".sh from x -->\n"+check+"\n")
+	put(t, w.Root, ".claude/agents/qa.md", "---\n<!-- AI/DLC GENERATED: rendered by scripts/ai-dlc/go/ai-dlc sync agents from x -->\n"+check+"\n")
 	put(t, w.Root, "gone.md", check)
 	put(t, w.Root, "bin/"+check, "the project's own\n")
 	git(t, w, w.Root, "add", "README.md", ".gitignore", "gone.md", "bin")
@@ -140,18 +141,18 @@ func TestOldNames(t *testing.T) {
 		"\nOld tests of AI/DLC that are still here, each file on disk as we shipped it (an edit that is only staged is not seen); delete each directory:\ntests/fixtures/" + test + "/\n" +
 		"\nNot judged:\ninner/: a link or another repository, not a file\nlink: a link or another repository, not a file\npicture: not text\n" +
 		"\nnot listed: 2 places in 1 files, the pipeline's own records under _bmad-output/; --all lists them\n" +
-		"not listed: 2 places in 1 files, agent definitions, which `scripts/ai-dlc/go/ai-dlc sync agents` renders; --all lists them\n" + oldNamesNot + "\n" +
-		"2 files of the pipeline's records and of rendered agent definitions were not searched for words that may mean an old file; --all does\n"
+		"not listed: 3 places in 2 files, agent definitions, which `scripts/ai-dlc/go/ai-dlc sync agents` renders; --all lists them\n" + oldNamesNot + "\n" +
+		"3 files of the pipeline's records and of rendered agent definitions were not searched for words that may mean an old file; --all does\n"
 	if r.Exit != 0 || r.Values["outcome"] != "found" || told != "" || !strings.HasPrefix(out, want) || !strings.HasSuffix(out, " 8 places in 6 files listed, 0 words to look at, 1 old tests left, 0 directories to look at\n") {
 		t.Errorf("exit %d, told %q, printed\n%s\nwant\n%s", r.Exit, told, out, want)
 	}
 	_, out, _ = call(w.Root, "--all", "--dist", dist, "--theirs", "HEAD")
-	for _, line := range []string{record + ": " + version + " at 1, 2\n", rendered + ": ", ledger + ": ", snapshot + ": ", own + ": "} {
+	for _, line := range []string{record + ": " + version + " at 1, 2\n", rendered + ": ", ".claude/agents/qa.md: ", ledger + ": ", snapshot + ": ", own + ": "} {
 		if !strings.Contains(out, "\n"+line) {
 			t.Errorf("--all: no line %q in\n%s", line, out)
 		}
 	}
-	if strings.Contains(out, "not listed") || strings.Contains(out, "not searched") || !strings.HasSuffix(out, " 12 places in 8 files listed, 0 words to look at, 1 old tests left, 0 directories to look at\n") {
+	if strings.Contains(out, "not listed") || strings.Contains(out, "not searched") || !strings.HasSuffix(out, " 13 places in 9 files listed, 0 words to look at, 1 old tests left, 0 directories to look at\n") {
 		t.Errorf("--all left something out:\n%s", out)
 	}
 

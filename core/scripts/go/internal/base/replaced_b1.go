@@ -14,7 +14,6 @@ func init() {
 		{"--is-core", "ai-dlc paths core"},
 		{"--list", "ai-dlc paths core-list"},
 		{"--audit-diff", "ai-dlc paths core-audit"},
-		{"--map", "ai-dlc paths map"},
 	} {
 		AddReplaced(Replacement{Old: cp, Form: r[0], Verb: r[1]})
 	}
@@ -25,6 +24,7 @@ func init() {
 	for _, re := range []string{"token-re", "token-re-prescribed", "slot-re", "slot-re-prescribed", "conceal-re-prescribed", "conceal-id-re-prescribed", "conceal-var-re-prescribed"} {
 		AddReplaced(Replacement{Old: apc, Form: "--" + re, Note: patternNote})
 	}
+	AddReplaced(Replacement{Old: cp, Form: "--map", Note: patternNote})
 	AddReplaced(Replacement{Old: scripts + "file-mtime" + ".sh", Verb: "ai-dlc paths mtime"})
 	AddReplaced(Replacement{Old: scripts + "resolve-record" + ".sh", Note: libraryNote})
 	AddReplaced(Replacement{Old: scripts + "era-token" + ".sh", Note: libraryNote})

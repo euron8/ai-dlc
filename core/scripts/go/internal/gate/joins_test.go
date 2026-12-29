@@ -25,34 +25,6 @@ func joinSaid(w base.World, f ruleFunc, args ...string) (base.Result, string) {
 	return r.Result, r.Panic + strings.Join(r.Lines, "\n")
 }
 
-// TestJoinLookGate: `look gate` reads the ledger, the worklist and the plan as the gate wrote them.
-func TestJoinLookGate(t *testing.T) {
-	w, _ := armsProject(t)
-	w = atRoot(w, w.Root)
-	g := armsToy(Row{ID: "x1", Kind: KindScript, Rule: "r"})
-	o := armsWith(w, armsToyAsk, g, map[string]ruleFunc{"r": armsPass("PASS")})
-	if o.Exit != 0 {
-		t.Fatalf("%+v", o)
-	}
-	res, said := joinSaid(w, state.LookGate, "story", "--tasks-dir", w.Root)
-	for _, want := range []string{o.Nonce + ".tsv: checks=3 pass=1", ": 1 " + resPending, ": 2 " + resPending, "worklist"} {
-		if !strings.Contains(said, want) {
-			t.Errorf("%q is not said (%+v):\n%s", want, res, said)
-		}
-	}
-	if strings.Contains(said, "UNRESOLVED") {
-		t.Errorf("something cannot be read:\n%s", said)
-	}
-
-	b := newTransitionBed(t)
-	b.ready()
-	b.pass(b.args("1", "1")...)
-	res, said = joinSaid(b.w, state.LookGate, "1-1", "--sprint", "7", "--tasks-dir", b.w.Root)
-	if !strings.Contains(said, "1-1-g1-p1.plan") || !strings.Contains(said, record.LookPlanGateLog) || strings.Contains(said, "UNRESOLVED") {
-		t.Errorf("the plan of gate 1 (%+v):\n%s", res, said)
-	}
-}
-
 // joinFinished is a project whose retro of sprint 3 is merged and pushed, with verdicts of sprints 3 and 4 live.
 func joinFinished(t *testing.T) (w base.World, mine, other string) {
 	t.Helper()

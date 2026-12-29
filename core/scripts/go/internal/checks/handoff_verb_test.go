@@ -268,7 +268,6 @@ func TestHandoffCannotRun(t *testing.T) {
 		HandoffStrategyVerb: func(s, r string) []string { return []string{r, s} },
 		HandoffCapturesVerb: func(s, r string) []string { return []string{s, r} },
 		HandoffDarVerb:      func(s, r string) []string { return []string{s, r} },
-		HandoffDarCheckVerb: func(s, r string) []string { return []string{s, r} },
 	}
 	var asks []func()
 	ask := func(f func()) { asks = append(asks, f) }
@@ -460,12 +459,11 @@ func TestHandoffBlockEpoch(t *testing.T) {
 	shallow := filepath.Join(t.TempDir(), "s")
 	b.git(b.w.Root, "clone", "-q", "--depth", "2", "--branch", "deep", "file://"+b.w.Root, shallow)
 
-	// The block itself, by both verbs that judge it.
+	// The block itself, by the evidence check, which judges it.
 	block := b
 	block.base = b.grow(render)[0]
 	counted := story + "Full-collection run: ev/a.txt\n"
 	first := b.grow(handoffStep{from: block.base, files: []string{handoffAt, counted, "ev/a.txt", head + "2 passed\n9 failed\n"}})[0]
-	b.want("missing", 1, []string{"REFUSED dar-heads-missing"}, HandoffDarCheckVerb, handoffAt, first)
 	text := b.block(first)
 	if want := handoffBlockOpen + "\n- `ev/a.txt` \u2014 head `0123456` \u2014 `$ x` \u2014 `9 failed`\n" + handoffBlockClose + "\n"; text != want {
 		t.Errorf("block %q, want %q", text, want)
@@ -530,7 +528,6 @@ func TestHandoffBlockEpoch(t *testing.T) {
 	}
 	for i, c := range blocks {
 		asks = append(asks,
-			func() { b.want(c.name, c.exit, c.words, HandoffDarCheckVerb, handoffAt, at[i]) },
 			func() { block.evidence(c.name, c.exit, c.words, at[i]) })
 	}
 	asks = append(asks, func() {
@@ -563,7 +560,7 @@ func TestHandoffWhatIsRead(t *testing.T) {
 	all := func(b handoffBed, name string, story string, opts ...string) {
 		asked := map[string][]string{
 			HandoffEvidenceVerb: {story, b.base, frozen}, HandoffSmokeVerb: {story, b.base, frozen}, HandoffStrategyVerb: {frozen, story},
-			HandoffCapturesVerb: {story, frozen}, HandoffDarVerb: {story, frozen}, HandoffDarCheckVerb: {story, frozen},
+			HandoffCapturesVerb: {story, frozen}, HandoffDarVerb: {story, frozen},
 		}
 		for verb, args := range asked {
 			asks = append(asks, func() {
@@ -917,7 +914,6 @@ func TestHandoffStoryZero(t *testing.T) {
 			words = []string{"REFUSED story-nul"}
 		}
 		b.evidence(c.name, c.exit, words, at[i])
-		b.want(c.name, c.exit, words, HandoffDarCheckVerb, handoffAt, at[i])
 	}
 }
 
@@ -966,7 +962,6 @@ func TestHandoffGitFails(t *testing.T) {
 		HandoffStrategyVerb: func(r string) []string { return []string{r, handoffAt} },
 		HandoffCapturesVerb: func(r string) []string { return []string{handoffAt, r} },
 		HandoffDarVerb:      func(r string) []string { return []string{handoffAt, r} },
-		HandoffDarCheckVerb: func(r string) []string { return []string{handoffAt, r} },
 	}
 	for verb, form := range forms {
 		for ref, exit := range map[string]int{good: 0, bad: 1} {

@@ -103,7 +103,6 @@ var statelistDirs = map[string]int{
 	"round/wait_statedir.go":             1,
 	"seal/admit.go":                      1,
 	"seal/check.go":                      1,
-	"seal/record.go":                     1,
 	"seal/review.go":                     1,
 	"shard/part_dir.go":                  1,
 	"state/requirements_seal.go":         1,

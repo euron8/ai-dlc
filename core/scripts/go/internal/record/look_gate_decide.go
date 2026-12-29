@@ -11,8 +11,8 @@ import (
 )
 
 // What a gate leaves for a reader: the worklist of the checks an adjudicator judges, the lines a gate run
-// prints, and the keys of a gate-transition plan. The gate writes all three; a look-up and the gate's own close
-// read them. They are declared here once, for both sides.
+// prints, and the keys of a gate-transition plan. The gate writes all three; the merges and the gate's own close
+// read them. They are declared here once, for the writer and its readers.
 
 // The words the lines of a gate run open with, each with the blank that follows it.
 const (
@@ -21,33 +21,6 @@ const (
 	LookGateRemedy     = "REMEDY "      // one for each check that failed
 	LookGateAdjudicate = "ADJUDICATE "  // the worklist and the nonce, or none
 )
-
-// lookGateOpen are the results of a check that a gate run leaves open.
-var lookGateOpen = []string{CheckpointFail, CheckpointPending}
-
-// LookGateLine says whether a line of a gate run is one that somebody has to act on: a result that opens with
-// FAIL or PENDING, a remedy, the worklist, or the run's last line. The word opens the line.
-func LookGateLine(line string) bool {
-	for _, word := range []string{LookGateRun, LookGateRemedy, LookGateAdjudicate} {
-		if strings.HasPrefix(line, word) {
-			return true
-		}
-	}
-	rest, ok := strings.CutPrefix(line, LookGateResult)
-	if !ok {
-		return false
-	}
-	id, result, ok := strings.Cut(rest, " ")
-	if !ok || id == "" {
-		return false
-	}
-	for _, open := range lookGateOpen {
-		if strings.HasPrefix(result, open) {
-			return true
-		}
-	}
-	return false
-}
 
 // The keys of a gate-transition plan that the merges do not read; those they do are the MergePlan constants.
 const (
@@ -61,14 +34,6 @@ const (
 	LookPlanLeadRows = "lead-rows"
 	LookPlanGateLog  = "gate-log" // may stand on any number of lines
 )
-
-// LookPlanKeys are the keys a look-up shows of a plan, in the order it shows them. Each stands on one line of a
-// plan at most. LookPlanGateLog is not among them: its lines are counted.
-func LookPlanKeys() []string {
-	return []string{LookPlanStory, MergePlanGate, LookPlanPass, MergePlanSha, MergePlanBase, LookPlanRoute,
-		MergePlanWorktree, MergePlanStoryFile, LookPlanCaptures, LookPlanPrior, LookPlanShardDir, LookPlanManifest,
-		LookPlanLeadRows}
-}
 
 // LookWorklistRow is one check an adjudicator judges at a nonce.
 type LookWorklistRow struct {

@@ -30,11 +30,6 @@ func TestLookOddNames(t *testing.T) {
 	s.has(out, "part "+quoted(odd)+" entries=1 …", quoted("stories-repair-p1/"+odd)+":1 escalated part="+quoted(odd)+" …")
 	oneCount(t, out)
 
-	s.put("tasks/"+odd+".output", "rc=2\n")
-	out, _ = s.run(0, LookTaskVerb, "newest", "--tasks-dir", s.abs("tasks"))
-	s.has(out, quoted(s.abs("tasks/"+odd+".output"))+" lines=1 …", quoted("tasks/"+odd+".output")+":1:rc=2", quoted(s.abs("tasks/"+odd+".output"))+":1: rc=2")
-	oneCount(t, out)
-
 	s.put("a\nb/1.md", "x\n")
 	out, _ = s.run(0, LookRoundVerb, "--dir", "a\nb")
 	s.has(out, quoted("a\nb")+"/ seats=1 …")
@@ -120,21 +115,10 @@ func TestLookOddNamesInRecords(t *testing.T) {
 		t.Errorf("the fence: %q", rows)
 	}
 	rowsAre(t, "a finding", d.Found, quoted(odd)+":2 stories=2 F-1 MAJOR c")
-	if got := lookAlsoLoad("e\n.md", []string{"1", "2"}); got != "ALSO LOAD "+quoted("e\n.md")+" checks=1,2" {
-		t.Error(got)
-	}
 
 	s, _ := lookSprint(t)
-	const story = "story-3-1-al\x7fpha.md"
-	s.put(sceneImpl+"/sprint-status.yaml", "sprint: 3\nstatus: in_progress\nstories:\n  story-3-1:\n    status: review\n    file: "+story+"\n")
-	s.put(scenePlanning+"/s3/stories/"+story, "---\n"+"status"+": review\n---\n")
-	s.commit()
-	s.put(scenePlanning+"/s3/stories/"+story, "---\n"+"status"+": ready\n---\n")
-	out, _ := s.run(0, LookStoryVerb, "3-1")
-	s.has(out, "row story-3-1 status=review file="+quoted(story)+" …", "DIRTY "+quoted(scenePlanning+"/s3/stories/"+story)+" …")
-
 	s.put("docs/stories/a\x7fb.md", "SECRET\n")
-	out, _ = s.run(0, LookCitesVerb, "--cite", "docs/stories/a\x7fb.md:1")
+	out, _ := s.run(0, LookCitesVerb, "--cite", "docs/stories/a\x7fb.md:1")
 	s.has(out, "UNRESOLVED "+quoted("docs/stories/a\x7fb.md:1")+" protected", "PLAN "+quoted("docs/stories/a\x7fb.md")+" offset=1 limit=1")
 
 	dir := scenePlanning + "/s3/shards/o\nd-p1"

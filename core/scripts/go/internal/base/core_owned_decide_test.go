@@ -2,7 +2,6 @@ package base
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -161,23 +160,5 @@ func TestIsCore(t *testing.T) {
 	}
 	if _, ok := IsCore(nil, "a"); ok {
 		t.Error("an empty set owns a path")
-	}
-}
-
-func TestCoreMapLines(t *testing.T) {
-	for _, c := range []struct {
-		in, out, bad string
-		ok           bool
-	}{
-		{"", "", "", true},
-		{"core/hooks/a\nREADME.md\n", ".claude/hooks/a|README.md", "", true},
-		{"core/hooks/a", ".claude/hooks/a", "", true},
-		{"core/hooks/a\ncore/nowhere/b\ncore/rules/c\n", ".claude/hooks/a", "core/nowhere/b", false},
-		{"core\n", "", "core", false},
-	} {
-		out, bad, ok := coreMapLines(c.in)
-		if strings.Join(out, "|") != c.out || bad != c.bad || ok != c.ok {
-			t.Errorf("%q: %q %q %v", c.in, out, bad, ok)
-		}
 	}
 }

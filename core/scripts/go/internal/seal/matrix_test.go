@@ -875,9 +875,6 @@ func TestResolverRefusal(t *testing.T) {
 	if res := runCheck(cli, []string{f}); res.Exit != 2 {
 		t.Errorf("seal check: exit %d, %q %q", res.Exit, out.String(), errOut.String())
 	}
-	if res := runRecord(cli, []string{ProgramWait, Sha([]byte("x")), f}); res.Exit != 2 {
-		t.Errorf("seal record: exit %d, %q", res.Exit, errOut.String())
-	}
 
 	// What is not there is no refusal: a state directory whose parent does not exist, a file whose
 	// directory does not exist.

@@ -11,7 +11,7 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// The outcomes of ClassifyRegister. A dry run says ClassifyWouldRegister where a write says ClassifyRegisterDone.
+// The outcomes of ClassifyRegister. A plan that can be written is ClassifyWouldRegister until it has been.
 const (
 	ClassifyWouldRegister    = "would-register"
 	ClassifyRegisterDone     = "registered"

@@ -20,8 +20,6 @@ const (
 	HandoffCapturesVerb = "check handoff captures"
 	// HandoffDarVerb prints the capture-heads block for a story's Dev Agent Record.
 	HandoffDarVerb = "check handoff dar"
-	// HandoffDarCheckVerb compares the block in the story with the one HandoffDarVerb prints.
-	HandoffDarCheckVerb = "check handoff dar-check"
 )
 
 func init() {
@@ -31,7 +29,6 @@ func init() {
 		{Name: HandoffSmokeVerb, Usage: "[-C <dir>] <story> <base> <frozen>", Run: HandoffSmoke},
 		{Name: HandoffCapturesVerb, Usage: "[-C <dir>] <story> <frozen>", Run: HandoffCaptures},
 		{Name: HandoffDarVerb, Usage: "[-C <dir>] <story> <frozen>", Run: HandoffDar},
-		{Name: HandoffDarCheckVerb, Usage: "[-C <dir>] <story> <frozen>", Run: HandoffDarCheck},
 	} {
 		base.Register(v)
 	}

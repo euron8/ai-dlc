@@ -31,9 +31,6 @@ var (
 
 func sceneNew(t *testing.T, opts ...basetest.Option) *scene {
 	t.Helper()
-	roots := lookTaskRoots // no test looks through what this machine keeps there
-	lookTaskRoots = []string{t.TempDir()}
-	t.Cleanup(func() { lookTaskRoots = roots })
 	w, c := basetest.World(t, opts...)
 	return &scene{t, w, c}
 }

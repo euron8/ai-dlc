@@ -10,10 +10,9 @@ import (
 )
 
 // ClassifyRegister moves the project's edits of one core file, named by its distribution path, into an override and an
-// extension and puts the base release's copy back. With write false it changes nothing and says what it would do. The
-// override is written first, then the extension, core last, so a stop between two leaves every edit in some file, and
-// a second run finishes. Beside an error the answer names what was written before it.
-func ClassifyRegister(w base.World, r ClassifyRefs, core string, write bool) (ClassifyRegistered, error) {
+// extension and puts the base release's copy back. The override is written first, then the extension, core last, so a
+// stop between two leaves every edit in some file, and a second run finishes. Beside an error the answer names what was written before it.
+func ClassifyRegister(w base.World, r ClassifyRefs, core string) (ClassifyRegistered, error) {
 	no := func(outcome, format string, args ...any) (ClassifyRegistered, error) {
 		return ClassifyRegistered{Outcome: outcome, Lines: []string{fmt.Sprintf(format, args...)}}, nil
 	}
@@ -50,7 +49,7 @@ func ClassifyRegister(w base.World, r ClassifyRefs, core string, write bool) (Cl
 	if err != nil {
 		return ClassifyRegistered{}, err
 	}
-	next := "Then ask again: " + applyRun(ClassifyRegisterVerb, "--base", r.Base, "--theirs", r.Theirs, "--dist", r.Dist.Dir(), core)
+	next := "Then ask again: " + applyRun(PullRegisterDriftVerb, r.Base, r.Theirs, core)
 	plan, err := classifyRegisterRead(p, r.Base, theirs, ours, func(a, b []byte) ([]ClassifyBlock, error) { return ClassifyBlocks(w, a, b) })
 	if err != nil {
 		return ClassifyRegistered{}, err
@@ -106,18 +105,6 @@ func ClassifyRegister(w base.World, r ClassifyRefs, core string, write bool) (Cl
 		out.Lines = append(out.Lines, installed+" is a file that setup fills values into, and the base release's copy that takes its place has {token}s there: "+
 			"put each value back in its place, as .claude/skills/ai-dlc-update/mask-reinject.md says. Your values are in the project's history, if they were committed")
 	}
-	if !write {
-		for _, l := range layers {
-			*l.done = l.rel
-		}
-		out.Reverted = installed
-		out.Lines = append(out.Lines, string(plan.override))
-		if plan.extension != nil {
-			out.Lines = append(out.Lines, string(plan.extension))
-		}
-		return out, nil
-	}
-
 	fail := func(err error) (ClassifyRegistered, error) {
 		out.Outcome = ""
 		return out, fmt.Errorf("%s was not put back and the edit is still in it: %w. %s", installed, err, next)

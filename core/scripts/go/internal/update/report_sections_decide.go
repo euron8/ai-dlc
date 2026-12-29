@@ -263,7 +263,7 @@ func reportRendered(f reportFacts) ReportRegion {
 			p.out.Rows = append(p.out.Rows, r)
 		}
 	}
-	name, why = reportWhyNot(f.Blockers, ClassifyBlockersVerb)
+	name, why = reportWhyNot(f.Blockers, classifyBlockersName)
 	if why != "" {
 		// The list says it itself, with the command to run.
 		p.refused(name)

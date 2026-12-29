@@ -9,9 +9,8 @@ import (
 // The self-update: whether the engine may update itself before the rest of a release is applied, and the
 // update itself.
 const (
-	SelfupGateVerb     = "self-update gate"
-	SelfupSafeStopVerb = "self-update safe-stop"
-	SelfupPushVerb     = "self-update push"
+	SelfupGateVerb = "self-update gate"
+	SelfupPushVerb = "self-update push"
 )
 
 // The gate's three answers, as Values["outcome"] and SelfupAnswer.Outcome carry them.
@@ -50,6 +49,5 @@ func SelfupIsGateRecord(name string) bool { return selfupGateRecordName(name) }
 
 func init() {
 	base.Register(base.Verb{Name: SelfupGateVerb, Usage: "[--dist <repo>] <base> <theirs> <consumer>", Run: selfupGateRun})
-	base.Register(base.Verb{Name: SelfupSafeStopVerb, Usage: "[--dist <repo>] <base> <theirs> <consumer>", Run: selfupSafeStopRun})
 	base.Register(base.Verb{Name: SelfupPushVerb, Usage: "[--dist <repo>] <base> <theirs> <consumer> <remote>", Run: selfupPushRun})
 }

@@ -7,10 +7,9 @@ import (
 	"strings"
 )
 
-// The names the two verbs are registered under.
+// The name the verb is registered under.
 const (
-	CheckVerb  = "seal check"
-	RecordVerb = "seal record"
+	CheckVerb = "seal check"
 )
 
 // What a mark is told to run, as a role file spells it after the cutover. The verbs of the unit that
