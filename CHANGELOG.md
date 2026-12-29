@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1507.0] - 2026-12-29
+
+### Abandoning an update no longer takes its files along (BL-1559)
+
+- When you gave up an update that was applied but not yet committed, the update skill moved you back to your working branch with every file of the update still there, uncommitted. Its check before the move did not see them. It now stops, before any file moves.
+- It says the way on: finish and deliver the update with the commands it prints, or give it up, and the skill puts the update aside in a git stash, where nothing is lost. The same update can be applied again afterwards.
+- `ai-dlc-update pull uncommitted` is the new command behind it. It only reads, and it does not stop for an edit of your own. The check still stops for an edited file that the branch changed, as before.
+- One thing it does not see: a new file of the update that your project tells git to ignore. It stays on the disk when you move.
+
 ## [0.1506.0] - 2026-12-29
 
 ### The shell update engine is deleted (BL-1478)

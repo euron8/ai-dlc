@@ -59948,3 +59948,36 @@ Provenance: batch 286, cluster CLOSERS; id allocated by lead ai-dlc-manager.
 
 verify: manual
 
+## BL-1559 — abandoning an update that is not committed takes all of it along onto the working branch
+
+Done when a checkout that holds an update no commit holds is not moved to the working branch by the update skill's return procedure or its abandon form.
+
+The defect: before the skill moves the checkout off an update's branch it runs its working-tree check, which looks at the files that differ between the checkout's commit and the working branch. An update's branch is cut from the working branch and has no commit of its own before the delivery, so no file differs and the check says nothing, which means that the move may go on. This is the normal case of every update that is not committed yet, not a rare one. The skill offers the abandon form right after it reports an apply that is not finished.
+
+Shown on 0.1506.0 with the skill's own block and a real `git checkout main`, on projects that the engine's own apply and finish had made:
+
+- Applied, not finished (4 files changed, 3 new, the marker of the apply there): the check said nothing, and all seven stood on main, the marker with them.
+- Finished, not delivered (5 changed, 2 new, the marker gone): the check said nothing, and all seven stood on main.
+- Control, the update committed and one file of it edited: the check named the file, and git refused the move.
+- Near miss, the update committed and nothing else: the check said nothing, and main was clean.
+
+Work list:
+
+1. BUILT. `pull uncommitted` refuses while the marker of an apply stands, or while a file that the last update wrote, one that is not delivered, is uncommitted as it was written. Otherwise it says nothing and is exit 0. It writes nothing. A marker or a record that is there and cannot be read is exit 2; a project that has neither is exit 0.
+2. BUILT. The working-tree check of `SKILL.md` runs it first, and stops as well when it cannot be run.
+3. BUILT. `SKILL.md` says the way on: finish and deliver the update with the commands printed, or, when the operator gives it up, put it aside in a stash.
+
+Limits:
+
+- Where neither a marker nor a record stands, the check cannot know the files of an update from the project's own. An update that an engine without a record finished and nobody committed is such a one.
+- A new file of the update that the project ignores is not seen, and it stays on the disk through the move: git lists no such file as a change, and the stash does not take it. `SKILL.md` has the operator told.
+
+Result: `TestAnUpdateIsNotCarriedAlong` runs the block as `SKILL.md` holds it.
+
+Step: n/a
+
+Provenance: batch 286, cluster ABANDONCHECK, by ai-dlc-51; found by ai-dlc-85 by reading; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1507.0).** Batch 286. Items 1 to 3.
+
+verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run "^TestAnUpdateIsNotCarriedAlong$" ./internal/update | grep -c "^    --- PASS: TestAnUpdateIsNotCarriedAlong/")"; [ "$n" = 5 ] || exit 3
