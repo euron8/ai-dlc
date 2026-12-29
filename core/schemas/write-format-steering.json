@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "write-format-steering.json",
   "title": "Declared entry formats for the shared append-only artifacts",
-  "description": "THE single declaration of where each shared append-only artifact's ENTRY FORMAT is defined. The population is NOT declared here: it is JOINED from pipeline-state-paths.json on transient:false, which invariant I95 already binds in both directions and which fails closed. This file declares only the OTHER side of that join -- for each durable name, the shipped file that states what one entry looks like, and the anchor inside it that a reader resolves. THE DUTY IS THAT A FORMAT EXISTS AND IS DECLARED, NOT THAT A WRITE SITE LOCATES ONE. A duty to LOCATE a format before writing was built first and refuted on measurement: it is discharged by looking, so a competently written locate-duty firing on nothing scores as a shipped fix, and a vacuous locate-duty and a real one are spelled identically. An existence-and-declaration duty has a subject a checker can address. Format steering was attached at 3 of 24 shared append-only artifacts and absent at 21 when this was filed, and which writes got it depended on which core author added a READ AND FOLLOW sentence at that call site rather than on any property of the write.",
+  "description": "A declaration of where each shared append-only artifact's ENTRY FORMAT is defined. No program takes a format from this file: `check write-format` holds the formats to a table of its own, writefmtRows in core/scripts/go/internal/checks/writefmt_decide.go, and no check compares the two. The population is NOT declared here: it is JOINED from pipeline-state-paths.json on transient:false, which TestStateListIsWhatIsBuilt compares with what the programs build, in both directions. This file declares only the OTHER side of that join -- for each durable name, the shipped file that states what one entry looks like, and an anchor inside it. THE DUTY IS THAT A FORMAT EXISTS AND IS DECLARED, NOT THAT A WRITE SITE LOCATES ONE. A duty to LOCATE a format before writing was built first and refuted on measurement: it is discharged by looking, so a competently written locate-duty firing on nothing scores as a shipped fix, and a vacuous locate-duty and a real one are spelled identically. An existence-and-declaration duty has a subject a checker can address. Format steering was attached at 3 of 24 shared append-only artifacts and absent at 21 when this was filed, and which writes got it depended on which core author added a READ AND FOLLOW sentence at that call site rather than on any property of the write.",
   "type": "object",
   "required": [
     "join",
@@ -18,7 +18,7 @@
         "population_value"
       ],
       "additionalProperties": false,
-      "description": "How the POPULATION is derived. Declared as data rather than hard-coded in the reader so the reader and this file cannot disagree about which artifacts are in scope. Hand-listing the population here would create a second copy of a set I95 already owns, and the two would drift in the direction that reads as clean.",
+      "description": "How the POPULATION is derived. `check write-format` takes the same population from that schema; it does not read this file. Hand-listing the population here would create a second copy of the set that pipeline-state-paths.json owns, and the two would drift in the direction that reads as clean.",
       "properties": {
         "population_schema": {
           "type": "string",

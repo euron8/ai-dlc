@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1503.0] - 2026-12-29
+
+### The list of state files says which checks hold it (BL-1540, in part)
+
+- `pipeline-state-paths.json` lists the files that the programs keep under `_bmad-output/` and says which of them git ignores. Its text credited a check that no longer exists. It now names the two that do: a test in this repository that compares the list with what the programs build, and the rules the programs apply when they read the list. It also says what no check holds: that the file named as an entry's `producer` really builds it. Many still name a script or a hook that an earlier release deleted.
+- The text about `out_of_root` said that every pattern there is for a path outside `_bmad-output/`. It now says what the field takes: a path outside, or names known by their form in any directory.
+- `write-format-steering.json` named the same missing check in two places and is corrected. It also says now that no program takes a format from it: `scripts/ai-dlc/go/ai-dlc check write-format` has its own table of the formats.
+- Only descriptions changed. No entry, no ignore pattern and no program is different, and there is nothing for you to do.
+
 ## [0.1502.0] - 2026-12-29
 
 ### An update no longer calls a file you filled in at setup "drift" once it is merged (BL-1557)

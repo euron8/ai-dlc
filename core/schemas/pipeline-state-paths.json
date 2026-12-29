@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "pipeline-state-paths.json",
   "title": "Pipeline state paths — the transient/durable partition under _bmad-output/",
-  "description": "THE single classification of every top-level entry the shipped machinery constructs under the pipeline output directory. Each entry is TRANSIENT (per-run coordination state, never tracked) or DURABLE (a pipeline artifact the consumer commits). install.sh renders the transient half into the consumer's .gitignore as a marked block, uninstall.sh removes that block, and invariant I95 in scripts/validate-enforcement-map.sh binds this file to the machinery in BOTH directions -- a declared entry whose producer does not construct it fails the push, and a path the machinery constructs that is declared nowhere fails it too. Written because the distribution shipped NO ignore rule at all: install.sh had zero references to .gitignore, and the reference consumer had hand-added four transient paths to its own .gitignore over roughly four hundred releases while three others -- .wait-beats/ (134 files), .driver/ (3) and .context-sensor-state (1) -- silently became tracked. The partition, not just the transient list, is the mechanism: a NEW state path fails the push until it is classified, so the ignore block cannot fall behind the machinery the way a hand-written list did. A blanket _bmad-output/.* glob was measured and REJECTED -- the reference consumer tracks _bmad-output/.audit-accepted-exceptions, a deliberate committed file the distribution has zero knowledge of, and a shipped glob would silently untrack consumer-owned dot-entries that no declaration here can enumerate.",
+  "description": "THE single classification of every top-level entry the shipped machinery constructs under the pipeline output directory. Each entry is TRANSIENT (per-run coordination state, never tracked) or DURABLE (a pipeline artifact the consumer commits). install.sh renders the transient half into the consumer's .gitignore as a marked block, uninstall.sh removes that block, and the test TestStateListIsWhatIsBuilt (core/scripts/go/internal/jointest/statelist_test.go) compares this file with the Go programs' source in BOTH directions -- a declared entry that nothing builds fails the push, and a name it reads there that is declared nowhere fails it too. Listed names that only older releases made, or that it knows to be built where it cannot read them, stand in tables of that test. A new name built in a form it does not see passes; its head says which forms those are. Written because the distribution shipped NO ignore rule at all: install.sh had zero references to .gitignore, and the reference consumer had hand-added four transient paths to its own .gitignore over roughly four hundred releases while three others -- .wait-beats/ (134 files), .driver/ (3) and .context-sensor-state (1) -- silently became tracked. The partition, not just the transient list, is the mechanism: a NEW state path that the test can read fails the push until it is classified, so the ignore block does not fall behind the machinery the way a hand-written list did. A blanket _bmad-output/.* glob was measured and REJECTED -- the reference consumer tracks _bmad-output/.audit-accepted-exceptions, a deliberate committed file the distribution has zero knowledge of, and a shipped glob would silently untrack consumer-owned dot-entries that no declaration here can enumerate.",
   "type": "object",
   "required": [
     "block_begin",
@@ -25,26 +25,26 @@
     "root": {
       "type": "string",
       "minLength": 1,
-      "description": "The pipeline output directory, prefixed onto each transient entry's ignore pattern. Declared rather than hard-coded in install.sh so the rendered block and the invariant's grammar cannot disagree about where these paths live."
+      "description": "The pipeline output directory, with which each transient entry's ignore pattern begins. Declared rather than hard-coded in install.sh so the rendered block and the programs cannot disagree about where these paths live: TestStateListIsWhatIsBuilt fails when it is not the name the programs use."
     },
     "out_of_root": {
       "type": "array",
       "minItems": 1,
-      "description": "OPTIONAL. Transient paths OUTSIDE root that the consumer's .gitignore block must still carry. They are not entries of paths because paths is the set-compare against what core/ constructs under root, and these are made by something else (the harness). sync-transient-ignore.sh renders each pattern after the transient half, inside the same markers. I95 refuses a pattern here that starts with root/ (it belongs in paths) and still refuses a paths[].ignore that escapes root, so this field is the ONLY declared way to put an out-of-root rule into the block.",
+      "description": "OPTIONAL. Patterns that the consumer's .gitignore block must carry and that no entry of paths can hold, an entry being one name directly under root. A pattern here is for a path outside root, or for names known by their form in any directory, the state directory included. The verb `sync ignore` renders each one after the transient half, inside the same markers. record.StatefileSchemaParse, the Go programs' parser of this file, refuses a pattern here that is root or starts with root/ (it belongs in paths), but for one form: root/**/*<ending>, a name at any depth under root, where the ending is a dot and plain text and no declared name, a ledger's included, ends with it. It also refuses a paths[].ignore that is not under root, so this field is the ONLY declared way to put such a rule into the block. It does not see another spelling that reaches root, such as **/root/x.",
       "items": {
         "type": "object",
         "required": ["pattern", "reason"],
         "additionalProperties": false,
         "properties": {
-          "pattern": {"type": "string", "minLength": 1, "description": "The .gitignore pattern, repo-root relative, rendered verbatim."},
-          "reason": {"type": "string", "minLength": 1, "description": "What creates the path and why it is outside root."}
+          "pattern": {"type": "string", "minLength": 1, "description": "The .gitignore pattern, rendered verbatim into the .gitignore at the project's root. One with no slash before its end applies in every directory."},
+          "reason": {"type": "string", "minLength": 1, "description": "What creates the path and why no entry of paths can hold it."}
         }
       }
     },
     "paths": {
       "type": "array",
       "minItems": 1,
-      "description": "Every top-level name the shipped machinery constructs under root, partitioned. Derived from a grep over core/hooks/, core/scripts/, core/session-driver/ and core/git-hooks/ for occurrences of ${STATE_DIR}/, ${LOG_DIR}/ or a literal _bmad-output/ on a non-comment line; I95 re-derives that same population and set-compares it against this array, so the two cannot drift.",
+      "description": "Every top-level name the shipped machinery constructs under root, partitioned. TestStateListIsWhatIsBuilt reads the names from the source of the Go programs and set-compares them with this array. A listed name that it cannot read there, or that only an older release made, stands in a table of that test; an unlisted one built in a form that it does not see is not found.",
       "items": {
         "type": "object",
         "required": [
@@ -58,7 +58,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "description": "The top-level component under root, exactly as the derivation grammar yields it -- no trailing slash and no glob suffix, because this string is the JOIN KEY against that grammar's output and any decoration would make the set-compare fail on a correctly declared path."
+            "description": "The top-level component under root, exactly as the programs build it -- no trailing slash and no glob suffix, because this string is the JOIN KEY against the names that TestStateListIsWhatIsBuilt reads and any decoration would make the set-compare fail on a correctly declared path."
           },
           "transient": {
             "type": "boolean",
@@ -67,12 +67,12 @@
           "producer": {
             "type": "string",
             "minLength": 1,
-            "description": "A shipped file that constructs this path on a non-comment line. I95 checks it with the same grammar that derived the population, so a producer naming a file that merely mentions the path in prose does not satisfy it. Where several files construct a path, this names one -- the check is that the declaration points at real machinery, not that it enumerates every caller."
+            "description": "The shipped file that constructs this path, or that did when the entry was written: many name a hook or a script that the Go programs have since replaced. Where several files construct a path, this names one. It must not be empty (record.StatefileSchemaParse); no check compares it with the file it names. The beginning core/hooks/ has a meaning: `retro land` takes such a path for one that a hook writes, and may set the file aside."
           },
           "ignore": {
             "type": "string",
             "minLength": 1,
-            "description": "The .gitignore pattern rendered for a transient entry, root prefix included. Required on every transient entry and forbidden on a durable one; I95 enforces both directions. It is a separate field from name because a directory needs a trailing slash and the mktemp fallback needs a suffix glob, and putting either into name would break the join."
+            "description": "The .gitignore pattern rendered for a transient entry, root prefix included. Required on every transient entry and forbidden on a durable one; record.StatefileSchemaParse refuses either fault, and TestStateListIsWhatIsBuilt a pattern that is not for the entry's own name. It is a separate field from name because a directory needs a trailing slash and the mktemp fallback needs a suffix glob, and putting either into name would break the join."
           },
           "reason": {
             "type": "string",
@@ -82,14 +82,14 @@
           "ledgers": {
             "type": "array",
             "minItems": 1,
-            "description": "OPTIONAL, and only on a durable DIRECTORY entry: the append-only ledgers the machinery keeps directly inside it. A nested ledger is not a top-level name, so the population grammar cannot derive it and name cannot carry it; it is declared here, on its parent, and I95(e) binds each one to a non-comment line of its producer that builds `<dir>/<name>`. An entry without this field is validated exactly as before. NOTHING ROTATES THESE: no rotator exists for any .jsonl ledger in the distribution, so a declaration here classifies the file (durable, committed, inside a guarded root) and names who writes it -- it does not bound its growth.",
+            "description": "OPTIONAL, and meant for a durable DIRECTORY entry alone, which no check holds: the append-only ledgers the machinery keeps directly inside it. A nested ledger is not a top-level name, so name cannot carry it; it is declared here, on its parent. record.StatefileSchemaParse requires a name with no slash, a producer and a reason; no check compares a ledger with the programs. NOTHING ROTATES THESE: no rotator exists for any .jsonl ledger in the distribution, so a declaration here classifies the file (durable, committed, inside a guarded root) and names who writes it -- it does not bound its growth.",
             "items": {
               "type": "object",
               "required": ["name", "producer", "reason"],
               "additionalProperties": false,
               "properties": {
                 "name": {"type": "string", "minLength": 1, "pattern": "^[^/]+$", "description": "The file name inside the parent directory, no slash."},
-                "producer": {"type": "string", "minLength": 1, "description": "A shipped file that builds `<dir>/<name>` on a non-comment line; I95(e) checks it."},
+                "producer": {"type": "string", "minLength": 1, "description": "The shipped file that builds `<dir>/<name>`, or that did when the entry was written. It must not be empty; no check compares it with the file it names."},
                 "reason": {"type": "string", "minLength": 1, "description": "What the ledger records, and who reads it."}
               }
             }
