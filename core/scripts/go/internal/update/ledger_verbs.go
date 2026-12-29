@@ -73,7 +73,7 @@ func ledgerReverifyRun(w base.World, args []string) base.Result {
 	theirs, err := ledgerArgs(args, map[string]*string{"--base": &refs.Base, "--dist": &refs.Dist, "--ledger": &ledger})
 	var rows []LedgerRow
 	if err == nil {
-		rows, err = ledgerReverify(w, ledger, func(p Proj) (LedgerRefs, error) {
+		rows, err = ledgerReverify(w, Proj{}, ledger, func(p Proj) (LedgerRefs, error) {
 			var err error
 			if refs.Dist, refs.Theirs, err = ledgerClone(w, refs.Dist, theirs); err != nil || refs.Base != "" {
 				return refs, err

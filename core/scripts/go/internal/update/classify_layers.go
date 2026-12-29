@@ -290,7 +290,7 @@ func (l *classifyLayerLoader) override(e classifyLayerEntry) bool {
 // commit asks both repositories for a base_sha. git ends with 1 for a name that is no commit there; any other end
 // is no answer.
 func (l *classifyLayerLoader) commit(sha string) (classifyLayerBase, bool) {
-	if b, had := l.in.Bases[sha]; had {
+	if b, had := l.in.Bases[sha]; had && b.Unasked == "" { // a failure is asked again
 		return b, true
 	}
 	args := []string{"rev-parse", "-q", "--verify", "--end-of-options", sha + "^{commit}"}

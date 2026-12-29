@@ -39,13 +39,13 @@ func applyRelabel(w base.World, args []string) base.Result {
 	if dist != "" && theirs == "" {
 		return refuse("--dist goes with --theirs")
 	}
-	p, err := applyProj(w)
+	p, err := applyProj(w, Proj{})
 	if err != nil {
 		return refuse(err)
 	}
 	r, sides, words := ClassifyRefs{Proj: p}, ClassifySides{Installed: true}, []string{}
 	if theirs != "" {
-		if r.Dist, err = applyDistOf(w, dist); err == nil {
+		if r.Dist, err = applyDistOf(w, p, dist); err == nil {
 			r.Theirs, err = r.Dist.Commit(theirs)
 		}
 		if err != nil {

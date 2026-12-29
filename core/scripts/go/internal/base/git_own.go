@@ -41,6 +41,9 @@ func OwnGitDir(w World, root string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("the git directory of %s: %w", ShownName(root), err)
 	}
+	if !w.EnvSet("GIT_DIR") {
+		return own, nil // the second question would be the first one again
+	}
 	ask.Unset = vars[1:] // the same question with GIT_DIR handed on, and nothing else
 	if out = w.Run(ask); out.Err != nil {
 		return "", fmt.Errorf("git could not be asked what GIT_DIR names%s", GitSaid(out))

@@ -11,7 +11,7 @@ import (
 // ApplyReadoptMerge merges what theirs changed in the shadowed sections into the override. The result stands
 // beside an error: Wrote says that the file was changed.
 func ApplyReadoptMerge(w base.World, r ApplyRequest, override string) (ApplyMerge, error) {
-	p, err := applyProj(w)
+	p, err := applyProj(w, Proj{})
 	if err != nil {
 		return ApplyMerge{}, err
 	}

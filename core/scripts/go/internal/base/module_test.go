@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -403,6 +404,146 @@ func TestOffenceScanners(t *testing.T) {
 	} {
 		if got := scan("x_decide.go", c.src, decideOffences); len(got) != c.want {
 			t.Errorf("decide: %s: %v, want %d", c.label, got, c.want)
+		}
+	}
+}
+
+// worldHolders returns the types a package declares, in the files given, that hold a World or its Control: by naming one, or by
+// naming another such type; and, with () behind the name, the functions that return one. In package base and basetest the two are named
+// without their package.
+func worldHolders(pkg string, files []*ast.File) map[string]bool {
+	held := map[string]bool{"World": pkg == "base", "Control": pkg == "basetest"}
+	for grown := true; grown; {
+		grown = false
+		for _, f := range files {
+			for _, d := range f.Decls {
+				if f, ok := d.(*ast.FuncDecl); ok && f.Recv == nil && !held[f.Name.Name+"()"] && returnsWorld(f.Type, held) {
+					held[f.Name.Name+"()"], grown = true, true
+				}
+				g, ok := d.(*ast.GenDecl)
+				if !ok || g.Tok != token.TYPE {
+					continue
+				}
+				for _, s := range g.Specs {
+					if s := s.(*ast.TypeSpec); !held[s.Name.Name] && len(namesWorld(s.Type, held)) > 0 {
+						held[s.Name.Name], grown = true, true
+					}
+				}
+			}
+		}
+	}
+	return held
+}
+
+// returnsWorld says whether a function gives back a World, its Control or a type that holds one.
+func returnsWorld(f *ast.FuncType, held map[string]bool) bool {
+	return f.Results != nil && slices.ContainsFunc(f.Results.List, func(r *ast.Field) bool { return len(namesWorld(r.Type, held)) > 0 })
+}
+
+// namesWorld returns the places where a type or a value names a World, its Control or a type that holds one. What a function takes
+// or gives is not held, and a World made inside a function is that call's.
+func namesWorld(at ast.Node, held map[string]bool) []token.Pos {
+	var out []token.Pos
+	ast.Inspect(at, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr: // what it gives is held; a function handed to it, as to sync.OnceValue, gives its own
+			if f, ok := n.Fun.(*ast.Ident); ok && held[f.Name+"()"] {
+				out = append(out, n.Pos())
+			}
+			if f, ok := n.Fun.(*ast.FuncLit); ok && returnsWorld(f.Type, held) {
+				out = append(out, f.Pos())
+			}
+			for _, a := range n.Args {
+				if f, ok := a.(*ast.FuncLit); ok && returnsWorld(f.Type, held) {
+					out = append(out, f.Pos())
+				}
+			}
+		case *ast.FuncType, *ast.FuncLit:
+			return false
+		case *ast.Field: // its names are no types
+			out = append(out, namesWorld(n.Type, held)...)
+			return false
+		case *ast.KeyValueExpr: // nor is a key
+			out = append(out, namesWorld(n.Value, held)...)
+			return false
+		case *ast.SelectorExpr:
+			x, ok := n.X.(*ast.Ident)
+			if ok && (x.Name == "base" || x.Name == "basetest") && (n.Sel.Name == "World" || n.Sel.Name == "Control") {
+				out = append(out, n.Pos())
+			}
+			return false
+		case *ast.Ident:
+			if held[n.Name] {
+				out = append(out, n.Pos())
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// TestNoTestSharesAWorld: a World is one test's own. A package variable that held one would hand what a test wrote to the next. What
+// it cannot see stands in .claude/rules/go-units.md.
+func TestNoTestSharesAWorld(t *testing.T) {
+	shared := func(fset *token.FileSet, files []*ast.File, held map[string]bool) []string {
+		var out []string
+		for _, f := range files {
+			if !strings.HasSuffix(fset.Position(f.Pos()).Filename, "_test.go") {
+				continue
+			}
+			for _, d := range f.Decls {
+				if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.VAR {
+					for _, s := range g.Specs {
+						s := s.(*ast.ValueSpec)
+						for _, e := range append([]ast.Expr{s.Type}, s.Values...) {
+							if e == nil {
+								continue
+							}
+							for _, p := range namesWorld(e, held) {
+								out = append(out, fset.Position(p).String())
+							}
+						}
+					}
+				}
+			}
+		}
+		return out
+	}
+	parse := func(fset *token.FileSet, name string, src any) *ast.File {
+		f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	for src, want := range map[string]int{
+		"var w base.World": 1,
+		"var kept struct{ w base.World; c *basetest.Control }":                                                           2,
+		"var w, _ = basetest.World(nil)":                                                                                 1,
+		"type kit struct{ w base.World }\nvar by map[string]*kit":                                                        1,
+		"type kit struct{ w base.World }\ntype two []kit\nvar x two":                                                     1,
+		"type kit struct{ w base.World }\nfunc made() *kit { return nil }\nvar x = made()":                               1,
+		"type kit struct{ w base.World }\nvar x = sync.OnceValue(func() kit { return kit{} })":                           1,
+		"var x = func() base.World { return base.World{} }()":                                                            1,
+		"func made(w base.World) string { return \"\" }\nvar x, y = made, sync.OnceValue(func() string { return \"\" })": 0,
+		"type kit struct{ World string }\nvar x kit":                                                                     0,
+		"var by = map[string]func(base.World) base.Result{}":                                                             0,
+		"var made = f(func() { w, _ := basetest.World(nil); _ = w })":                                                    0,
+		"func f() { var w base.World; _ = w }":                                                                           0,
+	} {
+		fset := token.NewFileSet()
+		files := []*ast.File{parse(fset, "x_test.go", "package x\n"+src)}
+		if got := shared(fset, files, worldHolders("x", files)); len(got) != want {
+			t.Errorf("%s: %q, want %d", src, got, want)
+		}
+	}
+	root, fset, by := moduleRoot(t), token.NewFileSet(), map[string][]*ast.File{}
+	for _, rel := range goFiles(t, root, func(string) bool { return true }) {
+		by[filepath.Dir(rel)] = append(by[filepath.Dir(rel)], parse(fset, filepath.Join(root, rel), nil))
+	}
+	for dir, files := range by {
+		for _, at := range shared(fset, files, worldHolders(filepath.Base(dir), files)) {
+			t.Errorf("a test's World is its own, and no package variable holds one (docs/go-unit-standards.md 3.6): %s", at)
 		}
 	}
 }

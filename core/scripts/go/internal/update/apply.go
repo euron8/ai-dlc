@@ -23,6 +23,7 @@ type ApplyRequest struct {
 	Base, Theirs string
 	Carried      bool // the pull carries the machinery slice, so the skill pair is stamped with the rulebook's
 	Reported     bool // the pull writes a report, so a finish that finds none knows that it was lost
+	proj         Proj // the opening of the project that the command has already, if projShared may take it
 }
 
 // The words an ApplyReport's Outcome holds.

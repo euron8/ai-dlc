@@ -592,20 +592,14 @@ func TestHandoffWhatIsRead(t *testing.T) {
 	// Here and below what is read is the question, so every answer is git's of that moment.
 	b.w.Run = b.mem.run
 	hooked := b
-	hooked.w.Run = func(c base.Cmd) base.Out {
-		// As a git hook leaves it: the repository in the environment, and beside it names that lead nowhere, unless
-		// the command drops them.
-		c.Env = slices.Clone(c.Env)
-		for _, v := range base.GitVars() {
-			if !slices.Contains(c.Unset, v) {
-				at := "/nonexistent"
-				if v == "GIT_DIR" {
-					at = root + "/.git"
-				}
-				c.Env = append(c.Env, v+"="+at)
-			}
+	// As a git hook leaves it: the repository in the environment, and beside it names that lead nowhere, unless the
+	// command drops them.
+	for _, v := range base.GitVars() {
+		at := "/nonexistent"
+		if v == "GIT_DIR" {
+			at = root + "/.git"
 		}
-		return b.w.Run(c)
+		hooked.w = basetest.Inherit(hooked.w, v, at)
 	}
 	all(hooked, "under a hook's environment", handoffAt)
 	ask()

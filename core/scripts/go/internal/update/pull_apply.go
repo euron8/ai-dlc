@@ -30,7 +30,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 	fmt.Fprintf(w.Stdout, "APPLY-STARTED pid=%d\n", w.Pid)
 	p, gitDir := pair.proj, pair.gitDir
 	// What a stopped push left would pass for the project's own edits.
-	if again, stopped, err := SelfupPushUnfinished(w, p.Root()); err != nil {
+	if again, stopped, err := selfupPushUnfinished(w, p, p.Root()); err != nil {
 		return pullRefuse(w, "apply self-update-push", 2, err)
 	} else if stopped {
 		return pullStop(w, "apply", pullNo("apply-self-update-unfinished", "a push of the update's own program was stopped before its end. Run `%s` and then %s. Nothing was written.", again, command(PullApplyVerb)))
@@ -84,7 +84,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 		return pullRefuse(w, "apply records", 2, err)
 	}
 	done := pullPhase(r, "apply", "apply")
-	ask := ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, Carried: carried}
+	ask := ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, Carried: carried, proj: r.Proj}
 	rep, err := ApplyRun(w, ask)
 	done()
 	_, keptErr := pullRowsKeep(r, pullApplyOut, rep.Rows)
@@ -112,7 +112,7 @@ func pullApply(w base.World, args []string, artifacts pullArtifacts) base.Result
 // stop on: the questions, the branch and the records are still that pull's. marked: an apply of this release has begun. A mark that a
 // finished pull left says nothing of this one.
 func pullOtherInFlight(w base.World, d *Dist, pair pullPair) (marked bool, err error) {
-	a, err := applyOpen(w, ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs})
+	a, err := applyOpen(w, ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, proj: pair.proj})
 	if err != nil {
 		return false, err
 	}
@@ -147,7 +147,7 @@ func pullBegun(r *pullRun, pair pullPair, snap pullSnapshot) (bool, error) {
 	if _, there, err := applyMarkerRead(r.W); err != nil || !there {
 		return false, err
 	}
-	a, err := applyOpen(r.W, ApplyRequest{Dist: pair.release(r.W), Base: pair.from, Theirs: pair.theirs})
+	a, err := applyOpen(r.W, ApplyRequest{Dist: pair.release(r.W), Base: pair.from, Theirs: pair.theirs, proj: r.Proj})
 	if err != nil {
 		return false, err
 	}

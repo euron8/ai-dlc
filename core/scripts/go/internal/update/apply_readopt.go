@@ -184,8 +184,8 @@ func applyReadoptArgsOf(args []string, note bool) (a applyReadoptArgs, refused s
 	return a, ""
 }
 
-// applyDistOf opens the release: the repository given, or the clone the last pull left.
-func applyDistOf(w base.World, given string) (*Dist, error) {
+// applyDistOf opens the release: the repository given, or the clone the last pull left. had is as projShared takes it.
+func applyDistOf(w base.World, had Proj, given string) (*Dist, error) {
 	if given != "" {
 		at, err := base.PhysicalPath(w.FS, w.Cwd, given)
 		if err != nil {
@@ -193,7 +193,7 @@ func applyDistOf(w base.World, given string) (*Dist, error) {
 		}
 		return DistOpen(w, at), nil
 	}
-	at, there, err := CloneFind(w, w.Root)
+	at, there, err := cloneFind(w, had, w.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +212,7 @@ func ApplyReadoptCheck(w base.World, args []string) base.Result {
 	if refused != "" {
 		return base.Refuse(w, "%s: %s", ApplyReadoptCheckVerb, refused)
 	}
-	r, err := applyReadoptOpen(w, a)
+	r, _, err := applyReadoptOpen(w, a)
 	if err != nil {
 		return base.Refuse(w, "%s: %v", ApplyReadoptCheckVerb, err)
 	}
@@ -227,20 +227,24 @@ func ApplyReadoptCheck(w base.World, args []string) base.Result {
 	return res
 }
 
-func applyReadoptOpen(w base.World, a applyReadoptArgs) (applyReadopt, error) {
-	d, err := applyDistOf(w, a.Dist)
+// applyReadoptOpen reads the override against the release, and hands on the project it opened for it.
+func applyReadoptOpen(w base.World, a applyReadoptArgs) (applyReadopt, Proj, error) {
+	p, err := ProjOpen(w, w.Root)
 	if err != nil {
-		return applyReadopt{}, err
+		return applyReadopt{}, p, err
 	}
-	p, err := applyProj(w)
+	d, err := applyDistOf(w, p, a.Dist)
 	if err != nil {
-		return applyReadopt{}, err
+		return applyReadopt{}, p, err
+	}
+	if p, err = applyProj(w, p); err != nil {
+		return applyReadopt{}, p, err
 	}
 	r, err := applyReadoptLoad(d, p, a.Theirs, a.Words[0])
 	if a.Dist != "" {
 		r.Given = []string{"--dist", d.Dir()}
 	}
-	return r, err
+	return r, p, err
 }
 
 // ApplyReadoptStamp records what became of an override: its base moves to theirs, or the file goes.
@@ -263,7 +267,7 @@ func ApplyReadoptStamp(w base.World, args []string) base.Result {
 	default:
 		return refuse("not one of readopt, reaffirm, retire: " + base.ShownName(how))
 	}
-	r, err := applyReadoptOpen(w, a)
+	r, p, err := applyReadoptOpen(w, a)
 	if err != nil {
 		return refuse(err)
 	}
@@ -272,10 +276,6 @@ func ApplyReadoptStamp(w base.World, args []string) base.Result {
 			fmt.Fprintln(w.Stderr, l)
 		}
 		return base.Result{Exit: 1, Values: map[string]string{"outcome": "refused"}}
-	}
-	p, err := applyProj(w)
-	if err != nil {
-		return refuse(err)
 	}
 	if err := applyReadoptWrite(p, r, how, a.Note); err != nil {
 		return refuse(err)

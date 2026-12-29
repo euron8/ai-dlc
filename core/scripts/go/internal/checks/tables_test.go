@@ -212,10 +212,9 @@ func TestTablesFrozen(t *testing.T) {
 	tablesWant(t, "HEAD of the first", ask("."), 0, "", "4 PASS")
 
 	other := tablesSeed(t, "fine\n")
-	b.w.Run = base.OSRunExits(b.w.Cwd, func() []string {
-		d := other.w.Root + "/.git"
-		return append(basetest.CleanEnv(), "GIT_DIR="+d, "GIT_WORK_TREE="+other.w.Root, "GIT_COMMON_DIR="+d, "GIT_INDEX_FILE="+d+"/index")
-	}, base.NewExits())
+	for name, value := range map[string]string{"GIT_DIR": "/.git", "GIT_WORK_TREE": "", "GIT_COMMON_DIR": "/.git", "GIT_INDEX_FILE": "/.git/index"} {
+		b.w = basetest.Inherit(b.w, name, other.w.Root+value)
+	}
 	if out := base.Git(b.w, b.w.Root, "rev-parse", "--show-toplevel"); strings.TrimSuffix(string(out.Stdout), "\n") != other.w.Root {
 		t.Fatalf("the environment does not lead git away: %s", out.Stdout)
 	}

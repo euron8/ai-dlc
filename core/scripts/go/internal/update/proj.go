@@ -3,19 +3,23 @@ package update
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"ai-dlc/internal/base"
 )
 
 // Proj reads one project by names relative to its root. A name with a ".." part, a leading "/" or no
 // letters is an error, never "absent", and so is anything that could not be read.
-// It is not for two goroutines at once until GitDir has answered.
+// Goroutines may share one, but not while a command runs that may move the repository.
 type Proj struct {
 	w      base.World
 	root   string
-	gitDir *string // what GitDir found, for this opening of the project; "": nothing yet
+	gitDir *atomic.Pointer[string] // what GitDir found, for every holder of this opening; nil in it: nothing, or no more
+	blobs  *projBlobs
 }
 
 // ProjOpen makes the reader for the project at root, a directory.
@@ -34,7 +38,44 @@ func ProjOpen(w base.World, root string) (Proj, error) {
 	if !info.IsDir {
 		return Proj{}, fmt.Errorf("%s is not a directory", base.ShownName(root))
 	}
-	return Proj{w: w, root: real, gitDir: new(string)}, nil
+	return Proj{w: w, root: real, gitDir: new(atomic.Pointer[string]), blobs: &projBlobs{}}, nil
+}
+
+// projShared is ProjOpen for a caller handed had, an opening of the same project (or none: Proj{}): the two are one opening then. What
+// had found out, the git directory and the blobs read, is not asked again, and what ends it for one ends it for both.
+func projShared(w base.World, had Proj, root string) (Proj, error) {
+	p, err := ProjOpen(w, root)
+	if err == nil && had.root == p.root && had.gitDir != nil {
+		p.gitDir, p.blobs = had.gitDir, had.blobs
+	}
+	return p, err
+}
+
+// projBlobs is the blobs read by id in one opening. An id names the same bytes for ever.
+type projBlobs struct {
+	mu   sync.Mutex
+	held map[string][]byte
+}
+
+// blob is the bytes of the blob id: read asks for them once, and a failure is not remembered. No caller changes them.
+func (b *projBlobs) blob(id string, read func() ([]byte, error)) ([]byte, error) {
+	if b == nil { // no project is open
+		return read()
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if data, ok := b.held[id]; ok {
+		return data, nil
+	}
+	data, err := read()
+	if err != nil {
+		return nil, err
+	}
+	if b.held == nil {
+		b.held = map[string][]byte{}
+	}
+	b.held[id] = slices.Clip(data)
+	return b.held[id], nil
 }
 
 // Root is the project's directory, with no link in it.
@@ -192,15 +233,17 @@ func (p Proj) gitPath(flag string) (string, error) {
 	return base.PhysicalPath(p.w.FS, p.root, at)
 }
 
-// GitDir is this worktree's own git directory, asked for once for each opening of the project; a failure is not remembered.
-// Where a command or a hook of the project may have run since the project was opened, ask gitPath instead: it may have moved or broken it.
+// GitDir is this worktree's own git directory. It is kept until Run starts anything that may run a command or a hook of the project,
+// which may move or break it; a failure is not kept. Whoever starts such a thing past Run calls moved, or asks gitPath afterwards.
 func (p Proj) GitDir() (string, error) {
-	if p.gitDir != nil && *p.gitDir != "" {
-		return *p.gitDir, nil
+	if p.gitDir != nil {
+		if at := p.gitDir.Load(); at != nil {
+			return *at, nil
+		}
 	}
 	at, err := p.gitPath("--absolute-git-dir")
 	if err == nil && p.gitDir != nil {
-		*p.gitDir = at
+		p.gitDir.Store(&at)
 	}
 	return at, err
 }
@@ -236,5 +279,49 @@ func (p Proj) Run(c base.Cmd) base.Out {
 	}
 	c.Dir = p.root
 	c.Unset = append(append([]string(nil), c.Unset...), DistGitVars()...)
-	return p.w.Run(c)
+	out := p.w.Run(c)
+	if !projOnlyReads(c.Argv) {
+		p.moved()
+	}
+	return out
+}
+
+// moved ends what GitDir found, for every holder of this opening. Whoever starts a program in the project past Run calls it, or asks gitPath afterwards.
+func (p Proj) moved() {
+	if p.gitDir != nil {
+		p.gitDir.Store(nil)
+	}
+}
+
+// projReads is the git commands that run no hook and no filter of the project and move nothing, in the forms this package types.
+// Not among them: status and diff, which may write the index anew, and what talks to a remote.
+var projReads = map[string]bool{
+	"cat-file": true, "check-attr": true, "check-ignore": true, "commit-tree": true, "config": true,
+	"diff-tree": true, "for-each-ref": true, "hash-object": true, "log": true, "ls-files": true, "ls-tree": true,
+	"merge-base": true, "merge-file": true, "pack-objects": true, "reflog": true, "remote": true, "rev-list": true, "rev-parse": true,
+	"symbolic-ref": true,
+}
+
+// projOnlyReads says whether a command leaves what GitDir found as it was. One that is not known does not.
+func projOnlyReads(argv []string) bool {
+	if len(argv) > 1 && argv[0] == "bash" && argv[1] == "-n" {
+		return true // it parses, and runs nothing
+	}
+	if len(argv) == 0 || argv[0] != "git" {
+		return false
+	}
+	for i := 1; i < len(argv); i++ {
+		switch {
+		case argv[i] == "-c" || argv[i] == "-C":
+			i++
+		case argv[i] == "--no-optional-locks" || argv[i] == "--literal-pathspecs":
+		case strings.HasPrefix(argv[i], "-"):
+			return false // it may take the next word as its value
+		default:
+			// The filter that a path has is a program that the project names.
+			filters := argv[i] == "hash-object" && slices.ContainsFunc(argv[i:], func(a string) bool { return strings.HasPrefix(a, "--path") })
+			return projReads[argv[i]] && !filters
+		}
+	}
+	return false
 }

@@ -335,15 +335,7 @@ func TestArtifactPathsWhere(t *testing.T) {
 	if r := base.Call(w, ArtpathVerb, "--grammar", "sub/dir/g.md"); r.Exit != 2 {
 		t.Errorf("a grammar named from the root is read from a subdirectory: exit %d", r.Exit)
 	}
-	run := w.Run
-	w.Run = func(c base.Cmd) base.Out {
-		unset := " " + strings.Join(c.Unset, " ") + " "
-		if !strings.Contains(unset, " GIT_DIR ") || !strings.Contains(unset, " GIT_WORK_TREE ") ||
-			!strings.Contains(unset, " GIT_INDEX_FILE ") || !strings.Contains(unset, " GIT_COMMON_DIR ") {
-			c.Env = append(c.Env, "GIT_DIR="+other.Root+"/.git")
-		}
-		return run(c)
-	}
+	w = basetest.Inherit(w, "GIT_DIR", other.Root+"/.git")
 	if r := base.Call(w, ArtpathVerb); r.Exit != 2 || !strings.Contains(string(r.Printed)+string(r.PrintedErr), "GIT_DIR names "+other.Root) {
 		t.Errorf("under another repository's GIT_DIR: exit %d %s%s", r.Exit, r.Printed, r.PrintedErr)
 	}

@@ -409,3 +409,74 @@ func TestPullClassifyRefusesAJudgment(t *testing.T) {
 		t.Errorf("line ends of another system: %q %v", blocks, err)
 	}
 }
+
+// An apply asks where the project's git directory is once for each stretch in which nothing ran that may have moved it, and always
+// after a hook of its checkout and a receipt of the ledger. Its end asks anew. That the other commands end the answer is held by
+// TestProjForgetsWhereItIs and TestProgramsOfAReleaseEndWhereItIs.
+func TestPullApplyAsksAnewAfterTheProjectRan(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	k.t = t
+	k.at(k.from, k.b)
+	put(t, k.w.Root, LedgerFile, "## PC-S1-ONE\n\n- verify: sh : \"$THEIRS\"; exit 1\n")
+	k.commit()
+	const asks, checkout, receipt = "asks", "CHECKOUT", "RECEIPT"
+	may := []string{"add", "commit", "diff", "diff-index", "read-tree", "rm", "show", "status", "update-index", "worktree"}
+	var seen []string
+	run := k.w.Run
+	k.w.Run = func(c base.Cmd) base.Out {
+		what := ""
+		switch line := strings.Join(c.Argv, " "); {
+		case c.Dir != k.w.Root:
+		case line == "git rev-parse --absolute-git-dir":
+			what = asks
+		case strings.HasPrefix(line, "git checkout "):
+			what = checkout
+		case strings.HasPrefix(line, "bash -c "):
+			what = receipt
+		case c.Argv[0] != "git" && c.Argv[0] != "bash":
+			what = "program"
+		case slices.ContainsFunc(c.Argv[1:], func(a string) bool { return slices.Contains(may, a) || strings.HasPrefix(a, "--path=") }):
+			what = strings.Join(c.Argv[1:min(4, len(c.Argv))], " ")
+		}
+		if n := len(seen); what != "" && (what != receipt || n == 0 || seen[n-1] != receipt) { // receipts in a row are one
+			seen = append(seen, what)
+		}
+		return run(c)
+	}
+	k.types("the apply", []string{PullApplyVerb, k.b, k.th}, 0)
+	all := strings.Join(seen, "\n")
+	left := false // the end of the step opens the project anew: once, and nothing of the project runs after it
+	n, asked, ran := map[string]int{}, false, ""
+	for i, what := range seen {
+		n[what]++
+		switch what {
+		case asks:
+			if asked && !left {
+				left = true
+			} else if asked {
+				t.Errorf("asked again at %d, and nothing ran since the last time:\n%s", i, all)
+			}
+			asked, ran = true, ""
+		case checkout, receipt:
+			if ran != "" {
+				t.Errorf("not asked between the %s and the %s at %d:\n%s", ran, what, i, all)
+			}
+			asked, ran = false, what
+			if left {
+				t.Errorf("asked again ahead of the %s at %d, and nothing ran since the last time:\n%s", what, i, all)
+			}
+		default:
+			asked = false
+		}
+	}
+	if !left {
+		t.Errorf("the end did not ask anew:\n%s", all)
+	}
+	if ran != "" {
+		t.Errorf("not asked after the last %s:\n%s", ran, all)
+	}
+	if n[checkout] != 1 || n[receipt] < 2 {
+		t.Errorf("the apply did not go as this test needs it:\n%s", all)
+	}
+}

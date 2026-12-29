@@ -47,6 +47,7 @@ type LedgerRow struct{ Status, Entry, Detail string }
 type LedgerRefs struct {
 	Dist, Base, Theirs string
 	rel                *Dist // as in ReportRefs
+	proj               Proj  // as in ReportRefs
 }
 
 // LedgerMove is what a rotation moved, or would move.

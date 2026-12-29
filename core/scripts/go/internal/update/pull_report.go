@@ -84,7 +84,7 @@ func pullPhase(r *pullRun, name, program string) (done func()) {
 // pullReport renders the region, puts it into the report, and verifies it. The first region a pull verifies is the one the
 // operator approves.
 func pullReport(r *pullRun, d *Dist, pair pullPair, record bool) (ReportRegion, error) {
-	refs := ReportRefs{Dist: d.Dir(), Base: pair.from, Theirs: pair.theirs, rel: d}
+	refs := ReportRefs{Dist: d.Dir(), Base: pair.from, Theirs: pair.theirs, rel: d, proj: r.Proj}
 	done := pullPhase(r, "render", ReportRenderVerb)
 	region, err := ReportRender(r.W, refs)
 	done()

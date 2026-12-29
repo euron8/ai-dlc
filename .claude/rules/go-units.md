@@ -32,6 +32,10 @@ These rules fail a test. The push hook's Go step runs `go vet ./...` and `go tes
   `os/exec`, `os/signal`, `io/ioutil`, `net` or `syscall`, on `time.Now`, `Sleep`, `After` and `Since`, and on
   `filepath.Walk`, `WalkDir`, `Glob`, `Abs` and `EvalSymlinks`, in every non-test file but `world_os.go`,
   `world_names_darwin.go` and the test kit. The rule covers every other way out of the process too.
+- **A World is one test's own.** `TestNoTestSharesAWorld` fails on a package variable of a test file that holds a `World` or its
+  `Control`: by its type, by a type of the same package, by a call of a function of the same package that returns one, or by a
+  function handed to a call, as to `sync.OnceValue`. It does not see what a method returns, a type or a function of another package that holds or
+  returns one, an interface or a `sync.Map` that is filled later, a function that closes over one, or package base under another name.
 - **A decision function takes no World.** A `_decide.go` file writes neither the type name `World` nor `FS`, bare or
   qualified by package base (`TestDecideTakesNoWorld`). It does not see a World whose type the file does not write
   (a field of another type, a function's result, an alias declared in another file), or a type name written inside

@@ -29,13 +29,13 @@ func applyOpen(w base.World, r ApplyRequest) (*applyPull, error) {
 	if a.refs.Theirs, err = r.Dist.Commit(r.Theirs); err != nil {
 		return nil, err
 	}
-	a.refs.Proj, err = applyProj(w)
+	a.refs.Proj, err = applyProj(w, r.proj)
 	return a, err
 }
 
-// applyProj opens the project the call is about, and refuses a caller whose GIT_DIR names another.
-func applyProj(w base.World) (Proj, error) {
-	p, err := ProjOpen(w, w.Root)
+// applyProj opens the project the call is about, as projShared does, and refuses a caller whose GIT_DIR names another.
+func applyProj(w base.World, had Proj) (Proj, error) {
+	p, err := projShared(w, had, w.Root)
 	if err == nil {
 		_, err = p.OwnGit()
 	}
@@ -56,7 +56,7 @@ func (a *applyPull) fail(err error) (ApplyReport, error) {
 
 // region asks whether the report that was approved is this pull's. An outcome other than "" stops the pull.
 func (a *applyPull) region() (outcome string, err error) {
-	refs := ReportRefs{Dist: a.req.Dist.Dir(), Base: a.req.Base, Theirs: a.req.Theirs, rel: a.req.Dist}
+	refs := ReportRefs{Dist: a.req.Dist.Dir(), Base: a.req.Base, Theirs: a.req.Theirs, rel: a.req.Dist, proj: a.refs.Proj}
 	report, err := a.refs.Proj.Path(ReportRel)
 	if err != nil {
 		return "", err

@@ -21,7 +21,7 @@ func ReportRender(w base.World, r ReportRefs) (ReportRegion, error) {
 // reportGather asks every detector once.
 func reportGather(w base.World, r ReportRefs) (reportFacts, error) {
 	f := reportFacts{Refs: r}
-	c, err := classifyOpen(w, r.rel, r.Dist, r.Base, r.Theirs, w.Root)
+	c, err := classifyOpen(w, r.rel, r.proj, r.Dist, r.Base, r.Theirs, w.Root)
 	if err != nil {
 		return f, err
 	}
@@ -48,7 +48,7 @@ func reportGather(w base.World, r ReportRefs) (reportFacts, error) {
 	}
 	f.Blockers = ClassifyBlockers(w, c, ClassifyBlockersInput{Layers: &f.Layers, Core: &f.Drift})
 	f.Hits = ClassifyCollisions(w, c, ClassifySides{Installed: true, Theirs: true})
-	if f.Ledger, err = LedgerReverify(w, LedgerRefs{Dist: r.Dist, Base: r.Base, Theirs: r.Theirs, rel: c.Dist}, ""); err != nil {
+	if f.Ledger, err = LedgerReverify(w, LedgerRefs{Dist: r.Dist, Base: r.Base, Theirs: r.Theirs, rel: c.Dist, proj: c.Proj}, ""); err != nil {
 		f.LedgerErr = err.Error()
 	}
 	f.Predicates = ClassifyPredicates(w, c)
@@ -110,6 +110,7 @@ func reportOrient(w base.World, c ClassifyRefs, file ClassifyFile) reportOriente
 // reportHookCheck runs the incoming release's own check on the project as it stands: the running program knows only
 // the hooks of its own release. said is what the check printed; unread is why it did not judge.
 func reportHookCheck(w base.World, c ClassifyRefs) (said, unread string) {
+	defer c.Proj.moved()
 	in, err := IncomingBuild(w, c.Dist, c.Theirs)
 	var broken *IncomingBuildError
 	switch {

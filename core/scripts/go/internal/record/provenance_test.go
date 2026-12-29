@@ -1,13 +1,13 @@
 package record_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
@@ -57,13 +57,11 @@ func TestProvenanceStore(t *testing.T) {
 
 func TestProvenanceWithoutItsSources(t *testing.T) {
 	w, _ := basetest.World(t)
-	run := w.Run
-	w.Run = func(c base.Cmd) base.Out { return base.Out{Exit: 1, Stdout: []byte("12345678")} }
+	w.Random = func(b []byte) error { copy(b, "12345678"); return errors.New("none") }
 	n, err := record.ProvenanceMint(w)
 	if err != nil || len(n) != 16 || !strings.HasPrefix(n, fmt.Sprintf("%08x", w.Pid)) {
 		t.Errorf("no random bytes: %q %v", n, err)
 	}
-	w.Run = run
 	file := record.ProvenancePath(w)
 	os.Remove(file)
 	os.Mkdir(file, 0o755) // a store that is there and cannot be read

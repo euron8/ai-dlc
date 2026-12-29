@@ -251,3 +251,28 @@ func TestOvrRecordBelowTheTop(t *testing.T) {
 		t.Errorf("%+v %v", rows, err)
 	}
 }
+
+// The version ahead of a write may go after the opening that stored it has read it: a row that named it would be wrong.
+func TestOvrRecordWithoutTheVersionAhead(t *testing.T) {
+	basetest.Beside(t)
+	w, p := openProj(t)
+	r := p.Root()
+	put(t, r, ovrName, ovrText("H"))
+	git(t, w, r, "add", "-A")
+	git(t, w, r, "commit", "-qm", "one")
+	put(t, r, ovrName, ovrText("O"))
+	before, err := OvrBefore(p, ovrName)
+	must(t, err)
+	_, err = ovrBlob(p, before)
+	must(t, err)
+	put(t, r, ovrName, ovrText("OM"))
+	aside(t, object(r, before), func() {
+		if err := OvrRecord(p, OvrMerge, ovrName, before); err == nil || !strings.Contains(err.Error(), "gone") {
+			t.Errorf("recorded without its version: %v", err)
+		}
+	})
+	if rows, err := OvrLive(p); err != nil || rows != nil {
+		t.Errorf("a row was written: %+v %v", rows, err)
+	}
+	must(t, OvrRecord(p, OvrMerge, ovrName, before))
+}

@@ -156,9 +156,9 @@ func TestPartDocWhichRepository(t *testing.T) {
 	partDocWrite(t, w.Root+"/doc.txt", strings.Replace(partDocThree, "bbbb", "BBBB", 1))
 	other, _ := basetest.World(t)
 	hooked := w
-	hooked.Run = base.OSRunEnv(w.Cwd, func() []string {
-		return append(basetest.CleanEnv(), "GIT_DIR="+other.Root+"/.git", "GIT_WORK_TREE="+other.Root, "GIT_INDEX_FILE="+other.Root+"/.git/index")
-	})
+	for name, value := range map[string]string{"GIT_DIR": "/.git", "GIT_WORK_TREE": "", "GIT_INDEX_FILE": "/.git/index"} {
+		hooked = basetest.Inherit(hooked, name, other.Root+value)
+	}
 	if r, out, errb := partDocVerb(hooked, PartMapVerb, "doc.txt", "--scope-ref", "HEAD"); r.Exit != 2 || out != "" || !strings.Contains(errb, "GIT_DIR names "+other.Root) {
 		t.Errorf("map: %d %q %s", r.Exit, out, errb)
 	}

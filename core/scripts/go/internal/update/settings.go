@@ -154,7 +154,7 @@ func settingsDecide(w base.World, args []string) (file string, was settingsFile,
 // settingsRelease reads the template at the release, and at the one the project comes from. A base that had no
 // template is no prior.
 func settingsRelease(w base.World, a settingsArgs) (template []byte, prior settingsFile, err error) {
-	d, err := applyDistOf(w, a.dist)
+	d, err := applyDistOf(w, Proj{}, a.dist)
 	if err != nil {
 		return nil, prior, err
 	}

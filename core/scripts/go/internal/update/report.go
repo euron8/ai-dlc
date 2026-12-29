@@ -46,6 +46,7 @@ const ReportRel = "_bmad-output/ai-dlc-update/reconcile-report.md"
 type ReportRefs struct {
 	Dist, Base, Theirs string
 	rel                *Dist // the reader of Dist that the command has open already, if it has one
+	proj               Proj  // and its opening of the project, if projShared may take it
 }
 
 // ReportRow is one row of the region. Path is read off the text in a verdict's rows: it is right for HARD rows and

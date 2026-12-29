@@ -69,6 +69,28 @@ or a reviewer names both files and tells the hand to Read them whole first.
 5. `EraOpen` counts what it cannot read as not there, so it can answer that a review series is not judged, or name
    another opening pass than the true one. A caller whose answer rests on either calls `EraOpenRead`, which returns
    the error, and refuses on it.
+6. An answer from git is asked for once and handed on, under these rules. They bind all code of the module.
+   - **Lifetime.** It lives inside one call of a verb, or of one row of a hook. It is handed on as an argument, in an
+     unexported field of a value the call made, or in a field of the answer a lower package returned. It is never kept in a
+     package variable, in a `World`, in a file or from one test to the next.
+   - **Key.** It is kept under what it was asked with: the physical directory, the question, and the git variables dropped
+     or set.
+   - **Content by full id** (the bytes of a blob, the files of a tree, the parents of a commit) holds for the whole call.
+     Whether the object is still there is another question, and is asked each time.
+   - **Location** (top, git directory, common directory, prefix) holds until something runs that can move or break the
+     repository: a command, suite or receipt of the project; a push; a git command that writes a ref, the index or the
+     working tree, for each of them can run a hook of the project; `init`, `clone` and every write of `git worktree`; the
+     move of a directory. An exit function asks again. Writing an object alone ends nothing.
+   - **State** (HEAD, a branch, the index, the status, the configuration, whether the history is shallow) ends at all of
+     those and at a write of the configuration. What another process can change is asked again where a decision rests on it:
+     under the lock, or directly before the write. A name is resolved once to a full id, and the id is handed on.
+   - A failure is never kept: a git that did not start, did not end, or ended with an exit the caller does not read as an
+     answer. An empty output is kept only where the question makes it an answer (the prefix at the top, a listing by full
+     id).
+   - A loop that waits asks again each time, unless a comment there says why the answer cannot change under it.
+   - The judgement of the caller's `GIT_DIR` (`base.OwnGitDir`) is made for each directory a command judges or writes. A
+     judgement of another directory does not stand for it.
+   - Where an answer is asked for again on purpose, a comment at that place names what ended the last one.
 
 ## 4. Files and structure
 
@@ -137,6 +159,33 @@ or a reviewer names both files and tells the hand to Read them whole first.
    - Test through the function the verb calls, never a copy of it. One end-to-end run per distinct outcome proves the wiring.
    - A test never skips on a condition true in normal use: a skip reads as a pass, so it fails instead. The skip that
      5.7 names is the exception.
+10. For each repository a test uses, it takes the first of these degrees that its needs allow:
+    1. **No repository.** The test calls a decision function with values, or a reader of plain files.
+    2. **One read-only repository for the package**, made whole behind one `sync.OnceValues` before its first reader and never written.
+       It lies outside every test's own directory, its directories cannot be written, each reader opens a new World over it, and the
+       package's `TestMain` removes it. A preparation that fails returns an error that every reader reports; it does not end the test
+       binary.
+    3. **A copy of files prepared once for the process**, written out for the test. Git makes none of it; one refresh of the index is
+       allowed for each working tree of the copy. An empty `basetest.World` is one.
+    4. **A copy that the test then changes with git.** A copy that needs a linked worktree comes with one, detached or on
+       a branch, and the test moves it with `checkout`.
+    5. **A repository made with git for this test** (`init`, `clone`, `worktree add`).
+    - Down from 1: the subject asks git, or needs a project's root.
+    - Down from 2: the test, or a program it runs, writes a file, the index, a ref, the configuration or an object there; or it
+      counts what is there; or it sets a hook or breaks the repository.
+    - Down from 3: no prepared copy has the state the test begins from, and no other test begins from it; or the test changes the
+      repository with git between two runs of the subject. Where two tests begin from one state, that state is prepared.
+    - Down from 4: the subject is what git itself does when it makes the repository. A shallow or bare clone, a linked worktree and a
+      second empty repository are shapes: they are prepared, and the files that name their place are rewritten in the copy.
+    - At every degree the test gives the same verdict alone, in any order and beside any other test. Every reader of a prepared state
+      gets a copy, the first one too. A copy holds no path of the place it was made in, but it may name a read-only
+      repository of degree 2.
+    - The reason stands in the call of the helper. No helper called is degree 1; the helper's name states degrees 2 and 3; at degrees 4
+      and 5 the call takes one typed word from a closed list of the needs above, and a sentence only beside the word `other`. A helper
+      that many tests call states it once, for all of them. The word is owed from when basetest has the helper that takes it.
+    - This binds every test of the module.
+    - The reason is reviewed by the reader of the tip (7.1), never by its author. The reader tries the next higher degree in thought for
+      each new or changed reason, and lists each with `agreed` or the higher degree in the verdict. READY carries that list.
 
 ## 6. Tests and text that ship
 
@@ -147,6 +196,8 @@ tests, and is no catalogue of what a script still in use lets through.
 ## 7. Review
 
 1. The first tip adversary reads the changed files whole, not only the diff, and runs its own matrix (5.3).
+   It holds each answer from git that is handed on or kept against 3.6: no check can tell whether an answer has ended.
+   It holds the degree of each new or changed test repository against 5.10, and lists each in the verdict.
 2. A fold gets a reading of that fold, through the final tip. This is never waived.
 3. Every hand and every reviewer runs on the session's model.
 4. Findings are tiered as `.claude/rules/operator-rulings.md` states ("Tier findings on consequence"). BLOCKERs

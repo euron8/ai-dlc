@@ -271,23 +271,22 @@ func TestRepoRulebookVerb(t *testing.T) {
 
 	// The worktree's own git directory in the environment, as a hook has it, is judged; so is a tree whose caller
 	// has git read a path pattern as plain text.
-	for _, env := range [][]string{{"GIT_DIR=" + w.Root + "/.git"}, {"GIT_LITERAL_PATHSPECS=1"}} {
-		w.Run = base.OSRunEnv(w.Root, func() []string { return append(basetest.CleanEnv(), env...) })
-		if r := run(w); r.Exit != 1 || repoFound(r.Findings) != "A1: .claude/settings.json:0" {
+	for _, env := range [][2]string{{"GIT_DIR", w.Root + "/.git"}, {"GIT_LITERAL_PATHSPECS", "1"}} {
+		if r := run(basetest.Inherit(w, env[0], env[1])); r.Exit != 1 || repoFound(r.Findings) != "A1: .claude/settings.json:0" {
 			t.Errorf("with %s: %+v", env, r)
 		}
 	}
 
 	// Another repository, or none, in the environment is refused.
 	other, _ := repoRuleWorld(t)
-	w.Run = base.OSRunEnv(w.Root, func() []string {
-		return append(basetest.CleanEnv(), "GIT_DIR="+other.Root+"/.git", "GIT_WORK_TREE="+other.Root, "GIT_INDEX_FILE="+other.Root+"/.git/index", "GIT_COMMON_DIR="+other.Root+"/.git")
-	})
-	if r := run(w); r.Exit != 2 || len(r.Findings) != 0 || !strings.Contains(c.Stderr(), "GIT_DIR names ") {
+	hooked := w
+	for name, value := range map[string]string{"GIT_DIR": "/.git", "GIT_WORK_TREE": "", "GIT_INDEX_FILE": "/.git/index", "GIT_COMMON_DIR": "/.git"} {
+		hooked = basetest.Inherit(hooked, name, other.Root+value)
+	}
+	if r := run(hooked); r.Exit != 2 || len(r.Findings) != 0 || !strings.Contains(c.Stderr(), "GIT_DIR names ") {
 		t.Errorf("with another repository in the environment: %+v %s", r, c.Stderr())
 	}
-	w.Run = base.OSRunEnv(w.Root, func() []string { return append(basetest.CleanEnv(), "GIT_DIR="+root) })
-	if r := run(w); r.Exit != 2 || len(r.Findings) != 0 || !strings.Contains(c.Stderr(), "names no git repository") {
+	if r := run(basetest.Inherit(w, "GIT_DIR", root)); r.Exit != 2 || len(r.Findings) != 0 || !strings.Contains(c.Stderr(), "names no git repository") {
 		t.Errorf("with a GIT_DIR that is no repository: %+v %s", r, c.Stderr())
 	}
 

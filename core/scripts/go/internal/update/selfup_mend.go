@@ -335,7 +335,12 @@ func (p *selfupPush) noted() (present bool, err error) {
 // push left would pass for the project's own edits, and a later push would take the apply's files for its own. Once an
 // apply has worked there the answer is false, because the push then waits for that pull to be committed.
 func SelfupPushUnfinished(w base.World, project string) (remedy string, unfinished bool, err error) {
-	proj, err := ProjOpen(w, project)
+	return selfupPushUnfinished(w, Proj{}, project)
+}
+
+// selfupPushUnfinished is SelfupPushUnfinished for a command that may have the project open already.
+func selfupPushUnfinished(w base.World, had Proj, project string) (remedy string, unfinished bool, err error) {
+	proj, err := projShared(w, had, project)
 	if err != nil {
 		return "", false, err
 	}
