@@ -3,6 +3,7 @@ package checks
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -908,4 +909,56 @@ func (f *artifactBudgetFx) closedNamedOnce(rows string) {
 			t.Errorf("%s: want one WARN line that names it, got %q", args[0], named)
 		}
 	}
+}
+
+var artifactBudgetPrintedRE = regexp.MustCompile("([A-Z][^.`]*: )`" + regexp.QuoteMeta(mutateProgram) + " ([^`]*)`")
+
+// A dispatch without a ledger row whose line in the transcript is cut short has a time that nothing tells. Each command that
+// the refusal prints for its row is typed as printed and settles it; a row that stays in flight is refused as before, and
+// in another session it is only named.
+func TestArtifactBudgetUnsettledRemedyIsTyped(t *testing.T) {
+	const line = `{"type":"assistant","timestamp":"2030-01-02T02:04:05.123Z","message":{"id":"m","role":"assistant","content":[{"type":"tool_use","id":"toolu_r1","name":"Agent","input":{"prompt":"go`
+	args := []string{"--only", record.SnapshotName}
+	row := func(status string) string {
+		return artifactBudgetFlight("r1 toolu_r1", "-", artifactBudgetAgo(60), status)
+	}
+	world := func() *artifactBudgetFx {
+		f := artifactBudgetWorld(t, basetest.Installed())
+		f.session("r1", "r2")
+		f.ledger(artifactBudgetSpawn(artifactBudgetAgo(59), "dev", "r2"))
+		conservePut(t, filepath.Join(record.TranscriptProjectsDir(f.w), record.TranscriptSlug(f.w.Root), f.w.Env("CLAUDE_CODE_SESSION_ID")+".jsonl"), line+"\n")
+		f.snap("## Recent Activity\n- " + artifactBudgetAgo(60) + " began\n" + artifactBudgetHead + row("in-flight"))
+		return f
+	}
+	f := world()
+	_, _, said := f.run(args...)
+	f.want(2, args, "UNJUDGED", "ERROR: an in-flight row", "!PASS", "If neither can be done for a row that is in the snapshot already and its teammate is still working, leave the row as it is",
+		"exit 2 until the teammate has ended and one of these commands is run")
+	typed := artifactBudgetPrintedRE.FindAllStringSubmatch(said, -1)
+	wants := []struct{ when, end, left string }{
+		{artifactBudgetStopped, " " + record.SnapshotStatusStopped, row(record.SnapshotStatusStopped)},
+		{artifactBudgetReachable, " " + record.SnapshotStatusDelivered, row(record.SnapshotStatusDelivered)},
+		{artifactBudgetGone, "--row-delete <agent>", ""},
+	}
+	if len(typed) != len(wants) || strings.Count(said, "`scripts/") != len(wants) {
+		t.Fatalf("%d command(s) are printed, want %d:\n%s", len(typed), len(wants), said)
+	}
+	for i, c := range wants {
+		if typed[i][1] != c.when || !strings.HasSuffix(typed[i][2], c.end) {
+			t.Fatalf("command %d is %q, want %q and one that ends in %q", i+1, typed[i][1:], c.when, c.end)
+		}
+		f := world()
+		words := strings.Fields(strings.ReplaceAll(typed[i][2], "<agent>", "r1"))
+		if res := base.Call(f.w, strings.Join(words[:2], " "), words[2:]...); res.Exit != 0 {
+			t.Fatalf("%q: exit %d %s%s", words, res.Exit, res.Printed, res.PrintedErr)
+		}
+		data, err := os.ReadFile(record.SnapshotPath(f.w))
+		if err != nil || !strings.HasSuffix(string(data), "|---|---|---|---|---|\n"+c.left) {
+			t.Errorf("%q: the row is not left as %q: %v\n%s", words, c.left, err, data)
+		}
+		f.want(0, args, "PASS", "!UNJUDGED", "!ERROR")
+	}
+	f = world()
+	f.c.SetEnv("CLAUDE_CODE_SESSION_ID", "5e55-11")
+	f.want(0, args, "SKIP  ", "WARN  ", "PASS", "!UNJUDGED")
 }

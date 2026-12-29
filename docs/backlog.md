@@ -7465,3 +7465,28 @@ Step: n/a
 Provenance: batch 286, cluster TEMPNAMES; id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1552 — the snapshot check refuses a row whose dispatch time is not known, and prints no way out that works
+
+Done when the refusal of `check artifact-budget` for such a row names a way out that works in each state its teammate can be in, and a test types what is printed and sees the check pass.
+
+The defect: the check answers exit 2 for an In-Flight row when what would tell its dispatch time is damaged. It printed two ways out: "mend what its line names", and the dispatch's tool-use id in the agent cell. A dispatch without a role has no spawn-ledger row, and its time comes from its line in the lead's transcript. Where that line is cut short, the tool-use id leads back to the same line, and the transcript is the harness's own record, not the lead's to mend. Only a row whose status opens with `in-flight` is judged by its time, so the row's status settles it once the teammate has ended. The refusal did not say so.
+
+No case is on record from a project. It was found by reading, at the review of BL-1550, which brought more cut lines under this answer.
+
+Work list:
+
+1. BUILT. The refusal prints three commands, each with the case it is for, as `_gate-procedures.md` sets a row's status: `snapshot update --row-status <agent> stopped` for a teammate stopped before it delivered, the same with `delivered-reachable` for one that delivered and may be messaged again, and `--row-delete <agent>` for any other that will not be messaged again. `TestArtifactBudgetUnsettledRemedyIsTyped` takes the three from the refusal's own text, runs each on such a snapshot, and sees the check go from exit 2 to 0.
+2. OPEN. The row of a teammate that is still working, with no ledger row and a transcript line that stays cut, has no honest way out in the session that made the dispatch. While it lasts, by reading:
+   - `check artifact-budget` answers exit 2, with `--warn-only` too. So Check 14 fails at every gate, the budget check between gates cannot judge, `session preflight` stops at its check 1 where the same session is resumed, and the retro's budget row does not pass.
+   - A `snapshot update` that adds that row, or changes it and leaves it in flight with a full `dispatched-at` stamp, is refused. A write that leaves the row alone goes through.
+   - It ends when the teammate has ended and one of the three commands is run. A line that was read while it was still being written ends it by itself: the next run reads it whole. In a new session the row is only named, as one that nothing there tells the time of, and refuses nothing.
+   Two edits would silence the check by hiding the row: a `dispatched-at` cell without a full stamp, and, by hand only, an agent cell without the id. The refusal names neither. It says to leave the row while the teammate works, and not to stop the teammate for this check.
+
+Step: n/a
+
+Provenance: batch 286, cluster BUDGETREMEDY; id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1497.0).** Batch 286. Item 1 is built; item 2 is open.
+
+verify: manual

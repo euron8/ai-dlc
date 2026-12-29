@@ -19,6 +19,13 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1497.0] - 2026-12-28
+
+### The snapshot check says how to settle a row whose dispatch time is not known (BL-1552, PARTIAL)
+
+- `check artifact-budget` answers exit 2 for an In-Flight row when the record that would tell its dispatch time is damaged. It offered two ways out: mend the record, or write the dispatch's tool-use id into the row. For a dispatch with no spawn-ledger row, whose line in the lead's transcript is cut short, neither works. The refusal now also prints the three `snapshot update` commands that settle such a row once its teammate has ended: status `stopped`, status `delivered-reachable`, or the row's removal, each with the case it is for.
+- Still open: while such a teammate is working, no honest edit settles its row, and the check stays at exit 2 in the session that made the dispatch. The refusal says to leave the row, and not to stop the teammate for the check.
+
 ## [0.1496.0] - 2026-12-28
 
 ### A wait on a round-dispatcher that got the step file's own brief is no longer refused (BL-1550)
