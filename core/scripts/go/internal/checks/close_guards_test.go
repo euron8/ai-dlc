@@ -106,7 +106,8 @@ func TestCloseGuardsAnchors(t *testing.T) {
 		words []string
 		says  string
 	}{
-		{"the remote tip", closeErrStopped, []string{"cat-file", "-e"}, "could not be started"},
+		{"the remote tip", closeErrStopped, []string{"cat-file"}, "could not be started"},
+		{"the remote tip, failed", closeErrFatal, []string{"cat-file"}, "did not say whether the remote tip"},
 		{"the walk, not started", closeErrStopped, []string{"log", "--format=%H"}, "could not be started"},
 		{"the walk, failed", closeErrFatal, []string{"log", "--format=%H"}, "cannot walk the range"},
 		{"the walk, no commit id", base.Out{Stdout: []byte("abc\n")}, []string{"log", "--format=%H"}, "not a commit id"},

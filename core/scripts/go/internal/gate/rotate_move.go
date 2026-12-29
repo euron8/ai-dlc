@@ -15,7 +15,8 @@ import (
 // rotateStep is one file's move.
 type rotateStep struct {
 	Name, From, To string
-	Tracked        bool // git's index names it: git moves it
+	InGit          bool // the directory is in a git work tree
+	Tracked        bool // git's index names it: git moves it. Asked directly before the move
 }
 
 // rotateJournal is the moves a run set out to make, kept so that they can be undone. The verb writes it and
@@ -70,19 +71,11 @@ func rotateGit(w base.World, dir string, stdin []byte, ok []int, args ...string)
 }
 
 // inOwnRepo says whether dir is in a git work tree. A repository git cannot use is an error, and so is a caller
-// whose GIT_DIR names another one. Of a damaged repository git says the same as of none, so its entry is looked for
-// in dir and in every directory above.
+// whose GIT_DIR names another one.
 func inOwnRepo(w base.World, dir string) (bool, error) {
 	out, err := rotateGit(w, dir, nil, []int{0}, "rev-parse", "--is-inside-work-tree")
-	if out.Err == nil && out.Exit == 128 && strings.HasPrefix(string(out.Stderr), "fatal: not a git repository (or any") {
-		for at := dir; ; at = at[:strings.LastIndexByte(at, '/')] {
-			if there, lerr := record.AdjudThere(w, at+"/.git"); lerr != nil || there {
-				return false, err
-			}
-			if at == "" {
-				return false, nil
-			}
-		}
+	if err != nil && record.NoRepository(w, dir, out) {
+		return false, nil
 	}
 	if err == nil && string(out.Stdout) != "true\n" {
 		err = fmt.Errorf("%s is inside a repository and in no work tree", base.ShownName(dir))
@@ -117,12 +110,7 @@ func rotatePlan(w base.World, d rotateDirs, files []string) (steps []rotateStep,
 	asked := []string{d.Dest}
 	var taken []string
 	for _, f := range files {
-		s := rotateStep{Name: f, From: d.Live + "/" + f, To: d.Dest + "/" + f}
-		if inGit {
-			if s.Tracked, err = rotateTracked(w, d.Live, s.From); err != nil {
-				return nil, nil, err
-			}
-		}
+		s := rotateStep{Name: f, From: d.Live + "/" + f, To: d.Dest + "/" + f, InGit: inGit}
 		there, err := record.AdjudThere(w, s.To)
 		if err != nil {
 			return nil, nil, err
@@ -163,16 +151,31 @@ func rotateApply(w base.World, d rotateDirs, files []string) (exit int) {
 		rotateSay(w.Stderr, why...)
 		return 1
 	}
-	if err := w.FS.Mkdir(d.Dest, 0o755); err != nil {
-		return base.Refuse(w, "%s: %v. Nothing written.", RotateVerb, err).Exit
-	}
 	j := &rotateJournal{}
 	w.AtExit(func(x base.World) {
 		if undo := j.stop(); len(undo) > 0 {
 			rotateUndone(x, d, "stopped before its end", rotateRestore(x, d.Live, undo))
 		}
 	})
-	for _, s := range steps {
+	for i, s := range steps {
+		// Asked for each file directly before its move: the move before it wrote the index, and another process can.
+		var err error
+		if s.InGit {
+			s.Tracked, err = rotateTracked(w, d.Live, s.From)
+		}
+		if i == 0 {
+			if err == nil {
+				err = w.FS.Mkdir(d.Dest, 0o755)
+			}
+			if err != nil {
+				return base.Refuse(w, "%s: %v. Nothing written.", RotateVerb, err).Exit
+			}
+		}
+		if err != nil { // git gave no answer: no verdict on the file
+			rotateUndone(w, d, "whether git tracks '"+base.ShownName(s.Name)+"' is not known: "+oneLine(err.Error()), rotateRestore(w, d.Live, j.steps))
+			j.end()
+			return 2
+		}
 		there, err := record.AdjudThere(w, s.To)
 		if err == nil && there {
 			err = fmt.Errorf("%s has come to be there", base.ShownName(s.To))

@@ -53,10 +53,14 @@ type retroOpening struct {
 	branch, n, retro string
 	onDisk, dirty    []string
 	before, kept     string // the sprint tip before the bookkeeping commit, and that commit; "" when none was made
+	trunk            string // the commit of origin/main the retro branch was cut at: a fetch of another process moves the name
 }
 
 func (o *retroOpening) run() (outcome, line string, err error) {
 	w := o.w
+	// Asked once for the run, though the bookkeeping commit and the checkout run the project's hooks: a hook that commits
+	// or switches the branch does not move the top. One that takes the git directory away or sets core.worktree is not
+	// guarded against.
 	if err := retroTopIsRoot(w); err != nil {
 		return "", "", err
 	}
@@ -108,6 +112,9 @@ func (o *retroOpening) run() (outcome, line string, err error) {
 			note = "; the bookkeeping commit " + o.kept + " stays on " + was
 		}
 		return "landing", fmt.Sprintf("HARD_BLOCK landing — git checkout -b %s origin/main failed; HEAD is still %s%s", o.retro, at, note), nil
+	}
+	if o.trunk, err = retroGitLine(w, "rev-parse", "HEAD"); err != nil {
+		return "", "", fmt.Errorf("%w; the branch %s is cut and the carry is not done", err, o.retro)
 	}
 	if tip == "" {
 		return "unresolved", "HARD_BLOCK unresolved — the sprint branch does not resolve, so its post-squash commits cannot be located", nil
@@ -219,6 +226,12 @@ func (o *retroOpening) bookkeeping(state string) error {
 	if _, err := retroGit(w, "add", "-u", "--", state); err != nil {
 		return err
 	}
+	// Asked again directly before the commit: another process can have switched the branch since the run began.
+	if at, err := retroHeadBranch(w); err != nil {
+		return err
+	} else if at != o.branch {
+		return fmt.Errorf("the checkout left %s while the changes under %s were staged; nothing was committed", o.branch, state)
+	}
 	if _, err := retroGit(w, "commit", "-q", "-m", "chore(s"+o.n+"): bookkeeping before retro carry", "--", state); err != nil {
 		return err
 	}
@@ -236,7 +249,7 @@ func (o *retroOpening) bookkeeping(state string) error {
 }
 
 func (o *retroOpening) onTrunk(sha string) (bool, error) {
-	return retroGitAsk(o.w, "merge-base", "--is-ancestor", sha, retroTrunk)
+	return retroGitAsk(o.w, "merge-base", "--is-ancestor", sha, o.trunk)
 }
 
 // lines runs a git command that prints lines.
@@ -259,14 +272,14 @@ func (o *retroOpening) carry(tip string) (outcome, line string, err error) {
 	if head == "" {
 		return "underivable", "HARD_BLOCK underivable — " + why, nil
 	}
-	count, err := retroGitLine(o.w, "rev-list", "--count", "--no-merges", tip, "--not", head, retroTrunk)
+	count, err := retroGitLine(o.w, "rev-list", "--count", "--no-merges", tip, "--not", head, o.trunk)
 	if err != nil {
 		return "", "", err
 	}
 	if count == "0" {
 		return "none", "none — no sprint commit follows PR head " + head + from, nil
 	}
-	pick := []string{"cherry-pick", "--no-merges", tip, "--not", head, retroTrunk}
+	pick := []string{"cherry-pick", "--no-merges", tip, "--not", head, o.trunk}
 	out := base.Git(o.w, o.w.Root, pick...)
 	if out.Err == nil && out.Exit == 0 {
 		return "carried", count + " commit(s) past PR head " + head + from + " carried onto the retro branch", nil
@@ -276,17 +289,17 @@ func (o *retroOpening) carry(tip string) (outcome, line string, err error) {
 	if _, err := retroGit(o.w, "cherry-pick", "--abort"); err != nil {
 		return "", "", fmt.Errorf("%w; and the pick was not aborted: %w", failed, err)
 	}
-	now, err := o.lines("rev-parse", "HEAD", retroTrunk)
+	now, err := retroGitLine(o.w, "rev-parse", "HEAD") // the pick and its abort moved it
 	if err != nil {
 		return "", "", err
 	}
-	if len(now) != 2 || now[0] != now[1] {
-		return "", "", errors.New("the pick was aborted and the retro branch is not back at origin/main")
+	if now != o.trunk {
+		return "", "", errors.New("the pick was aborted and the retro branch is not back at the commit it was cut at")
 	}
 	if out.Err != nil || out.Exit != 1 {
 		return "", "", failed
 	}
-	return "conflict", "HARD_BLOCK conflict — a carried commit did not apply; the pick was aborted and the retro branch is back at origin/main", nil
+	return "conflict", "HARD_BLOCK conflict — a carried commit did not apply; the pick was aborted and the retro branch is back at the commit it was cut at", nil
 }
 
 // head finds the head of the sprint's merged pull request: from the merge record at the sprint tip; with no
@@ -298,7 +311,7 @@ func (o *retroOpening) head(tip string) (head, from, why string, err error) {
 	if err != nil {
 		return
 	}
-	trunk, err := o.lines("rev-list", retroTrunk)
+	trunk, err := o.lines("rev-list", o.trunk)
 	if err != nil {
 		return
 	}
@@ -351,7 +364,7 @@ func (o *retroOpening) head(tip string) (head, from, why string, err error) {
 	if fork == "" {
 		return "", "", why, nil
 	}
-	trees, err := o.lines("log", "--format=%T", retroTrunk, "--not", fork)
+	trees, err := o.lines("log", "--format=%T", o.trunk, "--not", fork)
 	if err != nil {
 		return
 	}

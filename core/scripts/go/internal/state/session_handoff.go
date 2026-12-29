@@ -75,8 +75,11 @@ func sessionPushRead(w base.World) sessionPush {
 	}
 	up, ahead := "", ""
 	if remotes != "" {
-		// No upstream is an exit other than 0, and so is a branch that is not checked out.
-		up, _ = sessionGit(w, "rev-parse", "--abbrev-ref", "@{u}")
+		// No upstream is an exit other than 0, and so are a detached HEAD and a git that failed: none of them is
+		// published, and git's own words say which it is.
+		if up, err = sessionGit(w, "rev-parse", "--abbrev-ref", "@{u}"); err != nil {
+			return sessionPush{Why: "a remote exists and git names no upstream of the branch (never pushed, unless git says otherwise here): " + err.Error()}
+		}
 		if up != "" {
 			ahead, _ = sessionGit(w, "rev-list", "--count", "@{u}..HEAD")
 		}

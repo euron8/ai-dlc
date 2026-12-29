@@ -200,9 +200,26 @@ func snapshotOpensHash(s string) bool {
 	return strings.HasPrefix(s, "#")
 }
 
-// snapshotParseArgs reads a call's arguments into its operations. branch answers the current git branch
-// ("" for none); it is asked only by --gate-passed.
-func snapshotParseArgs(args []string, branch func() string) (call snapshotCall, bad *snapshotArgError) {
+// snapshotBranchNow is the operation --gate-passed leaves where the current git branch belongs. The caller asks git
+// under the snapshot's lock and has snapshotBranchOps put the answer there.
+const snapshotBranchNow = "branch-now"
+
+// snapshotBranchOps is the operations with the branch in place; "" is no branch, and writes none.
+func snapshotBranchOps(ops []snapshotOp, branch string) (out []snapshotOp) {
+	for _, op := range ops {
+		if op.Name == snapshotBranchNow {
+			if branch == "" {
+				continue
+			}
+			op = snapshotOp{Name: "set-in", A: SnapshotSectionPosition, B: snapshotBranchKey, C: branch}
+		}
+		out = append(out, op)
+	}
+	return out
+}
+
+// snapshotParseArgs reads a call's arguments into its operations.
+func snapshotParseArgs(args []string) (call snapshotCall, bad *snapshotArgError) {
 	flag := ""
 	fail := func(msg string) { panic(&snapshotArgError{Msg: msg, Flag: flag}) }
 	defer func() {
@@ -407,10 +424,7 @@ func snapshotParseArgs(args []string, branch func() string) (call snapshotCall, 
 			}
 			field, entry := snapshotGateLines(label, utc, nonce)
 			rec("set-in", SnapshotSectionPosition, snapshotGateKey, strings.TrimPrefix(field, "- "+snapshotGateKey+": "))
-			if br := branch(); br != "" {
-				oneLine(br)
-				rec("set-in", SnapshotSectionPosition, snapshotBranchKey, br)
-			}
+			rec(snapshotBranchNow)
 			rec("activity", strings.TrimPrefix(entry, "- "))
 			args = args[5:]
 		case "-h", "--help":

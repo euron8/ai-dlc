@@ -157,7 +157,7 @@ func TestM1bArgsAsTheShell(t *testing.T) {
 		}
 	}
 	for i, call := range calls {
-		_, bad := snapshotParseArgs(call, func() string { return "" })
+		_, bad := snapshotParseArgs(call)
 		if bad == nil {
 			t.Fatalf("%q: no refusal", call)
 		}

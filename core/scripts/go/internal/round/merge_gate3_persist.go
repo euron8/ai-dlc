@@ -64,6 +64,12 @@ func mergeGate3Persist(w base.World, sprint, story string) mergeGate3Persisted {
 	if rec.Rel != "" {
 		rec.Shown, rec.Path = p.Tree.Given+"/"+rec.Rel, p.Tree.At+"/"+rec.Rel
 	}
+	judged := ""
+	if len(records) > 0 {
+		if judged, err = mergeGitCommit(w, p.Tree.At, "HEAD"); err != nil {
+			return refused(err.Error())
+		}
+	}
 	class, why, err := mergeFreezeAsk(w, p, rec)
 	if err != nil {
 		return refused(err.Error())
@@ -89,14 +95,18 @@ func mergeGate3Persist(w base.World, sprint, story string) mergeGate3Persisted {
 		out.Gate3 = mergeGate3Queued
 		return out
 	}
+	// Asked again directly before the commit: another process can have moved HEAD since the freeze was judged.
 	before, err := mergeGitCommit(w, p.Tree.At, "HEAD")
 	if err != nil {
 		return refused(err.Error())
 	}
+	if before != judged {
+		return refused("HEAD of the frozen worktree " + p.Tree.Given + " moved from " + judged + " to " + before + " while the freeze was judged; nothing was committed")
+	}
 	if failed, bad := mergeGate3PersistCommit(w, p.Tree, out.Index, records); bad {
 		return refused("commit failed: " + failed)
 	}
-	after, err := mergeGitCommit(w, p.Tree.At, "HEAD")
+	after, err := mergeGitCommit(w, p.Tree.At, "HEAD") // the commit moved it
 	if err != nil {
 		return refused("the records are committed after " + before + ", but the new commit cannot be named: " + err.Error())
 	}

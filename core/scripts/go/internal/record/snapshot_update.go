@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -167,26 +168,30 @@ func (r *snapshotRun) readSnapshot() (data []byte, exists bool, err error) {
 	return data, true, nil
 }
 
+// branch is the git branch checked out in the project, "" on a detached HEAD and for a project in no repository.
+// A git that fails is an error: it has not said that there is no branch.
+func (r *snapshotRun) branch() (string, error) {
+	own, err := base.OwnGitWorld(r.w, r.w.Root)
+	if err != nil {
+		return "", err
+	}
+	out := own.Run(base.Cmd{Dir: r.w.Root, Argv: []string{"git", "branch", "--show-current"}, Env: []string{"LC_ALL=C"}})
+	switch {
+	case out.Err != nil:
+		return "", out.Err
+	case out.Exit == 0:
+		return strings.TrimRight(string(out.Stdout), "\n"), nil
+	case NoRepository(r.w, r.w.Root, out):
+		return "", nil
+	}
+	return "", errors.New("git branch: " + base.TrimSpaceC(string(out.Stderr)))
+}
+
 // SnapshotUpdate is the verb `snapshot update`: every operation of one call applied to the snapshot under
 // its lock, written whole or not at all.
 func SnapshotUpdate(w base.World, args []string) base.Result {
 	r := &snapshotRun{w: w}
-	var foreign error // the caller's GIT_DIR is not the project's, so no branch is read
-	call, bad := snapshotParseArgs(args, func() string {
-		own, err := base.OwnGitWorld(w, w.Root)
-		if err != nil {
-			foreign = err
-			return ""
-		}
-		out := base.Git(own, w.Root, "branch", "--show-current")
-		if out.Err != nil || out.Exit != 0 {
-			return ""
-		}
-		return strings.TrimRight(string(out.Stdout), "\n")
-	})
-	if foreign != nil {
-		return r.refuse("the branch cannot be recorded: "+foreign.Error(), "")
-	}
+	call, bad := snapshotParseArgs(args)
 	if bad != nil {
 		return r.refuse(bad.Msg, bad.Flag)
 	}
@@ -256,6 +261,15 @@ func SnapshotUpdate(w base.World, args []string) base.Result {
 		}
 	}()
 
+	if slices.ContainsFunc(call.Ops, func(op snapshotOp) bool { return op.Name == snapshotBranchNow }) {
+		// Asked under the lock: another process can switch the branch while it is waited for.
+		branch, err := r.branch()
+		if err != nil {
+			return r.refuse("the branch cannot be recorded: "+err.Error()+". Run `git branch --show-current` in "+w.Root+
+				", repair what it reports (unset GIT_DIR where it names another repository), and give this call again", "")
+		}
+		call.Ops = snapshotBranchOps(call.Ops, branch)
+	}
 	extra := snapshotExtraSections(w.Env("AI_DLC_SNAPSHOT_EXTRA_SECTIONS"))
 	var (
 		was     []byte // the snapshot that final replaces

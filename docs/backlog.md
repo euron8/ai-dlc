@@ -5675,7 +5675,11 @@ Work list:
 8. OPEN. Release tests copy a prepared repository: about 1,400 starts.
 9. OPEN. The path check asks whether a directory may be read without opening it: up to 41 processor seconds in five packages, in `internal/base/world_names_darwin.go`. The open is what makes an unreadable directory report its error.
 10. BUILT. `docs/go-unit-standards.md` 3.6 says when an answer from git may be handed on and what ends it, and 5.10 how much a test shares. The operator agreed to both on 2026-12-29, with the reason of a test in the call of its helper and not on each test function: "I'll take the recommendation". A check fails on a package variable of a test that holds a `World`.
-11. Code that stands and breaks 3.6 is found and changed. In package update two kept failures are gone: the question whose commit an override names, and a release that could not be laid down for a receipt (BUILT). A search of the other packages by session ai-dlc-fd names 18 places, `internal/round/conv_k_stamp.go` the first; it found no failure in a project (OPEN).
+11. Code that stands and breaks 3.6 is found and changed. In package update two kept failures are gone: the question whose commit an override names, and a release that could not be laid down for a receipt (BUILT). A search of the other packages, by session ai-dlc-fd, named 20 places in the programs' code. BUILT: eleven of them, in `state` (`retro finish`, `retro open`, `story integrate`, `sync artifact-paths`), `round` (`conv_k_stamp.go`, `merge_gate3_persist.go`), `gate` (`rotate_move.go`, `transition_three.go`), `push/main.go`, `record/snapshot_update.go` and `checks/adopt.go`, each shown by a test that fails on the code before. Five were refuted from the code, and a second reader agreed on each. Beside the 20, `release/lead_window.go` keeps the commit it goes back to as 3.6 allows. The other four are in a and b. OPEN: b and c.
+    - a. BUILT, item 14: three in package release, `release/lead_window.go`, `release/lead_steps.go` and `release/lead_stamp.go`.
+    - b. `story transition` commits another process's edit of a generated view, made during its one derive, under the sync subject. The edit is not lost. `record/sprint_check.go` (`SprintDerive`) has to say what it wrote.
+    - c. Where a git or a top directory is kept past an event that ends it, with no harm found: a comment that says why, or a new question. `release/lead_state.go`, `release/gotest.go`, `release/backlog_receipt.go`, `state/story_dispatch.go`, `state/session_admit.go`, `state/retro_land.go`, `state/retro_commit.go`, `state/arch_fanout.go`, `round/merge_path.go` with `merge_record_run.go`, `checks/close_trunk_commits.go`. And where a name is resolved more than once, or a state is read some way before its use, with no harm found: `release/claim.go`, `release/backlog_push.go`, `release/lead_stamp.go`, `round/join.go`. In `state`, `retro finish` and `retro open` have the comment; the exit function of `story integrate` asks again before it undoes anything, and that of `sync artifact-paths` before it writes the index.
+    - Looked at and left as they are: the exit function of `story integrate` that writes the suite's summary uses the kept top for a file path and asks git nothing; `retro finish` asks before the gate log's lock whether the rotation was committed, and that lock is held by the log's writers, not by those who commit.
 12. OPEN. Every test of the module is brought to 5.10, package by package, with a reader who is not the author. It brings the helper that takes the word for degrees 4 and 5, and switches on at its end the check that no other call makes a repository with git.
 13. OPEN. `internal/shard/part_diff_golden_test.go` hands `GIT_DIR` to a command past the list of names the command drops, so it records the answer "names no commit" where the program itself should say "GIT_DIR names". By reading, not run. A changed answer needs its row in `partDiffRuled`.
 14. BUILT. Six steps of `core/scripts/go/ai-dlc-release` that decided from an answer of git, or from the window's record, that another step or program could have ended. `release window open` reads the clean status and HEAD of the main checkout under the lock, so another opening's stamp is no longer recorded as the way back. `release window close` moves the main checkout only for the window it was started for, and looks for a running push after its fetch. `release landed` looks at the record and moves the main checkout under the lock. `release restack` takes that lock before its first write, and a refusal leaves the release as it was. `release merge` asks origin again after it opened the pull request. `release stamp` refuses a release that is not one commit on its base. Each has a test in `internal/release/lead_again_test.go` that fails on the code before the change. Main can still move between the last look of `release merge` and GitHub's own merge; that cannot be closed from here, and `release landed` reports it (D1).
@@ -5703,5 +5707,43 @@ Counted after items 1 to 3, the first half of item 4 and the update half of item
 **PARTIAL (v0.1522.0).** Batch 286, cluster GATELOAD. Items 1, 2, 3 and 10 are built, the first half of item 4, and item 11 in package update; the rest is open.
 
 **PARTIAL (v0.1523.0).** Batch 286, cluster ANSWERREL (ai-dlc-1f). Item 14 is built, the part of the release program in item 11. Items 15 and 16 are open, are built next by the same session, and count for the done condition as items 1 to 13 do.
+
+**PARTIAL (v0.1525.0).** Batch 286, cluster ANSWERSEARCH. The search of the other packages: eleven of the 20 places it named are built here and three by item 14; b and c of item 11 are open.
+
+verify: manual
+
+## BL-1586 — a git that fails is read as an answer in ten files
+
+Filed 2026-12-29 (batch 286). DEFECT, OPEN. Found by the search of BL-1585 for programs that keep an answer of git too long.
+
+A program asks git a question, git fails, and the program goes on as if git had said no. `docs/go-unit-standards.md` 1.3 forbids it. Item 1 can let through what Rule 28 forbids. In the other places the program then refuses or reports more than it should, or prints a wrong reason; none of those was seen to let a wrong change through. The three places that could stay silent or give a wrong reason to a lead were changed by the release that filed this entry: `check audit-backfill` in `checks/close_anchors.go`, `sync ignore`, and `session handoff-finish`.
+
+Work list, each under `core/scripts/go/internal/`:
+
+1. OPEN. `hooks/remed_phys.go` (`remedProductOf`): a failed `git worktree list` is "there is no other worktree". A lead's edit of product code in a linked worktree outside the project is then no product code, and `hooks/remed_check.go` does not refuse it. By reading.
+2. OPEN. `checks/close_cycle.go`, two places: `cat-file -e` with any exit but 0 is "the commit is not there", and `closeCycleCount` with any exit but 0 is "the name leads to no commit".
+3. OPEN. `checks/carried_epoch.go` (`carriedLocate`): any failure of `rev-parse --show-toplevel` is "in no repository".
+4. OPEN. `release/backlog_push.go`: any failure for HEAD is "the tree has no commit", and any failure of `merge-base` is "no common commit".
+5. OPEN. `release/backlog_eff_rules.go` (`Touched`): a `git log -S` with any exit but 0 is "the phrase was not touched".
+6. OPEN. `release/backlog_text_rules.go`: any exit but 0 of `rev-parse --verify` is "does not name a commit".
+7. OPEN. `release/backlog_rotate.go`: any exit but 0 of `cat-file -e` is "does not resolve", and the rotation is refused with that reason.
+8. OPEN. `release/backlog_score_run.go`: any error at the base is "no base".
+9. OPEN. `hooks/life_precompact.go`: any failure is written into the note as "(not a git repo)", "(none)" or "(not readable)".
+10. OPEN. `hooks/life_postcompact.go`: any failure is "(unknown)". The word is true; git's reason is lost.
+11. OPEN. No failed git, but the same subject: `round/conv_era.go` (`convEraHasGit`): it holds its own copy of the walk that `record.NoRepository` makes. It calls that function instead, or says beside the walk why not. No wrong answer of it was seen.
+
+Done when in each of the places a git that failed is told from a git that said no, each shown by a test that fails on the code of today; or when the place is shown to be right as it is, with the reason beside the call.
+
+What tells them apart, from runs by hand with git on this machine:
+
+- `git cat-file -e <id>^{commit}` exits 128 both for a commit that is not there and for a git that failed. `git cat-file --batch-check` exits 0 and prints `<name> missing` for the first, and 128 for the second.
+- `git rev-parse --verify --quiet HEAD` exits 1 where there is no commit yet and 128 in a damaged repository. It also exits 1 when git cannot read the branch's file. `checks/adopt.go` tells the two apart: `git symbolic-ref`, then `git show-ref --exists` (git 2.43), where only exit 2 says that there is no such ref.
+- Git says "not a git repository" of a damaged repository too. `record.NoRepository` tells the two apart: it takes git's answer and looks for the repository's entry on disk.
+
+Limits: the places come from a search by reading, not from a check, so there can be more. In items 1, 8, 9 and 10 no case was run. What follows from the answer in items 3 and 8 was not checked by the second reader.
+
+Step: n/a
+
+Provenance: batch 286, cluster ANSWERSEARCH (ai-dlc-fd); id allocated by lead ai-dlc-manager.
 
 verify: manual

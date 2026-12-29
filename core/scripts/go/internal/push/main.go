@@ -3,6 +3,7 @@ package push
 import (
 	"fmt"
 	"io"
+	"sync"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
@@ -19,12 +20,16 @@ func init() { base.SetMain("ai-dlc-push", Main) }
 // that sees it end that way writes the line.
 func Main(w base.World, args []string) (exit int) {
 	installed := w.Layout == base.Installed
+	// The commit this push judges, asked for once. A test of the project can move HEAD, and the record is about the
+	// commit that was judged. A git that failed is not asked again at the end: its answer could be another commit's, and
+	// then no record is written.
+	judged := sync.OnceValues(func() (string, error) { return headCommit(w) })
 	defer func() {
 		if p := recover(); p != nil {
 			fmt.Fprintf(w.Stderr, "ai-dlc-push: panic: %v\n", p)
 			fmt.Fprint(w.Stdout, "\npre-push: BLOCKED. The push program failed; its message is above.\n\n")
 			if installed {
-				writeRecord(w, record.PrepushKindBlocked)
+				writeRecord(w, record.PrepushKindBlocked, judged)
 			}
 			exit = 1
 		}
@@ -53,6 +58,9 @@ func Main(w base.World, args []string) (exit int) {
 		}
 		return 0
 	}
+	if installed {
+		judged()
+	}
 	for _, r := range rows {
 		if r.When == OnTheTree {
 			bad, _ := runRow(w, r, nil, shipped)
@@ -75,7 +83,7 @@ func Main(w base.World, args []string) (exit int) {
 		sayBlocked(w, installed)
 	}
 	if installed {
-		writeRecord(w, kind)
+		writeRecord(w, kind, judged)
 	}
 	if kind == record.PrepushKindGreen {
 		return 0
@@ -91,10 +99,27 @@ func sayBlocked(w base.World, installed bool) {
 	fmt.Fprint(w.Stdout, "\n\n")
 }
 
-// writeRecord notes how the push ended, for the commit checked out in the pushing worktree. When it cannot,
-// it says so and the push ends as it would have.
-func writeRecord(w base.World, kind record.PrepushKind) {
-	if err := record.PrepushAppend(w, w.Root, kind, ""); err != nil {
+// headCommit is the full id of the commit checked out in the pushing worktree.
+func headCommit(w base.World) (string, error) {
+	out := base.Git(base.GitWorld(w), w.Root, "rev-parse", "--verify", "-q", "HEAD")
+	if out.Err != nil {
+		return "", out.Err
+	}
+	id := base.TrimSpaceC(string(out.Stdout))
+	if out.Exit != 0 || id == "" {
+		return "", fmt.Errorf("no commit is checked out at %q", w.Root)
+	}
+	return id, nil
+}
+
+// writeRecord notes how the push ended, for the commit it judged. When it cannot, it says so and the push ends as
+// it would have.
+func writeRecord(w base.World, kind record.PrepushKind, judged func() (string, error)) {
+	id, err := judged()
+	if err == nil {
+		err = record.PrepushAppend(w, w.Root, kind, id)
+	}
+	if err != nil {
 		fmt.Fprintf(w.Stderr, "pre-push: refusal record not written (%s)\n", why(err))
 	}
 }

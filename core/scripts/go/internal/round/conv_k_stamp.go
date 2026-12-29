@@ -69,7 +69,7 @@ func convKHistoryRead(w base.World, root string) convKHistory {
 	h := convKHistory{State: convKStampOK}
 	tree := mergeGit(w, root, "rev-parse", "--is-inside-work-tree", "--is-shallow-repository")
 	said := base.FieldsAwk(string(tree.Stdout))
-	unread := convKHistory{State: convKStampUnread, Why: "git cannot read the history of " + convKVersionFile + " in " + root}
+	unread := convKHistory{State: convKStampUnread, Why: convKUnreadWhy(root)}
 	switch {
 	case tree.Err != nil, tree.Exit != 0 && convEraHasGit(w, root), tree.Exit == 0 && len(said) != 2:
 		return unread
@@ -91,11 +91,19 @@ func convKHistoryRead(w base.World, root string) convKHistory {
 	return h
 }
 
-// convKHistoryAt is the install history of the project at root, read once a run.
+func convKUnreadWhy(root string) string {
+	return "git cannot read the history of " + convKVersionFile + " in " + root
+}
+
+// convKHistoryAt is the install history of the project at root, read once a run. One that git could not read is not
+// kept: the next arm asks again.
 func (r *convRun) convKHistoryAt(root string) convKHistory {
 	h, read := r.k.histories[root]
 	if !read {
 		h = convKHistoryRead(r.w, root)
+		if h.State == convKStampUnread {
+			return h
+		}
 		if r.k.histories == nil {
 			r.k.histories = map[string]convKHistory{}
 		}
@@ -138,7 +146,7 @@ func (r *convRun) convKStamp(release string) (stamp, state string) {
 	case state == convKStampUnread:
 		why := "the project above " + r.passes[0].File + " cannot be looked for"
 		if r.k.unread == nil {
-			why = r.convKHistoryAt(r.convKProject()).Why
+			why = convKUnreadWhy(r.convKProject())
 		}
 		if r.k.fault == nil {
 			r.k.fault = r.convHFault("%s, so %s cannot be dated", why, release)
@@ -156,6 +164,9 @@ func (r *convRun) convKStamp(release string) (stamp, state string) {
 // reason word and the sentence that says why it does not.
 func (r *convRun) convKDate(release string) (stamp, word, why string) {
 	stamp, word = r.convKStamp(release)
+	if word == convKStampUnread {
+		return "", word, "" // convKStamp has set the gate's answer
+	}
 	if word != "" {
 		root := r.convKProject()
 		if why = r.convKHistoryAt(root).Why; why == "" || word == convWhyNoStamp && root != "" {

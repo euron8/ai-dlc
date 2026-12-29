@@ -128,7 +128,10 @@ func SyncIgnore(w base.World, args []string) base.Result {
 // syncIgnoreTracked names every pattern git still tracks a path under: an ignore rule does nothing to a
 // tracked file, and nothing here untracks one. Outside a git repository it says nothing.
 func syncIgnoreTracked(w base.World, patterns []string) base.Result {
-	if out := base.Git(w, w.Root, "rev-parse", "--git-dir"); out.Err != nil || out.Exit != 0 {
+	if out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "rev-parse", "--git-dir"}, Env: []string{"LC_ALL=C"}}); out.Err != nil || out.Exit != 0 {
+		if !record.NoRepository(w, w.Root, out) {
+			return base.Refuse(w, "%s: the block is in place, but git could not say whether a path under it is still tracked%s", SyncIgnoreVerb, base.GitSaid(out))
+		}
 		return base.Result{}
 	}
 	var still []string
