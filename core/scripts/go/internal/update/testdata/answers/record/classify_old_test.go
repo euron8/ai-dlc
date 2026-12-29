@@ -4,6 +4,10 @@
 //	mkdir <out>; echo '{"Replace":{"<module>/internal/update/classify_old_test.go":"<this file>"}}' > <overlay>
 //	KEPT_OUT=<out> go test -overlay <overlay> -count 1 -run 'TestClassify(.*AgainstTheShell|RetiredNames|RetiredTests)$' ./internal/update
 //
+// The three tests that lay the real layer contract were recorded again, with their own names in -run, on the tree that
+// took it to version 21. Every row, status and exit is the same. What moved is the digest in the question, the ids of the
+// test release's two commits, and the subject digest of each override that names such a commit as its base_sha.
+//
 // Every test writes <out>/<test>.tsv; those files are the answers. Go does not build a testdata directory.
 package update
 

@@ -93,7 +93,7 @@ push_candidate: false                  # true = generalizable; feeds the ai-dlc-
 fixtures: check-foo-bypass             # OPTIONAL, `kind: check` only — see below
 extends: '#Empirical gate validation'  # OPTIONAL — narrows drift to the named section(s), comma-separated; REQUIRED (exactly one) on kind: qualifier
 position: append                       # `kind: qualifier` ONLY — append | prepend
-conforms_to: 20                         # the contract version you migrated this entry to [LC-C1]
+conforms_to: 21                         # the contract version you migrated this entry to [LC-C1]
 ---
 
 <the additive rule / check / step body>
@@ -413,6 +413,14 @@ times on first contact gets disabled and then catches nothing.
   manifest, it carries at least one anchor to file under the declared types, and every type it
   names is a row in the rendered manifest. Declared against a type, a file or an anchor set that
   does not exist, the key reads as a registration and performs none.
+- **[LC-E23]** ERROR — every `CHECK_LOADED` anchor is claimed, by a row of the rendered manifest or by the gate
+  types its extension declares. **[LC-E17]** is reported for a check with no anchor, this one for an anchor that
+  nothing claims, as `manifest-orphan` by `scripts/ai-dlc/go/ai-dlc check gate-manifest`. The remedy goes by the file
+  the finding names. **An extension:** give the entry a `gate_types:` that names a row of the manifest; where a
+  `<!-- GATE_TYPES: ... -->` line follows the anchor, that line is read instead of it, so mend or remove the line.
+  **An override:** its `gate_types:` is not read. Name the id in a row of the override's `GATE_MANIFEST` table; with no
+  table there, move the check to an extension, or delete the check with its anchor. **Core's own gate file:** an override's table has
+  left that id out; put it back in the table.
 - **[LC-E21]** ERROR — a gate's row table, judged by `scripts/ai-dlc/go/ai-dlc gate check-table`, agrees with the rendered manifest and the
   enforcement map (a per-check `<!-- GATE_TYPES: ... -->` marker is read by the same resolve; a `non_catalog_units`
   map entry naming the gate type is a row of that gate though outside the rendered set, and one with no row is reported), reported as `GM3`.
@@ -574,8 +582,8 @@ times on first contact gets disabled and then catches nothing.
 - **[LC-C1]** ERROR — every entry, in `extensions/` and `overrides/` alike, declares
   `conforms_to: N` — the integer contract version you have migrated it to, between 1 and the
   `contract_version` at the top of `layer-contract.yaml`. **It is a receipt, not an exemption.**
-  Declaring a lower N does not switch any clause off: every clause is evaluated against the entry
-  in the same run whatever it says. What N buys is scope — core can then tell you which clauses
+  Declaring a lower N does not switch any clause off: every clause is judged by the check that
+  enforces it, whatever the entry says. What N buys is scope — core can then tell you which clauses
   postdate your last migration instead of you guessing. A new clause that would wedge you on
   first contact is core's problem to sequence, and core solves it by shipping the clause at WARN
   and promoting it to ERROR in a later release, in the open, once the migration has landed.
@@ -583,7 +591,8 @@ times on first contact gets disabled and then catches nothing.
   reported **once per run**, with the clause ids introduced after the lowest of them: that list
   is your migration worklist. One line rather than one per entry, because the release that bumps
   the version puts every entry behind at once and a wall of identical lines is a wall you scroll
-  past.
+  past. In one point this text stands in place of the contract's: LC-C2 says there that every clause is evaluated in
+  the same run, and each is judged by the check that enforces it, which is not always `check layer-entries`.
 
 ## Authoring routing (§7.1 — enforced)
 

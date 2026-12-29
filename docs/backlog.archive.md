@@ -59551,3 +59551,29 @@ Provenance: batch 286, cluster PULLASKS, by ai-dlc-4a; id allocated by lead ai-d
 **LANDED (v0.1498.0).** Batch 286. Items 1 to 10 are built and held by the tests named above and by those of the packages, item 8 up to what the skill has the session do itself.
 
 verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestRecommendedIsTaken|TestConflictMarksAreHeld)$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 2 ]
+## BL-1555 — the layer contract claims the findings `manifest-orphan` and `manifest-missing`
+
+**LANDED (v0.1500.0).** Batch 286, cluster MANIFESTCLAIM. From BL-1478 item 8 and BL-1539 item 4.
+
+Filed 2026-12-28. Owner: `core/skills/ai-dlc/layer-contract.yaml`, `core/scripts/go/internal/checks/manifest_check_decide.go`.
+
+`check gate-manifest` exits 1 on both findings, and the retro runs it, so nothing was unguarded. The contract named neither, so a project was told of a fault in its entry with no rule behind it. LC-E17 says that a check is claimed, and its code `GM1` is reported only for a check with no anchor.
+
+Goal, one done condition: each of the two codes has a clause that names the file that reports it, and a test is red when that file no longer does.
+
+Work list:
+
+1. BUILT. LC-O18 claims `manifest-missing`. Only an override causes it, with a table that names an id no anchor carries. LC-E23 claims `manifest-orphan`. BL-1539 gave an extension as its cause; an override causes it too, with an anchor of its own that no row names, or with a table that leaves out an id of core's. In the last case the finding names core's file. Both are ERROR, since the check refuses on them already.
+2. BUILT. `TestClauseCodesAreEmitted` passed over a clause whose enforcer is a Go file. It now wants the code handed on by that very file. I36 finds the word anywhere in the file, the constant's own line included.
+3. BUILT. The contract is at version 21, so each project entry at 20 is in the warning W6. The warning no longer says that its own run judged every clause it lists.
+4. BUILT. Three tests of package `update` hold the Go classifier to recorded answers of `layer-drift.sh`, over a release that has the real contract. They were recorded again with the program beside them. On main's tree it gives main's files byte for byte. On this one every row, status and exit is the same; what moved is the digest in the question, the ids of the test release's two commits, and the subject digest of each override that names such a commit as its `base_sha`. Any later change of the contract needs the same, and it needs the script.
+
+Measured on a project made by `scripts/install.sh`, with one extension and one override at `conforms_to: 20`: `check layer-entries` prints the one W6 line more and counts 1 warning, exit 0 as before; `check gate-manifest` prints the same and exits the same, on the sound project and with each of the two faults. The classifiers of the shell update engine print the same with the old contract and the new; `ai-dlc-update classify` has one row more, for the contract file.
+
+LC-C2 and the README text of LC-C1 say the same as that warning did. The README is corrected. The clause keeps its text, since a clause is never rewritten, and the README says at LC-C2 which point of it no longer stands.
+
+Step: n/a
+
+Provenance: batch 286, cluster MANIFESTCLAIM; id allocated by lead ai-dlc-manager.
+
+verify: manual

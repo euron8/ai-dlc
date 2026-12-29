@@ -153,6 +153,11 @@ status that stops `apply`); **WARN** reports and never blocks.
   `scripts/ai-dlc/go/ai-dlc-update apply readopt-stamp --theirs <theirs> <override> retire`,
   then file the override's rows upstream as a change to the intensity table of the SKILL.md
   stub that owns the rule (invariants I19, I131; `rule-bodies/rule-N.md` holds a copy).
+- **[LC-O18]** ERROR — every check id in the `GATE_MANIFEST` table an override carries has a `CHECK_LOADED` anchor
+  in core's gate file, in an override of that file or in an extension that hooks it. Your table replaces core's, so an
+  id with no anchor is a check that a gate requires and cannot load. `scripts/ai-dlc/go/ai-dlc check gate-manifest`
+  reports it as `manifest-missing`: add the check with its anchor, or take the id out of the table. An id of
+  core's that your table leaves out, and an anchor of your override's that no row names, are **[LC-E23]**.
 
 ## Authoring routing (§7.1 — enforced)
 
