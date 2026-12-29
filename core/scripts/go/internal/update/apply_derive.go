@@ -28,6 +28,7 @@ func applyDeriveRun(w base.World, r ClassifyRefs, in Incoming, joined ClassifyJo
 		return nil, nil, err
 	}
 	out := w.Run(in.Command(ask.Root, "ai-dlc-update", append(strings.Split(ClassifyDiffVerb, " "), applyDeriveWords(ask)...)...))
+	r.Proj.moved() // it runs the derivations of the project
 	said := applyDeriveSaid{Exit: out.Exit, Stdout: out.Stdout, Stderr: out.Stderr}
 	if out.Err != nil {
 		said.Failed = out.Err.Error()

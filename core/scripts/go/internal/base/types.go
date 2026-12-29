@@ -29,6 +29,7 @@ type World struct {
 	Lock   func(l LockSpec) (unlock func(), err error)
 	Env    func(name string) string
 	HasEnv func(name string) bool // the variable is there, be it empty; nil: ask EnvSet, which then goes by Env
+	Random func(b []byte) error   // fill b with random bytes; nil: the system's, which RandomBytes asks
 	Now    func() time.Time
 	Sleep  func(d time.Duration)
 	// AtExit adds a function the runner runs when the verb returns or panics, and when the process gets INT,

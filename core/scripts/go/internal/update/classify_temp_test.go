@@ -25,30 +25,33 @@ func TestClassifyTempRefused(t *testing.T) {
 	rules, rc, refs := classifyPair(t, classifyRuleTree(verbs, "exit 0\n"), classifyRuleTree(verbs, "exit 1\n"), classifyFiles{"docs/x.md": "x\n"})
 	rc.SetEnv("TMPDIR", tmp)
 	all := []byte("0123456789abcdef")
+	known := func(b []byte) error {
+		if len(b) != len(all) {
+			return fmt.Errorf("%d bytes asked for", len(b))
+		}
+		copy(b, all)
+		return nil
+	}
 	name := fmt.Sprintf("ai-dlc-classify.%d.%s", p.w.Pid, hex)
 	for _, c := range []struct {
 		name  string
-		out   base.Out
+		fill  func(b []byte) error
 		taken bool
 		said  string // empty: it goes on
 	}{
-		{"all of it is read", base.Out{Stdout: all}, false, ""},
-		{"a byte is missing", base.Out{Stdout: all[1:]}, false, "head read 15 of 16 bytes from /dev/urandom, exit 0"},
-		{"head fails", base.Out{Stdout: all, Stderr: []byte("not permitted\n"), Exit: 1}, false, "head read 16 of 16 bytes from /dev/urandom, exit 1: not permitted"},
-		{"head cannot be started", base.Out{Stdout: all, Err: errors.New("no head")}, false, "no head"},
-		{"the name is taken", base.Out{Stdout: all}, true, name + " could not be made, exit 1: mkdir: "},
+		{"all of it is read", known, false, ""},
+		{"there are no random bytes", func(b []byte) error { copy(b, all); return errors.New("not permitted") }, false, "no random name could be made: not permitted"},
+		{"the name is taken", known, true, name + " could not be made, exit 1: mkdir: "},
 	} {
 		if c.taken {
 			put(t, tmp, name+"/theirs", "x")
 		}
 		added := 0
 		var exits []func(base.World)              // what the end of the program calls
-		stands := func(w base.World) base.World { // its head answers as the row says
+		stands := func(w base.World) base.World { // its random bytes are the row's
 			run := w.Run
+			w.Random = c.fill
 			w.Run = func(k base.Cmd) base.Out {
-				if k.Argv[0] == "head" {
-					return c.out
-				}
 				if strings.Contains(strings.Join(k.Argv, " "), "worktree add") {
 					added++
 				}

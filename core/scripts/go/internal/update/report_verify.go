@@ -21,12 +21,12 @@ func ReportVerify(w base.World, r ReportRefs, o ReportVerifyOptions) (ReportVerd
 	if err != nil {
 		return reportStopped(r, ReportUnreadable, fmt.Errorf("the report %s cannot be read: %w", base.ShownName(o.Report), err))
 	}
-	p, err := ProjOpen(w, w.Root)
+	p, err := projShared(w, r.proj, w.Root)
 	if err != nil {
 		return ReportVerdict{}, err
 	}
 	d := distShared(w, r.rel, r.Dist)
-	r.rel = d
+	r.rel, r.proj = d, p
 	var now ReportRecord
 	if now.BaseCommit, err = d.Commit(r.Base); err != nil {
 		return ReportVerdict{}, err

@@ -243,7 +243,7 @@ func (d *pullDelivery) decide() error {
 		var refs ClassifyRefs
 		var register []classifyLayerRecord
 		if register, err = classifyLayerRegister(string(text)); err == nil {
-			refs, err = classifyOpen(d.W, d.pair.rel, d.pair.dist, d.pair.from, d.pair.theirs, d.pair.root)
+			refs, err = classifyOpen(d.W, d.pair.rel, d.Proj, d.pair.dist, d.pair.from, d.pair.theirs, d.pair.root)
 		}
 		if err == nil {
 			open := d.calls.Adjudicable(d.W, refs)

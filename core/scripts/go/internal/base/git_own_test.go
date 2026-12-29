@@ -102,3 +102,30 @@ func TestOwnGitDir(t *testing.T) {
 		}
 	}
 }
+
+// Where GIT_DIR is not in the environment, git is asked once. One that is there is always judged: an empty one is refused.
+func TestOwnGitDirAsksOnceWithoutGitDir(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t, basetest.Installed())
+	run, asked := w.Run, 0
+	w.Run = func(cmd base.Cmd) base.Out {
+		asked++
+		return run(cmd)
+	}
+	for _, r := range []struct {
+		name string
+		w    base.World
+		dir  string
+		want int
+	}{
+		{"not there", w, w.Root + "/.git", 1},
+		{"the project's own", basetest.Inherit(w, "GIT_DIR", w.Root+"/.git"), w.Root + "/.git", 2},
+		{"empty", basetest.Inherit(w, "GIT_DIR", ""), "", 2},
+	} {
+		asked = 0
+		dir, err := base.OwnGitDir(r.w, w.Root)
+		if dir != r.dir || (err == nil) != (r.dir != "") || asked != r.want {
+			t.Errorf("GIT_DIR %s: %q %v, asked %d times, want %d", r.name, dir, err, asked, r.want)
+		}
+	}
+}

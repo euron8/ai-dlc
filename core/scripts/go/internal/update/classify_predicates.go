@@ -100,6 +100,7 @@ func classifyPrepare(w base.World, r ClassifyRefs, tmp *classifyTemp, name, ref 
 // ClassifyPredicates runs both releases' rules on the project's records and compares the verdicts. A rule that
 // cannot be asked on both sides is a row that says so, never a refusal.
 func ClassifyPredicates(w base.World, r ClassifyRefs) ClassifyAnswer[ClassifyPredicate] {
+	defer r.Proj.moved() // it runs programs of both releases in the project
 	l := classifyLook(r, classifyPredicates)
 	if len(l.refusals) > 0 {
 		return ClassifyAnswer[ClassifyPredicate]{Refusals: l.refusals}

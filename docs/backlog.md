@@ -5649,3 +5649,49 @@ Provenance: batch 286, cluster STEPREC; id allocated by lead ai-dlc-manager.
 **PARTIAL (v0.1521.0).** Batch 286, cluster RUNBOOK. Item 3 is built, and item 4 also covers the sprint that BL-1265 names; items 4 to 6 are open.
 
 verify: manual
+
+## BL-1585 — one push starts about 190,000 programs and fills the box
+
+**DEFECT (efficiency).** One run of the Go tests in the push gate starts 191,174 programs, 171,904 of them git, and the box has no processor time left while it runs. The operator asked on 2026-12-29: "I would prefer we don't saturate the box. I think we should explore a better way where some of those tests could be combined so they don't need to create so many git clones/object/calls?" The operator then chose the order of the work: "i want 2 first and based on results consider 1", where 2 is items 1 to 4 below and 1 is item 5.
+
+Baseline: no graph pipeline step; this is the distribution's own push gate. Main 4975faeb2, each package counted alone under a counting build: 191,174 starts, 13,946 repositories written, 2,442 processor seconds, 811 s summed over the packages. In the gate of 0.1519.0 the same 23 packages summed to 3,416 s, the longest 318 s.
+
+Expected movement: fewer starts and fewer processor seconds of git for one run of the module. What that does to the time of a push shows only in a gate. No target number.
+
+Work list:
+
+1. BUILT. The steps of an update share one opening of the project, which keeps where the git directory is until a command starts that may run a hook or is not known to only read. The end of a step asks anew.
+2. BUILT. An override's stored versions are read from git once for each opening of the project.
+3. BUILT. Random names are made in Go, not by starting `head`.
+4. `base.OwnGitDir` asks its second question only when `GIT_DIR` is set (BUILT). The programs outside package update ask once for each command where the repository is (OPEN, ai-dlc-a1).
+5. OPEN, waits for the operator, who decides it on the results of items 1 to 4. A cap on the packages that the push hook tests at once (`-p`). It is a hook edit. It removes no work; its cost in push time is not known.
+6. OPEN. The temporary directory of a comparison is made in Go, not by starting `mkdir`: about 2,500 starts. It is a command on purpose, so that a signal cannot leave the directory behind.
+7. OPEN. Reads by full id once for each command in release, shard and record: up to 1,500 starts.
+8. OPEN. Release tests copy a prepared repository: about 1,400 starts.
+9. OPEN. The path check asks whether a directory may be read without opening it: up to 41 processor seconds in five packages, in `internal/base/world_names_darwin.go`. The open is what makes an unreadable directory report its error.
+10. BUILT. `docs/go-unit-standards.md` 3.6 says when an answer from git may be handed on and what ends it, and 5.10 how much a test shares. The operator agreed to both on 2026-12-29, with the reason of a test in the call of its helper and not on each test function: "I'll take the recommendation". A check fails on a package variable of a test that holds a `World`.
+11. Code that stands and breaks 3.6 is found and changed. In package update two kept failures are gone: the question whose commit an override names, and a release that could not be laid down for a receipt (BUILT). A search of the other packages by session ai-dlc-fd names 18 places, `internal/round/conv_k_stamp.go` the first; it found no failure in a project (OPEN).
+12. OPEN. Every test of the module is brought to 5.10, package by package, with a reader who is not the author. It brings the helper that takes the word for degrees 4 and 5, and switches on at its end the check that no other call makes a repository with git.
+13. OPEN. `internal/shard/part_diff_golden_test.go` hands `GIT_DIR` to a command past the list of names the command drops, so it records the answer "names no commit" where the program itself should say "GIT_DIR names". By reading, not run. A changed answer needs its row in `partDiffRuled`.
+
+Items 6 to 9 are built against 3.6.
+
+Decision rule: "A step with no measured value goes" (`.claude/rules/operator-rulings.md`) applies to items 6 to 9. Item 5 is the operator's to decide.
+
+Done when items 1 to 13 are each built, or dropped by the operator, and the starts of one run are counted again.
+
+Limits:
+
+- The starts are counted by a build of the tests that writes each one down, one package at a time. A program that a test starts without the settings of that build is not counted; three tests of `internal/jointest` do that.
+- An update asks for its git directory more than once: a step cannot know what a hook or a receipt did.
+- A step of an update holds the directory of its own records as text from its start. When a hook moves the git directory, the next write there fails and the step ends with an error, as before.
+
+Step: n/a
+
+Provenance: batch 286, cluster GATELOAD (ai-dlc-78); id allocated by lead ai-dlc-manager.
+
+Counted after items 1 to 3, the first half of item 4 and the update half of item 11, on the commit that brings them, with the same build and one package at a time, over the 15 packages that held 189,266 of the 191,174 starts: 180,646 starts, before 189,266; 165,177 of them git, before 170,666. The five update packages: 105,384 starts, before 111,460. Repositories written: 12,807, before 12,785; nothing in these items lowers them. The new tests are in the later figures. The other packages were not counted again. No saving of processor time is shown: the 15 packages read 3,277 processor seconds, before 2,283. One git call cost 9.6 ms, before 6.6, and it cost more in each of the 15 packages, the most in `gate`, `hooks` and `derive`, outside package update. No item changes what one git call costs, so the box was slower in the second count and the two readings of time do not compare. The gate of this release gives its load and its time.
+
+**PARTIAL (v0.1522.0).** Batch 286, cluster GATELOAD. Items 1, 2, 3 and 10 are built, the first half of item 4, and item 11 in package update; the rest is open.
+
+verify: manual

@@ -22,16 +22,12 @@ func applyReadoptVerb(w base.World, args []string) base.Result {
 	if refused != "" {
 		return refuse(refused)
 	}
-	r, err := applyReadoptOpen(w, a)
+	r, p, err := applyReadoptOpen(w, a)
 	if err != nil {
 		return refuse(err)
 	}
 	var diffs []string
 	if len(r.Unresolved) == 0 {
-		p, err := applyProj(w)
-		if err != nil {
-			return refuse(err)
-		}
 		for i := range r.Shadow.Anchors {
 			d, err := applyDiff(p, r.AtBase[i], r.AtTheirs[i])
 			if err != nil {

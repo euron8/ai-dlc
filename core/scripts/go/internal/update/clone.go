@@ -16,6 +16,7 @@ type CloneSpec struct {
 	Project, Upstream string
 	Theirs            string
 	Refs              []string
+	proj              Proj // the opening of Project that the command has already, if it has one
 }
 
 // CloneRelease is the private bare clone and what was asked of it, every ref as its full commit id. Ask the clone by
@@ -129,8 +130,8 @@ func cloneStarted(w base.World) (base.World, func(error) error) {
 }
 
 // cloneAt finds where the project keeps its clone.
-func cloneAt(w base.World, project string) (*cloneRepo, error) {
-	p, err := ProjOpen(w, project)
+func cloneAt(w base.World, had Proj, project string) (*cloneRepo, error) {
+	p, err := projShared(w, had, project)
 	if err != nil {
 		return nil, &CloneStop{"the project " + base.ShownName(project) + " is no directory that can be read: " + err.Error(), "name the project's root"}
 	}
@@ -365,7 +366,7 @@ func CloneFetch(w base.World, s CloneSpec) (rel CloneRelease, err error) {
 	if s.Upstream == "" || strings.HasPrefix(s.Upstream, "-") || strings.ContainsAny(s.Upstream, "\n\x00") {
 		return CloneRelease{}, &CloneStop{"the stamp's upstream names no repository", "say which address or directory the release is cloned from"}
 	}
-	c, err := cloneAt(w, s.Project)
+	c, err := cloneAt(w, s.proj, s.Project)
 	if err != nil {
 		return CloneRelease{}, err
 	}
@@ -427,13 +428,18 @@ func (c *cloneRepo) release(s CloneSpec) (CloneRelease, error) {
 // CloneFind is the project's private clone as it stands: nothing is fetched and nothing is made. Not
 // present: the project has none yet.
 func CloneFind(w base.World, project string) (dir string, present bool, err error) {
+	return cloneFind(w, Proj{}, project)
+}
+
+// cloneFind is CloneFind for a command that may have the project open already.
+func cloneFind(w base.World, had Proj, project string) (dir string, present bool, err error) {
 	w, end := cloneStarted(w)
 	defer func() {
 		if err = end(err); err != nil {
 			dir, present = "", false
 		}
 	}()
-	c, err := cloneAt(w, project)
+	c, err := cloneAt(w, had, project)
 	if err != nil {
 		return "", false, err
 	}

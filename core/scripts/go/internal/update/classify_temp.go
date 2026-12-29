@@ -3,7 +3,6 @@ package update
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -39,11 +38,11 @@ func classifyTempNew(w base.World) (*classifyTemp, error) {
 	// Two containers can share this directory and give two processes one number. The random part makes the name this run's alone; the
 	// number is there for a later run, which looks whether the process still runs.
 	const size = 16
-	out := w.Run(base.Cmd{Argv: []string{"head", "-c", strconv.Itoa(size), "/dev/urandom"}})
-	if out.Err != nil || out.Exit != 0 || len(out.Stdout) != size {
-		return nil, fmt.Errorf("no random name could be made: head read %d of %d bytes from /dev/urandom%s", len(out.Stdout), size, classifyTempSaid(out))
+	random, err := w.RandomBytes(size)
+	if err != nil {
+		return nil, fmt.Errorf("no random name could be made: %w", err)
 	}
-	t := &classifyTemp{fsys: w.FS, dir: fmt.Sprintf("%s/ai-dlc-classify.%d.%x", strings.TrimRight(tmp, "/"), w.Pid, out.Stdout)}
+	t := &classifyTemp{fsys: w.FS, dir: fmt.Sprintf("%s/ai-dlc-classify.%d.%x", strings.TrimRight(tmp, "/"), w.Pid, random)}
 	if w.AtExit != nil {
 		w.AtExit(func(base.World) { t.end() })
 		w.Sleep(0) // does not return when a signal came before the function was added

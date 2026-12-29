@@ -117,7 +117,7 @@ func TestReportVerbsRefuse(t *testing.T) {
 	at, err := base.PhysicalPath(w.FS, w.Cwd, w.Root)
 	must(t, err)
 	lead, r, refused := reportArgs(w, []string{"r.md", "--dist", w.Root, "a", "b"}, 1)
-	if refused != "" || len(lead) != 1 || lead[0] != "r.md" || r != (ReportRefs{Dist: at, Base: "a", Theirs: "b"}) {
+	if refused != "" || len(lead) != 1 || lead[0] != "r.md" || r.Dist != at || r.Base != "a" || r.Theirs != "b" {
 		t.Errorf("%v %+v %q", lead, r, refused)
 	}
 }

@@ -37,8 +37,15 @@ type closeFx struct {
 	judged           int // how often the evidence rule was asked
 }
 
+// closeKept is a project closeWorld has made: where it is kept, and its run and commit.
+type closeKept struct {
+	root string
+	run  record.GateRun
+	sha  string
+}
+
 // closeMade is each project closeWorld has made, by its gate and layout.
-var closeMade = map[string]closeFx{}
+var closeMade = map[string]closeKept{}
 
 func closeWorld(t *testing.T, gate string, opts ...basetest.Option) *closeFx {
 	t.Helper()
@@ -50,7 +57,7 @@ func closeWorld(t *testing.T, gate string, opts ...basetest.Option) *closeFx {
 	f.units()
 	key := fmt.Sprintf("%s %d", gate, w.Layout)
 	if made, ok := closeMade[key]; ok {
-		copyTree(t, made.w.Root, w.Root)
+		copyTree(t, made.root, w.Root)
 		f.run, f.sha = cloneRun(made.run), made.sha
 		return f
 	}
@@ -102,9 +109,7 @@ func closeWorld(t *testing.T, gate string, opts ...basetest.Option) *closeFx {
 		t.Fatal(err)
 	}
 	f.verdict(nil)
-	made := closeFx{run: cloneRun(f.run), sha: f.sha}
-	made.w.Root = keepTree(t, w.Root)
-	closeMade[key] = made
+	closeMade[key] = closeKept{root: keepTree(t, w.Root), run: cloneRun(f.run), sha: f.sha}
 	return f
 }
 

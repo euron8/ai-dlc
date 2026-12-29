@@ -58,7 +58,7 @@ func pullCommits(w base.World, from, theirs string) (pair pullPair, word string,
 	if err != nil {
 		return pair, "consumer-git-dir", err
 	}
-	dir, present, err := CloneFind(w, p.Root())
+	dir, present, err := cloneFind(w, p, p.Root())
 	if err == nil && !present {
 		err = errors.New("the project keeps no release clone yet: run " + applyRun(PullResolveVerb))
 	}

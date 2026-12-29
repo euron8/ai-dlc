@@ -191,7 +191,7 @@ func (a *applyPull) remove(s applyStep) ([]ApplyRow, error) {
 		return nil, err
 	}
 	a.rep.Wrote = true
-	out := applyGit(a.w, "--literal-pathspecs", "rm", "-q", "--", s.Project)
+	out := a.refs.Proj.Git(nil, "--no-optional-locks", "--literal-pathspecs", "rm", "-q", "--", s.Project)
 	if out.Err != nil {
 		return nil, fmt.Errorf("git rm did not run: %w", out.Err)
 	}

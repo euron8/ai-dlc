@@ -45,7 +45,7 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 		}
 		return pullRefuse(w, "finish-side-unnamed", 1, pullUnnamed(taken.Open, applyRun(PullFinishVerb, append(flags, pair.from, pair.theirs)...)))
 	}
-	rep, err := ApplyFinish(w, ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, Carried: carried, Reported: true})
+	rep, err := ApplyFinish(w, ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, Carried: carried, Reported: true, proj: pair.proj})
 	out, keptErr := pullRowsKeep(r, "finish.out", rep.Rows)
 	if err = errors.Join(err, keptErr); err != nil {
 		if rep.Wrote {

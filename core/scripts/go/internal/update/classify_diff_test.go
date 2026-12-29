@@ -484,10 +484,10 @@ func (s classifySame) run(t *testing.T) {
 	w.Root, w.Cwd, w.Pid = s.Root, s.Root, 7
 	c.SetEnv("TMPDIR", s.Tmp)
 	real := base.OSRunEnv(s.Root, basetest.CleanEnv)
+	if s.Drawn {
+		w.Random = func(b []byte) error { copy(b, "0123456789abcdef"); return nil }
+	}
 	w.Run = func(k base.Cmd) base.Out {
-		if s.Drawn && k.Argv[0] == "head" {
-			return base.Out{Stdout: []byte("0123456789abcdef")}
-		}
 		out := real(k)
 		if i := slices.Index(k.Argv, "add"); s.Second || i < 1 || k.Argv[i-1] != "worktree" {
 			return out

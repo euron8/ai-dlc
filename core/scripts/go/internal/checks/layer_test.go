@@ -483,13 +483,7 @@ func TestLayerEntriesGit(t *testing.T) {
 
 	// An inherited GIT_DIR names another repository: neither is judged, whichever of the two is wrong.
 	for _, c := range []struct{ judged, named base.World }{{sound, wrong}, {wrong, sound}} {
-		w, run := c.judged, c.judged.Run
-		w.Run = func(g base.Cmd) base.Out {
-			if !slices.Contains(g.Unset, "GIT_DIR") {
-				g.Env = append(g.Env, "GIT_DIR="+c.named.Root+"/.git")
-			}
-			return run(g)
-		}
+		w := basetest.Inherit(c.judged, "GIT_DIR", c.named.Root+"/.git")
 		if r := base.Call(w, LayerVerb); r.Exit != 2 || !strings.Contains(string(r.Printed)+string(r.PrintedErr), "GIT_DIR names "+c.named.Root) {
 			t.Errorf("under another repository's GIT_DIR: exit %d %s%s", r.Exit, r.Printed, r.PrintedErr)
 		}

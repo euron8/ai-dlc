@@ -39,7 +39,7 @@ func IgnoreCheck(w base.World, args []string) base.Result {
 		fmt.Fprintf(w.Stdout, "%s: SKIPPED: %s is not in a git work tree\n", IgnoreCheckVerb, base.ShownName(w.Root))
 		return base.Result{Values: map[string]string{"outcome": ignoreSkipped}}
 	}
-	if _, err := applyProj(w); err != nil {
+	if _, err := applyProj(w, Proj{}); err != nil {
 		return stop(err)
 	}
 	contract, _ := base.MapToInstalled("core/skills/ai-dlc/layer-contract.yaml")

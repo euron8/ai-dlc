@@ -42,7 +42,7 @@ func pullResolve(w base.World, args []string, declared pullDeclared) base.Result
 		return base.Result{Exit: 1, Values: map[string]string{"outcome": "asked"}}
 	}
 	rel, err := CloneFetch(w, CloneSpec{Project: p.Root(), Upstream: stamp.Upstream.Value, Theirs: ref,
-		Refs: []string{stamp.Commit.Value, stamp.SkillCommit.Value}})
+		Refs: []string{stamp.Commit.Value, stamp.SkillCommit.Value}, proj: p})
 	if err != nil {
 		return pullRefuse(w, "resolve dist-clone", 2, err)
 	}
@@ -141,7 +141,7 @@ func pullRangeOpen(w base.World, p Proj, d *Dist, stamp Stamp, from, theirs stri
 		}
 	}
 
-	refs, err := classifyOpen(w, d, d.Dir(), from, theirs, p.Root())
+	refs, err := classifyOpen(w, d, p, d.Dir(), from, theirs, p.Root())
 	if err != nil {
 		return "", err
 	}

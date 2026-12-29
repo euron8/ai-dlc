@@ -217,11 +217,9 @@ func TestStubAuditRefusesCallersGit(t *testing.T) {
 	stubPut(t, w, "src/bad.py", "# TODO\n")
 	stubCommit(t, w)
 	other, _ := basetest.World(t)
-	env := func() []string {
-		return append(basetest.CleanEnv(), "GIT_DIR="+other.Root+"/.git", "GIT_WORK_TREE="+other.Root,
-			"GIT_INDEX_FILE="+other.Root+"/index", "GIT_COMMON_DIR="+other.Root+"/.git")
+	for name, value := range map[string]string{"GIT_DIR": "/.git", "GIT_WORK_TREE": "", "GIT_INDEX_FILE": "/index", "GIT_COMMON_DIR": "/.git"} {
+		w = basetest.Inherit(w, name, other.Root+value)
 	}
-	w.Run = base.OSRunExits(w.Cwd, env, base.NewExits())
 	if out := w.Run(base.Cmd{Dir: w.Root, Argv: []string{"git", "cat-file", "-e", from}}); out.Exit == 0 {
 		t.Fatal("the environment does not hide the root's repository, so this test shows nothing")
 	}

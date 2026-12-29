@@ -30,11 +30,13 @@ func ovrBlob(p Proj, id string) ([]byte, error) {
 	if !distIsID(id) {
 		return nil, fmt.Errorf("%q names no version of an override", id)
 	}
-	out := p.Git(nil, "cat-file", "blob", id)
-	if out.Err != nil || out.Exit != 0 {
-		return nil, fmt.Errorf("a version of an override could not be read%s", distSaid(out))
-	}
-	return out.Stdout, nil
+	return p.blobs.blob(id, func() ([]byte, error) {
+		out := p.Git(nil, "cat-file", "blob", id)
+		if out.Err != nil || out.Exit != 0 {
+			return nil, fmt.Errorf("a version of an override could not be read%s", distSaid(out))
+		}
+		return out.Stdout, nil
+	})
 }
 
 // OvrBefore stores the override's content ahead of a write and returns its blob.
@@ -199,7 +201,8 @@ func OvrUnstamped(p Proj, now, ours, resolved string) (bool, error) {
 }
 
 // OvrRecord writes the row of a write that has been made. Before is what OvrBefore returned ahead of it. A version
-// that can no longer be read makes the row unsure; anything else that fails is an error, the record unchanged.
+// of the prior row that is gone makes the new row unsure; anything else that fails, a before that is gone too, is an error, the record
+// unchanged.
 func OvrRecord(p Proj, kind OvrKind, override, before string) error {
 	if kind < OvrMerge || kind > OvrRetire {
 		return fmt.Errorf("%d is no kind of write", kind)
@@ -221,6 +224,12 @@ func OvrRecord(p Proj, kind OvrKind, override, before string) error {
 	head, err := ovrHead(p, rel)
 	if err != nil {
 		return err
+	}
+	// The row may name it as the operator's side, and this opening may have read it before it went.
+	if there, err := pullBlobsThere(p, before); err != nil {
+		return err
+	} else if !there {
+		return errors.New("a version of an override could not be read: the one ahead of the write is gone")
 	}
 	committed, err := ovrCommitted(p, rel, before)
 	if err != nil {
@@ -245,9 +254,12 @@ func OvrRecord(p Proj, kind OvrKind, override, before string) error {
 	}
 	f.staged = entry != head && entry != committed && entry != "-"
 	if q := f.prior; q != nil && !f.untouched {
-		// A side that is not known, or a version that is gone, is an error here and leaves the change in doubt.
-		if without, conflict, err := OvrMerge3(p, before, q.Resolved, q.Ours); err == nil {
-			f.without, f.conflict = without, conflict
+		// A side that is not known, or a version that is gone, leaves the change in doubt. Git is asked whether they are there: a
+		// version that this opening has read may be gone since, and the row would name it.
+		if there, err := pullBlobsThere(p, q.Resolved, q.Ours); err == nil && there {
+			if without, conflict, err := OvrMerge3(p, before, q.Resolved, q.Ours); err == nil {
+				f.without, f.conflict = without, conflict
+			}
 		}
 		if f.without != "" {
 			form, err := ovrCommitted(p, rel, f.without)

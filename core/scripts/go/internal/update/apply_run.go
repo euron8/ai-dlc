@@ -246,6 +246,7 @@ func (a *applyPull) ignored(made []applyScaffold) error {
 func (a *applyPull) after(in Incoming) error {
 	out := a.w.Run(in.Command(a.refs.Proj.Root(), "ai-dlc-update", append(strings.Split(ApplyAfterVerb, " "),
 		"--dist", a.refs.Dist.Dir(), "--base", a.refs.Base, "--theirs", a.refs.Theirs)...))
+	a.refs.Proj.moved()
 	if out.Err != nil {
 		return fmt.Errorf("the incoming release's %s did not run: %w", ApplyAfterVerb, out.Err)
 	}

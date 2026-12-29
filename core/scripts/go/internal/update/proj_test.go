@@ -10,6 +10,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/record"
 )
 
 func openProj(t *testing.T, opts ...basetest.Option) (base.World, Proj) {
@@ -314,5 +315,161 @@ func TestProjFindsItsGitDirectoryOnce(t *testing.T) {
 	value = w.Root + "/.git"
 	if at, err := p.OwnGit(); err != nil || at != w.Root+"/.git" {
 		t.Errorf("a right one after a wrong one: %q %v", at, err)
+	}
+}
+
+// An opening handed on keeps what it found: the git directory and the blobs read by id. One of another project, or none, keeps
+// nothing, and a blob that was not there is looked for again.
+func TestProjSharedKeepsWhatWasFound(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t, basetest.Installed())
+	other, _ := basetest.World(t, basetest.Installed())
+	var asked []string
+	run := w.Run
+	w.Run = func(c base.Cmd) base.Out {
+		asked = append(asked, strings.Join(c.Argv[1:], " "))
+		return run(c)
+	}
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	_, err = p.OwnGit()
+	must(t, err)
+	const absent = "257cc5642cb1a054f08cc83f2d943e56fd3ebe99" // the blob "foo\n"
+	if _, err := ovrBlob(p, absent); err == nil {
+		t.Error("a blob nobody stored was read")
+	}
+	id, err := ovrStore(p, []byte("foo\n"))
+	must(t, err)
+	for _, x := range []struct {
+		name string
+		had  Proj
+		root string
+		dir  string
+		asks int
+	}{
+		{"the same project", p, w.Root, w.Root + "/.git", 1}, // the blob, for the first time
+		{"the same project again", p, w.Root, w.Root + "/.git", 0},
+		{"by another name", p, w.Root + "/.", w.Root + "/.git", 0},
+		{"no opening", Proj{}, w.Root, w.Root + "/.git", 2},
+		{"another project", p, other.Root, other.Root + "/.git", 1},
+	} {
+		asked = nil
+		q, err := projShared(w, x.had, x.root)
+		must(t, err)
+		if at, err := q.OwnGit(); err != nil || at != x.dir {
+			t.Errorf("%s: %q %v", x.name, at, err)
+		}
+		if x.root != other.Root {
+			if data, err := ovrBlob(q, id); err != nil || string(data) != "foo\n" {
+				t.Errorf("%s: %q %v", x.name, data, err)
+			}
+		}
+		if len(asked) != x.asks {
+			t.Errorf("%s: git was asked %d times, want %d: %q", x.name, len(asked), x.asks, asked)
+		}
+	}
+}
+
+// Where the git directory is holds until something runs that may have moved it. A command that is not known ends it.
+func TestProjForgetsWhereItIs(t *testing.T) {
+	basetest.Beside(t)
+	w, _ := basetest.World(t, basetest.Installed())
+	run, asks := w.Run, 0
+	w.Run = func(c base.Cmd) base.Out {
+		if slices.Contains(c.Argv, "--absolute-git-dir") {
+			asks++
+			return run(c)
+		}
+		return base.Out{} // what is asked here is only whether it ends the answer
+	}
+	p, err := ProjOpen(w, w.Root)
+	must(t, err)
+	q, err := projShared(w, p, w.Root)
+	must(t, err)
+	for line, ends := range map[string]bool{
+		"git rev-parse HEAD": false, "git hash-object -w --stdin": false, "git --no-optional-locks -c a.b=c ls-files -z": false, "git -C sub cat-file blob x": false, "bash -n -c x": false,
+		"git checkout -q -b x": true, "git status": true, "git --no-pager diff --quiet": true, "git hash-object --stdin --path=a": true, "git --literal-pathspecs commit -q": true, "git -c status push": true, "git worktree list": true,
+		"git hook run pre-push": true, "git": true, "git --version": true, "git --git-dir status push": true, "git no-such": true, "bash -c x": true, ".git/hooks/pre-push": true,
+	} {
+		_, err := p.GitDir()
+		must(t, err)
+		q.Run(base.Cmd{Argv: strings.Fields(line)}) // by another holder of the same opening
+		asks = 0
+		if at, err := p.GitDir(); err != nil || at != w.Root+"/.git" || (asks == 1) != ends {
+			t.Errorf("after %q: %q %v, asked %d times, want again: %v", line, at, err, asks, ends)
+		}
+	}
+}
+
+// A question that failed is asked again by the next one who needs it.
+func TestFailuresAreAskedAgain(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	run, fails := k.w.Run, 0
+	w := k.w
+	w.Run = func(c base.Cmd) base.Out {
+		if fails > 0 && c.Dir == k.w.Root && slices.Contains(c.Argv, "--verify") {
+			fails--
+			return base.Out{Exit: 3}
+		}
+		return run(c)
+	}
+	proj, err := ProjOpen(w, w.Root)
+	must(t, err)
+	k.at(k.from, k.b)
+	k.commit()
+	l := classifyLayerOpen(ClassifyRefs{Dist: k.r.Dist, Proj: proj, Base: k.b, Theirs: k.th}, "x")
+	own := strings.TrimSpace(git(t, k.w, k.w.Root, "rev-parse", "HEAD"))
+	fails = 1
+	if b, ok := l.commit(own); !ok || b.Project || b.Unasked == "" {
+		t.Errorf("a git that failed: %+v %v", b, ok)
+	}
+	if b, ok := l.commit(own); !ok || !b.Project || b.Unasked != "" || l.in.Bases[own] != b {
+		t.Errorf("asked again: %+v %v, kept %+v", b, ok, l.in.Bases[own])
+	}
+}
+
+// A program of a release that an update starts in the project may run what the project recorded: it ends what GitDir found.
+func TestProgramsOfAReleaseEndWhereItIs(t *testing.T) {
+	basetest.Beside(t)
+	k := newNewerKit(t)
+	must(t, os.MkdirAll(filepath.Join(k.w.Root, record.OutputName), 0o755))
+	run, w, asks := k.w.Run, k.w, 0
+	started := false
+	w.Run = func(c base.Cmd) base.Out {
+		if slices.Contains(c.Argv, "--absolute-git-dir") {
+			asks++
+		}
+		if c.Argv[0] == "stand-in" {
+			started = true
+			return base.Out{}
+		}
+		return run(c)
+	}
+	proj, err := ProjOpen(w, w.Root)
+	must(t, err)
+	refs := ClassifyRefs{Dist: k.r.Dist, Proj: proj, Base: k.b, Theirs: k.th}
+	in := Incoming{Launch: "stand-in", Dir: t.TempDir()}
+	for _, x := range []struct {
+		name   string
+		starts bool
+		do     func()
+	}{
+		{"the derivations", true, func() { _, _, _ = applyDeriveRun(w, refs, in, ClassifyJoined{}, false) }},
+		{"the judgement after an apply", true, func() { _ = (&applyPull{w: w, refs: refs}).after(in) }},
+		{"the hook check", false, func() { reportHookCheck(w, refs) }},
+		{"the rules of both releases", false, func() { ClassifyPredicates(w, refs) }},
+	} {
+		_, err := proj.GitDir()
+		must(t, err)
+		started = false
+		x.do()
+		if x.starts && !started {
+			t.Errorf("%s: nothing was started", x.name)
+		}
+		asks = 0
+		if at, err := proj.GitDir(); err != nil || at != w.Root+"/.git" || asks != 1 {
+			t.Errorf("after %s: %q %v, asked %d times, want once", x.name, at, err, asks)
+		}
 	}
 }

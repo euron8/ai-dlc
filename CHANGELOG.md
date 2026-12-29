@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1522.0] - 2026-12-29
+
+### An update asks git less often, and tests have rules for sharing repositories (BL-1585)
+
+- The steps of an update (`ai-dlc-update`) started git over and over for the same facts: where the project's git directory is, and the stored versions of an override. They now ask once and hand the answer on. They ask again after every command that may run a hook of the project, after a receipt of the ledger and at the end of the step. What an update does and prints stays the same, but for the next line.
+- When git fails once in an update, at the question which history an override's `base_sha` belongs to or while the release is laid down for a receipt, the next override or receipt asks again. Before, the first failure stood for all of them.
+- The other programs skip a second question to git about the git directory when `GIT_DIR` is not set. Random names no longer start `head`.
+- For work on AI/DLC itself: `docs/go-unit-standards.md` 3.6 says how long an answer from git may be kept, and 5.10 how much a test shares with others. A check fails on a test that keeps a `World` in a package variable.
+
 ## [0.1521.0] - 2026-12-29
 
 ### The analysis of a sprint's hours and dollars has a runbook for the Go tool (BL-1578)

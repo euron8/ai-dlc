@@ -25,9 +25,9 @@ type ledgerRun struct {
 	rows     []LedgerRow
 	count    ledgerCounts
 
-	theirsTree, theirsTreeWhy string
-	differs, asked            bool // whether the two releases differ, and whether that was asked
-	project                   int  // 0 not asked, 1 the project has tracked files, 2 it has none
+	theirsTree     string
+	differs, asked bool // whether the two releases differ, and whether that was asked
+	project        int  // 0 not asked, 1 the project has tracked files, 2 it has none
 }
 
 // errLedgerInput is the run that could not start; its row says why.
@@ -37,14 +37,14 @@ var errLedgerInput = errors.New("the ledger could not be held against the releas
 // LedgerFile. An error means the run did not finish; rows may come with it, and a caller prints them. No row
 // and no error means there was nothing to say.
 func LedgerReverify(w base.World, refs LedgerRefs, ledger string) ([]LedgerRow, error) {
-	return ledgerReverify(w, ledger, func(Proj) (LedgerRefs, error) { return refs, nil })
+	return ledgerReverify(w, refs.proj, ledger, func(Proj) (LedgerRefs, error) { return refs, nil })
 }
 
 // ledgerReverify asks for the releases only once it has read a ledger that holds an entry.
-func ledgerReverify(w base.World, ledger string, refsOf func(Proj) (LedgerRefs, error)) ([]LedgerRow, error) {
+func ledgerReverify(w base.World, proj Proj, ledger string, refsOf func(Proj) (LedgerRefs, error)) ([]LedgerRow, error) {
 	r := &ledgerRun{w: w, shown: map[string]string{}}
 	var err error
-	if r.p, err = ProjOpen(w, w.Root); err != nil {
+	if r.p, err = projShared(w, proj, w.Root); err != nil {
 		return nil, err
 	}
 	doc, had, err := r.read(ledger)
@@ -542,17 +542,11 @@ func (r *ledgerRun) sh(entry, text string, named ledgerNaming) error {
 		return review("the receipt reads $DIST as a directory. That is the clone's checkout, which need not stand at theirs (v%s). Read a file with `git -C \"$DIST\" show \"$THEIRS:<path>\"`, or read \"$THEIRS_TREE/<path>\".", r.h.version)
 	}
 	if plan.Tree && r.theirsTree == "" {
-		if r.theirsTreeWhy == "" {
-			dir, err := r.h.lay(r.w)
-			if err != nil {
-				r.theirsTreeWhy = err.Error()
-			}
-			r.theirsTree = dir
+		dir, err := r.h.lay(r.w) // tried again for each receipt: a failure is not kept
+		if err != nil {
+			return review("the receipt reads $THEIRS_TREE, and the release could not be laid down (%s). It was not run.", err)
 		}
-		if r.theirsTreeWhy != "" {
-			r.theirsTree = ""
-			return review("the receipt reads $THEIRS_TREE, and the release could not be laid down (%s). It was not run.", r.theirsTreeWhy)
-		}
+		r.theirsTree = dir
 	}
 	exit, err := r.run(program, r.h.theirs)
 	if err != nil {

@@ -8,21 +8,12 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// retroHandsOn makes every command a verb starts inherit the variables given, as a git hook hands them on. One the
+// retroHandsOn makes a verb and every command it starts inherit the variables given, as a git hook hands them on. One the
 // verb drops stays dropped.
 func retroHandsOn(k *retroKit, vars ...string) {
-	run := k.w.Run
-	k.w.Run = func(c base.Cmd) base.Out {
-		drops := map[string]bool{}
-		for _, n := range c.Unset {
-			drops[n] = true
-		}
-		for _, v := range vars {
-			if n, _, _ := strings.Cut(v, "="); !drops[n] {
-				c.Env = append(append([]string(nil), c.Env...), v)
-			}
-		}
-		return run(c)
+	for _, v := range vars {
+		name, value, _ := strings.Cut(v, "=")
+		k.w = basetest.Inherit(k.w, name, value)
 	}
 }
 
@@ -51,9 +42,9 @@ func TestRetroOwnRepository(t *testing.T) {
 		return x.git("status", "--porcelain", "--ignored") + x.git("for-each-ref") + x.git("rev-parse", "HEAD")
 	}
 	here, there := state(k), state(other)
-	plain := k.w.Run
+	plain := k.w
 	for name, dir := range map[string]string{"no repository": k.w.Root + "/none", "another repository": other.w.Root + "/.git"} {
-		k.w.Run = plain
+		k.w = plain
 		retroHandsOn(k, "GIT_DIR="+dir)
 		// The control: a git that drops nothing does get the variable.
 		out := k.w.Run(base.Cmd{Dir: k.w.Root, Argv: []string{"git", "rev-parse", "--absolute-git-dir"}})
@@ -77,14 +68,14 @@ func TestRetroOwnRepository(t *testing.T) {
 				t.Errorf("%s, %s: exit %d, %q", v.Name, name, r.Exit, said)
 			}
 		}
-		k.w.Run = plain
+		k.w = plain
 		if seen != len(asks) || state(k) != here || state(other) != there {
 			t.Errorf("%s: %d verbs asked of %d, or a repository changed", name, seen, len(asks))
 		}
 	}
 	retroHandsOn(k, "GIT_DIR="+k.w.Root+"/.git")
 	k.want("the project's own GIT_DIR, as a hook exports it", 0, "present", DeployLiterals, []string{"HEAD", "here"})
-	k.w.Run = plain
+	k.w = plain
 	retroHandsOn(k, "GIT_DIR="+k.w.Root+"/none")
 	k.want("an index that is not committed", 1, "no-slot", ArchClose, []string{"--sprint", "8", "--no-commit"})
 }
@@ -131,13 +122,13 @@ func TestRetroSecondWorktree(t *testing.T) {
 		second.w.Root = t.TempDir() + "/second"
 		k.git("worktree", "add", "-q", "-b", "side", second.w.Root)
 		second.w.Cwd = second.w.Root + "/sub"
-		plain := second.w.Run
+		plain := second.w
 		retroHandsOn(&second, "GIT_DIR="+k.w.Root+"/.git")
 		second.want(name+", the first one's git directory", 2, "", ArchClose, args, "GIT_DIR names")
-		second.w.Run = plain
+		second.w = plain
 		retroHandsOn(&second, "GIT_DIR="+k.w.Root+"/.git/worktrees/second")
 		second.want(name, 0, "committed", ArchClose, args, "architecture close: committed ")
-		second.w.Run = plain
+		second.w = plain
 		if got := second.git("log", "--format=%s", first+"..side"); got != "chore(s7): architecture validation cycle closed -- changelog records, index" {
 			t.Errorf("%s: the second worktree's commits: %q", name, got)
 		}
@@ -152,9 +143,9 @@ func TestArchPrenonceNoRepository(t *testing.T) {
 	basetest.Beside(t)
 	k, bare := retroNew(t), t.TempDir()
 	args := []string{"--sprint", "7", "--root", bare}
-	plain := k.w.Run
+	plain := k.w
 	for name, dir := range map[string]string{"unset": "", "none": bare + "/none"} {
-		k.w.Run = plain
+		k.w = plain
 		if dir != "" {
 			retroHandsOn(k, "GIT_DIR="+dir)
 		}
@@ -162,7 +153,7 @@ func TestArchPrenonceNoRepository(t *testing.T) {
 			t.Errorf("%s: exit %d, %q", name, r.Exit, said)
 		}
 	}
-	k.w.Run = plain
+	k.w = plain
 	retroHandsOn(k, "GIT_DIR="+k.w.Root+"/.git")
 	k.want("another project's", 2, "", ArchPrenonce, args, "GIT_DIR names a git repository, and ")
 }

@@ -43,11 +43,11 @@ func applyGates(w base.World, args []string) base.Result {
 
 // applyRefsOpen opens the release and the project, and resolves both refs.
 func applyRefsOpen(w base.World, a applyRefs) (ClassifyRefs, error) {
-	d, err := applyDistOf(w, a.Dist)
+	d, err := applyDistOf(w, Proj{}, a.Dist)
 	if err != nil {
 		return ClassifyRefs{}, err
 	}
-	r, err := classifyOpen(w, d, d.Dir(), a.Base, a.Theirs, w.Root)
+	r, err := classifyOpen(w, d, Proj{}, d.Dir(), a.Base, a.Theirs, w.Root)
 	if err == nil {
 		_, err = r.Proj.OwnGit()
 	}

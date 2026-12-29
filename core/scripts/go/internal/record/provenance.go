@@ -3,7 +3,6 @@ package record
 import (
 	"errors"
 	"io/fs"
-	"strconv"
 	"time"
 
 	"ai-dlc/internal/base"
@@ -61,11 +60,8 @@ func provenanceStore(w base.World, rotate bool) (string, error) {
 	return fresh, w.FS.WriteFile(ProvenancePath(w), provenanceAdded(store, w.Now(), fresh), 0o644)
 }
 
-// provenanceRandom reads random bytes from the system through a command, so that a test can stand in for it.
+// provenanceRandom is random bytes, or nil where there are none.
 func provenanceRandom(w base.World) []byte {
-	out := w.Run(base.Cmd{Argv: []string{"head", "-c", strconv.Itoa(provenanceBytes), "/dev/urandom"}})
-	if out.Err != nil || out.Exit != 0 {
-		return nil
-	}
-	return out.Stdout
+	b, _ := w.RandomBytes(provenanceBytes)
+	return b
 }

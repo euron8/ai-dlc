@@ -43,7 +43,7 @@ func pullDriftRun(w base.World, pair pullPair, core string, register pullRegiste
 	if err != nil {
 		return pullRefuse(w, "register-drift records", 2, err)
 	}
-	refs, err := classifyOpen(w, pair.rel, pair.dist, pair.from, pair.theirs, pair.root)
+	refs, err := classifyOpen(w, pair.rel, pair.proj, pair.dist, pair.from, pair.theirs, pair.root)
 	if err != nil {
 		return pullRefuse(w, "register-drift refs", 2, err)
 	}

@@ -566,3 +566,24 @@ func TestLedgerSearchFails(t *testing.T) {
 		t.Errorf("no error, rows %v", rows)
 	}
 }
+
+// A release that could not be laid down for one receipt is tried again for the next.
+func TestLedgerReverifyLaysDownAgain(t *testing.T) {
+	basetest.Beside(t)
+	w, _, refs := ledgerTestWorld(t)
+	run, parsed, failed := w.Run, false, false
+	w.Run = func(c base.Cmd) base.Out {
+		parsed = parsed || c.Argv[0] == "bash" && c.Argv[1] == "-n"
+		if parsed && !failed && slices.Contains(c.Argv, "--batch") {
+			failed = true
+			return base.Out{Exit: 9}
+		}
+		return run(c)
+	}
+	const receipt = "\n\n- verify: sh grep -q kept \"$THEIRS_TREE/core/scripts/a.sh\"\n"
+	put(t, w.Root, LedgerFile, "## PC-S1-ONE"+receipt+"\n## PC-S1-TWO"+receipt)
+	rows, err := LedgerReverify(w, refs, "")
+	if err != nil || !failed || len(rows) != 2 || rows[0].Status != LedgerNeedsReview || !strings.Contains(rows[0].Detail, "laid down") || rows[1].Status != LedgerStillLive {
+		t.Errorf("%v, failed %v: %+v", err, failed, rows)
+	}
+}
