@@ -152,7 +152,7 @@ func (l *goTestLab) run(args ...string) base.Result { return LeadGoTest(l.w, arg
 func TestGoTestGivesWayToAPush(t *testing.T) {
 	t.Parallel()
 	l := newGoTestLab(t)
-	const child = 300
+	const child, late = 300, 301
 	phase, since := 0, 0
 	l.step = func(look int) {
 		begun := l.begunNow()
@@ -173,6 +173,9 @@ func TestGoTestGivesWayToAPush(t *testing.T) {
 		case 2: // both are stopped, the gate ends, and the child is still there
 			if strings.Count(l.c.Stderr(), "not failed: it runs again") == 2 {
 				l.gate(false)
+				l.mu.Lock()
+				l.under[late] = fmt.Sprintf("%d %d %d Wed Jan  2 03:04:05 2030 started after the gate", late, child, late)
+				l.mu.Unlock()
 				next()
 			}
 		case 3:
@@ -182,6 +185,7 @@ func TestGoTestGivesWayToAPush(t *testing.T) {
 				}
 				l.mu.Lock()
 				delete(l.under, child)
+				delete(l.under, late)
 				l.mu.Unlock()
 				next()
 			}
@@ -198,14 +202,14 @@ func TestGoTestGivesWayToAPush(t *testing.T) {
 	if want := []string{"./b", "./c"}; len(l.begun) != 5 || !slices.Equal(l.begun[3:], want) {
 		t.Errorf("starts: %v", l.begun)
 	}
-	want := []string{"kill -TERM -- -" + itoa(101), "kill -TERM -- -" + itoa(102)}
+	want := []string{"kill -TERM -- -" + itoa(101), "kill -TERM -- -" + itoa(102), "kill -TERM -- -299", "kill -TERM -- -" + itoa(late)} // the child's own group, and that of what it starts later
 	if slices.Sort(l.kills); !slices.Equal(l.kills, want) {
 		t.Errorf("sent %v, want %v", l.kills, want)
 	}
 	if out := l.c.Stdout(); strings.Count(out, "exit 0\n") != 3 || strings.Contains(out, "143") {
 		t.Errorf("standard output holds a stopped run or lacks a passed one: %s", out)
 	}
-	if !strings.Contains(l.c.Stderr(), "30 s after the stop these are still there: ["+itoa(child)+"]") {
+	if !strings.Contains(l.c.Stderr(), "30 s after the stop these are still there: ["+itoa(child)+" "+itoa(late)+"]") {
 		t.Errorf("the slow stop is not told: %s", l.c.Stderr())
 	}
 	if argv := strings.Join(l.argv[:6], " "); argv != "go test -count=1 -p 1 -run=^TestX$" || !slices.Equal(l.env, []string{"AI_DLC_GO_CACHE=/the/home/.cache/ai-dlc/go-build"}) {
@@ -282,6 +286,40 @@ func TestGoTestReadsPS(t *testing.T) {
 	}
 }
 
+// A test's command has a group of its own, and one that it starts may have another: each gets the TERM, once, and one that comes to be
+// seen later gets it then. The groups of the verb, of another session and of a process that is not under a run get none.
+func TestGoTestStopsEveryGroupUnderARun(t *testing.T) {
+	t.Parallel()
+	const start = "Wed Jan 2 03:04:05 2030"
+	proc := func(pid, parent, group int, command string) goTestProc {
+		return goTestProc{pid, parent, group, start, command}
+	}
+	run := "go " + strings.Join(goTestWords, " ") + " ./a"
+	procs := []goTestProc{
+		proc(1, 0, 1, "launchd"), proc(50, 1, 50, "a shell"), proc(60, 50, 55, "the verb"), // whose leader has ended
+		proc(70, 60, 70, "ps"), proc(80, 1, 80, run), // another child of the verb; another session's run
+		proc(141, 140, 140, "awk"), proc(140, 101, 140, "bash"), // the child is listed before its parent
+		proc(100, 60, 100, run), proc(101, 100, 100, "a.test"),
+		proc(151, 101, 150, "its leader has ended"),
+		proc(161, 101, 55, "in the verb's group"), proc(162, 101, 80, "in a group of another session"),
+	}
+	s := goTestStop{Groups: map[int]bool{}, Listed: map[int]string{}}
+	if got := s.add(procs, 60, false); len(got) != 0 || len(s.Listed) != 0 {
+		t.Errorf("with no gate: groups %v, listed %v", got, s.Listed)
+	}
+	if got, want := s.add(procs, 60, true), []int{100, 140, 150}; !slices.Equal(got, want) {
+		t.Errorf("groups %v, want %v", got, want)
+	}
+	if got, want := s.left(procs), []int{100, 101, 140, 141, 151, 161, 162}; !slices.Equal(got, want) {
+		t.Errorf("left %v, want %v", got, want)
+	}
+	// The run and its test have ended. What the bash starts now is found, and a run that the gate did not stop is not.
+	later := []goTestProc{procs[0], procs[1], procs[2], proc(140, 1, 140, "bash"), proc(171, 140, 171, "started later"), proc(102, 60, 102, run)}
+	if got, want := s.add(later, 60, false), []int{171}; !slices.Equal(got, want) {
+		t.Errorf("later: groups %v, want %v", got, want)
+	}
+}
+
 // While ps cannot be read nothing is stopped, and the verb ends all the same: with its answer when it had sent nothing, and with
 // exit 2 when it had, for it cannot know that a stopped run left nothing.
 func TestGoTestWithoutPS(t *testing.T) {
@@ -352,5 +390,28 @@ func TestGoTestThatCannotStart(t *testing.T) {
 	}
 	if got := l.run("./zz"); got.Exit != 2 || !strings.Contains(l.c.Stderr(), "no such package") {
 		t.Errorf("exit %d: %s", got.Exit, l.c.Stderr())
+	}
+}
+
+// A run that could not be stopped while the gate ran is let go on once the gate has ended.
+func TestGoTestStopsNothingAfterTheGate(t *testing.T) {
+	t.Parallel()
+	l := newGoTestLab(t)
+	at := 0
+	l.step = func(look int) {
+		switch {
+		case at == 0 && len(l.begunNow()) == 1:
+			at = look
+			l.psFails.Store(true)
+			l.gate(true)
+		case at > 0 && look == at+3:
+			l.gate(false)
+			l.psFails.Store(false)
+		case at > 0 && look == at+8:
+			l.end("./a", 0)
+		}
+	}
+	if got := l.run("./a"); got.Exit != 0 || got.Values["passed"] != "1" || len(l.kills) != 0 || !strings.Contains(l.c.Stderr(), "the processes cannot be listed") {
+		t.Errorf("exit %d, values %v, sent %v: %s", got.Exit, got.Values, l.kills, l.c.Stderr())
 	}
 }

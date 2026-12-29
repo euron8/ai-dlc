@@ -64,7 +64,7 @@ func goTestProcs(text []byte) ([]goTestProc, error) {
 	return all, nil
 }
 
-// goTestStop is the runs being stopped for a gate: the groups that were sent TERM, and every process that was under them then.
+// goTestStop is the runs being stopped for a gate: the groups that were sent TERM, and every process seen under them, then or later.
 type goTestStop struct {
 	Groups map[int]bool
 	Listed map[int]string // pid: its start, which tells it from a later process of that number
@@ -73,16 +73,26 @@ type goTestStop struct {
 // goTestWords begin every go test the verb starts, after the program itself, which may be another that starts go.
 var goTestWords = []string{"test", "-count=1", "-p", "1"}
 
-// add records the runs of process me that are not recorded yet, with all that is under them, and gives their groups. A run is a
-// child that leads a group of its own and holds goTestWords: another child, the ps that made the list among them, is none.
-func (s *goTestStop) add(procs []goTestProc, me int) (groups []int) {
-	under := map[int]bool{}
+// add records what is under the runs of process me, and gives the groups that have had no TERM yet: with runs, those of the runs that
+// are not recorded, and in any case those of what is under a recorded one. A run is a child that leads a group of its own and holds
+// goTestWords: another child, the ps that made the list among them, is none. A test's command has a group of its own as a rule, which
+// the TERM to its run does not reach. The groups of the runs come first, so that a test starts as little as may be after its command got
+// the TERM. A group is given unless me is in it, or a process that is not under a run leads it.
+func (s *goTestStop) add(procs []goTestProc, me int, runs bool) (groups []int) {
+	under, leads, mine := map[int]bool{}, map[int]bool{}, 0
 	for _, p := range procs {
-		if p.Parent == me && p.Group == p.Pid && strings.Contains(p.Command, " "+strings.Join(goTestWords, " ")+" ") && !s.Groups[p.Pid] {
-			groups = append(groups, p.Pid)
+		leads[p.Pid] = p.Group == p.Pid
+		if p.Pid == me {
+			mine = p.Group
+		}
+		run := runs && p.Parent == me && p.Group == p.Pid && strings.Contains(p.Command, " "+strings.Join(goTestWords, " ")+" ")
+		if start, listed := s.Listed[p.Pid]; run || listed && start == p.Start {
 			under[p.Pid] = true
-			s.Groups[p.Pid] = true
 			s.Listed[p.Pid] = p.Start
+		}
+		if run && !s.Groups[p.Pid] {
+			groups = append(groups, p.Pid)
+			s.Groups[p.Pid] = true
 		}
 	}
 	for more := true; more; {
@@ -92,6 +102,12 @@ func (s *goTestStop) add(procs []goTestProc, me int) (groups []int) {
 				under[p.Pid], more = true, true
 				s.Listed[p.Pid] = p.Start
 			}
+		}
+	}
+	for _, p := range procs {
+		if g := p.Group; under[p.Pid] && g > 1 && g != mine && !s.Groups[g] && (under[g] || !leads[g]) {
+			groups = append(groups, g)
+			s.Groups[g] = true
 		}
 	}
 	return groups

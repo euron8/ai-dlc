@@ -5750,3 +5750,29 @@ Step: n/a
 Provenance: batch 286, cluster ANSWERSEARCH (ai-dlc-fd); id allocated by lead ai-dlc-manager.
 
 verify: manual
+
+## BL-1588 — a test run that gives way to a push can leave a command running beside it
+
+**DEFECT.** On 2026-12-29 at 17:52 `release go-test` stopped a run for the push gate of 0.1523.0. An awk that a test of package derive had started, a loop that counts to 1e11, went on beside that gate for more than three minutes and used 2 min 10 s of processor time. The verb named the processes and waited; the session that had started the run ended them by hand.
+
+Cause: a command that a test starts through package base's World has a process group of its own as a rule. The verb sent TERM to the group of `go test` alone. The test program ended by it, and with it the limit and the clean-up that would have ended the awk.
+
+Work list:
+
+1. BUILT. When a run gives way to a gate, the verb sends TERM to every process group that it finds under it, the group of `go test` first, once each, and to those that show up at a later look under a process it had recorded. It sends none to its own group, nor to a group that a process outside the run leads. It sends no KILL.
+2. BUILT. The command in `TestUnrun` of package derive reads a pipe that the test program holds open, and is handed it open. It ends by itself when that program is gone.
+3. BUILT. The two commands of `TestSignal` in package base that ignore TERM look for the test's own process and end when it is gone.
+4. OPEN. The race: a command that a test starts between the verb's look at the processes and its TERM is in no list. Its parent ends, and the verb no longer finds it.
+5. OPEN, closes item 4. A test program that gets TERM ends the commands of the Worlds that package basetest made for it, then exits. Package base starts a command and stops a World under one lock, so none slips through. It is built after the test-repository helper of BL-1585 has landed, which changes the same file.
+6. OPEN. When the verb itself gets TERM, package base ends the groups of its `go test` runs alone, with a KILL after its grace. Item 5 covers the commands of basetest's Worlds there, unless that KILL comes before the test program has ended them.
+7. OPEN. In `base/terminal_darwin_test.go` the child of the rows with `holds` runs in a group of its own, behind, and loops until a file of the test's directory is gone. A test program that is stopped does not remove it, the terminal's end sends that group no HUP, and the child's parent has ended, so the verb does not find it. It has to look for the test's own process, as in item 3.
+
+Not reached by any item: a process whose parent had ended before the stop and whose group holds no process that is under the run.
+
+Read, not run: the other endless loops in `base/terminal_darwin_test.go`. Those that run in the group in front of the test's terminal, or in that of the program that leads its session, end by the HUP that the system sends when the test program, which alone holds the terminal open, is gone; none of them ignores HUP. The loop in `TestINTWhileTheWatcherStarts` is in the test program's own group and gets the verb's TERM. The one of `TestPassOn` that has a group of its own is found by the verb while its parent lives. The one of the row "own group, TERM to the program" ends by the TERM that its program passes on.
+
+Done when: a run stopped for a push leaves no process that a test started through a World of package basetest, shown by a test that starts a command after the look at the processes.
+
+**PARTIAL (v0.1527.0).** Batch 286, cluster GOTESTLEFT. Items 1 to 3 are built; items 4 to 7 are open.
+
+verify: manual
