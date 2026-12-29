@@ -19,12 +19,14 @@ const (
 	MergeAdvAxisElicitation = "elicitation"
 )
 
-// mergeAdvHdrProgram is the name a merged pass gives its writer, the one the kept shell program writes too. The refusals
-// name where a shard reads the grammar, and the rule that closes findings.
+// mergeAdvHdrProgram is the name a merged pass gives its writer. The refusals name where a shard reads the grammar,
+// and the rule that closes findings.
 const (
-	mergeAdvHdrProgram  = "merge-adversarial-shards" + ".sh"
-	mergeAdvHdrJoinRule = "`" + ConvergeVerb + "`"
-	mergeAdvHdrGrammar  = "the brief that `" + BriefAdversaryVerb + "` writes"
+	mergeAdvHdrProgram = "`" + MergeAdversarialVerb + "`"
+	// mergeAdvHdrOldProgram is the name that passes merged by an older release hold on their writer line.
+	mergeAdvHdrOldProgram = "merge-adversarial-shards" + ".sh"
+	mergeAdvHdrJoinRule   = "`" + ConvergeVerb + "`"
+	mergeAdvHdrGrammar    = "the brief that `" + BriefAdversaryVerb + "` writes"
 )
 
 // mergeAdvHdrMarker opens the line a finished shard ends in.

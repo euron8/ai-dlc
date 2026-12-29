@@ -50,7 +50,7 @@ type PartSubjectManifest struct {
 func PartSubjectManifestEncode(m PartSubjectManifest) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "# Requirements subject -- sprint %s\n\n", m.Sprint)
-	b.WriteString("Written by partition-subject" + ".sh at the subject's first map. Every later sub-pass, the merge, the\n")
+	b.WriteString("Written by `part subject map` at the subject's first map. Every later sub-pass, the merge, the\n")
 	b.WriteString("join and Check 24 arm K3 READ the base here; nothing re-derives it.\n\n")
 	fmt.Fprintf(&b, "<!-- REQUIREMENTS_SUBJECT v1\nsprint: %s\ntrunk: %s\nbase: %s\n", m.Sprint, m.Trunk, m.Base)
 	for _, f := range m.Files {

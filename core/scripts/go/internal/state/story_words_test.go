@@ -22,6 +22,7 @@ func TestStoryOutputWords(t *testing.T) {
 		{StoryIntegrateUnregistered, "UNREGISTERED"},
 		{StoryIntegrateSuiteSummary, "SUITE-SUMMARY"},
 		{StoryIntegrateSuiteFail, "SUITE-FAIL"},
+		{StoryIntegrateSuiteSilent, "SUITE-SILENT"},
 		{StoryIntegrateSuiteNotReg, "SUITE-NOT-REGISTRY"},
 		{StoryIntegrateSuiteVacuous, "SUITE-VACUOUS"},
 		{StoryIntegrateSuiteOpen, "SUITE-NOT-FINISHED"},

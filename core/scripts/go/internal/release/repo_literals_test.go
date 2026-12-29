@@ -53,8 +53,6 @@ func TestRepoLiteralRules(t *testing.T) {
 		{"bytes that are no text", origin, "core/a", "\x00\xff\ntwo:", []string{"core/a:2"}},
 		{"cut by a wide space", origin, "core/a", "tw\u00a0o:", nil},
 		{"cut by a tab", origin, "core/a", "tw\to:", nil},
-		{"the transition script", origin, repoOriginTransition, "<one", nil},
-		{"a script beside it", origin, strings.Replace(repoOriginTransition, "budget", "budgets", 1), "<one", []string{"budgets.sh:1"}},
 		{"outside core and scripts", origin, "templates/a", "<one", nil},
 		{"a pause text", origin, "core/a", "p-branch", nil},
 
@@ -65,7 +63,6 @@ func TestRepoLiteralRules(t *testing.T) {
 		{"intent", pause, "core/a", "p-intent", []string{"I94: "}},
 		{"mention", pause, "scripts/b", "p-mention", []string{"I94: "}},
 		{"part of one", pause, "core/a", "p-mentio", nil},
-		{"the transition script has no leave here", pause, repoOriginTransition, "p-branch", []string{"I94: "}},
 	} {
 		w, _, _ := repoLiteralWorld(t, made)
 		if c.path != "" {

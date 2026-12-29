@@ -28,9 +28,34 @@ const (
 	storyIntegrateWidth = 200 // characters of each
 )
 
-// storyIntegrateSuite is what a finished suite's exit and log say.
+// StoryIntegrateSilenceEnv names the seconds a suite may write nothing before it is ended.
+const StoryIntegrateSilenceEnv = "AI_DLC_SUITE_SILENCE"
+
+const storyIntegrateSilenceDefault = 1800
+
+// storyIntegrateSilence reads that setting, "" for the default. why is the refusal of any other text than a whole
+// number from 1 to 99999.
+func storyIntegrateSilence(text string) (seconds int, why string) {
+	if text == "" {
+		return storyIntegrateSilenceDefault, ""
+	}
+	for i := 0; i < len(text) && i <= 5; i++ {
+		if i == 5 || !base.IsDigitC(text[i]) {
+			seconds = 0
+			break
+		}
+		seconds = seconds*10 + int(text[i]-'0')
+	}
+	if seconds == 0 {
+		return 0, fmt.Sprintf("%s is %s, not a whole number of seconds from 1 to 99999", StoryIntegrateSilenceEnv, base.ShownName(text))
+	}
+	return seconds, ""
+}
+
+// storyIntegrateSuite is what a suite's exit and log say.
 type storyIntegrateSuite struct {
 	Exit, Pass, Fail int
+	Silent           int      // not 0: it was ended because it wrote nothing for so many seconds, and Exit is -1
 	Failing          []string // the first of the failing lines, cut
 }
 
@@ -63,11 +88,11 @@ func storyIntegrateCut(l string, n int) string {
 }
 
 // unmatched: the suite failed and no line says what failed. vacuous: it passed and no line says what passed.
-func (s storyIntegrateSuite) unmatched() bool { return s.Exit != 0 && s.Fail == 0 }
+func (s storyIntegrateSuite) unmatched() bool { return s.Silent == 0 && s.Exit != 0 && s.Fail == 0 }
 func (s storyIntegrateSuite) vacuous() bool   { return s.Exit == 0 && s.Pass == 0 }
 
 // keepLog says whether the full log is kept: only where the summary cannot say what happened.
-func (s storyIntegrateSuite) keepLog() bool { return s.unmatched() || s.vacuous() }
+func (s storyIntegrateSuite) keepLog() bool { return s.Silent != 0 || s.unmatched() || s.vacuous() }
 
 // storyIntegrateSuiteOpen is the text of the summary file from before the suite starts until it has been judged,
 // and of an earlier run's when a run ends before that.
@@ -76,7 +101,13 @@ const storyIntegrateSuiteOpen = StoryIntegrateSuiteOpen + ": no answer of the la
 // summary is the text of the summary file.
 func (s storyIntegrateSuite) summary(logPath string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "suite_exit: %d\npass_lines: %d\nfail_lines: %d\n", s.Exit, s.Pass, s.Fail)
+	if s.Silent != 0 {
+		fmt.Fprintf(&b, "%s: nothing the suite wrote reached its log for at least %d seconds and it was ended for that, so it has no exit and the counts below are of an unfinished run; read the full suite log at %s. If the suite hangs, repair what it waits for. If it only works that long without output, or its output is held back (a pipe such as `| tail`, a runner that prints at the end), let the output through or set %s to more seconds (a whole number, 1 to 99999) under env in .claude/settings.json, or in front of this command, and run it again\n",
+			StoryIntegrateSuiteSilent, s.Silent, base.ShownName(logPath), StoryIntegrateSilenceEnv)
+	} else {
+		fmt.Fprintf(&b, "suite_exit: %d\n", s.Exit)
+	}
+	fmt.Fprintf(&b, "pass_lines: %d\nfail_lines: %d\n", s.Pass, s.Fail)
 	for _, l := range s.Failing {
 		b.WriteString("failing: " + l + "\n")
 	}
@@ -92,6 +123,8 @@ func (s storyIntegrateSuite) summary(logPath string) string {
 // finding is the finding on the suite's own answer, "" for none.
 func (s storyIntegrateSuite) finding() string {
 	switch {
+	case s.Silent != 0:
+		return fmt.Sprintf("%s %d", StoryIntegrateSuiteSilent, s.Silent)
 	case s.Exit != 0:
 		return fmt.Sprintf("%s %d", StoryIntegrateSuiteFail, s.Exit)
 	case s.vacuous():

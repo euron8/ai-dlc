@@ -347,11 +347,7 @@ func mergeReviewShardSealed(f mergeReviewShardFile, ans seal.ReviewAnswer, err e
 		if seal.CauseOf(err) != seal.CauseUsage {
 			return mergeReviewCannot("lead", f.Path+": the content seal cannot be read in this environment ("+text+"); the merge needs jq on PATH, the shard inside a git worktree and a ledger that parses: repair the environment in the lead checkout and merge again, never re-dispatch a reviewer for it")
 		}
-		mode := ""
-		if legacy {
-			mode = " --legacy"
-		}
-		return mergeReviewRefuse(f.Key, fmt.Sprintf("%s: content-seal"+".sh --review-shard%s exited 2 (%s); a shard whose seal cannot be read is not merged: re-dispatch the reviewer for that shard", f.Path, mode, text))
+		return mergeReviewRefuse(f.Key, f.Path+": the shard's content seal cannot be read ("+text+"); a shard whose seal cannot be read is not merged: re-dispatch the reviewer for that shard")
 	}
 	if ans.Status == seal.ReviewSound || legacy && ans.Status == seal.ReviewNoRow {
 		return nil

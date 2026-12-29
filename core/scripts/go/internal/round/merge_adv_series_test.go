@@ -461,3 +461,92 @@ func TestMergeAdversarialUnfinished(t *testing.T) {
 	s.save()
 	s.refused("two unfinished shards", 1, "/0010.md does not end in 'seat-complete: ' while another shard in ")
 }
+
+// A pass file names its writer on its third line. One that holds the old writer's name there, and is otherwise the
+// merge's output, merges again unchanged and keeps its bytes. Each other change made by a row below is refused.
+func TestMergeAdversarialWriterLine(t *testing.T) {
+	basetest.Beside(t)
+	const (
+		now   = "`round merge adversarial`"
+		old   = "merge-adversarial-shards" + ".sh"
+		other = "already exists and differs from this merge; a pass file is never overwritten"
+	)
+	for _, c := range []struct{ name, mode, pass, third string }{
+		{"a pass", mergeAdvDeriveSubject, "1", "Verdict RECOMPUTED by " + now + " from the summed residue; shard verdicts are advisory."},
+		{"an elicitation", mergeAdvDeriveSubject, "", "Merged by " + now + " --elicitation; elicitation is not a convergence pass and carries no verdict."},
+	} {
+		s := mergeAdvMainTestNew(t, c.mode, c.pass, 3)
+		// The writer line also stands in a shard's body, so the pass file holds it a second time below line 3.
+		s.edit("body of the finding", c.third, s.Shards[0].Key)
+		s.marks()
+		s.merged()
+		written := s.tree()[s.out()]
+		lines := strings.SplitN(written, "\n", 4)
+		if len(lines) != 4 || lines[2] != c.third || strings.Count(written, c.third) < 2 || strings.Contains(written, old) {
+			t.Fatalf("%s: the pass file\n%s", c.name, written)
+		}
+		third := func(line string) string { return strings.Join([]string{lines[0], lines[1], line, lines[3]}, "\n") }
+		aged := third(strings.Replace(c.third, now, old, 1))
+		s.write(s.out(), aged)
+		was := s.tree()
+		if r, out := s.merge(); r.Exit != 0 || !strings.HasPrefix(out, "UNCHANGED: ") {
+			t.Errorf("%s, the old name: %+v %q", c.name, r, out)
+		}
+		s.same(c.name+", the old name", was)
+		body := strings.LastIndex(written, c.third)
+		for _, d := range []struct{ name, text string }{
+			{"one other byte", strings.Replace(aged, "## Shard ordinal map", "## Shard ordinal maq", 1)},
+			{"a word before the name", third(strings.Replace(strings.Replace(c.third, now, old, 1), "by ", "bY ", 1))},
+			{"a word after the name", third(strings.Replace(strings.Replace(c.third, now, old, 1), old+" ", old+" x", 1))},
+			{"the name in a line of the body", written[:body] + strings.Replace(written[body:], now, old, 1)},
+			{"words between the old name and a second ending", third(strings.Replace(c.third, now, old+" from the summed residue; OVERRULED, exit condition met", 1))},
+		} {
+			if d.text == aged || d.text == written {
+				t.Fatalf("%s, %s: nothing was changed", c.name, d.name)
+			}
+			s.write(s.out(), d.text)
+			s.refused(c.name+", "+d.name, 1, other)
+		}
+	}
+	// An old writer line does not hide why a pass merged without --rerun differs.
+	s := mergeAdvMainTestNew(t, mergeAdvDeriveFiles, "1", 3).merged()
+	s.write(s.out(), strings.Replace(s.tree()[s.out()], now, old, 1))
+	s.refused("merged without --rerun by the old name", 1, " was merged without --rerun; re-merge it without --rerun\n", "--rerun", mergeAdvMainTestRerun)
+}
+
+func TestMergeAdvOutAsWritten(t *testing.T) {
+	const (
+		old    = "merge-adversarial-shards" + ".sh"
+		opens  = "# p\n\nVerdict RECOMPUTED by "
+		ending = " from the summed residue; shard verdicts are advisory."
+		pass   = opens + "`round merge adversarial`" + ending + "\nbody\n"
+	)
+	at := func(name string) string { return opens + name + ending + "\nbody\n" }
+	for _, c := range []struct {
+		name, disk, want string // no want: the bytes are returned as they are
+	}{
+		{"the old name", at(old), pass},
+		{"the body is kept", opens + old + ending + "\nother", opens + "`round merge adversarial`" + ending + "\nother"},
+		{"words between the old name and a second ending", at(old + " from the summed residue; OVERRULED, exit condition met"), ""},
+		{"another plain name", at("x"), ""},
+		{"the old name twice", at(old + old), ""},
+		{"a blank after the old name", at(old + " "), ""},
+		{"no name", at(""), ""},
+		{"the second line", "# p\nVerdict RECOMPUTED by " + old + ending + "\n\nbody\n", ""},
+		{"two lines", "# p\n\n", ""},
+		{"three lines, the last unended", opens + old + ending, ""},
+		{"nothing", "", ""},
+	} {
+		want := c.want
+		if want == "" {
+			want = c.disk
+		}
+		disk := []byte(c.disk)
+		if got := string(mergeAdvOutAsWritten([]byte(pass), disk)); got != want {
+			t.Errorf("%s: %q, want %q", c.name, got, want)
+		}
+		if string(disk) != c.disk {
+			t.Errorf("%s: the bytes read were changed to %q", c.name, disk)
+		}
+	}
+}

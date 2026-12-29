@@ -23,6 +23,7 @@ const (
 	StoryIntegrateSuiteSummary  = "SUITE-SUMMARY"
 	StoryIntegrateSuiteOpen     = "SUITE-NOT-FINISHED"
 	StoryIntegrateSuiteFail     = "SUITE-FAIL"
+	StoryIntegrateSuiteSilent   = "SUITE-SILENT"
 	StoryIntegrateSuiteNotReg   = "SUITE-NOT-REGISTRY"
 	StoryIntegrateSuiteVacuous  = "SUITE-VACUOUS"
 	StoryIntegrateResultPass    = "RESULT PASS"

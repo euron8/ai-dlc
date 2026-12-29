@@ -13,9 +13,9 @@ import (
 )
 
 // The files under testdata were recorded once, by hand, from the partitioner this package replaces. @ROOT@
-// stands for the project root, @BASE@ for the subject's base commit and @PS@ for the old script's name.
+// stands for the project root, @BASE@ for the subject's base commit and @MAP@ for the verb that maps a subject.
 
-const partDocPS = "partition-subject" + ".sh"
+const partDocWriter = "`" + PartSubjectMapVerb + "`"
 
 func partDocText(t *testing.T, path string) string {
 	t.Helper()
@@ -200,7 +200,7 @@ func TestPartSubjectGoldens(t *testing.T) {
 			w, commit := partSubjWorld(t, name, opts...)
 			from := "testdata/part_subject/" + name + "/"
 			want := func(file string) string {
-				return strings.NewReplacer("@ROOT@", w.Root, "@BASE@", commit, "@PS@", partDocPS).Replace(partDocText(t, from+file))
+				return strings.NewReplacer("@ROOT@", w.Root, "@BASE@", commit, "@MAP@", partDocWriter).Replace(partDocText(t, from+file))
 			}
 			manifest := w.Root + "/" + record.OutputName + "/planning-artifacts/s3/" + partSubjManifestName
 			if name != "four" {
@@ -304,5 +304,19 @@ func TestPartDirGoldens(t *testing.T) {
 		if (len(maps) == 1) != (c.exit == 0) || len(maps) > 1 {
 			t.Errorf("%s: map records %v after exit %d", c.name, maps, r.Exit)
 		}
+	}
+}
+
+// The subject's manifest, and the refusals of a map or a split made for a subject, name the verbs that do the work.
+func TestPartSubjectNamesItsVerbs(t *testing.T) {
+	manifest := string(record.PartSubjectManifestEncode(record.PartSubjectManifest{Sprint: "3"}))
+	if !strings.Contains(manifest, "\nWritten by `"+PartSubjectMapVerb+"` at the subject's first map. ") || strings.Contains(manifest, "partition-subject") {
+		t.Errorf("the manifest:\n%s", manifest)
+	}
+	if got := partSubjMapAt("a/prd.md", "abc"); got != "`part map a/prd.md --scope-ref abc`" {
+		t.Errorf("the map: %s", got)
+	}
+	if got := partSubjSplitAt("a/prd.md", "rep/prd", "abc"); got != "`part split a/prd.md rep/prd --scope-ref abc`" {
+		t.Errorf("the split: %s", got)
 	}
 }

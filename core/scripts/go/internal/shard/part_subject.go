@@ -174,7 +174,7 @@ func partSubjFile(w base.World, m PartSubjectMapped, f record.PartSubjectFile) (
 		dm, bad = partDocMapBase(w, file, at, data, old)
 	}
 	if bad != nil {
-		return nil, partSubjCannot("%s --map %s --scope-ref %s exited %d: %s", partDocProgram+".sh", f.Path, m.Base, bad.Exit, bad.Error())
+		return nil, partSubjCannot("%s exited %d: %s", partSubjMapAt(f.Path, m.Base), bad.Exit, bad.Error())
 	}
 	m.bases[f.Path] = old
 	return partSubjRowsOf(f, data, dm), nil
@@ -328,7 +328,7 @@ func partSubjFromTree(w base.World, readOnly bool, m *PartSubjectMapped) (first 
 // partSubjFirstBase is the base of a sprint's first map: where its branch left the trunk.
 func partSubjFirstBase(w base.World, readOnly bool, m *PartSubjectMapped) *PartDocRefusal {
 	if readOnly {
-		return partSubjState("no subject manifest at %s; the subject's first --map writes it", m.Manifest)
+		return partSubjState("no subject manifest at %s; the subject's first `"+PartSubjectMapVerb+" %s` writes it", m.Manifest, m.sprint)
 	}
 	trunk := partSubjTrunk(w)
 	if _, ok := partDocGitLine(w, m.Root, "rev-parse", "--verify", "--quiet", trunk+"^{commit}"); !ok {
@@ -489,6 +489,16 @@ func partSubjKeep(w base.World, path string, data []byte, mode uint32) (undo fun
 	return undo, nil
 }
 
+// partSubjMapAt is a document mapped at the subject's base, written as the verb takes it.
+func partSubjMapAt(doc, base string) string {
+	return "`" + PartMapVerb + " " + doc + " --scope-ref " + base + "`"
+}
+
+// partSubjSplitAt is a document split into a directory, written as the verb takes it.
+func partSubjSplitAt(doc, dir, base string) string {
+	return "`" + PartSplitVerb + " " + doc + " " + dir + " --scope-ref " + base + "`"
+}
+
 // partSubjWrite writes a subject split's files. It gives back the sections made and, also beside a refusal,
 // the steps that take away what it wrote, to be run last first: only what this run made is on them.
 func partSubjWrite(w base.World, m PartSubjectMapped, real, rel string, stems []string, shas []record.PartSubjectSHA) (cut map[string]PartDocSplit, undo []func(), bad *PartDocRefusal) {
@@ -503,10 +513,11 @@ func partSubjWrite(w base.World, m PartSubjectMapped, real, rel string, stems []
 		}
 		s, err := PartSplit(w, m.Root+"/"+path[stem], real+"/"+stem, "", m.Base)
 		if err != nil {
-			bad := partSubjState("%s --split %s failed: %v", partDocProgram+".sh", path[stem], err)
+			ran := partSubjSplitAt(path[stem], rel+"/"+stem, m.Base)
+			bad := partSubjState("%s failed: %v", ran, err)
 			if r, ok := err.(*PartDocRefusal); ok {
 				bad.Exit = r.Exit
-				bad.Reason = fmt.Sprintf("%s --split %s exited %d: %v", partDocProgram+".sh", path[stem], r.Exit, err)
+				bad.Reason = fmt.Sprintf("%s exited %d: %v", ran, r.Exit, err)
 			}
 			return cut, undo, bad
 		}
@@ -573,7 +584,7 @@ func PartSubjectAssemble(w base.World, dir string) (done []PartSubjectAssembled,
 	file := dir + "/.subject"
 	at, is, err := partDocFileAt(w, file)
 	if err != nil || !is {
-		return nil, partSubjCannot("no subject split record at %s; run --split first", file)
+		return nil, partSubjCannot("no subject split record at %s; run `"+PartSubjectSplitVerb+" <N> %s` first", file, dir)
 	}
 	raw, err := w.FS.ReadFile(at)
 	if err != nil {

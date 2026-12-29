@@ -240,7 +240,7 @@ func repoOriginRule(t *repoTree) ([]base.Finding, error) {
 		return nil, err
 	}
 	owner, err := record.StatefileOriginPath(t.w)
-	return repoLiteralsRule(t, "I91", owner, err, literals, repoOriginTransition)
+	return repoLiteralsRule(t, "I91", owner, err, literals)
 }
 
 func repoPauseRule(t *repoTree) ([]base.Finding, error) {
@@ -258,7 +258,7 @@ func repoPauseRule(t *repoTree) ([]base.Finding, error) {
 
 // repoLiteralsRule scans core and scripts. owner is the declaration as record names it, and err what came of
 // asking for it.
-func repoLiteralsRule(t *repoTree, rule, owner string, err error, literals []string, but ...string) ([]base.Finding, error) {
+func repoLiteralsRule(t *repoTree, rule, owner string, err error, literals []string) ([]base.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -270,5 +270,5 @@ func repoLiteralsRule(t *repoTree, rule, owner string, err error, literals []str
 	if !slices.ContainsFunc(files, func(f repoFile) bool { return f.Path == own }) {
 		return nil, fmt.Errorf("the declaration %s is not among the files that were read", own)
 	}
-	return repoLiteralsJudge(rule, own, literals, files, but...)
+	return repoLiteralsJudge(rule, own, literals, files)
 }

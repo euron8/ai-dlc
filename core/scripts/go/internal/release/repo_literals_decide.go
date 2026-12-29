@@ -10,10 +10,6 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// repoOriginTransition holds a harness-origin literal of its own for as long as it stays in the tree. The
-// change that deletes the script deletes this exclusion.
-const repoOriginTransition = "core/scripts/validate-steering-budget" + ".sh"
-
 // repoOriginLiterals is the harness-origin texts that no other file may write: every declared prefix and the
 // two texts of a hand-back, less those the declaration exempts.
 func repoOriginLiterals(o record.StatefileOrigin) ([]string, error) {
@@ -42,13 +38,13 @@ func repoPauseLiterals(r record.HandoffRouting) ([]string, error) {
 }
 
 // repoLiteralsJudge finds the files that write a declared text again, each text once a file. The files are
-// read as bytes, text or not; those in but are not judged.
-func repoLiteralsJudge(rule, owner string, literals []string, files []repoFile, but ...string) (out []base.Finding, err error) {
+// read as bytes, text or not; the owner is not judged.
+func repoLiteralsJudge(rule, owner string, literals []string, files []repoFile) (out []base.Finding, err error) {
 	if len(literals) == 0 || len(files) == 0 {
 		return nil, fmt.Errorf("%d texts of %s and %d files were read; neither may be 0", len(literals), owner, len(files))
 	}
 	for _, f := range files {
-		if f.Path == owner || slices.Contains(but, f.Path) {
+		if f.Path == owner {
 			continue
 		}
 		for _, l := range literals {
