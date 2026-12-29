@@ -9,6 +9,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/basetest/routine"
 )
 
 // landSayWriter runs a step before each print of what was put back.
@@ -47,7 +48,7 @@ func TestRetroLandSaysAtASignal(t *testing.T) {
 				}
 			})
 		}
-		landEnd(t, x, func(end func()) base.World {
+		landEnd(t, x, func(end func(), _ <-chan struct{}) base.World {
 			w := x.w
 			w.Stdout = landSayWriter{w.Stdout, func() {
 				end()
@@ -76,15 +77,36 @@ func TestRetroLandSaysOnceAfterASignal(t *testing.T) {
 	x := landNew(t)
 	x.put(landLog, "one\nmine\n")
 	said, came := make(chan bool), make(chan string, 2) // the exit function is at its print; what the verb came to
-	landEnd(t, x, func(end func()) base.World {
+	landEnd(t, x, func(end func(), over <-chan struct{}) base.World {
 		w, writes, signalled := x.w, 0, false // both are the verb's own
+		var verb routine.ID
 		atExit, sleep := w.AtExit, w.Sleep
 		w.AtExit = func(f func(base.World)) {
 			atExit(func(side base.World) {
 				side.Stdout = landSayWriter{side.Stdout, func() {
 					close(said)
-					if got := <-came; got != "its stop" {
-						t.Errorf("after the signal the verb came to %s", got)
+					got := "" // what the verb came to first
+					read := func() bool {
+						if got == "" {
+							select {
+							case got = <-came:
+							default:
+							}
+						}
+						return got != ""
+					}
+					// A verb that is over, or stopped for good, sends nothing more.
+					routine.Until(read, func() bool {
+						select {
+						case <-over:
+							return true
+						default:
+							return verb.Waits(routine.ForGood)
+						}
+					})
+					read() // it may have sent just before
+					if got != "its stop" {
+						t.Errorf("after the signal the verb came to %q", got)
 					}
 				}}
 				f(side)
@@ -97,11 +119,14 @@ func TestRetroLandSaysOnceAfterASignal(t *testing.T) {
 			sleep(d)
 		}
 		w.Stdout = landSayWriter{w.Stdout, func() {
-			came <- "its print"
-			<-said
+			if signalled { // one before the signal passes: the verb then ends, and landEnd fails the test
+				came <- "its print"
+				<-said
+			}
 		}}
 		w.FS = landFS{w.FS, func() {
 			if writes++; writes == 2 { // the first is the reset
+				verb = routine.Self()
 				started := make(chan bool)
 				x.w.AtExit(func(base.World) { close(started) }) // the last registered runs first
 				go end()

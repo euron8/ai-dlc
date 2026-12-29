@@ -13,7 +13,7 @@ import (
 // The runner runs the functions when the verb returns or panics, the last given first, then releases the
 // locks. On INT, QUIT, TERM or HUP it first stops the commands the verb started and waits for them (one with
 // Cmd.Outlast it only waits for, and what one in this process's own group started lives on), then does the same
-// undoing, and the process ends with 128 plus the signal's number.
+// undoing, and the process ends with 128 plus the signal's number (after an INT it may be another's: endStopped).
 //
 // There are two Worlds. The verb's stops for good once a signal has come: its Run, Lock and Sleep never
 // return from then on, and what the verb returns is not the process's exit. An exit function is handed the

@@ -108,9 +108,9 @@ Ship it only if you have run it and the set is empty or enumerated.
 Builder:
 1. Create a worktree outside the repo, detached at `origin/main`.
 2. Decide the change from the code and the record (the push log, the backlog entry).
-3. Make one commit on `origin/main`, carrying the entry's LANDED or PARTIAL line. When the change alters what
-   `install.sh` ships, the subject, `VERSION` and the CHANGELOG heading name the next version and the commit
-   runs `core/scripts/go/ai-dlc-release backlog rotate-apply`; otherwise the subject names no version.
+3. Make one commit on `origin/main`, carrying the entry's LANDED or PARTIAL line. When that line is LANDED or
+   the change alters what `install.sh` ships, the subject, `VERSION` and the CHANGELOG heading name the next version
+   and the commit runs `core/scripts/go/ai-dlc-release backlog rotate-apply`; otherwise the subject names no version.
 4. Run the tests of the packages you changed, `bash -n` on every edited shell file, and one probe that fails without
    the change plus a mutant it kills (by hand, once; the output goes in the sha message, never into a test). Fold
    tip-adv BLOCKERs and every DEFECT inside the release's own files.

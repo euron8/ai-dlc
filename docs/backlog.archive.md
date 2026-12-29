@@ -60211,3 +60211,130 @@ Provenance: batch 286, cluster STEPGAPS, by ai-dlc-d0; id allocated by lead ai-d
 **LANDED (v0.1512.0).** Batch 286. Items 1 and 2.
 
 verify: sh s="$(awk '/^\*\*7c\. /{f=1} /^\*\*STOP\.\*\*/{f=0} f' core/skills/ai-dlc/steps/retro.md)"; case "$s" in *"The theme is one sentence"*) ;; *) exit 9 ;; esac; case "$s" in *"4. **No known work remains**"*) ;; *) exit 1 ;; esac; case "$s" in *"Inputs checked: [only when no known work remains"*) ;; *) exit 1 ;; esac; case "$s" in *"It stops after the scope outline"*) ;; *) exit 1 ;; esac
+## BL-1573 — builder step 3 gives a text-only close no version, and the release tool archives a closed entry only with one
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `CLAUDE.md`, "Build process".
+
+Observed: the step said that a change that does not alter what `install.sh` ships names no version. `release stamp` rotates the backlog only when it is given a version (`lead_stamp.go`), and check S7 refuses an entry that moved to the archive in a release without one (`lead_check_decide.go`). Rule R12 reads a PARTIAL entry as closing only when its close line has a version (`backlog_text_decide.go`).
+
+Of the last 300 commits on main at `6202133d8`, 121 with a version in the subject archived an entry. Two of those, 0.1508.0 and 0.1509.0, change nothing outside `docs/`, `VERSION` and `CHANGELOG.md`. Of the 44 without a version, one archived an entry (`2b7522bff`, BL-806), and three say in a PARTIAL line that the close waits for a release with a version.
+
+Goal, one done condition: the step names a version for each commit that closes an entry.
+
+1. BUILT. The step's condition reads "When that line is LANDED or the change alters what `install.sh` ships". The operator approved the wording. The tool does not change.
+
+**LANDED (v0.1513.0).** Batch 286, cluster RULETEXT. Item 1 is built.
+
+Step: n/a
+
+Provenance: batch 286, cluster RULETEXT, observed by ai-dlc-c0; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1574 — the recovery steps for a stuck update leave out the post-write gates and the ignore block
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/skills/ai-dlc-update/skill-branch.md`.
+
+Observed: the seven actions for an update whose updater was replaced in the middle of its apply named neither `apply gates`, which step 7 of `SKILL.md` requires after the last write, nor `sync ignore`. In the recorded recoveries of cluster SHELLGONE, the second finish printed `DECIDE transient-ignore .gitignore advisory`, and the harness, which ran the actions as they were written, delivered without acting on it.
+
+Goal, one done condition: a stuck project that follows the list, also with an interruption between two actions, ends with the gates passed and its ignore block current, both before the update is committed.
+
+1. BUILT. Action 3 runs `apply gates` after the settings merge, before the finish that stamps. What a gate names is repaired and the gates are run again; the list goes on when they exit 0 and the operator has accepted each `HARD-*` row that still stands. Action 2 no longer leads past the gates.
+2. BUILT. Action 5 runs `sync ignore` after `sync agents`. Action 1 has the project's own edit of `.gitignore` taken out first and made again after the merge, because the update's commit takes that file whole.
+3. BUILT. The condition that offers the list looks for the hook's entry file in `HEAD`, not for its name in the settings of the work tree. The settings merge of action 3 writes the hook's name into the work tree, so an interruption after it hid the list, and the plain finish was offered.
+4. BUILT. After action 4 the marker is gone. The list is still offered, because nothing is committed yet, and it says to run the gates again, to go on at action 5, and where `<base>` and `<theirs>` are then read.
+
+By hand, on a project of 0.1474.0 stopped in the middle of its update (marker there, old engine gone, 2,002 files not committed):
+
+- The gates found two role tokens that the project had never filled in. With a value written for each, all five passed before action 4.
+- The ignore block was written (47 patterns) and was in the update's commit, and `sync ignore --check` passed after the delivery.
+- An own line of `.gitignore` that was left in the file went into the update's commit; one that was taken out did not.
+- Stopped after action 4 and resumed from the two stamps alone, with the gates run again and actions 5 and 6 done twice, the update was delivered. `HEAD` lacked the entry file until then. With the short id that the stamp holds, `pull record` and `pull deliver` refuse (`theirs-not-full-id`), so the text has the id made whole.
+
+**LANDED (v0.1513.0).** Batch 286, cluster RULETEXT. Items 1 to 4 are built.
+
+Step: n/a
+
+Provenance: batch 286, cluster RULETEXT, noted by ai-dlc-85; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1577 — no command lists every entry id of a push-candidate ledger
+
+Done when one command prints the id of every entry of a ledger given by path, open and closed, read by the entry grammar that `ledger reverify` uses, and names on stderr each line that leads with a marked id and opens no entry of that id.
+
+The gap: `ledger reverify` gives rows for open entries and `ledger rotate` names closed ones, and an entry can be in neither. A sweep that has to know every filing was left to write a grammar of its own, and a grammar written by hand misses forms: one that reads headings alone misses every entry written as a bullet. The shell libraries that such a copy was compared with are deleted since 0.1506.0.
+
+Work list:
+
+1. BUILT. `ai-dlc-update ledger ids <file>` prints `<id>`, a tab and `open` or `closed`, an entry a line, in the order of the file; an id filed twice is printed twice. An entry is closed when re-verification skips it, or when rotation reads a close at the end of a title that wraps. A ledger with no entry prints nothing on stdout and is exit 0; a file that cannot be read as text is exit 2.
+2. BUILT. The walk that gives an entry its label and its close is one function, `ledgerItems`, which `ledger reverify` and `ledger ids` both call.
+3. BUILT. Stderr names each line that leads with an id, marked by bold, a backtick or `#`, and opens no entry of that id, and each entry with no id by its whole opening line. The two counts are always printed, 0 included.
+
+Limit: stderr does not name an id that stands after a word (a leading `<br>` counts as one), an id with none of the marks bold (`**`), backtick or `#` before it (`__<id>__` and `*<id>*` included), or a second id on a line. The opening line of an entry with no id is printed whole, so an id on it shows there. An id is read up to its first character outside letters, digits, `_`, `.` and `-`, as `ledger reverify` reads it.
+
+Result: `TestLedgerIDs` has a row for each entry form and for the main forms of line that are named, and `TestLedgerIDsJoin` finds every id that `ledger reverify` and `ledger rotate` name on one ledger in the listing.
+
+Step: n/a
+
+Provenance: batch 286, cluster LEDGERIDS, by ai-dlc-7b; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1513.0).** Batch 286. Items 1 to 3.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestLedgerIDsJoin(" internal/update/ledger_ids_test.go || exit 9; n="$(go test -count=1 -v -run "^TestLedgerIDs(Join|Verb)?$" ./internal/update | grep -cE "^--- PASS: TestLedgerIDs(Join|Verb)? ")"; [ "$n" = 3 ] || exit 3
+
+## BL-1565 — five tests of `retro land` can hang until Go's limit instead of failing
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/state/retro_land_test.go`.
+
+Done when each test that ends `retro land` by a signal fails, by a condition and not by a clock, where the command is over before it comes to the signal's place.
+
+The defect: the helper `landEnd` ran the command and waited for the end that the signal makes, and for nothing else. Where the command ends before that place, no signal is ever made. That is so when it refuses early, as it does once a hook's file is no longer in the list of state files. The test then hung until Go's limit stopped the package, with no word of the cause and no verdict for the tests behind it.
+
+Shown with a command that refuses at once: each of the five tests hung until the time limit given, and each now fails in under a second with what the command printed.
+
+Work list:
+
+1. BUILT. `landEnd` waits for the command's end too. A command that is over before the signal's place fails the test with its output; one that is over while the signal's end still runs is no failure. It serves `TestRetroLandSignal`, `TestRetroLandSignalMidRestore`, `TestRetroLandEndsAtAPrint`, `TestRetroLandSaysAtASignal` and `TestRetroLandSaysOnceAfterASignal`.
+2. BUILT. In `TestRetroLandSaysOnceAfterASignal` the exit function waited for a word from the command. That wait now also ends when the command is over or has stopped for good.
+3. BUILT. A wait of `TestRetroLandSignalMidRestore`, and the comment that gave its reason, are gone: after a signal only the exit function prints what was put back, and it has done so before the wait began.
+
+Limits, still left to Go's time limit: a command that neither ends nor comes to the signal's place, as one that waits for a git command that never answers; and an exit function that never ends once the signal has come.
+
+Step: n/a
+
+Provenance: batch 286, cluster TESTGAPS; found by reading in cluster SHELLGONE; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1513.0).** Batch 286. Items 1 to 3 are built.
+
+verify: sh cd core/scripts/go || exit 9; d="$(mktemp -d)" || exit 9; f="$PWD/internal/state/retro_land.go"; sed 's/^\tif len(args) != 0 {$/\tif true {/' "$f" > "$d/a.go"; cmp -s "$f" "$d/a.go" && exit 9; printf '{"Replace":{"%s":"%s"}}' "$f" "$d/a.go" > "$d/o.json"; o="$(go test -overlay "$d/o.json" -count=1 -timeout 60s -run '^TestRetroLandSignal$' ./internal/state 2>&1)"; rm -rf "$d"; case "$o" in *'the verb was over before the signal step'*) exit 0;; esac; exit 1
+
+## BL-1566 — a program whose process group gets a TERM after an interrupt can still exit with 130
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/base/world_os.go`.
+
+Done when a program that is ending by an interrupt exits with 128 plus the number of a signal that kills, if its own group got one too before the commands it runs had ended, whatever `Cmd.Group` says.
+
+The defect: a command whose output is not the terminal, in a program that has one, runs in the program's own group (`runShared`). With `GroupSharedINT` or `GroupApart` an interrupt to the group ends the program at once. A TERM that the group got after it changed nothing any more, so the program exited with 130. BL-1558 had left this order as it was, by reading. Without a terminal, `GroupSharedINT` gave 143 for it already.
+
+Shown by a command that sends the interrupt to its group, waits until the program has taken it, and then sends the TERM: 130 in 5 runs of 5 with each of the two values. With both signals sent one right behind the other, `GroupSharedINT` gave 130 three times and 143 twice.
+
+Work list:
+
+1. BUILT. A program that ends by an interrupt asks the watcher of its group, once its commands have ended, whether the group got a signal that kills, and exits with that one's number. The watcher keeps what it died of, for an earlier question may have found it dead already. One that never ran counts as nothing. An interrupt alone stays 130, for the watcher notes it and lives on. A second command that ends at the same time is told of that same signal, no longer of a KILL.
+2. BUILT. Nobody who asks the watcher waits for one that is still being started, so an interrupt at that moment ends the program at once, as before.
+
+The visible effect: where the command answers an interrupt, or the TERM that the program sends it after one, with a `kill 0`, the program exits with 143 where it exited with 130.
+
+Limits:
+
+- A TERM sent to the program alone, after an interrupt, is not seen by the watcher: the exit is 130.
+- Where the command itself has ended and a child it left sends a signal to the group later, the exit is 143 or 130, by whether that signal comes before the program asks. Before, it was 130.
+
+Step: n/a
+
+Provenance: batch 286, cluster TESTGAPS; the order was named by reading in BL-1558; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1513.0).** Batch 286. Items 1 and 2 are built. Item 1 is held by five new rows of `TestTerminalNotLent` and by `TestGroupWatcherDiedOf`, item 2 by `TestINTWhileTheWatcherStarts`.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^TestTerminalNotLent$/^(INT_taken,_then_TERM,_and_told_too|INT_taken,_then_TERM,_apart|INT_taken,_no_TERM,_and_told_too)$' ./internal/base)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^    --- PASS: ')" = 3 ]

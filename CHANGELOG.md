@@ -19,6 +19,35 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1513.0] - 2026-12-29
+
+### The recovery steps for a stuck update run the gates and write the ignore block (BL-1574)
+
+- For a project whose update stopped after the old updater was replaced: the seven steps that the update skill then offers now run `ai-dlc-update apply gates` after the settings merge, and go on only when the gates pass. They also run `ai-dlc-update sync ignore` after `ai-dlc sync agents`. Before, such an update could be delivered with `.gitignore` out of date and with the gates never run.
+- The first step has you take your own uncommitted edit out of `.gitignore` and make it again after the pull request merges, because the update's commit takes that file whole.
+- The steps are still offered when the recovery itself was interrupted, up to the delivery, and they say where to go on.
+- A project that was recovered by the old steps runs `scripts/ai-dlc/go/ai-dlc-update sync ignore` once and commits `.gitignore`.
+
+### The build process names a version for a commit that closes a backlog entry (BL-1573)
+
+- Text only, for work on this repository: a closed entry reaches the archive only in a release with a version, and builder step 3 now says so.
+
+### One command lists every entry of a push-candidate ledger (BL-1577)
+
+- `ai-dlc-update ledger ids <file>` prints the id of every entry in a ledger, open and closed, one per line in the order of the file, with `open` or `closed` after a tab. `ledger reverify` gives rows for open entries and `ledger rotate` names closed ones, and an entry could be in neither.
+- It reads any ledger or archive by path and needs no project around it. A file it cannot read is an error (exit 2), never an empty list.
+- It reads entries as `ledger reverify` does, so the two cannot disagree on what an entry is. Stderr names, by line number, each line that leads with a marked id but opens no entry of it, and each entry that has no id, and always gives both counts. An id that stands after a word is read as a mention and is not named, nor is an unmarked id or a second id on a line.
+
+### A program whose process group gets a TERM after an interrupt ends with 143, not 130 (BL-1566)
+
+- This is about a program of AI/DLC that has a terminal and runs a command whose output does not go to that terminal, because the program keeps it, writes it to a file, or is itself piped. Such a command is in the program's own process group. When that group got an interrupt and then a TERM, HUP or other signal that kills, before the command had ended, the program could still exit with 130, as if there had been the interrupt alone. With both sent at once the exit was chance. It is now that of the signal that kills, 143 for a TERM.
+- What you may see: you interrupt a program, and the command it runs answers with `kill 0`, for example in an exit trap. The program then exits with 143 where it exited with 130. An interrupt alone still gives 130.
+- A TERM that is sent to the program alone, after an interrupt, still gives 130.
+
+### Five tests of `retro land` end with a verdict instead of hanging (BL-1565)
+
+- No program changes. The tests that end `retro land` by a signal waited for that signal without end. Where the command was over before the signal's place, each hung until Go's limit of ten minutes stopped the whole package. Each now fails at once and prints what the command said.
+
 ## [0.1512.0] - 2026-12-29
 
 ### The story step names who rejects a weak acceptance criterion (BL-1562)

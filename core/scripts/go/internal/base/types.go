@@ -111,7 +111,8 @@ type Cmd struct {
 	// that signal, also when it was sent to the command alone.
 	Group GroupSignals
 	// Outlast true: where the command is in this process's own group, a TERM or an INT to this process does not stop it. The process
-	// waits for the command's own end, however late, before its exit functions run and it ends as that signal does.
+	// waits for the command's own end, however late, before its exit functions run and it ends as that signal does; after an INT, as
+	// a signal that kills does, if the group got one too by then.
 	Outlast bool
 	// OwnGroup true: with a terminal it is not lent, the command is started as one with a limit is, in a group of its own and kept from
 	// the terminal, so that a signal to this process ends everything in that group, and a question fails at once.

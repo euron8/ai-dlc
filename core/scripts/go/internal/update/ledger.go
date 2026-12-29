@@ -10,6 +10,7 @@ const (
 	LedgerRotateApplyVerb = "ledger rotate-apply"
 	LedgerDrainVerb       = "ledger drain"
 	LedgerDigestVerb      = "ledger digest"
+	LedgerIdsVerb         = "ledger ids"
 )
 
 const ledgerDir = "_bmad" + "-output/ai-dlc-update/"

@@ -18,6 +18,7 @@ func init() {
 		{Name: LedgerRotateApplyVerb, Usage: "[<ledger>] [--archive <file>]", Run: rotate(true)},
 		{Name: LedgerDrainVerb, Usage: "[<theirs>] [--dist <repo>]", Run: ledgerDrainRun},
 		{Name: LedgerDigestVerb, Usage: "<file>", Run: ledgerDigestRun},
+		{Name: LedgerIdsVerb, Usage: "<file>", Run: ledgerIDsRun},
 	} {
 		base.Register(v)
 	}
