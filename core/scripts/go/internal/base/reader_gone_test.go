@@ -90,8 +90,9 @@ func readerChild(dir string) {
 			}
 			note("wrote", "")
 		}()
-		// The command leaves a child in its group and ends by itself only when both lines were written.
-		out := w.Run(Cmd{Argv: []string{"sh", "-c", `echo $$ > "$1/cmd.pid"; sleep 300 </dev/null >/dev/null 2>&1 & c=$!; : > "$1/ready"; while [ ! -e "$1/wrote" ]; do sleep 0.05; done; [ "$2" = none ] || sleep 300; kill $c`, "sh", dir, mode}})
+		// The command leaves a child in its group and ends by itself only when both lines were written. It collects the child first: one that
+		// was killed is there until then.
+		out := w.Run(Cmd{Argv: []string{"sh", "-c", `echo $$ > "$1/cmd.pid"; sleep 600 </dev/null >/dev/null 2>&1 & c=$!; : > "$1/ready"; while [ ! -e "$1/wrote" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done; [ "$2" = none ] || sleep 600; kill $c; wait $c; exit 0`, "sh", dir, mode}})
 		note("answer", strconv.Itoa(out.Exit))
 		return Result{}
 	}})
@@ -167,13 +168,7 @@ func TestReaderGone(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "closed"), nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			exited := make(chan error, 1)
-			go func() { exited <- cmd.Wait() }()
-			select {
-			case <-exited:
-			case <-time.After(3 * time.Minute):
-				t.Fatal("the program never ended")
-			}
+			cmd.Wait()
 			// An exit of the program's own, not a death by the signal: the shell reads both as 141.
 			if st := cmd.ProcessState; !st.Exited() || st.ExitCode() != c.exit {
 				t.Errorf("ended with %v, want exit %d", st, c.exit)

@@ -447,7 +447,7 @@ func TestRunReportsExitOutputAndEnv(t *testing.T) {
 func TestRunTimeoutStopsTheGroup(t *testing.T) {
 	w, _ := basetest.World(t)
 	pidFile := filepath.Join(w.Root, "child.pid")
-	script := `sleep 300 & echo $! > "$1"; wait`
+	script := `(while kill -0 $PPID 2>/dev/null; do sleep 0.1; done) & echo $! > "$1"; wait`
 	var b []byte
 	for timeout := 300 * time.Millisecond; ; timeout *= 2 {
 		out := w.Run(base.Cmd{Argv: []string{"sh", "-c", script, "sh", pidFile}, Timeout: timeout})
@@ -458,17 +458,12 @@ func TestRunTimeoutStopsTheGroup(t *testing.T) {
 		if b, err = os.ReadFile(pidFile); err == nil && len(strings.TrimSpace(string(b))) > 0 {
 			break
 		}
-		if timeout > time.Minute {
-			t.Fatalf("the command never started its child within %s: %v", timeout, err)
-		}
 	}
 	var child int
 	fmt.Sscan(string(b), &child)
-	if _, alive := base.OSAlive(child); alive {
-		t.Errorf("the child %d outlived the timeout", child)
-	}
+	basetest.Gone(t, child)
 	// The nearest quiet case: a command that ends inside its Timeout is not a timeout.
-	if out := w.Run(base.Cmd{Argv: []string{"true"}, Timeout: time.Minute}); out.Err != nil || out.Exit != 0 {
+	if out := w.Run(base.Cmd{Argv: []string{"true"}, Timeout: time.Hour}); out.Err != nil || out.Exit != 0 {
 		t.Errorf("a command inside its timeout: %+v", out)
 	}
 }
@@ -476,7 +471,7 @@ func TestRunTimeoutStopsTheGroup(t *testing.T) {
 // A test World's commands obey Idle as a real one's do: one that never writes is stopped.
 func TestRunIdleInATestWorld(t *testing.T) {
 	w, _ := basetest.World(t)
-	if out := w.Run(base.Cmd{Argv: []string{"sleep", "300"}, Idle: 30 * time.Millisecond}); !errors.Is(out.Err, base.ErrIdle) {
+	if out := w.Run(base.Cmd{Argv: []string{"sleep", "600"}, Idle: 30 * time.Millisecond}); !errors.Is(out.Err, base.ErrIdle) {
 		t.Errorf("want ErrIdle, got %+v", out)
 	}
 	// The nearest quiet case: a command that ends inside its Idle is not stopped.
@@ -546,17 +541,9 @@ func TestWorldOfATestIsItsOwn(t *testing.T) {
 // A command that answers TERM by exiting 0 still ends as a timeout, and Run returns.
 func TestRunTimeoutWhenTheCommandExitsZeroOnTerm(t *testing.T) {
 	w, _ := basetest.World(t)
-	res := make(chan base.Out, 1)
-	go func() {
-		res <- w.Run(base.Cmd{Argv: []string{"sh", "-c", `trap 'exit 0' TERM; sleep 300 & wait`}, Timeout: 300 * time.Millisecond})
-	}()
-	select {
-	case out := <-res:
-		if !errors.Is(out.Err, base.ErrTimeout) {
-			t.Errorf("want ErrTimeout, got %+v", out)
-		}
-	case <-time.After(60 * time.Second):
-		t.Fatal("Run never returned after the timeout")
+	out := w.Run(base.Cmd{Argv: []string{"sh", "-c", `trap 'exit 0' TERM; sleep 600 & wait`}, Timeout: 300 * time.Millisecond})
+	if !errors.Is(out.Err, base.ErrTimeout) {
+		t.Errorf("want ErrTimeout, got %+v", out)
 	}
 }
 
@@ -572,17 +559,10 @@ func TestRunDoesNotWaitForAChildThatKeepsThePipes(t *testing.T) {
 			}
 		}
 	})
-	res := make(chan base.Out, 1)
-	go func() {
-		res <- w.Run(base.Cmd{Argv: []string{"sh", "-c", `sleep 300 & echo $! > "$1"; echo said; exit 4`, "sh", pidFile}})
-	}()
-	select {
-	case out := <-res:
-		if out.Err != nil || out.Exit != 4 || string(out.Stdout) != "said\n" {
-			t.Errorf("got %+v", out)
-		}
-	case <-time.After(60 * time.Second):
-		t.Fatal("Run waited for the child that kept the pipes")
+	// The child lasts until it is killed, or this process is gone: a Run that waits for it never returns.
+	out := w.Run(base.Cmd{Argv: []string{"sh", "-c", `(while kill -0 $PPID 2>/dev/null; do sleep 0.1; done) & echo $! > "$1"; echo said; exit 4`, "sh", pidFile}})
+	if out.Err != nil || out.Exit != 4 || string(out.Stdout) != "said\n" {
+		t.Errorf("got %+v", out)
 	}
 }
 

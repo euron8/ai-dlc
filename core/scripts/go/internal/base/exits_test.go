@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"ai-dlc/internal/basetest/routine"
 )
 
 func didPanic(f func()) (did bool) {
@@ -592,9 +594,10 @@ func signalChild(dir string) {
 			// The verb is between two commands when the signal comes, again and again. Each command looks,
 			// itself, for the mark the exit function leaves: one that finds it was started after the
 			// undoing began.
+			verb := routine.Self()
 			w.AtExit(func(x World) {
 				note("exit-started", "")
-				x.Run(Cmd{Argv: []string{"sleep", "0.5"}})
+				routine.Until(func() bool { return exists("late-start") }, func() bool { return verb.Waits(routine.ForGood) })
 				note("order", "the exit function ended; the lock is there: "+fmt.Sprint(exists("the.lock"))+"\n")
 			})
 			for i := 0; ; i++ {
@@ -607,8 +610,12 @@ func signalChild(dir string) {
 		case "exiting":
 			// The verb returns; the signal comes while its exit function's own command runs.
 			w.AtExit(func(x World) {
+				go func() { // tells the command that this program has taken the signal
+					routine.Until(w.exits.stopped)
+					note("stopping", "")
+				}()
 				note("ready", "")
-				out := x.Run(Cmd{Argv: []string{"sh", "-c", "sleep 1; echo done"}})
+				out := x.Run(Cmd{Argv: []string{"sh", "-c", `while [ ! -e "$1/stopping" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done; echo done`, "sh", dir}})
 				note("order", "the exit function's command said "+strings.TrimSpace(string(out.Stdout))+"; the lock is there: "+fmt.Sprint(exists("the.lock"))+"\n")
 			})
 			return Result{}
@@ -636,16 +643,16 @@ func signalChild(dir string) {
 		// trap. The child holds none of the command's pipes. The command itself does not sit in wait: a
 		// TERM that came just before the shell got there would leave its trap unrun for as long as a child
 		// lives. It runs one short command after another, and the trap runs between two of them.
-		script := `trap ': > "$1/cmd.term"; exit 0' TERM; echo $$ > "$1/cmd.pid"; (trap - TERM; : > "$1/ready"; exec sleep 300 </dev/null >/dev/null 2>&1) & while :; do sleep 0.1; done`
+		script := `trap ': > "$1/cmd.term"; exit 0' TERM; echo $$ > "$1/cmd.pid"; (trap - TERM; : > "$1/ready"; exec sleep 600 </dev/null >/dev/null 2>&1) & while kill -0 $PPID 2>/dev/null; do sleep 0.1; done`
 		switch mode {
 		case "deaf":
-			script = `trap '' TERM; echo $$ > "$1/cmd.pid"; sleep 300 & : > "$1/ready"; wait`
+			script = `trap '' TERM; echo $$ > "$1/cmd.pid"; sleep 600 & : > "$1/ready"; wait`
 		case "to-end": // the command has ended, and Run still reads what its child holds open
-			script = `echo $$ > "$1/cmd.pid"; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; : > "$1/ready"; exec sleep 300) &`
+			script = `echo $$ > "$1/cmd.pid"; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; : > "$1/ready"; exec sleep 600) &`
 		case "to-end-own": // and the child is in a group of its own, where no signal of Run's reaches it
-			script = `set -m; echo $$ > "$1/cmd.pid"; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; : > "$1/ready"; while [ -d "$1" ]; do sleep 0.1; done) &`
+			script = `set -m; echo $$ > "$1/cmd.pid"; (while kill -0 $$ 2>/dev/null; do sleep 0.05; done; : > "$1/ready"; while [ -d "$1" ] && kill -0 $PPID 2>/dev/null; do sleep 0.1; done) &`
 		case "orphan": // the command stops when asked and leaves a child that does not, and that holds none of its pipes
-			script = `(trap '' TERM; exec sleep 300 </dev/null >/dev/null 2>&1) & trap ': > "$1/cmd.term"; exit 0' TERM; echo $$ > "$1/cmd.pid"; : > "$1/ready"; while :; do sleep 0.1; done`
+			script = `(trap '' TERM; exec sleep 600 </dev/null >/dev/null 2>&1) & trap ': > "$1/cmd.term"; exit 0' TERM; echo $$ > "$1/cmd.pid"; : > "$1/ready"; while kill -0 $PPID 2>/dev/null; do sleep 0.1; done`
 		}
 		w.Run(Cmd{ToOutputEnd: strings.HasPrefix(mode, "to-end"), Argv: []string{"sh", "-c", script, "sh", dir}})
 		note("verb-continued", "the verb got control back\n")
@@ -681,6 +688,9 @@ func signalSet(ignore string) {
 }
 
 func TestMain(m *testing.M) {
+	if os.Getenv("AI_DLC_SIGNAL_CHILD")+os.Getenv("AI_DLC_READER_CHILD")+os.Getenv("AI_DLC_GROUP_CHILD") != "" {
+		go endWithParent(os.Getppid())
+	}
 	if set := os.Getenv("AI_DLC_SIGNAL_SET"); set != "" {
 		signalSet(set)
 	}
@@ -700,14 +710,21 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// endWithParent ends this program, which a test started, once the test's process is gone: Go's limit on a package ends a test without its
+// clean-up, and what the test started must not stay.
+func endWithParent(parent int) {
+	for os.Getppid() == parent {
+		time.Sleep(100 * time.Millisecond)
+	}
+	os.Exit(2)
+}
+
+// waitForFile returns once the file is there. No clock ends it: Go's limit on the package ends a test that hangs, and names it.
 func waitForFile(t *testing.T, path string) {
 	t.Helper()
-	for deadline := time.Now().Add(2 * time.Minute); ; {
+	for {
 		if _, err := os.Stat(path); err == nil {
 			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s never appeared", path)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -782,12 +799,7 @@ func TestSignal(t *testing.T) {
 				time.Sleep(100 * time.Millisecond)
 			}
 			cmd.Process.Signal(c.sig)
-			var err error
-			select {
-			case err = <-exited:
-			case <-time.After(3 * time.Minute):
-				t.Fatalf("the program never ended after %s", c.name)
-			}
+			err := <-exited
 			var ee *exec.ExitError
 			if !errors.As(err, &ee) || ee.ExitCode() != c.exit {
 				t.Errorf("exit: %v, want %d (stderr %q)", err, c.exit, errb.String())
@@ -825,19 +837,6 @@ func TestSignal(t *testing.T) {
 	}
 }
 
-// never reports that f did not return within a pause. It is used only where a correct program never
-// returns, so a slow machine cannot make a correct program fail.
-func never(f func()) bool {
-	done := make(chan struct{})
-	go func() { f(); close(done) }()
-	select {
-	case <-done:
-		return false
-	case <-time.After(300 * time.Millisecond):
-		return true
-	}
-}
-
 // realSides is a verb's World with real commands and locks under dir, and its Exits.
 func realSides(dir string) (World, *Exits, *bytes.Buffer) {
 	e := NewExits()
@@ -867,7 +866,7 @@ func TestVerbSideStopsAfterASignal(t *testing.T) {
 	}
 	// A command of the verb's is running when the signal comes.
 	answered := make(chan Out, 1)
-	go func() { answered <- w.Run(Cmd{Argv: []string{"sleep", "300"}}) }()
+	go func() { answered <- w.Run(Cmd{Argv: []string{"sleep", "600"}}) }()
 	for {
 		if groups, _ := e.waiting(); len(groups) == 1 {
 			break
@@ -902,7 +901,6 @@ func TestVerbSideStopsAfterASignal(t *testing.T) {
 	default:
 	}
 	mark := filepath.Join(dir, "started-after")
-	went := make(chan string, 5)
 	for label, f := range map[string]func(){
 		"Run":         func() { w.Run(Cmd{Argv: []string{"sh", "-c", `: > "$1"`, "sh", mark}}) },
 		"Lock":        func() { w.Lock(LockSpec{Dir: filepath.Join(dir, "verb.lock")}) },
@@ -910,20 +908,8 @@ func TestVerbSideStopsAfterASignal(t *testing.T) {
 		"the return":  func() { atExit(w, "t") },
 		"hold itself": e.hold,
 	} {
-		go func() {
-			f()
-			went <- label
-		}()
-	}
-	// One pause for all five: none of them ever goes on in a correct program.
-	pause := time.After(300 * time.Millisecond)
-waiting:
-	for {
-		select {
-		case label := <-went:
+		if !routine.Stops(f) {
 			t.Errorf("after a signal, %s went on", label)
-		case <-pause:
-			break waiting
 		}
 	}
 	if _, err := os.Stat(mark); err == nil {
@@ -951,7 +937,7 @@ func TestSignalWhileACommandStarts(t *testing.T) {
 		seen <- groups
 		return os.Environ()
 	}, e)
-	if !never(func() { run(Cmd{Argv: []string{"sh", "-c", `: > "$1"`, "sh", mark}}) }) {
+	if !routine.Stops(func() { run(Cmd{Argv: []string{"sh", "-c", `: > "$1"`, "sh", mark}}) }) {
 		t.Error("the call returned")
 	}
 	groups := <-seen
@@ -1031,31 +1017,30 @@ func TestGateRemovedWhileABreakerWaits(t *testing.T) {
 	if first == nil {
 		t.Fatal("no gate")
 	}
-	got := make(chan *os.File, 1)
-	go func() { got <- openGate(path) }() // waits behind the first
-	time.Sleep(100 * time.Millisecond)    // let it reach its wait; arriving later only makes this test easier to pass
-	os.Remove(path)                       // the first breaker is done: it removes the name while still holding it
-	third := openGate(path)               // a new breaker makes the name anew and holds it
+	got, waiter := make(chan *os.File, 1), make(chan routine.ID, 1)
+	go func() { waiter <- routine.Self(); got <- openGate(path) }()
+	id := <-waiter
+	// It has the first breaker's file open, and waits behind it.
+	routine.Until(func() bool { return id.In("syscall.Flock") }, func() bool { return len(got) == 1 })
+	if len(got) == 1 {
+		t.Fatal("the second breaker did not wait for the first")
+	}
+	os.Remove(path)         // the first breaker is done: it removes the name while still holding it
+	third := openGate(path) // a new breaker makes the name anew and holds it
 	if third == nil {
 		t.Fatal("no gate for the third breaker")
 	}
 	first.Close()
-	select {
-	case g := <-got:
-		g.Close()
-		third.Close()
-		t.Fatal("the waiting breaker went ahead on the removed file while another breaker held the name")
-	case <-time.After(300 * time.Millisecond):
-	}
 	third.Close()
-	select {
-	case g := <-got:
-		if g == nil {
-			t.Fatal("the waiting breaker never got the gate")
-		}
-		g.Close()
-	case <-time.After(time.Minute):
-		t.Fatal("the waiting breaker never got the gate after it was free")
+	g := <-got
+	if g == nil {
+		t.Fatal("the waiting breaker never got the gate")
+	}
+	defer g.Close()
+	mine, err1 := g.Stat()
+	named, err2 := os.Stat(path)
+	if err1 != nil || err2 != nil || !os.SameFile(mine, named) {
+		t.Errorf("the waiting breaker went ahead on the removed file, which the breaker that holds the name does not see (%v, %v)", err1, err2)
 	}
 }
 
@@ -1248,10 +1233,11 @@ func TestVerbWaitingForALockWhenTheSignalComes(t *testing.T) {
 	}
 	lock := OSLockExits(os.Getpid(), alive, e)
 	w := World{Root: dir, Lock: lock, Stderr: &bytes.Buffer{}}.WithExits(e)
-	got := make(chan error, 1)
+	verb, ended := make(chan routine.ID, 1), make(chan struct{})
 	go func() {
-		_, err := w.Lock(LockSpec{Dir: lockDir, Wait: time.Hour})
-		got <- err
+		defer close(ended)
+		verb <- routine.Self()
+		w.Lock(LockSpec{Dir: lockDir, Wait: time.Hour})
 	}()
 	<-looked // the verb is waiting
 	// An exit function asks for the same lock at once, while the verb's wait has not yet noticed the
@@ -1269,10 +1255,8 @@ func TestVerbWaitingForALockWhenTheSignalComes(t *testing.T) {
 	if err := os.RemoveAll(lockDir); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case err := <-got:
-		t.Errorf("the verb's Lock returned after the signal: %v", err)
-	case <-time.After(300 * time.Millisecond):
+	if !(<-verb).StopsBefore(ended) {
+		t.Error("the verb's Lock returned after the signal")
 	}
 	if _, err := os.Stat(lockDir); err == nil {
 		t.Error("the verb's side took the lock after the undoing was over")
@@ -1293,11 +1277,13 @@ func TestLockMkdirAndItsNoteAreOneStep(t *testing.T) {
 	e := NewExits()
 	done := make(chan struct{})
 	lockMadePause = func() {
+		undoing := make(chan routine.ID, 1)
 		go func() {
+			undoing <- routine.Self()
 			e.Run()
 			close(done)
 		}()
-		time.Sleep(50 * time.Millisecond) // long enough for an undoing that does not wait to finish
+		(<-undoing).WaitsBefore(routine.RWMutex, done) // an undoing that does not wait finishes here
 	}
 	defer func() { lockMadePause = func() {} }()
 	if _, err := OSLockExits(os.Getpid(), OSAlive, e)(LockSpec{Dir: dir}); err != nil {
@@ -1314,17 +1300,16 @@ func TestSleepDoesNotEndAfterASignal(t *testing.T) {
 	e := NewExits()
 	gate := make(chan struct{})
 	w := World{Sleep: func(time.Duration) { <-gate }, Stderr: &bytes.Buffer{}}.WithExits(e)
-	ended := make(chan struct{})
+	verb, ended := make(chan routine.ID, 1), make(chan struct{})
 	go func() {
+		defer close(ended)
+		verb <- routine.Self()
 		w.Sleep(time.Second)
-		close(ended)
 	}()
 	e.stop()
 	close(gate) // the real sleep is over
-	select {
-	case <-ended:
+	if !(<-verb).StopsBefore(ended) {
 		t.Error("the verb's sleep ended after the signal")
-	case <-time.After(300 * time.Millisecond):
 	}
 }
 
@@ -1507,16 +1492,15 @@ func TestGroupWordEdges(t *testing.T) {
 	e = signalled
 	mu.Unlock()
 	held.Stdin = strings.NewReader("")
-	returned := make(chan struct{})
+	runner, returned := make(chan routine.ID, 1), make(chan struct{})
 	go func() {
+		defer close(returned)
+		runner <- routine.Self()
 		RunProgram(held, "ai-dlc-release", []string{GroupWord})
-		close(returned)
 	}()
 	<-signalTaken // a ran and its undoing took the signal: from here on b must not start
-	select {
-	case <-returned:
+	if !(<-runner).StopsBefore(returned) {
 		t.Error("after a signal the group's runner returned")
-	case <-time.After(300 * time.Millisecond): // long enough for a runner that goes on to start b
 	}
 	if names() != "a" {
 		t.Errorf("after a signal during a's undoing, ran %s", names())
@@ -1537,11 +1521,13 @@ func TestVerbsUnlockIsOneStep(t *testing.T) {
 	done := make(chan struct{})
 	lockDropPause = func() {
 		dropping.Store(true)
+		undoing := make(chan routine.ID, 1)
 		go func() {
+			undoing <- routine.Self()
 			e.Run()
 			close(done)
 		}()
-		time.Sleep(50 * time.Millisecond) // long enough for an undoing that does not wait to run its function
+		(<-undoing).WaitsBefore(routine.RWMutex, done) // an undoing that does not wait runs its function here
 		dropping.Store(false)
 	}
 	defer func() { lockDropPause = func() {} }()
@@ -1565,25 +1551,14 @@ func TestVerbsLockDoesNotAnswerAfterASignal(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := NewExits()
-	asked := make(chan struct{})
-	var once sync.Once
 	alive := func(pid int) (time.Time, bool) {
 		if pid == 4242 {
 			e.stop()
-			once.Do(func() { close(asked) })
 		}
 		return time.Time{}, true
 	}
-	returned := make(chan error, 1)
-	go func() {
-		_, err := osLock(os.Getpid(), alive, e, newLockSet(), true)(LockSpec{Dir: lockDir})
-		returned <- err
-	}()
-	<-asked
-	select {
-	case err := <-returned:
-		t.Errorf("after a signal the verb's Lock answered: %v", err)
-	case <-time.After(300 * time.Millisecond): // long enough for a Lock that does answer
+	if !routine.Stops(func() { osLock(os.Getpid(), alive, e, newLockSet(), true)(LockSpec{Dir: lockDir}) }) {
+		t.Error("after a signal the verb's Lock answered")
 	}
 }
 

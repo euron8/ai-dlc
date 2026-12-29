@@ -466,19 +466,22 @@ func TestArmsAnArmThatHangs(t *testing.T) {
 }
 
 // TestArmsAnOutputThatStaysOpen: an arm that passes and ends, and leaves a child that never closes its output, is its
-// own row's FAIL at the limit. The limit is cut to 3 s here, more than Run reads on without ToOutputEnd.
+// own row's FAIL at the limit, which is cut to 3 s here. That the arm is read to its output's end is asked of the call itself: on
+// a slow computer the limit alone would end one that is not.
 func TestArmsAnOutputThatStaysOpen(t *testing.T) {
 	w, _ := armsProject(t)
 	run := w.Run
 	w.Run = func(c base.Cmd) base.Out {
 		if c.Timeout == armsLimit {
-			c.Timeout = 3 * time.Second
+			if c.Timeout = 3 * time.Second; !c.ToOutputEnd {
+				t.Error("the arm is not read to its output's end")
+			}
 		}
 		return run(c)
 	}
 	w = atRoot(w, w.Root)
 	armsPutOurs(t, w, armsExtFile, armsEntry("EXT-1|<!-- GATE_ARM: a.sh | native -->"))
-	put(t, w, armsTestHome+"a.sh", "echo GATE-ARM EXT-1 PASS examined=1 -; sleep 60 &\n")
+	put(t, w, armsTestHome+"a.sh", "echo GATE-ARM EXT-1 PASS examined=1 -; sleep 600 &\n")
 	o := armsWith(w, armsToyAsk, armsToy(), nil)
 	if x, _ := o.row("EXT-1"); x.Result != resFail || !strings.Contains(x.Message, "held its output open") || o.Nonce != "" {
 		t.Errorf("%+v, nonce %q", x, o.Nonce)

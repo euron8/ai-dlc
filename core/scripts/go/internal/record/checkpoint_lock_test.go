@@ -19,12 +19,12 @@ import (
 
 const checkpointContenders = 20
 
-// checkpointPatient makes a World wait two minutes for a lock instead of ten seconds, so that how long the
+// checkpointPatient makes a World wait an hour for a lock instead of ten seconds, longer than Go lets the package run, so that how long the
 // box takes to schedule twenty processes never decides a test.
 func checkpointPatient(w base.World) base.World {
 	take := w.Lock
 	w.Lock = func(l base.LockSpec) (func(), error) {
-		l.Wait = 2 * time.Minute
+		l.Wait = time.Hour
 		return take(l)
 	}
 	return w

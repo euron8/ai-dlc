@@ -8,7 +8,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"ai-dlc/internal/basetest"
 )
@@ -112,21 +111,8 @@ func TestEscLedgerIDsRefusesAPipe(t *testing.T) {
 	if err := syscall.Mkfifo(paths[0], 0o644); err != nil {
 		t.Skipf("SKIP no-pipe: %v", err)
 	}
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := EscLedgerIDs(w, w.Root)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Error("a pipe in the ledger's place read as a ledger")
-		}
-	case <-time.After(5 * time.Second):
-		// Let the reader go, so the test ends.
-		if f, err := os.OpenFile(paths[0], os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
-			f.Close()
-		}
-		t.Error("the reader opened the pipe and waited on it")
+	basetest.NoPipe(t, &w)
+	if _, _, err := EscLedgerIDs(w, w.Root); err == nil {
+		t.Error("a pipe in the ledger's place read as a ledger")
 	}
 }

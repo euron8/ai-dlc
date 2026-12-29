@@ -5,10 +5,10 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/basetest/routine"
 	"ai-dlc/internal/record"
 )
 
@@ -247,20 +247,31 @@ func TestRetroLandHookWrites(t *testing.T) {
 }
 
 // landEnd ends the process on a signal inside the verb and waits for the exit functions. What the verb itself
-// still does is up to it: its World is stopped.
-func landEnd(t *testing.T, x *landKit, arrive func(end func()) base.World) {
+// still does is up to it: its World is stopped. settled waits until that is over, or until what holds.
+func landEnd(t *testing.T, x *landKit, arrive func(end func()) base.World) (settled func(what func() bool)) {
 	t.Helper()
 	w := x.w
 	ended := make(chan int, 1)
 	run := arrive(func() { ended <- base.EndOnSignal(w, "ai-dlc", 15) })
-	go RetroLand(run, nil)
-	select {
-	case exit := <-ended:
-		if exit != 143 {
-			t.Errorf("exit %d", exit)
-		}
-	case <-time.After(60 * time.Second):
-		t.Fatal("the signal never ended the process")
+	verb, over := make(chan routine.ID, 1), make(chan struct{})
+	go func() {
+		defer close(over)
+		verb <- routine.Self()
+		RetroLand(run, nil)
+	}()
+	if exit := <-ended; exit != 143 {
+		t.Errorf("exit %d", exit)
+	}
+	id := <-verb
+	return func(what func() bool) {
+		routine.Until(what, func() bool { return id.Waits(routine.ForGood) }, func() bool {
+			select {
+			case <-over:
+				return true
+			default:
+				return false
+			}
+		})
 	}
 }
 
@@ -320,7 +331,7 @@ func TestRetroLandSignalMidRestore(t *testing.T) {
 	basetest.Beside(t)
 	x := landNew(t)
 	x.put(landLog, "one\nmine\n")
-	landEnd(t, x, func(end func()) base.World {
+	settled := landEnd(t, x, func(end func()) base.World {
 		w, writes := x.w, 0
 		w.FS = landFS{w.FS, func() {
 			if writes++; writes == 2 { // the first is the reset
@@ -333,6 +344,8 @@ func TestRetroLandSignalMidRestore(t *testing.T) {
 		return w
 	})
 	x.holds(landLog, "one\ntrunk\nmine\n")
+	// Which side took the line to print it is open: the verb's may still have to.
+	settled(func() bool { return strings.Contains(x.c.Stdout(), "set aside in ") })
 	if out := x.c.Stdout(); strings.Count(out, "LAND-HOOK-DIRT: set aside in ") != 1 || !strings.Contains(out, landLog+" appended\n") {
 		t.Error(out)
 	}

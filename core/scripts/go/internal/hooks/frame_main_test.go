@@ -520,12 +520,7 @@ func TestFrameUnreadablePayload(t *testing.T) {
 	}
 	asked := map[time.Duration]bool{}
 	for i := 0; i < 2; i++ {
-		select {
-		case d := <-sleeps:
-			asked[d] = true
-		case <-time.After(time.Minute): // bounds a failure only: both waits are asked before any row runs
-			t.Fatalf("disagreement: the frame asked the clock for %v only", asked)
-		}
+		asked[<-sleeps] = true // both waits are asked before any row runs
 	}
 	preClock := time.Duration(FrameLimit(evPre))*time.Second - frameClockMargin
 	if !asked[stopClock] || !asked[preClock] || stopClock == preClock {

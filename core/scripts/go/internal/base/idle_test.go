@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"ai-dlc/internal/basetest/routine"
 )
 
 // idleSeam puts the idle clock and timer in the test's hands: the clock reads what the test set, and a timer
@@ -59,13 +61,8 @@ func (s *idleSeam) goOff() {
 // wantArmed waits for the next timer and fails unless it was asked for d.
 func (s *idleSeam) wantArmed(t *testing.T, what string, d time.Duration) {
 	t.Helper()
-	select {
-	case got := <-s.armed:
-		if got != d {
-			t.Fatalf("%s: the idle timer was set for %s, want %s", what, got, d)
-		}
-	case <-time.After(3 * time.Minute):
-		t.Fatalf("%s: no idle timer was set", what)
+	if got := <-s.armed; got != d {
+		t.Fatalf("%s: the idle timer was set for %s, want %s", what, got, d)
 	}
 }
 
@@ -84,6 +81,10 @@ func endIfLeft(t *testing.T, dir string, returned *atomic.Bool) {
 		}
 	})
 }
+
+// idleLasts is the end of a script that runs until it is stopped, or until the test's process, which started it, is gone: a test that
+// Go's own limit ends runs no clean-up.
+const idleLasts = `while kill -0 $PPID 2>/dev/null; do sleep 0.1; done`
 
 // runIdle starts c in dir on a goroutine of its own and gives where its answer comes.
 func runIdle(t *testing.T, dir string, c Cmd) <-chan Out {
@@ -118,8 +119,8 @@ func TestIdleStopsACommandThatWritesNothing(t *testing.T) {
 			// Silent until the test says so, then one line, then silent for good. The child is the proof
 			// that the stop reaches the group.
 			script := `echo $$ > "$1/main"
-sleep 300 </dev/null >/dev/null 2>&1 & echo $! > "$1/child"
-while [ ! -e "$1/go" ]; do sleep 0.05; done
+(` + idleLasts + `) </dev/null >/dev/null 2>&1 & echo $! > "$1/child"
+while [ ! -e "$1/go" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done
 echo x`
 			if stream == "stderr" {
 				script += " >&2"
@@ -158,11 +159,7 @@ echo x`
 			// Four minutes on, the command writes.
 			s.advance(4 * time.Minute)
 			os.WriteFile(filepath.Join(dir, "go"), nil, 0o644)
-			select {
-			case <-tw.got:
-			case <-time.After(3 * time.Minute):
-				t.Fatal("the command never wrote")
-			}
+			<-tw.got
 			// The timer set before that byte goes off six minutes after it: nobody is asked, and the
 			// timer is set for the four minutes the command still has.
 			s.advance(6 * time.Minute)
@@ -174,12 +171,7 @@ echo x`
 			// Those pass in silence too: Alive is asked, says no, and the command is stopped.
 			s.advance(4 * time.Minute)
 			s.goOff()
-			var out Out
-			select {
-			case out = <-res:
-			case <-time.After(3 * time.Minute):
-				t.Fatal("Run never returned after Alive said no")
-			}
+			out := <-res
 			if !errors.Is(out.Err, ErrIdle) || out.Exit != -1 {
 				t.Errorf("want ErrIdle and exit -1, got %+v", out)
 			}
@@ -192,13 +184,8 @@ echo x`
 			}
 			var child int
 			fmt.Sscan(string(b), &child)
-			for deadline := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
-				if _, alive := OSAlive(child); !alive {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("the child %d outlived the stop", child)
-				}
+			for alive := true; alive; time.Sleep(5 * time.Millisecond) { // a killed child is there until the system has collected it
+				_, alive = OSAlive(child)
 			}
 		})
 	}
@@ -206,17 +193,12 @@ echo x`
 	t.Run("no Alive: the first silent idle time stops it", func(t *testing.T) {
 		s := newIdleSeam(t)
 		dir := t.TempDir()
-		res := runIdle(t, dir, Cmd{Argv: []string{"sh", "-c", `echo $$ > "$1/main"; exec sleep 300`, "sh", dir}, Idle: idle})
+		res := runIdle(t, dir, Cmd{Argv: []string{"sh", "-c", `echo $$ > "$1/main"; ` + idleLasts, "sh", dir}, Idle: idle})
 		s.wantArmed(t, "at the start", idle)
 		s.advance(idle)
 		s.goOff()
-		select {
-		case out := <-res:
-			if !errors.Is(out.Err, ErrIdle) || out.Exit != -1 {
-				t.Errorf("want ErrIdle and exit -1, got %+v", out)
-			}
-		case <-time.After(3 * time.Minute):
-			t.Fatal("Run never returned")
+		if out := <-res; !errors.Is(out.Err, ErrIdle) || out.Exit != -1 {
+			t.Errorf("want ErrIdle and exit -1, got %+v", out)
 		}
 	})
 
@@ -227,31 +209,19 @@ echo x`
 		// grace is as long as they need, so the verdict is the child's mark and nothing about speed.
 		old := termGraceNanos.Swap(int64(time.Hour))
 		t.Cleanup(func() { termGraceNanos.Store(old) })
-		script := `sh -c 'trap ": > \"$1/child.term\"; exit 0" TERM; echo $$ > "$1/child"; while :; do sleep 0.1; done' sh "$1" </dev/null >/dev/null 2>&1 &
-trap 'while [ ! -e "$1/child.term" ]; do sleep 0.05; done; exit 0' TERM
+		script := `sh -c 'trap ": > \"$1/child.term\"; exit 0" TERM; echo $$ > "$1/child"; while kill -0 $2 2>/dev/null; do sleep 0.1; done' sh "$1" $PPID </dev/null >/dev/null 2>&1 &
+trap 'while [ ! -e "$1/child.term" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done; exit 0' TERM
 echo $$ > "$1/main.tmp"; mv "$1/main.tmp" "$1/main"
-while [ ! -e "$1/child" ]; do sleep 0.05; done
+while [ ! -e "$1/child" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done
 : > "$1/ready"
-while :; do sleep 0.1; done`
+` + idleLasts
 		res := runIdle(t, dir, Cmd{Argv: []string{"sh", "-c", script, "sh", dir}, Idle: idle})
 		s.wantArmed(t, "at the start", idle)
-		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(5 * time.Millisecond) {
-			if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("the command never got ready")
-			}
-		}
+		waitForFile(t, filepath.Join(dir, "ready"))
 		s.advance(idle)
 		s.goOff()
-		select {
-		case out := <-res:
-			if !errors.Is(out.Err, ErrIdle) {
-				t.Errorf("want ErrIdle, got %+v", out)
-			}
-		case <-time.After(3 * time.Minute):
-			t.Fatal("Run never returned: the command's child was not asked to end")
+		if out := <-res; !errors.Is(out.Err, ErrIdle) { // it returns only once the child was asked to end
+			t.Errorf("want ErrIdle, got %+v", out)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "child.term")); err != nil {
 			t.Error("the command's child was not asked to end")
@@ -265,17 +235,13 @@ while :; do sleep 0.1; done`
 		tw := tellWriter{make(chan struct{}, 16)}
 		var asked atomic.Int32
 		c := Cmd{Argv: []string{"sh", "-c", `echo $$ > "$1/main"
-while [ ! -e "$1/go" ]; do sleep 0.05; done
+while [ ! -e "$1/go" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done
 echo x
-exec sleep 300`, "sh", dir}, Idle: idle, Stdout: tw, Alive: func() bool {
+` + idleLasts, "sh", dir}, Idle: idle, Stdout: tw, Alive: func() bool {
 			if asked.Add(1) == 1 {
 				s.advance(time.Minute)
 				os.WriteFile(filepath.Join(dir, "go"), nil, 0o644)
-				select {
-				case <-tw.got:
-				case <-time.After(3 * time.Minute):
-					t.Error("the command never wrote")
-				}
+				<-tw.got
 			}
 			return false
 		}}
@@ -286,13 +252,8 @@ exec sleep 300`, "sh", dir}, Idle: idle, Stdout: tw, Alive: func() bool {
 		s.wantArmed(t, "after a byte while Alive was asked", idle)
 		s.advance(idle)
 		s.goOff()
-		select {
-		case out := <-res:
-			if !errors.Is(out.Err, ErrIdle) || asked.Load() != 2 {
-				t.Errorf("want ErrIdle after Alive was asked twice, got %+v after %d", out, asked.Load())
-			}
-		case <-time.After(3 * time.Minute):
-			t.Fatal("Run never returned")
+		if out := <-res; !errors.Is(out.Err, ErrIdle) || asked.Load() != 2 {
+			t.Errorf("want ErrIdle after Alive was asked twice, got %+v after %d", out, asked.Load())
 		}
 	})
 	t.Run("a command that ends while Alive is asked is not stopped", func(t *testing.T) {
@@ -305,27 +266,18 @@ exec sleep 300`, "sh", dir}, Idle: idle, Stdout: tw, Alive: func() bool {
 		t.Cleanup(func() { runWaited = old })
 		// It ends without a byte, so that only its end can be what keeps it from being called idle.
 		c := Cmd{Argv: []string{"sh", "-c", `echo $$ > "$1/main"
-while [ ! -e "$1/go" ]; do sleep 0.05; done
+while [ ! -e "$1/go" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done
 exit 7`, "sh", dir}, Idle: idle, Alive: func() bool {
 			os.WriteFile(filepath.Join(dir, "go"), nil, 0o644)
-			select {
-			case <-waited:
-			case <-time.After(3 * time.Minute):
-				t.Error("the command never ended")
-			}
+			<-waited
 			return false
 		}}
 		res := runIdle(t, dir, c)
 		s.wantArmed(t, "at the start", idle)
 		s.advance(idle)
 		s.goOff()
-		select {
-		case out := <-res:
-			if out.Err != nil || out.Exit != 7 {
-				t.Errorf("want exit 7 and no error, got %+v", out)
-			}
-		case <-time.After(3 * time.Minute):
-			t.Fatal("Run never returned")
+		if out := <-res; out.Err != nil || out.Exit != 7 {
+			t.Errorf("want exit 7 and no error, got %+v", out)
 		}
 	})
 
@@ -336,13 +288,9 @@ exit 7`, "sh", dir}, Idle: idle, Alive: func() bool {
 			e := NewExits()
 			var returned atomic.Bool
 			endIfLeft(t, dir, &returned)
-			c := Cmd{Argv: []string{"sh", "-c", `echo $$ > "$1/main"; : > "$1/ready"; exec sleep 300`, "sh", dir}, Idle: idle, Alive: func() bool {
+			c := Cmd{Argv: []string{"sh", "-c", `echo $$ > "$1/main"; : > "$1/ready"; ` + idleLasts, "sh", dir}, Idle: idle, Alive: func() bool {
 				// The command is there first, so that "gone" below is the kill and nothing else.
-				for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-					if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
-						break
-					}
-				}
+				waitForFile(t, filepath.Join(dir, "ready"))
 				if how == "panics" {
 					panic("boom")
 				}
@@ -361,13 +309,8 @@ exit 7`, "sh", dir}, Idle: idle, Alive: func() bool {
 			s.wantArmed(t, "at the start", idle)
 			s.advance(idle)
 			s.goOff()
-			select {
-			case p := <-got:
-				if (how == "panics") != (p == "boom") {
-					t.Fatalf("what came out of Run: %v", p)
-				}
-			case <-time.After(3 * time.Minute):
-				t.Fatal("Run never ended")
+			if p := <-got; (how == "panics") != (p == "boom") {
+				t.Fatalf("what came out of Run: %v", p)
 			}
 			b, err := os.ReadFile(filepath.Join(dir, "main"))
 			if err != nil {
@@ -387,10 +330,11 @@ exit 7`, "sh", dir}, Idle: idle, Alive: func() bool {
 		s := newIdleSeam(t)
 		dir := t.TempDir()
 		w := RealWorld()
-		asked, back := make(chan struct{}), make(chan any, 1)
+		asked, verb, back := make(chan struct{}), make(chan routine.ID, 1), make(chan struct{})
 		go func() {
-			defer func() { back <- recover() }()
-			w.Run(Cmd{Dir: dir, Argv: []string{"sleep", "300"}, Idle: idle, Alive: func() bool {
+			defer func() { recover(); close(back) }()
+			verb <- routine.Self()
+			w.Run(Cmd{Dir: dir, Argv: []string{"sleep", "600"}, Idle: idle, Alive: func() bool {
 				close(asked)
 				for !w.exits.stopped() { // the signal comes while Alive is being asked
 					time.Sleep(time.Millisecond)
@@ -401,20 +345,14 @@ exit 7`, "sh", dir}, Idle: idle, Alive: func() bool {
 		s.wantArmed(t, "at the start", idle)
 		s.advance(idle)
 		s.goOff()
-		select {
-		case <-asked:
-		case <-time.After(3 * time.Minute):
-			t.Fatal("Alive was never asked")
-		}
-		ended := make(chan int, 1)
-		go func() { ended <- EndOnSignal(w, "p", 15) }()
-		if code := <-ended; code != 143 { // the runner itself gives up on a group left listed, in the end
+		<-asked
+		if code := EndOnSignal(w, "p", 15); code != 143 { // the runner itself gives up on a group left listed, in the end
 			t.Errorf("exit %d, want 143", code)
 		}
 		if live, _ := w.exits.waiting(); len(live) != 0 {
 			t.Errorf("still listed after the signal: %v", live)
 		}
-		if !never(func() { <-back }) {
+		if !(<-verb).StopsBefore(back) {
 			t.Error("the verb went on with the panic after a signal")
 		}
 	})
@@ -445,7 +383,7 @@ exit 7`, "sh", dir}, Idle: idle, Alive: func() bool {
 	})
 	t.Run("a Timeout that passes first is a timeout", func(t *testing.T) {
 		s := newIdleSeam(t)
-		out := OSRun(t.TempDir())(Cmd{Argv: []string{"sleep", "300"}, Idle: idle, Timeout: 100 * time.Millisecond})
+		out := OSRun(t.TempDir())(Cmd{Argv: []string{"sleep", "600"}, Idle: idle, Timeout: 100 * time.Millisecond})
 		if !errors.Is(out.Err, ErrTimeout) {
 			t.Errorf("want ErrTimeout, got %+v", out)
 		}
@@ -457,7 +395,7 @@ exit 7`, "sh", dir}, Idle: idle, Alive: func() bool {
 // is asked once per idle time until it says no.
 func TestIdleOnTheRealClock(t *testing.T) {
 	asked := 0
-	out := OSRun(t.TempDir())(Cmd{Argv: []string{"sleep", "300"}, Idle: 30 * time.Millisecond, Alive: func() bool {
+	out := OSRun(t.TempDir())(Cmd{Argv: []string{"sleep", "600"}, Idle: 30 * time.Millisecond, Alive: func() bool {
 		asked++
 		return asked < 3
 	}})

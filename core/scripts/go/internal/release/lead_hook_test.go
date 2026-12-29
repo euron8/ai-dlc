@@ -37,7 +37,7 @@ func newHookLab(t *testing.T) *hookLab {
 	l := &hookLab{leadLab: newLeadLab(t), log: t.TempDir()}
 	stage := func(name string) string {
 		return testSh + "echo '" + name + "' \"$*\" >> '" + l.log + "/order'\nls \"$(git rev-parse --path-format=absolute --git-common-dir)\" | grep -c '^" + leadGateMarker + "' >> '" + l.log + "/marker'\n" +
-			"cat > '" + l.log + "/lines." + name + "'\necho \"$AI_DLC_PROJECT_ROOT\" > '" + l.log + "/root'\n[ ! -f '" + l.log + "/hold." + name + "' ] || exec sleep 60\n[ ! -f '" + l.log + "/fail." + name + "' ] || exit 4\n"
+			"cat > '" + l.log + "/lines." + name + "'\necho \"$AI_DLC_PROJECT_ROOT\" > '" + l.log + "/root'\n[ ! -f '" + l.log + "/hold." + name + "' ] || exec sleep 600\n[ ! -f '" + l.log + "/fail." + name + "' ] || exit 4\n"
 	}
 	put(t, l.w, leadHook, string(text))
 	put(t, l.w, "core/scripts/go/go.mod", "module x\n")

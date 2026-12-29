@@ -11,10 +11,12 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"ai-dlc/internal/basetest/routine"
 )
 
-// untilGo ends the child of a command once the test has written the file go, or removed the directory.
-const untilGo = `while [ -d "$1" ] && [ ! -f "$1/go" ]; do sleep 0.05; done`
+// untilGo ends the child of a command once the test has written the file go, or removed the directory, or is gone itself.
+const untilGo = `while [ -d "$1" ] && [ ! -f "$1/go" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done`
 
 func outputEndGo(t *testing.T, dir string) {
 	t.Helper()
@@ -71,6 +73,9 @@ func TestToOutputEndTimeout(t *testing.T) {
 			_, asked := os.Stat(filepath.Join(dir, "asked"))
 			if ended = after == nil && asked != nil; !ended {
 				outputEndGo(t, dir)
+				if _, err := os.Stat(filepath.Join(dir, "child")); err == nil && own != "" {
+					waitForFile(t, filepath.Join(dir, "ended")) // its last write, before the directory goes
+				}
 			}
 		}
 		if own != "" {
@@ -84,20 +89,17 @@ func TestToOutputEndTimeout(t *testing.T) {
 			t.Fatalf("the child's number: %q, %v", b, err)
 		}
 		// A killed child answers until the system has collected it; one left running ends only on the file go.
-		for deadline := time.Now().Add(2 * time.Minute); syscall.Kill(child, 0) == nil; time.Sleep(5 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				outputEndGo(t, dir)
-				t.Fatal("the child in the group still runs")
-			}
+		for syscall.Kill(child, 0) == nil {
+			time.Sleep(5 * time.Millisecond)
 		}
 	}
 }
 
 // A child may wait for the command's own end: the command is collected then, not when its output ends. The child
-// gives up after some 20 seconds, so that a Run that does not collect it returns too.
+// gives up once this process is gone, so that a Run that does not collect it leaves nothing behind.
 func TestToOutputEndWatcher(t *testing.T) {
 	t.Parallel()
-	const watch = `(n=0; while kill -0 $$ 2>/dev/null; do n=$((n+1)); [ $n -gt 200 ] && break; sleep 0.1; done; [ $n -gt 200 ] && echo gave up || echo watcher) & echo mine; exit 4`
+	const watch = `(while kill -0 $$ 2>/dev/null && kill -0 $PPID 2>/dev/null; do sleep 0.1; done; echo watcher) & echo mine; exit 4`
 	for _, limit := range []time.Duration{0, time.Hour} {
 		out := OSRun(t.TempDir())(Cmd{ToOutputEnd: true, Timeout: limit, Argv: []string{"/bin/sh", "-c", watch}})
 		if out.Err != nil || out.Exit != 4 || string(out.Stdout) != "mine\nwatcher\n" {
@@ -120,7 +122,10 @@ func TestToOutputEndNumber(t *testing.T) {
 		}
 		done := make(chan Out, 1)
 		script := "set -m; (" + untilGo + `; echo late; : > "$1/ended") & echo $$ > "$1/pid"; exit 0`
+		verb, returned := make(chan routine.ID, 1), make(chan struct{})
 		go func() {
+			defer close(returned)
+			verb <- routine.Self()
 			done <- OSRunExits(dir, os.Environ, e)(Cmd{ToOutputEnd: true, Argv: []string{"/bin/bash", "-c", script, "bash", dir}})
 		}()
 		waitForFile(t, filepath.Join(dir, "pid"))
@@ -135,10 +140,8 @@ func TestToOutputEndNumber(t *testing.T) {
 			e.stop()
 			outputEndGo(t, dir)
 			waitForFile(t, filepath.Join(dir, "ended"))
-			select {
-			case out := <-done:
-				t.Errorf("Run returned after a signal: %+v", out)
-			case <-time.After(time.Second): // a slow machine can hide a wrong return here, and cannot invent one
+			if !(<-verb).StopsBefore(returned) {
+				t.Errorf("Run returned after a signal: %+v", <-done)
 			}
 			continue
 		}
@@ -206,7 +209,7 @@ func TestToOutputEndStreams(t *testing.T) {
 		t.Errorf("a writer that takes nothing: %+v", out)
 	}
 	// And a command that writes on is told that nobody reads, so it ends.
-	if out := run("while :; do echo a; done", Cmd{Timeout: time.Minute, Stdout: outputEndShut{}}); out.Err != nil || out.Exit != 141 {
+	if out := run("while kill -0 $PPID 2>/dev/null; do echo a; done", Cmd{Timeout: time.Hour, Stdout: outputEndShut{}}); out.Err != nil || out.Exit != 141 {
 		t.Errorf("a writer that takes nothing, written to without end: %+v", out)
 	}
 	// A file that is no program is told as such, and at once: nothing is left to be waited for.

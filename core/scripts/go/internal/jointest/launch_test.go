@@ -1,7 +1,6 @@
 package jointest
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -598,9 +597,7 @@ func TestLaunchBuildingFileOfAnIdGivenToAnotherProcess(t *testing.T) {
 	tr := newTree(t)
 	os.MkdirAll(filepath.Dir(tr.bin("ai-dlc")), 0o755)
 	os.WriteFile(tr.bin("ai-dlc")+".building", []byte(strconv.Itoa(os.Getpid())+" Thu Jan  1 00:00:00 1970\n"), 0o644)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(tr.src, "ai-dlc"), "verbs")
+	cmd := exec.Command(filepath.Join(tr.src, "ai-dlc"), "verbs")
 	cmd.Env, cmd.Dir = tr.env(true), tr.src
 	out, err := cmd.Output()
 	if err != nil || !strings.Contains(string(out), "version\n") || tr.builds() != 1 {

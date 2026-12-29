@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -436,19 +437,34 @@ func TestLifeRulesFloorPluginNotRun(t *testing.T) {
 	start := func(x *tRec) Answer { return lifeFloorRow(x.w, tFloorPayload("startup")) }
 
 	x := tFloorNew(t)
-	runs := tFloorPlugin(t, x, "sleep 300 & echo $! > "+x.w.Root+"/pid; wait")
+	pidFile := x.w.Root + "/pid"
+	runs := tFloorPlugin(t, x, "(while kill -0 "+strconv.Itoa(os.Getpid())+" 2>/dev/null; do sleep 0.1; done) & echo $! > "+pidFile+"; wait")
 	x.c.SetEnv(lifeFloorLimitEnv, "1")
+	hang := x.w.Run
+	x.w.Run = func(c base.Cmd) base.Out { // the hook is stopped once its child is there, however long that takes
+		if c.Argv[0] != "node" {
+			return hang(c)
+		}
+		if c.Timeout != time.Second {
+			t.Errorf("the hook is given %v", c.Timeout)
+		}
+		c.Timeout, c.Idle = time.Hour, 100*time.Millisecond
+		c.Alive = func() bool { b, _ := os.ReadFile(pidFile); return len(b) == 0 }
+		out := hang(c)
+		if errors.Is(out.Err, base.ErrIdle) {
+			out.Err = base.ErrTimeout
+		}
+		return out
+	}
 	a := start(x)
 	tRecWant(t, "hung", a.Message, "could not run because its hook did not answer in 1 s")
 	if tFloorRecord(x) != "" || strings.Count(runs(), "\n") != 1 {
 		t.Errorf("hung: record %q, runs %q", tFloorRecord(x), runs())
 	}
 	var pid int
-	b, _ := os.ReadFile(x.w.Root + "/pid")
+	b, _ := os.ReadFile(pidFile)
 	fmt.Sscan(string(b), &pid)
-	if _, alive := base.OSAlive(pid); pid == 0 || alive {
-		t.Errorf("process %d is still there", pid)
-	}
+	basetest.Gone(t, pid)
 
 	p := tFloorPayload("startup")
 	p.Deadline = x.w.Now()

@@ -136,11 +136,11 @@ func TestGroupSignals(t *testing.T) {
 		{name: "INT, survived, then TERM", group: shared, script: "trap '' INT TERM; kill -INT 0; kill 0; exit 3", exit: 143},
 		{name: "INT, whose trap sends TERM", group: shared, script: "trap 'kill 0' INT; kill -INT 0; exit 3", exit: 143},
 		{name: "INT, survived, then TERM, and told too", group: withINT, script: "trap '' INT TERM; kill -INT 0; kill 0; exit 3", exit: 143},
-		{name: "timeout, past its limit", group: shared, script: "exec timeout 1 sleep 60", heard: `124 ""`},
-		{name: "timeout, past its limit, with QUIT", group: withINT, script: "ulimit -c 0; exec timeout -s QUIT 1 sleep 60", heard: `124 ""`},
-		{name: "timeout, past its limit, with INT", group: withINT, script: "exec timeout -s INT 1 sleep 60", heard: `124 ""`},
-		{name: "timeout, whose command signals its group", group: shared, script: "exec timeout 60 sh -c 'kill 0; sleep 1; exit 3'", heard: `143 ""`},
-		{name: "timeout, and TERM to the program", group: shared, script: ": > $1/ready; exec timeout 60 sleep 60", sig: syscall.SIGTERM, exit: 143},
+		{name: "timeout, past its limit", group: shared, script: "exec timeout 1 sleep 600", heard: `124 ""`},
+		{name: "timeout, past its limit, with QUIT", group: withINT, script: "ulimit -c 0; exec timeout -s QUIT 1 sleep 600", heard: `124 ""`},
+		{name: "timeout, past its limit, with INT", group: withINT, script: "exec timeout -s INT 1 sleep 600", heard: `124 ""`},
+		{name: "timeout, whose command signals its group", group: shared, script: "exec timeout 600 sh -c 'kill 0; sleep 1; exit 3'", heard: `143 ""`},
+		{name: "timeout, and TERM to the program", group: shared, script: ": > $1/ready; exec timeout 600 sleep 600", sig: syscall.SIGTERM, exit: 143},
 		{name: "itself alone, TERM", group: withINT, script: "kill $$; exit 3", heard: `143 ""`},
 		{name: "itself alone, INT", group: withINT, script: "kill -INT $$; exit 3", heard: `130 ""`},
 		{name: "itself alone, KILL", group: withINT, script: "kill -KILL $$; exit 3", heard: `137 ""`},
@@ -148,12 +148,12 @@ func TestGroupSignals(t *testing.T) {
 		{name: "no signal, output file", group: withINT, how: "output file", script: "echo said; exit 3", heard: `3 "said\n"`},
 		{name: "a child, late", group: shared, script: late, heard: `3 "said\n"`},
 		{name: "a child, late, to its output's end", group: shared, how: "to its output's end", script: lateEnd, exit: 143},
-		{name: "a child that keeps the output", group: shared, how: "short grace", script: `(while [ ! -e "$1/heard" ] && [ -d "$1" ]; do sleep .01; done; echo late) & echo said; until [ -e "$1/read" ]; do sleep .01; done; exit 0`, heard: `0 "said\n"`},
-		{name: "a timeout", group: shared, how: "timeout", script: "exec sleep 60", heard: ErrTimeout.Error()},
-		{name: "a timeout, TERM ignored", group: shared, how: "timeout", script: "trap '' TERM; while :; do sleep .01; done", heard: ErrTimeout.Error()},
-		{name: "TERM to the program", group: shared, script: ": > $1/ready; exec sleep 60", sig: syscall.SIGTERM, exit: 143},
-		{name: "INT to the program", group: shared, script: ": > $1/ready; exec sleep 60", sig: syscall.SIGINT, exit: 130},
-		{name: "HUP to the program", group: shared, script: ": > $1/ready; exec sleep 60", sig: syscall.SIGHUP, exit: 129},
+		{name: "a child that keeps the output", group: shared, how: "short grace", script: `(while [ ! -e "$1/heard" ] && [ -d "$1" ] && kill -0 $PPID 2>/dev/null; do sleep .01; done; echo late) & echo said; while [ ! -e "$1/read" ] && kill -0 $PPID 2>/dev/null; do sleep .01; done; exit 0`, heard: `0 "said\n"`},
+		{name: "a timeout", group: shared, how: "timeout", script: "exec sleep 600", heard: ErrTimeout.Error()},
+		{name: "a timeout, TERM ignored", group: shared, how: "timeout", script: "trap '' TERM; while kill -0 $PPID; do sleep .01; done", heard: ErrTimeout.Error()},
+		{name: "TERM to the program", group: shared, script: ": > $1/ready; exec sleep 600", sig: syscall.SIGTERM, exit: 143},
+		{name: "INT to the program", group: shared, script: ": > $1/ready; exec sleep 600", sig: syscall.SIGINT, exit: 130},
+		{name: "HUP to the program", group: shared, script: ": > $1/ready; exec sleep 600", sig: syscall.SIGHUP, exit: 129},
 		{name: "not with an idle time", group: shared, how: "idle", script: "exit 3", heard: errGroupIdle.Error()},
 		{name: "a zero byte in its environment", group: shared, how: "a zero byte", script: "exit 3", heard: "exec: environment variable contains NUL"},
 		{name: "a watcher that does not answer", group: shared, how: "no answer", script: "exit 3", heard: "refused"},
@@ -182,7 +182,6 @@ func TestGroupSignals(t *testing.T) {
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			defer time.AfterFunc(time.Minute, func() { cmd.Process.Kill() }).Stop()
 			ended := make(chan error, 1)
 			go func() { ended <- cmd.Wait() }()
 			for sent := row.sig == 0; !sent && len(ended) == 0; time.Sleep(5 * time.Millisecond) {
@@ -217,16 +216,9 @@ func TestWatchedGroupsInOrder(t *testing.T) {
 	ready := filepath.Join(t.TempDir(), "ready")
 	ended := make(chan Out, 1)
 	go func() {
-		ended <- OSRunExits("/", os.Environ, e)(Cmd{Argv: []string{"sh", "-c", `: > "$1"; exec sleep 300`, "sh", ready}, Group: GroupShared})
+		ended <- OSRunExits("/", os.Environ, e)(Cmd{Argv: []string{"sh", "-c", `: > "$1"; exec sleep 600`, "sh", ready}, Group: GroupShared})
 	}()
-	for limit := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
-		if _, err := os.Stat(ready); err == nil {
-			break
-		}
-		if time.Now().After(limit) {
-			t.Fatal("the command never ran")
-		}
-	}
+	waitForFile(t, ready)
 	groups, _ := e.waiting()
 	if len(groups) != 2 {
 		t.Fatalf("groups %v", groups)

@@ -24,7 +24,7 @@ func (l *leadLab) stopped(words string, args ...string) (int, string) {
 	}
 	dir := l.t.TempDir()
 	// Once: the command is run, and its answer is held back.
-	shim := testSh + "'" + git + "' \"$@\"\nrc=$?\ncase \"$*\" in *'" + words + "'*) if mkdir '" + dir + "/held' 2>/dev/null; then exec sleep 60; fi ;; esac\nexit $rc\n"
+	shim := testSh + "'" + git + "' \"$@\"\nrc=$?\ncase \"$*\" in *'" + words + "'*) if mkdir '" + dir + "/held' 2>/dev/null; then exec sleep 600; fi ;; esac\nexit $rc\n"
 	if err := os.WriteFile(dir+"/git", []byte(shim), 0o755); err != nil {
 		l.t.Fatal(err)
 	}
