@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1496.0] - 2026-12-28
+
+### A wait on a round-dispatcher that got the step file's own brief is no longer refused (BL-1550)
+
+- `round wait --dispatch <agent id>` refused the round-dispatcher when its prompt was the brief of `_dispatch-protocol.md`, copied as that file says. The brief mentions the directory `team-roles/`, and the wait took any mention of it for a role. The dispatch guard did not, so it had written no spawn-ledger row, and the wait had nothing to go by. `round wait-dispatch-ts` refused in the same way. A brief reworded by hand to get past this is no longer needed.
+- The guard and the wait now ask one rule whether a prompt names a role: the path of a role's file, `team-roles/<name>.md`, or a line `role: <name>` outside a fence. A `subagent_type`, whatever it says, still counts as a role to the wait. What the guard answers is unchanged.
+- Behaviour change: a dispatch whose prompt has a `role: <name>` line, and whose spawn-ledger row is missing, is now refused by both verbs, as one that names a role's file already was. The guard writes that row for every dispatch it judges, or says that it could not. Wait without `--dispatch` in that case.
+- Behaviour change: where a dispatch has no row, and its line in the lead's transcript is cut short after its time and names a role's file or only their directory, `round wait-dispatch-ts` now says that the record is damaged, as it did for such a line that names neither, and no longer that there is no row. For an old in-flight row of such a dispatch, `check artifact-budget` skipped the row with a line, and now names it, says that its dispatch time is not known, and answers exit 2. Set the row's status when its teammate has ended: only a row in flight is judged.
+- The brief in `_dispatch-protocol.md` keeps its words, and the fix is in the lookup: a check that looks for "names no `team-roles/` path" in that file still finds it.
+
 ## [0.1495.0] - 2026-12-28
 
 ### Two update comparisons of one project no longer take each other's worktree away (BL-1549)

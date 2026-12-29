@@ -142,7 +142,7 @@ const waitDispatchEcho = `{"type":"api-request`
 // waitDispatchLeadTime reads when a teammate bound to no role was dispatched, from the bytes of the lead's own
 // transcript: the timestamp of the one line that holds the tool use, cut to the second. ok is false unless
 // exactly one line that is no echo names the id, and that line is the lead's own, is an Agent or Task tool use
-// of that id, and names no role: no subagent_type and no path of a role file.
+// of that id, and is bound to no role: no subagent_type, and no prompt that names a role.
 func waitDispatchLeadTime(data []byte, toolUse string) (ts string, epoch int64, ok bool) {
 	if toolUse == "" {
 		return "", 0, false
@@ -159,7 +159,7 @@ func waitDispatchLeadTime(data []byte, toolUse string) (ts string, epoch int64, 
 		}
 	})
 	if n != 1 || !bytes.Contains(line, pair) || !utf8.Valid(line) || !waitDispatchIsUse(line, toolUse) ||
-		waitDispatchRoleBound(line) {
+		waitDispatchRoleBound(line, toolUse) {
 		return "", 0, false
 	}
 	lines, _ := record.TranscriptParse(line, record.TranscriptOptions{DropSidechain: true})
@@ -191,12 +191,11 @@ func waitDispatchIsUse(raw []byte, toolUse string) bool {
 	return false
 }
 
-// waitDispatchRoleBound says whether a line names a role, in its bytes or in what its escapes stand for.
-func waitDispatchRoleBound(line []byte) bool {
-	names := func(b []byte) bool {
-		return bytes.Contains(b, []byte(`"subagent_type"`)) || bytes.Contains(b, []byte("team-roles/"))
-	}
-	if names(line) {
+// waitDispatchRoleBound says whether the dispatch of that id on a line is bound to a role: the line has a
+// subagent_type, in its bytes or in what its escapes stand for, or the prompt names a role.
+func waitDispatchRoleBound(line []byte, toolUse string) bool {
+	typed := []byte(`"subagent_type"`)
+	if bytes.Contains(line, typed) || waitDispatchPromptBound(line, toolUse) {
 		return true
 	}
 	var v any
@@ -204,7 +203,32 @@ func waitDispatchRoleBound(line []byte) bool {
 		return true
 	}
 	plain, err := json.Marshal(v)
-	return err != nil || names(plain)
+	return err != nil || bytes.Contains(plain, typed)
+}
+
+// waitDispatchPromptBound says whether a dispatch of that id on a line has a prompt that names a role as the dispatch
+// guard reads it, or a prompt that is no text. A line that cannot be read, or holds no such dispatch, has none.
+func waitDispatchPromptBound(line []byte, toolUse string) bool {
+	lines, _ := record.TranscriptParse(line, record.TranscriptOptions{})
+	for _, l := range lines {
+		for _, b := range l.Blocks() {
+			if b.ID != toolUse || b.Type != "tool_use" {
+				continue
+			}
+			var in map[string]json.RawMessage
+			if json.Unmarshal(b.Fields["input"], &in) != nil || in["prompt"] == nil {
+				continue
+			}
+			var prompt string
+			if json.Unmarshal(in["prompt"], &prompt) != nil {
+				return true
+			}
+			if role, _ := DispatchPromptRole(DispatchPlain(prompt)); role != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // waitDispatchCutSecond drops a stamp's fraction of a second: `...:05.123Z` is `...:05Z`. ok is false when what

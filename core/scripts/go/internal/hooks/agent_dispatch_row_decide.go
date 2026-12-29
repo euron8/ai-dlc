@@ -8,6 +8,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 )
 
 // agentScalar is a JSON value as text: a string's text, "" for a value that is absent, null or false, and any other
@@ -21,9 +22,7 @@ func agentScalar(raw json.RawMessage) string {
 }
 
 // agentPlain is a text without its NUL bytes and its closing line ends.
-func agentPlain(s string) string {
-	return strings.TrimRight(strings.ReplaceAll(s, "\x00", ""), "\n")
-}
+func agentPlain(s string) string { return round.DispatchPlain(s) }
 
 // agentCut is the longest opening of s that is at most n bytes and ends at a character's end.
 func agentCut(s string, n int) string {
@@ -34,23 +33,6 @@ func agentCut(s string, n int) string {
 		n--
 	}
 	return s[:n]
-}
-
-// agentUnfenced calls f with each line of a brief that stands outside a fence of three backticks or tildes.
-func agentUnfenced(text string, f func(line string)) {
-	fence := false
-	for _, l := range strings.Split(text, "\n") {
-		if agentFence(l) {
-			fence = !fence
-		} else if !fence {
-			f(l)
-		}
-	}
-}
-
-func agentFence(line string) bool {
-	l := strings.TrimLeft(line, base.Blanks)
-	return strings.HasPrefix(l, "```") || strings.HasPrefix(l, "~~~")
 }
 
 var agentBulletRE = regexp.MustCompile(`^[ \t]*([-*][ \t]+)?`)
@@ -103,7 +85,7 @@ func agentReadLines(text string) (out agentLines) {
 	keys, plans, rems, valid := 0, 0, 0, ""
 	invalid := false
 	shardKey, planKey := strings.TrimSuffix(record.BriefShardKey, ":"), strings.TrimSuffix(record.BriefGatePlanKey, ":")
-	agentUnfenced(text, func(l string) {
+	round.DispatchUnfenced(text, func(l string) {
 		if v, ok := agentKeyed(l, agentRemediatesKey); ok {
 			rems++
 			out.Remediates = agentWord(v, "*_` \t", "*_`\"")

@@ -10,6 +10,7 @@ import (
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/checks"
 	"ai-dlc/internal/record"
+	"ai-dlc/internal/round"
 	"ai-dlc/internal/state"
 )
 
@@ -112,25 +113,13 @@ func agentQuote(s string) json.RawMessage {
 	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
-var (
-	agentRolePathRE = regexp.MustCompile(`team-roles/([a-z][a-z-]*)\.md`)
-	agentRoleLineRE = regexp.MustCompile(`^role: ([a-z][a-z-]*)[ \t\r]*$`)
-	agentRoleNameRE = regexp.MustCompile(`^[a-z][a-z-]*$`)
-)
+var agentRoleNameRE = regexp.MustCompile(`^[a-z][a-z-]*$`)
 
 // agentRoleOf is the role a dispatch names and whether its prompt names the role's file: the first role file in
 // the prompt, else the first line `role: <name>` outside a fence, else the subagent type.
 func agentRoleOf(c agentCall) (role string, cited bool) {
-	if m := agentRolePathRE.FindStringSubmatch(c.Prompt); m != nil {
-		return m[1], true
-	}
-	agentUnfenced(c.Prompt, func(l string) {
-		if m := agentRoleLineRE.FindStringSubmatch(l); m != nil && role == "" {
-			role = m[1]
-		}
-	})
-	if role != "" {
-		return role, false
+	if role, cited = round.DispatchPromptRole(c.Prompt); role != "" {
+		return role, cited
 	}
 	for _, l := range strings.Split(c.Type, "\n") {
 		if agentRoleNameRE.MatchString(l) {
@@ -439,8 +428,8 @@ var (
 // another role.
 func agentMentionOnly(role, prompt string) bool {
 	other := false
-	agentUnfenced(prompt, func(l string) {
-		if m := agentRoleLineRE.FindStringSubmatch(l); m != nil && m[1] != role {
+	round.DispatchUnfenced(prompt, func(l string) {
+		if m := round.DispatchRoleLineRE.FindStringSubmatch(l); m != nil && m[1] != role {
 			other = true
 		}
 	})
@@ -455,7 +444,7 @@ func agentMentionOnly(role, prompt string) bool {
 			return false
 		}
 		named = false
-		for _, p := range agentRolePathRE.FindAllString(s, -1) {
+		for _, p := range round.DispatchRolePathRE.FindAllString(s, -1) {
 			if p != path {
 				return false
 			}

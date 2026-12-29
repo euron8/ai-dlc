@@ -59473,3 +59473,34 @@ Provenance: batch 286, cluster SAMEPATH; id allocated by lead ai-dlc-manager.
 **LANDED (v0.1495.0).** Batch 286. Items 1 and 2 are built and held by the tests named above.
 
 verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestClassifyDifferentialSamePath|TestClassifyDifferentialAddFails|TestClassifyTempRefused|TestClassifyDifferentialStopped)$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 4 ]
+## BL-1550 — a wait refuses the round-dispatcher that was started with the step file's own brief
+
+Candidate: PC-S327-ROUND-DISPATCHER-BRIEF-TEMPLATE-NAMES-TEAM-ROLES-REFUSES-BEAT.
+
+Done when a dispatcher whose prompt is the round-dispatcher's brief, copied word for word from `core/skills/ai-dlc/steps/_dispatch-protocol.md`, is taken by `round wait --dispatch`.
+
+The defect: a dispatch without a role gets no row in the spawn ledger, and a wait then takes its time from the lead's transcript, but only for a dispatch that names no role. The dispatch guard and the wait each had a rule of their own for that. The guard looks for the path of a role's file, a line `role: <name>` outside a fence, or a subagent type. The wait looked for the text `team-roles/` anywhere in the transcript line. The brief says that a member's brief "names no `team-roles/` path", so the guard found no role and wrote no row, and the wait found one and refused: "the ledger holds no row for the tool-use id ..., and the lead's transcript gives no single dispatch of it that names no role".
+
+Cost on record: one refused beat in one round, worked round with a brief written by hand. The lead of every round that copies the brief as told meets it.
+
+By run on 0.1494.0 with the built program: the brief as shipped is refused with exit 2 by `round wait --dispatch` and by `round wait-dispatch-ts`; the same brief without that text is taken; a prompt that names a role's file is refused, as it must be.
+
+Work list:
+
+1. BUILT. One rule, `DispatchPromptRole` in `internal/round/dispatch_role_decide.go`, says which role a prompt names. The guard and both readings of the lead's transcript call it (`waitDispatchLeadTime`, and `waitDispatchWideLead`, which had a copy of the text search that the candidate does not name). They read the prompt of the dispatch asked for, not the whole line. A `subagent_type` still counts as a role to the wait whatever it says, also where the guard finds none in it. A prompt that is no text is refused.
+
+Why not the brief's words: with those changed, the next prompt that mentions the directory would be refused again, and nothing would hold the two rules together. The brief is as it was, so a check that looks for its words still finds them.
+
+BEHAVIOUR CHANGE: a dispatch with a `role: <name>` line in its prompt and no row was taken by the wait, and is now refused, as one that names a role's file was. The guard finds a role in both and writes the row, so a dispatch it judged has one, unless the row could not be written, which it says at the dispatch. The caller sees the refusal above and waits without `--dispatch`. The other way round, `team-roles/<name>` without `.md` is no role to the guard and is now none to the wait.
+
+A second one, in a rare state: a dispatch without a row whose line in the transcript is cut short after its time, and names a role's file or only their directory, gave the cause `no-row` and now gives `unsure`, as a cut line that names neither did. Its prompt cannot be read, so whether it names a role is not known, and damage is not taken for absence. No time is given in either case. `round wait` refuses as before; `check artifact-budget`, which skips an old in-flight row for `no-row` with a line, names it for `unsure`, says that its dispatch time is not known, and answers exit 2. The lead sets the row's status when its teammate has ended, since only a row in flight is judged. Found by a reviewer's reading, and held by two rows of `TestWaitDispatchWide`.
+
+Result: `TestAgentDispatchLookupAgrees` gives eight prompts, the shipped brief first, to the guard and then to both verbs' readings with the row taken away. It was red on the code before, on the shipped brief among others. The guard's own tests are unchanged and pass.
+
+Step: n/a
+
+Provenance: batch 286, cluster ROUNDBRIEF; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1496.0).** Batch 286. Item 1 is built and held by `TestAgentDispatchLookupAgrees`, `TestWaitDispatchLeadTime` and `TestWaitDispatchWide`.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestAgentDispatchLookupAgrees|TestWaitDispatchLeadTime|TestWaitDispatchWide)$' ./internal/hooks ./internal/round)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 3 ]

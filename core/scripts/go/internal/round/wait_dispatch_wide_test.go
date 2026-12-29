@@ -308,6 +308,11 @@ func waitDispatchWideCases() []waitDispatchWideCase {
 		{"a line that is no text", "toolu_r1", lead(strings.Replace(run, `"go"`, "\"\xff\"", 1)), WaitDispatchCauseUnsure, false, false},
 		{"a second line with a blank", "toolu_r1", lead(run + strings.Replace(run, `"id":"toolu`, `"id": "toolu`, 1)), WaitDispatchCauseUnsure, false, false},
 		{"a role", "toolu_r1", lead(strings.Replace(run, `"prompt"`, `"subagent_type"`, 1)), WaitDispatchCauseNoRow, false, false},
+		{"the directory of the role files", "toolu_r1", lead(strings.Replace(run, `"go"`, `"no team-roles/ path"`, 1)), "", false, true},
+		{"a role file", "toolu_r1", lead(strings.Replace(run, `"go"`, `"read team-roles/dev.md"`, 1)), WaitDispatchCauseNoRow, false, false},
+		{"a role line", "toolu_r1", lead(strings.Replace(run, `"go"`, `"go\nrole: dev"`, 1)), WaitDispatchCauseNoRow, false, false},
+		{"a line cut short that names the directory of the role files", "toolu_r1", lead(strings.TrimSuffix(strings.Replace(run, `"go"`, `"no team-roles/ path"`, 1), "}]}}\n") + "\n"), WaitDispatchCauseUnsure, false, false},
+		{"a line cut short that names a role file", "toolu_r1", lead(strings.TrimSuffix(strings.Replace(run, `"go"`, `"read team-roles/dev.md"`, 1), "}]}}\n") + "\n"), WaitDispatchCauseUnsure, false, false},
 		{"two lines", "toolu_r1", lead(run + run), WaitDispatchCauseNoRow, false, false},
 		{"a ledger line that names it with a blank, and a name in other letters", "R1", led(row, `{"tool_use_id": "toolu_r1"}`+"\n"), WaitDispatchCauseUnsure, false, false},
 	}
