@@ -2754,7 +2754,7 @@ verify: manual
 
 **DEFECT (efficiency).** Filed 2026-11-29 (batch 273, the s324 efficiency analysis). Owner: `docs/analysis/pipeline-efficiency-s317-s320/scripts/extract.py` and `roll.py`, `docs/analysis/pipeline-efficiency-s317-s318/scripts/analyze.py`, `docs/plans/pipeline-efficiency-analysis.md`. Source: `docs/analysis/pipeline-efficiency-s324-opportunities-b273.md`, section 10, and the reconciler's findings `docs/analysis/pipeline-efficiency-s324-opportunities-b273/findings/reconcile.md` (item 8).
 
-Goal: a sprint's published hours and per-step rows carry no known misattribution, so a reading needs no hand correction beside it. One done condition: with each new switch off, the runbook's action 3 control still gives a `roll.txt` `cmp`-identical to `docs/analysis/pipeline-efficiency-s323-complete-b261/out/roll.monotone-clock.txt`; with them on, s324 is re-read with the artifacts below removed and the old and corrected per-step tables are printed side by side.
+Goal: a sprint's published hours and per-step rows carry no known misattribution, so a reading needs no hand correction beside it. One done condition, reworded by the operator's decision of 2026-12-29 ("Reword it"): the comparison of item 4 of BL-1578 is made for s324, and the reading that the last "Owed:" line of this entry names is taken. `core/scripts/go/ai-dlc-release analysis extract` reads s324, its figures for the sprint and for each step stand beside the published ones of `docs/analysis/pipeline-efficiency-s324-opportunities-b273.md`, and each difference is explained. A split that the tool withholds is named with the reason that `checks.txt` gives.
 
 Baseline: s324, 142.2 h in-session on the corrected clock, of which 6.04 h is handoff idle booked as operator wait (item 2), 2.34 h is lead work booked as operator wait (item 3), and 1.14 h, 75 minutes and $92.9 of subagent spend sit under the wrong step (item 5). s323 on the same instrument: 0.5 h and 38 lead calls under the wrong step (item 1).
 
@@ -2777,7 +2777,7 @@ Work list:
 
 Decision rule: the step-value ruling, "A step with no measured value goes" (`.claude/rules/operator-rulings.md`), applies to each correction: one that moves no published row on s321 to s324 is recorded and not built. Related: BL-1174 (the clock, closed on the s324 reading), BL-1191 (the runbook), BL-819.
 
-Expected movement: no pipeline hours or dollars move ($0, 0 h a sprint); published figures move toward the truth. Baseline: s324 142.2 h with about 8.4 h misattributed between classes or sprints and $92.9 between steps. The outcome is read on the next sprint's analysis, by whether its report needs a hand correction beside a table.
+Expected movement: no pipeline hours or dollars move ($0, 0 h a sprint); published figures move toward the truth. Baseline: s324 142.2 h with about 8.4 h misattributed between classes or sprints and $92.9 between steps. The outcome is read by the comparison that the done condition names.
 
 Provenance: batch 273, session ai-dlc-6c (the s324 efficiency analysis, operator-assigned); id allocated by lead ai-dlc-40.
 
@@ -5605,8 +5605,8 @@ Work list:
 
 1. BUILT. `snapshot update` adds one row to `_bmad-output/step-changes.jsonl` when the step or the sprint in the snapshot becomes another: the time in UTC, the sprint, the step before, the step after. Every program that sets the step writes through it. `TestSnapshotHasOneWriter` fails on a write of the snapshot that goes around it.
 2. BUILT. `core/scripts/go/ai-dlc-release analysis extract` reads the session transcripts, the spawn ledger, the gate metrics, the status files and the step record of a project and writes the hours and the dollars of each sprint, step, gate and agent role into an empty directory. It runs in this repository only, runs no program and no git, and writes nowhere else. `docs/go-unit-standards.md` 8.5 lets a session that is assigned an analysis run read a project's transcripts for it.
-3. OPEN. `docs/plans/pipeline-efficiency-analysis.md` is rewritten for that tool.
-4. OPEN. A named analysis run compares the tool's figures for the two sprints that batch 286 published figures of with those figures, and explains each difference. It exercises the old program names alone.
+3. BUILT. `docs/plans/pipeline-efficiency-analysis.md` tells a session how to run an analysis with that tool: the prices are compared first, the exit and `checks.txt` say which figures may not be used, a control fails for a sprint that the tool did not see, and no figure is used for a decision before item 4.
+4. OPEN. A named analysis run compares the tool's figures for the two sprints that batch 286 published figures of, and for the sprint that the done condition of BL-1265 names, with those published figures, and explains each difference; the run also takes the reading that the last "Owed:" line of BL-1265 names. It exercises the old program names alone.
 5. OPEN. One sprint that ran under the Go programs is reconciled by hand with its gate metrics. Until then no split by step or gate of such a sprint is published.
 6. OPEN. `oldnames_decide.go` and `oldnames_decide_test.go` of package `extract` are deleted after the last sprint that used the old names has been read again.
 
@@ -5645,5 +5645,7 @@ Provenance: batch 286, cluster STEPREC; id allocated by lead ai-dlc-manager.
 **PARTIAL (v0.1514.0).** Batch 286, cluster STEPREC. Item 1 is built; items 2 and 3 are open.
 
 **PARTIAL (v0.1520.0).** Batch 286, cluster EXTRACTGO. Item 2 is built; items 3 to 6 are open.
+
+**PARTIAL (v0.1521.0).** Batch 286, cluster RUNBOOK. Item 3 is built, and item 4 also covers the sprint that BL-1265 names; items 4 to 6 are open.
 
 verify: manual

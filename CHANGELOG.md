@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1521.0] - 2026-12-29
+
+### The analysis of a sprint's hours and dollars has a runbook for the Go tool (BL-1578)
+
+- For work on ai-dlc itself: `docs/plans/pipeline-efficiency-analysis.md` tells a session how to run the analysis with `core/scripts/go/ai-dlc-release analysis extract`. Every step that ordered a Python script now names that command or is gone. Nothing changes in a project.
+- The runbook has the price table compared with the published page first, says for each kind of warning which figures may not be used, and has a control that fails for a sprint the tool did not see.
+- The tool's figures are still not compared with the published ones. Until they are, the runbook lets no decision rest on them.
+- BL-1265 stays open. By the operator's decision its done condition is now that comparison, for the sprint it names.
+
 ## [0.1520.0] - 2026-12-29
 
 ### This repository can read a sprint's hours and dollars from its transcripts (BL-1578)
