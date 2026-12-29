@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1520.0] - 2026-12-29
+
+### This repository can read a sprint's hours and dollars from its transcripts (BL-1578)
+
+- For work on ai-dlc itself: `core/scripts/go/ai-dlc-release analysis extract` turns a project's session transcripts into the hours and the dollars of each sprint, step, gate and agent role. It replaces Python scripts that no session may run any more. Nothing changes in a project: the source is installed with the other programs, and the command refuses to run there.
+- When it meets a model with no price, or a gate that the project's own gate metrics do not show, it says so, leaves the affected figures out and ends with an error. A line, a time or a token count that it cannot read is named and ends the run with an error too. An ordinary transcript does not.
+- Tried on two sprints of a project, it could not decide 27 calls and 6 possible pauses, and it names each. Its rules became stricter after that, so more calls may stay undecided now. Neither sprint gets a split by gate yet. Three closed gates have no row in the gate metrics; the old program that closed them writes none.
+- Its figures are not yet compared with the published ones. Until they are, use none of them for a decision.
+
 ## [0.1519.0] - 2026-12-29
 
 ### Two entries of the backlog are closed (BL-1276, BL-1583)

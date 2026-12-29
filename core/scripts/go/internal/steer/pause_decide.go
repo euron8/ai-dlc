@@ -153,7 +153,7 @@ func (b block) waitBeat() bool {
 // PauseDenyText is what the pause check's refusal of an advancing call carries.
 const PauseDenyText = "AI/DLC Rule 29: the pipeline is PAUSED"
 
-var hookDenyRe = regexp.MustCompile(`^PreToolUse:\w+ hook error:`)
+var hookDenyRe = regexp.MustCompile(`^PreToolUse:[^ ]+ hook error:`)
 
 // pauseDenied: the result is the pause check's refusal.
 func (b block) pauseDenied() bool {
@@ -161,12 +161,11 @@ func (b block) pauseDenied() bool {
 }
 
 // hookDenied: the result is any hook's refusal before the call ran, so no part of the call ran.
-func (b block) hookDenied() bool {
-	if !b.isErr {
-		return false
-	}
-	t := b.resultText()
-	return strings.Contains(t, PauseDenyText) || hookDenyRe.MatchString(t)
+func (b block) hookDenied() bool { return HookDenied(b.resultText(), b.isErr) }
+
+// HookDenied says whether a tool call's result is a hook's refusal, given its text and whether it is marked as an error.
+func HookDenied(text string, isErr bool) bool {
+	return isErr && (strings.Contains(text, PauseDenyText) || hookDenyRe.MatchString(text))
 }
 
 var (

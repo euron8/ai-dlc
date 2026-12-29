@@ -5597,17 +5597,20 @@ verify: manual
 
 ## BL-1578 — the analysis of a sprint's hours and dollars has no tool that a session may run, and the time of a step change is kept nowhere
 
-Filed 2026-12-29 (batch 286). OPEN. Owner: `core/scripts/go/internal/record/step_changes.go` for item 1.
+Filed 2026-12-29 (batch 286). OPEN. Owner: `core/scripts/go/internal/record/step_changes.go` for item 1, `core/scripts/go/internal/extract/` for item 2.
 
 The snapshot holds the step the pipeline is at, and each change overwrites the one before without a time. The hours of a step could only be rebuilt from the commands in the session transcripts, and the scripts that did so are Python, which no session writes, edits or runs. A sprint that runs without a record of its step changes loses those times for good.
 
 Work list:
 
 1. BUILT. `snapshot update` adds one row to `_bmad-output/step-changes.jsonl` when the step or the sprint in the snapshot becomes another: the time in UTC, the sprint, the step before, the step after. Every program that sets the step writes through it. `TestSnapshotHasOneWriter` fails on a write of the snapshot that goes around it.
-2. OPEN. A Go tool that reads this record, the gate metrics and the session transcripts of a sprint and gives the hours and the dollars of each step.
+2. BUILT. `core/scripts/go/ai-dlc-release analysis extract` reads the session transcripts, the spawn ledger, the gate metrics, the status files and the step record of a project and writes the hours and the dollars of each sprint, step, gate and agent role into an empty directory. It runs in this repository only, runs no program and no git, and writes nowhere else. `docs/go-unit-standards.md` 8.5 lets a session that is assigned an analysis run read a project's transcripts for it.
 3. OPEN. `docs/plans/pipeline-efficiency-analysis.md` is rewritten for that tool.
+4. OPEN. A named analysis run compares the tool's figures for the two sprints that batch 286 published figures of with those figures, and explains each difference. It exercises the old program names alone.
+5. OPEN. One sprint that ran under the Go programs is reconciled by hand with its gate metrics. Until then no split by step or gate of such a sprint is published.
+6. OPEN. `oldnames_decide.go` and `oldnames_decide_test.go` of package `extract` are deleted after the last sprint that used the old names has been read again.
 
-Done when a sprint's hours and dollars for each step come from the tool, and the runbook orders no Python script.
+Done when items 1 to 6 are done.
 
 Limits of item 1:
 
@@ -5617,10 +5620,30 @@ Limits of item 1:
 - A snapshot that git replaces (a checkout, a merge) or that is written by hand gives no row at that moment. The next change that `snapshot update` writes shows the gap in the same way, with the same exceptions.
 - The test does not see a write whose path was handed to a function, was put in a field by another function, is in a variable of the package, was put together by a format, or is a field given by its place alone. It reads `internal/` and not `cmd/`. `snapshot rotate --absorb`, which empties the snapshot, is a write it does not see; the first step after it has `none` as the step before.
 
+Limits of item 2:
+
+- The tool was run twice on the real transcripts of two sprints of a project, which ran under the old program names alone. The first run could not decide 115 calls, the second 27: 4 gate openings, 14 step changes, 2 sprint edges and 7 that may have done something in the pipeline. Each run named 6 calls beside those that may have started a pause. Another 76 gate calls were decided by other evidence: 29 counted, 47 did not. Of the 47, 39 were openings, ruled out because no nonce of their time stands in a transcript or in the gate metrics. In one sprint all 15 closed gates match a row of the gate metrics to the second, and 3 of them could not be joined to an opening. In the other 13 of 16 match, and 3 have no row. Those 3 were closed by `gate-checkpoint.sh close` typed alone, and at 7ac61c2ff only `gate_run.py` writes a row, so a missing row is expected of them. Neither sprint gets a split by gate yet. The second run named only one of the 3; the check was corrected after it and names each now. The rules for what counts became stricter after the second run as well, so a new run is expected to leave more calls undecided; none was made.
+- The end of a sprint is read from the call that closed it, found in a lead's transcript. A close made outside every session on disk, by hand or on another computer, is not seen; a close commit would show it. The start of the next sprint that a record names is used then. A later number that is named while the sprint still ran is reported, ends the run with exit 1 and, unless it is the very next one, ends nothing. So does one old row with a higher number, on every run. A sprint without either is open and ends at `--until`. `sprints.tsv` names which. A sprint that follows one left out is named when it may hold time of that one.
+- A call whose outcome is in no record counts for nothing and is named in `checks.txt`.
+- What is there and cannot be read ends the run with exit 1: a line of a transcript, of the spawn ledger, the gate metrics or the step record, a time, a token count, a command line, a pause of the handoff log, an advisor's answer, the file that says who an agent is. So does a project without gate metrics. A record of a kind that never has a time, and a missing handoff log, do not. Messages without a time were first counted after the second run, so how many a real transcript holds is not known.
+- The price table is a copy, dated in `price_decide.go`. The session that runs an analysis compares it with the published page first. A model that is not in it ends the run with exit 1, and the dollars of its rows are left out.
+- A cache write whose record states no lifetime is priced at one hour. `checks.txt` gives how much too high the dollars are at most. A message of several turns, of a model with a higher price for long prompts, is priced turn by turn; when its turns do not add up, it has no price.
+- The cache tokens of an advisor's turn are in no figure: the record does not say whether the message's own counts hold them. Web searches are in none either. `checks.txt` gives the number of both.
+- A step or gate call that an agent made is not counted as its lead's. The run names the agent and ends with exit 1, unless the project's own step record covers that time.
+- When two leads worked at once, `elapsed_h` counts both. `clock_h` counts the time once, and the hours per story are taken from it.
+- Several runs of one program in one command are told apart by the order of the lines printed, when each printed one and their errors are merged. When the lines do not match the runs, all of them count for nothing and are named.
+- When the command does not show that a run's failure would be seen (its errors go elsewhere, a pipe may drop lines, its output is captured), its line counts only if nothing else in the command can print an earlier run's line, or an exit shows that it worked. `beside_decide.go` lists what prints none; anything else makes the call undecided, so harmless commands do too. A script beside a run always asks for such an exit. Not seen: a run that failed openly with words the tool does not know, beside a program that prints an older run's line; a run in another project after a `cd` to a directory that the command does not tell or that begins with `~`; errors sent away by an `exec` earlier in the command; lines of another file added to the run's own output file; and a refusal cut off by a `tail` that starts at a line, such as `tail -n +2`.
+- An output that went to a file is taken from the later call that reads that file and no other beside it. A script counts as setting no step when calls of the same session wrote it and every file it names, and nothing that sets a step stands in them.
+- A gate call that showed nothing is decided by the gate metrics, or by a nonce minted while it ran that is named later. Of several closes of one gate that showed nothing, the last is taken for the one that worked. For such a gate the comparison with the gate metrics proves nothing. `checks.txt` gives their number.
+- A step change made by a script that is started by its own name, not by `bash`, is not named. Beside a snapshot change that is read in the same command, it is named only when more change lines are printed than the calls that were read can print.
+- A gate opening that showed nothing is ruled out when no nonce of its time is named anywhere. One that did open, and whose nonce no one named later, is lost that way.
+
 Step: n/a
 
 Provenance: batch 286, cluster STEPREC; id allocated by lead ai-dlc-manager.
 
 **PARTIAL (v0.1514.0).** Batch 286, cluster STEPREC. Item 1 is built; items 2 and 3 are open.
+
+**PARTIAL (v0.1520.0).** Batch 286, cluster EXTRACTGO. Item 2 is built; items 3 to 6 are open.
 
 verify: manual
