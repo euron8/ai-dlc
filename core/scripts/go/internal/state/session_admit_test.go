@@ -12,6 +12,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/basetest/routine"
 )
 
 const sessionTestProbe = "AI_DLC_SUITE_ADMISSION_PROBE"
@@ -262,7 +263,7 @@ func TestSessionAdmitSignal(t *testing.T) {
 	w.Lock = base.OSLockExits(w.Pid, alive, e)
 	w = w.WithExits(e)
 	started, saw, end := state+"/started", state+"/saw", state+"/end"
-	go SessionAdmit(w, []string{"--", "sh", "-c", `trap 'ls "$1" > "$3"; exit 0' EXIT; trap 'exit 0' TERM; : > "$2"; until [ -e "$4" ]; do sleep 0.05; done`, "x", state + "/lock", started, saw, end})
+	go SessionAdmit(w, []string{"--", "sh", "-c", `trap 'ls "$1" > "$3"; exit 0' EXIT; trap 'exit 0' TERM; : > "$2"; while [ ! -e "$4" ] && kill -0 "$5" 2>/dev/null; do sleep 0.05; done`, "x", state + "/lock", started, saw, end, strconv.Itoa(os.Getpid())})
 	for i := 0; ; i++ {
 		if _, err := os.Lstat(started); err == nil {
 			break
@@ -271,7 +272,21 @@ func TestSessionAdmitSignal(t *testing.T) {
 	}
 	if tty, err := os.Open("/dev/tty"); err == nil { // then the suite is not stopped: the call waits for its own end
 		tty.Close()
-		time.AfterFunc(100*time.Millisecond, func() { os.WriteFile(end, nil, 0o644) })
+		caller, over, told := routine.Self(), make(chan struct{}), make(chan struct{})
+		go func() { // the suite may end once the call has the signal and waits; a call that does not wait is over with the suite running
+			defer close(told)
+			routine.Until(func() bool { return caller.Waits(routine.Select) || caller.Waits(routine.Receive) }, func() bool {
+				select {
+				case <-over:
+					return true
+				default:
+					return false
+				}
+			})
+			os.WriteFile(end, nil, 0o644)
+		}()
+		defer func() { <-told }()
+		defer close(over)
 	}
 	if exit := base.EndOnSignal(w, "t", 15); exit != 143 {
 		t.Errorf("exit %d", exit)

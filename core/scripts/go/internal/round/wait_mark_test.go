@@ -10,6 +10,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/basetest/routine"
 	"ai-dlc/internal/record"
 	"ai-dlc/internal/seal"
 )
@@ -581,22 +582,20 @@ func TestWaitMarkToldToStopWritesNothingOrFileAndRow(t *testing.T) {
 	file = tWaitPut(t, w, rel, "entry one\n")
 	tWaitRow(t, w, file)
 	var exit func(base.World)
-	done := make(chan bool, 1)
+	done, exiting := make(chan struct{}), make(chan routine.ID, 1)
 	rowAtExit := make(chan bool, 1)
 	spied := w
 	spied.AtExit = func(f func(base.World)) { exit = f }
 	spied.FS = tWaitSpyFS{FS: w.FS, onWrite: func() {
 		go func() {
+			defer close(done)
+			exiting <- routine.Self()
 			exit(w)
 			row, ok, _ := seal.NewestRow(w, tWaitState(w), file)
 			rowAtExit <- ok && row.SHA256 == seal.Sha([]byte(tWaitRead(t, file)))
-			done <- true
 		}()
-		select {
-		case <-done:
+		if !(<-exiting).WaitsBefore(routine.Mutex, done) {
 			t.Error("the exit function returned while the file was being replaced")
-			done <- true
-		case <-time.After(200 * time.Millisecond):
 		}
 	}}
 	if r := tWaitMarkCall(spied, []string{WaitMarkRepairFlag, file, "1"}); r.Exit != 0 {

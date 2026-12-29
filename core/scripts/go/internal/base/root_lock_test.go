@@ -1,14 +1,14 @@
 package base
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -169,7 +169,7 @@ func TestOSAlive(t *testing.T) {
 		t.Error("a process that ended reads as alive with no ps")
 	}
 	// A ps that fails because the process ended between the two looks: it is gone.
-	victim := exec.Command("/bin/sleep", "300")
+	victim := exec.Command("/bin/sleep", "600")
 	if err := victim.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -274,6 +274,8 @@ func TestLockOneProcess(t *testing.T) {
 
 	// A lock directory with no pid: young is a holder still writing; old is left behind.
 	plantLock(t, dir, 0)
+	young := time.Now().Add(time.Hour) // so that it stays young however long this test is held up
+	os.Chtimes(dir, young, young)
 	if _, err := lock(LockSpec{Dir: dir}); err == nil {
 		t.Fatal("a lock whose holder has not written its pid yet was taken")
 	}
@@ -323,8 +325,9 @@ func TestLockManyProcesses(t *testing.T) {
 }
 
 func lockContender(dir string) {
+	go endWithParent(os.Getppid())
 	lock := OSLock(os.Getpid(), OSAlive)
-	unlock, err := lock(LockSpec{Dir: filepath.Join(dir, "the.lock"), Wait: 2 * time.Minute})
+	unlock, err := lock(LockSpec{Dir: filepath.Join(dir, "the.lock"), Wait: time.Hour})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "contender:", err)
 		os.Exit(1)
@@ -414,18 +417,8 @@ func TestLockThatCannotBeBrokenEndsAtItsWait(t *testing.T) {
 	os.Chmod(parent, 0o555)
 	t.Cleanup(func() { os.Chmod(parent, 0o755) })
 	lock := OSLock(os.Getpid(), OSAlive)
-	done := make(chan error, 1)
-	go func() {
-		_, err := lock(LockSpec{Dir: dir, Wait: 50 * time.Millisecond})
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("the lock was taken though it could not be broken")
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the take never returned: it spins past its Wait")
+	if _, err := lock(LockSpec{Dir: dir, Wait: 50 * time.Millisecond}); err == nil {
+		t.Fatal("the lock was taken though it could not be broken")
 	}
 }
 
@@ -443,60 +436,42 @@ func TestTailFromWholeLine(t *testing.T) {
 	}
 }
 
-// The break under a forced interleaving. Each breaker is held, between its second look at the dead holder
-// and its removal of the lock, a little longer than the breaker before it; a taker stays inside longer than
-// all of those holds together. Without the file lock around the break every breaker has looked before any
-// has removed, so the second removes the lock the first one took in the meantime, and two are inside. With
-// it, one breaker at a time looks and removes, and the next one's look finds a live holder.
-// A breaker is held a second time after its rename, while the lock's name is free: without the file lock a
-// late breaker renames away a live holder's lock, another taker gets the free name, and what the late
-// breaker took cannot be put back.
-func TestLockBreakHeldAtItsWorstPoint(t *testing.T) {
-	var calls int32
-	old := lockBreakPause
-	lockBreakPause = func() {
-		n := atomic.AddInt32(&calls, 1)
-		time.Sleep(time.Duration(n-1) * 20 * time.Millisecond)
+// A breaker looks at the dead holder again, renames the lock and looks at what it took, all of it while it holds the file that
+// breakers take turns on: without that, a second breaker could look before the first has renamed, and then rename away the lock
+// that a new holder took in between. And that second look decides: a holder who came since the first keeps the lock.
+func TestLockBreakHoldsItsGate(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "the.lock")
+	reached := map[string]int{}
+	gated := func(at string) {
+		reached[at]++
+		f, err := os.OpenFile(dir+".break", os.O_RDWR, 0)
+		if err != nil {
+			t.Errorf("%s: no gate: %v", at, err)
+			return
+		}
+		defer f.Close() // gives the lock back, if this took it
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+			t.Errorf("%s: another breaker could go ahead: %v", at, err)
+		}
 	}
-	oldTook := lockTookPause
-	lockTookPause = func() { time.Sleep(60 * time.Millisecond) } // longer than a waiter's poll: the name is free meanwhile
+	old, oldTook := lockBreakPause, lockTookPause
+	lockBreakPause, lockTookPause = func() { gated("before the rename") }, func() { gated("after the rename") }
 	t.Cleanup(func() { lockBreakPause, lockTookPause = old, oldTook })
 	dead := deadPid(t)
-	dir := filepath.Join(t.TempDir(), "the.lock")
-	const takers = 4
-	for r := 0; r < 3; r++ {
-		atomic.StoreInt32(&calls, 0)
-		plantLock(t, dir, dead)
-		var inside, worst int32
-		var mu sync.Mutex
-		var wg sync.WaitGroup
-		for i := 0; i < takers; i++ {
-			wg.Add(1)
-			go func(i int) {
-				defer wg.Done()
-				lock := OSLock(100000+i, func(p int) (time.Time, bool) { return time.Time{}, p >= 100000 })
-				unlock, err := lock(LockSpec{Dir: dir, Wait: time.Minute})
-				if err != nil {
-					t.Errorf("round %d taker %d: %v", r, i, err)
-					return
-				}
-				mu.Lock()
-				inside++
-				if inside > worst {
-					worst = inside
-				}
-				mu.Unlock()
-				time.Sleep(200 * time.Millisecond) // longer than every breaker's two holds together
-				mu.Lock()
-				inside--
-				mu.Unlock()
-				unlock()
-			}(i)
-		}
-		wg.Wait()
-		if worst != 1 {
-			t.Fatalf("round %d: %d holders were inside at once", r, worst)
-		}
+	const newer = 100001 // a number past those that the system gives
+	alive := func(p int) (time.Time, bool) { gated("the look"); return time.Time{}, p == newer }
+	plantLock(t, dir, dead)
+	seen := readHolder(dir)
+	if !breakLock(dir, seen, 1, alive) {
+		t.Error("a dead holder's lock was not broken")
+	}
+	if len(reached) != 3 {
+		t.Errorf("the break came by %v, want the look and both sides of the rename", reached)
+	}
+	plantLock(t, dir, newer) // a new holder, after the breaker's first look
+	clear(reached)
+	if breakLock(dir, seen, 1, alive) || readHolder(dir).pid != newer || reached["before the rename"] != 0 {
+		t.Errorf("the lock of a holder who came after the first look was taken away, or for a moment: %v", reached)
 	}
 }
 

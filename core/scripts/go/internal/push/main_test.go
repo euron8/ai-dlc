@@ -162,8 +162,8 @@ func TestRunTakesSeveralCommandsAtOnce(t *testing.T) {
 			all.Add(1)
 			go func() {
 				defer all.Done()
-				outs[i] = w.Run(base.Cmd{Dir: dir, Timeout: 10 * time.Minute, Argv: []string{"bash", "-c",
-					`: > "at$1"; while :; do set -- "$1" at*; [ $# -lt 13 ] || break; sleep 0.05; done; echo "$1"`, "x", strconv.Itoa(i)}})
+				outs[i] = w.Run(base.Cmd{Dir: dir, Timeout: time.Hour, Argv: []string{"bash", "-c",
+					`: > "at$1"; while kill -0 $PPID 2>/dev/null; do set -- "$1" at*; [ $# -lt 13 ] || break; sleep 0.05; done; echo "$1"`, "x", strconv.Itoa(i)}})
 			}()
 		}
 		all.Wait()
@@ -550,7 +550,7 @@ func TestHowManyRunAtOnce(t *testing.T) {
 	w, ctl := project(t)
 	ctl.SetEnv("AI_DLC_FIXTURE_JOBS", "2")
 	meet := func(me, other string) string {
-		return ": > " + me + ".here; while [ ! -e " + other + ".here ]; do sleep 0.05; done\n"
+		return ": > " + me + ".here; while [ ! -e " + other + ".here ] && kill -0 " + strconv.Itoa(os.Getpid()) + " 2>/dev/null; do sleep 0.05; done\n"
 	}
 	ownTest(t, w, "a", meet("a", "b"))
 	ownTest(t, w, "b", meet("b", "a"))
@@ -587,7 +587,7 @@ func TestATestThatMakesNoProgress(t *testing.T) {
 		}
 		return run(c)
 	}
-	ownTest(t, w, "hangs", "echo once > \"$TMPDIR/f\"; sleep 300 & echo $! > child.new; mv child.new child; wait\n")
+	ownTest(t, w, "hangs", "echo once > \"$TMPDIR/f\"; (while kill -0 "+strconv.Itoa(os.Getpid())+" 2>/dev/null; do sleep 0.1; done) & echo $! > child.new; mv child.new child; wait\n")
 	if exit := Main(w, nil); exit != 1 {
 		t.Errorf("exit %d", exit)
 	}
@@ -595,9 +595,8 @@ func TestATestThatMakesNoProgress(t *testing.T) {
 	hasNot(t, ctl.Stdout(), "BLOCKED. ")
 	wantRecord(t, w, "REFUSED")
 	b, _ := os.ReadFile(child)
-	if out := w.Run(base.Cmd{Argv: []string{"kill", "-0", strings.TrimSpace(string(b))}}); len(b) == 0 || out.Exit == 0 {
-		t.Errorf("the child %q is still there", b)
-	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	basetest.Gone(t, pid)
 	// Beside it a rule that fails: the push is BLOCKED, and pushing again would not help.
 	c := standIn(t)
 	c.answer["check layer-entries"] = func(w base.World, args []string) base.Result { return base.Result{Exit: 1} }

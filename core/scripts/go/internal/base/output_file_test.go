@@ -22,37 +22,21 @@ func outputFileText(t *testing.T, path string) string {
 // The child writes only once the test, which has Run's answer by then, says so.
 func TestOutputFileLateChild(t *testing.T) {
 	dir := t.TempDir()
-	got := make(chan Out, 1)
-	go func() {
-		got <- OSRun(dir)(Cmd{OutputFile: "out", Argv: []string{"/bin/sh", "-c",
-			"(while [ ! -f go ]; do sleep 0.02; done; echo late; echo later >&2; : > done) & echo own; exit 4"}})
-	}()
+	out := OSRun(dir)(Cmd{OutputFile: "out", Argv: []string{"/bin/sh", "-c",
+		"(while [ ! -f go ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; echo late; echo later >&2; : > done) & echo own; exit 4"}})
 	release := func() {
 		if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o644); err != nil {
 			t.Error(err)
 		}
 	}
-	select {
-	case out := <-got:
-		if out.Err != nil || out.Exit != 4 || len(out.Stdout)+len(out.Stderr) != 0 {
-			t.Errorf("%+v", out)
-		}
-	case <-time.After(time.Minute):
-		release()
-		t.Fatal("Run waits for a child the command left behind")
+	if out.Err != nil || out.Exit != 4 || len(out.Stdout)+len(out.Stderr) != 0 {
+		t.Errorf("%+v", out)
 	}
 	if text := outputFileText(t, dir+"/out"); text != "own\n" {
 		t.Errorf("at the command's end the file holds %q", text)
 	}
 	release()
-	for end := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
-		if _, err := os.Stat(dir + "/done"); err == nil {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("the child did not end")
-		}
-	}
+	waitForFile(t, dir+"/done")
 	if text := outputFileText(t, dir+"/out"); text != "own\nlate\nlater\n" {
 		t.Errorf("after the child the file holds %q", text)
 	}

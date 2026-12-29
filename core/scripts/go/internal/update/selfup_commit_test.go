@@ -214,7 +214,7 @@ func TestSelfupCommitSigns(t *testing.T) {
 		}
 		return r.run(c)
 	}
-	signer("sleep 30\n")
+	signer("sleep 600\n")
 	if _, err = selfupCommitMake(hangs, r.w.FS, c); err == nil || !waited {
 		t.Errorf("a signer that waits: %v, bounded %v", err, waited)
 	}

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
@@ -74,13 +73,8 @@ func TestRotateSignal(t *testing.T) {
 				select {} // the verb's own command never answers after a signal
 			})
 			go func() { ended <- rotateRun(x, "--sprint", "s3", "--apply") }()
-			select {
-			case exit := <-ended:
-				if exit != 143 {
-					t.Fatalf("exit %d: %s", exit, ctl.Stderr())
-				}
-			case <-time.After(time.Minute):
-				t.Fatal("the exit functions did not end")
+			if exit := <-ended; exit != 143 {
+				t.Fatalf("exit %d: %s", exit, ctl.Stderr())
 			}
 			after, stop := basetest.World(t) // w's own commands have stopped for good
 			_ = stop

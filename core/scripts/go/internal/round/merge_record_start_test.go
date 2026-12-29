@@ -3,6 +3,7 @@ package round
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -51,8 +52,8 @@ func TestMergeRecordRunPWD(t *testing.T) {
 // The child writes once the test says so; one that still holds a pipe writes as soon as the command is gone.
 // Must-not 34
 func TestMergeRecordRunLateChild(t *testing.T) {
-	const child = `me=$$
-(while [ ! -f go ] && { [ ! -p /dev/fd/1 ] || kill -0 $me 2>/dev/null; }; do sleep 0.02; done
+	child := `me=$$
+(while [ ! -f go ] && kill -0 ` + strconv.Itoa(os.Getpid()) + ` 2>/dev/null && { [ ! -p /dev/fd/1 ] || kill -0 $me 2>/dev/null; }; do sleep 0.02; done
 echo '9 failed'; echo '=== 9 failed in 1s ===' >&2; : > done) &
 `
 	for _, c := range []struct{ name, own, summary string }{
@@ -74,13 +75,11 @@ echo '9 failed'; echo '=== 9 failed in 1s ===' >&2; : > done) &
 			t.Errorf("%s: the command shares its group's signals as %d", c.name, group)
 		}
 		mergeRecordPut(t, f.tree+"/go", "")
-		for end := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
+		for {
 			if _, err := os.Stat(f.tree + "/done"); err == nil {
 				break
 			}
-			if time.Now().After(end) {
-				t.Fatalf("%s: the child never wrote", c.name)
-			}
+			time.Sleep(5 * time.Millisecond)
 		}
 		if ok := c.summary != ""; res.Exit == 0 != ok || res.Values["summary"] != c.summary || (f.text() != "") != ok {
 			t.Errorf("%s: %+v %q, record %q", c.name, res, out, f.text())

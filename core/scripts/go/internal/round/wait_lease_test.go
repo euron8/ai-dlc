@@ -12,6 +12,7 @@ import (
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
+	"ai-dlc/internal/basetest/routine"
 	"ai-dlc/internal/record"
 )
 
@@ -228,7 +229,14 @@ func TestWaitLeaseThatCannotBeHandedOverGoes(t *testing.T) {
 	}
 }
 
-// waitLeaseTestFS refuses to write one path, counts the writes, and calls a function before each.
+func (f *waitLeaseTestFS) Remove(path string) error {
+	if f.before != nil {
+		f.before()
+	}
+	return f.FS.Remove(path)
+}
+
+// waitLeaseTestFS refuses to write one path, counts the writes, and calls a function before each and before each removal.
 type waitLeaseTestFS struct {
 	base.FS
 	no     string
@@ -270,25 +278,37 @@ func TestWaitLeaseNothingIsWrittenAfterTheEnd(t *testing.T) {
 	}
 }
 
+// A stamp and the end change files only with the hold's lock taken, and an end that comes during a stamp waits until the stamp is over.
 func TestWaitLeaseEndWaitsForAStampUnderWay(t *testing.T) {
 	w, _ := waitLeaseTestWorld(t)
 	spy := &waitLeaseTestFS{FS: w.FS}
 	w.FS = spy
 	l := waitLeaseOpen(w, 10)
-	ended := make(chan bool, 1)
-	var once sync.Once
+	end, ended := make(chan routine.ID, 1), make(chan struct{})
+	changes, started := 0, false
 	spy.before = func() {
-		once.Do(func() {
-			go func() { l.Close(); ended <- true }()
-			select {
-			case <-ended:
-				t.Error("the end did not wait for the stamp")
-				ended <- true
-			case <-time.After(200 * time.Millisecond):
-			}
-		})
+		changes++
+		if l.mu.TryLock() {
+			l.mu.Unlock()
+			t.Errorf("change %d of a file is made without the lock", changes)
+		}
+		if changes > 1 {
+			return
+		}
+		started = true
+		go func() {
+			defer close(ended)
+			end <- routine.Self()
+			l.Close()
+		}()
+		if !(<-end).WaitsBefore(routine.Mutex, ended) {
+			t.Error("the end did not wait for the stamp")
+		}
 	}
 	l.Stamp()
+	if !started {
+		t.Fatal("the stamp changed no file")
+	}
 	<-ended
 	if a, b := waitLeaseTestGet(record.LeasePath(w)), waitLeaseTestGet(waitLeaseTestReg(w, w.Pid)); a != "<none>" || b != "<none>" {
 		t.Errorf("lease %q, registration %q", a, b)
@@ -303,23 +323,8 @@ func TestWaitLeaseThatIsNoPlainFileIsNotOpened(t *testing.T) {
 	if err := syscall.Mkfifo(record.LeasePath(w), 0o644); err != nil {
 		t.Skip(err)
 	}
-	done := make(chan bool, 1)
-	go func() { waitLeaseOpen(w, 10); done <- true }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Error("the wait is stuck reading the lease")
-		for { // a writer that comes and goes ends each read, so that the test can end
-			if f, err := os.OpenFile(record.LeasePath(w), os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
-				f.Close()
-			}
-			select {
-			case <-done:
-				return
-			case <-time.After(50 * time.Millisecond):
-			}
-		}
-	}
+	basetest.NoPipe(t, &w)
+	waitLeaseOpen(w, 10)
 	if st, err := os.Lstat(record.LeasePath(w)); err != nil || st.Mode()&os.ModeNamedPipe == 0 || !strings.Contains(c.Stderr(), "so it is left as it is") {
 		t.Errorf("it does not stay: %v %v, said %q", st, err, c.Stderr())
 	}

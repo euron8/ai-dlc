@@ -359,6 +359,30 @@ func psHas(t *testing.T, token string) bool {
 	return strings.Contains(string(out), token)
 }
 
+// probeUsed is how many seconds of the processor the probe command has used, and whether it is there.
+func probeUsed(t *testing.T, token string) (seconds float64, there bool) {
+	t.Helper()
+	out, err := exec.Command("ps", "-axo", "time=,command=").Output()
+	if err != nil {
+		t.Fatalf("ps: %v", err)
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if !strings.Contains(l, token) {
+			continue
+		}
+		used := 0.0
+		for _, part := range strings.Split(strings.Fields(l)[0], ":") { // minutes and seconds, or hours too
+			n, err := strconv.ParseFloat(part, 64)
+			if err != nil {
+				t.Fatalf("ps: %q", l)
+			}
+			used = 60*used + n
+		}
+		seconds, there = seconds+used, true
+	}
+	return seconds, there
+}
+
 // A derivation that did not run to completion has no verdict: exit 2, no finding, whatever else failed.
 func TestUnrun(t *testing.T) {
 	x := newWorld(t)
@@ -384,12 +408,13 @@ func TestUnrun(t *testing.T) {
 		t.Fatalf("exit 3 is a status like any other: %d %q %q", r.Exit, out, errOut)
 	}
 	// A deadline: the command is stopped, nothing of it is left running, and nothing after it starts.
-	// The command never ends by itself, so its limit is always met, whatever the load. The limit of that one
+	// The command counts for far longer than Go's own ten minutes, so its limit is always met, whatever the load; and it
+	// ends by itself some time, should this program be gone. The limit of that one
 	// start is shortened here on the real clock; every other start keeps what the deadline leaves, which the
 	// test clock holds at one hour, so no start but the command's can run out of time.
 	token := "aidlc_l3_probe_" + strconv.Itoa(os.Getpid()) + "_" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	t.Cleanup(func() { stopProbe(token) })
-	p = x.put("d.md", doc("awk 'BEGIN { "+token+" = 1; while (1) { } }'", "", "grep -c alpha data.txt", "2"))
+	p = x.put("d.md", doc("awk 'BEGIN { "+token+" = 1; while (n++ != 1e11) { } }'", "", "grep -c alpha data.txt", "2"))
 	s := x.spy()
 	spied := x.w.Run
 	var given []time.Duration
@@ -417,14 +442,14 @@ func TestUnrun(t *testing.T) {
 	if !psHas(t, "-axo") {
 		t.Fatal("the process listing shows nothing")
 	}
-	gone := false
-	for i := 0; i < 100 && !gone; i++ {
-		if gone = !psHas(t, token); !gone {
-			time.Sleep(50 * time.Millisecond)
+	// No clock decides: one that was killed is gone in the end, and one left running, which never rests, uses the processor for
+	// longer than a killed one can.
+	for first, there := probeUsed(t, token); there; time.Sleep(5 * time.Millisecond) {
+		var used float64
+		if used, there = probeUsed(t, token); there && used > first+1 {
+			t.Error("the stopped command is still running")
+			break
 		}
-	}
-	if !gone {
-		t.Error("the stopped command is still running")
 	}
 	// A deadline already past: nothing starts.
 	s = x.spy()

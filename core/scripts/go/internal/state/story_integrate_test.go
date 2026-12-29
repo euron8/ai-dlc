@@ -1198,7 +1198,7 @@ func storyIntegrateSignalInSuite(t *testing.T, old string) {
 		}
 		return run(k)
 	}
-	go StoryIntegrate(w, []string{"--story-file", "story.md", "--suite", `echo part; sleep 300 & echo $(ps -o pgid= -p $$) >"$PIPE"; wait`, "--suite-summary", "sum"})
+	go StoryIntegrate(w, []string{"--story-file", "story.md", "--suite", `echo part; sleep 600 & echo $(ps -o pgid= -p $$) >"$PIPE"; wait`, "--suite-summary", "sum"})
 	line, err := os.ReadFile(pipe) // answers when the suite has written its number
 	if err != nil {
 		t.Fatal(err)

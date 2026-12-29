@@ -56,6 +56,7 @@ func TestLookPipes(t *testing.T) {
 	dir := scenePlanning + "/s3/shards/stories-repair-p1"
 	s.put(dir+"/1.md", scenePart)
 	s.put("tasks/a.output", "x\n")
+	basetest.NoPipe(t, &s.w)
 	for _, p := range []string{list, record.JoinPartitionPath(s.abs(dir)), record.SpawnLedgerPath(s.w), record.LeasePath(s.w)} {
 		s.pipe(p)
 	}
@@ -65,14 +66,7 @@ func TestLookPipes(t *testing.T) {
 		"UNRESOLVED " + lookRel(s.w.Root, record.SpawnLedgerPath(s.w)) + " …":          {LookStoryVerb, "3-1"},
 		"UNRESOLVED " + lookRel(s.w.Root, record.LeasePath(s.w)) + " …":                {LookStoryVerb, "3-1"},
 	} {
-		done := make(chan string, 1)
-		go func() { done <- string(base.Call(s.w, c[0], c[1:]...).Printed) }()
-		select {
-		case out := <-done:
-			s.has(out, want)
-		case <-time.After(20 * time.Second):
-			t.Fatalf("%q still waits", c)
-		}
+		s.has(string(base.Call(s.w, c[0], c[1:]...).Printed), want)
 	}
 	if _, ok := LookRoundDir(s.w, dir, false, time.Time{}); !ok {
 		t.Error("the directory was not answered")

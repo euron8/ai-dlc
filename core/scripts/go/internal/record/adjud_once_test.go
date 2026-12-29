@@ -29,7 +29,18 @@ func (f *adjudLookFS) Lstat(p string) (base.Info, error) {
 func TestAdjudWriteOnceTwoWriters(t *testing.T) {
 	first, _ := basetest.World(t)
 	second := first
-	second.Lock = base.OSLock(second.Pid, second.Alive)
+	met := make(chan struct{}) // the second writer has found the first one's lock
+	asked := 0
+	lock := base.OSLock(second.Pid, func(pid int) (time.Time, bool) {
+		if asked++; asked == 2 { // the first time a lock's maker asks about itself, and then about the lock's holder
+			close(met)
+		}
+		return second.Alive(pid)
+	})
+	second.Lock = func(l base.LockSpec) (func(), error) {
+		l.Wait = time.Hour // longer than Go lets the package run: the first writer may be held up for as long as it likes
+		return lock(l)
+	}
 	path := first.Root + "/x"
 	other := make(chan error, 1)
 	var late error
@@ -39,7 +50,7 @@ func TestAdjudWriteOnceTwoWriters(t *testing.T) {
 		select {
 		case late = <-other:
 			came = true
-		case <-time.After(300 * time.Millisecond):
+		case <-met:
 		}
 	}}
 	if err := AdjudWriteOnce(first, path, []byte("first")); err != nil {

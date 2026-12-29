@@ -215,9 +215,9 @@ func TestOperNotifyCommand(t *testing.T) {
 		w.Run = func(c base.Cmd) base.Out {
 			switch name {
 			case "records": // how long the stub takes on a busy machine is not the subject
-				c.Timeout = 5 * time.Minute
+				c.Timeout = time.Hour
 			case "hangs": // stopped when it has written its arguments, which it shows whole, however long that takes
-				c.Timeout, c.Idle = 5*time.Minute, 100*time.Millisecond
+				c.Timeout, c.Idle = time.Hour, 100*time.Millisecond
 				c.Alive = func() bool { _, err := os.Stat(said); return err != nil }
 			}
 			out = run(c)

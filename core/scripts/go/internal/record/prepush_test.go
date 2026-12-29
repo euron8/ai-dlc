@@ -152,13 +152,13 @@ func prepushContend(t *testing.T, w base.World, test, variable string, n int) {
 	}
 }
 
-// prepushContenderWorld is the real World of a contender. It waits long for a lock, so that a busy machine
+// prepushContenderWorld is the real World of a contender. It waits an hour for a lock, longer than Go lets the package run, so that a busy machine
 // does not decide the test.
 func prepushContenderWorld() base.World {
 	w := base.RealWorld()
 	lock := w.Lock
 	w.Lock = func(l base.LockSpec) (func(), error) {
-		l.Wait = 5 * time.Minute
+		l.Wait = time.Hour
 		return lock(l)
 	}
 	return w

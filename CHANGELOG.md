@@ -19,6 +19,15 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1490.0] - 2026-12-28
+
+### AI/DLC's own Go tests wait for what happens, not for a clock (BL-1526, in part)
+
+- For work on AI/DLC itself; nothing that a project runs changes. Tests that gave a slow computer a few seconds or minutes, and tests that paused and took it that nothing would happen, now wait for the event: a file, the end of a program, a goroutine that has stopped for good, a lock that is held. This is in 30 test files.
+- **The cost:** a test that really hangs now says so after up to ten minutes, Go's own limit on a package, where some said so within seconds.
+- A program or shell loop that one of these tests started ends when the test's process is gone, or after some minutes by itself.
+- **Still open:** eleven test files keep a pause or a limit; the entry names each. `TestSessionAdmitSignal` can still fail on a very slow computer that gives it no terminal, and so can the tests in `terminal_darwin_test.go`. The other pauses can only hide a fault. A limit of the shipped programs themselves still applies where a test runs into it.
+
 ## [0.1489.0] - 2026-12-28
 
 ### After going to a directory, a pattern or a text that a shell runs no longer reaches a protected file there (BL-1536, in part)
