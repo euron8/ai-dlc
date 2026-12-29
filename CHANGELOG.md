@@ -19,6 +19,21 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1512.0] - 2026-12-29
+
+### The story step names who rejects a weak acceptance criterion (BL-1562)
+
+- The lead and the story authors no longer read that gate-validation Check 3a fails a criterion that cannot tell right from wrong. Check 3a judges coverage only; QA rejects such a criterion and the code reviewer classifies it Critical, after the code is written.
+
+### A deferral reaches the operator with its justification (BL-1563)
+
+- At the production validation checkpoint, each deferral or carry-over the operator is asked to decide now shows its trigger, its effort-blocker and its condition with the live result, or says which of them is unfilled.
+- What the operator answers there stands at the retro. The retro no longer closes such an item for an unfilled slot; it still closes one whose condition has since been met.
+
+### The retro can say that no known work remains (BL-1564)
+
+- When a project has no work left, the operator is told so, with the inputs that were checked, and gets no invented prompt for a next sprint.
+
 ## [0.1511.0] - 2026-12-29
 
 ### An escalated role runs as the escalated role, also when its brief names the plain role's file (BL-1560)

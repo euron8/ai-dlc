@@ -159,12 +159,18 @@ that violates the LR while satisfying every type contract and safety
 invariant. Record the mapping inline as one `LR→AC` line per locked
 requirement, naming the degenerate implementation each mapped AC reds
 against. An LR whose only ACs assert invariants that the degenerate
-implementation also passes is NOT covered; an unmapped LR, or an LR
-covered only by degenerate-passing ACs, fails gate-validation Check 3a.
+implementation also passes is NOT covered. An LR that no AC covers fails
+gate-validation Check 3a, which judges coverage only. An LR covered only
+by degenerate-passing ACs is rejected by QA
+(`team-roles/appendix/qa-locked-requirements.md`, the
+per-locked-requirement null-impl item) and classified Critical by the code
+reviewer (`team-roles/appendix/code-reviewer-ac-discrimination.md`).
 For any AC guarding a bound, limit, or ceiling, the AC MUST assert the
 bound in the protective direction — the side that constrains the risk —
 NOT merely the absence of the known failure mode; an AC satisfied by a
-wrong-side bound is non-discriminating and fails Check 3a.
+wrong-side bound is non-discriminating: QA rejects it
+(`team-roles/appendix/qa-conditional-acs.md`, the protective-direction
+check) and the code reviewer classifies it Critical.
 
 **Cardinality-fixture sub-mandate.** Any AC asserting per-element
 behavior ("per element", "per item", "per call") MUST run on a fixture

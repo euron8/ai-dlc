@@ -60143,3 +60143,71 @@ Provenance: batch 286, cluster ESCBIND; id allocated by lead ai-dlc-manager.
 **LANDED (v0.1511.0).** Batch 286. Items 1 to 4.
 
 verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run "^TestAgentDispatch$/escalated" ./internal/hooks | grep -c "^    --- PASS: TestAgentDispatch/")"; [ "$n" -ge 19 ] || exit 3
+
+## BL-1562 — the story step says a gate check fails what only QA and the code reviewer fail
+
+Done when the story step names, for each way an LR→AC mapping can be wrong, who rejects it.
+
+The defect, found on 0.1508.0: `steps/stories-test-strategy.md` said that an LR covered only by degenerate-passing ACs, and an AC satisfied by a wrong-side bound, fail gate-validation Check 3a. Check 3a judges coverage only. QA's appendix items and the code reviewer's appendix are what reject the two.
+
+Work list:
+
+1. BUILT. The two sentences name Check 3a for an LR that no AC covers, and QA and the code reviewer for the rest.
+
+Limits:
+
+- No story-gate check fails a missing `LR→AC` line or an LR whose ACs do not discriminate. Before the code is written only the advisory test-architect seat can flag it; QA and the code reviewer reject it afterwards.
+
+Step: n/a
+
+Provenance: batch 286, cluster STEPGAPS, by ai-dlc-d0; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1512.0).** Batch 286. Item 1.
+
+verify: sh s="$(awk '/^\*\*LR/{f=1} /^\*\*Cardinality-fixture/{f=0} f' core/skills/ai-dlc/steps/stories-test-strategy.md)"; case "$s" in *"implementation also passes is NOT covered"*) ;; *) exit 9 ;; esac; case "$s" in *"Check 3a, which judges coverage only"*) ;; *) exit 1 ;; esac; case "$s" in *"check) and the code reviewer classifies it Critical"*) ;; *) exit 1 ;; esac; case "$s" in *"by degenerate-passing ACs is rejected by QA"*) ;; *) exit 1 ;; esac
+
+## BL-1563 — the production validation checkpoint asks for a deferral without its justification
+
+Done when the checkpoint step requires the deferral-justification triple beside every deferral it asks the operator to decide.
+
+The defect, found on 0.1508.0: the triple is defined in the retro's close-out sweep, which runs after the checkpoint. Section 5 of `steps/deploy-validate.md` did not ask for it, so a deferral could reach the operator with no trigger, no effort-blocker and no condition run.
+
+Work list:
+
+1. BUILT. The checkpoint's template and rules require the triple, the condition run first, and `unfilled` for a slot that cannot be filled.
+2. BUILT. The retro's close-out sweep does not override what the operator answered on such an item, unless its condition has since been met.
+
+Limits:
+
+- No Go program checks that the triple is there; the rule is text the lead follows.
+
+Step: n/a
+
+Provenance: batch 286, cluster STEPGAPS, by ai-dlc-d0; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1512.0).** Batch 286. Items 1 and 2.
+
+verify: sh s="$(awk '/^### Decisions for You/{f=1} /^### 6\. Wait for Human/{f=0} f' core/skills/ai-dlc/steps/deploy-validate.md)"; case "$s" in *"**Decisions for the operator.**"*) ;; *) exit 9 ;; esac; case "$s" in *"For a deferral or carry-over: Trigger"*) ;; *) exit 1 ;; esac; case "$s" in *"A deferral put to the operator carries its triple."*) ;; *) exit 1 ;; esac; case "$s" in *"Run the condition before presenting the checkpoint"*) ;; *) exit 1 ;; esac; case "$s" in *"A slot that cannot be filled is written"*) ;; *) exit 1 ;; esac; r="$(awk '/^### 4a\. /{f=1;print;next} /^### /{f=0} f' core/skills/ai-dlc/steps/retro.md)"; case "$r" in *"Deferral-justification triple"*) ;; *) exit 9 ;; esac; case "$r" in *"The operator's answer at the checkpoint stands."*) ;; *) exit 1 ;; esac
+
+## BL-1564 — the retro has no next-sprint theme for a project with no known work
+
+Done when the retro step says what theme and handoff block to give when no input holds any work.
+
+The defect, found on 0.1508.0: every theme case of step 7c of `steps/retro.md` assumes a current or a next epic, and step 7d always emits a paste-able prompt. With no work left the lead had to make up a scope.
+
+Work list:
+
+1. BUILT. A fourth case, `No known work remains`, and a paragraph for remaining work with no next epic.
+2. BUILT. The handoff block then lists the inputs checked and carries no prompt.
+
+Limits:
+
+- No program checks the theme or the inputs named.
+
+Step: n/a
+
+Provenance: batch 286, cluster STEPGAPS, by ai-dlc-d0; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1512.0).** Batch 286. Items 1 and 2.
+
+verify: sh s="$(awk '/^\*\*7c\. /{f=1} /^\*\*STOP\.\*\*/{f=0} f' core/skills/ai-dlc/steps/retro.md)"; case "$s" in *"The theme is one sentence"*) ;; *) exit 9 ;; esac; case "$s" in *"4. **No known work remains**"*) ;; *) exit 1 ;; esac; case "$s" in *"Inputs checked: [only when no known work remains"*) ;; *) exit 1 ;; esac; case "$s" in *"It stops after the scope outline"*) ;; *) exit 1 ;; esac
