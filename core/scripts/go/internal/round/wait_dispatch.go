@@ -27,6 +27,10 @@ type WaitDispatch struct {
 	// Note, with Found or without: one line for the caller to print, that names a directory that could not be looked
 	// into and was passed over; "" when there is none.
 	Note string
+	// DamagedTS, not Found: the time that a damaged transcript of the lead still holds for the dispatch, whole, on its line
+	// DamagedLine; "" when it holds none. It is no dispatch time: a caller that goes by it says so.
+	DamagedTS   string
+	DamagedLine int
 }
 
 // WaitDispatchTime reads the instant one dispatch was made from the spawn ledger: the row of an agent id, of a
@@ -46,7 +50,8 @@ func waitDispatchAsk(w base.World, id, ledger string) (WaitDispatch, string) {
 	r := &waitDispatchReader{w: w, ledgerPath: ledger, common: new(string)}
 	ts, epoch, stop := r.ask(id)
 	if stop != nil {
-		return WaitDispatch{ID: id, Fault: stop.Fault, Cause: stop.Cause, Why: stop.Why, Remedy: stop.Remedy, Note: r.passed}, stop.Cause
+		return WaitDispatch{ID: id, Fault: stop.Fault, Cause: stop.Cause, Why: stop.Why, Remedy: stop.Remedy, Note: r.passed,
+			DamagedTS: r.damaged.TS, DamagedLine: r.damaged.Line}, stop.Cause
 	}
 	return WaitDispatch{ID: id, TS: ts, Epoch: epoch, Found: true, Note: r.passed}, ""
 }
@@ -115,7 +120,8 @@ type waitDispatchReader struct {
 	metas     map[string][]string // tool-use id -> the agent ids whose meta files name it
 	metaErr   error               // the directory, or a meta file in it, cannot be read: metas may lack an agent
 
-	passed string // one line on the directories places passed over; "" when there is none
+	passed  string              // one line on the directories places passed over; "" when there is none
+	damaged waitDispatchDamaged // what a damaged transcript still holds of the id that ask was given
 }
 
 // waitDispatchRead is the whole of a plain file that holds no NUL byte: such a file is no text to read lines from.

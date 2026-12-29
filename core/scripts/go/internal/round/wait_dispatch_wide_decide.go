@@ -2,6 +2,7 @@ package round
 
 import (
 	"bytes"
+	"encoding/json"
 	"regexp"
 	"strconv"
 	"strings"
@@ -114,6 +115,9 @@ func waitDispatchWideRow(ledger []byte, toolUse string) (ts, bad string, n int) 
 	return ts, bad, 1
 }
 
+// waitDispatchBadLead names the lead's line of a dispatch as the damaged record.
+const waitDispatchBadLead = "its line in the lead's transcript"
+
 var waitDispatchLeadStampRE = regexp.MustCompile(`(?s)^.*"timestamp":"([0-9T:-]*)[.0-9]*Z"`)
 
 // waitDispatchWideLead reads the time of a dispatch without a row from the lead's transcript: from the one line that
@@ -137,9 +141,124 @@ func waitDispatchWideLead(lead []byte, toolUse string) (ts, bad string) {
 	}
 	ts = string(m[1]) + "Z"
 	if strict, _, ok := waitDispatchLeadTime(lead, toolUse); !ok || strict != ts {
-		return ts, "its line in the lead's transcript"
+		return ts, waitDispatchBadLead
 	}
 	return ts, ""
+}
+
+// waitDispatchDamaged is what a damaged transcript of the lead still holds of a dispatch: its time, and the number of
+// its line. The zero value is nothing.
+type waitDispatchDamaged struct {
+	TS   string
+	Line int
+}
+
+// waitDispatchDamagedLead reads the time of a dispatch without a row from a transcript that is damaged, on the
+// dispatch's own line or elsewhere. The one line that names the dispatch must show no role and be no line of a teammate's,
+// so far as it can be read.
+func waitDispatchDamagedLead(lead []byte, toolUse string) (d waitDispatchDamaged) {
+	pair, n := waitDispatchPair("id", toolUse), 0
+	var line []byte
+	record.TranscriptEachLine(lead, func(at int, raw []byte) {
+		if !bytes.HasPrefix(raw, []byte(waitDispatchEcho)) && (bytes.Contains(raw, pair) || waitDispatchIsUse(raw, toolUse)) {
+			line, d.Line = raw, at
+			n++
+		}
+	})
+	if n != 1 || bytes.Contains(line, []byte(`"subagent_type"`)) || waitDispatchPromptBound(line, toolUse) {
+		return waitDispatchDamaged{}
+	}
+	stamp := waitDispatchLineStamp(line, toolUse)
+	ts, ok := waitDispatchCutSecond(stamp)
+	if _, valid := waitDispatchStamp(ts); !ok || !valid || !waitDispatchSpelled(line, "timestamp", stamp) {
+		return waitDispatchDamaged{}
+	}
+	d.TS = ts
+	return d
+}
+
+// waitDispatchLineStamp is the timestamp of a transcript line that need not be whole. It is read up to where the line
+// stops being JSON; a control byte there reads as a space. By then the line's own object must have given
+// the id among the blocks of its message, and up to where the id and the timestamp are both read no unbroken run of damaged
+// bytes may be longer than one character: a longer hole can hide the end of one record and the head of the next, whose time is another's. "" when it has not, or when the line says that it is no turn of the lead's own.
+func waitDispatchLineStamp(line []byte, toolUse string) string {
+	type level struct {
+		object, named bool // named: the key is read, its value is next
+		key           string
+	}
+	plain := bytes.Clone(line)
+	for i, c := range plain {
+		if c < ' ' {
+			plain[i] = ' '
+		}
+	}
+	var open []level
+	stamp, held, both := "", false, false
+	for dec := json.NewDecoder(bytes.NewReader(plain)); ; {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		delim, _ := tok.(json.Delim)
+		if delim == '}' || delim == ']' {
+			if open = open[:len(open)-1]; len(open) == 0 {
+				break
+			}
+			continue
+		}
+		depth := len(open)
+		if depth == 0 && delim != '{' {
+			return ""
+		}
+		if depth > 0 && open[depth-1].object {
+			in := &open[depth-1]
+			if !in.named {
+				in.key, _ = tok.(string)
+				in.named = true
+				continue
+			}
+			in.named = false
+		}
+		text, _ := tok.(string)
+		switch {
+		case depth == 1 && open[0].key == "timestamp":
+			stamp = text
+		case depth == 1 && (open[0].key == "type" && text != "assistant" || open[0].key == "isSidechain" && tok == true):
+			return ""
+		case depth == 4 && open[0].key == "message" && open[1].key == "content" && open[3].key == "id" && text == toolUse:
+			held = true
+		}
+		if delim != 0 {
+			open = append(open, level{object: delim == '{'})
+		}
+		if !both && held && stamp != "" {
+			if both = true; waitDispatchHole(line[:dec.InputOffset()]) {
+				return ""
+			}
+		}
+	}
+	if !held {
+		return ""
+	}
+	return stamp
+}
+
+// waitDispatchHole says whether more bytes in a row than one character has are control bytes or no text.
+func waitDispatchHole(data []byte) bool {
+	run := 0
+	for len(data) > 0 {
+		c, n := utf8.DecodeRune(data)
+		if c < ' ' || c == utf8.RuneError && n == 1 {
+			run++
+		} else {
+			run = 0
+		}
+		if run > utf8.UTFMax {
+			return true
+		}
+		data = data[n:]
+	}
+	return false
 }
 
 var waitDispatchEscapeRE = regexp.MustCompile(`\\u00[2-7][0-9A-Fa-f]`)
@@ -235,7 +354,7 @@ func waitDispatchSettle(stop *waitDispatchStop, wide []waitDispatchWide) (ts str
 	case a.TS != "":
 		return "", waitDispatchStopAt(WaitDispatchCauseUnsure, false,
 			"what would tell its time is damaged or not spelled as such records are written: "+a.Bad,
-			"No time is taken from such a record.")
+			"No dispatch time is given from such a record. Only the budget check goes by one, for an in-flight row, where the lead's line still holds its own timestamp whole.")
 	case stop.Cause == WaitDispatchCauseTranscript && a.Stop != nil:
 		return "", a.Stop
 	}

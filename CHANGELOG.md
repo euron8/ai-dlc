@@ -19,6 +19,21 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1504.0] - 2026-12-29
+
+### A damaged transcript line no longer stops every gate while the teammate it started is working (BL-1552, PARTIAL)
+
+- `check artifact-budget` refused an In-Flight row when the dispatch had no spawn-ledger row and the lead's transcript was damaged: the dispatch's line cut short, or a byte in the file that is no text. No edit settled the row before its teammate had ended, so Check 14 failed at every gate until then. Where that line still holds its own timestamp whole, the check now goes by it. A `dispatched-at` cell that is that time passes, with a WARN that names the line. Any other cell is refused, and the refusal prints the `snapshot update --row-set` command that writes the time, unless the first word of the row's agent cell is not plain or is another row's too; the row stays in flight.
+- Nothing else goes by such a time. `round wait`, `round wait-dispatch-ts` and the hook that writes the rows refuse or answer as before.
+- Still open: a line cut before its timestamp holds no time. The check passes such a row and names it, but a write that adds the row is refused. Where the damage is long enough to hide which record the time belongs to, where a NUL stands in the transcript of a line without a time, or where another record of the dispatch is damaged too, the check still answers exit 2 until the teammate has ended.
+
+### A scope you confirm in plain words is no longer asked for twice, and a reply about another decision is not taken for the open one (BL-1551)
+
+- When you typed `Confirm scope S<N>` while another timed decision was open, the reply was shown to the session but refused, because it did not name its decision, and the scope was put to you again. It is now taken as the answer to the scope decision, where only that one can be meant: your message is those words and nothing else (the closing `(Recommended)` may stand with them), one open decision recommends that option, and no other open decision speaks of a scope. In any other case the scope is put to you again, as before.
+- A later message of yours that names no decision ("no, wait"), or an id that no decision has, and an answer you pick to another question, takes such a confirmation back until the session has checked it. After the check, a message that names the scope decision or names none still does while that question is open. Any other does not: the scope check says on its `PASS` line how many came and shows the first, and the last that names the scope decision, and the session is told to read it. To take a scope back at that point, tell the session to put the corrected scope to you as a new decision.
+- With one decision open, a reply that names only another one ("yes, DP-6-9") was taken as the answer to the open one. Now the session is shown your words and told that they name another decision. The same holds where you paste an entry of the history that names another decision and add only "yes", and where the id you name belongs to no decision. A reply that names the open one is taken as its answer. The open one does not go ahead on its timer, in case you meant it and mistyped the id: where your words do not fit it, it is put to you again.
+- `core/scripts/timed-decision.sh` and the updater of releases before 0.1475.0 do not know these new records. For a reply that names another decision than the open one they now find no answer, where they took it for one.
+
 ## [0.1503.0] - 2026-12-29
 
 ### The list of state files says which checks hold it (BL-1540, in part)

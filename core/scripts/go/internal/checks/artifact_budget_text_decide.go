@@ -27,17 +27,18 @@ const (
 // artifactBudgetUnsettledLine closes the list of the rows whose dispatch time is not known. Only a row in flight is judged
 // by its time, so a row whose teammate has ended is settled by its status, or by its removal.
 const artifactBudgetUnsettledLine = "an in-flight row whose dispatch time is not known cannot be judged, and is no pass: " +
-	"mend what its line names, or write the tool-use id of its dispatch, the tool_use_id of its spawn-ledger row, into its agent cell. " +
+	"where its line prints a command, that command settles it, and the row stays in flight. Otherwise mend what its line names, or write the tool-use id of its dispatch, the tool_use_id of its spawn-ledger row, into its agent cell. " +
 	"Where neither can be done for a row that is in the snapshot already, one of three commands settles it once its teammate has ended. " +
 	artifactBudgetStopped + "`" + artifactBudgetRowOp + "--row-status <agent> " + record.SnapshotStatusStopped + "`. " +
 	artifactBudgetReachable + "`" + artifactBudgetRowOp + "--row-status <agent> " + record.SnapshotStatusDelivered + "`. " +
 	artifactBudgetGone + "`" + artifactBudgetRowOp + "--row-delete <agent>`. " +
 	"<agent> is the first word of the row's agent cell. " +
-	"If neither can be done for a row that is in the snapshot already and its teammate is still working, leave the row as it is and do not stop the teammate for this check: " +
+	"If none of this can be done for a row that is in the snapshot already and its teammate is still working, leave the row as it is and do not stop the teammate for this check: " +
 	"in this session it answers exit 2 until the teammate has ended and one of these commands is run."
 
 // When each of the three commands is the one, as the gate procedures set a row's status.
 const (
+	artifactBudgetByLine    = "For a row that is in the snapshot already: "
 	artifactBudgetRowOp     = mutateProgram + " " + record.SnapshotUpdateVerb + " "
 	artifactBudgetStopped   = "If it was stopped before it delivered: "
 	artifactBudgetReachable = "If it delivered and you may message it again: "

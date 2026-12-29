@@ -477,3 +477,89 @@ func TestWaitDispatchWideClosed(t *testing.T) {
 		}
 	}
 }
+
+// A line of the lead's transcript that is damaged still tells the budget check a time where its own timestamp is whole
+// in it. The answer is a refusal all the same, for the verb and for a wait, and a time in any other text is none.
+func TestWaitDispatchDamagedLead(t *testing.T) {
+	const at = `"timestamp":"2030-01-02T02:04:05.123Z"`
+	const said = `"message":{"id":"m","role":"assistant","content":[{"type":"tool_use","id":"toolu_r1","name":"Agent","input":{"prompt":"go`
+	const first, last, end = `{"type":"assistant",` + at + `,` + said, `{"type":"assistant",` + said, `"}}]}`
+	whole := last + end + `,` + at + `}`
+	put := func(data string) func(*waitDispatchScene) {
+		return func(s *waitDispatchScene) { s.put(s.lead, data) }
+	}
+	unsure, unread, none := WaitDispatchCauseUnsure, WaitDispatchCauseTranscript, WaitDispatchCauseNoRow
+	w, control := waitDispatchWideWorld(t)
+	for _, c := range []struct {
+		what, cause string
+		line        int // 0: no time is given
+		set         func(*waitDispatchScene)
+	}{
+		{"cut behind the timestamp", unsure, 2, put("{}\n" + first + "\n")},
+		{"cut behind the timestamp, no line end", unsure, 1, put(first)},
+		{"cut before the timestamp", none, 0, put(last + "\n")},
+		{"cut in the timestamp", none, 0, put(last + end + `,"timestamp":"2030-01-02T02:04:05.123Z` + "\n")},
+		{"cut behind its quote", unsure, 1, put(last + end + `,` + at + "\n")},
+		{"a bad byte", unsure, 1, put(last + "\xff" + end + `,` + at + "}\n")},
+		{"a tab", unsure, 1, put(last + "\t" + end + `,` + at + "}\n")},
+		{"a NUL on the line", unread, 1, put(last + "\x00" + end + `,` + at + "}\n")},
+		{"a NUL on another line", unread, 3, put("{}\n\x00\n" + whole + "\n")},
+		{"a NUL, cut before the timestamp", unread, 0, put(last + "\x00\n")},
+		{"a NUL, a line of a role", unread, 0, put(strings.Replace(whole, `"prompt"`, `"subagent_type":"dev","prompt"`, 1) + "\n\x00\n")},
+		{"a NUL, a prompt that names a role", unread, 0, put(strings.Replace(whole, `"go"`, `"role: dev"`, 1) + "\n\x00\n")},
+		{"a NUL, two lines", unread, 0, put(whole + "\n" + whole + "\n\x00\n")},
+		{"a NUL, an echo beside it", unread, 2, put(waitDispatchEcho + `-blob","x":{"id":"toolu_r1"}}` + "\n" + whole + "\n\x00\n")},
+		{"a NUL, a teammate's own line", unread, 0, put(strings.Replace(whole, `{`, `{"isSidechain":true,`, 1) + "\n\x00\n")},
+		{"a NUL, no line of the lead's", unread, 0, put(strings.Replace(whole, `"type":"assistant"`, `"type":"user"`, 1) + "\n\x00\n")},
+		{"another record's time, joined by a cut", unsure, 0, put(`{"type":"user",` + at + `,"message":{"content":"cut` + last + "\n")},
+		{"a hole that joins two dispatches", unread, 0, put(last + strings.Repeat("\x00", 200) + end + `,` + at + "}\n")},
+		{"a hole of bytes that are no text", unsure, 0, put(last + strings.Repeat("\xff", 5) + end + `,` + at + "}\n")},
+		{"a hole before the message, behind another record's time", unread, 0, put(`{"type":"assistant",` + at + `,"x":"` + strings.Repeat("\x00", 200) + `",` + said + "\n")},
+		{"one character that is damaged", unsure, 1, put(last + "\xff\xff\xff\xff" + end + `,` + at + "}\n")},
+		{"a hole behind the id and the timestamp", unread, 1, put(first + strings.Repeat("\x00", 200) + "\n")},
+		{"a time inside the message", unsure, 0, put(strings.Replace(last, `"id":"m"`, `"id":"m",`+at, 1) + "\n")},
+		{"two timestamps", unsure, 0, put(`{` + at + `,` + first[1:] + "\n")},
+		{"a day no month has", unsure, 0, put(strings.Replace(first, "01-02T", "02-30T", 1) + "\n")},
+		{"no seconds", none, 0, put(strings.Replace(first, ":05.123Z", "Zx", 1) + "\n")},
+		{"a head that is lost", unsure, 0, put(first[1:] + "\n")},
+		{"the id outside the message", unsure, 0, put(`{"type":"assistant",` + at + `,"x":{"id":"toolu_r1"},"message":{"content":"cut` + "\n")},
+		{"a ledger row in another spelling", WaitDispatchCauseDamagedRow, 0, func(s *waitDispatchScene) {
+			s.ledger(`{"tool_use_id": "toolu_r1"}` + "\n")
+			s.put(s.lead, first)
+		}},
+		{"a damaged ledger row beside it", WaitDispatchCauseDamagedRow, 0, func(s *waitDispatchScene) {
+			s.ledger(`{"tool_use_id":"toolu_r1"` + "\n")
+			s.put(s.lead, first)
+		}},
+		{"a damaged meta file beside it", unread, 0, func(s *waitDispatchScene) {
+			s.meta("r1", `{"toolUseId":"toolu_r1","x`)
+			s.put(s.lead, whole+"\n\x00\n")
+		}},
+		{"two places", unread, 0, func(s *waitDispatchScene) {
+			s.second("-other-project", "toolu_a1")
+			s.put(s.lead, whole+"\n\x00\n")
+		}},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			s := waitDispatchWideScene(t, w, control, waitDispatchWideCase{set: c.set})
+			want := ""
+			if c.line > 0 {
+				want = waitDispatchWideAt
+			}
+			d := WaitDispatchTime(s.w, "toolu_r1", "")
+			if d.Found || d.TS != "" || d.Epoch != 0 || d.Cause != c.cause || d.DamagedTS != want || want != "" && d.DamagedLine != c.line {
+				t.Errorf("%+v, want cause %q and %q of line %d", d, c.cause, want, c.line)
+			}
+			if res := base.Call(s.w, WaitDispatchTsVerb, "toolu_r1"); res.Exit != 2 || len(res.Printed) != 0 || strings.Contains(string(res.PrintedErr), waitDispatchWideAt) {
+				t.Errorf("the verb: %d %q %q", res.Exit, res.Printed, res.PrintedErr)
+			}
+			if rows, no := waitDispatchResolve(s.w, []string{"toolu_r1"}, new(string)); rows != nil || no == "" || strings.Contains(no, waitDispatchWideAt) {
+				t.Errorf("a wait: %+v %q", rows, no)
+			}
+		})
+	}
+	s := waitDispatchWideScene(t, w, control, waitDispatchWideCase{set: put(whole + "\n")})
+	if d := WaitDispatchTime(s.w, "toolu_r1", ""); !d.Found || d.TS != waitDispatchWideAt || d.DamagedTS != "" {
+		t.Errorf("a whole transcript: %+v", d)
+	}
+}

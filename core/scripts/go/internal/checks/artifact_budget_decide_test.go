@@ -327,6 +327,9 @@ func TestArtifactBudgetLateRow(t *testing.T) {
 	}
 	no := round.WaitDispatch{ID: "n", Cause: "no-agent", Why: "this session started no such teammate", Remedy: "Not said."}
 	fault := round.WaitDispatch{ID: "f", Fault: true, Cause: "transcript", Why: "w", Remedy: "Mend it."}
+	torn := func(at string, line int) round.WaitDispatch {
+		return round.WaitDispatch{ID: "d", Cause: "unsure", Why: "w", DamagedTS: at, DamagedLine: line}
+	}
 	for _, c := range []struct {
 		name, cell string
 		answers    []round.WaitDispatch
@@ -341,6 +344,13 @@ func TestArtifactBudgetLateRow(t *testing.T) {
 		{"no candidate", ts, nil, artifactBudgetIsSkipped},
 		{"a reason not known here", ts, []round.WaitDispatch{no, {ID: "u", Cause: "other", Why: "this session started no such teammate, or so"}}, artifactBudgetIsUnsettled},
 		{"one could not be asked", ts, []round.WaitDispatch{no, fault}, artifactBudgetIsUnsettled},
+		{"a damaged line's time", ts, []round.WaitDispatch{no, torn(ts, 2), torn(ts, 2)}, artifactBudgetIsDamaged},
+		{"another than a damaged line's", other, []round.WaitDispatch{torn(ts, 2)}, artifactBudgetIsUnsettled},
+		{"a damaged line's and a note", ts + " (x)", []round.WaitDispatch{torn(ts, 2)}, artifactBudgetIsUnsettled},
+		{"two damaged lines, two times", ts, []round.WaitDispatch{torn(other, 1), torn(ts, 2)}, artifactBudgetIsUnsettled},
+		{"two damaged lines, one time", ts, []round.WaitDispatch{torn(ts, 1), torn(ts, 2)}, artifactBudgetIsUnsettled},
+		{"a damaged line and one that could not be asked", ts, []round.WaitDispatch{torn(ts, 2), fault}, artifactBudgetIsUnsettled},
+		{"a damaged line, another answered", other, []round.WaitDispatch{torn(other, 2), yes("a", ts)}, artifactBudgetIsLate},
 		{"one could not be asked, another answered", other, []round.WaitDispatch{fault, yes("a", ts)}, artifactBudgetIsLate},
 	} {
 		if got, line := artifactBudgetLateRow(artifactBudgetDispatchRow{Line: 9, Cell: c.cell}, c.answers, 0, "s"); got != c.want {

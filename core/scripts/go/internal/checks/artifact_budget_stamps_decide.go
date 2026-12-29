@@ -261,6 +261,7 @@ func artifactBudgetDateBefore(before string) (date string, own bool) {
 type artifactBudgetDispatchRow struct {
 	Line  int
 	Agent string // the first cell
+	Word  string // the first word of that cell as it stands, where no other row's cell opens with it and it is safe to type; else ""
 	Role  string // the leading word of the role cell, lowered; "" when the table or the cell has none
 	Cell  string // the dispatched-at cell
 	Stamp string // the first full stamp in it
@@ -275,6 +276,7 @@ func artifactBudgetDispatchRows(d record.SnapshotDoc, keep map[int]bool) []artif
 	var out []artifactBudgetDispatchRow
 	heads := artifactBudgetHeads(d)
 	in, at, role, status := false, -1, -1, -1
+	words := map[string]int{}
 	for i, l := range d.Lines {
 		if name, ok := heads[i]; ok {
 			in, at, role, status = artifactBudgetIsInflight(name), -1, -1, -1
@@ -284,6 +286,13 @@ func artifactBudgetDispatchRows(d record.SnapshotDoc, keep map[int]bool) []artif
 			continue
 		}
 		cells, _ := artifactBudgetSpaceBytes.cells(l)
+		word := ""
+		if len(cells) > 0 {
+			if w := base.FieldsBlank(cells[0]); len(w) > 0 {
+				word = w[0]
+				words[word]++
+			}
+		}
 		for k, c := range cells {
 			cells[k] = artifactBudgetSpaceBytes.text(c)
 		}
@@ -307,11 +316,16 @@ func artifactBudgetDispatchRows(d record.SnapshotDoc, keep map[int]bool) []artif
 		if stamp == "" {
 			continue
 		}
-		r := artifactBudgetDispatchRow{Line: i + 1, Agent: cells[0], Cell: cells[at], Stamp: stamp}
+		r := artifactBudgetDispatchRow{Line: i + 1, Agent: cells[0], Word: word, Cell: cells[at], Stamp: stamp}
 		if role >= 0 && role < len(cells) {
 			r.Role = base.LowerASCII(artifactBudgetRoleRE.FindString(cells[role]))
 		}
 		out = append(out, r)
+	}
+	for i, r := range out {
+		if words[r.Word] != 1 || !artifactBudgetWordRE.MatchString(r.Word) {
+			out[i].Word = ""
+		}
 	}
 	return out
 }
@@ -429,6 +443,7 @@ const (
 	artifactBudgetHonest      = iota // the cell is its dispatch's own time, or the row was judged and is fine
 	artifactBudgetIsLate             // the cell is another text than its dispatch's time
 	artifactBudgetIsUnsettled        // the dispatch's time is not known, and what would tell it is damaged or unreadable
+	artifactBudgetIsDamaged          // the cell is the time that a damaged transcript still holds whole for the dispatch
 	artifactBudgetIsSkipped          // nothing there tells the dispatch's time, or it tells more than one
 )
 
@@ -516,8 +531,34 @@ func artifactBudgetWhys(answers []round.WaitDispatch, unread int) string {
 	return strings.Join(out, "; ")
 }
 
+// artifactBudgetDamagedTime is the time, and its line, that a damaged transcript of the lead still holds for a row's
+// dispatch. ok is false unless every word of the row that something damaged was asked for gives that same one.
+func artifactBudgetDamagedTime(answers []round.WaitDispatch) (ts string, line int, ok bool) {
+	for _, a := range answers {
+		if artifactBudgetNothing(a) {
+			continue
+		}
+		if a.DamagedTS == "" || ok && (a.DamagedTS != ts || a.DamagedLine != line) {
+			return "", 0, false
+		}
+		ts, line, ok = a.DamagedTS, a.DamagedLine, true
+	}
+	return ts, line, ok
+}
+
+var artifactBudgetWordRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_@.-]*$`)
+
+// artifactBudgetRowTime says how a time is written into a row's dispatched-at cell: by the command, where that can name
+// the row.
+func artifactBudgetRowTime(r artifactBudgetDispatchRow, ts string) string {
+	if r.Word == "" {
+		return "No command is printed for it: the first word of its agent cell is not plain, or another row's cell opens with it too"
+	}
+	return artifactBudgetByLine + "`" + artifactBudgetRowOp + "--row-set " + r.Word + " dispatched-at " + ts + "`"
+}
+
 // artifactBudgetLateRow judges one row by the answers for its candidates, in cell order. line is the finding, or
-// for a row that is not settled the line that says why.
+// for a row that is not settled the line that says why, or for one judged by a damaged record the line that says so.
 func artifactBudgetLateRow(r artifactBudgetDispatchRow, answers []round.WaitDispatch, unread int, rel string) (verdict int, line string) {
 	var first round.WaitDispatch
 	found, times := 0, map[string]bool{}
@@ -535,6 +576,13 @@ func artifactBudgetLateRow(r artifactBudgetDispatchRow, answers []round.WaitDisp
 	case found == 0 && artifactBudgetAbsent(answers):
 		return artifactBudgetIsSkipped, artifactBudgetUnsettled(r, rel, artifactBudgetWhys(answers, unread))
 	case found == 0:
+		if ts, at, ok := artifactBudgetDamagedTime(answers); ok && r.Cell == ts {
+			return artifactBudgetIsDamaged, fmt.Sprintf("WARN  %s line %d: the dispatched-at of agent cell %q is judged by line %d of the lead's transcript alone, which is damaged there or elsewhere; the time on that line is whole, and the cell is that time",
+				rel, r.Line, artifactBudgetCut(r.Agent, 60), at)
+		} else if ok {
+			return artifactBudgetIsUnsettled, artifactBudgetUnsettled(r, rel, fmt.Sprintf("only line %d of the lead's transcript tells it, which is damaged there or elsewhere. "+
+				"The time on that line is whole, and the dispatched-at cell is not that time: write %s into it. %s", at, ts, artifactBudgetRowTime(r, ts)))
+		}
 		return artifactBudgetIsUnsettled, artifactBudgetUnsettled(r, rel, artifactBudgetWhys(answers, unread))
 	case len(times) > 1:
 		return artifactBudgetIsSkipped, artifactBudgetUnsettled(r, rel, fmt.Sprintf("%d of its words name dispatches, of %d different times", found, len(times)))

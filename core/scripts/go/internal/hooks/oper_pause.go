@@ -89,22 +89,22 @@ func operPauseRecord(w base.World, origin steer.Origin, at, session, raw string)
 	if base.TrimSpaceC(body) == "" {
 		return nil
 	}
-	ids, shared, notes := operPauseReply(w, command, body)
+	to, notes := operPauseReply(w, command, body)
 	if !strings.HasPrefix(command, "/") && steer.OperatorPrompt(origin, raw) == "" {
-		shared = nil // the steering check holds these words for no decision
+		to.Shared, to.Scope = nil, "" // the steering check holds these words for no decision
 	}
-	if err := record.HistoryRequestsAppend(w, record.DecHistFormat(operPauseEntry(at, session, command, body, ids, shared))); err != nil {
+	if err := record.HistoryRequestsAppend(w, record.DecHistFormat(operPauseEntry(at, session, command, body, to))); err != nil {
 		notes = append(notes, "this message could not be recorded: "+err.Error())
 	}
 	return notes
 }
 
-// operPauseReply is the pending decisions a message answers, and as shared those it may answer and does not name. The
+// operPauseReply is the pending decisions a message is recorded for. The
 // histories are read only when the message names one: they say which of its lines are quoted. With a history that cannot be read every line is its own.
-func operPauseReply(w base.World, command, body string) (ids, shared, notes []string) {
+func operPauseReply(w base.World, command, body string) (to operPauseReplyTo, notes []string) {
 	entries, err := record.DecEntriesRead(w, record.DecPendingPaths(w)[:1])
 	if err != nil {
-		return nil, nil, []string{"this message is recorded without the decision it may answer: " + err.Error()}
+		return to, []string{"this message is recorded without the decision it may answer: " + err.Error()}
 	}
 	own := body
 	if len(operPauseIDs(body, entries)) > 0 {
@@ -116,8 +116,7 @@ func operPauseReply(w base.World, command, body string) (ids, shared, notes []st
 			own = operPauseOwn(record.DecOwnWords([]byte(body), requests, answers))
 		}
 	}
-	ids, shared = operPauseAnswered(command, body, own, entries)
-	return ids, shared, notes
+	return operPauseAnswered(command, body, own, entries), notes
 }
 
 // operPauseHistory is a history's bytes, nil for one that is not there.

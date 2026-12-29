@@ -801,6 +801,7 @@ func TestScopeTimed(t *testing.T) {
 	}{
 		{"released", 0, map[string]string{"outcome": record.DecReleased, "shown": "2026-02-01T00:00:00.5Z"}, 0, ScopeConfirmed, "", "window from 2026-02-01T00:00:00Z"},
 		{"answered with the confirmation", 1, map[string]string{"outcome": record.DecAnswered, "heading": "2026-02-03T00:00:00Z -- x", "reply": "Confirm scope S7 (Recommended)"}, 0, ScopeConfirmed, "", "window from 2026-02-03T00:00:00Z"},
+		{"answered, then words", 1, map[string]string{"outcome": record.DecAnswered, "heading": "2026-02-03T00:00:00Z -- x", "reply": "Confirm scope S7", "after": "1, the first at T: no"}, 0, ScopeConfirmed, "", "Said after it was checked, and not recorded for this decision: 1, the first at T: no"},
 		{"answered with something else", 1, map[string]string{"outcome": record.DecAnswered, "heading": "2026-02-03T00:00:00Z -- x", "reply": "Confirm scope S71"}, 1, ScopeRefused, "", "something other than 'Confirm scope S7'"},
 		{"refused", 1, map[string]string{"outcome": record.DecRefused}, 1, ScopeRefused, "", "does not release"},
 		{"unverifiable", 2, map[string]string{"outcome": record.DecUnverifiable}, 1, ScopePending, ScopeUnverifiable, "could not be verified here"},

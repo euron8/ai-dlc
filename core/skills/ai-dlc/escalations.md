@@ -168,11 +168,17 @@ recommendation to wait on: it stays open until they supply it.
    decision.
 
    A line that opens `TIMED-UNNAMED-REPLY` says the operator wrote while several decisions were
-   open and did not name this one. Its `BODY` lines carry the words: apply them to each decision they fit, quoted
+   open and did not name this one, or that this one alone was open and the words name another. Its `BODY` lines carry the words: apply them to each decision they fit, quoted
    as the operator's own words, and put any other of those decisions again under a new id. A
    scope and a standing-ruling proposal take no quoted words: put them
    again. While another decision is open, say in the block of each of these two that the reply carries its own
-   id: `Confirm scope S<N> DP-<s>-<n>` for a scope. Set the window of the old entry
+   id: `Confirm scope S<N> DP-<s>-<n>` for a scope. `Confirm scope S<N>` typed alone is the scope decision's answer
+   too, and prints `TIMED-ANSWERED`, where only that decision can be meant: run `decision verify` on it before
+   anything else, write the scope's record, then set its window to closed. A message that names no decision, or an
+   answer to another question, takes that answer back up to the first check. After it, only a message recorded for this
+   decision does, one that names no decision while the window is open too. Any other the scope check
+   prints on its `PASS` line, and a `LATER-MESSAGES` line carries it: read it, and where it changes the scope put
+   the corrected scope as a new decision. Set the window of the old entry
    of each of these decisions, the ones the words fit and the ones put again, to
    `closed — DP-<s>-<n> — _bmad-output/operator-requests-history.md:<heading line of the reply's entry>`.
    An `OWN-REPLY` line carries a reply to this decision itself on its `SAID` lines, and a `LATER-UNNAMED-REPLY` line under a reply carries later words that

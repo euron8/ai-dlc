@@ -211,7 +211,7 @@ func (r *scopeRun) decided() (base.Result, bool) {
 	res := scopeVerify(quiet, args)
 	first, _, _ := strings.Cut(out.String(), "\n")
 
-	when := ""
+	when, after := "", ""
 	switch outcome := res.Values["outcome"]; {
 	case outcome == record.DecReleased && res.Exit == 0:
 		when = res.Values["shown"]
@@ -224,6 +224,9 @@ func (r *scopeRun) decided() (base.Result, bool) {
 			return r.refused("the operator answered the scope decision %s with something other than '%s':\n%sApply that reply to the scope and put the corrected scope as a new decision.", r.cite, confirmation, out.String()), false
 		}
 		when, _, _ = strings.Cut(res.Values["heading"], " ")
+		if after = res.Values["after"]; after != "" {
+			after = " Said after it was checked, and not recorded for this decision: " + after
+		}
 	case outcome == record.DecUnverifiable && res.Exit == 2:
 		return r.pending(ScopeUnverifiable, "the scope decision %s could not be verified here: %s", r.cite, first), false
 	default:
@@ -233,7 +236,7 @@ func (r *scopeRun) decided() (base.Result, bool) {
 	if at := ScopeTimedStamp(when); scopeStampRe.MatchString(at) {
 		r.at = at
 	}
-	r.say("PASS  scope_confirmed: timed; %s was shown to the operator and released this scope (%s).", r.cite, first)
+	r.say("PASS  scope_confirmed: timed; %s was shown to the operator and released this scope (%s).%s", r.cite, first, after)
 	return base.Result{}, true
 }
 

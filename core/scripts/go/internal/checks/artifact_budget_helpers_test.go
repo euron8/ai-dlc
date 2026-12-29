@@ -133,6 +133,12 @@ func (f *artifactBudgetFx) session(agents ...string) {
 	}
 }
 
+// lead writes the transcript of the session.
+func (f *artifactBudgetFx) lead(text string) {
+	f.t.Helper()
+	conservePut(f.t, filepath.Join(record.TranscriptProjectsDir(f.w), record.TranscriptSlug(f.w.Root), f.w.Env("CLAUDE_CODE_SESSION_ID")+".jsonl"), text)
+}
+
 func artifactBudgetAgo(minutes int) string {
 	return basetest.Start.Add(-time.Duration(minutes) * time.Minute).UTC().Format("2006-01-02T15:04:05Z")
 }
