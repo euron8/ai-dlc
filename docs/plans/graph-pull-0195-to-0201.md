@@ -162,8 +162,8 @@ here is what is SPECIAL about this range.
    line that is not the template's: STOP and ping (BL-1202).
 
 10. **Close the ledger candidates, by id, from the consumer root.** Run
-    `bash /Users/n8/git/ai-dlc/core/skills/ai-dlc-update/reconcile/ledger-reverify.sh <dist-repo> <base-sha>
-    /Users/n8/git/graph <theirs-ref>` (usage `core/skills/ai-dlc-update/reconcile/ledger-reverify.sh:117`); both ref
+    `scripts/ai-dlc/go/ai-dlc-update ledger reverify <theirs-ref> --base <base-sha> --dist <dist-repo>`
+    (it took the place of the shell `ledger-reverify.sh`, removed since, readable at `250457135`); both ref
     arguments are DISTRIBUTION refs, never a consumer sha. The rehearsal's leg-B rows name these ids:
     `CLOSE-CANDIDATE` on `PC-S324-PULL-DELIVER-STAGES-ALL-CHANGED-PATHS-SWEEPING-OPERATOR-STATE-INTO-UPDATE-PR`,
     `PC-S324-READOPT-REBASE-REFUSED-ON-CROSS-SECTION-REFLOW-REMAINDER` and

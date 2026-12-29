@@ -1,5 +1,5 @@
 {
-  "description": "Row grammar of the operator standing-rulings record: an index over operator-answers-history.md. Read by standing-rulings.sh; no second copy exists.",
+  "description": "Row grammar of the operator standing-rulings record: an index over operator-answers-history.md. Read by ai-dlc ruling lookup; no second copy exists.",
   "record_path": "_bmad-output/operator-standing-rulings.md",
   "answers_history_path": "_bmad-output/operator-answers-history.md",
   "requests_history_path": "_bmad-output/operator-requests-history.md",
@@ -24,7 +24,7 @@
   },
   "optional_fields_note": "optional, never required: a row without one is still well-formed and `check` reports nothing for its absence",
   "optional_fields": {
-    "expires": { "pattern": "^S[0-9]+$", "note": "the last sprint the row decides; `lookup` finds the row only while the current sprint (`sprint-status.sh sprint-id`) is at most <n>, and never finds a row without it, so its header is asked again" }
+    "expires": { "pattern": "^S[0-9]+$", "note": "the last sprint the row decides; `lookup` finds the row only while the current sprint (`ai-dlc sprint id`) is at most <n>, and never finds a row without it, so its header is asked again" }
   },
   "forbidden_matches": [
     {
@@ -32,12 +32,6 @@
       "pattern": "^LR-S[0-9]+-[0-9]+",
       "emitter": "core/skills/ai-dlc/steps/requirements.md",
       "anchor": "(lead interpretation): "
-    },
-    {
-      "name": "update-re-approval",
-      "pattern": "^Re-approve",
-      "emitter": "core/skills/ai-dlc-update/reconcile/apply.sh",
-      "anchor": "Re-approve the reconcile report for this pull"
     },
     {
       "name": "sprint-scope-confirmation",
@@ -48,7 +42,7 @@
     {
       "name": "label-source-decision",
       "pattern": "^Operator source for held/deferred labels$",
-      "emitter": "core/scripts/label-source-check.sh",
+      "emitter": "core/scripts/go/internal/state/retro_label_decide.go",
       "anchor": "Header: \"Operator source for held/deferred labels\""
     }
   ]

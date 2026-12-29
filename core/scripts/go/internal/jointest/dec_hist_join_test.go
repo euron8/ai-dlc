@@ -1,9 +1,9 @@
 package jointest
 
 import (
-	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,29 +12,8 @@ import (
 	"ai-dlc/internal/record"
 )
 
-// The operator histories are read by two programs during the transition: the kept shell reader, which the
-// update engine still runs, and the Go reader. This join runs both on the same files and wants the same
-// lines. It runs in the distribution only, where the shell reader is.
-
-func decShellReader(t *testing.T) string {
-	t.Helper()
-	p := filepath.Join(repoRoot(t), "core", "scripts", "timed-decision"+"."+"sh")
-	if _, err := os.Stat(p); err != nil {
-		t.Skipf("SKIP shell-reader-absent: %s is not in this tree", filepath.Base(p))
-	}
-	return p
-}
-
-func decShell(t *testing.T, script string, stdin []byte, args ...string) (string, error) {
-	t.Helper()
-	cmd := exec.Command("bash", append([]string{script}, args...)...)
-	cmd.Env = basetest.CleanEnv()
-	cmd.Stdin = bytes.NewReader(stdin)
-	out := newCapture(t)
-	cmd.Stdout = out.File
-	err := cmd.Run()
-	return out.String(), err
-}
+// The shell reader of the operator histories, which wrote and read them before this one, answered on the same files;
+// its answers are recorded, with the SHA-256 of what it read. The Go reader must print the same lines.
 
 func decJoinEntry(heading, body string, before, after []string) string {
 	return record.DecHistFormat(record.DecHistEntry{Heading: heading, Before: before, After: after, Body: body})
@@ -84,8 +63,9 @@ func decRead(t *testing.T, p string) []byte {
 }
 
 func TestDecHistReadersAgree(t *testing.T) {
-	script := decShellReader(t)
-	dir, requests, answers := decJoinFiles(t)
+	_, requests, answers := decJoinFiles(t)
+	calls := basetest.Kept(t, 4).Calls(t)
+	sum := func(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 	kinds := map[byte]int{}
 	for _, c := range []struct {
 		label         string
@@ -95,10 +75,7 @@ func TestDecHistReadersAgree(t *testing.T) {
 		{"the requests history beside the answers", requests, answers, false},
 		{"the answers history beside the requests", answers, requests, true},
 	} {
-		shell, err := decShell(t, script, nil, "entries", c.file)
-		if err != nil {
-			t.Fatalf("%s: the shell reader: %v", c.label, err)
-		}
+		shell := calls.Answer("entries", c.label, sum(decRead(t, c.file))).Out
 		got := strings.Join(record.DecHistLines(decRead(t, c.file), decRead(t, c.other), c.listedAnswers), "\n") + "\n"
 		if got != shell {
 			t.Errorf("%s: the readers differ\n--- shell\n%s--- go\n%s", c.label, shell, got)
@@ -117,24 +94,15 @@ func TestDecHistReadersAgree(t *testing.T) {
 	}
 
 	// A history alone, with no second one beside it.
-	alone := filepath.Join(dir, "alone.md")
-	if err := os.WriteFile(alone, decRead(t, requests), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	shell, err := decShell(t, script, nil, "entries", alone)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(record.DecHistLines(decRead(t, alone), nil, false), "\n") + "\n"; got != shell {
+	alone := decRead(t, requests)
+	shell := calls.Answer("entries", "a history alone", sum(alone)).Out
+	if got := strings.Join(record.DecHistLines(alone, nil, false), "\n") + "\n"; got != shell {
 		t.Errorf("a history alone: the readers differ\n--- shell\n%s--- go\n%s", shell, got)
 	}
 
 	// A message split into own and quoted lines.
 	msg := []byte("my words\n" + string(decRead(t, answers)) + "## 2030-01-02T09:00:00Z -- /made-up\nlast\n")
-	shell, err = decShell(t, script, msg, "own-words", requests, answers)
-	if err != nil {
-		t.Fatal(err)
-	}
+	shell = calls.Answer("own-words", "a message", sum(msg)).Out
 	var b strings.Builder
 	quoted := 0
 	for _, l := range record.DecOwnWords(msg, decRead(t, requests), decRead(t, answers)) {

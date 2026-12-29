@@ -181,7 +181,7 @@ filed" was TRUE, and the GRAMMAR is what failed. **A sweep that reports no new w
 claim about its own grammar first.**
 
 The arm is `^#{2,6}` for that reason, which is also the range `ledger_entry_shape()` in
-`core/skills/ai-dlc-update/reconcile/lib.sh:429` has always used. **The SHIPPING tooling was never
+the shell engine's `lib.sh` (removed since, readable at `250457135`) always used. **The SHIPPING tooling was never
 blind to this form; only this file's hand-rolled copy of its grammar was.** Check any change to it
 against `ledger_entry_shape()`, not your own reading of the ledger.
 
@@ -1606,7 +1606,7 @@ Operator ruling on a REFUSED differential: action 7b.
    a `###` section in the CHANGELOG is in the diff and produces no row at all.
 
    **AND IN THAT COMMIT ONLY — NOT ALSO IN AN EARLIER ONE.** `named_absorbed()`
-   (`core/skills/ai-dlc-update/reconcile/ledger-reverify.sh:707`) runs `git log -F --grep` over
+   (in the shell `ledger-reverify.sh`, removed since, readable at `250457135`) runs `git log -F --grep` over
    every commit reachable from theirs (`:758`) and reports the WHOLE match set, electing none
    (`:718-758`). Every commit message naming the id becomes a row the consumer's operator must
    adjudicate, so a fix commit that predates the `VERSION` bump adds a commit that carries no
@@ -1683,7 +1683,7 @@ entry's `PC-` id **verbatim**, and (b) a brief the operator carries into a graph
 else.
 
 **THIS FILE SAID THE CITATION GOES IN `CHANGELOG.md` AND THAT IS FALSE.** `named_absorbed()`
-(`core/skills/ai-dlc-update/reconcile/ledger-reverify.sh:707`) resolves the signal with
+(in the shell `ledger-reverify.sh`, removed since, readable at `250457135`) resolves the signal with
 `git log -F --grep`, which reads **COMMIT MESSAGES**. A `###` section in `CHANGELOG.md` is in the
 commit's DIFF, never its message, so it produces no `NAMED-UPSTREAM` row at all. Measured over the
 25 citable closes against `origin/main`, both channels in the same invocation: 4 appear in a commit
@@ -1697,7 +1697,7 @@ So **the id goes in the RELEASE COMMIT MESSAGE, verbatim, for every closed entry
 and the brief read. Citing only one of the two is the failure this paragraph exists to prevent.
 
 `named_absorbed` no longer elects a commit: it reports EVERY commit whose message names the id
-(`core/skills/ai-dlc-update/reconcile/ledger-reverify.sh:461`, the header above it records why the
+(in the shell `ledger-reverify.sh`, removed since, readable at `250457135`; the header above it records why the
 old `tail -1` was wrong), and the consumer's step 8 establishes the release from the commit that
 carries the fix. So a docs commit that names a candidate while REPORTING it does not mis-attribute
 the release, but it does appear in the list beside the release commit — batch 53's `BL-166` shows
@@ -1705,7 +1705,7 @@ two commits for that reason. Keep ids out of commits that precede the release co
 (action 8); a shorter list is a clearer row.
 
 **Never run `ledger-reverify.sh` with the process cwd at the ai-dlc root.** Measured and
-recorded at `core/skills/ai-dlc-update/reconcile/ledger-reverify.sh:2931-2952`: a distribution-root
+recorded in that script's own text (removed since, readable at `250457135`): a distribution-root
 run turned a live `STILL-LIVE` into a `CLOSE-CANDIDATE`, and a false CLOSE is the worst output
 this tool has — it retires an entry that is still live. Always `cd /Users/n8/git/graph` first and
 pass the **absolute** consumer root:
@@ -1716,7 +1716,7 @@ cd /Users/n8/git/graph && bash .claude/skills/ai-dlc-update/reconcile/ledger-rev
 ```
 
 **BOTH REF ARGUMENTS ARE DISTRIBUTION REFS, AND PASSING A CONSUMER SHA AS `theirs` FAILS
-SILENTLY.** `theirs_show()` at `core/skills/ai-dlc-update/reconcile/ledger-reverify.sh:413` is
+SILENTLY.** `theirs_show()` in the shell `ledger-reverify.sh` (removed since, readable at `250457135`) is
 `git -C "$DIST" show "${THEIRS}:$1"` — the ref resolves against the DISTRIBUTION, never the
 consumer, and the script's own usage line at `:117` reads
 `<dist-repo> <base-sha> <consumer-root> <theirs-ref>`. A consumer sha in that slot resolves to

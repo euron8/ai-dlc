@@ -3,17 +3,17 @@
     "THE SINGLE DEFINITION OF SKILL_INVOCATION_PROVENANCE v1. There is no other.",
     "",
     "This block used to be described in three places at once: a regex in",
-    "validate-provenance-block.sh (the READER), an example in gate-validation.md Check 17",
+    "ai-dlc provenance check (the READER), an example in gate-validation.md Check 17",
     "(the SPEC), and an example in team-roles/adversary.md (the INSTRUCTION the agent reads).",
     "Three hand-synchronised copies of one schema, in three languages, with nothing comparing",
     "them. They diverged: adversary.md taught a bare ``` fence with no terminator, the",
     "adversary emitted exactly what it was shown, the reader's regex matched nothing, and",
-    "validate-provenance-block.sh reported 'no provenance block required or present' and exited",
+    "ai-dlc provenance check reported 'no provenance block required or present' and exited",
     "0. Two full adversarial passes of the reference consumer's sprint 290 went unadjudicated",
     "and the gate called them clean. An unparseable block scores exactly like a clean artifact.",
     "",
     "So: the reader LOADS this file. The example every agent is taught is RENDERED from this",
-    "file. scripts/ai-dlc/sync-taught-schema.sh --check fails the build if any rendered example has",
+    "file. ai-dlc sync taught-schema --check fails the build if any rendered example has",
     "drifted, or if any provenance example exists in an agent-read file that was NOT rendered",
     "from here. Add a field here and it appears in the parser and in every doc at once.",
     "",
@@ -22,14 +22,14 @@
   "schema_id": "SKILL_INVOCATION_PROVENANCE v1",
   "$region_slug_comment": [
     "The generated-region name, declared once, the way audit-anchors.json declares `region_label`.",
-    "sync-taught-schema.sh WRITES `<!-- BEGIN GENERATED: <slug>/<profile> … -->` regions from it;",
-    "validate-provenance-block.sh --strays READS them, to cut the taught example out before asking",
+    "ai-dlc sync taught-schema WRITES `<!-- BEGIN GENERATED: <slug>/<profile> … -->` regions from it;",
+    "ai-dlc provenance strays READS them, to cut the taught example out before asking",
     "whether a party-mode block is a forgery. Those two had to agree, and a restated literal in",
     "either would drift silently in the worst direction: the reader's carve-out stops matching, the",
     "one legitimately-rendered example in core reads as a stray, and the operator turns off a scan",
-    "that is working correctly. Both READ this key; validate-enforcement-map.sh I48 asserts they do.",
+    "that is working correctly. Both READ this key.",
     "",
-    "The verdict kind sync-taught-schema.sh also renders carries its own slug; no reader of this",
+    "The verdict kind ai-dlc sync taught-schema also renders carries its own slug; no reader of this",
     "schema builds a region name for anything but the provenance block."
   ],
   "region_slug": "provenance-block",
@@ -42,9 +42,8 @@
   "$patterns_comment": [
     "artifact_sha: a pair is `<stem>=<sha>` or `<stem>@<sha>`, and one list may mix them. `@` exists",
     "because a keyword-bearing stem before `=` is the shape gitleaks generic-api-key matches in a",
-    "consumer. validate-adversarial-convergence.sh keys both forms as the `=` form, so records written",
-    "before and after compare equal. Emitters and teachers stay on `=` until a later release: readers",
-    "move first, because a consumer pull can carry this schema apart from the scripts that write lists."
+    "consumer. ai-dlc round converge keys both forms as the `=` form, so records written",
+    "before and after compare equal. Emitters and teachers write `@`; a reader takes both."
   ],
   "patterns": {
     "iso8601_utc": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?(\\.\\d+)?(Z|[+-]\\d{2}:?\\d{2})$",
@@ -79,11 +78,11 @@
       "bmad-review-adversarial-general is an UPSTREAM RENAME too: BMAD 6.11 consolidated it into",
       "bmad-review, where it runs as the `adversarial` lens (directive `lenses=adversarial`). Because",
       "bmad-review runs MANY lenses, the skill name alone no longer proves the adversarial lens ran,",
-      "so a block citing bmad-review carries `lens: adversarial` and validate-provenance-block.sh",
+      "so a block citing bmad-review carries `lens: adversarial` and ai-dlc provenance check",
       "requires it whenever the pin is either name; a block citing the old name implies the lens.",
       "",
       "THIS IS NOT THE RETIRED-PIN RELATION, and conflating them would be the bug.",
-      "validate-provenance-block.sh separately diagnoses a pin on bmad-review (or its old name)",
+      "ai-dlc provenance check separately diagnoses a pin on bmad-review (or its old name)",
       "where a CONVERGENCE review ran. The one-shot evaluation is live and correct for the sweeps",
       "in bug-investigation and sprint-review; only the PIN is wrong, and only in that one",
       "position, so it is a diagnostic and not an alias."
@@ -96,7 +95,7 @@
       "<current skill name>: <the lens a pin on it requires>. A pin (`--require-skill`) on such a",
       "skill, or on any superseded name for it, is satisfied only by a block citing the current",
       "name WITH `lens: <value>`, or by a block citing a superseded name, which IMPLIES the lens,",
-      "because the old skill ran exactly that evaluation and nothing else. stamp-story-provenance.sh",
+      "because the old skill ran exactly that evaluation and nothing else. ai-dlc provenance stamp",
       "reads the same map: it writes the current name plus this lens and never the old name, so",
       "the alias is accepted on READ only and no new record carries the superseded name."
     ],
@@ -104,7 +103,7 @@
   },
   "stray_scan": {
     "$comment": [
-      "THE CORPUS-WIDE FLOOR, read by validate-provenance-block.sh --strays. Every other reader",
+      "THE CORPUS-WIDE FLOOR, read by ai-dlc provenance strays. Every other reader",
       "of this schema is handed ONE artifact path by a gate that already decided the artifact is",
       "in scope. That is deliberate: the current-scope rule exists so an ever-growing artifact",
       "tree does not brick every future sprint on a historical block. But the carve-out is bounded",
@@ -113,13 +112,13 @@
       "somewhere the retro's own transcript-SHA match will never look at it — and no scope-bounded",
       "reader can see it, because the file it moved to is never in anyone's scope.",
       "",
-      "WHAT THIS IS NOT. sync-taught-schema.sh's invariant 2 also finds provenance blocks outside",
+      "WHAT THIS IS NOT. ai-dlc sync taught-schema also finds provenance blocks outside",
       "a generated region, and it is NOT this check one directory over. Its corpus is skills/ +",
       "team-roles/ (the agent-read docs) and its grammar is fenced examples only; it asks whether a",
       "TAUGHT example was hand-written. A block in server/, scripts/ or docs/ is outside both its",
       "corpus and its question. The two overlap on exactly one file class — an agent-read doc",
       "carrying a fenced party-mode example — and there the generated-region carve-out below is the",
-      "same span sync-taught-schema.sh renders, bound byte-for-byte by I48.",
+      "same span ai-dlc sync taught-schema renders.",
       "",
       "`homes` is judged against the file's ACTUAL repo-relative path, so a fixture that merely",
       "SIMULATES a home path is still scanned. Consumers extend it, never edit it: see",
@@ -157,7 +156,7 @@
       "  docs/reviews/**          adversarial + sprint-review output",
       "  docs/architecture*.md    the architecture doc and its Rule 25(a) archive counterpart,",
       "                           into which superseded sections relocate VERBATIM, block included",
-      "  tests/fixtures/**        the consumer fixture home ai-dlc-core-guard.sh's deny text names",
+      "  tests/fixtures/**        the consumer fixture home core/hooks/ai-dlc-hook.sh's deny text names",
       "  core/fixtures/**         the distribution's own fixture home",
       "  .claude/fixtures/**      the same, as installed",
       "A fixture home is a home because forged blocks ARE the test data — core/fixtures/",
@@ -236,7 +235,7 @@
       },
       "pattern_ref": "transcript_citation",
       "placeholder": "<_bmad-output/party-mode-transcripts/s<N>/retro.md@<sha>>",
-      "doc": "required for retro party-mode; byte-matched by validate-retro-evidence.sh."
+      "doc": "required for retro party-mode; byte-matched by ai-dlc check retro-evidence."
     },
     {
       "name": "artifact",
@@ -244,7 +243,7 @@
       "required_for_verdict": false,
       "placeholder": "<path of the artifact you reviewed>",
       "doc": "what this pass reviewed.",
-      "enforced_by": "Check 24 arm A (validate-adversarial-convergence.sh), not Check 17. Named here so the taught example carries it; asserted there, where the series is in scope."
+      "enforced_by": "Check 24 arm A (ai-dlc round converge), not Check 17. Named here so the taught example carries it; asserted there, where the series is in scope."
     },
     {
       "name": "artifact_sha",
@@ -252,8 +251,8 @@
       "required_for_verdict": false,
       "pattern_ref": "artifact_sha",
       "placeholder": "<sha256 of that file, as you read it>",
-      "doc": "`shasum -a 256 <artifact> | cut -d' ' -f1`. Makes the pass a notarization of the bytes it reviewed, which is what lets the gate later prove a claimed revert landed on a state some pass actually saw. What a shard notarizes depends on its axis: a per-story shard on the files axis carries its one story's sha; a cross-story shard carries one `<stem><sep><sha>` per story it read; the merged files-axis pass, which the merge writes, carries one `<stem><sep><sha>` per story; a subject-axis shard, cross included, carries one `<stem><sep><sha>` per subject stem; and a sections-axis shard, cross included, carries the whole document's sha. Write `<sep>` as `@` only if `scripts/ai-dlc/merge-adversarial-shards.sh --pair-sep` prints exactly `@`, otherwise `=`; both are accepted. The `artifact_sha` pattern accepts exactly those two shapes: one sha256, or two or more space-separated `<stem><sep><sha>` entries.",
-      "enforced_by": "Check 24 arm A (validate-adversarial-convergence.sh), not Check 17. Named here so the taught example carries it; asserted there, where the series is in scope."
+      "doc": "`shasum -a 256 <artifact> | cut -d' ' -f1`. Makes the pass a notarization of the bytes it reviewed, which is what lets the gate later prove a claimed revert landed on a state some pass actually saw. What a shard notarizes depends on its axis: a per-story shard on the files axis carries its one story's sha; a cross-story shard carries one `<stem><sep><sha>` per story it read; the merged files-axis pass, which the merge writes, carries one `<stem><sep><sha>` per story; a subject-axis shard, cross included, carries one `<stem><sep><sha>` per subject stem; and a sections-axis shard, cross included, carries the whole document's sha. Write `<sep>` as `@`; `=` is accepted too. The `artifact_sha` pattern accepts exactly those two shapes: one sha256, or two or more space-separated `<stem><sep><sha>` entries.",
+      "enforced_by": "Check 24 arm A (ai-dlc round converge), not Check 17. Named here so the taught example carries it; asserted there, where the series is in scope."
     },
     {
       "name": "findings_critical",
@@ -278,7 +277,7 @@
       "required_for_verdict": false,
       "pattern_ref": "integer",
       "placeholder": "<int>",
-      "doc": "WRITTEN BY merge-adversarial-shards.sh, never by an adversary: how many CRITICALs a part shard and a cross shard both filed and the merge counted once. Both findings stay in the body. ABSENT MEANS ZERO; the next pass's divergence comparison adds it back to findings_critical."
+      "doc": "WRITTEN BY ai-dlc round merge adversarial, never by an adversary: how many CRITICALs a part shard and a cross shard both filed and the merge counted once. Both findings stay in the body. ABSENT MEANS ZERO; the next pass's divergence comparison adds it back to findings_critical."
     },
     {
       "name": "findings_major",
@@ -303,7 +302,7 @@
       "required_for_verdict": false,
       "pattern_ref": "integer",
       "placeholder": "<int>",
-      "doc": "WRITTEN BY merge-adversarial-shards.sh, never by an adversary: of the MAJORs above, those every `quote:` span of which the repair between the series predecessor and this pass wrote (THE REPAIR-INTRODUCED CLASS). blocking = findings_major - max(findings_major_underived, this). ABSENT MEANS ZERO, and the validator reads it only from a merged pass; arm R re-derives it at the gate."
+      "doc": "WRITTEN BY ai-dlc round merge adversarial, never by an adversary: of the MAJORs above, those every `quote:` span of which the repair between the series predecessor and this pass wrote (THE REPAIR-INTRODUCED CLASS). blocking = findings_major - max(findings_major_underived, this). ABSENT MEANS ZERO, and the validator reads it only from a merged pass; arm R re-derives it at the gate."
     },
     {
       "name": "findings_major_unjoined",
@@ -311,21 +310,21 @@
       "required_for_verdict": false,
       "pattern_ref": "integer",
       "placeholder": "<int>",
-      "doc": "WRITTEN BY merge-adversarial-shards.sh: of the MAJORs above, those the repair-introduced join could not place (no quote, a quote not exactly once in this pass's bytes, no snapshot, or a stem the repair rewrote past the ceiling of repair_share_measure). Each one blocks."
+      "doc": "WRITTEN BY ai-dlc round merge adversarial: of the MAJORs above, those the repair-introduced join could not place (no quote, a quote not exactly once in this pass's bytes, no snapshot, or a stem the repair rewrote past the ceiling of repair_share_measure). Each one blocks."
     },
     {
       "name": "repair_share_measure",
       "required": false,
       "required_for_verdict": false,
       "placeholder": "words",
-      "doc": "WRITTEN BY merge-adversarial-shards.sh beside findings_major_repair_introduced: how that merge measured the share of each stem the repair rewrote. `words`: changed word bytes, ceiling 15%. ABSENT MEANS changed lines, ceiling 25%, the measure of a pass merged before the field existed; arm R re-derives a pass under its own measure."
+      "doc": "WRITTEN BY ai-dlc round merge adversarial beside findings_major_repair_introduced: how that merge measured the share of each stem the repair rewrote. `words`: changed word bytes, ceiling 15%. ABSENT MEANS changed lines, ceiling 25%, the measure of a pass merged before the field existed; arm R re-derives a pass under its own measure."
     },
     {
       "name": "repair_introduced_keys",
       "required": false,
       "required_for_verdict": false,
       "placeholder": "<shard-file>#<id> ...",
-      "doc": "WRITTEN BY merge-adversarial-shards.sh when findings_major_repair_introduced > 0: the J3 key of each repair-introduced MAJOR. Arm J3 closes these only by a repair record, never by a deferral."
+      "doc": "WRITTEN BY ai-dlc round merge adversarial when findings_major_repair_introduced > 0: the J3 key of each repair-introduced MAJOR. Arm J3 closes these only by a repair record, never by a deferral."
     },
     {
       "name": "findings_minor",
@@ -359,7 +358,7 @@
     "$comment": [
       "A profile is a VIEW of the one field list — never a second copy of it. Docs differ in",
       "which fields they show and which values are pinned; they must not differ in the envelope,",
-      "the field names, or the semantics. sync-taught-schema.sh renders every taught example",
+      "the field names, or the semantics. ai-dlc sync taught-schema renders every taught example",
       "from a profile, so adding a field here reaches every doc that shows it, at once."
     ],
     "full": {
@@ -398,8 +397,8 @@
       "$comment": [
         "An elicitation shard's header. It is the adversary-pass view minus `verdict` and",
         "`resolves_divergence`, with the elicitation skill pinned: elicitation records findings and",
-        "is not a convergence pass, and merge-adversarial-shards.sh --check-header --axis",
-        "elicitation refuses a verdict on it. The brief copies this region verbatim."
+        "is not a convergence pass, and ai-dlc round merge adversarial",
+        "refuses a verdict on it. The brief copies this region verbatim."
       ],
       "title": "an elicitation shard",
       "pin": {

@@ -44,14 +44,20 @@ func newClassifyPulled(t *testing.T, more classifyFiles) classifyPulled {
 	t.Helper()
 	schema, err := os.ReadFile("../../../../schemas/sprint-status.json")
 	must(t, err)
+	return newClassifyPulledOf(t, string(schema), more)
+}
+
+// newClassifyPulledOf is that project with a text for the schema of the sprint's file.
+func newClassifyPulledOf(t *testing.T, schema string, more classifyFiles) classifyPulled {
+	t.Helper()
 	// The shell asks these two of the release for the scope of a record; the real ones start python3.
 	const scope = "#!/bin/bash\n# SHIFTED\nif [ \"$1\" = --scope ]; then echo LIVING; else sed 's/^/LIVING\t/'; fi\n"
 	from := classifyFiles{
 		"core/rules/x.md": "one\nalpha\nalpha two\nbeta\n", "core/rules/y.md": "same\n",
-		"core/scripts/check-owed-derivations.sh": scope, "core/scripts/sprint-status.sh": "exit 1\n", "core/schemas/sprint-status.json": string(schema),
+		"core/scripts/check-owed-derivations.sh": scope, "core/scripts/sprint-status.sh": "exit 1\n", "core/schemas/sprint-status.json": schema,
 	}
 	project := classifyFiles{
-		classifyRulePath: from["core/rules/x.md"], ".claude/rules/y.md": "same\n", ".claude/schemas/sprint-status.json": string(schema),
+		classifyRulePath: from["core/rules/x.md"], ".claude/rules/y.md": "same\n", ".claude/schemas/sprint-status.json": schema,
 		"scripts/ai-dlc/check-owed-derivations.sh": scope, ".gitignore": "*.log\n", "data/a.txt": "alpha\n", "mixed/a.txt": "alpha\n",
 		classifyOut + "a.md": classifyFence(
 			"grep -c alpha "+classifyRulePath, "2\n", // broken
@@ -109,10 +115,11 @@ func classifyOwedOf(t *testing.T, w base.World) string {
 	return string(text)
 }
 
-// The shell engine and this one on the same project: the rows, the end and the record.
-func TestClassifyDifferentialAgainstTheShell(t *testing.T) {
+// This engine on the project the deleted shell engine was asked about: the rows, the end and the record are the recorded ones.
+// The project is laid with the schema of that day, not the live one.
+func TestClassifyDifferentialAgainstRecordedAnswers(t *testing.T) {
 	basetest.Beside(t)
-	p := newClassifyPulled(t, nil)
+	p := newClassifyPulledOf(t, classifyOldText(t, "sprint-status.json"), nil)
 	owed := record.OwedPath(p.w)
 	dist, root := p.r.Dist.Dir(), p.w.Root
 	out := classifyRecorded(t, 1).of(t, dist, root).ask(t, "LC_ALL=C", root, "derivation-differential.sh", dist, p.r.Base, root, p.r.Theirs, "--record-owed", owed, "--log-name", "log")

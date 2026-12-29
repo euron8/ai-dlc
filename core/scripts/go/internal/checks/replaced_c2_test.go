@@ -1,8 +1,6 @@
 package checks
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,8 +8,8 @@ import (
 )
 
 // Every row of this unit that names a command names a verb this package registers, written out here and not
-// taken from the verb constants; every verb of this unit is named by a row; the one form with no command is
-// the one below; and both old files are files of this distribution.
+// taken from the verb constants; every verb of this unit is named by a row; and the one form with no command is
+// the one below.
 func TestReplacedRowsOfC2(t *testing.T) {
 	const res, voc = "resolution", "status-vocabulary"
 	want := map[string]string{
@@ -27,7 +25,6 @@ func TestReplacedRowsOfC2(t *testing.T) {
 	for _, n := range base.Names() {
 		registered[n] = true
 	}
-	root := replacedRoot(t)
 	const prefix, suffix = "core/scripts/validate-escalation-", ".s" + "h"
 	named := map[string]bool{}
 	rows := 0
@@ -41,9 +38,6 @@ func TestReplacedRowsOfC2(t *testing.T) {
 		if !ok {
 			t.Errorf("row %q is not one of this unit's forms", key)
 			continue
-		}
-		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(r.Old))); err != nil {
-			t.Errorf("row %q: the old file is not in this distribution: %v", key, err)
 		}
 		if verb == "" {
 			if r.Verb != "" || r.Note == "" {

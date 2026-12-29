@@ -95,7 +95,7 @@
       "declared_in": "core/schemas/audit-anchors.json",
       "anchor": "audit-anchors-schema",
       "kind": "schema",
-      "note": "The strongest carrier in the set: the header is RENDERED by validate-audit-anchors.sh --render into a BEGIN/END GENERATED region and byte-compared, and every entry is validated against the schema's own `fields` map."
+      "note": "The strongest carrier in the set: the header is written by ai-dlc retro anchor into a BEGIN/END GENERATED region and byte-compared by ai-dlc check audit-anchors, and every entry is validated against the schema's own `fields` map."
     },
     {
       "name": "gate-adjudication",
@@ -123,32 +123,32 @@
       "declared_in": "core/schemas/provenance-block.json",
       "anchor": "SKILL_INVOCATION_PROVENANCE v1",
       "kind": "schema",
-      "note": "The provenance block a transcript carries is rendered from this schema into retro.md's generated region and byte-matched by validate-retro-evidence.sh. The transcript BODY has no declared shape."
+      "note": "The provenance block a transcript carries is rendered from this schema into retro.md's generated region and byte-matched by ai-dlc check retro-evidence. The transcript BODY has no declared shape."
     },
     {
       "name": "party-mode",
-      "declared_in": "core/scripts/gen-round-briefs.sh",
+      "declared_in": "core/scripts/go/internal/round/brief_party_decide.go",
       "anchor": "form is the seat grammar",
       "kind": "prose",
       "note": "The seat finding grammar every generated party seat brief carries: a header line first, then one `##` heading per finding whose first token is its id, with one `sections:` line. Each seat writes its OWN file, party-mode/s<N>/<step>-<seat>-<ordinal|cross>.md; no two writers append to one file. The closing line is declared separately below."
     },
     {
       "name": "party-mode",
-      "declared_in": "core/scripts/wait-for-deliverable.sh",
-      "anchor": "seat-complete: <step> <seat> <shard> sha=<hex> findings=<n>",
+      "declared_in": "core/scripts/go/internal/record/merge_marker_decide.go",
+      "anchor": "seat-complete: <step> <seat> <shard> [key=<key>] [sha=<hex>] findings=<n>",
       "kind": "code",
-      "note": "A SECOND declared format for this member: the one closing `seat-complete:` line that --mark writes and --complete requires as the last non-blank line of a seat file before it counts as delivered."
+      "note": "A SECOND declared format for this member: the one closing `seat-complete:` line that ai-dlc round mark writes and ai-dlc round wait and ai-dlc round join require as the last non-blank line of a seat file before it counts as delivered."
     },
     {
       "name": "ai-dlc-update",
-      "declared_in": "core/skills/ai-dlc-update/reconcile/lib.sh",
-      "anchor": "function ledger_entry_shape(",
+      "declared_in": "core/scripts/go/internal/record/ledger_entry.go",
+      "anchor": "func LedgerLines(",
       "kind": "code",
-      "note": "A SECOND declared format for this member -- the push-candidate ledger's entry grammar, distinct from the layer-adjudication-register.json format declared above under the same name. ledger_entry_shape() (lib.sh, inside the ledger_entry_awk() emitter) is the ONE shared boundary rule ledger-reverify.sh and ledger-rotate.sh both call; it accepts exactly THREE shapes (bullet, heading, or unrecognised), re-derived by enumerating every value the function returns -- not the five record FORMS a form-level reading of the ledger sees, which is a different count over a different population (the bullet/heading distinction this function draws, crossed with whether an entry is id-keyed). The function also exposes __lef_idl, the bare id of a column-0 backticked PC id followed by an em dash at end of line -- a relabel, not a boundary. declared_in points into core/skills/, the first entry in this file to do so; a consumer between the schemas pull and the skills pull has the declaring schema without yet having this file, which the reader's per-declaration SKIP (validate-write-format-steering.sh) reports rather than fails, generalising the existing whole-schemas-directory narrowing to any pull-class component."
+      "note": "A SECOND declared format for this member -- the push-candidate ledger's entry grammar, distinct from the layer-adjudication-register.json format declared above under the same name. LedgerLines (record/ledger_entry.go) is the ONE shared rule for where an entry opens; ai-dlc-update ledger reverify, ai-dlc-update ledger rotate and the backlog checks of ai-dlc-release all call it. It accepts exactly THREE shapes (bullet, heading, or none), not the five record FORMS a form-level reading of the ledger sees (the bullet/heading distinction, crossed with whether an entry is id-keyed). It also reports the bare id of a column-0 backticked PC id followed by an em dash at end of line -- a relabel, not a boundary."
     },
     {
       "name": "specs",
-      "declared_in": "core/scripts/validate-spec-shape.sh",
+      "declared_in": "core/scripts/go/internal/checks/specshape_format.go",
       "anchor": "A capability block opens at",
       "kind": "code",
       "note": "SPEC.md capability/field grammar, the GRAMMAR header of the shape lint that reads it."

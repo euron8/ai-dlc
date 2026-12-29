@@ -182,125 +182,6 @@ func TestIgnoreCheckOfTheGoTree(t *testing.T) {
 	}
 }
 
-// The kept shell engine's deliver, on the state its apply leaves: a project older than the Go engine runs it once more. What a refusal
-// prints is typed until the commit holds the tree whole, and no file of the user's is in it.
-func TestShellDeliverOfAHiddenGoTree(t *testing.T) {
-	const kept, names, one = applyGoTreeRel + "/internal/kept.go", applyGoTreeRel + "/internal/names.txt", applyGoTreeRel + "/internal/testdata/one.tsv"
-	const secret = applyGoTreeRel + "/internal/secret.txt"
-	for _, x := range []struct {
-		name, rule, force string
-		cut, none         bool
-		mine              []string // the user's own files
-		gone              []string // files of the release that are not on disk
-		sparse            bool
-	}{
-		{name: "no rule"},
-		{name: "an extension", rule: "*.txt\n"},
-		{name: "a directory above it, and a part committed", rule: "go/\n", force: kept, cut: true},
-		{name: "a directory above it, and nothing committed", rule: "go/\n", none: true},
-		{name: "files that are not on disk", rule: "*.txt\ntestdata/\n", gone: []string{names, one}, cut: true},
-		{name: "the user's own text at a name of the release", rule: "*.txt\n", mine: []string{names, secret}, cut: true},
-		{name: "a sparse checkout without the tree", rule: "go/\n", force: kept, sparse: true, cut: true},
-	} {
-		t.Run(x.name, func(t *testing.T) {
-			basetest.Beside(t)
-			k := newNewerKit(t)
-			files, rules := treeFiles(t)
-			k.at(k.typedRelease(files, classifyFiles{applyGoTreeCore + ".gitignore": rules}), k.b)
-			g := func(args ...string) string { return git(t, k.w, k.w.Root, args...) }
-			g("rm", "-rq", "--cached", "--", applyGoTreeRel)
-			put(t, k.w.Root, ".gitignore", x.rule)
-			if x.force != "" {
-				g("add", "-f", "--", x.force)
-			}
-			k.commit()
-			for _, f := range x.gone {
-				must(t, os.Remove(filepath.Join(k.w.Root, f)))
-			}
-			for _, f := range x.mine {
-				put(t, k.w.Root, f, "mine\n")
-			}
-			g("checkout", "-q", "-b", "ai-dlc-update/x")
-			const run = "run-20260101T000000Z-1"
-			records := filepath.Join(k.gitDir, "ai-dlc-pull")
-			put(t, records, "dirty-snapshot", "ai-dlc-dirty-snapshot 2 "+k.th+" "+run+"\n")
-			ignored := "ai-dlc-dirty-ignored 1 " + k.th + " " + run + "\n"
-			for _, l := range strings.Split(g("status", "--porcelain=v1", "--ignored=matching", "--untracked-files=normal"), "\n") {
-				if strings.HasPrefix(l, "!! ") {
-					ignored += l + "\n"
-				}
-			}
-			put(t, records, "dirty-snapshot.ignored", ignored)
-			put(t, k.w.Root, applyGoTreeRel+"/.gitignore", rules) // what the apply wrote
-			if x.sparse {
-				put(t, k.gitDir, "info/sparse-checkout", "/*\n!/"+applyGoTreeRel+"/\n")
-				g("config", "core.sparseCheckout", "true")
-			}
-
-			var ships []string
-			for _, f := range strings.Fields(git(t, k.w, k.r.Dist.dir, "ls-tree", "-r", "--name-only", k.th, "--", applyGoTreeCore)) {
-				ships = append(ships, applyGoTreeRel+"/"+strings.TrimPrefix(f, applyGoTreeCore))
-			}
-			held := func() []string {
-				return strings.Fields(g("ls-tree", "-r", "--name-only", "HEAD", "--", applyGoTreeRel+"/"))
-			}
-			before := held()
-			deliver := func() string {
-				out := k.w.Run(base.Cmd{Argv: []string{"bash", filepath.Join(classifyReconcile(t), "pull.sh"), "deliver", k.r.Dist.dir, k.b, k.w.Root, k.th}})
-				said := string(out.Stdout) + string(out.Stderr)
-				if out.Err != nil || out.Exit != 2 { // the project has no remote, so the step always ends in a refusal
-					t.Fatalf("exit %d %v\n%s", out.Exit, out.Err, said)
-				}
-				return said
-			}
-			const cut, past = "REFUSED deliver-not-whole rc=1", "REFUSED deliver-no-remote "
-			said := deliver()
-			refused := func() string {
-				t.Helper()
-				if !strings.Contains(said, cut) || strings.Contains(said, past) || !slices.Equal(held(), before) {
-					t.Fatalf("not refused before the commit: %q\n%s", held(), said)
-				}
-				_, text, _ := strings.Cut(said, "No commit was made. ")
-				return text
-			}
-			gone := x.gone
-			if x.mine != nil {
-				if text := refused(); !strings.HasPrefix(text, "1 of them are not the release's in this project, "+names+" among them") || strings.Contains(text, "`") {
-					t.Fatalf("the user's file is not named alone:\n%s", said)
-				}
-				must(t, os.Remove(filepath.Join(k.w.Root, names)))
-				gone, said = []string{names}, deliver()
-			}
-			if x.cut {
-				text := refused()
-				var may []string
-				for _, f := range gone {
-					may = append(may, f)
-				}
-				if len(gone) > 0 {
-					git(t, k.w, k.r.Dist.dir, "config", "core.autocrlf", "true") // the line writes what the release holds all the same
-					k.line("what puts them on disk", text, lineOf(t, text, "mkdir "), may...)
-					if got, err := os.ReadFile(filepath.Join(k.w.Root, names)); err != nil || string(got) != "a\n" {
-						t.Errorf("%q is written, %v", got, err)
-					}
-				}
-				may = nil
-				for _, f := range ships {
-					may = append(may, "index:"+f)
-				}
-				k.line("the remedy", text, lineOf(t, text, "git --literal-pathspecs add "), may...)
-				said = deliver()
-			}
-			if strings.Contains(said, cut) || !strings.Contains(said, past) {
-				t.Errorf("it did not go on to the push:\n%s", said)
-			}
-			if got := held(); x.none && len(got) != 0 || !x.none && (!slices.Equal(got, ships) || len(ships) < 4) {
-				t.Errorf("the commit holds %q, the release ships %q\n%s", got, ships, said)
-			}
-		})
-	}
-}
-
 // A project below the top of its repository, under a rule that the tree's own file cannot undo: the question is answered there too.
 func TestIgnoreCheckBelowTheTop(t *testing.T) {
 	basetest.Beside(t)
@@ -338,11 +219,13 @@ func TestDeliverOfAGoTreeThatChanged(t *testing.T) {
 	for _, x := range []struct {
 		name       string
 		gone, mine bool
+		over       bool // the user's text at a name of the release
 		late       bool // while deliver runs
 	}{
 		{name: "as the release ships it"},
 		{name: "a file is gone", gone: true},
 		{name: "a file of the user's", mine: true},
+		{name: "the user's own text at a name of the release", over: true},
 		{name: "a file goes while deliver runs", gone: true, late: true},
 		{name: "a file of the user's comes while deliver runs", mine: true, late: true},
 	} {
@@ -364,6 +247,9 @@ func TestDeliverOfAGoTreeThatChanged(t *testing.T) {
 				if x.mine {
 					put(t, k.w.Root, mine, "mine\n")
 				}
+				if x.over {
+					put(t, k.w.Root, names, "mine\n")
+				}
 			}
 			head := func() string { return git(t, k.w, k.w.Root, "rev-parse", "HEAD") }
 			before, deliver := head(), []string{PullDeliverVerb, k.th, k.th} // not the release the project came from
@@ -379,11 +265,11 @@ func TestDeliverOfAGoTreeThatChanged(t *testing.T) {
 			} else {
 				change()
 			}
-			if x.gone || x.mine {
+			if x.gone || x.mine || x.over {
 				refused := func() string {
 					t.Helper()
 					text := k.types("refused", deliver, 1)
-					if !strings.Contains(text, "REFUSED deliver-not-whole rc=1") || x.gone && !strings.Contains(text, names) || x.mine && !strings.Contains(text, mine) || head() != before {
+					if !strings.Contains(text, "REFUSED deliver-not-whole rc=1") || (x.gone || x.over) && !strings.Contains(text, names) || x.mine && !strings.Contains(text, mine) || head() != before {
 						t.Fatalf("not refused before the commit:\n%s", text)
 					}
 					k.printed("then", text, deliver)
@@ -393,7 +279,10 @@ func TestDeliverOfAGoTreeThatChanged(t *testing.T) {
 				if x.late {
 					text = refused()
 				}
-				if x.gone {
+				if x.over && !(strings.Contains(text, names+" was edited") && strings.Contains(text, "`, which writes over every change to its files")) {
+					t.Errorf("the line that writes over the user's text does not say so:\n%s", text)
+				}
+				if x.gone || x.over {
 					git(t, k.w, filepath.Join(k.gitDir, "ai-dlc-dist"), "config", "core.autocrlf", "true") // the line writes what the release holds all the same
 					k.line("what puts it back", text, lineOf(t, text, "git -C "), names)
 				} else if strings.Contains(text, "`git -C ") {

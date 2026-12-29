@@ -36,10 +36,6 @@ func finderOf(class map[string]string) *base.OldFinder {
 // namesIn reads each file and returns one line per old name found, and how many files it read. A listed file
 // that cannot be read is a problem, never a skip. A closed plan is read but not judged.
 func namesIn(root string, files []string, f *base.OldFinder, class map[string]string) (problems []string, read int) {
-	source := func(p string) bool {
-		st, err := os.Lstat(filepath.Join(root, p))
-		return err == nil && st.Mode().IsRegular()
-	}
 	for _, rel := range files {
 		p := rel
 		if !filepath.IsAbs(p) {
@@ -61,14 +57,13 @@ func namesIn(root string, files []string, f *base.OldFinder, class map[string]st
 		}
 		read++
 		if !closedPlan(rel, string(b)) {
-			problems = append(problems, OldNamesIn(rel, string(b), f, class, source)...)
+			problems = append(problems, OldNamesIn(rel, string(b), f, class)...)
 		}
 	}
 	return problems, read
 }
 
-// TestNoFileNamesADeletedFile is the join: no file someone reads or runs names a file the cutover deletes,
-// or a transition script. With AI_DLC_JOIN_FILES set it judges the files that file lists, all of them;
+// TestNoFileNamesADeletedFile is the join: no file someone reads or runs names a file the cutover deletes. With AI_DLC_JOIN_FILES set it judges the files that file lists, all of them;
 // unset, every tracked file but the ones leftAlone and mayNameOld put outside it.
 func TestNoFileNamesADeletedFile(t *testing.T) {
 	class, f := nameList(t)
@@ -76,7 +71,7 @@ func TestNoFileNamesADeletedFile(t *testing.T) {
 	for _, c := range class {
 		n[c]++
 	}
-	for _, c := range []string{classDelete, classTransition, classTest} {
+	for _, c := range []string{classDelete, classTest} {
 		if n[c] == 0 {
 			t.Fatalf("the name list has no %s line", c)
 		}
@@ -104,7 +99,7 @@ func TestNoFileNamesADeletedFile(t *testing.T) {
 func TestTheOldNameJoinCanFail(t *testing.T) {
 	script := "core/scripts/" + "zz-gone" + ".sh"
 	kept := "core/scripts/" + "zz-kept" + ".sh"
-	class, trouble := ParseNames("# head\n\ndelete\t" + script + "\ntransition\t" + kept + "\ntest\tcore/fixtures/zz-old/\n")
+	class, trouble := ParseNames("# head\n\ndelete\t" + script + "\ndelete\t" + kept + "\ntest\tcore/fixtures/zz-old/\n")
 	if len(trouble) != 0 || len(class) != 3 {
 		t.Fatalf("the seeded list: %v %v", class, trouble)
 	}
@@ -162,7 +157,7 @@ func TestParseNamesRefuses(t *testing.T) {
 		{"a script inside the old tests", "delete\tcore/fixtures/a/b"},
 		{"a test elsewhere", "test\tcore/other/a/"},
 		{"a directory inside a test", "test\tcore/fixtures/a/b/"},
-		{"a path listed twice", "delete\tcore/a\ntransition\tcore/a"},
+		{"a path listed twice", "delete\tcore/a\ndelete\tcore/a"},
 	} {
 		if _, trouble := ParseNames(c.text); len(trouble) != 1 {
 			t.Errorf("%s: %v", c.label, trouble)
@@ -178,13 +173,12 @@ func TestMayNameOld(t *testing.T) {
 		"core/fixtures/a/run":                           true,
 		"core/scripts/go/internal/base/x.go":            true,
 		"core/scripts/other":                            false,
-		"core/schemas/x.json":                           true,
-		"core/skills/ai-dlc-update/reconcile/a.md":      true,
+		"core/schemas/x.json":                           false,
+		"core/skills/ai-dlc-update/reconcile/a.md":      false,
 		"core/skills/ai-dlc-update/SKILL.md":            false,
-		"core/skills/ai-dlc-update/fixture-manifest.md": true,
-		"core/skills/ai-dlc/layer-contract.yaml":        true,
-		"core/skills/ai-dlc/layer-contract.yaml.x":      false,
-		"core/skills/ai-dlc/enforcement-map.yaml":       true,
+		"core/skills/ai-dlc-update/fixture-manifest.md": false,
+		"core/skills/ai-dlc/layer-contract.yaml":        false,
+		"core/skills/ai-dlc/enforcement-map.yaml":       false,
 		"core/skills/ai-dlc/core-manifest.md":           false,
 		"templates/settings.json.template":              false,
 		"CLAUDE.md":                                     false,
@@ -196,15 +190,15 @@ func TestMayNameOld(t *testing.T) {
 }
 
 func TestSplitTree(t *testing.T) {
-	class := map[string]string{"scripts/zz-gone": classDelete, "scripts/zz-kept": classTransition}
-	judge, still := SplitTree([]string{"scripts/zz-gone", "scripts/zz-kept", "core/fixtures/a/x", "core/fixtures/b/x", "core/schemas/x.json", "README.md"}, class)
+	class := map[string]string{"scripts/zz-gone": classDelete}
+	judge, still := SplitTree([]string{"scripts/zz-gone", "core/fixtures/a/x", "core/fixtures/b/x", "core/scripts/go/x.go", "README.md"}, class)
 	if strings.Join(judge, " ") != "README.md" {
 		t.Errorf("judged %v", judge)
 	}
 	if len(still) != 2 || !strings.HasPrefix(still[0], "scripts/zz-gone: still tracked") || !strings.HasPrefix(still[1], "core/fixtures/: 2 files") {
 		t.Errorf("still tracked: %v", still)
 	}
-	if _, still := SplitTree([]string{"scripts/zz-kept", "README.md"}, class); len(still) != 0 {
+	if _, still := SplitTree([]string{"README.md"}, class); len(still) != 0 {
 		t.Errorf("nothing deleted is left, yet: %v", still)
 	}
 }
@@ -229,6 +223,31 @@ func TestLessOpenPlans(t *testing.T) {
 	} {
 		if got := strings.Join(LessOpenPlans(c.problems, plans), "\n"); got != c.want {
 			t.Errorf("%s: %q, want %q", c.label, got, c.want)
+		}
+	}
+}
+
+func TestKeptLine(t *testing.T) {
+	const manifest, anchors = "core/skills/ai-dlc-update/fixture-manifest.md", "core/schemas/audit-anchors.json"
+	old := "`scripts/ai-dlc/validate-audit-anchors" + ".sh"
+	header := `    "RENDERED from it by ` + old + " --render` and byte-checked by\","
+	for _, c := range []struct {
+		rel, line string
+		want      bool
+	}{
+		{manifest, "  - core/fixtures/a/**", true},
+		{manifest, "see core/fixtures/a/", false},
+		{manifest, header, false},
+		{anchors, header, true},
+		{anchors, `    "  Written by ` + old + " --close-record`, never by hand.\",", true},
+		{anchors, header + " ", false},
+		{anchors, `    "Run ` + old + "`.\",", false},
+		{anchors, "  - core/fixtures/a/**", false},
+		{"core/schemas/x.json", header, false},
+		{"docs/x.md", "  - core/fixtures/a/**", false},
+	} {
+		if got := keptLine(c.rel, c.line); got != c.want {
+			t.Errorf("keptLine(%q, %q) = %v", c.rel, c.line, got)
 		}
 	}
 }

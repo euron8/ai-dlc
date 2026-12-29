@@ -180,9 +180,9 @@ func TestDecRulingTable(t *testing.T) {
 		// a header a program reads back
 		{name: "forbidden header", edit: header("Sprint scope"), header: "Sprint scope",
 			want: []string{"SR-1: match 'Sprint scope' is a header a program reads back (sprint-scope-confirmation); a row may not decide it"}},
-		{name: "forbidden header by its start", edit: header("Re-approve it"), header: "Re-approve it",
-			want: []string{"SR-1: match 'Re-approve it' is a header a program reads back (update-re-approval); a row may not decide it"}},
-		{name: "the same words elsewhere", edit: header("It: Re-approve"), header: "It: Re-approve"},
+		{name: "forbidden header by its start", edit: header("LR-S7-2 wording"), header: "LR-S7-2 wording",
+			want: []string{"SR-1: match 'LR-S7-2 wording' is a header a program reads back (lr-lock-ask); a row may not decide it"}},
+		{name: "the same words elsewhere", edit: header("It: LR-S7-2"), header: "It: LR-S7-2"},
 
 		// the answers history
 		{name: "answers absent", edit: func(t *testing.T, s *seed) { s.answers = "" }, want: []string{"SR-1: unsourced: " + g.Answers + " is absent"}},

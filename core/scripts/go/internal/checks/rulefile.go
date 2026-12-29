@@ -222,9 +222,7 @@ func rulefileOwn(w base.World) (roles, skills []string, err error) {
 	below, e := rulefileTree(w, "core/skills/ai-dlc")
 	err = errors.Join(err, e)
 	slices.Sort(below)
-	// template-sites.md quotes a model id that a program reads
-	flows := slices.DeleteFunc(flat(update+"/reconcile"), func(p string) bool { return strings.HasSuffix(p, "/template-sites.md") })
-	roles = slices.Concat(flat("core/team-roles"), flat("core/team-roles/appendix"), below, flat(update), flows)
+	roles = slices.Concat(flat("core/team-roles"), flat("core/team-roles/appendix"), below, flat(update), flat(update+"/reconcile"))
 	dirs, e := w.FS.ReadDir(w.Root + "/core/skills")
 	err = errors.Join(err, e)
 	for _, d := range dirs {

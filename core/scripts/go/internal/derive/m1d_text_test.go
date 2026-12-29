@@ -1,12 +1,10 @@
 package derive
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 const m1dBad = "ab\x80"
@@ -45,37 +43,19 @@ func TestCheckTextThatIsNotUTF8(t *testing.T) {
 	}
 }
 
-// The trim the shell program compares by, its function norm taken by name from its file, refuses the lines
-// readable refuses, under each locale.
+// The trim the shell program compared by, its function norm, refused the lines readable refuses, under each locale.
 func TestReadableBesideTheShell(t *testing.T) {
-	x := newWorld(t)
-	lib, err := filepath.Abs(filepath.Join("..", "..", "..", "validate-artifact-derivations."+"sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(lib); err != nil {
-		t.Skip("the shell this compares with is not beside the module")
-	}
-	const load = `set -o pipefail; eval "$(LC_ALL=C sed -n '/^norm()/p' "$1")"; norm`
-	norm := func(locale, text string) (string, bool) {
-		out := x.w.Run(base.Cmd{Argv: []string{"bash", "-c", load, "bash", lib}, Stdin: []byte(text + "\n"), Env: []string{"LC_ALL=" + locale}})
-		if out.Err != nil {
-			t.Fatal(out.Err)
-		}
-		return string(out.Stdout), out.Exit == 0
-	}
-	if _, ok := norm("en_US.UTF-8", m1dBad); ok {
-		t.Skip("this sed reads bytes that are no text; the shell program is compared where it refuses them")
-	}
+	calls := basetest.Kept(t, 18).Calls(t)
 	for _, chars := range []bool{false, true} {
 		locale := map[bool]string{false: "C", true: "en_US.UTF-8"}[chars]
 		for _, l := range []string{"a \t", "a\r", "a\v", "a\f", "a\u0085", "a\u00a0", "a\u2003", m1dBad, ""} {
-			got, ok := norm(locale, l)
+			sh := calls.Answer(locale, l)
+			ok := sh.Exit == 0
 			if ok != readable([]string{l}, chars) {
 				t.Errorf("%q under %s: the shell reads it: %v", l, locale, ok)
 			}
-			if ok && strings.TrimSuffix(got, "\n") != strings.Join(normLines([]string{l}, chars), "") {
-				t.Errorf("%q under %s: the shell gives %q, the Go %q", l, locale, got, normLines([]string{l}, chars))
+			if ok && strings.TrimSuffix(sh.Out, "\n") != strings.Join(normLines([]string{l}, chars), "") {
+				t.Errorf("%q under %s: the shell gives %q, the Go %q", l, locale, sh.Out, normLines([]string{l}, chars))
 			}
 		}
 	}

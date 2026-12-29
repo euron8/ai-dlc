@@ -1,16 +1,11 @@
 package seal
 
 import (
-	"path/filepath"
 	"testing"
-
-	"ai-dlc/internal/basetest"
 )
 
-// Only a space and a tab are blank in a line: every other byte is text. The shell program's own function
-// hashes the same bodies, under both locales.
+// Only a space and a tab are blank in a line: every other byte is text.
 func TestBlankIsSpaceAndTab(t *testing.T) {
-	basetest.Beside(t)
 	const marker = seatMarker + "x sha=1"
 	cases := []struct{ name, text, last, body string }{
 		{"control", "a\n" + marker + "\n", marker, "a\n"},
@@ -28,17 +23,6 @@ func TestBlankIsSpaceAndTab(t *testing.T) {
 		}
 		if got := string(Body([]byte(c.text), false)); got != c.body {
 			t.Errorf("%s: the body is %q, want %q", c.name, got, c.body)
-		}
-	}
-	w, _ := basetest.World(t)
-	lib := tShell(t, w, "scripts", "content-seal")
-	for i, c := range cases {
-		f := tPut(t, filepath.Join(w.Root, "zero", string(rune('a'+i))), c.text)
-		for _, l := range []string{"C", "en_US.UTF-8"} {
-			out, _ := tBash(t, w, []string{"LC_ALL=" + l}, "", "-c", `. "$1"; seal_body_sha "$2" 0; seal_body_sha "$2" 1`, "bash", lib, f)
-			if got := tLines(out); len(got) != 2 || got[0] != BodyHash([]byte(c.text), false) || got[1] != BodyHash([]byte(c.text), true) {
-				t.Errorf("%s under %s: the shell hashes %v", c.name, l, got)
-			}
 		}
 	}
 }

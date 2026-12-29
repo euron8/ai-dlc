@@ -48,6 +48,15 @@ func classifyLayerRelease(t *testing.T) (from, theirs classifyFiles) {
 	return from, theirs
 }
 
+// classifyLayerReleaseThen is that release with the contract and the schema the shell was asked with.
+func classifyLayerReleaseThen(t *testing.T) (from, theirs classifyFiles) {
+	t.Helper()
+	from, theirs = classifyLayerRelease(t)
+	from[classifyLayerContractRel] = classifyOldText(t, "layer-contract.yaml")
+	from[classifyLayerSchemaRel] = classifyOldText(t, "layer-adjudication-register.json")
+	return from, theirs
+}
+
 // classifyLayerProject lays the entries. BASE is the release's older commit, MINE one of the project's.
 func classifyLayerProject(t *testing.T, w base.World, r ClassifyRefs, odds []classifyLayerOddOne) {
 	t.Helper()
@@ -218,8 +227,11 @@ var classifyLayerStricter = map[string]bool{
 	"extensions/odd-hook-nbsp": true, "extensions/odd-hook-wide": true, "extensions/odd-mark-vt": true, "extensions/bold": true, "extensions/v/retire": true,
 }
 
-func TestClassifyLayersAgainstTheShell(t *testing.T) {
-	from, theirs := classifyLayerRelease(t)
+// The three tests named AgainstRecordedAnswers hold the Go to what the deleted shell engine answered on frozen inputs: the
+// release is laid with the contract and the schema of that day (classifyLayerReleaseThen), not with the live ones. The live
+// ones are read by TestClassifyLayersOfAProject and the tests after it.
+func TestClassifyLayersAgainstRecordedAnswers(t *testing.T) {
+	from, theirs := classifyLayerReleaseThen(t)
 	answers := classifyRecorded(t, 2)
 	classifyBoth(t, func(t *testing.T, env []string) {
 		odds := classifyLayerOdd
@@ -294,8 +306,8 @@ var classifyLayerEscapes = map[string]string{
 	"plain":         `steps/core.md#2. Second gate`,
 }
 
-func TestClassifyLayerEscapesAgainstTheShell(t *testing.T) {
-	from, theirs := classifyLayerRelease(t)
+func TestClassifyLayerEscapesAgainstRecordedAnswers(t *testing.T) {
+	from, theirs := classifyLayerReleaseThen(t)
 	answers := classifyRecorded(t, 2)
 	classifyBoth(t, func(t *testing.T, env []string) {
 		w, _, r := classifyPair(t, from, theirs, nil)
@@ -388,9 +400,9 @@ func TestClassifySectionSignsAgainstTheShell(t *testing.T) {
 	})
 }
 
-// Every subject a verdict can be recorded on, as the shell lists them.
-func TestClassifyAdjudicableAgainstTheShell(t *testing.T) {
-	from, theirs := classifyLayerRelease(t)
+// Every subject a verdict can be recorded on, as the shell listed them.
+func TestClassifyAdjudicableAgainstRecordedAnswers(t *testing.T) {
+	from, theirs := classifyLayerReleaseThen(t)
 	answers := classifyRecorded(t, 2)
 	w, _, r := classifyPair(t, from, theirs, nil)
 	classifyLayerRecorded(t, w, r)

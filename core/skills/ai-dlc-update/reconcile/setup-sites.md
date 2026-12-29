@@ -27,7 +27,7 @@ capture group — the captured group is the live consumer value. A site whose
 `match` alone cannot pick out ONE line also carries `after_line`, a regex for
 the nearest preceding line that IS distinctive; the site is then the first
 matching line at or after it. `deploy-command`'s `match` is `^(.+)$` and its
-`anchor_context` prose was, until `setup-site-drift.sh` shipped, the ONLY
+`anchor_context` prose was, until `ai-dlc-update classify --only setup-sites` was written, the ONLY
 locator — readable by an agent and by nothing else. A declared span no program
 can find is a span no program can check, and the checker that could not find it
 silently picked the wrong line rather than saying so. Masking and
@@ -55,9 +55,8 @@ the core file set changes.
 The per-fixture `core/fixtures/<name>/**` entries are NOT here: they live in
 the same-shaped `core_manifest:` block of `../fixture-manifest.md`, outside
 `reconcile/`, so a new shipping fixture's one-line append changes no
-reconcile-engine file. This block plus that one is the whole core file set;
-`validate-enforcement-map.sh` I5 binds the union to `core-manifest.md` and
-refuses a fixture entry in this block:
+reconcile-engine file. This block plus that one is the whole core file set, and a
+fixture entry belongs in that one, never in this block:
 
 ```yaml
 core_manifest:
@@ -129,9 +128,9 @@ disposition for it is a push candidate that cannot be filed.
 `consumer_crosswalk_file:` is here for the same reason and under the same rule.
 It is the file LC-N6 requires a consumer to write a crosswalk row into, and it
 was `extensions/README.md` — a file the distribution ships and this skill's own
-`unregistered-drift.sh` compares against base, so the only compliant output of an
+`ai-dlc-update classify --only core-drift` compares against base, so the only compliant output of an
 ERROR clause was an unregistered edit to upstream's tree. Declaring the path is
-what lets the two ends disagree loudly instead of silently: `validate-enforcement-map.sh`
+what lets the two ends disagree loudly instead of silently: `ai-dlc-release check enforcement-map`
 **I67** binds this copy to the one in `skills/ai-dlc/layer-contract.yaml` and
 refuses to let the validator or the installer carry the literal. The AUTHORITATIVE
 copy is the contract's, beside the clauses that cite it — this one exists because
@@ -143,8 +142,7 @@ The entries above name distribution paths that this skill maps into consumer for
 the home is a CONSUMER path already, identical in both layouts, and core never
 writes it — so there is nothing to map. It is duplicated here for the same reason
 the lists above are: this skill's HARD CONSTRAINT forbids reading pipeline files,
-so `warn-shadowed-local-validators.sh` cannot reach `core-manifest.md` at runtime.
-`validate-enforcement-map.sh` I43 binds the two copies and every other spelling.
+so its session cannot take the path from `core-manifest.md`.
 
 ## Sites
 
@@ -199,7 +197,7 @@ Documented so a future author doesn't add them:
 - **Model and effort in `core/team-roles/*.md`.** Role files state neither.
   `aiDlcRoles.<role>` in the consumer's `.claude/settings.json` states both, and
   `aiDlcModels` maps a model key to a string. Both blocks reconcile through
-  `template-sites.md` as a `json-merge`, additive with the consumer winning on
+  `ai-dlc-update settings merge`, additive with the consumer winning on
   conflict, so a consumer's values survive a pull by construction with no
   mask/reinject step. There is nothing in a role file to declare as a site.
 - **A model-strategy span in `ai-dlc-setup/SKILL.md` STEP 2.** STEP 2 carries

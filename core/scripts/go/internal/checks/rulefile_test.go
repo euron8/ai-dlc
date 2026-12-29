@@ -374,7 +374,6 @@ func TestRuleFilesOwnText(t *testing.T) {
 	w, d := rulefileTreeOf(t)
 	artpathPut(t, w.Root, d.roles+"/dev.md", "on the Opus tier\n")
 	artpathPut(t, w.Root, d.skills+"/ai-dlc-setup/SKILL.md", "opus: print $0\n")
-	artpathPut(t, w.Root, d.skills+"/ai-dlc-update/reconcile/template-sites.md", "opus\n")
 	artpathPut(t, w.Root, d.skills+"/ai-dlc-update/reconcile/notes.txt", "opus\n")
 	artpathPut(t, w.Root, d.skills+"/ai-dlc-update/beside.md", "opus\n")
 	artpathPut(t, w.Root, d.skills+"/.old/SKILL.md", "print $0\n")

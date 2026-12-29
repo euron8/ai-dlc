@@ -1,17 +1,14 @@
-# Every name that no tracked file may still name once the shell is gone. One line each: class, tab, path from
+# Every name that no tracked file may still name, the shell being gone. One line each: class, tab, path from
 # the distribution's root.
-#   delete      a file the cutover deletes
-#   transition  a script that stays only because an installed shell engine runs it during the one pull that
-#               delivers the cutover; no text may tell anyone to run it
-#   test        a directory of the old tests, all of which the cutover deletes
+#   delete      a file that was deleted
+#   test        a directory of the old tests, all of which were deleted
 # Taken from `git ls-tree -r --name-only` at bc05f8832d6714791a093cd6b64b9719ddfd1ed4 by this rule:
-#   transition: every shell script of the update engine's reconcile directory, the ai_dlc package, and the 30
-#               pipeline scripts the engine runs, copies or reads (they are the ones listed so below)
-#   delete:     every other shell, Python and JavaScript file under core/scripts/ outside go/; everything in
-#               core/hooks/; the .arms files; everything under scripts/ but the install, uninstall and bootstrap
-#               scripts; four files at the root and one under docs/ that only the old tests' machinery reads
+#   delete:     every shell, Python and JavaScript file under core/scripts/ outside go/; everything in core/hooks/;
+#               the update engine's shell scripts and data; the .arms files; everything under scripts/ but the
+#               install, uninstall and bootstrap scripts; four files at the root and one under docs/ that only the
+#               old tests' machinery read
 #   test:       every directory directly under core/fixtures/
-# It is data because nothing in the tree can say it after the deletions. It is derived again before they are made.
+# It is data because nothing in the tree can say it after the deletions.
 delete	.ai-dlc-fixture-readsets.tsv
 test	core/fixtures/adversarial-shard-merge-b/
 test	core/fixtures/adversarial-shard-merge-c/
@@ -299,45 +296,45 @@ delete	core/hooks/ai-dlc-standing-rulings.sh
 delete	core/hooks/ai-dlc-subagent-probe.sh
 delete	core/hooks/ai-dlc-usage-tokens.sh
 delete	core/hooks/ai-dlc-window.sh
-transition	core/scripts/ai_dlc/__init__.py
-transition	core/scripts/ai_dlc/__main__.py
-transition	core/scripts/ai_dlc/audit_layer_debt.py
-transition	core/scripts/ai_dlc/deps.py
-transition	core/scripts/ai_dlc/finding.py
-transition	core/scripts/ai_dlc/history.py
-transition	core/scripts/ai_dlc/root.py
-transition	core/scripts/ai_dlc/runner.py
-transition	core/scripts/ai_dlc/tests/__init__.py
-transition	core/scripts/ai_dlc/tests/contracts.py
-transition	core/scripts/ai_dlc/tests/repo.py
-transition	core/scripts/ai_dlc/tests/test_audit_layer_debt.py
-transition	core/scripts/ai_dlc/tests/test_deps.py
-transition	core/scripts/ai_dlc/tests/test_history.py
-transition	core/scripts/ai_dlc/tests/test_main.py
-transition	core/scripts/ai_dlc/tests/test_root.py
-transition	core/scripts/ai_dlc/tests/test_runner.py
-transition	core/scripts/ai_dlc/tests/test_tree.py
-transition	core/scripts/ai_dlc/tree.py
+delete	core/scripts/ai_dlc/__init__.py
+delete	core/scripts/ai_dlc/__main__.py
+delete	core/scripts/ai_dlc/audit_layer_debt.py
+delete	core/scripts/ai_dlc/deps.py
+delete	core/scripts/ai_dlc/finding.py
+delete	core/scripts/ai_dlc/history.py
+delete	core/scripts/ai_dlc/root.py
+delete	core/scripts/ai_dlc/runner.py
+delete	core/scripts/ai_dlc/tests/__init__.py
+delete	core/scripts/ai_dlc/tests/contracts.py
+delete	core/scripts/ai_dlc/tests/repo.py
+delete	core/scripts/ai_dlc/tests/test_audit_layer_debt.py
+delete	core/scripts/ai_dlc/tests/test_deps.py
+delete	core/scripts/ai_dlc/tests/test_history.py
+delete	core/scripts/ai_dlc/tests/test_main.py
+delete	core/scripts/ai_dlc/tests/test_root.py
+delete	core/scripts/ai_dlc/tests/test_runner.py
+delete	core/scripts/ai_dlc/tests/test_tree.py
+delete	core/scripts/ai_dlc/tree.py
 delete	core/scripts/architecture-close.sh
 delete	core/scripts/architecture-prenonce.sh
 delete	core/scripts/artifact-path-config.sh
-transition	core/scripts/audit-layer-debt.sh
+delete	core/scripts/audit-layer-debt.sh
 delete	core/scripts/audit-rule-files.sh
 delete	core/scripts/audit-upstream-routing.sh
-transition	core/scripts/check-owed-derivations.sh
+delete	core/scripts/check-owed-derivations.sh
 delete	core/scripts/check-sprint-review-verdicts.sh
-transition	core/scripts/content-seal.sh
-transition	core/scripts/core-paths.sh
+delete	core/scripts/content-seal.sh
+delete	core/scripts/core-paths.sh
 delete	core/scripts/deploy-validate-run.sh
 delete	core/scripts/derive-fixture-readsets.sh
 delete	core/scripts/dispatch-story.sh
-transition	core/scripts/era-token.sh
+delete	core/scripts/era-token.sh
 delete	core/scripts/file-mtime.sh
 delete	core/scripts/gate-checkpoint.sh
 delete	core/scripts/gate-run.sh
 delete	core/scripts/gate-slice.sh
 delete	core/scripts/gate-transition.sh
-transition	core/scripts/gate_adjudication.py
+delete	core/scripts/gate_adjudication.py
 delete	core/scripts/gate_run.py
 delete	core/scripts/gen-architecture-index.js
 delete	core/scripts/gen-round-briefs.sh
@@ -346,21 +343,21 @@ delete	core/scripts/hermetic-run.sh
 delete	core/scripts/join-remediator-shards.sh
 delete	core/scripts/label-source-check.sh
 delete	core/scripts/look.sh
-transition	core/scripts/merge-adversarial-shards.sh
+delete	core/scripts/merge-adversarial-shards.sh
 delete	core/scripts/merge-review-shards.sh
 delete	core/scripts/migrate-artifact-paths.sh
-transition	core/scripts/partition-document.sh
+delete	core/scripts/partition-document.sh
 delete	core/scripts/partition-review-diff.sh
-transition	core/scripts/partition-subject.sh
+delete	core/scripts/partition-subject.sh
 delete	core/scripts/pool-run.sh
-transition	core/scripts/py-exec.sh
+delete	core/scripts/py-exec.sh
 delete	core/scripts/record-only-diff.sh
-transition	core/scripts/render-agent-definitions.sh
+delete	core/scripts/render-agent-definitions.sh
 delete	core/scripts/render-brief.sh
 delete	core/scripts/report-propagation-fanout.sh
 delete	core/scripts/requirements-bookkeeping.sh
 delete	core/scripts/resolve-cited-paths.sh
-transition	core/scripts/resolve-record.sh
+delete	core/scripts/resolve-record.sh
 delete	core/scripts/resume-preflight.sh
 delete	core/scripts/retro-close.sh
 delete	core/scripts/retro-gate.sh
@@ -374,7 +371,7 @@ delete	core/scripts/slot-pool.sh
 delete	core/scripts/snapshot-update.sh
 delete	core/scripts/sprint-integration-check.sh
 delete	core/scripts/sprint-review-seats.sh
-transition	core/scripts/sprint-status.sh
+delete	core/scripts/sprint-status.sh
 delete	core/scripts/stamp-story-provenance.sh
 delete	core/scripts/standing-rulings.sh
 delete	core/scripts/step-resume-ranges.sh
@@ -382,86 +379,86 @@ delete	core/scripts/story-transition.sh
 delete	core/scripts/strategy-rows.sh
 delete	core/scripts/strategy-self-check.sh
 delete	core/scripts/suite-admission.sh
-transition	core/scripts/sync-taught-schema.sh
-transition	core/scripts/sync-transient-ignore.sh
-transition	core/scripts/timed-decision.sh
-transition	core/scripts/validate-ac-falsifiability.sh
-transition	core/scripts/validate-adversarial-convergence.sh
-transition	core/scripts/validate-artifact-budget.sh
-transition	core/scripts/validate-artifact-derivations.sh
+delete	core/scripts/sync-taught-schema.sh
+delete	core/scripts/sync-transient-ignore.sh
+delete	core/scripts/timed-decision.sh
+delete	core/scripts/validate-ac-falsifiability.sh
+delete	core/scripts/validate-adversarial-convergence.sh
+delete	core/scripts/validate-artifact-budget.sh
+delete	core/scripts/validate-artifact-derivations.sh
 delete	core/scripts/validate-artifact-paths.sh
 delete	core/scripts/validate-audit-anchors.sh
-transition	core/scripts/validate-bmad-invocations.sh
+delete	core/scripts/validate-bmad-invocations.sh
 delete	core/scripts/validate-carried-findings.sh
 delete	core/scripts/validate-ci-gates.sh
 delete	core/scripts/validate-compact-window.sh
 delete	core/scripts/validate-cycle-commits.sh
 delete	core/scripts/validate-draft-stamps.sh
-transition	core/scripts/validate-escalation-resolution.sh
-transition	core/scripts/validate-escalation-status-vocabulary.sh
+delete	core/scripts/validate-escalation-resolution.sh
+delete	core/scripts/validate-escalation-status-vocabulary.sh
 delete	core/scripts/validate-fixture-drivability.sh
-transition	core/scripts/validate-gate-adjudication.sh
+delete	core/scripts/validate-gate-adjudication.sh
 delete	core/scripts/validate-gate-manifest.sh
 delete	core/scripts/validate-gate3-tables.sh
 delete	core/scripts/validate-h2-attestation.sh
 delete	core/scripts/validate-handoff-evidence.sh
 delete	core/scripts/validate-held-stories.sh
-transition	core/scripts/validate-hook-registration.sh
+delete	core/scripts/validate-hook-registration.sh
 delete	core/scripts/validate-layer-entries.sh
 delete	core/scripts/validate-locked-anchor.sh
 delete	core/scripts/validate-mandatory-rules.sh
 delete	core/scripts/validate-mutation-red.sh
-transition	core/scripts/validate-provenance-block.sh
+delete	core/scripts/validate-provenance-block.sh
 delete	core/scripts/validate-reattach-budget.sh
 delete	core/scripts/validate-request-coverage.sh
 delete	core/scripts/validate-retro-evidence.sh
 delete	core/scripts/validate-scope-confirmation.sh
-transition	core/scripts/validate-snapshot-conservation.sh
+delete	core/scripts/validate-snapshot-conservation.sh
 delete	core/scripts/validate-spawn-ledger.sh
-transition	core/scripts/validate-spec-adoption.sh
+delete	core/scripts/validate-spec-adoption.sh
 delete	core/scripts/validate-spec-join.sh
 delete	core/scripts/validate-spec-shape.sh
-transition	core/scripts/validate-steering-budget.sh
+delete	core/scripts/validate-steering-budget.sh
 delete	core/scripts/validate-stub-audit.sh
-transition	core/scripts/validate-suppression-lifetime.sh
+delete	core/scripts/validate-suppression-lifetime.sh
 delete	core/scripts/validate-trunk-audit-gate.sh
 delete	core/scripts/validate-write-format-steering.sh
 delete	core/scripts/verdict.sh
 delete	core/scripts/wait-for-deliverable.sh
 delete	core/scripts/wfd-start-of.sh
-transition	core/skills/ai-dlc-update/reconcile/adopt-extension-checks.sh
-transition	core/skills/ai-dlc-update/reconcile/apply.sh
-transition	core/skills/ai-dlc-update/reconcile/consumer-read.sh
-transition	core/skills/ai-dlc-update/reconcile/derivation-differential.sh
-transition	core/skills/ai-dlc-update/reconcile/dist-clone.sh
-transition	core/skills/ai-dlc-update/reconcile/emit-report.sh
-transition	core/skills/ai-dlc-update/reconcile/hard-blockers.sh
-transition	core/skills/ai-dlc-update/reconcile/layer-drift.sh
-transition	core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
-transition	core/skills/ai-dlc-update/reconcile/ledger-rotate.sh
-transition	core/skills/ai-dlc-update/reconcile/lib.sh
-transition	core/skills/ai-dlc-update/reconcile/post-write-gates.sh
-transition	core/skills/ai-dlc-update/reconcile/preclassify.sh
-transition	core/skills/ai-dlc-update/reconcile/predicate-differential.sh
-transition	core/skills/ai-dlc-update/reconcile/pull-key.sh
-transition	core/skills/ai-dlc-update/reconcile/pull.sh
-transition	core/skills/ai-dlc-update/reconcile/push-drain.sh
-transition	core/skills/ai-dlc-update/reconcile/readopt-override.sh
-transition	core/skills/ai-dlc-update/reconcile/register-drift.sh
-transition	core/skills/ai-dlc-update/reconcile/relabel-extension-checks.sh
-transition	core/skills/ai-dlc-update/reconcile/retired-fixtures.sh
-transition	core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh
-transition	core/skills/ai-dlc-update/reconcile/retired-layer-passage.sh
-transition	core/skills/ai-dlc-update/reconcile/retired-layer-token.sh
-transition	core/skills/ai-dlc-update/reconcile/retired-tokens.sh
-transition	core/skills/ai-dlc-update/reconcile/scaffold-ignore.sh
-transition	core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
-transition	core/skills/ai-dlc-update/reconcile/self-update-gate.sh
-transition	core/skills/ai-dlc-update/reconcile/self-update-push.sh
-transition	core/skills/ai-dlc-update/reconcile/settings-merge.sh
-transition	core/skills/ai-dlc-update/reconcile/setup-site-drift.sh
-transition	core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
-transition	core/skills/ai-dlc-update/reconcile/warn-shadowed-local-validators.sh
+delete	core/skills/ai-dlc-update/reconcile/adopt-extension-checks.sh
+delete	core/skills/ai-dlc-update/reconcile/apply.sh
+delete	core/skills/ai-dlc-update/reconcile/consumer-read.sh
+delete	core/skills/ai-dlc-update/reconcile/derivation-differential.sh
+delete	core/skills/ai-dlc-update/reconcile/dist-clone.sh
+delete	core/skills/ai-dlc-update/reconcile/emit-report.sh
+delete	core/skills/ai-dlc-update/reconcile/hard-blockers.sh
+delete	core/skills/ai-dlc-update/reconcile/layer-drift.sh
+delete	core/skills/ai-dlc-update/reconcile/ledger-reverify.sh
+delete	core/skills/ai-dlc-update/reconcile/ledger-rotate.sh
+delete	core/skills/ai-dlc-update/reconcile/lib.sh
+delete	core/skills/ai-dlc-update/reconcile/post-write-gates.sh
+delete	core/skills/ai-dlc-update/reconcile/preclassify.sh
+delete	core/skills/ai-dlc-update/reconcile/predicate-differential.sh
+delete	core/skills/ai-dlc-update/reconcile/pull-key.sh
+delete	core/skills/ai-dlc-update/reconcile/pull.sh
+delete	core/skills/ai-dlc-update/reconcile/push-drain.sh
+delete	core/skills/ai-dlc-update/reconcile/readopt-override.sh
+delete	core/skills/ai-dlc-update/reconcile/register-drift.sh
+delete	core/skills/ai-dlc-update/reconcile/relabel-extension-checks.sh
+delete	core/skills/ai-dlc-update/reconcile/retired-fixtures.sh
+delete	core/skills/ai-dlc-update/reconcile/retired-layer-contract.sh
+delete	core/skills/ai-dlc-update/reconcile/retired-layer-passage.sh
+delete	core/skills/ai-dlc-update/reconcile/retired-layer-token.sh
+delete	core/skills/ai-dlc-update/reconcile/retired-tokens.sh
+delete	core/skills/ai-dlc-update/reconcile/scaffold-ignore.sh
+delete	core/skills/ai-dlc-update/reconcile/self-update-fixtures.sh
+delete	core/skills/ai-dlc-update/reconcile/self-update-gate.sh
+delete	core/skills/ai-dlc-update/reconcile/self-update-push.sh
+delete	core/skills/ai-dlc-update/reconcile/settings-merge.sh
+delete	core/skills/ai-dlc-update/reconcile/setup-site-drift.sh
+delete	core/skills/ai-dlc-update/reconcile/unregistered-drift.sh
+delete	core/skills/ai-dlc-update/reconcile/warn-shadowed-local-validators.sh
 delete	core/skills/ai-dlc/gates/bug-investigation.arms
 delete	core/skills/ai-dlc/gates/implementation-g3.arms
 delete	core/skills/ai-dlc/gates/planning.arms

@@ -288,15 +288,4 @@ func TestClassifyListsAreTheKeptOnes(t *testing.T) {
 	if len(kept) == 0 || !slices.Equal(slices.Sorted(slices.Values(kept)), slices.Sorted(slices.Values(classifyCore))) {
 		t.Errorf("setup-sites.md has %q", kept)
 	}
-	text, err := os.ReadFile(classifyReconcile(t) + "/template-sites.md")
-	must(t, err)
-	n := strings.Count(string(text), "\n  - template: ")
-	for _, s := range classifyTemplateSites {
-		if !strings.Contains(string(text), "  - template: "+s.Template+"\n    consumer: "+s.Project+"\n    kind: "+s.Kind+"\n") {
-			t.Errorf("template-sites.md does not have %v", s)
-		}
-	}
-	if n != len(classifyTemplateSites) {
-		t.Errorf("template-sites.md has %d entries", n)
-	}
 }

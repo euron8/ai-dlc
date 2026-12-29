@@ -189,7 +189,7 @@ func TestRepoOwners(t *testing.T) {
 		{"I45", repoGateFile, "### 5.", "### 900.", "I45 " + repoGateFile + ":1"},
 		{"I45", repoSkillFile, "Rule 8", "Rule 900", "I45 " + repoSkillFile + ":1"},
 		{"I67", repoExtReadme, "conforms_to: 4", "conforms_to: 3", "I78 " + repoExtReadme + ":2"},
-		{"I36", repoContract, "level: ERROR", "level: WARN", "I61 " + repoSkillDir + "/overrides/README" + repoMD + ":1"},
+		{"I38", repoContract, "level: ERROR", "level: WARN", "I61 " + repoSkillDir + "/overrides/README" + repoMD + ":1"},
 	} {
 		w := repoFolder(t, made)
 		repoOwnersTree(t, w)
@@ -214,7 +214,7 @@ func TestRepoOwners(t *testing.T) {
 		t.Errorf("a declared reader that is not there: %q %v", found(f), err)
 	}
 	for _, c := range []struct{ id, file, text string }{
-		{"I1", repoMapFile, ""}, {"I1", repoMapFile, "checks:\n  - id: \"5\"\n  - id: \"5\n"}, {"I93", repoMapFile, "\xff"}, {"I72", repoClassPage, ""}, {"I36", repoContract, "clauses:\n  - id: LC-A\r\n"},
+		{"I1", repoMapFile, ""}, {"I1", repoMapFile, "checks:\n  - id: \"5\"\n  - id: \"5\n"}, {"I93", repoMapFile, "\xff"}, {"I72", repoClassPage, ""}, {"I38", repoContract, "clauses:\n  - id: LC-A\r\n"},
 		{"I51", repoOwnersSchema, "{"}, {"I51", repoAnchors, "\xff"}, {"I51", repoOwnersSchema, `{"region_label": "head", "header_lines": [], "fields": {}}`},
 	} {
 		w := repoFolder(t, made)
