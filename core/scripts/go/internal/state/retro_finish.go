@@ -321,5 +321,5 @@ func (f *retroFinishing) snapshot() error {
 	if r.Exit != 0 {
 		return errors.New("terminal snapshot write refused")
 	}
-	return f.commit("chore(s"+f.n+"): finalize snapshot — sprint "+f.n+" closed", "terminal snapshot committed", rel, history)
+	return f.commit("chore(s"+f.n+"): finalize snapshot — sprint "+f.n+" closed", "terminal snapshot committed", rel, history, retroStateRel(record.StepChangesName))
 }

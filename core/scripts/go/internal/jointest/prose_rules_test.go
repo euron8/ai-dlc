@@ -350,29 +350,36 @@ func TestSpinePathsNamed(t *testing.T) {
 	}
 	const spine, lint = "p/s<N>/spine/SPINE.md", "p/s<N>/lint.json"
 	const both = "`" + spine + "` and\n`--spine-lint " + lint + "`\n"
-	const self, join = "   **Authoring self-check.** Run\n", "**Spec-join check, last.** Run\n"
-	const run = "`lint --workspace p/s<N>/spine/ -o " + lint + "`\n"
-	arch, gateText := "### 2. a\n"+both+run+"### 3. b\n", "### 30. x\n"+both+"### 31. y\n"
-	stories := self + both + "\n" + join + both
+	const run = "`uv run .claude/skills/bmad-architecture/scripts/lint_spine.py --workspace p/s<N>/spine/ -o " + lint + "`.\n"
+	const selfHead, joinHead = "   **Authoring self-check.** Lint:\n", "**Spec-join check, last.** Lint:\n"
+	const self, join = selfHead + run + "`strategy self-check` " + both, joinHead + run + "`gate verdict check spec-join` " + both
+	arch, gateText := "### 2. a\n"+both+run+"### 3. b\n", "### 30. x\n"+both+run+"### 31. y\n"
+	stories := self + "\n" + join
+	const inArch, inGate = "architecture.md section 2: ", "gate-validation.md check 30: "
+	const inSelf, inJoin = "stories-test-strategy.md authoring self-check: ", "stories-test-strategy.md spec-join check: "
+	const command = "the lint command"
 	for _, c := range []struct{ label, arch, gate, stories, want string }{
 		{"all there", arch, gateText, stories, ""},
-		{"a path only in another section", arch, "### 30. x\n`" + spine + "`\n### 31. y\n" + lint + "\n", stories,
-			"gate-validation.md check 30: " + lint},
-		{"the command writes the lint elsewhere", strings.Replace(arch, "-o "+lint, "-o lint.json", 1), gateText, stories,
-			"architecture.md section 2: -o " + lint},
+		{"a path only in another section", arch, "### 30. x\n`" + spine + "`\n" + run + "### 31. y\n" + lint + "\n", stories, inGate + lint},
+		{"the command writes the lint elsewhere", strings.Replace(arch, "-o "+lint, "-o lint.json", 1), gateText, stories, inArch + command},
 		{"the command reads another directory", strings.Replace(arch, "--workspace p/s<N>/spine/", "--workspace p/s<N>/", 1), gateText, stories,
-			"architecture.md section 2: --workspace p/s<N>/spine/"},
-		{"the lint path missing", arch, "### 30. x\n`" + spine + "`\n### 31. y\n", stories, "gate-validation.md check 30: " + lint},
-		{"a longer lint path", arch, strings.Replace(gateText, "lint.json", "lint.json.old", 1), stories,
-			"gate-validation.md check 30: " + lint},
-		{"the spine by its bare name", "### 2. a\n`SPINE.md` " + lint + "\n" + run, gateText, stories, "architecture.md section 2: " + spine},
-		{"only the self-check has them", arch, gateText, self + both + "\n" + join + "run it\n\n" + both,
-			"stories-test-strategy.md spec-join check: " + spine + "; stories-test-strategy.md spec-join check: " + lint},
-		{"only the spec-join check has them", arch, gateText, self + "run it\n\n" + join + both,
-			"stories-test-strategy.md authoring self-check: " + spine + "; stories-test-strategy.md authoring self-check: " + lint},
-		{"no such heading", "see " + arch[4:], gateText, stories,
-			"architecture.md section 2: " + spine + "; architecture.md section 2: " + lint +
-				"; architecture.md section 2: --workspace p/s<N>/spine/; architecture.md section 2: -o " + lint},
+			inArch + command},
+		{"a longer lint path", arch, strings.Replace(gateText, "lint.json`\n", "lint.json.old`\n", 1), stories, inGate + lint},
+		{"the spine by its bare name", "### 2. a\n`SPINE.md` " + lint + "\n" + run, gateText, stories, inArch + spine},
+		{"only the self-check has them", arch, gateText, self + "\n" + joinHead + "run it\n\n" + both + run,
+			inJoin + spine + "; " + inJoin + lint + "; " + inJoin + command},
+		{"only the spec-join check has them", arch, gateText, selfHead + "run it\n\n" + join,
+			inSelf + spine + "; " + inSelf + lint + "; " + inSelf + command},
+		{"check 30 without the lint", arch, strings.Replace(gateText, run, "", 1), stories, inGate + command},
+		{"the self-check without the lint", arch, gateText, strings.Replace(stories, run, "", 1), inSelf + command},
+		{"the spec-join check without the lint", arch, gateText, self + "\n" + strings.Replace(join, run, "", 1), inJoin + command},
+		{"the lint after the self-check", arch, gateText, selfHead + "`strategy self-check` " + both + run + "\n" + join,
+			inSelf + command + " before strategy self-check"},
+		{"the lint after the spec-join check", arch, gateText, self + "\n" + joinHead + "`check spec-join` " + both + run,
+			inJoin + command + " before check spec-join"},
+		{"the self-check does not name its program", arch, gateText, strings.Replace(stories, "strategy self-check", "it", 1),
+			inSelf + command + " before strategy self-check"},
+		{"no such heading", "see " + arch[4:], gateText, stories, inArch + spine + "; " + inArch + lint + "; " + inArch + command},
 	} {
 		if got := strings.Join(SpinePathsNamed(c.arch, c.gate, c.stories, spine, lint), "; "); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.label, got, c.want)

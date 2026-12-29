@@ -109,7 +109,6 @@ func specJoinReadNoAD(line string) specJoinNoAD {
 
 // Spine is join (2a). path and text are the spine's, kernel is how a finding names the spec's kernel.
 func (b *SpecJoinBook) Spine(path, text, kernel string, caps []string) {
-	form := "no-ad-form:" + specJoinBase(path)
 	path = base.ShownName(path)
 	lines := specJoinLines(text)
 	for i, l := range lines {
@@ -138,7 +137,7 @@ func (b *SpecJoinBook) Spine(path, text, kernel string, caps []string) {
 		binds[i] = item[:value+at[0]]
 	}
 	if eaten != "" {
-		b.failJoin(form, "%s names a capability AFTER a second '**<Key>:**' marker inside a '- **Binds:**' bullet. A continuation line carrying a marker folds into the Binds bullet, so a sentence like 'see **No-AD:** below for CAP-2' makes those capabilities read as BOUND — silently, with no note and no failure. An entry must start its own bullet: '- **No-AD:** <CAP ids> — REASON: <why>'. Offending bullet: %s", path, specJoinCut(eaten, 120))
+		b.fail("%s names a capability AFTER a second '**<Key>:**' marker inside a '- **Binds:**' bullet. A continuation line carrying a marker folds into the Binds bullet, so a sentence like 'see **No-AD:** below for CAP-2' makes those capabilities read as BOUND — silently, with no note and no failure. An entry must start its own bullet: '- **No-AD:** <CAP ids> — REASON: <why>'. Offending bullet: %s", path, specJoinCut(eaten, 120))
 	}
 	if len(binds) == 0 {
 		b.Refuse("DISARMED — EXAMINED NOTHING — %s contains no '- **Binds:**' entries, so no AD declares what it governs. Either this is not an ARCHITECTURE-SPINE.md or the AD entry shape changed; both would close this join against an empty set.", path)
@@ -171,14 +170,14 @@ func (b *SpecJoinBook) Spine(path, text, kernel string, caps []string) {
 				b.note("%s is dispositioned No-AD in %s —%s", c, path, reason)
 				continue
 			}
-			b.failJoin("ad:"+c, "%s is defined in SPEC.md but no architecture decision in %s binds it. A capability no AD governs was never designed — it reaches implementation with no invariant constraining how. If no AD is the deliberate decision — the capability extends an existing pattern and introduces no new mechanism class — record it in %s as '- **No-AD:** %s — REASON: <why>' rather than authoring an AD to satisfy this join or baselining a failure with no cause to fix.", c, path, path, c)
+			b.fail("%s is defined in SPEC.md but no architecture decision in %s binds it. A capability no AD governs was never designed — it reaches implementation with no invariant constraining how. If no AD is the deliberate decision — the capability extends an existing pattern and introduces no new mechanism class — record it in %s as '- **No-AD:** %s — REASON: <why>' rather than authoring an AD to satisfy this join.", c, path, path, c)
 		}
 	}
 
 	var owed []string
 	for _, d := range disposals {
 		if d.problem != "" {
-			b.failJoin(form, "%s carries a '- **No-AD:**' bullet %s Offending bullet: %s", path, d.problem, specJoinCut(d.line, 120))
+			b.fail("%s carries a '- **No-AD:**' bullet %s Offending bullet: %s", path, d.problem, specJoinCut(d.line, 120))
 		}
 		owed = append(owed, d.owed...)
 	}
@@ -188,9 +187,9 @@ func (b *SpecJoinBook) Spine(path, text, kernel string, caps []string) {
 	}
 	for _, id := range specJoinCapSorted(owed) {
 		if !defined[id] {
-			b.failJoin("no-ad:"+id, "%s carries a '- **No-AD:**' disposition for '%s', which %s does not define. A disposition for an id that is not a capability excuses nothing — it is a typo, or it outlived the capability it named. Delete it from the bullet.", path, id, kernel)
+			b.fail("%s carries a '- **No-AD:**' disposition for '%s', which %s does not define. A disposition for an id that is not a capability excuses nothing — it is a typo, or it outlived the capability it named. Delete it from the bullet.", path, id, kernel)
 		} else if allSomewhere || specJoinAnyNames(binds, id) {
-			b.failJoin("no-ad-stale:"+id, "%s carries a '- **No-AD:**' disposition for '%s' AND an architecture decision that binds it. The spine asserts both, and this join reads only the one that does not fire, so the contradiction is invisible from here. The decision not to write an AD was overtaken; delete '%s' from the No-AD bullet.", path, id, id)
+			b.fail("%s carries a '- **No-AD:**' disposition for '%s' AND an architecture decision that binds it. The spine asserts both, and this join reads only the one that does not fire, so the contradiction is invisible from here. The decision not to write an AD was overtaken; delete '%s' from the No-AD bullet.", path, id, id)
 		}
 	}
 }

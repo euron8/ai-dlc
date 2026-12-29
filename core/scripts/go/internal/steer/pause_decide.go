@@ -109,34 +109,10 @@ func (b block) advancing() bool {
 	return false
 }
 
-// ExploreRolePattern is what an Explore prompt must not hold to be allowed while paused: a role file's path.
-const ExploreRolePattern = `team-roles/[a-z][a-z-]*\.md`
-
-var (
-	exploreRoleRe = regexp.MustCompile(ExploreRolePattern)
-	fenceLineRe   = regexp.MustCompile("^[ \t]*(```|~~~)")
-	roleLineRe    = regexp.MustCompile(`^role: [a-z][a-z-]*[ \t\r]*$`)
-)
-
-// roleLine: the prompt carries the role line of a dispatch contract outside a code fence.
-func roleLine(s string) bool {
-	fence := false
-	for _, ln := range strings.Split(s, "\n") {
-		if fenceLineRe.MatchString(ln) {
-			fence = !fence
-			continue
-		}
-		if !fence && roleLineRe.MatchString(ln) {
-			return true
-		}
-	}
-	return false
-}
-
 // ExploreAllowed says whether a dispatch is the built-in Explore a lead may start while paused: the tool
 // is Agent or Task, the subagent type is exactly Explore, the input has neither a name nor a team name key,
-// and the prompt names no role file and carries no role line. in is the call's input object, key by key as
-// written; nil for an input that is no object.
+// and the prompt names no role (record.DispatchPromptRole): no role file and no role line. in is the call's
+// input object, key by key as written; nil for an input that is no object.
 func ExploreAllowed(tool string, in map[string]json.RawMessage) bool {
 	if tool != "Agent" && tool != "Task" {
 		return false
@@ -154,7 +130,8 @@ func ExploreAllowed(tool string, in map[string]json.RawMessage) bool {
 		return false
 	}
 	p := jsText(in["prompt"], true)
-	return !exploreRoleRe.MatchString(p) && !roleLine(p)
+	role, _ := record.DispatchPromptRole(p)
+	return role == ""
 }
 
 func (b block) exploreAllowed() bool { return ExploreAllowed(b.name, b.input) }

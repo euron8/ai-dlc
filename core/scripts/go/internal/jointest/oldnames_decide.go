@@ -100,15 +100,11 @@ func OldNamesIn(rel, text string, f *base.OldFinder, class map[string]string) []
 	return out
 }
 
-// openPlans are the plans still open at the cutover that name what it deletes, each with how many such names its
-// text holds. Whether to close them or to reword them is the operator's to say. No other plan may name one.
+// openPlans are the open plans that name what the cutover deletes, each with how many such names its
+// text holds. Whether to close one or to reword it is the operator's to say. No other open plan may name one.
 var openPlans = map[string]int{
-	"docs/plans/consumer-context-footprint.md":   13,
-	"docs/plans/graph-ledger-full-drain.md":      66,
-	"docs/plans/graph-pull-0195-to-0201.md":      39,
-	"docs/plans/hermetic-fixtures-poc.md":        28,
-	"docs/plans/pipeline-efficiency-analysis.md": 9,
-	"docs/plans/pre-push-wall-clock.md":          68,
+	"docs/plans/graph-ledger-full-drain.md":      15,
+	"docs/plans/pipeline-efficiency-analysis.md": 3,
 }
 
 // LessOpenPlans takes the names found in the listed plans out of the join's problems. A plan with another count

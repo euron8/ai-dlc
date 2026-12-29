@@ -4,17 +4,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
-	"regexp"
 	"testing"
+
+	"ai-dlc/internal/basetest/share"
 )
 
-// updateHalf matches the tests that package update/half runs in a test binary of its own, so that each half has Go's time limit to
-// itself. `go test ./internal/update` alone leaves them out, and does not show that it does when it passes: update whole is both
-// packages. The pattern is written here alone; update/half reads it from this line.
-const updateHalf = `^Test(Pull|Deliver)`
-
-// TestMain leaves updateHalf out of a run of everything. A run that names its tests, by -run, -skip or -list, gets what it names.
+// TestMain leaves the tests of the other shares out of a run of everything: internal/basetest/share says which package runs which. A
+// test whose name fits no share runs here. `go test ./internal/update` alone does not show, when it passes, that it left any out:
+// update whole is `./internal/update/...`. A run that names its tests, by -run, -skip or -list, gets what it names.
 func TestMain(m *testing.M) {
 	flag.Parse()
 	named := false
@@ -22,33 +19,15 @@ func TestMain(m *testing.M) {
 		named = named || flag.Lookup(f).Value.String() != ""
 	}
 	if !named {
-		out, half := 0, regexp.MustCompile(updateHalf)
-		files, err := filepath.Glob("*_test.go")
-		for _, f := range files {
-			text, e := os.ReadFile(f)
-			if e != nil {
-				err = e
-			}
-			for _, m := range regexp.MustCompile(`(?m)^func (Test\w*)\(`).FindAllSubmatch(text, -1) {
-				if half.Match(m[1]) {
-					out++
-				}
-			}
-		}
+		out, err := share.Out(".")
 		if err == nil {
-			_, err = os.Stat("half/half_test.go")
-		}
-		if err == nil && out == 0 {
-			err = fmt.Errorf("no test is matched by %s", updateHalf)
-		}
-		if err == nil {
-			err = flag.Set("test.skip", updateHalf)
+			err = flag.Set("test.skip", share.Skip())
 		}
 		if err != nil {
-			fmt.Printf("FAIL: package update leaves a part of its tests to internal/update/half, and cannot: %v\n", err)
+			fmt.Printf("FAIL: package update leaves a part of its tests to other packages, and cannot: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("package update leaves out %d tests, %s; package internal/update/half runs them\n", out, updateHalf)
+		fmt.Printf("package update leaves out %d tests, %s; the packages below internal/update run them\n", out, share.Skip())
 	}
 	code := m.Run()
 	settledGone()

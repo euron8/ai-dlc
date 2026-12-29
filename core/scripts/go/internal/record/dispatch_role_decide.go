@@ -1,4 +1,4 @@
-package round
+package record
 
 import (
 	"regexp"
@@ -7,8 +7,9 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// The two ways a dispatch's prompt names a role. The dispatch guard binds a dispatch by them, and the lookup of a
-// dispatch without a ledger row asks them whether the guard should have written one.
+// The two ways a dispatch's prompt names a role. The dispatch guard binds a dispatch by them, the lookup of a dispatch
+// without a ledger row asks them whether the guard should have written one, and the Explore a paused lead may start
+// is one whose prompt names no role.
 var (
 	// DispatchRolePathRE matches the path of a role's file. The directory alone names no role.
 	DispatchRolePathRE = regexp.MustCompile(`team-roles/([a-z][a-z-]*)\.md`)

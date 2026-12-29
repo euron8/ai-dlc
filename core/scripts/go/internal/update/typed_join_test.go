@@ -325,7 +325,6 @@ var typedBareSaid = map[string]string{
 	"pullOverlapWords: then deliver":                             "the deliver that the reader has just typed",
 	"a declaration of pull_deliver_notes_decide.go: run deliver": "the deliver that the reader has just typed",
 	"pullOnce: then deliver":                                     "the deliver that the reader has just typed",
-	"reportLabel: run apply":                                     "a choice that the operator is shown, no command",
 }
 
 // A command that is not whole in the text is no print site to the join: the program without its place, or a verb alone that the reader is

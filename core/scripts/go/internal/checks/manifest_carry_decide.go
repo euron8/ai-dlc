@@ -298,6 +298,7 @@ var (
 		manifestPlanned + ".artifact-writes.jsonl": "durable: a hook appends a row for each artifact written",
 		manifestPlanned + "sprint-status.yaml":     "durable: the pipeline's own status record moves between passes",
 		manifestState + "spawn-ledger.jsonl":       "durable: a hook appends a row for each dispatch",
+		manifestState + "step-changes.jsonl":       "durable: the snapshot writer appends a row for each step change",
 		manifestState + "subagent-context.jsonl":   "durable: a hook appends a row for each teammate's stop",
 	}
 )

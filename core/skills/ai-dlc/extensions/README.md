@@ -509,9 +509,8 @@ times on first contact gets disabled and then catches nothing.
   in the inventory at all.
 - **[LC-M2]** WARN — your machinery inventory is declared, and an empty one is written as the
   literal `none`. Silence and emptiness must not look alike: a project with no ai-dlc machinery of
-  its own and a project that has never looked produce identical trees under any weaker rule. This
-  is the shape `fixture: none` already takes in this contract — a counted gap nothing may satisfy
-  in silence. It is a WARN so that an unmigrated project is not wedged by a clause whose remedy is
+  its own and a project that has never looked produce identical trees under any weaker rule. An
+  empty inventory is a counted gap that nothing may satisfy in silence. It is a WARN so that an unmigrated project is not wedged by a clause whose remedy is
   a judgement about its own scripts; it reports one worklist line per run.
 - **[LC-R1]** WARN — a `Step <n>` reference in a layer entry resolves to an anchor defined
   somewhere in the rendered rulebook: core plus your own layers.

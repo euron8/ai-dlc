@@ -50,6 +50,9 @@ func deployPosit(w base.World, pairs ...string) base.Result {
 	}
 	r := retroCall(w, record.SnapshotUpdate, args...)
 	if r.Exit == 0 {
+		if says := r.Values[record.SnapshotUnrecordedKey]; says != "" {
+			fmt.Fprintln(w.Stderr, says)
+		}
 		for i := 0; i+1 < len(pairs); i += 2 {
 			fmt.Fprintf(w.Stdout, "RECORD: %s: %s\n", pairs[i], pairs[i+1])
 		}

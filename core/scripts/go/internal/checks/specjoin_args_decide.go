@@ -10,12 +10,12 @@ import (
 const SpecJoinVerb = "check spec-join"
 
 // SpecJoinUsage is the arguments it takes.
-const SpecJoinUsage = "--spec <dir> --prd <file> [--story <file>]... [--spine <file>] [--spine-lint <json>] [--trace-verdict <json>] [--baseline <file>] [--locked-requirements <file>]"
+const SpecJoinUsage = "--spec <dir> --prd <file> [--story <file>]... [--spine <file>] [--spine-lint <json>] [--trace-verdict <json>] [--locked-requirements <file>]"
 
 // SpecJoinArgs is a call taken apart; "" is an argument that was not given.
 type SpecJoinArgs struct {
-	Spec, PRD, Spine, Lint, Trace, Baseline, Locked string
-	Stories                                         []string
+	Spec, PRD, Spine, Lint, Trace, Locked string
+	Stories                               []string
 }
 
 // SpecJoinParse reads the arguments. problem is "" for a whole call, "usage" when the usage line answers it,
@@ -23,7 +23,7 @@ type SpecJoinArgs struct {
 func SpecJoinParse(args []string) (a SpecJoinArgs, problem string) {
 	one := map[string]*string{
 		"--spec": &a.Spec, "--prd": &a.PRD, "--spine": &a.Spine, "--spine-lint": &a.Lint,
-		"--trace-verdict": &a.Trace, "--baseline": &a.Baseline, "--locked-requirements": &a.Locked,
+		"--trace-verdict": &a.Trace, "--locked-requirements": &a.Locked,
 	}
 	for len(args) > 0 {
 		flag := args[0]

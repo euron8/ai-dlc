@@ -51,8 +51,8 @@ func TestReportDecide(t *testing.T) {
 		if v.Outcome != c.want || v.Unseen != c.unseen || len(v.UnseenRows) != c.unseen || len(v.ResolvedRows) != c.resolved {
 			t.Errorf("%s: %s unseen %d %v resolved %v, want %s %d %d", c.name, v.Outcome, v.Unseen, v.UnseenRows, v.ResolvedRows, c.want, c.unseen, c.resolved)
 		}
-		if goesOn := c.want == ReportBlockersResolved || c.want == ReportRerendered; (v.Label != "") != goesOn || (v.Digest != "") != goesOn {
-			t.Errorf("%s: digest %q label %q with outcome %s", c.name, v.Digest, v.Label, v.Outcome)
+		if goesOn := c.want == ReportBlockersResolved || c.want == ReportRerendered; (v.Digest != "") != goesOn {
+			t.Errorf("%s: digest %q with outcome %s", c.name, v.Digest, v.Outcome)
 		}
 	}
 }

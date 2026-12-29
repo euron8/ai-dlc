@@ -60,7 +60,7 @@ func reportCause(a reportAsk, v ReportVerdict) string {
 		for _, r := range v.UnseenRows {
 			fmt.Fprintf(&b, "    unseen: %s\n", reportFolded(r.Text))
 		}
-		fmt.Fprintf(&b, "  re-approval: digest=%s unseen=%d label=\"%s\"\n", v.Digest, v.Unseen, v.Label)
+		fmt.Fprintf(&b, "  re-approval: digest=%s unseen=%d\n", v.Digest, v.Unseen)
 	}
 	if v.Outcome == ReportMissing || v.Outcome == ReportPreclassifyRefused {
 		return b.String()

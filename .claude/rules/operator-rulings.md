@@ -61,7 +61,7 @@ Load from ai-dlc sessions on the batch is the lead's to schedule.
 - A session starts its test runs when it is ready. Before stamping or landing a bundle, the lead checks its members' files for overlap.
 - No session blocks in the foreground on the box or a run: background it and use exit notices.
 - Name another project as the load's source only after a per-process check (process group, cwd).
-- List a run's descendants by parent pid, then stop it with TERM to the group recorded at launch, never KILL; then wait until every listed pid is gone.
+- List a run's descendants by parent pid, then stop it with TERM to the group recorded at launch, never KILL, and wait until every listed pid is gone. A memory watch may KILL the groups it recorded 5 seconds after its TERM.
 - Derive an ETA from recorded unit costs, never a rate.
 
 ## No needless timing runs

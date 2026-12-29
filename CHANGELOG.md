@@ -19,6 +19,55 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1514.0] - 2026-12-29
+
+### The story gate no longer goes by an old lint of the architecture spine, and `--baseline` is gone (BL-1579)
+
+- The story gate reads what the spine's lint reported, and nothing compared that file with the spine. A spine edited after the architecture step, for example to close a review finding, was judged by its old lint: a new fault could pass, and a repaired one could keep failing.
+- The story step now lints the spine before every run of its two spec-join checks, and Check 30 says to lint it again after an edit that repairs the gate. No program compares the two files: the lint is as fresh as the lead's last run of it.
+- `check spec-join` no longer takes `--baseline`. The story gate never read such a file, so a finding listed there passed by hand and still stopped the gate.
+- If you run `check spec-join --baseline <file>` by hand, it now fails with exit 2 as an unknown flag: drop the flag. Nothing reads a leftover baseline file, so you can delete it. The story gate's answers do not change.
+- The PASS line of `check spec-join` no longer ends with a count of baselined findings.
+
+### The time of each step change is kept (BL-1578)
+
+- The pipeline snapshot holds the step you are at and forgets the one before, so how long a step took could not be read anywhere. Each time the step or the sprint in the snapshot changes, `snapshot update` now adds one line to `_bmad-output/step-changes.jsonl`: the time in UTC, the sprint, the step before and the step after. A gate that writes the step it is already at adds none.
+- Commit the file with the rest of `_bmad-output/`. `retro commit`, `retro finish` and the handoff do so by themselves. It grows by one short line for each change, and nothing rotates it.
+- When the line cannot be written, the call says so in one line and the step stands. Nothing reads the file yet, and a project without it works as before.
+- Your sprint has these times from the update to this release on. Earlier step changes are not filled in.
+
+### Parts that no program reads are gone, and one rule is stated once (BL-1568, BL-1569, BL-1571, BL-1572)
+
+- No command that your project runs answers differently, except for one printed line: in the update report, the `re-approval:` line now ends after the digest and the count of unseen findings. It used to add the label `Re-approve <digest>, run apply`, which nothing has read or asked for since 0.1506.0.
+- `.claude/schemas/write-format-steering.json` is no longer shipped. No program read it. `ai-dlc check write-format` uses a table of its own, and answers as before.
+  - An update deletes the file, without a question, if you have not changed it. The update report lists it under "Deletions".
+  - Running `install.sh` again over an installed project leaves the old file there and does not mention it. You can delete it.
+- `layer-contract.yaml` no longer has a `fixture:` field in its 59 clauses. The field named tests that are gone. Its citations of six checks that no longer exist are gone too. Every clause keeps its id, level and code, and the contract version is the same.
+- The rule for which role the prompt of a dispatch names is now stated in one place. The dispatch guard, `round wait` and the check on what a lead may start while paused all use it. The last of these had a copy of its own, which gave the same answers.
+- Rule 19 is corrected. 0.1511.0 wrote there that the dispatch guard takes any `name` that is an escalated role as asking for that role. The guard does so only when the dispatch resolves to the plain role and the `name` is exactly that role's escalated form. The guard itself is unchanged.
+
+### The plans no longer order programs that were deleted (BL-1576, and a part of BL-1533)
+
+- Nothing changes in an installed project. This is for whoever follows a plan in `docs/plans/` of this repository. Six open plans still told their reader to run shell scripts that the move to Go deleted.
+- Four of them are closed by the operator's decision: `consumer-context-footprint.md`, `graph-pull-0195-to-0201.md`, `hermetic-fixtures-poc.md` and `pre-push-wall-clock.md`. Each says so under its title. Do not follow them, also where their text says to. Closed does not mean that their work was done.
+- `graph-ledger-full-drain.md`, the plan that each batch follows, orders the Go programs in its opening commands and in its actions.
+  - The sweep of the ledger gets the ids from `ai-dlc-update ledger ids`, and no longer reads the ledger with a grammar of its own.
+  - The comparison of the installed update engine with the new one runs only when both are Go, and says "not comparable" when the installed one is not. It stops before any step when a receipt in the ledger names the consumer's real path.
+  - Old evidence and the rulings about the deleted test suite that the operator retired are in `docs/plans/archive/graph-ledger-full-drain.md`.
+- `pipeline-efficiency-analysis.md` orders the Go programs too. Do not run it yet on a sprint of a project whose engine is Go: its extractor knows only the old command names, and the hours and dollars come out wrong without an error. Its Python steps are marked as not runnable by a session until the extractor is a Go program.
+- BL-1533 stays open. Rule 19 and the marker line of every rendered role definition still name `render-agent-definitions`, which is deleted; the command is `ai-dlc sync agents`.
+
+### The rule for stopping a run lets the memory watch use KILL (BL-1580)
+
+- Text only, for work on this repository: a run is still stopped with TERM. Only a memory watch may send KILL, to the groups it recorded, 5 seconds after its TERM, as `docs/go-unit-standards.md` 8.8 already said.
+
+### The tests of the update program run in five parts, each with its own time limit (BL-1526, in part)
+
+- For work on this repository: with other runs on the computer, the push gate could turn red because the Go tests of package `internal/update` did not end in ten minutes, though none had failed. They now run as five packages, `./internal/update/...`, each with a limit of its own. The same 614 tests run. How much time this saves in the gate is not measured yet.
+- `go test ./internal/update` alone runs 205 of them. `internal/basetest/share` says which package runs which, and the tests fail when a test is in two parts or a part does not run.
+- The limits did not change, and a computer that is busy enough can still reach them.
+- The installed programs are the same. There is nothing for you to do.
+
 ## [0.1513.0] - 2026-12-29
 
 ### The recovery steps for a stuck update run the gates and write the ignore block (BL-1574)

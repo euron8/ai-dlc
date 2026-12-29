@@ -43,32 +43,13 @@ type SpecJoinLine struct {
 	Text string
 }
 
-// SpecJoinBook is a run's account: what it prints, what it found, and the baseline that excuses findings
-// already on file. Refused stops the run: a join could not be made.
+// SpecJoinBook is a run's account: what it prints and what it found. Refused stops the run: a join
+// could not be made.
 type SpecJoinBook struct {
 	Lines   []SpecJoinLine
 	Failed  bool
 	Refused bool
 	Notes   int
-
-	baseline string // the baseline as the caller named it
-	keys     []string
-	hit      map[string]bool
-}
-
-// SpecJoinNewBook opens an account. path and text are the baseline's, "" for none: one key a line, `#` opens
-// a comment.
-func SpecJoinNewBook(path, text string) *SpecJoinBook {
-	b := &SpecJoinBook{baseline: base.ShownName(path), hit: map[string]bool{}}
-	for _, l := range specJoinLines(text) {
-		if i := strings.IndexByte(l, '#'); i >= 0 {
-			l = l[:i]
-		}
-		if l = base.TrimSpaceC(l); l != "" {
-			b.keys = append(b.keys, l)
-		}
-	}
-	return b
 }
 
 func (b *SpecJoinBook) say(format string, a ...any) {
@@ -89,29 +70,6 @@ func (b *SpecJoinBook) fail(format string, a ...any) {
 func (b *SpecJoinBook) Refuse(format string, a ...any) {
 	b.Lines = append(b.Lines, SpecJoinLine{Err: true, Text: SpecJoinVerb + ": " + fmt.Sprintf(format, a...)})
 	b.Refused = true
-}
-
-// failJoin records a finding under its key, or that the baseline holds the key.
-func (b *SpecJoinBook) failJoin(key, format string, a ...any) {
-	for _, k := range b.keys {
-		if k == key {
-			b.say("  BASELINED  %s — pre-existing, suppressed by %s (still reproducing)", base.ShownName(key), b.baseline)
-			b.hit[key] = true
-			return
-		}
-	}
-	b.fail(format, a...)
-}
-
-// Close judges the baseline itself, last: an entry whose finding did not come up is a finding. n is the
-// number of entries.
-func (b *SpecJoinBook) Close() (n int) {
-	for _, k := range b.keys {
-		if !b.hit[k] {
-			b.fail("baseline entry '%s' in %s did NOT reproduce this run. The failure it was written to excuse is gone, so the entry now excuses nothing — and would silently suppress the next real instance of that same id. Delete the line. A baseline must not outlive its cause.", base.ShownName(k), b.baseline)
-		}
-	}
-	return len(b.keys)
 }
 
 func specJoinTextLine(line string) bool {
@@ -305,7 +263,7 @@ func (b *SpecJoinBook) Requirements(memlog string, entries []SpecJoinEntry, lock
 			}
 		}
 		if !mapped {
-			b.failJoin("lr:"+lr, "%s appears in the memlog but no capability entry cites it alongside a CAP-<n>. A locked requirement that reaches no capability is dropped, and every artifact downstream stays internally consistent while it is missing. Either map it to a capability, record an explicit SUPERSEDED/AMENDED disposition for it, or — if it asserts no behaviour of its own and correctly maps to none — record '- (disposition) %s NO-CAPABILITY <reason>' in %s.", lr, lr, memlog)
+			b.fail("%s appears in the memlog but no capability entry cites it alongside a CAP-<n>. A locked requirement that reaches no capability is dropped, and every artifact downstream stays internally consistent while it is missing. Either map it to a capability, record an explicit SUPERSEDED/AMENDED disposition for it, or — if it asserts no behaviour of its own and correctly maps to none — record '- (disposition) %s NO-CAPABILITY <reason>' in %s.", lr, lr, memlog)
 		}
 	}
 	if declared != nil && checked == 0 {
@@ -345,7 +303,7 @@ func (b *SpecJoinBook) Plan(prd, text string, caps []string) (ids map[string]boo
 	}
 	for _, c := range caps {
 		if !specJoinAnyNames(entries, c) {
-			b.failJoin("fr:"+c, "%s is defined in SPEC.md but no functional requirement in %s cites it. A capability with no FR behind it is specified and unplanned — it reaches no epic, no story and no test. Add the citation to the FR entry, in the form research-requirements.md mandates.", c, prd)
+			b.fail("%s is defined in SPEC.md but no functional requirement in %s cites it. A capability with no FR behind it is specified and unplanned — it reaches no epic, no story and no test. Add the citation to the FR entry, in the form research-requirements.md mandates.", c, prd)
 		}
 	}
 	return ids
@@ -392,7 +350,7 @@ func (b *SpecJoinBook) Story(path, text, kernel, prd string, caps []string, frs 
 	}
 	for _, fr := range refs {
 		if !frs[fr] {
-			b.failJoin("story-fr:"+name+":"+fr, "%s cites '%s' in 'frs:' and %s carries no such functional-requirement id. Cite an FR id the PRD defines, or drop the stale one.", path, fr, prd)
+			b.fail("%s cites '%s' in 'frs:' and %s carries no such functional-requirement id. Cite an FR id the PRD defines, or drop the stale one.", path, fr, prd)
 		}
 	}
 
@@ -408,7 +366,7 @@ func (b *SpecJoinBook) Story(path, text, kernel, prd string, caps []string, frs 
 		}
 		named = true
 		if !defined[c] {
-			b.failJoin("story-cap:"+name+":"+c, "%s cites '%s' and %s defines no such capability. A story pointing at an ID that does not exist is a story nobody can trace, and CAP-<n> is never renumbered — so this is a typo or a stale reference, not a renumbering.", path, c, kernel)
+			b.fail("%s cites '%s' and %s defines no such capability. A story pointing at an ID that does not exist is a story nobody can trace, and CAP-<n> is never renumbered — so this is a typo or a stale reference, not a renumbering.", path, c, kernel)
 		}
 	}
 	if named {
@@ -418,13 +376,13 @@ func (b *SpecJoinBook) Story(path, text, kernel, prd string, caps []string, frs 
 	why = base.TrimSpaceC(why)
 	switch {
 	case !there:
-		b.failJoin("story:"+name, "%s carries no 'capabilities:' frontmatter field at all. That field is the only mechanical link from a story to the spec; without it the story's place in the chain is prose. Add it — with the CAP-<n> ids this story implements, or empty plus a 'capabilities_rationale:' saying why it implements none.", path)
+		b.fail("%s carries no 'capabilities:' frontmatter field at all. That field is the only mechanical link from a story to the spec; without it the story's place in the chain is prose. Add it — with the CAP-<n> ids this story implements, or empty plus a 'capabilities_rationale:' saying why it implements none.", path)
 	case strings.Trim(specJoinTrimWide(why), `"'`) != "":
 		b.note("%s declares no capability, with a rationale: %s", base.ShownName(name), why)
 	case base.TrimSpaceC(strings.Join(specJoinMembers(value), "")) != "":
-		b.failJoin("story:"+name, "%s declares 'capabilities:' as '%s', which names no CAP-<n> id, and gives no 'capabilities_rationale:'. Either name the CAP-<n> ids it implements, or state why it implements none: 'capabilities_rationale: <reason>'.", path, base.TrimSpaceC(value))
+		b.fail("%s declares 'capabilities:' as '%s', which names no CAP-<n> id, and gives no 'capabilities_rationale:'. Either name the CAP-<n> ids it implements, or state why it implements none: 'capabilities_rationale: <reason>'.", path, base.TrimSpaceC(value))
 	default:
-		b.failJoin("story:"+name, "%s declares 'capabilities:' EMPTY and gives no 'capabilities_rationale:'. The field IS present — this is not a missing field, it is an unexplained claim that this story implements none of the spec's capabilities. Either name the CAP-<n> ids it implements, or state why it implements none: 'capabilities_rationale: <reason>'.", path)
+		b.fail("%s declares 'capabilities:' EMPTY and gives no 'capabilities_rationale:'. The field IS present — this is not a missing field, it is an unexplained claim that this story implements none of the spec's capabilities. Either name the CAP-<n> ids it implements, or state why it implements none: 'capabilities_rationale: <reason>'.", path)
 	}
 }
 

@@ -223,7 +223,7 @@ func waitDispatchPromptBound(line []byte, toolUse string) bool {
 			if json.Unmarshal(in["prompt"], &prompt) != nil {
 				return true
 			}
-			if role, _ := DispatchPromptRole(DispatchPlain(prompt)); role != "" {
+			if role, _ := record.DispatchPromptRole(record.DispatchPlain(prompt)); role != "" {
 				return true
 			}
 		}

@@ -7111,11 +7111,11 @@ verify: manual
 
 ## BL-1526 — a busy computer turns the Go update tests red: a clock judges them, and they do more work than their checks need
 
-Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: items 1, 2, 3, 6, 7 and 8 are built, item 5 in part, and item 4 is decided. Owner: `.githooks/pre-push` and `core/scripts/go/internal/update`.
+Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: items 1, 2, 3, 6, 7, 8 and 9 are built, item 5 in part, and item 4 is decided. Owner: `.githooks/pre-push` and `core/scripts/go/internal/update`.
 
 Observed, two whole-module runs of 2026-12-28, each with other runs on the computer: the inner run of package `internal/update/half` reached its own limit of nine minutes with 116 of its 117 tests passed and `TestPullApplyStep` running (540.71 s and 543.20 s). That test alone passes in 23.40 s. In the second run package `internal/update` ended at 591.0 s, nine seconds under the ten minutes that Go gives a package when it is told nothing. With little beside them the two packages take 288 s to 366 s each.
 
-Goal, one done condition: the two halves of package update do no work twice that one copy of a project can give, and end well inside Go's limits on a busy computer too; no other test's verdict moves with the computer's load.
+Goal, one done condition: the parts of package update, five since item 9, do no work twice that one copy of a project can give, and end well inside Go's limits on a busy computer too; no other test's verdict moves with the computer's load.
 
 Work list:
 
@@ -7152,6 +7152,10 @@ Work list:
 7. BUILT. Fewer questions about the project's git directory. An opened project asks for it once while the caller has no `GIT_DIR` set. With no `GIT_DIR` in the caller's environment the guard takes that answer; a `GIT_DIR` that is set, an empty one too, is judged each time as before. Two writers that come after a hook of the project may have run ask anew: the one that puts a report of the self-update on the pull's list (`TestSelfupPushBranchUnread`) and the one that records owed derivations (`TestClassifyDifferentialTrees`). One answer is new: when the first question fails and the next one does not, the step goes on where it refused. Stated limit: package `base` is unchanged. Of the programs outside `core/scripts/go/internal/update`, those that call `base.OwnGitDir` themselves keep their second git command; those that go through `base.OwnGitWorld` ask nothing without a `GIT_DIR`, as before.
 8. BUILT. A step opens the project through `pullProject` once before its first write, but for `pull gate`. `pullCommits` opens it, judges the caller's `GIT_DIR` and the project's place in its repository, and hands the opened project on with the two commits; `pullBegin`, the apply, the dry run, the drift register, the approval and the look for the branch a delivery was cut from take it from there. With one look left, each of its two judgements has tests that turn red without it: `TestPullForeignGitDir` and `TestPullCutFrom` for the `GIT_DIR`, `TestPullAtTop` for the place. `TestPullLooksAtTheProjectOnce` counts the looks of a dry run, an apply and a finish, and `TestDeliverReadsTheReleaseOnce` those of a delivery. Three second looks stay, and this is what they are for. `pullLeave` opens anew at the end of an apply, a finish and a merge, because at a signal the step's own World is spent. `pullPRBody` opens anew in a delivery: it is also the verb `pull pr-body`, and by then the commit hooks of the project have run. `pull gate` looks again through `selfupOpen`, which is the opening of the self-update gate for its other callers too and writes what it finds into the gate's record. Not counted here, because they refuse on the `GIT_DIR` alone and belong to functions that other verbs call too: `cloneAt`, which looks for the clone; `applyProj`, in the parts of an apply; `reportRecordDir`, in the record of the report; and the guards inside the detectors.
    - Left as it is: the counted apply asks four times for the build of the release's `ai-dlc-update`: twice for its report, once before the first write, once after the writes. They cannot be shown to be one. When the build cache is lost and cannot be written between two of them, `launch --build` ends with 3 and the request after the writes names that fault, where the program started without it ends with 2 and other words. A build that finds its program in place took about 0.04 s, on the smallest program.
+9. BUILT. Five test binaries in place of two. A test process runs at most eight of these tests at a time, and `internal/update` was the last package of the gate to end: for its last 90 s in the gate of 0.1513.0, and for more than 200 s in the gate that went red, only its eight ran. The 614 tests are now divided by name: `internal/update/apply` runs 200, `internal/update/finish` 80, `internal/update/half` 67, `internal/update/pull` 62, and `internal/update` itself the other 205, among them every test whose name fits no pattern. `internal/basetest/share` holds the table of patterns and the one runner; a package finds its row by the name of its directory. Package update and each of the four refuse to run their tests when a test is in two shares, when a pattern matches no test, when a package in the table does not run its share, and when a package below `internal/update` that has a test file is not in the table. No limit changed: each of the four keeps nine minutes for its inner run, and package update has Go's ten.
+   - The limit of this: the five still stand on the real clock, so a computer that is busy enough can turn one red. This buys distance; it does not make their verdict independent of the load.
+   - The shares are not even. They were cut by an estimate, from the times of one red run and from a count of commands that is older than 213 of the tests. In the last run before the release, on 2026-12-29 with `-p 2`, `internal/update` took 126.4 s, `half` 90.6 s, `apply` 77.1 s, `finish` 67.8 s and `pull` 19.7 s, and all 614 tests passed. That run had two packages going at a time. It does not show how the shares behave under the push hook, whose `go test ./...` starts all five at once.
+   - What it costs, and how the gain could fail to appear: a project that tests of several shares copy is made once in each of their processes, where one or two made it before; that is not counted. Up to forty of these tests can run at once in place of sixteen, and the system starts commands and renames files for the whole machine one after another.
 
 Baseline for items 1 and 2, with little else on the computer: `internal/update` 312.0 s and `internal/update/half` 288.0 s in the pre-check of 0.1476.0, 319.9 s and 296.8 s in its push. Outcome, on a held computer with item 1 and 2 in: 300.9 s and 279.1 s in the pre-check of 0.1477.0, 319.7 s and 285.7 s in its push.
 
@@ -7160,6 +7164,8 @@ Baseline for items 6 and 7, commands started for one small release, counted righ
 Baseline for item 8, counted the same way: 80 for one apply, 27 for one finish; for one dry run, 40. A delivery looked at the project 5 times. Outcome: 76, 25 and 36; a delivery looks 2 times. In the push gate of 0.1483.0, on a held computer and with other changes in it, `internal/update` took 263.1 s and `internal/update/half` 242.8 s.
 
 Baseline for item 3, commands started, counted on 0.1483.0 and with this change: `TestRefusalsAreFollowed` 6,236, `TestPullApplyAgain` 2,727, `TestDeliverInTheMiddle` 2,313, `TestTimedDeleteAtAnOldPlaceIsFollowed` 1,395, together 12,671. Outcome: 4,928, 2,197, 1,678 and 1,268, together 10,071. Its effect on the time: not measured yet.
+
+Baseline for item 9: in the push gate of 0.1513.0, on a held computer, `internal/update` took 338.8 s and `internal/update/half` 247.8 s. In the push gate that went red on 2026-12-29, with two other sessions' runs and a small third one beside it, `internal/update` did not end in its 600 s and `internal/update/half` took 393.0 s. One of the runs beside it read 559 s and 371 s. Outcome: not measured yet; the first gate that carries the item gives it.
 
 Step: n/a
 
@@ -7175,11 +7181,13 @@ Provenance: batch 286, by ai-dlc-manager's cluster HALFTIME; id allocated by lea
 
 **PARTIAL (v0.1490.0).** Batch 286. Item 5 is built for 30 test files: they wait for the event itself and no longer for a clock. The entry stays open for the places that item 5 names as open.
 
+**PARTIAL (v0.1514.0).** Batch 286. Item 9 is built: the tests of package update run in five test binaries, each with a limit of its own. The entry stays open for the places that item 5 names as open, and for the outcome of item 9.
+
 verify: manual
 
 ## BL-1533 — text that ships still sends its reader to files that the Go cutover deleted
 
-Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: items 1 to 3, 7 and 8 are built. Owner: `core/schemas/pause-routing.json` and the files that `mayNameOld` in `core/scripts/go/internal/jointest/oldnames_decide.go` leaves out of the name join.
+Filed 2026-12-28 (batch 286). DEFECT, PARTIAL: items 1 to 8 are built. Owner: `core/schemas/pause-routing.json` and the files that `mayNameOld` in `core/scripts/go/internal/jointest/oldnames_decide.go` leaves out of the name join.
 
 Observed, by reading 0.1477.0: 0.1475.0 deleted the scripts that the Go programs replace. `TestNoFileNamesADeletedFile` reads the tracked files for their names, and leaves out the Go tree, `core/schemas/` and the data kept for the shell update engine. `pause_branch_text` in `core/schemas/pause-routing.json` is among what it leaves out. The hooks put that text into the lead's context as it stands, when the operator types a message to a live pipeline and when an answer asks for a handoff. It told the lead to clear the pause and to find the lines to read again with two scripts that are not there.
 
@@ -7192,15 +7200,21 @@ Work list:
 3. BUILT. The refusal of `sprint check` for stories in one flat directory gives `sync artifact-paths`. The other Go text that names an old script was read line by line. A sentence that someone acts on, and the header of a new record file, name what ships. A marker that is recognised in older records stays, and so does text about a script that still ships.
 4. BUILT. The prose of the schemas is reworded, and the four `declared_in` paths and two anchors of `write-format-steering.json` that named a script now name the Go files that state the formats. Two things stay for good: `header_lines` of `audit-anchors.json`, by which an old header is recognised, and the hook rows of `pipeline-state-paths.json`, since `retro land` finds the files a hook writes by their `core/hooks/` prefix.
 5. BUILT. `enforcement-map.yaml`, `layer-contract.yaml`, `fixture-manifest.md` and the files of `reconcile/` name the verbs and the Go files. The rows of `fixture-manifest.md` that list the old tests stay, because `paths core`, `check stub-audit`, the write guard and every program that asks for the core list read them.
-6. OPEN. The six open plans in `docs/plans/` that `openPlans` in `core/scripts/go/internal/jointest/oldnames_decide.go` lists still order deleted programs. Examples: `graph-ledger-full-drain.md` (lines 833 to 837, 883 to 885, 894 and 1019: `scripts/pregate-self-check.sh`, `scripts/seed-verdict-store.sh` and "the pregate"), `pipeline-efficiency-analysis.md` (lines 206, 207 and 219), and, for `scripts/validate-plan-shape.sh`, `consumer-context-footprint.md` (243), `graph-pull-0195-to-0201.md` (199), `hermetic-fixtures-poc.md` (282, 287) and `pre-push-wall-clock.md` (649, 1236). At the close of the batch each of the six is either corrected or marked historical. `TestNoFileNamesADeletedFile` does not report them: `openPlans` lets each hold a counted number of old names. A plan that is corrected or closed changes its row there in the same commit.
+6. BUILT. The six plans that were open at the cutover and still ordered deleted programs. By the operator's decision of 2026-12-29 four are closed: `consumer-context-footprint.md`, `graph-pull-0195-to-0201.md`, `hermetic-fixtures-poc.md` and `pre-push-wall-clock.md` say under their titles that they are not to be executed. The decision closes them; it does not say that their work was done. The other two stay open and are reworked: `pipeline-efficiency-analysis.md` orders the Go programs, and marks its Python steps as not runnable by a session until the extractor is a Go program; `graph-ledger-full-drain.md` is BL-1576. `openPlans` in `core/scripts/go/internal/jointest/oldnames_decide.go` no longer lists the four. The 50 plans that a banner had closed before stay as they are: they still name deleted programs, and they are records. The done condition is about text that ships and about open plans.
 7. BUILT. The header of a new joined repair record says "Joined by `round join`"; it named `join-remediator-shards.sh`, which 0.1475.0 deleted. Records that exist keep their line. No program takes anything from it: `ConvRepairParse`, and the kept `validate-adversarial-convergence.sh`, take labelled lines, part markers and the assembled document's line. The line that names `partition-document.sh` below it stays, since both read it back. So does the `capture-heads` marker of a story file (`handoff_block_decide.go`), which is compared with the one in older stories.
 8. BUILT. When a file that a program sealed was changed outside Write and Edit, the content seal's refusal said "re-run <name>, which writes the file and seals it again", with the name that the seal row holds. For a joined repair record that was `join-remediator-shards`, which 0.1475.0 deleted, and for a requirements file `requirements-bookkeeping`. The refusal says now to restore the bytes with Edit, and gives no program to run. None would do: a join refuses once the document it assembled has moved, and no requirements verb writes a file anew. The stored names stay, since they are in the write ledger, and the refusal still gives one where it says who wrote the file. `TestJoinSealRefusalIsFollowed` changes a record, reads the refusal and restores the record.
+9. OPEN. Two texts that ship still name `render-agent-definitions`, the shell renderer of the role definitions, which 0.1506.0 deleted. The verb is `ai-dlc sync agents`.
+   - Part (a) of `core/skills/ai-dlc/rule-bodies/rule-19.md` says that `render-agent-definitions` renders the definitions.
+   - The marker line that `core/scripts/go/internal/state/sync_agents_decide.go` writes into every rendered role definition says "rendered by scripts/ai-dlc/render-agent-definitions.sh", then "Edit the settings entry, then re-render". This is more than a reword, because three programs know a rendered definition by the start of that line, `SyncAgentsPrefix`: `sync agents` itself, `scripts/uninstall.sh`, which asks for it with `sync agents --prefix`, and the report on old names in `core/scripts/go/internal/update/oldnames_decide.go`. With only the text changed, a definition that an older release rendered counts as a person's own: `sync agents` keeps a copy of it aside before it writes the new one, the uninstall leaves it, and the report lists its places. So the old start has to stay recognised beside the new one. The dispatch guard and `pull` go by the shorter `AI/DLC GENERATED:` and are not touched by this.
+   - `TestNoFileNamesADeletedFile` reports neither: it does not find a name written without its extension, and it leaves out the Go tree.
 
 Step: n/a
 
 Provenance: batch 286, by ai-dlc-manager's cluster REPOGAPS; id allocated by lead ai-dlc-manager.
 
 **PARTIAL (v0.1506.0).** Batch 286. Item 1 shipped in 0.1479.0, items 2 and 3 in 0.1481.0, items 7 and 8 in 0.1482.0, and items 4 and 5 are built here. The entry stays open for item 6.
+
+**PARTIAL (v0.1514.0).** Batch 286. Item 6 is built: four plans are closed by the operator's decision, and the two that stay open are reworked. The entry stays open for item 9.
 
 verify: manual
 
@@ -7292,5 +7306,35 @@ Provenance: batch 286, cluster BUDGETREMEDY; id allocated by lead ai-dlc-manager
 **PARTIAL (v0.1497.0).** Batch 286. Item 1 is built; item 2 is open.
 
 **PARTIAL (v0.1504.0).** Batch 286, cluster SNAPROW2. Item 2 is built; item 3 is open.
+
+verify: manual
+
+## BL-1578 — the analysis of a sprint's hours and dollars has no tool that a session may run, and the time of a step change is kept nowhere
+
+Filed 2026-12-29 (batch 286). OPEN. Owner: `core/scripts/go/internal/record/step_changes.go` for item 1.
+
+The snapshot holds the step the pipeline is at, and each change overwrites the one before without a time. The hours of a step could only be rebuilt from the commands in the session transcripts, and the scripts that did so are Python, which no session writes, edits or runs. A sprint that runs without a record of its step changes loses those times for good.
+
+Work list:
+
+1. BUILT. `snapshot update` adds one row to `_bmad-output/step-changes.jsonl` when the step or the sprint in the snapshot becomes another: the time in UTC, the sprint, the step before, the step after. Every program that sets the step writes through it. `TestSnapshotHasOneWriter` fails on a write of the snapshot that goes around it.
+2. OPEN. A Go tool that reads this record, the gate metrics and the session transcripts of a sprint and gives the hours and the dollars of each step.
+3. OPEN. `docs/plans/pipeline-efficiency-analysis.md` is rewritten for that tool.
+
+Done when a sprint's hours and dollars for each step come from the tool, and the runbook orders no Python script.
+
+Limits of item 1:
+
+- It covers a sprint from the project's update to this release on. An earlier step change has no row.
+- The record grows by one short line for each change, and nothing rotates it.
+- A row that could not be written is said on standard error and is not written later. A call that is ended between its write of the snapshot and its row leaves no row either, and a gate closed again after it adds none. As a rule the step before, on the next row, then differs from the step after on the row above it. It does not when the lost row was of a sprint alone, or when the steps went away and back.
+- A snapshot that git replaces (a checkout, a merge) or that is written by hand gives no row at that moment. The next change that `snapshot update` writes shows the gap in the same way, with the same exceptions.
+- The test does not see a write whose path was handed to a function, was put in a field by another function, is in a variable of the package, was put together by a format, or is a field given by its place alone. It reads `internal/` and not `cmd/`. `snapshot rotate --absorb`, which empties the snapshot, is a write it does not see; the first step after it has `none` as the step before.
+
+Step: n/a
+
+Provenance: batch 286, cluster STEPREC; id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1514.0).** Batch 286, cluster STEPREC. Item 1 is built; items 2 and 3 are open.
 
 verify: manual

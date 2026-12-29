@@ -193,7 +193,7 @@ func reportVerifyVerb(w base.World, args []string) base.Result {
 	}
 	v, err := ReportVerify(w, r, ReportVerifyOptions{Report: lead[0]})
 	res := base.Result{Values: map[string]string{"outcome": v.Outcome, "record": v.Record, "refused": strings.Join(v.Refused, "\n"),
-		"digest": v.Digest, "label": v.Label}}
+		"digest": v.Digest}}
 	if v.Digest != "" {
 		res.Values["unseen"] = fmt.Sprint(v.Unseen)
 	}

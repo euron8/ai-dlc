@@ -172,7 +172,7 @@ func (f *snapshotUpdateFx) run(exit int, args ...string) (res base.Result, stdou
 		f.t.Fatalf("%q: exit %d, want %d; stdout %q stderr %q", args, res.Exit, exit, stdout, stderr)
 	}
 	for _, n := range strings.Fields(f.names(f.dir)) {
-		if n != SnapshotName && n != SnapshotHistoryName && !strings.HasSuffix(n, ".break") {
+		if n != SnapshotName && n != SnapshotHistoryName && n != StepChangesName && !strings.HasSuffix(n, ".break") {
 			f.t.Errorf("%q: %s is left beside the snapshot", args, n)
 		}
 	}

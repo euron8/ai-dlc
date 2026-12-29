@@ -579,6 +579,12 @@
       "reason": "One row per teammate spawn, read across sessions by the dispatch guard."
     },
     {
+      "name": "step-changes.jsonl",
+      "transient": false,
+      "producer": "core/hooks/ai-dlc-hook.sh",
+      "reason": "One row each time the pipeline goes to another step or sprint: the time in UTC, the sprint, the step before and the step after. The snapshot keeps only the step it is at. Committed, and nothing rotates it."
+    },
+    {
       "name": "subagent-context.jsonl",
       "transient": false,
       "producer": "core/hooks/ai-dlc-hook.sh",

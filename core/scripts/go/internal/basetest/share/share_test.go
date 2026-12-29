@@ -1,0 +1,80 @@
+package share
+
+import (
+	"slices"
+	"testing"
+)
+
+// Each fault is told, beside the table that fits.
+func TestFaults(t *testing.T) {
+	table := map[string]string{"one": `^TestA`, "two": `^TestB`}
+	tests := []string{"TestRest", "TestA", "TestAlso", "TestB"}
+	both := map[string]bool{"one": true, "two": true}
+	for _, c := range []struct {
+		name     string
+		table    map[string]string
+		tests    []string
+		packages map[string]bool
+		want     []string
+	}{
+		{"it fits, and a test in no pattern is no fault", table, tests, both, nil},
+		{"a test in two shares", map[string]string{"one": `^TestA`, "two": `^Test(B|Al)`}, tests, both,
+			[]string{"TestAlso is in more than one share: one, two"}},
+		{"a pattern with no test", table, tests[:3], both,
+			[]string{"no test is matched by ^TestB, the pattern of package two"}},
+		{"a package with no test file", table, tests, map[string]bool{"one": true},
+			[]string{"the table names package two, whose two_test.go does not run its share"}},
+		{"a package that does not run its share", table, tests, map[string]bool{"one": true, "two": false},
+			[]string{"the table names package two, whose two_test.go does not run its share"}},
+		{"a package that the table does not name", table, tests, map[string]bool{"one": true, "three": true, "two": true},
+			[]string{"package three has a test file, and the table does not name it"}},
+	} {
+		if got := faults(c.table, c.tests, c.packages); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, not %q", c.name, got, c.want)
+		}
+	}
+}
+
+// A file counts only when go test runs the share from it on every system.
+func TestRunsShare(t *testing.T) {
+	const good = "package one\n" + runs
+	for _, c := range []struct {
+		name, file, text string
+		want             bool
+	}{
+		{"as it is", "one_test.go", good, true},
+		{"another test in its place", "one_test.go", "package one\n\nfunc TestShare(t *testing.T) {}\n", false},
+		{"a name that is no test", "one_test.go", "package one\n\nfunc share1(t *testing.T) { share.Run(t) }\n", false},
+		{"a comment", "one_test.go", "package one\n\n//func TestShare(t *testing.T) { share.Run(t) }\n", false},
+		{"for one system by its name", "one_linux_test.go", good, false},
+		{"for one system by its first line", "one_test.go", "//go:build linux\n\n" + good, false},
+	} {
+		if got := runsShare("one", c.file, c.text); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// A test that skips itself has ended as one that passed has; one that failed, or was cut off, has not.
+func TestResults(t *testing.T) {
+	text, ended, skipped := results([]byte(`{"Action":"run","Test":"TestCut"}
+{"Action":"output","Test":"TestCut","Output":"said\n"}
+{"Action":"pass","Test":"TestA"}
+{"Action":"pass","Test":"TestA/part"}
+{"Action":"skip","Test":"TestB"}
+{"Action":"skip","Test":"TestC/part"}
+{"Action":"fail","Test":"TestC"}
+{"Action":"pass"}
+go's own words
+`))
+	if text != "said\ngo's own words\n" || !slices.Equal(ended, []string{"TestA", "TestB"}) || !slices.Equal(skipped, []string{"TestB", "TestC/part"}) {
+		t.Errorf("%q %q %q", text, ended, skipped)
+	}
+}
+
+// The table fits package update as it stands.
+func TestTableFits(t *testing.T) {
+	if _, err := Check("../../update"); err != nil {
+		t.Error(err)
+	}
+}

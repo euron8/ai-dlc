@@ -93,8 +93,6 @@ func TestSpecNamesInEachAnswer(t *testing.T) {
 		return c.w
 	}
 	covers := func(more ...string) []string { return append([]string{"--requests", "req", "--sprint", "7"}, more...) }
-	join := func(t *testing.T) base.World { w, _ := specJoinWorld(t); return w }
-	specJoinWire(t)
 
 	for _, r := range []struct {
 		name  string
@@ -181,10 +179,6 @@ func TestSpecNamesInEachAnswer(t *testing.T) {
 			gitCommit(t, filepath.Join(w.Cwd, specEsc), "2026-01-01T00:00:00Z")
 			mutatePut(t, filepath.Join(w.Cwd, specEsc, "in", ".git", "HEAD"), "", 0o644)
 		}, Scope, []string{"--repo", specEsc + "/in"}, 2, "passes over the repository of"},
-
-		{"join, a baseline line that did not reproduce", join, files(rel, "fr:CAP-9\n"), SpecJoin, []string{"--spec", "spec", "--prd", "prd", "--baseline", rel}, 1, "did NOT reproduce"},
-		{"join, a baseline line that did", join, files(rel, "story:"+specEsc+"\n", specEsc+"/"+specEsc, "---\nfrs: [FR-1]\n---\n"), SpecJoin, []string{"--spec", "spec", "--prd", "prd", "--baseline", rel, "--story", specEsc + "/" + specEsc}, 0, "BASELINED"},
-		{"join, a stale odd line", join, files("b", "story:"+specEsc+"\n"), SpecJoin, []string{"--spec", "spec", "--prd", "prd", "--baseline", "b"}, 1, "did NOT reproduce"},
 	} {
 		w := r.world(t)
 		r.setup(t, w)

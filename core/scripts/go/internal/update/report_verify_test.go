@@ -188,8 +188,8 @@ func TestReportVerifyRefuses(t *testing.T) {
 func TestReportCause(t *testing.T) {
 	a := reportAsk{Report: reportTestRegion("HARD-A    a"), Fresh: reportTestRegion("NEW  b")}
 	v := reportDecide(a)
-	want := "    resolved: HARD-A a\n    unseen: NEW b\n  re-approval: digest=" + v.Digest + " unseen=1 label=\"Re-approve " + v.Digest[:12] +
-		", run apply\"\n  only in what renders now:\n    NEW  b\n  only in the report:\n    HARD-A    a\n"
+	want := "    resolved: HARD-A a\n    unseen: NEW b\n  re-approval: digest=" + v.Digest + " unseen=1\n" +
+		"  only in what renders now:\n    NEW  b\n  only in the report:\n    HARD-A    a\n"
 	if got := reportCause(a, v); !strings.HasPrefix(got, "  cause: blockers-resolved: ") || !strings.HasSuffix(got, "\n"+want) {
 		t.Errorf("cause %q", got)
 	}

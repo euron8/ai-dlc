@@ -55,6 +55,10 @@ const (
 	SnapshotRefusedLock         = "lock"
 )
 
+// SnapshotUnrecordedKey is in Result.Values, with exit 0, when the snapshot was written and its step change got no row: the
+// line that says so. A caller that drops what the call printed prints this.
+const SnapshotUnrecordedKey = "unrecorded"
+
 // SnapshotConservationMinBytes is the length, in bytes after trimming space, tab and carriage return, from
 // which a line counts for the conservation rule. The rule's own unit reads it from here.
 const SnapshotConservationMinBytes = 20

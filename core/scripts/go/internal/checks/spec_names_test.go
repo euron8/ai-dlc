@@ -128,6 +128,11 @@ func TestSpecNamesAreShownQuoted(t *testing.T) {
 			mutatePut(t, filepath.Join(w.Cwd, specOdd), "---\nfrs: [FR-1]\n---\n", 0o644)
 			return w, SpecJoin, []string{"--spec", "spec", "--prd", "prd", "--story", specOdd}
 		}, 1},
+		{"spec-join, a spine that leaves a capability out", func(t *testing.T) (base.World, func(base.World, []string) base.Result, []string) {
+			w, _ := specJoinWorld(t)
+			mutatePut(t, filepath.Join(w.Cwd, specOdd), "- **Binds:** CAP-1\n", 0o644)
+			return w, SpecJoin, []string{"--spec", "spec", "--prd", "prd", "--spine", specOdd}
+		}, 1},
 		{"spec-join, a plan that names no requirement", func(t *testing.T) (base.World, func(base.World, []string) base.Result, []string) {
 			w, _ := specJoinWorld(t)
 			mutatePut(t, filepath.Join(w.Cwd, specOdd), "nothing\n", 0o644)
@@ -235,8 +240,8 @@ func TestSpecNamesInEveryState(t *testing.T) {
 		{name: "spec-join --spec", world: join, args: joined("--spec"), dir: true},
 		{name: "spec-join flag", world: join, args: []string{"--" + specOdd}},
 	}
-	for _, flag := range []string{"--prd", "--story", "--spine", "--spine-lint", "--trace-verdict", "--baseline", "--locked-requirements"} {
-		name := map[string]string{"--prd": "prd", "--story": "story", "--spine": "spine", "--spine-lint": "lint", "--trace-verdict": "trace", "--baseline": "base", "--locked-requirements": "locked"}[flag]
+	for _, flag := range []string{"--prd", "--story", "--spine", "--spine-lint", "--trace-verdict", "--locked-requirements"} {
+		name := map[string]string{"--prd": "prd", "--story": "story", "--spine": "spine", "--spine-lint": "lint", "--trace-verdict": "trace", "--locked-requirements": "locked"}[flag]
 		list = append(list, arg{name: "spec-join " + flag, world: join, args: joined(flag), good: specJoinWorldFiles[name]})
 	}
 	for _, a := range list {
@@ -269,33 +274,6 @@ func TestSpecNamesInEveryState(t *testing.T) {
 			}
 			if res.Exit != 0 && !a.quiet && !strings.Contains(said, specOddShown) {
 				t.Errorf("%s, %s: exit %d and the name is not shown: %q", a.name, state, res.Exit, said)
-			}
-		}
-	}
-}
-
-// A baseline names a finding by the file's own name, not by the name a check prints.
-func TestSpecJoinBaselineHoldsRawNames(t *testing.T) {
-	specJoinWire(t)
-	const odd, shown = "s\x1bx", `s\x1bx`
-	for _, r := range []struct{ flag, key, text string }{
-		{"--story", "story:", "---\nfrs: [FR-1]\n---\n"},
-		{"--spine", "no-ad-form:", "- **Binds:** CAP-1, CAP-2\n- **No-AD:** CAP-1\n"},
-	} {
-		for key, exit := range map[string]int{r.key + odd: 0, r.key + shown: 1} {
-			w, _ := specJoinWorld(t)
-			mutatePut(t, filepath.Join(w.Cwd, odd), r.text, 0o644)
-			mutatePut(t, filepath.Join(w.Cwd, "base"), key+"\n", 0o644)
-			args := append([]string(nil), specJoinAll...)
-			for i := range args {
-				if args[i] == r.flag {
-					args[i+1] = odd
-				}
-			}
-			var out strings.Builder
-			w.Stdout, w.Stderr = &out, &out
-			if res := SpecJoin(w, args); res.Exit != exit || strings.Contains(out.String(), "\x1b") {
-				t.Errorf("%q in the baseline: exit %d, want %d: %q", key, res.Exit, exit, out.String())
 			}
 		}
 	}

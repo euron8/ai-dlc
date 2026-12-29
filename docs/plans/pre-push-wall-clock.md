@@ -1,5 +1,9 @@
 # Pre-push suite wall clock — long poles and how to cut them
 
+**CLOSED by the operator's decision of 2026-12-29. DO NOT EXECUTE.** This file is a record and not work to do, also
+where a line below says to follow it. The decision closes the plan; it does not say that its work was done. The text
+below is as it was and still names programs that no longer exist.
+
 **Archived sections live at `docs/plans/archive/pre-push-wall-clock.md`** — rotated by `scripts/plan-rotate.sh`, original lines 1140..2117. It is a RECORD, not an instruction: read it for the evidence behind a figure, never for something to do.
 
 ## Start here
