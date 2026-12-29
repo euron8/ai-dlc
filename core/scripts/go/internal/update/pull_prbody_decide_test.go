@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	pullTestTop  = "### Decisions this pull took without asking\n\nEach row is a MODEL or SCRIPT decision; merging this PR approves them. Operator answers are recorded in `_bmad-output/operator-answers-history.md`.\n\n"
+	pullTestTop  = "### Decisions this pull took without asking\n\nEach row is a decision of the MODEL or of a SCRIPT. The update took the recommended option at once; a row says how to see or take the other one. Merging this PR approves them.\n\n"
 	pullTestHead = "| kind | path | decider | verdict | evidence |\n|---|---|---|---|---|\n"
 	pullTestNone = "\n### Reconcile region\n\nnone (no report at `_bmad-output/ai-dlc-update/reconcile-report.md`)\n"
 )
@@ -133,6 +133,46 @@ func TestPullTableBudget(t *testing.T) {
 	} {
 		if got, err := pullTable(text, budget); err != nil || got != want {
 			t.Errorf("budget %d: %q %v", budget, got, err)
+		}
+	}
+}
+
+// What fills the table never pushes out what outranks it, wherever it stands in the file.
+func TestPullTableOrder(t *testing.T) {
+	basetest.Beside(t)
+	row := func(kind, path, decider, verdict string) string {
+		l, err := ApplyDecisionLine(ApplyDecision{Kind: kind, Path: path, Digest: "-", Decider: decider, Verdict: verdict, Evidence: "x"})
+		must(t, err)
+		return l
+	}
+	const many = 1400
+	ranks := []func(path string) string{
+		func(p string) string { return row(keyBlend, p, "model", "blend") },
+		func(p string) string { return row(applyDropFamily, p, "script", applyKeptWord) },
+		func(p string) string { return row("unseen-row", p, "script", "proceed") },
+		func(p string) string { return row("pristine-delete", p, "script", "deleted") },
+	}
+	for fills := 1; fills < len(ranks); fills++ {
+		var lines []string
+		for i := range many {
+			lines = append(lines, ranks[fills](fmt.Sprintf("f%04d", i)))
+		}
+		var want []string
+		for i := range fills {
+			lines = append(lines, ranks[fills-1-i](fmt.Sprintf("r%d", fills-1-i))) // the first of them last
+			want = append(want, fmt.Sprintf("`r%d`", i))
+		}
+		lines = append(lines, row("pre-gate-repair", "owed", "script", "worklist"))
+		lines = append(lines, row("override-drift", "own", "model", "kept as ours"))
+		got, err := pullTable(pullTestDecisions(lines...), pullTableMax)
+		must(t, err)
+		for i, r := range append(append(want[:1:1], "`owed`", "`own`"), append(want[1:], "`f0000`")...) {
+			if rows := strings.Split(got, "\n"); !strings.Contains(rows[i], r) {
+				t.Errorf("rank %d fills it: row %d is %q, want %s", fills, i, rows[i], r)
+			}
+		}
+		if left := fmt.Sprintf("… %d more decision rows omitted — see `%s`", many-strings.Count(got, "| `f"), KeyDecisionsRel); !strings.Contains(got, left) {
+			t.Errorf("rank %d fills it: no line says %q: %q", fills, left, got[max(0, len(got)-200):])
 		}
 	}
 }

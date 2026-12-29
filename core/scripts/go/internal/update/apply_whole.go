@@ -59,6 +59,16 @@ func applyTell(w base.World, r ApplyRequest) (out applyTold, err error) {
 	for _, s := range still {
 		left(s.Path, s.Why)
 	}
+	if out.Made, err = a.madeChanged(); err != nil {
+		return out, err
+	}
+	marks, err := a.unsettled(append(applyMerges(changed), out.Made...))
+	if err != nil {
+		return out, err
+	}
+	for _, m := range marks {
+		left(m.Path, m.Why)
+	}
 	for _, f := range changed {
 		switch applyActOf(f.Core, f.Bucket) {
 		case applyActWrite, applyActTokens:
@@ -94,17 +104,22 @@ func applyTell(w base.World, r ApplyRequest) (out applyTold, err error) {
 			out.Modes = append(out.Modes, pullNotIn{f.Project, applyModeStep(f)})
 		}
 	}
+	return out, nil
+}
+
+// madeChanged is the files of the project made from a template that the release changes.
+func (a *applyPull) madeChanged() (out []string, err error) {
 	var facts applyFacts
 	if err := a.templateFacts(&facts); err != nil {
-		return out, err
+		return nil, err
 	}
 	changes, err := a.refs.Dist.Changes(a.refs.Base, a.refs.Theirs)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	for _, place := range slices.Sorted(maps.Keys(facts.Made)) {
 		if slices.ContainsFunc(changes, func(c DistChange) bool { return c.Path == facts.Made[place] }) {
-			out.Made = append(out.Made, place)
+			out = append(out, place)
 		}
 	}
 	return out, nil
@@ -122,8 +137,8 @@ func (a *applyPull) goTreeLeft(left func(path, why string)) error {
 	return err
 }
 
-// ApplyStanding is each file that the release takes away and that still stands in the project with no answer that keeps it, and the Go tree
-// where it is not, whole, the release's: neither rests on the release the project came from.
+// ApplyStanding is each file that the release takes away and that still stands in the project as the engine's own copy, and the Go tree
+// where it is not, whole, the release's, and each merged file that holds the marks of a conflict: none rests on the release the project came from.
 func ApplyStanding(w base.World, r ApplyRequest) ([]pullNotIn, error) {
 	a, err := applyOpen(w, r)
 	if err != nil {
@@ -141,15 +156,24 @@ func ApplyStanding(w base.World, r ApplyRequest) ([]pullNotIn, error) {
 	if err != nil {
 		return nil, err
 	}
+	made, err := a.madeChanged()
+	if err != nil {
+		return nil, err
+	}
+	marks, err := a.unsettled(append(applyMerges(changed), made...))
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, marks...)
 	err = a.goTreeLeft(func(path, why string) { out = append(out, pullNotIn{path, why}) })
 	return out, err
 }
 
-// standing goes by the classifier's words: a file that the release gives up and leaves to the project, or a directory in its place, is none.
+// standing goes by the classifier's words. A file that the project changed is none, for an update keeps it; so is one that this update kept, by its decisions, and a directory in its place.
 func (a *applyPull) standing(files map[string]DistFile, changed []applyFile) (out []pullNotIn, err error) {
 	var gone []applyMarkerOpen
 	for _, f := range changed {
-		if applyActOf(f.Core, f.Bucket) != applyActGoTree && (f.Bucket == ClassifyUpstreamDeleted || f.Bucket == ClassifyUpstreamDeletedMine || f.Bucket == ClassifyOrphanedRelocated) {
+		if applyActOf(f.Core, f.Bucket) != applyActGoTree && (f.Bucket == ClassifyUpstreamDeleted || f.Bucket == ClassifyOrphanedRelocated) {
 			gone = append(gone, applyMarkerOpen{Word: applyOpenDeletion, Path: f.Project})
 		}
 	}
@@ -161,11 +185,16 @@ func (a *applyPull) standing(files map[string]DistFile, changed []applyFile) (ou
 	if err != nil {
 		return nil, err
 	}
+	record, _, err := a.refs.Proj.Read(KeyDecisionsRel)
+	if err != nil {
+		return nil, err
+	}
+	left := applyKeptDigests(record)
 	for _, d := range stand {
 		why := "the release takes this file away, and it still stands. "
 		if was, told := goes[d.Path]; told {
 			d, why = was, "the operator answered that this file goes, and it still stands. "
-		} else if stays[d.Path] {
+		} else if stays[d.Path] != "" {
 			continue
 		}
 		if keep, err := a.answers.keeps(d.Ask); err != nil {
@@ -173,12 +202,16 @@ func (a *applyPull) standing(files map[string]DistFile, changed []applyFile) (ou
 		} else if keep {
 			continue
 		}
+		if digest, err := a.keptDigest(applyDropFamily, d.Path); err != nil {
+			return nil, err
+		} else if left[digest] {
+			continue
+		}
 		unsaved, err := a.unsaved(d.Path)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, pullNotIn{d.Path, why + applyAway(d.Path, unsaved) +
-			"; or, to keep it, record an answer that opens with `Keep` to the question " + d.Ask.Digest})
+		out = append(out, pullNotIn{d.Path, why + applyAway(d.Path, unsaved)})
 	}
 	owed, err := a.undeleted(files) // an old copy that the classifier has another word for
 	if err != nil {

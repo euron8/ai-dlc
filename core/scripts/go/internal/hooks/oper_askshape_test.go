@@ -174,7 +174,7 @@ func TestOperAskNoObjection(t *testing.T) {
 	}
 }
 
-// The questions the programs and skills of the distribution have the lead ask, as the skills and the table of families
+// The questions the programs and skills of the distribution have the lead ask, as they
 // write them.
 func TestOperAskShippedQuestions(t *testing.T) {
 	read := func(elem ...string) string {
@@ -198,27 +198,17 @@ func TestOperAskShippedQuestions(t *testing.T) {
 		}
 	}
 
-	// The pull: each family's question with the locator the pull prints after it, in the form it printed when the shell did.
-	const format = "%s (premise: %s)"
-	skill := read("ai-dlc-update", "SKILL.md")
-	report := one(skill, "row's line in\n`([^`]+)`")
-	badge := one(skill, "Mark exactly one option\n`([^`]+)` at the end of its label")
-	families := 0
-	for _, l := range strings.Split(read("ai-dlc-update", "reconcile", "ask-families.tsv"), "\n") {
-		if f := strings.Split(l, "\t"); !strings.HasPrefix(l, "#") && len(f) == 4 {
-			families++
-			q := strings.Replace(strings.Replace(format, "%s", f[3], 1), "%s", report+":1", 1)
-			passes(q, "Keep "+badge, "Take")
-			if operAskCall(t, f[3], nil, "Keep "+badge, "Take").Deny == "" {
-				t.Errorf("%s passes with no locator", f[0])
-			}
-		}
+	// The pull asks where the release comes from as its program prints it, with an option marked as its skill says.
+	printed, err := os.ReadFile(filepath.Join("..", "update", "pull_resolve_decide.go"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if families < 4 {
-		t.Errorf("read %d families", families)
+	q := one(string(printed), `pullUpstreamAsk = "ASK [^"]* - ([^"]+)"`)
+	badge := one(read("ai-dlc-update", "SKILL.md"), "Mark exactly one option\n`([^`]+)` at the end of its label")
+	passes(q, "The address it was installed from "+badge, "Another")
+	if operAskCall(t, q, nil, "The address it was installed from", "Another").Deny == "" {
+		t.Error("no option is marked, and it passes")
 	}
-	// The update skill's own rule: a label the engine prints, with the badge after it, and path:line.
-	passes("Re-approve? ("+report+":7)", "Re-approve 0123456789ab, run apply"+one(skill, "is offered with `([^`]+)` appended"), "Stop")
 
 	// The setup skill's question as written, with its first two options.
 	setup := read("ai-dlc-setup", "SKILL.md")

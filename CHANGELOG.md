@@ -19,6 +19,22 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1498.0] - 2026-12-28
+
+### An update takes the recommended option at once instead of asking and waiting (BL-1548)
+
+- `/ai-dlc-update` no longer stops to ask where it has an option it recommends, and no longer waits 30 to 60 minutes for an answer. It takes the recommended option, goes on, and writes down what it took. You read it in the pull request, in `_bmad-output/ai-dlc-update/pull-decisions.tsv` and in the final message, each with a command that shows or takes the other side.
+- A file that the release dropped and that you had changed stays, and so does a file at an old place that no release shipped. The update never deletes one by itself; its row says that the release does not use it.
+- Where you and the release changed the same rule, in a core file or in an override, the session picks a side or joins the two, and gives the reason. A report that changed since you approved it no longer needs a second approval; each new finding is listed.
+- The merge: with `merges pre-approved` on record the update merges as soon as the pull request is green, as before. Without it the update ends at the open pull request and says so; it no longer waits to merge by itself. To merge later updates without a word, run `/ai-dlc-update merges pre-approved` once.
+- An uncommitted edit of yours on the same lines as the update's is left out of the update and put back at the end of the run. The decisions list names it by its id in git, with the command that shows it.
+- `pull finish` and `pull deliver` refuse a merged file that still holds conflict marks (`<<<<<<<`). Such marks could reach the update's commit before.
+- `pull deliver` no longer leaves the release's change to a merged file out of the update without a word when that file also held an uncommitted edit: it stops and names the file.
+- `pull finish` refuses a conflict in the report that does not say which side was taken.
+- In the pull request the decisions with a choice in them, and the files that stay, come first in the table. Before, a long list of deleted files could push them out of it.
+- It still asks where nothing is recommended: where one of your values goes when its place is gone from the release's text, where to fetch the release from when the project does not say, which branch to merge into when no record names it, and whether changes that were there before the update, or that a commit hook made, go in.
+- The update that brings this release still runs the old rules up to its own restart.
+
 ## [0.1497.0] - 2026-12-28
 
 ### The snapshot check says how to settle a row whose dispatch time is not known (BL-1552, PARTIAL)

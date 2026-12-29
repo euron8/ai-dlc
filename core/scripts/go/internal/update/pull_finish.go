@@ -28,15 +28,23 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 		return pullStop(w, "finish begin", err)
 	}
 	d := pair.release(w)
-	// The session may have written blocks since the apply. Their questions stand before the stamp is thought of.
-	made, err := pullClassifyLedger(r.Proj, d, pair.theirs)
+	// The session may have written blocks since the apply.
+	taken, err := pullClassifyTaken(r, d, pair.theirs)
 	if err == nil {
 		err = pullArm(r, pair, "finish", artifacts)
 	}
 	if err != nil {
 		return pullRefuse(w, "finish records", 2, err)
 	}
-	pullJudged(w, made)
+	made := taken.Made
+	pullDecided(w, made)
+	if len(taken.Open) > 0 {
+		var flags []string
+		if carried {
+			flags = []string{pullCarriedFlag}
+		}
+		return pullRefuse(w, "finish-side-unnamed", 1, pullUnnamed(taken.Open, applyRun(PullFinishVerb, append(flags, pair.from, pair.theirs)...)))
+	}
 	rep, err := ApplyFinish(w, ApplyRequest{Dist: d, Base: pair.from, Theirs: pair.theirs, Carried: carried, Reported: true})
 	out, keptErr := pullRowsKeep(r, "finish.out", rep.Rows)
 	if err = errors.Join(err, keptErr); err != nil {
@@ -47,11 +55,6 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 	}
 	outcome := rep.Outcome
 	switch outcome {
-	case ApplyAskOpen:
-		if err := pullAskPrint(w, r.Proj, rep.Asks, rep.Short, rep.Untaken); err != nil {
-			return pullRefuse(w, "finish-asks", 2, err)
-		}
-		return pullPending(w, "finish", "asked")
 	case ApplyMismatch:
 		for _, row := range rep.Rows {
 			fmt.Fprintln(w.Stdout, pullDecideLine(row.Code, row.Subject, "withheld"))
@@ -66,6 +69,7 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 	for _, l := range lines {
 		fmt.Fprintln(w.Stdout, l)
 	}
+	pullDecided(w, rep.Decisions)
 	made = append(made, rep.Decisions...)
 	if outcome == ApplyFinished {
 		made = append(made, pullEscalations(w)...)
@@ -114,12 +118,6 @@ func pullSaidWrote(err error, wrote bool) error {
 		return fmt.Errorf("%w. Files of the project were changed before this", err)
 	}
 	return err
-}
-
-func pullJudged(w base.World, made []ApplyDecision) {
-	for _, m := range made {
-		fmt.Fprintln(w.Stdout, "DECIDE "+m.Kind+" "+base.ShownName(m.Path)+" "+m.Decider)
-	}
 }
 
 // pullRowsKeep writes the rows of a run to its directory, where the later steps read what the pull did.

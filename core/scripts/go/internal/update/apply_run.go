@@ -11,16 +11,11 @@ import (
 
 // run is ApplyRun once both commits are known.
 func (a *applyPull) run() (ApplyReport, error) {
-	if stands, err := a.flight(); err != nil { // before the operator is asked anything
+	if stands, err := a.flight(); err != nil {
 		return a.fail(err)
 	} else if stands.arrived != "" {
 		a.rep.Cause = stands.arrived
 		return a.stop(ApplyAlreadyApplied)
-	}
-	if ok, err := a.ledger(); err != nil {
-		return a.fail(err)
-	} else if !ok {
-		return a.stop(ApplyAskOpen)
 	}
 	if outcome, err := a.region(); err != nil {
 		return a.fail(err)

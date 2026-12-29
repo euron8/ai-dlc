@@ -30,7 +30,7 @@ For each file with a declared site, before overwriting with `theirs`:
    anywhere else, redo it from a clean `theirs` copy.
 4. **Anchor-drift:** if a site's locator cannot be found in the freshly-written
    `theirs` content, STOP and
-   flag the site for operator adjudication in the report/log — do not drop the
+   ask the operator where the value goes — do not drop the
    value, and do not guess a new location for it.
 
 **Setup site inside an overridden section.** A setup site can sit inside a
@@ -67,7 +67,7 @@ marks the substitution point. The reconcile of each file is a three-way merge:
    When the delta adds, removes or moves no fill region, apply the delta to `ours`
    between its fill regions instead; no rebuild is needed.
 5. **Anchor-drift STOP.** If a token or marker of base-template cannot be located in
-   `ours`, STOP and flag that file for operator adjudication. Never best-effort-place
+   `ours`, STOP and ask the operator where the value goes. Never best-effort-place
    a preserved value.
 
 The apply hands each such file back as a `WORKLIST template-prose-merge` row and records

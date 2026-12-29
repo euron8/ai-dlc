@@ -142,8 +142,8 @@ func projFile(p Proj, path string) (rel string, err error) {
 	return rel, projGuard(rel)
 }
 
-// KeyConflictAsk records that a merge of override left a conflict, and returns the ask's digest. Theirs is the
-// full id of the commit pulled.
+// KeyConflictAsk records that a merge of override left a conflict, with the blob of the text that holds both sides, and returns
+// the row's digest. Theirs is the full id of the commit pulled.
 func KeyConflictAsk(p Proj, override, theirs string) (digest string, err error) {
 	if !distIsID(theirs) {
 		return "", fmt.Errorf("%s is not the full id of a commit", base.ShownName(theirs))
@@ -167,6 +167,10 @@ func KeyConflictAsk(p Proj, override, theirs string) (digest string, err error) 
 		return "", errKeyNoMarks
 	}
 	digest = keyHash(text)
-	_, err = KeyLedgerAdd(p, KeyLedgerRow{Family: keyConflictHunk, Path: rel, Digest: digest, State: keyMarkers, Theirs: theirs})
+	both, err := ovrStore(p, body)
+	if err != nil {
+		return "", err
+	}
+	_, err = KeyLedgerAdd(p, KeyLedgerRow{Family: keyConflictHunk, Path: rel, Digest: digest, State: both, Theirs: theirs})
 	return digest, err
 }

@@ -3,6 +3,7 @@ package update
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -11,30 +12,18 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// The one table of asks says what the shell engine's said, the lines of ask-families.tsv that are no comment, but for
-// two questions: they name the labels of their answers.
-func TestKeyFamiliesAreTheShells(t *testing.T) {
-	text := basetest.Kept(t, 1).Calls(t).Answer("ask-families.tsv").Out
-	var want []KeyFamily
-	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-		f := strings.Split(line, "\t")
-		want = append(want, KeyFamily{f[0], f[1], f[2], f[3]})
-	}
-	labelled := map[string]string{
-		"delete-consumer-modified": "Upstream removed or relocated this file and the consumer modified it: delete it (label: Delete), or keep it (label: Keep, the default; it may become an extension)?",
-		"orphaned-unknown":         "This file sits at a relocated path and upstream never shipped it: keep it (label: Keep, the default) or delete it (label: Delete)?",
+// The one table of families, each with what finds it. An earlier engine's ledger names them so.
+func TestKeyFamilies(t *testing.T) {
+	want := []KeyFamily{
+		{"conflict-hunk", "readopt-merge", "CONFLICT"},
+		{"classify-conflict", "classify-block", "bucket: conflict"},
+		{"blend", "classify-block", "confirmation_kind: blend"},
+		{"delete-consumer-modified", "bucket", `^(UPSTREAM-DELETED|ORPHANED-RELOCATED)[+]consumer-modified`},
+		{"orphaned-unknown", "bucket", "^ORPHANED-UNKNOWN"},
 	}
 	got := KeyFamilies()
-	if len(want) != len(got) || len(got) < 5 {
-		t.Fatalf("%d families, the shell has %d", len(got), len(want))
-	}
-	for i := range want {
-		if q := labelled[want[i].Name]; q != "" {
-			want[i].Question = q
-		}
-		if got[i] != want[i] {
-			t.Errorf("family %d: %q, the shell has %q", i, got[i], want[i])
-		}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q, want %q", got, want)
 	}
 	got[0].Name = "changed"
 	if KeyFamilies()[0].Name == "changed" {
@@ -133,6 +122,8 @@ func TestKeyConflictAskAgainstTheShell(t *testing.T) {
 				printed, want, _ := strings.Cut(out.Out, "asks.tsv:\n")
 				digest, err := KeyConflictAsk(p, at, theirs)
 				got, _ := os.ReadFile(ledger)
+				// The shell's row holds a word there; this one the marked text, by its blob.
+				want = strings.Replace(want, "\tmarkers\t", "\t"+git(t, p.w, p.Root(), "hash-object", "--no-filters", "o/v é.md")+"\t", 1)
 				if (err == nil) != (out.Exit == 0) || digest != strings.TrimSpace(printed) || string(got) != want {
 					t.Errorf("%s at %s: %q %v\n%s\nthe shell (exit %d): %s\n%s", name, at, digest, err, got, out.Exit, printed, want)
 				}

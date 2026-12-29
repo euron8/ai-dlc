@@ -259,8 +259,6 @@ func TestDeliverIsNotHeld(t *testing.T) {
 		k.commit()
 		k.remote, k.pair = k.github(), []string{k.th, k.drops}
 		k.deliver = append([]string{PullDeliverVerb}, k.pair...)
-		_, ask, _ := strings.Cut(k.does(PullApplyVerb, 1), "ASK delete-consumer-modified ")
-		k.answer(pullTestDigest.FindString(ask), "Keep it")
 		k.does(PullApplyVerb, 0)
 		k.does(PullFinishVerb, 0)
 		k.delivered(k.deliver)

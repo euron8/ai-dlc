@@ -163,13 +163,16 @@ func (p Proj) Dirs(rel string) (dirs []string, present bool, err error) {
 
 // Head is the object id the project's HEAD holds at rel, of a file or of a directory. A project with no commit
 // is an error.
-func (p Proj) Head(rel string) (blob string, present bool, err error) {
+func (p Proj) Head(rel string) (blob string, present bool, err error) { return p.in("HEAD", rel) }
+
+// in is what Head is, of another commit.
+func (p Proj) in(commit, rel string) (blob string, present bool, err error) {
 	if _, err := p.Path(rel); err != nil {
 		return "", false, err
 	}
-	out := p.Git(nil, "--literal-pathspecs", "ls-tree", "-l", "-z", "HEAD", "--", strings.TrimSuffix(rel, "/"))
+	out := p.Git(nil, "--literal-pathspecs", "ls-tree", "-l", "-z", commit, "--", strings.TrimSuffix(rel, "/"))
 	if out.Err != nil || out.Exit != 0 {
-		return "", false, fmt.Errorf("the project's HEAD could not be asked for %s%s", base.ShownName(rel), distSaid(out))
+		return "", false, fmt.Errorf("the project's %s could not be asked for %s%s", commit, base.ShownName(rel), distSaid(out))
 	}
 	t, err := distParseTree(out.Stdout)
 	if err != nil {

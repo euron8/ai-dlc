@@ -110,6 +110,7 @@ var againKept = settled(func(k *newerKit) (remote, said string) {
 // An apply that is run again: what the project changed in between is its own as long as the pull has written nothing, and is named from
 // then on; and no file of the release is taken for the project's.
 func TestPullApplyAgain(t *testing.T) {
+	const drifted = ".claude/skills/ai-dlc/steps/both.md" // edited here and not registered, an apply stops at it before it writes
 	const tree = applyGoTreeRel + "/a.go"
 	plain := ".claude/skills/ai-dlc/steps/" + "plain.md"
 	steps := func(t *testing.T, k pullKit) (_ pullKit, apply func(exit int) string, writes func() []string) {
@@ -159,14 +160,12 @@ func TestPullApplyAgain(t *testing.T) {
 		put(t, k.w.Root, "new.txt", "later\n")
 	}
 
-	t.Run("after a question", func(t *testing.T) {
+	t.Run("after an apply that a HARD row stopped", func(t *testing.T) {
 		k, apply, writes := begun(t)
-		asks := filepath.Join(k.gitDir, "ai-dlc-pull/asks.tsv")
-		put(t, k.gitDir, "ai-dlc-pull/asks.tsv", "blend\topen\t"+answersDigest+"\tMISSING\t"+k.r.Theirs+"\n")
-		put(t, k.gitDir, "ai-dlc-pull/decisions-theirs", k.r.Theirs+"\n")
+		put(t, k.w.Root, drifted, "a mine\nb\nc\nd\ne\nf\ng\n")
 		apply(1)
 		edit(k)
-		must(t, os.Remove(asks))
+		git(t, k.w, k.w.Root, "checkout", "-q", "--", drifted)
 		apply(0)
 		if got := writes(); slices.Contains(got, "clean.txt") || slices.Contains(got, "new.txt") || !slices.Contains(got, plain) {
 			t.Errorf("the writes are %q", got)
@@ -255,7 +254,7 @@ func TestPullApplyAgain(t *testing.T) {
 		}
 		put(t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", k.r.Theirs+"\n")
 		mark := k.read(filepath.Join(k.w.Root, KeyApplyingRel))
-		must(t, os.Remove(filepath.Join(k.w.Root, KeyApplyingRel)))
+		must(t, os.RemoveAll(filepath.Join(k.w.Root, KeyApplyingRel)))
 		edit(k)
 		was := records()
 		finish := func(w base.World) base.Result { return pullFinish(w, []string{k.r.Base, k.r.Theirs}, SelfupArtifacts) }
@@ -281,7 +280,7 @@ func TestPullApplyAgain(t *testing.T) {
 		if got := pullFinishThat(p, k.r.Theirs); got != finish+", then "+deliver {
 			t.Error("the mark stands:", got)
 		}
-		must(t, os.Remove(filepath.Join(k.w.Root, KeyApplyingRel)))
+		must(t, os.RemoveAll(filepath.Join(k.w.Root, KeyApplyingRel)))
 		if got := pullFinishThat(p, k.r.Theirs); got != deliver {
 			t.Error("finished:", got)
 		}
@@ -349,15 +348,13 @@ func TestPullApplyAgain(t *testing.T) {
 			return pullMergeStep(w, []string{from, theirs, applyMergeAt}, SelfupArtifacts)
 		},
 	} {
-		t.Run("a "+name+" between a question and its answer", func(t *testing.T) {
+		t.Run("a "+name+" after an apply that a HARD row stopped", func(t *testing.T) {
 			k, apply, writes := begun(t)
 			text, err := applyMarkerPrint(applyMarker{Base: k.r.Base, Theirs: k.r.Base})
 			must(t, err)
 			put(t, k.w.Root, KeyApplyingRel, string(text))
 			put(t, k.w.Root, applyMergeAt, "no heading\n")
-			asks := filepath.Join(k.gitDir, "ai-dlc-pull/asks.tsv")
-			put(t, k.gitDir, "ai-dlc-pull/asks.tsv", "blend\topen\t"+answersDigest+"\tMISSING\t"+k.r.Theirs+"\n")
-			put(t, k.gitDir, "ai-dlc-pull/decisions-theirs", k.r.Theirs+"\n")
+			put(t, k.w.Root, drifted, "a mine\nb\nc\nd\ne\nf\ng\n")
 			apply(1)
 			edit(k)
 			k.run(func(w base.World) base.Result { return step(w, k.r.Base, k.r.Theirs) })
@@ -370,7 +367,7 @@ func TestPullApplyAgain(t *testing.T) {
 			put(t, k.gitDir, "ai-dlc-pull/pull-writes.delivered", k.r.Base+"\n")
 			for _, mark := range []string{string(text), ""} {
 				if mark == "" {
-					must(t, os.Remove(filepath.Join(k.w.Root, KeyApplyingRel)))
+					must(t, os.RemoveAll(filepath.Join(k.w.Root, KeyApplyingRel)))
 				}
 				k.run(func(w base.World) base.Result { return step(w, k.r.Base, k.r.Base) })
 				if r, out, _ := k.run(func(w base.World) base.Result { return pullRecord(w, []string{k.r.Base, k.r.Base}, SelfupArtifacts) }); r.Exit != 1 {
@@ -380,7 +377,7 @@ func TestPullApplyAgain(t *testing.T) {
 					t.Errorf("mark %q: the step changed the delivered release's record: %q", mark, got)
 				}
 			}
-			must(t, os.Remove(asks))
+			git(t, k.w, k.w.Root, "checkout", "-q", "--", drifted)
 			apply(0)
 			if got := writes(); slices.Contains(got, "clean.txt") || slices.Contains(got, "new.txt") {
 				t.Errorf("the writes are %q", got)
@@ -392,7 +389,7 @@ func TestPullApplyAgain(t *testing.T) {
 			if got := k.read(filepath.Join(k.gitDir, "ai-dlc-pull/pull-writes")); got != mine {
 				t.Errorf("the step changed the record of the release that is not delivered: %q", got)
 			}
-			must(t, os.Remove(filepath.Join(k.w.Root, KeyApplyingRel)))
+			must(t, os.RemoveAll(filepath.Join(k.w.Root, KeyApplyingRel)))
 			if r, _, _ := k.run(func(w base.World) base.Result { return pullRecord(w, []string{k.r.Base, k.r.Base}, SelfupArtifacts) }); r.Values["refused"] != "record-no-record" {
 				t.Errorf("record: %+v", r)
 			}

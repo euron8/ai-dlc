@@ -276,15 +276,15 @@ func pullDeliverMessage(subject string, rows []string, decisions []byte, before 
 			resolved[l] = true
 		}
 	}
-	answered := 0
+	settled := 0
 	for _, l := range strings.Split(string(decisions), "\n") {
-		if d, ok := ApplyDecisionParse(l); ok && d.Decider == "operator" {
-			answered++
+		if d, ok := ApplyDecisionParse(l); ok && (d.Kind == keyConflictHunk || d.Kind == keyClassifyConflict || d.Kind == keyBlend) {
+			settled++
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n\nBuckets applied: %d. Conflicts adjudicated (hook-recorded answers): %d.\nOverrides resolved before the first apply: %d.\nLog: %s\n",
-		subject, len(resolved), answered, before, ReportRel)
+	fmt.Fprintf(&b, "%s\n\nBuckets applied: %d. Conflicts settled without asking (each in %s): %d.\nOverrides resolved before the first apply: %d.\nLog: %s\n",
+		subject, len(resolved), KeyDecisionsRel, settled, before, ReportRel)
 	if len(notes) > 0 {
 		b.WriteString("\nNOTE rows:\n")
 		for _, n := range notes {

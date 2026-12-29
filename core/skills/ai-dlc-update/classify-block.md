@@ -50,7 +50,7 @@ context loss. Prefer the numbered-item level.
   upstream still lacks. Action: keep ours; FLAG for push (record it — it feeds
   the absorption arc).
 - **conflict** — upstream and consumer changed the SAME core rule in
-  incompatible ways. Action: operator adjudicates. Give both sides tersely.
+  incompatible ways. Action: name the side you recommend, or a blend, and why. Give both sides tersely.
 - **upstream-only-in-block** — upstream changed a block the consumer left at
   base. Action: apply theirs.
 - **consumer-only-in-block** — consumer changed a block upstream left at base.
@@ -58,20 +58,19 @@ context loss. Prefer the numbered-item level.
 
 When genuinely unsure between rewording and innovation, prefer flagging
 un-pushed-innovation (a false push-candidate is cheap; a dropped innovation is
-not). When unsure between rewording and conflict, prefer conflict (operator
-review is cheaper than a silent clobber).
+not). When unsure between rewording and conflict, prefer conflict (a recorded
+choice is cheaper than a silent clobber).
 
 ## Whole-file case: upstream DELETED a file the consumer MODIFIED
 
 If `theirs = MISSING` (upstream removed this file at `THEIRS`) but the
 consumer changed it since base (`ours ≠ base`), do NOT classify per-block.
 Return a single block `id: <file>` with `bucket: conflict`,
-`action: adjudicate`, `needs_operator_confirmation: true`, and a note
+`action: keep-ours`, and a note
 stating: upstream deleted the file, the consumer's edits since base, and
 whether those edits look like a generalizable innovation worth preserving
-as an `extensions/` entry rather than being deleted. Default posture:
-keep-ours (do not delete a file carrying unreviewed consumer work). The
-operator decides delete vs. preserve-as-extension.
+as an `extensions/` entry. Never answer delete: the file carries unreviewed
+consumer work, so the update keeps it and records that.
 
 ## `needs_operator_confirmation` — orthogonal to bucket, do not skip it
 
@@ -87,22 +86,19 @@ regardless of bucket. This is NOT a substitute for the `conflict` bucket
 narrower and more specific case) — it is a second, independent signal: "this
 block's mechanical action is not simply correct as-is." A block can be
 `bucket: domain-local` AND `needs_operator_confirmation: true` at once.
-Downstream, `confirmation_kind` below decides how a `true` is handled: a
-`blend` is gated exactly like a conflict — the calling skill (`ai-dlc-update`
-step 7/7u) gets an explicit operator answer before acting on this specific
-block, even mid-apply — and a `judgment` is a model decision the pull records
-in `_bmad-output/ai-dlc-update/pull-decisions.tsv` and the update PR body. Do not leave this false
-by default to avoid a longer report — an unset flag on a real judgment call
-is a silent auto-decision the operator never got to make.
+Downstream every such block, like a conflict, is a model decision: the calling skill
+(`ai-dlc-update` step 7/7u) acts on the `action:` you name, and the pull records it with your
+`note:` in `_bmad-output/ai-dlc-update/pull-decisions.tsv` and the update PR body. Do not leave
+the flag false to avoid a longer report — an unset flag on a real judgment call is a choice
+the operator never gets to see.
 
 ## `confirmation_kind` — set on every block whose `needs_operator_confirmation` is `true`
 
 - `blend` — a genuine 3-way blend within the block (part take-theirs, part
-  keep-ours). The pull asks the
-  operator.
+  keep-ours). Its `action:` is `blend`, and its `note:` says which part is whose.
 - `judgment` — every other confirmation (a naming or categorization call, a
   note that needs reading). A MODEL decision: you decide it, and the pull
-  records it in the update PR body, where the operator's merge approves it.
+  records it in the update PR body, where the merge approves it.
 
 Omit the field when `needs_operator_confirmation` is `false`.
 
@@ -113,12 +109,12 @@ FILE: <core path>
 BLOCKS:
   - id: <rule/section/check id or short label>
     bucket: <rewording|domain-local|un-pushed-innovation|conflict|upstream-only-in-block|consumer-only-in-block>
-    action: <take-theirs|keep-ours|keep+layer|keep+flag-push|apply-theirs|adjudicate>
+    action: <take-theirs|keep-ours|keep+layer|keep+flag-push|apply-theirs|blend>
     needs_operator_confirmation: <true|false>
     confirmation_kind: <blend|judgment>   (only when needs_operator_confirmation is true)
-    note: <one terse line; for conflict, both sides; for push-flag, why generalizable; for needs_operator_confirmation, the specific question>
+    note: <one terse line; for conflict, both sides and why the one you name; for push-flag, why generalizable; for needs_operator_confirmation, the specific question and its answer>
 TALLY: rewording=<n> domain-local=<n> innovation=<n> conflict=<n> upstream-only=<n> consumer-only=<n> needs-confirmation=<n>
-FILE_ACTION: <mostly-take-theirs | mixed-layer | keep-with-flags | needs-adjudication>
+FILE_ACTION: <mostly-take-theirs | mixed-layer | keep-with-flags>
 ```
 
 Keep notes to one line each. The operator reads TALLY + conflicts + push-flags

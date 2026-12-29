@@ -8,50 +8,44 @@ import (
 	"ai-dlc/internal/base"
 )
 
-const applyByHistory = "the recorded answer quotes the digest"
+const applyKeptWord = "kept"
 
-// applyAnsweredDecision is the row of an answered ask in the pull's decisions.
-func applyAnsweredDecision(a ApplyAsk, by string) ApplyDecision {
-	d := ApplyDecision{Kind: a.Family, Path: base.ShownName(a.Path), Digest: a.Digest, Decider: "operator", Verdict: "answered", Evidence: base.ShownName(by)}
-	if strings.HasPrefix(by, "timed decision ") {
-		d.Decider, d.Verdict = "timed", "released"
+// applyKeptDecision is the row of a file that the release gives up and that stays. Nothing of the project is lost by that, and
+// the row says how to give the file up after all.
+func applyKeptDecision(family, at, digest string, unsaved bool) ApplyDecision {
+	why := "the release has no such file any more, and this one is not the engine's own copy or git would not remove it"
+	if family == applyUnknownFamily {
+		why = "it stands where an earlier layout kept core's files, and no release shipped it"
 	}
-	return d
+	away := applyAway(at, unsaved)
+	if !unsaved && base.ShownName(at) != at { // no row can hold the command
+		away = "delete it by hand, by the name shown"
+	}
+	return ApplyDecision{Kind: family, Path: base.ShownName(at), Digest: digest, Decider: "script", Verdict: applyKeptWord,
+		Evidence: "kept, and unused by the release: " + why + ". If it is to go after all: " + away}
 }
 
-// applyRegionGone is the asks of the approved region that the region as it renders now does not hold any more.
-// Each was decided since, so each needs an answer.
-func applyRegionGone(approved, now []KeyAsk) (gone []ApplyAsk) {
-	here := map[string]bool{}
-	for _, a := range now {
-		here[a.Digest] = true
-	}
-	for _, a := range approved {
-		if !here[a.Digest] {
-			gone = append(gone, a.ask())
+// applyKeptDigests is the digest of each such row in the decisions file.
+func applyKeptDigests(record []byte) map[string]bool {
+	out := map[string]bool{}
+	for _, l := range strings.Split(string(record), "\n") {
+		if d, ok := ApplyDecisionParse(l); ok && d.Verdict == applyKeptWord {
+			out[d.Digest] = true
 		}
 	}
-	return gone
+	return out
 }
 
-// applyRegionIn is what the approval of the report is judged from.
-type applyRegionIn struct {
-	Verdict  ReportVerdict
-	Asking   int    // how many of the unseen rows ask the operator something
-	Answered string // what re-approved the region; "" when nothing did
-}
-
-// applyRegionOut: Outcome "" lets the pull go on. Question is set with ApplyReapprovalOwed.
+// applyRegionOut: Outcome "" lets the pull go on.
 type applyRegionOut struct {
 	Outcome   string
 	Rows      []ApplyRow
 	Decisions []ApplyDecision
-	Question  string
 }
 
-// applyRegion decides whether the operator's approval covers what the detectors find now.
-func applyRegion(in applyRegionIn) (applyRegionOut, error) {
-	v, bound := in.Verdict, ""
+// applyRegion decides whether what the detectors find now is of the report that was approved. A finding that came since stops nothing: it is a decision.
+func applyRegion(v ReportVerdict) (applyRegionOut, error) {
+	bound := ""
 	if v.ApprovedFirst == "" {
 		bound = ". There is no record of what was first approved for this pull, so whether this is that report was not told"
 	}
@@ -70,21 +64,13 @@ func applyRegion(in applyRegionIn) (applyRegionOut, error) {
 	if v.Unseen == 0 {
 		return note("blockers-resolved", "the region changed since the approval ("+v.Outcome+") and shows no finding the approval did not show, so the approval covers it"), nil
 	}
-	if !applyDigest(v.Digest) || v.Label == "" {
-		return applyRegionOut{}, errors.New("the report's check gave no digest or no label, so no answer could be tied to this region")
+	if !applyDigest(v.Digest) {
+		return applyRegionOut{}, errors.New("the report's check gave no digest, so no decision could be tied to this region")
 	}
-	if in.Answered != "" {
-		return note("blockers-resolved", fmt.Sprintf("%d finding(s) the approval did not show were approved again: %s", v.Unseen, base.ShownName(in.Answered))), nil
-	}
-	if in.Asking > 0 {
-		return applyRegionOut{Outcome: ApplyReapprovalOwed, Question: fmt.Sprintf(
-			"Re-approve the reconcile report for this pull (%s:1)? Its region changed after approval (blockers resolved, or re-rendered), and it now renders %d finding row(s) the approval did not show. Region digest %s.",
-			ReportRel, v.Unseen, v.Digest)}, nil
-	}
-	out := note("reapproval-narrowed", fmt.Sprintf("%d finding(s) the approval did not show ask the operator nothing; each is in the pull's decisions", v.Unseen))
+	out := note("reapproval-narrowed", fmt.Sprintf("%d finding(s) that the approval did not show; each is in the pull's decisions", v.Unseen))
 	for _, r := range v.UnseenRows {
 		out.Decisions = append(out.Decisions, ApplyDecision{Kind: "unseen-row", Path: base.ShownName(strings.ReplaceAll(r.Text, "\t", " ")), Digest: v.Digest,
-			Decider: "script", Verdict: "proceed", Evidence: "rendered after the first-verified region; it asks nothing"})
+			Decider: "script", Verdict: "proceed", Evidence: "rendered after the first-verified region; the pull took it without asking"})
 	}
 	return out, nil
 }

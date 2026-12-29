@@ -11,7 +11,7 @@ func TestApplyRegion(t *testing.T) {
 	basetest.Beside(t)
 	digest := strings.Repeat("a", 64)
 	open := func(outcome string, unseen int, rows ...string) ReportVerdict {
-		v := ReportVerdict{Outcome: outcome, Cause: "why", Digest: digest, Label: "Approve", Unseen: unseen}
+		v := ReportVerdict{Outcome: outcome, Cause: "why", Digest: digest, Unseen: unseen}
 		for _, r := range rows {
 			v.UnseenRows = append(v.UnseenRows, ReportRow{Text: r})
 		}
@@ -20,25 +20,22 @@ func TestApplyRegion(t *testing.T) {
 	with := func(v ReportVerdict, change func(*ReportVerdict)) ReportVerdict { change(&v); return v }
 	for _, c := range []struct {
 		name      string
-		in        applyRegionIn
+		in        ReportVerdict
 		outcome   string // "error" for a refusal
 		code      string // of the one row
 		decisions int
 	}{
-		{"what was approved", applyRegionIn{Verdict: ReportVerdict{Outcome: ReportCurrent}}, "", "report-verified", 0},
-		{"another report", applyRegionIn{Verdict: ReportVerdict{Outcome: ReportHandEdited, Cause: "why"}}, ApplyReportMismatch, "", 0},
-		{"an outcome that is not known", applyRegionIn{Verdict: ReportVerdict{Outcome: "new"}}, ApplyReportMismatch, "", 0},
-		{"blockers went and nothing came", applyRegionIn{Verdict: open(ReportBlockersResolved, 0)}, "", "blockers-resolved", 0},
-		{"a new row that asks", applyRegionIn{Verdict: open(ReportRerendered, 2, "x", "y"), Asking: 1}, ApplyReapprovalOwed, "", 0},
-		{"and it was approved again", applyRegionIn{Verdict: open(ReportRerendered, 2, "x", "y"), Asking: 1, Answered: "history"}, "", "blockers-resolved", 0},
-		{"new rows that ask nothing", applyRegionIn{Verdict: open(ReportRerendered, 2, "x\ty", "z")}, "", "reapproval-narrowed", 2},
-		{"the count is not that of the rows", applyRegionIn{Verdict: open(ReportRerendered, 2, "x")}, "error", "", 0},
-		{"a count of nought beside a row", applyRegionIn{Verdict: open(ReportRerendered, 0, "x")}, "error", "", 0},
-		{"no digest", applyRegionIn{Verdict: with(open(ReportRerendered, 1, "x"), func(v *ReportVerdict) { v.Digest = "" }), Answered: "history"}, "error", "", 0},
-		{"no label", applyRegionIn{Verdict: with(open(ReportRerendered, 1, "x"), func(v *ReportVerdict) { v.Label = "" }), Answered: "history"}, "error", "", 0},
+		{"what was approved", ReportVerdict{Outcome: ReportCurrent}, "", "report-verified", 0},
+		{"another report", ReportVerdict{Outcome: ReportHandEdited, Cause: "why"}, ApplyReportMismatch, "", 0},
+		{"an outcome that is not known", ReportVerdict{Outcome: "new"}, ApplyReportMismatch, "", 0},
+		{"blockers went and nothing came", open(ReportBlockersResolved, 0), "", "blockers-resolved", 0},
+		{"new rows", open(ReportRerendered, 2, "x\ty", "z"), "", "reapproval-narrowed", 2},
+		{"the count is not that of the rows", open(ReportRerendered, 2, "x"), "error", "", 0},
+		{"a count of nought beside a row", open(ReportRerendered, 0, "x"), "error", "", 0},
+		{"no digest", with(open(ReportRerendered, 1, "x"), func(v *ReportVerdict) { v.Digest = "" }), "error", "", 0},
 	} {
 		out, err := applyRegion(c.in)
-		c.in.Verdict.ApprovedFirst = digest
+		c.in.ApprovedFirst = digest
 		if tied, _ := applyRegion(c.in); len(out.Rows) > 0 && (!strings.Contains(out.Rows[0].Detail, "no record of what was first approved") || strings.Contains(tied.Rows[0].Detail, "no record")) {
 			t.Errorf("%s: %q, and with a record %q", c.name, out.Rows[0].Detail, tied.Rows[0].Detail)
 		}
@@ -49,22 +46,14 @@ func TestApplyRegion(t *testing.T) {
 		if len(out.Rows) > 0 {
 			code = out.Rows[0].Code
 		}
-		if got != c.outcome || code != c.code || len(out.Decisions) != c.decisions || (out.Question != "") != (got == ApplyReapprovalOwed) {
-			t.Errorf("%s: %q, a row %q, %d decision(s), asks %q; want %q, %q, %d", c.name, got, code, len(out.Decisions), out.Question, c.outcome, c.code, c.decisions)
-		}
-		if out.Question != "" && !strings.Contains(out.Question, digest) {
-			t.Errorf("%s: the question does not quote the digest: %s", c.name, out.Question)
+		if got != c.outcome || code != c.code || len(out.Decisions) != c.decisions {
+			t.Errorf("%s: %q, a row %q, %d decision(s); want %q, %q, %d", c.name, got, code, len(out.Decisions), c.outcome, c.code, c.decisions)
 		}
 		for _, d := range out.Decisions {
 			if _, err := ApplyDecisionLine(d); err != nil {
 				t.Errorf("%s: %+v: %v", c.name, d, err)
 			}
 		}
-	}
-
-	a, b := KeyAsk{Family: "f", Path: "p", Digest: "1"}, KeyAsk{Family: "f", Path: "p", Digest: "2"}
-	if got := applyRegionGone([]KeyAsk{a, b}, []KeyAsk{b}); len(got) != 1 || got[0] != (ApplyAsk{Family: "f", Path: "p", Digest: "1"}) {
-		t.Errorf("the asks that went: %+v", got)
 	}
 }
 

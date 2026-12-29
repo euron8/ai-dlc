@@ -288,7 +288,7 @@ func (d *pullDelivery) gather() (pullGathered, error) {
 // splitNames refuses a file whose name a list of one path to a line cannot hold.
 func (d *pullDelivery) splitNames(g pullGathered) error {
 	if odd := pullSplitNames(g.Selected.Take); len(odd) > 0 {
-		return pullUnknown("deliver-path-name", fmt.Errorf("a file of the update has a tab or a line end in its name, and the lists that later steps read cannot hold one: %s. Rename it, then run deliver again. Nothing was committed", strings.Join(odd, ", ")))
+		return pullUnknown("deliver-path-name", fmt.Errorf("a file of the update has a tab or a line end in its name, and the lists that later steps read cannot hold one: %s. Rename it, or commit its removal by itself when it is gone, then run deliver again. Nothing was committed", strings.Join(odd, ", ")))
 	}
 	return nil
 }

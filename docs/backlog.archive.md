@@ -59504,3 +59504,50 @@ Provenance: batch 286, cluster ROUNDBRIEF; id allocated by lead ai-dlc-manager.
 **LANDED (v0.1496.0).** Batch 286. Item 1 is built and held by `TestAgentDispatchLookupAgrees`, `TestWaitDispatchLeadTime` and `TestWaitDispatchWide`.
 
 verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestAgentDispatchLookupAgrees|TestWaitDispatchLeadTime|TestWaitDispatchWide)$' ./internal/hooks ./internal/round)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 3 ]
+## BL-1548 — an update asks, and waits, where it has an option it recommends
+
+Filed 2026-12-28 (batch 286). DEFECT. Owner: `core/scripts/go/internal/update/` and `core/skills/ai-dlc-update/SKILL.md`.
+
+A project's update stopped on a question for each conflict, each blend, each file that the release dropped and the project had changed, each file at an old place that no release shipped, and each report that had changed since its approval. Each question named an option that the update recommends.
+
+Baseline, by reading the skill text of 0.1493.0: a question that nobody answers at once is put as a timed decision that proceeds 30 to 60 minutes later, once for each round of the apply that asks, and once more for a merge that was not approved in advance. How often a project met that wait was not counted.
+
+History: the wait is not new with the Go programs. The shell engine asked with no time limit before 0.1191.0, asked fewer kinds of question from 0.1191.0 (BL-1190), and waited 30 to 60 minutes on a timed decision from 0.1388.0 (BL-972). 0.1475.0 moved the skill to the Go programs with that wait unchanged.
+
+Goal, one done condition: where an update has a recommended option it takes it at once, records what it took and how to see or take the other side, and neither asks nor waits.
+
+1. BUILT. A dropped file that the project changed, and a file at an old place that no release shipped, stay. No update deletes one by itself. The row in the decisions says that the release does not use it, and gives the command that deletes it when the last commit holds it as it stands.
+2. BUILT. A conflict or a blend that the session finds in a core file is decided by the session: the block in the report names the side and the reason, and `pull finish` refuses a block that names none. The row names the commands that show the project's side and the release's.
+3. BUILT. A conflict in an override is settled by the session. The row says which side stands, by comparing the file with the conflict as the merge left it, and names the commands that show both sides and the override as it was before.
+4. BUILT. A report that changed since its approval no longer stops the apply; each new finding is a row. A report that is of another update, or edited by hand, is still refused.
+5. BUILT. Conflict marks reached the update's commit in two cases, both shown by runs on 0.1493.0: put into a merged file between the apply and the finish, and put there after the finish and taken in with `pull record`. This holds for core files, overrides and files made from a template. `pull finish` and `pull deliver` now refuse them. Marks that the project's own last commit holds do not count.
+6. BUILT. The questions that an earlier engine left open in the update's list are rows too. A recorded answer that opens with `Keep` or `Delete`, to a question about a dropped file, still counts.
+7. BUILT. `decision proceed` and `decision verify` of the Go programs take no `--release PULL` any more. No update files a timed decision, for its merge either: without an approval in advance it ends at the open, green pull request and says so.
+8. BUILT, in the skill text. An uncommitted edit of the operator's on the same lines is left out of the update and put back at the end of the run. A row in the decisions names the edit by its id in git, with the command that shows it.
+9. BUILT. Where a merged file also held such an edit, `pull deliver` could leave the release's change to that file out of the commit without a word (shown by a run; 0.1494.0 does the same). It now refuses, and names the file.
+10. BUILT. The pull request's table names the decisions that had a choice in them, and the files that stay, ahead of what went by rule: after many deletions a kept file was missing from it (`pullTable`; `TestPullTableOrder`).
+
+This also discharges the candidate PC-S327-TIMED-ANSWERED-PROSE-REPLY-UNREAD-BY-PULL-DRIVER: a reply that agreed with the recommended option in other words was not read as the answer, and the update asked again. The question and the program that read the reply are gone. The candidate's case was not run again on a project; its verify text is gone from the code, and the tests below show that no such question stops an update.
+
+Still asked, because nothing is recommended: where a kept value goes when its place is gone from the release's text, the source of the release where the stamp names none, the branch to merge into where no record names it, agent definitions that were already changed when the update began, files that a commit hook changed, an operation of git that is in progress, an update that was taken back, and an untangle's merge.
+
+Result: `TestRecommendedIsTaken` runs the apply, the finish and the delivery with no answer on record, for each of the five kinds, for a changed report and for the open questions of an earlier engine. No step asks or waits, and it types the commands of the rows. `TestConflictMarksAreHeld` holds item 5.
+
+Limits:
+
+- Which side an override took is read from the file. Where one side of the conflict is empty, or git has tidied the conflict's text away, it may not be told, and the row says `settled`. Where the lines of the side not taken also stand elsewhere in the file, the row says `blend`.
+- The commands that show an earlier version of a file name it by its blob. One that was never committed goes when git tidies up.
+- An answer to delete a file is tied to it by the update's report or its list. With both gone, the file stays.
+- Of an answer to an earlier engine's question only the first word is read, and only `Keep` and `Delete`. "Yes, remove it" keeps the file, and nothing asks again. An earlier answer about a conflict is not named in the row. A timed decision that an earlier engine left open is for the session to read, by the skill text.
+- A kept file whose name holds a tab or a line end has a row without the command that deletes it.
+- A report written under the older skill text can hold a block with `action: adjudicate`. The finish refuses it as naming no side, and says what to write.
+- The pull request's table holds 30,000 bytes. Choices alone beyond that are cut too; the last line then gives the number of rows left out and names the file that holds all.
+- The shell engine still asks, until it is deleted.
+
+Step: n/a
+
+Provenance: batch 286, cluster PULLASKS, by ai-dlc-4a; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1498.0).** Batch 286. Items 1 to 10 are built and held by the tests named above and by those of the packages, item 8 up to what the skill has the session do itself.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestRecommendedIsTaken|TestConflictMarksAreHeld)$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 2 ]

@@ -262,14 +262,11 @@ func TestLedgerRowOfAPlaceIsJudgedThere(t *testing.T) {
 	put(t, r, ".git/ai-dlc-pull/asks.tsv", rows)
 	p, err := ProjOpen(w, r)
 	must(t, err)
-	asks, err := applyLedgerAsks(p)
+	list, err := KeyLedgerRead(p)
 	must(t, err)
 	var judged []string
-	for _, a := range asks {
-		judged = append(judged, a.place())
-		if back, err := applyGivenBack(w, a.place()); err != nil || !back {
-			t.Errorf("%s: given back %v, %v", a.Path, back, err)
-		}
+	for _, a := range list {
+		judged = append(judged, ApplyAsk{Family: a.Family, Path: a.Path}.place())
 	}
 	if !slices.Equal(judged, places) {
 		t.Errorf("judged at %q, want %q", judged, places)

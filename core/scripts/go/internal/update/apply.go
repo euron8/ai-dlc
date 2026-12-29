@@ -30,8 +30,6 @@ const (
 	ApplyApplied        = "applied"
 	ApplyFinished       = "finished"
 	ApplyWithheld       = "withheld" // rows are outstanding; the stamp has not moved
-	ApplyAskOpen        = "ask-open"
-	ApplyReapprovalOwed = "reapproval-owed"
 	ApplyReportMismatch = "report-mismatch"
 	ApplyAlreadyApplied = "already-applied"
 	ApplyGoTreeConflict = "go-tree-conflict"
@@ -39,29 +37,24 @@ const (
 	ApplyClear          = "clear"             // the classify check was made; Checks holds its answers
 )
 
-// ApplyAsk is one question the operator owes an answer to. old is where the file stands when a layout moved core's files since;
+// ApplyAsk is one row of a pull that has a recommended option, which is taken. Digest is what an answer of an earlier engine's update quotes. old is where the file stands when a layout moved core's files since;
 // Path then names the place in core of today.
 type ApplyAsk struct{ Family, Path, Digest, old string }
 
 // ApplyReport is what a stage of the pull did.
 type ApplyReport struct {
 	Outcome   string
-	Rows      []ApplyRow          // in the order made
-	Asks      []ApplyAsk          // open
-	Untaken   map[ApplyAsk]string // of Asks: the timed decision whose Delete is not taken, for git could not give the file back
-	Short     []ApplyAsk          // of Asks: an answer cites the digest cut short, which does not count
-	Question  string              // with ApplyReapprovalOwed: what to ask, word for word
-	Label     string              // with Question: the label of the answer that approves
-	Cause     string              // with ApplyReapprovalOwed and ApplyReportMismatch the report check's text, with ApplyAlreadyApplied what is left to do; whole lines
-	Decisions []ApplyDecision     // for the caller to write
-	Checks    []ApplyCheck        // of the classify check alone
-	Wrote     bool                // a file of the project was changed, or may have been
+	Rows      []ApplyRow      // in the order made
+	Cause     string          // with ApplyReportMismatch the report check's text, with ApplyAlreadyApplied what is left to do; whole lines
+	Decisions []ApplyDecision // for the caller to write
+	Checks    []ApplyCheck    // of the classify check alone
+	Wrote     bool            // a file of the project was changed, or may have been
 	Exit      int
 }
 
 // ApplyClassifyCheck says of each file both sides changed whether its merge can be made without a person: only the values
 // filled in at setup are the project's own. The answer is in Checks, and Exit is 0 whatever it is. It writes nothing,
-// and asks neither for open questions nor for the approval of the report.
+// and does not ask for the approval of the report.
 func ApplyClassifyCheck(w base.World, r ApplyRequest) (ApplyReport, error) {
 	return applyDo(w, r, (*applyPull).classifyCheck)
 }
@@ -81,7 +74,7 @@ func ApplyFinish(w base.World, r ApplyRequest) (ApplyReport, error) {
 // The words an ApplyMerge's Outcome holds.
 const (
 	ApplyMerged   = "merged"
-	ApplyConflict = "conflict" // the override holds the markers and the ask is in the ledger
+	ApplyConflict = "conflict" // the override holds the marks, and a row of it is in the ledger
 	ApplyStub     = "stub"     // the override shadows a rule that only points elsewhere; nothing was written
 	ApplyRefused  = "refused"  // it cannot be merged as it stands; nothing was written
 )
@@ -90,7 +83,8 @@ const (
 type ApplyMerge struct {
 	Outcome string
 	Blob    string     // merged: the override's new blob, raw bytes
-	Digest  string     // conflict: the digest of its ask
+	Digest  string     // conflict: the digest of its row in the ledger
+	Line    int        // conflict: the first line of its marks
 	Rows    []ApplyRow // stub and refused: the refusal, its remedy whole; merged and conflict: a section that was left out
 	Wrote   bool
 }

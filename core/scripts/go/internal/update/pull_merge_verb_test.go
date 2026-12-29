@@ -1,6 +1,7 @@
 package update
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,7 +114,7 @@ func TestPullMergeStep(t *testing.T) {
 		wrote               bool
 	}{
 		{"merged", "steps/a.md#One", clean, 0, "DECIDE override-drift " + applyMergeAt + " merged", "", true},
-		{"conflict", "steps/a.md#One", conflict, 1, "PENDING merge conflict", "ASK conflict-hunk " + applyMergeAt + " ", true},
+		{"conflict", "steps/a.md#One", conflict, 1, "PENDING merge conflict", "DECIDE conflict-hunk " + applyMergeAt + " pending\n", true},
 		{"a pointer", "s.md#Rule", "x\n", 1, "PENDING merge pointer-stub", "only points to", false},
 		{"cannot be merged", "steps/a.md#Three", "x\n", 1, "REFUSED readopt-override rc=1", "#Three is no heading", false},
 	} {
@@ -136,8 +137,8 @@ func TestPullMergeStep(t *testing.T) {
 		if x.name == "conflict" {
 			text := read(filepath.Join(w.Root, applyMergeAt))
 			line := strings.Count(text[:strings.Index(text, "<<<<<<< ")], "\n") + 1
-			if want := "(premise: " + applyMergeAt + ":" + string(rune('0'+line/10)) + string(rune('0'+line%10)) + ")\n"; !strings.Contains(out, want) {
-				t.Errorf("where the conflict is: %q, not %q", out, want)
+			if want := fmt.Sprintf(" from %s:%d on.", applyMergeAt, line); !strings.Contains(errOut, want) {
+				t.Errorf("where the conflict is: %q, not %q", errOut, want)
 			}
 		}
 	}
@@ -178,17 +179,6 @@ func TestPullMergeStep(t *testing.T) {
 	must(t, os.Remove(decided))
 	put(t, gitDir, "ai-dlc-pull/pull-writes", "junk\n")
 	refuses("a damaged record", 2, "REFUSED merge records rc=2\n", from, theirs, applyMergeAt)
-}
-
-func TestPullAskPlaces(t *testing.T) {
-	for path, want := range map[string]string{"skills/a/b.md": "skills/a/b.md .claude/skills/a/b.md", "core/skills/a/b.md": "core/skills/a/b.md .claude/skills/a/b.md", "x": "x"} {
-		if got := strings.Join(pullAskPlaces(path), " "); got != want {
-			t.Errorf("%s: %q", path, got)
-		}
-	}
-	if _, err := pullAskLine(ApplyAsk{Family: "none"}, "x"); err == nil {
-		t.Error("a family that is none")
-	}
 }
 
 func TestPullDecisionsAdd(t *testing.T) {

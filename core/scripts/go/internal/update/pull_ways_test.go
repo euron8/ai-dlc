@@ -390,30 +390,36 @@ func TestPullWaysAreFollowed(t *testing.T) {
 			pulls(k, []string{k.th, k.drops}, PullApplyVerb, PullFinishVerb)
 		})
 	}
-	// An apply that a question stopped wrote nothing: its records are there, and the update is not.
-	stopped := func(t *testing.T) (*newerKit, string) {
-		k := newNewerKit(t)
+	// An apply that a HARD row stopped wrote nothing: its records are there, and the update is not. settle does what the row asks.
+	stopped := func(t *testing.T) (k *newerKit, settle func()) {
+		const plain = ".claude/skills/ai-dlc/steps/plain.md"
+		k = newNewerKit(t)
 		k.at(k.now, k.th)
 		k.github()
-		put(t, k.w.Root, pullScripts+"one.sh", "mine\n")
+		put(t, k.w.Root, plain, "mine\n")
 		k.commit()
-		_, ask, _ := strings.Cut(k.types("it asks", []string{PullApplyVerb, k.th, k.drops}, 1), "ASK delete-consumer-modified ")
+		if said := k.types("it stops", []string{PullApplyVerb, k.th, k.drops}, 1); !strings.Contains(said, "PENDING apply hard\n") {
+			t.Fatal(said)
+		}
 		git(t, k.w, k.w.Root, "checkout", "-q", "-b", pullBranchPrefix+"x")
-		return k, pullTestDigest.FindString(ask)
+		return k, func() {
+			git(t, k.w, k.w.Root, "checkout", "-q", "HEAD~1", "--", plain)
+			git(t, k.w, k.w.Root, "commit", "-q", "-m", "settled", "--", plain)
+		}
 	}
 	t.Run("deliver, no apply", func(t *testing.T) {
 		basetest.Beside(t)
-		k, digest := stopped(t)
+		k, settle := stopped(t)
 		pair := []string{k.th, k.drops}
 		c := k.printed("refused", k.types("refused", append([]string{PullDeliverVerb}, pair...), 1), []string{"pull apply", k.th, k.drops})
-		k.answer(digest, "Keep it")
+		settle()
 		k.types("the apply", c[0], 0)
 		pulls(k, pair, PullFinishVerb, PullDeliverVerb)
 	})
 	for _, staged := range []bool{false, true} { // a finish of an earlier engine named the release without its apply
 		t.Run(fmt.Sprintf("deliver, no apply, and the stamp names the release, staged %v", staged), func(t *testing.T) {
 			basetest.Beside(t)
-			k, digest := stopped(t)
+			k, settle := stopped(t)
 			pair := []string{k.th, k.drops}
 			put(t, k.w.Root, StampRel, strings.Replace(k.read(filepath.Join(k.w.Root, StampRel)), k.th, k.drops, 1))
 			if staged {
@@ -426,7 +432,7 @@ func TestPullWaysAreFollowed(t *testing.T) {
 				may = append(may, "index:"+StampRel)
 			}
 			k.line("refused", text, lineOf(t, text, "git checkout HEAD -- "), may...)
-			k.answer(digest, "Keep it")
+			settle()
 			k.types("the apply", c[0], 0)
 			pulls(k, pair, PullFinishVerb, PullDeliverVerb)
 		})

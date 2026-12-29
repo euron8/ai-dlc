@@ -11,7 +11,7 @@ import (
 func TestPullNames(t *testing.T) {
 	n := pullNames([]string{"always"}, []ApplyRow{
 		{Kind: "NOTE", Code: "reconcile-log-name", Subject: "the log"}, {Kind: "NOTE", Code: "other", Subject: "only told"},
-		{Kind: "RESOLVED", Subject: "resolved"}, {Kind: "DECISION", Subject: "scripts/a.sh"}, {Kind: "WORKLIST", Subject: "always"}, {Kind: "WORKLIST", Subject: "-"},
+		{Kind: "RESOLVED", Subject: "resolved"}, {Kind: "DECISION", Subject: "scripts/a.sh"}, {Kind: "WORKLIST", Subject: "core/scripts/b.sh"}, {Kind: "WORKLIST", Code: applyKeptCode, Subject: "core/scripts/old.sh"}, {Kind: "WORKLIST", Subject: "always"}, {Kind: "WORKLIST", Subject: "-"},
 	}, []string{"asked", ""})
 	var strong, keep []string
 	for p := range n.Keep {
@@ -22,7 +22,7 @@ func TestPullNames(t *testing.T) {
 	}
 	slices.Sort(keep)
 	slices.Sort(strong)
-	if want := []string{"always", "asked", "resolved", "scripts/a.sh", pullScripts + "a.sh", "the log"}; !reflect.DeepEqual(keep, want) {
+	if want := []string{"always", "asked", "core/scripts/b.sh", "resolved", "scripts/a.sh", pullScripts + "a.sh", pullScripts + "b.sh", "the log"}; !reflect.DeepEqual(keep, want) {
 		t.Errorf("kept %q", keep)
 	}
 	if want := []string{"always", "the log"}; !reflect.DeepEqual(strong, want) {

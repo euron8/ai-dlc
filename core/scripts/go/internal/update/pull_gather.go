@@ -2,6 +2,8 @@ package update
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/record"
@@ -52,17 +54,38 @@ func pullGather(w base.World, p Proj, gitDir string, snap pullSnapshot, pair pul
 	if err != nil {
 		return fail(KeyDecisionsRel, err)
 	}
-	named, err := pullDecisionPaths(text)
-	if err != nil {
+	if _, err := pullDecisionPaths(text); err != nil {
 		return fail(KeyDecisionsRel, err)
 	}
-	named = append(named, more...)
+	named := slices.Clone(more)
+	for _, l := range strings.Split(string(text), "\n") {
+		d, ok := ApplyDecisionParse(l)
+		if !ok || l == ApplyDecisionHead {
+			continue
+		}
+		if d.Verdict == applyKeptWord {
+			if stands, err := pullStands(p, applyUnshown(d.Path)); err != nil {
+				return pullGathered{}, err
+			} else if stands {
+				continue
+			}
+		}
+		named = append(named, applyUnshown(d.Path))
+	}
 	asks, err := KeyLedgerRead(p)
 	if err != nil {
 		return fail("the questions of this pull", err)
 	}
 	for _, a := range asks {
-		named = append(named, a.Path)
+		if a.Family == applyDropFamily || a.Family == applyUnknownFamily {
+			at := ApplyAsk{Family: a.Family, Path: applyUnshown(a.Path)}.place()
+			if stands, err := pullStands(p, at); err != nil {
+				return pullGathered{}, err
+			} else if stands {
+				continue
+			}
+		}
+		named = append(named, applyUnshown(a.Path))
 	}
 	g.Named = pullNames(always, pullRowsOf(lines), named)
 	side, err := pullOverridesRead(w, gitDir, snap)
@@ -121,4 +144,11 @@ func (g pullGathered) own(snap pullSnapshot, named []pullWrite) pullOwnIn {
 		in.Named[r.Path] = true
 	}
 	return in
+}
+
+// pullStands says whether a file that the release gives up is still there. The update wrote nothing in it, so none of it is the
+// update's to commit; once it is gone, that it went is.
+func pullStands(p Proj, at string) (bool, error) {
+	_, there, err := p.Lstat(at)
+	return there, err
 }

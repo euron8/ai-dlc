@@ -133,6 +133,16 @@ func TestDeliverWithoutRecords(t *testing.T) {
 		k := lost(t)
 		before(k, plain, "mine\n")
 		put(t, k.w.Root, plain, "<<<<<<< ours\nmine\n=======\nplain 2\n>>>>>>> theirs\n")
+		if text := refused(k, "deliver-not-whole"); !strings.Contains(text, "NOTE deliver-not-whole "+plain+" line(s) 1 5 hold the marks") {
+			t.Error(text)
+		}
+	})
+	t.Run("a finished update with such lines of the project's own in a file", func(t *testing.T) {
+		basetest.Beside(t)
+		k := lost(t)
+		const own = "<<<<<<< ours\nmine\n=======\nplain 2\n>>>>>>> theirs\n"
+		before(k, plain, own)
+		put(t, k.w.Root, plain, own+"more\n")
 		k.holds = "<<<<<<< ours"
 		delivered(k, append([]string{PullDeliverVerb}, k.pair...))
 		if !strings.Contains(k.said, "NOTE deliver-unmerged "+plain+" ") || !strings.Contains(k.said, "marks of a merge") {
@@ -161,7 +171,7 @@ func TestDeliverWithoutRecords(t *testing.T) {
 			k.pair[1] = k.drops
 			put(t, k.w.Root, pullScripts+"one.sh", "mine\n")
 			k.commit()
-			digest := k.asked(k.pair, "scripts/one.sh", "ASK delete-consumer-modified ", nil)
+			digest := k.asked(k.pair, pullScripts+"one.sh", applyDropFamily, nil)
 			k.answer(digest, word+" it")
 			if word == "Delete" {
 				must(t, os.Remove(k.one))
@@ -394,7 +404,7 @@ func TestDeliverWithoutRecords(t *testing.T) {
 	}
 }
 
-// The report holds the questions, and no commit holds it before the delivery: with it gone, a file that the operator answered is to go is not
+// The report holds what an answer is about, and no commit holds it before the delivery: with it gone, a file that the operator answered is to go is not
 // passed over in silence.
 func TestFinishWithoutAReportIsFollowed(t *testing.T) {
 	for _, earlier := range []bool{false, true} { // true: the last delivery's report is what the commit holds
@@ -408,7 +418,7 @@ func TestFinishWithoutAReportIsFollowed(t *testing.T) {
 			}
 			k.github()
 			one, pair := pullScripts+"one.sh", []string{k.b, k.drops}
-			k.asked(pair, one, "ASK delete-consumer-modified ", nil)
+			k.asked(pair, one, applyDropFamily, nil)
 			git(t, k.w, k.w.Root, "clean", "-qfd", "--", "_bmad-output")
 			if earlier {
 				git(t, k.w, k.w.Root, "checkout", "HEAD", "--", "_bmad-output")
@@ -419,31 +429,25 @@ func TestFinishWithoutAReportIsFollowed(t *testing.T) {
 				t.Fatal(text)
 			}
 			c := k.printed("no report", text, apply, finish)
-			text = k.types("asked again", c[0], 1)
-			_, rest, _ := strings.Cut(text, "ASK delete-consumer-modified ")
-			k.answer(pullTestDigest.FindString(rest), "Delete it")
 			k.types("the apply", c[0], 0)
+			k.answer(k.digestOf(one), "Delete it")
 			if text = k.rows(k.types("the file stands", c[1], 1)); !strings.Contains(text, "finish-deletion-owed\t"+one+"\t") {
 				t.Error(text)
 			}
-			// A finish of an earlier program passed it over: its deliver is refused, with the records and without them.
+			// The file comes back after the finish: the delivery is refused while the records tell that it went.
 			was := k.read(k.one)
 			must(t, os.Remove(k.one))
 			k.types("the finish", c[1], 0)
 			put(t, k.w.Root, one, was)
 			git(t, k.w, k.w.Root, "clean", "-qfd", "--", "_bmad-output")
-			for _, name := range []string{"with records", "without"} {
-				if name == "without" {
-					must(t, os.RemoveAll(filepath.Join(k.gitDir, "ai-dlc-pull")))
-				}
-				if text = k.types(name, deliver, 1); !strings.Contains(text, "REFUSED deliver-not-whole ") || !strings.Contains(text, "NOTE deliver-not-whole "+one+" the release takes this file away") {
-					t.Errorf("%s: %s", name, text)
-				}
+			if text = k.types("with records", deliver, 1); !strings.Contains(text, "NOTE pull-writes-moved "+one+" ") {
+				t.Error(text)
 			}
-			k.line("without", text, lineOf(t, text, "rm -- "), one)
-			k.types("the delivery", deliver, 0)
-			if git(t, k.w, k.w.Root, "ls-tree", "HEAD", "--", one) != "" {
-				t.Error("the file is in the commit")
+			// With the answer and the records gone nothing says that it goes: it stays, as the project's own.
+			must(t, os.RemoveAll(filepath.Join(k.gitDir, "ai-dlc-pull")))
+			k.types("without", deliver, 0)
+			if k.committed(one)+"\n" != was {
+				t.Error("the project's file is not in the commit")
 			}
 		})
 	}
@@ -605,7 +609,12 @@ func TestCaseRenameOfAnEditedFile(t *testing.T) {
 		t.Skip("this volume finds a file by its stored spelling alone")
 	}
 	pair := []string{k.b, k.th}
-	k.asked(pair, pullScripts+"Up.sh", "ASK delete-consumer-modified ", nil)
+	put(t, k.w.Root, pullScripts+"Up.sh", "mine\n")
+	k.commit()
+	if said := k.types("the apply", append([]string{PullApplyVerb}, pair...), 0); strings.Contains(said, " kept\n") {
+		t.Error("the release's own file is said to be kept:", said)
+	}
+	k.answer(k.digestOf(pullScripts+"Up.sh"), "Delete it")
 	if text := k.rows(k.types("the finish", append([]string{PullFinishVerb}, pair...), 1)); strings.Contains(text, "`rm ") || !strings.Contains(text, pullScripts+"up.sh") {
 		t.Error(text)
 	}

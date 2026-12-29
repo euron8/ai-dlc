@@ -21,6 +21,13 @@ type ApplyRow struct {
 	Advisory                    bool // never holds the stamp; not in the printed line
 }
 
+// The two rows of a file to be classified; the second is of one that the release gives up and that stays. The subject is the file's
+// name in core. A kept one may stand where an earlier layout had it, and the place its name has today is then another file.
+const (
+	applyMergeCode = "semantic-merge"
+	applyKeptCode  = "kept-copy"
+)
+
 // ApplyRowLine is the row as printed, less the line end: the fields with a tab between them, the detail left
 // out when empty. A row that ApplyRowParse would not read back is an error.
 func ApplyRowLine(r ApplyRow) (string, error) {

@@ -13,17 +13,15 @@ import (
 	"ai-dlc/internal/base"
 )
 
-// KeyFamily is one kind of pull decision that the operator is asked about. Source says what Match is read
-// against: "bucket", a row of the report's region; "readopt-merge", the outcome of an override's merge;
-// "classify-block", a field of a classify block. The two that ask
-// to keep or delete a file name the labels Keep and Delete: a timed decision is read by its first word, and for
-// delete-consumer-modified the operator's own answer is too.
-type KeyFamily struct{ Name, Source, Match, Question string }
+// KeyFamily is one kind of row for which the update has a recommended option, which it takes and records. Source says what Match is
+// read against: "bucket", a row of the report's region; "readopt-merge", the outcome of an override's merge; "classify-block", a
+// field of a classify block.
+type KeyFamily struct{ Name, Source, Match string }
 
-// KeyAsk is one row of the report's region that asks. Digest is what an answer quotes.
+// KeyAsk is one row of the report's region that is of a family.
 type KeyAsk struct{ Family, Path, Digest, Row string }
 
-// KeyLedgerRow is one line of the pull's ledger of asks.
+// KeyLedgerRow is one line of the pull's ledger of such rows.
 type KeyLedgerRow struct{ Family, Path, Digest, State, Theirs string }
 
 // Where a pull keeps its records in the project.
@@ -34,17 +32,18 @@ const (
 )
 
 const (
-	keyBucket       = "bucket"
-	keyConflictHunk = "conflict-hunk"
-	keyMarkers      = "markers"
+	keyBucket           = "bucket"
+	keyConflictHunk     = "conflict-hunk"
+	keyClassifyConflict = "classify-conflict"
+	keyBlend            = "blend"
 )
 
 var keyFamilies = []KeyFamily{
-	{keyConflictHunk, "readopt-merge", "CONFLICT", "readopt-override.sh --merge left a conflict hunk in this override: how should the hunk be resolved?"},
-	{"classify-conflict", "classify-block", "bucket: conflict", "Upstream and this consumer changed the same rule incompatibly: which side, or what combination, should the file carry?"},
-	{"blend", "classify-block", "confirmation_kind: blend", "This block needs a 3-way blend (part theirs, part ours): confirm the blend?"},
-	{"delete-consumer-modified", keyBucket, "^(UPSTREAM-DELETED|ORPHANED-RELOCATED)[+]consumer-modified", "Upstream removed or relocated this file and the consumer modified it: delete it (label: Delete), or keep it (label: Keep, the default; it may become an extension)?"},
-	{"orphaned-unknown", keyBucket, "^ORPHANED-UNKNOWN", "This file sits at a relocated path and upstream never shipped it: keep it (label: Keep, the default) or delete it (label: Delete)?"},
+	{keyConflictHunk, "readopt-merge", "CONFLICT"},
+	{keyClassifyConflict, "classify-block", "bucket: conflict"},
+	{keyBlend, "classify-block", "confirmation_kind: blend"},
+	{applyDropFamily, keyBucket, "^(UPSTREAM-DELETED|ORPHANED-RELOCATED)[+]consumer-modified"},
+	{applyUnknownFamily, keyBucket, "^ORPHANED-UNKNOWN"},
 }
 
 // KeyFamilies is every family, in the order they are tried.

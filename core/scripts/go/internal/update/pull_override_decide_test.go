@@ -139,7 +139,7 @@ func TestPullAskedNotes(t *testing.T) {
 	got := pullAskedNotes([]KeyLedgerRow{ask("conflict-hunk", "a b", "t"), ask("other", "a b", "t"), ask("conflict-hunk", "old", ""), ask("conflict-hunk", "noted", "t"),
 		ask("conflict-hunk", "committed", "t"), ask("delete-consumer-modified", "scripts/x.sh", "t"), ask("conflict-hunk", "scripts/y.sh", "t")},
 		pullSet([]string{"a b", "old", "noted", pullScripts + "x.sh", pullScripts + "y.sh"}), pullSet([]string{"noted"}))
-	tail := " was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict you answered included; review it (`git --literal-pathspecs diff -- "
+	tail := " was already dirty at this pull's first apply, so its uncommitted content is not in this commit, the resolution of a conflict included; review it (`git --literal-pathspecs diff -- "
 	want := []string{"NOTE deliver-asked-uncommitted a b" + tail + "'a b'`) and commit what belongs in the update",
 		"NOTE deliver-asked-uncommitted " + pullScripts + "x.sh" + tail + pullScripts + "x.sh`) and commit what belongs in the update"}
 	if !reflect.DeepEqual(got, want) {
