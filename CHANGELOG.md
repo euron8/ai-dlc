@@ -19,6 +19,18 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1523.0] - 2026-12-29
+
+### The release steps ask git again right before they act on the answer (BL-1585)
+
+- For work on ai-dlc itself; nothing changes in a project. Six steps of `core/scripts/go/ai-dlc-release` decided from an answer that another step or program could have changed in the meantime.
+- `release window open` looks at the main checkout, and reads what to go back to, only once no other step can take the window. Before, two openings and a close that overlapped could leave the main checkout on the other release's commit.
+- `release window close` moves the main checkout only for the window it was started for, and only while no other can open. With `--abandon` it looks for a running push after its fetch, not before it.
+- `release landed` moves the main checkout only while no window can open.
+- `release restack` leaves the release as it was when another step is using the window's record, so the same command can be run again. Before, the record could keep naming the old stamp until that window was closed by hand.
+- `release merge` asks origin again after it has opened the pull request. When the branch or main has moved, it refuses, names the pull request, and does not merge. A main that moves between that last look and GitHub's own merge is still not seen before the merge; `release landed` reports it afterwards.
+- `release stamp` refuses a release that is not one commit on its base. Before, a `verify:` line that made a commit gave a stamp of two commits.
+
 ## [0.1522.0] - 2026-12-29
 
 ### An update asks git less often, and tests have rules for sharing repositories (BL-1585)

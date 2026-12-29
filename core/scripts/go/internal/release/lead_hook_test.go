@@ -301,9 +301,10 @@ func TestLeadWindowMeetsAMove(t *testing.T) {
 	}{{true, "W1"}, {false, "W2"}} {
 		l := newLeadLab(t)
 		stamp := l.want(LeadStamp, 0, "", "--version", "1.6.0", "--branch", "r", l.member("First", "one text", "more", nil)).Values["stamp"]
+		// The other one takes the window at the last moment it can: after the first look at the record, before the lock.
 		run, met := l.w.Run, false
 		l.w.Run = func(cmd base.Cmd) base.Out {
-			if !met && cmd.Dir == l.w.Root && strings.Contains(strings.Join(cmd.Argv, " "), " status ") {
+			if !met && cmd.Dir == l.home+"/r/tree" && strings.Contains(strings.Join(cmd.Argv, " "), " status ") {
 				met = true
 				if c.held {
 					put(t, base.World{Root: l.home}, leadWindowFile, leadWindow{"r", stamp, l.base, "2030-01-02 03:04:05 UTC", "other"}.text())
@@ -314,7 +315,7 @@ func TestLeadWindowMeetsAMove(t *testing.T) {
 		}
 		l.want(LeadWindowOpen, 1, c.want, "--confirmed", "s")
 		if !met {
-			t.Error("the checkout was not looked at")
+			t.Error("the release's worktree was not looked at")
 		}
 	}
 }

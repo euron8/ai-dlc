@@ -206,16 +206,25 @@ func LeadMerge(w base.World, args []string) base.Result {
 	})
 }
 
-func (d *leadDesk) squash(r *leadRelease, p leadPull) (leadPull, error) {
+// mayMerge refuses a merge of a push that is not verified, or onto a main that is not the stamp's base. also is the
+// end of what it says.
+func (d *leadDesk) mayMerge(r *leadRelease, also string) error {
 	origin, bad, err := d.pushed(r)
 	if err != nil {
-		return p, err
+		return err
 	}
 	if bad != nil {
-		return p, leadRefuse("M1", "the push is not verified ("+bad.Row+"): "+bad.What, bad.Read, LeadVerifyPushVerb+" --release "+r.Branch)
+		return leadRefuse("M1", "the push is not verified ("+bad.Row+"): "+bad.What+also, bad.Read, LeadVerifyPushVerb+" --release "+r.Branch)
 	}
 	if origin.Main != r.Base {
-		return p, leadRefuse("M1", "origin/main is not the stamp's base", "origin/main "+origin.Main+", base "+r.Base, leadRestackFix(r))
+		return leadRefuse("M1", "origin/main is not the stamp's base"+also, "origin/main "+origin.Main+", base "+r.Base, leadRestackFix(r))
+	}
+	return nil
+}
+
+func (d *leadDesk) squash(r *leadRelease, p leadPull) (leadPull, error) {
+	if err := d.mayMerge(r, ""); err != nil {
+		return p, err
 	}
 	subject, err := d.first(r.Dir + "/subject")
 	if err != nil {
@@ -236,6 +245,15 @@ func (d *leadDesk) squash(r *leadRelease, p leadPull) (leadPull, error) {
 		}
 		if p.Number == "" {
 			return p, fmt.Errorf("gh lists no pull request of %s after opening one; run merge again", r.Branch)
+		}
+		if p.Merged {
+			d.note("pull request #" + p.Number + " is merged already")
+			return p, nil
+		}
+		// Asked again: origin may have moved while the request was opened. What moves after this look is not seen here;
+		// the landing judges the tree that came of it.
+		if err := d.mayMerge(r, "; pull request #"+p.Number+" was opened and is not merged"); err != nil {
+			return p, err
 		}
 	}
 	if _, err := d.gh("pr", "merge", p.Number, "--squash", "--subject", subject+" (#"+p.Number+")", "--body-file", body); err != nil {
@@ -259,7 +277,7 @@ func (d *leadDesk) squash(r *leadRelease, p leadPull) (leadPull, error) {
 //
 // Exit 0: Values "commit", "pull", "record", "moved". Exit 1, Values "outcome": D1 no merged pull request
 // holds the stamp, or what landed is not the pushed tree; D2 the main checkout may not move; D3 a written
-// file does not hold the values. Exit 2: it could not run.
+// file does not hold the values; W1 another step is at the window's record. Exit 2: it could not run.
 func LeadLanded(w base.World, args []string) base.Result {
 	return leadStep(w, LeadLandedVerb, func(d *leadDesk) (map[string]string, error) {
 		want, rest, err := leadWords(args)
@@ -436,35 +454,45 @@ func (d *leadDesk) landing(r *leadRelease, p leadPull, next int) (l leadLanding,
 // settle moves the main checkout to origin's main, lets go of the window when this release holds it, and
 // removes the release's worktree. It answers where the main checkout stands, "" when it was not moved.
 func (d *leadDesk) settle(r *leadRelease, main string, detach bool) (string, error) {
-	win, err := d.window()
-	if err != nil {
-		return "", err
-	}
-	mine := win != nil && win.Stamp == r.Stamp
 	at := ""
 	if detach {
-		if win != nil && !mine {
-			return "", leadRefuse("D2", win.Branch+" holds the window, so the main checkout stays where it is", d.windowPath(), "close that window, or give --no-detach")
-		}
-		if why, err := d.Main.unclean(); err != nil {
-			return "", err
-		} else if why != "" {
-			return "", leadRefuse("D2", "the main checkout is not clean", why, "clean it, or give --no-detach")
-		}
-		if _, err := d.Main.want("checkout", "-q", "--detach", main); err != nil {
-			return "", fmt.Errorf("the main checkout cannot be detached at %s: %v", main, err)
-		}
-		at = main
-		d.say("main checkout detached at %s", main)
-		if mine {
-			if err := d.letGo(r.Stamp); err != nil {
-				return "", err
+		// Under the lock, so that no window opens between the look at its record and the move.
+		if err := d.underWindowLock(func() error {
+			win, err := d.window()
+			if err != nil {
+				return err
+			}
+			if win != nil && win.Stamp != r.Stamp {
+				return leadRefuse("D2", win.Branch+" holds the window, so the main checkout stays where it is", d.windowPath(), "close that window, or give --no-detach")
+			}
+			if why, err := d.Main.unclean(); err != nil {
+				return err
+			} else if why != "" {
+				return leadRefuse("D2", "the main checkout is not clean", why, "clean it, or give --no-detach")
+			}
+			if _, err := d.Main.want("checkout", "-q", "--detach", main); err != nil {
+				return fmt.Errorf("the main checkout cannot be detached at %s: %v", main, err)
+			}
+			d.say("main checkout detached at %s", main)
+			if win == nil {
+				return nil
+			}
+			if err := d.remove(d.Home, leadWindowFile); err != nil {
+				return err
 			}
 			d.say("window closed")
+			return nil
+		}); err != nil {
+			return "", err
 		}
+		at = main
 	} else {
+		win, err := d.window()
+		if err != nil {
+			return "", err
+		}
 		d.note("the main checkout was not moved")
-		if mine {
+		if win != nil && win.Stamp == r.Stamp {
 			d.note("the window is still held by this release")
 		}
 	}
