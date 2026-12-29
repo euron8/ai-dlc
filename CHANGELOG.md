@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1526.0] - 2026-12-29
+
+### A restack or a void beside a window no longer leaves a wrong record (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- `release restack` that stamps the members again keeps the old release when a window was opened for it meanwhile, and names the two commands that end it. Before, it removed the old release and left its window held.
+- `release window open` stops when a restack or a void changed the release after it was looked at. Before, it could record a stamp or a branch that the release no longer had, and `release landed` refused until that window was closed.
+- `release void` looks at the release and at the window under the lock that an opening takes, before it removes anything. When origin cannot be asked, it removes nothing.
+
 ## [0.1525.0] - 2026-12-29
 
 ### Programs ask git again where its answer can have changed (BL-1585)

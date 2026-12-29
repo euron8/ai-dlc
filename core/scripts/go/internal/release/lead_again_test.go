@@ -263,3 +263,123 @@ func TestLeadRestackBesideTheWindow(t *testing.T) {
 		t.Errorf("the window is closed meanwhile: %d moment(s), exit %d %v, window %q\n%s", came, r.Exit, r.Values, l.state(leadWindowFile), l.c.Stdout())
 	}
 }
+
+// A restack that stamps the members again leaves the old release whole when it may not make it void, and names the
+// commands that end it: a second restack to that name is refused, for the name holds the new stamp by then.
+func TestLeadRestackKeepsAHeldRelease(t *testing.T) {
+	t.Parallel()
+	l := newLeadLab(t)
+	l.plainStamp("a")
+	main := l.base
+	stamping := leadAsks(l.w.Root, "worktree add") // after the look at the window that restack begins with
+	restack := func(from, to string, w base.World, moments ...leadMoment) (r base.Result, came int, said string) {
+		main = l.commit(main, "a file of its own\n", map[string]string{"for-" + to: "x\n"})
+		l.moveMain(main)
+		before := len(l.c.Stderr())
+		r, came = l.between(func(x base.World, args []string) base.Result { x.Lock = w.Lock; return LeadRestack(x, args) }, []string{"--release", from, "--branch", to}, moments...)
+		return r, came, l.c.Stderr()[before:]
+	}
+	stands := func(from, to string) bool {
+		return l.state(from+"/branch") == from+"\n" && l.there(l.home+"/"+from+"/tree") && l.state(to+"/stamp") != "no file"
+	}
+
+	open := func(name string) { l.want(LeadWindowOpen, 0, "", "--release", name, "--confirmed", "s") }
+	late, opened := l.w, 0
+	late.Lock = func(s base.LockSpec) (func(), error) { // the last moment before the look that decides
+		if opened++; opened == 1 {
+			open("b")
+		}
+		return l.w.Lock(s)
+	}
+	for _, c := range []struct {
+		from, to string
+		w        base.World
+		moments  []leadMoment
+	}{
+		{"a", "b", l.w, []leadMoment{{stamping, func() { open("a") }}}},
+		{"b", "c", late, nil},
+	} {
+		stamp := l.state(c.from + "/stamp")
+		r, came, said := restack(c.from, c.to, c.w, c.moments...)
+		if came != len(c.moments) || r.Exit != 1 || r.Values["outcome"] != "R2" || !stands(c.from, c.to) || !strings.HasPrefix(l.state(leadWindowFile), "branch "+c.from+"\nstamp "+stamp) {
+			t.Fatalf("a window opened for %s meanwhile: %d moment(s), exit %d %v, window %q, both stand %v", c.from, came, r.Exit, r.Values, l.state(leadWindowFile), stands(c.from, c.to))
+		}
+		if !strings.Contains(said, LeadWindowCloseVerb+" --release "+c.from+", then "+LeadVoidVerb+" --release "+c.from) {
+			t.Errorf("the way on is not named:\n%s", said)
+		}
+		l.want(LeadWindowClose, 0, "", "--release", c.from)
+		l.want(LeadVoid, 0, "", "--release", c.from)
+	}
+
+	free := func() {}
+	r, came, said := restack("c", "d", l.w, leadMoment{stamping, func() {
+		var err error
+		if free, err = l.w.Lock(base.LockSpec{Dir: l.home + "/" + leadWindowFile + ".lock"}); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	free()
+	if came != 1 || r.Exit != 1 || r.Values["outcome"] != "W1" || !stands("c", "d") {
+		t.Errorf("the record is in use: %d moment(s), exit %d %v, both stand %v", came, r.Exit, r.Values, stands("c", "d"))
+	}
+	if !strings.Contains(said, LeadVoidVerb+" --release c") || strings.Contains(said, "run the same command again") {
+		t.Errorf("the way on is not named:\n%s", said)
+	}
+	l.want(LeadVoid, 0, "", "--release", "c")
+
+	plain := l.w.Run
+	l.w.Run = func(c base.Cmd) base.Out {
+		if strings.Contains(strings.Join(c.Argv, " "), "ls-remote") && l.state("e/stamp") != "no file" {
+			return base.Out{Exit: 128, Stderr: []byte("no route\n")}
+		}
+		return plain(c)
+	}
+	r, _, said = restack("d", "e", l.w)
+	l.w.Run = plain
+	if r.Exit != 2 || !stands("d", "e") || !strings.Contains(said, "no route") || !strings.Contains(said, LeadVoidVerb+" --release d") {
+		t.Errorf("origin is gone after the new stamp: exit %d %v, both stand %v\n%s", r.Exit, r.Values, stands("d", "e"), said)
+	}
+	l.want(LeadVoid, 0, "", "--release", "d")
+}
+
+// A step that works on a release a restack or a void changed meanwhile stops, and nothing is recorded or removed.
+func TestLeadStepsSeeAChangedRelease(t *testing.T) {
+	t.Parallel()
+	l := newLeadLab(t)
+	l.plainStamp("a")
+	same := l.commit(l.base, "the same tree\n", nil)
+	open := func(name string) []string { return []string{"--release", name, "--confirmed", "s"} }
+	restack := func(name string) func() { return func() { l.want(LeadRestack, 0, "", "--branch", name) } }
+	for _, c := range []struct{ name, from, to, main string }{
+		{"under a new name alone", "a", "b", l.base},
+		{"onto another main", "b", "c", same},
+	} {
+		l.moveMain(c.main)
+		r, came := l.between(LeadWindowOpen, open(c.from), leadMoment{leadAsks(l.home+"/a/tree", "status"), restack(c.to)})
+		if came != 1 || r.Exit != 2 || l.state(leadWindowFile) != "no file" || l.rev("HEAD") != l.base {
+			t.Errorf("restacked %s: %d moment(s), exit %d %v, HEAD %s, window %q", c.name, came, r.Exit, r.Values, l.rev("HEAD"), l.state(leadWindowFile))
+		}
+		LeadWindowClose(l.w, nil)
+	}
+
+	l.moveMain(l.commit(same, "the same tree again\n", nil))
+	r, came := l.between(LeadVoid, nil, leadMoment{leadAsks(l.w.Root, "ls-remote"), func() { LeadRestack(l.w, []string{"--branch", "d"}) }})
+	if came != 1 || r.Exit != 2 || l.state("a/branch") != "d\n" || !l.there(l.home+"/a/tree") {
+		t.Errorf("a void beside a restack: %d moment(s), exit %d %v, branch %q", came, r.Exit, r.Values, l.state("a/branch"))
+	}
+
+	// Made void after the last look at its worktree, right before the lock is taken.
+	w, voided := l.w, false
+	w.Lock = func(s base.LockSpec) (func(), error) {
+		if !voided {
+			voided = true
+			l.want(LeadVoid, 0, "")
+		}
+		return l.w.Lock(s)
+	}
+	before := len(l.c.Stderr())
+	r = LeadWindowOpen(w, open("d"))
+	if said := l.c.Stderr()[before:]; !voided || r.Exit != 2 || !strings.Contains(said, "another step changed") || l.state(leadWindowFile) != "no file" || l.rev("HEAD") != l.base {
+		t.Errorf("made void: exit %d %v, HEAD %s, window %q\n%s", r.Exit, r.Values, l.rev("HEAD"), l.state(leadWindowFile), said)
+	}
+}

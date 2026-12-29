@@ -467,6 +467,21 @@ func (d *leadDesk) underWindowLock(f func() error) error {
 	return f()
 }
 
+// changed stops a step whose release another step moved, renamed or made void since the step read it. It is asked under
+// the lock, which a restack and a void hold while they write.
+func (d *leadDesk) changed(r *leadRelease) error {
+	for _, f := range []struct{ name, was string }{{leadStampFile, r.Stamp}, {"branch", r.Branch}} {
+		if is, err := d.first(r.Dir + "/" + f.name); err != nil {
+			return err
+		} else if is == "" {
+			return fmt.Errorf("another step changed the release %s: its %s, %s, is gone; see %s", r.Branch, f.name, f.was, LeadStatusVerb)
+		} else if is != f.was {
+			return fmt.Errorf("another step changed the release %s: its %s was %s and is %s now; see %s", r.Branch, f.name, f.was, base.ShownName(is), LeadStatusVerb)
+		}
+	}
+	return nil
+}
+
 // leadWords takes the option that names a release, and its value, out of a step's words, wherever it stands.
 func leadWords(args []string) (want string, rest []string, err error) {
 	for i := 0; i < len(args); i++ {

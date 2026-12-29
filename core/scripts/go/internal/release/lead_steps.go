@@ -569,11 +569,11 @@ func (d *leadDesk) tell(r *leadRelease, p leadPull, ask leadLandedAsk, land lead
 // LeadVoid puts a stamp out of use: its worktree is removed and its directory keeps its files under a name
 // no step picks.
 //
-// Exit 0: Values "kept". Exit 1, Values "outcome" X1: the worktree is not clean; nothing is removed. Exit 2:
-// it could not run.
+// Exit 0: Values "kept". Exit 1, Values "outcome": X1 the worktree is not clean; W1 another step is at the
+// window's record. Nothing is removed then. Exit 2: it could not run, or another step changed the release meanwhile.
 func LeadVoid(w base.World, args []string) base.Result {
 	return leadChosen(w, LeadVoidVerb, args, func(d *leadDesk, r *leadRelease) (map[string]string, error) {
-		kept, err := d.void(r)
+		kept, err := d.void(r, false)
 		if err != nil {
 			return nil, err
 		}
@@ -581,51 +581,68 @@ func LeadVoid(w base.World, args []string) base.Result {
 	})
 }
 
-func (d *leadDesk) void(r *leadRelease) (string, error) {
+// void does it. again says that a restack asks, which has stamped the release under another name: it does not make a
+// release void that holds the window.
+func (d *leadDesk) void(r *leadRelease, again bool) (string, error) {
 	kept := r.Dir + leadVoidMark + leadShort(r.Stamp)
-	if ok, err := d.there(kept); err != nil {
-		return "", err
-	} else if ok {
-		return "", fmt.Errorf("%s is there already", kept)
-	}
-	there, err := d.there(r.Tree.Dir)
-	if err != nil {
-		return "", err
-	}
-	if there {
-		if ok, err := d.isWorktree(r.Tree.Dir); err != nil {
-			return "", err
-		} else if !ok {
-			return "", fmt.Errorf("%s is not a worktree of this repository; it is left as it is", r.Tree.Dir)
-		}
-		paths, err := r.Tree.changes()
-		if err != nil {
-			return "", err
-		}
-		if len(paths) > 0 {
-			return "", leadRefuse("X1", "the worktree of "+r.Branch+" is not clean (its paths are listed above); nothing is removed", fmt.Sprintf("%d path(s) in %s", len(paths), r.Tree.Dir),
-				"keep or remove them, then void again", paths...)
-		}
-		if _, err := d.Main.want("worktree", "remove", r.Tree.Dir); err != nil {
-			return "", fmt.Errorf("%s cannot be removed: %v", r.Tree.Dir, err)
-		}
-	}
 	origin, err := d.remote(r.Branch)
 	if err != nil {
 		return "", err
 	}
-	if origin.Branch != "" {
-		d.note(r.Branch + " is on origin at " + origin.Branch + "; a new push needs another name or that branch deleted")
-	}
-	win, err := d.window()
-	if err != nil {
+	// Under the lock, so that no window opens for the release between the look at the record and the new name of its
+	// directory. The looks come before the first removal.
+	if err := d.underWindowLock(func() error {
+		if err := d.changed(r); err != nil {
+			return err
+		}
+		win, err := d.window()
+		if err != nil {
+			return err
+		}
+		holds := win != nil && win.Stamp == r.Stamp
+		if holds && again {
+			return leadRefuse("R2", "a window was opened for "+r.Branch+" while its members were stamped again, so both stamps stand", "the main checkout stands at "+r.Stamp,
+				LeadWindowCloseVerb+" --release "+r.Branch+", then "+LeadVoidVerb+" --release "+r.Branch)
+		}
+		if ok, err := d.there(kept); err != nil {
+			return err
+		} else if ok {
+			return fmt.Errorf("%s is there already", kept)
+		}
+		there, err := d.there(r.Tree.Dir)
+		if err != nil {
+			return err
+		}
+		if there {
+			if ok, err := d.isWorktree(r.Tree.Dir); err != nil {
+				return err
+			} else if !ok {
+				return fmt.Errorf("%s is not a worktree of this repository; it is left as it is", r.Tree.Dir)
+			}
+			paths, err := r.Tree.changes()
+			if err != nil {
+				return err
+			}
+			if len(paths) > 0 {
+				return leadRefuse("X1", "the worktree of "+r.Branch+" is not clean (its paths are listed above); nothing is removed", fmt.Sprintf("%d path(s) in %s", len(paths), r.Tree.Dir),
+					"keep or remove them, then "+LeadVoidVerb+" --release "+r.Branch, paths...)
+			}
+			if _, err := d.Main.want("worktree", "remove", r.Tree.Dir); err != nil {
+				return fmt.Errorf("%s cannot be removed: %v", r.Tree.Dir, err)
+			}
+		}
+		if origin.Branch != "" {
+			d.note(r.Branch + " is on origin at " + origin.Branch + "; a new push needs another name or that branch deleted")
+		}
+		if holds {
+			d.note("this release holds the window: " + LeadWindowCloseVerb + " --abandon")
+		}
+		if err := d.W.FS.Rename(r.Dir, kept); err != nil {
+			return fmt.Errorf("%s cannot be marked void: %v", r.Dir, err)
+		}
+		return nil
+	}); err != nil {
 		return "", err
-	}
-	if win != nil && win.Stamp == r.Stamp {
-		d.note("this release holds the window: " + LeadWindowCloseVerb + " --abandon")
-	}
-	if err := d.W.FS.Rename(r.Dir, kept); err != nil {
-		return "", fmt.Errorf("%s cannot be marked void: %v", r.Dir, err)
 	}
 	d.say("void: %s %s; kept in %s", r.Branch, r.Stamp, kept)
 	return kept, nil

@@ -1,6 +1,7 @@
 package release
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -73,7 +74,7 @@ func (d *leadDesk) mayMove() error {
 //
 // Exit 0: open (Values "restore"). Exit 1, Values "outcome": W1 a window is held; W2 the main checkout is
 // not clean; W3 a push gate is live; W4 no session is named; W5 a push would still not run the stamp's hook.
-// Exit 2: it could not run.
+// Exit 2: it could not run, or another step changed the release meanwhile.
 func LeadWindowOpen(w base.World, args []string) base.Result {
 	return leadStep(w, LeadWindowOpenVerb, func(d *leadDesk) (map[string]string, error) {
 		want, rest, err := leadWords(args)
@@ -121,6 +122,9 @@ func LeadWindowOpen(w base.World, args []string) base.Result {
 			}
 			if now != nil {
 				return taken(now)
+			}
+			if err := d.changed(r); err != nil {
+				return err
 			}
 			// The main checkout is looked at only here. An opening records the window before it moves the checkout, and
 			// an opening that failed or a close takes the record away after its move, so what is seen here is no such
@@ -289,8 +293,9 @@ func LeadWindowStatus(w base.World, args []string) base.Result {
 //
 // Exit 0: Values "stamp", "moved" ("yes", or "no" for a new stamp). Exit 1, Values "outcome": R1 it cannot
 // be put there under these arguments; R2 the release holds the window and its tree changes; S12 the new
-// name holds a stamp; W1 another step is at the window's record, and the stamp is not moved; any row of a stamp.
-// Exit 2: it could not run.
+// name holds a stamp; W1 another step is at the window's record, and the stamp is not moved; X1 as for a void; any row
+// of a stamp. When the members are stamped again, R2, W1 and X1 can also come after the new stamp is recorded: the old
+// one stands beside it then, and the refusal names the void that ends it. Exit 2: it could not run.
 func LeadRestack(w base.World, args []string) base.Result {
 	return leadStep(w, LeadRestackVerb, func(d *leadDesk) (map[string]string, error) {
 		want, rest, err := leadWords(args)
@@ -507,7 +512,15 @@ func (d *leadDesk) stampAgain(r *leadRelease, branch, version, main string, held
 	if err != nil {
 		return nil, err
 	}
-	if _, err := d.void(r); err != nil {
+	if _, err := d.void(r, true); err != nil {
+		// The new name holds its stamp now, so the same restack would be refused (S12).
+		var no *leadRefusal
+		if !errors.As(err, &no) {
+			return nil, fmt.Errorf("%s is stamped, and %s could not be made void: %v; see %s, and when %s still stands, %s --release %s", branch, r.Branch, err, LeadStatusVerb, r.Branch, LeadVoidVerb, r.Branch)
+		}
+		if no.Row == "W1" {
+			no.Fix = branch + " is stamped and " + r.Branch + " still stands: " + LeadVoidVerb + " --release " + r.Branch
+		}
 		return nil, err
 	}
 	d.say("restacked: %s is stamped again as %s; push it with %s", r.Branch, branch, LeadPushVerb+" --release "+branch)
