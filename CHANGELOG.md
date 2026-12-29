@@ -19,6 +19,14 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1495.0] - 2026-12-28
+
+### Two update comparisons of one project no longer take each other's worktree away (BL-1549)
+
+- `ai-dlc-update differential derivation`, run at the same time in two containers on one checkout, could use the same path for its temporary worktree in both. The second then failed and took the first one's worktree off git's list, and the first could go on to say that the pull broke nothing when it had. Where the two also shared the directory for temporary files, one could delete the other's worktree itself. Each comparison's temporary directory, and the worktree in it, now has a random name of its own.
+- When no random name can be made, or the name is taken, the comparison refuses, with exit 2, before it makes a worktree. The other parts of the update's classification that need a temporary directory refuse in the same way.
+- Behaviour change: the notice on a worktree of another comparison no longer gives a command that removes it, because that comparison may still be running in another container. A worktree that a killed comparison left is therefore named without the line that cleared it. It stops nothing. Git drops such an entry in its own clean-up once its files are gone and it is about three months old, unless the entry is locked.
+
 ## [0.1494.0] - 2026-12-28
 
 ### Files that a stopped program leaves behind stay out of git (BL-1540, PARTIAL; BL-1544 filed)

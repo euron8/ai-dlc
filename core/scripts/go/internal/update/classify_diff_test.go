@@ -1,9 +1,12 @@
 package update
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -300,12 +303,16 @@ func TestClassifyDifferentialTrees(t *testing.T) {
 	must(t, os.Remove(owed))
 }
 
-// A signal while the derivations run: what this run made goes, what another left stays and is named by the next.
+// A signal while the derivations run: what this run made goes, what others left stays and is named by the next, with
+// no command that takes it away, whether its files are here or not.
 func TestClassifyDifferentialStopped(t *testing.T) {
 	basetest.Beside(t)
 	p := newClassifyPulled(t, nil)
 	theirs := filepath.Join(filepath.Dir(p.w.Root), "ai-dlc-classify.999999.1", "base")
 	git(t, p.w, p.w.Root, "worktree", "add", "-q", "--detach", theirs, p.first)
+	gone := filepath.Join(filepath.Dir(p.w.Root), "ai-dlc-classify.999998.1", "ai-dlc-classify.1f") // as in another container: git lists it, and its files are not here
+	git(t, p.w, p.w.Root, "worktree", "add", "-q", "--detach", gone, p.first)
+	must(t, os.Rename(filepath.Dir(gone), filepath.Dir(gone)+".away"))
 	w := p.w
 	var mu sync.Mutex
 	var exits []func(base.World)
@@ -326,13 +333,13 @@ func TestClassifyDifferentialStopped(t *testing.T) {
 		_, _ = ClassifyDifferential(w, r, ClassifyDiffOptions{Record: true})
 	}()
 	left := func() string { return git(t, p.w, p.w.Root, "worktree", "list", "--porcelain") }
-	if !stopped || strings.Count(left(), "worktree ") != 3 {
+	if !stopped || strings.Count(left(), "worktree ") != 4 {
 		t.Fatalf("the run was not stopped with its worktree there:\n%s", left())
 	}
 	for _, f := range slices.Backward(exits) {
 		f(p.w)
 	}
-	if got := left(); strings.Count(got, "worktree ") != 2 || !strings.Contains(got, theirs) {
+	if got := left(); strings.Count(got, "worktree ") != 3 || !strings.Contains(got, theirs) || !strings.Contains(got, gone) {
 		t.Errorf("left:\n%s", got)
 	}
 	if classifyOwedOf(t, p.w) != "absent" {
@@ -340,8 +347,14 @@ func TestClassifyDifferentialStopped(t *testing.T) {
 	}
 	rep, err := ClassifyDifferential(p.w, p.r, ClassifyDiffOptions{})
 	must(t, err)
-	if got := classifyNotes(rep, "worktree"); len(got) != 1 || !strings.HasSuffix(got[0], "ai-dlc-classify.999999.1/base") {
-		t.Errorf("the other run's worktree is not named: %q", got)
+	said := map[string]bool{} // whether the notice gives a command that takes it away
+	for _, n := range rep.Notes {
+		if n.Reason == "worktree" {
+			said[strings.TrimPrefix(n.Subject, filepath.Dir(p.w.Root)+"/")] = strings.Contains(n.Text, "worktree remove") || strings.Contains(n.Text, "`")
+		}
+	}
+	if want := map[string]bool{"ai-dlc-classify.999999.1/base": false, "ai-dlc-classify.999998.1/ai-dlc-classify.1f": false}; !maps.Equal(said, want) {
+		t.Errorf("the worktrees of other runs: %v, want %v", said, want)
 	}
 }
 
@@ -432,6 +445,176 @@ func TestClassifyInside(t *testing.T) {
 	} {
 		if got := c.inside(word); got != want {
 			t.Errorf("%s: %q, want %q", word, got, want)
+		}
+	}
+}
+
+// classifySame is one of two comparisons that run in processes of their own, as in two containers on one project.
+type classifySame struct {
+	Root, Dist, Base, Theirs, Tmp, Results string
+	Shared                                 bool // one directory for temporary files, else each sees its own at the one path
+	Drawn                                  bool // the system gives both the same random bytes
+	Second                                 bool
+}
+
+const classifySameEnv = "AI_DLC_TEST_CLASSIFY_SAME"
+
+// start runs the comparison in a new test process.
+func (s classifySame) start(t *testing.T) {
+	t.Helper()
+	text, err := json.Marshal(s)
+	must(t, err)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestClassifyDifferentialSamePath$", "-test.timeout=5m")
+	cmd.Env = append(basetest.CleanEnv(), classifySameEnv+"="+string(text))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the comparison's process: %v\n%s", err, out)
+	}
+}
+
+// run is the comparison. The first one stands at its new worktree while the second runs whole.
+func (s classifySame) run(t *testing.T) {
+	w, c := basetest.World(t, basetest.Installed())
+	w.Root, w.Cwd, w.Pid = s.Root, s.Root, 7
+	c.SetEnv("TMPDIR", s.Tmp)
+	real := base.OSRunEnv(s.Root, basetest.CleanEnv)
+	w.Run = func(k base.Cmd) base.Out {
+		if s.Drawn && k.Argv[0] == "head" {
+			return base.Out{Stdout: []byte("0123456789abcdef")}
+		}
+		out := real(k)
+		if i := slices.Index(k.Argv, "add"); s.Second || i < 1 || k.Argv[i-1] != "worktree" {
+			return out
+		}
+		list := func() string {
+			return string(real(base.Cmd{Dir: s.Root, Argv: []string{"git", "worktree", "list", "--porcelain"}}).Stdout)
+		}
+		at, before := k.Argv[len(k.Argv)-2], list()
+		if out.Exit != 0 || strings.Count(before, "worktree ") != 2 {
+			t.Fatalf("the first has no worktree: %+v\n%s", out, before)
+		}
+		if !s.Shared {
+			must(t, os.Rename(s.Tmp, s.Tmp+".first"))
+			must(t, os.Mkdir(s.Tmp, 0o700))
+		}
+		second := s
+		second.Second = true
+		second.start(t)
+		if !s.Shared {
+			must(t, os.Remove(s.Tmp)) // the second left nothing in it
+			must(t, os.Rename(s.Tmp+".first", s.Tmp))
+		}
+		if after := list(); after != before {
+			t.Errorf("git listed\n%s\nand after the second comparison\n%s", before, after)
+		}
+		if text, err := os.ReadFile(filepath.Join(at, classifyRulePath)); err != nil || !strings.HasPrefix(string(text), "one\n") {
+			t.Errorf("the first one's worktree after the second comparison: %q %v", text, err)
+		}
+		return out
+	}
+	res, out, said := classifyCall(t, w, c, ClassifyDiffVerb, "--dist", s.Dist, "--base", s.Base, "--theirs", s.Theirs)
+	name := map[bool]string{true: "second", false: "first"}[s.Second]
+	put(t, s.Results, name, fmt.Sprintf("exit %d\n%s%s", res.Exit, out, said))
+	if t.Failed() {
+		t.Logf("%s:\nexit %d\n%s%s", name, res.Exit, out, said)
+	}
+}
+
+// Two comparisons of one project by processes of one number, as in two containers: both see what git keeps in the project. Whatever
+// becomes of the second, the first one's worktree stays git's, with its files, and its report is the right one: the pull broke a
+// derivation that git answers.
+func TestClassifyDifferentialSamePath(t *testing.T) {
+	if text := os.Getenv(classifySameEnv); text != "" {
+		var s classifySame
+		must(t, json.Unmarshal([]byte(text), &s))
+		s.run(t)
+		return
+	}
+	for _, c := range []struct {
+		name          string
+		shared, drawn bool
+		second        string // how the second's answer begins, and what stands in it
+		says          string
+	}{
+		{"each with its own directory for temporary files", false, false, "exit 1\n", ClassifyDerivedFailing + "\t" + classifyOut + "git.md:2"},
+		{"with one directory for temporary files", true, false, "exit 1\n", ClassifyDerivedFailing + "\t" + classifyOut + "git.md:2"},
+		{"each with its own, and the same random bytes", false, true, "exit 2\n", "a worktree of "},
+		{"with one, and the same random bytes", true, true, "exit 2\n", "could not be made"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			basetest.Beside(t)
+			p := newClassifyPulled(t, classifyFiles{classifyOut + "git.md": classifyFence("git grep -c alpha -- "+classifyRulePath, classifyRulePath+":2\n")})
+			s := classifySame{Root: p.w.Root, Dist: p.r.Dist.Dir(), Base: p.r.Base, Theirs: p.r.Theirs, Tmp: filepath.Join(t.TempDir(), "tmp"), Results: t.TempDir(), Shared: c.shared, Drawn: c.drawn}
+			must(t, os.Mkdir(s.Tmp, 0o700))
+			s.start(t)
+			first, err := os.ReadFile(filepath.Join(s.Results, "first"))
+			must(t, err)
+			second, err := os.ReadFile(filepath.Join(s.Results, "second"))
+			must(t, err)
+			for _, want := range []string{"exit 1\n", ClassifyDerivedFailing + "\t" + classifyOut + "git.md:2", ClassifyDerivedShifted + "\t" + classifyOut + "a.md:6"} {
+				if !strings.Contains(string(first), want) {
+					t.Errorf("the first does not say %q:\n%s", want, first)
+				}
+			}
+			if !strings.HasPrefix(string(second), c.second) || !strings.Contains(string(second), c.says) {
+				t.Errorf("the second does not say %q and %q:\n%s", c.second, c.says, second)
+			}
+			if left, err := os.ReadDir(s.Tmp); err != nil || len(left) != 0 {
+				t.Errorf("left in the directory for temporary files: %v %v", left, err)
+			}
+			if left := git(t, p.w, p.w.Root, "worktree", "list", "--porcelain"); strings.Count(left, "worktree ") != 1 {
+				t.Errorf("git still lists a worktree:\n%s", left)
+			}
+		})
+	}
+}
+
+// Git that could not make the worktree has taken away what it made of it, so nothing is asked to be removed: a name in its list would
+// be another run's. Git that was killed has not, and a hook that failed leaves the worktree whole, so there it is asked.
+func TestClassifyDifferentialAddFails(t *testing.T) {
+	basetest.Beside(t)
+	p := newClassifyPulled(t, classifyFiles{".gitattributes": "data/* filter=x\n"})
+	tmp := t.TempDir()
+	p.c.SetEnv("TMPDIR", tmp)
+	for _, c := range []struct {
+		name, smudge, hook string
+		killed             bool
+		asked              int
+	}{
+		{"it failed late, in the checkout", "false", "true", false, 0},
+		{"it was killed, its entry made and its .git file not", "cat", "true", true, 2}, // git refuses the first time
+		{"a hook of git's settings failed, and all of it stands", "cat", "false", false, 1},
+	} {
+		for key, value := range map[string]string{"smudge": c.smudge, "clean": "cat", "required": "true"} {
+			git(t, p.w, p.w.Root, "config", "filter.x."+key, value)
+		}
+		git(t, p.w, p.w.Root, "config", "hook.x.event", "post-checkout")
+		git(t, p.w, p.w.Root, "config", "hook.x.command", c.hook)
+		w, asked, added := p.w, 0, false
+		w.Run = func(k base.Cmd) base.Out {
+			out := p.w.Run(k)
+			switch line := strings.Join(k.Argv, " "); {
+			case strings.Contains(line, "worktree add"):
+				if added = true; (out.Exit == 0) != c.killed {
+					t.Errorf("%s: %+v", c.name, out)
+				}
+				if c.killed {
+					must(t, os.Remove(filepath.Join(k.Argv[len(k.Argv)-2], ".git")))
+					out.Exit = 137
+				}
+			case strings.Contains(line, "worktree remove"):
+				asked++
+			}
+			return out
+		}
+		res, out, _ := classifyCall(t, w, p.c, ClassifyDiffVerb, "--dist", p.r.Dist.Dir(), "--base", p.r.Base, "--theirs", p.r.Theirs)
+		if !added || res.Exit != 2 || !strings.Contains(out, "could not be made") || asked != c.asked {
+			t.Errorf("%s: a removal asked for %d times, want %d; %+v\n%s", c.name, asked, c.asked, res, out)
+		}
+		if left := git(t, p.w, p.w.Root, "worktree", "list", "--porcelain"); strings.Count(left, "worktree ") != 1 {
+			t.Errorf("%s: git still lists a worktree:\n%s", c.name, left)
+		}
+		if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+			t.Errorf("%s: left in the directory for temporary files: %v %v", c.name, left, err)
 		}
 	}
 }

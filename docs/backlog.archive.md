@@ -59434,3 +59434,42 @@ Provenance: batch 286, cluster SIGHANG; id allocated by lead ai-dlc-manager.
 **LANDED (v0.1493.0).** Batch 286. Items 1 to 4 are built and held by `TestClassifyDifferentialSignalAtRemove`, `TestClassifyDifferentialSignalAtLay` and `TestClassifyKeptAt`.
 
 verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^TestClassifyDifferentialSignalAtRemove$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^    --- PASS: ')" = 7 ]
+## BL-1549 — two comparisons of one project whose temporary directories have the same path: one takes the other's worktree away, and the other can then say that the pull broke nothing
+
+Filed 2026-12-28 (batch 286), found by a reviewer with git commands in a scratch project. DEFECT. Owner: `core/scripts/go/internal/update/classify_diff.go` and `classify_temp.go` beside it.
+
+Goal, one done condition: a comparison never removes or deletes a worktree entry, or a directory git keeps for one, that it did not itself make, nor another run's temporary directory, and prints no command that would.
+
+`ai-dlc-update differential derivation` checks the project's old commit out into a temporary worktree. The path had the process's number and a count in it, and no more. In two containers that share one checkout, two processes can have the same number, and so the same path, while neither sees the other's files. Git refused the second worktree as "missing but already registered", and the second comparison's clean-up then removed that path from git's list: the first one's entry.
+
+Baseline, by run on 0.1493.0, twice in one test process, and again on 0.1494.0, in two test processes that have one process number: the registered verb on one project, the second whole while the first stood at its new worktree, with the first one's temporary directory moved out of sight meanwhile. Two containers were not run.
+
+- The second ended with exit 2 and no comparison.
+- The first went on in a tree that git no longer knew, and gave a WRONG ANSWER. A derivation that asks git (`git grep -c ...`) and that the pull broke was reported as broken before the pull (`STALE-BOTH`). Where it was the only one broken, the comparison ended with exit 0 and "this pull broke no recorded derivation". A derivation whose line had only moved was reported as broken (`NEWLY-FAILING`, not `LINE-SHIFTED`).
+
+No such case is on record from a project.
+
+Work list:
+
+1. BUILT. The temporary directory's name has 16 random bytes from the system in it, in hexadecimal, where the count was, and the worktree in it has the same name. So neither the path that git lists nor git's own directory `.git/worktrees/<name>` is another run's. The process's number stays in the name: by it a later comparison finds a worktree that was left. When the bytes cannot be read, whoever wants a temporary directory refuses in plain words, the comparison with exit 2 before git is asked for a worktree; no other name is used instead.
+
+   The directory was made by a call that succeeds on one that is there. Two containers that share the directory for temporary files, too, could so have one directory for two runs, and the first to end deleted it with the other's live worktree in it. A reviewer saw that by run on an earlier form of this change, with the order forced; the other comparison then refused. The directory is now made by a command that fails on a name that is there, and what is there is then left alone, also at the end of the program.
+
+   When `git worktree add` fails by itself and no worktree of this run is there, git is not asked to remove one: git has then taken away what it made, and an entry of that name would be another run's. So two runs that drew the same bytes would do each other no harm either. Tried by hand with git 2.56.0: an add refused because the name was registered and its files were away, one of a commit that is not there, and one that failed late, in the checkout, each left nothing new on git's list or on disk. Git is asked as before when it was killed, when a signal came, and when the worktree is there: a failing post-checkout hook in git's settings leaves it whole, and git still says that the add failed.
+
+   Two more parts of the classification make such a directory, the rules' part and the comparison of two texts, and have the same change. It costs each directory two short commands more (`head`, `mkdir`).
+2. BUILT. The notice on a worktree of another comparison goes by the process number, which says nothing about another container, and its command would take a live comparison's worktree away. It gives no command any more. It names the worktree, says that its comparison is running in another container or was killed, and says to leave it.
+
+BEHAVIOUR CHANGE: whoever has a worktree that a killed comparison left is no longer given the line that clears it. Such an entry cannot stop a later comparison, whose worktree has another name. Git drops it in its own clean-up once its files are gone and it is about three months old: tried by hand with git 2.56.0, where `git gc` kept such an entry when new and at 85 days and dropped it at 100, and kept the entry of a worktree whose files were there. It also kept a locked one, five months old with its files gone. The lock was written by hand; git locks an entry itself while it makes the worktree, so one that was killed then should stay, which was not run. The notice promises nothing about this.
+
+This also closes, by reading, the case that BL-1547 names as not covered: the directory `.git/worktrees/<name>` of another comparison, half made and with no `gitdir` file yet, deleted because it had the same name. No other run has that name now.
+
+Result: the same two processes, each with its own directory for temporary files or both with one, end with the same report, the right one. Where both are given the same random bytes, the second refuses. In all four cases git lists the first one's worktree, with its files there, until it is done, and its report is right. `TestClassifyDifferentialSamePath` holds that: on 0.1494.0 it is red on git's list and on the first one's report. `TestClassifyDifferentialAddFails` holds an add that failed by itself, which leaves nothing and removes nothing, beside one that was killed and one whose hook failed, which are cleaned up; `TestClassifyTempRefused` a failed read of the random bytes and a name that is taken, for each of the three that make such a directory; `TestClassifyDifferentialStopped` the notice: a worktree whose files are here and one whose files are not are both named, and neither with a command. `TestLeftWorktreeIsFollowed`, which typed the old command, is deleted with it.
+
+Step: n/a
+
+Provenance: batch 286, cluster SAMEPATH; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1495.0).** Batch 286. Items 1 and 2 are built and held by the tests named above.
+
+verify: sh cd core/scripts/go || exit 9; o="$(go test -count=1 -v -run '^(TestClassifyDifferentialSamePath|TestClassifyDifferentialAddFails|TestClassifyTempRefused|TestClassifyDifferentialStopped)$' ./internal/update)" || exit 1; [ "$(printf '%s\n' "$o" | grep -c '^--- PASS: ')" = 4 ]

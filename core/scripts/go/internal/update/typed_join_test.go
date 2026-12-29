@@ -112,7 +112,6 @@ var typedJoin = map[string][]string{
 	"said applyRun":                                           {"TestDeliverWithoutRecords"},
 	"applyTell restore":                                       {"TestDeliverWithoutRecords", "TestDeliverLooksAgain"},
 	"pullOnce applyRun":                                       {"TestDeliverWithoutRecords", "TestDeliverWithoutRecords"},
-	"others `git worktree":                                    {"TestLeftWorktreeIsFollowed"},
 	"sameOrigin `git --git-dir":                               {"TestCloneOriginIsFollowed"},
 	"pullOnce `git reset":                                     {"TestDeliverWithoutRecords"},
 	"pullOpen `git am":                                        {"the name of what is in progress"},
