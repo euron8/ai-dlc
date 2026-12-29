@@ -11,7 +11,7 @@ You are a writing hand for an ai-dlc release. Your brief names the change, the b
 - Follow `CLAUDE.md`, "Build process", builder steps 1 to 4 (step 5 is the session's), and the rulebooks it names under
   `.claude/rules/`.
 - Verify only your own change: `bash -n` on every edited shell file, one discriminating probe run once by hand, and in
-  `core/scripts/go` `go vet` and `go test -count=1 -p 2` on the packages you changed.
+  `core/scripts/go` `go vet`, and `core/scripts/go/ai-dlc-release release go-test <package>...` on the packages you changed.
 - NO HAND RUNS THE PUSH HOOK OR THE WHOLE GO MODULE'S TESTS.
 - Never write `git config`: a linked worktree shares the main checkout's `.git/config`. Pass a setting for one
   command as `git -c <key>=<value> <cmd>`.

@@ -106,7 +106,8 @@ func TestBacklogReceiptRead(t *testing.T) {
 }
 
 func TestBacklogReverify(t *testing.T) {
-	w, _, first := rotWorld(t)
+	w, ctl, first := rotWorld(t)
+	ctl.SetEnv(goTestCacheEnv, "/the/cache")
 	put(t, w, "core/x.txt", "alpha\nbeta gamma\n")
 	git(t, w, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "next")
 	head := strings.TrimSpace(git(t, w, "rev-parse", "HEAD"))
@@ -134,6 +135,7 @@ func TestBacklogReverify(t *testing.T) {
 		"21": "no receipt here",
 		"22": "verify: sh echo out; echo err >&2; exit 4",
 		"23": "verify: sh test \"$(git rev-parse HEAD)\" = " + head,
+		"24": `verify: sh test "$AI_DLC_GO_CACHE" = "/the/cache"`,
 	}
 	want := map[string]string{
 		"1": BacklogHandReview, "2": BacklogCloseCandidate, "3": BacklogStillLive, "4": BacklogNeedsReview,
@@ -141,7 +143,7 @@ func TestBacklogReverify(t *testing.T) {
 		"9": BacklogNeedsReview, "10": BacklogStillLive, "11": BacklogCloseCandidate, "12": BacklogStillLive,
 		"13": BacklogCloseCandidate, "14": BacklogStillLive, "15": BacklogNeedsReview, "16": BacklogCloseCandidate,
 		"17": BacklogCloseCandidate, "18": BacklogCloseCandidate, "19": BacklogAlreadyClosed, "20": BacklogPending,
-		"21": BacklogNeedsReview, "22": BacklogStillLive, "23": BacklogCloseCandidate,
+		"21": BacklogNeedsReview, "22": BacklogStillLive, "23": BacklogCloseCandidate, "24": BacklogCloseCandidate,
 	}
 	var doc strings.Builder
 	doc.WriteString(pre)
