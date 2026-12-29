@@ -26,12 +26,14 @@ type event struct {
 type use struct {
 	ID, Name   string
 	Step       string // the step file a Read names, without .md
+	Later      bool   // that Read began below the file's first line
 	Role, Desc string // an agent's
 	Key        string // what the call is filed under: the tool, or a program for Bash
 }
 
 type result struct {
 	ID    string
+	Agent string // the agent that this call started
 	Err   bool
 	Bytes int
 }

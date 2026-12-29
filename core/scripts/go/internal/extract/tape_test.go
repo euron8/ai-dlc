@@ -140,3 +140,12 @@ func deeds(all []fact) (out []string) {
 	}
 	return out
 }
+
+// boundary and summary are the two records a compaction leaves.
+func (p *tape) boundary(sec int) *tape {
+	return p.row(sec, "system", obj{"subtype": "compact_boundary"})
+}
+
+func (p *tape) summary(sec int) *tape {
+	return p.row(sec, "user", obj{"isCompactSummary": true, "isVisibleInTranscriptOnly": true, "message": obj{"content": "so far"}})
+}

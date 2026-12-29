@@ -315,3 +315,110 @@ func TestAMessageOfSeveralLines(t *testing.T) {
 	}
 	same(t, "the last line of each", got, []int64{9, 2})
 }
+
+// The client compacts a session that nobody works in: the turn that was over still is.
+func TestACompactionWhileNobodyWorks(t *testing.T) {
+	const resume = "<command-message>ai-dlc</command-message>\n<command-name>/ai-dlc</command-name>\n<command-args>resume</command-args>"
+	const step = " pre-step"
+	pause := func() *tape {
+		return (&tape{}).run(0, engine+" session handoff-finish", "pause flag set", false).over(2)
+	}
+	restart := func(p *tape, sec int) *tape {
+		return p.row(sec, "system", obj{"subtype": "local_command", "content": "<command-name>/restart</command-name>"})
+	}
+	handoff := func() *tape {
+		return (&tape{}).run(0, engine+" snapshot update --set current_step_file retro.md", "1 op(s) written to x", false).read(2, "handoff").over(4)
+	}
+	hook := obj{"attachment": obj{"type": "hook_success", "hookName": "x", "hookEvent": "SessionStart"}}
+	for _, c := range []struct {
+		name   string
+		tape   *tape
+		agents []span
+		from   int // the first piece shown
+		want   []string
+	}{
+		{"none", pause().human(9002, resume), nil, 2, []string{"1 lead model" + step, "9000 free " + freeHandoff}},
+		{"a boundary alone", pause().boundary(1002).human(9002, resume), nil, 2, []string{"1 lead model" + step, "9000 free " + freeHandoff}},
+		{"before a bare resume", pause().boundary(1002).summary(1003).human(9002, resume), nil, 2, []string{"1 idle under 5 min" + step, "1 lead model" + step, "8999 free " + freeHandoff}},
+		{"before another prompt", pause().boundary(1002).summary(1003).human(9002, "go on"), nil, 2, []string{"1000 operator wait" + step, "1 idle under 5 min" + step, "7999 operator wait" + step, "1 lead model" + step}},
+		{"a prompt between it and the resume", pause().boundary(1002).summary(1003).human(2003, "go on").over(2004).human(9002, resume), nil, 2,
+			[]string{"1000 operator wait" + step, "1 idle under 5 min" + step, "1000 operator wait" + step, "1 lead model" + step, "6998 operator wait" + step, "1 lead model" + step}},
+		{"before a restart", restart(handoff().boundary(1004).summary(1005).row(1006, "attachment", hook), 9002), nil, 4,
+			[]string{"2 idle under 5 min handoff", "1 idle under 5 min handoff", "8996 free " + freeHandoff}},
+		{"before a prompt, then a restart", restart(handoff().boundary(1004).summary(1005).human(2005, "on").over(2006), 9002), nil, 4,
+			[]string{"1000 operator wait handoff", "1 idle under 5 min handoff", "1000 operator wait handoff", "1 lead model handoff", "1 idle under 5 min handoff", "6996 free " + freeHandoff}},
+		{"before a restart, an agent at work", restart(handoff().boundary(1004).summary(1005), 9002), []span{{at(1), at(8000)}}, 4,
+			[]string{"1000 long wait handoff", "1 agents under 5 min handoff", "7997 long wait handoff", "1 idle under 5 min handoff"}},
+		{"in a turn", (&tape{}).human(0, "go").boundary(100).summary(101).human(1101, "on"), nil, 0, []string{"101 lead model" + step, "1000 operator wait" + step, "1 lead model" + step}},
+		{"in a turn, a slow model", (&tape{}).human(0, "go").boundary(100).summary(101).say(1101, "m", "claude-opus-5-6", nil), nil, 0, []string{"101 lead model" + step, "1000 long wait" + step, "1 lead model" + step}},
+		{"after a turn, and the model goes on by itself", (&tape{}).human(0, "go").over(5).boundary(100).summary(101).say(201, "m", "claude-opus-5-6", nil), nil, 0,
+			[]string{"5 lead model" + step, "96 idle under 5 min" + step, "101 lead model" + step}},
+	} {
+		sec := int((c.tape.lead("s").last()-t0)/1000) + 1
+		same(t, c.name, told(walkOf(t, tail(c.tape, sec), c.agents...))[c.from:], c.want)
+	}
+}
+
+// A lead reads a long step file in pieces. A later piece of route or handoff is a look at it and no entry.
+func TestAPieceOfAStepFile(t *testing.T) {
+	piece := func(p *tape, sec int, step string, more obj) *tape {
+		in := obj{"file_path": "/p/.claude/skills/ai-dlc/steps/" + step + ".md"}
+		for k, v := range more {
+			in[k] = v
+		}
+		return p.use(sec, "piece", "Read", in).result(sec+1, "piece", "text", false)
+	}
+	later := obj{"offset": 70, "limit": 30}
+	set := func() *tape {
+		return (&tape{}).run(0, engine+" snapshot update --set current_step_file stories-test-strategy.md", "1 op(s) written to x", false)
+	}
+	for _, c := range []struct {
+		name string
+		tape *tape
+		want string
+	}{
+		{"a later piece of route", piece(set(), 10, "route-fresh-start", later), "stories-test-strategy"},
+		{"a later piece of handoff", piece(set(), 10, "handoff", later), "stories-test-strategy"},
+		{"a later piece, no limit", piece(set(), 10, "handoff", obj{"offset": 2}), "stories-test-strategy"},
+		{"a later piece, the number in quotes", piece(set(), 10, "handoff", obj{"offset": "70"}), "stories-test-strategy"},
+		{"the first piece of route", piece(set(), 10, "route-fresh-start", obj{"offset": 1, "limit": 30}), "route"},
+		{"the first piece, no offset", piece(set(), 10, "handoff", obj{"limit": 30}), "handoff"},
+		{"offset 0", piece(set(), 10, "handoff", obj{"offset": 0}), "handoff"},
+		{"a later piece after the first", piece(set().read(5, "handoff"), 10, "handoff", later), "handoff"},
+		{"a later piece of the step in force ends the handoff", piece(set().read(5, "handoff"), 10, "stories-test-strategy", later), "stories-test-strategy"},
+		{"no step known", piece((&tape{}).human(0, "go"), 10, "architecture", later), "architecture"},
+		{"no step known, route read before", piece((&tape{}).human(0, "go").read(5, "route"), 10, "handoff", later), "route"},
+		{"no step known, handoff read before", piece((&tape{}).human(0, "go").read(5, "handoff"), 10, "route", later), "handoff"},
+		{"no step known, route", piece((&tape{}).human(0, "go"), 10, "route", later), "route"},
+	} {
+		w := walkOf(t, tail(c.tape, 20))
+		same(t, c.name, w.Pieces[len(w.Pieces)-1].Step, c.want)
+	}
+	first := walkOf(t, tail(piece((&tape{}).human(0, "go").read(5, "route"), 10, "route", later), 20))
+	same(t, "a later piece makes no guess of an entry", first.Inferred[12], 0)
+	update := piece((&tape{}).row(0, "assistant", obj{"attributionSkill": "ai-dlc-update", "message": obj{"id": "m", "content": []any{}}}), 10, "route", later)
+	same(t, "an update session that looks at route", walkOf(t, tail(update, 20)).Bucket, "update")
+}
+
+func TestTheCallThatStartedAnAgent(t *testing.T) {
+	names := func(session string, calls ...string) *transcript {
+		l := &transcript{Session: session}
+		for _, c := range calls {
+			l.Events = append(l.Events, event{Results: []result{{ID: c, Agent: "helper@team"}}})
+		}
+		return l
+	}
+	show := func(all ...*transcript) string {
+		by, several := startersOf(all).of("helper@team", "s1")
+		if several {
+			return by + "several"
+		}
+		return by
+	}
+	same(t, "a copy in a forked session's file", show(names("s1", "t1"), names("s2", "t1")), "t1")
+	same(t, "named in another session alone", show(names("s1"), names("s2", "t9")), "")
+	same(t, "the same name in another session", show(names("s2", "t2"), names("s1", "t1")), "t1")
+	same(t, "a copy of the record in an agent's file", show(names("s1", "t1"), names("s1", "t1")), "t1")
+	same(t, "two calls", show(names("s1", "t2", "t3")), "several")
+	same(t, "none", show(names("s1")), "")
+}

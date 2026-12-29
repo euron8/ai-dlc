@@ -770,3 +770,84 @@ func TestWhatCannotBeReadIsAnError(t *testing.T) {
 		}
 	}
 }
+
+// A teammate's own file names no call: the result of the call that started it names the teammate.
+func TestAnAgentThatOnlyItsCallNames(t *testing.T) {
+	const opus = "claude-opus-5-6"
+	spawned := func(p *tape, sec int, by, agent string) *tape {
+		return p.row(sec, "user", obj{"message": obj{"content": []any{obj{"type": "tool_result", "tool_use_id": by, "content": "Spawned.\nagent_id: " + agent}}},
+			"toolUseResult": obj{"status": "teammate_spawned", "agentId": agent, "agent_id": agent}})
+	}
+	mate := func(t *testing.T, k *corpus, id string, p *tape) {
+		at := filepath.Join(k.transcripts, "s1", "subagents", "agent-"+id)
+		k.put(t, at+".jsonl", string(p.bytes()))
+		k.put(t, at+".meta.json", `{"agentType":"analyst","taskKind":"in_process_teammate","name":"helper"}`)
+	}
+	run := func(t *testing.T, lead *tape, mates ...string) *corpus {
+		k := newCorpus(t)
+		k.state(t, record.GatelogMetricsPath, "")
+		k.lead(t, "s1", lead)
+		for _, id := range mates {
+			mate(t, k, id, (&tape{}).human(21, "look").use(25, "n1", "Agent", obj{"subagent_type": "dev"}).result(45, "n1", "ok", false).say(50, "x-"+id, opus, obj{"output_tokens": 1000000}))
+		}
+		k.agent(t, "s1", "a2", "n1", "dev", (&tape{}).human(26, "do").say(40, "y1", opus, obj{"output_tokens": 1000000}))
+		k.run(t)
+		return k
+	}
+	begin := func() *tape {
+		return (&tape{}).human(0, "go").run(10, engine+" snapshot update --init requirements.md 12", "2 op(s) written to x", false)
+	}
+	steps := func(k *corpus) []string {
+		return []string{k.cell(t, "roles.tsv", "spawns", "12", "pipeline", "requirements", "analyst"), k.cell(t, "roles.tsv", "spawns", "12", "pipeline", "requirements", "dev"),
+			k.cell(t, "roles.tsv", "spawns", "12", "pipeline", "unknown", "analyst")}
+	}
+	const none = "no such cell"
+	k := run(t, spawned(begin().use(20, "t1", "Agent", obj{"subagent_type": "analyst"}), 21, "t1", "helper-1").human(100, "on"), "helper-1")
+	same(t, "named by its call, and the agent it started", steps(k), []string{"1", "1", none})
+	if checks := k.file(t, "checks.txt"); !strings.Contains(checks, "2 dispatches in the spawn ledger, 1 with a transcript here") {
+		t.Error(checks)
+	}
+	k = run(t, begin().use(20, "t1", "Agent", obj{"subagent_type": "analyst"}).result(21, "t1", "done", false).human(100, "on"), "helper-1")
+	same(t, "named nowhere", steps(k), []string{none, none, "1"})
+	k = run(t, spawned(begin().use(20, "m1", "SendMessage", obj{"to": "helper"}), 21, "m1", "helper-1").human(100, "on"), "helper-1")
+	same(t, "named by a message to it", steps(k), []string{none, none, "1"})
+	both := spawned(begin().use(20, "t1", "Agent", obj{"subagent_type": "analyst"}), 21, "t1", "helper-1").use(22, "m1", "SendMessage", obj{"to": "helper"})
+	k = run(t, spawned(both, 23, "m1", "helper-1").human(100, "on"), "helper-1")
+	same(t, "named by its call and by a message to it", steps(k), []string{"1", "1", none})
+	k = run(t, begin().use(20, "t1", "Agent", obj{}).use(20, "b1", "Bash", obj{"command": "ls"}).row(21, "user", obj{"toolUseResult": obj{"agentId": "helper-1"}, "message": obj{"content": []any{
+		obj{"type": "tool_result", "tool_use_id": "t1", "content": "x"}, obj{"type": "tool_result", "tool_use_id": "b1", "content": "x"}}}}).human(100, "on"), "helper-1")
+	same(t, "a record of two results does not say whose the name is", steps(k), []string{none, none, "1"})
+	twice := begin().use(20, "t1", "Agent", obj{}).use(20, "t2", "Agent", obj{})
+	k = run(t, spawned(spawned(twice, 21, "t1", "helper-1"), 22, "t2", "helper-1").human(100, "on"), "helper-1")
+	same(t, "named by two calls", steps(k), []string{none, none, "1"})
+	if checks := k.file(t, "checks.txt"); !strings.Contains(checks, "agent helper-1 of session s1 is named by several calls") {
+		t.Error(checks)
+	}
+}
+
+// A close that was killed is no reason for exit 1 when a later commit closed the sprint.
+func TestAKilledCloseAndTheCloseAfterIt(t *testing.T) {
+	const subject = "chore(s12): finalize snapshot — sprint 12 closed"
+	run := func(closed bool) (*corpus, int) {
+		k := newCorpus(t)
+		k.state(t, record.GatelogMetricsPath, "")
+		p := (&tape{}).human(0, "go").run(10, engine+" snapshot update --init retro.md 12", "2 op(s) written to x", false).
+			run(20, "scripts/ai-dlc/retro-close.sh finish 12 40 > /tmp/k.log 2>&1; echo EXIT=$?", "EXIT=143", false)
+		if closed {
+			p.run(300, "git add a b && git commit -m '"+subject+"' -m 'by x'; echo EXIT=$?; git log -2 --format='%h %s'; git status --short | head -5",
+				"[main 0a1b2c3] "+subject+"\n 1 file changed, 2 insertions(+)\nEXIT=0\n0a1b2c3 "+subject+"\n1a1b2c3 docs", false)
+		}
+		k.lead(t, "s1", p.over(400))
+		return k, k.run(t)
+	}
+	k, exit := run(true)
+	same(t, "closed later: exit", exit, 0)
+	if checks := k.file(t, "checks.txt"); !strings.Contains(checks, "a later call was seen to close that sprint") || strings.Contains(checks, "WRONG") {
+		t.Error(checks)
+	}
+	k, exit = run(false)
+	same(t, "never closed: exit", exit, 1)
+	if checks := k.file(t, "checks.txt"); !strings.Contains(checks, "WRONG") {
+		t.Error(checks)
+	}
+}

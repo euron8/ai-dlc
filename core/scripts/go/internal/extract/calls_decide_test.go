@@ -1,9 +1,11 @@
 package extract
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/record"
 	"ai-dlc/internal/steer"
 )
 
@@ -279,4 +281,137 @@ func TestAnOutputSentAwayShowsNothing(t *testing.T) {
 		l := (&tape{}).run(0, "make; "+engine+command+" > /tmp/x", "built", false).lead("s")
 		same(t, command, len(l.Unclear), 1)
 	}
+}
+
+// Behind the file's name in the snapshot's step stands what the lead wrote there.
+func TestAStepWithWordsBehindIt(t *testing.T) {
+	const wrote = "1 op(s) written to x"
+	for _, c := range []struct {
+		value string
+		want  []string
+	}{
+		{"requirements.md", []string{"1:step:requirements"}},
+		{"requirements.md — two left", []string{"1:step:requirements"}},
+		{"requirements.md — left: parts 1/2 and more", []string{"1:step:requirements"}},
+		{"steps/requirements.md (gate 1/2)", []string{"1:step:requirements"}},
+		{"requirements.md, then", []string{"1:step:requirements"}},
+		{"`requirements.md` next", []string{"1:step:requirements"}},
+		{"requirements", []string{"1:step:requirements"}},
+		{"see requirements.md", nil},
+		{"(requirements.md)", nil},
+		{"requirements.md#x", nil},
+		{"requirements.md, part $N/2", nil},
+		{"$(git rev-parse --show-toplevel)/steps/requirements.md", []string{"1:step:requirements"}},
+		{"$(dirname \"$(pwd)\")/steps/requirements.md", []string{"1:step:requirements"}},
+		{"$D/steps/requirements.md", []string{"1:step:requirements"}},
+	} {
+		word := `"` + strings.ReplaceAll(c.value, "`", "\\`") + `"`
+		l := (&tape{}).run(0, engine+" snapshot update --set current_step_file "+word, wrote, false).lead("s")
+		same(t, c.value, deeds(l.Facts), c.want)
+		same(t, c.value+": a doubt", len(l.Unclear) == 1, c.want == nil)
+	}
+	for _, set := range []string{`--init "(retro.md)" 12`, `--gate-passed architecture architecture-20300102T000000Z 2030-01-02T00:00:00Z "(retro.md)"`} {
+		l := (&tape{}).run(0, engine+" snapshot update "+set, "2 op(s) written to x", false).lead("s")
+		same(t, set, slices.ContainsFunc(deeds(l.Facts), func(d string) bool { return strings.Contains(d, "step") }), false)
+		same(t, set+": a doubt", len(l.Unclear) > 0, true)
+	}
+	for in, want := range map[string]string{"": "", unread: unread, unread + "/retro.md": "retro", "a.md\nb.md": "a", "\xff.md": "", "retro.md\r": "retro"} {
+		same(t, "a step's name", stepName(in), want)
+	}
+	rows, _ := stepRowsOf([]record.StepChange{{Time: "2030-01-02T00:00:20Z", Sprint: "12", From: "a.md", To: "b.md"}})
+	same(t, "a row of the record", rows, []stepRow{{at(20), 12, "a", "b"}})
+}
+
+// The close program's output went to a file, and the call that reads it reads its exit's file too.
+func TestACloseReadBesideItsExit(t *testing.T) {
+	const f = "/tmp/close.log"
+	const said = "FINISH: sprint 12 closed and pushed"
+	closed := []string{"60:end:12", "60:step:retro"}
+	run := func(command, look, text string) []string {
+		p := (&tape{}).background(0, "b", command, "bg1", "Command running in background with ID: bg1. Output is being written to: /tmp/bg1.output").
+			notice(60, "bg1", "completed", `Background command "x" completed (exit code 0)`, "/tmp/bg1.output")
+		return deeds(p.use(70, "look", "Bash", obj{"command": look}).result(71, "look", text, false).lead("s").Facts)
+	}
+	finish := engine + " retro finish 12 40 > " + f + " 2>&1; "
+	exit := finish + `echo "rc=$?" > ` + f + ".done"
+	same(t, "the file alone", run(exit, "tail -8 "+f, said), closed)
+	same(t, "its exit's file too", run(exit, "cat "+f+".done; tail -8 "+f, "rc=0\n"+said), closed)
+	same(t, "its exit without a name", run(finish+`echo $? > `+f+".done", "cat "+f+".done; tail -8 "+f, "0\n"+said), closed)
+	same(t, "in a pipe, and a log behind it", run(exit, "cat "+f+".done; grep -E 'FINISH|BLOCK' "+f+" | tail -8 | cut -c1-200; git log --oneline -3", "rc=0\n"+said+"\n0a1b2c3 x"), closed)
+	for name, command := range map[string]string{
+		"a file that holds another output":    finish + "cat /tmp/old.log > " + f + ".done",
+		"a file that holds a variable":        finish + `echo "$OLD" > ` + f + ".done",
+		"a file that holds a command's words": finish + `echo "$(tail -1 /tmp/old.log)" > ` + f + ".done",
+		"a file that holds the line itself":   finish + `echo "` + said + `" > ` + f + ".done",
+		"a file that held something before":   finish + `echo "rc=$?" >> ` + f + ".done",
+	} {
+		same(t, name, run(command, "cat "+f+".done; tail -8 "+f, said), []string(nil))
+	}
+	same(t, "a file that it did not write", run(exit, "cat /tmp/other.done; tail -8 "+f, "rc=0\n"+said), []string(nil))
+	early := func(command, look, text string) []string { // the call is still at work
+		p := (&tape{}).background(0, "b", command, "bg1", "Command running in background with ID: bg1. Output is being written to: /tmp/bg1.output").
+			use(30, "look", "Bash", obj{"command": look}).result(31, "look", text, false)
+		return deeds(p.lead("s").Facts)
+	}
+	same(t, "an older run's exit, while it runs", early(exit, "cat "+f+".done", "rc=0"), []string(nil))
+	same(t, "an older run's exit beside its output, while it runs", early(exit, "cat "+f+".done; tail -8 "+f, "rc=0"), []string(nil))
+	other := finish + `git status; echo "rc=$?" > ` + f + ".done"
+	for name, command := range map[string]string{"another file is written over it": "cat /tmp/old.log > " + f + ".done", "a file that is not told is written": "cat /tmp/old.log > $X"} {
+		p := (&tape{}).background(0, "b", exit, "bg1", "Command running in background with ID: bg1. Output is being written to: /tmp/bg1.output").
+			notice(60, "bg1", "completed", `Background command "x" completed (exit code 0)`, "/tmp/bg1.output").run(62, command, "", false)
+		same(t, name, deeds(p.use(70, "look", "Bash", obj{"command": "cat " + f + ".done; tail -8 " + f}).result(71, "look", said, false).lead("s").Facts), []string(nil))
+	}
+	for write, want := range map[string][]string{"ls": closed, "cat /tmp/old.log > $X": nil} { // the output is in the task's own file
+		p := (&tape{}).background(0, "b", engine+` retro finish 12 40; echo "rc=$?" > `+f+".done", "bg1", "Command running in background with ID: bg1. Output is being written to: /tmp/bg1.output").
+			notice(60, "bg1", "completed", `Background command "x" completed (exit code 0)`, "/tmp/bg1.output").run(62, write, "", false)
+		same(t, "then "+write, deeds(p.use(70, "look", "Bash", obj{"command": "cat " + f + ".done; tail -8 /tmp/bg1.output"}).result(71, "look", said, false).lead("s").Facts), want)
+	}
+	same(t, "another program's exit", run(other, "cat "+f+".done", "rc=0"), []string(nil))
+	same(t, "another program's exit beside its output", run(other, "cat "+f+".done; tail -8 "+f, "rc=0"), []string(nil))
+	same(t, "its exit's file alone", run(exit, "cat "+f+".done", "rc=0"), []string(nil))
+	same(t, "its exit's file alone, it failed", run(exit, "cat "+f+".done", "rc=1"), []string(nil))
+}
+
+// Read beside a run's output, a file is only known to hold no run's line when the run's own command wrote an exit and
+// nothing else into it.
+func TestAnExitFileOfAnotherKind(t *testing.T) {
+	const f, done, said = "/tmp/k.log", "/tmp/k.done", "FINISH: sprint 12 closed and pushed\nFINISH: at the merge"
+	const finish = engine + " retro finish 12 40 > " + f + " 2>&1; "
+	read := func(p *tape, look, text string) *transcript {
+		return p.use(70, "look", "Bash", obj{"command": look}).result(71, "look", text, false).lead("s")
+	}
+	doubtful := func(name string, l *transcript) {
+		t.Helper()
+		same(t, name, deeds(l.Facts), []string(nil))
+		same(t, name+": a doubt", len(l.Unclear) > 0, true)
+	}
+	for name, write := range map[string]string{
+		"a group":              `{ cat /tmp/old.log; echo "rc=$?"; } > ` + done,
+		"a shell of its own":   `( cat /tmp/old.log; echo "rc=$?" ) > ` + done,
+		"a branch":             `if true; then cat /tmp/old.log; echo "rc=$?"; fi > ` + done,
+		"a loop":               `for i in 1; do cat /tmp/old.log; echo "rc=$?"; done > ` + done,
+		"another's errors":     `cat /tmp/old.log 2> ` + done + `; echo "rc=$?" > ` + done,
+		"copied over":          `echo "rc=$?" > ` + done + `; cp /tmp/old.log ` + done,
+		"moved over":           `echo "rc=$?" > ` + done + `; mv /tmp/old.log ` + done,
+		"edited":               `echo "rc=$?" > ` + done + `; sed -i '' s/a/b/ ` + done,
+		"written over, untold": `echo "rc=$?" > ` + done + `; cat /tmp/old.log > $X`,
+		"a line of a program":  `echo "FINISH: sprint 12 closed and pushed rc=$?" > ` + done,
+		"words before an exit": `echo "pause flag set rc=$?" > ` + done,
+	} {
+		doubtful(name, read((&tape{}).run(0, finish+write, "", false), "cat "+done+"; tail -8 "+f, said))
+	}
+	wrote := (&tape{}).run(0, finish+`echo "rc=$?" > `+done, "", false).use(60, "w", "Write", obj{"file_path": done, "content": "x"}).result(61, "w", "ok", false)
+	doubtful("written again by the Write tool", read(wrote, "cat "+done+"; tail -8 "+f, said))
+
+	earlier := (&tape{}).run(0, engine+` retro finish 11 40 > /tmp/t.log 2>&1; echo "rc=$?" > /tmp/t.done`, "", false)
+	earlier.background(10, "b", engine+" retro finish 12 40 > "+f+` 2>&1; echo "rc=$?" >> `+f, "bg1", "Command running in background with ID: bg1. Output is being written to: /tmp/bg1.output")
+	doubtful("an earlier run's exit", read(earlier, "cat /tmp/t.done; tail -3 "+f, "rc=0\nFINISH: at the merge"))
+	other := (&tape{}).run(0, `go test ./... > /tmp/t.log 2>&1; echo "rc=$?" > /tmp/t.done`, "", false)
+	other.background(10, "b", engine+" retro finish 12 40 > "+f+` 2>&1; echo "rc=$?" >> `+f, "bg1", "Command running in background with ID: bg1. Output is being written to: /tmp/bg1.output")
+	doubtful("another command's exit", read(other, "cat /tmp/t.done; tail -3 "+f, "rc=0\nFINISH: at the merge"))
+	commit := (&tape{}).run(0, `go vet ./... > /tmp/t.log 2>&1; echo "rc=$?" > /tmp/t.done`, "", false).
+		run(10, `git commit -m 'sprint 12 closed' > /tmp/c.log 2>&1; echo "rc=$?" >> /tmp/c.log`, "", false)
+	doubtful("another command's exit beside a commit", read(commit, "cat /tmp/t.done; head -3 /tmp/c.log", "rc=0\nhook: lint failed"))
+	stop := (&tape{}).run(0, engine+` session handoff-finish > /tmp/h.log 2>&1; echo "pause flag set rc=$?" > /tmp/h.done`, "", false)
+	doubtful("words that a pause says", read(stop, "cat /tmp/h.done; tail -8 /tmp/h.log", "pause flag set rc=1\nhandoff: stopped"))
 }

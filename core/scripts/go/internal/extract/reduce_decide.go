@@ -6,6 +6,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -48,10 +49,12 @@ type reducer struct {
 	dir    string              // where the shell stands
 	home   string              // where it stood first
 	kept   map[string]bool     // the files that hold what a judged program printed
+	bare   map[string]output   // by the file's name: the call that wrote its exit there, and nothing else
 	ran    []string            // the command lines so far
 
-	consults map[string]int // place in t.Consults
-	waiting  int            // the answered consult whose outcome line has not come, -1 for none
+	spawns   map[string]bool // the calls that start an agent
+	consults map[string]int  // place in t.Consults
+	waiting  int             // the answered consult whose outcome line has not come, -1 for none
 	texts    map[string]bool
 }
 
@@ -122,7 +125,7 @@ func begins(s string, heads []string) bool {
 // reduce reads one transcript's bytes.
 func reduce(session, agent string, data []byte, win window, h heads) *transcript {
 	r := &reducer{win: win, heads: h, t: &transcript{Session: session, Agent: agent, Nonces: map[string]bool{}}, byID: map[string]*call{}, byTask: map[string]*call{},
-		byFile: map[string]*call{}, looks: map[string]*call{}, byOut: map[string]output{}, kept: map[string]bool{}, wrote: map[string][]string{}, consults: map[string]int{}, waiting: -1, texts: map[string]bool{}}
+		byFile: map[string]*call{}, looks: map[string]*call{}, byOut: map[string]output{}, kept: map[string]bool{}, bare: map[string]output{}, wrote: map[string][]string{}, spawns: map[string]bool{}, consults: map[string]int{}, waiting: -1, texts: map[string]bool{}}
 	record.TranscriptEachLine(data, func(n int, raw []byte) {
 		if !strings.HasPrefix(string(raw[:min(len(raw), len(blobPrefix))]), blobPrefix) {
 			r.line(n, raw)
@@ -167,6 +170,7 @@ type inputJSON struct {
 	Commands     json.RawMessage
 	FilePath     string `json:"file_path"`
 	File, Path   string // what a tool beside Read is given to read
+	Offset       json.RawMessage
 	SubagentType string `json:"subagent_type"`
 	Description  string
 }
@@ -294,6 +298,7 @@ func (r *reducer) use(at int64, b blockJSON) use {
 		file := path.Base(in.FilePath)
 		r.wrote[file] = append(r.wrote[file], textsOf(b.Input))
 		delete(r.byOut, file)
+		delete(r.bare, file)
 	} else if o, ok := r.byOut[path.Base(in.FilePath)]; ok && o.path == in.FilePath {
 		r.looks[b.ID] = o.from
 	}
@@ -309,9 +314,11 @@ func (r *reducer) use(at int64, b blockJSON) use {
 	switch b.Name {
 	case "Agent", "Task":
 		u.Role, u.Desc = in.SubagentType, in.Description
+		r.spawns[b.ID] = true
 	case "Read":
 		if m := stepFileRE.FindStringSubmatch(in.FilePath); m != nil {
-			u.Step = m[1]
+			first, err := strconv.Atoi(strings.Trim(string(in.Offset), `"`))
+			u.Step, u.Later = m[1], err == nil && first > 1
 		}
 	}
 	if tool := ctxTool(b.Name); tool == "ctx_execute" || tool == "ctx_execute_file" {
@@ -360,9 +367,11 @@ func (r *reducer) use(at int64, b blockJSON) use {
 		}
 		if slices.ContainsFunc(f.writes, func(n string) bool { return !path.IsAbs(n) }) { // it can be any of them
 			clear(r.byOut)
+			clear(r.bare)
 		}
 		for _, file := range append(f.writes, f.touches...) {
 			delete(r.byOut, path.Base(file))
+			delete(r.bare, path.Base(file))
 		}
 		for _, file := range f.writes {
 			r.kept[file] = len(deeds) > 0 || r.kept[file] && slices.Contains(f.adds, file)
@@ -386,6 +395,9 @@ func (r *reducer) use(at int64, b blockJSON) use {
 				if its && path.IsAbs(file) && !slices.Contains(f.adds, file) {
 					r.byOut[path.Base(file)] = output{file, c}
 				}
+				if path.IsAbs(file) && !slices.Contains(f.adds, file) && f.holdsExit(file) {
+					r.bare[path.Base(file)] = output{file, c}
+				}
 			}
 		}
 	}
@@ -396,9 +408,12 @@ func (r *reducer) use(at int64, b blockJSON) use {
 func (r *reducer) look(id string, deeds []deed, f files) {
 	c := r.looks[id]
 	others := false
+	var exits []*call // those whose exit is read beside it
 	for _, file := range f.reads {
 		if o, ok := r.byOut[path.Base(file)]; ok && o.path == file && (c == nil || c == o.from) {
 			c = o.from
+		} else if b := r.bare[path.Base(file)]; b.path == file {
+			exits = append(exits, b.from)
 		} else if b := r.byFile[file]; b == nil || c != b {
 			others = others || holdsLines(file) || r.kept[file]
 		}
@@ -407,6 +422,7 @@ func (r *reducer) look(id string, deeds []deed, f files) {
 		return
 	}
 	r.looks[id] = c
+	others = others || slices.ContainsFunc(exits, func(o *call) bool { return o != c })
 	own := func(n string) bool { o := r.byOut[path.Base(n)]; return o.path == n && o.from == c || r.byFile[n] == c }
 	cut := false // the lines that say why it failed may be left out, in the file or here
 	for _, d := range c.deeds {
@@ -419,7 +435,7 @@ func (r *reducer) look(id string, deeds []deed, f files) {
 			}
 		}
 	}
-	others = others || cut && foreign(f.parts, -1, own)
+	others = others || cut && foreign(f.parts, -1, func(n string) bool { return own(n) || r.bare[path.Base(n)].path == n })
 	if others || slices.ContainsFunc(deeds, func(d deed) bool {
 		return d.Says != nil && slices.ContainsFunc(c.deeds, func(o deed) bool { return o.Says == d.Says })
 	}) {
@@ -619,17 +635,22 @@ func shellOf(tool string, in inputJSON) (command string, own, whole bool) {
 }
 
 func (r *reducer) user(e *event, l lineJSON) {
-	var side struct{ BackgroundTaskID string }
+	var side struct{ BackgroundTaskID, AgentID string }
 	if len(l.ToolUseResult) > 0 {
 		_ = json.Unmarshal(l.ToolUseResult, &side)
 	}
 	e.Started = side.BackgroundTaskID
-	for _, b := range blocksOf(l.Message.Content) {
+	blocks := blocksOf(l.Message.Content)
+	for _, b := range blocks {
 		if b.Type != "tool_result" {
 			continue
 		}
 		text := textOf(b.Content)
-		e.Results = append(e.Results, result{ID: b.ToolUseID, Err: b.IsError, Bytes: len(text)})
+		one := result{ID: b.ToolUseID, Err: b.IsError, Bytes: len(text)}
+		if len(blocks) == 1 && r.spawns[b.ToolUseID] { // a message to an agent names it too, and starts none
+			one.Agent = side.AgentID
+		}
+		e.Results = append(e.Results, one)
 		r.answered(e.T, b.ToolUseID, b.IsError)
 		for _, m := range stoppedRE.FindAllStringSubmatch(text, -1) {
 			e.Stopped = append(e.Stopped, m[1])

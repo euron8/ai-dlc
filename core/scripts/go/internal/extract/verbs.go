@@ -319,6 +319,7 @@ func gather(w base.World, o options) (*study, []string, error) {
 		}
 	}
 
+	started := startersOf(append(slices.Clone(leads), agents...))
 	for at, t := range ordered(agents) { // an agent's file can hold another agent's records too
 		i, meta := len(leads)+at, metas[t]
 		owned(i, t)
@@ -335,6 +336,12 @@ func gather(w base.World, o options) (*study, []string, error) {
 			wrong = append(wrong, fmt.Sprintf("agent %s of session %s made %d calls that moved the pipeline and %d that may have: they are in no step, gate or sprint edge", t.Agent, t.Session, sure, unsure))
 		}
 		a.By, a.Role, a.Desc = meta.ToolUseID, meta.CustomAgentType, meta.Description
+		if a.By == "" { // a teammate's own file names no call
+			var several bool
+			if a.By, several = started.of(t.Agent, t.Session); several {
+				wrong = append(wrong, fmt.Sprintf("agent %s of session %s is named by several calls as the one they started: it is in no step", t.Agent, t.Session))
+			}
+		}
 		if a.Role == "" {
 			a.Role = meta.AgentType
 		}

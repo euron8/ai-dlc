@@ -45,6 +45,7 @@ func TestWhatAnOldCallDid(t *testing.T) {
 		{"gate 3 beside another script", "bash x.sh; " + dir + "gate-transition.sh 12-1 3", plan + "g3-p2.plan\nlead rows owed at " + nonce + ": 4", false, []string{"1:open:implementation:implementation-g3:" + nonce}},
 		{"a review that quotes a success line", "bash " + dir + "merge-review-shards.sh r.md", "F1: it prints '1 op(s) written to x' twice", false, nil},
 		{"a review is merged, its arguments not told", dir + "merge-review-shards.sh r.md $MORE", plan + "g3-p1.plan", false, []string{"1:open:implementation:implementation-g3"}},
+		{"a reviewer checks its own part", "bash " + dir + "merge-review-shards.sh $PWD --gate qa --check-shard $PWD/1.md 2>&1 | tail -5", "SHARD-OK", false, nil},
 		{"the deployment, its verb not told", dir + "deploy-validate-run.sh $VERB retro 12", "RECORD: current_step_file: retro.md", false, []string{"1:step:retro"}},
 		{"the deployment's smoke test", dir + "deploy-validate-run.sh smoke 12 a.xml | tail -1", "SMOKE: PASS", false, nil},
 		{"the deployment goes on to the retro", dir + "deploy-validate-run.sh route retro 12 DP-12-1 | tail -2", "RECORD: current_step_file: retro.md\nRECORD: last_completed_step_file: deploy-validate.md", false, []string{"1:step:retro"}},
@@ -96,5 +97,52 @@ func TestOnlyAPlanOnALineOfItsOwnIsAGateThree(t *testing.T) {
 	const plan = "/p/s12/gate-transition/12-1-g3-p1.plan"
 	for line, want := range map[string]bool{plan: true, plan + ".implementation-20300102T000005Z": false, "gate-transition: cannot write " + plan: false} {
 		same(t, line, oldSaysPlan.MatchString("x\n"+line+"\ny"), want)
+	}
+}
+
+// Of the close commit only git's last line is seen, and the log behind it names it as the newest.
+func TestACloseCommitCutToItsLastLine(t *testing.T) {
+	const subject = "chore(12): sprint 12 closed"
+	const commit = "git commit -m '" + subject + "' -m 'all in' 2>&1 | tail -1"
+	const stat = " 1 file changed, 2 insertions(+)\n"
+	const log = "0a1b2c3 " + subject + "\n1a1b2c3 docs"
+	before := "bash check.sh > /tmp/c.log 2>&1; echo \"rc=$?\"; git add a.md; "
+	for _, c := range []struct {
+		name, command, output string
+		did, doubt            bool
+	}{
+		{"as it was typed", before + commit + "; git log --oneline -3", "rc=0\n" + stat + log, true, false},
+		{"a new file", commit + "; git log --oneline -3", " create mode 100644 a.md\n" + log, true, false},
+		{"the log with a branch's name", commit + "; git log --oneline -3", stat + "0a1b2c3 (HEAD -> main) " + subject, true, false},
+		{"no log", commit, stat, false, true},
+		{"an older commit in the log, this one failed", commit + "; git log --oneline -3", "nothing to commit, working tree clean\n" + log, false, false},
+		{"it failed and printed nothing", commit + "; git log --oneline -3", log, false, true},
+		{"another commit is the newest", commit + "; git log --oneline -3", stat + "1a1b2c3 docs\n0a1b2c3 " + subject, false, true},
+		{"another program printed git's line", "git diff --stat | tail -1; " + commit + "; git log --oneline -3", stat + log, false, true},
+		{"another commit printed it", "git commit -m docs | tail -1; " + commit + "; git log --oneline -3", stat + log, false, true},
+		{"a commit in another repository printed it", "git -C /other commit -m docs; " + commit + "; git log --oneline -3", stat + log, false, true},
+		{"a log in a form of its own", commit + "; git log -2 --format='%h %s'", stat + log, true, false},
+		{"a log that picks", commit + "; git log --oneline --grep closed", stat + log, false, true},
+		{"a log that a pipe picks from", commit + "; git log --oneline | grep closed", stat + log, false, true},
+		{"a commit in another repository", "git -C /other commit -m '" + subject + "' | tail -1; git log --oneline -3", stat + log, false, true},
+		{"a file may hold it", "cat /tmp/old.log; " + commit + "; git log --oneline -3", stat + log, false, true},
+		{"it is not cut to one line", "git commit -m '" + subject + "' | tail -2; git log --oneline -3", stat + log, false, true},
+		{"a subject that the line does not tell", `git commit -m "$W sprint 12 closed" | tail -1; git log --oneline -3`, stat + log, false, false},
+	} {
+		l := (&tape{}).run(0, c.command, c.output, false).lead("s")
+		var want []string
+		if c.did {
+			want = []string{"1:end:12"}
+		}
+		same(t, c.name, deeds(l.Facts), want)
+		same(t, c.name+": a doubt", len(l.Unclear) > 0, c.doubt)
+	}
+}
+
+// The check of a part starts no gate, whatever its other words are; without it a word that the line does not tell may.
+func TestAReviewMergeWithAWordNotTold(t *testing.T) {
+	const program = "bash scripts/ai-dlc/merge-review-shards.sh $PWD --gate qa "
+	for more, want := range map[string]int{"--check-shard $PWD/1.md": 0, "--check-shard $PWD/1.md --transcript-dir /t": 0, "--out $PWD/r.md": 1, "--out r.md --transcript-dir /t": 1} {
+		same(t, more, len((&tape{}).run(0, program+more+" 2>&1 | tail -5", "SHARD-OK", false).lead("s").Unclear), want)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ai-dlc/internal/base"
 	"ai-dlc/internal/gate"
 	"ai-dlc/internal/hooks"
 	"ai-dlc/internal/record"
@@ -57,6 +58,8 @@ type deed struct {
 	Exit                                   *regexp.Regexp // how the command line prints the run's exit, nil when it does not
 	// Refused: the program's one run in the command says that it did not.
 	Refused bool
+	Subject string                 // a commit's
+	Shown   *regexp.Regexp         // other lines that only a run that did it can have left, nil for none
 	Known   []*regexp.Regexp       // of a lost deed: the lines that the other deeds of its command print
 	Room    map[*regexp.Regexp]int // and how many of each they can print
 }
@@ -138,12 +141,21 @@ func deedsOf(command string) (deeds []deed, program string, partial bool) {
 		}
 		for _, d := range some {
 			d.place(line, i)
+			for _, p := range f.parts[i+1:] {
+				if p.seg.Prog() == "echo" { // in a file of its own, the exit of an older run can stand
+					if p.out != "" && p.out != f.parts[i].out {
+						d.Exit = nil
+					}
+					break
+				}
+			}
 			d.Stray, d.Again = slices.ContainsFunc(f.reads, func(n string) bool { return holdsLines(n) || slices.Contains(f.adds, n) }), f.again
 			if own := f.outs[i]; d.Silent && !(own != "" && f.again) { // nothing that is printed can be its line
 				d.Quiet, d.Hidden = true, d.Hidden || d.Lost
 			}
 			d.Loose = s.Bg || s.Depth > 0 && strings.ContainsAny(command, "`") || s.Depth > 0 && strings.Contains(command, "$(")
 			d.stand(f)
+			d.Shown = commitShown(line.Segs, f.parts, d)
 			d.Plain, d.Sound = d.Plain && (!d.Loose || s.Bg), d.Sound && !d.Loose && !d.Maybe // the exit can be that of the program around it
 			deeds = append(deeds, d)
 		}
@@ -289,6 +301,9 @@ func named(s hooks.FrameShellSeg, vars map[string][]string) hooks.FrameShellSeg 
 			text = v[0]
 		}
 		last := strings.LastIndexByte(text, '/')
+		if strings.Contains(unsubstituted(text), " ") { // more than a path
+			last = -1
+		}
 		switch {
 		case !strings.ContainsAny(text, "$`"):
 			words[i].Text, words[i].Expands = text, false
@@ -306,6 +321,17 @@ func named(s hooks.FrameShellSeg, vars map[string][]string) hooks.FrameShellSeg 
 
 // substitutedRE is a command whose output stands in a word.
 var substitutedRE = regexp.MustCompile("\\$\\([^()]*\\)|`[^`]*`")
+
+// unsubstituted is a text without the commands whose output stands in it.
+func unsubstituted(text string) string {
+	for {
+		less := substitutedRE.ReplaceAllString(text, "")
+		if less == text {
+			return text
+		}
+		text = less
+	}
+}
 
 // inOne is the segment when one variable holds its program and the first words after it, nil when none does.
 func inOne(s hooks.FrameShellSeg, vars map[string][]string) *hooks.FrameShellSeg {
@@ -420,7 +446,7 @@ func stepDeeds(args []string) (deeds []deed) {
 		field := args[i] == "--set" && i+2 < len(args)
 		switch {
 		case field && args[i+1] == stepKey:
-			deeds = append(deeds, deed{Kind: factStep, Step: stepName(args[i+2]), Says: saysWritten})
+			deeds = append(deeds, deed{Kind: factStep, Step: stepSet(args[i+2]), Says: saysWritten})
 			i += 2
 		case field && args[i+1] == unread: // it may be the step
 			deeds = append(deeds, deed{Kind: factStep, Step: unread, Says: saysWritten})
@@ -428,11 +454,11 @@ func stepDeeds(args []string) (deeds []deed) {
 		case args[i] == "--gate-passed" && !stand(args[i+1:], 4) || args[i] == "--init" && !stand(args[i+1:], 2):
 			deeds = append(deeds, deed{Kind: factStep, Step: unread, Says: saysWritten})
 		case args[i] == "--gate-passed": // the gate, its nonce, the time, the step
-			deeds = append(deeds, deed{Kind: factStep, Step: stepName(args[i+4]), Says: saysWritten})
+			deeds = append(deeds, deed{Kind: factStep, Step: stepSet(args[i+4]), Says: saysWritten})
 			i += 4
 		case args[i] == "--init":
 			deeds = append(deeds, deed{Kind: factStart, Sprint: sprintNumber(args[i+2]), Says: saysWritten},
-				deed{Kind: factStep, Step: stepName(args[i+1]), Says: saysWritten})
+				deed{Kind: factStep, Step: stepSet(args[i+1]), Says: saysWritten})
 			i += 2
 		}
 	}
@@ -497,11 +523,27 @@ func option(args []string, name string) string {
 	return ""
 }
 
+// stepName is the step that a value names, read as the snapshot's own reader does: what stands behind the file's name is
+// left out. "" when it names none.
 func stepName(v string) string {
-	if v == "" {
-		return ""
+	return strings.TrimSuffix(stepFile(v), ".md")
+}
+
+func stepFile(v string) string {
+	line, _, _ := strings.Cut(v, "\n")
+	d := record.SnapshotParse([]byte("## " + record.SnapshotSectionPosition + "\n- " + stepKey + ": " + line + "\n"))
+	return base.TrimRightSpaceC(record.SnapshotStepFile(d).Name)
+}
+
+var stepNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// stepSet is the step that a value written into the snapshot names, unread for words that do not begin with a file's name.
+func stepSet(v string) string {
+	step := stepName(v)
+	if step != "" && !stepNameRE.MatchString(step) || len(base.FieldsAwk(v)) > 1 && !strings.HasSuffix(stepFile(v), ".md") {
+		return unread
 	}
-	return strings.TrimSuffix(path.Base(v), ".md")
+	return step
 }
 
 func sprintNumber(v string) int {
@@ -550,6 +592,7 @@ func judge(d deed, o outcome) (f fact, did, unclear bool) {
 		}
 		return f, false, more || lost(o.Text, d.Known)
 	case said != nil:
+	case d.Shown != nil && d.Shown.MatchString(o.Text):
 	case d.Exit != nil && !d.Maybe && len(d.Exit.FindAllString(o.Text, -1)) == 1:
 		if d.Exit.FindStringSubmatch(o.Text)[1] != "0" {
 			return f, false, !failsWhole[d.Says]
