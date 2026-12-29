@@ -7204,40 +7204,6 @@ Provenance: batch 286, by ai-dlc-manager's cluster REPOGAPS; id allocated by lea
 
 verify: manual
 
-## BL-1540 — no check keeps the list of state files equal to what the programs build
-
-Filed 2026-12-28 (batch 286). DEFECT, OPEN. Owner: `core/schemas/pipeline-state-paths.json`.
-
-Observed, by reading 0.1478.0: the schema lists every top-level entry that the programs build under the pipeline's output directory, each transient or durable. Its text says that invariant I95 holds the list equal to what the programs build, in both directions, and holds the fields to their rules. No file under `core/scripts/go` and no line of `docs/invariant-index.md` names that invariant (control: I94 is found in both). So a new state file can ship unlisted, and then no ignore pattern is rendered for it.
-
-Goal, one done condition: a check fails when the programs build a state file that the schema does not list, or the schema lists one that nothing builds.
-
-1. BUILT. Derive the set from the Go that builds the paths, and compare it with the schema both ways.
-2. BUILT. The rules of the fields: a transient entry has an ignore pattern under the root and a durable one has none, and a pattern outside the root stands only in its own field.
-3. BUILT. The schema's text names the check that then exists. The description of `out_of_root` is reworded with it: it said that these paths are outside the root and made by the harness, and that every pattern under the root is refused. The field also takes a pattern for a name at any depth, the state directory included.
-4. BUILT. Names that package `base` makes beside another and removes again were covered by no entry: the temporary file that `World.FS.WriteFile` makes beside each file it writes, and the directory of a dead holder's lock while it is cleared. A program ended at that moment left one that git did not ignore, and the handoff's commit takes in the whole work tree.
-5. OPEN. The third such name, the file `<lock>.break`: the schema gets the `out_of_root` pattern `_bmad-output/**/*.lock.break`. Condition: a release that has the rule for it (built with item 4) is the oldest one a project's installed Go programs can be, when this row reaches it. That release is 0.1494.0. An update is supported from 0.1475.0 on (the operator's decision of 2026-12-29), so the condition is not met: it is met when that oldest release is 0.1494.0 or later. The programs of every Go release before 0.1494.0 lack the rule and refuse a schema with that row as malformed, and the retro's commit then stops with HARD_BLOCK (shown by a run of the programs of 0.1488.0). By reading: `pull apply` replaces the Go programs after the other files, so an apply that is stopped between the two leaves the new schema beside the old programs until it is run again.
-
-**PARTIAL (v0.1488.0).** Batch 286. Items 1 and 2: `TestStateListIsWhatIsBuilt` in `core/scripts/go/internal/jointest/statelist_test.go` reads the names from the Go source and compares them with the schema both ways; a name built where the scan cannot read it stands in a table there with the file that holds it, and the forms the scan cannot read are said at its head. The field rules were held by `record.StatefileSchemaParse` already; the test adds that an ignore pattern is for its entry's own name. Six locks, `pipeline-history` and `audit-anchors-archive.md` were missing from the schema and are added. Item 3 waits for the end of the shell update engine.
-
-**PARTIAL (v0.1494.0).** Batch 286. Item 4: the two names are now `.<name>.ai-dlc-tmp<digits>` and `<lock>.ai-dlc-tmp-dead.<pid>`, and the schema has one pattern for both, `*.ai-dlc-tmp[-0-9]*`, for every directory of the project. `TestStateListHasTheTemporaryNames` holds the pattern equal to the one package `base` states, and git's reading of it equal to `base`'s own. `<lock>.break` keeps its name, because breakers of two releases must take turns on one file (BL-1544). `out_of_root` now takes a pattern under the state directory in one form, `<root>/**/*<ending>`, which no row of `paths` can spell; an ending that a declared name has, a ledger's included, is refused.
-
-**PARTIAL (v0.1503.0).** Batch 286. Item 3: the descriptions in `core/schemas/pipeline-state-paths.json` name `TestStateListIsWhatIsBuilt` and `record.StatefileSchemaParse` for what each of them holds, and say that no check compares a `producer`, or a ledger, with the file it names: 63 of the 72 name a file that is gone, and the beginning `core/hooks/` is still read, by `retro land`. `out_of_root` says which patterns it takes and which it refuses. The two places of `core/schemas/write-format-steering.json` that named I95 are corrected too, and it says that no program takes a format from it. Only descriptions changed. `core/scripts/sync-transient-ignore.sh` still names I95 in a comment; it goes with the shell update engine (BL-1478). Item 5 stays open.
-
-Limits of item 4:
-
-- A file left under an older release's name (`.<name>.tmp<digits>`, `<lock>.dead.<pid>`) is not ignored. Nothing sweeps it, but for the recovery's own credits (`.recover-credit`).
-- The longest name of a file that `WriteFile` can write is 7 bytes shorter.
-- A wait that watches a directory passes over the temporary file of a lease only under the name of its own release: while programs older and newer than this release run together, the other's file, written while the wait watches, counts as work.
-- A project has the pattern once `scripts/ai-dlc/go/ai-dlc-update sync ignore` has run.
-- The rule for `out_of_root` does not see another spelling that reaches the state directory, such as `**/_bmad-output/x`.
-
-Step: n/a
-
-Provenance: batch 286, cluster REPOGAPS, by ai-dlc-db; id allocated by lead ai-dlc-manager.
-
-verify: manual
-
 ## BL-1544 — breaking a dead holder's lock can end with two holders, or with a lock that nobody holds
 
 **PARTIAL (v0.1494.0).** Batch 286, cluster LOCKBREAK. Items 1 and 2 are built. Items 3 and 4 are open: a program of an older release can still become a second holder, and a lock can still stay for a process that does not hold it where the file system fails or refuses a look.
