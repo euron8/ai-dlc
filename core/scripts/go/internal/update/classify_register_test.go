@@ -235,8 +235,14 @@ func TestClassifyRegisterLeavesASetupSite(t *testing.T) {
 	put(t, w.Root, at, strings.Replace(filled, "\n## Responsibilities\n", "\n## Responsibilities\n\n- Mine.\n", 1))
 	got, err = ClassifyRegister(w, r, core, false)
 	must(t, err)
-	if said := strings.Join(got.Lines, "\n"); got.Outcome != ClassifyWouldRegister || !strings.Contains(said, "\n- Mine.\n") || strings.Contains(said, "- `src/`") {
+	if said := strings.Join(got.Lines, "\n"); got.Outcome != ClassifyWouldRegister || !strings.Contains(said, "\n- Mine.\n") || strings.Contains(said, "- `src/`") || !strings.Contains(said, "put each value back in its place") {
 		t.Errorf("and a line of the project's elsewhere: %+v", got)
+	}
+	put(t, w.Root, got.Override, "other\n")
+	got, err = ClassifyRegister(w, r, core, false)
+	must(t, err)
+	if said := strings.Join(got.Lines, "\n"); got.Outcome != ClassifyLayerExists || !strings.Contains(said, "keep each value in it") {
+		t.Errorf("and a layer file in the way: %+v", got)
 	}
 }
 

@@ -23,11 +23,13 @@ For each file with a declared site, before overwriting with `theirs`:
 3. Re-locate each site by the SAME locator in the freshly-written `theirs`
    content and reinject ONLY the extracted value into the captured span
    (single-line sites) or the heading-block body (heading-block sites).
-   Touch nothing outside the captured span — a single-line site's
+   A line of prose in `theirs` can name the same `{token}`: where `ours` has the
+   value in that line, put the value in place of the token there too. Touch
+   nothing else — a single-line site's
    `<!-- {token} -->` doc comment two lines up is NOT part of the span and
    MUST survive from `theirs` untouched. After reinject, the file must equal
-   `theirs` byte-for-byte EXCEPT inside the declared site spans; if it differs
-   anywhere else, redo it from a clean `theirs` copy.
+   `theirs` byte-for-byte EXCEPT inside the declared site spans and at those
+   tokens; if it differs anywhere else, redo it from a clean `theirs` copy.
 4. **Anchor-drift:** if a site's locator cannot be found in the freshly-written
    `theirs` content, STOP and
    ask the operator where the value goes — do not drop the

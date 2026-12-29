@@ -183,7 +183,11 @@ func applyPlanOf(f applyFacts) (applyPlan, error) {
 	}
 	for _, core := range f.Drifted {
 		if core != applySkillSchema {
-			row(ApplyDecide, "drift", core, "the project changed this core file in place: move the change into an override, or take the release's file")
+			detail := "the project changed this core file in place: move the change into an override, or take the release's file"
+			if cost := classifyRevertCost(core); cost != "" {
+				detail += "." + cost + classifyTakeOut(core)
+			}
+			row(ApplyDecide, "drift", core, "%s", detail)
 			continue
 		}
 		if f.Refile == nil {

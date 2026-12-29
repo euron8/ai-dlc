@@ -113,7 +113,15 @@ func classifySites(w base.World, r ClassifyRefs, files []string, ref string, giv
 			refuse("not-compared", "%s: %v", installed, err)
 			continue
 		}
-		drifts := classifySiteDrifts(places, classifySiteText(theirs), blocks)
+		from, _, err := r.Dist.Show(r.Base, core)
+		if err != nil {
+			refuse("release-unreadable", "%v", err)
+			continue
+		}
+		var drifts []ClassifySite
+		if !classifySiteFilled(core, from, theirs, blocks) {
+			drifts = classifySiteDrifts(places, classifySiteText(theirs), blocks)
+		}
 		for _, s := range drifts {
 			say(s)
 		}

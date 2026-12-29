@@ -28,16 +28,30 @@ func classifyTokenStrict(blocks []ClassifyBlock) bool {
 	})
 }
 
+// classifyTokenFilled is what a line reads with its tokens filled.
+func classifyTokenFilled(line string) *regexp.Regexp {
+	var parts []string
+	for _, s := range classifyToken.Split(line, -1) {
+		parts = append(parts, regexp.QuoteMeta(s))
+	}
+	return regexp.MustCompile(`^(?s:` + strings.Join(parts, `.+`) + `)$`)
+}
+
+// classifyTokenKept says whether a filled line still holds more than the release's line does: it reads as one of the lines that the
+// release took out, and that one has more text beside its tokens.
+func classifyTokenKept(line, text string, gone []string) bool {
+	beside := func(l string) int { return len(classifyToken.ReplaceAllString(l, "")) }
+	return slices.ContainsFunc(gone, func(old string) bool {
+		return beside(old) > beside(line) && classifyTokenFilled(old).MatchString(text)
+	})
+}
+
 // classifyTokenFills keeps, after each line of a, the counts of lines of b it can end at.
 func classifyTokenFills(a, b []string) bool {
 	ends := make([]bool, len(b)+1)
 	ends[0] = true
 	for _, line := range a {
-		var parts []string
-		for _, s := range classifyToken.Split(line, -1) {
-			parts = append(parts, regexp.QuoteMeta(s))
-		}
-		filled := regexp.MustCompile(`^(?s:` + strings.Join(parts, `.+`) + `)$`)
+		filled := classifyTokenFilled(line)
 		next := make([]bool, len(b)+1)
 		for n, text := range b {
 			next[n+1] = ends[n] && (line == text || filled.MatchString(text))

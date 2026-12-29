@@ -1022,7 +1022,7 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
      and `override-readopt` is worked with the loop below; the rest state their own remedy.
      There is no list of kinds to compare a row against.
    - `DECISION …` — a call the apply could not make on its own: an unknown drift's
-     refile-vs-revert, a deletion, a token with no default. Decide each and record it as a
+     refile-vs-revert (of a file that setup filled values into, a revert deletes the values too: do it as the row says), a deletion, a token with no default. Decide each and record it as a
      decisions row. A deletion the program could not prove safe is not made: the file stays, and
      `DECIDE delete-consumer-modified <path> kept` says so.
    - A row whose detail begins `<i>/<n> ATOMIC` is one step of an ORDERED SEQUENCE. Do every step of that

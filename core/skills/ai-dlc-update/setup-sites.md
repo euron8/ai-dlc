@@ -25,7 +25,8 @@ consumer's `.claude/settings.json` hold them, and no role file states one.
 
 - A `single-line` site carries a `match` regex with exactly one capture group, and the captured group is the
   live consumer value. A site that also carries `after_line` is the first line matching `match` at or after the
-  nearest line matching `after_line`.
+  nearest line matching `after_line`. In `deploy-validate.md` the project's command can have several lines: then the
+  value is all of its lines inside that block of code, not only the one that `match` finds.
 - Mask, reinject and compare ONLY the captured span, never the whole line, wherever the site shares its line
   with fixed core prose.
 - A `heading-block` site spans everything between `heading` and the next occurrence of `next_heading`, exclusive
