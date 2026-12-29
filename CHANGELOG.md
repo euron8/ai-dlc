@@ -19,6 +19,14 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1519.0] - 2026-12-29
+
+### Two entries of the backlog are closed (BL-1276, BL-1583)
+
+- This is about the distribution's own backlog, `docs/backlog.md`. No program changes, and nothing changes in a project.
+- BL-1276 asked that five tests which run on every push of a project run only when their inputs moved. The operator dropped it on 2026-12-29, and it closes with the line `Dropped, not met:`. The goal was not reached and nothing was measured for the close.
+- BL-1583, the form that this close needed, is complete.
+
 ## [0.1518.0] - 2026-12-29
 
 ### A push of this repository goes ahead of the test runs of its builders (BL-1582)

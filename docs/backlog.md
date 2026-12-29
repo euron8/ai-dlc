@@ -2852,70 +2852,6 @@ Step: pipeline
 
 verify: manual
 
-## BL-1276 — 5 held-stale fixtures run on every consumer push
-
-**NOTE (efficiency).** Filed 2026-11-30 (batch 274, cluster K). Owner: `core/git-hooks/pre-push`, the stale branch of the read-set decision (`core/git-hooks/pre-push:2993`), plus the `#discards` hold.
-
-Goal: a consumer push runs a fixture only when its inputs moved or cannot be decided for a reason a read-set row can remove. One done condition: the five fixtures below no longer run on a consumer push whose changed set does not touch them, or each is recorded as undecidable with the reading that shows it.
-
-Subject: check-31-cited-sha, check-cycle-types-bypass, cycle-commits, phase-sequencing and exclusion-importer run on every graph push. Graph's committed read-set map (`.ai-dlc-fixture-readsets.tsv`, last touched fcb6afe96 2026-10-11) carries no `# digest` lines, and graph's local map holds `#discards 3` rows for the first four and `#discards 1` (STAT LOSS) for exclusion-importer. So their inputs are undecidable and the hold keeps them running.
-
-Baseline: s324, the five fixtures' own cost, fixture time only. exclusion-importer costs 28 s green (59 s red) by graph's `.git/ai-dlc-fixture-durations` (loaded costs), plus its in-pool trace; the other four cost 0 s green.
-
-Separately, a graph push that runs only these five has a suite-step median of 51 s (40 to 128 s) over 35 pipeline pushes from 2026-11-19 to 2026-11-29. About 20 s of that is non-fixture work inside the suite step's clock (tree hash, key building, trace report, durations merge), which this entry does not own.
-
-Expected movement: no target number (operator ruling, batch 259). The fixture seconds these five cost a consumer push fall from the fixture-time baseline above, not from the 51 s, read from `step elapsed` on graph's first complete sprint after a pull delivers the change; no session dispatches that pull.
-
-The step-value ruling "A step with no measured value goes" (`.claude/rules/operator-rulings.md`) is applied to the five by work item 3 below (the read-set and skip item), which decides each fixture's fate; this paragraph decides none.
-
-Work list:
-
-1. Read why each of the five is held: the `#discards` rows in graph's local map and what each fixture reads, from the rehearsal clone, read only.
-2. Give the four `#discards 3` fixtures and exclusion-importer a decidable read set, or record which cannot have one and why.
-3. Where an input set is decidable, let the stale branch skip the fixture on unchanged inputs, with a probe that the fixture still runs when one input moves.
-4. Measure the change on graph's next complete sprint: the same 35-push population shape, median seconds per push for the five.
-5. (Cause corrected in the batch 286 paragraph below.) exclusion-importer: its #discards come from stream drop notices under the push pool's load, while a solo trace is clean (3685 rows; canary, statpair and drops all 0). Give it a loss-only re-trace outside the loaded pool (for example in the detached post-green trace), or record why none can exist. Not designed: the deriver discards on drop notices because the lost paths are unknown, so any re-trace path needs its own trigger and its own loss proof.
-6. cycle-commits (operator ruling, batch 284): take a read-only look at its 5 STAT LOSS rows. The batch 283 lead reported that a metadata loss, not the `.pytest_cache` canary, now holds it; that is not re-derived here. Record what each row reads and whether a trace free of STAT LOSS can release it.
-
-Step: pipeline
-
-Provenance: batch 274, cluster K, read-only reading of graph's recovered hook outputs; id allocated by lead ai-dlc-01.
-
-**PARTIAL (v0.1319.0).** Batch 276, cluster G.
-- **Items 1-2 were read on a file:// clone of graph.** graph's hook and installed deriver are byte-identical to the distribution's, and graph's committed map never carried `# digest` lines (`git log -S'# digest '` finds 0 commits; control 1).
-  - check-31-cited-sha, check-cycle-types-bypass, cycle-commits and phase-sequencing are held at `#discards 3` by `LOSS CANARY: 3` on every trace, and a solo `--in-pool` trace reproduces it. The three paths are always `.pytest_cache/{.gitignore,CACHEDIR.TAG,README.md}`.
-  - Cause: pytest builds its cache under a `pytest-cache-files-` mkdtemp and renames it into place. The stream reports the creates under the temporary name, while the atime leg sees the post-rename paths.
-  - Those paths are git-ignored and the tree builders copy no ignored file, so they were created during the run and are not reads. The set already drops them; the canary compared after `readset_drop_git` only.
-  - exclusion-importer reads `#discards 2` from drop notices; its solo trace is clean.
-- **Item 3 built for the push pool's in-pool trace:** under `--in-pool` only, `core/scripts/derive-fixture-readsets.sh` filters the canary's atime list at its call site through `drop_ignored`, keeping submodule-inner paths and every name carrying a tab, `"` or `\` (drop_ignored drops those whether tracked or not), and fails closed (`canary=unreadable`).
-  - In the shared-tree modes (`--list` of 2 or more, `--all`, `--reconcile`, the detached post-green trace) the canary is unchanged (`core/scripts/derive-fixture-readsets.sh` "if [ -z \"$IN_POOL\" ]; then"): every fixture runs in one tree that nothing cleans between fixtures, so a prior fixture's ignored output can pre-exist there and a later fixture's unreported read of it is a real loss. Proven by `core/fixtures/readset-skip/run.sh` "LOCAL shared-tree ignored" (`--list "fxs1 fxs2"`: fxs1 writes an ignored file, fxs2 reads it unreported and is discarded, fxs1 maps), killed once by a hand mutant that deletes the `IN_POOL` guard (fxs2 then maps 1 path, no discard).
-  - The holds below are released through the in-pool trace, so the prediction stands.
-  - The header states it: "That filter exempts no reporter; it is not a trust root." It is not a second exemption to the STAT LOSS guard: the operator grant in plan action 1r covers that guard alone, and the guard is unchanged.
-  - No hook was edited. A clean trace writes local rows plus `#deriver`, and the stale branch (`core/git-hooks/pre-push` "st == \"stale\" && !(f in LOC)") stops running the fixture until a recorded input moves.
-  - Proven by `core/fixtures/readset-skip/run.sh` "IN-POOL ignored create" (a create renamed into an ignored dir is accepted) and "IN-POOL tracked under ignored" (an unreported read of a tracked file under an ignored dir still discards). Each was killed once by a hand mutant: filter removed, and filter widened to a directory prefix.
-- **Prediction:** on the record, only cycle-commits and phase-sequencing are released. check-31-cited-sha and check-cycle-types-bypass also carried STAT LOSS on their last trace, so each needs a trace free of STAT LOSS before three consecutive discards accumulate on the new hold key.
-- **Consumer cost:** a one-time re-trace on graph of at most 17 fixtures with local rows (the deriver sha moves); the distribution, at most 1.
-- **Item 5 (exclusion-importer) is NOT BUILT:** the loss-only re-trace is not designed (see item 5).
-- **Item 4** waits on graph's next complete sprint; no session dispatches that pull.
-- BL-868: the three new arms run in a deterministic stub world.
-
-**Operator ruling (batch 284, 2026-12-11).** On batch 283's question, the operator took the recommendation: "read-only look at cycle-commits' 5 STAT LOSS rows (recommended)", not "file it new". It is work item 6 above. The look is not taken here. The entry stays PARTIAL.
-
-**Reading (batch 285, cluster READINGS; records only; the entry stays PARTIAL, `verify: manual` unchanged, no LANDED line).** Items 4 and 6 are read on graph's recorded push outputs and its local read-set map, with no runs. Item 4, s326 (2026-12-08T00:28:00Z to 2026-12-12T19:44:53Z): 9 graph push outputs recovered, from session `tool-results` files and the scratchpad and `test-results` files that graph's sessions redirected to; graph's own outputs were picked by `fee_accrual_graph` and a `── fixture suite` section with `read-set keys`. A push that ran only the five ran exactly check-31-cited-sha and exclusion-importer, in 5 of the 9 (suite step 53, 53, 53, 54 and 57 s, median 53 s, against the 51 s of the 35-push s324 population); all 9 have median 56 s (53, 53, 53, 54, 56, 57, 91, 324, 341). check-cycle-types-bypass, cycle-commits and phase-sequencing ran in 4 of the 9 (the pushes whose inputs moved, and the update push), in 0 of the 5 pushes that ran only the five. check-31-cited-sha and exclusion-importer ran in 9 of 9. The recovered pushes are a floor: only pushes whose output was kept can be counted. A push output carries no per-fixture seconds; `.git/ai-dlc-fixture-durations` reads exclusion-importer 36 s green (28 s in the baseline), check-31-cited-sha 1 s, the other three 0 s (loaded costs). exclusion-importer is reported stale on every push although its in-pool trace says "recorded" on 7 of the 8 pushes that traced it and "discarded" once (12-12 14:46); its stale state is not cleared by that record. Item 6: graph's `.git/ai-dlc-fixture-readsets.local` now holds 246 rows for cycle-commits (245 paths, one `#deriver` row at the current deriver sha `5550cc23…`) and 0 `#discards` rows; the control, check-31-cited-sha, holds 1 `#discards 3` row ("STAT LOSS: 23 metadata report(s)"), and 37 fixtures in all carry one. cycle-commits, check-cycle-types-bypass and phase-sequencing were recorded by the in-pool trace of the 12-12 update push and released. The 5 STAT LOSS rows themselves are no longer in the map and graph's transcripts hold none, so what each read is not recoverable; no trace was taken. Residue: check-31-cited-sha stays held by its STAT LOSS discards (`discarded 3 times in a row … NOT re-traced`) and runs on every push; exclusion-importer remains stale (item 5 unbuilt). Not measured, and available: per-fixture seconds on a graph push (a solo trace on a `file://` clone would give them).
-
-**PARTIAL (v0.1352.0).** Batch 286, cluster BACKLOGFIX. Records and one brief; no code. Graph was read only. Each figure is measured unless it says otherwise.
-- **Item 5's cause is corrected.** Lost notices no longer hold exclusion-importer: 22 of the 23 push outputs recovered recorded its trace and one discarded it. A loss-only re-trace would not release it, so none is built.
-- **Two causes run it.** Graph's own edit removes both once its committed map is re-recorded; BL-1351 is not needed to release it (simulated with graph's hook functions).
-  - (A) Its rows `hook/lib` and `hook/lib/v4-core`, graph's one submodule, never equal the value the hook computes: 4,035 rows equal and 2 differ. Controls cycle-commits, phase-sequencing and check-cycle-types-bypass: 0 differ. This is an engine defect, filed as BL-1351.
-  - (B) Its inputs do move. The hook compares 3,018 inputs, 1,173 of them at or under `_bmad-output`, taken from the committed map. The newer local trace (4,037 paths, 2,340 there) never validates, so it is not used. Graph's own `scripts/check-exclusion-importers.sh:111-115` greps recursively from the repo root, and its `--include` limits which files are opened, not which directories are listed. Replayed on 30 consecutive push pairs from graph's origin reflogs (12-05 to 12-22, committed trees only), with the submodule rows removed: its compared inputs moved in 16 of 30, and in 9 of 30 outside `_bmad-output`. Over the unused local trace the figures are 22 and 11. Replayed over the 217 paths traced after the edit: 5 of 30 for a detector narrowed to `rebalancer/`, `server/` and `infra/lambda/`, whose Python is deployed as Lambda functions.
-- **The narrowing is graph's to make.** The fixture and the detector are graph's files, not core's. The proposed edit, and the re-record of graph's committed map it needs, are in `docs/reviews/graph-exclusion-importer-scan-brief.md`, which the operator carries.
-- **check-31-cited-sha is decidable.** Only three consecutive STAT LOSS discards on the current `run.sh` and deriver hold it ("23 metadata report(s) with no existence report"). It was recorded on the 12-03 02:16 push, was not stale on the 5 recovered pushes to 12-05 23:53, and was held again by 12-07 16:46. Graph's deriver changed on 12-06, which restarts the count, so the three discards probably fell in pushes that were not recovered (inferred). The hold clears when either file changes or a valid row lands. Remedy, not run: one solo sandbox trace on graph, with the map committed; whether that avoids the loss is unmeasured. The fixture costs 1 s a push.
-- **Owed:** graph's edit and map re-record from the brief; check-31-cited-sha's trace; then item 4's reading on a complete graph sprint after them. BL-1351 is separate. BL-1351 item 5 records a wider re-record of the map, not this one, as the consumer's own option for its submodule re-run; not run, with the exposure stated there.
-
-**PARTIAL (batch 286, PLANFLAG).** The operator decided on 2026-12-29 to drop this entry, not met ("yes, close the entires"). The goal was given up with the skip and not reached: the Go push program runs every project test on every push that delivers a tree, whether or not its inputs moved. No work is owed here. The cost stays with BL-1433 item 13, and wanting the skip back is a new request. The entry stays in this file only because the release program closes an efficiency entry with a measured outcome alone, and none was measured; it moves to the archive when that program has a form for a dropped entry (BL-1583).
-
-verify: manual
-
 ## BL-1284 — a one-file defect costs a distribution release 30-40 minutes of process, most of it fixed per-release overhead
 
 **DEFECT (efficiency).** Filed 2026-12-01 (batch 275, close), on operator instruction. Owner: CLAUDE.md "Build process", `docs/plans/graph-ledger-full-drain.md` action 0 (owner-rules block) and `.claude/rules/operator-rulings.md` "A tightly scoped defect is fast-tracked".
@@ -5686,33 +5622,5 @@ Step: n/a
 Provenance: batch 286, cluster STEPREC; id allocated by lead ai-dlc-manager.
 
 **PARTIAL (v0.1514.0).** Batch 286, cluster STEPREC. Item 1 is built; items 2 and 3 are open.
-
-verify: manual
-
-## BL-1583 — an efficiency entry that the operator dropped has no form to close with
-
-Done when an entry closed as dropped passes `backlog receipts` and `backlog rotate` with a line that claims no measurement, an efficiency close with neither that line nor an outcome is still refused by both, and BL-1276 is closed with it.
-
-Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/release/backlog_eff_close_decide.go`.
-
-The defect: E1 and the rotation asked every closed efficiency entry for a line that opens with the outcome words. The one short form they took says that the entry has no pipeline step and where its cost lives. For an entry whose step is the pipeline that is untrue, so a goal the operator gave up could not be closed truthfully. Found on BL-1276, which the operator closed on 2026-12-29 as dropped, not met.
-
-Work list:
-
-1. BUILT. One line in the entry's own text, outside a fence, closes it: `Dropped, not met: operator <YYYY-MM-DD>, "<the operator's words>"`. E1 and the rotation read it with one pattern that takes the whole line: a month from 01 to 12, a day from 01 to 31, words with at least one ASCII letter or digit that do not open with `<`, and nothing after the closing quote but a full stop. A refusal prints the form, and the printed form itself is refused until its words are filled in.
-2. BUILT. What it does not excuse. An outcome in the entry is judged as before, whatever the dropped line says. A dropped entry with a `Verdict:` or a removal line is refused as `DROPPED-CLAIMS`. The rules for a new filing do not change.
-3. OPEN. Close BL-1276 with the line. The stamp of a release runs the program of the main before it, which refuses a form that the same release brings, so the close goes in a later release.
-
-Limits:
-
-- No program checks that the operator said the words, or that the day exists in its month.
-- Words that hold a double quote are written with single ones.
-- The rotation asks only that the line is there. An outcome, a verdict or a removal line beside it is judged by E1: `backlog receipts` runs it on the live entries, and `backlog closes` on those a push adds to the archive.
-
-Step: n/a
-
-Provenance: batch 286, cluster DROPFORM, by ai-dlc-66; id allocated by lead ai-dlc-manager.
-
-**PARTIAL (v0.1517.0).** Batch 286. Items 1 and 2 are built; item 3 is open.
 
 verify: manual
