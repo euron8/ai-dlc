@@ -28,7 +28,7 @@ type mergeAdvOutPass struct {
 }
 
 // mergeAdvOutRender writes the pass file. Its bytes are compared with a file already there, so no sentence,
-// heading or field may move.
+// heading or field may move, except the writer's name, as mergeAdvOutAsWritten reads it.
 func mergeAdvOutRender(p mergeAdvOutPass) []byte {
 	var b strings.Builder
 	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
@@ -112,6 +112,23 @@ func mergeAdvOutLess(pass []byte, keys ...string) []byte {
 		}
 	}
 	return b.Bytes()
+}
+
+// mergeAdvOutAsWritten is the file on disk as it is compared with pass, this merge's output. The writer line is the
+// third. Where the disk's third line is pass's with mergeAdvHdrOldProgram in the writer's place, it is read as
+// pass's. Every other byte, and a file of fewer than three ended lines, is returned as it is.
+func mergeAdvOutAsWritten(pass, disk []byte) []byte {
+	end := []byte("\n")
+	now, was := bytes.SplitN(pass, end, 4), bytes.SplitN(disk, end, 4)
+	if len(now) < 4 || len(was) < 4 {
+		return disk
+	}
+	before, after, named := bytes.Cut(now[2], []byte(mergeAdvHdrProgram))
+	if !named || string(was[2]) != string(before)+mergeAdvHdrOldProgram+string(after) {
+		return disk
+	}
+	was[2] = now[2]
+	return bytes.Join(was, end)
 }
 
 // mergeAdvOutSame: the file on disk is this merge's output, or that output as it reads without the

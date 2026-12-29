@@ -27,7 +27,7 @@ const (
 	joinSubjTestMF     = joinSubjTestSlot + "/requirements-subject" + ".md"
 	joinSubjTestLogOld = "- (decision) a\n"
 	joinSubjTestLinked = "sub/state" // where a linked state directory really is
-	joinSubjTestProg   = "partition-subject" + ".s" + "h"
+	joinSubjTestProg   = "`round join`"
 )
 
 // joinSubjTestScene is a subject round of sprint 7: a base commit, a subject changed after it, and its split.
@@ -352,7 +352,7 @@ func TestJoinSubjRound(t *testing.T) {
 			head := "# requirements repair — sprint 7, pass 1 (joined from 3 shard records)\n\nJoined by `round join` from " + s.dir() +
 				"; window " + joinSubjTestSince + " .. " + joinSubjTestUntil + ";\nevery subject file and section copy was written by exactly one agent in that window;\n" +
 				joinSubjTestProg + ": prd ASSEMBLED: "
-			if !strings.HasPrefix(body, head) || strings.Count(body, "\n"+joinSubjTestProg+": ") != 1 {
+			if !strings.HasPrefix(body, head) || strings.Count(body, "\n"+joinSubjTestProg+": ") != 1 || strings.Contains(body, "partition-subject") {
 				t.Errorf("the record's head:\n%.900s", body)
 			}
 			link := "\n\n- artifact: " + joinSubjTestMF +
@@ -648,8 +648,8 @@ func TestJoinSubjTwoSectioned(t *testing.T) {
 	}
 	var by []string
 	for _, l := range strings.Split(s.read(s.rec()), "\n") {
-		if strings.HasPrefix(l, joinSubjTestProg+": ") {
-			by = append(by, strings.Join(strings.Split(l, " ")[1:3], " "))
+		if rest, ok := strings.CutPrefix(l, joinSubjTestProg+": "); ok {
+			by = append(by, strings.Join(strings.Split(rest, " ")[:2], " "))
 		}
 	}
 	if got := strings.Join(by, ", "); got != "product-brief ASSEMBLED:, prd ASSEMBLED:" {

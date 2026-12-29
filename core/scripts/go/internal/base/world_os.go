@@ -818,6 +818,31 @@ func (w idleWriter) Write(p []byte) (int, error) {
 	return w.to.Write(p)
 }
 
+// sizeSeen is the OutputFile of a command with an Idle. The command writes it by itself, so another size than at the
+// last look is all that shows it at work. The open file is asked, not its name, which the command can take away.
+// Both functions do nothing on nil.
+type sizeSeen struct {
+	f    *os.File
+	size int64
+}
+
+// look has the idle time start again when the size has moved. A size that cannot be read has not.
+func (s *sizeSeen) look(seen *idleSeen) {
+	if s == nil {
+		return
+	}
+	if st, err := s.f.Stat(); err == nil && st.Size() != s.size {
+		s.size = st.Size()
+		seen.touch(idleNow())
+	}
+}
+
+func (s *sizeSeen) close() {
+	if s != nil && s.f != nil {
+		s.f.Close()
+	}
+}
+
 // OSRun starts real commands. A Cmd with an empty Dir runs in cwd; a relative Dir is taken against it.
 func OSRun(cwd string) func(c Cmd) Out { return OSRunEnv(cwd, os.Environ) }
 
@@ -841,10 +866,10 @@ func OSRunExits(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 }
 
 // errOutputFile is Out.Err for a Cmd whose OutputFile stands beside a field it leaves no place for.
-var errOutputFile = errors.New("a command with an OutputFile takes no Stdin, Idle, Stdout or Stderr")
+var errOutputFile = errors.New("a command with an OutputFile takes no Stdin, Stdout or Stderr")
 
-// errGroupIdle is Out.Err for a Cmd whose Group stands beside an Idle.
-var errGroupIdle = errors.New("a command that shares its group's signals takes no Idle")
+// errGroupIdle is Out.Err for a Cmd whose Group stands beside an Idle and no OutputFile.
+var errGroupIdle = errors.New("a command that shares its group's signals takes no Idle without an OutputFile")
 
 // errToOutputEnd is Out.Err for a Cmd whose ToOutputEnd stands beside a field it cannot be kept with.
 var errToOutputEnd = errors.New("a command read to its output's end takes no OutputFile or Idle")
@@ -996,13 +1021,17 @@ func samePlace(a, b io.Writer) (same bool) {
 }
 
 // startInto starts cmd with an open file as both its streams and no input. The command holds the file itself,
-// so nothing here copies its output and its Wait waits for no one but the command.
-func startInto(cmd *exec.Cmd, path string, start func(*exec.Cmd) error) error {
+// so nothing here copies its output and its Wait waits for no one but the command. A watch that is not nil is given the file.
+func startInto(cmd *exec.Cmd, path string, watch *sizeSeen, start func(*exec.Cmd) error) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return err
 	}
-	defer f.Close() // this process's own; the command has its copy
+	if watch != nil {
+		watch.f = f // closed by watch.close
+	} else {
+		defer f.Close() // this process's own; the command has its copy
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, f, f
 	return start(cmd)
 }
@@ -1806,7 +1835,7 @@ func runShared(c Cmd, cmd *exec.Cmd, cwd string, e *Exits, out, errb *bytes.Buff
 		}
 		return err
 	}
-	begin, wait := func() error { return startInto(cmd, against(cwd, c.OutputFile), (*exec.Cmd).Start) }, own
+	begin, wait := func() error { return startInto(cmd, against(cwd, c.OutputFile), nil, (*exec.Cmd).Start) }, own
 	if c.OutputFile == "" {
 		toEnd := &outputEnd{e: e, groups: &commandGroups{}}
 		if !c.ToOutputEnd {
@@ -1853,13 +1882,13 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		if len(c.Argv) == 0 {
 			return Out{Exit: -1, Err: errors.New("no command")}
 		}
-		if c.OutputFile != "" && (len(c.Stdin) > 0 || c.Idle > 0 || c.Stdout != nil || c.Stderr != nil) {
+		if c.OutputFile != "" && (len(c.Stdin) > 0 || c.Stdout != nil || c.Stderr != nil) {
 			return Out{Exit: -1, Err: errOutputFile}
 		}
 		if c.ToOutputEnd && (c.OutputFile != "" || c.Idle > 0) {
 			return Out{Exit: -1, Err: errToOutputEnd}
 		}
-		if c.Group != GroupApart && c.Idle > 0 {
+		if c.Group != GroupApart && c.Idle > 0 && c.OutputFile == "" {
 			return Out{Exit: -1, Err: errGroupIdle}
 		}
 		cmd := exec.Command(c.Argv[0], c.Argv[1:]...)
@@ -1878,11 +1907,16 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			cmd.Stderr = c.Stderr
 		}
 		var seen *idleSeen
+		var file *sizeSeen // with an Idle and an OutputFile: what the command writes does not pass here
 		if c.Idle > 0 {
 			// Both streams, wherever they go: a byte on either is the command at work.
 			seen = &idleSeen{}
 			cmd.Stdout = idleWriter{cmd.Stdout, seen}
 			cmd.Stderr = idleWriter{cmd.Stderr, seen}
+			if c.OutputFile != "" {
+				file = &sizeSeen{}
+				defer file.close()
+			}
 		} else {
 			cmd.Stdout, cmd.Stderr = commandStream(cmd.Stdout), commandStream(cmd.Stderr)
 		}
@@ -1947,7 +1981,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 				start = func() error { return toEnd.start(cmd, lent.start) }
 			}
 			if c.OutputFile != "" { // opened here, so that a signal that came first leaves the file as it was
-				start = func() error { return startInto(cmd, against(cwd, c.OutputFile), lent.start) }
+				start = func() error { return startInto(cmd, against(cwd, c.OutputFile), file, lent.start) }
 			}
 			if toEnd != nil {
 				// A group with nothing left in it does not keep the terminal while its output is read on.
@@ -2045,6 +2079,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			case <-lent.behind():
 				lent.brought(pgid)
 			case <-idle:
+				file.look(seen)
 				if left := c.Idle - seen.since(idleNow()); left > 0 {
 					idle = idleAfter(left) // it wrote since the time was set: the rest of its time, from that byte
 				} else if c.Alive != nil && ask() {
@@ -2055,6 +2090,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 					case werr = <-done:
 						ended = true
 					default:
+						file.look(seen)
 						if left := c.Idle - seen.since(idleNow()); left > 0 {
 							idle = idleAfter(left)
 						} else {

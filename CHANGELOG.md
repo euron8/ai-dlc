@@ -19,6 +19,24 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1516.0] - 2026-12-29
+
+### A test suite that hangs is ended and reported (BL-1584)
+
+- `story integrate --suite` waited for its suite without end. A suite that hung left the command waiting for ever, and the summary said only `SUITE-NOT-FINISHED`.
+- **This changes what your project sees: a suite that prints nothing for 30 minutes is now ended.** The command then reports `SUITE-SILENT 1800`, ends with `RESULT FAIL` and exit 1, and keeps the suite's full log. The summary says how long the suite was silent, where the log is and what to do.
+- A suite whose output goes on reaching the log is never ended, however long it runs. Output that is held back counts as silence: a suite piped into `tail`, or a runner that prints everything at its end.
+- If your suite works for longer than that without output reaching the log, let the output through, or set `AI_DLC_SUITE_SILENCE` to more seconds (a whole number from 1 to 99999) under `env` in `.claude/settings.json`. Any other value is refused before a branch is merged. The limit cannot be switched off.
+- The limit looks at the log's size once each time it has passed, so a hung suite ends between one and two times the limit after its last output.
+- When the suite starts, the command now prints the log's path and the limit on standard error, so you can watch the log grow.
+
+### Records and refusals name programs that exist (BL-1533)
+
+- Three records named deleted scripts as their writer. A new requirements-subject file names `part subject map`, a merged adversarial or elicitation pass names `round merge adversarial`, and a joined repair record of the requirements subject puts `round join` before the line of each file it put together. Records that exist keep their text.
+- A pass that an older release merged still merges again as unchanged, and is not rewritten. Only the old program's name is accepted in its third line; any other change to that line is refused, as before.
+- When a file of the subject cannot be mapped or split, the refusal gives the `part map` or `part split` command that failed. When a review shard's content seal cannot be read, the refusal says so and names no script.
+- Limit: the programs of an older release compare the whole line. If you go back to one, it refuses to merge again a pass that this release merged.
+
 ## [0.1515.0] - 2026-12-29
 
 ### Seventeen commands that nothing starts are gone (BL-1523)

@@ -19,12 +19,11 @@ const (
 	joinPairSep = "@"
 	// joinReplayLimit is how long the replay of a lane round's derivations may take before it is no verdict.
 	joinReplayLimit = 10 * time.Minute
-	// joinRecordWriter is the command the record's header says joined it. No reader of a repair record reads
-	// that line. The two after it are the names the assemblers' lines stand under: the reader of repair records
-	// finds the assembled document's hash by the first.
+	// joinRecordWriter is the command the record's header says joined it, and the name a subject's assembled-file
+	// lines stand under; no reader of a repair record finds anything by it. joinRecordDocument is the name the assembled
+	// document's line stands under: the reader of repair records finds the document's hash by it.
 	joinRecordWriter    = "`" + JoinVerb + "`"
 	joinRecordDocument  = "partition-document" + ".s" + "h"
-	joinRecordSubject   = "partition-subject" + ".s" + "h"
 	joinSubjectManifest = "requirements-subject.md"
 )
 
@@ -290,7 +289,7 @@ func (r *joinRound) finish(wr joinWrOut, rep joinContractReport, spec joinSpecOu
 	docRel := ""
 	switch r.mode {
 	case joinWrSubject:
-		rec.Mode, rec.AssemblerName, rec.ArtifactPath = record.JoinRecordSubject, joinRecordSubject, r.split.Manifest
+		rec.Mode, rec.AssemblerName, rec.ArtifactPath = record.JoinRecordSubject, joinRecordWriter, r.split.Manifest
 		for _, s := range r.split.SHAs {
 			rec.ShaBefore += " " + s.Stem + joinPairSep + s.SHA256
 		}

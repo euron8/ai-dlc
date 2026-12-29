@@ -453,8 +453,9 @@ func (r *mergeAdvMainRun) finish() *mergeAdvMainStop {
 	}
 	r.pass.Era = ok && r.m.PassN == 1 && mergeAdvKeysCarries(era, base.EraToken)
 	out := mergeAdvOutRender(r.pass)
-	if r.there && !mergeAdvOutSame(r.pass, out, r.disk) {
-		return mergeAdvMainNo("%s", mergeAdvOutDiffers(r.pass, out, r.disk, r.gone))
+	disk := mergeAdvOutAsWritten(out, r.disk)
+	if r.there && !mergeAdvOutSame(r.pass, out, disk) {
+		return mergeAdvMainNo("%s", mergeAdvOutDiffers(r.pass, out, disk, r.gone))
 	}
 	switch {
 	case r.m.DryRun:

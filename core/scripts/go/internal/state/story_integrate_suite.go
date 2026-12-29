@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"ai-dlc/internal/base"
 )
@@ -35,10 +36,11 @@ func (r *storyIntegrateRun) unfinished() error {
 	return nil
 }
 
-// suite runs the suite once, with no time limit, and writes its summary. The suite writes both its streams into
+// suite runs the suite once and writes its summary. The suite writes both its streams into
 // the log itself, in their order, and the log is judged as it stands when the suite has ended: what a child it
 // left running prints later is no part of the answer. It has a group of its own on a terminal too, so that a signal
-// to this process leaves nothing of that group running; a question it asks there fails at once. The full log is
+// to this process leaves nothing of that group running; a question it asks there fails at once. Its one limit is on how long it writes
+// nothing: one whose output goes on reaching the log is never ended, and one that is leaves nothing of its group either. The full log is
 // kept, outside the tree, only where the summary cannot say what happened.
 func (r *storyIntegrateRun) suite() error {
 	if r.a.Suite == "" {
@@ -67,8 +69,10 @@ func (r *storyIntegrateRun) suite() error {
 	if err := r.w.FS.WriteFile(path, nil, 0o644); err != nil { // the file is there before the suite starts
 		return fmt.Errorf("the suite's log cannot be written: %w", err)
 	}
-	out := r.w.Run(base.Cmd{Dir: r.top, Argv: []string{"bash", "-c", r.a.Suite}, OutputFile: path, Group: base.GroupShared, OwnGroup: true})
-	if out.Err != nil {
+	fmt.Fprintf(r.w.Stderr, "%s: the suite is running and writes to %s; it is ended when nothing reaches that log for at least %d seconds (%s)\n", StoryIntegrateVerb, base.ShownName(path), r.silence, StoryIntegrateSilenceEnv)
+	out := r.w.Run(base.Cmd{Dir: r.top, Argv: []string{"bash", "-c", r.a.Suite}, OutputFile: path, Group: base.GroupShared, OwnGroup: true, Idle: time.Duration(r.silence) * time.Second})
+	silent := errors.Is(out.Err, base.ErrIdle)
+	if out.Err != nil && !silent {
 		return fmt.Errorf("the suite did not run: %w", out.Err)
 	}
 	text, err := r.w.FS.ReadFile(path)
@@ -76,6 +80,9 @@ func (r *storyIntegrateRun) suite() error {
 		return fmt.Errorf("the suite's log cannot be read: %w", err)
 	}
 	s := storyIntegrateReadSuite(out.Exit, string(text))
+	if silent {
+		s.Silent = r.silence
+	}
 	keep.Store(s.keepLog())
 	if err := r.writeSummary(r.w.FS, s.summary(base.ShownName(path))); err != nil {
 		return fmt.Errorf("the suite's summary cannot be written: %w", err)

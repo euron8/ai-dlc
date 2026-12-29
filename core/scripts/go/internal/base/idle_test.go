@@ -494,3 +494,90 @@ func TestInfoIsRegular(t *testing.T) {
 		t.Errorf("a fifo is neither a directory nor a link: %+v", st)
 	}
 }
+
+// A command that writes its output file by itself is at work when the file's size has moved since the last look, and is
+// stopped with its group when it has not. Clock and timer are the test's.
+func TestIdleWithAnOutputFile(t *testing.T) {
+	const idle = 10 * time.Minute
+	// Silent until the test says so, then one line, then silent for good. The child ignores TERM, so that it is gone
+	// only if the stop goes on to KILL its group.
+	const script = `echo $$ > "$1/main"
+sh -c 'trap "" TERM; echo $$ > "$1/child.tmp"; mv "$1/child.tmp" "$1/child"; while kill -0 $2 2>/dev/null; do sleep 0.1; done' sh "$1" $PPID &
+while [ ! -e "$1/go" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done
+echo x
+: > "$1/wrote"
+` + idleLasts
+	write := func(t *testing.T, dir string) {
+		if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o644); err != nil {
+			t.Error(err)
+		}
+		waitForFile(t, filepath.Join(dir, "wrote"))
+	}
+	stopped := func(t *testing.T, dir string, out Out) {
+		t.Helper()
+		if !errors.Is(out.Err, ErrIdle) || out.Exit != -1 {
+			t.Errorf("want ErrIdle and exit -1, got %+v", out)
+		}
+		if text := outputFileText(t, dir+"/out"); text != "x\n" {
+			t.Errorf("the file holds %q", text)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "child"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var child int
+		fmt.Sscan(string(b), &child)
+		for alive := true; alive; time.Sleep(5 * time.Millisecond) { // a killed child is there until the system has collected it
+			_, alive = OSAlive(child)
+		}
+	}
+	command := func(dir string) Cmd {
+		return Cmd{Argv: []string{"sh", "-c", script, "sh", dir}, OutputFile: "out", Idle: idle, OwnGroup: true}
+	}
+
+	t.Run("a file that grew starts the time again, one that did not ends it", func(t *testing.T) {
+		s := newIdleSeam(t)
+		dir := t.TempDir()
+		var asked atomic.Int32
+		c := command(dir)
+		c.Alive = func() bool { asked.Add(1); return false }
+		res := runIdle(t, dir, c)
+		s.wantArmed(t, "at the start", idle)
+		waitForFile(t, filepath.Join(dir, "child"))
+		write(t, dir)
+		s.advance(idle)
+		s.goOff()
+		s.wantArmed(t, "after the file grew", idle)
+		if asked.Load() != 0 {
+			t.Error("Alive was asked though the file grew")
+		}
+		s.advance(idle)
+		s.goOff()
+		stopped(t, dir, <-res)
+	})
+
+	t.Run("what it wrote while Alive was asked counts, whatever Alive says", func(t *testing.T) {
+		s := newIdleSeam(t)
+		dir := t.TempDir()
+		var asked atomic.Int32
+		c := command(dir)
+		c.Alive = func() bool {
+			if asked.Add(1) == 1 {
+				write(t, dir)
+			}
+			return false
+		}
+		res := runIdle(t, dir, c)
+		s.wantArmed(t, "at the start", idle)
+		waitForFile(t, filepath.Join(dir, "child"))
+		s.advance(idle)
+		s.goOff()
+		s.wantArmed(t, "after the file grew", idle)
+		s.advance(idle)
+		s.goOff()
+		stopped(t, dir, <-res)
+		if asked.Load() != 2 {
+			t.Errorf("Alive was asked %d times, want 2", asked.Load())
+		}
+	})
+}

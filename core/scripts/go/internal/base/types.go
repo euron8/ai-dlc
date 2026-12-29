@@ -71,6 +71,10 @@ type Cmd struct {
 	// An end is collected at once, except when something the command left still holds its output: then up
 	// to the grace later, and until then the command counts as running, for Idle as for Timeout. If Alive
 	// panics or ends its goroutine, the command's group is killed first.
+	//
+	// With an OutputFile the file's size is looked at each time the idle time has passed, and another size than at the
+	// look before starts it again. A silent command is so stopped between one and two idle times after its last
+	// byte, and one that writes its file again in place at the same size counts as silent.
 	Idle  time.Duration
 	Alive func() bool
 	// Stdout, Stderr: nil keeps the command's output in Out; set, the output goes there as it is written and
@@ -79,7 +83,7 @@ type Cmd struct {
 	// settings, and it gets the keys. One that dies of INT, QUIT or HUP ends the process as that signal does, and so
 	// does a quit key or a hangup it survives, once it has ended; one that is stopped stops this process's group too,
 	// also when this process is in the background and the command needs the terminal, and gets it when this process is
-	// continued in front. One with an Idle is never in front: its output passes through this process.
+	// continued in front. One with an Idle is never in front.
 	//
 	// A command that is given no terminal so, while this process has one, runs in this process's own group, as under a shell script: it
 	// can ask on /dev/tty and through a stream that is the terminal, and it shares the keyboard with a pager that reads
@@ -92,7 +96,7 @@ type Cmd struct {
 	// streams straight into it, in the order written; its input is empty and Out holds no output. Run returns
 	// when the command itself has ended: a child it left may still write to the file. The name is taken as it
 	// is given, a relative one against World.Cwd. A file that cannot be opened is Out.Err, and so is
-	// OutputFile together with Stdin, Idle, Stdout or Stderr; the command is not started then.
+	// OutputFile together with Stdin, Stdout or Stderr; the command is not started then.
 	OutputFile string
 	// ToOutputEnd false: once the command itself has ended, what a child it left still writes is read for the grace
 	// and no longer. True: Run returns when everything that holds the command's output has closed it, however late,
@@ -106,7 +110,7 @@ type Cmd struct {
 	// with OutputFile or Idle.
 	ToOutputEnd bool
 	// Group says what a signal that the command, or something it started, sends to the command's whole group does to
-	// this process. Not with Idle.
+	// this process. With Idle only beside an OutputFile.
 	// Apart from it, and with every value: a command that has the terminal and dies of INT, QUIT or HUP ends this process by
 	// that signal, also when it was sent to the command alone.
 	Group GroupSignals
@@ -130,7 +134,7 @@ const (
 	// command has ended: every signal that ends a process by default, INT only when the command died of it. Until
 	// then is until the command itself has ended, and with ToOutputEnd until its output has. INT, for a command in this
 	// process's own group, is judged when the command itself ends: a later one ends this process at once. A signal
-	// sent to the command alone, to a group it made for itself (timeout does), and the TERM and KILL of a Timeout, are none.
+	// sent to the command alone, to a group it made for itself (timeout does), and the TERM and KILL of a Timeout or an Idle, are none.
 	GroupShared
 	// GroupSharedINT: as GroupShared, and INT also when the command survives it. So does
 	// a script that waits for the command's output, or that has a trap for INT which ends it.

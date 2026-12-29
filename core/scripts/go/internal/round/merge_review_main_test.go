@@ -854,3 +854,14 @@ func TestMergeReviewIrregular(t *testing.T) {
 		}
 	}
 }
+
+// A seal that cannot be asked about a shard is the shard's refusal, and it names no command.
+func TestMergeReviewShardSealUnreadable(t *testing.T) {
+	const want = "p/a.md: the shard's content seal cannot be read (why more); a shard whose seal cannot be read is not merged: re-dispatch the reviewer for that shard"
+	for _, legacy := range []bool{false, true} {
+		got := mergeReviewShardSealed(mergeReviewShardFile{Path: "p/a.md", Key: "a"}, seal.ReviewAnswer{}, &seal.Fault{Cause: seal.CauseUsage, Text: "why\nmore\n"}, legacy)
+		if got == nil || got.Reason != want || got.Owner != "a" || got.Exit != 1 {
+			t.Errorf("legacy %v: %+v", legacy, got)
+		}
+	}
+}

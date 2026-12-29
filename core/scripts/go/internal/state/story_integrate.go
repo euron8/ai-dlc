@@ -30,6 +30,7 @@ type storyIntegrateRun struct {
 	base     string // the commit --base names, before the first merge
 	findings int
 	tests    int
+	silence  int         // seconds the suite may write nothing
 	opened   atomic.Bool // the summary holds this run's own text; read by an exit function
 }
 
@@ -46,6 +47,11 @@ func StoryIntegrate(w base.World, args []string) base.Result {
 		return storyRefuse(w, "%s: %v; nothing was merged", StoryIntegrateVerb, err)
 	}
 	r := &storyIntegrateRun{w: w, a: a}
+	if a.Suite != "" {
+		if r.silence, why = storyIntegrateSilence(w.Env(StoryIntegrateSilenceEnv)); why != "" {
+			return storyRefuse(w, "%s: %s; nothing was merged", StoryIntegrateVerb, why)
+		}
+	}
 	for _, step := range []func() error{r.ready, r.strategy, r.unfinished, r.merges, r.logs, r.records, r.registry, r.suite} {
 		if err := step(); err != nil {
 			return storyRefuse(w, "%s: %v", StoryIntegrateVerb, err)

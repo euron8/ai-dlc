@@ -39,6 +39,10 @@ func groupChild(dir string) {
 		c.ToOutputEnd = true
 	case "idle":
 		c.Idle = time.Hour
+	case "idle, output file":
+		c.Idle, c.OutputFile = time.Hour, at("output")
+	case "idle passed":
+		c.Idle, c.OutputFile = 100*time.Millisecond, at("output")
 	case "a zero byte":
 		c.Env = []string{"A=b\x00c"}
 	case "timeout":
@@ -212,6 +216,9 @@ func TestGroupSignals(t *testing.T) {
 		{name: "INT to the program", group: shared, script: ": > $1/ready; exec sleep 600", sig: syscall.SIGINT, exit: 130},
 		{name: "HUP to the program", group: shared, script: ": > $1/ready; exec sleep 600", sig: syscall.SIGHUP, exit: 129},
 		{name: "not with an idle time", group: shared, how: "idle", script: "exit 3", heard: errGroupIdle.Error()},
+		{name: "an idle time, output file", group: shared, how: "idle, output file", script: "echo said; exit 3", heard: `3 "said\n"`},
+		{name: "an idle time, output file, TERM", group: shared, how: "idle, output file", script: term, exit: 143},
+		{name: "an idle time, output file, passed", group: shared, how: "idle passed", script: "exec sleep 600", heard: ErrIdle.Error()},
 		{name: "a zero byte in its environment", group: shared, how: "a zero byte", script: "exit 3", heard: "exec: environment variable contains NUL"},
 		{name: "a watcher that does not answer", group: shared, how: "no answer", script: "exit 3", heard: "refused"},
 	} {

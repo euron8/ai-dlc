@@ -479,7 +479,7 @@ func TestStoryIntegrateSuite(t *testing.T) {
 	if got := f.get(sum); got != "suite_exit: 0\npass_lines: 1\nfail_lines: 0\n" || len(f.logs()) != 0 {
 		t.Errorf("%q %v", got, f.logs())
 	}
-	if suite.Dir != f.w.Root || suite.Timeout != 0 || suite.Idle != 0 || !strings.HasPrefix(suite.OutputFile, f.path(".git/ai-dlc/integrate-suite-")) {
+	if suite.Dir != f.w.Root || suite.Timeout != 0 || suite.Idle != 1800*time.Second || !strings.HasPrefix(suite.OutputFile, f.path(".git/ai-dlc/integrate-suite-")) {
 		t.Errorf("the suite was started as %+v", suite)
 	}
 	// A failed one that says what failed.

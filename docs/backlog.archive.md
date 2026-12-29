@@ -62202,3 +62202,78 @@ Provenance: batch 286, cluster PLANFLAG; id allocated by the lead.
 **LANDED (v0.1515.0).** Batch 286, cluster PLANFLAG. Items 1 to 4 are built.
 
 verify: sh p=docs/plans/graph-ledger-full-drain.md; g=core/skills/ai-dlc/steps/gate-validation.md; m=core/skills/ai-dlc/enforcement-map.yaml; grep -qF 'THE RELEASE PUSH IS THE GATE' "$p" && grep -qF 'V5 is the forgery floor' "$g" && grep -qF 'fabricated-SHA refusal' "$m" || exit 9; ! grep -qF -e '--no-verify' "$p" && ! grep -qF 'caught only by the byte-match' "$g" && ! grep -qF 'fabricated-SHA byte-match' "$m"
+## BL-1533 — text that ships still sends its reader to files that the Go cutover deleted
+
+Filed 2026-12-28 (batch 286). DEFECT. Owner: `core/schemas/pause-routing.json` and the files that `mayNameOld` in `core/scripts/go/internal/jointest/oldnames_decide.go` leaves out of the name join.
+
+Observed, by reading 0.1477.0: 0.1475.0 deleted the scripts that the Go programs replace. `TestNoFileNamesADeletedFile` reads the tracked files for their names, and leaves out the Go tree, `core/schemas/` and the data kept for the shell update engine. `pause_branch_text` in `core/schemas/pause-routing.json` is among what it leaves out. The hooks put that text into the lead's context as it stands, when the operator types a message to a live pipeline and when an answer asks for a handoff. It told the lead to clear the pause and to find the lines to read again with two scripts that are not there.
+
+Goal, one done condition: no text that ships, and no open plan in `docs/plans/`, tells a person or an agent to run, read or trust a file that the cutover deleted.
+
+Work list:
+
+1. BUILT. The pause text gives `scripts/ai-dlc/go/ai-dlc session clear-pause` and `scripts/ai-dlc/go/ai-dlc session resume-ranges`, as `SKILL.md` does. `TestPauseTextNamesNoDeletedFile` reads the three texts that the hooks give the lead against the list of deleted files.
+2. BUILT. The last line of every rendered role definition named the deleted hook `ai-dlc-protect`. It says now that a protected file is read with the native Read tool, never with a context-mode tool. The Go renderer and the kept shell renderer print the same line: in an installed project the kept `--check` accepts the 19 definitions that the Go wrote, and refuses them with one line changed.
+3. BUILT. The refusal of `sprint check` for stories in one flat directory gives `sync artifact-paths`. The other Go text that names an old script was read line by line. A sentence that someone acts on, and the header of a new record file, name what ships. A marker that is recognised in older records stays, and so does text about a script that still ships.
+4. BUILT. The prose of the schemas is reworded, and the four `declared_in` paths and two anchors of `write-format-steering.json` that named a script now name the Go files that state the formats. Two things stay for good: `header_lines` of `audit-anchors.json`, by which an old header is recognised, and the hook rows of `pipeline-state-paths.json`, since `retro land` finds the files a hook writes by their `core/hooks/` prefix.
+5. BUILT. `enforcement-map.yaml`, `layer-contract.yaml`, `fixture-manifest.md` and the files of `reconcile/` name the verbs and the Go files. The rows of `fixture-manifest.md` that list the old tests stay, because `paths core`, `check stub-audit`, the write guard and every program that asks for the core list read them.
+6. BUILT. The six plans that were open at the cutover and still ordered deleted programs. By the operator's decision of 2026-12-29 four are closed: `consumer-context-footprint.md`, `graph-pull-0195-to-0201.md`, `hermetic-fixtures-poc.md` and `pre-push-wall-clock.md` say under their titles that they are not to be executed. The decision closes them; it does not say that their work was done. The other two stay open and are reworked: `pipeline-efficiency-analysis.md` orders the Go programs, and marks its Python steps as not runnable by a session until the extractor is a Go program; `graph-ledger-full-drain.md` is BL-1576. `openPlans` in `core/scripts/go/internal/jointest/oldnames_decide.go` no longer lists the four. The 50 plans that a banner had closed before stay as they are: they still name deleted programs, and they are records. The done condition is about text that ships and about open plans.
+7. BUILT. The header of a new joined repair record says "Joined by `round join`"; it named `join-remediator-shards.sh`, which 0.1475.0 deleted. Records that exist keep their line. No program takes anything from it: `ConvRepairParse`, and the kept `validate-adversarial-convergence.sh`, take labelled lines, part markers and the assembled document's line. The line that names `partition-document.sh` below it stays, since both read it back. So does the `capture-heads` marker of a story file (`handoff_block_decide.go`), which is compared with the one in older stories.
+8. BUILT. When a file that a program sealed was changed outside Write and Edit, the content seal's refusal said "re-run <name>, which writes the file and seals it again", with the name that the seal row holds. For a joined repair record that was `join-remediator-shards`, which 0.1475.0 deleted, and for a requirements file `requirements-bookkeeping`. The refusal says now to restore the bytes with Edit, and gives no program to run. None would do: a join refuses once the document it assembled has moved, and no requirements verb writes a file anew. The stored names stay, since they are in the write ledger, and the refusal still gives one where it says who wrote the file. `TestJoinSealRefusalIsFollowed` changes a record, reads the refusal and restores the record.
+9. BUILT. The marker line of every rendered role definition and `rule-19.md` named `render-agent-definitions`, which 0.1506.0 deleted. Both name `ai-dlc sync agents` now. `SyncAgentsPrefix` is the opening that the old and the new line share, so `sync agents`, `uninstall.sh` and the old-names report know a definition of either. `--check` judges the marker line by that opening and the rest of the file byte for byte. Without that, the push of a self-update, which runs the project's pre-push file with the new programs, would have been refused on definitions that nobody had changed. The name join reports neither place, since it misses a name without its extension and leaves the Go tree out. It is not widened: of the 232 hyphenated names of deleted files, 38 occur without an extension in the shipped text outside the Go tree, and most are words in use, such as `sprint-review`. The places were read. `rule-19.md` was the only one that sent a reader to a deleted program, and it is the control that the search finds one.
+10. BUILT. Text that the programs write or print named deleted scripts. The paths are under `core/scripts/go/internal/`.
+   - `record/part_subject_decide.go`: a sprint's requirements-subject file says that `part subject map` wrote it. No program compares the file with a new one.
+   - `round/merge_adv_output_decide.go`: a merged adversarial or elicitation pass says that `round merge adversarial` merged it. A merge compares its output with a pass file that is there already. There, the third line may hold `merge-adversarial-shards.sh`, the one name that older releases wrote, in the place of the new one: such a pass merges again as unchanged and is not rewritten. Any other change to the line is refused, also words put in beside the old name.
+   - `round/join_finish.go`: a joined repair record of the requirements subject puts `round join` before the line of each file that was put together. No reader goes by that name, and a second join refuses where a record is there and never compares it.
+   - `shard/part_subject.go`: the refusals for a file that cannot be mapped or split give the `part map` or `part split` command that failed. Two more gave the old scripts' options, and name `part subject map` and `part subject split` now.
+   - `round/merge_review_shard_decide.go`: the refusal of a review shard says that its content seal cannot be read, and names no command, since the merge reads the seal itself.
+   - `release/repo_literals_decide.go`: invariant I91 no longer exempts `core/scripts/validate-steering-budget.sh`, which is deleted.
+   Before this was built, the strings of the five built programs were searched for the names of the deleted scripts, with `content-seal.sh` as the control, and every name found was traced to its source. Apart from the tables of replaced programs and the patterns that recognise older text and older commands, these were the places. The openings `partition-document: REFUSED` and `partition-subject: REFUSED` stay: they name who refuses and order nothing.
+   Found and left: the capture-heads line of a story (`checks/handoff_block_decide.go:15`) names `validate-handoff-evidence.sh`, and stays by item 7, since an older installed program also compares that line of a committed story byte for byte.
+   Found and left too: `round/join_finish.go:26` puts `partition-document.sh` before the same line of a document's record, and stays by item 7, since the reader of repair records finds the hash by it.
+
+Step: n/a
+
+Provenance: batch 286, by ai-dlc-manager's cluster REPOGAPS; id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1506.0).** Batch 286. Item 1 shipped in 0.1479.0, items 2 and 3 in 0.1481.0, items 7 and 8 in 0.1482.0, and items 4 and 5 are built here. The entry stays open for item 6.
+
+**PARTIAL (v0.1514.0).** Batch 286. Item 6 is built: four plans are closed by the operator's decision, and the two that stay open are reworked. The entry stays open for item 9.
+
+**PARTIAL (v0.1515.0).** Batch 286. Item 9 is built. The entry stays open for item 10.
+
+**LANDED (v0.1516.0).** Batch 286. Item 10 is built, and with it every item.
+
+verify: manual
+
+## BL-1584 — a suite that hangs leaves `story integrate` waiting for ever
+
+Done when a suite that writes nothing for a set time is ended and reported as a finding of its own, and one whose output goes on reaching the log is not.
+
+Filed 2026-12-29 (batch 286). DEFECT. Owner: `core/scripts/go/internal/state/` (the `story_integrate_suite*` files) and `core/scripts/go/internal/base/` (`Cmd.Idle`).
+
+Reported as PC-S327-STORY-INTEGRATE-SUITE-NO-TIMEOUT. When a suite hangs, the command waits with it for ever, the summary says only `SUITE-NOT-FINISHED`, and the caller is told nothing.
+
+The suite was started with no limit. No record says that this was decided: the shell script before it had none either.
+
+Work list:
+
+1. BUILT. Package base takes `Cmd.Idle` together with `OutputFile`, and with a shared `Group` only then. The sign of life is the size of the file, looked at each time the idle time has passed.
+2. BUILT. `story integrate` ends a suite that writes nothing for 1800 seconds, or for the seconds in `AI_DLC_SUITE_SILENCE`. The finding is `SUITE-SILENT <seconds>`, exit 1. The summary opens with that word, says what to do and has no `suite_exit` line, and the full log is kept. A setting that is no whole number from 1 to 99999 is refused before the first merge.
+3. BUILT. A line on standard error at the suite's start names the log and the limit.
+
+Limits:
+
+- A hung suite ends between one and two times the limit after its last byte.
+- What counts is output that reaches the log. Output held back in a pipe (`| tail`), in a runner that prints at its end or in a program's own buffer reads as silence.
+- A suite that writes its log again in place at the same size reads as silent.
+- The suite's process group is ended. A child that moved itself to another group or session goes on running, as it does when a signal ends the command.
+- A suite that hangs and goes on printing is not ended: there is no limit on the whole run.
+
+Step: implementation
+
+Provenance: batch 286, cluster SUITELIMIT; id allocated by lead ai-dlc-manager.
+
+**LANDED (v0.1516.0).** Batch 286. Items 1 to 3.
+
+verify: sh cd core/scripts/go || exit 9; grep -q "^func TestIdleWithAnOutputFile(" internal/base/idle_test.go || exit 9; grep -q "^func TestStoryIntegrateSuiteHangs(" internal/state/story_integrate_silence_test.go || exit 9; n="$(go test -count=1 -v -run "^(TestIdleWithAnOutputFile|TestStoryIntegrateSuiteSilent|TestStoryIntegrateSuiteHangs)$" ./internal/base ./internal/state | grep -c -E "^--- PASS: ")"; [ "$n" = 3 ] || exit 3
