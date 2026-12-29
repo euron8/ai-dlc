@@ -74,7 +74,11 @@ func pullFinish(w base.World, args []string, artifacts pullArtifacts) base.Resul
 	if outcome == ApplyFinished {
 		made = append(made, pullEscalations(w)...)
 	}
-	if err := pullDecide(r, made); err != nil {
+	// While the update is not finished, an override may be away for a moment, and nothing writes a row again that is dropped.
+	if outcome == ApplyFinished || pullStampNames(r.Proj, pair.theirs) {
+		err = pullDecisionsCarried(r.Proj, pair.theirs)
+	}
+	if err = errors.Join(err, pullDecide(r, made)); err != nil {
 		if outcome == ApplyFinished {
 			err = fmt.Errorf("the pull is finished and stamped, and its decisions were not all written: %w", err)
 		}

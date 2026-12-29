@@ -84,6 +84,7 @@ func pullClassifyTaken(r *pullRun, d *Dist, theirs string) (out pullSettled, err
 	if err != nil {
 		return out, err
 	}
+	merges := pullMergesOf(p, theirs)
 	for _, row := range rows {
 		// The apply that went through has dropped each conflict that is no concern of this pull.
 		if told[row.Digest] || row.Theirs != theirs && row.Family != keyConflictHunk {
@@ -91,6 +92,7 @@ func pullClassifyTaken(r *pullRun, d *Dist, theirs string) (out pullSettled, err
 		}
 		switch row.Family {
 		case keyConflictHunk:
+			_, row.Path = merges.carries(row.Path, row.Digest) // a renamed override is not a retired one
 			made, settled, err := pullHunkTaken(p, row)
 			if err != nil {
 				return out, err
@@ -175,13 +177,15 @@ func pullHunkTaken(p Proj, row KeyLedgerRow) (made ApplyDecision, settled bool, 
 	if err != nil {
 		return made, false, err
 	}
-	was := ""
+	was, retired := "", false
 	for _, o := range prior {
-		if o.Path == row.Path && distIsID(o.Ours) {
-			was = o.Ours
+		if o.Path == row.Path {
+			if retired = o.Resolved == "-"; distIsID(o.Ours) {
+				was = o.Ours
+			}
 		}
 	}
-	return pullHunkDecision(row, both, now, there, was), true, nil
+	return pullHunkDecision(row, both, now, there, retired, was), true, nil
 }
 
 // pullAskKeep puts a row into the ledger, with the committed content of the file it is about.

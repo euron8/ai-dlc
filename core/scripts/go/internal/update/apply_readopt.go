@@ -304,8 +304,11 @@ func applyReadoptWrite(p Proj, r applyReadopt, how, note string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", base.ShownName(r.Rel), err)
 	}
-	_, err = applyOverrideWrite(p, r, OvrStamp, want)
-	return err
+	if _, err = applyOverrideWrite(p, r, OvrStamp, want); err != nil {
+		return err
+	}
+	_ = pullMergeSettled(p, r.Rel, r.Override.Body) // without it the decisions go by whether the override is an open change
+	return nil
 }
 
 // applyOverrideWrite puts want in the override's place, or with OvrRetire takes the file away, reads that back and
