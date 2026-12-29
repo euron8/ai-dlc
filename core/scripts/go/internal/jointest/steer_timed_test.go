@@ -3,9 +3,7 @@ package jointest
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -26,7 +24,7 @@ type timedWorld struct {
 	dir   string
 	lines []map[string]any
 	hist  string
-	spoil func(at string) string // damages the time of the Proceeded line, once every time has been moved
+	spoil func(at string) string // damages the time of the Proceeded line
 	opt   string                 // the option that is recommended
 	more  string                 // lines of the entry that belong to an act that cannot be undone
 }
@@ -151,6 +149,7 @@ func (x *timedWorld) want(label string, r base.Result, exit int, line string) {
 }
 
 const (
+	timedAct     = "touch acted-mark"
 	timedProceed = "scripts/ai-dlc/go/ai-dlc decision proceed " + timedID + " --release HOLD key"
 	timedMatch   = "MATCH 2030-01-02T02:00:00Z 2030-01-02T03:00:00Z "
 	// The line after a reply that came later than an act of the decision.
@@ -188,6 +187,8 @@ func TestTimedReplyInsideTheWindow(t *testing.T) {
 			x.result("02:21", "a1", true)
 			x.reply("02:30", timedID, "wait")
 		}, "TIMED-ANSWERED 2030-01-02T02:30:00Z", "TIMED-ANSWERED 2030-01-02T02:30:00Z", "wait", ""},
+		{"a reply in the first of two windows", func(x *timedWorld) { x.reply("02:30", timedID, "wait"); x.block("02:31", "03:01") },
+			"TIMED-ANSWERED 2030-01-02T02:30:00Z", "TIMED-ANSWERED 2030-01-02T02:30:00Z", "wait", ""},
 	} {
 		x := newTimed(t)
 		c.seed(x)
@@ -246,9 +247,6 @@ func TestTimedNewestReplyEverywhere(t *testing.T) {
 		want := "TIMED-ANSWERED 2030-01-02T03:04:00Z -- (none)\nBODY stop\n" + line
 		if got := string(x.ask("03:06", c.verb).Printed); got != want {
 			t.Errorf("%s: %q, want %q", c.label, got, want)
-		}
-		if got := x.shell(strings.TrimPrefix(c.verb, "decision "), "20:00").out; got != want {
-			t.Errorf("%s, shell: %q, want %q", c.label, got, want)
 		}
 	}
 }
@@ -410,9 +408,6 @@ func TestTimedProceedAgainBeside(t *testing.T) {
 		x := newTimed(t)
 		x.beside(c.good)
 		x.call("03:41", "p2", timedProceed)
-		if got := x.shell("proceed", "20:00").out; !strings.HasPrefix(got, c.line) {
-			t.Errorf("the first call went well %v, shell: %q, want %q", c.good, got, c.line)
-		}
 		x.want("after a refused call beside it", x.ask("03:41:01", record.DecProceedVerb), c.exit, c.line)
 	}
 }
@@ -435,9 +430,6 @@ func TestTimedProceedAgainDamagedTime(t *testing.T) {
 		x.want("the first proceed", x.ask("03:01:02", record.DecProceedVerb), 0, timedMatch)
 		x.result("03:01:05", "p1", true)
 		x.call("03:03", "p2", timedProceed)
-		if got := x.shell("proceed", "20:00").out; !strings.HasPrefix(got, c.line) {
-			t.Errorf("%s, shell: %q, want %q", c.label, got, c.line)
-		}
 		steerPut(t, x.pending(), x.spoiled([]byte(x.entry())), basetest.Start)
 		if got := x.ask("03:03:01", record.DecProceedVerb).Values["line"]; !strings.HasPrefix(got, c.line) {
 			t.Errorf("%s: %q, want %q", c.label, got, c.line)
@@ -445,94 +437,9 @@ func TestTimedProceedAgainDamagedTime(t *testing.T) {
 	}
 }
 
-// timedStamp is a time as the files and the answers write it; in a block's heading only the minute is there.
-var timedStamp = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d|(Recommended\) at )(\d\d:\d\d)Z`)
-
-// timedShift moves every time in a text.
-func timedShift(b []byte, by time.Duration) []byte {
-	return timedStamp.ReplaceAllFunc(b, func(m []byte) []byte {
-		if s := timedStamp.FindSubmatch(m); len(s[2]) > 0 {
-			at, _ := time.Parse("15:04", string(s[2]))
-			return []byte(string(s[1]) + at.Add(by).Format("15:04") + "Z")
-		}
-		at, _ := time.Parse("2006-01-02T15:04:05", string(m))
-		return []byte(at.Add(by).Format("2006-01-02T15:04:05"))
-	})
-}
-
-type timedShell struct {
-	out, entry string // what the script printed, and the entry as it left it, in the test's own times
-	acted      bool   // the act was run
-}
-
-const timedAct = "touch acted-mark"
-
-// timedScript runs the script in args[0] with bash and gives what it printed.
-func timedScript(t *testing.T, root, home string, args ...string) (string, string, error) {
-	t.Helper()
-	cmd := exec.Command("bash", args...)
-	cmd.Dir = root
-	cmd.Env = append(basetest.CleanEnv(), "AI_DLC_PROJECT_ROOT="+root, "HOME="+home, "CLAUDE_CODE_SESSION_ID=s")
-	out, errs := newCapture(t), newCapture(t)
-	cmd.Stdout, cmd.Stderr = out.File, errs.File
-	err := cmd.Run()
-	return out.String(), errs.String(), err
-}
-
-// shell asks the kept shell script the same question on the same files. The script reads the machine's own clock, so
-// every time in the files is moved: now is the time that the clock then stands at.
-func (x *timedWorld) shell(verb, now string) timedShell {
-	x.t.Helper()
-	at, err := time.Parse(time.RFC3339, timedAt(now))
-	if err != nil {
-		x.t.Fatal(err)
-	}
-	by := time.Now().UTC().Truncate(time.Minute).Sub(at)
-	script := decShellReader(x.t)
-	x.ask("03:05", record.DecVerifyVerb) // puts the transcript on disk
-	root, home := x.t.TempDir(), x.t.TempDir()
-	corpus := filepath.Join(home, ".claude", "projects", record.TranscriptSlug(root))
-	moved := func(from, to string) {
-		b, err := os.ReadFile(from)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return
-			}
-			x.t.Fatal(err)
-		}
-		steerPut(x.t, to, x.spoiled(timedShift(b, by)), basetest.Start)
-	}
-	entry, err := filepath.Rel(x.w.Root, x.pending())
-	if err != nil {
-		x.t.Fatal(err)
-	}
-	for _, p := range []string{x.pending(), record.HistoryRequestsPath(x.w)} {
-		rel, err := filepath.Rel(x.w.Root, p)
-		if err != nil {
-			x.t.Fatal(err)
-		}
-		moved(p, filepath.Join(root, rel))
-	}
-	moved(filepath.Join(x.dir, "s.jsonl"), filepath.Join(corpus, "s.jsonl"))
-	args := []string{script, verb, timedID, "--dir", corpus, "--release", "HOLD", "key"}
-	if verb == "pre-act" {
-		args = []string{script, verb, timedID, "--", timedAct}
-	}
-	out, errs, err := timedScript(x.t, root, home, args...)
-	if err != nil && out == "" {
-		x.t.Fatalf("%s: %v\n%s", verb, err, errs)
-	}
-	left, err := os.ReadFile(filepath.Join(root, entry))
-	if err != nil {
-		x.t.Fatal(err)
-	}
-	_, err = os.Stat(filepath.Join(root, "acted-mark"))
-	return timedShell{out: string(timedShift([]byte(out), -by)), entry: string(timedShift(left, -by)), acted: err == nil}
-}
-
-// During the transition a decision that one program's proceed released is read by the other: both know both spellings,
-// and both read the newest of two Proceeded lines.
-func TestTimedShellReadsTheSame(t *testing.T) {
+// The two spellings of a proceed call are read alike: a transcript may hold the one of the script that is gone. Of two
+// Proceeded lines the newest is read.
+func TestTimedVerifyReadsEitherSpelling(t *testing.T) {
 	const old = "scripts/ai-dlc/timed-decision.sh proceed " + timedID + " --release HOLD key"
 	for _, c := range []struct {
 		label string
@@ -546,17 +453,12 @@ func TestTimedShellReadsTheSame(t *testing.T) {
 			x.result("03:01:05", "p1", false)
 		}, "TIMED-NOT-PROCEEDED"},
 		{"an early Go proceed", func(x *timedWorld) { x.call("02:20", "a1", timedProceed) }, steer.TimedActedEarly + " " + timedAt("02:20")},
-		{"the act, then the reply", func(x *timedWorld) { x.call("02:20", "a1", timedProceed+"; true"); x.reply("02:30", timedID, "wait") },
-			steer.TimedActedEarly + " " + timedAt("02:20") + " -- an act of this decision at " + timedAt("02:20") + " came before the operator's reply (" + timedAt("02:30") + " -- (none))"},
-		{"the reply, then the act", func(x *timedWorld) { x.reply("02:10", timedID, "wait"); x.call("02:20", "a1", timedProceed+"; true") }, "TIMED-ANSWERED " + timedAt("02:10")},
+		{"an early shell proceed", func(x *timedWorld) { x.call("02:20", "a1", old) }, steer.TimedActedEarly + " " + timedAt("02:20")},
 	} {
 		x := newTimed(t)
 		c.seed(x)
 		if got := x.ask("03:05", record.DecVerifyVerb).Values["line"]; !strings.HasPrefix(got, c.line) {
-			t.Errorf("%s: the Go program says %q, want %q", c.label, got, c.line)
-		}
-		if got := x.shell("verify", "20:00").out; !strings.HasPrefix(got, c.line) {
-			t.Errorf("%s: the shell script says %q, want %q", c.label, got, c.line)
+			t.Errorf("%s: %q, want %q", c.label, got, c.line)
 		}
 	}
 
@@ -572,81 +474,31 @@ func TestTimedShellReadsTheSame(t *testing.T) {
 	steerPut(t, x.pending(), []byte(text), basetest.Start)
 	spent := "TIMED-SPENT " + timedID + " already proceeded at " + timedAt("03:03:01")
 	if got := x.ask("03:05", record.DecProceedVerb).Values["line"]; got != spent {
-		t.Errorf("two lines, Go: %q, want %q", got, spent)
-	}
-	if got := x.shell("proceed", "20:00").out; strings.TrimSpace(got) != spent {
-		t.Errorf("two lines, shell: %q, want %q", got, spent)
+		t.Errorf("two lines: %q, want %q", got, spent)
 	}
 }
 
-// The kept shell script answers a reply inside the window, and its proceed writes only where the Go program's does. An
-// open window runs from 02:00 to 03:00 with the clock at 02:32, and a passed one ended at 03:00 with the clock at 20:00:
-// a test binary is stopped long before 27 minutes are over, so how long a run takes decides nothing.
-func TestTimedShellProceeds(t *testing.T) {
-	first := func(x *timedWorld, failed bool) {
-		x.call("03:01", "p1", timedProceed)
-		x.want("the first proceed", x.ask("03:01:02", record.DecProceedVerb), 0, timedMatch)
-		x.result("03:01:05", "p1", failed)
-	}
-	for _, c := range []struct {
-		label string
-		open  bool // the window is open
-		seed  func(x *timedWorld)
-		line  string // what the output opens with; all of it where it ends in a line end
-		more  int    // the Proceeded lines that the shell's proceed adds
-	}{
-		{"a reply inside the window", true, func(x *timedWorld) { x.reply("02:30", timedID, "HOLD key") }, "TIMED-ANSWERED 2030-01-02T02:30:00Z -- (none)\nBODY HOLD key\n", 0},
-		{"no reply inside the window", true, func(x *timedWorld) {}, steer.TimedEarly, 0},
-		{"a reply to another decision", true, func(x *timedWorld) { x.reply("02:30", "DP-7-12", "HOLD key") }, steer.TimedEarly, 0},
-		{"the act, then the reply", true, func(x *timedWorld) {
-			x.call("02:20", "a1", timedProceed+"; true")
-			x.reply("02:30", timedID, "stop")
-		}, steer.TimedEarly + " 2030-01-02T02:00:00Z -- an act of this decision at 2030-01-02T02:20:00Z came before the operator's reply (2030-01-02T02:30:00Z -- (none))", 0},
-		{"the reply, then the act", true, func(x *timedWorld) {
-			x.reply("02:10", timedID, "wait")
-			x.call("02:20", "a1", timedProceed+"; true")
-		}, "TIMED-ANSWERED 2030-01-02T02:10:00Z -- (none)\nBODY wait\n", 0},
-		{"a reply on each side of the act", true, func(x *timedWorld) {
-			x.reply("02:10", timedID, "wait")
-			x.call("02:20", "a1", timedProceed+"; true")
-			x.reply("02:30", timedID, "stop")
-		}, "TIMED-ANSWERED 2030-01-02T02:30:00Z -- (none)\nBODY stop\n" + timedActFirst, 0},
-		{"a reply in the first of two windows", true, func(x *timedWorld) {
-			x.reply("02:30", timedID, "wait")
-			x.block("02:31", "03:01")
-		}, "TIMED-ANSWERED 2030-01-02T02:30:00Z -- (none)\nBODY wait\n", 0},
-		{"an early act", false, func(x *timedWorld) { x.call("02:20", "a1", "mytool note '"+timedProceed+"'") }, steer.TimedActedEarly + " 2030-01-02T02:20:00Z", 0},
-		{"no early act", false, func(x *timedWorld) {}, timedMatch, 1},
-		{"again after a call that failed", false, func(x *timedWorld) { first(x, true) }, timedMatch, 1},
-		{"again after a call that did not", false, func(x *timedWorld) { first(x, false) }, "TIMED-SPENT", 0},
-	} {
-		x, now := newTimed(t), "20:00"
-		if c.open {
-			now = "02:32"
-		}
-		c.seed(x)
-		r := x.shell("proceed", now)
-		got, left := r.out, r.entry
-		if !strings.HasPrefix(got, c.line) || strings.HasSuffix(c.line, "\n") && got != c.line {
-			t.Errorf("%s: %q, want %q", c.label, got, c.line)
-		}
-		if n := strings.Count(left, "**Proceeded:**") - strings.Count(x.entry(), "**Proceeded:**"); n != c.more {
-			t.Errorf("%s: %d Proceeded lines were added, want %d", c.label, n, c.more)
-		}
-	}
-
-	// An act that cannot be undone is not run where verify would refuse it for an act dated too early.
+// An act that cannot be undone is not run where verify would refuse it for an act dated too early.
+func TestTimedPreActEarly(t *testing.T) {
+	const act = "touch acted-mark"
 	for _, early := range []bool{false, true} {
 		x := newTimed(t)
-		x.lines, x.opt, x.more = x.lines[:1], timedAct+", cannot be undone", "**Irreversible act:** "+timedAct+"\n**Act performer:** lead\n"
+		home := t.TempDir()
+		x.ctl.SetEnv("HOME", home)
+		x.ctl.SetEnv("CLAUDE_CODE_SESSION_ID", "s")
+		x.dir = filepath.Join(home, ".claude", "projects", record.TranscriptSlug(x.w.Root))
+		x.lines, x.opt, x.more = x.lines[:1], act+", cannot be undone", "**Irreversible act:** "+act+"\n**Act performer:** lead\n"
 		x.block("02:00", "03:00")
 		line := timedMatch
 		if early {
 			x.call("02:20", "a1", "mytool note 'scripts/ai-dlc/go/ai-dlc decision pre-act "+timedID+"'")
 			line = steer.TimedActedEarly + " 2030-01-02T02:20:00Z"
 		}
-		if r := x.shell("pre-act", "20:00"); !strings.HasPrefix(r.out, line) || r.acted == early || strings.Contains(r.entry, "**Act check:**") == early {
-			t.Errorf("pre-act, early act %v: %q, acted %v, the entry:\n%s", early, r.out, r.acted, r.entry)
+		x.ask("03:05", record.DecVerifyVerb) // puts the transcript on disk
+		r := base.Call(x.w, record.DecPreActVerb, timedID, "--", act)
+		_, err := os.Stat(filepath.Join(x.w.Root, "acted-mark"))
+		if !strings.HasPrefix(r.Values["line"], line) || (err != nil) != early || strings.Contains(x.entry(), "**Act check:**") == early {
+			t.Errorf("early act %v: %q, acted %v, the entry:\n%s\n%s", early, r.Values["line"], err == nil, x.entry(), r.PrintedErr)
 		}
 	}
 }

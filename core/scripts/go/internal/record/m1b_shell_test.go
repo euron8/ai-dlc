@@ -3,7 +3,6 @@ package record
 import (
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,84 +13,12 @@ import (
 )
 
 // The tests of this file hold the Go to what the shell programs' own text, or a named part of it, answered on the
-// same input, once under the C locale and once under a UTF-8 one. Those that call m1bKept or basetest.Kept compare
-// with recorded answers; the others run a shell program that is still there.
+// same input, once under the C locale and once under a UTF-8 one. The answers are recorded.
 
 const m1bUTF8 = "en_US.UTF-8"
 
 // m1bWide are the characters a library separator set takes; the plain controls stand first.
 var m1bWide = []string{" ", "\t", "x", "\r", "\v", "\f", "\u0085", "\u00a0", "\u2003"}
-
-// m1bShellPath finds a shell program by walking up from the test's directory.
-func m1bShellPath(t *testing.T, dir, name string) string {
-	t.Helper()
-	d, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for ; ; d = filepath.Dir(d) {
-		p := filepath.Join(d, "core", dir, name+"."+"sh")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-		if filepath.Dir(d) == d {
-			t.Skipf("no core/%s/%s above the test: nothing to compare with", dir, name)
-		}
-	}
-}
-
-// m1bPart is the text of a shell program from the line that opens with from (blanks aside) to the first line
-// after it, or that line itself, that ends with to.
-func m1bPart(t *testing.T, path, from, to string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, l := range strings.Split(string(data), "\n") {
-		if len(out) == 0 && !strings.HasPrefix(strings.TrimLeft(l, " \t"), from) {
-			continue
-		}
-		out = append(out, l)
-		if strings.HasSuffix(l, to) {
-			return strings.Join(out, "\n") + "\n"
-		}
-	}
-	t.Fatalf("%s holds no part from %q to %q", filepath.Base(path), from, to)
-	return ""
-}
-
-// m1bRun runs a bash script under a locale and returns its lines. It skips where the locale is not installed.
-func m1bRun(t *testing.T, w base.World, locale, script string, args ...string) []string {
-	t.Helper()
-	probe := w.Run(base.Cmd{Argv: []string{"bash", "-c", `x="$(printf '\303\251')"; printf %s "${#x}"`}, Env: []string{"LC_ALL=" + locale}})
-	if want := map[string]string{"C": "2", m1bUTF8: "1"}[locale]; string(probe.Stdout) != want {
-		t.Skipf("the box has no working locale %s", locale)
-	}
-	out := w.Run(base.Cmd{Argv: append([]string{"bash", "-c", script, "x"}, args...), Env: []string{"LC_ALL=" + locale}})
-	if out.Err != nil || out.Exit != 0 {
-		t.Fatalf("%s: %v exit %d: %s", locale, out.Err, out.Exit, out.Stderr)
-	}
-	return strings.Split(strings.TrimSuffix(string(out.Stdout), "\n"), "\n")
-}
-
-// m1bBoth runs a script that prints one line for each argument under both locales.
-func m1bBoth(t *testing.T, script string, args []string, check func(t *testing.T, i int, got string)) {
-	t.Helper()
-	for _, locale := range []string{"C", m1bUTF8} {
-		t.Run(locale, func(t *testing.T) {
-			w, _ := basetest.World(t)
-			got := m1bRun(t, w, locale, script, args...)
-			if len(got) != len(args) {
-				t.Fatalf("%d answers to %d rows: %q", len(got), len(args), got)
-			}
-			for i := range args {
-				check(t, i, got[i])
-			}
-		})
-	}
-}
 
 // m1bKept gives the recorded answer of the shell to each row, one line for a row, under both locales. count is
 // the number of recorded answers; tokens are as for Calls.
@@ -323,25 +250,18 @@ func TestM1bAgentWordAsTheUpdate(t *testing.T) {
 	})
 }
 
-// The record's own reading, by the command that takes it. The Go refuses what either locale refuses.
+// The record's own reading, by the command that took it. The Go refuses what either locale refused.
 func TestM1bOwedAsTheShell(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "check-owed-derivations")
-	part := m1bPart(t, prog, `awk -F'\t' -v rf="$TMP/rows"`, `"$TMP/awk.err"`)
 	const row = "OWED\ta.md:1\tc\t3\t4\tr\tl"
 	rows := []string{row, "OWED\ta", "OWED\té.md:1\tc\t3\t4\tr\tl", "OWED\t\xff.md:1\tc\t3\t4\tr\tl", "OWED\ta.md:1\tc\t3\xff\t4\tr\tl"}
 	for _, c := range m1bWide {
 		rows = append(rows, c, c+row, "OWED\ta.md:1"+c+"\tc\t3\t4\tr\tl")
 	}
-	script := `TMP="$(mktemp -d)"; for l; do printf '%s\n' "$l" > "$TMP/rec"; ` + part + `echo "$?"; done; rm -f "$TMP"/*; rmdir "$TMP"`
 	refused := make([]bool, len(rows))
-	w, _ := basetest.World(t)
+	calls := basetest.Kept(t, 64).Calls(t)
 	for _, locale := range []string{"C", m1bUTF8} {
-		got := m1bRun(t, w, locale, script, rows...)
-		if len(got) != len(rows) {
-			t.Fatalf("%d answers to %d rows", len(got), len(rows))
-		}
-		for i, g := range got {
-			refused[i] = refused[i] || g != "0"
+		for i, r := range rows {
+			refused[i] = calls.Answer(locale, r).Out != "0" || refused[i]
 		}
 	}
 	for i, r := range rows {
@@ -351,20 +271,14 @@ func TestM1bOwedAsTheShell(t *testing.T) {
 	}
 }
 
-// The subject manifest's file lines, by the function that prints them and the read that takes them.
+// The subject manifest's file lines, by the function that printed them and the read that took them.
 func TestM1bManifestAsTheShell(t *testing.T) {
-	prog := m1bShellPath(t, "scripts", "partition-subject")
 	var rows []string
 	for _, c := range append([]string{"  ", "\t ", " \t"}, m1bWide...) {
 		rows = append(rows, "prd"+c+"notes/p.md", "prd notes/p"+c+"q.md", "prd notes/p.md"+c)
 	}
-	block := func(l string) string {
-		return "<!-- REQUIREMENTS_SUBJECT v1\nfile: " + l + "\nREQUIREMENTS_SUBJECT_END -->\n"
-	}
-	script := `export LC_ALL=C; f="$(mktemp)"; ` + m1bPart(t, prog, "manifest_files()", `"$1"`) + "}\n" +
-		`for l; do printf '<!-- REQUIREMENTS_SUBJECT v1\nfile: %s\nREQUIREMENTS_SUBJECT_END -->\n' "$l" > "$f"; read -r st rel <<< "$(manifest_files "$f")"; printf '%s|%s\n' "$st" "$rel"; done; rm -f "$f"`
-	m1bBoth(t, script, rows, func(t *testing.T, i int, got string) {
-		m := PartSubjectManifestParse([]byte(block(rows[i])))
+	m1bKept(t, 72, rows, func(t *testing.T, i int, got string) {
+		m := PartSubjectManifestParse([]byte("<!-- REQUIREMENTS_SUBJECT v1\nfile: " + rows[i] + "\nREQUIREMENTS_SUBJECT_END -->\n"))
 		if len(m.Files) != 1 || m.Files[0].Stem+"|"+m.Files[0].Path != got {
 			t.Errorf("%q: the shell reads %q, the Go %+v", rows[i], got, m.Files)
 		}

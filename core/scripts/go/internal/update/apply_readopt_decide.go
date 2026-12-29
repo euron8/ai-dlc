@@ -94,9 +94,9 @@ type applyShadow struct {
 	Files   []string
 }
 
-// applyShadowOf reads the value as readopt-override.sh does, which is not as checks.LayerShadowParts does: a file name
+// applyShadowOf does not read the value as checks.LayerShadowParts does: a file name
 // loses its spaces and keeps a tab, the entry's file is the first part's, even an empty one, and a heading is what follows
-// the last "#" of its part. Stricter than the shell: every file named counts, and so does a "#" with nothing after it.
+// the last "#" of its part. Every file named counts, and so does a "#" with nothing after it.
 func applyShadowOf(value string) applyShadow {
 	var s applyShadow
 	file := ""

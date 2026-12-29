@@ -21,24 +21,6 @@ const (
 	frameSourceWord = "BASH" + "_SOURCE"
 )
 
-// frameModuleRoot is the directory that holds go.mod, found by walking up from this package.
-func frameModuleRoot(t *testing.T) string {
-	t.Helper()
-	d, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(d, "go.mod")); err == nil {
-			return d
-		}
-		if filepath.Dir(d) == d {
-			t.Fatal("no go.mod above the test's directory")
-		}
-		d = filepath.Dir(d)
-	}
-}
-
 // frameReg is one hook registration as a settings file writes it.
 type frameReg struct {
 	Event, Matcher, Command string

@@ -31,21 +31,6 @@ func repoNames(text, word string) bool {
 	return false
 }
 
-// repoEnforcers finds each clause whose code nothing raises. The enforcer is a file that is there and holds
-// the code, or an old file a verb took the place of. files holds nil for a file that is not there.
-func repoEnforcers(clauses []checks.LayerClause, files map[string]*string, replaced func(old string) bool) (out []base.Finding) {
-	for _, c := range clauses {
-		text := files[c.Enforcer]
-		switch {
-		case text == nil && !replaced(c.Enforcer):
-			out = append(out, repoFind("I36", repoContract, 0, "%s names the enforcer %s, which is not there and which no verb replaces", c.ID, c.Enforcer))
-		case text != nil && !repoNames(*text, c.Code):
-			out = append(out, repoFind("I36", repoContract, 0, "%s claims the code %s, which its enforcer %s never writes", c.ID, c.Code, c.Enforcer))
-		}
-	}
-	return out
-}
-
 // repoPointers is the files the contract pins as pointers: they state no clause and name those of others. A role
 // that is not one of the three is an error: its file would be judged as nothing.
 func repoPointers(contract string) (out []string, err error) {

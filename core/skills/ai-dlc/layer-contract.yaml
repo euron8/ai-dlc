@@ -6,7 +6,7 @@
 # clauses lived across `overrides/README.md`, `extensions/README.md`, `SKILL.md` Rule 27 and
 # `core-manifest.md`, with no single home, no version, and no verdict. Measured on the
 # reference consumer at v0.180.0: of the clauses those four files state, THIRTEEN were enforced
-# by `validate-layer-entries.sh` or `reconcile/layer-drift.sh`, seven elsewhere, four only
+# by `ai-dlc check layer-entries` or `ai-dlc-update classify --only layers`, seven elsewhere, four only
 # partially, and SEVENTEEN by nothing at all — three of those admitting it verbatim in their own
 # prose (`extensions/README.md` still carries "No scanner enforces it" and "this rule is
 # unenforced" at the restriction clause). Both reporters returned `0 error(s), 0 warning(s)`
@@ -23,32 +23,15 @@
 # held to. Precedent: `core-manifest.md` classifies itself as machinery for the same reason.
 #
 # THE BINDING IS ON A TOKEN THE ENFORCER EMITS — `code:` is `E1`..`W6` for the authoring-time
-# validator, or the literal pull-time status string for the drift classifier. The join cannot
-# rot into a second vocabulary that has to be hand-synced, and I36 runs it in BOTH directions,
-# so a clause naming a code its enforcer does not emit fails the build AND a code an enforcer
-# emits that no clause claims fails the build. The seventeen-unenforced state and its mirror,
-# an undocumented status, both become unrepresentable.
-#
-# THIS PARAGRAPH USED TO SAY "ALREADY EMITS" AND THAT WAS MEASURABLY FALSE FOR TWENTY OF THE
-# FORTY-THREE CLAUSES. I36 tests it with `grep -qF` over the WHOLE enforcer file, comments
-# included. Measured at contract_version 9: of the 22 codes bound to validate-layer-entries.sh,
-# EIGHTEEN appeared nowhere in it but comments and two more only inside a neighbouring code's
-# message prose; both GM codes were comment-only as well. Those clauses satisfied this file's
-# central join on text no run could ever print — so no finding they produced could be joined
-# back to the rule behind it, and a clause whose code no code path emits reads to I36 exactly
-# like one that passed. The word "already" was the tell: nothing had been sprinkled into the
-# scripts to make the join work, and that was being reported as a virtue.
-#
-# The fix is that the code is now an ARGUMENT to the emitter rather than a token in its prose,
-# and **I64** holds it there — per-enforcer, keyed on the emission site rather than on the file.
-# The count of clauses satisfying the join on a comment is 0 and cannot rise without failing
-# the build.
+# validator, or the literal pull-time status string for the drift classifier. The Go test
+# TestClauseCodesAreEmitted reads each enforcer's source and fails the distribution's push for a
+# clause whose code that file does not hand on; a comment, a comparison or a list does not count.
 #
 # `level:` is what happens on violation.
 #   ERROR  mechanized, no false-positive path, BLOCKS. Authoring-time: non-zero exit, so the
 #          consumer's own pre-push refuses. Pull-time: the `HARD-` prefix blocks `apply`.
 #   WARN   mechanized, false-positive set measured and enumerated, NEVER blocks. The policy
-#          `validate-layer-entries.sh` states applies: a linter that errors dozens of times on
+#          `ai-dlc check layer-entries` states applies: a linter that errors dozens of times on
 #          first contact gets disabled, and then catches nothing.
 #   ADJUDICATED
 #          candidate set mechanized, VERDICT HUMAN. The clause's own code fires exactly as a
@@ -67,42 +50,16 @@
 #          at the pull this level shipped for: SEVENTEEN of thirty-three extension entries carry
 #          that row.
 #
-#          THE LEVEL IS READ, NOT DECLARED. `reconcile/layer-drift.sh` derives the ADJUDICATED
+#          THE LEVEL IS READ, NOT DECLARED. `ai-dlc-update classify --only layers` derives the ADJUDICATED
 #          code set from THIS FILE at THEIRS and applies the duty to exactly those rows. Moving a
 #          clause to this level is a one-line edit here and no script change, and there is no
 #          hand-list of adjudicable statuses anywhere to drift from it. Until this level existed
-#          `level:` had NO behavioural reader in the tree — it was checked for presence by I37
+#          `level:` had NO behavioural reader in the tree — it was checked for presence
 #          and read by nothing.
 #
-# `fixture:` NAMES THE PROOF THAT THE CLAUSE'S CODE ACTUALLY FIRES, and it is the last of the
-# charter's promised per-clause fields to arrive. `enforcer:` + `code:` say a mechanism exists;
-# I64 says the code reaches a site a run can attribute. NONE of that says anything ever makes it
-# speak. A clause can satisfy I36, I37 and I64 with an enforcer arm no fixture has ever driven,
-# which is this repo's named class one level up: an unexercised arm reads exactly like an
-# exercised one that passed.
-#
-# THE VALUE IS A BARE DIRECTORY NAME UNDER `core/fixtures/`, OR THE LITERAL `none`. I65 verifies
-# the declared pair; it never derives one, and the reason is measured. A derived join ("which
-# fixture names this code") has a non-empty false-positive set at every grain tried: at word
-# grain `E4` matches `LC-E4`; at token grain `W2` and `W3` match `core/fixtures/release-version-
-# triple/`, where they are SHELL VARIABLE NAMES. That second false positive was not merely noise
-# — it scored LC-R1 as covered while `W3` is exercised by no fixture at all, so the reason to
-# reject the derived join was also what hid a real gap.
-#
-# What I65 requires of a declared directory: it exists, it carries a `run.sh` (a driverless dir
-# is skipped by the pre-push loop in silence — I20's finding), it NAMES THE CLAUSE'S OWN
-# ENFORCER, and it names the clause's `code:` on a line that is neither a comment nor a seeded
-# contract `code:` declaration. The enforcer scope is load-bearing: `validate-enforcement-map.sh`
-# has its own `W1` and `W2`, so without it a fixture for a different script satisfies the join on
-# a token collision. The comment exclusion is I64's hole arriving one file over — a fixture header
-# sentence listing the checks it covers is prose ABOUT the proof, not the proof.
-#
-# `none` IS DATA, NOT AN EXEMPTION. A clause nothing exercises is a counted gap the build reports,
-# which is exactly what the charter asked this field to state. A reverse arm stops it decaying
-# into the exemption it looks like: a clause may not declare `none` while a fixture exists that
-# would satisfy the join, so writing a fixture and forgetting the clause fails the build instead
-# of leaving the gap on the books forever. Measured at contract_version 9, when the field shipped:
-# 29 clauses declare a fixture, 14 declare `none`.
+# `fixture:` names the directory of shell tests that once drove the clause's code, or the literal
+# `none`. Those directories no longer ship and no program reads the field. The test above finds that
+# a code is handed on; that the finding is right is for the Go tests of the rule that makes it.
 #
 # `predicate:` AND `fp:` ARE DELIBERATELY NOT HERE, and both dispositions were measured rather
 # than assumed. They are the charter's last two per-clause promises and each fails a different
@@ -115,8 +72,7 @@
 #                 mechanical join available. Prose-vs-shell has no I61-equivalent and none is
 #                 constructible. What the promise wanted — a row stating what the clause tests —
 #                 is carried by `normative:` (present on all 43, and the only field a human
-#                 reads), bound to a mechanism by `code:` + I64 and to a proof by `fixture:` +
-#                 I65. Recorded as subsumption WITH the measurement, not dropped as hard.
+#                 reads), bound to a mechanism by `code:` and `enforcer:`. Recorded as subsumption WITH the measurement, not dropped as hard.
 #
 #   `fp:`         a false positive is a JUDGEMENT about a run, so no run can emit it. Stored, the
 #                 cell passes v0.123.0's test — *can this be written without the run?* — with a
@@ -142,7 +98,7 @@
 # writing `conforms_to: 3` into thirteen files. Core is the source of truth; a consumer does not
 # self-declare which of core's clauses bind it.
 #
-# So what N buys is SCOPE, never silence. `validate-layer-entries.sh` reads it and reports, per
+# So what N buys is SCOPE, never silence. `ai-dlc check layer-entries` reads it and reports, per
 # entry, exactly which clause ids postdate the declaration — that entry's migration worklist,
 # named rather than guessed — and every clause fires regardless. The retro-application problem
 # the skip was aimed at (a new clause wedging every consumer on first contact) is real, and it is
@@ -203,7 +159,7 @@ consumer_machinery_file: .claude/skills/ai-dlc/machinery.md
 # core declares the PATH, the installer and the pull driver scaffold it once from a
 # template, core never overwrites it, and every reader derives the location from here.
 #
-# WHAT READS IT. `validate-cycle-commits.sh --audit-trunk` — the post-merge trunk audit.
+# WHAT READS IT. `ai-dlc check trunk-commits` — the post-merge trunk audit.
 # Every ai-dlc consumer has a trunk, merges into it, and validators keyed to a class of
 # change, and `gh pr merge --admin` and web-UI merges bypass both the PreToolUse hook and
 # the pre-push hook for all of them. The audit re-derives each trunk commit's verdict from
@@ -222,11 +178,11 @@ consumer_pr_class_file: .claude/skills/ai-dlc/pr-classes.md
 # THE CONSUMER'S DERIVABLE STORY FIELDS. Fourth declaration on the same terms as the three
 # above, and the reason is measured rather than argued.
 #
-# WHAT READS IT. `sprint-status.sh derive-stories` — the WRITE half of a duty core already
-# owns the READ half of. `check-stories` already performs the entry-to-story-file `status`
+# WHAT READS IT. `ai-dlc sprint derive` — the WRITE half of a duty core already
+# owns the READ half of. `ai-dlc sprint check` already performs the entry-to-story-file `status`
 # join over every canonical copy that exists, reads a story file's status from frontmatter
-# first and the `**Status:**` header second, and exits 4 on "matched files, compared
-# nothing". What core had no way to do was write the derived value back.
+# first and the `**Status:**` header second, and exits 1 when it matched files and compared
+# nothing. What core had no way to do was write the derived value back.
 #
 # WHY IT IS A DECLARATION AND NOT A CONSTANT. The reference consumer's own tool derives NINE
 # fields; `schemas/sprint-status.json` declares TWO story-entry fields, of which exactly ONE
@@ -251,7 +207,7 @@ consumer_story_fields_file: .claude/skills/ai-dlc/story-fields.md
 #
 # WHY THE GRAMMAR ITSELF IS NOT HERE. It is core's, it ships as
 # `.claude/skills/ai-dlc/artifact-path-grammar.md`, and it is bound to core's own prescriptions
-# by `validate-enforcement-map.sh` I82 — core prescribed FIVE spellings across four positions
+# by `ai-dlc-release check enforcement-map` I82 — core prescribed FIVE spellings across four positions
 # before that existed, and the consumer's four-position mess is that grammar faithfully
 # executed. A convention core does not itself obey is a suggestion.
 #
@@ -266,8 +222,8 @@ consumer_artifact_paths_file: .claude/skills/ai-dlc/artifact-paths.md
 # declares the PATH, the installer and the pull driver scaffold it once from a template, core
 # never overwrites it, and every reader derives the location from here.
 #
-# WHAT READS IT. `validate-handoff-evidence.sh`'s smoke arms — SMOKE-SURFACE-EDITED and (m2)
-# SMOKE-NOT-UPDATED — at every gate-1 handoff and at the gate-2 go-signal. The file lists the git
+# WHAT READS IT. `ai-dlc check handoff evidence`'s smoke arms — smoke-surface-edited and
+# smoke-not-updated — at every gate-1 handoff and at the gate-2 go-signal. The file lists the git
 # pathspecs whose change obliges a story to update its smoke test. Which paths are this project's
 # smoke surface is a fact about the project, exactly as the PR-class taxonomy is, so core cannot
 # state it. The reader reads THIS declaration at the story's base through git, and falls back to
@@ -310,11 +266,11 @@ consumer_smoke_surface_file: docs/smoke-surface.txt
 # unrelated line in that section at its `base_sha`. That is not hypothetical: it is how
 # v0.268.0's Check 14 fix failed to reach the reference consumer.
 #
-# WHAT THE PULL DOES WITH IT. `layer-drift.sh` matches a consumer override's `shadows:`
-# against `shadows:` here and emits OVERRIDE-SUPERSEDED. `apply.sh` turns that into a
+# WHAT THE PULL DOES WITH IT. `ai-dlc-update classify --only layers` matches a consumer override's `shadows:`
+# against `shadows:` here and emits OVERRIDE-SUPERSEDED. `ai-dlc-update pull apply` turns that into a
 # `override-retire` worklist item carrying `replaces_with`, so the operator is handed
 # the replacement configuration and the retirement in one step instead of discovering
-# both. The retirement itself runs through `readopt-override.sh --stamp retire`, which
+# both. The retirement itself runs through `ai-dlc-update apply readopt-stamp retire`, which
 # already deletes the file; nothing new deletes anything.
 #
 # `since_core_version` is the core release that made the override unnecessary — it is what lets a pull
@@ -331,7 +287,7 @@ override_supersessions:
         The `## ` headings in this consumer's `_bmad-output/pipeline-snapshot.md` that
         are not among core's seven canonical names, comma-separated. Derive it; do not
         ask, and do not copy the example.
-    verify: scripts/ai-dlc/validate-artifact-budget.sh --only pipeline-snapshot.md
+    verify: scripts/ai-dlc/go/ai-dlc check artifact-budget --only pipeline-snapshot.md
 
   # THE THREE BELOW CARRY NO `replaces_with:`, AND THAT IS THE OTHER KIND OF SUPERSESSION.
   # The row above is the CONFIGURED kind — core turned a hardcoded set into data and handed
@@ -392,7 +348,7 @@ override_supersessions:
       carries no `base_sha` to track the constant with. Core now carries both halves:
       `--fail-on <artifact>` takes a hard verdict on one artifact while the run stays
       warn-only overall, and the supersession-marker arm runs inside
-      `validate-artifact-budget.sh`, scoped outside `## In-Flight Teammates` so a struck
+      `ai-dlc check artifact-budget`, scoped outside `## In-Flight Teammates` so a struck
       dispatch row is still reported once, by the check that owns it. The mirrored
       constant is then read from the one place that defines it, so the `base_sha`
       dependency the entry was filed for no longer exists.
@@ -411,7 +367,7 @@ override_supersessions:
         emphasis; `allow` (core's default) otherwise. A project that carried this
         override was forbidding it. Derive it from the entry you are retiring; do not
         ask, and do not copy the example.
-    verify: scripts/ai-dlc/validate-artifact-budget.sh --warn-only --fail-on pipeline-snapshot.md
+    verify: scripts/ai-dlc/go/ai-dlc check artifact-budget --warn-only --fail-on pipeline-snapshot.md
 
   - shadows: team-roles/dev.md#Identity
     since_core_version: "0.276.0"
@@ -421,7 +377,7 @@ override_supersessions:
       model had to shadow the whole Identity section to drop one line. It is now stated
       conditionally on that same config entry, which is what the entry was working around.
       ORDERING, because this verify goes red for a reason that is not a failure: role files
-      carry install.sh's template substitution, so `apply.sh` never overwrites them: it
+      carry install.sh's template substitution, so `ai-dlc-update pull apply` never overwrites them: it
       merges one itself (`RESOLVED setup-site-merge`) when the only consumer delta is the
       setup values, and otherwise routes it to a `semantic-merge` WORKLIST row. Run this
       AFTER that merge.
@@ -452,7 +408,7 @@ clauses:
     normative: >-
       An override declares `shadows:` and `base_sha:`, and `base_sha` is 7-40 hex characters.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E1
     fixture: layer-catalog-collision
 
@@ -464,7 +420,7 @@ clauses:
       `base_sha` is a DISTRIBUTION sha. A correct one never resolves in the consumer's own
       repo; a consumer sha leaves drift detection silently dead for that entry.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E2
     fixture: none
 
@@ -477,7 +433,7 @@ clauses:
       A part beginning with `#` inherits the file from the part before it; a first part with no
       file resolves to nothing and is an error.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E3
     fixture: layer-anchor-declaration
 
@@ -489,7 +445,7 @@ clauses:
       `base_sha` resolves in the distribution. One that resolves in neither repo makes drift
       undecidable rather than absent.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: HARD-OVERRIDE-BASE-UNRESOLVABLE
     fixture: reconcile-emit-report
 
@@ -501,7 +457,7 @@ clauses:
       `base_sha` is not a consumer sha at pull time either. The authoring-time check and the
       pull-time check are both required: the first is skippable, the second is not.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: HARD-OVERRIDE-BASE-CONSUMER-SHA
     fixture: none
 
@@ -516,7 +472,7 @@ clauses:
       core, so an unadjudicated drift is how a core fix lands while the consumer goes on
       running the rule it replaced.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: HARD-OVERRIDE-DRIFT-SECTION
     fixture: layer-readopt-gate
 
@@ -528,7 +484,7 @@ clauses:
       A whole-file shadow whose file changed is surfaced for re-confirmation. The section
       cannot be proven safe, so it is never silently skipped.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-DRIFT-FILE
     fixture: none
 
@@ -540,7 +496,7 @@ clauses:
       An anchor that no longer exists in the incoming ref is reported; upstream restructured
       and the shadow now points at nothing.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-ANCHOR-UNRESOLVED
     fixture: reconcile-emit-report
 
@@ -553,7 +509,7 @@ clauses:
       Precedence replaces that section at load time, including the delegation target, so it
       reads as a correct single-source delegation and behaves as a dropped one.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-DELEGATES-INTO-SHADOW
     fixture: layer-readopt-gate
 
@@ -568,7 +524,7 @@ clauses:
       unlike LC-O9 it does not point at the dropped text, it tells the reader the text is
       still there.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-ASSERTS-SHADOW-SURVIVES
     fixture: layer-readopt-gate
 
@@ -593,7 +549,7 @@ clauses:
       eight overrides, against a seeded control on that same corpus in which removing one anchor
       from a four-anchor entry reports that entry's orphaned section by name.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-BODY-UNCLAIMED
     fixture: layer-readopt-gate
 
@@ -605,10 +561,10 @@ clauses:
       No section an override shadows is, at the incoming ref, a load-pointer stub: a SKILL.md
       section carrying the `READ AND FOLLOW rule-bodies/rule-N.md` sentence that names another file
       as the rule's binding text. Such an entry replaces the pointer, not the rule, and a three-way
-      merge against the stub re-adopts the pointer. readopt-override.sh refuses --merge, --check and
-      --stamp readopt|reaffirm on it while shadows: names the stub.
+      merge against the stub re-adopts the pointer. ai-dlc-update apply readopt, apply
+      readopt-check and apply readopt-stamp (readopt, reaffirm) refuse it while shadows: names the stub.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-SHADOWS-POINTER-STUB
     fixture: layer-readopt-gate
 
@@ -620,7 +576,7 @@ clauses:
       An override declares `reason:`. It is the only record of WHY this consumer diverges, and a
       later re-adoption has nothing to adjudicate the divergence against without it.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E8
     fixture: layer-anchor-declaration
 
@@ -634,7 +590,7 @@ clauses:
       heading, which the resolver cannot address, so it silently widens the shadow to that whole
       section.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E7
     fixture: layer-anchor-declaration
 
@@ -647,7 +603,7 @@ clauses:
       time, in a validator the consumer runs and can skip; the pull cannot be skipped, and the
       anchor is read against the INCOMING core rather than the one on disk.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-LOOSE-ANCHOR
     fixture: layer-readopt-gate
 
@@ -689,7 +645,7 @@ clauses:
       either span is unreadable the row SAYS the surplus could not be measured rather than falling
       back to the qualitative sentence alone.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-SUPERSEDED
     fixture: layer-readopt-gate
 
@@ -702,7 +658,7 @@ clauses:
       resolves an overlap silently, so which body governs is an ordering accident no entry
       declares, and every upstream commit touching that span invalidates both `base_sha` stamps.
     prose_home: core/skills/ai-dlc/overrides/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: OVERRIDE-DOUBLE-SHADOW
     fixture: layer-readopt-gate
 
@@ -728,7 +684,7 @@ clauses:
     normative: >-
       An extension declares `kind:`, `hooks:` and `id:`.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E4
     fixture: none
 
@@ -740,7 +696,7 @@ clauses:
       The file named by `hooks:` exists in core, resolved by the `core/`-relative convention —
       `team-roles/<role>.md` resolves outside the skill directory.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E5
     fixture: none
 
@@ -752,7 +708,7 @@ clauses:
       A `hooks:` target absent from the incoming ref is reported; the entry hooks onto
       nothing.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-HOOK-MISSING
     fixture: layer-adjudication-tier
 
@@ -765,7 +721,7 @@ clauses:
       still-additive, contradicts-core, or retire. This re-read is the ONLY mechanism behind
       the additive-only rule; skipped, that rule is unenforced.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-HOOK-DRIFT
     fixture: layer-extends-grain
 
@@ -778,7 +734,7 @@ clauses:
       is drained from, so an entry without it can never be offered upstream and never retired on
       absorption.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E9
     fixture: layer-anchor-declaration
 
@@ -795,7 +751,7 @@ clauses:
       loader routes an entry by its kind, so an unrecognised one is read by nothing: the entry
       sits in the layer directory looking active and governs no run.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E10
     fixture: layer-qualifier-grain
 
@@ -811,7 +767,7 @@ clauses:
       the declared span to the whole enclosing section, so an entry would report narrowed drift
       while the classifier watched everything under that heading.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E11
     fixture: layer-qualifier-grain
 
@@ -825,7 +781,7 @@ clauses:
       is nothing to render into and nothing to drift-check; on any other kind the key states a
       placement no loader performs.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E12
     fixture: layer-qualifier-grain
 
@@ -835,10 +791,10 @@ clauses:
     since: 5
     normative: >-
       A `position:` value is `append` or `prepend`. Two positions is the whole vocabulary: a
-      literal-prose anchor would be a third anchor resolver, and `reconcile/lib.sh` records two
-      shipped defects caused by duplicate resolvers.
+      literal-prose anchor would be a third anchor resolver, and duplicate resolvers have shipped two
+      defects before.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E13
     fixture: layer-qualifier-grain
 
@@ -851,7 +807,7 @@ clauses:
       new core text. This is LC-E4's duty at the grain the entry declared rather than at file
       grain, and it is the same verdict set.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-ANCHOR-DRIFT
     fixture: layer-extends-grain
 
@@ -865,7 +821,7 @@ clauses:
       against empty: unreported, the narrowing would answer clean for every future change to a
       section the entry still claims to augment.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-ANCHOR-MISSING
     fixture: layer-qualifier-grain
 
@@ -878,7 +834,7 @@ clauses:
       GATE_MANIFEST row, so on any other kind nothing reads the key and it states a loading
       rule that never happens.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E14
     fixture: layer-qualifier-grain
 
@@ -893,7 +849,7 @@ clauses:
       through both directions of the manifest resolve and every gate passes without ever
       running it.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-gate-manifest.sh
+    enforcer: core/scripts/go/internal/checks/manifest_check_decide.go
     code: GM1
     fixture: extension-check-adoption
 
@@ -907,7 +863,7 @@ clauses:
       type it names is a row in the rendered manifest. Any of the three failing means the entry
       reads as a registration and performs none.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-gate-manifest.sh
+    enforcer: core/scripts/go/internal/checks/manifest_check_decide.go
     code: GM2
     fixture: extension-check-adoption
 
@@ -928,7 +884,7 @@ clauses:
       lives in the consumer's machinery home, prints native `GATE-ARM <id> PASS|FAIL|SKIP examined=N` lines, and the
       check then runs as a `script` row; without the line it stays a `lead` row.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-gate-manifest.sh
+    enforcer: core/scripts/go/internal/gate/checktable_decide.go
     code: GM3
     fixture: gate-transition
 
@@ -947,7 +903,7 @@ clauses:
       left out of the hash). A declaration
       outside that reads as a carry the program refuses.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-gate-manifest.sh
+    enforcer: core/scripts/go/internal/checks/manifest_carry_decide.go
     code: GM4
     fixture: gate-transition
 
@@ -977,7 +933,7 @@ clauses:
       base has been shipping unreported for some number of releases; retire it, or refile it
       as an override with a `base_sha` if it hardens core.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-RESTATES-CORE
     fixture: layer-title-join
 
@@ -998,7 +954,7 @@ clauses:
       `still-additive` or `contradicts-core`; keeping the entry is a recordable answer, and
       that is the difference between adjudication and prohibition.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-RETIRE-CANDIDATE
     fixture: layer-absorption-retire
 
@@ -1025,7 +981,7 @@ clauses:
       by two or more core rulebook files, which are a document skeleton rather than a section,
       and headings that open with an anchor the numbered join already owns.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-TITLE-MATCHES-CORE
     fixture: layer-title-join
 
@@ -1038,7 +994,7 @@ clauses:
       prose title. An entry whose body carries NO heading this clause can see harvests empty
       from both, so neither has ever been able to report it as absorbed however exactly core has
       since adopted its content. The only other row such an entry can produce is
-      EXTENSION-OK, which emit-report.sh filters out of the operator-facing section, so its
+      EXTENSION-OK, which ai-dlc-update report render filters out of the operator-facing section, so its
       unreachability has been arriving as silence indistinguishable from a clean check. This
       clause makes the absence of a join visible; it states nothing about the entry's content
       and prescribes no deletion.
@@ -1059,7 +1015,7 @@ clauses:
       subject digest before apply proceeds, and this row's entire content is that no mechanism
       looked at the entry — there is no reading for a verdict to be a record of.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-NO-HEADINGS
     fixture: layer-title-join
 
@@ -1072,7 +1028,7 @@ clauses:
       binding is what puts a consumer check's fixture into core H1's derived set, so a dangling
       one makes H1 report coverage that does not exist.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-FIXTURE-UNBOUND
     fixture: apply-drift-after-write
 
@@ -1085,7 +1041,7 @@ clauses:
       in `overrides/` with a `base_sha`. Filed as an extension it carries no drift anchor, so
       when core grows a third valid value the entry silently starts contradicting it.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W2
     fixture: none
 
@@ -1099,7 +1055,7 @@ clauses:
       integer renders into the same merged list as core's, so a bare `Check N` in the gate log
       — the durable audit record — would have two referents.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E6
     fixture: layer-catalog-collision
 
@@ -1110,7 +1066,7 @@ clauses:
     normative: >-
       A consumer entry does not define a section number its hooked core file also defines.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W1
     fixture: layer-catalog-collision
 
@@ -1122,7 +1078,7 @@ clauses:
       A consumer entry does not define a RULE number its hooked core file also defines under a
       different title. Exactly the check-number defect one namespace over.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W4
     fixture: layer-catalog-collision
 
@@ -1135,7 +1091,7 @@ clauses:
       relabels its own catalog. Report-only by design: a consumer must never be unable to take
       a security fix because its catalog needs relabelling.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_entries_decide.go
     code: EXTENSION-CHECK-NUMBER-COLLISION
     fixture: none
 
@@ -1161,7 +1117,7 @@ clauses:
       a crosswalk row, never a catalog label — the label resolves the reference at the point of
       use from here on and cannot reach back into evidence already written.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E15
     fixture: layer-catalog-collision
 
@@ -1187,7 +1143,7 @@ clauses:
       it did not judge, because an unreadable history and a clean one produce the same empty
       retired-set otherwise.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E16
     fixture: layer-retired-id-crosswalk
 
@@ -1211,7 +1167,7 @@ clauses:
       unmigrated one do not produce the same output, and that is the whole difference
       between accepting both paths and pretending there is only one.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W8
     fixture: layer-crosswalk-home
 
@@ -1234,7 +1190,7 @@ clauses:
       that the inventory is complete. A script the consumer omits is invisible here, and
       that is the undecidable question, not an oversight in this clause.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E18
     fixture: consumer-machinery-inventory
 
@@ -1254,7 +1210,7 @@ clauses:
       judgement call about its own scripts; it reports one worklist line per run, the same
       way LC-C2 reports the conformance worklist.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W10
     fixture: consumer-machinery-inventory
 
@@ -1267,7 +1223,7 @@ clauses:
       A `Step <n>` reference in a layer entry resolves to an anchor defined somewhere in the
       rendered rulebook — core plus this consumer's own layers.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W3
     fixture: none
 
@@ -1291,7 +1247,7 @@ clauses:
       either. A crosswalk row resolves it because that is the row's stated purpose, so a
       completed migration clears this clause rather than carrying it.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W7
     fixture: layer-reference-resolution
 
@@ -1338,7 +1294,7 @@ clauses:
       consumer's own `gate-validation-*` layer file equally well; on the reference consumer
       that one distinction moved a row out of QUIET and it adjudicated as a genuine mislabel.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W12
     fixture: layer-reference-resolution
 
@@ -1369,7 +1325,7 @@ clauses:
       a clause that wedged a consumer for writing true prose would be a rule punishing
       accuracy.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W9
     fixture: layer-reference-resolution
 
@@ -1383,7 +1339,7 @@ clauses:
       is named at the location `stories_dir` declares in `schemas/sprint-status.json`.
       LC-R1, LC-R2 and LC-R3 resolve the `Step`, `Check` and script namespaces; this is the
       fourth, and it is the cell of a 2x2 that nothing was reading — I82 holds CORE's
-      prescriptions and runs only in the distribution, `validate-artifact-paths.sh` holds a
+      prescriptions and runs only in the distribution, `ai-dlc check artifact-paths` holds a
       consumer's real FILENAMES, and a consumer's own prescriptions were held by nothing.
       IT IS NOT A RESOLVER, and that was measured before it was written: resolving every
       path-shaped token in entry bodies scores 157 false positives out of 309 on the reference
@@ -1397,7 +1353,7 @@ clauses:
       slotted forms exist. WARN because every remedy is an edit to prose the operator owns, and
       an ERROR would wedge a pull over a reading.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_refs_decide.go
     code: W11
     fixture: layer-artifact-path-prescriptions
 
@@ -1405,9 +1361,7 @@ clauses:
   #
   # These two are the MECHANISM of `level: ADJUDICATED`, not clauses about a consumer's
   # authoring. They are stated as clauses anyway, and deliberately: the codes below are emitted
-  # by a declared enforcer, so I36's reverse direction requires a clause to claim each one, and
-  # an unclaimed code is precisely the "an operator is handed a verdict with no stated rule
-  # behind it" state that direction exists to make unrepresentable.
+  # by a declared enforcer, and an operator who is handed such a verdict must find the rule behind it.
   - id: LC-A1
     subject: any
     level: ERROR
@@ -1421,7 +1375,7 @@ clauses:
       rather than inheriting the old verdict — a record keyed by path alone would be a permanent
       exemption wearing an adjudication's clothes.
     prose_home: core/skills/ai-dlc-update/SKILL.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_judge_decide.go
     code: HARD-LAYER-ADJUDICATION-MISSING
     fixture: layer-adjudication-tier
 
@@ -1435,7 +1389,7 @@ clauses:
       Undeclared, the register answers a lookup with whichever record happens to be read, and
       the blocking half of LC-A1 then depends on file order.
     prose_home: core/skills/ai-dlc-update/SKILL.md
-    enforcer: core/skills/ai-dlc-update/reconcile/layer-drift.sh
+    enforcer: core/scripts/go/internal/update/classify_layer_judge_decide.go
     code: HARD-REGISTER-CONTRADICTION
     fixture: layer-adjudication-tier
 
@@ -1464,7 +1418,7 @@ clauses:
       because the clauses whose `since` exceeds it are that entry's migration worklist, reported
       per entry by name instead of guessed.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: E17
     fixture: layer-conforms-to
 
@@ -1478,6 +1432,6 @@ clauses:
       worklist. Being behind is reportable, never subtractive: every clause is evaluated
       against the entry in the same run whatever it declares.
     prose_home: core/skills/ai-dlc/extensions/README.md
-    enforcer: core/scripts/validate-layer-entries.sh
+    enforcer: core/scripts/go/internal/checks/layer_decide.go
     code: W6
     fixture: layer-conforms-to

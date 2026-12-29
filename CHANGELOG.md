@@ -19,6 +19,24 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1506.0] - 2026-12-29
+
+### The shell update engine is deleted (BL-1478)
+
+- **A project below 0.1475.0: update to 0.1475.0 first, with `/ai-dlc-update 2a7713047`, and when that update is merged run `/ai-dlc-update`.** Below 0.1475.0 a project is still updated by the old shell program, which this release deletes. A project at 0.1475.0 or later updates as usual, and none of the steps below is for it.
+- If such a project went to this release directly, the update can stop half way: the old program removes itself before it has finished, and until the update is finished no AI/DLC guard runs in that project. Do not discard the branch or the uncommitted files: they hold the update. First copy out any edit of your own in `.claude/agents` or `.claude/settings.json`. Write down the `base:` and `theirs:` lines of `.claude/.ai-dlc-applying`, because the update removes that file; they are `<base>` and `<theirs>` here; copy each id whole. Then, in the project, on the branch the update left:
+  1. `scripts/ai-dlc/go/ai-dlc-update pull apply --carried-machinery-slice <base> <theirs>`. It prints a `WORK classify` line for each file that still needs the release's text. It names the file as `core/<path>`; in your project that is `.claude/<path>`, but `scripts/ai-dlc/<path>` for `core/scripts/<path>`, `.githooks/<path>` for `core/git-hooks/<path>` and `.github/workflows/<path>` for `core/ci-templates/<path>`. `git --git-dir="$(git rev-parse --git-common-dir)/ai-dlc-dist" show <theirs>:core/<path>` prints the release's text. Take that text and put your own values back into it. When it names no file, your files are merged already. When it stops at a `HARD` row, settle that by the row's own text and run it again.
+  2. `scripts/ai-dlc/go/ai-dlc-update pull finish --carried-machinery-slice <base> <theirs>`. It exits 1 and keeps back `.claude/settings.json`. When it keeps back another file too, settle that by its row's own text and run the command again before step 3.
+  3. `scripts/ai-dlc/go/ai-dlc-update settings merge --base <base> --theirs <theirs>`.
+  4. The command of step 2 again. It exits 0; do not run it a third time.
+  5. `scripts/ai-dlc/go/ai-dlc sync agents`.
+  6. `scripts/ai-dlc/go/ai-dlc-update pull record <base> <theirs> -- <the files steps 3 and 5 changed>`.
+  7. `scripts/ai-dlc/go/ai-dlc-update pull deliver <base> <theirs>`.
+- In a project below 0.1501.0 the self-update step of this update is refused once and put off, and the updater the project already has does the update. From 0.1498.0 on nothing is asked; from an earlier release one question can come, about a copy of a deleted script that you edited.
+- An edited copy of a deleted script stays in your project and the pull request names it. Nothing runs it any more.
+- Deleted here: the shell update engine, the shell and Python scripts it ran, the package `ai_dlc` and its data, 94 files in all, and the tests that ran them. The schemas, the layer contract, the enforcement map and the lists beside the update skill name the Go commands, or the Go file that decides, where they named a script. The layer contract's `enforcer:` is the file that reports the clause's code.
+- `check enforcement-map` no longer has invariant I36. A test compares each clause of the contract with the file it names.
+
 ## [0.1505.0] - 2026-12-29
 
 ### An update's list of decisions names the merges of an override that it holds (BL-1553, in part)

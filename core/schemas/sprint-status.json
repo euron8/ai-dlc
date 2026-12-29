@@ -9,12 +9,11 @@
     "team-roles/dev.md.",
     "",
     "The cost was two checks that read a shape nothing writes. route.md Step 6 branches on the",
-    "top-level `status:` to derive sprint_id (done -> N+1), and validate-mandatory-rules.sh Check 3",
+    "top-level `status:` to derive sprint_id (done -> N+1), and ai-dlc check mandatory-rules Check 3",
     "asserts `status: done` plus a `sprint_<N>_housekeeping` block with `envelope_status` and",
     "`closure_evidence`. No step file and no role file has ever instructed anyone to write ANY of",
     "them. Check 3 was an enforcer with no producer: the lead reverse-engineered the shape from the",
-    "failure message each sprint. scripts/ai-dlc/sprint-status.sh is that missing producer, and it renders",
-    "its header from this file.",
+    "failure message each sprint. ai-dlc sprint roll and ai-dlc sprint close are that producer.",
     "",
     "Same cure as schemas/audit-anchors.json and schemas/provenance-block.json: not a drift detector",
     "-- nothing to detect, because there is only one copy."
@@ -69,7 +68,7 @@
     "",
     "WRITERS. the closing writer (a code-reviewer the lead dispatches after gate 3) writes it at the `done` transition, in BOTH canonical views, from the",
     "deferral predicates QA recorded. deploy-validate section 4b removes an id only on a ground in",
-    "its clearing list. `close` refuses (exit 3)",
+    "its clearing list. `close` refuses (exit 1)",
     "while any story still carries one, checked across every view before any view is written.",
     "",
     "`check-stories` compares it across the two views as it compares `status`, prints a `done`",
@@ -97,7 +96,7 @@
     "field indent (block-scalar continuations, the long `note:` values real trees carry) are never",
     "read as keys.",
     "",
-    "The COUNT is part of the contract. `sprint-status.sh check-stories` prints how many entries it",
+    "The COUNT is part of the contract. `ai-dlc sprint check` prints how many entries it",
     "parsed and how many comparisons it made, and exits non-zero on zero -- see $story_check_comment."
   ],
 
@@ -138,8 +137,8 @@
     "story INDEX. No expression separates those two readings. A directory does, and the sprint is",
     "declared rather than searched for.",
 
-    "NO SHIPPED PROGRAM MAY RESTATE THE RESOLVED LITERAL. This key is the only home; I84 in",
-    "validate-enforcement-map.sh binds it, and the reason is that the four sites that needed this path",
+    "NO SHIPPED PROGRAM MAY RESTATE THE RESOLVED LITERAL. This key is the only home. The",
+    "reason is that the four sites that needed this path",
     "before had four copies of it -- so moving it meant finding them all by memory."
   ],
 
@@ -163,11 +162,11 @@
     "status": { "required": true, "pattern": "^\\S+$", "desc": "sprint envelope status; `done` means closed (route.md Step 6 reads this to derive N+1). Any other value means in-flight." },
     "name": { "required": false, "desc": "sprint title (documentary; free-form)" },
     "variant": { "required": false, "desc": "pipeline variant this sprint was routed as (documentary)" },
-    "planned_close": { "required": false, "desc": "the sprint's planned close, `YYYY-MM-DDTHH:MM:SSZ` (UTC), a col-0 scalar in the sprint block. Written by the lead at sprint planning (stories-test-strategy.md section 3). Read by validate-ac-falsifiability.sh clause (c): an AC whose `run_not_before:` is later than it and that names no `defers_to:` is REFUSED run-window-after-close; with the spec-adoption floor in force and an AC carrying `run_not_before:`, its absence is REFUSED planned-close-missing. Optional here, and deliberately carries no `pattern`: this schema is not where its format is judged, and a sprint whose stories carry no window never needs it." }
+    "planned_close": { "required": false, "desc": "the sprint's planned close, `YYYY-MM-DDTHH:MM:SSZ` (UTC), a col-0 scalar in the sprint block. Written by the lead at sprint planning (stories-test-strategy.md section 3). Read by ai-dlc check ac-falsifiability clause (c): an AC whose `run_not_before:` is later than it and that names no `defers_to:` is REFUSED run-window-after-close; with the spec-adoption floor in force and an AC carrying `run_not_before:`, its absence is REFUSED planned-close-missing. Optional here, and deliberately carries no `pattern`: this schema is not where its format is judged, and a sprint whose stories carry no window never needs it." }
   },
 
   "$housekeeping_comment": [
-    "The close envelope. Written ONLY by `sprint-status.sh close`, read by validate-mandatory-rules.sh",
+    "The close envelope. Written ONLY by `ai-dlc sprint close`, read by ai-dlc check mandatory-rules",
     "Check 3 at retro Step 5c. `closure_evidence` is free-form prose by design -- the reference",
     "consumer's real entries run to several hundred characters of PR/deploy/smoke-test narrative.",
     "Check 3 asserts it is NON-EMPTY, never that it matches a shape."
@@ -186,11 +185,10 @@
     "`_bmad-output/implementation-artifacts/sprint-status.yaml`.",
     "",
     "**Schema is canonical in `.claude/schemas/sprint-status.json`.** This header is",
-    "RENDERED from it by `scripts/ai-dlc/sprint-status.sh --render` and byte-checked by",
-    "`--check`. Do NOT hand-edit this region — edit the schema and re-render.",
+    "a copy of its `header_lines` for a reader; no program compares the two.",
     "",
     "- `sprint: <N>` — integer sprint number. REQUIRED. The pipeline's sprint identity;",
-    "  `route.md` Step 6 derives it mechanically via `sprint-status.sh sprint-id`.",
+    "  `route.md` Step 6 derives it mechanically via `ai-dlc sprint id`.",
     "- `status: <value>` — REQUIRED. `done` means the sprint is closed; any other value",
     "  means in-flight. Only `done` carries mechanical meaning.",
     "- `stories:` — a MAPPING keyed by normalized story id (`story-<N>-<M>:`). NOT a list:",
@@ -199,12 +197,13 @@
     "  to deploy-validate §4b. ONE single-line inline list; `[]` or absent = none. `close`",
     "  refuses while any story carries one.",
     "- `sprint_<N>_housekeeping:` — the close envelope, written ONLY by",
-    "  `sprint-status.sh close`. Carries `envelope_status: done` + non-empty",
-    "  `closure_evidence`. Check 3 (validate-mandatory-rules.sh) fails closed without it.",
+    "  `ai-dlc sprint close`. Carries `envelope_status: done` + non-empty",
+    "  `closure_evidence`. Check 3 (ai-dlc check mandatory-rules) fails closed without it.",
     "",
-    "Rotation is MECHANICAL and happens at pipeline START, not at close: `sprint-status.sh",
-    "roll` freezes the closed sprint to `s<N>/sprint-status.yaml` and writes the new",
-    "envelope in ONE atomic step. This is why the closed sprint's `status: done` stays",
-    "readable until its successor exists — which is exactly what Step 6 reads."
+    "Rotation is MECHANICAL and happens at pipeline START, not at close:",
+    "`ai-dlc sprint roll` freezes the closed sprint to `s<N>/sprint-status.yaml` and writes the new",
+    "envelope. This is why the closed sprint's `status: done` stays readable until its successor",
+    "exists — which is exactly what Step 6 reads. The writes are not one step: after a failure a",
+    "re-run completes them."
   ]
 }

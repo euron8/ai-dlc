@@ -9,36 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 )
-
-// transcriptShell is a shell file of this repo that the Go here is compared with; the test is skipped where
-// the file or jq is not there. dir is "hooks" or "scripts".
-func transcriptShell(t *testing.T, w base.World, dir, name string) string {
-	t.Helper()
-	p, err := filepath.Abs(filepath.Join("..", "..", "..", "..", dir, name+"."+"sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(p); err != nil {
-		transcriptOldGone(t, "the shell file "+p)
-	}
-	if out := w.Run(base.Cmd{Argv: []string{"jq", "--version"}}); out.Err != nil || out.Exit != 0 {
-		t.Skip("jq is not on the path")
-	}
-	return p
-}
-
-// transcriptBash runs a bash program and returns what it printed; anything but a clean run fails the test.
-func transcriptBash(t *testing.T, w base.World, program string, env []string, args ...string) string {
-	t.Helper()
-	out := w.Run(base.Cmd{Argv: append([]string{"bash", "-c", program, "bash"}, args...), Env: env})
-	if out.Err != nil || out.Exit != 0 {
-		t.Fatalf("bash: exit %d, %v: %s", out.Exit, out.Err, out.Stderr)
-	}
-	return string(out.Stdout)
-}
 
 // transcriptUnreadable takes every permission off a file for the length of the test.
 func transcriptUnreadable(t *testing.T, path string) {

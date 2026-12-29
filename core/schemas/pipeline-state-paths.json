@@ -67,7 +67,7 @@
           "producer": {
             "type": "string",
             "minLength": 1,
-            "description": "The shipped file that constructs this path, or that did when the entry was written: many name a hook or a script that the Go programs have since replaced. Where several files construct a path, this names one. It must not be empty (record.StatefileSchemaParse); no check compares it with the file it names. The beginning core/hooks/ has a meaning: `retro land` takes such a path for one that a hook writes, and may set the file aside."
+            "description": "The shipped file that constructs this path, or, for a path that only an older release made, a text that says so. A path that a hook writes names the hook file, whatever Go file does the writing. Where several files construct a path, this names one. It must not be empty (record.StatefileSchemaParse); no check compares it with the file it names. The beginning core/hooks/ has a meaning: `retro land` takes such a path for one that a hook writes, and may set the file aside."
           },
           "ignore": {
             "type": "string",
@@ -115,252 +115,252 @@
     {
       "name": ".adversarial-stop",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-continue.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.adversarial-stop",
       "reason": "Marker the continuation hook writes to stop an adversarial review cycle. Meaningful only within the run that wrote it."
     },
     {
       "name": ".audit-watermark",
       "transient": true,
-      "producer": "core/scripts/validate-cycle-commits.sh",
+      "producer": "core/scripts/go/internal/record/close_watermark.go",
       "ignore": "_bmad-output/.audit-watermark",
       "reason": "Genesis commit recorded for --audit range selection. Local to the machine running the audit; a committed watermark would impose one checkout's history on every other."
     },
     {
       "name": ".ai-dlc-context-nonce",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-context-provenance.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.ai-dlc-context-nonce",
       "reason": "The append-only set of context-provenance nonces for this checkout. Transient for a reason stronger than tidiness: the whole property the marker buys is that the nonce reaches the lead only through a hook emission and a local file read, so a committed copy is a nonce published to anything that can read the repository, and the check it backs would then certify text that had merely read history."
     },
     {
       "name": ".beat-inflight",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-continue.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.beat-inflight",
       "reason": "Sidecar marking a wait-for-deliverable beat as in flight. Exists only between a beat's start and its end."
     },
     {
       "name": ".context-sensor-state",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-context-sensor.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.context-sensor-state",
-      "reason": "Context sensor fire state, per pipeline. Tracked in the reference consumer, which is one of this release's three subjects; ai-dlc-recover.sh deletes it on recovery, so a committed copy resurrects a fire state the pipeline had deliberately cleared."
+      "reason": "Context sensor fire state, per pipeline. Tracked in the reference consumer, which is one of this release's three subjects; core/hooks/ai-dlc-hook.sh deletes it on recovery, so a committed copy resurrects a fire state the pipeline had deliberately cleared."
     },
     {
       "name": ".cycle-err",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-acknowledge.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.cycle-err.*",
       "reason": "PID-suffixed error capture, written only on the fallback path taken when mktemp is unavailable. The glob is why this entry's ignore pattern differs from its name."
     },
     {
       "name": ".driver",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-driver-signal.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.driver/",
       "reason": "Session-driver runtime markers -- handoff, idle, turns -- exchanged between the tmux launcher and the driver-signal hook. Tracked in the reference consumer, which is one of this release's three subjects."
     },
     {
       "name": ".gate-remediation-in-force",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-gate-remediation-guard.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.gate-remediation-in-force",
       "reason": "First line a key over the live gate nonce and the size+mtime of the escalations file, the gate-metrics file and the sibling; the rest the in-force SUPPRESSED rows that key resolved to. It exists because the sibling's parse of a real escalations corpus is roughly fifteen times its own small-input control and the guard runs on every lead Edit. Transient in the strongest sense available: a committed copy is a suppression set from another checkout deciding whether this one's lead is locked out, and the key cannot detect that, because the files it names are not the ones that produced the rows."
     },
     {
       "name": ".recover-fired",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-postcompact.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.recover-fired",
       "reason": "One-shot marker that recovery has already run for this compaction. A committed copy suppresses recovery in a fresh clone."
     },
     {
       "name": ".recover-satisfied",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-recover-gate.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.recover-satisfied*",
-      "reason": "Written by the recovery gate on the call that satisfies the SECOND mandated Read, naming that read's step file, and consumed by ai-dlc-handoff-entry.sh. It exists because that gate is PreToolUse and the entry hook is PostToolUse: the gate deletes .recover-fired on the same call, so the entry hook cannot decide from the in-flight marker and would arm the handoff entry marker on a Read the recovery compelled. The shared file is written only by the satisfying call, and a per-call `.recover-satisfied.<tool_use_id>` by each admitted handoff.md chunk once the snapshot is covered; a voluntary open during a half-satisfied recovery has neither, so it still arms. ai-dlc-recover.sh clears it when a new recovery starts. A tracked copy tells a fresh checkout that a mandate it never received was already discharged."
+      "reason": "Written by the recovery gate on the call that satisfies the SECOND mandated Read, naming that read's step file, and consumed by core/hooks/ai-dlc-hook.sh. It exists because that gate is PreToolUse and the entry hook is PostToolUse: the gate deletes .recover-fired on the same call, so the entry hook cannot decide from the in-flight marker and would arm the handoff entry marker on a Read the recovery compelled. The shared file is written only by the satisfying call, and a per-call `.recover-satisfied.<tool_use_id>` by each admitted handoff.md chunk once the snapshot is covered; a voluntary open during a half-satisfied recovery has neither, so it still arms. core/hooks/ai-dlc-hook.sh clears it when a new recovery starts. A tracked copy tells a fresh checkout that a mandate it never received was already discharged."
     },
     {
       "name": ".recover-credit",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-recover-gate.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.recover-credit*",
-      "reason": "Per-call Read credits for the recovery gate: .recover-credit.<role>.<pid>.<n>, one record per credited Read, holding the first and last line it loaded and the file's size-mtime. Written whole as a sibling temp and renamed into place, never modified; removed by the satisfying call and by ai-dlc-recover.sh when a new recovery starts."
+      "reason": "Per-call Read credits for the recovery gate: .recover-credit.<role>.<pid>.<n>, one record per credited Read, holding the first and last line it loaded and the file's size-mtime. Written whole as a sibling temp and renamed into place, never modified; removed by the satisfying call and by core/hooks/ai-dlc-hook.sh when a new recovery starts."
     },
     {
       "name": ".recover-credit-tmp",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-recover-gate.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.recover-credit-tmp*",
-      "reason": "The sibling temp a credit record is written to before its rename; a leftover is from a hook killed between the write and the rename, and ai-dlc-recover.sh removes it."
+      "reason": "The sibling temp a credit record is written to before its rename; a leftover is from a hook killed between the write and the rename, and core/hooks/ai-dlc-hook.sh removes it."
     },
     {
       "name": ".recover-snapshot-slice.md",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-recover.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.recover-snapshot-slice.md*",
-      "reason": "The pipeline snapshot without its Recent Activity section, written by ai-dlc-recover.sh (the SLICE assignment) when a recovery arms over a snapshot larger than one Read chunk; ai-dlc-recover-gate.sh reads it. The recovery gate credits one whole Read of it toward snapshot coverage only while .recover-snapshot-slice.id still matches; ai-dlc-recover.sh rewrites or removes it when a new recovery starts, and the trailing * ignores the sibling temp of a killed write."
+      "reason": "The pipeline snapshot without its Recent Activity section, written by core/hooks/ai-dlc-hook.sh when a recovery arms over a snapshot larger than one Read chunk; core/hooks/ai-dlc-hook.sh reads it. The recovery gate credits one whole Read of it toward snapshot coverage only while .recover-snapshot-slice.id still matches; core/hooks/ai-dlc-hook.sh rewrites or removes it when a new recovery starts, and the trailing * ignores the sibling temp of a killed write."
     },
     {
       "name": ".recover-snapshot-slice.id",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-recover.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.recover-snapshot-slice.id*",
-      "reason": "The identity record of .recover-snapshot-slice.md: the snapshot's size-mtime and the slice's size, written by ai-dlc-recover.sh (the SLICE_ID assignment) beside the slice and read by ai-dlc-recover-gate.sh; a mismatch means a stale slice that credits nothing. Rewritten or removed when a new recovery starts; the trailing * ignores the sibling temp of a killed write."
+      "reason": "The identity record of .recover-snapshot-slice.md: the snapshot's size-mtime and the slice's size, written by core/hooks/ai-dlc-hook.sh beside the slice and read by core/hooks/ai-dlc-hook.sh; a mismatch means a stale slice that credits nothing. Rewritten or removed when a new recovery starts; the trailing * ignores the sibling temp of a killed write."
     },
     {
       "name": ".recover-gate-progress",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-recover-gate.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.recover-gate-progress*",
-      "reason": "Progress marker for the recovery gate, read once and discarded. The gate writes it as a sibling temp file, .recover-gate-progress.<pid>, renamed into place, so a hook killed between the write and the rename can leave that temp file behind; the trailing * ignores it too. ai-dlc-recover.sh clears both when a new recovery starts."
+      "reason": "Progress marker for the recovery gate, read once and discarded. The gate writes it as a sibling temp file, .recover-gate-progress.<pid>, renamed into place, so a hook killed between the write and the rename can leave that temp file behind; the trailing * ignores it too. core/hooks/ai-dlc-hook.sh clears both when a new recovery starts."
     },
     {
       "name": ".recover-advisor-owed",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-recover-gate.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.recover-advisor-owed*",
-      "reason": "Written by the recovery gate on the lead's call that satisfies the second mandated Read, holding the session id, a deny count, the message id last refused and a safety-net expiry count; while it exists the gate refuses the lead's dispatches and writes until an advisor attempt follows the postcompact-digest Read (Rule 32 touchpoint R). Deleted on that attempt, on any stand-down, and by ai-dlc-recover.sh when a new recovery starts. The gate writes it as a sibling temp file, .recover-advisor-owed.<pid>, renamed into place, so a hook killed between the write and the rename can leave that temp file behind; the trailing * ignores it too, and ai-dlc-recover.sh clears both. A tracked copy would hold a fresh checkout's lead on a touchpoint it never owed."
+      "reason": "Written by the recovery gate on the lead's call that satisfies the second mandated Read, holding the session id, a deny count, the message id last refused and a safety-net expiry count; while it exists the gate refuses the lead's dispatches and writes until an advisor attempt follows the postcompact-digest Read (Rule 32 touchpoint R). Deleted on that attempt, on any stand-down, and by core/hooks/ai-dlc-hook.sh when a new recovery starts. The gate writes it as a sibling temp file, .recover-advisor-owed.<pid>, renamed into place, so a hook killed between the write and the rename can leave that temp file behind; the trailing * ignores it too, and core/hooks/ai-dlc-hook.sh clears both. A tracked copy would hold a fresh checkout's lead on a touchpoint it never owed."
     },
     {
       "name": ".gate-pending",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-gate-pending.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.gate-pending/",
       "reason": "One marker per gate call still waiting for its own transcript line, <session_id>.<tool_use_id>.<gate> holding the hook's pid and the epoch it started waiting, written by the recovery gate and the advisor gate through the library they source and removed when the hook exits (EXIT, HUP, INT and TERM). A waiter that sees another live marker of its session keeps the whole safety net; one that sees none stands down after 15s. A tracked copy would hold a fresh checkout's gate calls for the whole net whenever its pid happens to be alive and its epoch is recent."
     },
     {
       "name": ".agent-definitions",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-rules-floor.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.agent-definitions/",
       "reason": "One directory per session_id holding a copy of .claude/agents/*.md taken at SessionStart startup or resume, the bodies that session's process loaded. The dispatch guard credits a rendered definition as the role-contract carrier only from this copy. Transient because it describes one running process on one machine; a tracked copy would name sessions no checkout ran."
     },
     {
       "name": ".context-mode-canary",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-rules-floor.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.context-mode-canary",
       "reason": "One line, <plugin version> <cksum-size of its hook.mjs> <clean|cut|nocut|unresolved>: whether the installed context-mode build leaves a native Read carrying offset 1 alone, written by the SessionStart hook that asked it and read back by the same hook, so each build is asked once. A missing, malformed or other-build record runs the check again; deleting it does too. Transient because it describes the plugin installed on one machine; a tracked copy would answer for a build another machine does not run."
     },
     {
       "name": ".subagent-final",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-subagent-probe.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.subagent-final/",
       "reason": "One file per agent_id, <agent_id>.txt, holding that teammate's SubagentStop last_assistant_message capped at 65536 bytes and renamed into place. Kept out of subagent-context.jsonl, which is committed and read whole. Transient because a final message is that run's return, can carry anything the teammate read, and must never be committed."
     },
     {
       "name": ".wait-beats",
       "transient": true,
-      "producer": "core/scripts/wait-for-deliverable.sh",
+      "producer": "core/scripts/go/internal/round/wait_statedir.go",
       "ignore": "_bmad-output/.wait-beats/",
       "reason": "Per-shell wait counters -- .shell-<pid>, <n>.since, <n>.progress -- created and destroyed constantly. 134 of them were tracked in the reference consumer and 5 of the 25 files in one handoff commit were this directory's churn. The finding that produced this whole declaration."
     },
     {
       "name": "handoff-guard-state.txt",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-continue.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/handoff-guard-state.txt",
       "reason": "Handoff guard state for the current session, the same three-line stall-run shape as pipeline-block-state.txt. One of the three transient names that is NOT dot-prefixed, which is why the partition is enumerated rather than derived from a dot-glob."
     },
     {
       "name": ".handoff-guard-armed",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-continue.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.handoff-guard-armed",
       "reason": "The session id of the Stop that first armed the handoff guard. Read at every later paused Stop of the same session so that clearing the entry marker before touching the driver signal cannot disarm the guard; removed when every arm is satisfied, when the backoff releases, or when the pause flag comes down. A tracked copy arms the guard for a session that never existed."
     },
     {
       "name": "pipeline-block-state.txt",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-continue.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/pipeline-block-state.txt",
       "reason": "Check 3 stall-run backoff counter, three lines (last-block epoch, run count, tool mark <session_id>:<last tool_use id|none>), reset per run; a two-line file from an older hook is read and falls back to the time test. Ignored in the reference consumer only by accident -- its .gitignore carries a blanket *.txt -- so the rule is stated here rather than left to a coincidence another consumer will not share."
     },
     {
       "name": "pipeline-paused.flag",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-acknowledge.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/pipeline-paused.flag",
       "reason": "Pause flag, deleted by the lead on resume. A tracked copy pauses every checkout."
     },
     {
       "name": ".handoff-in-progress",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-handoff-entry.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.handoff-in-progress",
-      "reason": "Handoff entry marker, written by the PostToolUse Read hook when the lead opens steps/handoff.md and removed by that file at step 5. Means the lead is INSIDE the handoff procedure, which is what ai-dlc-recover.sh routes a post-compact Read on. A tracked copy makes every checkout look mid-handoff."
+      "reason": "Handoff entry marker, written by the PostToolUse Read hook when the lead opens steps/handoff.md and removed by that file at step 5. Means the lead is INSIDE the handoff procedure, which is what core/hooks/ai-dlc-hook.sh routes a post-compact Read on. A tracked copy makes every checkout look mid-handoff."
     },
     {
       "name": ".step-entry-pending",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-handoff-entry.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.step-entry-pending",
       "reason": "One-shot record of a lead's whole Read of a step file that declares a step-entry snapshot-update --set current_step_file, written and removed by the PostToolUse Read hook; the next whole step Read compares the snapshot's current_step_file against it."
     },
     {
       "name": ".step-entry-mismatch.log",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-handoff-entry.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.step-entry-mismatch.log",
       "reason": "Append-only log of a step entered without its current_step_file record: one line per mismatch, written by the PostToolUse Read hook, never read by a gate."
     },
     {
       "name": ".read-intent",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-recover-gate.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.read-intent/",
-      "reason": "Per-session, per-agent whole-read intent records: <session>__<agent|lead>__<path>, armed by the recover gate's PreToolUse read-intent arm on a whole Read of a protected path (core/hooks/ai-dlc-recover-gate.sh) or by ai-dlc-handoff-entry.sh on a lead's executed chunk of a non-excluded step file starting at line 1 (not armed while a recovery marker names the file; marked armed=chunk), holding the line ranges read since, and removed by ai-dlc-handoff-entry.sh (PostToolUse Read) once the file is covered to its end; the arm removes other sessions' records. Also the arm's cached copy of the extensions layer file (.pset-ext.raw, .pset-ext.lists). A committed copy would hint another checkout's reader about reads it never attempted."
+      "reason": "Per-session, per-agent whole-read intent records: <session>__<agent|lead>__<path>, armed by the recover gate's PreToolUse read-intent arm on a whole Read of a protected path (core/hooks/ai-dlc-hook.sh) or by core/hooks/ai-dlc-hook.sh on a lead's executed chunk of a non-excluded step file starting at line 1 (not armed while a recovery marker names the file; marked armed=chunk), holding the line ranges read since, and removed by core/hooks/ai-dlc-hook.sh (PostToolUse Read) once the file is covered to its end; the arm removes other sessions' records. Also the arm's cached copy of the extensions layer file (.pset-ext.raw, .pset-ext.lists). A committed copy would hint another checkout's reader about reads it never attempted."
     },
     {
       "name": ".handoff-complete",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-continue.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.handoff-complete",
-      "reason": "Written by the Stop guard on the branch where every handoff arm was read and found satisfied, and read by ai-dlc-handoff-pending.sh as the in-session discharge of keys 2 and 3. It holds completed_at (the Stop hook's timestamp), session, and the snapshot's HANDOFF POINT record lines at that moment: key 2 re-arms only on a record line the stamp does not hold, and key 3 counts only this session's request rows at or after completed_at. A legacy empty stamp re-arms key 2 on a snapshot NEWER than it. A tracked copy discharges the keys for a completion that never happened in this checkout."
+      "reason": "Written by the Stop guard on the branch where every handoff arm was read and found satisfied, and read by core/hooks/ai-dlc-hook.sh as the in-session discharge of keys 2 and 3. It holds completed_at (the Stop hook's timestamp), session, and the snapshot's HANDOFF POINT record lines at that moment: key 2 re-arms only on a record line the stamp does not hold, and key 3 counts only this session's request rows at or after completed_at. A legacy empty stamp re-arms key 2 on a snapshot NEWER than it. A tracked copy discharges the keys for a completion that never happened in this checkout."
     },
     {
       "name": ".handoff-complete.tmp",
       "transient": true,
-      "producer": "core/hooks/ai-dlc-continue.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "ignore": "_bmad-output/.handoff-complete.tmp*",
       "reason": "The sibling temp .handoff-complete.tmp.<pid> the completion stamp is written to before it is moved over .handoff-complete, so a reader never sees a half-written stamp; a leftover is from a hook killed between the write and the move."
     },
     {
       "name": ".pipeline-snapshot.md.candidate",
       "transient": true,
-      "producer": "core/scripts/snapshot-update.sh",
+      "producer": "core/scripts/go/internal/record/snapshot_update.go",
       "ignore": "_bmad-output/.pipeline-snapshot.md.candidate.*",
       "reason": "The next snapshot, .pipeline-snapshot.md.candidate.<pid>, built and checked beside the snapshot and moved over it, with its siblings .next, .bud, .pin, .bhist and .bsum; removed when the program exits, so a leftover is from a killed run."
     },
     {
       "name": ".pipeline-snapshot.md.payload",
       "transient": true,
-      "producer": "core/scripts/snapshot-update.sh",
+      "producer": "core/scripts/go/internal/record/snapshot_update.go",
       "ignore": "_bmad-output/.pipeline-snapshot.md.payload.*",
       "reason": "The lines one snapshot-update run adds, .pipeline-snapshot.md.payload.<pid>, handed to the stamp check and removed when the program exits."
     },
     {
       "name": ".pipeline-snapshot.md.history",
       "transient": true,
-      "producer": "core/scripts/snapshot-update.sh",
+      "producer": "none: a program of an older release made it",
       "ignore": "_bmad-output/.pipeline-snapshot.md.history.*",
-      "reason": "The lines one snapshot-update run moves out of the snapshot, .pipeline-snapshot.md.history.<pid>, staged before they are appended to pipeline-snapshot-history.md; removed when the program exits."
+      "reason": "The lines one snapshot-update run moves out of the snapshot, .pipeline-snapshot.md.history.<pid>, staged before they are appended to pipeline-snapshot-history.md. That program removed it when it ended, so one that is still there was left by a run that was killed."
     },
     {
       "name": ".pipeline-snapshot.md.exempt",
       "transient": true,
-      "producer": "core/scripts/snapshot-update.sh",
+      "producer": "core/scripts/go/internal/record/snapshot_update.go",
       "ignore": "_bmad-output/.pipeline-snapshot.md.exempt.*",
       "reason": "The replaced lines the conservation check counts as surviving, .pipeline-snapshot.md.exempt.<pid>, written for that one check and removed after it."
     },
     {
       "name": ".pipeline-snapshot.md.lock",
       "transient": true,
-      "producer": "core/scripts/snapshot-update.sh",
+      "producer": "core/scripts/go/internal/record/snapshot_names.go",
       "ignore": "_bmad-output/.pipeline-snapshot.md.lock/",
       "reason": "The directory that serializes snapshot writers, holding the pid of its holder; removed when the program exits, and a later run breaks one whose holder is dead."
     },
@@ -409,19 +409,19 @@
     {
       "name": "ai-dlc-update",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-acknowledge.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Pull ledgers and the layer adjudication register. Committed evidence of what each pull decided."
     },
     {
       "name": "arm-log.jsonl",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-context-sensor.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Append-only record of sensor arm firings, read across sessions."
     },
     {
       "name": "audit-anchors.md",
       "transient": false,
-      "producer": "core/scripts/validate-mandatory-rules.sh",
+      "producer": "core/skills/ai-dlc/steps/retro.md",
       "reason": "The consumer's audit anchor declarations."
     },
     {
@@ -433,100 +433,100 @@
     {
       "name": "compaction-log.md",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-postcompact.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "One row per compaction. The corpus several retro measurements are taken over."
     },
     {
       "name": "context-mode-protection-log.md",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-protect.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Record of protected-path interceptions."
     },
     {
       "name": "gate-adjudication",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-gate-remediation-guard.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Per-gate adjudication verdicts. Committed evidence a later gate reads.",
       "ledgers": [
         {
           "name": ".verdict-writes.jsonl",
-          "producer": "core/hooks/ai-dlc-gate-remediation-guard.sh",
-          "reason": "One row per dispatched agent's verdict write (arm 7a). Read by that hook and by validate-gate-adjudication.sh. Not rotated: rotate-gate-adjudication.sh moves verdicts and their sidecars and leaves this file in place."
+          "producer": "core/hooks/ai-dlc-hook.sh",
+          "reason": "One row per dispatched agent's verdict write (arm 7a). Read by that hook and by ai-dlc check adjudication verdict. Not rotated: ai-dlc gate rotate-adjudication moves verdicts and their sidecars and leaves this file in place."
         },
         {
           "name": "<nonce>.worklist",
-          "producer": "core/scripts/gate_run.py",
-          "reason": "The gate's judgment checks, one `<check-id> TAB <anchor span> TAB <evidence files>` row each, written by `gate-run.sh arms` for the gate-adjudicator brief and read back by `gate-run.sh close`. Rotates with the verdict it belongs to."
+          "producer": "core/scripts/go/internal/record/look_gate.go",
+          "reason": "The gate's judgment checks, one `<check-id> TAB <anchor span> TAB <evidence files>` row each, written by `ai-dlc gate arms` for the gate-adjudicator brief and read back by `ai-dlc gate close`. Rotates with the verdict it belongs to."
         }
       ]
     },
     {
       "name": "gate-run",
       "transient": true,
-      "producer": "core/scripts/gate_run.py",
+      "producer": "core/scripts/go/internal/gate/arms.go",
       "ignore": "_bmad-output/gate-run/",
-      "reason": "Per-run staging for `gate-run.sh arms`: `<run-id>/<check-id>.out` (each script arm's captured output, cited by the GATE-RESULT evidence) and `<nonce>.json` (the arms record `close` reads). TRANSIENT: the gate log is the durable record."
+      "reason": "Per-run staging for `ai-dlc gate arms`: `<run-id>/<check-id>.out` (each script arm's captured output, cited by the GATE-RESULT evidence) and `<nonce>.json` (the arms record `ai-dlc gate close` reads). TRANSIENT: the gate log is the durable record."
     },
     {
       "name": "retro-artifacts",
       "transient": true,
-      "producer": "core/scripts/retro-close.sh",
+      "producer": "core/skills/ai-dlc/steps/retro.md",
       "ignore": "_bmad-output/retro-artifacts/",
-      "reason": "The retro step's dispatch inputs: the analyst draft, its gaps carrier and the close-out tables. Scratch, not a log: every conclusion is committed in docs/retro/s<N>/retro.md, so a tracked copy would carry a sprint's raw inputs forever. retro-close.sh finish removes the directory after its last reader."
+      "reason": "The retro step's dispatch inputs: the analyst draft, its gaps carrier and the close-out tables. Scratch, not a log: every conclusion is committed in docs/retro/s<N>/retro.md, so a tracked copy would carry a sprint's raw inputs forever. ai-dlc retro finish removes the directory after its last reader."
     },
     {
       "name": ".gate-checkpoint",
       "transient": true,
-      "producer": "core/scripts/gate-checkpoint.sh",
+      "producer": "core/scripts/go/internal/record/checkpoint.go",
       "ignore": "_bmad-output/.gate-checkpoint/",
       "reason": "Per-check verdict ledger for ONE gate dispatch, keyed on gate_nonce, so a gate interrupted by a compaction resumes instead of re-running every check from zero. TRANSIENT and not the gate log: gate-log.md above is the durable audit trail Check 12 writes, and a ledger row records only that a check reached a verdict at this nonce. It cannot outlive its dispatch by construction -- a re-dispatch mints a fresh nonce and reads an empty ledger -- so a tracked copy would tell a fresh checkout that checks were settled for a dispatch that no longer exists."
     },
     {
       "name": "gate-metrics.jsonl",
       "transient": false,
-      "producer": "core/scripts/validate-snapshot-conservation.sh",
+      "producer": "core/scripts/go/internal/record/gatelog_metrics.go",
       "reason": "Gate timing and outcome metrics, accumulated across sprints."
     },
     {
       "name": "gate-log.md",
       "transient": false,
-      "producer": "core/scripts/validate-h2-attestation.sh",
+      "producer": "core/scripts/go/internal/record/gatelog_log.go",
       "reason": "The gate log itself. Archived, never regenerated."
     },
     {
       "name": "implementation-artifacts",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-precompact.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Sprint implementation output -- gate log, metrics, sprint status."
     },
     {
       "name": "operator-answers-history.md",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-answer-capture.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Verbatim AskUserQuestion answers. The evidence trail for a decision taken on the answer channel."
     },
     {
       "name": "operator-requests-history.md",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-pause.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Verbatim operator prose steers, the counterpart trail to the answers history."
     },
     {
       "name": "party-mode",
       "transient": false,
-      "producer": "core/scripts/gen-round-briefs.sh",
+      "producer": "core/scripts/go/internal/round/join_tree.go",
       "reason": "Party seat findings, party-mode/s<N>/<step>-<seat>-<ordinal|cross>.md. Committed records the party join and the repair source: tokens resolve against."
     },
     {
       "name": "party-mode-transcripts",
       "transient": false,
-      "producer": "core/scripts/validate-retro-evidence.sh",
+      "producer": "core/scripts/go/internal/checks/close_retro.go",
       "reason": "Retro transcripts a validator reads as retro evidence."
     },
     {
       "name": "pipeline-continuation-log.md",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-acknowledge.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Every continuation event. The log this program's stall analysis was measured over."
     },
     {
@@ -538,56 +538,56 @@
     {
       "name": "pipeline-snapshot-history.md",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-acknowledge.sh",
-      "reason": "Rotated snapshot history, explicitly never deleted -- validate-snapshot-conservation.sh checks that lines only accumulate."
+      "producer": "core/hooks/ai-dlc-hook.sh",
+      "reason": "Rotated snapshot history, explicitly never deleted -- ai-dlc check snapshot-conservation looks here, and in all tracked markdown, for the lines that left the snapshot."
     },
     {
       "name": "pipeline-snapshot.md",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-postcompact.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "The live pipeline position. Recovery reads it after a compaction, so it must survive a clone."
     },
     {
       "name": "pipeline-snapshot.precompact.md",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-recover.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "The pre-compaction sidecar the recovery path diffs against. Durable because a compaction can be followed by a session that never saw the original."
     },
     {
       "name": "planning-artifacts",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-acknowledge.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Stories, gate repairs, sprint status, carry-over backlog -- the largest committed tree under root.",
       "ledgers": [
         {
           "name": ".artifact-writes.jsonl",
-          "producer": "core/hooks/ai-dlc-gate-remediation-guard.sh",
-          "reason": "One row per dispatched agent's write to a planning artifact, a sprint spec, a gate-adjudication part file, or the document a sections split manifest names wherever it lives (arm 2), one row with an empty agent_id per lead Edit, Write or MultiEdit under `specs/s<N>/` or `planning-artifacts/`, except, under `planning-artifacts/`, a shard file, a `-repair` path and this ledger (arm 2L; a lead re-render of a subject file is one of these), plus content-seal rows. Read by time window by join-remediator-shards.sh and merge-adversarial-shards.sh, whose writer arms select a non-empty agent_id; the seal readers read only content-seal rows. Not rotated."
+          "producer": "core/hooks/ai-dlc-hook.sh",
+          "reason": "One row per dispatched agent's write to a planning artifact, a sprint spec, a gate-adjudication part file, or the document a sections split manifest names wherever it lives (arm 2), one row with an empty agent_id per lead Edit, Write or MultiEdit under `specs/s<N>/` or `planning-artifacts/`, except, under `planning-artifacts/`, a shard file, a `-repair` path and this ledger (arm 2L; a lead re-render of a subject file is one of these), plus content-seal rows. Read by time window by ai-dlc round join and ai-dlc round merge adversarial, whose writer arms select a non-empty agent_id; the seal readers read only content-seal rows. Not rotated."
         }
       ]
     },
     {
       "name": "specs",
       "transient": false,
-      "producer": "core/scripts/validate-spec-shape.sh",
+      "producer": "core/scripts/go/internal/checks/specshape.go",
       "reason": "Per-sprint spec kernels, specs/s<N>/<slug>/SPEC.md, written by bmad-spec. Committed artifacts the planning gate's Check 29a reads."
     },
     {
       "name": "spawn-ledger.jsonl",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-subagent-probe.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "One row per teammate spawn, read across sessions by the dispatch guard."
     },
     {
       "name": "subagent-context.jsonl",
       "transient": false,
-      "producer": "core/hooks/ai-dlc-subagent-probe.sh",
+      "producer": "core/hooks/ai-dlc-hook.sh",
       "reason": "Subagent context probe output, accumulated as telemetry."
     },
     {
       "name": "validation-cycle-log.md",
       "transient": false,
-      "producer": "core/scripts/validate-mandatory-rules.sh",
+      "producer": "core/scripts/go/internal/record/close_cyclelog.go",
       "reason": "Validation cycle record, read by the cycle-commit audit."
     }
   ]

@@ -22,7 +22,6 @@ To change this file, change the table and render it again.
 | I23 | every rule file that ships is one the rule-file audit reads |
 | I28 | the lists of the core manifest partition what core ships: no entry in two, none in no list, none naming nothing |
 | I32 | a skill that Check 17 pins is the one its own step file invokes |
-| I36 | a clause of the layer contract names an enforcer that is there, and its code is one the enforcer writes |
 | I38 | a clause of the layer contract is named in the prose home it gives |
 | I44 | install and uninstall name nothing under the consumer's own home for local machinery |
 | I45 | core takes no check id and no rule number from the band kept for a consumer |

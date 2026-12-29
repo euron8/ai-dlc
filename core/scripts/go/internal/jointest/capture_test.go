@@ -58,21 +58,16 @@ func TestHelpersCaptureInAFile(t *testing.T) {
 	pp := &pushProject{t: t, dir: dir, home: dir, env: os.Environ()}
 
 	both, _ := installRun(t, os.Environ(), dir, script)
-	dec, _ := decShell(t, script, nil)
 	hook := fp.hookRun(nil, nil)
 	launch := tr.runEnv(os.Environ(), "", "which")
 	push, _ := pp.git(dir, "-c", "alias.which=!'"+script+"'", "which")
-	timedOut, timedErr, _ := timedScript(t, dir, dir, script)
 	for _, c := range []struct{ name, got, want string }{
 		{"installRun", both, "file\nfile\n"},
-		{"decShell", dec, "file\n"},
 		{"hookRun, output", hook.stdout, "file\n"},
 		{"hookRun, errors", hook.stderr, "file\n"},
 		{"runEnv, output", launch.stdout, "file\n"},
 		{"runEnv, errors", launch.stderr, "file\n"},
 		{"the push project's git", push, "file\nfile\n"},
-		{"timedScript, output", timedOut, "file\n"},
-		{"timedScript, errors", timedErr, "file\n"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: the script says %q, want %q", c.name, c.got, c.want)

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/base"
 	"ai-dlc/internal/checks"
 )
 
@@ -95,21 +94,22 @@ func clauseEmitted(t *testing.T, files map[string]string) map[string][]string {
 	return out
 }
 
-// clauseOwners is the packages that report the codes of each program the contract names, for one that a verb replaced.
-// Other packages have words of the same names: the arms of `architecture prenonce` are E1 to E3.
-var clauseOwners = map[string][]string{
-	"validate-layer-entries": {"checks"},
-	"validate-gate-manifest": {"checks", "gate"},
-	"layer-drift":            {"update"},
+// clauseUnemitted finds each clause whose code the file it names as its enforcer does not hand on. The files are named from
+// the distribution's root.
+func clauseUnemitted(clauses []checks.LayerClause, emitted map[string][]string) (out []string) {
+	for _, c := range clauses {
+		if !slices.Contains(emitted[c.Code], c.Enforcer) {
+			out = append(out, c.ID+" claims the code "+c.Code+", and its enforcer "+c.Enforcer+" does not report it")
+		}
+	}
+	return out
 }
 
-// Each clause of the layer contract whose enforcer a verb took the place of has its code in a finding of the Go programs.
-// The check of the contract in package release compares a code with the old file for as long as that file is there.
-// A clause may name the Go file that reports its code: that file itself then hands the code on.
+// Each clause of the layer contract names the Go file that reports its code.
 //
 // It reads the source and runs nothing: that a code is handed on is found, that the finding is right is for the tests of the
-// rule that makes it. Two codes of layer-drift are handed only to the call that picks the worst of an entry's statuses, so
-// the test does not see whether the row with that status is still written.
+// rule that makes it. Two codes of classify_layer_entries_decide.go are handed only to the call that picks the worst of an
+// entry's statuses, so the test does not see whether the row with that status is still written.
 func TestClauseCodesAreEmitted(t *testing.T) {
 	root := moduleRoot(t)
 	text, err := os.ReadFile(filepath.Join(root, "..", "..", "skills", "ai-dlc", "layer-contract.yaml"))
@@ -117,58 +117,47 @@ func TestClauseCodesAreEmitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	clauses, err := checks.LayerClauses(string(text))
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(clauses) == 0 {
+		t.Fatalf("%d clauses, %v", len(clauses), err)
 	}
-	emitted := map[string]map[string][]string{} // by package
-	for _, owners := range clauseOwners {
-		for _, pkg := range owners {
-			files := map[string]string{}
-			names, err := filepath.Glob(filepath.Join(root, "internal", pkg, "*.go"))
-			if err != nil || len(names) == 0 {
-				t.Fatalf("package %s: %d files, %v", pkg, len(names), err)
-			}
-			for _, p := range names {
-				if strings.HasSuffix(p, "_test.go") {
-					continue
-				}
-				b, err := os.ReadFile(p)
-				if err != nil {
-					t.Fatal(err)
-				}
-				files[p] = string(b)
-			}
-			emitted[pkg] = clauseEmitted(t, files)
-		}
+	names, err := filepath.Glob(filepath.Join(root, "internal", "*", "*.go"))
+	if err != nil || len(names) == 0 {
+		t.Fatalf("%d Go files, %v", len(names), err)
 	}
-	judged, inGo := map[string]bool{}, 0
-	for _, c := range clauses {
-		if at, ok := strings.CutPrefix(c.Enforcer, "core/scripts/go/"); ok {
-			inGo++
-			pkg, file := filepath.Base(filepath.Dir(at)), filepath.Join(root, filepath.FromSlash(at))
-			if !slices.Contains(emitted[pkg][c.Code], file) {
-				t.Errorf("%s claims the code %s, and its enforcer %s does not report it", c.ID, c.Code, c.Enforcer)
-			}
+	files := map[string]string{}
+	for _, p := range names {
+		if strings.HasSuffix(p, "_test.go") {
 			continue
 		}
-		if !slices.ContainsFunc(base.Replaced(c.Enforcer), func(r base.Replacement) bool { return r.Verb != "" }) {
-			continue
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
 		}
-		name := strings.TrimSuffix(filepath.Base(c.Enforcer), ".sh")
-		owners, ok := clauseOwners[name]
-		if !ok {
-			t.Errorf("%s: no package is named here for the codes of %s", c.ID, c.Enforcer)
-		}
-		judged[name] = true
-		if ok && !slices.ContainsFunc(owners, func(pkg string) bool { return len(emitted[pkg][c.Code]) > 0 }) {
-			t.Errorf("%s claims the code %s of %s, and package %s does not report it", c.ID, c.Code, c.Enforcer, strings.Join(owners, " or "))
-		}
+		files["core/scripts/go/internal/"+filepath.Base(filepath.Dir(p))+"/"+filepath.Base(p)] = string(b)
 	}
-	if inGo == 0 {
-		t.Error("no clause names a Go file as its enforcer, so none was judged")
+	for _, p := range clauseUnemitted(clauses, clauseEmitted(t, files)) {
+		t.Error(p)
 	}
-	if len(judged) != len(clauseOwners) {
-		t.Errorf("clauses were judged for %v, want each of the %d programs of clauseOwners", judged, len(clauseOwners))
+}
+
+func TestClauseUnemitted(t *testing.T) {
+	emitted := clauseEmitted(t, map[string]string{
+		"a.go": "package p\nconst held = \"C2\"\nfunc f() { g(\"C1\") }\n",
+		"b.go": "package p\n// C1\nfunc h(x string) bool { return x == \"C1\" }\nfunc i() { g(held) }\n",
+	})
+	for _, c := range []struct {
+		code, file string
+		want       bool
+	}{
+		{"C1", "a.go", false},
+		{"C1", "b.go", true}, // it is there, in a comment and a comparison
+		{"C2", "b.go", false},
+		{"C2", "a.go", true}, // it holds the constant and hands nothing on
+		{"C1", "gone.go", true},
+	} {
+		if got := clauseUnemitted([]checks.LayerClause{{ID: "L", Code: c.code, Enforcer: c.file}}, emitted); (len(got) > 0) != c.want {
+			t.Errorf("%s named at %s: %q, want it found: %v", c.code, c.file, got, c.want)
+		}
 	}
 }
 

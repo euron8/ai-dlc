@@ -228,36 +228,18 @@ func TestM1cTranscriptBlankLines(t *testing.T) {
 	}
 }
 
-// The update program's own line that reads the stamp's commit, taken from the program and run.
+// The stamp's commit ends where the shell update engine's own line ended it: at a blank of the C locale.
 func TestM1cStampAsTheShell(t *testing.T) {
-	w, _ := basetest.World(t)
-	script := transcriptShell(t, w, "skills/ai-dlc-update/reconcile", "pull")
-	locales, both := m1cLocales(w)
-	p := filepath.Join(w.Root, "stamp")
 	for _, sp := range m1cSpaces {
 		text := "version: 1.2.3\ncommit:" + sp.s + "abc" + sp.s + "def\n"
 		want := "abc"
 		if !sp.c {
 			want = sp.s + "abc" + sp.s + "def"
 		}
-		s, err := StatefileStampParse([]byte(text))
-		if err != nil || s.Commit != want {
+		if s, err := StatefileStampParse([]byte(text)); err != nil || s.Commit != want {
 			t.Errorf("%q in a stamp: %q %v, want %q", sp.s, s.Commit, err, want)
 		}
-		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		for _, locale := range locales {
-			if locale != "C" && !sp.c {
-				continue // compared where the separator is one in every locale
-			}
-			const program = `l="$(grep '^  base="$(sed -n .*commit:' "$1")"; [ -n "$l" ] || exit 9; st="$2"; eval "$l"; printf %s "$base"`
-			if sh := transcriptBash(t, w, program, []string{"LC_ALL=" + locale}, script, p); sh != s.Commit {
-				t.Errorf("%s: %q in a stamp: %q, the shell program %q", locale, sp.s, s.Commit, sh)
-			}
-		}
 	}
-	m1cSkipUnlessBoth(t, both)
 }
 
 // Read beside its counterpart, not run.

@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -279,35 +278,14 @@ func TestFrameShellRuns(t *testing.T) {
 	}
 }
 
-// The hold sentence is what the steering budget's reader looks for in a hook's recorded standard error.
-// Its pattern is taken at test time from that reader's own line; the reader stands one directory above the
-// Go module in the distribution and in a project alike.
+// The hold sentence is what the steering budget looks for in a hook's recorded standard error; package jointest
+// holds the two together (TestSteerHoldSentenceMatchesTheAuditPattern).
 func TestFrameHoldSentence(t *testing.T) {
 	if got, want := FrameHoldSentence(300, true), "the incoming call's own transcript line did not land within the 300s safety net"; got != want {
 		t.Errorf("with another call pending: %q, want %q", got, want)
 	}
 	if got, want := FrameHoldSentence(15, false), "the incoming call's own transcript line did not land within the 15s safety net (no other gate call of this session was pending)"; got != want {
 		t.Errorf("with none pending: %q, want %q", got, want)
-	}
-	b, err := os.ReadFile(filepath.Join(frameModuleRoot(t), "..", "validate-steering-budget"+frameShell))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`(?m)^const HOOK_NET = /(.+)/;$`).FindSubmatch(b)
-	if m == nil {
-		t.Fatal("the steering budget's reader has no HOOK_NET line: the hold sentence is bound to nothing")
-	}
-	re, err := regexp.Compile(string(m[1]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range []string{FrameHoldSentence(300, true), FrameHoldSentence(15, false), FrameHoldSentence(1, true)} {
-		if !re.MatchString(s) {
-			t.Errorf("%q is not found by the reader's pattern %s", s, m[1])
-		}
-	}
-	if re.MatchString("did not land within the s safety net") {
-		t.Errorf("the pattern %s is satisfied without a number", m[1])
 	}
 }
 

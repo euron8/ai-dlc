@@ -11,22 +11,21 @@
 #
 # Why this exists (not a prose->schema migration of the rulebook):
 #   The bindings were scattered across SKILL.md rule bodies, gate-validation.md
-#   check bodies, core/scripts/validate-*.sh, and core/ci-templates/*.yml. No
+#   check bodies, the programs' verbs, and core/ci-templates/*.yml. No
 #   single artifact let you ask "which catalog checks have a live machine
 #   enforcer" or "is any bound enforcer dormant (file gone / never wired)".
 #   That query is what the v0.27.0 machinery-efficacy audit found missing
 #   (catalog UNMAPPED; drift defeats attribution). This map answers it.
 #
-# Self-policing: `scripts/validate-enforcement-map.sh` asserts this file
+# Self-policing: `ai-dlc-release check enforcement-map` asserts this file
 #   stays in sync with the GATE_MANIFEST block and the CHECK_LOADED anchors in
 #   steps/gate-validation.md (so the id/gate_type columns cannot silently
-#   drift from the authoritative catalog), and that every enforcer/ci_workflow
-#   path below exists on disk (dormant-binding detection). The map has no
-#   independent authority — it is only ever a validated view of the catalog.
+#   drift from the authoritative catalog). No program looks up an enforcer or a
+#   ci_workflow. The map has no independent authority — it is only ever a validated view of the catalog.
 #
 # adjudication values (a CLOSED set — a value outside it is a hole in the escalation
-# derivation, not a fourth class; validate-gate-adjudication.sh fails at exit 2 on one):
-#   script  — a shell validator decides PASS/FAIL mechanically (CI-enforceable)
+# derivation, not a fourth class; ai-dlc check adjudication verdict fails at exit 2 on one):
+#   script  — a command decides PASS/FAIL mechanically (CI-enforceable)
 #   project — a project-supplied audit script decides (consumer-owned command)
 #   lead    — mechanical / state-mutating; the lead performs it inline. NOT adjudicable
 #             (a read-only subagent cannot mutate state) and NOT scriptable today. The
@@ -36,26 +35,26 @@
 #             gate-adjudicator subagent (Rule 20 (iv)); the lead adopts its per-check
 #             verdicts through fail-closed Check 26 and never evaluates one inline. The
 #             escalation predicate is exactly `adjudication == "llm"` intersected with the
-#             gate type — one filter, no second list (validate-gate-adjudication.sh
-#             --expected derives it). H1/H2 are deliberately NOT llm: escalating the
+#             gate type — one filter, no second list (ai-dlc check
+#             adjudication expected derives it). H1/H2 are deliberately NOT llm: escalating the
 #             recursion/forgery self-tests into the mechanism they police is a trust
 #             circularity.
 # Optional `adjudication_by_gate: {<gate_type>: <class>}` on a check entry overrides `adjudication` for the
 #   named gate types only; every gate type not named keeps `adjudication`. The escalation derivation and the
-#   --expected worklist read it; a key that is no declared gate_type, or a class outside the set above, exits 2.
-# Paths are repo-relative (distribution layout). enforcer/ci_workflow are the
-#   files a validator stats for existence. fixtures name adversarial self-tests
-#   (H1/H2 drive these) under tests/fixtures/.
+#   `adjudication expected` worklist read it; a key that is no declared gate_type, or a class outside the set above, exits 2.
+# Paths are repo-relative (distribution layout). An enforcer is the command that decides, as `ai-dlc <verb>`
+#   (in a project: scripts/ai-dlc/go/ai-dlc), or the shipped file that does. fixtures name adversarial
+#   self-tests under tests/fixtures/; core ships none, its tests are the programs' own.
 
 catalog: core
 
 # The EMPTY-SUBJECT VERDICT vocabulary. One spelling for "this run examined nothing",
-# owned here because this is the only file that declares all three emitters of it.
+# owned here because this is the only file that declares every emitter of it.
 #
-# WHY IT IS OWNED BY THE MAP AND NOT BY ONE OF THE EMITTERS. The three are co-equal
+# WHY IT IS OWNED BY THE MAP AND NOT BY ONE OF THE EMITTERS. They are co-equal
 # peers: each argued its own spelling at length in its own header and none of them is
 # wrong on its own terms, so promoting one to owner picks a winner on no criterion. The
-# map already names all three under `enforcer:` and is the artifact that answers "what
+# map already names the commands under `enforcer:` and is the artifact that answers "what
 # enforces this check", which makes it the one place a reader is already going to look.
 #
 # THE EXIT CODES ARE DELIBERATELY NOT UNIFIED AND MUST NOT BE. `token` is a report
@@ -69,36 +68,32 @@ catalog: core
 empty_subject_verdict:
   token: EXAMINED NOTHING
   emitters:
-    - core/scripts/validate-stub-audit.sh
-    - core/scripts/sprint-integration-check.sh
-    - core/scripts/validate-locked-anchor.sh
-    - core/scripts/validate-ci-gates.sh
-    - core/scripts/validate-artifact-paths.sh
-    - core/scripts/validate-escalation-resolution.sh
-    - core/scripts/validate-escalation-status-vocabulary.sh
-    - core/scripts/validate-suppression-lifetime.sh
-    - core/scripts/gate_adjudication.py
-    - core/scripts/gate_run.py
-    - core/scripts/validate-request-coverage.sh
-    - core/scripts/audit-upstream-routing.sh
-    - core/scripts/ai_dlc/audit_layer_debt.py
-    - core/scripts/validate-ac-falsifiability.sh
-    - core/scripts/validate-bmad-invocations.sh
-    - core/scripts/validate-spec-join.sh
-    - core/scripts/validate-snapshot-conservation.sh
-    - core/scripts/validate-trunk-audit-gate.sh
-    - core/scripts/core-paths.sh
-    - core/scripts/sprint-status.sh
-    - core/scripts/validate-audit-anchors.sh
-    - core/scripts/validate-cycle-commits.sh
-    - core/scripts/validate-fixture-drivability.sh
-    - core/scripts/validate-hook-registration.sh
-    - core/scripts/validate-scope-confirmation.sh
-    - core/scripts/validate-spawn-ledger.sh
-    - core/scripts/validate-write-format-steering.sh
-    - core/scripts/timed-decision.sh
-    - core/scripts/derive-fixture-readsets.sh
-    - scripts/validate-backlog-receipts.sh
+    - core/scripts/go/internal/checks/adjud_series.go
+    - core/scripts/go/internal/checks/anchor.go
+    - core/scripts/go/internal/checks/artpath.go
+    - core/scripts/go/internal/checks/close_bmad.go
+    - core/scripts/go/internal/checks/close_ci.go
+    - core/scripts/go/internal/checks/close_debt.go
+    - core/scripts/go/internal/checks/close_route.go
+    - core/scripts/go/internal/checks/close_trunk_audit.go
+    - core/scripts/go/internal/checks/close_trunk_commits.go
+    - core/scripts/go/internal/checks/conserve_verb.go
+    - core/scripts/go/internal/checks/coverage.go
+    - core/scripts/go/internal/checks/drivable.go
+    - core/scripts/go/internal/checks/falsify.go
+    - core/scripts/go/internal/checks/hookreg.go
+    - core/scripts/go/internal/checks/layer.go
+    - core/scripts/go/internal/checks/scope.go
+    - core/scripts/go/internal/checks/specjoin_join_decide.go
+    - core/scripts/go/internal/checks/specjoin_kernel_decide.go
+    - core/scripts/go/internal/checks/specjoin_spine_decide.go
+    - core/scripts/go/internal/checks/stub_audit.go
+    - core/scripts/go/internal/checks/suppress_check.go
+    - core/scripts/go/internal/checks/writefmt.go
+    - core/scripts/go/internal/record/dec_verbs.go
+    - core/scripts/go/internal/record/sprint_check_decide.go
+    - core/scripts/go/internal/record/sprint_derive_decide.go
+    - core/scripts/go/internal/state/story_integrate_decide.go
   readers:
     - core/skills/ai-dlc/steps/gate-validation.md
     - core/skills/ai-dlc/steps/retro.md
@@ -110,7 +105,7 @@ empty_subject_verdict:
 # The artifact roots an adjudicator may read at a gate type are NOT declared here: core ships no list, because
 # the roots are a consumer's layout. A consumer supplies them per gate type (planning, story, sprint-review) in
 # extensions/gate-read-roots.json (`{"planning": [...]}`: project-root-relative, `{sprint}` the only token, a
-# file glob `dir/*` or a tree `dir/**`). `validate-gate-adjudication.sh --read-roots <gate_type> [--sprint <N>]`
+# file glob `dir/*` or a tree `dir/**`). `ai-dlc check adjudication read-roots <gate_type> [--sprint <N>]`
 # prints them for the dispatch brief, or NONE; the carry-forward hashes them less `carry_exclude` and carries
 # nothing at a gate type with none.
 
@@ -118,7 +113,7 @@ empty_subject_verdict:
 # declares transient (its `ignore` pattern, a directory spelled `/**`; never `retro-artifacts/`, which a step
 # authors): left out of the subject hash a carried PASS is judged over, still in the brief's roots. A check whose
 # body in gate-validation.md names one of these (by file stem without its glob characters, or by directory name for
-# a `/**` entry) is never carried; the GM4 arm of validate-gate-manifest.sh enforces it, and its CARRY-BIND arm holds
+# a `/**` entry) is never carried; the GM4 arm of ai-dlc check gate-manifest enforces it, and its CARRY-BIND arm holds
 # this list to the schema's transient paths, less the exceptions named there.
 carry_exclude: [_bmad-output/gate-adjudication/**, _bmad-output/gate-run/**, _bmad-output/implementation-artifacts/gate-log.md, _bmad-output/implementation-artifacts/gate-metrics.jsonl, _bmad-output/pipeline-snapshot.md, _bmad-output/spawn-ledger.jsonl, _bmad-output/subagent-context.jsonl, _bmad-output/implementation-artifacts/sprint-status.yaml, _bmad-output/planning-artifacts/sprint-status.yaml, _bmad-output/planning-artifacts/.artifact-writes.jsonl, _bmad-output/.adversarial-stop, _bmad-output/.audit-watermark, _bmad-output/.ai-dlc-context-nonce, _bmad-output/.beat-inflight, _bmad-output/.context-sensor-state, _bmad-output/.cycle-err.*, _bmad-output/.driver/**, _bmad-output/.gate-remediation-in-force, _bmad-output/.recover-fired, _bmad-output/.recover-satisfied*, _bmad-output/.recover-credit*, _bmad-output/.recover-credit-tmp*, _bmad-output/.recover-snapshot-slice.md*, _bmad-output/.recover-snapshot-slice.id*, _bmad-output/.recover-gate-progress*, _bmad-output/.recover-advisor-owed*, _bmad-output/.gate-pending/**, _bmad-output/.agent-definitions/**, _bmad-output/.context-mode-canary, _bmad-output/.subagent-final/**, _bmad-output/.wait-beats/**, _bmad-output/handoff-guard-state.txt, _bmad-output/.handoff-guard-armed, _bmad-output/pipeline-block-state.txt, _bmad-output/pipeline-paused.flag, _bmad-output/.handoff-in-progress, _bmad-output/.step-entry-pending, _bmad-output/.step-entry-mismatch.log, _bmad-output/.read-intent/**, _bmad-output/.handoff-complete, _bmad-output/.handoff-complete.tmp*, _bmad-output/.gate-checkpoint/**, _bmad-output/.pipeline-snapshot.md.candidate.*, _bmad-output/.pipeline-snapshot.md.payload.*, _bmad-output/.pipeline-snapshot.md.history.*, _bmad-output/.pipeline-snapshot.md.exempt.*, _bmad-output/.pipeline-snapshot.md.lock/**, _bmad-output/.pipeline-paused.flag.lock/**, _bmad-output/.pipeline-continuation-log.md.lock/**, _bmad-output/.operator-requests-history.md.lock/**, _bmad-output/.operator-answers-history.md.lock/**, _bmad-output/.ai-dlc-context-nonce.lock/**, _bmad-output/context-mode-protection-log.md.lock/**]
 
@@ -147,9 +142,9 @@ checks:
     carry: never
     hard_block: true
     enforcer:
-      - core/scripts/validate-escalation-status-vocabulary.sh
-      - core/scripts/validate-suppression-lifetime.sh
-      - core/scripts/timed-decision.sh
+      - ai-dlc check escalation-open
+      - ai-dlc check suppressions
+      - ai-dlc decision arm
     call_sites:
       - site: gate-validation.md Check 2 (irreversible timed decisions)
         posture: "FAILS the gate (`arm`, exit 0 required; exit 0 with `TIMED-ARM: EXAMINED NOTHING` -- no
@@ -185,7 +180,7 @@ checks:
           check needs fresh authorization; a suppression whose cause was fixed
           reports nothing.
     ci_workflow: ~
-    fixtures: [tests/fixtures/escalation-status-vocabulary, tests/fixtures/suppression-lifetime]
+    fixtures: []
 
   - id: "2c"
     title: Escalation status vocabulary
@@ -193,18 +188,18 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-escalation-status-vocabulary.sh
+      - ai-dlc check escalation-status
     call_sites:
-      - site: core/skills/ai-dlc/gates/<gate-id>.arms row 2c, run by gate-run.sh arms at gate entry
-        posture: a non-zero exit of the vocabulary script refuses the gate before any adjudicator is dispatched,
+      - site: row 2c of the gate's table (core/scripts/go/internal/gate/table_decide.go), run by ai-dlc gate arms at gate entry
+        posture: a non-zero exit of the vocabulary check refuses the gate before any adjudicator is dispatched,
           on a status outside the set, on a dated entry with no Status line, and on a Core ambiguity line that
           cites no push-candidate id or one no push-candidate ledger heading carries;
           with no escalation on file the row is recorded SKIP. At implementation gate 3 the row is
-          implementation-g3.arms's, run by gate-run.sh from gate-transition.sh, and refuses the gate-3 plan
+          the implementation-g3 gate's, run by ai-dlc gate transition, and refuses the gate-3 plan
         why: Check 2 branches on a closed set of status words, so whether every entry carries one is decided by
           the script and no adjudicator is dispatched over an entry its branches cannot reach
     ci_workflow: ~
-    fixtures: [tests/fixtures/escalation-status-vocabulary]
+    fixtures: []
 
   - id: "2t"
     title: Suppression lifetimes
@@ -212,19 +207,19 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-suppression-lifetime.sh
+      - ai-dlc check suppressions
     call_sites:
-      - site: core/skills/ai-dlc/gates/<gate-id>.arms row 2t, run by gate-run.sh arms at gate entry
+      - site: row 2t of the gate's table (core/scripts/go/internal/gate/table_decide.go), run by ai-dlc gate arms at gate entry
         posture: a non-zero exit refuses the gate before any adjudicator is dispatched; with no escalation on
-          file the row is recorded SKIP. implementation-g3.arms carries no row 2t
+          file the row is recorded SKIP. The implementation-g3 gate carries no row 2t
         why: a suppression past its lifetime over a check still recorded failing, or a malformed one, is decided
           by the script, so no adjudicator is dispatched over a licence that has run out
-      - site: core/scripts/gate-transition.sh gate 3 (arm 2)
+      - site: ai-dlc gate transition at gate 3 (arm 2)
         posture: refuses the gate-3 plan on a non-zero exit, before the adjudicator is dispatched
         why: at an implementation gate the lifetime half of Check 2 is settled before the adjudicator is
           dispatched, which leaves that adjudicator the hard-block half alone
     ci_workflow: ~
-    fixtures: [tests/fixtures/suppression-lifetime]
+    fixtures: []
 
   - id: "2a"
     title: Escalation resolution operator-citation
@@ -232,7 +227,7 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-escalation-resolution.sh
+      - ai-dlc check escalation-resolution sprint
     call_sites:
       - site: gate-validation.md Check 2a
         posture: "FAILS the gate (exit 0 required; exit 0 with `OK: EXAMINED NOTHING` — printed
@@ -243,7 +238,7 @@ checks:
           operator adjudication; without a cited, transcript-verified operator
           message that is a lead-authored fabrication (the S290 failure)
     ci_workflow: ~
-    fixtures: [tests/fixtures/escalation-citation]
+    fixtures: []
 
   - id: "3"
     title: Requirement anchor integrity?
@@ -266,7 +261,7 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-locked-anchor.sh
+      - ai-dlc check locked-anchor
     call_sites:
       - site: gate-validation.md Check 3b
         posture: "FAILS the gate (exit 0 required; EXAMINED NOTHING exits 1 — the story carried no
@@ -277,7 +272,7 @@ checks:
         posture: advisory — names the check the story must survive
         why: cheaper to anchor at authoring than to fail the story gate
     ci_workflow: ~
-    fixtures: [tests/fixtures/check-3b-locked-anchor]
+    fixtures: []
 
   - id: "4"
     title: Template placeholder detection?
@@ -286,9 +281,9 @@ checks:
     carry: never
     adjudication_by_gate: {implementation: script}
     enforcer:
-      - core/scripts/validate-gate3-tables.sh
+      - ai-dlc check gate3-tables
     call_sites:
-      - site: core/skills/ai-dlc/gates/implementation-g3.arms row 4, run by gate-run.sh arms at gate-transition.sh gate 3
+      - site: row 4 of the implementation-g3 gate's table (core/scripts/go/internal/gate/table_decide.go), run by ai-dlc gate transition at gate 3
         posture: a FAIL refuses the gate-3 plan before the adjudicator is dispatched; at every other gate the
           adjudicator judges Check 4
     ci_workflow: ~
@@ -300,18 +295,19 @@ checks:
     adjudication_by_gate: {implementation: script}
     carry: never
     enforcer:
-      - core/scripts/sprint-status.sh
+      - ai-dlc sprint check
+      - ai-dlc sprint derive
     call_sites:
-      - site: core/skills/ai-dlc/gates/implementation-g3.arms row 5 and core/scripts/gate-transition.sh gate 3, run by gate-transition.sh gate 3
-        posture: check-stories (row 5) and derive-stories --check (gate-transition.sh), each --root the frozen
+      - site: row 5 of the implementation-g3 gate's table (core/scripts/go/internal/gate/table_decide.go) and ai-dlc gate transition itself, at gate 3
+        posture: ai-dlc sprint check (row 5) and ai-dlc sprint derive --check (ai-dlc gate transition), each --root the frozen
           worktree --story the gated story file; a non-zero exit of either refuses the gate-3 plan before the
-          adjudicator is dispatched, and exit 3 and 4 are refusals (non-vacuity), never a pass; exit 5 (the
-          gated story's entry absent from the story worktree and present on the lead checkout, --lead-root)
-          SKIPs with reason story-absent; absent from both is exit 4 / 3, a refusal
+          adjudicator is dispatched; a run that compared nothing exits 1, and one that could not be decided
+          exits 2; the gated story's entry absent from the story worktree and present on the lead checkout
+          (--lead-root) is exit 0 with SKIP story-absent; absent from both is exit 1, a refusal
         why: the frozen worktree carries every sibling story at whatever status its branch last saw, so only the
           gated story's entries are compared there; the filter binds an entry by its story file, never by key
       - site: gate-validation.md Check 5
-        posture: FAILS the gate on exit 1; exit 4 is the non-vacuity sub-clause;
+        posture: FAILS the gate on exit 1, a run that compared nothing included, and on exit 2;
           FAILS independently of the script on a story whose status moved BACKWARD
           from the value the previous gate-log entry recorded, or which that entry
           recorded and the sprint no longer lists
@@ -354,9 +350,9 @@ checks:
     adjudication: llm
     adjudication_by_gate: {implementation: script}
     enforcer:
-      - core/scripts/validate-gate3-tables.sh
+      - ai-dlc check gate3-tables
     call_sites:
-      - site: core/skills/ai-dlc/gates/implementation-g3.arms row 7, run by gate-run.sh arms at gate-transition.sh gate 3
+      - site: row 7 of the implementation-g3 gate's table (core/scripts/go/internal/gate/table_decide.go), run by ai-dlc gate transition at gate 3
         posture: a FAIL refuses the gate-3 plan before the adjudicator is dispatched; at every other gate the
           adjudicator judges Check 7
     ci_workflow: ~
@@ -367,7 +363,7 @@ checks:
     adjudication: llm
     enforcer: []
     ci_workflow: ~
-    fixtures: [tests/fixtures/deploy-validate-smoke-classification]
+    fixtures: []
 
   - id: "9"
     title: Visual verification?
@@ -402,10 +398,7 @@ checks:
     gate_types: [universal]
     adjudication: lead   # mutates the gate log; a read-only adjudicator cannot do it
     emits: gate-metrics.jsonl   # GATE_METRIC v1. Consumed by whatever audit tooling a
-                                # consumer runs; core ships no reader for it. The
-                                # distribution's own scripts/audit-machinery-efficacy.js is a
-                                # MAINTAINER tool and install.sh does not ship it, so naming
-                                # it here read as a consumer-runnable dependency it never was.
+                                # consumer runs; core ships no reader for it.
     enforcer: []
     ci_workflow: ~
 
@@ -436,11 +429,11 @@ checks:
     adjudication: llm
     adjudication_by_gate: {implementation: script}
     enforcer:
-      - core/scripts/validate-stub-audit.sh
+      - ai-dlc check stub-audit
     call_sites:
       - site: gate-validation.md Check 16
-        posture: FAILS the gate on exit 1 and on exit 2; exit 4 is the non-vacuity
-          sub-clause
+        posture: FAILS the gate on exit 1 and on exit 2; exit 0 with SKIP empty audited nothing and
+          FAILS it too unless the gate log accounts for it
         why: >-
           every element of this check was published as a literal regex -- a marker
           grep, an item-reference regex, a backlog-status regex, a digit-only file:line
@@ -456,18 +449,19 @@ checks:
           legitimate at this gate depends on the changed_files derivation, which the
           script cannot see.
     reads:
-      - core/scripts/core-paths.sh        # --is-core: drops upstream-owned paths from scope
+      - ai-dlc paths core        # drops upstream-owned paths from scope
       - core/skills/ai-dlc/core-manifest.md
     ci_workflow: ~
-    fixtures: [tests/fixtures/check-15-bypass]
+    fixtures: []
 
   - id: "17"
     title: Skill-invocation provenance
     gate_types: [planning, story, implementation, retro]
     adjudication: script
     enforcer:
-      - core/scripts/validate-provenance-block.sh
-      - core/scripts/validate-retro-evidence.sh
+      - ai-dlc provenance strays
+      - ai-dlc provenance check
+      - ai-dlc check retro-evidence
     call_sites:
       - site: gate-validation.md Check 17
         posture: FAILS the gate (both must exit 0)
@@ -478,19 +472,20 @@ checks:
         why: the retro's transcript-artifact claims are the one place forgery is
           cheapest and least visible
     ci_workflow: core/ci-templates/validate-retro-compliance.yml
-    fixtures: [tests/fixtures/check-17-bypass]
+    fixtures: []
 
   - id: "18"
     title: Per-class test-debt audit
     gate_types: [sprint-review]
     adjudication: project   # runs project-supplied per-class audit scripts
     enforcer:
-      - core/scripts/validate-audit-anchors.sh
+      - ai-dlc check audit-entries
+      - ai-dlc check prior-anchor
     call_sites:
-      - site: gate-validation.md Check 18 (--entries)
+      - site: gate-validation.md Check 18
         posture: FAILS the gate CLOSED on any non-zero. A malformed entry is a schema
           regression, not a clean file.
-      - site: gate-validation.md Check 18 (--prior-sprint-sha)
+      - site: gate-validation.md Check 18 (the prior sprint's anchor)
         posture: FAILS the gate CLOSED on exit 1, which names one of four causes; exit
           2 is a malformed invocation and is fixed, not adjudicated. Exit 0 prints the
           audit base every per-class audit script is then run --since.
@@ -500,15 +495,15 @@ checks:
           number minus one); if absent the gate FAILS CLOSED" -- and carried no
           enforcer, so an agent subtracted one and read a file at every sprint-review
           gate. The resolution had already been programmed as a second entry grammar
-          inline in validate-mandatory-rules.sh's Check 5, a copy no gate could reach;
-          --prior-sprint-sha is now its single home and that caller calls it. The
+          inline in ai-dlc check mandatory-rules's Check 5, a copy no gate could reach;
+          ai-dlc check prior-anchor is now its single home and that caller calls it. The
           adjudication stays project: this binds the audit WINDOW, while the per-class
           verdicts still come from consumer-supplied audit scripts core cannot see.
     reads:
       - _bmad-output/audit-anchors.md     # the entries, and the prior sprint's anchor
       - core/schemas/audit-anchors.json   # the entry field specs and the header region label
     ci_workflow: ~
-    fixtures: [tests/fixtures/check5-anchor-base, tests/fixtures/audit-anchors-schema]
+    fixtures: []
 
   - id: "19"
     title: Self-reflexive Gate 2 self-discrimination map application
@@ -517,7 +512,7 @@ checks:
     adjudication_by_gate: {implementation: script}
     enforcer: []
     call_sites:
-      - site: core/skills/ai-dlc/gates/implementation-g3.arms and gates/bug-investigation.arms, no row
+      - site: the tables of the implementation-g3 and bug-investigation gates (core/scripts/go/internal/gate/table_decide.go), no row
         posture: SKIPS at the implementation-type gates (implementation gate 3 and bug-investigation) with no
           script, by operator ruling in batch 273; its scope is Gate 2 only, where the code reviewer applies it
     ci_workflow: ~
@@ -527,9 +522,9 @@ checks:
     gate_types: [implementation]
     adjudication: script
     enforcer:
-      - core/scripts/validate-gate3-tables.sh
+      - ai-dlc check gate3-tables
     call_sites:
-      - site: core/skills/ai-dlc/gates/implementation-g3.arms row 19m, run by gate-run.sh arms from gate-transition.sh gate 3
+      - site: row 19m of the implementation-g3 gate's table (core/scripts/go/internal/gate/table_decide.go), run by ai-dlc gate transition at gate 3
         posture: a FAIL refuses the gate-3 plan before the adjudicator is dispatched; no review file, no map
           heading, review files under several index forms and an all-N/A map each SKIP with a declared token
         why: a review that carries a Self-Discrimination Map yet does not name Patterns 1-3 each with a
@@ -551,7 +546,7 @@ checks:
     carry: never
     enforcer: []
     ci_workflow: ~
-    fixtures: [tests/fixtures/story-evidence-scaffold]
+    fixtures: []
 
   - id: "22"
     title: Teammate-spawn role binding
@@ -559,20 +554,21 @@ checks:
     adjudication: script
     carry: never
     enforcer:
-      - core/scripts/validate-spawn-ledger.sh
-      - core/scripts/validate-escalation-resolution.sh
+      - ai-dlc check spawn-ledger
+      - ai-dlc check escalation-resolution releases
     call_sites:
-      - site: core/scripts/gate-transition.sh gate 3 (row 22)
-        posture: "records ledger row 22 from the one validate-spawn-ledger.sh run: exit 0 PASS; exit 3 SKIP
-          reason=pre-ledger; exit 4 WAIVED <header> when every VIOLATION header is standing (an earlier gate-3
+      - site: ai-dlc gate transition at gate 3 (row 22)
+        posture: "records ledger row 22 from the one ai-dlc check spawn-ledger run: exit 0 PASS; exit 0 with SKIP
+          (nothing was compared) SKIP reason=pre-ledger; exit 1 with outcome recorded, every violation named by an
+          entry, WAIVED <header> when every VIOLATION header is standing (an earlier gate-3
           plan of the sprint recorded it with the same entry digest and a close plan carries that plan's
-          nonce), else SKIP reason=new-waiver; exit 1 and any other exit refuse the gate-3 plan"
+          nonce), else SKIP reason=new-waiver; any other exit 1, and exit 2, refuse the gate-3 plan"
         why: a standing OVERRIDDEN waiver whose entry is unchanged was re-judged by the adjudicator at every
           later gate 3 of the sprint with the same answer; a script decides it, and the adjudicator keeps
           routing and every new waiver (22r)
       - site: gate-validation.md Check 22 (spawn rows)
-        posture: "FAILS the gate on exit 1 and on exit 2; exit 3 says nothing was
-          compared -- either PRE-LEDGER or every in-sprint row outside Rule 19 scope
+        posture: "FAILS the gate on exit 1 and on exit 2; exit 0 with a SKIP line says
+          nothing was compared -- either PRE-LEDGER or every in-sprint row outside Rule 19 scope
           -- and hands the verdict back to the gate log's spawn table. Rows outside
           that scope are counted, and any of them NAMED after a declared role is
           reported as a NOTE for the adjudicator rather than failed. Rows the
@@ -583,14 +579,14 @@ checks:
           against aiDlcRoles.<role>.model, role_contract_cited true, role_file_readable
           not false -- and the row carried no enforcer, so a teammate performed all
           three by reading a paragraph at every implementation-phase gate. The
-          comparison was already programmed in ai-dlc-dispatch-guard.sh, which is
+          comparison was already programmed in core/hooks/ai-dlc-hook.sh, which is
           where model_bound gets its value, but a PreToolUse hook cannot run at a
-          gate; pin_key() and matches_pin() are now shared byte-identically and I56
-          binds them. The judgment half, 22r, stays llm because the four-arm disposition of
+          gate; the hook and this check read a role's pin by the one function,
+          SpawnPinKey. The judgment half, 22r, stays llm because the four-arm disposition of
           a recorded violation -- of any class that reaches exit 1, a tier
           mismatch, a missing 19(b) citation, an unreadable role file, an effort
           mismatch, an invalid Rule 28 serial exception (arm S3) or a one-cross
-          brief omitting a section (arm S4), S3 and S4 decided before exit 3 --
+          brief omitting a section (arm S4)
           turns on arm 4 (the entry states a remediation and names its
           artifact), and because story routing needs the sprint's story
           files, which the ledger does not name. Three classes (the REMEDIABLE_CLASSES
@@ -614,11 +610,11 @@ checks:
           named it under reads:, so a numbered clearing condition stating an exit
           code was carried as a citation
     reads:
-      - _bmad-output/spawn-ledger.jsonl   # written at dispatch by ai-dlc-dispatch-guard.sh
+      - _bmad-output/spawn-ledger.jsonl   # written at dispatch by core/hooks/ai-dlc-hook.sh
       - core/team-roles/*.md              # the roles whose config pin each row is compared against
       - docs/escalations/pending.md       # OVERRIDDEN entry dispositioning a recorded violation of any of the five classes
     ci_workflow: ~
-    fixtures: [tests/fixtures/check-22-spawn-ledger, tests/fixtures/dispatch-model-guard, tests/fixtures/subagent-probe]
+    fixtures: []
 
   - id: "22r"
     title: Teammate-spawn routing and new-waiver disposition
@@ -633,14 +629,14 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-draft-stamps.sh
+      - ai-dlc check draft-stamps
     call_sites:
       - site: gate-validation.md Check 23
         posture: FAILS the gate (exit 0 required)
         why: a draft carrying the wrong sprint stamp is indistinguishable from a
           current one once the sprint reads it
     ci_workflow: ~
-    fixtures: [tests/fixtures/check-23-draft-stamps]
+    fixtures: []
 
   - id: "24"
     title: Adversarial cycle convergence (Rule 8) — and the sanctioned exit from a
@@ -649,23 +645,23 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-adversarial-convergence.sh
-      - core/hooks/ai-dlc-acknowledge.sh
-      - core/hooks/ai-dlc-continue.sh
+      - ai-dlc round converge
+      - core/hooks/ai-dlc-hook.sh
     call_sites:
       - site: gate-validation.md Check 24
         posture: FAILS the gate (exit 0 required)
         why: the residue-to-verdict adjudication is the only thing standing between
           an unconverged cycle and a passed planning gate
-      - site: ai-dlc-acknowledge.sh (PreToolUse) — THE TEETH
-        posture: runtime DENY of Agent/Task/Skill/TaskCreate on --cycle-state exit 3
+      - site: core/hooks/ai-dlc-hook.sh (PreToolUse) — THE TEETH
+        posture: runtime DENY of Agent/Task/Skill/TaskCreate while ai-dlc round converge-state
+          names a stop; when the rule cannot run, the call is allowed and the lead is told
         why: the gate runs AFTER the cycle is over, so the one signal that means STOP
           had no teeth at the only moment it mattered. v0.57.0 put the guard on Stop,
           which fires only when the lead YIELDS — and Rule 3 plus the continue hook
           exist to make it never yield, so the guard fired on the reference consumer
-          by luck. PreToolUse is the only place a dispatch can be denied. Fails OPEN
-          on anything but an explicit exit 3; the gate stays the fail-closed backstop.
-      - site: ai-dlc-continue.sh (Stop)
+          by luck. PreToolUse is the only place a dispatch can be denied. The gate
+          stays the fail-closed backstop.
+      - site: core/hooks/ai-dlc-hook.sh (Stop)
         posture: raises the pause flag, blocks the stop once, writes the flow-log entry
         why: >-
           surfacing, not enforcement — a human must learn about the stop in the turn
@@ -685,16 +681,14 @@ checks:
         dispatch until it exists; if the pause flag also denied the record, the two
         checks would lock the pipeline against itself.
     ci_workflow: ~
-    fixtures:
-      - tests/fixtures/check-24-adversarial-convergence
-      - tests/fixtures/divergence-hard-block
+    fixtures: []
 
   - id: "25"
     title: Rule 29 bounded-join conduct — the operator was reachable
     gate_types: [universal]
     adjudication: script
     enforcer:
-      - core/scripts/validate-steering-budget.sh
+      - ai-dlc steering audit
     call_sites:
       - site: gate-validation.md Check 25
         posture: FAILS the gate on a NEW violation since the previous gate
@@ -702,7 +696,7 @@ checks:
           a starvation window is conduct already committed and cannot be repaired, so
           a raw count would make the gate unpassable, and an unpassable gate gets
           turned off
-      - site: ai-dlc-continue.sh (Stop) Check 2b — the yield permission (v0.81.0)
+      - site: core/hooks/ai-dlc-hook.sh (Stop) Check 2b — the yield permission (v0.81.0)
         posture: ALLOWS the stop while a backgrounded wait-beat is live
           (`.beat-inflight` first field, an epoch, > now; the marker is `<epoch> <pid>`
           and a bare epoch reads the same); every other marker state falls through to
@@ -714,7 +708,7 @@ checks:
           beat's own exit re-invokes it, so the marker is self-proving of
           re-invocation. Keying the allow on "deliverable absent" instead would
           authorize a yield into a SILENT stall — the marker is written only while a
-          real beat sleeps (wait-for-deliverable.sh), and the check fails safe to
+          real beat sleeps (ai-dlc round wait), and the check fails safe to
           BLOCK on any missing / expired / malformed marker. v0.167.0 made the
           marker a re-stamped LEASE (`now + 3*POLL`, rewritten each poll) rather
           than the beat's end epoch written once: a SIGKILLed beat skips its EXIT
@@ -726,7 +720,7 @@ checks:
           only when it holds it, handing it first to another live registered beat
           (`.wait-beats/.lease-<pid>`), and it is written before the pre-sleep work —
           one beat exiting used to delete the lease of every beat still asleep
-      - site: wait-for-deliverable.sh — the delivery predicate
+      - site: ai-dlc round wait — the delivery predicate
         posture: a target counts as delivered only when it is non-empty AND written
           since the join armed; a file that predates the join is treated as pending
         why: >-
@@ -739,10 +733,7 @@ checks:
           `dispatched-at` UP, and a future threshold no write can satisfy walks the
           counter to a false non-delivery. `--since` is clamped to now for that reason
     ci_workflow: ~
-    fixtures:
-      - tests/fixtures/check-25-steering-conduct
-      - tests/fixtures/implementation-join-yield
-      - tests/fixtures/wait-stale-deliverable
+    fixtures: []
 
   - id: "26"
     title: Gate-check adjudication — every escalated llm check evaluated by the adjudicator and PASS
@@ -750,11 +741,11 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-gate-adjudication.sh
+      - ai-dlc check adjudication verdict
     call_sites:
       - site: gate-validation.md Check 26
-        posture: FAILS the gate (verdict.sh validate-gate-adjudication <gate_type> <verdict_path> --transcript <path> --transcript-dir <dir>; exit 0 required;
-          exit 0 with a `PASS` line carrying `EXAMINED NOTHING` from the --series stall rung
+        posture: FAILS the gate (ai-dlc check adjudication verdict <gate_type> <verdict_path> --transcript <path> --transcript-dir <dir>; exit 0 required;
+          exit 0 with SKIP empty and an `EXAMINED NOTHING` line from the stall rung (ai-dlc check adjudication series)
           is not a pass, nothing was verified — no verdict carried a gate_series_id)
         why: the lead never judges inline and escalates every adjudication:llm check for the
           gate type to ONE fresh, independent gate-adjudicator subagent. This is the SINGLE fail-closed
@@ -762,10 +753,10 @@ checks:
           stale verdict, an uncovered escalated check, a duplicate, or any FAIL blocks. The lead
           never evaluates an llm check inline (that is a Rule 20 solo violation), so if this check
           is not wired the escalated checks are adjudicated by no one, which reads as clean.
-          A FAIL named by an in-force SUPPRESSED entry (validate-suppression-lifetime.sh
-          --in-force, the same predicate Check 2 runs) does not block; absence of the entry,
+          A FAIL named by an in-force SUPPRESSED entry (SuppressInForce
+          in core/scripts/go/internal/checks/suppress_rows.go) does not block; absence of the entry,
           the file or the sibling fails closed.
-    fixtures: [tests/fixtures/gate-adjudication]
+    fixtures: []
     ci_workflow: ~
 
   - id: "27"
@@ -786,7 +777,7 @@ checks:
           router's self-declared booleans — the misclassifying router wrote those,
           so reading them back would pass vacuously on the exact failure.
     ci_workflow: ~
-    fixtures: [tests/fixtures/route-defect-classification]
+    fixtures: []
 
   - id: "28"
     title: Spec-layer adoption is declared
@@ -794,7 +785,7 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-spec-adoption.sh
+      - ai-dlc check spec-adoption verdict
     call_sites:
       - site: gate-validation.md Check 28
         posture: FAILS the gate on exit 2 (PENDING) or exit 1 (malformed)
@@ -807,7 +798,7 @@ checks:
         posture: prints, never blocks
         why: an undeclared floor is visible on every push without gating anyone
     ci_workflow: ~
-    fixtures: [tests/fixtures/spec-adoption-floor]
+    fixtures: []
 
   - id: "29"
     title: Spec kernel integrity — Spec Law re-graded, EARS success fields
@@ -837,12 +828,11 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-spec-shape.sh
+      - ai-dlc check spec-shape sprint
     call_sites:
       - site: gate-validation.md Check 29a
-        posture: "FAILS the gate (exit 0 required; exit 1 or 2 is a FAIL; exit 3
-          `NOT-YET-AUTHORED` at an opening planning step named by --gate-step is SKIP
-          reason=rc3)"
+        posture: "FAILS the gate (exit 0 required; exit 1 or 2 is a FAIL; exit 0 with SKIP
+          not-yet-authored, at an opening planning step, is SKIP reason=not-yet-authored)"
         why: >-
           Check 29's adjudicators graded the success-bullet shape one site per pass,
           and repairs introduced new shape defects that only the next pass found. A
@@ -852,7 +842,7 @@ checks:
         posture: advisory — the author runs the file form last and returns only on exit 0
         why: the lint runs where the SPEC is written, before any gate reads it
     ci_workflow: ~
-    fixtures: [tests/fixtures/spec-shape-lint]
+    fixtures: []
 
   - id: "30"
     title: Spec join integrity — LR -> CAP -> FR -> story
@@ -860,7 +850,7 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-spec-join.sh
+      - ai-dlc check spec-join
     call_sites:
       - site: gate-validation.md Check 30
         posture: FAILS the gate (exit 0 required; exit 2 is a FAIL, not a skip)
@@ -871,7 +861,7 @@ checks:
           design and leaves the call to its caller. The gate passes no --trace-verdict,
           so no testarch-trace decision is read at this call site.
     ci_workflow: ~
-    fixtures: [tests/fixtures/spec-join-integrity]
+    fixtures: []
 
   - id: "31"
     title: Acceptance-criterion falsifiability
@@ -879,7 +869,7 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-ac-falsifiability.sh
+      - ai-dlc check ac-falsifiability
     call_sites:
       - site: gate-validation.md Check 31
         posture: FAILS the gate (exit 0 required)
@@ -891,7 +881,7 @@ checks:
         why: the term list lives in exactly one place and the validator reads it from
           there; a second copy drifts and a drifted copy under-fires silently
     ci_workflow: ~
-    fixtures: [tests/fixtures/check-31-ac-falsifiability]
+    fixtures: []
 
   - id: "32"
     title: Every BMAD invocation resolves to a file that exists
@@ -899,7 +889,7 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-bmad-invocations.sh
+      - ai-dlc check bmad-invocations
     call_sites:
       - site: gate-validation.md Check 32
         posture: FAILS the gate (exit 0 required; deprecations are reported only)
@@ -910,15 +900,15 @@ checks:
           ran. Four such call sites were live in this rulebook when the check was
           written. The enumerator reads a CALL-SITE GRAMMAR, not a bare slash: a
           sigil cannot follow a path character and is not followed by a separator.
-          Requiring only the slash counted `fixtures/bmad-invocation-resolve/**`
-          — a line in this rulebook's OWN manifest, naming this check's OWN fixture
+          Requiring only the slash counted `fixtures/<name>/**`
+          — a line in this rulebook's OWN manifest, naming a test of this check
           — as an invocation of a skill nobody wrote, and shipped that FAIL to every
           consumer for the life of the arm.
-      - site: reconcile/pull.sh deliver (upgrade-time BMAD probe)
+      - site: ai-dlc-update pull deliver (upgrade-time BMAD probe)
         posture: blocks delivery when the manifest changed and exit 1; otherwise reported (step 7z report-only run on an unchanged manifest; a first pull with no record reports)
         why: a pull that raises the BMAD floor is stopped at delivery, before the first gate runs
     ci_workflow: ~
-    fixtures: [tests/fixtures/bmad-invocation-resolve]
+    fixtures: []
 
   - id: "33"
     title: Every identifier the operator named reaches this sprint's declared scope
@@ -926,13 +916,13 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-request-coverage.sh
+      - ai-dlc check request-coverage
     call_sites:
       - site: gate-validation.md Check 33
         posture: "FAILS the gate (exit 0 required; exit 2 on absent evidence is also a FAIL;
           exit 0 with `NOT-APPLICABLE: EXAMINED NOTHING` is not a pass, nothing was
-          verified — the ask named no identifier; exit 3 `NOT-YET-AUTHORED` at an opening
-          planning step named by --gate-step is SKIP reason=rc3)"
+          verified — the ask named no identifier; exit 0 with SKIP not-yet-authored, at an opening
+          planning step named by --gate-step, is SKIP reason=not-yet-authored)"
         why: >-
           every byte-level guarantee in the pipeline terminates at product-brief.md
           — Check 3b anchors stories to it, Check 30 joins capabilities through it —
@@ -948,7 +938,7 @@ checks:
           could never have caught this: its subject is a subordinated DEFECT, and it
           carries enforcer:[] besides.
     ci_workflow: ~
-    fixtures: [tests/fixtures/request-coverage]
+    fixtures: []
 
   - id: "34"
     title: The operator saw the resolved scope before the sprint planned against it
@@ -956,11 +946,11 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-scope-confirmation.sh
+      - ai-dlc check scope-confirmation
     call_sites:
       - site: gate-validation.md Check 34
-        posture: FAILS the gate (exit 0 required; exit 2 on an absent snapshot is also
-          a FAIL, exit 3 is PENDING and reported)
+        posture: FAILS the gate (exit 0 required; exit 2, a record that could not be
+          read, is also a FAIL; outcome pending is exit 1 and names its cause)
         why: >-
           Rule 3(d) makes the sprint-scope pause point at route-fresh-start.md Step 6 mandatory,
           and a mandate with no enforcer is a suggestion. Every other Rule 3 pause point
@@ -974,7 +964,7 @@ checks:
           operator-answers-history.md, which the PostToolUse hook writes from its own
           payload before any agent sees it and whose hash covers the ANSWER, never the
           lead-authored question. `timed` is the third value: the cite is then a timed decision,
-          which timed-decision.sh verifies against the sprint, the request hash and every
+          which ai-dlc decision verify checks against the sprint, the request hash and every
           deferred id. Kept OUT of Check 33 deliberately: that check reports
           NOT-APPLICABLE when the ask names no identifier, which was 5 of 23 measured
           requests, so an arm inside it would go silent on a fifth of sprints while
@@ -982,7 +972,7 @@ checks:
           cause — it is indistinguishable from a skipped pause point and would fail open
           on the conduct the check exists to catch.
     ci_workflow: ~
-    fixtures: [tests/fixtures/scope-confirmation]
+    fixtures: []
 
   - id: "35"
     title: Snapshot content that left the file went somewhere
@@ -990,7 +980,7 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-snapshot-conservation.sh
+      - ai-dlc check snapshot-conservation
     call_sites:
       - site: gate-validation.md Check 35
         posture: FAILS the gate (exit 0 required; exit 2 is a FAIL because a check that
@@ -1001,7 +991,7 @@ checks:
           Rule 25(a) says superseded snapshot content MOVES to a history file and is
           never deleted, and nothing verified the move. Every mechanism around that rule
           measures the file's SIZE, and a file that got smaller looks identical whether
-          the bytes were relocated or dropped — so validate-artifact-budget.sh passes
+          the bytes were relocated or dropped — so ai-dlc check artifact-budget passes
           either way. Measured in the reference consumer over one sprint: of 2,524
           substantive lines removed from the snapshot, 2,141 exist nowhere in the
           repository, and they are the sprint's own gate dispositions, operator override
@@ -1018,7 +1008,7 @@ checks:
           content was genuinely conserved — it discriminates a bulk move from a bulk
           deletion rather than flagging large diffs.
     ci_workflow: ~
-    fixtures: [tests/fixtures/snapshot-conservation]
+    fixtures: []
 
   - id: "36"
     title: The post-merge trunk audit re-runs at the gate
@@ -1026,7 +1016,7 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/validate-trunk-audit-gate.sh
+      - ai-dlc check trunk-audit
     call_sites:
       - site: gate-validation.md Check 36
         posture: FAILS the gate (exit 0 required; exit 1 is findings, exit 2 a setup error
@@ -1042,7 +1032,7 @@ checks:
           exited only by the operator resolving the step-1b escalation that names its sha;
           a fix-forward alone still FAILS, because the audit stops at the finding.
     ci_workflow: ~
-    fixtures: [tests/fixtures/trunk-audit-gate]
+    fixtures: []
 
   - id: "37"
     title: An owed derivation of the current sprint or a living document refuses the gate
@@ -1050,7 +1040,7 @@ checks:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/scripts/check-owed-derivations.sh
+      - ai-dlc derivation owed
     call_sites:
       - site: gate-validation.md Check 37
         posture: FAILS the gate on any reader exit other than 0 (1 is an OPEN row, 2 a
@@ -1061,13 +1051,13 @@ checks:
           derivation-validator step" recorded it only in prose, and no sprint step read
           that log: measured on the reference consumer, 8 owed rows from its 0.793.0 pull
           sat in a reconcile log the resumed sprint lead never saw. The record is written
-          by the differential's --record-owed, which apply.sh runs on every ordinary
-          pull (its last field names the reconcile log apply.sh mints and prints), and
+          by the differential's --record-owed, which ai-dlc-update pull apply runs on every ordinary
+          pull (its last field names the reconcile log that run mints and prints), and
           its openness is re-derived on every read, so a row closes only by
           re-pointing the derivation. Scoped to the current
           sprint and living documents by operator ruling.
     ci_workflow: ~
-    fixtures: [tests/fixtures/owed-derivations]
+    fixtures: []
 
 
   - id: "H1"
@@ -1078,28 +1068,25 @@ checks:
                          # lead runs H1 inline; H1 verifies Check 26's own anchor is loaded.
     enforcer: []
     ci_workflow: ~
-    fixtures: [tests/fixtures/check-manifest-bypass]
+    fixtures: []
 
   - id: "H2"
     title: Harness self-test — recursion guard + forgery + slicing-bypass
     gate_types: [universal]
     adjudication: script   # deliberately NOT escalated (same trust-circularity reason as H1);
                            # the once-per-sprint attestation is script-gated by
-                           # validate-h2-attestation.sh, which fails the gate on --attest exit 1
+                           # ai-dlc check attestation attest, which fails the gate on exit 1
     enforcer:
-      - core/scripts/validate-h2-attestation.sh   # --verify/--attest; fails the gate
-      - core/scripts/validate-retro-evidence.sh   # drives the seeded forgery fixture
+      - ai-dlc check attestation verify   # fails the gate
+      - ai-dlc check attestation attest   # fails the gate
+      - ai-dlc check retro-evidence   # drives the seeded forgery fixture
     call_sites:
       - site: gate-validation.md H2
-        posture: FAILS the gate (exit 0 required from --verify or --attest)
+        posture: FAILS the gate (exit 0 required from verify or attest)
         why: the harness self-test is the only check that checks the checkers; escalating it
           to the gate-adjudicator would let the delegated mechanism vouch for its own police
     ci_workflow: ~
-    fixtures:
-      - tests/fixtures/check-h1-recursion
-      - tests/fixtures/check-17-bypass
-      - tests/fixtures/check-manifest-bypass
-      - tests/fixtures/h2-attest-scripts-dir   # the attestation wrapper can DRIVE the above
+    fixtures: []
                                                # from an installed consumer layout
 
   - id: core-layer-immutability
@@ -1107,12 +1094,12 @@ checks:
     gate_types: [retro]
     adjudication: llm   # the two carve-outs are the lead's; the diff classification is not
     reads:
-      - core/scripts/core-paths.sh        # --is-core: the core set, derived not restated
+      - ai-dlc paths core-list   # the core set, derived not restated
       - core/skills/ai-dlc/core-manifest.md
       - core/skills/ai-dlc-update/reconcile/setup-sites.md
       - core/skills/ai-dlc-update/fixture-manifest.md   # the fixture half of the setup-sites.md fallback
     enforcer:
-      - core/scripts/core-paths.sh
+      - ai-dlc paths core
     call_sites:
       - site: gate-validation.md core-layer-immutability
         posture: FAILS the gate on exit 1; exit 2 is "the core set could not be resolved"
@@ -1127,17 +1114,17 @@ checks:
           carve-outs the check applies on top — override coverage and declared
           setup-substitution line regions — are judgement the mode does not make.
     ci_workflow: ~
-    fixtures: [tests/fixtures/core-paths-audit-diff]
+    fixtures: []
 
   - id: failure
     title: Gate Failure
     gate_types: [universal]
     adjudication: lead   # the lead DRIVES the protocol and owns the verdict; a dispatched remediator performs the edits, except those step 1 names as the lead's
     enforcer:
-      - core/scripts/validate-gate-adjudication.sh   # --series: the stall rung step 4 escalates on
+      - ai-dlc check adjudication series   # the stall rung step 4 escalates on
     call_sites:
       - site: gate-validation.md Gate Failure step 4
-        posture: exit 0 required after every recorded pass of `--series --sprint <N>`,
+        posture: exit 0 required after every recorded pass of `ai-dlc check adjudication series --sprint <N>`,
           N the snapshot's sprint_id, which groups only that sprint's series; a non-zero
           exit is a check_id holding FAIL across three consecutive passes of one
           gate_series_id, and obliges the HARD_BLOCK escalation
@@ -1150,13 +1137,9 @@ checks:
           remediation to dispatch and whether to reset the series are the lead's
           calls; the pass count is not.
           hard_block is deliberately ABSENT here, not overlooked. MEASURED across the
-          whole tree: NO program parses this field. The four core/scripts that name it
-          (validate-request-coverage, validate-locked-anchor, validate-gate-adjudication,
-          validate-suppression-lifetime) name it only in COMMENTS, and every other hit
-          is prose or the unrelated retro fields hard_block_count / hard_block_class[] /
-          hard_block_fail. Control: the same search for `gate_types`, a field that IS
-          parsed, returns validate-gate-manifest.sh, validate-layer-entries.sh,
-          validate-stub-audit.sh and more. So the field is a DECLARATION for readers of
+          whole tree: NO program decides by this field. The map's reader takes it and
+          nothing asks for it; every other hit is prose or the unrelated retro fields
+          hard_block_count / hard_block_class[] / hard_block_fail. So the field is a DECLARATION for readers of
           this file, and on this row it would declare a category error: it says a FAIL
           of its own row is a hard block, and this row has no verdict of its own — step
           4 escalates the FAILING CHECK, so the hard block belongs to that check's row.
@@ -1167,7 +1150,7 @@ checks:
 
 # Enforcement units that are NOT gate-catalog checks — standalone machinery
 # whose dormancy the audit/validator also tracks. Their `id`s are local labels,
-# not gate-validation check numbers (validate-mandatory-rules.sh has its own
+# not gate-validation check numbers (ai-dlc check mandatory-rules has its own
 # internal "Check 1-6" numbering for Rule 18 retro-compliance, distinct from
 # the gate catalog above — do not conflate).
 non_catalog_units:
@@ -1175,7 +1158,7 @@ non_catalog_units:
     title: Retro-compliance suite (6 checks, Rule 18 enforcement)
     adjudication: script
     enforcer:
-      - core/scripts/validate-mandatory-rules.sh
+      - ai-dlc check mandatory-rules
     call_sites:
       - site: retro.md (pre-commit validation gate)
         posture: BLOCKS the retro commit
@@ -1184,16 +1167,16 @@ non_catalog_units:
     ci_workflow: core/ci-templates/validate-retro-compliance.yml
 
   # The retro gate's scripted arms. Their ids are retro.md Step 5c's own item numbers, NOT the catalog's
-  # Checks 2-5: retro-gate.sh records each under `retro-<n>` and never under a bare catalog id.
+  # Checks 2-5: the gate records each arm of ai-dlc retro gate under `retro-<n>` and never under a bare catalog id.
   - id: retro-2
     title: Retro gate arm — provenance block verification (retro.md Step 5c item 2)
     gate_types: [retro]
     adjudication: script
     enforcer:
-      - core/scripts/retro-gate.sh
-      - core/scripts/validate-provenance-block.sh
+      - ai-dlc retro gate
+      - ai-dlc provenance check
     call_sites:
-      - site: retro.md Step 5c (retro-gate.sh, item 2)
+      - site: retro.md Step 5c (ai-dlc retro gate, item 2)
         posture: BLOCKS the retro commit
         why: the arm exits 1 on a FAIL line; the Step 6 commit does not run past it
     ci_workflow: ~
@@ -1203,10 +1186,10 @@ non_catalog_units:
     gate_types: [retro]
     adjudication: script
     enforcer:
-      - core/scripts/retro-gate.sh
-      - core/scripts/validate-mandatory-rules.sh
+      - ai-dlc retro gate
+      - ai-dlc check mandatory-rules
     call_sites:
-      - site: retro.md Step 5c (retro-gate.sh, item 3)
+      - site: retro.md Step 5c (ai-dlc retro gate, item 3)
         posture: BLOCKS the retro commit
         why: the arm exits 1 on a FAIL line; the Step 6 commit does not run past it
     ci_workflow: ~
@@ -1216,10 +1199,10 @@ non_catalog_units:
     gate_types: [retro]
     adjudication: script
     enforcer:
-      - core/scripts/retro-gate.sh
-      - core/scripts/validate-audit-anchors.sh
+      - ai-dlc retro gate
+      - ai-dlc check audit-anchors
     call_sites:
-      - site: retro.md Step 5c (retro-gate.sh, item 4)
+      - site: retro.md Step 5c (ai-dlc retro gate, item 4)
         posture: BLOCKS the retro commit
         why: the arm exits 1 on a FAIL line; the Step 6 commit does not run past it
     ci_workflow: ~
@@ -1229,10 +1212,10 @@ non_catalog_units:
     gate_types: [retro]
     adjudication: script
     enforcer:
-      - core/scripts/retro-gate.sh
-      - core/scripts/validate-artifact-budget.sh
+      - ai-dlc retro gate
+      - ai-dlc check artifact-budget
     call_sites:
-      - site: retro.md Step 5c (retro-gate.sh, item 5)
+      - site: retro.md Step 5c (ai-dlc retro gate, item 5)
         posture: BLOCKS the retro commit
         why: the arm exits 1 on a FAIL line; the Step 6 commit does not run past it
     ci_workflow: ~
@@ -1242,10 +1225,10 @@ non_catalog_units:
     gate_types: [retro]
     adjudication: script
     enforcer:
-      - core/scripts/retro-gate.sh
-      - core/scripts/validate-artifact-paths.sh
+      - ai-dlc retro gate
+      - ai-dlc check artifact-paths
     call_sites:
-      - site: retro.md Step 5c (retro-gate.sh, artifact-paths arm)
+      - site: retro.md Step 5c (ai-dlc retro gate, artifact-paths arm)
         posture: BLOCKS the retro commit
         why: the arm exits 1 on a FAIL line; the Step 6 commit does not run past it
     ci_workflow: ~
@@ -1254,12 +1237,14 @@ non_catalog_units:
     title: Sprint-status envelope — mechanical sprint_id + atomic freeze/roll-forward
     adjudication: script
     enforcer:
-      - core/scripts/sprint-status.sh
+      - ai-dlc sprint id
+      - ai-dlc sprint roll
+      - ai-dlc sprint close
     reads:
       - core/schemas/sprint-status.json
     call_sites:
       - site: route-fresh-start.md Step 6 (sprint-id)
-        posture: BLOCKS on exit 3 (the two canonical copies disagree on `sprint:`)
+        posture: BLOCKS on exit 1 (the two canonical copies disagree on `sprint:`)
         why: pipeline start is the only place the sprint number is derived, and every
           downstream consumer reads it from the snapshot rather than re-deriving it.
           It used to be four prose rules the model applied by hand, with NO case for a
@@ -1267,7 +1252,7 @@ non_catalog_units:
           rotate-at-close leaves behind. Read as greenfield, that restamps a live
           project from sprint 1 and destroys the prior sprint's drafts.
       - site: route-fresh-start.md Step 6 (roll)
-        posture: BLOCKS on exit 3 (prior sprint not closed, or a frozen archive differs)
+        posture: BLOCKS on exit 1 (prior sprint not closed, or a frozen archive differs)
         why: >-
           the pipeline's ONLY rotation point. Rotation belongs at START, not at
           close: sprint-id must read the closed sprint's `status: done`, and a
@@ -1295,34 +1280,34 @@ non_catalog_units:
           neither re-freezes nor overwrites it
         protects: the durable per-sprint record (Rule 25(a) move-never-delete)
       - id: never-freeze-live-state
-        asserts: roll exits 3 rather than freeze a sprint whose status is not `done`
+        asserts: roll exits 1 rather than freeze a sprint whose status is not `done`
         protects: the in-flight sprint's story ledger
-    fixtures: [tests/fixtures/sprint-status-lifecycle]
+    fixtures: []
     ci_workflow: ~
 
   - id: validate-mandatory-rules-revive
     title: Retro-compliance validator — un-poisoned; Check 3 enforces the closed envelope
     adjudication: script
     enforcer:
-      - core/scripts/validate-mandatory-rules.sh
-      - core/scripts/sprint-status.sh
+      - ai-dlc check mandatory-rules
+      - ai-dlc sprint close
     reads:
       - core/schemas/sprint-status.json
     call_sites:
-      - site: retro.md Close-Out Sweep step 3 (sprint-status.sh close)
+      - site: retro.md Close-Out Sweep step 3 (ai-dlc sprint close)
         posture: writes status:done + the sprint_<N>_housekeeping block
         why: >-
           the ONLY producer of the closure block Check 3 reads. Hand-editing
           `status: done` leaves the block unwritten, so Check 3 could never pass —
           the block had no producer at all until this `close` mode.
-      - site: retro.md Step 5c (validate-mandatory-rules.sh <N>)
+      - site: retro.md Step 5c (ai-dlc check mandatory-rules <N>)
         posture: gates the retro commit
         why: >-
           Checks 2 and 4 delegated to sibling scripts core never shipped, and Check 5
           keyed on a "## Gate Log: Sprint N" header no core artifact writes — so the
           validator exited 1 on every real retro since S138, a wired CI gate that could
           never pass. The dead delegations now SKIP (consumer-provided), and Check 3 reads
-          the sprint_<N>_housekeeping block that sprint-status.sh `close` writes.
+          the sprint_<N>_housekeeping block that ai-dlc sprint close writes.
     checks:
       - id: dead-delegation-skips-not-fails
         asserts: Checks 2/4 SKIP (not FAIL) when their consumer-provided sibling is absent,
@@ -1332,16 +1317,16 @@ non_catalog_units:
         asserts: Check 3 PASSes on a closed envelope and FAILs on an un-closed one
         protects: against a vacuous revival — the producer (`close`) and the reader
           (Check 3) must agree, and the check must still bite
-    fixtures: [tests/fixtures/validate-mandatory-rules-revive]
+    fixtures: []
     ci_workflow: core/ci-templates/validate-retro-compliance.yml
 
   - id: mandatory-rules-skip-accounting
     title: Retro-compliance summary — a SKIPPED check is not a PASSED one
     adjudication: script
     enforcer:
-      - core/scripts/validate-mandatory-rules.sh
+      - ai-dlc check mandatory-rules
     call_sites:
-      - site: retro.md Step 5c (validate-mandatory-rules.sh <N>)
+      - site: retro.md Step 5c (ai-dlc check mandatory-rules <N>)
         posture: still exits 0 on a skip; the VERDICT LINE changes, not the gate
         why: >-
           the un-poisoning above made Checks 2/4/5 SKIP rather than fail, which was
@@ -1370,14 +1355,14 @@ non_catalog_units:
         protects: against the draft spelling, which made `[ -eq 0 ]` and then
           `$(( ))` fatal and aborted the script at rc=1 on exactly the clean retros
           it was not written for
-    fixtures: [tests/fixtures/mandatory-rules-skip-accounting]
+    fixtures: []
     ci_workflow: core/ci-templates/validate-retro-compliance.yml
 
   - id: ci-gate-dormancy
     title: Dormant CI-gate detector (retro-declared gates vs workflows)
     adjudication: script
     enforcer:
-      - core/scripts/validate-ci-gates.sh
+      - ai-dlc check ci-gates
     call_sites:
       - site: retro.md (empirical gate validation)
         posture: reports; the retro adjudicates
@@ -1389,7 +1374,7 @@ non_catalog_units:
     title: Context-band lead constants keep yellow < red < imminent < compaction
     adjudication: script
     enforcer:
-      - core/scripts/validate-compact-window.sh
+      - ai-dlc check compact-window
     call_sites:
       - site: rule-bodies/rule-13.md (context-budget setup, Rule 13 body)
         posture: advisory — the operator sets autoCompactWindow, the lead verifies
@@ -1404,12 +1389,12 @@ non_catalog_units:
       story is the RIGHT block, not merely a schema-shaped one
     adjudication: script
     enforcer:
-      - core/scripts/stamp-story-provenance.sh
+      - ai-dlc provenance stamp
     call_sites:
       - site: gate-validation.md Check 17 (story + bug-fix story readiness arms)
         posture: FAILS the gate — `--check` exit 0 is required on both arms, and
           Check 17's PASS line is "all required provenance scripts exit 0"
-        why: validate-provenance-block.sh proves a block is schema-SHAPED. It cannot
+        why: ai-dlc provenance check proves a block is schema-SHAPED. It cannot
           prove the block belongs to THIS story or to this sprint's terminal
           convergence pass, so a block invented, copied stale from the previous
           sprint, or edited after the fact passes it. `--check` re-runs the writer
@@ -1418,36 +1403,32 @@ non_catalog_units:
           drift from the stamp. Bound here rather than on Check 17's row because the
           row's other call site is retro.md, which never invokes this script; a
           multi-site row asserts every enforcer at every site.
-        note: unbound until v0.212.0, and it is the only subject I57's discriminator
-          found across the whole catalog. The writer's `--check` mode read as a
-          producer mention — the same false-positive shape as verdict.sh and
-          wait-for-deliverable.sh — while its own two arms state "exit 0 required".
-    fixtures: [tests/fixtures/story-provenance]
+    fixtures: []
 
   - id: fold-architect-ledger-join
     title: Fold architecture gate (Check 17) — a folded bug-fix story was dispositioned
       by an architect dispatched after its one-shot, proved from the spawn ledger
     adjudication: script
     enforcer:
-      - core/scripts/validate-spawn-ledger.sh
+      - ai-dlc check fold-architect
     call_sites:
       - site: gate-validation.md Check 17 (fold architecture gate)
-        posture: FAILS the gate — `--fold-architect` exit 0 is required; NOT-OWED and
+        posture: FAILS the gate — exit 0 is required; NOT-OWED and
           SKIP-PRE-ADOPTION exit 0 with their own line and are not a PASS
         why: the residue is text the lead could write, so only a record the lead does
           not write can prove an architect ran — the dispatch guard writes the ledger.
           Bound here rather than on Check 17's row because that row's other call site
           is retro.md, which never invokes this script; a multi-site row asserts every
           enforcer at every site.
-    fixtures: [tests/fixtures/fold-architect-ledger-join]
+    fixtures: []
 
   - id: h2-attestation
     title: H2 harness self-test (gate-validation.md H2) — drives the real fixtures
       once per sprint, pinned to a digest of the fixture set
     adjudication: script
     enforcer:
-      - core/scripts/validate-h2-attestation.sh
-      - core/fixtures/check-17-bypass/run.sh
+      - ai-dlc check attestation verify
+      - ai-dlc check attestation attest
     call_sites:
       - site: gate-validation.md H2
         posture: FAILS the gate if the mechanical fixture does not hold, or if no
@@ -1465,7 +1446,7 @@ non_catalog_units:
       H2 was previously VACUOUS, not merely repetitive. All three seed.sh files
       were echo statements describing fixtures never written to disk, so H2
       adjudicated prose. check-17-bypass's V5 additionally carried `mode: solo`,
-      short-circuiting validate-provenance-block.sh's Rule 20 assertion before the
+      short-circuiting ai-dlc provenance check's Rule 20 assertion before the
       fabricated-SHA byte-match it exists to reach. Both fixed; only item (2) is
       mechanical — items (1) and (3) remain LLM-adjudicated.
 
@@ -1474,7 +1455,7 @@ non_catalog_units:
       living artifact it cannot afford to read
     adjudication: script
     enforcer:
-      - core/scripts/validate-artifact-budget.sh
+      - ai-dlc check artifact-budget
     call_sites:
       - site: route-fresh-start.md Step 1a (sprint start)
         posture: HARD_BLOCK
@@ -1497,34 +1478,27 @@ non_catalog_units:
           pipeline-snapshot-history.md, which is_archive() skips BEFORE measuring —
           so the destination of this check's own remedy was the one artifact it
           could never report a number for, measured at 87 KB -> 617 KB in four weeks
-          on the reference consumer, 29 commits, all del=0. rotate-snapshot-archive.sh
+          on the reference consumer, 29 commits, all del=0. ai-dlc snapshot rotate
           bounds it, invoked at each trim rather than at retro because the trim is
           what feeds it and the trim fires per gate. The archive is not filing:
           Check 35's corpus is every tracked *.md, and 62 of 89 candidate lines
           lived only in that history, so an ignored or unstaged destination takes
           destroyed from 17 to 79 against a floor of 40 — which is why the rotator
           refuses an ignored path and stages the archive itself.
-      - site: gate-validation.md Check 15 (--check-evidence)
+      - site: gate-validation.md Check 15 (the recorded evidence, inside ai-dlc gate)
         posture: FAILS the gate
         why: Check 14 runs the budget check and records its own result, so the
           record was the only evidence the record was true. It failed that way — a
-          Check 14 cell read "PASS validate-artifact-budget.sh (exit 0)" at a gate
+          Check 14 cell read "PASS ai-dlc check artifact-budget (exit 0)" at a gate
           where the snapshot measured 126% of budget before it and 212% after. The
-          arm requires the cell to carry the measurement, which verdict.sh now puts
+          arm requires the cell to carry the measurement, which ai-dlc gate verdict now puts
           in its PASS line and which cannot be transcribed out of the instruction.
           WHICH row it audits is the script's selector (its THE EVIDENCE CELL
           header), keyed on step 12's heading timestamp and never on position.
       - site: retro.md Close-Out Sweep
         posture: warn-only
         why: the sprint already paid; retro reports, it does not gate
-    fixtures:
-      - tests/fixtures/snapshot-section-schema
-      - tests/fixtures/resume-whole-read
-      - tests/fixtures/snapshot-archive-rotate
-      - tests/fixtures/snapshot-evidence-cell
-      - tests/fixtures/inflight-row-shape
-      - tests/fixtures/verdict-pass-content
-      - tests/fixtures/whole-read-pool
+    fixtures: []
     supersedes: >-
       the retro.md prose threshold table, which was warn-only, fired only
       at retro, and drifted from nothing because nothing else executed it; and the
@@ -1543,8 +1517,8 @@ non_catalog_units:
       may run past its beat ceiling without a re-dispatch
     adjudication: script
     enforcer:
-      - core/scripts/validate-steering-budget.sh
-      - core/hooks/ai-dlc-acknowledge.sh
+      - ai-dlc steering audit
+      - core/hooks/ai-dlc-hook.sh
     call_sites:
       - site: gate-validation.md Check 25
         posture: FAILS the gate on a NEW violation since the previous gate
@@ -1559,16 +1533,16 @@ non_catalog_units:
         posture: reports; the retro adjudicates
         why: the sprint has already paid — retro records the conduct, it cannot
           prevent it
-      - site: ai-dlc-acknowledge.sh (PreToolUse)
+      - site: core/hooks/ai-dlc-hook.sh (PreToolUse)
         posture: runtime DENY (Check B only — the pause-flag steamroll)
         why: B is the only one of the four that can be adjudicated before the harm,
           because the flag's state is knowable at call time
     checks:
       - id: A
-        asserts: no foreground tool call outside validate-steering-budget.sh's `exempt from check A` set blocks longer than steering_budget
+        asserts: no foreground tool call outside ai-dlc steering audit's `exempt from check A` set blocks longer than steering_budget
           (120s). FOREGROUND ONLY — the check skips run_in_background calls, and
           the backgrounded beat is bounded by its own quantum
-          (AI_DLC_WAIT_BEAT_SECS, 600s) in wait-for-deliverable.sh, not by this.
+          (AI_DLC_WAIT_BEAT_SECS, 600s) in ai-dlc round wait, not by this.
           The two shared one env var until v0.167.0
         protects: the operator's voice — an over-budget call is a window in which
           a queued message cannot land
@@ -1596,14 +1570,14 @@ non_catalog_units:
     adjudication: script
     hard_block: true
     enforcer:
-      - core/hooks/ai-dlc-dispatch-guard.sh
-      - core/scripts/render-agent-definitions.sh
+      - core/hooks/ai-dlc-hook.sh
+      - ai-dlc sync agents
     call_sites:
-      - site: ai-dlc-dispatch-guard.sh (PreToolUse Agent|Task) — THE ONLY TEETH
+      - site: core/hooks/ai-dlc-hook.sh (PreToolUse Agent|Task) — THE ONLY TEETH
         posture: runtime CORRECTION of a role-bound dispatch whose model disagrees
           with the role's aiDlcRoles entry, or which passes no model param at all
           (the guard corrects rather than denies, per
-          core/hooks/ai-dlc-dispatch-guard.sh:71-73; with no rendered definition
+          the dispatch guard's own rule; with no rendered definition
           its PreToolUse updatedInput carries only model, and effort binds only
           through the rendered .claude/agents/<role>.md that updatedInput selects
           by setting subagent_type)
@@ -1638,10 +1612,10 @@ non_catalog_units:
           `aiDlcRoles.<role>.effort`"
         protects: against BL-240's measured gap — a configured effort that is
           recorded but never reaches the API call. Adjudicated at gate-validation
-          Check 22's effort arm (`core/scripts/validate-spawn-ledger.sh`), not here;
+          Check 22's effort arm (`ai-dlc check spawn-ledger`), not here;
           this row states the property, that script's own row carries its
           enforcer and fixtures
-    fixtures: [tests/fixtures/dispatch-model-guard]
+    fixtures: []
     ci_workflow: ~
 
   - id: arm-record
@@ -1650,10 +1624,10 @@ non_catalog_units:
     adjudication: script
     hard_block: false
     enforcer:
-      - core/hooks/ai-dlc-context-sensor.sh
+      - core/hooks/ai-dlc-hook.sh
     emits: arm-log.jsonl   # {v,ts,sprint,lead_model}, deduped on (sprint, model)
     call_sites:
-      - site: ai-dlc-context-sensor.sh (Stop | PostToolBatch)
+      - site: core/hooks/ai-dlc-hook.sh (Stop | PostToolBatch)
         posture: appends an arm record on a (sprint, model) change; never blocks
         why: >-
           no sprint artifact recorded the arm, so "which arm ran" was
@@ -1669,7 +1643,7 @@ non_catalog_units:
         asserts: lead_model is read from the transcript's assistant record, not
           asserted by the lead
         protects: falsifiability of any future model A/B
-    fixtures: [tests/fixtures/context-sensor]
+    fixtures: []
     ci_workflow: ~
 
   - id: subagent-context-probe
@@ -1678,11 +1652,11 @@ non_catalog_units:
     adjudication: script
     hard_block: false
     enforcer:
-      - core/hooks/ai-dlc-subagent-probe.sh
+      - core/hooks/ai-dlc-hook.sh
     emits: subagent-context.jsonl   # v:3 {v,ts,sprint,agent_id,model,role,turns,peak_tokens,compactions,duration_s,effort,definition,tool_use_id,transcript_version}
     # also writes .subagent-final/<agent_id>.txt (transient): last_assistant_message, capped at 65536 bytes
     call_sites:
-      - site: ai-dlc-subagent-probe.sh (SubagentStop)
+      - site: core/hooks/ai-dlc-hook.sh (SubagentStop)
         posture: records only; NEVER blocks (a blocking SubagentStop hook hangs a teammate)
         why: the lead is netted around compaction (snapshot, precompact sidecar,
           recovery protocol, context sensor). A teammate has NONE of it and runs in
@@ -1706,6 +1680,6 @@ non_catalog_units:
       - id: never-blocks
         asserts: the hook emits nothing on stdout and always exits 0
         protects: teammate liveness
-    fixtures: [tests/fixtures/subagent-probe]
+    fixtures: []
     ci_workflow: ~
 

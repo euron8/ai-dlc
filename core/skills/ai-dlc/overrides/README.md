@@ -55,9 +55,8 @@ is small but not zero — it is the price of deliberately diverging from a core 
 ## Clauses (enforced)
 
 Every clause below is declared in `layer-contract.yaml`, bound to the enforcer that fires on it,
-and joined to this file by invariants I36-I38 — a clause with no live enforcer fails the
-distribution build, as does an enforcer status no clause claims. The prose above is the
-rationale; these are the rules. **ERROR** blocks (a non-zero validator exit, or a `HARD-`
+and joined to this file by invariant I38. A clause whose enforcer does not report its code fails
+the distribution build. The prose above is the rationale; these are the rules. **ERROR** blocks (a non-zero validator exit, or a `HARD-`
 status that stops `apply`); **WARN** reports and never blocks.
 
 - **[LC-O1]** ERROR — an override declares `shadows:` and `base_sha:`, and `base_sha` is 7-40

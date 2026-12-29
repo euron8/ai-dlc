@@ -59760,3 +59760,191 @@ Items 1 to 5 shipped in 0.1499.0 (batch 286, cluster REPLYTAG); 1 to 4 are held 
 
 verify: sh cd core/scripts/go || exit 9; n="$(go test -count=1 -v -run '^(TestReplyScopeByItsWords|TestReplyNamesAnotherThanTheOneOpen|TestReplyWithTwoDecisionsOpen|TestOperPauseTags|TestDecSharedReply)$' ./internal/jointest ./internal/hooks ./internal/record | grep -c '^--- PASS: Test')"; [ "$n" = 5 ] || exit 3
 
+## BL-1412 — splitting a document, a requirements subject and a story diff into review parts, in Go
+
+**LANDED (v0.1506.0).** Batch 286, Go unit S1. Items 1 to 7 are built. The old scripts are deleted and nothing calls them.
+
+Filed 2026-12-25 (batch 286). Owner: `core/scripts/go/internal/shard/` (the `part_*` files and `replaced_s1.go`) and `core/scripts/go/internal/record/` (the `part_*` files).
+
+Goal, one done condition: every split of a document, a requirements subject or a story diff into review parts, every reassembly and every record-only judgement goes through package `shard`, and `partition-document.sh`, `partition-subject.sh`, `partition-review-diff.sh` and `record-only-diff.sh` have no caller.
+
+Work list:
+
+1. BUILT. The section map of a document, whole and scoped to what changed since a commit, the split into section copies with its manifest, assembly and reassembly, and the part digests. For the same bytes and options the rows, the printed lines, the digests and every file written are the shell's, byte for byte: 141 recorded outputs of the shell are held as test data, and random documents were run through both by hand; the differences found are on the list below. A scoped map compares the base's bytes as a file under `TMPDIR`, removed on every return and on a signal, so a project whose git converts line endings gets the shell's answer.
+2. BUILT. The requirements subject: its map, its split for repair and its assembly, the base recorded once in the subject manifest and only asserted afterwards. A manifest of the older four-file form is still read.
+3. BUILT. The pass directory: opened once per pass, refused when the pass is spent, when an earlier round's accepted repair is uncommitted, or when a linked worktree's copy differs; the era token stamped as before.
+4. BUILT, new behaviour. Every accepted opening of a pass directory writes `.map` beside `.era`: the kind, the sprint, the pass, each file's path and sha256, the subject's base, and the fresh, full, unscoped map of the bytes at that opening, as one of four answers: one agent with the reason, the rows with the cross-group keys, `unmapped` (a subject with no manifest yet), `unread` with the reason. The resuming form writes nothing, a refused opening writes nothing, and the record never counts as content of the directory. An artifact given as a directory gets none.
+5. BUILT. The cross groups over K parts and the owner of a cross finding.
+6. BUILT. The partition of a story diff with its manifest, and the four routing answers (record-only route, narrowed map, gate-1 skip, gate-3 route) as functions. 126 expected answers are held as test data: 122 recorded from the shell and 4 set by the differences below.
+7. BUILT. The record-only library as functions: the label reader, the none forms, the run shape, the run filter, the run span, the record paths, the story base and the waiver. 445 expected answers are held as test data (444 recorded from the shell, 1 set by the name-filter difference below), and generated run lines were run through both by hand: every difference is a pytest name-filter cluster.
+8. BUILT. Eight verbs of `ai-dlc`: `part map`, `part split`, `part dir`, `part cross-groups`, `part cross-owner`, `part subject map`, `part subject split`, `part diff map`; and the rows of what replaces each form of the four scripts, in the package's own `replaced_s1.go`, with a test that each row names a verb the package registers and that the forms with no command are exactly a written list.
+9. BUILT: the callers (BL-1478, 0.1475.0), and the carried-findings rule the diff routing asks by name (`check carried-findings`, BL-1419).
+
+Answers that differ from the shell, each on purpose: "one agent" is exit 0 with `Values["serial"]`, where the shell exited 3; a refusal about the project's state is exit 1 and a bad argument, an unreadable file or a failed git is exit 2, where the shell exited 2 or 64 for all. Gate 1 is run again, where the shell skipped it, after a change to a file whose name git quotes, to a file whose name starts with a colon, or to a submodule; with git set to colour its output always; with the worktree given as a subdirectory of its repository (and, with `diff.relative` set, the partition map and the route answers then see the whole range, where the shell sees only that subdirectory); and for a file whose name is in decomposed Unicode form. A carried finding whose class or files cannot be decided gives the full review whatever its class. A name filter inside a cluster of short flags (`-qkfoo`) is refused as a narrowed run where it is an argument of a command the run filter reads as pytest (directly, through a launcher, a declared wrapper, a quoted command or `PYTEST_ADDOPTS`), and counts as declared only on such a command; on any other command, and after a bare `--` of a runner that is not pytest (`npm test -- -qkfoo`, `tox -- -qkfoo`), it is read as the shell reads it. An assembly finishes a run that died after writing the document, where the shell refuses; it keeps and refuses over a section copy edited after it was read, where the shell deletes it. A refused subject split puts back only what the run made and leaves other files of the repair directory alone. A path given through a symbolic link and `..` names the linked place for every file read or written, where the shell checks one place and uses the other for a document, a split's directory, a worktree and a prior review file. A subject split whose `.before/<stem>` already exists as a directory is refused and the directory left alone, where the shell copies into it. Smaller: a file literally named `*.py` with a comment-only change skips gate 1 (the shell expanded the name); a directory that cannot be listed counts as not empty; a refused split always removes the files it wrote; the pre-repair copies keep the mode and not the time of the original; a split into `<missing>/../x` does not make the missing directory, so a directory named through a link whose own target passes through that missing directory is refused, where the shell makes the directory and then accepts; the resuming form of the pass directory does not read the ledger; a flag a subject verb does not take is refused. A threshold variable that is set and empty reads as unset. A pass whose write ledger cannot be read or holds a line that is no record is refused. Inherited `GIT_DIR`-style variables are dropped by the document, subject and pass-directory verbs.
+
+Limits: the pipeline runs on these since 0.1475.0 (BL-1478). The recorded answers were taken on one machine (bash 3.2, BSD awk and grep). Kept from the shell and still wrong: a mode-only change and an empty added file read as no code change for gate 1; a submodule the project sets to be ignored is missing from the route and narrow answers; a `\'` inside a quoted command is not unescaped by the run filter; markers and paths that both look like numbers compare as numbers; the two-operand story-base form says yes for a directory; a marker hidden in a cluster (`pytest -qmslow`) is not seen. A kill during the write of `.map` or `.era` can leave a temporary file that makes the pass read as spent. A `.` or `..` is taken only out of a directory that may be searched, in a caller's path and in a symbolic link's own target: for documents, subjects and pass directories by the base package's path resolver (BL-1445), with no check of this package's own; for a story diff's worktree, shard directory, captures list and prior review file by this package's own walk, which also refuses to make a directory through a link that leads nowhere. The document a split's manifest names and the files a subject manifest names are opened the same way, never as those words cleaned as text; a pass directory's artifact that no path reaches is recorded `unread`. Left as text: the path git is given for a subject file at its base, as in the shell.
+
+Step: n/a
+
+Provenance: batch 286, Go unit S1, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1473 — the report an update shows the operator before it applies, in Go
+
+**LANDED (v0.1506.0).** Batch 286, Go unit U4. Items 1 to 3 are built. The old scripts are deleted and nothing calls them.
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the `report*` files and `replaced_u4.go`).
+
+Goal, one done condition: every mechanical region of a reconcile report is rendered, and every report is checked, through package `update`, and `emit-report.sh` has no caller.
+
+Work list:
+
+1. BUILT. `report render <base> <theirs> [--dist <repo>]`: the region, a section for each detector. A detector that did not finish is a `DETECTOR-REFUSED` row, the region is still printed, and the exit is 2.
+2. BUILT. `report verify <report.md> <base> <theirs> [--dist <repo>]`: one outcome word, its cause, the rows that differ, and for a report to be approved again its digest and label. Exit 0 only for `current`.
+3. BUILT. The record of an approved region, in the git directory of the project's worktree, read back by the apply. The shell's record is read too.
+4. BUILT by BL-1478 (0.1475.0): the pull's verbs call these, and the update's step files call the pull.
+
+Where the Go is stricter than `emit-report.sh`:
+
+- An approval record that cannot be parsed is exit 2 in every mode, the driver's included.
+- A stamp, release tree or `VERSION` that cannot be read is a refusal row, not a missing line.
+- A `GIT_DIR` that names another repository or none is exit 2, and so is a project that is in no git repository.
+- An approval record that holds a byte that is not UTF-8 and differs from what renders now is `text-unreadable`, exit 2, also when the report was rendered again.
+- An incoming release without Go programs has its hook check refused; no installed check answers in its place.
+- The clone's path in a `full:` command is evened out before a comparison only as one word; anything written beside it is a difference.
+- A link in place of a directory an older layout used, and a stamp that names a commit the clone does not hold, are said in a `NOTE` row. So are a setup site that has no end in the old release's text, and an update whose two releases are the same commit.
+- An extension whose headings were compared with nothing, because it names no core file or one that is not there, is said in a `NOTE` row of the relabel section. The shell says nothing of it there.
+- A heading of an extension that uses a number core uses, and for which no label can be written, is a `NOTE` row of the same section.
+- A current sprint that cannot be read, so that the records of closed sprints are judged too, and an old release without a rulebook are said in a `NOTE` row of their section.
+- A `current` report that names detectors that did not finish is not called complete.
+- A core file whose changes count as setup's own values, and that holds more than those values, is printed with the lines an update would overwrite. It blocks nothing.
+
+Otherwise, and not stricter:
+
+- A project's own `GIT_DIR`, as a git hook exports it, is let through. In the shell the clone's git calls follow it, so the files are not classified and the verification fails.
+- In a file to be merged the sampled lines may be other lines of the same change than `diff` picks. A byte that is not UTF-8, and a control byte, are printed as an escape, and a line is cut at 100 characters, not bytes.
+- The clone's path after `--dist` in a refusal row is evened out too; `emit-report.sh` prints no such option.
+- The closing marker ends a region only at the start of a line, so a sampled line that quotes it no longer fails every verification.
+- No store of a former run's rows is kept or read: every render asks every detector.
+
+Step: n/a
+
+Provenance: batch 286, Go unit U4, built on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1474 — the update engine updates its own machinery first, in Go: decide, commit and push
+
+**LANDED (v0.1506.0).** Batch 286, Go unit U2. Items 1 to 8 are built. The old scripts are deleted and nothing calls them.
+
+Filed 2026-12-26 (batch 286). Owner: `core/scripts/go/internal/update/` (the `selfup_*` files and `replaced_u2.go`) and `NoProgram` in `core/scripts/go/internal/base/`.
+
+Goal, one done condition: step 2 of a pull decides, commits and pushes the machinery with `ai-dlc-update self-update`, and `self-update-gate.sh`, `self-update-push.sh` and `self-update-fixtures.sh` have no caller.
+
+Work list:
+
+1. BUILT. `self-update gate [--dist <repo>] <base> <theirs> <consumer>`: rows, a verdict (OK 0, DEFER 1, UNDECIDED 2) and a gate record on every verdict, never written over another. A machinery file the project edited is a CARRY row. The Go files are judged whole: edited ones, or a release whose programs do not build, are DEFER. A check of the incoming map whose anchor the project lacks is DEFER.
+2. BUILT. `self-update safe-stop` with the same arguments: the newest release in between that self-updates cleanly and brings machinery (1 with the commit), none (0), or not known (2). The search goes from the newest back and builds only a release that passes the cheap questions.
+3. BUILT. `self-update push [--dist <repo>] <base> <theirs> <consumer> <remote>`: asks the gate record and the project again, makes the commit from git's own objects through an index of its own, moves the project with one checkout, runs the pre-push file git would run, once, with git's line, and pushes that commit to one address. A push that is refused is undone. A call after a kill puts back what git left half written, and nothing else, then finishes the work or says why not; where an apply has worked in the project since the kill, it puts nothing back and asks for that pull to be finished and committed first; when that was part of the Go files the program is built from, it asks for one more call. Before the checkout it prints the git commands that make the Go files whole, for the case that a kill leaves files no program can be built from.
+4. BUILT. The gate record is read by one reader, which works out the inputs it must hold by itself and never takes them from the record.
+5. BUILT. The list of files a pull must commit (`pull-artifacts`), in the shell's format, for the pull unit. A list the shell headed with a ref it could not resolve is another release's list, and replaced.
+6. BUILT. The rows of what replaces each form of the three scripts, with a test that each names a verb the package registers. `self-update-fixtures.sh` has no verb: it is inside `push`.
+7. BUILT. The call that runs the pre-push file sets `base.Cmd.ToOutputEnd` (BL-1485), so its output is read until everything that holds it has closed it. `base.NoProgram`: a pre-push file that is no program and has no `#!` line is started with `/bin/sh`, as git does.
+8. BUILT. `SelfupPushUnfinished`: whether a push was stopped here before its end, and the command that puts it right, read-only, for `pull apply` to ask before it starts (BL-1476). Once an apply has worked there it answers no, because the push then waits for that pull.
+9. BUILT by BL-1478 (0.1475.0): the callers: the update skill's step 2 and the pull's forms.
+
+Not carried over, for want of a subject once the old tests are gone: the arms on rulebook-coupled and deletion-coupled fixtures, the syntax and library routes, the comparison of each script the hook names, `NOT-REQUIRED`, `--no-safe-stop-advice`.
+
+Where the answer differs from the shell's. Allowed by the lead: the project's own pre-commit hook does not run on the commit, and the output says so; a program the pre-push file starts gets the usual pipe signal, not the ignored one git gives; an edited pre-push file is carried and the rest goes on. In wording only, with the same exit: a NUL, a byte that is not UTF-8, a no-break or wide space, a tab or a carriage return in the pre-push file's last line is shown as it is or as a blank, where the shell drops the line or prints another. Stricter: a project with no `gate-validation.md` is UNDECIDED; more kinds of project edit are carried; a machinery file that holds the release's content but is not committed stops the push; a push on another self-update's branch is DEFER; a pre-push hook named in git's settings is run too and can refuse, where the shell passes it by; a project that changed branch or commit during the push, or is in a merge, cherry-pick or revert, an apply that began meanwhile, a push address the pre-push file changed, an edit hidden from `git status`, and git's own `index.lock` stop the push; a release with no Go files is DEFER; a GIT_DIR that is not the project's own stops all three verbs with nothing written, where the shell could write its list into the other repository.
+
+LIMIT: with a hook in git's settings, git runs the hooks, and what a child of theirs prints after they ended is not shown.
+
+LIMIT: a child the pre-push file left behind that has its own process group and keeps the output open holds the verb, as it holds the shell. Ctrl-C then ends the verb at once (exit 130), the child lives on, and nothing is pushed.
+
+LIMIT: an apply that leaves its marker as it was when the push began (the same pull applied again) is not seen by the push. Only `pull apply`, which is to ask `SelfupPushUnfinished` first, will stop it (BL-1476).
+
+The verbs are built and tested, and the steps of an update call them since 0.1475.0.
+
+Provenance: batch 286, ai-dlc-71, unit U2 of the signed Go design.
+
+verify: manual
+
+## BL-1478 — the cutover: a project and this repository run the Go programs, and the old scripts, hooks and shell tests are deleted
+
+**LANDED (v0.1506.0).** Batch 286, cutover unit X1 (0.1475.0) and cluster SHELLGONE. Items 1 to 8 are built.
+
+Owner: `core/hooks/ai-dlc-hook.sh`, `core/git-hooks/pre-push`, `.githooks/pre-push`, `templates/settings.json.template`, `core/scripts/go/internal/update/oldnames*.go`, `core/scripts/go/internal/base/replaced_text_decide.go`, and the join tests in `core/scripts/go/internal/jointest/`.
+
+Goal, one done condition: no file of a release names a deleted file or an unregistered command, `ai-dlc-update replaced` answers for every deleted file that a project can have got from an install, and the files marked `transition` in `core/scripts/go/internal/jointest/testdata/deleted-names.txt` are deleted too.
+
+Work list:
+
+1. BUILT. One hook file starts the Go hook program for every registered event; both push hooks run the Go programs.
+2. BUILT. The replaced scripts, hooks, gate tables and shell tests are deleted. `testdata/deleted-names.txt` lists each.
+3. BUILT. `TestNoFileNamesADeletedFile` and `TestAFileNamesAVerb` hold every file of the release to names that exist.
+4. BUILT. `ai-dlc-update replaced` lists where a project's own files name a deleted file, and says what took its place. It lists apart the words that may mean one, and the directories of old tests. It changes nothing.
+5. BUILT. When `scripts/ai-dlc/go` is gone, the hook refuses the tool call and prints the command that brings the directory back.
+6. BUILT. The texts of the skill, steps, roles, rules and templates name the Go commands (units W1 to W8).
+7. BUILT. An update by the installed shell engine delivers this release. For that the shell engine and what it starts stay one more release.
+8. BUILT. The 94 files of the shell update engine and of what only it needed are deleted: `pull.sh`, `apply.sh` and the rest of its scripts, the package `ai_dlc`, the scripts it ran and the tests that ran it. Outside the Go programs, whose tables say what replaced each script, no file of `core/` names one any more, but for the list of old tests in `fixture-manifest.md` and two header lines of `audit-anchors.json` that a project's own file is compared with; `TestNoFileNamesADeletedFile` holds that. The updater of a project below 0.1475.0 is that engine, so such a project updates to 0.1475.0 first (operator, 2026-12-29). An edited copy of a deleted script stays in the project and is named in the pull request as unused. The four tests `TestClassifyLayersAgainstRecordedAnswers`, `...LayerEscapes...`, `...Adjudicable...` and `...Differential...` read kept copies of the contract and two schemas, as they stood when the old answers were taken; the live contract is read by `TestClassifyLayersOfAProject` and the tests after it that use `classifyLayerRelease`. I36 is gone from `check enforcement-map`: `TestClauseCodesAreEmitted` compares each clause of the contract with the Go file it names. The question that waited here, whether the layer contract claims `manifest-orphan` and `manifest-missing` of `check gate-manifest` (from BL-1539 item 4), was settled by BL-1555: it does.
+
+Limits of `replaced`: it is sure only of a name written out in full. A name without its extension, in capitals, with emphasis or quotes in it, a pattern, a variable, braces and `ai_dlc.<name>` are listed apart, for a person to look at. It prints what it does not look for, also when it answers `none`: a script meant without its name; an old option or mode with no name beside it; an old test's bare name; an old name that is one plain word, or that a file still shipped has too, without its extension; an old folder with no file named; a file of the old Python library named without `ai_dlc`; a name with a placeholder or put together in another way; and a pattern with fewer than three letters of a name, with no extension outside code, open at both ends, or beginning inside a word of a name. A project can keep words of the list for good, so `found` is a list to read and does not stop an update. A directory of an old test is named for deletion only when each file in it is as some release shipped it and the release of `--theirs`, or the installed one when none is given, no longer has the test; any other is to be looked at. An edit that is only staged is not seen. It needs a clone with the whole history. A bare file name whose file the project holds in another directory is listed. A path into another clone's `scripts/` counts as the project's own when the project has a file of that path. Of the 523 names in `deleted-names.txt` it does not know 72, none of which was ever installed: 19 scripts of this repository's own `scripts/`, and 53 old tests that carried the mark `.dist-only`. It sets no limit on the size of a file it reads. In the pipeline's records it gives only a count, except for the snapshot, the push-candidate ledger and the carry-over backlog, and it does not look there for words it is not sure of; `--all` does both.
+
+Limits of the command the hook prints: a plain file standing where the directory, or a directory inside it, belongs is removed. Where git has nothing to restore, because the deletion is staged, the tree was never committed or there is no repository, it says nothing and the hook repeats the advice; for a staged deletion `git checkout HEAD -- scripts/ai-dlc/go` works. A link to a directory that holds files of the same names leaves those files missing. A terminal whose `GIT_WORK_TREE` names another project restores nothing here. A mixed tree that does not compile stops the update. Not run: an update that was really killed, a paste into a real terminal, GNU `xargs`.
+
+No check of shell portability is carried over for the shell files that stay.
+
+Step: n/a
+
+Provenance: batch 286, cutover unit X1, on the design the operator signed 2026-12-24; id allocated by lead ai-dlc-manager.
+
+verify: manual
+
+## BL-1542 — a timed decision is released though the operator's "stop", or the line that reverses it, stands in a file with a NUL
+
+**LANDED (v0.1506.0).** Batch 286, cluster NULREPLY. Work items 1 to 3 are built, in the readers, by the lead's decision of 2026-12-28 on item 1: no Go program on the list below releases a decision on either input any more. Item 4 is done with the deletion of the shell update engine.
+
+What was built:
+
+- The reader of a timed decision reads such a line a second time, with its NULs dropped, and what only that reading finds can hold a decision and never release one. A reply it adds is shown by its heading, with no words to act on, and no later reply lends it words: whoever is told of it opens the file. A Reversed line it finds refuses the decision as reversed; `decision arm`, which passes over a reversed decision, does not pass over one that only this reading says was reversed, and refuses it.
+- The steering check looks for the Reversed line in the text itself, and the convergence check for a later reply; both got the same second reading.
+- Rows for every caller below, each input beside a passing neighbour, over the real reader; a check that refuses an escalation file with any NUL holds on the Reversed line before that reader is asked, and the convergence check looks for the reply on its own; for `decision verify` also over the real steering check. The rows of `record/dec_nul_test.go` stand unchanged.
+- Four more readers of the entries, not on the list below, take a decision reversed past a NUL for closed, as they do one with a plain Reversed line: the stop hook, the recovery text, the notifier, and the hook that tags the operator's reply. They release nothing. With two decisions open and one of them reversed so, a reply that names none is now tagged to the other.
+- `remedPlain` stays (work item 3): it refuses a NUL on any line and a file that cannot be read, which the reader does not.
+
+Still open: on these two inputs `core/scripts/timed-decision.sh` releases where the Go programs hold. The shell program was not changed.
+
+Limit: on any other line, a heading of the history or a closing fence for one, what stands before the NUL is judged as before. The edit guard answers as before, and so do the checks that refuse an escalation file with a NUL, for a NUL in that file.
+
+As filed:
+
+Filed 2026-12-28, found while BL-1539 item 3 was settled. The reader of a timed decision (`decision verify`, `core/scripts/go/internal/record/`) ends a line at a NUL and judges what stands before it. Two inputs are then a false release, `MATCH`:
+
+- The operator's reply "stop" to the decision, in `operator-requests-history.md` and not in the transcript, with a NUL before the id on its tag line: `- Pending decision: <NUL>DP-7-1`.
+- A Reversed line in the decision's own entry, with a NUL at its start: `<NUL>**Reversed:** <time> no`.
+
+`core/scripts/timed-decision.sh` gives the same answer to both, under the C locale and under UTF-8. Neither program writes such a file: it takes a damaged one.
+
+Who asks this reader, from reading the code at 94bd8b736 (nothing here was run but the hook):
+
+- Guarded for both: the guard on the lead's edits while a gate is failing (`hooks/remed_cite.go`, `remedPlain`), for a waiver (`ENTRY`) and for an authorization (`AUTHORIZE`). The real reader was run through the hook for `AUTHORIZE` alone; for `ENTRY` the test has a stand-in for the reader.
+- No guard for the reply; a NUL in the escalation files is refused before the reader is asked: `checks/adjud_cover.go:269`, `checks/esc_resolution.go:127` for the `releases` and `sprint` forms of `escalation-resolution`, `checks/held_population.go:133`, `checks/scope.go:211`, `state/deploy_discharge.go:73`, `state/deploy_route.go:272`. In `scope.go` a later step refuses a NUL in the requests, but only where it has a deferred item to look up.
+- No guard for either: `checks/esc_resolution.go:127` when the audit of the trunk asks for `AUDIT-PAST` (`checks/close_trunk_audit.go:113`: only the entries that name the commit are looked at for a NUL, and the decision's own entry need not be one), `round/join_ruling.go:106`, `state/deploy_route.go:161`, `update/apply_answers.go:44`, and the lead's own call of `decision verify`. `decision proceed`, `decision pre-act` and `decision arm` read the same files the same way; `deploy_route.go:155` calls `decision arm`, and two step files tell the lead to run it.
+- Not through this reader: the convergence check (`round/conv_cite_read.go:151`) asks the steering check itself, and then looks for a later reply on its own (`round/conv_cite_decide.go`, `convAnsweredAfter` and `convAnsweredLine`). Both want the tag line whole, so a NUL before the id hides the reply there too, and a refusal inside `decision verify` does not reach it.
+
+Goal, one done condition: neither input releases a decision, whoever asks.
+
+Work list:
+
+1. Decide where a NUL is refused: in the reader, so that every caller has it, or at each caller. The convergence check needs its own in either case. A refusal in the reader also holds a decision for a NUL that harms nothing, in another entry for one, and changes rows of `record/dec_nul_test.go`, where a reply in a history that holds a NUL is still found and printed.
+2. Build it, with both inputs as test rows, each beside its nearest passing neighbour, and one row for `ENTRY` through the hook with the real reader.
+3. If the reader refuses, look again at whether `remedPlain` is still needed.
+4. DONE. `timed-decision.sh`, which still released a decision on both inputs, is deleted.
+
+Step: n/a
+
+Provenance: batch 286, cluster CLOSERS; id allocated by lead ai-dlc-manager.
+
+verify: manual
+

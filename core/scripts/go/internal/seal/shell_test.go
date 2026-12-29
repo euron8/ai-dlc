@@ -9,45 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
-
-// tShell is a shell file of this repo that the Go here is compared with, by its directory under core/ and
-// its name. Where this repo's shell is not beside the module (an installed tree) the comparison is skipped;
-// in the distribution a missing file fails the test, so the comparison cannot silently stop running.
-func tShell(t *testing.T, w base.World, dir, name string) string {
-	t.Helper()
-	p, err := filepath.Abs(filepath.Join("..", "..", "..", "..", dir, name+"."+"sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(p); err != nil {
-		d, _ := os.Getwd()
-		for ; filepath.Dir(d) != d; d = filepath.Dir(d) {
-			_, e1 := os.Stat(filepath.Join(d, "VERSION"))
-			if st, e2 := os.Stat(filepath.Join(d, "core")); e1 == nil && e2 == nil && st.IsDir() {
-				t.Fatalf("the shell file %s was not found in the distribution at %s: the comparison did not run", p, d)
-			}
-		}
-		t.Skip("the shell this compares with is not beside the module")
-	}
-	if out := w.Run(base.Cmd{Argv: []string{"jq", "--version"}}); out.Err != nil || out.Exit != 0 {
-		t.Skip("jq is not on the path")
-	}
-	return p
-}
-
-// tBash runs bash with arguments and gives back what it printed and its exit.
-func tBash(t *testing.T, w base.World, env []string, stdin string, args ...string) (string, int) {
-	t.Helper()
-	out := w.Run(base.Cmd{Argv: append([]string{"bash"}, args...), Env: env, Stdin: []byte(stdin)})
-	if out.Err != nil {
-		t.Fatalf("bash %v: %v", args, out.Err)
-	}
-	return string(out.Stdout), out.Exit
-}
 
 func tLines(s string) []string {
 	if s == "" {

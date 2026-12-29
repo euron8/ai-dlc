@@ -161,7 +161,7 @@ var classifyCore = []string{
 	"core/scripts/*",
 }
 
-// classifyTemplateSites is the template_manifest of reconcile/template-sites.md.
+// classifyTemplateSites is every template that becomes a file of the project, and how the two are compared.
 var classifyTemplateSites = []struct{ Template, Project, Kind string }{
 	{"templates/CLAUDE.md.template", "CLAUDE.md", "token-prose"},
 	{"templates/coding-conventions.md.template", "docs/coding-conventions.md", "token-prose"},

@@ -1,8 +1,6 @@
 package steer
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -64,9 +62,7 @@ func TestCiteLetters(t *testing.T) {
 	}
 }
 
-// A line that is not UTF-8 text gives no quote, so it is under the floor. The unquoted form is read by the
-// shell program's own functions too, taken by name from its file, under the locale in which its trim reads
-// characters.
+// A line that is not UTF-8 text gives no quote, so it is under the floor.
 func TestAuthRowQuoteNotText(t *testing.T) {
 	const at = "2030-01-02T03:04:05Z | "
 	long := "ship the blue widget"
@@ -80,25 +76,6 @@ func TestAuthRowQuoteNotText(t *testing.T) {
 	} {
 		if got := AuthRowQuote(line); got != want {
 			t.Errorf("AuthRowQuote(%q) = %q, want %q", line, got, want)
-		}
-	}
-	w, _ := world(t)
-	lib, err := filepath.Abs(filepath.Join("..", "..", "..", "validate-escalation-resolution."+"sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(lib); err != nil {
-		t.Skip("the shell this compares with is not beside the module")
-	}
-	env := []string{"LC_ALL=en_US.UTF-8"}
-	if out := w.Run(base.Cmd{Argv: []string{"sed", "s/[[:space:]]*$//"}, Stdin: []byte("a\x80\n"), Env: env}); out.Err != nil || out.Exit == 0 {
-		t.Skip("this sed reads bytes that are no text; the shell program is compared where it refuses them")
-	}
-	const load = `for f in segments norm nlen quote; do eval "$(LC_ALL=C sed -n "/^cite_$f()/,/^}/p" "$1")"; done; cite_` + `quote "$2"`
-	for _, line := range []string{at + long, at + long + "\x80"} {
-		out := w.Run(base.Cmd{Argv: []string{"bash", "-c", load, "bash", lib, line}, Env: env})
-		if out.Err != nil || string(out.Stdout) != AuthRowQuote(line) {
-			t.Errorf("the shell reads %q from %q, the Go %q (%v %s)", out.Stdout, line, AuthRowQuote(line), out.Err, out.Stderr)
 		}
 	}
 }

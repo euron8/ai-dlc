@@ -19,68 +19,16 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// Text the program did not write is matched as the shell programs match it: each test puts a byte the Go
+// Text the program did not write is matched as the shell programs matched it: each test puts a byte the Go
 // library calls a blank, or a letter it folds to an ASCII one, where the answer is decided, with the plain
-// text beside it. The old programs were asked the same questions: the TestM1aDec tests still run one, the others
-// hold the Go to its recorded answers.
-
-const m1aSh = "." + "sh"
+// text beside it. Where the expected value is not written out, the Go is held to the recorded answers of
+// the old programs.
 
 // m1aBlanks are the characters the library's own blank set holds beyond space, tab and newline.
 var m1aBlanks = []string{"\r", "\v", "\f", "\u0085", "\u00a0", "\u2003"}
 
 // m1aC says whether b is in the C locale's [[:space:]].
 func m1aC(b string) bool { return len(b) == 1 }
-
-// m1aOld finds a shell program by walking up from the test's directory, in the distribution or installed. In
-// the distribution not finding it is a failure, never a silent pass.
-func m1aOld(t *testing.T, rels ...string) string {
-	t.Helper()
-	d, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dist := false
-	for ; ; d = filepath.Dir(d) {
-		for _, rel := range rels {
-			if p := filepath.Join(d, rel); m1aThere(p) {
-				return p
-			}
-		}
-		dist = dist || m1aThere(filepath.Join(d, "VERSION")) && m1aThere(filepath.Join(d, "core"))
-		if filepath.Dir(d) == d {
-			break
-		}
-	}
-	if dist {
-		t.Fatalf("%s is not in the distribution: the comparison did not run", rels[0])
-	}
-	t.Skipf("%s is not in this tree; nothing to compare with", rels[0])
-	return ""
-}
-
-func m1aThere(p string) bool { _, err := os.Stat(p); return err == nil }
-
-func m1aScript(t *testing.T, name string) string {
-	t.Helper()
-	return m1aOld(t, "core/scripts/"+name+m1aSh, "scripts/ai-dlc/"+name+m1aSh)
-}
-
-// m1aLocales runs f once under each locale; the UTF-8 one is skipped, with the reason, where the box has none.
-func m1aLocales(t *testing.T, f func(t *testing.T, utf8 bool, env []string)) {
-	for _, name := range []string{"C", "en_US.UTF-8"} {
-		t.Run(name, func(t *testing.T) {
-			if name != "C" {
-				w, _ := basetest.World(t)
-				out := w.Run(base.Cmd{Argv: []string{"locale", "-a"}})
-				if !strings.Contains("\n"+string(out.Stdout), "\n"+name+"\n") {
-					t.Skip("this machine has no locale " + name)
-				}
-			}
-			f(t, name != "C", []string{"LC_ALL=" + name, "LANG=" + name})
-		})
-	}
-}
 
 // m1aBoth runs f once under the name of each locale the old programs were asked in; their answers are kept.
 func m1aBoth(t *testing.T, f func(t *testing.T)) {
@@ -113,22 +61,11 @@ func m1aRouting(t *testing.T, digest string) string {
 	return string(text)
 }
 
-// m1aBash runs a few lines of shell; $1 and on are args.
-func m1aBash(t *testing.T, w base.World, env []string, text string, args ...string) string {
-	t.Helper()
-	out := w.Run(base.Cmd{Argv: append([]string{"bash", "-c", text, "x"}, args...), Env: env, Unset: []string{"LC_ALL", "LC_CTYPE", "LANG"}})
-	if out.Err != nil || out.Exit != 0 || len(out.Stderr) > 0 {
-		t.Fatalf("the shell: exit %d %v\n%s", out.Exit, out.Err, out.Stderr)
-	}
-	return string(out.Stdout)
-}
-
 func m1aRequest(heading, body string, after ...string) string {
 	return DecHistFormat(DecHistEntry{Heading: heading, After: after, Body: body})
 }
 
-// The replies found for a decision, against the program's own history reader: the first word of a heading and
-// the id of a tag line end at a space or a tab alone.
+// The replies found for a decision: the first word of a heading and the id of a tag line end at a space or a tab alone.
 func TestM1aDecHistoryWords(t *testing.T) {
 	const tag = "- Pending decision: DP-7-1"
 	type row struct {
@@ -147,162 +84,120 @@ func TestM1aDecHistoryWords(t *testing.T) {
 			{"tag, a tab", m1aRequest("2030-01-02 -- a", "one", tag+"\tx"), "2030-01-02 -- a\nBODY one\n"},
 		}
 	}
-	old := m1aScript(t, "timed-decision")
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
-		w, _ := basetest.World(t)
-		p := HistoryRequestsPath(w)
-		for _, b := range m1aBlanks {
-			for _, c := range rows(b) {
-				transcriptWrite(t, p, c.text)
-				got := ""
-				for _, r := range decHistory(decHists{Requests: DecHistParse([]byte(c.text), nil, false).Entries}, "DP-7-1", "", "", true) {
-					got += r.Heading + "\n"
-					for _, l := range r.Body {
-						got += "BODY " + l + "\n"
-					}
-				}
-				said := m1aBash(t, w, env, `. "$1"; TD_ROOT="$2"; td_history DP-7-1 "" "" newest || :`, old, w.Root)
-				if got != c.want || got != said {
-					t.Errorf("%s: %q, the program %q, want %q", c.label, got, said, c.want)
+	for _, b := range m1aBlanks {
+		for _, c := range rows(b) {
+			got := ""
+			for _, r := range decHistory(decHists{Requests: DecHistParse([]byte(c.text), nil, false).Entries}, "DP-7-1", "", "", true) {
+				got += r.Heading + "\n"
+				for _, l := range r.Body {
+					got += "BODY " + l + "\n"
 				}
 			}
+			if got != c.want {
+				t.Errorf("%s: %q, want %q", c.label, got, c.want)
+			}
 		}
-	})
+	}
 }
 
 // A reply is the recommended literal once the blanks round it are off, where it is one in either reading.
 func TestM1aDecAgreesBlanks(t *testing.T) {
-	old := m1aScript(t, "timed-decision")
-	m1aLocales(t, func(t *testing.T, utf8 bool, env []string) {
-		w, _ := basetest.World(t)
-		for _, b := range append([]string{" ", "\t"}, m1aBlanks...) {
-			for _, body := range []string{b + "HOLD key" + b, "HOLD key\n" + b, "DP-7-1:" + b + "HOLD key", "HOLD" + b + "key"} {
-				want := (m1aC(b) && body != "HOLD"+b+"key") || body == "HOLD key"
-				if got := decAgrees(strings.Split(body, "\n"), "DP-7-1", []string{"HOLD key"}); got != want {
-					t.Errorf("%q: agrees %v, want %v", body, got, want)
-				}
-				// Compared with the program where the two readings agree.
-				if utf8 && !m1aC(b) {
-					continue
-				}
-				said := m1aBash(t, w, env, `. "$1"; TD_DP=DP-7-1; TD_BIND="HOLD key"; if td_agrees "$2"; then echo true; else echo false; fi`, old, body)
-				if said != fmt.Sprintln(want) {
-					t.Errorf("%q: the program says %s, want %v", body, said, want)
-				}
+	for _, b := range append([]string{" ", "\t"}, m1aBlanks...) {
+		for _, body := range []string{b + "HOLD key" + b, "HOLD key\n" + b, "DP-7-1:" + b + "HOLD key", "HOLD" + b + "key"} {
+			want := (m1aC(b) && body != "HOLD"+b+"key") || body == "HOLD key"
+			if got := decAgrees(strings.Split(body, "\n"), "DP-7-1", []string{"HOLD key"}); got != want {
+				t.Errorf("%q: agrees %v, want %v", body, got, want)
 			}
 		}
-	})
+	}
 }
 
 // The advice line for an operator message near the act: the heading's time is its first word, cut at a space or
 // a tab to be compared and at a space alone to be printed.
 func TestM1aDecAdvise(t *testing.T) {
 	const tag = "- Pending decision: DP-7-9"
-	old := m1aScript(t, "timed-decision")
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
-		w, _ := basetest.World(t)
-		for _, b := range append([]string{"\t"}, m1aBlanks...) {
-			near := "2030-01-02T03:05:00Z" + b + "x -- a" // five minutes on: the range's last second
-			next := "2030-01-02T05:00:00Z" + b + "x -- b"
-			wantNear := "LATE-OPERATOR-RECORD 2030-01-02T03:00:00Z"
-			if b == "\t" {
-				wantNear += " " + near
-			}
-			for _, c := range []struct{ label, text, want string }{
-				{"near", m1aRequest(near, "one"), wantNear},
-				{"next", m1aRequest("2030-01-02T03:00:00Z -- a", "one", tag) + m1aRequest(next, "two"),
-					"LATE-OPERATOR-RECORD 2030-01-02T05:00:00Z" + b + "x " + next},
-				{"plain", m1aRequest("2030-01-02T03:05:00Z -- a", "one"), "LATE-OPERATOR-RECORD 2030-01-02T03:00:00Z 2030-01-02T03:05:00Z -- a"},
-			} {
-				transcriptWrite(t, HistoryRequestsPath(w), c.text)
-				got := decAdvise(decHists{Requests: DecHistParse([]byte(c.text), nil, false).Entries}, "2030-01-02T03:00:00Z")
-				said := m1aBash(t, w, env, `. "$1"; TD_ROOT="$2"; P_LATE=2030-01-02T03:00:00Z; TD_NOTE=""; td_advise; printf %s "$TD_NOTE"`, old, w.Root)
-				if got != c.want || said != got+"\n" {
-					t.Errorf("%s %q: %q, the program %q, want %q", c.label, b, got, said, c.want)
-				}
+	for _, b := range append([]string{"\t"}, m1aBlanks...) {
+		near := "2030-01-02T03:05:00Z" + b + "x -- a" // five minutes on: the range's last second
+		next := "2030-01-02T05:00:00Z" + b + "x -- b"
+		wantNear := "LATE-OPERATOR-RECORD 2030-01-02T03:00:00Z"
+		if b == "\t" {
+			wantNear += " " + near
+		}
+		for _, c := range []struct{ label, text, want string }{
+			{"near", m1aRequest(near, "one"), wantNear},
+			{"next", m1aRequest("2030-01-02T03:00:00Z -- a", "one", tag) + m1aRequest(next, "two"),
+				"LATE-OPERATOR-RECORD 2030-01-02T05:00:00Z" + b + "x " + next},
+			{"plain", m1aRequest("2030-01-02T03:05:00Z -- a", "one"), "LATE-OPERATOR-RECORD 2030-01-02T03:00:00Z 2030-01-02T03:05:00Z -- a"},
+		} {
+			got := decAdvise(decHists{Requests: DecHistParse([]byte(c.text), nil, false).Entries}, "2030-01-02T03:00:00Z")
+			if got != c.want {
+				t.Errorf("%s %q: %q, want %q", c.label, b, got, c.want)
 			}
 		}
-	})
+	}
 }
 
 // The line that shows a reply made after the act opens with the heading's text up to its first space.
 func TestM1aDecLateLines(t *testing.T) {
-	old := m1aScript(t, "timed-decision")
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
-		for _, b := range append([]string{"\t", " "}, m1aBlanks...) {
-			head := "2030-01-02T03:02:00Z" + b + "x -- a"
-			first, _, _ := strings.Cut(head, " ")
-			for _, stands := range []bool{true, false} {
-				x := newDec(t)
-				extra, irr := []string{"**Proceeded:** 2030-01-02T03:01:00Z"}, "0"
-				if stands {
-					extra, irr = []string{"**Irreversible act:** deploy", "**Act performer:** lead", "**Act check:** c"}, "1"
-				}
-				x.seed(extra)
-				x.put(HistoryRequestsPath(x.w), m1aRequest(head, "too late?", "- Pending decision: DP-7-1"))
-				r, out := x.verify(decHold...)
-				got, want := r.Values["late"], "LATE-OPERATOR-RECORD "+first+" "+head+"\nBODY too late?"
-				if !stands {
-					got, _, _ = strings.Cut(r.Values["line"], " the operator answered")
-					want = "TIMED-LATE-ANSWER " + first
-				}
-				if got != want {
-					t.Errorf("%q, the act stands %v: %q, want %q\n%s", b, stands, got, want, out)
-				}
-				said := m1aBash(t, x.w, env, `. "$1"; TD_ROOT="$2"; TD_DP=DP-7-1; TD_NOTE=""; TD_BIND=""; E_LA=""; E_IRR="$3"; td_late 2030-01-02T03:01:00Z || :; printf %s "$TD_NOTE"`, old, x.w.Root, irr)
-				if !strings.HasPrefix(said, want) {
-					t.Errorf("%q, the act stands %v: the program %q, want %q", b, stands, said, want)
-				}
+	for _, b := range append([]string{"\t", " "}, m1aBlanks...) {
+		head := "2030-01-02T03:02:00Z" + b + "x -- a"
+		first, _, _ := strings.Cut(head, " ")
+		for _, stands := range []bool{true, false} {
+			x := newDec(t)
+			extra := []string{"**Proceeded:** 2030-01-02T03:01:00Z"}
+			if stands {
+				extra = []string{"**Irreversible act:** deploy", "**Act performer:** lead", "**Act check:** c"}
+			}
+			x.seed(extra)
+			x.put(HistoryRequestsPath(x.w), m1aRequest(head, "too late?", "- Pending decision: DP-7-1"))
+			r, out := x.verify(decHold...)
+			got, want := r.Values["late"], "LATE-OPERATOR-RECORD "+first+" "+head+"\nBODY too late?"
+			if !stands {
+				got, _, _ = strings.Cut(r.Values["line"], " the operator answered")
+				want = "TIMED-LATE-ANSWER " + first
+			}
+			if got != want {
+				t.Errorf("%q, the act stands %v: %q, want %q\n%s", b, stands, got, want, out)
 			}
 		}
-	})
+	}
 }
 
 // The exit status shown for an act that failed is what follows the last space of its result line.
 func TestM1aDecArmFailedAct(t *testing.T) {
-	old := m1aScript(t, "timed-decision")
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
-		for _, b := range append([]string{"\t", " "}, m1aBlanks...) {
-			result := "2030-01-02T03:01:05Z rc=2" + b + "x"
-			want := "(" + result[strings.LastIndex(result, " ")+1:] + ")"
-			x := newDec(t)
-			x.seed([]string{"**Irreversible act:** deploy", "**Act performer:** lead", "**Act check:** 2030-01-02T03:01:00Z MATCH", "**Act result:** " + result})
-			_, out, _ := x.run(DecArmVerb, "--dir", x.dir)
-			said := m1aBash(t, x.w, append([]string{"AI_DLC_PROJECT_ROOT=" + x.w.Root}, env...), `. "$1"; td_now() { TD_E=1900000000; TD_NOW=2030-03-17T17:46:40Z; }; TD_ROOT="$2"; TD_PEND="$3"; TD_SPRINT=""; td_records; td_arm "" 0`, old, x.w.Root, x.pending)
-			for who, text := range map[string]string{"the Go": out, "the program": said} {
-				if !strings.Contains(text, "ACT-FAILED: DP-7-1 was checked, ran and failed "+want+": ") {
-					t.Errorf("%q: %s does not show %q: %q", b, who, want, text)
-				}
-			}
+	for _, b := range append([]string{"\t", " "}, m1aBlanks...) {
+		result := "2030-01-02T03:01:05Z rc=2" + b + "x"
+		want := "(" + result[strings.LastIndex(result, " ")+1:] + ")"
+		x := newDec(t)
+		x.seed([]string{"**Irreversible act:** deploy", "**Act performer:** lead", "**Act check:** 2030-01-02T03:01:00Z MATCH", "**Act result:** " + result})
+		_, out, _ := x.run(DecArmVerb, "--dir", x.dir)
+		if !strings.Contains(out, "ACT-FAILED: DP-7-1 was checked, ran and failed "+want+": ") {
+			t.Errorf("%q: %q is not shown: %q", b, want, out)
 		}
-	})
+	}
 }
 
-// The two records a decision can release outside its entries are counted as the program counts them, any white
-// space of the C locale standing where a space does.
+// The two records a decision can release outside its entries are counted with any white space of the C
+// locale standing where a space does.
 func TestM1aDecRecordsCounted(t *testing.T) {
-	old := m1aScript(t, "timed-decision")
-	m1aLocales(t, func(t *testing.T, _ bool, env []string) {
-		for _, b := range append([]string{" ", "\t"}, m1aBlanks...) {
-			for _, c := range []struct{ auth, cite string }{
-				{b + "timed_decision: DP-7-1", "scope_confirmed_cite: DP-7-1"},
-				{"timed_decision:" + b + "DP-7-1", "scope_confirmed_cite: DP-7-1"},
-				{"timed_decision: DP-7-1", "scope_confirmed_cite" + b + ": DP-7-1"},
-				{"timed_decision: DP-7-1", "scope_confirmed_cite:" + b + "DP-7-1"},
-			} {
-				x := newDec(t)
-				x.seed([]string{"**Proceeded:** 2030-01-02T03:01:00Z"})
-				x.put(filepath.Join(OutputPath(x.w, decAuthDir), "g1"+decAuthSuffix), "nonce: n\n"+c.auth+"\n")
-				x.put(SnapshotPath(x.w), "# Snapshot\n\n"+c.cite+"\n")
-				r, _ := x.verify(decHold...)
-				want := m1aC(b)
-				said := m1aBash(t, x.w, env, `. "$1"; TD_ROOT="$2"; TD_RECS=""; if td_one_record DP-7-1 > /dev/null; then echo false; else echo true; fi`, old, x.w.Root)
-				if got := r.Values["token"] == "TIMED-REUSED"; got != want || said != fmt.Sprintln(want) {
-					t.Errorf("%q %q: named by two records %v, the program %s, want %v", c.auth, c.cite, got, said, want)
-				}
+	for _, b := range append([]string{" ", "\t"}, m1aBlanks...) {
+		for _, c := range []struct{ auth, cite string }{
+			{b + "timed_decision: DP-7-1", "scope_confirmed_cite: DP-7-1"},
+			{"timed_decision:" + b + "DP-7-1", "scope_confirmed_cite: DP-7-1"},
+			{"timed_decision: DP-7-1", "scope_confirmed_cite" + b + ": DP-7-1"},
+			{"timed_decision: DP-7-1", "scope_confirmed_cite:" + b + "DP-7-1"},
+		} {
+			x := newDec(t)
+			x.seed([]string{"**Proceeded:** 2030-01-02T03:01:00Z"})
+			x.put(filepath.Join(OutputPath(x.w, decAuthDir), "g1"+decAuthSuffix), "nonce: n\n"+c.auth+"\n")
+			x.put(SnapshotPath(x.w), "# Snapshot\n\n"+c.cite+"\n")
+			r, _ := x.verify(decHold...)
+			want := m1aC(b)
+			if got := r.Values["token"] == "TIMED-REUSED"; got != want {
+				t.Errorf("%q %q: named by two records %v, want %v", c.auth, c.cite, got, want)
 			}
 		}
-	})
+	}
 }
 
 // The attestation reader against the program's kept answers: a result column, a word that voids and a word of
@@ -430,7 +325,7 @@ func TestM1aGatesliceBlanks(t *testing.T) {
 // pause-routing declaration the library was given.
 func TestM1aHandoffLetters(t *testing.T) {
 	kept := basetest.Kept(t, 14)
-	real, err := os.ReadFile(m1aOld(t, "core/schemas/pause-routing.json", ".claude/schemas/pause-routing.json"))
+	real, err := os.ReadFile("../../../../schemas/pause-routing.json")
 	if err != nil {
 		t.Fatal(err)
 	}

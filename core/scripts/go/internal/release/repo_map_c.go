@@ -18,7 +18,7 @@ const (
 // repoMapRulesC is the rules on the layer contract, the closed sets and the banned phrases.
 func repoMapRulesC() []repoMapRule {
 	return []repoMapRule{
-		{IDs: []string{"I36", "I38", "I61", "I62"}, Judge: repoClauses},
+		{IDs: []string{"I38", "I61", "I62"}, Judge: repoClauses},
 		{IDs: []string{"I67", "I70", "I73", "I78"}, Judge: repoContractKeys},
 		{IDs: []string{"I45"}, Judge: repoBand},
 		{IDs: []string{"I51", "I16"}, Judge: repoAnchorsAgree},
@@ -73,10 +73,8 @@ func repoClauses(t *repoTree) ([]base.Finding, error) {
 		return nil
 	}
 	for _, c := range clauses {
-		for _, p := range []string{c.Enforcer, c.ProseHome} {
-			if err := read(p); err != nil {
-				return nil, err
-			}
+		if err := read(c.ProseHome); err != nil {
+			return nil, err
 		}
 	}
 	pointers, err := repoPointers(text)
@@ -88,15 +86,7 @@ func repoClauses(t *repoTree) ([]base.Finding, error) {
 			return nil, err
 		}
 	}
-	out := repoEnforcers(clauses, files, func(old string) bool {
-		for _, r := range base.Replaced(old) {
-			if r.Verb != "" {
-				return true
-			}
-		}
-		return false
-	})
-	return append(out, repoHomes(clauses, pointers, files)...), nil
+	return repoHomes(clauses, pointers, files), nil
 }
 
 // repoContractKeys holds the contract's own values to the example an author copies and the files install seeds.

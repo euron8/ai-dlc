@@ -1,23 +1,11 @@
 # Shipped-fixture manifest — SHARED, read-only data
 
-The `core/fixtures/<name>/**` entries of the core-manifest list, one per fixture a consumer
-receives (every `core/fixtures/*/` without a `.dist-only` marker). It is the second half of the
-`core_manifest:` list in `reconcile/setup-sites.md`: a reader that wants the whole core file set
-reads that block and this one, in that order, and gets exactly the set `core-manifest.md` lists.
+The tests that releases before 0.1475.0 installed under `tests/fixtures/` of a project, one entry each. No release
+ships one any more. A project may still hold them, and this list is what says which of its directories there are
+upstream's and which are its own. It is the second half of the `core_manifest:` list in
+`reconcile/setup-sites.md`: a reader that wants the whole core file set reads that block and this one, in that order.
 
-**Why it is its own file, and why it sits OUTSIDE `reconcile/`.** This list gains a line for
-every new shipping fixture. While it lived in `setup-sites.md`, that one-line append changed a
-file inside `reconcile/`, and every fixture that declares the whole reconcile directory re-ran on
-the consumer push carrying it, for a change no engine code treats differently. Here, inside the
-skill but beside `reconcile/` rather than in it, the append dirties no reconcile-engine input.
-It is still `ai-dlc-update`'s own file, so the skill's HARD CONSTRAINT (it reads only its own
-files) holds.
-
-**Readers.** `reconcile/preclassify.sh --untangle` (the manifest enumeration), and the
-`setup-sites.md` fallback of `ai-dlc-core-guard.sh` and `core-paths.sh`. `apply.sh`'s
-`manifest_dests` keeps only `scripts/ai-dlc/` destinations and does not need it.
-`validate-enforcement-map.sh` I5 binds `setup-sites.md`'s block plus this one to
-`core-manifest.md`, and holds the partition: fixture entries here, and nowhere else.
+**Readers.** `ai-dlc paths core` and every program that asks for the core list, `ai-dlc check stub-audit` and the write guard of `core/hooks/ai-dlc-hook.sh`.
 
 ```yaml
 core_manifest:

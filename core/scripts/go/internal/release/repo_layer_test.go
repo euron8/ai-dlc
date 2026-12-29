@@ -39,22 +39,6 @@ func TestRepoNames(t *testing.T) {
 	}
 }
 
-func TestRepoEnforcers(t *testing.T) {
-	c := func(enf, code string) []checks.LayerClause {
-		return []checks.LayerClause{{ID: "LC-1", Enforcer: enf, Code: code}}
-	}
-	files := map[string]*string{"here": text("say E1"), "gone": nil, "old": nil}
-	replaced := func(o string) bool { return o == "old" }
-	for _, x := range []struct {
-		in   []checks.LayerClause
-		want int
-	}{{c("here", "E1"), 0}, {c("here", "E2"), 1}, {c("gone", "E1"), 1}, {c("old", "E1"), 0}} {
-		if got := repoEnforcers(x.in, files, replaced); len(got) != x.want {
-			t.Errorf("%v: %v", x.in, got)
-		}
-	}
-}
-
 func TestRepoPointers(t *testing.T) {
 	in := "other:\n  - path: a\n    role: pointer\nabsorbed_from:\n  - path: b\n    role: home\n  # note\n  - path: c # x\n    role: pointer # why\n\nclauses:\n  - path: d\n    role: pointer\n"
 	for _, text := range []string{in, strings.ReplaceAll(in, "\n", "\r\n")} {
@@ -255,7 +239,7 @@ func TestRepoLayerRules(t *testing.T) {
 		return "", nil
 	}
 	w, _ := basetest.World(t)
-	for _, id := range []string{"I36", "I67", "I45", "I51"} {
+	for _, id := range []string{"I38", "I67", "I45", "I51"} {
 		if f, err := judge(w, id); err == nil {
 			t.Errorf("%s on an empty tree: %q", id, f)
 		}
@@ -283,13 +267,13 @@ func TestRepoLayerRules(t *testing.T) {
 	put(t, w, repoSkillFile, "### Rule 1 -- a\n")
 	put(t, w, repoStepsDir+"/retro"+repoMD, "`chore(s<N>): backfill`\n")
 	put(t, w, repoContract, "bad\n")
-	for _, id := range []string{"I36", "I67"} {
+	for _, id := range []string{"I38", "I67"} {
 		if f, err := judge(w, id); err == nil {
 			t.Errorf("%s on a contract that cannot be read: %q", id, f)
 		}
 	}
 	put(t, w, repoContract, "x\n")
-	for id, want := range map[string]string{"I36": "", "I67": "I67 " + repoContract + " / I70 " + repoContract + " / I73 " + repoContract,
+	for id, want := range map[string]string{"I38": "", "I67": "I67 " + repoContract + " / I70 " + repoContract + " / I73 " + repoContract,
 		"I45": "I45 " + repoGateFile + ":2", "I51": "I16 " + repoAnchors} {
 		if f, err := judge(w, id); f != want || err != nil {
 			t.Errorf("%s: %q %v", id, f, err)
@@ -299,20 +283,8 @@ func TestRepoLayerRules(t *testing.T) {
 	if f, err := judge(w, "I45"); err == nil || f == "" {
 		t.Errorf("a skill with no rule: %q %v", f, err)
 	}
-	clauses[0].Enforcer = "scripts/validate-enforcement-map" + ".sh"
-	if f, err := judge(w, "I36"); f != "" || err != nil {
-		t.Errorf("an enforcer a verb replaced: %q %v", f, err)
-	}
-	const noted = "scripts/a-test-row-with-no-verb"
-	if len(base.Replaced(noted)) == 0 { // a second run in one process has the row already
-		base.AddReplaced(base.Replacement{Old: noted, Note: "not built"})
-	}
-	clauses[0].Enforcer = noted
-	if f, err := judge(w, "I36"); f == "" || err != nil {
-		t.Errorf("an enforcer that is gone and has no verb: %q %v", f, err)
-	}
 	clauses = nil
-	if _, err := judge(w, "I36"); err == nil {
+	if _, err := judge(w, "I38"); err == nil {
 		t.Error("a contract with no clause passed")
 	}
 }
