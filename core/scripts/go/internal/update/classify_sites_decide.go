@@ -195,6 +195,48 @@ func classifySiteDrifts(places []classifySitePlace, theirs []string, blocks []Cl
 	return rows
 }
 
+// classifySiteFilled says whether a copy is the release's text with its values filled in, by the changed places of the two, theirs
+// first: each lies in a block that setup fills in, or is the release's lines with their tokens filled. At a one-line site the value
+// is all that the site's pattern takes, and it may have several lines, but none that the release took out of the base's text, blank ones aside.
+func classifySiteFilled(core string, from, theirs []byte, blocks []ClassifyBlock) bool {
+	places, lost := classifySitePlaces(core, theirs)
+	var ranges [][2]int
+	for _, p := range places {
+		if !p.line() {
+			ranges = append(ranges, [2]int{p.first, p.last})
+		}
+	}
+	was, is := map[string]int{}, map[string]int{}
+	for _, l := range classifySiteText(from) {
+		was[l]++
+	}
+	for _, l := range classifySiteText(theirs) {
+		is[l]++
+	}
+	return len(lost) == 0 && !slices.ContainsFunc(blocks, func(b ClassifyBlock) bool {
+		if classifySitedBlock(b, ranges) {
+			return false
+		}
+		b.A = slices.Clone(b.A)
+		for _, p := range places {
+			n := p.first - b.AFirst
+			if !p.line() || n < 0 || n >= len(b.A) {
+				continue
+			}
+			v := regexp.MustCompile(strings.ReplaceAll(p.site.match, `\s`, `[\t-\r ]`)).FindStringSubmatchIndex(b.A[n])
+			b.A[n] = b.A[n][:v[2]] + "{value}" + b.A[n][v[3]:]
+			if more := len(b.B) - len(b.A); more > 0 {
+				value := b.B[n : n+more+1]
+				if slices.ContainsFunc(value, func(l string) bool { return l != "" && was[l] > is[l] }) {
+					return true
+				}
+				b.B = slices.Concat(b.B[:n], []string{strings.Join(value, "\n")}, b.B[n+more+1:])
+			}
+		}
+		return !classifyTokenStrict([]ClassifyBlock{b})
+	})
+}
+
 // classifySiteShort is the first hundred characters of a line.
 func classifySiteShort(s string) string {
 	n := 0

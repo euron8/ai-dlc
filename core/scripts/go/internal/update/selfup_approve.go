@@ -56,6 +56,9 @@ func (p *selfupPush) approved(plan selfupPlan, touched []string) (refusal string
 		}
 		required = append(required, place)
 	}
+	for _, t := range plan.Texts {
+		required = append(required, t.Place)
+	}
 	goPlace, err := selfupPlace(incomingGo)
 	if err != nil {
 		return "", err
@@ -80,6 +83,8 @@ func (p *selfupPush) approved(plan selfupPlan, touched []string) (refusal string
 			if place, err = selfupPlace(in.Core); err != nil {
 				return "", err
 			}
+		} else if strings.HasPrefix(in.Path, applyAgentsAt) {
+			place = in.Path
 		}
 		if place != in.Path {
 			return "", fmt.Errorf("%s is damaged: it names %s as the place of %s", p.note.Record, base.ShownName(in.Path), base.ShownName(in.Core))
@@ -87,6 +92,9 @@ func (p *selfupPush) approved(plan selfupPlan, touched []string) (refusal string
 		f, err := p.fact(in, skill)
 		if err != nil {
 			return "", err
+		}
+		if made, ok := p.texts[in.Path]; ok && made == [2]string{in.Digest, f.Now} {
+			continue // the recorded text, with its examples rendered by the commit gone on with
 		}
 		tag, why := selfupInputJudge(in, f)
 		if tag == selfupInputMoved && f.Now != "" && f.Now == f.Theirs {

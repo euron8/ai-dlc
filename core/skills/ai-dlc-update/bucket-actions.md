@@ -69,3 +69,5 @@ Read on demand from `SKILL.md` step 7, for the rows the apply hands back: read i
    - A `semantic-merge` file you decide to keep as it is (common for `BOTH-ADDED`) → delete that file's own `classify:`
      line in `.claude/.ai-dlc-applying` AND lower the number on the `classify-hashes:` line by one, then run the finish
      again. Never remove the marker itself.
+     A file with values filled in at setup has a `filled:` line under `filled-hashes:` in place of that one.
+     Where the finish says `finish-filled-unrecorded`, the marker has neither line: do what its row says, and do not run the apply again for that row.

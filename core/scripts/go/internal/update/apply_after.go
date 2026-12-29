@@ -3,6 +3,7 @@ package update
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -65,7 +66,7 @@ func applyAfterWrite(w base.World, args []string) base.Result {
 // applyAfterOwes says whether a merge handed back for the file is still to be done: the marker names the file, and
 // it is byte for byte, and in its mode, what the pull found. One whose bytes were not read then, or cannot be read now, owes it.
 func applyAfterOwes(w base.World, p Proj, m applyMarker, path string) (bool, error) {
-	for _, f := range m.Classify.Files {
+	for _, f := range slices.Concat(m.Classify.Files, m.Filled.Files) {
 		_, there, err := p.Stat(f.Path)
 		if err != nil {
 			return false, err

@@ -63,21 +63,44 @@ func watchSignals(w World, program string) []os.Signal {
 	if len(sigs) == 0 {
 		return nil
 	}
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, sigs...)
-	go func() {
-		for s := range ch {
-			if s == syscall.SIGINT && w.exits.keepINT() {
-				continue // the command that runs decides (runShared)
-			}
-			n := 0
-			if sn, ok := s.(syscall.Signal); ok {
-				n = int(sn)
-			}
-			os.Exit(EndOnSignal(w, program, n))
+	// One that finds no room is lost. An INT may not end the process, so it never takes the room of those that do: of these the
+	// first is enough, and so is one INT that waits.
+	ints, ends := make(chan os.Signal, 1), make(chan os.Signal, 1)
+	for _, s := range sigs {
+		if s == syscall.SIGINT {
+			signal.Notify(ints, s)
+		} else {
+			signal.Notify(ends, s)
 		}
+	}
+	go func() {
+		n := 0
+		if sn, ok := endingSignal(ends, ints, w.exits.keepINT).(syscall.Signal); ok {
+			n = int(sn)
+		}
+		os.Exit(EndOnSignal(w, program, n))
 	}()
 	return sigs
+}
+
+// endingSignal waits for the signal that ends the process: one of ends, or an INT that no command holds (runShared). One of ends goes
+// before an INT that waits beside it, which may be one that was held.
+func endingSignal(ends, ints <-chan os.Signal, held func() bool) os.Signal {
+	for {
+		select {
+		case s := <-ends:
+			return s
+		default:
+		}
+		select {
+		case s := <-ends:
+			return s
+		case s := <-ints:
+			if !held() {
+				return s
+			}
+		}
+	}
 }
 
 // EndOnSignal is what a signal does, without the process's end: it stops the commands the verb runs, runs
@@ -1734,7 +1757,10 @@ func runShared(c Cmd, cmd *exec.Cmd, cwd string, e *Exits, out, errb *bytes.Buff
 				time.Sleep(time.Millisecond)
 			}
 		}
-		late := e.freeINT(kept) // from here on an INT ends this process, whatever still holds the command's output
+		if died != 0 {
+			e.endAs(int(died)) // before an INT can end this process: one the group got first may reach it only now
+		}
+		late := e.freeINT(kept) // from here on an INT ends this process, if nothing has yet, whatever still holds the command's output
 		if heard = died; died == 0 && (late || ofINT && (told || kept > ints)) {
 			heard = syscall.SIGINT
 			e.endAs(int(heard)) // now: a child it left may hold its output for long yet

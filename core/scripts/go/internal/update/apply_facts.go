@@ -89,6 +89,9 @@ func (a *applyPull) facts(now map[string]DistFile) (applyFacts, error) {
 	}
 	read := func(c ClassifyFile) (applyFile, error) {
 		x := applyFile{Core: c.Core, Project: c.Project, Bucket: c.Bucket, Base: applyReleaseSide(was, c.Core), Theirs: applyReleaseSide(now, c.Core)}
+		if c.Rendered != "" {
+			x.Base.Blob = c.Rendered
+		}
 		if c.Project == "" {
 			return x, nil
 		}

@@ -76,6 +76,21 @@ func groupChild(dir string) {
 			})
 			return Result{}
 		}
+		if os.Getenv("AI_DLC_GROUP_HOW") == "held up" {
+			go func() { // what takes the signals waits for this lock with the first INT; the others have to be kept meanwhile
+				for _, err := os.Stat(at("ready")); err != nil; _, err = os.Stat(at("ready")) {
+					time.Sleep(time.Millisecond)
+				}
+				w.exits.mu.Lock()
+				defer w.exits.mu.Unlock()
+				for range 40 {
+					syscall.Kill(os.Getpid(), syscall.SIGINT)
+					time.Sleep(10 * time.Millisecond) // two that wait at once count as one
+				}
+				syscall.Kill(os.Getpid(), syscall.SIGTERM)
+				time.Sleep(10 * time.Millisecond)
+			}()
+		}
 		if c.Outlast {
 			go func() { // tells the command that this program has taken a signal and is ending
 				for !w.exits.stopped() {
@@ -98,6 +113,48 @@ func groupChild(dir string) {
 		return Result{}
 	}})
 	os.Exit(runProcess("zzgroup", []string{"zzgroup", "run"}, RunProgram))
+}
+
+// A signal that ends the process goes before an INT that waits beside it, and an INT that a command holds ends nothing. Which of two
+// that wait is taken must not be chance, so each is asked often.
+func TestEndingSignal(t *testing.T) {
+	for _, row := range []struct {
+		name string
+		end  os.Signal // nil: none waits
+		held bool      // the first INT; none after it is
+		then os.Signal // comes once that one was held
+		want os.Signal
+	}{
+		{"TERM, and an INT", syscall.SIGTERM, false, nil, syscall.SIGTERM},
+		{"HUP, and an INT", syscall.SIGHUP, false, nil, syscall.SIGHUP},
+		{"QUIT, and an INT", syscall.SIGQUIT, false, nil, syscall.SIGQUIT},
+		{"an INT", nil, false, nil, syscall.SIGINT},
+		{"an INT that is held, then TERM", nil, true, syscall.SIGTERM, syscall.SIGTERM},
+		{"an INT that is held, then another", nil, true, syscall.SIGINT, syscall.SIGINT},
+	} {
+		for range 100 {
+			ends, ints, held := make(chan os.Signal, 1), make(chan os.Signal, 1), row.held
+			ints <- syscall.SIGINT
+			if row.end != nil {
+				ends <- row.end
+			}
+			got := endingSignal(ends, ints, func() bool {
+				if !held {
+					return false
+				}
+				held = false
+				if row.then == syscall.SIGINT {
+					ints <- row.then
+				} else {
+					ends <- row.then
+				}
+				return true
+			})
+			if got != row.want {
+				t.Fatalf("%s: %v, want %v", row.name, got, row.want)
+			}
+		}
+	}
 }
 
 // A command that signals its own group ends the program where Cmd.Group says so, as it ends a shell script, and is heard

@@ -19,6 +19,37 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1501.0] - 2026-12-29
+
+### An update that changes a taught example updates its own programs first again (BL-1556)
+
+- `/ai-dlc-update` first brings its own programs up to date, in a small pull request of its own, and then handles the rest. When a release changed an example that the agents' texts quote from a schema, your project's pre-push hook refused that first step on "taught schema == read schema". The update then ran on the old programs, and their fixes reached you one update late.
+- The first step now renders those examples again in your own copies of the texts, and in the agent definitions under `.claude/agents/` that hold a copy of a role's text. It changes only the marked generated examples. Every other line of those files, yours or the release's, still waits for the update you approve.
+- The rest of the update does not take a text rendered this way for an edit of yours. A text in which anything else differs is still reported as edited.
+- The first step still falls back to the old way when you edited one of the two schemas, when git does not keep an agent definition that needs the new example, when an example's markers are damaged, when one of your own texts under `.claude/skills` or `.claude/team-roles` shows the old example, when the release drops a text that shows one, when such a text has Windows line ends, or when your installed programs cannot read the new schema or render it otherwise than the new ones.
+- The update that brings this release is still run by the programs you have now, so the change helps from the update after it.
+
+### An update no longer counts as done while a file you filled in at setup still has the old text (BL-1554)
+
+- Four files hold values that setup filled in: the role files `dev.md` and `qa.md`, and the steps `deploy-validate.md` and `implementation.md`. When an update could not merge one of them by itself, it left that to the session. If the session did not do it, `pull finish` still marked the update as done, and the project kept the old text under the new version number.
+- `pull finish` now refuses and names the file (`finish-filled-unmerged`). Its row says how to merge it, and how to keep it as it is if that is what you want.
+- It refuses too after an apply that an older version's updater made (`finish-filled-unrecorded`). A file merged to the release's text, with your values in it, is no longer named. To keep one as it is, add the line that its row gives to the update's marker file.
+- It does not refuse where the release changed only the text that your values replace: there is nothing to merge.
+
+### What an update did with an override of yours stays in its list of decisions (BL-1553, PARTIAL)
+
+- When the release and one of your overrides changed the same rule, the update merges the two and writes that down in `_bmad-output/ai-dlc-update/pull-decisions.tsv` and in the pull request. In two cases that row was missing; the merged text itself was right, and is in the pull request's changes.
+  - The override was merged without a conflict before the update's first `pull apply`, for example after a dry run: that apply dropped the row.
+  - A conflict that was settled, after which the update went on to a newer release before it was finished: the list did not say which side was taken.
+- An override that is merged again in the next update is listed for that update only; the rows of the one before it are gone from the list.
+- When the updates without waiting (0.1498.0) begin for you: with the update that brings them, if its first step can replace the update's own programs; it then restarts by itself and goes by the new rules. Where that step is put off (`GATE DEFER` or `GATE UNDECIDED`), or its push is refused by your project's own checks, that whole update still goes by the rules you had: it can ask and wait, for its merge too. The update after it is then the first without waiting.
+
+### A command that is ended right after an interrupt gives the right exit code (BL-1558)
+
+- Some `ai-dlc` commands run another command for you, such as a test suite or your project's pre-push hook. When that command's output does not go straight to the terminal, an interrupt followed at once by a TERM could end `ai-dlc` with exit code 130, which means "interrupted". The right code is 143, "ended by TERM". It ended in both cases, and cleaned up as it should; only the code was wrong.
+- When several interrupts came just before a TERM, the TERM could be lost, and `ai-dlc` and its command ran on. Interrupts can no longer push out a signal that ends `ai-dlc`.
+- When a signal such as ABRT or USR1 is sent to `ai-dlc` and your pre-push hook together, while `/ai-dlc-update` updates itself, `ai-dlc` now ends as soon as the hook has ended. It no longer waits for the output of a child the hook left behind, and the last lines the hook printed may not be shown.
+
 ## [0.1500.0] - 2026-12-29
 
 ### The layer contract names two more findings of the gate-manifest check (BL-1555)

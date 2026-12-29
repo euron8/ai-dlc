@@ -32,6 +32,10 @@ func pullMergeStep(w base.World, args []string, artifacts pullArtifacts) base.Re
 	if err := pullArm(r, pair, "merge", artifacts); err != nil {
 		return pullRefuse(w, "merge records", 2, err)
 	}
+	open, _, err := pullOverridesOpen(r.Proj)
+	if err != nil {
+		return pullRefuse(w, "merge records", 2, err)
+	}
 	m, err := ApplyReadoptMerge(w, ApplyRequest{Dist: pair.release(w), Base: pair.from, Theirs: pair.theirs}, rel)
 	for _, row := range m.Rows {
 		line, lineErr := ApplyRowLine(row)
@@ -45,6 +49,11 @@ func pullMergeStep(w base.World, args []string, artifacts pullArtifacts) base.Re
 			err = fmt.Errorf("%w. %s was changed before this", err, base.ShownName(rel))
 		}
 		return pullRefuse(w, "readopt-override", 2, err)
+	}
+	if _, on := open[rel]; !on && (m.Outcome == ApplyMerged || m.Outcome == ApplyConflict) {
+		if err := pullMergedBefore(r.Proj, rel, m.Digest); err != nil {
+			return pullRefuse(w, "decisions-write", 2, fmt.Errorf("the override was merged, and the rows of an earlier merge were not dropped: %w", err))
+		}
 	}
 	switch m.Outcome {
 	case ApplyMerged:
@@ -63,4 +72,18 @@ func pullMergeStep(w base.World, args []string, artifacts pullArtifacts) base.Re
 		return pullRefuse(w, "readopt-override", 1, errors.New("the override cannot be merged as it stands; the row above says what to do. Nothing was written."))
 	}
 	return pullRefuse(w, "readopt-override", 2, fmt.Errorf("the merge answered %q", m.Outcome))
+}
+
+// pullMergedBefore drops the rows about an override that had no open change when this merge began: they are of a merge that was
+// committed, or taken back. digest is this merge's own conflict, "" for none.
+func pullMergedBefore(p Proj, rel, digest string) error {
+	if err := pullLedgerKeep(p, func(row KeyLedgerRow) (bool, error) {
+		return row.Family != keyConflictHunk || row.Path != rel || row.Digest == digest, nil
+	}); err != nil {
+		return err
+	}
+	return pullDecisionsKeep(p, true, func(d ApplyDecision) bool {
+		made := d.Kind == "override-drift" && d.Decider == "script" || d.Kind == keyConflictHunk
+		return !made || applyUnshown(d.Path) != rel
+	})
 }

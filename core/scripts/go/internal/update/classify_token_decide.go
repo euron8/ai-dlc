@@ -21,7 +21,7 @@ func classifyTokenExempt(blocks []ClassifyBlock) bool {
 }
 
 // classifyTokenStrict is the stricter reading: each core line stands for the one line in its place, equal but for
-// its tokens, which are filled. It decides no row; what it does not explain is named in one (classifyUnexplained).
+// its tokens, which are filled. Of the drift rows it decides none: what it does not explain is named in one (classifyUnexplained).
 func classifyTokenStrict(blocks []ClassifyBlock) bool {
 	return len(blocks) > 0 && !slices.ContainsFunc(blocks, func(b ClassifyBlock) bool {
 		return !slices.ContainsFunc(b.A, classifyToken.MatchString) || !classifyTokenFills(b.A, b.B)

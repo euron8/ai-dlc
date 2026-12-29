@@ -1,6 +1,7 @@
 package update
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"slices"
@@ -279,7 +280,7 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 		for _, s := range []struct {
 			word string
 			set  applyMarkerSet
-		}{{applyMarkerClassify, marker.Classify}, {applyMarkerTemplate, marker.Template}} {
+		}{{applyMarkerClassify, marker.Classify}, {applyMarkerTemplate, marker.Template}, {applyMarkerFilled, marker.Filled}} {
 			now := map[string]applyNow{}
 			for _, f := range s.set.Files {
 				now[f.Path] = applyNowOf(a.refs.Proj, f.Path)
@@ -287,7 +288,18 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 			s.set.Files = slices.DeleteFunc(slices.Clone(s.set.Files), func(f applyMarkerFile) bool { // it is to go, and a row says so
 				return slices.ContainsFunc(stand, func(d ApplyDropped) bool { return d.Path == f.Path })
 			})
-			say(applyMergesLeft(s.word, s.set, now, refs)...)
+			if s.word != applyMarkerFilled {
+				say(applyMergesLeft(s.word, s.set, now, refs)...)
+				continue
+			}
+			left, err := a.filledLeft(s.set, now, changed, refs)
+			if err != nil {
+				return err
+			}
+			a.rep.Rows = slices.DeleteFunc(a.rep.Rows, func(r ApplyRow) bool { // what finishFiles could not tell, the marker tells
+				return r.Code == applyUnverified && slices.ContainsFunc(left, func(l ApplyRow) bool { return l.Subject == r.Subject })
+			})
+			say(left...)
 		}
 		if slices.ContainsFunc(marker.Template.Files, func(f applyMarkerFile) bool { return f.Path == settingsPath }) {
 			owed, err := applySettingsOwed(a.refs)
@@ -326,6 +338,71 @@ func (a *applyPull) finishRows(stamp Stamp, marker applyMarker, flying bool, fil
 	return nil
 }
 
+// filledLeft is a row for each merge of a file with filled values that nobody made. An untouched one can be merged as it is:
+// where the release changed only what the values write over, the merge gives the old text.
+func (a *applyPull) filledLeft(set applyMarkerSet, now map[string]applyNow, changed []applyFile, refs applyForms) ([]ApplyRow, error) {
+	if set.State == applyMarkerUnrecorded {
+		var owed []string
+		for _, f := range changed {
+			if applyActOf(f.Core, f.Bucket) != applyActMerge || applySitedAt(f.Project) == "" || f.Theirs.Blob == "" || applyNowOf(a.refs.Proj, f.Project).Gone {
+				continue
+			}
+			if settled, err := a.siteSettled(f.Core); err != nil {
+				return nil, err
+			} else if !settled {
+				owed = append(owed, f.Project)
+			}
+		}
+		return applyFilledUnrecorded(owed, refs), nil
+	}
+	var owed []applyMarkerFile
+	for _, f := range set.Files {
+		core := applySitedAt(f.Path)
+		if untouched, _ := applyOwed(f, now[f.Path]); untouched && core != "" {
+			if settled, err := a.siteSettled(core); err != nil {
+				return nil, err
+			} else if settled {
+				continue
+			}
+		}
+		owed = append(owed, f)
+	}
+	set.Files = owed
+	return applyMergesLeft(applyMarkerFilled, set, now, refs), nil
+}
+
+// siteSettled says whether the project's copy of a file with filled values is the release's but for those values, and uses
+// nothing that a release retired.
+func (a *applyPull) siteSettled(core string) (bool, error) {
+	if filled, err := a.siteFilled(core); err != nil || !filled {
+		return false, err
+	}
+	retired := ClassifyRetiredNamesIn(a.w, a.refs, core)
+	if err := retired.Err(); err != nil {
+		return false, fmt.Errorf("whether %s still uses something retired was not told: %w", base.ShownName(core), err)
+	}
+	return len(retired.Rows) == 0, nil
+}
+
+// siteFilled says whether the project's copy of a file with filled values is the release's but for those values.
+func (a *applyPull) siteFilled(core string) (bool, error) {
+	at, _ := base.MapToInstalled(core)
+	ours, there, err := a.refs.Proj.Read(at)
+	if err != nil {
+		return false, err
+	}
+	theirs, shipped, err := a.refs.Dist.Show(a.refs.Theirs, core)
+	if err != nil || !there || !shipped || bytes.IndexByte(ours, 0) >= 0 {
+		return false, err
+	}
+	from, _, err := a.refs.Dist.Show(a.refs.Base, core)
+	if err != nil {
+		return false, err
+	}
+	blocks, err := ClassifyBlocks(a.w, theirs, ours)
+	return err == nil && classifySiteFilled(core, from, theirs, blocks), err
+}
+
 func applyNowOf(p Proj, rel string) applyNow {
 	_, there, err := p.Lstat(rel)
 	if err != nil {
@@ -358,10 +435,16 @@ func (a *applyPull) finishFiles(now map[string]DistFile) (files []applyFile, err
 			continue
 		}
 		answer := ClassifySiteFile(a.w, a.refs, c.Core, a.refs.Theirs)
-		if applySitesMatch(answer) {
+		filled, err := a.siteFilled(c.Core)
+		if filled {
 			continue
 		}
 		var said []string
+		if err != nil {
+			said = append(said, err.Error())
+		} else if applySitesMatch(answer) {
+			said = append(said, "a line that holds a value is not the release's beside it")
+		}
 		for _, s := range answer.Rows {
 			if s.Failing {
 				said = append(said, s.Status+" "+s.Detail)
@@ -370,7 +453,7 @@ func (a *applyPull) finishFiles(now map[string]DistFile) (files []applyFile, err
 		if err := answer.Err(); err != nil {
 			said = append(said, err.Error())
 		}
-		a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyNote, "finish-unverified", c.Project,
+		a.rep.Rows = append(a.rep.Rows, applyRowOf(ApplyNote, applyUnverified, c.Project,
 			"it carries values filled in at setup, and differs from the release's outside them, so whether it was merged is not told here: look that the release's changes are in it. %s", strings.Join(said, "; ")))
 	}
 	return files, nil

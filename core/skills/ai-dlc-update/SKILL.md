@@ -448,7 +448,9 @@ operator answer, and it NEVER authorizes a write on its own: only a full-run inv
    project has edited is dropped too, and the gate prints one `SELF-UPDATE-CARRY` row for it: report each by
    name in one line, do not write it, and carry it to the step-7 gated apply, which hands it back as a
    `WORKLIST semantic-merge <path>` row. A carried path is reported on every later invocation until step 7
-   advances `base`. **The bucket the driver prints is the only answer to "did the project change this
+   advances `base`. When the slice writes one of the two schemas whose examples the rulebook's texts show, the push also
+   renders those examples in the project's own copies of the texts, and in the `.claude/agents/` definitions that
+   embed one; every other line of them waits for the gated apply. **The bucket the driver prints is the only answer to "did the project change this
    file"**: never derive that by comparing refs. A coupling a machinery-only slice cannot
    carry, such as an enforcement-map anchor the rulebook lacks, returns `SELF-UPDATE-DEFER`, so on a
    check-adding pull the deferral is the expected outcome.

@@ -72,7 +72,7 @@ func applyMerges(changed []applyFile) (out []string) {
 // marksLeft is a row for each of those that holds the stamp.
 func (a *applyPull) marksLeft(marker applyMarker, again string) (rows []ApplyRow, err error) {
 	var more []string
-	for _, f := range slices.Concat(marker.Classify.Files, marker.Template.Files) {
+	for _, f := range slices.Concat(marker.Classify.Files, marker.Template.Files, marker.Filled.Files) {
 		more = append(more, f.Path)
 	}
 	left, err := a.unsettled(more)

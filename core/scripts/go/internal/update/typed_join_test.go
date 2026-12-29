@@ -173,6 +173,7 @@ var typedJoin = map[string][]string{
 	"applyDistOf NextStep":                                    {"TestClassifyWithoutACloneIsFollowed"},
 	"applyGoConflictRow `git checkout":                        {"TestGoTreeGoneIsFollowed"},
 	"applyLayerRows applyReadoptStep":                         {"TestOverrideWaysAreFollowed", "TestOverrideWaysAreFollowed"},
+	"applyFilledUnrecorded next":                              {"TestFinishHoldsForFilledValuesAfterAnOlderEngine"},
 	"applyLayerRows next":                                     {"TestOverrideWaysAreFollowed"},
 	"applyMarkerParse next":                                   {"reads a list"},
 	"applyMergesLeft next":                                    {"TestFinishWaysAreFollowed", "TestFinishWaysAreFollowed", "TestLeftOpenIsFollowed"},

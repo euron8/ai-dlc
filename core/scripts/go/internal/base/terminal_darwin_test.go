@@ -799,12 +799,16 @@ func TestTerminalNotLent(t *testing.T) {
 		{name: "INT, ignored", group: GroupShared, script: "trap '' INT; kill -INT 0; exit 3", heard: `3 ""`},
 		{name: "INT, as an exit of its own", group: GroupShared, script: "trap '' INT; kill -INT 0; exit 130", exit: 130},
 		{name: "INT, ignored, then TERM", group: GroupShared, script: "trap '' INT TERM; kill -INT 0; kill 0; exit 3", exit: 143},
+		// The INT comes once the command has ended and while its output is waited for. Of ABRT the watcher alone tells.
+		{name: "ABRT, then INT from a child it left", group: GroupShared, how: "to its output's end",
+			script: `trap '' INT ABRT; (while kill -0 $$; do sleep .01; done; sleep .2; kill -INT 0; sleep .2) 2> /dev/null & kill -ABRT 0; exit 3`, exit: 134},
 		{name: "itself alone, TERM", group: GroupShared, script: "kill $$; exit 3", heard: `143 ""`},
 		{name: "a child, to its output's end", group: GroupShared, how: "to its output's end",
 			script: `(while kill -0 $$ 2>/dev/null; do sleep .01; done; kill -ABRT 0) & exit 3`, exit: 134},
 
 		{name: "TERM to the program", group: GroupShared, script: wait, sig: syscall.SIGTERM, exit: 143},
 		{name: "HUP to the program", script: wait, sig: syscall.SIGHUP, exit: 129},
+		{name: "many INTs and a TERM to the program, while it is held up", group: GroupShared, how: "held up", script: wait, exit: 143},
 		{name: "TERM to the program, told", group: GroupShared, script: noted, sig: syscall.SIGTERM, exit: 143, left: "told finished"},
 		{name: "TERM to the program, outlasted", group: GroupSharedINT, how: "outlast", script: spared, sig: syscall.SIGTERM, exit: 143, left: "finished"},
 		{name: "INT to the program, outlasted", group: GroupSharedINT, how: "outlast", script: spared, sig: syscall.SIGINT, exit: 130, left: "finished"},

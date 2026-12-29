@@ -18,6 +18,7 @@ type applyMarker struct {
 	Base, Theirs string // refs, as the pull was given them
 	Classify     applyMarkerSet
 	Template     applyMarkerSet
+	Filled       applyMarkerSet // of the merges, the files that hold values filled in at setup
 	Open         []applyMarkerOpen
 }
 
@@ -41,7 +42,7 @@ const (
 	applyMarkerRecorded
 )
 
-// applyMarkerSet is one of the marker's two records.
+// applyMarkerSet is one of the marker's records.
 type applyMarkerSet struct {
 	State applyMarkerState
 	Files []applyMarkerFile
@@ -59,6 +60,7 @@ const (
 	applyMarkerTheirs   = "theirs: "
 	applyMarkerClassify = "classify"
 	applyMarkerTemplate = "template"
+	applyMarkerFilled   = "filled"
 	applyMarkerNoScan   = "refused"
 
 	applyMarkerOpens  = "open: "
@@ -90,7 +92,7 @@ func applyMarkerPrint(m applyMarker) ([]byte, error) {
 	for _, s := range []struct {
 		word string
 		set  applyMarkerSet
-	}{{applyMarkerClassify, m.Classify}, {applyMarkerTemplate, m.Template}} {
+	}{{applyMarkerClassify, m.Classify}, {applyMarkerTemplate, m.Template}, {applyMarkerFilled, m.Filled}} {
 		if s.set.State != applyMarkerRecorded && len(s.set.Files) > 0 {
 			return nil, fmt.Errorf("files stand in a `%s:` record that is not made", s.word)
 		}
@@ -143,6 +145,9 @@ func applyMarkerParse(data []byte) (applyMarker, error) {
 		return applyMarker{}, err
 	}
 	if m.Template, err = r.set(applyMarkerTemplate); err != nil {
+		return applyMarker{}, err
+	}
+	if m.Filled, err = r.set(applyMarkerFilled); err != nil {
 		return applyMarker{}, err
 	}
 	for {

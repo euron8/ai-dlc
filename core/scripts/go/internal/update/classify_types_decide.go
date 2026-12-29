@@ -58,11 +58,13 @@ func (a ClassifyAnswer[R]) Clean() bool {
 
 // ClassifyFile is one core file and what the pull may do with it. Pass is the reading that made the row, Git the
 // letter of git's status, Core the distribution's path, Project the installed one, Now a moved file's new
-// installed place.
+// installed place. Rendered is the id of the project's copy when that is the base's text with the examples the
+// self-update rendered in it: it then stands for the base's.
 type ClassifyFile struct {
 	Pass                       string
 	Git                        byte
 	Core, Project, Now, Bucket string
+	Rendered                   string
 }
 
 // ClassifyCarried is the one carried-path rule: the project changed this machinery file, so no program writes

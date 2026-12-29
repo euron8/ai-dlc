@@ -85,7 +85,8 @@ func pullClassifyTaken(r *pullRun, d *Dist, theirs string) (out pullSettled, err
 		return out, err
 	}
 	for _, row := range rows {
-		if row.Theirs != theirs || told[row.Digest] {
+		// The apply that went through has dropped each conflict that is no concern of this pull.
+		if told[row.Digest] || row.Theirs != theirs && row.Family != keyConflictHunk {
 			continue
 		}
 		switch row.Family {

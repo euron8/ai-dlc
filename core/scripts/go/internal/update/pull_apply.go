@@ -200,29 +200,118 @@ func pullApplySnapshot(r *pullRun, pair pullPair, marked bool, artifacts pullArt
 }
 
 // pullEpoch starts the questions and the decisions of a new theirs. Those of an undelivered pull go on where that pull is what
-// this one continues: on its branch, or with its remedies carried over.
+// this one continues: on its branch, or with its remedies carried over. Until an apply has begun to write, each one also drops the rows
+// about an override that is no open change any more; one that the project committed by hand keeps its rows while the pull goes on.
+// A release that is applied again after its delivery starts anew.
 func pullEpoch(r *pullRun, kept pullKept, theirs string, took pullSnapTaken) error {
-	if took.Carried || kept.DecidedFor == theirs {
-		return nil
-	}
-	goesOn := took.OnBranch && kept.DecidedFor != "" && kept.DecidedFor != kept.Delivered
-	if !goesOn {
-		if err := pullLedgerEpoch(r.Proj, theirs); err != nil {
+	goesOn := took.Step != pullSnapAgain &&
+		(took.Carried || kept.DecidedFor == theirs || took.OnBranch && kept.DecidedFor != "" && kept.DecidedFor != kept.Delivered)
+	if !goesOn || took.Step == pullSnapFresh {
+		open, live, err := pullOverridesOpen(r.Proj)
+		if err != nil {
 			return err
 		}
-		if _, there, err := r.Proj.Read(KeyDecisionsRel); err != nil {
+		// An override that was there, never committed, before this pull is the operator's, and the update leaves it out.
+		snap, _, err := pullRunsSnapshot(r.W, r.GitDir)
+		if err != nil {
 			return err
-		} else if there {
-			if err := pullPut(r.Proj, KeyDecisionsRel, []byte(ApplyDecisionHead+"\n")); err != nil {
-				return err
+		}
+		for _, row := range snap.Rows {
+			if at, ok := open[row.Path]; ok && at.New {
+				delete(open, row.Path)
 			}
 		}
+		if err := pullLedgerKeep(r.Proj, func(row KeyLedgerRow) (bool, error) {
+			goes := goesOn || row.Theirs == theirs
+			if row.Family != keyConflictHunk {
+				return goes, nil
+			}
+			if _, ok := open[row.Path]; ok {
+				return true, nil
+			}
+			now, _, err := r.Proj.Read(row.Path)
+			// With the last commit moved, the project committed it by hand; as that commit has it, it was put back.
+			return len(applyMarkLines(now, nil)) > 0 || goes && took.Step != pullSnapAgain && !live[row.Path], err
+		}); err != nil {
+			return err
+		}
+		if err := pullDecisionsKeep(r.Proj, goesOn, func(d ApplyDecision) bool {
+			if d.Kind == "override-drift" && d.Decider == "script" { // another is a word of the session's
+				at := applyUnshown(d.Path)
+				_, there, err := r.Proj.Read(at)
+				return open[at].There || goesOn && !live[at] && (there || err != nil)
+			}
+			return goesOn
+		}); err != nil {
+			return err
+		}
+	}
+	if took.Carried || kept.DecidedFor == theirs {
+		return nil
 	}
 	return r.W.FS.WriteFile(pullRunsFile(r.GitDir, "decisions-theirs"), []byte(theirs+"\n"), 0o644)
 }
 
-// pullLedgerEpoch drops the rows of an earlier theirs. A conflict whose marks still stand in the file stays.
-func pullLedgerEpoch(p Proj, theirs string) error {
+// pullDecisionsKeep drops the rows of the decisions that keep does not want. strict refuses a file with a line that is no decision.
+func pullDecisionsKeep(p Proj, strict bool, keep func(ApplyDecision) bool) error {
+	text, there, err := p.Read(KeyDecisionsRel)
+	if err != nil || !there {
+		return err
+	}
+	if _, err := pullDecisionPaths(text); err != nil && strict {
+		return fmt.Errorf("%s: %w. Mend that line, then run this step again", KeyDecisionsRel, err)
+	}
+	out := ApplyDecisionHead + "\n"
+	for _, l := range strings.Split(string(text), "\n") {
+		if d, ok := ApplyDecisionParse(l); ok && l != ApplyDecisionHead && keep(d) {
+			out += l + "\n"
+		}
+	}
+	if out == string(text) {
+		return nil
+	}
+	return pullPut(p, KeyDecisionsRel, []byte(out))
+}
+
+// pullOpenOverride is an override with an open change. There: its file is there. New: the last commit does not have it.
+type pullOpenOverride struct{ There, New bool }
+
+// pullOverridesOpen is the overrides that a pull wrote and that differ from the last commit: what became of a merge in one is this pull's
+// to record. live is every override that a pull changed and whose last commit has not moved since.
+func pullOverridesOpen(p Proj) (open map[string]pullOpenOverride, live map[string]bool, err error) {
+	rows, err := OvrLive(p)
+	if err != nil {
+		return nil, nil, err
+	}
+	open, live = map[string]pullOpenOverride{}, map[string]bool{}
+	for _, r := range rows {
+		live[r.Path] = live[r.Path] || r.Ours != r.Resolved // a stamp that changed nothing says nothing of the merge
+		now, there, err := p.Read(r.Path)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !there {
+			if r.Head != "-" {
+				open[r.Path] = pullOpenOverride{}
+			}
+			continue
+		}
+		blob, err := ovrStore(p, now)
+		if err == nil {
+			blob, err = ovrCommitted(p, r.Path, blob)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if blob != r.Head {
+			open[r.Path] = pullOpenOverride{There: true, New: r.Head == "-"}
+		}
+	}
+	return open, live, nil
+}
+
+// pullLedgerKeep drops the rows of the ledger that keep does not want.
+func pullLedgerKeep(p Proj, keep func(KeyLedgerRow) (bool, error)) error {
 	unlock, err := keyHold(p, "asks")
 	if err != nil {
 		return err
@@ -235,19 +324,13 @@ func pullLedgerEpoch(p Proj, theirs string) error {
 	var text strings.Builder
 	cut := false
 	for _, row := range rows {
-		if row.Theirs != theirs {
-			open := false
-			if row.Family == keyConflictHunk {
-				now, _, err := p.Read(row.Path)
-				if err != nil {
-					return err
-				}
-				open = len(applyMarkLines(now, nil)) > 0
-			}
-			if !open {
-				cut = true
-				continue
-			}
+		stays, err := keep(row)
+		if err != nil {
+			return err
+		}
+		if !stays {
+			cut = true
+			continue
 		}
 		line, err := keyLine(row.Family, row.Path, row.Digest, row.State, row.Theirs)
 		if err != nil {

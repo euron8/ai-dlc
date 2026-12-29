@@ -136,6 +136,15 @@ func TestApplyPlan(t *testing.T) {
 			t.Errorf("%s: %v, %v; want %v", c.name, p.Marker, err, c.want)
 		}
 	}
+	filled := []applyFile{both(func(f *applyFile) { f.Sited = true })}
+	for name, c := range map[string]struct{ kept, want applyMarkerSet }{
+		"filled values, an older engine's marker": {applyMarkerSet{}, recorded(is)}, "filled values, a second run": {recorded(was), recorded(was)},
+	} {
+		p, err := applyPlanOf(applyFacts{Refs: refs, Same: true, Files: filled, Kept: applyMarker{Filled: c.kept}})
+		if err != nil || files(p.Marker.Filled) != files(c.want) || files(p.Marker.Classify) != files(applyMarkerSet{}) {
+			t.Errorf("%s: %v, %v", name, p.Marker, err)
+		}
+	}
 	p, err := applyPlanOf(applyFacts{Refs: refs, Same: true, Kept: applyMarker{Classify: recorded(), Template: applyMarkerSet{State: applyMarkerRefused}}, Prose: []applyMarkerFile{is}})
 	if err != nil || files(p.Marker.Template) != files(recorded(is)) {
 		t.Errorf("a scan that was refused then and is made now: %v, %v", p.Marker.Template, err)
