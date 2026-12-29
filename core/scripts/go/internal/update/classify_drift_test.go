@@ -370,3 +370,100 @@ func TestClassifyPastAnswersAreReadWhole(t *testing.T) {
 		t.Error("a line that is no version was read")
 	}
 }
+
+// A file that setup fills values into, once the release's text is merged into it: the values alone are no drift, and
+// one line, or one word, of the project's outside them still is. The release puts lines above every place that is filled, so no
+// place is at the line where the base has it.
+func TestClassifyMergedFilledFileIsNoDrift(t *testing.T) {
+	basetest.Beside(t)
+	const (
+		dev, step, other = "core/team-roles/dev.md", "core/skills/ai-dlc/steps/deploy-validate.md", "core/skills/ai-dlc/steps/route.md"
+		devText          = "# Dev\nintro\n## Ownership\nYours:\n- {ownership_paths}\n## Responsibilities\nwork\n"
+		stepText         = "# Deploy\nintro\nit runs `{deploy_command}` once\nRun the project's deployment command:\n```\n{deploy_command}\n```\nthen\n```\n{smoke_test_command} 2>&1 | tee test-results/smoke-test-output.txt\n```\nend\n"
+	)
+	fresh := func(text string) string { return strings.Replace(text, "\n", "\n"+classifyMany(0, 4), 1) }
+	fill := strings.NewReplacer("- {ownership_paths}", "- src/\n- lib/", "{deploy_command}", "make deploy", "{smoke_test_command}", "make smoke").Replace
+	with := func(text, from, to string) string {
+		if strings.Count(text, from) != 1 {
+			t.Fatalf("%q is not once in the text", from)
+		}
+		return strings.Replace(text, from, to, 1)
+	}
+	devDone, stepDone := fill(fresh(devText)), fill(fresh(stepText))
+	w, _, r := classifyPair(t, classifyFiles{dev: devText, step: stepText, other: stepText},
+		classifyFiles{dev: fresh(devText), step: fresh(stepText), other: fresh(stepText)}, nil)
+	gone, _, err := r.Dist.Show(r.Base, dev)
+	must(t, err)
+	if string(gone) != devText {
+		t.Fatalf("the base holds %q", gone)
+	}
+	const cost = "ALSO DELETES THE VALUES THAT SETUP FILLED IN"
+	for _, c := range []struct{ name, core, ours, want string }{
+		{"a block, merged", dev, devDone, ClassifyCoreSubstituted},
+		{"lines, merged", step, stepDone, ClassifyCoreSubstituted},
+		{"lines, merged, the value in its own places only", step, with(stepDone, "runs `make deploy` once", "runs `{deploy_command}` once"), ClassifyCoreSubstituted},
+		{"filled and not merged", dev, fill(devText), ClassifyCoreSubstituted},
+		{"a line at the end", dev, devDone + "mine\n", ClassifyCoreAbsorbed},
+		{"a line above the block", dev, with(devDone, "intro\n", "intro\nmine\n"), ClassifyCoreAbsorbed},
+		{"a word outside", dev, with(devDone, "work", "work!"), ClassifyCoreAbsorbed},
+		{"one line of the release's gone", dev, with(devDone, "intro\n", ""), ClassifyCoreAbsorbed},
+		{"a line more of the command", step, with(stepDone, "\nmake deploy\n", "\nmake deploy\nmine\n"), ClassifyCoreSubstituted},
+		{"a line under a filled line of prose", step, with(stepDone, "it runs `make deploy` once\n", "it runs `make deploy` once\nmine\n"), ClassifyCoreAbsorbed},
+		{"a word on a filled line of prose", step, with(stepDone, "` once\n", "` once more\n"), ClassifyCoreAbsorbed},
+		{"the text after a value gone", step, with(stepDone, " | tee test-results/smoke-test-output.txt", ""), ClassifyCoreAbsorbed},
+		{"part of the merge", dev, fill(strings.Replace(fresh(devText), classifyMany(1, 4), "", 1)), ClassifyCoreDrifted},
+		{"a file setup does not fill", other, stepDone, ClassifyCoreAbsorbed},
+		{"a file setup does not fill, a line of its own", other, stepText + "mine\n", ClassifyCoreDrifted},
+	} {
+		must(t, os.RemoveAll(filepath.Join(w.Root, ".claude/team-roles")))
+		must(t, os.RemoveAll(filepath.Join(w.Root, ".claude/skills/ai-dlc/steps")))
+		rel, _ := base.MapToInstalled(c.core)
+		put(t, w.Root, rel, c.ours)
+		a := ClassifyCoreDrift(w, r, nil)
+		if a.Err() != nil || len(a.Rows) != 1 {
+			t.Errorf("%s: %+v", c.name, a)
+			continue
+		}
+		d := a.Rows[0]
+		if d.Status != c.want || d.Hard != (c.want != ClassifyCoreSubstituted) {
+			t.Errorf("%s: %s, hard %v, want %s", c.name, d.Status, d.Hard, c.want)
+		}
+		if strings.Contains(d.Detail, cost) != (d.Hard && c.core != other) {
+			t.Errorf("%s: what a revert costs is in the wrong rows: %s", c.name, d.Detail)
+		}
+	}
+}
+
+// Every remedy that writes a release's copy over a file setup fills says so, whichever row gives it, and no other file's does.
+func TestClassifyRevertSaysWhatItCosts(t *testing.T) {
+	basetest.Beside(t)
+	const dev, other = "team-roles/dev.md", "team-roles/other.md"
+	const text = "# Dev\n## Ownership\n- {ownership_paths}\n## Responsibilities\nwork\n"
+	for _, c := range []struct{ name, past, from, ours, want string }{
+		{"behind", classifyMany(0, 9), text + classifyMany(20, 29), classifyMany(0, 9) + "mine\n", ClassifyCoreBehind},
+		{"not text", text, text, text + "\x00\n", ClassifyCoreDrifted},
+		{"edited", text, text, text + "mine\n", ClassifyCoreDrifted},
+	} {
+		dw, _ := basetest.World(t)
+		w, _ := basetest.World(t, basetest.Installed())
+		for _, release := range []string{c.past, c.from} {
+			put(t, dw.Root, "core/"+dev, release)
+			put(t, dw.Root, "core/"+other, release)
+			git(t, dw, dw.Root, "add", "-A")
+			classifyCommit(t, dw, dw.Root, "-q", "--allow-empty", "-m", "x")
+		}
+		put(t, w.Root, ".claude/"+dev, c.ours)
+		put(t, w.Root, ".claude/"+other, c.ours)
+		r, err := ClassifyOpen(w, dw.Root, "HEAD", "HEAD", w.Root)
+		must(t, err)
+		a := ClassifyCoreDrift(w, r, nil)
+		if a.Err() != nil || len(a.Rows) != 2 {
+			t.Fatalf("%s: %+v", c.name, a)
+		}
+		for _, d := range a.Rows {
+			if d.Status != c.want || strings.Contains(d.Detail, "VALUES THAT SETUP FILLED IN") != (d.Core == "core/"+dev) {
+				t.Errorf("%s: %s %s: %s", c.name, d.Core, d.Status, d.Detail)
+			}
+		}
+	}
+}

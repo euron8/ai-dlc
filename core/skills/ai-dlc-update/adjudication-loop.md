@@ -39,6 +39,8 @@ Read on demand from `SKILL.md` steps 3 and 7, when the driver hands you one of t
      (where the delta forked from, NOT the sha being pulled), and reverts core.
      **Then write the `reason:` line, which it leaves as `TODO`** — write one from the
      diff and record it as a decisions row.
+     **Of a file with values filled in at setup, the revert takes the values too** (see below): note each value before
+     the command, and put each back in its place right after it.
      If the delta merely **duplicates an existing override**, do not register a second
      one: revert core and say which override already carries it.
      - **It refuses a file the layer system has no grain for**: a **hook**, and
@@ -68,6 +70,7 @@ Read on demand from `SKILL.md` steps 3 and 7, when the driver hands you one of t
      already absorbed upstream by another route, take theirs and say which
      upstream mechanism now carries each piece. If part of it is genuinely still consumer-only,
      that part — not the whole file — is the override candidate.
+     **Of a file with values filled in at setup, taking theirs deletes the values too** (see below).
      **A recurring per-entry acceptance on a `HARD-` row is the signal to check for this**: an
      acceptance excludes the file from the apply, which freezes it and makes the next pull's diff larger.
    - **`HARD-CORE-DRIFT-ABSORBED`** → **upstream took this change; the remedy is a REVERT,
@@ -79,6 +82,14 @@ Read on demand from `SKILL.md` steps 3 and 7, when the driver hands you one of t
      lacks. If something does, it is a genuine consumer delta: escalate it as such and do not revert. This is the
      one `HARD-*` row whose
      resolution DELETES consumer text, so its decisions row carries the diff as its evidence.
+   - **A file with values filled in at setup** (`setup-sites.md`: `dev.md`, `qa.md`, `deploy-validate.md`,
+     `implementation.md`), whichever `HARD-*` row it has → **a revert deletes the ownership paths and the deploy and
+     smoke commands with the rest**: a release's copy has a `{token}` in each place. When its text is the release's at
+     `theirs` but for the values, it has no `HARD-*` row. When it has one, first compare it with `theirs` and look for the lines
+     that are neither the release's nor a value. When they are few, move or remove those lines by hand and
+     write no copy over the file. When you do write a release's copy, do it as `mask-reinject.md` says: note each value before,
+     put each back in its place right after, and never commit the file between the two. Say in the decisions row which
+     values the file holds afterwards.
 
    **(4) Record THAT ONE disposition** as a decisions row: the verdict, its one-line reason,
    and the evidence you used, `decider` = `model`. It is not asked: the operator's merge of

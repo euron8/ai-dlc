@@ -175,3 +175,19 @@ func TestApplyNewTokens(t *testing.T) {
 		}
 	}
 }
+
+// The apply's own row on a file changed in place offers the release's file too: for a file that setup fills it says what goes with it.
+func TestApplyDriftSaysWhatItCosts(t *testing.T) {
+	basetest.Beside(t)
+	cores := []string{"core/skills/ai-dlc/steps/route.md", "core/team-roles/dev.md"}
+	p, err := applyPlanOf(applyFacts{Refs: applyForms{Base: "B", Theirs: "T"}, Drifted: cores})
+	must(t, err)
+	if len(p.Rows) != 2 {
+		t.Fatalf("%+v", p.Rows)
+	}
+	for i, r := range p.Rows {
+		if r.Subject != cores[i] || !strings.Contains(r.Detail, "or take the release's file") || strings.Contains(r.Detail, "VALUES THAT SETUP FILLED IN") != (i == 1) {
+			t.Errorf("%+v", r)
+		}
+	}
+}

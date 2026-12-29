@@ -133,7 +133,7 @@ func TestClassifySiteTextAgainstTheShell(t *testing.T) {
 	}{
 		{"the same bytes", siteDeploy, "", siteDeployText, ok, ""},
 		{"both filled", siteDeploy, "", filled, ok, ""},
-		{"a line added beside a value", siteDeploy, "", sub(filled, "make deploy\n", "make deploy\nmake more\n"), drift + " 5", ""},
+		{"a line added beside a value", siteDeploy, "", sub(filled, "make deploy\n", "make deploy\nmake more\n"), ok, drift + " 5"},
 		{"the line after a value gone", siteDeploy, "", sub(filled, "make deploy\n```\n", "make deploy\n"), drift + " 5; " + drift + " 6", ""},
 		{"the line beside a value edited", siteDeploy, "", sub(filled, "make deploy\n```\n", "make deploy\n~~~\n"), drift + " 6", ""},
 		{"a value line gone", siteDeploy, "", sub(siteDeployText, "{deploy_command}\n", ""), drift + " 5", ""},
@@ -142,7 +142,7 @@ func TestClassifySiteTextAgainstTheShell(t *testing.T) {
 		{"a line added far away", siteDeploy, "", sub(filled, "after\n", "after\nmine\n"), drift + " 8", ""},
 		{"a line gone far away", siteDeploy, "", sub(filled, "after\n", ""), drift + " 8", ""},
 		{"a line added at the top", siteDeploy, "", "mine\n" + filled, drift + " 0", ""},
-		{"a token that is no site filled", siteDeploy, "", sub(filled, "{x}", "x"), drift + " 2", ""},
+		{"a token that is no site filled", siteDeploy, "", sub(filled, "{x}", "x"), ok, drift + " 2"},
 		{"no final newline", siteDeploy, "", strings.TrimSuffix(filled, "\n"), drift + " 12", ""},
 		{"line ends of the other kind", siteDev, "", strings.ReplaceAll(siteDevText, "\n", "\r\n"),
 			drift + " 1; " + drift + " 2; " + drift + " 3; " + drift + " 8; " + drift + " 9; " + drift + " 10", ""},

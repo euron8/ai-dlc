@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -86,7 +87,7 @@ func classifyDrifted(w base.World, l *classifyLooker, row *ClassifyDrift, files 
 		row.Status = ClassifyCoreDrifted
 		row.Detail = "NOT DECIDED: this file differs from core@" + r.Base + ", and one of its versions (yours, the base's or theirs) holds a " +
 			"NUL byte or a byte that is no UTF-8, so its lines were not compared and it is reported as drift. Compare it by hand, then " +
-			"refile your change as an overrides/ entry with base_sha " + r.Base + ", or revert the file."
+			"refile your change as an overrides/ entry with base_sha " + r.Base + ", or revert the file." + classifyRevertCost(core)
 		return nil, nil
 	}
 	blocks, err := ClassifyBlocks(w, from, ours)
@@ -101,6 +102,18 @@ func classifyDrifted(w base.World, l *classifyLooker, row *ClassifyDrift, files 
 		row.Status, row.Hard = ClassifyCoreSubstituted, false
 		row.Detail = "differs only where setup fills in a value ({token} lines, or a sited heading block)" + classifyUnexplained(blocks, ranges)
 		return notes, nil
+	}
+	if slices.Contains(ClassifySited(), core) { // a merge that is done is the release's text and setup's values
+		blocks, err := ClassifyBlocks(w, theirs, ours)
+		if err != nil {
+			return notes, err
+		}
+		if classifySiteFilled(core, from, theirs, blocks) {
+			row.Status, row.Hard = ClassifyCoreSubstituted, false
+			row.Detail = "the text of " + r.Theirs + " but for the places setup fills in ({token} lines, or a sited heading block): the release's " +
+				"changes outside them are merged already, and this is not drift"
+			return notes, nil
+		}
 	}
 
 	carried, err := classifyCarriedBucket(w, r, core, files)
@@ -133,7 +146,7 @@ func classifyDrifted(w base.World, l *classifyLooker, row *ClassifyDrift, files 
 		row.Status = ClassifyCoreDrifted
 		row.Detail = fmt.Sprintf("core file edited IN PLACE (%d lines vs %s) with no overrides/ entry. Core is upstream-owned and apply "+
 			"OVERWRITES it: this text is deleted on the next pull. Refile the delta as an overrides/ entry with base_sha %s, or revert the file.",
-			bytes.Count(ours, []byte("\n"))-bytes.Count(from, []byte("\n")), r.Base, r.Base)
+			bytes.Count(ours, []byte("\n"))-bytes.Count(from, []byte("\n")), r.Base, r.Base) + classifyRevertCost(core) + classifyTakeOut(core)
 	}
 	return notes, nil
 }

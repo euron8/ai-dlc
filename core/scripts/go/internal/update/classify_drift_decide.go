@@ -213,22 +213,42 @@ func classifyShowTo(r ClassifyRefs, core, project string) string {
 	return "git -C " + nextQuote(r.Dist.Dir()) + " show " + nextQuote(r.Theirs+":"+core) + " > " + nextQuote(project)
 }
 
+// classifyRevertCost is what a remedy that writes a release's copy over the project's takes with it, for a file that
+// setup fills values into; "" for any other.
+func classifyRevertCost(core string) string {
+	if !slices.Contains(ClassifySited(), core) {
+		return ""
+	}
+	return " A REVERT HERE ALSO DELETES THE VALUES THAT SETUP FILLED IN: a release's copy has {token}s in their place. Note each value before " +
+		"it, and put each back in its place right after it, as .claude/skills/ai-dlc-update/mask-reinject.md says."
+}
+
+// classifyTakeOut is the way to lose no value, for a file whose text is a release's but for a few lines.
+func classifyTakeOut(core string) string {
+	if !slices.Contains(ClassifySited(), core) {
+		return ""
+	}
+	return " To lose none: when only a few lines of it are neither the release's nor values, deal with those lines by hand and write no copy over the file."
+}
+
 func classifyAbsorbedText(r ClassifyRefs, core, project string, hits, total int) string {
 	return fmt.Sprintf("UPSTREAM ABSORBED THIS. %d of %d lines this project added (absent from core at %s) are PRESENT in core at %s. "+
-		"The remedy is a REVERT, not an override: core now carries it. Confirm the upstream version covers your delta, then, from the "+
+		"The remedy is a REVERT, not an override: core now carries it.%s Confirm the upstream version covers your delta, then, from the "+
 		"project root: `%s`. This still blocks because a revert DELETES text and only you can confirm nothing was lost.",
-		hits, total, r.Base, r.Theirs, classifyShowTo(r, core, project))
+		hits, total, r.Base, r.Theirs, classifyRevertCost(core)+classifyTakeOut(core), classifyShowTo(r, core, project))
 }
 
 func classifyBehindText(r ClassifyRefs, core, project string, p classifyPast, near, far int, there bool) string {
 	remedy := "TAKE THEIRS, from the project root: `" + classifyShowTo(r, core, project) + "`."
+	cost := classifyRevertCost(core)
 	if !there { // the command would empty the file and write nothing
 		remedy = "to delete it: core at " + r.Theirs + " no longer has this file."
+		cost = ""
 	}
 	read := "git -C " + nextQuote(r.Dist.Dir()) + " show " + nextQuote(p.Short+":"+core) + " | diff - " + nextQuote(project)
 	return fmt.Sprintf("NOT A FORK: THIS COPY IS STALE. It differs from core@%s by %d lines, but from %s (%s), an ancestor of your own "+
 		"base, by only %d. The gap is upstream's change since %s, which this file never took: a file excluded from apply freezes while the "+
-		"stamp advances. The remedy is %s This still blocks because the %d-line residual against %s "+
+		"stamp advances.%s The remedy is %s This still blocks because the %d-line residual against %s "+
 		"IS yours: read it first (`%s`) and confirm nothing in it is still wanted.",
-		r.Base, far, p.Short, p.Date, near, p.Date, remedy, near, p.Short, read)
+		r.Base, far, p.Short, p.Date, near, p.Date, cost, remedy, near, p.Short, read)
 }

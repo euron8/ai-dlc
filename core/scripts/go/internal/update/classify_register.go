@@ -3,6 +3,7 @@ package update
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -95,8 +96,15 @@ func ClassifyRegister(w base.World, r ClassifyRefs, core string, write bool) (Cl
 		}
 	}
 	if out.Outcome == ClassifyLayerExists {
+		if slices.Contains(ClassifySited(), core) {
+			out.Lines = append(out.Lines, "Setup filled values into "+installed+", and the base release's text has {token}s in their place: where you give a section that text again, keep each value in it")
+		}
 		out.Lines = append(out.Lines, next)
 		return out, nil
+	}
+	if slices.Contains(ClassifySited(), core) {
+		out.Lines = append(out.Lines, installed+" is a file that setup fills values into, and the base release's copy that takes its place has {token}s there: "+
+			"put each value back in its place, as .claude/skills/ai-dlc-update/mask-reinject.md says. Your values are in the project's history, if they were committed")
 	}
 	if !write {
 		for _, l := range layers {

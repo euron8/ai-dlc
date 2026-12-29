@@ -197,7 +197,8 @@ func classifySiteDrifts(places []classifySitePlace, theirs []string, blocks []Cl
 
 // classifySiteFilled says whether a copy is the release's text with its values filled in, by the changed places of the two, theirs
 // first: each lies in a block that setup fills in, or is the release's lines with their tokens filled. At a one-line site the value
-// is all that the site's pattern takes, and it may have several lines, but none that the release took out of the base's text, blank ones aside.
+// is all that the site's pattern takes, and it may have several lines, by classifySiteValue. A filled line that still holds text the
+// release took out of it is not the release's.
 func classifySiteFilled(core string, from, theirs []byte, blocks []ClassifyBlock) bool {
 	places, lost := classifySitePlaces(core, theirs)
 	var ranges [][2]int
@@ -213,6 +214,12 @@ func classifySiteFilled(core string, from, theirs []byte, blocks []ClassifyBlock
 	for _, l := range classifySiteText(theirs) {
 		is[l]++
 	}
+	var gone []string
+	for l, n := range was {
+		if n > is[l] && classifyToken.MatchString(l) {
+			gone = append(gone, l)
+		}
+	}
 	return len(lost) == 0 && !slices.ContainsFunc(blocks, func(b ClassifyBlock) bool {
 		if classifySitedBlock(b, ranges) {
 			return false
@@ -227,14 +234,42 @@ func classifySiteFilled(core string, from, theirs []byte, blocks []ClassifyBlock
 			b.A[n] = b.A[n][:v[2]] + "{value}" + b.A[n][v[3]:]
 			if more := len(b.B) - len(b.A); more > 0 {
 				value := b.B[n : n+more+1]
-				if slices.ContainsFunc(value, func(l string) bool { return l != "" && was[l] > is[l] }) {
+				if !classifySiteValue(value, classifySiteFenced(classifySiteText(theirs)[:p.first-1])) || slices.ContainsFunc(value, func(l string) bool { return l != "" && was[l] > is[l] }) {
 					return true
 				}
 				b.B = slices.Concat(b.B[:n], []string{strings.Join(value, "\n")}, b.B[n+more+1:])
 			}
 		}
-		return !classifyTokenStrict([]ClassifyBlock{b})
+		if !classifyTokenStrict([]ClassifyBlock{b}) {
+			return true
+		}
+		for i, line := range b.A {
+			if classifyTokenKept(line, b.B[i], gone) {
+				return true
+			}
+		}
+		return false
 	})
+}
+
+// classifySiteFence is a line that opens or closes a block of code.
+var classifySiteFence = regexp.MustCompile("^ {0,3}(```|~~~)")
+
+// classifySiteFenced says whether a block of code is open after these lines.
+func classifySiteFenced(before []string) (open bool) {
+	for _, l := range before {
+		if classifySiteFence.MatchString(l) {
+			open = !open
+		}
+	}
+	return open
+}
+
+// classifySiteValue says whether several lines can be one command: they stand inside one block of code, say something, and hold no mark
+// of a conflict.
+func classifySiteValue(lines []string, fenced bool) bool {
+	text := strings.Join(lines, "\n")
+	return fenced && strings.Trim(text, "\t\r\n ") != "" && !slices.ContainsFunc(lines, classifySiteFence.MatchString) && len(applyMarkLines([]byte(text), nil)) == 0
 }
 
 // classifySiteShort is the first hundred characters of a line.

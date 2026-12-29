@@ -19,6 +19,16 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1502.0] - 2026-12-29
+
+### An update no longer calls a file you filled in at setup "drift" once it is merged (BL-1557)
+
+- Four files hold values that setup filled in: the role files `dev.md` and `qa.md`, and the steps `deploy-validate.md` and `implementation.md`. When an update had merged the release's new text into one of them and `pull apply` ran again, it took the release's own lines for your edits and stopped with `HARD-CORE-DRIFT-ABSORBED` or `HARD-UNREGISTERED-CORE-DRIFT`. It no longer does when the file is the release's text but for your values.
+- `deploy-validate.md` names the deploy command in its prose too. If your values stand there as well, the update handed the file back at every change, and the check after the write (`apply gates`, `setup-site-drift`) called the correct merge drift. The update now merges such a file by itself when nothing else in it is yours and no line was changed by both sides, and the check passes it.
+- Three things in such a file no longer count as merged: words that the release took out of a line that holds a value of yours, text of yours past the end of the command's block of code, and two or more blank lines alone, or the marks of a merge conflict that you committed, where the command belongs. One blank line there passes, as before. Marks not yet committed `pull finish` refused before, except after an update that an older version of the programs had started. The first apply hands such a file back or stops, and the check after the write (`setup-site-drift`) fails it. `pull finish` now refuses it too while the file is as it was when the update first handed it back. If you have edited it since, `pull finish` only names it, so go by the check after the write. After an apply that an older version of the programs made, it refuses such a file, edited or not. Two cases are not told apart. Where the release changed that line in another place too, and your merge took the one change but left the old words in, the file passes. And if your own value holds the very words that the release took out of that line, the check fails the file although it is merged.
+- In a merged file, a line or a word of your own outside the values still stops the update. One place is wider: where your deploy or smoke command stands in a block of code of `deploy-validate.md`, several lines inside that block count as the command, so a line of your own there passes and is kept. The smoke command in `implementation.md` stands in a line of a list and is one line. If yours has several, join them with `&&`, or put them in a script and name the script there. In a line of prose, whatever stands where the release has a placeholder counts as your value.
+- The remedy such a row printed was to write the release's copy over the file. That deletes your ownership paths or your deploy and smoke commands too, and nothing said so. The rows for these four files now say it, and how to keep the values; so do `pull register-drift`, which also puts a release's copy back, and the update's instructions.
+
 ## [0.1501.0] - 2026-12-29
 
 ### An update that changes a taught example updates its own programs first again (BL-1556)
