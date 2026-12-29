@@ -84,10 +84,10 @@ func leadStampWords(args []string) (ask leadStampAsk, subjectFile string, err er
 // cannot be taken; S2 a member that does not apply; S3 a path that is not its member's; S4 a changelog
 // section that is not the text it must be; S5 a version not above the base's, or a stamp without its version;
 // S6 release text and version do not go together; S7, S8 the backlog is not the base plus the members' own
-// changes; S9 two members change one entry; S10 a file that cannot be cut into its parts; S11 the release's
-// claim is refused; S12 the name holds a stamp; S13 a candidate id the message does not name. Exit 2: it
-// could not run. A stamp that is refused or stopped records nothing; the next one of that name clears what
-// it left.
+// changes, or (S7) a receipt fails, or the release is not one commit on its base; S9 two members change one
+// entry; S10 a file that cannot be cut into its parts; S11 the release's claim is refused; S12 the name holds a
+// stamp; S13 a candidate id the message does not name. Exit 2: it could not run. A stamp that is refused or
+// stopped records nothing; the next one of that name clears what it left.
 func LeadStamp(w base.World, args []string) base.Result {
 	return leadStep(w, LeadStampVerb, func(d *leadDesk) (map[string]string, error) {
 		ask, file, err := leadStampWords(args)
@@ -467,6 +467,15 @@ func (d *leadDesk) build(r *leadRelease, ask leadStampAsk, version leadFile, mem
 	}
 	if _, held, ok := strings.Cut(string(raw), "\n\n"); !ok || held != message {
 		return fmt.Errorf("the commit does not carry the text of %s/message", r.Dir)
+	}
+	// The receipts of the entries that close ran in this worktree since it was made at the base, and may have moved it.
+	ps, err := d.Main.parents(stamp)
+	if err != nil {
+		return err
+	}
+	if len(ps) != 1 || ps[0] != r.Base {
+		return leadRefuse("S7", "the release is not one commit on its base: something that ran while it was built moved HEAD of its worktree", "parents "+strings.Join(ps, " ")+", base "+r.Base,
+			"a `verify:` line of an entry this release closes makes a commit or moves HEAD; its owner makes it leave the tree as it is")
 	}
 	if err := d.judge(r, members, texts, from, stamp, message, added); err != nil {
 		return err

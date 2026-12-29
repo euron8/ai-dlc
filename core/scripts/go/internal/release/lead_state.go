@@ -457,7 +457,7 @@ func (d *leadDesk) window() (*leadWindow, error) {
 
 func (d *leadDesk) windowPath() string { return d.Home + "/" + leadWindowFile }
 
-// underWindowLock runs a read and a write of that record as one step.
+// underWindowLock runs a read of that record, and what is done on the strength of it, as one step.
 func (d *leadDesk) underWindowLock(f func() error) error {
 	unlock, err := d.W.Lock(base.LockSpec{Dir: d.windowPath() + ".lock"})
 	if err != nil {
@@ -465,20 +465,6 @@ func (d *leadDesk) underWindowLock(f func() error) error {
 	}
 	defer unlock()
 	return f()
-}
-
-// letGo takes the record away when it is still the stamp's.
-func (d *leadDesk) letGo(stamp string) error {
-	return d.underWindowLock(func() error {
-		now, err := d.window()
-		if err != nil || now == nil {
-			return err
-		}
-		if now.Stamp != stamp {
-			return fmt.Errorf("%s holds the window now, not the stamp %s", now.Branch, stamp)
-		}
-		return d.remove(d.Home, leadWindowFile)
-	})
 }
 
 // leadWords takes the option that names a release, and its value, out of a step's words, wherever it stands.
