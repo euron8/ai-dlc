@@ -190,6 +190,23 @@ func TestWriteProtectCovers(t *testing.T) {
 		"cd .claude/worktrees/a/doc* && cat *.md":                         true,
 		"cd .claude/worktrees/a && cat *.md":                              false,
 		"cd ../wt* && cat *.md":                                           false,
+		"cd ROOT/.claude/worktrees/a/docs && cat coding-conventions.md":   true,
+		"cd ROOT/.claude/worktrees/a/docs && cat *.md":                    true,
+		"cd ROOT && cd .claude/worktrees/a/docs && cat *.md":              true,
+		"cd ROOT/.claude/worktrees/a/doc* && cat *.md":                    true,
+		"cd ROOT/.claude/worktrees/*/docs && cat coding-conventions.md":   true,
+		"cd ROOT/.claude/worktrees/a/docs && ls *.md":                     false,
+		"cd ROOT/.claude/worktrees/a/docs && cat notes.md":                false,
+		"cd ROOT/.claude/worktrees/a/docs/plans && cat *.md":              false,
+		"cd ROOT/.claude/worktrees/a && cat *.md":                         false,
+		"cd ROOT/.claude/worktrees/a/src && cat *.md":                     false,
+		"cd ROOT/.claude/worktrees/a/docs && cat x-archive.md":            false,
+		"cd x/pre-ai-dlc/docs/escalations && cat *.md":                    false,
+		"cd ROOT/x/pre-ai-dlc/docs/escalations && cat *.md":               false,
+		"cd packages/node_modules/y/docs/escalations && cat *.md":         false,
+		"cd packages/node_modules/y/docs && cat coding-conventions.md":    false,
+		"cd packages/y/docs/escalations && cat *.md":                      true,
+		"cd ROOT/.claude/worktrees/a/docs/old/_bmad-output && cat *.md":   true,
 		"cd src/*/ && cat *.md":                                           false,
 		"cd src* && cat coding-conventions.md":                            false,
 		"cd src && cat ../*.md":                                           false,
@@ -287,5 +304,26 @@ func TestWriteProtectRun(t *testing.T) {
 		if got := judge(command); (got != "") != deny {
 			t.Errorf("%q refused %q, want %v", command, got, deny)
 		}
+	}
+}
+
+// Each command that the refusal of a pattern names is let through, and a refusal of a whole name names none.
+func TestWriteProtectInstead(t *testing.T) {
+	judge, _ := writeProtectReachWorld(t, "")
+	reason := judge("cd docs && du -sh *")
+	if !strings.Contains(reason, writeProtectInstead) {
+		t.Fatalf("the refusal names no way round: %q", reason)
+	}
+	typed := strings.Split(writeProtectInstead, "`")
+	if len(typed) != 7 {
+		t.Fatalf("%d parts, want 7 for three commands", len(typed))
+	}
+	for i := 1; i < len(typed); i += 2 {
+		if got := judge(typed[i]); got != "" {
+			t.Errorf("%q is named as the way round and refused %q", typed[i], got)
+		}
+	}
+	if reason := judge("cd docs && cat coding-conventions.md"); reason == "" || strings.Contains(reason, writeProtectInstead) {
+		t.Errorf("a whole name: %q", reason)
 	}
 }

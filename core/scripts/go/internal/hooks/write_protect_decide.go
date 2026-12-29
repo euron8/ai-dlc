@@ -576,6 +576,10 @@ func (c writeProtectCall) offenders() string {
 const writeProtectMeanwhile = "Use the native Read tool meanwhile. Every command of a batch is refused, because " +
 	"which of them names a protected path cannot be told; other calls carrying no path are unaffected."
 
+// writeProtectInstead is what to type for a command that reads no file, where a pattern is what was refused.
+const writeProtectInstead = " For a command that reads no file: `cd docs && ls *.md` lists the names, `du -sh docs` takes the directory from " +
+	"outside and without a pattern, and in `cd docs && rg -g '*.md' x plans` quotes keep an option's pattern from the shell."
+
 // writeProtectWords are the reason of a refusal and its context, before the context's own first line.
 func writeProtectWords(c writeProtectCall, badFile string) (reason, context string) {
 	if badFile != "" {
@@ -615,6 +619,9 @@ func writeProtectWords(c writeProtectCall, badFile string) (reason, context stri
 		}
 		reason += " Offending: " + who + ". " + next +
 			" Use native Read (in offset/limit chunks) for the protected paths' verbatim content."
+	}
+	if slices.ContainsFunc(c.names(), func(name string) bool { return strings.ContainsAny(name, "*?[") }) {
+		reason += writeProtectInstead
 	}
 	if c.Look {
 		reason += " " + look
