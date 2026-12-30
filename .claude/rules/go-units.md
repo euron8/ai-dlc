@@ -10,7 +10,7 @@ paths:
 
 Read `docs/go-unit-standards.md` whole before writing, changing or reviewing anything under `core/scripts/go/`.
 
-These rules fail a test. The push hook's Go step runs `go vet ./...` and `go test ./...` over the module.
+These rules fail a test. The push hook's Go step runs `go vet` and the tests of every package of the module.
 
 - **Exits are 0, 1 and 2.** `checked` in `internal/base/registry.go` turns any other exit of a verb into 2;
   `TestRunnerExits` holds it for an exit above 2.

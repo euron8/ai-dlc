@@ -99,17 +99,23 @@ func pool(depthText, jobs string) (depth, width int, bad bool) {
 	if depthText != "" && !ok {
 		depth = 2
 	}
-	width, ok = small(jobs)
 	if depth > 0 {
-		if !ok || width != 1 {
+		if width, _ = Jobs(jobs, 2); width != 1 {
 			width = 2
 		}
 		return depth, width, false
 	}
-	if !ok {
-		return depth, defaultWidth, jobs != ""
+	width, bad = Jobs(jobs, defaultWidth)
+	return depth, width, bad
+}
+
+// Jobs reads how many may run at once: the number in text, or otherwise where there is none. bad says that text is there and is no
+// number of at most five digits.
+func Jobs(text string, otherwise int) (n int, bad bool) {
+	if n, ok := small(text); ok {
+		return n, false
 	}
-	return depth, width, false
+	return otherwise, text != ""
 }
 
 const defaultStall = 600

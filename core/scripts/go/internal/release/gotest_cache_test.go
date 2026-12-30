@@ -228,7 +228,7 @@ func TestGoTestTrimsTheCache(t *testing.T) {
 			})
 
 			got := l.run("./a")
-			if got.Exit != exit || got.Values["outcome"] != map[int]string{0: "", 1: "T1"}[exit] || len(got.Values) != 3 {
+			if got.Exit != exit || got.Values["outcome"] != map[int]string{0: "", 1: "T1"}[exit] || len(got.Values) != 2 {
 				t.Errorf("exit %d, values %v", got.Exit, got.Values)
 			}
 			if want := GoTestVerb + ": Go's build cache " + l.cache + ": 3.5 GiB before, 2.0 GiB after, 4 file(s) removed\n"; strings.Count(l.c.Stderr(), want) != 1 {

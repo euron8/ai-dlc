@@ -1864,6 +1864,7 @@ func runShared(c Cmd, cmd *exec.Cmd, cwd string, e *Exits, out, errb *bytes.Buff
 	}); err != nil {
 		return Out{Exit: -1, Err: shownPath(err)}
 	}
+	noteStart(c.Argv[0])
 	werr := wait()
 	if heard == 0 && (c.Group == GroupApart || c.ToOutputEnd) {
 		hear()
@@ -1875,6 +1876,35 @@ func runShared(c Cmd, cmd *exec.Cmd, cwd string, e *Exits, out, errb *bytes.Buff
 		select {} // the verb does not hear how its command ended
 	}
 	return answer(cmd, werr, out, errb)
+}
+
+// StartsFileEnv names the file in which the commands that Worlds of this process start are counted, for a test run that is measured.
+const StartsFileEnv = "AI_DLC_STARTS_FILE"
+
+// startsFile is that file, open for this process, or nil: the variable is not set, or there is no such file to write to.
+var startsFile = sync.OnceValue(func() *os.File {
+	name := os.Getenv(StartsFileEnv)
+	if name == "" {
+		return nil
+	}
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return nil
+	}
+	return f
+})
+
+// noteStart counts a command that was started: one byte, g for git. A count that cannot be written changes nothing for the command.
+func noteStart(program string) {
+	f := startsFile()
+	if f == nil {
+		return
+	}
+	mark := "."
+	if filepath.Base(program) == "git" {
+		mark = "g"
+	}
+	f.WriteString(mark)
 }
 
 func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
@@ -2017,6 +2047,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		if err != nil {
 			return Out{Exit: -1, Err: shownPath(err)}
 		}
+		noteStart(c.Argv[0])
 		lent.lend(pgid) // after that step: a signal finds the group and ends it, whatever this waits for
 		var timeout, idle <-chan time.Time
 		if c.Timeout > 0 {
@@ -2141,7 +2172,9 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 			select {} // the verb does not hear how its command ended
 		}
 		if stopped != nil {
-			return Out{Stdout: out.Bytes(), Stderr: errb.Bytes(), Exit: -1, Err: stopped}
+			left := answer(cmd, werr, &out, &errb)
+			left.Exit, left.Err = -1, stopped
+			return left
 		}
 		return answer(cmd, werr, &out, &errb)
 	}
@@ -2150,6 +2183,9 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 // answer is what a command that was waited for left; werr is what its wait said.
 func answer(cmd *exec.Cmd, werr error, out, errb *bytes.Buffer) Out {
 	res := Out{Stdout: out.Bytes(), Stderr: errb.Bytes()}
+	if st := cmd.ProcessState; st != nil {
+		res.User, res.System = st.UserTime(), st.SystemTime()
+	}
 	var ee *exec.ExitError
 	switch {
 	case werr == nil:
@@ -2184,6 +2220,9 @@ func OSAlive(pid int) (time.Time, bool) {
 	cmd := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
 	out, err := cmd.Output()
+	if cmd.Process != nil {
+		noteStart("ps")
+	}
 	if err != nil {
 		return time.Time{}, there() // gone between the two looks, or ps did not answer
 	}

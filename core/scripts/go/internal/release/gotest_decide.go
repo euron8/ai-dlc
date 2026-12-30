@@ -2,8 +2,6 @@ package release
 
 import (
 	"fmt"
-	"slices"
-	"strconv"
 	"strings"
 
 	"ai-dlc/internal/base"
@@ -48,97 +46,6 @@ func goTestFlags(caller string) string {
 	return caller + " -trimpath"
 }
 
-// goTestProc is one process as ps lists it.
-type goTestProc struct {
-	Pid, Parent, Group int
-	Start, Command     string
-}
-
-// goTestPS lists every process: pid, parent, group, the five words of its start, and its command.
-var goTestPS = []string{"ps", "-axww", "-o", "pid=,ppid=,pgid=,lstart=,command="}
-
-// goTestProcs reads what goTestPS printed. A line it cannot read is an error: a process that is not seen is not waited for.
-func goTestProcs(text []byte) ([]goTestProc, error) {
-	var all []goTestProc
-	for _, l := range strings.Split(string(text), "\n") {
-		f := base.FieldsBlank(l)
-		if len(f) == 0 {
-			continue
-		}
-		if len(f) < 8 {
-			return nil, fmt.Errorf("ps printed a line with no start time: %q", l)
-		}
-		var n [3]int
-		for i := range n {
-			var err error
-			if n[i], err = strconv.Atoi(f[i]); err != nil {
-				return nil, fmt.Errorf("ps printed a line with no process number: %q", l)
-			}
-		}
-		all = append(all, goTestProc{n[0], n[1], n[2], strings.Join(f[3:8], " "), strings.Join(f[8:], " ")})
-	}
-	if len(all) == 0 {
-		return nil, fmt.Errorf("ps listed no process")
-	}
-	return all, nil
-}
-
-// goTestStop is the runs being stopped for a gate: the groups that were sent TERM, and every process seen under them, then or later.
-type goTestStop struct {
-	Groups map[int]bool
-	Listed map[int]string // pid: its start, which tells it from a later process of that number
-}
-
-// goTestWords begin every go test the verb starts, after the program itself, which may be another that starts go.
+// goTestWords begin every go test the verbs start, after the program itself. With -count=1 no result comes from the cache: what the join
+// tests read lies outside the module, where go sees no change.
 var goTestWords = []string{"test", "-count=1", "-p", "1"}
-
-// add records what is under the runs of process me, and gives the groups that have had no TERM yet: with runs, those of the runs that
-// are not recorded, and in any case those of what is under a recorded one. A run is a child that leads a group of its own and holds
-// goTestWords: another child, the ps that made the list among them, is none. A test's command has a group of its own as a rule, which
-// the TERM to its run does not reach. The groups of the runs come first, so that a test starts as little as may be after its command got
-// the TERM. A group is given unless me is in it, or a process that is not under a run leads it.
-func (s *goTestStop) add(procs []goTestProc, me int, runs bool) (groups []int) {
-	under, leads, mine := map[int]bool{}, map[int]bool{}, 0
-	for _, p := range procs {
-		leads[p.Pid] = p.Group == p.Pid
-		if p.Pid == me {
-			mine = p.Group
-		}
-		run := runs && p.Parent == me && p.Group == p.Pid && strings.Contains(p.Command, " "+strings.Join(goTestWords, " ")+" ")
-		if start, listed := s.Listed[p.Pid]; run || listed && start == p.Start {
-			under[p.Pid] = true
-			s.Listed[p.Pid] = p.Start
-		}
-		if run && !s.Groups[p.Pid] {
-			groups = append(groups, p.Pid)
-			s.Groups[p.Pid] = true
-		}
-	}
-	for more := true; more; {
-		more = false
-		for _, p := range procs {
-			if under[p.Parent] && !under[p.Pid] {
-				under[p.Pid], more = true, true
-				s.Listed[p.Pid] = p.Start
-			}
-		}
-	}
-	for _, p := range procs {
-		if g := p.Group; under[p.Pid] && g > 1 && g != mine && !s.Groups[g] && (under[g] || !leads[g]) {
-			groups = append(groups, g)
-			s.Groups[g] = true
-		}
-	}
-	return groups
-}
-
-// left is the recorded processes that are still there, and whatever is in a recorded group.
-func (s *goTestStop) left(procs []goTestProc) (pids []int) {
-	for _, p := range procs {
-		if start, listed := s.Listed[p.Pid]; listed && start == p.Start || s.Groups[p.Group] {
-			pids = append(pids, p.Pid)
-		}
-	}
-	slices.Sort(pids)
-	return pids
-}

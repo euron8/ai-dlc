@@ -22,7 +22,7 @@ import (
 
 // This repository's pre-push hook, run under its real name by a real git push. The programs its
 // stages start are stand-ins that keep what they were given and exit as the test says: fail.<program> makes every
-// stage of one red, fail.<program>.<last word> the stage of that word (vet, test, pushed-tree).
+// stage of one red, fail.<program>.<last word> the stage of that word (vet, pushed-tree), and fail.go-gate that of the tests.
 type hookLab struct {
 	*leadLab
 	log, said string
@@ -40,11 +40,12 @@ func newHookLab(t *testing.T) *hookLab {
 		t.Fatal(err)
 	}
 	l := &hookLab{leadLab: newLeadLab(t), log: t.TempDir()}
+	// The stand-in of ai-dlc-release goes by the name go-gate where it runs the tests.
 	stage := func(name string) string {
-		return testSh + "echo '" + name + "' \"$*\" >> '" + l.log + "/order'\nls \"$(git rev-parse --path-format=absolute --git-common-dir)\" | grep -c '^" + leadGateMarker + "' >> '" + l.log + "/marker'\n" +
-			"cat > '" + l.log + "/lines." + name + "'\necho \"$AI_DLC_PROJECT_ROOT\" > '" + l.log + "/root'\n[ ! -f '" + l.log + "/hold." + name + "' ] || { rm '" + l.log + "/hold." + name + "'; echo x > '" + l.log + "/held'; exec sleep 600; }\n" +
-			"[ ! -f '" + l.log + "/int." + name + "' ] || { trap 'exit 1' INT; rm '" + l.log + "/int." + name + "'; echo x > '" + l.log + "/held'; i=0; while [ $i -lt 6000 ]; do sleep 0.1; i=$((i+1)); done; }\n" +
-			"[ ! -f '" + l.log + "/fail." + name + "' ] || exit 4\nw=\"${3:-${2:-}}\"\n[ ! -f '" + l.log + "/fail." + name + ".'\"${w##*/}\" ] || exit 4\n"
+		return testSh + "name='" + name + "'; [ \"$2\" != go-gate ] || name=go-gate\necho '" + name + "' \"$*\" >> '" + l.log + "/order'\nls \"$(git rev-parse --path-format=absolute --git-common-dir)\" | grep -c '^" + leadGateMarker + "' >> '" + l.log + "/marker'\n" +
+			"cat > '" + l.log + "/lines.'$name\necho \"$GOPROXY $GOTOOLCHAIN ${AI_DLC_GO_CACHE:+cache} $GOFLAGS\" > '" + l.log + "/env.'$name\necho \"$AI_DLC_PROJECT_ROOT\" > '" + l.log + "/root'\n[ ! -f '" + l.log + "/hold.'$name ] || { rm '" + l.log + "/hold.'$name; echo x > '" + l.log + "/held'; exec sleep 600; }\n" +
+			"[ ! -f '" + l.log + "/int.'$name ] || { trap 'exit 1' INT; rm '" + l.log + "/int.'$name; echo x > '" + l.log + "/held'; i=0; while [ $i -lt 6000 ]; do sleep 0.1; i=$((i+1)); done; }\n" +
+			"[ ! -f '" + l.log + "/fail.'$name ] || exit 4\nw=\"${3:-${2:-}}\"\n[ ! -f '" + l.log + "/fail.'$name'.'\"${w##*/}\" ] || exit 4\n"
 	}
 	put(t, l.w, leadHook, string(text))
 	put(t, l.w, "core/scripts/go/go.mod", "module x\n")
@@ -58,7 +59,7 @@ func newHookLab(t *testing.T) *hookLab {
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(strings.Replace(stage("go"), "cat > ", "echo \"$GOPROXY $GOTOOLCHAIN ${AI_DLC_GO_CACHE:+cache} $GOFLAGS\" > ", 1)), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(stage("go")), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	l.git("add", "-A")
@@ -73,7 +74,7 @@ func (l *hookLab) env(path string) []string {
 
 func (l *hookLab) pushed(args ...string) bool {
 	l.t.Helper()
-	for _, f := range []string{"order", "marker", "lines.go", "lines.ai-dlc-push", "lines.ai-dlc-release"} {
+	for _, f := range []string{"order", "marker", "env.go", "env.go-gate", "lines.go", "lines.go-gate", "lines.ai-dlc-push", "lines.ai-dlc-release"} {
 		os.Remove(l.log + "/" + f)
 	}
 	cmd := exec.Command("git", append([]string{"-C", l.w.Root, "push", "origin"}, args...)...)
@@ -95,7 +96,7 @@ func TestCutoverHook(t *testing.T) {
 	t.Parallel()
 	l := newHookLab(t)
 	head, zeros := l.rev("HEAD"), strings.Repeat("0", 40)
-	goes := "go -C core/scripts/go vet ./...\ngo -C core/scripts/go test -count=1 ./...\n"
+	goes := "go -C core/scripts/go vet ./...\nai-dlc-release release go-gate\n"
 	remote := " origin " + l.origin + "\n"
 	put(t, l.leadLab.w, ".git/"+leadGateMarker+"4194002", "4194002 x\n") // of a process that is gone
 
@@ -126,8 +127,13 @@ func TestCutoverHook(t *testing.T) {
 	if lines != l.kept("lines.ai-dlc-release") || !strings.Contains(lines, " "+head+" refs/heads/one "+zeros+"\n") || !strings.Contains(lines, "(delete) "+zeros+" refs/heads/old "+head+"\n") || strings.Count(lines, "\n") != 2 {
 		t.Errorf("lines: %q and %q", lines, l.kept("lines.ai-dlc-release"))
 	}
-	if l.kept("lines.go") != "off local cache -trimpath\n" || l.kept("root") != l.w.Root+"\n" {
-		t.Errorf("the Go tests' environment %q, the root %q", l.kept("lines.go"), l.kept("root"))
+	for _, name := range []string{"go", "go-gate"} {
+		if l.kept("env."+name) != "off local cache -trimpath\n" || l.kept("lines."+name) != "" {
+			t.Errorf("the environment of %s %q, its input %q", name, l.kept("env."+name), l.kept("lines."+name))
+		}
+	}
+	if l.kept("root") != l.w.Root+"\n" {
+		t.Errorf("the root %q", l.kept("root"))
 	}
 	if l.kept("marker") != strings.Repeat("1\n", 5) || l.markers() != 0 {
 		t.Errorf("markers while the stages ran %q, after %d", l.kept("marker"), l.markers())
@@ -138,8 +144,8 @@ func TestCutoverHook(t *testing.T) {
 
 	// Whatever is red, every stage starts, each says how it ended, and the refusal names the red ones and no other.
 	for _, c := range []struct{ fail, red string }{
-		{"ai-dlc-push", "0"}, {"ai-dlc-release", "1 4"}, {"go.vet", "2"}, {"go.test", "3"}, {"ai-dlc-release.pushed-tree", "4"},
-		{"ai-dlc-push go.test", "0 3"},
+		{"ai-dlc-push", "0"}, {"ai-dlc-release", "1 4"}, {"go.vet", "2"}, {"go-gate", "3"}, {"ai-dlc-release.pushed-tree", "4"},
+		{"ai-dlc-push go-gate", "0 3"},
 	} {
 		for _, f := range strings.Fields(c.fail) {
 			if err := os.WriteFile(l.log+"/fail."+f, nil, 0o644); err != nil {
@@ -167,7 +173,7 @@ func TestCutoverHook(t *testing.T) {
 	}
 	// The local name is given as it was typed, spaces and zeros included, and is no delete.
 	l.git("commit", "-q", "--allow-empty", "-m", "fix 0 things, fix "+zeros+" things")
-	if err := os.WriteFile(l.log+"/fail.go", nil, 0o644); err != nil {
+	if err := os.WriteFile(l.log+"/fail.go-gate", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"HEAD^{/fix 0 things}", "HEAD^{/fix 0}", "HEAD^{/fix " + zeros + " things}"} {
@@ -185,12 +191,12 @@ func TestCutoverHook(t *testing.T) {
 			t.Errorf("a line that ends in %q: %v, stages %q: %s", last, err, l.kept("order"), out)
 		}
 	}
-	os.Remove(l.log + "/fail.go")
+	os.Remove(l.log + "/fail.go-gate")
 	l.git("reset", "-q", "--soft", head)
-	for _, name := range []string{"ai-dlc-push", "ai-dlc-release"} {
+	for name, red := range map[string]string{"ai-dlc-push": "ai-dlc-push", "ai-dlc-release": "ai-dlc-release check, go test, ai-dlc-release check pushed-tree"} {
 		file := l.w.Root + "/core/scripts/go/" + name
 		os.Rename(file, file+".away")
-		if l.pushed("HEAD:refs/heads/two") || !strings.Contains(l.said, name+" is not there") {
+		if l.pushed("HEAD:refs/heads/two") || !strings.Contains(l.said, name+" is not there") || !regexp.MustCompile(`(?m)did not pass: `+red+`\s*$`).MatchString(l.said) {
 			t.Errorf("no %s and the push went out: %s", name, l.said)
 		}
 		os.Rename(file+".away", file)
@@ -206,20 +212,28 @@ func TestCutoverHook(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	// The verb gives its go tests the flags that this hook gives its go, but for a -trimpath that the hook repeats.
+	// The verb gives its go tests the flags that this hook gives its go, but for a -trimpath that the hook repeats. Started by the hook, it
+	// hands on what it got and adds none.
 	if err := os.WriteFile(l.log+"/fail.go", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	var given string
 	w := base.World{Env: func(name string) string {
-		return map[string]string{goTestCacheEnv: "/the/cache", "GOFLAGS": l.goflags}[name]
+		return map[string]string{goTestCacheEnv: "/the/cache", "GOFLAGS": given}[name]
 	}}
 	for _, l.goflags = range []string{"", "-mod=mod -v", "-v -trimpath=false", "-trimpath"} {
-		os.Remove(l.log + "/lines.go")
+		os.Remove(l.log + "/env.go")
+		os.Remove(l.log + "/env.go-gate")
+		given = l.goflags
 		out, _ := hook(l.log + "/bin:" + os.Getenv("PATH"))
-		got, found := strings.CutPrefix(l.kept("lines.go"), "off local cache ")
+		got, found := strings.CutPrefix(l.kept("env.go"), "off local cache ")
 		flags := strings.Join(slices.Compact(strings.Fields(got)), " ")
 		if want := []string{goTestCacheEnv + "=/the/cache", "GOFLAGS=" + flags}; !found || !strings.HasSuffix(flags, "-trimpath") || !slices.Equal(goTestEnv(w), want) {
 			t.Errorf("GOFLAGS %q: the hook gives %q, the verb %q: %s", l.goflags, got, goTestEnv(w), out)
+		}
+		given = strings.TrimSuffix(got, "\n")
+		if l.kept("env.go-gate") != l.kept("env.go") || !slices.Equal(goTestEnv(w), []string{goTestCacheEnv + "=/the/cache", "GOFLAGS=" + given}) {
+			t.Errorf("GOFLAGS %q: the hook gives go vet %q and the verb %q, which gives its go tests %q", l.goflags, l.kept("env.go"), l.kept("env.go-gate"), goTestEnv(w))
 		}
 	}
 	l.goflags = ""
@@ -257,7 +271,7 @@ func TestCutoverHookMarkerAndSignal(t *testing.T) {
 		hold   string
 		sig    syscall.Signal
 		before int // stages that started
-	}{{"hold.go", syscall.SIGTERM, 3}, {"int.go", syscall.SIGINT, 3}, {"hold.ai-dlc-push", syscall.SIGTERM, 1}} {
+	}{{"hold.go", syscall.SIGTERM, 3}, {"int.go", syscall.SIGINT, 3}, {"hold.go-gate", syscall.SIGTERM, 4}, {"int.go-gate", syscall.SIGINT, 4}, {"hold.ai-dlc-push", syscall.SIGTERM, 1}} {
 		l.ended(t, c.hold, c.sig, c.before)
 		for _, f := range []string{c.hold, "held", "order"} {
 			os.Remove(l.log + "/" + f)

@@ -19,6 +19,17 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1537.0] - 2026-12-29
+
+### A push runs four packages at once and writes down what it took, and no session's tests stop for it (BL-1591)
+
+For work on ai-dlc itself; nothing changes in a project that uses it.
+
+- The push hook runs the Go tests through the new `core/scripts/go/ai-dlc-release release go-gate`: four packages at once, the longest first. Before, go ran as many packages at once as the box has processors. `AI_DLC_FIXTURE_JOBS=<number>` says another number for one push. How long a push takes this way is not measured yet.
+- When a package ends, the gate adds a line about it to `ai-dlc-gate-readings.jsonl` in the common git directory: seconds, exit, and how many programs its tests started. A push that is stopped keeps the lines it has. While the tests run, the gate reads the box every 10 seconds. A gate that ends adds a line for itself, which says how much of the box was idle on average and at the lowest, and how many readings had under 10% idle: whether the push filled the box. The readings are of the whole box, with everything else that ran on it. The last lines of a gate say what it took, what the box had left, how many processors the tests kept busy, and the change against the gates before it that ran as many packages at once.
+- `release go-test` no longer stops or waits for a push: a session's tests run beside it to their end, two packages at a time as before.
+- Still open: a push runs every package, whatever the release changed, and what pushes and sessions use together is bounded by nothing.
+
 ## [0.1536.0] - 2026-12-29
 
 ### The tool for a sprint's hours and dollars is compared with the published figures of three sprints (BL-1578, BL-1265)

@@ -5684,7 +5684,7 @@ Work list:
 2. BUILT. An override's stored versions are read from git once for each opening of the project.
 3. BUILT. Random names are made in Go, not by starting `head`.
 4. `base.OwnGitDir` asks its second question only when `GIT_DIR` is set (BUILT). The programs outside package update ask once for each command where the repository is (OPEN, ai-dlc-a1).
-5. OPEN, waits for the operator, who decides it on the results of items 1 to 4. A cap on the packages that the push hook tests at once (`-p`). It is a hook edit. It removes no work; its cost in push time is not known.
+5. BUILT by BL-1591, on the operator's word: the push hook tests a fixed number of packages at once. It removes no work; its cost in push time is read from the delivering push.
 6. BUILT. The temporary directory of a comparison is made in Go, not by starting `mkdir`: 2,552 of the 191,174 starts, about 1.3%. It was a command so that a signal could not leave the directory behind. It is now made under the lock that its removal takes: a signal keeps it from being made, or finds it made and removes it.
 7. OPEN. Reads by full id once for each command in release, shard and record: up to 1,500 starts.
 8. OPEN. Release tests copy a prepared repository: about 1,400 starts.
@@ -5798,10 +5798,10 @@ Cause: a command that a test starts through package base's World has a process g
 
 Work list:
 
-1. BUILT. When a run gives way to a gate, the verb sends TERM to every process group that it finds under it, the group of `go test` first, once each, and to those that show up at a later look under a process it had recorded. It sends none to its own group, nor to a group that a process outside the run leads. It sends no KILL.
+1. REMOVED by BL-1591: `release go-test` no longer stops for a push, so it looks for no process. The done condition below still speaks of such a stop, here and in item 4; the next release on this entry rewords it. What had been built: when a run gives way to a gate, the verb sends TERM to every process group that it finds under it, the group of `go test` first, once each, and to those that show up at a later look under a process it had recorded. It sends none to its own group, nor to a group that a process outside the run leads. It sends no KILL.
 2. BUILT. The command in `TestUnrun` of package derive reads a pipe that the test program holds open, and is handed it open. It ends by itself when that program is gone.
 3. BUILT. The two commands of `TestSignal` in package base that ignore TERM look for the test's own process and end when it is gone.
-4. OPEN. The race: a command that a test starts between the verb's look at the processes and its TERM is in no list. Its parent ends, and the verb no longer finds it.
+4. WITHOUT A SUBJECT since item 1 is removed. The race: a command that a test starts between the verb's look at the processes and its TERM is in no list. Its parent ends, and the verb no longer finds it.
 5. OPEN, closes item 4. A test program that gets TERM ends the commands of the Worlds that package basetest made for it, then exits. Package base starts a command and stops a World under one lock, so none slips through. It is built after the test-repository helper of BL-1585 has landed, which changes the same file.
 6. OPEN. When the verb itself gets TERM, package base ends the groups of its `go test` runs alone, with a KILL after its grace. Item 5 covers the commands of basetest's Worlds there, unless that KILL comes before the test program has ended them.
 7. OPEN. In `base/terminal_darwin_test.go` the child of the rows with `holds` runs in a group of its own, behind, and loops until a file of the test's directory is gone. A test program that is stopped does not remove it, the terminal's end sends that group no HUP, and the child's parent has ended, so the verb does not find it. It has to look for the test's own process, as in item 3.
@@ -5836,5 +5836,44 @@ Not known: how much of the growth comes from the paths of worktrees, which item 
 Done when: the GiB made in a day are measured before and after, and the cache is seen to stay near 60 GiB over a day of work.
 
 **PARTIAL (v0.1533.0).** Batch 286, cluster GOCACHE. Items 1, 2 and 4 are built; item 3 is open.
+
+verify: manual
+
+## BL-1591 — a push takes the whole box, and other sessions have to pause for it
+
+**DEFECT (efficiency).** The operator's goal, on 2026-12-29: "The goal isn't a shorter gate. The goal is to not saturate the system when we push." and "I do not want other sessions to have to pause so that a push can run".
+
+Cause: the push hook ran `go test ./...` with go's own defaults, which are as many packages at a time as the box has processors. And `release go-test` stopped the test runs of other sessions while a push gate ran, and started them again after it. What a push took was written down nowhere.
+
+Baseline: no graph pipeline step; this is the distribution's own push gate. BL-1585 has the figures: 191,174 programs started and 2,442 processor seconds for one run of the module, and no processor time left on the box while the gate runs.
+
+Expected movement: idle processor time while a push runs, and no session's test run stopped for one. A push takes longer than with go's defaults: at least 230 s of tests, by the readings of the packages one at a time, which give about 11 of 30 processors busy at four packages at once. Not measured in a gate. No target number.
+
+A push runs four packages at once. Session runs and pushes share nothing, so what all of them use together is bounded by nothing.
+
+Work list:
+
+1. BUILT. `release go-gate` is the test stage of the push hook and runs the Go tests of a push, four packages at once. The number is one constant, and `AI_DLC_FIXTURE_JOBS` says another one for a single run. The verb prints the number and where it comes from.
+2. BUILT. When a package ends, the gate adds a line to `ai-dlc-gate-readings.jsonl` in the common git directory: the commit, the exit, the wall, user and system seconds, and how many programs its tests started, git apart. A gate that is stopped keeps the lines it has. The next gate starts the packages by it, the longest first. From the start of the first package the gate reads the box, one reading of 10 seconds after another, until all have ended or three readings in a row have failed. When all have ended it adds one line for itself: the wall time of the test stage, the packages' user and system seconds together, and of the readings the count, the idle share on average and at the lowest, how many had under 10% idle, and the user and system shares; also how many readings failed, and whether they ended early. A gate that is stopped has no such line. At its end the gate prints what it took beside what the gates before it did that ran as many packages at once; each line holds that number.
+3. BUILT. `release go-test` no longer stops or waits for a push. It still runs two packages at a time. This closes one place of BL-1585 item 11 c, the waiting loop of `goTestRun.all` in release/gotest.go: it no longer waits on a git directory it asked for once.
+4. OPEN, release 2. A package that a release did not change keeps its pass.
+5. OPEN. The outcome, read from the delivering push's own line: the box's idle share, the time, and whether four stays the number.
+6. OPEN. The processor time of the hook's other stages, `ai-dlc-push`, `ai-dlc-release check` and `go vet`, is not recorded. The shell's `times` at the end of the hook would show it.
+
+Limits:
+
+- The count of started programs is of those that package base's World starts, in the test's own process and in a program of this module that a test starts and that inherits the variable `AI_DLC_STARTS_FILE`. Not counted: what any other started program starts itself, and a start that a test makes past the World. It does not compare with the 191,174 of BL-1585, which another method counted.
+- How many tests of one package run at once is go's own default. Each `go test` runs one build command at a time, so four packages run at most four. `go vet ./...`, which the hook runs before them as a stage of its own, runs as many as go does by default.
+- The readings are of the whole box: they hold the work of everything else on it too, and do not say who took it. The user and system seconds of the packages are the push's own. The reading that runs when the last package ends can lie mostly after the tests: it is left out, unless it is the only one. The gate waits for it, ten seconds at most, or about 32 when iostat hangs and has to be stopped.
+
+Decision rule: "A step with no measured value goes" (`.claude/rules/operator-rulings.md`) applies to item 2: the record goes when neither item 4 nor the choice of the number in item 5 reads it.
+
+Done when items 1 to 6 are each built, or dropped by the operator, and a delivering push's own lines show idle processor time while it ran.
+
+Step: n/a
+
+Provenance: batch 286, cluster GATESELECT; id allocated by lead ai-dlc-manager.
+
+**PARTIAL (v0.1537.0).** Batch 286, cluster GATESELECT, release 1. Items 1 to 3 are built; items 4 to 6 are open.
 
 verify: manual
