@@ -15,7 +15,7 @@ const pushSound = "grep -q alpha_word src/a.txt || exit 9; grep -qx 'needle' src
 // pushRepo is a tree whose base ref holds the step files and a ledger with the open receipts given.
 func pushRepo(t *testing.T, lines ...string) (base.World, *basetest.Control) {
 	t.Helper()
-	w, c, _ := rotWorld(t)
+	w, c, _ := rotWorldToChange(t)
 	effFiles(t, w)
 	put(t, w, "src/a.txt", "top\nalpha_word\n")
 	put(t, w, "src/b.txt", "beta\n")

@@ -20,6 +20,7 @@ type config struct {
 	subdir    string
 	named     string
 	ppid      int
+	at        map[string]string // where a place of a copy goes, by its name
 }
 
 // Named gives the root's own directory a name, such as one that a shell takes apart.
@@ -107,10 +108,7 @@ var Start = time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 // (base.RunProgram), and otherwise when the test ends; a lock still held is released then too.
 func World(t *testing.T, opts ...Option) (base.World, *Control) {
 	t.Helper()
-	var cfg config
-	for _, o := range opts {
-		o(&cfg)
-	}
+	cfg := configOf(opts)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatalf("basetest: %v", err)
@@ -121,33 +119,84 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 			t.Fatalf("basetest: %v", err)
 		}
 	}
-	own := t.TempDir() // beside the root, never in it
+	if err := layRoot(root, cfg); err != nil {
+		t.Fatalf("basetest: %v", err)
+	}
+	if cfg.subdir != "" {
+		if err := os.MkdirAll(filepath.Join(root, cfg.subdir), 0o755); err != nil {
+			t.Fatalf("basetest: %v", err)
+		}
+	}
+	return worldOf(t, root, cfg, filepath.Dir(root))
+}
+
+// WorldToChange is World for a test that then changes the repository with git itself: degree 4. What the program
+// under test does there needs no word.
+func WorldToChange(t *testing.T, why WhyChange, opts ...Option) (base.World, *Control) {
+	t.Helper()
+	owes(t, why.word, why.says)
+	return World(t, opts...)
+}
+
+func configOf(opts []Option) (cfg config) {
+	for _, o := range opts {
+		o(&cfg)
+	}
+	return cfg
+}
+
+// layRoot makes root an empty repository that holds the marker of its layout.
+func layRoot(root string, cfg config) error {
+	if err := initRepo(root); err != nil {
+		return err
+	}
+	marker := "core/skills/ai-dlc"
+	if cfg.installed {
+		marker = ".claude"
+	}
+	return os.MkdirAll(filepath.Join(root, marker), 0o755)
+}
+
+// worldOf is a World of the test's own over root, which is made. above is the directories, root in one of them, that the
+// World lists beside the test's own.
+func worldOf(t *testing.T, root string, cfg config, above ...string) (base.World, *Control) {
+	t.Helper()
+	home := t.TempDir() // beside the root, never in it; it goes after what a verb left for its exit has run
+	exits := base.NewExits()
+	t.Cleanup(func() {
+		for _, p := range exits.Run() {
+			t.Errorf("panic at exit: %s", p)
+		}
+	})
+	if own, err := filepath.EvalSymlinks(filepath.Dir(home)); err == nil {
+		above = append(above, own)
+	}
+	w, c, err := worldOver(root, home, cfg, exits, guardOf(t).run, above...)
+	if err != nil {
+		t.Fatalf("basetest: %v", err)
+	}
+	return w, c
+}
+
+// worldOver makes a World over root. home is an empty directory for its HOME and TMPDIR; judge stands round the World's Run,
+// inside whatever a test wraps round it.
+func worldOver(root, home string, cfg config, exits *base.Exits, judge func(func(base.Cmd) base.Out) func(base.Cmd) base.Out, above ...string) (base.World, *Control, error) {
 	var ownDirs []string
 	for name, dir := range map[string]string{"HOME": "home", "TMPDIR": "tmp"} {
-		dir = filepath.Join(own, dir)
+		dir = filepath.Join(home, dir)
 		if err := os.Mkdir(dir, 0o755); err != nil {
-			t.Fatalf("basetest: %v", err)
+			return base.World{}, nil, err
 		}
 		ownDirs = append(ownDirs, name+"="+dir)
 	}
 	environ := func() []string { return append(CleanEnv(), ownDirs...) }
-	if err := initRepo(root); err != nil {
-		t.Fatalf("basetest: %v", err)
-	}
 	layout := base.Distribution
-	marker := "core/skills/ai-dlc"
 	if cfg.installed {
-		layout, marker = base.Installed, ".claude"
-	}
-	if err := os.MkdirAll(filepath.Join(root, marker), 0o755); err != nil {
-		t.Fatalf("basetest: %v", err)
+		layout = base.Installed
 	}
 	cwd := root
 	if cfg.subdir != "" {
 		cwd = filepath.Join(root, cfg.subdir)
-		if err := os.MkdirAll(cwd, 0o755); err != nil {
-			t.Fatalf("basetest: %v", err)
-		}
 	}
 	pid := os.Getpid()
 	c := &Control{
@@ -164,12 +213,6 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 		s, ok := c.alive[p]
 		return s, ok
 	}
-	exits := base.NewExits()
-	t.Cleanup(func() {
-		for _, p := range exits.Run() {
-			t.Errorf("panic at exit: %s", p)
-		}
-	})
 	system := base.OSFS(cwd)
 	w := base.World{
 		Root:   root,
@@ -177,8 +220,8 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 		Cwd:    cwd,
 		Pid:    pid,
 		Ppid:   cfg.ppid,
-		FS:     base.FSOver(aboveFS{FS: system, test: filepath.Dir(root)}, system),
-		Run:    base.OSRunExits(cwd, environ, exits),
+		FS:     base.FSOver(aboveFS{FS: system, own: above}, system),
+		Run:    judge(base.OSRunExits(cwd, environ, exits)),
 		Lock:   base.OSLockExits(pid, alive, exits),
 		Env: func(name string) string {
 			c.mu.Lock()
@@ -202,7 +245,21 @@ func World(t *testing.T, opts ...Option) (base.World, *Control) {
 		Stdout: c.stdout,
 		Stderr: c.stderr,
 	}
-	return w.WithExits(exits), c
+	return judgeExits(w.WithExits(exits), judge), c, nil
+}
+
+// judgeExits is w whose exit functions, and those that they add, are handed a World with a judged Run: package base gives them a Run of its own.
+func judgeExits(w base.World, judge func(func(base.Cmd) base.Out) func(base.Cmd) base.Out) base.World {
+	atExit := w.AtExit
+	w.AtExit = func(f func(base.World)) {
+		if f != nil {
+			atExit(func(side base.World) {
+				side.Run = judge(side.Run)
+				f(judgeExits(side, judge))
+			})
+		}
+	}
+	return w
 }
 
 type stdinReader struct{ c *Control }
@@ -227,8 +284,9 @@ func Stub(t *testing.T, name string, run func(w base.World, args []string) base.
 // and its system configuration switched off. A git hook exports GIT_DIR and its
 // like to what it starts; a test that obeyed them would write its commits into the repository being pushed.
 func CleanEnv() []string {
-	var env []string
-	for _, kv := range os.Environ() {
+	own := os.Environ()
+	env := make([]string, 0, len(own)+4) // the two below, and the HOME and TMPDIR that a World adds
+	for _, kv := range own {
 		if !strings.HasPrefix(kv, "GIT_") {
 			env = append(env, kv)
 		}

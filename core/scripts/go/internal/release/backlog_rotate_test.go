@@ -1,6 +1,7 @@
 package release
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,16 +13,58 @@ import (
 	"ai-dlc/internal/basetest"
 )
 
-// rotWorld is a test tree: a real git repository at version 1.5.0 with one commit, whose sha is returned.
-func rotWorld(t *testing.T, opts ...basetest.Option) (base.World, *basetest.Control, string) {
+var (
+	rotFiles = map[string]string{"VERSION": "1.5.0\n", "CHANGELOG" + backlogMD: "# Changes\n\n## [1.5.0]\n\n- x\n\n## [1.4.0] older\n"}
+	rotSha   string // the commit of rotMade, once that is made
+	rotMade  = basetest.Prepare(func(m *basetest.Making) (err error) {
+		if err = layFiles(m.World.Root, rotFiles); err == nil {
+			rotSha, err = gitRuns(m.World, []string{"add", "-A"},
+				[]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base"}, []string{"rev-parse", "HEAD"})
+		}
+		return err
+	})
+)
+
+// rotWorld is a test tree: a real git repository at version 1.5.0 with one commit, whose sha is returned. A test that changes it
+// with git takes rotWorldToChange.
+func rotWorld(t *testing.T) (base.World, *basetest.Control, string) {
 	t.Helper()
-	w, c := basetest.World(t, opts...)
+	w, c, _ := rotMade.Copy(t)
 	c.SetEnv("TMPDIR", t.TempDir())
-	put(t, w, "VERSION", "1.5.0\n")
-	put(t, w, "CHANGELOG"+backlogMD, "# Changes\n\n## [1.5.0]\n\n- x\n\n## [1.4.0] older\n")
-	git(t, w, "add", "-A")
-	git(t, w, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base")
-	return w, c, strings.TrimRight(git(t, w, "rev-parse", "HEAD"), "\n")
+	return w, c, rotSha
+}
+
+func rotWorldToChange(t *testing.T) (base.World, *basetest.Control, string) {
+	t.Helper()
+	w, c, _ := rotMade.CopyToChange(t, basetest.OtherChange("the test makes commits of its own, or moves the refs that its subject compares"))
+	c.SetEnv("TMPDIR", t.TempDir())
+	return w, c, rotSha
+}
+
+// layFiles writes files below root for a preparation, which is given no test.
+func layFiles(root string, files map[string]string) error {
+	for rel, text := range files {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// gitRuns runs git in w once for each run, up to the first that fails, and gives what the last one printed.
+func gitRuns(w base.World, runs ...[]string) (said string, err error) {
+	for _, args := range runs {
+		out := w.Run(base.Cmd{Argv: append([]string{"git"}, args...)})
+		if out.Err != nil || out.Exit != 0 {
+			return "", fmt.Errorf("git %q: exit %d, %v: %s", args, out.Exit, out.Err, out.Stderr)
+		}
+		said = strings.TrimSuffix(string(out.Stdout), "\n")
+	}
+	return said, nil
 }
 
 func git(t *testing.T, w base.World, args ...string) string {
@@ -331,7 +374,10 @@ func TestBacklogRotateCannotRun(t *testing.T) {
 		}
 	}
 	// Outside the distribution nothing is read.
-	w, _, _ := rotWorld(t, basetest.Installed())
+	w, _ := basetest.World(t, basetest.Installed())
+	for rel, text := range rotFiles { // so that no file is missing
+		put(t, w, rel, text)
+	}
 	put(t, w, ledgerRel, good)
 	for _, mode := range []string{"report", "apply"} {
 		if r := BacklogRotate(w, []string{mode}); r.Exit != 2 {

@@ -1926,7 +1926,7 @@ func osRun(cwd string, environ func() []string, e *Exits) func(c Cmd) Out {
 		if c.Dir != "" {
 			cmd.Dir = against(cwd, c.Dir)
 		}
-		cmd.Env = append(envWithout(environ(), c.Unset), c.Env...)
+		cmd.Env = commandEnv(environ(), c.Unset, c.Env)
 		cmd.Stdin = bytes.NewReader(c.Stdin)
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb

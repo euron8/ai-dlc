@@ -73,7 +73,7 @@ func processDir(dir string, pid int, running func(pid int) bool) (string, error)
 			continue
 		}
 		if n == pid || !running(n) {
-			os.RemoveAll(filepath.Join(dir, e.Name())) // one that stays costs a name in a listing
+			removeLocked(filepath.Join(dir, e.Name())) // one that stays costs a name in a listing
 		}
 	}
 	own := filepath.Join(dir, strconv.Itoa(pid))

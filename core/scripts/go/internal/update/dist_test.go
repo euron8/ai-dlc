@@ -21,7 +21,7 @@ func git(t *testing.T, w base.World, dir string, args ...string) string {
 }
 
 // put writes a file below root, its directories made.
-func put(t *testing.T, root, name, text string) {
+func put(t testing.TB, root, name, text string) {
 	t.Helper()
 	at := filepath.Join(root, name)
 	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
@@ -33,7 +33,7 @@ func put(t *testing.T, root, name, text string) {
 }
 
 // must is a step of a test's own setting up.
-func must(t *testing.T, err error) {
+func must(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)

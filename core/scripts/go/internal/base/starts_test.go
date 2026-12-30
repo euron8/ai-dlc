@@ -29,7 +29,7 @@ func TestStartsAreCounted(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	env := envWithout(os.Environ(), []string{StartsFileEnv})
+	env := commandEnv(os.Environ(), []string{StartsFileEnv}, nil)
 	for _, c := range []struct{ name, want string }{{file, ".g.."}, {none, ".g.."}, {"", ".g.."}} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestStartsAreCounted$")
 		cmd.Env = append(env, child+"=1")

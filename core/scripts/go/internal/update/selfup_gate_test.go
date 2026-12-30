@@ -5,9 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
@@ -35,20 +35,23 @@ func selfupAnchorText(ids ...string) string {
 // selfupWorldMake lays down release 1.0.0 with one tool file at "one", in both.
 func selfupWorldMake(t *testing.T) *selfupWorld {
 	t.Helper()
+	return selfupWorldFill(selfupRepoOn(t), selfupRepoOn(t))
+}
+
+func selfupWorldFill(mine, releases *selfupRepo) *selfupWorld {
+	mine.t.Helper()
 	files := map[string]string{selfupHookFile: "#!/bin/sh\n", selfupMapFile: "map\n", selfupGateFile: selfupAnchorText("a"), selfupTool: "one\n"}
 	dist := map[string]string{"VERSION": "1.0.0\n"}
 	project := map[string]string{}
 	for core, body := range files {
 		dist[core] = body
 		place, err := selfupPlace(core)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(mine.t, err)
 		project[place] = body
 	}
-	releases := selfupRepoMake(t, dist)
+	releases.first(dist)
 	project[StampRel] = "version: 1.0.0\ncommit: " + releases.head + "\ninstalled_at: 2026-01-01T00:00:00Z\nupstream: here\n"
-	return selfupWorldOn(selfupRepoMake(t, project), releases, []string{releases.head})
+	return selfupWorldOn(mine.first(project), releases, []string{releases.head})
 }
 
 func selfupWorldOn(project, releases *selfupRepo, v []string) *selfupWorld {
@@ -371,30 +374,20 @@ func TestSelfupGateVerbExits(t *testing.T) {
 	}
 }
 
-// keep copies the directories and says how to have them, and what the world answers, as they are now: a copy costs a
+// keep holds the directories in memory and says how to have them, and what the world answers, as they are now: that costs a
 // table's row less than a world of its own.
 func (x *selfupWorld) keep(dirs ...string) (again func()) {
 	x.t.Helper()
-	kept := x.t.TempDir()
-	copyTo := func(to, from string) { x.t.Helper(); selfupCopy(x.t, to, from) }
-	for i, d := range dirs {
-		copyTo(filepath.Join(kept, strconv.Itoa(i)), d)
+	var kept []fstest.MapFS
+	for _, d := range dirs {
+		kept = append(kept, keptTree(x.t, d))
 	}
 	ask, v := x.ask, slices.Clone(x.v)
 	return func() {
+		x.t.Helper()
 		for i, d := range dirs {
-			copyTo(d, filepath.Join(kept, strconv.Itoa(i)))
+			layTree(x.t, d, kept[i])
 		}
 		x.ask, x.v, x.safe = ask, slices.Clone(v), map[string]IncomingVerdict{}
-	}
-}
-
-func selfupCopy(t *testing.T, to, from string) {
-	t.Helper()
-	if err := os.RemoveAll(to); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.CopyFS(to, os.DirFS(from)); err != nil {
-		t.Fatal(err)
 	}
 }

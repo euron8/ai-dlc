@@ -1,6 +1,9 @@
 package base
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // pickVerb returns the registered name that the leading words of args spell, and how many words it took.
 // A verb is matched by its exact name: no registered name is the first words of another (Register refuses
@@ -87,27 +90,18 @@ func noVerbText(program string, args []string) string {
 
 func splitWords(s string) []string { return FieldsAwk(s) }
 
-// envWithout is an environment less every variable of the given names: what a command starts from when it
-// must not inherit them. A name matches whole, never as a prefix of a longer name.
-func envWithout(env, names []string) []string {
-	if len(names) == 0 {
-		return env
-	}
-	drop := map[string]bool{}
-	for _, n := range names {
-		drop[n] = true
-	}
-	var out []string
+// commandEnv is the environment a command starts with: env less every variable of the names in unset, then add.
+// A name matches whole, never as a prefix of a longer name. It is a slice of its own, made once at its full size:
+// env is not written to. It is never nil, which a start of a command would read as "inherit everything".
+func commandEnv(env, unset, add []string) []string {
+	out := make([]string, 0, len(env)+len(add))
 	for _, kv := range env {
-		name := kv
-		if i := strings.IndexByte(kv, '='); i >= 0 {
-			name = kv[:i]
-		}
-		if !drop[name] {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(unset, name) {
 			out = append(out, kv)
 		}
 	}
-	return out
+	return append(out, add...)
 }
 
 // holderFromFiles reads what a lock's two files say. pidText is the pid file (the pid alone on one line; an

@@ -4,15 +4,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
-	"testing/fstest"
 
 	"ai-dlc/internal/base"
 	"ai-dlc/internal/basetest"
@@ -49,20 +46,16 @@ func (h *ledgerTestHistory) write(t *testing.T, w base.World, dir string) {
 	}
 }
 
-// ledgerTestMade is a distribution as its files, with the commits of its two releases.
-type ledgerTestMade struct {
-	files        fstest.MapFS
-	base, theirs string
-}
+// ledgerTestBase and ledgerTestTheirs are the commits of the two releases of ledgerTestDist.
+var ledgerTestBase, ledgerTestTheirs string
 
-// ledgerTestDist is a distribution of two releases, 1.0.0 (base) and 1.1.0 (theirs), with commits between them. Git
-// makes it once for a test process; each test gets its own copy.
-var ledgerTestDist = sync.OnceValues(func() (made ledgerTestMade, err error) {
-	d, err := os.MkdirTemp("", "ledger-dist")
-	if err != nil {
-		return made, err
+// ledgerTestDist is an empty project and, in the place "dist", a distribution of two releases, 1.0.0 (base) and 1.1.0 (theirs), with
+// commits between them. Git makes it once for a test process; each test gets its own copy.
+var ledgerTestDist = basetest.Prepare(func(m *basetest.Making) error {
+	d := m.Place("dist")
+	if err := os.Mkdir(d, 0o755); err != nil {
+		return err
 	}
-	defer os.RemoveAll(d)
 	var h ledgerTestHistory
 	commit := func(message string, files ...string) { h.commit("main", "", "", message, files...) }
 	commit("1.0.0", "VERSION", "1.0.0\n", ledgerRefusalRec, ledgerTestRec, "core/scripts/a.sh", "old text\nkept text\n",
@@ -74,48 +67,30 @@ var ledgerTestDist = sync.OnceValues(func() (made ledgerTestMade, err error) {
 	commit("other PC-S1-OFF", "core/scripts/b.sh", "b3\n")
 	commit("raw PC-S1-RAW", "core/raw.md", "a\x00PC-S1-RAW\n")
 	commit("1.1.0", "VERSION", "1.1.0\n", "core/scripts/gone.sh", "", "scripts/tool.sh", "")
-	var ids []string
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"fast-import", "--quiet"}, {"reset", "-q", "--hard"}, {"rev-parse", "main~6", "main"}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir, cmd.Env, cmd.Stdin = d, basetest.CleanEnv(), strings.NewReader(h.in.String())
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return made, fmt.Errorf("git %s: %v: %s", args[0], err, out)
+		out := m.World.Run(base.Cmd{Dir: d, Argv: append([]string{"git"}, args...), Stdin: []byte(h.in.String())})
+		if out.Err != nil || out.Exit != 0 {
+			return fmt.Errorf("git %s: %d %v: %s", args[0], out.Exit, out.Err, out.Stderr)
 		}
-		ids = strings.Fields(string(out))
+		if ids := strings.Fields(string(out.Stdout)); len(ids) == 2 {
+			ledgerTestBase, ledgerTestTheirs = ids[0], ids[1]
+		}
 	}
-	made = ledgerTestMade{files: fstest.MapFS{}, base: ids[0], theirs: ids[1]}
-	err = fs.WalkDir(os.DirFS(d), ".", func(name string, e fs.DirEntry, err error) error {
-		if err != nil || name == "." || strings.HasSuffix(name, ".sample") {
-			return err
-		}
-		file := &fstest.MapFile{Mode: fs.ModeDir | 0o755}
-		if !e.IsDir() {
-			file.Mode = 0o644
-			file.Data, err = os.ReadFile(filepath.Join(d, name))
-		}
-		made.files[name] = file
-		return err
-	})
-	return made, err
-})
+	return nil
+}, basetest.Installed())
 
 // ledgerTestWorld is a project and its own copy of ledgerTestDist.
 func ledgerTestWorld(t *testing.T) (w base.World, ctl *basetest.Control, refs LedgerRefs) {
 	t.Helper()
-	w, ctl = basetest.World(t, basetest.Installed())
+	w, ctl, places := ledgerTestDist.CopyToChange(t, basetest.OtherChange("many tests begin from this state; most stage a ledger in the project, and some commit further releases"))
 	ctl.SetEnv("TMPDIR", t.TempDir())
-	made, err := ledgerTestDist()
-	must(t, err)
-	d := t.TempDir()
-	must(t, os.CopyFS(d, made.files))
 	put(t, w.Root, "docs/mine.md", "local words\n")
 	put(t, w.Root, "scripts/tool.sh", "own\n")
 	put(t, w.Root, "scripts/mine.sh", "own\n")
 	put(t, w.Root, "src/core/tool.py", "own\n")
 	put(t, w.Root, "core/build.py", "own\n")
 	put(t, w.Root, "scripts/ai-"+"dlc/a.sh", "old text\nkept text\n")
-	return w, ctl, LedgerRefs{Dist: d, Base: made.base, Theirs: made.theirs}
+	return w, ctl, LedgerRefs{Dist: places["dist"], Base: ledgerTestBase, Theirs: ledgerTestTheirs}
 }
 
 // ledgerTestRows re-verifies a ledger and gives the rows as "STATUS ENTRY", and the details by those words.

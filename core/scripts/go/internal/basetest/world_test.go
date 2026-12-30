@@ -47,9 +47,9 @@ func TestEachWorldHasAnEmptyRepository(t *testing.T) {
 		return string(out.Stdout)
 	}
 	for i := 0; i < 2; i++ {
-		w, _ := World(t)
+		w, _ := WorldToChange(t, OnlyThisTest)
 		if i == 0 {
-			run(w, "-c", "init.defaultBranch=main", "init", "-q", fresh)
+			MadeByGit(t, w, "", GitsOwnMaking, "-c", "init.defaultBranch=main", "init", "-q", fresh)
 		}
 		if got := run(w, "rev-parse", "--show-toplevel"); got != w.Root+"\n" {
 			t.Errorf("the repository is %q, want %q", got, w.Root)
@@ -178,10 +178,10 @@ func TestOwnedBelow(t *testing.T) {
 
 // Neither a commit nor either side of a push starts git's own maintenance.
 func TestNoMaintenance(t *testing.T) {
-	w, _ := World(t)
+	w, _ := WorldToChange(t, OnlyThisTest)
 	trace := filepath.Join(t.TempDir(), "trace")
-	other := filepath.Join(t.TempDir(), "origin.git")
-	for _, args := range [][]string{{"init", "-q", "--bare", other}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}, {"push", "-q", other, "HEAD:main"}} {
+	other := EmptyBareAtToChange(t, w, filepath.Join(t.TempDir(), "origin.git"), OnlyThisTest)
+	for _, args := range [][]string{{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}, {"push", "-q", other, "HEAD:main"}} {
 		out := w.Run(base.Cmd{Dir: w.Root, Argv: append([]string{"git"}, args...), Env: []string{"GIT_TRACE=" + trace}})
 		if out.Err != nil || out.Exit != 0 {
 			t.Fatalf("git %q: %v %d %s", args, out.Err, out.Exit, out.Stderr)
@@ -246,6 +246,34 @@ func TestWhatACopyStartsWith(t *testing.T) {
 		}
 		if said[3] != fmt.Sprintf("%q", quietGit) || said[4] != "true" {
 			t.Errorf("%s: the file holds %s, read: %s", c.name, said[3], said[4])
+		}
+	}
+}
+
+// A command that is to inherit none of the variables gets none, not all of this process's.
+func TestCommandWithNothingLeftToInherit(t *testing.T) {
+	const marker = "AI_DLC_NOT_HANDED_ON"
+	t.Setenv(marker, "seen")
+	w, _ := World(t)
+	all, others := []string{"HOME", "TMPDIR"}, []string{"HOME", "TMPDIR"}
+	for _, kv := range CleanEnv() {
+		name, _, _ := strings.Cut(kv, "=")
+		all = append(all, name)
+		if name != marker {
+			others = append(others, name)
+		}
+	}
+	for _, c := range []struct {
+		label string
+		unset []string
+		want  string
+	}{
+		{"every variable is dropped", all, "none none"},
+		{"every variable but one is dropped", others, "seen none"},
+	} {
+		out := w.Run(base.Cmd{Argv: []string{"/bin/sh", "-c", `echo "${AI_DLC_NOT_HANDED_ON-none} ${HOME-none}"`}, Unset: c.unset})
+		if got := strings.TrimSpace(string(out.Stdout)); out.Err != nil || got != c.want {
+			t.Errorf("%s: got %q (%v), want %q", c.label, got, out.Err, c.want)
 		}
 	}
 }

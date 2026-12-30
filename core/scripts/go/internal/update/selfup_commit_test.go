@@ -13,7 +13,7 @@ import (
 
 // selfupRepo is a project with one commit on its branch, and helpers that stop the test on an error.
 type selfupRepo struct {
-	t    *testing.T
+	t    testing.TB
 	w    base.World
 	run  selfupRun
 	head string
@@ -23,7 +23,12 @@ type selfupRepo struct {
 
 func selfupRepoMake(t *testing.T, files map[string]string) *selfupRepo {
 	t.Helper()
-	r := selfupRepoOn(t)
+	return selfupRepoOn(t).first(files)
+}
+
+// first makes the repository's first commit, of these files.
+func (r *selfupRepo) first(files map[string]string) *selfupRepo {
+	r.t.Helper()
 	for p, body := range files {
 		r.put(p, body)
 	}
@@ -38,6 +43,11 @@ func selfupRepoMake(t *testing.T, files map[string]string) *selfupRepo {
 func selfupRepoOn(t *testing.T) *selfupRepo {
 	t.Helper()
 	w, c := basetest.World(t, basetest.Installed())
+	return selfupRepoOver(t, w, c)
+}
+
+// selfupRepoOver is the repository that w stands in.
+func selfupRepoOver(t testing.TB, w base.World, c *basetest.Control) *selfupRepo {
 	r := &selfupRepo{t: t, w: w, c: c}
 	r.run = func(c base.Cmd) base.Out {
 		c.Dir = w.Root

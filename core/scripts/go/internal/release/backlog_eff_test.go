@@ -75,7 +75,7 @@ func effCodes(v backlogVerdict) string {
 // stands for BL-7 in the case's text. The merge-base holds each case's older text.
 func effWorld(t *testing.T, cases []effCase) base.World {
 	t.Helper()
-	w, _, _ := rotWorld(t)
+	w, _, _ := rotWorldToChange(t)
 	effFiles(t, w)
 	put(t, w, "core/gone.txt", "the old step text\n")
 	rows, was, now := "", pre, pre
@@ -330,7 +330,7 @@ func TestBacklogEffAdded(t *testing.T) {
 
 // The live rules where they cannot judge, and over a ledger with nothing to judge.
 func TestBacklogEffRulesCannotJudge(t *testing.T) {
-	w, _, _ := rotWorld(t)
+	w, _, _ := rotWorldToChange(t)
 	effFiles(t, w)
 	put(t, w, ledgerRel, pre+entry("1", "open\nverify: manual"))
 	effCommit(t, w, "base")
@@ -378,7 +378,7 @@ const effOldClose = effTag + "\nOutcome measured: on s311, tools/gone.s" + "h fe
 // effArchive judges the archive: was and now are its entries, live the live ledger's at the merge-base.
 func effArchive(t *testing.T, live, was, now string) (backlogVerdict, int) {
 	t.Helper()
-	w, _, _ := rotWorld(t)
+	w, _, _ := rotWorldToChange(t)
 	effFiles(t, w)
 	open := entry("1", "open\nverify: manual")
 	put(t, w, ledgerRel, pre+open+live)
@@ -431,7 +431,7 @@ func TestBacklogEffCloses(t *testing.T) {
 }
 
 func TestBacklogEffArchiveGone(t *testing.T) {
-	w, _, _ := rotWorld(t)
+	w, _, _ := rotWorldToChange(t)
 	effFiles(t, w)
 	put(t, w, ledgerRel, pre+entry("1", "open\nverify: manual"))
 	put(t, w, archiveRel, "# Archive\n\n"+entry("3", effOldClose))
@@ -447,7 +447,7 @@ func TestBacklogEffArchiveGone(t *testing.T) {
 
 // A file git does not track is no evidence.
 func TestBacklogEffUntracked(t *testing.T) {
-	w, _, _ := rotWorld(t)
+	w, _, _ := rotWorldToChange(t)
 	effFiles(t, w)
 	put(t, w, ledgerRel, pre+entry("7", effFiling))
 	effCommit(t, w, "base")
