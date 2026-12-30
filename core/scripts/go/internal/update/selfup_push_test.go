@@ -1,12 +1,11 @@
 package update
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"ai-dlc/internal/base"
@@ -23,55 +22,50 @@ type selfupPushWorld struct {
 
 const selfupHookText = "#!/bin/sh\nprintf '%s|%s|' \"$1\" \"$2\" >.git/hook.seen\ncat >>.git/hook.seen\necho judged\n"
 
-var selfupPushMade struct {
-	sync.Mutex
-	dirs []string // copies of the project, the releases and the remote
-	// what the world held when it was made: the first test goes on to change its own
+// selfupPushHeld is what the world knows of itself beside its files, as it was made.
+var selfupPushHeld struct {
 	v                            []string
 	old, head, on, release, line string
-	bare                         string
 }
 
-// selfupPushWorldMake makes the world once in this process; every later one is a copy of it.
+// selfupPushMade is the world, made once in this process: the project, the releases in the place "releases" and the remote in "origin.git".
+var selfupPushMade = basetest.Prepare(func(m *basetest.Making) error {
+	releases := m.World
+	releases.Root = m.Place("releases")
+	t := preparing{}
+	mine, dist := selfupRepoOver(t, m.World, m.Control), selfupRepoOver(t, releases, m.Control)
+	mine.git("init", "-q", "-b", "main", releases.Root)
+	x := selfupPushWorldBuild(selfupWorldFill(mine, dist), m.Place("origin.git"))
+	h := &selfupPushHeld
+	h.v, h.old, h.head, h.on, h.release, h.line = slices.Clone(x.v), x.old, x.head, x.on, x.dist.head, x.dist.on
+	return nil
+}, basetest.Installed())
+
+// preparing stands for the test in a preparation, which has none: what would fail the test ends the preparation with those words.
+type preparing struct{ testing.TB }
+
+func (preparing) Helper()                         {}
+func (preparing) Fatal(said ...any)               { panic(fmt.Sprint(said...)) }
+func (preparing) Fatalf(form string, said ...any) { panic(fmt.Sprintf(form, said...)) }
+
+// selfupPushWorldMake is a copy of the world for one test.
 func selfupPushWorldMake(t *testing.T) *selfupPushWorld {
 	t.Helper()
-	m := &selfupPushMade
-	m.Lock()
-	defer m.Unlock()
-	if m.dirs == nil {
-		x := selfupPushWorldBuild(t)
-		kept, err := os.MkdirTemp("", "selfup")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var dirs []string
-		for i, d := range []string{x.w.Root, x.dist.w.Root, x.bare} {
-			dirs = append(dirs, filepath.Join(kept, strconv.Itoa(i)))
-			selfupCopy(t, dirs[i], d)
-		}
-		m.dirs, m.v, m.bare = dirs, slices.Clone(x.v), x.bare
-		m.old, m.head, m.on, m.release, m.line = x.old, x.head, x.on, x.dist.head, x.dist.on
-		return x
-	}
-	x := &selfupPushWorld{selfupWorld: selfupWorldOn(selfupRepoOn(t), selfupRepoOn(t), slices.Clone(m.v)), old: m.old}
-	x.head, x.on, x.dist.head, x.dist.on = m.head, m.on, m.release, m.line
-	x.bare = filepath.Join(t.TempDir(), "origin.git")
-	for i, d := range []string{x.w.Root, x.dist.w.Root, x.bare} {
-		selfupCopy(t, d, m.dirs[i])
-	}
-	x.put(".git/config", strings.ReplaceAll(x.read(".git/config"), m.bare, x.bare))
-	return x
+	w, c, places := selfupPushMade.CopyToChange(t, basetest.OtherChange("many tests begin from this world, and most go on to change it with git, each in its own way"))
+	releases := w
+	releases.Root = places["releases"]
+	h := &selfupPushHeld
+	mine, dist := selfupRepoOver(t, w, c), selfupRepoOver(t, releases, c)
+	mine.head, mine.on, dist.head, dist.on = h.head, h.on, h.release, h.line
+	return &selfupPushWorld{selfupWorld: selfupWorldOn(mine, dist, slices.Clone(h.v)), old: h.old, bare: places["origin.git"]}
 }
 
-func selfupPushWorldBuild(t *testing.T) *selfupPushWorld {
-	t.Helper()
-	x := &selfupPushWorld{selfupWorld: selfupWorldMake(t)}
+func selfupPushWorldBuild(first *selfupWorld, bare string) *selfupPushWorld {
+	x := &selfupPushWorld{selfupWorld: first, bare: bare}
 	was := goTree("a/gone.go", "package a // gone\n", "a/tool", "run me\n")
 	from := x.goRelease("1.1.0", was)
 	x.dist.goLay(incomingGo, goTree("a/f.go", "package a // new\n", "b/new.go", "package b\n", "a/tool", "run me\n"))
-	if err := os.Chmod(filepath.Join(x.dist.w.Root, incomingGo, "a/tool"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(x.t, os.Chmod(filepath.Join(x.dist.w.Root, incomingGo, "a/tool"), 0o755))
 	x.release("1.2.0", map[string]string{selfupTool: "1.2.0\n", selfupHookFile: selfupHookText + "# 1.2.0\n"})
 	x.v = x.v[1:]
 	x.goLay(x.place(incomingGo), was)
@@ -81,7 +75,6 @@ func selfupPushWorldBuild(t *testing.T) *selfupPushWorld {
 	x.git("add", "-A")
 	x.git("commit", "-q", "-m", "at 1.1.0")
 	x.head, x.old = x.git("rev-parse", "HEAD"), x.git("symbolic-ref", "--short", "HEAD")
-	x.bare = filepath.Join(t.TempDir(), "origin.git")
 	x.git("init", "-q", "--bare", x.bare)
 	x.git("remote", "add", "origin", x.bare)
 	x.hook(selfupHookText)

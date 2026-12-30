@@ -89,7 +89,7 @@ const typedBare = "only the verb"
 const typedBy = "by, it's/"
 
 // typedBystanders lays files of the user's own, for the project's next commit.
-func typedBystanders(t *testing.T, root string) {
+func typedBystanders(t testing.TB, root string) {
 	t.Helper()
 	for _, f := range []string{"edited", "staged", "mode"} {
 		put(t, root, typedBy+f, "before\n")

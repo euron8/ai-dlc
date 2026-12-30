@@ -36,6 +36,15 @@ These rules fail a test. The push hook's Go step runs `go vet` and the tests of 
   `Control`: by its type, by a type of the same package, by a call of a function of the same package that returns one, or by a
   function handed to a call, as to `sync.OnceValue`. It does not see what a method returns, a type or a function of another package that holds or
   returns one, an interface or a `sync.Map` that is filled later, a function that closes over one, or package base under another name.
+- **A test has git make a repository by `basetest.MadeByGit` alone** (`docs/go-unit-standards.md` 5.10). `basetest.World` refuses `init`, `clone`,
+  `worktree add` and `submodule add` started anywhere but below a function in `programMakers` of basetest, the functions of the
+  program that make one; `TestNoStartPassesTheWorldBy` counts by file, in `startsPastTheWorld`, the starts that pass no World.
+  What still offends stands in the package's `testdata/makes_repositories.txt`: a line for each top-level test, and `kit <function>`
+  for a function that starts git in the first test that asks. `AI_DLC_LIST_REPOSITORY_MAKERS=<file>` writes every offender down and refuses none:
+  make a list from that, never by hand, and only shorten it. It does not see git inside a shell's text, a branch that did not run, a listed test
+  that has stopped offending, a new test that calls a helper counted in `startsPastTheWorld`, `submodule update`, which clones, or what a `Prepare` makes: one that
+  a single test takes is right for a shape only (a clone, a linked worktree, a second repository), and any other state of one test is degree 4.
+  `TestTheProgramsMakers` holds `programMakers` to the source.
 - **A decision function takes no World.** A `_decide.go` file writes neither the type name `World` nor `FS`, bare or
   qualified by package base (`TestDecideTakesNoWorld`). It does not see a World whose type the file does not write
   (a field of another type, a function's result, an alias declared in another file), or a type name written inside

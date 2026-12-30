@@ -257,7 +257,7 @@ func backlogTextRuleNames(v backlogVerdict) string {
 }
 
 func TestBacklogTextRulesOverATree(t *testing.T) {
-	w, _, _ := rotWorld(t)
+	w, _, _ := rotWorldToChange(t)
 	for p, text := range backlogTextAnchorTree {
 		put(t, w, p, text)
 	}
@@ -334,7 +334,7 @@ func TestBacklogTextRulesOverATree(t *testing.T) {
 }
 
 func TestBacklogTextRulesCannotJudge(t *testing.T) {
-	w, _, _ := rotWorld(t)
+	w, _, _ := rotWorldToChange(t)
 	put(t, w, ledgerRel, pre+entry("1", "**PARTIAL (v1.5.0).**\nverify: sh true"))
 	r := backlogTextRun(t, w, "no-such-ref")
 	// Not committed yet and no base: an error, and what could be read is still judged.

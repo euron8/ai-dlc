@@ -35,37 +35,40 @@ const (
 		"echo words >&2\n[ ! -f \"$d/hook.exit\" ] || exit \"$(cat \"$d/hook.exit\")\"\n"
 )
 
+// labMade is the desk every lab begins from: the main checkout, detached, and its origin.
+var (
+	labBase string // the commit of labMade, once that is made
+	labMade = basetest.Prepare(func(m *basetest.Making) error {
+		root, origin := m.World.Root, m.Place(labOrigin)
+		err := layFiles(root, map[string]string{leadVersionPath: "1.5.0\n", leadChangelogPath: leadLabLog, leadBacklogPath: leadLabLive, leadArchivePath: leadLabArch,
+			"tool.txt": "a\nb\nc\nd\ne\n", leadHook: leadLabHook})
+		if err == nil {
+			err = os.Chmod(filepath.Join(root, leadHook), 0o755)
+		}
+		if err != nil {
+			return err
+		}
+		labBase, err = gitRuns(m.World, []string{"config", "user.name", "t"}, []string{"config", "user.email", "t@example.invalid"},
+			[]string{"config", "core.hooksPath", root + "/." + "githooks"}, []string{"config", "gc.auto", "0"}, []string{"config", "maintenance.auto", "false"},
+			[]string{"add", "-A"}, []string{"commit", "-q", "-m", "1.5.0: base"}, []string{"init", "-q", "--bare", "-b", "main", origin},
+			[]string{"remote", "add", "origin", origin}, []string{"push", "-q", "--no-verify", "origin", "main"},
+			[]string{"checkout", "-q", "--detach"}, []string{"branch", "-q", "-D", "main"}, []string{"rev-parse", "--verify", "HEAD"})
+		return err
+	})
+)
+
+const labOrigin = "origin.git"
+
 func newLeadLab(t *testing.T) *leadLab {
 	t.Helper()
-	w, c := basetest.World(t)
-	l := &leadLab{t: t, w: w, c: c}
-	put(t, w, leadVersionPath, "1.5.0\n")
-	put(t, w, leadChangelogPath, leadLabLog)
-	put(t, w, leadBacklogPath, leadLabLive)
-	put(t, w, leadArchivePath, leadLabArch)
-	put(t, w, "tool.txt", "a\nb\nc\nd\ne\n")
-	put(t, w, leadHook, leadLabHook)
-	if err := os.Chmod(filepath.Join(w.Root, leadHook), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	w, c, places := labMade.CopyToChange(t, basetest.BetweenRuns)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.origin, l.home = dir+"/origin.git", dir+"/home of releases"
+	l := &leadLab{t: t, w: w, c: c, origin: places[labOrigin], home: dir + "/home of releases", base: labBase}
 	c.SetEnv(leadHomeEnv, l.home)
 	c.SetEnv("TMPDIR", t.TempDir())
-	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@example.invalid"}, {"core.hooksPath", w.Root + "/." + "githooks"}, {"gc.auto", "0"}, {"maintenance.auto", "false"}} {
-		git(t, w, "config", kv[0], kv[1])
-	}
-	git(t, w, "add", "-A")
-	git(t, w, "commit", "-q", "-m", "1.5.0: base")
-	git(t, w, "init", "-q", "--bare", "-b", "main", l.origin)
-	git(t, w, "remote", "add", "origin", l.origin)
-	git(t, w, "push", "-q", "--no-verify", "origin", "main")
-	git(t, w, "checkout", "-q", "--detach")
-	git(t, w, "branch", "-q", "-D", "main")
-	l.base = l.rev("HEAD")
 	run := w.Run
 	l.w.Run = func(cmd base.Cmd) base.Out {
 		if cmd.Argv[0] == "gh" {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -472,20 +473,30 @@ func TestLockBreakHoldsItsGate(t *testing.T) {
 	}
 }
 
-func TestEnvWithout(t *testing.T) {
+func TestCommandEnv(t *testing.T) {
 	env := []string{"GIT_DIR=/x", "GIT_DIRECTORY=/y", "HOME=/h", "EMPTY=", "GIT_DIR=/again"}
+	given := slices.Clone(env)
 	for _, c := range []struct {
-		label string
-		names []string
-		want  string
+		label      string
+		unset, add []string
+		want       string
 	}{
-		{"no names: untouched", nil, "GIT_DIR=/x GIT_DIRECTORY=/y HOME=/h EMPTY= GIT_DIR=/again"},
-		{"a name goes, every time it appears; a longer name that starts with it stays", []string{"GIT_DIR"}, "GIT_DIRECTORY=/y HOME=/h EMPTY="},
-		{"a name that is not there", []string{"NOPE"}, "GIT_DIR=/x GIT_DIRECTORY=/y HOME=/h EMPTY= GIT_DIR=/again"},
-		{"two names, one with an empty value", []string{"EMPTY", "HOME"}, "GIT_DIR=/x GIT_DIRECTORY=/y GIT_DIR=/again"},
+		{"no names: untouched", nil, nil, "GIT_DIR=/x GIT_DIRECTORY=/y HOME=/h EMPTY= GIT_DIR=/again"},
+		{"a name goes, every time it appears; a longer name that starts with it stays", []string{"GIT_DIR"}, nil, "GIT_DIRECTORY=/y HOME=/h EMPTY="},
+		{"a name that is not there", []string{"NOPE"}, nil, "GIT_DIR=/x GIT_DIRECTORY=/y HOME=/h EMPTY= GIT_DIR=/again"},
+		{"two names, one with an empty value", []string{"EMPTY", "HOME"}, nil, "GIT_DIR=/x GIT_DIRECTORY=/y GIT_DIR=/again"},
+		{"nothing is dropped and one is added", nil, []string{"NEW=1"}, "GIT_DIR=/x GIT_DIRECTORY=/y HOME=/h EMPTY= GIT_DIR=/again NEW=1"},
+		{"what is added comes last, in its order, also under a dropped name", []string{"GIT_DIR"}, []string{"HOME=/new", "GIT_DIR=/mine"}, "GIT_DIRECTORY=/y HOME=/h EMPTY= HOME=/new GIT_DIR=/mine"},
 	} {
-		if got := strings.Join(envWithout(env, c.names), " "); got != c.want {
-			t.Errorf("%s: got %q", c.label, got)
+		got := commandEnv(env, c.unset, c.add)
+		if s := strings.Join(got, " "); s != c.want {
+			t.Errorf("%s: got %q", c.label, s)
+		}
+		if cap(got) != len(env)+len(c.add) {
+			t.Errorf("%s: room for %d, want %d: it is made once", c.label, cap(got), len(env)+len(c.add))
+		}
+		if !slices.Equal(env, given) {
+			t.Fatalf("%s: the environment it was handed is now %q", c.label, env)
 		}
 	}
 }

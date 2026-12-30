@@ -106,7 +106,7 @@ func TestBacklogReceiptRead(t *testing.T) {
 }
 
 func TestBacklogReverify(t *testing.T) {
-	w, ctl, first := rotWorld(t)
+	w, ctl, first := rotWorldToChange(t)
 	ctl.SetEnv(goTestCacheEnv, "/the/cache")
 	put(t, w, "core/x.txt", "alpha\nbeta gamma\n")
 	git(t, w, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "next")

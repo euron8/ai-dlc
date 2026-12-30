@@ -21,7 +21,7 @@ func save(t *testing.T, w base.World) string {
 // scoreRepo is a test tree whose base ref holds the files given.
 func scoreRepo(t *testing.T, files map[string]string) (base.World, *basetest.Control) {
 	t.Helper()
-	w, c, _ := rotWorld(t)
+	w, c, _ := rotWorldToChange(t)
 	for rel, text := range files {
 		put(t, w, rel, text)
 	}

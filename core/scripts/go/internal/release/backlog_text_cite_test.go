@@ -122,7 +122,7 @@ func TestBacklogTextCiteJudge(t *testing.T) {
 }
 
 func TestBacklogTextCiteRuleOverATree(t *testing.T) {
-	w, _, _ := rotWorld(t)
+	w, _, _ := rotWorldToChange(t)
 	for p, text := range backlogTextCiteTree {
 		put(t, w, p, text)
 	}

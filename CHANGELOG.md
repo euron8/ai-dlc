@@ -19,6 +19,35 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1540.0] - 2026-12-30
+
+### Tests can share prepared git repositories, and a check refuses new ones made on the side (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- Package `basetest` prepares a repository once and gives each test a copy, or one read-only repository that all tests of a package share. A copy is written without starting git for it, but for one refresh of each working tree's index.
+- The calls for a copy that the test changes with git, and for a repository that git makes, take a word from a closed list that says why. That a test uses the right call for its copy is still the reader's to see.
+- A test that starts `git init`, `git clone`, `git worktree add` or `git submodule add` through its World, and not by the helper, fails. The tests that did so before are listed in their package and still pass; the lists only shrink. Starts that pass no World are counted by file, and a new one fails.
+
+### The tests of the release program copy prepared repositories (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- The checkout with its origin that the release tests begin from, and the one-commit repository of the backlog tests, are each made once by git in a run of the package. Every test takes its own copy.
+- One run of the package starts git 17,940 times, before 19,213. What that does to processor time was not measured.
+
+### A command that is to inherit no variable now inherits none (BL-1585)
+
+- Behaviour that changes: when a program starts a command and drops every variable of the environment for it, and sets none of its own, the command gets an empty environment. Before, it got the whole environment, the dropped variables too. No case of it in use is known.
+- The environment of a command is made once, at its full size. For work on ai-dlc itself: one run of `./internal/update` asks for about 215 MiB less memory (364 before, in a run that Go's ten-minute limit ended, and 149 after). No saving of processor time is shown.
+
+### The tests of a self-update keep their prepared projects in memory (BL-1585)
+
+For work on ai-dlc itself; nothing changes for a project that uses it.
+
+- The tests of the self-update push and of the ledger's verify lines begin from copies of prepared repositories. Package `basetest` now prepares and writes these copies, without the 32 KiB of new memory that each copied file took before.
+- A test that puts its project back between its cases holds it in memory, in place of a second copy on the disk. One run of `./internal/update` alone, without its shares, makes 10,361 fewer files.
+
 ## [0.1539.0] - 2026-12-29
 
 ### A merged review asks git once where its shards lie (BL-1585)

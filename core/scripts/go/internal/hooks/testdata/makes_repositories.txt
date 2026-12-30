@@ -1,0 +1,24 @@
+# Tests, and kits that serve the first test that asks, that have git make a repository without basetest.MadeByGit. Only shortened, never added to: docs/go-unit-standards.md 5.10.
+TestFrameInheritedRepository
+TestShcmdAdvPushOfTheStateDirectoryAlone
+TestShcmdAdvUpdateBranch
+TestShcmdCommitAsksOnceForADirectory
+TestShcmdCommitAttached
+TestShcmdCommitErrorsAreRefused
+TestShcmdCommitExpandedFirstWord
+TestShcmdCommitInheritedRepository
+TestShcmdCommitKeepsTheCallersGitConfiguration
+TestShcmdCommitLive
+TestShcmdCommitLongRunsAreReadWhole
+TestShcmdCommitManyMovesInsideAText
+TestShcmdCommitNoTree
+TestShcmdCommitOwnLineIsItsOwn
+TestShcmdCommitRemediesClear
+TestShcmdCommitRowsOfEitherLocale
+TestShcmdCommitSecondReading
+TestShcmdCommitSession
+TestShcmdCommitStandsWhereItIsWritten
+TestShcmdCommitTarget
+TestShcmdCommitUnnamedPlaces
+TestWriteDerivCheckout
+TestWriteDerivCheckoutUnchecked
