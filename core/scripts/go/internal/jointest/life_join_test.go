@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/hooks"
 	"ai-dlc/internal/record"
 )
@@ -16,6 +17,7 @@ import (
 // The session-life checks through the hook entry file and the built program, one compaction and one stop: what
 // each event may print is the harness's contract, so it is read as the harness reads it.
 func TestLifeJoinBuiltProgram(t *testing.T) {
+	basetest.Beside(t)
 	for _, installed := range []bool{false, true} {
 		lifeJoinLayout(t, installed)
 	}

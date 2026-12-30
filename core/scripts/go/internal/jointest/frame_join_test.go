@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 )
 
 // frameAttachSource is a file added to the COPY of the module before it is built, so that the built program
@@ -214,13 +215,20 @@ func frameJoinLayout(t *testing.T, installed bool) {
 	}
 }
 
-func TestFrameJoinDistribution(t *testing.T) { frameJoinLayout(t, false) }
+func TestFrameJoinDistribution(t *testing.T) {
+	basetest.Beside(t)
+	frameJoinLayout(t, false)
+}
 
-func TestFrameJoinInstalled(t *testing.T) { frameJoinLayout(t, true) }
+func TestFrameJoinInstalled(t *testing.T) {
+	basetest.Beside(t)
+	frameJoinLayout(t, true)
+}
 
 // The entry file with no Go tree to start: a tool call is refused, any other event is not, and a start
 // with no event is refused.
 func TestFrameEntryFileWithoutLaunch(t *testing.T) {
+	basetest.Beside(t)
 	fp := newFrameProject(t, false, true)
 	payload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash"}`)
 	for _, c := range []struct {
@@ -274,6 +282,7 @@ func TestFrameEntryFileWithoutLaunch(t *testing.T) {
 // run as it was printed, in a project whose path holds a space and a terminal whose GIT_DIR names another project; the
 // tree is in place after it, and an edited file is as it was. Typed late, the command changes nothing.
 func TestFrameEntryFileSaysTheWayOut(t *testing.T) {
+	basetest.Beside(t)
 	payload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash"}`)
 	const lead = "outside the session type: "
 	write := func(path, text string) {

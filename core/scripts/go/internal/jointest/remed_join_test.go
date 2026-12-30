@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -104,6 +105,12 @@ func remedJoin(t *testing.T, installed bool) {
 	}
 }
 
-func TestRemedJoinDistribution(t *testing.T) { remedJoin(t, false) }
+func TestRemedJoinDistribution(t *testing.T) {
+	basetest.Beside(t)
+	remedJoin(t, false)
+}
 
-func TestRemedJoinInstalled(t *testing.T) { remedJoin(t, true) }
+func TestRemedJoinInstalled(t *testing.T) {
+	basetest.Beside(t)
+	remedJoin(t, true)
+}

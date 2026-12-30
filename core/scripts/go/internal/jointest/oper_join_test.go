@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -36,6 +37,7 @@ func operJoinEdit(t *testing.T, recorded []byte, fields map[string]any) []byte {
 // with the rows the units attached: for each check one call it acts on, and its nearest call that it lets by.
 // What the two recording checks wrote is read back from the files.
 func TestOperJoinBuiltProgram(t *testing.T) {
+	basetest.Beside(t)
 	fp := newFrameProject(t, false, false)
 	if err := os.Remove(filepath.Join(fp.tr.src, "internal", "hooks", "zz_join_attach.go")); err != nil {
 		t.Fatal(err)

@@ -19,6 +19,19 @@ QUEUE, and `core/scripts/go/ai-dlc-release backlog size` bounds that one.
   migration.
 - **PATCH** — wording, doc fixes, internal cleanup, non-behavioral edits.
 
+## [0.1539.0] - 2026-12-29
+
+### A merged review asks git once where its shards lie (BL-1585)
+
+- A merge of review shards asked git two questions for each shard: which worktree holds it, and where the shared git directory is. It now asks once for each directory, and so does `seal check` when it is given several review shards. A question that git did not answer still ends the merge or the check with exit 2, and is not kept. Each shard, its path and the ledger are still read anew. While no other program changes the repository and git answers, what is accepted, refused and printed stays the same. When another program removes or breaks a worktree's `.git` in the middle of one merge or one `seal check`, or git fails on a question it has already answered, the later shards are placed by the first answer, where the call ended with exit 2 before.
+- By the code, a merge of N shards asks 2 questions for its shards in place of 2N. No real merge was counted. The tests, and so the push gate, start as many gits as before, and no time is claimed.
+
+### The tests that install a project or build programs run side by side (BL-1595)
+
+- For work on ai-dlc itself; nothing changes in a project that uses it.
+- Package `jointest` took 359 to 448 of the 600 seconds that Go gives a package in four pushes, and was cut off at the limit in runs of several sessions. 26 of its tests, which held most of that time, ran one after another. They now run beside each other, at most eight at a time. No test checks less.
+- Still open: on a computer that many test runs share the package can still come near the limit (563 seconds in one run); what it takes in the push that delivers this; and one prepared project for the four tests that try the installer's steps.
+
 ## [0.1538.0] - 2026-12-29
 
 ### Checks, merges and the handoff ask git less often, and a handoff survives a hook that moves the repository (BL-1585)

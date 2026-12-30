@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"ai-dlc/internal/base"
+	"ai-dlc/internal/basetest"
 	"ai-dlc/internal/record"
 )
 
@@ -20,6 +21,7 @@ const agentJoinEra = "rows are written by the ai-dlc-" + "inflight-row hook"
 // built program with the rows the units attached. The recorded payloads hold no roster call and no failed
 // message, so those two are built here from the fields the checks read.
 func TestAgentJoinBuiltProgram(t *testing.T) {
+	basetest.Beside(t)
 	fp := newFrameProject(t, false, false)
 	if err := os.Remove(filepath.Join(fp.tr.src, "internal", "hooks", "zz_join_attach.go")); err != nil {
 		t.Fatal(err)
